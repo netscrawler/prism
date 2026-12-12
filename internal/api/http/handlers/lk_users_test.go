@@ -24,27 +24,23 @@ import (
 // Константы задают значения для тестов HTTP-обработчиков.
 const (
 	// lockAccQ задаёт фрагмент SQL-запроса для проверки lock acc q.
-	lockAccQ    = "select id from accounts where id"
+	lockAccQ = "select id from accounts where id"
 	// getAccUpdQ задаёт фрагмент SQL-запроса для проверки get acc upd q.
-	getAccUpdQ  = "role, source, permissions, password_hash"
+	getAccUpdQ = "role, source, permissions, password_hash"
 	// getAccViewQ задаёт фрагмент SQL-запроса для проверки get acc view q.
 	getAccViewQ = "last_login_at, created_at, revision"
 	// revQ задаёт фрагмент SQL-запроса для проверки rev q.
-	revQ        = "select revision from accounts"
+	revQ = "select revision from accounts"
 	// accGrpsQ задаёт фрагмент SQL-запроса для проверки acc grps q.
-	accGrpsQ    = "join access_groups g on g.id"
+	accGrpsQ = "join access_groups g on g.id"
 	// getGrpQ задаёт фрагмент SQL-запроса для проверки get grp q.
-	getGrpQ     = "from access_groups where id"
+	getGrpQ = "from access_groups where id"
 	// insAccQ задаёт фрагмент SQL-запроса для проверки ins acc q.
-	insAccQ     = "insert into accounts"
-	// insAccGrpQ задаёт фрагмент SQL-запроса для проверки ins acc grp q.
-	insAccGrpQ  = "insert into account_groups"
-	// updAccQ задаёт фрагмент SQL-запроса для проверки upd acc q.
-	updAccQ     = "set display_name"
+	insAccQ = "insert into accounts"
 	// delAccQ задаёт фрагмент SQL-запроса для проверки del acc q.
-	delAccQ     = "delete from accounts where id"
+	delAccQ = "delete from accounts where id"
 	// unlockAccQ задаёт фрагмент SQL-запроса для проверки unlock acc q.
-	unlockAccQ  = "set failed_logins = 0, locked_until = null"
+	unlockAccQ = "set failed_logins = 0, locked_until = null"
 	// delSessAllQ задаёт фрагмент SQL-запроса для проверки del sess all q.
 	delSessAllQ = "delete from sessions where account_id"
 )

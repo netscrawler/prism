@@ -23,15 +23,13 @@ import (
 // Константы задают значения для тестов HTTP-обработчиков.
 const (
 	// getSessionSQL задаёт фрагмент SQL-запроса для проверки get session sql.
-	getSessionSQL   = "from sessions s join accounts a"
+	getSessionSQL = "from sessions s join accounts a"
 	// touchSessionSQL задаёт фрагмент SQL-запроса для проверки touch session sql.
 	touchSessionSQL = "update sessions"
 	// getTokenSQL задаёт фрагмент SQL-запроса для проверки get token sql.
-	getTokenSQL     = "from api_tokens t join accounts a"
-	// touchTokenSQL задаёт фрагмент SQL-запроса для проверки touch token sql.
-	touchTokenSQL   = "update api_tokens"
+	getTokenSQL = "from api_tokens t join accounts a"
 	// rawToken задаёт тестовое значение для raw token.
-	rawToken        = "lk_secret"
+	rawToken = "lk_secret"
 )
 
 // sessionColumns перечисляет колонки тестовой записи сессии.

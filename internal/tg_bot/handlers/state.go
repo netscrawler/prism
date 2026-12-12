@@ -7,9 +7,7 @@ import (
 
 const (
 	addUserState    = "add_user"
-	addChatState    = "add_chat"
 	removeUserState = "remove_user"
-	removeChatState = "remove_chat"
 )
 
 type State struct {
