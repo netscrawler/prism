@@ -164,6 +164,32 @@ func loadYAML(t *testing.T, body string) *config.Config {
 	return cfg
 }
 
+// TestLoadExport проверяет настройки Chromium и лимит рендеров.
+func TestLoadExport(t *testing.T) {
+	for _, key := range []string{"EXPORT_CHROMIUM_PATH", "JOBS_CONCURRENCY"} {
+		t.Setenv(key, "")
+		require.NoError(t, os.Unsetenv(key))
+	}
+
+	cfg := loadYAML(t, "metabase_domain: x\n")
+	require.Equal(t, 2, cfg.Jobs.Concurrency)
+	require.Empty(t, cfg.Export.ChromiumPath)
+
+	cfg = loadYAML(
+		t,
+		"jobs:\n  concurrency: 4\nexport:\n  chromium_path: /usr/bin/chromium\n",
+	)
+	require.Equal(t, 4, cfg.Jobs.Concurrency)
+	require.Equal(t, "/usr/bin/chromium", cfg.Export.ChromiumPath)
+
+	cfg = loadYAML(t, "jobs:\n  concurrency: 0\n")
+	require.ErrorContains(
+		t,
+		cfg.ValidateRuntime(),
+		"jobs.concurrency: must be positive",
+	)
+}
+
 // TestLoadDeliveryDelays проверяет загрузку интервалов повторной доставки.
 func TestLoadDeliveryDelays(t *testing.T) {
 	cfg := loadYAML(t, "delivery:\n  retry:\n    delays: [2s, 3s]\n")

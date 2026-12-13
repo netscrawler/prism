@@ -11,32 +11,43 @@ import (
 	"github.com/xuri/excelize/v2"
 )
 
-func TestExcelEquivalenceNumbers(t *testing.T) {
-	file := excelize.NewFile()
-	t.Cleanup(func() { require.NoError(t, file.Close()) })
+type formatCase struct {
+	spec  Spec
+	value any
+}
 
-	localize := strings.NewReplacer(",", "\u00a0", ".", ",")
-	for _, base := range []Spec{
+func excelNumberCases() []formatCase {
+	bases := []Spec{
 		{Kind: Number},
 		{Kind: Integer},
 		{Kind: Money, Currency: "RUB"},
 		{Kind: Money, Currency: "USD"},
 		{Kind: Money, Currency: "EUR"},
-	} {
-		for _, options := range []struct {
-			decimals *int
-			scale    *float64
-			prefix   string
-			suffix   string
-		}{
-			{},
-			{decimals: new(0)},
-			{decimals: new(3)},
-			{scale: new(1.0)},
-			{scale: new(ScaleThousands)},
-			{scale: new(ScaleMillions)},
-			{decimals: new(2), scale: new(ScaleThousands), prefix: "<", suffix: " ед.>"},
-		} {
+	}
+	variants := []struct {
+		decimals *int
+		scale    *float64
+		prefix   string
+		suffix   string
+	}{
+		{},
+		{decimals: new(0)},
+		{decimals: new(3)},
+		{scale: new(1.0)},
+		{scale: new(ScaleThousands)},
+		{scale: new(ScaleMillions)},
+		{
+			decimals: new(2),
+			scale:    new(ScaleThousands),
+			prefix:   "<",
+			suffix:   " ед.>",
+		},
+	}
+	values := []float64{0, -9876.5, 1500.5, 1_234_567_890.125}
+
+	cases := make([]formatCase, 0, len(bases)*len(variants)*len(values))
+	for _, base := range bases {
+		for _, options := range variants {
 			spec := base
 
 			spec.Decimals = options.decimals
@@ -44,26 +55,54 @@ func TestExcelEquivalenceNumbers(t *testing.T) {
 			spec.Prefix = options.prefix
 			spec.Suffix = options.suffix
 
-			code := ExcelNumFmt(spec)
-
-			for _, value := range []float64{0, -9876.5, 1500.5, 1_234_567_890.125} {
-				excel := formatExcelCell(t, file, value, code)
-				number := strings.TrimSuffix(excel, options.suffix)
-
-				require.Equal(
-					t,
-					localize.Replace(number)+options.suffix,
-					FormatValue(
-						value,
-						spec,
-						nil,
-					),
-					"code %s, value %v",
-					code,
-					value,
-				)
+			for _, value := range values {
+				cases = append(cases, formatCase{spec, value})
 			}
 		}
+	}
+
+	return cases
+}
+
+func TestExcelEquivalenceNumbers(t *testing.T) {
+	file := excelize.NewFile()
+	t.Cleanup(func() { require.NoError(t, file.Close()) })
+
+	localize := strings.NewReplacer(",", "\u00a0", ".", ",")
+	for _, test := range excelNumberCases() {
+		code := ExcelNumFmt(test.spec)
+		excel := formatExcelCell(t, file, test.value, code)
+		number := strings.TrimSuffix(excel, test.spec.Suffix)
+
+		require.Equal(
+			t,
+			localize.Replace(number)+test.spec.Suffix,
+			FormatValue(
+				test.value,
+				test.spec,
+				nil,
+			),
+			"code %s, value %v",
+			code,
+			test.value,
+		)
+	}
+}
+
+func excelOtherCases() []formatCase {
+	midnight := time.Date(2026, 1, 1, 21, 30, 18, 0, time.UTC)
+	duration := 49*time.Hour + time.Minute + 2500*time.Millisecond
+
+	return []formatCase{
+		{Spec{Kind: Date}, midnight},
+		{Spec{Kind: DateTime}, midnight},
+		{Spec{Kind: DateTime, DateStyle: Short}, midnight},
+		{Spec{Kind: DateTime, DateStyle: Time}, midnight},
+		{Spec{Kind: Duration}, 0 * time.Second},
+		{Spec{Kind: Duration}, duration},
+		{Spec{Kind: Text}, "готово"},
+		{Spec{Kind: Text, Prefix: "<", Suffix: ">"}, "готово"},
+		{Spec{Kind: Number, NullText: new("—")}, nil},
 	}
 }
 
@@ -74,42 +113,26 @@ func TestExcelEquivalenceOtherValues(t *testing.T) {
 	loc, err := time.LoadLocation("Europe/Moscow")
 	require.NoError(t, err)
 
-	midnight := time.Date(2026, 1, 1, 21, 30, 18, 0, time.UTC)
-	duration := 49*time.Hour + time.Minute + 2500*time.Millisecond
-
-	for _, test := range []struct {
-		spec       Spec
-		value      any
-		excelValue any
-	}{
-		{Spec{Kind: Date}, midnight, midnight.In(loc)},
-		{Spec{Kind: DateTime}, midnight, midnight.In(loc)},
-		{Spec{Kind: DateTime, DateStyle: Short}, midnight, midnight.In(loc)},
-		{Spec{Kind: DateTime, DateStyle: Time}, midnight, midnight.In(loc)},
-		{Spec{Kind: Duration}, 0 * time.Second, 0.0},
-		{Spec{Kind: Duration}, duration, float64(duration) / float64(24*time.Hour)},
-		{Spec{Kind: Text}, "готово", "готово"},
-		{Spec{Kind: Text, Prefix: "<", Suffix: ">"}, "готово", "готово"},
-	} {
+	for _, test := range excelOtherCases() {
 		code := ExcelNumFmt(test.spec)
-		require.Equal(t, formatExcelCell(t, file, test.excelValue, code),
+		excelValue := test.value
+
+		switch value := test.value.(type) {
+		case time.Time:
+			excelValue = value.In(loc)
+		case time.Duration:
+			excelValue = float64(value) / float64(24*time.Hour)
+		case nil:
+			// Для null_text Excel получает текст-заполнитель как обычную строку.
+			code, excelValue = "@", *test.spec.NullText
+		}
+
+		require.Equal(t, formatExcelCell(t, file, excelValue, code),
 			FormatValue(test.value, test.spec, loc), "code %s", code)
 	}
-
-	// Для null_text Excel получает текст-заполнитель как обычную строку.
-	empty := FormatValue(nil, Spec{Kind: Number, NullText: new("—")}, nil)
-	require.Equal(t, formatExcelCell(t, file, "—", "@"), empty)
 }
 
-// Эталоны сверены в Calc и с документированным пределом в 15 цифр в Excel.
-func TestExcelFormatReferences(t *testing.T) {
-	raw, err := os.ReadFile("testdata/excel-format-reference.json")
-	require.NoError(t, err)
-
-	var expected map[string]string
-
-	require.NoError(t, json.Unmarshal(raw, &expected))
-
+func excelReferenceCases() map[string]formatCase {
 	date := time.Date(2026, 1, 2, 0, 30, 0, 0, time.UTC)
 	lastSecond := time.Date(
 		2026,
@@ -121,10 +144,8 @@ func TestExcelFormatReferences(t *testing.T) {
 		600*int(time.Millisecond),
 		time.UTC,
 	)
-	cases := map[string]struct {
-		spec  Spec
-		value any
-	}{
+
+	return map[string]formatCase{
 		"percent": {Spec{Kind: Percent, Decimals: new(1)}, 0.125},
 		"percent_negative": {
 			Spec{Kind: Percent, Scale: new(ScalePercent), Prefix: "Доля: "},
@@ -151,6 +172,18 @@ func TestExcelFormatReferences(t *testing.T) {
 		},
 		"last_second": {Spec{Kind: DateTime}, lastSecond},
 	}
+}
+
+// Эталоны сверены в Calc и с документированным пределом в 15 цифр в Excel.
+func TestExcelFormatReferences(t *testing.T) {
+	raw, err := os.ReadFile("testdata/excel-format-reference.json")
+	require.NoError(t, err)
+
+	var expected map[string]string
+
+	require.NoError(t, json.Unmarshal(raw, &expected))
+
+	cases := excelReferenceCases()
 	require.Len(t, expected, len(cases))
 
 	for name, test := range cases {

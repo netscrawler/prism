@@ -46,6 +46,11 @@ tasks:
     cmds:
       - go tool sqlc generate
 
+  test:chromium:
+    desc: Run export tests with Chromium
+    cmds:
+      - go test -tags chromium ./internal/export/...
+
   docker-build:
     desc: Build docker image
     cmds:

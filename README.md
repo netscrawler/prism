@@ -303,6 +303,19 @@ make test    # Запуск тестов
 make clean   # Очистка
 ```
 
+Для браузерных тестов экспорта нужны Chromium или Chromium Headless Shell и шрифт Liberation Sans.
+Запускайте тесты от обычного пользователя с включённой песочницей Chromium. Команда найдёт браузер в `PATH`.
+
+```bash
+task test:chromium
+```
+
+На Fedora для Chromium Headless Shell можно задать путь явно.
+
+```bash
+EXPORT_CHROMIUM_PATH=/usr/lib64/chromium-browser/headless_shell task test:chromium
+```
+
 ## Примечания
 
 - В репозитории есть локальные файлы `config/local.yaml`, `config/local_docker.yaml`, `.env`, `reports/` и тестовые SQL-данные. Перед запуском проверьте, что секреты и адреса соответствуют вашему окружению.

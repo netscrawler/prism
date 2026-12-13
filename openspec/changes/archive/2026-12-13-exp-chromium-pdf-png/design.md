@@ -9,13 +9,13 @@
 ## Decisions
 
 ### D1. Пул
-`browser.Pool{allocator, sem chan struct{}}`: один `chromedp.NewExecAllocator` (флаги `--headless`, `--disable-gpu`, `--no-first-run`, путь к бинарнику из конфига `export.chromium_path`), на рендер — `chromedp.NewContext` (вкладка). Семафор размером `jobs.concurrency` (по умолчанию 2). При ошибке соединения с браузером — пересоздание аллокатора под мьютексом.
+`browser.Pool` использует один `chromedp.NewExecAllocator` с флагами `--headless`, `--disable-gpu`, `--no-first-run` и путём к бинарнику из `export.chromium_path`. На каждый рендер создаётся изолированный профиль с одной вкладкой. Первую вкладку профиля Chromium открывает в отдельном окне. Семафор `jobs.concurrency` ограничивает число активных рендеров, по умолчанию до двух. После потери соединения следующий рендер запускает новый процесс под защитой семафора запуска.
 
 ### D2. Блокировка сети
 `fetch.Enable` с шаблоном `*`: запросы к `about:`/`data:` продолжаются, остальные — `FailRequest(BlockedByClient)`. Документ грузится `Page.setDocumentContent`, поэтому сетевых запросов у корректного html нет; блокировка — защита от ошибки рендера.
 
 ### D3. Пагинация
-`assets/js/paginate.js` (встроен, хеширован): ждёт `chartsReady`, измеряет `data-block-id`-секции и строки сетки, раскладывает строки по контейнерам `.page` с высотой A4 минус поля и колонтитулы; таблицу, не влезающую целиком, режет по `<tr>` с копией `<thead>`; вкладки — с новой страницы; неделимый блок выше страницы — `window.__paginationError = {code:"block_too_tall", block}`. Html-формат (лента) этот скрипт не содержит: пагинация вызывается только для pdf и png (`Runtime.evaluate`).
+`assets/js/paginate.js` встраивается в бинарник и выполняется через `Runtime.evaluate` для PDF и PNG. CSP-хеши HTML описывают встроенные в него скрипты. Пагинация ждёт `chartsReady`, измеряет секции и строки сетки, распределяет их по страницам A4 с полями и колонтитулами. Таблица делится по `<tr>` с повтором `<thead>`. Каждая вкладка начинается с новой страницы. Для слишком высокого блока `window.__paginationError` содержит код `block_too_tall`, идентификатор блока и его путь в layout.
 
 ### D4. Печать и скриншоты
 Pdf: `@page{size:A4 portrait|landscape; margin:0}` и `page-break-after` у `.page`, `PrintToPDF` с `PreferCSSPageSize`. Png: `Emulation.setDeviceMetricsOverride` с `deviceScaleFactor:2`, затем `CaptureScreenshot` с `clip` по каждому `.page`. Обе операции в одной вкладке после одной пагинации.

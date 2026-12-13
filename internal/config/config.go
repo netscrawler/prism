@@ -74,6 +74,10 @@ type Config struct {
 	Alerts runlog.AlertsConfig `comment:"Уведомления администраторов о сбоях отчётов." yaml:"alerts"`
 	// Runs задаёт настройки хранения истории запусков.
 	Runs runlog.Config `comment:"Журнал запусков отчётов." yaml:"runs"`
+	// Jobs задаёт лимиты выполнения запусков.
+	Jobs jobs `comment:"Выполнение запусков отчётов." yaml:"jobs"`
+	// Export задаёт параметры постраничного рендера.
+	Export exportConfig `comment:"Экспорт отчётов." yaml:"export"`
 	// Delivery задаёт настройки повторов доставки.
 	Delivery delivery `comment:"Доставка отчётов." yaml:"delivery"`
 	// Secrets задаёт ключ шифрования секретов.
@@ -82,6 +86,18 @@ type Config struct {
 	LK lk.Config `comment:"Личный кабинет (веб-интерфейс и API /api/v1/auth, /api/v1/lk)." yaml:"lk"`
 	// Metrics задаёт адрес и настройки сервера метрик.
 	Metrics metrics.Config `comment:"Сервер /metrics и /healthz." yaml:"metrics"`
+}
+
+const (
+	defaultJobsConcurrency = 2
+)
+
+type jobs struct {
+	Concurrency int `comment:"Лимит параллельных рендеров Chromium." env:"JOBS_CONCURRENCY" yaml:"concurrency"`
+}
+
+type exportConfig struct {
+	ChromiumPath string `comment:"Путь к Chromium. Пустое значение — поиск в PATH." env:"EXPORT_CHROMIUM_PATH" yaml:"chromium_path"`
 }
 
 // secrets содержит ключ шифрования секретов.
@@ -110,7 +126,7 @@ type timeout struct {
 
 // Load загружает конфигурацию из файла или из переменных окружения.
 func Load(path string) (*Config, error) {
-	var cfg Config
+	cfg := Config{Jobs: jobs{Concurrency: defaultJobsConcurrency}}
 
 	configPath := fetchConfigPath(path)
 
@@ -218,6 +234,10 @@ func (c Config) ValidateRuntime() error {
 	need("database.host", c.Database.Host == "")
 	need("database.user", c.Database.User == "")
 	need("database.name", c.Database.Name == "")
+
+	if c.Jobs.Concurrency < 1 {
+		errs = append(errs, errors.New("jobs.concurrency: must be positive"))
+	}
 
 	if c.SMTP.Host != "" {
 		need("smtp.email", c.SMTP.Email == "")

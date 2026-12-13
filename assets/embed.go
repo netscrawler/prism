@@ -17,3 +17,8 @@ var ECharts string
 //
 //go:embed js/init.js
 var ChartInit string
+
+// Paginate содержит скрипт измерения и подготовки страниц для Chromium.
+//
+//go:embed js/paginate.js
+var Paginate string

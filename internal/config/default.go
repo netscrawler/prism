@@ -38,6 +38,7 @@ const (
 // Default создаёт пример конфигурации со значениями по умолчанию.
 func Default() *Config {
 	return &Config{
+		Jobs: jobs{Concurrency: defaultJobsConcurrency},
 		Log: logger.LogConfig{
 			Level:   "prod",
 			File:    "./log.log",

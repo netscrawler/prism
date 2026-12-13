@@ -260,6 +260,16 @@ alerts:
 runs:
     # Сколько хранить журнал запусков отчётов.
     retention: 720h
+# Выполнение запусков отчётов.
+jobs:
+    # Лимит параллельных рендеров Chromium.
+    concurrency: 2
+
+# Экспорт отчётов.
+export:
+    # Путь к Chromium. Пустое значение — поиск в PATH.
+    chromium_path: ""
+
 # Доставка отчётов.
 delivery:
     retry:
