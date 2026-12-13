@@ -12,7 +12,10 @@
         {{else with .Divider}}
             <hr class="report-divider">
         {{else with .Chart}}
-            <div class="report-chart"></div>
+            <div class="report-chart" data-chart>
+                <div class="chart-canvas chart-{{chartHeight .Height}}" data-chart-canvas></div>
+                <script type="application/json">{{chartJSON .}}</script>
+            </div>
         {{end}}
     </section>
 {{end}}

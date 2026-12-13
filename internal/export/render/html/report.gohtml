@@ -29,6 +29,8 @@
     {{end}}
     {{with .Page.Footer}}<footer class="report-footer">{{.}}</footer>{{end}}
 </main>
+{{range .Scripts}}<script>{{.Source}}</script>
+{{end}}
 </body>
 </html>
 

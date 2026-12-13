@@ -7,3 +7,13 @@ import "embed"
 //
 //go:embed fonts/*.ttf
 var FontFS embed.FS
+
+// ECharts содержит полную сборку Apache ECharts для HTML-отчётов.
+//
+//go:embed js/echarts.min.js
+var ECharts string
+
+// ChartInit содержит скрипт отрисовки графиков HTML-отчёта.
+//
+//go:embed js/init.js
+var ChartInit string

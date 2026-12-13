@@ -112,6 +112,48 @@ func TestReportFixtureValidation(t *testing.T) {
 	}
 }
 
+func TestChartFormats(t *testing.T) {
+	const report = `{
+		"title":"Отчёт","formats":["html"],
+		"layout":{"page":{"orientation":"portrait"},"rows":[{"blocks":[{
+			"id":"chart","w":12,"type":"chart","table":"data","kind":"line","x":"day",
+			"series":[{"field":"rate"}],"formats": FORMATS
+		}]}]}
+	}`
+
+	for _, test := range []struct {
+		name    string
+		formats string
+		path    string
+	}{
+		{"percent", `{"rate":{"format":"percent","decimals":1}}`, ""},
+		{"unknown column", `{"a~/b":{"format":"percent"}}`, "/a~0~1b"},
+		{"invalid code", `{"rate":{"format":"percent","decimals":254}}`, "/rate/format"},
+		{"invalid setting", `{"rate":{"digits":1}}`, "/rate/digits"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			issues := Validate(
+				[]byte(strings.Replace(report, "FORMATS", test.formats, 1)),
+				[]string{"data"},
+			)
+			if test.path == "" {
+				require.Empty(t, issues)
+
+				return
+			}
+
+			require.True(
+				t,
+				slices.ContainsFunc(issues, func(issue FieldError) bool {
+					return issue.Path == "/layout/rows/0/blocks/0/formats"+test.path
+				}),
+				"%+v",
+				issues,
+			)
+		})
+	}
+}
+
 func compileFixtureSchema(t *testing.T) *jsonschema.Schema {
 	t.Helper()
 

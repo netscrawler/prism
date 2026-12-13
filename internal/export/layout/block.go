@@ -89,23 +89,24 @@ type ChartKind string
 
 // ChartOptions содержит настройки графика и ссылки на поля таблицы.
 type ChartOptions struct {
-	Kind       ChartKind   `json:"kind,omitempty"`
-	Legend     string      `json:"legend,omitempty"`
-	Height     string      `json:"height,omitempty"`
-	Stacked    bool        `json:"stacked,omitempty"`
-	Horizontal bool        `json:"horizontal,omitempty"`
-	X          string      `json:"x,omitempty"`
-	Y          string      `json:"y,omitempty"`
-	Series     []Series    `json:"series,omitempty"`
-	SplitBy    string      `json:"split_by,omitempty"`
-	Value      string      `json:"value,omitempty"`
-	Size       string      `json:"size,omitempty"`
-	Parent     string      `json:"parent,omitempty"`
-	Min        *float64    `json:"min,omitempty"`
-	Max        *float64    `json:"max,omitempty"`
-	Thresholds []Threshold `json:"thresholds,omitempty"`
-	Source     string      `json:"source,omitempty"`
-	Target     string      `json:"target,omitempty"`
+	Kind       ChartKind              `json:"kind,omitempty"`
+	Legend     string                 `json:"legend,omitempty"`
+	Height     string                 `json:"height,omitempty"`
+	Stacked    bool                   `json:"stacked,omitempty"`
+	Horizontal bool                   `json:"horizontal,omitempty"`
+	X          string                 `json:"x,omitempty"`
+	Y          string                 `json:"y,omitempty"`
+	Series     []Series               `json:"series,omitempty"`
+	SplitBy    string                 `json:"split_by,omitempty"`
+	Value      string                 `json:"value,omitempty"`
+	Size       string                 `json:"size,omitempty"`
+	Parent     string                 `json:"parent,omitempty"`
+	Min        *float64               `json:"min,omitempty"`
+	Max        *float64               `json:"max,omitempty"`
+	Thresholds []Threshold            `json:"thresholds,omitempty"`
+	Source     string                 `json:"source,omitempty"`
+	Target     string                 `json:"target,omitempty"`
+	Formats    map[string]format.Spec `json:"formats,omitempty"`
 }
 
 // Series описывает ряд данных и его оформление.

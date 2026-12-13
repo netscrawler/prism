@@ -3,10 +3,14 @@ package html
 
 import (
 	"bytes"
+	"crypto/sha256"
 	"embed"
+	"encoding/base64"
+	"encoding/json"
 	"fmt"
 	"html/template"
 
+	static "support_bot/assets"
 	"support_bot/internal/export/document"
 )
 
@@ -16,12 +20,39 @@ type Result struct {
 	ScriptHashes []string
 }
 
+type reportView struct {
+	*document.Doc
+
+	Scripts []inlineScript
+}
+
+type inlineScript struct {
+	Source template.JS
+	hash   string
+}
+
+var chartScripts = []inlineScript{
+	newInlineScript(static.ECharts),
+	newInlineScript(static.ChartInit),
+}
+
+func newInlineScript(source string) inlineScript {
+	digest := sha256.Sum256([]byte(source))
+
+	return inlineScript{
+		Source: template.JS(source),
+		hash:   "sha256-" + base64.StdEncoding.EncodeToString(digest[:]),
+	}
+}
+
 //go:embed *.gohtml report.css
 var assets embed.FS
 
 var reportTemplate = template.Must(
 	template.New("report.gohtml").Funcs(template.FuncMap{
 		"alignment":    columnAlignment,
+		"chartHeight":  chartHeight,
+		"chartJSON":    chartJSON,
 		"columnWidths": columnWidths,
 		"cssColor":     cssColor,
 		"miniBar":      miniBar,
@@ -32,12 +63,57 @@ var reportTemplate = template.Must(
 
 // Render формирует самодостаточный HTML разрешённого документа.
 func Render(doc *document.Doc) (Result, error) {
+	view := reportView{Doc: doc}
+	result := Result{}
+
+	if doc != nil && hasCharts(doc) {
+		view.Scripts = chartScripts
+		for _, script := range view.Scripts {
+			result.ScriptHashes = append(result.ScriptHashes, script.hash)
+		}
+	}
+
 	var output bytes.Buffer
 
-	err := reportTemplate.ExecuteTemplate(&output, "report.gohtml", doc)
+	err := reportTemplate.ExecuteTemplate(&output, "report.gohtml", view)
 	if err != nil {
 		return Result{}, fmt.Errorf("render report HTML: %w", err)
 	}
 
-	return Result{HTML: output.Bytes()}, nil
+	result.HTML = output.Bytes()
+
+	return result, nil
+}
+
+func hasCharts(doc *document.Doc) bool {
+	for _, tab := range doc.Tabs {
+		for _, row := range tab.Rows {
+			for _, block := range row.Blocks {
+				if block.Chart != nil {
+					return true
+				}
+			}
+		}
+	}
+
+	return false
+}
+
+func chartJSON(chart *document.ChartView) (template.JS, error) {
+	// json.Marshal экранирует HTML, включая закрывающий тег script.
+	data, err := json.Marshal(chartOption(chart))
+	if err != nil {
+		return "", fmt.Errorf("encode chart options: %w", err)
+	}
+
+	return template.JS(data), nil
+}
+
+func chartHeight(height string) string {
+	switch height {
+	case "s", "l":
+		return height
+	default:
+		return "m"
+	}
 }

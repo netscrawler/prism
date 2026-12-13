@@ -157,6 +157,13 @@ func chartVariantSchema(fields, alternative []Field) Schema {
 		"legend":       stringEnum("none", "top", "bottom", "right"),
 		"height":       stringEnum("s", "m", "l"),
 		"on_click":     schemaRef("onClick"),
+		"formats": {
+			schemaType:      schemaObject,
+			"propertyNames": fieldReference(),
+			schemaAdditionalProperties: withFormatScale(
+				objectSchema(formatProperties()),
+			),
+		},
 	}
 	required := []string{tableField, chartKindField}
 

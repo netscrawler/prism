@@ -2,6 +2,9 @@
 package table
 
 import (
+	"reflect"
+	"time"
+
 	"github.com/google/cel-go/common/types"
 	"github.com/google/cel-go/common/types/ref"
 )
@@ -30,6 +33,20 @@ type Column struct {
 type Table struct {
 	Columns []Column `json:"columns"`
 	Rows    [][]any  `json:"rows"`
+}
+
+// ValueKey нормализует сравнимое значение для группировки без потери типа.
+func ValueKey(value any) any {
+	switch value := value.(type) {
+	case time.Time:
+		return value.UTC()
+	case int, int8, int16, int32, int64:
+		return reflect.ValueOf(value).Int()
+	case float32, float64:
+		return reflect.ValueOf(value).Float()
+	default:
+		return value
+	}
 }
 
 var celTypes = map[Type]ref.Type{

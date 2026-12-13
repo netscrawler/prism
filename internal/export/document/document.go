@@ -4,6 +4,7 @@ package document
 import (
 	"time"
 
+	"support_bot/internal/export/format"
 	"support_bot/internal/export/layout"
 	"support_bot/internal/export/table"
 )
@@ -129,6 +130,13 @@ type ChartView struct {
 	Series     []Series
 	Categories []any
 	Gauge      *ChartGauge
+	Formats    ChartFormats
+	Location   *time.Location
+}
+
+// ChartFormats задаёт представление полей общей для графика проекции.
+type ChartFormats struct {
+	X, Y, Size, Value, Label, Parent, Source, Target format.Spec
 }
 
 // Series описывает ряд графика.
@@ -137,6 +145,7 @@ type Series struct {
 	Color  string
 	As     string
 	Axis   string
+	Format format.Spec
 	Points []ChartPoint
 }
 
@@ -154,10 +163,12 @@ type ChartPoint struct {
 
 // ChartGauge содержит одно значение и диапазоны индикатора.
 type ChartGauge struct {
+	Title      string
 	Value      any
 	Min        float64
 	Max        float64
 	Thresholds []layout.Threshold
+	Format     format.Spec
 }
 
 // TextView содержит текст блока.

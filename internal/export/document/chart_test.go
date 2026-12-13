@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"support_bot/internal/export/format"
 	"support_bot/internal/export/layout"
 	"support_bot/internal/export/table"
 
@@ -87,9 +88,11 @@ func TestResolveChartKinds(t *testing.T) {
 
 			if test.singleRow {
 				require.Equal(t, &ChartGauge{
-					Value: 2.5,
-					Min:   0,
-					Max:   10,
+					Title:  "amount",
+					Value:  2.5,
+					Min:    0,
+					Max:    10,
+					Format: format.Spec{Kind: format.Number},
 					Thresholds: []layout.Threshold{
 						{To: 4, Color: layout.Palette[7].Hex},
 					},
@@ -247,5 +250,107 @@ func TestResolveChartInvalidInput(t *testing.T) {
 			failure.Path,
 		)
 		require.NotContains(t, err.Error(), "private")
+	}
+}
+
+func TestResolveChartHierarchyCycle(t *testing.T) {
+	source := table.Table{
+		Columns: []table.Column{
+			{Name: "from", Type: table.String},
+			{Name: "to", Type: table.String},
+			{Name: "value", Type: table.Integer},
+		},
+		Rows: [][]any{{"A", "B", 2}, {"B", "A", 3}},
+	}
+
+	for _, block := range []layout.Block{
+		{Kind: layout.ChartKindTreemap, Label: "to", Parent: "from", Value: "value"},
+		{Kind: layout.ChartKindSankey, Source: "from", Target: "to", Value: "value"},
+	} {
+		block.Type, block.Table = layout.BlockTypeChart, "flow"
+
+		_, err := Resolve(
+			t.Context(),
+			map[string]table.Table{"flow": source},
+			layout.Layout{Rows: []layout.Row{{Blocks: []layout.Block{block}}}},
+			PageContext{NodeIndex: 2},
+		)
+
+		var failure BlockError
+
+		require.ErrorAs(t, err, &failure)
+		require.Equal(t, RenderFailed, failure.Code)
+		require.Equal(
+			t,
+			"/nodes/2/properties/layout/rows/0/blocks/0",
+			failure.Path,
+		)
+		require.Contains(t, failure.Message, "цикл")
+	}
+}
+
+func TestResolveTreemapDepthLimit(t *testing.T) {
+	for _, test := range []struct {
+		name   string
+		kind   layout.ChartKind
+		depth  int
+		reject bool
+	}{
+		{"256 уровней Treemap", layout.ChartKindTreemap, 256, false},
+		{"257 уровней Treemap", layout.ChartKindTreemap, 257, true},
+		{"257 уровней Sankey", layout.ChartKindSankey, 257, false},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			source := table.Table{
+				Columns: []table.Column{
+					{Name: "from", Type: table.Integer},
+					{Name: "to", Type: table.Integer},
+					{Name: "value", Type: table.Integer},
+				},
+				Rows: make([][]any, test.depth),
+			}
+
+			source.Rows[0] = []any{nil, 0, nil}
+
+			for level := 1; level < test.depth; level++ {
+				source.Rows[level] = []any{level - 1, level, 1}
+			}
+
+			block := layout.Block{
+				Type:   layout.BlockTypeChart,
+				Table:  "flow",
+				Kind:   test.kind,
+				Label:  "to",
+				Parent: "from",
+				Source: "from",
+				Target: "to",
+				Value:  "value",
+			}
+			_, err := Resolve(
+				t.Context(),
+				map[string]table.Table{"flow": source},
+				layout.Layout{
+					Rows: []layout.Row{{Blocks: []layout.Block{block}}},
+				},
+				PageContext{NodeIndex: 2},
+			)
+
+			if !test.reject {
+				require.NoError(t, err)
+
+				return
+			}
+
+			var failure BlockError
+
+			require.ErrorAs(t, err, &failure)
+			require.Equal(t, ChartTooLarge, failure.Code)
+			require.Equal(
+				t,
+				"/nodes/2/properties/layout/rows/0/blocks/0",
+				failure.Path,
+			)
+			require.Contains(t, failure.Message, "256")
+		})
 	}
 }

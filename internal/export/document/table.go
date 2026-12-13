@@ -265,7 +265,7 @@ func groupTableRows(
 		}
 
 		value := row[field]
-		key := tableGroupKey(value)
+		key := table.ValueKey(value)
 		i, seen := known[key]
 
 		if !seen {

@@ -11,20 +11,23 @@ import (
 )
 
 const (
-	maxChartSeries = 20
-	maxChartPoints = 5000
+	maxChartSeries  = 20
+	maxChartPoints  = 5000
+	maxTreemapDepth = 256
 )
 
 type chartInput struct {
-	source table.Table
-	index  map[string]int
-	loc    *time.Location
+	source  table.Table
+	index   map[string]int
+	loc     *time.Location
+	formats map[string]format.Spec
 }
 
 type chartField struct {
 	name    string
 	index   int
 	numeric bool
+	spec    format.Spec
 }
 
 func categoryField(name string) *chartField { return &chartField{name: name} }
@@ -41,6 +44,14 @@ func (field *chartField) value(row []any) any {
 	return row[field.index]
 }
 
+func (field *chartField) resolvedFormat() format.Spec {
+	if field == nil {
+		return format.Spec{}
+	}
+
+	return field.spec
+}
+
 func (input chartInput) bind(fields ...*chartField) error {
 	for _, field := range fields {
 		if field == nil {
@@ -54,12 +65,18 @@ func (input chartInput) bind(fields ...*chartField) error {
 			)
 		}
 
-		if field.numeric &&
-			!numericTableColumn(input.source.Columns[index].Type) {
+		kind := input.source.Columns[index].Type
+		if field.numeric && !numericTableColumn(kind) {
 			return blockFailure("График требует числовую колонку.")
 		}
 
+		spec, _, err := prepareCellFormat(input.formats[field.name], kind)
+		if err != nil {
+			return err
+		}
+
 		field.index = index
+		field.spec = spec
 	}
 
 	return nil
@@ -97,10 +114,15 @@ func resolveChart(
 		return nil, err
 	}
 
-	input := chartInput{source: source, index: index, loc: loc}
+	input := chartInput{
+		source:  source,
+		index:   index,
+		loc:     loc,
+		formats: options.Formats,
+	}
 	view := &ChartView{
 		Kind: options.Kind, Legend: options.Legend, Height: options.Height,
-		Stacked: options.Stacked, Horizontal: options.Horizontal,
+		Stacked: options.Stacked, Horizontal: options.Horizontal, Location: loc,
 	}
 
 	switch options.Kind {
@@ -162,8 +184,11 @@ func (input chartInput) wide(
 	}
 
 	radar := view.Kind == layout.ChartKindRadar
-	if !radar {
+	if radar {
+		view.Formats.Label = axis.spec
+	} else {
 		view.XType = input.axisType(axis)
+		view.Formats.X = axis.spec
 	}
 
 	fields := make([]*chartField, len(series))
@@ -199,6 +224,7 @@ func (input chartInput) wide(
 			Color:  color,
 			As:     spec.As,
 			Axis:   spec.Axis,
+			Format: field.spec,
 			Points: make([]ChartPoint, 0, len(input.source.Rows)),
 		}
 	}
@@ -286,7 +312,16 @@ func (input chartInput) otherPoints(
 		return blockFailure("Неизвестный вид графика.")
 	}
 
-	return input.points(ctx, view, projection)
+	if err := input.points(ctx, view, projection); err != nil {
+		return err
+	}
+
+	switch options.Kind {
+	case layout.ChartKindTreemap, layout.ChartKindSankey:
+		return checkChartHierarchy(view.Series[0].Points, options.Kind)
+	default:
+		return nil
+	}
 }
 
 func (input chartInput) points(
@@ -312,20 +347,26 @@ func (input chartInput) points(
 		view.XType = input.axisType(p.x)
 	}
 
+	view.Formats = ChartFormats{
+		X: p.x.resolvedFormat(), Y: p.y.resolvedFormat(),
+		Size: p.size.resolvedFormat(), Value: p.value.resolvedFormat(),
+		Label: p.label.resolvedFormat(), Parent: p.parent.resolvedFormat(),
+		Source: p.source.resolvedFormat(), Target: p.target.resolvedFormat(),
+	}
+
 	series := make(map[any]int)
-
-	var splitSpec format.Spec
-
 	if p.split == nil {
+		title := ""
+		if field := cmp.Or(p.value, p.y); field != nil {
+			title = field.name
+		}
+
 		view.Series = []Series{{
+			Title:  title,
 			Color:  layout.Palette[0].Hex,
 			Points: make([]ChartPoint, 0, len(input.source.Rows)),
 		}}
 		series[nil] = 0
-	} else {
-		splitSpec = splitSpec.WithDefault(
-			input.source.Columns[p.split.index].Type,
-		)
 	}
 
 	categories := make(map[any]struct{})
@@ -335,7 +376,7 @@ func (input chartInput) points(
 		}
 
 		group := p.split.value(row)
-		key := tableGroupKey(group)
+		key := table.ValueKey(group)
 		position, exists := series[key]
 
 		if !exists {
@@ -351,7 +392,7 @@ func (input chartInput) points(
 			view.Series = append(
 				view.Series,
 				Series{
-					Title: format.FormatValue(group, splitSpec, input.loc),
+					Title: format.FormatValue(group, p.split.spec, input.loc),
 					Color: color,
 				},
 			)
@@ -359,7 +400,7 @@ func (input chartInput) points(
 
 		x := p.x.value(row)
 		if p.x != nil {
-			key := tableGroupKey(x)
+			key := table.ValueKey(x)
 			if _, found := categories[key]; !found {
 				categories[key] = struct{}{}
 
@@ -430,9 +471,11 @@ func (input chartInput) gauge(
 	}
 
 	return &ChartGauge{
+		Title:      value.name,
 		Value:      raw,
 		Min:        *options.Min,
 		Max:        *options.Max,
 		Thresholds: thresholds,
+		Format:     value.spec,
 	}, nil
 }

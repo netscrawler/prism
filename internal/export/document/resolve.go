@@ -12,7 +12,7 @@ import (
 const (
 	// RenderFailed — код ошибки разрешения блока.
 	RenderFailed = "render_failed"
-	// ChartTooLarge — код превышения допустимого числа точек или рядов.
+	// ChartTooLarge — код превышения ограничений размера графика.
 	ChartTooLarge = "chart_too_large"
 )
 

@@ -116,16 +116,3 @@ func compareTableValues(left, right any) int {
 		)
 	}
 }
-
-func tableGroupKey(value any) any {
-	switch value := value.(type) {
-	case time.Time:
-		return value.UTC()
-	case int, int8, int16, int32, int64:
-		return reflect.ValueOf(value).Int()
-	case float32, float64:
-		return reflect.ValueOf(value).Float()
-	default:
-		return value
-	}
-}

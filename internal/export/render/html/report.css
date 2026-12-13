@@ -155,6 +155,9 @@ body {
 
 .metric-value { font-size: 30px; font-weight: 700; }
 .metric-delta { color: #4c5773; font-weight: 600; }
+.chart-canvas.chart-s { height: 220px; }
+.chart-canvas.chart-m { height: 320px; }
+.chart-canvas.chart-l { height: 420px; }
 .report-text p, .report-text ul, .report-text ol { margin: 0 0 8px; }
 .report-text :last-child { margin-bottom: 0; }
 .report-heading { margin: 0; font-size: 20px; }

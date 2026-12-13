@@ -5,6 +5,7 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"sync"
 
@@ -129,6 +130,10 @@ func validateRows(issues []error, rows []Row, path string) []error {
 				issues = validateFormat(issues, block.Spec, blockPath)
 			}
 
+			if len(block.ChartOptions.Formats) != 0 {
+				issues = validateChartFormats(issues, block, blockPath)
+			}
+
 			for k, column := range block.Columns {
 				issues = validateFormat(
 					issues,
@@ -148,6 +153,39 @@ func validateRows(issues []error, rows []Row, path string) []error {
 				),
 			})
 		}
+	}
+
+	return issues
+}
+
+func validateChartFormats(issues []error, block Block, path string) []error {
+	fields := make([]string, 0, 9+len(block.Series))
+
+	fields = append(fields,
+		block.X, block.Y, block.Label, block.Value, block.Size, block.Parent,
+		block.Source, block.Target, block.SplitBy,
+	)
+
+	for _, series := range block.Series {
+		fields = append(fields, series.Field)
+	}
+
+	for _, field := range slices.Sorted(maps.Keys(block.ChartOptions.Formats)) {
+		fieldPath := path + "/formats/" + pointerEscape.Replace(field)
+		if !slices.Contains(fields, field) {
+			issues = append(issues, FieldError{
+				Path: fieldPath, Code: schemaErrorCode,
+				Message: "Колонка не используется в графике.",
+			})
+
+			continue
+		}
+
+		issues = validateFormat(
+			issues,
+			block.ChartOptions.Formats[field],
+			fieldPath,
+		)
 	}
 
 	return issues
