@@ -12,6 +12,7 @@ import (
 
 	static "support_bot/assets"
 	"support_bot/internal/export/document"
+	"support_bot/internal/export/layout"
 )
 
 // Result содержит HTML отчёта и CSP-хеши его встроенных скриптов.
@@ -53,7 +54,7 @@ var reportTemplate = template.Must(
 		"alignment":    columnAlignment,
 		"chartHeight":  chartHeight,
 		"chartJSON":    chartJSON,
-		"columnWidths": columnWidths,
+		"columnWidths": layout.ColumnWidths,
 		"cssColor":     cssColor,
 		"miniBar":      miniBar,
 		"tableGroups":  tableGroups,

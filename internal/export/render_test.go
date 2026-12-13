@@ -1,9 +1,11 @@
 package export
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"testing"
 
 	"support_bot/internal/export/browser"
@@ -11,6 +13,7 @@ import (
 	"support_bot/internal/export/layout"
 
 	"github.com/stretchr/testify/require"
+	"github.com/xuri/excelize/v2"
 )
 
 func TestRenderKeepsSuccessfulFormats(t *testing.T) {
@@ -23,7 +26,7 @@ func TestRenderKeepsSuccessfulFormats(t *testing.T) {
 			layout.FormatPNG,
 			layout.FormatPDF,
 			layout.FormatHTML,
-			layout.FormatXLSX,
+			layout.FormatCSV,
 		},
 		PageContext: document.PageContext{Title: "Заказы"},
 		FileName:    "../за\r\nказы",
@@ -45,7 +48,7 @@ func TestRenderKeepsSuccessfulFormats(t *testing.T) {
 	require.ErrorIs(t, out.Errors[layout.FormatPDF], printFailure)
 	require.ErrorContains(
 		t,
-		out.Errors[layout.FormatXLSX],
+		out.Errors[layout.FormatCSV],
 		"unsupported export format",
 	)
 	require.Len(t, out.Artifacts, 3)
@@ -73,6 +76,72 @@ func TestRenderKeepsSuccessfulFormats(t *testing.T) {
 	require.Equal(t, "заказы.html", out.Artifacts[2].Name)
 	require.Equal(t, "text/html; charset=utf-8", out.Artifacts[2].ContentType)
 	require.Contains(t, string(out.Artifacts[2].Bytes), "<title>Заказы</title>")
+}
+
+func TestRenderXLSXAlongsideHTML(t *testing.T) {
+	t.Parallel()
+
+	out := Render(t.Context(), Input{
+		Formats: []layout.Format{
+			layout.FormatXLSX,
+			layout.FormatPDF,
+			layout.FormatHTML,
+		},
+		Layout: layout.Layout{Rows: []layout.Row{{Blocks: []layout.Block{
+			{
+				ID:    "summary",
+				Width: 12,
+				Type:  layout.BlockTypeHeading,
+				Text:  "Сводка",
+			},
+		}}}},
+		FileName: "../сво\r\nдка",
+	})
+	require.Len(t, out.Errors, 1)
+	require.ErrorContains(t, out.Errors[layout.FormatPDF], "Chromium pool")
+	require.Len(t, out.Artifacts, 2)
+
+	workbook := out.Artifacts[0]
+	require.Equal(t, layout.FormatXLSX, workbook.Format)
+	require.Equal(t, "сводка.xlsx", workbook.Name)
+	require.Equal(
+		t,
+		"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+		workbook.ContentType,
+	)
+
+	book, err := excelize.OpenReader(bytes.NewReader(workbook.Bytes))
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, book.Close()) })
+	require.Equal(t, []string{"Отчёт"}, book.GetSheetList())
+
+	cell, err := book.GetCellValue("Отчёт", "A1")
+	require.NoError(t, err)
+	require.Equal(t, "Сводка", cell)
+	require.Equal(t, layout.FormatHTML, out.Artifacts[1].Format)
+	require.Contains(t, string(out.Artifacts[1].Bytes), "Сводка")
+}
+
+func TestRenderKeepsHTMLIfXLSXFails(t *testing.T) {
+	t.Parallel()
+
+	text := strings.Repeat("x", excelize.TotalCellChars+1)
+	out := Render(t.Context(), Input{
+		Formats: []layout.Format{layout.FormatXLSX, layout.FormatHTML},
+		Layout: layout.Layout{Rows: []layout.Row{{Blocks: []layout.Block{{
+			ID: "note", Width: 12, Type: layout.BlockTypeText, Text: text,
+		}}}}},
+		ReportName: "report",
+	})
+	require.Len(t, out.Errors, 1)
+	require.ErrorIs(
+		t,
+		out.Errors[layout.FormatXLSX],
+		excelize.ErrCellCharsLength,
+	)
+	require.Len(t, out.Artifacts, 1)
+	require.Equal(t, "report.html", out.Artifacts[0].Name)
+	require.Contains(t, string(out.Artifacts[0].Bytes), text)
 }
 
 func TestRenderAddsFullPaginationErrorPath(t *testing.T) {

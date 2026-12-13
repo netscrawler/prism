@@ -91,6 +91,11 @@ func ExcelNumFmt(spec Spec) string {
 	return code
 }
 
+// IsExcelText сообщает, выводит ли код формата значение как текст.
+func IsExcelText(code string) bool {
+	return parseCode(code).mask == "@"
+}
+
 func numberCode(spec Spec) string {
 	decimals := 2
 	if spec.Kind == Percent || spec.Kind == Integer {

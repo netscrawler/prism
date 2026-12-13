@@ -11,6 +11,7 @@ import (
 	"support_bot/internal/export/document"
 	"support_bot/internal/export/layout"
 	"support_bot/internal/export/render/html"
+	"support_bot/internal/export/render/xlsx"
 	"support_bot/internal/export/table"
 )
 
@@ -56,18 +57,48 @@ func render(ctx context.Context, in Input, printPaged printPages) Output {
 	out := Output{Errors: make(map[layout.Format]error)}
 	wantPDF := slices.Contains(in.Formats, layout.FormatPDF)
 	wantPNG := slices.Contains(in.Formats, layout.FormatPNG)
+	wantPaged := wantPDF || wantPNG
+	wantMarkup := wantPaged || slices.Contains(in.Formats, layout.FormatHTML)
+	wantXLSX := slices.Contains(in.Formats, layout.FormatXLSX)
 
 	var (
-		markup []byte
-		paged  browser.Result
-		err    error
+		doc        *document.Doc
+		resolveErr error
+		markup     []byte
+		paged      browser.Result
+		workbook   []byte
 	)
 
-	if wantPDF || wantPNG || slices.Contains(in.Formats, layout.FormatHTML) {
-		markup, err = renderHTML(ctx, in)
-		if err != nil {
-			paged.PDFError, paged.PNGError = err, err
-		} else if wantPDF || wantPNG {
+	if wantMarkup || wantXLSX {
+		doc, resolveErr = document.Resolve(
+			ctx,
+			in.Tables,
+			in.Layout,
+			in.PageContext,
+		)
+	}
+
+	htmlErr, xlsxErr := resolveErr, resolveErr
+	if wantMarkup && resolveErr == nil {
+		rendered, err := html.Render(doc)
+
+		markup, htmlErr = rendered.HTML, err
+	}
+
+	if wantXLSX && resolveErr == nil {
+		workbook, xlsxErr = xlsx.Render(
+			ctx,
+			doc,
+			in.Layout,
+			in.Tables,
+			in.PageContext.Location,
+		)
+	}
+
+	if wantPaged {
+		if htmlErr != nil {
+			paged.PDFError, paged.PNGError = htmlErr, htmlErr
+		} else {
 			paged = renderPages(
 				ctx,
 				printPaged,
@@ -88,7 +119,7 @@ func render(ctx context.Context, in Input, printPaged printPages) Output {
 				name+".html",
 				"text/html; charset=utf-8",
 				markup,
-				err,
+				htmlErr,
 			)
 
 		case layout.FormatPDF:
@@ -117,6 +148,15 @@ func render(ctx context.Context, in Input, printPaged printPages) Output {
 				)
 			}
 
+		case layout.FormatXLSX:
+			out.add(
+				format,
+				name+".xlsx",
+				"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+				workbook,
+				xlsxErr,
+			)
+
 		default:
 			out.Errors[format] = fmt.Errorf(
 				"unsupported export format %q",
@@ -126,17 +166,6 @@ func render(ctx context.Context, in Input, printPaged printPages) Output {
 	}
 
 	return out
-}
-
-func renderHTML(ctx context.Context, in Input) ([]byte, error) {
-	doc, err := document.Resolve(ctx, in.Tables, in.Layout, in.PageContext)
-	if err != nil {
-		return nil, err
-	}
-
-	rendered, err := html.Render(doc)
-
-	return rendered.HTML, err
 }
 
 func renderPages(

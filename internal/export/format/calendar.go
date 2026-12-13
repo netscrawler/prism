@@ -43,10 +43,17 @@ var monthNames = [12][2]string{
 	{"Декабрь", "декабря"},
 }
 
-func calendarTime(value any, loc *time.Location) (time.Time, bool) {
+// ReportLocation возвращает часовой пояс отчёта, по умолчанию Europe/Moscow.
+func ReportLocation(loc *time.Location) *time.Location {
 	if loc == nil {
-		loc = moscow()
+		return moscow()
 	}
+
+	return loc
+}
+
+func calendarTime(value any, loc *time.Location) (time.Time, bool) {
+	loc = ReportLocation(loc)
 
 	switch date := value.(type) {
 	case time.Time:
