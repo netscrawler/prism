@@ -1,7 +1,7 @@
 # Tasks
 
 > Проверка после каждой задачи: `CGO_ENABLED=1 go build ./... && go test <затронутые пакеты> && go tool golangci-lint run --new-from-rev=HEAD`.
-> Предусловие: SYS-1 и EXP-1…EXP-3 в архиве. Ponytail full.
+> Предусловие: S1.1 и EXP-1…EXP-3 в архиве. Ponytail full.
 
 ## 1. Реестр компонентов
 

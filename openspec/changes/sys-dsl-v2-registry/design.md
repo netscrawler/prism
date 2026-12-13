@@ -4,7 +4,7 @@
 
 - Модель v1 — `models.Report{Queries []Card, Pipeline *Pipeline, Exports []Export, ...}`, валидатор — `internal/service/report_validator.go`. Остаются до S2.2/S2.7.
 - Реестр видов подключений с JSON Schema — S1.1; реестр и `Validate` движка экспорта, `FieldError` — E1.1–E1.2; `santhosh-tekuri/jsonschema/v6` и строгий декодер JSON (`httplib.Decode`, L1.1) уже есть.
-- Предпосылки: архивированы SYS-1 и EXP-1…EXP-3. Перед apply сверить с кодом (`/opsx:update`).
+- Предпосылки: архивированы S1.1 и EXP-1…EXP-3. Перед apply сверить с кодом (`/opsx:update`).
 
 ## Goals / Non-Goals
 
