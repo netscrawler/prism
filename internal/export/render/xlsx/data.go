@@ -68,6 +68,7 @@ func writeDataSheets(
 	definition layout.Layout,
 	tables map[string]table.Table,
 	loc *time.Location,
+	charts map[string][]*nativeChart,
 ) error {
 	styles := make(map[string]int)
 	for _, name := range usedTables(definition) {
@@ -92,6 +93,7 @@ func writeDataSheets(
 			source,
 			styles,
 			loc,
+			charts[name],
 		); err != nil {
 			return fmt.Errorf("write xlsx data sheet: %w", err)
 		}
@@ -107,6 +109,7 @@ func writeDataSheet(
 	source table.Table,
 	styles map[string]int,
 	loc *time.Location,
+	charts []*nativeChart,
 ) error {
 	if len(source.Columns) == 0 || len(source.Columns) > excelize.MaxColumns {
 		return excelize.ErrColumnNumber
@@ -121,9 +124,26 @@ func writeDataSheet(
 		return err
 	}
 
+	projection, err := prepareChartColumns(sheet, len(source.Columns), charts)
+	if err != nil {
+		return err
+	}
+
+	headers := dataHeaders(source.Columns)
+	if len(projection.columns) > 0 {
+		if hiddenErr := projection.hideTechnicalColumns(
+			stream,
+			len(source.Columns),
+		); hiddenErr != nil {
+			return hiddenErr
+		}
+
+		headers = append(headers, projection.headers()...)
+	}
+
 	if headerErr := stream.SetRow(
 		"A1",
-		dataHeaders(source.Columns),
+		headers,
 	); headerErr != nil {
 		return headerErr
 	}
@@ -139,6 +159,7 @@ func writeDataSheet(
 		source.Rows,
 		columnStyles,
 		loc,
+		projection,
 	); rowsErr != nil {
 		return rowsErr
 	}
@@ -219,8 +240,9 @@ func writeDataRows(
 	rows [][]any,
 	styles []int,
 	loc *time.Location,
+	projection chartColumns,
 ) error {
-	cells := make([]any, len(styles))
+	cells := make([]any, len(styles), len(styles)+len(projection.columns))
 	for i, row := range rows {
 		if err := ctx.Err(); err != nil {
 			return err
@@ -242,7 +264,12 @@ func writeDataRows(
 			}
 		}
 
-		if err := stream.SetRow("A"+strconv.Itoa(i+2), cells); err != nil {
+		values := cells
+		if i < projection.rows {
+			values = projection.appendRow(cells, i, loc)
+		}
+
+		if err := stream.SetRow("A"+strconv.Itoa(i+2), values); err != nil {
 			return err
 		}
 	}

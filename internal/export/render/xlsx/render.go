@@ -21,6 +21,18 @@ func Render(
 	definition layout.Layout,
 	tables map[string]table.Table,
 	location *time.Location,
+) ([]byte, error) {
+	return RenderWithCharts(ctx, doc, definition, tables, location, nil)
+}
+
+// RenderWithCharts добавляет снимки ненативных графиков в XLSX.
+func RenderWithCharts(
+	ctx context.Context,
+	doc *document.Doc,
+	definition layout.Layout,
+	tables map[string]table.Table,
+	location *time.Location,
+	chartImages map[string][]byte,
 ) (data []byte, err error) {
 	if ctxErr := ctx.Err(); ctxErr != nil {
 		return nil, ctxErr
@@ -34,8 +46,16 @@ func Render(
 	defer func() { err = errors.Join(err, book.Close()) }()
 
 	loc := format.ReportLocation(location)
-	if reportErr := writeReportSheets(ctx, book, doc, loc); reportErr != nil {
-		return nil, reportErr
+
+	charts, err := writeReportSheets(
+		ctx,
+		book,
+		doc,
+		loc,
+		chartImages,
+	)
+	if err != nil {
+		return nil, err
 	}
 
 	if dataErr := writeDataSheets(
@@ -44,8 +64,13 @@ func Render(
 		definition,
 		tables,
 		loc,
+		nativeChartsBySource(definition, charts),
 	); dataErr != nil {
 		return nil, dataErr
+	}
+
+	if chartErr := writeNativeCharts(ctx, book, charts); chartErr != nil {
+		return nil, chartErr
 	}
 
 	if ctxErr := ctx.Err(); ctxErr != nil {

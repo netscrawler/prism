@@ -106,10 +106,19 @@ func TestRenderPaginatedReport(t *testing.T) {
 		Rows: rows,
 	}}
 	markup := renderTestHTML(ctx, t, input, data)
-	result, err := pool.Render(ctx, markup, true, true)
+	result, err := pool.RenderWithCharts(
+		ctx,
+		markup,
+		true,
+		true,
+		[]string{"trend"},
+	)
 	require.NoError(t, err)
 	require.NoError(t, result.PDFError)
 	require.NoError(t, result.PNGError)
+	require.NoError(t, result.ChartError)
+	require.Len(t, result.ChartImages, 1)
+	assertChartSize(t, result.ChartImages["trend"], 178/25.4*96*2, 354*2)
 	require.Len(t, result.PNG, 3)
 	require.Len(
 		t,
@@ -198,18 +207,22 @@ func TestRenderReportsOversizedBlock(t *testing.T) {
 
 	input := layout.Layout{
 		Page: layout.Page{Orientation: "landscape"},
-		Rows: []layout.Row{{Blocks: []layout.Block{{
-			ID:    "oversized",
-			Type:  layout.BlockTypeText,
-			Width: 12,
-			Text:  strings.Repeat("Подробности отчёта\n\n", 80),
-		}}}},
+		Rows: []layout.Row{
+			{Blocks: []layout.Block{{
+				ID:    "oversized",
+				Type:  layout.BlockTypeText,
+				Width: 12,
+				Text:  strings.Repeat("Подробности отчёта\n\n", 80),
+			}}},
+			{Blocks: []layout.Block{testChart("funnel")}},
+		},
 	}
-	result, err := pool.Render(
+	result, err := pool.RenderWithCharts(
 		ctx,
-		renderTestHTML(ctx, t, input, nil),
+		renderTestHTML(ctx, t, input, testChartTables()),
 		true,
 		true,
+		[]string{"funnel"},
 	)
 
 	var failure *PaginationError
@@ -220,6 +233,122 @@ func TestRenderReportsOversizedBlock(t *testing.T) {
 	require.Equal(t, "oversized", failure.Block)
 	require.Empty(t, result.PDF)
 	require.Empty(t, result.PNG)
+	require.NoError(t, result.ChartError)
+	require.Len(t, result.ChartImages, 1)
+	assertChartSize(t, result.ChartImages["funnel"], 265/25.4*96*2, 354*2)
+}
+
+func TestRenderChartsOnRibbon(t *testing.T) {
+	t.Parallel()
+
+	pool, err := NewPool(os.Getenv("EXPORT_CHROMIUM_PATH"), 1)
+	require.NoError(t, err)
+	t.Cleanup(pool.Close)
+
+	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+	defer cancel()
+
+	const id = `funnel'["]#`
+
+	input := layout.Layout{Tabs: []layout.Tab{
+		{
+			ID:    "first",
+			Title: "Сводка",
+			Rows: []layout.Row{{Blocks: []layout.Block{
+				{
+					ID:    "intro",
+					Type:  layout.BlockTypeHeading,
+					Width: 12,
+					Text:  "Сводка",
+				},
+			}}},
+		},
+		{
+			ID:    "second",
+			Title: "Воронка",
+			Rows:  []layout.Row{{Blocks: []layout.Block{testChart(id)}}},
+		},
+	}}
+	markup := renderTestHTML(ctx, t, input, testChartTables())
+	result, err := pool.RenderWithCharts(
+		ctx,
+		markup,
+		false,
+		false,
+		[]string{id},
+	)
+	require.NoError(t, err)
+	require.NoError(t, result.ChartError)
+	require.Empty(t, result.PDF)
+	require.Empty(t, result.PNG)
+	require.Len(t, result.ChartImages, 1)
+	assertChartSize(t, result.ChartImages[id], 178/25.4*96*2, 354*2)
+
+	result, err = pool.RenderWithCharts(
+		ctx,
+		markup,
+		true,
+		true,
+		[]string{id, "missing"},
+	)
+	require.NoError(t, err)
+	require.NoError(t, result.PDFError)
+	require.NoError(t, result.PNGError)
+	require.NotEmpty(t, result.PDF)
+	require.Len(t, result.PNG, 2)
+
+	var failure *ChartCaptureError
+
+	require.ErrorAs(t, result.ChartError, &failure)
+	require.Equal(t, "missing", failure.Block)
+	require.ErrorContains(t, failure.Unwrap(), "block is not rendered")
+	require.Nil(t, result.ChartImages)
+}
+
+func testChart(id string) layout.Block {
+	options := layout.ChartOptions{Kind: layout.ChartKindFunnel, Value: "value"}
+
+	return layout.Block{
+		ID:           id,
+		Type:         layout.BlockTypeChart,
+		Width:        12,
+		Table:        "funnel",
+		Label:        "label",
+		ChartOptions: options,
+	}
+}
+
+func testChartTables() map[string]table.Table {
+	return map[string]table.Table{"funnel": {
+		Columns: []table.Column{
+			{Name: "label", Type: table.String},
+			{Name: "value", Type: table.Integer},
+		},
+		Rows: [][]any{{"Визиты", 10}, {"Заявки", 5}, {"Успешные", 2}},
+	}}
+}
+
+func assertChartSize(t *testing.T, data []byte, width, height float64) {
+	t.Helper()
+
+	picture, err := png.Decode(bytes.NewReader(data))
+	require.NoError(t, err)
+
+	bounds := picture.Bounds()
+	require.InDelta(t, width, bounds.Dx(), 2)
+	require.InDelta(t, height, bounds.Dy(), 2)
+
+	for y := bounds.Min.Y; y < bounds.Max.Y; y++ {
+		for x := bounds.Min.X; x < bounds.Max.X; x++ {
+			r, g, b, _ := picture.At(x, y).RGBA()
+			// Первый цвет палитры подтверждает, что сам график попал в снимок.
+			if r == 0x1d1d && g == 0x4e4e && b == 0xd8d8 {
+				return
+			}
+		}
+	}
+
+	t.Fatal("chart image does not contain its series color")
 }
 
 func renderTestHTML(

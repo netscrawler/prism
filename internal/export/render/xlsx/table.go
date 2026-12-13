@@ -279,7 +279,7 @@ func dataBarRange(column int, ranges []rowRange) (string, error) {
 
 func columnAlign(value string) string {
 	switch value {
-	case "center", "right":
+	case "center", rightSide:
 		return value
 	default:
 		return "left"

@@ -91,11 +91,9 @@ func dataFixture(first, second string) (layout.Layout, map[string]table.Table) {
 		Spark: &layout.Spark{Table: "Тренд", X: "x", Y: "y"},
 	}
 	chartOptions := layout.ChartOptions{
-		Kind:       layout.ChartKindGauge,
-		Value:      "value",
-		Min:        new(0.0),
-		Max:        new(100.0),
-		Thresholds: []layout.Threshold{{To: 100, Color: "blue"}},
+		Kind:   layout.ChartKindLine,
+		X:      "x",
+		Series: []layout.Series{{Field: "y", Color: "blue"}},
 	}
 
 	definition := layout.Layout{Rows: []layout.Row{
@@ -143,7 +141,7 @@ func dataFixture(first, second string) (layout.Layout, map[string]table.Table) {
 		},
 		second:   metric,
 		"Тренд":  trend,
-		"График": metric,
+		"График": trend,
 		"Unused": metric,
 	}
 }

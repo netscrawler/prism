@@ -2,6 +2,7 @@ package browser
 
 import (
 	"context"
+	"errors"
 	"fmt"
 
 	"support_bot/assets"
@@ -12,12 +13,14 @@ import (
 	"github.com/chromedp/chromedp"
 )
 
-// Result содержит результаты печати и независимые ошибки форматов.
+// Result содержит результаты печати, снимки блоков и независимые ошибки форматов.
 type Result struct {
-	PDF      []byte
-	PNG      [][]byte
-	PDFError error
-	PNGError error
+	PDF         []byte
+	PNG         [][]byte
+	ChartImages map[string][]byte
+	PDFError    error
+	PNGError    error
+	ChartError  error
 }
 
 // PaginationError указывает на блок, который нельзя разместить на странице.
@@ -42,38 +45,88 @@ func (p *Pool) Render(
 	html []byte,
 	pdf, png bool,
 ) (Result, error) {
+	return p.RenderWithCharts(ctx, html, pdf, png, nil)
+}
+
+// RenderWithCharts печатает отчёт и снимает указанные блоки в одной вкладке Chromium.
+func (p *Pool) RenderWithCharts(
+	ctx context.Context,
+	html []byte,
+	pdf, png bool,
+	blockIDs []string,
+) (Result, error) {
 	var result Result
 
-	if !pdf && !png {
+	paged := pdf || png
+	if !paged && len(blockIDs) == 0 {
 		return result, nil
 	}
 
-	var geometry pagination
-
 	err := p.RunHTML(ctx, html,
 		emulation.SetDeviceMetricsOverride(1123, 1123, 2, false),
-		paginate(&geometry),
 		chromedp.ActionFunc(func(ctx context.Context) error {
-			if pdf {
-				result.PDF, result.PDFError = printPDF(ctx)
+			var pageErr error
+
+			if paged {
+				pageErr = result.renderPages(ctx, pdf, png)
 			}
 
-			if png {
-				result.PNG, result.PNGError = capturePages(ctx, geometry.Clips)
+			if len(blockIDs) == 0 {
+				return pageErr
 			}
 
-			return nil
+			if pageErr != nil {
+				if _, tooTall := errors.AsType[*PaginationError](
+					pageErr,
+				); !tooTall {
+					return pageErr
+				}
+
+				// После частичной пагинации лента нужна заново в этой же вкладке.
+				if err := loadHTML(ctx, html); err != nil {
+					result.ChartError = fmt.Errorf(
+						"reload Chromium report: %w",
+						err,
+					)
+
+					return pageErr
+				}
+			}
+
+			result.ChartImages, result.ChartError = captureCharts(
+				ctx,
+				blockIDs,
+				!paged || pageErr != nil,
+			)
+
+			return pageErr
 		}),
 	)
 
 	return result, err
 }
 
+func (r *Result) renderPages(ctx context.Context, pdf, png bool) error {
+	var geometry pagination
+
+	if err := paginate(&geometry).Do(ctx); err != nil {
+		return err
+	}
+
+	if pdf {
+		r.PDF, r.PDFError = printPDF(ctx)
+	}
+
+	if png {
+		r.PNG, r.PNGError = capturePages(ctx, geometry.Clips)
+	}
+
+	return nil
+}
+
 func paginate(geometry *pagination) chromedp.Action {
 	return chromedp.ActionFunc(func(ctx context.Context) error {
-		err := chromedp.Evaluate(assets.Paginate, geometry, func(params *runtime.EvaluateParams) *runtime.EvaluateParams {
-			return params.WithAwaitPromise(true)
-		}).
+		err := chromedp.Evaluate(assets.Paginate, geometry, awaitPromise).
 			Do(ctx)
 		if err != nil {
 			return fmt.Errorf("paginate Chromium report: %w", err)
@@ -85,6 +138,10 @@ func paginate(geometry *pagination) chromedp.Action {
 
 		return nil
 	})
+}
+
+func awaitPromise(params *runtime.EvaluateParams) *runtime.EvaluateParams {
+	return params.WithAwaitPromise(true)
 }
 
 func printPDF(ctx context.Context) ([]byte, error) {
@@ -109,11 +166,7 @@ func capturePages(
 ) ([][]byte, error) {
 	shots := make([][]byte, 0, len(clips))
 	for _, clip := range clips {
-		shot, err := page.CaptureScreenshot().
-			WithFormat(page.CaptureScreenshotFormatPng).
-			WithCaptureBeyondViewport(true).
-			WithClip(clip).
-			Do(ctx)
+		shot, err := captureViewport(ctx, clip)
 		if err != nil {
 			return nil, fmt.Errorf("capture Chromium page: %w", err)
 		}
@@ -122,4 +175,12 @@ func capturePages(
 	}
 
 	return shots, nil
+}
+
+func captureViewport(ctx context.Context, clip *page.Viewport) ([]byte, error) {
+	return page.CaptureScreenshot().
+		WithFormat(page.CaptureScreenshotFormatPng).
+		WithCaptureBeyondViewport(true).
+		WithClip(clip).
+		Do(ctx)
 }

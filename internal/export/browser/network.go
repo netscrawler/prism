@@ -32,24 +32,14 @@ func (p *Pool) RunHTML(
 			}
 		})
 
-		load := chromedp.Tasks{
-			fetch.Enable().WithPatterns([]*fetch.RequestPattern{{
-				URLPattern:   "*",
-				RequestStage: fetch.RequestStageRequest,
-			}}),
-			chromedp.Navigate("about:blank"),
-			chromedp.ActionFunc(func(ctx context.Context) error {
-				frames, err := page.GetFrameTree().Do(ctx)
-				if err != nil {
-					return fmt.Errorf("get Chromium frame tree: %w", err)
-				}
-
-				return page.SetDocumentContent(frames.Frame.ID, string(html)).
-					Do(ctx)
-			}),
+		err := fetch.Enable().WithPatterns([]*fetch.RequestPattern{{
+			URLPattern:   "*",
+			RequestStage: fetch.RequestStageRequest,
+		}}).Do(ctx)
+		if err == nil {
+			err = loadHTML(ctx, html)
 		}
 
-		err := load.Do(ctx)
 		if err == nil {
 			err = chromedp.Tasks(actions).Do(ctx)
 		}
@@ -60,6 +50,19 @@ func (p *Pool) RunHTML(
 
 		return err
 	}))
+}
+
+func loadHTML(ctx context.Context, html []byte) error {
+	if err := chromedp.Navigate("about:blank").Do(ctx); err != nil {
+		return err
+	}
+
+	frames, err := page.GetFrameTree().Do(ctx)
+	if err != nil {
+		return fmt.Errorf("get Chromium frame tree: %w", err)
+	}
+
+	return page.SetDocumentContent(frames.Frame.ID, string(html)).Do(ctx)
 }
 
 func filterRequest(

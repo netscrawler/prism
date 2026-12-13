@@ -40,14 +40,14 @@ type Output struct {
 	Errors    map[layout.Format]error
 }
 
-type printPages func(context.Context, []byte, bool, bool) (browser.Result, error)
+type printPages func(context.Context, []byte, bool, bool, []string) (browser.Result, error)
 
 // Render разрешает документ один раз и возвращает файлы в порядке запрошенных форматов.
 func Render(ctx context.Context, in Input) Output {
 	var printPaged printPages
 
 	if in.Browser != nil {
-		printPaged = in.Browser.Render
+		printPaged = in.Browser.RenderWithCharts
 	}
 
 	return render(ctx, in, printPaged)
@@ -79,25 +79,25 @@ func render(ctx context.Context, in Input, printPaged printPages) Output {
 	}
 
 	htmlErr, xlsxErr := resolveErr, resolveErr
-	if wantMarkup && resolveErr == nil {
+
+	var (
+		chartIDs   []string
+		chartPaths map[string]string
+	)
+
+	if wantXLSX && resolveErr == nil {
+		chartIDs, chartPaths = rasterChartPaths(doc, in)
+	}
+
+	if (wantMarkup || len(chartIDs) > 0) && resolveErr == nil {
 		rendered, err := html.Render(doc)
 
 		markup, htmlErr = rendered.HTML, err
 	}
 
-	if wantXLSX && resolveErr == nil {
-		workbook, xlsxErr = xlsx.Render(
-			ctx,
-			doc,
-			in.Layout,
-			in.Tables,
-			in.PageContext.Location,
-		)
-	}
-
-	if wantPaged {
+	if wantPaged || len(chartIDs) > 0 {
 		if htmlErr != nil {
-			paged.PDFError, paged.PNGError = htmlErr, htmlErr
+			paged.PDFError, paged.PNGError, paged.ChartError = htmlErr, htmlErr, htmlErr
 		} else {
 			paged = renderPages(
 				ctx,
@@ -106,6 +106,21 @@ func render(ctx context.Context, in Input, printPaged printPages) Output {
 				wantPDF,
 				wantPNG,
 				in.PageContext.NodeIndex,
+				chartIDs,
+			)
+		}
+	}
+
+	if wantXLSX && resolveErr == nil {
+		xlsxErr = chartImageError(paged, chartIDs, chartPaths)
+		if xlsxErr == nil {
+			workbook, xlsxErr = xlsx.RenderWithCharts(
+				ctx,
+				doc,
+				in.Layout,
+				in.Tables,
+				in.PageContext.Location,
+				paged.ChartImages,
 			)
 		}
 	}
@@ -174,14 +189,15 @@ func renderPages(
 	markup []byte,
 	pdf, png bool,
 	nodeIndex int,
+	chartIDs []string,
 ) browser.Result {
 	if printPaged == nil {
 		err := errors.New("a Chromium pool is required for paged export")
 
-		return browser.Result{PDFError: err, PNGError: err}
+		return browser.Result{PDFError: err, PNGError: err, ChartError: err}
 	}
 
-	paged, err := printPaged(ctx, markup, pdf, png)
+	paged, err := printPaged(ctx, markup, pdf, png, chartIDs)
 	if err == nil {
 		return paged
 	}
@@ -206,7 +222,76 @@ func renderPages(
 		paged.PNGError = err
 	}
 
+	if len(chartIDs) > 0 && len(paged.ChartImages) == 0 &&
+		paged.ChartError == nil {
+		paged.ChartError = err
+	}
+
 	return paged
+}
+
+func rasterChartPaths(
+	doc *document.Doc,
+	in Input,
+) ([]string, map[string]string) {
+	var ids []string
+
+	paths := make(map[string]string)
+	root := fmt.Sprintf("/nodes/%d/properties/layout", in.PageContext.NodeIndex)
+
+	for tabIndex, tab := range doc.Tabs {
+		prefix := root
+		if len(in.Layout.Tabs) > 0 {
+			prefix = fmt.Sprintf("%s/tabs/%d", root, tabIndex)
+		}
+
+		for rowIndex, row := range tab.Rows {
+			for blockIndex, block := range row.Blocks {
+				if block.Chart == nil {
+					continue
+				}
+
+				def, ok := layout.ChartDefinition(block.Chart.Kind)
+				if ok && !def.Native {
+					ids = append(ids, block.ID)
+					paths[block.ID] = fmt.Sprintf(
+						"%s/rows/%d/blocks/%d", prefix, rowIndex, blockIndex,
+					)
+				}
+			}
+		}
+	}
+
+	return ids, paths
+}
+
+func chartImageError(
+	paged browser.Result,
+	ids []string,
+	paths map[string]string,
+) error {
+	for _, id := range ids {
+		if paged.ChartError == nil && len(paged.ChartImages[id]) > 0 {
+			continue
+		}
+
+		path := paths[id]
+		if failure, ok := errors.AsType[*browser.ChartCaptureError](
+			paged.ChartError,
+		); ok {
+			if failedPath, found := paths[failure.Block]; found {
+				path = failedPath
+			}
+		}
+
+		return document.BlockError{
+			Code:    document.RenderFailed,
+			Path:    path,
+			Message: "Не удалось получить снимок графика в Chromium.",
+		}
+	}
+
+	return nil
 }
 
 func (out *Output) add(

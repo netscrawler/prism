@@ -18,7 +18,7 @@ const (
 	reportMuted   = "#4C5773"
 	reportZebra   = "#F7F9FB"
 	borderGrid    = "grid"
-	borderDivider = "bottom"
+	borderDivider = bottomSide
 )
 
 type cellStyle struct {
@@ -58,7 +58,7 @@ func (w *reportWriter) styleID(key cellStyle) (int, error) {
 
 	switch key.border {
 	case borderGrid:
-		for _, side := range []string{"top", "bottom", "left", "right"} {
+		for _, side := range []string{topSide, bottomSide, "left", rightSide} {
 			style.Border = append(
 				style.Border,
 				excelize.Border{

@@ -23,7 +23,8 @@ func TestReportContents(t *testing.T) {
 
 	doc := reportContents()
 	loc := time.FixedZone("report", 2*int(time.Hour/time.Second))
-	require.NoError(t, writeReportSheets(t.Context(), book, doc, loc))
+	_, err := writeReportSheets(t.Context(), book, doc, loc, nil)
+	require.NoError(t, err)
 
 	output, err := book.WriteToBuffer()
 	require.NoError(t, err)
@@ -238,9 +239,6 @@ func TestReportRejectsTextPastExcelLimit(t *testing.T) {
 			Text: strings.Repeat("📈", excelize.TotalCellChars/2+1),
 		}}},
 	}}}}}
-	require.ErrorIs(
-		t,
-		writeReportSheets(t.Context(), book, doc, nil),
-		excelize.ErrCellCharsLength,
-	)
+	_, err := writeReportSheets(t.Context(), book, doc, nil, nil)
+	require.ErrorIs(t, err, excelize.ErrCellCharsLength)
 }

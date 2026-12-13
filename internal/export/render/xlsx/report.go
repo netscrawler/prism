@@ -8,6 +8,7 @@ import (
 
 	"support_bot/internal/export/document"
 	"support_bot/internal/export/format"
+	"support_bot/internal/export/layout"
 
 	"github.com/xuri/excelize/v2"
 )
@@ -24,12 +25,14 @@ const (
 )
 
 type reportWriter struct {
-	book     *excelize.File
-	sheet    string
-	grid     int
-	location *time.Location
-	styles   map[cellStyle]int
-	sparks   []reportSpark
+	book        *excelize.File
+	sheet       string
+	grid        int
+	location    *time.Location
+	styles      map[cellStyle]int
+	sparks      []reportSpark
+	charts      []nativeChart
+	chartImages map[string][]byte
 }
 
 func writeReportSheets(
@@ -37,9 +40,10 @@ func writeReportSheets(
 	book *excelize.File,
 	doc *document.Doc,
 	location *time.Location,
-) error {
+	chartImages map[string][]byte,
+) ([]nativeChart, error) {
 	if err := book.SetDefaultFont(bookFont); err != nil {
-		return fmt.Errorf("set xlsx workbook font: %w", err)
+		return nil, fmt.Errorf("set xlsx workbook font: %w", err)
 	}
 
 	tabs := doc.Tabs
@@ -48,41 +52,53 @@ func writeReportSheets(
 	}
 
 	styles := make(map[cellStyle]int)
+
+	var charts []nativeChart
+
 	for i, tab := range tabs {
 		if err := ctx.Err(); err != nil {
-			return err
+			return nil, err
 		}
 
 		grid, err := sheetGrid(tab)
 		if err != nil {
-			return err
+			return nil, err
 		}
 
 		sheet, err := addReportSheet(book, tab.Title, i)
 		if err != nil {
-			return fmt.Errorf("create xlsx report sheet: %w", err)
+			return nil, fmt.Errorf("create xlsx report sheet: %w", err)
 		}
 
 		last, err := excelize.ColumnNumberToName(grid)
 		if err != nil {
-			return err
+			return nil, err
 		}
 
-		width := reportColumnSize * reportGrid / float64(grid)
+		width := reportGridColumnWidth(grid)
 		if err := book.SetColWidth(sheet, "A", last, width); err != nil {
-			return fmt.Errorf("set xlsx grid width: %w", err)
+			return nil, fmt.Errorf("set xlsx grid width: %w", err)
 		}
 
 		writer := reportWriter{
-			book: book, sheet: sheet, grid: grid,
-			location: format.ReportLocation(location), styles: styles,
+			book:  book,
+			sheet: sheet,
+			grid:  grid,
+			location: format.ReportLocation(
+				location,
+			),
+			styles:      styles,
+			charts:      charts,
+			chartImages: chartImages,
 		}
 		if err := writer.writeRows(ctx, tab.Rows); err != nil {
-			return err
+			return nil, err
 		}
+
+		charts = writer.charts
 	}
 
-	return nil
+	return charts, nil
 }
 
 func (w *reportWriter) writeRows(
@@ -123,6 +139,28 @@ func (w *reportWriter) writeBlock(
 	row int,
 	span columnSpan,
 ) (int, error) {
+	if block.Chart != nil {
+		if def, ok := layout.ChartDefinition(block.Chart.Kind); ok {
+			endRow := row + chartRows(block.Chart.Height)
+			if !def.Native {
+				return endRow, w.writeChartPicture(block, row, span)
+			}
+
+			w.charts = append(
+				w.charts,
+				nativeChart{
+					block: block,
+					sheet: w.sheet,
+					row:   row,
+					span:  span,
+					grid:  w.grid,
+				},
+			)
+
+			return endRow, nil
+		}
+	}
+
 	if block.Title != "" {
 		key := cellStyle{
 			decor: document.Decoration{FG: reportMuted, Bold: true},
@@ -177,4 +215,8 @@ func chartRows(height string) int {
 	default:
 		return reportChartMedium
 	}
+}
+
+func reportGridColumnWidth(grid int) float64 {
+	return max(0.125, reportColumnSize*reportGrid/float64(grid))
 }

@@ -36,7 +36,8 @@ func TestReportGrid(t *testing.T) {
 			},
 		},
 	}}}}
-	require.NoError(t, writeReportSheets(t.Context(), book, doc, nil))
+	_, err := writeReportSheets(t.Context(), book, doc, nil, nil)
+	require.NoError(t, err)
 	require.Equal(t, []string{reportSheet}, book.GetSheetList())
 	requireCell(t, book, "A1", "Заметка")
 	requireCell(t, book, "Q1", "Левая")
@@ -73,7 +74,8 @@ func TestReportGridPreservesAllColumns(t *testing.T) {
 		}}}},
 		{Title: "Обзор"},
 	}}
-	require.NoError(t, writeReportSheets(t.Context(), book, doc, nil))
+	_, err := writeReportSheets(t.Context(), book, doc, nil, nil)
+	require.NoError(t, err)
 	require.Equal(t, []string{"Продажи", "Обзор"}, book.GetSheetList())
 
 	headers, err := book.GetRows("Продажи")
