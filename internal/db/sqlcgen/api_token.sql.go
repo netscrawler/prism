@@ -71,7 +71,7 @@ func (q *Queries) DeleteStaleAPITokens(ctx context.Context, before pgtype.Timest
 const getAPITokenByHash = `-- name: GetAPITokenByHash :one
 select t.id, t.account_id, t.expires_at, t.last_used_at, t.revoked_at,
        a.login, a.display_name, a.email, a.source, a.role, a.permissions, a.disabled, a.must_change_password,
-       a.ad_denied, a.ad_checked_at
+       a.ad_denied, a.ad_checked_at, (a.telegram_id is not null)::boolean as telegram_linked
 from api_tokens t join accounts a on a.id = t.account_id
 where t.token_hash = $1
 `
@@ -92,6 +92,7 @@ type GetAPITokenByHashRow struct {
 	MustChangePassword bool
 	AdDenied           bool
 	AdCheckedAt        pgtype.Timestamptz
+	TelegramLinked     bool
 }
 
 func (q *Queries) GetAPITokenByHash(ctx context.Context, tokenHash []byte) (GetAPITokenByHashRow, error) {
@@ -113,6 +114,7 @@ func (q *Queries) GetAPITokenByHash(ctx context.Context, tokenHash []byte) (GetA
 		&i.MustChangePassword,
 		&i.AdDenied,
 		&i.AdCheckedAt,
+		&i.TelegramLinked,
 	)
 	return i, err
 }

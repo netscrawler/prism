@@ -36,6 +36,12 @@ var routeRoles = map[string]map[string]bool{
 	"POST /api/v1/auth/tokens": {
 		auth.RoleAdmin: true, auth.RoleEditor: true, auth.RoleViewer: true,
 	},
+	"POST /api/v1/auth/telegram-link": {
+		auth.RoleAdmin: true, auth.RoleEditor: true, auth.RoleViewer: true,
+	},
+	"DELETE /api/v1/auth/telegram-link": {
+		auth.RoleAdmin: true, auth.RoleEditor: true, auth.RoleViewer: true,
+	},
 	"DELETE /api/v1/auth/tokens/{token_id}": {
 		auth.RoleAdmin: true, auth.RoleEditor: true, auth.RoleViewer: true,
 	},
@@ -69,6 +75,9 @@ var routeRoles = map[string]map[string]bool{
 		auth.RoleAdmin: true,
 	},
 	"POST /api/v1/lk/users/{user_id}/unlock": {
+		auth.RoleAdmin: true,
+	},
+	"DELETE /api/v1/lk/users/{user_id}/telegram-link": {
 		auth.RoleAdmin: true,
 	},
 	"DELETE /api/v1/lk/users/{user_id}/sessions": {

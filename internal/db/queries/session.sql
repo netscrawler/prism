@@ -9,6 +9,11 @@ select id from accounts where id = $1 for update;
 select source, role, disabled, ad_denied, ad_checked_at
 from accounts where id = $1 for update;
 
+-- name: LockActiveSession :one
+select id from sessions where id = $1 and account_id = $2
+  and last_request_at > sqlc.arg(idle_before) and created_at > sqlc.arg(created_before)
+for update;
+
 -- name: DeleteExpiredSessions :exec
 delete from sessions
 where account_id = @account_id and (last_request_at <= @idle_before or created_at <= @created_before);
@@ -30,7 +35,7 @@ returning id;
 -- name: GetSessionByToken :one
 select s.id, s.account_id, s.csrf_token, s.created_at, s.last_request_at,
        a.login, a.display_name, a.email, a.source, a.role, a.permissions, a.disabled, a.must_change_password,
-       a.ad_denied, a.ad_checked_at
+       a.ad_denied, a.ad_checked_at, (a.telegram_id is not null)::boolean as telegram_linked
 from sessions s join accounts a on a.id = s.account_id
 where s.token_hash = $1;
 

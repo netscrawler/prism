@@ -60,6 +60,19 @@ func FromDomain(err error) (*httplib.HTTPError, bool) {
 		return GroupNameTaken(), true
 	case stderrors.Is(err, auth.ErrCredentialLimit):
 		return CredentialLimit(), true
+	case stderrors.Is(err, auth.ErrTelegramLinkRateLimited):
+		return RateLimited(), true
+	case stderrors.Is(err, auth.ErrTelegramAlreadyLinked):
+		return httplib.NewHTTPError(
+			http.StatusConflict,
+			"telegram_already_linked",
+			"unlink Telegram first",
+		), true
+
+	case stderrors.Is(err, auth.ErrPasswordChangeRequired):
+		return PasswordChangeRequired(), true
+	case stderrors.Is(err, auth.ErrPermissionDenied):
+		return PermissionDenied(), true
 	case stderrors.Is(err, auth.ErrPasswordTooShort),
 		stderrors.Is(err, auth.ErrPasswordTooLong),
 		stderrors.Is(err, auth.ErrPasswordInvalid):

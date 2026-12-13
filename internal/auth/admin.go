@@ -94,6 +94,8 @@ type AdminAccount struct {
 	Locked bool
 	// MustChangePassword — признак обязательной смены пароля.
 	MustChangePassword bool
+	// TelegramLinked — признак привязки Telegram к учётке.
+	TelegramLinked bool
 	// LastLoginAt — время последнего успешного входа.
 	LastLoginAt time.Time
 	// CreatedAt — время создания записи.
@@ -1036,6 +1038,7 @@ func (a *Admin) snapshot(
 		Role: row.Role, Permissions: nonEmpty(row.Permissions),
 		Disabled: row.Disabled, Locked: locked(row.LockedUntil, a.now()),
 		MustChangePassword: row.MustChangePassword,
+		TelegramLinked:     row.TelegramLinked,
 		LastLoginAt:        tsTime(row.LastLoginAt),
 		CreatedAt:          tsTime(row.CreatedAt),
 		Groups:             toAccountGroups(groups), Revision: row.Revision,

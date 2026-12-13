@@ -84,6 +84,7 @@ type Account struct {
 	AdGroups           []byte
 	AdCheckedAt        pgtype.Timestamptz
 	AdDenied           bool
+	TelegramID         *int64
 }
 
 type AccountGroup struct {
@@ -302,6 +303,18 @@ type Session struct {
 	LastRequestAt pgtype.Timestamptz
 	Ip            *netip.Addr
 	UserAgent     string
+}
+
+type TelegramLinkCode struct {
+	AccountID pgtype.UUID
+	CodeHash  []byte
+	ExpiresAt pgtype.Timestamptz
+	CreatedAt pgtype.Timestamptz
+}
+
+type TelegramLinkIssue struct {
+	AccountID pgtype.UUID
+	IssuedAt  pgtype.Timestamptz
 }
 
 type Template struct {

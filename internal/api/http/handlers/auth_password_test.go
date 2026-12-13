@@ -139,10 +139,10 @@ func accountByID(
 		pgxmock.NewRows([]string{
 			"id", "login", "display_name", "email", "role", "source",
 			"permissions", "password_hash", "must_change_password",
-			"failed_logins", "locked_until", "disabled",
+			"failed_logins", "locked_until", "disabled", "telegram_linked",
 		}).AddRow(
 			pg(id), login, "Ivan", "i@x.io", "admin", source,
-			[]string{}, &hash, false, failed, locked, false,
+			[]string{}, &hash, false, failed, locked, false, true,
 		),
 	)
 }
@@ -162,6 +162,8 @@ func TestChangePassword_Success(t *testing.T) {
 			WillReturnResult(pgxmock.NewResult("DELETE", 2))
 		p.ExpectExec(revokeAllQ).WithArgs(pg(accID), pgxmock.AnyArg()).
 			WillReturnResult(pgxmock.NewResult("UPDATE", 1))
+		p.ExpectExec("delete from telegram_link_codes").WithArgs(pg(accID)).
+			WillReturnResult(pgxmock.NewResult("DELETE", 1))
 		p.ExpectExec(auditQ).WithArgs(anyArgs(10)...).
 			WillReturnResult(pgxmock.NewResult("INSERT", 1))
 		p.ExpectExec("insert into sessions").WithArgs(anyArgs(8)...).
@@ -185,7 +187,7 @@ func TestChangePassword_Success(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if me.Login != "ivanov" || me.MustChangePassword ||
+	if me.Login != "ivanov" || me.MustChangePassword || !me.TelegramLinked ||
 		me.CSRFToken == nil || *me.CSRFToken == sessCSRF {
 		t.Fatalf("me = %+v", me)
 	}
@@ -257,12 +259,25 @@ func TestChangePassword_BearerForbidden(t *testing.T) {
 	p.ExpectQuery("from api_tokens t join accounts a").
 		WithArgs(auth.HashToken(tok)).
 		WillReturnRows(pgxmock.NewRows([]string{
-			"id", "account_id", "expires_at", "last_used_at", "revoked_at",
-			"login", "display_name", "email", "source", "role", "permissions",
-			"disabled", "must_change_password", "ad_denied", "ad_checked_at",
+			"id",
+			"account_id",
+			"expires_at",
+			"last_used_at",
+			"revoked_at",
+			"login",
+			"display_name",
+			"email",
+			"source",
+			"role",
+			"permissions",
+			"disabled",
+			"must_change_password",
+			"ad_denied",
+			"ad_checked_at",
+			"telegram_linked",
 		}).AddRow(
 			id, id, time.Now().Add(time.Hour), time.Now(), pgtype.Timestamptz{},
-			"ivanov", "Ivan", "i@x.io", "local", "admin", []string{}, false, false, false, pgtype.Timestamptz{},
+			"ivanov", "Ivan", "i@x.io", "local", "admin", []string{}, false, false, false, pgtype.Timestamptz{}, false,
 		),
 		)
 
@@ -341,6 +356,8 @@ func TestResetPassword_Locked(t *testing.T) {
 			WillReturnResult(pgxmock.NewResult("DELETE", 1))
 		p.ExpectExec(revokeAllQ).WithArgs(pg(otherID), pgxmock.AnyArg()).
 			WillReturnResult(pgxmock.NewResult("UPDATE", 2))
+		p.ExpectExec("delete from telegram_link_codes").WithArgs(pg(otherID)).
+			WillReturnResult(pgxmock.NewResult("DELETE", 1))
 		p.ExpectExec(auditQ).WithArgs(anyArgs(10)...).
 			WillReturnResult(pgxmock.NewResult("INSERT", 1))
 		p.ExpectCommit()

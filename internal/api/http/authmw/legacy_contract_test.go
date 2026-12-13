@@ -36,14 +36,14 @@ const (
 var sessionColumns = []string{
 	"id", "account_id", "csrf_token", "created_at", "last_request_at", "login",
 	"display_name", "email", "source", "role", "permissions", "disabled",
-	"must_change_password", "ad_denied", "ad_checked_at",
+	"must_change_password", "ad_denied", "ad_checked_at", "telegram_linked",
 }
 
 // tokenColumns перечисляет колонки тестовой записи API-токена.
 var tokenColumns = []string{
 	"id", "account_id", "expires_at", "last_used_at", "revoked_at", "login",
 	"display_name", "email", "source", "role", "permissions", "disabled",
-	"must_change_password", "ad_denied", "ad_checked_at",
+	"must_change_password", "ad_denied", "ad_checked_at", "telegram_linked",
 }
 
 // newTransportSessions создаёт тестовую зависимость для transport sessions.
@@ -75,7 +75,7 @@ func expectSession(
 				pgUUID(
 					id,
 				), pgUUID(id), "csrf", created, last, "ivanov", "Ivanov",
-				"i@x", "local", role, []string{"publish_reports"}, disabled, true, false, pgtype.Timestamptz{},
+				"i@x", "local", role, []string{"publish_reports"}, disabled, true, false, pgtype.Timestamptz{}, false,
 			),
 		)
 }
@@ -95,7 +95,7 @@ func expectToken(
 				pgUUID(
 					id,
 				), pgUUID(id), expires, last, revoked, "ivanov", "Ivanov",
-				"i@x", "local", "editor", []string{"publish_reports"}, disabled, false, false, pgtype.Timestamptz{},
+				"i@x", "local", "editor", []string{"publish_reports"}, disabled, false, false, pgtype.Timestamptz{}, false,
 			),
 		)
 }
@@ -209,7 +209,7 @@ func TestLDAPCredentialFreshness(t *testing.T) {
 				"ivanov", "Ivanov", "i@x", tt.source, auth.RoleAdmin,
 				[]string{},
 				false, false,
-				false, pgTime(now.Add(-24*time.Hour - time.Minute)),
+				false, pgTime(now.Add(-24*time.Hour - time.Minute)), false,
 			}
 
 			var authorization, cookie string

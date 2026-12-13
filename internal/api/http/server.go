@@ -139,6 +139,16 @@ func New(
 			)
 			r.Get("/tokens", auth.PermSelfManage, lkDeps.Auth.ListTokens)
 			r.Post("/tokens", auth.PermSelfManage, lkDeps.Auth.CreateToken)
+			r.Post(
+				"/telegram-link",
+				auth.PermSelfManage,
+				lkDeps.Auth.IssueTelegramLinkCode,
+			)
+			r.Delete(
+				"/telegram-link",
+				auth.PermSelfManage,
+				lkDeps.Auth.UnlinkTelegram,
+			)
 			r.Delete(
 				"/tokens/{token_id}",
 				auth.PermSelfManage,
@@ -163,6 +173,11 @@ func New(
 				"/users/{user_id}/reset-password",
 				auth.PermUsersManage,
 				lkDeps.Auth.ResetPassword,
+			)
+			r.Delete(
+				"/users/{user_id}/telegram-link",
+				auth.PermUsersManage,
+				lkDeps.Users.UnlinkTelegram,
 			)
 			r.Get(
 				"/ldap-tombstones",

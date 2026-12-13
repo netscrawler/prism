@@ -232,5 +232,6 @@ func (s *Sessions) LookupToken(
 		Role:               row.Role,
 		Permissions:        EffectivePermissions(row.Role, row.Permissions),
 		MustChangePassword: row.MustChangePassword,
+		TelegramLinked:     row.TelegramLinked,
 	}, true, nil
 }

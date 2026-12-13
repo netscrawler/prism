@@ -34,16 +34,27 @@ func (s *Sessions) PurgeTokens(ctx context.Context) (int64, error) {
 	return n, nil
 }
 
-// RunTokenCleanup блокируется: чистит сразу, затем раз в сутки; выходит по ctx.Done().
+// RunTokenCleanup чистит API-токены и историю выдачи кодов сразу, затем раз в сутки.
 func (s *Sessions) RunTokenCleanup(ctx context.Context, log *slog.Logger) {
 	t := time.NewTicker(tokenCleanupInterval)
 	defer t.Stop()
+
+	q := sqlcgen.New(s.pool)
 
 	for {
 		if n, err := s.PurgeTokens(ctx); err != nil {
 			log.ErrorContext(ctx, "purge api tokens", "error", err)
 		} else {
 			log.InfoContext(ctx, "purge api tokens", slog.Int64("deleted", n))
+		}
+
+		if _, err := q.DeleteStaleTelegramLinkIssues(ctx); err != nil {
+			log.ErrorContext(
+				ctx,
+				"purge stale telegram link issues",
+				"error",
+				err,
+			)
 		}
 
 		select {

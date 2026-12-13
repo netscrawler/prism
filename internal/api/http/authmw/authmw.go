@@ -28,11 +28,14 @@ var (
 // SessionOnly перечисляет маршруты, доступные только по сессии.
 var SessionOnly = []string{
 	"POST /api/v1/auth/tokens",
+	"POST /api/v1/auth/telegram-link",
+	"DELETE /api/v1/auth/telegram-link",
 	"GET /api/v1/auth/sessions",
 	"DELETE /api/v1/auth/sessions/{session_id}",
 	"POST /api/v1/auth/password",
 	"POST /api/v1/lk/users/{user_id}/reset-password",
 	"DELETE /api/v1/lk/users/{user_id}/sessions",
+	"DELETE /api/v1/lk/users/{user_id}/telegram-link",
 }
 
 // passwordChangeAllowed перечисляет маршруты, разрешённые до обязательной смены пароля.
@@ -69,6 +72,8 @@ func Authenticate(
 	log *slog.Logger,
 ) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
+		next = auditTelegramLinkDenials(next, s, log)
+
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			c, err := r.Cookie(auth.CookieName)
 			hasCookie := err == nil && c.Value != ""

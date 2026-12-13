@@ -45,15 +45,25 @@ func expectLDAPByGUID(
 	pool.ExpectQuery("from accounts where source = 'ldap' and object_guid").
 		WithArgs(pgtype.UUID{Bytes: user.GUID, Valid: true}).
 		WillReturnRows(pgxmock.NewRows([]string{
-			"id", "login", "display_name", "email", "role", "permissions",
-			"disabled", "object_guid", "dn", "ad_groups", "ad_checked_at",
+			"id",
+			"login",
+			"display_name",
+			"email",
+			"role",
+			"permissions",
+			"disabled",
+			"object_guid",
+			"dn",
+			"ad_groups",
+			"ad_checked_at",
+			"telegram_linked",
 		}).AddRow(
 			pgtype.UUID{
 				Bytes: id,
 				Valid: true,
 			}, "oldname", "Old Name", "old@example.com",
 			role, []string{}, false, pgtype.UUID{Bytes: user.GUID, Valid: true},
-			nil, []byte("[]"), ts(checkedAt),
+			nil, []byte("[]"), ts(checkedAt), false,
 		),
 		)
 }
@@ -200,12 +210,7 @@ func TestLDAPLoginWithoutRoleRevokesExistingCredentials(t *testing.T) {
 		WillReturnResult(pgxmock.NewResult("UPDATE", 1))
 	pool.ExpectExec("delete from account_groups").WithArgs(pgID(id)).
 		WillReturnResult(pgxmock.NewResult("DELETE", 1))
-	pool.ExpectExec(delSessSQL).
-		WithArgs(pgID(id)).
-		WillReturnResult(pgxmock.NewResult("DELETE", 2))
-	pool.ExpectExec(revokeAllSQL).
-		WithArgs(pgID(id), ts(0)).
-		WillReturnResult(pgxmock.NewResult("UPDATE", 1))
+	expectRevokeAll(pool, id, 2, 1, 0)
 	expectAudit(pool, id, user.Login, "denied", reason("no_role"))
 	pool.ExpectCommit()
 

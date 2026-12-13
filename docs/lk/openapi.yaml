@@ -257,6 +257,70 @@ paths:
           $ref: "#/components/responses/UnprocessableEntity"
         "500":
           $ref: "#/components/responses/Internal"
+  /api/v1/auth/telegram-link:
+    post:
+      summary: Выдать одноразовый код привязки Telegram
+      description: >-
+        Только по сессии (по Bearer 403 session_required). Код действует 10 минут.
+        Не более пяти выдач в час на учётку (429 rate_limited). Запрос нельзя
+        автоматически повторять: новый код аннулирует предыдущий.
+      security:
+        - cookieAuth: []
+          csrfToken: []
+      responses:
+        "201":
+          description: Код выдан
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [code, expires_at]
+                properties:
+                  code:
+                    type: string
+                    pattern: '^[A-Za-z0-9_-]{22}$'
+                  expires_at:
+                    type: string
+                    format: date-time
+              example:
+                code: f6J2yxY7o7MMdzV08HB_aQ
+                expires_at: "2026-10-25T09:10:00.000Z"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/Conflict"
+          description: Учётка уже привязана к Telegram (telegram_already_linked)
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/Internal"
+        "503":
+          $ref: "#/components/responses/LDAPUnavailable"
+    delete:
+      summary: Отвязать Telegram от текущей учётки
+      description: >-
+        Только по сессии (по Bearer 403 session_required). Отвязка аннулирует
+        выданный код. Если привязки и кода уже нет, ответ тоже 204.
+      security:
+        - cookieAuth: []
+          csrfToken: []
+      responses:
+        "204":
+          description: Привязка и код удалены
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "500":
+          $ref: "#/components/responses/Internal"
+        "503":
+          $ref: "#/components/responses/LDAPUnavailable"
   /api/v1/auth/tokens/{token_id}:
     delete:
       summary: Отозвать API-токен
@@ -865,6 +929,37 @@ paths:
           $ref: "#/components/responses/NotFound"
         "500":
           $ref: "#/components/responses/Internal"
+  /api/v1/lk/users/{user_id}/telegram-link:
+    delete:
+      summary: Отвязать Telegram от учётки
+      description: >-
+        Требуется право users.manage (роль admin), сессия и актуальный If-Match.
+        Отвязка аннулирует выданный код, в том числе у отключённой учётки.
+      security:
+        - cookieAuth: []
+          csrfToken: []
+      parameters:
+        - $ref: "#/components/parameters/UserID"
+        - $ref: "#/components/parameters/IfMatch"
+      responses:
+        "204":
+          description: Привязка и код удалены
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "428":
+          $ref: "#/components/responses/PreconditionRequired"
+        "500":
+          $ref: "#/components/responses/Internal"
+        "503":
+          $ref: "#/components/responses/LDAPUnavailable"
   /api/v1/lk/users/{user_id}/sessions:
     delete:
       summary: Завершить все сессии учётки
@@ -1303,6 +1398,7 @@ components:
         - unsupported_auth_method
         - session_required
         - credential_limit
+        - telegram_already_linked
         - validation_failed
         - self_modification_forbidden
         - password_change_required

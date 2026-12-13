@@ -66,9 +66,6 @@ type Sessions struct {
 	pool SessionDB
 	// now — источник текущего времени.
 	now func() time.Time
-	// LinkCodes отзывает коды привязки Telegram при смене/сбросе пароля.
-	// Реализация появляется в L3.1; до этого nil и шаг отзыва пропускается.
-	LinkCodes LinkCodeRevoker
 }
 
 // NewSessions — создаёт сервис серверных сессий.

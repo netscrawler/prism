@@ -43,6 +43,8 @@ type Principal struct {
 	Permissions []string
 	// MustChangePassword — признак обязательной смены пароля.
 	MustChangePassword bool
+	// TelegramLinked — признак привязки Telegram к учётке.
+	TelegramLinked bool
 	// CSRFToken — токен защиты сессии от подделки запросов.
 	CSRFToken string
 	// Method — способ аутентификации.
@@ -132,6 +134,7 @@ func (s *Sessions) Lookup(
 		Role:               row.Role,
 		Permissions:        EffectivePermissions(row.Role, row.Permissions),
 		MustChangePassword: row.MustChangePassword,
+		TelegramLinked:     row.TelegramLinked,
 		CSRFToken:          row.CsrfToken,
 	}, true, nil
 }

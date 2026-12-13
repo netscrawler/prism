@@ -35,7 +35,7 @@ func lookupGate(p pgxmock.PgxPoolIface, must bool) {
 				"id", "account_id", "csrf_token", "created_at",
 				"last_request_at", "login", "display_name", "email", "source",
 				"role", "permissions", "disabled", "must_change_password",
-				"ad_denied", "ad_checked_at",
+				"ad_denied", "ad_checked_at", "telegram_linked",
 			}).AddRow(
 				pgtype.UUID{Bytes: uuid.MustParse(
 					"00000000-0000-0000-0000-0000000000a1",
@@ -44,7 +44,7 @@ func lookupGate(p pgxmock.PgxPoolIface, must bool) {
 					"00000000-0000-0000-0000-00000000acc1",
 				), Valid: true},
 				"csrf", now, now, "ivanov", "Ivan", "i@x.io", "local", "admin",
-				[]string{}, false, must, false, pgtype.Timestamptz{},
+				[]string{}, false, must, false, pgtype.Timestamptz{}, true,
 			),
 		)
 }
@@ -110,13 +110,16 @@ func TestServer_PasswordChangeRequired(t *testing.T) {
 
 	var me struct {
 		MustChangePassword bool `json:"must_change_password"`
+		// TelegramLinked — фактический признак привязки Telegram.
+		TelegramLinked bool `json:"telegram_linked"`
 	}
 
 	if err := json.Unmarshal(rec.Body.Bytes(), &me); err != nil {
 		t.Fatal(err)
 	}
 
-	if rec.Code != http.StatusOK || !me.MustChangePassword {
+	if rec.Code != http.StatusOK || !me.MustChangePassword ||
+		!me.TelegramLinked {
 		t.Fatalf("me before change: %d %s", rec.Code, rec.Body)
 	}
 

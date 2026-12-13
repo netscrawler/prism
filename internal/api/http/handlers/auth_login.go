@@ -147,6 +147,7 @@ func (h *AuthHandler) Login(w http.ResponseWriter, r *http.Request) {
 				acc.Permissions,
 			),
 			MustChangePassword: acc.MustChangePassword,
+			TelegramLinked:     acc.TelegramLinked,
 			CSRFToken:          csrf,
 		}),
 	); err != nil {

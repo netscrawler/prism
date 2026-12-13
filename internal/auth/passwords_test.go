@@ -1,7 +1,6 @@
 package auth
 
 import (
-	"context"
 	"encoding/json/v2"
 	"errors"
 	"fmt"
@@ -31,6 +30,8 @@ const (
 	delSessSQL = "delete from sessions where account_id"
 	// revokeAllSQL — фрагмент SQL-запроса, используемый тестовым ожиданием.
 	revokeAllSQL = "update api_tokens set revoked_at"
+	// delLinkCodesSQL — фрагмент SQL для отзыва выданного кода.
+	delLinkCodesSQL = "delete from telegram_link_codes"
 )
 
 // Тестовые значения задают повторяемые входные данные для passwords.
@@ -81,10 +82,10 @@ func accByID(
 	return pgxmock.NewRows([]string{
 		"id", "login", "display_name", "email", "role", "source",
 		"permissions", "password_hash", "must_change_password",
-		"failed_logins", "locked_until", "disabled",
+		"failed_logins", "locked_until", "disabled", "telegram_linked",
 	}).AddRow(
 		pgID(id), login, "Ivan", "i@x.io", "admin", source, []string{},
-		hash, false, failed, locked, false,
+		hash, false, failed, locked, false, false,
 	)
 }
 
@@ -93,12 +94,18 @@ func expectGetByID(pool pgxmock.PgxPoolIface, row *pgxmock.Rows) {
 	pool.ExpectQuery(getByIDSQL).WithArgs(pgxmock.AnyArg()).WillReturnRows(row)
 }
 
-// expectRevokeAll ожидает отзыв сессий и API-токенов учётки.
-func expectRevokeAll(pool pgxmock.PgxPoolIface, sessions, tokens int64) {
-	pool.ExpectExec(delSessSQL).WithArgs(pgxmock.AnyArg()).
+// expectRevokeAll ожидает отзыв сессий, токенов и кода привязки учётки.
+func expectRevokeAll(
+	pool pgxmock.PgxPoolIface,
+	id uuid.UUID,
+	sessions, tokens, codes int64,
+) {
+	pool.ExpectExec(delSessSQL).WithArgs(pgID(id)).
 		WillReturnResult(pgxmock.NewResult("DELETE", sessions))
-	pool.ExpectExec(revokeAllSQL).WithArgs(pgxmock.AnyArg(), ts(0)).
+	pool.ExpectExec(revokeAllSQL).WithArgs(pgID(id), ts(0)).
 		WillReturnResult(pgxmock.NewResult("UPDATE", tokens))
+	pool.ExpectExec(delLinkCodesSQL).WithArgs(pgID(id)).
+		WillReturnResult(pgxmock.NewResult("DELETE", codes))
 }
 
 // TestChangePassword — проверяет сценарий change password.
@@ -115,7 +122,7 @@ func TestChangePassword(t *testing.T) {
 
 	pool.ExpectExec(chgPwSQL).WithArgs(pgID(pwID), &hash).
 		WillReturnResult(pgxmock.NewResult("UPDATE", 1))
-	expectRevokeAll(pool, 3, 2)
+	expectRevokeAll(pool, pwID, 3, 2, 0)
 	pool.ExpectExec(auditSQL).WithArgs(
 		pgID(pwID), "ivanov", &testIP, "session", "password.change", "account",
 		"ivanov", "success",
@@ -220,31 +227,9 @@ func TestChangePassword_InvalidNew(t *testing.T) {
 	}
 }
 
-// codesStub запоминает учётку отзыва кодов привязки.
-type codesStub struct {
-	// id — идентификатор тестовой учётной записи.
-	id uuid.UUID
-	// n — число отозванных кодов.
-	n int
-}
-
-// RevokeAccountCodes — данные для проверки revoke account codes.
-func (c *codesStub) RevokeAccountCodes(
-	_ context.Context,
-	accountID uuid.UUID,
-) (int, error) {
-	c.id = accountID
-
-	return c.n, nil
-}
-
 // TestChangePassword_RevokesLinkCodes — проверяет сценарий change password revokes link codes.
 func TestChangePassword_RevokesLinkCodes(t *testing.T) {
 	s, pool := newSessions(t)
-
-	codes := &codesStub{n: 1}
-
-	s.LinkCodes = codes
 
 	expectPrelude(pool, pwID)
 	expectGetByID(
@@ -254,7 +239,7 @@ func TestChangePassword_RevokesLinkCodes(t *testing.T) {
 
 	pool.ExpectExec(chgPwSQL).WithArgs(pgID(pwID), pgxmock.AnyArg()).
 		WillReturnResult(pgxmock.NewResult("UPDATE", 1))
-	expectRevokeAll(pool, 2, 0)
+	expectRevokeAll(pool, pwID, 2, 0, 1)
 	pool.ExpectExec(auditSQL).WithArgs(
 		pgID(pwID), "ivanov", &testIP, "session", "password.change", "account",
 		"ivanov", "success",
@@ -275,10 +260,6 @@ func TestChangePassword_RevokesLinkCodes(t *testing.T) {
 	if err := pool.ExpectationsWereMet(); err != nil {
 		t.Fatal(err)
 	}
-
-	if codes.id != pwID {
-		t.Fatalf("link codes revoked for %s", codes.id)
-	}
 }
 
 // TestResetPassword — проверяет сценарий reset password.
@@ -296,7 +277,7 @@ func TestResetPassword(t *testing.T) {
 
 	pool.ExpectExec(resetPwSQL).WithArgs(pgID(pwTarget), &hash).
 		WillReturnResult(pgxmock.NewResult("UPDATE", 1))
-	expectRevokeAll(pool, 1, 1)
+	expectRevokeAll(pool, pwTarget, 1, 1, 0)
 	pool.ExpectExec(auditSQL).WithArgs(
 		pgID(pwAdmin), "admin", &testIP, "session", "password.reset", "account",
 		"target", "success",

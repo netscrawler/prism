@@ -202,7 +202,8 @@ func (q *Queries) DeleteLDAPTombstone(ctx context.Context, id pgtype.UUID) (int6
 
 const getAccountByID = `-- name: GetAccountByID :one
 select id, login, display_name, email, source, role, permissions, disabled,
-       must_change_password, failed_logins, locked_until, last_login_at, created_at, revision
+       must_change_password, failed_logins, locked_until, last_login_at, created_at, revision,
+       (telegram_id is not null)::boolean as telegram_linked
 from accounts where id = $1
 `
 
@@ -221,6 +222,7 @@ type GetAccountByIDRow struct {
 	LastLoginAt        pgtype.Timestamptz
 	CreatedAt          pgtype.Timestamptz
 	Revision           int64
+	TelegramLinked     bool
 }
 
 func (q *Queries) GetAccountByID(ctx context.Context, id pgtype.UUID) (GetAccountByIDRow, error) {
@@ -241,12 +243,14 @@ func (q *Queries) GetAccountByID(ctx context.Context, id pgtype.UUID) (GetAccoun
 		&i.LastLoginAt,
 		&i.CreatedAt,
 		&i.Revision,
+		&i.TelegramLinked,
 	)
 	return i, err
 }
 
 const getAccountByIDForUpdate = `-- name: GetAccountByIDForUpdate :one
-select id, login, display_name, email, role, source, permissions, password_hash, must_change_password, failed_logins, locked_until, disabled
+select id, login, display_name, email, role, source, permissions, password_hash, must_change_password, failed_logins, locked_until, disabled,
+       (telegram_id is not null)::boolean as telegram_linked
 from accounts where id = $1 for update
 `
 
@@ -263,6 +267,7 @@ type GetAccountByIDForUpdateRow struct {
 	FailedLogins       int32
 	LockedUntil        pgtype.Timestamptz
 	Disabled           bool
+	TelegramLinked     bool
 }
 
 func (q *Queries) GetAccountByIDForUpdate(ctx context.Context, id pgtype.UUID) (GetAccountByIDForUpdateRow, error) {
@@ -281,6 +286,7 @@ func (q *Queries) GetAccountByIDForUpdate(ctx context.Context, id pgtype.UUID) (
 		&i.FailedLogins,
 		&i.LockedUntil,
 		&i.Disabled,
+		&i.TelegramLinked,
 	)
 	return i, err
 }
@@ -304,7 +310,8 @@ func (q *Queries) GetAccountByLogin(ctx context.Context, login string) (GetAccou
 }
 
 const getAccountByLoginForUpdate = `-- name: GetAccountByLoginForUpdate :one
-select id, login, display_name, email, role, source, permissions, password_hash, must_change_password, failed_logins, locked_until, disabled
+select id, login, display_name, email, role, source, permissions, password_hash, must_change_password, failed_logins, locked_until, disabled,
+       (telegram_id is not null)::boolean as telegram_linked
 from accounts where login = $1 for update
 `
 
@@ -321,6 +328,7 @@ type GetAccountByLoginForUpdateRow struct {
 	FailedLogins       int32
 	LockedUntil        pgtype.Timestamptz
 	Disabled           bool
+	TelegramLinked     bool
 }
 
 func (q *Queries) GetAccountByLoginForUpdate(ctx context.Context, login string) (GetAccountByLoginForUpdateRow, error) {
@@ -339,6 +347,7 @@ func (q *Queries) GetAccountByLoginForUpdate(ctx context.Context, login string) 
 		&i.FailedLogins,
 		&i.LockedUntil,
 		&i.Disabled,
+		&i.TelegramLinked,
 	)
 	return i, err
 }
@@ -355,22 +364,24 @@ func (q *Queries) GetAccountRevision(ctx context.Context, id pgtype.UUID) (int64
 }
 
 const getLDAPAccountByGUIDForUpdate = `-- name: GetLDAPAccountByGUIDForUpdate :one
-select id, login, display_name, email, role, permissions, disabled, object_guid, dn, ad_groups, ad_checked_at
+select id, login, display_name, email, role, permissions, disabled, object_guid, dn, ad_groups, ad_checked_at,
+       (telegram_id is not null)::boolean as telegram_linked
 from accounts where source = 'ldap' and object_guid = $1 for update
 `
 
 type GetLDAPAccountByGUIDForUpdateRow struct {
-	ID          pgtype.UUID
-	Login       string
-	DisplayName string
-	Email       string
-	Role        string
-	Permissions []string
-	Disabled    bool
-	ObjectGuid  pgtype.UUID
-	Dn          *string
-	AdGroups    []byte
-	AdCheckedAt pgtype.Timestamptz
+	ID             pgtype.UUID
+	Login          string
+	DisplayName    string
+	Email          string
+	Role           string
+	Permissions    []string
+	Disabled       bool
+	ObjectGuid     pgtype.UUID
+	Dn             *string
+	AdGroups       []byte
+	AdCheckedAt    pgtype.Timestamptz
+	TelegramLinked bool
 }
 
 func (q *Queries) GetLDAPAccountByGUIDForUpdate(ctx context.Context, objectGuid pgtype.UUID) (GetLDAPAccountByGUIDForUpdateRow, error) {
@@ -388,6 +399,7 @@ func (q *Queries) GetLDAPAccountByGUIDForUpdate(ctx context.Context, objectGuid 
 		&i.Dn,
 		&i.AdGroups,
 		&i.AdCheckedAt,
+		&i.TelegramLinked,
 	)
 	return i, err
 }
@@ -422,7 +434,8 @@ func (q *Queries) HasLDAPTombstone(ctx context.Context, objectGuid pgtype.UUID) 
 const listAccounts = `-- name: ListAccounts :many
 
 select id, login, display_name, email, source, role, permissions, disabled,
-       must_change_password, failed_logins, locked_until, last_login_at, created_at, revision
+       must_change_password, failed_logins, locked_until, last_login_at, created_at, revision,
+       (telegram_id is not null)::boolean as telegram_linked
 from accounts
 where ($1::text is null
        or login ilike '%' || $1::text || '%'
@@ -459,6 +472,7 @@ type ListAccountsRow struct {
 	LastLoginAt        pgtype.Timestamptz
 	CreatedAt          pgtype.Timestamptz
 	Revision           int64
+	TelegramLinked     bool
 }
 
 // LK users admin queries: paged listing, If-Match edits, locking and deletion.
@@ -493,6 +507,7 @@ func (q *Queries) ListAccounts(ctx context.Context, arg ListAccountsParams) ([]L
 			&i.LastLoginAt,
 			&i.CreatedAt,
 			&i.Revision,
+			&i.TelegramLinked,
 		); err != nil {
 			return nil, err
 		}

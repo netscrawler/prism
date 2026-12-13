@@ -30,7 +30,7 @@ const (
 var tokCols = []string{
 	"id", "account_id", "expires_at", "last_used_at", "revoked_at", "login",
 	"display_name", "email", "source", "role", "permissions", "disabled",
-	"must_change_password", "ad_denied", "ad_checked_at",
+	"must_change_password", "ad_denied", "ad_checked_at", "telegram_linked",
 }
 
 // expectTokenRow — задаёт ожидаемый token row для тестового запроса.
@@ -47,7 +47,7 @@ func expectTokenRow(
 			"ivanov", "Ivanov", "i@x", "local", "editor",
 			[]string{
 				"publish_reports",
-			}, disabled, false, false, pgtype.Timestamptz{},
+			}, disabled, false, false, pgtype.Timestamptz{}, false,
 		),
 	)
 }

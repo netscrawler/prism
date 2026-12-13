@@ -132,12 +132,13 @@ func (l *Login) attemptLDAPOrLocal(
 		return Account{}, "login_collision", nil
 	}
 
-	return l.finishLDAPLogin(ctx, q, user, existing.ID)
+	return l.finishLDAPLogin(ctx, q, user, existing)
 }
 
 // finishLDAPLogin обновляет LDAP-профиль и права и отзывает доступ после потери роли.
 func (l *Login) finishLDAPLogin(
-	ctx context.Context, q *sqlcgen.Queries, user ldap.User, id pgtype.UUID,
+	ctx context.Context, q *sqlcgen.Queries, user ldap.User,
+	existing sqlcgen.GetLDAPAccountByGUIDForUpdateRow,
 ) (Account, string, error) {
 	mappings, err := loadLDAPMappings(ctx, q)
 	if err != nil {
@@ -160,6 +161,7 @@ func (l *Login) finishLDAPLogin(
 	}
 
 	now := pgtype.Timestamptz{Time: l.now(), Valid: true}
+	id := existing.ID
 	newAccount := !id.Valid
 	groupsChanged := len(rights.Groups) != 0
 
@@ -217,13 +219,14 @@ func (l *Login) finishLDAPLogin(
 	}
 
 	acc := Account{
-		ID:          id.Bytes,
-		Login:       user.Login,
-		DisplayName: user.DisplayName,
-		Email:       user.Email,
-		Source:      sourceLDAP,
-		Role:        role,
-		Permissions: permissions,
+		ID:             id.Bytes,
+		Login:          user.Login,
+		DisplayName:    user.DisplayName,
+		Email:          user.Email,
+		Source:         sourceLDAP,
+		Role:           role,
+		Permissions:    permissions,
+		TelegramLinked: existing.TelegramLinked,
 	}
 	if !rights.HasRole {
 		if !newAccount {

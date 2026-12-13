@@ -8,11 +8,13 @@ returning id;
 select id, source, disabled from accounts where login = $1;
 
 -- name: GetAccountByLoginForUpdate :one
-select id, login, display_name, email, role, source, permissions, password_hash, must_change_password, failed_logins, locked_until, disabled
+select id, login, display_name, email, role, source, permissions, password_hash, must_change_password, failed_logins, locked_until, disabled,
+       (telegram_id is not null)::boolean as telegram_linked
 from accounts where login = $1 for update;
 
 -- name: GetAccountByIDForUpdate :one
-select id, login, display_name, email, role, source, permissions, password_hash, must_change_password, failed_logins, locked_until, disabled
+select id, login, display_name, email, role, source, permissions, password_hash, must_change_password, failed_logins, locked_until, disabled,
+       (telegram_id is not null)::boolean as telegram_linked
 from accounts where id = $1 for update;
 
 -- name: ChangeAccountPassword :exec
@@ -31,7 +33,8 @@ update accounts set failed_logins = 0, locked_until = null, last_login_at = $2 w
 
 -- name: ListAccounts :many
 select id, login, display_name, email, source, role, permissions, disabled,
-       must_change_password, failed_logins, locked_until, last_login_at, created_at, revision
+       must_change_password, failed_logins, locked_until, last_login_at, created_at, revision,
+       (telegram_id is not null)::boolean as telegram_linked
 from accounts
 where (sqlc.narg('q')::text is null
        or login ilike '%' || sqlc.narg('q')::text || '%'
@@ -56,7 +59,8 @@ where (sqlc.narg('q')::text is null
 
 -- name: GetAccountByID :one
 select id, login, display_name, email, source, role, permissions, disabled,
-       must_change_password, failed_logins, locked_until, last_login_at, created_at, revision
+       must_change_password, failed_logins, locked_until, last_login_at, created_at, revision,
+       (telegram_id is not null)::boolean as telegram_linked
 from accounts where id = $1;
 
 -- name: GetAccountRevision :one
@@ -94,7 +98,8 @@ select count(*) from accounts where source = 'local' and role = 'admin' and not 
 select pg_advisory_xact_lock(hashtextextended($1::uuid::text, 0));
 
 -- name: GetLDAPAccountByGUIDForUpdate :one
-select id, login, display_name, email, role, permissions, disabled, object_guid, dn, ad_groups, ad_checked_at
+select id, login, display_name, email, role, permissions, disabled, object_guid, dn, ad_groups, ad_checked_at,
+       (telegram_id is not null)::boolean as telegram_linked
 from accounts where source = 'ldap' and object_guid = $1 for update;
 
 -- name: CreateLDAPAccount :one

@@ -128,7 +128,7 @@ func (q *Queries) DeleteSessionByTokenForAccount(ctx context.Context, arg Delete
 const getSessionByToken = `-- name: GetSessionByToken :one
 select s.id, s.account_id, s.csrf_token, s.created_at, s.last_request_at,
        a.login, a.display_name, a.email, a.source, a.role, a.permissions, a.disabled, a.must_change_password,
-       a.ad_denied, a.ad_checked_at
+       a.ad_denied, a.ad_checked_at, (a.telegram_id is not null)::boolean as telegram_linked
 from sessions s join accounts a on a.id = s.account_id
 where s.token_hash = $1
 `
@@ -149,6 +149,7 @@ type GetSessionByTokenRow struct {
 	MustChangePassword bool
 	AdDenied           bool
 	AdCheckedAt        pgtype.Timestamptz
+	TelegramLinked     bool
 }
 
 func (q *Queries) GetSessionByToken(ctx context.Context, tokenHash []byte) (GetSessionByTokenRow, error) {
@@ -170,6 +171,7 @@ func (q *Queries) GetSessionByToken(ctx context.Context, tokenHash []byte) (GetS
 		&i.MustChangePassword,
 		&i.AdDenied,
 		&i.AdCheckedAt,
+		&i.TelegramLinked,
 	)
 	return i, err
 }
@@ -249,6 +251,31 @@ func (q *Queries) LockAccountForCredential(ctx context.Context, id pgtype.UUID) 
 		&i.AdCheckedAt,
 	)
 	return i, err
+}
+
+const lockActiveSession = `-- name: LockActiveSession :one
+select id from sessions where id = $1 and account_id = $2
+  and last_request_at > $3 and created_at > $4
+for update
+`
+
+type LockActiveSessionParams struct {
+	ID            pgtype.UUID
+	AccountID     pgtype.UUID
+	IdleBefore    pgtype.Timestamptz
+	CreatedBefore pgtype.Timestamptz
+}
+
+func (q *Queries) LockActiveSession(ctx context.Context, arg LockActiveSessionParams) (pgtype.UUID, error) {
+	row := q.db.QueryRow(ctx, lockActiveSession,
+		arg.ID,
+		arg.AccountID,
+		arg.IdleBefore,
+		arg.CreatedBefore,
+	)
+	var id pgtype.UUID
+	err := row.Scan(&id)
+	return id, err
 }
 
 const touchSession = `-- name: TouchSession :exec

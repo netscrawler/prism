@@ -4,6 +4,7 @@ import (
 	"context"
 	"log/slog"
 
+	"support_bot/internal/auth"
 	"support_bot/internal/config"
 	"support_bot/internal/delivery/telegram"
 	eventcreator "support_bot/internal/event_creator"
@@ -168,14 +169,17 @@ func newMw(userService *service.User) *middlewares.Mw {
 }
 
 func newRouter(
+	appCtx context.Context,
 	tgBot *telego.Bot,
 	tHandler *th.BotHandler,
 	adminHandler *handlers.AdminHandler,
 	userHandler *handlers.UserHandler,
 	textHandler *handlers.TextHandler,
 	mw *middlewares.Mw,
+	sessions *auth.Sessions,
 	lc fx.Lifecycle,
 ) *tgbot.Router {
+	linkLimiter := auth.NewTelegramLinkLimiter()
 	router := tgbot.NewRouter(
 		tgBot,
 		tHandler,
@@ -183,10 +187,14 @@ func newRouter(
 		userHandler,
 		textHandler,
 		mw,
+		sessions,
+		linkLimiter,
 	)
 
 	lc.Append(fx.Hook{
 		OnStart: func(context.Context) error {
+			go linkLimiter.Run(appCtx)
+
 			router.Start()
 
 			return nil

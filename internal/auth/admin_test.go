@@ -98,7 +98,7 @@ func adminCtx() context.Context {
 var accCols = []string{
 	"id", "login", "display_name", "email", "role", "source",
 	"permissions", "password_hash", "must_change_password",
-	"failed_logins", "locked_until", "disabled",
+	"failed_logins", "locked_until", "disabled", "telegram_linked",
 }
 
 // accRow — строка GetAccountByIDForUpdate включённой учётки.
@@ -120,16 +120,28 @@ func accRowD(
 ) *pgxmock.Rows {
 	return pgxmock.NewRows(accCols).AddRow(
 		pgID(id), login, "Иванов И И", "i@x.io", role, source,
-		perms, nil, false, 0, pgtype.Timestamptz{}, disabled,
+		perms, nil, false, 0, pgtype.Timestamptz{}, disabled, false,
 	)
 }
 
 // viewCols — колонки GetAccountByID и ListAccounts (порядок как в Scan).
 func viewCols() []string {
 	return []string{
-		"id", "login", "display_name", "email", "source", "role",
-		"permissions", "disabled", "must_change_password", "failed_logins",
-		"locked_until", "last_login_at", "created_at", "revision",
+		"id",
+		"login",
+		"display_name",
+		"email",
+		"source",
+		"role",
+		"permissions",
+		"disabled",
+		"must_change_password",
+		"failed_logins",
+		"locked_until",
+		"last_login_at",
+		"created_at",
+		"revision",
+		"telegram_linked",
 	}
 }
 
@@ -145,7 +157,7 @@ func accViewRow(
 	return pgxmock.NewRows(viewCols()).AddRow(
 		pgID(id), login, "Иванов И И", "i@x.io", source, "editor",
 		perms, disabled, false, 0,
-		pgtype.Timestamptz{}, ts(0), ts(0), rev,
+		pgtype.Timestamptz{}, ts(0), ts(0), rev, false,
 	)
 }
 
@@ -604,11 +616,8 @@ func TestAdminUpdate_LdapOnlyDisabled(t *testing.T) {
 		pgID(pwTarget), "Иванов И И", "i@x.io", "editor",
 		[]string{"publish_reports"}, true, int64(7),
 	).WillReturnRows(revRow(8))
-	// Отключение отзывает сессии и API-токены (порядок ожиданий pgxmock).
-	pool.ExpectExec(delSessSQL).WithArgs(pgxmock.AnyArg()).
-		WillReturnResult(pgxmock.NewResult("DELETE", 1))
-	pool.ExpectExec(revokeAllSQL).WithArgs(pgxmock.AnyArg(), ts(0)).
-		WillReturnResult(pgxmock.NewResult("UPDATE", 2))
+	// Отключение отзывает сессии, API-токены и код привязки.
+	expectRevokeAll(pool, pwTarget, 1, 2, 0)
 	pool.ExpectQuery(getAccSQL).WithArgs(pgxmock.AnyArg()).WillReturnRows(
 		accViewRow(pwTarget, "aduser", "ldap",
 			[]string{"publish_reports"}, true, 8),
@@ -926,11 +935,8 @@ func TestAdminUpdate_DisableRevokesCredentials(t *testing.T) {
 		WillReturnResult(pgxmock.NewResult("DELETE", 0))
 	pool.ExpectQuery(accGrpsSQL).WithArgs(pgxmock.AnyArg()).
 		WillReturnRows(groupRows())
-	// Порядок отзыва: сессии, затем API-токены, затем публичные ссылки.
-	pool.ExpectExec(delSessSQL).WithArgs(pgxmock.AnyArg()).
-		WillReturnResult(pgxmock.NewResult("DELETE", 2))
-	pool.ExpectExec(revokeAllSQL).WithArgs(pgxmock.AnyArg(), ts(0)).
-		WillReturnResult(pgxmock.NewResult("UPDATE", 1))
+	// Сессии, токены и код отзываются перед публичными ссылками.
+	expectRevokeAll(pool, pwTarget, 2, 1, 0)
 	pool.ExpectQuery(getAccSQL).WithArgs(pgxmock.AnyArg()).WillReturnRows(
 		accViewRow(pwTarget, "target", "local",
 			[]string{"publish_reports"}, true, 6),
@@ -1223,7 +1229,7 @@ func TestAdminGet(t *testing.T) {
 		pgxmock.NewRows(viewCols()).AddRow(
 			pgID(pwTarget), "target", "Иванов И И", "i@x.io", "local", "admin",
 			[]string{"publish_reports"}, false, true, 0, ts(time.Hour),
-			ts(0), ts(0), int64(9),
+			ts(0), ts(0), int64(9), true,
 		),
 	)
 	pool.ExpectQuery(accGrpsSQL).WithArgs(pgID(pwTarget)).
@@ -1239,7 +1245,7 @@ func TestAdminGet(t *testing.T) {
 	}
 
 	if acc.Login != "target" || acc.Revision != 9 || !acc.Locked ||
-		!acc.MustChangePassword || acc.Disabled {
+		!acc.MustChangePassword || acc.Disabled || !acc.TelegramLinked {
 		t.Fatalf("acc = %+v", acc)
 	}
 
@@ -1283,12 +1289,12 @@ func TestAdminList(t *testing.T) {
 			AddRow(
 				pgID(pwTarget), "alpha", "Иванов И И", "i@x.io", "local",
 				"admin", []string{}, false, false, 0,
-				pgtype.Timestamptz{}, ts(0), ts(0), int64(1),
+				pgtype.Timestamptz{}, ts(0), ts(0), int64(1), false,
 			).
 			AddRow(
 				pgID(pwTarget), "beta", "Иванов И И", "i@x.io", "local",
 				"admin", []string{}, false, false, 0,
-				pgtype.Timestamptz{}, ts(0), ts(0), int64(2),
+				pgtype.Timestamptz{}, ts(0), ts(0), int64(2), true,
 			),
 	)
 	pool.ExpectQuery(accGrpsSQL).WithArgs(pgID(pwTarget)).
@@ -1310,7 +1316,9 @@ func TestAdminList(t *testing.T) {
 	}
 
 	if items[0].Login != "alpha" || items[0].Revision != 1 ||
-		len(items[1].Groups) != 1 || items[1].Groups[0].ID != admG1 {
+		items[0].TelegramLinked || !items[1].TelegramLinked ||
+		len(items[1].Groups) != 1 ||
+		items[1].Groups[0].ID != admG1 {
 		t.Fatalf("items = %+v", items)
 	}
 }

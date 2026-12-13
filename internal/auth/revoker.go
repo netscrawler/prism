@@ -38,16 +38,10 @@ type PublicLinkRevoker interface {
 	) (int, error)
 }
 
-// CredentialRevoker — Revoker по умолчанию: сессии и API-токены отзывает
-// запросами текущей транзакции, коды привязки — через LinkCodes (L3.1),
-// публичные ссылки — через PublicLinks (L7.7); nil-зависимость — шаг
-// пропускается.
+// CredentialRevoker отзывает сессии, API-токены и коды привязки в текущей транзакции.
 type CredentialRevoker struct {
 	// now — источник текущего времени.
 	now func() time.Time
-	// LinkCodes отзывает коды привязки Telegram учётки.
-	LinkCodes LinkCodeRevoker
-
 	// PublicLinks отзывает публичные ссылки учётки.
 	PublicLinks PublicLinkRevoker
 }
@@ -66,7 +60,7 @@ func (r *CredentialRevoker) RevokeAccountCredentials(
 	accountID uuid.UUID,
 ) (sessions, tokens, codes int, err error) {
 	return revokeAccountCredentials(
-		ctx, q, pgtype.UUID{Bytes: accountID, Valid: true}, r.now, r.LinkCodes,
+		ctx, q, pgtype.UUID{Bytes: accountID, Valid: true}, r.now,
 	)
 }
 
@@ -84,17 +78,13 @@ func (r *CredentialRevoker) RevokePublicLinks(
 }
 
 // revokeAccountCredentials — общая логика отзыва сессий, API-токенов и кодов
-// привязки учётки: Sessions зовёт её при смене/сбросе пароля, CredentialRevoker
-// — при отключении учётки. accID — pgtype.UUID учётки (запросы sqlc принимают
-// его напрямую); now — источник метки отзыва токенов; linkCodes nil — коды
-// привязки не отзываются (реализация L3.1). Количества отозванного — для
-// деталей события аудита.
+// привязки учётки: [Sessions] использует её при смене или сбросе пароля,
+// [CredentialRevoker] — при отключении учётки. Число отозванных данных возвращается для аудита.
 func revokeAccountCredentials(
 	ctx context.Context,
 	q *sqlcgen.Queries,
 	accID pgtype.UUID,
 	now func() time.Time,
-	linkCodes LinkCodeRevoker,
 ) (sessions, tokens, codes int, err error) {
 	n, err := q.DeleteAccountSessions(ctx, accID)
 	if err != nil {
@@ -113,13 +103,10 @@ func revokeAccountCredentials(
 
 	tokens = int(t)
 
-	if linkCodes != nil {
-		if codes, err = linkCodes.RevokeAccountCodes(
-			ctx, uuid.UUID(accID.Bytes),
-		); err != nil {
-			return 0, 0, 0, fmt.Errorf("revoke link codes: %w", err)
-		}
+	c, err := q.DeleteTelegramLinkCodes(ctx, accID)
+	if err != nil {
+		return 0, 0, 0, fmt.Errorf("revoke link codes: %w", err)
 	}
 
-	return sessions, tokens, codes, nil
+	return sessions, tokens, int(c), nil
 }

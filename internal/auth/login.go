@@ -61,6 +61,8 @@ type Account struct {
 	Permissions []string
 	// MustChangePassword — признак обязательной смены пароля.
 	MustChangePassword bool
+	// TelegramLinked — признак привязки Telegram к учётке.
+	TelegramLinked bool
 }
 
 // NormalizeLogin приводит введённый логин к виду, в котором он хранится.
@@ -211,6 +213,7 @@ func (l *Login) attemptLocal(
 		Email: row.Email, Source: row.Source, Role: row.Role,
 		Permissions:        row.Permissions,
 		MustChangePassword: row.MustChangePassword,
+		TelegramLinked:     row.TelegramLinked,
 	}
 
 	now := l.now()

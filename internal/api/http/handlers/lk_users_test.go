@@ -55,7 +55,7 @@ var (
 var updCols = []string{
 	"id", "login", "display_name", "email", "role", "source",
 	"permissions", "password_hash", "must_change_password",
-	"failed_logins", "locked_until", "disabled",
+	"failed_logins", "locked_until", "disabled", "telegram_linked",
 }
 
 // usrUpdRow — строка GetAccountByIDForUpdate включённой учётки.
@@ -65,15 +65,27 @@ func usrUpdRow(
 ) *pgxmock.Rows {
 	return pgxmock.NewRows(updCols).AddRow(
 		pg(id), login, "Иванов И И", "i@x.io", role, source,
-		[]string{}, nil, false, 0, pgtype.Timestamptz{}, false,
+		[]string{}, nil, false, 0, pgtype.Timestamptz{}, false, false,
 	)
 }
 
 // viewCols — колонки GetAccountByID (порядок как в Scan).
 var viewCols = []string{
-	"id", "login", "display_name", "email", "source", "role",
-	"permissions", "disabled", "must_change_password", "failed_logins",
-	"locked_until", "last_login_at", "created_at", "revision",
+	"id",
+	"login",
+	"display_name",
+	"email",
+	"source",
+	"role",
+	"permissions",
+	"disabled",
+	"must_change_password",
+	"failed_logins",
+	"locked_until",
+	"last_login_at",
+	"created_at",
+	"revision",
+	"telegram_linked",
 }
 
 // usrViewRow — строка GetAccountByID: включённая editor без входа.
@@ -88,7 +100,7 @@ func usrViewRow(
 		[]string{}, disabled, false, 0, pgtype.Timestamptz{},
 		pgtype.Timestamptz{},
 		pgtype.Timestamptz{Time: time.Unix(0, 0).UTC(), Valid: true},
-		rev,
+		rev, false,
 	)
 }
 

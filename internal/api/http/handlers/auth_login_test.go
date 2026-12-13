@@ -121,12 +121,22 @@ func selectAccount(pool pgxmock.PgxPoolIface, login string) {
 	hash := testHash
 	pool.ExpectQuery(selectQ).WithArgs(login).WillReturnRows(
 		pgxmock.NewRows([]string{
-			"id", "login", "display_name", "email", "role", "source",
-			"permissions", "password_hash",
-			"must_change_password", "failed_logins", "locked_until", "disabled",
+			"id",
+			"login",
+			"display_name",
+			"email",
+			"role",
+			"source",
+			"permissions",
+			"password_hash",
+			"must_change_password",
+			"failed_logins",
+			"locked_until",
+			"disabled",
+			"telegram_linked",
 		}).AddRow(
 			pgtype.UUID{Bytes: [16]byte{1}, Valid: true}, login, "Ivan",
-			"i@x.io", "admin", "local", []string{}, &hash, false, int32(0), pgtype.Timestamptz{}, false,
+			"i@x.io", "admin", "local", []string{}, &hash, false, int32(0), pgtype.Timestamptz{}, false, true,
 		),
 	)
 }
@@ -257,7 +267,8 @@ func TestLogin_Success(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if me.Role != "admin" || me.CSRFToken == nil || *me.CSRFToken == "" {
+	if me.Role != "admin" || !me.TelegramLinked || me.CSRFToken == nil ||
+		*me.CSRFToken == "" {
 		t.Fatalf("me = %+v", me)
 	}
 

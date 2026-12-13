@@ -9,10 +9,19 @@ import (
 
 // RateLimiter — скользящее окно по IP в памяти процесса.
 type RateLimiter struct {
+	*attemptWindow[netip.Prefix]
+}
+
+// TelegramLinkLimiter ограничивает попытки привязки по Telegram ID.
+type TelegramLinkLimiter struct {
+	*attemptWindow[int64]
+}
+
+type attemptWindow[K comparable] struct {
 	// mu — мьютекс защиты изменяемого состояния.
 	mu sync.Mutex
-	// hits — времена попыток входа по IP-адресу.
-	hits map[netip.Prefix][]time.Time
+	// hits — времена попыток по ключу.
+	hits map[K][]time.Time
 	// limit — допустимое число попыток в окне.
 	limit int
 	// window — длительность окна подсчёта попыток.
@@ -23,8 +32,20 @@ type RateLimiter struct {
 
 // NewRateLimiter — создаёт ограничитель числа попыток для одного IP-адреса.
 func NewRateLimiter(limit int, window time.Duration) *RateLimiter {
-	return &RateLimiter{
-		hits:   make(map[netip.Prefix][]time.Time),
+	return &RateLimiter{newAttemptWindow[netip.Prefix](limit, window)}
+}
+
+// NewTelegramLinkLimiter разрешает пять попыток привязки за скользящую минуту.
+func NewTelegramLinkLimiter() *TelegramLinkLimiter {
+	return &TelegramLinkLimiter{newAttemptWindow[int64](5, time.Minute)}
+}
+
+func newAttemptWindow[K comparable](
+	limit int,
+	window time.Duration,
+) *attemptWindow[K] {
+	return &attemptWindow[K]{
+		hits:   make(map[K][]time.Time),
 		limit:  limit,
 		window: window,
 		now:    time.Now,
@@ -33,9 +54,6 @@ func NewRateLimiter(limit int, window time.Duration) *RateLimiter {
 
 // Allow учитывает попытку; отказанная попытка в окно не попадает.
 func (rl *RateLimiter) Allow(ip netip.Addr) (bool, time.Duration) {
-	rl.mu.Lock()
-	defer rl.mu.Unlock()
-
 	// IPv6-клиенту обычно выдаётся /64, иначе он обходит лимит сменой адреса.
 	var key netip.Prefix
 
@@ -43,6 +61,20 @@ func (rl *RateLimiter) Allow(ip netip.Addr) (bool, time.Duration) {
 		ip = ip.Unmap()
 		key = netip.PrefixFrom(ip, min(ip.BitLen(), 64)).Masked()
 	}
+
+	return rl.allow(key)
+}
+
+// Allow учитывает попытку привязки для указанного отправителя.
+func (rl *TelegramLinkLimiter) Allow(telegramID int64) bool {
+	ok, _ := rl.allow(telegramID)
+
+	return ok
+}
+
+func (rl *attemptWindow[K]) allow(key K) (bool, time.Duration) {
+	rl.mu.Lock()
+	defer rl.mu.Unlock()
 
 	now := rl.now()
 	hits := rl.fresh(rl.hits[key], now)
@@ -63,7 +95,7 @@ func (rl *RateLimiter) Allow(ip netip.Addr) (bool, time.Duration) {
 }
 
 // fresh — оставляет попытки, попадающие в текущее окно ограничения.
-func (rl *RateLimiter) fresh(hits []time.Time, now time.Time) []time.Time {
+func (rl *attemptWindow[K]) fresh(hits []time.Time, now time.Time) []time.Time {
 	cut := now.Add(-rl.window)
 
 	i := 0
@@ -74,22 +106,22 @@ func (rl *RateLimiter) fresh(hits []time.Time, now time.Time) []time.Time {
 	return hits[i:]
 }
 
-// Cleanup удаляет IP без свежих отметок.
-func (rl *RateLimiter) Cleanup() {
+// Cleanup удаляет ключи без свежих отметок.
+func (rl *attemptWindow[K]) Cleanup() {
 	rl.mu.Lock()
 	defer rl.mu.Unlock()
 
 	now := rl.now()
 
-	for ip, hits := range rl.hits {
+	for key, hits := range rl.hits {
 		if len(rl.fresh(hits, now)) == 0 {
-			delete(rl.hits, ip)
+			delete(rl.hits, key)
 		}
 	}
 }
 
 // Run чистит карту раз в окно до отмены ctx.
-func (rl *RateLimiter) Run(ctx context.Context) {
+func (rl *attemptWindow[K]) Run(ctx context.Context) {
 	t := time.NewTicker(rl.window)
 	defer t.Stop()
 

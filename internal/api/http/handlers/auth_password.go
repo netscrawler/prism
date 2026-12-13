@@ -76,8 +76,12 @@ func (h *AuthHandler) ChangePassword(w http.ResponseWriter, r *http.Request) {
 			Email:       acc.Email,
 			Source:      acc.Source,
 			Role:        acc.Role,
-			Permissions: auth.EffectivePermissions(acc.Role, acc.Permissions),
-			CSRFToken:   csrf,
+			Permissions: auth.EffectivePermissions(
+				acc.Role,
+				acc.Permissions,
+			),
+			TelegramLinked: acc.TelegramLinked,
+			CSRFToken:      csrf,
 		}),
 	); err != nil {
 		h.log.WarnContext(

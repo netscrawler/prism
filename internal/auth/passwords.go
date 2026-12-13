@@ -18,12 +18,6 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
-// LinkCodeRevoker отзывает коды привязки Telegram учётки; реализация
-// появляется в L3.1, до этого зависимость nil и шаг пропускается.
-type LinkCodeRevoker interface {
-	RevokeAccountCodes(ctx context.Context, accountID uuid.UUID) (int, error)
-}
-
 // Константы задают значения и ограничения для passwords.
 const (
 	// sourceLocal — источник учётки с локальным паролем.
@@ -31,17 +25,6 @@ const (
 	// objAccount — тип объекта аудита для событий паролей.
 	objAccount = "account"
 )
-
-// revokeCredentials отзывает все сессии, API-токены и коды привязки учётки.
-// Количество отозванного — для деталей события аудита. Логика общая
-// с CredentialRevoker (revokeAccountCredentials, D4).
-func (s *Sessions) revokeCredentials(
-	ctx context.Context,
-	q *sqlcgen.Queries,
-	accID pgtype.UUID,
-) (sessions, tokens, codes int, err error) {
-	return revokeAccountCredentials(ctx, q, accID, s.now, s.LinkCodes)
-}
 
 // ChangePassword меняет пароль учётки в одной транзакции под её блокировкой:
 // завершает все её сессии, отзывает API-токены и коды привязки, пишет аудит
@@ -121,7 +104,12 @@ func (s *Sessions) ChangePassword(
 			return fmt.Errorf("change account password: %w", err)
 		}
 
-		sessions, tokens, codes, err := s.revokeCredentials(ctx, q, accID)
+		sessions, tokens, codes, err := revokeAccountCredentials(
+			ctx,
+			q,
+			accID,
+			s.now,
+		)
 		if err != nil {
 			return err
 		}
@@ -163,7 +151,7 @@ func (s *Sessions) ChangePassword(
 		acc = Account{
 			ID: row.ID.Bytes, Login: row.Login, DisplayName: row.DisplayName,
 			Email: row.Email, Source: row.Source, Role: row.Role,
-			Permissions: row.Permissions,
+			Permissions: row.Permissions, TelegramLinked: row.TelegramLinked,
 		}
 
 		return nil
@@ -218,7 +206,12 @@ func (s *Sessions) ResetPassword(
 			return fmt.Errorf("reset account password: %w", err)
 		}
 
-		sessions, tokens, codes, err := s.revokeCredentials(ctx, q, accID)
+		sessions, tokens, codes, err := revokeAccountCredentials(
+			ctx,
+			q,
+			accID,
+			s.now,
+		)
 		if err != nil {
 			return err
 		}

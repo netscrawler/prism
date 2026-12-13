@@ -76,6 +76,7 @@ func Me(p auth.Principal) MeResponse {
 		Email: p.Email, Source: p.Source, Role: p.Role,
 		Permissions: p.Permissions, Groups: []string{},
 		CSRFToken: csrf, MustChangePassword: p.MustChangePassword,
+		TelegramLinked: p.TelegramLinked,
 	}
 }
 
@@ -172,6 +173,14 @@ func NewCreatedToken(token auth.CreatedToken) CreatedToken {
 		ExpiresAt: token.ExpiresAt.UTC().Format(TimeLayout),
 		Value:     token.Token,
 	}
+}
+
+// TelegramLinkCode содержит одноразовый код и момент окончания его действия.
+type TelegramLinkCode struct {
+	// Code — значение для команды /link.
+	Code string `json:"code"`
+	// ExpiresAt — срок действия в UTC.
+	ExpiresAt string `json:"expires_at"`
 }
 
 // GroupRef is the compact group representation embedded in user responses
@@ -288,16 +297,17 @@ func UserFrom(acc auth.AdminAccount) User {
 	}
 
 	out := User{
-		ID:          acc.ID.String(),
-		Login:       acc.Login,
-		DisplayName: acc.DisplayName,
-		Email:       acc.Email,
-		Source:      acc.Source,
-		Role:        acc.Role,
-		Permissions: auth.EffectivePermissions(acc.Role, acc.Permissions),
-		Groups:      groups,
-		Disabled:    acc.Disabled,
-		Locked:      acc.Locked,
+		ID:             acc.ID.String(),
+		Login:          acc.Login,
+		DisplayName:    acc.DisplayName,
+		Email:          acc.Email,
+		Source:         acc.Source,
+		Role:           acc.Role,
+		Permissions:    auth.EffectivePermissions(acc.Role, acc.Permissions),
+		Groups:         groups,
+		Disabled:       acc.Disabled,
+		Locked:         acc.Locked,
+		TelegramLinked: acc.TelegramLinked,
 		CreatedAt: acc.CreatedAt.UTC().
 			Format(TimeLayout),
 		Revision: acc.Revision,

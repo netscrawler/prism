@@ -46,6 +46,8 @@ func TestRunTokenCleanup_CancelledContext(t *testing.T) {
 	pool.ExpectExec(purgeTokSQL).
 		WithArgs(purgeBefore()).
 		WillReturnResult(pgxmock.NewResult("DELETE", 0))
+	pool.ExpectExec("delete from telegram_link_issues").
+		WillReturnResult(pgxmock.NewResult("DELETE", 0))
 
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()

@@ -4,6 +4,7 @@ import (
 	"context"
 	"log/slog"
 
+	"support_bot/internal/auth"
 	"support_bot/internal/tg_bot/handlers"
 	"support_bot/internal/tg_bot/middlewares"
 
@@ -14,7 +15,7 @@ import (
 // Whitelists of metric label values: keep label cardinality bounded.
 // Longer entries go before their prefixes (updateLabels takes the first match).
 var (
-	botCommands  = []string{"start", "help", "admin", "add"}
+	botCommands  = []string{"start", "help", "admin", "add", "link"}
 	botCallbacks = []string{
 		"reports_show_list",
 		"user_report_page",
@@ -58,9 +59,24 @@ func NewRouter(
 	userH *handlers.UserHandler,
 	_ *handlers.TextHandler,
 	mw *middlewares.Mw,
+	sessions *auth.Sessions,
+	linkLimiter *auth.TelegramLinkLimiter,
 ) *Router {
 	base := tHandler.BaseGroup()
 	base.Use(th.PanicRecovery(), metricsMiddleware)
+	base.HandleMessage(func(ctx *th.Context, msg telego.Message) error {
+		_, err := ctx.Bot().SendMessage(ctx, &telego.SendMessageParams{
+			ChatID: telego.ChatID{ID: msg.Chat.ID},
+			Text: telegramLinkReply(
+				ctx,
+				msg,
+				linkLimiter,
+				sessions.ApplyTelegramLinkCode,
+			),
+		})
+
+		return err
+	}, th.CommandEqual("link"))
 
 	user := base.Group(mw.UserFilter)
 	user.HandleMessage(userH.Start, th.CommandEqual("start"))

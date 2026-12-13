@@ -1,0 +1,51 @@
+-- name: LockAccountForTelegramLink :one
+select telegram_id, disabled, must_change_password, source, role, ad_denied, ad_checked_at, revision
+from accounts where id = $1 for update;
+
+-- name: LockTelegramLinkAccounts :many
+-- Lock both accounts in one order for concurrent administrative unlinks.
+select id, revision from accounts
+where id in (sqlc.arg(actor_id), sqlc.arg(target_id))
+order by id for update;
+
+-- name: CountTelegramLinkIssues :one
+select count(*) from telegram_link_issues
+where account_id = $1 and issued_at > statement_timestamp() - interval '1 hour';
+
+-- name: InsertTelegramLinkIssue :exec
+insert into telegram_link_issues (account_id, issued_at)
+values ($1, statement_timestamp());
+
+-- name: DeleteStaleTelegramLinkIssues :execrows
+delete from telegram_link_issues
+where issued_at <= statement_timestamp() - interval '1 hour';
+
+-- name: UpsertTelegramLinkCode :one
+insert into telegram_link_codes (account_id, code_hash, expires_at, created_at)
+values ($1, $2, statement_timestamp() + interval '10 minutes', statement_timestamp())
+on conflict (account_id) do update
+set code_hash = excluded.code_hash, expires_at = excluded.expires_at, created_at = excluded.created_at
+returning expires_at;
+
+-- name: LockAccountByTelegramLinkCode :one
+-- Account writes take this lock before touching codes, including password changes.
+select a.id, a.telegram_id, a.disabled, a.must_change_password, a.source, a.role, a.ad_denied, a.ad_checked_at, a.login
+from telegram_link_codes c join accounts a on a.id = c.account_id
+where c.code_hash = $1 and c.expires_at > statement_timestamp()
+for update of a;
+
+-- name: ConsumeTelegramLinkCode :one
+delete from telegram_link_codes
+where account_id = $1 and code_hash = $2 and expires_at > statement_timestamp()
+returning account_id;
+
+-- name: SetAccountTelegramID :execrows
+update accounts set telegram_id = $2, revision = revision + 1
+where id = $1 and telegram_id is null;
+
+-- name: ClearAccountTelegramID :execrows
+update accounts set telegram_id = null, revision = revision + 1
+where id = $1 and telegram_id is not null;
+
+-- name: DeleteTelegramLinkCodes :execrows
+delete from telegram_link_codes where account_id = $1;
