@@ -90,7 +90,7 @@ func (e *RowEngine) program(expression string) (cel.Program, error) {
 		return nil, fmt.Errorf("compile row rule: %w", err)
 	}
 
-	program, err := e.env.Program(parsed)
+	program, err := e.env.Program(parsed, cel.InterruptCheckFrequency(100))
 	if err != nil {
 		return nil, fmt.Errorf("prepare row rule: %w", err)
 	}

@@ -1,0 +1,438 @@
+package document
+
+import (
+	"cmp"
+	"context"
+	"time"
+
+	"support_bot/internal/export/format"
+	"support_bot/internal/export/layout"
+	"support_bot/internal/export/table"
+)
+
+const (
+	maxChartSeries = 20
+	maxChartPoints = 5000
+)
+
+type chartInput struct {
+	source table.Table
+	index  map[string]int
+	loc    *time.Location
+}
+
+type chartField struct {
+	name    string
+	index   int
+	numeric bool
+}
+
+func categoryField(name string) *chartField { return &chartField{name: name} }
+
+func measureField(name string) *chartField {
+	return &chartField{name: name, numeric: true}
+}
+
+func (field *chartField) value(row []any) any {
+	if field == nil {
+		return nil
+	}
+
+	return row[field.index]
+}
+
+func (input chartInput) bind(fields ...*chartField) error {
+	for _, field := range fields {
+		if field == nil {
+			continue
+		}
+
+		index, ok := input.index[field.name]
+		if !ok || field.name == "" {
+			return blockFailure(
+				"Колонка графика отсутствует во входной таблице.",
+			)
+		}
+
+		if field.numeric &&
+			!numericTableColumn(input.source.Columns[index].Type) {
+			return blockFailure("График требует числовую колонку.")
+		}
+
+		field.index = index
+	}
+
+	return nil
+}
+
+func (input chartInput) axisType(field *chartField) string {
+	switch input.source.Columns[field.index].Type {
+	case table.Date, table.DateTime:
+		return "time"
+	default:
+		return "category"
+	}
+}
+
+func resolveChart(
+	ctx context.Context,
+	source table.Table,
+	block layout.Block,
+	loc *time.Location,
+) (*ChartView, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+
+	options := block.ChartOptions
+	series := len(options.Series)
+
+	if series > maxChartSeries ||
+		len(source.Rows) > maxChartPoints/max(1, series) {
+		return nil, chartLimit()
+	}
+
+	index, err := indexTable(ctx, source)
+	if err != nil {
+		return nil, err
+	}
+
+	input := chartInput{source: source, index: index, loc: loc}
+	view := &ChartView{
+		Kind: options.Kind, Legend: options.Legend, Height: options.Height,
+		Stacked: options.Stacked, Horizontal: options.Horizontal,
+	}
+
+	switch options.Kind {
+	case layout.ChartKindGauge:
+		view.Gauge, err = input.gauge(ctx, options)
+	case layout.ChartKindRadar:
+		err = input.wide(ctx, view, block.Label, options.Series)
+	case layout.ChartKindCombo:
+		err = input.wide(ctx, view, options.X, options.Series)
+	case layout.ChartKindLine, layout.ChartKindArea, layout.ChartKindBar:
+		if len(options.Series) != 0 {
+			err = input.wide(ctx, view, options.X, options.Series)
+		} else {
+			err = input.points(ctx, view, chartProjection{
+				x: categoryField(options.X), y: measureField(options.Value),
+				split: categoryField(options.SplitBy),
+			})
+		}
+
+	default:
+		err = input.otherPoints(ctx, view, options, block.Label)
+	}
+
+	if err != nil {
+		return nil, err
+	}
+
+	return view, nil
+}
+
+func chartLimit() BlockError {
+	return BlockError{
+		Code:    ChartTooLarge,
+		Message: "Превышен лимит числа рядов или точек графика.",
+	}
+}
+
+func chartColor(name string, position int) (string, error) {
+	if name == "" {
+		return layout.Palette[position%len(layout.Palette)].Hex, nil
+	}
+
+	return resolvePaletteColor(name)
+}
+
+func (input chartInput) wide(
+	ctx context.Context,
+	view *ChartView,
+	category string,
+	series []layout.Series,
+) error {
+	if len(series) == 0 {
+		return blockFailure("Не заданы ряды данных графика.")
+	}
+
+	axis := categoryField(category)
+	if err := input.bind(axis); err != nil {
+		return err
+	}
+
+	radar := view.Kind == layout.ChartKindRadar
+	if !radar {
+		view.XType = input.axisType(axis)
+	}
+
+	fields := make([]*chartField, len(series))
+
+	view.Series = make([]Series, len(series))
+
+	for i, spec := range series {
+		if view.Kind == layout.ChartKindCombo &&
+			((spec.As != "bar" && spec.As != "line") ||
+				(spec.Axis != "left" && spec.Axis != "right")) {
+			return blockFailure(
+				"У ряда комбинированного графика неверный вид или ось.",
+			)
+		}
+
+		field := measureField(spec.Field)
+		if err := input.bind(field); err != nil {
+			return err
+		}
+
+		fields[i] = field
+
+		color, err := chartColor(spec.Color, i)
+		if err != nil {
+			return err
+		}
+
+		view.Series[i] = Series{
+			Title: cmp.Or(
+				spec.Title,
+				spec.Field,
+			),
+			Color:  color,
+			As:     spec.As,
+			Axis:   spec.Axis,
+			Points: make([]ChartPoint, 0, len(input.source.Rows)),
+		}
+	}
+
+	view.Categories = make([]any, 0, len(input.source.Rows))
+	for _, row := range input.source.Rows {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+
+		category := axis.value(row)
+
+		view.Categories = append(view.Categories, category)
+
+		point := ChartPoint{X: category}
+		if radar {
+			point = ChartPoint{Label: category}
+		}
+
+		for i, field := range fields {
+			point.Y = field.value(row)
+
+			series := &view.Series[i]
+
+			series.Points = append(series.Points, point)
+		}
+	}
+
+	return nil
+}
+
+type chartProjection struct {
+	x      *chartField
+	y      *chartField
+	size   *chartField
+	value  *chartField
+	label  *chartField
+	parent *chartField
+	source *chartField
+	target *chartField
+	split  *chartField
+}
+
+func (input chartInput) otherPoints(
+	ctx context.Context,
+	view *ChartView,
+	options layout.ChartOptions,
+	label string,
+) error {
+	var projection chartProjection
+
+	switch options.Kind {
+	case layout.ChartKindScatter, layout.ChartKindBubble:
+		projection.x = categoryField(options.X)
+		projection.y = measureField(options.Y)
+
+		if options.Kind == layout.ChartKindBubble {
+			projection.size = measureField(options.Size)
+		}
+
+		if options.SplitBy != "" {
+			projection.split = categoryField(options.SplitBy)
+		}
+
+	case layout.ChartKindPie, layout.ChartKindDoughnut,
+		layout.ChartKindFunnel, layout.ChartKindTreemap:
+		projection.label = categoryField(label)
+		projection.value = measureField(options.Value)
+
+		if options.Kind == layout.ChartKindTreemap && options.Parent != "" {
+			projection.parent = categoryField(options.Parent)
+		}
+
+	case layout.ChartKindHeatmap:
+		projection.x = categoryField(options.X)
+		projection.y = categoryField(options.Y)
+		projection.value = measureField(options.Value)
+
+	case layout.ChartKindSankey:
+		projection.source = categoryField(options.Source)
+		projection.target = categoryField(options.Target)
+		projection.value = measureField(options.Value)
+
+	default:
+		return blockFailure("Неизвестный вид графика.")
+	}
+
+	return input.points(ctx, view, projection)
+}
+
+func (input chartInput) points(
+	ctx context.Context,
+	view *ChartView,
+	p chartProjection,
+) error {
+	if err := input.bind(
+		p.x,
+		p.y,
+		p.size,
+		p.value,
+		p.label,
+		p.parent,
+		p.source,
+		p.target,
+		p.split,
+	); err != nil {
+		return err
+	}
+
+	if p.x != nil {
+		view.XType = input.axisType(p.x)
+	}
+
+	series := make(map[any]int)
+
+	var splitSpec format.Spec
+
+	if p.split == nil {
+		view.Series = []Series{{
+			Color:  layout.Palette[0].Hex,
+			Points: make([]ChartPoint, 0, len(input.source.Rows)),
+		}}
+		series[nil] = 0
+	} else {
+		splitSpec = splitSpec.WithDefault(
+			input.source.Columns[p.split.index].Type,
+		)
+	}
+
+	categories := make(map[any]struct{})
+	for _, row := range input.source.Rows {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+
+		group := p.split.value(row)
+		key := tableGroupKey(group)
+		position, exists := series[key]
+
+		if !exists {
+			position = len(view.Series)
+			if position == maxChartSeries {
+				return chartLimit()
+			}
+
+			color := layout.Palette[position%len(layout.Palette)].Hex
+
+			series[key] = position
+
+			view.Series = append(
+				view.Series,
+				Series{
+					Title: format.FormatValue(group, splitSpec, input.loc),
+					Color: color,
+				},
+			)
+		}
+
+		x := p.x.value(row)
+		if p.x != nil {
+			key := tableGroupKey(x)
+			if _, found := categories[key]; !found {
+				categories[key] = struct{}{}
+
+				view.Categories = append(view.Categories, x)
+			}
+		}
+
+		selected := &view.Series[position]
+
+		selected.Points = append(selected.Points, ChartPoint{
+			X: x, Y: p.y.value(row), Size: p.size.value(row),
+			Value: p.value.value(row), Label: p.label.value(row),
+			Parent: p.parent.value(row), Source: p.source.value(row),
+			Target: p.target.value(row),
+		})
+	}
+
+	return nil
+}
+
+func (input chartInput) gauge(
+	ctx context.Context,
+	options layout.ChartOptions,
+) (*ChartGauge, error) {
+	if len(input.source.Rows) != 1 {
+		return nil, blockFailure(
+			"Индикатор требует ровно одну строку во входной таблице.",
+		)
+	}
+
+	value := measureField(options.Value)
+	if err := input.bind(value); err != nil {
+		return nil, err
+	}
+
+	raw := value.value(input.source.Rows[0])
+	if raw == nil {
+		return nil, blockFailure("У индикатора отсутствует числовое значение.")
+	}
+
+	if options.Min == nil || options.Max == nil ||
+		!finite(
+			*options.Min,
+		) || !finite(*options.Max) || *options.Min >= *options.Max {
+		return nil, blockFailure("У индикатора недопустимые границы диапазона.")
+	}
+
+	if len(options.Thresholds) == 0 {
+		return nil, blockFailure("У индикатора отсутствуют диапазоны цветов.")
+	}
+
+	thresholds := make([]layout.Threshold, len(options.Thresholds))
+	for i, threshold := range options.Thresholds {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+
+		color, err := resolvePaletteColor(threshold.Color)
+		if err != nil {
+			return nil, err
+		}
+
+		if color == "" || !finite(threshold.To) {
+			return nil, blockFailure("У индикатора недопустимая граница цвета.")
+		}
+
+		thresholds[i] = layout.Threshold{To: threshold.To, Color: color}
+	}
+
+	return &ChartGauge{
+		Value:      raw,
+		Min:        *options.Min,
+		Max:        *options.Max,
+		Thresholds: thresholds,
+	}, nil
+}

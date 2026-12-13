@@ -1,0 +1,99 @@
+{
+  "title": "Продажи за три дня",
+  "formats": ["html", "pdf", "png", "xlsx", "csv", "text"],
+  "layout": {
+    "page": {
+      "orientation": "portrait",
+      "header": "${report.title}",
+      "footer": "Дней в отчёте: ${size(tables.daily_sales)}"
+    },
+    "tabs": [
+      {
+        "id": "summary",
+        "title": "Сводка",
+        "rows": [
+          {"blocks": [{"id": "heading", "type": "heading", "w": 12, "text": "${report.title}"}]},
+          {
+            "blocks": [
+              {
+                "id": "total-revenue",
+                "type": "metric",
+                "w": 4,
+                "table": "sales_summary",
+                "label": "Выручка",
+                "field": "revenue",
+                "format": "money",
+                "decimals": 0,
+                "compare": "previous",
+                "good": "up",
+                "spark": {"table": "daily_sales", "x": "day", "y": "revenue"}
+              },
+              {
+                "id": "daily-revenue",
+                "type": "chart",
+                "w": 8,
+                "table": "daily_sales",
+                "title": "Выручка по дням",
+                "kind": "line",
+                "x": "day",
+                "series": [{"field": "revenue", "title": "Выручка", "color": "teal"}]
+              }
+            ]
+          },
+          {"blocks": [{"id": "separator", "type": "divider", "w": 12}]},
+          {
+            "blocks": [
+              {
+                "id": "description",
+                "type": "text",
+                "w": 12,
+                "text": "**Всего записей:** ${size(tables.regional_sales)}"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "id": "regions",
+        "title": "Регионы",
+        "rows": [
+          {
+            "blocks": [
+              {
+                "id": "regional-revenue",
+                "type": "table",
+                "w": 12,
+                "table": "regional_sales",
+                "title": "Выручка по товарам",
+                "columns": [
+                  {"field": "product", "title": "Товар"},
+                  {
+                    "field": "revenue",
+                    "title": "Выручка",
+                    "format": "money",
+                    "decimals": 0,
+                    "bar": {"color": "teal"}
+                  }
+                ],
+                "sort": [{"field": "revenue", "desc": true}],
+                "group_by": "region",
+                "totals": {"revenue": "sum"},
+                "limit": 3,
+                "conditional": [
+                  {"scale": {"field": "revenue", "stops": ["red_light", "green_light"]}},
+                  {
+                    "when": "size(rows) == 4 && value >= 100.0",
+                    "target": "cell",
+                    "columns": ["revenue"],
+                    "style": "good",
+                    "bold": true
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  }
+}

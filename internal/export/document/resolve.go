@@ -1,0 +1,203 @@
+package document
+
+import (
+	"context"
+	"errors"
+	"fmt"
+
+	"support_bot/internal/export/layout"
+	"support_bot/internal/export/table"
+)
+
+const (
+	// RenderFailed — код ошибки разрешения блока.
+	RenderFailed = "render_failed"
+	// ChartTooLarge — код превышения допустимого числа точек или рядов.
+	ChartTooLarge = "chart_too_large"
+)
+
+// BlockError содержит безопасное описание и путь JSON Pointer из узла.
+type BlockError struct {
+	Code    string `json:"code"`
+	Path    string `json:"path"`
+	Message string `json:"message"`
+}
+
+// Error возвращает путь и описание ошибки.
+func (err BlockError) Error() string {
+	return err.Path + ": " + err.Message
+}
+
+// Resolve строит документ и прерывает работу при первой ошибке блока.
+func Resolve(
+	ctx context.Context,
+	tables map[string]table.Table,
+	l layout.Layout,
+	pageCtx PageContext,
+) (*Doc, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+
+	page := l.Page
+	if page.Title == "" {
+		page.Title = pageCtx.Title
+	}
+
+	path := fmt.Sprintf("/nodes/%d/properties/layout", pageCtx.NodeIndex)
+	resolver := resolver{tables: tables, pageCtx: pageCtx}
+
+	page, err := resolver.resolvePage(ctx, page, path+"/page")
+	if err != nil {
+		return nil, err
+	}
+
+	if len(l.Tabs) == 0 {
+		rows, err := resolver.resolveRows(
+			ctx,
+			l.Rows,
+			path+"/rows",
+		)
+		if err != nil {
+			return nil, err
+		}
+
+		return &Doc{Page: page, Tabs: []Tab{{Rows: rows}}}, nil
+	}
+
+	tabs := make([]Tab, len(l.Tabs))
+	for i, tab := range l.Tabs {
+		rows, err := resolver.resolveRows(
+			ctx,
+			tab.Rows,
+			fmt.Sprintf("%s/tabs/%d/rows", path, i),
+		)
+		if err != nil {
+			return nil, err
+		}
+
+		tabs[i] = Tab{ID: tab.ID, Title: tab.Title, Rows: rows}
+	}
+
+	return &Doc{Page: page, Tabs: tabs}, nil
+}
+
+func (r *resolver) resolvePage(
+	ctx context.Context,
+	page layout.Page,
+	path string,
+) (layout.Page, error) {
+	header, err := r.interpolate(ctx, page.Header)
+	if err != nil {
+		return layout.Page{}, withBlockPath(err, path+"/header")
+	}
+
+	footer, err := r.interpolate(ctx, page.Footer)
+	if err != nil {
+		return layout.Page{}, withBlockPath(err, path+"/footer")
+	}
+
+	page.Header = header
+	page.Footer = footer
+
+	return page, nil
+}
+
+func (r *resolver) resolveRows(
+	ctx context.Context,
+	rows []layout.Row,
+	path string,
+) ([]Row, error) {
+	resolved := make([]Row, len(rows))
+	for rowIndex, row := range rows {
+		blocks := make([]Block, len(row.Blocks))
+		for blockIndex, block := range row.Blocks {
+			if err := ctx.Err(); err != nil {
+				return nil, err
+			}
+
+			view, err := r.resolveBlock(ctx, block)
+			if err != nil {
+				return nil, withBlockPath(
+					err,
+					fmt.Sprintf("%s/%d/blocks/%d", path, rowIndex, blockIndex),
+				)
+			}
+
+			blocks[blockIndex] = view
+		}
+
+		resolved[rowIndex] = Row{Blocks: blocks}
+	}
+
+	return resolved, nil
+}
+
+func (r *resolver) resolveBlock(
+	ctx context.Context,
+	block layout.Block,
+) (Block, error) {
+	view := Block{
+		ID:    block.ID,
+		Type:  block.Type,
+		Width: block.Width,
+		Title: block.Title,
+	}
+	switch block.Type {
+	case layout.BlockTypeHeading, layout.BlockTypeText:
+		content, err := r.interpolate(ctx, block.Text)
+		if err != nil {
+			return Block{}, err
+		}
+
+		if block.Type == layout.BlockTypeHeading {
+			view.Heading = &HeadingView{Text: content}
+		} else {
+			view.Text = &TextView{Text: content}
+		}
+
+	case layout.BlockTypeDivider:
+		view.Divider = &Divider{}
+	case layout.BlockTypeTable, layout.BlockTypeChart, layout.BlockTypeMetric:
+		source, ok := r.tables[block.Table]
+		if !ok {
+			return Block{}, blockFailure("Входная таблица недоступна.")
+		}
+
+		var err error
+
+		loc := r.pageCtx.Location
+
+		switch block.Type {
+		case layout.BlockTypeTable:
+			view.Table, err = resolveTable(ctx, source, block.TableOptions, loc)
+		case layout.BlockTypeMetric:
+			view.Metric, err = resolveMetric(ctx, r.tables, source, block, loc)
+		default:
+			view.Chart, err = resolveChart(ctx, source, block, loc)
+		}
+
+		if err != nil {
+			return Block{}, err
+		}
+
+	default:
+		return Block{}, blockFailure("Неизвестный вид блока.")
+	}
+
+	return view, nil
+}
+
+func withBlockPath(err error, path string) error {
+	if failure, ok := errors.AsType[BlockError](err); ok {
+		failure.Path = path
+
+		return failure
+	}
+
+	return err
+}
+
+func blockFailure(message string) BlockError {
+	return BlockError{Code: RenderFailed, Message: message}
+}

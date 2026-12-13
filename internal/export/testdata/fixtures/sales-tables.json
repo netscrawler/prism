@@ -1,0 +1,33 @@
+{
+  "sales_summary": {
+    "columns": [
+      {"name": "revenue", "type": "number"},
+      {"name": "previous", "type": "number"}
+    ],
+    "rows": [[300, 250]]
+  },
+  "daily_sales": {
+    "columns": [
+      {"name": "day", "type": "string"},
+      {"name": "revenue", "type": "number"}
+    ],
+    "rows": [
+      ["Пн", 80],
+      ["Вт", 100],
+      ["Ср", 120]
+    ]
+  },
+  "regional_sales": {
+    "columns": [
+      {"name": "region", "type": "string"},
+      {"name": "product", "type": "string"},
+      {"name": "revenue", "type": "number"}
+    ],
+    "rows": [
+      ["Юг", "Какао", 30],
+      ["Север", "Чай", 70],
+      ["Юг", "Кофе", 90],
+      ["Север", "Кофе", 110]
+    ]
+  }
+}

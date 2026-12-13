@@ -3,6 +3,7 @@ package expr
 import (
 	"errors"
 	"fmt"
+	"strings"
 
 	"github.com/antlr4-go/antlr/v4"
 	"github.com/google/cel-go/parser/gen"
@@ -10,10 +11,67 @@ import (
 
 // ParseSubstitutions извлекает выражения из подстановок ${…} в порядке появления.
 func ParseSubstitutions(text string) ([]string, error) {
-	input := antlr.NewInputStream(text)
-
 	var expressions []string
 
+	err := scanSubstitutions(
+		antlr.NewInputStream(text),
+		func(_, _ int, expression string) error {
+			expressions = append(expressions, expression)
+
+			return nil
+		},
+	)
+	if err != nil {
+		return nil, err
+	}
+
+	return expressions, nil
+}
+
+// Interpolate раскрывает подстановки ${…}, сохраняя текст между выражениями.
+func Interpolate(
+	text string,
+	evaluate func(string) (string, error),
+) (string, error) {
+	if !strings.Contains(text, "${") {
+		return text, nil
+	}
+
+	input := antlr.NewInputStream(text)
+
+	var result strings.Builder
+
+	end := 0
+
+	err := scanSubstitutions(
+		input,
+		func(start, next int, expression string) error {
+			value, err := evaluate(expression)
+			if err != nil {
+				return err
+			}
+
+			result.WriteString(input.GetText(end, start-1))
+			result.WriteString(value)
+
+			end = next
+
+			return nil
+		},
+	)
+	if err != nil {
+		return "", err
+	}
+
+	result.WriteString(input.GetText(end, input.Size()-1))
+
+	return result.String(), nil
+}
+
+func scanSubstitutions(
+	input *antlr.InputStream,
+	visit func(int, int, string) error,
+) error {
 	for input.LA(1) != antlr.TokenEOF {
 		if input.LA(1) != '$' || input.LA(2) != '{' {
 			input.Consume()
@@ -21,24 +79,26 @@ func ParseSubstitutions(text string) ([]string, error) {
 			continue
 		}
 
-		position := input.Index() + 1
+		start := input.Index()
 
 		input.Consume()
 		input.Consume()
 
 		expression, err := readSubstitution(input)
 		if err != nil {
-			return nil, fmt.Errorf(
+			return fmt.Errorf(
 				"substitution at character %d: %w",
-				position,
+				start+1,
 				err,
 			)
 		}
 
-		expressions = append(expressions, expression)
+		if err := visit(start, input.Index(), expression); err != nil {
+			return err
+		}
 	}
 
-	return expressions, nil
+	return nil
 }
 
 func readSubstitution(input *antlr.InputStream) (string, error) {

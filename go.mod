@@ -27,6 +27,7 @@ require (
 	github.com/jackc/pgx/v5 v5.9.2
 	github.com/joho/godotenv v1.5.1
 	github.com/layeh/gopher-json v0.0.0-20201124131017-552bb3c4c3bf
+	github.com/lucasb-eyer/go-colorful v1.4.1
 	github.com/max-messenger/max-bot-api-client-go/v2 v2.4.6
 	github.com/mymmrac/telego v1.12.1
 	github.com/netscrawler/metabase-public-api v0.0.0-20250722130654-59cfc07f3d73
@@ -267,7 +268,6 @@ require (
 	github.com/ldez/usetesting v0.5.0 // indirect
 	github.com/leonklingele/grouper v1.1.2 // indirect
 	github.com/lib/pq v1.12.3 // indirect
-	github.com/lucasb-eyer/go-colorful v1.4.1 // indirect
 	github.com/macabu/inamedparam v0.2.0 // indirect
 	github.com/magiconair/properties v1.8.6 // indirect
 	github.com/manuelarte/embeddedstructfieldcheck v0.4.0 // indirect
