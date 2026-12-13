@@ -1,0 +1,5 @@
+{
+  "title": "Продажи",
+  "formats": ["html"],
+  "layout": {"page": {"orientation": "portrait"}, "rows": [{"blocks": [{"id": "metric", "type": "metric", "w": 6, "table": "data", "field": "revenue", "colour": "red"}]}]}
+}

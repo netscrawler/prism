@@ -1,0 +1,11 @@
+{
+  "title": "Продажи",
+  "formats": ["html"],
+  "layout": {
+    "page": {"orientation": "portrait"},
+    "rows": [{"blocks": [
+      {"id": "summary", "type": "text", "w": 6.0, "text": "Итог"},
+      {"id": "notes", "type": "text", "w": 6e0, "text": "Примечания"}
+    ]}]
+  }
+}

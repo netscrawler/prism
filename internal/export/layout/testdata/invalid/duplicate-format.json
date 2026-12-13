@@ -1,0 +1,5 @@
+{
+  "title": "Продажи",
+  "formats": ["html", "html"],
+  "layout": {"page": {"orientation": "portrait"}, "rows": [{"blocks": [{"id": "table", "type": "table", "w": 6, "table": "data"}]}]}
+}

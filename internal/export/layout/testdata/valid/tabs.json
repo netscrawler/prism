@@ -1,0 +1,155 @@
+{
+  "title": "Продажи",
+  "formats": [
+    "html",
+    "pdf",
+    "png",
+    "xlsx",
+    "csv",
+    "text"
+  ],
+  "layout": {
+    "page": {
+      "orientation": "landscape",
+      "title": "Оборот",
+      "header": "${report.title}",
+      "footer": "Итог"
+    },
+    "tabs": [
+      {
+        "id": "summary",
+        "title": "Сводка",
+        "rows": [
+          {
+            "blocks": [
+              {
+                "id": "heading",
+                "type": "heading",
+                "w": 12,
+                "text": "Показатели"
+              }
+            ]
+          },
+          {
+            "blocks": [
+              {
+                "id": "table",
+                "type": "table",
+                "w": 6,
+                "table": "data",
+                "columns": [
+                  {
+                    "field": "revenue",
+                    "format": "money",
+                    "currency": "RUB",
+                    "decimals": 0,
+                    "bar": {
+                      "color": "green"
+                    }
+                  }
+                ],
+                "group_by": "region",
+                "sort": [
+                  {
+                    "field": "revenue",
+                    "desc": true
+                  }
+                ],
+                "totals": {
+                  "revenue": "sum"
+                },
+                "conditional": [
+                  {
+                    "when": "value > 0",
+                    "target": "cell",
+                    "columns": [
+                      "revenue"
+                    ],
+                    "style": "good",
+                    "bold": false
+                  },
+                  {
+                    "scale": {
+                      "field": "revenue",
+                      "stops": [
+                        "red",
+                        "green"
+                      ],
+                      "min": 0
+                    }
+                  }
+                ],
+                "on_click": {
+                  "action": "filter",
+                  "param": "region",
+                  "field": "region"
+                }
+              },
+              {
+                "id": "metric",
+                "type": "metric",
+                "w": 6,
+                "table": "data",
+                "field": "revenue",
+                "good": "up",
+                "compare": "previous",
+                "spark": {
+                  "table": "history",
+                  "x": "day",
+                  "y": "revenue"
+                }
+              }
+            ]
+          },
+          {
+            "blocks": [
+              {
+                "id": "divider",
+                "type": "divider",
+                "w": 12
+              }
+            ]
+          },
+          {
+            "blocks": [
+              {
+                "id": "text",
+                "type": "text",
+                "w": 6,
+                "text": "Описание"
+              },
+              {
+                "id": "scatter",
+                "type": "chart",
+                "w": 6,
+                "table": "data",
+                "kind": "scatter",
+                "x": "day",
+                "y": "revenue",
+                "on_click": {
+                  "action": "url",
+                  "url": "HTTPS://example.org/reports/${row.id}"
+                }
+              }
+            ]
+          },
+          {
+            "blocks": [
+              {
+                "id": "details",
+                "type": "table",
+                "w": 6,
+                "table": "data",
+                "on_click": {
+                  "action": "open_report",
+                  "report": "support",
+                  "params": {}
+                }
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  }
+}

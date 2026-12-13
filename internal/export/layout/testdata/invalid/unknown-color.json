@@ -1,0 +1,5 @@
+{
+  "title": "Продажи",
+  "formats": ["html"],
+  "layout": {"page": {"orientation": "portrait"}, "rows": [{"blocks": [{"id": "line", "type": "chart", "w": 6, "table": "data", "kind": "line", "x": "day", "series": [{"field": "revenue", "color": "#ff0000"}]}]}]}
+}

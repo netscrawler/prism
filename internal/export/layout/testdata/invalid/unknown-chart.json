@@ -1,0 +1,5 @@
+{
+  "title": "Продажи",
+  "formats": ["html"],
+  "layout": {"page": {"orientation": "portrait"}, "rows": [{"blocks": [{"id": "candlestick", "type": "chart", "w": 6, "table": "data", "kind": "candlestick"}]}]}
+}

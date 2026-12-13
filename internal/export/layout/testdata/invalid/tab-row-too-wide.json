@@ -1,0 +1,5 @@
+{
+  "title": "Продажи",
+  "formats": ["html"],
+  "layout": {"page": {"orientation": "portrait"}, "tabs": [{"id": "sales", "title": "Продажи", "rows": [{"blocks": [{"id": "table", "type": "table", "w": 8, "table": "data"}, {"id": "metric", "type": "metric", "w": 6, "table": "data", "field": "revenue"}]}]}]}
+}
