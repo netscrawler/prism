@@ -2,6 +2,9 @@ package document
 
 import (
 	"context"
+	"regexp"
+	"strconv"
+	"strings"
 
 	"support_bot/internal/export/expr"
 	"support_bot/internal/export/format"
@@ -21,9 +24,15 @@ type resolver struct {
 func (r *resolver) interpolate(
 	ctx context.Context,
 	text string,
+	rewrite func(string) string,
 ) (string, error) {
 	value, err := expr.Interpolate(text, func(source string) (string, error) {
-		return r.evaluate(ctx, source)
+		value, err := r.evaluate(ctx, source)
+		if err == nil && rewrite != nil {
+			value = rewrite(value)
+		}
+
+		return value, err
 	})
 	if err != nil {
 		if ctxErr := ctx.Err(); ctxErr != nil {
@@ -34,6 +43,56 @@ func (r *resolver) interpolate(
 	}
 
 	return value, nil
+}
+
+var markdownMarker = regexp.MustCompile(`\x00\d+\x01`)
+
+func (r *resolver) interpolateMarkdown(
+	ctx context.Context,
+	text string,
+) (*TextView, error) {
+	if !strings.Contains(text, "${") {
+		return &TextView{Text: text}, nil
+	}
+
+	reserved := make(map[string]bool)
+	for _, marker := range markdownMarker.FindAllString(text, -1) {
+		reserved[marker] = true
+	}
+
+	var replacements []string
+
+	next := 0
+
+	source, err := r.interpolate(ctx, text, func(value string) string {
+		for {
+			// Управляющий символ не даёт подстановке стать частью URL.
+			marker := "\x00" + strconv.Itoa(next) + "\x01"
+			next++
+
+			if !reserved[marker] {
+				replacements = append(replacements, marker, value)
+
+				return marker
+			}
+		}
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	replace := strings.NewReplacer(replacements...)
+	blocks := ParseMarkdown(source)
+
+	for _, block := range blocks {
+		for _, item := range block.Items {
+			for i := range item {
+				item[i].Text = replace.Replace(item[i].Text)
+			}
+		}
+	}
+
+	return &TextView{Text: replace.Replace(source), markdown: blocks}, nil
 }
 
 func (r *resolver) evaluate(

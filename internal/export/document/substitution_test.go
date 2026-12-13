@@ -63,6 +63,30 @@ func TestResolveSubstitutions(t *testing.T) {
 	require.Equal(t, "💬 1 250 и 12,50 }!", blocks[1].Text.Text)
 }
 
+func TestMarkdownReplacesOnlyGeneratedMarkers(t *testing.T) {
+	const (
+		authored = "\x000\x01"
+		value    = "\x002\x01"
+		source   = authored + " **${params.first}** ${params.second}"
+	)
+
+	state := resolver{pageCtx: PageContext{Params: map[string]any{
+		"first":  value,
+		"second": "конец",
+	}}}
+
+	text, err := state.interpolateMarkdown(t.Context(), source)
+	require.NoError(t, err)
+	require.Equal(t, authored+" **"+value+"** конец", text.Text)
+	require.Equal(t, []MarkdownBlock{
+		{Kind: "paragraph", Items: [][]MarkdownInline{{
+			{Kind: "text", Text: authored + " "},
+			{Kind: "strong", Text: value},
+			{Kind: "text", Text: " конец"},
+		}}},
+	}, text.Markdown())
+}
+
 func TestResolveSubstitutionErrors(t *testing.T) {
 	const (
 		private  = "private-value"

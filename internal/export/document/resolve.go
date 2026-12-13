@@ -87,12 +87,12 @@ func (r *resolver) resolvePage(
 	page layout.Page,
 	path string,
 ) (layout.Page, error) {
-	header, err := r.interpolate(ctx, page.Header)
+	header, err := r.interpolate(ctx, page.Header, nil)
 	if err != nil {
 		return layout.Page{}, withBlockPath(err, path+"/header")
 	}
 
-	footer, err := r.interpolate(ctx, page.Footer)
+	footer, err := r.interpolate(ctx, page.Footer, nil)
 	if err != nil {
 		return layout.Page{}, withBlockPath(err, path+"/footer")
 	}
@@ -144,17 +144,21 @@ func (r *resolver) resolveBlock(
 		Title: block.Title,
 	}
 	switch block.Type {
-	case layout.BlockTypeHeading, layout.BlockTypeText:
-		content, err := r.interpolate(ctx, block.Text)
+	case layout.BlockTypeHeading:
+		content, err := r.interpolate(ctx, block.Text, nil)
 		if err != nil {
 			return Block{}, err
 		}
 
-		if block.Type == layout.BlockTypeHeading {
-			view.Heading = &HeadingView{Text: content}
-		} else {
-			view.Text = &TextView{Text: content}
+		view.Heading = &HeadingView{Text: content}
+
+	case layout.BlockTypeText:
+		content, err := r.interpolateMarkdown(ctx, block.Text)
+		if err != nil {
+			return Block{}, err
 		}
+
+		view.Text = content
 
 	case layout.BlockTypeDivider:
 		view.Divider = &Divider{}

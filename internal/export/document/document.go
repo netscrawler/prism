@@ -162,7 +162,17 @@ type ChartGauge struct {
 
 // TextView содержит текст блока.
 type TextView struct {
-	Text string
+	Text     string
+	markdown []MarkdownBlock
+}
+
+// Markdown возвращает авторскую разметку с раскрытыми текстовыми подстановками.
+func (view TextView) Markdown() []MarkdownBlock {
+	if view.markdown != nil {
+		return view.markdown
+	}
+
+	return ParseMarkdown(view.Text)
 }
 
 // HeadingView содержит текст заголовка.

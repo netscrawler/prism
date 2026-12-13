@@ -1,0 +1,115 @@
+{{define "block"}}
+    <section class="blk" data-block-id="{{.ID}}" style="grid-column: span {{.Width}}">
+        {{with .Title}}<h2 class="blk-title">{{.}}</h2>{{end}}
+        {{with .Table}}
+            {{template "table" .}}
+        {{else with .Metric}}
+            {{template "metric" .}}
+        {{else with .Text}}
+            {{template "markdown" .Markdown}}
+        {{else with .Heading}}
+            <h2 class="report-heading">{{.Text}}</h2>
+        {{else with .Divider}}
+            <hr class="report-divider">
+        {{else with .Chart}}
+            <div class="report-chart"></div>
+        {{end}}
+    </section>
+{{end}}
+
+{{define "table"}}
+    {{$table := .}}
+    <div class="table-scroll">
+        <table class="report-table">
+            <colgroup>
+                {{range columnWidths .Columns -}}
+                    <col style="width: {{printf "%.6f" .}}%">
+                {{- end}}
+            </colgroup>
+            <thead>
+                <tr>
+                    {{range .Columns}}
+                        <th scope="col" class="align-{{alignment .Align}}">{{.Title}}</th>
+                    {{end}}
+                </tr>
+            </thead>
+            {{range tableGroups .}}
+                {{if .Cells}}
+                    <tbody>
+                        {{if $table.Groups}}
+                            <tr class="table-group">
+                                <th scope="rowgroup" colspan="{{len $table.Columns}}">{{.Title}}</th>
+                            </tr>
+                        {{end}}
+                        {{range .Cells}}
+                            <tr class="table-row">
+                                {{range $i, $cell := .}}
+                                    {{$column := index $table.Columns $i}}
+                                    <td class="align-{{alignment $column.Align}}{{if .Style.Bold}} cell-bold{{end}}{{if .Style.Italic}} cell-italic{{end}}"
+                                        style="{{with cssColor .Style.BG}}background-color: {{.}};{{end}}{{with cssColor .Style.FG}}color: {{.}};{{end}}">
+                                        {{- .Text -}}
+                                        {{- with miniBar $cell.Bar $table.BarColors $i -}}
+                                            <span aria-hidden="true" class="mini-bar{{if .Negative}} negative{{end}}"
+                                                  style="width: {{printf "%.6f" .Width}}%; background-color: {{.Color}}"></span>
+                                        {{- end -}}
+                                    </td>
+                                {{end}}
+                            </tr>
+                        {{end}}
+                        {{if .Totals}}{{template "totals" (totalCells $table.Columns .Totals)}}{{end}}
+                    </tbody>
+                {{end}}
+            {{end}}
+            {{if .Totals}}
+                <tfoot>{{template "totals" (totalCells .Columns .Totals)}}</tfoot>
+            {{end}}
+        </table>
+    </div>
+    {{with .LimitNote}}<p class="table-limit">{{.}}</p>{{end}}
+{{end}}
+
+{{define "totals"}}
+    <tr class="table-totals" aria-label="Итого">
+        {{range .}}<td class="align-{{.Align}}">{{.Text}}</td>{{end}}
+    </tr>
+{{end}}
+
+{{define "metric"}}
+    <div class="report-metric">
+        {{with .Label}}<div class="metric-label">{{.}}</div>{{end}}
+        <div class="metric-value">{{.Value.Text}}</div>
+        {{with .Delta}}
+            <div class="metric-delta"{{with cssColor .Color}} style="color: {{.}}"{{end}}>
+                {{- .Absolute.Text}}{{with .Relative}} ({{.Text}}){{end -}}
+            </div>
+        {{end}}
+    </div>
+{{end}}
+
+{{define "markdown"}}
+    <div class="report-text">
+        {{range .}}
+            {{if eq .Kind "paragraph"}}
+                <p>{{template "inline" (index .Items 0)}}</p>
+            {{else if eq .Kind "unordered"}}
+                <ul>{{range .Items}}<li>{{template "inline" .}}</li>{{end}}</ul>
+            {{else if eq .Kind "ordered"}}
+                <ol>{{range .Items}}<li>{{template "inline" .}}</li>{{end}}</ol>
+            {{end}}
+        {{end}}
+    </div>
+{{end}}
+
+{{define "inline" -}}
+    {{- range . -}}
+        {{- if eq .Kind "strong" -}}
+            <strong>{{.Text}}</strong>
+        {{- else if eq .Kind "em" -}}
+            <em>{{.Text}}</em>
+        {{- else if eq .Kind "link" -}}
+            <a href="{{.URL}}">{{.Text}}</a>
+        {{- else -}}
+            {{.Text}}
+        {{- end -}}
+    {{- end -}}
+{{end}}
