@@ -20,6 +20,7 @@ sql:
       - "migrations/init.sql/017_ldap_accounts.sql"
       - "migrations/init.sql/018_ldap_mappings.sql"
       - "migrations/init.sql/019_telegram_link.sql"
+      - "migrations/init.sql/020_drop_bot_users.sql"
     gen:
       go:
         package: "sqlcgen"

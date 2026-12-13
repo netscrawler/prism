@@ -5,12 +5,15 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"html"
 	"strconv"
 	"strings"
 	"time"
 
+	"support_bot/internal/auth"
 	"support_bot/internal/models"
 	"support_bot/internal/tg_bot/menu"
+	"support_bot/internal/tg_bot/middlewares"
 	"support_bot/internal/tg_bot/service"
 
 	"github.com/mymmrac/telego"
@@ -22,36 +25,28 @@ import (
 type AdminHandler struct {
 	// bot отправляет сообщения через Telegram Bot API.
 	bot *telego.Bot
-	// userService предоставляет операции с пользователями.
-	userService *service.User
 	// chatService предоставляет операции с чатами.
 	chatService *service.Chat
 	// report предоставляет операции с отчётами.
 	report *service.Report
-	// state хранит состояние текущих диалогов.
-	state *State
 }
 
 // NewAdminHandler создаёт обработчик административных команд с нужными сервисами.
 func NewAdminHandler(
 	bot *telego.Bot,
-	userService *service.User,
 	chatService *service.Chat,
 	report *service.Report,
-	state *State,
 ) *AdminHandler {
 	return &AdminHandler{
 		bot:         bot,
-		userService: userService,
 		chatService: chatService,
-		state:       state,
 		report:      report,
 	}
 }
 
 // Start показывает начальное меню для текущей роли пользователя.
 func (h *AdminHandler) Start(ctx *th.Context, message telego.Message) error {
-	return showAdminMenu(ctx.Bot(), message)
+	return showAdminMenu(ctx, message)
 }
 
 // ListReports показывает первую страницу доступных отчётов.
@@ -65,7 +60,7 @@ func (h *AdminHandler) ListReports(
 		return err
 	}
 
-	tctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	tctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
 
 	rpl, err := h.report.LoadReportsWithPagination(tctx)
@@ -113,7 +108,7 @@ func (h *AdminHandler) LoadReportPage(
 		return err
 	}
 
-	tctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	tctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
 
 	rpl, err := h.report.LoadReportByPage(tctx, page)
@@ -131,18 +126,6 @@ func (h *AdminHandler) LoadReportPage(
 	mark := mapReportRPLToAdminMarkup(rpl)
 
 	err = editOrSend(ctx, query, menu.MsgHelloReport, &mark)
-
-	return err
-}
-
-// IgnoreReportPage подтверждает callback, который не меняет текущую страницу.
-func (h *AdminHandler) IgnoreReportPage(
-	ctx *th.Context,
-	query telego.CallbackQuery,
-) error {
-	err := h.bot.AnswerCallbackQuery(ctx, &telego.AnswerCallbackQueryParams{
-		CallbackQueryID: query.ID,
-	})
 
 	return err
 }
@@ -167,7 +150,7 @@ func (h *AdminHandler) SelectReport(
 		return err
 	}
 
-	tctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	tctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
 
 	rpInf, err := h.report.GetReportInfoByName(tctx, repInf.ReportName)
@@ -198,7 +181,7 @@ func (h *AdminHandler) ListRuns(
 		})
 	}
 
-	tctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	tctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
 
 	runs, err := h.report.ListRuns(tctx, repInf.ReportName, 10)
@@ -243,7 +226,10 @@ func (h *AdminHandler) ResendSelectReport(
 		return err
 	}
 
-	tctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	tctx, cancel := context.WithTimeout(
+		context.WithoutCancel(ctx),
+		15*time.Second,
+	)
 	defer cancel()
 
 	h.report.GenerateAndSendReportByName(tctx, repInf.ReportName)
@@ -276,7 +262,10 @@ func (h *AdminHandler) GenerateSelectedReport(
 		return err
 	}
 
-	tctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	tctx, cancel := context.WithTimeout(
+		context.WithoutCancel(ctx),
+		15*time.Second,
+	)
 	defer cancel()
 
 	uses, err := h.report.UsesPeriod(tctx, repInf.ReportName)
@@ -335,205 +324,6 @@ func (h *AdminHandler) GenerateSelectedReport(
 	)
 }
 
-// ManageUsers показывает меню управления пользователями.
-func (h *AdminHandler) ManageUsers(
-	ctx *th.Context,
-	query telego.CallbackQuery,
-) error {
-	mkp := telego.InlineKeyboardMarkup{
-		InlineKeyboard: [][]telego.InlineKeyboardButton{{
-			menu.ListUser,
-		}, {
-			menu.AddUser,
-			menu.RemoveUser,
-		}, {
-			menu.Back,
-		}},
-	}
-
-	return editOrSend(
-		ctx,
-		query,
-		"Выберите действие для управления пользователями.",
-		&mkp,
-	)
-}
-
-// AddUser переводит диалог в режим ввода имени нового пользователя.
-func (h *AdminHandler) AddUser(
-	ctx *th.Context,
-	query telego.CallbackQuery,
-) error {
-	h.state.set(query.Message.GetChat().ID, addUserState)
-
-	return editOrSend(
-		ctx,
-		query,
-		"Введите username пользователя для добавления.\nНапример: ivan.petrov",
-		nil,
-	)
-}
-
-// RemoveUser переводит диалог в режим ввода имени удаляемого пользователя.
-func (h *AdminHandler) RemoveUser(
-	ctx *th.Context,
-	query telego.CallbackQuery,
-) error {
-	h.state.set(query.Message.GetChat().ID, removeUserState)
-
-	return editOrSend(
-		ctx,
-		query,
-		"Введите username пользователя для удаления.\nНапример: ivan.petrov",
-		nil,
-	)
-}
-
-// ListUsers показывает список пользователей.
-func (h *AdminHandler) ListUsers(
-	ctx *th.Context,
-	query telego.CallbackQuery,
-) error {
-	users, err := h.userService.GetAll(ctx.Context())
-	if err != nil {
-		return editOrSend(
-			ctx,
-			query,
-			"Не удалось получить список пользователей",
-			menu.BackMarkup,
-		)
-	}
-
-	if len(users) == 0 {
-		return editOrSend(
-			ctx,
-			query,
-			"Список пользователей пуст",
-			menu.BackMarkup,
-		)
-	}
-
-	rows := make([][]telego.InlineKeyboardButton, 0, len(users)+1)
-	for _, user := range users {
-		text := user.Username
-		if user.Username == "" {
-			text = strconv.FormatInt(user.TelegramID, 10)
-		}
-
-		rows = append(rows, []telego.InlineKeyboardButton{{
-			Text:         fmt.Sprintf("%s (%s)", text, user.Role),
-			CallbackData: fmt.Sprintf("show_user;%s", user.Username),
-		}})
-	}
-
-	rows = append(rows, []telego.InlineKeyboardButton{{
-		Text:         msgBackMenu,
-		CallbackData: "manage_users",
-	}})
-
-	mkp := telego.InlineKeyboardMarkup{InlineKeyboard: rows}
-
-	return editOrSend(ctx, query, "Список пользователей", &mkp)
-}
-
-// DeleteUser удаляет выбранного пользователя после проверки запроса.
-func (h *AdminHandler) DeleteUser(
-	ctx *th.Context,
-	query telego.CallbackQuery,
-) error {
-	parts := strings.Split(query.Data, ";")
-	if len(parts) == 1 || parts[1] == "" {
-		users, err := h.userService.GetAll(ctx.Context())
-		if err != nil {
-			return editOrSend(
-				ctx,
-				query,
-				"Не удалось получить список пользователей",
-				menu.BackMarkup,
-			)
-		}
-
-		rows := make([][]telego.InlineKeyboardButton, 0, len(users)+1)
-		for _, user := range users {
-			name := user.Username
-			if name == "" {
-				name = strconv.FormatInt(user.TelegramID, 10)
-			}
-
-			rows = append(rows, []telego.InlineKeyboardButton{{
-				Text:         fmt.Sprintf("❌ %s", name),
-				CallbackData: fmt.Sprintf("delete_user;%s", name),
-			}})
-		}
-
-		rows = append(rows, []telego.InlineKeyboardButton{{
-			Text:         msgBackMenu,
-			CallbackData: "manage_users",
-		}})
-
-		mkp := telego.InlineKeyboardMarkup{InlineKeyboard: rows}
-
-		return editOrSend(
-			ctx,
-			query,
-			"Выберите пользователя для удаления",
-			&mkp,
-		)
-	}
-
-	username := parts[1]
-	if err := h.userService.Delete(ctx.Context(), username, false); err != nil {
-		return editOrSend(
-			ctx,
-			query,
-			fmt.Sprintf("Не удалось удалить пользователя %s", username),
-			menu.BackMarkup,
-		)
-	}
-
-	return editOrSend(
-		ctx,
-		query,
-		fmt.Sprintf("Пользователь %s удалён", username),
-		menu.BackMarkup,
-	)
-}
-
-// ShowUser показывает сведения о выбранном пользователе.
-func (h *AdminHandler) ShowUser(
-	ctx *th.Context,
-	query telego.CallbackQuery,
-) error {
-	parts := strings.Split(query.Data, ";")
-	if len(parts) != 2 {
-		return editOrSend(
-			ctx,
-			query,
-			"Не удалось определить пользователя",
-			menu.BackMarkup,
-		)
-	}
-
-	user, err := h.userService.GetByUsername(ctx.Context(), parts[1])
-	if err != nil {
-		return editOrSend(
-			ctx,
-			query,
-			"Не удалось получить информацию о пользователе",
-			menu.BackMarkup,
-		)
-	}
-
-	text := fmt.Sprintf(
-		"Пользователь: %s\nID: %d\nРоль: %s",
-		user.Username,
-		user.TelegramID,
-		user.Role,
-	)
-
-	return editOrSend(ctx, query, text, nil)
-}
-
 // AddChat переводит диалог в режим добавления чата.
 func (h *AdminHandler) AddChat(ctx *th.Context, message telego.Message) error {
 	if message.Chat.Type != telego.ChatTypePrivate &&
@@ -554,10 +344,17 @@ func (h *AdminHandler) AddChat(ctx *th.Context, message telego.Message) error {
 	)
 	dto.DeActivate()
 
-	tctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	tctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
 
-	err := h.chatService.Add(tctx, dto)
+	err := h.chatService.Add(tctx, message.From.ID, dto)
+	if errors.Is(err, auth.ErrInvalidCredentials) {
+		return middlewares.Reply(
+			ctx,
+			message,
+			"Права изменились. Проверьте права в личном кабинете.",
+		)
+	}
 
 	return err
 }
@@ -585,7 +382,7 @@ func (h *AdminHandler) ListChats(
 	for _, chat := range chats {
 		rows = append(rows, []telego.InlineKeyboardButton{{
 			Text:         fmt.Sprintf("💬 %s", chat.Title),
-			CallbackData: fmt.Sprintf("show_chat;%s;%d", chat.Title, chat.ID),
+			CallbackData: fmt.Sprintf("show_chat_by_id;%d", chat.ID),
 		}})
 	}
 
@@ -604,29 +401,36 @@ func (h *AdminHandler) DeleteChat(
 	ctx *th.Context,
 	query telego.CallbackQuery,
 ) error {
-	parts := strings.Split(query.Data, ";")
-	title := parts[1]
-
-	mark := telego.InlineKeyboardMarkup{
-		InlineKeyboard: [][]telego.InlineKeyboardButton{
-			{
-				telego.InlineKeyboardButton{
-					Text:         "Да",
-					CallbackData: fmt.Sprintf("confirm_delete_chat;%s", title),
-				},
-				telego.InlineKeyboardButton{
-					Text:         "Нет",
-					CallbackData: "back",
-				},
-			},
-		},
+	chat, err := h.chatByCallback(ctx, query)
+	if errors.Is(err, models.ErrNotFound) {
+		return middlewares.DenyCallback(ctx, query)
 	}
+
+	if err != nil {
+		return editOrSend(
+			ctx,
+			query,
+			"Не удалось получить информацию о чате.",
+			menu.BackMarkup,
+		)
+	}
+
+	mark := tu.InlineKeyboard([]telego.InlineKeyboardButton{
+		{
+			Text:         "Да",
+			CallbackData: fmt.Sprintf("confirm_delete_chat_by_id;%d", chat.ID),
+		},
+		{Text: "Нет", CallbackData: "back"},
+	})
 
 	return editOrSend(
 		ctx,
 		query,
-		fmt.Sprintf("Вы уверены, что хотите удалить чат %s?", title),
-		&mark,
+		fmt.Sprintf(
+			"Вы уверены, что хотите удалить чат %s?",
+			html.EscapeString(chat.Title),
+		),
+		mark,
 	)
 }
 
@@ -635,41 +439,30 @@ func (h *AdminHandler) ConfirmDeleteChat(
 	ctx *th.Context,
 	query telego.CallbackQuery,
 ) error {
-	parts := strings.Split(query.Data, ";")
-
-	if len(parts) != 2 {
-		return editOrSend(
-			ctx,
-			query,
-			"Не удалось определить чат",
-			menu.BackMarkup,
-		)
+	id, ok := chatCallbackID(query.Data)
+	if !ok {
+		return middlewares.DenyCallback(ctx, query)
 	}
 
-	title := parts[1]
-
-	tctx, cancel := context.WithTimeout(
-		context.WithoutCancel(ctx),
-		15*time.Second,
-	)
+	tctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
 
-	err := h.chatService.Remove(tctx, title)
+	err := h.chatService.Remove(tctx, query.From.ID, id)
+	if errors.Is(err, auth.ErrInvalidCredentials) ||
+		errors.Is(err, models.ErrNotFound) {
+		return middlewares.DenyCallback(ctx, query)
+	}
+
 	if err != nil {
 		return editOrSend(
 			ctx,
 			query,
-			fmt.Sprintf("Не удалось удалить чат %s: %v", title, err),
+			"Не удалось удалить чат.",
 			menu.BackMarkup,
 		)
 	}
 
-	return editOrSend(
-		ctx,
-		query,
-		fmt.Sprintf("Чат %s успешно удален.", title),
-		menu.BackMarkup,
-	)
+	return editOrSend(ctx, query, "Чат удалён.", menu.BackMarkup)
 }
 
 // ShowChat показывает сведения о выбранном чате.
@@ -677,59 +470,59 @@ func (h *AdminHandler) ShowChat(
 	ctx *th.Context,
 	query telego.CallbackQuery,
 ) error {
-	parts := strings.Split(query.Data, ";")
-	if len(parts) != 3 {
-		return editOrSend(ctx, query, "Не удалось определить чат", nil)
+	chat, err := h.chatByCallback(ctx, query)
+	if errors.Is(err, models.ErrNotFound) {
+		return middlewares.DenyCallback(ctx, query)
 	}
 
-	title := parts[1]
-
-	if title == "" {
-		return editOrSend(ctx, query, "Не удалось определить title чата", nil)
-	}
-
-	chat, err := h.chatService.GetByTitle(ctx.Context(), title)
 	if err != nil {
-		if errors.Is(err, models.ErrNotFound) {
-			return editOrSend(
-				ctx,
-				query,
-				"Чат не найден",
-				tu.InlineKeyboard([]telego.InlineKeyboardButton{menu.Back}),
-			)
-		}
-
 		return editOrSend(
 			ctx,
 			query,
-			"Не удалось получить информацию о чатах"+err.Error(),
-			nil,
+			"Не удалось получить информацию о чате.",
+			menu.BackMarkup,
 		)
 	}
 
 	text := fmt.Sprintf(
 		"Чат: %s\nID: %d\nТип: %s\nАктивен: %t",
-		chat.Title,
+		html.EscapeString(chat.Title),
 		chat.ChatID,
-		chat.Type,
+		html.EscapeString(chat.Type),
 		chat.IsActive,
 	)
-
-	return editOrSend(ctx, query, text, &telego.InlineKeyboardMarkup{
-		InlineKeyboard: [][]telego.InlineKeyboardButton{
-			{
-				menu.Back,
-				telego.InlineKeyboardButton{
-					Text: "Удалить чат",
-					CallbackData: fmt.Sprintf(
-						"delete_chat;%s;%d",
-						chat.Title,
-						chat.ID,
-					),
-				},
-			},
+	mark := tu.InlineKeyboard([]telego.InlineKeyboardButton{
+		menu.Back,
+		{
+			Text:         "Удалить чат",
+			CallbackData: fmt.Sprintf("delete_chat_by_id;%d", chat.ID),
 		},
 	})
+
+	return editOrSend(ctx, query, text, mark)
+}
+
+func (h *AdminHandler) chatByCallback(
+	ctx context.Context,
+	query telego.CallbackQuery,
+) (*models.TgChatDTO, error) {
+	id, ok := chatCallbackID(query.Data)
+	if !ok {
+		return nil, models.ErrNotFound
+	}
+
+	return h.chatService.GetByID(ctx, id)
+}
+
+func chatCallbackID(data string) (int32, bool) {
+	_, rawID, _ := strings.Cut(data, ";")
+	id, err := strconv.ParseInt(rawID, 10, 32)
+
+	if err != nil || id <= 0 {
+		return 0, false
+	}
+
+	return int32(id), true
 }
 
 // ManageCrons показывает меню управления расписаниями.
@@ -759,20 +552,11 @@ func (h *AdminHandler) ManageCrons(
 func (h *AdminHandler) Back(ctx *th.Context, query telego.CallbackQuery) error {
 	answerCallback(ctx, query)
 
-	rmkp := tu.InlineKeyboard(
-		tu.InlineKeyboardCols(
-			1,
-			menu.ShowReportsAdmin,
-			menu.ManageCron,
-			menu.ManageChats,
-			menu.ManageUsers,
-		)...)
-
 	return editOrSend(
 		ctx,
 		query,
 		"Панель администратора. Выберите нужное действие.",
-		rmkp,
+		adminMenu(ctx),
 	)
 }
 
@@ -789,25 +573,14 @@ func (h *AdminHandler) ListCrons(
 	)
 }
 
-// SwitchCronStatus меняет активность выбранного расписания.
-func (h *AdminHandler) SwitchCronStatus(
-	ctx *th.Context,
-	query telego.CallbackQuery,
-) error {
-	return editOrSend(
-		ctx,
-		query,
-		"Выберите действие для расписаний",
-		menu.BackMarkup,
-	)
-}
-
 // StartJobs включает выполнение заданий по расписанию.
 func (h *AdminHandler) StartJobs(
 	ctx *th.Context,
 	query telego.CallbackQuery,
 ) error {
-	h.report.Start()
+	if err := h.report.SetCronRunning(ctx, query.From.ID, true); err != nil {
+		return middlewares.DenyCallback(ctx, query)
+	}
 
 	return editOrSend(
 		ctx,
@@ -822,7 +595,9 @@ func (h *AdminHandler) StopJobs(
 	ctx *th.Context,
 	query telego.CallbackQuery,
 ) error {
-	h.report.Stop()
+	if err := h.report.SetCronRunning(ctx, query.From.ID, false); err != nil {
+		return middlewares.DenyCallback(ctx, query)
+	}
 
 	return editOrSend(
 		ctx,
@@ -832,25 +607,27 @@ func (h *AdminHandler) StopJobs(
 	)
 }
 
-// showAdminMenu отправляет администратору главное меню.
-func showAdminMenu(bot *telego.Bot, message telego.Message) error {
-	rmkp := tu.InlineKeyboard(
-		tu.InlineKeyboardCols(
-			1,
-			menu.ShowReportsAdmin,
-			menu.ManageCron,
-			menu.ManageChats,
-			menu.ManageUsers,
-		)...)
-
-	_, err := bot.SendMessage(
-		context.Background(),
+// showAdminMenu отправляет главное меню с действиями по текущим правам.
+func showAdminMenu(ctx *th.Context, message telego.Message) error {
+	_, err := ctx.Bot().SendMessage(
+		ctx,
 		&telego.SendMessageParams{
 			ChatID:      message.Chat.ChatID(),
 			Text:        "Панель администратора. Выберите нужное действие.",
-			ReplyMarkup: rmkp,
+			ReplyMarkup: adminMenu(ctx),
 		},
 	)
 
 	return err
+}
+
+func adminMenu(ctx context.Context) *telego.InlineKeyboardMarkup {
+	p, _ := auth.PrincipalFrom(ctx)
+	buttons := []telego.InlineKeyboardButton{menu.ShowReportsAdmin}
+
+	if auth.HasPerm(p, auth.PermManageDelivery) {
+		buttons = append(buttons, menu.ManageCron, menu.ManageChats)
+	}
+
+	return tu.InlineKeyboard(tu.InlineKeyboardCols(1, buttons...)...)
 }

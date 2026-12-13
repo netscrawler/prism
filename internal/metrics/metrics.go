@@ -123,6 +123,12 @@ var (
 		Help: "Длительность обработки обновления бота по типу.",
 	}, []string{lType})
 
+	// AdminNotifyUndelivered считает уведомления без подходящих администраторов.
+	AdminNotifyUndelivered = promauto.NewCounter(prometheus.CounterOpts{
+		Name: "sbot_admin_notify_undelivered_total",
+		Help: "Число административных уведомлений Telegram без подходящих адресатов.",
+	})
+
 	// LuaDuration измеряет длительность выполнения Lua-скриптов.
 	LuaDuration = promauto.NewHistogramVec(prometheus.HistogramOpts{
 		Name: "sbot_lua_duration_seconds",

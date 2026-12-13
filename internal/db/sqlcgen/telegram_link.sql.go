@@ -79,6 +79,40 @@ func (q *Queries) DeleteTelegramLinkCodes(ctx context.Context, accountID pgtype.
 	return result.RowsAffected(), nil
 }
 
+const getAccountByTelegramID = `-- name: GetAccountByTelegramID :one
+select id, login, source, role, permissions, disabled, ad_denied, ad_checked_at, must_change_password
+from accounts where telegram_id = $1::bigint
+`
+
+type GetAccountByTelegramIDRow struct {
+	ID                 pgtype.UUID
+	Login              string
+	Source             string
+	Role               string
+	Permissions        []string
+	Disabled           bool
+	AdDenied           bool
+	AdCheckedAt        pgtype.Timestamptz
+	MustChangePassword bool
+}
+
+func (q *Queries) GetAccountByTelegramID(ctx context.Context, telegramID int64) (GetAccountByTelegramIDRow, error) {
+	row := q.db.QueryRow(ctx, getAccountByTelegramID, telegramID)
+	var i GetAccountByTelegramIDRow
+	err := row.Scan(
+		&i.ID,
+		&i.Login,
+		&i.Source,
+		&i.Role,
+		&i.Permissions,
+		&i.Disabled,
+		&i.AdDenied,
+		&i.AdCheckedAt,
+		&i.MustChangePassword,
+	)
+	return i, err
+}
+
 const insertTelegramLinkIssue = `-- name: InsertTelegramLinkIssue :exec
 insert into telegram_link_issues (account_id, issued_at)
 values ($1, statement_timestamp())
@@ -87,6 +121,33 @@ values ($1, statement_timestamp())
 func (q *Queries) InsertTelegramLinkIssue(ctx context.Context, accountID pgtype.UUID) error {
 	_, err := q.db.Exec(ctx, insertTelegramLinkIssue, accountID)
 	return err
+}
+
+const listAdminTelegramIDs = `-- name: ListAdminTelegramIDs :many
+select coalesce(telegram_id, 0)::bigint as telegram_id
+from accounts
+where role = 'admin' and telegram_id is not null and not disabled and not ad_denied
+    and (source = 'local' or ad_checked_at >= $1::timestamptz)
+`
+
+func (q *Queries) ListAdminTelegramIDs(ctx context.Context, ldapCutoff pgtype.Timestamptz) ([]int64, error) {
+	rows, err := q.db.Query(ctx, listAdminTelegramIDs, ldapCutoff)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []int64
+	for rows.Next() {
+		var telegram_id int64
+		if err := rows.Scan(&telegram_id); err != nil {
+			return nil, err
+		}
+		items = append(items, telegram_id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const lockAccountByTelegramLinkCode = `-- name: LockAccountByTelegramLinkCode :one

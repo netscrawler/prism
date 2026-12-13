@@ -29,17 +29,13 @@ var telegramModule = fx.Module(
 	fx.Provide(
 		newTelegramBot,
 		newMaxBot,
-		newTgState,
 		newChatStore,
-		newUserStore,
 		newNotify,
 		newChatService,
-		newUserService,
 		newScheduleAPI,
 		newReportService,
 		newAdminHandler,
 		newUserHandler,
-		newTextHandler,
 		newMw,
 		newRouter,
 	),
@@ -68,45 +64,27 @@ func newMaxBot(
 	return maxBot, nil
 }
 
-// newTgState создаёт хранилище состояния диалогов Telegram.
-func newTgState(cfg *config.Config) *handlers.State {
-	return handlers.NewState(cfg.TgBot.CleanUpTime)
-}
-
 // newChatStore создаёт хранилище чатов из основного пула PostgreSQL.
 func newChatStore(rdb *postgres.DB, log *slog.Logger) *reportstore.ChatStore {
 	return reportstore.NewChatStore(rdb.GetConn(), log)
 }
 
-// newUserStore создаёт хранилище пользователей из основного пула PostgreSQL.
-func newUserStore(rdb *postgres.DB, log *slog.Logger) *reportstore.UserStore {
-	return reportstore.NewUserStore(rdb.GetConn(), log)
-}
-
 // newNotify создаёт сервис уведомлений пользователей.
 func newNotify(
 	tg *telegram.ChatAdaptor,
-	userStore *reportstore.UserStore,
+	sessions *auth.Sessions,
 	log *slog.Logger,
 ) *service.Notify {
-	return service.NewNotify(tg, userStore, log)
+	return service.NewNotify(tg, sessions, log)
 }
 
 // newChatService создаёт сервис управления чатами и уведомлениями.
 func newChatService(
 	chatStore *reportstore.ChatStore,
 	notify *service.Notify,
-	log *slog.Logger,
+	sessions *auth.Sessions,
 ) *service.Chat {
-	return service.NewChat(chatStore, notify, log)
-}
-
-// newUserService создаёт сервис управления пользователями.
-func newUserService(
-	userStore *reportstore.UserStore,
-	log *slog.Logger,
-) *service.User {
-	return service.NewUser(userStore, log)
+	return service.NewChat(chatStore, notify, sessions.TelegramPrincipal)
 }
 
 // newScheduleAPI связывает канал команд с API планировщика.
@@ -120,6 +98,7 @@ func newReportService(
 	evAPI *eventcreator.EventAPI,
 	reportStore *reportstore.ReportStore,
 	runStore *reportstore.RunStore,
+	sessions *auth.Sessions,
 	cfg *config.Config,
 	log *slog.Logger,
 ) *service.Report {
@@ -128,6 +107,7 @@ func newReportService(
 		evAPI,
 		reportStore,
 		runStore,
+		sessions.TelegramPrincipal,
 		cfg.MetabaseDomain,
 		log,
 	)
@@ -136,72 +116,46 @@ func newReportService(
 // newAdminHandler создаёт обработчик команд администратора.
 func newAdminHandler(
 	tgBot *telego.Bot,
-	userService *service.User,
 	chatService *service.Chat,
 	reportService *service.Report,
-	state *handlers.State,
 ) *handlers.AdminHandler {
 	return handlers.NewAdminHandler(
 		tgBot,
-		userService,
 		chatService,
 		reportService,
-		state,
 	)
 }
 
 // newUserHandler создаёт обработчик команд пользователя.
 func newUserHandler(
 	tgBot *telego.Bot,
-	chatService *service.Chat,
-	userService *service.User,
 	reportService *service.Report,
-	state *handlers.State,
 ) *handlers.UserHandler {
-	userHandler := handlers.NewUserHandler(
-		tgBot,
-		chatService,
-		userService,
-		reportService,
-		state,
-	)
+	userHandler := handlers.NewUserHandler(tgBot, reportService)
 
 	return &userHandler
 }
 
-// newTextHandler создаёт обработчик текстовых сообщений.
-func newTextHandler(
-	adminHandler *handlers.AdminHandler,
-	userHandler *handlers.UserHandler,
-	state *handlers.State,
-) *handlers.TextHandler {
-	return handlers.NewTextHandler(adminHandler, userHandler, state)
-}
-
 // newMw создаёт middleware проверки пользователя Telegram.
-func newMw(userService *service.User) *middlewares.Mw {
-	return middlewares.NewMw(userService)
+func newMw(sessions *auth.Sessions) *middlewares.Mw {
+	return middlewares.NewMw(sessions.TelegramPrincipal)
 }
 
 // newRouter собирает маршруты Telegram-бота и регистрирует его запуск и остановку.
 func newRouter(
 	appCtx context.Context,
-	tgBot *telego.Bot,
 	tHandler *th.BotHandler,
 	adminHandler *handlers.AdminHandler,
 	userHandler *handlers.UserHandler,
-	textHandler *handlers.TextHandler,
 	mw *middlewares.Mw,
 	sessions *auth.Sessions,
 	lc fx.Lifecycle,
 ) *tgbot.Router {
 	linkLimiter := auth.NewTelegramLinkLimiter()
 	router := tgbot.NewRouter(
-		tgBot,
 		tHandler,
 		adminHandler,
 		userHandler,
-		textHandler,
 		mw,
 		sessions,
 		linkLimiter,

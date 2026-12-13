@@ -22,6 +22,7 @@
 
 ### Modified Capabilities
 - `report-failure-alerts`: меняется адресат уведомления при пустом `alerts.chat_id` — учётки admin с привязанным Telegram вместо админов бота.
+- `admin-test-run`: пробный запуск доступен editor и admin, результат приходит в личный чат инициатора.
 
 ## Impact
 

@@ -58,12 +58,13 @@ Middleware `Metrics` в `api/http/middlewares`. `route` — шаблон мар�
 
 ## Telegram-бот
 
-Middleware в `tg_bot/router.go`, после `PanicRecovery`. Только Telegram.
+Метрики апдейтов пишет middleware в `tg_bot/router.go` после `PanicRecovery`.
 
 | Метрика | Тип | Метки | Что значит |
 |---|---|---|---|
 | `sbot_bot_updates_total` | counter | `type` (message/callback/other), `command`, `status` (ok/error) | Обработанные апдейты. `command`: команда из `botCommands` (`start`, `help`, `admin`, `add`) или префикс данных из `botCallbacks`; иначе `other` |
 | `sbot_bot_update_duration_seconds` | histogram | `type` | Длительность обработки апдейта |
+| `sbot_admin_notify_undelivered_total` | counter | — | Административные уведомления, для которых не нашлось ни одного подходящего администратора с привязанным Telegram |
 
 ## Пул БД
 

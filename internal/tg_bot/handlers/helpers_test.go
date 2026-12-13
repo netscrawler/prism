@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -112,8 +113,20 @@ func TestPeriodStep(t *testing.T) {
 			t.Fatalf("p=%q mark=%v", p, mark)
 		}
 
-		if got := mark.InlineKeyboard[0][1].CallbackData; got != "report_get;1;rep;2;y" {
-			t.Errorf("callback = %q", got)
+		var presets []string
+
+		for _, row := range mark.InlineKeyboard[:2] {
+			for _, button := range row {
+				presets = append(presets, button.CallbackData)
+			}
+		}
+
+		want := []string{
+			"report_get;1;rep;2;t", "report_get;1;rep;2;y",
+			"report_get;1;rep;2;w", "report_get;1;rep;2;m",
+		}
+		if !slices.Equal(presets, want) {
+			t.Errorf("preset callbacks = %q, want %q", presets, want)
 		}
 
 		if got := mark.InlineKeyboard[2][0].CallbackData; got != "back" {

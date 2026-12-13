@@ -6,7 +6,11 @@ import (
 	"log/slog"
 	"testing"
 
+	"support_bot/internal/auth"
 	"support_bot/internal/models"
+
+	"github.com/google/uuid"
+	"github.com/stretchr/testify/require"
 )
 
 // fakeChatProvider проверяет добавление чата: поиск дубликата должен идти по
@@ -42,13 +46,13 @@ func (f *fakeChatProvider) Exists(
 	return f.existsFn(ctx, chatID)
 }
 
-// GetByTitle вызывает панику, если тестируемый код ищет дубликат по названию чата.
-func (f *fakeChatProvider) GetByTitle(
+// GetByID вызывает панику при неожиданной загрузке чата.
+func (f *fakeChatProvider) GetByID(
 	context.Context,
-	string,
+	int32,
 ) (*models.TgChatDTO, error) {
 	panic(
-		"GetByTitle must not be called by Chat.Add: duplicates are now identified by chat_id",
+		"GetByID must not be called by Chat.Add: duplicates are checked by chat_id",
 	)
 }
 
@@ -58,21 +62,56 @@ func (f *fakeChatProvider) GetAll(context.Context) ([]models.TgChatDTO, error) {
 }
 
 // Delete вызывает панику при неожиданном удалении чата.
-func (f *fakeChatProvider) Delete(context.Context, int64) error {
+func (f *fakeChatProvider) Delete(context.Context, int32) error {
 	panic("Delete is not exercised by these tests")
 }
 
 // fakeAdminNotifier возвращает пустой список администраторов для тестов уведомлений.
 type fakeAdminNotifier struct{}
 
-// GetAllAdmins возвращает пустой список тестовых администраторов.
-func (fakeAdminNotifier) GetAllAdmins(context.Context) ([]models.User, error) {
+// AdminTelegramIDs возвращает пустой список адресатов.
+func (fakeAdminNotifier) AdminTelegramIDs(context.Context) ([]int64, error) {
 	return nil, nil
 }
 
 // newTestNotify создаёт отправитель уведомлений с пустым списком администраторов.
 func newTestNotify() *Notify {
 	return NewNotify(nil, fakeAdminNotifier{}, slog.Default())
+}
+
+const (
+	testTGID int64 = 123
+)
+
+var deliveryActor = auth.Principal{
+	AccountID:   uuid.New(),
+	Role:        auth.RoleEditor,
+	Permissions: []string{string(auth.PermManageDelivery)},
+}
+
+func allowedDeliveryLookup(context.Context, int64) (auth.Principal, error) {
+	return deliveryActor, nil
+}
+
+func TestChatAddRejectsRevokedDeliveryPermission(t *testing.T) {
+	repo := &fakeChatProvider{
+		existsFn: func(context.Context, int64) (bool, error) {
+			return false, nil
+		},
+	}
+	lookup := func(_ context.Context, id int64) (auth.Principal, error) {
+		require.Equal(t, testTGID, id)
+
+		return auth.Principal{
+			AccountID: deliveryActor.AccountID,
+			Role:      auth.RoleEditor,
+		}, nil
+	}
+	c := NewChat(repo, newTestNotify(), lookup)
+	ctx := auth.WithPrincipal(t.Context(), deliveryActor)
+	err := c.Add(ctx, testTGID, &models.TgChatDTO{ChatID: 22})
+	require.ErrorIs(t, err, auth.ErrInvalidCredentials)
+	require.False(t, repo.createCalled)
 }
 
 // TestChat_Add_AllowsSameTitleWithDifferentChatID проверяет, что регистрация
@@ -89,11 +128,11 @@ func TestChat_Add_AllowsSameTitleWithDifferentChatID(t *testing.T) {
 		},
 	}
 
-	c := NewChat(repo, newTestNotify(), slog.Default())
+	c := NewChat(repo, newTestNotify(), allowedDeliveryLookup)
 
 	chat := &models.TgChatDTO{ChatID: 200, Title: "Same Title"}
 
-	err := c.Add(context.Background(), chat)
+	err := c.Add(auth.WithPrincipal(t.Context(), deliveryActor), testTGID, chat)
 	if err != nil {
 		t.Fatalf("Add() error = %v, want nil", err)
 	}
@@ -123,11 +162,11 @@ func TestChat_Add_RejectsDuplicateChatID(t *testing.T) {
 		},
 	}
 
-	c := NewChat(repo, newTestNotify(), slog.Default())
+	c := NewChat(repo, newTestNotify(), allowedDeliveryLookup)
 
 	chat := &models.TgChatDTO{ChatID: 100, Title: "Existing Chat"}
 
-	err := c.Add(context.Background(), chat)
+	err := c.Add(auth.WithPrincipal(t.Context(), deliveryActor), testTGID, chat)
 	if !errors.Is(err, models.ErrAlreadyExist) {
 		t.Fatalf(
 			"Add() error = %v, want errors.Is(err, models.ErrAlreadyExist)",
@@ -154,11 +193,11 @@ func TestChat_Add_LookupErrorNotifiesAndDoesNotCreate(t *testing.T) {
 		},
 	}
 
-	c := NewChat(repo, newTestNotify(), slog.Default())
+	c := NewChat(repo, newTestNotify(), allowedDeliveryLookup)
 
 	chat := &models.TgChatDTO{ChatID: 300, Title: "Some Chat"}
 
-	err := c.Add(context.Background(), chat)
+	err := c.Add(auth.WithPrincipal(t.Context(), deliveryActor), testTGID, chat)
 	if !errors.Is(err, models.ErrInternal) {
 		t.Errorf(
 			"Add() error = %v, want errors.Is(err, models.ErrInternal)",

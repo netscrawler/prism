@@ -82,7 +82,6 @@ func Default() *Config {
 		},
 		TgBot: tgbot.Config{
 			TelegramToken: "telegram_bot_token",
-			CleanUpTime:   10 * time.Minute,
 			BotPoll:       30 * time.Second,
 		},
 		MaxBot: maxbot.Config{

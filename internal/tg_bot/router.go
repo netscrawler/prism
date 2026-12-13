@@ -38,8 +38,11 @@ var (
 		"remove_user",
 		"show_user",
 		"manage_chats",
+		"confirm_delete_chat_by_id",
 		"confirm_delete_chat",
+		"delete_chat_by_id",
 		"delete_chat",
+		"show_chat_by_id",
 		"show_chat",
 		"manage_cron",
 		"list_cron",
@@ -51,19 +54,15 @@ var (
 
 // Router связывает команды и callback-запросы Telegram с обработчиками.
 type Router struct {
-	// bot отправляет сообщения через Telegram Bot API.
-	bot *telego.Bot
 	// handler маршрутизирует входящие обновления Telegram.
 	handler *th.BotHandler
 }
 
 // NewRouter регистрирует маршруты пользователя и администратора с фильтрами доступа.
 func NewRouter(
-	bot *telego.Bot,
 	tHandler *th.BotHandler,
 	adminH *handlers.AdminHandler,
 	userH *handlers.UserHandler,
-	_ *handlers.TextHandler,
 	mw *middlewares.Mw,
 	sessions *auth.Sessions,
 	linkLimiter *auth.TelegramLinkLimiter,
@@ -84,7 +83,10 @@ func NewRouter(
 		return err
 	}, th.CommandEqual("link"))
 
-	user := base.Group(mw.UserFilter)
+	base.Handle(mw.Authenticate, th.Or(th.AnyCommand(), th.AnyCallbackQuery()))
+
+	private := base.Group(middlewares.PrivateChatFilter)
+	user := private.Group(middlewares.ViewerFilter)
 	user.HandleMessage(userH.Start, th.CommandEqual("start"))
 	user.HandleMessage(userH.Help, th.CommandEqual("help"))
 	user.HandleCallbackQuery(
@@ -93,117 +95,125 @@ func NewRouter(
 	)
 	user.HandleCallbackQuery(
 		userH.LoadReportsPage,
-		th.CallbackDataContains("user_report_page"),
+		th.CallbackDataPrefix("user_report_page;"),
 	)
 	user.HandleCallbackQuery(
 		userH.IgnoreReportPage,
-		th.CallbackDataContains("ignore"),
+		th.CallbackDataEqual("ignore"),
 	)
 	user.HandleCallbackQuery(
 		userH.GenerateSelectedReport,
-		th.CallbackDataContains("report_gen"),
+		th.CallbackDataPrefix("report_gen;"),
 	)
 	// Generic back handler to allow returning to previous user menu
 	user.HandleCallbackQuery(userH.Back, th.CallbackDataEqual("user_back"))
 
-	admin := base.Group(mw.AdminFilter)
+	admin := private.Group(middlewares.EditorFilter)
 
 	admin.HandleMessage(adminH.Start, th.CommandEqual("admin"))
-	admin.HandleCallbackQuery(
-		adminH.IgnoreReportPage,
-		th.CallbackDataContains("ignore"),
-	)
 	admin.HandleCallbackQuery(
 		adminH.ListReports,
 		th.CallbackDataEqual("admin_reports_show_list"),
 	)
 	admin.HandleCallbackQuery(
 		adminH.SelectReport,
-		th.CallbackDataContains("admin_report_select"),
+		th.CallbackDataPrefix("admin_report_select;"),
 	)
 	admin.HandleCallbackQuery(
 		adminH.LoadReportPage,
-		th.CallbackDataContains("admin_report_page"),
+		th.CallbackDataPrefix("admin_report_page;"),
 	)
 	admin.HandleCallbackQuery(
 		adminH.ResendSelectReport,
-		th.CallbackDataContains("report_resend"),
+		th.CallbackDataPrefix("report_resend;"),
 	)
 	admin.HandleCallbackQuery(
 		adminH.GenerateSelectedReport,
-		th.CallbackDataContains("report_get"),
+		th.CallbackDataPrefix("report_get;"),
 	)
 	admin.HandleCallbackQuery(
 		adminH.ListRuns,
-		th.CallbackDataContains("report_runs"),
+		th.CallbackDataPrefix("report_runs;"),
 	)
 	admin.HandleCallbackQuery(
 		adminH.LoadReportPage,
-		th.CallbackDataContains("back_to_report_list"),
+		th.CallbackDataPrefix("back_to_report_list;"),
 	)
-	admin.HandleCallbackQuery(
-		adminH.ManageUsers,
-		th.CallbackDataEqual("manage_users"),
-	)
-	admin.HandleCallbackQuery(
-		adminH.ListUsers,
-		th.CallbackDataEqual("list_user"),
-	)
-	admin.HandleCallbackQuery(adminH.AddUser, th.CallbackDataEqual("add_user"))
-	admin.HandleCallbackQuery(
-		adminH.DeleteUser,
-		th.CallbackDataContains("delete_user"),
-	)
-	admin.HandleCallbackQuery(
-		adminH.RemoveUser,
-		th.CallbackDataEqual("remove_user"),
-	)
-	admin.HandleCallbackQuery(
-		adminH.ShowUser,
-		th.CallbackDataContains("show_user"),
-	)
-	admin.HandleCallbackQuery(
+
+	delivery := private.Group(middlewares.DeliveryFilter)
+	delivery.HandleCallbackQuery(
 		adminH.ListChats,
 		th.CallbackDataEqual("manage_chats"),
 	)
-	admin.HandleMessage(adminH.AddChat, th.CommandEqual("add"))
-	admin.HandleCallbackQuery(
+	delivery.HandleCallbackQuery(
 		adminH.DeleteChat,
-		th.CallbackDataContains("delete_chat"),
+		th.CallbackDataPrefix("delete_chat_by_id;"),
 	)
-	admin.HandleCallbackQuery(
+	delivery.HandleCallbackQuery(
 		adminH.ConfirmDeleteChat,
-		th.CallbackDataContains("confirm_delete_chat"),
+		th.CallbackDataPrefix("confirm_delete_chat_by_id;"),
 	)
-	admin.HandleCallbackQuery(
+	delivery.HandleCallbackQuery(
 		adminH.ShowChat,
-		th.CallbackDataContains("show_chat"),
+		th.CallbackDataPrefix("show_chat_by_id;"),
 	)
-	admin.HandleCallbackQuery(
+	delivery.HandleCallbackQuery(
 		adminH.ManageCrons,
 		th.CallbackDataEqual("manage_cron"),
 	)
-	admin.HandleCallbackQuery(
+	delivery.HandleCallbackQuery(
 		adminH.ListCrons,
 		th.CallbackDataEqual("list_cron"),
 	)
-	admin.HandleCallbackQuery(
+	delivery.HandleCallbackQuery(
 		adminH.StartJobs,
 		th.CallbackDataEqual("start_cron"),
 	)
-	admin.HandleCallbackQuery(
+	delivery.HandleCallbackQuery(
 		adminH.StopJobs,
 		th.CallbackDataEqual("stop_cron"),
 	)
 	// Generic back handler to return to admin main menu from any submenu
 	admin.HandleCallbackQuery(adminH.Back, th.CallbackDataEqual("back"))
 
-	r := &Router{
-		bot:     bot,
-		handler: tHandler,
-	}
+	base.HandleMessage(
+		adminH.AddChat,
+		th.CommandEqual("add"),
+		middlewares.DeliveryFilter,
+	)
+	base.HandleCallbackQuery(usersManagedInLK, middlewares.ViewerFilter, th.Or(
+		th.CallbackDataEqual("manage_users"),
+		th.CallbackDataEqual("list_user"),
+		th.CallbackDataEqual("add_user"),
+		th.CallbackDataEqual("remove_user"),
+		th.CallbackDataPrefix("delete_user;"),
+		th.CallbackDataPrefix("show_user;"),
+	))
+	base.HandleCallbackQuery(middlewares.DenyCallback)
+	base.HandleMessage(func(ctx *th.Context, msg telego.Message) error {
+		return middlewares.Reply(
+			ctx,
+			msg,
+			"Откройте личный чат с ботом и повторите команду.",
+		)
+	}, th.CommandEqual("start"))
+	base.HandleMessage(func(ctx *th.Context, msg telego.Message) error {
+		return middlewares.Reply(
+			ctx,
+			msg,
+			"Команда недоступна. Проверьте права в личном кабинете.",
+		)
+	}, th.CommandEqual("admin"), middlewares.PrivateChatFilter)
 
-	return r
+	return &Router{handler: tHandler}
+}
+
+func usersManagedInLK(ctx *th.Context, query telego.CallbackQuery) error {
+	return ctx.Bot().AnswerCallbackQuery(ctx, &telego.AnswerCallbackQueryParams{
+		CallbackQueryID: query.ID,
+		Text:            "Пользователями управляют в личном кабинете.",
+		ShowAlert:       true,
+	})
 }
 
 // Start запускает обработку обновлений Telegram в отдельной горутине, если она ещё не работает.

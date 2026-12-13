@@ -18,13 +18,13 @@
 `UserProvider` заменяется на `auth.TelegramPrincipal(ctx, tgID) (Principal, error)`: учётка по `telegram_id`, тот же расчёт состояния, что в HTTP-middleware (disabled, ad_denied, 24 часа, роль, полномочия). Фильтры роутера: `ViewerFilter` (любая включённая учётка), `EditorFilter` (editor|admin), `DeliveryFilter` (admin или editor с `manage_delivery`). `audit.Actor` со способом `bot`.
 
 ### D2. Проверка на каждом действии
-Фильтры telego выполняются на каждом апдейте, включая колбэки, поэтому повторная проверка — это просто вызов принципала без кэша. Для действий с изменением состояния (крон, чат) проверка повторяется в сервисе перед записью (L5.x подключит ревизии).
+Фильтры telego выполняются на каждом апдейте, включая колбэки, поэтому повторная проверка — это просто вызов принципала без кэша. Меню и отчёты доступны в личном чате отправителя. Команда `/add` по-прежнему доступна в группе с правом управления доставкой. Для действий с изменением состояния (крон, чат) проверка повторяется в сервисе перед записью (L5.x подключит ревизии).
 
 ### D3. Удаление пользователей бота
 Удаляются: колбэки управления пользователями, `service/user.go` (кроме проверки принципала), `store/user_store.go`, запросы `user.sql`, `models.User` с ролями. Миграция `DROP TABLE users`. Старые колбэки `manage_users` и т. п. получают ответ-заглушку.
 
 ### D4. Адресаты уведомлений
-`Notify.SendAdminNotify` получает получателей запросом «учётки admin, telegram_id not null, not disabled, not ad_denied, (source=local or ad_checked_at > now()-24h)». Пусто → `warn` + счётчик `admin_notify_undelivered_total`.
+`Notify.SendAdminNotify` получает получателей запросом «учётки admin, telegram_id not null, not disabled, not ad_denied, (source=local or ad_checked_at >= now()-24h)». При пустом списке — предупреждение о недоставке и счётчик `admin_notify_undelivered_total`. Исходный текст используется только для отправки в Telegram.
 
 ## Risks / Trade-offs
 

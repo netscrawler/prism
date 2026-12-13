@@ -99,10 +99,13 @@ where rc.report_id = $1::bigint;
 select pipeline from pipelines where id = $1::bigint;
 
 -- name: ListReportsForLK :many
-select id, name, title from reports where access_from_lk = true order by id limit $1 offset $2;
+select id, name, title from reports
+where access_from_lk or sqlc.arg('include_hidden')::boolean
+order by id limit sqlc.arg('limit') offset sqlc.arg('offset');
 
 -- name: CountReportsForLK :one
-select count(*) from reports where access_from_lk = true;
+select count(*) from reports
+where access_from_lk or sqlc.arg('include_hidden')::boolean;
 
 -- name: ListReportLinkedCrons :many
 select c.cron as cron, c.name as name

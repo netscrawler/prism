@@ -10,16 +10,15 @@ insert into chats(chat_id, title, type, description, is_active, ch_type)
 values ($1, $2, $3, $4, $5, $6)
 returning id;
 
--- name: GetChatByTitle :one
+-- name: GetChatByID :one
 select id, chat_id, title, type, description, is_active, ch_type
 from chats
-where title = $1
-limit 1;
+where id = $1;
 
 -- name: ListChats :many
 select id, chat_id, title, type, description, is_active, ch_type
 from chats
 where is_active = false;
 
--- name: DeleteChat :exec
-delete from chats where chat_id = $1;
+-- name: DeleteChat :execrows
+delete from chats where id = $1;

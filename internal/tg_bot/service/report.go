@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"time"
 
+	"support_bot/internal/auth"
 	eventcreator "support_bot/internal/event_creator"
 	"support_bot/internal/models"
 	"support_bot/internal/sheduler"
@@ -23,6 +24,7 @@ type ReportProvider interface {
 	LoadPaged(
 		ctx context.Context,
 		page int,
+		includeHidden bool,
 	) ([]models.ReportForTgLK, int, error)
 	// GetLinkedCrons возвращает расписания, связанные с отчётом.
 	GetLinkedCrons(
@@ -43,13 +45,15 @@ type RunLister interface {
 
 // Report запускает отчёты и готовит сведения о них для Telegram.
 type Report struct {
-	// SheduleAPI ставит задания отчётов в очередь планировщика.
-	*sheduler.SheduleAPI
 	// EventAPI ставит события генерации отчётов в очередь.
 	*eventcreator.EventAPI
 
+	// schedule передаёт команды планировщику.
+	schedule *sheduler.SheduleAPI
 	// repo загружает отчёты и их расписания из хранилища.
 	repo ReportProvider
+	// lookup повторно проверяет права перед переключением планировщика.
+	lookup auth.TelegramPrincipalLookup
 	// runs читает историю запусков отчётов.
 	runs RunLister
 
@@ -66,18 +70,20 @@ func NewReportService(
 	eventAPI *eventcreator.EventAPI,
 	repo ReportProvider,
 	runs RunLister,
+	lookup auth.TelegramPrincipalLookup,
 	mbURL string,
 	log *slog.Logger,
 ) *Report {
 	l := log.With(slog.Any("module", "tg_bot.service.report"))
 
 	return &Report{
-		SheduleAPI: shd,
-		EventAPI:   eventAPI,
-		repo:       repo,
-		runs:       runs,
-		mbURL:      mbURL,
-		log:        l,
+		schedule: shd,
+		lookup:   lookup,
+		EventAPI: eventAPI,
+		repo:     repo,
+		runs:     runs,
+		mbURL:    mbURL,
+		log:      l,
 	}
 }
 
@@ -102,7 +108,9 @@ func (r *Report) LoadReportByPage(
 	ctx context.Context,
 	page int,
 ) (models.LoadReportRPL, error) {
-	reports, rCount, err := r.repo.LoadPaged(ctx, page)
+	p, _ := auth.PrincipalFrom(ctx)
+
+	reports, rCount, err := r.repo.LoadPaged(ctx, page, auth.IsEditorOrAdmin(p))
 	if err != nil {
 		return models.LoadReportRPL{}, err
 	}
@@ -132,6 +140,10 @@ func (r *Report) GenerateReportByName(
 	chat *models.Chat,
 	period models.PeriodName,
 ) error {
+	if _, err := r.loadVisibleReport(ctx, reportName); err != nil {
+		return err
+	}
+
 	r.ProduceSpecialEvent(ctx, reportName, tgRecipient(chat), period)
 
 	return nil
@@ -154,12 +166,52 @@ func (r *Report) UsesPeriod(
 	ctx context.Context,
 	reportName string,
 ) (bool, error) {
-	rpt, err := r.repo.GetByName(ctx, reportName)
+	rpt, err := r.loadVisibleReport(ctx, reportName)
 	if err != nil {
-		return false, fmt.Errorf("%w: (%w)", models.ErrInternal, err)
+		return false, err
 	}
 
 	return rpt.UsesPeriod(), nil
+}
+
+func (r *Report) loadVisibleReport(
+	ctx context.Context,
+	reportName string,
+) (*models.Report, error) {
+	p, ok := auth.PrincipalFrom(ctx)
+	if !ok {
+		return nil, auth.ErrInvalidCredentials
+	}
+
+	rpt, err := r.repo.GetByName(ctx, reportName)
+	if err != nil {
+		return nil, err
+	}
+
+	if !auth.IsEditorOrAdmin(p) && !rpt.AccessFromLK {
+		return nil, models.ErrNotFound
+	}
+
+	return rpt, nil
+}
+
+// SetCronRunning проверяет текущее право и переключает планировщик.
+func (r *Report) SetCronRunning(
+	ctx context.Context,
+	telegramID int64,
+	running bool,
+) error {
+	if err := authorizeDelivery(ctx, r.lookup, telegramID); err != nil {
+		return err
+	}
+
+	if running {
+		r.schedule.Start()
+	} else {
+		r.schedule.Stop()
+	}
+
+	return nil
 }
 
 // tgRecipient создаёт получателя разового отчёта для текущего Telegram-чата.

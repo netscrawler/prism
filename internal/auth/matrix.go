@@ -38,6 +38,11 @@ const (
 	RoleViewer = "viewer"
 )
 
+// IsEditorOrAdmin проверяет роль для управления отчётами в Telegram.
+func IsEditorOrAdmin(p Principal) bool {
+	return p.Role == RoleEditor || p.Role == RoleAdmin
+}
+
 // Матрица прав связывает право с ролями. Роль лежит в Principal
 // и читается из БД при каждом Authenticate, поэтому право вычисляется по
 // текущему состоянию учётки на каждом запросе: понижение роли действует

@@ -19,6 +19,8 @@ import (
 const (
 	// touchInterval — минимальный интервал обновления времени последней активности.
 	touchInterval = time.Minute
+	// ldapMaxAge — максимальный срок достоверности прав AD.
+	ldapMaxAge = 24 * time.Hour
 )
 
 // Principal — аутентифицированная учётка запроса.
@@ -149,8 +151,6 @@ func credentialAccountStatus(
 	if disabled || (source == sourceLDAP && (adDenied || role == roleNone)) {
 		return ErrInvalidCredentials
 	}
-
-	const ldapMaxAge = 24 * time.Hour
 
 	if source == sourceLDAP &&
 		(!adCheckedAt.Valid || now.Sub(adCheckedAt.Time) > ldapMaxAge) {

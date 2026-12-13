@@ -105,16 +105,16 @@ func (_c *MockChatProvider_Create_Call) RunAndReturn(run func(ctx context.Contex
 }
 
 // Delete provides a mock function for the type MockChatProvider
-func (_mock *MockChatProvider) Delete(ctx context.Context, chatID int64) error {
-	ret := _mock.Called(ctx, chatID)
+func (_mock *MockChatProvider) Delete(ctx context.Context, id int32) error {
+	ret := _mock.Called(ctx, id)
 
 	if len(ret) == 0 {
 		panic("no return value specified for Delete")
 	}
 
 	var r0 error
-	if returnFunc, ok := ret.Get(0).(func(context.Context, int64) error); ok {
-		r0 = returnFunc(ctx, chatID)
+	if returnFunc, ok := ret.Get(0).(func(context.Context, int32) error); ok {
+		r0 = returnFunc(ctx, id)
 	} else {
 		r0 = ret.Error(0)
 	}
@@ -128,20 +128,20 @@ type MockChatProvider_Delete_Call struct {
 
 // Delete is a helper method to define mock.On call
 //   - ctx context.Context
-//   - chatID int64
-func (_e *MockChatProvider_Expecter) Delete(ctx any, chatID any) *MockChatProvider_Delete_Call {
-	return &MockChatProvider_Delete_Call{Call: _e.mock.On("Delete", ctx, chatID)}
+//   - id int32
+func (_e *MockChatProvider_Expecter) Delete(ctx any, id any) *MockChatProvider_Delete_Call {
+	return &MockChatProvider_Delete_Call{Call: _e.mock.On("Delete", ctx, id)}
 }
 
-func (_c *MockChatProvider_Delete_Call) Run(run func(ctx context.Context, chatID int64)) *MockChatProvider_Delete_Call {
+func (_c *MockChatProvider_Delete_Call) Run(run func(ctx context.Context, id int32)) *MockChatProvider_Delete_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 context.Context
 		if args[0] != nil {
 			arg0 = args[0].(context.Context)
 		}
-		var arg1 int64
+		var arg1 int32
 		if args[1] != nil {
-			arg1 = args[1].(int64)
+			arg1 = args[1].(int32)
 		}
 		run(
 			arg0,
@@ -156,7 +156,7 @@ func (_c *MockChatProvider_Delete_Call) Return(err error) *MockChatProvider_Dele
 	return _c
 }
 
-func (_c *MockChatProvider_Delete_Call) RunAndReturn(run func(ctx context.Context, chatID int64) error) *MockChatProvider_Delete_Call {
+func (_c *MockChatProvider_Delete_Call) RunAndReturn(run func(ctx context.Context, id int32) error) *MockChatProvider_Delete_Call {
 	_c.Call.Return(run)
 	return _c
 }
@@ -289,55 +289,55 @@ func (_c *MockChatProvider_GetAll_Call) RunAndReturn(run func(ctx context.Contex
 	return _c
 }
 
-// GetByTitle provides a mock function for the type MockChatProvider
-func (_mock *MockChatProvider) GetByTitle(ctx context.Context, title string) (*models.TgChatDTO, error) {
-	ret := _mock.Called(ctx, title)
+// GetByID provides a mock function for the type MockChatProvider
+func (_mock *MockChatProvider) GetByID(ctx context.Context, id int32) (*models.TgChatDTO, error) {
+	ret := _mock.Called(ctx, id)
 
 	if len(ret) == 0 {
-		panic("no return value specified for GetByTitle")
+		panic("no return value specified for GetByID")
 	}
 
 	var r0 *models.TgChatDTO
 	var r1 error
-	if returnFunc, ok := ret.Get(0).(func(context.Context, string) (*models.TgChatDTO, error)); ok {
-		return returnFunc(ctx, title)
+	if returnFunc, ok := ret.Get(0).(func(context.Context, int32) (*models.TgChatDTO, error)); ok {
+		return returnFunc(ctx, id)
 	}
-	if returnFunc, ok := ret.Get(0).(func(context.Context, string) *models.TgChatDTO); ok {
-		r0 = returnFunc(ctx, title)
+	if returnFunc, ok := ret.Get(0).(func(context.Context, int32) *models.TgChatDTO); ok {
+		r0 = returnFunc(ctx, id)
 	} else {
 		if ret.Get(0) != nil {
 			r0 = ret.Get(0).(*models.TgChatDTO)
 		}
 	}
-	if returnFunc, ok := ret.Get(1).(func(context.Context, string) error); ok {
-		r1 = returnFunc(ctx, title)
+	if returnFunc, ok := ret.Get(1).(func(context.Context, int32) error); ok {
+		r1 = returnFunc(ctx, id)
 	} else {
 		r1 = ret.Error(1)
 	}
 	return r0, r1
 }
 
-// MockChatProvider_GetByTitle_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'GetByTitle'
-type MockChatProvider_GetByTitle_Call struct {
+// MockChatProvider_GetByID_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'GetByID'
+type MockChatProvider_GetByID_Call struct {
 	*mock.Call
 }
 
-// GetByTitle is a helper method to define mock.On call
+// GetByID is a helper method to define mock.On call
 //   - ctx context.Context
-//   - title string
-func (_e *MockChatProvider_Expecter) GetByTitle(ctx any, title any) *MockChatProvider_GetByTitle_Call {
-	return &MockChatProvider_GetByTitle_Call{Call: _e.mock.On("GetByTitle", ctx, title)}
+//   - id int32
+func (_e *MockChatProvider_Expecter) GetByID(ctx any, id any) *MockChatProvider_GetByID_Call {
+	return &MockChatProvider_GetByID_Call{Call: _e.mock.On("GetByID", ctx, id)}
 }
 
-func (_c *MockChatProvider_GetByTitle_Call) Run(run func(ctx context.Context, title string)) *MockChatProvider_GetByTitle_Call {
+func (_c *MockChatProvider_GetByID_Call) Run(run func(ctx context.Context, id int32)) *MockChatProvider_GetByID_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 context.Context
 		if args[0] != nil {
 			arg0 = args[0].(context.Context)
 		}
-		var arg1 string
+		var arg1 int32
 		if args[1] != nil {
-			arg1 = args[1].(string)
+			arg1 = args[1].(int32)
 		}
 		run(
 			arg0,
@@ -347,12 +347,12 @@ func (_c *MockChatProvider_GetByTitle_Call) Run(run func(ctx context.Context, ti
 	return _c
 }
 
-func (_c *MockChatProvider_GetByTitle_Call) Return(tgChatDTO *models.TgChatDTO, err error) *MockChatProvider_GetByTitle_Call {
+func (_c *MockChatProvider_GetByID_Call) Return(tgChatDTO *models.TgChatDTO, err error) *MockChatProvider_GetByID_Call {
 	_c.Call.Return(tgChatDTO, err)
 	return _c
 }
 
-func (_c *MockChatProvider_GetByTitle_Call) RunAndReturn(run func(ctx context.Context, title string) (*models.TgChatDTO, error)) *MockChatProvider_GetByTitle_Call {
+func (_c *MockChatProvider_GetByID_Call) RunAndReturn(run func(ctx context.Context, id int32) (*models.TgChatDTO, error)) *MockChatProvider_GetByID_Call {
 	_c.Call.Return(run)
 	return _c
 }
@@ -393,24 +393,24 @@ func (_m *MockAdminNotifier) EXPECT() *MockAdminNotifier_Expecter {
 	return &MockAdminNotifier_Expecter{mock: &_m.Mock}
 }
 
-// GetAllAdmins provides a mock function for the type MockAdminNotifier
-func (_mock *MockAdminNotifier) GetAllAdmins(ctx context.Context) ([]models.User, error) {
+// AdminTelegramIDs provides a mock function for the type MockAdminNotifier
+func (_mock *MockAdminNotifier) AdminTelegramIDs(ctx context.Context) ([]int64, error) {
 	ret := _mock.Called(ctx)
 
 	if len(ret) == 0 {
-		panic("no return value specified for GetAllAdmins")
+		panic("no return value specified for AdminTelegramIDs")
 	}
 
-	var r0 []models.User
+	var r0 []int64
 	var r1 error
-	if returnFunc, ok := ret.Get(0).(func(context.Context) ([]models.User, error)); ok {
+	if returnFunc, ok := ret.Get(0).(func(context.Context) ([]int64, error)); ok {
 		return returnFunc(ctx)
 	}
-	if returnFunc, ok := ret.Get(0).(func(context.Context) []models.User); ok {
+	if returnFunc, ok := ret.Get(0).(func(context.Context) []int64); ok {
 		r0 = returnFunc(ctx)
 	} else {
 		if ret.Get(0) != nil {
-			r0 = ret.Get(0).([]models.User)
+			r0 = ret.Get(0).([]int64)
 		}
 	}
 	if returnFunc, ok := ret.Get(1).(func(context.Context) error); ok {
@@ -421,18 +421,18 @@ func (_mock *MockAdminNotifier) GetAllAdmins(ctx context.Context) ([]models.User
 	return r0, r1
 }
 
-// MockAdminNotifier_GetAllAdmins_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'GetAllAdmins'
-type MockAdminNotifier_GetAllAdmins_Call struct {
+// MockAdminNotifier_AdminTelegramIDs_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'AdminTelegramIDs'
+type MockAdminNotifier_AdminTelegramIDs_Call struct {
 	*mock.Call
 }
 
-// GetAllAdmins is a helper method to define mock.On call
+// AdminTelegramIDs is a helper method to define mock.On call
 //   - ctx context.Context
-func (_e *MockAdminNotifier_Expecter) GetAllAdmins(ctx any) *MockAdminNotifier_GetAllAdmins_Call {
-	return &MockAdminNotifier_GetAllAdmins_Call{Call: _e.mock.On("GetAllAdmins", ctx)}
+func (_e *MockAdminNotifier_Expecter) AdminTelegramIDs(ctx any) *MockAdminNotifier_AdminTelegramIDs_Call {
+	return &MockAdminNotifier_AdminTelegramIDs_Call{Call: _e.mock.On("AdminTelegramIDs", ctx)}
 }
 
-func (_c *MockAdminNotifier_GetAllAdmins_Call) Run(run func(ctx context.Context)) *MockAdminNotifier_GetAllAdmins_Call {
+func (_c *MockAdminNotifier_AdminTelegramIDs_Call) Run(run func(ctx context.Context)) *MockAdminNotifier_AdminTelegramIDs_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 context.Context
 		if args[0] != nil {
@@ -445,12 +445,12 @@ func (_c *MockAdminNotifier_GetAllAdmins_Call) Run(run func(ctx context.Context)
 	return _c
 }
 
-func (_c *MockAdminNotifier_GetAllAdmins_Call) Return(users []models.User, err error) *MockAdminNotifier_GetAllAdmins_Call {
-	_c.Call.Return(users, err)
+func (_c *MockAdminNotifier_AdminTelegramIDs_Call) Return(int64s []int64, err error) *MockAdminNotifier_AdminTelegramIDs_Call {
+	_c.Call.Return(int64s, err)
 	return _c
 }
 
-func (_c *MockAdminNotifier_GetAllAdmins_Call) RunAndReturn(run func(ctx context.Context) ([]models.User, error)) *MockAdminNotifier_GetAllAdmins_Call {
+func (_c *MockAdminNotifier_AdminTelegramIDs_Call) RunAndReturn(run func(ctx context.Context) ([]int64, error)) *MockAdminNotifier_AdminTelegramIDs_Call {
 	_c.Call.Return(run)
 	return _c
 }
@@ -628,8 +628,8 @@ func (_c *MockReportProvider_GetLinkedCrons_Call) RunAndReturn(run func(ctx cont
 }
 
 // LoadPaged provides a mock function for the type MockReportProvider
-func (_mock *MockReportProvider) LoadPaged(ctx context.Context, page int) ([]models.ReportForTgLK, int, error) {
-	ret := _mock.Called(ctx, page)
+func (_mock *MockReportProvider) LoadPaged(ctx context.Context, page int, includeHidden bool) ([]models.ReportForTgLK, int, error) {
+	ret := _mock.Called(ctx, page, includeHidden)
 
 	if len(ret) == 0 {
 		panic("no return value specified for LoadPaged")
@@ -638,23 +638,23 @@ func (_mock *MockReportProvider) LoadPaged(ctx context.Context, page int) ([]mod
 	var r0 []models.ReportForTgLK
 	var r1 int
 	var r2 error
-	if returnFunc, ok := ret.Get(0).(func(context.Context, int) ([]models.ReportForTgLK, int, error)); ok {
-		return returnFunc(ctx, page)
+	if returnFunc, ok := ret.Get(0).(func(context.Context, int, bool) ([]models.ReportForTgLK, int, error)); ok {
+		return returnFunc(ctx, page, includeHidden)
 	}
-	if returnFunc, ok := ret.Get(0).(func(context.Context, int) []models.ReportForTgLK); ok {
-		r0 = returnFunc(ctx, page)
+	if returnFunc, ok := ret.Get(0).(func(context.Context, int, bool) []models.ReportForTgLK); ok {
+		r0 = returnFunc(ctx, page, includeHidden)
 	} else {
 		if ret.Get(0) != nil {
 			r0 = ret.Get(0).([]models.ReportForTgLK)
 		}
 	}
-	if returnFunc, ok := ret.Get(1).(func(context.Context, int) int); ok {
-		r1 = returnFunc(ctx, page)
+	if returnFunc, ok := ret.Get(1).(func(context.Context, int, bool) int); ok {
+		r1 = returnFunc(ctx, page, includeHidden)
 	} else {
 		r1 = ret.Get(1).(int)
 	}
-	if returnFunc, ok := ret.Get(2).(func(context.Context, int) error); ok {
-		r2 = returnFunc(ctx, page)
+	if returnFunc, ok := ret.Get(2).(func(context.Context, int, bool) error); ok {
+		r2 = returnFunc(ctx, page, includeHidden)
 	} else {
 		r2 = ret.Error(2)
 	}
@@ -669,11 +669,12 @@ type MockReportProvider_LoadPaged_Call struct {
 // LoadPaged is a helper method to define mock.On call
 //   - ctx context.Context
 //   - page int
-func (_e *MockReportProvider_Expecter) LoadPaged(ctx any, page any) *MockReportProvider_LoadPaged_Call {
-	return &MockReportProvider_LoadPaged_Call{Call: _e.mock.On("LoadPaged", ctx, page)}
+//   - includeHidden bool
+func (_e *MockReportProvider_Expecter) LoadPaged(ctx any, page any, includeHidden any) *MockReportProvider_LoadPaged_Call {
+	return &MockReportProvider_LoadPaged_Call{Call: _e.mock.On("LoadPaged", ctx, page, includeHidden)}
 }
 
-func (_c *MockReportProvider_LoadPaged_Call) Run(run func(ctx context.Context, page int)) *MockReportProvider_LoadPaged_Call {
+func (_c *MockReportProvider_LoadPaged_Call) Run(run func(ctx context.Context, page int, includeHidden bool)) *MockReportProvider_LoadPaged_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 context.Context
 		if args[0] != nil {
@@ -683,9 +684,14 @@ func (_c *MockReportProvider_LoadPaged_Call) Run(run func(ctx context.Context, p
 		if args[1] != nil {
 			arg1 = args[1].(int)
 		}
+		var arg2 bool
+		if args[2] != nil {
+			arg2 = args[2].(bool)
+		}
 		run(
 			arg0,
 			arg1,
+			arg2,
 		)
 	})
 	return _c
@@ -696,412 +702,7 @@ func (_c *MockReportProvider_LoadPaged_Call) Return(reportForTgLKs []models.Repo
 	return _c
 }
 
-func (_c *MockReportProvider_LoadPaged_Call) RunAndReturn(run func(ctx context.Context, page int) ([]models.ReportForTgLK, int, error)) *MockReportProvider_LoadPaged_Call {
-	_c.Call.Return(run)
-	return _c
-}
-
-// NewMockUserProvider creates a new instance of MockUserProvider. It also registers a testing interface on the mock and a cleanup function to assert the mocks expectations.
-// The first argument is typically a *testing.T value.
-func NewMockUserProvider(t interface {
-	mock.TestingT
-	Cleanup(func())
-}) *MockUserProvider {
-	if helper, ok := t.(interface{ Helper() }); ok {
-		helper.Helper()
-	}
-
-	mock := &MockUserProvider{}
-	mock.Mock.Test(t)
-
-	t.Cleanup(func() {
-		if helper, ok := t.(interface{ Helper() }); ok {
-			helper.Helper()
-		}
-		mock.AssertExpectations(t)
-	})
-
-	return mock
-}
-
-// MockUserProvider is an autogenerated mock type for the UserProvider type
-type MockUserProvider struct {
-	mock.Mock
-}
-
-type MockUserProvider_Expecter struct {
-	mock *mock.Mock
-}
-
-func (_m *MockUserProvider) EXPECT() *MockUserProvider_Expecter {
-	return &MockUserProvider_Expecter{mock: &_m.Mock}
-}
-
-// Create provides a mock function for the type MockUserProvider
-func (_mock *MockUserProvider) Create(ctx context.Context, user *models.User) error {
-	ret := _mock.Called(ctx, user)
-
-	if len(ret) == 0 {
-		panic("no return value specified for Create")
-	}
-
-	var r0 error
-	if returnFunc, ok := ret.Get(0).(func(context.Context, *models.User) error); ok {
-		r0 = returnFunc(ctx, user)
-	} else {
-		r0 = ret.Error(0)
-	}
-	return r0
-}
-
-// MockUserProvider_Create_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'Create'
-type MockUserProvider_Create_Call struct {
-	*mock.Call
-}
-
-// Create is a helper method to define mock.On call
-//   - ctx context.Context
-//   - user *models.User
-func (_e *MockUserProvider_Expecter) Create(ctx any, user any) *MockUserProvider_Create_Call {
-	return &MockUserProvider_Create_Call{Call: _e.mock.On("Create", ctx, user)}
-}
-
-func (_c *MockUserProvider_Create_Call) Run(run func(ctx context.Context, user *models.User)) *MockUserProvider_Create_Call {
-	_c.Call.Run(func(args mock.Arguments) {
-		var arg0 context.Context
-		if args[0] != nil {
-			arg0 = args[0].(context.Context)
-		}
-		var arg1 *models.User
-		if args[1] != nil {
-			arg1 = args[1].(*models.User)
-		}
-		run(
-			arg0,
-			arg1,
-		)
-	})
-	return _c
-}
-
-func (_c *MockUserProvider_Create_Call) Return(err error) *MockUserProvider_Create_Call {
-	_c.Call.Return(err)
-	return _c
-}
-
-func (_c *MockUserProvider_Create_Call) RunAndReturn(run func(ctx context.Context, user *models.User) error) *MockUserProvider_Create_Call {
-	_c.Call.Return(run)
-	return _c
-}
-
-// Delete provides a mock function for the type MockUserProvider
-func (_mock *MockUserProvider) Delete(ctx context.Context, tgID int64) error {
-	ret := _mock.Called(ctx, tgID)
-
-	if len(ret) == 0 {
-		panic("no return value specified for Delete")
-	}
-
-	var r0 error
-	if returnFunc, ok := ret.Get(0).(func(context.Context, int64) error); ok {
-		r0 = returnFunc(ctx, tgID)
-	} else {
-		r0 = ret.Error(0)
-	}
-	return r0
-}
-
-// MockUserProvider_Delete_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'Delete'
-type MockUserProvider_Delete_Call struct {
-	*mock.Call
-}
-
-// Delete is a helper method to define mock.On call
-//   - ctx context.Context
-//   - tgID int64
-func (_e *MockUserProvider_Expecter) Delete(ctx any, tgID any) *MockUserProvider_Delete_Call {
-	return &MockUserProvider_Delete_Call{Call: _e.mock.On("Delete", ctx, tgID)}
-}
-
-func (_c *MockUserProvider_Delete_Call) Run(run func(ctx context.Context, tgID int64)) *MockUserProvider_Delete_Call {
-	_c.Call.Run(func(args mock.Arguments) {
-		var arg0 context.Context
-		if args[0] != nil {
-			arg0 = args[0].(context.Context)
-		}
-		var arg1 int64
-		if args[1] != nil {
-			arg1 = args[1].(int64)
-		}
-		run(
-			arg0,
-			arg1,
-		)
-	})
-	return _c
-}
-
-func (_c *MockUserProvider_Delete_Call) Return(err error) *MockUserProvider_Delete_Call {
-	_c.Call.Return(err)
-	return _c
-}
-
-func (_c *MockUserProvider_Delete_Call) RunAndReturn(run func(ctx context.Context, tgID int64) error) *MockUserProvider_Delete_Call {
-	_c.Call.Return(run)
-	return _c
-}
-
-// GetAll provides a mock function for the type MockUserProvider
-func (_mock *MockUserProvider) GetAll(ctx context.Context) ([]models.User, error) {
-	ret := _mock.Called(ctx)
-
-	if len(ret) == 0 {
-		panic("no return value specified for GetAll")
-	}
-
-	var r0 []models.User
-	var r1 error
-	if returnFunc, ok := ret.Get(0).(func(context.Context) ([]models.User, error)); ok {
-		return returnFunc(ctx)
-	}
-	if returnFunc, ok := ret.Get(0).(func(context.Context) []models.User); ok {
-		r0 = returnFunc(ctx)
-	} else {
-		if ret.Get(0) != nil {
-			r0 = ret.Get(0).([]models.User)
-		}
-	}
-	if returnFunc, ok := ret.Get(1).(func(context.Context) error); ok {
-		r1 = returnFunc(ctx)
-	} else {
-		r1 = ret.Error(1)
-	}
-	return r0, r1
-}
-
-// MockUserProvider_GetAll_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'GetAll'
-type MockUserProvider_GetAll_Call struct {
-	*mock.Call
-}
-
-// GetAll is a helper method to define mock.On call
-//   - ctx context.Context
-func (_e *MockUserProvider_Expecter) GetAll(ctx any) *MockUserProvider_GetAll_Call {
-	return &MockUserProvider_GetAll_Call{Call: _e.mock.On("GetAll", ctx)}
-}
-
-func (_c *MockUserProvider_GetAll_Call) Run(run func(ctx context.Context)) *MockUserProvider_GetAll_Call {
-	_c.Call.Run(func(args mock.Arguments) {
-		var arg0 context.Context
-		if args[0] != nil {
-			arg0 = args[0].(context.Context)
-		}
-		run(
-			arg0,
-		)
-	})
-	return _c
-}
-
-func (_c *MockUserProvider_GetAll_Call) Return(users []models.User, err error) *MockUserProvider_GetAll_Call {
-	_c.Call.Return(users, err)
-	return _c
-}
-
-func (_c *MockUserProvider_GetAll_Call) RunAndReturn(run func(ctx context.Context) ([]models.User, error)) *MockUserProvider_GetAll_Call {
-	_c.Call.Return(run)
-	return _c
-}
-
-// GetByTgID provides a mock function for the type MockUserProvider
-func (_mock *MockUserProvider) GetByTgID(ctx context.Context, id int64) (*models.User, error) {
-	ret := _mock.Called(ctx, id)
-
-	if len(ret) == 0 {
-		panic("no return value specified for GetByTgID")
-	}
-
-	var r0 *models.User
-	var r1 error
-	if returnFunc, ok := ret.Get(0).(func(context.Context, int64) (*models.User, error)); ok {
-		return returnFunc(ctx, id)
-	}
-	if returnFunc, ok := ret.Get(0).(func(context.Context, int64) *models.User); ok {
-		r0 = returnFunc(ctx, id)
-	} else {
-		if ret.Get(0) != nil {
-			r0 = ret.Get(0).(*models.User)
-		}
-	}
-	if returnFunc, ok := ret.Get(1).(func(context.Context, int64) error); ok {
-		r1 = returnFunc(ctx, id)
-	} else {
-		r1 = ret.Error(1)
-	}
-	return r0, r1
-}
-
-// MockUserProvider_GetByTgID_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'GetByTgID'
-type MockUserProvider_GetByTgID_Call struct {
-	*mock.Call
-}
-
-// GetByTgID is a helper method to define mock.On call
-//   - ctx context.Context
-//   - id int64
-func (_e *MockUserProvider_Expecter) GetByTgID(ctx any, id any) *MockUserProvider_GetByTgID_Call {
-	return &MockUserProvider_GetByTgID_Call{Call: _e.mock.On("GetByTgID", ctx, id)}
-}
-
-func (_c *MockUserProvider_GetByTgID_Call) Run(run func(ctx context.Context, id int64)) *MockUserProvider_GetByTgID_Call {
-	_c.Call.Run(func(args mock.Arguments) {
-		var arg0 context.Context
-		if args[0] != nil {
-			arg0 = args[0].(context.Context)
-		}
-		var arg1 int64
-		if args[1] != nil {
-			arg1 = args[1].(int64)
-		}
-		run(
-			arg0,
-			arg1,
-		)
-	})
-	return _c
-}
-
-func (_c *MockUserProvider_GetByTgID_Call) Return(user *models.User, err error) *MockUserProvider_GetByTgID_Call {
-	_c.Call.Return(user, err)
-	return _c
-}
-
-func (_c *MockUserProvider_GetByTgID_Call) RunAndReturn(run func(ctx context.Context, id int64) (*models.User, error)) *MockUserProvider_GetByTgID_Call {
-	_c.Call.Return(run)
-	return _c
-}
-
-// GetByUsername provides a mock function for the type MockUserProvider
-func (_mock *MockUserProvider) GetByUsername(ctx context.Context, username string) (*models.User, error) {
-	ret := _mock.Called(ctx, username)
-
-	if len(ret) == 0 {
-		panic("no return value specified for GetByUsername")
-	}
-
-	var r0 *models.User
-	var r1 error
-	if returnFunc, ok := ret.Get(0).(func(context.Context, string) (*models.User, error)); ok {
-		return returnFunc(ctx, username)
-	}
-	if returnFunc, ok := ret.Get(0).(func(context.Context, string) *models.User); ok {
-		r0 = returnFunc(ctx, username)
-	} else {
-		if ret.Get(0) != nil {
-			r0 = ret.Get(0).(*models.User)
-		}
-	}
-	if returnFunc, ok := ret.Get(1).(func(context.Context, string) error); ok {
-		r1 = returnFunc(ctx, username)
-	} else {
-		r1 = ret.Error(1)
-	}
-	return r0, r1
-}
-
-// MockUserProvider_GetByUsername_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'GetByUsername'
-type MockUserProvider_GetByUsername_Call struct {
-	*mock.Call
-}
-
-// GetByUsername is a helper method to define mock.On call
-//   - ctx context.Context
-//   - username string
-func (_e *MockUserProvider_Expecter) GetByUsername(ctx any, username any) *MockUserProvider_GetByUsername_Call {
-	return &MockUserProvider_GetByUsername_Call{Call: _e.mock.On("GetByUsername", ctx, username)}
-}
-
-func (_c *MockUserProvider_GetByUsername_Call) Run(run func(ctx context.Context, username string)) *MockUserProvider_GetByUsername_Call {
-	_c.Call.Run(func(args mock.Arguments) {
-		var arg0 context.Context
-		if args[0] != nil {
-			arg0 = args[0].(context.Context)
-		}
-		var arg1 string
-		if args[1] != nil {
-			arg1 = args[1].(string)
-		}
-		run(
-			arg0,
-			arg1,
-		)
-	})
-	return _c
-}
-
-func (_c *MockUserProvider_GetByUsername_Call) Return(user *models.User, err error) *MockUserProvider_GetByUsername_Call {
-	_c.Call.Return(user, err)
-	return _c
-}
-
-func (_c *MockUserProvider_GetByUsername_Call) RunAndReturn(run func(ctx context.Context, username string) (*models.User, error)) *MockUserProvider_GetByUsername_Call {
-	_c.Call.Return(run)
-	return _c
-}
-
-// Update provides a mock function for the type MockUserProvider
-func (_mock *MockUserProvider) Update(ctx context.Context, user *models.User) error {
-	ret := _mock.Called(ctx, user)
-
-	if len(ret) == 0 {
-		panic("no return value specified for Update")
-	}
-
-	var r0 error
-	if returnFunc, ok := ret.Get(0).(func(context.Context, *models.User) error); ok {
-		r0 = returnFunc(ctx, user)
-	} else {
-		r0 = ret.Error(0)
-	}
-	return r0
-}
-
-// MockUserProvider_Update_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'Update'
-type MockUserProvider_Update_Call struct {
-	*mock.Call
-}
-
-// Update is a helper method to define mock.On call
-//   - ctx context.Context
-//   - user *models.User
-func (_e *MockUserProvider_Expecter) Update(ctx any, user any) *MockUserProvider_Update_Call {
-	return &MockUserProvider_Update_Call{Call: _e.mock.On("Update", ctx, user)}
-}
-
-func (_c *MockUserProvider_Update_Call) Run(run func(ctx context.Context, user *models.User)) *MockUserProvider_Update_Call {
-	_c.Call.Run(func(args mock.Arguments) {
-		var arg0 context.Context
-		if args[0] != nil {
-			arg0 = args[0].(context.Context)
-		}
-		var arg1 *models.User
-		if args[1] != nil {
-			arg1 = args[1].(*models.User)
-		}
-		run(
-			arg0,
-			arg1,
-		)
-	})
-	return _c
-}
-
-func (_c *MockUserProvider_Update_Call) Return(err error) *MockUserProvider_Update_Call {
-	_c.Call.Return(err)
-	return _c
-}
-
-func (_c *MockUserProvider_Update_Call) RunAndReturn(run func(ctx context.Context, user *models.User) error) *MockUserProvider_Update_Call {
+func (_c *MockReportProvider_LoadPaged_Call) RunAndReturn(run func(ctx context.Context, page int, includeHidden bool) ([]models.ReportForTgLK, int, error)) *MockReportProvider_LoadPaged_Call {
 	_c.Call.Return(run)
 	return _c
 }

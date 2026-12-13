@@ -12,11 +12,12 @@ import (
 )
 
 const countReportsForLK = `-- name: CountReportsForLK :one
-select count(*) from reports where access_from_lk = true
+select count(*) from reports
+where access_from_lk or $1::boolean
 `
 
-func (q *Queries) CountReportsForLK(ctx context.Context) (int64, error) {
-	row := q.db.QueryRow(ctx, countReportsForLK)
+func (q *Queries) CountReportsForLK(ctx context.Context, includeHidden bool) (int64, error) {
+	row := q.db.QueryRow(ctx, countReportsForLK, includeHidden)
 	var count int64
 	err := row.Scan(&count)
 	return count, err
@@ -891,12 +892,15 @@ func (q *Queries) ListReportRows(ctx context.Context) ([]ListReportRowsRow, erro
 }
 
 const listReportsForLK = `-- name: ListReportsForLK :many
-select id, name, title from reports where access_from_lk = true order by id limit $1 offset $2
+select id, name, title from reports
+where access_from_lk or $1::boolean
+order by id limit $3 offset $2
 `
 
 type ListReportsForLKParams struct {
-	Limit  int32
-	Offset int32
+	IncludeHidden bool
+	Offset        int32
+	Limit         int32
 }
 
 type ListReportsForLKRow struct {
@@ -906,7 +910,7 @@ type ListReportsForLKRow struct {
 }
 
 func (q *Queries) ListReportsForLK(ctx context.Context, arg ListReportsForLKParams) ([]ListReportsForLKRow, error) {
-	rows, err := q.db.Query(ctx, listReportsForLK, arg.Limit, arg.Offset)
+	rows, err := q.db.Query(ctx, listReportsForLK, arg.IncludeHidden, arg.Offset, arg.Limit)
 	if err != nil {
 		return nil, err
 	}

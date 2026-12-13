@@ -49,3 +49,13 @@ where id = $1 and telegram_id is not null;
 
 -- name: DeleteTelegramLinkCodes :execrows
 delete from telegram_link_codes where account_id = $1;
+
+-- name: GetAccountByTelegramID :one
+select id, login, source, role, permissions, disabled, ad_denied, ad_checked_at, must_change_password
+from accounts where telegram_id = sqlc.arg('telegram_id')::bigint;
+
+-- name: ListAdminTelegramIDs :many
+select coalesce(telegram_id, 0)::bigint as telegram_id
+from accounts
+where role = 'admin' and telegram_id is not null and not disabled and not ad_denied
+    and (source = 'local' or ad_checked_at >= sqlc.arg('ldap_cutoff')::timestamptz);

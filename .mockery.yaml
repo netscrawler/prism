@@ -32,7 +32,6 @@ packages:
     interfaces:
       ReportProvider:
       ChatProvider:
-      UserProvider:
       AdminNotifier:
   support_bot/internal/sheduler:
     config:

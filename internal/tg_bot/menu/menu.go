@@ -6,12 +6,6 @@ import (
 )
 
 var (
-	// ManageUsers открывает меню управления пользователями.
-	ManageUsers = telego.InlineKeyboardButton{
-		Text:         "👥 Управление пользователями",
-		CallbackData: "manage_users",
-	}
-
 	// ManageChats открывает меню управления чатами.
 	ManageChats = telego.InlineKeyboardButton{
 		Text:         "💬 Управление чатами",
@@ -34,24 +28,6 @@ var (
 	StopCron = telego.InlineKeyboardButton{
 		Text:         "⏹ Остановить рассылки",
 		CallbackData: "stop_cron",
-	}
-
-	// ListUser открывает список пользователей.
-	ListUser = telego.InlineKeyboardButton{
-		Text:         "📋 Список пользователей",
-		CallbackData: "list_user",
-	}
-
-	// AddUser открывает действие добавления пользователя.
-	AddUser = telego.InlineKeyboardButton{
-		Text:         "➕ Добавить пользователя",
-		CallbackData: "add_user",
-	}
-
-	// RemoveUser открывает действие удаления пользователя.
-	RemoveUser = telego.InlineKeyboardButton{
-		Text:         "➖ Удалить пользователя",
-		CallbackData: "remove_user",
 	}
 
 	// ListChats открывает список зарегистрированных чатов.
@@ -103,8 +79,6 @@ var (
 	AddChat = "/add"
 	// AddActiveChat задаёт команду подписки текущего чата на отчёты.
 	AddActiveChat = "/sub"
-	// RegisterCommand задаёт команду регистрации пользователя.
-	RegisterCommand = "/register"
 )
 
 // MsgHelloReport приглашает пользователя выбрать отчёт для запуска.

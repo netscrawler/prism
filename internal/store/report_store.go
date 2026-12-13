@@ -241,12 +241,13 @@ func (s *ReportStore) ExpirePublicLink(
 func (s *ReportStore) LoadPaged(
 	ctx context.Context,
 	page int,
+	includeHidden bool,
 ) ([]models.ReportForTgLK, int, error) {
 	if page <= 0 {
 		page = 1
 	}
 
-	total, err := s.q.CountReportsForLK(ctx)
+	total, err := s.q.CountReportsForLK(ctx, includeHidden)
 	if err != nil {
 		return nil, 0, fmt.Errorf("count reports: %w", err)
 	}
@@ -259,7 +260,11 @@ func (s *ReportStore) LoadPaged(
 
 	rows, err := s.q.ListReportsForLK(
 		ctx,
-		sqlcgen.ListReportsForLKParams{Limit: ReportsPageSize, Offset: offset},
+		sqlcgen.ListReportsForLKParams{
+			IncludeHidden: includeHidden,
+			Limit:         ReportsPageSize,
+			Offset:        offset,
+		},
 	)
 	if err != nil {
 		return nil, 0, fmt.Errorf("list reports for lk: %w", err)

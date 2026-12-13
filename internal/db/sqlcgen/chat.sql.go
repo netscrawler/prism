@@ -38,13 +38,16 @@ func (q *Queries) CreateChat(ctx context.Context, arg CreateChatParams) (int32, 
 	return id, err
 }
 
-const deleteChat = `-- name: DeleteChat :exec
-delete from chats where chat_id = $1
+const deleteChat = `-- name: DeleteChat :execrows
+delete from chats where id = $1
 `
 
-func (q *Queries) DeleteChat(ctx context.Context, chatID int64) error {
-	_, err := q.db.Exec(ctx, deleteChat, chatID)
-	return err
+func (q *Queries) DeleteChat(ctx context.Context, id int32) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteChat, id)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const findChatIDByChatID = `-- name: FindChatIDByChatID :one
@@ -62,15 +65,14 @@ func (q *Queries) FindChatIDByChatID(ctx context.Context, chatID int64) (int32, 
 	return id, err
 }
 
-const getChatByTitle = `-- name: GetChatByTitle :one
+const getChatByID = `-- name: GetChatByID :one
 select id, chat_id, title, type, description, is_active, ch_type
 from chats
-where title = $1
-limit 1
+where id = $1
 `
 
-func (q *Queries) GetChatByTitle(ctx context.Context, title *string) (Chat, error) {
-	row := q.db.QueryRow(ctx, getChatByTitle, title)
+func (q *Queries) GetChatByID(ctx context.Context, id int32) (Chat, error) {
+	row := q.db.QueryRow(ctx, getChatByID, id)
 	var i Chat
 	err := row.Scan(
 		&i.ID,

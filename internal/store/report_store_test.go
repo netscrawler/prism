@@ -406,7 +406,8 @@ func TestReportStore_LoadPaged_ClampsPage(t *testing.T) {
 			}
 			defer pool.Close()
 
-			pool.ExpectQuery("select count\\(\\*\\) from reports where access_from_lk = true").
+			pool.ExpectQuery("select count\\(\\*\\) from reports where access_from_lk or \\$1::boolean").
+				WithArgs(false).
 				WillReturnRows(pgxmock.NewRows([]string{"count"}).AddRow(tt.total))
 
 			rows := pgxmock.NewRows([]string{"id", "name", "title"})
@@ -414,13 +415,17 @@ func TestReportStore_LoadPaged_ClampsPage(t *testing.T) {
 				rows.AddRow(int32(i+1), name, "Title "+name)
 			}
 
-			pool.ExpectQuery("select id, name, title from reports where access_from_lk = true").
-				WithArgs(int32(5), tt.wantOffset).
+			pool.ExpectQuery("select id, name, title from reports where access_from_lk or \\$1::boolean").
+				WithArgs(false, tt.wantOffset, int32(5)).
 				WillReturnRows(rows)
 
 			s := NewReportStoreForTest(sqlcgen.New(pool))
 
-			reports, total, err := s.LoadPaged(context.Background(), tt.page)
+			reports, total, err := s.LoadPaged(
+				context.Background(),
+				tt.page,
+				false,
+			)
 			if err != nil {
 				t.Fatalf("LoadPaged() error = %v", err)
 			}

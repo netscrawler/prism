@@ -7,9 +7,11 @@ import (
 	"testing"
 
 	"support_bot/internal/db/sqlcgen"
+	"support_bot/internal/models"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/pashagolub/pgxmock/v4"
+	"github.com/stretchr/testify/require"
 )
 
 // NewChatStoreForTest строит ChatStore поверх уже созданного *sqlcgen.Queries
@@ -19,9 +21,9 @@ func NewChatStoreForTest(q *sqlcgen.Queries) *ChatStore {
 	return &ChatStore{q: q, log: slog.Default()}
 }
 
-// TestChatStore_GetByTitle_ReturnsPopulatedChat проверяет, что
-// [ChatStore.GetByTitle] возвращает заполненную модель чата.
-func TestChatStore_GetByTitle_ReturnsPopulatedChat(t *testing.T) {
+// TestChatStore_GetByID_ReturnsPopulatedChat проверяет, что
+// [ChatStore.GetByID] возвращает заполненную модель чата.
+func TestChatStore_GetByID_ReturnsPopulatedChat(t *testing.T) {
 	pool, err := pgxmock.NewPool()
 	if err != nil {
 		t.Fatalf("pgxmock.NewPool() error = %v", err)
@@ -32,7 +34,7 @@ func TestChatStore_GetByTitle_ReturnsPopulatedChat(t *testing.T) {
 	description := "some description"
 
 	pool.ExpectQuery("select id, chat_id, title, type, description, is_active, ch_type").
-		WithArgs(&title).
+		WithArgs(int32(1)).
 		WillReturnRows(pgxmock.NewRows(
 			[]string{
 				"id",
@@ -49,20 +51,20 @@ func TestChatStore_GetByTitle_ReturnsPopulatedChat(t *testing.T) {
 
 	s := NewChatStoreForTest(sqlcgen.New(pool))
 
-	chat, err := s.GetByTitle(context.Background(), title)
+	chat, err := s.GetByID(context.Background(), 1)
 	if err != nil {
-		t.Fatalf("GetByTitle() error = %v", err)
+		t.Fatalf("GetByID() error = %v", err)
 	}
 
 	if chat == nil {
 		t.Fatal(
-			"GetByTitle() returned nil chat, want a populated *models.TgChatDTO",
+			"GetByID() returned nil chat, want a populated *models.TgChatDTO",
 		)
 	}
 
 	if chat.ChatID != 555 || chat.Title != title || chat.Type != "group" {
 		t.Errorf(
-			"GetByTitle() = %+v, want ChatID=555 Title=%q Type=group",
+			"GetByID() = %+v, want ChatID=555 Title=%q Type=group",
 			chat,
 			title,
 		)
@@ -207,4 +209,27 @@ func TestChatStore_GetAll_FiltersInactiveChats(t *testing.T) {
 	if err := pool.ExpectationsWereMet(); err != nil {
 		t.Fatalf("unmet expectations: %v", err)
 	}
+}
+
+func TestChatStoreDeleteUsesRecordID(t *testing.T) {
+	pool, err := pgxmock.NewPool()
+	require.NoError(t, err)
+	t.Cleanup(pool.Close)
+
+	const (
+		id    int32 = 19
+		query       = "delete from chats where id = \\$1"
+	)
+
+	pool.ExpectExec(query).
+		WithArgs(id).
+		WillReturnResult(pgxmock.NewResult("DELETE", 1))
+	pool.ExpectExec(query).
+		WithArgs(id).
+		WillReturnResult(pgxmock.NewResult("DELETE", 0))
+
+	store := NewChatStoreForTest(sqlcgen.New(pool))
+	require.NoError(t, store.Delete(t.Context(), id))
+	require.ErrorIs(t, store.Delete(t.Context(), id), models.ErrNotFound)
+	require.NoError(t, pool.ExpectationsWereMet())
 }

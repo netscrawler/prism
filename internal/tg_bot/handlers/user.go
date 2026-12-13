@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"strconv"
@@ -10,6 +11,7 @@ import (
 
 	"support_bot/internal/models"
 	"support_bot/internal/tg_bot/menu"
+	"support_bot/internal/tg_bot/middlewares"
 	"support_bot/internal/tg_bot/service"
 
 	"github.com/mymmrac/telego"
@@ -21,33 +23,18 @@ import (
 type UserHandler struct {
 	// bot отправляет сообщения через Telegram Bot API.
 	bot *telego.Bot
-	// chatService предоставляет операции с чатами.
-	chatService *service.Chat
-	// userService предоставляет операции с пользователями.
-	userService *service.User
 	// report предоставляет операции с отчётами.
 	report *service.Report
-	// state хранит состояние текущих диалогов.
-	state *State
-
-	// log записывает события и ошибки Telegram-сервиса.
-	log *slog.Logger
 }
 
 // NewUserHandler создаёт обработчик пользовательских команд с нужными сервисами.
 func NewUserHandler(
 	bot *telego.Bot,
-	chatService *service.Chat,
-	userService *service.User,
 	reportService *service.Report,
-	state *State,
 ) UserHandler {
 	return UserHandler{
-		bot:         bot,
-		chatService: chatService,
-		userService: userService,
-		report:      reportService,
-		state:       state,
+		bot:    bot,
+		report: reportService,
 	}
 }
 
@@ -91,7 +78,7 @@ func (u *UserHandler) Help(ctx *th.Context, message telego.Message) error {
 		Text:   helpMsg,
 	})
 	if err != nil {
-		u.log.Error("Error", slog.Any("error", err))
+		slog.ErrorContext(ctx, "send telegram help", slog.Any("error", err))
 
 		return err
 	}
@@ -142,7 +129,7 @@ func (u *UserHandler) LoadReportsPage(
 		return err
 	}
 
-	tctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	tctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
 
 	rpl, err := u.report.LoadReportByPage(tctx, page)
@@ -188,17 +175,17 @@ func (u *UserHandler) GenerateSelectedReport(
 		})
 	}
 
-	err = u.bot.AnswerCallbackQuery(ctx, &telego.AnswerCallbackQueryParams{
-		CallbackQueryID: query.ID,
-	})
-	if err != nil {
-		return err
-	}
-
-	tctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	tctx, cancel := context.WithTimeout(
+		context.WithoutCancel(ctx),
+		15*time.Second,
+	)
 	defer cancel()
 
 	uses, err := u.report.UsesPeriod(tctx, rep.ReportName)
+	if errors.Is(err, models.ErrNotFound) {
+		return middlewares.DenyCallback(ctx, query)
+	}
+
 	if err != nil {
 		return editOrSend(
 			ctx,
@@ -206,6 +193,13 @@ func (u *UserHandler) GenerateSelectedReport(
 			"Не удалось запустить отчёт. Повторите попытку позже.",
 			nil,
 		)
+	}
+
+	err = u.bot.AnswerCallbackQuery(ctx, &telego.AnswerCallbackQueryParams{
+		CallbackQueryID: query.ID,
+	})
+	if err != nil {
+		return err
 	}
 
 	period, mark := periodStep(
@@ -227,19 +221,18 @@ func (u *UserHandler) GenerateSelectedReport(
 		ChType:   models.ChatTypeTg,
 	}
 
-	if err := u.report.GenerateReportByName(
-		tctx,
-		rep.ReportName,
-		chat,
-		period,
-	); err != nil {
-		_, err = u.bot.EditMessageText(ctx, &telego.EditMessageTextParams{
-			ChatID:    telego.ChatID{ID: query.Message.GetChat().ID},
-			MessageID: query.Message.Message().MessageID,
-			Text:      "Не удалось запустить отчёт. Повторите попытку позже.",
-		})
+	err = u.report.GenerateReportByName(tctx, rep.ReportName, chat, period)
+	if errors.Is(err, models.ErrNotFound) {
+		return editOrSend(ctx, query, middlewares.StaleCallback, nil)
+	}
 
-		return err
+	if err != nil {
+		return editOrSend(
+			ctx,
+			query,
+			"Не удалось запустить отчёт. Повторите попытку позже.",
+			nil,
+		)
 	}
 
 	return editOrSend(
@@ -262,7 +255,7 @@ func (u *UserHandler) LoadReports(
 		return err
 	}
 
-	tctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	tctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
 
 	rpl, err := u.report.LoadReportsWithPagination(tctx)

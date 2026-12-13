@@ -6,21 +6,33 @@ import (
 	"testing"
 	"time"
 
+	"support_bot/internal/auth"
 	eventcreator "support_bot/internal/event_creator"
 	"support_bot/internal/models"
 	service_mock "support_bot/internal/tg_bot/service/mock"
+
+	"github.com/stretchr/testify/require"
 )
 
 // TestGenerateReportPeriod проверяет передачу периода в событие разовой генерации отчёта.
 func TestGenerateReportPeriod(t *testing.T) {
 	outSp := make(chan models.SpecialEventForLK, 2)
+	ctx := auth.WithPrincipal(
+		t.Context(),
+		auth.Principal{Role: auth.RoleViewer},
+	)
+	repo := service_mock.NewMockReportProvider(t)
+	repo.EXPECT().
+		GetByName(ctx, "r").
+		Return(&models.Report{AccessFromLK: true}, nil)
+
 	svc := &Report{
+		repo:     repo,
 		EventAPI: eventcreator.NewEventAPI(nil, outSp),
 		log:      slog.Default(),
 	}
 	chat := &models.Chat{ChatID: 1}
 
-	ctx := context.Background()
 	y := models.PeriodYesterday
 
 	if err := svc.GenerateReportByName(ctx, "r", chat, y); err != nil {
@@ -55,7 +67,12 @@ func TestGenerateReportPeriod(t *testing.T) {
 // TestUsesPeriod проверяет определение необходимости выбора периода для отчёта.
 func TestUsesPeriod(t *testing.T) {
 	repo := service_mock.NewMockReportProvider(t)
-	repo.EXPECT().GetByName(context.Background(), "r").Return(&models.Report{
+	ctx := auth.WithPrincipal(
+		t.Context(),
+		auth.Principal{Role: auth.RoleViewer},
+	)
+	repo.EXPECT().GetByName(ctx, "r").Return(&models.Report{
+		AccessFromLK: true,
 		Queries: []models.Card{
 			{RawParams: []byte(`{"from":"{{period_from}}"}`)},
 		},
@@ -63,8 +80,68 @@ func TestUsesPeriod(t *testing.T) {
 
 	svc := &Report{repo: repo}
 
-	got, err := svc.UsesPeriod(context.Background(), "r")
+	got, err := svc.UsesPeriod(ctx, "r")
 	if err != nil || !got {
 		t.Fatalf("got=%v err=%v", got, err)
 	}
+}
+
+func TestViewerCannotRunReportThatBecameHidden(t *testing.T) {
+	ctx := auth.WithPrincipal(
+		t.Context(),
+		auth.Principal{Role: auth.RoleViewer},
+	)
+	repo := service_mock.NewMockReportProvider(t)
+	repo.EXPECT().
+		GetByName(ctx, "r").
+		Return(&models.Report{AccessFromLK: true}, nil).
+		Once()
+	repo.EXPECT().
+		GetByName(ctx, "r").
+		Return(&models.Report{AccessFromLK: false}, nil).
+		Once()
+
+	// EventAPI оставлен nil: при ошибке видимости событие недопустимо.
+	svc := &Report{repo: repo}
+	_, err := svc.UsesPeriod(ctx, "r")
+	require.NoError(t, err)
+	require.ErrorIs(
+		t,
+		svc.GenerateReportByName(ctx, "r", &models.Chat{}, ""),
+		models.ErrNotFound,
+	)
+}
+
+func TestReportListByAccountRole(t *testing.T) {
+	for _, role := range []string{auth.RoleViewer, auth.RoleEditor, auth.RoleAdmin} {
+		t.Run(role, func(t *testing.T) {
+			ctx := auth.WithPrincipal(t.Context(), auth.Principal{Role: role})
+			repo := service_mock.NewMockReportProvider(t)
+			repo.EXPECT().LoadPaged(ctx, 1, role != auth.RoleViewer).
+				Return([]models.ReportForTgLK{{Name: "r"}}, 1, nil)
+
+			svc := &Report{repo: repo}
+			_, err := svc.LoadReportsWithPagination(ctx)
+			require.NoError(t, err)
+		})
+	}
+}
+
+func TestCronSwitchRejectsRevokedDeliveryPermission(t *testing.T) {
+	ctx := auth.WithPrincipal(t.Context(), deliveryActor)
+	svc := &Report{
+		lookup: func(_ context.Context, id int64) (auth.Principal, error) {
+			require.Equal(t, testTGID, id)
+
+			return auth.Principal{
+				AccountID: deliveryActor.AccountID,
+				Role:      auth.RoleEditor,
+			}, nil
+		},
+	}
+	require.ErrorIs(
+		t,
+		svc.SetCronRunning(ctx, testTGID, true),
+		auth.ErrInvalidCredentials,
+	)
 }

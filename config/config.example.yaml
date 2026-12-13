@@ -141,9 +141,6 @@ telegram:
     # Телеграмм токен бота полученый от @BotFather
     # Обязателен для запуска бота.
     telegram_token: telegram_bot_token
-    # CleanUpTime — интервал очистки временных данных бота
-    # (кэш, состояния диалогов, временные сообщения и т.п.).
-    clean_up_time: 10m0s
     # BotPoll — интервал long-polling запросов к Telegram API.
     bot_poll: 30s
     proxy: ""

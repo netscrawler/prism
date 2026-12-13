@@ -13,7 +13,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-// ChatStore хранит Telegram-чаты и ищет их по идентификатору или названию.
+// ChatStore хранит Telegram-чаты и ищет их по идентификатору.
 type ChatStore struct {
 	// q выполняет типизированные запросы к PostgreSQL.
 	q *sqlcgen.Queries
@@ -61,12 +61,12 @@ func (s *ChatStore) Exists(ctx context.Context, chatID int64) (bool, error) {
 	return true, nil
 }
 
-// GetByTitle возвращает чат с указанным названием или ошибку отсутствия записи.
-func (s *ChatStore) GetByTitle(
+// GetByID возвращает чат по идентификатору записи.
+func (s *ChatStore) GetByID(
 	ctx context.Context,
-	title string,
+	id int32,
 ) (*models.TgChatDTO, error) {
-	row, err := s.q.GetChatByTitle(ctx, &title)
+	row, err := s.q.GetChatByID(ctx, id)
 	if err != nil {
 		return nil, translateNoRows(err)
 	}
@@ -107,10 +107,15 @@ func (s *ChatStore) GetAll(ctx context.Context) ([]models.TgChatDTO, error) {
 	return chats, nil
 }
 
-// Delete удаляет чат по его Telegram-идентификатору.
-func (s *ChatStore) Delete(ctx context.Context, chatID int64) error {
-	if err := s.q.DeleteChat(ctx, chatID); err != nil {
+// Delete удаляет чат по идентификатору записи.
+func (s *ChatStore) Delete(ctx context.Context, id int32) error {
+	n, err := s.q.DeleteChat(ctx, id)
+	if err != nil {
 		return fmt.Errorf("delete chat: %w", err)
+	}
+
+	if n == 0 {
+		return models.ErrNotFound
 	}
 
 	return nil
