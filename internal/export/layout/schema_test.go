@@ -238,3 +238,62 @@ func schemaFields(schema Schema) map[string]Schema {
 
 	return merged
 }
+
+func TestValueFormatSchema(t *testing.T) {
+	schema := compileFixtureSchema(t)
+	for _, tt := range []struct {
+		options string
+		invalid string
+	}{
+		{options: `"scale":0.001`},
+		{options: `"scale":0.000001`},
+		{options: `"scale":1`},
+		{options: `"scale":0.5`, invalid: "/scale"},
+		{options: `"scale":100`, invalid: "/scale"},
+		{options: `"format":"percent","scale":100`},
+		{options: `"format":"number","scale":100`, invalid: "/scale"},
+		{options: `"format":"date","date_style":"long"`},
+		{options: `"date_style":"iso"`, invalid: "/date_style"},
+		{options: `"decimals":1000000000`, invalid: "/decimals"},
+	} {
+		t.Run(tt.options, func(t *testing.T) {
+			for _, block := range []string{
+				`{"id":"metric","type":"metric","w":12,"table":"t","field":"f",` +
+					tt.options + "}",
+				`{"id":"table","type":"table","w":12,"table":"t","columns":[{"field":"f",` +
+					tt.options + "}]}",
+			} {
+				data := `{"title":"Test","formats":["html"],"layout":{` +
+					`"page":{"orientation":"portrait"},"rows":[{"blocks":[` + block + `]}]}}`
+				doc, err := jsonschema.UnmarshalJSON(strings.NewReader(data))
+				require.NoError(t, err)
+
+				err = schema.Validate(doc)
+				if tt.invalid == "" {
+					require.NoError(t, err)
+				} else {
+					require.ErrorContains(t, err, tt.invalid)
+				}
+			}
+		})
+	}
+}
+
+func TestValueFormatCodeLength(t *testing.T) {
+	data := `{"title":"Test","formats":["html"],"layout":{` +
+		`"page":{"orientation":"portrait"},"rows":[{"blocks":[` +
+		`{"id":"metric","type":"metric","w":6,"table":"t","field":"f",` +
+		`"format":"number","decimals":130,"suffix":"` + strings.Repeat("ё", 120) + `"},` +
+		`{"id":"table","type":"table","w":6,"table":"t","columns":[` +
+		`{"field":"f","prefix":"` + strings.Repeat("x", 240) + `"}]}]}]}}`
+	require.ErrorContains(
+		t,
+		ValidateJSON([]byte(data)),
+		"/layout/rows/0/blocks/0/format",
+	)
+	require.ErrorContains(
+		t,
+		ValidateJSON([]byte(data)),
+		"/layout/rows/0/blocks/1/columns/0/format",
+	)
+}

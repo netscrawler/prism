@@ -1,5 +1,7 @@
 package layout
 
+import "support_bot/internal/export/format"
+
 // BlockType определяет вид блока.
 type BlockType string
 
@@ -41,7 +43,7 @@ type TableOptions struct {
 
 // Column описывает представление значения колонки в таблице.
 type Column struct {
-	FormatOptions
+	format.Spec
 
 	Field string   `json:"field"`
 	Title string   `json:"title,omitempty"`
@@ -123,7 +125,7 @@ type Threshold struct {
 
 // MetricOptions описывает значение, сравнение и мини-график метрики.
 type MetricOptions struct {
-	FormatOptions
+	format.Spec
 
 	Field   string `json:"field,omitempty"`
 	Compare string `json:"compare,omitempty"`
@@ -136,18 +138,6 @@ type Spark struct {
 	Table string `json:"table"`
 	X     string `json:"x"`
 	Y     string `json:"y"`
-}
-
-// FormatOptions задаёт формат значения и параметры его отображения.
-type FormatOptions struct {
-	Format    string   `json:"format,omitempty"`
-	Decimals  *int     `json:"decimals,omitempty"`
-	Prefix    string   `json:"prefix,omitempty"`
-	Suffix    string   `json:"suffix,omitempty"`
-	Scale     *float64 `json:"scale,omitempty"`
-	Currency  string   `json:"currency,omitempty"`
-	DateStyle string   `json:"date_style,omitempty"`
-	NullText  *string  `json:"null_text,omitempty"`
 }
 
 // OnClick задаёт действие при выборе строки таблицы или точки графика.

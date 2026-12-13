@@ -8,6 +8,8 @@ import (
 	"slices"
 	"sync"
 
+	"support_bot/internal/export/format"
+
 	"github.com/santhosh-tekuri/jsonschema/v6"
 	"github.com/santhosh-tekuri/jsonschema/v6/kind"
 )
@@ -19,7 +21,7 @@ const (
 	layoutRowsPath  = "/layout/rows"
 )
 
-// ValidateJSON проверяет схему свойств узла, чтение модели и ширину строк.
+// ValidateJSON проверяет схему свойств узла, ширину строк и коды форматов.
 func ValidateJSON(data []byte) error {
 	_, err := decodeReport(data)
 
@@ -53,7 +55,7 @@ func decodeReport(data []byte) (Report, error) {
 		return Report{}, fmt.Errorf("decode snk.report model: %w", err)
 	}
 
-	return report, validateWidths(report.Layout)
+	return report, validateStructure(report.Layout)
 }
 
 func compileReportSchema() (*jsonschema.Schema, error) {
@@ -104,7 +106,7 @@ func locateAdditionalFields(validation *jsonschema.ValidationError) {
 	}
 }
 
-func validateWidths(layout Layout) error {
+func validateStructure(layout Layout) error {
 	issues := validateRows(nil, layout.Rows, layoutRowsPath)
 
 	for i, tab := range layout.Tabs {
@@ -118,8 +120,22 @@ func validateRows(issues []error, rows []Row, path string) []error {
 	for i, row := range rows {
 		total := 0
 
-		for _, block := range row.Blocks {
+		for j, block := range row.Blocks {
 			total += block.Width
+
+			blockPath := fmt.Sprintf("%s/%d/blocks/%d", path, i, j)
+
+			if block.Type == BlockTypeMetric {
+				issues = validateFormat(issues, block.Spec, blockPath)
+			}
+
+			for k, column := range block.Columns {
+				issues = validateFormat(
+					issues,
+					column.Spec,
+					fmt.Sprintf("%s/columns/%d", blockPath, k),
+				)
+			}
 		}
 
 		if total > GridWidth {
@@ -130,6 +146,33 @@ func validateRows(issues []error, rows []Row, path string) []error {
 					"Суммарная ширина блоков превышает %d.",
 					GridWidth,
 				),
+			})
+		}
+	}
+
+	return issues
+}
+
+func validateFormat(issues []error, spec format.Spec, path string) []error {
+	if spec == (format.Spec{}) {
+		return issues
+	}
+
+	kinds := []string{spec.Kind}
+	if spec.Kind == "" {
+		kinds = []string{
+			format.Number, format.Integer, format.Date, format.DateTime,
+			format.Duration, format.Text,
+		}
+	}
+
+	for _, kind := range kinds {
+		spec.Kind = kind
+		if format.ExcelNumFmt(spec) == "" {
+			return append(issues, FieldError{
+				Path:    path + "/format",
+				Code:    schemaErrorCode,
+				Message: "Код формата слишком длинный для Excel.",
 			})
 		}
 	}

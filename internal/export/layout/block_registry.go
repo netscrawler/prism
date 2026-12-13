@@ -1,6 +1,10 @@
 package layout
 
-import "maps"
+import (
+	"maps"
+
+	"support_bot/internal/export/format"
+)
 
 const (
 	tableField = "table"
@@ -81,29 +85,64 @@ func metricSchema() Schema {
 		"spark":    schemaRef("spark"),
 	})
 
-	return blockSchema(BlockTypeMetric, properties, tableField, "field")
+	return withFormatScale(
+		blockSchema(BlockTypeMetric, properties, tableField, "field"),
+	)
 }
+
+const (
+	formatField = "format"
+	scaleField  = "scale"
+)
 
 func formatProperties() map[string]Schema {
 	return map[string]Schema{
-		"format": stringEnum(
-			schemaNumber,
-			schemaInteger,
-			"percent",
-			"money",
-			"date",
-			"datetime",
-			"duration",
-			"text",
+		formatField: stringEnum(
+			format.Number,
+			format.Integer,
+			format.Percent,
+			format.Money,
+			format.Date,
+			format.DateTime,
+			format.Duration,
+			format.Text,
 		),
-		"decimals":   {schemaType: schemaInteger, schemaMinimum: 0},
-		"prefix":     {schemaType: schemaString},
-		"suffix":     {schemaType: schemaString},
-		"scale":      {schemaType: schemaNumber},
-		"currency":   stringEnum("RUB", "USD", "EUR"),
-		"date_style": {schemaType: schemaString},
-		"null_text":  {schemaType: schemaString},
+		"decimals": {
+			schemaType:    schemaInteger,
+			schemaMinimum: 0,
+			"maximum":     format.MaxCodeLength,
+		},
+		"prefix": {schemaType: schemaString},
+		"suffix": {schemaType: schemaString},
+		scaleField: {schemaType: schemaNumber, "enum": []float64{
+			1, format.ScaleThousands, format.ScaleMillions, format.ScalePercent,
+		}},
+		"currency": stringEnum("RUB", "USD", "EUR"),
+		"date_style": stringEnum(
+			format.Short,
+			format.Long,
+			format.Month,
+			format.Time,
+			format.DateTime,
+		),
+		"null_text": {schemaType: schemaString},
 	}
+}
+
+func withFormatScale(schema Schema) Schema {
+	schema["if"] = Schema{
+		schemaRequired: []string{formatField},
+		schemaProperties: map[string]Schema{
+			formatField: {schemaConst: format.Percent},
+		},
+	}
+	schema["else"] = Schema{
+		schemaProperties: map[string]Schema{
+			scaleField: {"not": Schema{schemaConst: format.ScalePercent}},
+		},
+	}
+
+	return schema
 }
 
 func textSchema() Schema {

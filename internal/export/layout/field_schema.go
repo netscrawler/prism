@@ -22,7 +22,7 @@ func columnSchema() Schema {
 		"bar":      schemaRef("miniBar"),
 	})
 
-	return objectSchema(properties, fieldName)
+	return withFormatScale(objectSchema(properties, fieldName))
 }
 
 func sortSchema() Schema {

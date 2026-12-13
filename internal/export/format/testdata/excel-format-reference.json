@@ -1,0 +1,10 @@
+{
+  "percent": "12,5 %",
+  "percent_negative": "-Доля: 13 %",
+  "percent_scaled": "12,5 % роста",
+  "long_date": "2 января 2026",
+  "month": "Январь 2026",
+  "quoted_literals": "x;#.,%[text]",
+  "numeric_precision": "1 234 567,890123450",
+  "last_second": "01.01.2026 23:59"
+}
