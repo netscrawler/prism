@@ -12,6 +12,7 @@ import (
 	"support_bot/internal/auth"
 	"support_bot/internal/auth/ldap"
 	"support_bot/internal/config"
+	"support_bot/internal/connection"
 	"support_bot/internal/metrics"
 	"support_bot/internal/postgres"
 	reportsvc "support_bot/internal/service"
@@ -195,6 +196,7 @@ func newHTTPServer(
 func newMetricsServer(
 	cfg *config.Config,
 	db *postgres.DB,
+	sources *connection.Source,
 	log *slog.Logger,
 	lc fx.Lifecycle,
 ) *metrics.Server {
@@ -203,6 +205,7 @@ func newMetricsServer(
 	}
 
 	metrics.RegisterPool(db.GetConn().Stat)
+	metrics.RegisterConnections(sources)
 
 	srv := metrics.NewServer(cfg.Metrics.Addr, db.GetConn().Ping, log)
 

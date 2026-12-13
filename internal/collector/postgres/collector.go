@@ -1,4 +1,4 @@
-// Package postgres выполняет SQL напрямую в Postgres-базах из конфига.
+// Package postgres выполняет SQL в подключениях PostgreSQL.
 package postgres
 
 import (
@@ -7,79 +7,11 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"time"
+
+	"support_bot/internal/pkg/secret"
 
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgxpool"
 )
-
-// txBeginner открывает транзакцию для запроса; интерфейс позволяет подменить пул в тесте.
-type txBeginner interface {
-	// BeginTx открывает транзакцию PostgreSQL с заданными параметрами.
-	BeginTx(ctx context.Context, opts pgx.TxOptions) (pgx.Tx, error)
-}
-
-// target связывает пул соединений с таймаутом запросов.
-type target struct {
-	// pool открывает транзакции к выбранной базе.
-	pool txBeginner
-	// timeout ограничивает выполнение SQL-запроса.
-	timeout time.Duration
-}
-
-// Collector выполняет SQL-запросы в настроенных базах PostgreSQL.
-type Collector struct {
-	// dbs сопоставляет имена источников с подключениями.
-	dbs map[string]target
-	// pools хранит открытые пулы для закрытия при остановке.
-	pools []*pgxpool.Pool
-}
-
-// New создаёт пулы для настроенных баз и допускает временную недоступность базы.
-func New(
-	ctx context.Context,
-	cfgs map[string]Config,
-	log *slog.Logger,
-) (*Collector, error) {
-	c := &Collector{dbs: make(map[string]target, len(cfgs))}
-
-	for name, cfg := range cfgs {
-		pc, err := poolConfig(cfg)
-		if err != nil {
-			c.Close()
-
-			return nil, fmt.Errorf("database %q: %w", name, err)
-		}
-
-		pool, err := pgxpool.NewWithConfig(ctx, pc)
-		if err != nil {
-			c.Close()
-
-			return nil, fmt.Errorf("database %q: %w", name, err)
-		}
-
-		c.pools = append(c.pools, pool)
-		c.dbs[name] = target{
-			pool:    pool,
-			timeout: cfg.withDefaults().StatementTimeout,
-		}
-
-		// Бот должен стартовать, даже если база недоступна.
-		if err := pool.Ping(ctx); err != nil {
-			log.WarnContext(ctx, "postgres collector: ping failed",
-				slog.String("database", name), slog.Any("error", err))
-		}
-	}
-
-	return c, nil
-}
-
-// Close закрывает все пулы соединений коллектора.
-func (c *Collector) Close() {
-	for _, p := range c.pools {
-		p.Close()
-	}
-}
 
 // Fetch выполняет SQL в транзакции только для чтения и возвращает строки с нормализованными типами.
 func (c *Collector) Fetch(
@@ -87,11 +19,23 @@ func (c *Collector) Fetch(
 	db, sql string,
 	params map[string]string,
 ) ([]map[string]any, error) {
-	t, ok := c.dbs[db]
-	if !ok {
-		return nil, fmt.Errorf("unknown database %q", db)
+	t, err := c.acquire(ctx, db)
+	if err != nil {
+		return nil, err
 	}
 
+	defer t.users.Done()
+
+	rows, err := t.fetch(ctx, sql, params)
+
+	return rows, secret.RedactError(err, t.secrets...)
+}
+
+func (t *target) fetch(
+	ctx context.Context,
+	sql string,
+	params map[string]string,
+) ([]map[string]any, error) {
 	// Только чтение и никогда Commit: любая запись откатывается (граница безопасности).
 	tx, err := t.pool.BeginTx(ctx, pgx.TxOptions{AccessMode: pgx.ReadOnly})
 	if err != nil {
@@ -106,7 +50,10 @@ func (c *Collector) Fetch(
 			slog.ErrorContext(
 				ctx,
 				"postgres collector rollback failed",
-				slog.Any("error", rollbackErr),
+				slog.Any(
+					"error",
+					secret.RedactError(rollbackErr, t.secrets...),
+				),
 			)
 		}
 	}()

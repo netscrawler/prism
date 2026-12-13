@@ -29,7 +29,7 @@ func Run(version, commit, buildTime string, args []string) error {
 		return fmt.Errorf("load config: %w", err)
 	}
 
-	validErr := cfg.Validate()
+	validErr := cfg.ValidateRuntime()
 	if validErr != nil {
 		return fmt.Errorf("validate config: %w", validErr)
 	}

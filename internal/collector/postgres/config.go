@@ -1,28 +1,20 @@
 package postgres
 
 import (
-	"fmt"
+	"errors"
 	"time"
 
+	"support_bot/internal/connection"
 	"support_bot/internal/pkg/secret"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-// Config задаёт подключение и ограничения SQL-запросов к PostgreSQL.
-type Config struct {
-	// DSN содержит строку подключения к PostgreSQL.
-	DSN secret.String `comment:"DSN подключения к Postgres" json:"DSN" yaml:"dsn"`
-	// ReadOnly включает режим только чтения; nil означает значение по умолчанию true.
-	ReadOnly *bool `comment:"Только чтение (по умолчанию true)" json:"ReadOnly" yaml:"read_only"`
-	// StatementTimeout ограничивает длительность SQL-запроса.
-	StatementTimeout time.Duration `comment:"Таймаут запроса (по умолчанию 30s)" json:"StatementTimeout" yaml:"statement_timeout"`
-	// MaxConns ограничивает число соединений в пуле.
-	MaxConns int32 `comment:"Максимум соединений в пуле (по умолчанию 4)" json:"MaxConns" yaml:"max_conns"`
-}
+// Config хранит параметры подключения коллектора.
+type Config = connection.PostgresConfig
 
 // withDefaults: теги env-default не работают для значений map, поэтому дефолты тут.
-func (c Config) withDefaults() Config {
+func withDefaults(c Config) Config {
 	if c.ReadOnly == nil {
 		t := true
 
@@ -42,12 +34,14 @@ func (c Config) withDefaults() Config {
 
 // poolConfig создаёт настройки пула с ограничением прав и числа соединений.
 func poolConfig(cfg Config) (*pgxpool.Config, error) {
-	cfg = cfg.withDefaults()
+	cfg = withDefaults(cfg)
 
 	pc, err := pgxpool.ParseConfig(cfg.DSN.Value())
 	if err != nil {
-		return nil, fmt.Errorf("parse dsn: %w", err)
+		return nil, errors.New("parse dsn: invalid connection settings")
 	}
+
+	secret.Register(cfg.DSN, secret.String(pc.ConnConfig.Password))
 
 	pc.MaxConns = cfg.MaxConns
 

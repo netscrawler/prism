@@ -4,6 +4,7 @@ package prometheus
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -12,13 +13,15 @@ import (
 	"strconv"
 	"time"
 
+	"support_bot/internal/connection"
 	"support_bot/internal/pkg/retry"
+	"support_bot/internal/pkg/secret"
 )
 
 // Collector выполняет запросы к именованным источникам Prometheus.
 type Collector struct {
-	// sources — настройки подключений по имени источника.
-	sources map[string]source
+	// provider хранит настройки подключений по имени источника.
+	provider connection.Provider
 	// client — HTTP-клиент для запросов с повтором временных ошибок.
 	client *http.Client
 	// log — журнал предупреждений API.
@@ -31,18 +34,37 @@ func New(
 	grafanas map[string]GrafanaConfig,
 	log *slog.Logger,
 ) (*Collector, error) {
-	sources, err := buildSources(cfgs, grafanas)
-	if err != nil {
-		return nil, err
+	hasGrafana := func(name string) bool {
+		_, found := grafanas[name]
+
+		return found
 	}
 
+	for name, cfg := range cfgs {
+		if err := connection.Prometheus.Validate(cfg, hasGrafana); err != nil {
+			return nil, fmt.Errorf("prometheus %q: %w", name, err)
+		}
+	}
+
+	entries := connection.AppendEntries(nil, connection.Prometheus, cfgs)
+
+	entries = connection.AppendEntries(entries, connection.Grafana, grafanas)
+
+	return NewWithProvider(connection.NewStaticProvider(entries), log), nil
+}
+
+// NewWithProvider создаёт сборщик, который читает настройки при каждом запросе.
+func NewWithProvider(
+	provider connection.Provider,
+	log *slog.Logger,
+) *Collector {
 	return &Collector{
-		sources: sources,
+		provider: provider,
 		client: &http.Client{
 			Transport: retry.NewRoundTripper(http.DefaultTransport),
 		},
 		log: log,
-	}, nil
+	}
 }
 
 // apiResponse содержит статус, данные и предупреждения ответа Prometheus API.
@@ -80,11 +102,56 @@ func (c *Collector) Fetch(
 	target, query string,
 	params map[string]string,
 ) ([]map[string]any, error) {
-	src, ok := c.sources[target]
-	if !ok {
-		return nil, fmt.Errorf("unknown prometheus source %q", target)
+	src, err := c.source(ctx, target)
+	if err != nil {
+		return nil, err
 	}
 
+	rows, err := c.fetch(ctx, src, target, query, params)
+
+	return rows, secret.RedactError(err, src.credentials...)
+}
+
+func (c *Collector) source(ctx context.Context, target string) (source, error) {
+	cfg, err := connection.GetConfig[Config](
+		ctx,
+		c.provider,
+		connection.Prometheus,
+		target,
+	)
+	if errors.Is(err, connection.ErrNotFound) {
+		return source{}, fmt.Errorf("unknown prometheus source %q", target)
+	}
+
+	if err != nil {
+		return source{}, fmt.Errorf("prometheus %s: %w", target, err)
+	}
+
+	var grafana GrafanaConfig
+
+	if cfg.Grafana != "" {
+		grafana, err = connection.GetConfig[GrafanaConfig](
+			ctx, c.provider, connection.Grafana, cfg.Grafana,
+		)
+		if err != nil {
+			return source{}, fmt.Errorf(
+				"prometheus %s: grafana %q: %w",
+				target,
+				cfg.Grafana,
+				err,
+			)
+		}
+	}
+
+	return buildSource(cfg, grafana), nil
+}
+
+func (c *Collector) fetch(
+	ctx context.Context,
+	src source,
+	target, query string,
+	params map[string]string,
+) ([]map[string]any, error) {
 	path, vals, err := buildRequest(query, params)
 	if err != nil {
 		return nil, fmt.Errorf("prometheus %s: %w", target, err)
@@ -135,7 +202,7 @@ func (c *Collector) Fetch(
 			"prometheus %s: HTTP %d: %.200s",
 			target,
 			resp.StatusCode,
-			body,
+			secret.RedactValues(string(body), src.credentials...),
 		)
 	}
 
@@ -150,7 +217,9 @@ func (c *Collector) Fetch(
 
 	for _, w := range r.Warnings {
 		c.log.WarnContext(ctx, "prometheus warning",
-			slog.String("source", target), slog.String("warning", w))
+			slog.String("source", target),
+			slog.String("warning", secret.RedactValues(w, src.credentials...)),
+		)
 	}
 
 	rows, err := toRows(r.Data.ResultType, r.Data.Result)

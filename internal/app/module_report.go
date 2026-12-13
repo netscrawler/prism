@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
 
 	"support_bot/internal/collector"
@@ -14,6 +15,7 @@ import (
 	"support_bot/internal/collector/prometheus"
 	"support_bot/internal/collector/zabbix"
 	"support_bot/internal/config"
+	"support_bot/internal/connection"
 	"support_bot/internal/delivery"
 	maxadp "support_bot/internal/delivery/max"
 	"support_bot/internal/delivery/telegram"
@@ -180,7 +182,8 @@ func newEvaluator() (*evaluator.Engine, error) {
 
 // newLuaStdCollector собирает доступные Lua-скриптам источники данных.
 func newLuaStdCollector(
-	cfg *config.Config,
+	ctx context.Context,
+	sources *connection.Source,
 	mb *metabase.Metabase,
 	appM *appmetrica.Collector,
 	jiraColl *jira.Collector,
@@ -189,31 +192,39 @@ func newLuaStdCollector(
 	alerts *grafana.Collector,
 	zbx *zabbix.Collector,
 	httpColl *httpcoll.Collector,
-) *luastd.CollectPlugin {
-	// Типизированный nil-указатель в интерфейсе не nil: без источника записи в map быть не должно,
-	// иначе модуль попадёт в Lua. prom, grafana_alerts и zabbix создаются всегда, поэтому смотрим конфиг.
-	queries := map[string]luastd.QueryCollector{}
-	if pg != nil {
-		queries["pg"] = pg
+) (*luastd.CollectPlugin, error) {
+	candidates := []struct {
+		kind      connection.Kind
+		name      string
+		collector luastd.QueryCollector
+	}{
+		{connection.Postgres, "pg", pg},
+		{connection.Prometheus, "prom", prom},
+		{connection.Grafana, "grafana_alerts", alerts},
+		{connection.Zabbix, "zabbix", zbx},
 	}
+	queries := make(map[string]luastd.QueryCollector, len(candidates))
 
-	if len(cfg.Prometheus) > 0 {
-		queries["prom"] = prom
-	}
+	for _, candidate := range candidates {
+		hasKind, err := sources.HasKind(ctx, candidate.kind)
+		if err != nil {
+			return nil, fmt.Errorf(
+				"check %s connections for Lua: %w",
+				candidate.kind,
+				err,
+			)
+		}
 
-	if len(cfg.Grafana) > 0 {
-		queries["grafana_alerts"] = alerts
-	}
-
-	if len(cfg.Zabbix) > 0 {
-		queries["zabbix"] = zbx
+		if hasKind {
+			queries[candidate.name] = candidate.collector
+		}
 	}
 
 	return luastd.NewCollector(map[string]luastd.DirectCollector{
 		"jira":       jiraColl,
 		"mb":         mb,
 		"appmetrica": appM,
-	}, queries).WithHTTP(httpColl) // URL-источники не требуют конфига, поэтому http всегда
+	}, queries).WithHTTP(httpColl), nil // URL-источники не требуют конфига, поэтому http всегда
 }
 
 // newScriptStore создаёт хранилище Lua-скриптов из основного пула PostgreSQL.

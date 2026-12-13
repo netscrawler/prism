@@ -3,6 +3,7 @@ package secret
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"strings"
@@ -92,5 +93,33 @@ func TestRedact(t *testing.T) {
 
 	if len(secrets) != 2 {
 		t.Errorf("secrets: %v", secrets)
+	}
+}
+
+// TestRedactError проверяет короткие и пересекающиеся секреты источников.
+func TestRedactError(t *testing.T) {
+	cause := errors.New("connection failed")
+	err := fmt.Errorf("credentials abcd and ab: %w", cause)
+
+	if got := RedactError(
+		err,
+		"ab",
+		"abcd",
+	); got.Error() != "credentials *** and ***: connection failed" ||
+		!errors.Is(got, cause) || errors.Unwrap(got) != nil {
+		t.Errorf("unexpected redaction: %v", got)
+	}
+
+	if got := RedactError(err, "other"); !errors.Is(got, err) {
+		t.Errorf("unexpected replacement: %v", got)
+	}
+}
+
+func TestRedactJSONEscapedSecret(t *testing.T) {
+	const value String = `one"two\three`
+
+	got := RedactValues(`{"error":"one\"two\\three"}`, value)
+	if got != `{"error":"***"}` {
+		t.Errorf("unexpected redaction: %s", got)
 	}
 }

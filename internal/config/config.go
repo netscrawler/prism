@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
-	"net/url"
 	"os"
 	"path/filepath"
 	"time"
@@ -17,6 +16,7 @@ import (
 	pgcollector "support_bot/internal/collector/postgres"
 	"support_bot/internal/collector/prometheus"
 	"support_bot/internal/collector/zabbix"
+	"support_bot/internal/connection"
 	"support_bot/internal/delivery/smb"
 	"support_bot/internal/delivery/smtp"
 	"support_bot/internal/lk"
@@ -163,7 +163,7 @@ func registerSecrets(cfg *Config) {
 
 	// Database.DSN здесь ещё пуст: его регистрирует postgres.Config.getDSN.
 	for _, d := range cfg.Databases {
-		registerDSN(d.DSN)
+		secret.RegisterDSN(d.DSN)
 	}
 
 	for _, p := range cfg.Prometheus {
@@ -196,21 +196,16 @@ func ldapBindPassword(cfg *Config) secret.String {
 	return cfg.LK.LDAP.BindPassword
 }
 
-// registerDSN регистрирует DSN целиком и пароль из него.
-func registerDSN(dsn secret.String) {
-	secret.Register(dsn)
-
-	if u, err := url.Parse(dsn.Value()); err == nil && u.User != nil {
-		if pw, ok := u.User.Password(); ok {
-			secret.Register(secret.String(pw))
-		}
-	}
+// Validate проверяет обязательные настройки в том числе для источника Jira из конфигурации.
+func (c Config) Validate() error {
+	return errors.Join(
+		c.ValidateRuntime(),
+		connection.Jira.Validate(c.Jira, nil),
+	)
 }
 
-// Validate проверяет обязательные поля: токен Telegram и БД всегда,
-// остальные секции — только если задано их ключевое поле.
-// Map-секции (databases, prometheus, grafana, zabbix, http_sources) проверяют конструкторы коллекторов.
-func (c Config) Validate() error {
+// ValidateRuntime проверяет настройки, используемые независимо от источника подключений.
+func (c Config) ValidateRuntime() error {
 	var errs []error
 
 	need := func(path string, empty bool) {
@@ -239,10 +234,6 @@ func (c Config) Validate() error {
 
 	if c.MaxBot.Enabled {
 		need("max.max_token", c.MaxBot.Token == "")
-	}
-
-	if c.Jira.JiraHost != "" {
-		need("jira.auth_token", c.Jira.AuthToken == "")
 	}
 
 	if c.Secrets.Key != "" {

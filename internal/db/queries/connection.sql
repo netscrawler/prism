@@ -1,0 +1,21 @@
+-- name: InsertConnection :exec
+insert into connections (id, name, kind, properties, secrets, updated_by_id, updated_by_login)
+values ($1, $2, $3, $4, $5, $6, $7);
+
+-- name: GetConnection :one
+select id, name, kind, properties, secrets, revision, updated_at, updated_by_id, updated_by_login
+from connections
+where kind = $1 and name = $2;
+
+-- name: GetConnectionStamp :one
+select id, revision from connections where kind = $1 and name = $2;
+
+-- name: GetConnectionStats :one
+select count(*) as total, count(secrets) > 0 as has_secrets from connections;
+
+-- name: HasConnectionKind :one
+select exists(select 1 from connections where kind = $1);
+
+-- name: LockConnectionImport :exec
+-- First key is the CONN namespace. The two-integer key space is separate from bigint account locks.
+select pg_advisory_xact_lock(1129270862, 1);

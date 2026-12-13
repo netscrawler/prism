@@ -7,9 +7,12 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"support_bot/internal/connection"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -88,6 +91,55 @@ func TestRequestShape(t *testing.T) {
 	)
 	require.NoError(t, err)
 	require.EqualValues(t, 1, calls.Load())
+}
+
+type testProvider func(context.Context, connection.Kind, string) (connection.Entry, error)
+
+func (p testProvider) Get(
+	ctx context.Context,
+	kind connection.Kind,
+	name string,
+) (connection.Entry, error) {
+	return p(ctx, kind, name)
+}
+
+func TestFetchUsesProvider(t *testing.T) {
+	const token = "Qz"
+
+	srv := httptest.NewServer(
+		http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			assert.Equal(t, "/api_jsonrpc.php", r.URL.Path)
+			assert.Equal(t, "Bearer "+token, r.Header.Get("Authorization"))
+			w.WriteHeader(http.StatusBadRequest)
+
+			prefix := "receiver showed " + token + " "
+			body := prefix + strings.Repeat(".", 199-len(prefix)) + token
+
+			_, _ = w.Write([]byte(body))
+		}),
+	)
+	defer srv.Close()
+
+	var calls int
+
+	p := testProvider(
+		func(_ context.Context, kind connection.Kind, name string) (connection.Entry, error) {
+			require.Equal(t, connection.Zabbix, kind)
+			require.Equal(t, "prod", name)
+
+			calls++
+
+			return connection.Entry{
+				Config: Config{URL: srv.URL, Token: token},
+			}, nil
+		},
+	)
+	c := NewWithProvider(p, slog.Default())
+
+	_, err := c.Fetch(t.Context(), "prod", `{"method":"host.get"}`, nil)
+	require.ErrorContains(t, err, "receiver showed ***")
+	require.NotContains(t, err.Error(), token[:1])
+	require.Equal(t, 1, calls)
 }
 
 // TestRejectedWithoutRequest проверяет отказ для запрещённого метода до отправки запроса.

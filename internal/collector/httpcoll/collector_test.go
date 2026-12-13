@@ -3,6 +3,7 @@ package httpcoll
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -11,6 +12,7 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"support_bot/internal/connection"
 	"support_bot/internal/models"
 
 	"github.com/stretchr/testify/assert"
@@ -81,6 +83,81 @@ func newColl(t *testing.T, cfgs map[string]Config, s SecretGetter) *Collector {
 	require.NoError(t, err)
 
 	return c
+}
+
+type testProvider func(context.Context, connection.Kind, string) (connection.Entry, error)
+
+func (p testProvider) Get(
+	ctx context.Context,
+	kind connection.Kind,
+	name string,
+) (connection.Entry, error) {
+	return p(ctx, kind, name)
+}
+
+func TestFetchReadsCurrentConnection(t *testing.T) {
+	t.Parallel()
+
+	auth := make(chan string, 2)
+	srv, _ := newServer(t, func(w http.ResponseWriter, r *http.Request) {
+		auth <- r.Header.Get("Authorization")
+
+		jsonReply(`[]`)(w, r)
+	})
+
+	cfg := Config{BaseURL: srv.URL, Auth: "bearer", Token: "initial-token"}
+	provider := testProvider(func(
+		_ context.Context, kind connection.Kind, name string,
+	) (connection.Entry, error) {
+		require.Equal(t, connection.HTTP, kind)
+		require.Equal(t, "billing", name)
+
+		return connection.Entry{Config: cfg}, nil
+	})
+	collector := NewWithProvider(provider, nil, slog.Default())
+
+	_, err := collector.Fetch(t.Context(), "billing", "/report", nil)
+	require.NoError(t, err)
+	require.Equal(t, "Bearer initial-token", <-auth)
+
+	cfg.Token = "updated-token"
+	_, err = collector.Fetch(t.Context(), "billing", "/report", nil)
+	require.NoError(t, err)
+	require.Equal(t, "Bearer updated-token", <-auth)
+}
+
+func TestDirectURLRequiresConnectionNotFound(t *testing.T) {
+	t.Parallel()
+
+	srv, calls := newServer(t, jsonReply(`[]`))
+	backendErr := errors.New("backend unavailable")
+	direct := srv.URL + "/report?key=private-value"
+	errLookup := fmt.Errorf(
+		"lookup %q yielded private-value: %w",
+		direct,
+		backendErr,
+	)
+
+	provider := testProvider(func(
+		_ context.Context, kind connection.Kind, name string,
+	) (connection.Entry, error) {
+		require.Equal(t, connection.HTTP, kind)
+		require.Equal(t, direct, name)
+
+		return connection.Entry{}, errLookup
+	})
+	collector := NewWithProvider(provider, nil, slog.Default())
+
+	_, err := collector.Fetch(t.Context(), direct, "", nil)
+	require.ErrorIs(t, err, backendErr)
+	require.NotContains(t, err.Error(), "private-value")
+	require.NotContains(t, err.Error(), direct)
+	require.Zero(t, calls.Load())
+
+	errLookup = connection.ErrNotFound
+	_, err = collector.Fetch(t.Context(), direct, "", nil)
+	require.NoError(t, err)
+	require.EqualValues(t, 1, calls.Load())
 }
 
 // TestConfigSourceURL проверяет построение адреса запроса из именованного HTTP-источника.
@@ -394,6 +471,51 @@ func TestSecretRedactedInError(t *testing.T) {
 	)
 	require.ErrorContains(t, err, "401")
 	require.ErrorContains(t, err, "bad token *** and ***")
+}
+
+func TestBasicAuthRedactedBeforeErrorTruncation(t *testing.T) {
+	t.Parallel()
+
+	const credential = "dTp6IQ==" // Строка Basic для тестовых учётных данных.
+
+	srv, _ := newServer(t, func(w http.ResponseWriter, r *http.Request) {
+		assert.Equal(t, "Basic "+credential, r.Header.Get("Authorization"))
+		w.WriteHeader(http.StatusUnauthorized)
+
+		prefix := "receiver showed " + credential + " and z! "
+		body := prefix + strings.Repeat(
+			".",
+			errBodyLimit-2-len(prefix),
+		) + credential
+
+		_, _ = w.Write([]byte(body))
+	})
+	c := newColl(t, map[string]Config{"s": {
+		BaseURL: srv.URL, Auth: "basic", User: "u", Password: "z!",
+	}}, nil)
+
+	_, err := c.Fetch(t.Context(), "s", "", nil)
+	require.ErrorContains(t, err, "receiver showed *** and ***")
+	require.NotContains(t, err.Error(), credential[:2])
+}
+
+func TestOversizedErrorBodyReportsOnlyStatus(t *testing.T) {
+	old := maxBody
+
+	maxBody = 6
+	t.Cleanup(func() { maxBody = old })
+
+	srv, _ := newServer(t, func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusUnauthorized)
+
+		_, _ = w.Write([]byte("info QZ!"))
+	})
+	c := newColl(t, map[string]Config{"s": {
+		BaseURL: srv.URL, Auth: "bearer", Token: "QZ!",
+	}}, nil)
+
+	_, err := c.Fetch(t.Context(), "s", "", nil)
+	require.EqualError(t, err, "http "+srv.URL+"/: status 401")
 }
 
 // TestBodyLimit проверяет ограничение размера тела HTTP-ответа.

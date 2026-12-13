@@ -12,6 +12,9 @@ log:
     # Список стандартных полей для исключения (time, level, msg, source)
     exclude:
         - time
+# Настройки источников ниже используются, пока таблица connections пуста.
+# Для переноса задайте SECRETS_KEY и запустите sbot ctl connections import -config config.yaml.
+# После успешного импорта перезапустите сервис и удалите секции источников с паролями и токенами.
 # Адрес Metabase для забора данных
 metabase_domain: https://metabase.domain
 appmetrica:

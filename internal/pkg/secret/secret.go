@@ -2,7 +2,11 @@
 package secret
 
 import (
+	"encoding/base64"
+	"encoding/json"
+	"errors"
 	"log/slog"
+	"net/url"
 	"slices"
 	"strings"
 	"sync"
@@ -62,6 +66,26 @@ func Register(values ...String) {
 	)
 }
 
+// RegisterDSN регистрирует DSN целиком и пароль из PostgreSQL URI.
+func RegisterDSN(dsn String) {
+	Register(dsn)
+
+	if u, err := url.Parse(dsn.Value()); err == nil && u.User != nil {
+		if pw, ok := u.User.Password(); ok {
+			Register(String(pw))
+		}
+	}
+}
+
+// BasicAuthCredential возвращает секретную часть заголовка Basic Auth.
+func BasicAuthCredential(user string, password String) String {
+	return String(
+		base64.StdEncoding.EncodeToString(
+			[]byte(user + ":" + password.Value()),
+		),
+	)
+}
+
 // Redact заменяет зарегистрированные секреты на "***", длинные первыми.
 func Redact(s string) string {
 	mu.RLock()
@@ -72,6 +96,69 @@ func Redact(s string) string {
 	}
 
 	return s
+}
+
+// RedactValues маскирует конкретные значения, включая их JSON-представление.
+func RedactValues(text string, values ...String) string {
+	if len(values) == 0 {
+		return text
+	}
+
+	patterns := make([]string, 0, len(values)*2)
+	for _, value := range values {
+		if value == "" {
+			continue
+		}
+
+		plain := value.Value()
+
+		patterns = append(patterns, plain)
+
+		// В тексте JSON-ответа сервер может вернуть экранированное значение.
+		if quoted, err := json.Marshal(plain); err == nil {
+			escaped := string(quoted[1 : len(quoted)-1])
+			if escaped != plain {
+				patterns = append(patterns, escaped)
+			}
+		}
+	}
+
+	slices.SortFunc(patterns, func(a, b string) int { return len(b) - len(a) })
+
+	pairs := make([]string, 0, len(patterns)*2)
+	for _, pattern := range patterns {
+		pairs = append(pairs, pattern, mask)
+	}
+
+	return strings.NewReplacer(pairs...).Replace(text)
+}
+
+// RedactError маскирует сообщение и сохраняет проверку через errors.Is.
+func RedactError(err error, values ...String) error {
+	if err == nil {
+		return nil
+	}
+
+	message := err.Error()
+	if redacted := RedactValues(message, values...); redacted != message {
+		return redactedError{message: redacted, cause: err}
+	}
+
+	return err
+}
+
+// redactedError не раскрывает исходное сообщение через Unwrap или форматирование.
+type redactedError struct {
+	message string
+	cause   error
+}
+
+func (e redactedError) Error() string { return e.message }
+
+func (e redactedError) GoString() string { return e.message }
+
+func (e redactedError) Is(target error) bool {
+	return errors.Is(e.cause, target)
 }
 
 // reset очищает список зарегистрированных секретов между тестами.

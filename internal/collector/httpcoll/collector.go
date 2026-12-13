@@ -12,12 +12,15 @@ import (
 	"log/slog"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
 
+	"support_bot/internal/connection"
 	"support_bot/internal/models"
 	"support_bot/internal/pkg/retry"
+	"support_bot/internal/pkg/secret"
 )
 
 // Настройки HTTP-сборщика задают ограничения ответа и поддерживаемые способы авторизации.
@@ -46,8 +49,8 @@ type SecretGetter interface {
 
 // Collector хранит источники и HTTP-клиент для получения данных отчёта.
 type Collector struct {
-	// sources — именованные настройки HTTP-источников.
-	sources map[string]Config
+	// provider возвращает именованные настройки HTTP-источников.
+	provider connection.Provider
 	// secrets — хранилище секретов для авторизации.
 	secrets SecretGetter
 	// client — клиент с повтором временных ошибок и ограничением перенаправлений.
@@ -76,20 +79,9 @@ type options struct {
 	Timeout string `json:"timeout"`
 }
 
-// validAuth проверяет, поддерживается ли выбранный способ HTTP-авторизации.
-func validAuth(a string) bool {
-	return a == "" || a == authBearer || a == authBasic || a == authHeader
-}
-
 // ParseHTTPURL принимает только абсолютный http(s)-URL с хостом.
 func ParseHTTPURL(raw string) (*url.URL, error) {
-	u, err := url.Parse(raw)
-	if err != nil || (u.Scheme != "http" && u.Scheme != "https") ||
-		u.Host == "" {
-		return nil, errors.New("not an absolute http(s) url")
-	}
-
-	return u, nil
+	return connection.ParseHTTPURL(raw)
 }
 
 // New создаёт коллектор; secrets может быть nil (секреты из БД не поддерживаются).
@@ -99,39 +91,35 @@ func New(
 	log *slog.Logger,
 ) (*Collector, error) {
 	for name, c := range cfgs {
-		if _, err := ParseHTTPURL(c.BaseURL); err != nil {
-			return nil, fmt.Errorf(
-				"http source %q: invalid base_url: %w",
-				name,
-				err,
-			)
-		}
-
-		if !validAuth(c.Auth) {
-			return nil, fmt.Errorf(
-				"http source %q: unknown auth %q",
-				name,
-				c.Auth,
-			)
-		}
-
-		if c.Auth == authHeader && c.AuthHeader == "" {
-			return nil, fmt.Errorf(
-				"http source %q: auth_header is not set",
-				name,
-			)
+		if err := connection.HTTP.Validate(c, nil); err != nil {
+			return nil, fmt.Errorf("http source %q: %w", name, err)
 		}
 	}
 
+	entries := connection.AppendEntries(nil, connection.HTTP, cfgs)
+
+	return NewWithProvider(
+		connection.NewStaticProvider(entries),
+		secrets,
+		log,
+	), nil
+}
+
+// NewWithProvider создаёт HTTP-сборщик, читающий настройки перед каждым запросом.
+func NewWithProvider(
+	provider connection.Provider,
+	secrets SecretGetter,
+	log *slog.Logger,
+) *Collector {
 	return &Collector{
-		sources: cfgs,
-		secrets: secrets,
+		provider: provider,
+		secrets:  secrets,
 		client: &http.Client{
 			Transport:     retry.NewRoundTripper(http.DefaultTransport),
 			CheckRedirect: sameHostRedirect,
 		},
 		log: log,
-	}, nil
+	}
 }
 
 // sameHostRedirect не идёт на другой хост: net/http при этом снимает только
@@ -173,7 +161,7 @@ func parseOptions(raw json.RawMessage) (options, time.Duration, error) {
 		return o, 0, fmt.Errorf("invalid options: unknown format %q", o.Format)
 	}
 
-	if !validAuth(o.Auth) {
+	if !connection.ValidHTTPAuth(o.Auth) {
 		return o, 0, fmt.Errorf("invalid options: unknown auth %q", o.Auth)
 	}
 
@@ -221,61 +209,27 @@ func (c *Collector) FetchCard(
 	ctx context.Context,
 	card models.Card,
 ) ([]map[string]any, error) {
-	var secrets []string // значения для вычистки из ошибок
+	var secrets []secret.String
 
 	rows, err := c.fetch(ctx, card, &secrets)
-	if err == nil {
-		return rows, nil
-	}
 
-	msg := err.Error()
-	for _, s := range secrets {
-		if s != "" {
-			msg = strings.ReplaceAll(msg, s, "***")
-		}
-	}
-
-	// Без секрета в тексте отдаём исходную ошибку: metrics.Reason смотрит цепочку.
-	if msg == err.Error() {
-		return nil, err
-	}
-
-	return nil, errors.New(msg)
+	return rows, secret.RedactError(err, secrets...)
 }
 
 // fetch выполняет запрос к именованному источнику или абсолютному URL и декодирует ограниченный ответ.
 func (c *Collector) fetch(
 	ctx context.Context,
 	card models.Card,
-	secrets *[]string,
+	secrets *[]secret.String,
 ) ([]map[string]any, error) {
 	opts, optTimeout, err := parseOptions(card.Options)
 	if err != nil {
 		return nil, err
 	}
 
-	// Имя источника задаёт базовый URL; абсолютный URL карточки допускается без настройки.
-	cfg, named := c.sources[card.CardUUID]
-
-	var u *url.URL
-
-	if named {
-		base := strings.TrimRight(cfg.BaseURL, "/")
-
-		u, err = url.Parse(base + "/" + strings.TrimLeft(card.Query, "/"))
-		if err != nil {
-			return nil, fmt.Errorf(
-				"source %q: invalid url: %w",
-				card.CardUUID,
-				err,
-			)
-		}
-	} else if u, err = ParseHTTPURL(card.CardUUID); err != nil {
-		return nil, fmt.Errorf(
-			"card_uuid %q is neither a configured source nor %w",
-			card.CardUUID,
-			err,
-		)
+	cfg, u, err := c.targetURL(ctx, card)
+	if err != nil {
+		return nil, err
 	}
 
 	q := u.Query()
@@ -338,9 +292,22 @@ func (c *Collector) fetch(
 	}
 
 	if resp.StatusCode < 200 || resp.StatusCode > 299 {
+		if int64(len(body)) > maxBody {
+			// Прочитанный префикс может оканчиваться частью секрета.
+			return nil, fmt.Errorf(
+				"http %s: status %d",
+				safeURL,
+				resp.StatusCode,
+			)
+		}
+
+		safeBody := secret.RedactValues(string(body), *secrets...)
+
 		return nil, fmt.Errorf(
 			"http %s: status %d: %s",
-			safeURL, resp.StatusCode, body[:min(len(body), errBodyLimit)],
+			safeURL,
+			resp.StatusCode,
+			safeBody[:min(len(safeBody), errBodyLimit)],
 		)
 	}
 
@@ -358,6 +325,74 @@ func (c *Collector) fetch(
 	)
 }
 
+// targetURL ищет именованное подключение; при его отсутствии допускается прямой URL.
+func (c *Collector) targetURL(
+	ctx context.Context,
+	card models.Card,
+) (Config, *url.URL, error) {
+	cfg, lookupErr := connection.GetConfig[Config](
+		ctx,
+		c.provider,
+		connection.HTTP,
+		card.CardUUID,
+	)
+	switch {
+	case lookupErr == nil:
+		base := strings.TrimRight(cfg.BaseURL, "/")
+
+		u, err := url.Parse(base + "/" + strings.TrimLeft(card.Query, "/"))
+		if err != nil {
+			return Config{}, nil, fmt.Errorf(
+				"source %q: invalid url: %w",
+				card.CardUUID,
+				err,
+			)
+		}
+
+		return cfg, u, nil
+
+	case errors.Is(lookupErr, connection.ErrNotFound):
+		u, err := ParseHTTPURL(card.CardUUID)
+		if err != nil {
+			return Config{}, nil, fmt.Errorf(
+				"card_uuid %q is neither a configured source nor %w",
+				card.CardUUID,
+				err,
+			)
+		}
+
+		return Config{}, u, nil
+
+	default:
+		return Config{}, nil, redactTarget(lookupErr, card.CardUUID)
+	}
+}
+
+// redactTarget скрывает чувствительные части прямого URL в сообщении провайдера.
+func redactTarget(err error, target string) error {
+	u, parseErr := ParseHTTPURL(target)
+	if parseErr != nil {
+		return err
+	}
+
+	values := []secret.String{
+		secret.String(strconv.Quote(target)),
+		secret.String(target),
+		secret.String(u.RawQuery),
+	}
+	if password, ok := u.User.Password(); ok {
+		values = append(values, secret.String(password))
+	}
+
+	for _, params := range u.Query() {
+		for _, value := range params {
+			values = append(values, secret.String(value))
+		}
+	}
+
+	return secret.RedactError(err, values...)
+}
+
 // authorize выставляет авторизацию: секрет карточки перекрывает конфиг источника.
 func (c *Collector) authorize(
 	ctx context.Context,
@@ -366,14 +401,14 @@ func (c *Collector) authorize(
 	cfg Config,
 	opts options,
 	secretName string,
-	secrets *[]string,
+	secrets *[]secret.String,
 ) error {
 	mode := cmp.Or(opts.Auth, cfg.Auth)
 	hdr := cmp.Or(opts.AuthHeader, cfg.AuthHeader)
 	value := cfg.Token.Value()
 	user, pass := cfg.User, cfg.Password.Value()
 
-	*secrets = append(*secrets, value, pass)
+	*secrets = append(*secrets, cfg.Token, cfg.Password)
 
 	if secretName != "" {
 		if c.secrets == nil {
@@ -398,7 +433,7 @@ func (c *Collector) authorize(
 			)
 		}
 
-		*secrets = append(*secrets, v)
+		*secrets = append(*secrets, secret.String(v))
 		mode, value = cmp.Or(opts.Auth, authBearer), v
 	}
 
@@ -416,10 +451,15 @@ func (c *Collector) authorize(
 				)
 			}
 
-			*secrets = append(*secrets, pass)
+			*secrets = append(*secrets, secret.String(pass))
 		}
 
 		req.SetBasicAuth(user, pass)
+
+		*secrets = append(
+			*secrets,
+			secret.BasicAuthCredential(user, secret.String(pass)),
+		)
 
 	case authHeader:
 		if hdr == "" {

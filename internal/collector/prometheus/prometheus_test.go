@@ -1,15 +1,21 @@
 package prometheus
 
 import (
+	"bytes"
 	"context"
 	"io"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"strings"
 	"testing"
 	"time"
 
+	"support_bot/internal/connection"
+	"support_bot/internal/pkg/secret"
+
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
@@ -60,13 +66,13 @@ func TestBuildSources(t *testing.T) {
 		},
 	}
 	for _, tc := range bad {
-		_, err := buildSources(map[string]Config{"bad": tc.cfg}, gr)
+		_, err := New(map[string]Config{"bad": tc.cfg}, gr, slog.Default())
 		require.Error(t, err, tc.name)
 		require.Contains(t, err.Error(), `"bad"`, tc.name)
 		require.Contains(t, err.Error(), tc.want, tc.name)
 	}
 
-	srcs, err := buildSources(map[string]Config{
+	cfgs := map[string]Config{
 		"plain":  {URL: "http://p/"},
 		"bearer": {URL: "http://p", BearerToken: "bt", Timeout: time.Second},
 		"basic": {
@@ -76,8 +82,17 @@ func TestBuildSources(t *testing.T) {
 		"proxy":  {Grafana: "ops", DatasourceUID: "abc"},
 		"proxy2": {Grafana: "ops", DatasourceUID: "abc", Timeout: time.Minute},
 		"proxy0": {Grafana: "ops0", DatasourceUID: "abc"},
-	}, gr)
+	}
+	c, err := New(cfgs, gr, slog.Default())
 	require.NoError(t, err)
+
+	srcs := make(map[string]source, len(cfgs))
+	for name := range cfgs {
+		src, lookupErr := c.source(t.Context(), name)
+		require.NoError(t, lookupErr)
+
+		srcs[name] = src
+	}
 
 	req := func(name string) *http.Request {
 		r := httptest.NewRequest(http.MethodGet, "/", http.NoBody)
@@ -108,6 +123,142 @@ func TestBuildSources(t *testing.T) {
 	require.Equal(t, 5*time.Second, srcs["proxy"].timeout)
 	require.Equal(t, time.Minute, srcs["proxy2"].timeout)
 	require.Equal(t, defaultTimeout, srcs["proxy0"].timeout)
+}
+
+type testProvider func(context.Context, connection.Kind, string) (connection.Entry, error)
+
+func (p testProvider) Get(
+	ctx context.Context,
+	kind connection.Kind,
+	name string,
+) (connection.Entry, error) {
+	return p(ctx, kind, name)
+}
+
+func TestFetchReloadsGrafanaProxy(t *testing.T) {
+	const (
+		firstToken  = "proxy-first-token"
+		secondToken = "proxy-second-token"
+	)
+
+	auths := make(chan string, 2)
+	srv := httptest.NewServer(
+		http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			assert.Equal(
+				t,
+				"/api/datasources/proxy/uid/abc/api/v1/query",
+				r.URL.Path,
+			)
+
+			auth := r.Header.Get("Authorization")
+			auths <- auth
+
+			body := `{"status":"success","warnings":["receiver showed ` + auth + `"],` +
+				`"data":{"resultType":"vector","result":[]}}`
+
+			_, _ = io.WriteString(w, body)
+		}),
+	)
+
+	defer srv.Close()
+
+	var (
+		log      bytes.Buffer
+		lookedUp []string
+	)
+
+	token := firstToken
+	p := testProvider(
+		func(_ context.Context, kind connection.Kind, name string) (connection.Entry, error) {
+			lookedUp = append(lookedUp, string(kind)+"/"+name)
+			if kind == connection.Prometheus {
+				return connection.Entry{
+					Config: Config{Grafana: "ops", DatasourceUID: "abc"},
+				}, nil
+			}
+
+			return connection.Entry{
+				Config: GrafanaConfig{
+					URL:   srv.URL,
+					Token: secret.String(token),
+				},
+			}, nil
+		},
+	)
+	c := NewWithProvider(p, slog.New(slog.NewTextHandler(&log, nil)))
+
+	for _, current := range []string{firstToken, secondToken} {
+		token = current
+
+		_, err := c.Fetch(t.Context(), "main", "up", nil)
+		require.NoError(t, err)
+		require.Equal(t, "Bearer "+current, <-auths)
+	}
+
+	require.Equal(
+		t,
+		[]string{
+			"prometheus/main",
+			"grafana/ops",
+			"prometheus/main",
+			"grafana/ops",
+		},
+		lookedUp,
+	)
+	require.Contains(t, log.String(), "receiver showed Bearer ***")
+	require.NotContains(t, log.String(), firstToken)
+	require.NotContains(t, log.String(), secondToken)
+}
+
+func TestFetchRedactsBasicAuthBeforeLoggingAndTruncation(t *testing.T) {
+	const credential = "dTp6IQ==" // Строка Basic для тестовых учётных данных.
+
+	srv := httptest.NewServer(
+		http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			assert.Equal(t, "Basic "+credential, r.Header.Get("Authorization"))
+
+			if r.URL.Query().Get("query") == "warn" {
+				respond(
+					`{"status":"success","warnings":["saw dTp6IQ== and z!"],"data":{"resultType":"vector","result":[]}}`,
+				)(
+					w,
+					r,
+				)
+
+				return
+			}
+
+			w.WriteHeader(http.StatusUnauthorized)
+
+			const prefix = `{"message":"`
+
+			body := prefix + strings.Repeat(
+				".",
+				198-len(prefix),
+			) + credential + `"}`
+
+			_, _ = io.WriteString(w, body)
+		}),
+	)
+	defer srv.Close()
+
+	var log bytes.Buffer
+
+	c, err := New(map[string]Config{
+		"main": {
+			URL:       srv.URL,
+			BasicAuth: &BasicAuth{User: "u", Password: "z!"},
+		},
+	}, nil, slog.New(slog.NewTextHandler(&log, nil)))
+	require.NoError(t, err)
+
+	_, err = c.Fetch(t.Context(), "main", "warn", nil)
+	require.NoError(t, err)
+	require.Contains(t, log.String(), "saw *** and ***")
+
+	_, err = c.Fetch(t.Context(), "main", "fail", nil)
+	require.ErrorContains(t, err, "HTTP 401")
+	require.NotContains(t, err.Error(), credential[:2])
 }
 
 // TestBuildRequest проверяет выбор мгновенного запроса или запроса интервала и подстановку параметров.

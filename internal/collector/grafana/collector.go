@@ -5,6 +5,7 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -15,8 +16,9 @@ import (
 	"strings"
 	"time"
 
-	"support_bot/internal/collector/prometheus"
+	"support_bot/internal/connection"
 	"support_bot/internal/pkg/retry"
+	"support_bot/internal/pkg/secret"
 )
 
 // Настройки Grafana задают режимы, фильтры и ограничения запросов.
@@ -52,15 +54,15 @@ type source struct {
 	// baseURL — базовый адрес Grafana API.
 	baseURL string
 	// token — токен доступа к Grafana API.
-	token string
+	token secret.String
 	// timeout — ограничение времени запроса.
 	timeout time.Duration
 }
 
 // Collector получает правила, активные оповещения и историю из Grafana.
 type Collector struct {
-	// sources — подключения к Grafana по имени.
-	sources map[string]source
+	// provider хранит подключения к Grafana по имени.
+	provider connection.Provider
 	// client — HTTP-клиент для запросов к Grafana.
 	client *http.Client
 	// log — журнал запросов сборщика.
@@ -69,20 +71,21 @@ type Collector struct {
 
 // New создаёт сборщик для настроенных серверов Grafana.
 func New(
-	grafanas map[string]prometheus.GrafanaConfig,
+	grafanas map[string]connection.GrafanaConfig,
 	log *slog.Logger,
 ) *Collector {
-	sources := make(map[string]source, len(grafanas))
-	for name, g := range grafanas {
-		sources[name] = source{
-			baseURL: strings.TrimRight(g.URL, "/"),
-			token:   g.Token.Value(),
-			timeout: cmp.Or(g.Timeout, defaultTimeout),
-		}
-	}
+	entries := connection.AppendEntries(nil, connection.Grafana, grafanas)
 
+	return NewWithProvider(connection.NewStaticProvider(entries), log)
+}
+
+// NewWithProvider создаёт сборщик, который читает настройки при каждом запросе.
+func NewWithProvider(
+	provider connection.Provider,
+	log *slog.Logger,
+) *Collector {
 	return &Collector{
-		sources: sources,
+		provider: provider,
 		client: &http.Client{
 			Transport: retry.NewRoundTripper(http.DefaultTransport),
 		},
@@ -161,11 +164,36 @@ func (c *Collector) Fetch(
 	target, mode string,
 	params map[string]string,
 ) ([]map[string]any, error) {
-	src, ok := c.sources[target]
-	if !ok {
+	cfg, err := connection.GetConfig[connection.GrafanaConfig](
+		ctx,
+		c.provider,
+		connection.Grafana,
+		target,
+	)
+	if errors.Is(err, connection.ErrNotFound) {
 		return nil, fmt.Errorf("unknown grafana %q", target)
 	}
 
+	if err != nil {
+		return nil, fmt.Errorf("grafana %s: %w", target, err)
+	}
+
+	src := source{
+		baseURL: strings.TrimRight(cfg.URL, "/"),
+		token:   cfg.Token,
+		timeout: cmp.Or(cfg.Timeout, defaultTimeout),
+	}
+	rows, err := c.fetch(ctx, src, target, mode, params)
+
+	return rows, secret.RedactError(err, src.token)
+}
+
+func (c *Collector) fetch(
+	ctx context.Context,
+	src source,
+	target, mode string,
+	params map[string]string,
+) ([]map[string]any, error) {
 	keys, ok := allowed[mode]
 	if !ok {
 		return nil, fmt.Errorf(
@@ -212,9 +240,9 @@ func (c *Collector) Fetch(
 	var rows []map[string]any
 
 	if mode == modeHistory {
-		rows, err = historyRows(body, code)
+		rows, err = historyRows(body, code, src.token)
 	} else {
-		rows, err = ruleRows(body, code, mode)
+		rows, err = ruleRows(body, code, mode, src.token)
 	}
 
 	if err != nil {
@@ -244,7 +272,7 @@ func (c *Collector) get(
 	}
 
 	req.Header.Set("Accept", "application/json")
-	req.Header.Set("Authorization", "Bearer "+src.token)
+	req.Header.Set("Authorization", "Bearer "+src.token.Value())
 
 	resp, err := c.client.Do(req)
 	if err != nil {
@@ -305,14 +333,22 @@ func historyQuery(params map[string]string) (string, error) {
 }
 
 // httpErr ограничивает текст неуспешного HTTP-ответа в сообщении об ошибке.
-func httpErr(code int, body []byte) error {
-	return fmt.Errorf("HTTP %d: %.200s", code, body)
+func httpErr(code int, body []byte, token secret.String) error {
+	return fmt.Errorf(
+		"HTTP %d: %.200s",
+		code,
+		secret.RedactValues(string(body), token),
+	)
 }
 
 // historyRows преобразует события истории Grafana в строки отчёта.
-func historyRows(body []byte, code int) ([]map[string]any, error) {
+func historyRows(
+	body []byte,
+	code int,
+	token secret.String,
+) ([]map[string]any, error) {
 	if !ok2xx(code) {
-		return nil, httpErr(code, body)
+		return nil, httpErr(code, body, token)
 	}
 
 	var as []annotation
@@ -322,7 +358,7 @@ func historyRows(body []byte, code int) ([]map[string]any, error) {
 			"HTTP %d, response is not a JSON array: %w: %.200s",
 			code,
 			err,
-			body,
+			secret.RedactValues(string(body), token),
 		)
 	}
 
@@ -353,7 +389,12 @@ func alertName(a annotation) string {
 }
 
 // ruleRows преобразует группы правил и оповещений Grafana в строки отчёта.
-func ruleRows(body []byte, code int, mode string) ([]map[string]any, error) {
+func ruleRows(
+	body []byte,
+	code int,
+	mode string,
+	token secret.String,
+) ([]map[string]any, error) {
 	var r rulesResponse
 
 	jerr := json.Unmarshal(body, &r)
@@ -367,19 +408,19 @@ func ruleRows(body []byte, code int, mode string) ([]map[string]any, error) {
 				code,
 				r.ErrorType,
 				r.Error,
-				body,
+				secret.RedactValues(string(body), token),
 			)
 		}
 
 	case !ok2xx(code):
-		return nil, httpErr(code, body)
+		return nil, httpErr(code, body, token)
 	case jerr != nil:
 		return nil, fmt.Errorf("HTTP %d, response is not JSON: %w", code, jerr)
 	default:
 		return nil, fmt.Errorf(
 			"HTTP %d, response is not a rules API: %.200s",
 			code,
-			body,
+			secret.RedactValues(string(body), token),
 		)
 	}
 

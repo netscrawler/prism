@@ -2,12 +2,15 @@ package postgres
 
 import (
 	"context"
+	"log/slog"
 	"testing"
 	"time"
 
+	"support_bot/internal/connection"
 	"support_bot/internal/pkg/secret"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/pashagolub/pgxmock/v4"
 	"github.com/stretchr/testify/require"
 )
@@ -37,10 +40,32 @@ func TestPoolConfig(t *testing.T) {
 	)
 	require.EqualValues(t, 7, pc.MaxConns)
 
-	require.Equal(t, 30*time.Second, Config{}.withDefaults().StatementTimeout)
+	require.Equal(t, 30*time.Second, withDefaults(Config{}).StatementTimeout)
 
 	_, err = poolConfig(Config{DSN: "://bad"})
 	require.Error(t, err)
+}
+
+func TestPoolConfigDoesNotExposeDSN(t *testing.T) {
+	const password = "test-postgres-parse-password"
+
+	dsn := secret.String("postgres://reader:" + password + "@localhost:bad/db")
+	_, err := poolConfig(Config{DSN: dsn})
+	require.ErrorContains(t, err, "parse dsn")
+	require.NotContains(t, err.Error(), dsn.Value())
+	require.NotContains(t, err.Error(), password)
+}
+
+func TestPoolConfigRegistersKeywordPassword(t *testing.T) {
+	const password = "test-postgres-keyword-password"
+
+	_, err := poolConfig(
+		Config{
+			DSN: "host=localhost user=reader dbname=reports password=" + password,
+		},
+	)
+	require.NoError(t, err)
+	require.Equal(t, "***", secret.Redact(password))
 }
 
 // newMocked создаёт сборщик с тестовым пулом PostgreSQL.
@@ -50,9 +75,26 @@ func newMocked(t *testing.T) (*Collector, pgxmock.PgxPoolIface) {
 	m, err := pgxmock.NewPool()
 	require.NoError(t, err)
 
-	return &Collector{
-		dbs: map[string]target{"main": {pool: m, timeout: 30 * time.Second}},
-	}, m
+	cfgs := map[string]Config{"main": {DSN: "postgres://reader@localhost/main"}}
+	provider := connection.NewStaticProvider(
+		connection.AppendEntries(nil, connection.Postgres, cfgs),
+	)
+
+	c, err := NewWithProvider(
+		t.Context(),
+		provider,
+		nil,
+		slog.New(slog.DiscardHandler),
+	)
+	require.NoError(t, err)
+
+	c.openPool = func(context.Context, *pgxpool.Config) (queryPool, error) {
+		return m, nil
+	}
+
+	t.Cleanup(c.Close)
+
+	return c, m
 }
 
 // TestFetch проверяет выполнение SQL-запроса и чтение строк.

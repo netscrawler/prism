@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"time"
 
+	"support_bot/internal/connection"
 	"support_bot/internal/pkg/retry"
 
 	"github.com/netscrawler/metabase-public-api"
@@ -15,16 +16,28 @@ import (
 
 // Metabase получает результаты публичных карточек Metabase через HTTP.
 type Metabase struct {
-	// client выполняет запросы к Metabase.
-	client *metabase.Client
+	// provider возвращает настройки подключения.
+	provider connection.Provider
+	// client выполняет HTTP-запросы к Metabase.
+	client *http.Client
 }
 
 // New создаёт клиент Metabase с повтором временных ошибок и пятиминутным тайм-аутом.
 func New(baseURL string) *Metabase {
-	rt := retry.NewRoundTripper(http.DefaultTransport)
-	client := http.Client{Transport: rt, Timeout: 5 * time.Minute}
+	return NewWithProvider(connection.NewStaticProvider([]connection.Entry{{
+		Kind: connection.Metabase, Name: connection.DefaultName,
+		Config: connection.MetabaseConfig{Domain: baseURL},
+	}}))
+}
 
-	return &Metabase{client: metabase.NewClient(baseURL, &client)}
+// NewWithProvider создаёт коллектор, читающий настройки перед каждым запросом.
+func NewWithProvider(provider connection.Provider) *Metabase {
+	rt := retry.NewRoundTripper(http.DefaultTransport)
+
+	return &Metabase{
+		provider: provider,
+		client:   &http.Client{Transport: rt, Timeout: 5 * time.Minute},
+	}
 }
 
 // Fetch выполняет карточку Metabase с категориальными фильтрами и декодирует JSON-строки.
@@ -37,13 +50,22 @@ func (m *Metabase) Fetch(
 		return nil, fmt.Errorf("metabase query context : %w", err)
 	}
 
+	cfg, err := connection.GetConfig[connection.MetabaseConfig](
+		ctx, m.provider, connection.Metabase, connection.DefaultName,
+	)
+	if err != nil {
+		return nil, err
+	}
+
 	var filters []metabase.Filter
 
 	for k, v := range params {
 		filters = append(filters, metabase.NewCategoryFilter(k, v))
 	}
 
-	data, err := m.client.CardQuery(ctx, cardUUID, metabase.FormatJSON, filters)
+	client := metabase.NewClient(cfg.Domain, m.client)
+
+	data, err := client.CardQuery(ctx, cardUUID, metabase.FormatJSON, filters)
 	if err != nil {
 		return nil, fmt.Errorf("metabase card query : %w", err)
 	}

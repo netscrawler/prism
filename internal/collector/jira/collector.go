@@ -9,23 +9,31 @@ import (
 	"net/url"
 	"path"
 
+	"support_bot/internal/connection"
 	"support_bot/internal/pkg/retry"
+	"support_bot/internal/pkg/secret"
 )
 
 // Collector выполняет JQL-запросы к Jira.
 type Collector struct {
-	// cfg содержит адрес Jira, токен и таймаут.
-	cfg Config
+	// provider возвращает адрес Jira, токен и таймаут.
+	provider connection.Provider
 	// client выполняет HTTP-запросы с повтором временных ошибок.
 	client *http.Client
 }
 
 // New создаёт клиент Jira с заданными настройками.
 func New(cfg Config) *Collector {
-	rt := retry.NewRoundTripper(http.DefaultTransport)
-	client := &http.Client{Transport: rt, Timeout: cfg.Timeout}
+	return NewWithProvider(connection.NewStaticProvider([]connection.Entry{{
+		Kind: connection.Jira, Name: connection.DefaultName, Config: cfg,
+	}}))
+}
 
-	return &Collector{cfg: cfg, client: client}
+// NewWithProvider создаёт коллектор, читающий настройки перед каждым запросом.
+func NewWithProvider(provider connection.Provider) *Collector {
+	rt := retry.NewRoundTripper(http.DefaultTransport)
+
+	return &Collector{provider: provider, client: &http.Client{Transport: rt}}
 }
 
 // Fetch возвращает найденные задачи и метаданные поиска по JQL.
@@ -34,7 +42,25 @@ func (c *Collector) Fetch(
 	jql string,
 	params map[string]string,
 ) ([]map[string]any, error) {
-	u, err := url.Parse(c.cfg.JiraHost)
+	cfg, err := connection.GetConfig[Config](
+		ctx, c.provider, connection.Jira, connection.DefaultName,
+	)
+	if err != nil {
+		return nil, err
+	}
+
+	rows, err := c.fetch(ctx, jql, params, cfg)
+
+	return rows, secret.RedactError(err, cfg.AuthToken)
+}
+
+func (c *Collector) fetch(
+	ctx context.Context,
+	jql string,
+	params map[string]string,
+	cfg Config,
+) ([]map[string]any, error) {
+	u, err := url.Parse(cfg.JiraHost)
 	if err != nil {
 		return nil, err
 	}
@@ -60,7 +86,7 @@ func (c *Collector) Fetch(
 		return nil, err
 	}
 
-	resp, err := c.do(req)
+	resp, err := c.do(req, cfg)
 	if err != nil {
 		return nil, err
 	}
@@ -79,11 +105,15 @@ func (c *Collector) Fetch(
 }
 
 // do авторизует запрос и проверяет успешный HTTP-статус.
-func (c *Collector) do(req *http.Request) (*http.Response, error) {
-	req.Header.Set("Authorization", "Bearer "+c.cfg.AuthToken.Value())
+func (c *Collector) do(req *http.Request, cfg Config) (*http.Response, error) {
+	req.Header.Set("Authorization", "Bearer "+cfg.AuthToken.Value())
 	req.Header.Set("Accept", "application/json")
 
-	resp, err := c.client.Do(req)
+	client := *c.client
+
+	client.Timeout = cfg.Timeout
+
+	resp, err := client.Do(req)
 	if err != nil {
 		return nil, err
 	}

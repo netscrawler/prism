@@ -15,13 +15,15 @@ import (
 	"net/http"
 	"strings"
 
+	"support_bot/internal/connection"
 	"support_bot/internal/pkg/retry"
+	"support_bot/internal/pkg/secret"
 )
 
 // Collector получает отчёты и список приложений через API AppMetrica.
 type Collector struct {
-	// cfg содержит учётные данные и настройки таймаута.
-	cfg *Config
+	// provider возвращает учётные данные и настройки таймаута.
+	provider connection.Provider
 	// client выполняет HTTP-запросы с повтором временных ошибок.
 	client *http.Client
 
@@ -31,13 +33,22 @@ type Collector struct {
 
 // NewCollector создаёт коллектор с повтором временных HTTP-ошибок.
 func NewCollector(cfg *Config, log *slog.Logger) *Collector {
+	return NewWithProvider(connection.NewStaticProvider([]connection.Entry{{
+		Kind: connection.AppMetrica, Name: connection.DefaultName, Config: *cfg,
+	}}), log)
+}
+
+// NewWithProvider создаёт коллектор, читающий настройки перед каждым запросом.
+func NewWithProvider(
+	provider connection.Provider,
+	log *slog.Logger,
+) *Collector {
 	rt := retry.NewRoundTripper(http.DefaultTransport)
-	client := &http.Client{Transport: rt, Timeout: cfg.Timeout}
 
 	return &Collector{
-		cfg:    cfg,
-		client: client,
-		log:    log,
+		provider: provider,
+		client:   &http.Client{Transport: rt},
+		log:      log,
 	}
 }
 
@@ -46,6 +57,24 @@ func (c *Collector) Fetch(
 	ctx context.Context,
 	target string,
 	params map[string]string,
+) ([]map[string]any, error) {
+	cfg, err := connection.GetConfig[Config](
+		ctx, c.provider, connection.AppMetrica, connection.DefaultName,
+	)
+	if err != nil {
+		return nil, err
+	}
+
+	rows, err := c.fetch(ctx, target, params, cfg)
+
+	return rows, secret.RedactError(err, cfg.OAuthToken)
+}
+
+func (c *Collector) fetch(
+	ctx context.Context,
+	target string,
+	params map[string]string,
+	cfg Config,
 ) ([]map[string]any, error) {
 	req, err := http.NewRequestWithContext(
 		ctx,
@@ -65,15 +94,25 @@ func (c *Collector) Fetch(
 
 	req.URL.RawQuery = q.Encode()
 
-	c.log.Debug("making request", "url", req.URL.String())
+	c.log.DebugContext(
+		ctx,
+		"making request",
+		"url",
+		secret.RedactValues(req.URL.String(), cfg.OAuthToken),
+	)
 
-	raw, err := c.do(req)
+	raw, err := c.do(req, cfg)
 	if err != nil {
 		return nil, err
 	}
 	defer raw.Body.Close()
 
-	c.log.Debug("parsing response", "status", raw.Status)
+	c.log.DebugContext(
+		ctx,
+		"parsing response",
+		"status",
+		secret.RedactValues(raw.Status, cfg.OAuthToken),
+	)
 
 	mediaType, _, err := mime.ParseMediaType(raw.Header.Get("Content-Type"))
 	if err != nil {
@@ -94,6 +133,22 @@ func (c *Collector) Fetch(
 func (c *Collector) GetApplications(
 	ctx context.Context,
 ) ([]SupportedApplications, error) {
+	cfg, err := connection.GetConfig[Config](
+		ctx, c.provider, connection.AppMetrica, connection.DefaultName,
+	)
+	if err != nil {
+		return nil, err
+	}
+
+	apps, err := c.getApplications(ctx, cfg)
+
+	return apps, secret.RedactError(err, cfg.OAuthToken)
+}
+
+func (c *Collector) getApplications(
+	ctx context.Context,
+	cfg Config,
+) ([]SupportedApplications, error) {
 	req, err := http.NewRequestWithContext(
 		ctx,
 		http.MethodGet,
@@ -104,7 +159,7 @@ func (c *Collector) GetApplications(
 		return nil, err
 	}
 
-	resp, err := c.do(req)
+	resp, err := c.do(req, cfg)
 	if err != nil {
 		return nil, err
 	}
@@ -134,10 +189,14 @@ func (c *Collector) GetApplications(
 }
 
 // do добавляет OAuth-токен и принимает только успешный ответ API.
-func (c *Collector) do(req *http.Request) (*http.Response, error) {
-	req.Header.Set("Authorization", "OAuth "+c.cfg.OAuthToken.Value())
+func (c *Collector) do(req *http.Request, cfg Config) (*http.Response, error) {
+	req.Header.Set("Authorization", "OAuth "+cfg.OAuthToken.Value())
 
-	resp, err := c.client.Do(req)
+	client := *c.client
+
+	client.Timeout = cfg.Timeout
+
+	resp, err := client.Do(req)
 	if err != nil {
 		return nil, err
 	}

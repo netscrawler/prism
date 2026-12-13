@@ -15,7 +15,9 @@ import (
 	"strings"
 	"time"
 
+	"support_bot/internal/connection"
 	"support_bot/internal/pkg/funcs"
+	"support_bot/internal/pkg/secret"
 )
 
 // Настройки API задают тайм-аут запроса при отсутствии значения источника.
@@ -37,15 +39,15 @@ type source struct {
 	// endpoint — адрес JSON-RPC API Zabbix.
 	endpoint string
 	// token — токен доступа к API.
-	token string
+	token secret.String
 	// timeout — ограничение времени запроса.
 	timeout time.Duration
 }
 
 // Collector выполняет читающие запросы к настроенным серверам Zabbix.
 type Collector struct {
-	// sources — подключения к серверам по имени источника.
-	sources map[string]source
+	// provider хранит подключения к серверам по имени источника.
+	provider connection.Provider
 	// Без retry.NewRoundTripper: он переотправляет уже прочитанное тело POST, повтор ушёл бы пустым.
 	// client — HTTP-клиент для JSON-RPC запросов.
 	client *http.Client
@@ -55,24 +57,23 @@ type Collector struct {
 
 // New создаёт коллектор; валидацию делаем тут, т.к. env-default для значений map не работает.
 func New(cfgs map[string]Config, log *slog.Logger) (*Collector, error) {
-	sources := make(map[string]source, len(cfgs))
-
 	for name, c := range cfgs {
-		switch {
-		case c.URL == "":
-			return nil, fmt.Errorf("zabbix %q: url is not set", name)
-		case c.Token == "":
-			return nil, fmt.Errorf("zabbix %q: token is not set", name)
-		}
-
-		sources[name] = source{
-			endpoint: strings.TrimRight(c.URL, "/") + "/api_jsonrpc.php",
-			token:    c.Token.Value(),
-			timeout:  cmp.Or(c.Timeout, defaultTimeout),
+		if err := connection.Zabbix.Validate(c, nil); err != nil {
+			return nil, fmt.Errorf("zabbix %q: %w", name, err)
 		}
 	}
 
-	return &Collector{sources: sources, client: &http.Client{}, log: log}, nil
+	entries := connection.AppendEntries(nil, connection.Zabbix, cfgs)
+
+	return NewWithProvider(connection.NewStaticProvider(entries), log), nil
+}
+
+// NewWithProvider создаёт сборщик, который читает настройки при каждом запросе.
+func NewWithProvider(
+	provider connection.Provider,
+	log *slog.Logger,
+) *Collector {
+	return &Collector{provider: provider, client: &http.Client{}, log: log}
 }
 
 // request содержит имя метода и параметры JSON-RPC запроса.
@@ -102,9 +103,18 @@ func (c *Collector) Fetch(
 	target, query string,
 	params map[string]string,
 ) ([]map[string]any, error) {
-	src, ok := c.sources[target]
-	if !ok {
+	cfg, err := connection.GetConfig[Config](
+		ctx,
+		c.provider,
+		connection.Zabbix,
+		target,
+	)
+	if errors.Is(err, connection.ErrNotFound) {
 		return nil, fmt.Errorf("unknown zabbix %q", target)
+	}
+
+	if err != nil {
+		return nil, fmt.Errorf("zabbix %s: %w", target, err)
 	}
 
 	req, err := parseQuery(query)
@@ -132,9 +142,19 @@ func (c *Collector) Fetch(
 		slog.String("method", req.Method),
 	)
 
+	src := source{
+		endpoint: strings.TrimRight(cfg.URL, "/") + "/api_jsonrpc.php",
+		token:    cfg.Token,
+		timeout:  cmp.Or(cfg.Timeout, defaultTimeout),
+	}
+
 	rows, err := c.call(ctx, src, req.Method, p)
 	if err != nil {
-		return nil, fmt.Errorf("zabbix %s: %w", target, err)
+		return nil, fmt.Errorf(
+			"zabbix %s: %w",
+			target,
+			secret.RedactError(err, src.token),
+		)
 	}
 
 	return rows, nil
@@ -242,7 +262,7 @@ func (c *Collector) call(
 	}
 
 	req.Header.Set("Content-Type", "application/json-rpc")
-	req.Header.Set("Authorization", "Bearer "+src.token)
+	req.Header.Set("Authorization", "Bearer "+src.token.Value())
 
 	resp, err := c.client.Do(req)
 	if err != nil {
@@ -257,7 +277,11 @@ func (c *Collector) call(
 	}
 
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return nil, fmt.Errorf("HTTP %d: %.200s", resp.StatusCode, raw)
+		return nil, fmt.Errorf(
+			"HTTP %d: %.200s",
+			resp.StatusCode,
+			secret.RedactValues(string(raw), src.token),
+		)
 	}
 
 	var r response

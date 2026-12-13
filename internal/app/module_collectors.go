@@ -2,7 +2,10 @@ package app
 
 import (
 	"context"
+	"errors"
 	"log/slog"
+	"maps"
+	"slices"
 
 	"support_bot/internal/collector"
 	"support_bot/internal/collector/appmetrica"
@@ -14,6 +17,8 @@ import (
 	"support_bot/internal/collector/prometheus"
 	"support_bot/internal/collector/zabbix"
 	"support_bot/internal/config"
+	"support_bot/internal/connection"
+	"support_bot/internal/db/sqlcgen"
 	"support_bot/internal/models"
 	"support_bot/internal/pkg/secret"
 	pgdb "support_bot/internal/postgres"
@@ -42,35 +47,55 @@ var collectorsModule = fx.Module(
 		newCipher,
 		newSecretStore,
 		newHTTPCollector,
+		newConnectionProvider,
 		newCollector,
 	),
 )
 
+func newConnectionProvider(
+	ctx context.Context,
+	cfg *config.Config,
+	rdb *pgdb.DB,
+	cipher *secret.Cipher,
+	log *slog.Logger,
+) (*connection.Source, error) {
+	dbCtx, cancel := context.WithTimeout(ctx, cfg.Database.DatabaseConnect)
+	defer cancel()
+
+	return connection.NewProvider(
+		dbCtx, cfg.ConnectionEntries(), sqlcgen.New(rdb.GetConn()), cipher, log,
+	)
+}
+
 // newMetabase создаёт клиент Metabase по адресу из конфигурации.
-func newMetabase(cfg *config.Config) *metabase.Metabase {
-	return metabase.New(cfg.MetabaseDomain)
+func newMetabase(sources *connection.Source) *metabase.Metabase {
+	return metabase.NewWithProvider(sources)
 }
 
 // newAppMetricaCollector создаёт коллектор AppMetrica и регистрирует его завершение.
 func newAppMetricaCollector(
 	ctx context.Context,
-	cfg *config.Config,
+	sources *connection.Source,
 	log *slog.Logger,
 ) *appmetrica.Collector {
-	appM := appmetrica.NewCollector(&cfg.AppMetrica, log)
+	appM := appmetrica.NewWithProvider(sources, log)
 
 	sup, err := appM.GetApplications(ctx)
-	if err != nil {
+	switch {
+	case errors.Is(err, connection.ErrNotFound):
+		return appM
+	case err != nil:
 		log.ErrorContext(
 			ctx,
 			"error getting available applications for app metrica collector",
 			slog.Any("error", err),
 		)
-	} else {
+
+	default:
 		log.InfoContext(
 			ctx,
 			"get available apps for collect data from app metrica",
-			slog.Any("apps", sup),
+			slog.Int("count", len(sup)),
 		)
 	}
 
@@ -78,8 +103,8 @@ func newAppMetricaCollector(
 }
 
 // newJira создаёт клиент Jira по настройкам приложения.
-func newJira(cfg *config.Config) *jira.Collector {
-	return jira.New(cfg.Jira)
+func newJira(sources *connection.Source) *jira.Collector {
+	return jira.NewWithProvider(sources)
 }
 
 // newPostgresCollector создаёт коллектор PostgreSQL и регистрирует закрытие его соединений.
@@ -87,9 +112,16 @@ func newPostgresCollector(
 	ctx context.Context,
 	lc fx.Lifecycle,
 	cfg *config.Config,
+	sources *connection.Source,
 	log *slog.Logger,
 ) (*postgres.Collector, error) {
-	pg, err := postgres.New(ctx, cfg.Databases, log)
+	var warmNames []string
+
+	if sources.Mode() == connection.ConfigMode {
+		warmNames = slices.Sorted(maps.Keys(cfg.Databases))
+	}
+
+	pg, err := postgres.NewWithProvider(ctx, sources, warmNames, log)
 	if err != nil {
 		return nil, err
 	}
@@ -105,26 +137,26 @@ func newPostgresCollector(
 
 // newPrometheusCollector создаёт коллектор Prometheus по настроенным источникам.
 func newPrometheusCollector(
-	cfg *config.Config,
+	sources *connection.Source,
 	log *slog.Logger,
-) (*prometheus.Collector, error) {
-	return prometheus.New(cfg.Prometheus, cfg.Grafana, log)
+) *prometheus.Collector {
+	return prometheus.NewWithProvider(sources, log)
 }
 
 // newGrafanaAlertsCollector создаёт коллектор предупреждений Grafana.
 func newGrafanaAlertsCollector(
-	cfg *config.Config,
+	sources *connection.Source,
 	log *slog.Logger,
 ) *grafana.Collector {
-	return grafana.New(cfg.Grafana, log)
+	return grafana.NewWithProvider(sources, log)
 }
 
 // newZabbixCollector создаёт коллектор Zabbix по настроенным источникам.
 func newZabbixCollector(
-	cfg *config.Config,
+	sources *connection.Source,
 	log *slog.Logger,
-) (*zabbix.Collector, error) {
-	return zabbix.New(cfg.Zabbix, log)
+) *zabbix.Collector {
+	return zabbix.NewWithProvider(sources, log)
 }
 
 // newCipher возвращает nil без SECRETS_KEY: секреты из БД тогда недоступны.
@@ -143,11 +175,11 @@ func newSecretStore(rdb *pgdb.DB, c *secret.Cipher) *store.SecretStore {
 
 // newHTTPCollector создаёт HTTP-коллектор с доступом к разрешённым секретам.
 func newHTTPCollector(
-	cfg *config.Config,
+	sources *connection.Source,
 	secrets *store.SecretStore,
 	log *slog.Logger,
-) (*httpcoll.Collector, error) {
-	return httpcoll.New(cfg.HTTPSources, secrets, log)
+) *httpcoll.Collector {
+	return httpcoll.NewWithProvider(sources, secrets, log)
 }
 
 // newCollector объединяет источники данных в коллектор отчётов.

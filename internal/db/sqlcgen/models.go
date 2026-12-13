@@ -84,6 +84,18 @@ type Chat struct {
 	ChType      string
 }
 
+type Connection struct {
+	ID             pgtype.UUID
+	Name           string
+	Kind           string
+	Properties     []byte
+	Secrets        []byte
+	Revision       int64
+	UpdatedAt      pgtype.Timestamptz
+	UpdatedByID    pgtype.UUID
+	UpdatedByLogin string
+}
+
 type Cron struct {
 	ID          int32
 	Cron        string
