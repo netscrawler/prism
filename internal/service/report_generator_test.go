@@ -9,11 +9,15 @@ import (
 	"support_bot/internal/models"
 )
 
+// fakeReportDB возвращает подготовленный отчёт по публичному идентификатору.
 type fakeReportDB struct {
+	// report содержит отчёт для генерации.
 	report *models.Report
-	err    error
+	// err задаёт ошибку, возвращаемую тестовой реализацией.
+	err error
 }
 
+// GetByPublicID возвращает заданный отчёт и ошибку поиска.
 func (f fakeReportDB) GetByPublicID(
 	_ context.Context,
 	_ string,
@@ -21,11 +25,15 @@ func (f fakeReportDB) GetByPublicID(
 	return f.report, f.err
 }
 
+// fakeReportGenerator возвращает подготовленный результат генерации.
 type fakeReportGenerator struct {
+	// data задаёт данные, возвращаемые тестовым генератором.
 	data models.Data
-	err  error
+	// err задаёт ошибку, возвращаемую тестовой реализацией.
+	err error
 }
 
+// Generate возвращает заданные данные и ошибку генерации.
 func (f fakeReportGenerator) Generate(
 	_ context.Context,
 	_ models.Report,

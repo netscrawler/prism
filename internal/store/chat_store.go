@@ -13,16 +13,15 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-// ChatStore реализует service.ChatProvider поверх sqlc-запросов chat.sql.
-// Заменяет internal/tg_bot/repository.ChatRepository, чья GetByTitle
-// содержала баг: nil-указатель передавался в sqlx.GetContext и приводил к
-// панике при любом совпадении. Генерируемый sqlc-метод возвращает строку
-// значением, поэтому такой класс ошибок здесь структурно невозможен.
+// ChatStore хранит Telegram-чаты и ищет их по идентификатору или названию.
 type ChatStore struct {
-	q   *sqlcgen.Queries
+	// q выполняет типизированные запросы к PostgreSQL.
+	q *sqlcgen.Queries
+	// log записывает события и ошибки хранилища.
 	log *slog.Logger
 }
 
+// NewChatStore создаёт хранилище чатов поверх пула PostgreSQL.
 func NewChatStore(pool *pgxpool.Pool, log *slog.Logger) *ChatStore {
 	return &ChatStore{
 		q:   sqlcgen.New(pool),
@@ -30,6 +29,7 @@ func NewChatStore(pool *pgxpool.Pool, log *slog.Logger) *ChatStore {
 	}
 }
 
+// Create сохраняет Telegram-чат и его статус активности.
 func (s *ChatStore) Create(ctx context.Context, chat *models.TgChatDTO) error {
 	_, err := s.q.CreateChat(ctx, sqlcgen.CreateChatParams{
 		ChatID:      chat.ChatID,
@@ -46,12 +46,8 @@ func (s *ChatStore) Create(ctx context.Context, chat *models.TgChatDTO) error {
 	return nil
 }
 
-// Exists проверяет наличие чата по chat_id — реальному уникальному
-// естественному ключу таблицы chats (в отличие от title, который может
-// повторяться у разных чатов). Используется service.Chat.Add при
-// регистрации, чтобы не путать разные Telegram-группы с одинаковым
-// отображаемым названием. Переиспользует тот же sqlc-запрос, что и
-// ReportStore.getOrCreateChat.
+// Exists проверяет наличие чата по уникальному Telegram ID: названия
+// разных чатов могут совпадать.
 func (s *ChatStore) Exists(ctx context.Context, chatID int64) (bool, error) {
 	_, err := s.q.FindChatIDByChatID(ctx, chatID)
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -65,6 +61,7 @@ func (s *ChatStore) Exists(ctx context.Context, chatID int64) (bool, error) {
 	return true, nil
 }
 
+// GetByTitle возвращает чат с указанным названием или ошибку отсутствия записи.
 func (s *ChatStore) GetByTitle(
 	ctx context.Context,
 	title string,
@@ -87,10 +84,7 @@ func (s *ChatStore) GetByTitle(
 	return &chat, nil
 }
 
-// GetAll возвращает чаты с is_active = false — это осознанное, зафиксированное
-// на этапе планирования архитектуры поведение (не баг): неиспользуемый
-// вариант с is_active = true в старом коде был мёртвым кодом и в sqlc-версию
-// не переносится.
+// GetAll возвращает неактивные чаты из хранилища.
 func (s *ChatStore) GetAll(ctx context.Context) ([]models.TgChatDTO, error) {
 	rows, err := s.q.ListChats(ctx)
 	if err != nil {
@@ -113,6 +107,7 @@ func (s *ChatStore) GetAll(ctx context.Context) ([]models.TgChatDTO, error) {
 	return chats, nil
 }
 
+// Delete удаляет чат по его Telegram-идентификатору.
 func (s *ChatStore) Delete(ctx context.Context, chatID int64) error {
 	if err := s.q.DeleteChat(ctx, chatID); err != nil {
 		return fmt.Errorf("delete chat: %w", err)
@@ -121,6 +116,7 @@ func (s *ChatStore) Delete(ctx context.Context, chatID int64) error {
 	return nil
 }
 
+// mapChatRow преобразует строку БД в модель чата.
 func mapChatRow(
 	id int32, chatID int64, title *string, chatType string,
 	description *string, isActive bool, chType string,

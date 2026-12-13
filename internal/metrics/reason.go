@@ -39,6 +39,7 @@ func Reason(err error) string {
 	return "other"
 }
 
+// httpClass относит HTTP-код к группе клиентских или серверных ошибок.
 func httpClass(code int) string {
 	switch {
 	case code >= 400 && code < 500:

@@ -26,9 +26,9 @@ type responseRecorder struct {
 	http.ResponseWriter
 
 	// status HTTP-статус ответа.
-	status      int
+	status int
 	// body хранит значение body.
-	body        bytes.Buffer
+	body bytes.Buffer
 	// maxBodySize хранит значение max body size.
 	maxBodySize int64
 }
@@ -74,7 +74,9 @@ func (mw *MW) LogRequest(next http.Handler) http.Handler {
 			loggedBody = buf
 
 			r.Body = struct {
+				// Reader — источник содержимого тела HTTP-запроса.
 				io.Reader
+				// Closer — закрытие исходного тела HTTP-запроса.
 				io.Closer
 			}{
 				Reader: io.MultiReader(bytes.NewReader(buf), r.Body),

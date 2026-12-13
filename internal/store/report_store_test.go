@@ -24,6 +24,7 @@ func NewReportStoreForTest(q *sqlcgen.Queries) *ReportStore {
 	return &ReportStore{q: q, log: slog.Default()}
 }
 
+// TestReportStore_GetByID_LoadsAllFields проверяет заполнение отчёта связанными данными при поиске по ID.
 func TestReportStore_GetByID_LoadsAllFields(t *testing.T) {
 	pool, err := pgxmock.NewPool()
 	if err != nil {
@@ -365,10 +366,15 @@ func TestReportStore_GetByID_PipelineNotFound(t *testing.T) {
 // этой страницы, а не пустой срез.
 func TestReportStore_LoadPaged_ClampsPage(t *testing.T) {
 	tests := []struct {
-		name         string
-		page         int
-		total        int64
-		wantOffset   int32
+		// name задаёт имя тестового случая.
+		name string
+		// page задаёт номер тестовой страницы.
+		page int
+		// total задаёт ожидаемое общее число записей.
+		total int64
+		// wantOffset задаёт ожидаемое смещение запроса.
+		wantOffset int32
+		// mockRowNames задаёт имена строк, возвращаемых заглушкой.
 		mockRowNames []string
 	}{
 		{
@@ -449,6 +455,7 @@ func TestReportStore_LoadPaged_ClampsPage(t *testing.T) {
 	}
 }
 
+// TestReportStore_Create_AlreadyExists проверяет отказ в создании отчёта с занятым именем.
 func TestReportStore_Create_AlreadyExists(t *testing.T) {
 	pool, err := pgxmock.NewPool()
 	if err != nil {
@@ -487,6 +494,7 @@ func execTxOnMock(
 	return s.createWithPool(context.Background(), pool, rep)
 }
 
+// TestReportStore_Create_NewReport_NoDependencies проверяет создание отчёта без связанных записей.
 func TestReportStore_Create_NewReport_NoDependencies(t *testing.T) {
 	pool, err := pgxmock.NewPool()
 	if err != nil {
@@ -918,6 +926,7 @@ func TestReportStore_Load_PartialResult(t *testing.T) {
 	}
 }
 
+// TestMapCardRows_OptionsAndSecret проверяет перенос параметров и секрета карточки из строк БД.
 func TestMapCardRows_OptionsAndSecret(t *testing.T) {
 	name := "tok"
 	cards := mapCardRows([]sqlcgen.ListCardsByReportIDRow{
@@ -940,6 +949,7 @@ func TestMapCardRows_OptionsAndSecret(t *testing.T) {
 	}
 }
 
+// TestReportStore_getOrCreateQuery_OptionsAndSecret проверяет сохранение параметров и секрета нового запроса.
 func TestReportStore_getOrCreateQuery_OptionsAndSecret(t *testing.T) {
 	pool, err := pgxmock.NewPool()
 	if err != nil {
@@ -973,6 +983,7 @@ func TestReportStore_getOrCreateQuery_OptionsAndSecret(t *testing.T) {
 	}
 }
 
+// TestReportStore_getOrCreateQuery_SecretNotFound проверяет ошибку при отсутствии секрета запроса.
 func TestReportStore_getOrCreateQuery_SecretNotFound(t *testing.T) {
 	pool, err := pgxmock.NewPool()
 	if err != nil {

@@ -12,7 +12,7 @@ import (
 	"github.com/prometheus/client_golang/prometheus/testutil"
 )
 
-// TestMW_Metrics_CountsByRoutePatternAndStatus проверяет сценарий mw metrics counts by route pattern and status.
+// TestMW_Metrics_CountsByRoutePatternAndStatus проверяет метки маршрута и статуса в счётчике HTTP-запросов.
 func TestMW_Metrics_CountsByRoutePatternAndStatus(t *testing.T) {
 	mw := NewMiddleware(slog.New(slog.DiscardHandler), 0)
 

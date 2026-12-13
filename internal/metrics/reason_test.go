@@ -11,16 +11,26 @@ import (
 	"github.com/mymmrac/telego/telegoapi"
 )
 
+// timeoutError имитирует сетевую ошибку тайм-аута.
 type timeoutError struct{}
 
-func (timeoutError) Error() string   { return "timeout" }
-func (timeoutError) Timeout() bool   { return true }
+// Error возвращает текст тестовой сетевой ошибки.
+func (timeoutError) Error() string { return "timeout" }
+
+// Timeout сообщает, что тестовая ошибка вызвана тайм-аутом.
+func (timeoutError) Timeout() bool { return true }
+
+// Temporary сообщает, что тестовая ошибка временна.
 func (timeoutError) Temporary() bool { return false }
 
+// TestReason проверяет стабильные категории причин сбоев для метрик.
 func TestReason(t *testing.T) {
 	tests := []struct {
+		// name — название проверяемой ошибки.
 		name string
-		err  error
+		// err — ошибка для классификации.
+		err error
+		// want — ожидаемая категория причины сбоя.
 		want string
 	}{
 		{"nil", nil, ""},
@@ -51,6 +61,7 @@ func TestReason(t *testing.T) {
 	}
 }
 
+// TestReportCtx проверяет запись и чтение имени отчёта из контекста.
 func TestReportCtx(t *testing.T) {
 	if got := ReportFrom(context.Background()); got != "" {
 		t.Errorf("ReportFrom(empty) = %q", got)

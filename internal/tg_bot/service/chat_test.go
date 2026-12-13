@@ -9,18 +9,21 @@ import (
 	"support_bot/internal/models"
 )
 
-// fakeChatProvider — рукописная реализация ChatProvider для тестов Chat.Add.
-// GetByTitle паникует по умолчанию: этот тест-план проверяет, что Add больше
-// не обращается к GetByTitle для проверки дубликатов (решение об уникальности
-// теперь принимается по chat_id через Exists).
+// fakeChatProvider проверяет добавление чата: поиск дубликата должен идти по
+// идентификатору чата, а вызов поиска по названию вызывает панику.
 type fakeChatProvider struct {
+	// existsFn задаёт ответ тестового хранилища о существовании чата.
 	existsFn func(ctx context.Context, chatID int64) (bool, error)
 
+	// createCalled считает вызовы создания чата.
 	createCalled bool
-	createChat   *models.TgChatDTO
-	createErr    error
+	// createChat запоминает созданный чат.
+	createChat *models.TgChatDTO
+	// createErr задаёт ошибку создания чата.
+	createErr error
 }
 
+// Create сохраняет новую запись в хранилище.
 func (f *fakeChatProvider) Create(
 	_ context.Context,
 	chat *models.TgChatDTO,
@@ -31,6 +34,7 @@ func (f *fakeChatProvider) Create(
 	return f.createErr
 }
 
+// Exists возвращает подготовленный ответ о существовании чата.
 func (f *fakeChatProvider) Exists(
 	ctx context.Context,
 	chatID int64,
@@ -38,6 +42,7 @@ func (f *fakeChatProvider) Exists(
 	return f.existsFn(ctx, chatID)
 }
 
+// GetByTitle вызывает панику, если тестируемый код ищет дубликат по названию чата.
 func (f *fakeChatProvider) GetByTitle(
 	context.Context,
 	string,
@@ -47,32 +52,32 @@ func (f *fakeChatProvider) GetByTitle(
 	)
 }
 
+// GetAll вызывает панику при неожиданном чтении списка чатов.
 func (f *fakeChatProvider) GetAll(context.Context) ([]models.TgChatDTO, error) {
 	panic("GetAll is not exercised by these tests")
 }
 
+// Delete вызывает панику при неожиданном удалении чата.
 func (f *fakeChatProvider) Delete(context.Context, int64) error {
 	panic("Delete is not exercised by these tests")
 }
 
-// fakeAdminNotifier не возвращает ни одного администратора, поэтому
-// Notify.SendAdminNotify завершается до обращения к Telegram — это позволяет
-// сконструировать реальный *Notify в тесте без production-сеама для подмены
-// доставки.
+// fakeAdminNotifier возвращает пустой список администраторов для тестов уведомлений.
 type fakeAdminNotifier struct{}
 
+// GetAllAdmins возвращает пустой список тестовых администраторов.
 func (fakeAdminNotifier) GetAllAdmins(context.Context) ([]models.User, error) {
 	return nil, nil
 }
 
+// newTestNotify создаёт отправитель уведомлений с пустым списком администраторов.
 func newTestNotify() *Notify {
 	return NewNotify(nil, fakeAdminNotifier{}, slog.Default())
 }
 
 // TestChat_Add_AllowsSameTitleWithDifferentChatID проверяет, что регистрация
-// разрешена, если title совпадает с уже существующим чатом, но chat_id другой —
-// это одобренное изменение поведения: раньше проверка на дубликат шла по
-// title, что ошибочно блокировало разные Telegram-группы с одинаковым именем.
+// разрешена, если название совпадает с уже существующим чатом, но идентификатор
+// Telegram отличается.
 func TestChat_Add_AllowsSameTitleWithDifferentChatID(t *testing.T) {
 	repo := &fakeChatProvider{
 		existsFn: func(_ context.Context, chatID int64) (bool, error) {
@@ -106,8 +111,7 @@ func TestChat_Add_AllowsSameTitleWithDifferentChatID(t *testing.T) {
 }
 
 // TestChat_Add_RejectsDuplicateChatID проверяет, что регистрация отклоняется,
-// когда chat_id уже существует — это единственный случай, который теперь
-// считается дубликатом.
+// когда идентификатор Telegram уже существует.
 func TestChat_Add_RejectsDuplicateChatID(t *testing.T) {
 	repo := &fakeChatProvider{
 		existsFn: func(_ context.Context, chatID int64) (bool, error) {
@@ -137,8 +141,8 @@ func TestChat_Add_RejectsDuplicateChatID(t *testing.T) {
 }
 
 // TestChat_Add_LookupErrorNotifiesAndDoesNotCreate проверяет, что ошибка
-// проверки существования чата приводит к отказу (fail closed): Create не
-// вызывается, ошибка одновременно относится к models.ErrInternal и к
+// проверки существования чата приводит к отказу: создание не вызывается,
+// ошибка одновременно относится к [models.ErrInternal] и к
 // исходной ошибке БД, а уведомление администраторам отправляется без паники
 // (список администраторов пуст).
 func TestChat_Add_LookupErrorNotifiesAndDoesNotCreate(t *testing.T) {

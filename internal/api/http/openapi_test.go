@@ -37,12 +37,19 @@ func diffRoutes(
 	return notDocumented, notRegistered
 }
 
-// TestDiffRoutes проверяет сценарий diff routes.
+// TestDiffRoutes проверяет различия маршрутов сервера и описания OpenAPI.
 func TestDiffRoutes(t *testing.T) {
 	tests := []struct {
-		name                     string
-		registered, documented   []string
-		wantNotDoc, wantNotRegis []string
+		// name — название проверяемого сценария.
+		name string
+		// registered — пути, зарегистрированные сервером.
+		registered []string
+		// documented — пути из OpenAPI-описания.
+		documented []string
+		// wantNotDoc — пути сервера без OpenAPI-описания.
+		wantNotDoc []string
+		// wantNotRegis — пути из OpenAPI без серверного маршрута.
+		wantNotRegis []string
 	}{
 		{"match", []string{"GET /a"}, []string{"GET /a"}, nil, nil},
 		{
@@ -72,7 +79,7 @@ func TestDiffRoutes(t *testing.T) {
 	}
 }
 
-// TestOpenAPI_MatchesRoutes проверяет сценарий open api matches routes.
+// TestOpenAPI_MatchesRoutes проверяет соответствие маршрутов спецификации OpenAPI серверу.
 func TestOpenAPI_MatchesRoutes(t *testing.T) {
 	log := slog.New(slog.DiscardHandler)
 	s := New(
@@ -94,6 +101,7 @@ func TestOpenAPI_MatchesRoutes(t *testing.T) {
 	}
 
 	var spec struct {
+		// Paths — пути, описанные в OpenAPI.
 		Paths map[string]map[string]any `yaml:"paths"`
 	}
 
@@ -128,7 +136,7 @@ func TestOpenAPI_MatchesRoutes(t *testing.T) {
 	}
 }
 
-// TestOpenAPI_Served проверяет сценарий open api served.
+// TestOpenAPI_Served проверяет выдачу описания OpenAPI по HTTP.
 func TestOpenAPI_Served(t *testing.T) {
 	rec := serve(t, true, http.MethodGet, specPath)
 

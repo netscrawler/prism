@@ -19,10 +19,8 @@ func NewChatStoreForTest(q *sqlcgen.Queries) *ChatStore {
 	return &ChatStore{q: q, log: slog.Default()}
 }
 
-// TestChatStore_GetByTitle_ReturnsPopulatedChat проверяет, что GetByTitle
-// возвращает реально заполненную структуру, а не nil-указатель — это баг,
-// который был в старой реализации (var chat *models.TgChatDTO без выделения
-// памяти, переданный в db.GetContext, приводил к панике при любом совпадении).
+// TestChatStore_GetByTitle_ReturnsPopulatedChat проверяет, что
+// [ChatStore.GetByTitle] возвращает заполненную модель чата.
 func TestChatStore_GetByTitle_ReturnsPopulatedChat(t *testing.T) {
 	pool, err := pgxmock.NewPool()
 	if err != nil {
@@ -166,9 +164,8 @@ func TestChatStore_Exists_PropagatesQueryError(t *testing.T) {
 	}
 }
 
-// TestChatStore_GetAll_FiltersInactiveChats проверяет, что GetAll возвращает
-// именно чаты с is_active = false — так и было в старой реализации; это
-// сознательно сохранённое поведение, а не то, что предполагает имя метода.
+// TestChatStore_GetAll_FiltersInactiveChats проверяет, что [ChatStore.GetAll]
+// возвращает только неактивные чаты.
 func TestChatStore_GetAll_FiltersInactiveChats(t *testing.T) {
 	pool, err := pgxmock.NewPool()
 	if err != nil {

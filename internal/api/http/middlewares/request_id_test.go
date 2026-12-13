@@ -13,12 +13,15 @@ import (
 	"support_bot/internal/pkg/httplib"
 )
 
-// TestMW_RequestID проверяет сценарий mw request id.
+// TestMW_RequestID проверяет создание и передачу идентификатора HTTP-запроса.
 func TestMW_RequestID(t *testing.T) {
 	long := strings.Repeat("a", 129)
 	tests := []struct {
-		name     string
-		in       string
+		// name — название проверяемого сценария.
+		name string
+		// in — входной идентификатор запроса.
+		in string
+		// wantKeep — следует ли сохранить входной идентификатор запроса.
 		wantKeep bool
 	}{
 		{"valid kept", "abc-123._X", true},
@@ -68,7 +71,7 @@ func TestMW_RequestID(t *testing.T) {
 	}
 }
 
-// TestMW_LogRequest_SkipsBodyOnAuthPaths проверяет сценарий mw log request skips body on auth paths.
+// TestMW_LogRequest_SkipsBodyOnAuthPaths проверяет отсутствие тел запросов аутентификации в журнале.
 func TestMW_LogRequest_SkipsBodyOnAuthPaths(t *testing.T) {
 	var logBuf bytes.Buffer
 
@@ -84,6 +87,8 @@ func TestMW_LogRequest_SkipsBodyOnAuthPaths(t *testing.T) {
 		}),
 	)
 
+	// Тестовые константы ниже задают стабильные входные данные сценария.
+	// body задаёт тестовое тело ответа HTTP.
 	const body = `{"password":"hunter2"}`
 
 	for _, path := range []string{"/api/v1/auth/login", "/api/v1/lk/tokens"} {
@@ -106,7 +111,7 @@ func TestMW_LogRequest_SkipsBodyOnAuthPaths(t *testing.T) {
 	}
 }
 
-// TestMW_RecoverMiddleware_WritesJSONInternal проверяет сценарий mw recover middleware writes jsoninternal.
+// TestMW_RecoverMiddleware_WritesJSONInternal проверяет JSON-ответ при панике обработчика.
 func TestMW_RecoverMiddleware_WritesJSONInternal(t *testing.T) {
 	mw := NewMiddleware(slog.New(slog.DiscardHandler), 1024)
 
@@ -124,7 +129,9 @@ func TestMW_RecoverMiddleware_WritesJSONInternal(t *testing.T) {
 	}
 
 	var out struct {
-		Error     string `json:"error"`
+		// Error — сведения об ошибке HTTP-ответа.
+		Error string `json:"error"`
+		// RequestID — идентификатор HTTP-запроса.
 		RequestID string `json:"request_id"`
 	}
 
@@ -139,7 +146,7 @@ func TestMW_RecoverMiddleware_WritesJSONInternal(t *testing.T) {
 	}
 }
 
-// TestMW_NoStore проверяет сценарий mw no store.
+// TestMW_NoStore проверяет запрет кеширования HTTP-ответа.
 func TestMW_NoStore(t *testing.T) {
 	mw := NewMiddleware(slog.New(slog.DiscardHandler), 1024)
 	rec := httptest.NewRecorder()

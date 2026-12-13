@@ -10,20 +10,29 @@ import (
 	"support_bot/internal/models"
 )
 
+// ReportDB задаёт поиск отчёта по его публичному идентификатору.
 type ReportDB interface {
+	// GetByPublicID возвращает отчёт по действующей публичной ссылке.
 	GetByPublicID(ctx context.Context, reportID string) (*models.Report, error)
 }
 
+// ReportGenerator задаёт генерацию данных для найденного отчёта.
 type ReportGenerator interface {
+	// Generate создаёт данные выбранного отчёта.
 	Generate(ctx context.Context, report models.Report) (models.Data, error)
 }
 
+// Report объединяет поиск отчёта и генерацию его содержимого.
 type Report struct {
-	db  ReportDB
+	// db загружает отчёты из хранилища.
+	db ReportDB
+	// gen создаёт содержимое отчёта.
 	gen ReportGenerator
+	// log записывает события и ошибки генерации отчёта.
 	log *slog.Logger
 }
 
+// NewReport создаёт сервис генерации отчёта по публичной ссылке.
 func NewReport(db ReportDB, gen ReportGenerator, log *slog.Logger) *Report {
 	return &Report{
 		db:  db,
@@ -32,6 +41,7 @@ func NewReport(db ReportDB, gen ReportGenerator, log *slog.Logger) *Report {
 	}
 }
 
+// GenerateReport проверяет публичную ссылку, загружает отчёт и генерирует его данные.
 func (r *Report) GenerateReport(
 	ctx context.Context,
 	reportID string,

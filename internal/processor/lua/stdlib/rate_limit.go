@@ -7,12 +7,16 @@ import (
 	"golang.org/x/time/rate"
 )
 
+// Имена типов ниже связывают ограничитель частоты с метатаблицей Lua.
 const (
+	// rateLimitType задаёт имя типа ограничителя частоты в Lua.
 	rateLimitType = "RateLimit"
 )
 
+// RateLimit регистрирует в Lua ограничитель частоты вызовов.
 type RateLimit struct{}
 
+// Register регистрирует функции модуля в Lua-состоянии.
 func (r RateLimit) Register(l *lua.LState) {
 	mt := l.NewTypeMetatable(rateLimitType)
 
@@ -33,6 +37,7 @@ func (r RateLimit) Register(l *lua.LState) {
 	l.SetGlobal("rate", mod)
 }
 
+// luaNew реализует вызов new из Lua.
 func (r RateLimit) luaNew(l *lua.LState) int {
 	limit := rate.Limit(l.CheckNumber(1))
 	burst := l.CheckInt(2)
@@ -48,6 +53,7 @@ func (r RateLimit) luaNew(l *lua.LState) int {
 	return 1
 }
 
+// luaAllow реализует вызов allow из Lua.
 func (r RateLimit) luaAllow(l *lua.LState) int {
 	ud := l.CheckUserData(1)
 
@@ -63,6 +69,7 @@ func (r RateLimit) luaAllow(l *lua.LState) int {
 	return 1
 }
 
+// luaWait реализует вызов wait из Lua.
 func (r RateLimit) luaWait(l *lua.LState) int {
 	ud := l.CheckUserData(1)
 

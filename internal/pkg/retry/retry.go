@@ -11,20 +11,33 @@ import (
 	"support_bot/internal/pkg/secret"
 )
 
-// Delays — паузы между попытками Do; попыток = len+1.
+// Delays задаёт паузы между попытками [Do]; число попыток на единицу больше числа пауз.
 type Delays []time.Duration
 
-type permanentError struct{ err error }
-
-func (e permanentError) Error() string { return e.err.Error() }
-func (e permanentError) Unwrap() error { return e.err }
-
-type afterError struct {
+// permanentError запрещает повтор операции после ошибки.
+type permanentError struct {
+	// err — исходная неповторяемая ошибка.
 	err error
-	d   time.Duration
 }
 
+// Error возвращает текст исходной неповторяемой ошибки.
+func (e permanentError) Error() string { return e.err.Error() }
+
+// Unwrap возвращает исходную неповторяемую ошибку.
+func (e permanentError) Unwrap() error { return e.err }
+
+// afterError задаёт паузу перед повтором операции.
+type afterError struct {
+	// err — исходная временная ошибка.
+	err error
+	// d — требуемая пауза перед следующей попыткой.
+	d time.Duration
+}
+
+// Error возвращает текст исходной временной ошибки.
 func (e afterError) Error() string { return e.err.Error() }
+
+// Unwrap возвращает исходную временную ошибку.
 func (e afterError) Unwrap() error { return e.err }
 
 // Permanent помечает ошибку как неповторяемую.
@@ -45,7 +58,7 @@ func After(err error, d time.Duration) error {
 	return afterError{err, d}
 }
 
-// Do вызывает fn, пока она не вернёт nil, Permanent-ошибку или не кончатся паузы.
+// Do повторяет fn до успеха, ошибки [Permanent] или исчерпания заданных пауз.
 func Do(
 	ctx context.Context,
 	delays Delays,

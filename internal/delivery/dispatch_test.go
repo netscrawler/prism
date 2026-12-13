@@ -13,8 +13,13 @@ import (
 	"github.com/prometheus/client_golang/prometheus/testutil"
 )
 
-type fakeTg struct{ TgSender }
+// fakeTg имитирует отправку сообщений Telegram в тестах.
+type fakeTg struct {
+	// TgSender предоставляет остальные методы тестового интерфейса.
+	TgSender
+}
 
+// SendText возвращает тестовый идентификатор отправленного сообщения.
 func (fakeTg) SendText(
 	context.Context,
 	models.TgChat,
@@ -23,10 +28,16 @@ func (fakeTg) SendText(
 	return &models.SentMessage{MessageID: 1}, nil
 }
 
-type fakeSMTP struct{ err error }
+// fakeSMTP имитирует отправку писем в тестах.
+type fakeSMTP struct {
+	// err задаёт ошибку, возвращаемую тестовой реализацией.
+	err error
+}
 
+// Send возвращает заданную ошибку тестового SMTP-отправителя.
 func (f fakeSMTP) Send(context.Context, smtp.Mail) error { return f.err }
 
+// TestDispatcherSendDelivered проверяет подсчёт успешных доставок и объединение ошибок получателей.
 func TestDispatcherSendDelivered(t *testing.T) {
 	tg := models.Recipient{
 		Type: models.TelegramRecipient,
@@ -45,12 +56,18 @@ func TestDispatcherSendDelivered(t *testing.T) {
 	}
 
 	tests := []struct {
-		name      string
-		rcpts     []models.Recipient
-		smtpErr   error
+		// name задаёт название тестового сценария.
+		name string
+		// rcpts задаёт получателей тестового сообщения.
+		rcpts []models.Recipient
+		// smtpErr задаёт ошибку тестового SMTP-отправителя.
+		smtpErr error
+		// delivered задаёт ожидаемое число успешных доставок.
 		delivered int
-		wantErr   bool
-		wantSent  int
+		// wantErr задаёт ожидаемую ошибку.
+		wantErr bool
+		// wantSent задаёт ожидаемые сведения об отправленных сообщениях.
+		wantSent int
 	}{
 		{
 			"tg ok, email fails",
@@ -90,13 +107,18 @@ func TestDispatcherSendDelivered(t *testing.T) {
 	}
 }
 
+// fakeMaxSender имитирует отправку сообщений Max в тестах.
 type fakeMaxSender struct {
+	// MaxSender предоставляет остальные методы тестового отправителя.
 	MaxSender
 
+	// msg задаёт тестовое отправленное сообщение.
 	msg *models.SentMessage
+	// err задаёт ошибку, возвращаемую тестовой реализацией.
 	err error
 }
 
+// SendDocument возвращает заданные сообщение и ошибку.
 func (f fakeMaxSender) SendDocument(
 	context.Context,
 	models.MaxChat,
@@ -105,6 +127,7 @@ func (f fakeMaxSender) SendDocument(
 	return f.msg, f.err
 }
 
+// TestDispatcherSendMaxPartial проверяет сохранение частично отправленного сообщения Max для удаления.
 func TestDispatcherSendMaxPartial(t *testing.T) {
 	rcpt := models.Recipient{
 		Type: models.MaxRecipient,
@@ -132,10 +155,16 @@ func TestDispatcherSendMaxPartial(t *testing.T) {
 	}
 }
 
+// TestDispatcherSendRecipientMetrics проверяет метки метрики для каждого канала и результата доставки.
 func TestDispatcherSendRecipientMetrics(t *testing.T) {
 	tests := []struct {
-		name                    string
-		rcpt                    models.Recipient
+		// name задаёт название тестового сценария.
+		name string
+		// rcpt задаёт получателя тестового сообщения.
+		rcpt models.Recipient
+		// reason задаёт ожидаемую причину в метрике доставки.
+		// status задаёт ожидаемый статус доставки.
+		// channel задаёт ожидаемый канал доставки.
 		channel, status, reason string
 	}{
 		{

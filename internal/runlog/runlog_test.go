@@ -19,16 +19,25 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+// fakeStore хранит тестовую историю запусков и имитирует ошибки хранилища.
 type fakeStore struct {
-	mu         sync.Mutex
-	runs       []models.Run
-	lastCalls  int
-	insertErr  error
-	hash       string
-	hashErr    error
+	// mu защищает тестовые данные от одновременного доступа.
+	mu sync.Mutex
+	// runs содержит тестовые записи запусков.
+	runs []models.Run
+	// lastCalls считает чтения предыдущего статуса.
+	lastCalls int
+	// insertErr задаёт ошибку записи запуска.
+	insertErr error
+	// hash содержит хеш предыдущего успешного запуска.
+	hash string
+	// hashErr задаёт ошибку чтения хеша.
+	hashErr error
+	// deleteCall считает удаления старых записей.
 	deleteCall chan time.Time
 }
 
+// Insert сохраняет тестовую запись запуска или возвращает заданную ошибку.
 func (s *fakeStore) Insert(_ context.Context, run models.Run) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -42,6 +51,7 @@ func (s *fakeStore) Insert(_ context.Context, run models.Run) error {
 	return nil
 }
 
+// LastStatus возвращает статус предыдущего тестового запуска.
 func (s *fakeStore) LastStatus(
 	_ context.Context,
 	name string,
@@ -61,6 +71,7 @@ func (s *fakeStore) LastStatus(
 	return "", false, nil
 }
 
+// LastSuccessHash возвращает тестовый хеш предыдущего успешного запуска.
 func (s *fakeStore) LastSuccessHash(
 	_ context.Context,
 	_ string,
@@ -68,6 +79,7 @@ func (s *fakeStore) LastSuccessHash(
 	return s.hash, s.hash != "", s.hashErr
 }
 
+// DeleteOlderThan считает вызов удаления старых тестовых записей.
 func (s *fakeStore) DeleteOlderThan(
 	_ context.Context,
 	before time.Time,
@@ -77,11 +89,15 @@ func (s *fakeStore) DeleteOlderThan(
 	return 0, nil
 }
 
+// fakeAlerter запоминает отправленные уведомления в тестах.
 type fakeAlerter struct {
-	mu    sync.Mutex
+	// mu защищает тестовые данные от одновременного доступа.
+	mu sync.Mutex
+	// texts содержит отправленные тестовые уведомления.
 	texts []string
 }
 
+// Alert отправляет уведомление в чат, а при отсутствии чата администраторам.
 func (a *fakeAlerter) Alert(_ context.Context, text string) error {
 	a.mu.Lock()
 	defer a.mu.Unlock()
@@ -91,12 +107,14 @@ func (a *fakeAlerter) Alert(_ context.Context, text string) error {
 	return nil
 }
 
+// setup создаёт регистратор запусков и заглушки для теста.
 func setup() (*Recorder, *fakeStore, *fakeAlerter) {
 	st, al := &fakeStore{deleteCall: make(chan time.Time, 4)}, &fakeAlerter{}
 
 	return New(st, al, Config{}, slog.New(slog.DiscardHandler)), st, al
 }
 
+// run создаёт тестовую запись запуска с заданным статусом.
 func run(
 	kind models.RunKind,
 	status models.RunStatus,
@@ -110,6 +128,7 @@ func run(
 	}
 }
 
+// TestLastSuccessHash проверяет возврат хеша последнего успешного запуска и обработку ошибки хранилища.
 func TestLastSuccessHash(t *testing.T) {
 	r, st, _ := setup()
 
@@ -125,6 +144,7 @@ func TestLastSuccessHash(t *testing.T) {
 	assert.Empty(t, h)
 }
 
+// TestFirstFailureAlerts проверяет уведомление при первом сбое отчёта.
 func TestFirstFailureAlerts(t *testing.T) {
 	r, _, al := setup()
 	r.Record(
@@ -136,6 +156,7 @@ func TestFirstFailureAlerts(t *testing.T) {
 	assert.Contains(t, al.texts[0], "<pre>boom</pre>")
 }
 
+// TestRepeatedFailureSilent проверяет отсутствие повторного уведомления при продолжающемся сбое.
 func TestRepeatedFailureSilent(t *testing.T) {
 	r, _, al := setup()
 	r.Record(t.Context(), run(models.RunKindCron, models.RunStatusFailed, "a"))
@@ -143,6 +164,7 @@ func TestRepeatedFailureSilent(t *testing.T) {
 	assert.Len(t, al.texts, 1)
 }
 
+// TestRecovery проверяет уведомление после восстановления отчёта.
 func TestRecovery(t *testing.T) {
 	r, _, al := setup()
 	r.Record(t.Context(), run(models.RunKindCron, models.RunStatusFailed, "a"))
@@ -155,6 +177,7 @@ func TestRecovery(t *testing.T) {
 	assert.Contains(t, al.texts[1], "(manual)")
 }
 
+// TestTestAndLKIgnored проверяет, что пробные запуски и запуски ЛК не меняют состояние уведомлений.
 func TestTestAndLKIgnored(t *testing.T) {
 	r, st, al := setup()
 	r.Record(t.Context(), run(models.RunKindTest, models.RunStatusFailed, "a"))
@@ -164,6 +187,7 @@ func TestTestAndLKIgnored(t *testing.T) {
 	assert.Len(t, st.runs, 2)
 }
 
+// TestLKDoesNotMuteCronFailure проверяет, что запуск ЛК не скрывает сбой запуска по расписанию.
 func TestLKDoesNotMuteCronFailure(t *testing.T) {
 	r, _, al := setup()
 	r.Record(t.Context(), run(models.RunKindCron, models.RunStatusSuccess, ""))
@@ -173,6 +197,7 @@ func TestLKDoesNotMuteCronFailure(t *testing.T) {
 	assert.Contains(t, al.texts[0], "y")
 }
 
+// TestInsertErrorStillAlerts проверяет уведомление о сбое даже при ошибке записи истории запуска.
 func TestInsertErrorStillAlerts(t *testing.T) {
 	r, st, al := setup()
 
@@ -185,6 +210,7 @@ func TestInsertErrorStillAlerts(t *testing.T) {
 	assert.Len(t, al.texts, 1)
 }
 
+// TestErrorEscapedAndTruncated проверяет экранирование HTML и ограничение длины ошибки в уведомлении.
 func TestErrorEscapedAndTruncated(t *testing.T) {
 	r, _, al := setup()
 	r.Record(
@@ -206,6 +232,7 @@ func TestErrorEscapedAndTruncated(t *testing.T) {
 	assert.Contains(t, al2.texts[0], "<pre>"+strings.Repeat("я", 500)+"…</pre>")
 }
 
+// TestStartCleansUp проверяет удаление устаревших записей журнала при запуске регистратора.
 func TestStartCleansUp(t *testing.T) {
 	r, st, _ := setup()
 	ctx, cancel := context.WithCancel(t.Context())
@@ -228,11 +255,15 @@ func TestStartCleansUp(t *testing.T) {
 	}
 }
 
+// fakeTG запоминает текст уведомления, отправленного в тестовый чат.
 type fakeTG struct {
+	// chat содержит тестовый чат уведомления.
 	chat models.TgChat
+	// text содержит последний текст тестового уведомления.
 	text string
 }
 
+// SendText запоминает текст тестового уведомления.
 func (f *fakeTG) SendText(
 	_ context.Context,
 	c models.TgChat,
@@ -243,10 +274,16 @@ func (f *fakeTG) SendText(
 	return &models.SentMessage{}, nil
 }
 
-type fakeAdmins struct{ text string }
+// fakeAdmins запоминает уведомление, разосланное тестовым администраторам.
+type fakeAdmins struct {
+	// text содержит последний текст тестового уведомления.
+	text string
+}
 
+// SendAdminNotify запоминает текст уведомления для тестового администратора.
 func (f *fakeAdmins) SendAdminNotify(_ context.Context, m string) { f.text = m }
 
+// TestTgAlerter проверяет доставку уведомлений в настроенный чат или администраторам.
 func TestTgAlerter(t *testing.T) {
 	tg, ad := &fakeTG{}, &fakeAdmins{}
 	require.NoError(
@@ -269,6 +306,7 @@ func TestTgAlerter(t *testing.T) {
 	assert.Empty(t, tg.text)
 }
 
+// TestRecordCountsRun проверяет обновление счётчика запусков при записи результата.
 func TestRecordCountsRun(t *testing.T) {
 	r, st, _ := setup()
 
@@ -285,6 +323,7 @@ func TestRecordCountsRun(t *testing.T) {
 	assert.InDelta(t, 1, testutil.ToFloat64(c)-before, 0)
 }
 
+// TestRecordRedactsSecrets проверяет удаление секретов из записываемого текста ошибки.
 func TestRecordRedactsSecrets(t *testing.T) {
 	secret.Register("tok-12345")
 
@@ -326,6 +365,7 @@ func TestRecordDuplicateIsNeutral(t *testing.T) {
 	assert.Contains(t, al.texts[1], "снова работает")
 }
 
+// TestRecordLastSuccessGauge проверяет обновление метрики последнего успешного запуска.
 func TestRecordLastSuccessGauge(t *testing.T) {
 	r, _, _ := setup()
 

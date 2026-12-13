@@ -16,10 +16,13 @@ import (
 
 // fnCollect — имя Lua-функции во всех модулях collector.*.
 const (
+	// fnCollect задаёт имя Lua-функции сбора данных в каждом модуле источника.
 	fnCollect = "collect"
 )
 
+// DirectCollector получает строки из источника по цели и строковым параметрам.
 type DirectCollector interface {
+	// Fetch загружает строки по цели и строковым параметрам источника.
 	Fetch(
 		ctx context.Context,
 		target string,
@@ -29,6 +32,7 @@ type DirectCollector interface {
 
 // QueryCollector выполняет запрос в именованном источнике.
 type QueryCollector interface {
+	// Fetch выполняет запрос в указанном источнике с подставленными параметрами.
 	Fetch(
 		ctx context.Context,
 		target, query string,
@@ -38,13 +42,18 @@ type QueryCollector interface {
 
 // CardCollector принимает карточку целиком (нужен для options).
 type CardCollector interface {
+	// FetchCard загружает строки по полной конфигурации карточки отчёта.
 	FetchCard(ctx context.Context, card models.Card) ([]map[string]any, error)
 }
 
+// CollectPlugin регистрирует в Lua функции сбора данных из настроенных источников.
 type CollectPlugin struct {
+	// directs сопоставляет имена Lua-модулей с прямыми источниками.
 	directs map[string]DirectCollector
+	// queries сопоставляет имена Lua-модулей с источниками SQL-запросов.
 	queries map[string]QueryCollector
-	http    CardCollector
+	// http собирает данные из HTTP-источника.
+	http CardCollector
 }
 
 // NewCollector создаёт коллектор; источник без настройки в queries не кладём.
@@ -66,6 +75,7 @@ func (c *CollectPlugin) WithHTTP(h CardCollector) *CollectPlugin {
 	return c
 }
 
+// Register регистрирует функции модуля в Lua-состоянии.
 func (c *CollectPlugin) Register(l *lua.LState) {
 	root := l.NewTable()
 
@@ -101,6 +111,7 @@ func (c *CollectPlugin) Register(l *lua.LState) {
 	l.SetGlobal("collector", root)
 }
 
+// luaCollect реализует вызов collect из Lua.
 func (c *CollectPlugin) luaCollect(name string) lua.LGFunction {
 	return func(L *lua.LState) int {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
@@ -122,6 +133,7 @@ func (c *CollectPlugin) luaCollect(name string) lua.LGFunction {
 	}
 }
 
+// luaQueryCollect реализует вызов query collect из Lua.
 func (c *CollectPlugin) luaQueryCollect(name string) lua.LGFunction {
 	return func(l *lua.LState) int {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
@@ -193,6 +205,7 @@ func luaParams(l *lua.LState, idx int) map[string]string {
 	return params
 }
 
+// pushRows передаёт строки или ошибку из Go в стек Lua.
 func pushRows(l *lua.LState, rows []map[string]any, err error) int {
 	if err != nil {
 		l.Push(lua.LNil)
@@ -207,6 +220,7 @@ func pushRows(l *lua.LState, rows []map[string]any, err error) int {
 	return 2
 }
 
+// rowsToLua преобразует строки Go в таблицу Lua.
 func rowsToLua(
 	l *lua.LState,
 	rows []map[string]any,

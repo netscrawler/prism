@@ -11,14 +11,17 @@ import (
 	"go.uber.org/fx"
 )
 
+// storageModule регистрирует зависимости этого компонента в контейнере приложения.
 var storageModule = fx.Module("storage", fx.Provide(newAppContext, newDB))
 
+// newAppContext создаёт контекст приложения, отменяемый при его остановке.
 func newAppContext() (context.Context, context.CancelFunc) {
 	ctx, cancel := context.WithCancel(context.Background())
 
 	return ctx, cancel
 }
 
+// newDB открывает основную БД и регистрирует закрытие пула при остановке приложения.
 func newDB(
 	ctx context.Context,
 	cfg *config.Config,

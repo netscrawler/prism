@@ -12,6 +12,7 @@ import (
 	th "github.com/mymmrac/telego/telegohandler"
 )
 
+// NewTelegramBot создаёт Telegram-клиент и обработчик входящих обновлений с заданной конфигурацией.
 func NewTelegramBot(
 	ctx context.Context,
 	cfg Config,

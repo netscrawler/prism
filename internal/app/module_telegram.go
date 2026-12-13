@@ -23,6 +23,7 @@ import (
 	"go.uber.org/fx"
 )
 
+// telegramModule регистрирует зависимости этого компонента в контейнере приложения.
 var telegramModule = fx.Module(
 	"telegram",
 	fx.Provide(
@@ -44,6 +45,7 @@ var telegramModule = fx.Module(
 	),
 )
 
+// newTelegramBot создаёт Telegram-бота и обработчик его обновлений.
 func newTelegramBot(
 	ctx context.Context,
 	cfg *config.Config,
@@ -52,6 +54,7 @@ func newTelegramBot(
 	return tgbot.NewTelegramBot(ctx, cfg.TgBot, log)
 }
 
+// newMaxBot создаёт клиента Max, если интеграция включена.
 func newMaxBot(
 	ctx context.Context,
 	cfg *config.Config,
@@ -65,18 +68,22 @@ func newMaxBot(
 	return maxBot, nil
 }
 
+// newTgState создаёт хранилище состояния диалогов Telegram.
 func newTgState(cfg *config.Config) *handlers.State {
 	return handlers.NewState(cfg.TgBot.CleanUpTime)
 }
 
+// newChatStore создаёт хранилище чатов из основного пула PostgreSQL.
 func newChatStore(rdb *postgres.DB, log *slog.Logger) *reportstore.ChatStore {
 	return reportstore.NewChatStore(rdb.GetConn(), log)
 }
 
+// newUserStore создаёт хранилище пользователей из основного пула PostgreSQL.
 func newUserStore(rdb *postgres.DB, log *slog.Logger) *reportstore.UserStore {
 	return reportstore.NewUserStore(rdb.GetConn(), log)
 }
 
+// newNotify создаёт сервис уведомлений пользователей.
 func newNotify(
 	tg *telegram.ChatAdaptor,
 	userStore *reportstore.UserStore,
@@ -85,6 +92,7 @@ func newNotify(
 	return service.NewNotify(tg, userStore, log)
 }
 
+// newChatService создаёт сервис управления чатами и уведомлениями.
 func newChatService(
 	chatStore *reportstore.ChatStore,
 	notify *service.Notify,
@@ -93,6 +101,7 @@ func newChatService(
 	return service.NewChat(chatStore, notify, log)
 }
 
+// newUserService создаёт сервис управления пользователями.
 func newUserService(
 	userStore *reportstore.UserStore,
 	log *slog.Logger,
@@ -100,10 +109,12 @@ func newUserService(
 	return service.NewUser(userStore, log)
 }
 
+// newScheduleAPI связывает канал команд с API планировщика.
 func newScheduleAPI(shdAPI chan sheduler.SheduleAPIEvent) *sheduler.SheduleAPI {
 	return sheduler.NewSheduleAPI(shdAPI)
 }
 
+// newReportService создаёт Telegram-сервис управления отчётами.
 func newReportService(
 	shed *sheduler.SheduleAPI,
 	evAPI *eventcreator.EventAPI,
@@ -122,6 +133,7 @@ func newReportService(
 	)
 }
 
+// newAdminHandler создаёт обработчик команд администратора.
 func newAdminHandler(
 	tgBot *telego.Bot,
 	userService *service.User,
@@ -138,6 +150,7 @@ func newAdminHandler(
 	)
 }
 
+// newUserHandler создаёт обработчик команд пользователя.
 func newUserHandler(
 	tgBot *telego.Bot,
 	chatService *service.Chat,
@@ -156,6 +169,7 @@ func newUserHandler(
 	return &userHandler
 }
 
+// newTextHandler создаёт обработчик текстовых сообщений.
 func newTextHandler(
 	adminHandler *handlers.AdminHandler,
 	userHandler *handlers.UserHandler,
@@ -164,10 +178,12 @@ func newTextHandler(
 	return handlers.NewTextHandler(adminHandler, userHandler, state)
 }
 
+// newMw создаёт middleware проверки пользователя Telegram.
 func newMw(userService *service.User) *middlewares.Mw {
 	return middlewares.NewMw(userService)
 }
 
+// newRouter собирает маршруты Telegram-бота и регистрирует его запуск и остановку.
 func newRouter(
 	appCtx context.Context,
 	tgBot *telego.Bot,

@@ -11,16 +11,15 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-// UserStore реализует service.UserProvider поверх sqlc-запросов user.sql.
-// Заменяет internal/tg_bot/repository.UserRepository, чья GetByUsername
-// содержала баг: nil-указатель передавался в sqlx.GetContext и приводил к
-// панике при любом совпадении. Генерируемый sqlc-метод возвращает строку
-// значением, поэтому такой класс ошибок здесь структурно невозможен.
+// UserStore хранит пользователей Telegram и их роли в PostgreSQL.
 type UserStore struct {
-	q   *sqlcgen.Queries
+	// q выполняет типизированные запросы к PostgreSQL.
+	q *sqlcgen.Queries
+	// log записывает события и ошибки хранилища.
 	log *slog.Logger
 }
 
+// NewUserStore создаёт хранилище пользователей поверх пула PostgreSQL.
 func NewUserStore(pool *pgxpool.Pool, log *slog.Logger) *UserStore {
 	return &UserStore{
 		q:   sqlcgen.New(pool),
@@ -28,6 +27,7 @@ func NewUserStore(pool *pgxpool.Pool, log *slog.Logger) *UserStore {
 	}
 }
 
+// Create сохраняет пользователя Telegram и его роль.
 func (s *UserStore) Create(ctx context.Context, user *models.User) error {
 	_, err := s.q.CreateUser(ctx, sqlcgen.CreateUserParams{
 		TelegramID: user.TelegramID,
@@ -43,8 +43,7 @@ func (s *UserStore) Create(ctx context.Context, user *models.User) error {
 	return nil
 }
 
-// Update намеренно не меняет role — так делал и старый UPDATE-запрос
-// (WHERE username = ..., SET telegram_id/first_name/last_name без role).
+// Update меняет Telegram ID и имя пользователя, сохраняя прежнюю роль.
 func (s *UserStore) Update(ctx context.Context, user *models.User) error {
 	if err := s.q.UpdateUser(ctx, sqlcgen.UpdateUserParams{
 		Username:   &user.Username,
@@ -58,6 +57,7 @@ func (s *UserStore) Update(ctx context.Context, user *models.User) error {
 	return nil
 }
 
+// GetByUsername возвращает пользователя по имени или ошибку отсутствия записи.
 func (s *UserStore) GetByUsername(
 	ctx context.Context,
 	username string,
@@ -79,6 +79,7 @@ func (s *UserStore) GetByUsername(
 	return &user, nil
 }
 
+// GetAll возвращает всех пользователей Telegram.
 func (s *UserStore) GetAll(ctx context.Context) ([]models.User, error) {
 	rows, err := s.q.ListUsers(ctx)
 	if err != nil {
@@ -103,6 +104,7 @@ func (s *UserStore) GetAll(ctx context.Context) ([]models.User, error) {
 	return users, nil
 }
 
+// GetByTgID возвращает пользователя по Telegram ID или ошибку отсутствия записи.
 func (s *UserStore) GetByTgID(
 	ctx context.Context,
 	id int64,
@@ -124,9 +126,7 @@ func (s *UserStore) GetByTgID(
 	return &user, nil
 }
 
-// GetAllAdmins возвращает пользователей с ролью admin/primary — тот же
-// фильтр, что и в старом запросе (role in ('admin', 'primary')). Метод
-// нужен новому service.AdminNotifier.
+// GetAllAdmins возвращает пользователей с ролью admin или primary.
 func (s *UserStore) GetAllAdmins(ctx context.Context) ([]models.User, error) {
 	rows, err := s.q.ListAdmins(ctx)
 	if err != nil {
@@ -151,6 +151,7 @@ func (s *UserStore) GetAllAdmins(ctx context.Context) ([]models.User, error) {
 	return users, nil
 }
 
+// Delete удаляет пользователя по Telegram ID.
 func (s *UserStore) Delete(ctx context.Context, tgID int64) error {
 	if err := s.q.DeleteUser(ctx, tgID); err != nil {
 		return fmt.Errorf("delete user: %w", err)
@@ -159,6 +160,7 @@ func (s *UserStore) Delete(ctx context.Context, tgID int64) error {
 	return nil
 }
 
+// mapUserRow преобразует строку БД в модель пользователя.
 func mapUserRow(
 	id int32,
 	telegramID int64,

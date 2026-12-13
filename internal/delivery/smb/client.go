@@ -19,25 +19,37 @@ import (
 
 // share — то, что нужно от *smb2.Share; позволяет подменять шару в тестах.
 type share interface {
+	// WriteFile записывает файл в смонтированную папку.
 	WriteFile(name string, data []byte, perm os.FileMode) error
+	// Stat возвращает сведения о файле в смонтированной папке.
 	Stat(name string) (os.FileInfo, error)
+	// Umount размонтирует сетевую папку.
 	Umount() error
 }
 
+// SMB управляет подключением к сетевой папке и повторными попытками загрузки.
 type SMB struct {
-	cfg    Config
+	// cfg содержит настройки сервиса.
+	cfg Config
+	// delays задаёт паузы между повторными попытками.
 	delays retry.Delays
 
-	mu      sync.RWMutex // защищает conn, session, fs
-	conn    net.Conn
+	mu sync.RWMutex // защищает conn, session, fs
+	// conn содержит сетевое SMB-соединение.
+	conn net.Conn
+	// session содержит авторизованную SMB-сессию.
 	session *smb2.Session
-	fs      share
+	// fs содержит смонтированную сетевую папку.
+	fs share
 
+	// cancel останавливает фоновый монитор подключения.
 	cancel context.CancelFunc
 
+	// log записывает события и ошибки доставки.
 	log *slog.Logger
 }
 
+// New создаёт SMB-клиент и запускает монитор подключения.
 func New(
 	ctx context.Context,
 	cfg Config,
@@ -74,6 +86,7 @@ func New(
 	return r, nil
 }
 
+// Close останавливает монитор подключения и освобождает сетевые ресурсы.
 func (smb *SMB) Close() error {
 	if !smb.cfg.Active {
 		return nil
@@ -116,6 +129,7 @@ func (smb *SMB) Close() error {
 	return nil
 }
 
+// Upload загружает файл в удалённую папку с повтором временных ошибок.
 func (smb *SMB) Upload(
 	ctx context.Context,
 	remote string,
@@ -139,6 +153,7 @@ func (smb *SMB) Upload(
 	)
 }
 
+// write записывает файл в открытую сетевую папку.
 func (smb *SMB) write(
 	ctx context.Context,
 	remotePath, name string,

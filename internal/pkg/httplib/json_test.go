@@ -7,6 +7,7 @@ import (
 	"testing"
 )
 
+// TestJSON_WritesStatusAndEncodesMap проверяет код и JSON-кодирование карты.
 func TestJSON_WritesStatusAndEncodesMap(t *testing.T) {
 	rec := httptest.NewRecorder()
 
@@ -31,8 +32,11 @@ func TestJSON_WritesStatusAndEncodesMap(t *testing.T) {
 	}
 }
 
+// TestJSON_EncodesArbitraryStruct проверяет JSON-кодирование структуры.
 func TestJSON_EncodesArbitraryStruct(t *testing.T) {
+	// payload содержит данные для проверки JSON-кодирования.
 	type payload struct {
+		// Name — имя в декодированном объекте.
 		Name string `json:"name"`
 	}
 
@@ -50,6 +54,7 @@ func TestJSON_EncodesArbitraryStruct(t *testing.T) {
 	}
 }
 
+// TestRespondJSON_WithIndent_PrettyPrints проверяет отступы в JSON-ответе.
 func TestRespondJSON_WithIndent_PrettyPrints(t *testing.T) {
 	rec := httptest.NewRecorder()
 
@@ -61,6 +66,7 @@ func TestRespondJSON_WithIndent_PrettyPrints(t *testing.T) {
 	}
 }
 
+// TestRespondJSON_WithEscapeHTMLFalse_LeavesHTMLCharsUnescaped проверяет выключение экранирования HTML в JSON.
 func TestRespondJSON_WithEscapeHTMLFalse_LeavesHTMLCharsUnescaped(
 	t *testing.T,
 ) {

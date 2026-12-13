@@ -13,32 +13,47 @@ import (
 	"support_bot/internal/pkg/secret"
 )
 
+// Значения ниже задают ограничения и интервалы журнала запусков.
 const (
-	maxErrRunes     = 500
+	// maxErrRunes ограничивает длину текста ошибки в уведомлении числом рун.
+	maxErrRunes = 500
+	// cleanupInterval задаёт период удаления устаревших записей журнала.
 	cleanupInterval = 24 * time.Hour
-	defaultRetain   = 720 * time.Hour
+	// defaultRetain задаёт срок хранения записей без явной настройки.
+	defaultRetain = 720 * time.Hour
 )
 
+// Store хранит историю запусков и возвращает сведения о предыдущих запусках.
 type Store interface {
+	// Insert сохраняет запись запуска отчёта.
 	Insert(ctx context.Context, run models.Run) error
+	// LastStatus возвращает статус предыдущего запуска отчёта и признак его наличия.
 	LastStatus(
 		ctx context.Context,
 		reportName string,
 	) (models.RunStatus, bool, error)
+	// LastSuccessHash возвращает хеш данных последнего успешного запуска.
 	LastSuccessHash(
 		ctx context.Context,
 		reportName string,
 	) (string, bool, error)
+	// DeleteOlderThan удаляет записи старше заданного времени и возвращает их число.
 	DeleteOlderThan(ctx context.Context, before time.Time) (int64, error)
 }
 
+// Recorder записывает историю запусков, метрики и уведомления о смене состояния.
 type Recorder struct {
-	store   Store
+	// store хранит записи запусков отчётов.
+	store Store
+	// alerter отправляет уведомления при смене состояния.
 	alerter Alerter
-	cfg     Config
-	log     *slog.Logger
+	// cfg содержит настройки уведомлений или срока хранения.
+	cfg Config
+	// log записывает ошибки журнала и уведомлений.
+	log *slog.Logger
 }
 
+// New создаёт регистратор запусков с заданным сроком хранения.
 func New(store Store, alerter Alerter, cfg Config, log *slog.Logger) *Recorder {
 	if cfg.Retention <= 0 {
 		cfg.Retention = defaultRetain
@@ -47,6 +62,7 @@ func New(store Store, alerter Alerter, cfg Config, log *slog.Logger) *Recorder {
 	return &Recorder{store: store, alerter: alerter, cfg: cfg, log: log}
 }
 
+// bad указывает, является ли статус запуска ошибкой или частичным успехом.
 func bad(s models.RunStatus) bool {
 	return s == models.RunStatusFailed || s == models.RunStatusPartial
 }

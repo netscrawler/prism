@@ -10,6 +10,7 @@ import (
 	"github.com/pashagolub/pgxmock/v4"
 )
 
+// TestExecTx_BeginFails проверяет возврат ошибки начала транзакции без вызова операции.
 func TestExecTx_BeginFails(t *testing.T) {
 	pool, err := pgxmock.NewPool()
 	if err != nil {
@@ -41,6 +42,7 @@ func TestExecTx_BeginFails(t *testing.T) {
 	}
 }
 
+// TestExecTx_FnErrorRollsBack проверяет откат транзакции при ошибке операции.
 func TestExecTx_FnErrorRollsBack(t *testing.T) {
 	pool, err := pgxmock.NewPool()
 	if err != nil {
@@ -69,6 +71,7 @@ func TestExecTx_FnErrorRollsBack(t *testing.T) {
 	}
 }
 
+// TestExecTx_CommitsOnSuccess проверяет подтверждение успешной транзакции.
 func TestExecTx_CommitsOnSuccess(t *testing.T) {
 	pool, err := pgxmock.NewPool()
 	if err != nil {

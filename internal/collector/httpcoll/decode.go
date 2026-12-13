@@ -21,14 +21,22 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
+// Форматы ответа определяют поддерживаемые способы декодирования HTTP-данных.
 const (
-	formatJSON   = "json"
+	// formatJSON — обычный JSON-документ.
+	formatJSON = "json"
+	// formatNDJSON — отдельный JSON-объект на каждой строке.
 	formatNDJSON = "ndjson"
-	formatCSV    = "csv"
-	formatXML    = "xml"
-	formatXLSX   = "xlsx"
-	formatYAML   = "yaml"
-	formatText   = "text"
+	// formatCSV — таблица с разделителями.
+	formatCSV = "csv"
+	// formatXML — XML-документ.
+	formatXML = "xml"
+	// formatXLSX — книга Excel.
+	formatXLSX = "xlsx"
+	// formatYAML — YAML-документ.
+	formatYAML = "yaml"
+	// formatText — обычный текст с одной записью на строку.
+	formatText = "text"
 
 	// maxXMLDepth ограничивает вложенность: иначе тело в пределах maxBody раздувает дерево узлов.
 	maxXMLDepth = 1000
@@ -94,6 +102,7 @@ func row(v any) map[string]any {
 	return map[string]any{"value": v}
 }
 
+// decodeJSON разбирает JSON и выбирает строки по пути root.
 func decodeJSON(body []byte, root string) ([]map[string]any, error) {
 	var doc any
 
@@ -132,6 +141,7 @@ func docRows(doc any, root, format string) ([]map[string]any, error) {
 	return rows, nil
 }
 
+// decodeNDJSON читает непустые строки как отдельные JSON-объекты.
 func decodeNDJSON(body []byte) ([]map[string]any, error) {
 	sc := bufio.NewScanner(bytes.NewReader(body))
 	sc.Buffer(make([]byte, 0, 64*1024), len(body)+1)
@@ -160,6 +170,7 @@ func decodeNDJSON(body []byte) ([]map[string]any, error) {
 	return rows, nil
 }
 
+// decodeCSV читает CSV с необязательным разделителем и использует первую строку как заголовок.
 func decodeCSV(body []byte, delimiter string) ([]map[string]any, error) {
 	r := csv.NewReader(
 		bytes.NewReader(bytes.TrimPrefix(body, []byte("\xEF\xBB\xBF"))),
@@ -193,6 +204,7 @@ func decodeCSV(body []byte, delimiter string) ([]map[string]any, error) {
 	return rows, nil
 }
 
+// decodeYAML разбирает YAML, нормализует ключи и выбирает строки по пути root.
 func decodeYAML(body []byte, root string) ([]map[string]any, error) {
 	var doc any
 
@@ -230,6 +242,7 @@ func normalizeYAML(v any) any {
 	return v
 }
 
+// decodeText возвращает непустые строки текста как записи с полем line.
 func decodeText(body []byte) ([]map[string]any, error) {
 	sc := bufio.NewScanner(bytes.NewReader(body))
 	sc.Buffer(make([]byte, 0, 64*1024), len(body)+1)
@@ -249,6 +262,7 @@ func decodeText(body []byte) ([]map[string]any, error) {
 	return rows, nil
 }
 
+// decodeXLSX читает указанный или первый лист книги и пропускает пустые строки.
 func decodeXLSX(body []byte, sheet string) ([]map[string]any, error) {
 	f, err := excelize.OpenReader(bytes.NewReader(body), excelize.Options{
 		UnzipSizeLimit:    maxBody,
@@ -301,14 +315,18 @@ func decodeXLSX(body []byte, sheet string) ([]map[string]any, error) {
 
 // xnode — элемент XML: имя без префикса пространства имён, атрибуты, дети и текст.
 type xnode struct {
-	name  string
+	// name — локальное имя XML-элемента.
+	name string
+	// attrs — атрибуты XML-элемента.
 	attrs []xml.Attr
-	kids  []*xnode
-	text  strings.Builder
+	// kids — дочерние XML-элементы.
+	kids []*xnode
+	// text — текст внутри XML-элемента.
+	text strings.Builder
 }
 
-// value: лист без атрибутов — строка; иначе map (повторяющиеся дети — под индексами "0", "1", ...,
-// чтобы Flatten дал tag.0, tag.1 даже для скаляров).
+// value возвращает текст листа без атрибутов — строка; иначе map (повторяющиеся дети — под индексами "0", "1", ...,
+// чтобы [funcs.Flatten] дал tag.0, tag.1 даже для скаляров).
 func (n *xnode) value() any {
 	text := strings.TrimSpace(n.text.String())
 	if len(n.kids) == 0 && len(n.attrs) == 0 {
@@ -352,6 +370,7 @@ func (n *xnode) value() any {
 	return m
 }
 
+// parseXML строит дерево XML-элементов и ограничивает глубину вложенности.
 func parseXML(body []byte) (*xnode, error) {
 	dec := xml.NewDecoder(bytes.NewReader(body))
 
@@ -413,6 +432,7 @@ func parseXML(body []byte) (*xnode, error) {
 	return doc, nil
 }
 
+// decodeXML выбирает XML-элементы по пути root и превращает их в строки данных.
 func decodeXML(body []byte, root string) ([]map[string]any, error) {
 	doc, err := parseXML(body)
 	if err != nil {

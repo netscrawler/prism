@@ -36,7 +36,7 @@ const (
 	bumpAccsSQL = "update accounts set revision"
 )
 
-// Тестовые значения задают повторяемые входные данные для groups.
+// Идентификаторы ниже задают группы и учётные записи для проверок связей.
 var (
 	// grpID — фиксированный идентификатор тестовой записи.
 	grpID = uuid.MustParse("00000000-0000-0000-0000-00000000f101")
@@ -48,7 +48,7 @@ var (
 	grpAcc2 = uuid.MustParse("00000000-0000-0000-0000-00000000b102")
 )
 
-// newGroups — создаёт new groups для тестов.
+// newGroups создаёт сервис групп с заглушкой PostgreSQL.
 func newGroups(t *testing.T) (*Groups, pgxmock.PgxPoolIface) {
 	t.Helper()
 
@@ -73,9 +73,12 @@ func grpRow(id uuid.UUID, name string, rev int64) *pgxmock.Rows {
 }
 
 // bumpArgs запоминает аргументы BumpAccountsRevision.
-type bumpArgs struct{ ids []pgtype.UUID }
+type bumpArgs struct {
+	// ids — идентификаторы учётных записей, переданные в запрос.
+	ids []pgtype.UUID
+}
 
-// Match — данные для проверки match.
+// Match запоминает идентификаторы учётных записей, затронутых обновлением группы.
 func (c *bumpArgs) Match(v any) bool {
 	ids, ok := v.([]pgtype.UUID)
 	if !ok {
@@ -101,7 +104,7 @@ func expectGrpAudit(
 	).WillReturnResult(pgxmock.NewResult("INSERT", 1))
 }
 
-// TestGroupsCreate_NormalizesName — проверяет сценарий groups create normalizes name.
+// TestGroupsCreate_NormalizesName проверяет нормализацию имени создаваемой группы.
 func TestGroupsCreate_NormalizesName(t *testing.T) {
 	g, pool := newGroups(t)
 
@@ -132,7 +135,7 @@ func TestGroupsCreate_NormalizesName(t *testing.T) {
 	}
 }
 
-// TestGroupsCreate_NameTaken — проверяет сценарий groups create name taken.
+// TestGroupsCreate_NameTaken проверяет отказ при занятом имени группы.
 func TestGroupsCreate_NameTaken(t *testing.T) {
 	g, pool := newGroups(t)
 
@@ -150,7 +153,7 @@ func TestGroupsCreate_NameTaken(t *testing.T) {
 	}
 }
 
-// TestGroupsCreate_InvalidName — проверяет сценарий groups create invalid name.
+// TestGroupsCreate_InvalidName проверяет отказ при недопустимом имени группы.
 func TestGroupsCreate_InvalidName(t *testing.T) {
 	g, _ := newGroups(t) // до БД дело не доходит
 
@@ -165,7 +168,7 @@ func TestGroupsCreate_InvalidName(t *testing.T) {
 	}
 }
 
-// TestGroupsList — проверяет сценарий groups list.
+// TestGroupsList проверяет список групп для администратора.
 func TestGroupsList(t *testing.T) {
 	g, pool := newGroups(t)
 
@@ -191,7 +194,7 @@ func TestGroupsList(t *testing.T) {
 	}
 }
 
-// TestGroupsGet_NotFound — проверяет сценарий groups get not found.
+// TestGroupsGet_NotFound проверяет ответ при чтении отсутствующей группы.
 func TestGroupsGet_NotFound(t *testing.T) {
 	g, pool := newGroups(t)
 
@@ -205,7 +208,7 @@ func TestGroupsGet_NotFound(t *testing.T) {
 	}
 }
 
-// TestGroupsRename — проверяет сценарий groups rename.
+// TestGroupsRename проверяет переименование группы и обновление связей.
 func TestGroupsRename(t *testing.T) {
 	t.Run("success bumps revision", func(t *testing.T) {
 		g, pool := newGroups(t)
@@ -358,7 +361,7 @@ func TestGroupsRename(t *testing.T) {
 	})
 }
 
-// TestGroupsDelete — проверяет сценарий groups delete.
+// TestGroupsDelete проверяет удаление группы и её связей с учётными записями.
 func TestGroupsDelete(t *testing.T) {
 	t.Run("bumps member accounts and audits count", func(t *testing.T) {
 		g, pool := newGroups(t)

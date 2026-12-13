@@ -7,6 +7,7 @@ import (
 	"strings"
 )
 
+// GenerateEnv создаёт файл окружения из переданных настроек приложения.
 func GenerateEnv(v any, prefix, groupComment string) (string, error) {
 	rv := reflect.ValueOf(v)
 	if rv.Kind() == reflect.Pointer {

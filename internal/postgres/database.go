@@ -10,13 +10,18 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
+// DB управляет пулом PostgreSQL и фоновым мониторингом соединения.
 type DB struct {
-	pool   *pgxpool.Pool
+	// pool содержит пул соединений PostgreSQL.
+	pool *pgxpool.Pool
+	// cancel останавливает фоновый мониторинг соединения.
 	cancel context.CancelFunc
 
+	// log записывает события соединения с PostgreSQL.
 	log *slog.Logger
 }
 
+// parsePoolConfig преобразует настройки приложения в параметры пула pgx.
 func parsePoolConfig(cfg Config) (*pgxpool.Config, error) {
 	pgxCfg, err := pgxpool.ParseConfig(cfg.getDSN().Value())
 	if err != nil {
@@ -35,6 +40,7 @@ func parsePoolConfig(cfg Config) (*pgxpool.Config, error) {
 	return pgxCfg, nil
 }
 
+// New открывает пул PostgreSQL, проверяет соединение и запускает мониторинг.
 func New(ctx context.Context, cfg Config, log *slog.Logger) (*DB, error) {
 	l := log.With(slog.Any("module", "postgres"))
 
@@ -92,10 +98,12 @@ func New(ctx context.Context, cfg Config, log *slog.Logger) (*DB, error) {
 	return d, nil
 }
 
+// GetConn возвращает пул соединений PostgreSQL.
 func (d *DB) GetConn() *pgxpool.Pool {
 	return d.pool
 }
 
+// Stop останавливает мониторинг и закрывает пул соединений.
 func (d *DB) Stop(_ context.Context) error {
 	d.cancel()
 	d.pool.Close()
@@ -103,6 +111,7 @@ func (d *DB) Stop(_ context.Context) error {
 	return nil
 }
 
+// startMonitor периодически проверяет доступность PostgreSQL до отмены контекста.
 func (d *DB) startMonitor(ctx context.Context) {
 	go func() {
 		log := d.log.With(slog.Any("submodule", "monitor"))

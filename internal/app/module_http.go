@@ -19,11 +19,13 @@ import (
 	"go.uber.org/fx"
 )
 
+// httpModule регистрирует зависимости этого компонента в контейнере приложения.
 var httpModule = fx.Module(
 	"http",
 	fx.Provide(newReportHandler, newAuthDeps, newHTTPServer, newMetricsServer),
 )
 
+// newReportHandler создаёт HTTP-обработчик запуска отчётов.
 func newReportHandler(
 	reportGenSvc *reportsvc.Report,
 	log *slog.Logger,
@@ -31,17 +33,26 @@ func newReportHandler(
 	return apihandlers.NewHandler(reportGenSvc, log)
 }
 
+// authDeps передаёт HTTP-обработчики и зависимости аутентификации через fx.
 type authDeps struct {
+	// Out помечает структуру как набор результатов конструктора fx.
 	fx.Out
 
-	Handler  *apihandlers.AuthHandler
-	Users    *apihandlers.UsersHandler
-	Groups   *apihandlers.GroupsHandler
+	// Handler обрабатывает HTTP-запросы к отчётам.
+	Handler *apihandlers.AuthHandler
+	// Users управляет учётными записями.
+	Users *apihandlers.UsersHandler
+	// Groups управляет группами пользователей.
+	Groups *apihandlers.GroupsHandler
+	// Sessions управляет сеансами входа.
 	Sessions *auth.Sessions
-	Limiter  *auth.RateLimiter
-	Trusted  []netip.Prefix
+	// Limiter ограничивает частоту попыток входа.
+	Limiter *auth.RateLimiter
+	// Trusted определяет доверенные прокси HTTP-сервера.
+	Trusted []netip.Prefix
 }
 
+// newAuthDeps создаёт сервисы входа и HTTP-обработчики пользователей и групп.
 func newAuthDeps(
 	cfg *config.Config,
 	db *postgres.DB,
@@ -142,6 +153,7 @@ func registerLDAPSync(
 	})
 }
 
+// newHTTPServer создаёт HTTP-сервер с маршрутизатором API и аутентификацией.
 func newHTTPServer(
 	cfg *config.Config,
 	reportHandler *apihandlers.Handler,
@@ -179,6 +191,7 @@ func newHTTPServer(
 	return httpSrv
 }
 
+// newMetricsServer создаёт отдельный HTTP-сервер метрик.
 func newMetricsServer(
 	cfg *config.Config,
 	db *postgres.DB,

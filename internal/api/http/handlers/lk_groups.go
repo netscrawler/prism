@@ -15,11 +15,11 @@ import (
 // маршрутов, не здесь.
 type GroupsHandler struct {
 	// groups сервис групп доступа.
-	groups  *auth.Groups
+	groups *auth.Groups
 	// maxBody максимальный размер тела запроса в байтах.
 	maxBody int64
 	// log журнал событий обработчика.
-	log     *slog.Logger
+	log *slog.Logger
 }
 
 // NewGroupsHandler создаёт GroupsHandler.

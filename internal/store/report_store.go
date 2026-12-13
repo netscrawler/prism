@@ -18,20 +18,23 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
+// ReportStore хранит отчёты и их связанные данные в PostgreSQL.
 type ReportStore struct {
+	// pool содержит пул подключений PostgreSQL для операций хранилища.
 	pool *pgxpool.Pool
-	q    *sqlcgen.Queries
-	log  *slog.Logger
+	// q выполняет типизированные запросы к PostgreSQL.
+	q *sqlcgen.Queries
+	// log записывает события и ошибки хранилища.
+	log *slog.Logger
 }
 
-// ReportsPageSize — размер страницы постраничного списка отчётов.
-// Общий источник истины для ReportStore.LoadPaged и
-// internal/tg_bot/service.Report, которые раньше независимо дублировали
-// это же значение как две отдельные константы, рискуя разойтись.
+// Размер страницы ниже используется для постраничной загрузки отчётов.
 const (
+	// ReportsPageSize ограничивает число отчётов в одной странице списка.
 	ReportsPageSize = 5
 )
 
+// NewReportStore создаёт хранилище отчётов с пулом подключений и журналом.
 func NewReportStore(pool *pgxpool.Pool, log *slog.Logger) *ReportStore {
 	return &ReportStore{
 		pool: pool,
@@ -40,6 +43,7 @@ func NewReportStore(pool *pgxpool.Pool, log *slog.Logger) *ReportStore {
 	}
 }
 
+// Load загружает все отчёты, возвращая успешно собранные записи и объединённые ошибки остальных.
 func (s *ReportStore) Load(ctx context.Context) ([]models.Report, error) {
 	rows, err := s.q.ListReportRows(ctx)
 	if err != nil {
@@ -71,6 +75,7 @@ func (s *ReportStore) Load(ctx context.Context) ([]models.Report, error) {
 	return reports, errors.Join(errs...)
 }
 
+// GetByID загружает отчёт по внутреннему идентификатору.
 func (s *ReportStore) GetByID(
 	ctx context.Context,
 	id int64,
@@ -83,6 +88,7 @@ func (s *ReportStore) GetByID(
 	return s.assemble(ctx, sqlcgen.ListReportRowsRow(row))
 }
 
+// GetByName загружает отчёт по имени независимо от его активности.
 func (s *ReportStore) GetByName(
 	ctx context.Context,
 	name string,
@@ -95,6 +101,7 @@ func (s *ReportStore) GetByName(
 	return s.assemble(ctx, sqlcgen.ListReportRowsRow(row))
 }
 
+// LoadByEvent загружает отчёт по имени события и при active требует активную запись.
 func (s *ReportStore) LoadByEvent(
 	ctx context.Context,
 	event string,
@@ -117,6 +124,7 @@ func (s *ReportStore) LoadByEvent(
 	return s.assemble(ctx, sqlcgen.ListReportRowsRow(row))
 }
 
+// GetByPublicID загружает отчёт по публичному UUID и отклоняет истёкшую ссылку.
 func (s *ReportStore) GetByPublicID(
 	ctx context.Context,
 	publicID string,
@@ -229,6 +237,7 @@ func (s *ReportStore) ExpirePublicLink(
 	return false, nil
 }
 
+// LoadPaged загружает страницу отчётов и общее число записей.
 func (s *ReportStore) LoadPaged(
 	ctx context.Context,
 	page int,
@@ -271,6 +280,7 @@ func (s *ReportStore) LoadPaged(
 	return reports, int(total), nil
 }
 
+// GetLinkedCrons возвращает расписания, связанные с отчётом.
 func (s *ReportStore) GetLinkedCrons(
 	ctx context.Context,
 	reportName string,
@@ -294,11 +304,9 @@ func (s *ReportStore) GetLinkedCrons(
 	return crons, nil
 }
 
-// Create inserts a report and all of its dependencies (evaluation, pipeline,
-// queries, exports, templates, crons, recipients) inside a single
-// transaction, resolving each dependency by its natural key if it already
-// exists (get-or-create) rather than duplicating it. Ports
-// internal/service/report_manager.go's ReportManager.Create.
+// Create сохраняет отчёт и его оценку, пайплайн, запросы, экспорт,
+// расписания и получателей в одной транзакции. Общие связанные записи
+// переиспользуются по естественным ключам.
 func (s *ReportStore) Create(
 	ctx context.Context,
 	rep models.Report,
@@ -306,11 +314,8 @@ func (s *ReportStore) Create(
 	return s.createWithPool(ctx, s.pool, rep)
 }
 
-// assemble replaces the three near-identical getFullReportModel/getReportByID
-// copies previously duplicated across internal/repository,
-// internal/orchestrator, and internal/tg_bot/repository — the single place
-// every field (Crons, Pipeline, card Params/Type) is loaded, for every
-// entry point above.
+// assemble собирает модель отчёта, загружая карточки, получателей, экспорт,
+// расписания и пайплайн по строке основного запроса.
 func (s *ReportStore) assemble(
 	ctx context.Context,
 	r sqlcgen.ListReportRowsRow, // все *ReportRow*-запросы отдают одни колонки — конвертируются сюда
@@ -364,6 +369,7 @@ func (s *ReportStore) assemble(
 	}, nil
 }
 
+// mapCardRows преобразует строки карточек отчёта в элементы модели.
 func mapCardRows(rows []sqlcgen.ListCardsByReportIDRow) []models.Card {
 	cards := make([]models.Card, 0, len(rows))
 
@@ -382,6 +388,7 @@ func mapCardRows(rows []sqlcgen.ListCardsByReportIDRow) []models.Card {
 	return cards
 }
 
+// mapRecipientRows преобразует строки получателей отчёта в элементы модели.
 func mapRecipientRows(
 	rows []sqlcgen.ListRecipientsByReportIDRow,
 ) []models.Recipient {
@@ -477,6 +484,7 @@ func (s *ReportStore) mapExportRows(
 	return exports
 }
 
+// mapCronRows преобразует строки расписаний отчёта в элементы модели.
 func mapCronRows(rows []sqlcgen.ListCronsByReportIDRow) []models.Cron {
 	crons := make([]models.Cron, 0, len(rows))
 
@@ -493,6 +501,7 @@ func mapCronRows(rows []sqlcgen.ListCronsByReportIDRow) []models.Cron {
 	return crons
 }
 
+// derefStr возвращает значение строки по указателю или пустую строку для nil.
 func derefStr(s *string) string {
 	if s != nil {
 		return *s
@@ -501,6 +510,7 @@ func derefStr(s *string) string {
 	return ""
 }
 
+// derefBool возвращает значение bool по указателю или false для nil.
 func derefBool(b *bool) bool {
 	if b != nil {
 		return *b
@@ -509,6 +519,7 @@ func derefBool(b *bool) bool {
 	return false
 }
 
+// intPtr возвращает указатель на переданное целое число.
 func intPtr(i *int32) *int {
 	if i == nil {
 		return nil
@@ -748,6 +759,7 @@ func (s *ReportStore) linkRecipients(
 	return nil
 }
 
+// getOrCreateEvaluation возвращает существующую оценку или создаёт её для отчёта.
 func (s *ReportStore) getOrCreateEvaluation(
 	ctx context.Context,
 	q *sqlcgen.Queries,
@@ -772,6 +784,7 @@ func (s *ReportStore) getOrCreateEvaluation(
 	return int64(id), err
 }
 
+// createPipeline создаёт последовательность шагов обработки отчёта.
 func (s *ReportStore) createPipeline(
 	ctx context.Context,
 	q *sqlcgen.Queries,
@@ -787,6 +800,7 @@ func (s *ReportStore) createPipeline(
 	return int64(id), err
 }
 
+// getOrCreateQuery возвращает существующий запрос источника данных или создаёт новый.
 func (s *ReportStore) getOrCreateQuery(
 	ctx context.Context,
 	q *sqlcgen.Queries,
@@ -870,6 +884,7 @@ func (s *ReportStore) getOrCreateQuery(
 	return id, err
 }
 
+// getOrCreateExportFormat возвращает существующий формат экспорта или создаёт его.
 func (s *ReportStore) getOrCreateExportFormat(
 	ctx context.Context,
 	q *sqlcgen.Queries,
@@ -892,6 +907,7 @@ func (s *ReportStore) getOrCreateExportFormat(
 	return q.CreateExportFormat(ctx, &format)
 }
 
+// getOrCreateTemplate возвращает существующий шаблон или создаёт его.
 func (s *ReportStore) getOrCreateTemplate(
 	ctx context.Context,
 	q *sqlcgen.Queries,
@@ -921,6 +937,7 @@ func (s *ReportStore) getOrCreateTemplate(
 	})
 }
 
+// getOrCreateCron возвращает существующее расписание или создаёт его.
 func (s *ReportStore) getOrCreateCron(
 	ctx context.Context,
 	q *sqlcgen.Queries,
@@ -956,6 +973,7 @@ func (s *ReportStore) getOrCreateCron(
 	})
 }
 
+// getOrCreateRecipient возвращает существующего получателя или создаёт его.
 func (s *ReportStore) getOrCreateRecipient(
 	ctx context.Context,
 	q *sqlcgen.Queries,
@@ -978,6 +996,7 @@ func (s *ReportStore) getOrCreateRecipient(
 	return s.createRecipient(ctx, q, recipient)
 }
 
+// createRecipient создаёт получателя отчёта и его настройки доставки.
 func (s *ReportStore) createRecipient(
 	ctx context.Context,
 	q *sqlcgen.Queries,
@@ -1026,6 +1045,7 @@ func (s *ReportStore) createRecipient(
 	})
 }
 
+// getOrCreateChat возвращает существующий чат или создаёт его.
 func (s *ReportStore) getOrCreateChat(
 	ctx context.Context,
 	q *sqlcgen.Queries,

@@ -7,11 +7,15 @@ import (
 	"support_bot/internal/models"
 )
 
+// EventAPI отправляет запросы на генерацию и удаление отчётов в каналы событий.
 type EventAPI struct {
-	OutC   chan models.Event
+	// OutC передаёт обычные события генерации и удаления отчётов.
+	OutC chan models.Event
+	// OutSpC передаёт события разовой генерации для получателя.
 	OutSpC chan models.SpecialEventForLK
 }
 
+// NewEventAPI создаёт отправитель событий с обычным и специальным каналами.
 func NewEventAPI(
 	outC chan models.Event,
 	outSpC chan models.SpecialEventForLK,
@@ -22,6 +26,7 @@ func NewEventAPI(
 	}
 }
 
+// ProduceSpecialEvent отправляет событие разовой генерации отчёта для получателя и периода.
 func (api *EventAPI) ProduceSpecialEvent(
 	ctx context.Context,
 	name string,
@@ -41,6 +46,7 @@ func (api *EventAPI) ProduceTestEvent(
 	api.produceSpecialEvent(ctx, name, recipient, true, period)
 }
 
+// ProduceGenEvent отправляет событие обычной генерации отчёта по имени.
 func (api *EventAPI) ProduceGenEvent(ctx context.Context, name string) {
 	ev := models.SpecialEventForLK{
 		Event: models.Event{
@@ -58,6 +64,7 @@ func (api *EventAPI) ProduceGenEvent(ctx context.Context, name string) {
 	}()
 }
 
+// ProduceDelEvent отправляет событие удаления ранее доставленных отчётов.
 func (api *EventAPI) ProduceDelEvent(ctx context.Context, name string) {
 	ev := models.Event{
 		Name: name,
@@ -73,6 +80,7 @@ func (api *EventAPI) ProduceDelEvent(ctx context.Context, name string) {
 	}()
 }
 
+// produceSpecialEvent отправляет специальное событие с признаком пробного запуска.
 func (api *EventAPI) produceSpecialEvent(
 	ctx context.Context,
 	name string,

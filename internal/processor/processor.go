@@ -12,20 +12,25 @@ import (
 	"support_bot/internal/processor/pipeline"
 )
 
+// RunnerRegistry сопоставляет имена шагов обработки с их исполнителями.
 type RunnerRegistry struct {
+	// reg сопоставляет тип шага с исполнителем.
 	reg map[string]pipeline.Runner
 }
 
+// NewReg создаёт пустой реестр исполнителей шагов.
 func NewReg() *RunnerRegistry {
 	return &RunnerRegistry{
 		reg: make(map[string]pipeline.Runner),
 	}
 }
 
+// Register добавляет исполнитель в реестр по имени.
 func (r *RunnerRegistry) Register(name string, runner pipeline.Runner) {
 	r.reg[strings.ToLower(name)] = runner
 }
 
+// Get возвращает исполнитель шага по имени без учёта регистра или ошибку, если имя неизвестно.
 func (r *RunnerRegistry) Get(name string) (pipeline.Runner, error) {
 	rn, ok := r.reg[strings.ToLower(name)]
 	if !ok {
@@ -35,11 +40,15 @@ func (r *RunnerRegistry) Get(name string) (pipeline.Runner, error) {
 	return rn, nil
 }
 
+// Processor выполняет шаги пайплайна обработки данных.
 type Processor struct {
+	// reg сопоставляет тип шага с исполнителем.
 	reg *RunnerRegistry
+	// log записывает ход обработки и ошибки.
 	log *slog.Logger
 }
 
+// NewProcessor создаёт обработчик с реестром шагов и журналом.
 func NewProcessor(reg *RunnerRegistry, log *slog.Logger) *Processor {
 	return &Processor{
 		reg: reg,
@@ -47,6 +56,7 @@ func NewProcessor(reg *RunnerRegistry, log *slog.Logger) *Processor {
 	}
 }
 
+// Process последовательно выполняет шаги пайплайна, передавая результат каждого следующему.
 func (p *Processor) Process(
 	ctx context.Context,
 	data models.Dataset,

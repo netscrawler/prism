@@ -15,9 +15,9 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
-// Константы задают значения и ограничения для login ldap.
+// Значения ниже обозначают LDAP-источник учётной записи и отсутствие назначенной роли.
 const (
-	// sourceLDAP — данные для проверки source ldap.
+	// sourceLDAP обозначает учётную запись из LDAP-каталога.
 	sourceLDAP = "ldap"
 	// roleNone — роль учётной записи без назначенного доступа.
 	roleNone = "none"

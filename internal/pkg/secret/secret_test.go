@@ -11,21 +11,30 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
+// Тестовые значения ниже позволяют проверить маскирование секрета.
 const (
+	// realValue задаёт открытое тестовое значение секрета.
 	realValue = "s3cr3t-value"
 )
 
+// inner содержит вложенный секрет для тестов сериализации.
 type inner struct {
+	// Token содержит тестовый вложенный секрет.
 	Token String `json:"token" yaml:"token"`
 }
 
+// outer содержит секреты на двух уровнях вложенности для тестов сериализации.
 type outer struct {
-	Key   String `json:"key"   yaml:"key"`
-	Inner inner  `json:"inner" yaml:"inner"`
+	// Key содержит тестовый ключ.
+	Key String `json:"key" yaml:"key"`
+	// Inner содержит вложенную структуру с секретом.
+	Inner inner `json:"inner" yaml:"inner"`
 }
 
+// sample создаёт тестовую структуру с секретами на разных уровнях.
 func sample() outer { return outer{Key: realValue, Inner: inner{Token: realValue}} }
 
+// TestSlog проверяет маскирование секрета в текстовом и JSON-журнале.
 func TestSlog(t *testing.T) {
 	for name, mk := range map[string]func(*bytes.Buffer) slog.Handler{
 		"json": func(b *bytes.Buffer) slog.Handler { return slog.NewJSONHandler(b, nil) },
@@ -42,6 +51,7 @@ func TestSlog(t *testing.T) {
 	}
 }
 
+// TestFmt проверяет маскирование секрета при форматировании разными глаголами fmt.
 func TestFmt(t *testing.T) {
 	for _, v := range []any{sample(), &[]outer{sample()}[0], sample().Key} {
 		for _, verb := range []string{"%v", "%+v", "%#v", "%s", "%q"} {
@@ -52,6 +62,7 @@ func TestFmt(t *testing.T) {
 	}
 }
 
+// TestJSONYAMLValue проверяет маскирование при JSON-сериализации и сохранение значения для YAML-конфигурации.
 func TestJSONYAMLValue(t *testing.T) {
 	b, err := json.Marshal(sample())
 	if err != nil || strings.Contains(string(b), realValue) ||
@@ -69,6 +80,7 @@ func TestJSONYAMLValue(t *testing.T) {
 	}
 }
 
+// TestRedact проверяет удаление зарегистрированных секретов из произвольного текста.
 func TestRedact(t *testing.T) {
 	reset()
 	t.Cleanup(reset)

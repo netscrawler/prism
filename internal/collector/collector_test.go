@@ -21,6 +21,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+// TestCollect проверяет сбор данных из поддерживаемых типов источников.
 func TestCollect(t *testing.T) {
 	t.Parallel()
 
@@ -552,6 +553,7 @@ func TestCollectErrorMetric(t *testing.T) {
 	assert.InDelta(t, 1, testutil.ToFloat64(c)-before, 0)
 }
 
+// TestCollectUnknownType проверяет отказ для неизвестного типа источника.
 func TestCollectUnknownType(t *testing.T) {
 	t.Parallel()
 
@@ -561,11 +563,15 @@ func TestCollectUnknownType(t *testing.T) {
 	require.EqualError(t, err, "unknown fetcher type nope")
 }
 
+// cardFake запоминает карточку и вызовы методов тестового сборщика.
 type cardFake struct {
+	// fetchCalls — число вызовов обычного метода сбора.
 	fetchCalls int
-	got        models.Card
+	// got — карточка, переданная сборщику.
+	got models.Card
 }
 
+// Fetch учитывает обычный вызов сбора данных.
 func (f *cardFake) Fetch(
 	context.Context, string, string, map[string]string,
 ) ([]map[string]any, error) {
@@ -574,6 +580,7 @@ func (f *cardFake) Fetch(
 	return []map[string]any{{"via": "fetch"}}, nil
 }
 
+// FetchCard запоминает переданную карточку целиком.
 func (f *cardFake) FetchCard(
 	_ context.Context,
 	card models.Card,
@@ -584,8 +591,12 @@ func (f *cardFake) FetchCard(
 }
 
 // plainFake реализует только QueryFetcher.
-type plainFake struct{ calls int }
+type plainFake struct {
+	// calls — число вызовов тестового сборщика.
+	calls int
+}
 
+// Fetch учитывает вызов сборщика без поддержки карточки.
 func (f *plainFake) Fetch(
 	context.Context, string, string, map[string]string,
 ) ([]map[string]any, error) {
@@ -594,6 +605,7 @@ func (f *plainFake) Fetch(
 	return []map[string]any{{"via": "fetch"}}, nil
 }
 
+// TestCollect_CardFetcher проверяет передачу карточки сборщику, который поддерживает полный запрос.
 func TestCollect_CardFetcher(t *testing.T) {
 	t.Parallel()
 

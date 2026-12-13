@@ -8,16 +8,19 @@ import (
 
 // restricted — тестовый заменитель ресурсов с ограниченной видимостью:
 // виден только учётке-владельцу.
-type restricted struct{ owner uuid.UUID }
+type restricted struct {
+	// owner — единственная учётная запись, которой доступен ресурс.
+	owner uuid.UUID
+}
 
-// VisibleTo — данные для проверки visible to.
+// VisibleTo возвращает видимость тестового объекта для выбранного пользователя.
 func (r restricted) VisibleTo(
 	p Principal,
 ) bool {
 	return p.AccountID == r.owner
 }
 
-// TestVisible_ObjectWithoutRules — проверяет сценарий visible object without rules.
+// TestVisible_ObjectWithoutRules проверяет видимость объекта без правил доступа.
 func TestVisible_ObjectWithoutRules(t *testing.T) {
 	// Объект без ограниченной видимости виден всем, включая пустую учётку.
 	if !Visible(Principal{}, struct{}{}) {
@@ -25,7 +28,7 @@ func TestVisible_ObjectWithoutRules(t *testing.T) {
 	}
 }
 
-// TestVisible_RespectsObjectRules — проверяет сценарий visible respects object rules.
+// TestVisible_RespectsObjectRules проверяет применение правил видимости объекта.
 func TestVisible_RespectsObjectRules(t *testing.T) {
 	obj := restricted{owner: uuid.New()}
 

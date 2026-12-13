@@ -25,19 +25,19 @@ import (
 // auditQ — в auth_login_test.go. Порядок вызовов внутри транзакции
 // проверяется упорядоченными ожиданиями pgxmock.
 const (
-	// insGrpQ задаёт фрагмент SQL-запроса для проверки ins grp q.
-	insGrpQ   = "insert into access_groups"
-	// grpNameQ задаёт фрагмент SQL-запроса для проверки grp name q.
-	grpNameQ  = "where name_norm"
-	// updGrpQ задаёт фрагмент SQL-запроса для проверки upd grp q.
-	updGrpQ   = "update access_groups"
-	// delGrpQ задаёт фрагмент SQL-запроса для проверки del grp q.
-	delGrpQ   = "delete from access_groups"
-	// listGrpQ задаёт фрагмент SQL-запроса для проверки list grp q.
-	listGrpQ  = "order by name_norm"
-	// grpAccsQ задаёт фрагмент SQL-запроса для проверки grp accs q.
-	grpAccsQ  = "select account_id from account_groups"
-	// bumpAccsQ задаёт фрагмент SQL-запроса для проверки bump accs q.
+	// insGrpQ содержит SQL-шаблон создания группы доступа.
+	insGrpQ = "insert into access_groups"
+	// grpNameQ содержит SQL-шаблон поиска группы по нормализованному имени.
+	grpNameQ = "where name_norm"
+	// updGrpQ содержит SQL-шаблон изменения группы доступа.
+	updGrpQ = "update access_groups"
+	// delGrpQ содержит SQL-шаблон удаления группы доступа.
+	delGrpQ = "delete from access_groups"
+	// listGrpQ содержит SQL-шаблон упорядоченного чтения списка групп.
+	listGrpQ = "order by name_norm"
+	// grpAccsQ содержит SQL-шаблон чтения учётных записей группы.
+	grpAccsQ = "select account_id from account_groups"
+	// bumpAccsQ содержит SQL-шаблон обновления версий учётных записей группы.
 	bumpAccsQ = "update accounts set revision"
 )
 
@@ -140,7 +140,7 @@ func editorRole(
 	r.Header.Set("X-Test-Role", auth.RoleEditor)
 }
 
-// TestGroupsList_Projection проверяет сценарий groups list projection.
+// TestGroupsList_Projection проверяет поля группы в HTTP-ответе списка.
 func TestGroupsList_Projection(t *testing.T) {
 	setup := func(p pgxmock.PgxPoolIface) {
 		p.ExpectQuery(listGrpQ).WillReturnRows(
@@ -177,8 +177,10 @@ func TestGroupsList_Projection(t *testing.T) {
 	}
 
 	var got struct {
+		// Items — элементы страницы ответа.
 		Items []map[string]any `json:"items"`
-		Total int              `json:"total"`
+		// Total — общее число элементов списка.
+		Total int `json:"total"`
 	}
 
 	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
@@ -192,7 +194,7 @@ func TestGroupsList_Projection(t *testing.T) {
 	}
 }
 
-// TestGroupsCreate_NameTaken проверяет сценарий groups create name taken.
+// TestGroupsCreate_NameTaken проверяет отказ при занятом имени группы.
 func TestGroupsCreate_NameTaken(t *testing.T) {
 	// Есть "Sales", создаётся "sales": 23505 → 409 name_taken.
 	rec := callGroups(t, func(p pgxmock.PgxPoolIface) {
@@ -207,7 +209,7 @@ func TestGroupsCreate_NameTaken(t *testing.T) {
 	}
 }
 
-// TestGroupsCreate_Validation проверяет сценарий groups create validation.
+// TestGroupsCreate_Validation проверяет ошибки проверки полей новой группы.
 func TestGroupsCreate_Validation(t *testing.T) {
 	for _, name := range []string{"", "   ", strings.Repeat("а", 129)} {
 		rec := callGroups(
@@ -224,7 +226,7 @@ func TestGroupsCreate_Validation(t *testing.T) {
 	}
 }
 
-// TestGroupsGet_NotFound проверяет сценарий groups get not found.
+// TestGroupsGet_NotFound проверяет ответ при чтении отсутствующей группы.
 func TestGroupsGet_NotFound(t *testing.T) {
 	rec := callGroups(t, func(p pgxmock.PgxPoolIface) {
 		p.ExpectQuery(getGrpQ).WithArgs(pg(grpID)).
@@ -236,7 +238,7 @@ func TestGroupsGet_NotFound(t *testing.T) {
 	}
 }
 
-// TestGroupsUpdate_IfMatch проверяет сценарий groups update if match.
+// TestGroupsUpdate_IfMatch проверяет версию If-Match при обновлении группы.
 func TestGroupsUpdate_IfMatch(t *testing.T) {
 	body := `{"name":"Support"}`
 
@@ -330,7 +332,7 @@ func TestGroupsUpdate_IfMatch(t *testing.T) {
 	}
 }
 
-// TestGroupsDelete_MembershipDropped проверяет сценарий groups delete membership dropped.
+// TestGroupsDelete_MembershipDropped проверяет удаление связей группы с пользователями.
 func TestGroupsDelete_MembershipDropped(t *testing.T) {
 	acc1 := uuid.MustParse("00000000-0000-0000-0000-00000000b101")
 	acc2 := uuid.MustParse("00000000-0000-0000-0000-00000000b102")

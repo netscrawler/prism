@@ -19,11 +19,11 @@ import (
 // Server объединяет HTTP-сервер, маршруты и конфигурацию.
 type Server struct {
 	// srv HTTP-сервер, обслуживающий запросы.
-	srv    *http.Server
+	srv *http.Server
 	// router маршрутизатор HTTP-запросов.
 	router *httplib.Router
 	// perms маршрутизатор с проверкой разрешений.
-	perms  *authmw.PermRouter
+	perms *authmw.PermRouter
 
 	// cfg конфигурация HTTP-сервера.
 	cfg *Config
@@ -34,17 +34,17 @@ type Server struct {
 // LKDeps — зависимости маршрутов личного кабинета.
 type LKDeps struct {
 	// Auth обработчик входа и сессионных операций.
-	Auth     *handlers.AuthHandler
+	Auth *handlers.AuthHandler
 	// Users обработчик управления учётными записями.
-	Users    *handlers.UsersHandler
+	Users *handlers.UsersHandler
 	// Groups группы доступа пользователя.
-	Groups   *handlers.GroupsHandler
+	Groups *handlers.GroupsHandler
 	// Sessions сервис серверных сессий.
 	Sessions *auth.Sessions
 	// Limiter ограничитель частоты запросов.
-	Limiter  *auth.RateLimiter
+	Limiter *auth.RateLimiter
 	// Trusted доверенные сети обратных прокси.
-	Trusted  []netip.Prefix
+	Trusted []netip.Prefix
 }
 
 // New создаёт HTTP-сервер с маршрутами отчётов и личного кабинета.

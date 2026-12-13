@@ -22,10 +22,13 @@ import (
 	"support_bot/internal/store"
 )
 
+// Команды ниже выбирают операцию управления ресурсами приложения.
 const (
+	// cmdCreate обозначает подкоманду создания ресурса.
 	cmdCreate = "create"
 )
 
+// Ctl разбирает подкоманду управления отчётами, скриптами, ссылками, секретами или пользователями.
 func Ctl() {
 	if len(os.Args) < 3 {
 		fmt.Fprintf(os.Stderr, "Usage: %s ctl <command> [args]\n", os.Args[0])
@@ -67,6 +70,7 @@ func Ctl() {
 	}
 }
 
+// setupDB загружает конфигурацию и открывает соединение с PostgreSQL.
 func setupDB(
 	ctx context.Context,
 	cfgPath string,
@@ -79,6 +83,7 @@ func setupDB(
 	return openDB(ctx, cfg)
 }
 
+// openDB открывает соединение с PostgreSQL по переданной конфигурации.
 func openDB(ctx context.Context, cfg *config.Config) (*postgres.DB, error) {
 	db, err := postgres.New(ctx, cfg.Database, slog.Default())
 	if err != nil {
@@ -88,18 +93,21 @@ func openDB(ctx context.Context, cfg *config.Config) (*postgres.DB, error) {
 	return db, nil
 }
 
+// closeDB закрывает соединение с БД и журналирует ошибку закрытия.
 func closeDB(ctx context.Context, db *postgres.DB) {
 	if err := db.Stop(ctx); err != nil {
 		slog.Error("Unable to stop db", "error", err)
 	}
 }
 
+// closeFile закрывает файл и журналирует ошибку закрытия.
 func closeFile(f *os.File) {
 	if err := f.Close(); err != nil {
 		slog.Error("Unable to close file", "path", f.Name(), "error", err)
 	}
 }
 
+// exportReportsDslFromDB выгружает определения отчётов из БД в отдельные JSON-файлы.
 func exportReportsDslFromDB(args []string) error {
 	fs := flag.NewFlagSet("ctl export", flag.ContinueOnError)
 
@@ -167,6 +175,7 @@ func exportReportsDslFromDB(args []string) error {
 	return nil
 }
 
+// createReportDSLTemplate создаёт пример определения отчёта в файле или стандартном выводе.
 func createReportDSLTemplate(args []string) error {
 	fs := flag.NewFlagSet("ctl create", flag.ContinueOnError)
 
@@ -206,6 +215,7 @@ func createReportDSLTemplate(args []string) error {
 	return nil
 }
 
+// applyDSLs читает определения отчётов из файлов и сохраняет их в БД.
 func applyDSLs(args []string) error {
 	fs := flag.NewFlagSet("ctl apply", flag.ContinueOnError)
 
@@ -276,6 +286,7 @@ func applyDSLs(args []string) error {
 	return nil
 }
 
+// ResolveFiles разворачивает пути и шаблоны имён в список файлов определений отчётов.
 func ResolveFiles(patterns ...string) ([]string, error) {
 	var files []string
 
@@ -297,6 +308,7 @@ func ResolveFiles(patterns ...string) ([]string, error) {
 	return files, nil
 }
 
+// validateDSLs проверяет определения отчётов в указанных файлах.
 func validateDSLs(args []string) error {
 	fs := flag.NewFlagSet("ctl validate", flag.ContinueOnError)
 	dslsPath := fs.String("report", "", "Путь к файлу с отчетами")
@@ -352,6 +364,7 @@ func validateDSLs(args []string) error {
 	return nil
 }
 
+// scriptCtl разбирает подкоманды управления Lua-скриптами.
 func scriptCtl(args []string) error {
 	if len(args) < 1 {
 		fmt.Fprintf(os.Stderr, "Usage: ctl script <command> [args]\n")
@@ -370,6 +383,7 @@ func scriptCtl(args []string) error {
 	}
 }
 
+// saveScript сохраняет Lua-скрипт из файла в БД.
 func saveScript(args []string) error {
 	fs := flag.NewFlagSet("ctl script save", flag.ContinueOnError)
 
@@ -433,6 +447,7 @@ func saveScript(args []string) error {
 	return nil
 }
 
+// createExampleScript создаёт пример Lua-скрипта.
 func createExampleScript(args []string) error {
 	fs := flag.NewFlagSet("ctl script create", flag.ContinueOnError)
 

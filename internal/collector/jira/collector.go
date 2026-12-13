@@ -15,7 +15,7 @@ import (
 // Collector выполняет JQL-запросы к Jira.
 type Collector struct {
 	// cfg содержит адрес Jira, токен и таймаут.
-	cfg    Config
+	cfg Config
 	// client выполняет HTTP-запросы с повтором временных ошибок.
 	client *http.Client
 }

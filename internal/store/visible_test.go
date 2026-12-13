@@ -12,12 +12,16 @@ import (
 // guarded — тестовый заменитель ресурсов с ограниченной видимостью:
 // виден не всем, next — зависимый шаг вроде чтения ETag.
 type guarded struct {
-	name    string
+	// name задаёт имя тестового случая.
+	name string
+	// visible указывает, видна ли запись пользователю.
 	visible bool
 }
 
+// visibleTo задаёт видимость записи для указанного пользователя в тестах.
 func (g guarded) visibleTo() bool { return g.visible }
 
+// TestGetVisible_InvisibleObjectAsNotFound проверяет, что невидимая запись возвращает ошибку отсутствия.
 func TestGetVisible_InvisibleObjectAsNotFound(t *testing.T) {
 	g := guarded{name: "secret", visible: false}
 
@@ -39,6 +43,7 @@ func TestGetVisible_InvisibleObjectAsNotFound(t *testing.T) {
 	}
 }
 
+// TestGetVisible_VisibleObject проверяет получение записи, доступной пользователю.
 func TestGetVisible_VisibleObject(t *testing.T) {
 	g := guarded{name: "shared", visible: true}
 
@@ -60,6 +65,7 @@ func TestGetVisible_VisibleObject(t *testing.T) {
 	}
 }
 
+// TestGetVisible_LoadNotFound проверяет передачу ошибки отсутствия из загрузчика.
 func TestGetVisible_LoadNotFound(t *testing.T) {
 	obj, err := GetVisible(
 		func() (guarded, error) { return guarded{}, pgx.ErrNoRows },

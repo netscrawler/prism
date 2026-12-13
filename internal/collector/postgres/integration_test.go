@@ -13,6 +13,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+// TestIntegrationReadOnly проверяет выполнение запросов в режиме чтения на тестовой PostgreSQL.
 func TestIntegrationReadOnly(t *testing.T) {
 	dsn := os.Getenv("PG_COLLECTOR_TEST_DSN")
 	if dsn == "" {

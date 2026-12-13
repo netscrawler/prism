@@ -9,6 +9,7 @@ import (
 	maxcli "github.com/max-messenger/max-bot-api-client-go/v2"
 )
 
+// New создаёт клиент бота Max с настройками опроса событий.
 func New(
 	ctx context.Context,
 	cfg Config,

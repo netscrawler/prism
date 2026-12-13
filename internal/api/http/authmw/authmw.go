@@ -18,11 +18,16 @@ import (
 )
 
 var (
-	errAmbiguousAuth          = httperrors.AmbiguousAuth()
-	ErrCSRF                   = httperrors.CSRF()
-	ErrSessionRequired        = httperrors.SessionRequired()
+	// errAmbiguousAuth — ошибка одновременного использования сессии и токена.
+	errAmbiguousAuth = httperrors.AmbiguousAuth()
+	// ErrCSRF — ошибка проверки CSRF-токена.
+	ErrCSRF = httperrors.CSRF()
+	// ErrSessionRequired — ошибка отсутствия необходимой сессии.
+	ErrSessionRequired = httperrors.SessionRequired()
+	// ErrPasswordChangeRequired — ошибка обязательной смены пароля перед действием.
 	ErrPasswordChangeRequired = httperrors.PasswordChangeRequired()
-	ErrPermissionDenied       = httperrors.PermissionDenied()
+	// ErrPermissionDenied — ошибка недостаточных прав для действия.
+	ErrPermissionDenied = httperrors.PermissionDenied()
 )
 
 // SessionOnly перечисляет маршруты, доступные только по сессии.
@@ -125,7 +130,7 @@ func Authenticate(
 	}
 }
 
-// authToken выполняет операцию auth token.
+// authToken проверяет Bearer-токен и добавляет аутентифицированного пользователя в контекст запроса.
 func authToken(
 	s *auth.Sessions,
 	w http.ResponseWriter,

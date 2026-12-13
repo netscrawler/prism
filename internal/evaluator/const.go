@@ -1,8 +1,9 @@
 package evaluator
 
+// Значения ниже задают специальные выражения проверки отчёта.
 const (
-	// AlwaysTrueExpr Returning always true result of eval.
+	// AlwaysTrueExpr разрешает отправку отчёта без вычисления CEL-выражения.
 	AlwaysTrueExpr = "[*]"
-	// AlwaysFalseExpr Returning always false result of eval.
+	// AlwaysFalseExpr запрещает отправку отчёта без вычисления CEL-выражения.
 	AlwaysFalseExpr = "[!*]"
 )

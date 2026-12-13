@@ -10,12 +10,16 @@ import (
 	lua "github.com/yuin/gopher-lua"
 )
 
+// DatabasePlugin регистрирует операции с DuckDB в Lua.
 type DatabasePlugin struct{}
 
+// LuaDatabase хранит ссылку на базу DuckDB в пользовательском значении Lua.
 type LuaDatabase struct {
+	// DB содержит базу DuckDB, доступную Lua-обёртке.
 	DB *duck.DB
 }
 
+// Register регистрирует функции модуля в Lua-состоянии.
 func (d DatabasePlugin) Register(l *lua.LState) {
 	mt := l.NewTypeMetatable("DuckDB")
 
@@ -38,6 +42,7 @@ func (d DatabasePlugin) Register(l *lua.LState) {
 	l.SetGlobal("duck", mod)
 }
 
+// luaGC реализует вызов gc из Lua.
 func (d DatabasePlugin) luaGC(l *lua.LState) int {
 	db := checkDB(l)
 
@@ -52,6 +57,7 @@ func (d DatabasePlugin) luaGC(l *lua.LState) int {
 	return 0
 }
 
+// luaNew реализует вызов new из Lua.
 func (d DatabasePlugin) luaNew(l *lua.LState) int {
 	db, err := duck.New()
 	if err != nil {
@@ -76,6 +82,7 @@ func (d DatabasePlugin) luaNew(l *lua.LState) int {
 	return 1
 }
 
+// checkDB проверяет, что первый аргумент Lua содержит открытую базу DuckDB.
 func checkDB(l *lua.LState) *LuaDatabase {
 	ud := l.CheckUserData(1)
 
@@ -113,6 +120,7 @@ func (d DatabasePlugin) luaQuery(l *lua.LState) int {
 	return 2
 }
 
+// luaLoadData реализует вызов load data из Lua.
 func (d DatabasePlugin) luaLoadData(l *lua.LState) int {
 	db := checkDB(l)
 	ctx := context.TODO()
@@ -138,6 +146,7 @@ func (d DatabasePlugin) luaLoadData(l *lua.LState) int {
 	return 1
 }
 
+// luaClose реализует вызов close из Lua.
 func (d DatabasePlugin) luaClose(l *lua.LState) int {
 	db := checkDB(l)
 

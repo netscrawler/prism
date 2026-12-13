@@ -12,6 +12,7 @@ import (
 	"github.com/mymmrac/telego/telegoapi"
 )
 
+// TestClassify проверяет классификацию ошибок доставки для повторных попыток.
 func TestClassify(t *testing.T) {
 	apiErr := func(code, after int) error {
 		e := &telegoapi.Error{ErrorCode: code}
@@ -24,7 +25,9 @@ func TestClassify(t *testing.T) {
 	netErr := &net.OpError{Op: "dial", Err: errors.New("refused")}
 
 	tests := []struct {
-		name      string
+		// name задаёт название тестового сценария.
+		name string
+		// err задаёт ошибку, возвращаемую тестовой реализацией.
 		err       error
 		wantCalls int   // вызовов fn при delays{0} и коротком контексте
 		wantErr   error // что вернёт Do

@@ -20,35 +20,35 @@ const (
 // BasicAuth задаёт учётные данные для HTTP Basic-аутентификации.
 type BasicAuth struct {
 	// User содержит имя пользователя.
-	User     string        `comment:"Пользователь"             json:"user"     yaml:"user"`
+	User string `comment:"Пользователь" json:"user" yaml:"user"`
 	// Password содержит пароль пользователя.
-	Password secret.String `comment:"Пароль"                   json:"password" yaml:"password"`
+	Password secret.String `comment:"Пароль" json:"password" yaml:"password"`
 }
 
 // Config задаёт прямое подключение к Prometheus либо доступ через Grafana.
 type Config struct {
 	// URL указывает прямой адрес Prometheus.
-	URL           string        `comment:"URL Prometheus (прямой доступ)"                                                                                      json:"url"            yaml:"url"`
+	URL string `comment:"URL Prometheus (прямой доступ)" json:"url" yaml:"url"`
 	// BearerToken содержит токен для прямого подключения.
-	BearerToken   secret.String `comment:"Bearer-токен (необязательно, не вместе с basic_auth)"                                                                json:"bearer_token"   yaml:"bearer_token"`
+	BearerToken secret.String `comment:"Bearer-токен (необязательно, не вместе с basic_auth)" json:"bearer_token" yaml:"bearer_token"`
 	// BasicAuth содержит учётные данные для прямого подключения.
-	BasicAuth     *BasicAuth    `comment:"Basic-авторизация (необязательно, не вместе с bearer_token)"                                                         json:"basic_auth"     yaml:"basic_auth"`
+	BasicAuth *BasicAuth `comment:"Basic-авторизация (необязательно, не вместе с bearer_token)" json:"basic_auth" yaml:"basic_auth"`
 	// Grafana называет запись Grafana, через которую доступен источник.
-	Grafana       string        `comment:"Имя записи из секции grafana (доступ через datasource proxy)"                                                        json:"grafana"        yaml:"grafana"`
+	Grafana string `comment:"Имя записи из секции grafana (доступ через datasource proxy)" json:"grafana" yaml:"grafana"`
 	// DatasourceUID указывает источник Prometheus внутри Grafana.
-	DatasourceUID string        `comment:"UID datasource Prometheus в Grafana"                                                                                 json:"datasource_uid" yaml:"datasource_uid"`
+	DatasourceUID string `comment:"UID datasource Prometheus в Grafana" json:"datasource_uid" yaml:"datasource_uid"`
 	// Timeout ограничивает длительность запроса.
-	Timeout       time.Duration `comment:"Таймаут запроса (по умолчанию 30s, для grafana-записи — таймаут Grafana)"                                            json:"timeout"        yaml:"timeout"`
+	Timeout time.Duration `comment:"Таймаут запроса (по умолчанию 30s, для grafana-записи — таймаут Grafana)" json:"timeout" yaml:"timeout"`
 }
 
 // GrafanaConfig задаёт подключение к Grafana для запросов Prometheus.
 type GrafanaConfig struct {
 	// URL указывает адрес Grafana.
-	URL     string        `comment:"URL Grafana"                                                 json:"url"     yaml:"url"`
+	URL string `comment:"URL Grafana" json:"url" yaml:"url"`
 	// Token авторизует запросы через Grafana.
-	Token   secret.String `comment:"Токен service account (роль Viewer)"                         json:"token"   yaml:"token"`
+	Token secret.String `comment:"Токен service account (роль Viewer)" json:"token" yaml:"token"`
 	// Timeout ограничивает запросы к Grafana.
-	Timeout time.Duration `comment:"Таймаут запроса (по умолчанию 30s)"                          json:"timeout" yaml:"timeout"`
+	Timeout time.Duration `comment:"Таймаут запроса (по умолчанию 30s)" json:"timeout" yaml:"timeout"`
 }
 
 // source хранит готовые параметры запроса к одному источнику.
@@ -56,7 +56,7 @@ type source struct {
 	// baseURL содержит базовый адрес API.
 	baseURL string
 	// auth добавляет заголовки авторизации к запросу.
-	auth    func(*http.Request)
+	auth func(*http.Request)
 	// timeout ограничивает длительность запроса.
 	timeout time.Duration
 }

@@ -10,11 +10,15 @@ import (
 	"github.com/prometheus/client_golang/prometheus/promhttp"
 )
 
+// Server обслуживает метрики Prometheus и проверку состояния приложения.
 type Server struct {
+	// srv — HTTP-сервер метрик и проверки состояния.
 	srv *http.Server
+	// log записывает ошибки сервера.
 	log *slog.Logger
 }
 
+// NewServer создаёт сервер с маршрутами /metrics и /healthz.
 func NewServer(
 	addr string,
 	ping func(context.Context) error,
@@ -51,6 +55,7 @@ func NewServer(
 	}
 }
 
+// Start запускает HTTP-сервер метрик в фоновой горутине.
 func (s *Server) Start() {
 	go func() {
 		if err := s.srv.ListenAndServe(); err != nil &&
@@ -60,6 +65,7 @@ func (s *Server) Start() {
 	}()
 }
 
+// Shutdown останавливает сервер метрик с учётом контекста.
 func (s *Server) Shutdown(ctx context.Context) error {
 	return s.srv.Shutdown(ctx)
 }

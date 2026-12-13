@@ -16,8 +16,10 @@ import (
 	"github.com/prometheus/client_golang/prometheus/testutil"
 )
 
+// errBoom — тестовая ошибка неудачной попытки.
 var errBoom = errors.New("boom")
 
+// TestDo_SuccessOnSecondAttempt проверяет успешное выполнение после одной повторной попытки.
 func TestDo_SuccessOnSecondAttempt(t *testing.T) {
 	calls := 0
 	err := Do(
@@ -40,6 +42,7 @@ func TestDo_SuccessOnSecondAttempt(t *testing.T) {
 	}
 }
 
+// TestDo_AllFail проверяет возврат последней ошибки после исчерпания попыток.
 func TestDo_AllFail(t *testing.T) {
 	delays := Delays{time.Millisecond, time.Millisecond}
 	calls := 0
@@ -60,6 +63,7 @@ func TestDo_AllFail(t *testing.T) {
 	}
 }
 
+// TestDo_Permanent проверяет отсутствие повторов после постоянной ошибки.
 func TestDo_Permanent(t *testing.T) {
 	calls := 0
 	err := Do(
@@ -80,6 +84,7 @@ func TestDo_Permanent(t *testing.T) {
 	}
 }
 
+// TestDo_AfterOverridesDelay проверяет замену обычной паузы заданным временем.
 func TestDo_AfterOverridesDelay(t *testing.T) {
 	calls := 0
 	start := time.Now()
@@ -103,6 +108,7 @@ func TestDo_AfterOverridesDelay(t *testing.T) {
 	}
 }
 
+// TestDo_AfterUnwrappedWhenExhausted проверяет возврат исходной ошибки после исчерпания повторов.
 func TestDo_AfterUnwrappedWhenExhausted(t *testing.T) {
 	err := Do(
 		context.Background(),
@@ -118,6 +124,7 @@ func TestDo_AfterUnwrappedWhenExhausted(t *testing.T) {
 	}
 }
 
+// TestDo_CancelDuringPause проверяет отмену операции во время ожидания повтора.
 func TestDo_CancelDuringPause(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	time.AfterFunc(10*time.Millisecond, cancel)
@@ -136,6 +143,7 @@ func TestDo_CancelDuringPause(t *testing.T) {
 	}
 }
 
+// TestDo_EmptyDelays проверяет единственную попытку при пустом списке пауз.
 func TestDo_EmptyDelays(t *testing.T) {
 	calls := 0
 	err := Do(
@@ -155,6 +163,7 @@ func TestDo_EmptyDelays(t *testing.T) {
 	}
 }
 
+// TestDo_Metrics проверяет метрики времени и числа повторов.
 func TestDo_Metrics(t *testing.T) {
 	retries := metrics.DeliveryRetries.WithLabelValues("metrics_op")
 	failures := metrics.DeliveryFailures.WithLabelValues("metrics_op", "other")
@@ -184,6 +193,7 @@ func TestDo_Metrics(t *testing.T) {
 	}
 }
 
+// TestDo_SentMetric проверяет метрику успешной доставки.
 func TestDo_SentMetric(t *testing.T) {
 	sent := metrics.DeliverySent.WithLabelValues("sent_op")
 	s0 := testutil.ToFloat64(sent)
@@ -207,6 +217,7 @@ func TestDo_SentMetric(t *testing.T) {
 	}
 }
 
+// TestDo_FailureReasonTimeout проверяет причину сбоя по тайм-ауту в метрике.
 func TestDo_FailureReasonTimeout(t *testing.T) {
 	failures := metrics.DeliveryFailures.WithLabelValues("reason_op", "timeout")
 	f0 := testutil.ToFloat64(failures)
@@ -224,6 +235,7 @@ func TestDo_FailureReasonTimeout(t *testing.T) {
 	}
 }
 
+// TestDo_RedactsSecretInLog проверяет маскирование секрета в журнале повтора.
 func TestDo_RedactsSecretInLog(t *testing.T) {
 	secret.Register("retry-tok-777")
 

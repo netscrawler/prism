@@ -10,15 +10,15 @@ import (
 	"support_bot/internal/models"
 )
 
-// stubMsgDeleter — рукописная заглушка msgDeleter для тестов ветвления
-// Deleter.deleteOne: возвращает заданную ошибку (или nil) и запоминает факт
-// вызова. Мокери здесь не используется — у интерфейса один метод, заглушка
-// проще и не требует правки .mockery.yaml ради непубличного интерфейса.
+// stubMsgDeleter фиксирует вызов удаления сообщения и возвращает заданную ошибку.
 type stubMsgDeleter struct {
-	err    error
+	// err задаёт ошибку удаления сообщения.
+	err error
+	// called считает обращения к тестовому адаптеру.
 	called bool
 }
 
+// DeleteMsg фиксирует вызов удаления сообщения и возвращает заданную ошибку.
 func (s *stubMsgDeleter) DeleteMsg(context.Context, models.SentMessage) error {
 	s.called = true
 
@@ -30,13 +30,20 @@ func (s *stubMsgDeleter) DeleteMsg(context.Context, models.SentMessage) error {
 // которую содержит Deleter (остальное — тонкие обёртки над repo).
 func TestDeleter_DeleteOne(t *testing.T) {
 	tests := []struct {
-		name            string
-		msg             models.SentMessage
-		tgErr           error
-		maxErr          error
+		// name называет тестовый сценарий.
+		name string
+		// msg содержит сообщение тестового сценария.
+		msg models.SentMessage
+		// tgErr задаёт ошибку удаления через Telegram.
+		tgErr error
+		// maxErr задаёт ошибку удаления через Max.
+		maxErr error
+		// wantMarkDeleted указывает, должна ли запись получить отметку удаления.
 		wantMarkDeleted bool
-		wantTgCalled    bool
-		wantMaxCalled   bool
+		// wantTgCalled указывает, ожидается ли вызов Telegram.
+		wantTgCalled bool
+		// wantMaxCalled указывает, ожидается ли вызов Max.
+		wantMaxCalled bool
 	}{
 		{
 			name:            "успешная отправка через tg помечает сообщение удалённым",

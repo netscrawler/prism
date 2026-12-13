@@ -7,7 +7,7 @@ import (
 	"time"
 )
 
-// newTestLimiter — создаёт new test limiter для тестов.
+// newTestLimiter создаёт лимитер с тестовыми параметрами и временем.
 func newTestLimiter(now *time.Time) *RateLimiter {
 	rl := NewRateLimiter(20, time.Minute)
 
@@ -16,7 +16,7 @@ func newTestLimiter(now *time.Time) *RateLimiter {
 	return rl
 }
 
-// TestRateLimiter — проверяет сценарий rate limiter.
+// TestRateLimiter проверяет ограничение числа запросов за период.
 func TestRateLimiter(t *testing.T) {
 	now := time.Unix(1000, 0)
 	rl := newTestLimiter(&now)
@@ -44,7 +44,7 @@ func TestRateLimiter(t *testing.T) {
 	}
 }
 
-// TestRateLimiterCleanup — проверяет сценарий rate limiter cleanup.
+// TestRateLimiterCleanup проверяет удаление устаревших записей лимитера.
 func TestRateLimiterCleanup(t *testing.T) {
 	now := time.Unix(1000, 0)
 	rl := newTestLimiter(&now)
@@ -65,7 +65,7 @@ func TestRateLimiterCleanup(t *testing.T) {
 	}
 }
 
-// TestRateLimiterPrefix — проверяет сценарий rate limiter prefix.
+// TestRateLimiterPrefix проверяет группировку клиентских IP по сетевому префиксу.
 func TestRateLimiterPrefix(t *testing.T) {
 	now := time.Unix(1000, 0)
 	rl := newTestLimiter(&now)
@@ -107,7 +107,7 @@ func TestRateLimiterPrefix(t *testing.T) {
 	}
 }
 
-// TestRateLimiterCleanupV6 — проверяет сценарий rate limiter cleanup v6.
+// TestRateLimiterCleanupV6 проверяет очистку лимитера для IPv6-адресов.
 func TestRateLimiterCleanupV6(t *testing.T) {
 	now := time.Unix(1000, 0)
 	rl := newTestLimiter(&now)

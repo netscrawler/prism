@@ -16,11 +16,15 @@ import (
 	"support_bot/internal/pkg/secret"
 )
 
+// fakeCollector подменяет сбор данных отчёта в тестах.
 type fakeCollector struct {
+	// data содержит тестовый набор данных коллектора.
 	data models.Dataset
-	err  error
+	// err задаёт ошибку тестового коллектора или удаления.
+	err error
 }
 
+// Collect возвращает тестовые данные сборщика или заданную ошибку.
 func (f fakeCollector) Collect(
 	_ context.Context,
 	_ ...models.Card,
@@ -28,10 +32,13 @@ func (f fakeCollector) Collect(
 	return f.data, f.err
 }
 
+// fakeEvaluator подменяет проверку условия отправки в тестах.
 type fakeEvaluator struct {
+	// approve задаёт тестовый результат оценки отчёта.
 	approve bool
 }
 
+// Evaluate возвращает заданный в тесте результат оценки отчёта.
 func (f fakeEvaluator) Evaluate(
 	_ context.Context,
 	_ models.Dataset,
@@ -40,6 +47,7 @@ func (f fakeEvaluator) Evaluate(
 	return f.approve, nil
 }
 
+// EvalStr возвращает тестовое значение выражения или фиксирует период оценки.
 func (f fakeEvaluator) EvalStr(
 	_ context.Context,
 	expr string,
@@ -48,6 +56,7 @@ func (f fakeEvaluator) EvalStr(
 	return expr, nil
 }
 
+// newTestGenerator собирает генератор отчётов с тестовыми зависимостями.
 func newTestGenerator(t *testing.T, approve bool) *generator.Generator {
 	t.Helper()
 
@@ -68,8 +77,8 @@ func newTestGenerator(t *testing.T, approve bool) *generator.Generator {
 }
 
 // TestOrchestrator_Generate_ReturnsFirstExport проверяет, что при
-// положительной оценке условия Orchestrator.Generate возвращает
-// экспортированный файл, полученный от generator.Generator.
+// положительной оценке условия [Orchestrator.Generate] возвращает
+// первый экспортированный файл.
 func TestOrchestrator_Generate_ReturnsFirstExport(t *testing.T) {
 	o := &Orchestrator{
 		gen: newTestGenerator(t, true),
@@ -98,8 +107,8 @@ func TestOrchestrator_Generate_ReturnsFirstExport(t *testing.T) {
 }
 
 // TestOrchestrator_Generate_NegativeEvaluationIsNotFound проверяет, что при
-// отрицательной оценке условия Orchestrator.Generate транслирует это в
-// models.ErrNotFound (отчет не подлежит отправке).
+// отрицательной оценке условия [Orchestrator.Generate] возвращает
+// [models.ErrNotFound] (отчёт не подлежит отправке).
 func TestOrchestrator_Generate_NegativeEvaluationIsNotFound(t *testing.T) {
 	o := &Orchestrator{
 		gen: newTestGenerator(t, false),
@@ -115,10 +124,13 @@ func TestOrchestrator_Generate_NegativeEvaluationIsNotFound(t *testing.T) {
 	}
 }
 
+// fakeLoader подменяет загрузку отчёта по событию в тестах.
 type fakeLoader struct {
+	// report содержит отчёт, возвращаемый тестовой загрузкой.
 	report models.Report
 }
 
+// LoadByEvent возвращает тестовый отчёт по событию.
 func (f fakeLoader) LoadByEvent(
 	_ context.Context,
 	_ string,
@@ -133,11 +145,15 @@ func (f fakeLoader) LoadByEvent(
 // число одновременных вызовов (и пиковое значение), чтобы тест мог проверить
 // границы конкурентности без гонки по времени.
 type blockingCollector struct {
-	release  chan struct{}
+	// release разблокирует тестовый сбор данных.
+	release chan struct{}
+	// inFlight считает одновременно выполняемые сборы данных.
 	inFlight *int32
-	peak     *int32
+	// peak хранит максимум одновременных сборов.
+	peak *int32
 }
 
+// Collect возвращает тестовые данные сборщика или заданную ошибку.
 func (b blockingCollector) Collect(
 	_ context.Context,
 	_ ...models.Card,
@@ -249,14 +265,20 @@ func TestOrchestrator_ProcessGenReportEvent_BoundsInFlightGenerations(
 
 // fakeRecorder сохраняет записи журнала запусков.
 type fakeRecorder struct {
-	mu   sync.Mutex
+	// mu защищает данные тестовой заглушки.
+	mu sync.Mutex
+	// runs содержит записанные результаты запусков отчётов.
 	runs []models.Run
 
-	prevHash  string // ответ LastSuccessHash
-	prevOK    bool
+	// prevHash содержит хеш предыдущего успешного запуска.
+	prevHash string
+	// prevOK указывает, найден ли предыдущий успешный запуск.
+	prevOK bool
+	// hashCalls считает обращения за хешем последнего запуска.
 	hashCalls int
 }
 
+// LastSuccessHash возвращает тестовый хеш предыдущего успешного запуска.
 func (f *fakeRecorder) LastSuccessHash(
 	_ context.Context,
 	_ string,
@@ -269,6 +291,7 @@ func (f *fakeRecorder) LastSuccessHash(
 	return f.prevHash, f.prevOK
 }
 
+// Record сохраняет тестовый результат запуска отчёта.
 func (f *fakeRecorder) Record(_ context.Context, run models.Run) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -305,6 +328,7 @@ func (f *fakeRecorder) wait(t *testing.T) []models.Run {
 // fakeSmb падает на пути "bad"; остальные Upload успешны.
 type fakeSmb struct{}
 
+// Upload сохраняет тестовый результат доставки отчёта.
 func (fakeSmb) Upload(_ context.Context, remote string, _ models.Data) error {
 	if remote == "bad" {
 		return errors.New("upload failed")
@@ -313,8 +337,10 @@ func (fakeSmb) Upload(_ context.Context, remote string, _ models.Data) error {
 	return nil
 }
 
+// fakeSaver подменяет сохранение отправленных сообщений в тестах.
 type fakeSaver struct{}
 
+// SaveTgMsg фиксирует сохранение тестового отправленного сообщения.
 func (fakeSaver) SaveTgMsg(
 	context.Context,
 	string,
@@ -325,12 +351,16 @@ func (fakeSaver) SaveTgMsg(
 
 // fakeTg записывает тексты SendText.
 type fakeTg struct {
+	// embedded содержит встроенную тестовую реализацию интерфейса.
 	delivery.TgSender
 
-	mu    sync.Mutex
+	// mu защищает данные тестовой заглушки.
+	mu sync.Mutex
+	// texts содержит тексты тестовых сообщений.
 	texts []string
 }
 
+// SendText запоминает текст тестового уведомления.
 func (f *fakeTg) SendText(
 	_ context.Context,
 	_ models.TgChat,
@@ -344,6 +374,7 @@ func (f *fakeTg) SendText(
 	return &models.SentMessage{}, nil
 }
 
+// got возвращает сообщения, записанные тестовой заглушкой.
 func (f *fakeTg) got() []string {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -351,10 +382,12 @@ func (f *fakeTg) got() []string {
 	return append([]string(nil), f.texts...)
 }
 
+// smbRcpt создаёт тестового получателя SMB.
 func smbRcpt(path string) models.Recipient {
 	return models.Recipient{Type: models.SambaRecipient, RemotePath: &path}
 }
 
+// goodReport создаёт тестовый отчёт с корректными данными.
 func goodReport(rcpts ...models.Recipient) models.Report {
 	return models.Report{
 		Name:       "r1",
@@ -366,6 +399,7 @@ func goodReport(rcpts ...models.Recipient) models.Report {
 	}
 }
 
+// newRunOrch собирает оркестратор с тестовыми зависимостями и журналом запусков.
 func newRunOrch(
 	t *testing.T,
 	coll fakeCollector,
@@ -406,13 +440,20 @@ func TestOrchestrator_GenerateAndDeliver_RecordsRun(t *testing.T) {
 	badExport.Exports = []models.Export{{Format: "nope"}}
 
 	tests := []struct {
-		name       string
-		coll       fakeCollector
-		approve    bool
-		report     models.Report
+		// name называет тестовый сценарий.
+		name string
+		// coll задаёт тестовый сборщик данных.
+		coll fakeCollector
+		// approve задаёт тестовый результат оценки отчёта.
+		approve bool
+		// report содержит отчёт, возвращаемый тестовой загрузкой.
+		report models.Report
+		// wantStatus содержит ожидаемый статус запуска.
 		wantStatus models.RunStatus
+		// wantReason содержит ожидаемую причину статуса.
 		wantReason string
-		wantErr    string
+		// wantErr указывает, ожидается ли ошибка.
+		wantErr string
 	}{
 		{
 			"success",
@@ -535,15 +576,24 @@ func TestOrchestrator_GenerateAndDeliver_Dedup(t *testing.T) {
 	same := data.Hash()
 
 	tests := []struct {
-		name       string
-		dedup      bool
-		kind       models.RunKind
-		prevHash   string
-		prevOK     bool
+		// name называет тестовый сценарий.
+		name string
+		// dedup включает подавление повторов в тесте.
+		dedup bool
+		// kind задаёт вид тестового запуска.
+		kind models.RunKind
+		// prevHash содержит хеш предыдущего успешного запуска.
+		prevHash string
+		// prevOK указывает, найден ли предыдущий успешный запуск.
+		prevOK bool
+		// wantStatus содержит ожидаемый статус запуска.
 		wantStatus models.RunStatus
+		// wantReason содержит ожидаемую причину статуса.
 		wantReason string
-		wantHash   string
-		wantCalls  int
+		// wantHash содержит ожидаемый хеш данных.
+		wantHash string
+		// wantCalls задаёт ожидаемое число вызовов.
+		wantCalls int
 	}{
 		{
 			"cron same hash", true, models.RunKindCron, same, true,
@@ -621,9 +671,13 @@ func TestOrchestrator_Run_PassesKindAndChat(t *testing.T) {
 	rcpt.Chat = &models.Chat{ChatID: 42}
 
 	tests := []struct {
-		name     string
-		send     func(o *Orchestrator)
+		// name называет тестовый сценарий.
+		name string
+		// send задаёт тестовый способ доставки.
+		send func(o *Orchestrator)
+		// wantKind содержит ожидаемый вид запуска.
 		wantKind models.RunKind
+		// wantChat содержит ожидаемый чат получателя.
 		wantChat *int64
 	}{
 		{
@@ -689,12 +743,19 @@ func TestOrchestrator_GenerateAndDeliver_TestKind(t *testing.T) {
 	chatID := int64(7)
 
 	tests := []struct {
-		name       string
-		coll       fakeCollector
-		kind       models.RunKind
+		// name называет тестовый сценарий.
+		name string
+		// coll задаёт тестовый сборщик данных.
+		coll fakeCollector
+		// kind задаёт вид тестового запуска.
+		kind models.RunKind
+		// wantStatus содержит ожидаемый статус запуска.
 		wantStatus models.RunStatus
+		// wantReason содержит ожидаемую причину статуса.
 		wantReason string
-		wantNote   string // "" — служебных строк быть не должно
+		// wantNote задаёт ожидаемую служебную строку; пустое значение означает её отсутствие.
+		wantNote string
+		// wantEscape задаёт ожидаемое экранирование ошибки.
 		wantEscape string
 	}{
 		{
@@ -789,12 +850,16 @@ func TestOrchestrator_TestKind_RedactsSecretInError(t *testing.T) {
 	}
 }
 
+// spanEvaluator фиксирует временной интервал, переданный при вычислении выражения.
 type spanEvaluator struct {
+	// embedded содержит встроенную тестовую реализацию интерфейса.
 	fakeEvaluator
 
+	// span хранит временной интервал оценки.
 	span chan time.Duration
 }
 
+// EvalStr возвращает тестовое значение выражения или фиксирует период оценки.
 func (s spanEvaluator) EvalStr(
 	_ context.Context,
 	expr string,
@@ -808,10 +873,14 @@ func (s spanEvaluator) EvalStr(
 // Период события берётся только для lk; cron/manual идут с периодом по умолчанию (today).
 func TestOrchestrator_ProcessGenReportEvent_Period(t *testing.T) {
 	cases := []struct {
-		name   string
-		kind   models.RunKind
+		// name называет тестовый сценарий.
+		name string
+		// kind задаёт вид тестового запуска.
+		kind models.RunKind
+		// period задаёт период тестового отчёта.
 		period models.PeriodName
-		want   time.Duration
+		// want содержит ожидаемое значение.
+		want time.Duration
 	}{
 		{
 			"lk берёт период события",

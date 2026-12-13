@@ -51,7 +51,7 @@ type Principal struct {
 	Method audit.Method // session | token
 }
 
-// principalKey — данные для проверки principal key.
+// principalKey изолирует сведения об аутентифицированном пользователе в контексте.
 type principalKey struct{}
 
 // WithPrincipal — сохраняет аутентифицированного пользователя в контексте.

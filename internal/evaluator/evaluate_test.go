@@ -12,6 +12,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+// TestEvaluator_Evaluate проверяет вычисление условий отправки по данным отчёта.
 func TestEvaluator_Evaluate(t *testing.T) {
 	t.Parallel()
 
@@ -95,6 +96,7 @@ func TestEvaluator_Evaluate(t *testing.T) {
 	})
 }
 
+// TestEngine_EvalStr_Period проверяет подстановку границ периода в строковое CEL-выражение.
 func TestEngine_EvalStr_Period(t *testing.T) {
 	t.Parallel()
 

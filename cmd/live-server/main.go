@@ -42,20 +42,29 @@ import (
 )
 
 var (
-	Version   = "v0.0.0"
-	commit    = "unknown"
+	// Version содержит версию сервера предварительного просмотра.
+	Version = "v0.0.0"
+	// commit содержит хеш коммита сборки.
+	commit = "unknown"
+	// buildTime содержит время сборки.
 	buildTime = "unknown"
 )
 
 var (
-	setModeVer          = false
-	setModeHelp         = false
+	// setModeVer указывает на запрос вывода версии.
+	setModeVer = false
+	// setModeHelp указывает на запрос справки.
+	setModeHelp = false
+	// setModeCreateConfig указывает на запрос примера конфигурации.
 	setModeCreateConfig = false
 
-	configPath    = ""
+	// configPath содержит путь к файлу конфигурации.
+	configPath = ""
+	// templatesPath содержит путь к каталогу шаблонов.
 	templatesPath = ""
 )
 
+// modeStart обрабатывает флаги запуска сервера предварительного просмотра.
 func modeStart() {
 	flag.BoolVar(&setModeVer, "v", false, "Версия приложения")
 	flag.BoolVar(&setModeHelp, "h", false, "Помощь")
@@ -87,6 +96,7 @@ func modeStart() {
 	}
 }
 
+// writeOutput записывает результат команды в стандартный вывод.
 func writeOutput(value string) {
 	if _, err := os.Stdout.WriteString(value); err != nil {
 		slog.Error("write stdout", slog.Any("error", err))
@@ -94,6 +104,7 @@ func writeOutput(value string) {
 	}
 }
 
+// version печатает версию, хеш коммита и время сборки.
 func version() {
 	writeOutput(fmt.Sprintf(
 		"Version: %s\nCommit: %s\nBuildTime: %s\nRuntime: %s",
@@ -102,6 +113,7 @@ func version() {
 	os.Exit(0)
 }
 
+// configDef выводит пример конфигурации сервера предварительного просмотра.
 func configDef() {
 	raw, err := json.MarshalIndent(config{
 		Cards: []models.Card{{
@@ -131,26 +143,38 @@ func configDef() {
 	os.Exit(0)
 }
 
+// help печатает параметры запуска сервера предварительного просмотра.
 func help() {
 	writeOutput("Доступные флаги и их описания:\n")
 	flag.PrintDefaults()
 	os.Exit(0)
 }
 
+// config задаёт источники данных для предварительного просмотра шаблонов.
 type config struct {
-	Cards           []models.Card     `json:"cards"`
-	MetabaseBaseURL string            `json:"metabase"`
-	Jira            jira.Config       `json:"jira"`
-	AppMetrica      appmetrica.Config `json:"appmetrica"`
+	// Cards перечисляет карточки, данные которых собираются для предпросмотра.
+	Cards []models.Card `json:"cards"`
+	// MetabaseBaseURL задаёт базовый адрес Metabase.
+	MetabaseBaseURL string `json:"metabase"`
+	// Jira содержит настройки источника Jira.
+	Jira jira.Config `json:"jira"`
+	// AppMetrica содержит настройки источника AppMetrica.
+	AppMetrica appmetrica.Config `json:"appmetrica"`
 
-	Databases  map[string]postgres.Config          `json:"databases"`
-	Prometheus map[string]prometheus.Config        `json:"prometheus"`
-	Grafana    map[string]prometheus.GrafanaConfig `json:"grafana"`
-	Zabbix     map[string]zabbix.Config            `json:"zabbix"`
+	// Databases сопоставляет имена источников с настройками PostgreSQL.
+	Databases map[string]postgres.Config `json:"databases"`
+	// Prometheus сопоставляет имена источников с настройками Prometheus.
+	Prometheus map[string]prometheus.Config `json:"prometheus"`
+	// Grafana сопоставляет имена источников с настройками Grafana.
+	Grafana map[string]prometheus.GrafanaConfig `json:"grafana"`
+	// Zabbix сопоставляет имена источников с настройками Zabbix.
+	Zabbix map[string]zabbix.Config `json:"zabbix"`
 
+	// HTTPSources сопоставляет имена источников с настройками HTTP-коллектора.
 	HTTPSources map[string]httpcoll.Config `json:"http_sources"`
 }
 
+// main загружает настройки и данные, поднимает HTTP-сервер и завершает его по сигналу.
 func main() {
 	modeStart()
 
@@ -351,6 +375,7 @@ func main() {
 	}
 }
 
+// sliceToMap создаёт множество имён шаблонов из списка.
 func sliceToMap(sl []string) map[string]struct{} {
 	m := make(map[string]struct{}, len(sl))
 	for _, s := range sl {
@@ -360,12 +385,16 @@ func sliceToMap(sl []string) map[string]struct{} {
 	return m
 }
 
+// handler хранит собранные данные и множество доступных шаблонов.
 type handler struct {
+	// templates содержит имена доступных шаблонов.
 	templates map[string]struct{}
 
+	// data содержит данные карточек для шаблонов.
 	data map[string][]map[string]any
 }
 
+// handleHTML формирует HTML-предпросмотр запрошенного шаблона.
 func (h *handler) handleHTML(w http.ResponseWriter, r *http.Request) {
 	templ := r.PathValue("template")
 
@@ -398,7 +427,9 @@ func (h *handler) handleHTML(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// Шаблоны ниже формируют HTML-страницы предпросмотра и автообновления.
 const (
+	// textWrap оборачивает текстовый шаблон в безопасную HTML-страницу.
 	textWrap = `<!doctype html>
 <html lang="en">
   <head>
@@ -412,6 +443,7 @@ const (
 </html>
 `
 
+	// liveReloadScript подключает WebSocket и обновляет страницу при изменении шаблона.
 	liveReloadScript = `
 <script>
   (() => {
@@ -426,6 +458,7 @@ const (
 `
 )
 
+// handleTXT формирует текстовый предпросмотр запрошенного шаблона.
 func (h *handler) handleTXT(w http.ResponseWriter, r *http.Request) {
 	templ := r.PathValue("template")
 
@@ -458,8 +491,10 @@ func (h *handler) handleTXT(w http.ResponseWriter, r *http.Request) {
 	}
 
 	dt := struct {
+		// TemplateName содержит имя выводимого шаблона.
 		TemplateName string
-		Content      string
+		// Content содержит результат выполнения текстового шаблона.
+		Content string
 	}{
 		TemplateName: templ,
 		Content:      buf.String(),
@@ -489,6 +524,7 @@ func (h *handler) handleTXT(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// existMiddleware отклоняет запросы к отсутствующим шаблонам.
 func (h *handler) existMiddleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		templ := r.PathValue("template")
@@ -502,6 +538,7 @@ func (h *handler) existMiddleware(next http.Handler) http.Handler {
 	})
 }
 
+// logMiddleware журналирует HTTP-запрос и сформированный ответ.
 func logMiddleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		rc := &responseCapture{ResponseWriter: w}
@@ -536,21 +573,28 @@ func logMiddleware(next http.Handler) http.Handler {
 	})
 }
 
+// responseCapture сохраняет статус и тело ответа для журналирования.
 type responseCapture struct {
+	// ResponseWriter содержит исходный HTTP-писатель ответа.
 	http.ResponseWriter
 
-	buf        bytes.Buffer
+	// buf сохраняет копию тела HTTP-ответа.
+	buf bytes.Buffer
+	// statusCode сохраняет код состояния HTTP-ответа.
 	statusCode int
 }
 
+// WriteHeader запоминает статус ответа до его отправки вызывающим middleware.
 func (r *responseCapture) WriteHeader(code int) {
 	r.statusCode = code
 }
 
+// Write буферизует тело ответа до обработки вызывающим middleware.
 func (r *responseCapture) Write(b []byte) (int, error) {
 	return r.buf.Write(b)
 }
 
+// liveReloadMiddleware добавляет в HTML-ответ скрипт автоматического обновления шаблона.
 func liveReloadMiddleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		rc := &responseCapture{ResponseWriter: w}
@@ -588,14 +632,19 @@ func liveReloadMiddleware(next http.Handler) http.Handler {
 	})
 }
 
+// wsHandler отслеживает WebSocket-клиентов каждого шаблона.
 type wsHandler struct {
+	// upg преобразует HTTP-соединения в WebSocket.
 	upg websocket.Upgrader
 
+	// clients сопоставляет шаблоны с подключёнными WebSocket-клиентами.
 	clients map[string]map[*websocket.Conn]struct{}
 
+	// mu защищает карту подключённых клиентов.
 	mu sync.Mutex
 }
 
+// wsHandle регистрирует WebSocket-клиента для обновлений выбранного шаблона.
 func (h *wsHandler) wsHandle(w http.ResponseWriter, r *http.Request) {
 	tmpl := r.PathValue("template")
 
@@ -633,6 +682,7 @@ func (h *wsHandler) wsHandle(w http.ResponseWriter, r *http.Request) {
 	}()
 }
 
+// notifyReload рассылает клиентам сообщение об изменении шаблона.
 func (h *wsHandler) notifyReload(tmpl string) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -652,6 +702,7 @@ func (h *wsHandler) notifyReload(tmpl string) {
 	}
 }
 
+// watchTemplateDir запускает наблюдение за файлами указанных шаблонов.
 func watchTemplateDir(onEvent func(tmpl string), templates ...string) error {
 	var watchErr error
 
@@ -665,6 +716,7 @@ func watchTemplateDir(onEvent func(tmpl string), templates ...string) error {
 	return watchErr
 }
 
+// watchTemplate отслеживает изменения файла шаблона и вызывает обработчик обновления.
 func watchTemplate(path string, onEvent func(tmpl string)) error {
 	watcher, err := fsnotify.NewWatcher()
 	if err != nil {
@@ -712,6 +764,7 @@ func watchTemplate(path string, onEvent func(tmpl string)) error {
 	return watcher.Add(dir)
 }
 
+// loadTXTTemplates находит доступные текстовые шаблоны в файловой системе.
 func loadTXTTemplates(f fs.FS, log *slog.Logger) []string {
 	match, err := fs.Glob(f, "*.txt")
 	if err != nil {
@@ -731,6 +784,7 @@ func loadTXTTemplates(f fs.FS, log *slog.Logger) []string {
 	return match
 }
 
+// loadHTMLTemplates находит доступные HTML-шаблоны в файловой системе.
 func loadHTMLTemplates(f fs.FS, log *slog.Logger) []string {
 	var templates []string
 
@@ -757,6 +811,7 @@ func loadHTMLTemplates(f fs.FS, log *slog.Logger) []string {
 	return templates
 }
 
+// unmarshalFor декодирует JSON-конфигурацию в значение заданного типа.
 func unmarshalFor[V any](data []byte) (V, error) {
 	var v V
 

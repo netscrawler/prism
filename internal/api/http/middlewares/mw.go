@@ -5,7 +5,7 @@ import "log/slog"
 // MW хранит зависимости HTTP-промежуточных обработчиков.
 type MW struct {
 	// log журнал событий обработчика.
-	log         *slog.Logger
+	log *slog.Logger
 	// maxBodySize хранит значение max body size.
 	maxBodySize int64
 }

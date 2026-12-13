@@ -19,37 +19,55 @@ import (
 	"support_bot/internal/pkg/retry"
 )
 
+// Настройки Grafana задают режимы, фильтры и ограничения запросов.
 const (
+	// defaultTimeout — тайм-аут запроса при отсутствии настройки источника.
 	defaultTimeout = 30 * time.Second
-	defaultLimit   = 10000
+	// defaultLimit — число событий истории, запрашиваемых при отсутствии параметра limit.
+	defaultLimit = 10000
 
+	// colAlertname — имя столбца с названием оповещения.
 	colAlertname = "alertname"
-	paramFolder  = "folder"
-	paramGroup   = "group"
-	paramState   = "state"
-	modeRules    = "rules"
-	modeHistory  = "history"
+	// paramFolder — фильтр по папке правил.
+	paramFolder = "folder"
+	// paramGroup — фильтр по группе правил.
+	paramGroup = "group"
+	// paramState — фильтр по состоянию оповещения.
+	paramState = "state"
+	// modeRules — получение правил оповещения.
+	modeRules = "rules"
+	// modeHistory — получение истории оповещений.
+	modeHistory = "history"
 )
 
-// allowed: допустимые ключи params по режимам.
+// allowed перечисляет разрешённые параметры для каждого режима Grafana.
 var allowed = map[string][]string{
 	"active":    {paramFolder, paramGroup, paramState, colAlertname},
 	modeRules:   {paramFolder, paramGroup, paramState, colAlertname},
 	modeHistory: {"from", "to", "limit", colAlertname},
 }
 
+// source содержит адрес, токен и тайм-аут одного сервера Grafana.
 type source struct {
+	// baseURL — базовый адрес Grafana API.
 	baseURL string
-	token   string
+	// token — токен доступа к Grafana API.
+	token string
+	// timeout — ограничение времени запроса.
 	timeout time.Duration
 }
 
+// Collector получает правила, активные оповещения и историю из Grafana.
 type Collector struct {
+	// sources — подключения к Grafana по имени.
 	sources map[string]source
-	client  *http.Client
-	log     *slog.Logger
+	// client — HTTP-клиент для запросов к Grafana.
+	client *http.Client
+	// log — журнал запросов сборщика.
+	log *slog.Logger
 }
 
+// New создаёт сборщик для настроенных серверов Grafana.
 func New(
 	grafanas map[string]prometheus.GrafanaConfig,
 	log *slog.Logger,
@@ -72,43 +90,72 @@ func New(
 	}
 }
 
+// rulesResponse описывает ответ Grafana со сгруппированными правилами.
 type rulesResponse struct {
-	Status    string `json:"status"`
+	// Status — итог запроса правил.
+	Status string `json:"status"`
+	// ErrorType — тип ошибки API.
 	ErrorType string `json:"errorType"`
-	Error     string `json:"error"`
-	Data      struct {
+	// Error — текст ошибки API.
+	Error string `json:"error"`
+	// Data — группы правил в ответе API.
+	Data struct {
+		// Groups — группы правил оповещения.
 		Groups []struct {
-			Name  string `json:"name"`
-			File  string `json:"file"`
+			// Name — имя группы или правила.
+			Name string `json:"name"`
+			// File — папка, содержащая группу правил.
+			File string `json:"file"`
+			// Rules — правила группы.
 			Rules []struct {
-				Name           string            `json:"name"`
-				State          string            `json:"state"`
-				Health         string            `json:"health"`
-				LastEvaluation time.Time         `json:"lastEvaluation"`
-				Labels         map[string]string `json:"labels"`
-				Alerts         []ruleAlert       `json:"alerts"`
+				// Name — имя группы или правила.
+				Name string `json:"name"`
+				// State — состояние правила или оповещения.
+				State string `json:"state"`
+				// Health — состояние проверки правила.
+				Health string `json:"health"`
+				// LastEvaluation — время последней проверки правила.
+				LastEvaluation time.Time `json:"lastEvaluation"`
+				// Labels — метки правила или оповещения.
+				Labels map[string]string `json:"labels"`
+				// Alerts — активные экземпляры оповещения.
+				Alerts []ruleAlert `json:"alerts"`
 			} `json:"rules"`
 		} `json:"groups"`
 	} `json:"data"`
 }
 
+// ruleAlert описывает один экземпляр оповещения правила.
 type ruleAlert struct {
-	Labels      map[string]string `json:"labels"`
+	// Labels — метки правила или оповещения.
+	Labels map[string]string `json:"labels"`
+	// Annotations — аннотации экземпляра оповещения.
 	Annotations map[string]string `json:"annotations"`
-	State       string            `json:"state"`
-	ActiveAt    time.Time         `json:"activeAt"`
-	Value       string            `json:"value"`
+	// State — состояние правила или оповещения.
+	State string `json:"state"`
+	// ActiveAt — время активации оповещения.
+	ActiveAt time.Time `json:"activeAt"`
+	// Value — значение выражения оповещения.
+	Value string `json:"value"`
 }
 
+// annotation описывает событие истории оповещений.
 type annotation struct {
-	Time      int64  `json:"time"`
-	TimeEnd   int64  `json:"timeEnd"`
+	// Time — время события истории в миллисекундах Unix.
+	Time int64 `json:"time"`
+	// TimeEnd — время завершения события в миллисекундах Unix.
+	TimeEnd int64 `json:"timeEnd"`
+	// AlertName — имя оповещения.
 	AlertName string `json:"alertName"`
+	// PrevState — предыдущее состояние оповещения.
 	PrevState string `json:"prevState"`
-	NewState  string `json:"newState"`
-	Text      string `json:"text"`
+	// NewState — новое состояние оповещения.
+	NewState string `json:"newState"`
+	// Text — текст события истории.
+	Text string `json:"text"`
 }
 
+// Fetch получает правила или историю Grafana и применяет разрешённые фильтры.
 func (c *Collector) Fetch(
 	ctx context.Context,
 	target, mode string,
@@ -177,6 +224,7 @@ func (c *Collector) Fetch(
 	return filter(rows, params, mode), nil
 }
 
+// get выполняет HTTP-запрос к Grafana с токеном и тайм-аутом источника.
 func (c *Collector) get(
 	ctx context.Context,
 	src source,
@@ -210,8 +258,10 @@ func (c *Collector) get(
 	return body, resp.StatusCode, err
 }
 
+// ok2xx сообщает, входит ли HTTP-код в диапазон успешных ответов.
 func ok2xx(code int) bool { return code >= 200 && code < 300 }
 
+// historyQuery проверяет параметры истории и кодирует границы времени в миллисекундах Unix.
 func historyQuery(params map[string]string) (string, error) {
 	limit := defaultLimit
 
@@ -254,10 +304,12 @@ func historyQuery(params map[string]string) (string, error) {
 	return v.Encode(), nil
 }
 
+// httpErr ограничивает текст неуспешного HTTP-ответа в сообщении об ошибке.
 func httpErr(code int, body []byte) error {
 	return fmt.Errorf("HTTP %d: %.200s", code, body)
 }
 
+// historyRows преобразует события истории Grafana в строки отчёта.
 func historyRows(body []byte, code int) ([]map[string]any, error) {
 	if !ok2xx(code) {
 		return nil, httpErr(code, body)
@@ -289,7 +341,7 @@ func historyRows(body []byte, code int) ([]map[string]any, error) {
 	return rows, nil
 }
 
-// alertName: unified alerting оставляет alertName пустым, имя правила — в text до « {».
+// alertName возвращает имя оповещения; если Grafana его не заполнила, берёт имя правила из текста.
 func alertName(a annotation) string {
 	if a.AlertName != "" {
 		return a.AlertName
@@ -300,6 +352,7 @@ func alertName(a annotation) string {
 	return name
 }
 
+// ruleRows преобразует группы правил и оповещений Grafana в строки отчёта.
 func ruleRows(body []byte, code int, mode string) ([]map[string]any, error) {
 	var r rulesResponse
 
@@ -380,13 +433,14 @@ func ruleRows(body []byte, code int, mode string) ([]map[string]any, error) {
 	return rows, nil
 }
 
+// copyLabels добавляет метки оповещения к строке результата.
 func copyLabels(row map[string]any, labels map[string]string) {
 	for k, v := range labels {
 		row[k] = v
 	}
 }
 
-// fmtTime: нулевое время значит «ещё не было» -> nil.
+// fmtTime возвращает nil для отсутствующего времени проверки правила.
 func fmtTime(t time.Time) any {
 	if t.IsZero() {
 		return nil
@@ -395,6 +449,7 @@ func fmtTime(t time.Time) any {
 	return t.UTC().Format(time.RFC3339)
 }
 
+// fmtMS преобразует миллисекунды Unix в значение времени для отчёта.
 func fmtMS(ms int64) any {
 	if ms == 0 {
 		return nil
@@ -403,7 +458,7 @@ func fmtMS(ms int64) any {
 	return time.UnixMilli(ms).UTC().Format(time.RFC3339)
 }
 
-// filter: точное совпадение; в rules alertname сравниваем с именем правила.
+// filter оставляет строки с точным совпадением параметров; в режиме правил имя оповещения сравнивается с именем правила.
 func filter(
 	rows []map[string]any,
 	params map[string]string,

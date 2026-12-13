@@ -24,18 +24,25 @@ import (
 	"golang.org/x/term"
 )
 
+// txPool позволяет начинать транзакции создания учётных записей.
 type txPool interface {
+	// Begin начинает транзакцию для атомарного создания учётной записи и записи аудита.
 	Begin(context.Context) (pgx.Tx, error)
 }
 
 // accountView — снимок учётки для аудита; без пароля и хеша.
 type accountView struct {
-	Login              string `json:"login"`
-	Role               string `json:"role"`
-	Source             string `json:"source"`
-	MustChangePassword bool   `json:"must_change_password"`
+	// Login содержит логин учётной записи.
+	Login string `json:"login"`
+	// Role содержит роль учётной записи.
+	Role string `json:"role"`
+	// Source указывает происхождение учётной записи.
+	Source string `json:"source"`
+	// MustChangePassword требует сменить пароль при следующем входе.
+	MustChangePassword bool `json:"must_change_password"`
 }
 
+// userCtl разбирает подкоманды управления учётными записями.
 func userCtl(args []string) error {
 	if len(args) < 1 || args[0] != cmdCreate {
 		fmt.Fprintf(
@@ -122,7 +129,17 @@ func readPasswordLine(r io.Reader) (string, error) {
 	return strings.TrimSuffix(strings.TrimSuffix(line, "\n"), "\r"), nil
 }
 
-type accountParams struct{ Login, Role, Name, Email string }
+// accountParams содержит параметры новой учётной записи.
+type accountParams struct {
+	// Login содержит логин учётной записи.
+	Login string
+	// Role содержит роль учётной записи.
+	Role string
+	// Name содержит отображаемое имя пользователя.
+	Name string
+	// Email содержит адрес электронной почты учётной записи.
+	Email string
+}
 
 // validate нормализует логин на месте и проверяет логин и роль.
 func (p *accountParams) validate() error {
@@ -144,6 +161,7 @@ func (p *accountParams) validate() error {
 	}
 }
 
+// createAccount проверяет параметры и создаёт учётную запись в транзакции.
 func createAccount(
 	ctx context.Context,
 	pool txPool,

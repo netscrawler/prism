@@ -18,27 +18,39 @@ import (
 	"support_bot/internal/pkg/funcs"
 )
 
+// Настройки API задают тайм-аут запроса при отсутствии значения источника.
 const (
+	// defaultTimeout — тайм-аут запроса к Zabbix по умолчанию.
 	defaultTimeout = 30 * time.Second
 )
 
 var (
+	// placeholder находит именованные параметры вида ${name} в запросе.
 	placeholder = regexp.MustCompile(`\$\{(\w+)\}`)
 	// Ровно один сегмент перед .get: Zabbix отбрасывает всё после второй точки (host.delete.get -> host.delete).
+	// readMethod разрешает только читающие методы Zabbix с суффиксом .get.
 	readMethod = regexp.MustCompile(`^[a-z]+\.get$`)
 )
 
+// source содержит адрес, токен и тайм-аут подключения к Zabbix.
 type source struct {
+	// endpoint — адрес JSON-RPC API Zabbix.
 	endpoint string
-	token    string
-	timeout  time.Duration
+	// token — токен доступа к API.
+	token string
+	// timeout — ограничение времени запроса.
+	timeout time.Duration
 }
 
+// Collector выполняет читающие запросы к настроенным серверам Zabbix.
 type Collector struct {
+	// sources — подключения к серверам по имени источника.
 	sources map[string]source
 	// Без retry.NewRoundTripper: он переотправляет уже прочитанное тело POST, повтор ушёл бы пустым.
+	// client — HTTP-клиент для JSON-RPC запросов.
 	client *http.Client
-	log    *slog.Logger
+	// log — журнал запросов сборщика.
+	log *slog.Logger
 }
 
 // New создаёт коллектор; валидацию делаем тут, т.к. env-default для значений map не работает.
@@ -63,19 +75,28 @@ func New(cfgs map[string]Config, log *slog.Logger) (*Collector, error) {
 	return &Collector{sources: sources, client: &http.Client{}, log: log}, nil
 }
 
+// request содержит имя метода и параметры JSON-RPC запроса.
 type request struct {
+	// Method — имя метода Zabbix API.
 	Method string `json:"method"`
-	Params any    `json:"params"`
+	// Params — параметры метода.
+	Params any `json:"params"`
 }
 
+// response содержит результат или ошибку JSON-RPC ответа.
 type response struct {
+	// Result — успешный результат запроса.
 	Result json.RawMessage `json:"result"`
-	Error  *struct {
+	// Error — ошибка Zabbix API.
+	Error *struct {
+		// Message — краткое сообщение об ошибке API.
 		Message string `json:"message"`
-		Data    string `json:"data"`
+		// Data — подробности ошибки API.
+		Data string `json:"data"`
 	} `json:"error"`
 }
 
+// Fetch выполняет разрешённый запрос Zabbix и возвращает строки отчёта.
 func (c *Collector) Fetch(
 	ctx context.Context,
 	target, query string,
@@ -119,6 +140,7 @@ func (c *Collector) Fetch(
 	return rows, nil
 }
 
+// parseQuery строго читает JSON-запрос и сохраняет числовые параметры без потери точности.
 func parseQuery(query string) (request, error) {
 	var req request
 
@@ -145,7 +167,7 @@ func parseQuery(query string) (request, error) {
 	return req, nil
 }
 
-// substitute: ${name} меняем только в строковых значениях, значение остаётся строкой JSON.
+// substitute рекурсивно заменяет ${name} только в строковых значениях, сохраняя тип остальных параметров.
 func substitute(v any, params map[string]string) (any, error) {
 	switch x := v.(type) {
 	case string:
@@ -192,6 +214,7 @@ func substitute(v any, params map[string]string) (any, error) {
 	return v, nil
 }
 
+// call отправляет JSON-RPC запрос с токеном и преобразует ответ Zabbix в строки отчёта.
 func (c *Collector) call(
 	ctx context.Context,
 	src source,
@@ -261,6 +284,7 @@ func (c *Collector) call(
 	return rows(result), nil
 }
 
+// rows разворачивает объекты ответа в плоские строки, а скаляры сохраняет в поле result.
 func rows(result any) []map[string]any {
 	items, ok := result.([]any)
 	if !ok {

@@ -5,19 +5,29 @@ import (
 	"time"
 )
 
+// Состояния ниже обозначают ожидаемый следующий ввод пользователя.
 const (
-	addUserState    = "add_user"
+	// addUserState обозначает ожидание имени добавляемого пользователя.
+	addUserState = "add_user"
+	// removeUserState обозначает ожидание имени удаляемого пользователя.
 	removeUserState = "remove_user"
 )
 
+// State хранит промежуточные состояния диалогов по идентификатору чата.
 type State struct {
-	s           map[int64]string
-	msg         map[int64]string
-	timers      map[int64]*time.Timer // Храним таймеры для каждого чата
-	mu          sync.RWMutex
+	// s сопоставляет чат с состоянием диалога.
+	s map[int64]string
+	// msg сохраняет сообщение для продолжения диалога.
+	msg map[int64]string
+	// timers хранит таймеры очистки состояния для каждого чата.
+	timers map[int64]*time.Timer
+	// mu защищает состояние диалогов от параллельного доступа.
+	mu sync.RWMutex
+	// cleanUpTime задаёт время удаления устаревшего состояния.
 	cleanUpTime time.Duration
 }
 
+// NewState создаёт хранилище состояний диалогов с временем очистки.
 func NewState(cleanUpTime time.Duration) *State {
 	return &State{
 		s:           make(map[int64]string),
@@ -28,6 +38,7 @@ func NewState(cleanUpTime time.Duration) *State {
 	}
 }
 
+// set устанавливает состояние диалога для указанного чата.
 func (s *State) set(chatID int64, state string) {
 	s.mu.Lock()
 
@@ -36,17 +47,17 @@ func (s *State) set(chatID int64, state string) {
 	s.cleanUpAfter(chatID, s.cleanUpTime)
 }
 
-// Очистка с отменой старого таймера.
+// cleanUpAfter переносит очистку состояния чата, отменяя прежний таймер.
 func (s *State) cleanUpAfter(chatID int64, d time.Duration) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	// Отменяем старый таймер, если он существует
+	// Один чат должен иметь только один активный таймер очистки.
 	if oldTimer, exists := s.timers[chatID]; exists {
 		oldTimer.Stop()
 	}
 
-	// Создаем новый таймер
+	// После истечения срока очищаются и состояние, и сообщение, и сам таймер.
 	timer := time.AfterFunc(d, func() {
 		s.mu.Lock()
 		delete(s.s, chatID)
@@ -55,6 +66,5 @@ func (s *State) cleanUpAfter(chatID int64, d time.Duration) {
 		s.mu.Unlock()
 	})
 
-	// Сохраняем таймер в map
 	s.timers[chatID] = timer
 }

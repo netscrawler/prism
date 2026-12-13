@@ -23,7 +23,7 @@ import (
 	"github.com/google/uuid"
 )
 
-// Константы задают значения и ограничения для client.
+// Имена ниже задают LDAP-атрибуты для идентификаторов пользователя и группы.
 const (
 	// objectGUIDAttribute — имя LDAP-атрибута с GUID объекта.
 	objectGUIDAttribute = "objectGUID"
@@ -77,17 +77,25 @@ type User struct {
 
 // Directory отделяет вход и чтение AD от проверки учётки в БД.
 type Directory interface {
+	// Authenticate проверяет учётные данные пользователя в каталоге LDAP.
 	Authenticate(login, password string) (User, error)
+	// Lookup находит пользователя каталога по постоянному идентификатору GUID.
 	Lookup(guid uuid.UUID) (User, error)
+	// Groups возвращает группы пользователя каталога по его DN.
 	Groups(dn string) ([]Group, error)
 }
 
 // connection задаёт минимальные операции LDAP для сетевого клиента и тестов.
 type connection interface {
+	// Bind проверяет учётные данные при подключении к каталогу.
 	Bind(username, password string) error
+	// Search выполняет поиск записей каталога.
 	Search(*ldap.SearchRequest) (*ldap.SearchResult, error)
+	// StartTLS включает защищённое соединение с каталогом.
 	StartTLS(*tls.Config) error
+	// SetTimeout ограничивает время операций с каталогом.
 	SetTimeout(time.Duration)
+	// Close закрывает соединение с каталогом.
 	Close() error
 }
 

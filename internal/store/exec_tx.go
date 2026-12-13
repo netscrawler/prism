@@ -10,17 +10,15 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
-// txBeginner is the minimal seam ExecTx needs — satisfied by *pgxpool.Pool
-// in production and by pgxmock's pool in tests.
+// txBeginner открывает транзакцию для [ExecTx].
 type txBeginner interface {
+	// Begin начинает транзакцию с настройками по умолчанию.
 	Begin(ctx context.Context) (pgx.Tx, error)
 }
 
 // ExecTx выполняет fn в рамках одной транзакции, начатой через pool: при
 // успехе коммитит, при любой ошибке (включая ошибку из fn) откатывает.
-// Полностью заменяет internal/pkg/uow. Параметр pool имеет тип txBeginner,
-// а не конкретный *pgxpool.Pool, чтобы тесты могли передавать pgxmock-пул
-// напрямую, без реального подключения к БД.
+// При неудачном откате ошибка отката присоединяется к исходной ошибке.
 func ExecTx(
 	ctx context.Context,
 	pool txBeginner,

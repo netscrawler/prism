@@ -7,25 +7,40 @@ import (
 	"testing"
 )
 
+// decodeInner содержит вложенное число для проверки разбора JSON.
 type decodeInner struct {
+	// X — число во вложенном JSON-объекте.
 	X int `json:"x"`
 }
 
+// decodeTarget содержит вложенный объект и массив для проверки разбора JSON.
 type decodeTarget struct {
-	Name  string        `json:"name"`
-	Inner *decodeInner  `json:"inner"`
+	// Name — имя в декодированном объекте.
+	Name string `json:"name"`
+	// Inner — вложенный JSON-объект.
+	Inner *decodeInner `json:"inner"`
+	// Items — элементы JSON-массива.
 	Items []decodeInner `json:"items"`
 }
 
+// TestDecode проверяет строгий разбор JSON-тела, тип содержимого и ограничение размера.
 func TestDecode(t *testing.T) {
+	// Тестовые константы ниже задают стабильные входные данные сценария.
+	// ctJSON задаёт тип содержимого JSON для тестовых запросов.
 	const ctJSON = "application/json"
 
 	tests := []struct {
-		name     string
-		body     string
-		ct       string
-		max      int64
+		// name — название проверяемого сценария.
+		name string
+		// body — тело тестового HTTP-запроса.
+		body string
+		// ct — тип содержимого запроса.
+		ct string
+		// max — разрешённый размер тела запроса.
+		max int64
+		// wantCode — ожидаемый код состояния HTTP.
 		wantCode int
+		// wantKind — ожидаемый машинный код ошибки.
 		wantKind string
 	}{
 		{"valid", `{"name":"alice"}`, ctJSON, 1024, 0, ""},

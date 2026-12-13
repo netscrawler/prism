@@ -15,12 +15,17 @@ import (
 	"support_bot/internal/store"
 )
 
+// Команды ниже выбирают операцию с зашифрованными секретами.
 const (
-	secretSet    = "set"
-	secretList   = "list"
+	// secretSet обозначает подкоманду сохранения секрета.
+	secretSet = "set"
+	// secretList обозначает подкоманду перечисления секретов.
+	secretList = "list"
+	// secretDelete обозначает подкоманду удаления секрета.
 	secretDelete = "delete"
 )
 
+// secretCtl разбирает подкоманды управления зашифрованными секретами.
 func secretCtl(args []string) error {
 	if len(args) < 1 {
 		fmt.Fprintf(os.Stderr, "Usage: ctl secret <command> [args]\n")

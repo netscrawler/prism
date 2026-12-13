@@ -15,6 +15,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+// newTestCollector создаёт сборщик с тестовым HTTP-сервером и счётчиком запросов.
 func newTestCollector(
 	t *testing.T,
 	h http.HandlerFunc,
@@ -39,6 +40,7 @@ func newTestCollector(
 	return c, &calls
 }
 
+// reply создаёт обработчик с указанным результатом JSON-RPC.
 func reply(result string) http.HandlerFunc {
 	return func(w http.ResponseWriter, _ *http.Request) {
 		_, _ = w.Write(
@@ -47,6 +49,7 @@ func reply(result string) http.HandlerFunc {
 	}
 }
 
+// fetch выполняет тестовый запрос к источнику Zabbix.
 func fetch(
 	c *Collector,
 	query string,
@@ -55,6 +58,7 @@ func fetch(
 	return c.Fetch(context.Background(), "z", query, params)
 }
 
+// TestRequestShape проверяет путь, заголовки и тело запроса JSON-RPC.
 func TestRequestShape(t *testing.T) {
 	c, calls := newTestCollector(
 		t,
@@ -86,6 +90,7 @@ func TestRequestShape(t *testing.T) {
 	require.EqualValues(t, 1, calls.Load())
 }
 
+// TestRejectedWithoutRequest проверяет отказ для запрещённого метода до отправки запроса.
 func TestRejectedWithoutRequest(t *testing.T) {
 	c, calls := newTestCollector(t, reply("[]"))
 
@@ -110,6 +115,7 @@ func TestRejectedWithoutRequest(t *testing.T) {
 	require.Zero(t, calls.Load())
 }
 
+// TestSubstitution проверяет подстановку именованных параметров в JSON-запрос.
 func TestSubstitution(t *testing.T) {
 	var got map[string]any
 
@@ -142,6 +148,7 @@ func TestSubstitution(t *testing.T) {
 	)
 }
 
+// TestMissingPlaceholder проверяет ошибку при отсутствии значения параметра.
 func TestMissingPlaceholder(t *testing.T) {
 	c, calls := newTestCollector(t, reply("[]"))
 
@@ -150,6 +157,7 @@ func TestMissingPlaceholder(t *testing.T) {
 	require.Zero(t, calls.Load())
 }
 
+// TestNumberLiteralKept проверяет сохранение числовых литералов JSON-запроса.
 func TestNumberLiteralKept(t *testing.T) {
 	c, _ := newTestCollector(t, func(w http.ResponseWriter, r *http.Request) {
 		b, _ := io.ReadAll(r.Body)
@@ -165,6 +173,7 @@ func TestNumberLiteralKept(t *testing.T) {
 	require.NoError(t, err)
 }
 
+// TestFlattenNested проверяет разворачивание вложенных объектов ответа.
 func TestFlattenNested(t *testing.T) {
 	c, _ := newTestCollector(t, reply(
 		`[{"eventid":"1","severity":"4","hosts":[{"host":"db1"}],"tags":[{"tag":"svc","value":"api"}]}]`,
@@ -178,6 +187,7 @@ func TestFlattenNested(t *testing.T) {
 	}}, rows)
 }
 
+// TestScalarObjectEmptyAndNumber проверяет преобразование скаляров, объектов и пустых результатов.
 func TestScalarObjectEmptyAndNumber(t *testing.T) {
 	q := `{"method":"host.get","params":{}}`
 
@@ -202,6 +212,7 @@ func TestScalarObjectEmptyAndNumber(t *testing.T) {
 	require.InEpsilon(t, 5.0, rows[0]["n"], 1e-9)
 }
 
+// TestRPCError проверяет передачу ошибки Zabbix API.
 func TestRPCError(t *testing.T) {
 	c, _ := newTestCollector(t, func(w http.ResponseWriter, _ *http.Request) {
 		_, _ = w.Write(
@@ -218,6 +229,7 @@ func TestRPCError(t *testing.T) {
 	require.NotContains(t, err.Error(), "secret")
 }
 
+// TestHTTP502 проверяет обработку ошибки HTTP-сервера.
 func TestHTTP502(t *testing.T) {
 	c, _ := newTestCollector(t, func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusBadGateway)
@@ -229,6 +241,7 @@ func TestHTTP502(t *testing.T) {
 	require.ErrorContains(t, err, "502")
 }
 
+// TestUnknownSource проверяет отказ для неизвестного источника.
 func TestUnknownSource(t *testing.T) {
 	c, _ := newTestCollector(t, reply("[]"))
 
@@ -241,6 +254,7 @@ func TestUnknownSource(t *testing.T) {
 	require.ErrorContains(t, err, "nope")
 }
 
+// TestNewValidation проверяет обязательность адреса и токена источника.
 func TestNewValidation(t *testing.T) {
 	_, err := New(map[string]Config{"prod": {Token: "t"}}, slog.Default())
 	require.ErrorContains(t, err, `zabbix "prod": url is not set`)

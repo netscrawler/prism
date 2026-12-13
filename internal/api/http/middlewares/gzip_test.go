@@ -9,7 +9,7 @@ import (
 	"testing"
 )
 
-// TestMW_Gzip_CompressesWhenAccepted проверяет сценарий mw gzip compresses when accepted.
+// TestMW_Gzip_CompressesWhenAccepted проверяет сжатие ответа при поддержке gzip клиентом.
 func TestMW_Gzip_CompressesWhenAccepted(t *testing.T) {
 	mw := NewMiddleware(slog.Default(), 1024)
 
@@ -46,7 +46,7 @@ func TestMW_Gzip_CompressesWhenAccepted(t *testing.T) {
 	}
 }
 
-// TestMW_Gzip_PassesThroughWhenNotAccepted проверяет сценарий mw gzip passes through when not accepted.
+// TestMW_Gzip_PassesThroughWhenNotAccepted проверяет ответ без gzip для клиента без поддержки сжатия.
 func TestMW_Gzip_PassesThroughWhenNotAccepted(t *testing.T) {
 	mw := NewMiddleware(slog.Default(), 1024)
 

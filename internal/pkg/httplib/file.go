@@ -9,13 +9,16 @@ import (
 	"strings"
 )
 
+// fileConfig хранит настройки HTTP-ответа с файлом.
 type fileConfig struct {
+	// contentType — тип содержимого загружаемого файла.
 	contentType string
 }
 
+// FileOption изменяет настройки ответа с загружаемым файлом.
 type FileOption func(*fileConfig)
 
-// WithContentType overrides the Content-Type that File would otherwise
+// WithContentType overrides the Content-Type that [File] would otherwise
 // detect from the filename's extension.
 func WithContentType(ct string) FileOption {
 	return func(c *fileConfig) { c.contentType = ct }
@@ -23,7 +26,7 @@ func WithContentType(ct string) FileOption {
 
 // File writes r to w as a downloadable file response, deriving Content-Type
 // from filename's extension (falling back to application/octet-stream)
-// unless overridden via WithContentType.
+// unless overridden via [WithContentType].
 func File(
 	w http.ResponseWriter,
 	filename string,

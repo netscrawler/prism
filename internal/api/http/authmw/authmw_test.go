@@ -13,7 +13,7 @@ import (
 	"support_bot/internal/auth"
 )
 
-// TestClientIP проверяет сценарий client ip.
+// TestClientIP проверяет определение IP клиента через доверенные прокси.
 func TestClientIP(t *testing.T) {
 	trusted, err := auth.ParseTrusted([]string{"10.0.0.0/8"})
 	if err != nil {
@@ -35,7 +35,7 @@ func TestClientIP(t *testing.T) {
 	}
 }
 
-// TestCSRFAndOrigin проверяет сценарий csrfand origin.
+// TestCSRFAndOrigin проверяет проверки CSRF и Origin для изменяющих запросов.
 func TestCSRFAndOrigin(t *testing.T) {
 	h := CSRF("https://lk.example")(
 		http.HandlerFunc(
@@ -73,7 +73,7 @@ func TestCSRFAndOrigin(t *testing.T) {
 	}
 }
 
-// TestGates проверяет сценарий gates.
+// TestGates проверяет ограничения маршрутов по типу сессии и смене пароля.
 func TestGates(t *testing.T) {
 	next := http.HandlerFunc(
 		func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) },
@@ -125,7 +125,7 @@ func TestGates(t *testing.T) {
 	}
 }
 
-// TestRateLimitMiddleware проверяет сценарий rate limit middleware.
+// TestRateLimitMiddleware проверяет отказ middleware после превышения лимита запросов.
 func TestRateLimitMiddleware(t *testing.T) {
 	limiter := auth.NewRateLimiter(1, time.Minute)
 	h := Middleware(
@@ -152,7 +152,7 @@ func TestRateLimitMiddleware(t *testing.T) {
 	}
 }
 
-// TestRateLimitRetryAfterIsNumber проверяет сценарий rate limit retry after is number.
+// TestRateLimitRetryAfterIsNumber проверяет числовой заголовок Retry-After при ограничении запросов.
 func TestRateLimitRetryAfterIsNumber(t *testing.T) {
 	limiter := auth.NewRateLimiter(1, time.Minute)
 	h := Middleware(

@@ -12,6 +12,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+// TestPoolConfig проверяет значения подключения и режим чтения PostgreSQL.
 func TestPoolConfig(t *testing.T) {
 	f := false
 	dsn := secret.String(
@@ -42,6 +43,7 @@ func TestPoolConfig(t *testing.T) {
 	require.Error(t, err)
 }
 
+// newMocked создаёт сборщик с тестовым пулом PostgreSQL.
 func newMocked(t *testing.T) (*Collector, pgxmock.PgxPoolIface) {
 	t.Helper()
 
@@ -53,6 +55,7 @@ func newMocked(t *testing.T) (*Collector, pgxmock.PgxPoolIface) {
 	}, m
 }
 
+// TestFetch проверяет выполнение SQL-запроса и чтение строк.
 func TestFetch(t *testing.T) {
 	c, m := newMocked(t)
 	ts := time.Date(2024, 1, 2, 3, 4, 5, 0, time.UTC)
@@ -82,6 +85,7 @@ func TestFetch(t *testing.T) {
 	) // Commit не ожидался, значит и не вызывался
 }
 
+// TestFetchEmpty проверяет пустой результат SQL-запроса.
 func TestFetchEmpty(t *testing.T) {
 	c, m := newMocked(t)
 
@@ -104,6 +108,7 @@ func TestFetchEmpty(t *testing.T) {
 	require.NoError(t, m.ExpectationsWereMet())
 }
 
+// TestFetchQueryError проверяет передачу ошибки SQL-запроса.
 func TestFetchQueryError(t *testing.T) {
 	c, m := newMocked(t)
 
@@ -119,6 +124,7 @@ func TestFetchQueryError(t *testing.T) {
 	require.NoError(t, m.ExpectationsWereMet())
 }
 
+// TestFetchUnknownDB проверяет отказ для неизвестной базы данных.
 func TestFetchUnknownDB(t *testing.T) {
 	c, _ := newMocked(t)
 

@@ -10,11 +10,11 @@ import (
 // PermRoute описывает HTTP-маршрут и требуемое разрешение.
 type PermRoute struct {
 	// Method HTTP-метод маршрута.
-	Method  string
+	Method string
 	// Pattern шаблон пути маршрута.
 	Pattern string
 	// Perm разрешение, необходимое для вызова маршрута.
-	Perm    auth.Perm
+	Perm auth.Perm
 }
 
 // PermRouter регистрирует HTTP-маршруты с проверкой разрешений.

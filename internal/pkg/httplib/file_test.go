@@ -6,6 +6,7 @@ import (
 	"testing"
 )
 
+// TestFile_SetsContentTypeFromExtension проверяет определение типа файла по расширению.
 func TestFile_SetsContentTypeFromExtension(t *testing.T) {
 	rec := httptest.NewRecorder()
 
@@ -24,6 +25,7 @@ func TestFile_SetsContentTypeFromExtension(t *testing.T) {
 	}
 }
 
+// TestFile_UnknownExtension_FallsBackToOctetStream проверяет тип файла по умолчанию для неизвестного расширения.
 func TestFile_UnknownExtension_FallsBackToOctetStream(t *testing.T) {
 	rec := httptest.NewRecorder()
 
@@ -35,6 +37,7 @@ func TestFile_UnknownExtension_FallsBackToOctetStream(t *testing.T) {
 	}
 }
 
+// TestFile_SetsAttachmentDisposition проверяет заголовок загрузки файла с именем.
 func TestFile_SetsAttachmentDisposition(t *testing.T) {
 	rec := httptest.NewRecorder()
 
@@ -50,6 +53,7 @@ func TestFile_SetsAttachmentDisposition(t *testing.T) {
 	}
 }
 
+// TestFile_WithContentType_OverridesDetectedType проверяет явную замену типа содержимого файла.
 func TestFile_WithContentType_OverridesDetectedType(t *testing.T) {
 	rec := httptest.NewRecorder()
 
@@ -66,6 +70,7 @@ func TestFile_WithContentType_OverridesDetectedType(t *testing.T) {
 	}
 }
 
+// TestCSV_PrependsUTF8BOMAndSetsCharset проверяет BOM и UTF-8 тип содержимого CSV.
 func TestCSV_PrependsUTF8BOMAndSetsCharset(t *testing.T) {
 	rec := httptest.NewRecorder()
 

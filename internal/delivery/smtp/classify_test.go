@@ -10,10 +10,14 @@ import (
 	"support_bot/internal/pkg/retry"
 )
 
+// TestClassify проверяет классификацию ошибок доставки для повторных попыток.
 func TestClassify(t *testing.T) {
 	tests := []struct {
-		name  string
-		err   error
+		// name задаёт название тестового сценария.
+		name string
+		// err задаёт ошибку, возвращаемую тестовой реализацией.
+		err error
+		// calls задаёт ожидаемое число попыток отправки.
 		calls int
 	}{
 		{"550 permanent", &textproto.Error{Code: 550}, 1},

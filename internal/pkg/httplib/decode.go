@@ -58,10 +58,12 @@ func Decode[T any](r *http.Request, maxBytes int64) (T, *HTTPError) {
 	return v, nil
 }
 
+// invalidJSON возвращает ошибку для недопустимого JSON-тела запроса.
 func invalidJSON(msg string) *HTTPError {
 	return NewHTTPError(http.StatusBadRequest, "invalid_json", msg)
 }
 
+// isJSONContentType проверяет тип содержимого JSON с необязательными параметрами.
 func isJSONContentType(ct string) bool {
 	mt, params, err := mime.ParseMediaType(ct)
 	if err != nil || mt != "application/json" {

@@ -16,23 +16,28 @@ import (
 	"support_bot/internal/processor"
 )
 
-// generationTimeout ограничивает время генерации одного отчёта: без него
-// зависшая генерация (SQL/Lua-пайплайн, CEL, экспорт) навсегда занимает
-// слот воркера в общем пуле (см. orchestrator.go).
+// Лимиты ниже ограничивают работу одного задания генерации.
 const (
+	// generationTimeout освобождает воркер, если сбор, обработка или экспорт
+	// отчёта не завершились за отведённое время.
 	generationTimeout = 5 * time.Minute
 )
 
+// Collector задаёт получение наборов данных для карточек отчёта.
 type Collector interface {
+	// Collect получает наборы данных для карточек отчёта.
 	Collect(ctx context.Context, cards ...models.Card) (models.Dataset, error)
 }
 
+// Evaluator задаёт вычисление выражений и условия отправки отчёта.
 type Evaluator interface {
+	// Evaluate проверяет условие отправки на собранных данных.
 	Evaluate(
 		ctx context.Context,
 		data models.Dataset,
 		expr string,
 	) (bool, error)
+	// EvalStr вычисляет строковый параметр для заданного периода.
 	EvalStr(
 		ctx context.Context,
 		expr string,
@@ -40,39 +45,51 @@ type Evaluator interface {
 	) (string, error)
 }
 
-// job — единица работы, отправляемая в общий пул воркеров Generator. result
-// получает собранный dataset, экспортированные файлы и результат оценки —
-// доставка получателям остается ответственностью вызывающего кода. Каждый
-// вызывающий (internal/orchestrator, и для событийного, и для разового
-// пути) идет через один и тот же метод Generate ниже, поэтому в этом API
-// нет понятия "типа" генерации.
+// job передаёт отчёт и контекст в общий пул воркеров [Generator]. Канал
+// result возвращает собранные данные, экспорт и решение об отправке.
 type job struct {
-	ctx    context.Context
+	// ctx содержит контекст вызова генерации.
+	ctx context.Context
+	// report содержит отчёт для генерации.
 	report models.Report
+	// result передаёт результат ожидающему вызову.
 	result chan<- jobResult
 }
 
+// jobResult хранит результат генерации для ожидающего вызова.
 type jobResult struct {
+	// dataset содержит собранные и обработанные данные.
 	dataset models.Dataset
-	data    []models.Data
+	// data содержит экспортированные файлы и текстовые данные.
+	data []models.Data
+	// approve указывает, разрешена ли отправка по условию отчёта.
 	approve bool
-	err     error
+	// err задаёт ошибку, возвращаемую тестовой реализацией.
+	err error
 }
 
+// Generator распределяет генерацию отчётов между ограниченным числом воркеров.
 type Generator struct {
+	// c передаёт задания воркерам генерации.
 	c chan job
 
+	// clct собирает данные из источников отчёта.
 	clct Collector
 
+	// eval вычисляет выражения и условие отправки.
 	eval Evaluator
 
+	// proc выполняет пайплайн обработки данных.
 	proc *processor.Processor
 
+	// numWorkers ограничивает число параллельных генераций.
 	numWorkers uint8
 
+	// log записывает события и ошибки доставки.
 	log *slog.Logger
 }
 
+// New создаёт клиент доставки с настройками повторных попыток.
 func New(
 	clct Collector,
 	proc *processor.Processor,
@@ -96,6 +113,7 @@ func New(
 	}
 }
 
+// Start запускает настроенное число воркеров до отмены контекста.
 func (g *Generator) Start(ctx context.Context) {
 	for i := range g.numWorkers {
 		go g.worker(ctx, g.c, i)
@@ -128,13 +146,9 @@ func (g *Generator) Generate(
 	}
 }
 
-// generate выполняет общий пайплайн отчета: разрешает параметры запросов,
-// собирает данные, прогоняет их через pipeline обработки (если он задан),
-// оценивает условие отчета и экспортирует результат. Функция намеренно не
-// занимается доставкой — доставка получателям и любая семантика "не
-// найдено" остаются ответственностью вызывающего кода (см.
-// internal/orchestrator, который обрабатывает и событийный, и разовый
-// пути).
+// generate разрешает параметры запросов, собирает и обрабатывает данные,
+// оценивает условие отправки и экспортирует результат. Доставку выполняет
+// вызывающий код после получения результата генерации.
 func (g *Generator) generate(
 	ctx context.Context,
 	report models.Report,
@@ -248,6 +262,7 @@ func (g *Generator) generate(
 	return data, res, approve, nil
 }
 
+// worker обрабатывает задания генерации с отдельным ограничением времени для каждого.
 func (g *Generator) worker(ctx context.Context, jobs <-chan job, id uint8) {
 	g.log.DebugContext(ctx, fmt.Sprintf("start worker %d", id))
 

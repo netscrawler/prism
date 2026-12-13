@@ -16,7 +16,7 @@ import (
 	"github.com/pashagolub/pgxmock/v4"
 )
 
-// Константы задают тестовые значения и шаблоны запросов для passwords.
+// Константы ниже задают SQL-операции смены и сброса паролей в тестах.
 const (
 	// newPW — новый пароль в тестах.
 	newPW = "BrandNewPassword-1!"
@@ -34,7 +34,7 @@ const (
 	delLinkCodesSQL = "delete from telegram_link_codes"
 )
 
-// Тестовые значения задают повторяемые входные данные для passwords.
+// Идентификаторы ниже задают учётные записи для проверок смены пароля.
 var (
 	// pwID — фиксированный идентификатор тестовой записи.
 	pwID = uuid.MustParse("00000000-0000-0000-0000-00000000c0de")
@@ -48,7 +48,7 @@ var (
 // encoding/json/v2 для map не определён, сравниваются значения счётчиков.
 type details map[string]any
 
-// Match — данные для проверки match.
+// Match запоминает аргумент запроса, переданный заглушке БД.
 func (d details) Match(v any) bool {
 	b, ok := v.([]byte)
 	if !ok {
@@ -108,7 +108,7 @@ func expectRevokeAll(
 		WillReturnResult(pgxmock.NewResult("DELETE", codes))
 }
 
-// TestChangePassword — проверяет сценарий change password.
+// TestChangePassword проверяет смену локального пароля.
 func TestChangePassword(t *testing.T) {
 	s, pool := newSessions(t)
 
@@ -159,7 +159,7 @@ func TestChangePassword(t *testing.T) {
 	}
 }
 
-// TestChangePassword_WrongCurrent — проверяет сценарий change password wrong current.
+// TestChangePassword_WrongCurrent проверяет отказ при неверном текущем пароле.
 func TestChangePassword_WrongCurrent(t *testing.T) {
 	s, pool := newSessions(t)
 
@@ -182,7 +182,7 @@ func TestChangePassword_WrongCurrent(t *testing.T) {
 	}
 }
 
-// TestChangePassword_NotLocal — проверяет сценарий change password not local.
+// TestChangePassword_NotLocal проверяет запрет смены пароля внешней учётной записи.
 func TestChangePassword_NotLocal(t *testing.T) {
 	s, pool := newSessions(t)
 
@@ -209,7 +209,7 @@ func TestChangePassword_NotLocal(t *testing.T) {
 	}
 }
 
-// TestChangePassword_InvalidNew — проверяет сценарий change password invalid new.
+// TestChangePassword_InvalidNew проверяет отказ при недопустимом новом пароле.
 func TestChangePassword_InvalidNew(t *testing.T) {
 	s, _ := newSessions(t)
 
@@ -227,7 +227,7 @@ func TestChangePassword_InvalidNew(t *testing.T) {
 	}
 }
 
-// TestChangePassword_RevokesLinkCodes — проверяет сценарий change password revokes link codes.
+// TestChangePassword_RevokesLinkCodes проверяет отзыв кодов привязки после смены пароля.
 func TestChangePassword_RevokesLinkCodes(t *testing.T) {
 	s, pool := newSessions(t)
 
@@ -262,7 +262,7 @@ func TestChangePassword_RevokesLinkCodes(t *testing.T) {
 	}
 }
 
-// TestResetPassword — проверяет сценарий reset password.
+// TestResetPassword проверяет сброс локального пароля администратором.
 func TestResetPassword(t *testing.T) {
 	s, pool := newSessions(t)
 
@@ -303,7 +303,7 @@ func TestResetPassword(t *testing.T) {
 	}
 }
 
-// TestResetPassword_NotFound — проверяет сценарий reset password not found.
+// TestResetPassword_NotFound проверяет ответ при сбросе пароля отсутствующей учётной записи.
 func TestResetPassword_NotFound(t *testing.T) {
 	s, pool := newSessions(t)
 
@@ -333,7 +333,7 @@ func TestResetPassword_NotFound(t *testing.T) {
 	}
 }
 
-// TestResetPassword_NotLocal — проверяет сценарий reset password not local.
+// TestResetPassword_NotLocal проверяет запрет сброса пароля внешней учётной записи.
 func TestResetPassword_NotLocal(t *testing.T) {
 	s, pool := newSessions(t)
 
@@ -364,7 +364,7 @@ func TestResetPassword_NotLocal(t *testing.T) {
 	}
 }
 
-// TestResetPassword_InvalidNew — проверяет сценарий reset password invalid new.
+// TestResetPassword_InvalidNew проверяет отказ при недопустимом новом пароле.
 func TestResetPassword_InvalidNew(t *testing.T) {
 	s, _ := newSessions(t)
 

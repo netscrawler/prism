@@ -12,13 +12,18 @@ import (
 	"support_bot/internal/models"
 )
 
+// fakeShare имитирует сетевую папку SMB в тестах.
 type fakeShare struct {
 	failures int // сколько первых записей вернут ошибку
-	writes   int
-	written  []byte
+	// writes считает записи файлов тестовой реализацией.
+	writes int
+	// written содержит записанные тестовые файлы.
+	written []byte
+	// umounted указывает, была ли размонтирована тестовая папка.
 	umounted bool
 }
 
+// WriteFile имитирует сбой первых записей, затем запоминает содержимое файла.
 func (f *fakeShare) WriteFile(_ string, data []byte, _ os.FileMode) error {
 	f.writes++
 	if f.writes <= f.failures {
@@ -30,16 +35,19 @@ func (f *fakeShare) WriteFile(_ string, data []byte, _ os.FileMode) error {
 	return nil
 }
 
+// Stat сообщает, что проверяемый файл не существует.
 func (f *fakeShare) Stat(string) (os.FileInfo, error) {
 	return nil, os.ErrNotExist
 }
 
+// Umount запоминает факт размонтирования тестовой папки.
 func (f *fakeShare) Umount() error {
 	f.umounted = true
 
 	return nil
 }
 
+// newTestSMB создаёт SMB-клиент с тестовой сетевой папкой.
 func newTestSMB(fs share) *SMB {
 	return &SMB{
 		cfg:    Config{Active: true},
@@ -49,10 +57,12 @@ func newTestSMB(fs share) *SMB {
 	}
 }
 
+// testData создаёт содержимое тестового файла.
 func testData() models.Data {
 	return models.Data{FileName: "a.txt", Data: bytes.NewBufferString("hello")}
 }
 
+// TestCleanupKeepsMonitorContext проверяет сохранение контекста монитора при очистке соединения.
 func TestCleanupKeepsMonitorContext(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
@@ -73,6 +83,7 @@ func TestCleanupKeepsMonitorContext(t *testing.T) {
 	}
 }
 
+// TestCloseCancelsMonitorContext проверяет отмену контекста монитора при закрытии клиента.
 func TestCloseCancelsMonitorContext(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
@@ -90,6 +101,7 @@ func TestCloseCancelsMonitorContext(t *testing.T) {
 	}
 }
 
+// TestUploadRetriesAfterError проверяет повтор загрузки после ошибки.
 func TestUploadRetriesAfterError(t *testing.T) {
 	fs := &fakeShare{failures: 2}
 	s := newTestSMB(fs)
@@ -103,6 +115,7 @@ func TestUploadRetriesAfterError(t *testing.T) {
 	}
 }
 
+// TestUploadCancelledContextStopsRetries проверяет прекращение повторов после отмены контекста.
 func TestUploadCancelledContextStopsRetries(t *testing.T) {
 	fs := &fakeShare{failures: 100}
 	s := newTestSMB(fs)
@@ -119,6 +132,7 @@ func TestUploadCancelledContextStopsRetries(t *testing.T) {
 	}
 }
 
+// TestUploadNilShare проверяет ошибку загрузки без смонтированной папки.
 func TestUploadNilShare(t *testing.T) {
 	s := newTestSMB(nil)
 
@@ -127,6 +141,7 @@ func TestUploadNilShare(t *testing.T) {
 	}
 }
 
+// TestUploadConcurrentWithCleanup проверяет одновременную загрузку и очистку соединения.
 func TestUploadConcurrentWithCleanup(*testing.T) {
 	s := newTestSMB(&fakeShare{})
 

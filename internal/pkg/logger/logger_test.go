@@ -7,10 +7,14 @@ import (
 	"testing"
 )
 
+// TestSetup_ExcludeFields проверяет исключение настроенных атрибутов из записи журнала.
 func TestSetup_ExcludeFields(t *testing.T) {
 	tests := []struct {
-		name             string
-		config           LogConfig
+		// name задаёт имя тестового случая.
+		name string
+		// config задаёт проверяемую конфигурацию.
+		config LogConfig
+		// expectedExcluded задаёт поля, которые должны отсутствовать в записи.
 		expectedExcluded []string
 	}{
 		{

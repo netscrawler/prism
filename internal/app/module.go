@@ -14,6 +14,7 @@ import (
 	"go.uber.org/fx"
 )
 
+// Module регистрирует зависимости этого компонента в контейнере приложения.
 var Module = fx.Options(
 	storageModule,
 	collectorsModule,

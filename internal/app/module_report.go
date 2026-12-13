@@ -36,10 +36,13 @@ import (
 	"go.uber.org/fx"
 )
 
+// Размеры буферов ниже задают пропускную способность каналов обработки отчётов.
 const (
+	// reportBufferSize задаёт ёмкость каналов событий отчётов.
 	reportBufferSize uint8 = 15
 )
 
+// reportPipelineModule регистрирует зависимости этого компонента в контейнере приложения.
 var reportPipelineModule = fx.Module("report_pipeline", fx.Provide(
 	fx.Annotate(newScheduleEventsChan, fx.ResultTags(`name:"scheduleEvents"`)),
 	fx.Annotate(newEventChan, fx.ResultTags(`name:"eventChan"`)),
@@ -86,26 +89,32 @@ var reportPipelineModule = fx.Module("report_pipeline", fx.Provide(
 	newReportGenService,
 ))
 
+// newScheduleEventsChan создаёт канал событий расписания для планировщика.
 func newScheduleEventsChan() chan models.Event {
 	return make(chan models.Event, reportBufferSize)
 }
 
+// newEventChan создаёт канал событий запуска отчётов.
 func newEventChan() chan models.Event {
 	return make(chan models.Event, reportBufferSize)
 }
 
+// newDelChan создаёт канал событий удаления отправленных сообщений.
 func newDelChan() chan models.Event {
 	return make(chan models.Event, reportBufferSize)
 }
 
+// newSpecialEventChan создаёт канал специальных событий личного кабинета.
 func newSpecialEventChan() chan models.SpecialEventForLK {
 	return make(chan models.SpecialEventForLK, reportBufferSize)
 }
 
+// newShdAPIChan создаёт канал команд API планировщика.
 func newShdAPIChan() chan sheduler.SheduleAPIEvent {
 	return make(chan sheduler.SheduleAPIEvent, 5)
 }
 
+// newSheduler создаёт планировщик и регистрирует его остановку.
 func newSheduler(
 	appCtx context.Context,
 	cronStore *reportstore.CronStore,
@@ -128,6 +137,7 @@ func newSheduler(
 	return shd
 }
 
+// newEventCreator создаёт обработчик событий расписания и регистрирует его остановку.
 func newEventCreator(
 	appCtx context.Context,
 	cronStore *reportstore.CronStore,
@@ -150,10 +160,12 @@ func newEventCreator(
 	return evC
 }
 
+// newCronStore создаёт хранилище расписаний из основного пула PostgreSQL.
 func newCronStore(rdb *postgres.DB) *reportstore.CronStore {
 	return reportstore.NewCronStore(rdb.GetConn())
 }
 
+// newEventAPI связывает каналы событий с API запуска отчётов.
 func newEventAPI(
 	eventChan chan models.Event,
 	specialEventChan chan models.SpecialEventForLK,
@@ -161,10 +173,12 @@ func newEventAPI(
 	return eventcreator.NewEventAPI(eventChan, specialEventChan)
 }
 
+// newEvaluator создаёт движок вычисления выражений отчётов.
 func newEvaluator() (*evaluator.Engine, error) {
 	return evaluator.NewEngine()
 }
 
+// newLuaStdCollector собирает доступные Lua-скриптам источники данных.
 func newLuaStdCollector(
 	cfg *config.Config,
 	mb *metabase.Metabase,
@@ -202,10 +216,12 @@ func newLuaStdCollector(
 	}, queries).WithHTTP(httpColl) // URL-источники не требуют конфига, поэтому http всегда
 }
 
+// newScriptStore создаёт хранилище Lua-скриптов из основного пула PostgreSQL.
 func newScriptStore(rdb *postgres.DB) *reportstore.ScriptStore {
 	return reportstore.NewScriptStore(rdb.GetConn())
 }
 
+// newLuaManager создаёт менеджер исполнения Lua с настройками приложения.
 func newLuaManager(
 	cfg *config.Config,
 	luaStdColl *luastd.CollectPlugin,
@@ -218,6 +234,7 @@ func newLuaManager(
 	)
 }
 
+// newProcessorReg регистрирует обработчики Lua и SQL для пайплайна отчётов.
 func newProcessorReg(luaManager *lua.Manager) *processor.RunnerRegistry {
 	reg := processor.NewReg()
 	luaRunner := pipeline.NewLuaRunner(luaManager)
@@ -227,6 +244,7 @@ func newProcessorReg(luaManager *lua.Manager) *processor.RunnerRegistry {
 	return reg
 }
 
+// newProcessor создаёт исполнитель пайплайна из реестра обработчиков.
 func newProcessor(
 	runnerReg *processor.RunnerRegistry,
 	log *slog.Logger,
@@ -234,6 +252,7 @@ func newProcessor(
 	return processor.NewProcessor(runnerReg, log)
 }
 
+// newSentMsgStore создаёт хранилище отправленных сообщений.
 func newSentMsgStore(
 	rdb *postgres.DB,
 	log *slog.Logger,
@@ -241,10 +260,12 @@ func newSentMsgStore(
 	return reportstore.NewSentMsgStore(rdb.GetConn(), log)
 }
 
+// newRunStore создаёт хранилище истории запусков отчётов.
 func newRunStore(rdb *postgres.DB) *reportstore.RunStore {
 	return reportstore.NewRunStore(rdb.GetConn())
 }
 
+// newRunAlerter создаёт Telegram-оповещатель об ошибках запусков.
 func newRunAlerter(
 	cfg *config.Config,
 	tg *telegram.ChatAdaptor,
@@ -253,6 +274,7 @@ func newRunAlerter(
 	return runlog.NewTgAlerter(cfg.Alerts, tg, notify)
 }
 
+// newRunRecorder создаёт регистратор истории запусков и подключает его жизненный цикл.
 func newRunRecorder(
 	appCtx context.Context,
 	store *reportstore.RunStore,
@@ -272,6 +294,7 @@ func newRunRecorder(
 	return rec
 }
 
+// newDeleter создаёт обработчик удаления отправленных сообщений.
 func newDeleter(
 	appCtx context.Context,
 	delChan chan models.Event,
@@ -292,6 +315,7 @@ func newDeleter(
 	return deleter
 }
 
+// newGenerator создаёт генератор файлов и текста отчётов.
 func newGenerator(
 	appCtx context.Context,
 	clct *collector.Collector,
@@ -311,6 +335,7 @@ func newGenerator(
 	return gen
 }
 
+// newReportStore создаёт хранилище отчётов из основного пула PostgreSQL.
 func newReportStore(
 	rdb *postgres.DB,
 	log *slog.Logger,
@@ -318,6 +343,7 @@ func newReportStore(
 	return reportstore.NewReportStore(rdb.GetConn(), log)
 }
 
+// newOrchestrator связывает обработку событий, генерацию и доставку отчётов.
 func newOrchestrator(
 	appCtx context.Context,
 	eventChan chan models.Event,
@@ -352,6 +378,7 @@ func newOrchestrator(
 	return orch
 }
 
+// newReportGenService создаёт сервис ручного запуска и генерации отчётов.
 func newReportGenService(
 	reportStore *reportstore.ReportStore,
 	orch *orchestrator.Orchestrator,

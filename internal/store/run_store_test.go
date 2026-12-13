@@ -13,6 +13,7 @@ import (
 	"github.com/pashagolub/pgxmock/v4"
 )
 
+// newRunStoreForTest создаёт тестовое хранилище с подготовленными зависимостями.
 func newRunStoreForTest(t *testing.T) (*RunStore, pgxmock.PgxPoolIface) {
 	t.Helper()
 
@@ -26,6 +27,7 @@ func newRunStoreForTest(t *testing.T) (*RunStore, pgxmock.PgxPoolIface) {
 	return &RunStore{q: sqlcgen.New(pool)}, pool
 }
 
+// TestRunStore_Insert_TruncatesErrorByRunes проверяет усечение длинной ошибки по символам Unicode.
 func TestRunStore_Insert_TruncatesErrorByRunes(t *testing.T) {
 	s, pool := newRunStoreForTest(t)
 
@@ -54,6 +56,7 @@ func TestRunStore_Insert_TruncatesErrorByRunes(t *testing.T) {
 	}
 }
 
+// TestRunStore_Insert_EmptyStringsAreNil проверяет запись пустых строк как NULL.
 func TestRunStore_Insert_EmptyStringsAreNil(t *testing.T) {
 	s, pool := newRunStoreForTest(t)
 	now := time.Now()
@@ -78,6 +81,7 @@ func TestRunStore_Insert_EmptyStringsAreNil(t *testing.T) {
 	}
 }
 
+// TestRunStore_LastStatus проверяет статус последнего запуска и отсутствие запусков.
 func TestRunStore_LastStatus(t *testing.T) {
 	s, pool := newRunStoreForTest(t)
 
@@ -109,15 +113,21 @@ func TestRunStore_LastStatus(t *testing.T) {
 	}
 }
 
+// TestRunStore_LastSuccessHash проверяет хеш последнего успешного запуска и отсутствие хеша.
 func TestRunStore_LastSuccessHash(t *testing.T) {
 	s, pool := newRunStoreForTest(t)
 	h := "abc"
 
 	tests := []struct {
-		name   string
-		rows   *pgxmock.Rows
-		err    error
-		want   string
+		// name задаёт имя тестового случая.
+		name string
+		// rows задаёт строки, возвращаемые заглушкой БД.
+		rows *pgxmock.Rows
+		// err задаёт ошибку, возвращаемую заглушкой.
+		err error
+		// want задаёт ожидаемое значение.
+		want string
+		// wantOK указывает, ожидается ли успешное получение значения.
 		wantOK bool
 	}{
 		{
@@ -162,6 +172,7 @@ func TestRunStore_LastSuccessHash(t *testing.T) {
 	}
 }
 
+// TestRunStore_List проверяет список запусков отчёта.
 func TestRunStore_List(t *testing.T) {
 	s, pool := newRunStoreForTest(t)
 	started := time.Now().Truncate(time.Second)
@@ -197,6 +208,7 @@ func TestRunStore_List(t *testing.T) {
 	}
 }
 
+// TestRunStore_DeleteOlderThan проверяет удаление старых запусков и число удалённых строк.
 func TestRunStore_DeleteOlderThan(t *testing.T) {
 	s, pool := newRunStoreForTest(t)
 

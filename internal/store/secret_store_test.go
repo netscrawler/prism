@@ -16,6 +16,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+// newSecretStore создаёт тестовое хранилище с подготовленными зависимостями.
 func newSecretStore(
 	t *testing.T,
 	withKey bool,
@@ -40,6 +41,7 @@ func newSecretStore(
 	return s, pool
 }
 
+// TestSecretStore_SetGetRoundtrip проверяет шифрование при сохранении и расшифрование при чтении секрета.
 func TestSecretStore_SetGetRoundtrip(t *testing.T) {
 	s, pool := newSecretStore(t, true)
 
@@ -72,6 +74,7 @@ func TestSecretStore_SetGetRoundtrip(t *testing.T) {
 	require.NoError(t, pool.ExpectationsWereMet())
 }
 
+// TestSecretStore_NoKey проверяет ошибку сохранения и чтения без ключа шифрования.
 func TestSecretStore_NoKey(t *testing.T) {
 	s, _ := newSecretStore(t, false)
 
@@ -85,6 +88,7 @@ func TestSecretStore_NoKey(t *testing.T) {
 	require.ErrorContains(t, err, "SECRETS_KEY is not set")
 }
 
+// TestSecretStore_GetNotFound проверяет ошибку чтения отсутствующего секрета.
 func TestSecretStore_GetNotFound(t *testing.T) {
 	s, pool := newSecretStore(t, true)
 
@@ -96,6 +100,7 @@ func TestSecretStore_GetNotFound(t *testing.T) {
 	require.ErrorContains(t, err, `"nope" not found`)
 }
 
+// TestSecretStore_SetEmptyHost проверяет отказ сохранять секрет без хоста.
 func TestSecretStore_SetEmptyHost(t *testing.T) {
 	s, _ := newSecretStore(t, true)
 
@@ -106,6 +111,7 @@ func TestSecretStore_SetEmptyHost(t *testing.T) {
 	)
 }
 
+// TestSecretStore_GetHostTampered проверяет отказ расшифровывать секрет после подмены хоста.
 func TestSecretStore_GetHostTampered(t *testing.T) {
 	s, pool := newSecretStore(t, true)
 
@@ -121,6 +127,7 @@ func TestSecretStore_GetHostTampered(t *testing.T) {
 	require.Error(t, err)
 }
 
+// TestSecretStore_List проверяет перечисление имён секретов и связанных хостов.
 func TestSecretStore_List(t *testing.T) {
 	s, pool := newSecretStore(t, false)
 
@@ -133,6 +140,7 @@ func TestSecretStore_List(t *testing.T) {
 	assert.Equal(t, []SecretInfo{{"a", "h1"}, {"b", "h2"}}, got)
 }
 
+// TestSecretStore_Delete проверяет удаление секрета и обработку отсутствующей записи.
 func TestSecretStore_Delete(t *testing.T) {
 	s, pool := newSecretStore(t, false)
 

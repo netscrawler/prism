@@ -14,23 +14,24 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-// SentMsgStore реализует orchestrator.SentMsgSaver и хранилище для
-// internal/orchestrator.Deleter поверх sqlc-запросов sent_messages.sql.
-// Заменяет internal/orchestrator.SentMsgRepository.
+// SentMsgStore сохраняет отправленные сообщения и управляет их удалением
+// после окончания дня.
 type SentMsgStore struct {
+	// pool содержит пул подключений PostgreSQL для операций хранилища.
 	pool *pgxpool.Pool
-	q    *sqlcgen.Queries
-	log  *slog.Logger
+	// q выполняет типизированные запросы к PostgreSQL.
+	q *sqlcgen.Queries
+	// log записывает события и ошибки хранилища.
+	log *slog.Logger
 }
 
-// txOptsBeginner — минимальный контракт для методов, которым нужен явный
-// уровень изоляции транзакции (в отличие от store.ExecTx, который всегда
-// использует уровень по умолчанию). Отдельный от txBeginner
-// (internal/store/exec_tx.go), т.к. остальным Store такой контроль не нужен.
+// txOptsBeginner открывает транзакцию с заданным уровнем изоляции.
 type txOptsBeginner interface {
+	// BeginTx открывает транзакцию с указанными настройками.
 	BeginTx(ctx context.Context, txOptions pgx.TxOptions) (pgx.Tx, error)
 }
 
+// NewSentMsgStore создаёт хранилище отправленных сообщений поверх пула PostgreSQL.
 func NewSentMsgStore(pool *pgxpool.Pool, log *slog.Logger) *SentMsgStore {
 	return &SentMsgStore{
 		pool: pool,
@@ -39,10 +40,9 @@ func NewSentMsgStore(pool *pgxpool.Pool, log *slog.Logger) *SentMsgStore {
 	}
 }
 
-// SaveTgMsg сохраняет отправленные сообщения по одному, как и старая
-// реализация (без единой транзакции на всю пачку): ошибка по одному
-// сообщению не должна мешать сохранить остальные, поэтому ошибки
-// накапливаются через errors.Join и возвращаются все сразу.
+// SaveTgMsg сохраняет сообщения по одному без общей транзакции: ошибка
+// отдельной записи не прерывает обработку остальных сообщений. Все ошибки
+// объединяются и возвращаются после обработки пачки.
 func (s *SentMsgStore) SaveTgMsg(
 	ctx context.Context,
 	reportName string,
@@ -84,13 +84,9 @@ func (s *SentMsgStore) SaveTgMsg(
 }
 
 // WithLockedMsgsToDelete блокирует ещё не удалённые сообщения (select ... for
-// update skip locked) в рамках одной транзакции и вызывает fn для каждого —
-// решение о том, помечать ли сообщение удалённым, остаётся за вызывающим
-// кодом (Deleter), поскольку это его бизнес-логика выбора адаптера доставки
-// и обработки ошибки удаления, а не хранилища. Раньше эта блокировка
-// держалась через internal/pkg/uow, который отдавал наружу *sqlx.Tx —
-// pgx.Tx, полученный внутри ExecTx, так вынести из замыкания нельзя, отсюда
-// колбэк вместо возврата (msgs, tx).
+// update skip locked) в рамках одной транзакции и вызывает fn для каждого.
+// Колбэк решает, нужно ли помечать сообщение удалённым; блокировка
+// удерживается до завершения обработки всех выбранных сообщений.
 func (s *SentMsgStore) WithLockedMsgsToDelete(
 	ctx context.Context,
 	fn func(ctx context.Context, msg models.SentMessage) (markDeleted bool),
@@ -99,9 +95,8 @@ func (s *SentMsgStore) WithLockedMsgsToDelete(
 }
 
 // RemoveDeletedMessages физически удаляет сообщения, уже помеченные
-// deleted = true, и возвращает количество удалённых строк. ReadCommitted —
-// как и в старой реализации: между чтением и записью здесь нет решения,
-// зависящего от промежуточного состояния БД, более строгая изоляция не нужна.
+// deleted = true, и возвращает количество удалённых строк. Операция
+// использует уровень изоляции ReadCommitted.
 func (s *SentMsgStore) RemoveDeletedMessages(
 	ctx context.Context,
 ) (int64, error) {
@@ -111,14 +106,13 @@ func (s *SentMsgStore) RemoveDeletedMessages(
 // MarkEndOfDayMsgDeleted помечает удалённым (без физического удаления)
 // последнее за вчерашний день сообщение на пару report_name+chat_id — оно
 // остаётся видимым в чате как финальный отчёт за день. Если открыть
-// транзакцию не удалось, запрос выполняется без неё — то же поведение, что
-// было в internal/orchestrator.SentMsgRepository.markEndOfDayMsgDeleted;
-// без этого запасного пути ежедневная очистка могла не произойти вовсе при
-// временной недоступности начала транзакции.
+// транзакцию не удалось, запрос выполняется без неё, чтобы временная ошибка
+// открытия транзакции не останавливала ежедневную очистку.
 func (s *SentMsgStore) MarkEndOfDayMsgDeleted(ctx context.Context) error {
 	return s.markEndOfDayMsgDeletedWithPool(ctx, s.pool)
 }
 
+// withLockedMsgsToDeleteWithPool обрабатывает сообщения под блокировкой в транзакции с переданным пулом.
 func (s *SentMsgStore) withLockedMsgsToDeleteWithPool(
 	ctx context.Context,
 	pool txBeginner,
@@ -154,6 +148,7 @@ func (s *SentMsgStore) withLockedMsgsToDeleteWithPool(
 	})
 }
 
+// removeDeletedMessagesWithPool удаляет помеченные сообщения через переданный пул и возвращает число строк.
 func (s *SentMsgStore) removeDeletedMessagesWithPool(
 	ctx context.Context,
 	pool txOptsBeginner,
@@ -188,6 +183,7 @@ func (s *SentMsgStore) removeDeletedMessagesWithPool(
 	return removed, nil
 }
 
+// markEndOfDayMsgDeletedWithPool помечает вчерашние итоговые сообщения удалёнными через переданный пул.
 func (s *SentMsgStore) markEndOfDayMsgDeletedWithPool(
 	ctx context.Context,
 	pool txOptsBeginner,
@@ -223,6 +219,7 @@ func (s *SentMsgStore) markEndOfDayMsgDeletedWithPool(
 	return tx.Commit(ctx)
 }
 
+// mapSentMsgToDeleteRow преобразует строку БД в отправленное сообщение для удаления.
 func mapSentMsgToDeleteRow(
 	row sqlcgen.LoadSentMsgsToDeleteForUpdateRow,
 ) models.SentMessage {

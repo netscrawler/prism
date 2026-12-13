@@ -7,6 +7,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+// TestCheckedInt32 проверяет допустимые границы преобразования в int32.
 func TestCheckedInt32(t *testing.T) {
 	t.Parallel()
 

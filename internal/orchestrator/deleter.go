@@ -9,35 +9,43 @@ import (
 	"support_bot/internal/models"
 )
 
+// msgDeleter удаляет ранее отправленное сообщение через транспорт доставки.
 type msgDeleter interface {
+	// DeleteMsg удаляет сообщение из транспорта доставки.
 	DeleteMsg(ctx context.Context, msg models.SentMessage) error
 }
 
-// deleterStore — контракт, который Deleter требует от хранилища сообщений.
-// Выделен в интерфейс вместо конкретного SentMsgRepository (как было до
-// sqlc-миграции), поскольку реализация теперь живёт в другом пакете
-// (internal/store) и обращаться к её методам как к пакетно-приватным больше
-// нельзя; заодно делает ветвление в Deleter.delete тестируемым без БД.
+// deleterStore управляет блокировкой, отметкой и очисткой отправленных сообщений.
 type deleterStore interface {
+	// WithLockedMsgsToDelete обрабатывает ожидающие удаления сообщения под блокировкой.
 	WithLockedMsgsToDelete(
 		ctx context.Context,
 		fn func(ctx context.Context, msg models.SentMessage) (markDeleted bool),
 	) error
+	// RemoveDeletedMessages удаляет отмеченные записи и возвращает их число.
 	RemoveDeletedMessages(ctx context.Context) (int64, error)
+	// MarkEndOfDayMsgDeleted помечает вчерашние итоговые сообщения удалёнными.
 	MarkEndOfDayMsgDeleted(ctx context.Context) error
 }
 
+// Deleter удаляет ранее доставленные сообщения по событиям очистки.
 type Deleter struct {
-	tgDel  msgDeleter
+	// tgDel удаляет сообщения из Telegram.
+	tgDel msgDeleter
+	// maxDel удаляет сообщения из Max.
 	maxDel msgDeleter
 
+	// repo хранит отправленные сообщения и их отметки удаления.
 	repo deleterStore
 
+	// evC принимает события удаления сообщений.
 	evC chan models.Event
 
+	// log записывает ход работы и ошибки.
 	log *slog.Logger
 }
 
+// NewDeleter создаёт обработчик удаления сообщений для Telegram и Max.
 func NewDeleter(
 	evC chan models.Event,
 	tgDel msgDeleter,
@@ -56,6 +64,7 @@ func NewDeleter(
 	}
 }
 
+// Start запускает обработку событий в отдельной горутине до отмены контекста.
 func (d *Deleter) Start(ctx context.Context) {
 	go func() {
 		for {
@@ -92,6 +101,7 @@ func (d *Deleter) Start(ctx context.Context) {
 	}()
 }
 
+// delete помечает итоговые сообщения, очищает удалённые записи и обрабатывает ожидающие удаления.
 func (d *Deleter) delete(ctx context.Context) {
 	d.markLastMsgAsDeletedWithoutDelete(ctx)
 	d.clearDeletedMessages(ctx)
@@ -108,11 +118,9 @@ func (d *Deleter) delete(ctx context.Context) {
 }
 
 // deleteOne выбирает адаптер доставки по типу чата и решает, помечать ли
-// сообщение удалённым — то же ветвление, что было инлайново в старом
-// Deleter.delete: для "неизвестного" ChType сначала пробуем tg по
-// ненулевому MessageID, затем max по непустому MessageIDStr (max выигрывает,
-// если заданы оба — так вело себя и старое ветвление, MessageIDStr
-// проверяется после MessageID и перезаписывает выбор). Сообщение помечается
+// сообщение удалённым. Для неизвестного типа чата ненулевой MessageID
+// выбирает Telegram, а заданный MessageIDStr выбирает Max; Max имеет
+// приоритет, если заданы оба идентификатора. Сообщение помечается
 // удалённым при успехе или если ошибка удаления держится ≥48 часов (чтобы не
 // пытаться бесконечно); иначе остаётся залоченным до следующего тика.
 func (d *Deleter) deleteOne(ctx context.Context, m models.SentMessage) bool {
@@ -136,9 +144,7 @@ func (d *Deleter) deleteOne(ctx context.Context, m models.SentMessage) bool {
 	// del остаётся nil, если ChType не tg/max, MessageID == 0 и
 	// MessageIDStr == nil — адаптер доставки определить нечем. Такое
 	// сообщение не связано ни с одним каналом, поэтому логируем и сразу
-	// помечаем удалённым, а не пытаемся вызвать nil.DeleteMsg (этот edge
-	// case унаследован от старой инлайновой реализации, но раньше приводил
-	// к панике).
+	// помечаем удалённым.
 	if del == nil {
 		d.log.ErrorContext(
 			ctx,
@@ -162,6 +168,7 @@ func (d *Deleter) deleteOne(ctx context.Context, m models.SentMessage) bool {
 	return true
 }
 
+// clearDeletedMessages физически удаляет из хранилища сообщения, уже отмеченные удалёнными.
 func (d *Deleter) clearDeletedMessages(ctx context.Context) {
 	d.log.InfoContext(ctx, "begin clear deleted messages")
 
@@ -181,6 +188,7 @@ func (d *Deleter) clearDeletedMessages(ctx context.Context) {
 	)
 }
 
+// markLastMsgAsDeletedWithoutDelete помечает вчерашние итоговые сообщения удалёнными без вызова транспорта.
 func (d *Deleter) markLastMsgAsDeletedWithoutDelete(ctx context.Context) {
 	d.log.InfoContext(ctx, "begin mark last msg as deleted")
 

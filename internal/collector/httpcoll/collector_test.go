@@ -17,13 +17,21 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-type fakeSecret struct{ value, host string }
+// fakeSecret хранит тестовое значение секрета и разрешённый хост.
+type fakeSecret struct {
+	// value — тестовое значение секрета.
+	value string
+	// host — хост, на который разрешено отправить секрет.
+	host string
+}
 
+// fakeSecrets имитирует хранилище секретов по имени.
 type fakeSecrets map[string]fakeSecret
 
 // local — секрет, привязанный к хосту тестового сервера без порта.
 func local(v string) fakeSecret { return fakeSecret{v, "127.0.0.1"} }
 
+// Get возвращает тестовый секрет или ошибку отсутствия имени.
 func (f fakeSecrets) Get(
 	_ context.Context,
 	name string,
@@ -56,6 +64,7 @@ func newServer(
 	return srv, &calls
 }
 
+// jsonReply создаёт обработчик с заданным JSON-ответом.
 func jsonReply(body string) http.HandlerFunc {
 	return func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
@@ -64,6 +73,7 @@ func jsonReply(body string) http.HandlerFunc {
 	}
 }
 
+// newColl создаёт сборщик для теста и требует успешной проверки настроек.
 func newColl(t *testing.T, cfgs map[string]Config, s SecretGetter) *Collector {
 	t.Helper()
 
@@ -73,6 +83,7 @@ func newColl(t *testing.T, cfgs map[string]Config, s SecretGetter) *Collector {
 	return c
 }
 
+// TestConfigSourceURL проверяет построение адреса запроса из именованного HTTP-источника.
 func TestConfigSourceURL(t *testing.T) {
 	t.Parallel()
 
@@ -98,6 +109,7 @@ func TestConfigSourceURL(t *testing.T) {
 	assert.Equal(t, http.MethodGet, got.Method)
 }
 
+// TestAbsoluteURL проверяет запрос к абсолютному URL без настройки источника.
 func TestAbsoluteURL(t *testing.T) {
 	t.Parallel()
 
@@ -114,6 +126,7 @@ func TestAbsoluteURL(t *testing.T) {
 	assert.Equal(t, "/v1/stats", path)
 }
 
+// TestUnknownSource проверяет отказ для неизвестного имени источника.
 func TestUnknownSource(t *testing.T) {
 	t.Parallel()
 
@@ -125,6 +138,7 @@ func TestUnknownSource(t *testing.T) {
 	assert.Zero(t, calls.Load())
 }
 
+// TestHeadersOverride проверяет приоритет заголовков карточки над заголовками источника.
 func TestHeadersOverride(t *testing.T) {
 	t.Parallel()
 
@@ -148,6 +162,7 @@ func TestHeadersOverride(t *testing.T) {
 	assert.Equal(t, "1", extra)
 }
 
+// TestBadOptions проверяет отклонение неверных настроек HTTP-карточки.
 func TestBadOptions(t *testing.T) {
 	t.Parallel()
 
@@ -177,12 +192,16 @@ func TestBadOptions(t *testing.T) {
 	require.NoError(t, err)
 }
 
+// TestAuthFromConfig проверяет заголовки авторизации из настроек источника.
 func TestAuthFromConfig(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		name  string
-		cfg   Config
+		// name — название сценария авторизации из настроек.
+		name string
+		// cfg — настройки HTTP-источника.
+		cfg Config
+		// check проверяет заголовки отправленного запроса.
 		check func(t *testing.T, r *http.Request)
 	}{
 		{
@@ -243,12 +262,19 @@ func TestAuthFromConfig(t *testing.T) {
 	}
 }
 
+// TestAuthFromSecret проверяет авторизацию секретом карточки.
 func TestAuthFromSecret(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		name, options, value string
-		check                func(t *testing.T, r *http.Request)
+		// name — название сценария авторизации секретом.
+		name string
+		// options — настройки авторизации карточки.
+		options string
+		// value — значение тестового секрета.
+		value string
+		// check проверяет заголовки запроса с секретом.
+		check func(t *testing.T, r *http.Request)
 	}{
 		{"default bearer", ``, "t0k", func(t *testing.T, r *http.Request) {
 			t.Helper()
@@ -305,6 +331,7 @@ func TestAuthFromSecret(t *testing.T) {
 	}
 }
 
+// TestSecretUnavailable проверяет отказ при отсутствии запрошенного секрета.
 func TestSecretUnavailable(t *testing.T) {
 	t.Parallel()
 
@@ -327,6 +354,7 @@ func TestSecretUnavailable(t *testing.T) {
 	assert.Zero(t, calls.Load())
 }
 
+// TestNon2xx проверяет ошибку для HTTP-ответа вне диапазона 2xx.
 func TestNon2xx(t *testing.T) {
 	t.Parallel()
 
@@ -347,6 +375,7 @@ func TestNon2xx(t *testing.T) {
 	assert.Less(t, len(err.Error()), 700)
 }
 
+// TestSecretRedactedInError проверяет удаление значения секрета из текста ошибки.
 func TestSecretRedactedInError(t *testing.T) {
 	t.Parallel()
 
@@ -367,6 +396,7 @@ func TestSecretRedactedInError(t *testing.T) {
 	require.ErrorContains(t, err, "bad token *** and ***")
 }
 
+// TestBodyLimit проверяет ограничение размера тела HTTP-ответа.
 func TestBodyLimit(t *testing.T) {
 	old := maxBody
 
@@ -379,6 +409,7 @@ func TestBodyLimit(t *testing.T) {
 	require.ErrorContains(t, err, "exceeds 50 MB")
 }
 
+// TestUnknownContentType проверяет отказ для неподдерживаемого типа ответа.
 func TestUnknownContentType(t *testing.T) {
 	t.Parallel()
 
@@ -400,6 +431,7 @@ func TestUnknownContentType(t *testing.T) {
 	assert.Empty(t, rows)
 }
 
+// TestNewValidation проверяет неверные адреса и способы авторизации при создании сборщика.
 func TestNewValidation(t *testing.T) {
 	t.Parallel()
 
@@ -423,6 +455,7 @@ func TestNewValidation(t *testing.T) {
 	require.NoError(t, err)
 }
 
+// TestCrossHostRedirectKeepsSecret проверяет запрет перенаправления на чужой хост с секретом.
 func TestCrossHostRedirectKeepsSecret(t *testing.T) {
 	t.Parallel()
 
@@ -443,6 +476,7 @@ func TestCrossHostRedirectKeepsSecret(t *testing.T) {
 	assert.Zero(t, evilCalls.Load())
 }
 
+// TestErrorChainKept проверяет сохранение ошибки отмены контекста в цепочке ошибок.
 func TestErrorChainKept(t *testing.T) {
 	t.Parallel()
 
@@ -457,12 +491,16 @@ func TestErrorChainKept(t *testing.T) {
 	require.ErrorIs(t, err, context.Canceled)
 }
 
+// TestSecretHostBinding проверяет привязку секрета к хосту назначения.
 func TestSecretHostBinding(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		name    string
-		host    func(srvHost string) string
+		// name — проверяемая привязка секрета к хосту.
+		name string
+		// host вычисляет разрешённый хост секрета.
+		host func(srvHost string) string
+		// wantErr — ожидается ли отказ при несовпадении хоста.
 		wantErr bool
 	}{
 		{"other host", func(string) string { return "billing.local" }, true},
@@ -510,14 +548,18 @@ func TestSecretHostBinding(t *testing.T) {
 	}
 }
 
+// TestSameHostRedirect проверяет разрешение перенаправления только в пределах хоста и схемы.
 func TestSameHostRedirect(t *testing.T) {
 	t.Parallel()
 
 	via := []*http.Request{{URL: &url.URL{Scheme: "https", Host: "a.example"}}}
 
 	tests := []struct {
+		// name — проверяемое перенаправление.
 		name string
-		to   url.URL
+		// to — целевой адрес перенаправления.
+		to url.URL
+		// want — ожидаемая ошибка политики перенаправлений.
 		want error
 	}{
 		{

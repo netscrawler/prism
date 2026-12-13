@@ -9,7 +9,7 @@ import (
 	"support_bot/internal/models"
 )
 
-// TestFromDomain проверяет сценарий from domain.
+// TestFromDomain проверяет преобразование доменных ошибок в HTTP-ошибки.
 func TestFromDomain(t *testing.T) {
 	validation := &auth.ValidationError{
 		Field:   "name",
@@ -17,13 +17,21 @@ func TestFromDomain(t *testing.T) {
 		Message: "name is required",
 	}
 	tests := []struct {
-		name         string
-		err          error
-		code         int
-		kind         string
-		message      string
-		field        string
-		fieldCode    string
+		// name — название проверяемого сценария.
+		name string
+		// err — ошибка для проверки.
+		err error
+		// code — ожидаемый код состояния HTTP.
+		code int
+		// kind — ожидаемый тип ошибки.
+		kind string
+		// message — ожидаемый текст ошибки.
+		message string
+		// field — имя поля с ошибкой.
+		field string
+		// fieldCode — ожидаемый код ошибки поля.
+		fieldCode string
+		// fieldMessage — ожидаемый текст ошибки поля.
 		fieldMessage string
 	}{
 		{
@@ -147,13 +155,18 @@ func TestFromDomain(t *testing.T) {
 	}
 }
 
-// TestContextualFactories проверяет сценарий contextual factories.
+// TestContextualFactories проверяет создание HTTP-ошибок с контекстом запроса.
 func TestContextualFactories(t *testing.T) {
 	tests := []struct {
-		name    string
-		got     func() (int, string, string)
-		code    int
-		kind    string
+		// name — название проверяемого сценария.
+		name string
+		// got — полученная ошибка.
+		got func() (int, string, string)
+		// code — ожидаемый код состояния HTTP.
+		code int
+		// kind — ожидаемый тип ошибки.
+		kind string
+		// message — ожидаемый текст ошибки.
 		message string
 	}{
 		{"login credentials", func() (int, string, string) {
@@ -184,13 +197,18 @@ func TestContextualFactories(t *testing.T) {
 	}
 }
 
-// TestTransportFactories проверяет сценарий transport factories.
+// TestTransportFactories проверяет создание ошибок транспортного уровня.
 func TestTransportFactories(t *testing.T) {
 	tests := []struct {
-		name    string
+		// name — название проверяемого сценария.
+		name string
+		// factory — функция создания проверяемой ошибки.
 		factory func() (int, string, string)
-		code    int
-		kind    string
+		// code — ожидаемый код состояния HTTP.
+		code int
+		// kind — ожидаемый тип ошибки.
+		kind string
+		// message — ожидаемый текст ошибки.
 		message string
 	}{
 		{"ambiguous auth", func() (int, string, string) {
@@ -234,14 +252,19 @@ func TestTransportFactories(t *testing.T) {
 	}
 }
 
-// TestFromDomain_ValidationResponseMessage проверяет сценарий from domain validation response message.
+// TestFromDomain_ValidationResponseMessage проверяет текст ответа при ошибке проверки полей.
 func TestFromDomain_ValidationResponseMessage(t *testing.T) {
 	tests := []struct {
-		name    string
-		err     error
+		// name — название проверяемого сценария.
+		name string
+		// err — ошибка для проверки.
+		err error
+		// message — ожидаемый текст ошибки.
 		message string
-		field   string
-		code    string
+		// field — имя поля с ошибкой.
+		field string
+		// code — ожидаемый код состояния HTTP.
+		code string
 	}{
 		{
 			"invalid role",

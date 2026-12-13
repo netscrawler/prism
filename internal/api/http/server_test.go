@@ -51,13 +51,18 @@ func serve(
 	return rec
 }
 
-// TestServer_NotFoundJSON проверяет сценарий server not found json.
+// TestServer_NotFoundJSON проверяет JSON-ответ для неизвестного HTTP-маршрута.
 func TestServer_NotFoundJSON(t *testing.T) {
 	tests := []struct {
-		name    string
+		// name — название проверяемого сценария.
+		name string
+		// enabled — включён ли проверяемый режим.
 		enabled bool
-		method  string
-		target  string
+		// method — HTTP-метод запроса.
+		method string
+		// target — путь тестового HTTP-запроса.
+		target string
+		// noStore — ожидается ли заголовок запрета кэширования.
 		noStore bool
 	}{
 		{"auth disabled", false, http.MethodGet, "/api/v1/auth/me", true},
@@ -80,7 +85,9 @@ func TestServer_NotFoundJSON(t *testing.T) {
 			}
 
 			var body struct {
-				Error     string `json:"error"`
+				// Error — сведения об ошибке HTTP-ответа.
+				Error string `json:"error"`
+				// RequestID — идентификатор HTTP-запроса.
 				RequestID string `json:"request_id"`
 			}
 
@@ -105,7 +112,7 @@ func TestServer_NotFoundJSON(t *testing.T) {
 	}
 }
 
-// TestServer_LoginRateLimited проверяет сценарий server login rate limited.
+// TestServer_LoginRateLimited проверяет ограничение частоты запросов входа.
 func TestServer_LoginRateLimited(t *testing.T) {
 	log := slog.New(slog.DiscardHandler)
 	s := New(
@@ -137,7 +144,7 @@ func TestServer_LoginRateLimited(t *testing.T) {
 	}
 }
 
-// TestServer_LoginForeignOrigin проверяет сценарий server login foreign origin.
+// TestServer_LoginForeignOrigin проверяет отказ входа с чужого Origin.
 func TestServer_LoginForeignOrigin(t *testing.T) {
 	log := slog.New(slog.DiscardHandler)
 	s := New(
@@ -181,7 +188,7 @@ func testLK(log *slog.Logger) LKDeps {
 	}
 }
 
-// TestServer_MeWithoutCookie проверяет сценарий server me without cookie.
+// TestServer_MeWithoutCookie проверяет отказ запроса текущего пользователя без cookie сессии.
 func TestServer_MeWithoutCookie(t *testing.T) {
 	if rec := serve(
 		t,

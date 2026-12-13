@@ -20,12 +20,17 @@ import (
 	"support_bot/internal/pkg/retry"
 )
 
+// Sender отправляет письма через настроенный SMTP-сервер.
 type Sender struct {
-	cfg    Config
+	// cfg содержит настройки сервиса.
+	cfg Config
+	// delays задаёт паузы между повторными попытками.
 	delays retry.Delays
-	log    *slog.Logger
+	// log записывает события и ошибки доставки.
+	log *slog.Logger
 }
 
+// New создаёт SMTP-отправитель с повторами временных ошибок.
 func New(cfg Config, delays retry.Delays, log *slog.Logger) *Sender {
 	l := log.With(slog.Any("module", "smtp_sender"))
 
@@ -36,6 +41,7 @@ func New(cfg Config, delays retry.Delays, log *slog.Logger) *Sender {
 	}
 }
 
+// Send отправляет письмо через SMTP с повторами временных ошибок.
 func (s *Sender) Send(ctx context.Context, mail Mail) error {
 	message := s.buildMessage(mail)
 
@@ -55,6 +61,7 @@ func (s *Sender) Send(ctx context.Context, mail Mail) error {
 	)
 }
 
+// send выполняет одну попытку SMTP-доставки письма.
 func (s *Sender) send(
 	ctx context.Context,
 	message []byte,
@@ -182,6 +189,7 @@ func (s *Sender) send(
 	return nil
 }
 
+// buildMessage собирает MIME-сообщение из текста и вложений.
 func (s *Sender) buildMessage(mail Mail) []byte {
 	var buf bytes.Buffer
 
@@ -237,6 +245,7 @@ func (s *Sender) buildMessage(mail Mail) []byte {
 	return buf.Bytes()
 }
 
+// writeAttachment кодирует и добавляет файл во вложения MIME-сообщения.
 func (s *Sender) writeAttachment(
 	buf *bytes.Buffer,
 	boundary string,
@@ -262,6 +271,7 @@ func (s *Sender) writeAttachment(
 
 	encoded := base64.StdEncoding.EncodeToString(file.Bytes())
 
+	// maxLineLen ограничивает длину строки Base64 во вложении MIME.
 	const maxLineLen = 76
 
 	totalLen := len(encoded)
@@ -275,6 +285,7 @@ func (s *Sender) writeAttachment(
 	buf.WriteString("\r\n")
 }
 
+// randomBoundary создаёт границу MIME-частей для письма.
 func randomBoundary() string {
 	return rand.Text()
 }

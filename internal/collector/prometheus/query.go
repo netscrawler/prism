@@ -7,6 +7,7 @@ import (
 	"strings"
 )
 
+// placeholder находит именованные параметры вида ${name} в PromQL-запросе.
 var placeholder = regexp.MustCompile(`\$\{(\w+)\}`)
 
 // buildRequest подставляет ${name} в PromQL и выбирает instant/range по params.

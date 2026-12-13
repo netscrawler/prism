@@ -18,7 +18,7 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
-// Константы задают значения и ограничения для passwords.
+// Константы ниже задают смену и сброс локальных паролей.
 const (
 	// sourceLocal — источник учётки с локальным паролем.
 	sourceLocal = "local"

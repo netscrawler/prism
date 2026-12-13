@@ -8,18 +8,23 @@ import (
 	"support_bot/internal/models"
 )
 
-// AdminNotifier — узкий интерфейс, которого достаточно Notify: ему нужен
-// только список администраторов, а не весь UserProvider.
+// AdminNotifier загружает администраторов для рассылки уведомлений.
 type AdminNotifier interface {
+	// GetAllAdmins возвращает всех администраторов, доступных для уведомления.
 	GetAllAdmins(ctx context.Context) ([]models.User, error)
 }
 
+// Notify рассылает администраторам уведомления Telegram.
 type Notify struct {
-	tg   *telegram.ChatAdaptor
+	// tg отправляет сообщения через Telegram.
+	tg *telegram.ChatAdaptor
+	// user предоставляет данные администраторов для рассылки.
 	user AdminNotifier
-	log  *slog.Logger
+	// log записывает события и ошибки Telegram-сервиса.
+	log *slog.Logger
 }
 
+// NewNotify создаёт отправитель уведомлений с доступом к пользователям.
 func NewNotify(tg *telegram.ChatAdaptor,
 	user AdminNotifier,
 	log *slog.Logger,
@@ -27,6 +32,7 @@ func NewNotify(tg *telegram.ChatAdaptor,
 	return &Notify{tg: tg, user: user, log: log}
 }
 
+// SendAdminNotify отправляет сообщение всем администраторам.
 func (n *Notify) SendAdminNotify(ctx context.Context, msg string) {
 	admins, err := n.user.GetAllAdmins(ctx)
 	if err != nil {

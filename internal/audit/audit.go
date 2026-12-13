@@ -19,53 +19,82 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+// Method обозначает способ аутентификации инициатора аудируемого действия.
 type Method string
 
+// Способы ниже обозначают источник действия в журнале аудита.
 const (
+	// MethodSession обозначает вход с пользовательской сессией.
 	MethodSession Method = "session"
-	MethodToken   Method = "token"
-	MethodBot     Method = "bot"
-	MethodCtl     Method = "ctl"
-	MethodSystem  Method = "system"
+	// MethodToken обозначает вход по токену.
+	MethodToken Method = "token"
+	// MethodBot обозначает действие бота.
+	MethodBot Method = "bot"
+	// MethodCtl обозначает действие команды управления.
+	MethodCtl Method = "ctl"
+	// MethodSystem обозначает системное действие.
+	MethodSystem Method = "system"
 )
 
+// Result обозначает итог аудируемого действия.
 type Result string
 
+// Результаты ниже обозначают исход действия в журнале аудита.
 const (
-	ResultSuccess  Result = "success"
-	ResultDenied   Result = "denied"
+	// ResultSuccess обозначает успешное действие.
+	ResultSuccess Result = "success"
+	// ResultDenied обозначает отказ в доступе.
+	ResultDenied Result = "denied"
+	// ResultConflict обозначает конфликт состояния.
 	ResultConflict Result = "conflict"
-	ResultFailed   Result = "failed"
+	// ResultFailed обозначает ошибку выполнения.
+	ResultFailed Result = "failed"
 )
 
-// Actor — инициатор действия. ID == uuid.Nil: нет учётки; невалидный IP: нет адреса.
+// Actor описывает инициатора действия; нулевой ID и невалидный IP означают отсутствие этих данных.
 type Actor struct {
-	ID     uuid.UUID
-	Login  string
-	IP     netip.Addr
+	// ID содержит идентификатор учётной записи или нулевой UUID для системного действия.
+	ID uuid.UUID
+	// Login содержит логин инициатора действия.
+	Login string
+	// IP содержит IP-адрес инициатора, если он известен.
+	IP netip.Addr
+	// Method содержит способ аутентификации инициатора.
 	Method Method
-	OpID   string // идентификатор операции ctl; заменяет request id HTTP
+	// OpID содержит идентификатор операции ctl вместо HTTP request ID.
+	OpID string
 }
 
+// Event описывает действие и результат для записи в журнал аудита.
 type Event struct {
-	Action, ObjectType, ObjectKey string
-	Result                        Result
-	Details                       map[string]any
+	// Action называет выполненное действие.
+	Action string
+	// ObjectType называет тип изменённого объекта.
+	ObjectType string
+	// ObjectKey содержит ключ изменённого объекта.
+	ObjectKey string
+	// Result содержит итог действия.
+	Result Result
+	// Details содержит дополнительные значения аудируемого действия.
+	Details map[string]any
 }
 
+// actorKey служит ключом контекста для инициатора действия.
 type actorKey struct{}
 
+// WithActor помещает инициатора аудируемого действия в контекст.
 func WithActor(ctx context.Context, a Actor) context.Context {
 	return context.WithValue(ctx, actorKey{}, a)
 }
 
+// ActorFrom возвращает инициатора из контекста и признак его наличия.
 func ActorFrom(ctx context.Context) (Actor, bool) {
 	a, ok := ctx.Value(actorKey{}).(Actor)
 
 	return a, ok
 }
 
-// Write вызывается внутри той же транзакции (store.ExecTx), что и изменение.
+// Write записывает событие аудита в транзакции изменения объекта.
 func Write(ctx context.Context, q *sqlcgen.Queries, e Event) error {
 	a, ok := ActorFrom(ctx)
 	if !ok {
@@ -115,6 +144,7 @@ func Write(ctx context.Context, q *sqlcgen.Queries, e Event) error {
 func WriteStandalone(
 	ctx context.Context,
 	pool interface {
+		// Begin открывает транзакцию для записи события аудита.
 		Begin(context.Context) (pgx.Tx, error)
 	},
 	log *slog.Logger,
@@ -166,6 +196,7 @@ func Diff(old, updated any, allowed ...string) (map[string]any, error) {
 	return res, nil
 }
 
+// toMap преобразует значение в карту по его JSON-представлению для сравнения полей.
 func toMap(v any) (map[string]any, error) {
 	if v == nil {
 		return map[string]any{}, nil

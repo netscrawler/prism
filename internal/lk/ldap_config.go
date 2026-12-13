@@ -12,14 +12,22 @@ import (
 
 // LDAPConfig настраивает защищённое подключение к Active Directory.
 type LDAPConfig struct {
-	Servers        []string      `yaml:"servers"`
-	Mode           string        `yaml:"mode"`
-	CAFile         string        `yaml:"ca_file"`
-	BaseDN         string        `yaml:"base_dn"`
-	BindDN         string        `yaml:"bind_dn"`
-	BindPassword   secret.String `yaml:"bind_password"`
-	LoginAttribute string        `yaml:"login_attribute"`
-	Timeout        time.Duration `yaml:"timeout"`
+	// Servers задаёт адреса LDAP-серверов.
+	Servers []string `yaml:"servers"`
+	// Mode задаёт режим защиты LDAP-соединения.
+	Mode string `yaml:"mode"`
+	// CAFile задаёт путь к корневому сертификату LDAP.
+	CAFile string `yaml:"ca_file"`
+	// BaseDN задаёт базовый DN для поиска пользователей.
+	BaseDN string `yaml:"base_dn"`
+	// BindDN задаёт DN сервисной учётной записи.
+	BindDN string `yaml:"bind_dn"`
+	// BindPassword задаёт пароль сервисной учётной записи.
+	BindPassword secret.String `yaml:"bind_password"`
+	// LoginAttribute задаёт LDAP-атрибут имени для входа.
+	LoginAttribute string `yaml:"login_attribute"`
+	// Timeout ограничивает время LDAP-запроса.
+	Timeout time.Duration `yaml:"timeout"`
 }
 
 // Имя атрибута входит в LDAP-фильтр, поэтому разрешён только простой синтаксис.

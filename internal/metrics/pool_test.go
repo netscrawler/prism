@@ -8,6 +8,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
+// TestRegisterPool проверяет регистрацию метрик пула подключений.
 func TestRegisterPool(t *testing.T) {
 	// pgxpool.New ленив: к БД не подключается до первого Acquire.
 	pool, err := pgxpool.New(

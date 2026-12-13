@@ -14,19 +14,27 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+// msg создаёт обновление с текстовым сообщением для тестов метрик.
 func msg(text string) telego.Update {
 	return telego.Update{Message: &telego.Message{Text: text}}
 }
 
+// cb создаёт обновление с callback-данными для тестов метрик.
 func cb(data string) telego.Update {
 	return telego.Update{CallbackQuery: &telego.CallbackQuery{Data: data}}
 }
 
+// TestUpdateLabels проверяет метки типа обновления и команды для сообщений и callback.
 func TestUpdateLabels(t *testing.T) {
 	tests := []struct {
-		name         string
-		u            telego.Update
-		typ, command string
+		// name задаёт имя тестового случая.
+		name string
+		// u задаёт тестовое обновление Telegram.
+		u telego.Update
+		// typ задаёт ожидаемый тип обновления.
+		typ string
+		// command задаёт ожидаемую команду.
+		command string
 	}{
 		{"start", msg("/start"), "message", "start"},
 		{"start with bot and args", msg("/start@bot x"), "message", "start"},
@@ -51,6 +59,7 @@ func TestUpdateLabels(t *testing.T) {
 	}
 }
 
+// TestMetricsMiddleware проверяет учёт обновления Telegram и ошибки обработчика в метриках.
 func TestMetricsMiddleware(t *testing.T) {
 	bot, err := telego.NewBot("1234567890:aaaabbbbaaaabbbbaaaabbbbaaaabbbbccc")
 	require.NoError(t, err)

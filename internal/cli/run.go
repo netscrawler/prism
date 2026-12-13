@@ -14,6 +14,7 @@ import (
 	"go.uber.org/fx/fxevent"
 )
 
+// Run загружает конфигурацию и запускает основной сервис.
 func Run(version, commit, buildTime string, args []string) error {
 	fs := flag.NewFlagSet("run", flag.ContinueOnError)
 	cfgPath := fs.String("config", "", "Путь до конфига")
@@ -57,25 +58,13 @@ func Run(version, commit, buildTime string, args []string) error {
 		}),
 	)
 	if err := fxApp.Err(); err != nil {
-		// Known gap: if construction failed partway through (some providers'
-		// OnStop hooks already registered, e.g. a DB connection), those
-		// resources are not cleaned up here. Calling fxApp.Stop() would not
-		// help either — fx's internal lifecycle only runs OnStop hooks whose
-		// OnStart phase (or the reverse-order walk gated by having reached
-		// the "started"/"starting" state) actually ran, and that only
-		// happens via App.Start()/App.Run(), which we never reach on this
-		// path (verified against go.uber.org/fx v1.24.0's
-		// internal/lifecycle.Lifecycle.Stop: it no-ops unless the lifecycle
-		// state is started/incompleteStart/starting, and numStarted is 0
-		// here since Start() was never called). Low practical impact: the
-		// process exits immediately after this return.
+		// Приложение не дошло до старта, поэтому [fx.App.Stop] не запустил бы
+		// зарегистрированные хуки остановки.
 		return fmt.Errorf("create app: %w", err)
 	}
 
-	// fx.App.Run() installs OS signal handlers and blocks until shutdown.
-	// On a start-hook failure it logs via the fxevent logger and calls
-	// os.Exit(1) directly, bypassing this function's normal error-return
-	// path — this is fx's standard Run() behavior, not a bug.
+	// [fx.App.Run] ждёт сигнала завершения; при ошибке стартового хука
+	// библиотека завершает процесс, не возвращая ошибку из этой функции.
 	fxApp.Run()
 
 	return nil

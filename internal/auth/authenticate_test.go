@@ -5,7 +5,7 @@ import (
 	"testing"
 )
 
-// TestEffectivePermissions — проверяет сценарий effective permissions.
+// TestEffectivePermissions проверяет вычисление итоговых разрешений роли и учётной записи.
 func TestEffectivePermissions(t *testing.T) {
 	if got := EffectivePermissions(
 		RoleAdmin,

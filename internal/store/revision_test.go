@@ -11,11 +11,15 @@ import (
 	"github.com/pashagolub/pgxmock/v4"
 )
 
+// Запросы ниже задают имена операций для тестов обновления версии.
 const (
+	// updItems содержит SQL-запрос тестового обновления версии.
 	updItems = "UPDATE items"
+	// selItems содержит SQL-запрос чтения версии в тесте.
 	selItems = "SELECT revision FROM items"
 )
 
+// runRevision выполняет тестовое обновление версии записи и возвращает результат.
 func runRevision(
 	t *testing.T,
 	setup func(pgxmock.PgxPoolIface),
@@ -61,6 +65,7 @@ func runRevision(
 	return pool, rev, uerr
 }
 
+// TestUpdateRevision_Success проверяет возврат новой версии после успешного обновления.
 func TestUpdateRevision_Success(t *testing.T) {
 	pool, rev, err := runRevision(t, func(p pgxmock.PgxPoolIface) {
 		p.ExpectQuery(updItems).WithArgs(1, int64(7)).
@@ -76,6 +81,7 @@ func TestUpdateRevision_Success(t *testing.T) {
 	}
 }
 
+// TestUpdateRevision_Conflict проверяет ошибку конфликта с текущей версией записи.
 func TestUpdateRevision_Conflict(t *testing.T) {
 	pool, _, err := runRevision(t, func(p pgxmock.PgxPoolIface) {
 		p.ExpectQuery(updItems).
@@ -97,6 +103,7 @@ func TestUpdateRevision_Conflict(t *testing.T) {
 	}
 }
 
+// TestUpdateRevision_NotFound проверяет ошибку отсутствия записи при обновлении версии.
 func TestUpdateRevision_NotFound(t *testing.T) {
 	pool, _, err := runRevision(t, func(p pgxmock.PgxPoolIface) {
 		p.ExpectQuery(updItems).
@@ -116,6 +123,7 @@ func TestUpdateRevision_NotFound(t *testing.T) {
 	}
 }
 
+// TestUpdateRevision_OtherErrorSkipsCurrent проверяет, что ошибка обновления не запускает чтение текущей версии.
 func TestUpdateRevision_OtherErrorSkipsCurrent(t *testing.T) {
 	boom := errors.New("boom")
 

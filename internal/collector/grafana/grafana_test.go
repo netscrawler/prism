@@ -15,7 +15,9 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+// Тестовые ответы задают набор правил Grafana с разными состояниями оповещений.
 const (
+	// rulesBody — пример ответа Grafana с группами правил и активными оповещениями.
 	rulesBody = `{"status":"success","data":{"groups":[
 {"name":"g1","file":"folderA","rules":[
  {"name":"HighCPU","state":"firing","health":"ok","lastEvaluation":"2026-10-23T10:00:00Z","labels":{"team":"ops"},
@@ -29,6 +31,7 @@ const (
   "alerts":[{"labels":{"host":"c"},"annotations":{},"state":"Pending","activeAt":"0001-01-01T00:00:00Z","value":"v3"}]}]}]}}`
 )
 
+// newTestCollector создаёт сборщик Grafana с тестовым HTTP-сервером.
 func newTestCollector(
 	t *testing.T,
 	h http.HandlerFunc,
@@ -52,6 +55,7 @@ func newTestCollector(
 	return c, &calls
 }
 
+// rulesHandler возвращает тестовый JSON со сгруппированными правилами.
 func rulesHandler(
 	w http.ResponseWriter,
 	_ *http.Request,
@@ -59,6 +63,7 @@ func rulesHandler(
 	_, _ = w.Write([]byte(rulesBody))
 }
 
+// TestPathAndBearer проверяет путь запроса и Bearer-токен.
 func TestPathAndBearer(t *testing.T) {
 	c, _ := newTestCollector(t, func(w http.ResponseWriter, r *http.Request) {
 		assert.Equal(t, "/api/prometheus/grafana/api/v1/rules", r.URL.Path)
@@ -71,6 +76,7 @@ func TestPathAndBearer(t *testing.T) {
 	require.NoError(t, err)
 }
 
+// TestRules проверяет преобразование правил Grafana в строки отчёта.
 func TestRules(t *testing.T) {
 	c, _ := newTestCollector(t, rulesHandler)
 
@@ -91,6 +97,7 @@ func TestRules(t *testing.T) {
 	require.Nil(t, rows[1]["last_evaluation"])
 }
 
+// TestActive проверяет выбор активных оповещений.
 func TestActive(t *testing.T) {
 	c, _ := newTestCollector(t, rulesHandler)
 
@@ -112,6 +119,7 @@ func TestActive(t *testing.T) {
 	require.Nil(t, rows[2]["active_at"])
 }
 
+// TestFilters проверяет фильтрацию правил по папке, группе и состоянию.
 func TestFilters(t *testing.T) {
 	c, _ := newTestCollector(t, rulesHandler)
 	ctx := context.Background()
@@ -141,6 +149,7 @@ func TestFilters(t *testing.T) {
 	require.Len(t, rows, 1)
 }
 
+// TestValidationBeforeRequest проверяет отклонение неверных параметров до HTTP-запроса.
 func TestValidationBeforeRequest(t *testing.T) {
 	c, calls := newTestCollector(t, rulesHandler)
 	ctx := context.Background()
@@ -157,6 +166,7 @@ func TestValidationBeforeRequest(t *testing.T) {
 	require.Zero(t, calls.Load())
 }
 
+// TestHistory проверяет преобразование истории оповещений.
 func TestHistory(t *testing.T) {
 	c, _ := newTestCollector(t, func(w http.ResponseWriter, r *http.Request) {
 		assert.Equal(t, "/api/annotations", r.URL.Path)
@@ -208,6 +218,7 @@ func TestHistory(t *testing.T) {
 	require.Len(t, rows, 1)
 }
 
+// TestHistoryBadParams проверяет неверные границы и ограничения истории.
 func TestHistoryBadParams(t *testing.T) {
 	c, calls := newTestCollector(t, rulesHandler)
 
@@ -230,6 +241,7 @@ func TestHistoryBadParams(t *testing.T) {
 	require.Zero(t, calls.Load())
 }
 
+// TestHTTPError проверяет обработку неуспешного HTTP-ответа.
 func TestHTTPError(t *testing.T) {
 	c, _ := newTestCollector(t, func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusForbidden)
@@ -245,6 +257,7 @@ func TestHTTPError(t *testing.T) {
 	}
 }
 
+// TestStatusError проверяет ошибку, возвращённую Grafana API.
 func TestStatusError(t *testing.T) {
 	c, _ := newTestCollector(t, func(w http.ResponseWriter, _ *http.Request) {
 		_, _ = w.Write(
@@ -263,6 +276,7 @@ func TestStatusError(t *testing.T) {
 	require.ErrorContains(t, err, "not a rules API")
 }
 
+// TestErrorsKeepCodeAndBody проверяет сохранение кода и тела ответа в тексте ошибки.
 func TestErrorsKeepCodeAndBody(t *testing.T) {
 	c, _ := newTestCollector(t, func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusBadGateway)
@@ -286,6 +300,7 @@ func TestErrorsKeepCodeAndBody(t *testing.T) {
 	require.ErrorContains(t, err, "<html>oops</html>")
 }
 
+// TestUnknownGrafana проверяет отказ для неизвестного сервера Grafana.
 func TestUnknownGrafana(t *testing.T) {
 	c, _ := newTestCollector(t, rulesHandler)
 

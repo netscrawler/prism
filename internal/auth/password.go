@@ -13,7 +13,7 @@ import (
 	"golang.org/x/crypto/argon2"
 )
 
-// Константы задают значения и ограничения для password.
+// Константы ниже задают хеширование и проверку локальных паролей.
 const (
 	// argonMemory — объём памяти Argon2id в КиБ.
 	argonMemory = 64 * 1024 // KiB

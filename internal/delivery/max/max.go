@@ -16,20 +16,28 @@ import (
 	"golang.org/x/time/rate"
 )
 
+// ErrMaxAdaptorInactive сообщает, что отправка через Max отключена.
 var ErrMaxAdaptorInactive = errors.New("max adaptor inactive from config")
 
+// Adaptor отправляет сообщения и управляет ими через API Max.
 type Adaptor struct {
+	// api обращается к API мессенджера Max.
 	api *maxcli.Api
 
+	// rl ограничивает частоту запросов к API.
 	rl *rate.Limiter
 
+	// delays задаёт паузы между повторными попытками.
 	delays retry.Delays
 
+	// active указывает, включён ли канал доставки.
 	active bool
 
+	// log записывает события и ошибки доставки.
 	log *slog.Logger
 }
 
+// New создаёт адаптер Max с лимитером и повторами запросов.
 func New(
 	api *maxcli.Api,
 	delays retry.Delays,
@@ -53,6 +61,7 @@ func New(
 	return adp
 }
 
+// SendText отправляет текстовое сообщение получателю.
 func (ca *Adaptor) SendText(
 	ctx context.Context,
 	chat models.MaxChat,
@@ -84,6 +93,7 @@ func (ca *Adaptor) SendText(
 	return replMsg, nil
 }
 
+// SendMedia отправляет изображения получателю.
 func (ca *Adaptor) SendMedia(
 	ctx context.Context,
 	chat models.MaxChat,
@@ -92,6 +102,7 @@ func (ca *Adaptor) SendMedia(
 	return ca.sendUploads(ctx, chat, maxModel.UploadImage, imgs)
 }
 
+// SendDocument отправляет документы получателю.
 func (ca *Adaptor) SendDocument(
 	ctx context.Context,
 	chat models.MaxChat,
@@ -100,6 +111,7 @@ func (ca *Adaptor) SendDocument(
 	return ca.sendUploads(ctx, chat, maxModel.UploadFile, doc)
 }
 
+// sendUploads загружает вложения по одному, возвращая отправленное сообщение и объединённые ошибки.
 func (ca *Adaptor) sendUploads(
 	ctx context.Context,
 	chat models.MaxChat,
@@ -159,6 +171,7 @@ func (ca *Adaptor) sendUploads(
 	return models.NewMsgFromMax(repl.Message), uploadErr
 }
 
+// DeleteMsg удаляет ранее отправленное сообщение.
 func (ca *Adaptor) DeleteMsg(
 	ctx context.Context,
 	message models.SentMessage,
@@ -231,6 +244,7 @@ func (ca *Adaptor) upload(
 	return token, err
 }
 
+// deRef возвращает значение указателя либо значение по умолчанию для nil.
 func deRef[T any](t *T) T {
 	var tt T
 

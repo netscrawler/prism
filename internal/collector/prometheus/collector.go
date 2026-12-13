@@ -15,12 +15,17 @@ import (
 	"support_bot/internal/pkg/retry"
 )
 
+// Collector выполняет запросы к именованным источникам Prometheus.
 type Collector struct {
+	// sources — настройки подключений по имени источника.
 	sources map[string]source
-	client  *http.Client
-	log     *slog.Logger
+	// client — HTTP-клиент для запросов с повтором временных ошибок.
+	client *http.Client
+	// log — журнал предупреждений API.
+	log *slog.Logger
 }
 
+// New создаёт сборщик для прямых источников Prometheus и источников через Grafana.
 func New(
 	cfgs map[string]Config,
 	grafanas map[string]GrafanaConfig,
@@ -40,23 +45,36 @@ func New(
 	}, nil
 }
 
+// apiResponse содержит статус, данные и предупреждения ответа Prometheus API.
 type apiResponse struct {
-	Status    string `json:"status"`
+	// Status — итог обработки запроса.
+	Status string `json:"status"`
+	// ErrorType — тип ошибки API.
 	ErrorType string `json:"errorType"`
-	Error     string `json:"error"`
-	Data      struct {
-		ResultType string          `json:"resultType"`
-		Result     json.RawMessage `json:"result"`
+	// Error — текст ошибки API.
+	Error string `json:"error"`
+	// Data — результат успешного запроса.
+	Data struct {
+		// ResultType — вид результата: вектор или временная матрица.
+		ResultType string `json:"resultType"`
+		// Result — значения временных рядов в JSON.
+		Result json.RawMessage `json:"result"`
 	} `json:"data"`
+	// Warnings — предупреждения API.
 	Warnings []string `json:"warnings"`
 }
 
+// sample содержит метки и значения одного временного ряда Prometheus.
 type sample struct {
+	// Metric — метки временного ряда.
 	Metric map[string]string `json:"metric"`
-	Value  []any             `json:"value"`
-	Values [][]any           `json:"values"`
+	// Value — одно значение для мгновенного запроса.
+	Value []any `json:"value"`
+	// Values — значения для запроса интервала.
+	Values [][]any `json:"values"`
 }
 
+// Fetch выполняет PromQL-запрос и преобразует временные ряды в строки отчёта.
 func (c *Collector) Fetch(
 	ctx context.Context,
 	target, query string,
@@ -143,6 +161,7 @@ func (c *Collector) Fetch(
 	return rows, nil
 }
 
+// toRows разворачивает вектор или матрицу Prometheus в строки с метками и значениями.
 func toRows(resultType string, raw json.RawMessage) ([]map[string]any, error) {
 	if resultType != "vector" && resultType != "matrix" {
 		return nil, fmt.Errorf("unsupported result type %q", resultType)
@@ -195,6 +214,7 @@ func toRows(resultType string, raw json.RawMessage) ([]map[string]any, error) {
 	return rows, nil
 }
 
+// formatTS преобразует Unix-время с дробными секундами в строку RFC3339 UTC.
 func formatTS(v any) any {
 	f, ok := v.(float64)
 	if !ok {
@@ -206,6 +226,7 @@ func formatTS(v any) any {
 	return time.Unix(int64(sec), int64(frac*1e9)).UTC().Format(time.RFC3339)
 }
 
+// parseValue превращает конечное числовое значение Prometheus в float64.
 func parseValue(v any) any {
 	s, ok := v.(string)
 	if !ok {

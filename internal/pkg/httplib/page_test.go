@@ -14,15 +14,21 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+// TestParsePage проверяет пределы страниц, поиск и разрешённые фильтры.
 func TestParsePage(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		name    string
-		query   string
+		// name — название проверяемого сценария.
+		name string
+		// query — параметры строки запроса.
+		query string
+		// allowed — разрешённые имена фильтров.
 		allowed []string
-		want    httplib.Page
-		kind    string
+		// want — ожидаемые параметры страницы.
+		want httplib.Page
+		// kind — ожидаемый машинный код ошибки.
+		kind string
 	}{
 		{name: "defaults", query: "", want: httplib.Page{Limit: 50}},
 		{name: "limit min", query: "limit=1", want: httplib.Page{Limit: 1}},
@@ -93,6 +99,7 @@ func TestParsePage(t *testing.T) {
 	}
 }
 
+// TestParsePage_UnknownFilterMessage проверяет текст ошибки для неизвестного фильтра.
 func TestParsePage_UnknownFilterMessage(t *testing.T) {
 	t.Parallel()
 
@@ -103,6 +110,7 @@ func TestParsePage_UnknownFilterMessage(t *testing.T) {
 	assert.Equal(t, `unknown query parameter "x"`, herr.Message)
 }
 
+// TestNewList_NilItemsMarshalEmpty проверяет пустой JSON-массив для nil-списка.
 func TestNewList_NilItemsMarshalEmpty(t *testing.T) {
 	t.Parallel()
 

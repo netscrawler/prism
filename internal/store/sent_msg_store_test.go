@@ -220,10 +220,8 @@ func TestSentMsgStore_RemoveDeletedMessages_ReturnsRowsAffected(t *testing.T) {
 	}
 }
 
-// TestSentMsgStore_MarkEndOfDayMsgDeleted_BeginTxFails переносит два кейса из
-// прежнего internal/orchestrator/result_repo_test.go: если BeginTx не
-// удался, метод должен выполнить запрос напрямую без транзакции, а не
-// упасть с паникой на nil tx.
+// TestSentMsgStore_MarkEndOfDayMsgDeleted_BeginTxFails проверяет прямой
+// запрос без транзакции при ошибке её открытия.
 func TestSentMsgStore_MarkEndOfDayMsgDeleted_BeginTxFails(t *testing.T) {
 	pool, err := pgxmock.NewPool()
 	if err != nil {
@@ -252,8 +250,7 @@ func TestSentMsgStore_MarkEndOfDayMsgDeleted_BeginTxFails(t *testing.T) {
 }
 
 // TestSentMsgStore_MarkEndOfDayMsgDeleted_BeginTxFails_FallbackErrorPropagates
-// проверяет вторую половину того же старого теста: если и запасной запрос
-// без транзакции тоже падает, эта ошибка должна дойти до вызывающего кода.
+// проверяет передачу ошибки запасного запроса без транзакции вызывающему коду.
 func TestSentMsgStore_MarkEndOfDayMsgDeleted_BeginTxFails_FallbackErrorPropagates(
 	t *testing.T,
 ) {

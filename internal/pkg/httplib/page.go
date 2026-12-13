@@ -8,10 +8,14 @@ import (
 	"unicode/utf8"
 )
 
+// Ограничения страниц задают значения по умолчанию и верхние границы запроса.
 const (
+	// defaultLimit — число элементов страницы по умолчанию.
 	defaultLimit = 50
-	maxLimit     = 200
-	maxQueryLen  = 200
+	// maxLimit — максимальное число элементов страницы.
+	maxLimit = 200
+	// maxQueryLen — максимальная длина поисковой строки в символах.
+	maxQueryLen = 200
 )
 
 // ownParams maps ParsePage's own parameters to their error kind.
@@ -23,13 +27,19 @@ var ownParams = map[string]string{
 
 // Page holds validated pagination and free-text search parameters.
 type Page struct {
-	Limit, Offset int
-	Q             string
+	// Limit — максимальное число элементов страницы.
+	Limit int
+	// Offset — число пропускаемых элементов.
+	Offset int
+	// Q — строка текстового поиска.
+	Q string
 }
 
 // List is the standard paginated list response.
 type List[T any] struct {
+	// Items — элементы текущей страницы.
 	Items []T `json:"items"`
+	// Total — общее число элементов списка.
 	Total int `json:"total"`
 }
 
@@ -99,6 +109,7 @@ func ParsePage(r *http.Request, allowedFilters ...string) (Page, *HTTPError) {
 	return p, nil
 }
 
+// invalidPagination создаёт ошибку неверных параметров страницы.
 func invalidPagination(msg string) *HTTPError {
 	return NewHTTPError(http.StatusBadRequest, "invalid_pagination", msg)
 }

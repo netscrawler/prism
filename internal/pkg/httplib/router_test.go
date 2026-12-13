@@ -7,6 +7,7 @@ import (
 	"testing"
 )
 
+// markerMiddleware добавляет тестовый маркер прохождения middleware.
 func markerMiddleware(name string, order *[]string) Middleware {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -17,6 +18,7 @@ func markerMiddleware(name string, order *[]string) Middleware {
 	}
 }
 
+// TestRouter_Get_ServesRegisteredRoute проверяет обработку зарегистрированного GET-маршрута.
 func TestRouter_Get_ServesRegisteredRoute(t *testing.T) {
 	r := NewRouter()
 	r.Get("/ping", func(w http.ResponseWriter, _ *http.Request) {
@@ -37,6 +39,7 @@ func TestRouter_Get_ServesRegisteredRoute(t *testing.T) {
 	}
 }
 
+// TestRouter_Use_RunsMiddlewareInRegistrationOrder проверяет порядок выполнения middleware.
 func TestRouter_Use_RunsMiddlewareInRegistrationOrder(t *testing.T) {
 	var order []string
 
@@ -62,6 +65,7 @@ func TestRouter_Use_RunsMiddlewareInRegistrationOrder(t *testing.T) {
 	}
 }
 
+// TestRouter_Group_InheritsPrefixAndParentMiddleware проверяет наследование префикса и middleware группой.
 func TestRouter_Group_InheritsPrefixAndParentMiddleware(t *testing.T) {
 	var order []string
 
@@ -115,6 +119,7 @@ func TestRouter_Group_InheritsPrefixAndParentMiddleware(t *testing.T) {
 	}
 }
 
+// TestChain_WrapsOuterToInner проверяет порядок вложения цепочки middleware.
 func TestChain_WrapsOuterToInner(t *testing.T) {
 	var order []string
 
@@ -143,6 +148,7 @@ func TestChain_WrapsOuterToInner(t *testing.T) {
 	}
 }
 
+// TestRouter_Routes_IncludesNestedGroups проверяет учёт маршрутов вложенных групп.
 func TestRouter_Routes_IncludesNestedGroups(t *testing.T) {
 	r := NewRouter()
 	r.Group("/api", func(r *Router) {

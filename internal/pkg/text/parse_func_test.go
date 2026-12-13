@@ -12,6 +12,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+// TestExecuteTemplate проверяет шаблонные функции дат и преобразование значений.
 func TestExecuteTemplate(t *testing.T) {
 	t.Parallel()
 

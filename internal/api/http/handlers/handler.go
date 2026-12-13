@@ -9,6 +9,7 @@ import (
 
 // ReportProvider определяет получение сформированного отчёта.
 type ReportProvider interface {
+	// GenerateReport формирует отчёт по идентификатору и возвращает его содержимое.
 	GenerateReport(ctx context.Context, reportID string) (models.Data, error)
 }
 

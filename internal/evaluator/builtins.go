@@ -16,10 +16,12 @@ import (
 	"github.com/google/uuid"
 )
 
+// now возвращает текущее время для CEL.
 func now(_ ...ref.Val) ref.Val {
 	return types.Timestamp{Time: time.Now()}
 }
 
+// today возвращает начало текущего дня в локальном часовом поясе для CEL.
 func today(_ ...ref.Val) ref.Val {
 	n := time.Now()
 	t := time.Date(
@@ -33,18 +35,21 @@ func today(_ ...ref.Val) ref.Val {
 	return types.Timestamp{Time: t}
 }
 
+// yesterday возвращает текущее время предыдущего календарного дня для CEL.
 func yesterday(_ ...ref.Val) ref.Val {
 	return types.Timestamp{
 		Time: time.Now().AddDate(0, 0, -1),
 	}
 }
 
+// tomorrow возвращает текущее время следующего календарного дня для CEL.
 func tomorrow(_ ...ref.Val) ref.Val {
 	return types.Timestamp{
 		Time: time.Now().AddDate(0, 0, 1),
 	}
 }
 
+// addDays сдвигает время CEL на заданное число календарных дней.
 func addDays(args ...ref.Val) ref.Val {
 	t := args[0].(types.Timestamp)
 	days := int(args[1].(types.Int))
@@ -54,6 +59,7 @@ func addDays(args ...ref.Val) ref.Val {
 	}
 }
 
+// addMonths сдвигает время CEL на заданное число календарных месяцев.
 func addMonths(args ...ref.Val) ref.Val {
 	t := args[0].(types.Timestamp)
 	months := int(args[1].(types.Int))
@@ -63,6 +69,7 @@ func addMonths(args ...ref.Val) ref.Val {
 	}
 }
 
+// addYears сдвигает время CEL на заданное число календарных лет.
 func addYears(args ...ref.Val) ref.Val {
 	t := args[0].(types.Timestamp)
 	years := int(args[1].(types.Int))
@@ -72,6 +79,7 @@ func addYears(args ...ref.Val) ref.Val {
 	}
 }
 
+// addDuration прибавляет длительность из строки к времени CEL и сообщает об ошибке разбора.
 func addDuration(args ...ref.Val) ref.Val {
 	t := args[0].(types.Timestamp)
 
@@ -85,6 +93,7 @@ func addDuration(args ...ref.Val) ref.Val {
 	}
 }
 
+// formatDate форматирует время CEL по переданному шаблону Go.
 func formatDate(args ...ref.Val) ref.Val {
 	t := args[0].(types.Timestamp)
 	layout := string(args[1].(types.String))
@@ -92,24 +101,29 @@ func formatDate(args ...ref.Val) ref.Val {
 	return types.String(t.Format(layout))
 }
 
+// unix возвращает время CEL в секундах Unix.
 func unix(args ...ref.Val) ref.Val {
 	return types.Int(args[0].(types.Timestamp).Unix())
 }
 
+// unixMilli возвращает время CEL в миллисекундах Unix.
 func unixMilli(args ...ref.Val) ref.Val {
 	return types.Int(args[0].(types.Timestamp).UnixMilli())
 }
 
+// uuidFunc создаёт строку с новым UUID для CEL.
 func uuidFunc(_ ...ref.Val) ref.Val {
 	return types.String(uuid.NewString())
 }
 
+// envFunc читает переменную окружения по имени для CEL.
 func envFunc(args ...ref.Val) ref.Val {
 	name := string(args[0].(types.String))
 
 	return types.String(os.Getenv(name))
 }
 
+// sha256Func возвращает шестнадцатеричный SHA-256 хеш строки для CEL.
 func sha256Func(args ...ref.Val) ref.Val {
 	s := string(args[0].(types.String))
 	sum := sha256.Sum256([]byte(s))
@@ -117,6 +131,7 @@ func sha256Func(args ...ref.Val) ref.Val {
 	return types.String(hex.EncodeToString(sum[:]))
 }
 
+// md5Func возвращает шестнадцатеричный MD5 хеш строки для CEL.
 func md5Func(args ...ref.Val) ref.Val {
 	s := string(args[0].(types.String))
 	//nolint:gosec // md5 is a user-facing CEL hash function, not a security control
@@ -125,18 +140,21 @@ func md5Func(args ...ref.Val) ref.Val {
 	return types.String(hex.EncodeToString(sum[:]))
 }
 
+// base64Func кодирует строку в стандартный Base64 для CEL.
 func base64Func(args ...ref.Val) ref.Val {
 	s := string(args[0].(types.String))
 
 	return types.String(base64.StdEncoding.EncodeToString([]byte(s)))
 }
 
+// urlEncode экранирует строку как параметр URL для CEL.
 func urlEncode(args ...ref.Val) ref.Val {
 	s := string(args[0].(types.String))
 
 	return types.String(url.QueryEscape(s))
 }
 
+// Builtins регистрирует доступные пользователю функции CEL для времени, кодирования и хеширования.
 func Builtins() []cel.EnvOption {
 	return []cel.EnvOption{
 		cel.Function(

@@ -17,7 +17,7 @@ import (
 	"github.com/pashagolub/pgxmock/v4"
 )
 
-// Константы задают значения для тестов HTTP-обработчиков.
+// Значения ниже задают маршруты и учётные данные для проверки обязательной смены пароля.
 const (
 	// gateTok содержит тестовый токен сессии для проверки смены пароля.
 	gateTok = "gate-tok"
@@ -92,6 +92,7 @@ func TestServer_PasswordChangeRequired(t *testing.T) {
 	rec := call("/api/v1/auth/sessions")
 
 	var blocked struct {
+		// Error — сведения об ошибке HTTP-ответа.
 		Error string `json:"error"`
 	}
 
@@ -109,6 +110,7 @@ func TestServer_PasswordChangeRequired(t *testing.T) {
 	rec = call("/api/v1/auth/me")
 
 	var me struct {
+		// MustChangePassword — требуется ли пользователю сменить пароль.
 		MustChangePassword bool `json:"must_change_password"`
 		// TelegramLinked — фактический признак привязки Telegram.
 		TelegramLinked bool `json:"telegram_linked"`

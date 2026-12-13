@@ -10,6 +10,7 @@ import (
 	"github.com/mymmrac/telego"
 )
 
+// TestFormatRun проверяет форматирование статуса, причины, ошибки и времени запуска.
 func TestFormatRun(t *testing.T) {
 	t0 := time.Date(2026, 1, 2, 15, 4, 0, 0, time.Local)
 	run := func(st models.RunStatus, reason, errText string) models.Run {
@@ -24,8 +25,11 @@ func TestFormatRun(t *testing.T) {
 	}
 
 	tests := []struct {
+		// name задаёт имя тестового случая.
 		name string
-		in   models.Run
+		// in задаёт входной запуск отчёта.
+		in models.Run
+		// want задаёт ожидаемый результат.
 		want string
 	}{
 		{
@@ -60,6 +64,7 @@ func TestFormatRun(t *testing.T) {
 	}
 }
 
+// TestFormatRuns_Empty проверяет текст пустой истории запусков и экранирование имени отчёта.
 func TestFormatRuns_Empty(t *testing.T) {
 	got := formatRuns("a<b", nil, nil)
 	if !strings.Contains(got, "a&lt;b") ||
@@ -68,10 +73,14 @@ func TestFormatRuns_Empty(t *testing.T) {
 	}
 }
 
+// TestGetReportInfoFromQueryPeriod проверяет разбор кода периода из callback-данных отчёта.
 func TestGetReportInfoFromQueryPeriod(t *testing.T) {
 	tests := []struct {
-		data    string
-		code    string
+		// data задаёт callback-данные теста.
+		data string
+		// code задаёт код периода в тесте.
+		code string
+		// wantErr задаёт ожидаемую ошибку.
 		wantErr bool
 	}{
 		{"report_get;1;rep;2", "", false},
@@ -88,6 +97,7 @@ func TestGetReportInfoFromQueryPeriod(t *testing.T) {
 	}
 }
 
+// TestPeriodStep проверяет выбор периода или клавиатуры для разового запуска отчёта.
 func TestPeriodStep(t *testing.T) {
 	rep := reportInfoFromQuery{
 		Callback:   "report_get",

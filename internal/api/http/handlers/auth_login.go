@@ -17,19 +17,19 @@ import (
 // AuthHandler обслуживает маршруты /api/v1/auth.
 type AuthHandler struct {
 	// login хранит значение login.
-	login        *auth.Login
+	login *auth.Login
 	// sessions сервис серверных сессий.
-	sessions     *auth.Sessions
+	sessions *auth.Sessions
 	// trusted хранит значение trusted.
-	trusted      []netip.Prefix
+	trusted []netip.Prefix
 	// origin разрешённый источник запросов.
-	origin       string
+	origin string
 	// cookieSecure хранит значение cookie secure.
 	cookieSecure bool
 	// maxBody максимальный размер тела запроса в байтах.
-	maxBody      int64
+	maxBody int64
 	// log журнал событий обработчика.
-	log          *slog.Logger
+	log *slog.Logger
 }
 
 // NewAuthHandler создаёт обработчик авторизации с зависимостями.

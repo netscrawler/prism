@@ -9,7 +9,7 @@ import (
 	"testing"
 )
 
-// TestMW_RecoverMiddleware_ReturnsInternalServerErrorAndDoesNotLogHeaders проверяет сценарий mw recover middleware returns internal server error and does not log headers.
+// TestMW_RecoverMiddleware_ReturnsInternalServerErrorAndDoesNotLogHeaders проверяет ответ 500 и отсутствие заголовков в журнале после паники.
 func TestMW_RecoverMiddleware_ReturnsInternalServerErrorAndDoesNotLogHeaders(
 	t *testing.T,
 ) {

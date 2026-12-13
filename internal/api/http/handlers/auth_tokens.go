@@ -13,9 +13,9 @@ import (
 // Константы задают ограничения и имена, используемые HTTP-обработчиками.
 const (
 	// maxTokenName ограничивает длину имени API-токена.
-	maxTokenName    = 100
+	maxTokenName = 100
 	// maxTokenTTL ограничивает срок действия API-токена в днях.
-	maxTokenTTL     = 365
+	maxTokenTTL = 365
 	// defaultTokenTTL задаёт срок действия API-токена по умолчанию в днях.
 	defaultTokenTTL = 90
 )

@@ -10,14 +10,21 @@ import (
 	"support_bot/internal/models"
 )
 
+// fakeLinks сохраняет вызовы хранилища публичных ссылок для тестов.
 type fakeLinks struct {
-	ttl     time.Duration
-	report  string
-	links   []models.PublicLink
+	// ttl запоминает срок действия созданной ссылки.
+	ttl time.Duration
+	// report запоминает имя отчёта, для которого создана ссылка.
+	report string
+	// links задаёт ссылки, возвращаемые заглушкой.
+	links []models.PublicLink
+	// revoked задаёт результат отзыва ссылки.
 	revoked bool
-	err     error
+	// err задаёт ошибку операции заглушки.
+	err error
 }
 
+// CreatePublicLink сохраняет параметры создания ссылки в тестовой заглушке.
 func (f *fakeLinks) CreatePublicLink(
 	_ context.Context,
 	r string,
@@ -28,6 +35,7 @@ func (f *fakeLinks) CreatePublicLink(
 	return "uuid-1", f.err
 }
 
+// ListPublicLinks возвращает ссылки из тестовой заглушки.
 func (f *fakeLinks) ListPublicLinks(
 	context.Context,
 	string,
@@ -35,14 +43,17 @@ func (f *fakeLinks) ListPublicLinks(
 	return f.links, f.err
 }
 
+// ExpirePublicLink сохраняет отзыв ссылки в тестовой заглушке.
 func (f *fakeLinks) ExpirePublicLink(context.Context, string) (bool, error) {
 	return f.revoked, f.err
 }
 
+// openFake создаёт тестовое хранилище публичных ссылок.
 func openFake(f *fakeLinks) openLinkStore {
 	return func(context.Context, string) (linkStore, func(), error) { return f, func() {}, nil }
 }
 
+// TestLinkCreate проверяет передачу срока действия и имени отчёта при создании ссылки.
 func TestLinkCreate(t *testing.T) {
 	f := &fakeLinks{}
 
@@ -80,6 +91,7 @@ func TestLinkCreate(t *testing.T) {
 	}
 }
 
+// TestLinkList проверяет вывод списка публичных ссылок.
 func TestLinkList(t *testing.T) {
 	past := time.Now().Add(-time.Hour)
 	f := &fakeLinks{links: []models.PublicLink{
@@ -108,6 +120,7 @@ func TestLinkList(t *testing.T) {
 	}
 }
 
+// TestLinkRevoke проверяет вывод результата отзыва публичной ссылки.
 func TestLinkRevoke(t *testing.T) {
 	var out bytes.Buffer
 

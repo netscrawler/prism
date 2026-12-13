@@ -7,6 +7,7 @@ import (
 	glua "github.com/yuin/gopher-lua"
 )
 
+// TestSandboxReplacesUnexpectedGlobals проверяет удаление из песочницы опасных глобальных функций.
 func TestSandboxReplacesUnexpectedGlobals(t *testing.T) {
 	t.Parallel()
 

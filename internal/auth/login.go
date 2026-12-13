@@ -18,7 +18,7 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
-// Константы задают значения и ограничения для login.
+// Константы ниже задают проверку входа и блокировку учётной записи.
 const (
 	// maxFailedLogins — число ошибок входа до временной блокировки.
 	maxFailedLogins = 5
@@ -90,9 +90,12 @@ func ValidLogin(s string) bool {
 type Login struct {
 	// pool — доступ к базе данных.
 	pool interface {
+		// Begin открывает транзакцию для проверки учётных данных.
 		Begin(context.Context) (pgx.Tx, error)
 	}
-	now       func() time.Time
+	// now задаёт время для проверки блокировки и обновления попыток входа.
+	now func() time.Time
+	// directory выполняет проверку учётных данных через LDAP.
 	directory ldap.Directory
 	// revoker отзывает доступ при потере LDAP-роли.
 	revoker Revoker
@@ -100,6 +103,7 @@ type Login struct {
 
 // NewLogin — создаёт сервис проверки учётных данных.
 func NewLogin(pool interface {
+	// Begin открывает транзакцию для проверки учётных данных.
 	Begin(context.Context) (pgx.Tx, error)
 },
 ) *Login {

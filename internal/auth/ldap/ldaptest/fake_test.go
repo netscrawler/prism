@@ -9,7 +9,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// TestFakeDirectory — проверяет сценарий fake directory.
+// TestFakeDirectory проверяет поиск и проверку пользователя в тестовом LDAP-каталоге.
 func TestFakeDirectory(t *testing.T) {
 	guid := uuid.New()
 	group := ldap.Group{GUID: uuid.New(), DN: "cn=team,dc=example,dc=com"}

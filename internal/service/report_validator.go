@@ -10,12 +10,15 @@ import (
 	"support_bot/internal/models"
 )
 
+// ReportValidation проверяет обязательные поля и совместимость настроек отчёта.
 type ReportValidation struct{}
 
+// NewReportValidation создаёт валидатор отчётов.
 func NewReportValidation() *ReportValidation {
 	return &ReportValidation{}
 }
 
+// Validate проверяет имя, запросы, получателей, экспорт и расписания отчёта.
 func (r *ReportValidation) Validate(
 	ctx context.Context,
 	report models.Report,
@@ -183,6 +186,7 @@ func (r *ReportValidation) validateRecipient(
 	}
 }
 
+// validateRecipientRemotePath требует непустой удалённый путь для получателя SMB.
 func (r *ReportValidation) validateRecipientRemotePath(
 	_ context.Context,
 	remotePath *string,
@@ -194,6 +198,7 @@ func (r *ReportValidation) validateRecipientRemotePath(
 	return nil
 }
 
+// validateRecipientChat проверяет наличие чата и соответствие его типа каналу доставки.
 func (r *ReportValidation) validateRecipientChat(
 	_ context.Context,
 	ch *models.Chat,
@@ -214,6 +219,7 @@ func (r *ReportValidation) validateRecipientChat(
 	return nil
 }
 
+// validateRecipientEmailTemplate требует настройки письма и хотя бы один адрес получателя.
 func (r *ReportValidation) validateRecipientEmailTemplate(
 	_ context.Context,
 	tmpl *models.EmailTemplate,
@@ -229,9 +235,8 @@ func (r *ReportValidation) validateRecipientEmailTemplate(
 	return nil
 }
 
-// validateExport checks fields that internal/exporter.Export dereferences
-// unconditionally per format, so a bad report fails validation instead of
-// panicking at export time.
+// validateExport проверяет обязательные поля выбранного формата до запуска
+// экспорта, чтобы неверный отчёт возвращал ошибку вместо паники.
 func (r *ReportValidation) validateExport(
 	ctx context.Context,
 	export models.Export,
@@ -264,6 +269,7 @@ func (r *ReportValidation) validateExport(
 	}
 }
 
+// validateExportTemplate требует непустой шаблон для текстового, HTML или PDF-экспорта.
 func (r *ReportValidation) validateExportTemplate(
 	_ context.Context,
 	tmpl *models.Template,

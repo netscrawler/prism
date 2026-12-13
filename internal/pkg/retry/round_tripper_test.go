@@ -12,11 +12,15 @@ import (
 	"github.com/prometheus/client_golang/prometheus/testutil"
 )
 
+// fakeRT имитирует HTTP-транспорт для проверки повторов и отмены.
 type fakeRT struct {
-	err    error
+	// err — ошибка одной попытки запроса.
+	err error
+	// cancel отменяет контекст тестового запроса.
 	cancel context.CancelFunc
 }
 
+// RoundTrip возвращает заданную ошибку или успешный HTTP-ответ.
 func (f fakeRT) RoundTrip(*http.Request) (*http.Response, error) {
 	if f.cancel != nil {
 		go func() {
@@ -32,7 +36,9 @@ func (f fakeRT) RoundTrip(*http.Request) (*http.Response, error) {
 	return &http.Response{StatusCode: http.StatusOK}, nil
 }
 
+// TestRoundTripper_Metrics проверяет метрики повторов и ошибок HTTP-транспорта.
 func TestRoundTripper_Metrics(t *testing.T) {
+	// host — имя тестового HTTP-источника для метрик.
 	const host = "src.test"
 
 	retries := metrics.SourceHTTPRetries.WithLabelValues(host)

@@ -15,14 +15,20 @@ import (
 	"golang.org/x/time/rate"
 )
 
+// ChatAdaptor отправляет и удаляет сообщения через Telegram Bot API.
 type ChatAdaptor struct {
+	// bot обращается к Telegram Bot API.
 	bot *telego.Bot
+	// log записывает события и ошибки доставки.
 	log *slog.Logger
-	rl  *rate.Limiter
+	// rl ограничивает частоту запросов к API.
+	rl *rate.Limiter
 
+	// delays задаёт паузы между повторными попытками.
 	delays retry.Delays
 }
 
+// NewChatAdaptor создаёт адаптер Telegram с лимитером и повторными попытками.
 func NewChatAdaptor(
 	bot *telego.Bot,
 	delays retry.Delays,
@@ -51,6 +57,7 @@ func reader(d models.Data) func() models.Data {
 	}
 }
 
+// SendText отправляет текстовое сообщение получателю.
 func (ca *ChatAdaptor) SendText(
 	ctx context.Context,
 	chat models.TgChat,
@@ -87,6 +94,7 @@ func (ca *ChatAdaptor) SendText(
 	return models.NewFromTelego(tgMsg), nil
 }
 
+// SendRichText отправляет форматированный текст в Telegram.
 func (ca *ChatAdaptor) SendRichText(
 	ctx context.Context,
 	chat models.TgChat,
@@ -125,6 +133,7 @@ func (ca *ChatAdaptor) SendRichText(
 	return models.NewFromTelego(tgMsg), nil
 }
 
+// SendMedia отправляет изображения получателю.
 func (ca *ChatAdaptor) SendMedia(
 	ctx context.Context,
 	chat models.TgChat,
@@ -180,6 +189,7 @@ func (ca *ChatAdaptor) SendMedia(
 	return models.NewFromTelegoMany(tgMsg), nil
 }
 
+// SendDocument отправляет документы получателю.
 func (ca *ChatAdaptor) SendDocument(
 	ctx context.Context,
 	chat models.TgChat,
@@ -243,6 +253,7 @@ func (ca *ChatAdaptor) SendDocument(
 	return retMsg, retErr
 }
 
+// DeleteMsg удаляет ранее отправленное сообщение.
 func (ca *ChatAdaptor) DeleteMsg(
 	ctx context.Context,
 	message models.SentMessage,

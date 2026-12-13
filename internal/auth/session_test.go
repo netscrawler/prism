@@ -13,7 +13,7 @@ import (
 	"github.com/pashagolub/pgxmock/v4"
 )
 
-// Константы задают тестовые значения и шаблоны запросов для session.
+// Константы ниже задают SQL-операции создания и удаления сессий в тестах.
 const (
 	// lockSQL — фрагмент SQL-запроса, используемый тестовым ожиданием.
 	lockSQL = "from accounts where id"
@@ -31,7 +31,7 @@ const (
 	sessionAcc = "ivanov"
 )
 
-// newSessions — создаёт new sessions для тестов.
+// newSessions создаёт хранилище сессий с заглушкой PostgreSQL и фиксированным временем.
 func newSessions(t *testing.T) (*Sessions, pgxmock.PgxPoolIface) {
 	t.Helper()
 
@@ -49,7 +49,7 @@ func newSessions(t *testing.T) (*Sessions, pgxmock.PgxPoolIface) {
 	return s, pool
 }
 
-// pgID — данные для проверки pg id.
+// pgID преобразует UUID в валидный тип PostgreSQL для тестовых строк.
 func pgID(
 	id uuid.UUID,
 ) pgtype.UUID {
@@ -72,7 +72,7 @@ func expectCredentialPrelude(pool pgxmock.PgxPoolIface, id uuid.UUID) {
 			AddRow(sourceLocal, RoleAdmin, false, false, pgtype.Timestamptz{}))
 }
 
-// expectCount — задаёт ожидаемый count для тестового запроса.
+// expectCount настраивает подсчёт оставшихся сессий после удаления истёкших.
 func expectCount(pool pgxmock.PgxPoolIface, id uuid.UUID, count int64) {
 	pool.ExpectExec(delExpSQL).WithArgs(
 		pgID(id), ts(-IdleTimeout), ts(-AbsoluteTimeout),
@@ -82,16 +82,19 @@ func expectCount(pool pgxmock.PgxPoolIface, id uuid.UUID, count int64) {
 }
 
 // capture запоминает аргументы INSERT sessions.
-type capture struct{ args []any }
+type capture struct {
+	// args — аргументы запросов, полученные тестовым совпадателем.
+	args []any
+}
 
-// Match — данные для проверки match.
+// Match запоминает аргумент SQL-запроса, переданный заглушке.
 func (c *capture) Match(v any) bool {
 	c.args = append(c.args, v)
 
 	return true
 }
 
-// expectInsert — задаёт ожидаемый insert для тестового запроса.
+// expectInsert настраивает ожидание вставки сессии и захват её аргументов.
 func expectInsert(
 	pool pgxmock.PgxPoolIface,
 	id uuid.UUID,
@@ -102,7 +105,7 @@ func expectInsert(
 	).WillReturnResult(pgxmock.NewResult("INSERT", 1))
 }
 
-// TestCreate — проверяет сценарий create.
+// TestCreate проверяет создание пользовательской сессии.
 func TestCreate(t *testing.T) {
 	s, pool := newSessions(t)
 	acc := Account{ID: uuid.New(), Login: sessionAcc}
@@ -143,7 +146,7 @@ func TestCreate(t *testing.T) {
 	}
 }
 
-// TestCreate_PresentedCookie — проверяет сценарий create presented cookie.
+// TestCreate_PresentedCookie проверяет замену предъявленной cookie при создании сессии.
 func TestCreate_PresentedCookie(t *testing.T) {
 	s, pool := newSessions(t)
 	acc := Account{ID: uuid.New(), Login: sessionAcc}
@@ -167,7 +170,7 @@ func TestCreate_PresentedCookie(t *testing.T) {
 	}
 }
 
-// TestCreate_EvictsOldest — проверяет сценарий create evicts oldest.
+// TestCreate_EvictsOldest проверяет удаление старейшей сессии при достижении лимита.
 func TestCreate_EvictsOldest(t *testing.T) {
 	s, pool := newSessions(t)
 	acc := Account{ID: uuid.New(), Login: sessionAcc}
@@ -199,7 +202,7 @@ func TestCreate_EvictsOldest(t *testing.T) {
 	}
 }
 
-// TestCreate_UserAgentTruncated — проверяет сценарий create user agent truncated.
+// TestCreate_UserAgentTruncated проверяет ограничение длины User-Agent в записи сессии.
 func TestCreate_UserAgentTruncated(t *testing.T) {
 	s, pool := newSessions(t)
 	acc := Account{ID: uuid.New(), Login: sessionAcc}

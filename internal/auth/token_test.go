@@ -16,7 +16,7 @@ import (
 	"github.com/pashagolub/pgxmock/v4"
 )
 
-// Константы задают тестовые значения и шаблоны запросов для token.
+// Константы ниже задают SQL-операции API-токенов в тестах.
 const (
 	// getTokSQL — фрагмент SQL-запроса, используемый тестовым ожиданием.
 	getTokSQL = "from api_tokens t join accounts a"
@@ -33,7 +33,7 @@ var tokCols = []string{
 	"must_change_password", "ad_denied", "ad_checked_at", "telegram_linked",
 }
 
-// expectTokenRow — задаёт ожидаемый token row для тестового запроса.
+// expectTokenRow настраивает строку API-токена, возвращаемую заглушкой БД.
 func expectTokenRow(
 	pool pgxmock.PgxPoolIface,
 	id uuid.UUID,
@@ -52,11 +52,14 @@ func expectTokenRow(
 	)
 }
 
-// TestLookupToken_Touch — проверяет сценарий lookup token touch.
+// TestLookupToken_Touch проверяет обновление времени использования API-токена.
 func TestLookupToken_Touch(t *testing.T) {
 	tests := []struct {
-		name  string
-		last  pgtype.Timestamptz
+		// name — проверяемый случай обращения к токену.
+		name string
+		// last — время последнего использования токена.
+		last pgtype.Timestamptz
+		// touch — ожидается ли обновление времени использования.
 		touch bool
 	}{
 		{"fresh", ts(-30 * time.Second), false},
@@ -98,7 +101,7 @@ func TestLookupToken_Touch(t *testing.T) {
 	}
 }
 
-// Константы задают тестовые значения и шаблоны запросов для token.
+// Константы ниже задают SQL-операции API-токенов в тестах.
 const (
 	// countTokSQL — фрагмент SQL-запроса, используемый тестовым ожиданием.
 	countTokSQL = "select count\\(\\*\\) from api_tokens"
@@ -110,14 +113,14 @@ const (
 	revokeTokSQL = "update api_tokens set revoked_at"
 )
 
-// tokenCtx — данные для проверки token ctx.
+// tokenCtx создаёт контекст с аутентифицированным пользователем для тестов токенов.
 func tokenCtx(acc uuid.UUID) context.Context {
 	return audit.WithActor(context.Background(), audit.Actor{
 		ID: acc, Login: sessionAcc, IP: testIP, Method: audit.MethodSession,
 	})
 }
 
-// TestCreateToken — проверяет сценарий create token.
+// TestCreateToken проверяет создание API-токена.
 func TestCreateToken(t *testing.T) {
 	s, pool := newSessions(t)
 	acc := uuid.New()
@@ -171,7 +174,7 @@ func TestCreateToken(t *testing.T) {
 	}
 }
 
-// TestCreateToken_Limit — проверяет сценарий create token limit.
+// TestCreateToken_Limit проверяет запрет создания токена сверх лимита.
 func TestCreateToken_Limit(t *testing.T) {
 	s, pool := newSessions(t)
 	acc := uuid.New()
@@ -192,15 +195,18 @@ func TestCreateToken_Limit(t *testing.T) {
 	}
 }
 
-// TestRevokeToken — проверяет сценарий revoke token.
+// TestRevokeToken проверяет отзыв API-токена.
 func TestRevokeToken(t *testing.T) {
 	acc, id := uuid.New(), uuid.New()
 	cols := []string{"id", "revoked_at"}
 
 	tests := []struct {
-		name  string
+		// name — проверяемое состояние токена.
+		name string
+		// setup задаёт ожидаемые запросы к базе данных.
 		setup func(pgxmock.PgxPoolIface)
-		want  bool
+		// want — ожидаемая доступность токена.
+		want bool
 	}{
 		{"active", func(p pgxmock.PgxPoolIface) {
 			p.ExpectBegin()

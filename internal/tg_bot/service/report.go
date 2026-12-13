@@ -15,12 +15,16 @@ import (
 	"github.com/robfig/cron/v3"
 )
 
+// ReportProvider задаёт операции чтения отчётов для Telegram-сервиса.
 type ReportProvider interface {
+	// GetByName загружает отчёт по имени.
 	GetByName(ctx context.Context, reportName string) (*models.Report, error)
+	// LoadPaged возвращает страницу отчётов и общее число записей.
 	LoadPaged(
 		ctx context.Context,
 		page int,
 	) ([]models.ReportForTgLK, int, error)
+	// GetLinkedCrons возвращает расписания, связанные с отчётом.
 	GetLinkedCrons(
 		ctx context.Context,
 		reportName string,
@@ -29,6 +33,7 @@ type ReportProvider interface {
 
 // RunLister отдаёт журнал запусков отчёта (новые сначала).
 type RunLister interface {
+	// List возвращает последние запуски отчёта в заданном количестве.
 	List(
 		ctx context.Context,
 		reportName string,
@@ -36,18 +41,26 @@ type RunLister interface {
 	) ([]models.Run, error)
 }
 
+// Report запускает отчёты и готовит сведения о них для Telegram.
 type Report struct {
+	// SheduleAPI ставит задания отчётов в очередь планировщика.
 	*sheduler.SheduleAPI
+	// EventAPI ставит события генерации отчётов в очередь.
 	*eventcreator.EventAPI
 
+	// repo загружает отчёты и их расписания из хранилища.
 	repo ReportProvider
+	// runs читает историю запусков отчётов.
 	runs RunLister
 
+	// mbURL содержит базовый адрес Metabase для ссылок на источники.
 	mbURL string
 
+	// log записывает события и ошибки Telegram-сервиса.
 	log *slog.Logger
 }
 
+// NewReportService создаёт Telegram-сервис отчётов с очередями и хранилищами.
 func NewReportService(
 	shd *sheduler.SheduleAPI,
 	eventAPI *eventcreator.EventAPI,
@@ -68,6 +81,7 @@ func NewReportService(
 	}
 }
 
+// ListRuns возвращает последние запуски отчёта с заданным ограничением числа записей.
 func (r *Report) ListRuns(
 	ctx context.Context,
 	reportName string,
@@ -76,12 +90,14 @@ func (r *Report) ListRuns(
 	return r.runs.List(ctx, reportName, limit)
 }
 
+// LoadReportsWithPagination загружает первую страницу отчётов и число страниц.
 func (r *Report) LoadReportsWithPagination(
 	ctx context.Context,
 ) (models.LoadReportRPL, error) {
 	return r.LoadReportByPage(ctx, 1)
 }
 
+// LoadReportByPage загружает указанную страницу отчётов.
 func (r *Report) LoadReportByPage(
 	ctx context.Context,
 	page int,
@@ -109,6 +125,7 @@ func (r *Report) LoadReportByPage(
 	return rpl, nil
 }
 
+// GenerateReportByName ставит разовую генерацию отчёта для указанного чата в очередь.
 func (r *Report) GenerateReportByName(
 	ctx context.Context,
 	reportName string,
@@ -145,6 +162,7 @@ func (r *Report) UsesPeriod(
 	return rpt.UsesPeriod(), nil
 }
 
+// tgRecipient создаёт получателя разового отчёта для текущего Telegram-чата.
 func tgRecipient(chat *models.Chat) models.Recipient {
 	return models.Recipient{
 		Name:                    "SpetialTGRcpt",
@@ -154,6 +172,7 @@ func tgRecipient(chat *models.Chat) models.Recipient {
 	}
 }
 
+// GenerateAndSendReportByName ставит генерацию и рассылку отчёта в очередь.
 func (r *Report) GenerateAndSendReportByName(
 	ctx context.Context,
 	reportName string,
@@ -161,6 +180,7 @@ func (r *Report) GenerateAndSendReportByName(
 	r.ProduceGenEvent(ctx, reportName)
 }
 
+// GetReportInfoByName собирает описание отчёта, источников, получателей и расписаний.
 func (r *Report) GetReportInfoByName(
 	ctx context.Context,
 	reportName string,
@@ -231,6 +251,7 @@ func (r *Report) GetReportInfoByName(
 	return rpInf, nil
 }
 
+// calculateNearestCronActivation находит ближайшее следующее срабатывание среди расписаний.
 func calculateNearestCronActivation(
 	units []models.SheduleUnit,
 ) (time.Time, error) {
@@ -254,6 +275,7 @@ func calculateNearestCronActivation(
 	return nearest, nil
 }
 
+// calculateNextCronActivation вычисляет следующее срабатывание cron-выражения.
 func calculateNextCronActivation(cronTab string) (time.Time, error) {
 	cr, err := cron.ParseStandard(cronTab)
 	if err != nil {

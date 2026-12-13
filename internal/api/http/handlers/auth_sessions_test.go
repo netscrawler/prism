@@ -18,26 +18,28 @@ import (
 	"github.com/pashagolub/pgxmock/v4"
 )
 
-// Константы задают значения для тестов HTTP-обработчиков.
+// Значения ниже задают SQL-запросы и токены для проверки сессий.
 const (
-	// getSessQ задаёт фрагмент SQL-запроса для проверки get sess q.
+	// getSessQ содержит SQL-шаблон чтения сессии по идентификатору.
 	getSessQ = "from sessions s join accounts a"
-	// delSessQ задаёт фрагмент SQL-запроса для проверки del sess q.
+	// delSessQ содержит SQL-шаблон удаления сессии.
 	delSessQ = "delete from sessions where id"
-	// listQ задаёт фрагмент SQL-запроса для проверки list q.
-	listQ    = "from sessions where account_id"
-	// sessTok задаёт тестовое значение для sess tok.
-	sessTok  = "tok"
-	// sessCSRF задаёт тестовое значение для sess csrf.
+	// listQ содержит SQL-шаблон чтения списка сессий.
+	listQ = "from sessions where account_id"
+	// sessTok содержит тестовый токен сессии.
+	sessTok = "tok"
+	// sessCSRF содержит CSRF-токен тестовой сессии.
 	sessCSRF = "csrf-1"
 )
 
 var (
-	curID   = uuid.MustParse("00000000-0000-0000-0000-0000000000a1")
+	// curID — идентификатор текущей тестовой сессии.
+	curID = uuid.MustParse("00000000-0000-0000-0000-0000000000a1")
+	// otherID — идентификатор другой тестовой сессии.
 	otherID = uuid.MustParse("00000000-0000-0000-0000-0000000000b2")
 )
 
-// pg выполняет операцию pg.
+// pg преобразует UUID в валидное значение PostgreSQL для теста.
 func pg(id uuid.UUID) pgtype.UUID { return pgtype.UUID{Bytes: id, Valid: true} }
 
 // expectLookup настраивает ожидания SQL-запроса для lookup.
@@ -152,7 +154,7 @@ func callSess(
 	return rec
 }
 
-// cleared выполняет операцию cleared.
+// cleared проверяет, что сессионная cookie очищена в HTTP-ответе.
 func cleared(rec *httptest.ResponseRecorder) bool {
 	for _, c := range rec.Result().Cookies() {
 		if c.Name == auth.CookieName && c.MaxAge < 0 {
@@ -163,7 +165,7 @@ func cleared(rec *httptest.ResponseRecorder) bool {
 	return false
 }
 
-// TestLogout проверяет сценарий logout.
+// TestLogout проверяет удаление сессии и cookie при выходе.
 func TestLogout(t *testing.T) {
 	url := "/api/v1/auth/logout"
 
@@ -206,7 +208,7 @@ func TestLogout(t *testing.T) {
 	}
 }
 
-// TestMe проверяет сценарий me.
+// TestMe проверяет ответ с данными текущего пользователя.
 func TestMe(t *testing.T) {
 	rec := callSess(
 		t,
@@ -232,7 +234,7 @@ func TestMe(t *testing.T) {
 	}
 }
 
-// TestListSessions проверяет сценарий list sessions.
+// TestListSessions проверяет список сессий пользователя.
 func TestListSessions(t *testing.T) {
 	rec := callSess(t, func(p pgxmock.PgxPoolIface) {
 		expectLookup(p)
@@ -249,8 +251,10 @@ func TestListSessions(t *testing.T) {
 	}
 
 	var got struct {
+		// Items — элементы страницы ответа.
 		Items []dto.Session `json:"items"`
-		Total int           `json:"total"`
+		// Total — общее число элементов списка.
+		Total int `json:"total"`
 	}
 
 	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
@@ -263,7 +267,7 @@ func TestListSessions(t *testing.T) {
 	}
 }
 
-// TestDeleteSession проверяет сценарий delete session.
+// TestDeleteSession проверяет удаление выбранной сессии.
 func TestDeleteSession(t *testing.T) {
 	url := "/api/v1/auth/sessions/" + otherID.String()
 
@@ -303,8 +307,10 @@ func TestDeleteSession(t *testing.T) {
 	}
 }
 
-// TestMe_Token проверяет сценарий me token.
+// TestMe_Token проверяет ответ текущего пользователя при входе по токену.
 func TestMe_Token(t *testing.T) {
+	// Тестовые константы ниже задают стабильные входные данные сценария.
+	// tok задаёт тестовый токен доступа.
 	const tok = "lk_secret"
 
 	p, err := pgxmock.NewPool()

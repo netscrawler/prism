@@ -13,14 +13,19 @@ import (
 	"github.com/pashagolub/pgxmock/v4"
 )
 
+// Тестовые значения ниже задают данные учётной записи для проверок CLI.
 const (
+	// testPassword задаёт пароль тестовой учётной записи.
 	testPassword = "correct horse battery"
 )
 
+// argFn адаптирует функцию проверки аргумента для заглушки БД.
 type argFn func(any) bool
 
+// Match проверяет аргумент SQL-запроса по переданной функции.
 func (f argFn) Match(v any) bool { return f(v) }
 
+// newUserPool создаёт заглушку пула PostgreSQL для тестов учётных записей.
 func newUserPool(t *testing.T) pgxmock.PgxPoolIface {
 	t.Helper()
 
@@ -34,6 +39,7 @@ func newUserPool(t *testing.T) pgxmock.PgxPoolIface {
 	return pool
 }
 
+// expectInsertAccount задаёт ожидаемый запрос добавления учётной записи в заглушке БД.
 func expectInsertAccount(pool pgxmock.PgxPoolIface) *pgxmock.ExpectedQuery {
 	hashOK := argFn(func(v any) bool {
 		h, ok := v.(*string)
@@ -49,6 +55,7 @@ func expectInsertAccount(pool pgxmock.PgxPoolIface) *pgxmock.ExpectedQuery {
 	)
 }
 
+// TestCreateAccount проверяет создание учётной записи в транзакции.
 func TestCreateAccount(t *testing.T) {
 	pool := newUserPool(t)
 	pool.ExpectBegin()
@@ -105,6 +112,7 @@ func TestCreateAccount(t *testing.T) {
 	}
 }
 
+// TestCreateAccountDuplicate проверяет обработку повторного логина.
 func TestCreateAccountDuplicate(t *testing.T) {
 	pool := newUserPool(t)
 	pool.ExpectBegin()
@@ -133,10 +141,14 @@ func TestCreateAccountDuplicate(t *testing.T) {
 	}
 }
 
+// TestCreateAccountInvalidInput проверяет отклонение неверных параметров учётной записи.
 func TestCreateAccountInvalidInput(t *testing.T) {
 	for name, tc := range map[string]struct {
-		p  accountParams
+		// p задаёт параметры учётной записи для тестового случая.
+		p accountParams
+		// pw задаёт пароль для тестового случая.
 		pw string
+		// is задаёт ожидаемую ошибку проверки.
 		is error
 	}{
 		"short password": {accountParams{Login: "admin", Role: "admin"}, "short", auth.ErrPasswordTooShort},
@@ -162,6 +174,7 @@ func TestCreateAccountInvalidInput(t *testing.T) {
 	}
 }
 
+// TestReadPasswordLine проверяет чтение пароля без завершающего перевода строки.
 func TestReadPasswordLine(t *testing.T) {
 	for in, want := range map[string]string{
 		"pw\n":     "pw",

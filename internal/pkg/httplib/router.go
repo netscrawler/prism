@@ -5,19 +5,26 @@ import (
 	"slices"
 )
 
+// HTTPMethod задаёт метод HTTP-маршрута.
 type HTTPMethod string
 
+// Методы задают поддерживаемые способы обращения к HTTP-маршруту.
 const (
-	GET    HTTPMethod = "GET"
-	POST   HTTPMethod = "POST"
-	PUT    HTTPMethod = "PUT"
-	PATCH  HTTPMethod = "PATCH"
+	// GET — чтение ресурса.
+	GET HTTPMethod = "GET"
+	// POST — создание ресурса или запуск действия.
+	POST HTTPMethod = "POST"
+	// PUT — полная замена ресурса.
+	PUT HTTPMethod = "PUT"
+	// PATCH — частичное обновление ресурса.
+	PATCH HTTPMethod = "PATCH"
+	// DELETE — удаление ресурса.
 	DELETE HTTPMethod = "DELETE"
-	HEAD   HTTPMethod = "HEAD"
+	// HEAD — получение заголовков ресурса.
+	HEAD HTTPMethod = "HEAD"
 )
 
-// Middleware matches the signature already used by internal/api/httplib/middlewares
-// (e.g. MW.LogRequest, MW.RecoverMiddleware, MW.Trace), so they plug in directly.
+// Middleware оборачивает HTTP-обработчик и может использоваться в [Router.Use].
 type Middleware func(http.Handler) http.Handler
 
 // Chain wraps h with mw so that mw[0] runs first, then mw[1], ..., then h.
@@ -29,27 +36,34 @@ func Chain(h http.Handler, mw ...Middleware) http.Handler {
 	return h
 }
 
-// Router registers routes on a shared httplib.ServeMux. Groups derived via
-// Group share the mux but get their own prefix and middleware chain, so
-// middleware added inside a group never leaks back to its parent.
+// Router регистрирует маршруты в общем HTTP-мультиплексоре. Группы [Router.Group]
+// наследуют префикс и цепочку middleware на момент создания.
 type Router struct {
-	mux         *http.ServeMux
-	prefix      string
+	// mux — общий HTTP-мультиплексор.
+	mux *http.ServeMux
+	// prefix — префикс маршрутов группы.
+	prefix string
+	// middlewares — промежуточные обработчики группы.
 	middlewares []Middleware
-	routes      *[]Route // shared with groups
+	// routes — общий список зарегистрированных маршрутов.
+	routes *[]Route // shared with groups
 }
 
-// Route is a registered route: full pattern with group prefix, Method empty
-// for a catch-all.
+// Route описывает зарегистрированный путь с префиксом группы; пустой [Route.Method]
+// означает обработку запросов с любым HTTP-методом.
 type Route struct {
-	Method  string
+	// Method — HTTP-метод маршрута.
+	Method string
+	// Pattern — полный шаблон пути маршрута.
 	Pattern string
 }
 
+// NewRouter создаёт маршрутизатор с новым HTTP-мультиплексором.
 func NewRouter() *Router {
 	return NewRouterWithMux(http.NewServeMux())
 }
 
+// NewRouterWithMux создаёт маршрутизатор поверх переданного HTTP-мультиплексора.
 func NewRouterWithMux(mux *http.ServeMux) *Router {
 	return &Router{mux: mux, routes: &[]Route{}}
 }
@@ -88,6 +102,7 @@ func (r *Router) Group(prefix string, fn func(r *Router)) {
 	fn(child)
 }
 
+// Handle регистрирует маршрут с методом, префиксом группы и её middleware.
 func (r *Router) Handle(
 	method HTTPMethod,
 	pattern string,
@@ -103,6 +118,7 @@ func (r *Router) Handle(
 	r.mux.Handle(pattern, Chain(handler, r.middlewares...))
 }
 
+// HandleFunc регистрирует функцию обработки HTTP-маршрута.
 func (r *Router) HandleFunc(
 	method HTTPMethod,
 	pattern string,
@@ -111,26 +127,32 @@ func (r *Router) HandleFunc(
 	r.Handle(method, pattern, handler)
 }
 
+// Get регистрирует обработчик GET-запроса.
 func (r *Router) Get(pattern string, handler http.HandlerFunc) {
 	r.HandleFunc(GET, pattern, handler)
 }
 
+// Post регистрирует обработчик POST-запроса.
 func (r *Router) Post(pattern string, handler http.HandlerFunc) {
 	r.HandleFunc(POST, pattern, handler)
 }
 
+// Put регистрирует обработчик PUT-запроса.
 func (r *Router) Put(pattern string, handler http.HandlerFunc) {
 	r.HandleFunc(PUT, pattern, handler)
 }
 
+// Patch регистрирует обработчик PATCH-запроса.
 func (r *Router) Patch(pattern string, handler http.HandlerFunc) {
 	r.HandleFunc(PATCH, pattern, handler)
 }
 
+// Delete регистрирует обработчик DELETE-запроса.
 func (r *Router) Delete(pattern string, handler http.HandlerFunc) {
 	r.HandleFunc(DELETE, pattern, handler)
 }
 
+// Head регистрирует обработчик HEAD-запроса.
 func (r *Router) Head(pattern string, handler http.HandlerFunc) {
 	r.HandleFunc(HEAD, pattern, handler)
 }

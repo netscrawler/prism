@@ -17,11 +17,15 @@ import (
 	"github.com/mymmrac/telego/telegoutil"
 )
 
+// Ограничения ниже задают размеры callback-данных и текста ошибки.
 const (
+	// maxCallbackData ограничивает длину callback-данных Telegram.
 	maxCallbackData = 64
-	runErrMaxRunes  = 200
+	// runErrMaxRunes ограничивает длину текста ошибки запуска в сообщении.
+	runErrMaxRunes = 200
 )
 
+// mapReportRPLToMarkup строит кнопки пользовательского списка отчётов.
 func mapReportRPLToMarkup(rp models.LoadReportRPL) telego.InlineKeyboardMarkup {
 	rows := make([][]telego.InlineKeyboardButton, 0, len(rp.Reports)+1)
 
@@ -67,6 +71,7 @@ func mapReportRPLToMarkup(rp models.LoadReportRPL) telego.InlineKeyboardMarkup {
 	}
 }
 
+// mapReportRPLToAdminMarkup строит кнопки административного списка отчётов.
 func mapReportRPLToAdminMarkup(
 	rp models.LoadReportRPL,
 ) telego.InlineKeyboardMarkup {
@@ -114,6 +119,7 @@ func mapReportRPLToAdminMarkup(
 	}
 }
 
+// getMarkupForReport строит кнопки действий для выбранного отчёта.
 func getMarkupForReport(
 	r models.ReportInfo,
 	pageFrom int,
@@ -162,6 +168,7 @@ func getMarkupForReport(
 	}
 }
 
+// answerCallback подтверждает callback-запрос Telegram.
 func answerCallback(ctx *th.Context, query telego.CallbackQuery) {
 	err := ctx.Bot().AnswerCallbackQuery(ctx, &telego.AnswerCallbackQueryParams{
 		CallbackQueryID: query.ID,
@@ -171,6 +178,7 @@ func answerCallback(ctx *th.Context, query telego.CallbackQuery) {
 	}
 }
 
+// editOrSend обновляет сообщение с кнопками или отправляет новое, когда обновление недоступно.
 func editOrSend(
 	ctx *th.Context,
 	query telego.CallbackQuery,
@@ -206,6 +214,7 @@ func editOrSend(
 	return nil
 }
 
+// editOrSendRich обновляет или отправляет сообщение с HTML-разметкой.
 func editOrSendRich(
 	ctx *th.Context,
 	query telego.CallbackQuery,
@@ -239,15 +248,21 @@ func editOrSendRich(
 	return nil
 }
 
+// reportInfoFromQuery содержит идентификатор, имя и страницу отчёта из callback-запроса.
 type reportInfoFromQuery struct {
-	ID         string
+	// ID содержит идентификатор выбранного отчёта.
+	ID string
+	// ReportName содержит имя выбранного отчёта.
 	ReportName string
-	PageFrom   int
-	Callback   string
+	// PageFrom содержит номер страницы, к которой нужно вернуться.
+	PageFrom int
+	// Callback содержит исходный callback-запрос.
+	Callback string
 	// PeriodCode — необязательное 5-е поле callback (t|y|w|m).
 	PeriodCode string
 }
 
+// getReportInfoFromQuery разбирает данные callback-запроса о выбранном отчёте.
 func getReportInfoFromQuery(
 	query telego.CallbackQuery,
 ) (reportInfoFromQuery, error) {
@@ -271,6 +286,7 @@ func getReportInfoFromQuery(
 
 	pageFrom, err := strconv.Atoi(pageFromStr)
 	if err != nil {
+		// Некорректная страница не должна мешать открыть сам отчёт.
 		pageFrom = 0
 	}
 
@@ -366,6 +382,7 @@ func periodPhrase(p models.PeriodName) string {
 	}
 }
 
+// runStatusIcon сопоставляет статус запуска с символом для сообщения.
 var runStatusIcon = map[models.RunStatus]string{
 	models.RunStatusSuccess: "✅",
 	models.RunStatusSkipped: "⏭",
@@ -373,6 +390,7 @@ var runStatusIcon = map[models.RunStatus]string{
 	models.RunStatusPartial: "⚠️",
 }
 
+// formatRuns форматирует историю запусков отчёта для Telegram.
 func formatRuns(name string, runs []models.Run, err error) string {
 	head := fmt.Sprintf(
 		"🧾 Последние запуски <b>%s</b>",
@@ -397,6 +415,7 @@ func formatRuns(name string, runs []models.Run, err error) string {
 	return sb.String()
 }
 
+// formatRun форматирует один запуск отчёта для Telegram.
 func formatRun(r models.Run) string {
 	icon := runStatusIcon[r.Status]
 	line := fmt.Sprintf(

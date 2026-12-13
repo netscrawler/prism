@@ -15,7 +15,9 @@ import (
 // Whitelists of metric label values: keep label cardinality bounded.
 // Longer entries go before their prefixes (updateLabels takes the first match).
 var (
-	botCommands  = []string{"start", "help", "admin", "add", "link"}
+	// botCommands перечисляет известные команды для меток метрик без высокой кардинальности.
+	botCommands = []string{"start", "help", "admin", "add", "link"}
+	// botCallbacks перечисляет известные callback-значения для меток метрик без высокой кардинальности.
 	botCallbacks = []string{
 		"reports_show_list",
 		"user_report_page",
@@ -47,11 +49,15 @@ var (
 	}
 )
 
+// Router связывает команды и callback-запросы Telegram с обработчиками.
 type Router struct {
-	bot     *telego.Bot
+	// bot отправляет сообщения через Telegram Bot API.
+	bot *telego.Bot
+	// handler маршрутизирует входящие обновления Telegram.
 	handler *th.BotHandler
 }
 
+// NewRouter регистрирует маршруты пользователя и администратора с фильтрами доступа.
 func NewRouter(
 	bot *telego.Bot,
 	tHandler *th.BotHandler,
@@ -200,6 +206,7 @@ func NewRouter(
 	return r
 }
 
+// Start запускает обработку обновлений Telegram в отдельной горутине, если она ещё не работает.
 func (r *Router) Start() {
 	if r.handler.IsRunning() {
 		return
@@ -213,6 +220,7 @@ func (r *Router) Start() {
 	}()
 }
 
+// Stop останавливает обработку обновлений Telegram с учётом контекста.
 func (r *Router) Stop(ctx context.Context) error {
 	return r.handler.StopWithContext(ctx)
 }

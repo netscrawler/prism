@@ -8,114 +8,140 @@ import (
 
 // Имена label'ов.
 const (
+	// lReport — имя отчёта в метках метрики.
 	lReport = "report"
-	lType   = "type"
+	// lType — тип операции или источника в метках метрики.
+	lType = "type"
+	// lReason — причина сбоя в метках метрики.
 	lReason = "reason"
-	lOp     = "op"
+	// lOp — имя операции в метках метрики.
+	lOp = "op"
+	// lStatus — статус операции в метках метрики.
 	lStatus = "status"
 )
 
+// runBuckets задаёт границы гистограмм длительности в секундах.
 var runBuckets = []float64{0.5, 1, 2.5, 5, 10, 30, 60, 120, 300, 600}
 
 var (
+	// ReportRuns измеряет число запусков отчётов по виду, статусу и имени.
 	ReportRuns = promauto.NewCounterVec(prometheus.CounterOpts{
 		Name: "sbot_report_runs_total",
 		Help: "Число запусков отчётов по виду, статусу и отчёту.",
 	}, []string{"kind", lStatus, lReport})
 
+	// ReportRunDuration измеряет длительность запуска отчёта по виду и имени.
 	ReportRunDuration = promauto.NewHistogramVec(prometheus.HistogramOpts{
 		Name:    "sbot_report_run_duration_seconds",
 		Help:    "Длительность запуска отчёта по виду и отчёту.",
 		Buckets: runBuckets,
 	}, []string{"kind", lReport})
 
+	// ReportLastSuccess измеряет Unix-время последнего успешного запуска отчёта.
 	ReportLastSuccess = promauto.NewGaugeVec(prometheus.GaugeOpts{
 		Name: "sbot_report_last_success_timestamp_seconds",
 		Help: "Unix-время последнего успешного запуска отчёта.",
 	}, []string{lReport})
 
+	// CollectorDuration измеряет длительность сбора данных карточки.
 	CollectorDuration = promauto.NewHistogramVec(prometheus.HistogramOpts{
 		Name:    "sbot_collector_duration_seconds",
 		Help:    "Длительность сбора данных карточки по типу источника, отчёту и карточке.",
 		Buckets: runBuckets,
 	}, []string{lType, lReport, "card"})
 
+	// CollectorErrors измеряет число ошибок сбора данных по источнику и причине.
 	CollectorErrors = promauto.NewCounterVec(prometheus.CounterOpts{
 		Name: "sbot_collector_errors_total",
 		Help: "Число ошибок сбора данных по типу источника, отчёту, карточке и причине.",
 	}, []string{lType, lReport, "card", lReason})
 
+	// DeliveryRetries измеряет число повторов доставки по операции.
 	DeliveryRetries = promauto.NewCounterVec(prometheus.CounterOpts{
 		Name: "sbot_delivery_retries_total",
 		Help: "Число повторных попыток доставки по операции.",
 	}, []string{lOp})
 
+	// DeliveryFailures измеряет число неудачных доставок по операции и причине.
 	DeliveryFailures = promauto.NewCounterVec(prometheus.CounterOpts{
 		Name: "sbot_delivery_failures_total",
 		Help: "Число неудачных доставок по операции и причине.",
 	}, []string{lOp, lReason})
 
+	// DeliverySent измеряет число успешных доставок по операции.
 	DeliverySent = promauto.NewCounterVec(prometheus.CounterOpts{
 		Name: "sbot_delivery_sent_total",
 		Help: "Число успешных доставок по операции.",
 	}, []string{lOp})
 
+	// DeliveryDuration измеряет длительность доставки по операции.
 	DeliveryDuration = promauto.NewHistogramVec(prometheus.HistogramOpts{
 		Name:    "sbot_delivery_duration_seconds",
 		Help:    "Длительность доставки по операции.",
 		Buckets: runBuckets,
 	}, []string{lOp})
 
+	// DeliveryRecipient измеряет число доставок адресатам по каналу, статусу и причине.
 	DeliveryRecipient = promauto.NewCounterVec(prometheus.CounterOpts{
 		Name: "sbot_delivery_recipient_total",
 		Help: "Число доставок получателям по каналу, статусу и причине.",
 	}, []string{"channel", lStatus, lReason})
 
+	// SourceHTTPRetries измеряет число повторных HTTP-запросов к источникам.
 	SourceHTTPRetries = promauto.NewCounterVec(prometheus.CounterOpts{
 		Name: "sbot_source_http_retries_total",
 		Help: "Число повторных HTTP-запросов к источникам по хосту.",
 	}, []string{"host"})
 
+	// SourceHTTPFailures измеряет число неудачных HTTP-запросов к источникам.
 	SourceHTTPFailures = promauto.NewCounterVec(prometheus.CounterOpts{
 		Name: "sbot_source_http_failures_total",
 		Help: "Число неудачных HTTP-запросов к источникам по хосту и причине.",
 	}, []string{"host", lReason})
 
+	// HTTPRequests измеряет число входящих HTTP-запросов по маршруту и коду ответа.
 	HTTPRequests = promauto.NewCounterVec(prometheus.CounterOpts{
 		Name: "sbot_http_requests_total",
 		Help: "Число входящих HTTP-запросов по маршруту и коду ответа.",
 	}, []string{"route", "code"})
 
+	// HTTPRequestDuration измеряет длительность обработки входящих HTTP-запросов.
 	HTTPRequestDuration = promauto.NewHistogramVec(prometheus.HistogramOpts{
 		Name: "sbot_http_request_duration_seconds",
 		Help: "Длительность обработки входящих HTTP-запросов по маршруту.",
 	}, []string{"route"})
 
+	// BotUpdates измеряет число обработанных обновлений бота.
 	BotUpdates = promauto.NewCounterVec(prometheus.CounterOpts{
 		Name: "sbot_bot_updates_total",
 		Help: "Число обработанных обновлений бота по типу, команде и статусу.",
 	}, []string{lType, "command", lStatus})
 
+	// BotUpdateDuration измеряет длительность обработки обновлений бота.
 	BotUpdateDuration = promauto.NewHistogramVec(prometheus.HistogramOpts{
 		Name: "sbot_bot_update_duration_seconds",
 		Help: "Длительность обработки обновления бота по типу.",
 	}, []string{lType})
 
+	// LuaDuration измеряет длительность выполнения Lua-скриптов.
 	LuaDuration = promauto.NewHistogramVec(prometheus.HistogramOpts{
 		Name: "sbot_lua_duration_seconds",
 		Help: "Длительность выполнения Lua-скрипта.",
 	}, []string{"script"})
 
+	// LuaErrors измеряет число ошибок Lua-скриптов по причине.
 	LuaErrors = promauto.NewCounterVec(prometheus.CounterOpts{
 		Name: "sbot_lua_errors_total",
 		Help: "Число ошибок выполнения Lua-скриптов по скрипту и причине.",
 	}, []string{"script", lReason})
 
+	// SchedulerRunning измеряет признак работающего планировщика.
 	SchedulerRunning = promauto.NewGauge(prometheus.GaugeOpts{
 		Name: "sbot_scheduler_running",
 		Help: "1, если планировщик запущен.",
 	})
 
+	// BuildInfo публикует версию и коммит исполняемого файла.
 	BuildInfo = promauto.NewGaugeVec(prometheus.GaugeOpts{
 		Name: "sbot_build_info",
 		Help: "Версия и коммит сборки.",

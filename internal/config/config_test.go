@@ -31,6 +31,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+// fullSecretsConfig создаёт конфигурацию со всеми видами секретов для теста.
 func fullSecretsConfig() config.Config {
 	cfg := config.Config{
 		Database: postgres.Config{
@@ -69,6 +70,7 @@ func fullSecretsConfig() config.Config {
 	return cfg
 }
 
+// allSecrets перечисляет секретные значения для проверки маскирования в журнале.
 var allSecrets = []string{
 	"db-pass-1",
 	"dsn-pass-2",
@@ -88,6 +90,7 @@ var allSecrets = []string{
 	"http-pass-16",
 }
 
+// TestLogDoesNotLeakSecrets проверяет маскирование секретов при журналировании конфигурации.
 func TestLogDoesNotLeakSecrets(t *testing.T) {
 	t.Parallel()
 
@@ -148,6 +151,7 @@ func TestSecretFieldsAreSecretString(t *testing.T) {
 	walk(reflect.TypeFor[config.Config](), "Config", map[reflect.Type]bool{})
 }
 
+// loadYAML загружает YAML-конфигурацию из тестовой строки.
 func loadYAML(t *testing.T, body string) *config.Config {
 	t.Helper()
 
@@ -160,6 +164,7 @@ func loadYAML(t *testing.T, body string) *config.Config {
 	return cfg
 }
 
+// TestLoadDeliveryDelays проверяет загрузку интервалов повторной доставки.
 func TestLoadDeliveryDelays(t *testing.T) {
 	cfg := loadYAML(t, "delivery:\n  retry:\n    delays: [2s, 3s]\n")
 	assert.Equal(
@@ -179,6 +184,7 @@ func TestLoadDeliveryDelays(t *testing.T) {
 	assert.Empty(t, cfg.Delivery.Retry.Delays)
 }
 
+// TestLoadMetricsAddrDefault проверяет адрес сервера метрик по умолчанию.
 func TestLoadMetricsAddrDefault(t *testing.T) {
 	cfg := loadYAML(t, "metabase_domain: x\n")
 	assert.Equal(t, "127.0.0.1:9090", cfg.Metrics.Addr)
@@ -188,6 +194,7 @@ func TestLoadMetricsAddrDefault(t *testing.T) {
 	assert.True(t, cfg.Metrics.Enabled)
 }
 
+// TestLoadRegistersDSNSecrets проверяет регистрацию строк подключения как секретов.
 func TestLoadRegistersDSNSecrets(t *testing.T) {
 	dsn := "postgres://u:cfgpw-8842@h:5432/db"
 	loadYAML(t, "databases:\n  main:\n    dsn: "+dsn+"\n")
@@ -205,12 +212,16 @@ func validMinimal() config.Config {
 	return c
 }
 
+// TestValidate проверяет ошибки для неверных настроек приложения.
 func TestValidate(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		name    string
-		mutate  func(*config.Config)
+		// name задаёт имя тестового случая.
+		name string
+		// mutate меняет конфигурацию для тестового случая.
+		mutate func(*config.Config)
+		// wantErr задаёт ожидаемый текст ошибки.
 		wantErr []string
 	}{
 		{name: "минимальный конфиг", mutate: func(*config.Config) {}},

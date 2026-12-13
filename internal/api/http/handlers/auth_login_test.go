@@ -22,24 +22,24 @@ import (
 	"github.com/pashagolub/pgxmock/v4"
 )
 
-// Константы задают значения для тестов HTTP-обработчиков.
+// Значения ниже задают SQL-запросы и пароль для проверки входа.
 const (
-	// testPW задаёт тестовое значение для test pw.
-	testPW   = "S3cretPassw0rd!"
-	// selectQ задаёт фрагмент SQL-запроса для проверки select q.
-	selectQ  = "from accounts where login"
-	// updateQ задаёт фрагмент SQL-запроса для проверки update q.
-	updateQ  = "update accounts set failed_logins"
-	// auditQ задаёт фрагмент SQL-запроса для проверки audit q.
-	auditQ   = "insert into audit_events"
-	// loginURL задаёт путь запроса для теста login url.
+	// testPW содержит пароль тестовой учётной записи.
+	testPW = "S3cretPassw0rd!"
+	// selectQ содержит SQL-шаблон чтения учётной записи по логину.
+	selectQ = "from accounts where login"
+	// updateQ содержит SQL-шаблон обновления учётной записи после входа.
+	updateQ = "update accounts set failed_logins"
+	// auditQ содержит SQL-шаблон записи события аудита входа.
+	auditQ = "insert into audit_events"
+	// loginURL содержит путь HTTP-запроса входа.
 	loginURL = "/api/v1/auth/login"
 )
 
 // testHash хранит хеш тестового пароля.
 var testHash string
 
-// TestMain проверяет сценарий main.
+// TestMain настраивает общие данные и запускает тесты обработчиков входа.
 func TestMain(m *testing.M) {
 	var err error
 
@@ -53,16 +53,16 @@ func TestMain(m *testing.M) {
 // errBody представляет JSON-ошибку, проверяемую тестами.
 type errBody struct {
 	// Code HTTP-код ответа.
-	Code      int    `json:"code"`
+	Code int `json:"code"`
 	// Message текст ошибки для клиента.
-	Message   string `json:"message"`
+	Message string `json:"message"`
 	// Error машинный код ошибки.
-	Error     string `json:"error"`
+	Error string `json:"error"`
 	// RequestID идентификатор запроса для диагностики.
 	RequestID string `json:"request_id"`
 }
 
-// anyArgs выполняет операцию any args.
+// anyArgs создаёт набор совпадателей для аргументов SQL-запроса.
 func anyArgs(n int) []any {
 	a := make([]any, n)
 	for i := range a {
@@ -116,7 +116,7 @@ func call(
 	return rec, logs.String()
 }
 
-// selectAccount выполняет операцию select account.
+// selectAccount настраивает строку учётной записи для тестовой проверки входа.
 func selectAccount(pool pgxmock.PgxPoolIface, login string) {
 	hash := testHash
 	pool.ExpectQuery(selectQ).WithArgs(login).WillReturnRows(
@@ -141,7 +141,7 @@ func selectAccount(pool pgxmock.PgxPoolIface, login string) {
 	)
 }
 
-// TestLogin_InvalidCredentialsIdentical проверяет сценарий login invalid credentials identical.
+// TestLogin_InvalidCredentialsIdentical проверяет одинаковый ответ для неверного логина и пароля.
 func TestLogin_InvalidCredentialsIdentical(t *testing.T) {
 	unknown, unknownLog := call(t, func(p pgxmock.PgxPoolIface) {
 		p.ExpectBegin()
@@ -229,7 +229,7 @@ func expectSession(p pgxmock.PgxPoolIface, oldHash []byte) {
 	p.ExpectCommit()
 }
 
-// sessionCookie выполняет операцию session cookie.
+// sessionCookie возвращает сессионную cookie из HTTP-ответа.
 func sessionCookie(t *testing.T, rec *httptest.ResponseRecorder) *http.Cookie {
 	t.Helper()
 
@@ -244,7 +244,7 @@ func sessionCookie(t *testing.T, rec *httptest.ResponseRecorder) *http.Cookie {
 	return nil
 }
 
-// TestLogin_Success проверяет сценарий login success.
+// TestLogin_Success проверяет cookie и тело ответа после успешного входа.
 func TestLogin_Success(t *testing.T) {
 	rec, logs := call(t, func(p pgxmock.PgxPoolIface) {
 		expectLogin(p)
@@ -277,8 +277,10 @@ func TestLogin_Success(t *testing.T) {
 	}
 }
 
-// TestLogin_ReplacesPresentedSession проверяет сценарий login replaces presented session.
+// TestLogin_ReplacesPresentedSession проверяет замену предъявленной сессии после входа.
 func TestLogin_ReplacesPresentedSession(t *testing.T) {
+	// Тестовые константы ниже задают стабильные входные данные сценария.
+	// old задаёт старый пароль для проверки смены пароля.
 	const old = "old-token"
 
 	rec, _ := call(t, func(p pgxmock.PgxPoolIface) {
@@ -297,7 +299,7 @@ func TestLogin_ReplacesPresentedSession(t *testing.T) {
 	}
 }
 
-// TestLogin_RejectsAuthorizationHeader проверяет сценарий login rejects authorization header.
+// TestLogin_RejectsAuthorizationHeader проверяет запрет заголовка Authorization на маршруте входа.
 func TestLogin_RejectsAuthorizationHeader(t *testing.T) {
 	rec, _ := call(t, func(pgxmock.PgxPoolIface) {}, "ivanov", testPW,
 		func(r *http.Request) { r.Header.Set("Authorization", "Bearer x") })
@@ -314,7 +316,7 @@ func TestLogin_RejectsAuthorizationHeader(t *testing.T) {
 	}
 }
 
-// TestLogin_InternalErrorNoLeak проверяет сценарий login internal error no leak.
+// TestLogin_InternalErrorNoLeak проверяет отсутствие внутренних подробностей в ошибке входа.
 func TestLogin_InternalErrorNoLeak(t *testing.T) {
 	rec, logs := call(t, func(p pgxmock.PgxPoolIface) {
 		p.ExpectBegin().WillReturnError(errors.New("db down"))

@@ -11,6 +11,7 @@ import (
 	service_mock "support_bot/internal/tg_bot/service/mock"
 )
 
+// TestGenerateReportPeriod проверяет передачу периода в событие разовой генерации отчёта.
 func TestGenerateReportPeriod(t *testing.T) {
 	outSp := make(chan models.SpecialEventForLK, 2)
 	svc := &Report{
@@ -51,6 +52,7 @@ func TestGenerateReportPeriod(t *testing.T) {
 	}
 }
 
+// TestUsesPeriod проверяет определение необходимости выбора периода для отчёта.
 func TestUsesPeriod(t *testing.T) {
 	repo := service_mock.NewMockReportProvider(t)
 	repo.EXPECT().GetByName(context.Background(), "r").Return(&models.Report{

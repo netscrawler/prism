@@ -2,6 +2,7 @@ package metrics
 
 import "context"
 
+// reportKey отделяет имя отчёта от других значений контекста.
 type reportKey struct{}
 
 // WithReport кладёт имя отчёта в ctx, чтобы нижние слои ставили его в label report.

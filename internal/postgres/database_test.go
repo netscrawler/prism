@@ -6,6 +6,7 @@ import (
 	"time"
 )
 
+// TestNew_PoolConfigMapping проверяет перенос настроек приложения в параметры пула PostgreSQL.
 func TestNew_PoolConfigMapping(t *testing.T) {
 	cfg := Config{
 		Host:            "localhost",
@@ -46,6 +47,7 @@ func TestNew_PoolConfigMapping(t *testing.T) {
 	}
 }
 
+// TestGetDSNKeepsRealPassword проверяет, что строка подключения содержит исходный пароль.
 func TestGetDSNKeepsRealPassword(t *testing.T) {
 	cfg := Config{
 		Host:     "h",

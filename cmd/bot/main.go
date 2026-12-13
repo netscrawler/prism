@@ -11,11 +11,15 @@ import (
 )
 
 var (
-	Version   = "v0.0.0"
-	Commit    = "unknown"
+	// Version содержит версию бинарника, подставляемую при сборке.
+	Version = "v0.0.0"
+	// Commit содержит хеш коммита, подставляемый при сборке.
+	Commit = "unknown"
+	// BuildTime содержит время сборки бинарника.
 	BuildTime = "unknown"
 )
 
+// main выбирает CLI-команду по аргументам и завершает процесс при ошибке.
 func main() {
 	var err error
 
@@ -49,6 +53,7 @@ func main() {
 	}
 }
 
+// version печатает версию, хеш коммита и время сборки.
 func version() {
 	fmt.Fprintf(
 		os.Stdout,

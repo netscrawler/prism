@@ -19,17 +19,17 @@ import (
 	"github.com/pashagolub/pgxmock/v4"
 )
 
-// Константы задают значения для тестов HTTP-обработчиков.
+// Шаблоны ниже различают SQL-запросы создания, чтения и отзыва API-токенов.
 const (
-	// countTokQ задаёт фрагмент SQL-запроса для проверки count tok q.
-	countTokQ  = "select count\\(\\*\\) from api_tokens"
-	// insertTokQ задаёт фрагмент SQL-запроса для проверки insert tok q.
+	// countTokQ содержит SQL-шаблон подсчёта активных API-токенов.
+	countTokQ = "select count\\(\\*\\) from api_tokens"
+	// insertTokQ содержит SQL-шаблон создания API-токена.
 	insertTokQ = "insert into api_tokens"
-	// listTokQ задаёт фрагмент SQL-запроса для проверки list tok q.
-	listTokQ   = "from api_tokens where account_id"
-	// getTokQ задаёт фрагмент SQL-запроса для проверки get tok q.
-	getTokQ    = "select id, revoked_at from api_tokens"
-	// revokeTokQ задаёт фрагмент SQL-запроса для проверки revoke tok q.
+	// listTokQ содержит SQL-шаблон чтения списка API-токенов.
+	listTokQ = "from api_tokens where account_id"
+	// getTokQ содержит SQL-шаблон чтения API-токена по идентификатору.
+	getTokQ = "select id, revoked_at from api_tokens"
+	// revokeTokQ содержит SQL-шаблон отзыва API-токена.
 	revokeTokQ = "update api_tokens set revoked_at"
 )
 
@@ -113,7 +113,7 @@ func (c *tokArgs) Match(v any) bool {
 	return true
 }
 
-// TestCreateToken проверяет сценарий create token.
+// TestCreateToken проверяет создание API-токена.
 func TestCreateToken(t *testing.T) {
 	var a [7]tokArgs
 
@@ -131,9 +131,13 @@ func TestCreateToken(t *testing.T) {
 	}
 
 	var got struct {
-		Token      string  `json:"token"`
-		Prefix     string  `json:"prefix"`
-		Name       string  `json:"name"`
+		// Token — созданный токен.
+		Token string `json:"token"`
+		// Prefix — открытый префикс токена.
+		Prefix string `json:"prefix"`
+		// Name — имя созданного токена.
+		Name string `json:"name"`
+		// LastUsedAt — время последнего использования токена.
 		LastUsedAt *string `json:"last_used_at"`
 	}
 
@@ -158,7 +162,7 @@ func TestCreateToken(t *testing.T) {
 	}
 }
 
-// TestCreateToken_DefaultTTL проверяет сценарий create token default ttl.
+// TestCreateToken_DefaultTTL проверяет срок действия токена по умолчанию.
 func TestCreateToken_DefaultTTL(t *testing.T) {
 	var created, expires tokArgs
 
@@ -184,9 +188,16 @@ func TestCreateToken_DefaultTTL(t *testing.T) {
 	}
 }
 
-// TestCreateToken_Validation проверяет сценарий create token validation.
+// TestCreateToken_Validation проверяет отказ при неверных параметрах нового токена.
 func TestCreateToken_Validation(t *testing.T) {
-	tests := []struct{ name, body, field string }{
+	tests := []struct {
+		// name — название проверяемого сценария.
+		name string
+		// body — тело тестового HTTP-запроса.
+		body string
+		// field — имя поля с ошибкой.
+		field string
+	}{
 		{"ttl 366", `{"name":"ci","ttl_days":366}`, "ttl_days"},
 		{"ttl 0", `{"name":"ci","ttl_days":0}`, "ttl_days"},
 		{"empty name", `{"name":""}`, "name"},
@@ -210,7 +221,7 @@ func TestCreateToken_Validation(t *testing.T) {
 	}
 }
 
-// TestCreateToken_Limit проверяет сценарий create token limit.
+// TestCreateToken_Limit проверяет запрет создания токена сверх лимита.
 func TestCreateToken_Limit(t *testing.T) {
 	rec := callTok(t, func(p pgxmock.PgxPoolIface) {
 		expectLockCount(p, 20)
@@ -222,7 +233,7 @@ func TestCreateToken_Limit(t *testing.T) {
 	}
 }
 
-// TestListTokens проверяет сценарий list tokens.
+// TestListTokens проверяет список API-токенов пользователя.
 func TestListTokens(t *testing.T) {
 	id := uuid.New()
 	now := time.Now()
@@ -248,17 +259,21 @@ func TestListTokens(t *testing.T) {
 	}
 }
 
-// TestRevokeToken проверяет сценарий revoke token.
+// TestRevokeToken проверяет отзыв API-токена.
 func TestRevokeToken(t *testing.T) {
 	id := uuid.New()
 	cols := []string{"id", "revoked_at"}
 	url := "/api/v1/auth/tokens/" + id.String()
 
 	tests := []struct {
-		name  string
-		url   string
+		// name — название проверяемого сценария.
+		name string
+		// url — адрес тестового запроса.
+		url string
+		// setup — настройка ожиданий тестового хранилища.
 		setup func(pgxmock.PgxPoolIface)
-		want  int
+		// want — ожидаемый результат сценария.
+		want int
 	}{
 		{"active", url, func(p pgxmock.PgxPoolIface) {
 			p.ExpectBegin()

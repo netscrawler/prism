@@ -29,10 +29,9 @@ type Revoker interface {
 	) (int, error)
 }
 
-// PublicLinkRevoker отзывает публичные ссылки учётки в транзакции q;
-// реализация появляется в L7.7, до этого зависимость nil и шаг отзыва
-// пропускается.
+// PublicLinkRevoker отзывает публичные ссылки учётной записи в транзакции q.
 type PublicLinkRevoker interface {
+	// RevokeAccountLinks отзывает связанные с учётной записью ссылки.
 	RevokeAccountLinks(
 		ctx context.Context, q *sqlcgen.Queries, accountID uuid.UUID,
 	) (int, error)

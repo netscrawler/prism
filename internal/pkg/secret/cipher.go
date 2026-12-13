@@ -9,7 +9,10 @@ import (
 )
 
 // Cipher шифрует значения секретов в БД (AES-256-GCM, имя и хост секрета — AAD).
-type Cipher struct{ aead cipher.AEAD }
+type Cipher struct {
+	// aead шифрует и проверяет подлинность содержимого секрета.
+	aead cipher.AEAD
+}
 
 // NewCipher принимает ключ из SECRETS_KEY: base64 от ровно 32 байт.
 func NewCipher(b64key string) (*Cipher, error) {

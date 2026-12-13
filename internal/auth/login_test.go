@@ -13,7 +13,7 @@ import (
 	"github.com/pashagolub/pgxmock/v4"
 )
 
-// Константы задают тестовые значения и шаблоны запросов для login.
+// Константы ниже задают SQL-операции проверки входа в тестах.
 const (
 	// testPW — пароль для сценариев входа.
 	testPW = "correct horse battery"
@@ -27,8 +27,9 @@ const (
 	auditSQL = "insert into audit_events"
 )
 
-// Тестовые значения задают повторяемые входные данные для login.
+// Значения ниже фиксируют пароль, время и IP для проверок входа.
 var (
+	// testHash — хеш тестового пароля для входа.
 	testHash string
 	// testNow — фиксированное время тестов.
 	testNow = time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
@@ -47,7 +48,7 @@ func TestMain(m *testing.M) {
 	os.Exit(m.Run())
 }
 
-// acct — данные для проверки acct.
+// acct описывает тестовую учётную запись и состояние попыток входа.
 type acct struct {
 	// id — идентификатор тестовой учётной записи.
 	id uuid.UUID
@@ -61,7 +62,7 @@ type acct struct {
 	source string
 }
 
-// newLogin — создаёт new login для тестов.
+// newLogin создаёт сервис входа с заглушкой PostgreSQL и фиксированным временем.
 func newLogin(t *testing.T) (*Login, pgxmock.PgxPoolIface) {
 	t.Helper()
 
@@ -79,7 +80,7 @@ func newLogin(t *testing.T) (*Login, pgxmock.PgxPoolIface) {
 	return l, pool
 }
 
-// expectSelect — задаёт ожидаемый select для тестового запроса.
+// expectSelect настраивает чтение учётной записи по логину в заглушке БД.
 func (a acct) expectSelect(pool pgxmock.PgxPoolIface, login string) {
 	hash := testHash
 	pool.ExpectQuery(selectSQL).WithArgs(login).WillReturnRows(
@@ -104,7 +105,7 @@ func (a acct) expectSelect(pool pgxmock.PgxPoolIface, login string) {
 	)
 }
 
-// expectAudit — задаёт ожидаемый audit для тестового запроса.
+// expectAudit настраивает запись события аудита попытки входа.
 func expectAudit(
 	pool pgxmock.PgxPoolIface,
 	id uuid.UUID,
@@ -117,21 +118,30 @@ func expectAudit(
 	).WillReturnResult(pgxmock.NewResult("INSERT", 1))
 }
 
-// reason — данные для проверки reason.
+// reason формирует JSON с причиной отказа входа.
 func reason(r string) []byte { return []byte(`{"reason":"` + r + `"}`) }
 
-// ts — данные для проверки ts.
+// ts возвращает значение времени PostgreSQL относительно фиксированного тестового момента.
 func ts(d time.Duration) pgtype.Timestamptz {
 	return pgtype.Timestamptz{Time: testNow.Add(d), Valid: true}
 }
 
-// TestCheck_Denied — проверяет сценарий check denied.
+// TestCheck_Denied проверяет отказ входа при недопустимой учётной записи.
 func TestCheck_Denied(t *testing.T) {
 	id := uuid.New()
 	cases := []struct {
-		name, login, pw, reason string
-		acct                    *acct
-		expect                  func(pool pgxmock.PgxPoolIface)
+		// name — проверяемый сценарий отказа во входе.
+		name string
+		// login — логин в запросе на вход.
+		login string
+		// pw — пароль в запросе на вход.
+		pw string
+		// reason — ожидаемая причина отказа.
+		reason string
+		// acct — сохранённая учётная запись, если она существует.
+		acct *acct
+		// expect задаёт ожидаемые запросы к базе данных.
+		expect func(pool pgxmock.PgxPoolIface)
 	}{
 		{name: "unknown", login: "nobody", pw: testPW, reason: "unknown_login"},
 		{name: "bad chars", login: "иван", pw: testPW, reason: "unknown_login"},
@@ -248,7 +258,7 @@ func TestCheck_Denied(t *testing.T) {
 	}
 }
 
-// TestCheck_Success — проверяет сценарий check success.
+// TestCheck_Success проверяет успешный вход и запись события аудита.
 func TestCheck_Success(t *testing.T) {
 	l, pool := newLogin(t)
 	id := uuid.New()
@@ -278,7 +288,7 @@ func TestCheck_Success(t *testing.T) {
 	}
 }
 
-// TestCheck_AuditErrorRollsBack — проверяет сценарий check audit error rolls back.
+// TestCheck_AuditErrorRollsBack проверяет откат входа при ошибке записи аудита.
 func TestCheck_AuditErrorRollsBack(t *testing.T) {
 	l, pool := newLogin(t)
 	id := uuid.New()
@@ -304,7 +314,7 @@ func TestCheck_AuditErrorRollsBack(t *testing.T) {
 	}
 }
 
-// TestValidLogin — проверяет сценарий valid login.
+// TestValidLogin проверяет допустимость имени для входа.
 func TestValidLogin(t *testing.T) {
 	for s, want := range map[string]bool{
 		"ab": false, "abc": true, "a.b_c-1": true, "Abc": false,

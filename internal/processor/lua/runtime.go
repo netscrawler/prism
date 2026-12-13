@@ -207,8 +207,6 @@ func (r *Runtime) loadSafeLibraries() {
 	lua.OpenCoroutine(r.vm)
 }
 
-// TODO: Добавить возможность очистки опасных функций
-//
 // removeDangerousFunctions удаляет опасные функции из глобального namespace.
 // Эти функции могут использоваться для обхода песочницы или атак.
 func (r *Runtime) removeDangerousFunctions() {
@@ -261,6 +259,7 @@ func (r *Runtime) setupSafePackage() {
 	r.vm.SetGlobal("package", safePackage)
 }
 
+// savePreload сохраняет разрешённые предварительно загруженные модули Lua.
 func (r *Runtime) savePreload() {
 	pkg := r.vm.GetGlobal("package")
 	if tbl, ok := pkg.(*lua.LTable); ok {
@@ -275,6 +274,7 @@ func (r *Runtime) savePreload() {
 	}
 }
 
+// restoreAllowedModules возвращает в окружение Lua только разрешённые модули.
 func (r *Runtime) restoreAllowedModules() {
 	pkg, ok := r.vm.GetGlobal("package").(*lua.LTable)
 	if !ok {
@@ -295,6 +295,7 @@ func (r *Runtime) restoreAllowedModules() {
 	pkg.RawSetString("preload", safePreload)
 }
 
+// restoreSafeRequire восстанавливает безопасную функцию require для разрешённых модулей.
 func (r *Runtime) restoreSafeRequire() {
 	l := r.vm
 

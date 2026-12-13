@@ -8,6 +8,7 @@ import (
 	"testing"
 )
 
+// TestHTTPError_Error_ReturnsMessage проверяет текст метода Error.
 func TestHTTPError_Error_ReturnsMessage(t *testing.T) {
 	err := NewHTTPError(400, "bad_request", "bad input")
 
@@ -16,6 +17,7 @@ func TestHTTPError_Error_ReturnsMessage(t *testing.T) {
 	}
 }
 
+// TestHTTPError_WriteCtx_SetsStatusAndJSONBody проверяет код и JSON-тело HTTP-ошибки.
 func TestHTTPError_WriteCtx_SetsStatusAndJSONBody(t *testing.T) {
 	err := NewHTTPError(404, "not_found", "not found")
 
@@ -49,6 +51,7 @@ func TestHTTPError_WriteCtx_SetsStatusAndJSONBody(t *testing.T) {
 	}
 }
 
+// TestHTTPError_WriteCtx_DoesNotMutateShared проверяет сохранность общего шаблона ошибки при записи ответа.
 func TestHTTPError_WriteCtx_DoesNotMutateShared(t *testing.T) {
 	req := httptest.NewRequest(http.MethodGet, "/", http.NoBody)
 
@@ -61,6 +64,7 @@ func TestHTTPError_WriteCtx_DoesNotMutateShared(t *testing.T) {
 	}
 }
 
+// TestDefaultHTTPErrors_HaveKind проверяет наличие машинного кода у шаблонов ошибок.
 func TestDefaultHTTPErrors_HaveKind(t *testing.T) {
 	for _, e := range []*HTTPError{
 		ErrBadRequest, ErrUnauthorized, ErrForbidden, ErrNotFound,
@@ -72,9 +76,12 @@ func TestDefaultHTTPErrors_HaveKind(t *testing.T) {
 	}
 }
 
+// TestDefaultHTTPErrors_HaveExpectedCodes проверяет HTTP-коды шаблонов ошибок.
 func TestDefaultHTTPErrors_HaveExpectedCodes(t *testing.T) {
 	cases := []struct {
-		err  *HTTPError
+		// err — проверяемая HTTP-ошибка.
+		err *HTTPError
+		// code — ожидаемый код состояния HTTP.
 		code int
 	}{
 		{ErrBadRequest, 400},
@@ -99,6 +106,7 @@ func TestDefaultHTTPErrors_HaveExpectedCodes(t *testing.T) {
 	}
 }
 
+// TestValidationFailed проверяет создание ошибки проверки полей.
 func TestValidationFailed(t *testing.T) {
 	err := ValidationFailed("invalid request", FieldError{
 		Field: "name", Code: "required", Message: "name is required",

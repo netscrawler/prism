@@ -19,10 +19,13 @@ import (
 	"github.com/pashagolub/pgxmock/v4"
 )
 
+// Запрос ниже задаёт команду вставки тестового события аудита.
 const (
+	// insertSQL содержит SQL вставки тестового события аудита.
 	insertSQL = "insert into audit_events"
 )
 
+// newPool создаёт заглушку пула PostgreSQL для тестов аудита.
 func newPool(t *testing.T) pgxmock.PgxPoolIface {
 	t.Helper()
 
@@ -36,6 +39,7 @@ func newPool(t *testing.T) pgxmock.PgxPoolIface {
 	return pool
 }
 
+// TestWrite_Session проверяет запись действия пользователя с сессионной аутентификацией.
 func TestWrite_Session(t *testing.T) {
 	pool := newPool(t)
 	id := uuid.New()
@@ -68,6 +72,7 @@ func TestWrite_Session(t *testing.T) {
 	}
 }
 
+// TestWrite_InsertErrorRollsBack проверяет откат транзакции при ошибке вставки события аудита.
 func TestWrite_InsertErrorRollsBack(t *testing.T) {
 	pool := newPool(t)
 	ctx := WithActor(
@@ -96,6 +101,7 @@ func TestWrite_InsertErrorRollsBack(t *testing.T) {
 	}
 }
 
+// TestWrite_NoActor проверяет отказ записи события без инициатора в контексте.
 func TestWrite_NoActor(t *testing.T) {
 	pool := newPool(t)
 
@@ -118,6 +124,7 @@ func TestWrite_NoActor(t *testing.T) {
 	}
 }
 
+// TestWrite_Ctl проверяет запись события команды управления с идентификатором операции.
 func TestWrite_Ctl(t *testing.T) {
 	pool := newPool(t)
 	ctx := WithActor(
@@ -144,6 +151,7 @@ func TestWrite_Ctl(t *testing.T) {
 	}
 }
 
+// TestWriteStandalone проверяет отдельную запись события после отката основного действия.
 func TestWriteStandalone(t *testing.T) {
 	cause := errors.New("denied by policy")
 	ev := Event{Action: "report.update", Result: ResultDenied}
@@ -158,9 +166,13 @@ func TestWriteStandalone(t *testing.T) {
 	}
 
 	tests := []struct {
-		name    string
-		ctx     context.Context
-		expect  func(pgxmock.PgxPoolIface)
+		// name называет тестовый сценарий.
+		name string
+		// ctx содержит контекст тестового сценария.
+		ctx context.Context
+		// expect содержит ожидаемое событие аудита.
+		expect func(pgxmock.PgxPoolIface)
+		// wantLog указывает, ожидается ли запись в журнале.
 		wantLog bool
 	}{
 		{"success", actorCtx, func(p pgxmock.PgxPoolIface) {
@@ -213,12 +225,17 @@ func TestWriteStandalone(t *testing.T) {
 	}
 }
 
+// conn содержит тестовые данные соединения для проверки сравнения полей.
 type conn struct {
-	Name     string `json:"name"`
+	// Name содержит имя тестового соединения.
+	Name string `json:"name"`
+	// Password содержит пароль тестового соединения.
 	Password string `json:"password"`
-	Host     string `json:"host"`
+	// Host содержит адрес тестового соединения.
+	Host string `json:"host"`
 }
 
+// TestDiff проверяет сравнение разрешённых полей двух JSON-совместимых значений.
 func TestDiff(t *testing.T) {
 	old, updated := conn{"a", "secret-old", "h"}, conn{"b", "secret-new", "h"}
 

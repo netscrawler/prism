@@ -7,7 +7,7 @@ import (
 	"support_bot/internal/auth"
 )
 
-// TestSessionCookie проверяет сценарий session cookie.
+// TestSessionCookie проверяет свойства сессионной cookie.
 func TestSessionCookie(t *testing.T) {
 	cookie := SessionCookie("tok", true)
 	if cookie.Name != auth.CookieName || cookie.Value != "tok" ||

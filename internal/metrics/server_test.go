@@ -12,6 +12,7 @@ import (
 	"time"
 )
 
+// get выполняет тестовый HTTP-запрос к серверу метрик.
 func get(
 	t *testing.T,
 	ping func(context.Context) error,
@@ -34,6 +35,7 @@ func get(
 	return resp.StatusCode, string(b)
 }
 
+// TestHealthzOK проверяет успешный ответ проверки состояния.
 func TestHealthzOK(t *testing.T) {
 	code, body := get(t, func(context.Context) error { return nil }, "/healthz")
 	if code != 200 || body != "ok" {
@@ -41,6 +43,7 @@ func TestHealthzOK(t *testing.T) {
 	}
 }
 
+// TestHealthzError проверяет ответ при ошибке проверки состояния.
 func TestHealthzError(t *testing.T) {
 	code, body := get(
 		t,
@@ -52,6 +55,7 @@ func TestHealthzError(t *testing.T) {
 	}
 }
 
+// TestHealthzTimeout проверяет ограничение времени проверки состояния.
 func TestHealthzTimeout(t *testing.T) {
 	start := time.Now()
 	code, _ := get(t, func(ctx context.Context) error {
@@ -69,6 +73,7 @@ func TestHealthzTimeout(t *testing.T) {
 	}
 }
 
+// TestMetricsBuildInfo проверяет публикацию версии и коммита сборки в метрике.
 func TestMetricsBuildInfo(t *testing.T) {
 	BuildInfo.WithLabelValues("test", "test").Set(1)
 

@@ -21,7 +21,7 @@ import (
 // Collector получает отчёты и список приложений через API AppMetrica.
 type Collector struct {
 	// cfg содержит учётные данные и настройки таймаута.
-	cfg    *Config
+	cfg *Config
 	// client выполняет HTTP-запросы с повтором временных ошибок.
 	client *http.Client
 

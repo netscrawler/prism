@@ -9,12 +9,16 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+// TestConfigValidate проверяет проверку настроек личного кабинета.
 func TestConfigValidate(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		name    string
-		cfg     lk.Config
+		// name задаёт название тестового сценария.
+		name string
+		// cfg содержит настройки сервиса.
+		cfg lk.Config
+		// wantErr задаёт ожидаемую ошибку.
 		wantErr string
 	}{
 		{

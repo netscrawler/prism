@@ -23,6 +23,7 @@ import (
 // Plugin - обертка вокруг Lua-скрипта, реализующая интерфейс Plugin.
 // Каждый экземпляр содержит отдельную Lua VM для изоляции выполнения.
 type Plugin struct {
+	// pluginStr хранит исходный код Lua-плагина.
 	pluginStr string
 
 	// Runtime и статистика
@@ -202,6 +203,7 @@ func (p *Plugin) preloadModules() {
 	}
 }
 
+// luaToMapResult преобразует результат Lua в набор строк Go.
 func luaToMapResult(
 	value lua.LValue,
 ) (map[string][]map[string]any, bool) {

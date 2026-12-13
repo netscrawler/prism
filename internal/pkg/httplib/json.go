@@ -9,13 +9,15 @@ import (
 // e.g. httplib.RespondJSON(w, 200, httplib.JSON{"ok": true}).
 type JSON map[string]any
 
-// JSONOption configures the json.Encoder used by RespondJSON.
+// JSONOption configures the json.Encoder used by [RespondJSON].
 type JSONOption func(*json.Encoder)
 
+// WithIndent задаёт отступы для JSON-ответа.
 func WithIndent(prefix, indent string) JSONOption {
 	return func(enc *json.Encoder) { enc.SetIndent(prefix, indent) }
 }
 
+// WithEscapeHTML включает или выключает экранирование HTML-символов в JSON.
 func WithEscapeHTML(escape bool) JSONOption {
 	return func(enc *json.Encoder) { enc.SetEscapeHTML(escape) }
 }

@@ -7,30 +7,27 @@ import (
 	"support_bot/internal/processor/lua/stdlib"
 )
 
+// PluginProvider загружает исходный код Lua-плагина по имени.
 type PluginProvider interface {
+	// GetByName возвращает исходный код Lua-плагина по его имени.
 	GetByName(ctx context.Context, name string) (string, error)
 }
 
-// Manager управляет жизненным циклом всех загруженных плагинов.
-// Обеспечивает потокобезопасную загрузку, выгрузку и доступ к плагинам. //
-// Основные функции:
-//   - Регистрация и хранение плагинов по имени
-//   - Предоставление доступа к плагинам
-//   - Перезагрузка плагинов без остановки системы
-//   - Graceful shutdown всех плагинов
+// Manager создаёт отдельные Lua-плагины из текста скрипта или по имени из
+// [PluginProvider] и подключает к ним разрешённые стандартные функции.
 type Manager struct {
-	config *Config // конфигурация системы плагинов
+	// config задаёт разрешённые модули для каждого Lua-плагина.
+	config *Config
 
+	// provider загружает исходный код Lua-плагина.
 	provider PluginProvider
 
+	// plugSTD содержит стандартные Lua-плагины.
 	plugSTD *stdlib.STD
 }
 
-// NewManager создает новый менеджер плагинов с заданной конфигурацией. //
-// Параметры:
-//   - cfg: конфигурация плагинов (enable, plugins_dir, таймауты и т.д.)
-//
-// Возвращает готовый к использованию Manager с пустой картой плагинов.
+// NewManager сохраняет конфигурацию, источник скриптов и набор стандартных
+// функций для создания изолированных Lua-плагинов.
 func NewManager(
 	cfg *Config,
 	provider PluginProvider,
@@ -43,6 +40,7 @@ func NewManager(
 	}
 }
 
+// NewPlugin создаёт Lua-плагин из исходного кода.
 func (m *Manager) NewPlugin(ctx context.Context, plug string) (*Plugin, error) {
 	// создаем конфигурацию runtime из AllowedModules
 	runtimeCfg := &RuntimeConfig{
@@ -61,6 +59,7 @@ func (m *Manager) NewPlugin(ctx context.Context, plug string) (*Plugin, error) {
 	return plugin, nil
 }
 
+// NewPluginFromName загружает исходный код по имени и создаёт Lua-плагин.
 func (m *Manager) NewPluginFromName(
 	ctx context.Context,
 	name string,

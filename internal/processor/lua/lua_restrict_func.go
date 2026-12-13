@@ -1,5 +1,6 @@
 package lua
 
+// RestrictedModules перечисляет модули Lua, недоступные пользовательскому скрипту.
 var RestrictedModules = map[string]bool{
 	// опасные глобальные функции
 	"dofile":     true,

@@ -19,11 +19,15 @@ import (
 	lru "github.com/hashicorp/golang-lru/v2"
 )
 
+// Engine компилирует и выполняет CEL-выражения над данными отчёта.
 type Engine struct {
-	env   *cel.Env
+	// env содержит окружение CEL с доступными функциями и переменными.
+	env *cel.Env
+	// cache хранит скомпилированные CEL-программы по выражению.
 	cache *lru.Cache[string, cel.Program]
 }
 
+// NewEngine создаёт CEL-окружение с функциями отчётов и кешем скомпилированных программ.
 func NewEngine() (*Engine, error) {
 	lT1, err := lru.New[string, cel.Program](3)
 	if err != nil {
@@ -63,6 +67,7 @@ func NewEngine() (*Engine, error) {
 	}, nil
 }
 
+// EvalStr вычисляет строку с префиксом = как CEL-выражение, а остальные строки возвращает без изменений.
 func (e *Engine) EvalStr(
 	ctx context.Context,
 	expression string,
@@ -95,6 +100,7 @@ func (e *Engine) EvalStr(
 	return ResultString(out)
 }
 
+// Evaluate определяет, разрешает ли CEL-выражение отправку набора данных.
 func (e *Engine) Evaluate(
 	ctx context.Context,
 	data models.Dataset,
@@ -112,6 +118,7 @@ func (e *Engine) Evaluate(
 	}
 }
 
+// eval выполняет CEL-программу с переменными и требует логический результат.
 func (e *Engine) eval(
 	ctx context.Context,
 	expr string,
@@ -153,6 +160,7 @@ func (e *Engine) eval(
 	return b, nil
 }
 
+// getProgram возвращает программу из LRU-кеша либо компилирует и сохраняет её.
 func (e *Engine) getProgram(
 	expr string,
 ) (cel.Program, error) {
@@ -178,6 +186,7 @@ func (e *Engine) getProgram(
 	return prg, nil
 }
 
+// ResultString преобразует значение CEL в строковое представление.
 func ResultString(v ref.Val) (string, error) {
 	if v == nil {
 		return "", nil

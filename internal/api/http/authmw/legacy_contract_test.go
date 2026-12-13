@@ -20,15 +20,15 @@ import (
 	"github.com/pashagolub/pgxmock/v4"
 )
 
-// Константы задают значения для тестов HTTP-обработчиков.
+// Шаблоны ниже различают SQL-запросы чтения и продления сессий и API-токенов.
 const (
-	// getSessionSQL задаёт фрагмент SQL-запроса для проверки get session sql.
+	// getSessionSQL содержит SQL-шаблон чтения сессии вместе с учётной записью.
 	getSessionSQL = "from sessions s join accounts a"
-	// touchSessionSQL задаёт фрагмент SQL-запроса для проверки touch session sql.
+	// touchSessionSQL содержит SQL-шаблон обновления времени последнего использования сессии.
 	touchSessionSQL = "update sessions"
-	// getTokenSQL задаёт фрагмент SQL-запроса для проверки get token sql.
+	// getTokenSQL содержит SQL-шаблон чтения API-токена вместе с учётной записью.
 	getTokenSQL = "from api_tokens t join accounts a"
-	// rawToken задаёт тестовое значение для raw token.
+	// rawToken содержит предъявляемый в тестах Bearer-токен.
 	rawToken = "lk_secret"
 )
 
@@ -46,7 +46,7 @@ var tokenColumns = []string{
 	"must_change_password", "ad_denied", "ad_checked_at", "telegram_linked",
 }
 
-// newTransportSessions создаёт тестовую зависимость для transport sessions.
+// newTransportSessions создаёт хранилище сессий с заглушкой PostgreSQL для HTTP-тестов.
 func newTransportSessions(t *testing.T) (*auth.Sessions, pgxmock.PgxPoolIface) {
 	t.Helper()
 
@@ -100,17 +100,17 @@ func expectToken(
 		)
 }
 
-// pgUUID выполняет операцию pg uuid.
+// pgUUID преобразует UUID в валидное значение PostgreSQL для теста.
 func pgUUID(id uuid.UUID) pgtype.UUID {
 	return pgtype.UUID{Bytes: id, Valid: true}
 }
 
-// pgTime выполняет операцию pg time.
+// pgTime преобразует время в валидное значение PostgreSQL для теста.
 func pgTime(t time.Time) pgtype.Timestamptz {
 	return pgtype.Timestamptz{Time: t, Valid: true}
 }
 
-// sessionRequest выполняет операцию session request.
+// sessionRequest создаёт HTTP-запрос с cookie пользовательской сессии.
 func sessionRequest(
 	t *testing.T,
 	pool pgxmock.PgxPoolIface,
@@ -148,7 +148,7 @@ func sessionRequest(
 	return w.Code, principal, actor
 }
 
-// tokenRequest выполняет операцию token request.
+// tokenRequest создаёт HTTP-запрос с Bearer-токеном.
 func tokenRequest(
 	t *testing.T,
 	pool pgxmock.PgxPoolIface,
@@ -248,7 +248,7 @@ func TestLDAPCredentialFreshness(t *testing.T) {
 	}
 }
 
-// TestAuthenticateSessionContract проверяет сценарий authenticate session contract.
+// TestAuthenticateSessionContract проверяет аутентификацию HTTP-запроса по cookie сессии.
 func TestAuthenticateSessionContract(t *testing.T) {
 	t.Run("no cookie", func(t *testing.T) {
 		s, pool := newTransportSessions(t)
@@ -295,10 +295,16 @@ func TestAuthenticateSessionContract(t *testing.T) {
 	})
 
 	tests := []struct {
-		name          string
-		created, last time.Duration
-		disabled      bool
-		want          int
+		// name — название проверяемого сценария.
+		name string
+		// created — возраст сессии с момента создания.
+		created time.Duration
+		// last — время последней активности.
+		last time.Duration
+		// disabled — отключена ли учётная запись.
+		disabled bool
+		// want — ожидаемый результат сценария.
+		want int
 	}{
 		{
 			"idle expired",
@@ -350,11 +356,14 @@ func TestAuthenticateSessionContract(t *testing.T) {
 	}
 }
 
-// TestAuthenticateSessionTouchesStaleSession проверяет сценарий authenticate session touches stale session.
+// TestAuthenticateSessionTouchesStaleSession проверяет продление времени использования старой сессии.
 func TestAuthenticateSessionTouchesStaleSession(t *testing.T) {
 	for _, tt := range []struct {
-		name  string
-		last  time.Duration
+		// name — название проверяемого сценария.
+		name string
+		// last — время последней активности.
+		last time.Duration
+		// touch — ожидается ли обновление времени использования токена.
 		touch bool
 	}{{"fresh", -30 * time.Second, false}, {"stale", -2 * time.Minute, true}} {
 		t.Run(tt.name, func(t *testing.T) {
@@ -388,7 +397,7 @@ func TestAuthenticateSessionTouchesStaleSession(t *testing.T) {
 	}
 }
 
-// TestAuthenticateBearerContract проверяет сценарий authenticate bearer contract.
+// TestAuthenticateBearerContract проверяет аутентификацию HTTP-запроса по Bearer-токену.
 func TestAuthenticateBearerContract(t *testing.T) {
 	t.Run("accepted and sets context", func(t *testing.T) {
 		s, pool := newTransportSessions(t)
@@ -423,9 +432,13 @@ func TestAuthenticateBearerContract(t *testing.T) {
 	})
 
 	for _, tt := range []struct {
-		name     string
-		expires  time.Duration
-		revoked  bool
+		// name — название проверяемого сценария.
+		name string
+		// expires — истёк ли срок действия токена.
+		expires time.Duration
+		// revoked — отозван ли токен.
+		revoked bool
+		// disabled — отключена ли учётная запись.
 		disabled bool
 	}{
 		{"expired", -time.Minute, false, false},
@@ -506,7 +519,7 @@ func TestAuthenticateBearerContract(t *testing.T) {
 	})
 }
 
-// TestBearerSkipsCSRF проверяет сценарий bearer skips csrf.
+// TestBearerSkipsCSRF проверяет пропуск CSRF-проверки для Bearer-токена.
 func TestBearerSkipsCSRF(t *testing.T) {
 	s, pool := newTransportSessions(t)
 	now := time.Now()
@@ -545,7 +558,7 @@ func TestBearerSkipsCSRF(t *testing.T) {
 	}
 }
 
-// TestClientIPContract проверяет сценарий client ipcontract.
+// TestClientIPContract проверяет выбор IP клиента с учётом доверенных прокси.
 func TestClientIPContract(t *testing.T) {
 	trusted, err := auth.ParseTrusted([]string{"10.0.0.0/8"})
 	if err != nil {
@@ -553,7 +566,14 @@ func TestClientIPContract(t *testing.T) {
 	}
 
 	for _, tt := range []struct {
-		name, remote, forwarded, want string
+		// name — название проверяемого сценария.
+		name string
+		// remote — адрес непосредственного HTTP-клиента.
+		remote string
+		// forwarded — значение заголовка X-Forwarded-For.
+		forwarded string
+		// want — ожидаемый результат сценария.
+		want string
 	}{
 		{"no headers", "203.0.113.5:1000", "", "203.0.113.5"},
 		{"untrusted ignores xff", "203.0.113.5:1000", "6.6.6.6", "203.0.113.5"},
@@ -595,8 +615,10 @@ func TestClientIPContract(t *testing.T) {
 	}
 }
 
-// TestCSRFContract проверяет сценарий csrfcontract.
+// TestCSRFContract проверяет защиту изменяющих запросов сессионного клиента от CSRF.
 func TestCSRFContract(t *testing.T) {
+	// Тестовые константы ниже задают стабильные входные данные сценария.
+	// origin задаёт допустимый источник запроса в тесте.
 	const origin = "https://lk.example.com"
 
 	h := CSRF(
@@ -608,8 +630,16 @@ func TestCSRFContract(t *testing.T) {
 	)
 
 	for _, tt := range []struct {
-		name, method, token, origin string
-		want                        int
+		// name — название проверяемого сценария.
+		name string
+		// method — HTTP-метод запроса.
+		method string
+		// token — значение токена в запросе.
+		token string
+		// origin — значение заголовка Origin.
+		origin string
+		// want — ожидаемый результат сценария.
+		want int
 	}{
 		{"no token", http.MethodDelete, "", "", http.StatusForbidden},
 		{"wrong token", http.MethodDelete, "bad", "", http.StatusForbidden},
@@ -675,7 +705,7 @@ func TestCSRFContract(t *testing.T) {
 	})
 }
 
-// TestCheckOriginContract проверяет сценарий check origin contract.
+// TestCheckOriginContract проверяет допустимые значения заголовка Origin.
 func TestCheckOriginContract(t *testing.T) {
 	h := CheckOrigin(
 		"https://lk.example.com/",
@@ -699,7 +729,7 @@ func TestCheckOriginContract(t *testing.T) {
 	}
 }
 
-// TestSessionAndPasswordChangeGatesContract проверяет сценарий session and password change gates contract.
+// TestSessionAndPasswordChangeGatesContract проверяет ограничения сессионных маршрутов и обязательной смены пароля.
 func TestSessionAndPasswordChangeGatesContract(t *testing.T) {
 	next := http.HandlerFunc(
 		func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) },
@@ -769,7 +799,7 @@ func TestSessionAndPasswordChangeGatesContract(t *testing.T) {
 	}
 }
 
-// TestRateLimitHTTPContract проверяет сценарий rate limit httpcontract.
+// TestRateLimitHTTPContract проверяет HTTP-ответ при превышении лимита запросов.
 func TestRateLimitHTTPContract(t *testing.T) {
 	h := Middleware(
 		auth.NewRateLimiter(1, time.Minute),

@@ -15,13 +15,14 @@ import (
 
 // txBeginner открывает транзакцию для запроса; интерфейс позволяет подменить пул в тесте.
 type txBeginner interface {
+	// BeginTx открывает транзакцию PostgreSQL с заданными параметрами.
 	BeginTx(ctx context.Context, opts pgx.TxOptions) (pgx.Tx, error)
 }
 
 // target связывает пул соединений с таймаутом запросов.
 type target struct {
 	// pool открывает транзакции к выбранной базе.
-	pool    txBeginner
+	pool txBeginner
 	// timeout ограничивает выполнение SQL-запроса.
 	timeout time.Duration
 }
@@ -29,7 +30,7 @@ type target struct {
 // Collector выполняет SQL-запросы в настроенных базах PostgreSQL.
 type Collector struct {
 	// dbs сопоставляет имена источников с подключениями.
-	dbs   map[string]target
+	dbs map[string]target
 	// pools хранит открытые пулы для закрытия при остановке.
 	pools []*pgxpool.Pool
 }

@@ -8,14 +8,20 @@ import (
 	"support_bot/internal/models"
 )
 
-type cronEventsFake struct{ calls int }
+// cronEventsFake подменяет источник связей расписаний в тестах.
+type cronEventsFake struct {
+	// calls считает вызовы тестового источника событий.
+	calls int
+}
 
+// LoadEvents возвращает тестовые связи расписаний с отчётами.
 func (*cronEventsFake) LoadEvents(
 	context.Context,
 ) ([]models.ReportCronEvent, error) {
 	return nil, nil
 }
 
+// LoadEventsByCronName возвращает тестовые связи для заданного расписания.
 func (f *cronEventsFake) LoadEventsByCronName(
 	context.Context,
 	string,
@@ -25,6 +31,7 @@ func (f *cronEventsFake) LoadEventsByCronName(
 	return []models.ReportCronEvent{{CronName: "morning", Name: "sales"}}, nil
 }
 
+// TestGetByCronNameCachesReportName проверяет кеширование имени отчёта по имени расписания.
 func TestGetByCronNameCachesReportName(t *testing.T) {
 	provider := &cronEventsFake{}
 	creator := New(nil, nil, slog.Default(), provider)

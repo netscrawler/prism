@@ -20,12 +20,18 @@ import (
 	"support_bot/internal/pkg/retry"
 )
 
+// Настройки HTTP-сборщика задают ограничения ответа и поддерживаемые способы авторизации.
 const (
+	// defaultTimeout — тайм-аут запроса при отсутствии настройки источника или карточки.
 	defaultTimeout = 30 * time.Second
-	errBodyLimit   = 512
+	// errBodyLimit — максимальная длина тела ответа, включаемая в сообщение об ошибке.
+	errBodyLimit = 512
 
+	// authBearer — авторизация токеном в заголовке Authorization.
 	authBearer = "bearer"
-	authBasic  = "basic"
+	// authBasic — авторизация именем пользователя и паролем.
+	authBasic = "basic"
+	// authHeader — авторизация токеном в указанном заголовке.
 	authHeader = "header"
 )
 
@@ -34,28 +40,43 @@ var maxBody int64 = 50 << 20
 
 // SecretGetter отдаёт расшифрованное значение секрета из БД и хост, к которому он привязан.
 type SecretGetter interface {
+	// Get возвращает значение секрета и имя хоста, на который его разрешено отправить.
 	Get(ctx context.Context, name string) (value, host string, err error)
 }
 
+// Collector хранит источники и HTTP-клиент для получения данных отчёта.
 type Collector struct {
+	// sources — именованные настройки HTTP-источников.
 	sources map[string]Config
+	// secrets — хранилище секретов для авторизации.
 	secrets SecretGetter
-	client  *http.Client
-	log     *slog.Logger
+	// client — клиент с повтором временных ошибок и ограничением перенаправлений.
+	client *http.Client
+	// log — журнал запросов сборщика.
+	log *slog.Logger
 }
 
 // options — колонка options запроса.
 type options struct {
-	Headers    map[string]string `json:"headers"`
-	Format     string            `json:"format"`
-	Root       string            `json:"root"`
-	Delimiter  string            `json:"delimiter"`
-	Sheet      string            `json:"sheet"`
-	Auth       string            `json:"auth"`
-	AuthHeader string            `json:"auth_header"`
-	Timeout    string            `json:"timeout"`
+	// Headers — дополнительные заголовки запроса.
+	Headers map[string]string `json:"headers"`
+	// Format — формат тела ответа.
+	Format string `json:"format"`
+	// Root — путь к нужному значению в ответе.
+	Root string `json:"root"`
+	// Delimiter — разделитель полей CSV.
+	Delimiter string `json:"delimiter"`
+	// Sheet — имя листа XLSX.
+	Sheet string `json:"sheet"`
+	// Auth — способ авторизации.
+	Auth string `json:"auth"`
+	// AuthHeader — имя заголовка для авторизации токеном.
+	AuthHeader string `json:"auth_header"`
+	// Timeout — тайм-аут HTTP-запроса.
+	Timeout string `json:"timeout"`
 }
 
+// validAuth проверяет, поддерживается ли выбранный способ HTTP-авторизации.
 func validAuth(a string) bool {
 	return a == "" || a == authBearer || a == authBasic || a == authHeader
 }
@@ -118,6 +139,7 @@ func New(
 // Смена схемы тоже запрещена: понижение https->http выдало бы секрет открытым текстом.
 // Ответ 3xx тогда возвращается как есть и даёт ошибку статуса.
 func sameHostRedirect(req *http.Request, via []*http.Request) error {
+	// maxRedirects — максимальное число перенаправлений одного HTTP-запроса.
 	const maxRedirects = 10
 
 	if len(via) >= maxRedirects {
@@ -131,6 +153,7 @@ func sameHostRedirect(req *http.Request, via []*http.Request) error {
 	return nil
 }
 
+// parseOptions строго разбирает настройки карточки и проверяет формат, авторизацию, разделитель и тайм-аут.
 func parseOptions(raw json.RawMessage) (options, time.Duration, error) {
 	var o options
 
@@ -181,6 +204,7 @@ func ValidateOptions(raw json.RawMessage) error {
 	return err
 }
 
+// Fetch собирает строки по URL источника и параметрам запроса.
 func (c *Collector) Fetch(
 	ctx context.Context,
 	target, query string,
@@ -192,6 +216,7 @@ func (c *Collector) Fetch(
 	)
 }
 
+// FetchCard собирает строки карточки и удаляет значения секретов из текста ошибки.
 func (c *Collector) FetchCard(
 	ctx context.Context,
 	card models.Card,
@@ -218,6 +243,7 @@ func (c *Collector) FetchCard(
 	return nil, errors.New(msg)
 }
 
+// fetch выполняет запрос к именованному источнику или абсолютному URL и декодирует ограниченный ответ.
 func (c *Collector) fetch(
 	ctx context.Context,
 	card models.Card,
@@ -228,6 +254,7 @@ func (c *Collector) fetch(
 		return nil, err
 	}
 
+	// Имя источника задаёт базовый URL; абсолютный URL карточки допускается без настройки.
 	cfg, named := c.sources[card.CardUUID]
 
 	var u *url.URL
@@ -289,6 +316,7 @@ func (c *Collector) fetch(
 		return nil, authErr
 	}
 
+	// Настройка карточки имеет приоритет над тайм-аутом источника и общим значением.
 	timeout := cmp.Or(optTimeout, cfg.Timeout, defaultTimeout)
 
 	ctx, cancel := context.WithTimeout(ctx, timeout)

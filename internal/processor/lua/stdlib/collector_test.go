@@ -13,14 +13,21 @@ import (
 	lua "github.com/yuin/gopher-lua"
 )
 
+// fakePG запоминает запросы и возвращает подготовленные строки PostgreSQL в тестах.
 type fakePG struct {
-	rows   []map[string]any
-	err    error
-	db     string
-	sql    string
+	// rows задаёт строки, возвращаемые тестовым источником.
+	rows []map[string]any
+	// err задаёт ошибку тестового источника.
+	err error
+	// db запоминает имя источника PostgreSQL, переданное тестовому коллектору.
+	db string
+	// sql запоминает SQL-запрос, переданный тестовому источнику.
+	sql string
+	// params запоминает параметры тестового запроса.
 	params map[string]string
 }
 
+// Fetch возвращает строки и ошибку тестового источника.
 func (f *fakePG) Fetch(
 	_ context.Context,
 	db, sql string,
@@ -31,6 +38,7 @@ func (f *fakePG) Fetch(
 	return f.rows, f.err
 }
 
+// run выполняет Lua-скрипт с тестовым источником.
 func run(
 	t *testing.T,
 	queries map[string]stdlib.QueryCollector,
@@ -46,6 +54,7 @@ func run(
 	return l
 }
 
+// TestPGCollect проверяет передачу источника, SQL и параметров из Lua в PostgreSQL-коллектор.
 func TestPGCollect(t *testing.T) {
 	t.Parallel()
 
@@ -89,6 +98,7 @@ x, e = rows[1].x, err`)
 	})
 }
 
+// TestPromCollect проверяет возврат строк и ошибок Prometheus-коллектора в Lua.
 func TestPromCollect(t *testing.T) {
 	t.Parallel()
 
@@ -112,11 +122,15 @@ func TestPromCollect(t *testing.T) {
 	require.Equal(t, lua.LString("boom"), l.GetGlobal("err"))
 }
 
+// fakeCard запоминает карточку и возвращает подготовленные строки HTTP-источника.
 type fakeCard struct {
-	card  models.Card
+	// card запоминает карточку, переданную тестовому источнику.
+	card models.Card
+	// calls считает вызовы тестового источника.
 	calls int
 }
 
+// FetchCard запоминает запрошенную карточку и возвращает тестовые строки.
 func (f *fakeCard) FetchCard(
 	_ context.Context,
 	card models.Card,
@@ -127,6 +141,7 @@ func (f *fakeCard) FetchCard(
 	return []map[string]any{{"x": float64(1)}}, nil
 }
 
+// runHTTP выполняет Lua-скрипт с тестовым HTTP-источником.
 func runHTTP(t *testing.T, f *fakeCard, script string) *lua.LState {
 	t.Helper()
 
@@ -138,6 +153,7 @@ func runHTTP(t *testing.T, f *fakeCard, script string) *lua.LState {
 	return l
 }
 
+// TestHTTPCollect проверяет передачу карточки отчёта в HTTP-коллектор.
 func TestHTTPCollect(t *testing.T) {
 	t.Parallel()
 

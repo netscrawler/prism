@@ -13,16 +13,19 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-// maxRunErrorRunes — предел длины текста ошибки в журнале запусков.
+// Ограничения ниже задают максимальный размер полей истории запусков.
 const (
+	// maxRunErrorRunes ограничивает сохраняемый текст ошибки 4000 символами Unicode.
 	maxRunErrorRunes = 4000
 )
 
 // RunStore — журнал запусков отчётов поверх sqlc-запросов report_run.sql.
 type RunStore struct {
+	// q выполняет типизированные запросы к PostgreSQL.
 	q *sqlcgen.Queries
 }
 
+// NewRunStore создаёт хранилище истории запусков отчётов.
 func NewRunStore(pool *pgxpool.Pool) *RunStore {
 	return &RunStore{q: sqlcgen.New(pool)}
 }
@@ -85,6 +88,7 @@ func (s *RunStore) LastSuccessHash(
 	return *h, true, nil
 }
 
+// List возвращает ограниченный список запусков указанного отчёта.
 func (s *RunStore) List(
 	ctx context.Context,
 	reportName string,
@@ -115,6 +119,7 @@ func (s *RunStore) List(
 	return runs, nil
 }
 
+// DeleteOlderThan удаляет запуски отчётов до указанного времени и возвращает число удалённых строк.
 func (s *RunStore) DeleteOlderThan(
 	ctx context.Context,
 	before time.Time,
@@ -125,6 +130,7 @@ func (s *RunStore) DeleteOlderThan(
 	)
 }
 
+// nilIfEmpty представляет пустую строку как nil для nullable столбца БД.
 func nilIfEmpty(s string) *string {
 	if s == "" {
 		return nil

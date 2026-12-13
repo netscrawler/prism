@@ -7,14 +7,18 @@ import (
 	"support_bot/internal/metrics"
 )
 
+// RoundTripper повторяет временно неудачные HTTP-запросы к источникам.
 type RoundTripper struct {
+	// t выполняет одну попытку HTTP-запроса.
 	t http.RoundTripper
 }
 
+// NewRoundTripper оборачивает HTTP-транспорт повторами временных ошибок.
 func NewRoundTripper(tr http.RoundTripper) RoundTripper {
 	return RoundTripper{t: tr}
 }
 
+// RoundTrip выполняет HTTP-запрос с ограниченным числом повторов и паузой.
 func (x RoundTripper) RoundTrip(req *http.Request) (*http.Response, error) {
 	ctx := req.Context()
 

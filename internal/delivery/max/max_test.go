@@ -22,12 +22,17 @@ import (
 
 // fakeMax эмулирует API MAX: выдачу upload URL, приём файла и отправку сообщения.
 type fakeMax struct {
-	mu          sync.Mutex
-	failUpload  map[string]bool // имя файла -> всегда 500
-	failSend    bool
-	sendCalls   int
+	// mu защищает состояние тестового API при параллельных вызовах.
+	mu         sync.Mutex
+	failUpload map[string]bool // имя файла -> всегда 500
+	// failSend задаёт ошибку отправки тестового API.
+	failSend bool
+	// sendCalls считает вызовы отправки тестового API.
+	sendCalls int
+	// uploadCalls считает вызовы загрузки тестового API.
 	uploadCalls map[string]int
-	sent        []maxModel.NewMessageBody
+	// sent содержит сообщения, отправленные тестовым API.
+	sent []maxModel.NewMessageBody
 }
 
 // apiError отвечает ошибкой API в JSON, иначе клиент MAX сам повторяет запрос с паузами в секунды.
@@ -37,6 +42,7 @@ func apiError(w http.ResponseWriter) {
 	_, _ = io.WriteString(w, `{"code":"internal.error","message":"boom"}`)
 }
 
+// newAdaptor создаёт адаптер Max с тестовым API.
 func newAdaptor(t *testing.T, f *fakeMax) *Adaptor {
 	t.Helper()
 
@@ -123,10 +129,12 @@ func newAdaptor(t *testing.T, f *fakeMax) *Adaptor {
 	)
 }
 
+// file создаёт тестовый файл для отправки.
 func file(name string) models.Data {
 	return models.Data{Data: bytes.NewBufferString("data"), FileName: name}
 }
 
+// TestSendUploadsPartial проверяет возврат успешных загрузок при ошибке одного вложения.
 func TestSendUploadsPartial(t *testing.T) {
 	f := &fakeMax{failUpload: map[string]bool{"bad.txt": true}}
 	adp := newAdaptor(t, f)
@@ -153,6 +161,7 @@ func TestSendUploadsPartial(t *testing.T) {
 	}
 }
 
+// TestSendUploadsAllFail проверяет ошибку, когда все вложения не удалось загрузить.
 func TestSendUploadsAllFail(t *testing.T) {
 	f := &fakeMax{failUpload: map[string]bool{"a.txt": true, "b.txt": true}}
 	adp := newAdaptor(t, f)
@@ -171,6 +180,7 @@ func TestSendUploadsAllFail(t *testing.T) {
 	}
 }
 
+// TestSendUploadsAttachType проверяет выбор типа вложения для файлов и изображений.
 func TestSendUploadsAttachType(t *testing.T) {
 	f := &fakeMax{}
 	adp := newAdaptor(t, f)
@@ -201,6 +211,7 @@ func TestSendUploadsAttachType(t *testing.T) {
 	}
 }
 
+// TestSendTextRetriesAndReturnsLastError проверяет повтор отправки текста и возврат последней ошибки.
 func TestSendTextRetriesAndReturnsLastError(t *testing.T) {
 	f := &fakeMax{failSend: true}
 	adp := newAdaptor(t, f)
@@ -219,6 +230,7 @@ func TestSendTextRetriesAndReturnsLastError(t *testing.T) {
 	}
 }
 
+// TestSendTextCancelledCtxStopsRetries проверяет остановку повторов после отмены контекста.
 func TestSendTextCancelledCtxStopsRetries(t *testing.T) {
 	f := &fakeMax{failSend: true}
 	adp := newAdaptor(t, f)

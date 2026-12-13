@@ -7,20 +7,30 @@ import (
 	"testing"
 )
 
+// TestETag проверяет формат сильной метки версии ресурса.
 func TestETag(t *testing.T) {
 	if got := ETag("report", "7", 3); got != `"report:7:3"` {
 		t.Fatalf("got %s", got)
 	}
 }
 
+// TestParseIfMatch проверяет разбор и отклонение неверных заголовков If-Match.
 func TestParseIfMatch(t *testing.T) {
 	tests := []struct {
-		name    string
+		// name — название проверяемого сценария.
+		name string
+		// headers — значения заголовка If-Match.
 		headers []string
-		typ, id string
-		rev     int64
-		code    int
-		kind    string
+		// typ — тип ресурса в ETag.
+		typ string
+		// id — идентификатор ресурса в ETag.
+		id string
+		// rev — ожидаемая версия ресурса.
+		rev int64
+		// code — ожидаемый код состояния HTTP.
+		code int
+		// kind — ожидаемый машинный код ошибки.
+		kind string
 	}{
 		{"valid", []string{`"report:1:2"`}, "report", "1", 2, 0, ""},
 		{"colon in id", []string{`"chat:a:b:5"`}, "chat", "a:b", 5, 0, ""},
@@ -124,6 +134,7 @@ func TestParseIfMatch(t *testing.T) {
 	}
 }
 
+// TestVersionConflict_WriteCtx проверяет ответ о конфликте версий с текущей меткой ресурса.
 func TestVersionConflict_WriteCtx(t *testing.T) {
 	req := httptest.NewRequest(http.MethodPut, "/", http.NoBody)
 

@@ -10,15 +10,21 @@ import (
 	"github.com/mymmrac/telego"
 )
 
+// UserProvider задаёт доступ к пользователям для проверки прав.
 type UserProvider interface {
+	// IsAllowed возвращает роль пользователя Telegram или ошибку отказа в доступе.
 	IsAllowed(ctx context.Context, id int64) (string, error)
 }
 
+// Mw проверяет доступ пользователя к маршрутам Telegram.
 type Mw struct {
+	// userPr загружает пользователя для проверки доступа.
 	userPr UserProvider
-	l      *slog.Logger
+	// l записывает результат проверки доступа.
+	l *slog.Logger
 }
 
+// NewMw создаёт фильтры доступа к маршрутам Telegram.
 func NewMw(uPr UserProvider) *Mw {
 	l := slog.Default()
 
@@ -28,6 +34,7 @@ func NewMw(uPr UserProvider) *Mw {
 	}
 }
 
+// AdminFilter пропускает только обновления от администраторов.
 func (mw Mw) AdminFilter(ctx context.Context, update telego.Update) bool {
 	var userID int64
 
@@ -54,6 +61,7 @@ func (mw Mw) AdminFilter(ctx context.Context, update telego.Update) bool {
 	return role == models.AdminRole || role == models.PrimaryAdminRole
 }
 
+// UserFilter пропускает только обновления от зарегистрированных пользователей.
 func (mw Mw) UserFilter(ctx context.Context, update telego.Update) bool {
 	var userID int64
 

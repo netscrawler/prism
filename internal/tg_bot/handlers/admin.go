@@ -18,14 +18,21 @@ import (
 	tu "github.com/mymmrac/telego/telegoutil"
 )
 
+// AdminHandler обрабатывает административные команды и callback-запросы Telegram.
 type AdminHandler struct {
-	bot         *telego.Bot
+	// bot отправляет сообщения через Telegram Bot API.
+	bot *telego.Bot
+	// userService предоставляет операции с пользователями.
 	userService *service.User
+	// chatService предоставляет операции с чатами.
 	chatService *service.Chat
-	report      *service.Report
-	state       *State
+	// report предоставляет операции с отчётами.
+	report *service.Report
+	// state хранит состояние текущих диалогов.
+	state *State
 }
 
+// NewAdminHandler создаёт обработчик административных команд с нужными сервисами.
 func NewAdminHandler(
 	bot *telego.Bot,
 	userService *service.User,
@@ -42,10 +49,12 @@ func NewAdminHandler(
 	}
 }
 
+// Start показывает начальное меню для текущей роли пользователя.
 func (h *AdminHandler) Start(ctx *th.Context, message telego.Message) error {
 	return showAdminMenu(ctx.Bot(), message)
 }
 
+// ListReports показывает первую страницу доступных отчётов.
 func (h *AdminHandler) ListReports(
 	ctx *th.Context,
 	query telego.CallbackQuery,
@@ -76,6 +85,7 @@ func (h *AdminHandler) ListReports(
 	return err
 }
 
+// LoadReportPage показывает выбранную страницу списка отчётов.
 func (h *AdminHandler) LoadReportPage(
 	ctx *th.Context,
 	query telego.CallbackQuery,
@@ -125,6 +135,7 @@ func (h *AdminHandler) LoadReportPage(
 	return err
 }
 
+// IgnoreReportPage подтверждает callback, который не меняет текущую страницу.
 func (h *AdminHandler) IgnoreReportPage(
 	ctx *th.Context,
 	query telego.CallbackQuery,
@@ -136,6 +147,7 @@ func (h *AdminHandler) IgnoreReportPage(
 	return err
 }
 
+// SelectReport показывает сведения и действия для выбранного отчёта.
 func (h *AdminHandler) SelectReport(
 	ctx *th.Context,
 	query telego.CallbackQuery,
@@ -173,6 +185,7 @@ func (h *AdminHandler) SelectReport(
 	return editOrSendRich(ctx, query, rpInf.String(), &mark)
 }
 
+// ListRuns показывает последние запуски выбранного отчёта.
 func (h *AdminHandler) ListRuns(
 	ctx *th.Context,
 	query telego.CallbackQuery,
@@ -210,6 +223,7 @@ func (h *AdminHandler) ListRuns(
 	)
 }
 
+// ResendSelectReport ставит повторную отправку выбранного отчёта в очередь.
 func (h *AdminHandler) ResendSelectReport(
 	ctx *th.Context,
 	query telego.CallbackQuery,
@@ -242,6 +256,7 @@ func (h *AdminHandler) ResendSelectReport(
 	)
 }
 
+// GenerateSelectedReport запускает выбранный отчёт с указанным периодом.
 func (h *AdminHandler) GenerateSelectedReport(
 	ctx *th.Context,
 	query telego.CallbackQuery,
@@ -320,6 +335,7 @@ func (h *AdminHandler) GenerateSelectedReport(
 	)
 }
 
+// ManageUsers показывает меню управления пользователями.
 func (h *AdminHandler) ManageUsers(
 	ctx *th.Context,
 	query telego.CallbackQuery,
@@ -343,6 +359,7 @@ func (h *AdminHandler) ManageUsers(
 	)
 }
 
+// AddUser переводит диалог в режим ввода имени нового пользователя.
 func (h *AdminHandler) AddUser(
 	ctx *th.Context,
 	query telego.CallbackQuery,
@@ -357,6 +374,7 @@ func (h *AdminHandler) AddUser(
 	)
 }
 
+// RemoveUser переводит диалог в режим ввода имени удаляемого пользователя.
 func (h *AdminHandler) RemoveUser(
 	ctx *th.Context,
 	query telego.CallbackQuery,
@@ -371,6 +389,7 @@ func (h *AdminHandler) RemoveUser(
 	)
 }
 
+// ListUsers показывает список пользователей.
 func (h *AdminHandler) ListUsers(
 	ctx *th.Context,
 	query telego.CallbackQuery,
@@ -417,6 +436,7 @@ func (h *AdminHandler) ListUsers(
 	return editOrSend(ctx, query, "Список пользователей", &mkp)
 }
 
+// DeleteUser удаляет выбранного пользователя после проверки запроса.
 func (h *AdminHandler) DeleteUser(
 	ctx *th.Context,
 	query telego.CallbackQuery,
@@ -479,6 +499,7 @@ func (h *AdminHandler) DeleteUser(
 	)
 }
 
+// ShowUser показывает сведения о выбранном пользователе.
 func (h *AdminHandler) ShowUser(
 	ctx *th.Context,
 	query telego.CallbackQuery,
@@ -513,6 +534,7 @@ func (h *AdminHandler) ShowUser(
 	return editOrSend(ctx, query, text, nil)
 }
 
+// AddChat переводит диалог в режим добавления чата.
 func (h *AdminHandler) AddChat(ctx *th.Context, message telego.Message) error {
 	if message.Chat.Type != telego.ChatTypePrivate &&
 		message.Chat.Type != telego.ChatTypeGroup {
@@ -540,6 +562,7 @@ func (h *AdminHandler) AddChat(ctx *th.Context, message telego.Message) error {
 	return err
 }
 
+// ListChats показывает список зарегистрированных чатов.
 func (h *AdminHandler) ListChats(
 	ctx *th.Context,
 	query telego.CallbackQuery,
@@ -576,6 +599,7 @@ func (h *AdminHandler) ListChats(
 	return editOrSend(ctx, query, "Список чатов", &mkp)
 }
 
+// DeleteChat запрашивает подтверждение удаления выбранного чата.
 func (h *AdminHandler) DeleteChat(
 	ctx *th.Context,
 	query telego.CallbackQuery,
@@ -606,6 +630,7 @@ func (h *AdminHandler) DeleteChat(
 	)
 }
 
+// ConfirmDeleteChat удаляет выбранный чат после подтверждения.
 func (h *AdminHandler) ConfirmDeleteChat(
 	ctx *th.Context,
 	query telego.CallbackQuery,
@@ -647,6 +672,7 @@ func (h *AdminHandler) ConfirmDeleteChat(
 	)
 }
 
+// ShowChat показывает сведения о выбранном чате.
 func (h *AdminHandler) ShowChat(
 	ctx *th.Context,
 	query telego.CallbackQuery,
@@ -706,6 +732,7 @@ func (h *AdminHandler) ShowChat(
 	})
 }
 
+// ManageCrons показывает меню управления расписаниями.
 func (h *AdminHandler) ManageCrons(
 	ctx *th.Context,
 	query telego.CallbackQuery,
@@ -749,6 +776,7 @@ func (h *AdminHandler) Back(ctx *th.Context, query telego.CallbackQuery) error {
 	)
 }
 
+// ListCrons показывает список расписаний.
 func (h *AdminHandler) ListCrons(
 	ctx *th.Context,
 	query telego.CallbackQuery,
@@ -761,6 +789,7 @@ func (h *AdminHandler) ListCrons(
 	)
 }
 
+// SwitchCronStatus меняет активность выбранного расписания.
 func (h *AdminHandler) SwitchCronStatus(
 	ctx *th.Context,
 	query telego.CallbackQuery,
@@ -773,6 +802,7 @@ func (h *AdminHandler) SwitchCronStatus(
 	)
 }
 
+// StartJobs включает выполнение заданий по расписанию.
 func (h *AdminHandler) StartJobs(
 	ctx *th.Context,
 	query telego.CallbackQuery,
@@ -787,6 +817,7 @@ func (h *AdminHandler) StartJobs(
 	)
 }
 
+// StopJobs приостанавливает выполнение заданий по расписанию.
 func (h *AdminHandler) StopJobs(
 	ctx *th.Context,
 	query telego.CallbackQuery,
@@ -801,6 +832,7 @@ func (h *AdminHandler) StopJobs(
 	)
 }
 
+// showAdminMenu отправляет администратору главное меню.
 func showAdminMenu(bot *telego.Bot, message telego.Message) error {
 	rmkp := tu.InlineKeyboard(
 		tu.InlineKeyboardCols(

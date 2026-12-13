@@ -8,7 +8,9 @@ import (
 	"sync"
 )
 
+// Параметры ниже задают маску и ограничения на длину секретов и ключа.
 const (
+	// mask задаёт строку, показываемую вместо секретного значения.
 	mask = "***"
 	// minLen: более короткие значения не регистрируются, чтобы не испортить весь текст.
 	minLen = 4
@@ -20,14 +22,23 @@ const (
 // MarshalYAML намеренно нет: config update должен писать реальное значение.
 type String string
 
-func (s String) Value() string      { return string(s) }
-func (String) String() string       { return mask }
-func (String) GoString() string     { return mask }
+// Value возвращает исходное секретное значение для явного использования.
+func (s String) Value() string { return string(s) }
+
+// String возвращает маску вместо секретного значения при печати.
+func (String) String() string { return mask }
+
+// GoString возвращает маску при форматировании секретного значения через %#v.
+func (String) GoString() string { return mask }
+
+// LogValue передаёт в slog маску вместо секретного значения.
 func (String) LogValue() slog.Value { return slog.StringValue(mask) }
 
+// MarshalJSON кодирует секретное значение в JSON как маску.
 func (String) MarshalJSON() ([]byte, error) { return []byte(`"` + mask + `"`), nil }
 
 var (
+	// mu защищает список зарегистрированных секретов при параллельном доступе.
 	mu      sync.RWMutex
 	secrets []string // по убыванию длины
 )
@@ -63,6 +74,7 @@ func Redact(s string) string {
 	return s
 }
 
+// reset очищает список зарегистрированных секретов между тестами.
 func reset() {
 	mu.Lock()
 

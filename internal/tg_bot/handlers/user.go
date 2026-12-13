@@ -17,16 +17,24 @@ import (
 	tu "github.com/mymmrac/telego/telegoutil"
 )
 
+// UserHandler обрабатывает пользовательские команды и callback-запросы Telegram.
 type UserHandler struct {
-	bot         *telego.Bot
+	// bot отправляет сообщения через Telegram Bot API.
+	bot *telego.Bot
+	// chatService предоставляет операции с чатами.
 	chatService *service.Chat
+	// userService предоставляет операции с пользователями.
 	userService *service.User
-	report      *service.Report
-	state       *State
+	// report предоставляет операции с отчётами.
+	report *service.Report
+	// state хранит состояние текущих диалогов.
+	state *State
 
+	// log записывает события и ошибки Telegram-сервиса.
 	log *slog.Logger
 }
 
+// NewUserHandler создаёт обработчик пользовательских команд с нужными сервисами.
 func NewUserHandler(
 	bot *telego.Bot,
 	chatService *service.Chat,
@@ -43,6 +51,7 @@ func NewUserHandler(
 	}
 }
 
+// showUserMenu отправляет пользователю главное меню.
 func showUserMenu(bot *telego.Bot, message telego.Message) error {
 	rmkp := tu.InlineKeyboard(
 		tu.InlineKeyboardCols(1, menu.ShowReports)...)
@@ -59,7 +68,9 @@ func showUserMenu(bot *telego.Bot, message telego.Message) error {
 	return err
 }
 
+// Текст ниже содержит справку по командам пользователя.
 const (
+	// helpMsg содержит справочный текст команды help.
 	helpMsg = `
 Вот что можно сделать:
 • /start — открыть главное меню
@@ -68,10 +79,12 @@ const (
 `
 )
 
+// Start показывает начальное меню для текущей роли пользователя.
 func (u *UserHandler) Start(ctx *th.Context, message telego.Message) error {
 	return showUserMenu(ctx.Bot(), message)
 }
 
+// Help отправляет справку по командам бота.
 func (u *UserHandler) Help(ctx *th.Context, message telego.Message) error {
 	_, err := ctx.Bot().SendMessage(ctx.Context(), &telego.SendMessageParams{
 		ChatID: tu.ID(message.Chat.ID),
@@ -101,6 +114,7 @@ func (u *UserHandler) Back(ctx *th.Context, query telego.CallbackQuery) error {
 	)
 }
 
+// LoadReportsPage показывает выбранную страницу пользовательского списка отчётов.
 func (u *UserHandler) LoadReportsPage(
 	ctx *th.Context,
 	query telego.CallbackQuery,
@@ -149,6 +163,7 @@ func (u *UserHandler) LoadReportsPage(
 	return err
 }
 
+// IgnoreReportPage подтверждает callback, который не меняет текущую страницу.
 func (u *UserHandler) IgnoreReportPage(
 	ctx *th.Context,
 	query telego.CallbackQuery,
@@ -160,6 +175,7 @@ func (u *UserHandler) IgnoreReportPage(
 	return err
 }
 
+// GenerateSelectedReport запускает выбранный отчёт с указанным периодом.
 func (u *UserHandler) GenerateSelectedReport(
 	ctx *th.Context,
 	query telego.CallbackQuery,
@@ -235,6 +251,7 @@ func (u *UserHandler) GenerateSelectedReport(
 	)
 }
 
+// LoadReports показывает первую страницу доступных пользователю отчётов.
 func (u *UserHandler) LoadReports(
 	ctx *th.Context,
 	query telego.CallbackQuery,

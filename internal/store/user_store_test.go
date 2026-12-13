@@ -18,10 +18,7 @@ func NewUserStoreForTest(q *sqlcgen.Queries) *UserStore {
 }
 
 // TestUserStore_GetByUsername_ReturnsPopulatedUser проверяет, что
-// GetByUsername возвращает реально заполненную структуру, а не nil —
-// это баг, который был в старой реализации (var user *models.User без
-// выделения памяти, переданный в db.GetContext, приводил к панике при
-// любом совпадении).
+// [UserStore.GetByUsername] возвращает заполненную модель пользователя.
 func TestUserStore_GetByUsername_ReturnsPopulatedUser(t *testing.T) {
 	pool, err := pgxmock.NewPool()
 	if err != nil {
@@ -75,8 +72,7 @@ func TestUserStore_GetByUsername_ReturnsPopulatedUser(t *testing.T) {
 }
 
 // TestUserStore_GetAllAdmins_ReturnsOnlyAdminAndPrimaryRoles проверяет,
-// что GetAllAdmins возвращает только пользователей с ролью admin/primary —
-// именно так фильтровала старая реализация (role in ('admin', 'primary')).
+// что [UserStore.GetAllAdmins] возвращает только роли admin и primary.
 func TestUserStore_GetAllAdmins_ReturnsOnlyAdminAndPrimaryRoles(t *testing.T) {
 	pool, err := pgxmock.NewPool()
 	if err != nil {

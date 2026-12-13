@@ -33,18 +33,34 @@ func testXLSX(t *testing.T) string {
 	return buf.String()
 }
 
+// TestDecode проверяет преобразование поддерживаемых форматов ответа в строки данных.
 func TestDecode(t *testing.T) {
 	t.Parallel()
 
+	// xlsxType — тип содержимого книги XLSX в HTTP-ответе.
 	const xlsxType = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 
 	xlsx := testXLSX(t)
 
 	tests := []struct {
-		name                                    string
-		format, ctype, root, delim, sheet, body string
-		want                                    []map[string]any
-		wantErr                                 string
+		// name — название проверяемого формата и варианта ответа.
+		name string
+		// format — явно выбранный формат ответа.
+		format string
+		// ctype — тип содержимого HTTP-ответа.
+		ctype string
+		// root — путь к данным внутри документа.
+		root string
+		// delim — разделитель полей CSV.
+		delim string
+		// sheet — имя листа XLSX.
+		sheet string
+		// body — тело ответа для декодирования.
+		body string
+		// want — ожидаемые строки данных.
+		want []map[string]any
+		// wantErr — ожидаемый текст ошибки; пустая строка означает успех.
+		wantErr string
 	}{
 		{
 			name: "json root and flatten", ctype: "application/json",
@@ -191,6 +207,7 @@ func TestDecode(t *testing.T) {
 	}
 }
 
+// TestXMLDepth проверяет ограничение вложенности XML и допуск разрешённой глубины.
 func TestXMLDepth(t *testing.T) {
 	t.Parallel()
 

@@ -10,6 +10,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+// TestDataFromMapSlice проверяет загрузку набора строк в таблицы DuckDB.
 func TestDataFromMapSlice(t *testing.T) {
 	t.Parallel()
 	t.Run("one table load", func(t *testing.T) {
@@ -213,6 +214,7 @@ left join other_table on some_table.id = other_table.id`,
 	})
 }
 
+// TestSqlOperations проверяет SQL-запросы к загруженным таблицам DuckDB.
 func TestSqlOperations(t *testing.T) {
 	t.Parallel()
 	t.Run("join tables", func(t *testing.T) {
@@ -288,6 +290,7 @@ func TestSqlOperations(t *testing.T) {
 	})
 }
 
+// TestEmptyDataRejected проверяет отказ создавать таблицу без столбцов.
 func TestEmptyDataRejected(t *testing.T) {
 	t.Parallel()
 
@@ -308,6 +311,7 @@ func TestEmptyDataRejected(t *testing.T) {
 	require.ErrorIs(t, err, duck.ErrCreateTableNoColumnInData)
 }
 
+// TestLoadDataQuotesIdentifiers проверяет экранирование имён таблиц и столбцов при загрузке.
 func TestLoadDataQuotesIdentifiers(t *testing.T) {
 	t.Parallel()
 

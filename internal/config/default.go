@@ -25,12 +25,17 @@ import (
 
 // Значения-заглушки для примера конфига.
 const (
-	exampleName     = "example"
-	exampleName2    = "example-2"
+	// exampleName задаёт пример имени в конфигурации.
+	exampleName = "example"
+	// exampleName2 задаёт второй пример имени в конфигурации.
+	exampleName2 = "example-2"
+	// examplePassword задаёт пример пароля в конфигурации.
 	examplePassword = "password"
-	exampleToken    = "token"
+	// exampleToken задаёт пример токена в конфигурации.
+	exampleToken = "token"
 )
 
+// Default создаёт пример конфигурации со значениями по умолчанию.
 func Default() *Config {
 	return &Config{
 		Log: logger.LogConfig{

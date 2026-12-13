@@ -9,6 +9,7 @@ import (
 	"testing"
 )
 
+// TestLiveReloadEscapesTemplatePath проверяет экранирование имени шаблона в скрипте обновления.
 func TestLiveReloadEscapesTemplatePath(t *testing.T) {
 	t.Parallel()
 
@@ -36,6 +37,7 @@ func TestLiveReloadEscapesTemplatePath(t *testing.T) {
 	}
 }
 
+// TestTextWrapEscapesContent проверяет экранирование HTML внутри текстового шаблона.
 func TestTextWrapEscapesContent(t *testing.T) {
 	t.Parallel()
 
@@ -48,7 +50,12 @@ func TestTextWrapEscapesContent(t *testing.T) {
 
 	if err := tmpl.Execute(
 		&out,
-		struct{ TemplateName, Content string }{
+		struct {
+			// TemplateName содержит имя выводимого шаблона.
+			TemplateName string
+			// Content содержит результат выполнения текстового шаблона.
+			Content string
+		}{
 			Content: "<script>alert(1)</script>",
 		},
 	); err != nil {

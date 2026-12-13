@@ -12,6 +12,7 @@ func ETag(typ, id string, rev int64) string {
 	return fmt.Sprintf(`"%s:%s:%d"`, typ, id, rev)
 }
 
+// invalidIfMatch создаёт ошибку неверного заголовка If-Match.
 func invalidIfMatch(msg string) *HTTPError {
 	return NewHTTPError(http.StatusBadRequest, "invalid_if_match", msg)
 }

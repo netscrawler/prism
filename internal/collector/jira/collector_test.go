@@ -8,6 +8,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+// TestFetchSendsRealToken проверяет передачу настоящего токена в запросе Jira.
 func TestFetchSendsRealToken(t *testing.T) {
 	var got string
 

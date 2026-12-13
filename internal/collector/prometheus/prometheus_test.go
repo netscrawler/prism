@@ -13,6 +13,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+// TestBuildSources проверяет настройки прямых источников и подключений через Grafana.
 func TestBuildSources(t *testing.T) {
 	gr := map[string]GrafanaConfig{
 		"ops": {
@@ -24,8 +25,11 @@ func TestBuildSources(t *testing.T) {
 	}
 
 	bad := []struct {
+		// name — название неверной настройки источника.
 		name string
-		cfg  Config
+		// cfg — проверяемые настройки источника.
+		cfg Config
+		// want — ожидаемый фрагмент текста ошибки.
 		want string
 	}{
 		{
@@ -106,6 +110,7 @@ func TestBuildSources(t *testing.T) {
 	require.Equal(t, defaultTimeout, srcs["proxy0"].timeout)
 }
 
+// TestBuildRequest проверяет выбор мгновенного запроса или запроса интервала и подстановку параметров.
 func TestBuildRequest(t *testing.T) {
 	path, v, err := buildRequest(`sum(rate(x{s="${svc}"}[${rng}])) $raw`,
 		map[string]string{"svc": "api", "rng": "5m", "extra": "1"})
@@ -147,6 +152,7 @@ func TestBuildRequest(t *testing.T) {
 	require.ErrorContains(t, err, "end, step")
 }
 
+// newTestCollector создаёт сборщик для тестового HTTP-сервера.
 func newTestCollector(
 	t *testing.T,
 	h http.HandlerFunc,
@@ -177,6 +183,7 @@ func newTestCollector(
 	return c
 }
 
+// respond отправляет тестовый ответ Prometheus API.
 func respond(body string) http.HandlerFunc {
 	return func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
@@ -185,6 +192,7 @@ func respond(body string) http.HandlerFunc {
 	}
 }
 
+// TestFetchVector проверяет преобразование мгновенного вектора в строки отчёта.
 func TestFetchVector(t *testing.T) {
 	var got *http.Request
 
@@ -218,6 +226,7 @@ func TestFetchVector(t *testing.T) {
 	}, rows)
 }
 
+// TestFetchMatrix проверяет преобразование матрицы временных рядов в строки отчёта.
 func TestFetchMatrix(t *testing.T) {
 	var got *http.Request
 
@@ -242,6 +251,7 @@ func TestFetchMatrix(t *testing.T) {
 	}, rows)
 }
 
+// TestFetchErrors проверяет обработку ошибок HTTP и Prometheus API.
 func TestFetchErrors(t *testing.T) {
 	c := newTestCollector(
 		t,
@@ -286,6 +296,7 @@ func TestFetchErrors(t *testing.T) {
 	require.ErrorContains(t, err, "invalid API key")
 }
 
+// TestFetchAuth проверяет передачу настроек авторизации в HTTP-запросе.
 func TestFetchAuth(t *testing.T) {
 	var got *http.Request
 
@@ -325,6 +336,7 @@ func TestFetchAuth(t *testing.T) {
 	require.Equal(t, "p", p)
 }
 
+// TestNewValidates проверяет отказ при неверных настройках источника.
 func TestNewValidates(t *testing.T) {
 	_, err := New(map[string]Config{"x": {}}, nil, slog.Default())
 	require.ErrorContains(t, err, `"x"`)

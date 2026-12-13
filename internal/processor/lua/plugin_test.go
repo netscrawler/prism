@@ -12,6 +12,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+// TestLuaPlugin_LoadStopsOnContextDeadline проверяет прерывание загрузки Lua-скрипта по истечении контекста.
 func TestLuaPlugin_LoadStopsOnContextDeadline(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Millisecond)
 	defer cancel()
@@ -23,6 +24,7 @@ func TestLuaPlugin_LoadStopsOnContextDeadline(t *testing.T) {
 	require.ErrorContains(t, err, "context deadline exceeded")
 }
 
+// TestLuaPlugin_ExecuteStopsOnContextDeadline проверяет прерывание исполнения Lua-скрипта по истечении контекста.
 func TestLuaPlugin_ExecuteStopsOnContextDeadline(t *testing.T) {
 	plugin, err := plugins.NewLuaPlugin(
 		t.Context(),
@@ -38,6 +40,7 @@ func TestLuaPlugin_ExecuteStopsOnContextDeadline(t *testing.T) {
 	require.ErrorContains(t, err, "context deadline exceeded")
 }
 
+// TestLuaPlugin_Execute проверяет выполнение Lua-скрипта с набором данных отчёта.
 func TestLuaPlugin_Execute(t *testing.T) {
 	t.Parallel()
 

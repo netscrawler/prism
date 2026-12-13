@@ -6,6 +6,7 @@ import (
 	"os"
 )
 
+// Setup настраивает глобальный журнал по конфигурации.
 func Setup(logCfg LogConfig) (*slog.Logger, error) {
 	mw, err := getWriters(logCfg)
 
@@ -18,6 +19,7 @@ func Setup(logCfg LogConfig) (*slog.Logger, error) {
 	return log, err
 }
 
+// getLogger создаёт обработчик slog с указанным форматом и выходом.
 func getLogger(
 	format string,
 	writer io.Writer,
@@ -34,6 +36,7 @@ func getLogger(
 	)
 }
 
+// getOpts собирает параметры обработчика slog из конфигурации.
 func getOpts(cfg LogConfig) *slog.HandlerOptions {
 	var opts *slog.HandlerOptions
 
@@ -63,6 +66,7 @@ func getOpts(cfg LogConfig) *slog.HandlerOptions {
 	return opts
 }
 
+// getWriters открывает выходы журнала, заданные в конфигурации.
 func getWriters(logCfg LogConfig) (io.Writer, error) {
 	var writers []io.Writer
 

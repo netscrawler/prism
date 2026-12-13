@@ -8,6 +8,7 @@ import (
 	"github.com/Masterminds/sprig/v3"
 )
 
+// ExecuteTemplate выполняет текстовый шаблон с функциями обработки данных отчёта.
 func ExecuteTemplate(templ string, data ...any) (string, error) {
 	allFuncs := sprig.TxtFuncMap()
 	maps.Copy(allFuncs, FuncMap)

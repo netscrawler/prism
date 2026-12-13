@@ -24,7 +24,7 @@ import (
 // (LK access groups); обработчик отвечает 409 name_taken.
 var ErrGroupNameTaken = errors.New("group name already taken")
 
-// Константы задают значения и ограничения для groups.
+// Константы ниже задают имена и связи групп доступа.
 const (
 	// maxGroupNameLen — максимум символов в имени группы.
 	maxGroupNameLen = 128

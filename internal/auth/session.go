@@ -20,7 +20,7 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
-// Константы задают значения и ограничения для session.
+// Константы ниже задают срок жизни и число пользовательских сессий.
 const (
 	// CookieName — имя cookie серверной сессии.
 	CookieName = "sbot_session"
@@ -57,6 +57,7 @@ func HashToken(token string) []byte {
 // SessionDB — пул: транзакции для Create, запросы без транзакции для Authenticate.
 type SessionDB interface {
 	sqlcgen.DBTX
+	// Begin открывает транзакцию для операций с сессией.
 	Begin(context.Context) (pgx.Tx, error)
 }
 

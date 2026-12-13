@@ -10,11 +10,13 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-// CronStore хранит расписания (таблица crons) и их связи с отчётами
-// (таблица report_crons): активные расписания читает планировщик
-// (internal/sheduler), а привязки cron→отчёт — event_creator.
-type CronStore struct{ q *sqlcgen.Queries }
+// CronStore хранит расписания и связи расписаний с отчётами.
+type CronStore struct {
+	// q выполняет типизированные запросы к PostgreSQL.
+	q *sqlcgen.Queries
+}
 
+// NewCronStore создаёт хранилище расписаний поверх пула PostgreSQL.
 func NewCronStore(pool *pgxpool.Pool) *CronStore {
 	return &CronStore{q: sqlcgen.New(pool)}
 }
@@ -78,6 +80,7 @@ func (s *CronStore) LoadEventsByCronName(
 	return events, nil
 }
 
+// mapCronRow преобразует строку БД в модель расписания.
 func mapCronRow(row sqlcgen.ListActiveCronsRow) models.SheduleUnit {
 	return models.SheduleUnit{
 		Crontab:   row.Cron,
@@ -86,6 +89,7 @@ func mapCronRow(row sqlcgen.ListActiveCronsRow) models.SheduleUnit {
 	}
 }
 
+// mapReportCronEvents сопоставляет расписания отчёта с именами событий.
 func mapReportCronEvents(
 	rows []sqlcgen.ListEventsForActiveReportsRow,
 ) []models.ReportCronEvent {

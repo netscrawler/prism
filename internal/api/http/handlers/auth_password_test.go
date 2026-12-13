@@ -19,22 +19,22 @@ import (
 	"github.com/pashagolub/pgxmock/v4"
 )
 
-// Константы задают значения для тестов HTTP-обработчиков.
+// Значения ниже задают SQL-запросы и пароль для проверки смены пароля.
 const (
-	// newPW задаёт тестовое значение для new pw.
-	newPW       = "BrandNewPassword-1!"
-	// byIDQ задаёт фрагмент SQL-запроса для проверки by idq.
-	byIDQ       = "select id, login"
-	// chgQ задаёт фрагмент SQL-запроса для проверки chg q.
-	chgQ        = "must_change_password = false"
-	// resetQ задаёт фрагмент SQL-запроса для проверки reset q.
-	resetQ      = "must_change_password = true, failed_logins = 0"
-	// delAccSessQ задаёт фрагмент SQL-запроса для проверки del acc sess q.
+	// newPW содержит новый пароль для HTTP-тестов.
+	newPW = "BrandNewPassword-1!"
+	// byIDQ содержит SQL-шаблон чтения учётной записи по идентификатору.
+	byIDQ = "select id, login"
+	// chgQ содержит SQL-шаблон изменения локального пароля.
+	chgQ = "must_change_password = false"
+	// resetQ содержит SQL-шаблон сброса локального пароля.
+	resetQ = "must_change_password = true, failed_logins = 0"
+	// delAccSessQ содержит SQL-шаблон удаления сессий учётной записи.
 	delAccSessQ = "delete from sessions where account_id"
-	// revokeAllQ задаёт фрагмент SQL-запроса для проверки revoke all q.
-	revokeAllQ  = "update api_tokens set revoked_at"
-	// changeURL задаёт путь запроса для теста change url.
-	changeURL   = "/api/v1/auth/password"
+	// revokeAllQ содержит SQL-шаблон отзыва API-токенов учётной записи.
+	revokeAllQ = "update api_tokens set revoked_at"
+	// changeURL содержит путь HTTP-запроса смены пароля.
+	changeURL = "/api/v1/auth/password"
 )
 
 // resetURL задаёт путь административного сброса пароля в тестах.
@@ -147,7 +147,7 @@ func accountByID(
 	)
 }
 
-// TestChangePassword_Success проверяет сценарий change password success.
+// TestChangePassword_Success проверяет успешную смену пароля через HTTP.
 func TestChangePassword_Success(t *testing.T) {
 	var newHash pwCap
 
@@ -198,7 +198,7 @@ func TestChangePassword_Success(t *testing.T) {
 	}
 }
 
-// TestChangePassword_WrongCurrent проверяет сценарий change password wrong current.
+// TestChangePassword_WrongCurrent проверяет отказ при неверном текущем пароле.
 func TestChangePassword_WrongCurrent(t *testing.T) {
 	rec := callPw(t, func(p pgxmock.PgxPoolIface) {
 		p.ExpectBegin()
@@ -220,14 +220,17 @@ func TestChangePassword_WrongCurrent(t *testing.T) {
 	}
 }
 
-// TestChangePassword_ShortNew проверяет сценарий change password short new.
+// TestChangePassword_ShortNew проверяет отказ при коротком новом пароле.
 func TestChangePassword_ShortNew(t *testing.T) {
 	rec := callPw(t, func(pgxmock.PgxPoolIface) {}, changeURL,
 		`{"current_password":"`+testPW+`","new_password":"short-pass"}`)
 
 	var b struct {
-		Error  string `json:"error"`
+		// Error — сведения об ошибке HTTP-ответа.
+		Error string `json:"error"`
+		// Fields — ошибки полей запроса.
 		Fields []struct {
+			// Field — ошибка одного поля запроса.
 			Field string `json:"field"`
 		} `json:"fields"`
 	}
@@ -246,6 +249,8 @@ func TestChangePassword_ShortNew(t *testing.T) {
 
 // Bearer-токену смена пароля запрещена (LK-AUTH-05): 403 session_required.
 func TestChangePassword_BearerForbidden(t *testing.T) {
+	// Тестовые константы ниже задают стабильные входные данные сценария.
+	// tok задаёт тестовый токен доступа.
 	const tok = "lk_secret"
 
 	p, err := pgxmock.NewPool()
@@ -316,7 +321,7 @@ func TestChangePassword_BearerForbidden(t *testing.T) {
 	}
 }
 
-// TestResetPassword_Self проверяет сценарий reset password self.
+// TestResetPassword_Self проверяет запрет сброса собственного пароля администратором.
 func TestResetPassword_Self(t *testing.T) {
 	rec := callPw(
 		t,
@@ -377,7 +382,7 @@ func TestResetPassword_Locked(t *testing.T) {
 	}
 }
 
-// TestResetPassword_NotFound проверяет сценарий reset password not found.
+// TestResetPassword_NotFound проверяет ответ при сбросе пароля отсутствующей учётной записи.
 func TestResetPassword_NotFound(t *testing.T) {
 	rec := callPw(t, func(p pgxmock.PgxPoolIface) {
 		p.ExpectBegin()
@@ -394,7 +399,7 @@ func TestResetPassword_NotFound(t *testing.T) {
 	}
 }
 
-// TestResetPassword_NonLocal проверяет сценарий reset password non local.
+// TestResetPassword_NonLocal проверяет запрет сброса пароля LDAP-учётной записи.
 func TestResetPassword_NonLocal(t *testing.T) {
 	rec := callPw(t, func(p pgxmock.PgxPoolIface) {
 		p.ExpectBegin()

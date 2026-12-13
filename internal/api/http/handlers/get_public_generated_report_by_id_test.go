@@ -26,11 +26,14 @@ func (f fakeProvider) GenerateReport(
 	return models.Data{}, f.err
 }
 
-// TestGetGeneratedReportByID_Errors проверяет сценарий get generated report by id errors.
+// TestGetGeneratedReportByID_Errors проверяет HTTP-ошибки при получении публичного отчёта.
 func TestGetGeneratedReportByID_Errors(t *testing.T) {
 	tests := []struct {
+		// name — название проверяемого сценария.
 		name string
-		err  error
+		// err — ошибка для проверки.
+		err error
+		// want — ожидаемый результат сценария.
 		want int
 	}{
 		{"expired", models.ErrLinkExpired, http.StatusGone},
@@ -56,7 +59,7 @@ func TestGetGeneratedReportByID_Errors(t *testing.T) {
 	}
 }
 
-// TestGetGeneratedReportByID_ErrorBody проверяет сценарий get generated report by id error body.
+// TestGetGeneratedReportByID_ErrorBody проверяет тело ошибки публичного отчёта.
 func TestGetGeneratedReportByID_ErrorBody(t *testing.T) {
 	h := NewHandler(
 		fakeProvider{err: models.ErrNotFound},

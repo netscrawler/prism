@@ -19,7 +19,7 @@ import (
 	"github.com/pashagolub/pgxmock/v4"
 )
 
-// Константы задают тестовые значения и шаблоны запросов для admin.
+// Константы ниже задают SQL-операции изменения учётных записей в тестах.
 const (
 	// Порядок вызовов внутри транзакции проверяется упорядоченными
 	// ожиданиями pgxmock: шаблоны не пересекаются между запросами.
@@ -55,7 +55,7 @@ const (
 	listAccSQL = "order by login"
 )
 
-// Тестовые значения задают повторяемые входные данные для admin.
+// Идентификаторы ниже задают учётные записи для проверок действий администратора.
 var (
 	// admG0 — фиксированный идентификатор тестовой записи.
 	admG0 = uuid.MustParse("00000000-0000-0000-0000-00000000f001")
@@ -69,7 +69,7 @@ var (
 	admC = uuid.MustParse("00000000-0000-0000-0000-00000000c003")
 )
 
-// newAdmin — создаёт new admin для тестов.
+// newAdmin создаёт сервис администратора с заглушкой PostgreSQL.
 func newAdmin(t *testing.T) (*Admin, pgxmock.PgxPoolIface) {
 	t.Helper()
 
@@ -245,7 +245,7 @@ type linksStub struct {
 	err error
 }
 
-// RevokeAccountLinks — данные для проверки revoke account links.
+// RevokeAccountLinks фиксирует удаление кодов привязки при отзыве доступа к учётной записи.
 func (l *linksStub) RevokeAccountLinks(
 	_ context.Context, _ *sqlcgen.Queries, accountID uuid.UUID,
 ) (int, error) {
@@ -269,7 +269,7 @@ func withLinksStub(a *Admin, err error) *linksStub {
 	return links
 }
 
-// TestAdminUpdate_DemoteLastAdmin — проверяет сценарий admin update demote last admin.
+// TestAdminUpdate_DemoteLastAdmin проверяет запрет понижения последнего администратора.
 func TestAdminUpdate_DemoteLastAdmin(t *testing.T) {
 	a, pool := newAdmin(t)
 
@@ -293,7 +293,7 @@ func TestAdminUpdate_DemoteLastAdmin(t *testing.T) {
 	}
 }
 
-// TestAdminUpdate_DisableLastAdmin — проверяет сценарий admin update disable last admin.
+// TestAdminUpdate_DisableLastAdmin проверяет запрет отключения последнего администратора.
 func TestAdminUpdate_DisableLastAdmin(t *testing.T) {
 	a, pool := newAdmin(t)
 
@@ -323,7 +323,7 @@ func TestAdminUpdate_DisableLastAdmin(t *testing.T) {
 	}
 }
 
-// TestAdminUpdate_DemoteNotLast — проверяет сценарий admin update demote not last.
+// TestAdminUpdate_DemoteNotLast проверяет понижение администратора при наличии другого администратора.
 func TestAdminUpdate_DemoteNotLast(t *testing.T) {
 	a, pool := newAdmin(t)
 
@@ -415,7 +415,7 @@ func TestAdminUpdate_DemoteNotLast(t *testing.T) {
 	}
 }
 
-// TestAdminDelete_LastAdmin — проверяет сценарий admin delete last admin.
+// TestAdminDelete_LastAdmin проверяет запрет удаления последнего администратора.
 func TestAdminDelete_LastAdmin(t *testing.T) {
 	a, pool := newAdmin(t)
 
@@ -444,7 +444,7 @@ func TestAdminDelete_LastAdmin(t *testing.T) {
 	}
 }
 
-// TestAdminDelete_NotLast — проверяет сценарий admin delete not last.
+// TestAdminDelete_NotLast проверяет удаление администратора при наличии другого администратора.
 func TestAdminDelete_NotLast(t *testing.T) {
 	a, pool := newAdmin(t)
 
@@ -479,7 +479,7 @@ func TestAdminDelete_NotLast(t *testing.T) {
 	}
 }
 
-// TestAdminDelete_NotAdmin — проверяет сценарий admin delete not admin.
+// TestAdminDelete_NotAdmin проверяет удаление пользователя без роли администратора.
 func TestAdminDelete_NotAdmin(t *testing.T) {
 	a, pool := newAdmin(t)
 
@@ -509,7 +509,7 @@ func TestAdminDelete_NotAdmin(t *testing.T) {
 	}
 }
 
-// TestAdminDelete_Self — проверяет сценарий admin delete self.
+// TestAdminDelete_Self проверяет запрет удаления собственной учётной записи.
 func TestAdminDelete_Self(t *testing.T) {
 	a, pool := newAdmin(t)
 
@@ -532,7 +532,7 @@ func TestAdminDelete_Self(t *testing.T) {
 	}
 }
 
-// TestAdminDelete_NotFound — проверяет сценарий admin delete not found.
+// TestAdminDelete_NotFound проверяет ответ при удалении отсутствующей учётной записи.
 func TestAdminDelete_NotFound(t *testing.T) {
 	a, pool := newAdmin(t)
 
@@ -553,11 +553,13 @@ func TestAdminDelete_NotFound(t *testing.T) {
 	}
 }
 
-// TestAdminUpdate_Self — проверяет сценарий admin update self.
+// TestAdminUpdate_Self проверяет ограничения изменения собственной учётной записи.
 func TestAdminUpdate_Self(t *testing.T) {
 	for _, tc := range []struct {
+		// name — проверяемое изменение своей учётной записи.
 		name string
-		p    AdminUpdate
+		// p — новые значения учётной записи.
+		p AdminUpdate
 	}{
 		{"self role change", AdminUpdate{
 			ExpectedRevision: 5, DisplayName: "Иванов И И", Email: "i@x.io",
@@ -593,7 +595,7 @@ func TestAdminUpdate_Self(t *testing.T) {
 	}
 }
 
-// TestAdminUpdate_LdapOnlyDisabled — проверяет сценарий admin update ldap only disabled.
+// TestAdminUpdate_LdapOnlyDisabled проверяет отключение LDAP-учётной записи без локального пароля.
 func TestAdminUpdate_LdapOnlyDisabled(t *testing.T) {
 	a, pool := newAdmin(t)
 
@@ -657,11 +659,13 @@ func TestAdminUpdate_LdapOnlyDisabled(t *testing.T) {
 	}
 }
 
-// TestAdminUpdate_LdapImmutable — проверяет сценарий admin update ldap immutable.
+// TestAdminUpdate_LdapImmutable проверяет запрет изменения полей LDAP-учётной записи.
 func TestAdminUpdate_LdapImmutable(t *testing.T) {
 	for _, tc := range []struct {
+		// name — поле LDAP-учётки, которое пытается изменить администратор.
 		name string
-		mut  func(p *AdminUpdate)
+		// mut меняет защищённое поле в запросе.
+		mut func(p *AdminUpdate)
 	}{
 		{"role", func(p *AdminUpdate) { p.Role = RoleViewer }},
 		{"display_name", func(p *AdminUpdate) { p.DisplayName = "Другой" }},
@@ -759,7 +763,10 @@ func TestDedupIDs(t *testing.T) {
 	g1, g2 := uuid.New(), uuid.New()
 
 	for _, tc := range []struct {
-		in, want []uuid.UUID
+		// in — список идентификаторов с возможными повторами.
+		in []uuid.UUID
+		// want — ожидаемый список без повторов.
+		want []uuid.UUID
 	}{
 		{nil, nil},
 		{[]uuid.UUID{g1}, []uuid.UUID{g1}},
@@ -771,7 +778,7 @@ func TestDedupIDs(t *testing.T) {
 	}
 }
 
-// TestAdminUpdate_VersionConflict — проверяет сценарий admin update version conflict.
+// TestAdminUpdate_VersionConflict проверяет конфликт версии при изменении учётной записи.
 func TestAdminUpdate_VersionConflict(t *testing.T) {
 	a, pool := newAdmin(t)
 
@@ -801,7 +808,7 @@ func TestAdminUpdate_VersionConflict(t *testing.T) {
 	}
 }
 
-// TestAdminUpdate_UnknownRole — проверяет сценарий admin update unknown role.
+// TestAdminUpdate_UnknownRole проверяет отказ для неизвестной роли.
 func TestAdminUpdate_UnknownRole(t *testing.T) {
 	a, pool := newAdmin(t)
 
@@ -822,7 +829,7 @@ func TestAdminUpdate_UnknownRole(t *testing.T) {
 	}
 }
 
-// TestAdminUpdate_PermissionsValidation — проверяет сценарий admin update permissions validation.
+// TestAdminUpdate_PermissionsValidation проверяет допустимость разрешений при изменении учётной записи.
 func TestAdminUpdate_PermissionsValidation(t *testing.T) {
 	a, pool := newAdmin(t)
 
@@ -1221,7 +1228,7 @@ func TestAdminDelete_RevokeLinksBeforeDelete(t *testing.T) {
 	}
 }
 
-// TestAdminGet — проверяет сценарий admin get.
+// TestAdminGet проверяет получение учётной записи администратором.
 func TestAdminGet(t *testing.T) {
 	a, pool := newAdmin(t)
 
@@ -1255,7 +1262,7 @@ func TestAdminGet(t *testing.T) {
 	}
 }
 
-// TestAdminGet_NotFound — проверяет сценарий admin get not found.
+// TestAdminGet_NotFound проверяет ответ при чтении отсутствующей учётной записи.
 func TestAdminGet_NotFound(t *testing.T) {
 	a, pool := newAdmin(t)
 
@@ -1274,7 +1281,7 @@ func TestAdminGet_NotFound(t *testing.T) {
 	}
 }
 
-// TestAdminList — проверяет сценарий admin list.
+// TestAdminList проверяет список учётных записей для администратора.
 func TestAdminList(t *testing.T) {
 	a, pool := newAdmin(t)
 

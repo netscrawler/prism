@@ -82,7 +82,7 @@ func FromDomain(err error) (*httplib.HTTPError, bool) {
 	}
 }
 
-// InvalidCredentials выполняет операцию invalid credentials.
+// InvalidCredentials возвращает HTTP 401 при неверных учётных данных.
 func InvalidCredentials(message string) *httplib.HTTPError {
 	return httplib.NewHTTPError(
 		http.StatusUnauthorized,
@@ -91,7 +91,7 @@ func InvalidCredentials(message string) *httplib.HTTPError {
 	)
 }
 
-// InvalidNewPassword выполняет операцию invalid new password.
+// InvalidNewPassword возвращает HTTP 422 с ошибкой поля нового пароля.
 func InvalidNewPassword() *httplib.HTTPError {
 	return httplib.ValidationFailed(validationMessage, httplib.FieldError{
 		Field:   "new_password",
@@ -100,7 +100,7 @@ func InvalidNewPassword() *httplib.HTTPError {
 	})
 }
 
-// CredentialLimit выполняет операцию credential limit.
+// CredentialLimit возвращает HTTP 409 при достижении лимита API-токенов.
 func CredentialLimit() *httplib.HTTPError {
 	return httplib.NewHTTPError(
 		http.StatusConflict,
@@ -109,7 +109,7 @@ func CredentialLimit() *httplib.HTTPError {
 	)
 }
 
-// LastLocalAdmin выполняет операцию last local admin.
+// LastLocalAdmin возвращает HTTP 409 при попытке удалить или отключить последнего локального администратора.
 func LastLocalAdmin() *httplib.HTTPError {
 	return httplib.NewHTTPError(
 		http.StatusConflict,
@@ -118,7 +118,7 @@ func LastLocalAdmin() *httplib.HTTPError {
 	)
 }
 
-// SelfModification выполняет операцию self modification.
+// SelfModification возвращает HTTP 409 при запрещённом изменении собственной учётной записи.
 func SelfModification(message string) *httplib.HTTPError {
 	return httplib.NewHTTPError(
 		http.StatusConflict,
@@ -127,7 +127,7 @@ func SelfModification(message string) *httplib.HTTPError {
 	)
 }
 
-// LDAPImmutable выполняет операцию ldapimmutable.
+// LDAPImmutable возвращает HTTP 422 при попытке изменить поля LDAP-учётной записи.
 func LDAPImmutable() *httplib.HTTPError {
 	return httplib.NewHTTPError(
 		http.StatusUnprocessableEntity,
@@ -136,7 +136,7 @@ func LDAPImmutable() *httplib.HTTPError {
 	)
 }
 
-// LoginTaken выполняет операцию login taken.
+// LoginTaken возвращает HTTP 409 при занятом логине.
 func LoginTaken() *httplib.HTTPError {
 	return httplib.NewHTTPError(
 		http.StatusConflict,
@@ -145,7 +145,7 @@ func LoginTaken() *httplib.HTTPError {
 	)
 }
 
-// GroupNameTaken выполняет операцию group name taken.
+// GroupNameTaken возвращает HTTP 409 при занятом имени группы.
 func GroupNameTaken() *httplib.HTTPError {
 	return httplib.NewHTTPError(
 		http.StatusConflict,

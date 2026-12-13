@@ -8,8 +8,11 @@ import (
 // TestAllowed проверяет ожидаемую матрицу прав независимо от таблицы в коде.
 func TestAllowed(t *testing.T) {
 	tests := []struct {
+		// role — проверяемая роль учётной записи.
 		role string
+		// perm — проверяемое полномочие.
 		perm Perm
+		// want — ожидаемое решение о доступе.
 		want bool
 	}{
 		{RoleAdmin, PermSelfManage, true},
@@ -40,10 +43,12 @@ func TestAllowed(t *testing.T) {
 	}
 }
 
-// TestKnown — проверяет сценарий known.
+// TestKnown проверяет распознавание известных разрешений.
 func TestKnown(t *testing.T) {
 	tests := []struct {
+		// perm — проверяемое полномочие.
 		perm Perm
+		// want — должно ли полномочие входить в известный набор.
 		want bool
 	}{
 		{PermSelfManage, true},
@@ -67,10 +72,14 @@ func TestKnown(t *testing.T) {
 // по полю permissions.
 func TestValidatePermissions(t *testing.T) {
 	tests := []struct {
-		name  string
-		role  string
+		// name — проверяемый набор полномочий.
+		name string
+		// role — роль учётной записи.
+		role string
+		// perms — полномочия для проверки.
 		perms []string
-		want  string // ожидаемый код FieldError, "" — ошибки нет
+		// want — ожидаемый код ошибки поля; пустая строка означает успех.
+		want string
 	}{
 		{"empty admin", RoleAdmin, nil, ""},
 		{"empty viewer", RoleViewer, []string{}, ""},

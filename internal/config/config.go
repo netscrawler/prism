@@ -34,45 +34,77 @@ import (
 	"github.com/joho/godotenv"
 )
 
+// Config объединяет настройки источников данных, доставки, API и хранилища.
 type Config struct {
-	Log            logger.LogConfig                    `comment:"Настройки логгирования"                                                                                                                                                                                                                                                                             yaml:"log"`
-	MetabaseDomain string                              `comment:"Адрес Metabase для забора данных"                                                                                                                                                                                                                                                                   env:"METABASE_DOMAIN" yaml:"metabase_domain"`
-	AppMetrica     appmetrica.Config                   `env:"APP_METRICA"                                                                                                                                                                                                                                                                                            yaml:"appmetrica"`
-	Jira           jira.Config                         `env:"JIRA"                                                                                                                                                                                                                                                                                                   yaml:"jira"`
-	Lua            lua.Config                          `comment:"Настройки Lua-процессора."                                                                                                                                                                                                                                                                          env:"LUA"             yaml:"lua"`
-	Database       postgres.Config                     `comment:"Настройки подключения к Postgres"                                                                                                                                                                                                                                                                   yaml:"database"`
-	Databases      map[string]pgcollector.Config       `comment:"Прямые подключения к Postgres для коллектора типа pg.\nКлюч — имя базы, которое указывается в card_uuid запроса."                                                                                                                                                                                   yaml:"databases"`
-	Grafana        map[string]prometheus.GrafanaConfig `comment:"Подключения к Grafana: для запросов к Prometheus через proxy datasource и для коллектора grafana_alerts.\nКлюч — имя для поля grafana в секции prometheus и для card_uuid запроса grafana_alerts."                                                                                                  yaml:"grafana"`
-	Prometheus     map[string]prometheus.Config        `comment:"Источники Prometheus для коллектора типа prom.\nКлюч — имя источника, которое указывается в card_uuid запроса."                                                                                                                                                                                     yaml:"prometheus"`
-	Zabbix         map[string]zabbix.Config            `comment:"Источники Zabbix для коллектора типа zabbix.\nКлюч — имя источника, которое указывается в card_uuid запроса."                                                                                                                                                                                       yaml:"zabbix"`
-	HTTPSources    map[string]httpcoll.Config          `comment:"Источники HTTP для коллектора типа http.\nКлюч — имя источника, которое указывается в card_uuid запроса (либо card_uuid — полный URL)."                                                                                                                                                             yaml:"http_sources"`
-	TgBot          tgbot.Config                        `comment:"Настройки Telegram-бота.\nИспользуется для приема команд и отправки уведомлений."                                                                                                                                                                                                                   yaml:"telegram"`
-	Timeout        timeout                             `comment:"Настройка таймаутов"                                                                                                                                                                                                                                                                                yaml:"timeout"`
-	SMB            smb.Config                          `comment:"Настройки подключения к SMB (Samba) файловой шаре.\nИспользуется для чтения и/или записи файлов на сетевой ресурс.\nПоддерживается аутентификация по логину/паролю."                                                                                                                                yaml:"smb"`
-	SMTP           smtp.Config                         `comment:"Настройки SMTP-сервера.\nИспользуется для отправки email-уведомлений и отчетов.\nПоддерживается аутентификация по логину и паролю."                                                                                                                                                                 yaml:"smtp"`
-	MaxBot         maxbot.Config                       `comment:"Настройка Max бота"                                                                                                                                                                                                                                                                                 yaml:"max"`
-	HTTP           apihttp.Config                      `comment:"Настройки публичного HTTP API."                                                                                                                                                                                                                                                                     yaml:"http"`
-	Alerts         runlog.AlertsConfig                 `comment:"Уведомления администраторов о сбоях отчётов."                                                                                                                                                                                                                                                       yaml:"alerts"`
-	Runs           runlog.Config                       `comment:"Журнал запусков отчётов."                                                                                                                                                                                                                                                                           yaml:"runs"`
-	Delivery       delivery                            `comment:"Доставка отчётов."                                                                                                                                                                                                                                                                                  yaml:"delivery"`
-	Secrets        secrets                             `comment:"Шифрование секретов в БД (ctl secret)."                                                                                                                                                                                                                                                             yaml:"secrets"`
-	LK             lk.Config                           `comment:"Личный кабинет (веб-интерфейс и API /api/v1/auth, /api/v1/lk)."                                                                                                                                                                                                                                     yaml:"lk"`
-	Metrics        metrics.Config                      `comment:"Сервер /metrics и /healthz."                                                                                                                                                                                                                                                                        yaml:"metrics"`
+	// Log задаёт формат и уровень журналирования.
+	Log logger.LogConfig `comment:"Настройки логгирования" yaml:"log"`
+	// MetabaseDomain задаёт адрес Metabase для загрузки данных отчётов.
+	MetabaseDomain string `comment:"Адрес Metabase для забора данных" env:"METABASE_DOMAIN" yaml:"metabase_domain"`
+	// AppMetrica содержит настройки источника AppMetrica.
+	AppMetrica appmetrica.Config `env:"APP_METRICA" yaml:"appmetrica"`
+	// Jira содержит настройки источника Jira.
+	Jira jira.Config `env:"JIRA" yaml:"jira"`
+	// Lua задаёт настройки выполнения Lua-скриптов.
+	Lua lua.Config `comment:"Настройки Lua-процессора." env:"LUA" yaml:"lua"`
+	// Database задаёт подключение к основной БД приложения.
+	Database postgres.Config `comment:"Настройки подключения к Postgres" yaml:"database"`
+	// Databases сопоставляет имена источников с настройками PostgreSQL.
+	Databases map[string]pgcollector.Config `comment:"Прямые подключения к Postgres для коллектора типа pg.\nКлюч — имя базы, которое указывается в card_uuid запроса." yaml:"databases"`
+	// Grafana сопоставляет имена источников с настройками Grafana.
+	Grafana map[string]prometheus.GrafanaConfig `comment:"Подключения к Grafana: для запросов к Prometheus через proxy datasource и для коллектора grafana_alerts.\nКлюч — имя для поля grafana в секции prometheus и для card_uuid запроса grafana_alerts." yaml:"grafana"`
+	// Prometheus сопоставляет имена источников с настройками Prometheus.
+	Prometheus map[string]prometheus.Config `comment:"Источники Prometheus для коллектора типа prom.\nКлюч — имя источника, которое указывается в card_uuid запроса." yaml:"prometheus"`
+	// Zabbix сопоставляет имена источников с настройками Zabbix.
+	Zabbix map[string]zabbix.Config `comment:"Источники Zabbix для коллектора типа zabbix.\nКлюч — имя источника, которое указывается в card_uuid запроса." yaml:"zabbix"`
+	// HTTPSources сопоставляет имена источников с настройками HTTP-коллектора.
+	HTTPSources map[string]httpcoll.Config `comment:"Источники HTTP для коллектора типа http.\nКлюч — имя источника, которое указывается в card_uuid запроса (либо card_uuid — полный URL)." yaml:"http_sources"`
+	// TgBot задаёт настройки Telegram-бота.
+	TgBot tgbot.Config `comment:"Настройки Telegram-бота.\nИспользуется для приема команд и отправки уведомлений." yaml:"telegram"`
+	// Timeout задаёт таймауты работы приложения.
+	Timeout timeout `comment:"Настройка таймаутов" yaml:"timeout"`
+	// SMB задаёт настройки файловой шары SMB.
+	SMB smb.Config `comment:"Настройки подключения к SMB (Samba) файловой шаре.\nИспользуется для чтения и/или записи файлов на сетевой ресурс.\nПоддерживается аутентификация по логину/паролю." yaml:"smb"`
+	// SMTP задаёт настройки почтовой доставки.
+	SMTP smtp.Config `comment:"Настройки SMTP-сервера.\nИспользуется для отправки email-уведомлений и отчетов.\nПоддерживается аутентификация по логину и паролю." yaml:"smtp"`
+	// MaxBot задаёт настройки бота Max.
+	MaxBot maxbot.Config `comment:"Настройка Max бота" yaml:"max"`
+	// HTTP задаёт настройки HTTP-сервера.
+	HTTP apihttp.Config `comment:"Настройки публичного HTTP API." yaml:"http"`
+	// Alerts задаёт настройки оповещений о запусках.
+	Alerts runlog.AlertsConfig `comment:"Уведомления администраторов о сбоях отчётов." yaml:"alerts"`
+	// Runs задаёт настройки хранения истории запусков.
+	Runs runlog.Config `comment:"Журнал запусков отчётов." yaml:"runs"`
+	// Delivery задаёт настройки повторов доставки.
+	Delivery delivery `comment:"Доставка отчётов." yaml:"delivery"`
+	// Secrets задаёт ключ шифрования секретов.
+	Secrets secrets `comment:"Шифрование секретов в БД (ctl secret)." yaml:"secrets"`
+	// LK задаёт настройки личного кабинета.
+	LK lk.Config `comment:"Личный кабинет (веб-интерфейс и API /api/v1/auth, /api/v1/lk)." yaml:"lk"`
+	// Metrics задаёт адрес и настройки сервера метрик.
+	Metrics metrics.Config `comment:"Сервер /metrics и /healthz." yaml:"metrics"`
 }
 
+// secrets содержит ключ шифрования секретов.
 type secrets struct {
+	// Key содержит ключ шифрования сохранённых секретов.
 	Key secret.String `comment:"Ключ AES-256: base64 от 32 байт (например, openssl rand -base64 32)." env:"SECRETS_KEY" yaml:"key"`
 }
 
+// delivery содержит настройки доставки отчётов.
 type delivery struct {
+	// Retry содержит интервалы повторной доставки.
 	Retry deliveryRetry `yaml:"retry"`
 }
 
+// deliveryRetry задаёт интервалы повторных попыток доставки.
 type deliveryRetry struct {
+	// Delays задаёт задержки между повторными попытками.
 	Delays retry.Delays `comment:"Паузы между повторами неудавшейся отправки; попыток = пауз + 1. Пустой список — без повторов." env-default:"1s,5s,15s" yaml:"delays"`
 }
 
+// timeout содержит таймаут завершения сервиса.
 type timeout struct {
+	// Shutdown ограничивает время завершения сервиса.
 	Shutdown time.Duration `comment:"Shutdown — максимальное время на корректное завершение приложения.\nЗа это время должны завершиться все активные операции.\nЕсли указать слишком маленький период не все процеесы могут завершится корректно" env:"SHUTDOWN_TIMEOUT" env-default:"10s" yaml:"shutdown"`
 }
 

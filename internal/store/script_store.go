@@ -9,11 +9,13 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-// ScriptStore хранит Lua-скрипты (таблица lua_scripts) и объединяет
-// два ранее раздельных доступа к ней: чтение (lua.PluginRepository.GetByName)
-// и сохранение (repository.Script.Save).
-type ScriptStore struct{ q *sqlcgen.Queries }
+// ScriptStore загружает и сохраняет Lua-скрипты в PostgreSQL.
+type ScriptStore struct {
+	// q выполняет типизированные запросы к PostgreSQL.
+	q *sqlcgen.Queries
+}
 
+// NewScriptStore создаёт хранилище скриптов поверх пула PostgreSQL.
 func NewScriptStore(pool *pgxpool.Pool) *ScriptStore {
 	return &ScriptStore{q: sqlcgen.New(pool)}
 }

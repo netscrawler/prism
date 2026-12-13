@@ -21,6 +21,7 @@ const (
 
 // DataFetcher получает данные из именованного источника без текста запроса.
 type DataFetcher interface {
+	// Fetch получает строки из именованного источника по строковым параметрам.
 	Fetch(
 		ctx context.Context,
 		target string,
@@ -30,6 +31,7 @@ type DataFetcher interface {
 
 // QueryFetcher выполняет запрос query в именованном источнике target.
 type QueryFetcher interface {
+	// Fetch выполняет текст запроса в именованном источнике с параметрами карточки.
 	Fetch(
 		ctx context.Context,
 		target, query string,
@@ -39,6 +41,7 @@ type QueryFetcher interface {
 
 // CardFetcher получает карточку целиком (options, secret).
 type CardFetcher interface {
+	// FetchCard получает строки по карточке вместе с её настройками.
 	FetchCard(ctx context.Context, card models.Card) ([]map[string]any, error)
 }
 
@@ -60,7 +63,7 @@ func (q ignoreQuery) Fetch(
 	return q.f.Fetch(ctx, target, params)
 }
 
-// IgnoreQuery приводит источник без query к QueryFetcher.
+// IgnoreQuery адаптирует источник без текста запроса к [QueryFetcher].
 func IgnoreQuery(f DataFetcher) QueryFetcher { return ignoreQuery{f} }
 
 // Collector собирает данные карточек через зарегистрированные источники.

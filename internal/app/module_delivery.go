@@ -16,6 +16,7 @@ import (
 	"go.uber.org/fx"
 )
 
+// deliveryModule регистрирует зависимости этого компонента в контейнере приложения.
 var deliveryModule = fx.Module(
 	"delivery",
 	fx.Provide(
@@ -27,6 +28,7 @@ var deliveryModule = fx.Module(
 	),
 )
 
+// newTelegramAdaptor создаёт адаптер доставки в Telegram.
 func newTelegramAdaptor(
 	tgBot *telego.Bot,
 	cfg *config.Config,
@@ -35,6 +37,7 @@ func newTelegramAdaptor(
 	return telegram.NewChatAdaptor(tgBot, cfg.Delivery.Retry.Delays, log)
 }
 
+// newMaxAdaptor создаёт адаптер доставки в Max.
 func newMaxAdaptor(
 	maxBot *maxcli.Api,
 	cfg *config.Config,
@@ -48,10 +51,12 @@ func newMaxAdaptor(
 	)
 }
 
+// newSMTP создаёт почтовый адаптер доставки.
 func newSMTP(cfg *config.Config, log *slog.Logger) *smtp.Sender {
 	return smtp.New(cfg.SMTP, cfg.Delivery.Retry.Delays, log)
 }
 
+// newSMB создаёт адаптер доставки в сетевую шару SMB.
 func newSMB(
 	ctx context.Context,
 	cfg *config.Config,
@@ -72,6 +77,7 @@ func newSMB(
 	return smbS, nil
 }
 
+// newDispatcher объединяет адаптеры доставки и настройку повторных попыток.
 func newDispatcher(
 	tg *telegram.ChatAdaptor,
 	smbS *smb.SMB,

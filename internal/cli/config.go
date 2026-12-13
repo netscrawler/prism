@@ -15,6 +15,7 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
+// Config хранит настройки соединений и компонентов приложения.
 func Config() {
 	if len(os.Args) < 3 {
 		fmt.Fprintf(
@@ -47,6 +48,7 @@ func Config() {
 	}
 }
 
+// configValidate загружает конфигурацию из файла и проверяет её настройки.
 func configValidate(args []string) error {
 	fs := flag.NewFlagSet("config validate", flag.ContinueOnError)
 	cfgPath := fs.String("config", "", "Путь к файлу конфигурации")
@@ -74,6 +76,7 @@ func configValidate(args []string) error {
 	return nil
 }
 
+// configUpdate перезаписывает файл конфигурации в актуальном формате.
 func configUpdate(args []string) error {
 	fs := flag.NewFlagSet("config update", flag.ContinueOnError)
 
@@ -108,6 +111,7 @@ func configUpdate(args []string) error {
 	return nil
 }
 
+// configCreate выводит пример конфигурации в файл или стандартный вывод.
 func configCreate(args []string) error {
 	fs := flag.NewFlagSet("config create", flag.ContinueOnError)
 
@@ -159,6 +163,7 @@ func configCreate(args []string) error {
 	return nil
 }
 
+// marshalConfig кодирует конфигурацию как YAML или набор переменных окружения.
 func marshalConfig(cfg *config.Config, format string) (string, error) {
 	switch format {
 	case ".yaml", ".yml", "yaml", "yml":

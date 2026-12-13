@@ -15,12 +15,16 @@ import (
 	_ "github.com/duckdb/duckdb-go/v2"
 )
 
+// DB хранит соединение с DuckDB и выведенные схемы таблиц.
 type DB struct {
+	// db содержит соединение с DuckDB.
 	db *sql.DB
 
+	// schema хранит типы столбцов по имени таблицы.
 	schema map[string]map[string]string
 }
 
+// New открывает базу DuckDB в памяти и подготавливает учёт схем.
 func New() (*DB, error) {
 	db, err := sql.Open("duckdb", "")
 	if err != nil {
@@ -30,6 +34,7 @@ func New() (*DB, error) {
 	return &DB{db: db, schema: make(map[string]map[string]string)}, nil
 }
 
+// LoadDataFromMapSlice создаёт таблицы набора данных и загружает в них строки.
 func (d *DB) LoadDataFromMapSlice(
 	ctx context.Context,
 	sample models.Dataset,
@@ -53,6 +58,7 @@ func (d *DB) LoadDataFromMapSlice(
 	return nil
 }
 
+// ExecuteQuery выполняет SQL-запрос в DuckDB и возвращает строки как карты значений.
 func (d *DB) ExecuteQuery(
 	ctx context.Context,
 	query string,
@@ -104,10 +110,12 @@ func (d *DB) ExecuteQuery(
 	return results, nil
 }
 
+// Close закрывает соединение с DuckDB.
 func (d *DB) Close() error {
 	return d.db.Close()
 }
 
+// InsertData добавляет строки в таблицу DuckDB с учётом её схемы.
 func (d *DB) InsertData(
 	ctx context.Context,
 	table string,
@@ -163,6 +171,7 @@ func (d *DB) InsertData(
 	return err
 }
 
+// createTableFromMap создаёт таблицу DuckDB по полям и типам первой строки данных.
 func (d *DB) createTableFromMap(
 	ctx context.Context,
 	table string,
@@ -213,6 +222,7 @@ func (d *DB) createTableFromMap(
 	return nil
 }
 
+// duckType сопоставляет тип Go с типом столбца DuckDB.
 func duckType(v any) (string, error) {
 	switch v.(type) {
 	case int, int32:

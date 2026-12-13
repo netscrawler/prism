@@ -17,7 +17,7 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
-// Константы задают значения и ограничения для token.
+// Константы ниже задают срок жизни и число API-токенов.
 const (
 	// tokenPrefix — префикс API-токена для его распознавания.
 	tokenPrefix = "lk_"

@@ -7,13 +7,18 @@ import (
 	"support_bot/internal/pkg/httplib"
 )
 
-// TestFixedErrors проверяет сценарий fixed errors.
+// TestFixedErrors проверяет коды и статусы постоянных HTTP-ошибок аутентификации.
 func TestFixedErrors(t *testing.T) {
 	tests := []struct {
-		name    string
-		err     *httplib.HTTPError
-		code    int
-		kind    string
+		// name — название проверяемого сценария.
+		name string
+		// err — ошибка для проверки.
+		err *httplib.HTTPError
+		// code — ожидаемый код состояния HTTP.
+		code int
+		// kind — ожидаемый тип ошибки.
+		kind string
+		// message — ожидаемый текст ошибки.
 		message string
 	}{
 		{

@@ -9,6 +9,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+// TestMarshalConfigKeepsRealSecrets проверяет сохранение секретов при экспорте конфигурации.
 func TestMarshalConfigKeepsRealSecrets(t *testing.T) {
 	cfg := config.Default()
 

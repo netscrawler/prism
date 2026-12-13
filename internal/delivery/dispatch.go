@@ -14,26 +14,33 @@ import (
 )
 
 var (
-	errEmptyRecipient       = errors.New("empty recipient")
+	// errEmptyRecipient сообщает об отсутствии адресата или пути доставки.
+	errEmptyRecipient = errors.New("empty recipient")
+	// errInvalidChatRecipient сообщает о несовместимом типе чата и получателя.
 	errInvalidChatRecipient = errors.New("invalid recipient")
 )
 
+// TgSender задаёт операции отправки текста и файлов в Telegram.
 type TgSender interface {
+	// SendText отправляет обычный текст в чат Telegram.
 	SendText(
 		ctx context.Context,
 		rcpt models.TgChat,
 		s string,
 	) (*models.SentMessage, error)
+	// SendRichText отправляет форматированный текст в чат Telegram.
 	SendRichText(
 		ctx context.Context,
 		rcpt models.TgChat,
 		s string,
 	) (*models.SentMessage, error)
+	// SendDocument отправляет файлы в чат Telegram.
 	SendDocument(
 		ctx context.Context,
 		rcpt models.TgChat,
 		model []models.Data,
 	) ([]models.SentMessage, error)
+	// SendMedia отправляет изображения в чат Telegram.
 	SendMedia(
 		ctx context.Context,
 		rcpt models.TgChat,
@@ -41,25 +48,33 @@ type TgSender interface {
 	) ([]models.SentMessage, error)
 }
 
+// SmbSender задаёт операцию загрузки файла в папку SMB.
 type SmbSender interface {
+	// Upload записывает файл в удалённую папку SMB.
 	Upload(ctx context.Context, remote string, data models.Data) error
 }
 
+// SMTPSender задаёт операцию отправки письма с отчётом.
 type SMTPSender interface {
+	// Send отправляет письмо через SMTP.
 	Send(ctx context.Context, mail smtp.Mail) error
 }
 
+// MaxSender задаёт операции отправки текста и файлов в Max.
 type MaxSender interface {
+	// SendText отправляет текст в чат Max.
 	SendText(
 		ctx context.Context,
 		rcpt models.MaxChat,
 		s string,
 	) (*models.SentMessage, error)
+	// SendDocument отправляет документы в чат Max.
 	SendDocument(
 		ctx context.Context,
 		rcpt models.MaxChat,
 		model []models.Data,
 	) (*models.SentMessage, error)
+	// SendMedia отправляет изображения в чат Max.
 	SendMedia(
 		ctx context.Context,
 		rcpt models.MaxChat,
@@ -67,13 +82,19 @@ type MaxSender interface {
 	) (*models.SentMessage, error)
 }
 
+// Dispatcher отправляет подготовленный отчёт всем указанным получателям.
 type Dispatcher struct {
-	tg   TgSender
-	smb  SmbSender
+	// tg отправляет сообщения в Telegram.
+	tg TgSender
+	// smb загружает файлы в папки SMB.
+	smb SmbSender
+	// smtp отправляет письма.
 	smtp SMTPSender
-	max  MaxSender
+	// max отправляет сообщения в Max.
+	max MaxSender
 }
 
+// NewDispatcher создаёт диспетчер с отправителями для каждого канала.
 func NewDispatcher(
 	tg TgSender,
 	smb SmbSender,
@@ -94,6 +115,7 @@ func (d *Dispatcher) TgText(
 	return err
 }
 
+// Send отправляет содержимое отчёта всем получателям, возвращает успешно доставленные сообщения, число доставок и объединённые ошибки.
 func (d *Dispatcher) Send(ctx context.Context, m *models.Message) (
 	sentMsg []models.SentMessage, delivered int, sendErr error,
 ) {
@@ -153,6 +175,7 @@ func (d *Dispatcher) Send(ctx context.Context, m *models.Message) (
 	return sentMsg, delivered, sendErr
 }
 
+// sendTg отправляет текст и вложения Telegram-получателю после проверки типа чата.
 func sendTg(
 	ctx context.Context,
 	m *models.Message,
@@ -221,6 +244,7 @@ func sendTg(
 	return retMsg, sendErr
 }
 
+// sendMax отправляет текст и вложения получателю Max, сохраняя идентификаторы частично доставленных сообщений.
 func sendMax(
 	ctx context.Context,
 	m *models.Message,
@@ -290,6 +314,7 @@ func sendMax(
 	return retMsg, sendErr
 }
 
+// sendSMB загружает все файлы и изображения в указанную папку SMB.
 func sendSMB(
 	ctx context.Context,
 	m *models.Message,
@@ -317,6 +342,7 @@ func sendSMB(
 	return sendErr
 }
 
+// sendSMTP формирует письмо из отчёта и отправляет его получателю.
 func sendSMTP(
 	ctx context.Context,
 	m *models.Message,
@@ -362,6 +388,7 @@ func sendSMTP(
 	return sender.Send(ctx, mail)
 }
 
+// deRef возвращает значение указателя либо значение по умолчанию для nil.
 func deRef[T any](t *T, els T) T {
 	if t == nil {
 		return els

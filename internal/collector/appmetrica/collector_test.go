@@ -9,6 +9,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+// TestDoSendsRealToken проверяет передачу настоящего токена в запросе AppMetrica.
 func TestDoSendsRealToken(t *testing.T) {
 	var got string
 

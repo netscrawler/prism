@@ -11,19 +11,26 @@ import (
 	"support_bot/internal/models"
 )
 
+// ReportStore задаёт операции чтения и создания отчётов в хранилище.
 type ReportStore interface {
 	// Load возвращает все собранные отчёты; если часть отчётов собрать не
 	// удалось, результат частичный, а ошибка перечисляет несобранные отчёты.
 	Load(ctx context.Context) ([]models.Report, error)
+	// Create сохраняет новый отчёт и возвращает его идентификатор.
 	Create(ctx context.Context, report models.Report) (int64, error)
 }
 
+// ReportManager управляет загрузкой, проверкой и сохранением отчётов.
 type ReportManager struct {
+	// store сохраняет и загружает данные сервиса.
 	store ReportStore
-	val   *ReportValidation
-	log   *slog.Logger
+	// val проверяет отчёт перед сохранением.
+	val *ReportValidation
+	// log записывает события и ошибки управления отчётами.
+	log *slog.Logger
 }
 
+// NewReportManager создаёт менеджер отчётов с хранилищем и валидатором.
 func NewReportManager(
 	store ReportStore,
 	val *ReportValidation,
@@ -36,12 +43,14 @@ func NewReportManager(
 	}
 }
 
+// Load загружает отчёты из хранилища.
 func (m *ReportManager) Load(ctx context.Context) ([]models.Report, error) {
 	m.log.InfoContext(ctx, "Loading all reports")
 
 	return m.store.Load(ctx)
 }
 
+// Create проверяет и сохраняет новый отчёт.
 func (m *ReportManager) Create(ctx context.Context, repr io.Reader) error {
 	var report models.Report
 

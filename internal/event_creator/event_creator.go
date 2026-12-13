@@ -10,24 +10,35 @@ import (
 	"support_bot/internal/models"
 )
 
+// EventProvider загружает связи расписаний с отчётами для преобразования событий.
 type EventProvider interface {
+	// LoadEvents загружает все связи расписаний с отчётами.
 	LoadEvents(ctx context.Context) ([]models.ReportCronEvent, error)
+	// LoadEventsByCronName загружает связи для указанного расписания.
 	LoadEventsByCronName(
 		ctx context.Context,
 		name string,
 	) ([]models.ReportCronEvent, error)
 }
 
+// EventCreator преобразует события расписаний в события запуска отчётов и кеширует связи.
 type EventCreator struct {
-	mu    sync.RWMutex
+	// mu защищает кеш связей расписаний.
+	mu sync.RWMutex
+	// cache хранит события отчётов по имени расписания.
 	cache map[string][]models.Event
-	InC   chan models.Event
-	OutC  chan models.Event
+	// InC принимает события расписаний.
+	InC chan models.Event
+	// OutC передаёт обычные события генерации и удаления отчётов.
+	OutC chan models.Event
 
+	// log записывает ход преобразования событий и ошибки.
 	log *slog.Logger
-	ep  EventProvider
+	// ep загружает связи расписаний с отчётами.
+	ep EventProvider
 }
 
+// New создаёт преобразователь событий расписания с пустым кешем.
 func New(
 	input chan models.Event,
 	out chan models.Event,
@@ -46,6 +57,7 @@ func New(
 	}
 }
 
+// Start заполняет кеш связей и запускает обработку входящих событий до отмены контекста.
 func (e *EventCreator) Start(ctx context.Context) error {
 	e.cleaner(ctx)
 
@@ -71,6 +83,7 @@ func (e *EventCreator) Start(ctx context.Context) error {
 
 				gCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
 
+				// Событие удаления передаётся напрямую, остальные раскрываются в отчёты расписания.
 				switch ev.Type {
 				case models.EventTypeGenReport:
 					e.createGenReportEvent(gCtx, ev)
@@ -89,12 +102,14 @@ func (e *EventCreator) Start(ctx context.Context) error {
 	return nil
 }
 
+// reLoad сбрасывает кеш связей расписаний с отчётами.
 func (e *EventCreator) reLoad() {
 	e.mu.Lock()
 	clear(e.cache)
 	e.mu.Unlock()
 }
 
+// createGenReportEvent отправляет событие генерации для каждого отчёта, связанного с расписанием.
 func (e *EventCreator) createGenReportEvent(
 	ctx context.Context,
 	ev models.Event,
@@ -123,6 +138,7 @@ func (e *EventCreator) createGenReportEvent(
 	}
 }
 
+// createDeleteSentReportEvent передаёт событие удаления отправленных отчётов в выходной канал.
 func (e *EventCreator) createDeleteSentReportEvent(
 	ctx context.Context,
 	ev models.Event,
@@ -138,6 +154,7 @@ func (e *EventCreator) createDeleteSentReportEvent(
 	}
 }
 
+// getByCronName возвращает события отчётов по имени расписания из кеша или хранилища.
 func (e *EventCreator) getByCronName(
 	ctx context.Context,
 	name string,
@@ -168,6 +185,7 @@ func (e *EventCreator) getByCronName(
 			Type: models.EventTypeGenReport,
 		})
 
+		// Одно расписание может запускать несколько отчётов.
 		events, ok := e.cache[ev.CronName]
 		if !ok {
 			e.cache[ev.CronName] = []models.Event{
@@ -186,6 +204,7 @@ func (e *EventCreator) getByCronName(
 	return names, nil
 }
 
+// cleaner запускает периодическую очистку кеша связей расписаний.
 func (e *EventCreator) cleaner(ctx context.Context) {
 	tick := time.NewTicker(5 * time.Minute)
 
@@ -204,6 +223,7 @@ func (e *EventCreator) cleaner(ctx context.Context) {
 	}()
 }
 
+// heat загружает все связи расписаний с отчётами в кеш.
 func (e *EventCreator) heat(ctx context.Context) error {
 	e.log.DebugContext(ctx, "start loading events")
 

@@ -12,10 +12,13 @@ import (
 	"time"
 )
 
+// Строковые значения задают представление пустого значения в шаблонах.
 const (
+	// nullStr — текстовое представление отсутствующего значения.
 	nullStr = "null"
 )
 
+// ruMonths сопоставляет месяцам русские названия в родительном падеже.
 var ruMonths = map[time.Month]string{
 	time.January:   "января",
 	time.February:  "февраля",
@@ -31,6 +34,7 @@ var ruMonths = map[time.Month]string{
 	time.December:  "декабря",
 }
 
+// ruMonthsNominative сопоставляет месяцам русские названия в именительном падеже.
 var ruMonthsNominative = map[time.Month]string{
 	time.January:   "январь",
 	time.February:  "февраль",
@@ -46,6 +50,7 @@ var ruMonthsNominative = map[time.Month]string{
 	time.December:  "декабрь",
 }
 
+// FuncMap содержит функции обработки строк, дат и рядов для шаблонов отчётов.
 var FuncMap = template.FuncMap{
 	// 	upper - Преобразует строку в верхний регистр
 	// Вход: "hello world"
@@ -831,33 +836,51 @@ var FuncMap = template.FuncMap{
 	},
 }
 
+// TimeSeriesStep задаёт календарный шаг между датами временного ряда.
 type TimeSeriesStep int
 
+// Шаги временного ряда задают день, неделю, месяц или год.
 const (
+	// TimeSeriesDay — шаг в один день.
 	TimeSeriesDay TimeSeriesStep = iota
+	// TimeSeriesWeek — шаг в семь дней.
 	TimeSeriesWeek
+	// TimeSeriesMonth — шаг в один календарный месяц.
 	TimeSeriesMonth
+	// TimeSeriesYear — шаг в один календарный год.
 	TimeSeriesYear
 )
 
+// TimeSeriesOptions задаёт дату, шаг и заполнение пропусков временного ряда.
 type TimeSeriesOptions struct {
-	DateField  string
+	// DateField — имя поля с датой строки.
+	DateField string
+	// DateLayout — формат разбора и записи даты.
 	DateLayout string
 
+	// TotalField — имя поля для обнаружения итоговой строки.
 	TotalField string
+	// TotalValue — значение, помечающее итоговую строку.
 	TotalValue any
 
+	// Step — календарный шаг заполнения пропусков.
 	Step TimeSeriesStep
 
+	// ZeroFields — поля, которые получают ноль в добавленной строке.
 	ZeroFields []any
+	// CopyFields — поля, копируемые из первой исходной строки.
 	CopyFields []any
 }
 
+// TimeSeriesResult содержит упорядоченные строки ряда и отдельную итоговую строку.
 type TimeSeriesResult struct {
-	Rows  []map[string]any
+	// Rows — строки ряда с заполненными промежутками.
+	Rows []map[string]any
+	// Total — отдельная итоговая строка, если она найдена.
 	Total map[string]any
 }
 
+// PrepareTimeSeries сортирует строки по дате и заполняет пропущенные интервалы.
 func PrepareTimeSeries(
 	rows []map[string]any,
 	opts TimeSeriesOptions,
@@ -876,9 +899,12 @@ func PrepareTimeSeries(
 		opts.Step = TimeSeriesDay
 	}
 
+	// item связывает дату с исходной строкой для сортировки.
 	type item struct {
+		// date — дата строки временного ряда.
 		date time.Time
-		row  map[string]any
+		// row — исходные значения строки.
+		row map[string]any
 	}
 
 	var (
@@ -930,6 +956,7 @@ func PrepareTimeSeries(
 		index[it.date.Format(opts.DateLayout)] = it.row
 	}
 
+	// Для каждой календарной даты сохраняем исходную строку или создаём строку с нулевыми значениями.
 	for d := first; !d.After(last); d = nextDate(d, opts.Step) {
 		key := d.Format(opts.DateLayout)
 
@@ -961,6 +988,7 @@ func PrepareTimeSeries(
 	return result, nil
 }
 
+// nextDate вычисляет следующую дату временного ряда с заданным календарным шагом.
 func nextDate(t time.Time, step TimeSeriesStep) time.Time {
 	switch step {
 	case TimeSeriesWeek:

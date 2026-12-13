@@ -210,6 +210,7 @@ func roleStub(next http.Handler) http.Handler {
 // deniedWithPermission — ответ 403 с телом {"error":"permission_denied"}.
 func deniedWithPermission(rec *httptest.ResponseRecorder) bool {
 	var body struct {
+		// Error — сведения об ошибке HTTP-ответа.
 		Error string `json:"error"`
 	}
 

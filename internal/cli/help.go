@@ -5,6 +5,7 @@ import (
 	"os"
 )
 
+// Help печатает справку по командам приложения.
 func Help() {
 	fmt.Fprintf(
 		os.Stderr,

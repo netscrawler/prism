@@ -12,8 +12,12 @@ import (
 
 // VersionConflictError reports that the stored revision differs from the
 // expected one; Current is the revision the caller should answer 409 with.
-type VersionConflictError struct{ Current int64 }
+type VersionConflictError struct {
+	// Current содержит актуальную версию записи при конфликте обновления.
+	Current int64
+}
 
+// Error возвращает текст ошибки конфликта версий.
 func (e *VersionConflictError) Error() string {
 	return fmt.Sprintf("version conflict: current revision %d", e.Current)
 }

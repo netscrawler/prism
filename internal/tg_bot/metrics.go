@@ -11,7 +11,9 @@ import (
 	th "github.com/mymmrac/telego/telegohandler"
 )
 
+// Значения ниже задают запасную метку типа обновления Telegram.
 const (
+	// labelOther обозначает обновления, которые не входят в известные категории метрик.
 	labelOther = "other"
 )
 
@@ -47,6 +49,7 @@ func updateLabels(u telego.Update) (typ, command string) {
 	return labelOther, labelOther
 }
 
+// metricsMiddleware считает входящие обновления Telegram по типу и команде.
 func metricsMiddleware(ctx *th.Context, u telego.Update) error {
 	start := time.Now()
 	err := ctx.Next(u)

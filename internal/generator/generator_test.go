@@ -11,8 +11,13 @@ import (
 	"support_bot/internal/models"
 )
 
-type failedParamEvaluator struct{ fakeEvaluator }
+// failedParamEvaluator возвращает ошибку при вычислении параметров запроса.
+type failedParamEvaluator struct {
+	// fakeEvaluator предоставляет остальные методы тестового интерфейса.
+	fakeEvaluator
+}
 
+// EvalStr возвращает ошибку для проверки обработки неверного параметра.
 func (failedParamEvaluator) EvalStr(
 	context.Context,
 	string,
@@ -22,6 +27,7 @@ func (failedParamEvaluator) EvalStr(
 	return "", errors.New("bad parameter")
 }
 
+// TestGenerate_DoesNotLogSourceSecret проверяет, что ошибка параметра не раскрывает секрет источника в журнале.
 func TestGenerate_DoesNotLogSourceSecret(t *testing.T) {
 	var logs strings.Builder
 
@@ -58,11 +64,15 @@ func TestGenerate_DoesNotLogSourceSecret(t *testing.T) {
 	}
 }
 
+// fakeCollector возвращает подготовленные данные или ошибку сбора.
 type fakeCollector struct {
+	// data задаёт данные, возвращаемые тестовым сборщиком.
 	data models.Dataset
-	err  error
+	// err задаёт ошибку, возвращаемую тестовым компонентом.
+	err error
 }
 
+// Collect возвращает заданные данные и ошибку тестового сборщика.
 func (f fakeCollector) Collect(
 	_ context.Context,
 	_ ...models.Card,
@@ -70,11 +80,15 @@ func (f fakeCollector) Collect(
 	return f.data, f.err
 }
 
+// fakeEvaluator возвращает заданный результат оценки отчёта.
 type fakeEvaluator struct {
+	// approve указывает, разрешена ли отправка по условию отчёта.
 	approve bool
-	err     error
+	// err задаёт ошибку, возвращаемую тестовым компонентом.
+	err error
 }
 
+// Evaluate возвращает заданное решение и ошибку проверки условия.
 func (f fakeEvaluator) Evaluate(
 	_ context.Context,
 	_ models.Dataset,
@@ -83,6 +97,7 @@ func (f fakeEvaluator) Evaluate(
 	return f.approve, f.err
 }
 
+// EvalStr возвращает выражение без вычисления.
 func (f fakeEvaluator) EvalStr(
 	_ context.Context,
 	expr string,
@@ -252,9 +267,12 @@ func TestGenerator_Generate_SharesWorkerPoolAcrossCallers(t *testing.T) {
 		},
 	}
 
+	// outcome передаёт результат одного параллельного вызова генератора.
 	type outcome struct {
+		// data содержит экспортированные данные отчёта.
 		data []models.Data
-		err  error
+		// err содержит ошибку генерации отчёта.
+		err error
 	}
 
 	results := make(chan outcome, 2)
@@ -292,9 +310,13 @@ func TestGenerate_ExportErrors(t *testing.T) {
 	good := models.Export{Format: models.ReportFormatCsv, FileName: new("out")}
 
 	tests := []struct {
-		name     string
-		exports  []models.Export
-		wantRes  int
+		// name задаёт название тестового сценария.
+		name string
+		// exports задаёт форматы экспорта тестового отчёта.
+		exports []models.Export
+		// wantRes задаёт ожидаемые результаты экспорта.
+		wantRes int
+		// wantErrs задаёт ожидаемые ошибки экспорта.
 		wantErrs []string
 	}{
 		{
@@ -379,12 +401,18 @@ func TestGenerate_IgnoreEvaluateExportsOnNegative(t *testing.T) {
 	}
 }
 
+// rangeEvaluator запоминает границы периода, переданные в выражение.
 type rangeEvaluator struct {
+	// fakeEvaluator предоставляет метод проверки условия отчёта.
 	fakeEvaluator
 
-	from, to *time.Time
+	// from задаёт начало ожидаемого периода.
+	from *time.Time
+	// to задаёт конец ожидаемого периода.
+	to *time.Time
 }
 
+// EvalStr запоминает границы периода и возвращает исходное выражение.
 func (r rangeEvaluator) EvalStr(
 	_ context.Context,
 	expr string,
@@ -398,8 +426,13 @@ func (r rangeEvaluator) EvalStr(
 // Period запуска важнее DefaultPeriod отчёта; без обоих — DefaultPeriod.
 func TestGenerate_PeriodSelection(t *testing.T) {
 	cases := []struct {
-		name         string
-		period, def  models.PeriodName
+		// name задаёт название тестового сценария.
+		name string
+		// period задаёт период тестового отчёта.
+		period models.PeriodName
+		// def задаёт период по умолчанию.
+		def models.PeriodName
+		// wantDuration задаёт ожидаемую длительность периода.
 		wantDuration time.Duration
 	}{
 		{"default yesterday", "", models.PeriodYesterday, 24 * time.Hour},

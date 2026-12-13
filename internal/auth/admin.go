@@ -41,7 +41,7 @@ var (
 	ErrLoginTaken = errors.New("login already taken")
 )
 
-// Константы задают значения и ограничения для admin.
+// Константы ниже задают безопасное изменение учётных записей администратором.
 const (
 	// pgUniqueViolation — код ошибки PostgreSQL «нарушение уникальности»:
 	// коллизия логина при создании учётки.
@@ -200,7 +200,7 @@ func NewAdmin(pool SessionDB) *Admin {
 }
 
 // Update меняет учётку в одной транзакции: If-Match по ревизии,
-// полный аудит изменений, полная замена групп (только local). Инвариант D3:
+// полный аудит изменений, полная замена групп (только local).
 // понижение или отключение включённого local-admin выполняется под блокировкой
 // всех включённых local-admin; если после изменения их ноль — ErrLastLocalAdmin
 // и откат. Админ не может менять роль/флаг disabled себе — ErrSelfModification.
@@ -208,7 +208,8 @@ func NewAdmin(pool SessionDB) *Admin {
 // Отключение учётки отзывает её сессии, API-токены, коды привязки и публичные
 // ссылки, потеря эффективного publish_reports — публичные ссылки;
 // включение отозванное не возвращает.
-// Учётки нет — models.ErrNotFound, ревизия чужая — *store.VersionConflictError.
+// Отсутствующая учётка даёт [models.ErrNotFound], чужая ревизия —
+// [store.VersionConflictError].
 func (a *Admin) Update(
 	ctx context.Context,
 	actorID, accountID uuid.UUID,

@@ -16,22 +16,27 @@ import (
 	"support_bot/internal/store"
 )
 
+// linkStore определяет операции с публичными ссылками, используемые командой CLI.
 type linkStore interface {
+	// CreatePublicLink создаёт ссылку на отчёт и возвращает её публичный идентификатор.
 	CreatePublicLink(
 		ctx context.Context,
 		reportName string,
 		ttl time.Duration,
 	) (string, error)
+	// ListPublicLinks возвращает публичные ссылки указанного отчёта.
 	ListPublicLinks(
 		ctx context.Context,
 		reportName string,
 	) ([]models.PublicLink, error)
+	// ExpirePublicLink отзывает ссылку и сообщает, была ли она активной.
 	ExpirePublicLink(ctx context.Context, publicID string) (bool, error)
 }
 
 // openLinkStore подключает БД; возвращает store и функцию закрытия.
 type openLinkStore func(ctx context.Context, cfgPath string) (linkStore, func(), error)
 
+// openLinkStoreDB открывает хранилище публичных ссылок по конфигурации.
 func openLinkStoreDB(
 	ctx context.Context,
 	cfgPath string,
@@ -55,6 +60,7 @@ func openLinkStoreDB(
 		}, nil
 }
 
+// linkCtl разбирает подкоманды создания, просмотра и отзыва публичных ссылок.
 func linkCtl(args []string) error {
 	if len(args) < 1 {
 		_, _ = fmt.Fprintf(os.Stderr, "Usage: ctl link <command> [args]\n")
@@ -78,6 +84,7 @@ func linkCtl(args []string) error {
 	}
 }
 
+// linkCreate создаёт публичную ссылку на отчёт с заданным сроком действия.
 func linkCreate(
 	ctx context.Context,
 	open openLinkStore,
@@ -117,6 +124,7 @@ func linkCreate(
 	return nil
 }
 
+// linkList выводит публичные ссылки на отчёты.
 func linkList(
 	ctx context.Context,
 	open openLinkStore,
@@ -171,6 +179,7 @@ func linkList(
 	return tw.Flush()
 }
 
+// linkRevoke отзывает публичную ссылку по идентификатору.
 func linkRevoke(
 	ctx context.Context,
 	open openLinkStore,

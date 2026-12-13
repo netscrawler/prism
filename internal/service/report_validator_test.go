@@ -9,6 +9,7 @@ import (
 	"support_bot/internal/models"
 )
 
+// baseReport создаёт минимальный корректный отчёт для тестов проверки.
 func baseReport() models.Report {
 	return models.Report{
 		Name:       "r1",
@@ -25,9 +26,12 @@ func TestValidateRecipient(t *testing.T) {
 	ctx := context.Background()
 
 	cases := []struct {
-		name      string
+		// name задаёт название тестового сценария.
+		name string
+		// recipient задаёт получателя, подаваемого на проверку.
 		recipient models.Recipient
-		wantErr   bool
+		// wantErr задаёт ожидаемую ошибку.
+		wantErr bool
 	}{
 		{
 			"tg: корректный чат — ошибки нет",
@@ -127,8 +131,11 @@ func TestValidateExport(t *testing.T) {
 	ctx := context.Background()
 
 	cases := []struct {
-		name    string
-		export  models.Export
+		// name задаёт название тестового сценария.
+		name string
+		// export задаёт формат и настройки проверяемого экспорта.
+		export models.Export
+		// wantErr задаёт ожидаемую ошибку.
 		wantErr bool
 	}{
 		{
@@ -193,11 +200,14 @@ func TestValidateExport(t *testing.T) {
 	}
 }
 
+// TestValidateDefaultPeriod проверяет допустимые значения периода отчёта.
 func TestValidateDefaultPeriod(t *testing.T) {
 	v := NewReportValidation()
 
 	for _, c := range []struct {
-		period  models.PeriodName
+		// period задаёт период тестового отчёта.
+		period models.PeriodName
+		// wantErr задаёт ожидаемую ошибку.
 		wantErr bool
 	}{{"", false}, {"yesterday", false}, {"weak", true}} {
 		r := baseReport()
@@ -216,12 +226,16 @@ func TestValidateDefaultPeriod(t *testing.T) {
 	}
 }
 
+// TestValidateHTTPCard проверяет URL и настройки HTTP-карточки.
 func TestValidateHTTPCard(t *testing.T) {
 	v := NewReportValidation()
 
 	for _, c := range []struct {
-		name    string
-		uuid    string
+		// name задаёт название тестового сценария.
+		name string
+		// uuid задаёт идентификатор тестовой карточки.
+		uuid string
+		// options задаёт настройки тестовой карточки.
 		options string
 		wantErr string // подстрока ошибки; пусто — ошибки нет
 	}{

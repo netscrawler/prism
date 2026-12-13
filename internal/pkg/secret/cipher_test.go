@@ -9,6 +9,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+// testKey создаёт тестовый ключ шифрования фиксированной длины.
 func testKey(t *testing.T, n int) string {
 	t.Helper()
 
@@ -19,6 +20,7 @@ func testKey(t *testing.T, n int) string {
 	return base64.StdEncoding.EncodeToString(b)
 }
 
+// TestCipher_Roundtrip проверяет восстановление секрета после шифрования с теми же AAD.
 func TestCipher_Roundtrip(t *testing.T) {
 	c, err := NewCipher(testKey(t, 32))
 	require.NoError(t, err)
@@ -36,6 +38,7 @@ func TestCipher_Roundtrip(t *testing.T) {
 	assert.Equal(t, "hunter2-secret", got)
 }
 
+// TestCipher_Failures проверяет отказ расшифрования при неверных данных или AAD.
 func TestCipher_Failures(t *testing.T) {
 	c, err := NewCipher(testKey(t, 32))
 	require.NoError(t, err)
@@ -62,6 +65,7 @@ func TestCipher_Failures(t *testing.T) {
 	require.Error(t, err)
 }
 
+// TestNewCipher_BadKey проверяет отклонение ключа неверной длины.
 func TestNewCipher_BadKey(t *testing.T) {
 	_, err := NewCipher(testKey(t, 16))
 	require.ErrorContains(t, err, "SECRETS_KEY")

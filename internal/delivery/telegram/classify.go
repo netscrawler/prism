@@ -9,7 +9,9 @@ import (
 	"github.com/mymmrac/telego/telegoapi"
 )
 
+// Лимит Значения ниже ограничивают поведение повторных попыток доставки.
 const (
+	// maxRetryAfter ограничивает паузу после ответа Telegram о превышении лимита.
 	maxRetryAfter = 60
 )
 

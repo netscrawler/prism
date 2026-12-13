@@ -11,15 +11,15 @@ const (
 // SearchRPL представляет ответ Jira на JQL-поиск задач.
 type SearchRPL struct {
 	// Expand перечисляет включённые дополнительные поля.
-	Expand     string           `json:"expand"`
+	Expand string `json:"expand"`
 	// StartAt задаёт смещение первой возвращённой задачи.
-	StartAt    int              `json:"startAt"`
+	StartAt int `json:"startAt"`
 	// MaxResults ограничивает размер страницы результатов.
-	MaxResults int              `json:"maxResults"`
+	MaxResults int `json:"maxResults"`
 	// Total содержит полное число найденных задач.
-	Total      int              `json:"total"`
+	Total int `json:"total"`
 	// Issues содержит найденные задачи Jira.
-	Issues     []map[string]any `json:"issues"`
+	Issues []map[string]any `json:"issues"`
 }
 
 // Flatten переносит поля задач из вложенного объекта fields на верхний уровень.

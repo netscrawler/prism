@@ -21,33 +21,35 @@ import (
 	"github.com/pashagolub/pgxmock/v4"
 )
 
-// Константы задают значения для тестов HTTP-обработчиков.
+// Шаблоны ниже различают SQL-запросы управления пользователями и их группами.
 const (
-	// lockAccQ задаёт фрагмент SQL-запроса для проверки lock acc q.
+	// lockAccQ содержит SQL-шаблон блокировки учётной записи перед изменением.
 	lockAccQ = "select id from accounts where id"
-	// getAccUpdQ задаёт фрагмент SQL-запроса для проверки get acc upd q.
+	// getAccUpdQ содержит SQL-шаблон чтения полей учётной записи для изменения.
 	getAccUpdQ = "role, source, permissions, password_hash"
-	// getAccViewQ задаёт фрагмент SQL-запроса для проверки get acc view q.
+	// getAccViewQ содержит SQL-шаблон чтения учётной записи для HTTP-ответа.
 	getAccViewQ = "last_login_at, created_at, revision"
-	// revQ задаёт фрагмент SQL-запроса для проверки rev q.
+	// revQ содержит SQL-шаблон чтения версии учётной записи.
 	revQ = "select revision from accounts"
-	// accGrpsQ задаёт фрагмент SQL-запроса для проверки acc grps q.
+	// accGrpsQ содержит SQL-шаблон чтения групп учётной записи.
 	accGrpsQ = "join access_groups g on g.id"
-	// getGrpQ задаёт фрагмент SQL-запроса для проверки get grp q.
+	// getGrpQ содержит SQL-шаблон чтения группы по идентификатору.
 	getGrpQ = "from access_groups where id"
-	// insAccQ задаёт фрагмент SQL-запроса для проверки ins acc q.
+	// insAccQ содержит SQL-шаблон создания учётной записи.
 	insAccQ = "insert into accounts"
-	// delAccQ задаёт фрагмент SQL-запроса для проверки del acc q.
+	// delAccQ содержит SQL-шаблон удаления учётной записи.
 	delAccQ = "delete from accounts where id"
-	// unlockAccQ задаёт фрагмент SQL-запроса для проверки unlock acc q.
+	// unlockAccQ содержит SQL-шаблон сброса блокировки и счётчика ошибок входа.
 	unlockAccQ = "set failed_logins = 0, locked_until = null"
-	// delSessAllQ задаёт фрагмент SQL-запроса для проверки del sess all q.
+	// delSessAllQ содержит SQL-шаблон удаления всех сессий учётной записи.
 	delSessAllQ = "delete from sessions where account_id"
 )
 
-// usrID — учётка-цель; актор — accID (см. auth_tokens_test.go).
+// Идентификаторы ниже задают пользователя и группу для проверок доступа.
 var (
-	usrID    = uuid.MustParse("00000000-0000-0000-0000-00000000acc2")
+	// usrID — идентификатор тестовой учётной записи.
+	usrID = uuid.MustParse("00000000-0000-0000-0000-00000000acc2")
+	// usrGroup — идентификатор тестовой группы пользователя.
 	usrGroup = uuid.MustParse("00000000-0000-0000-0000-00000000f101")
 )
 
@@ -204,7 +206,7 @@ func errCode(t *testing.T, rec *httptest.ResponseRecorder) string {
 	return b.Error
 }
 
-// TestUsersUpdate_LdapImmutable проверяет сценарий users update ldap immutable.
+// TestUsersUpdate_LdapImmutable проверяет запрет изменения LDAP-полей пользователя через HTTP.
 func TestUsersUpdate_LdapImmutable(t *testing.T) {
 	rec := callUsers(t, func(p pgxmock.PgxPoolIface) {
 		p.ExpectBegin()
@@ -230,7 +232,7 @@ func TestUsersUpdate_LdapImmutable(t *testing.T) {
 	}
 }
 
-// TestUsersCreate_ViewerPermissions проверяет сценарий users create viewer permissions.
+// TestUsersCreate_ViewerPermissions проверяет разрешения создаваемого пользователя с ролью viewer.
 func TestUsersCreate_ViewerPermissions(t *testing.T) {
 	rec := callUsers(
 		t, func(pgxmock.PgxPoolIface) {},
@@ -254,7 +256,7 @@ func TestUsersCreate_ViewerPermissions(t *testing.T) {
 	}
 }
 
-// TestUsersCreate_InvalidRoleMessage проверяет сценарий users create invalid role message.
+// TestUsersCreate_InvalidRoleMessage проверяет сообщение об ошибке для недопустимой роли.
 func TestUsersCreate_InvalidRoleMessage(t *testing.T) {
 	rec := callUsers(
 		t, func(pgxmock.PgxPoolIface) {},
@@ -277,7 +279,7 @@ func TestUsersCreate_InvalidRoleMessage(t *testing.T) {
 	}
 }
 
-// TestUsersCreate_LoginTaken проверяет сценарий users create login taken.
+// TestUsersCreate_LoginTaken проверяет конфликт при занятом логине.
 func TestUsersCreate_LoginTaken(t *testing.T) {
 	rec := callUsers(t, func(p pgxmock.PgxPoolIface) {
 		p.ExpectBegin()
@@ -298,7 +300,7 @@ func TestUsersCreate_LoginTaken(t *testing.T) {
 	}
 }
 
-// TestUsersCreate_UnknownGroup проверяет сценарий users create unknown group.
+// TestUsersCreate_UnknownGroup проверяет отказ при неизвестной группе.
 func TestUsersCreate_UnknownGroup(t *testing.T) {
 	rec := callUsers(t, func(p pgxmock.PgxPoolIface) {
 		p.ExpectBegin()
@@ -323,7 +325,7 @@ func TestUsersCreate_UnknownGroup(t *testing.T) {
 	}
 }
 
-// TestUsersDelete_LoginInAudit проверяет сценарий users delete login in audit.
+// TestUsersDelete_LoginInAudit проверяет логин удалённого пользователя в событии аудита.
 func TestUsersDelete_LoginInAudit(t *testing.T) {
 	var ev [10]tokArgs
 
@@ -369,7 +371,7 @@ func TestUsersDelete_LoginInAudit(t *testing.T) {
 	}
 }
 
-// TestUsersUpdate_IfMatch проверяет сценарий users update if match.
+// TestUsersUpdate_IfMatch проверяет требование версии If-Match при обновлении пользователя.
 func TestUsersUpdate_IfMatch(t *testing.T) {
 	// Без If-Match — 428, до транзакции дело не доходит.
 	rec := callUsers(
@@ -412,10 +414,15 @@ func TestUsersUpdate_IfMatch(t *testing.T) {
 	}
 }
 
-// TestUsersList_Filters проверяет сценарий users list filters.
+// TestUsersList_Filters проверяет фильтрацию списка пользователей.
 func TestUsersList_Filters(t *testing.T) {
 	tests := []struct {
-		name, query, kind string
+		// name — название проверяемого сценария.
+		name string
+		// query — параметр поискового запроса.
+		query string
+		// kind — ожидаемый тип ошибки.
+		kind string
 	}{
 		{"unknown filter", "?bogus=1", "unknown_filter"},
 		{"invalid role", "?role=boss", "invalid_query"},
@@ -467,8 +474,10 @@ func TestUsersList_QReachesSQL(t *testing.T) {
 	}
 
 	var list struct {
+		// Items — элементы страницы ответа.
 		Items []map[string]any `json:"items"`
-		Total int              `json:"total"`
+		// Total — общее число элементов списка.
+		Total int `json:"total"`
 	}
 
 	if err := json.Unmarshal(rec.Body.Bytes(), &list); err != nil {
@@ -515,7 +524,7 @@ func nilArg() pgxmock.Argument {
 	}}
 }
 
-// TestUsersUnlock проверяет сценарий users unlock.
+// TestUsersUnlock проверяет снятие блокировки пользователя.
 func TestUsersUnlock(t *testing.T) {
 	rec := callUsers(t, func(p pgxmock.PgxPoolIface) {
 		p.ExpectBegin()
@@ -570,7 +579,7 @@ func TestUsersEvictSessions(t *testing.T) {
 	}
 }
 
-// TestUsersTokens_ForeignAccount проверяет сценарий users tokens foreign account.
+// TestUsersTokens_ForeignAccount проверяет запрет чтения токенов чужой учётной записи.
 func TestUsersTokens_ForeignAccount(t *testing.T) {
 	tokID := uuid.MustParse("00000000-0000-0000-0000-00000000f201")
 

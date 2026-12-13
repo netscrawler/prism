@@ -47,11 +47,17 @@ func TestProcessor_Process_WithLua(t *testing.T) {
 	luaRunner := pipeline.NewLuaRunner(mng)
 
 	tests := []struct {
-		name       string
-		data       models.Dataset
-		pipeline   *pipeline.Pipeline
-		expected   models.Dataset
-		wantErr    bool
+		// name задаёт имя тестового случая.
+		name string
+		// data задаёт входной набор данных.
+		data models.Dataset
+		// pipeline задаёт тестовый пайплайн.
+		pipeline *pipeline.Pipeline
+		// expected задаёт ожидаемый результат.
+		expected models.Dataset
+		// wantErr задаёт ожидаемую ошибку.
+		wantErr bool
+		// errContain задаёт фрагмент ожидаемого текста ошибки.
 		errContain string
 	}{
 		{
@@ -439,6 +445,7 @@ end`,
 	}
 }
 
+// TestRunnerRegistry проверяет выбор исполнителя шага по имени без учёта регистра.
 func TestRunnerRegistry(t *testing.T) {
 	t.Run("register and get runner", func(t *testing.T) {
 		rg := processor.NewReg()

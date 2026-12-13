@@ -9,7 +9,7 @@ import (
 	"golang.org/x/crypto/argon2"
 )
 
-// TestHashAndCheck — проверяет сценарий hash and check.
+// TestHashAndCheck проверяет создание и сверку хеша пароля.
 func TestHashAndCheck(t *testing.T) {
 	pw := "correct horse battery"
 
@@ -33,7 +33,7 @@ func TestHashAndCheck(t *testing.T) {
 	}
 }
 
-// TestCheckForeignParams — проверяет сценарий check foreign params.
+// TestCheckForeignParams проверяет сверку хеша пароля с чужими параметрами.
 func TestCheckForeignParams(t *testing.T) {
 	enc := base64.RawStdEncoding
 	salt := []byte("0123456789abcdef")
@@ -58,7 +58,7 @@ func TestCheckForeignParams(t *testing.T) {
 	}
 }
 
-// TestCheckBroken — проверяет сценарий check broken.
+// TestCheckBroken проверяет обработку повреждённого хеша пароля.
 func TestCheckBroken(t *testing.T) {
 	for _, h := range []string{
 		"", "garbage", "$argon2id$", "$argon2i$v=19$m=1024,t=1,p=1$AAAA$AAAA",
@@ -72,14 +72,17 @@ func TestCheckBroken(t *testing.T) {
 	}
 }
 
-// TestCheckDummy — проверяет сценарий check dummy.
+// TestCheckDummy проверяет фиктивную сверку для неизвестного пользователя.
 func TestCheckDummy(*testing.T) { CheckDummy("whatever") }
 
-// TestValidatePassword — проверяет сценарий validate password.
+// TestValidatePassword проверяет правила допустимости нового пароля.
 func TestValidatePassword(t *testing.T) {
 	cases := []struct {
+		// name — проверяемый сценарий.
 		name string
-		pw   string
+		// pw — пароль для проверки.
+		pw string
+		// want — ожидаемая ошибка проверки пароля.
 		want error
 	}{
 		{"11 chars", strings.Repeat("a", 11), ErrPasswordTooShort},

@@ -14,15 +14,17 @@ import (
 	"support_bot/internal/pkg/secret"
 )
 
-// ponytail: семафор фиксированного размера, не связан с реальным числом
-// воркеров генератора (захардкожено 4 в app.go, само по себе должно
-// переехать под fx) — синхронизируйте значения или прокиньте это через
-// New(), если потребуется тонкая настройка пропускной способности.
+// Ограничение ниже задаёт число одновременных генераций отчётов.
+// ponytail: семафор фиксированного размера; при изменении числа воркеров
+// генератора согласуйте с ним и это ограничение.
 const (
+	// maxInFlightGenerations ограничивает одновременную генерацию отчётов.
 	maxInFlightGenerations = 8
 )
 
+// ReportLoader загружает отчёты по имени события и признаку активности.
 type ReportLoader interface {
+	// LoadByEvent загружает отчёт по имени события и при active требует активную запись.
 	LoadByEvent(
 		ctx context.Context,
 		event string,
@@ -33,6 +35,7 @@ type ReportLoader interface {
 // SentMsgSaver сохраняет информацию об отправленном сообщении, чтобы deleter
 // мог позже его удалить (например, сообщения в Telegram в конце дня).
 type SentMsgSaver interface {
+	// SaveTgMsg сохраняет отправленные сообщения для последующего удаления.
 	SaveTgMsg(
 		ctx context.Context,
 		reportName string,
@@ -42,37 +45,53 @@ type SentMsgSaver interface {
 
 // RunRecorder записывает итог запуска отчёта в журнал (internal/runlog).
 type RunRecorder interface {
+	// Record записывает результат запуска отчёта.
 	Record(ctx context.Context, run models.Run)
+	// LastSuccessHash возвращает хеш данных последнего успешного запуска.
 	LastSuccessHash(ctx context.Context, report string) (string, bool)
 }
 
 // MessageSender доставляет сообщение получателям и шлёт служебный текст в Telegram.
 type MessageSender interface {
+	// Send доставляет отчёт получателям и возвращает отправленные сообщения.
 	Send(
 		ctx context.Context,
 		msg *models.Message,
 	) ([]models.SentMessage, int, error)
+	// TgText отправляет служебный текст в чат Telegram.
 	TgText(ctx context.Context, chatID int64, text string) error
 }
 
+// Orchestrator принимает события отчётов, запускает генерацию и доставку, записывает результаты.
 type Orchestrator struct {
-	EventC        chan models.Event
+	// EventC принимает события расписания и генерации отчётов.
+	EventC chan models.Event
+	// SpecialEventC принимает события разовой генерации отчётов.
 	SpecialEventC chan models.SpecialEventForLK
 
+	// DeleteC передаёт события удаления отправленных отчётов.
 	DeleteC chan models.Event
 
-	rL  ReportLoader
+	// rL загружает отчёты по событиям.
+	rL ReportLoader
+	// gen генерирует данные и файлы отчётов.
 	gen *generator.Generator
 
-	snd         MessageSender
+	// snd доставляет готовые отчёты.
+	snd MessageSender
+	// sentMsgRepo сохраняет сведения об отправленных сообщениях.
 	sentMsgRepo SentMsgSaver
-	runs        RunRecorder
+	// runs записывает результаты запусков отчётов.
+	runs RunRecorder
 
+	// genSem ограничивает число одновременных генераций.
 	genSem chan struct{}
 
+	// log записывает ход работы и ошибки.
 	log *slog.Logger
 }
 
+// New создаёт оркестратор с каналами событий и ограничением параллельной генерации.
 func New(
 	evC chan models.Event,
 	specialEventC chan models.SpecialEventForLK,
@@ -100,21 +119,16 @@ func New(
 	}
 }
 
+// Start запускает обработку событий в отдельной горутине до отмены контекста.
 func (o *Orchestrator) Start(ctx context.Context) {
 	o.log.InfoContext(ctx, "starting...")
 
 	go o.run(ctx)
 }
 
-// Generate реализует однофайловую сигнатуру Generate из
-// service.ReportGenerator (internal/service/report_generator.go), пропуская
-// разовый (on-demand) запрос через тот же самый шаг generate, что и
-// событийный путь — оркестратор не различает "отправить" и "вернуть",
-// разница только в том, что делается с результатом. Разовые отчеты должны
-// объявлять ровно один экспорт; если их несколько, возвращается первый —
-// осознанное упрощение. Отрицательный результат оценки или отсутствие
-// экспортов транслируется в models.ErrNotFound — так, как это ожидает
-// HTTP-слой ("не найдено").
+// Generate выполняет разовую генерацию отчёта и возвращает первый экспорт.
+// При отрицательной оценке условия или отсутствии экспортов возвращает
+// [models.ErrNotFound].
 func (o *Orchestrator) Generate(
 	ctx context.Context,
 	report models.Report,
@@ -131,6 +145,7 @@ func (o *Orchestrator) Generate(
 	return data[0], nil
 }
 
+// run обрабатывает события генерации и удаления из входных каналов до их закрытия или отмены контекста.
 func (o *Orchestrator) run(ctx context.Context) {
 	for {
 		select {
@@ -146,6 +161,7 @@ func (o *Orchestrator) run(ctx context.Context) {
 				return
 			}
 
+			// События расписания генерации и очистки приходят по одному каналу.
 			switch event.Type {
 			case models.EventTypeDeleteSentReport:
 				o.processDelReportEvent(ctx, event.Name)
@@ -168,6 +184,7 @@ func (o *Orchestrator) run(ctx context.Context) {
 				return
 			}
 
+			// Специальный канал различает пробный, разовый и обычный запуск.
 			switch event.Event.Type {
 			case models.EventTypeGenReportForTG:
 				kind := models.RunKindLK
@@ -256,12 +273,8 @@ func (o *Orchestrator) processGenReportEvent(
 	}
 }
 
-// generate прогоняет отчет через общий пул воркеров генератора в контексте
-// логирования. Бюджет таймаута на один отчет — забота самого пула воркеров
-// (internal/generator/generator.go), здесь не дублируется. Функция
-// намеренно не делает ничего с результатом — передать его дальше, доставив
-// (generateAndDeliver) или вернув разовому вызывающему (Generate), решают
-// вызывающие функции ниже.
+// generate выполняет сбор, обработку и экспорт отчёта через общий генератор.
+// Результат возвращается вызывающему коду для доставки или разового запроса.
 func (o *Orchestrator) generate(
 	ctx context.Context,
 	report models.Report,
@@ -469,6 +482,7 @@ func (o *Orchestrator) deliver(
 	return delivered, sendErr
 }
 
+// processDelReportEvent передаёт событие очистки ранее доставленных сообщений обработчику удаления.
 func (o *Orchestrator) processDelReportEvent(
 	ctx context.Context,
 	event string,
@@ -484,6 +498,7 @@ func (o *Orchestrator) processDelReportEvent(
 	}
 }
 
+// getReportByEvent загружает отчёты, связанные с событием, и возвращает их для генерации.
 func (o *Orchestrator) getReportByEvent(
 	ctx context.Context,
 	event string,

@@ -14,7 +14,7 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
-// TestMePreservesEmptyGroupsAndTokenCSRFNull проверяет сценарий me preserves empty groups and token csrfnull.
+// TestMePreservesEmptyGroupsAndTokenCSRFNull проверяет пустой список групп и null для CSRF токенной сессии в DTO.
 func TestMePreservesEmptyGroupsAndTokenCSRFNull(t *testing.T) {
 	got, err := json.Marshal(Me(auth.Principal{Method: audit.MethodToken}))
 	if err != nil {
@@ -27,7 +27,7 @@ func TestMePreservesEmptyGroupsAndTokenCSRFNull(t *testing.T) {
 	}
 }
 
-// TestTokenFromPreservesNullAndUTCLayout проверяет сценарий token from preserves null and utclayout.
+// TestTokenFromPreservesNullAndUTCLayout проверяет null для отсутствующих полей токена и формат времени UTC.
 func TestTokenFromPreservesNullAndUTCLayout(t *testing.T) {
 	at := time.Date(2024, 2, 3, 4, 5, 6, 7, time.FixedZone("+03", 3*3600))
 
@@ -48,7 +48,7 @@ func TestTokenFromPreservesNullAndUTCLayout(t *testing.T) {
 	}
 }
 
-// TestCreatedTokenEmbedsTokenFields проверяет сценарий created token embeds token fields.
+// TestCreatedTokenEmbedsTokenFields проверяет включение данных токена в ответ о его создании.
 func TestCreatedTokenEmbedsTokenFields(t *testing.T) {
 	got, err := json.Marshal(NewCreatedToken(auth.CreatedToken{
 		ID:   uuid.MustParse("00000000-0000-0000-0000-000000000001"),
@@ -65,7 +65,7 @@ func TestCreatedTokenEmbedsTokenFields(t *testing.T) {
 	}
 }
 
-// TestUserPreservesEmptyGroupArrayAndOptionalLogin проверяет сценарий user preserves empty group array and optional login.
+// TestUserPreservesEmptyGroupArrayAndOptionalLogin проверяет пустой список групп и необязательный логин в DTO пользователя.
 func TestUserPreservesEmptyGroupArrayAndOptionalLogin(t *testing.T) {
 	got, err := json.Marshal(UserFrom(auth.AdminAccount{}))
 	if err != nil {

@@ -14,10 +14,13 @@ import (
 	"github.com/pashagolub/pgxmock/v4"
 )
 
+// Идентификаторы ниже задают стабильные значения для тестов публичных ссылок.
 const (
+	// testPublicID задаёт UUID тестовой публичной ссылки.
 	testPublicID = "11111111-1111-1111-1111-111111111111"
 )
 
+// tstz преобразует время в значение PostgreSQL с часовым поясом для тестов.
 func tstz(t *time.Time) pgtype.Timestamptz {
 	if t == nil {
 		return pgtype.Timestamptz{}
@@ -26,14 +29,19 @@ func tstz(t *time.Time) pgtype.Timestamptz {
 	return pgtype.Timestamptz{Time: *t, Valid: true}
 }
 
+// TestReportStore_GetByPublicID_Expiry проверяет срок действия публичной ссылки перед загрузкой отчёта.
 func TestReportStore_GetByPublicID_Expiry(t *testing.T) {
 	past := time.Now().Add(-time.Hour)
 	future := time.Now().Add(time.Hour)
 
 	tests := []struct {
-		name       string
-		expires    *time.Time
-		wantErr    error
+		// name задаёт имя тестового случая.
+		name string
+		// expires задаёт срок действия тестовой ссылки.
+		expires *time.Time
+		// wantErr задаёт ожидаемую ошибку.
+		wantErr error
+		// wantGetRow указывает, ожидается ли чтение строки отчёта.
 		wantGetRow bool
 	}{
 		{"no expiry reaches report", nil, models.ErrNotFound, true},
@@ -75,6 +83,7 @@ func TestReportStore_GetByPublicID_Expiry(t *testing.T) {
 	}
 }
 
+// TestReportStore_CreatePublicLink_UnknownReport проверяет отказ создавать ссылку для отсутствующего отчёта.
 func TestReportStore_CreatePublicLink_UnknownReport(t *testing.T) {
 	pool, err := pgxmock.NewPool()
 	if err != nil {
@@ -104,11 +113,16 @@ func TestReportStore_CreatePublicLink_UnknownReport(t *testing.T) {
 	}
 }
 
+// TestReportStore_ExpirePublicLink проверяет результат истечения существующей и отсутствующей ссылки.
 func TestReportStore_ExpirePublicLink(t *testing.T) {
 	tests := []struct {
-		name        string
-		exists      bool
-		wantErr     error
+		// name задаёт имя тестового случая.
+		name string
+		// exists указывает, существует ли запись в тесте.
+		exists bool
+		// wantErr задаёт ожидаемую ошибку.
+		wantErr error
+		// wantExpired указывает, должна ли ссылка считаться истёкшей.
 		wantExpired bool
 	}{
 		{"missing link", false, models.ErrNotFound, false},

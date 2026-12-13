@@ -12,6 +12,7 @@ import (
 	"github.com/hirochachacha/go-smb2"
 )
 
+// startMonitor запускает фоновое восстановление подключения к SMB.
 func (smb *SMB) startMonitor(ctx context.Context) {
 	smb.log.Info("start smb monitor")
 
@@ -44,6 +45,7 @@ func (smb *SMB) startMonitor(ctx context.Context) {
 	}()
 }
 
+// connect открывает подключение и монтирует сетевую папку.
 func (smb *SMB) connect(ctx context.Context) error {
 	conn, err := (&net.Dialer{}).DialContext(ctx, "tcp", smb.cfg.Address)
 	if err != nil {
@@ -104,12 +106,16 @@ func (smb *SMB) connect(ctx context.Context) error {
 	return nil
 }
 
+// reconnectLoop восстанавливает SMB-подключение после потери связи.
 func (smb *SMB) reconnectLoop(ctx context.Context) {
 	log := smb.log.WithGroup("monitor")
 
+	// Паузы ниже ограничивают экспоненциальное ожидание переподключения.
 	const (
+		// initialDelay задаёт первую паузу после сбоя подключения.
 		initialDelay = time.Second
-		maxDelay     = time.Minute
+		// maxDelay ограничивает максимальную паузу между попытками.
+		maxDelay = time.Minute
 	)
 
 	log.Debug("start reconnect loop")
@@ -170,6 +176,7 @@ func (smb *SMB) check() error {
 	return err
 }
 
+// cleanup закрывает текущую сетевую папку, сессию и соединение.
 func (smb *SMB) cleanup() {
 	smb.log.Info("start closing connection")
 

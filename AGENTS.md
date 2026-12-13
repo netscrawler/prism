@@ -1,6 +1,14 @@
-# support_bot — правила работы Codex
+# support_bot — правила работы агентов
 
 Общаемся по-русски.
+
+## О проекте
+Support TgBot — сервис автогенерации отчётов: сбор данных из источников (Metabase, Jira, AppMetrica, Zabbix), обработка пайплайном (Lua-скрипты, SQL над DuckDB), экспорт в text/html/png/pdf/csv/xlsx и доставка (Telegram, Max, SMTP, SMB). Отчёты, cron-расписание и логи — в PostgreSQL. Подробный обзор — `README.md`.
+
+- `cmd/bot` — основной бинарник `sbot`; `cmd/live-server` — live-предпросмотр шаблонов.
+- `internal/`: `collector` (сбор), `processor` (обработка; `processor/lua` — Lua-песочница, граница безопасности), `generator` (генерация отчётов), `delivery` (доставка), `sheduler` (планировщик — именно `sheduler`, с опечаткой), `orchestrator`, `tg_bot` (Telegram-бот), `cli` (команды CLI), `api`/`lk`/`auth`/`store` (веб-ЛК и HTTP API), `db` (sqlc).
+- `docs/lk/` — требования и OpenAPI веб-ЛК; `swagger.yaml` — публичный HTTP API отчётов.
+- `CLAUDE.md` в корне — те же правила для другого агента; правки правил вносить синхронно в оба файла.
 
 ## Модели
 - Основная сессия (Opus) — всё, где надо думать: требования, grilling, openspec propose/design, диагностика багов, ревью. Спорные решения — через `advisor`.
@@ -29,7 +37,7 @@
 
 ## Проект
 - Проверка: `go build ./... && go test ./... && go tool golangci-lint run` (линтер — go tool в go.mod, глобальный бинарник может быть собран старым Go).
-- Нужен CGO (DuckDB): `CGO_ENABLED=1` и gcc, иначе build/test падают.
+- Нужен CGO (DuckDB): `CGO_ENABLED=1` и gcc, иначе build/test падают. `task build` — статическая сборка linux/amd64, требует `musl-gcc`; для проверки достаточно `go build ./...` с системным gcc (Makefile в репо нет, `make build` из README не работает).
 - Бинарники: `cmd/bot` (основной), `cmd/live-server`. Запуск: `task run` — читает `config/local.yaml` (в .gitignore; образец `config/config.example.yaml`, `config/example.env`).
 - Генерируемый код не править: `internal/db/sqlcgen/` — менять `internal/db/queries/*.sql`, затем `task generate` (sqlc); `*/mock/mocks.go` — менять интерфейс, затем `go tool mockery`.
 - Миграции `migrations/init.sql/` применяются только при первом старте пустой БД (`docker-entrypoint-initdb.d`). Старые файлы не править; схему менять новым `NNN_*.sql`, добавить его в `schema` в `sqlc.yaml` и отметить в `tasks.md`, что на существующей БД его надо накатить вручную.

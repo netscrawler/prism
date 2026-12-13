@@ -22,10 +22,13 @@ import (
 	"go.uber.org/fx"
 )
 
+// Пределы ниже ограничивают одновременную работу источников данных.
 const (
+	// collectorsParallel ограничивает число параллельных операций сбора данных.
 	collectorsParallel uint8 = 30
 )
 
+// collectorsModule регистрирует зависимости этого компонента в контейнере приложения.
 var collectorsModule = fx.Module(
 	"collectors",
 	fx.Provide(
@@ -43,10 +46,12 @@ var collectorsModule = fx.Module(
 	),
 )
 
+// newMetabase создаёт клиент Metabase по адресу из конфигурации.
 func newMetabase(cfg *config.Config) *metabase.Metabase {
 	return metabase.New(cfg.MetabaseDomain)
 }
 
+// newAppMetricaCollector создаёт коллектор AppMetrica и регистрирует его завершение.
 func newAppMetricaCollector(
 	ctx context.Context,
 	cfg *config.Config,
@@ -72,10 +77,12 @@ func newAppMetricaCollector(
 	return appM
 }
 
+// newJira создаёт клиент Jira по настройкам приложения.
 func newJira(cfg *config.Config) *jira.Collector {
 	return jira.New(cfg.Jira)
 }
 
+// newPostgresCollector создаёт коллектор PostgreSQL и регистрирует закрытие его соединений.
 func newPostgresCollector(
 	ctx context.Context,
 	lc fx.Lifecycle,
@@ -96,6 +103,7 @@ func newPostgresCollector(
 	return pg, nil
 }
 
+// newPrometheusCollector создаёт коллектор Prometheus по настроенным источникам.
 func newPrometheusCollector(
 	cfg *config.Config,
 	log *slog.Logger,
@@ -103,6 +111,7 @@ func newPrometheusCollector(
 	return prometheus.New(cfg.Prometheus, cfg.Grafana, log)
 }
 
+// newGrafanaAlertsCollector создаёт коллектор предупреждений Grafana.
 func newGrafanaAlertsCollector(
 	cfg *config.Config,
 	log *slog.Logger,
@@ -110,6 +119,7 @@ func newGrafanaAlertsCollector(
 	return grafana.New(cfg.Grafana, log)
 }
 
+// newZabbixCollector создаёт коллектор Zabbix по настроенным источникам.
 func newZabbixCollector(
 	cfg *config.Config,
 	log *slog.Logger,
@@ -126,10 +136,12 @@ func newCipher(cfg *config.Config) (*secret.Cipher, error) {
 	return secret.NewCipher(cfg.Secrets.Key.Value())
 }
 
+// newSecretStore создаёт хранилище секретов с ключом шифрования приложения.
 func newSecretStore(rdb *pgdb.DB, c *secret.Cipher) *store.SecretStore {
 	return store.NewSecretStore(rdb.GetConn(), c)
 }
 
+// newHTTPCollector создаёт HTTP-коллектор с доступом к разрешённым секретам.
 func newHTTPCollector(
 	cfg *config.Config,
 	secrets *store.SecretStore,
@@ -138,6 +150,7 @@ func newHTTPCollector(
 	return httpcoll.New(cfg.HTTPSources, secrets, log)
 }
 
+// newCollector объединяет источники данных в коллектор отчётов.
 func newCollector(
 	mb *metabase.Metabase,
 	appM *appmetrica.Collector,
