@@ -12,6 +12,7 @@ tool (
 require (
 	github.com/Masterminds/sprig/v3 v3.3.0
 	github.com/SebastiaanKlippert/go-wkhtmltopdf v1.9.3
+	github.com/antlr4-go/antlr/v4 v4.13.1
 	github.com/cjoudrey/gluahttp v0.0.0-20201111170219-25003d9adfa9
 	github.com/cjoudrey/gluaurl v0.0.0-20161028222611-31cbb9bef199
 	github.com/duckdb/duckdb-go/v2 v2.20000.0
@@ -97,7 +98,6 @@ require (
 	github.com/alingse/asasalint v0.0.11 // indirect
 	github.com/alingse/nilnesserr v0.2.0 // indirect
 	github.com/andybalholm/brotli v1.2.2 // indirect
-	github.com/antlr4-go/antlr/v4 v4.13.1 // indirect
 	github.com/apache/arrow-go/v18 v18.5.1 // indirect
 	github.com/ashanbrown/forbidigo/v2 v2.3.1 // indirect
 	github.com/ashanbrown/makezero/v2 v2.2.1 // indirect

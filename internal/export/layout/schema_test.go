@@ -15,33 +15,17 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func TestValidReportFixtures(t *testing.T) {
-	dir := os.DirFS("testdata/valid")
-	fixtures, err := fs.Glob(dir, "*.json")
-	require.NoError(t, err)
-	require.NotEmpty(t, fixtures)
-
-	for _, file := range fixtures {
-		t.Run(file, func(t *testing.T) {
-			data, err := fs.ReadFile(dir, file)
-			require.NoError(t, err)
-			require.NoError(t, ValidateJSON(data))
-		})
-	}
-}
-
-func TestInvalidReportFixtures(t *testing.T) {
+func TestReportFixtureValidation(t *testing.T) {
 	const block = "/layout/rows/0/blocks/0"
 
-	wantLocations := map[string]string{
+	schema := compileFixtureSchema(t)
+	invalid := map[string]string{
 		"unknown-block":         block + "/type",
 		"unknown-chart":         block + "/kind",
 		"unknown-field":         block + "/colour",
 		"escaped-unknown-field": block + "/a~0~1b",
 		"width-zero":            block + "/w",
 		"width-thirteen":        block + "/w",
-		"row-too-wide":          "/layout/rows/0/blocks",
-		"tab-row-too-wide":      "/layout/tabs/0/rows/0/blocks",
 		"tabs-and-rows":         "/layout",
 		"no-tab-or-rows":        "/layout",
 		"duplicate-format":      "/formats",
@@ -54,25 +38,95 @@ func TestInvalidReportFixtures(t *testing.T) {
 		"mixed-series":          block + "/split_by",
 		"wrong-series-field":    block + "/series/0/axis",
 		"non-full-heading":      block + "/w",
-		"non-integer-encoding":  "decode snk.report model",
+	}
+	invalidServer := map[string]string{
+		"row-too-wide":         "/layout/rows/0/blocks",
+		"tab-row-too-wide":     "/layout/tabs/0/rows/0/blocks",
+		"non-integer-encoding": "decode snk.report model",
 	}
 
-	dir := os.DirFS("testdata/invalid")
-	fixtures, err := fs.Glob(dir, "*.json")
-	require.NoError(t, err)
-	require.Len(t, fixtures, len(wantLocations))
-
-	for _, file := range fixtures {
-		name := strings.TrimSuffix(file, filepath.Ext(file))
-		t.Run(name, func(t *testing.T) {
-			location, found := wantLocations[name]
-			require.True(t, found)
-
-			data, err := fs.ReadFile(dir, file)
+	for _, tt := range []struct {
+		dir              string
+		serverOnly       bool
+		invalidLocations map[string]string
+	}{
+		{dir: "valid"},
+		{dir: "invalid", invalidLocations: invalid},
+		{dir: "invalid-server", serverOnly: true, invalidLocations: invalidServer},
+	} {
+		t.Run(tt.dir, func(t *testing.T) {
+			dir := os.DirFS(filepath.Join("testdata", tt.dir))
+			fixtures, err := fs.Glob(dir, "*.json")
 			require.NoError(t, err)
-			require.ErrorContains(t, ValidateJSON(data), location)
+			require.NotEmpty(t, fixtures)
+
+			if tt.invalidLocations != nil {
+				require.Len(t, fixtures, len(tt.invalidLocations))
+			}
+
+			for _, file := range fixtures {
+				name := strings.TrimSuffix(file, filepath.Ext(file))
+				t.Run(name, func(t *testing.T) {
+					data, err := fs.ReadFile(dir, file)
+					require.NoError(t, err)
+
+					doc, err := jsonschema.UnmarshalJSON(bytes.NewReader(data))
+					require.NoError(t, err)
+
+					schemaErr := schema.Validate(doc)
+					require.Equal(
+						t,
+						tt.invalidLocations != nil && !tt.serverOnly,
+						schemaErr != nil,
+						"%v",
+						schemaErr,
+					)
+
+					issues := Validate(data, nil)
+					hasStructuralError := slices.ContainsFunc(
+						issues,
+						func(issue FieldError) bool {
+							return issue.Code == "schema"
+						},
+					)
+					require.Equal(
+						t,
+						schemaErr != nil || tt.serverOnly,
+						hasStructuralError,
+						"%v",
+						issues,
+					)
+
+					if tt.invalidLocations == nil {
+						require.NoError(t, ValidateJSON(data))
+
+						return
+					}
+
+					location, found := tt.invalidLocations[name]
+					require.True(t, found)
+					require.ErrorContains(t, ValidateJSON(data), location)
+				})
+			}
 		})
 	}
+}
+
+func compileFixtureSchema(t *testing.T) *jsonschema.Schema {
+	t.Helper()
+
+	const resource = "urn:support-bot:fixture-report"
+
+	doc, err := jsonschema.UnmarshalJSON(bytes.NewReader(JSONSchema()))
+	require.NoError(t, err)
+
+	compiler := jsonschema.NewCompiler()
+	require.NoError(t, compiler.AddResource(resource, doc))
+
+	schema, err := compiler.Compile(resource)
+	require.NoError(t, err)
+
+	return schema
 }
 
 func TestJSONSchemaDeterministic(t *testing.T) {

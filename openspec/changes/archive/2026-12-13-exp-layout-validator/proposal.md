@@ -6,7 +6,7 @@ JSON Schema проверяет форму описания, но не конте
 
 ## What Changes
 
-- Функция `Validate(layout, input_tables, formats) → []FieldError` с JSON Pointer относительно свойств узла (EXP-ENG-04).
+- Функция `Validate(properties_json, input_tables) → []FieldError` с JSON Pointer относительно свойств узла (EXP-ENG-04). Свойства `snk.report` содержат `layout` и `formats`.
 - Проверки: схема из реестра (E1.1); уникальность `id` вкладок и блоков; ссылки блоков только на таблицы входов узла по имени `output`; компиляция всех выражений CEL (`conditional`, подстановки `${…}` в `text`, `heading`, `header`, `footer`, `url` в `on_click`); в каждом выбранном формате есть хотя бы один поддерживаемый блок (EXP-ERR-02, EXP-NODE-02, EXP-NODE-04, EXP-CEL-02).
 - Переменные CEL для подстановок: таблицы входов по имени, `period_from`, `period_to`, `params`, `report.title`, `run.time`; для правил раскраски — `row`, `value`, `rows`; для `url` — `row` (EXP-CEL-01).
 - Наличие и типы колонок не проверяются: SQL при валидации не исполняется, это ошибки рендера (EXP-ERR-02).

@@ -2,7 +2,7 @@ package layout
 
 import (
 	"bytes"
-	"encoding/json"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"slices"
@@ -14,16 +14,27 @@ import (
 
 var compiledReportSchema = sync.OnceValues(compileReportSchema)
 
+const (
+	schemaErrorCode = "schema"
+	layoutRowsPath  = "/layout/rows"
+)
+
 // ValidateJSON проверяет схему свойств узла, чтение модели и ширину строк.
 func ValidateJSON(data []byte) error {
+	_, err := decodeReport(data)
+
+	return err
+}
+
+func decodeReport(data []byte) (Report, error) {
 	doc, err := jsonschema.UnmarshalJSON(bytes.NewReader(data))
 	if err != nil {
-		return fmt.Errorf("decode snk.report: %w", err)
+		return Report{}, fmt.Errorf("decode snk.report: %w", err)
 	}
 
 	schema, err := compiledReportSchema()
 	if err != nil {
-		return fmt.Errorf("compile snk.report schema: %w", err)
+		return Report{}, fmt.Errorf("compile snk.report schema: %w", err)
 	}
 
 	if err := schema.Validate(doc); err != nil {
@@ -33,16 +44,16 @@ func ValidateJSON(data []byte) error {
 			locateAdditionalFields(validation)
 		}
 
-		return err
+		return Report{}, err
 	}
 
 	var report Report
 
 	if err := json.Unmarshal(data, &report); err != nil {
-		return fmt.Errorf("decode snk.report model: %w", err)
+		return Report{}, fmt.Errorf("decode snk.report model: %w", err)
 	}
 
-	return validateWidths(report.Layout)
+	return report, validateWidths(report.Layout)
 }
 
 func compileReportSchema() (*jsonschema.Schema, error) {
@@ -94,21 +105,16 @@ func locateAdditionalFields(validation *jsonschema.ValidationError) {
 }
 
 func validateWidths(layout Layout) error {
-	if err := validateRows(layout.Rows, "/layout/rows"); err != nil {
-		return err
-	}
+	issues := validateRows(nil, layout.Rows, layoutRowsPath)
 
 	for i, tab := range layout.Tabs {
-		path := fmt.Sprintf("/layout/tabs/%d/rows", i)
-		if err := validateRows(tab.Rows, path); err != nil {
-			return err
-		}
+		issues = validateRows(issues, tab.Rows, tabPath(i)+"/rows")
 	}
 
-	return nil
+	return errors.Join(issues...)
 }
 
-func validateRows(rows []Row, path string) error {
+func validateRows(issues []error, rows []Row, path string) []error {
 	for i, row := range rows {
 		total := 0
 
@@ -117,15 +123,16 @@ func validateRows(rows []Row, path string) error {
 		}
 
 		if total > GridWidth {
-			return fmt.Errorf(
-				"%s/%d/blocks: total block width %d exceeds %d",
-				path,
-				i,
-				total,
-				GridWidth,
-			)
+			issues = append(issues, FieldError{
+				Path: fmt.Sprintf("%s/%d/blocks", path, i),
+				Code: schemaErrorCode,
+				Message: fmt.Sprintf(
+					"Суммарная ширина блоков превышает %d.",
+					GridWidth,
+				),
+			})
 		}
 	}
 
-	return nil
+	return issues
 }
