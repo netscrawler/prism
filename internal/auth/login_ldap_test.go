@@ -2,6 +2,7 @@ package auth
 
 import (
 	"errors"
+	"fmt"
 	"testing"
 	"time"
 
@@ -16,22 +17,30 @@ import (
 )
 
 // ldapDirectory готовит каталог с одной проверяемой учёткой.
-func ldapDirectory(user ldap.User, password string) *ldaptest.Fake {
+func ldapDirectory(user ldap.User) *ldaptest.Fake {
 	return &ldaptest.Fake{
 		ByLogin:   map[string]ldap.User{user.Login: user},
-		Passwords: map[string]string{user.Login: password},
+		Passwords: map[string]string{user.Login: testPW},
 	}
 }
 
-// expectLDAPGUIDLock фиксирует блокировку до поиска и создания учётки.
+// expectLDAPGUIDLock фиксирует порядок захвата ревизии и LDAP-идентичности.
 func expectLDAPGUIDLock(pool pgxmock.PgxPoolIface, guid uuid.UUID) {
+	pool.ExpectQuery("from ldap_mappings_revision where singleton for share").
+		WillReturnRows(pgxmock.NewRows([]string{"revision"}).AddRow(int64(1)))
 	pool.ExpectExec("select pg_advisory_xact_lock").
 		WithArgs(pgtype.UUID{Bytes: guid, Valid: true}).
 		WillReturnResult(pgxmock.NewResult("SELECT", 1))
 }
 
 // expectLDAPByGUID возвращает существующую учётку с тем же GUID.
-func expectLDAPByGUID(pool pgxmock.PgxPoolIface, user ldap.User, id uuid.UUID) {
+func expectLDAPByGUID(
+	pool pgxmock.PgxPoolIface,
+	user ldap.User,
+	id uuid.UUID,
+	role string,
+	checkedAt time.Duration,
+) {
 	expectLDAPGUIDLock(pool, user.GUID)
 	pool.ExpectQuery("from accounts where source = 'ldap' and object_guid").
 		WithArgs(pgtype.UUID{Bytes: user.GUID, Valid: true}).
@@ -43,10 +52,24 @@ func expectLDAPByGUID(pool pgxmock.PgxPoolIface, user ldap.User, id uuid.UUID) {
 				Bytes: id,
 				Valid: true,
 			}, "oldname", "Old Name", "old@example.com",
-			"none", []string{}, false, pgtype.UUID{Bytes: user.GUID, Valid: true},
-			nil, []byte("[]"), ts(-time.Hour),
+			role, []string{}, false, pgtype.UUID{Bytes: user.GUID, Valid: true},
+			nil, []byte("[]"), ts(checkedAt),
 		),
 		)
+}
+
+// ldapMappingRows создаёт набор строк правил для заглушки SQL.
+func ldapMappingRows() *pgxmock.Rows {
+	return pgxmock.NewRows([]string{
+		"id",
+		"ad_group_guid",
+		"ad_group_dn",
+		"kind",
+		"role",
+		"access_group_id",
+		"permission",
+		"revision",
+	})
 }
 
 // TestLDAPLoginCreatesAccountWithoutRole проверяет создание без выдачи сессии.
@@ -59,7 +82,7 @@ func TestLDAPLoginCreatesAccountWithoutRole(t *testing.T) {
 		Email:       "i@example.com",
 		DN:          "cn=ivanov,dc=example,dc=com",
 	}
-	directory := ldapDirectory(user, testPW)
+	directory := ldapDirectory(user)
 	l.SetDirectory(directory)
 
 	pool.ExpectBegin()
@@ -76,12 +99,14 @@ func TestLDAPLoginCreatesAccountWithoutRole(t *testing.T) {
 	pool.ExpectQuery(selectSQL).
 		WithArgs("ivanov").
 		WillReturnError(pgx.ErrNoRows)
+	pool.ExpectQuery("from ldap_mappings order by id").
+		WillReturnRows(ldapMappingRows())
 	pool.ExpectQuery("insert into accounts").WithArgs(
 		pgxmock.AnyArg(), "ivanov", "Ivan", "i@example.com",
 		pgtype.UUID{
 			Bytes: user.GUID,
 			Valid: true,
-		}, &user.DN, []byte("[]"), ts(0),
+		}, &user.DN, []byte("[]"), ts(0), roleNone, []string{}, true,
 	).
 		WillReturnRows(pgxmock.NewRows([]string{"id"}).AddRow(pgtype.UUID{Bytes: uuid.New(), Valid: true}))
 	pool.ExpectExec(auditSQL).WithArgs(
@@ -96,37 +121,113 @@ func TestLDAPLoginCreatesAccountWithoutRole(t *testing.T) {
 	require.NoError(t, pool.ExpectationsWereMet())
 }
 
-// TestLDAPLoginRenameKeepsIdentity сохраняет ID при смене логина в AD.
-func TestLDAPLoginRenameKeepsIdentity(t *testing.T) {
+// TestLDAPLoginRenameKeepsIdentityAndAssignsRights обновляет права и сохраняет ID.
+func TestLDAPLoginRenameKeepsIdentityAndAssignsRights(t *testing.T) {
 	l, pool := newLogin(t)
 	id := uuid.New()
+	adGroup := ldap.Group{GUID: uuid.New(), DN: "CN=Editors"}
+	accessGroup := pgID(uuid.New())
 	user := ldap.User{
 		GUID:        uuid.New(),
 		Login:       "newname",
 		DisplayName: "New Name",
 		Email:       "new@example.com",
 		DN:          "cn=new,dc=example,dc=com",
+		Groups:      []ldap.Group{adGroup},
 	}
-	directory := ldapDirectory(user, testPW)
+	directory := ldapDirectory(user)
 	l.SetDirectory(directory)
 
 	pool.ExpectBegin()
 	pool.ExpectQuery(selectSQL).
 		WithArgs("newname").
 		WillReturnError(pgx.ErrNoRows)
-	expectLDAPByGUID(pool, user, id)
+	expectLDAPByGUID(pool, user, id, roleNone, -time.Hour)
 	pool.ExpectQuery(selectSQL).
 		WithArgs("newname").
 		WillReturnError(pgx.ErrNoRows)
+
+	role, permission := RoleEditor, string(PermPublishReports)
+	pool.ExpectQuery("from ldap_mappings order by id").
+		WillReturnRows(ldapMappingRows().
+			AddRow(pgID(uuid.New()), pgID(adGroup.GUID), adGroup.DN, "role", &role, nil, nil, int64(1)).
+			AddRow(pgID(uuid.New()), pgID(adGroup.GUID), adGroup.DN, "permission", nil, nil, &permission, int64(1)).
+			AddRow(pgID(uuid.New()), pgID(adGroup.GUID), adGroup.DN, "access_group", nil, accessGroup, nil, int64(1)),
+		)
+	pool.ExpectQuery("from account_groups ag").WithArgs(pgID(id)).
+		WillReturnRows(pgxmock.NewRows([]string{"id", "name"}))
 	pool.ExpectExec("update accounts").
-		WithArgs(pgtype.UUID{Bytes: id, Valid: true}, "newname", "New Name",
-			"new@example.com", &user.DN, []byte("[]"), ts(0)).
+		WithArgs("newname", "New Name", "new@example.com", &user.DN, pgxmock.AnyArg(), ts(0),
+			RoleEditor, []string{permission}, false, true, pgID(id)).
 		WillReturnResult(pgxmock.NewResult("UPDATE", 1))
-	expectAudit(pool, id, "newname", "denied", reason("no_role"))
+	pool.ExpectQuery("from access_groups where id").WithArgs(accessGroup).
+		WillReturnRows(pgxmock.NewRows([]string{"id", "name", "name_norm", "created_at", "revision"}).
+			AddRow(accessGroup, "Editors", "editors", ts(0), int64(1)))
+	pool.ExpectExec("delete from account_groups").WithArgs(pgID(id)).
+		WillReturnResult(pgxmock.NewResult("DELETE", 0))
+	pool.ExpectExec("insert into account_groups").
+		WithArgs(pgID(id), accessGroup).
+		WillReturnResult(pgxmock.NewResult("INSERT", 1))
+	expectAudit(pool, id, "newname", "success", []byte("{}"))
 	pool.ExpectCommit()
 
-	_, err := l.Check(t.Context(), "newname", testPW, testIP)
+	got, err := l.Check(t.Context(), "newname", testPW, testIP)
+	require.NoError(t, err)
+	require.Equal(t, id, got.ID)
+	require.Equal(t, "newname", got.Login)
+	require.Equal(t, RoleEditor, got.Role)
+	require.Equal(t, []string{permission}, got.Permissions)
+	require.NoError(t, pool.ExpectationsWereMet())
+}
+
+func TestLDAPLoginWithoutRoleRevokesExistingCredentials(t *testing.T) {
+	l, pool := newLogin(t)
+	id := uuid.New()
+	user := ldap.User{GUID: uuid.New(), Login: "ivanov"}
+	l.SetDirectory(ldapDirectory(user))
+
+	pool.ExpectBegin()
+	pool.ExpectQuery(selectSQL).WithArgs(user.Login).
+		WillReturnRows(pgxmock.NewRows([]string{"id", "source", "disabled"}).AddRow(pgID(id), sourceLDAP, false))
+	expectLDAPByGUID(pool, user, id, RoleEditor, -time.Hour)
+	acct{id: id, source: sourceLDAP}.expectSelect(pool, user.Login)
+	pool.ExpectQuery("from ldap_mappings order by id").
+		WillReturnRows(ldapMappingRows())
+	pool.ExpectQuery("from account_groups ag").WithArgs(pgID(id)).
+		WillReturnRows(pgxmock.NewRows([]string{"id", "name"}).AddRow(pgID(uuid.New()), "Previous access"))
+	pool.ExpectExec("update accounts").
+		WithArgs(user.Login, "", "", &user.DN, []byte("[]"), ts(0), roleNone, []string{}, true, true, pgID(id)).
+		WillReturnResult(pgxmock.NewResult("UPDATE", 1))
+	pool.ExpectExec("delete from account_groups").WithArgs(pgID(id)).
+		WillReturnResult(pgxmock.NewResult("DELETE", 1))
+	pool.ExpectExec(delSessSQL).
+		WithArgs(pgID(id)).
+		WillReturnResult(pgxmock.NewResult("DELETE", 2))
+	pool.ExpectExec(revokeAllSQL).
+		WithArgs(pgID(id), ts(0)).
+		WillReturnResult(pgxmock.NewResult("UPDATE", 1))
+	expectAudit(pool, id, user.Login, "denied", reason("no_role"))
+	pool.ExpectCommit()
+
+	_, err := l.Check(t.Context(), user.Login, testPW, testIP)
 	require.ErrorIs(t, err, ErrNoRole)
+	require.NoError(t, pool.ExpectationsWereMet())
+}
+
+func TestLDAPLoginInvalidCredentialsDoesNotCheckMappedRole(t *testing.T) {
+	l, pool := newLogin(t)
+	id := uuid.New()
+	user := ldap.User{GUID: uuid.New(), Login: "ivanov"}
+	l.SetDirectory(ldapDirectory(user))
+
+	pool.ExpectBegin()
+	pool.ExpectQuery(selectSQL).WithArgs(user.Login).
+		WillReturnRows(pgxmock.NewRows([]string{"id", "source", "disabled"}).AddRow(pgID(id), sourceLDAP, false))
+	expectAudit(pool, uuid.Nil, user.Login, "denied", reason("bad_password"))
+	pool.ExpectCommit()
+
+	_, err := l.Check(t.Context(), user.Login, "wrong", testIP)
+	require.ErrorIs(t, err, ErrInvalidCredentials)
 	require.NoError(t, pool.ExpectationsWereMet())
 }
 
@@ -190,20 +291,73 @@ func TestLDAPLoginCollision(t *testing.T) {
 	require.NoError(t, pool.ExpectationsWereMet())
 }
 
+// delayedLDAPBind продвигает часы теста во время ответа каталога.
+type delayedLDAPBind struct {
+	ldap.Directory
+
+	afterBind func()
+}
+
+func (d delayedLDAPBind) Authenticate(
+	login, password string,
+) (ldap.User, error) {
+	user, err := d.Directory.Authenticate(login, password)
+	d.afterBind()
+
+	return user, err
+}
+
+func TestLDAPLoginRejectsBindOlderThanStoredADCheck(t *testing.T) {
+	l, pool := newLogin(t)
+	id := uuid.New()
+	user := ldap.User{GUID: uuid.New(), Login: "ivanov"}
+	now := testNow
+
+	l.now = func() time.Time { return now }
+	l.SetDirectory(delayedLDAPBind{
+		Directory: ldapDirectory(user),
+		afterBind: func() { now = now.Add(2 * time.Second) },
+	})
+
+	pool.ExpectBegin()
+	pool.ExpectQuery(selectSQL).WithArgs(user.Login).
+		WillReturnRows(pgxmock.NewRows([]string{"id", "source", "disabled"}).AddRow(pgID(id), sourceLDAP, false))
+	expectLDAPByGUID(pool, user, id, roleNone, time.Second)
+	expectAudit(pool, id, user.Login, "denied", reason("stale_ldap_bind"))
+	pool.ExpectCommit()
+
+	_, err := l.Check(t.Context(), user.Login, testPW, testIP)
+	require.ErrorIs(t, err, ErrInvalidCredentials)
+	require.NoError(t, pool.ExpectationsWereMet())
+}
+
 // TestLDAPLoginUnavailable сохраняет БД без изменений при отказе AD.
 func TestLDAPLoginUnavailable(t *testing.T) {
-	l, pool := newLogin(t)
-	directory := &ldaptest.Fake{AuthError: ldap.ErrUnavailable}
-	l.SetDirectory(directory)
-	pool.ExpectBegin()
-	pool.ExpectQuery(selectSQL).
-		WithArgs("ivanov").
-		WillReturnError(pgx.ErrNoRows)
-	pool.ExpectRollback()
+	tests := []struct {
+		name string
+		err  error
+	}{
+		{"connection", ldap.ErrUnavailable},
+		{
+			"incomplete directory data",
+			fmt.Errorf("directory details: %w", ldap.ErrDirectory),
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			l, pool := newLogin(t)
+			l.SetDirectory(&ldaptest.Fake{AuthError: tt.err})
+			pool.ExpectBegin()
+			pool.ExpectQuery(selectSQL).
+				WithArgs("ivanov").
+				WillReturnError(pgx.ErrNoRows)
+			pool.ExpectRollback()
 
-	_, err := l.Check(t.Context(), "ivanov", testPW, testIP)
-	require.ErrorIs(t, err, ErrLDAPUnavailable)
-	require.NoError(t, pool.ExpectationsWereMet())
+			_, err := l.Check(t.Context(), "ivanov", testPW, testIP)
+			require.Equal(t, ErrLDAPUnavailable, err)
+			require.NoError(t, pool.ExpectationsWereMet())
+		})
+	}
 }
 
 // TestLDAPLoginWrongLocalPasswordDoesNotFallback запрещает обход локального пароля.
@@ -242,7 +396,7 @@ func TestLDAPTombstoneBlocksUntilAdminRemovesIt(t *testing.T) {
 		Login: "ivanov",
 		DN:    "cn=ivanov,dc=example,dc=com",
 	}
-	directory := ldapDirectory(user, testPW)
+	directory := ldapDirectory(user)
 	l.SetDirectory(directory)
 
 	admin := NewAdmin(pool)
@@ -290,9 +444,12 @@ func TestLDAPTombstoneBlocksUntilAdminRemovesIt(t *testing.T) {
 	pool.ExpectQuery(selectSQL).
 		WithArgs("ivanov").
 		WillReturnError(pgx.ErrNoRows)
+	pool.ExpectQuery("from ldap_mappings order by id").
+		WillReturnRows(ldapMappingRows())
 	pool.ExpectQuery("insert into accounts").WithArgs(
 		pgxmock.AnyArg(),
 		"ivanov", "", "", guid, &user.DN, []byte("[]"), pgxmock.AnyArg(),
+		roleNone, []string{}, true,
 	).
 		WillReturnRows(pgxmock.NewRows([]string{"id"}).
 			AddRow(pgtype.UUID{Bytes: uuid.New(), Valid: true}))

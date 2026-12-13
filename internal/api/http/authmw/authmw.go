@@ -93,6 +93,12 @@ func Authenticate(
 
 			p, ok, err := s.Lookup(r.Context(), c.Value)
 			if err != nil {
+				if herr, mapped := httperrors.FromDomain(err); mapped {
+					herr.WriteCtx(w, r)
+
+					return
+				}
+
 				log.ErrorContext(
 					r.Context(),
 					"lookup session",
@@ -133,6 +139,12 @@ func authToken(
 
 	p, ok, err := s.LookupToken(r.Context(), tok)
 	if err != nil {
+		if herr, mapped := httperrors.FromDomain(err); mapped {
+			herr.WriteCtx(w, r)
+
+			return
+		}
+
 		log.ErrorContext(
 			r.Context(),
 			"lookup api token",

@@ -37,15 +37,16 @@ func (f *fakeConn) Bind(user, _ string) error {
 func (f *fakeConn) Search(
 	r *golap.SearchRequest,
 ) (*golap.SearchResult, error) {
-	return f.search(r)
-}
+	if golap.FindControl(r.Controls, golap.ControlTypePaging) == nil {
+		return f.search(r)
+	}
 
-// SearchWithPaging подменяет постраничный поиск групп.
-func (f *fakeConn) SearchWithPaging(
-	r *golap.SearchRequest,
-	_ uint32,
-) (*golap.SearchResult, error) {
-	return f.paging(r)
+	result, err := f.paging(r)
+	if result != nil && result.Controls == nil {
+		result.Controls = []golap.Control{golap.NewControlPaging(0)}
+	}
+
+	return result, err
 }
 
 // StartTLS для теста всегда завершается успешно.
@@ -277,4 +278,68 @@ func TestSearchFailureReturnsUnavailable(t *testing.T) {
 
 	_, err := client.Authenticate("user", "password")
 	require.ErrorIs(t, err, ErrUnavailable)
+}
+
+func TestLookupGroupRejectsIncompleteSearch(t *testing.T) {
+	guid := uuid.UUID{1}
+	groupEntry := entry("CN=Renamed", guid, nil)
+	cases := []struct {
+		name   string
+		result *golap.SearchResult
+		want   error
+	}{
+		{
+			"found",
+			&golap.SearchResult{Entries: []*golap.Entry{groupEntry}},
+			nil,
+		},
+		{"absent", &golap.SearchResult{}, ErrNotFound},
+		{
+			"referral",
+			&golap.SearchResult{
+				Referrals: []string{"ldap://other.example.com"},
+			},
+			ErrDirectory,
+		},
+		{
+			"ambiguous",
+			&golap.SearchResult{
+				Entries: []*golap.Entry{groupEntry, groupEntry},
+			},
+			ErrDirectory,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			c := testClient(t)
+			conn := &fakeConn{
+				search: func(req *golap.SearchRequest) (*golap.SearchResult, error) {
+					require.Equal(
+						t,
+						"(&(objectClass=group)(objectGUID="+escapeBinary(
+							guidBytes(guid),
+						)+"))",
+						req.Filter,
+					)
+
+					return tc.result, nil
+				},
+			}
+
+			c.dial = func(string, time.Duration) (connection, error) { return conn, nil }
+
+			got, err := c.LookupGroup(guid)
+			require.ErrorIs(t, err, tc.want)
+			require.Equal(
+				t,
+				[]string{"cn=service,dc=example,dc=com"},
+				conn.binds,
+			)
+
+			if tc.want == nil {
+				require.Equal(t, Group{GUID: guid, DN: groupEntry.DN}, got)
+			}
+		})
+	}
 }

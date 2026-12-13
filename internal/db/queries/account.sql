@@ -98,15 +98,64 @@ select id, login, display_name, email, role, permissions, disabled, object_guid,
 from accounts where source = 'ldap' and object_guid = $1 for update;
 
 -- name: CreateLDAPAccount :one
-insert into accounts (id, login, display_name, email, source, role, object_guid, dn, ad_groups, ad_checked_at)
-values ($1, $2, $3, $4, 'ldap', 'none', $5, $6, $7, $8)
+insert into accounts (id, login, display_name, email, source, object_guid, dn, ad_groups, ad_checked_at,
+                      role, permissions, ad_denied)
+values ($1, $2, $3, $4, 'ldap', $5, $6, $7, $8, $9, $10, $11)
 returning id;
 
 -- name: UpdateLDAPAccount :exec
 update accounts
-set login = $2, display_name = $3, email = $4, dn = $5, ad_groups = $6,
-    ad_checked_at = $7, revision = revision + 1
+set login = sqlc.arg('login'), display_name = sqlc.arg('display_name'), email = sqlc.arg('email'),
+    dn = sqlc.narg('dn'), ad_groups = sqlc.arg('ad_groups'), ad_checked_at = sqlc.arg('ad_checked_at'),
+    role = sqlc.arg('role'), permissions = sqlc.arg('permissions'), ad_denied = sqlc.arg('ad_denied'),
+    revision = revision + case
+      when sqlc.arg('groups_changed')::boolean
+        or (login, display_name, email, dn, role, permissions, ad_denied) is distinct from
+           (sqlc.arg('login'), sqlc.arg('display_name'), sqlc.arg('email'), sqlc.narg('dn'),
+            sqlc.arg('role'), sqlc.arg('permissions'), sqlc.arg('ad_denied'))
+      then 1 else 0 end
+where id = sqlc.arg('id') and source = 'ldap';
+
+-- name: ListLDAPAccountsForMappingUpdate :many
+select id, role, permissions, ad_groups, ad_denied
+from accounts where source = 'ldap' order by id for update;
+
+-- name: UpdateLDAPAccountRights :exec
+update accounts
+set role = $2, permissions = $3, ad_denied = $4, revision = revision + 1
 where id = $1 and source = 'ldap';
+
+-- name: ListLDAPAccountsForSync :many
+select a.id, a.object_guid, a.revision, a.ad_checked_at,
+       m.revision as mappings_revision
+from accounts a cross join ldap_mappings_revision m
+where a.source = 'ldap' and m.singleton
+  and (exists (select 1 from sessions s where s.account_id = a.id
+              and s.last_request_at > sqlc.arg('idle_before')::timestamptz
+              and s.created_at > sqlc.arg('created_before')::timestamptz)
+       or exists (select 1 from api_tokens t where t.account_id = a.id
+                  and t.revoked_at is null and t.expires_at > sqlc.arg('now')::timestamptz))
+order by a.id;
+
+-- name: LockLDAPAccountForSync :one
+select revision, ad_checked_at, role, permissions, ad_denied, login
+from accounts where id = $1 and source = 'ldap' for update;
+
+-- name: UpdateLDAPAccountFromSync :exec
+update accounts
+set ad_groups = sqlc.arg('ad_groups'), ad_checked_at = sqlc.arg('ad_checked_at'),
+    role = sqlc.arg('role'), permissions = sqlc.arg('permissions'), ad_denied = sqlc.arg('ad_denied'),
+    login = coalesce(sqlc.narg('login'), login),
+    display_name = coalesce(sqlc.narg('display_name'), display_name),
+    email = coalesce(sqlc.narg('email'), email), dn = coalesce(sqlc.narg('dn'), dn),
+    revision = revision + case
+      when sqlc.arg('groups_changed')::boolean or (role, permissions, ad_denied) is distinct from
+           (sqlc.arg('role'), sqlc.arg('permissions'), sqlc.arg('ad_denied'))
+        or (login, display_name, email, dn) is distinct from
+           (coalesce(sqlc.narg('login'), login), coalesce(sqlc.narg('display_name'), display_name),
+            coalesce(sqlc.narg('email'), email), coalesce(sqlc.narg('dn'), dn))
+      then 1 else 0 end
+where id = sqlc.arg('id') and source = 'ldap';
 
 -- name: GetLDAPAccountForDeletion :one
 select object_guid, login from accounts where id = $1 and source = 'ldap' for update;

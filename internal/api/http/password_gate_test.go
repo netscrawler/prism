@@ -35,6 +35,7 @@ func lookupGate(p pgxmock.PgxPoolIface, must bool) {
 				"id", "account_id", "csrf_token", "created_at",
 				"last_request_at", "login", "display_name", "email", "source",
 				"role", "permissions", "disabled", "must_change_password",
+				"ad_denied", "ad_checked_at",
 			}).AddRow(
 				pgtype.UUID{Bytes: uuid.MustParse(
 					"00000000-0000-0000-0000-0000000000a1",
@@ -43,7 +44,7 @@ func lookupGate(p pgxmock.PgxPoolIface, must bool) {
 					"00000000-0000-0000-0000-00000000acc1",
 				), Valid: true},
 				"csrf", now, now, "ivanov", "Ivan", "i@x.io", "local", "admin",
-				[]string{}, false, must,
+				[]string{}, false, must, false, pgtype.Timestamptz{},
 			),
 		)
 }

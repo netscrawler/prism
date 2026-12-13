@@ -139,7 +139,9 @@ func (s *Sessions) ChangePassword(
 			ObjectKey:  row.Login,
 			Result:     audit.ResultSuccess,
 			Details: map[string]any{
-				"sessions": sessions, "api_tokens": tokens, "link_codes": codes,
+				keySessions:  sessions,
+				keyAPITokens: tokens,
+				keyLinkCodes: codes,
 			},
 		}); err != nil {
 			return err
@@ -227,7 +229,9 @@ func (s *Sessions) ResetPassword(
 			ObjectKey:  row.Login,
 			Result:     audit.ResultSuccess,
 			Details: map[string]any{
-				"sessions": sessions, "api_tokens": tokens, "link_codes": codes,
+				keySessions:  sessions,
+				keyAPITokens: tokens,
+				keyLinkCodes: codes,
 			},
 		})
 	}); err != nil {

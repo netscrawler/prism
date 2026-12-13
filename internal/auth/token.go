@@ -76,8 +76,8 @@ func (s *Sessions) CreateToken(
 	}
 
 	if err := store.ExecTx(ctx, s.pool, func(q *sqlcgen.Queries) error {
-		if _, err := q.LockAccount(ctx, accID); err != nil {
-			return fmt.Errorf("lock account: %w", err)
+		if err := s.lockCredentialAccount(ctx, q, accID); err != nil {
+			return err
 		}
 
 		n, err := q.CountActiveAPITokens(
@@ -175,8 +175,7 @@ func (s *Sessions) RevokeToken(
 	return found && err == nil, err
 }
 
-// LookupToken находит действующий API-токен. false — токена нет, он истёк,
-// отозван или учётка отключена; ошибка — только сбой БД.
+// LookupToken находит действующий API-токен и проверяет срок достоверности LDAP-прав.
 func (s *Sessions) LookupToken(
 	ctx context.Context,
 	token string,
@@ -198,8 +197,18 @@ func (s *Sessions) LookupToken(
 
 	now := s.now()
 
-	if row.RevokedAt.Valid || row.Disabled || !now.Before(row.ExpiresAt.Time) {
+	if row.RevokedAt.Valid || !now.Before(row.ExpiresAt.Time) {
 		return Principal{}, false, nil
+	}
+
+	if err := credentialAccountStatus(
+		now, row.Source, row.Role, row.Disabled, row.AdDenied, row.AdCheckedAt,
+	); err != nil {
+		if errors.Is(err, ErrInvalidCredentials) {
+			return Principal{}, false, nil
+		}
+
+		return Principal{}, false, err
 	}
 
 	// Раз в минуту, чтобы не писать в БД на каждый запрос.

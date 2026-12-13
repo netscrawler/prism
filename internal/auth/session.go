@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/base64"
+	"errors"
 	"fmt"
 	"net/netip"
 	"strings"
@@ -107,8 +108,8 @@ func (s *Sessions) Create(
 	}
 
 	if err := store.ExecTx(ctx, s.pool, func(q *sqlcgen.Queries) error {
-		if _, err := q.LockAccount(ctx, accID); err != nil {
-			return fmt.Errorf("lock account: %w", err)
+		if err := s.lockCredentialAccount(ctx, q, accID); err != nil {
+			return err
 		}
 
 		if presented != "" {
@@ -152,7 +153,7 @@ func (s *Sessions) Create(
 				Action: "session.evict", ObjectType: "session",
 				ObjectKey: uuid.UUID(old.Bytes).String(),
 				Result:    audit.ResultSuccess,
-				Details:   map[string]any{"reason": "session_limit"},
+				Details:   map[string]any{keyReason: "session_limit"},
 			}); err != nil {
 				return err
 			}
@@ -177,6 +178,31 @@ func (s *Sessions) Create(
 	}
 
 	return token, csrf, nil
+}
+
+// lockCredentialAccount сериализует выпуск сессий и токенов с отзывом доступа.
+func (s *Sessions) lockCredentialAccount(
+	ctx context.Context,
+	q *sqlcgen.Queries,
+	id pgtype.UUID,
+) error {
+	row, err := q.LockAccountForCredential(ctx, id)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return ErrInvalidCredentials
+	}
+
+	if err != nil {
+		return fmt.Errorf("lock account: %w", err)
+	}
+
+	return credentialAccountStatus(
+		s.now(),
+		row.Source,
+		row.Role,
+		row.Disabled,
+		row.AdDenied,
+		row.AdCheckedAt,
+	)
 }
 
 // Delete удаляет сессию учётки и пишет аудит action в одной транзакции.

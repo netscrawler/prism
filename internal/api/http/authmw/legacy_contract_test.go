@@ -36,14 +36,14 @@ const (
 var sessionColumns = []string{
 	"id", "account_id", "csrf_token", "created_at", "last_request_at", "login",
 	"display_name", "email", "source", "role", "permissions", "disabled",
-	"must_change_password",
+	"must_change_password", "ad_denied", "ad_checked_at",
 }
 
 // tokenColumns перечисляет колонки тестовой записи API-токена.
 var tokenColumns = []string{
 	"id", "account_id", "expires_at", "last_used_at", "revoked_at", "login",
 	"display_name", "email", "source", "role", "permissions", "disabled",
-	"must_change_password",
+	"must_change_password", "ad_denied", "ad_checked_at",
 }
 
 // newTransportSessions создаёт тестовую зависимость для transport sessions.
@@ -75,7 +75,7 @@ func expectSession(
 				pgUUID(
 					id,
 				), pgUUID(id), "csrf", created, last, "ivanov", "Ivanov",
-				"i@x", "local", role, []string{"publish_reports"}, disabled, true,
+				"i@x", "local", role, []string{"publish_reports"}, disabled, true, false, pgtype.Timestamptz{},
 			),
 		)
 }
@@ -95,7 +95,7 @@ func expectToken(
 				pgUUID(
 					id,
 				), pgUUID(id), expires, last, revoked, "ivanov", "Ivanov",
-				"i@x", "local", "editor", []string{"publish_reports"}, disabled, false,
+				"i@x", "local", "editor", []string{"publish_reports"}, disabled, false, false, pgtype.Timestamptz{},
 			),
 		)
 }
@@ -185,6 +185,67 @@ func tokenRequest(
 	}
 
 	return w, principal, actor
+}
+
+func TestLDAPCredentialFreshness(t *testing.T) {
+	tests := []struct {
+		name   string
+		source string
+		bearer bool
+		want   int
+	}{
+		{"stale LDAP session", "ldap", false, http.StatusServiceUnavailable},
+		{"stale LDAP token", "ldap", true, http.StatusServiceUnavailable},
+		{"local session", "local", false, http.StatusOK},
+		{"local token", "local", true, http.StatusOK},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			s, pool := newTransportSessions(t)
+			id := pgUUID(uuid.New())
+			now := time.Now()
+			accountCols := []any{
+				"ivanov", "Ivanov", "i@x", tt.source, auth.RoleAdmin,
+				[]string{},
+				false, false,
+				false, pgTime(now.Add(-24*time.Hour - time.Minute)),
+			}
+
+			var authorization, cookie string
+
+			if tt.bearer {
+				authorization = "Bearer " + rawToken
+				pool.ExpectQuery(getTokenSQL).
+					WithArgs(auth.HashToken(rawToken)).
+					WillReturnRows(pgxmock.NewRows(tokenColumns).
+						AddRow(append([]any{id, id, now.Add(time.Hour), pgTime(now), pgtype.Timestamptz{}}, accountCols...)...),
+					)
+			} else {
+				cookie = "tok"
+				pool.ExpectQuery(getSessionSQL).
+					WithArgs(auth.HashToken(cookie)).
+					WillReturnRows(pgxmock.NewRows(sessionColumns).
+						AddRow(append([]any{id, id, "csrf", now, now}, accountCols...)...),
+					)
+			}
+
+			rec, principal, _ := tokenRequest(t, pool, s, authorization, cookie)
+			if rec.Code != tt.want {
+				t.Fatalf(
+					"status=%d, want %d, body=%s",
+					rec.Code,
+					tt.want,
+					rec.Body,
+				)
+			}
+
+			if tt.want == http.StatusServiceUnavailable &&
+				(principal != nil || !strings.Contains(rec.Body.String(), `"ldap_unavailable"`)) {
+				t.Fatalf("principal=%v, body=%s", principal, rec.Body)
+			}
+		})
+	}
 }
 
 // TestAuthenticateSessionContract проверяет сценарий authenticate session contract.

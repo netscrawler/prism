@@ -18,6 +18,7 @@ sql:
       - "migrations/init.sql/015_api_tokens.sql"
       - "migrations/init.sql/016_access_groups.sql"
       - "migrations/init.sql/017_ldap_accounts.sql"
+      - "migrations/init.sql/018_ldap_mappings.sql"
     gen:
       go:
         package: "sqlcgen"

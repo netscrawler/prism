@@ -191,12 +191,18 @@ func expectLogin(p pgxmock.PgxPoolIface) {
 	p.ExpectCommit()
 }
 
+// credentialAccountRow возвращает доступную локальную учётку под блокировкой выпуска credentials.
+func credentialAccountRow() *pgxmock.Rows {
+	return pgxmock.NewRows([]string{"source", "role", "disabled", "ad_denied", "ad_checked_at"}).
+		AddRow("local", "admin", false, false, pgtype.Timestamptz{})
+}
+
 // expectSession ожидает транзакцию Create; oldHash != nil — удаление присланной сессии.
 func expectSession(p pgxmock.PgxPoolIface, oldHash []byte) {
 	p.ExpectBegin()
-	p.ExpectQuery("from accounts").WithArgs(anyArgs(1)...).
-		WillReturnRows(pgxmock.NewRows([]string{"id"}).
-			AddRow(pgtype.UUID{Bytes: [16]byte{1}, Valid: true}))
+	p.ExpectQuery("select source, role, disabled, ad_denied, ad_checked_at").
+		WithArgs(anyArgs(1)...).
+		WillReturnRows(credentialAccountRow())
 
 	if oldHash != nil {
 		p.ExpectExec("delete from sessions").
@@ -400,6 +406,8 @@ func TestLoginLDAPNoRoleDoesNotCreateSession(t *testing.T) {
 	rec, pool := ldapLoginResponse(t, directory, func(p pgxmock.PgxPoolIface) {
 		p.ExpectBegin()
 		p.ExpectQuery(selectQ).WithArgs("ivanov").WillReturnError(pgx.ErrNoRows)
+		p.ExpectQuery("from ldap_mappings_revision where singleton for share").
+			WillReturnRows(pgxmock.NewRows([]string{"revision"}).AddRow(int64(1)))
 		p.ExpectExec("select pg_advisory_xact_lock").WithArgs(pgxmock.AnyArg()).
 			WillReturnResult(pgxmock.NewResult("SELECT", 1))
 		p.ExpectQuery("from accounts where source = 'ldap' and object_guid").
@@ -408,7 +416,9 @@ func TestLoginLDAPNoRoleDoesNotCreateSession(t *testing.T) {
 			WithArgs(pgxmock.AnyArg()).
 			WillReturnRows(pgxmock.NewRows([]string{"exists"}).AddRow(false))
 		p.ExpectQuery(selectQ).WithArgs("ivanov").WillReturnError(pgx.ErrNoRows)
-		p.ExpectQuery("insert into accounts").WithArgs(anyArgs(8)...).
+		p.ExpectQuery("from ldap_mappings order by id").
+			WillReturnRows(pgxmock.NewRows([]string{"id"}))
+		p.ExpectQuery("insert into accounts").WithArgs(anyArgs(11)...).
 			WillReturnRows(pgxmock.NewRows([]string{"id"}).
 				AddRow(pgtype.UUID{Bytes: uuid.New(), Valid: true}))
 		p.ExpectExec(auditQ).WithArgs(anyArgs(10)...).

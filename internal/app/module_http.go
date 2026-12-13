@@ -55,6 +55,8 @@ func newAuthDeps(
 
 	// LDAP подключается только при наличии секции, локальный вход остаётся доступным.
 	login := auth.NewLogin(db.GetConn())
+	admin := auth.NewAdmin(db.GetConn())
+
 	if cfg.LK.LDAP != nil {
 		directory, err := ldap.New(*cfg.LK.LDAP)
 		if err != nil {
@@ -62,6 +64,11 @@ func newAuthDeps(
 		}
 
 		login.SetDirectory(directory)
+		admin.SetLDAPMappingDirectory(directory)
+
+		if cfg.LK.Enabled {
+			registerLDAPSync(lc, auth.NewLDAPSync(db.GetConn(), directory), log)
+		}
 	}
 
 	rl := auth.NewRateLimiter(20, time.Minute)
@@ -84,7 +91,7 @@ func newAuthDeps(
 
 	return authDeps{
 		Handler: apihandlers.NewAuthHandler(
-			auth.NewLogin(db.GetConn()),
+			login,
 			sessions,
 			trusted,
 			cfg.LK.PublicOrigin,
@@ -93,7 +100,7 @@ func newAuthDeps(
 			log,
 		),
 		Users: apihandlers.NewUsersHandler(
-			auth.NewAdmin(db.GetConn()), sessions, cfg.HTTP.MaxBodyBytes, log,
+			admin, sessions, cfg.HTTP.MaxBodyBytes, log,
 		),
 		Groups: apihandlers.NewGroupsHandler(
 			auth.NewGroups(db.GetConn()), cfg.HTTP.MaxBodyBytes, log,
@@ -102,6 +109,37 @@ func newAuthDeps(
 		Limiter:  rl,
 		Trusted:  trusted,
 	}, nil
+}
+
+// registerLDAPSync останавливает фоновую проверку перед закрытием пула.
+func registerLDAPSync(
+	lc fx.Lifecycle,
+	syncer *auth.LDAPSync,
+	log *slog.Logger,
+) {
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	lc.Append(fx.Hook{
+		OnStart: func(context.Context) error {
+			go func() {
+				defer close(done)
+
+				syncer.Run(ctx, log)
+			}()
+
+			return nil
+		},
+		OnStop: func(stop context.Context) error {
+			cancel()
+
+			select {
+			case <-done:
+				return nil
+			case <-stop.Done():
+				return stop.Err()
+			}
+		},
+	})
 }
 
 func newHTTPServer(

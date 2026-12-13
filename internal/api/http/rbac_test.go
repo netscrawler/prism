@@ -47,6 +47,12 @@ var routeRoles = map[string]map[string]bool{
 	},
 	"GET /api/v1/lk/ldap-tombstones":         {auth.RoleAdmin: true},
 	"DELETE /api/v1/lk/ldap-tombstones/{id}": {auth.RoleAdmin: true},
+	"GET /api/v1/lk/ldap-mappings":           {auth.RoleAdmin: true},
+	"POST /api/v1/lk/ldap-mappings":          {auth.RoleAdmin: true},
+	"GET /api/v1/lk/ldap-mappings/{id}":      {auth.RoleAdmin: true},
+	"PUT /api/v1/lk/ldap-mappings/{id}":      {auth.RoleAdmin: true},
+	"DELETE /api/v1/lk/ldap-mappings/{id}":   {auth.RoleAdmin: true},
+	"POST /api/v1/lk/ldap-mappings/preview":  {auth.RoleAdmin: true},
 	"GET /api/v1/lk/users": {
 		auth.RoleAdmin: true,
 	},

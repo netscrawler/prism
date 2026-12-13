@@ -77,8 +77,7 @@ func EffectivePermissions(role string, stored []string) []string {
 	}
 }
 
-// Lookup находит действующую сессию по токену из cookie. false — сессии нет,
-// она истекла или учётка отключена; ошибка — только сбой БД.
+// Lookup находит действующую сессию и проверяет срок достоверности LDAP-прав.
 func (s *Sessions) Lookup(
 	ctx context.Context,
 	token string,
@@ -97,9 +96,19 @@ func (s *Sessions) Lookup(
 	now := s.now()
 	idle := now.Sub(row.LastRequestAt.Time)
 
-	if row.Disabled || idle >= IdleTimeout ||
+	if idle >= IdleTimeout ||
 		now.Sub(row.CreatedAt.Time) >= AbsoluteTimeout {
 		return Principal{}, false, nil
+	}
+
+	if err := credentialAccountStatus(
+		now, row.Source, row.Role, row.Disabled, row.AdDenied, row.AdCheckedAt,
+	); err != nil {
+		if errors.Is(err, ErrInvalidCredentials) {
+			return Principal{}, false, nil
+		}
+
+		return Principal{}, false, err
 	}
 
 	// Раз в минуту, чтобы не писать в БД на каждый запрос.
@@ -125,4 +134,25 @@ func (s *Sessions) Lookup(
 		MustChangePassword: row.MustChangePassword,
 		CSRFToken:          row.CsrfToken,
 	}, true, nil
+}
+
+// credentialAccountStatus проверяет запрет и срок достоверности перед использованием credentials.
+func credentialAccountStatus(
+	now time.Time,
+	source, role string,
+	disabled, adDenied bool,
+	adCheckedAt pgtype.Timestamptz,
+) error {
+	if disabled || (source == sourceLDAP && (adDenied || role == roleNone)) {
+		return ErrInvalidCredentials
+	}
+
+	const ldapMaxAge = 24 * time.Hour
+
+	if source == sourceLDAP &&
+		(!adCheckedAt.Valid || now.Sub(adCheckedAt.Time) > ldapMaxAge) {
+		return ErrLDAPUnavailable
+	}
+
+	return nil
 }

@@ -47,13 +47,13 @@ func expectLookup(p pgxmock.PgxPoolIface) {
 		pgxmock.NewRows([]string{
 			"id", "account_id", "csrf_token", "created_at", "last_request_at",
 			"login", "display_name", "email", "source", "role", "permissions",
-			"disabled", "must_change_password",
+			"disabled", "must_change_password", "ad_denied", "ad_checked_at",
 		}).AddRow(
 			pg(
 				curID,
 			), pg(uuid.MustParse("00000000-0000-0000-0000-00000000acc1")),
 			sessCSRF, now, now, "ivanov", "Ivan", "i@x.io", "local", "admin",
-			[]string{}, false, false,
+			[]string{}, false, false, false, pgtype.Timestamptz{},
 		),
 	)
 }
@@ -307,10 +307,10 @@ func TestMe_Token(t *testing.T) {
 		WillReturnRows(pgxmock.NewRows([]string{
 			"id", "account_id", "expires_at", "last_used_at", "revoked_at",
 			"login", "display_name", "email", "source", "role", "permissions",
-			"disabled", "must_change_password",
+			"disabled", "must_change_password", "ad_denied", "ad_checked_at",
 		}).AddRow(
 			id, id, time.Now().Add(time.Hour), time.Now(), pgtype.Timestamptz{},
-			"ivanov", "Ivan", "i@x.io", "local", "admin", []string{}, false, false,
+			"ivanov", "Ivan", "i@x.io", "local", "admin", []string{}, false, false, false, pgtype.Timestamptz{},
 		),
 		)
 

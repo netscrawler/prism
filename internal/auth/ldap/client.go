@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"net"
 	"os"
 	"slices"
@@ -30,6 +31,10 @@ const (
 	primaryGroupIDAttribute = "primaryGroupID"
 	// objectSIDAttribute — имя LDAP-атрибута с SID объекта.
 	objectSIDAttribute = "objectSid"
+	// accountControlAttribute содержит флаги учётной записи AD.
+	accountControlAttribute = "userAccountControl"
+	// accountExpiresAttribute содержит дату окончания действия учётной записи AD.
+	accountExpiresAttribute = "accountExpires"
 )
 
 // Ошибки различают отказ в доступе, сбой сервера и некорректный ответ каталога.
@@ -64,6 +69,10 @@ type User struct {
 	DN string
 	// Groups — группы доступа пользователя.
 	Groups []Group
+	// Disabled — учётка отключена в AD, независимо от настроек ЛК.
+	Disabled bool
+	// ExpiresAt — срок действия учётки в AD. Нулевое время означает бессрочную учётку.
+	ExpiresAt time.Time
 }
 
 // Directory отделяет вход и чтение AD от проверки учётки в БД.
@@ -77,7 +86,6 @@ type Directory interface {
 type connection interface {
 	Bind(username, password string) error
 	Search(*ldap.SearchRequest) (*ldap.SearchResult, error)
-	SearchWithPaging(*ldap.SearchRequest, uint32) (*ldap.SearchResult, error)
 	StartTLS(*tls.Config) error
 	SetTimeout(time.Duration)
 	Close() error
@@ -270,6 +278,10 @@ func (c *Client) Authenticate(login, password string) (User, error) {
 					login,
 				)+")",
 			)
+			if errors.Is(err, ErrNotFound) {
+				return User{}, ErrInvalidCredentials
+			}
+
 			if err != nil {
 				return User{}, err
 			}
@@ -312,9 +324,21 @@ func (c *Client) Lookup(guid uuid.UUID) (User, error) {
 				conn,
 				deadline,
 				"(objectGUID="+escapeBinary(guidBytes(guid))+")",
+				accountControlAttribute, accountExpiresAttribute,
 			)
 			if err != nil {
 				return User{}, err
+			}
+
+			if user.GUID != guid {
+				return User{}, fmt.Errorf(
+					"%w: mismatched objectGUID",
+					ErrDirectory,
+				)
+			}
+
+			if user.Disabled {
+				return user, nil
 			}
 
 			user.Groups, err = c.groups(conn, deadline, user.DN, user.GUID)
@@ -351,6 +375,7 @@ func (c *Client) searchUser(
 	conn connection,
 	deadline time.Time,
 	filter string,
+	extraAttributes ...string,
 ) (User, error) {
 	req := ldap.NewSearchRequest(
 		c.cfg.BaseDN,
@@ -360,14 +385,14 @@ func (c *Client) searchUser(
 		0,
 		false,
 		filter,
-		[]string{
+		append([]string{
 			objectGUIDAttribute,
 			c.cfg.EffectiveLoginAttribute(),
 			"displayName",
 			"mail",
 			primaryGroupIDAttribute,
 			objectSIDAttribute,
-		},
+		}, extraAttributes...),
 		nil,
 	)
 
@@ -417,8 +442,15 @@ func (c *Client) doUserSearch(
 		return User{}, directoryError("user search", err)
 	}
 
-	if len(result.Entries) != 1 {
-		return User{}, ErrInvalidCredentials
+	if result == nil || len(result.Referrals) != 0 || len(result.Entries) > 1 {
+		return User{}, fmt.Errorf(
+			"%w: incomplete or ambiguous user search",
+			ErrDirectory,
+		)
+	}
+
+	if len(result.Entries) == 0 {
+		return User{}, ErrNotFound
 	}
 
 	entry := result.Entries[0]
@@ -435,13 +467,55 @@ func (c *Client) doUserSearch(
 		return User{}, fmt.Errorf("%w: invalid AD login", ErrDirectory)
 	}
 
-	return User{
+	user := User{
 		GUID:        guid,
 		Login:       login,
 		DisplayName: entry.GetAttributeValue("displayName"),
 		Email:       entry.GetAttributeValue("mail"),
 		DN:          entry.DN,
-	}, nil
+	}
+	if slices.Contains(req.Attributes, accountControlAttribute) {
+		if err := readAccountStatus(entry, &user); err != nil {
+			return User{}, err
+		}
+	}
+
+	return user, nil
+}
+
+// readAccountStatus проверяет обязательные однозначные атрибуты AD.
+func readAccountStatus(entry *ldap.Entry, user *User) error {
+	control := entry.GetEqualFoldAttributeValues(accountControlAttribute)
+	expires := entry.GetEqualFoldAttributeValues(accountExpiresAttribute)
+
+	if len(control) != 1 || len(expires) != 1 {
+		return fmt.Errorf("%w: incomplete account status", ErrDirectory)
+	}
+
+	flags, err := strconv.ParseUint(control[0], 10, 32)
+	if err != nil {
+		return fmt.Errorf("%w: invalid userAccountControl", ErrDirectory)
+	}
+
+	ticks, err := strconv.ParseInt(expires[0], 10, 64)
+	if err != nil || ticks < 0 {
+		return fmt.Errorf("%w: invalid accountExpires", ErrDirectory)
+	}
+
+	user.Disabled = flags&0x2 != 0
+	if ticks != 0 && ticks != math.MaxInt64 {
+		const (
+			ticksPerSecond  = 10_000_000
+			unixEpochOffset = 11_644_473_600
+		)
+
+		user.ExpiresAt = time.Unix(
+			ticks/ticksPerSecond-unixEpochOffset,
+			ticks%ticksPerSecond*100,
+		)
+	}
+
+	return nil
 }
 
 // groups объединяет обычные, основные и унаследованные от основной группы членства.
@@ -452,6 +526,13 @@ func (c *Client) groups(
 	guid uuid.UUID,
 ) ([]Group, error) {
 	user, err := c.searchUserAtDN(conn, deadline, dn)
+	if errors.Is(err, ErrNotFound) {
+		return nil, fmt.Errorf(
+			"%w: user disappeared during group lookup",
+			ErrDirectory,
+		)
+	}
+
 	if err != nil {
 		return nil, err
 	}
@@ -506,7 +587,8 @@ func (c *Client) groups(
 		return nil, directoryError("primary group lookup", err)
 	}
 
-	if len(primary.Entries) != 1 {
+	if primary == nil || len(primary.Referrals) != 0 ||
+		len(primary.Entries) != 1 {
 		return nil, fmt.Errorf("%w: primary group lookup", ErrDirectory)
 	}
 
@@ -540,10 +622,7 @@ func (c *Client) nestedGroups(
 	deadline time.Time,
 	dn string,
 ) ([]*ldap.Entry, error) {
-	if err := setRemaining(conn, deadline); err != nil {
-		return nil, err
-	}
-
+	paging := ldap.NewControlPaging(500)
 	req := ldap.NewSearchRequest(
 		c.cfg.BaseDN,
 		ldap.ScopeWholeSubtree,
@@ -555,15 +634,43 @@ func (c *Client) nestedGroups(
 			dn,
 		)+"))",
 		[]string{objectGUIDAttribute},
-		nil,
+		[]ldap.Control{paging},
 	)
 
-	result, err := conn.SearchWithPaging(req, 500)
-	if err != nil {
-		return nil, directoryError("nested groups", err)
-	}
+	var entries []*ldap.Entry
 
-	return result.Entries, nil
+	for {
+		if err := setRemaining(conn, deadline); err != nil {
+			return nil, err
+		}
+
+		result, err := conn.Search(req)
+		if err != nil {
+			return nil, directoryError("nested groups", err)
+		}
+
+		if result == nil || len(result.Referrals) != 0 {
+			return nil, fmt.Errorf(
+				"%w: incomplete nested groups search",
+				ErrDirectory,
+			)
+		}
+
+		page, ok := ldap.FindControl(result.Controls, ldap.ControlTypePaging).(*ldap.ControlPaging)
+		if !ok {
+			return nil, fmt.Errorf(
+				"%w: missing nested groups paging response",
+				ErrDirectory,
+			)
+		}
+
+		entries = append(entries, result.Entries...)
+		if len(page.Cookie) == 0 {
+			return entries, nil
+		}
+
+		paging.SetCookie(page.Cookie)
+	}
 }
 
 // sidValues сохраняет SID и RID основной группы из записи пользователя.
@@ -599,7 +706,7 @@ func userSID(conn connection, deadline time.Time, dn string) sidValues {
 		return sidValues{err: directoryError("user SID lookup", err)}
 	}
 
-	if len(result.Entries) != 1 {
+	if result == nil || len(result.Referrals) != 0 || len(result.Entries) != 1 {
 		return sidValues{err: fmt.Errorf("%w: user SID lookup", ErrDirectory)}
 	}
 

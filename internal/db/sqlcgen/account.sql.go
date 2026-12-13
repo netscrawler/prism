@@ -114,8 +114,9 @@ func (q *Queries) CreateAccount(ctx context.Context, arg CreateAccountParams) (p
 }
 
 const createLDAPAccount = `-- name: CreateLDAPAccount :one
-insert into accounts (id, login, display_name, email, source, role, object_guid, dn, ad_groups, ad_checked_at)
-values ($1, $2, $3, $4, 'ldap', 'none', $5, $6, $7, $8)
+insert into accounts (id, login, display_name, email, source, object_guid, dn, ad_groups, ad_checked_at,
+                      role, permissions, ad_denied)
+values ($1, $2, $3, $4, 'ldap', $5, $6, $7, $8, $9, $10, $11)
 returning id
 `
 
@@ -128,6 +129,9 @@ type CreateLDAPAccountParams struct {
 	Dn          *string
 	AdGroups    []byte
 	AdCheckedAt pgtype.Timestamptz
+	Role        string
+	Permissions []string
+	AdDenied    bool
 }
 
 func (q *Queries) CreateLDAPAccount(ctx context.Context, arg CreateLDAPAccountParams) (pgtype.UUID, error) {
@@ -140,6 +144,9 @@ func (q *Queries) CreateLDAPAccount(ctx context.Context, arg CreateLDAPAccountPa
 		arg.Dn,
 		arg.AdGroups,
 		arg.AdCheckedAt,
+		arg.Role,
+		arg.Permissions,
+		arg.AdDenied,
 	)
 	var id pgtype.UUID
 	err := row.Scan(&id)
@@ -497,6 +504,98 @@ func (q *Queries) ListAccounts(ctx context.Context, arg ListAccountsParams) ([]L
 	return items, nil
 }
 
+const listLDAPAccountsForMappingUpdate = `-- name: ListLDAPAccountsForMappingUpdate :many
+select id, role, permissions, ad_groups, ad_denied
+from accounts where source = 'ldap' order by id for update
+`
+
+type ListLDAPAccountsForMappingUpdateRow struct {
+	ID          pgtype.UUID
+	Role        string
+	Permissions []string
+	AdGroups    []byte
+	AdDenied    bool
+}
+
+func (q *Queries) ListLDAPAccountsForMappingUpdate(ctx context.Context) ([]ListLDAPAccountsForMappingUpdateRow, error) {
+	rows, err := q.db.Query(ctx, listLDAPAccountsForMappingUpdate)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListLDAPAccountsForMappingUpdateRow
+	for rows.Next() {
+		var i ListLDAPAccountsForMappingUpdateRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Role,
+			&i.Permissions,
+			&i.AdGroups,
+			&i.AdDenied,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listLDAPAccountsForSync = `-- name: ListLDAPAccountsForSync :many
+select a.id, a.object_guid, a.revision, a.ad_checked_at,
+       m.revision as mappings_revision
+from accounts a cross join ldap_mappings_revision m
+where a.source = 'ldap' and m.singleton
+  and (exists (select 1 from sessions s where s.account_id = a.id
+              and s.last_request_at > $1::timestamptz
+              and s.created_at > $2::timestamptz)
+       or exists (select 1 from api_tokens t where t.account_id = a.id
+                  and t.revoked_at is null and t.expires_at > $3::timestamptz))
+order by a.id
+`
+
+type ListLDAPAccountsForSyncParams struct {
+	IdleBefore    pgtype.Timestamptz
+	CreatedBefore pgtype.Timestamptz
+	Now           pgtype.Timestamptz
+}
+
+type ListLDAPAccountsForSyncRow struct {
+	ID               pgtype.UUID
+	ObjectGuid       pgtype.UUID
+	Revision         int64
+	AdCheckedAt      pgtype.Timestamptz
+	MappingsRevision int64
+}
+
+func (q *Queries) ListLDAPAccountsForSync(ctx context.Context, arg ListLDAPAccountsForSyncParams) ([]ListLDAPAccountsForSyncRow, error) {
+	rows, err := q.db.Query(ctx, listLDAPAccountsForSync, arg.IdleBefore, arg.CreatedBefore, arg.Now)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListLDAPAccountsForSyncRow
+	for rows.Next() {
+		var i ListLDAPAccountsForSyncRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.ObjectGuid,
+			&i.Revision,
+			&i.AdCheckedAt,
+			&i.MappingsRevision,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listLDAPTombstones = `-- name: ListLDAPTombstones :many
 select id, object_guid, login, deleted_at, deleted_by
 from ldap_tombstones
@@ -559,6 +658,34 @@ func (q *Queries) LockEnabledLocalAdmins(ctx context.Context) ([]pgtype.UUID, er
 		return nil, err
 	}
 	return items, nil
+}
+
+const lockLDAPAccountForSync = `-- name: LockLDAPAccountForSync :one
+select revision, ad_checked_at, role, permissions, ad_denied, login
+from accounts where id = $1 and source = 'ldap' for update
+`
+
+type LockLDAPAccountForSyncRow struct {
+	Revision    int64
+	AdCheckedAt pgtype.Timestamptz
+	Role        string
+	Permissions []string
+	AdDenied    bool
+	Login       string
+}
+
+func (q *Queries) LockLDAPAccountForSync(ctx context.Context, id pgtype.UUID) (LockLDAPAccountForSyncRow, error) {
+	row := q.db.QueryRow(ctx, lockLDAPAccountForSync, id)
+	var i LockLDAPAccountForSyncRow
+	err := row.Scan(
+		&i.Revision,
+		&i.AdCheckedAt,
+		&i.Role,
+		&i.Permissions,
+		&i.AdDenied,
+		&i.Login,
+	)
+	return i, err
 }
 
 const lockLDAPGUID = `-- name: LockLDAPGUID :exec
@@ -664,30 +791,116 @@ func (q *Queries) UpdateAccountByAdmin(ctx context.Context, arg UpdateAccountByA
 
 const updateLDAPAccount = `-- name: UpdateLDAPAccount :exec
 update accounts
-set login = $2, display_name = $3, email = $4, dn = $5, ad_groups = $6,
-    ad_checked_at = $7, revision = revision + 1
-where id = $1 and source = 'ldap'
+set login = $1, display_name = $2, email = $3,
+    dn = $4, ad_groups = $5, ad_checked_at = $6,
+    role = $7, permissions = $8, ad_denied = $9,
+    revision = revision + case
+      when $10::boolean
+        or (login, display_name, email, dn, role, permissions, ad_denied) is distinct from
+           ($1, $2, $3, $4,
+            $7, $8, $9)
+      then 1 else 0 end
+where id = $11 and source = 'ldap'
 `
 
 type UpdateLDAPAccountParams struct {
-	ID          pgtype.UUID
-	Login       string
-	DisplayName string
-	Email       string
-	Dn          *string
-	AdGroups    []byte
-	AdCheckedAt pgtype.Timestamptz
+	Login         string
+	DisplayName   string
+	Email         string
+	Dn            *string
+	AdGroups      []byte
+	AdCheckedAt   pgtype.Timestamptz
+	Role          string
+	Permissions   []string
+	AdDenied      bool
+	GroupsChanged bool
+	ID            pgtype.UUID
 }
 
 func (q *Queries) UpdateLDAPAccount(ctx context.Context, arg UpdateLDAPAccountParams) error {
 	_, err := q.db.Exec(ctx, updateLDAPAccount,
-		arg.ID,
 		arg.Login,
 		arg.DisplayName,
 		arg.Email,
 		arg.Dn,
 		arg.AdGroups,
 		arg.AdCheckedAt,
+		arg.Role,
+		arg.Permissions,
+		arg.AdDenied,
+		arg.GroupsChanged,
+		arg.ID,
+	)
+	return err
+}
+
+const updateLDAPAccountFromSync = `-- name: UpdateLDAPAccountFromSync :exec
+update accounts
+set ad_groups = $1, ad_checked_at = $2,
+    role = $3, permissions = $4, ad_denied = $5,
+    login = coalesce($6, login),
+    display_name = coalesce($7, display_name),
+    email = coalesce($8, email), dn = coalesce($9, dn),
+    revision = revision + case
+      when $10::boolean or (role, permissions, ad_denied) is distinct from
+           ($3, $4, $5)
+        or (login, display_name, email, dn) is distinct from
+           (coalesce($6, login), coalesce($7, display_name),
+            coalesce($8, email), coalesce($9, dn))
+      then 1 else 0 end
+where id = $11 and source = 'ldap'
+`
+
+type UpdateLDAPAccountFromSyncParams struct {
+	AdGroups      []byte
+	AdCheckedAt   pgtype.Timestamptz
+	Role          string
+	Permissions   []string
+	AdDenied      bool
+	Login         *string
+	DisplayName   *string
+	Email         *string
+	Dn            *string
+	GroupsChanged bool
+	ID            pgtype.UUID
+}
+
+func (q *Queries) UpdateLDAPAccountFromSync(ctx context.Context, arg UpdateLDAPAccountFromSyncParams) error {
+	_, err := q.db.Exec(ctx, updateLDAPAccountFromSync,
+		arg.AdGroups,
+		arg.AdCheckedAt,
+		arg.Role,
+		arg.Permissions,
+		arg.AdDenied,
+		arg.Login,
+		arg.DisplayName,
+		arg.Email,
+		arg.Dn,
+		arg.GroupsChanged,
+		arg.ID,
+	)
+	return err
+}
+
+const updateLDAPAccountRights = `-- name: UpdateLDAPAccountRights :exec
+update accounts
+set role = $2, permissions = $3, ad_denied = $4, revision = revision + 1
+where id = $1 and source = 'ldap'
+`
+
+type UpdateLDAPAccountRightsParams struct {
+	ID          pgtype.UUID
+	Role        string
+	Permissions []string
+	AdDenied    bool
+}
+
+func (q *Queries) UpdateLDAPAccountRights(ctx context.Context, arg UpdateLDAPAccountRightsParams) error {
+	_, err := q.db.Exec(ctx, updateLDAPAccountRights,
+		arg.ID,
+		arg.Role,
+		arg.Permissions,
+		arg.AdDenied,
 	)
 	return err
 }

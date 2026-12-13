@@ -30,7 +30,7 @@ const (
 var tokCols = []string{
 	"id", "account_id", "expires_at", "last_used_at", "revoked_at", "login",
 	"display_name", "email", "source", "role", "permissions", "disabled",
-	"must_change_password",
+	"must_change_password", "ad_denied", "ad_checked_at",
 }
 
 // expectTokenRow — задаёт ожидаемый token row для тестового запроса.
@@ -45,7 +45,9 @@ func expectTokenRow(
 		pgxmock.NewRows(tokCols).AddRow(
 			pgID(id), pgID(id), ts(expires), last, revoked,
 			"ivanov", "Ivanov", "i@x", "local", "editor",
-			[]string{"publish_reports"}, disabled, false,
+			[]string{
+				"publish_reports",
+			}, disabled, false, false, pgtype.Timestamptz{},
 		),
 	)
 }
@@ -120,7 +122,7 @@ func TestCreateToken(t *testing.T) {
 	s, pool := newSessions(t)
 	acc := uuid.New()
 
-	expectPrelude(pool, acc)
+	expectCredentialPrelude(pool, acc)
 	pool.ExpectQuery(countTokSQL).WithArgs(pgID(acc), ts(0)).
 		WillReturnRows(pgxmock.NewRows([]string{"count"}).AddRow(int64(19)))
 
@@ -174,7 +176,7 @@ func TestCreateToken_Limit(t *testing.T) {
 	s, pool := newSessions(t)
 	acc := uuid.New()
 
-	expectPrelude(pool, acc)
+	expectCredentialPrelude(pool, acc)
 	pool.ExpectQuery(countTokSQL).WithArgs(pgID(acc), ts(0)).
 		WillReturnRows(pgxmock.NewRows([]string{"count"}).AddRow(int64(20)))
 	pool.ExpectRollback()

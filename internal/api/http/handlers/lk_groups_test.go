@@ -335,10 +335,12 @@ func TestGroupsDelete_MembershipDropped(t *testing.T) {
 	acc1 := uuid.MustParse("00000000-0000-0000-0000-00000000b101")
 	acc2 := uuid.MustParse("00000000-0000-0000-0000-00000000b102")
 
-	// Порядок SQL: чтение группы → учётки группы → bump ревизий → удаление
+	// Порядок SQL: ревизия сопоставлений → чтение группы → учётки группы → bump ревизий → удаление
 	// (каскад снимает назначение) → аудит с числом учёток.
 	rec := callGroups(t, func(p pgxmock.PgxPoolIface) {
 		p.ExpectBegin()
+		p.ExpectQuery("update ldap_mappings_revision").
+			WillReturnRows(pgxmock.NewRows([]string{"revision"}).AddRow(int64(2)))
 		p.ExpectQuery(getGrpQ).WithArgs(pg(grpID)).
 			WillReturnRows(grpRow("Sales", 3))
 		p.ExpectQuery(grpAccsQ).WithArgs(pg(grpID)).

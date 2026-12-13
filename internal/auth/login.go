@@ -92,6 +92,8 @@ type Login struct {
 	}
 	now       func() time.Time
 	directory ldap.Directory
+	// revoker отзывает доступ при потере LDAP-роли.
+	revoker Revoker
 }
 
 // NewLogin — создаёт сервис проверки учётных данных.
@@ -99,7 +101,11 @@ func NewLogin(pool interface {
 	Begin(context.Context) (pgx.Tx, error)
 },
 ) *Login {
-	return &Login{pool: pool, now: time.Now}
+	l := &Login{pool: pool, now: time.Now}
+
+	l.revoker = NewCredentialRevoker(func() time.Time { return l.now() })
+
+	return l
 }
 
 // SetDirectory включает LDAP-ветку входа при наличии секции конфига.
@@ -136,7 +142,7 @@ func (l *Login) Check(
 		}
 		if reason != "" {
 			ev.Result = audit.ResultDenied
-			ev.Details = map[string]any{"reason": reason}
+			ev.Details = map[string]any{keyReason: reason}
 		}
 
 		actx := audit.WithActor(ctx, audit.Actor{
@@ -213,7 +219,7 @@ func (l *Login) attemptLocal(
 	case row.Source != "local" || row.PasswordHash == nil:
 		return deny("not_local")
 	case row.Disabled:
-		return deny("disabled")
+		return deny(reasonDisabled)
 	case row.LockedUntil.Valid && row.LockedUntil.Time.After(now):
 		// Попытки во время блокировки её не продлевают.
 		return deny("locked")

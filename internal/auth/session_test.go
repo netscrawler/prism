@@ -63,6 +63,15 @@ func expectPrelude(pool pgxmock.PgxPoolIface, id uuid.UUID) {
 		WillReturnRows(pgxmock.NewRows([]string{"id"}).AddRow(pgID(id)))
 }
 
+// expectCredentialPrelude блокирует учётку перед выпуском credentials.
+func expectCredentialPrelude(pool pgxmock.PgxPoolIface, id uuid.UUID) {
+	pool.ExpectBegin()
+	pool.ExpectQuery("select source, role, disabled, ad_denied, ad_checked_at").
+		WithArgs(pgID(id)).
+		WillReturnRows(pgxmock.NewRows([]string{"source", "role", "disabled", "ad_denied", "ad_checked_at"}).
+			AddRow(sourceLocal, RoleAdmin, false, false, pgtype.Timestamptz{}))
+}
+
 // expectCount — задаёт ожидаемый count для тестового запроса.
 func expectCount(pool pgxmock.PgxPoolIface, id uuid.UUID, count int64) {
 	pool.ExpectExec(delExpSQL).WithArgs(
@@ -98,7 +107,7 @@ func TestCreate(t *testing.T) {
 	s, pool := newSessions(t)
 	acc := Account{ID: uuid.New(), Login: sessionAcc}
 
-	expectPrelude(pool, acc.ID)
+	expectCredentialPrelude(pool, acc.ID)
 	expectCount(pool, acc.ID, 3)
 
 	var hash, csrfArg, ua capture
@@ -139,7 +148,7 @@ func TestCreate_PresentedCookie(t *testing.T) {
 	s, pool := newSessions(t)
 	acc := Account{ID: uuid.New(), Login: sessionAcc}
 
-	expectPrelude(pool, acc.ID)
+	expectCredentialPrelude(pool, acc.ID)
 	pool.ExpectExec(delTokSQL).WithArgs(HashToken("old"), pgID(acc.ID)).
 		WillReturnResult(pgxmock.NewResult("DELETE", 1))
 	expectCount(pool, acc.ID, 0)
@@ -164,7 +173,7 @@ func TestCreate_EvictsOldest(t *testing.T) {
 	acc := Account{ID: uuid.New(), Login: sessionAcc}
 	old := uuid.New()
 
-	expectPrelude(pool, acc.ID)
+	expectCredentialPrelude(pool, acc.ID)
 	expectCount(pool, acc.ID, maxSessions)
 	pool.ExpectQuery(delOldSQL).WithArgs(pgID(acc.ID)).
 		WillReturnRows(pgxmock.NewRows([]string{"id"}).AddRow(pgID(old)))
@@ -195,7 +204,7 @@ func TestCreate_UserAgentTruncated(t *testing.T) {
 	s, pool := newSessions(t)
 	acc := Account{ID: uuid.New(), Login: sessionAcc}
 
-	expectPrelude(pool, acc.ID)
+	expectCredentialPrelude(pool, acc.ID)
 	expectCount(pool, acc.ID, 0)
 
 	var ua capture

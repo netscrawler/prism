@@ -174,6 +174,7 @@ func New(
 				auth.PermUsersManage,
 				lkDeps.Users.DeleteLDAPTombstone,
 			)
+			registerLDAPMappingRoutes(r, lkDeps.Users)
 			r.Get("/users", auth.PermUsersManage, lkDeps.Users.List)
 			r.Post("/users", auth.PermUsersManage, lkDeps.Users.Create)
 			r.Get(
@@ -249,6 +250,16 @@ func New(
 		perms:  perms,
 		log:    log,
 	}
+}
+
+// registerLDAPMappingRoutes ограничивает операции с сопоставлениями правом users.manage.
+func registerLDAPMappingRoutes(r *authmw.PermRouter, h *handlers.UsersHandler) {
+	r.Get("/ldap-mappings", auth.PermUsersManage, h.ListLDAPMappings)
+	r.Post("/ldap-mappings", auth.PermUsersManage, h.CreateLDAPMapping)
+	r.Get("/ldap-mappings/{id}", auth.PermUsersManage, h.GetLDAPMapping)
+	r.Put("/ldap-mappings/{id}", auth.PermUsersManage, h.UpdateLDAPMapping)
+	r.Delete("/ldap-mappings/{id}", auth.PermUsersManage, h.DeleteLDAPMapping)
+	r.Post("/ldap-mappings/preview", auth.PermUsersManage, h.PreviewLDAPMapping)
 }
 
 // Addr возвращает адрес прослушивания HTTP-сервера.

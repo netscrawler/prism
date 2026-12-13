@@ -118,6 +118,12 @@ func (h *AuthHandler) Login(w http.ResponseWriter, r *http.Request) {
 		r.UserAgent(),
 	)
 	if err != nil {
+		if herr, ok := httperrors.FromDomain(err); ok {
+			herr.WriteCtx(w, r)
+
+			return
+		}
+
 		h.log.ErrorContext(ctx, "create session", slog.Any("error", err))
 		httplib.ErrInternal.WriteCtx(w, r)
 

@@ -34,6 +34,15 @@ func FromDomain(err error) (*httplib.HTTPError, bool) {
 	}
 
 	switch {
+	case stderrors.Is(err, auth.ErrLDAPUnavailable):
+		return httplib.NewHTTPError(
+			http.StatusServiceUnavailable,
+			"ldap_unavailable",
+			"LDAP unavailable",
+		), true
+
+	case stderrors.Is(err, auth.ErrInvalidCredentials):
+		return httplib.ErrUnauthorized, true
 	case stderrors.Is(err, models.ErrNotFound):
 		return httplib.ErrNotFound, true
 	case stderrors.Is(err, auth.ErrLastLocalAdmin):

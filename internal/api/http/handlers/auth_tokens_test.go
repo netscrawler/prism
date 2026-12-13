@@ -93,8 +93,9 @@ func callTok(
 // expectLockCount настраивает ожидания SQL-запроса для lock count.
 func expectLockCount(p pgxmock.PgxPoolIface, n int64) {
 	p.ExpectBegin()
-	p.ExpectQuery("from accounts where id").WithArgs(pg(accID)).
-		WillReturnRows(pgxmock.NewRows([]string{"id"}).AddRow(pg(accID)))
+	p.ExpectQuery("select source, role, disabled, ad_denied, ad_checked_at").
+		WithArgs(pg(accID)).
+		WillReturnRows(credentialAccountRow())
 	p.ExpectQuery(countTokQ).WithArgs(pg(accID), pgxmock.AnyArg()).
 		WillReturnRows(pgxmock.NewRows([]string{"count"}).AddRow(n))
 }

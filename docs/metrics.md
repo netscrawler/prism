@@ -79,6 +79,15 @@ Middleware в `tg_bot/router.go`, после `PanicRecovery`. Только Teleg
 | `sbot_db_pool_empty_acquire_total` | counter | — | Получения при пустом пуле (с ожиданием) |
 | `sbot_db_pool_acquire_wait_seconds_total` | counter | — | Суммарное время получения соединения, секунды |
 
+## Синхронизация LDAP
+
+Метрики обновляются после фоновой проверки LDAP-учёток.
+
+| Метрика | Тип | Метки | Что значит |
+|---|---|---|---|
+| `sbot_ldap_sync_last_success_age_seconds` | gauge | — | Секунды с завершения последнего цикла с кандидатами и без ошибок. Значение `NaN` до первого такого цикла. Пустой и отменённый циклы возраст не сбрасывают. |
+| `sbot_ldap_sync_errors_total` | counter | `category` (`directory`, `database`) | Ошибки AD и БД при проверке учёток. Ошибка чтения списка кандидатов считается как `database`. Отмена контекста не считается. |
+
 ## Lua
 
 Пишутся в `pipeline.LuaRunner.Run`. `script` — `script_name` шага или `inline` для встроенного скрипта. Ошибка загрузки скрипта (не найден) тоже считается.

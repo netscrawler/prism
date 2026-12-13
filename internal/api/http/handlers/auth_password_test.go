@@ -259,10 +259,10 @@ func TestChangePassword_BearerForbidden(t *testing.T) {
 		WillReturnRows(pgxmock.NewRows([]string{
 			"id", "account_id", "expires_at", "last_used_at", "revoked_at",
 			"login", "display_name", "email", "source", "role", "permissions",
-			"disabled", "must_change_password",
+			"disabled", "must_change_password", "ad_denied", "ad_checked_at",
 		}).AddRow(
 			id, id, time.Now().Add(time.Hour), time.Now(), pgtype.Timestamptz{},
-			"ivanov", "Ivan", "i@x.io", "local", "admin", []string{}, false, false,
+			"ivanov", "Ivan", "i@x.io", "local", "admin", []string{}, false, false, false, pgtype.Timestamptz{},
 		),
 		)
 

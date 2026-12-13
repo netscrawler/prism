@@ -127,7 +127,8 @@ func (q *Queries) DeleteSessionByTokenForAccount(ctx context.Context, arg Delete
 
 const getSessionByToken = `-- name: GetSessionByToken :one
 select s.id, s.account_id, s.csrf_token, s.created_at, s.last_request_at,
-       a.login, a.display_name, a.email, a.source, a.role, a.permissions, a.disabled, a.must_change_password
+       a.login, a.display_name, a.email, a.source, a.role, a.permissions, a.disabled, a.must_change_password,
+       a.ad_denied, a.ad_checked_at
 from sessions s join accounts a on a.id = s.account_id
 where s.token_hash = $1
 `
@@ -146,6 +147,8 @@ type GetSessionByTokenRow struct {
 	Permissions        []string
 	Disabled           bool
 	MustChangePassword bool
+	AdDenied           bool
+	AdCheckedAt        pgtype.Timestamptz
 }
 
 func (q *Queries) GetSessionByToken(ctx context.Context, tokenHash []byte) (GetSessionByTokenRow, error) {
@@ -165,6 +168,8 @@ func (q *Queries) GetSessionByToken(ctx context.Context, tokenHash []byte) (GetS
 		&i.Permissions,
 		&i.Disabled,
 		&i.MustChangePassword,
+		&i.AdDenied,
+		&i.AdCheckedAt,
 	)
 	return i, err
 }
@@ -218,6 +223,32 @@ func (q *Queries) LockAccount(ctx context.Context, id pgtype.UUID) (pgtype.UUID,
 	var id_2 pgtype.UUID
 	err := row.Scan(&id_2)
 	return id_2, err
+}
+
+const lockAccountForCredential = `-- name: LockAccountForCredential :one
+select source, role, disabled, ad_denied, ad_checked_at
+from accounts where id = $1 for update
+`
+
+type LockAccountForCredentialRow struct {
+	Source      string
+	Role        string
+	Disabled    bool
+	AdDenied    bool
+	AdCheckedAt pgtype.Timestamptz
+}
+
+func (q *Queries) LockAccountForCredential(ctx context.Context, id pgtype.UUID) (LockAccountForCredentialRow, error) {
+	row := q.db.QueryRow(ctx, lockAccountForCredential, id)
+	var i LockAccountForCredentialRow
+	err := row.Scan(
+		&i.Source,
+		&i.Role,
+		&i.Disabled,
+		&i.AdDenied,
+		&i.AdCheckedAt,
+	)
+	return i, err
 }
 
 const touchSession = `-- name: TouchSession :exec

@@ -62,7 +62,7 @@ func (f *Fake) Lookup(guid uuid.UUID) (ldap.User, error) {
 		}
 	}
 
-	return ldap.User{}, errors.New("user not found")
+	return ldap.User{}, ldap.ErrNotFound
 }
 
 // Groups возвращает копию групп или заданную тестом ошибку.

@@ -224,6 +224,11 @@ func (g *Groups) Rename(
 // models.ErrNotFound.
 func (g *Groups) Delete(ctx context.Context, id uuid.UUID) error {
 	return store.ExecTx(ctx, g.pool, func(q *sqlcgen.Queries) error {
+		// Каскад меняет сопоставления, поэтому блокируем их до учёток.
+		if _, err := q.BumpLDAPMappingsRevision(ctx); err != nil {
+			return fmt.Errorf("bump LDAP mappings revision: %w", err)
+		}
+
 		gid := pgtype.UUID{Bytes: id, Valid: true}
 
 		row, err := q.GetAccessGroupByID(ctx, gid)

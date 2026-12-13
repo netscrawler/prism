@@ -83,6 +83,7 @@ type Account struct {
 	Dn                 *string
 	AdGroups           []byte
 	AdCheckedAt        pgtype.Timestamptz
+	AdDenied           bool
 }
 
 type AccountGroup struct {
@@ -152,6 +153,22 @@ type Evaluate struct {
 type ExportFormat struct {
 	ID     int32
 	Format *string
+}
+
+type LdapMapping struct {
+	ID            pgtype.UUID
+	AdGroupGuid   pgtype.UUID
+	AdGroupDn     string
+	Kind          string
+	Role          *string
+	AccessGroupID pgtype.UUID
+	Permission    *string
+	Revision      int64
+}
+
+type LdapMappingsRevision struct {
+	Singleton bool
+	Revision  int64
 }
 
 type LdapTombstone struct {

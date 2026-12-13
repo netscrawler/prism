@@ -4,7 +4,9 @@ info:
   version: "1"
   description: >-
     API личного кабинета. Роли и полномочия описаны у свойства
-    `role` схемы `Me` (components/schemas).
+    `role` схемы `Me` (components/schemas). Защищённые маршруты возвращают
+    503 с кодом `ldap_unavailable` для действующей сессии или API-токена
+    LDAP-учётки, если успешной проверки AD ещё не было или ей больше 24 часов.
 paths:
   /api/v1/openapi.yaml:
     get:
@@ -436,6 +438,200 @@ paths:
           $ref: "#/components/responses/NotFound"
         "500":
           $ref: "#/components/responses/Internal"
+  /api/v1/lk/ldap-mappings:
+    get:
+      summary: Список сопоставлений групп AD
+      description: Требуется право users.manage. Порядок по DN группы AD, затем по ID.
+      security:
+        - cookieAuth: []
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Offset"
+      responses:
+        "200":
+          description: Страница сопоставлений
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/PageEnvelope"
+                  - type: object
+                    properties:
+                      items:
+                        type: array
+                        items:
+                          $ref: "#/components/schemas/LDAPMapping"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "500":
+          $ref: "#/components/responses/Internal"
+    post:
+      summary: Создать сопоставление
+      description: Требуется право users.manage. Создание пересчитывает права LDAP-учёток.
+      security:
+        - cookieAuth: []
+          csrfToken: []
+        - bearerAuth: []
+      requestBody:
+        $ref: "#/components/requestBodies/LDAPMapping"
+      responses:
+        "201":
+          $ref: "#/components/responses/LDAPMapping"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "422":
+          $ref: "#/components/responses/UnprocessableEntity"
+        "500":
+          $ref: "#/components/responses/Internal"
+        "503":
+          $ref: "#/components/responses/LDAPUnavailable"
+  /api/v1/lk/ldap-mappings/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+    get:
+      summary: Сопоставление по ID
+      description: Требуется право users.manage.
+      security:
+        - cookieAuth: []
+        - bearerAuth: []
+      responses:
+        "200":
+          $ref: "#/components/responses/LDAPMapping"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/Internal"
+    put:
+      summary: Заменить сопоставление
+      description: Требуется право users.manage. Замена пересчитывает права LDAP-учёток.
+      security:
+        - cookieAuth: []
+          csrfToken: []
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/IfMatch"
+      requestBody:
+        $ref: "#/components/requestBodies/LDAPMapping"
+      responses:
+        "200":
+          $ref: "#/components/responses/LDAPMapping"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "422":
+          $ref: "#/components/responses/UnprocessableEntity"
+        "428":
+          $ref: "#/components/responses/PreconditionRequired"
+        "500":
+          $ref: "#/components/responses/Internal"
+        "503":
+          $ref: "#/components/responses/LDAPUnavailable"
+    delete:
+      summary: Удалить сопоставление
+      description: Требуется право users.manage. Удаление пересчитывает права LDAP-учёток.
+      security:
+        - cookieAuth: []
+          csrfToken: []
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/IfMatch"
+      responses:
+        "204":
+          description: Сопоставление удалено
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "428":
+          $ref: "#/components/responses/PreconditionRequired"
+        "500":
+          $ref: "#/components/responses/Internal"
+  /api/v1/lk/ldap-mappings/preview:
+    post:
+      summary: Проверить сопоставления для LDAP-логина
+      description: Требуется право users.manage. Проверка не меняет состояние учётки.
+      security:
+        - cookieAuth: []
+          csrfToken: []
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [login]
+              properties:
+                login:
+                  type: string
+                  minLength: 1
+                  maxLength: 256
+      responses:
+        "200":
+          description: Найденные группы AD и вычисленные права
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LDAPMappingPreview"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "422":
+          $ref: "#/components/responses/UnprocessableEntity"
+        "500":
+          $ref: "#/components/responses/Internal"
+        "503":
+          $ref: "#/components/responses/LDAPUnavailable"
   /api/v1/lk/users:
     get:
       summary: Список учёток
@@ -1016,7 +1212,65 @@ components:
       schema:
         type: string
         maxLength: 200
+  requestBodies:
+    LDAPMapping:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/LDAPMappingInput"
   schemas:
+    LDAPMappingInput:
+      type: object
+      required: [ad_group_guid, kind]
+      description: Указывается ровно одно поле назначения, соответствующее kind.
+      properties:
+        ad_group_guid: {type: string, format: uuid}
+        kind: {type: string, enum: [role, access_group, permission]}
+        role: {type: string, enum: [admin, editor, viewer]}
+        access_group_id: {type: string, format: uuid}
+        permission: {type: string, enum: [manage_delivery, publish_reports]}
+      oneOf:
+        - properties: {kind: {enum: [role]}}
+          required: [role]
+          not:
+            anyOf: [{required: [access_group_id]}, {required: [permission]}]
+        - properties: {kind: {enum: [access_group]}}
+          required: [access_group_id]
+          not:
+            anyOf: [{required: [role]}, {required: [permission]}]
+        - properties: {kind: {enum: [permission]}}
+          required: [permission]
+          not:
+            anyOf: [{required: [role]}, {required: [access_group_id]}]
+    LDAPMapping:
+      allOf:
+        - $ref: "#/components/schemas/LDAPMappingInput"
+        - type: object
+          required: [id, ad_group_dn, revision]
+          properties:
+            id: {type: string, format: uuid}
+            ad_group_dn: {type: string}
+            revision: {type: integer, format: int64, minimum: 1}
+    LDAPMappingPreview:
+      type: object
+      required: [ad_groups, role, groups, permissions]
+      properties:
+        ad_groups:
+          type: array
+          items:
+            type: object
+            required: [guid, dn]
+            properties:
+              guid: {type: string, format: uuid}
+              dn: {type: string}
+        role: {type: string, enum: [admin, editor, viewer, none]}
+        groups:
+          type: array
+          items: {type: string, format: uuid}
+        permissions:
+          type: array
+          items: {type: string, enum: [manage_delivery, publish_reports]}
     ErrorCode:
       type: string
       description: >-
@@ -1598,6 +1852,24 @@ components:
             $ref: "#/components/schemas/Error"
     PreconditionRequired:
       description: Нет заголовка If-Match (if_match_required)
+      headers:
+        X-Request-ID:
+          $ref: "#/components/headers/XRequestID"
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    LDAPMapping:
+      description: Сопоставление с текущей ревизией
+      headers:
+        ETag:
+          $ref: "#/components/headers/ETag"
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/LDAPMapping"
+    LDAPUnavailable:
+      description: LDAP недоступен (ldap_unavailable)
       headers:
         X-Request-ID:
           $ref: "#/components/headers/XRequestID"

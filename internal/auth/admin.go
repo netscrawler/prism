@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"support_bot/internal/audit"
+	"support_bot/internal/auth/ldap"
 	"support_bot/internal/db/sqlcgen"
 	"support_bot/internal/models"
 	"support_bot/internal/store"
@@ -51,9 +52,15 @@ const (
 
 	// keySessions — количество завершённых сессий в деталях аудита.
 	keySessions = "sessions"
+	// keyAPITokens — количество отозванных API-токенов в деталях аудита.
+	keyAPITokens = "api_tokens"
+	// keyLinkCodes — количество отозванных кодов привязки в деталях аудита.
+	keyLinkCodes = "link_codes"
 
 	// keyReason — причина отзыва в деталях аудита.
 	keyReason = "reason"
+	// keyRole — поле роли в проверках и аудите учёток и сопоставлений.
+	keyRole = "role"
 )
 
 // AccountGroup — привязка учётки к группе доступа в снимке AdminAccount.
@@ -177,6 +184,8 @@ type Admin struct {
 	// revoker отзывает выданные учётке доступы при её отключении, удалении
 	// и потере эффективного publish_reports.
 	revoker Revoker
+	// ldapDirectory читает AD для ведения сопоставлений без пароля пользователя.
+	ldapDirectory ldap.MappingDirectory
 }
 
 // NewAdmin создаёт Admin на пуле.
@@ -665,7 +674,7 @@ func writeCreateAudit(
 			Login: p.Login, Role: p.Role, Source: sourceLocal,
 			MustChangePassword: true,
 		},
-		"login", "role", "source", "must_change_password",
+		"login", keyRole, "source", "must_change_password",
 	)
 	if err != nil {
 		return err
@@ -910,7 +919,7 @@ func finishDelete(
 		Action: "account.delete", ObjectType: objAccount,
 		ObjectKey: row.Login, Result: audit.ResultSuccess,
 		Details: map[string]any{
-			"login": row.Login, "source": row.Source, "role": row.Role,
+			"login": row.Login, "source": row.Source, keyRole: row.Role,
 			"public_links": publicLinks,
 		},
 	})
@@ -939,7 +948,7 @@ func writeUpdateAudit(
 			Permissions: perms, Groups: uuids(p.GroupIDs),
 			Disabled: p.Disabled,
 		},
-		"display_name", "email", "role", "permissions", "groups", "disabled",
+		"display_name", "email", keyRole, "permissions", "groups", "disabled",
 	)
 	if err != nil {
 		return err
@@ -985,7 +994,7 @@ func (a *Admin) revokeForUpdate(
 			return nil, err
 		}
 
-		revoked[keySessions], revoked["api_tokens"], revoked["link_codes"] = s, t, c
+		revoked[keySessions], revoked[keyAPITokens], revoked[keyLinkCodes] = s, t, c
 	}
 
 	n, err := a.revoker.RevokePublicLinks(ctx, q, accountID)
@@ -1037,7 +1046,7 @@ func (a *Admin) snapshot(
 func unknownRoleErr(role string) *ValidationError {
 	return invalidFieldErrWithResponse(
 		"invalid role",
-		"role",
+		keyRole,
 		"unknown",
 		fmt.Sprintf("unknown role %q", role),
 	)

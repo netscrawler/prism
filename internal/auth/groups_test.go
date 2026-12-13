@@ -366,6 +366,7 @@ func TestGroupsDelete(t *testing.T) {
 		var bumped bumpArgs
 
 		pool.ExpectBegin()
+		expectBumpLDAPMappingsRevision(pool)
 		pool.ExpectQuery(getGrpSQL).WithArgs(pgID(grpID)).
 			WillReturnRows(grpRow(grpID, "Sales", 3))
 		pool.ExpectQuery(grpAccsSQL).WithArgs(pgID(grpID)).
@@ -401,6 +402,7 @@ func TestGroupsDelete(t *testing.T) {
 
 		// Повторное удаление: группы уже нет.
 		pool.ExpectBegin()
+		expectBumpLDAPMappingsRevision(pool)
 		pool.ExpectQuery(getGrpSQL).WithArgs(pgID(grpID)).
 			WillReturnError(pgx.ErrNoRows)
 		pool.ExpectRollback()

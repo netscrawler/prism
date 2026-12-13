@@ -6,6 +6,7 @@ import (
 
 	"support_bot/internal/api/http/authmw"
 	"support_bot/internal/api/http/dto"
+	"support_bot/internal/api/http/errors"
 	"support_bot/internal/auth"
 	"support_bot/internal/pkg/httplib"
 )
@@ -23,6 +24,12 @@ func (h *AuthHandler) Logout(w http.ResponseWriter, r *http.Request) {
 
 	p, ok, err := h.sessions.Lookup(ctx, c.Value)
 	if err != nil {
+		if herr, mapped := httperrors.FromDomain(err); mapped {
+			herr.WriteCtx(w, r)
+
+			return
+		}
+
 		h.log.ErrorContext(ctx, "lookup session", slog.Any("error", err))
 		httplib.ErrInternal.WriteCtx(w, r)
 
