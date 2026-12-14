@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"log/slog"
 	"net/http"
+
+	"github.com/google/uuid"
 )
 
 // HTTPError содержит код, текст и дополнительные сведения HTTP-ошибки.
@@ -23,6 +25,14 @@ type HTTPError struct {
 	Revision int64 `json:"revision,omitempty"`
 	// ETag — метка текущей версии ресурса.
 	ETag string `json:"etag,omitempty"`
+	// Dependencies — объекты, препятствующие удалению ресурса.
+	Dependencies []Dependency `json:"dependencies,omitempty"`
+}
+
+// Dependency содержит тип и идентификатор связанного объекта.
+type Dependency struct {
+	Type string    `json:"type"`
+	ID   uuid.UUID `json:"id"`
 }
 
 // FieldError содержит ошибку проверки одного поля запроса.

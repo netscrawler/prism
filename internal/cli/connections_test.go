@@ -78,9 +78,9 @@ func TestImportConnectionsRepeatIsNoop(t *testing.T) {
 		expectMissingImportRow(pool, entry)
 
 		if entry.Kind == connection.Prometheus {
-			pool.ExpectQuery("select id, revision from connections").
-				WithArgs(string(connection.Grafana), "ops").
-				WillReturnRows(pgxmock.NewRows([]string{"id", "revision"}).AddRow(pgtype.UUID{Valid: true}, int64(1)))
+			pool.ExpectQuery("LockGrafanaForPrometheus").
+				WithArgs("ops").
+				WillReturnRows(pgxmock.NewRows([]string{"id"}).AddRow(pgtype.UUID{Valid: true}))
 		}
 
 		rows[i] = expectImportInsert(pool, entry)

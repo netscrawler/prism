@@ -39,6 +39,8 @@ type LKDeps struct {
 	Users *handlers.UsersHandler
 	// Groups группы доступа пользователя.
 	Groups *handlers.GroupsHandler
+	// Connections обслуживает подключения источников.
+	Connections *handlers.ConnectionsHandler
 	// Sessions сервис серверных сессий.
 	Sessions *auth.Sessions
 	// Limiter ограничитель частоты запросов.
@@ -246,6 +248,7 @@ func New(
 				auth.PermUsersManage,
 				lkDeps.Groups.Delete,
 			)
+			registerConnectionRoutes(r, lkDeps.Connections)
 		})
 	}
 
@@ -275,6 +278,22 @@ func registerLDAPMappingRoutes(r *authmw.PermRouter, h *handlers.UsersHandler) {
 	r.Put("/ldap-mappings/{id}", auth.PermUsersManage, h.UpdateLDAPMapping)
 	r.Delete("/ldap-mappings/{id}", auth.PermUsersManage, h.DeleteLDAPMapping)
 	r.Post("/ldap-mappings/preview", auth.PermUsersManage, h.PreviewLDAPMapping)
+}
+
+func registerConnectionRoutes(
+	r *authmw.PermRouter,
+	h *handlers.ConnectionsHandler,
+) {
+	const (
+		list   = "/connections"
+		detail = list + "/{connection_id}"
+	)
+
+	r.Get(list, auth.PermConnectionsRead, h.List)
+	r.Get(detail, auth.PermConnectionsRead, h.Get)
+	r.Post(list, auth.PermConnectionsManage, h.Create)
+	r.Put(detail, auth.PermConnectionsManage, h.Update)
+	r.Delete(detail, auth.PermConnectionsManage, h.Delete)
 }
 
 // Addr возвращает адрес прослушивания HTTP-сервера.

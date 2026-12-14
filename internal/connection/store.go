@@ -69,19 +69,17 @@ func (s *Store) Insert(
 		return pgtype.UUID{}, err
 	}
 
-	fields := make(map[string]string)
+	return s.insert(ctx, kind, name, cfg, actor)
+}
 
-	properties, err := json.Marshal(
-		splitConfig(reflect.ValueOf(cfg), "", fields),
-	)
-	if err != nil {
-		return pgtype.UUID{}, fmt.Errorf(
-			"encode connection properties: %w",
-			err,
-		)
-	}
-
-	ciphertext, err := s.encryptSecrets(kind, name, fields)
+func (s *Store) insert(
+	ctx context.Context,
+	kind Kind,
+	name string,
+	cfg any,
+	actor Actor,
+) (pgtype.UUID, error) {
+	properties, ciphertext, err := s.encodeConfig(kind, name, cfg)
 	if err != nil {
 		return pgtype.UUID{}, err
 	}
@@ -109,6 +107,25 @@ func (s *Store) Insert(
 	return id, nil
 }
 
+func (s *Store) encodeConfig(
+	kind Kind,
+	name string,
+	cfg any,
+) (properties, ciphertext []byte, err error) {
+	fields := make(map[string]string)
+
+	properties, err = json.Marshal(
+		splitConfig(reflect.ValueOf(cfg), "", fields),
+	)
+	if err != nil {
+		return nil, nil, fmt.Errorf("encode connection properties: %w", err)
+	}
+
+	ciphertext, err = s.encryptSecrets(kind, name, fields)
+
+	return properties, ciphertext, err
+}
+
 // Get читает настройки подключения и регистрирует расшифрованные секреты.
 func (s *Store) Get(
 	ctx context.Context,
@@ -123,6 +140,10 @@ func (s *Store) Get(
 		return Entry{}, fmt.Errorf("get %s connection %q: %w", kind, name, err)
 	}
 
+	return s.decodeEntry(row)
+}
+
+func (s *Store) decodeEntry(row sqlcgen.Connection) (Entry, error) {
 	cfg, err := s.decodeConfig(
 		Kind(row.Kind),
 		row.Name,
@@ -132,8 +153,8 @@ func (s *Store) Get(
 	if err != nil {
 		return Entry{}, fmt.Errorf(
 			"decode %s connection %q: %w",
-			kind,
-			name,
+			row.Kind,
+			row.Name,
 			err,
 		)
 	}
@@ -155,22 +176,14 @@ func (s *Store) validate(
 	name string,
 	cfg any,
 ) error {
-	if name == "" || strings.TrimSpace(name) != name ||
-		!utf8.ValidString(name) || utf8.RuneCountInString(name) > 128 ||
-		strings.ContainsFunc(name, unicode.IsControl) {
+	if !validConnectionName(name) {
 		return errors.New("invalid connection name")
 	}
 
 	var lookupErr error
 
 	err := kind.Validate(cfg, func(grafana string) bool {
-		_, lookupErr = s.q.GetConnectionStamp(
-			ctx,
-			sqlcgen.GetConnectionStampParams{
-				Kind: string(Grafana),
-				Name: grafana,
-			},
-		)
+		_, lookupErr = s.q.LockGrafanaForPrometheus(ctx, grafana)
 
 		return lookupErr == nil
 	})
@@ -188,6 +201,12 @@ func (s *Store) validate(
 	}
 
 	return validateStoredProperties(cfg)
+}
+
+func validConnectionName(name string) bool {
+	return name != "" && strings.TrimSpace(name) == name &&
+		utf8.ValidString(name) && utf8.RuneCountInString(name) <= 128 &&
+		!strings.ContainsFunc(name, unicode.IsControl)
 }
 
 func (s *Store) encryptSecrets(
@@ -240,7 +259,7 @@ func (s *Store) decodeConfig(
 		return nil, fmt.Errorf("decode connection properties: %w", err)
 	}
 
-	restoreSecrets(cfg.Elem(), "", fields)
+	restoreSecrets(cfg.Elem(), "", fields, true)
 
 	if len(fields) > 0 {
 		return nil, errors.New("unexpected encrypted connection fields")

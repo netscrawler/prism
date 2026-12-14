@@ -10,9 +10,9 @@ import (
 	"net/netip"
 	"reflect"
 
+	"support_bot/internal/db"
 	"support_bot/internal/db/sqlcgen"
 	"support_bot/internal/pkg/httplib"
-	"support_bot/internal/store"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -151,7 +151,7 @@ func WriteStandalone(
 	e Event,
 	cause error,
 ) error {
-	if err := store.ExecTx(ctx, pool, func(q *sqlcgen.Queries) error {
+	if err := db.ExecTx(ctx, pool, func(q *sqlcgen.Queries) error {
 		return Write(ctx, q, e)
 	}); err != nil {
 		log.ErrorContext(ctx, "write audit event",

@@ -3,6 +3,7 @@ package connection
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"net/http"
 	"strings"
 )
@@ -11,42 +12,77 @@ import (
 var ErrUnsafeProperties = errors.New("invalid public connection properties")
 
 func validateStoredProperties(cfg any) error {
-	var rawURL string
+	if c, ok := cfg.(HTTPConfig); ok {
+		for header := range c.Headers {
+			if err := validatePublicHeader(header, c.AuthHeader); err != nil {
+				return err
+			}
+		}
+	}
+
+	_, rawURL := publicURL(cfg)
+
+	return validatePublicURL(rawURL)
+}
+
+func redactConfigProperties(cfg any, properties map[string]any) {
+	if c, ok := cfg.(HTTPConfig); ok {
+		headers := maps.Clone(c.Headers)
+		maps.DeleteFunc(headers, func(name, _ string) bool {
+			return validatePublicHeader(name, c.AuthHeader) != nil
+		})
+
+		properties["headers"] = headers
+	}
+
+	field, rawURL := publicURL(cfg)
+	if validatePublicURL(rawURL) != nil {
+		delete(properties, field)
+	}
+}
+
+func publicURL(cfg any) (field, rawURL string) {
+	const urlField = "url"
 
 	switch c := cfg.(type) {
 	case HTTPConfig:
-		for header := range c.Headers {
-			header = strings.TrimSpace(header)
-			switch http.CanonicalHeaderKey(header) {
-			case "Authorization", "Proxy-Authorization", "Cookie":
-				return fmt.Errorf(
-					"%w: use HTTP secret fields for credentials",
-					ErrUnsafeProperties,
-				)
-			}
-
-			if strings.EqualFold(header, c.AuthHeader) {
-				return fmt.Errorf(
-					"%w: use the token field for the HTTP auth header",
-					ErrUnsafeProperties,
-				)
-			}
-		}
-
-		rawURL = c.BaseURL
-
+		return "base_url", c.BaseURL
 	case PrometheusConfig:
-		rawURL = c.URL
+		return urlField, c.URL
 	case GrafanaConfig:
-		rawURL = c.URL
+		return urlField, c.URL
 	case ZabbixConfig:
-		rawURL = c.URL
+		return urlField, c.URL
 	case JiraConfig:
-		rawURL = c.JiraHost
+		return "JiraHost", c.JiraHost
 	case MetabaseConfig:
-		rawURL = c.Domain
+		return "domain", c.Domain
+	default:
+		return "", ""
+	}
+}
+
+func validatePublicHeader(header, authHeader string) error {
+	header = strings.TrimSpace(header)
+	switch http.CanonicalHeaderKey(header) {
+	case "Authorization", "Proxy-Authorization", "Cookie":
+		return fmt.Errorf(
+			"%w: use HTTP secret fields for credentials",
+			ErrUnsafeProperties,
+		)
 	}
 
+	if strings.EqualFold(header, authHeader) {
+		return fmt.Errorf(
+			"%w: use the token field for the HTTP auth header",
+			ErrUnsafeProperties,
+		)
+	}
+
+	return nil
+}
+
+func validatePublicURL(rawURL string) error {
 	if rawURL == "" {
 		return nil
 	}

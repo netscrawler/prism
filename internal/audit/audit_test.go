@@ -11,8 +11,8 @@ import (
 	"strings"
 	"testing"
 
+	"support_bot/internal/db"
 	"support_bot/internal/db/sqlcgen"
-	"support_bot/internal/store"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgtype"
@@ -57,7 +57,7 @@ func TestWrite_Session(t *testing.T) {
 	).WillReturnResult(pgxmock.NewResult("INSERT", 1))
 	pool.ExpectCommit()
 
-	err := store.ExecTx(ctx, pool, func(q *sqlcgen.Queries) error {
+	err := db.ExecTx(ctx, pool, func(q *sqlcgen.Queries) error {
 		return Write(ctx, q, Event{
 			Action: "report.update", ObjectType: "report", ObjectKey: "r1",
 			Result: ResultSuccess, Details: map[string]any{"a": 1},
@@ -89,7 +89,7 @@ func TestWrite_InsertErrorRollsBack(t *testing.T) {
 	).WillReturnError(boom)
 	pool.ExpectRollback()
 
-	err := store.ExecTx(ctx, pool, func(q *sqlcgen.Queries) error {
+	err := db.ExecTx(ctx, pool, func(q *sqlcgen.Queries) error {
 		return Write(ctx, q, Event{Action: "a", Result: ResultFailed})
 	})
 	if !errors.Is(err, boom) {
@@ -108,7 +108,7 @@ func TestWrite_NoActor(t *testing.T) {
 	pool.ExpectBegin()
 	pool.ExpectRollback()
 
-	err := store.ExecTx(
+	err := db.ExecTx(
 		context.Background(),
 		pool,
 		func(q *sqlcgen.Queries) error {
@@ -139,7 +139,7 @@ func TestWrite_Ctl(t *testing.T) {
 	).WillReturnResult(pgxmock.NewResult("INSERT", 1))
 	pool.ExpectCommit()
 
-	err := store.ExecTx(ctx, pool, func(q *sqlcgen.Queries) error {
+	err := db.ExecTx(ctx, pool, func(q *sqlcgen.Queries) error {
 		return Write(ctx, q, Event{Action: "x", Result: ResultDenied})
 	})
 	if err != nil {

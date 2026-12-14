@@ -22,6 +22,15 @@ func (q *Queries) ConnectionNameExists(ctx context.Context, name string) (bool, 
 	return exists, err
 }
 
+const deleteConnection = `-- name: DeleteConnection :exec
+delete from connections where id = $1
+`
+
+func (q *Queries) DeleteConnection(ctx context.Context, id pgtype.UUID) error {
+	_, err := q.db.Exec(ctx, deleteConnection, id)
+	return err
+}
+
 const getConnection = `-- name: GetConnection :one
 select id, name, kind, properties, secrets, revision, updated_at, updated_by_id, updated_by_login
 from connections
@@ -35,6 +44,29 @@ type GetConnectionParams struct {
 
 func (q *Queries) GetConnection(ctx context.Context, arg GetConnectionParams) (Connection, error) {
 	row := q.db.QueryRow(ctx, getConnection, arg.Kind, arg.Name)
+	var i Connection
+	err := row.Scan(
+		&i.ID,
+		&i.Name,
+		&i.Kind,
+		&i.Properties,
+		&i.Secrets,
+		&i.Revision,
+		&i.UpdatedAt,
+		&i.UpdatedByID,
+		&i.UpdatedByLogin,
+	)
+	return i, err
+}
+
+const getConnectionByID = `-- name: GetConnectionByID :one
+select id, name, kind, properties, secrets, revision, updated_at, updated_by_id, updated_by_login
+from connections
+where id = $1
+`
+
+func (q *Queries) GetConnectionByID(ctx context.Context, id pgtype.UUID) (Connection, error) {
+	row := q.db.QueryRow(ctx, getConnectionByID, id)
 	var i Connection
 	err := row.Scan(
 		&i.ID,
@@ -126,6 +158,69 @@ func (q *Queries) InsertConnection(ctx context.Context, arg InsertConnectionPara
 	return err
 }
 
+const listConnections = `-- name: ListConnections :many
+select id, name, kind, properties, secrets, revision, updated_at, updated_by_id, updated_by_login
+from connections
+where $1::text = '' or kind = $1::text
+order by name, id
+`
+
+func (q *Queries) ListConnections(ctx context.Context, kind string) ([]Connection, error) {
+	rows, err := q.db.Query(ctx, listConnections, kind)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []Connection
+	for rows.Next() {
+		var i Connection
+		if err := rows.Scan(
+			&i.ID,
+			&i.Name,
+			&i.Kind,
+			&i.Properties,
+			&i.Secrets,
+			&i.Revision,
+			&i.UpdatedAt,
+			&i.UpdatedByID,
+			&i.UpdatedByLogin,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listPrometheusIDsUsingGrafana = `-- name: ListPrometheusIDsUsingGrafana :many
+select id from connections
+where kind = 'prometheus' and properties->>'grafana' = $1::text
+order by id
+`
+
+func (q *Queries) ListPrometheusIDsUsingGrafana(ctx context.Context, grafanaName string) ([]pgtype.UUID, error) {
+	rows, err := q.db.Query(ctx, listPrometheusIDsUsingGrafana, grafanaName)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []pgtype.UUID
+	for rows.Next() {
+		var id pgtype.UUID
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listPrometheusUsingGrafana = `-- name: ListPrometheusUsingGrafana :many
 select name from connections
 where kind = 'prometheus' and properties->>'grafana' = $1::text
@@ -151,6 +246,29 @@ func (q *Queries) ListPrometheusUsingGrafana(ctx context.Context, grafanaName st
 	return items, nil
 }
 
+const lockConnectionByID = `-- name: LockConnectionByID :one
+select id, name, kind, properties, secrets, revision, updated_at, updated_by_id, updated_by_login
+from connections
+where id = $1 for update
+`
+
+func (q *Queries) LockConnectionByID(ctx context.Context, id pgtype.UUID) (Connection, error) {
+	row := q.db.QueryRow(ctx, lockConnectionByID, id)
+	var i Connection
+	err := row.Scan(
+		&i.ID,
+		&i.Name,
+		&i.Kind,
+		&i.Properties,
+		&i.Secrets,
+		&i.Revision,
+		&i.UpdatedAt,
+		&i.UpdatedByID,
+		&i.UpdatedByLogin,
+	)
+	return i, err
+}
+
 const lockConnectionImport = `-- name: LockConnectionImport :exec
 select pg_advisory_xact_lock(1129270862, 1)
 `
@@ -159,6 +277,17 @@ select pg_advisory_xact_lock(1129270862, 1)
 func (q *Queries) LockConnectionImport(ctx context.Context) error {
 	_, err := q.db.Exec(ctx, lockConnectionImport)
 	return err
+}
+
+const lockGrafanaForPrometheus = `-- name: LockGrafanaForPrometheus :one
+select id from connections where kind = 'grafana' and name = $1 for share
+`
+
+func (q *Queries) LockGrafanaForPrometheus(ctx context.Context, name string) (pgtype.UUID, error) {
+	row := q.db.QueryRow(ctx, lockGrafanaForPrometheus, name)
+	var id pgtype.UUID
+	err := row.Scan(&id)
+	return id, err
 }
 
 const lockReportConnection = `-- name: LockReportConnection :one
@@ -182,5 +311,39 @@ func (q *Queries) LockReportConnection(ctx context.Context, arg LockReportConnec
 	row := q.db.QueryRow(ctx, lockReportConnection, arg.Name, arg.Kinds)
 	var i LockReportConnectionRow
 	err := row.Scan(&i.Kind, &i.Grafana)
+	return i, err
+}
+
+const updateConnection = `-- name: UpdateConnection :one
+update connections
+set properties = $1, secrets = $2, updated_by_id = $3, updated_by_login = $4,
+    revision = revision + 1, updated_at = now()
+where id = $5
+returning revision, updated_at
+`
+
+type UpdateConnectionParams struct {
+	Properties     []byte
+	Secrets        []byte
+	UpdatedByID    pgtype.UUID
+	UpdatedByLogin string
+	ID             pgtype.UUID
+}
+
+type UpdateConnectionRow struct {
+	Revision  int64
+	UpdatedAt pgtype.Timestamptz
+}
+
+func (q *Queries) UpdateConnection(ctx context.Context, arg UpdateConnectionParams) (UpdateConnectionRow, error) {
+	row := q.db.QueryRow(ctx, updateConnection,
+		arg.Properties,
+		arg.Secrets,
+		arg.UpdatedByID,
+		arg.UpdatedByLogin,
+		arg.ID,
+	)
+	var i UpdateConnectionRow
+	err := row.Scan(&i.Revision, &i.UpdatedAt)
 	return i, err
 }

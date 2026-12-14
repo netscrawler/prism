@@ -1,0 +1,262 @@
+package connection
+
+import (
+	"context"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"testing"
+
+	"support_bot/internal/audit"
+	"support_bot/internal/db/sqlcgen"
+	"support_bot/internal/pkg/secret"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgtype"
+	"github.com/pashagolub/pgxmock/v4"
+	"github.com/stretchr/testify/require"
+)
+
+func TestServiceUpdatePreservesDSNAndAuditsWithoutIt(t *testing.T) {
+	t.Parallel()
+
+	const dsn = "postgres://reader:fixture-password@example.test/report"
+
+	ctx, service, pool, cipher := mutationFixture(
+		t,
+		[]Usage{{ReportID: uuid.New()}},
+	)
+	id := uuid.New()
+	dbID := pgtype.UUID{Bytes: id, Valid: true}
+
+	fields := map[string]string{"dsn": dsn}
+	ciphertext, err := service.source.db.store.encryptSecrets(
+		Postgres,
+		"metrics",
+		fields,
+	)
+	require.NoError(t, err)
+
+	pool.ExpectBegin()
+	expectMutationLock(pool, dbID, ciphertext)
+	pool.ExpectQuery("UpdateConnection").
+		WithArgs([]byte(`{"max_conns":0,"read_only":false,"statement_timeout":0}`),
+			mutationBytes(func(data []byte) {
+				decrypted, decryptErr := NewStore(
+					nil,
+					cipher,
+				).decryptSecrets(Postgres, "metrics", data)
+				require.NoError(t, decryptErr)
+				require.Equal(t, fields, decrypted)
+			}), pgtype.UUID{}, "admin", dbID).
+		WillReturnRows(pgxmock.NewRows([]string{"revision", "updated_at"}).AddRow(int64(5), pgtype.Timestamptz{}))
+	pool.ExpectExec("InsertAuditEvent").WithArgs(
+		pgtype.UUID{}, "admin", pgxmock.AnyArg(), "session", "connection.update", "connection",
+		id.String(), "success", mutationBytes(func(data []byte) {
+			require.NotContains(t, string(data), "fixture-password")
+			require.Contains(t, string(data), `"dsn":true`)
+			require.Contains(t, string(data), `"report_ids"`)
+		}), "",
+	).
+		WillReturnResult(pgxmock.NewResult("INSERT", 1))
+	pool.ExpectCommit()
+
+	detail, err := service.Update(ctx, id, 4, WriteInput{
+		Name: "metrics",
+		Kind: Postgres,
+		Properties: map[string]json.RawMessage{
+			"read_only": json.RawMessage("false"),
+		},
+	})
+	require.NoError(t, err)
+	require.Equal(t, int64(5), detail.Revision)
+	require.True(t, detail.Secrets["dsn"])
+	require.Len(t, detail.Usage, 1)
+	require.NoError(t, pool.ExpectationsWereMet())
+}
+
+func TestServiceRejectsNullDSN(t *testing.T) {
+	t.Parallel()
+
+	ctx, service, pool, _ := mutationFixture(t, nil)
+	id := uuid.New()
+
+	pool.ExpectBegin()
+	expectMutationLock(pool, pgtype.UUID{Bytes: id, Valid: true}, nil)
+	pool.ExpectRollback()
+
+	_, err := service.Update(ctx, id, 4, WriteInput{
+		Name: "metrics", Kind: Postgres,
+		Secrets: map[string]json.RawMessage{"dsn": json.RawMessage("null")},
+	})
+	require.ErrorIs(t, err, ErrInvalidMutation)
+	require.NoError(t, pool.ExpectationsWereMet())
+}
+
+func TestServiceDeleteOfConnectionUsedByArchivedReport(t *testing.T) {
+	t.Parallel()
+
+	usage := Usage{
+		ReportID: uuid.New(),
+		Archived: true,
+		NodeIDs:  []string{"node"},
+	}
+	ctx, service, pool, _ := mutationFixture(t, []Usage{usage})
+	id := uuid.New()
+
+	pool.ExpectBegin()
+	expectMutationLock(pool, pgtype.UUID{Bytes: id, Valid: true}, nil)
+	pool.ExpectRollback()
+
+	var inUse *InUseError
+
+	require.ErrorAs(t, service.Delete(ctx, id, 4), &inUse)
+	require.Equal(t, []Usage{usage}, inUse.Usage)
+	require.NoError(t, pool.ExpectationsWereMet())
+}
+
+func TestServiceReturnsCurrentRevisionOnConflict(t *testing.T) {
+	t.Parallel()
+
+	ctx, service, pool, _ := mutationFixture(t, nil)
+	id := uuid.New()
+
+	pool.ExpectBegin()
+	expectMutationLock(pool, pgtype.UUID{Bytes: id, Valid: true}, nil)
+	pool.ExpectRollback()
+
+	var conflict *RevisionConflictError
+
+	require.ErrorAs(t, service.Delete(ctx, id, 3), &conflict)
+	require.Equal(t, int64(4), conflict.Current)
+	require.NoError(t, pool.ExpectationsWereMet())
+}
+
+func TestServiceRollsBackOnAuditFailureAndRedactsError(t *testing.T) {
+	t.Parallel()
+
+	ctx, service, pool, _ := mutationFixture(t, nil)
+	id := uuid.New()
+	arg := pgtype.UUID{Bytes: id, Valid: true}
+
+	pool.ExpectBegin()
+	expectMutationLock(pool, arg, nil)
+	pool.ExpectExec("DeleteConnection").WithArgs(arg).
+		WillReturnResult(pgxmock.NewResult("DELETE", 1))
+	pool.ExpectExec("InsertAuditEvent").WithArgs(
+		pgtype.UUID{}, "admin", pgxmock.AnyArg(), "session", "connection.delete", "connection",
+		id.String(), "success", pgxmock.AnyArg(), "",
+	).
+		WillReturnError(errors.New("fixture-password"))
+	pool.ExpectRollback()
+
+	err := service.Delete(ctx, id, 4)
+	require.ErrorIs(t, err, ErrMutationFailed)
+	require.NotContains(t, err.Error(), "fixture-password")
+	require.NoError(t, pool.ExpectationsWereMet())
+}
+
+func TestMutationKeepsOmittedNestedSecret(t *testing.T) {
+	t.Parallel()
+
+	previous := PrometheusConfig{
+		URL:       "https://prom.example",
+		BasicAuth: &PrometheusBasicAuth{User: "reader", Password: "password"},
+	}
+	input := WriteInput{
+		Kind: Prometheus,
+		Properties: map[string]json.RawMessage{
+			"url": json.RawMessage(`"https://other.example"`),
+		},
+	}
+	cfg, err := input.config(previous)
+	require.NoError(t, err)
+	require.Equal(t, PrometheusConfig{
+		URL:       "https://other.example",
+		BasicAuth: &PrometheusBasicAuth{Password: "password"},
+	}, cfg)
+}
+
+type mutationBytes func([]byte)
+
+func TestWriteInputDoesNotRegisterUnstoredSecret(t *testing.T) {
+	t.Parallel()
+
+	const value = "fixture-secret-only-in-request"
+
+	input := WriteInput{
+		Kind: Grafana,
+		Secrets: map[string]json.RawMessage{
+			"token": json.RawMessage(`"` + value + `"`),
+		},
+	}
+	cfg, err := input.config(nil)
+	require.NoError(t, err)
+	require.Equal(t, GrafanaConfig{Token: value}, cfg)
+	require.Equal(t, value, secret.Redact(value))
+}
+
+func (check mutationBytes) Match(v any) bool {
+	data, ok := v.([]byte)
+	if ok {
+		check(data)
+	}
+
+	return ok
+}
+
+func mutationFixture(
+	t *testing.T,
+	usage []Usage,
+) (context.Context, *Service, pgxmock.PgxPoolIface, *secret.Cipher) {
+	t.Helper()
+
+	pool, err := pgxmock.NewPool()
+	require.NoError(t, err)
+	t.Cleanup(pool.Close)
+
+	cipher, err := secret.NewCipher(
+		base64.StdEncoding.EncodeToString(make([]byte, 32)),
+	)
+	require.NoError(t, err)
+
+	source := &Source{
+		db: &dbProvider{store: NewStore(sqlcgen.New(pool), cipher)},
+	}
+	service := NewService(
+		source,
+		pool,
+		func(*sqlcgen.Queries, *Source) UsageFinder {
+			return usageFinderFunc(
+				func(context.Context, Kind, string) ([]Usage, error) {
+					return usage, nil
+				},
+			)
+		},
+	)
+	ctx := audit.WithActor(
+		t.Context(),
+		audit.Actor{Login: "admin", Method: audit.MethodSession},
+	)
+
+	return ctx, service, pool, cipher
+}
+
+func expectMutationLock(
+	pool pgxmock.PgxPoolIface,
+	id pgtype.UUID,
+	ciphertext []byte,
+) {
+	pool.ExpectQuery("LockConnectionByID").WithArgs(id).
+		WillReturnRows(pgxmock.NewRows([]string{
+			"id",
+			"name",
+			"kind",
+			"properties",
+			"secrets",
+			"revision",
+			"updated_at",
+			"updated_by_id",
+			"updated_by_login",
+		}).AddRow(id, "metrics", string(Postgres), []byte("{}"), ciphertext, int64(4), pgtype.Timestamptz{}, pgtype.UUID{}, "admin"))
+}

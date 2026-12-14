@@ -16,6 +16,7 @@ import (
 	"support_bot/internal/metrics"
 	"support_bot/internal/postgres"
 	reportsvc "support_bot/internal/service"
+	"support_bot/internal/store"
 
 	"go.uber.org/fx"
 )
@@ -45,6 +46,8 @@ type authDeps struct {
 	Users *apihandlers.UsersHandler
 	// Groups управляет группами пользователей.
 	Groups *apihandlers.GroupsHandler
+	// Connections управляет подключениями источников.
+	Connections *apihandlers.ConnectionsHandler
 	// Sessions управляет сеансами входа.
 	Sessions *auth.Sessions
 	// Limiter ограничивает частоту попыток входа.
@@ -57,6 +60,7 @@ type authDeps struct {
 func newAuthDeps(
 	cfg *config.Config,
 	db *postgres.DB,
+	sources *connection.Source,
 	log *slog.Logger,
 	lc fx.Lifecycle,
 ) (authDeps, error) {
@@ -117,6 +121,15 @@ func newAuthDeps(
 		Groups: apihandlers.NewGroupsHandler(
 			auth.NewGroups(db.GetConn()), cfg.HTTP.MaxBodyBytes, log,
 		),
+		Connections: apihandlers.NewConnectionsHandler(
+			connection.NewService(
+				sources,
+				db.GetConn(),
+				store.NewConnectionUsageFinder,
+			),
+			cfg.HTTP.MaxBodyBytes,
+			log,
+		),
 		Sessions: sessions,
 		Limiter:  rl,
 		Trusted:  trusted,
@@ -161,6 +174,7 @@ func newHTTPServer(
 	authHandler *apihandlers.AuthHandler,
 	usersHandler *apihandlers.UsersHandler,
 	groupsHandler *apihandlers.GroupsHandler,
+	connectionsHandler *apihandlers.ConnectionsHandler,
 	sessions *auth.Sessions,
 	rl *auth.RateLimiter,
 	trusted []netip.Prefix,
@@ -170,12 +184,13 @@ func newHTTPServer(
 	httpSrv := apihttp.New(
 		&cfg.HTTP, &cfg.LK, reportHandler,
 		apihttp.LKDeps{
-			Auth:     authHandler,
-			Users:    usersHandler,
-			Groups:   groupsHandler,
-			Sessions: sessions,
-			Limiter:  rl,
-			Trusted:  trusted,
+			Auth:        authHandler,
+			Users:       usersHandler,
+			Groups:      groupsHandler,
+			Connections: connectionsHandler,
+			Sessions:    sessions,
+			Limiter:     rl,
+			Trusted:     trusted,
 		},
 		log,
 	)

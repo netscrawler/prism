@@ -3,6 +3,7 @@ package connection
 import (
 	"iter"
 	"reflect"
+	"strings"
 
 	"support_bot/internal/pkg/secret"
 )
@@ -24,6 +25,9 @@ func splitConfig(
 				secrets[prefix+name] = value.String()
 			}
 
+		case field.Kind() == reflect.Int64:
+			// Длительности в схеме и JSON представлены целыми числами.
+			properties[name] = field.Int()
 		default:
 			properties[name] = field.Interface()
 		}
@@ -36,21 +40,43 @@ func restoreSecrets(
 	cfg reflect.Value,
 	prefix string,
 	secrets map[string]string,
+	register bool,
 ) {
 	for name, field := range configFields(cfg) {
+		path := prefix + name
+		fieldType := field.Type()
+
+		if field.Kind() == reflect.Pointer && field.IsNil() &&
+			fieldType.Elem().Kind() == reflect.Struct &&
+			hasNestedSecret(secrets, path+".") {
+			field.Set(reflect.New(fieldType.Elem()))
+		}
+
 		value := reflect.Indirect(field)
 		switch {
 		case value.Kind() == reflect.Struct:
-			restoreSecrets(value, prefix+name+".", secrets)
+			restoreSecrets(value, path+".", secrets, register)
 		case value.IsValid() && value.Type() == reflect.TypeFor[secret.String]():
-			path := prefix + name
 			plain := secrets[path]
 			delete(secrets, path)
 			// Очищаем и значения, попавшие в properties при повреждении записи.
 			value.SetString(plain)
-			secret.Register(secret.String(plain))
+
+			if register {
+				secret.Register(secret.String(plain))
+			}
 		}
 	}
+}
+
+func hasNestedSecret(secrets map[string]string, prefix string) bool {
+	for path := range secrets {
+		if strings.HasPrefix(path, prefix) {
+			return true
+		}
+	}
+
+	return false
 }
 
 func configFields(cfg reflect.Value) iter.Seq2[string, reflect.Value] {

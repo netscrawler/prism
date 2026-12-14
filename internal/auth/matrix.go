@@ -19,6 +19,10 @@ const (
 	// PermGroupsRead — чтение списка групп доступа: editor
 	// видит группы, чтобы назначать доступ; полные объекты — только admin.
 	PermGroupsRead Perm = "groups.read"
+	// PermConnectionsRead разрешает читать подключения и их связи.
+	PermConnectionsRead Perm = "connections.read"
+	// PermConnectionsManage разрешает изменять подключения.
+	PermConnectionsManage Perm = "connections.manage"
 
 	// PermManageDelivery — полномочие рассылок: получатели, чаты, кроны
 	// Строка хранится в accounts.permissions.
@@ -48,9 +52,11 @@ func IsEditorOrAdmin(p Principal) bool {
 // текущему состоянию учётки на каждом запросе: понижение роли действует
 // уже на следующий запрос.
 var permRoles = map[Perm][]string{ //nolint:exhaustive // полномочия матрицей не назначаются — они в capabilityPerms
-	PermSelfManage:  {RoleAdmin, RoleEditor, RoleViewer},
-	PermUsersManage: {RoleAdmin},
-	PermGroupsRead:  {RoleAdmin, RoleEditor},
+	PermSelfManage:        {RoleAdmin, RoleEditor, RoleViewer},
+	PermUsersManage:       {RoleAdmin},
+	PermGroupsRead:        {RoleAdmin, RoleEditor},
+	PermConnectionsRead:   {RoleAdmin, RoleEditor},
+	PermConnectionsManage: {RoleAdmin},
 }
 
 // capabilityPerms — полномочия: фиксированный набор из двух
