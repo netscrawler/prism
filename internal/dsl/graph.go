@@ -1,0 +1,295 @@
+package dsl
+
+import (
+	"encoding/json/jsontext"
+	"encoding/json/v2"
+	"slices"
+	"strconv"
+
+	"support_bot/internal/component"
+	"support_bot/internal/connection"
+)
+
+type tableOutput struct {
+	name string
+	path jsontext.Pointer
+}
+
+type graph struct {
+	nodes       []Node
+	definitions []component.Def
+	indexes     map[string]int
+	outputs     [][]tableOutput
+	inputs      [][]int
+	tables      [][]string
+	issues      []FieldError
+}
+
+func validateGraph(nodes []Node, ctx ValidationContext) []FieldError {
+	g := graph{
+		nodes:       nodes,
+		definitions: make([]component.Def, len(nodes)),
+		indexes:     make(map[string]int, len(nodes)),
+		outputs:     make([][]tableOutput, len(nodes)),
+		inputs:      make([][]int, len(nodes)),
+		tables:      make([][]string, len(nodes)),
+	}
+
+	for index, node := range nodes {
+		g.indexNode(index, node)
+	}
+
+	for index, node := range nodes {
+		g.linkNode(index, node, nodePath(index))
+	}
+
+	g.checkCycle()
+
+	if len(g.issues) == 0 {
+		for index, node := range nodes {
+			g.checkComponent(index, node, ctx)
+		}
+	}
+
+	return g.issues
+}
+
+func nodePath(index int) jsontext.Pointer {
+	return jsontext.Pointer("/nodes").AppendToken(strconv.Itoa(index))
+}
+
+func (g *graph) indexNode(index int, node Node) {
+	path := nodePath(index)
+	if _, exists := g.indexes[node.ID]; exists {
+		g.issues = addIssue(
+			g.issues,
+			path.AppendToken("id"),
+			"duplicate_node_id",
+			"ID узла уже используется.",
+		)
+	} else {
+		g.indexes[node.ID] = index
+	}
+
+	def, _ := component.Lookup(node.Component)
+
+	g.definitions[index] = def
+
+	output := tableOutput{
+		name: node.EffectiveOutput(),
+		path: path.AppendToken(outputKey),
+	}
+	if def.Outputs == 1 || node.Output != "" {
+		g.checkTableName(output)
+	}
+
+	switch {
+	case def.Outputs == 1:
+		g.outputs[index] = []tableOutput{output}
+	case def.Outputs < 0:
+		g.outputs[index] = g.declaredOutputs(
+			node,
+			path.AppendToken(propertiesKey),
+		)
+	}
+}
+
+func (g *graph) declaredOutputs(
+	node Node,
+	properties jsontext.Pointer,
+) []tableOutput {
+	var props struct {
+		Outputs []struct {
+			Name string `json:"name"`
+		} `json:"outputs"`
+	}
+
+	if err := json.Unmarshal(node.Properties, &props); err != nil {
+		g.issues = addIssue(
+			g.issues,
+			properties,
+			"invalid_schema",
+			"Некорректное объявление таблиц.",
+		)
+
+		return nil
+	}
+
+	outputs := make([]tableOutput, 0, len(props.Outputs))
+	outputPath := properties.AppendToken("outputs")
+
+	for index, declared := range props.Outputs {
+		output := tableOutput{
+			name: declared.Name,
+			path: outputPath.AppendToken(strconv.Itoa(index)).
+				AppendToken("name"),
+		}
+		g.checkTableName(output)
+
+		outputs = append(outputs, output)
+	}
+
+	return outputs
+}
+
+func (g *graph) checkTableName(output tableOutput) {
+	if output.name == reservedTableName {
+		g.issues = addIssue(
+			g.issues,
+			output.path,
+			"reserved_table_name",
+			"Имя таблицы _params зарезервировано.",
+		)
+	}
+}
+
+func (g *graph) linkNode(index int, node Node, path jsontext.Pointer) {
+	first := make(map[string]jsontext.Pointer)
+	inputsPath := path.AppendToken(inputsKey)
+
+	for position, id := range node.Inputs {
+		inputPath := inputsPath.AppendToken(strconv.Itoa(position))
+		input, ok := g.indexes[id]
+
+		switch {
+		case !ok:
+			g.issues = addIssue(
+				g.issues,
+				inputPath,
+				"unknown_input",
+				"Указанный узел не существует.",
+			)
+
+		case g.definitions[input].Kind == component.Sink:
+			g.issues = addIssue(
+				g.issues,
+				inputPath,
+				"sink_as_input",
+				"Узел выхода нельзя использовать как вход.",
+			)
+
+		default:
+			g.inputs[index] = append(g.inputs[index], input)
+			for _, output := range g.outputs[input] {
+				if existing, seen := first[output.name]; seen {
+					g.addTableConflict(existing, output.path)
+				} else {
+					first[output.name] = output.path
+					g.tables[index] = append(g.tables[index], output.name)
+				}
+			}
+		}
+	}
+}
+
+func (g *graph) addTableConflict(first, duplicate jsontext.Pointer) {
+	const (
+		code    = "table_name_conflict"
+		message = "Несколько таблиц с этим именем поступают на один узел."
+	)
+
+	g.issues = addIssue(g.issues, first, code, message)
+	g.issues = addIssue(g.issues, duplicate, code, message)
+}
+
+func (g *graph) checkCycle() {
+	dependents := make([][]int, len(g.nodes))
+	remaining := make([]int, len(g.nodes))
+	ready := make([]int, 0, len(g.nodes))
+
+	for index, inputs := range g.inputs {
+		remaining[index] = len(inputs)
+		if len(inputs) == 0 {
+			ready = append(ready, index)
+		}
+
+		for _, input := range inputs {
+			dependents[input] = append(dependents[input], index)
+		}
+	}
+
+	for head := 0; head < len(ready); head++ {
+		for _, next := range dependents[ready[head]] {
+			remaining[next]--
+			if remaining[next] == 0 {
+				ready = append(ready, next)
+			}
+		}
+	}
+
+	if len(ready) == len(g.nodes) {
+		return
+	}
+
+	// Оставшиеся узлы могут зависеть от цикла. Идём по оставшимся входам до узла самого цикла.
+	index := slices.IndexFunc(
+		remaining,
+		func(count int) bool { return count > 0 },
+	)
+	seen := make([]bool, len(g.nodes))
+
+	for !seen[index] {
+		seen[index] = true
+
+		input := slices.IndexFunc(
+			g.inputs[index],
+			func(input int) bool { return remaining[input] > 0 },
+		)
+
+		index = g.inputs[index][input]
+	}
+
+	g.issues = addIssue(
+		g.issues,
+		nodePath(index).AppendToken(inputsKey),
+		"cycle",
+		"В графе есть цикл.",
+	)
+}
+
+func (g *graph) checkComponent(index int, node Node, ctx ValidationContext) {
+	def := g.definitions[index]
+	path := nodePath(index)
+
+	if ctx.ConnectionKinds != nil {
+		if issue := connectionIssue(
+			node,
+			def.Connection,
+			ctx.ConnectionKinds,
+		); issue != nil {
+			issue.Path = string(path) + issue.Path
+			g.issues = append(g.issues, *issue)
+		}
+	}
+
+	if def.Validate != nil {
+		for _, issue := range def.Validate(node.Properties, g.tables[index]) {
+			issue.Path = string(path.AppendToken(propertiesKey)) + issue.Path
+			g.issues = append(g.issues, issue)
+		}
+	}
+}
+
+func connectionIssue(
+	node Node,
+	rule component.ConnectionRule,
+	kindsForName func(string) []connection.Kind,
+) *FieldError {
+	name := rule.Resolve(node.Connection)
+	if name == "" {
+		return nil
+	}
+
+	kinds := kindsForName(name)
+	if len(kinds) == 0 {
+		return nil
+	}
+
+	for _, kind := range kinds {
+		if slices.Contains(rule.Kinds, kind) {
+			return nil
+		}
+	}
+
+	return rule.ValidateKind(kinds[0])
+}

@@ -1,0 +1,260 @@
+package dsl_test
+
+import (
+	"fmt"
+	"strings"
+	"testing"
+
+	"support_bot/internal/connection"
+	"support_bot/internal/dsl"
+
+	"github.com/stretchr/testify/require"
+)
+
+const (
+	reportStart = `{"schema_version":2,"name":"orders","title":"Orders","evaluation":"true","nodes":[`
+	sourceNode  = `{
+	"id": "orders",
+	"component": "src.postgres",
+	"connection": "orders_db",
+	"properties": {"query":"select 1"}
+}`
+)
+
+func sinkNode(input, table string) string {
+	return fmt.Sprintf(`{
+		"id": "report", "component": "snk.report", "inputs": [%q],
+		"properties": {"title": "Orders", "formats": ["html"], "layout": {
+			"page": {"orientation":"portrait"},
+			"rows":[{"blocks":[{"id":"orders","type":"table","w":12,"table":%q}]}]
+		}}
+	}`, input, table)
+}
+
+func reportDocument(nodes ...string) []byte {
+	return []byte(
+		reportStart +
+			strings.Join(
+				nodes,
+				",",
+			) + `]}`,
+	)
+}
+
+func fieldKeys(fields []dsl.FieldError) []string {
+	keys := make([]string, 0, len(fields))
+	for _, field := range fields {
+		keys = append(keys, field.Path+" "+field.Code)
+	}
+
+	return keys
+}
+
+func TestValidateGraph(t *testing.T) {
+	t.Parallel()
+
+	const (
+		sqlA = `{"id":"a","component":"xf.sql","inputs":["b"],"properties":{"sql":"select 1"}}`
+		sqlB = `{"id":"b","component":"xf.sql","inputs":["a"],"properties":{"sql":"select 1"}}`
+	)
+
+	withInput := strings.Replace(
+		sourceNode,
+		`"properties":`,
+		`"inputs":["a"],"properties":`,
+		1,
+	)
+	withReservedOutput := strings.Replace(
+		sourceNode,
+		`"properties":`,
+		`"output":"_params","properties":`,
+		1,
+	)
+	sameOutput := strings.Replace(
+		sourceNode,
+		`"id": "orders"`,
+		`"id":"second","output":"orders"`,
+		1,
+	)
+	conflict := `{"id":"a","component":"xf.sql","inputs":["orders","second"],"properties":{"sql":"select 1"}}`
+	sinkAsInput := `{"id":"a","component":"xf.sql","inputs":["report"],"properties":{"sql":"select 1"}}`
+	extraProperty := `{"id":"a","component":"xf.sql","inputs":["orders"],"properties":{"sql":"select 1","query":"x"}}`
+
+	for _, tc := range []struct {
+		name  string
+		nodes []string
+		want  []string
+	}{
+		{
+			"cycle",
+			[]string{sinkNode("a", "a"), sqlA, sqlB},
+			[]string{"/nodes/1/inputs cycle"},
+		},
+		{
+			"source input",
+			[]string{withInput, sinkNode("orders", "orders")},
+			[]string{"/nodes/0/inputs input_count"},
+		},
+		{
+			"missing source",
+			[]string{sinkNode("unknown", "unknown")},
+			[]string{"/nodes/0/inputs/0 unknown_input"},
+		},
+		{
+			"sink as input",
+			[]string{sourceNode, sinkNode("orders", "orders"), sinkAsInput},
+			[]string{"/nodes/2/inputs/0 sink_as_input"},
+		},
+		{
+			"unknown component",
+			[]string{strings.Replace(sourceNode, "src.postgres", "src.oracle", 1), sinkNode("orders", "orders")},
+			[]string{"/nodes/0/component unknown_component"},
+		},
+		{
+			"unknown property",
+			[]string{sourceNode, extraProperty, sinkNode("a", "a")},
+			[]string{"/nodes/1/properties/query unknown_field"},
+		},
+		{
+			"output name conflict",
+			[]string{sourceNode, sameOutput, conflict, sinkNode("a", "a")},
+			[]string{"/nodes/0/output table_name_conflict", "/nodes/1/output table_name_conflict"},
+		},
+		{
+			"reserved output",
+			[]string{withReservedOutput, sinkNode("orders", "_params")},
+			[]string{"/nodes/0/output reserved_table_name"},
+		},
+		{
+			"missing report",
+			[]string{sourceNode},
+			[]string{"/nodes missing_report_output"},
+		},
+		{
+			"layout table is not an input",
+			[]string{sourceNode, sinkNode("orders", "unknown")},
+			[]string{"/nodes/1/properties/layout/rows/0/blocks/0/table unknown_table"},
+		},
+		{
+			"duplicate id",
+			[]string{sourceNode, sourceNode, sinkNode("orders", "orders")},
+			[]string{"/nodes/1/id duplicate_node_id"},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			got := dsl.Validate(
+				reportDocument(tc.nodes...),
+				dsl.ValidationContext{},
+			)
+			require.False(t, got.Valid)
+			require.False(t, got.Truncated)
+			require.Equal(t, tc.want, fieldKeys(got.Fields))
+		})
+	}
+}
+
+func TestValidateConnections(t *testing.T) {
+	t.Parallel()
+
+	ctx := dsl.ValidationContext{
+		ConnectionKinds: func(name string) []connection.Kind {
+			switch name {
+			case "orders_db":
+				return []connection.Kind{connection.Zabbix}
+			case "default":
+				return []connection.Kind{connection.AppMetrica, connection.Jira}
+			default:
+				return nil
+			}
+		},
+	}
+
+	got := dsl.Validate(
+		reportDocument(sourceNode, sinkNode("orders", "orders")),
+		ctx,
+	)
+	require.Equal(
+		t,
+		[]string{"/nodes/0/connection connection_kind_mismatch"},
+		fieldKeys(got.Fields),
+	)
+
+	const jira = `{"id":"orders","component":"src.jira","properties":{"card_uuid":"project=ORDERS"}}`
+
+	got = dsl.Validate(reportDocument(jira, sinkNode("orders", "orders")), ctx)
+	require.Equal(
+		t,
+		dsl.ValidationResult{Valid: true, Fields: []dsl.FieldError{}},
+		got,
+	)
+}
+
+func TestValidateHTTPConnectionChoice(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		fields string
+		valid  bool
+	}{
+		{`"properties": {"card_uuid":"https://example.test/data"}`, true},
+		{`"connection":"data", "properties":{}`, true},
+		{`"properties":{}`, false},
+		{`"connection":"data", "properties":{"card_uuid":"https://example.test/data"}`, false},
+	} {
+		http := `{"id":"orders","component":"src.http",` + tc.fields + `}`
+		got := dsl.Validate(
+			reportDocument(http, sinkNode("orders", "orders")),
+			dsl.ValidationContext{},
+		)
+		require.Equal(t, tc.valid, got.Valid, tc.fields)
+
+		if !tc.valid {
+			require.Equal(
+				t,
+				[]string{"/nodes/0/connection connection_choice"},
+				fieldKeys(got.Fields),
+			)
+		}
+	}
+}
+
+func TestValidateUsesDeclaredLuaTables(t *testing.T) {
+	t.Parallel()
+
+	const lua = `{
+		"id":"a","component":"xf.lua","inputs":["orders"],
+		"properties":{"script":"return {}", "outputs":[{"name":"Продажи за день"}]}
+	}`
+
+	raw := reportDocument(sourceNode, lua, sinkNode("a", "Продажи за день"))
+	got := dsl.Validate(raw, dsl.ValidationContext{})
+	require.Equal(
+		t,
+		dsl.ValidationResult{Valid: true, Fields: []dsl.FieldError{}},
+		got,
+	)
+}
+
+func TestValidateSortsAndLimitsErrors(t *testing.T) {
+	t.Parallel()
+
+	nodes := append(
+		make([]string, 0, 103),
+		sourceNode,
+		sinkNode("orders", "orders"),
+	)
+	for i := range 101 {
+		nodes = append(nodes, fmt.Sprintf(`{
+			"id":"a%d", "component":"xf.sql", "inputs":["missing"],
+			"properties":{"sql":"select 1"}
+		}`, i))
+	}
+
+	got := dsl.Validate(reportDocument(nodes...), dsl.ValidationContext{})
+	require.False(t, got.Valid)
+	require.True(t, got.Truncated)
+	require.Len(t, got.Fields, 100)
+	require.IsIncreasing(t, fieldKeys(got.Fields))
+}

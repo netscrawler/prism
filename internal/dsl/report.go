@@ -1,0 +1,134 @@
+// Package dsl описывает граф и настройки отчёта второй версии.
+package dsl
+
+import (
+	"cmp"
+	"encoding/json/jsontext"
+	"encoding/json/v2"
+	"errors"
+
+	"support_bot/internal/export/layout"
+)
+
+const (
+	// Version — версия DSL, которую принимает Parse.
+	Version = 2
+
+	maxXUIBytes       = 256 << 10
+	maxFieldErrors    = 100
+	defaultPeriod     = "today"
+	reservedTableName = "_params"
+)
+
+// Report задаёт граф отчёта и ссылки на общие сущности по имени.
+type Report struct {
+	SchemaVersion int            `json:"schema_version"`
+	Name          string         `json:"name"`
+	Title         string         `json:"title"`
+	Active        bool           `json:"active"`
+	Evaluation    string         `json:"evaluation"`
+	Dedup         bool           `json:"dedup"`
+	UsesPeriod    bool           `json:"uses_period"`
+	DefaultPeriod string         `json:"default_period"`
+	Nodes         []Node         `json:"nodes"`
+	Recipients    []string       `json:"recipients,omitempty"`
+	Crons         []string       `json:"crons,omitempty"`
+	XUI           jsontext.Value `json:"x-ui,omitempty"`
+}
+
+// Node описывает одну операцию графа.
+type Node struct {
+	ID         string         `json:"id"`
+	Component  string         `json:"component"`
+	Inputs     []string       `json:"inputs,omitempty"`
+	Output     string         `json:"output,omitempty"`
+	Connection string         `json:"connection,omitempty"`
+	Properties jsontext.Value `json:"properties"`
+}
+
+// EffectiveOutput возвращает заданное имя таблицы либо ID узла.
+func (n Node) EffectiveOutput() string {
+	return cmp.Or(n.Output, n.ID)
+}
+
+// FieldError указывает на ошибку DSL по пути JSON Pointer.
+type FieldError = layout.FieldError
+
+var errJSONType = errors.New("invalid JSON type")
+
+var strictTypes = json.WithUnmarshalers(json.UnmarshalFromFunc(checkType))
+
+func checkType(dec *jsontext.Decoder, target any) error {
+	// Содержимое сырых объектов декодер проверяет только на корректность JSON.
+	_, raw := target.(*jsontext.Value)
+	kind := dec.PeekKind()
+
+	if kind == 'n' || (raw && kind != '{') {
+		return errJSONType
+	}
+
+	return errors.ErrUnsupported
+}
+
+// Parse читает структуру DSL v2, сохраняет сырые JSON-объекты и применяет значения по умолчанию.
+func Parse(raw []byte) (Report, error) {
+	report := Report{UsesPeriod: true, DefaultPeriod: defaultPeriod}
+	if err := json.Unmarshal(
+		raw,
+		&report,
+		json.RejectUnknownMembers(true),
+		strictTypes,
+	); err != nil {
+		return Report{}, decodeError(err)
+	}
+
+	if report.SchemaVersion != Version {
+		return Report{}, FieldError{
+			Path:    "/schema_version",
+			Code:    "invalid_schema_version",
+			Message: "Требуется версия DSL 2.",
+		}
+	}
+
+	if len(report.XUI) > maxXUIBytes {
+		return Report{}, FieldError{
+			Path:    "/x-ui",
+			Code:    "x_ui_too_large",
+			Message: "Размер x-ui превышает 256 КиБ.",
+		}
+	}
+
+	return report, nil
+}
+
+func decodeError(err error) FieldError {
+	if syntax, ok := errors.AsType[*jsontext.SyntacticError](err); ok {
+		issue := FieldError{
+			Path:    string(syntax.JSONPointer),
+			Code:    "invalid_json",
+			Message: "Некорректный JSON.",
+		}
+		if errors.Is(syntax.Err, jsontext.ErrDuplicateName) {
+			issue.Code = "duplicate_field"
+			issue.Message = "Поле встречается несколько раз."
+		}
+
+		return issue
+	}
+
+	if semantic, ok := errors.AsType[*json.SemanticError](err); ok {
+		issue := FieldError{
+			Path:    string(semantic.JSONPointer),
+			Code:    "invalid_type",
+			Message: "Недопустимый тип значения.",
+		}
+		if errors.Is(semantic.Err, json.ErrUnknownName) {
+			issue.Code = "unknown_field"
+			issue.Message = "Неизвестное поле."
+		}
+
+		return issue
+	}
+
+	return FieldError{Code: "invalid_json", Message: "Некорректный JSON."}
+}

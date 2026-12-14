@@ -1,0 +1,248 @@
+package dsl
+
+import (
+	"bytes"
+	"cmp"
+	"encoding/json/jsontext"
+	"errors"
+	"slices"
+	"strconv"
+
+	"support_bot/internal/component"
+	"support_bot/internal/connection"
+
+	"github.com/santhosh-tekuri/jsonschema/v6"
+	"github.com/santhosh-tekuri/jsonschema/v6/kind"
+)
+
+// ValidationContext описывает доступные справочники для проверки DSL.
+type ValidationContext struct {
+	// ConnectionKinds возвращает виды подключений с заданным именем, если они известны.
+	ConnectionKinds func(name string) []connection.Kind
+}
+
+// ValidationResult содержит результат и первые 100 отсортированных ошибок.
+type ValidationResult struct {
+	Valid     bool         `json:"valid"`
+	Fields    []FieldError `json:"fields"`
+	Truncated bool         `json:"truncated,omitempty"`
+}
+
+// Validate проверяет структуру DSL, связи узлов и свойства компонентов.
+func Validate(raw []byte, ctx ValidationContext) ValidationResult {
+	report, err := Parse(raw)
+	if err != nil {
+		issue, _ := errors.AsType[FieldError](err)
+
+		return validationResult([]FieldError{issue})
+	}
+
+	instance, err := jsonschema.UnmarshalJSON(bytes.NewReader(raw))
+	if err != nil {
+		return validationResult([]FieldError{decodeError(err)})
+	}
+
+	_, compiled := reportSchema()
+	if err := compiled.Validate(instance); err != nil {
+		if cause, ok := errors.AsType[*jsonschema.ValidationError](err); ok {
+			issues := schemaIssues(nil, report.Nodes, cause)
+			if len(issues) > 0 {
+				return validationResult(issues)
+			}
+		}
+
+		return validationResult(
+			[]FieldError{
+				{
+					Code:    "invalid_schema",
+					Message: "Описание не соответствует схеме.",
+				},
+			},
+		)
+	}
+
+	return validationResult(validateGraph(report.Nodes, ctx))
+}
+
+func validationResult(issues []FieldError) ValidationResult {
+	if len(issues) == 0 {
+		return ValidationResult{Valid: true, Fields: []FieldError{}}
+	}
+
+	slices.SortFunc(issues, func(a, b FieldError) int {
+		return cmp.Or(
+			cmp.Compare(a.Path, b.Path),
+			cmp.Compare(a.Code, b.Code),
+			cmp.Compare(a.Message, b.Message),
+		)
+	})
+
+	issues = slices.Compact(issues)
+
+	truncated := len(issues) > maxFieldErrors
+
+	return ValidationResult{
+		Fields:    issues[:min(len(issues), maxFieldErrors)],
+		Truncated: truncated,
+	}
+}
+
+func schemaIssues(
+	issues []FieldError,
+	nodes []Node,
+	cause *jsonschema.ValidationError,
+) []FieldError {
+	var path jsontext.Pointer
+
+	for _, token := range cause.InstanceLocation {
+		path = path.AppendToken(token)
+	}
+
+	switch reason := cause.ErrorKind.(type) {
+	case *kind.OneOf:
+		if cause.SchemaURL == nodeSchemaURL {
+			return nodeSchemaIssues(issues, nodes, cause, path)
+		}
+
+		if len(cause.InstanceLocation) == 2 &&
+			cause.InstanceLocation[0] == nodesKey {
+			return addIssue(
+				issues,
+				path.AppendToken(connectionKey),
+				"connection_choice",
+				"Укажите подключение или прямой URL.",
+			)
+		}
+
+		if len(cause.Causes) == 0 {
+			return addIssue(
+				issues,
+				path,
+				"invalid_schema",
+				"Нужно выбрать один вариант структуры.",
+			)
+		}
+
+	case *kind.Contains:
+		return addIssue(
+			issues,
+			path,
+			"missing_report_output",
+			"Добавьте хотя бы один узел snk.report.",
+		)
+
+	case *kind.Required:
+		for _, field := range reason.Missing {
+			issues = addIssue(
+				issues,
+				path.AppendToken(field),
+				"required_field",
+				"Обязательное поле отсутствует.",
+			)
+		}
+
+		return issues
+
+	case *kind.AdditionalProperties:
+		for _, field := range reason.Properties {
+			issues = addIssue(
+				issues,
+				path.AppendToken(field),
+				"unknown_field",
+				"Неизвестное поле.",
+			)
+		}
+
+		return issues
+
+	case *kind.UniqueItems:
+		return addIssue(
+			issues, path.AppendToken(strconv.Itoa(reason.Duplicates[1])),
+			"duplicate_reference", "Значение встречается несколько раз.",
+		)
+
+	case *kind.MinItems, *kind.MaxItems:
+		if path.LastToken() == inputsKey {
+			return addIssue(
+				issues,
+				path,
+				"input_count",
+				"Число входов не соответствует правилам компонента.",
+			)
+		}
+
+	case *kind.FalseSchema:
+		// Ветки layout для других типов блоков дают ложную схему.
+		return issues
+	}
+
+	if len(cause.Causes) == 0 {
+		return addIssue(
+			issues,
+			path,
+			"invalid_schema",
+			"Значение не соответствует схеме.",
+		)
+	}
+
+	for _, child := range cause.Causes {
+		issues = schemaIssues(issues, nodes, child)
+	}
+
+	return issues
+}
+
+func nodeSchemaIssues(
+	issues []FieldError,
+	nodes []Node,
+	cause *jsonschema.ValidationError,
+	path jsontext.Pointer,
+) []FieldError {
+	index, err := strconv.Atoi(path.LastToken())
+	if err != nil || index < 0 || index >= len(nodes) {
+		return addIssue(
+			issues,
+			path,
+			"invalid_schema",
+			"Некорректное описание узла.",
+		)
+	}
+
+	name := nodes[index].Component
+	componentPath := path.AppendToken(componentKey)
+
+	if name == "" {
+		return addIssue(
+			issues,
+			componentPath,
+			"required_field",
+			"Укажите компонент узла.",
+		)
+	}
+
+	branch := slices.IndexFunc(
+		reportComponents,
+		func(def component.Def) bool { return def.Name == name },
+	)
+	if branch < 0 {
+		return addIssue(
+			issues,
+			componentPath,
+			"unknown_component",
+			"Неизвестный компонент.",
+		)
+	}
+
+	return schemaIssues(issues, nodes, cause.Causes[branch])
+}
+
+func addIssue(
+	issues []FieldError,
+	path jsontext.Pointer,
+	code, message string,
+) []FieldError {
+	return append(
+		issues,
+		FieldError{Path: string(path), Code: code, Message: message},
+	)
+}

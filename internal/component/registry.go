@@ -1,0 +1,216 @@
+// Package component описывает встроенные узлы графа отчёта.
+package component
+
+import (
+	"cmp"
+	"maps"
+	"slices"
+
+	"support_bot/internal/connection"
+	"support_bot/internal/export/layout"
+)
+
+// Kind определяет роль узла в графе.
+type Kind string
+
+const (
+	// Source получает исходную таблицу.
+	Source Kind = "source"
+	// Transform преобразует таблицы входов.
+	Transform Kind = "transform"
+	// Check проверяет таблицы входов.
+	Check Kind = "check"
+	// Sink формирует результат отчёта.
+	Sink Kind = "sink"
+)
+
+// InputRule задаёт допустимое число входов. Max равный -1 означает отсутствие верхней границы.
+type InputRule struct {
+	Min     int
+	Max     int
+	Ordered bool
+}
+
+// ConnectionRule описывает допустимые виды и значение подключения по умолчанию.
+type ConnectionRule struct {
+	Required bool
+	Optional bool
+	Kinds    []connection.Kind
+	Default  string
+	// InlineProperty задаёт свойство, которое можно указать вместо имени подключения.
+	InlineProperty string
+}
+
+// Resolve возвращает явное имя подключения либо имя по умолчанию.
+func (rule ConnectionRule) Resolve(name string) string {
+	return cmp.Or(name, rule.Default)
+}
+
+// ValidateKind сверяет вид найденного подключения с видами компонента.
+func (rule ConnectionRule) ValidateKind(
+	kind connection.Kind,
+) *layout.FieldError {
+	if slices.Contains(rule.Kinds, kind) {
+		return nil
+	}
+
+	return &layout.FieldError{
+		Path:    "/connection",
+		Code:    "connection_kind_mismatch",
+		Message: "Вид подключения не подходит компоненту.",
+	}
+}
+
+// Def объединяет описание компонента, схему свойств и правила графа.
+type Def struct {
+	Name        string
+	Kind        Kind
+	Title       string
+	Description string
+	Schema      func() map[string]any
+	Inputs      InputRule
+	Connection  ConnectionRule
+	// Outputs равен -1, если имена и число таблиц задаются узлом.
+	Outputs  int
+	Validate func(properties []byte, inputTables []string) []layout.FieldError
+}
+
+var definitions = map[string]Def{
+	"src.appmetrica": source(
+		"src.appmetrica",
+		"AppMetrica",
+		"Загружает отчёт AppMetrica.",
+		singleton(connection.AppMetrica),
+		cardSchema,
+	),
+	"src.grafana_alerts": source(
+		"src.grafana_alerts",
+		"Оповещения Grafana",
+		"Читает правила и состояние оповещений Grafana.",
+		named(connection.Grafana),
+		grafanaSchema,
+	),
+	"src.http": {
+		Name:        "src.http",
+		Kind:        Source,
+		Title:       "HTTP",
+		Description: "Загружает данные по HTTP.",
+		Schema:      httpSchema,
+		Connection: ConnectionRule{
+			Optional:       true,
+			Kinds:          []connection.Kind{connection.HTTP},
+			InlineProperty: cardUUID,
+		},
+		Outputs:  1,
+		Validate: validateHTTP,
+	},
+	"src.jira": source("src.jira", "Jira", "Находит задачи Jira по JQL.",
+		singleton(connection.Jira), cardSchema),
+	"src.metabase": source(
+		"src.metabase",
+		"Metabase",
+		"Выполняет карточку Metabase.",
+		singleton(connection.Metabase),
+		cardSchema,
+	),
+	"src.postgres": source(
+		"src.postgres",
+		"PostgreSQL",
+		"Выполняет запрос PostgreSQL.",
+		named(connection.Postgres),
+		querySchema,
+	),
+	"src.prometheus": source(
+		"src.prometheus",
+		"Prometheus",
+		"Выполняет запрос PromQL.",
+		named(connection.Prometheus),
+		querySchema,
+	),
+	"src.zabbix": source(
+		"src.zabbix",
+		"Zabbix",
+		"Читает данные через API Zabbix.",
+		named(connection.Zabbix),
+		querySchema,
+	),
+	"xf.sql": {
+		Name:        "xf.sql",
+		Kind:        Transform,
+		Title:       "SQL",
+		Description: "Преобразует входные таблицы запросом DuckDB.",
+		Schema:      sqlSchema,
+		Inputs:      InputRule{Min: 1, Max: -1},
+		Outputs:     1,
+	},
+	"xf.lua": {
+		Name:        "xf.lua",
+		Kind:        Transform,
+		Title:       "Lua",
+		Description: "Преобразует входные таблицы скриптом Lua.",
+		Schema:      luaSchema,
+		Inputs:      InputRule{Min: 1, Max: -1},
+		Outputs:     -1,
+	},
+	"qa.assert": {
+		Name:        "qa.assert",
+		Kind:        Check,
+		Title:       "Проверка SQL",
+		Description: "Проверяет входные таблицы запросом DuckDB.",
+		Schema:      assertSchema,
+		Inputs:      InputRule{Min: 1, Max: -1},
+	},
+	"snk.report": {
+		Name:        "snk.report",
+		Kind:        Sink,
+		Title:       "Отчёт",
+		Description: "Формирует отчёт из входных таблиц.",
+		Schema:      reportSchema,
+		Inputs:      InputRule{Min: 1, Max: -1},
+		Validate:    layout.Validate,
+	},
+}
+
+// Lookup возвращает описание встроенного компонента.
+func Lookup(name string) (Def, bool) {
+	def, ok := definitions[name]
+
+	def.Connection.Kinds = slices.Clone(def.Connection.Kinds)
+
+	return def, ok
+}
+
+// All возвращает описания встроенных компонентов в порядке имён.
+func All() []Def {
+	result := make([]Def, 0, len(definitions))
+	for _, name := range slices.Sorted(maps.Keys(definitions)) {
+		def, _ := Lookup(name)
+
+		result = append(result, def)
+	}
+
+	return result
+}
+
+func source(
+	name, title, description string,
+	conn ConnectionRule,
+	schema func() map[string]any,
+) Def {
+	return Def{
+		Name: name, Kind: Source, Title: title, Description: description,
+		Schema: schema, Connection: conn, Outputs: 1,
+	}
+}
+
+func named(kind connection.Kind) ConnectionRule {
+	return ConnectionRule{Required: true, Kinds: []connection.Kind{kind}}
+}
+
+func singleton(kind connection.Kind) ConnectionRule {
+	return ConnectionRule{
+		Optional: true,
+		Kinds:    []connection.Kind{kind},
+		Default:  connection.DefaultName,
+	}
+}

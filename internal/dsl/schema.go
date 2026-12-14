@@ -1,0 +1,197 @@
+package dsl
+
+import (
+	"bytes"
+	"encoding/json"
+	"fmt"
+	"sync"
+
+	"support_bot/internal/component"
+
+	"github.com/santhosh-tekuri/jsonschema/v6"
+)
+
+type schema = map[string]any
+
+const (
+	schemaID       = "urn:support-bot:report-dsl-v2"
+	nodeSchemaURL  = schemaID + "#/properties/nodes/items"
+	reportOutput   = "snk.report"
+	propertiesKey  = "properties"
+	requiredKey    = "required"
+	nodesKey       = "nodes"
+	typeKey        = "type"
+	constKey       = "const"
+	defaultKey     = "default"
+	patternKey     = "pattern"
+	minLengthKey   = "minLength"
+	booleanType    = "boolean"
+	stringType     = "string"
+	objectType     = "object"
+	connectionKey  = "connection"
+	componentKey   = "component"
+	inputsKey      = "inputs"
+	outputKey      = "output"
+	oneOfKey       = "oneOf"
+	controlChars   = `\x00-\x1f\x7f-\x9f`
+	edgeWhitespace = controlChars + " \u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000"
+)
+
+var (
+	reportComponents = component.All()
+	reportSchema     = sync.OnceValues(compileReportSchema)
+)
+
+// JSONSchema возвращает схему отчёта в формате JSON Schema 2020-12.
+func JSONSchema() []byte {
+	raw, _ := reportSchema()
+
+	return bytes.Clone(raw)
+}
+
+func compileReportSchema() ([]byte, *jsonschema.Schema) {
+	raw, err := json.Marshal(buildReportSchema())
+	if err != nil {
+		panic(fmt.Errorf("encode report schema: %w", err))
+	}
+
+	doc, err := jsonschema.UnmarshalJSON(bytes.NewReader(raw))
+	if err != nil {
+		panic(fmt.Errorf("decode report schema: %w", err))
+	}
+
+	compiler := jsonschema.NewCompiler()
+	if addErr := compiler.AddResource(schemaID, doc); addErr != nil {
+		panic(fmt.Errorf("register report schema: %w", addErr))
+	}
+
+	compiled, err := compiler.Compile(schemaID)
+	if err != nil {
+		panic(fmt.Errorf("compile report schema: %w", err))
+	}
+
+	return raw, compiled
+}
+
+func buildReportSchema() schema {
+	variants := make([]schema, 0, len(reportComponents))
+	for _, def := range reportComponents {
+		variants = append(variants, buildNodeSchema(def))
+	}
+
+	root := objectSchema(schema{
+		"schema_version": schema{typeKey: "integer", constKey: Version},
+		"name": schema{
+			typeKey:    stringType,
+			patternKey: `^[A-Za-z0-9_.-]{1,64}$`,
+		},
+		"title":       schema{typeKey: stringType, minLengthKey: 1},
+		"active":      schema{typeKey: booleanType, defaultKey: false},
+		"evaluation":  schema{typeKey: stringType, minLengthKey: 1},
+		"dedup":       schema{typeKey: booleanType, defaultKey: false},
+		"uses_period": schema{typeKey: booleanType, defaultKey: true},
+		"default_period": schema{
+			typeKey:    stringType,
+			"enum":     []string{defaultPeriod, "yesterday", "week", "month"},
+			defaultKey: defaultPeriod,
+		},
+		nodesKey: schema{
+			typeKey: "array", "items": schema{oneOfKey: variants},
+			"contains": schema{
+				propertiesKey: schema{
+					componentKey: schema{constKey: reportOutput},
+				},
+				requiredKey: []string{componentKey},
+			},
+		},
+		"recipients": referencesSchema(resourceNameSchema()),
+		"crons":      referencesSchema(resourceNameSchema()),
+		"x-ui":       schema{typeKey: objectType},
+	}, "schema_version", "name", "title", "evaluation", nodesKey)
+
+	root["$schema"] = "https://json-schema.org/draft/2020-12/schema"
+	root["$id"] = schemaID
+
+	return root
+}
+
+func buildNodeSchema(def component.Def) schema {
+	id := schema{typeKey: stringType, patternKey: `^[a-z0-9_]{1,64}$`}
+	inputs := referencesSchema(id)
+
+	inputs["minItems"] = def.Inputs.Min
+
+	if def.Inputs.Max >= 0 {
+		inputs["maxItems"] = def.Inputs.Max
+	}
+
+	properties := schema{
+		"id":         id,
+		componentKey: schema{constKey: def.Name},
+		inputsKey:    inputs,
+		outputKey: schema{
+			typeKey:      stringType,
+			minLengthKey: 1,
+			"maxLength":  128,
+			"not":        schema{patternKey: "[" + controlChars + "]"},
+		},
+		propertiesKey: def.Schema(),
+	}
+	required := []string{"id", componentKey, propertiesKey}
+
+	if def.Inputs.Min > 0 {
+		required = append(required, inputsKey)
+	}
+
+	if def.Connection.Required || def.Connection.Optional {
+		conn := resourceNameSchema()
+		if def.Connection.Default != "" {
+			conn[defaultKey] = def.Connection.Default
+		}
+
+		properties[connectionKey] = conn
+	}
+
+	if def.Connection.Required {
+		required = append(required, connectionKey)
+	}
+
+	node := objectSchema(properties, required...)
+	if inline := def.Connection.InlineProperty; inline != "" {
+		node[oneOfKey] = []schema{
+			{requiredKey: []string{connectionKey}},
+			{
+				propertiesKey: schema{
+					propertiesKey: schema{requiredKey: []string{inline}},
+				},
+				requiredKey: []string{propertiesKey},
+			},
+		}
+	}
+
+	return node
+}
+
+func objectSchema(properties schema, required ...string) schema {
+	return schema{
+		typeKey:                objectType,
+		propertiesKey:          properties,
+		requiredKey:            required,
+		"additionalProperties": false,
+	}
+}
+
+func referencesSchema(items schema) schema {
+	return schema{typeKey: "array", "items": items, "uniqueItems": true}
+}
+
+func resourceNameSchema() schema {
+	return schema{
+		typeKey:      stringType,
+		minLengthKey: 1,
+		"maxLength":  128,
+		"not": schema{
+			patternKey: "[" + controlChars + "]|^[" + edgeWhitespace + "]|[" + edgeWhitespace + "]$",
+		},
+	}
+}

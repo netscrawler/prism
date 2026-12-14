@@ -1,0 +1,211 @@
+package component
+
+import (
+	"encoding/json"
+
+	"support_bot/internal/collector/httpcoll"
+	"support_bot/internal/connection"
+	"support_bot/internal/export/layout"
+	"support_bot/internal/export/table"
+)
+
+const (
+	cardUUID     = "card_uuid"
+	query        = "query"
+	params       = "params"
+	sql          = "sql"
+	options      = "options"
+	script       = "script"
+	scriptName   = "script_name"
+	name         = "name"
+	schemaType   = "type"
+	schemaString = "string"
+	schemaObject = "object"
+	requiredKey  = "required"
+	schemaEnum   = "enum"
+)
+
+func object(properties map[string]any, required ...string) map[string]any {
+	schema := map[string]any{
+		schemaType:             schemaObject,
+		"additionalProperties": false,
+		"properties":           properties,
+	}
+	if len(required) > 0 {
+		schema[requiredKey] = required
+	}
+
+	return schema
+}
+
+func nonEmptyString() map[string]any {
+	return map[string]any{schemaType: schemaString, "minLength": 1}
+}
+
+func stringsObject() map[string]any {
+	return map[string]any{
+		schemaType:             schemaObject,
+		"additionalProperties": map[string]any{schemaType: schemaString},
+	}
+}
+
+func cardSchema() map[string]any {
+	return object(
+		map[string]any{cardUUID: nonEmptyString(), params: stringsObject()},
+		cardUUID,
+	)
+}
+
+func querySchema() map[string]any {
+	return object(
+		map[string]any{query: nonEmptyString(), params: stringsObject()},
+		query,
+	)
+}
+
+func grafanaSchema() map[string]any {
+	return object(map[string]any{
+		query: map[string]any{
+			schemaEnum: []string{"active", "rules", "history"},
+		},
+		params: stringsObject(),
+	}, query)
+}
+
+func httpSchema() map[string]any {
+	return object(map[string]any{
+		cardUUID: map[string]any{
+			schemaType: schemaString,
+			"pattern":  `^[Hh][Tt][Tt][Pp][Ss]?://[^/?#@\s]+([/?#]|$)`,
+		},
+		query:    map[string]any{schemaType: schemaString},
+		params:   stringsObject(),
+		options:  httpOptionsSchema(),
+		"secret": nonEmptyString(),
+	})
+}
+
+func httpOptionsSchema() map[string]any {
+	return object(map[string]any{
+		"headers": stringsObject(),
+		"format": map[string]any{
+			schemaEnum: []string{
+				"",
+				"json",
+				"ndjson",
+				"csv",
+				"xml",
+				"xlsx",
+				"yaml",
+				"text",
+			},
+		},
+		"root":      map[string]any{schemaType: schemaString},
+		"delimiter": map[string]any{schemaType: schemaString, "maxLength": 1},
+		"sheet":     map[string]any{schemaType: schemaString},
+		"auth": map[string]any{
+			schemaEnum: []string{"", "bearer", "basic", "header"},
+		},
+		"auth_header": map[string]any{schemaType: schemaString},
+		"timeout":     map[string]any{schemaType: schemaString},
+	})
+}
+
+func validateHTTP(properties []byte, _ []string) []layout.FieldError {
+	var props struct {
+		CardUUID string          `json:"card_uuid"`
+		Options  json.RawMessage `json:"options"`
+	}
+
+	if err := json.Unmarshal(properties, &props); err != nil {
+		return []layout.FieldError{
+			{
+				Code:    "invalid_properties",
+				Message: "Некорректные свойства HTTP-источника.",
+			},
+		}
+	}
+
+	var issues []layout.FieldError
+
+	if props.CardUUID != "" {
+		u, err := connection.ParseHTTPURL(props.CardUUID)
+		if err != nil || u.Hostname() == "" || u.User != nil {
+			issues = append(issues, layout.FieldError{
+				Path:    "/card_uuid",
+				Code:    "invalid_url",
+				Message: "Укажите полный HTTP(S)-URL без учётных данных.",
+			})
+		}
+	}
+
+	if err := httpcoll.ValidateOptions(props.Options); err != nil {
+		issues = append(issues, layout.FieldError{
+			Path:    "/options",
+			Code:    "invalid_options",
+			Message: "Некорректные настройки HTTP-источника.",
+		})
+	}
+
+	return issues
+}
+
+func sqlSchema() map[string]any {
+	return object(map[string]any{sql: nonEmptyString()}, sql)
+}
+
+func luaSchema() map[string]any {
+	column := object(map[string]any{
+		name: nonEmptyString(),
+		schemaType: map[string]any{schemaEnum: []table.Type{
+			table.String,
+			table.Integer,
+			table.Number,
+			table.Boolean,
+			table.Date,
+			table.DateTime,
+			table.Duration,
+		}},
+	}, name, schemaType)
+	output := object(map[string]any{
+		name:      nonEmptyString(),
+		"columns": array(column),
+	}, name)
+
+	schema := object(map[string]any{
+		script:     nonEmptyString(),
+		scriptName: nonEmptyString(),
+		"outputs":  array(output),
+	})
+
+	schema["oneOf"] = []map[string]any{
+		{requiredKey: []string{script}},
+		{requiredKey: []string{scriptName}},
+	}
+
+	return schema
+}
+
+func array(items map[string]any) map[string]any {
+	return map[string]any{schemaType: "array", "items": items}
+}
+
+func assertSchema() map[string]any {
+	return object(map[string]any{
+		sql: nonEmptyString(),
+		"on_fail": map[string]any{
+			schemaEnum: []string{"fail", "warn"},
+			"default":  "fail",
+		},
+	}, sql)
+}
+
+func reportSchema() map[string]any {
+	var schema map[string]any
+
+	if err := json.Unmarshal(layout.JSONSchema(), &schema); err != nil {
+		panic(err)
+	}
+
+	return schema
+}

@@ -1,0 +1,8 @@
+{
+  "name": "legacy_orders",
+  "title": "Заказы",
+  "evaluation": "true",
+  "queries": [],
+  "recipients": [],
+  "exports": []
+}

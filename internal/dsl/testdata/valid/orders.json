@@ -1,0 +1,48 @@
+{
+  "schema_version": 2,
+  "name": "daily_orders",
+  "title": "Заказы за день",
+  "evaluation": "true",
+  "active": true,
+  "dedup": true,
+  "nodes": [
+    {
+      "id": "orders",
+      "component": "src.postgres",
+      "connection": "Продажи",
+      "output": "Заказы за день",
+      "properties": {
+        "query": "SELECT order_id, amount FROM orders"
+      }
+    },
+    {
+      "id": "report",
+      "component": "snk.report",
+      "inputs": ["orders"],
+      "properties": {
+        "title": "Заказы за день",
+        "file_name": "orders",
+        "formats": ["html", "csv"],
+        "layout": {
+          "page": {"orientation": "portrait"},
+          "tabs": [
+            {
+              "id": "orders",
+              "title": "Заказы",
+              "rows": [
+                {
+                  "blocks": [
+                    {"id": "orders_table", "type": "table", "w": 12, "table": "Заказы за день"}
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "recipients": ["Отдел продаж"],
+  "crons": ["Каждое утро"],
+  "x-ui": {"positions": {"orders": [0, 0], "report": [240, 0]}}
+}

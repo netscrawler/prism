@@ -1,0 +1,33 @@
+{
+  "schema_version": 2,
+  "name": "daily_orders",
+  "title": "Заказы за день",
+  "evaluation": "true",
+  "nodes": [
+    {
+      "id": "orders",
+      "component": "src.postgres",
+      "connection": "sales",
+      "properties": {"query": "SELECT order_id FROM orders"}
+    },
+    {
+      "id": "filtered",
+      "component": "xf.sql",
+      "inputs": ["orders"],
+      "properties": {"sql": "SELECT * FROM orders", "query": "SELECT * FROM orders"}
+    },
+    {
+      "id": "report",
+      "component": "snk.report",
+      "inputs": ["filtered"],
+      "properties": {
+        "title": "Заказы за день",
+        "formats": ["html"],
+        "layout": {
+          "page": {"orientation": "portrait"},
+          "rows": [{"blocks": [{"id": "orders_table", "type": "table", "w": 12, "table": "filtered"}]}]
+        }
+      }
+    }
+  ]
+}

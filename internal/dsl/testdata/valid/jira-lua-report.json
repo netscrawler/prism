@@ -1,0 +1,44 @@
+{
+  "schema_version": 2,
+  "name": "open_support_issues",
+  "title": "Открытые обращения",
+  "uses_period": false,
+  "evaluation": "true",
+  "nodes": [
+    {
+      "id": "issues",
+      "component": "src.jira",
+      "properties": {"card_uuid": "project = SUPPORT AND statusCategory != Done"}
+    },
+    {
+      "id": "prepare",
+      "component": "xf.lua",
+      "inputs": ["issues"],
+      "properties": {
+        "script_name": "prepare_open_issues",
+        "outputs": [
+          {"name": "open_issues", "columns": [{"name": "key", "type": "string"}]}
+        ]
+      }
+    },
+    {
+      "id": "report",
+      "component": "snk.report",
+      "inputs": ["prepare"],
+      "properties": {
+        "title": "Открытые обращения",
+        "formats": ["html"],
+        "layout": {
+          "page": {"orientation": "portrait"},
+          "rows": [
+            {
+              "blocks": [
+                {"id": "issues_table", "type": "table", "w": 12, "table": "open_issues"}
+              ]
+            }
+          ]
+        }
+      }
+    }
+  ]
+}

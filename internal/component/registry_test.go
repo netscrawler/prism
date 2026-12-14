@@ -1,0 +1,148 @@
+package component_test
+
+import (
+	"bytes"
+	"encoding/json"
+	"testing"
+
+	"support_bot/internal/component"
+	"support_bot/internal/connection"
+
+	"github.com/santhosh-tekuri/jsonschema/v6"
+	"github.com/stretchr/testify/require"
+)
+
+func TestRegistry(t *testing.T) {
+	t.Parallel()
+
+	definitions := component.All()
+	require.Len(t, definitions, 12)
+
+	seen := make(map[string]bool)
+	for _, def := range definitions {
+		require.Regexp(t, `^[a-z0-9_]+\.[a-z0-9_.]+$`, def.Name)
+		require.LessOrEqual(t, len(def.Name), 64)
+		require.NotContains(t, seen, def.Name)
+		require.NotEmpty(t, def.Title)
+		require.NotEmpty(t, def.Description)
+
+		seen[def.Name] = true
+
+		compileSchema(t, def)
+	}
+
+	grafana, ok := component.Lookup("src.grafana_alerts")
+	require.True(t, ok)
+	require.Equal(
+		t,
+		[]connection.Kind{connection.Grafana},
+		grafana.Connection.Kinds,
+	)
+
+	grafana.Connection.Kinds[0] = connection.Jira
+
+	grafana, _ = component.Lookup("src.grafana_alerts")
+	require.Equal(
+		t,
+		[]connection.Kind{connection.Grafana},
+		grafana.Connection.Kinds,
+	)
+}
+
+func TestConnectionRule(t *testing.T) {
+	t.Parallel()
+
+	postgres, ok := component.Lookup("src.postgres")
+	require.True(t, ok)
+	require.True(t, postgres.Connection.Required)
+	require.Nil(t, postgres.Connection.ValidateKind(connection.Postgres))
+
+	issue := postgres.Connection.ValidateKind(connection.Zabbix)
+	require.NotNil(t, issue)
+	require.Equal(t, "/connection", issue.Path)
+	require.Equal(t, "connection_kind_mismatch", issue.Code)
+
+	jira, ok := component.Lookup("src.jira")
+	require.True(t, ok)
+	require.Equal(t, connection.DefaultName, jira.Connection.Resolve(""))
+	require.Equal(t, "custom", jira.Connection.Resolve("custom"))
+}
+
+func TestLuaScriptChoice(t *testing.T) {
+	t.Parallel()
+
+	lua, ok := component.Lookup("xf.lua")
+	require.True(t, ok)
+
+	schema := compileSchema(t, lua)
+
+	require.Error(t, schema.Validate(map[string]any{}))
+	require.Error(
+		t,
+		schema.Validate(
+			map[string]any{"script": "return {}", "script_name": "common"},
+		),
+	)
+	require.NoError(t, schema.Validate(map[string]any{"script": "return {}"}))
+	require.NoError(t, schema.Validate(map[string]any{"script_name": "common"}))
+}
+
+func TestHTTPProperties(t *testing.T) {
+	t.Parallel()
+
+	def, ok := component.Lookup("src.http")
+	require.True(t, ok)
+	require.Equal(t, "card_uuid", def.Connection.InlineProperty)
+	require.Empty(
+		t,
+		def.Validate(
+			[]byte(
+				`{"card_uuid":"https://example.test/data","options":{"timeout":"2s"}}`,
+			),
+			nil,
+		),
+	)
+
+	issues := def.Validate(
+		[]byte(`{"card_uuid":"wrong","options":{"timeout":"never"}}`),
+		nil,
+	)
+	require.Len(t, issues, 2)
+	require.Equal(t, "/card_uuid", issues[0].Path)
+	require.Equal(t, "/options", issues[1].Path)
+
+	const withUserInfo = "https://user:token@example.test/data"
+
+	issues = def.Validate([]byte(`{"card_uuid":"`+withUserInfo+`"}`), nil)
+	require.Len(t, issues, 1)
+	require.Equal(t, "/card_uuid", issues[0].Path)
+	require.NotContains(t, issues[0].Message, withUserInfo)
+	require.Error(
+		t,
+		compileSchema(
+			t,
+			def,
+		).Validate(map[string]any{"card_uuid": withUserInfo}),
+	)
+}
+
+func compileSchema(t *testing.T, def component.Def) *jsonschema.Schema {
+	t.Helper()
+
+	raw, err := json.Marshal(def.Schema())
+	require.NoError(t, err)
+
+	doc, err := jsonschema.UnmarshalJSON(bytes.NewReader(raw))
+	require.NoError(t, err)
+
+	compiler := jsonschema.NewCompiler()
+
+	const schemaURL = "https://example.test/component.json"
+
+	require.NoError(t, compiler.AddResource(schemaURL, doc))
+
+	schema, err := compiler.Compile(schemaURL)
+	require.NoError(t, err, def.Name)
+
+	return schema
+}
