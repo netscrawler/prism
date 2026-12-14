@@ -87,9 +87,6 @@ func TestRunSQLBranchesAndDeferredNodes(t *testing.T) {
 			calls.Add(1)
 
 			switch req.Query {
-			case "check":
-				// У источника без SQL нет колонок для регистрации в DuckDB.
-				return &table.Table{}, nil
 			case "right":
 				return numbered(20), nil
 			default:
@@ -144,10 +141,20 @@ func TestRunSQLBranchesAndDeferredNodes(t *testing.T) {
 				ID:        "check",
 				Component: "qa.assert",
 				Inputs:    []string{"check_source"},
+				Properties: []byte(
+					`{"sql":"SELECT value > 0 AS ok FROM check_source"}`,
+				),
 			},
-			{ID: "lua", Component: "xf.lua", Inputs: []string{"right"}},
-			sqlNode("blocked", "", "SELECT * FROM lua", "lua"),
-			sink("chain", "sql_right", "blocked"),
+			{
+				ID:        "lua",
+				Component: "xf.lua",
+				Inputs:    []string{"right"},
+				Properties: []byte(
+					`{"script":"return {lua = inputs.__report_node_0}"}`,
+				),
+			},
+			sqlNode("after_lua", "", "SELECT * FROM lua", "lua"),
+			sink("chain", "sql_right", "after_lua"),
 			{
 				ID:        "sink_ready",
 				Component: "snk.report",
@@ -158,11 +165,11 @@ func TestRunSQLBranchesAndDeferredNodes(t *testing.T) {
 	require.NoError(t, err)
 	require.EqualValues(t, 3, calls.Load())
 	require.Equal(t, pipeline.Pruned, result.Nodes["prune"].Status)
-	require.Equal(t, pipeline.Deferred, result.Nodes["check"].Status)
+	require.Equal(t, pipeline.Succeeded, result.Nodes["check"].Status)
 	require.Contains(t, result.Nodes["check"].Inputs, "check_source")
-	require.Equal(t, pipeline.Deferred, result.Nodes["lua"].Status)
-	require.Equal(t, pipeline.Blocked, result.Nodes["blocked"].Status)
-	require.Equal(t, pipeline.Blocked, result.Nodes["sink"].Status)
+	require.Equal(t, pipeline.Succeeded, result.Nodes["lua"].Status)
+	require.Equal(t, pipeline.Succeeded, result.Nodes["after_lua"].Status)
+	require.Equal(t, pipeline.Deferred, result.Nodes["sink"].Status)
 	require.Equal(t, pipeline.Deferred, result.Nodes["sink_ready"].Status)
 	require.Equal(
 		t,

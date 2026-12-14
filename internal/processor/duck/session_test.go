@@ -145,12 +145,13 @@ func TestSessionAppliesSettings(t *testing.T) {
 		ctx,
 		"settings",
 		`SELECT current_setting('threads') AS threads,
-		current_setting('memory_limit') AS memory, current_setting('temp_directory') AS directory`,
+		current_setting('memory_limit') AS memory, current_setting('temp_directory') AS directory,
+        current_setting('enable_external_access') AS external_access`,
 	)
 	require.NoError(t, err)
 	require.Equal(
 		t,
-		[][]any{{int64(2), "256.0 MiB", filepath.Join(workdir, "duck")}},
+		[][]any{{int64(2), "256.0 MiB", filepath.Join(workdir, "duck"), false}},
 		got.Rows,
 	)
 

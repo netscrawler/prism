@@ -12,7 +12,6 @@ import (
 	"support_bot/internal/component"
 	"support_bot/internal/connection"
 	"support_bot/internal/dsl"
-	"support_bot/internal/export/table"
 	"support_bot/internal/pkg/secret"
 )
 
@@ -20,20 +19,24 @@ func sourceExecutor(
 	fetcher collector.SourceFetcher,
 	rule component.ConnectionRule,
 ) executor {
-	return func(ctx context.Context, r *execution, i int, _ map[string]inputTable) (*table.Table, error) {
+	return func(ctx context.Context, r *execution, i int, _ map[string]inputTable) (nodeOutput, error) {
 		node := r.nodes[i].node
 		if fetcher == nil {
-			return nil, sourceError(node.ID, "Коллектор не настроен.", nil)
+			return nodeOutput{}, sourceError(
+				node.ID,
+				"Коллектор не настроен.",
+				nil,
+			)
 		}
 
 		req, err := sourceRequest(ctx, r, node, rule)
 		if err != nil {
-			return nil, err
+			return nodeOutput{}, err
 		}
 
 		output, err := fetcher.FetchSource(ctx, req)
 		if errors.Is(err, collector.ErrSourceSecretUnavailable) {
-			return nil, sourceError(
+			return nodeOutput{}, sourceError(
 				node.ID,
 				unavailable("Недоступен секрет источника", req.Secret),
 				err,
@@ -41,14 +44,14 @@ func sourceExecutor(
 		}
 
 		if err != nil || output == nil {
-			return nil, sourceError(
+			return nodeOutput{}, sourceError(
 				node.ID,
 				"Не удалось получить данные источника.",
 				err,
 			)
 		}
 
-		return output, nil
+		return singleOutput(node.EffectiveOutput(), output), nil
 	}
 }
 

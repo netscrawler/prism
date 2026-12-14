@@ -129,6 +129,14 @@ func (s *Session) configure(
 		}
 	}
 
+	// SQL узлов работает с таблицами запуска внутри DuckDB.
+	if _, err := s.conn.ExecContext(
+		ctx,
+		"SET enable_external_access = false",
+	); err != nil {
+		return fmt.Errorf("duckdb: disable external access: %w", err)
+	}
+
 	return nil
 }
 

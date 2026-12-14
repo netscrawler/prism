@@ -250,11 +250,8 @@ func (r *Runtime) setupSafePackage() {
 		safePackage.RawSetString("preload", preload)
 	}
 
-	// копируем loaded (для отслеживания загруженных модулей)
-	loaded := packageTable.RawGetString("loaded")
-	if loaded.Type() != lua.LTNil {
-		safePackage.RawSetString("loaded", loaded)
-	}
+	// Исходный loaded хранит ссылки на модули, удалённые из глобального окружения.
+	safePackage.RawSetString("loaded", r.vm.NewTable())
 
 	r.vm.SetGlobal("package", safePackage)
 }

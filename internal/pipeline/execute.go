@@ -10,7 +10,6 @@ import (
 	"strconv"
 	"strings"
 
-	"support_bot/internal/component"
 	"support_bot/internal/export/table"
 )
 
@@ -39,14 +38,6 @@ func (r *execution) process(ctx context.Context) error {
 			r.nodes[i].result.Status = Failed
 
 			return err
-		}
-
-		// Lua, проверки и выходы будут исполнены в S2.4/S2.5.
-		// Без результата Lua потомки не готовы, но независимые ветки выполняются.
-		if inputs == nil {
-			r.nodes[i].result.Status = Blocked
-
-			continue
 		}
 
 		if err := r.execute(ctx, i, inputs); err != nil {
@@ -87,14 +78,6 @@ func lowerASCII(r rune) rune {
 
 func (r *execution) inputs(i int) (map[string]inputTable, error) {
 	node := r.nodes[i]
-	for _, input := range node.inputs {
-		status := r.nodes[input].result.Status
-		if status == Blocked ||
-			status == Deferred && r.nodes[input].kind == component.Transform {
-			return nil, nil //nolint:nilnil // Отложенному преобразованию ещё не присвоены таблицы.
-		}
-	}
-
 	inputs := make(map[string]inputTable)
 	producers := make(map[string]int)
 
@@ -102,9 +85,12 @@ func (r *execution) inputs(i int) (map[string]inputTable, error) {
 
 	for _, input := range node.inputs {
 		producer := r.nodes[input]
-		for name, data := range producer.result.Tables {
+		for _, name := range slices.Sorted(maps.Keys(producer.result.Tables)) {
+			data := producer.result.Tables[name]
 			key := name
-			if node.node.Component == "xf.sql" {
+
+			if node.node.Component == componentSQL ||
+				node.node.Component == componentAssert {
 				key = strings.Map(lowerASCII, name)
 			}
 
@@ -146,18 +132,54 @@ func (r *execution) execute(
 	}
 
 	output, err := exec(ctx, r, i, inputs)
+	if err == nil {
+		err = ctx.Err()
+	}
+
 	if err != nil {
 		node.result.Status = Failed
 
-		return err
+		return nodeExecutionError(ctx, node.node.ID, err)
 	}
 
-	node.result.Tables = map[string]*table.Table{
-		node.node.EffectiveOutput(): output,
-	}
+	node.result.Tables = output.tables
 	node.result.Status = Succeeded
 
+	if output.warning != "" {
+		node.result.Status = Warned
+		node.result.Warning = output.warning
+	}
+
 	return nil
+}
+
+func nodeExecutionError(ctx context.Context, nodeID string, err error) error {
+	switch {
+	case errors.Is(err, context.DeadlineExceeded),
+		errors.Is(ctx.Err(), context.DeadlineExceeded):
+		return &NodeError{
+			NodeID:  nodeID,
+			Code:    "timeout",
+			Message: "Истекло время выполнения узла.",
+			cause:   context.DeadlineExceeded,
+		}
+
+	case errors.Is(err, context.Canceled),
+		errors.Is(ctx.Err(), context.Canceled):
+		return &NodeError{
+			NodeID:  nodeID,
+			Code:    "cancelled",
+			Message: "Выполнение узла отменено.",
+			cause:   context.Canceled,
+		}
+
+	default:
+		return err
+	}
+}
+
+func singleOutput(name string, data *table.Table) nodeOutput {
+	return nodeOutput{tables: map[string]*table.Table{name: data}}
 }
 
 func physicalName(index int) string {
@@ -169,7 +191,7 @@ func executeSQL(
 	r *execution,
 	i int,
 	inputs map[string]inputTable,
-) (*table.Table, error) {
+) (nodeOutput, error) {
 	node := r.nodes[i].node
 
 	var props struct {
@@ -177,34 +199,43 @@ func executeSQL(
 	}
 
 	if err := json.Unmarshal(node.Properties, &props); err != nil {
-		return nil, sqlError(node.ID, err)
+		return nodeOutput{}, sqlError(node.ID, err)
 	}
 
+	output, err := r.query(ctx, i, inputs, props.SQL)
+	if err != nil {
+		return nodeOutput{}, sqlError(node.ID, err)
+	}
+
+	return singleOutput(node.EffectiveOutput(), output), nil
+}
+
+func (r *execution) query(
+	ctx context.Context,
+	i int,
+	inputs map[string]inputTable,
+	sql string,
+) (*table.Table, error) {
 	views := make(map[string]string, len(inputs))
 	for _, alias := range slices.Sorted(maps.Keys(inputs)) {
 		input := inputs[alias]
+		node := r.nodes[input.producer]
 		name := physicalName(input.producer)
 
-		views[alias] = name
+		if node.node.Component == componentLua {
+			name += "_" + alias
+		}
 
-		if r.nodes[input.producer].kind == component.Source {
+		if node.node.Component != componentSQL {
 			if err := r.session.Register(ctx, name, input.table); err != nil {
-				return nil, sqlError(node.ID, err)
+				return nil, err
 			}
 		}
+
+		views[alias] = name
 	}
 
-	output, err := r.session.MaterializeWithViews(
-		ctx,
-		physicalName(i),
-		props.SQL,
-		views,
-	)
-	if err != nil {
-		return nil, sqlError(node.ID, err)
-	}
-
-	return output, nil
+	return r.session.MaterializeWithViews(ctx, physicalName(i), sql, views)
 }
 
 func sqlError(nodeID string, err error) *NodeError {

@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"maps"
 	"os"
 	"time"
@@ -15,6 +16,7 @@ import (
 	"support_bot/internal/dsl"
 	"support_bot/internal/evaluator"
 	"support_bot/internal/export/table"
+	"support_bot/internal/metrics"
 	"support_bot/internal/processor/duck"
 
 	"golang.org/x/sync/errgroup"
@@ -49,15 +51,16 @@ const (
 	Pruned    Status = "pruned"
 	Succeeded Status = "succeeded"
 	Failed    Status = "failed"
+	Warned    Status = "warned"
 	Deferred  Status = "deferred"
-	Blocked   Status = "blocked"
 )
 
 // NodeResult содержит входы и выходы узла под их именами output.
 type NodeResult struct {
-	Status Status
-	Inputs map[string]*table.Table
-	Tables map[string]*table.Table
+	Status  Status
+	Inputs  map[string]*table.Table
+	Tables  map[string]*table.Table
+	Warning string
 }
 
 // Result содержит результаты узлов и доступные входы отложенных проверок и выходов.
@@ -84,7 +87,27 @@ func (e *NodeError) Error() string {
 func (e *NodeError) GoString() string { return e.Error() }
 func (e *NodeError) Unwrap() error    { return e.cause }
 
-type executor func(context.Context, *execution, int, map[string]inputTable) (*table.Table, error)
+// LogValue keeps arbitrary SQL, Lua, and collector diagnostics out of structured logs.
+func (e *NodeError) LogValue() slog.Value {
+	return slog.GroupValue(
+		slog.String("node_id", e.NodeID),
+		slog.String("code", e.Code),
+		slog.String("reason", metrics.Reason(e.cause)),
+	)
+}
+
+const (
+	componentSQL    = "xf.sql"
+	componentLua    = "xf.lua"
+	componentAssert = "qa.assert"
+)
+
+type nodeOutput struct {
+	tables  map[string]*table.Table
+	warning string
+}
+
+type executor func(context.Context, *execution, int, map[string]inputTable) (nodeOutput, error)
 
 // Runner хранит реестр исполнителей и общий лимит источников для своих запусков.
 type Runner struct {
@@ -116,7 +139,11 @@ func New(
 		return nil, err
 	}
 
-	executors := map[string]executor{"xf.sql": executeSQL}
+	executors := map[string]executor{
+		"xf.sql":    executeSQL,
+		"xf.lua":    executeLua,
+		"qa.assert": executeAssert,
+	}
 	for _, def := range component.All() {
 		if def.Kind == component.Source {
 			executors[def.Name] = sourceExecutor(
@@ -139,6 +166,7 @@ type execution struct {
 	connections connection.Provider
 	period      Period
 	params      map[string]any
+	scripts     map[string]string
 }
 
 type graphNode struct {
@@ -206,7 +234,8 @@ func (r *Runner) Run(
 		connections: connection.NewStaticProvider(
 			snap.Connections,
 		),
-		params: params,
+		params:  params,
+		scripts: snap.Scripts,
 	}
 	if err := run.collect(ctx); err != nil {
 		return result, err
