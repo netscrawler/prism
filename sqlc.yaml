@@ -11,6 +11,7 @@ sql:
       - "migrations/init.sql/006_reports.sql"
       - "migrations/init.sql/007_runs.sql"
       - "migrations/init.sql/008_scripts.sql"
+      - "migrations/init.sql/009_run_node_telemetry.sql"
     gen:
       go:
         package: "sqlcgen"

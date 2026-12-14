@@ -2,7 +2,9 @@ package store
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"time"
 
 	"support_bot/internal/db/sqlcgen"
@@ -22,12 +24,20 @@ const (
 // RunStore — журнал запусков отчётов поверх sqlc-запросов report_run.sql.
 type RunStore struct {
 	// q выполняет типизированные запросы к PostgreSQL.
-	q *sqlcgen.Queries
+	q    *sqlcgen.Queries
+	pool interface {
+		Begin(context.Context) (pgx.Tx, error)
+	}
 }
 
 // NewRunStore создаёт хранилище истории запусков отчётов.
 func NewRunStore(pool *pgxpool.Pool) *RunStore {
-	return &RunStore{q: sqlcgen.New(pool)}
+	return &RunStore{q: sqlcgen.New(pool), pool: pool}
+}
+
+// ReserveID выделяет идентификатор запуска до исполнения графа.
+func (s *RunStore) ReserveID(ctx context.Context) (int64, error) {
+	return s.q.ReserveReportRunID(ctx)
 }
 
 // Insert пишет запуск; текст ошибки режется по рунам, пустые строки -> NULL.
@@ -36,7 +46,7 @@ func (s *RunStore) Insert(ctx context.Context, r models.Run) error {
 		r.Error = string(rs[:maxRunErrorRunes])
 	}
 
-	return s.q.InsertReportRun(ctx, sqlcgen.InsertReportRunParams{
+	params := sqlcgen.InsertReportRunParams{
 		ReportName: r.ReportName,
 		Kind:       string(r.Kind),
 		Status:     string(r.Status),
@@ -46,6 +56,30 @@ func (s *RunStore) Insert(ctx context.Context, r models.Run) error {
 		StartedAt:  pgtype.Timestamptz{Time: r.StartedAt, Valid: true},
 		FinishedAt: pgtype.Timestamptz{Time: r.FinishedAt, Valid: true},
 		DataHash:   nilIfEmpty(r.DataHash),
+		RunID:      r.ID,
+	}
+	if len(r.Nodes) == 0 {
+		return s.q.InsertReportRun(ctx, params)
+	}
+
+	nodes, err := json.Marshal(r.Nodes)
+	if err != nil {
+		return fmt.Errorf("marshal run node telemetry: %w", err)
+	}
+
+	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		q := s.q.WithTx(tx)
+		if err := q.InsertReportRun(ctx, params); err != nil {
+			return err
+		}
+
+		return q.InsertRunNodeTelemetry(
+			ctx,
+			sqlcgen.InsertRunNodeTelemetryParams{
+				RunID: r.ID,
+				Nodes: nodes,
+			},
+		)
 	})
 }
 
@@ -102,9 +136,19 @@ func (s *RunStore) List(
 		return nil, err
 	}
 
-	runs := make([]models.Run, 0, len(rows))
-	for _, r := range rows {
-		runs = append(runs, models.Run{
+	runs := make([]models.Run, len(rows))
+	if len(rows) == 0 {
+		return runs, nil
+	}
+
+	ids := make([]int64, len(rows))
+	indexes := make(map[int64]int, len(rows))
+
+	for i, r := range rows {
+		ids[i] = r.ID
+		indexes[r.ID] = i
+		runs[i] = models.Run{
+			ID:         r.ID,
 			ReportName: r.ReportName,
 			Kind:       models.RunKind(r.Kind),
 			Status:     models.RunStatus(r.Status),
@@ -113,10 +157,52 @@ func (s *RunStore) List(
 			ChatID:     r.ChatID,
 			StartedAt:  r.StartedAt.Time,
 			FinishedAt: r.FinishedAt.Time,
-		})
+		}
+	}
+
+	nodes, err := s.q.ListRunNodeTelemetry(ctx, ids)
+	if err != nil {
+		return nil, err
+	}
+
+	for _, row := range nodes {
+		node, err := decodeRunNodeTelemetry(row)
+		if err != nil {
+			return nil, err
+		}
+
+		run := &runs[indexes[row.RunID]]
+
+		run.Nodes = append(run.Nodes, node)
 	}
 
 	return runs, nil
+}
+
+func decodeRunNodeTelemetry(
+	row sqlcgen.RunNodeTelemetry,
+) (models.RunNodeTelemetry, error) {
+	node := models.RunNodeTelemetry{
+		NodeID:     row.NodeID,
+		Component:  row.Component,
+		State:      row.State,
+		DurationMS: row.DurationMs,
+		Code:       derefStr(row.Code),
+		Message:    derefStr(row.Message),
+	}
+	if row.StartedAt.Valid {
+		node.StartedAt = &row.StartedAt.Time
+	}
+
+	if err := json.Unmarshal(row.Tables, &node.Tables); err != nil {
+		return node, fmt.Errorf("decode node tables: %w", err)
+	}
+
+	if err := json.Unmarshal(row.Artifacts, &node.Artifacts); err != nil {
+		return node, fmt.Errorf("decode node artifacts: %w", err)
+	}
+
+	return node, nil
 }
 
 // DeleteOlderThan удаляет запуски отчётов до указанного времени и возвращает число удалённых строк.

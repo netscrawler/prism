@@ -151,7 +151,20 @@ func (g *Generator) Generate(
 	select {
 	case g.c <- job{ctx: ctx, report: report, result: result}:
 	case <-ctx.Done():
+		if len(report.DSL) > 0 && g.graph.Runner != nil {
+			planned, err := g.graph.run(ctx, report)
+			if planned.Pipeline != nil {
+				return planned, err
+			}
+		}
+
 		return Result{}, ctx.Err()
+	}
+
+	if len(report.DSL) > 0 {
+		r := <-result
+
+		return r.result, r.err
 	}
 
 	select {

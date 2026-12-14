@@ -19,6 +19,7 @@ import (
 	"support_bot/internal/export/layout"
 	"support_bot/internal/export/table"
 	"support_bot/internal/metrics"
+	"support_bot/internal/models"
 	"support_bot/internal/processor/duck"
 
 	"golang.org/x/sync/errgroup"
@@ -31,6 +32,7 @@ type Period struct {
 
 // Snapshot содержит принятые данные запуска. Вызывающая сторона передаёт неизменяемые значения.
 type Snapshot struct {
+	RunID       int64
 	DSL         dsl.Report
 	Connections []connection.Entry
 	Scripts     map[string]string
@@ -48,6 +50,7 @@ type Config struct {
 	DuckDB            duck.Config
 	SourceParallelism int
 	Browser           *browser.Pool
+	Log               *slog.Logger
 }
 
 // Status описывает состояние узла в рамках текущего этапа графа.
@@ -72,6 +75,8 @@ type NodeResult struct {
 
 // Result содержит результаты узлов, итоговый набор и артефакты выходов.
 type Result struct {
+	RunID        int64
+	Telemetry    []models.RunNodeTelemetry
 	Nodes        map[string]*NodeResult
 	FinalTables  map[string]*table.Table
 	Artifacts    []Artifact
@@ -161,6 +166,10 @@ func New(
 		config.SourceParallelism = collector.SourceParallelism
 	}
 
+	if config.Log == nil {
+		config.Log = slog.Default()
+	}
+
 	engine, err := evaluator.NewEngine()
 	if err != nil {
 		return nil, err
@@ -188,6 +197,7 @@ func New(
 
 type execution struct {
 	runner      *Runner
+	runID       int64
 	nodes       []graphNode
 	session     *duck.Session
 	connections connection.Provider
@@ -197,10 +207,24 @@ type execution struct {
 }
 
 type graphNode struct {
-	node   dsl.Node
-	kind   component.Kind
-	inputs []int
-	result *NodeResult
+	node      dsl.Node
+	kind      component.Kind
+	inputs    []int
+	result    *NodeResult
+	telemetry *models.RunNodeTelemetry
+}
+
+// Unstarted возвращает состояния узлов при остановке до открытия рабочей БД.
+func (r *Runner) Unstarted(ctx context.Context, snap Snapshot) *Result {
+	_, result, err := plan(snap.DSL.Nodes)
+	if err != nil {
+		return nil
+	}
+
+	result.RunID = snap.RunID
+	r.observeTelemetry(ctx, result)
+
+	return result
 }
 
 // Run исполняет нужные узлы принятого графа и возвращает частичный результат при ошибке узла.
@@ -208,10 +232,6 @@ func (r *Runner) Run(
 	ctx context.Context,
 	snap Snapshot,
 ) (result *Result, err error) {
-	if ctxErr := ctx.Err(); ctxErr != nil {
-		return nil, ctxErr
-	}
-
 	if snap.RunTime.IsZero() {
 		snap.RunTime = time.Now()
 	}
@@ -221,9 +241,16 @@ func (r *Runner) Run(
 		return nil, err
 	}
 
+	result.RunID = snap.RunID
+	defer r.observeTelemetry(ctx, result)
+
+	if ctxErr := ctx.Err(); ctxErr != nil {
+		return result, ctxErr
+	}
+
 	workdir, err := os.MkdirTemp(r.config.Workdir, "report-run-")
 	if err != nil {
-		return nil, fmt.Errorf("create report workspace: %w", err)
+		return result, fmt.Errorf("create report workspace: %w", err)
 	}
 
 	defer func() {
@@ -237,7 +264,7 @@ func (r *Runner) Run(
 
 	session, err := duck.NewSession(ctx, workdir, r.config.DuckDB)
 	if err != nil {
-		return nil, fmt.Errorf("open report DuckDB: %w", err)
+		return result, fmt.Errorf("open report DuckDB: %w", err)
 	}
 
 	defer func() {
@@ -259,6 +286,7 @@ func (r *Runner) Run(
 
 	run := execution{
 		runner:  r,
+		runID:   snap.RunID,
 		nodes:   nodes,
 		session: session,
 		period:  snap.Period,
@@ -276,7 +304,7 @@ func (r *Runner) Run(
 		return result, processErr
 	}
 
-	result.FinalTables, err = run.prepareSinks()
+	result.FinalTables, err = run.prepareSinks(ctx)
 	if err != nil {
 		return result, err
 	}
@@ -300,7 +328,10 @@ func (r *Runner) Run(
 }
 
 func plan(nodes []dsl.Node) ([]graphNode, *Result, error) {
-	result := &Result{Nodes: make(map[string]*NodeResult, len(nodes))}
+	result := &Result{
+		Nodes:     make(map[string]*NodeResult, len(nodes)),
+		Telemetry: make([]models.RunNodeTelemetry, len(nodes)),
+	}
 	indexes := make(map[string]int, len(nodes))
 	planned := make([]graphNode, len(nodes))
 
@@ -322,7 +353,15 @@ func plan(nodes []dsl.Node) ([]graphNode, *Result, error) {
 
 		result.Nodes[node.ID] = state
 		indexes[node.ID] = i
-		planned[i] = graphNode{node: node, kind: def.Kind, result: state}
+
+		telemetry := &result.Telemetry[i]
+
+		telemetry.NodeID = node.ID
+		telemetry.Component = def.Name
+		telemetry.State = string(Pruned)
+		planned[i] = graphNode{
+			node: node, kind: def.Kind, result: state, telemetry: telemetry,
+		}
 
 		if def.Kind == component.Sink || def.Kind == component.Check {
 			needed = append(needed, i)
@@ -349,6 +388,7 @@ func plan(nodes []dsl.Node) ([]graphNode, *Result, error) {
 
 		if planned[i].result.Status == Pruned {
 			planned[i].result.Status = Pending
+			planned[i].telemetry.State = telemetryCancelled
 			needed = append(needed, planned[i].inputs...)
 		}
 	}
@@ -375,7 +415,7 @@ func (r *execution) collect(ctx context.Context) error {
 				return nil
 			}
 
-			return r.execute(collectCtx, i, nil)
+			return r.execute(collectCtx, i)
 		})
 	}
 

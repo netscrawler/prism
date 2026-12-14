@@ -198,6 +198,19 @@ type ReportRun struct {
 	DataHash   *string
 }
 
+type RunNodeTelemetry struct {
+	RunID      int64
+	NodeID     string
+	Component  string
+	State      string
+	StartedAt  pgtype.Timestamptz
+	DurationMs int64
+	Tables     []byte
+	Artifacts  []byte
+	Code       *string
+	Message    *string
+}
+
 type SchemaInfo struct {
 	Version int32
 }

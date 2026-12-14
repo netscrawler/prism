@@ -15,6 +15,8 @@ const (
 	RunKindLK RunKind = "lk"
 	// RunKindTest — пробный запуск.
 	RunKindTest RunKind = "test"
+	// RunKindWeb — разовая генерация для скачивания.
+	RunKindWeb RunKind = "web"
 )
 
 // RunStatus описывает результат запуска отчёта.
@@ -40,6 +42,8 @@ const (
 
 // Run содержит запись о запуске отчёта. Пустые Reason, Error и DataHash хранятся в БД как NULL.
 type Run struct {
+	// ID связывает журнал и исполнение графа.
+	ID int64
 	// ReportName — системное имя отчёта.
 	ReportName string
 	// Kind — способ запуска.
@@ -58,4 +62,31 @@ type Run struct {
 	StartedAt time.Time
 	// FinishedAt — время завершения запуска.
 	FinishedAt time.Time
+	// Nodes содержит только метаданные узлов графа.
+	Nodes []RunNodeTelemetry
+}
+
+// RunNodeTelemetry хранит метаданные узла без содержимого таблиц и файлов.
+type RunNodeTelemetry struct {
+	NodeID     string            `json:"node_id"`
+	Component  string            `json:"component"`
+	State      string            `json:"state"`
+	StartedAt  *time.Time        `json:"started_at,omitempty"`
+	DurationMS int64             `json:"duration_ms"`
+	Tables     []RunNodeTable    `json:"tables,omitempty"`
+	Artifacts  []RunNodeArtifact `json:"artifacts,omitempty"`
+	Code       string            `json:"code,omitempty"`
+	Message    string            `json:"message,omitempty"`
+}
+
+// RunNodeTable описывает размер выходной таблицы.
+type RunNodeTable struct {
+	Name string `json:"name"`
+	Rows int    `json:"rows"`
+}
+
+// RunNodeArtifact описывает размер выходного файла в байтах.
+type RunNodeArtifact struct {
+	Name string `json:"name"`
+	Size int    `json:"size"`
 }

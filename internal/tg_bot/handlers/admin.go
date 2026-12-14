@@ -198,12 +198,22 @@ func (h *AdminHandler) ListRuns(
 		}}},
 	}
 
-	return editOrSend(
-		ctx,
-		query,
-		formatRuns(repInf.ReportName, runs, err),
-		&mark,
-	)
+	message, document := formatRuns(repInf.ReportName, runs, err)
+	if document != "" {
+		_, err := ctx.Bot().SendDocument(ctx, tu.Document(
+			tu.ID(query.Message.GetChat().ID),
+			tu.FileFromReader(strings.NewReader(document), "run-journal.txt"),
+		))
+		if err != nil {
+			message += "\n\nНе удалось приложить файл журнала."
+
+			return errors.Join(err, editOrSend(ctx, query, message, &mark))
+		}
+
+		message += "\n\nПолный журнал приложен файлом."
+	}
+
+	return editOrSend(ctx, query, message, &mark)
 }
 
 // ResendSelectReport ставит повторную отправку выбранного отчёта в очередь.

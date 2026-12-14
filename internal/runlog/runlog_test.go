@@ -37,6 +37,10 @@ type fakeStore struct {
 	deleteCall chan time.Time
 }
 
+func (s *fakeStore) ReserveID(context.Context) (int64, error) {
+	return 1, nil
+}
+
 // Insert сохраняет тестовую запись запуска или возвращает заданную ошибку.
 func (s *fakeStore) Insert(_ context.Context, run models.Run) error {
 	s.mu.Lock()

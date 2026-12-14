@@ -10,10 +10,16 @@ import (
 	"testing"
 	"time"
 
+	"support_bot/internal/collector"
 	"support_bot/internal/delivery"
+	"support_bot/internal/export/table"
 	"support_bot/internal/generator"
 	"support_bot/internal/models"
+	"support_bot/internal/pipeline"
 	"support_bot/internal/pkg/secret"
+	"support_bot/internal/processor/duck"
+
+	"github.com/stretchr/testify/require"
 )
 
 // fakeCollector подменяет сбор данных отчёта в тестах.
@@ -123,6 +129,73 @@ func TestOrchestrator_Generate_NegativeEvaluationIsNotFound(t *testing.T) {
 	if !errors.Is(err, models.ErrNotFound) {
 		t.Fatalf("Generate() error = %v, want models.ErrNotFound", err)
 	}
+}
+
+type cancellableGraphSource struct{ started chan struct{} }
+
+func (s cancellableGraphSource) FetchSource(
+	ctx context.Context,
+	_ collector.SourceRequest,
+) (*table.Table, error) {
+	close(s.started)
+	<-ctx.Done()
+
+	return nil, ctx.Err()
+}
+
+func TestOrchestrator_Generate_RecordsCancelledGraph(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+
+	source := cancellableGraphSource{started: make(chan struct{})}
+	runner, err := pipeline.New(
+		pipeline.Config{Workdir: t.TempDir(), DuckDB: duck.Config{Threads: 2}},
+		map[string]collector.SourceFetcher{"src.http": source},
+	)
+	require.NoError(t, err)
+
+	log := slog.New(slog.DiscardHandler)
+	gen := generator.New(nil, nil, nil, 1, log, generator.Graph{Runner: runner})
+	gen.Start(t.Context())
+
+	journal := new(fakeRecorder)
+	o := &Orchestrator{gen: gen, log: log, runs: journal}
+
+	report := models.Report{
+		Name: "r",
+		DSL: []byte(`{"schema_version":2,"name":"r","title":"Test","nodes":[
+			{"id":"source","component":"src.http","properties":{"card_uuid":"https://example.test/"}},
+			{"id":"sink","component":"snk.report","inputs":["source"],"properties":{}}
+		]}`),
+	}
+
+	done := make(chan error, 1)
+	go func() {
+		_, err := o.Generate(ctx, report)
+		done <- err
+	}()
+
+	select {
+	case <-source.started:
+		cancel()
+	case err := <-done:
+		t.Fatalf("generation finished before source start: %v", err)
+	case <-ctx.Done():
+		t.Fatal("source did not start")
+	}
+
+	require.ErrorIs(t, <-done, context.Canceled)
+
+	run := journal.wait(t)[0]
+	require.NoError(t, journal.recordCtxErr)
+	require.EqualValues(t, 41, run.ID)
+	require.Equal(t, models.RunKindWeb, run.Kind)
+	require.Equal(t, models.RunStatusFailed, run.Status)
+	require.Len(t, run.Nodes, 2)
+	require.Equal(t, "cancelled", run.Nodes[0].State)
+	require.NotNil(t, run.Nodes[0].StartedAt)
+	require.Equal(t, "cancelled", run.Nodes[1].State)
+	require.Nil(t, run.Nodes[1].StartedAt)
 }
 
 // fakeLoader подменяет загрузку отчёта по событию в тестах.
@@ -270,7 +343,8 @@ type fakeRecorder struct {
 	// mu защищает данные тестовой заглушки.
 	mu sync.Mutex
 	// runs содержит записанные результаты запусков отчётов.
-	runs []models.Run
+	runs         []models.Run
+	recordCtxErr error
 
 	// prevHash содержит хеш предыдущего успешного запуска.
 	prevHash string
@@ -278,6 +352,10 @@ type fakeRecorder struct {
 	prevOK bool
 	// hashCalls считает обращения за хешем последнего запуска.
 	hashCalls int
+}
+
+func (f *fakeRecorder) ReserveID(context.Context) (int64, error) {
+	return 41, nil
 }
 
 // LastSuccessHash возвращает тестовый хеш предыдущего успешного запуска.
@@ -294,11 +372,12 @@ func (f *fakeRecorder) LastSuccessHash(
 }
 
 // Record сохраняет тестовый результат запуска отчёта.
-func (f *fakeRecorder) Record(_ context.Context, run models.Run) {
+func (f *fakeRecorder) Record(ctx context.Context, run models.Run) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 
 	f.runs = append(f.runs, run)
+	f.recordCtxErr = ctx.Err()
 }
 
 // wait ждёт запись (генерация идёт в горутине) и возвращает копию записей.

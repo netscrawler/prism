@@ -3,13 +3,19 @@ package tgbot
 import (
 	"context"
 	"encoding/json"
+	"io"
+	"log/slog"
 	"path"
+	"strings"
 	"testing"
+	"time"
 
 	"support_bot/internal/audit"
 	"support_bot/internal/auth"
+	"support_bot/internal/models"
 	"support_bot/internal/tg_bot/handlers"
 	"support_bot/internal/tg_bot/middlewares"
+	"support_bot/internal/tg_bot/service"
 
 	"github.com/google/uuid"
 	"github.com/mymmrac/telego"
@@ -26,6 +32,16 @@ func (f testAPICaller) Call(
 	data *ta.RequestData,
 ) (*ta.Response, error) {
 	return f(ctx, url, data)
+}
+
+type testRunLister func(context.Context, string, int) ([]models.Run, error)
+
+func (f testRunLister) List(
+	ctx context.Context,
+	name string,
+	limit int,
+) ([]models.Run, error) {
+	return f(ctx, name, limit)
 }
 
 func TestRouterAccountAccess(t *testing.T) {
@@ -52,14 +68,29 @@ func TestRouterAccountAccess(t *testing.T) {
 	}
 
 	var (
-		method, text string
-		keyboard     json.RawMessage
-		actor        audit.Actor
+		method, text     string
+		keyboard         json.RawMessage
+		actor            audit.Actor
+		edited, document string
+		methods          []string
 	)
 
 	caller := testAPICaller(
 		func(ctx context.Context, url string, data *ta.RequestData) (*ta.Response, error) {
 			method = path.Base(url)
+			methods = append(methods, method)
+
+			if method == "sendDocument" {
+				body, err := io.ReadAll(data.BodyStream)
+				require.NoError(t, err)
+
+				document = string(body)
+
+				return &ta.Response{
+					Ok:     true,
+					Result: json.RawMessage(`{}`),
+				}, nil
+			}
 
 			var payload struct {
 				Text string          `json:"text"`
@@ -70,6 +101,10 @@ func TestRouterAccountAccess(t *testing.T) {
 
 			text, keyboard = payload.Text, payload.Mark
 			actor, _ = audit.ActorFrom(ctx)
+
+			if method == "editMessageText" {
+				edited = payload.Text
+			}
 
 			result := json.RawMessage(`{}`)
 			if method == "answerCallbackQuery" {
@@ -88,7 +123,30 @@ func TestRouterAccountAccess(t *testing.T) {
 	bh, err := th.NewBotHandler(bot, make(chan telego.Update))
 	require.NoError(t, err)
 
-	admin := handlers.NewAdminHandler(bot, nil, nil)
+	started := time.Date(2026, 12, 14, 11, 0, 0, 0, time.Local)
+	run := models.Run{
+		ID: 42, Kind: models.RunKindWeb, Status: models.RunStatusPartial,
+		StartedAt: started, FinishedAt: started.Add(time.Second),
+		Nodes: []models.RunNodeTelemetry{{
+			NodeID: "<export>", Component: "snk.report", State: "failed",
+			StartedAt: &started, DurationMS: 111,
+			Tables:    []models.RunNodeTable{{Name: "таблица<&", Rows: 2}},
+			Artifacts: []models.RunNodeArtifact{{Name: "файл<&.csv", Size: 3}},
+			Code:      "render_failed", Message: "Отклонено <значение>.",
+		}},
+	}
+	runReads := 0
+	report := service.NewReportService(nil, nil, nil, testRunLister(
+		func(_ context.Context, name string, limit int) ([]models.Run, error) {
+			require.Equal(t, "report", name)
+			require.Equal(t, 10, limit)
+
+			runReads++
+
+			return []models.Run{run}, nil
+		},
+	), nil, "", slog.New(slog.DiscardHandler))
+	admin := handlers.NewAdminHandler(bot, nil, report)
 	user := handlers.NewUserHandler(bot, nil)
 	NewRouter(bh, admin, &user, middlewares.NewMw(lookup), nil, nil)
 
@@ -101,10 +159,14 @@ func TestRouterAccountAccess(t *testing.T) {
 	}
 	cb := func(data string, fromChat telego.Chat) telego.Update {
 		return telego.Update{CallbackQuery: &telego.CallbackQuery{
-			ID:      "callback",
-			From:    from,
-			Message: &telego.Message{Chat: fromChat},
-			Data:    data,
+			ID:   "callback",
+			From: from,
+			Message: &telego.Message{
+				Chat:      fromChat,
+				MessageID: 1,
+				Date:      started.Unix(),
+			},
+			Data: data,
 		}}
 	}
 	send := func(update telego.Update) {
@@ -113,6 +175,7 @@ func TestRouterAccountAccess(t *testing.T) {
 		before := lookups
 
 		method, text, keyboard = "", "", nil
+		edited, document, methods = "", "", nil
 
 		require.NoError(
 			t,
@@ -140,6 +203,44 @@ func TestRouterAccountAccess(t *testing.T) {
 	require.Equal(t, "answerCallbackQuery", method)
 	require.Equal(t, middlewares.StaleCallback, text)
 
+	const journalCallback = "report_runs;1;report;1"
+
+	send(cb(journalCallback, chat))
+	require.Equal(
+		t,
+		[]string{"editMessageText", "answerCallbackQuery"},
+		methods,
+		text,
+	)
+	require.Equal(t, 1, runReads)
+	require.Contains(t, edited, "#42")
+	require.Contains(
+		t,
+		edited,
+		"&lt;export&gt; · snk.report · failed · начало 14.12.2026 11:00:00.000 · 111 мс",
+	)
+	require.Contains(t, edited, "Строк в таблице таблица&lt;&amp; — 2")
+	require.Contains(t, edited, "Артефакт файл&lt;&amp;.csv · 3 Б")
+	require.Contains(t, edited, "render_failed Отклонено &lt;значение&gt;.")
+
+	largeDetail := strings.Repeat("ю", 4100) + "<конец>"
+
+	run.Nodes[0].Message = largeDetail
+
+	send(cb(journalCallback, chat))
+	require.Equal(
+		t,
+		[]string{"sendDocument", "editMessageText", "answerCallbackQuery"},
+		methods,
+	)
+	require.Equal(t, 2, runReads)
+	require.Contains(t, edited, "#42")
+	require.Contains(t, edited, "Полный журнал приложен файлом.")
+	require.NotContains(t, edited, "snk.report")
+	require.Contains(t, document, "run-journal.txt")
+	require.Contains(t, document, "<export> · snk.report")
+	require.Contains(t, document, largeDetail)
+
 	// Старые кнопки пробного запуска и журнала теряют доступ сразу после понижения.
 	current.Role = auth.RoleViewer
 
@@ -147,6 +248,8 @@ func TestRouterAccountAccess(t *testing.T) {
 		send(cb(data, chat))
 		require.Equal(t, "answerCallbackQuery", method)
 		require.Equal(t, middlewares.StaleCallback, text)
+		require.Equal(t, []string{"answerCallbackQuery"}, methods)
+		require.Equal(t, 2, runReads)
 	}
 
 	current.Role = auth.RoleEditor
@@ -158,6 +261,8 @@ func TestRouterAccountAccess(t *testing.T) {
 		send(cb("report_runs;1;report;1", other))
 		require.Equal(t, "answerCallbackQuery", method)
 		require.Equal(t, middlewares.StaleCallback, text)
+		require.Equal(t, []string{"answerCallbackQuery"}, methods)
+		require.Equal(t, 2, runReads)
 	}
 
 	// Старый callback содержит название. Числовое название не считается ID записи.

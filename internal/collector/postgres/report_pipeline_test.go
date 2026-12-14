@@ -83,6 +83,17 @@ func TestV2ReportThroughOrchestrator(t *testing.T) {
 	require.Contains(t, message.Files[0].Data.String(), "amount;total;day")
 	require.Equal(t, "За день", message.Meta["period"])
 	require.Equal(t, models.RunStatusSuccess, run.Status)
+	require.Equal(t, run.ID, message.Files[0].RunID)
+	require.Len(t, run.Nodes, 4)
+	require.Equal(t, "succeeded", run.Nodes[0].State)
+	require.Equal(
+		t,
+		[]models.RunNodeTable{{Name: "orders", Rows: 2}},
+		run.Nodes[0].Tables,
+	)
+	require.Equal(t, []models.RunNodeArtifact{{
+		Name: "orders_daily.csv", Size: message.Files[0].Data.Len(),
+	}}, run.Nodes[3].Artifacts)
 	require.Equal(t, generated.DataHash(), run.DataHash)
 	require.NoError(t, mock.ExpectationsWereMet())
 
@@ -158,6 +169,7 @@ func TestV2HTMLIsDownloadableWithoutDelivery(t *testing.T) {
 
 	expectReportQuery(mock)
 
+	journal := graphRunJournal{runs: make(chan models.Run, 1)}
 	orch := orchestrator.New(
 		nil,
 		nil,
@@ -166,13 +178,19 @@ func TestV2HTMLIsDownloadableWithoutDelivery(t *testing.T) {
 		gen,
 		nil,
 		nil,
-		nil,
+		journal,
 		slog.New(slog.DiscardHandler),
 	)
 	file, err := orch.Generate(ctx, report)
 	require.NoError(t, err)
 	require.Equal(t, layout.FormatHTML, file.Format)
 	require.Equal(t, "orders.html", file.FileName)
+
+	run := <-journal.runs
+	require.Equal(t, models.RunKindWeb, run.Kind)
+	require.Equal(t, models.RunStatusSuccess, run.Status)
+	require.Equal(t, run.ID, file.RunID)
+	require.Len(t, run.Nodes, 4)
 
 	expectReportQuery(mock)
 
@@ -276,6 +294,10 @@ func (graphReportSender) TgText(
 }
 
 type graphRunJournal struct{ runs chan models.Run }
+
+func (graphRunJournal) ReserveID(context.Context) (int64, error) {
+	return 42, nil
+}
 
 func (j graphRunJournal) Record(
 	_ context.Context,

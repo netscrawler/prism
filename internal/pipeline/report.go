@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"time"
 
 	"support_bot/internal/component"
 	"support_bot/internal/export"
@@ -13,12 +14,14 @@ import (
 	"support_bot/internal/export/format"
 	"support_bot/internal/export/layout"
 	"support_bot/internal/export/table"
+	"support_bot/internal/models"
 )
 
 // Artifact содержит файл и ID узла snk.report, который его сформировал.
 type Artifact struct {
 	export.Artifact
 
+	RunID  int64  `json:"run_id"`
 	NodeID string `json:"node_id"`
 }
 
@@ -47,12 +50,29 @@ func (r *execution) renderSinks(
 
 		if result.Skipped {
 			node.result.Status = Skipped
+			node.telemetry.State = string(Skipped)
 
 			continue
 		}
 
 		page.NodeIndex = i
-		r.renderReport(ctx, node, snap.DSL.Name, page, result)
+
+		started := time.Now()
+		failures := len(result.OutputErrors)
+		r.renderReport(
+			r.nodeContext(ctx, node.node.ID),
+			node,
+			snap.DSL.Name,
+			page,
+			result,
+		)
+
+		nodeErr := ctx.Err()
+		if nodeErr == nil && len(result.OutputErrors) > failures {
+			nodeErr = result.OutputErrors[failures]
+		}
+
+		node.finishTelemetry(ctx, started, nodeErr)
 	}
 
 	if err := ctx.Err(); err != nil {
@@ -118,7 +138,18 @@ func (r *execution) renderReport(
 	for _, artifact := range output.Artifacts {
 		result.Artifacts = append(
 			result.Artifacts,
-			Artifact{NodeID: node.node.ID, Artifact: artifact},
+			Artifact{
+				RunID:    result.RunID,
+				NodeID:   node.node.ID,
+				Artifact: artifact,
+			},
+		)
+		node.telemetry.Artifacts = append(
+			node.telemetry.Artifacts,
+			models.RunNodeArtifact{
+				Name: artifact.Name,
+				Size: len(artifact.Bytes),
+			},
 		)
 	}
 

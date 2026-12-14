@@ -24,9 +24,9 @@ func (q *Queries) DeleteReportRunsBefore(ctx context.Context, startedAt pgtype.T
 }
 
 const insertReportRun = `-- name: InsertReportRun :exec
-
-insert into report_runs(report_name, kind, status, reason, error, chat_id, started_at, finished_at, data_hash)
-values ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+insert into report_runs(report_name, kind, status, reason, error, chat_id, started_at, finished_at, data_hash, id)
+values ($1, $2, $3, $4, $5, $6, $7, $8, $9,
+        coalesce(nullif($10::bigint, 0), nextval(pg_get_serial_sequence('report_runs', 'id'))))
 `
 
 type InsertReportRunParams struct {
@@ -39,10 +39,9 @@ type InsertReportRunParams struct {
 	StartedAt  pgtype.Timestamptz
 	FinishedAt pgtype.Timestamptz
 	DataHash   *string
+	RunID      int64
 }
 
-// report_run.sql
-// Журнал запусков отчётов (таблица report_runs).
 func (q *Queries) InsertReportRun(ctx context.Context, arg InsertReportRunParams) error {
 	_, err := q.db.Exec(ctx, insertReportRun,
 		arg.ReportName,
@@ -54,6 +53,7 @@ func (q *Queries) InsertReportRun(ctx context.Context, arg InsertReportRunParams
 		arg.StartedAt,
 		arg.FinishedAt,
 		arg.DataHash,
+		arg.RunID,
 	)
 	return err
 }
@@ -140,4 +140,18 @@ func (q *Queries) ListReportRuns(ctx context.Context, arg ListReportRunsParams) 
 		return nil, err
 	}
 	return items, nil
+}
+
+const reserveReportRunID = `-- name: ReserveReportRunID :one
+
+select nextval(pg_get_serial_sequence('report_runs', 'id'))::bigint
+`
+
+// report_run.sql
+// Журнал запусков отчётов (таблица report_runs).
+func (q *Queries) ReserveReportRunID(ctx context.Context) (int64, error) {
+	row := q.db.QueryRow(ctx, reserveReportRunID)
+	var column_1 int64
+	err := row.Scan(&column_1)
+	return column_1, err
 }

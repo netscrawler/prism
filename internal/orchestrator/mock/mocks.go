@@ -268,3 +268,63 @@ func (_c *MockRunRecorder_Record_Call) RunAndReturn(run func(ctx context.Context
 	_c.Run(run)
 	return _c
 }
+
+// ReserveID provides a mock function for the type MockRunRecorder
+func (_mock *MockRunRecorder) ReserveID(ctx context.Context) (int64, error) {
+	ret := _mock.Called(ctx)
+
+	if len(ret) == 0 {
+		panic("no return value specified for ReserveID")
+	}
+
+	var r0 int64
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context) (int64, error)); ok {
+		return returnFunc(ctx)
+	}
+	if returnFunc, ok := ret.Get(0).(func(context.Context) int64); ok {
+		r0 = returnFunc(ctx)
+	} else {
+		r0 = ret.Get(0).(int64)
+	}
+	if returnFunc, ok := ret.Get(1).(func(context.Context) error); ok {
+		r1 = returnFunc(ctx)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// MockRunRecorder_ReserveID_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'ReserveID'
+type MockRunRecorder_ReserveID_Call struct {
+	*mock.Call
+}
+
+// ReserveID is a helper method to define mock.On call
+//   - ctx context.Context
+func (_e *MockRunRecorder_Expecter) ReserveID(ctx any) *MockRunRecorder_ReserveID_Call {
+	return &MockRunRecorder_ReserveID_Call{Call: _e.mock.On("ReserveID", ctx)}
+}
+
+func (_c *MockRunRecorder_ReserveID_Call) Run(run func(ctx context.Context)) *MockRunRecorder_ReserveID_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		run(
+			arg0,
+		)
+	})
+	return _c
+}
+
+func (_c *MockRunRecorder_ReserveID_Call) Return(n int64, err error) *MockRunRecorder_ReserveID_Call {
+	_c.Call.Return(n, err)
+	return _c
+}
+
+func (_c *MockRunRecorder_ReserveID_Call) RunAndReturn(run func(ctx context.Context) (int64, error)) *MockRunRecorder_ReserveID_Call {
+	_c.Call.Return(run)
+	return _c
+}

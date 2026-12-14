@@ -3,6 +3,7 @@ package orchestrator
 import (
 	"context"
 	"errors"
+	"fmt"
 	"html"
 	"log/slog"
 	"maps"
@@ -12,6 +13,7 @@ import (
 	"support_bot/internal/export/layout"
 	"support_bot/internal/generator"
 	"support_bot/internal/models"
+	"support_bot/internal/pipeline"
 	"support_bot/internal/pkg/logger"
 	"support_bot/internal/pkg/secret"
 )
@@ -22,6 +24,7 @@ import (
 const (
 	// maxInFlightGenerations ограничивает одновременную генерацию отчётов.
 	maxInFlightGenerations = 8
+	runRecordTimeout       = 5 * time.Second
 )
 
 // ReportLoader загружает отчёты по имени события и признаку активности.
@@ -47,6 +50,8 @@ type SentMsgSaver interface {
 
 // RunRecorder записывает итог запуска отчёта в журнал (internal/runlog).
 type RunRecorder interface {
+	// ReserveID выделяет идентификатор запуска до исполнения графа.
+	ReserveID(ctx context.Context) (int64, error)
 	// Record записывает результат запуска отчёта.
 	Record(ctx context.Context, run models.Run)
 	// LastSuccessHash возвращает хеш данных последнего успешного запуска.
@@ -135,13 +140,40 @@ func (o *Orchestrator) Generate(
 	ctx context.Context,
 	report models.Report,
 ) (models.Data, error) {
-	result, err := o.generate(ctx, report)
+	run := models.Run{
+		ReportName: report.Name,
+		Kind:       models.RunKindWeb,
+		Status:     models.RunStatusSuccess,
+		StartedAt:  time.Now(),
+	}
+	if len(report.DSL) > 0 {
+		defer o.recordRun(ctx, &run)
+	}
+
+	result, err := o.generate(ctx, report, &run)
 	if err != nil {
+		run.Status, run.Error = models.RunStatusFailed, reportRunError(
+			report,
+			err,
+		)
+
 		return models.Data{}, err
 	}
 
 	if !result.Approved || len(result.Files) == 0 {
+		run.Status, run.Reason = models.RunStatusSkipped, "evaluate"
+		if result.Approved {
+			run.Status, run.Reason = models.RunStatusFailed, "no_artifacts"
+		}
+
 		return models.Data{}, models.ErrNotFound
+	}
+
+	if result.Pipeline != nil && result.Pipeline.Partial() {
+		run.Status, run.Error = models.RunStatusPartial, reportRunError(
+			report,
+			result.Pipeline.OutputError(),
+		)
 	}
 
 	return result.Files[0], nil
@@ -280,12 +312,62 @@ func (o *Orchestrator) processGenReportEvent(
 func (o *Orchestrator) generate(
 	ctx context.Context,
 	report models.Report,
+	run *models.Run,
 ) (generator.Result, error) {
 	if len(report.DSL) == 0 {
 		ctx = logger.AppendCtx(ctx, slog.Any("report_name", report.Name))
+
+		return o.gen.Generate(ctx, report)
 	}
 
-	return o.gen.Generate(ctx, report)
+	runID, err := o.runs.ReserveID(ctx)
+	if err != nil {
+		return generator.Result{}, fmt.Errorf("reserve report run ID: %w", err)
+	}
+
+	run.ID = runID
+	report.RunID = runID
+
+	result, err := o.gen.Generate(ctx, report)
+
+	if result.Pipeline != nil {
+		run.Nodes = result.Pipeline.Telemetry
+	}
+
+	return result, err
+}
+
+func (o *Orchestrator) recordRun(ctx context.Context, run *models.Run) {
+	run.FinishedAt = time.Now()
+	if run.ID != 0 {
+		recordCtx, cancel := context.WithTimeout(
+			context.WithoutCancel(ctx),
+			runRecordTimeout,
+		)
+		defer cancel()
+
+		o.runs.Record(recordCtx, *run)
+
+		return
+	}
+
+	o.runs.Record(ctx, *run)
+}
+
+func reportRunError(report models.Report, err error) string {
+	if len(report.DSL) == 0 {
+		return err.Error()
+	}
+
+	if failure, ok := errors.AsType[*pipeline.NodeError](err); ok {
+		safeFailure := *failure
+
+		safeFailure.Message = "Ошибка выполнения узла отчёта."
+
+		return safeFailure.Error()
+	}
+
+	return "Не удалось выполнить отчёт."
 }
 
 // generateAndDeliver прогоняет отчет через общий пул воркеров генератора и,
@@ -306,16 +388,16 @@ func (o *Orchestrator) generateAndDeliver(
 		StartedAt:  time.Now(),
 	}
 
-	defer func() {
-		run.FinishedAt = time.Now()
-		o.runs.Record(ctx, run)
-	}()
+	defer o.recordRun(ctx, &run)
 
-	result, err := o.generate(ctx, report)
+	result, err := o.generate(ctx, report, &run)
 	if err != nil {
 		o.log.ErrorContext(ctx, "error create report", slog.Any("error", err))
 
-		run.Status, run.Error = models.RunStatusFailed, err.Error()
+		run.Status, run.Error = models.RunStatusFailed, reportRunError(
+			report,
+			err,
+		)
 		o.notifyTest(ctx, kind, chatID, errText(err))
 
 		return
@@ -337,7 +419,10 @@ func (o *Orchestrator) generateAndDeliver(
 	if result.Pipeline != nil {
 		outputErr = result.Pipeline.OutputError()
 		if outputErr != nil {
-			run.Status, run.Error = models.RunStatusPartial, outputErr.Error()
+			run.Status, run.Error = models.RunStatusPartial, reportRunError(
+				report,
+				outputErr,
+			)
 		}
 
 		if !o.canDeliverGraph(ctx, result.Files, report.Recipients, &run) {
@@ -365,7 +450,11 @@ func (o *Orchestrator) generateAndDeliver(
 
 		failure := errors.Join(outputErr, err)
 
-		run.Status, run.Error = models.RunStatusFailed, failure.Error()
+		run.Status, run.Error = models.RunStatusFailed, err.Error()
+		if outputErr != nil {
+			run.Error += "\n" + reportRunError(report, outputErr)
+		}
+
 		if delivered > 0 || outputErr != nil {
 			run.Status = models.RunStatusPartial
 		}

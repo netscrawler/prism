@@ -153,6 +153,12 @@ func TestRunAssertions(t *testing.T) {
 			require.Equal(t, tc.status, state.Status)
 			require.Empty(t, state.Tables)
 
+			check := result.Telemetry[1]
+			require.Equal(t, string(tc.status), check.State)
+			require.Equal(t, "qa.assert", check.Component)
+			require.NotNil(t, check.StartedAt)
+			require.NotContains(t, check.Message, "нет строк")
+
 			if tc.code == "" {
 				require.NoError(t, err)
 				require.Equal(
@@ -163,6 +169,7 @@ func TestRunAssertions(t *testing.T) {
 
 				if tc.status == pipeline.Warned {
 					require.Equal(t, "нет строк", state.Warning)
+					require.Equal(t, "assertion_failed", check.Code)
 				}
 
 				return
@@ -174,6 +181,9 @@ func TestRunAssertions(t *testing.T) {
 			require.Equal(t, "check", failure.NodeID)
 			require.Equal(t, tc.code, failure.Code)
 			require.Equal(t, pipeline.Pending, result.Nodes["sink"].Status)
+			require.Equal(t, "cancelled", result.Telemetry[2].State)
+			require.Nil(t, result.Telemetry[2].StartedAt)
+			require.Equal(t, tc.code, check.Code)
 
 			if tc.code == "assertion_failed" {
 				require.Equal(t, "нет строк", failure.Message)
@@ -194,7 +204,7 @@ func TestNodeErrorDoesNotLogSQL(t *testing.T) {
 		sqlNode("sql", "", "not valid SQL "+private, "src"),
 		sink("sql"),
 	}
-	_, err := checkRunner(
+	result, err := checkRunner(
 		t,
 	).Run(t.Context(), pipeline.Snapshot{DSL: dsl.Report{Nodes: nodes}})
 
@@ -203,6 +213,11 @@ func TestNodeErrorDoesNotLogSQL(t *testing.T) {
 	require.ErrorAs(t, err, &failure)
 	require.Equal(t, "sql_failed", failure.Code)
 	require.NotContains(t, err.Error(), private)
+
+	nodesJSON, err := json.Marshal(result.Telemetry)
+	require.NoError(t, err)
+	require.NotContains(t, string(nodesJSON), private)
+	require.NotContains(t, string(nodesJSON), "not valid SQL")
 
 	var logs bytes.Buffer
 
@@ -230,7 +245,7 @@ func TestRunNodeTimeout(t *testing.T) {
 		},
 		sink("lua"),
 	}
-	_, err := r.Run(ctx, pipeline.Snapshot{DSL: dsl.Report{Nodes: nodes}})
+	result, err := r.Run(ctx, pipeline.Snapshot{DSL: dsl.Report{Nodes: nodes}})
 
 	var failure *pipeline.NodeError
 
@@ -238,4 +253,7 @@ func TestRunNodeTimeout(t *testing.T) {
 	require.ErrorIs(t, err, context.DeadlineExceeded)
 	require.Equal(t, "timeout", failure.Code)
 	require.Equal(t, "lua", failure.NodeID)
+	require.Equal(t, "cancelled", result.Telemetry[1].State)
+	require.Equal(t, "timeout", result.Telemetry[1].Code)
+	require.NotNil(t, result.Telemetry[1].StartedAt)
 }

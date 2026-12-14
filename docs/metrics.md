@@ -13,9 +13,18 @@ Prometheus-сервер поднимается на `metrics.addr` (по умо�
 
 | Метрика | Тип | Метки | Что значит |
 |---|---|---|---|
-| `sbot_report_runs_total` | counter | `kind` (cron/manual/lk/test), `status` (success/skipped/failed/partial), `report` | Запуски отчётов |
+| `sbot_report_runs_total` | counter | `kind` (cron/manual/lk/test/web), `status` (success/skipped/failed/partial), `report` | Запуски отчётов |
 | `sbot_report_run_duration_seconds` | histogram | `kind`, `report` | Длительность запуска (`FinishedAt - StartedAt`) |
-| `sbot_report_last_success_timestamp_seconds` | gauge | `report` | Unix-время последнего запуска `cron`/`manual` со статусом `success` (`test` и `lk` не учитываются) |
+| `sbot_report_last_success_timestamp_seconds` | gauge | `report` | Unix-время последнего запуска `cron`/`manual` со статусом `success` |
+
+## Узлы графа
+
+Метрики обновляются при завершении графа. Метка `component` содержит имя компонента из реестра, а `code` — стабильный код ошибки. Для поиска отдельного исполнения в журнале используются поля логов `run_id` и `node_id`.
+
+| Метрика | Тип | Метки | Что значит |
+|---|---|---|---|
+| `sbot_node_duration_seconds` | histogram | `component` | Длительность начатых узлов, включая прерванные во время исполнения |
+| `sbot_node_errors_total` | counter | `component`, `code` | Число узлов со статусом `failed` |
 
 ## Сбор данных
 

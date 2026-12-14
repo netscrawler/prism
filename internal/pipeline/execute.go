@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"support_bot/internal/component"
 	"support_bot/internal/export/table"
@@ -34,14 +35,7 @@ func (r *execution) process(ctx context.Context) error {
 			return nil
 		}
 
-		inputs, err := r.inputs(i)
-		if err != nil {
-			r.nodes[i].result.Status = Failed
-
-			return err
-		}
-
-		if err := r.execute(ctx, i, inputs); err != nil {
+		if err := r.execute(ctx, i); err != nil {
 			return err
 		}
 	}
@@ -120,7 +114,9 @@ func (r *execution) tableConflict(consumer, first, second int) *NodeError {
 	}
 }
 
-func (r *execution) prepareSinks() (map[string]*table.Table, error) {
+func (r *execution) prepareSinks(
+	ctx context.Context,
+) (map[string]*table.Table, error) {
 	tables := make(map[string]*table.Table)
 	producers := make(map[string]int)
 
@@ -129,9 +125,12 @@ func (r *execution) prepareSinks() (map[string]*table.Table, error) {
 			continue
 		}
 
+		started := time.Now()
+
 		inputs, err := r.inputs(i)
 		if err != nil {
 			node.result.Status = Failed
+			node.finishTelemetry(ctx, started, err)
 
 			return nil, err
 		}
@@ -142,7 +141,10 @@ func (r *execution) prepareSinks() (map[string]*table.Table, error) {
 				first != input.producer {
 				node.result.Status = Failed
 
-				return nil, r.tableConflict(i, first, input.producer)
+				err := r.tableConflict(i, first, input.producer)
+				node.finishTelemetry(ctx, started, err)
+
+				return nil, err
 			}
 
 			producers[name] = input.producer
@@ -156,9 +158,23 @@ func (r *execution) prepareSinks() (map[string]*table.Table, error) {
 func (r *execution) execute(
 	ctx context.Context,
 	i int,
-	inputs map[string]inputTable,
-) error {
+) (err error) {
 	node := r.nodes[i]
+	started := time.Now()
+
+	defer func() { node.finishTelemetry(ctx, started, err) }()
+
+	var inputs map[string]inputTable
+
+	if node.kind != component.Source {
+		inputs, err = r.inputs(i)
+		if err != nil {
+			node.result.Status = Failed
+
+			return err
+		}
+	}
+
 	exec, found := r.runner.executors[node.node.Component]
 
 	if !found {
@@ -167,7 +183,7 @@ func (r *execution) execute(
 		return errors.New("graph component has no executor")
 	}
 
-	output, err := exec(ctx, r, i, inputs)
+	output, err := exec(r.nodeContext(ctx, node.node.ID), r, i, inputs)
 	if err == nil {
 		err = ctx.Err()
 	}

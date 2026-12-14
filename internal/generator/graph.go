@@ -46,10 +46,15 @@ func (g Graph) run(ctx context.Context, report models.Report) (Result, error) {
 
 	location := format.ReportLocation(nil)
 	snapshot := pipeline.Snapshot{
+		RunID:          report.RunID,
 		DSL:            definition,
 		Location:       location,
 		RunTime:        time.Now().In(location),
 		IgnoreEvaluate: report.IgnoreEvaluate,
+	}
+
+	if ctxErr := ctx.Err(); ctxErr != nil {
+		return Result{Pipeline: g.Runner.Unstarted(ctx, snapshot)}, ctxErr
 	}
 
 	if definition.UsesPeriod {
@@ -60,7 +65,12 @@ func (g Graph) run(ctx context.Context, report models.Report) (Result, error) {
 
 		from, to, periodErr := period.Range(snapshot.RunTime)
 		if periodErr != nil {
-			return Result{}, fmt.Errorf("report period: %w", periodErr)
+			return Result{
+				Pipeline: g.Runner.Unstarted(ctx, snapshot),
+			}, fmt.Errorf(
+				"report period: %w",
+				periodErr,
+			)
 		}
 
 		snapshot.Period = pipeline.Period{From: from, To: to}
@@ -71,7 +81,7 @@ func (g Graph) run(ctx context.Context, report models.Report) (Result, error) {
 		g.Connections,
 		g.Scripts,
 	); depErr != nil {
-		return Result{}, depErr
+		return Result{Pipeline: g.Runner.Unstarted(ctx, snapshot)}, depErr
 	}
 
 	graph, err := g.Runner.Run(ctx, snapshot)
@@ -85,14 +95,14 @@ func (g Graph) run(ctx context.Context, report models.Report) (Result, error) {
 	result.Files = make([]models.Data, 0, len(graph.Artifacts))
 
 	for _, artifact := range graph.Artifacts {
-		result.Files = append(
-			result.Files,
-			models.NewArtifactData(
-				artifact.Format,
-				artifact.Name,
-				artifact.Bytes,
-			),
+		file := models.NewArtifactData(
+			artifact.Format,
+			artifact.Name,
+			artifact.Bytes,
 		)
+
+		file.RunID = artifact.RunID
+		result.Files = append(result.Files, file)
 	}
 
 	return result, nil

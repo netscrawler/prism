@@ -3,6 +3,7 @@ package logger
 import (
 	"context"
 	"log/slog"
+	"slices"
 )
 
 // ctxKey отделяет ключи журнала в контексте от ключей других пакетов.
@@ -31,21 +32,29 @@ func (h contextHandler) Handle(ctx context.Context, r slog.Record) error {
 	return h.Handler.Handle(ctx, r)
 }
 
+// WithAttrs сохраняет обработку атрибутов контекста в дочернем логгере.
+func (h contextHandler) WithAttrs(attrs []slog.Attr) slog.Handler {
+	return contextHandler{Handler: h.Handler.WithAttrs(attrs)}
+}
+
+// WithGroup сохраняет обработку атрибутов контекста внутри группы.
+func (h contextHandler) WithGroup(name string) slog.Handler {
+	return contextHandler{Handler: h.Handler.WithGroup(name)}
+}
+
 // AppendCtx добавляет атрибуты к контексту для последующих записей журнала.
 func AppendCtx(parent context.Context, attr ...slog.Attr) context.Context {
 	if parent == nil {
 		parent = context.Background()
 	}
 
-	if v, ok := parent.Value(slogFields).([]slog.Attr); ok {
-		v = append(v, attr...)
-
-		return context.WithValue(parent, slogFields, v)
+	if previous, ok := parent.Value(slogFields).([]slog.Attr); ok {
+		return context.WithValue(
+			parent,
+			slogFields,
+			slices.Concat(previous, attr),
+		)
 	}
 
-	v := make([]slog.Attr, 0, len(attr))
-
-	v = append(v, attr...)
-
-	return context.WithValue(parent, slogFields, v)
+	return context.WithValue(parent, slogFields, slices.Clone(attr))
 }

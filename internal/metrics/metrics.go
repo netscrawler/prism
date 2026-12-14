@@ -37,6 +37,19 @@ var (
 		Buckets: runBuckets,
 	}, []string{"kind", lReport})
 
+	// NodeDuration измеряет длительность исполнения узла графа.
+	NodeDuration = promauto.NewHistogramVec(prometheus.HistogramOpts{
+		Name:    "sbot_node_duration_seconds",
+		Help:    "Длительность исполнения узла графа.",
+		Buckets: prometheus.ExponentialBuckets(0.005, 2, 17),
+	}, []string{"component"})
+
+	// NodeErrors считает ошибки исполнения узла графа по стабильному коду.
+	NodeErrors = promauto.NewCounterVec(prometheus.CounterOpts{
+		Name: "sbot_node_errors_total",
+		Help: "Ошибки исполнения узлов графа.",
+	}, []string{"component", "code"})
+
 	// ReportLastSuccess измеряет Unix-время последнего успешного запуска отчёта.
 	ReportLastSuccess = promauto.NewGaugeVec(prometheus.GaugeOpts{
 		Name: "sbot_report_last_success_timestamp_seconds",

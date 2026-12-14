@@ -67,7 +67,7 @@ func TestFormatRun(t *testing.T) {
 
 // TestFormatRuns_Empty проверяет текст пустой истории запусков и экранирование имени отчёта.
 func TestFormatRuns_Empty(t *testing.T) {
-	got := formatRuns("a<b", nil, nil)
+	got, _ := formatRuns("a<b", nil, nil)
 	if !strings.Contains(got, "a&lt;b") ||
 		!strings.HasSuffix(got, "Запусков пока нет.") {
 		t.Errorf("unexpected: %q", got)

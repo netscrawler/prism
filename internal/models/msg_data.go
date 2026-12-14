@@ -33,6 +33,8 @@ type Data struct {
 	Type sendKind
 	// Format — формат артефакта v2. Для данных v1 поле пустое.
 	Format layout.Format
+	// RunID связывает артефакт графа с записью в журнале.
+	RunID int64 `json:"-"`
 }
 
 // NewArtifactData превращает готовый артефакт в часть отчёта, сохраняя исходное имя.

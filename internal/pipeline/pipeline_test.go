@@ -118,6 +118,8 @@ func TestRunEvaluatesFinalTables(t *testing.T) {
 	require.True(t, result.Skipped)
 	require.Empty(t, result.Artifacts)
 	require.Equal(t, pipeline.Skipped, result.Nodes["sink"].Status)
+	require.Equal(t, "skipped", result.Telemetry[0].State)
+	require.Nil(t, result.Telemetry[0].StartedAt)
 	require.Equal(t, pipeline.Skipped, result.Nodes["other_sink"].Status)
 	require.Len(t, result.FinalTables, 2)
 	require.Same(
@@ -133,6 +135,7 @@ func TestRunEvaluatesFinalTables(t *testing.T) {
 	require.NoError(t, err)
 	require.False(t, result.Skipped)
 	require.Equal(t, pipeline.Succeeded, result.Nodes["sink"].Status)
+	require.Equal(t, "succeeded", result.Telemetry[0].State)
 	require.Len(t, result.Artifacts, 2)
 }
 
@@ -360,6 +363,8 @@ func TestRunSQLBranchesAndOutputNodes(t *testing.T) {
 	require.NoError(t, err)
 	require.EqualValues(t, 3, calls.Load())
 	require.Equal(t, pipeline.Pruned, result.Nodes["prune"].Status)
+	require.Equal(t, "pruned", result.Telemetry[3].State)
+	require.Nil(t, result.Telemetry[3].StartedAt)
 	require.Equal(t, pipeline.Succeeded, result.Nodes["check"].Status)
 	require.Contains(t, result.Nodes["check"].Inputs, "check_source")
 	require.Equal(t, pipeline.Succeeded, result.Nodes["lua"].Status)

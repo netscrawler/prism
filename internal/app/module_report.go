@@ -350,6 +350,7 @@ func newBrowserPool(
 
 func newGraphRunner(
 	cfg *config.Config,
+	log *slog.Logger,
 	pool *browser.Pool,
 	mb *metabase.Metabase,
 	appM *appmetrica.Collector,
@@ -364,6 +365,7 @@ func newGraphRunner(
 		Workdir: cfg.Run.Workdir,
 		DuckDB:  cfg.DuckDB,
 		Browser: pool,
+		Log:     log,
 	}, map[string]collector.SourceFetcher{
 		"src.metabase":       mb,
 		"src.appmetrica":     appM,

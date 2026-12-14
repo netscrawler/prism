@@ -10,12 +10,48 @@ import (
 
 	"support_bot/internal/dsl"
 	"support_bot/internal/models"
+	"support_bot/internal/pipeline"
+	"support_bot/internal/processor/duck"
+
+	"github.com/stretchr/testify/require"
 )
 
 // failedParamEvaluator возвращает ошибку при вычислении параметров запроса.
 type failedParamEvaluator struct {
 	// fakeEvaluator предоставляет остальные методы тестового интерфейса.
 	fakeEvaluator
+}
+
+func TestGenerateRecordsGraphCancelledBeforeDispatch(t *testing.T) {
+	t.Parallel()
+
+	log := slog.New(slog.DiscardHandler)
+	runner, err := pipeline.New(
+		pipeline.Config{DuckDB: duck.Config{Threads: 2}, Log: log},
+		nil,
+	)
+	require.NoError(t, err)
+
+	g := New(nil, nil, nil, 1, log, Graph{Runner: runner})
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+
+	result, err := g.Generate(ctx, models.Report{
+		RunID: 19,
+		DSL: []byte(`{"schema_version":2,"name":"r","title":"Test","nodes":[
+			{"id":"used","component":"xf.sql","properties":{"sql":"select 1"}},
+			{"id":"unused","component":"xf.sql","properties":{"sql":"select 2"}},
+			{"id":"sink","component":"snk.report","inputs":["used"],"properties":{}}
+		]}`),
+	})
+	require.ErrorIs(t, err, context.Canceled)
+	require.NotNil(t, result.Pipeline)
+	require.EqualValues(t, 19, result.Pipeline.RunID)
+	require.Len(t, result.Pipeline.Telemetry, 3)
+	require.Equal(t, "cancelled", result.Pipeline.Telemetry[0].State)
+	require.Equal(t, "pruned", result.Pipeline.Telemetry[1].State)
+	require.Equal(t, "cancelled", result.Pipeline.Telemetry[2].State)
+	require.Nil(t, result.Pipeline.Telemetry[0].StartedAt)
 }
 
 // EvalStr возвращает ошибку для проверки обработки неверного параметра.

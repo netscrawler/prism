@@ -25,6 +25,8 @@ const (
 
 // Store хранит историю запусков и возвращает сведения о предыдущих запусках.
 type Store interface {
+	// ReserveID выделяет идентификатор запуска до исполнения графа.
+	ReserveID(ctx context.Context) (int64, error)
 	// Insert сохраняет запись запуска отчёта.
 	Insert(ctx context.Context, run models.Run) error
 	// LastStatus возвращает статус предыдущего запуска отчёта и признак его наличия.
@@ -65,6 +67,11 @@ func New(store Store, alerter Alerter, cfg Config, log *slog.Logger) *Recorder {
 // bad указывает, является ли статус запуска ошибкой или частичным успехом.
 func bad(s models.RunStatus) bool {
 	return s == models.RunStatusFailed || s == models.RunStatusPartial
+}
+
+// ReserveID выделяет идентификатор запуска до исполнения графа.
+func (r *Recorder) ReserveID(ctx context.Context) (int64, error) {
+	return r.store.ReserveID(ctx)
 }
 
 // Record пишет запуск и для cron/manual уведомляет о переходе сбой <-> норма.

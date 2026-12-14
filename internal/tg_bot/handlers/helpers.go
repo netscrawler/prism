@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf16"
 
 	"support_bot/internal/models"
 	"support_bot/internal/tg_bot/menu"
@@ -23,6 +24,8 @@ const (
 	maxCallbackData = 64
 	// runErrMaxRunes ограничивает длину текста ошибки запуска в сообщении.
 	runErrMaxRunes = 200
+	// telegramMessageMax ограничивает объём текста сообщения.
+	telegramMessageMax = 4096
 )
 
 // mapReportRPLToMarkup строит кнопки пользовательского списка отчётов.
@@ -391,41 +394,110 @@ var runStatusIcon = map[models.RunStatus]string{
 }
 
 // formatRuns форматирует историю запусков отчёта для Telegram.
-func formatRuns(name string, runs []models.Run, err error) string {
-	head := fmt.Sprintf(
-		"🧾 Последние запуски <b>%s</b>",
-		html.EscapeString(name),
-	)
+func formatRuns(name string, runs []models.Run, err error) (string, string) {
+	const heading = "🧾 Последние запуски "
 
+	head := heading + "<b>" + html.EscapeString(name) + "</b>"
 	switch {
 	case err != nil:
-		return head + "\n\nНе удалось получить журнал запусков."
+		return head + "\n\nНе удалось получить журнал запусков.", ""
 	case len(runs) == 0:
-		return head + "\n\nЗапусков пока нет."
+		return head + "\n\nЗапусков пока нет.", ""
 	}
 
-	var sb strings.Builder
+	var full strings.Builder
 
-	sb.WriteString(head + "\n")
-
-	for _, r := range runs {
-		sb.WriteString("\n" + formatRun(r))
+	for _, run := range runs {
+		full.WriteString("\n\n" + runText(run))
+		writeRunNodes(&full, run.Nodes)
 	}
 
-	return sb.String()
+	complete := head + html.EscapeString(full.String())
+	if fitsTelegramMessage(complete) {
+		return complete, ""
+	}
+
+	var brief strings.Builder
+
+	brief.WriteString(head + "\n")
+
+	for _, run := range runs {
+		run.Error = ""
+		run.Reason = ""
+		brief.WriteString("\n" + formatRun(run))
+	}
+
+	return brief.String(), heading + name + full.String() + "\n"
+}
+
+func fitsTelegramMessage(text string) bool {
+	units := 0
+	for _, r := range text {
+		units += utf16.RuneLen(r)
+		if units > telegramMessageMax {
+			return false
+		}
+	}
+
+	return true
+}
+
+func writeRunNodes(out *strings.Builder, nodes []models.RunNodeTelemetry) {
+	for _, node := range nodes {
+		start := "—"
+		if node.StartedAt != nil {
+			start = node.StartedAt.Local().Format("02.01.2006 15:04:05.000")
+		}
+
+		fmt.Fprintf(out,
+			"\n  %s · %s · %s · начало %s · %d мс",
+			node.NodeID, node.Component, node.State, start, node.DurationMS)
+
+		for _, stat := range node.Tables {
+			fmt.Fprintf(
+				out,
+				"\n    Строк в таблице %s — %d",
+				stat.Name,
+				stat.Rows,
+			)
+		}
+
+		for _, file := range node.Artifacts {
+			fmt.Fprintf(
+				out,
+				"\n    Артефакт %s · %d Б",
+				file.Name,
+				file.Size,
+			)
+		}
+
+		if detail := strings.TrimSpace(
+			node.Code + " " + node.Message,
+		); detail != "" {
+			out.WriteString("\n    " + detail)
+		}
+	}
 }
 
 // formatRun форматирует один запуск отчёта для Telegram.
 func formatRun(r models.Run) string {
+	return html.EscapeString(runText(r))
+}
+
+func runText(r models.Run) string {
 	icon := runStatusIcon[r.Status]
 	line := fmt.Sprintf(
 		"%s · %s · %s %s · %s",
 		r.StartedAt.Local().Format("02.01 15:04"),
-		html.EscapeString(string(r.Kind)),
+		r.Kind,
 		icon,
-		html.EscapeString(string(r.Status)),
+		r.Status,
 		r.FinishedAt.Sub(r.StartedAt).Round(100*time.Millisecond),
 	)
+
+	if r.ID != 0 {
+		line = fmt.Sprintf("#%d · %s", r.ID, line)
+	}
 
 	detail := r.Error
 	if detail == "" {
@@ -440,5 +512,5 @@ func formatRun(r models.Run) string {
 		detail = string(rs[:runErrMaxRunes]) + "…"
 	}
 
-	return line + " · " + html.EscapeString(detail)
+	return line + " · " + detail
 }
