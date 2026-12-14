@@ -171,6 +171,20 @@ func TestGenerate_NegativeEvaluationSkipsExport(t *testing.T) {
 // TestGenerator_Generate_ReturnsExportedFiles проверяет публичный метод
 // Generate через воркер-пул: запрос отправляется в канал задач и результат
 // генерации (approve = true, экспортированный файл) приходит обратно.
+func TestGeneratorRejectsDSLUntilV2ExecutionIsAvailable(t *testing.T) {
+	t.Parallel()
+
+	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+	defer cancel()
+
+	report := models.Report{DSL: []byte(`{"schema_version":2}`)}
+
+	_, _, _, err := new(Generator).Generate(ctx, report)
+	if err == nil || err.Error() != "not_implemented_v2" {
+		t.Fatalf("Generate() error = %v, want not_implemented_v2", err)
+	}
+}
+
 func TestGenerator_Generate_ReturnsExportedFiles(t *testing.T) {
 	g := &Generator{
 		c:          make(chan job),

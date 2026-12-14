@@ -14,6 +14,11 @@ import (
 
 // Report содержит настройки сбора, обработки, экспорта и доставки отчёта.
 type Report struct {
+	// DSL содержит исходное определение отчёта v2.
+	DSL json.RawMessage `json:"-"`
+	// DSLUsesPeriod задаёт признак периода для определения v2.
+	DSLUsesPeriod bool `json:"-"`
+
 	// Name — системное имя отчёта.
 	Name string `json:"name"`
 	// Title — название отчёта для пользователя.
@@ -47,8 +52,12 @@ type Report struct {
 	Period PeriodName `json:"-"`
 }
 
-// UsesPeriod сообщает, есть ли в параметрах карточек обращение к period_*.
+// UsesPeriod сообщает, нужно ли выбирать период отчёта.
 func (r Report) UsesPeriod() bool {
+	if len(r.DSL) > 0 {
+		return r.DSLUsesPeriod
+	}
+
 	for _, q := range r.Queries {
 		if bytes.Contains(q.RawParams, []byte("period_")) {
 			return true

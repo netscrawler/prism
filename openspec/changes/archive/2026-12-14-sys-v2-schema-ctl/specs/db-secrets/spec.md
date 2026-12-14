@@ -40,12 +40,12 @@
 - **THEN** запрос уходит с этим секретом
 
 ### Requirement: Управление секретами через ctl
-`ctl secret set -name <имя> -host <хост>` SHALL читать значение из stdin и создавать или заменять секрет. `ctl secret list` SHALL выводить только имена. `ctl secret delete -name <имя>` SHALL удалять секрет и MUST отказывать, пока на него ссылается хотя бы один узел `src.http` текущего DSL отчёта или снимок незавершённого запуска. Расшифрованное значение MUST не выводиться ни одной командой.
+`ctl secret set -name <имя> -host <хост>` SHALL читать значение из stdin и создавать или заменять секрет. `ctl secret list` SHALL выводить только имена. `ctl secret delete -name <имя>` SHALL удалять секрет и MUST отказывать, пока на него ссылается хотя бы один узел `src.http` сохранённого DSL отчёта, включая архивные отчёты. Расшифрованное значение MUST не выводиться ни одной командой.
 
 #### Scenario: Создание из stdin
 - **WHEN** `echo -n t0k | sbot ctl secret set -name billing_token -host billing.local`
 - **THEN** секрет создан, в выводе нет `t0k`
 
 #### Scenario: Удаление используемого
-- **WHEN** узел `src.http` отчёта ссылается на `billing_token` и выполняется `ctl secret delete -name billing_token`
+- **WHEN** узел `src.http` сохранённого отчёта ссылается на `billing_token` и выполняется `ctl secret delete -name billing_token`
 - **THEN** команда завершается ошибкой, секрет остаётся

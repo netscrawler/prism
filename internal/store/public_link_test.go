@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"testing"
 	"time"
 
@@ -60,16 +61,16 @@ func TestReportStore_GetByPublicID_Expiry(t *testing.T) {
 			pool.ExpectQuery("select report_id, expires_at from public_reports").
 				WithArgs(pgxmock.AnyArg()).
 				WillReturnRows(pgxmock.NewRows([]string{"report_id", "expires_at"}).
-					AddRow(int64(1), tstz(tt.expires)))
+					AddRow(pgtype.UUID{Valid: true}, tstz(tt.expires)))
 
 			if tt.wantGetRow {
 				// ErrNoRows из GetByID доказывает, что запрос отчёта выполнен.
-				pool.ExpectQuery("select r.id, r.name").
-					WithArgs(int64(1)).
+				pool.ExpectQuery("GetReportRowByID").
+					WithArgs(pgtype.UUID{Valid: true}).
 					WillReturnError(pgx.ErrNoRows)
 			}
 
-			s := NewReportStoreForTest(sqlcgen.New(pool))
+			s := &ReportStore{q: sqlcgen.New(pool), log: slog.Default()}
 
 			_, err = s.GetByPublicID(context.Background(), testPublicID)
 			if !errors.Is(err, tt.wantErr) {
@@ -91,11 +92,11 @@ func TestReportStore_CreatePublicLink_UnknownReport(t *testing.T) {
 	}
 	defer pool.Close()
 
-	pool.ExpectQuery("select r.id, r.name").
+	pool.ExpectQuery("GetAnyReportRowByName").
 		WithArgs("nope").
 		WillReturnError(pgx.ErrNoRows)
 
-	s := NewReportStoreForTest(sqlcgen.New(pool))
+	s := &ReportStore{q: sqlcgen.New(pool), log: slog.Default()}
 
 	if _, err := s.CreatePublicLink(
 		context.Background(),
@@ -146,13 +147,13 @@ func TestReportStore_ExpirePublicLink(t *testing.T) {
 			if tt.exists {
 				get.WillReturnRows(
 					pgxmock.NewRows([]string{"report_id", "expires_at"}).
-						AddRow(int64(1), tstz(nil)),
+						AddRow(pgtype.UUID{Valid: true}, tstz(nil)),
 				)
 			} else {
 				get.WillReturnError(pgx.ErrNoRows)
 			}
 
-			s := NewReportStoreForTest(sqlcgen.New(pool))
+			s := &ReportStore{q: sqlcgen.New(pool), log: slog.Default()}
 
 			expired, err := s.ExpirePublicLink(
 				context.Background(),

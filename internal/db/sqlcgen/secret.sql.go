@@ -66,6 +66,44 @@ func (q *Queries) ListSecrets(ctx context.Context) ([]ListSecretsRow, error) {
 	return items, nil
 }
 
+const lockSecretForDelete = `-- name: LockSecretForDelete :one
+select name from secrets where name = $1 for update
+`
+
+func (q *Queries) LockSecretForDelete(ctx context.Context, name string) (string, error) {
+	row := q.db.QueryRow(ctx, lockSecretForDelete, name)
+	var name_2 string
+	err := row.Scan(&name_2)
+	return name_2, err
+}
+
+const lockSecretReference = `-- name: LockSecretReference :one
+select name from secrets where name = $1 for key share
+`
+
+func (q *Queries) LockSecretReference(ctx context.Context, name string) (string, error) {
+	row := q.db.QueryRow(ctx, lockSecretReference, name)
+	var name_2 string
+	err := row.Scan(&name_2)
+	return name_2, err
+}
+
+const reportUsesSecret = `-- name: ReportUsesSecret :one
+select exists (
+    select 1 from reports r
+    cross join lateral json_array_elements(r.dsl->'nodes') as source(node)
+    where source.node->>'component' = 'src.http'
+      and source.node->'properties'->>'secret' = $1::text
+)
+`
+
+func (q *Queries) ReportUsesSecret(ctx context.Context, secretName string) (bool, error) {
+	row := q.db.QueryRow(ctx, reportUsesSecret, secretName)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
 const upsertSecret = `-- name: UpsertSecret :exec
 insert into secrets(name, value, host) values ($1, $2, $3)
 on conflict (name) do update

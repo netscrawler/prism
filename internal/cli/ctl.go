@@ -1,9 +1,7 @@
 package cli
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -15,7 +13,6 @@ import (
 	"strings"
 
 	"support_bot/internal/config"
-	"support_bot/internal/models"
 	"support_bot/internal/postgres"
 	"support_bot/internal/processor/lua"
 	"support_bot/internal/service"
@@ -109,185 +106,6 @@ func closeFile(f *os.File) {
 	}
 }
 
-// exportReportsDslFromDB выгружает определения отчётов из БД в отдельные JSON-файлы.
-func exportReportsDslFromDB(args []string) error {
-	fs := flag.NewFlagSet("ctl export", flag.ContinueOnError)
-
-	cfgPath := fs.String("config", "", "Путь к конфигурационному файлу")
-	out := fs.String("out", "", "Путь к папке для сохранения отчетов")
-
-	if err := fs.Parse(args); err != nil {
-		return err
-	}
-
-	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt)
-	defer cancel()
-
-	db, err := setupDB(ctx, *cfgPath)
-	if err != nil {
-		return err
-	}
-	defer closeDB(ctx, db)
-
-	mng := service.NewReportManager(
-		store.NewReportStore(db.GetConn(), slog.Default()),
-		service.NewReportValidation(),
-		slog.Default(),
-	)
-
-	// Load может вернуть часть отчётов вместе с ошибкой: сохраняем собранные.
-	reports, loadErr := mng.Load(ctx)
-
-	fmt.Fprintf(os.Stdout, "Loaded %d reports from db\n", len(reports))
-
-	for _, r := range reports {
-		data, err := json.MarshalIndent(r, "", "  ")
-		if err != nil {
-			slog.Error(
-				"Unable to marshal report",
-				"report",
-				r.Name,
-				"error",
-				err,
-			)
-
-			continue
-		}
-
-		fName := strings.ToLower(r.Name)
-		rP := filepath.Join(*out, fName+".json")
-
-		if err := os.MkdirAll(filepath.Dir(rP), 0o750); err != nil {
-			return fmt.Errorf("create directory: %w", err)
-		}
-
-		if err := os.WriteFile(rP, data, 0o600); err != nil {
-			slog.Error("Unable to save report", "path", rP, "error", err)
-
-			continue
-		}
-
-		fmt.Fprintf(os.Stdout, "Saved report %s to %s\n", r.Name, rP)
-	}
-
-	if loadErr != nil {
-		return fmt.Errorf("load reports from db: %w", loadErr)
-	}
-
-	return nil
-}
-
-// createReportDSLTemplate создаёт пример определения отчёта в файле или стандартном выводе.
-func createReportDSLTemplate(args []string) error {
-	fs := flag.NewFlagSet("ctl create", flag.ContinueOnError)
-
-	out := fs.String("out", "", "Путь к файлу для сохранения шаблона")
-	if err := fs.Parse(args); err != nil {
-		return err
-	}
-
-	var wr io.Writer
-
-	if *out != "" {
-		file, err := os.OpenFile(
-			*out,
-			os.O_CREATE|os.O_WRONLY|os.O_TRUNC,
-			0o600,
-		)
-		if err != nil {
-			return fmt.Errorf("create file: %w", err)
-		}
-		defer closeFile(file)
-
-		wr = file
-	} else {
-		wr = os.Stdout
-	}
-
-	b, err := json.MarshalIndent(models.ReportExample, "", "  ")
-	if err != nil {
-		return fmt.Errorf("marshal report example: %w", err)
-	}
-
-	_, err = wr.Write(b)
-	if err != nil {
-		return fmt.Errorf("write report example: %w", err)
-	}
-
-	return nil
-}
-
-// applyDSLs читает определения отчётов из файлов и сохраняет их в БД.
-func applyDSLs(args []string) error {
-	fs := flag.NewFlagSet("ctl apply", flag.ContinueOnError)
-
-	cfgPath := fs.String("config", "", "Путь к конфигурационному файлу")
-	dslsPath := fs.String("report", "", "Путь к файлу с отчетами")
-
-	if err := fs.Parse(args); err != nil {
-		return err
-	}
-
-	patterns := append([]string{}, fs.Args()...)
-	if *dslsPath != "" {
-		patterns = append([]string{*dslsPath}, patterns...)
-	}
-
-	if len(patterns) == 0 {
-		return errors.New("no report path provided")
-	}
-
-	files, err := ResolveFiles(patterns...)
-	if err != nil {
-		return fmt.Errorf("resolve files: %w", err)
-	}
-
-	fmt.Fprintf(os.Stdout, "Seen %d files: %v\n", len(files), files)
-
-	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt)
-	defer cancel()
-
-	db, err := setupDB(ctx, *cfgPath)
-	if err != nil {
-		return err
-	}
-	defer closeDB(ctx, db)
-
-	mng := service.NewReportManager(
-		store.NewReportStore(db.GetConn(), slog.Default()),
-		service.NewReportValidation(),
-		slog.Default(),
-	)
-
-	for _, f := range files {
-		if filepath.Ext(f) != ".json" {
-			fmt.Fprintf(os.Stderr, "Skipping file %s: not a JSON file\n", f)
-
-			continue
-		}
-
-		file, err := os.ReadFile(f)
-		if err != nil {
-			slog.Error("Unable to read file", "path", f, "error", err)
-
-			continue
-		}
-
-		fmt.Fprintf(os.Stdout, "Saving report %s\n", f)
-
-		err = mng.Create(ctx, bytes.NewReader(file))
-		if err != nil {
-			slog.Error("Unable to save report to db", "path", f, "error", err)
-
-			continue
-		}
-
-		fmt.Fprintf(os.Stdout, "Saved report %s\n", f)
-	}
-
-	return nil
-}
-
 // ResolveFiles разворачивает пути и шаблоны имён в список файлов определений отчётов.
 func ResolveFiles(patterns ...string) ([]string, error) {
 	var files []string
@@ -308,62 +126,6 @@ func ResolveFiles(patterns ...string) ([]string, error) {
 	}
 
 	return files, nil
-}
-
-// validateDSLs проверяет определения отчётов в указанных файлах.
-func validateDSLs(args []string) error {
-	fs := flag.NewFlagSet("ctl validate", flag.ContinueOnError)
-	dslsPath := fs.String("report", "", "Путь к файлу с отчетами")
-
-	if err := fs.Parse(args); err != nil {
-		return err
-	}
-
-	patterns := append([]string{}, fs.Args()...)
-	if *dslsPath != "" {
-		patterns = append([]string{*dslsPath}, patterns...)
-	}
-
-	if len(patterns) == 0 {
-		return errors.New("no report path provided")
-	}
-
-	files, err := ResolveFiles(patterns...)
-	if err != nil {
-		return fmt.Errorf("resolve files: %w", err)
-	}
-
-	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt)
-	defer cancel()
-
-	validator := service.NewReportValidation()
-
-	for _, f := range files {
-		if filepath.Ext(f) != ".json" {
-			continue
-		}
-
-		file, err := os.ReadFile(f)
-		if err != nil {
-			slog.Error("Unable to read file", "path", f, "error", err)
-
-			continue
-		}
-
-		var report models.Report
-
-		if err := json.Unmarshal(file, &report); err != nil {
-			return fmt.Errorf("unmarshal report %s: %w", f, err)
-		}
-
-		if err := validator.Validate(ctx, report); err != nil {
-			return fmt.Errorf("validate report %s: %w", f, err)
-		}
-
-		fmt.Fprintf(os.Stdout, "Report %s is valid\n", f)
-	}
-
-	return nil
 }
 
 // scriptCtl разбирает подкоманды управления Lua-скриптами.

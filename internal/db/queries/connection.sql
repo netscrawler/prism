@@ -19,3 +19,16 @@ select exists(select 1 from connections where kind = $1);
 -- name: LockConnectionImport :exec
 -- First key is the CONN namespace. The two-integer key space is separate from bigint account locks.
 select pg_advisory_xact_lock(1129270862, 1);
+
+-- name: LockReportConnection :one
+select kind, coalesce(properties->>'grafana', '')::text as grafana
+from connections
+where name = sqlc.arg(name) and kind = any(sqlc.arg(kinds)::text[])
+order by kind limit 1 for share;
+
+-- name: ConnectionNameExists :one
+select exists(select 1 from connections where name = $1);
+
+-- name: ListPrometheusUsingGrafana :many
+select name from connections
+where kind = 'prometheus' and properties->>'grafana' = sqlc.arg(grafana_name)::text;

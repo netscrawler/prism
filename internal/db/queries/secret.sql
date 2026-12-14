@@ -11,3 +11,17 @@ select name, host from secrets order by name;
 
 -- name: DeleteSecret :execrows
 delete from secrets where name = $1;
+
+-- name: LockSecretReference :one
+select name from secrets where name = $1 for key share;
+
+-- name: LockSecretForDelete :one
+select name from secrets where name = $1 for update;
+
+-- name: ReportUsesSecret :one
+select exists (
+    select 1 from reports r
+    cross join lateral json_array_elements(r.dsl->'nodes') as source(node)
+    where source.node->>'component' = 'src.http'
+      and source.node->'properties'->>'secret' = sqlc.arg(secret_name)::text
+);

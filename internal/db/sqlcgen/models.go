@@ -113,16 +113,6 @@ type EmailTemplate struct {
 	Body    *string
 }
 
-type Evaluate struct {
-	ID   int32
-	Expr string
-}
-
-type ExportFormat struct {
-	ID     int32
-	Format *string
-}
-
 type LdapMapping struct {
 	ID            pgtype.UUID
 	AdGroupGuid   pgtype.UUID
@@ -153,28 +143,12 @@ type LuaScript struct {
 	Script string
 }
 
-type Pipeline struct {
-	ID       int32
-	Pipeline []byte
-}
-
 type PublicReport struct {
 	ID        int32
 	PublicID  pgtype.UUID
-	ReportID  int64
+	ReportID  pgtype.UUID
 	CreatedAt pgtype.Timestamptz
 	ExpiresAt pgtype.Timestamptz
-}
-
-type Query struct {
-	ID       int32
-	CardUuid string
-	Title    string
-	QType    string
-	Params   []byte
-	Query    *string
-	Options  []byte
-	Secret   *string
 }
 
 type Recipient struct {
@@ -190,25 +164,25 @@ type Recipient struct {
 }
 
 type Report struct {
-	ID            int32
-	Name          string
-	Active        bool
-	Title         string
-	EvalID        int64
-	AccessFromLk  bool
-	PipelineID    *int64
-	Dedup         bool
-	DefaultPeriod string
+	ID             pgtype.UUID
+	Name           string
+	Dsl            []byte
+	Active         bool
+	Archived       bool
+	Revision       int64
+	UpdatedAt      pgtype.Timestamptz
+	UpdatedByID    pgtype.UUID
+	UpdatedByLogin string
 }
 
 type ReportCron struct {
-	ReportID int32
+	ReportID pgtype.UUID
 	CronID   int32
 }
 
-type ReportQuery struct {
-	ReportID int32
-	QueryID  int32
+type ReportRecipient struct {
+	ReportID    pgtype.UUID
+	RecipientID int32
 }
 
 type ReportRun struct {
@@ -224,21 +198,8 @@ type ReportRun struct {
 	DataHash   *string
 }
 
-type ReportTemplate struct {
-	ReportID   int32
-	TemplateID int32
-}
-
-type ReportsExport struct {
-	ReportID  *int32
-	FormatID  *int32
-	FileName  *string
-	SortOrder []byte
-}
-
-type ReportsRecipient struct {
-	ReportID    *int32
-	RecipientID *int32
+type SchemaInfo struct {
+	Version int32
 }
 
 type Secret struct {
@@ -282,11 +243,4 @@ type TelegramLinkCode struct {
 type TelegramLinkIssue struct {
 	AccountID pgtype.UUID
 	IssuedAt  pgtype.Timestamptz
-}
-
-type Template struct {
-	ID           int32
-	TemplateText *string
-	Title        *string
-	Type         string
 }

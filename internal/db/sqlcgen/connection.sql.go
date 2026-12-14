@@ -11,6 +11,17 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const connectionNameExists = `-- name: ConnectionNameExists :one
+select exists(select 1 from connections where name = $1)
+`
+
+func (q *Queries) ConnectionNameExists(ctx context.Context, name string) (bool, error) {
+	row := q.db.QueryRow(ctx, connectionNameExists, name)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
 const getConnection = `-- name: GetConnection :one
 select id, name, kind, properties, secrets, revision, updated_at, updated_by_id, updated_by_login
 from connections
@@ -115,6 +126,31 @@ func (q *Queries) InsertConnection(ctx context.Context, arg InsertConnectionPara
 	return err
 }
 
+const listPrometheusUsingGrafana = `-- name: ListPrometheusUsingGrafana :many
+select name from connections
+where kind = 'prometheus' and properties->>'grafana' = $1::text
+`
+
+func (q *Queries) ListPrometheusUsingGrafana(ctx context.Context, grafanaName string) ([]string, error) {
+	rows, err := q.db.Query(ctx, listPrometheusUsingGrafana, grafanaName)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []string
+	for rows.Next() {
+		var name string
+		if err := rows.Scan(&name); err != nil {
+			return nil, err
+		}
+		items = append(items, name)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const lockConnectionImport = `-- name: LockConnectionImport :exec
 select pg_advisory_xact_lock(1129270862, 1)
 `
@@ -123,4 +159,28 @@ select pg_advisory_xact_lock(1129270862, 1)
 func (q *Queries) LockConnectionImport(ctx context.Context) error {
 	_, err := q.db.Exec(ctx, lockConnectionImport)
 	return err
+}
+
+const lockReportConnection = `-- name: LockReportConnection :one
+select kind, coalesce(properties->>'grafana', '')::text as grafana
+from connections
+where name = $1 and kind = any($2::text[])
+order by kind limit 1 for share
+`
+
+type LockReportConnectionParams struct {
+	Name  string
+	Kinds []string
+}
+
+type LockReportConnectionRow struct {
+	Kind    string
+	Grafana string
+}
+
+func (q *Queries) LockReportConnection(ctx context.Context, arg LockReportConnectionParams) (LockReportConnectionRow, error) {
+	row := q.db.QueryRow(ctx, lockReportConnection, arg.Name, arg.Kinds)
+	var i LockReportConnectionRow
+	err := row.Scan(&i.Kind, &i.Grafana)
+	return i, err
 }

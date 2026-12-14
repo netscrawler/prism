@@ -130,6 +130,10 @@ func (g *Generator) Generate(
 	ctx context.Context,
 	report models.Report,
 ) (models.Dataset, []models.Data, bool, error) {
+	if len(report.DSL) > 0 {
+		return nil, nil, false, errors.New("not_implemented_v2")
+	}
+
 	result := make(chan jobResult, 1)
 
 	select {

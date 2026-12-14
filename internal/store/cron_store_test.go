@@ -59,7 +59,7 @@ func TestCronStore_LoadEvents_MapsActiveReportLinks(t *testing.T) {
 	}
 	defer pool.Close()
 
-	pool.ExpectQuery("from report_crons rc join crons c on c.id = rc.cron_id join reports r on r.id = rc.report_id where r.active = true").
+	pool.ExpectQuery("from report_crons rc join crons c on c.id = rc.cron_id join reports r on r.id = rc.report_id where r.active and not r.archived").
 		WillReturnRows(pgxmock.NewRows([]string{"cron_name", "report_name"}).AddRow("weekly", "sales"))
 
 	store := &CronStore{q: sqlcgen.New(pool)}
@@ -89,7 +89,7 @@ func TestCronStore_LoadEventsByCronName_MapsOnlyRequestedCron(t *testing.T) {
 	}
 	defer pool.Close()
 
-	pool.ExpectQuery("where c.name = \\$1 and r.active = true").
+	pool.ExpectQuery("where c.name = \\$1 and r.active and not r.archived").
 		WithArgs("weekly").
 		WillReturnRows(pgxmock.NewRows([]string{"cron_name", "report_name"}).AddRow("weekly", "sales"))
 

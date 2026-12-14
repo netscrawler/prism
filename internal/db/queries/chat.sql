@@ -3,7 +3,10 @@
 -- ReportStore.Create (FindChatIDByChatID/CreateChat, добавлены в фазе 1).
 
 -- name: FindChatIDByChatID :one
-select id from chats where chat_id = $1;
+select id from chats where chat_id = $1 and ch_type = 'tg';
+
+-- name: FindChatIDByChannel :one
+select id from chats where chat_id = $1 and ch_type = $2;
 
 -- name: CreateChat :one
 insert into chats(chat_id, title, type, description, is_active, ch_type)

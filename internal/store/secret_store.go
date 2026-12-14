@@ -10,13 +10,15 @@ import (
 	"support_bot/internal/models"
 	"support_bot/internal/pkg/secret"
 
-	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 // SecretStore хранит зашифрованные секреты (таблица secrets).
 // cipher может быть nil: тогда Set и Get возвращают ошибку.
 type SecretStore struct {
+	pool txBeginner
+
 	// q выполняет типизированные запросы к PostgreSQL.
 	q *sqlcgen.Queries
 	// cipher шифрует и расшифровывает сохранённые секреты.
@@ -25,7 +27,7 @@ type SecretStore struct {
 
 // NewSecretStore создаёт хранилище зашифрованных секретов.
 func NewSecretStore(pool *pgxpool.Pool, c *secret.Cipher) *SecretStore {
-	return &SecretStore{q: sqlcgen.New(pool), cipher: c}
+	return &SecretStore{pool: pool, q: sqlcgen.New(pool), cipher: c}
 }
 
 // errNoSecretsKey сообщает об отсутствии ключа шифрования секретов.
@@ -110,21 +112,28 @@ func (s *SecretStore) List(ctx context.Context) ([]SecretInfo, error) {
 
 // Delete удаляет секрет по имени.
 func (s *SecretStore) Delete(ctx context.Context, name string) error {
-	n, err := s.q.DeleteSecret(ctx, name)
+	return ExecTx(ctx, s.pool, func(q *sqlcgen.Queries) error {
+		if _, err := q.LockSecretForDelete(ctx, name); err != nil {
+			if errors.Is(err, pgx.ErrNoRows) {
+				return fmt.Errorf("secret %q not found", name)
+			}
 
-	var pgErr *pgconn.PgError
+			return fmt.Errorf("lock secret %q: %w", name, err)
+		}
 
-	if errors.As(err, &pgErr) && pgErr.Code == "23503" {
-		return fmt.Errorf("secret %q is used by queries", name)
-	}
+		used, err := q.ReportUsesSecret(ctx, name)
+		if err != nil {
+			return fmt.Errorf("find reports using secret %q: %w", name, err)
+		}
 
-	if err != nil {
-		return fmt.Errorf("delete secret %q: %w", name, err)
-	}
+		if used {
+			return fmt.Errorf("secret %q is used by reports", name)
+		}
 
-	if n == 0 {
-		return fmt.Errorf("secret %q not found", name)
-	}
+		if _, err := q.DeleteSecret(ctx, name); err != nil {
+			return fmt.Errorf("delete secret %q: %w", name, err)
+		}
 
-	return nil
+		return nil
+	})
 }

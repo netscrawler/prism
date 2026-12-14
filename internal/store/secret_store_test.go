@@ -10,7 +10,6 @@ import (
 	"support_bot/internal/pkg/secret"
 
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/pashagolub/pgxmock/v4"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -27,7 +26,7 @@ func newSecretStore(
 	require.NoError(t, err)
 	t.Cleanup(pool.Close)
 
-	s := &SecretStore{q: sqlcgen.New(pool)}
+	s := &SecretStore{pool: pool, q: sqlcgen.New(pool)}
 
 	if withKey {
 		k := make([]byte, 32)
@@ -144,26 +143,36 @@ func TestSecretStore_List(t *testing.T) {
 func TestSecretStore_Delete(t *testing.T) {
 	s, pool := newSecretStore(t, false)
 
-	pool.ExpectExec("delete from secrets").
-		WithArgs("ok").
+	pool.ExpectBegin()
+	expectSecretLock(pool, "ok")
+	pool.ExpectQuery("ReportUsesSecret").WithArgs("ok").
+		WillReturnRows(pgxmock.NewRows([]string{"exists"}).AddRow(false))
+	pool.ExpectExec("delete from secrets").WithArgs("ok").
 		WillReturnResult(pgxmock.NewResult("DELETE", 1))
-	require.NoError(t, s.Delete(context.Background(), "ok"))
+	pool.ExpectCommit()
+	require.NoError(t, s.Delete(t.Context(), "ok"))
 
-	pool.ExpectExec("delete from secrets").
+	pool.ExpectBegin()
+	pool.ExpectQuery("LockSecretForDelete").
 		WithArgs("gone").
-		WillReturnResult(pgxmock.NewResult("DELETE", 0))
-	require.ErrorContains(
-		t,
-		s.Delete(context.Background(), "gone"),
-		`"gone" not found`,
-	)
+		WillReturnError(pgx.ErrNoRows)
+	pool.ExpectRollback()
+	require.ErrorContains(t, s.Delete(t.Context(), "gone"), `"gone" not found`)
 
-	pool.ExpectExec("delete from secrets").
-		WithArgs("used").
-		WillReturnError(&pgconn.PgError{Code: "23503"})
+	pool.ExpectBegin()
+	expectSecretLock(pool, "used")
+	pool.ExpectQuery("ReportUsesSecret").WithArgs("used").
+		WillReturnRows(pgxmock.NewRows([]string{"exists"}).AddRow(true))
+	pool.ExpectRollback()
 	require.ErrorContains(
 		t,
-		s.Delete(context.Background(), "used"),
-		`secret "used" is used by queries`,
+		s.Delete(t.Context(), "used"),
+		`secret "used" is used by reports`,
 	)
+	require.NoError(t, pool.ExpectationsWereMet())
+}
+
+func expectSecretLock(pool pgxmock.PgxPoolIface, name string) {
+	pool.ExpectQuery("LockSecretForDelete").WithArgs(name).
+		WillReturnRows(pgxmock.NewRows([]string{"name"}).AddRow(name))
 }

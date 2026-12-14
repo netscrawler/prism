@@ -50,9 +50,25 @@ func (q *Queries) DeleteChat(ctx context.Context, id int32) (int64, error) {
 	return result.RowsAffected(), nil
 }
 
+const findChatIDByChannel = `-- name: FindChatIDByChannel :one
+select id from chats where chat_id = $1 and ch_type = $2
+`
+
+type FindChatIDByChannelParams struct {
+	ChatID int64
+	ChType string
+}
+
+func (q *Queries) FindChatIDByChannel(ctx context.Context, arg FindChatIDByChannelParams) (int32, error) {
+	row := q.db.QueryRow(ctx, findChatIDByChannel, arg.ChatID, arg.ChType)
+	var id int32
+	err := row.Scan(&id)
+	return id, err
+}
+
 const findChatIDByChatID = `-- name: FindChatIDByChatID :one
 
-select id from chats where chat_id = $1
+select id from chats where chat_id = $1 and ch_type = 'tg'
 `
 
 // chat.sql

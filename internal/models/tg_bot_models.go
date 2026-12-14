@@ -2,7 +2,7 @@ package models
 
 // ReportForTgLK содержит данные отчёта, показываемые в Telegram-боте личного кабинета.
 type ReportForTgLK struct {
-	// ID — внутренний идентификатор отчёта.
+	// ID — прежнее поле протокола кнопок. Для отчётов v2 используется имя.
 	ID int
 	// Name — системное имя отчёта.
 	Name string

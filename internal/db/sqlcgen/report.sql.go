@@ -13,7 +13,7 @@ import (
 
 const countReportsForLK = `-- name: CountReportsForLK :one
 select count(*) from reports
-where access_from_lk or $1::boolean
+where not archived and $1::boolean
 `
 
 func (q *Queries) CountReportsForLK(ctx context.Context, includeHidden bool) (int64, error) {
@@ -71,46 +71,13 @@ func (q *Queries) CreateEmailTemplate(ctx context.Context, arg CreateEmailTempla
 	return id, err
 }
 
-const createEvaluation = `-- name: CreateEvaluation :one
-insert into evaluate(expr) values ($1) returning id
-`
-
-func (q *Queries) CreateEvaluation(ctx context.Context, expr string) (int32, error) {
-	row := q.db.QueryRow(ctx, createEvaluation, expr)
-	var id int32
-	err := row.Scan(&id)
-	return id, err
-}
-
-const createExportFormat = `-- name: CreateExportFormat :one
-insert into export_formats(format) values ($1) returning id
-`
-
-func (q *Queries) CreateExportFormat(ctx context.Context, format *string) (int32, error) {
-	row := q.db.QueryRow(ctx, createExportFormat, format)
-	var id int32
-	err := row.Scan(&id)
-	return id, err
-}
-
-const createPipeline = `-- name: CreatePipeline :one
-insert into pipelines(pipeline) values ($1) returning id
-`
-
-func (q *Queries) CreatePipeline(ctx context.Context, pipeline []byte) (int32, error) {
-	row := q.db.QueryRow(ctx, createPipeline, pipeline)
-	var id int32
-	err := row.Scan(&id)
-	return id, err
-}
-
 const createPublicLink = `-- name: CreatePublicLink :one
 insert into public_reports (public_id, report_id, expires_at) values ($1, $2, $3) returning public_id
 `
 
 type CreatePublicLinkParams struct {
 	PublicID  pgtype.UUID
-	ReportID  int64
+	ReportID  pgtype.UUID
 	ExpiresAt pgtype.Timestamptz
 }
 
@@ -121,43 +88,15 @@ func (q *Queries) CreatePublicLink(ctx context.Context, arg CreatePublicLinkPara
 	return public_id, err
 }
 
-const createQuery = `-- name: CreateQuery :one
-insert into queries(card_uuid, title, q_type, params, query, options, secret) values ($1, $2, $3, $4, $5, $6, $7) returning id
-`
-
-type CreateQueryParams struct {
-	CardUuid string
-	Title    string
-	QType    string
-	Params   []byte
-	Query    *string
-	Options  []byte
-	Secret   *string
-}
-
-func (q *Queries) CreateQuery(ctx context.Context, arg CreateQueryParams) (int32, error) {
-	row := q.db.QueryRow(ctx, createQuery,
-		arg.CardUuid,
-		arg.Title,
-		arg.QType,
-		arg.Params,
-		arg.Query,
-		arg.Options,
-		arg.Secret,
-	)
-	var id int32
-	err := row.Scan(&id)
-	return id, err
-}
-
 const createRecipient = `-- name: CreateRecipient :one
 insert into recipients(name, config, remote_path, chat_id, thread_id, email_id, type, need_delete_after_end_of_day)
-values ($1, '{}', $2, $3, $4, $5, $6, $7)
+values ($1, coalesce($2::jsonb, '{}'::jsonb), $3, $4, $5, $6, $7, $8)
 returning id
 `
 
 type CreateRecipientParams struct {
 	Name                    string
+	Config                  []byte
 	RemotePath              *string
 	ChatID                  *int32
 	ThreadID                *int32
@@ -169,6 +108,7 @@ type CreateRecipientParams struct {
 func (q *Queries) CreateRecipient(ctx context.Context, arg CreateRecipientParams) (int32, error) {
 	row := q.db.QueryRow(ctx, createRecipient,
 		arg.Name,
+		arg.Config,
 		arg.RemotePath,
 		arg.ChatID,
 		arg.ThreadID,
@@ -181,52 +121,26 @@ func (q *Queries) CreateRecipient(ctx context.Context, arg CreateRecipientParams
 	return id, err
 }
 
-const createReport = `-- name: CreateReport :one
-insert into reports(name, title, eval_id, pipeline_id, access_from_lk, active, dedup, default_period)
-values ($1, $2, $3, $4, $5, $6, $7, $8)
-returning id
+const createReportDSL = `-- name: CreateReportDSL :one
+insert into reports(id, name, dsl, active) values ($1, $2, $3, $4)
+on conflict (name) do nothing returning id
 `
 
-type CreateReportParams struct {
-	Name          string
-	Title         string
-	EvalID        int64
-	PipelineID    *int64
-	AccessFromLk  bool
-	Active        bool
-	Dedup         bool
-	DefaultPeriod string
+type CreateReportDSLParams struct {
+	ID     pgtype.UUID
+	Name   string
+	Dsl    []byte
+	Active bool
 }
 
-func (q *Queries) CreateReport(ctx context.Context, arg CreateReportParams) (int32, error) {
-	row := q.db.QueryRow(ctx, createReport,
+func (q *Queries) CreateReportDSL(ctx context.Context, arg CreateReportDSLParams) (pgtype.UUID, error) {
+	row := q.db.QueryRow(ctx, createReportDSL,
+		arg.ID,
 		arg.Name,
-		arg.Title,
-		arg.EvalID,
-		arg.PipelineID,
-		arg.AccessFromLk,
+		arg.Dsl,
 		arg.Active,
-		arg.Dedup,
-		arg.DefaultPeriod,
 	)
-	var id int32
-	err := row.Scan(&id)
-	return id, err
-}
-
-const createTemplate = `-- name: CreateTemplate :one
-insert into templates(template_text, title, type) values ($1, $2, $3) returning id
-`
-
-type CreateTemplateParams struct {
-	TemplateText *string
-	Title        *string
-	Type         string
-}
-
-func (q *Queries) CreateTemplate(ctx context.Context, arg CreateTemplateParams) (int32, error) {
-	row := q.db.QueryRow(ctx, createTemplate, arg.TemplateText, arg.Title, arg.Type)
-	var id int32
+	var id pgtype.UUID
 	err := row.Scan(&id)
 	return id, err
 }
@@ -244,67 +158,12 @@ func (q *Queries) ExpirePublicLink(ctx context.Context, publicID pgtype.UUID) (i
 	return result.RowsAffected(), nil
 }
 
-const findCronIDByNameAndExpr = `-- name: FindCronIDByNameAndExpr :one
-select id from crons where name = $1 and cron = $2
+const findCronIDByName = `-- name: FindCronIDByName :one
+select id from crons where name = $1
 `
 
-type FindCronIDByNameAndExprParams struct {
-	Name string
-	Cron string
-}
-
-func (q *Queries) FindCronIDByNameAndExpr(ctx context.Context, arg FindCronIDByNameAndExprParams) (int32, error) {
-	row := q.db.QueryRow(ctx, findCronIDByNameAndExpr, arg.Name, arg.Cron)
-	var id int32
-	err := row.Scan(&id)
-	return id, err
-}
-
-const findEvaluationIDByExpr = `-- name: FindEvaluationIDByExpr :one
-
-select id from evaluate where expr = $1
-`
-
-// Write-side queries for ReportStore.Create's transaction (Task 7).
-func (q *Queries) FindEvaluationIDByExpr(ctx context.Context, expr string) (int32, error) {
-	row := q.db.QueryRow(ctx, findEvaluationIDByExpr, expr)
-	var id int32
-	err := row.Scan(&id)
-	return id, err
-}
-
-const findExportFormatIDByFormat = `-- name: FindExportFormatIDByFormat :one
-select id from export_formats where format = $1
-`
-
-func (q *Queries) FindExportFormatIDByFormat(ctx context.Context, format *string) (int32, error) {
-	row := q.db.QueryRow(ctx, findExportFormatIDByFormat, format)
-	var id int32
-	err := row.Scan(&id)
-	return id, err
-}
-
-const findQueryIDByUUIDAndTitle = `-- name: FindQueryIDByUUIDAndTitle :one
-select id from queries where card_uuid = $1 and title = $2 and query is not distinct from $3::text
-  and options = $4::jsonb and secret is not distinct from $5::text
-`
-
-type FindQueryIDByUUIDAndTitleParams struct {
-	CardUuid string
-	Title    string
-	Query    *string
-	Options  []byte
-	Secret   *string
-}
-
-func (q *Queries) FindQueryIDByUUIDAndTitle(ctx context.Context, arg FindQueryIDByUUIDAndTitleParams) (int32, error) {
-	row := q.db.QueryRow(ctx, findQueryIDByUUIDAndTitle,
-		arg.CardUuid,
-		arg.Title,
-		arg.Query,
-		arg.Options,
-		arg.Secret,
-	)
+func (q *Queries) FindCronIDByName(ctx context.Context, name string) (int32, error) {
+	row := q.db.QueryRow(ctx, findCronIDByName, name)
 	var id int32
 	err := row.Scan(&id)
 	return id, err
@@ -321,105 +180,46 @@ func (q *Queries) FindRecipientIDByName(ctx context.Context, name string) (int32
 	return id, err
 }
 
-const findTemplateIDByTitleAndType = `-- name: FindTemplateIDByTitleAndType :one
-select id from templates where title = $1 and type = $2
-`
-
-type FindTemplateIDByTitleAndTypeParams struct {
-	Title *string
-	Type  string
-}
-
-func (q *Queries) FindTemplateIDByTitleAndType(ctx context.Context, arg FindTemplateIDByTitleAndTypeParams) (int32, error) {
-	row := q.db.QueryRow(ctx, findTemplateIDByTitleAndType, arg.Title, arg.Type)
-	var id int32
-	err := row.Scan(&id)
-	return id, err
-}
-
 const getActiveReportRowByName = `-- name: GetActiveReportRowByName :one
-select r.id, r.name, r.title, r.active, r.access_from_lk, r.dedup, r.default_period, r.pipeline_id, e.expr as evaluation
-from reports r
-left join evaluate e on e.id = r.eval_id
-where r.name = $1 and r.active = true
-limit 1
+select id, name, dsl, active, archived, revision, updated_at, updated_by_id, updated_by_login from reports where name = $1 and active and not archived
 `
 
-type GetActiveReportRowByNameRow struct {
-	ID            int32
-	Name          string
-	Title         string
-	Active        bool
-	AccessFromLk  bool
-	Dedup         bool
-	DefaultPeriod string
-	PipelineID    *int64
-	Evaluation    *string
-}
-
-func (q *Queries) GetActiveReportRowByName(ctx context.Context, name string) (GetActiveReportRowByNameRow, error) {
+func (q *Queries) GetActiveReportRowByName(ctx context.Context, name string) (Report, error) {
 	row := q.db.QueryRow(ctx, getActiveReportRowByName, name)
-	var i GetActiveReportRowByNameRow
+	var i Report
 	err := row.Scan(
 		&i.ID,
 		&i.Name,
-		&i.Title,
+		&i.Dsl,
 		&i.Active,
-		&i.AccessFromLk,
-		&i.Dedup,
-		&i.DefaultPeriod,
-		&i.PipelineID,
-		&i.Evaluation,
+		&i.Archived,
+		&i.Revision,
+		&i.UpdatedAt,
+		&i.UpdatedByID,
+		&i.UpdatedByLogin,
 	)
 	return i, err
 }
 
 const getAnyReportRowByName = `-- name: GetAnyReportRowByName :one
-select r.id, r.name, r.title, r.active, r.access_from_lk, r.dedup, r.default_period, r.pipeline_id, e.expr as evaluation
-from reports r
-left join evaluate e on e.id = r.eval_id
-where r.name = $1
-limit 1
+select id, name, dsl, active, archived, revision, updated_at, updated_by_id, updated_by_login from reports where name = $1 and not archived
 `
 
-type GetAnyReportRowByNameRow struct {
-	ID            int32
-	Name          string
-	Title         string
-	Active        bool
-	AccessFromLk  bool
-	Dedup         bool
-	DefaultPeriod string
-	PipelineID    *int64
-	Evaluation    *string
-}
-
-func (q *Queries) GetAnyReportRowByName(ctx context.Context, name string) (GetAnyReportRowByNameRow, error) {
+func (q *Queries) GetAnyReportRowByName(ctx context.Context, name string) (Report, error) {
 	row := q.db.QueryRow(ctx, getAnyReportRowByName, name)
-	var i GetAnyReportRowByNameRow
+	var i Report
 	err := row.Scan(
 		&i.ID,
 		&i.Name,
-		&i.Title,
+		&i.Dsl,
 		&i.Active,
-		&i.AccessFromLk,
-		&i.Dedup,
-		&i.DefaultPeriod,
-		&i.PipelineID,
-		&i.Evaluation,
+		&i.Archived,
+		&i.Revision,
+		&i.UpdatedAt,
+		&i.UpdatedByID,
+		&i.UpdatedByLogin,
 	)
 	return i, err
-}
-
-const getPipelineByID = `-- name: GetPipelineByID :one
-select pipeline from pipelines where id = $1::bigint
-`
-
-func (q *Queries) GetPipelineByID(ctx context.Context, dollar_1 int64) ([]byte, error) {
-	row := q.db.QueryRow(ctx, getPipelineByID, dollar_1)
-	var pipeline []byte
-	err := row.Scan(&pipeline)
-	return pipeline, err
 }
 
 const getPublicLink = `-- name: GetPublicLink :one
@@ -427,7 +227,7 @@ select report_id, expires_at from public_reports where public_id = $1
 `
 
 type GetPublicLinkRow struct {
-	ReportID  int64
+	ReportID  pgtype.UUID
 	ExpiresAt pgtype.Timestamptz
 }
 
@@ -439,38 +239,22 @@ func (q *Queries) GetPublicLink(ctx context.Context, publicID pgtype.UUID) (GetP
 }
 
 const getReportRowByID = `-- name: GetReportRowByID :one
-select r.id, r.name, r.title, r.active, r.access_from_lk, r.dedup, r.default_period, r.pipeline_id, e.expr as evaluation
-from reports r
-left join evaluate e on e.id = r.eval_id
-where r.id = $1::bigint
-limit 1
+select id, name, dsl, active, archived, revision, updated_at, updated_by_id, updated_by_login from reports where id = $1 and not archived
 `
 
-type GetReportRowByIDRow struct {
-	ID            int32
-	Name          string
-	Title         string
-	Active        bool
-	AccessFromLk  bool
-	Dedup         bool
-	DefaultPeriod string
-	PipelineID    *int64
-	Evaluation    *string
-}
-
-func (q *Queries) GetReportRowByID(ctx context.Context, dollar_1 int64) (GetReportRowByIDRow, error) {
-	row := q.db.QueryRow(ctx, getReportRowByID, dollar_1)
-	var i GetReportRowByIDRow
+func (q *Queries) GetReportRowByID(ctx context.Context, id pgtype.UUID) (Report, error) {
+	row := q.db.QueryRow(ctx, getReportRowByID, id)
+	var i Report
 	err := row.Scan(
 		&i.ID,
 		&i.Name,
-		&i.Title,
+		&i.Dsl,
 		&i.Active,
-		&i.AccessFromLk,
-		&i.Dedup,
-		&i.DefaultPeriod,
-		&i.PipelineID,
-		&i.Evaluation,
+		&i.Archived,
+		&i.Revision,
+		&i.UpdatedAt,
+		&i.UpdatedByID,
+		&i.UpdatedByLogin,
 	)
 	return i, err
 }
@@ -480,7 +264,7 @@ insert into report_crons(report_id, cron_id) values ($1, $2)
 `
 
 type LinkCronToReportParams struct {
-	ReportID int32
+	ReportID pgtype.UUID
 	CronID   int32
 }
 
@@ -489,48 +273,13 @@ func (q *Queries) LinkCronToReport(ctx context.Context, arg LinkCronToReportPara
 	return err
 }
 
-const linkExportToReport = `-- name: LinkExportToReport :exec
-insert into reports_export(report_id, format_id, file_name, sort_order) values ($1, $2, $3, $4)
-`
-
-type LinkExportToReportParams struct {
-	ReportID  *int32
-	FormatID  *int32
-	FileName  *string
-	SortOrder []byte
-}
-
-func (q *Queries) LinkExportToReport(ctx context.Context, arg LinkExportToReportParams) error {
-	_, err := q.db.Exec(ctx, linkExportToReport,
-		arg.ReportID,
-		arg.FormatID,
-		arg.FileName,
-		arg.SortOrder,
-	)
-	return err
-}
-
-const linkQueryToReport = `-- name: LinkQueryToReport :exec
-insert into report_queries(report_id, query_id) values ($1, $2)
-`
-
-type LinkQueryToReportParams struct {
-	ReportID int32
-	QueryID  int32
-}
-
-func (q *Queries) LinkQueryToReport(ctx context.Context, arg LinkQueryToReportParams) error {
-	_, err := q.db.Exec(ctx, linkQueryToReport, arg.ReportID, arg.QueryID)
-	return err
-}
-
 const linkRecipientToReport = `-- name: LinkRecipientToReport :exec
-insert into reports_recipients(report_id, recipient_id) values ($1, $2)
+insert into report_recipients(report_id, recipient_id) values ($1, $2)
 `
 
 type LinkRecipientToReportParams struct {
-	ReportID    *int32
-	RecipientID *int32
+	ReportID    pgtype.UUID
+	RecipientID int32
 }
 
 func (q *Queries) LinkRecipientToReport(ctx context.Context, arg LinkRecipientToReportParams) error {
@@ -538,54 +287,31 @@ func (q *Queries) LinkRecipientToReport(ctx context.Context, arg LinkRecipientTo
 	return err
 }
 
-const linkTemplateToReport = `-- name: LinkTemplateToReport :exec
-insert into report_templates(report_id, template_id) values ($1, $2)
+const listConnectionUsageReports = `-- name: ListConnectionUsageReports :many
+select id, name, dsl, archived from reports order by name
 `
 
-type LinkTemplateToReportParams struct {
-	ReportID   int32
-	TemplateID int32
+type ListConnectionUsageReportsRow struct {
+	ID       pgtype.UUID
+	Name     string
+	Dsl      []byte
+	Archived bool
 }
 
-func (q *Queries) LinkTemplateToReport(ctx context.Context, arg LinkTemplateToReportParams) error {
-	_, err := q.db.Exec(ctx, linkTemplateToReport, arg.ReportID, arg.TemplateID)
-	return err
-}
-
-const listCardsByReportID = `-- name: ListCardsByReportID :many
-select q.card_uuid, q.title, q.q_type, q.params, q.query, q.options, q.secret
-from report_queries rq
-join queries q on q.id = rq.query_id
-where rq.report_id = $1::bigint
-`
-
-type ListCardsByReportIDRow struct {
-	CardUuid string
-	Title    string
-	QType    string
-	Params   []byte
-	Query    *string
-	Options  []byte
-	Secret   *string
-}
-
-func (q *Queries) ListCardsByReportID(ctx context.Context, dollar_1 int64) ([]ListCardsByReportIDRow, error) {
-	rows, err := q.db.Query(ctx, listCardsByReportID, dollar_1)
+func (q *Queries) ListConnectionUsageReports(ctx context.Context) ([]ListConnectionUsageReportsRow, error) {
+	rows, err := q.db.Query(ctx, listConnectionUsageReports)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var items []ListCardsByReportIDRow
+	var items []ListConnectionUsageReportsRow
 	for rows.Next() {
-		var i ListCardsByReportIDRow
+		var i ListConnectionUsageReportsRow
 		if err := rows.Scan(
-			&i.CardUuid,
-			&i.Title,
-			&i.QType,
-			&i.Params,
-			&i.Query,
-			&i.Options,
-			&i.Secret,
+			&i.ID,
+			&i.Name,
+			&i.Dsl,
+			&i.Archived,
 		); err != nil {
 			return nil, err
 		}
@@ -601,7 +327,7 @@ const listCronsByReportID = `-- name: ListCronsByReportID :many
 select c.cron, c.name, c.description, c.is_active, c.event_type
 from report_crons rc
 join crons c on c.id = rc.cron_id
-where rc.report_id = $1::bigint
+where rc.report_id = $1
 `
 
 type ListCronsByReportIDRow struct {
@@ -612,8 +338,8 @@ type ListCronsByReportIDRow struct {
 	EventType   int32
 }
 
-func (q *Queries) ListCronsByReportID(ctx context.Context, dollar_1 int64) ([]ListCronsByReportIDRow, error) {
-	rows, err := q.db.Query(ctx, listCronsByReportID, dollar_1)
+func (q *Queries) ListCronsByReportID(ctx context.Context, reportID pgtype.UUID) ([]ListCronsByReportIDRow, error) {
+	rows, err := q.db.Query(ctx, listCronsByReportID, reportID)
 	if err != nil {
 		return nil, err
 	}
@@ -638,59 +364,11 @@ func (q *Queries) ListCronsByReportID(ctx context.Context, dollar_1 int64) ([]Li
 	return items, nil
 }
 
-const listExportsByReportID = `-- name: ListExportsByReportID :many
-select ef.format, re.file_name, t.id as template_id, t.title as template_title,
-       t.type as template_type, t.template_text, re.sort_order
-from reports_export re
-join export_formats ef on ef.id = re.format_id
-left join report_templates rt on rt.report_id = re.report_id
-left join templates t on t.id = rt.template_id
-where re.report_id = $1::bigint
-`
-
-type ListExportsByReportIDRow struct {
-	Format        *string
-	FileName      *string
-	TemplateID    *int32
-	TemplateTitle *string
-	TemplateType  *string
-	TemplateText  *string
-	SortOrder     []byte
-}
-
-func (q *Queries) ListExportsByReportID(ctx context.Context, dollar_1 int64) ([]ListExportsByReportIDRow, error) {
-	rows, err := q.db.Query(ctx, listExportsByReportID, dollar_1)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []ListExportsByReportIDRow
-	for rows.Next() {
-		var i ListExportsByReportIDRow
-		if err := rows.Scan(
-			&i.Format,
-			&i.FileName,
-			&i.TemplateID,
-			&i.TemplateTitle,
-			&i.TemplateType,
-			&i.TemplateText,
-			&i.SortOrder,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const listPublicLinks = `-- name: ListPublicLinks :many
 select p.public_id, r.name as report_name, p.created_at, p.expires_at
 from public_reports p
 join reports r on r.id = p.report_id
-where $1::text is null or r.name = $1
+where not r.archived and ($1::text is null or r.name = $1)
 order by p.created_at desc
 `
 
@@ -745,11 +423,11 @@ select
     c.description as chat_description,
     c.is_active as chat_is_active,
     c.ch_type as chat_ch_type
-from reports_recipients rr
+from report_recipients rr
 join recipients rc on rc.id = rr.recipient_id
 left join chats c on c.id = rc.chat_id
 left join email_templates e on e.id = rc.email_id
-where rr.report_id = $1::bigint
+where rr.report_id = $1
 `
 
 type ListRecipientsByReportIDRow struct {
@@ -772,8 +450,8 @@ type ListRecipientsByReportIDRow struct {
 	ChatChType              *string
 }
 
-func (q *Queries) ListRecipientsByReportID(ctx context.Context, dollar_1 int64) ([]ListRecipientsByReportIDRow, error) {
-	rows, err := q.db.Query(ctx, listRecipientsByReportID, dollar_1)
+func (q *Queries) ListRecipientsByReportID(ctx context.Context, reportID pgtype.UUID) ([]ListRecipientsByReportIDRow, error) {
+	rows, err := q.db.Query(ctx, listRecipientsByReportID, reportID)
 	if err != nil {
 		return nil, err
 	}
@@ -815,7 +493,7 @@ select c.cron as cron, c.name as name
 from report_crons rc
 left join crons c on c.id = rc.cron_id
 left join reports r on rc.report_id = r.id
-where c.is_active = true and r.name = $1
+where c.is_active = true and r.name = $1 and not r.archived
 `
 
 type ListReportLinkedCronsRow struct {
@@ -844,42 +522,28 @@ func (q *Queries) ListReportLinkedCrons(ctx context.Context, name string) ([]Lis
 }
 
 const listReportRows = `-- name: ListReportRows :many
-select r.id, r.name, r.title, r.active, r.access_from_lk, r.dedup, r.default_period, r.pipeline_id, e.expr as evaluation
-from reports r
-left join evaluate e on e.id = r.eval_id
+select id, name, dsl, active, archived, revision, updated_at, updated_by_id, updated_by_login from reports where not archived order by name
 `
 
-type ListReportRowsRow struct {
-	ID            int32
-	Name          string
-	Title         string
-	Active        bool
-	AccessFromLk  bool
-	Dedup         bool
-	DefaultPeriod string
-	PipelineID    *int64
-	Evaluation    *string
-}
-
-func (q *Queries) ListReportRows(ctx context.Context) ([]ListReportRowsRow, error) {
+func (q *Queries) ListReportRows(ctx context.Context) ([]Report, error) {
 	rows, err := q.db.Query(ctx, listReportRows)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var items []ListReportRowsRow
+	var items []Report
 	for rows.Next() {
-		var i ListReportRowsRow
+		var i Report
 		if err := rows.Scan(
 			&i.ID,
 			&i.Name,
-			&i.Title,
+			&i.Dsl,
 			&i.Active,
-			&i.AccessFromLk,
-			&i.Dedup,
-			&i.DefaultPeriod,
-			&i.PipelineID,
-			&i.Evaluation,
+			&i.Archived,
+			&i.Revision,
+			&i.UpdatedAt,
+			&i.UpdatedByID,
+			&i.UpdatedByLogin,
 		); err != nil {
 			return nil, err
 		}
@@ -892,9 +556,10 @@ func (q *Queries) ListReportRows(ctx context.Context) ([]ListReportRowsRow, erro
 }
 
 const listReportsForLK = `-- name: ListReportsForLK :many
-select id, name, title from reports
-where access_from_lk or $1::boolean
-order by id limit $3 offset $2
+select name, coalesce(dsl->>'title', '')::text as title
+from reports
+where not archived and $1::boolean
+order by name limit $3 offset $2
 `
 
 type ListReportsForLKParams struct {
@@ -904,7 +569,6 @@ type ListReportsForLKParams struct {
 }
 
 type ListReportsForLKRow struct {
-	ID    int32
 	Name  string
 	Title string
 }
@@ -918,7 +582,7 @@ func (q *Queries) ListReportsForLK(ctx context.Context, arg ListReportsForLKPara
 	var items []ListReportsForLKRow
 	for rows.Next() {
 		var i ListReportsForLKRow
-		if err := rows.Scan(&i.ID, &i.Name, &i.Title); err != nil {
+		if err := rows.Scan(&i.Name, &i.Title); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -927,20 +591,4 @@ func (q *Queries) ListReportsForLK(ctx context.Context, arg ListReportsForLKPara
 		return nil, err
 	}
 	return items, nil
-}
-
-const reportExistsByName = `-- name: ReportExistsByName :one
-
-select exists(select 1 from reports where name = $1)
-`
-
-// report.sql
-// Consolidated report/card/recipient/export/pipeline/cron queries.
-// Replaces internal/repository/report.go, internal/orchestrator/orchestrator_repository.go,
-// and internal/tg_bot/repository/report_repository.go's independent copies of this SQL.
-func (q *Queries) ReportExistsByName(ctx context.Context, name string) (bool, error) {
-	row := q.db.QueryRow(ctx, reportExistsByName, name)
-	var exists bool
-	err := row.Scan(&exists)
-	return exists, err
 }
