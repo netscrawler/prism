@@ -1423,6 +1423,67 @@ paths:
           $ref: "#/components/responses/Internal"
         "503":
           $ref: "#/components/responses/ConnectionKeyUnavailable"
+  /api/v1/lk/connections/test:
+    post:
+      summary: Проверить несохранённое подключение
+      description: Требуется роль admin. Настройки из запроса используются для одной проверки. Проверка записывается в аудит.
+      security:
+        - cookieAuth: []
+          csrfToken: []
+        - bearerAuth: []
+      requestBody:
+        $ref: "#/components/requestBodies/Connection"
+      responses:
+        "200":
+          $ref: "#/components/responses/ConnectionCheck"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "422":
+          $ref: "#/components/responses/UnprocessableEntity"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/Internal"
+        "503":
+          $ref: "#/components/responses/ConnectionKeyUnavailable"
+  /api/v1/lk/connections/{connection_id}/test:
+    post:
+      summary: Проверить сохранённое подключение
+      description: Требуется роль admin. Проверка записывается в аудит и сохраняет текущую ревизию подключения.
+      security:
+        - cookieAuth: []
+          csrfToken: []
+        - bearerAuth: []
+      parameters:
+        - name: connection_id
+          in: path
+          required: true
+          schema: {type: string, format: uuid}
+      responses:
+        "200":
+          $ref: "#/components/responses/ConnectionCheck"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/Internal"
+        "503":
+          $ref: "#/components/responses/ConnectionKeyUnavailable"
 components:
   securitySchemes:
     cookieAuth:
@@ -1572,6 +1633,30 @@ components:
         node_ids:
           type: array
           items: {type: string}
+    ConnectionCheckResult:
+      type: object
+      additionalProperties: false
+      required: [ok, latency_ms]
+      properties:
+        ok: {type: boolean}
+        latency_ms: {type: integer, minimum: 0}
+        error:
+          type: object
+          additionalProperties: false
+          required: [code, message]
+          properties:
+            code:
+              type: string
+              enum: [timeout, dns_failed, connect_failed, tls_failed, auth_failed, redirect_rejected, bad_response]
+            message: {type: string}
+      if:
+        properties:
+          ok: {const: false}
+      then:
+        required: [error]
+      else:
+        properties:
+          error: false
     LDAPMappingInput:
       type: object
       required: [ad_group_guid, kind]
@@ -2106,6 +2191,20 @@ components:
         disabled:
           type: boolean
   responses:
+    ConnectionCheck:
+      description: Итог проверки соединения. Лимит времени — 10 секунд, лимит частоты — 10 проверок в минуту на учётку.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ConnectionCheckResult"
+          examples:
+            success:
+              value: {ok: true, latency_ms: 34}
+            authenticationFailed:
+              value:
+                ok: false
+                latency_ms: 29
+                error: {code: auth_failed, message: Source authentication failed}
     ConnectionConflict:
       description: >-
         managed_by_config — активен источник config, resource_in_use — есть зависимости,

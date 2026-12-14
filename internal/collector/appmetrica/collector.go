@@ -188,7 +188,7 @@ func (c *Collector) getApplications(
 	req, err := http.NewRequestWithContext(
 		ctx,
 		http.MethodGet,
-		"https://api.appmetrica.yandex.ru/management/v1/applications",
+		connection.AppMetricaApplicationsURL,
 		http.NoBody,
 	)
 	if err != nil {

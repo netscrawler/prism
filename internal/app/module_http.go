@@ -88,12 +88,14 @@ func newAuthDeps(
 	}
 
 	rl := auth.NewRateLimiter(20, time.Minute)
+	checkLimiter := auth.NewConnectionCheckLimiter()
 	sessions := auth.NewSessions(db.GetConn())
 	ctx, cancel := context.WithCancel(context.Background())
 
 	lc.Append(fx.Hook{
 		OnStart: func(context.Context) error {
 			go rl.Run(ctx)
+			go checkLimiter.Run(ctx)
 			go sessions.RunTokenCleanup(ctx, log)
 
 			return nil
@@ -127,6 +129,7 @@ func newAuthDeps(
 				db.GetConn(),
 				store.NewConnectionUsageFinder,
 			),
+			checkLimiter,
 			cfg.HTTP.MaxBodyBytes,
 			log,
 		),

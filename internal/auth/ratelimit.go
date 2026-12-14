@@ -5,6 +5,8 @@ import (
 	"net/netip"
 	"sync"
 	"time"
+
+	"github.com/google/uuid"
 )
 
 // RateLimiter — скользящее окно по IP в памяти процесса.
@@ -15,6 +17,11 @@ type RateLimiter struct {
 // TelegramLinkLimiter ограничивает попытки привязки по Telegram ID.
 type TelegramLinkLimiter struct {
 	*attemptWindow[int64]
+}
+
+// ConnectionCheckLimiter ограничивает проверки подключений по учётке.
+type ConnectionCheckLimiter struct {
+	*attemptWindow[uuid.UUID]
 }
 
 type attemptWindow[K comparable] struct {
@@ -38,6 +45,11 @@ func NewRateLimiter(limit int, window time.Duration) *RateLimiter {
 // NewTelegramLinkLimiter разрешает пять попыток привязки за скользящую минуту.
 func NewTelegramLinkLimiter() *TelegramLinkLimiter {
 	return &TelegramLinkLimiter{newAttemptWindow[int64](5, time.Minute)}
+}
+
+// NewConnectionCheckLimiter разрешает десять проверок за скользящую минуту.
+func NewConnectionCheckLimiter() *ConnectionCheckLimiter {
+	return &ConnectionCheckLimiter{newAttemptWindow[uuid.UUID](10, time.Minute)}
 }
 
 func newAttemptWindow[K comparable](
@@ -70,6 +82,13 @@ func (rl *TelegramLinkLimiter) Allow(telegramID int64) bool {
 	ok, _ := rl.allow(telegramID)
 
 	return ok
+}
+
+// Allow учитывает проверку для указанной учётки.
+func (rl *ConnectionCheckLimiter) Allow(
+	accountID uuid.UUID,
+) (bool, time.Duration) {
+	return rl.allow(accountID)
 }
 
 func (rl *attemptWindow[K]) allow(key K) (bool, time.Duration) {

@@ -13,6 +13,7 @@ import (
 	collectorpkg "support_bot/internal/collector"
 	"support_bot/internal/connection"
 	"support_bot/internal/export/table"
+	"support_bot/internal/pkg/httplib"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -585,7 +586,7 @@ func TestSameHostRedirect(t *testing.T) {
 			require.Equal(
 				t,
 				tt.want,
-				sameHostRedirect(&http.Request{URL: &tt.to}, via),
+				httplib.SameHostRedirect(&http.Request{URL: &tt.to}, via),
 			)
 		})
 	}
@@ -594,7 +595,7 @@ func TestSameHostRedirect(t *testing.T) {
 	require.Equal(
 		t,
 		http.ErrUseLastResponse,
-		sameHostRedirect(
+		httplib.SameHostRedirect(
 			&http.Request{URL: &url.URL{Scheme: "https", Host: "a.example"}},
 			up,
 		),

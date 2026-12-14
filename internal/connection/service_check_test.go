@@ -1,0 +1,94 @@
+package connection
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"testing"
+
+	"support_bot/internal/audit"
+	"support_bot/internal/db/sqlcgen"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgtype"
+	"github.com/pashagolub/pgxmock/v4"
+	"github.com/stretchr/testify/require"
+)
+
+func TestUnsavedCheckAuditsCanceledRequestWithoutSecrets(t *testing.T) {
+	t.Parallel()
+
+	const token = "private-fixture-token"
+
+	ctx, cancel := context.WithCancel(t.Context())
+	t.Cleanup(cancel)
+
+	probe := httptest.NewServer(
+		http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+			if got := r.Header.Get("Authorization"); got != "Bearer "+token {
+				t.Errorf("unexpected authorization header")
+			}
+
+			cancel()
+			<-r.Context().Done()
+		}),
+	)
+	t.Cleanup(probe.Close)
+
+	pool, err := pgxmock.NewPool()
+	require.NoError(t, err)
+	t.Cleanup(pool.Close)
+
+	pool.ExpectQuery("GetConnectionStats").
+		WillReturnRows(pgxmock.NewRows([]string{"total", "has_secrets"}).AddRow(int64(0), false))
+
+	source, err := NewProvider(
+		t.Context(),
+		nil,
+		sqlcgen.New(pool),
+		nil,
+		slog.New(slog.DiscardHandler),
+	)
+	require.NoError(t, err)
+
+	svc := NewService(source, pool, nil)
+	id := uuid.New()
+
+	ctx = audit.WithActor(
+		ctx,
+		audit.Actor{ID: id, Login: "admin", Method: audit.MethodToken},
+	)
+
+	pool.ExpectExec("InsertAuditEvent").WithArgs(
+		pgtype.UUID{Bytes: id, Valid: true},
+		"admin", pgxmock.AnyArg(), "token", "connection.test", "connection", "",
+		"failed", mutationBytes(func(data []byte) {
+			var details map[string]any
+
+			require.NotContains(t, string(data), token)
+			require.NotContains(t, string(data), probe.URL)
+			require.NoError(t, json.Unmarshal(data, &details))
+			require.Equal(t, "http", details["kind"])
+			require.Equal(t, "timeout", details["code"])
+			require.Contains(t, details, "latency_ms")
+		}), "",
+	).WillReturnResult(pgxmock.NewResult("INSERT", 1))
+
+	result, err := svc.TestUnsaved(ctx, WriteInput{
+		Name: "fixture",
+		Kind: HTTP,
+		Properties: map[string]json.RawMessage{
+			"base_url": json.RawMessage(fmt.Sprintf("%q", probe.URL)),
+			"auth":     json.RawMessage(`"bearer"`),
+		},
+		Secrets: map[string]json.RawMessage{
+			"token": json.RawMessage(`"` + token + `"`),
+		},
+	})
+	require.NoError(t, err)
+	require.Equal(t, ErrCheckTimeout, result.Code)
+	require.NoError(t, pool.ExpectationsWereMet())
+}

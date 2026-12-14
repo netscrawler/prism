@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"support_bot/internal/auth"
 	"support_bot/internal/connection"
 	"support_bot/internal/db/sqlcgen"
 	"support_bot/internal/pkg/httplib"
@@ -164,6 +165,7 @@ func connectionsFixture(
 
 	return NewConnectionsHandler(
 		connection.NewService(source, pool, nil),
+		auth.NewConnectionCheckLimiter(),
 		1024,
 		log,
 	)

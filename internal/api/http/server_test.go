@@ -181,11 +181,16 @@ func testLK(log *slog.Logger) LKDeps {
 			1024,
 			log,
 		),
-		Users:       handlers.NewUsersHandler(nil, s, 1024, log),
-		Groups:      handlers.NewGroupsHandler(nil, 1024, log),
-		Connections: handlers.NewConnectionsHandler(nil, 1024, log),
-		Sessions:    s,
-		Limiter:     auth.NewRateLimiter(20, time.Minute),
+		Users:  handlers.NewUsersHandler(nil, s, 1024, log),
+		Groups: handlers.NewGroupsHandler(nil, 1024, log),
+		Connections: handlers.NewConnectionsHandler(
+			nil,
+			auth.NewConnectionCheckLimiter(),
+			1024,
+			log,
+		),
+		Sessions: s,
+		Limiter:  auth.NewRateLimiter(20, time.Minute),
 	}
 }
 

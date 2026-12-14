@@ -31,6 +31,8 @@ const (
 	Jira Kind = "jira"
 	// AppMetrica подключается к API AppMetrica.
 	AppMetrica Kind = "appmetrica"
+
+	httpHeaderAuth = "header"
 )
 
 // Schema описывает свойства вида и выделяет секретные поля.
@@ -113,7 +115,8 @@ func ParseHTTPURL(raw string) (*url.URL, error) {
 
 // ValidHTTPAuth сообщает, поддерживается ли способ авторизации HTTP.
 func ValidHTTPAuth(auth string) bool {
-	return auth == "" || auth == "bearer" || auth == "basic" || auth == "header"
+	return auth == "" || auth == "bearer" || auth == "basic" ||
+		auth == httpHeaderAuth
 }
 
 func validateHTTP(cfg HTTPConfig) error {
@@ -125,7 +128,7 @@ func validateHTTP(cfg HTTPConfig) error {
 		return fmt.Errorf("unknown auth %q", cfg.Auth)
 	}
 
-	if cfg.Auth == "header" && cfg.AuthHeader == "" {
+	if cfg.Auth == httpHeaderAuth && cfg.AuthHeader == "" {
 		return errors.New("auth_header is not set")
 	}
 

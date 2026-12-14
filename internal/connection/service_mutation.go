@@ -254,6 +254,19 @@ func prepareConfig(
 	input WriteInput,
 	prior any,
 ) (any, error) {
+	// Grafana не может исчезнуть между проверкой ссылки и записью Prometheus.
+	return prepareConnectionInput(input, prior, func(grafana string) error {
+		_, err := q.LockGrafanaForPrometheus(ctx, grafana)
+
+		return err
+	})
+}
+
+func prepareConnectionInput(
+	input WriteInput,
+	prior any,
+	findGrafana func(string) error,
+) (any, error) {
 	if !validConnectionName(input.Name) {
 		return nil, invalidMutation("invalid connection name")
 	}
@@ -267,16 +280,16 @@ func prepareConfig(
 		return nil, invalidMutation("invalid public connection properties")
 	}
 
-	// Grafana не может исчезнуть между проверкой ссылки и записью Prometheus.
 	var lookupErr error
 
 	validation := input.Kind.Validate(cfg, func(grafana string) bool {
-		_, lookupErr = q.LockGrafanaForPrometheus(ctx, grafana)
+		lookupErr = findGrafana(grafana)
 
 		return lookupErr == nil
 	})
 
-	if lookupErr != nil && !errors.Is(lookupErr, pgx.ErrNoRows) {
+	if lookupErr != nil && !errors.Is(lookupErr, pgx.ErrNoRows) &&
+		!errors.Is(lookupErr, ErrNotFound) {
 		return nil, lookupErr
 	}
 

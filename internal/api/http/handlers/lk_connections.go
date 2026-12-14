@@ -7,6 +7,7 @@ import (
 	"net/http"
 
 	"support_bot/internal/api/http/dto"
+	"support_bot/internal/auth"
 	"support_bot/internal/connection"
 	"support_bot/internal/pkg/httplib"
 
@@ -15,22 +16,30 @@ import (
 
 const (
 	connectionResource = "connection"
+	connectionIDPath   = "connection_id"
 )
 
 // ConnectionsHandler обслуживает просмотр и изменение подключений.
 type ConnectionsHandler struct {
-	service *connection.Service
-	maxBody int64
-	log     *slog.Logger
+	service      *connection.Service
+	checkLimiter *auth.ConnectionCheckLimiter
+	maxBody      int64
+	log          *slog.Logger
 }
 
 // NewConnectionsHandler создаёт HTTP-обработчик подключений.
 func NewConnectionsHandler(
 	service *connection.Service,
+	checkLimiter *auth.ConnectionCheckLimiter,
 	maxBody int64,
 	log *slog.Logger,
 ) *ConnectionsHandler {
-	return &ConnectionsHandler{service: service, maxBody: maxBody, log: log}
+	return &ConnectionsHandler{
+		service:      service,
+		checkLimiter: checkLimiter,
+		maxBody:      maxBody,
+		log:          log,
+	}
 }
 
 type connectionRequest struct {
@@ -106,7 +115,7 @@ func (h *ConnectionsHandler) List(w http.ResponseWriter, r *http.Request) {
 
 // Get возвращает подключение и связанные отчёты.
 func (h *ConnectionsHandler) Get(w http.ResponseWriter, r *http.Request) {
-	id, ok := pathUUID(w, r, "connection_id")
+	id, ok := pathUUID(w, r, connectionIDPath)
 	if !ok {
 		return
 	}
@@ -201,7 +210,7 @@ func connectionMutationTarget(
 	w http.ResponseWriter,
 	r *http.Request,
 ) (uuid.UUID, int64, bool) {
-	id, ok := pathUUID(w, r, "connection_id")
+	id, ok := pathUUID(w, r, connectionIDPath)
 	if !ok {
 		return uuid.Nil, 0, false
 	}

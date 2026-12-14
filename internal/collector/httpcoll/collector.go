@@ -18,6 +18,7 @@ import (
 	"support_bot/internal/collector"
 	"support_bot/internal/connection"
 	"support_bot/internal/export/table"
+	"support_bot/internal/pkg/httplib"
 	"support_bot/internal/pkg/retry"
 	"support_bot/internal/pkg/secret"
 )
@@ -80,28 +81,9 @@ func New(secrets SecretGetter) *Collector {
 		secrets: secrets,
 		client: &http.Client{
 			Transport:     retry.NewRoundTripper(http.DefaultTransport),
-			CheckRedirect: sameHostRedirect,
+			CheckRedirect: httplib.SameHostRedirect,
 		},
 	}
-}
-
-// sameHostRedirect не идёт на другой хост: net/http при этом снимает только
-// Authorization и Cookie, а секрет в auth_header ушёл бы чужому серверу.
-// Смена схемы тоже запрещена: понижение https->http выдало бы секрет открытым текстом.
-// Ответ 3xx тогда возвращается как есть и даёт ошибку статуса.
-func sameHostRedirect(req *http.Request, via []*http.Request) error {
-	// maxRedirects — максимальное число перенаправлений одного HTTP-запроса.
-	const maxRedirects = 10
-
-	if len(via) >= maxRedirects {
-		return errors.New("stopped after 10 redirects")
-	}
-
-	if req.URL.Host != via[0].URL.Host || req.URL.Scheme != via[0].URL.Scheme {
-		return http.ErrUseLastResponse
-	}
-
-	return nil
 }
 
 // parseOptions строго разбирает настройки узла и проверяет формат, авторизацию, разделитель и тайм-аут.

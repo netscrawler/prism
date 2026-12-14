@@ -292,6 +292,8 @@ func registerConnectionRoutes(
 	r.Get(list, auth.PermConnectionsRead, h.List)
 	r.Get(detail, auth.PermConnectionsRead, h.Get)
 	r.Post(list, auth.PermConnectionsManage, h.Create)
+	r.Post(list+"/test", auth.PermConnectionsManage, h.TestUnsaved)
+	r.Post(detail+"/test", auth.PermConnectionsManage, h.TestSaved)
 	r.Put(detail, auth.PermConnectionsManage, h.Update)
 	r.Delete(detail, auth.PermConnectionsManage, h.Delete)
 }
