@@ -11,11 +11,12 @@ import (
 	lua "github.com/yuin/gopher-lua"
 )
 
-// RunTables выполняет скрипт графа с таблицами inputs в отдельной VM.
+// RunTables выполняет скрипт графа с таблицами inputs и строкой params в отдельной VM.
 func RunTables(
 	ctx context.Context,
 	script string,
 	inputs map[string]*table.Table,
+	parameters *table.Table,
 ) (map[string]*table.Table, error) {
 	runtime, err := NewLuaRuntime(nil)
 	if err != nil {
@@ -27,6 +28,10 @@ func RunTables(
 	vm.SetContext(ctx)
 	vm.SetGlobal("print", lua.LNil)
 	vm.SetGlobal("_printregs", lua.LNil)
+
+	if paramsErr := setReadOnlyParams(vm, parameters); paramsErr != nil {
+		return nil, paramsErr
+	}
 
 	data := luapkg.TablesToLua(vm, inputs)
 	vm.SetGlobal("inputs", data)

@@ -15,6 +15,48 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+func TestGenerateUsesDeclaredDefault(t *testing.T) {
+	t.Parallel()
+
+	log := slog.New(slog.DiscardHandler)
+	runner, err := pipeline.New(
+		pipeline.Config{DuckDB: duck.Config{Threads: 2}, Log: log},
+		nil,
+	)
+	require.NoError(t, err)
+
+	g := New(1, log, Graph{Runner: runner})
+	g.Start(t.Context())
+
+	result, err := g.Generate(t.Context(), models.Report{
+		DSL: []byte(`{
+			"schema_version": 2, "name": "sales", "title": "Продажи",
+			"uses_period": false,
+			"evaluation": "params.region == 'msk'",
+			"parameters": [
+				{"name":"region","type":"string","required":true,"default":"msk"}
+			],
+			"nodes": [
+				{"id":"sales","component":"xf.sql","properties":{"sql":"select region from _params"}},
+				{"id":"report","component":"snk.report","inputs":["sales"],"properties":{
+					"title":"Продажи","formats":["csv"],"layout":{
+						"page":{"orientation":"portrait"},
+						"rows":[{"blocks":[{"id":"sales","type":"table","w":12,"table":"sales"}]}]
+					}
+				}}
+			]
+		}`),
+	})
+	require.NoError(t, err)
+	require.True(t, result.Approved)
+	require.Equal(
+		t,
+		[][]any{{"msk"}},
+		result.Pipeline.FinalTables["sales"].Rows,
+	)
+	require.Len(t, result.Files, 1)
+}
+
 func TestGenerateRecordsGraphCancelledBeforeDispatch(t *testing.T) {
 	t.Parallel()
 

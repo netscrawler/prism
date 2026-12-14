@@ -8,6 +8,7 @@ import (
 
 	"support_bot/internal/component"
 	"support_bot/internal/connection"
+	"support_bot/internal/params"
 )
 
 type tableOutput struct {
@@ -133,7 +134,7 @@ func (g *graph) declaredOutputs(
 }
 
 func (g *graph) checkTableName(output tableOutput) {
-	if output.name == reservedTableName {
+	if params.IsSQLTableName(output.name) {
 		g.issues = addIssue(
 			g.issues,
 			output.path,

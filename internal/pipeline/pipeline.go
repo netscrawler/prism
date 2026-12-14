@@ -20,6 +20,7 @@ import (
 	"support_bot/internal/export/table"
 	"support_bot/internal/metrics"
 	"support_bot/internal/models"
+	"support_bot/internal/params"
 	"support_bot/internal/processor/duck"
 
 	"golang.org/x/sync/errgroup"
@@ -37,7 +38,7 @@ type Snapshot struct {
 	Connections []connection.Entry
 	Scripts     map[string]string
 	Period      Period
-	Params      map[string]any
+	Params      params.Snapshot
 	// IgnoreEvaluate обходит условие отчёта при пробном запуске.
 	IgnoreEvaluate bool
 	RunTime        time.Time
@@ -203,6 +204,7 @@ type execution struct {
 	connections connection.Provider
 	period      Period
 	params      map[string]any
+	paramRow    *table.Table
 	scripts     map[string]string
 }
 
@@ -276,12 +278,12 @@ func (r *Runner) Run(
 		}
 	}()
 
-	params := make(map[string]any, len(snap.Params)+2)
-	maps.Copy(params, snap.Params)
+	values := make(map[string]any, len(snap.Params.Values)+2)
+	maps.Copy(values, snap.Params.Values)
 
 	if snap.DSL.UsesPeriod {
-		params["period_from"] = snap.Period.From
-		params["period_to"] = snap.Period.To
+		values["period_from"] = snap.Period.From
+		values["period_to"] = snap.Period.To
 	}
 
 	run := execution{
@@ -293,8 +295,9 @@ func (r *Runner) Run(
 		connections: connection.NewStaticProvider(
 			snap.Connections,
 		),
-		params:  params,
-		scripts: snap.Scripts,
+		params:   values,
+		paramRow: parameterTable(snap),
+		scripts:  snap.Scripts,
 	}
 	if collectErr := run.collect(ctx); collectErr != nil {
 		return result, collectErr

@@ -72,7 +72,7 @@ func executeLua(
 		)
 	}
 
-	tables, err := lua.RunTables(ctx, script, node.result.Inputs)
+	tables, err := lua.RunTables(ctx, script, node.result.Inputs, r.paramRow)
 	if err != nil {
 		return nodeOutput{}, luaError(node.node.ID, err)
 	}

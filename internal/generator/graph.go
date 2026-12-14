@@ -11,6 +11,7 @@ import (
 	"support_bot/internal/dsl"
 	"support_bot/internal/export/format"
 	"support_bot/internal/models"
+	"support_bot/internal/params"
 	"support_bot/internal/pipeline"
 )
 
@@ -43,6 +44,24 @@ func (g Graph) run(ctx context.Context, report models.Report) (Result, error) {
 	if ctxErr := ctx.Err(); ctxErr != nil {
 		return Result{Pipeline: g.Runner.Unstarted(ctx, snapshot)}, ctxErr
 	}
+
+	resolved, fields := params.Resolve(
+		definition.Parameters,
+		nil,
+		params.SourceDefault,
+	)
+	if len(fields) > 0 {
+		issues := make([]error, len(fields))
+		for i, field := range fields {
+			issues[i] = field
+		}
+
+		return Result{
+			Pipeline: g.Runner.Unstarted(ctx, snapshot),
+		}, errors.Join(issues...)
+	}
+
+	snapshot.Params = resolved
 
 	if definition.UsesPeriod {
 		period := cmp.Or(

@@ -62,3 +62,29 @@ func TestCtlRejectsV1AndDuplicateKeysBeforeNormalizingDSL(t *testing.T) {
 	_, err = readReportDSL(t.Context(), []byte(duplicate))
 	require.ErrorContains(t, err, "duplicate")
 }
+
+func TestCtlApplyRequiresDefaultsForCron(t *testing.T) {
+	t.Parallel()
+
+	const crons = `,"crons":[{"name":"daily","cron":"0 9 * * *"}]`
+
+	base := strings.TrimSuffix(strings.TrimSpace(dslExample), "}") +
+		`,"parameters":[{"name":"region","type":"string","required":true`
+
+	_, err := readReportDSL(t.Context(), []byte(base+`}]`+crons+`}`))
+
+	var issue dsl.FieldError
+
+	require.ErrorAs(t, err, &issue)
+	require.Equal(t, "param_missing", issue.Code)
+	require.Equal(t, "/params/region", issue.Path)
+
+	_, err = readReportDSL(t.Context(), []byte(base+`}]}`))
+	require.NoError(t, err)
+
+	_, err = readReportDSL(
+		t.Context(),
+		[]byte(base+`,"default":"msk"}]`+crons+`}`),
+	)
+	require.NoError(t, err)
+}

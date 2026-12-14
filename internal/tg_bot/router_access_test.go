@@ -16,11 +16,13 @@ import (
 	"support_bot/internal/tg_bot/handlers"
 	"support_bot/internal/tg_bot/middlewares"
 	"support_bot/internal/tg_bot/service"
+	service_mock "support_bot/internal/tg_bot/service/mock"
 
 	"github.com/google/uuid"
 	"github.com/mymmrac/telego"
 	ta "github.com/mymmrac/telego/telegoapi"
 	th "github.com/mymmrac/telego/telegohandler"
+	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 )
 
@@ -136,7 +138,18 @@ func TestRouterAccountAccess(t *testing.T) {
 		}},
 	}
 	runReads := 0
-	report := service.NewReportService(nil, nil, nil, testRunLister(
+	repo := service_mock.NewMockReportProvider(t)
+	repo.EXPECT().
+		GetByName(mock.Anything, "parameterized").
+		Return(&models.Report{
+			DSLUsesPeriod: true,
+			DSL: []byte(`{"schema_version":2,"parameters":[
+			{"name":"region","type":"string","required":true}
+		]}`),
+		}, nil).
+		Times(3)
+
+	report := service.NewReportService(nil, nil, repo, testRunLister(
 		func(_ context.Context, name string, limit int) ([]models.Run, error) {
 			require.Equal(t, "report", name)
 			require.Equal(t, 10, limit)
@@ -147,7 +160,7 @@ func TestRouterAccountAccess(t *testing.T) {
 		},
 	), nil, slog.New(slog.DiscardHandler))
 	admin := handlers.NewAdminHandler(bot, nil, report)
-	user := handlers.NewUserHandler(bot, nil)
+	user := handlers.NewUserHandler(bot, report)
 	NewRouter(bh, admin, &user, middlewares.NewMw(lookup), nil, nil)
 
 	from := telego.User{ID: telegramID}
@@ -240,6 +253,15 @@ func TestRouterAccountAccess(t *testing.T) {
 	require.Contains(t, document, "run-journal.txt")
 	require.Contains(t, document, "<export> · snk.report")
 	require.Contains(t, document, largeDetail)
+
+	for _, callback := range []string{"report_gen", "report_get", "report_resend"} {
+		send(cb(callback+";1;parameterized;1", chat))
+		require.Equal(
+			t,
+			"Отчёт запускается только из личного кабинета.",
+			edited,
+		)
+	}
 
 	// Старые кнопки пробного запуска и журнала теряют доступ сразу после понижения.
 	current.Role = auth.RoleViewer

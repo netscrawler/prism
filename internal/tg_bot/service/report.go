@@ -8,13 +8,18 @@ import (
 	"time"
 
 	"support_bot/internal/auth"
+	"support_bot/internal/dsl"
 	eventcreator "support_bot/internal/event_creator"
 	"support_bot/internal/models"
+	"support_bot/internal/params"
 	"support_bot/internal/sheduler"
 	"support_bot/internal/store"
 
 	"github.com/robfig/cron/v3"
 )
+
+// ErrReportRequiresRequest означает, что боту недоступен ввод обязательных параметров.
+var ErrReportRequiresRequest = errors.New("report requires request parameters")
 
 // ReportProvider задаёт операции чтения отчётов для Telegram-сервиса.
 type ReportProvider interface {
@@ -135,7 +140,7 @@ func (r *Report) GenerateReportByName(
 	chat *models.Chat,
 	period models.PeriodName,
 ) error {
-	if _, err := r.loadVisibleReport(ctx, reportName); err != nil {
+	if _, err := r.loadRunnableReport(ctx, reportName); err != nil {
 		return err
 	}
 
@@ -151,17 +156,21 @@ func (r *Report) GenerateTestReportByName(
 	chat *models.Chat,
 	period models.PeriodName,
 ) error {
+	if _, err := r.loadRunnableReport(ctx, reportName); err != nil {
+		return err
+	}
+
 	r.ProduceTestEvent(ctx, reportName, tgRecipient(chat), period)
 
 	return nil
 }
 
-// UsesPeriod — нужно ли спрашивать период перед запуском отчёта.
+// UsesPeriod проверяет доступность запуска из бота и необходимость выбора периода.
 func (r *Report) UsesPeriod(
 	ctx context.Context,
 	reportName string,
 ) (bool, error) {
-	rpt, err := r.loadVisibleReport(ctx, reportName)
+	rpt, err := r.loadRunnableReport(ctx, reportName)
 	if err != nil {
 		return false, err
 	}
@@ -169,7 +178,7 @@ func (r *Report) UsesPeriod(
 	return rpt.UsesPeriod(), nil
 }
 
-func (r *Report) loadVisibleReport(
+func (r *Report) loadRunnableReport(
 	ctx context.Context,
 	reportName string,
 ) (*models.Report, error) {
@@ -182,7 +191,21 @@ func (r *Report) loadVisibleReport(
 		return nil, models.ErrNotFound
 	}
 
-	return r.repo.GetByName(ctx, reportName)
+	report, err := r.repo.GetByName(ctx, reportName)
+	if err != nil || len(report.DSL) == 0 {
+		return report, err
+	}
+
+	definition, err := dsl.Parse(report.DSL)
+	if err != nil {
+		return nil, err
+	}
+
+	if params.RequiresRequest(definition.Parameters) {
+		return nil, ErrReportRequiresRequest
+	}
+
+	return report, nil
 }
 
 // SetCronRunning проверяет текущее право и переключает планировщик.
@@ -218,8 +241,14 @@ func tgRecipient(chat *models.Chat) models.Recipient {
 func (r *Report) GenerateAndSendReportByName(
 	ctx context.Context,
 	reportName string,
-) {
+) error {
+	if _, err := r.loadRunnableReport(ctx, reportName); err != nil {
+		return err
+	}
+
 	r.ProduceGenEvent(ctx, reportName)
+
+	return nil
 }
 
 // GetReportInfoByName собирает описание отчёта, источников, получателей и расписаний.

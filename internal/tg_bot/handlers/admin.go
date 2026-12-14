@@ -242,7 +242,17 @@ func (h *AdminHandler) ResendSelectReport(
 	)
 	defer cancel()
 
-	h.report.GenerateAndSendReportByName(tctx, repInf.ReportName)
+	if launchErr := h.report.GenerateAndSendReportByName(
+		tctx,
+		repInf.ReportName,
+	); launchErr != nil {
+		return editOrSend(
+			ctx,
+			query,
+			reportLaunchError(launchErr, "Не удалось запустить отчёт."),
+			menu.BackMarkup,
+		)
+	}
 
 	return editOrSend(
 		ctx,
@@ -283,7 +293,7 @@ func (h *AdminHandler) GenerateSelectedReport(
 		return editOrSend(
 			ctx,
 			query,
-			"Не удалось получить информацию об отчете",
+			reportLaunchError(err, "Не удалось получить информацию об отчете"),
 			menu.BackMarkup,
 		)
 	}
@@ -317,7 +327,7 @@ func (h *AdminHandler) GenerateSelectedReport(
 		_, err = h.bot.EditMessageText(ctx, &telego.EditMessageTextParams{
 			ChatID:      telego.ChatID{ID: query.Message.GetChat().ID},
 			MessageID:   query.Message.Message().MessageID,
-			Text:        "Не удалось запустить отчет",
+			Text:        reportLaunchError(err, "Не удалось запустить отчет"),
 			ReplyMarkup: menu.BackMarkup,
 		})
 

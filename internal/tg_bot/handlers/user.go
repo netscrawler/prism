@@ -186,20 +186,19 @@ func (u *UserHandler) GenerateSelectedReport(
 		return middlewares.DenyCallback(ctx, query)
 	}
 
-	if err != nil {
-		return editOrSend(
-			ctx,
-			query,
-			"Не удалось запустить отчёт. Повторите попытку позже.",
-			nil,
-		)
+	if ackErr := u.bot.AnswerCallbackQuery(
+		ctx,
+		&telego.AnswerCallbackQueryParams{
+			CallbackQueryID: query.ID,
+		},
+	); ackErr != nil {
+		return ackErr
 	}
 
-	err = u.bot.AnswerCallbackQuery(ctx, &telego.AnswerCallbackQueryParams{
-		CallbackQueryID: query.ID,
-	})
+	const retryMessage = "Не удалось запустить отчёт. Повторите попытку позже."
+
 	if err != nil {
-		return err
+		return editOrSend(ctx, query, reportLaunchError(err, retryMessage), nil)
 	}
 
 	period, mark := periodStep(
@@ -227,12 +226,7 @@ func (u *UserHandler) GenerateSelectedReport(
 	}
 
 	if err != nil {
-		return editOrSend(
-			ctx,
-			query,
-			"Не удалось запустить отчёт. Повторите попытку позже.",
-			nil,
-		)
+		return editOrSend(ctx, query, reportLaunchError(err, retryMessage), nil)
 	}
 
 	return editOrSend(

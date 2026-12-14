@@ -7,6 +7,7 @@ import (
 	"sync"
 
 	"support_bot/internal/component"
+	"support_bot/internal/params"
 
 	"github.com/santhosh-tekuri/jsonschema/v6"
 )
@@ -19,15 +20,18 @@ const (
 	reportOutput   = "snk.report"
 	propertiesKey  = "properties"
 	requiredKey    = "required"
+	itemsKey       = "items"
 	nodesKey       = "nodes"
 	typeKey        = "type"
 	constKey       = "const"
 	defaultKey     = "default"
+	enumKey        = "enum"
 	patternKey     = "pattern"
 	minLengthKey   = "minLength"
 	booleanType    = "boolean"
 	stringType     = "string"
 	objectType     = "object"
+	arrayType      = "array"
 	connectionKey  = "connection"
 	componentKey   = "component"
 	inputsKey      = "inputs"
@@ -92,11 +96,12 @@ func buildReportSchema() schema {
 		"uses_period": schema{typeKey: booleanType, defaultKey: true},
 		"default_period": schema{
 			typeKey:    stringType,
-			"enum":     []string{defaultPeriod, "yesterday", "week", "month"},
+			enumKey:    []string{defaultPeriod, "yesterday", "week", "month"},
 			defaultKey: defaultPeriod,
 		},
+		"parameters": schema{typeKey: arrayType, itemsKey: parameterSchema()},
 		nodesKey: schema{
-			typeKey: "array", "items": schema{oneOfKey: variants},
+			typeKey: arrayType, itemsKey: schema{oneOfKey: variants},
 			"contains": schema{
 				propertiesKey: schema{
 					componentKey: schema{constKey: reportOutput},
@@ -113,6 +118,42 @@ func buildReportSchema() schema {
 	root["$id"] = schemaID
 
 	return root
+}
+
+func parameterSchema() schema {
+	bound := schema{typeKey: []string{stringType, "number"}}
+	optionsFrom := objectSchema(schema{
+		"node":  schema{typeKey: stringType, patternKey: `^[a-z0-9_]{1,64}$`},
+		"field": schema{typeKey: stringType, minLengthKey: 1},
+	}, "node", "field")
+
+	return objectSchema(schema{
+		"name": schema{
+			typeKey:    stringType,
+			patternKey: `^[a-z][a-z0-9_]{0,63}$`,
+		},
+		"title":       schema{typeKey: stringType},
+		"description": schema{typeKey: stringType},
+		typeKey: schema{
+			typeKey: stringType,
+			enumKey: []params.Type{
+				params.TypeString, params.TypeInteger, params.TypeNumber,
+				params.TypeBoolean, params.TypeDate, params.TypeDateTime,
+			},
+		},
+		requiredKey: schema{typeKey: booleanType},
+		defaultKey: schema{
+			typeKey: []string{stringType, "number", booleanType},
+		},
+		enumKey: schema{
+			typeKey:  arrayType,
+			itemsKey: schema{typeKey: []string{stringType, "integer"}},
+		},
+		"options_from": optionsFrom,
+		"minimum":      bound,
+		"maximum":      bound,
+		patternKey:     schema{typeKey: stringType},
+	}, "name", typeKey)
 }
 
 func buildNodeSchema(def component.Def) schema {
@@ -182,7 +223,7 @@ func objectSchema(properties schema, required ...string) schema {
 }
 
 func referencesSchema(items schema) schema {
-	return schema{typeKey: "array", "items": items, "uniqueItems": true}
+	return schema{typeKey: arrayType, itemsKey: items, "uniqueItems": true}
 }
 
 func resourceNameSchema() schema {

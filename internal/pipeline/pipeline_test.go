@@ -15,6 +15,7 @@ import (
 	"support_bot/internal/dsl"
 	"support_bot/internal/export/layout"
 	"support_bot/internal/export/table"
+	"support_bot/internal/params"
 	"support_bot/internal/pipeline"
 	"support_bot/internal/processor/duck"
 
@@ -110,7 +111,7 @@ func TestRunEvaluatesFinalTables(t *testing.T) {
 			Evaluation: `size(report) != 2 || report.orders[0].value != params.expected || report.Orders[0].value != 2`,
 			Nodes:      nodes,
 		},
-		Params: map[string]any{"expected": int64(5)},
+		Params: params.Snapshot{Values: params.Values{"expected": int64(5)}},
 	}
 
 	result, err := r.Run(t.Context(), snapshot)
@@ -202,7 +203,7 @@ func TestRunOutputErrorsKeepOtherFormatsAndSinks(t *testing.T) {
 			mixed,
 			other,
 		}},
-		Params: map[string]any{"label": "за день"},
+		Params: params.Snapshot{Values: params.Values{"label": "за день"}},
 		Period: pipeline.Period{
 			From: time.Date(2026, 12, 14, 0, 0, 0, 0, time.UTC),
 			To:   time.Date(2026, 12, 15, 0, 0, 0, 0, time.UTC),
@@ -630,7 +631,9 @@ func TestRunUsesAcceptedConnectionsAndCELParams(t *testing.T) {
 		_, err := r.Run(ctx, pipeline.Snapshot{
 			Connections: entries,
 			Period:      pipeline.Period{From: from, To: to},
-			Params:      map[string]any{"limit": int64(4)},
+			Params: params.Snapshot{
+				Values: params.Values{"limit": int64(4)},
+			},
 			DSL: dsl.Report{UsesPeriod: true, Nodes: []dsl.Node{
 				{
 					ID:        "m",

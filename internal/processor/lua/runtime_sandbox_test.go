@@ -59,7 +59,7 @@ func TestRunTablesDisablesDirectLogging(t *testing.T) {
 	outputs, err := RunTables(t.Context(), `
    assert(print == nil and _printregs == nil)
    return {}
- `, nil)
+ `, nil, nil)
 	require.NoError(t, err)
 	require.Empty(t, outputs)
 }

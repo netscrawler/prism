@@ -12,6 +12,29 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+func TestEvaluatorRunParameters(t *testing.T) {
+	t.Parallel()
+
+	engine, err := evaluator.NewEngine()
+	require.NoError(t, err)
+
+	values := map[string]any{"region": "msk"}
+	text, err := engine.EvalStrWithParams(
+		t.Context(), "=params.region", time.Time{}, time.Time{}, values,
+	)
+	require.NoError(t, err)
+	require.Equal(t, "msk", text)
+
+	ok, err := engine.EvaluateTables(
+		t.Context(),
+		nil,
+		`params.region == "msk"`,
+		values,
+	)
+	require.NoError(t, err)
+	require.True(t, ok)
+}
+
 // TestEvaluator_Evaluate проверяет вычисление условий отправки по данным отчёта.
 func TestEvaluator_Evaluate(t *testing.T) {
 	t.Parallel()

@@ -126,6 +126,11 @@ func TestValidateGraph(t *testing.T) {
 			[]string{"/nodes/0/output reserved_table_name"},
 		},
 		{
+			"reserved output ignoring ASCII case",
+			[]string{strings.Replace(withReservedOutput, "_params", "_PaRaMs", 1), sinkNode("orders", "_PaRaMs")},
+			[]string{"/nodes/0/output reserved_table_name"},
+		},
+		{
 			"missing report",
 			[]string{sourceNode},
 			[]string{"/nodes missing_report_output"},

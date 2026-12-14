@@ -24,7 +24,10 @@ func TestGenerateReportPeriod(t *testing.T) {
 	repo := service_mock.NewMockReportProvider(t)
 	repo.EXPECT().
 		GetByName(ctx, "r").
-		Return(&models.Report{}, nil)
+		Return(&models.Report{DSL: []byte(`{"schema_version":2,"parameters":[
+			{"name":"region","type":"string","required":true,"default":"msk"}
+		]}`)}, nil).
+		Twice()
 
 	svc := &Report{
 		repo:     repo,
@@ -95,6 +98,47 @@ func TestViewerCannotRunHiddenReport(t *testing.T) {
 		t,
 		svc.GenerateReportByName(ctx, "r", &models.Chat{}, ""),
 		models.ErrNotFound,
+	)
+}
+
+func TestReportParametersRequirePersonalAccount(t *testing.T) {
+	t.Parallel()
+
+	ctx := auth.WithPrincipal(t.Context(), auth.Principal{Role: auth.RoleAdmin})
+	repo := service_mock.NewMockReportProvider(t)
+	repo.EXPECT().GetByName(ctx, "r").Return(&models.Report{
+		DSLUsesPeriod: true,
+		DSL: []byte(`{"schema_version":2,"parameters":[
+			{"name":"region","type":"string","required":true}
+		]}`),
+	}, nil).Times(4)
+	repo.EXPECT().LoadPaged(ctx, 1, true).
+		Return([]models.ReportForTgLK{{Name: "r"}}, 1, nil)
+
+	svc := &Report{repo: repo}
+	list, err := svc.LoadReportsWithPagination(ctx)
+	require.NoError(t, err)
+	require.Len(t, list.Reports, 1)
+	require.Equal(t, "r", list.Reports[0].Name)
+
+	_, err = svc.UsesPeriod(ctx, "r")
+	require.ErrorIs(t, err, ErrReportRequiresRequest)
+
+	chat := &models.Chat{ChatID: 1}
+	require.ErrorIs(
+		t,
+		svc.GenerateReportByName(ctx, "r", chat, ""),
+		ErrReportRequiresRequest,
+	)
+	require.ErrorIs(
+		t,
+		svc.GenerateTestReportByName(ctx, "r", chat, ""),
+		ErrReportRequiresRequest,
+	)
+	require.ErrorIs(
+		t,
+		svc.GenerateAndSendReportByName(ctx, "r"),
+		ErrReportRequiresRequest,
 	)
 }
 

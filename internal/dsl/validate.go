@@ -12,6 +12,7 @@ import (
 	"support_bot/internal/component"
 	"support_bot/internal/connection"
 	"support_bot/internal/export/layout"
+	"support_bot/internal/params"
 
 	"github.com/santhosh-tekuri/jsonschema/v6"
 	"github.com/santhosh-tekuri/jsonschema/v6/kind"
@@ -30,7 +31,7 @@ type ValidationResult struct {
 	Truncated bool         `json:"truncated,omitempty"`
 }
 
-// Validate проверяет структуру DSL, связи узлов и свойства компонентов.
+// Validate проверяет структуру DSL, параметры, связи узлов и свойства компонентов.
 func Validate(raw []byte, ctx ValidationContext) ValidationResult {
 	report, err := Parse(raw)
 	if err != nil {
@@ -72,6 +73,16 @@ func Validate(raw []byte, ctx ValidationContext) ValidationResult {
 			"nothing_to_deliver",
 			"Для получателей указан только формат HTML. Добавьте формат для доставки.",
 		)
+	}
+
+	paramIssues := params.ValidateDeclarations(report.Parameters)
+	if len(paramIssues) == 0 && len(report.Crons) > 0 &&
+		params.RequiresRequest(report.Parameters) {
+		_, paramIssues = params.Validate(report.Parameters, nil)
+	}
+
+	for _, issue := range paramIssues {
+		issues = append(issues, FieldError(issue))
 	}
 
 	return validationResult(issues)

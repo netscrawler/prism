@@ -5,6 +5,10 @@
   "evaluation": "true",
   "active": true,
   "dedup": true,
+  "parameters": [
+    {"name": "region", "title": "Регион", "type": "string", "enum": ["msk", "spb"], "default": "msk"},
+    {"name": "limit", "type": "integer", "minimum": 1, "maximum": 1000, "default": 100}
+  ],
   "nodes": [
     {
       "id": "orders",

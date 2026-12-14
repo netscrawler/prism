@@ -12,11 +12,20 @@ import (
 
 	"support_bot/internal/models"
 	"support_bot/internal/tg_bot/menu"
+	"support_bot/internal/tg_bot/service"
 
 	"github.com/mymmrac/telego"
 	th "github.com/mymmrac/telego/telegohandler"
 	"github.com/mymmrac/telego/telegoutil"
 )
+
+func reportLaunchError(err error, fallback string) string {
+	if errors.Is(err, service.ErrReportRequiresRequest) {
+		return "Отчёт запускается только из личного кабинета."
+	}
+
+	return fallback
+}
 
 // Ограничения ниже задают размеры callback-данных и текста ошибки.
 const (

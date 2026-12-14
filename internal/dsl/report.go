@@ -8,16 +8,16 @@ import (
 	"errors"
 
 	"support_bot/internal/export/layout"
+	"support_bot/internal/params"
 )
 
 const (
 	// Version — версия DSL, которую принимает Parse.
 	Version = 2
 
-	maxXUIBytes       = 256 << 10
-	maxFieldErrors    = 100
-	defaultPeriod     = "today"
-	reservedTableName = "_params"
+	maxXUIBytes    = 256 << 10
+	maxFieldErrors = 100
+	defaultPeriod  = "today"
 )
 
 // Report задаёт граф отчёта и ссылки на общие сущности по имени.
@@ -30,6 +30,7 @@ type Report struct {
 	Dedup         bool           `json:"dedup"`
 	UsesPeriod    bool           `json:"uses_period"`
 	DefaultPeriod string         `json:"default_period"`
+	Parameters    []params.Decl  `json:"parameters,omitempty"`
 	Nodes         []Node         `json:"nodes"`
 	Recipients    []string       `json:"recipients,omitempty"`
 	Crons         []string       `json:"crons,omitempty"`
@@ -59,11 +60,12 @@ var errJSONType = errors.New("invalid JSON type")
 var strictTypes = json.WithUnmarshalers(json.UnmarshalFromFunc(checkType))
 
 func checkType(dec *jsontext.Decoder, target any) error {
-	// Содержимое сырых объектов декодер проверяет только на корректность JSON.
+	// Ограничения на сырые значения параметров задаёт схема.
 	_, raw := target.(*jsontext.Value)
 	kind := dec.PeekKind()
 
-	if kind == 'n' || (raw && kind != '{') {
+	if kind == 'n' || (raw && kind != '{' &&
+		!jsontext.Pointer("/parameters").Contains(dec.StackPointer())) {
 		return errJSONType
 	}
 

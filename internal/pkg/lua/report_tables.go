@@ -48,7 +48,7 @@ func TablesToLua(
 			record := ls.CreateTable(0, len(values))
 
 			for i, value := range values {
-				cell := tableCellToLua(ls, data.Columns[i].Type, value)
+				cell := TableCellToLua(ls, data.Columns[i].Type, value)
 				row.RawSetInt(i+1, cell)
 				record.RawSetString(data.Columns[i].Name, cell)
 			}
@@ -67,7 +67,8 @@ func TablesToLua(
 	return result
 }
 
-func tableCellToLua(
+// TableCellToLua передаёт типизированное значение без потери точности.
+func TableCellToLua(
 	ls *luaEngine.LState,
 	kind table.Type,
 	value any,

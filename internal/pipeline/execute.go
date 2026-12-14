@@ -13,6 +13,7 @@ import (
 
 	"support_bot/internal/component"
 	"support_bot/internal/export/table"
+	"support_bot/internal/params"
 )
 
 type inputTable struct {
@@ -86,6 +87,13 @@ func (r *execution) inputs(i int) (map[string]inputTable, error) {
 
 			if node.node.Component == componentSQL ||
 				node.node.Component == componentAssert {
+				if params.IsSQLTableName(name) {
+					return nil, &NodeError{
+						NodeID: node.node.ID, Code: "reserved_table_name",
+						Message: "Имя таблицы _params зарезервировано.",
+					}
+				}
+
 				key = strings.Map(lowerASCII, name)
 			}
 
@@ -268,6 +276,16 @@ func (r *execution) query(
 	inputs map[string]inputTable,
 	sql string,
 ) (*table.Table, error) {
+	if r.paramRow != nil {
+		if err := r.session.Register(
+			ctx,
+			params.SQLTableName,
+			r.paramRow,
+		); err != nil {
+			return nil, err
+		}
+	}
+
 	views := make(map[string]string, len(inputs))
 	for _, alias := range slices.Sorted(maps.Keys(inputs)) {
 		input := inputs[alias]

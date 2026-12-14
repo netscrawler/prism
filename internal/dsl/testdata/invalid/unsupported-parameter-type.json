@@ -1,0 +1,28 @@
+{
+  "schema_version": 2,
+  "name": "invalid_parameter",
+  "title": "Недопустимый параметр",
+  "evaluation": "true",
+  "parameters": [{"name": "token", "type": "secret"}],
+  "nodes": [
+    {
+      "id": "orders",
+      "component": "src.postgres",
+      "connection": "Продажи",
+      "properties": {"query": "SELECT 1"}
+    },
+    {
+      "id": "report",
+      "component": "snk.report",
+      "inputs": ["orders"],
+      "properties": {
+        "title": "Заказы",
+        "formats": ["csv"],
+        "layout": {
+          "page": {"orientation": "portrait"},
+          "rows": [{"blocks": [{"id": "orders", "type": "table", "w": 12, "table": "orders"}]}]
+        }
+      }
+    }
+  ]
+}

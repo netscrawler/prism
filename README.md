@@ -196,6 +196,22 @@ ansible-playbook -i deploy/ansible/inventory.ini deploy/ansible/deploy-docker.ym
 
 [Спецификация DSL v2](openspec/specs/report-dsl-v2/spec.md), [ТЗ системы](docs/system/requirements.md) и [ТЗ экспорта](docs/export/requirements.md) описывают схему, компоненты и раскладку.
 
+### Параметры отчёта
+
+Массив `parameters` объявляет типы и ограничения входных значений отчёта. Например, параметр `region` может принимать два значения и по умолчанию равен `msk`.
+
+```json
+{
+  "parameters": [
+    {"name": "region", "type": "string", "enum": ["msk", "spb"], "default": "msk"}
+  ]
+}
+```
+
+Поддерживаются `string`, `integer`, `number`, `boolean`, `date` (`YYYY-MM-DD`) и `datetime` (RFC 3339). Крон и бот используют значения по умолчанию. Если у обязательного параметра (`required: true`) нет `default`, `ctl apply` отклоняет привязку к крону, а бот сообщает, что отчёт запускается только из ЛК.
+
+CEL-выражение параметра источника может ссылаться на `=params.region`, а условие `evaluation` — на `params.region`. В Lua то же значение доступно через таблицу `params` для чтения. DuckDB получает значения в типизированной однострочной таблице `_params`. Отсутствующий необязательный параметр в SQL имеет значение `NULL`.
+
 ### Период
 
 Поле `uses_period` управляет выбором периода в Telegram. По умолчанию оно включено. Поле `default_period` (по умолчанию `today`) задаёт период для запуска по cron и кнопки «▶️ Запустить».
@@ -208,6 +224,16 @@ ansible-playbook -i deploy/ansible/inventory.ini deploy/ansible/deploy-docker.ym
 | `month` | Первый день прошлого месяца 00:00 | Первый день текущего месяца 00:00 |
 
 Время считается в часовом поясе процесса.
+
+При `uses_period: true` границы доступны в Lua как `params.period_from` и `params.period_to`, а в SQL как столбцы `TIMESTAMPTZ` таблицы `_params`. Например, запрос `xf.sql` отбирает заказы по региону и периоду запуска.
+
+```sql
+SELECT orders.*
+FROM orders CROSS JOIN _params AS p
+WHERE orders.region = p.region
+  AND orders.created_at >= p.period_from
+  AND orders.created_at < p.period_to
+```
 
 ### Дедупликация
 
