@@ -11,6 +11,7 @@ import (
 	"support_bot/internal/export/browser"
 	"support_bot/internal/export/document"
 	"support_bot/internal/export/layout"
+	"support_bot/internal/export/table"
 
 	"github.com/stretchr/testify/require"
 	"github.com/xuri/excelize/v2"
@@ -19,6 +20,8 @@ import (
 func TestRenderKeepsSuccessfulFormats(t *testing.T) {
 	t.Parallel()
 
+	const unsupported layout.Format = "unsupported"
+
 	printFailure := errors.New("test PDF failure")
 	printed := 0
 	out := render(t.Context(), Input{
@@ -26,7 +29,7 @@ func TestRenderKeepsSuccessfulFormats(t *testing.T) {
 			layout.FormatPNG,
 			layout.FormatPDF,
 			layout.FormatHTML,
-			layout.FormatCSV,
+			unsupported,
 		},
 		PageContext: document.PageContext{Title: "Заказы"},
 		FileName:    "../за\r\nказы",
@@ -49,7 +52,7 @@ func TestRenderKeepsSuccessfulFormats(t *testing.T) {
 	require.ErrorIs(t, out.Errors[layout.FormatPDF], printFailure)
 	require.ErrorContains(
 		t,
-		out.Errors[layout.FormatCSV],
+		out.Errors[unsupported],
 		"unsupported export format",
 	)
 	require.Len(t, out.Artifacts, 3)
@@ -77,6 +80,72 @@ func TestRenderKeepsSuccessfulFormats(t *testing.T) {
 	require.Equal(t, "заказы.html", out.Artifacts[2].Name)
 	require.Equal(t, "text/html; charset=utf-8", out.Artifacts[2].ContentType)
 	require.Contains(t, string(out.Artifacts[2].Bytes), "<title>Заказы</title>")
+}
+
+func TestRenderTextAndCSV(t *testing.T) {
+	t.Parallel()
+
+	out := Render(t.Context(), Input{
+		Formats:  []layout.Format{layout.FormatText, layout.FormatCSV},
+		FileName: "../сво\r\nдка",
+		Tables: map[string]table.Table{
+			"sales": {
+				Columns: []table.Column{
+					{Name: "city", Type: table.String},
+					{Name: "total", Type: table.Integer},
+				},
+				Rows: [][]any{{"Казань", 120}},
+			},
+		},
+		Layout: layout.Layout{Rows: []layout.Row{{Blocks: []layout.Block{
+			{Type: layout.BlockTypeTable, Table: "sales"},
+			{Type: layout.BlockTypeText, Text: "**Казань**"},
+			{
+				Type:    layout.BlockTypeTable,
+				Table:   "sales",
+				Columns: []layout.Column{{Field: "total"}},
+			},
+		}}}},
+	})
+	require.Empty(t, out.Errors)
+	require.Equal(t, []Artifact{
+		{
+			Format:      layout.FormatText,
+			Name:        "сводка.txt",
+			ContentType: "text/plain; charset=utf-8",
+			Bytes:       []byte("<b>Казань</b>"),
+		},
+		{
+			Format:      layout.FormatCSV,
+			Name:        "сводка_sales.csv",
+			ContentType: "text/csv; charset=utf-8",
+			Bytes:       []byte("\uFEFFcity;total\nКазань;120\n"),
+		},
+		{
+			Format:      layout.FormatCSV,
+			Name:        "сводка_sales_2.csv",
+			ContentType: "text/csv; charset=utf-8",
+			Bytes:       []byte("\uFEFFtotal\n120\n"),
+		},
+	}, out.Artifacts)
+}
+
+func TestRenderTextAndCSVReportResolveError(t *testing.T) {
+	t.Parallel()
+
+	out := Render(t.Context(), Input{
+		Formats: []layout.Format{layout.FormatCSV, layout.FormatText},
+		Layout: layout.Layout{Rows: []layout.Row{{Blocks: []layout.Block{
+			{Type: layout.BlockTypeTable, Table: "missing"},
+		}}}},
+	})
+	require.Empty(t, out.Artifacts)
+	require.Len(t, out.Errors, 2)
+
+	want, ok := errors.AsType[document.BlockError](out.Errors[layout.FormatCSV])
+	require.True(t, ok)
+	require.Equal(t, "/nodes/0/properties/layout/rows/0/blocks/0", want.Path)
+	require.Equal(t, want, out.Errors[layout.FormatText])
 }
 
 func TestRenderXLSXAlongsideHTML(t *testing.T) {

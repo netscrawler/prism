@@ -10,7 +10,9 @@ import (
 	"support_bot/internal/export/browser"
 	"support_bot/internal/export/document"
 	"support_bot/internal/export/layout"
+	"support_bot/internal/export/render/csv"
 	"support_bot/internal/export/render/html"
+	"support_bot/internal/export/render/text"
 	"support_bot/internal/export/render/xlsx"
 	"support_bot/internal/export/table"
 )
@@ -69,7 +71,9 @@ func render(ctx context.Context, in Input, printPaged printPages) Output {
 		workbook   []byte
 	)
 
-	if wantMarkup || wantXLSX {
+	if wantMarkup || wantXLSX ||
+		slices.Contains(in.Formats, layout.FormatCSV) ||
+		slices.Contains(in.Formats, layout.FormatText) {
 		doc, resolveErr = document.Resolve(
 			ctx,
 			in.Tables,
@@ -126,6 +130,7 @@ func render(ctx context.Context, in Input, printPaged printPages) Output {
 	}
 
 	name := layout.CleanFileName(in.FileName, in.ReportName)
+
 	for _, format := range in.Formats {
 		switch format {
 		case layout.FormatHTML:
@@ -170,6 +175,24 @@ func render(ctx context.Context, in Input, printPaged printPages) Output {
 				"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
 				workbook,
 				xlsxErr,
+			)
+
+		case layout.FormatCSV:
+			out.addCSV(ctx, doc, name, resolveErr)
+
+		case layout.FormatText:
+			var message []byte
+
+			if resolveErr == nil {
+				message = []byte(text.Render(doc))
+			}
+
+			out.add(
+				format,
+				name+".txt",
+				"text/plain; charset=utf-8",
+				message,
+				resolveErr,
 			)
 
 		default:
@@ -310,4 +333,34 @@ func (out *Output) add(
 		out.Artifacts,
 		Artifact{Format: format, Name: name, ContentType: mime, Bytes: data},
 	)
+}
+
+func (out *Output) addCSV(
+	ctx context.Context,
+	doc *document.Doc,
+	name string,
+	resolveErr error,
+) {
+	if resolveErr != nil {
+		out.Errors[layout.FormatCSV] = resolveErr
+
+		return
+	}
+
+	files, err := csv.Render(ctx, doc, name)
+	if err != nil {
+		out.Errors[layout.FormatCSV] = err
+
+		return
+	}
+
+	for _, file := range files {
+		out.add(
+			layout.FormatCSV,
+			file.Name,
+			"text/csv; charset=utf-8",
+			file.Bytes,
+			nil,
+		)
+	}
 }
