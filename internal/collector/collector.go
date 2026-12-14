@@ -13,8 +13,11 @@ import (
 	"support_bot/internal/models"
 )
 
-// Значения по умолчанию для параллельного сбора карточек.
+// Лимиты параллельного сбора данных отчёта.
 const (
+	// SourceParallelism задаёт предел одновременных запросов к источникам отчётов.
+	SourceParallelism = 30
+
 	// defaultParallelCollectors ограничивает число одновременных запросов к источникам.
 	defaultParallelCollectors = 32
 )

@@ -8,7 +8,9 @@ import (
 	"net/http"
 	"time"
 
+	"support_bot/internal/collector"
 	"support_bot/internal/connection"
+	"support_bot/internal/export/table"
 	"support_bot/internal/pkg/retry"
 
 	"github.com/netscrawler/metabase-public-api"
@@ -57,10 +59,78 @@ func (m *Metabase) Fetch(
 		return nil, err
 	}
 
+	data, err := m.query(ctx, cardUUID, params, cfg)
+	if err != nil {
+		return nil, err
+	}
+
+	var result []map[string]any
+
+	if err := json.Unmarshal(data, &result); err != nil {
+		return nil, fmt.Errorf("metabase unmarshal query data : %w", err)
+	}
+
+	return result, nil
+}
+
+// FetchSource выполняет карточку по снимку Metabase и сохраняет порядок полей.
+func (m *Metabase) FetchSource(
+	ctx context.Context,
+	req collector.SourceRequest,
+) (*table.Table, error) {
+	cfg, err := collector.SourceConfig[connection.MetabaseConfig](
+		req.Connection,
+		connection.Metabase,
+	)
+	if err != nil {
+		return nil, err
+	}
+
+	data, err := m.query(ctx, req.CardUUID, req.Params, cfg)
+	if err != nil {
+		return nil, err
+	}
+
+	var items []json.RawMessage
+
+	if err := json.Unmarshal(data, &items); err != nil {
+		return nil, fmt.Errorf("metabase unmarshal query data: %w", err)
+	}
+
+	var order collector.ColumnOrder
+
+	rows := make([]map[string]any, 0, len(items))
+	for _, item := range items {
+		if string(item) == "null" {
+			rows = append(rows, nil)
+
+			continue
+		}
+
+		row, err := collector.JSONRecord(item, &order)
+		if err != nil {
+			return nil, fmt.Errorf("metabase unmarshal query data: %w", err)
+		}
+
+		rows = append(rows, row)
+	}
+
+	return table.FromMaps(rows, order.Names)
+}
+
+func (m *Metabase) query(
+	ctx context.Context,
+	cardUUID string,
+	params map[string]string,
+	cfg connection.MetabaseConfig,
+) ([]byte, error) {
 	var filters []metabase.Filter
 
-	for k, v := range params {
-		filters = append(filters, metabase.NewCategoryFilter(k, v))
+	if len(params) > 0 {
+		filters = make([]metabase.Filter, 0, len(params))
+		for k, v := range params {
+			filters = append(filters, metabase.NewCategoryFilter(k, v))
+		}
 	}
 
 	client := metabase.NewClient(cfg.Domain, m.client)
@@ -70,12 +140,5 @@ func (m *Metabase) Fetch(
 		return nil, fmt.Errorf("metabase card query : %w", err)
 	}
 
-	var result []map[string]any
-
-	err = json.Unmarshal(data, &result)
-	if err != nil {
-		return nil, fmt.Errorf("metabase unmarshal query data : %w", err)
-	}
-
-	return result, nil
+	return data, nil
 }

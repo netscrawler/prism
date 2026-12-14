@@ -7,6 +7,9 @@ import (
 	"testing"
 	"time"
 
+	"support_bot/internal/collector"
+	"support_bot/internal/connection"
+	"support_bot/internal/export/table"
 	"support_bot/internal/pkg/secret"
 
 	"github.com/jackc/pgx/v5"
@@ -85,4 +88,46 @@ func TestIntegrationReadOnly(t *testing.T) {
 	)
 	require.NoError(t, err)
 	require.Equal(t, []map[string]any{{"v": "1; drop table x"}}, got)
+
+	testIntegratedSource(t, c, dsn)
+}
+
+func testIntegratedSource(t *testing.T, c *Collector, dsn string) {
+	t.Helper()
+
+	req := collector.SourceRequest{
+		Connection: connection.Entry{
+			Kind: connection.Postgres,
+			Name: "db",
+			Config: Config{
+				DSN:              secret.String(dsn),
+				StatementTimeout: time.Second,
+			},
+		},
+		Query: "select 1 as b, 2.5::numeric as a, date '2026-01-02' as d, null::boolean as n",
+	}
+	got, err := c.FetchSource(t.Context(), req)
+	require.NoError(t, err)
+	require.Equal(t, []table.Column{
+		{Name: "b", Type: table.Integer},
+		{Name: "a", Type: table.Number},
+		{Name: "d", Type: table.Date},
+		{Name: "n", Type: table.Boolean},
+	}, got.Columns)
+	require.Equal(
+		t,
+		[][]any{
+			{
+				int64(1),
+				float64(2.5),
+				time.Date(2026, 1, 2, 0, 0, 0, 0, time.UTC),
+				nil,
+			},
+		},
+		got.Rows,
+	)
+
+	req.Query = "delete from pgcoll_tmp"
+	_, err = c.FetchSource(t.Context(), req)
+	require.Error(t, err)
 }

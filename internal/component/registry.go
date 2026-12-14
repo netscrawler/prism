@@ -127,13 +127,16 @@ var definitions = map[string]Def{
 		named(connection.Prometheus),
 		querySchema,
 	),
-	"src.zabbix": source(
-		"src.zabbix",
-		"Zabbix",
-		"Читает данные через API Zabbix.",
-		named(connection.Zabbix),
-		querySchema,
-	),
+	"src.zabbix": {
+		Name:        "src.zabbix",
+		Kind:        Source,
+		Title:       "Zabbix",
+		Description: "Читает данные через API Zabbix.",
+		Connection:  named(connection.Zabbix),
+		Schema:      querySchema,
+		Outputs:     1,
+		Validate:    validateZabbix,
+	},
 	"xf.sql": {
 		Name:        "xf.sql",
 		Kind:        Transform,

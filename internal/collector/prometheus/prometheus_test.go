@@ -12,7 +12,9 @@ import (
 	"testing"
 	"time"
 
+	"support_bot/internal/collector"
 	"support_bot/internal/connection"
+	"support_bot/internal/export/table"
 	"support_bot/internal/pkg/secret"
 
 	"github.com/stretchr/testify/assert"
@@ -491,4 +493,62 @@ func TestFetchAuth(t *testing.T) {
 func TestNewValidates(t *testing.T) {
 	_, err := New(map[string]Config{"x": {}}, nil, slog.Default())
 	require.ErrorContains(t, err, `"x"`)
+}
+
+func TestFetchSourceSnapshotProxy(t *testing.T) {
+	server := httptest.NewServer(
+		http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			assert.Equal(
+				t,
+				"/api/datasources/proxy/uid/snapshot/api/v1/query",
+				r.URL.Path,
+			)
+			assert.Equal(
+				t,
+				"Bearer snapshot-token",
+				r.Header.Get("Authorization"),
+			)
+			assert.Equal(t, "up", r.URL.Query().Get("query"))
+
+			_, _ = io.WriteString(
+				w,
+				`{"status":"success","warnings":["sensitive filter"],"data":{"resultType":"vector","result":[
+			{"metric":{"z":"first","a":"second"},"value":[0,"NaN"]},
+			{"metric":{"b":"third","z":"fourth"},"value":[0,"1"]}]}}`,
+			)
+		}),
+	)
+	defer server.Close()
+
+	var log bytes.Buffer
+
+	c := NewWithProvider(nil, slog.New(slog.NewTextHandler(&log, nil)))
+	got, err := c.FetchSource(t.Context(), collector.SourceRequest{
+		Query: "up",
+		Connection: connection.Entry{
+			Kind: connection.Prometheus, Name: "main",
+			Config: Config{Grafana: "dash", DatasourceUID: "snapshot"},
+		},
+		Grafana: connection.Entry{
+			Kind: connection.Grafana, Name: "dash",
+			Config: GrafanaConfig{URL: server.URL, Token: "snapshot-token"},
+		},
+	})
+	require.NoError(t, err)
+	require.Contains(t, log.String(), "count=1")
+	require.NotContains(t, log.String(), "sensitive filter")
+	require.Equal(t, []table.Column{
+		{Name: "z", Type: table.String},
+		{Name: "a", Type: table.String},
+		{Name: "b", Type: table.String},
+		{Name: "value", Type: table.Number},
+	}, got.Columns)
+	require.Equal(
+		t,
+		[][]any{
+			{"first", "second", nil, nil},
+			{"fourth", nil, "third", float64(1)},
+		},
+		got.Rows,
+	)
 }

@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 
 	"support_bot/internal/collector/httpcoll"
+	"support_bot/internal/collector/zabbix"
 	"support_bot/internal/connection"
 	"support_bot/internal/export/layout"
 	"support_bot/internal/export/table"
@@ -208,4 +209,32 @@ func reportSchema() map[string]any {
 	}
 
 	return schema
+}
+
+func validateZabbix(properties []byte, _ []string) []layout.FieldError {
+	var props struct {
+		Query string `json:"query"`
+	}
+
+	if err := json.Unmarshal(properties, &props); err != nil {
+		return []layout.FieldError{
+			{
+				Path:    "/query",
+				Code:    "invalid_query",
+				Message: "Некорректный запрос Zabbix.",
+			},
+		}
+	}
+
+	if err := zabbix.ValidateQuery(props.Query); err != nil {
+		return []layout.FieldError{
+			{
+				Path:    "/query",
+				Code:    "invalid_query",
+				Message: "Запрос Zabbix должен быть JSON-объектом с полями method и params. Разрешены только методы *.get.",
+			},
+		}
+	}
+
+	return nil
 }

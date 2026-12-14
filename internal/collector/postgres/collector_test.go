@@ -6,7 +6,9 @@ import (
 	"testing"
 	"time"
 
+	"support_bot/internal/collector"
 	"support_bot/internal/connection"
+	"support_bot/internal/export/table"
 	"support_bot/internal/pkg/secret"
 
 	"github.com/jackc/pgx/v5"
@@ -172,4 +174,33 @@ func TestFetchUnknownDB(t *testing.T) {
 
 	_, err := c.Fetch(context.Background(), "nope", "select 1", nil)
 	require.EqualError(t, err, `unknown database "nope"`)
+}
+
+func TestFetchSource(t *testing.T) {
+	c, m := newMocked(t)
+	m.ExpectBeginTx(pgx.TxOptions{AccessMode: pgx.ReadOnly})
+	m.ExpectExec(`SET LOCAL statement_timeout = 30000`).
+		WillReturnResult(pgxmock.NewResult("SET", 0))
+	m.ExpectQuery(`select`).WithArgs(pgx.NamedArgs{}).
+		WillReturnRows(pgxmock.NewRows([]string{"z", "a"}).AddRow(int32(1), true))
+	m.ExpectRollback()
+
+	got, err := c.FetchSource(t.Context(), collector.SourceRequest{
+		Connection: connection.Entry{
+			Kind: connection.Postgres, Name: "snapshot",
+			Config: Config{DSN: "postgres://reader@localhost/snapshot"},
+		},
+		Query: "select 1 as z, true as a",
+	})
+	require.NoError(t, err)
+	require.Equal(
+		t,
+		[]table.Column{
+			{Name: "z", Type: table.Integer},
+			{Name: "a", Type: table.Boolean},
+		},
+		got.Columns,
+	)
+	require.Equal(t, [][]any{{int64(1), true}}, got.Rows)
+	require.NoError(t, m.ExpectationsWereMet())
 }

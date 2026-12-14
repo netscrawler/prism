@@ -71,7 +71,7 @@ type ReportDataResponse struct {
 			Comment any `json:"comment"`
 		} `json:"dimensions"`
 		// Metrics содержит значения метрик в порядке из Query.Metrics.
-		Metrics []float64 `json:"metrics"`
+		Metrics []*float64 `json:"metrics"`
 	} `json:"data"`
 	// TotalRows содержит общее число строк отчёта.
 	TotalRows int `json:"total_rows"`

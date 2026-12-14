@@ -12,7 +12,9 @@ import (
 	"sync/atomic"
 	"testing"
 
+	collectorpkg "support_bot/internal/collector"
 	"support_bot/internal/connection"
+	"support_bot/internal/export/table"
 	"support_bot/internal/models"
 
 	"github.com/stretchr/testify/assert"
@@ -595,6 +597,13 @@ func TestCrossHostRedirectKeepsSecret(t *testing.T) {
 	})
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "302")
+
+	_, err = c.FetchSource(t.Context(), collectorpkg.SourceRequest{
+		CardUUID: srv.URL,
+		Options:  []byte(`{"auth":"header","auth_header":"X-Api-Key"}`),
+		Secret:   "k",
+	})
+	require.ErrorContains(t, err, "302")
 	assert.Zero(t, evilCalls.Load())
 }
 
@@ -721,4 +730,116 @@ func TestSameHostRedirect(t *testing.T) {
 			up,
 		),
 	)
+}
+
+func TestFetchSourceNamedSnapshot(t *testing.T) {
+	srv, _ := newServer(t, func(w http.ResponseWriter, r *http.Request) {
+		assert.Equal(t, "GET", r.Method)
+		assert.Equal(t, "/base/api/items", r.URL.Path)
+		assert.Equal(t, "2026-10-01", r.URL.Query().Get("from"))
+		assert.Equal(
+			t,
+			"Bearer connection-token",
+			r.Header.Get("Authorization"),
+		)
+		assert.Equal(t, "application/json", r.Header.Get("Accept"))
+
+		jsonReply(`[{"z":{"b":1,"a":null},"a":true}]`)(w, r)
+	})
+	c := NewWithProvider(nil, nil, slog.Default())
+	got, err := c.FetchSource(t.Context(), collectorpkg.SourceRequest{
+		Connection: connection.Entry{
+			Kind: connection.HTTP, Name: "billing",
+			Config: Config{
+				BaseURL: srv.URL + "/base",
+				Auth:    "bearer",
+				Token:   "connection-token",
+				Headers: map[string]string{"Accept": "text/csv"},
+			},
+		},
+		Query:   "/api/items",
+		Params:  map[string]string{"from": "2026-10-01"},
+		Options: []byte(`{"headers":{"accept":"application/json"}}`),
+	})
+	require.NoError(t, err)
+	require.Equal(t, []table.Column{
+		{Name: "z.b", Type: table.Integer},
+		{Name: "z.a", Type: table.String},
+		{Name: "a", Type: table.Boolean},
+	}, got.Columns)
+	require.Equal(t, [][]any{{int64(1), nil, true}}, got.Rows)
+}
+
+func TestFetchSourceSecret(t *testing.T) {
+	headers := make(chan http.Header, 1)
+	srv, calls := newServer(t, func(w http.ResponseWriter, r *http.Request) {
+		headers <- r.Header
+
+		assert.Equal(t, "/v1/stats", r.URL.Path)
+		assert.Equal(t, "z=1&a=%20", r.URL.RawQuery)
+
+		jsonReply(`[]`)(w, r)
+	})
+	c := NewWithProvider(
+		nil,
+		fakeSecrets{"key": local("reader:password")},
+		slog.Default(),
+	)
+	req := collectorpkg.SourceRequest{
+		CardUUID: srv.URL + "/v1/stats?z=1&a=%20",
+		Secret:   "key",
+	}
+
+	_, err := c.FetchSource(t.Context(), req)
+	require.NoError(t, err)
+	require.Equal(t, "Bearer reader:password", (<-headers).Get("Authorization"))
+
+	req.Options = []byte(`{"auth":"basic"}`)
+	_, err = c.FetchSource(t.Context(), req)
+	require.NoError(t, err)
+	require.Equal(
+		t,
+		"Basic cmVhZGVyOnBhc3N3b3Jk",
+		(<-headers).Get("Authorization"),
+	)
+
+	req.CardUUID = ""
+	req.Connection = connection.Entry{
+		Kind: connection.HTTP,
+		Name: "billing",
+		Config: Config{
+			BaseURL:    srv.URL,
+			Auth:       "header",
+			AuthHeader: "X-Legacy-Key",
+			Token:      "legacy-token",
+			Headers: map[string]string{
+				"Authorization": "old-token",
+				"X-Legacy-Key":  "old-token",
+			},
+		},
+	}
+	req.Query = "/v1/stats?z=1&a=%20"
+	req.Options = []byte(`{"auth":"header","auth_header":"X-Api-Key"}`)
+	_, err = c.FetchSource(t.Context(), req)
+	require.NoError(t, err)
+
+	got := <-headers
+	require.Equal(t, "reader:password", got.Get("X-Api-Key"))
+	require.Empty(t, got.Get("Authorization"))
+	require.Empty(t, got.Get("X-Legacy-Key"))
+
+	req.Secret = "missing"
+	_, err = c.FetchSource(t.Context(), req)
+	require.ErrorContains(t, err, "missing")
+
+	req.Secret = ""
+	req.Connection = connection.Entry{}
+	req.CardUUID = "billingg"
+	_, err = c.FetchSource(t.Context(), req)
+	require.ErrorContains(t, err, "absolute")
+
+	req.CardUUID = strings.Replace(srv.URL, "://", "://user:pass@", 1)
+	_, err = c.FetchSource(t.Context(), req)
+	require.ErrorContains(t, err, "without userinfo")
+	require.EqualValues(t, 3, calls.Load())
 }

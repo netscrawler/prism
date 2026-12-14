@@ -12,7 +12,9 @@ import (
 	"testing"
 	"time"
 
+	"support_bot/internal/collector"
 	"support_bot/internal/connection"
+	"support_bot/internal/export/table"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -313,4 +315,60 @@ func TestNewValidation(t *testing.T) {
 
 	_, err = New(map[string]Config{"prod": {URL: "http://x"}}, slog.Default())
 	require.ErrorContains(t, err, `zabbix "prod": token is not set`)
+}
+
+func TestFetchSourceSnapshot(t *testing.T) {
+	var calls atomic.Int32
+
+	server := httptest.NewServer(
+		http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			calls.Add(1)
+			assert.Equal(
+				t,
+				"Bearer snapshot-token",
+				r.Header.Get("Authorization"),
+			)
+
+			_, _ = io.WriteString(w, `{"jsonrpc":"2.0","id":1,"result":[
+			{"z":{"b":1,"a":null},"l":[{"d":true,"c":2}]},
+			{"z":{"f":"value"},"a":9007199254740993}]}`)
+		}),
+	)
+
+	defer server.Close()
+
+	c := NewWithProvider(nil, slog.New(slog.DiscardHandler))
+	req := collector.SourceRequest{
+		Connection: connection.Entry{
+			Kind: connection.Zabbix, Name: "snapshot",
+			Config: Config{URL: server.URL, Token: "snapshot-token"},
+		},
+	}
+
+	for _, bad := range []string{`[]`, `{"method":"host.get","extra":true}`, `{"method":"host.delete.get"}`, `{"Method":"host.get"}`} {
+		req.Query = bad
+
+		_, err := c.FetchSource(t.Context(), req)
+		require.Error(t, err, bad)
+	}
+
+	require.Zero(t, calls.Load())
+
+	req.Query = `{"method":"host.get","params":{}}`
+
+	got, err := c.FetchSource(t.Context(), req)
+	require.NoError(t, err)
+	require.Equal(t, []table.Column{
+		{Name: "z.b", Type: table.Integer},
+		{Name: "z.a", Type: table.String},
+		{Name: "l.0.d", Type: table.Boolean},
+		{Name: "l.0.c", Type: table.Integer},
+		{Name: "z.f", Type: table.String},
+		{Name: "a", Type: table.Integer},
+	}, got.Columns)
+	require.Equal(t, [][]any{
+		{int64(1), nil, true, int64(2), nil, nil},
+		{nil, nil, nil, nil, "value", int64(9007199254740993)},
+	}, got.Rows)
+	require.EqualValues(t, 1, calls.Load())
 }

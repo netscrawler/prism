@@ -5,6 +5,8 @@ import (
 	"strings"
 	"testing"
 
+	"support_bot/internal/export/table"
+
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"github.com/xuri/excelize/v2"
@@ -247,4 +249,73 @@ func TestXLSXSizeLimit(t *testing.T) {
 
 	_, err = decode("xlsx", "", "", "", "", body)
 	require.Error(t, err)
+}
+
+func TestDecodeTableSourceOrder(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		name string
+		opts options
+		body string
+		want []string
+	}{
+		{
+			"json",
+			options{Format: formatJSON, Root: "items"},
+			`{"items":[{"z":{"n":1,"m":2},"a":3},{"z":{"x":4}}]}`,
+			[]string{"z.n", "z.m", "a", "z.x"},
+		},
+		{
+			"ndjson",
+			options{Format: formatNDJSON},
+			"{\"z\":1,\"a\":2}\n{\"b\":3}\n",
+			[]string{"z", "a", "b"},
+		},
+		{"csv headers", options{Format: formatCSV, Delimiter: ";"}, "z;a\n", []string{"z", "a"}},
+		{"xlsx headers", options{Format: formatXLSX}, testXLSX(t), []string{"total"}},
+		{
+			"xml",
+			options{Format: formatXML},
+			`<data><row z="1" a="2"><b/><a/><b/></row></data>`,
+			[]string{"@z", "@a", "b.0", "a", "b.1"},
+		},
+		{
+			"yaml",
+			options{Format: formatYAML, Root: "items"},
+			"base: &base {z: 1, a: 2}\nitems:\n- <<: *base\n  b: {y: 3, x: 4}\n",
+			[]string{"z", "a", "b.y", "b.x"},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			got, err := decodeTable(tc.opts, "", []byte(tc.body))
+			require.NoError(t, err)
+
+			names := make([]string, len(got.Columns))
+			for i, col := range got.Columns {
+				names[i] = col.Name
+			}
+
+			require.Equal(t, tc.want, names)
+
+			if tc.opts.Format == formatCSV || tc.opts.Format == formatXLSX {
+				require.Empty(t, got.Rows)
+				require.Equal(t, table.String, got.Columns[0].Type)
+			}
+		})
+	}
+}
+
+func TestDecodeNDJSONArraysSurviveScannerBufferReuse(t *testing.T) {
+	padding := strings.Repeat("x", 35*1024)
+	body := `{"values":[1],"padding":"` + padding + "\"}\n" +
+		`{"values":[2],"padding":"` + padding + "\"}\n"
+
+	got, err := decodeTable(options{Format: formatNDJSON}, "", []byte(body))
+	require.NoError(t, err)
+	require.Len(t, got.Rows, 2)
+	require.Equal(t, "[1]", got.Rows[0][0])
+	require.Equal(t, "[2]", got.Rows[1][0])
 }

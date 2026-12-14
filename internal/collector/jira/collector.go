@@ -9,7 +9,9 @@ import (
 	"net/url"
 	"path"
 
+	"support_bot/internal/collector"
 	"support_bot/internal/connection"
+	"support_bot/internal/export/table"
 	"support_bot/internal/pkg/retry"
 	"support_bot/internal/pkg/secret"
 )
@@ -49,17 +51,79 @@ func (c *Collector) Fetch(
 		return nil, err
 	}
 
-	rows, err := c.fetch(ctx, jql, params, cfg)
+	resp, err := c.search(ctx, jql, params, cfg)
+	if err != nil {
+		return nil, secret.RedactError(err, cfg.AuthToken)
+	}
+	defer resp.Body.Close()
 
-	return rows, secret.RedactError(err, cfg.AuthToken)
+	var rpl SearchRPL
+
+	if err := json.NewDecoder(resp.Body).Decode(&rpl); err != nil {
+		return nil, secret.RedactError(err, cfg.AuthToken)
+	}
+
+	rpl.Flatten()
+
+	return rpl.GetMap(), nil
 }
 
-func (c *Collector) fetch(
+// FetchSource выполняет JQL по снимку Jira и возвращает таблицу задач.
+func (c *Collector) FetchSource(
+	ctx context.Context,
+	req collector.SourceRequest,
+) (*table.Table, error) {
+	cfg, err := collector.SourceConfig[Config](req.Connection, connection.Jira)
+	if err != nil {
+		return nil, err
+	}
+
+	result, err := c.searchTable(ctx, req.CardUUID, req.Params, cfg)
+
+	return result, secret.RedactError(err, cfg.AuthToken)
+}
+
+func (c *Collector) searchTable(
 	ctx context.Context,
 	jql string,
 	params map[string]string,
 	cfg Config,
-) ([]map[string]any, error) {
+) (*table.Table, error) {
+	resp, err := c.search(ctx, jql, params, cfg)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+
+	var rpl struct {
+		Issues []json.RawMessage `json:"issues"`
+	}
+
+	if err := json.NewDecoder(resp.Body).Decode(&rpl); err != nil {
+		return nil, err
+	}
+
+	var order collector.ColumnOrder
+
+	rows := make([]map[string]any, 0, len(rpl.Issues))
+	for _, issue := range rpl.Issues {
+		row, err := collector.JSONRow(issue, "value", &order, "fields")
+		if err != nil {
+			return nil, err
+		}
+
+		rows = append(rows, row)
+	}
+
+	return table.FromMaps(rows, order.Names)
+}
+
+func (c *Collector) search(
+	ctx context.Context,
+	jql string,
+	params map[string]string,
+	cfg Config,
+) (*http.Response, error) {
 	u, err := url.Parse(cfg.JiraHost)
 	if err != nil {
 		return nil, err
@@ -86,22 +150,7 @@ func (c *Collector) fetch(
 		return nil, err
 	}
 
-	resp, err := c.do(req, cfg)
-	if err != nil {
-		return nil, err
-	}
-	defer resp.Body.Close()
-
-	var rpl SearchRPL
-
-	err = json.NewDecoder(resp.Body).Decode(&rpl)
-	if err != nil {
-		return nil, err
-	}
-
-	rpl.Flatten()
-
-	return rpl.GetMap(), nil
+	return c.do(req, cfg)
 }
 
 // do авторизует запрос и проверяет успешный HTTP-статус.

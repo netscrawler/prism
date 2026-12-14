@@ -43,6 +43,7 @@ func NewEngine() (*Engine, error) {
 		cel.Macros(cel.StandardMacros...),
 		cel.Variable("period_from", cel.TimestampType),
 		cel.Variable("period_to", cel.TimestampType),
+		cel.Variable("params", cel.MapType(cel.StringType, cel.DynType)),
 		cel.Variable(
 			"report",
 			cel.MapType(
@@ -73,25 +74,30 @@ func (e *Engine) EvalStr(
 	expression string,
 	from, to time.Time,
 ) (string, error) {
+	return e.EvalStrWithParams(ctx, expression, from, to, nil)
+}
+
+// EvalStrWithParams вычисляет параметр источника в контексте принятого запуска.
+func (e *Engine) EvalStrWithParams(
+	ctx context.Context,
+	expression string,
+	from, to time.Time,
+	params map[string]any,
+) (string, error) {
 	if strings.HasPrefix(expression, "=") {
 		expression = expression[1:]
 	} else {
 		return expression, nil
 	}
 
-	ast, issues := e.env.Compile(expression)
-	if issues != nil && issues.Err() != nil {
-		return expression, issues.Err()
-	}
-
-	prg, err := e.env.Program(ast)
+	prg, err := e.getProgram(expression)
 	if err != nil {
 		return expression, err
 	}
 
 	out, _, err := prg.ContextEval(
 		ctx,
-		map[string]any{"period_from": from, "period_to": to},
+		map[string]any{"period_from": from, "period_to": to, "params": params},
 	)
 	if err != nil {
 		return expression, err

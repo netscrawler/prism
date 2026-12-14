@@ -15,7 +15,9 @@ import (
 	"strings"
 	"time"
 
+	"support_bot/internal/collector"
 	"support_bot/internal/connection"
+	"support_bot/internal/export/table"
 	"support_bot/internal/pkg/funcs"
 	"support_bot/internal/pkg/secret"
 )
@@ -117,17 +119,61 @@ func (c *Collector) Fetch(
 		return nil, fmt.Errorf("zabbix %s: %w", target, err)
 	}
 
-	req, err := parseQuery(query)
+	raw, err := c.fetch(ctx, target, query, params, cfg, false)
 	if err != nil {
-		return nil, fmt.Errorf("zabbix %s: %w", target, err)
+		return nil, err
 	}
 
-	if !readMethod.MatchString(req.Method) {
-		return nil, fmt.Errorf(
-			"zabbix %s: method %s is forbidden, only *.get is allowed",
-			target,
-			req.Method,
-		)
+	// Без UseNumber: Lua-конвертер не знает json.Number.
+	var result any
+
+	if err := json.Unmarshal(raw, &result); err != nil {
+		return nil, fmt.Errorf("zabbix %s: no result: %w", target, err)
+	}
+
+	return rows(result), nil
+}
+
+// FetchSource выполняет читающий запрос по снимку Zabbix.
+func (c *Collector) FetchSource(
+	ctx context.Context,
+	req collector.SourceRequest,
+) (*table.Table, error) {
+	cfg, err := collector.SourceConfig[Config](
+		req.Connection,
+		connection.Zabbix,
+	)
+	if err != nil {
+		return nil, err
+	}
+
+	raw, err := c.fetch(
+		ctx,
+		req.Connection.Name,
+		req.Query,
+		req.Params,
+		cfg,
+		true,
+	)
+	if err != nil {
+		return nil, err
+	}
+
+	result, err := resultTable(raw)
+
+	return result, secret.RedactError(err, cfg.Token)
+}
+
+func (c *Collector) fetch(
+	ctx context.Context,
+	target, query string,
+	params map[string]string,
+	cfg Config,
+	strict bool,
+) (json.RawMessage, error) {
+	req, err := checkedQuery(query, strict)
+	if err != nil {
+		return nil, fmt.Errorf("zabbix %s: %w", target, err)
 	}
 
 	p, err := substitute(req.Params, params)
@@ -148,7 +194,7 @@ func (c *Collector) Fetch(
 		timeout:  cmp.Or(cfg.Timeout, defaultTimeout),
 	}
 
-	rows, err := c.call(ctx, src, req.Method, p)
+	raw, err := c.call(ctx, src, req.Method, p)
 	if err != nil {
 		return nil, fmt.Errorf(
 			"zabbix %s: %w",
@@ -157,7 +203,49 @@ func (c *Collector) Fetch(
 		)
 	}
 
-	return rows, nil
+	return raw, nil
+}
+
+// ValidateQuery проверяет синтаксис и режим чтения запроса узла Zabbix.
+func ValidateQuery(query string) error {
+	_, err := checkedQuery(query, true)
+
+	return err
+}
+
+func checkedQuery(query string, strict bool) (request, error) {
+	req, err := parseQuery(query)
+	if err != nil {
+		return req, err
+	}
+
+	if strict {
+		fields, err := collector.JSONFields(json.RawMessage(query))
+		if err != nil {
+			return req, err
+		}
+
+		for _, field := range fields {
+			if field.Name != "method" && field.Name != "params" {
+				return req, fmt.Errorf("query: unknown field %q", field.Name)
+			}
+		}
+
+		switch req.Params.(type) {
+		case map[string]any, []any:
+		default:
+			return req, errors.New("query: params must be an object or array")
+		}
+	}
+
+	if !readMethod.MatchString(req.Method) {
+		return req, fmt.Errorf(
+			"method %s is forbidden, only *.get is allowed",
+			req.Method,
+		)
+	}
+
+	return req, nil
 }
 
 // parseQuery строго читает JSON-запрос и сохраняет числовые параметры без потери точности.
@@ -240,7 +328,7 @@ func (c *Collector) call(
 	src source,
 	method string,
 	params any,
-) ([]map[string]any, error) {
+) (json.RawMessage, error) {
 	body, err := json.Marshal(map[string]any{
 		"jsonrpc": "2.0", "method": method, "params": params, "id": 1,
 	})
@@ -298,14 +386,15 @@ func (c *Collector) call(
 		return nil, fmt.Errorf("%s: %s", r.Error.Message, r.Error.Data)
 	}
 
-	// Без UseNumber: Lua-конвертер не знает json.Number.
-	var result any
-
-	if err := json.Unmarshal(r.Result, &result); err != nil {
-		return nil, fmt.Errorf("HTTP %d, no result: %w", resp.StatusCode, err)
+	if len(r.Result) == 0 {
+		return nil, fmt.Errorf(
+			"HTTP %d, no result: %w",
+			resp.StatusCode,
+			io.ErrUnexpectedEOF,
+		)
 	}
 
-	return rows(result), nil
+	return r.Result, nil
 }
 
 // rows разворачивает объекты ответа в плоские строки, а скаляры сохраняет в поле result.

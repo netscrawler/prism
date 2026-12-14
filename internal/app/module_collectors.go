@@ -30,7 +30,7 @@ import (
 // Пределы ниже ограничивают одновременную работу источников данных.
 const (
 	// collectorsParallel ограничивает число параллельных операций сбора данных.
-	collectorsParallel uint8 = 30
+	collectorsParallel uint8 = collector.SourceParallelism
 )
 
 // collectorsModule регистрирует зависимости этого компонента в контейнере приложения.

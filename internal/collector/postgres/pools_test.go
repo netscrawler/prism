@@ -197,3 +197,30 @@ func prepareQuery(pool *trackedPool, value string) {
 	pool.ExpectRollback()
 	pool.ExpectClose()
 }
+
+func TestSnapshotLeasePreservesLivePool(t *testing.T) {
+	live := newTrackedPool(t)
+	previous := newTrackedPool(t)
+	c := &Collector{
+		dbs: map[string]*target{"reports": {pool: live, revision: 2}},
+		openPool: func(_ context.Context, cfg *pgxpool.Config) (queryPool, error) {
+			require.Equal(t, "previous.example", cfg.ConnConfig.Host)
+
+			return previous, nil
+		},
+	}
+
+	defer c.Close()
+
+	lease, release, err := c.acquireSnapshot(t.Context(), connection.Entry{
+		Name:     "reports",
+		Kind:     connection.Postgres,
+		Revision: 1,
+		Config:   Config{DSN: "postgres://reader@previous.example/reports"},
+	})
+	require.NoError(t, err)
+	release()
+
+	require.Same(t, previous, lease.pool)
+	require.Same(t, live, c.dbs["reports"].pool)
+}

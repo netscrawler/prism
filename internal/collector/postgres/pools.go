@@ -8,6 +8,7 @@ import (
 	"sync"
 	"time"
 
+	"support_bot/internal/collector"
 	"support_bot/internal/connection"
 	"support_bot/internal/pkg/secret"
 
@@ -169,6 +170,44 @@ func (c *Collector) acquire(ctx context.Context, name string) (*target, error) {
 	c.dbs[name] = t
 
 	return t, nil
+}
+
+func (c *Collector) acquireSnapshot(
+	ctx context.Context,
+	entry connection.Entry,
+) (*target, func(), error) {
+	if _, err := collector.SourceConfig[Config](
+		entry,
+		connection.Postgres,
+	); err != nil {
+		return nil, nil, err
+	}
+
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
+	if c.closed {
+		return nil, nil, errors.New("postgres collector is closed")
+	}
+
+	current := c.dbs[entry.Name]
+	if current != nil && current.id == entry.ID &&
+		current.revision == entry.Revision {
+		current.users.Add(1)
+
+		return current, current.users.Done, nil
+	}
+
+	// Принятый снимок не заменяет пул, которым пользуются текущие запросы v1.
+	t, err := c.openTarget(ctx, entry)
+	if err != nil {
+		return nil, nil, fmt.Errorf("database %q: %w", entry.Name, err)
+	}
+
+	t.users.Add(1)
+	c.retire(t)
+
+	return t, t.users.Done, nil
 }
 
 func (c *Collector) openTarget(

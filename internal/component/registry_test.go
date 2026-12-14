@@ -146,3 +146,35 @@ func compileSchema(t *testing.T, def component.Def) *jsonschema.Schema {
 
 	return schema
 }
+
+func TestZabbixQueryValidation(t *testing.T) {
+	def, ok := component.Lookup("src.zabbix")
+	require.True(t, ok)
+	require.Empty(
+		t,
+		def.Validate(
+			[]byte(`{"query":"{\"method\":\"host.get\",\"params\":{}}"}`),
+			nil,
+		),
+	)
+
+	for _, properties := range []string{
+		`{"query":"[]"}`,
+		`{"query":"{\"method\":\"host.get\",\"extra\":{}}"}`,
+		`{"query":"{\"method\":\"host.delete.get\"}"}`,
+	} {
+		got := def.Validate([]byte(properties), nil)
+		require.Len(t, got, 1)
+		require.Equal(t, "/query", got[0].Path)
+	}
+}
+
+func TestGrafanaRejectsUnknownMode(t *testing.T) {
+	def, ok := component.Lookup("src.grafana_alerts")
+	require.True(t, ok)
+
+	err := compileSchema(t, def).Validate(map[string]any{"query": "silences"})
+	require.ErrorContains(t, err, "active")
+	require.ErrorContains(t, err, "rules")
+	require.ErrorContains(t, err, "history")
+}

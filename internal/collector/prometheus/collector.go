@@ -13,7 +13,9 @@ import (
 	"strconv"
 	"time"
 
+	"support_bot/internal/collector"
 	"support_bot/internal/connection"
+	"support_bot/internal/export/table"
 	"support_bot/internal/pkg/retry"
 	"support_bot/internal/pkg/secret"
 )
@@ -86,10 +88,14 @@ type apiResponse struct {
 	Warnings []string `json:"warnings"`
 }
 
+const (
+	resultMatrix = "matrix"
+)
+
 // sample содержит метки и значения одного временного ряда Prometheus.
 type sample struct {
 	// Metric — метки временного ряда.
-	Metric map[string]string `json:"metric"`
+	Metric collector.StringFields `json:"metric"`
 	// Value — одно значение для мгновенного запроса.
 	Value []any `json:"value"`
 	// Values — значения для запроса интервала.
@@ -107,9 +113,72 @@ func (c *Collector) Fetch(
 		return nil, err
 	}
 
-	rows, err := c.fetch(ctx, src, target, query, params)
+	rows, err := c.fetch(ctx, src, target, query, params, nil)
 
 	return rows, secret.RedactError(err, src.credentials...)
+}
+
+// FetchSource выполняет PromQL по снимку источника и его прокси Grafana.
+func (c *Collector) FetchSource(
+	ctx context.Context,
+	req collector.SourceRequest,
+) (*table.Table, error) {
+	cfg, err := collector.SourceConfig[Config](
+		req.Connection,
+		connection.Prometheus,
+	)
+	if err != nil {
+		return nil, err
+	}
+
+	var grafana GrafanaConfig
+
+	if cfg.Grafana != "" {
+		if req.Grafana.Name != cfg.Grafana {
+			return nil, fmt.Errorf(
+				"prometheus %s: grafana %q is unavailable",
+				req.Connection.Name,
+				cfg.Grafana,
+			)
+		}
+
+		grafana, err = collector.SourceConfig[GrafanaConfig](
+			req.Grafana,
+			connection.Grafana,
+		)
+		if err != nil {
+			return nil, err
+		}
+	}
+
+	src := buildSource(cfg, grafana)
+
+	var order collector.ColumnOrder
+
+	rows, err := c.fetch(
+		ctx,
+		src,
+		req.Connection.Name,
+		req.Query,
+		req.Params,
+		&order,
+	)
+	if err != nil {
+		return nil, secret.RedactError(err, src.credentials...)
+	}
+
+	result, err := table.FromMaps(rows, order.Names)
+	if err != nil {
+		return nil, secret.RedactError(err, src.credentials...)
+	}
+
+	for i := range result.Columns {
+		if result.Columns[i].Name == "value" {
+			result.Columns[i].Type = table.Number
+		}
+	}
+
+	return result, nil
 }
 
 func (c *Collector) source(ctx context.Context, target string) (source, error) {
@@ -151,6 +220,7 @@ func (c *Collector) fetch(
 	src source,
 	target, query string,
 	params map[string]string,
+	order *collector.ColumnOrder,
 ) ([]map[string]any, error) {
 	path, vals, err := buildRequest(query, params)
 	if err != nil {
@@ -215,14 +285,25 @@ func (c *Collector) fetch(
 		)
 	}
 
-	for _, w := range r.Warnings {
-		c.log.WarnContext(ctx, "prometheus warning",
-			slog.String("source", target),
-			slog.String("warning", secret.RedactValues(w, src.credentials...)),
+	if order == nil {
+		for _, w := range r.Warnings {
+			c.log.WarnContext(
+				ctx,
+				"prometheus warning",
+				slog.String("source", target),
+				slog.String(
+					"warning",
+					secret.RedactValues(w, src.credentials...),
+				),
+			)
+		}
+	} else if len(r.Warnings) != 0 {
+		c.log.WarnContext(ctx, "prometheus returned warnings",
+			slog.Int("count", len(r.Warnings)),
 		)
 	}
 
-	rows, err := toRows(r.Data.ResultType, r.Data.Result)
+	rows, err := toRows(r.Data.ResultType, r.Data.Result, order)
 	if err != nil {
 		return nil, fmt.Errorf("prometheus %s: %w", target, err)
 	}
@@ -231,8 +312,12 @@ func (c *Collector) fetch(
 }
 
 // toRows разворачивает вектор или матрицу Prometheus в строки с метками и значениями.
-func toRows(resultType string, raw json.RawMessage) ([]map[string]any, error) {
-	if resultType != "vector" && resultType != "matrix" {
+func toRows(
+	resultType string,
+	raw json.RawMessage,
+	order *collector.ColumnOrder,
+) ([]map[string]any, error) {
+	if resultType != "vector" && resultType != resultMatrix {
 		return nil, fmt.Errorf("unsupported result type %q", resultType)
 	}
 
@@ -245,6 +330,20 @@ func toRows(resultType string, raw json.RawMessage) ([]map[string]any, error) {
 	rows := make([]map[string]any, 0, len(series))
 
 	for _, s := range series {
+		if order != nil {
+			for _, name := range s.Metric.Names {
+				if name == "__name__" {
+					name = "metric"
+				}
+
+				// Имена вычисляемых колонок имеют приоритет над метками.
+				if name != "value" &&
+					(name != "timestamp" || resultType != resultMatrix) {
+					order.Add(name)
+				}
+			}
+		}
+
 		points := s.Values
 		if s.Value != nil {
 			points = [][]any{s.Value}
@@ -256,9 +355,9 @@ func toRows(resultType string, raw json.RawMessage) ([]map[string]any, error) {
 		}
 
 		for _, p := range points {
-			row := make(map[string]any, len(s.Metric)+2)
+			row := make(map[string]any, len(s.Metric.Values)+2)
 
-			for k, v := range s.Metric {
+			for k, v := range s.Metric.Values {
 				if k == "__name__" {
 					k = "metric"
 				}
@@ -268,9 +367,13 @@ func toRows(resultType string, raw json.RawMessage) ([]map[string]any, error) {
 
 			row["value"] = nil
 
+			if order != nil && resultType == resultMatrix {
+				row["timestamp"] = nil
+			}
+
 			if len(p) == 2 {
-				if resultType == "matrix" {
-					row["timestamp"] = formatTS(p[0])
+				if resultType == resultMatrix {
+					row["timestamp"] = formatTS(p[0], order != nil)
 				}
 
 				row["value"] = parseValue(p[1])
@@ -280,11 +383,19 @@ func toRows(resultType string, raw json.RawMessage) ([]map[string]any, error) {
 		}
 	}
 
+	if order != nil {
+		if resultType == resultMatrix {
+			order.Add("timestamp")
+		}
+
+		order.Add("value")
+	}
+
 	return rows, nil
 }
 
 // formatTS преобразует Unix-время с дробными секундами в строку RFC3339 UTC.
-func formatTS(v any) any {
+func formatTS(v any, typed bool) any {
 	f, ok := v.(float64)
 	if !ok {
 		return nil
@@ -292,7 +403,12 @@ func formatTS(v any) any {
 
 	sec, frac := math.Modf(f)
 
-	return time.Unix(int64(sec), int64(frac*1e9)).UTC().Format(time.RFC3339)
+	timestamp := time.Unix(int64(sec), int64(frac*1e9)).UTC()
+	if typed {
+		return timestamp
+	}
+
+	return timestamp.Format(time.RFC3339)
 }
 
 // parseValue превращает конечное числовое значение Prometheus в float64.

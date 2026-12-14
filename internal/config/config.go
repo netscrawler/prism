@@ -26,6 +26,7 @@ import (
 	"support_bot/internal/pkg/retry"
 	"support_bot/internal/pkg/secret"
 	"support_bot/internal/postgres"
+	"support_bot/internal/processor/duck"
 	"support_bot/internal/processor/lua"
 	"support_bot/internal/runlog"
 	tgbot "support_bot/internal/tg_bot"
@@ -76,6 +77,10 @@ type Config struct {
 	Runs runlog.Config `comment:"Журнал запусков отчётов." yaml:"runs"`
 	// Jobs задаёт лимиты выполнения запусков.
 	Jobs jobs `comment:"Выполнение запусков отчётов." yaml:"jobs"`
+	// DuckDB задаёт лимиты DuckDB для каждого запуска графа.
+	DuckDB duck.Config `comment:"Настройки DuckDB для запуска графа." yaml:"duckdb"`
+	// Run задаёт параметры рабочих каталогов запусков.
+	Run runConfig `comment:"Рабочие каталоги запусков графа." yaml:"run"`
 	// Export задаёт параметры постраничного рендера.
 	Export exportConfig `comment:"Экспорт отчётов." yaml:"export"`
 	// Delivery задаёт настройки повторов доставки.
@@ -94,6 +99,10 @@ const (
 
 type jobs struct {
 	Concurrency int `comment:"Лимит параллельных рендеров Chromium." env:"JOBS_CONCURRENCY" yaml:"concurrency"`
+}
+
+type runConfig struct {
+	Workdir string `comment:"Родительский каталог для рабочих каталогов запусков. Пустое значение использует системный временный каталог." env:"RUN_WORKDIR" yaml:"workdir"`
 }
 
 type exportConfig struct {
@@ -237,6 +246,10 @@ func (c Config) ValidateRuntime() error {
 
 	if c.Jobs.Concurrency < 1 {
 		errs = append(errs, errors.New("jobs.concurrency: must be positive"))
+	}
+
+	if err := c.DuckDB.Validate(); err != nil {
+		errs = append(errs, err)
 	}
 
 	if c.SMTP.Host != "" {

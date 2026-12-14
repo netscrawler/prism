@@ -6,36 +6,36 @@
 ## Requirements
 
 ### Requirement: Источник запроса типа http
-Для запроса с типом `http`, если `card_uuid` совпадает с именем записи в секции конфига `http_sources`, URL SHALL строиться как `base_url` этой записи + `query` (путь), а авторизация, заголовки и таймаут SHALL браться из этой записи. Иначе `card_uuid` MUST быть абсолютным `http://` или `https://` URL и используется как есть. Запрос SHALL выполняться методом GET; params запроса SHALL добавляться в query string.
+Для узла `src.http` с полем `connection` URL SHALL строиться как `base_url` подключения + свойство `query` (путь), а авторизация, заголовки и таймаут SHALL браться из подключения. Без `connection` свойство `card_uuid` MUST быть абсолютным `http://` или `https://` URL без userinfo и используется как есть. Запрос SHALL выполняться методом GET; `params` узла SHALL добавляться в query string.
 
 #### Scenario: Источник из конфига
-- **WHEN** в конфиге `http_sources.billing.base_url = https://billing.local`, карточка `card_uuid = billing`, `query = /api/items`, params `{"from": "2026-10-01"}`
-- **THEN** уходит `GET https://billing.local/api/items?from=2026-10-01` с авторизацией из `http_sources.billing`
+- **WHEN** подключение `billing` с `base_url = https://billing.local`, узел `connection: billing`, `query: /api/items`, params `{"from": "2026-10-01"}`
+- **THEN** уходит `GET https://billing.local/api/items?from=2026-10-01` с авторизацией из подключения `billing`
 
 #### Scenario: URL из БД
-- **WHEN** карточка `card_uuid = https://api.example.com/v1/stats`, имени `https://api.example.com/v1/stats` в конфиге нет
+- **WHEN** узел без `connection` с `card_uuid = https://api.example.com/v1/stats`
 - **THEN** уходит `GET https://api.example.com/v1/stats`
 
 #### Scenario: Не URL и не имя из конфига
-- **WHEN** `card_uuid = billingg`, такой записи в `http_sources` нет
-- **THEN** сбор этого запроса завершается ошибкой с этим значением, запрос не отправляется, остальные запросы отчёта собираются как обычно
+- **WHEN** у узла нет `connection`, а `card_uuid = billingg`
+- **THEN** описание не проходит проверку, запрос не отправляется
 
 ### Requirement: Опции запроса
-Колонка `options` запроса SHALL задавать для `http`: `headers` (объект строк), `format`, `root`, `delimiter`, `sheet`, `auth` (`bearer`, `basic` или `header`), `auth_header`, `timeout`. Опции из карточки SHALL перекрывать значения из конфига; заголовки SHALL объединяться с перекрытием по имени. Неизвестный ключ или значение `format`/`auth` вне списка MUST отклоняться при валидации отчёта.
+Свойство `options` узла `src.http` SHALL задавать `headers` (объект строк), `format`, `root`, `delimiter`, `sheet`, `auth` (`bearer`, `basic` или `header`), `auth_header`, `timeout`. Опции узла SHALL перекрывать значения из подключения; заголовки SHALL объединяться с перекрытием по имени. Неизвестный ключ или значение `format`/`auth` вне списка MUST отклоняться при проверке описания отчёта.
 
 #### Scenario: Перекрытие заголовка
-- **WHEN** в конфиге `headers: {Accept: text/csv}`, в options `{"headers": {"Accept": "application/json"}}`
+- **WHEN** в подключении `headers: {Accept: text/csv}`, в options узла `{"headers": {"Accept": "application/json"}}`
 - **THEN** запрос уходит с `Accept: application/json`
 
 #### Scenario: Неизвестная опция
-- **WHEN** отчёт применяется через `ctl apply` с карточкой `http` и options `{"fromat": "csv"}`
-- **THEN** валидация отчёта завершается ошибкой с именем `fromat`, отчёт не сохраняется
+- **WHEN** отчёт применяется через `ctl apply` с узлом `src.http` и options `{"fromat": "csv"}`
+- **THEN** проверка отчёта завершается ошибкой с путём к `fromat`, отчёт не сохраняется
 
 ### Requirement: Авторизация из секрета
-Если у карточки задан `secret`, его расшифрованное значение SHALL использоваться для авторизации по `options.auth`: `bearer` — `Authorization: Bearer <значение>`, `basic` — значение в формате `user:password`, `header` — заголовок `options.auth_header` со значением. Секрет карточки SHALL перекрывать авторизацию из конфига. Если `secret` задан, а `auth` нет, SHALL использоваться `bearer`.
+Если у узла `src.http` задано свойство `secret`, его расшифрованное значение SHALL использоваться для авторизации по `options.auth`: `bearer` — `Authorization: Bearer <значение>`, `basic` — значение в формате `user:password`, `header` — заголовок `options.auth_header` со значением. Секрет узла SHALL перекрывать авторизацию из подключения. Если `secret` задан, а `auth` нет, SHALL использоваться `bearer`.
 
 #### Scenario: Bearer из секрета
-- **WHEN** карточка `secret = billing_token` (значение `t0k`), options без `auth`
+- **WHEN** узел `secret = billing_token` (значение `t0k`), options без `auth`
 - **THEN** запрос уходит с `Authorization: Bearer t0k`
 
 #### Scenario: Ключ в своём заголовке
@@ -43,8 +43,8 @@
 - **THEN** запрос уходит с `X-Api-Key: k3y` и без `Authorization`
 
 #### Scenario: Секрет не найден
-- **WHEN** карточка ссылается на секрет, которого нет, или `SECRETS_KEY` не задан
-- **THEN** сбор этого запроса завершается ошибкой с именем секрета, запрос не отправляется
+- **WHEN** узел ссылается на секрет, которого нет, или `SECRETS_KEY` не задан
+- **THEN** узел завершается ошибкой `source_failed` с именем секрета, запрос не отправляется
 
 ### Requirement: Формат ответа
 Формат ответа SHALL определяться по `options.format` (`json`, `ndjson`, `csv`, `xml`, `xlsx`, `yaml`, `text`), а если он не задан — по `Content-Type` по таблице из сценария «Соответствие Content-Type». Неизвестный формат MUST давать ошибку с полученным `Content-Type`.

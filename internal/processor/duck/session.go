@@ -1,0 +1,343 @@
+package duck
+
+import (
+	"context"
+	"database/sql"
+	"database/sql/driver"
+	"errors"
+	"fmt"
+	"maps"
+	"os"
+	"path/filepath"
+	"regexp"
+	"runtime"
+	"slices"
+	"strings"
+	"time"
+
+	"support_bot/internal/export/table"
+
+	duckdb "github.com/duckdb/duckdb-go/v2"
+)
+
+// Config задаёт ограничения DuckDB на один запуск.
+type Config struct {
+	MemoryLimit string `comment:"Лимит памяти DuckDB, например 512MiB. Пустое значение использует лимит DuckDB."                                                 env:"DUCKDB_MEMORY_LIMIT" yaml:"memory_limit"`
+	Threads     int    `comment:"Число потоков DuckDB. Ноль использует число CPU."                                                                               env:"DUCKDB_THREADS"      yaml:"threads"`
+}
+
+var memoryLimitPattern = regexp.MustCompile(
+	`(?i)^\s*\d+(\.\d+)?\s*(B|[KMGT]I?B)\s*$`,
+)
+
+// Validate проверяет настройки, используемые при открытии сессии.
+func (c Config) Validate() error {
+	var errs []error
+
+	if c.Threads < 0 {
+		errs = append(errs, errors.New("duckdb.threads: must be non-negative"))
+	}
+
+	if c.MemoryLimit != "" && !memoryLimitPattern.MatchString(c.MemoryLimit) {
+		errs = append(
+			errs,
+			errors.New("duckdb.memory_limit: expected a size such as 512MiB"),
+		)
+	}
+
+	return errors.Join(errs...)
+}
+
+// Session хранит таблицы одного запуска на одном соединении DuckDB.
+// Методы сессии вызываются последовательно.
+type Session struct {
+	db         *sql.DB
+	conn       *sql.Conn
+	registered map[string]bool
+}
+
+// NewSession открывает DuckDB в памяти и размещает временные файлы в workdir/duck.
+func NewSession(
+	ctx context.Context,
+	workdir string,
+	cfg Config,
+) (*Session, error) {
+	if err := cfg.Validate(); err != nil {
+		return nil, err
+	}
+
+	if workdir == "" {
+		return nil, errors.New("duckdb: run working directory is empty")
+	}
+
+	tempDir := filepath.Join(workdir, "duck")
+	if err := os.MkdirAll(tempDir, 0o700); err != nil {
+		return nil, fmt.Errorf("duckdb: create temp directory: %w", err)
+	}
+
+	db, err := sql.Open("duckdb", "")
+	if err != nil {
+		return nil, fmt.Errorf("duckdb: open database: %w", err)
+	}
+
+	conn, err := db.Conn(ctx)
+	if err != nil {
+		return nil, errors.Join(err, db.Close())
+	}
+
+	session := &Session{db: db, conn: conn, registered: make(map[string]bool)}
+	if err := session.configure(ctx, tempDir, cfg); err != nil {
+		return nil, errors.Join(err, session.Close())
+	}
+
+	return session, nil
+}
+
+func (s *Session) configure(
+	ctx context.Context,
+	tempDir string,
+	cfg Config,
+) error {
+	if _, err := s.conn.ExecContext(
+		ctx,
+		"SET temp_directory = ?",
+		tempDir,
+	); err != nil {
+		return fmt.Errorf("duckdb: set temp_directory: %w", err)
+	}
+
+	threads := cfg.Threads
+	if threads == 0 {
+		threads = runtime.NumCPU()
+	}
+
+	if _, err := s.conn.ExecContext(
+		ctx,
+		"SET threads = ?",
+		threads,
+	); err != nil {
+		return fmt.Errorf("duckdb: set threads: %w", err)
+	}
+
+	if cfg.MemoryLimit != "" {
+		if _, err := s.conn.ExecContext(
+			ctx,
+			"SET memory_limit = ?",
+			cfg.MemoryLimit,
+		); err != nil {
+			return fmt.Errorf("duckdb: set memory_limit: %w", err)
+		}
+	}
+
+	return nil
+}
+
+// Close закрывает соединение и DuckDB. Рабочим каталогом управляет вызывающая сторона.
+func (s *Session) Close() error {
+	return errors.Join(s.conn.Close(), s.db.Close())
+}
+
+var inputTypes = map[table.Type]string{
+	table.String:   typeVarchar,
+	table.Integer:  typeBigInt,
+	table.Number:   typeDouble,
+	table.Boolean:  typeBoolean,
+	table.Date:     "DATE",
+	table.DateTime: "TIMESTAMPTZ",
+	table.Duration: "INTERVAL",
+}
+
+// Register создаёт таблицу из данных источника при первом обращении по этому физическому имени.
+func (s *Session) Register(
+	ctx context.Context,
+	name string,
+	data *table.Table,
+) error {
+	if s.registered[name] {
+		return nil
+	}
+
+	if data == nil || len(data.Columns) == 0 {
+		return ErrCreateTableNoColumnInData
+	}
+
+	definitions := make([]string, len(data.Columns))
+	for i, col := range data.Columns {
+		sqlType, ok := inputTypes[col.Type]
+		if !ok {
+			return fmt.Errorf(
+				"duckdb: unsupported input type %q for column %q",
+				col.Type,
+				col.Name,
+			)
+		}
+
+		definitions[i] = quoteIdentifier(col.Name) + " " + sqlType
+	}
+
+	tx, err := s.conn.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback() //nolint:errcheck // Commit or the operation’s error is returned.
+
+	columns := strings.Join(definitions, ", ")
+	if _, err := tx.ExecContext(
+		ctx,
+		"CREATE TABLE "+quoteIdentifier(name)+" ("+columns+")",
+	); err != nil {
+		return err
+	}
+
+	if err := s.conn.Raw(func(conn any) error {
+		driverConn, ok := conn.(driver.Conn)
+		if !ok {
+			return fmt.Errorf("duckdb: unexpected driver connection %T", conn)
+		}
+
+		appender, err := duckdb.NewAppenderFromConn(driverConn, "", name)
+		if err != nil {
+			return err
+		}
+
+		return errors.Join(
+			appendRows(ctx, appender, data),
+			appender.CloseWithCancel(ctx),
+		)
+	}); err != nil {
+		return err
+	}
+
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+
+	s.registered[name] = true
+
+	return nil
+}
+
+func appendRows(
+	ctx context.Context,
+	appender *duckdb.Appender,
+	data *table.Table,
+) error {
+	values := make([]driver.Value, len(data.Columns))
+	for i, row := range data.Rows {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+
+		if len(row) != len(values) {
+			return fmt.Errorf(
+				"duckdb: row %d has %d values, expected %d",
+				i+1,
+				len(row),
+				len(values),
+			)
+		}
+
+		for j, value := range row {
+			if duration, ok := value.(time.Duration); ok {
+				value = duckdb.Interval{Micros: duration.Microseconds()}
+			}
+
+			values[j] = value
+		}
+
+		if err := appender.AppendRow(values...); err != nil {
+			return fmt.Errorf("duckdb: append row %d: %w", i+1, err)
+		}
+	}
+
+	return nil
+}
+
+// Materialize сохраняет SQL-результат в DuckDB и возвращает его типизированное представление.
+func (s *Session) Materialize(
+	ctx context.Context,
+	name, query string,
+) (*table.Table, error) {
+	return s.MaterializeWithViews(ctx, name, query, nil)
+}
+
+// MaterializeWithViews связывает имена входов с физическими таблицами на время запроса.
+func (s *Session) MaterializeWithViews(
+	ctx context.Context,
+	name, query string,
+	views map[string]string,
+) (*table.Table, error) {
+	tx, err := s.conn.BeginTx(ctx, nil)
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback() //nolint:errcheck // Commit or the operation’s error is returned.
+
+	aliases := slices.Sorted(maps.Keys(views))
+	for _, alias := range aliases {
+		view := quoteIdentifier(alias)
+		source := quoteIdentifier(views[alias])
+
+		_, viewErr := tx.ExecContext(
+			ctx,
+			"CREATE TEMP VIEW "+view+" AS SELECT * FROM memory.main."+source,
+		)
+		if viewErr != nil {
+			return nil, viewErr
+		}
+	}
+
+	quoted := "memory.main." + quoteIdentifier(name)
+
+	err = s.conn.Raw(func(conn any) error {
+		driverConn, ok := conn.(*duckdb.Conn)
+		if !ok {
+			return fmt.Errorf("duckdb: unexpected driver connection %T", conn)
+		}
+
+		// Prepare rejects multiple statements. The context-aware driver variant executes all of them.
+		stmt, prepareErr := driverConn.Prepare(
+			"CREATE TABLE " + quoted + " AS " + query,
+		)
+		if prepareErr != nil {
+			return prepareErr
+		}
+
+		exec, ok := stmt.(driver.StmtExecContext)
+		if !ok {
+			return errors.Join(
+				errors.New(
+					"duckdb: statement does not support execution with context",
+				),
+				stmt.Close(),
+			)
+		}
+
+		_, execErr := exec.ExecContext(ctx, nil)
+
+		return errors.Join(execErr, stmt.Close())
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	result, err := readTable(ctx, tx, quoted)
+	if err != nil {
+		return nil, err
+	}
+
+	for _, alias := range aliases {
+		if _, err := tx.ExecContext(
+			ctx,
+			"DROP VIEW temp.main."+quoteIdentifier(alias),
+		); err != nil {
+			return nil, err
+		}
+	}
+
+	if err := tx.Commit(); err != nil {
+		return nil, err
+	}
+
+	return result, nil
+}

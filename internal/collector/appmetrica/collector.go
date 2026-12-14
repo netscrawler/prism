@@ -15,7 +15,9 @@ import (
 	"net/http"
 	"strings"
 
+	"support_bot/internal/collector"
 	"support_bot/internal/connection"
+	"support_bot/internal/export/table"
 	"support_bot/internal/pkg/retry"
 	"support_bot/internal/pkg/secret"
 )
@@ -65,9 +67,34 @@ func (c *Collector) Fetch(
 		return nil, err
 	}
 
-	rows, err := c.fetch(ctx, target, params, cfg)
+	rows, err := c.fetch(ctx, target, params, cfg, nil)
 
 	return rows, secret.RedactError(err, cfg.OAuthToken)
+}
+
+// FetchSource получает отчёт с токеном из принятого снимка AppMetrica.
+func (c *Collector) FetchSource(
+	ctx context.Context,
+	req collector.SourceRequest,
+) (*table.Table, error) {
+	cfg, err := collector.SourceConfig[Config](
+		req.Connection,
+		connection.AppMetrica,
+	)
+	if err != nil {
+		return nil, err
+	}
+
+	var order collector.ColumnOrder
+
+	rows, err := c.fetch(ctx, req.CardUUID, req.Params, cfg, &order)
+	if err != nil {
+		return nil, secret.RedactError(err, cfg.OAuthToken)
+	}
+
+	result, err := table.FromMaps(rows, order.Names)
+
+	return result, secret.RedactError(err, cfg.OAuthToken)
 }
 
 func (c *Collector) fetch(
@@ -75,6 +102,7 @@ func (c *Collector) fetch(
 	target string,
 	params map[string]string,
 	cfg Config,
+	order *collector.ColumnOrder,
 ) ([]map[string]any, error) {
 	req, err := http.NewRequestWithContext(
 		ctx,
@@ -94,12 +122,16 @@ func (c *Collector) fetch(
 
 	req.URL.RawQuery = q.Encode()
 
-	c.log.DebugContext(
-		ctx,
-		"making request",
-		"url",
-		secret.RedactValues(req.URL.String(), cfg.OAuthToken),
-	)
+	if order == nil {
+		c.log.DebugContext(
+			ctx,
+			"making request",
+			"url",
+			secret.RedactValues(req.URL.String(), cfg.OAuthToken),
+		)
+	} else {
+		c.log.DebugContext(ctx, "making request")
+	}
 
 	raw, err := c.do(req, cfg)
 	if err != nil {
@@ -107,12 +139,16 @@ func (c *Collector) fetch(
 	}
 	defer raw.Body.Close()
 
-	c.log.DebugContext(
-		ctx,
-		"parsing response",
-		"status",
-		secret.RedactValues(raw.Status, cfg.OAuthToken),
-	)
+	if order == nil {
+		c.log.DebugContext(
+			ctx,
+			"parsing response",
+			"status",
+			secret.RedactValues(raw.Status, cfg.OAuthToken),
+		)
+	} else {
+		c.log.DebugContext(ctx, "parsing response", "status", raw.StatusCode)
+	}
 
 	mediaType, _, err := mime.ParseMediaType(raw.Header.Get("Content-Type"))
 	if err != nil {
@@ -121,9 +157,9 @@ func (c *Collector) fetch(
 
 	switch mediaType {
 	case "application/json":
-		return c.processJSONResponse(raw)
+		return c.processJSONResponse(raw, order)
 	case "text/csv", "application/csv":
-		return c.processCSVResponse(raw)
+		return c.processCSVResponse(raw, order)
 	default:
 		return nil, fmt.Errorf("unexpected content type: %s", mediaType)
 	}
@@ -213,11 +249,17 @@ func (c *Collector) do(req *http.Request, cfg Config) (*http.Response, error) {
 // processJSONResponse сопоставляет значения измерений и метрик с именами из запроса.
 func (c *Collector) processJSONResponse(
 	resp *http.Response,
+	order *collector.ColumnOrder,
 ) ([]map[string]any, error) {
 	var report ReportDataResponse
 
 	if err := json.NewDecoder(resp.Body).Decode(&report); err != nil {
 		return nil, err
+	}
+
+	if order != nil {
+		order.Add(report.Query.Dimensions...)
+		order.Add(report.Query.Metrics...)
 	}
 
 	result := make([]map[string]any, 0, len(report.Data))
@@ -235,9 +277,14 @@ func (c *Collector) processJSONResponse(
 		}
 
 		for i, name := range report.Query.Metrics {
-			if i < len(row.Metrics) {
-				m[name] = row.Metrics[i]
-			} else {
+			switch {
+			case i >= len(row.Metrics):
+				m[name] = nil
+			case row.Metrics[i] != nil:
+				m[name] = *row.Metrics[i]
+			case order == nil:
+				m[name] = float64(0)
+			default:
 				m[name] = nil
 			}
 		}
@@ -251,6 +298,7 @@ func (c *Collector) processJSONResponse(
 // processCSVResponse читает CSV с возможным BOM и дополняет короткие строки nil.
 func (c *Collector) processCSVResponse(
 	resp *http.Response,
+	order *collector.ColumnOrder,
 ) ([]map[string]any, error) {
 	reader := bufio.NewReader(resp.Body)
 
@@ -280,6 +328,10 @@ func (c *Collector) processCSVResponse(
 	// Чистим заголовки
 	for i := range headers {
 		headers[i] = strings.TrimSpace(headers[i])
+	}
+
+	if order != nil {
+		order.Add(headers...)
 	}
 
 	result := make([]map[string]any, 0)

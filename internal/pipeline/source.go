@@ -1,0 +1,179 @@
+package pipeline
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"maps"
+	"slices"
+
+	"support_bot/internal/collector"
+	"support_bot/internal/component"
+	"support_bot/internal/connection"
+	"support_bot/internal/dsl"
+	"support_bot/internal/export/table"
+	"support_bot/internal/pkg/secret"
+)
+
+func sourceExecutor(
+	fetcher collector.SourceFetcher,
+	rule component.ConnectionRule,
+) executor {
+	return func(ctx context.Context, r *execution, i int, _ map[string]inputTable) (*table.Table, error) {
+		node := r.nodes[i].node
+		if fetcher == nil {
+			return nil, sourceError(node.ID, "Коллектор не настроен.", nil)
+		}
+
+		req, err := sourceRequest(ctx, r, node, rule)
+		if err != nil {
+			return nil, err
+		}
+
+		output, err := fetcher.FetchSource(ctx, req)
+		if errors.Is(err, collector.ErrSourceSecretUnavailable) {
+			return nil, sourceError(
+				node.ID,
+				unavailable("Недоступен секрет источника", req.Secret),
+				err,
+			)
+		}
+
+		if err != nil || output == nil {
+			return nil, sourceError(
+				node.ID,
+				"Не удалось получить данные источника.",
+				err,
+			)
+		}
+
+		return output, nil
+	}
+}
+
+func sourceRequest(
+	ctx context.Context,
+	r *execution,
+	node dsl.Node,
+	rule component.ConnectionRule,
+) (collector.SourceRequest, error) {
+	var props struct {
+		Query    string            `json:"query"`
+		Params   map[string]string `json:"params"`
+		Options  json.RawMessage   `json:"options"`
+		Secret   string            `json:"secret"`
+		CardUUID string            `json:"card_uuid"`
+	}
+
+	if err := json.Unmarshal(node.Properties, &props); err != nil {
+		return collector.SourceRequest{}, sourceError(
+			node.ID,
+			"Некорректные свойства источника.",
+			err,
+		)
+	}
+
+	entry, grafana, err := sourceConnections(ctx, r.connections, node, rule)
+	if err != nil {
+		return collector.SourceRequest{}, err
+	}
+
+	for _, key := range slices.Sorted(maps.Keys(props.Params)) {
+		value, err := r.runner.engine.EvalStrWithParams(
+			ctx, props.Params[key], r.period.From, r.period.To, r.params,
+		)
+		if err != nil {
+			return collector.SourceRequest{}, sourceError(
+				node.ID,
+				"Не удалось вычислить параметр источника.",
+				err,
+			)
+		}
+
+		props.Params[key] = value
+	}
+
+	return collector.SourceRequest{
+		Query:      props.Query,
+		Params:     props.Params,
+		Options:    props.Options,
+		Secret:     props.Secret,
+		CardUUID:   props.CardUUID,
+		Connection: entry,
+		Grafana:    grafana,
+	}, nil
+}
+
+func sourceConnections(
+	ctx context.Context,
+	provider connection.Provider,
+	node dsl.Node,
+	rule component.ConnectionRule,
+) (connection.Entry, connection.Entry, error) {
+	name := rule.Resolve(node.Connection)
+	if name == "" {
+		if rule.Required {
+			return connection.Entry{}, connection.Entry{}, sourceError(
+				node.ID,
+				"Не указано подключение источника.",
+				nil,
+			)
+		}
+
+		return connection.Entry{}, connection.Entry{}, nil
+	}
+
+	var (
+		entry   connection.Entry
+		lastErr error
+	)
+
+	for _, kind := range rule.Kinds {
+		entry, lastErr = provider.Get(ctx, kind, name)
+		if !errors.Is(lastErr, connection.ErrNotFound) {
+			break
+		}
+	}
+
+	if lastErr != nil {
+		return connection.Entry{}, connection.Entry{}, sourceError(
+			node.ID,
+			unavailable("Недоступно подключение источника", name),
+			lastErr,
+		)
+	}
+
+	var grafana connection.Entry
+
+	if cfg, ok := entry.Config.(connection.PrometheusConfig); ok &&
+		cfg.Grafana != "" {
+		grafana, lastErr = provider.Get(ctx, connection.Grafana, cfg.Grafana)
+		if lastErr != nil {
+			return connection.Entry{}, connection.Entry{}, sourceError(
+				node.ID,
+				unavailable("Недоступно подключение Grafana", cfg.Grafana),
+				lastErr,
+			)
+		}
+	}
+
+	return entry, grafana, nil
+}
+
+func unavailable(subject, name string) string {
+	if name == "" {
+		return subject + "."
+	}
+
+	return fmt.Sprintf("%s %q.", subject, secret.Redact(name))
+}
+
+func sourceError(nodeID, message string, err error) *NodeError {
+	return &NodeError{
+		NodeID:  nodeID,
+		Code:    "source_failed",
+		Message: message,
+		cause:   err,
+	}
+}

@@ -1,0 +1,303 @@
+// Package pipeline исполняет источники и преобразования графа отчёта.
+package pipeline
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"maps"
+	"os"
+	"time"
+
+	"support_bot/internal/collector"
+	"support_bot/internal/component"
+	"support_bot/internal/connection"
+	"support_bot/internal/dsl"
+	"support_bot/internal/evaluator"
+	"support_bot/internal/export/table"
+	"support_bot/internal/processor/duck"
+
+	"golang.org/x/sync/errgroup"
+)
+
+// Period задаёт полуоткрытый интервал запуска.
+type Period struct {
+	From, To time.Time
+}
+
+// Snapshot содержит принятые данные запуска. Вызывающая сторона передаёт неизменяемые значения.
+type Snapshot struct {
+	DSL         dsl.Report
+	Connections []connection.Entry
+	Scripts     map[string]string
+	Period      Period
+	Params      map[string]any
+}
+
+// Config задаёт корневой рабочий каталог и ограничения выполнения.
+type Config struct {
+	Workdir           string
+	DuckDB            duck.Config
+	SourceParallelism int
+}
+
+// Status описывает состояние узла в рамках текущего этапа графа.
+type Status string
+
+const (
+	Pending   Status = "pending"
+	Pruned    Status = "pruned"
+	Succeeded Status = "succeeded"
+	Failed    Status = "failed"
+	Deferred  Status = "deferred"
+	Blocked   Status = "blocked"
+)
+
+// NodeResult содержит входы и выходы узла под их именами output.
+type NodeResult struct {
+	Status Status
+	Inputs map[string]*table.Table
+	Tables map[string]*table.Table
+}
+
+// Result содержит результаты узлов и доступные входы отложенных проверок и выходов.
+type Result struct {
+	Nodes map[string]*NodeResult
+}
+
+// NodeError содержит стабильный код, безопасное сообщение и причину для диагностики.
+type NodeError struct {
+	NodeID  string
+	Code    string
+	Message string
+	cause   error
+}
+
+func (e *NodeError) Error() string {
+	return fmt.Sprintf(
+		"%s (%q): %s",
+		e.Code,
+		e.NodeID,
+		e.Message,
+	)
+}
+func (e *NodeError) GoString() string { return e.Error() }
+func (e *NodeError) Unwrap() error    { return e.cause }
+
+type executor func(context.Context, *execution, int, map[string]inputTable) (*table.Table, error)
+
+// Runner хранит реестр исполнителей и общий лимит источников для своих запусков.
+type Runner struct {
+	config    Config
+	executors map[string]executor
+	engine    *evaluator.Engine
+	slots     chan struct{}
+}
+
+// New связывает компоненты источников с коллекторами и регистрирует SQL.
+func New(
+	config Config,
+	fetchers map[string]collector.SourceFetcher,
+) (*Runner, error) {
+	if err := config.DuckDB.Validate(); err != nil {
+		return nil, err
+	}
+
+	if config.SourceParallelism < 0 {
+		return nil, errors.New("source parallelism must be non-negative")
+	}
+
+	if config.SourceParallelism == 0 {
+		config.SourceParallelism = collector.SourceParallelism
+	}
+
+	engine, err := evaluator.NewEngine()
+	if err != nil {
+		return nil, err
+	}
+
+	executors := map[string]executor{"xf.sql": executeSQL}
+	for _, def := range component.All() {
+		if def.Kind == component.Source {
+			executors[def.Name] = sourceExecutor(
+				fetchers[def.Name],
+				def.Connection,
+			)
+		}
+	}
+
+	return &Runner{
+		config: config, executors: executors, engine: engine,
+		slots: make(chan struct{}, config.SourceParallelism),
+	}, nil
+}
+
+type execution struct {
+	runner      *Runner
+	nodes       []graphNode
+	session     *duck.Session
+	connections connection.Provider
+	period      Period
+	params      map[string]any
+}
+
+type graphNode struct {
+	node   dsl.Node
+	kind   component.Kind
+	inputs []int
+	result *NodeResult
+}
+
+// Run исполняет нужные узлы принятого графа и возвращает частичный результат при ошибке узла.
+func (r *Runner) Run(
+	ctx context.Context,
+	snap Snapshot,
+) (result *Result, err error) {
+	if ctxErr := ctx.Err(); ctxErr != nil {
+		return nil, ctxErr
+	}
+
+	nodes, result, err := plan(snap.DSL.Nodes)
+	if err != nil {
+		return nil, err
+	}
+
+	workdir, err := os.MkdirTemp(r.config.Workdir, "report-run-")
+	if err != nil {
+		return nil, fmt.Errorf("create report workspace: %w", err)
+	}
+
+	defer func() {
+		if cleanupErr := os.RemoveAll(workdir); cleanupErr != nil {
+			err = errors.Join(
+				err,
+				fmt.Errorf("remove report workspace: %w", cleanupErr),
+			)
+		}
+	}()
+
+	session, err := duck.NewSession(ctx, workdir, r.config.DuckDB)
+	if err != nil {
+		return nil, fmt.Errorf("open report DuckDB: %w", err)
+	}
+
+	defer func() {
+		if closeErr := session.Close(); closeErr != nil {
+			err = errors.Join(
+				err,
+				fmt.Errorf("close report DuckDB: %w", closeErr),
+			)
+		}
+	}()
+
+	params := make(map[string]any, len(snap.Params)+2)
+	maps.Copy(params, snap.Params)
+
+	if snap.DSL.UsesPeriod {
+		params["period_from"] = snap.Period.From
+		params["period_to"] = snap.Period.To
+	}
+
+	run := execution{
+		runner:  r,
+		nodes:   nodes,
+		session: session,
+		period:  snap.Period,
+		connections: connection.NewStaticProvider(
+			snap.Connections,
+		),
+		params: params,
+	}
+	if err := run.collect(ctx); err != nil {
+		return result, err
+	}
+
+	return result, run.process(ctx)
+}
+
+func plan(nodes []dsl.Node) ([]graphNode, *Result, error) {
+	result := &Result{Nodes: make(map[string]*NodeResult, len(nodes))}
+	indexes := make(map[string]int, len(nodes))
+	planned := make([]graphNode, len(nodes))
+
+	var needed []int
+
+	for i, node := range nodes {
+		if _, exists := indexes[node.ID]; exists || node.ID == "" {
+			return nil, nil, errors.New(
+				"graph has an empty or duplicate node ID",
+			)
+		}
+
+		def, ok := component.Lookup(node.Component)
+		if !ok {
+			return nil, nil, errors.New("graph has an unknown component")
+		}
+
+		state := &NodeResult{Status: Pruned}
+
+		result.Nodes[node.ID] = state
+		indexes[node.ID] = i
+		planned[i] = graphNode{node: node, kind: def.Kind, result: state}
+
+		if def.Kind == component.Sink || def.Kind == component.Check {
+			needed = append(needed, i)
+		}
+	}
+
+	for i := range planned {
+		for _, id := range nodes[i].Inputs {
+			input, ok := indexes[id]
+			if !ok {
+				return nil, nil, errors.New(
+					"graph refers to an unknown input node",
+				)
+			}
+
+			planned[i].inputs = append(planned[i].inputs, input)
+		}
+	}
+
+	for len(needed) > 0 {
+		i := needed[len(needed)-1]
+
+		needed = needed[:len(needed)-1]
+
+		if planned[i].result.Status == Pruned {
+			planned[i].result.Status = Pending
+			needed = append(needed, planned[i].inputs...)
+		}
+	}
+
+	return planned, result, nil
+}
+
+func (r *execution) collect(ctx context.Context) error {
+	group, collectCtx := errgroup.WithContext(ctx)
+	for i, node := range r.nodes {
+		if node.kind != component.Source || node.result.Status != Pending {
+			continue
+		}
+
+		group.Go(func() error {
+			select {
+			case <-collectCtx.Done():
+				return nil
+			case r.runner.slots <- struct{}{}:
+				defer func() { <-r.runner.slots }()
+			}
+
+			if collectCtx.Err() != nil {
+				return nil
+			}
+
+			return r.execute(collectCtx, i, nil)
+		})
+	}
+
+	if err := group.Wait(); err != nil {
+		return err
+	}
+
+	return ctx.Err()
+}

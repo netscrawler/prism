@@ -15,6 +15,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"support_bot/internal/collector"
 	"support_bot/internal/pkg/funcs"
 
 	"github.com/xuri/excelize/v2"
@@ -47,30 +48,9 @@ func decode(
 	format, contentType, root, delimiter, sheet string,
 	body []byte,
 ) ([]map[string]any, error) {
-	if format == "" {
-		mt, _, err := mime.ParseMediaType(contentType)
-		if err != nil {
-			return nil, fmt.Errorf("unsupported content type %q", contentType)
-		}
-
-		switch mt {
-		case "application/json":
-			format = formatJSON
-		case "application/x-ndjson":
-			format = formatNDJSON
-		case "text/csv", "application/csv":
-			format = formatCSV
-		case "application/xml", "text/xml":
-			format = formatXML
-		case "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet":
-			format = formatXLSX
-		case "application/yaml", "application/x-yaml", "text/yaml":
-			format = formatYAML
-		case "text/plain":
-			format = formatText
-		default:
-			return nil, fmt.Errorf("unsupported content type %q", contentType)
-		}
+	format, err := responseFormat(format, contentType)
+	if err != nil {
+		return nil, err
 	}
 
 	switch format {
@@ -79,11 +59,11 @@ func decode(
 	case formatNDJSON:
 		return decodeNDJSON(body)
 	case formatCSV:
-		return decodeCSV(body, delimiter)
+		return decodeCSV(body, delimiter, nil)
 	case formatXML:
-		return decodeXML(body, root)
+		return decodeXML(body, root, nil)
 	case formatXLSX:
-		return decodeXLSX(body, sheet)
+		return decodeXLSX(body, sheet, nil)
 	case formatYAML:
 		return decodeYAML(body, root)
 	case formatText:
@@ -91,6 +71,38 @@ func decode(
 	}
 
 	return nil, fmt.Errorf("unknown format %q", format)
+}
+
+func responseFormat(format, contentType string) (string, error) {
+	if format != "" {
+		return format, nil
+	}
+
+	mt, _, err := mime.ParseMediaType(contentType)
+	if err != nil {
+		return "", fmt.Errorf("unsupported content type %q", contentType)
+	}
+
+	switch mt {
+	case "application/json":
+		format = formatJSON
+	case "application/x-ndjson":
+		format = formatNDJSON
+	case "text/csv", "application/csv":
+		format = formatCSV
+	case "application/xml", "text/xml":
+		format = formatXML
+	case "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet":
+		format = formatXLSX
+	case "application/yaml", "application/x-yaml", "text/yaml":
+		format = formatYAML
+	case "text/plain":
+		format = formatText
+	default:
+		return "", fmt.Errorf("unsupported content type %q", contentType)
+	}
+
+	return format, nil
 }
 
 // row приводит значение к строке результата: объект разворачивается, скаляр уходит в value.
@@ -171,7 +183,11 @@ func decodeNDJSON(body []byte) ([]map[string]any, error) {
 }
 
 // decodeCSV читает CSV с необязательным разделителем и использует первую строку как заголовок.
-func decodeCSV(body []byte, delimiter string) ([]map[string]any, error) {
+func decodeCSV(
+	body []byte,
+	delimiter string,
+	order *collector.ColumnOrder,
+) ([]map[string]any, error) {
 	r := csv.NewReader(
 		bytes.NewReader(bytes.TrimPrefix(body, []byte("\xEF\xBB\xBF"))),
 	)
@@ -183,6 +199,10 @@ func decodeCSV(body []byte, delimiter string) ([]map[string]any, error) {
 	records, err := r.ReadAll()
 	if err != nil {
 		return nil, fmt.Errorf("decode csv: %w", err)
+	}
+
+	if order != nil && len(records) > 0 {
+		order.Add(records[0]...)
 	}
 
 	if len(records) < 2 {
@@ -263,7 +283,11 @@ func decodeText(body []byte) ([]map[string]any, error) {
 }
 
 // decodeXLSX читает указанный или первый лист книги и пропускает пустые строки.
-func decodeXLSX(body []byte, sheet string) ([]map[string]any, error) {
+func decodeXLSX(
+	body []byte,
+	sheet string,
+	order *collector.ColumnOrder,
+) ([]map[string]any, error) {
 	f, err := excelize.OpenReader(bytes.NewReader(body), excelize.Options{
 		UnzipSizeLimit:    maxBody,
 		UnzipXMLSizeLimit: maxBody,
@@ -285,6 +309,10 @@ func decodeXLSX(body []byte, sheet string) ([]map[string]any, error) {
 	records, err := f.GetRows(sheet)
 	if err != nil {
 		return nil, fmt.Errorf("read xlsx sheet %q: %w", sheet, err)
+	}
+
+	if order != nil && len(records) > 0 {
+		order.Add(records[0]...)
 	}
 
 	if len(records) < 2 {
@@ -370,6 +398,49 @@ func (n *xnode) value() any {
 	return m
 }
 
+// addColumns обходит XML-атрибуты и элементы в исходном порядке.
+func (n *xnode) addColumns(prefix string, order *collector.ColumnOrder) {
+	text := strings.TrimSpace(n.text.String())
+	if len(n.kids) == 0 && len(n.attrs) == 0 {
+		if prefix == "" {
+			prefix = "value"
+		}
+
+		order.Add(prefix)
+
+		return
+	}
+
+	if prefix != "" {
+		prefix += "."
+	}
+
+	for _, a := range n.attrs {
+		order.Add(prefix + "@" + a.Name.Local)
+	}
+
+	count := make(map[string]int)
+	for _, k := range n.kids {
+		count[k.name]++
+	}
+
+	seen := make(map[string]int)
+
+	for _, k := range n.kids {
+		name := prefix + k.name
+		if count[k.name] > 1 {
+			name += "." + strconv.Itoa(seen[k.name])
+			seen[k.name]++
+		}
+
+		k.addColumns(name, order)
+	}
+
+	if text != "" {
+		order.Add(prefix + "#text")
+	}
+}
+
 // parseXML строит дерево XML-элементов и ограничивает глубину вложенности.
 func parseXML(body []byte) (*xnode, error) {
 	dec := xml.NewDecoder(bytes.NewReader(body))
@@ -433,7 +504,11 @@ func parseXML(body []byte) (*xnode, error) {
 }
 
 // decodeXML выбирает XML-элементы по пути root и превращает их в строки данных.
-func decodeXML(body []byte, root string) ([]map[string]any, error) {
+func decodeXML(
+	body []byte,
+	root string,
+	order *collector.ColumnOrder,
+) ([]map[string]any, error) {
 	doc, err := parseXML(body)
 	if err != nil {
 		return nil, err
@@ -478,6 +553,10 @@ func decodeXML(body []byte, root string) ([]map[string]any, error) {
 	rows := make([]map[string]any, 0, len(level))
 	for _, n := range level {
 		rows = append(rows, row(n.value()))
+
+		if order != nil {
+			n.addColumns("", order)
+		}
 	}
 
 	return rows, nil

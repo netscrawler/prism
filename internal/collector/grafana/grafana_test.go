@@ -2,6 +2,7 @@ package grafana
 
 import (
 	"context"
+	"io"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -10,8 +11,10 @@ import (
 	"testing"
 	"time"
 
+	"support_bot/internal/collector"
 	"support_bot/internal/collector/prometheus"
 	"support_bot/internal/connection"
+	"support_bot/internal/export/table"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -357,4 +360,103 @@ func TestUnknownGrafana(t *testing.T) {
 
 	_, err := c.Fetch(context.Background(), "zzz", "rules", nil)
 	require.ErrorContains(t, err, `unknown grafana "zzz"`)
+}
+
+func TestFetchSourceModes(t *testing.T) {
+	server := httptest.NewServer(
+		http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			assert.Equal(
+				t,
+				"Bearer snapshot-token",
+				r.Header.Get("Authorization"),
+			)
+
+			if r.URL.Path == "/api/annotations" {
+				assert.Equal(t, "10000", r.URL.Query().Get("limit"))
+
+				_, _ = io.WriteString(
+					w,
+					`[{"time":1000,"text":"label {state}"}]`,
+				)
+
+				return
+			}
+
+			_, _ = io.WriteString(
+				w,
+				`{"status":"success","data":{"groups":[{"name":"g","file":"f","rules":[
+			{"name":"r","labels":{"z":"1","a":"2"},"alerts":[
+				{"state":"Normal","labels":{"ignored":"1"}},
+				{"state":"Alerting","labels":{"y":"3","b":"4"},"annotations":{"c":"5","a":"6"}}]}
+		]}]}}`,
+			)
+		}),
+	)
+	defer server.Close()
+
+	c := NewWithProvider(nil, slog.New(slog.DiscardHandler))
+	req := collector.SourceRequest{Connection: connection.Entry{
+		Kind: connection.Grafana,
+		Name: "dash",
+		Config: connection.GrafanaConfig{
+			URL:   server.URL,
+			Token: "snapshot-token",
+		},
+	}}
+
+	req.Query = "rules"
+
+	got, err := c.FetchSource(t.Context(), req)
+	require.NoError(t, err)
+	require.Equal(t, []table.Column{
+		{Name: "folder", Type: table.String},
+		{Name: "group", Type: table.String},
+		{Name: "rule", Type: table.String},
+		{Name: "state", Type: table.String},
+		{Name: "health", Type: table.String},
+		{Name: "last_evaluation", Type: table.DateTime},
+		{Name: "active_instances", Type: table.Integer},
+		{Name: "z", Type: table.String},
+		{Name: "a", Type: table.String},
+	}, got.Columns)
+	require.Equal(
+		t,
+		[][]any{{"f", "g", "r", "", "", nil, int64(1), "1", "2"}},
+		got.Rows,
+	)
+
+	req.Query = "active"
+	got, err = c.FetchSource(t.Context(), req)
+	require.NoError(t, err)
+	require.Equal(t, []table.Column{
+		{Name: "alertname", Type: table.String},
+		{Name: "state", Type: table.String},
+		{Name: "active_at", Type: table.DateTime},
+		{Name: "value", Type: table.String},
+		{Name: "folder", Type: table.String},
+		{Name: "group", Type: table.String},
+		{Name: "y", Type: table.String},
+		{Name: "b", Type: table.String},
+		{Name: "annotation_c", Type: table.String},
+		{Name: "annotation_a", Type: table.String},
+	}, got.Columns)
+	require.Equal(
+		t,
+		[][]any{{"r", "Alerting", nil, "", "f", "g", "3", "4", "5", "6"}},
+		got.Rows,
+	)
+
+	req.Query = "history"
+	got, err = c.FetchSource(t.Context(), req)
+	require.NoError(t, err)
+	require.Equal(
+		t,
+		table.Column{Name: "time", Type: table.DateTime},
+		got.Columns[0],
+	)
+	require.Equal(
+		t,
+		[][]any{{time.Unix(1, 0).UTC(), nil, "label", "", "", "label {state}"}},
+		got.Rows,
+	)
 }

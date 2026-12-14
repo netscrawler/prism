@@ -17,7 +17,9 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"support_bot/internal/collector"
 	"support_bot/internal/connection"
+	"support_bot/internal/export/table"
 	"support_bot/internal/models"
 	"support_bot/internal/pkg/retry"
 	"support_bot/internal/pkg/secret"
@@ -216,7 +218,68 @@ func (c *Collector) FetchCard(
 	return rows, secret.RedactError(err, secrets...)
 }
 
-// fetch выполняет запрос к именованному источнику или абсолютному URL и декодирует ограниченный ответ.
+// FetchSource загружает таблицу из принятого подключения или по прямому URL узла.
+func (c *Collector) FetchSource(
+	ctx context.Context,
+	req collector.SourceRequest,
+) (*table.Table, error) {
+	opts, timeout, err := parseOptions(req.Options)
+	if err != nil {
+		return nil, err
+	}
+
+	cfg, u, err := sourceURL(req)
+	if err != nil {
+		return nil, err
+	}
+
+	var secrets []secret.String
+
+	body, contentType, err := c.download(
+		ctx,
+		u,
+		cfg,
+		opts,
+		timeout,
+		req.Params,
+		req.Secret,
+		&secrets,
+		true,
+	)
+	if err != nil {
+		return nil, secret.RedactError(err, secrets...)
+	}
+
+	result, err := decodeTable(opts, contentType, body)
+
+	return result, secret.RedactError(err, secrets...)
+}
+
+func sourceURL(req collector.SourceRequest) (Config, *url.URL, error) {
+	if req.Connection.Kind != "" || req.Connection.Name != "" {
+		cfg, err := collector.SourceConfig[Config](
+			req.Connection,
+			connection.HTTP,
+		)
+		if err != nil {
+			return Config{}, nil, err
+		}
+
+		u, err := namedURL(cfg, req.Connection.Name, req.Query)
+
+		return cfg, u, err
+	}
+
+	u, err := ParseHTTPURL(req.CardUUID)
+	if err != nil || u.Hostname() == "" || u.User != nil {
+		return Config{}, nil, errors.New(
+			"card_uuid must be an absolute http(s) URL without userinfo",
+		)
+	}
+
+	return Config{}, u, nil
+}
+
 func (c *Collector) fetch(
 	ctx context.Context,
 	card models.Card,
@@ -232,12 +295,51 @@ func (c *Collector) fetch(
 		return nil, err
 	}
 
-	q := u.Query()
-	for k, v := range card.Params {
-		q.Set(k, v)
+	body, contentType, err := c.download(
+		ctx,
+		u,
+		cfg,
+		opts,
+		optTimeout,
+		card.Params,
+		card.Secret,
+		secrets,
+		false,
+	)
+	if err != nil {
+		return nil, err
 	}
 
-	u.RawQuery = q.Encode()
+	return decode(
+		opts.Format,
+		contentType,
+		opts.Root,
+		opts.Delimiter,
+		opts.Sheet,
+		body,
+	)
+}
+
+// download выполняет GET с общей проверкой авторизации и лимитами ответа.
+func (c *Collector) download(
+	ctx context.Context,
+	u *url.URL,
+	cfg Config,
+	opts options,
+	optTimeout time.Duration,
+	params map[string]string,
+	secretName string,
+	secrets *[]secret.String,
+	source bool,
+) ([]byte, string, error) {
+	if !source || len(params) > 0 {
+		q := u.Query()
+		for k, v := range params {
+			q.Set(k, v)
+		}
+
+		u.RawQuery = q.Encode()
+	}
 
 	// В ошибки идёт только scheme+host+path: в query может быть ключ API.
 	safeURL := u.Scheme + "://" + u.Host + u.Path
@@ -249,12 +351,20 @@ func (c *Collector) fetch(
 		http.NoBody,
 	)
 	if err != nil {
-		return nil, fmt.Errorf("build request %s: %w", safeURL, err)
+		return nil, "", fmt.Errorf("build request %s: %w", safeURL, err)
 	}
 
 	for _, h := range []map[string]string{cfg.Headers, opts.Headers} {
 		for k, v := range h {
 			req.Header.Set(k, v)
+		}
+	}
+
+	if source && secretName != "" {
+		req.Header.Del("Authorization")
+
+		if cfg.Auth == authHeader {
+			req.Header.Del(cfg.AuthHeader)
 		}
 	}
 
@@ -264,10 +374,10 @@ func (c *Collector) fetch(
 		u,
 		cfg,
 		opts,
-		card.Secret,
+		secretName,
 		secrets,
 	); authErr != nil {
-		return nil, authErr
+		return nil, "", authErr
 	}
 
 	// Настройка карточки имеет приоритет над тайм-аутом источника и общим значением.
@@ -282,19 +392,19 @@ func (c *Collector) fetch(
 			err = ue.Err
 		}
 
-		return nil, fmt.Errorf("http get %s: %w", safeURL, err)
+		return nil, "", fmt.Errorf("http get %s: %w", safeURL, err)
 	}
 	defer resp.Body.Close()
 
 	body, err := io.ReadAll(io.LimitReader(resp.Body, maxBody+1))
 	if err != nil {
-		return nil, fmt.Errorf("read response %s: %w", safeURL, err)
+		return nil, "", fmt.Errorf("read response %s: %w", safeURL, err)
 	}
 
 	if resp.StatusCode < 200 || resp.StatusCode > 299 {
 		if int64(len(body)) > maxBody {
 			// Прочитанный префикс может оканчиваться частью секрета.
-			return nil, fmt.Errorf(
+			return nil, "", fmt.Errorf(
 				"http %s: status %d",
 				safeURL,
 				resp.StatusCode,
@@ -303,7 +413,7 @@ func (c *Collector) fetch(
 
 		safeBody := secret.RedactValues(string(body), *secrets...)
 
-		return nil, fmt.Errorf(
+		return nil, "", fmt.Errorf(
 			"http %s: status %d: %s",
 			safeURL,
 			resp.StatusCode,
@@ -312,17 +422,10 @@ func (c *Collector) fetch(
 	}
 
 	if int64(len(body)) > maxBody {
-		return nil, errors.New("response body exceeds 50 MB")
+		return nil, "", errors.New("response body exceeds 50 MB")
 	}
 
-	return decode(
-		opts.Format,
-		resp.Header.Get("Content-Type"),
-		opts.Root,
-		opts.Delimiter,
-		opts.Sheet,
-		body,
-	)
+	return body, resp.Header.Get("Content-Type"), nil
 }
 
 // targetURL ищет именованное подключение; при его отсутствии допускается прямой URL.
@@ -338,18 +441,9 @@ func (c *Collector) targetURL(
 	)
 	switch {
 	case lookupErr == nil:
-		base := strings.TrimRight(cfg.BaseURL, "/")
+		u, err := namedURL(cfg, card.CardUUID, card.Query)
 
-		u, err := url.Parse(base + "/" + strings.TrimLeft(card.Query, "/"))
-		if err != nil {
-			return Config{}, nil, fmt.Errorf(
-				"source %q: invalid url: %w",
-				card.CardUUID,
-				err,
-			)
-		}
-
-		return cfg, u, nil
+		return cfg, u, err
 
 	case errors.Is(lookupErr, connection.ErrNotFound):
 		u, err := ParseHTTPURL(card.CardUUID)
@@ -366,6 +460,17 @@ func (c *Collector) targetURL(
 	default:
 		return Config{}, nil, redactTarget(lookupErr, card.CardUUID)
 	}
+}
+
+func namedURL(cfg Config, name, query string) (*url.URL, error) {
+	base := strings.TrimRight(cfg.BaseURL, "/")
+
+	u, err := url.Parse(base + "/" + strings.TrimLeft(query, "/"))
+	if err != nil {
+		return nil, fmt.Errorf("source %q: invalid url: %w", name, err)
+	}
+
+	return u, nil
 }
 
 // redactTarget скрывает чувствительные части прямого URL в сообщении провайдера.
@@ -413,14 +518,20 @@ func (c *Collector) authorize(
 	if secretName != "" {
 		if c.secrets == nil {
 			return fmt.Errorf(
-				"secret %q: secrets are not supported",
+				"%w: secret %q: secrets are not supported",
+				collector.ErrSourceSecretUnavailable,
 				secretName,
 			)
 		}
 
 		v, host, err := c.secrets.Get(ctx, secretName)
 		if err != nil {
-			return fmt.Errorf("secret %q: %w", secretName, err)
+			return fmt.Errorf(
+				"%w: secret %q: %w",
+				collector.ErrSourceSecretUnavailable,
+				secretName,
+				err,
+			)
 		}
 
 		// Секрет уходит только на свой хост: "host:port" сравнивается с портом,

@@ -16,7 +16,9 @@ import (
 	"strings"
 	"time"
 
+	"support_bot/internal/collector"
 	"support_bot/internal/connection"
+	"support_bot/internal/export/table"
 	"support_bot/internal/pkg/retry"
 	"support_bot/internal/pkg/secret"
 )
@@ -36,6 +38,8 @@ const (
 	paramGroup = "group"
 	// paramState — фильтр по состоянию оповещения.
 	paramState = "state"
+	// modeActive — получение активных экземпляров оповещений.
+	modeActive = "active"
 	// modeRules — получение правил оповещения.
 	modeRules = "rules"
 	// modeHistory — получение истории оповещений.
@@ -44,7 +48,7 @@ const (
 
 // allowed перечисляет разрешённые параметры для каждого режима Grafana.
 var allowed = map[string][]string{
-	"active":    {paramFolder, paramGroup, paramState, colAlertname},
+	modeActive:  {paramFolder, paramGroup, paramState, colAlertname},
 	modeRules:   {paramFolder, paramGroup, paramState, colAlertname},
 	modeHistory: {"from", "to", "limit", colAlertname},
 }
@@ -120,7 +124,7 @@ type rulesResponse struct {
 				// LastEvaluation — время последней проверки правила.
 				LastEvaluation time.Time `json:"lastEvaluation"`
 				// Labels — метки правила или оповещения.
-				Labels map[string]string `json:"labels"`
+				Labels collector.StringFields `json:"labels"`
 				// Alerts — активные экземпляры оповещения.
 				Alerts []ruleAlert `json:"alerts"`
 			} `json:"rules"`
@@ -131,9 +135,9 @@ type rulesResponse struct {
 // ruleAlert описывает один экземпляр оповещения правила.
 type ruleAlert struct {
 	// Labels — метки правила или оповещения.
-	Labels map[string]string `json:"labels"`
+	Labels collector.StringFields `json:"labels"`
 	// Annotations — аннотации экземпляра оповещения.
-	Annotations map[string]string `json:"annotations"`
+	Annotations collector.StringFields `json:"annotations"`
 	// State — состояние правила или оповещения.
 	State string `json:"state"`
 	// ActiveAt — время активации оповещения.
@@ -178,14 +182,101 @@ func (c *Collector) Fetch(
 		return nil, fmt.Errorf("grafana %s: %w", target, err)
 	}
 
-	src := source{
+	src := buildSource(cfg)
+	rows, err := c.fetch(ctx, src, target, mode, params, nil)
+
+	return rows, secret.RedactError(err, src.token)
+}
+
+// FetchSource получает типизированную таблицу оповещений по снимку Grafana.
+func (c *Collector) FetchSource(
+	ctx context.Context,
+	req collector.SourceRequest,
+) (*table.Table, error) {
+	cfg, err := collector.SourceConfig[connection.GrafanaConfig](
+		req.Connection,
+		connection.Grafana,
+	)
+	if err != nil {
+		return nil, err
+	}
+
+	src := buildSource(cfg)
+
+	var order collector.ColumnOrder
+
+	switch req.Query {
+	case modeActive:
+		order.Add(
+			colAlertname,
+			"state",
+			"active_at",
+			"value",
+			"folder",
+			"group",
+		)
+
+	case modeRules:
+		order.Add(
+			"folder",
+			"group",
+			"rule",
+			"state",
+			"health",
+			"last_evaluation",
+			"active_instances",
+		)
+
+	case modeHistory:
+		order.Add(
+			"time",
+			"time_end",
+			colAlertname,
+			"prev_state",
+			"new_state",
+			"text",
+		)
+	}
+
+	rows, err := c.fetch(
+		ctx,
+		src,
+		req.Connection.Name,
+		req.Query,
+		req.Params,
+		&order,
+	)
+	if err != nil {
+		return nil, secret.RedactError(err, src.token)
+	}
+
+	result, err := table.FromMaps(rows, order.Names)
+	if err != nil {
+		return nil, secret.RedactError(err, src.token)
+	}
+
+	// Все строки могут содержать NULL в колонке времени.
+	for i := range result.Columns {
+		col := &result.Columns[i]
+		switch {
+		case req.Query == modeActive && col.Name == "active_at",
+			req.Query == modeRules && col.Name == "last_evaluation",
+			req.Query == modeHistory && (col.Name == "time" || col.Name == "time_end"):
+			col.Type = table.DateTime
+		case req.Query == modeRules && col.Name == "active_instances":
+			col.Type = table.Integer
+		}
+	}
+
+	return result, nil
+}
+
+func buildSource(cfg connection.GrafanaConfig) source {
+	return source{
 		baseURL: strings.TrimRight(cfg.URL, "/"),
 		token:   cfg.Token,
 		timeout: cmp.Or(cfg.Timeout, defaultTimeout),
 	}
-	rows, err := c.fetch(ctx, src, target, mode, params)
-
-	return rows, secret.RedactError(err, src.token)
 }
 
 func (c *Collector) fetch(
@@ -193,6 +284,7 @@ func (c *Collector) fetch(
 	src source,
 	target, mode string,
 	params map[string]string,
+	order *collector.ColumnOrder,
 ) ([]map[string]any, error) {
 	keys, ok := allowed[mode]
 	if !ok {
@@ -240,16 +332,22 @@ func (c *Collector) fetch(
 	var rows []map[string]any
 
 	if mode == modeHistory {
-		rows, err = historyRows(body, code, src.token)
+		rows, err = historyRows(body, code, src.token, order != nil)
 	} else {
-		rows, err = ruleRows(body, code, mode, src.token)
+		rows, err = ruleRows(body, code, mode, src.token, params, order)
 	}
 
 	if err != nil {
 		return nil, fmt.Errorf("grafana %s: %w", target, err)
 	}
 
-	return filter(rows, params, mode), nil
+	if mode == modeHistory {
+		rows = slices.DeleteFunc(rows, func(row map[string]any) bool {
+			return !matches(row, params, colAlertname)
+		})
+	}
+
+	return rows, nil
 }
 
 // get выполняет HTTP-запрос к Grafana с токеном и тайм-аутом источника.
@@ -346,6 +444,7 @@ func historyRows(
 	body []byte,
 	code int,
 	token secret.String,
+	typed bool,
 ) ([]map[string]any, error) {
 	if !ok2xx(code) {
 		return nil, httpErr(code, body, token)
@@ -365,8 +464,8 @@ func historyRows(
 	rows := make([]map[string]any, 0, len(as))
 	for _, a := range as {
 		rows = append(rows, map[string]any{
-			"time":       fmtMS(a.Time),
-			"time_end":   fmtMS(a.TimeEnd),
+			"time":       fmtMS(a.Time, typed),
+			"time_end":   fmtMS(a.TimeEnd, typed),
 			colAlertname: alertName(a),
 			"prev_state": a.PrevState,
 			"new_state":  a.NewState,
@@ -394,6 +493,8 @@ func ruleRows(
 	code int,
 	mode string,
 	token secret.String,
+	params map[string]string,
+	order *collector.ColumnOrder,
 ) ([]map[string]any, error) {
 	var r rulesResponse
 
@@ -438,35 +539,56 @@ func ruleRows(
 
 			if mode == modeRules {
 				row := map[string]any{}
-				copyLabels(row, rule.Labels)
+				copyLabels(row, rule.Labels.Values)
 
 				row["folder"] = g.File
 				row["group"] = g.Name
 				row["rule"] = rule.Name
 				row["state"] = rule.State
 				row["health"] = rule.Health
-				row["last_evaluation"] = fmtTime(rule.LastEvaluation)
+				row["last_evaluation"] = fmtTime(
+					rule.LastEvaluation,
+					order != nil,
+				)
 				row["active_instances"] = len(rule.Alerts)
-				rows = append(rows, row)
+
+				if matches(row, params, "rule") {
+					rows = append(rows, row)
+
+					if order != nil {
+						order.Add(rule.Labels.Names...)
+					}
+				}
 
 				continue
 			}
 
 			for _, a := range rule.Alerts {
 				row := map[string]any{}
-				copyLabels(row, a.Labels)
+				copyLabels(row, a.Labels.Values)
 
-				for k, v := range a.Annotations {
+				for k, v := range a.Annotations.Values {
 					row["annotation_"+k] = v
 				}
 
 				row[colAlertname] = rule.Name
 				row["state"] = a.State
-				row["active_at"] = fmtTime(a.ActiveAt)
+				row["active_at"] = fmtTime(a.ActiveAt, order != nil)
 				row["value"] = a.Value
 				row["folder"] = g.File
 				row["group"] = g.Name
-				rows = append(rows, row)
+
+				if matches(row, params, colAlertname) {
+					rows = append(rows, row)
+
+					if order != nil {
+						order.Add(a.Labels.Names...)
+
+						for _, name := range a.Annotations.Names {
+							order.Add("annotation_" + name)
+						}
+					}
+				}
 			}
 		}
 	}
@@ -482,56 +604,48 @@ func copyLabels(row map[string]any, labels map[string]string) {
 }
 
 // fmtTime возвращает nil для отсутствующего времени проверки правила.
-func fmtTime(t time.Time) any {
+func fmtTime(t time.Time, typed bool) any {
 	if t.IsZero() {
 		return nil
+	}
+
+	if typed {
+		return t.UTC()
 	}
 
 	return t.UTC().Format(time.RFC3339)
 }
 
 // fmtMS преобразует миллисекунды Unix в значение времени для отчёта.
-func fmtMS(ms int64) any {
+func fmtMS(ms int64, typed bool) any {
 	if ms == 0 {
 		return nil
 	}
 
-	return time.UnixMilli(ms).UTC().Format(time.RFC3339)
+	return fmtTime(time.UnixMilli(ms), typed)
 }
 
-// filter оставляет строки с точным совпадением параметров; в режиме правил имя оповещения сравнивается с именем правила.
-func filter(
-	rows []map[string]any,
+// matches проверяет параметры фильтра для строки результата.
+func matches(
+	row map[string]any,
 	params map[string]string,
-	mode string,
-) []map[string]any {
-	nameCol := colAlertname
-	if mode == modeRules {
-		nameCol = "rule"
-	}
-
-	out := rows[:0]
-
-next:
-	for _, row := range rows {
-		for _, k := range []string{paramFolder, paramGroup, paramState, colAlertname} {
-			want, ok := params[k]
-			if !ok {
-				continue
-			}
-
-			col := k
-			if k == colAlertname {
-				col = nameCol
-			}
-
-			if row[col] != want {
-				continue next
-			}
+	nameCol string,
+) bool {
+	for _, key := range []string{paramFolder, paramGroup, paramState, colAlertname} {
+		want, ok := params[key]
+		if !ok {
+			continue
 		}
 
-		out = append(out, row)
+		col := key
+		if key == colAlertname {
+			col = nameCol
+		}
+
+		if row[col] != want {
+			return false
+		}
 	}
 
-	return out
+	return true
 }

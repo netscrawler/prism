@@ -258,3 +258,17 @@ func TestValidateSortsAndLimitsErrors(t *testing.T) {
 	require.Len(t, got.Fields, 100)
 	require.IsIncreasing(t, fieldKeys(got.Fields))
 }
+
+func TestValidateHTTPUnknownOption(t *testing.T) {
+	source := `{"id":"data","component":"src.http","properties":{"card_uuid":"https://example.test/data","options":{"fromat":"csv"}}}`
+	got := dsl.Validate(
+		reportDocument(source, sinkNode("data", "data")),
+		dsl.ValidationContext{},
+	)
+	require.False(t, got.Valid)
+	require.Contains(
+		t,
+		fieldKeys(got.Fields),
+		"/nodes/0/properties/options/fromat unknown_field",
+	)
+}
