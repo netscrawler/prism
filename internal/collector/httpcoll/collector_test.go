@@ -3,8 +3,6 @@ package httpcoll
 import (
 	"context"
 	"errors"
-	"fmt"
-	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -15,7 +13,6 @@ import (
 	collectorpkg "support_bot/internal/collector"
 	"support_bot/internal/connection"
 	"support_bot/internal/export/table"
-	"support_bot/internal/models"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -77,118 +74,11 @@ func jsonReply(body string) http.HandlerFunc {
 	}
 }
 
-// newColl создаёт сборщик для теста и требует успешной проверки настроек.
-func newColl(t *testing.T, cfgs map[string]Config, s SecretGetter) *Collector {
-	t.Helper()
-
-	c, err := New(cfgs, s, slog.Default())
-	require.NoError(t, err)
-
-	return c
-}
-
-type testProvider func(context.Context, connection.Kind, string) (connection.Entry, error)
-
-func (p testProvider) Get(
-	ctx context.Context,
-	kind connection.Kind,
-	name string,
-) (connection.Entry, error) {
-	return p(ctx, kind, name)
-}
-
-func TestFetchReadsCurrentConnection(t *testing.T) {
-	t.Parallel()
-
-	auth := make(chan string, 2)
-	srv, _ := newServer(t, func(w http.ResponseWriter, r *http.Request) {
-		auth <- r.Header.Get("Authorization")
-
-		jsonReply(`[]`)(w, r)
-	})
-
-	cfg := Config{BaseURL: srv.URL, Auth: "bearer", Token: "initial-token"}
-	provider := testProvider(func(
-		_ context.Context, kind connection.Kind, name string,
-	) (connection.Entry, error) {
-		require.Equal(t, connection.HTTP, kind)
-		require.Equal(t, "billing", name)
-
-		return connection.Entry{Config: cfg}, nil
-	})
-	collector := NewWithProvider(provider, nil, slog.Default())
-
-	_, err := collector.Fetch(t.Context(), "billing", "/report", nil)
-	require.NoError(t, err)
-	require.Equal(t, "Bearer initial-token", <-auth)
-
-	cfg.Token = "updated-token"
-	_, err = collector.Fetch(t.Context(), "billing", "/report", nil)
-	require.NoError(t, err)
-	require.Equal(t, "Bearer updated-token", <-auth)
-}
-
-func TestDirectURLRequiresConnectionNotFound(t *testing.T) {
-	t.Parallel()
-
-	srv, calls := newServer(t, jsonReply(`[]`))
-	backendErr := errors.New("backend unavailable")
-	direct := srv.URL + "/report?key=private-value"
-	errLookup := fmt.Errorf(
-		"lookup %q yielded private-value: %w",
-		direct,
-		backendErr,
-	)
-
-	provider := testProvider(func(
-		_ context.Context, kind connection.Kind, name string,
-	) (connection.Entry, error) {
-		require.Equal(t, connection.HTTP, kind)
-		require.Equal(t, direct, name)
-
-		return connection.Entry{}, errLookup
-	})
-	collector := NewWithProvider(provider, nil, slog.Default())
-
-	_, err := collector.Fetch(t.Context(), direct, "", nil)
-	require.ErrorIs(t, err, backendErr)
-	require.NotContains(t, err.Error(), "private-value")
-	require.NotContains(t, err.Error(), direct)
-	require.Zero(t, calls.Load())
-
-	errLookup = connection.ErrNotFound
-	_, err = collector.Fetch(t.Context(), direct, "", nil)
-	require.NoError(t, err)
-	require.EqualValues(t, 1, calls.Load())
-}
-
-// TestConfigSourceURL проверяет построение адреса запроса из именованного HTTP-источника.
-func TestConfigSourceURL(t *testing.T) {
-	t.Parallel()
-
-	var got *http.Request
-
-	srv, _ := newServer(t, func(w http.ResponseWriter, r *http.Request) {
-		got = r
-		jsonReply(`[{"id":1}]`)(w, r)
-	})
-	c := newColl(t, map[string]Config{"billing": {BaseURL: srv.URL + "/"}}, nil)
-
-	rows, err := c.Fetch(
-		t.Context(),
-		"billing",
-		"/api/items?x=1",
-		map[string]string{"from": "2026-10-01"},
-	)
-	require.NoError(t, err)
-	assert.Equal(t, []map[string]any{{"id": float64(1)}}, rows)
-	assert.Equal(t, "/api/items", got.URL.Path)
-	assert.Equal(t, "1", got.URL.Query().Get("x"))
-	assert.Equal(t, "2026-10-01", got.URL.Query().Get("from"))
-	assert.Equal(t, http.MethodGet, got.Method)
-}
-
 // TestAbsoluteURL проверяет запрос к абсолютному URL без настройки источника.
+func sourceEntry(cfg Config) connection.Entry {
+	return connection.Entry{Kind: connection.HTTP, Name: "s", Config: cfg}
+}
+
 func TestAbsoluteURL(t *testing.T) {
 	t.Parallel()
 
@@ -198,26 +88,17 @@ func TestAbsoluteURL(t *testing.T) {
 		path = r.URL.Path
 		jsonReply(`{"a":1}`)(w, r)
 	})
-	c := newColl(t, nil, nil)
+	c := New(nil)
 
-	_, err := c.Fetch(t.Context(), srv.URL+"/v1/stats", "", nil)
+	_, err := c.FetchSource(
+		t.Context(),
+		collectorpkg.SourceRequest{CardUUID: srv.URL + "/v1/stats"},
+	)
 	require.NoError(t, err)
 	assert.Equal(t, "/v1/stats", path)
 }
 
-// TestUnknownSource проверяет отказ для неизвестного имени источника.
-func TestUnknownSource(t *testing.T) {
-	t.Parallel()
-
-	srv, calls := newServer(t, jsonReply(`[]`))
-	c := newColl(t, map[string]Config{"billing": {BaseURL: srv.URL}}, nil)
-
-	_, err := c.Fetch(t.Context(), "billingg", "/x", nil)
-	require.ErrorContains(t, err, "billingg")
-	assert.Zero(t, calls.Load())
-}
-
-// TestHeadersOverride проверяет приоритет заголовков карточки над заголовками источника.
+// TestHeadersOverride проверяет приоритет заголовков узла над заголовками источника.
 func TestHeadersOverride(t *testing.T) {
 	t.Parallel()
 
@@ -227,26 +108,27 @@ func TestHeadersOverride(t *testing.T) {
 		accept, extra = r.Header.Get("Accept"), r.Header.Get("X-Extra")
 		jsonReply(`[]`)(w, r)
 	})
-	c := newColl(t, map[string]Config{"s": {
+	cfg := Config{
 		BaseURL: srv.URL,
 		Headers: map[string]string{"Accept": "text/csv", "X-Extra": "1"},
-	}}, nil)
+	}
+	c := New(nil)
 
-	_, err := c.FetchCard(t.Context(), models.Card{
-		CardUUID: "s",
-		Options:  []byte(`{"headers":{"Accept":"application/json"}}`),
+	_, err := c.FetchSource(t.Context(), collectorpkg.SourceRequest{
+		Connection: sourceEntry(cfg),
+		Options:    []byte(`{"headers":{"Accept":"application/json"}}`),
 	})
 	require.NoError(t, err)
 	assert.Equal(t, "application/json", accept)
 	assert.Equal(t, "1", extra)
 }
 
-// TestBadOptions проверяет отклонение неверных настроек HTTP-карточки.
+// TestBadOptions проверяет отклонение неверных настроек HTTP-узла.
 func TestBadOptions(t *testing.T) {
 	t.Parallel()
 
 	srv, calls := newServer(t, jsonReply(`[]`))
-	c := newColl(t, nil, nil)
+	c := New(nil)
 
 	for opts, want := range map[string]string{
 		`{"fromat":"csv"}`:   "fromat",
@@ -255,18 +137,21 @@ func TestBadOptions(t *testing.T) {
 		`{"delimiter":";;"}`: "delimiter",
 		`{"timeout":"soon"}`: "soon",
 	} {
-		_, err := c.FetchCard(
+		_, err := c.FetchSource(
 			t.Context(),
-			models.Card{CardUUID: srv.URL, Options: []byte(opts)},
+			collectorpkg.SourceRequest{
+				CardUUID: srv.URL,
+				Options:  []byte(opts),
+			},
 		)
 		require.ErrorContains(t, err, want)
 	}
 
 	assert.Zero(t, calls.Load())
 
-	_, err := c.FetchCard(
+	_, err := c.FetchSource(
 		t.Context(),
-		models.Card{CardUUID: srv.URL, Options: []byte(`{}`)},
+		collectorpkg.SourceRequest{CardUUID: srv.URL, Options: []byte(`{}`)},
 	)
 	require.NoError(t, err)
 }
@@ -330,25 +215,23 @@ func TestAuthFromConfig(t *testing.T) {
 
 			tt.cfg.BaseURL = srv.URL
 
-			_, err := newColl(
-				t,
-				map[string]Config{"s": tt.cfg},
+			_, err := New(
 				nil,
-			).Fetch(t.Context(), "s", "", nil)
+			).FetchSource(t.Context(), collectorpkg.SourceRequest{Connection: sourceEntry(tt.cfg)})
 			require.NoError(t, err)
 			tt.check(t, got)
 		})
 	}
 }
 
-// TestAuthFromSecret проверяет авторизацию секретом карточки.
+// TestAuthFromSecret проверяет авторизацию секретом узла.
 func TestAuthFromSecret(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
 		// name — название сценария авторизации секретом.
 		name string
-		// options — настройки авторизации карточки.
+		// options — настройки авторизации узла.
 		options string
 		// value — значение тестового секрета.
 		value string
@@ -396,13 +279,18 @@ func TestAuthFromSecret(t *testing.T) {
 					jsonReply(`[]`)(w, r)
 				},
 			)
-			// Секрет карточки перекрывает конфиг.
-			c := newColl(t, map[string]Config{"s": {
+			// Секрет узла перекрывает конфиг.
+			cfg := Config{
 				BaseURL: srv.URL, Auth: "bearer", Token: "config-token",
-			}}, fakeSecrets{"sec": local(tt.value)})
+			}
+			c := New(fakeSecrets{"sec": local(tt.value)})
 
-			_, err := c.FetchCard(t.Context(), models.Card{
-				CardUUID: "s", Secret: "sec", Options: []byte(tt.options),
+			_, err := c.FetchSource(t.Context(), collectorpkg.SourceRequest{
+				Connection: sourceEntry(
+					cfg,
+				),
+				Secret:  "sec",
+				Options: []byte(tt.options),
 			})
 			require.NoError(t, err)
 			tt.check(t, got)
@@ -416,18 +304,14 @@ func TestSecretUnavailable(t *testing.T) {
 
 	srv, calls := newServer(t, jsonReply(`[]`))
 
-	_, err := newColl(
-		t,
-		nil,
+	_, err := New(
 		fakeSecrets{},
-	).FetchCard(t.Context(), models.Card{CardUUID: srv.URL, Secret: "missing"})
+	).FetchSource(t.Context(), collectorpkg.SourceRequest{CardUUID: srv.URL, Secret: "missing"})
 	require.ErrorContains(t, err, "missing")
 
-	_, err = newColl(
-		t,
+	_, err = New(
 		nil,
-		nil,
-	).FetchCard(t.Context(), models.Card{CardUUID: srv.URL, Secret: "sec"})
+	).FetchSource(t.Context(), collectorpkg.SourceRequest{CardUUID: srv.URL, Secret: "sec"})
 	require.ErrorContains(t, err, "sec")
 
 	assert.Zero(t, calls.Load())
@@ -443,11 +327,9 @@ func TestNon2xx(t *testing.T) {
 		_, _ = w.Write([]byte("internal error " + strings.Repeat("x", 1000)))
 	})
 
-	_, err := newColl(
-		t,
+	_, err := New(
 		nil,
-		nil,
-	).Fetch(t.Context(), srv.URL+"/p", "", map[string]string{"api_key": "qwerty"})
+	).FetchSource(t.Context(), collectorpkg.SourceRequest{CardUUID: srv.URL + "/p", Params: map[string]string{"api_key": "qwerty"}})
 	require.ErrorContains(t, err, "500")
 	require.ErrorContains(t, err, "internal error")
 	assert.NotContains(t, err.Error(), "qwerty")
@@ -463,13 +345,14 @@ func TestSecretRedactedInError(t *testing.T) {
 
 		_, _ = w.Write([]byte("bad token t0k and cfg-token"))
 	})
-	c := newColl(t, map[string]Config{"s": {
+	cfg := Config{
 		BaseURL: srv.URL, Auth: "bearer", Token: "cfg-token",
-	}}, fakeSecrets{"sec": local("t0k")})
+	}
+	c := New(fakeSecrets{"sec": local("t0k")})
 
-	_, err := c.FetchCard(
+	_, err := c.FetchSource(
 		t.Context(),
-		models.Card{CardUUID: "s", Secret: "sec"},
+		collectorpkg.SourceRequest{Connection: sourceEntry(cfg), Secret: "sec"},
 	)
 	require.ErrorContains(t, err, "401")
 	require.ErrorContains(t, err, "bad token *** and ***")
@@ -492,11 +375,15 @@ func TestBasicAuthRedactedBeforeErrorTruncation(t *testing.T) {
 
 		_, _ = w.Write([]byte(body))
 	})
-	c := newColl(t, map[string]Config{"s": {
+	cfg := Config{
 		BaseURL: srv.URL, Auth: "basic", User: "u", Password: "z!",
-	}}, nil)
+	}
+	c := New(nil)
 
-	_, err := c.Fetch(t.Context(), "s", "", nil)
+	_, err := c.FetchSource(
+		t.Context(),
+		collectorpkg.SourceRequest{Connection: sourceEntry(cfg)},
+	)
 	require.ErrorContains(t, err, "receiver showed *** and ***")
 	require.NotContains(t, err.Error(), credential[:2])
 }
@@ -512,11 +399,15 @@ func TestOversizedErrorBodyReportsOnlyStatus(t *testing.T) {
 
 		_, _ = w.Write([]byte("info QZ!"))
 	})
-	c := newColl(t, map[string]Config{"s": {
+	cfg := Config{
 		BaseURL: srv.URL, Auth: "bearer", Token: "QZ!",
-	}}, nil)
+	}
+	c := New(nil)
 
-	_, err := c.Fetch(t.Context(), "s", "", nil)
+	_, err := c.FetchSource(
+		t.Context(),
+		collectorpkg.SourceRequest{Connection: sourceEntry(cfg)},
+	)
 	require.EqualError(t, err, "http "+srv.URL+"/: status 401")
 }
 
@@ -529,7 +420,9 @@ func TestBodyLimit(t *testing.T) {
 
 	srv, _ := newServer(t, jsonReply(`[1,2,3,4,5,6,7,8]`))
 
-	_, err := newColl(t, nil, nil).Fetch(t.Context(), srv.URL, "", nil)
+	_, err := New(
+		nil,
+	).FetchSource(t.Context(), collectorpkg.SourceRequest{CardUUID: srv.URL})
 	require.ErrorContains(t, err, "exceeds 50 MB")
 }
 
@@ -542,41 +435,23 @@ func TestUnknownContentType(t *testing.T) {
 
 		_, _ = w.Write([]byte("<html>"))
 	})
-	c := newColl(t, nil, nil)
+	c := New(nil)
 
-	_, err := c.Fetch(t.Context(), srv.URL, "", nil)
+	_, err := c.FetchSource(
+		t.Context(),
+		collectorpkg.SourceRequest{CardUUID: srv.URL},
+	)
 	require.ErrorContains(t, err, "text/html")
 
-	rows, err := c.FetchCard(
+	rows, err := c.FetchSource(
 		t.Context(),
-		models.Card{CardUUID: srv.URL, Options: []byte(`{"format":"csv"}`)},
+		collectorpkg.SourceRequest{
+			CardUUID: srv.URL,
+			Options:  []byte(`{"format":"csv"}`),
+		},
 	)
 	require.NoError(t, err)
-	assert.Empty(t, rows)
-}
-
-// TestNewValidation проверяет неверные адреса и способы авторизации при создании сборщика.
-func TestNewValidation(t *testing.T) {
-	t.Parallel()
-
-	for name, cfg := range map[string]Config{
-		"empty url":      {},
-		"relative url":   {BaseURL: "/api"},
-		"ftp":            {BaseURL: "ftp://x.local"},
-		"no host":        {BaseURL: "http://"},
-		"bad auth":       {BaseURL: "http://x.local", Auth: "digest"},
-		"header no name": {BaseURL: "http://x.local", Auth: "header"},
-	} {
-		_, err := New(map[string]Config{"s": cfg}, nil, slog.Default())
-		require.Error(t, err, name)
-	}
-
-	_, err := New(
-		map[string]Config{"s": {BaseURL: "https://x.local", Auth: "basic"}},
-		nil,
-		slog.Default(),
-	)
-	require.NoError(t, err)
+	assert.Empty(t, rows.Rows)
 }
 
 // TestCrossHostRedirectKeepsSecret проверяет запрет перенаправления на чужой хост с секретом.
@@ -588,17 +463,9 @@ func TestCrossHostRedirectKeepsSecret(t *testing.T) {
 		http.Redirect(w, r, evil.URL+"/steal", http.StatusFound)
 	})
 
-	c := newColl(t, nil, fakeSecrets{"k": local("k3y")})
+	c := New(fakeSecrets{"k": local("k3y")})
 
-	_, err := c.FetchCard(t.Context(), models.Card{
-		CardUUID: srv.URL,
-		Options:  []byte(`{"auth":"header","auth_header":"X-Api-Key"}`),
-		Secret:   "k",
-	})
-	require.Error(t, err)
-	assert.Contains(t, err.Error(), "302")
-
-	_, err = c.FetchSource(t.Context(), collectorpkg.SourceRequest{
+	_, err := c.FetchSource(t.Context(), collectorpkg.SourceRequest{
 		CardUUID: srv.URL,
 		Options:  []byte(`{"auth":"header","auth_header":"X-Api-Key"}`),
 		Secret:   "k",
@@ -618,7 +485,9 @@ func TestErrorChainKept(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 
-	_, err := newColl(t, nil, nil).Fetch(ctx, srv.URL, "", nil)
+	_, err := New(
+		nil,
+	).FetchSource(ctx, collectorpkg.SourceRequest{CardUUID: srv.URL})
 	require.ErrorIs(t, err, context.Canceled)
 }
 
@@ -654,11 +523,11 @@ func TestSecretHostBinding(t *testing.T) {
 			u, err := url.Parse(srv.URL)
 			require.NoError(t, err)
 
-			c := newColl(t, nil, fakeSecrets{
+			c := New(fakeSecrets{
 				"sec": {"t0k", tt.host(u.Host)},
 			})
 
-			_, err = c.FetchCard(t.Context(), models.Card{
+			_, err = c.FetchSource(t.Context(), collectorpkg.SourceRequest{
 				CardUUID: srv.URL, Secret: "sec",
 			})
 
@@ -746,7 +615,7 @@ func TestFetchSourceNamedSnapshot(t *testing.T) {
 
 		jsonReply(`[{"z":{"b":1,"a":null},"a":true}]`)(w, r)
 	})
-	c := NewWithProvider(nil, nil, slog.Default())
+	c := New(nil)
 	got, err := c.FetchSource(t.Context(), collectorpkg.SourceRequest{
 		Connection: connection.Entry{
 			Kind: connection.HTTP, Name: "billing",
@@ -780,11 +649,7 @@ func TestFetchSourceSecret(t *testing.T) {
 
 		jsonReply(`[]`)(w, r)
 	})
-	c := NewWithProvider(
-		nil,
-		fakeSecrets{"key": local("reader:password")},
-		slog.Default(),
-	)
+	c := New(fakeSecrets{"key": local("reader:password")})
 	req := collectorpkg.SourceRequest{
 		CardUUID: srv.URL + "/v1/stats?z=1&a=%20",
 		Secret:   "key",

@@ -11,7 +11,6 @@ import (
 	"strings"
 
 	"support_bot/internal/delivery/smtp"
-	"support_bot/internal/export/layout"
 	"support_bot/internal/metrics"
 	"support_bot/internal/models"
 	"support_bot/internal/pkg/text"
@@ -32,12 +31,6 @@ var (
 type TgSender interface {
 	// SendText отправляет обычный текст в чат Telegram.
 	SendText(
-		ctx context.Context,
-		rcpt models.TgChat,
-		s string,
-	) (*models.SentMessage, error)
-	// SendRichText отправляет форматированный текст в чат Telegram.
-	SendRichText(
 		ctx context.Context,
 		rcpt models.TgChat,
 		s string,
@@ -225,22 +218,6 @@ func sendTg(
 		}
 	}
 
-	if m.RichText != nil {
-		for _, data := range m.RichText {
-			msg, err := sender.SendRichText(ctx, rcpt, data.Data.String())
-			if err != nil {
-				sendErr = errors.Join(
-					sendErr,
-					fmt.Errorf("sending rich text: %w", err),
-				)
-			}
-
-			if msg != nil {
-				retMsg = append(retMsg, *msg)
-			}
-		}
-	}
-
 	if m.Files != nil {
 		msg, err := sender.SendDocument(ctx, rcpt, m.Files)
 		if err != nil {
@@ -392,13 +369,6 @@ func sendSMTP(
 		slog.Default().Error("email body template", slog.Any("error", err))
 
 		body = deRef(rcpt.Body, "")
-		for _, data := range m.Text {
-			if data.Format == "" {
-				body = data.Data.String()
-
-				break
-			}
-		}
 	}
 
 	mail := smtp.Mail{
@@ -420,14 +390,7 @@ func sendSMTP(
 }
 
 func reportAttachments(m *models.Message) []models.Data {
-	files := slices.Concat(m.Files, m.Images)
-	for _, data := range m.Text {
-		if data.Format == layout.FormatText {
-			files = append(files, data)
-		}
-	}
-
-	return files
+	return slices.Concat(m.Files, m.Images, m.Text)
 }
 
 func uniqueArtifactNames(files []models.Data, ignoreCase bool) {
@@ -446,17 +409,9 @@ func uniqueArtifactNames(files []models.Data, ignoreCase bool) {
 		name := key(f.FileName)
 
 		reserved[name] = true
-
-		if f.Format == "" {
-			used[name] = 1
-		}
 	}
 
 	for i, f := range files {
-		if f.Format == "" {
-			continue
-		}
-
 		name := key(f.FileName)
 		if used[name] == 0 {
 			used[name] = 1

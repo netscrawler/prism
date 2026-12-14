@@ -225,9 +225,6 @@ func newReportGenerator(
 	require.NoError(t, err)
 
 	gen := generator.New(
-		nil,
-		nil,
-		nil,
 		1,
 		slog.New(slog.DiscardHandler),
 		generator.Graph{

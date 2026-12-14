@@ -38,7 +38,6 @@ jobs:
         run: |
           mkdir -p dist
           mkdir -p dist/report
-          mkdir -p dist/live-server
           
           # Linux AMD64
           CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build \
@@ -54,49 +53,9 @@ jobs:
             -o dist/report/sbot-linux-arm64 \
             ./cmd/bot/main.go
 
-          # Linux AMD64
-          CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build \
-            -trimpath \
-            -ldflags="-s -w -buildid= -X main.Version=${VERSION} -X main.Commit=${COMMIT} -X main.BuildTime=${BUILD_TIME}" \
-            -o dist/report/live-server-linux-amd64 \
-            ./cmd/live-server/main.go
-          
-          # Linux ARM64
-          CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build \
-            -trimpath \
-            -ldflags="-s -w -buildid= -X main.Version=${VERSION} -X main.Commit=${COMMIT} -X main.BuildTime=${BUILD_TIME}" \
-            -o dist/live-server/live-server-linux-arm64 \
-            ./cmd/live-server/main.go
-          
-          # macOS AMD64
-          CGO_ENABLED=0 GOOS=darwin GOARCH=amd64 go build \
-            -trimpath \
-            -ldflags="-s -w -buildid= -X main.Version=${VERSION} -X main.Commit=${COMMIT} -X main.BuildTime=${BUILD_TIME}" \
-            -o dist/live-server/live-server-darwin-amd64 \
-            ./cmd/live-server/main.go
-          
-          # macOS ARM64
-          CGO_ENABLED=0 GOOS=darwin GOARCH=arm64 go build \
-            -trimpath \
-            -ldflags="-s -w -buildid= -X main.Version=${VERSION} -X main.Commit=${COMMIT} -X main.BuildTime=${BUILD_TIME}" \
-            -o dist/live-server/live-server-darwin-arm64 \
-            ./cmd/live-server/main.go
-          
-          # Windows AMD64
-          CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build \
-            -trimpath \
-            -ldflags="-s -w -buildid= -X main.Version=${VERSION} -X main.Commit=${COMMIT} -X main.BuildTime=${BUILD_TIME}" \
-            -o dist/live-server/live-server-windows-amd64.exe \
-            ./cmd/live-server/main.go
-
       - name: Generate checksums report
         run: |
           cd dist/report
-          sha256sum * > checksums.txt
-
-      - name: Generate checksums live-server
-        run: |
-          cd dist/live-server
           sha256sum * > checksums.txt
 
       - name: Upload release assets
@@ -104,5 +63,4 @@ jobs:
         with:
           files: |
             dist/report/*
-            dist/live-server/*
           fail_on_unmatched_files: true

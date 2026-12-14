@@ -4,7 +4,6 @@ import (
 	"bufio"
 	"bytes"
 	"encoding/csv"
-	"encoding/json"
 	"encoding/xml"
 	"errors"
 	"fmt"
@@ -19,7 +18,6 @@ import (
 	"support_bot/internal/pkg/funcs"
 
 	"github.com/xuri/excelize/v2"
-	"gopkg.in/yaml.v3"
 )
 
 // Форматы ответа определяют поддерживаемые способы декодирования HTTP-данных.
@@ -42,36 +40,6 @@ const (
 	// maxXMLDepth ограничивает вложенность: иначе тело в пределах maxBody раздувает дерево узлов.
 	maxXMLDepth = 1000
 )
-
-// decode превращает тело ответа в строки; format "" — по Content-Type.
-func decode(
-	format, contentType, root, delimiter, sheet string,
-	body []byte,
-) ([]map[string]any, error) {
-	format, err := responseFormat(format, contentType)
-	if err != nil {
-		return nil, err
-	}
-
-	switch format {
-	case formatJSON:
-		return decodeJSON(body, root)
-	case formatNDJSON:
-		return decodeNDJSON(body)
-	case formatCSV:
-		return decodeCSV(body, delimiter, nil)
-	case formatXML:
-		return decodeXML(body, root, nil)
-	case formatXLSX:
-		return decodeXLSX(body, sheet, nil)
-	case formatYAML:
-		return decodeYAML(body, root)
-	case formatText:
-		return decodeText(body)
-	}
-
-	return nil, fmt.Errorf("unknown format %q", format)
-}
 
 func responseFormat(format, contentType string) (string, error) {
 	if format != "" {
@@ -114,17 +82,6 @@ func row(v any) map[string]any {
 	return map[string]any{"value": v}
 }
 
-// decodeJSON разбирает JSON и выбирает строки по пути root.
-func decodeJSON(body []byte, root string) ([]map[string]any, error) {
-	var doc any
-
-	if err := json.Unmarshal(body, &doc); err != nil {
-		return nil, fmt.Errorf("decode json: %w", err)
-	}
-
-	return docRows(doc, root, "json")
-}
-
 // docRows идёт по root (ключи через точку) и превращает найденное значение в строки.
 func docRows(doc any, root, format string) ([]map[string]any, error) {
 	if root != "" {
@@ -148,35 +105,6 @@ func docRows(doc any, root, format string) ([]map[string]any, error) {
 	rows := make([]map[string]any, 0, len(items))
 	for _, it := range items {
 		rows = append(rows, row(it))
-	}
-
-	return rows, nil
-}
-
-// decodeNDJSON читает непустые строки как отдельные JSON-объекты.
-func decodeNDJSON(body []byte) ([]map[string]any, error) {
-	sc := bufio.NewScanner(bytes.NewReader(body))
-	sc.Buffer(make([]byte, 0, 64*1024), len(body)+1)
-
-	var rows []map[string]any
-
-	for n := 1; sc.Scan(); n++ {
-		line := bytes.TrimSpace(sc.Bytes())
-		if len(line) == 0 {
-			continue
-		}
-
-		var m map[string]any
-
-		if err := json.Unmarshal(line, &m); err != nil {
-			return nil, fmt.Errorf("ndjson line %d: %w", n, err)
-		}
-
-		rows = append(rows, funcs.Flatten(m))
-	}
-
-	if err := sc.Err(); err != nil {
-		return nil, fmt.Errorf("read ndjson: %w", err)
 	}
 
 	return rows, nil
@@ -222,17 +150,6 @@ func decodeCSV(
 	}
 
 	return rows, nil
-}
-
-// decodeYAML разбирает YAML, нормализует ключи и выбирает строки по пути root.
-func decodeYAML(body []byte, root string) ([]map[string]any, error) {
-	var doc any
-
-	if err := yaml.Unmarshal(body, &doc); err != nil {
-		return nil, fmt.Errorf("decode yaml: %w", err)
-	}
-
-	return docRows(normalizeYAML(doc), root, "yaml")
 }
 
 // normalizeYAML приводит map[any]any (ключи не-строки) к map[string]any, как у json.

@@ -39,15 +39,10 @@ func decodeTable(
 		rows, err = decodeXML(body, opts.Root, &order)
 	case formatYAML:
 		rows, err = orderedYAML(body, opts.Root, &order)
+	case formatText:
+		rows, err = decodeText(body)
 	default:
-		rows, err = decode(
-			format,
-			contentType,
-			opts.Root,
-			opts.Delimiter,
-			opts.Sheet,
-			body,
-		)
+		return nil, fmt.Errorf("unknown format %q", format)
 	}
 
 	if err != nil {

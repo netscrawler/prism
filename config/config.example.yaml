@@ -24,7 +24,7 @@ jira:
     auth_token: auth token from jira
     jira_host: https://your-jira-instance.atlassian.net
     timeout: 5m0s
-# Прямые подключения к Postgres (коллектор типа pg). Ключ — имя базы, указывается в card_uuid запроса.
+# Подключения PostgreSQL для src.postgres. Ключ — имя подключения в поле connection узла.
 # DSN — только read-only пользователь с минимальными правами: dblink и подобные функции обходят read-only транзакцию.
 databases:
     analytics:
@@ -32,8 +32,8 @@ databases:
         read_only: true
         statement_timeout: 30s
         max_conns: 4
-# Подключения к Grafana: чтение Prometheus через proxy datasource и коллектор алертов grafana_alerts.
-# Ключ — имя, на него ссылается grafana в секции prometheus и card_uuid запроса grafana_alerts.
+# Подключения к Grafana: чтение Prometheus через proxy datasource и компонент src.grafana_alerts.
+# Ключ указывается в поле grafana секции prometheus или в поле connection узла src.grafana_alerts.
 # Токен — service account Grafana с минимальными правами (роль Viewer: чтение правил и аннотаций).
 # grafana_alerts: query = режим active | rules | history; params-фильтры:
 #   active/rules — folder, group, state, alertname;
@@ -45,7 +45,7 @@ grafana:
         url: https://grafana.example
         token: glsa_xxx
         timeout: 30s
-# Источники Prometheus (коллектор типа prom). Ключ — имя источника, указывается в card_uuid запроса.
+# Подключения Prometheus для src.prometheus. Ключ — имя подключения в поле connection узла.
 # Токены — с минимальными правами. Переменные Grafana ($__rate_interval, ${__range}) не поддерживаются:
 # передавайте значения явными params и подставляйте через ${name}.
 prometheus:
@@ -58,11 +58,11 @@ prometheus:
     main_via_grafana:
         grafana: ops
         datasource_uid: P1809F7CD0C75ACF3
-# Источники Zabbix (коллектор типа zabbix). Ключ — имя источника, указывается в card_uuid запроса.
+# Подключения Zabbix для src.zabbix. Ключ — имя подключения в поле connection узла.
 # url — корень фронтенда Zabbix, бот сам дописывает /api_jsonrpc.php. timeout по умолчанию 30s.
 # Права: отдельный пользователь Zabbix, роль с «Access to API» -> allow list `*.get`,
 # группа пользователей с read-only правами на нужные группы хостов. Бот сам тоже пропускает только методы `*.get`.
-# Запрос: q_type = 'zabbix', card_uuid = имя источника (prod), query = JSON {"method": "<сервис>.get", "params": {...}}.
+# properties.query содержит JSON {"method": "<сервис>.get", "params": {...}}.
 # params запроса — значения для ${name}; подстановка только внутри строковых значений JSON
 # (числа передавайте строкой: "limit": "${n}").
 # Пример problem.get (params: {"group": "15"}):
@@ -72,27 +72,21 @@ prometheus:
 #   Без limit/time_from ответ может быть огромным: бот лимит не подставляет.
 # Результат: строка на элемент result, вложенное разворачивается в колонки (hosts.0.host, tags.0.value);
 # countOutput -> одна строка {result: "42"}; значения как есть: severity кодом 0-5, clock — epoch секунды.
-# Из Lua: collector.zabbix.collect("prod", [[{"method":"host.get","params":{"countOutput":true}}]], {})
-#   возвращает rows, nil или nil, err.
 zabbix:
     prod:
         url: https://zabbix.example.com
         token: <api-token>
         timeout: 30s
-# Источники HTTP (коллектор типа http). Ключ — имя источника.
-# Карточка: type = 'http', card_uuid = имя источника, query = путь (дописывается к base_url),
-# либо card_uuid = полный URL (http/https), query = пустой или путь/query-string.
-# params карточки — значения для ${name} в query.
-# Ответ: json, ndjson, csv, xml, xlsx, yaml или text; формат определяется по Content-Type или options.format.
-# root — путь через точку к массиву (json/yaml) или путь имён элементов от корня (xml, например rss.channel.item).
-# options карточки (JSON-объект в БД, таблица в Lua): headers, format (json|ndjson|csv|xml|xlsx|yaml|text), root, delimiter, sheet (лист xlsx, по умолчанию первый),
-# auth (bearer|basic|header), auth_header, timeout. Неизвестный ключ — ошибка.
-# Секрет карточки: `ctl secret set -name <имя> -host <хост[:порт]>` (значение — из stdin; секрет уходит только на этот хост), в карточке поле secret = имя.
-# Нужен SECRETS_KEY (секция secrets ниже). Токены не кладите в options.headers: options хранится в БД открытым текстом.
-# ВНИМАНИЕ: белого списка хостов нет — карточка с card_uuid-URL из БД достучится до любого адреса,
-# включая внутренние сервисы. Карточки в БД должны писать только доверенные администраторы.
-# Из Lua: collector.http.collect("billing", "/v1/invoices", {}, {root = "data.items"})
-#   (ключ secret в options из Lua запрещён).
+# Подключения HTTP для src.http. Ключ — имя подключения в поле connection узла.
+# Для именованного подключения properties.query задаёт путь относительно base_url.
+# Для прямого запроса properties.card_uuid задаёт абсолютный HTTP(S)-URL.
+# properties.params добавляет параметры строки запроса.
+# Ответ: json, ndjson, csv, xml, xlsx, yaml или text. Формат определяется по Content-Type или properties.options.format.
+# options: headers, format, root, delimiter, sheet, auth (bearer|basic|header), auth_header, timeout.
+# root — путь через точку к данным JSON/YAML или к элементам XML, например rss.channel.item.
+# Секрет: ctl secret set -name <имя> -host <хост[:порт]>. Имя указывается в properties.secret.
+# Нужен SECRETS_KEY (секция secrets ниже). Токены не кладите в options.headers: настройки отчёта хранятся открытым текстом.
+# Узел с прямым URL имеет доступ к сети сервиса, включая внутренние адреса. Определения отчётов должны писать доверенные учётки.
 http_sources:
     billing:
         base_url: https://billing.example.com/api
@@ -101,20 +95,6 @@ http_sources:
         headers:
             Accept: application/json
         timeout: 30s
-# Настройки Lua-процессора.
-lua:
-    # Таймаут для выполнения плагина.
-    execution_timeout: 5m0s
-    # Лимит памяти для 1 плагина в MB
-    max_memory_mb: 256
-    # Разрешенные луа модули
-    allowed_modules:
-        - json
-        - http
-        - url
-        - time
-        - strings
-        - inspect
 # Настройки подключения к Postgres
 database:
     # Порт для подключения к базе

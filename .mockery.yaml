@@ -11,14 +11,10 @@ require-template-schema-exists: true
 template: testify
 template-schema: "{{.Template}}.schema.json"
 packages:
-  support_bot/internal/collector:
-    config:
-      all: true
   support_bot/internal/service:
     config:
       all: false
     interfaces:
-      ReportStore:
       ScriptSaver:
   support_bot/internal/orchestrator:
     config:
@@ -43,8 +39,3 @@ packages:
       all: false
     interfaces:
       EventProvider:
-  support_bot/internal/processor/lua:
-    config:
-      all: false
-    interfaces:
-      PluginProvider:

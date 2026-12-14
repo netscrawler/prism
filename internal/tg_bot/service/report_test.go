@@ -19,12 +19,12 @@ func TestGenerateReportPeriod(t *testing.T) {
 	outSp := make(chan models.SpecialEventForLK, 2)
 	ctx := auth.WithPrincipal(
 		t.Context(),
-		auth.Principal{Role: auth.RoleViewer},
+		auth.Principal{Role: auth.RoleEditor},
 	)
 	repo := service_mock.NewMockReportProvider(t)
 	repo.EXPECT().
 		GetByName(ctx, "r").
-		Return(&models.Report{AccessFromLK: true}, nil)
+		Return(&models.Report{}, nil)
 
 	svc := &Report{
 		repo:     repo,
@@ -69,14 +69,11 @@ func TestUsesPeriod(t *testing.T) {
 	repo := service_mock.NewMockReportProvider(t)
 	ctx := auth.WithPrincipal(
 		t.Context(),
-		auth.Principal{Role: auth.RoleViewer},
+		auth.Principal{Role: auth.RoleEditor},
 	)
-	repo.EXPECT().GetByName(ctx, "r").Return(&models.Report{
-		AccessFromLK: true,
-		Queries: []models.Card{
-			{RawParams: []byte(`{"from":"{{period_from}}"}`)},
-		},
-	}, nil)
+	repo.EXPECT().
+		GetByName(ctx, "r").
+		Return(&models.Report{DSLUsesPeriod: true}, nil)
 
 	svc := &Report{repo: repo}
 
@@ -86,25 +83,14 @@ func TestUsesPeriod(t *testing.T) {
 	}
 }
 
-func TestViewerCannotRunReportThatBecameHidden(t *testing.T) {
+func TestViewerCannotRunHiddenReport(t *testing.T) {
 	ctx := auth.WithPrincipal(
 		t.Context(),
 		auth.Principal{Role: auth.RoleViewer},
 	)
-	repo := service_mock.NewMockReportProvider(t)
-	repo.EXPECT().
-		GetByName(ctx, "r").
-		Return(&models.Report{AccessFromLK: true}, nil).
-		Once()
-	repo.EXPECT().
-		GetByName(ctx, "r").
-		Return(&models.Report{AccessFromLK: false}, nil).
-		Once()
-
-	// EventAPI оставлен nil: при ошибке видимости событие недопустимо.
-	svc := &Report{repo: repo}
+	svc := &Report{}
 	_, err := svc.UsesPeriod(ctx, "r")
-	require.NoError(t, err)
+	require.ErrorIs(t, err, models.ErrNotFound)
 	require.ErrorIs(
 		t,
 		svc.GenerateReportByName(ctx, "r", &models.Chat{}, ""),

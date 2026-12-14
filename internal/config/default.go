@@ -18,7 +18,6 @@ import (
 	"support_bot/internal/pkg/logger"
 	"support_bot/internal/pkg/retry"
 	"support_bot/internal/postgres"
-	"support_bot/internal/processor/lua"
 	"support_bot/internal/runlog"
 	tgbot "support_bot/internal/tg_bot"
 )
@@ -55,18 +54,6 @@ func Default() *Config {
 			AuthToken: "auth token from jira",
 			JiraHost:  "https://your-jira-instance.atlassian.net",
 			Timeout:   5 * time.Minute,
-		},
-		Lua: lua.Config{
-			ExecutionTimeout: 5 * time.Minute,
-			MaxMemoryMB:      256,
-			AllowedModules: []string{
-				"json",    // JSON кодирование/декодирование
-				"http",    // HTTP запросы
-				"url",     // парсинг URL
-				"time",    // работа со временем
-				"strings", // строковые операции
-				"inspect", // отладка
-			},
 		},
 		Database: postgres.Config{
 			Port:            5432,

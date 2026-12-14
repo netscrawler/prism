@@ -2,14 +2,10 @@ package models
 
 import (
 	"bytes"
-	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"html"
-	"strings"
 	"text/template"
-	"time"
 )
 
 // Report содержит настройки сбора, обработки, экспорта и доставки отчёта.
@@ -26,20 +22,12 @@ type Report struct {
 	// Title — название отчёта для пользователя.
 	Title string `json:"title"`
 
-	// Queries — источники данных отчёта.
-	Queries []Card `json:"queries"`
 	// Recipients — адресаты доставки.
 	Recipients []Recipient `json:"recipients"`
-	// Exports — форматы вывода.
-	Exports []Export `json:"exports"`
-	// Pipeline — этапы обработки данных, если они заданы.
-	Pipeline *Pipeline `json:"pipeline,omitempty"`
 	// Evaluation — условие отправки отчёта.
 	Evaluation string `json:"evaluation"`
 	// Active — разрешён ли запуск отчёта.
 	Active bool `json:"active"`
-	// AccessFromLK — доступен ли отчёт из личного кабинета.
-	AccessFromLK bool `json:"access_from_lk"`
 	// Dedup — пропускать ли повторную отправку неизменившихся данных по расписанию.
 	Dedup bool `json:"dedup,omitempty"`
 	// DefaultPeriod — период выгрузки по умолчанию.
@@ -56,39 +44,7 @@ type Report struct {
 
 // UsesPeriod сообщает, нужно ли выбирать период отчёта.
 func (r Report) UsesPeriod() bool {
-	if len(r.DSL) > 0 {
-		return r.DSLUsesPeriod
-	}
-
-	for _, q := range r.Queries {
-		if bytes.Contains(q.RawParams, []byte("period_")) {
-			return true
-		}
-	}
-
-	return false
-}
-
-// Pipeline задаёт именованную последовательность обработки данных.
-type Pipeline struct {
-	// Name — имя пайплайна.
-	Name string `json:"name"`
-	// Steps — последовательные этапы обработки.
-	Steps []Step `json:"steps"`
-}
-
-// Step задаёт один этап обработки данных.
-type Step struct {
-	// ID — идентификатор этапа.
-	ID string `json:"id,omitempty"`
-	// Type — тип операции обработки.
-	Type string `json:"type"`
-	// Script — текст исполняемого скрипта.
-	Script string `json:"script,omitempty"`
-	// ScriptName — имя сохранённого скрипта.
-	ScriptName string `json:"script_name,omitempty"`
-	// Params — параметры операции.
-	Params map[string]any `json:"params,omitempty"`
+	return r.DSLUsesPeriod
 }
 
 // ReportInfo содержит сводку настроек отчёта для отображения.
@@ -100,12 +56,8 @@ type ReportInfo struct {
 	// Title — название отчёта.
 	Title string
 
-	// Queries — имена источников данных.
-	Queries []string
 	// Recipients — имена адресатов.
 	Recipients []string
-	// Exports — названия форматов вывода.
-	Exports []string
 
 	// Evaluation — условие отправки.
 	Evaluation string
@@ -139,97 +91,6 @@ func (r ReportInfo) String() string {
 	}
 
 	return buf.String()
-}
-
-// Типы источников задают поддерживаемые системы сбора данных.
-const (
-	// CollectTypeMetabase — карточка Metabase.
-	CollectTypeMetabase = "mb"
-	// CollectTypeAppMetrica — отчёт AppMetrica.
-	CollectTypeAppMetrica = "appmetrica"
-	// CollectTypeJIRA — запрос Jira.
-	CollectTypeJIRA = "jira"
-	// CollectTypePostgres — запрос PostgreSQL.
-	CollectTypePostgres = "pg"
-	// CollectTypePrometheus — запрос Prometheus.
-	CollectTypePrometheus = "prom"
-	// CollectTypeGrafanaAlerts — оповещения Grafana.
-	CollectTypeGrafanaAlerts = "grafana_alerts"
-	// CollectTypeZabbix — данные Zabbix.
-	CollectTypeZabbix = "zabbix"
-	// CollectTypeHTTP — HTTP-источник.
-	CollectTypeHTTP = "http"
-)
-
-// Card описывает запрос к источнику данных отчёта.
-type Card struct {
-	// CardUUID — идентификатор карточки Metabase.
-	CardUUID string `json:"card_uuid"`
-	// Title — название запроса.
-	Title string `json:"title"`
-	// RawParams — исходные JSON-параметры запроса.
-	RawParams json.RawMessage `json:"-"`
-	// Params — вычисленные параметры запроса.
-	Params map[string]string `json:"params"`
-	// Type — тип источника данных.
-	Type string `json:"type"`
-	// Query — текст запроса.
-	Query string `json:"query"`
-	// Options — дополнительные настройки источника.
-	Options json.RawMessage `json:"options,omitempty"`
-	// Secret — имя секрета для подключения.
-	Secret string `json:"secret,omitempty"`
-}
-
-// ToString возвращает пустое представление карточки.
-func (c *Card) ToString(_ string) string {
-	return ""
-}
-
-// GetFullURL возвращает публичный URL карточки Metabase.
-func (c *Card) GetFullURL(baseURL string) string {
-	bURL := strings.TrimRight(baseURL, "/")
-
-	return fmt.Sprintf("%s/public/question/%s", bURL, c.CardUUID)
-}
-
-// Evaluator вычисляет выражения параметров запроса для заданного интервала.
-type Evaluator interface {
-	// EvalStr вычисляет строковое выражение для интервала от from до to.
-	EvalStr(
-		ctx context.Context,
-		expr string,
-		from, to time.Time,
-	) (string, error)
-}
-
-// ResolveParams вычисляет параметры запроса и объединяет ошибки вычисления.
-func (c *Card) ResolveParams(
-	ctx context.Context,
-	eval Evaluator,
-	from, to time.Time,
-) error {
-	var params map[string]string
-
-	c.Params = make(map[string]string)
-
-	err := json.Unmarshal(c.RawParams, &params)
-	if err != nil {
-		return err
-	}
-
-	var evErr error
-
-	for k, v := range params {
-		q, err := eval.EvalStr(ctx, v, from, to)
-		if err != nil {
-			evErr = errors.Join(evErr, err)
-		}
-
-		c.Params[k] = q
-	}
-
-	return evErr
 }
 
 // RecipientType задаёт канал доставки отчёта.
@@ -328,18 +189,6 @@ type Chat struct {
 	ChType string `json:"ch_type"`
 }
 
-// Template содержит сохранённый шаблон экспорта отчёта.
-type Template struct {
-	// ID — идентификатор шаблона.
-	ID int `json:"id"`
-	// Title — название шаблона.
-	Title string `json:"title"`
-	// Type — тип шаблона.
-	Type string `json:"type"`
-	// TemplateText — текст шаблона.
-	TemplateText string `json:"template_text"`
-}
-
 // Cron содержит расписание запуска отчёта.
 type Cron struct {
 	// Name — имя расписания.
@@ -352,33 +201,4 @@ type Cron struct {
 	IsActive bool `json:"is_active"`
 	// EventType — тип создаваемого события.
 	EventType int `json:"event_type"`
-}
-
-// Export задаёт формат и настройки экспорта отчёта.
-type Export struct {
-	// Format — формат выходного файла.
-	Format reportFormat `json:"format"`
-	// Template — шаблон вывода, если он задан.
-	Template *Template `json:"template,omitempty"`
-	// FileName — имя выходного файла, если оно задано.
-	FileName *string `json:"file_name,omitempty"`
-	// Order — порядок столбцов для листов таблицы.
-	Order map[string][]string `json:"order,omitempty"`
-}
-
-// String форматирует настройки экспорта по текстовому шаблону.
-func (e Export) String() string {
-	tmpl, err := template.New("export").
-		Parse(exportStringTemplate)
-	if err != nil {
-		return fmt.Sprintf("Error parsing export template: %v", err)
-	}
-
-	var buf bytes.Buffer
-
-	if err := tmpl.Execute(&buf, e); err != nil {
-		return fmt.Sprintf("Error rendering export template: %v", err)
-	}
-
-	return buf.String()
 }

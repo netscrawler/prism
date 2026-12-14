@@ -52,9 +52,10 @@ FROM debian:12-slim
 
 # Установка необходимых рантайм-пакетов
 RUN apt-get update && apt-get install -y --no-install-recommends \
-    wkhtmltopdf \
+    chromium \
+    chromium-sandbox \
     ca-certificates \
-    fonts-dejavu \
+    fonts-liberation \
     && rm -rf /var/lib/apt/lists/*
 
 # Создание непривилегированного пользователя для безопасности

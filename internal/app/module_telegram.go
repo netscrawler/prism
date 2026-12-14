@@ -99,7 +99,6 @@ func newReportService(
 	reportStore *reportstore.ReportStore,
 	runStore *reportstore.RunStore,
 	sessions *auth.Sessions,
-	cfg *config.Config,
 	log *slog.Logger,
 ) *service.Report {
 	return service.NewReportService(
@@ -108,7 +107,6 @@ func newReportService(
 		reportStore,
 		runStore,
 		sessions.TelegramPrincipal,
-		cfg.MetabaseDomain,
 		log,
 	)
 }

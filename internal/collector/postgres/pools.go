@@ -198,7 +198,7 @@ func (c *Collector) acquireSnapshot(
 		return current, current.users.Done, nil
 	}
 
-	// Принятый снимок не заменяет пул, которым пользуются текущие запросы v1.
+	// Принятый снимок не заменяет пул, которым пользуются текущие запросы.
 	t, err := c.openTarget(ctx, entry)
 	if err != nil {
 		return nil, nil, fmt.Errorf("database %q: %w", entry.Name, err)

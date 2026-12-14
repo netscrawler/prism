@@ -57,9 +57,6 @@ type Report struct {
 	// runs читает историю запусков отчётов.
 	runs RunLister
 
-	// mbURL содержит базовый адрес Metabase для ссылок на источники.
-	mbURL string
-
 	// log записывает события и ошибки Telegram-сервиса.
 	log *slog.Logger
 }
@@ -71,7 +68,6 @@ func NewReportService(
 	repo ReportProvider,
 	runs RunLister,
 	lookup auth.TelegramPrincipalLookup,
-	mbURL string,
 	log *slog.Logger,
 ) *Report {
 	l := log.With(slog.Any("module", "tg_bot.service.report"))
@@ -82,7 +78,6 @@ func NewReportService(
 		EventAPI: eventAPI,
 		repo:     repo,
 		runs:     runs,
-		mbURL:    mbURL,
 		log:      l,
 	}
 }
@@ -183,16 +178,11 @@ func (r *Report) loadVisibleReport(
 		return nil, auth.ErrInvalidCredentials
 	}
 
-	rpt, err := r.repo.GetByName(ctx, reportName)
-	if err != nil {
-		return nil, err
-	}
-
-	if !auth.IsEditorOrAdmin(p) && !rpt.AccessFromLK {
+	if !auth.IsEditorOrAdmin(p) {
 		return nil, models.ErrNotFound
 	}
 
-	return rpt, nil
+	return r.repo.GetByName(ctx, reportName)
 }
 
 // SetCronRunning проверяет текущее право и переключает планировщик.
@@ -246,7 +236,7 @@ func (r *Report) GetReportInfoByName(
 		)
 	}
 
-	var cronString, recipientString, exportString, queryString []string
+	var cronString, recipientString []string
 
 	crons, err := r.repo.GetLinkedCrons(ctx, reportName)
 	if err != nil {
@@ -261,21 +251,6 @@ func (r *Report) GetReportInfoByName(
 
 	for _, rcpt := range rpt.Recipients {
 		recipientString = append(recipientString, rcpt.String())
-	}
-
-	for _, exp := range rpt.Exports {
-		exportString = append(exportString, exp.String())
-	}
-
-	for _, q := range rpt.Queries {
-		queryString = append(
-			queryString,
-			fmt.Sprintf(
-				`<a href=%q>%s</a>`,
-				q.GetFullURL(r.mbURL),
-				q.Title,
-			),
-		)
 	}
 
 	nextCronStr := ""
@@ -294,8 +269,6 @@ func (r *Report) GetReportInfoByName(
 		Title:      rpt.Title,
 		Evaluation: rpt.Evaluation,
 		Recipients: recipientString,
-		Exports:    exportString,
-		Queries:    queryString,
 		LinkedCron: cronString,
 		NextCron:   nextCronStr,
 	}

@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"html"
 	"log/slog"
-	"maps"
 	"slices"
 	"time"
 
@@ -14,7 +13,6 @@ import (
 	"support_bot/internal/generator"
 	"support_bot/internal/models"
 	"support_bot/internal/pipeline"
-	"support_bot/internal/pkg/logger"
 	"support_bot/internal/pkg/secret"
 )
 
@@ -146,16 +144,11 @@ func (o *Orchestrator) Generate(
 		Status:     models.RunStatusSuccess,
 		StartedAt:  time.Now(),
 	}
-	if len(report.DSL) > 0 {
-		defer o.recordRun(ctx, &run)
-	}
+	defer o.recordRun(ctx, &run)
 
 	result, err := o.generate(ctx, report, &run)
 	if err != nil {
-		run.Status, run.Error = models.RunStatusFailed, reportRunError(
-			report,
-			err,
-		)
+		run.Status, run.Error = models.RunStatusFailed, reportRunError(err)
 
 		return models.Data{}, err
 	}
@@ -171,7 +164,6 @@ func (o *Orchestrator) Generate(
 
 	if result.Pipeline != nil && result.Pipeline.Partial() {
 		run.Status, run.Error = models.RunStatusPartial, reportRunError(
-			report,
 			result.Pipeline.OutputError(),
 		)
 	}
@@ -314,12 +306,6 @@ func (o *Orchestrator) generate(
 	report models.Report,
 	run *models.Run,
 ) (generator.Result, error) {
-	if len(report.DSL) == 0 {
-		ctx = logger.AppendCtx(ctx, slog.Any("report_name", report.Name))
-
-		return o.gen.Generate(ctx, report)
-	}
-
 	runID, err := o.runs.ReserveID(ctx)
 	if err != nil {
 		return generator.Result{}, fmt.Errorf("reserve report run ID: %w", err)
@@ -354,11 +340,7 @@ func (o *Orchestrator) recordRun(ctx context.Context, run *models.Run) {
 	o.runs.Record(ctx, *run)
 }
 
-func reportRunError(report models.Report, err error) string {
-	if len(report.DSL) == 0 {
-		return err.Error()
-	}
-
+func reportRunError(err error) string {
 	if failure, ok := errors.AsType[*pipeline.NodeError](err); ok {
 		safeFailure := *failure
 
@@ -394,10 +376,7 @@ func (o *Orchestrator) generateAndDeliver(
 	if err != nil {
 		o.log.ErrorContext(ctx, "error create report", slog.Any("error", err))
 
-		run.Status, run.Error = models.RunStatusFailed, reportRunError(
-			report,
-			err,
-		)
+		run.Status, run.Error = models.RunStatusFailed, reportRunError(err)
 		o.notifyTest(ctx, kind, chatID, errText(err))
 
 		return
@@ -420,7 +399,6 @@ func (o *Orchestrator) generateAndDeliver(
 		outputErr = result.Pipeline.OutputError()
 		if outputErr != nil {
 			run.Status, run.Error = models.RunStatusPartial, reportRunError(
-				report,
 				outputErr,
 			)
 		}
@@ -452,7 +430,7 @@ func (o *Orchestrator) generateAndDeliver(
 
 		run.Status, run.Error = models.RunStatusFailed, err.Error()
 		if outputErr != nil {
-			run.Error += "\n" + reportRunError(report, outputErr)
+			run.Error += "\n" + reportRunError(outputErr)
 		}
 
 		if delivered > 0 || outputErr != nil {
@@ -468,7 +446,7 @@ func (o *Orchestrator) generateAndDeliver(
 	switch {
 	case outputErr != nil:
 		evalLine = errText(outputErr)
-	case result.Pipeline != nil && report.IgnoreEvaluate:
+	case report.IgnoreEvaluate:
 		evalLine = "🧪 Условие отчёта пропущено в пробном запуске"
 	case !result.Approved:
 		evalLine = "🧪 evaluate = false — по расписанию отчёт не был бы отправлен"
@@ -593,14 +571,6 @@ func (o *Orchestrator) deliver(
 	}
 
 	meta := deliveryMeta(result)
-	if result.Pipeline == nil {
-		l.InfoContext(
-			ctx,
-			"meta",
-			slog.Any("meta", meta),
-			slog.Any("_meta", result.Dataset["_meta"]),
-		)
-	}
 
 	msg := models.NewMessage(
 		report.Name,
@@ -640,11 +610,8 @@ func (o *Orchestrator) deliver(
 // deliveryMeta извлекает поля таблицы _meta для шаблона письма.
 func deliveryMeta(result generator.Result) map[string]any {
 	values := make(map[string]any)
-	if result.Pipeline == nil {
-		for _, row := range result.Dataset["_meta"] {
-			maps.Insert(values, maps.All(row))
-		}
 
+	if result.Pipeline == nil {
 		return values
 	}
 

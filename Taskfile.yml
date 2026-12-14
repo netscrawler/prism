@@ -29,7 +29,7 @@ tasks:
     desc: Build the binary
     cmds:
       - mkdir -p {{.BIN_DIR}}
-      - CC=musl-gcc CGO_ENABLED=1 GOOS={{.GOOS}} GOARCH={{.GOARCH}} go build -mod=mod {{.BUILD_FLAGS}} -o {{.BIN_DIR}}/{{.BINARY_NAME}} {{.MAIN_PACKAGE}}
+      - CGO_ENABLED=1 GOOS={{.GOOS}} GOARCH={{.GOARCH}} go build -mod=mod {{.BUILD_FLAGS}} -o {{.BIN_DIR}}/{{.BINARY_NAME}} {{.MAIN_PACKAGE}}
 
   run:
     desc: Run the bot

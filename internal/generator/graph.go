@@ -21,19 +21,6 @@ type Graph struct {
 	Scripts     pipeline.ScriptLoader
 }
 
-func (g *Generator) runReport(
-	ctx context.Context,
-	report models.Report,
-) (Result, error) {
-	if len(report.DSL) > 0 {
-		return g.graph.run(ctx, report)
-	}
-
-	dataset, files, approved, err := g.generate(ctx, report)
-
-	return Result{Dataset: dataset, Files: files, Approved: approved}, err
-}
-
 func (g Graph) run(ctx context.Context, report models.Report) (Result, error) {
 	definition, err := dsl.Parse(report.DSL)
 	if err != nil {

@@ -94,45 +94,6 @@ func (ca *ChatAdaptor) SendText(
 	return models.NewFromTelego(tgMsg), nil
 }
 
-// SendRichText отправляет форматированный текст в Telegram.
-func (ca *ChatAdaptor) SendRichText(
-	ctx context.Context,
-	chat models.TgChat,
-	msg string,
-) (*models.SentMessage, error) {
-	l := ca.log.With(
-		slog.Group(
-			"recipient",
-			slog.Any("chat", chat.ChatID), slog.Any("thread id", chat.ThreadID),
-		))
-
-	l.InfoContext(ctx, "Start sending rich text message")
-
-	var tgMsg *telego.Message
-
-	err := ca.do(
-		ctx,
-		"telegram.SendRichText",
-		func(ctx context.Context) (err error) {
-			tgMsg, err = ca.bot.SendRichMessage(
-				ctx,
-				&telego.SendRichMessageParams{
-					ChatID:          telego.ChatID{ID: chat.ChatID},
-					MessageThreadID: chat.ThreadID,
-					RichMessage:     telego.InputRichMessage{HTML: msg},
-				},
-			)
-
-			return err
-		},
-	)
-	if err != nil {
-		return nil, fmt.Errorf("error send rich text message: %w", err)
-	}
-
-	return models.NewFromTelego(tgMsg), nil
-}
-
 // SendMedia отправляет изображения получателю.
 func (ca *ChatAdaptor) SendMedia(
 	ctx context.Context,

@@ -349,3 +349,7 @@ func (s *Session) MaterializeWithViews(
 
 	return result, nil
 }
+
+func quoteIdentifier(name string) string {
+	return `"` + strings.ReplaceAll(name, `"`, `""`) + `"`
+}

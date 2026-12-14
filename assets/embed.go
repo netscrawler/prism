@@ -1,12 +1,7 @@
-// Package assets встраивает шаблоны и другие статические ресурсы в исполняемый файл.
+// Package assets встраивает статические ресурсы экспорта в исполняемый файл.
 package assets
 
-import "embed"
-
-// FontFS содержит встроенные шрифты для генерации отчётов.
-//
-//go:embed fonts/*.ttf
-var FontFS embed.FS
+import _ "embed"
 
 // ECharts содержит полную сборку Apache ECharts для HTML-отчётов.
 //

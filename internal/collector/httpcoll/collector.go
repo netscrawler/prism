@@ -9,10 +9,8 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"log/slog"
 	"net/http"
 	"net/url"
-	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -20,7 +18,6 @@ import (
 	"support_bot/internal/collector"
 	"support_bot/internal/connection"
 	"support_bot/internal/export/table"
-	"support_bot/internal/models"
 	"support_bot/internal/pkg/retry"
 	"support_bot/internal/pkg/secret"
 )
@@ -51,14 +48,10 @@ type SecretGetter interface {
 
 // Collector хранит источники и HTTP-клиент для получения данных отчёта.
 type Collector struct {
-	// provider возвращает именованные настройки HTTP-источников.
-	provider connection.Provider
 	// secrets — хранилище секретов для авторизации.
 	secrets SecretGetter
 	// client — клиент с повтором временных ошибок и ограничением перенаправлений.
 	client *http.Client
-	// log — журнал запросов сборщика.
-	log *slog.Logger
 }
 
 // options — колонка options запроса.
@@ -81,46 +74,14 @@ type options struct {
 	Timeout string `json:"timeout"`
 }
 
-// ParseHTTPURL принимает только абсолютный http(s)-URL с хостом.
-func ParseHTTPURL(raw string) (*url.URL, error) {
-	return connection.ParseHTTPURL(raw)
-}
-
-// New создаёт коллектор; secrets может быть nil (секреты из БД не поддерживаются).
-func New(
-	cfgs map[string]Config,
-	secrets SecretGetter,
-	log *slog.Logger,
-) (*Collector, error) {
-	for name, c := range cfgs {
-		if err := connection.HTTP.Validate(c, nil); err != nil {
-			return nil, fmt.Errorf("http source %q: %w", name, err)
-		}
-	}
-
-	entries := connection.AppendEntries(nil, connection.HTTP, cfgs)
-
-	return NewWithProvider(
-		connection.NewStaticProvider(entries),
-		secrets,
-		log,
-	), nil
-}
-
-// NewWithProvider создаёт HTTP-сборщик, читающий настройки перед каждым запросом.
-func NewWithProvider(
-	provider connection.Provider,
-	secrets SecretGetter,
-	log *slog.Logger,
-) *Collector {
+// New создаёт HTTP-сборщик для запросов графа.
+func New(secrets SecretGetter) *Collector {
 	return &Collector{
-		provider: provider,
-		secrets:  secrets,
+		secrets: secrets,
 		client: &http.Client{
 			Transport:     retry.NewRoundTripper(http.DefaultTransport),
 			CheckRedirect: sameHostRedirect,
 		},
-		log: log,
 	}
 }
 
@@ -143,7 +104,7 @@ func sameHostRedirect(req *http.Request, via []*http.Request) error {
 	return nil
 }
 
-// parseOptions строго разбирает настройки карточки и проверяет формат, авторизацию, разделитель и тайм-аут.
+// parseOptions строго разбирает настройки узла и проверяет формат, авторизацию, разделитель и тайм-аут.
 func parseOptions(raw json.RawMessage) (options, time.Duration, error) {
 	var o options
 
@@ -186,36 +147,11 @@ func parseOptions(raw json.RawMessage) (options, time.Duration, error) {
 	return o, timeout, nil
 }
 
-// ValidateOptions проверяет options карточки без запроса (для валидатора отчётов).
-// auth_header не обязателен: имя заголовка может прийти из конфига источника.
+// ValidateOptions проверяет настройки HTTP-узла до выполнения запроса.
 func ValidateOptions(raw json.RawMessage) error {
 	_, _, err := parseOptions(raw)
 
 	return err
-}
-
-// Fetch собирает строки по URL источника и параметрам запроса.
-func (c *Collector) Fetch(
-	ctx context.Context,
-	target, query string,
-	params map[string]string,
-) ([]map[string]any, error) {
-	return c.FetchCard(
-		ctx,
-		models.Card{CardUUID: target, Query: query, Params: params},
-	)
-}
-
-// FetchCard собирает строки карточки и удаляет значения секретов из текста ошибки.
-func (c *Collector) FetchCard(
-	ctx context.Context,
-	card models.Card,
-) ([]map[string]any, error) {
-	var secrets []secret.String
-
-	rows, err := c.fetch(ctx, card, &secrets)
-
-	return rows, secret.RedactError(err, secrets...)
 }
 
 // FetchSource загружает таблицу из принятого подключения или по прямому URL узла.
@@ -244,7 +180,6 @@ func (c *Collector) FetchSource(
 		req.Params,
 		req.Secret,
 		&secrets,
-		true,
 	)
 	if err != nil {
 		return nil, secret.RedactError(err, secrets...)
@@ -270,7 +205,7 @@ func sourceURL(req collector.SourceRequest) (Config, *url.URL, error) {
 		return cfg, u, err
 	}
 
-	u, err := ParseHTTPURL(req.CardUUID)
+	u, err := connection.ParseHTTPURL(req.CardUUID)
 	if err != nil || u.Hostname() == "" || u.User != nil {
 		return Config{}, nil, errors.New(
 			"card_uuid must be an absolute http(s) URL without userinfo",
@@ -278,46 +213,6 @@ func sourceURL(req collector.SourceRequest) (Config, *url.URL, error) {
 	}
 
 	return Config{}, u, nil
-}
-
-func (c *Collector) fetch(
-	ctx context.Context,
-	card models.Card,
-	secrets *[]secret.String,
-) ([]map[string]any, error) {
-	opts, optTimeout, err := parseOptions(card.Options)
-	if err != nil {
-		return nil, err
-	}
-
-	cfg, u, err := c.targetURL(ctx, card)
-	if err != nil {
-		return nil, err
-	}
-
-	body, contentType, err := c.download(
-		ctx,
-		u,
-		cfg,
-		opts,
-		optTimeout,
-		card.Params,
-		card.Secret,
-		secrets,
-		false,
-	)
-	if err != nil {
-		return nil, err
-	}
-
-	return decode(
-		opts.Format,
-		contentType,
-		opts.Root,
-		opts.Delimiter,
-		opts.Sheet,
-		body,
-	)
 }
 
 // download выполняет GET с общей проверкой авторизации и лимитами ответа.
@@ -330,9 +225,8 @@ func (c *Collector) download(
 	params map[string]string,
 	secretName string,
 	secrets *[]secret.String,
-	source bool,
 ) ([]byte, string, error) {
-	if !source || len(params) > 0 {
+	if len(params) > 0 {
 		q := u.Query()
 		for k, v := range params {
 			q.Set(k, v)
@@ -360,7 +254,7 @@ func (c *Collector) download(
 		}
 	}
 
-	if source && secretName != "" {
+	if secretName != "" {
 		req.Header.Del("Authorization")
 
 		if cfg.Auth == authHeader {
@@ -380,7 +274,7 @@ func (c *Collector) download(
 		return nil, "", authErr
 	}
 
-	// Настройка карточки имеет приоритет над тайм-аутом источника и общим значением.
+	// Настройка узла имеет приоритет над тайм-аутом источника и общим значением.
 	timeout := cmp.Or(optTimeout, cfg.Timeout, defaultTimeout)
 
 	ctx, cancel := context.WithTimeout(ctx, timeout)
@@ -428,40 +322,6 @@ func (c *Collector) download(
 	return body, resp.Header.Get("Content-Type"), nil
 }
 
-// targetURL ищет именованное подключение; при его отсутствии допускается прямой URL.
-func (c *Collector) targetURL(
-	ctx context.Context,
-	card models.Card,
-) (Config, *url.URL, error) {
-	cfg, lookupErr := connection.GetConfig[Config](
-		ctx,
-		c.provider,
-		connection.HTTP,
-		card.CardUUID,
-	)
-	switch {
-	case lookupErr == nil:
-		u, err := namedURL(cfg, card.CardUUID, card.Query)
-
-		return cfg, u, err
-
-	case errors.Is(lookupErr, connection.ErrNotFound):
-		u, err := ParseHTTPURL(card.CardUUID)
-		if err != nil {
-			return Config{}, nil, fmt.Errorf(
-				"card_uuid %q is neither a configured source nor %w",
-				card.CardUUID,
-				err,
-			)
-		}
-
-		return Config{}, u, nil
-
-	default:
-		return Config{}, nil, redactTarget(lookupErr, card.CardUUID)
-	}
-}
-
 func namedURL(cfg Config, name, query string) (*url.URL, error) {
 	base := strings.TrimRight(cfg.BaseURL, "/")
 
@@ -473,32 +333,7 @@ func namedURL(cfg Config, name, query string) (*url.URL, error) {
 	return u, nil
 }
 
-// redactTarget скрывает чувствительные части прямого URL в сообщении провайдера.
-func redactTarget(err error, target string) error {
-	u, parseErr := ParseHTTPURL(target)
-	if parseErr != nil {
-		return err
-	}
-
-	values := []secret.String{
-		secret.String(strconv.Quote(target)),
-		secret.String(target),
-		secret.String(u.RawQuery),
-	}
-	if password, ok := u.User.Password(); ok {
-		values = append(values, secret.String(password))
-	}
-
-	for _, params := range u.Query() {
-		for _, value := range params {
-			values = append(values, secret.String(value))
-		}
-	}
-
-	return secret.RedactError(err, values...)
-}
-
-// authorize выставляет авторизацию: секрет карточки перекрывает конфиг источника.
+// authorize выставляет авторизацию: секрет узла перекрывает конфиг источника.
 func (c *Collector) authorize(
 	ctx context.Context,
 	req *http.Request,

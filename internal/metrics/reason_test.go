@@ -62,14 +62,3 @@ func TestReason(t *testing.T) {
 }
 
 // TestReportCtx проверяет запись и чтение имени отчёта из контекста.
-func TestReportCtx(t *testing.T) {
-	if got := ReportFrom(context.Background()); got != "" {
-		t.Errorf("ReportFrom(empty) = %q", got)
-	}
-
-	if got := ReportFrom(
-		WithReport(context.Background(), "daily"),
-	); got != "daily" {
-		t.Errorf("ReportFrom() = %q, want daily", got)
-	}
-}

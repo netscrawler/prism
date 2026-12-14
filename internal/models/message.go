@@ -15,8 +15,6 @@ type Message struct {
 
 	// Text — обычные текстовые части.
 	Text []Data
-	// RichText — форматированные текстовые части.
-	RichText []Data
 	// Files — файлы, прикладываемые к сообщению.
 	Files []Data
 	// Images — изображения, прикладываемые к сообщению.
@@ -30,7 +28,7 @@ func NewMessage(
 	additionalInfo map[string]any,
 	rcpts ...Recipient,
 ) *Message {
-	var txt, rTxt, fl, imgs []Data
+	var txt, fl, imgs []Data
 
 	// Каждый вид данных доставляется своим способом, поэтому сохраняем отдельные списки.
 	for _, d := range data {
@@ -41,8 +39,6 @@ func NewMessage(
 		switch d.Type {
 		case SendTextKind:
 			txt = append(txt, d)
-		case SendRichTextKind:
-			rTxt = append(rTxt, d)
 		case sendFileKind:
 			fl = append(fl, d)
 		case sendImageKind:
@@ -55,7 +51,6 @@ func NewMessage(
 		ReportName: rName,
 		Recipients: rcpts,
 		Text:       txt,
-		RichText:   rTxt,
 		Files:      fl,
 		Images:     imgs,
 		Meta:       additionalInfo,

@@ -4,9 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"strings"
 
-	"support_bot/internal/collector/httpcoll"
 	"support_bot/internal/models"
 )
 
@@ -18,7 +16,7 @@ func NewReportValidation() *ReportValidation {
 	return &ReportValidation{}
 }
 
-// Validate проверяет имя, запросы, получателей, экспорт и расписания отчёта.
+// Validate проверяет свойства отчёта, получателей и расписания отчёта.
 func (r *ReportValidation) Validate(
 	ctx context.Context,
 	report models.Report,
@@ -37,33 +35,6 @@ func (r *ReportValidation) Validate(
 
 	if _, err := models.ParsePeriod(string(report.DefaultPeriod)); err != nil {
 		return fmt.Errorf("report default_period: %w", err)
-	}
-
-	seenQueries := make(map[string]bool)
-
-	for _, q := range report.Queries {
-		if q.Title == "" {
-			return fmt.Errorf("query title is empty in report %s", report.Name)
-		}
-
-		if seenQueries[q.Title] {
-			return fmt.Errorf(
-				"duplicate query title %q in report %s",
-				q.Title,
-				report.Name,
-			)
-		}
-
-		seenQueries[q.Title] = true
-		if q.CardUUID == "" && q.Type == "mb" {
-			return fmt.Errorf("query %q card_uuid is empty", q.Title)
-		}
-
-		if q.Type == models.CollectTypeHTTP {
-			if err := validateHTTPCard(q); err != nil {
-				return fmt.Errorf("query %q: %w", q.Title, err)
-			}
-		}
 	}
 
 	seenRecipients := make(map[string]bool)
@@ -91,24 +62,6 @@ func (r *ReportValidation) Validate(
 
 		if err := r.validateRecipient(ctx, rec); err != nil {
 			return fmt.Errorf("recipient %q: %w", rec.Name, err)
-		}
-	}
-
-	for _, exp := range report.Exports {
-		if exp.Format == "" {
-			return fmt.Errorf(
-				"export format is empty in report %s",
-				report.Name,
-			)
-		}
-
-		if err := r.validateExport(ctx, exp); err != nil {
-			return fmt.Errorf(
-				"export %q in report %s: %w",
-				exp.Format,
-				report.Name,
-				err,
-			)
 		}
 	}
 
@@ -140,29 +93,7 @@ func (r *ReportValidation) Validate(
 		seenCrons[key] = true
 	}
 
-	if report.Pipeline != nil {
-		if len(report.Pipeline.Steps) == 0 {
-			return fmt.Errorf("pipeline in report %s has no steps", report.Name)
-		}
-	}
-
 	return nil
-}
-
-// validateHTTPCard: card_uuid — имя источника из конфига (неизвестное имя ловится
-// при сборе) или полный http(s)-URL; options разбирает сам коллектор.
-func validateHTTPCard(q models.Card) error {
-	if q.CardUUID == "" {
-		return errors.New("card_uuid is empty")
-	}
-
-	if strings.Contains(q.CardUUID, "://") {
-		if _, err := httpcoll.ParseHTTPURL(q.CardUUID); err != nil {
-			return fmt.Errorf("card_uuid %q is %w", q.CardUUID, err)
-		}
-	}
-
-	return httpcoll.ValidateOptions(q.Options)
 }
 
 // validateRecipient checks that a recipient carries the fields its delivery
@@ -230,56 +161,6 @@ func (r *ReportValidation) validateRecipientEmailTemplate(
 
 	if len(tmpl.Dest) == 0 {
 		return errors.New("email recipient has no destination addresses")
-	}
-
-	return nil
-}
-
-// validateExport проверяет обязательные поля выбранного формата до запуска
-// экспорта, чтобы неверный отчёт возвращал ошибку вместо паники.
-func (r *ReportValidation) validateExport(
-	ctx context.Context,
-	export models.Export,
-) error {
-	switch export.Format {
-	case models.ReportFormatCsv,
-		models.ReportFormatXlsx,
-		models.ReportFormatPng,
-		models.ReportFormatHTML,
-		models.ReportFormatPdf:
-		if export.FileName == nil || *export.FileName == "" {
-			return fmt.Errorf(
-				"file_name is required for format %q",
-				export.Format,
-			)
-		}
-
-	case models.ReportFormatText:
-	default:
-		return fmt.Errorf("unsupported export format %q", export.Format)
-	}
-
-	switch export.Format {
-	case models.ReportFormatHTML,
-		models.ReportFormatPdf,
-		models.ReportFormatText:
-		return r.validateExportTemplate(ctx, export.Template)
-	default:
-		return nil
-	}
-}
-
-// validateExportTemplate требует непустой шаблон для текстового, HTML или PDF-экспорта.
-func (r *ReportValidation) validateExportTemplate(
-	_ context.Context,
-	tmpl *models.Template,
-) error {
-	if tmpl == nil {
-		return errors.New("template is required for this export format")
-	}
-
-	if tmpl.TemplateText == "" {
-		return fmt.Errorf("template %q has empty template_text", tmpl.Title)
 	}
 
 	return nil

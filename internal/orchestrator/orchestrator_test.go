@@ -3,6 +3,7 @@ package orchestrator
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"strings"
 	"sync"
@@ -12,6 +13,7 @@ import (
 
 	"support_bot/internal/collector"
 	"support_bot/internal/delivery"
+	"support_bot/internal/export/layout"
 	"support_bot/internal/export/table"
 	"support_bot/internal/generator"
 	"support_bot/internal/models"
@@ -22,65 +24,72 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// fakeCollector подменяет сбор данных отчёта в тестах.
-type fakeCollector struct {
-	// data содержит тестовый набор данных коллектора.
-	data models.Dataset
-	// err задаёт ошибку тестового коллектора или удаления.
-	err error
+var sourceTable = table.Table{
+	Columns: []table.Column{{Name: "col", Type: table.String}},
+	Rows:    [][]any{{"val"}},
 }
 
-// Collect возвращает тестовые данные сборщика или заданную ошибку.
-func (f fakeCollector) Collect(
-	_ context.Context,
-	_ ...models.Card,
-) (models.Dataset, error) {
-	return f.data, f.err
+type graphSource func(context.Context, collector.SourceRequest) (*table.Table, error)
+
+func (f graphSource) FetchSource(
+	ctx context.Context,
+	req collector.SourceRequest,
+) (*table.Table, error) {
+	return f(ctx, req)
 }
 
-// fakeEvaluator подменяет проверку условия отправки в тестах.
-type fakeEvaluator struct {
-	// approve задаёт тестовый результат оценки отчёта.
-	approve bool
-}
-
-// Evaluate возвращает заданный в тесте результат оценки отчёта.
-func (f fakeEvaluator) Evaluate(
-	_ context.Context,
-	_ models.Dataset,
-	_ string,
-) (bool, error) {
-	return f.approve, nil
-}
-
-// EvalStr возвращает тестовое значение выражения или фиксирует период оценки.
-func (f fakeEvaluator) EvalStr(
-	_ context.Context,
-	expr string,
-	_, _ time.Time,
-) (string, error) {
-	return expr, nil
-}
-
-// newTestGenerator собирает генератор отчётов с тестовыми зависимостями.
-func newTestGenerator(t *testing.T, approve bool) *generator.Generator {
+func newTestGenerator(
+	t *testing.T,
+	source collector.SourceFetcher,
+	workers uint8,
+) *generator.Generator {
 	t.Helper()
 
-	g := generator.New(
-		fakeCollector{data: models.Dataset{"q1": {{"col": "val"}}}},
-		nil,
-		fakeEvaluator{approve: approve},
-		1,
-		slog.New(slog.DiscardHandler),
-		generator.Graph{},
+	if source == nil {
+		source = graphSource(
+			func(context.Context, collector.SourceRequest) (*table.Table, error) {
+				return &sourceTable, nil
+			},
+		)
+	}
+
+	log := slog.New(slog.DiscardHandler)
+	runner, err := pipeline.New(
+		pipeline.Config{
+			Workdir: t.TempDir(),
+			DuckDB:  duck.Config{Threads: 1},
+			Log:     log,
+		},
+		map[string]collector.SourceFetcher{"src.http": source},
 	)
+	require.NoError(t, err)
 
-	ctx, cancel := context.WithCancel(context.Background())
-	t.Cleanup(cancel)
-
-	g.Start(ctx)
+	g := generator.New(workers, log, generator.Graph{Runner: runner})
+	g.Start(t.Context())
 
 	return g
+}
+
+func reportFixture(
+	evaluation string,
+	format layout.Format,
+	rcpts ...models.Recipient,
+) models.Report {
+	return models.Report{
+		Name: "r1",
+		DSL: fmt.Appendf(nil, `{
+            "schema_version":2,"name":"r1","title":"Test","evaluation":%q,"nodes":[
+                {"id":"q1","component":"src.http","properties":{"card_uuid":"https://example.test/","params":{"span":"=period_to - period_from"}}},
+                {"id":"export","component":"snk.report","inputs":["q1"],"properties":{
+                    "file_name":"out","formats":[%q],"layout":{
+                        "page":{"orientation":"portrait"},
+                        "rows":[{"blocks":[{"id":"listing","type":"table","w":12,"table":"q1"}]}]
+                    }
+                }}
+            ]
+        }`, evaluation, format),
+		Recipients: rcpts,
+	}
 }
 
 // TestOrchestrator_Generate_ReturnsFirstExport проверяет, что при
@@ -88,17 +97,12 @@ func newTestGenerator(t *testing.T, approve bool) *generator.Generator {
 // первый экспортированный файл.
 func TestOrchestrator_Generate_ReturnsFirstExport(t *testing.T) {
 	o := &Orchestrator{
-		gen: newTestGenerator(t, true),
-		log: slog.New(slog.DiscardHandler),
+		gen:  newTestGenerator(t, nil, 1),
+		runs: new(fakeRecorder),
+		log:  slog.New(slog.DiscardHandler),
 	}
 
-	report := models.Report{
-		Name:       "r1",
-		Evaluation: "true",
-		Exports: []models.Export{
-			{Format: models.ReportFormatCsv, FileName: new("out")},
-		},
-	}
+	report := goodReport()
 
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
@@ -118,14 +122,15 @@ func TestOrchestrator_Generate_ReturnsFirstExport(t *testing.T) {
 // [models.ErrNotFound] (отчёт не подлежит отправке).
 func TestOrchestrator_Generate_NegativeEvaluationIsNotFound(t *testing.T) {
 	o := &Orchestrator{
-		gen: newTestGenerator(t, false),
-		log: slog.New(slog.DiscardHandler),
+		gen:  newTestGenerator(t, nil, 1),
+		runs: new(fakeRecorder),
+		log:  slog.New(slog.DiscardHandler),
 	}
 
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
 
-	_, err := o.Generate(ctx, models.Report{Name: "r1", Evaluation: "false"})
+	_, err := o.Generate(ctx, reportFixture("false", layout.FormatCSV))
 	if !errors.Is(err, models.ErrNotFound) {
 		t.Fatalf("Generate() error = %v, want models.ErrNotFound", err)
 	}
@@ -155,7 +160,7 @@ func TestOrchestrator_Generate_RecordsCancelledGraph(t *testing.T) {
 	require.NoError(t, err)
 
 	log := slog.New(slog.DiscardHandler)
-	gen := generator.New(nil, nil, nil, 1, log, generator.Graph{Runner: runner})
+	gen := generator.New(1, log, generator.Graph{Runner: runner})
 	gen.Start(t.Context())
 
 	journal := new(fakeRecorder)
@@ -215,7 +220,7 @@ func (f fakeLoader) LoadByEvent(
 	return &r, nil
 }
 
-// blockingCollector.Collect блокируется до закрытия release, отслеживая
+// blockingCollector.FetchSource блокируется до закрытия release, отслеживая
 // число одновременных вызовов (и пиковое значение), чтобы тест мог проверить
 // границы конкурентности без гонки по времени.
 type blockingCollector struct {
@@ -227,11 +232,10 @@ type blockingCollector struct {
 	peak *int32
 }
 
-// Collect возвращает тестовые данные сборщика или заданную ошибку.
-func (b blockingCollector) Collect(
-	_ context.Context,
-	_ ...models.Card,
-) (models.Dataset, error) {
+func (b blockingCollector) FetchSource(
+	ctx context.Context,
+	_ collector.SourceRequest,
+) (*table.Table, error) {
 	n := atomic.AddInt32(b.inFlight, 1)
 
 	for {
@@ -241,11 +245,14 @@ func (b blockingCollector) Collect(
 		}
 	}
 
-	<-b.release
+	select {
+	case <-b.release:
+	case <-ctx.Done():
+	}
 
 	atomic.AddInt32(b.inFlight, -1)
 
-	return models.Dataset{"q1": {{"col": "val"}}}, nil
+	return &sourceTable, ctx.Err()
 }
 
 // TestOrchestrator_ProcessGenReportEvent_BoundsInFlightGenerations защищает
@@ -267,20 +274,10 @@ func TestOrchestrator_ProcessGenReportEvent_BoundsInFlightGenerations(
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
 
-	g := generator.New(
-		clct,
-		nil,
-		fakeEvaluator{approve: false},
-		maxInFlightGenerations*2,
-		slog.New(slog.DiscardHandler),
-		generator.Graph{},
-	)
-	g.Start(ctx)
-
 	o := &Orchestrator{
-		gen: g,
+		gen: newTestGenerator(t, clct, maxInFlightGenerations*2),
 		rL: fakeLoader{
-			report: models.Report{Name: "r1", Evaluation: "false"},
+			report: reportFixture("false", layout.FormatCSV),
 		},
 		runs:   &fakeRecorder{},
 		genSem: make(chan struct{}, maxInFlightGenerations),
@@ -470,41 +467,28 @@ func smbRcpt(path string) models.Recipient {
 
 // goodReport создаёт тестовый отчёт с корректными данными.
 func goodReport(rcpts ...models.Recipient) models.Report {
-	return models.Report{
-		Name:       "r1",
-		Evaluation: "true",
-		Exports: []models.Export{
-			{Format: models.ReportFormatCsv, FileName: new("out")},
-		},
-		Recipients: rcpts,
-	}
+	return reportFixture("true", layout.FormatCSV, rcpts...)
 }
 
 // newRunOrch собирает оркестратор с тестовыми зависимостями и журналом запусков.
 func newRunOrch(
 	t *testing.T,
-	coll fakeCollector,
-	approve bool,
+	sourceErr error,
 ) (*Orchestrator, *fakeRecorder) {
 	t.Helper()
 
-	ctx, cancel := context.WithCancel(context.Background())
-	t.Cleanup(cancel)
+	var source collector.SourceFetcher
 
-	g := generator.New(
-		coll,
-		nil,
-		fakeEvaluator{approve: approve},
-		1,
-		slog.New(slog.DiscardHandler),
-		generator.Graph{},
-	)
-	g.Start(ctx)
+	if sourceErr != nil {
+		source = graphSource(
+			func(context.Context, collector.SourceRequest) (*table.Table, error) { return nil, sourceErr },
+		)
+	}
 
 	rec := &fakeRecorder{}
 
 	return &Orchestrator{
-		gen:         g,
+		gen:         newTestGenerator(t, source, 1),
 		snd:         delivery.NewDispatcher(&fakeTg{}, fakeSmb{}, nil, nil),
 		sentMsgRepo: fakeSaver{},
 		runs:        rec,
@@ -516,18 +500,12 @@ func newRunOrch(
 // TestOrchestrator_GenerateAndDeliver_RecordsRun проверяет статус записи
 // журнала для каждого исхода запуска.
 func TestOrchestrator_GenerateAndDeliver_RecordsRun(t *testing.T) {
-	data := models.Dataset{"q1": {{"col": "val"}}}
-	badExport := goodReport(smbRcpt("ok"))
-
-	badExport.Exports = []models.Export{{Format: "nope"}}
+	badExport := reportFixture("true", layout.FormatPDF, smbRcpt("ok"))
 
 	tests := []struct {
 		// name называет тестовый сценарий.
-		name string
-		// coll задаёт тестовый сборщик данных.
-		coll fakeCollector
-		// approve задаёт тестовый результат оценки отчёта.
-		approve bool
+		name      string
+		sourceErr error
 		// report содержит отчёт, возвращаемый тестовой загрузкой.
 		report models.Report
 		// wantStatus содержит ожидаемый статус запуска.
@@ -539,8 +517,7 @@ func TestOrchestrator_GenerateAndDeliver_RecordsRun(t *testing.T) {
 	}{
 		{
 			"success",
-			fakeCollector{data: data},
-			true,
+			nil,
 			goodReport(smbRcpt("ok")),
 			models.RunStatusSuccess,
 			"",
@@ -548,44 +525,39 @@ func TestOrchestrator_GenerateAndDeliver_RecordsRun(t *testing.T) {
 		},
 		{
 			"skipped",
-			fakeCollector{data: data},
-			false,
-			goodReport(smbRcpt("ok")),
+			nil,
+			reportFixture("false", layout.FormatCSV, smbRcpt("ok")),
 			models.RunStatusSkipped,
 			"evaluate",
 			"",
 		},
 		{
 			"generate error",
-			fakeCollector{err: errors.New("db down")},
-			true,
+			errors.New("db down"),
 			goodReport(smbRcpt("ok")),
 			models.RunStatusFailed,
 			"",
-			"db down",
+			"source_failed",
 		},
 		{
 			"all exports failed",
-			fakeCollector{data: data},
-			true,
+			nil,
 			badExport,
 			models.RunStatusFailed,
 			"",
-			"all exports failed",
+			"render_failed",
 		},
 		{
 			"no recipients",
-			fakeCollector{data: data},
-			true,
+			nil,
 			goodReport(),
-			models.RunStatusFailed,
+			models.RunStatusSuccess,
 			"",
-			"empty targets list",
+			"",
 		},
 		{
 			"all sends failed",
-			fakeCollector{data: data},
-			true,
+			nil,
 			goodReport(smbRcpt("bad")),
 			models.RunStatusFailed,
 			"",
@@ -593,8 +565,7 @@ func TestOrchestrator_GenerateAndDeliver_RecordsRun(t *testing.T) {
 		},
 		{
 			"partial",
-			fakeCollector{data: data},
-			true,
+			nil,
 			goodReport(smbRcpt("ok"), smbRcpt("bad")),
 			models.RunStatusPartial,
 			"",
@@ -604,7 +575,7 @@ func TestOrchestrator_GenerateAndDeliver_RecordsRun(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			o, rec := newRunOrch(t, tt.coll, tt.approve)
+			o, rec := newRunOrch(t, tt.sourceErr)
 
 			chatID := int64(7)
 			o.generateAndDeliver(
@@ -654,8 +625,7 @@ func TestOrchestrator_GenerateAndDeliver_RecordsRun(t *testing.T) {
 // TestOrchestrator_GenerateAndDeliver_Dedup проверяет пропуск дубля только для cron
 // с report.Dedup и запись DataHash.
 func TestOrchestrator_GenerateAndDeliver_Dedup(t *testing.T) {
-	data := models.Dataset{"q1": {{"col": "val"}}}
-	same := data.Hash()
+	same := pipeline.HashFinal(map[string]*table.Table{"q1": &sourceTable})
 
 	tests := []struct {
 		// name называет тестовый сценарий.
@@ -709,7 +679,7 @@ func TestOrchestrator_GenerateAndDeliver_Dedup(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			o, rec := newRunOrch(t, fakeCollector{data: data}, true)
+			o, rec := newRunOrch(t, nil)
 
 			rec.prevHash, rec.prevOK = tt.prevHash, tt.prevOK
 
@@ -788,11 +758,7 @@ func TestOrchestrator_Run_PassesKindAndChat(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			o, rec := newRunOrch(
-				t,
-				fakeCollector{data: models.Dataset{"q1": {{"col": "val"}}}},
-				true,
-			)
+			o, rec := newRunOrch(t, nil)
 
 			o.EventC = make(chan models.Event)
 			o.SpecialEventC = make(chan models.SpecialEventForLK)
@@ -821,14 +787,12 @@ func TestOrchestrator_Run_PassesKindAndChat(t *testing.T) {
 // TestOrchestrator_GenerateAndDeliver_TestKind проверяет пробный запуск админа:
 // доставка при ложном evaluate, служебные строки и их отсутствие для lk.
 func TestOrchestrator_GenerateAndDeliver_TestKind(t *testing.T) {
-	data := models.Dataset{"q1": {{"col": "val"}}}
 	chatID := int64(7)
 
 	tests := []struct {
 		// name называет тестовый сценарий.
-		name string
-		// coll задаёт тестовый сборщик данных.
-		coll fakeCollector
+		name      string
+		sourceErr error
 		// kind задаёт вид тестового запуска.
 		kind models.RunKind
 		// wantStatus содержит ожидаемый статус запуска.
@@ -842,19 +806,19 @@ func TestOrchestrator_GenerateAndDeliver_TestKind(t *testing.T) {
 	}{
 		{
 			"test evaluate false",
-			fakeCollector{data: data},
+			nil,
 			models.RunKindTest,
-			models.RunStatusSuccess, "evaluate_false", "evaluate = false", "",
+			models.RunStatusSuccess, "", "Условие отчёта пропущено", "",
 		},
 		{
 			"test collector error",
-			fakeCollector{err: errors.New("bad <b>")},
+			errors.New("bad <b>"),
 			models.RunKindTest,
-			models.RunStatusFailed, "", "❌", "&lt;b&gt;",
+			models.RunStatusFailed, "", "❌", "source_failed",
 		},
 		{
 			"lk evaluate false",
-			fakeCollector{data: data},
+			nil,
 			models.RunKindLK,
 			models.RunStatusSkipped, "evaluate", "", "",
 		},
@@ -862,12 +826,12 @@ func TestOrchestrator_GenerateAndDeliver_TestKind(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			o, rec := newRunOrch(t, tt.coll, false)
+			o, rec := newRunOrch(t, tt.sourceErr)
 			tg := &fakeTg{}
 
 			o.snd = delivery.NewDispatcher(tg, fakeSmb{}, nil, nil)
 
-			report := goodReport(smbRcpt("ok"))
+			report := reportFixture("false", layout.FormatCSV, smbRcpt("ok"))
 
 			report.IgnoreEvaluate = tt.kind == models.RunKindTest
 
@@ -912,8 +876,7 @@ func TestOrchestrator_TestKind_RedactsSecretInError(t *testing.T) {
 	chatID := int64(7)
 	o, _ := newRunOrch(
 		t,
-		fakeCollector{err: errors.New("GET /botorch-secret-777/x: boom")},
-		true,
+		errors.New("GET /botorch-secret-777/x: boom"),
 	)
 	tg := &fakeTg{}
 
@@ -927,29 +890,9 @@ func TestOrchestrator_TestKind_RedactsSecretInError(t *testing.T) {
 
 	texts := tg.got()
 	if len(texts) != 1 || strings.Contains(texts[0], "orch-secret-777") ||
-		!strings.Contains(texts[0], "***") {
+		!strings.Contains(texts[0], "source_failed") {
 		t.Fatalf("notes = %q, want masked secret", texts)
 	}
-}
-
-// spanEvaluator фиксирует временной интервал, переданный при вычислении выражения.
-type spanEvaluator struct {
-	// embedded содержит встроенную тестовую реализацию интерфейса.
-	fakeEvaluator
-
-	// span хранит временной интервал оценки.
-	span chan time.Duration
-}
-
-// EvalStr возвращает тестовое значение выражения или фиксирует период оценки.
-func (s spanEvaluator) EvalStr(
-	_ context.Context,
-	expr string,
-	from, to time.Time,
-) (string, error) {
-	s.span <- to.Sub(from)
-
-	return expr, nil
 }
 
 // Период события берётся только для lk; cron/manual идут с периодом по умолчанию (today).
@@ -978,23 +921,20 @@ func TestOrchestrator_ProcessGenReportEvent_Period(t *testing.T) {
 			ctx, cancel := context.WithCancel(context.Background())
 			t.Cleanup(cancel)
 
-			span := make(chan time.Duration, 10)
-			g := generator.New(
-				fakeCollector{data: models.Dataset{"q1": {{"col": "val"}}}},
-				nil,
-				spanEvaluator{span: span},
-				1,
-				slog.New(slog.DiscardHandler),
-				generator.Graph{},
-			)
-			g.Start(ctx)
+			span := make(chan string, 1)
+			g := newTestGenerator(
+				t,
+				graphSource(
+					func(_ context.Context, req collector.SourceRequest) (*table.Table, error) {
+						span <- req.Params["span"]
 
-			report := models.Report{
-				Name: "r1",
-				Queries: []models.Card{
-					{Title: "q1", RawParams: []byte(`{"a":"period_from"}`)},
-				},
-			}
+						return &sourceTable, nil
+					},
+				),
+				1,
+			)
+			report := goodReport()
+
 			o := &Orchestrator{
 				gen:    g,
 				rL:     fakeLoader{report: report},
@@ -1006,14 +946,17 @@ func TestOrchestrator_ProcessGenReportEvent_Period(t *testing.T) {
 			o.processGenReportEvent(ctx, "ev", false, nil, c.kind, c.period)
 
 			select {
-			case got := <-span:
+			case value := <-span:
+				got, err := time.ParseDuration(value)
+				require.NoError(t, err)
+
 				// Сутки в локали могут быть 23/25 ч при смене времени.
 				if got.Round(24*time.Hour) != c.want {
 					t.Errorf("range length = %v, want about %v", got, c.want)
 				}
 
 			case <-time.After(2 * time.Second):
-				t.Fatal("EvalStr not called")
+				t.Fatal("источник не получил параметры периода")
 			}
 		})
 	}

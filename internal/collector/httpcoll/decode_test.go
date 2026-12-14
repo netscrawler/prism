@@ -68,20 +68,20 @@ func TestDecode(t *testing.T) {
 			name: "json root and flatten", ctype: "application/json",
 			root: "data.items",
 			body: `{"data":{"items":[{"id":1,"user":{"name":"a"}}]}}`,
-			want: []map[string]any{{"id": float64(1), "user.name": "a"}},
+			want: []map[string]any{{"id": int64(1), "user.name": "a"}},
 		},
 		{
 			name:  "json scalars",
 			ctype: "application/json; charset=utf-8",
 			body:  `[1,2]`,
 			want: []map[string]any{
-				{"value": float64(1)},
-				{"value": float64(2)},
+				{"value": int64(1)},
+				{"value": int64(2)},
 			},
 		},
 		{
 			name: "json object", ctype: "application/json", body: `{"a":1}`,
-			want: []map[string]any{{"a": float64(1)}},
+			want: []map[string]any{{"a": int64(1)}},
 		},
 		{
 			name: "json missing root", ctype: "application/json",
@@ -94,12 +94,12 @@ func TestDecode(t *testing.T) {
 		{
 			name: "format overrides content type", format: "json",
 			ctype: "text/plain", body: `[1]`,
-			want: []map[string]any{{"value": float64(1)}},
+			want: []map[string]any{{"value": int64(1)}},
 		},
 		{
 			name: "ndjson", ctype: "application/x-ndjson",
 			body: "{\"a\":1}\n\n{\"a\":2}\n",
-			want: []map[string]any{{"a": float64(1)}, {"a": float64(2)}},
+			want: []map[string]any{{"a": int64(1)}, {"a": int64(2)}},
 		},
 		{
 			name: "ndjson bad line", ctype: "application/x-ndjson",
@@ -118,7 +118,7 @@ func TestDecode(t *testing.T) {
 		{
 			name: "yaml list", ctype: "application/x-yaml", root: "items",
 			body: "items:\n  - id: 1\n    tags: {env: prod}\n",
-			want: []map[string]any{{"id": 1, "tags.env": "prod"}},
+			want: []map[string]any{{"id": int64(1), "tags.env": "prod"}},
 		},
 		{
 			name: "yaml non-string keys", ctype: "text/yaml",
@@ -189,14 +189,12 @@ func TestDecode(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			got, err := decode(
-				tt.format,
-				tt.ctype,
-				tt.root,
-				tt.delim,
-				tt.sheet,
-				[]byte(tt.body),
-			)
+			got, err := decodeTable(options{
+				Format:    tt.format,
+				Root:      tt.root,
+				Delimiter: tt.delim,
+				Sheet:     tt.sheet,
+			}, tt.ctype, []byte(tt.body))
 			if tt.wantErr != "" {
 				require.ErrorContains(t, err, tt.wantErr)
 
@@ -204,7 +202,19 @@ func TestDecode(t *testing.T) {
 			}
 
 			require.NoError(t, err)
-			assert.Equal(t, tt.want, got)
+
+			var rows []map[string]any
+
+			for _, row := range got.Rows {
+				values := make(map[string]any, len(got.Columns))
+				for i, column := range got.Columns {
+					values[column.Name] = row[i]
+				}
+
+				rows = append(rows, values)
+			}
+
+			assert.Equal(t, tt.want, rows)
 		})
 	}
 }
@@ -213,11 +223,8 @@ func TestDecode(t *testing.T) {
 func TestXMLDepth(t *testing.T) {
 	t.Parallel()
 
-	_, err := decode(
-		"xml",
-		"",
-		"",
-		"",
+	_, err := decodeTable(
+		options{Format: formatXML},
 		"",
 		[]byte(strings.Repeat("<a>", 100000)),
 	)
@@ -231,7 +238,7 @@ func TestXMLDepth(t *testing.T) {
 		maxXMLDepth,
 	)
 
-	_, err = decode("xml", "", "", "", "", []byte(ok))
+	_, err = decodeTable(options{Format: formatXML}, "", []byte(ok))
 	require.NoError(t, err)
 }
 
@@ -239,7 +246,7 @@ func TestXMLDepth(t *testing.T) {
 func TestXLSXSizeLimit(t *testing.T) {
 	body := []byte(testXLSX(t))
 
-	_, err := decode("xlsx", "", "", "", "", body)
+	_, err := decodeTable(options{Format: formatXLSX}, "", body)
 	require.NoError(t, err)
 
 	old := maxBody
@@ -247,7 +254,7 @@ func TestXLSXSizeLimit(t *testing.T) {
 	maxBody = 100
 	t.Cleanup(func() { maxBody = old })
 
-	_, err = decode("xlsx", "", "", "", "", body)
+	_, err = decodeTable(options{Format: formatXLSX}, "", body)
 	require.Error(t, err)
 }
 

@@ -238,7 +238,7 @@ func createExampleScript(args []string) error {
 		wr = os.Stdout
 	}
 
-	if _, err := wr.Write([]byte(lua.ExampleLuaPlugin)); err != nil {
+	if _, err := wr.Write([]byte(lua.ExampleReportScript)); err != nil {
 		return fmt.Errorf("write script: %w", err)
 	}
 

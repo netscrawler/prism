@@ -56,19 +56,6 @@ var (
 		Help: "Unix-время последнего успешного запуска отчёта.",
 	}, []string{lReport})
 
-	// CollectorDuration измеряет длительность сбора данных карточки.
-	CollectorDuration = promauto.NewHistogramVec(prometheus.HistogramOpts{
-		Name:    "sbot_collector_duration_seconds",
-		Help:    "Длительность сбора данных карточки по типу источника, отчёту и карточке.",
-		Buckets: runBuckets,
-	}, []string{lType, lReport, "card"})
-
-	// CollectorErrors измеряет число ошибок сбора данных по источнику и причине.
-	CollectorErrors = promauto.NewCounterVec(prometheus.CounterOpts{
-		Name: "sbot_collector_errors_total",
-		Help: "Число ошибок сбора данных по типу источника, отчёту, карточке и причине.",
-	}, []string{lType, lReport, "card", lReason})
-
 	// DeliveryRetries измеряет число повторов доставки по операции.
 	DeliveryRetries = promauto.NewCounterVec(prometheus.CounterOpts{
 		Name: "sbot_delivery_retries_total",

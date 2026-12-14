@@ -27,7 +27,6 @@ import (
 	"support_bot/internal/pkg/secret"
 	"support_bot/internal/postgres"
 	"support_bot/internal/processor/duck"
-	"support_bot/internal/processor/lua"
 	"support_bot/internal/runlog"
 	tgbot "support_bot/internal/tg_bot"
 
@@ -45,20 +44,18 @@ type Config struct {
 	AppMetrica appmetrica.Config `env:"APP_METRICA" yaml:"appmetrica"`
 	// Jira содержит настройки источника Jira.
 	Jira jira.Config `env:"JIRA" yaml:"jira"`
-	// Lua задаёт настройки выполнения Lua-скриптов.
-	Lua lua.Config `comment:"Настройки Lua-процессора." env:"LUA" yaml:"lua"`
 	// Database задаёт подключение к основной БД приложения.
 	Database postgres.Config `comment:"Настройки подключения к Postgres" yaml:"database"`
 	// Databases сопоставляет имена источников с настройками PostgreSQL.
-	Databases map[string]pgcollector.Config `comment:"Прямые подключения к Postgres для коллектора типа pg.\nКлюч — имя базы, которое указывается в card_uuid запроса." yaml:"databases"`
+	Databases map[string]pgcollector.Config `comment:"Подключения PostgreSQL для src.postgres.\nКлюч — имя подключения в поле connection узла." yaml:"databases"`
 	// Grafana сопоставляет имена источников с настройками Grafana.
-	Grafana map[string]prometheus.GrafanaConfig `comment:"Подключения к Grafana: для запросов к Prometheus через proxy datasource и для коллектора grafana_alerts.\nКлюч — имя для поля grafana в секции prometheus и для card_uuid запроса grafana_alerts." yaml:"grafana"`
+	Grafana map[string]prometheus.GrafanaConfig `comment:"Подключения к Grafana: для запросов к Prometheus через proxy datasource и для src.grafana_alerts.\nКлюч указывается в поле grafana секции prometheus или в поле connection узла." yaml:"grafana"`
 	// Prometheus сопоставляет имена источников с настройками Prometheus.
-	Prometheus map[string]prometheus.Config `comment:"Источники Prometheus для коллектора типа prom.\nКлюч — имя источника, которое указывается в card_uuid запроса." yaml:"prometheus"`
+	Prometheus map[string]prometheus.Config `comment:"Подключения Prometheus для src.prometheus.\nКлюч — имя подключения в поле connection узла." yaml:"prometheus"`
 	// Zabbix сопоставляет имена источников с настройками Zabbix.
-	Zabbix map[string]zabbix.Config `comment:"Источники Zabbix для коллектора типа zabbix.\nКлюч — имя источника, которое указывается в card_uuid запроса." yaml:"zabbix"`
+	Zabbix map[string]zabbix.Config `comment:"Подключения Zabbix для src.zabbix.\nКлюч — имя подключения в поле connection узла." yaml:"zabbix"`
 	// HTTPSources сопоставляет имена источников с настройками HTTP-коллектора.
-	HTTPSources map[string]httpcoll.Config `comment:"Источники HTTP для коллектора типа http.\nКлюч — имя источника, которое указывается в card_uuid запроса (либо card_uuid — полный URL)." yaml:"http_sources"`
+	HTTPSources map[string]httpcoll.Config `comment:"Подключения HTTP для src.http.\nКлюч — имя подключения в поле connection узла." yaml:"http_sources"`
 	// TgBot задаёт настройки Telegram-бота.
 	TgBot tgbot.Config `comment:"Настройки Telegram-бота.\nИспользуется для приема команд и отправки уведомлений." yaml:"telegram"`
 	// Timeout задаёт таймауты работы приложения.

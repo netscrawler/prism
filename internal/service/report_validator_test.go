@@ -2,8 +2,6 @@ package service
 
 import (
 	"context"
-	"encoding/json"
-	"strings"
 	"testing"
 
 	"support_bot/internal/models"
@@ -126,81 +124,6 @@ func TestValidateRecipient(t *testing.T) {
 // TestValidateExport проверяет валидацию описания экспорта отчета для
 // разных форматов (csv, html, text): на вход подаются корректные и неполные
 // конфигурации, ожидается наличие/отсутствие ошибки валидации.
-func TestValidateExport(t *testing.T) {
-	v := NewReportValidation()
-	ctx := context.Background()
-
-	cases := []struct {
-		// name задаёт название тестового сценария.
-		name string
-		// export задаёт формат и настройки проверяемого экспорта.
-		export models.Export
-		// wantErr задаёт ожидаемую ошибку.
-		wantErr bool
-	}{
-		{
-			"csv: имя файла указано — ошибки нет",
-			models.Export{Format: models.ReportFormatCsv, FileName: new("f")},
-			false,
-		},
-		{
-			"csv: имя файла не указано — ошибка",
-			models.Export{Format: models.ReportFormatCsv},
-			true,
-		},
-		{
-			"html: шаблон указан — ошибки нет",
-			models.Export{
-				Format:   models.ReportFormatHTML,
-				FileName: new("f"),
-				Template: &models.Template{TemplateText: "<p>x</p>"},
-			},
-			false,
-		},
-		{
-			"html: шаблон не указан — ошибка",
-			models.Export{Format: models.ReportFormatHTML, FileName: new("f")},
-			true,
-		},
-		{
-			"html: текст шаблона пустой — ошибка",
-			models.Export{
-				Format:   models.ReportFormatHTML,
-				FileName: new("f"),
-				Template: &models.Template{},
-			},
-			true,
-		},
-		{
-			"text: имя файла не обязательно — ошибки нет",
-			models.Export{
-				Format:   models.ReportFormatText,
-				Template: &models.Template{TemplateText: "x"},
-			},
-			false,
-		},
-		{
-			"неподдерживаемый формат — ошибка",
-			models.Export{Format: "carrier_pigeon"},
-			true,
-		},
-	}
-
-	for _, c := range cases {
-		t.Run(c.name, func(t *testing.T) {
-			report := baseReport()
-
-			report.Exports = []models.Export{c.export}
-
-			err := v.Validate(ctx, report)
-			if (err != nil) != c.wantErr {
-				t.Errorf("Validate() error = %v, wantErr %v", err, c.wantErr)
-			}
-		})
-	}
-}
-
-// TestValidateDefaultPeriod проверяет допустимые значения периода отчёта.
 func TestValidateDefaultPeriod(t *testing.T) {
 	v := NewReportValidation()
 
@@ -227,47 +150,3 @@ func TestValidateDefaultPeriod(t *testing.T) {
 }
 
 // TestValidateHTTPCard проверяет URL и настройки HTTP-карточки.
-func TestValidateHTTPCard(t *testing.T) {
-	v := NewReportValidation()
-
-	for _, c := range []struct {
-		// name задаёт название тестового сценария.
-		name string
-		// uuid задаёт идентификатор тестовой карточки.
-		uuid string
-		// options задаёт настройки тестовой карточки.
-		options string
-		wantErr string // подстрока ошибки; пусто — ошибки нет
-	}{
-		{"имя источника", "billing", "", ""},
-		{"url", "https://api.example.com/v1", `{"format":"csv"}`, ""},
-		{"пустой card_uuid", "", "", "card_uuid is empty"},
-		{"ftp", "ftp://x", "", "ftp://x"},
-		{"url без host", "https://", "", "https://"},
-		{"неизвестная опция", "billing", `{"fromat":"csv"}`, "fromat"},
-		{"format вне списка", "billing", `{"format":"html"}`, "html"},
-		{"xlsx с листом", "billing", `{"format":"xlsx","sheet":"Data"}`, ""},
-		{"auth вне списка", "billing", `{"auth":"digest"}`, "digest"},
-		{"header без auth_header", "billing", `{"auth":"header"}`, ""},
-		{"header с auth_header", "billing", `{"auth":"header","auth_header":"X-Key"}`, ""},
-		{"options не объект", "billing", `[1]`, "invalid options"},
-	} {
-		r := baseReport()
-
-		r.Queries = []models.Card{{
-			Title:    "q",
-			Type:     models.CollectTypeHTTP,
-			CardUUID: c.uuid,
-			Options:  json.RawMessage(c.options),
-		}}
-
-		err := v.Validate(context.Background(), r)
-
-		switch {
-		case c.wantErr == "" && err != nil:
-			t.Errorf("%s: unexpected error: %v", c.name, err)
-		case c.wantErr != "" && (err == nil || !strings.Contains(err.Error(), c.wantErr)):
-			t.Errorf("%s: err = %v, want substring %q", c.name, err, c.wantErr)
-		}
-	}
-}

@@ -7,7 +7,6 @@ import (
 	"maps"
 	"slices"
 
-	"support_bot/internal/collector"
 	"support_bot/internal/collector/appmetrica"
 	"support_bot/internal/collector/grafana"
 	"support_bot/internal/collector/httpcoll"
@@ -19,18 +18,11 @@ import (
 	"support_bot/internal/config"
 	"support_bot/internal/connection"
 	"support_bot/internal/db/sqlcgen"
-	"support_bot/internal/models"
 	"support_bot/internal/pkg/secret"
 	pgdb "support_bot/internal/postgres"
 	"support_bot/internal/store"
 
 	"go.uber.org/fx"
-)
-
-// Пределы ниже ограничивают одновременную работу источников данных.
-const (
-	// collectorsParallel ограничивает число параллельных операций сбора данных.
-	collectorsParallel uint8 = collector.SourceParallelism
 )
 
 // collectorsModule регистрирует зависимости этого компонента в контейнере приложения.
@@ -48,7 +40,6 @@ var collectorsModule = fx.Module(
 		newSecretStore,
 		newHTTPCollector,
 		newConnectionProvider,
-		newCollector,
 	),
 )
 
@@ -174,34 +165,6 @@ func newSecretStore(rdb *pgdb.DB, c *secret.Cipher) *store.SecretStore {
 }
 
 // newHTTPCollector создаёт HTTP-коллектор с доступом к разрешённым секретам.
-func newHTTPCollector(
-	sources *connection.Source,
-	secrets *store.SecretStore,
-	log *slog.Logger,
-) *httpcoll.Collector {
-	return httpcoll.NewWithProvider(sources, secrets, log)
-}
-
-// newCollector объединяет источники данных в коллектор отчётов.
-func newCollector(
-	mb *metabase.Metabase,
-	appM *appmetrica.Collector,
-	jiraColl *jira.Collector,
-	pg *postgres.Collector,
-	prom *prometheus.Collector,
-	alerts *grafana.Collector,
-	zbx *zabbix.Collector,
-	httpColl *httpcoll.Collector,
-	log *slog.Logger,
-) *collector.Collector {
-	return collector.NewCollector(collectorsParallel, collector.Fetchers{
-		models.CollectTypeMetabase:      collector.IgnoreQuery(mb),
-		models.CollectTypeAppMetrica:    collector.IgnoreQuery(appM),
-		models.CollectTypeJIRA:          collector.IgnoreQuery(jiraColl),
-		models.CollectTypePostgres:      pg,
-		models.CollectTypePrometheus:    prom,
-		models.CollectTypeGrafanaAlerts: alerts,
-		models.CollectTypeZabbix:        zbx,
-		models.CollectTypeHTTP:          httpColl,
-	}, log)
+func newHTTPCollector(secrets *store.SecretStore) *httpcoll.Collector {
+	return httpcoll.New(secrets)
 }

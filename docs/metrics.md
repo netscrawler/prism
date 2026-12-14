@@ -26,14 +26,7 @@ Prometheus-сервер поднимается на `metrics.addr` (по умо�
 | `sbot_node_duration_seconds` | histogram | `component` | Длительность начатых узлов, включая прерванные во время исполнения |
 | `sbot_node_errors_total` | counter | `component`, `code` | Число узлов со статусом `failed` |
 
-## Сбор данных
-
-Пишутся в `collector.collect`: замер вокруг `Fetch` одной карточки. Имя отчёта берётся из `ctx` (ставит `generator.generate`); `card` — заголовок карточки.
-
-| Метрика | Тип | Метки | Что значит |
-|---|---|---|---|
-| `sbot_collector_duration_seconds` | histogram | `type`, `report`, `card` | Длительность сбора карточки (успешного и нет) |
-| `sbot_collector_errors_total` | counter | `type`, `report`, `card`, `reason` | Ошибки сбора, включая неизвестный тип источника |
+У источников метка `component` начинается с `src.`. Метрики исполнения Lua используют `component="xf.lua"`.
 
 ## Доставка
 
@@ -108,12 +101,12 @@ Middleware `Metrics` в `api/http/middlewares`. `route` — шаблон мар�
 
 ## Lua
 
-Пишутся в `pipeline.LuaRunner.Run`. `script` — `script_name` шага или `inline` для встроенного скрипта. Ошибка загрузки скрипта (не найден) тоже считается.
+Метрики узла `xf.lua` используют метку `script` с именем библиотечного скрипта или значением `inline` для встроенного скрипта. Метка `reason` содержит код ошибки узла.
 
 | Метрика | Тип | Метки | Что значит |
 |---|---|---|---|
-| `sbot_lua_duration_seconds` | histogram | `script` | Длительность шага (загрузка + выполнение) |
-| `sbot_lua_errors_total` | counter | `script`, `reason` | Ошибки шага |
+| `sbot_lua_duration_seconds` | histogram | `script` | Длительность выполнения узла Lua |
+| `sbot_lua_errors_total` | counter | `script`, `reason` | Ошибки выполнения узла Lua |
 
 ## Служебные
 
@@ -133,11 +126,9 @@ Middleware `Metrics` в `api/http/middlewares`. `route` — шаблон мар�
 | `http_4xx` / `http_5xx` | `*telegoapi.Error` (по `ErrorCode`) или `*httplib.HTTPError` (по `Code`) |
 | `other` | всё остальное |
 
-`http_*` сегодня реально бывает только у ошибок Telegram API и у `httplib.HTTPError`. Коллекторы возвращают нетипизированные ошибки (`fmt.Errorf("HTTP %d…")`), поэтому в `sbot_collector_errors_total` почти всегда `other` или `timeout`; по HTTP-коду источника их не разделить.
-
 ## Особенности
 
-- Серии с `report`/`card` живут до рестарта процесса: удаление или переименование отчёта их не убирает.
+- Серии с `report` живут до рестарта процесса: удаление или переименование отчёта их не убирает.
 - Не учитываются: запросы, не совпавшие с маршрутом (404 мультиплексора), и паники в HTTP-обработчиках.
 - Неизвестные команды и callback'и бота дают `command="other"`. Апдейты, не подошедшие ни под один обработчик, считаются со `status="ok"`.
 - `channel="unknown"` — неподдерживаемый тип получателя.
@@ -161,17 +152,17 @@ sum by (channel) (increase(sbot_delivery_recipient_total[1h]))
 time() - sbot_report_last_success_timestamp_seconds > 26*3600
 ```
 
-p95 длительности сбора по карточке:
+p95 длительности сбора по типу источника:
 
 ```promql
 histogram_quantile(0.95,
-  sum by (le, report, card) (rate(sbot_collector_duration_seconds_bucket[1h])))
+  sum by (le, component) (rate(sbot_node_duration_seconds_bucket{component=~"src[.].+"}[1h])))
 ```
 
-Топ ошибок сбора по отчёту за сутки:
+Десять типов источников с наибольшим числом ошибок за сутки:
 
 ```promql
-topk(10, sum by (report) (increase(sbot_collector_errors_total[24h])))
+topk(10, sum by (component) (increase(sbot_node_errors_total{component=~"src[.].+"}[24h])))
 ```
 
 RPS и p95 публичного API по маршруту:

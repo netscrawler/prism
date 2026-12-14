@@ -4,9 +4,10 @@
 FROM debian:12-slim
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
-    wkhtmltopdf \
+    chromium \
+    chromium-sandbox \
     ca-certificates \
-    fonts-dejavu \
+    fonts-liberation \
     && rm -rf /var/lib/apt/lists/*
 
 RUN groupadd -r bot && useradd -r -g bot -d /sbot bot

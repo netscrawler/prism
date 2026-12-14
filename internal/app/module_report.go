@@ -2,7 +2,6 @@ package app
 
 import (
 	"context"
-	"fmt"
 	"log/slog"
 
 	"support_bot/internal/collector"
@@ -19,7 +18,6 @@ import (
 	"support_bot/internal/delivery"
 	maxadp "support_bot/internal/delivery/max"
 	"support_bot/internal/delivery/telegram"
-	"support_bot/internal/evaluator"
 	eventcreator "support_bot/internal/event_creator"
 	"support_bot/internal/export/browser"
 	"support_bot/internal/generator"
@@ -27,10 +25,6 @@ import (
 	"support_bot/internal/orchestrator"
 	graph "support_bot/internal/pipeline"
 	"support_bot/internal/postgres"
-	"support_bot/internal/processor"
-	"support_bot/internal/processor/lua"
-	luastd "support_bot/internal/processor/lua/stdlib"
-	"support_bot/internal/processor/pipeline"
 	"support_bot/internal/runlog"
 	reportsvc "support_bot/internal/service"
 	"support_bot/internal/sheduler"
@@ -63,12 +57,7 @@ var reportPipelineModule = fx.Module("report_pipeline", fx.Provide(
 		fx.ParamTags(``, ``, ``, `name:"scheduleEvents"`, `name:"eventChan"`),
 	),
 	fx.Annotate(newEventAPI, fx.ParamTags(`name:"eventChan"`, ``)),
-	newEvaluator,
-	newLuaStdCollector,
 	newScriptStore,
-	newLuaManager,
-	newProcessorReg,
-	newProcessor,
 	newSentMsgStore,
 	newRunStore,
 	newRunAlerter,
@@ -179,92 +168,9 @@ func newEventAPI(
 	return eventcreator.NewEventAPI(eventChan, specialEventChan)
 }
 
-// newEvaluator создаёт движок вычисления выражений отчётов.
-func newEvaluator() (*evaluator.Engine, error) {
-	return evaluator.NewEngine()
-}
-
-// newLuaStdCollector собирает доступные Lua-скриптам источники данных.
-func newLuaStdCollector(
-	ctx context.Context,
-	sources *connection.Source,
-	mb *metabase.Metabase,
-	appM *appmetrica.Collector,
-	jiraColl *jira.Collector,
-	pg *pgcoll.Collector,
-	prom *prometheus.Collector,
-	alerts *grafana.Collector,
-	zbx *zabbix.Collector,
-	httpColl *httpcoll.Collector,
-) (*luastd.CollectPlugin, error) {
-	candidates := []struct {
-		kind      connection.Kind
-		name      string
-		collector luastd.QueryCollector
-	}{
-		{connection.Postgres, "pg", pg},
-		{connection.Prometheus, "prom", prom},
-		{connection.Grafana, "grafana_alerts", alerts},
-		{connection.Zabbix, "zabbix", zbx},
-	}
-	queries := make(map[string]luastd.QueryCollector, len(candidates))
-
-	for _, candidate := range candidates {
-		hasKind, err := sources.HasKind(ctx, candidate.kind)
-		if err != nil {
-			return nil, fmt.Errorf(
-				"check %s connections for Lua: %w",
-				candidate.kind,
-				err,
-			)
-		}
-
-		if hasKind {
-			queries[candidate.name] = candidate.collector
-		}
-	}
-
-	return luastd.NewCollector(map[string]luastd.DirectCollector{
-		"jira":       jiraColl,
-		"mb":         mb,
-		"appmetrica": appM,
-	}, queries).WithHTTP(httpColl), nil // URL-источники не требуют конфига, поэтому http всегда
-}
-
 // newScriptStore создаёт хранилище Lua-скриптов из основного пула PostgreSQL.
 func newScriptStore(rdb *postgres.DB) *reportstore.ScriptStore {
 	return reportstore.NewScriptStore(rdb.GetConn())
-}
-
-// newLuaManager создаёт менеджер исполнения Lua с настройками приложения.
-func newLuaManager(
-	cfg *config.Config,
-	luaStdColl *luastd.CollectPlugin,
-	scripts *reportstore.ScriptStore,
-) *lua.Manager {
-	return lua.NewManager(
-		&cfg.Lua,
-		scripts,
-		luastd.NewSTD(luaStdColl, luastd.DatabasePlugin{}, luastd.RateLimit{}),
-	)
-}
-
-// newProcessorReg регистрирует обработчики Lua и SQL для пайплайна отчётов.
-func newProcessorReg(luaManager *lua.Manager) *processor.RunnerRegistry {
-	reg := processor.NewReg()
-	luaRunner := pipeline.NewLuaRunner(luaManager)
-	reg.Register("lua", luaRunner)
-	reg.Register("sql", &pipeline.SQLRunner{})
-
-	return reg
-}
-
-// newProcessor создаёт исполнитель пайплайна из реестра обработчиков.
-func newProcessor(
-	runnerReg *processor.RunnerRegistry,
-	log *slog.Logger,
-) *processor.Processor {
-	return processor.NewProcessor(runnerReg, log)
 }
 
 // newSentMsgStore создаёт хранилище отправленных сообщений.
@@ -381,16 +287,13 @@ func newGraphRunner(
 // newGenerator создаёт генератор файлов и текста отчётов.
 func newGenerator(
 	appCtx context.Context,
-	clct *collector.Collector,
-	proc *processor.Processor,
-	eval *evaluator.Engine,
 	log *slog.Logger,
 	lc fx.Lifecycle,
 	runner *graph.Runner,
 	sources *connection.Source,
 	scripts *reportstore.ScriptStore,
 ) *generator.Generator {
-	gen := generator.New(clct, proc, eval, 4, log, generator.Graph{
+	gen := generator.New(4, log, generator.Graph{
 		Runner: runner, Connections: sources, Scripts: scripts,
 	})
 

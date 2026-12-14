@@ -1,7 +1,6 @@
 package delivery
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -56,7 +55,7 @@ func TestDispatcherSendDelivered(t *testing.T) {
 		Email: &models.EmailTemplate{Dest: []string{"a@b.c"}},
 	}
 	text := []models.Data{
-		{Data: bytes.NewBufferString("hi"), Type: models.SendTextKind},
+		models.NewArtifactData(layout.FormatText, "hi.txt", []byte("hi")),
 	}
 
 	tests := []struct {
@@ -142,15 +141,12 @@ func TestDispatcherSendMaxPartial(t *testing.T) {
 		NeedDeleteAfterEndOfDay: true,
 	}
 
-	file, err := models.NewFileData(bytes.NewBufferString("x"), "a.txt")
-	if err != nil {
-		t.Fatal(err)
-	}
+	file := models.NewArtifactData(layout.FormatCSV, "a.csv", []byte("x"))
 
 	m := models.NewMessage("r", []models.Data{file}, nil, rcpt)
 	d := NewDispatcher(nil, nil, nil, fakeMaxSender{
 		msg: &models.SentMessage{MessageID: 7},
-		err: errors.New("upload a.txt"),
+		err: errors.New("upload a.csv"),
 	})
 
 	sent, delivered, err := d.Send(context.Background(), m)
@@ -286,7 +282,6 @@ func TestDispatcherV2Artifacts(t *testing.T) {
 			"report_2.csv",
 			[]byte("third"),
 		),
-		models.NewTextData(bytes.NewBufferString("legacy text"), "text"),
 	)
 
 	for i := range 12 {
@@ -332,7 +327,7 @@ func TestDispatcherV2Artifacts(t *testing.T) {
 
 	require.NoError(t, err)
 	require.Equal(t, 4, delivered)
-	require.Equal(t, []string{"<b>Сводка</b>", "legacy text"}, telegram.texts)
+	require.Equal(t, []string{"<b>Сводка</b>"}, telegram.texts)
 	require.Equal(t, telegram.texts, maxChat.texts)
 	require.Len(t, telegram.documents, 3)
 	require.Equal(t, telegram.documents, maxChat.documents)
