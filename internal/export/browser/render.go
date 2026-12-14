@@ -2,6 +2,7 @@ package browser
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 
@@ -39,6 +40,10 @@ type pagination struct {
 	Error *PaginationError `json:"error"`
 }
 
+const (
+	reportDeviceScale = 2
+)
+
 // Render разбивает отчёт на страницы один раз и печатает запрошенные форматы.
 func (p *Pool) Render(
 	ctx context.Context,
@@ -62,8 +67,15 @@ func (p *Pool) RenderWithCharts(
 		return result, nil
 	}
 
-	err := p.RunHTML(ctx, html,
-		emulation.SetDeviceMetricsOverride(1123, 1123, 2, false),
+	err := p.RunHTML(
+		ctx,
+		html,
+		emulation.SetDeviceMetricsOverride(
+			1123,
+			1123,
+			reportDeviceScale,
+			false,
+		),
 		chromedp.ActionFunc(func(ctx context.Context) error {
 			var pageErr error
 
@@ -113,12 +125,17 @@ func (r *Result) renderPages(ctx context.Context, pdf, png bool) error {
 		return err
 	}
 
-	if pdf {
-		r.PDF, r.PDFError = printPDF(ctx)
-	}
+	shots, captureErr := capturePages(ctx, geometry.Clips)
 
 	if png {
-		r.PNG, r.PNGError = capturePages(ctx, geometry.Clips)
+		r.PNG, r.PNGError = shots, captureErr
+	}
+
+	if pdf {
+		r.PDFError = captureErr
+		if captureErr == nil {
+			r.PDF, r.PDFError = printPDF(ctx, shots)
+		}
 	}
 
 	return nil
@@ -144,8 +161,46 @@ func awaitPromise(params *runtime.EvaluateParams) *runtime.EvaluateParams {
 	return params.WithAwaitPromise(true)
 }
 
-func printPDF(ctx context.Context) ([]byte, error) {
-	pdf, _, err := page.PrintToPDF().
+func printPDF(ctx context.Context, shots [][]byte) (pdf []byte, err error) {
+	encoded, err := json.Marshal(shots)
+	if err != nil {
+		return nil, fmt.Errorf("encode Chromium page shots: %w", err)
+	}
+
+	const removeSnapshots = `document.querySelectorAll('.page-snapshot').forEach(image => image.remove())`
+
+	defer func() {
+		if cleanupErr := chromedp.Evaluate(removeSnapshots, nil).
+			Do(ctx); cleanupErr != nil {
+			err = errors.Join(
+				err,
+				fmt.Errorf("remove Chromium PDF snapshots: %w", cleanupErr),
+			)
+		}
+	}()
+
+	// Видимый слой PDF повторяет снимок страницы, а исходный HTML сохраняет текст и ссылки.
+	script := fmt.Sprintf(`(async () => {
+		const pages = document.querySelectorAll('article.page');
+		const scale = %d;
+		for (const [index, snapshot] of %s.entries()) {
+			const image = new Image();
+			image.className = 'page-snapshot';
+			image.alt = '';
+			image.setAttribute('aria-hidden', 'true');
+			image.src = 'data:image/png;base64,' + snapshot;
+			await image.decode();
+			image.style.width = image.naturalWidth / scale + 'px';
+			image.style.height = image.naturalHeight / scale + 'px';
+			pages[index].append(image);
+		}
+	})()`, reportDeviceScale, encoded)
+	if prepareErr := chromedp.Evaluate(script, nil, awaitPromise).
+		Do(ctx); prepareErr != nil {
+		return nil, fmt.Errorf("prepare Chromium PDF snapshots: %w", prepareErr)
+	}
+
+	pdf, _, err = page.PrintToPDF().
 		WithPrintBackground(true).
 		WithPreferCSSPageSize(true).
 		WithMarginTop(0).

@@ -18,6 +18,18 @@
         .page > .report-header, .page > .report-footer, .page-tab-title { flex: none; }
         .page-tab-title { margin: 0 0 14px; color: #4c5773; font-size: 16px; }
         .page-body { flex: 1; min-height: 0; display: flow-root; }
+        .page-snapshot { display: none; }
+        @media print {
+            .page { position: relative; }
+            .page-snapshot {
+                display: block;
+                position: absolute;
+                top: 0;
+                left: 0;
+                pointer-events: none;
+                z-index: 1;
+            }
+        }
     `;
     document.head.append(style);
 

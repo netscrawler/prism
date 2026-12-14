@@ -1,0 +1,39 @@
+{
+  "summary": {
+    "columns": [
+      {"name": "revenue", "type": "number"},
+      {"name": "previous", "type": "number"},
+      {"name": "progress", "type": "number"}
+    ],
+    "rows": [[360, 300, 75]]
+  },
+  "regions": {
+    "columns": [
+      {"name": "district", "type": "string"},
+      {"name": "region", "type": "string"},
+      {"name": "revenue", "type": "number"},
+      {"name": "plan", "type": "number"},
+      {"name": "orders", "type": "number"}
+    ],
+    "rows": [
+      ["Округ А", "Север", 91, 135, 23],
+      ["Округ А", "Восток", 49, 80, 14],
+      ["Округ Б", "Юг", 108, 120, 41],
+      ["Округ Б", "Запад", 112, 145, 32]
+    ]
+  },
+  "orders": {
+    "columns": [
+      {"name": "order", "type": "string"},
+      {"name": "region", "type": "string"},
+      {"name": "revenue", "type": "number"},
+      {"name": "delta", "type": "number"}
+    ],
+    "rows": [
+      ["Чай", "Север", 91, -12],
+      ["Кофе", "Восток", 49, 9],
+      ["Какао", "Юг", 108, 24],
+      ["Соки", "Запад", 112, -5]
+    ]
+  }
+}

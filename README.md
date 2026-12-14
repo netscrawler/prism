@@ -303,7 +303,8 @@ make test    # Запуск тестов
 make clean   # Очистка
 ```
 
-Для браузерных тестов экспорта нужны Chromium или Chromium Headless Shell и шрифт Liberation Sans.
+Для браузерных тестов экспорта нужны Chromium или Chromium Headless Shell, шрифт Liberation Sans и утилиты Poppler `pdftoppm` и `pdftotext`. Сравнение форматов проверено на Fedora 44 с Chromium Headless Shell 153.0.8010.36, Liberation Sans 2.1.5 и Poppler 26.01.0.
+
 Запускайте тесты от обычного пользователя с включённой песочницей Chromium. Команда найдёт браузер в `PATH`.
 
 ```bash
@@ -314,6 +315,12 @@ task test:chromium
 
 ```bash
 EXPORT_CHROMIUM_PATH=/usr/lib64/chromium-browser/headless_shell task test:chromium
+```
+
+Чтобы сохранить изображения различий при сбое проверки единого вида, запустите тесты с флагом `-artifacts`. Путь к изображению появится в выводе теста.
+
+```bash
+go test -tags chromium ./internal/export -run 'TestKitchen' -artifacts -outputdir "$(mktemp -d)"
 ```
 
 ## Примечания

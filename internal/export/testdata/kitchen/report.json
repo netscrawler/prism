@@ -1,0 +1,173 @@
+{
+  "title": "Продажи по регионам",
+  "file_name": "kitchen",
+  "formats": ["html", "pdf", "png", "xlsx"],
+  "layout": {
+    "page": {
+      "orientation": "portrait",
+      "header": "${report.title}",
+      "footer": "Заказов в детализации: ${size(tables.orders)}"
+    },
+    "tabs": [
+      {
+        "id": "summary",
+        "title": "Сводка",
+        "rows": [
+          {"blocks": [{"id": "heading", "type": "heading", "w": 12, "text": "${report.title}"}]},
+          {
+            "blocks": [
+              {
+                "id": "summary-metric", "type": "metric", "w": 4,
+                "table": "summary", "label": "Выручка", "field": "revenue",
+                "format": "money", "decimals": 0, "compare": "previous", "good": "up"
+              },
+              {
+                "id": "description", "type": "text", "w": 8,
+                "text": "**Сводка** по регионам и детализация заказов."
+              }
+            ]
+          },
+          {"blocks": [{"id": "divider", "type": "divider", "w": 12}]},
+          {
+            "blocks": [
+              {
+                "id": "line", "type": "chart", "w": 5, "table": "regions",
+                "kind": "line", "title": "Динамика", "height": "s", "legend": "bottom",
+                "x": "region", "series": [{"field": "revenue", "title": "Выручка", "color": "teal"}]
+              },
+              {
+                "id": "area", "type": "chart", "w": 7, "table": "regions",
+                "kind": "area", "title": "Выручка и план", "height": "s", "legend": "bottom",
+                "x": "region", "stacked": true,
+                "series": [{"field": "revenue", "title": "Выручка", "color": "teal"}, {"field": "plan", "title": "План", "color": "blue"}]
+              }
+            ]
+          },
+          {
+            "blocks": [
+              {
+                "id": "bar", "type": "chart", "w": 5, "table": "regions",
+                "kind": "bar", "title": "Продажи", "height": "s",
+                "x": "region", "horizontal": true,
+                "series": [{"field": "revenue", "title": "Выручка", "color": "teal"}]
+              },
+              {
+                "id": "combo", "type": "chart", "w": 7, "table": "regions",
+                "kind": "combo", "title": "Выручка и количество заказов", "height": "s", "legend": "bottom",
+                "x": "region",
+                "series": [
+                  {"field": "revenue", "title": "Выручка", "as": "bar", "axis": "left", "color": "teal"},
+                  {"field": "orders", "title": "Заказы", "as": "line", "axis": "right", "color": "blue"}
+                ]
+              }
+            ]
+          },
+          {
+            "blocks": [
+              {
+                "id": "scatter", "type": "chart", "w": 6, "table": "regions",
+                "kind": "scatter", "title": "План и факт", "height": "s",
+                "x": "plan", "y": "revenue"
+              },
+              {
+                "id": "bubble", "type": "chart", "w": 6, "table": "regions",
+                "kind": "bubble", "title": "Объём продаж", "height": "s",
+                "x": "plan", "y": "revenue", "size": "orders"
+              }
+            ]
+          },
+          {
+            "blocks": [
+              {
+                "id": "pie", "type": "chart", "w": 6, "table": "regions",
+                "kind": "pie", "title": "Доля регионов", "height": "s",
+                "label": "region", "value": "revenue"
+              },
+              {
+                "id": "doughnut", "type": "chart", "w": 6, "table": "regions",
+                "kind": "doughnut", "title": "Доля заказов", "height": "s",
+                "label": "region", "value": "orders"
+              }
+            ]
+          },
+          {
+            "blocks": [
+              {
+                "id": "radar", "type": "chart", "w": 12, "table": "regions",
+                "kind": "radar", "title": "Профиль регионов", "height": "s", "legend": "right",
+                "label": "region", "series": [
+                  {"field": "revenue", "title": "Выручка", "color": "teal"},
+                  {"field": "plan", "title": "План", "color": "blue"}
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "id": "details",
+        "title": "Детали",
+        "rows": [
+          {
+            "blocks": [
+              {
+                "id": "funnel", "type": "chart", "w": 5, "table": "regions",
+                "kind": "funnel", "title": "Заказы по регионам", "height": "s",
+                "label": "region", "value": "orders"
+              },
+              {
+                "id": "treemap", "type": "chart", "w": 7, "table": "regions",
+                "kind": "treemap", "title": "Дерево выручки", "height": "s",
+                "label": "region", "value": "revenue", "parent": "district"
+              }
+            ]
+          },
+          {
+            "blocks": [
+              {
+                "id": "heatmap", "type": "chart", "w": 6, "table": "regions",
+                "kind": "heatmap", "title": "Выручка по округам", "height": "s",
+                "x": "district", "y": "region", "value": "revenue"
+              },
+              {
+                "id": "gauge", "type": "chart", "w": 6, "table": "summary",
+                "kind": "gauge", "title": "Выполнение плана", "height": "s",
+                "value": "progress", "min": 0, "max": 100,
+                "thresholds": [{"to": 60, "color": "amber"}, {"to": 100, "color": "teal"}]
+              }
+            ]
+          },
+          {
+            "blocks": [
+              {
+                "id": "sankey", "type": "chart", "w": 12, "table": "regions",
+                "kind": "sankey", "title": "Заказы из округов", "height": "s",
+                "source": "district", "target": "region", "value": "orders"
+              }
+            ]
+          },
+          {
+            "blocks": [
+              {
+                "id": "details-table", "type": "table", "w": 12, "table": "orders",
+                "title": "Реестр заказов",
+                "columns": [
+                  {"field": "order", "title": "Заказ", "width": 4},
+                  {"field": "region", "title": "Регион", "width": 3},
+                  {"field": "revenue", "title": "Выручка", "width": 3, "format": "money", "decimals": 0, "align": "right"},
+                  {"field": "delta", "title": "Изменение", "width": 2, "format": "integer", "align": "right", "bar": {"color": "teal"}}
+                ],
+                "group_by": "region",
+                "totals": {"revenue": "sum", "delta": "sum"},
+                "conditional": [
+                  {"scale": {"field": "revenue", "stops": ["red_light", "green_light"]}},
+                  {"when": "value < 0.0", "target": "cell", "columns": ["delta"], "style": "bad", "bold": true}
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  }
+}
