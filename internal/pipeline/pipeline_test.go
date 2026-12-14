@@ -13,6 +13,7 @@ import (
 	"support_bot/internal/collector"
 	"support_bot/internal/connection"
 	"support_bot/internal/dsl"
+	"support_bot/internal/export/layout"
 	"support_bot/internal/export/table"
 	"support_bot/internal/pipeline"
 	"support_bot/internal/processor/duck"
@@ -59,7 +60,14 @@ func sqlNode(id, output, query string, inputs ...string) dsl.Node {
 }
 
 func sink(inputs ...string) dsl.Node {
-	return dsl.Node{ID: "sink", Component: "snk.report", Inputs: inputs}
+	return dsl.Node{
+		ID:        "sink",
+		Component: "snk.report",
+		Inputs:    inputs,
+		Properties: []byte(
+			`{"title":"Отчёт","formats":["text"],"layout":{"page":{"orientation":"portrait"},"rows":[{"blocks":[{"id":"title","type":"heading","w":12,"text":"Отчёт"}]}]}}`,
+		),
+	}
 }
 
 func runner(
@@ -77,7 +85,194 @@ func runner(
 	return r
 }
 
-func TestRunSQLBranchesAndDeferredNodes(t *testing.T) {
+func TestRunEvaluatesFinalTables(t *testing.T) {
+	t.Parallel()
+
+	r := runner(t, pipeline.Config{}, nil)
+	otherSink := sink("shared", "upper")
+
+	otherSink.ID = "other_sink"
+
+	nodes := []dsl.Node{
+		sink("shared"),
+		sqlNode(
+			"shared",
+			"orders",
+			"SELECT value + 1 AS value FROM original",
+			"original",
+		),
+		sqlNode("original", "", "SELECT 4 AS value"),
+		sqlNode("upper", "Orders", "SELECT 2 AS value"),
+		otherSink,
+	}
+	snapshot := pipeline.Snapshot{
+		DSL: dsl.Report{
+			Evaluation: `size(report) != 2 || report.orders[0].value != params.expected || report.Orders[0].value != 2`,
+			Nodes:      nodes,
+		},
+		Params: map[string]any{"expected": int64(5)},
+	}
+
+	result, err := r.Run(t.Context(), snapshot)
+	require.NoError(t, err)
+	require.True(t, result.Skipped)
+	require.Empty(t, result.Artifacts)
+	require.Equal(t, pipeline.Skipped, result.Nodes["sink"].Status)
+	require.Equal(t, pipeline.Skipped, result.Nodes["other_sink"].Status)
+	require.Len(t, result.FinalTables, 2)
+	require.Same(
+		t,
+		result.Nodes["shared"].Tables["orders"],
+		result.FinalTables["orders"],
+	)
+
+	snapshot.IgnoreEvaluate = true
+	snapshot.DSL.Evaluation = `this cannot compile`
+
+	result, err = r.Run(t.Context(), snapshot)
+	require.NoError(t, err)
+	require.False(t, result.Skipped)
+	require.Equal(t, pipeline.Succeeded, result.Nodes["sink"].Status)
+	require.Len(t, result.Artifacts, 2)
+}
+
+func TestRunRejectsFinalTableNameConflictBeforeEvaluation(t *testing.T) {
+	t.Parallel()
+
+	otherSink := sink("other_producer")
+
+	otherSink.ID = "other_sink"
+
+	r := runner(t, pipeline.Config{}, nil)
+
+	result, err := r.Run(t.Context(), pipeline.Snapshot{DSL: dsl.Report{
+		Evaluation: `this cannot compile`,
+		Nodes: []dsl.Node{
+			sink("producer"),
+			sqlNode("producer", "orders", "SELECT 1 AS value"),
+			sqlNode("other_producer", "orders", "SELECT 1 AS value"),
+			otherSink,
+		},
+	}})
+
+	var failure *pipeline.NodeError
+
+	require.ErrorAs(t, err, &failure)
+	require.Equal(t, "table_name_conflict", failure.Code)
+	require.Equal(t, "other_sink", failure.NodeID)
+	require.Contains(t, failure.Message, `"producer"`)
+	require.Contains(t, failure.Message, `"other_producer"`)
+	require.Equal(t, pipeline.Failed, result.Nodes["other_sink"].Status)
+}
+
+func TestRunOutputErrorsKeepOtherFormatsAndSinks(t *testing.T) {
+	t.Parallel()
+
+	r := runner(t, pipeline.Config{}, nil)
+	mixed := sink("orders")
+
+	mixed.Properties = []byte(
+		`{"title":"Заказы","formats":["pdf","csv"],"layout":{
+		"page":{"orientation":"portrait"},"rows":[
+			{"blocks":[{"id":"metric","type":"metric","w":12,"table":"orders","field":"value"}]},
+			{"blocks":[{"id":"orders","type":"table","w":12,"table":"orders"}]}
+		]}}`,
+	)
+
+	other := sink("orders")
+
+	other.ID = "message"
+	other.Properties = []byte(
+		`{"title":"Сводка","file_name":"сообщение","formats":["text"],"layout":{
+		"page":{"orientation":"portrait"},"rows":[
+			{"blocks":[{"id":"title","type":"heading","w":12,"text":"${report.title} ${params.label}: ${period_from} — ${period_to}, ${run.time}"}]}
+		]}}`,
+	)
+
+	snapshot := pipeline.Snapshot{
+		DSL: dsl.Report{Name: "Заказы", Nodes: []dsl.Node{
+			sqlNode(
+				"orders",
+				"",
+				"SELECT value FROM range(1,3) AS rows(value) ORDER BY value",
+			),
+			mixed,
+			other,
+		}},
+		Params: map[string]any{"label": "за день"},
+		Period: pipeline.Period{
+			From: time.Date(2026, 12, 14, 0, 0, 0, 0, time.UTC),
+			To:   time.Date(2026, 12, 15, 0, 0, 0, 0, time.UTC),
+		},
+		RunTime:  time.Date(2026, 12, 15, 1, 0, 0, 0, time.UTC),
+		Location: time.FixedZone("test", 2*60*60),
+	}
+
+	result, err := r.Run(t.Context(), snapshot)
+	require.NoError(t, err)
+	require.True(t, result.Partial())
+	require.Equal(t, pipeline.Failed, result.Nodes["sink"].Status)
+	require.Equal(t, pipeline.Succeeded, result.Nodes["message"].Status)
+	require.Len(t, result.OutputErrors, 1)
+
+	failure := result.OutputErrors[0]
+	require.Equal(t, "sink", failure.NodeID)
+	require.Equal(t, layout.FormatPDF, failure.Format)
+	require.Equal(t, "render_failed", failure.Code)
+	require.Equal(t, "/nodes/1/properties/layout/rows/0/blocks/0", failure.Path)
+	require.Len(t, result.Artifacts, 2)
+	require.Equal(t, "sink", result.Artifacts[0].NodeID)
+	require.Equal(t, layout.FormatCSV, result.Artifacts[0].Format)
+	require.Equal(t, "Заказы_orders.csv", result.Artifacts[0].Name)
+	require.Equal(t, "\uFEFFvalue\n1\n2\n", string(result.Artifacts[0].Bytes))
+	require.Equal(t, "message", result.Artifacts[1].NodeID)
+	require.Equal(t, "сообщение.txt", result.Artifacts[1].Name)
+	require.Equal(
+		t,
+		"Сводка за день: 14.12.2026 02:00 — 15.12.2026 02:00, 15.12.2026 03:00",
+		string(result.Artifacts[1].Bytes),
+	)
+
+	snapshot.DSL.Nodes[1].Properties = []byte(
+		`{"title":"Заказы","formats":["pdf"],"layout":{
+		"page":{"orientation":"portrait"},"rows":[
+			{"blocks":[{"id":"metric","type":"metric","w":12,"table":"orders","field":"value"}]}
+		]}}`,
+	)
+	snapshot.DSL.Nodes = snapshot.DSL.Nodes[:2]
+	result, err = r.Run(t.Context(), snapshot)
+	require.ErrorAs(t, err, &failure)
+	require.Equal(t, "render_failed", failure.Code)
+	require.False(t, result.Partial())
+	require.Empty(t, result.Artifacts)
+}
+
+func TestRunFailsWhenSinkProducesNoArtifacts(t *testing.T) {
+	t.Parallel()
+
+	r := runner(t, pipeline.Config{}, nil)
+	csvSink := sink("orders")
+
+	csvSink.Properties = []byte(
+		`{"title":"Отчёт","formats":["csv"],"layout":{"page":{"orientation":"portrait"},"rows":[{"blocks":[{"id":"title","type":"heading","w":12,"text":"Отчёт"}]}]}}`,
+	)
+
+	result, err := r.Run(
+		t.Context(),
+		pipeline.Snapshot{DSL: dsl.Report{Nodes: []dsl.Node{
+			sqlNode("orders", "", "SELECT 1 AS value"), csvSink,
+		}}},
+	)
+
+	var failure *pipeline.NodeError
+
+	require.ErrorAs(t, err, &failure)
+	require.Equal(t, "render_failed", failure.Code)
+	require.Equal(t, "/nodes/1/properties/formats", failure.Path)
+	require.Equal(t, pipeline.Failed, result.Nodes["sink"].Status)
+}
+
+func TestRunSQLBranchesAndOutputNodes(t *testing.T) {
 	t.Parallel()
 
 	workdir := t.TempDir()
@@ -111,6 +306,10 @@ func TestRunSQLBranchesAndDeferredNodes(t *testing.T) {
 	right.Properties = []byte(
 		`{"card_uuid":"https://example.test/","query":"right"}`,
 	)
+
+	sinkReady := sink("chain", "sql_right")
+
+	sinkReady.ID = "sink_ready"
 
 	result, err := r.Run(
 		t.Context(),
@@ -155,11 +354,7 @@ func TestRunSQLBranchesAndDeferredNodes(t *testing.T) {
 			},
 			sqlNode("after_lua", "", "SELECT * FROM lua", "lua"),
 			sink("chain", "sql_right", "after_lua"),
-			{
-				ID:        "sink_ready",
-				Component: "snk.report",
-				Inputs:    []string{"chain", "sql_right"},
-			},
+			sinkReady,
 		}}},
 	)
 	require.NoError(t, err)
@@ -169,8 +364,8 @@ func TestRunSQLBranchesAndDeferredNodes(t *testing.T) {
 	require.Contains(t, result.Nodes["check"].Inputs, "check_source")
 	require.Equal(t, pipeline.Succeeded, result.Nodes["lua"].Status)
 	require.Equal(t, pipeline.Succeeded, result.Nodes["after_lua"].Status)
-	require.Equal(t, pipeline.Deferred, result.Nodes["sink"].Status)
-	require.Equal(t, pipeline.Deferred, result.Nodes["sink_ready"].Status)
+	require.Equal(t, pipeline.Succeeded, result.Nodes["sink"].Status)
+	require.Equal(t, pipeline.Succeeded, result.Nodes["sink_ready"].Status)
 	require.Equal(
 		t,
 		[][]any{{6.0, "DECIMAL(18,2)"}},

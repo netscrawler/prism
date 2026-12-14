@@ -13,6 +13,7 @@ import (
 	"support_bot/internal/exporter"
 	"support_bot/internal/metrics"
 	"support_bot/internal/models"
+	"support_bot/internal/pipeline"
 	"support_bot/internal/processor"
 )
 
@@ -56,16 +57,27 @@ type job struct {
 	result chan<- jobResult
 }
 
+// Result содержит данные, файлы и решение об отправке готового отчёта.
+type Result struct {
+	Dataset  models.Dataset
+	Files    []models.Data
+	Approved bool
+	Pipeline *pipeline.Result
+}
+
+// DataHash возвращает хеш для дедупликации с учётом версии отчёта.
+func (r Result) DataHash() string {
+	if r.Pipeline != nil {
+		return pipeline.HashFinal(r.Pipeline.FinalTables)
+	}
+
+	return r.Dataset.Hash()
+}
+
 // jobResult хранит результат генерации для ожидающего вызова.
 type jobResult struct {
-	// dataset содержит собранные и обработанные данные.
-	dataset models.Dataset
-	// data содержит экспортированные файлы и текстовые данные.
-	data []models.Data
-	// approve указывает, разрешена ли отправка по условию отчёта.
-	approve bool
-	// err задаёт ошибку, возвращаемую тестовой реализацией.
-	err error
+	result Result
+	err    error
 }
 
 // Generator распределяет генерацию отчётов между ограниченным числом воркеров.
@@ -81,6 +93,8 @@ type Generator struct {
 
 	// proc выполняет пайплайн обработки данных.
 	proc *processor.Processor
+	// graph исполняет отчёты DSL v2.
+	graph Graph
 
 	// numWorkers ограничивает число параллельных генераций.
 	numWorkers uint8
@@ -96,6 +110,7 @@ func New(
 	eval Evaluator,
 	workers uint8,
 	log *slog.Logger,
+	graph Graph,
 ) *Generator {
 	l := log.With(slog.Any("module", "generator"))
 
@@ -110,6 +125,7 @@ func New(
 		log:        l,
 		numWorkers: workers,
 		proc:       proc,
+		graph:      graph,
 	}
 }
 
@@ -129,24 +145,20 @@ func (g *Generator) Start(ctx context.Context) {
 func (g *Generator) Generate(
 	ctx context.Context,
 	report models.Report,
-) (models.Dataset, []models.Data, bool, error) {
-	if len(report.DSL) > 0 {
-		return nil, nil, false, errors.New("not_implemented_v2")
-	}
-
+) (Result, error) {
 	result := make(chan jobResult, 1)
 
 	select {
 	case g.c <- job{ctx: ctx, report: report, result: result}:
 	case <-ctx.Done():
-		return nil, nil, false, ctx.Err()
+		return Result{}, ctx.Err()
 	}
 
 	select {
 	case r := <-result:
-		return r.dataset, r.data, r.approve, r.err
+		return r.result, r.err
 	case <-ctx.Done():
-		return nil, nil, false, ctx.Err()
+		return Result{}, ctx.Err()
 	}
 }
 
@@ -285,11 +297,11 @@ func (g *Generator) worker(ctx context.Context, jobs <-chan job, id uint8) {
 			}
 
 			rCtx, cancel := context.WithTimeout(j.ctx, generationTimeout)
-			dataset, res, approve, err := g.generate(rCtx, j.report)
+			result, err := g.runReport(rCtx, j.report)
 
 			cancel()
 
-			j.result <- jobResult{dataset: dataset, data: res, approve: approve, err: err}
+			j.result <- jobResult{result: result, err: err}
 		}
 	}
 }

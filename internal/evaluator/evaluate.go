@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"support_bot/internal/export/table"
 	"support_bot/internal/models"
 
 	"github.com/google/cel-go/cel"
@@ -122,6 +123,49 @@ func (e *Engine) Evaluate(
 			"report": data,
 		})
 	}
+}
+
+// EvaluateTables проверяет условие над итоговыми таблицами и параметрами запуска.
+func (e *Engine) EvaluateTables(
+	ctx context.Context,
+	tables map[string]*table.Table,
+	expr string,
+	params map[string]any,
+) (bool, error) {
+	switch expr {
+	case "", "true", AlwaysTrueExpr:
+		return true, nil
+	case "false", AlwaysFalseExpr:
+		return false, nil
+	}
+
+	data := make(models.Dataset, len(tables))
+	for name, source := range tables {
+		rows := make([]map[string]any, len(source.Rows))
+		for i, row := range source.Rows {
+			if err := ctx.Err(); err != nil {
+				return false, err
+			}
+
+			if len(row) != len(source.Columns) {
+				return false, fmt.Errorf(
+					"invalid row width in evaluation table %q",
+					name,
+				)
+			}
+
+			values := make(map[string]any, len(source.Columns))
+			for j, column := range source.Columns {
+				values[column.Name] = table.ToCEL(column.Type, row[j])
+			}
+
+			rows[i] = values
+		}
+
+		data[name] = rows
+	}
+
+	return e.eval(ctx, expr, map[string]any{"report": data, "params": params})
 }
 
 // eval выполняет CEL-программу с переменными и требует логический результат.

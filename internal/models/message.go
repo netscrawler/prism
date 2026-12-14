@@ -1,5 +1,7 @@
 package models
 
+import "support_bot/internal/export/layout"
+
 // Message объединяет содержимое отчёта и адресатов доставки.
 type Message struct {
 	// ReportName — системное имя отчёта.
@@ -32,6 +34,10 @@ func NewMessage(
 
 	// Каждый вид данных доставляется своим способом, поэтому сохраняем отдельные списки.
 	for _, d := range data {
+		if d.Format == layout.FormatHTML {
+			continue
+		}
+
 		switch d.Type {
 		case SendTextKind:
 			txt = append(txt, d)

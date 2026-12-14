@@ -3,6 +3,7 @@ package models
 import (
 	"bytes"
 
+	"support_bot/internal/export/layout"
 	"support_bot/internal/pkg/text"
 )
 
@@ -30,6 +31,29 @@ type Data struct {
 
 	// Type — способ доставки содержимого.
 	Type sendKind
+	// Format — формат артефакта v2. Для данных v1 поле пустое.
+	Format layout.Format
+}
+
+// NewArtifactData превращает готовый артефакт в часть отчёта, сохраняя исходное имя.
+func NewArtifactData(format layout.Format, name string, content []byte) Data {
+	var kind sendKind
+
+	switch format {
+	case layout.FormatText:
+		kind = SendTextKind
+	case layout.FormatPNG:
+		kind = sendImageKind
+	default:
+		kind = sendFileKind
+	}
+
+	return Data{
+		Data:     bytes.NewBuffer(content),
+		FileName: name,
+		Type:     kind,
+		Format:   format,
+	}
 }
 
 // NewTextData создаёт обычную или форматированную текстовую часть отчёта.

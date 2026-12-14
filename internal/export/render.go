@@ -44,7 +44,7 @@ type Output struct {
 
 type printPages func(context.Context, []byte, bool, bool, []string) (browser.Result, error)
 
-// Render разрешает документ один раз и возвращает файлы в порядке запрошенных форматов.
+// Render возвращает файлы в порядке запрошенных форматов.
 func Render(ctx context.Context, in Input) Output {
 	var printPaged printPages
 
@@ -72,7 +72,6 @@ func render(ctx context.Context, in Input, printPaged printPages) Output {
 	)
 
 	if wantMarkup || wantXLSX ||
-		slices.Contains(in.Formats, layout.FormatCSV) ||
 		slices.Contains(in.Formats, layout.FormatText) {
 		doc, resolveErr = document.Resolve(
 			ctx,
@@ -178,7 +177,14 @@ func render(ctx context.Context, in Input, printPaged printPages) Output {
 			)
 
 		case layout.FormatCSV:
-			out.addCSV(ctx, doc, name, resolveErr)
+			csvDoc, csvErr := doc, resolveErr
+			if csvDoc == nil {
+				csvDoc, csvErr = document.ResolveTables(
+					ctx, in.Tables, in.Layout, in.PageContext,
+				)
+			}
+
+			out.addCSV(ctx, csvDoc, name, csvErr)
 
 		case layout.FormatText:
 			var message []byte

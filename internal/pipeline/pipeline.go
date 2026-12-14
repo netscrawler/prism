@@ -15,6 +15,8 @@ import (
 	"support_bot/internal/connection"
 	"support_bot/internal/dsl"
 	"support_bot/internal/evaluator"
+	"support_bot/internal/export/browser"
+	"support_bot/internal/export/layout"
 	"support_bot/internal/export/table"
 	"support_bot/internal/metrics"
 	"support_bot/internal/processor/duck"
@@ -34,6 +36,10 @@ type Snapshot struct {
 	Scripts     map[string]string
 	Period      Period
 	Params      map[string]any
+	// IgnoreEvaluate обходит условие отчёта при пробном запуске.
+	IgnoreEvaluate bool
+	RunTime        time.Time
+	Location       *time.Location
 }
 
 // Config задаёт корневой рабочий каталог и ограничения выполнения.
@@ -41,6 +47,7 @@ type Config struct {
 	Workdir           string
 	DuckDB            duck.Config
 	SourceParallelism int
+	Browser           *browser.Pool
 }
 
 // Status описывает состояние узла в рамках текущего этапа графа.
@@ -52,7 +59,7 @@ const (
 	Succeeded Status = "succeeded"
 	Failed    Status = "failed"
 	Warned    Status = "warned"
-	Deferred  Status = "deferred"
+	Skipped   Status = "skipped"
 )
 
 // NodeResult содержит входы и выходы узла под их именами output.
@@ -63,25 +70,45 @@ type NodeResult struct {
 	Warning string
 }
 
-// Result содержит результаты узлов и доступные входы отложенных проверок и выходов.
+// Result содержит результаты узлов, итоговый набор и артефакты выходов.
 type Result struct {
-	Nodes map[string]*NodeResult
+	Nodes        map[string]*NodeResult
+	FinalTables  map[string]*table.Table
+	Artifacts    []Artifact
+	OutputErrors []*NodeError
+	Skipped      bool
+}
+
+// Partial сообщает, что запуск вернул артефакты и ошибки выходов.
+func (r *Result) Partial() bool {
+	return len(r.Artifacts) > 0 && len(r.OutputErrors) > 0
 }
 
 // NodeError содержит стабильный код, безопасное сообщение и причину для диагностики.
 type NodeError struct {
 	NodeID  string
 	Code    string
+	Format  layout.Format
+	Path    string
 	Message string
 	cause   error
 }
 
 func (e *NodeError) Error() string {
+	message := e.Message
+	if e.Path != "" {
+		message = e.Path + ": " + message
+	}
+
+	if e.Format != "" {
+		message = string(e.Format) + " " + message
+	}
+
 	return fmt.Sprintf(
 		"%s (%q): %s",
 		e.Code,
 		e.NodeID,
-		e.Message,
+		message,
 	)
 }
 func (e *NodeError) GoString() string { return e.Error() }
@@ -185,6 +212,10 @@ func (r *Runner) Run(
 		return nil, ctxErr
 	}
 
+	if snap.RunTime.IsZero() {
+		snap.RunTime = time.Now()
+	}
+
 	nodes, result, err := plan(snap.DSL.Nodes)
 	if err != nil {
 		return nil, err
@@ -237,11 +268,35 @@ func (r *Runner) Run(
 		params:  params,
 		scripts: snap.Scripts,
 	}
-	if err := run.collect(ctx); err != nil {
+	if collectErr := run.collect(ctx); collectErr != nil {
+		return result, collectErr
+	}
+
+	if processErr := run.process(ctx); processErr != nil {
+		return result, processErr
+	}
+
+	result.FinalTables, err = run.prepareSinks()
+	if err != nil {
 		return result, err
 	}
 
-	return result, run.process(ctx)
+	if !snap.IgnoreEvaluate {
+		approved, evalErr := r.engine.EvaluateTables(
+			ctx, result.FinalTables, snap.DSL.Evaluation, run.params,
+		)
+		if evalErr != nil {
+			return result, &NodeError{
+				Code:    "evaluation_failed",
+				Message: "Не удалось вычислить условие отчёта.",
+				cause:   evalErr,
+			}
+		}
+
+		result.Skipped = !approved
+	}
+
+	return result, run.renderSinks(ctx, snap, result)
 }
 
 func plan(nodes []dsl.Node) ([]graphNode, *Result, error) {

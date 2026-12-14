@@ -1,0 +1,181 @@
+package pipeline
+
+import (
+	"cmp"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+
+	"support_bot/internal/component"
+	"support_bot/internal/export"
+	"support_bot/internal/export/document"
+	"support_bot/internal/export/format"
+	"support_bot/internal/export/layout"
+	"support_bot/internal/export/table"
+)
+
+// Artifact содержит файл и ID узла snk.report, который его сформировал.
+type Artifact struct {
+	export.Artifact
+
+	NodeID string `json:"node_id"`
+}
+
+func (r *execution) renderSinks(
+	ctx context.Context,
+	snap Snapshot,
+	result *Result,
+) error {
+	page := document.PageContext{
+		PeriodFrom: r.period.From,
+		PeriodTo:   r.period.To,
+		Params:     r.params,
+		Title:      snap.DSL.Title,
+		RunTime:    snap.RunTime,
+		Location:   format.ReportLocation(snap.Location),
+	}
+
+	for i, node := range r.nodes {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+
+		if node.kind != component.Sink {
+			continue
+		}
+
+		if result.Skipped {
+			node.result.Status = Skipped
+
+			continue
+		}
+
+		page.NodeIndex = i
+		r.renderReport(ctx, node, snap.DSL.Name, page, result)
+	}
+
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+
+	if len(result.Artifacts) == 0 {
+		return result.OutputError()
+	}
+
+	return nil
+}
+
+// OutputError объединяет безопасные ошибки выходов в порядке их исполнения.
+func (r *Result) OutputError() error {
+	failures := make([]error, len(r.OutputErrors))
+	for i, failure := range r.OutputErrors {
+		failures[i] = failure
+	}
+
+	return errors.Join(failures...)
+}
+
+func (r *execution) renderReport(
+	ctx context.Context,
+	node graphNode,
+	reportName string,
+	page document.PageContext,
+	result *Result,
+) {
+	var props layout.Report
+
+	if err := json.Unmarshal(node.node.Properties, &props); err != nil {
+		node.result.Status = Failed
+		result.OutputErrors = append(result.OutputErrors, &NodeError{
+			NodeID:  node.node.ID,
+			Code:    document.RenderFailed,
+			Path:    fmt.Sprintf("/nodes/%d/properties", page.NodeIndex),
+			Message: "Некорректные свойства выхода отчёта.",
+			cause:   err,
+		})
+
+		return
+	}
+
+	tables := make(map[string]table.Table, len(node.result.Inputs))
+	for name, data := range node.result.Inputs {
+		tables[name] = *data
+	}
+
+	page.Title = cmp.Or(props.Title, page.Title)
+
+	output := export.Render(ctx, export.Input{
+		Tables:      tables,
+		Layout:      props.Layout,
+		Formats:     props.Formats,
+		PageContext: page,
+		FileName:    props.FileName,
+		ReportName:  reportName,
+		Browser:     r.runner.config.Browser,
+	})
+
+	for _, artifact := range output.Artifacts {
+		result.Artifacts = append(
+			result.Artifacts,
+			Artifact{NodeID: node.node.ID, Artifact: artifact},
+		)
+	}
+
+	if len(output.Artifacts) == 0 && len(output.Errors) == 0 {
+		node.result.Status = Failed
+		result.OutputErrors = append(result.OutputErrors, &NodeError{
+			NodeID: node.node.ID,
+			Code:   document.RenderFailed,
+			Path: fmt.Sprintf(
+				"/nodes/%d/properties/formats",
+				page.NodeIndex,
+			),
+			Message: "Выход отчёта не сформировал артефактов.",
+		})
+
+		return
+	}
+
+	node.result.Status = Succeeded
+	for i, kind := range props.Formats {
+		if err := output.Errors[kind]; err != nil {
+			node.result.Status = Failed
+
+			path := fmt.Sprintf(
+				"/nodes/%d/properties/formats/%d",
+				page.NodeIndex,
+				i,
+			)
+
+			result.OutputErrors = append(
+				result.OutputErrors,
+				renderError(node.node.ID, kind, path, err),
+			)
+		}
+	}
+}
+
+func renderError(
+	nodeID string,
+	kind layout.Format,
+	path string,
+	err error,
+) *NodeError {
+	failure := &NodeError{
+		NodeID:  nodeID,
+		Code:    document.RenderFailed,
+		Format:  kind,
+		Path:    path,
+		Message: "Не удалось сформировать артефакт.",
+		cause:   err,
+	}
+
+	if block, ok := errors.AsType[document.BlockError](err); ok {
+		failure.Code = block.Code
+		failure.Path = cmp.Or(block.Path, path)
+		failure.Message = block.Message
+	}
+
+	return failure
+}

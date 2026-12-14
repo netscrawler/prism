@@ -4,13 +4,17 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
+	"strings"
 	"testing"
 
 	"support_bot/internal/delivery/smtp"
+	"support_bot/internal/export/layout"
 	"support_bot/internal/metrics"
 	"support_bot/internal/models"
 
 	"github.com/prometheus/client_golang/prometheus/testutil"
+	"github.com/stretchr/testify/require"
 )
 
 // fakeTg имитирует отправку сообщений Telegram в тестах.
@@ -153,6 +157,252 @@ func TestDispatcherSendMaxPartial(t *testing.T) {
 	if err == nil || delivered != 0 || len(sent) != 1 {
 		t.Fatalf("delivered=%d err=%v sent=%d", delivered, err, len(sent))
 	}
+}
+
+type recordedTelegram struct {
+	TgSender
+
+	texts     []string
+	documents []models.Data
+	albums    [][]models.Data
+	albumErrs []error
+}
+
+func (s *recordedTelegram) SendText(
+	_ context.Context,
+	_ models.TgChat,
+	text string,
+) (*models.SentMessage, error) {
+	s.texts = append(s.texts, text)
+
+	return &models.SentMessage{MessageID: 1}, nil
+}
+
+func (s *recordedTelegram) SendDocument(
+	_ context.Context,
+	_ models.TgChat,
+	files []models.Data,
+) ([]models.SentMessage, error) {
+	s.documents = append(s.documents, files...)
+
+	return []models.SentMessage{{MessageID: 2}}, nil
+}
+
+func (s *recordedTelegram) SendMedia(
+	_ context.Context,
+	_ models.TgChat,
+	files []models.Data,
+) ([]models.SentMessage, error) {
+	s.albums = append(s.albums, files)
+	if index := len(s.albums) - 1; index < len(s.albumErrs) {
+		return nil, s.albumErrs[index]
+	}
+
+	return []models.SentMessage{{MessageID: 3}}, nil
+}
+
+type recordedMax struct {
+	MaxSender
+
+	texts     []string
+	documents []models.Data
+	albums    [][]models.Data
+}
+
+func (s *recordedMax) SendText(
+	_ context.Context,
+	_ models.MaxChat,
+	text string,
+) (*models.SentMessage, error) {
+	s.texts = append(s.texts, text)
+
+	return &models.SentMessage{}, nil
+}
+
+func (s *recordedMax) SendDocument(
+	_ context.Context,
+	_ models.MaxChat,
+	files []models.Data,
+) (*models.SentMessage, error) {
+	s.documents = append(s.documents, files...)
+
+	return &models.SentMessage{}, nil
+}
+
+func (s *recordedMax) SendMedia(
+	_ context.Context,
+	_ models.MaxChat,
+	files []models.Data,
+) (*models.SentMessage, error) {
+	s.albums = append(s.albums, files)
+
+	return &models.SentMessage{}, nil
+}
+
+type recordedSMB map[string]string
+
+func (s recordedSMB) Upload(
+	_ context.Context,
+	_ string,
+	file models.Data,
+) error {
+	s[strings.ToLower(file.FileName)] = file.Data.String()
+
+	return nil
+}
+
+type recordedSMTP struct{ mail smtp.Mail }
+
+func (s *recordedSMTP) Send(_ context.Context, mail smtp.Mail) error {
+	s.mail = mail
+
+	return nil
+}
+
+func TestDispatcherV2Artifacts(t *testing.T) {
+	t.Parallel()
+
+	data := make([]models.Data, 0, 18)
+
+	data = append(data,
+		models.NewArtifactData(
+			layout.FormatHTML,
+			"report.html",
+			[]byte("dashboard"),
+		),
+		models.NewArtifactData(
+			layout.FormatText,
+			"summary.txt",
+			[]byte("<b>Сводка</b>"),
+		),
+		models.NewArtifactData(layout.FormatCSV, "report.csv", []byte("first")),
+		models.NewArtifactData(
+			layout.FormatCSV,
+			"REPORT.CSV",
+			[]byte("second"),
+		),
+		models.NewArtifactData(
+			layout.FormatCSV,
+			"report_2.csv",
+			[]byte("third"),
+		),
+		models.NewTextData(bytes.NewBufferString("legacy text"), "text"),
+	)
+
+	for i := range 12 {
+		name := fmt.Sprintf("page-%02d.png", max(i, 1))
+
+		data = append(
+			data,
+			models.NewArtifactData(
+				layout.FormatPNG,
+				name,
+				fmt.Appendf(nil, "page %d", i),
+			),
+		)
+	}
+
+	telegram, maxChat := &recordedTelegram{}, &recordedMax{}
+	smb, email := make(recordedSMB), &recordedSMTP{}
+	message := models.NewMessage(
+		"r",
+		data,
+		map[string]any{"period": "за день"},
+		models.Recipient{
+			Type: models.TelegramRecipient,
+			Chat: &models.Chat{ChatID: 1, ChType: models.ChatTypeTg},
+		},
+		models.Recipient{
+			Type: models.MaxRecipient,
+			Chat: &models.Chat{ChatID: 2, ChType: models.ChatTypeMax},
+		},
+		models.Recipient{
+			Type:       models.SambaRecipient,
+			RemotePath: new("reports"),
+		},
+		models.Recipient{
+			Type: models.EmailRecipient,
+			Email: &models.EmailTemplate{
+				Body: new(`Отчёт {{ index (index . 0) "period" }}`),
+			},
+		},
+	)
+	dispatcher := NewDispatcher(telegram, smb, email, maxChat)
+	_, delivered, err := dispatcher.Send(t.Context(), message)
+
+	require.NoError(t, err)
+	require.Equal(t, 4, delivered)
+	require.Equal(t, []string{"<b>Сводка</b>", "legacy text"}, telegram.texts)
+	require.Equal(t, telegram.texts, maxChat.texts)
+	require.Len(t, telegram.documents, 3)
+	require.Equal(t, telegram.documents, maxChat.documents)
+	require.Len(t, telegram.albums, 2)
+	require.Len(t, telegram.albums[0], 10)
+	require.Len(t, telegram.albums[1], 2)
+	require.Len(t, maxChat.albums, 2)
+	require.Len(t, maxChat.albums[0], 10)
+	require.Len(t, maxChat.albums[1], 2)
+	require.Equal(t, "page-01.png", telegram.albums[0][0].FileName)
+	require.Equal(t, "page-01_2.png", telegram.albums[0][1].FileName)
+	require.Equal(t, "page-01.png", maxChat.albums[0][1].FileName)
+	require.Equal(t, "page-01.png", message.Images[1].FileName)
+	require.Equal(t, "dashboard", data[0].Data.String())
+
+	require.Len(t, smb, 16)
+	require.Equal(t, "first", smb["report.csv"])
+	require.Equal(t, "second", smb["report_3.csv"])
+	require.Equal(t, "third", smb["report_2.csv"])
+	require.Equal(t, "page 0", smb["page-01.png"])
+	require.Equal(t, "page 1", smb["page-01_2.png"])
+	require.Equal(t, "<b>Сводка</b>", smb["summary.txt"])
+	require.NotContains(t, smb, "report.html")
+
+	require.Equal(t, "Отчёт за день", email.mail.Body)
+	require.Len(t, email.mail.Attachments, 16)
+	require.Equal(t, "summary.txt", email.mail.Attachments[15].Name)
+	require.Equal(t, "<b>Сводка</b>", email.mail.Attachments[15].File.String())
+
+	for _, attachment := range email.mail.Attachments {
+		require.NotEqual(t, "report.html", attachment.Name)
+	}
+}
+
+func TestDispatcherKeepsSuccessfulTelegramAlbumAfterErrors(t *testing.T) {
+	t.Parallel()
+
+	first, second := errors.New("first album"), errors.New("second album")
+	telegram := &recordedTelegram{albumErrs: []error{first, second}}
+	data := make([]models.Data, 21)
+
+	for i := range data {
+		data[i] = models.NewArtifactData(
+			layout.FormatPNG,
+			fmt.Sprintf("page-%02d.png", i),
+			[]byte("page"),
+		)
+	}
+
+	message := models.NewMessage("r", data, nil, models.Recipient{
+		Type: models.TelegramRecipient,
+		Chat: &models.Chat{
+			ChatID: 1,
+			ChType: models.ChatTypeTg,
+		},
+		NeedDeleteAfterEndOfDay: true,
+	})
+	sent, delivered, err := NewDispatcher(
+		telegram,
+		nil,
+		nil,
+		nil,
+	).Send(t.Context(), message)
+
+	require.ErrorIs(t, err, first)
+	require.ErrorIs(t, err, second)
+	require.Zero(t, delivered)
+	require.Equal(t, []models.SentMessage{{MessageID: 3}}, sent)
+	require.Len(t, telegram.albums, 3)
+	require.Len(t, telegram.albums[2], 1)
 }
 
 // TestDispatcherSendRecipientMetrics проверяет метки метрики для каждого канала и результата доставки.

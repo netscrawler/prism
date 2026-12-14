@@ -17,6 +17,12 @@ type luaOutput struct {
 	Columns []table.Column `json:"columns"`
 }
 
+type luaProperties struct {
+	Script     string      `json:"script"`
+	ScriptName string      `json:"script_name"`
+	Outputs    []luaOutput `json:"outputs"`
+}
+
 func executeLua(
 	ctx context.Context,
 	r *execution,
@@ -25,11 +31,7 @@ func executeLua(
 ) (_ nodeOutput, err error) {
 	node := r.nodes[i]
 
-	var props struct {
-		Script     string      `json:"script"`
-		ScriptName string      `json:"script_name"`
-		Outputs    []luaOutput `json:"outputs"`
-	}
+	var props luaProperties
 
 	if decodeErr := json.Unmarshal(
 		node.node.Properties,

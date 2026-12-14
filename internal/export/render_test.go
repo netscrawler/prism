@@ -136,6 +136,7 @@ func TestRenderTextAndCSVReportResolveError(t *testing.T) {
 	out := Render(t.Context(), Input{
 		Formats: []layout.Format{layout.FormatCSV, layout.FormatText},
 		Layout: layout.Layout{Rows: []layout.Row{{Blocks: []layout.Block{
+			{Type: layout.BlockTypeHeading, Text: "Заголовок"},
 			{Type: layout.BlockTypeTable, Table: "missing"},
 		}}}},
 	})
@@ -144,7 +145,7 @@ func TestRenderTextAndCSVReportResolveError(t *testing.T) {
 
 	want, ok := errors.AsType[document.BlockError](out.Errors[layout.FormatCSV])
 	require.True(t, ok)
-	require.Equal(t, "/nodes/0/properties/layout/rows/0/blocks/0", want.Path)
+	require.Equal(t, "/nodes/0/properties/layout/rows/0/blocks/1", want.Path)
 	require.Equal(t, want, out.Errors[layout.FormatText])
 }
 

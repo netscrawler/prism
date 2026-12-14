@@ -158,6 +158,22 @@ func (ca *ChatAdaptor) SendMedia(
 		ctx,
 		"telegram.SendMedia",
 		func(ctx context.Context) (err error) {
+			if len(fresh) == 1 {
+				photo, photoErr := ca.bot.SendPhoto(
+					ctx,
+					&telego.SendPhotoParams{
+						ChatID:          telego.ChatID{ID: chat.ChatID},
+						MessageThreadID: chat.ThreadID,
+						Photo:           telego.InputFile{File: fresh[0]()},
+					},
+				)
+				if photoErr == nil {
+					tgMsg = []telego.Message{*photo}
+				}
+
+				return photoErr
+			}
+
 			album := make([]telego.InputMedia, 0, len(fresh))
 			for _, f := range fresh {
 				album = append(album, &telego.InputMediaPhoto{

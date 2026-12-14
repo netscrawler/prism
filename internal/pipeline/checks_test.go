@@ -155,7 +155,11 @@ func TestRunAssertions(t *testing.T) {
 
 			if tc.code == "" {
 				require.NoError(t, err)
-				require.Equal(t, pipeline.Deferred, result.Nodes["sink"].Status)
+				require.Equal(
+					t,
+					pipeline.Succeeded,
+					result.Nodes["sink"].Status,
+				)
 
 				if tc.status == pipeline.Warned {
 					require.Equal(t, "нет строк", state.Warning)

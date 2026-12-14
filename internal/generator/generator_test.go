@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"support_bot/internal/dsl"
 	"support_bot/internal/models"
 )
 
@@ -168,20 +169,24 @@ func TestGenerate_NegativeEvaluationSkipsExport(t *testing.T) {
 	}
 }
 
-// TestGenerator_Generate_ReturnsExportedFiles проверяет публичный метод
-// Generate через воркер-пул: запрос отправляется в канал задач и результат
-// генерации (approve = true, экспортированный файл) приходит обратно.
-func TestGeneratorRejectsDSLUntilV2ExecutionIsAvailable(t *testing.T) {
+func TestGeneratorRejectsInvalidDSL(t *testing.T) {
 	t.Parallel()
 
 	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
 	defer cancel()
 
-	report := models.Report{DSL: []byte(`{"schema_version":2}`)}
+	g := New(nil, nil, nil, 1, slog.New(slog.DiscardHandler), Graph{})
+	g.Start(ctx)
 
-	_, _, _, err := new(Generator).Generate(ctx, report)
-	if err == nil || err.Error() != "not_implemented_v2" {
-		t.Fatalf("Generate() error = %v, want not_implemented_v2", err)
+	_, err := g.Generate(
+		ctx,
+		models.Report{DSL: []byte(`{"schema_version":1}`)},
+	)
+	if issue, ok := errors.AsType[dsl.FieldError](
+		err,
+	); !ok ||
+		issue.Code != "invalid_schema_version" {
+		t.Fatalf("Generate() error = %v, want invalid_schema_version", err)
 	}
 }
 
@@ -207,16 +212,17 @@ func TestGenerator_Generate_ReturnsExportedFiles(t *testing.T) {
 		},
 	}
 
-	_, data, approve, err := g.Generate(ctx, report)
+	result, err := g.Generate(ctx, report)
 	if err != nil {
 		t.Fatalf("Generate() error = %v", err)
 	}
 
-	if !approve {
+	if !result.Approved {
 		t.Fatalf("Generate() approve = false, want true")
 	}
 
-	if len(data) != 1 || data[0].FileName != "out_q1.csv" {
+	if data := result.Files; len(data) != 1 ||
+		data[0].FileName != "out_q1.csv" {
 		t.Fatalf("Generate() data = %+v", data)
 	}
 }
@@ -240,7 +246,7 @@ func TestGenerator_Generate_NegativeEvaluationReturnsApproveFalse(
 
 	g.Start(ctx)
 
-	_, data, approve, err := g.Generate(
+	result, err := g.Generate(
 		ctx,
 		models.Report{Name: "r1", Evaluation: "false"},
 	)
@@ -248,11 +254,11 @@ func TestGenerator_Generate_NegativeEvaluationReturnsApproveFalse(
 		t.Fatalf("Generate() error = %v, want nil", err)
 	}
 
-	if approve {
+	if result.Approved {
 		t.Fatalf("Generate() approve = true, want false")
 	}
 
-	if data != nil {
+	if data := result.Files; data != nil {
 		t.Fatalf("Generate() data = %+v, want nil", data)
 	}
 }
@@ -293,8 +299,8 @@ func TestGenerator_Generate_SharesWorkerPoolAcrossCallers(t *testing.T) {
 
 	for range 2 {
 		go func() {
-			_, data, _, err := g.Generate(context.Background(), report)
-			results <- outcome{data: data, err: err}
+			result, err := g.Generate(context.Background(), report)
+			results <- outcome{data: result.Files, err: err}
 		}()
 	}
 

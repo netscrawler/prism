@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 
+	"support_bot/internal/component"
 	"support_bot/internal/export/table"
 )
 
@@ -49,7 +50,7 @@ func (r *execution) process(ctx context.Context) error {
 func (r *execution) next() (int, bool) {
 	pending := false
 	for i, node := range r.nodes {
-		if node.result.Status != Pending {
+		if node.kind == component.Sink || node.result.Status != Pending {
 			continue
 		}
 
@@ -95,17 +96,7 @@ func (r *execution) inputs(i int) (map[string]inputTable, error) {
 			}
 
 			if previous, ok := producers[key]; ok {
-				message := fmt.Sprintf(
-					"Совпали имена таблиц узлов %q и %q.",
-					r.nodes[previous].node.ID,
-					producer.node.ID,
-				)
-
-				return nil, &NodeError{
-					NodeID:  node.node.ID,
-					Code:    "table_name_conflict",
-					Message: message,
-				}
+				return nil, r.tableConflict(i, previous, input)
 			}
 
 			producers[key] = input
@@ -117,6 +108,51 @@ func (r *execution) inputs(i int) (map[string]inputTable, error) {
 	return inputs, nil
 }
 
+func (r *execution) tableConflict(consumer, first, second int) *NodeError {
+	return &NodeError{
+		NodeID: r.nodes[consumer].node.ID,
+		Code:   "table_name_conflict",
+		Message: fmt.Sprintf(
+			"Совпали имена таблиц узлов %q и %q.",
+			r.nodes[first].node.ID,
+			r.nodes[second].node.ID,
+		),
+	}
+}
+
+func (r *execution) prepareSinks() (map[string]*table.Table, error) {
+	tables := make(map[string]*table.Table)
+	producers := make(map[string]int)
+
+	for i, node := range r.nodes {
+		if node.kind != component.Sink {
+			continue
+		}
+
+		inputs, err := r.inputs(i)
+		if err != nil {
+			node.result.Status = Failed
+
+			return nil, err
+		}
+
+		for _, name := range slices.Sorted(maps.Keys(inputs)) {
+			input := inputs[name]
+			if first, exists := producers[name]; exists &&
+				first != input.producer {
+				node.result.Status = Failed
+
+				return nil, r.tableConflict(i, first, input.producer)
+			}
+
+			producers[name] = input.producer
+			tables[name] = input.table
+		}
+	}
+
+	return tables, nil
+}
+
 func (r *execution) execute(
 	ctx context.Context,
 	i int,
@@ -126,9 +162,9 @@ func (r *execution) execute(
 	exec, found := r.runner.executors[node.node.Component]
 
 	if !found {
-		node.result.Status = Deferred
+		node.result.Status = Failed
 
-		return nil
+		return errors.New("graph component has no executor")
 	}
 
 	output, err := exec(ctx, r, i, inputs)

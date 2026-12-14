@@ -4,12 +4,14 @@ import (
 	"bytes"
 	"cmp"
 	"encoding/json/jsontext"
+	"encoding/json/v2"
 	"errors"
 	"slices"
 	"strconv"
 
 	"support_bot/internal/component"
 	"support_bot/internal/connection"
+	"support_bot/internal/export/layout"
 
 	"github.com/santhosh-tekuri/jsonschema/v6"
 	"github.com/santhosh-tekuri/jsonschema/v6/kind"
@@ -61,7 +63,42 @@ func Validate(raw []byte, ctx ValidationContext) ValidationResult {
 		)
 	}
 
-	return validationResult(validateGraph(report.Nodes, ctx))
+	issues := validateGraph(report.Nodes, ctx)
+	if len(issues) == 0 && len(report.Recipients) > 0 &&
+		!hasDeliveryFormat(report.Nodes) {
+		issues = addIssue(
+			issues,
+			"/recipients",
+			"nothing_to_deliver",
+			"Для получателей указан только формат HTML. Добавьте формат для доставки.",
+		)
+	}
+
+	return validationResult(issues)
+}
+
+func hasDeliveryFormat(nodes []Node) bool {
+	for _, node := range nodes {
+		if node.Component != reportOutput {
+			continue
+		}
+
+		var properties struct {
+			Formats []layout.Format `json:"formats"`
+		}
+
+		if err := json.Unmarshal(node.Properties, &properties); err != nil {
+			continue
+		}
+
+		for _, format := range properties.Formats {
+			if format != layout.FormatHTML {
+				return true
+			}
+		}
+	}
+
+	return false
 }
 
 func validationResult(issues []FieldError) ValidationResult {

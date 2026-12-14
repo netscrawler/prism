@@ -66,6 +66,7 @@ func newTestGenerator(t *testing.T, approve bool) *generator.Generator {
 		fakeEvaluator{approve: approve},
 		1,
 		slog.New(slog.DiscardHandler),
+		generator.Graph{},
 	)
 
 	ctx, cancel := context.WithCancel(context.Background())
@@ -199,6 +200,7 @@ func TestOrchestrator_ProcessGenReportEvent_BoundsInFlightGenerations(
 		fakeEvaluator{approve: false},
 		maxInFlightGenerations*2,
 		slog.New(slog.DiscardHandler),
+		generator.Graph{},
 	)
 	g.Start(ctx)
 
@@ -416,6 +418,7 @@ func newRunOrch(
 		fakeEvaluator{approve: approve},
 		1,
 		slog.New(slog.DiscardHandler),
+		generator.Graph{},
 	)
 	g.Start(ctx)
 
@@ -903,6 +906,7 @@ func TestOrchestrator_ProcessGenReportEvent_Period(t *testing.T) {
 				spanEvaluator{span: span},
 				1,
 				slog.New(slog.DiscardHandler),
+				generator.Graph{},
 			)
 			g.Start(ctx)
 

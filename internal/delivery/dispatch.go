@@ -6,11 +6,19 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"path"
+	"slices"
+	"strings"
 
 	"support_bot/internal/delivery/smtp"
+	"support_bot/internal/export/layout"
 	"support_bot/internal/metrics"
 	"support_bot/internal/models"
 	"support_bot/internal/pkg/text"
+)
+
+const (
+	maxAlbumSize = 10
 )
 
 var (
@@ -132,7 +140,7 @@ func (d *Dispatcher) Send(ctx context.Context, m *models.Message) (
 			var msg []models.SentMessage
 
 			msg, err = sendTg(ctx, m, d.tg, r)
-			if err == nil && r.NeedDeleteAfterEndOfDay {
+			if r.NeedDeleteAfterEndOfDay {
 				sentMsg = append(sentMsg, msg...)
 			}
 
@@ -205,8 +213,13 @@ func sendTg(
 		for _, data := range m.Text {
 			msg, err := sender.SendText(ctx, rcpt, data.Data.String())
 			if err != nil {
-				sendErr = fmt.Errorf("sending text: %w", err)
-			} else {
+				sendErr = errors.Join(
+					sendErr,
+					fmt.Errorf("sending text: %w", err),
+				)
+			}
+
+			if msg != nil {
 				retMsg = append(retMsg, *msg)
 			}
 		}
@@ -216,8 +229,13 @@ func sendTg(
 		for _, data := range m.RichText {
 			msg, err := sender.SendRichText(ctx, rcpt, data.Data.String())
 			if err != nil {
-				sendErr = fmt.Errorf("sending rich text: %w", err)
-			} else {
+				sendErr = errors.Join(
+					sendErr,
+					fmt.Errorf("sending rich text: %w", err),
+				)
+			}
+
+			if msg != nil {
 				retMsg = append(retMsg, *msg)
 			}
 		}
@@ -226,19 +244,26 @@ func sendTg(
 	if m.Files != nil {
 		msg, err := sender.SendDocument(ctx, rcpt, m.Files)
 		if err != nil {
-			sendErr = fmt.Errorf("sending document: %w", err)
-		} else {
-			retMsg = append(retMsg, msg...)
+			sendErr = errors.Join(
+				sendErr,
+				fmt.Errorf("sending document: %w", err),
+			)
 		}
+
+		retMsg = append(retMsg, msg...)
 	}
 
-	if m.Images != nil {
-		msg, err := sender.SendMedia(ctx, rcpt, m.Images)
+	for album := range slices.Chunk(m.Images, maxAlbumSize) {
+		// Telegram связывает изображения с multipart-вложениями по имени.
+		images := slices.Clone(album)
+		uniqueArtifactNames(images, false)
+
+		msg, err := sender.SendMedia(ctx, rcpt, images)
 		if err != nil {
-			sendErr = fmt.Errorf("sending document: %w", err)
-		} else {
-			retMsg = append(retMsg, msg...)
+			sendErr = errors.Join(sendErr, fmt.Errorf("sending media: %w", err))
 		}
+
+		retMsg = append(retMsg, msg...)
 	}
 
 	return retMsg, sendErr
@@ -300,8 +325,8 @@ func sendMax(
 		}
 	}
 
-	if m.Images != nil {
-		msg, err := sender.SendMedia(ctx, rcpt, m.Images)
+	for album := range slices.Chunk(m.Images, maxAlbumSize) {
+		msg, err := sender.SendMedia(ctx, rcpt, album)
 		if err != nil {
 			sendErr = errors.Join(sendErr, fmt.Errorf("sending media: %w", err))
 		}
@@ -314,7 +339,7 @@ func sendMax(
 	return retMsg, sendErr
 }
 
-// sendSMB загружает все файлы и изображения в указанную папку SMB.
+// sendSMB загружает вложения в указанную папку SMB.
 func sendSMB(
 	ctx context.Context,
 	m *models.Message,
@@ -332,7 +357,10 @@ func sendSMB(
 		return errEmptyRecipient
 	}
 
-	for _, f := range append(m.Files, m.Images...) {
+	files := reportAttachments(m)
+	uniqueArtifactNames(files, true)
+
+	for _, f := range files {
 		err := sender.Upload(ctx, *rcpt, f)
 		if err != nil {
 			sendErr = errors.Join(sendErr, err)
@@ -363,10 +391,13 @@ func sendSMTP(
 	if err != nil {
 		slog.Default().Error("email body template", slog.Any("error", err))
 
-		if len(m.Text) > 0 {
-			body = m.Text[0].Data.String()
-		} else {
-			body = deRef(rcpt.Body, "")
+		body = deRef(rcpt.Body, "")
+		for _, data := range m.Text {
+			if data.Format == "" {
+				body = data.Data.String()
+
+				break
+			}
 		}
 	}
 
@@ -378,7 +409,7 @@ func sendSMTP(
 		Attachments: []smtp.Attachment{},
 	}
 
-	for _, f := range append(m.Files, m.Images...) {
+	for _, f := range reportAttachments(m) {
 		mail.Attachments = append(mail.Attachments, smtp.Attachment{
 			File: f.Data,
 			Name: f.FileName,
@@ -386,6 +417,69 @@ func sendSMTP(
 	}
 
 	return sender.Send(ctx, mail)
+}
+
+func reportAttachments(m *models.Message) []models.Data {
+	files := slices.Concat(m.Files, m.Images)
+	for _, data := range m.Text {
+		if data.Format == layout.FormatText {
+			files = append(files, data)
+		}
+	}
+
+	return files
+}
+
+func uniqueArtifactNames(files []models.Data, ignoreCase bool) {
+	key := func(name string) string {
+		if ignoreCase {
+			return strings.ToUpper(name)
+		}
+
+		return name
+	}
+
+	reserved := make(map[string]bool, len(files))
+	used := make(map[string]int, len(files))
+
+	for _, f := range files {
+		name := key(f.FileName)
+
+		reserved[name] = true
+
+		if f.Format == "" {
+			used[name] = 1
+		}
+	}
+
+	for i, f := range files {
+		if f.Format == "" {
+			continue
+		}
+
+		name := key(f.FileName)
+		if used[name] == 0 {
+			used[name] = 1
+
+			continue
+		}
+
+		ext := path.Ext(f.FileName)
+		base := strings.TrimSuffix(f.FileName, ext)
+
+		for suffix := used[name] + 1; ; suffix++ {
+			candidate := fmt.Sprintf("%s_%d%s", base, suffix, ext)
+			candidateKey := key(candidate)
+
+			if !reserved[candidateKey] {
+				files[i].FileName = candidate
+				reserved[candidateKey] = true
+				used[name] = suffix
+
+				break
+			}
+		}
+	}
 }
 
 // deRef возвращает значение указателя либо значение по умолчанию для nil.

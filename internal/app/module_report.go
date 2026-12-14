@@ -21,9 +21,11 @@ import (
 	"support_bot/internal/delivery/telegram"
 	"support_bot/internal/evaluator"
 	eventcreator "support_bot/internal/event_creator"
+	"support_bot/internal/export/browser"
 	"support_bot/internal/generator"
 	"support_bot/internal/models"
 	"support_bot/internal/orchestrator"
+	graph "support_bot/internal/pipeline"
 	"support_bot/internal/postgres"
 	"support_bot/internal/processor"
 	"support_bot/internal/processor/lua"
@@ -72,6 +74,8 @@ var reportPipelineModule = fx.Module("report_pipeline", fx.Provide(
 	newRunAlerter,
 	newRunRecorder,
 	fx.Annotate(newDeleter, fx.ParamTags(``, `name:"delChan"`, ``, ``, ``, ``)),
+	newBrowserPool,
+	newGraphRunner,
 	newGenerator,
 	newReportStore,
 	fx.Annotate(
@@ -326,6 +330,52 @@ func newDeleter(
 	return deleter
 }
 
+func newBrowserPool(
+	cfg *config.Config,
+	lc fx.Lifecycle,
+) (*browser.Pool, error) {
+	pool, err := browser.NewPool(cfg.Export.ChromiumPath, cfg.Jobs.Concurrency)
+	if err != nil {
+		return nil, err
+	}
+
+	lc.Append(fx.Hook{OnStop: func(context.Context) error {
+		pool.Close()
+
+		return nil
+	}})
+
+	return pool, nil
+}
+
+func newGraphRunner(
+	cfg *config.Config,
+	pool *browser.Pool,
+	mb *metabase.Metabase,
+	appM *appmetrica.Collector,
+	jiraColl *jira.Collector,
+	pg *pgcoll.Collector,
+	prom *prometheus.Collector,
+	alerts *grafana.Collector,
+	zbx *zabbix.Collector,
+	httpColl *httpcoll.Collector,
+) (*graph.Runner, error) {
+	return graph.New(graph.Config{
+		Workdir: cfg.Run.Workdir,
+		DuckDB:  cfg.DuckDB,
+		Browser: pool,
+	}, map[string]collector.SourceFetcher{
+		"src.metabase":       mb,
+		"src.appmetrica":     appM,
+		"src.jira":           jiraColl,
+		"src.postgres":       pg,
+		"src.prometheus":     prom,
+		"src.grafana_alerts": alerts,
+		"src.zabbix":         zbx,
+		"src.http":           httpColl,
+	})
+}
+
 // newGenerator создаёт генератор файлов и текста отчётов.
 func newGenerator(
 	appCtx context.Context,
@@ -334,8 +384,13 @@ func newGenerator(
 	eval *evaluator.Engine,
 	log *slog.Logger,
 	lc fx.Lifecycle,
+	runner *graph.Runner,
+	sources *connection.Source,
+	scripts *reportstore.ScriptStore,
 ) *generator.Generator {
-	gen := generator.New(clct, proc, eval, 4, log)
+	gen := generator.New(clct, proc, eval, 4, log, generator.Graph{
+		Runner: runner, Connections: sources, Scripts: scripts,
+	})
 
 	lc.Append(fx.Hook{OnStart: func(context.Context) error {
 		gen.Start(appCtx)

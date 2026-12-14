@@ -35,6 +35,26 @@ func Resolve(
 	l layout.Layout,
 	pageCtx PageContext,
 ) (*Doc, error) {
+	return resolve(ctx, tables, l, pageCtx, false)
+}
+
+// ResolveTables разрешает табличные блоки для CSV с исходными путями ошибок.
+func ResolveTables(
+	ctx context.Context,
+	tables map[string]table.Table,
+	l layout.Layout,
+	pageCtx PageContext,
+) (*Doc, error) {
+	return resolve(ctx, tables, l, pageCtx, true)
+}
+
+func resolve(
+	ctx context.Context,
+	tables map[string]table.Table,
+	l layout.Layout,
+	pageCtx PageContext,
+	onlyTables bool,
+) (*Doc, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -47,9 +67,13 @@ func Resolve(
 	path := fmt.Sprintf("/nodes/%d/properties/layout", pageCtx.NodeIndex)
 	resolver := resolver{tables: tables, pageCtx: pageCtx}
 
-	page, err := resolver.resolvePage(ctx, page, path+"/page")
-	if err != nil {
-		return nil, err
+	if !onlyTables {
+		var err error
+
+		page, err = resolver.resolvePage(ctx, page, path+"/page")
+		if err != nil {
+			return nil, err
+		}
 	}
 
 	if len(l.Tabs) == 0 {
@@ -57,6 +81,7 @@ func Resolve(
 			ctx,
 			l.Rows,
 			path+"/rows",
+			onlyTables,
 		)
 		if err != nil {
 			return nil, err
@@ -71,6 +96,7 @@ func Resolve(
 			ctx,
 			tab.Rows,
 			fmt.Sprintf("%s/tabs/%d/rows", path, i),
+			onlyTables,
 		)
 		if err != nil {
 			return nil, err
@@ -107,6 +133,7 @@ func (r *resolver) resolveRows(
 	ctx context.Context,
 	rows []layout.Row,
 	path string,
+	onlyTables bool,
 ) ([]Row, error) {
 	resolved := make([]Row, len(rows))
 	for rowIndex, row := range rows {
@@ -114,6 +141,10 @@ func (r *resolver) resolveRows(
 		for blockIndex, block := range row.Blocks {
 			if err := ctx.Err(); err != nil {
 				return nil, err
+			}
+
+			if onlyTables && block.Type != layout.BlockTypeTable {
+				continue
 			}
 
 			view, err := r.resolveBlock(ctx, block)

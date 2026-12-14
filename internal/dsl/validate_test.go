@@ -155,6 +155,38 @@ func TestValidateGraph(t *testing.T) {
 	}
 }
 
+func TestValidateDeliveryFormats(t *testing.T) {
+	t.Parallel()
+
+	html := sinkNode("orders", "orders")
+	csv := strings.NewReplacer(`"id": "report"`, `"id": "report_csv"`, `["html"]`, `["csv"]`).
+		Replace(html)
+	withRecipients := func(nodes ...string) []byte {
+		doc := reportDocument(nodes...)
+
+		return append(doc[:len(doc)-1], `,"recipients":["finance"]}`...)
+	}
+
+	for _, tc := range []struct {
+		name string
+		raw  []byte
+		want []string
+	}{
+		{"html with recipients", withRecipients(sourceNode, html), []string{"/recipients nothing_to_deliver"}},
+		{"dashboard without recipients", reportDocument(sourceNode, html), []string{}},
+		{"csv in another output", withRecipients(sourceNode, html, csv), []string{}},
+		{"invalid layout", withRecipients(sourceNode, sinkNode("orders", "unknown")), []string{"/nodes/1/properties/layout/rows/0/blocks/0/table unknown_table"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			got := dsl.Validate(tc.raw, dsl.ValidationContext{})
+			require.Equal(t, len(tc.want) == 0, got.Valid)
+			require.Equal(t, tc.want, fieldKeys(got.Fields))
+		})
+	}
+}
+
 func TestValidateConnections(t *testing.T) {
 	t.Parallel()
 

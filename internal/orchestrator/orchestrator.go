@@ -6,8 +6,10 @@ import (
 	"html"
 	"log/slog"
 	"maps"
+	"slices"
 	"time"
 
+	"support_bot/internal/export/layout"
 	"support_bot/internal/generator"
 	"support_bot/internal/models"
 	"support_bot/internal/pkg/logger"
@@ -133,16 +135,16 @@ func (o *Orchestrator) Generate(
 	ctx context.Context,
 	report models.Report,
 ) (models.Data, error) {
-	_, data, approve, err := o.generate(ctx, report)
+	result, err := o.generate(ctx, report)
 	if err != nil {
 		return models.Data{}, err
 	}
 
-	if !approve || len(data) == 0 {
+	if !result.Approved || len(result.Files) == 0 {
 		return models.Data{}, models.ErrNotFound
 	}
 
-	return data[0], nil
+	return result.Files[0], nil
 }
 
 // run обрабатывает события генерации и удаления из входных каналов до их закрытия или отмены контекста.
@@ -278,8 +280,10 @@ func (o *Orchestrator) processGenReportEvent(
 func (o *Orchestrator) generate(
 	ctx context.Context,
 	report models.Report,
-) (models.Dataset, []models.Data, bool, error) {
-	ctx = logger.AppendCtx(ctx, slog.Any("report_name", report.Name))
+) (generator.Result, error) {
+	if len(report.DSL) == 0 {
+		ctx = logger.AppendCtx(ctx, slog.Any("report_name", report.Name))
+	}
 
 	return o.gen.Generate(ctx, report)
 }
@@ -307,7 +311,7 @@ func (o *Orchestrator) generateAndDeliver(
 		o.runs.Record(ctx, run)
 	}()
 
-	dataset, data, approve, err := o.generate(ctx, report)
+	result, err := o.generate(ctx, report)
 	if err != nil {
 		o.log.ErrorContext(ctx, "error create report", slog.Any("error", err))
 
@@ -317,7 +321,7 @@ func (o *Orchestrator) generateAndDeliver(
 		return
 	}
 
-	if !approve {
+	if !result.Approved {
 		if kind != models.RunKindTest {
 			run.Status, run.Reason = models.RunStatusSkipped, "evaluate"
 
@@ -328,39 +332,30 @@ func (o *Orchestrator) generateAndDeliver(
 		run.Reason = "evaluate_false"
 	}
 
-	if kind != models.RunKindTest && kind != models.RunKindLK {
-		hash := dataset.Hash()
+	var outputErr error
 
-		run.DataHash = hash
-
-		if hash == "" {
-			o.log.WarnContext(
-				ctx,
-				"dataset is not marshalable, dedup skipped",
-				slog.String("report", report.Name),
-			)
+	if result.Pipeline != nil {
+		outputErr = result.Pipeline.OutputError()
+		if outputErr != nil {
+			run.Status, run.Error = models.RunStatusPartial, outputErr.Error()
 		}
 
-		if report.Dedup && kind == models.RunKindCron && hash != "" {
-			if prev, ok := o.runs.LastSuccessHash(
-				ctx,
-				report.Name,
-			); ok &&
-				prev == hash {
-				o.log.InfoContext(
-					ctx,
-					"data unchanged, send skipped",
-					slog.String("report", report.Name),
-				)
-
-				run.Status, run.Reason = models.RunStatusSkipped, models.RunReasonDuplicate
-
-				return
-			}
+		if !o.canDeliverGraph(ctx, result.Files, report.Recipients, &run) {
+			return
 		}
 	}
 
-	delivered, err := o.deliver(ctx, report, dataset, data)
+	if o.isDuplicate(ctx, report, result, &run) {
+		if outputErr == nil {
+			run.Status = models.RunStatusSkipped
+		}
+
+		run.Reason = models.RunReasonDuplicate
+
+		return
+	}
+
+	delivered, err := o.deliver(ctx, report, result)
 	if err != nil {
 		o.log.ErrorContext(
 			ctx,
@@ -368,22 +363,97 @@ func (o *Orchestrator) generateAndDeliver(
 			slog.Any("error", err),
 		)
 
-		run.Status, run.Error = models.RunStatusFailed, err.Error()
-		if delivered > 0 {
+		failure := errors.Join(outputErr, err)
+
+		run.Status, run.Error = models.RunStatusFailed, failure.Error()
+		if delivered > 0 || outputErr != nil {
 			run.Status = models.RunStatusPartial
 		}
 
-		o.notifyTest(ctx, kind, chatID, errText(err))
+		o.notifyTest(ctx, kind, chatID, errText(failure))
 
 		return
 	}
 
 	evalLine := "🧪 evaluate = true"
-	if !approve {
+	switch {
+	case outputErr != nil:
+		evalLine = errText(outputErr)
+	case result.Pipeline != nil && report.IgnoreEvaluate:
+		evalLine = "🧪 Условие отчёта пропущено в пробном запуске"
+	case !result.Approved:
 		evalLine = "🧪 evaluate = false — по расписанию отчёт не был бы отправлен"
 	}
 
 	o.notifyTest(ctx, kind, chatID, evalLine)
+}
+
+func (o *Orchestrator) isDuplicate(
+	ctx context.Context,
+	report models.Report,
+	result generator.Result,
+	run *models.Run,
+) bool {
+	if run.Kind == models.RunKindTest || run.Kind == models.RunKindLK {
+		return false
+	}
+
+	run.DataHash = result.DataHash()
+	if run.DataHash == "" {
+		o.log.WarnContext(ctx, "dataset is not marshalable, dedup skipped")
+
+		return false
+	}
+
+	if !report.Dedup || run.Kind != models.RunKindCron {
+		return false
+	}
+
+	previous, found := o.runs.LastSuccessHash(ctx, report.Name)
+	if found && previous == run.DataHash {
+		o.log.InfoContext(ctx, "data unchanged, send skipped")
+
+		return true
+	}
+
+	return false
+}
+
+func (o *Orchestrator) canDeliverGraph(
+	ctx context.Context,
+	files []models.Data,
+	recipients []models.Recipient,
+	run *models.Run,
+) bool {
+	if len(files) == 0 {
+		run.Status, run.Error = models.RunStatusFailed, "Выходы отчёта не сформировали артефактов."
+
+		return false
+	}
+
+	if len(recipients) == 0 {
+		return false
+	}
+
+	if slices.ContainsFunc(
+		files,
+		func(file models.Data) bool { return file.Format != layout.FormatHTML },
+	) {
+		return true
+	}
+
+	if run.Status == models.RunStatusSuccess {
+		run.Status, run.Reason = models.RunStatusSkipped, "nothing_to_deliver"
+	}
+
+	o.notifyTest(
+		ctx,
+		run.Kind,
+		run.ChatID,
+		"❌ Нет артефактов для отправки в чат",
+	)
+
+	return false
 }
 
 // errText — текст ошибки для чата: до 500 символов (по рунам), с экранированием HTML.
@@ -423,8 +493,7 @@ func (o *Orchestrator) notifyTest(
 func (o *Orchestrator) deliver(
 	ctx context.Context,
 	report models.Report,
-	data models.Dataset,
-	res []models.Data,
+	result generator.Result,
 ) (int, error) {
 	l := o.log
 
@@ -434,24 +503,21 @@ func (o *Orchestrator) deliver(
 		return 0, errors.New("empty targets list")
 	}
 
-	// Достаем "_meta" лист из данных, для использования в шаблоне email
-	addMeta := make(map[string]any)
-	meta, ok := data["_meta"]
-
-	if ok {
-		for _, d := range meta {
-			maps.Insert(addMeta, maps.All(d))
-		}
+	meta := deliveryMeta(result)
+	if result.Pipeline == nil {
+		l.InfoContext(
+			ctx,
+			"meta",
+			slog.Any("meta", meta),
+			slog.Any("_meta", result.Dataset["_meta"]),
+		)
 	}
 
-	l.InfoContext(
-		ctx,
-		"meta",
-		slog.Any("meta", addMeta),
-		slog.Any("_meta", data["_meta"]),
-	)
-
-	msg := models.NewMessage(report.Name, res, addMeta, report.Recipients...)
+	msg := models.NewMessage(
+		report.Name,
+		result.Files,
+		meta,
+		report.Recipients...)
 
 	resMsg, delivered, sendErr := o.snd.Send(ctx, msg)
 	if sendErr != nil {
@@ -480,6 +546,28 @@ func (o *Orchestrator) deliver(
 	}
 
 	return delivered, sendErr
+}
+
+// deliveryMeta извлекает поля таблицы _meta для шаблона письма.
+func deliveryMeta(result generator.Result) map[string]any {
+	values := make(map[string]any)
+	if result.Pipeline == nil {
+		for _, row := range result.Dataset["_meta"] {
+			maps.Insert(values, maps.All(row))
+		}
+
+		return values
+	}
+
+	if meta := result.Pipeline.FinalTables["_meta"]; meta != nil {
+		for _, row := range meta.Rows {
+			for i, column := range meta.Columns {
+				values[column.Name] = row[i]
+			}
+		}
+	}
+
+	return values
 }
 
 // processDelReportEvent передаёт событие очистки ранее доставленных сообщений обработчику удаления.

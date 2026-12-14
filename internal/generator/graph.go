@@ -1,0 +1,99 @@
+package generator
+
+import (
+	"cmp"
+	"context"
+	"errors"
+	"fmt"
+	"time"
+
+	"support_bot/internal/connection"
+	"support_bot/internal/dsl"
+	"support_bot/internal/export/format"
+	"support_bot/internal/models"
+	"support_bot/internal/pipeline"
+)
+
+// Graph связывает исполнитель v2 с источниками подключений и Lua-скриптов.
+type Graph struct {
+	Runner      *pipeline.Runner
+	Connections connection.Provider
+	Scripts     pipeline.ScriptLoader
+}
+
+func (g *Generator) runReport(
+	ctx context.Context,
+	report models.Report,
+) (Result, error) {
+	if len(report.DSL) > 0 {
+		return g.graph.run(ctx, report)
+	}
+
+	dataset, files, approved, err := g.generate(ctx, report)
+
+	return Result{Dataset: dataset, Files: files, Approved: approved}, err
+}
+
+func (g Graph) run(ctx context.Context, report models.Report) (Result, error) {
+	definition, err := dsl.Parse(report.DSL)
+	if err != nil {
+		return Result{}, err
+	}
+
+	if g.Runner == nil {
+		return Result{}, errors.New("report graph runner is unavailable")
+	}
+
+	location := format.ReportLocation(nil)
+	snapshot := pipeline.Snapshot{
+		DSL:            definition,
+		Location:       location,
+		RunTime:        time.Now().In(location),
+		IgnoreEvaluate: report.IgnoreEvaluate,
+	}
+
+	if definition.UsesPeriod {
+		period := cmp.Or(
+			report.Period,
+			models.PeriodName(definition.DefaultPeriod),
+		)
+
+		from, to, periodErr := period.Range(snapshot.RunTime)
+		if periodErr != nil {
+			return Result{}, fmt.Errorf("report period: %w", periodErr)
+		}
+
+		snapshot.Period = pipeline.Period{From: from, To: to}
+	}
+
+	if depErr := snapshot.LoadDependencies(
+		ctx,
+		g.Connections,
+		g.Scripts,
+	); depErr != nil {
+		return Result{}, depErr
+	}
+
+	graph, err := g.Runner.Run(ctx, snapshot)
+	result := Result{Pipeline: graph}
+
+	if err != nil {
+		return result, err
+	}
+
+	result.Approved = !graph.Skipped
+	result.Files = make([]models.Data, 0, len(graph.Artifacts))
+
+	for _, artifact := range graph.Artifacts {
+		result.Files = append(
+			result.Files,
+			models.NewArtifactData(
+				artifact.Format,
+				artifact.Name,
+				artifact.Bytes,
+			),
+		)
+	}
+
+	return result, nil
+}
