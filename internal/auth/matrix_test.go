@@ -24,8 +24,11 @@ func TestAllowed(t *testing.T) {
 		{RoleAdmin, PermGroupsRead, true},
 		{RoleEditor, PermGroupsRead, true},
 		{RoleViewer, PermGroupsRead, false},
-		{"root", PermSelfManage, false},    // неизвестная роль
-		{RoleAdmin, "reports.read", false}, // неизвестное право
+		{RoleAdmin, PermReportsRead, true},
+		{RoleEditor, PermReportsRead, true},
+		{RoleViewer, PermReportsRead, true},
+		{"root", PermSelfManage, false}, // неизвестная роль
+		{RoleAdmin, "unknown", false},   // неизвестное право
 		{"", PermSelfManage, false},
 		{RoleAdmin, "", false},
 	}
@@ -54,9 +57,10 @@ func TestKnown(t *testing.T) {
 		{PermSelfManage, true},
 		{PermUsersManage, true},
 		{PermGroupsRead, true},
+		{PermReportsRead, true},
 		{PermManageDelivery, true}, // полномочие
 		{PermPublishReports, true}, // полномочие
-		{"reports.read", false},    // не объявлено в матрице
+		{"unknown", false},         // не объявлено в матрице
 		{"", false},
 	}
 

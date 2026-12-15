@@ -41,6 +41,8 @@ type LKDeps struct {
 	Groups *handlers.GroupsHandler
 	// Connections обслуживает подключения источников.
 	Connections *handlers.ConnectionsHandler
+	// Reports обслуживает чтение отчётов в личном кабинете.
+	Reports *handlers.ReportsHandler
 	// Sessions сервис серверных сессий.
 	Sessions *auth.Sessions
 	// Limiter ограничитель частоты запросов.
@@ -249,6 +251,8 @@ func New(
 				lkDeps.Groups.Delete,
 			)
 			registerConnectionRoutes(r, lkDeps.Connections)
+			r.Get("/reports", auth.PermReportsRead, lkDeps.Reports.List)
+			r.Get("/reports/{id}", auth.PermReportsRead, lkDeps.Reports.Get)
 		})
 	}
 

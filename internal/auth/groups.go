@@ -217,11 +217,9 @@ func (g *Groups) Rename(
 	return out, nil
 }
 
-// Delete удаляет группу в одной транзакции: сначала учётки группы — их
-// ревизии растут до удаления (клиент учётки увидит изменение), затем сама
-// группа; назначение учёткам снимает каскад. Число затронутых учёток — в
-// деталях события group.delete. Группы нет (в т.ч. повторное удаление) —
-// models.ErrNotFound.
+// Delete повышает ревизии связанных учёток и отчётов перед удалением группы.
+// Связи удаляются каскадно в той же транзакции. Число затронутых учёток
+// входит в событие group.delete. Отсутствующая группа даёт models.ErrNotFound.
 func (g *Groups) Delete(ctx context.Context, id uuid.UUID) error {
 	return store.ExecTx(ctx, g.pool, func(q *sqlcgen.Queries) error {
 		// Каскад меняет сопоставления, поэтому блокируем их до учёток.
@@ -249,6 +247,10 @@ func (g *Groups) Delete(ctx context.Context, id uuid.UUID) error {
 		// фиксации клиент перечитает учётки уже без этой группы.
 		if _, berr := q.BumpAccountsRevision(ctx, accs); berr != nil {
 			return fmt.Errorf("bump accounts revision: %w", berr)
+		}
+
+		if bumpErr := q.BumpReportsRevisionForGroup(ctx, gid); bumpErr != nil {
+			return fmt.Errorf("bump reports revision: %w", bumpErr)
 		}
 
 		n, err := q.DeleteAccessGroup(ctx, gid)

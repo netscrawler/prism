@@ -35,6 +35,10 @@ Admin и editor SHALL видеть все отчёты. Viewer SHALL видет�
 - **WHEN** editor запрашивает список без `archived`
 - **THEN** архивные отчёты не входят
 
+#### Scenario: Фильтрация по чужой группе
+- **WHEN** viewer передаёт `group_id` группы, в которую не входит
+- **THEN** список пуст и `total` равен 0, даже если группе назначен видимый отчёт
+
 ### Requirement: Безопасная проекция для viewer
 Viewer SHALL получать по отчёту ID, имя, заголовок, `revision`, `uses_period`, `default_period`, разрешённые preset периода, объявления параметров без внутренних деталей и список выходов `{node_id, title, formats, dashboard}`, где `dashboard` — есть ли `html`. DSL, layout, доступ и внутренние пути MUST NOT возвращаться.
 

@@ -33,7 +33,8 @@ const (
 	// grpAccsSQL — фрагмент SQL-запроса, используемый тестовым ожиданием.
 	grpAccsSQL = "select account_id from account_groups"
 	// bumpAccsSQL — фрагмент SQL-запроса, используемый тестовым ожиданием.
-	bumpAccsSQL = "update accounts set revision"
+	bumpAccsSQL    = "update accounts set revision"
+	bumpReportsSQL = "update reports as r set revision"
 )
 
 // Идентификаторы ниже задают группы и учётные записи для проверок связей.
@@ -361,9 +362,9 @@ func TestGroupsRename(t *testing.T) {
 	})
 }
 
-// TestGroupsDelete проверяет удаление группы и её связей с учётными записями.
+// TestGroupsDelete проверяет обновление ревизий перед каскадным удалением связей.
 func TestGroupsDelete(t *testing.T) {
-	t.Run("bumps member accounts and audits count", func(t *testing.T) {
+	t.Run("bumps revisions and audits count", func(t *testing.T) {
 		g, pool := newGroups(t)
 
 		var bumped bumpArgs
@@ -378,6 +379,8 @@ func TestGroupsDelete(t *testing.T) {
 				AddRow(pgID(grpAcc2)))
 		pool.ExpectExec(bumpAccsSQL).WithArgs(&bumped).
 			WillReturnResult(pgxmock.NewResult("UPDATE", 2))
+		pool.ExpectExec(bumpReportsSQL).WithArgs(pgID(grpID)).
+			WillReturnResult(pgxmock.NewResult("UPDATE", 1))
 		pool.ExpectExec(delGrpSQL).WithArgs(pgID(grpID)).
 			WillReturnResult(pgxmock.NewResult("DELETE", 1))
 		expectGrpAudit(pool, "group.delete", "Sales",

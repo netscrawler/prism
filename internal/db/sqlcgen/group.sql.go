@@ -37,6 +37,19 @@ func (q *Queries) BumpAccountsRevision(ctx context.Context, accountIds []pgtype.
 	return result.RowsAffected(), nil
 }
 
+const bumpReportsRevisionForGroup = `-- name: BumpReportsRevisionForGroup :exec
+update reports as r set revision = r.revision + 1
+where exists (
+    select 1 from report_access_groups rg
+    where rg.report_id = r.id and rg.group_id = $1::uuid
+)
+`
+
+func (q *Queries) BumpReportsRevisionForGroup(ctx context.Context, groupID pgtype.UUID) error {
+	_, err := q.db.Exec(ctx, bumpReportsRevisionForGroup, groupID)
+	return err
+}
+
 const createAccessGroup = `-- name: CreateAccessGroup :one
 
 insert into access_groups (id, name, name_norm)

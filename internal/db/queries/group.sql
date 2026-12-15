@@ -50,3 +50,10 @@ select account_id from account_groups where group_id = $1;
 
 -- name: BumpAccountsRevision :execrows
 update accounts set revision = revision + 1 where id = any(sqlc.arg('account_ids')::uuid[]);
+
+-- name: BumpReportsRevisionForGroup :exec
+update reports as r set revision = r.revision + 1
+where exists (
+    select 1 from report_access_groups rg
+    where rg.report_id = r.id and rg.group_id = sqlc.arg('group_id')::uuid
+);

@@ -2,6 +2,7 @@ package middlewares
 
 import (
 	"bytes"
+	"cmp"
 	"io"
 	"log/slog"
 	"net/http"
@@ -10,7 +11,7 @@ import (
 	"time"
 )
 
-// Тела этих путей содержат пароли и токены — не читаем и не логируем.
+// Эти пути могут содержать пароли, токены и параметры поиска.
 var noBodyLogPrefixes = []string{"/api/v1/auth/", "/api/v1/lk/"}
 
 // hasNoBodyLog определяет маршруты, тело которых нельзя записывать в журнал.
@@ -18,6 +19,14 @@ func hasNoBodyLog(path string) bool {
 	return slices.ContainsFunc(noBodyLogPrefixes, func(p string) bool {
 		return strings.HasPrefix(path, p)
 	})
+}
+
+func requestLogURL(r *http.Request) string {
+	if hasNoBodyLog(r.URL.Path) {
+		return cmp.Or(r.Pattern, r.URL.EscapedPath())
+	}
+
+	return r.URL.String()
 }
 
 // responseRecorder запоминает статус и размер HTTP-ответа для журнала.
@@ -52,10 +61,11 @@ func (r *responseRecorder) Write(b []byte) (int, error) {
 	return r.ResponseWriter.Write(b)
 }
 
-// LogRequest записывает итог HTTP-запроса без секретного тела.
+// LogRequest записывает итог HTTP-запроса.
 func (mw *MW) LogRequest(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		start := time.Now()
+		logURL := requestLogURL(r)
 
 		var loggedBody []byte
 
@@ -86,7 +96,7 @@ func (mw *MW) LogRequest(next http.Handler) http.Handler {
 
 		mw.log.InfoContext(r.Context(), "Incoming request",
 			slog.String("method", r.Method),
-			slog.String("url", r.URL.String()),
+			slog.String("url", logURL),
 			slog.String("remote_addr", r.RemoteAddr),
 			slog.String("body", string(loggedBody)),
 		)
@@ -101,7 +111,7 @@ func (mw *MW) LogRequest(next http.Handler) http.Handler {
 		stop := time.Now()
 		mw.log.InfoContext(r.Context(), "Request completed",
 			slog.String("method", r.Method),
-			slog.String("url", r.URL.String()),
+			slog.String("url", logURL),
 			slog.String("remote_addr", r.RemoteAddr),
 			slog.Int("status", rec.status),
 			slog.Int("response_body_size", rec.body.Len()),

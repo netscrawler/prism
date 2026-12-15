@@ -48,6 +48,8 @@ type authDeps struct {
 	Groups *apihandlers.GroupsHandler
 	// Connections управляет подключениями источников.
 	Connections *apihandlers.ConnectionsHandler
+	// Reports обслуживает чтение отчётов в личном кабинете.
+	Reports *apihandlers.ReportsHandler
 	// Sessions управляет сеансами входа.
 	Sessions *auth.Sessions
 	// Limiter ограничивает частоту попыток входа.
@@ -133,6 +135,10 @@ func newAuthDeps(
 			cfg.HTTP.MaxBodyBytes,
 			log,
 		),
+		Reports: apihandlers.NewReportsHandler(
+			reportsvc.NewReportReader(db.GetConn()),
+			log,
+		),
 		Sessions: sessions,
 		Limiter:  rl,
 		Trusted:  trusted,
@@ -178,6 +184,7 @@ func newHTTPServer(
 	usersHandler *apihandlers.UsersHandler,
 	groupsHandler *apihandlers.GroupsHandler,
 	connectionsHandler *apihandlers.ConnectionsHandler,
+	reportsHandler *apihandlers.ReportsHandler,
 	sessions *auth.Sessions,
 	rl *auth.RateLimiter,
 	trusted []netip.Prefix,
@@ -191,6 +198,7 @@ func newHTTPServer(
 			Users:       usersHandler,
 			Groups:      groupsHandler,
 			Connections: connectionsHandler,
+			Reports:     reportsHandler,
 			Sessions:    sessions,
 			Limiter:     rl,
 			Trusted:     trusted,

@@ -91,18 +91,22 @@ func TestMW_LogRequest_SkipsBodyOnAuthPaths(t *testing.T) {
 	// body задаёт тестовое тело ответа HTTP.
 	const body = `{"password":"hunter2"}`
 
-	for _, path := range []string{"/api/v1/auth/login", "/api/v1/lk/tokens"} {
+	for _, path := range []string{"/api/v1/auth/login", "/api/v1/lk/reports"} {
 		logBuf.Reset()
 
 		req := httptest.NewRequest(
 			http.MethodPost,
-			path,
+			path+"?q=private-report",
 			strings.NewReader(body),
 		)
 		h.ServeHTTP(httptest.NewRecorder(), req)
 
 		if strings.Contains(logBuf.String(), "hunter2") {
 			t.Fatalf("%s: body leaked into log: %s", path, logBuf.String())
+		}
+
+		if strings.Contains(logBuf.String(), "private-report") {
+			t.Fatalf("%s: query leaked into log: %s", path, logBuf.String())
 		}
 
 		if seen != body {
@@ -113,7 +117,9 @@ func TestMW_LogRequest_SkipsBodyOnAuthPaths(t *testing.T) {
 
 // TestMW_RecoverMiddleware_WritesJSONInternal проверяет JSON-ответ при панике обработчика.
 func TestMW_RecoverMiddleware_WritesJSONInternal(t *testing.T) {
-	mw := NewMiddleware(slog.New(slog.DiscardHandler), 1024)
+	var logBuf bytes.Buffer
+
+	mw := NewMiddleware(slog.New(slog.NewTextHandler(&logBuf, nil)), 1024)
 
 	h := mw.RequestID(mw.RecoverMiddleware(
 		http.HandlerFunc(
@@ -122,7 +128,19 @@ func TestMW_RecoverMiddleware_WritesJSONInternal(t *testing.T) {
 	))
 
 	rec := httptest.NewRecorder()
-	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/", http.NoBody))
+	req := httptest.NewRequest(
+		http.MethodGet,
+		"/api/v1/lk/reports/private-report?q=private-query",
+		http.NoBody,
+	)
+
+	req.Pattern = "GET /api/v1/lk/reports/{id}"
+
+	h.ServeHTTP(rec, req)
+
+	if strings.Contains(logBuf.String(), "private-") {
+		t.Fatal("request data leaked into log")
+	}
 
 	if rec.Code != http.StatusInternalServerError {
 		t.Fatalf("got status %d", rec.Code)

@@ -56,8 +56,10 @@ func TestReportStoreReadsDSLAndLinkedEntities(t *testing.T) {
 	reports, pool := mockReportStore(t)
 	id := pgtype.UUID{Bytes: uuid.New(), Valid: true}
 	pool.ExpectQuery("GetReportRowByID").WithArgs(id).WillReturnRows(
-		pgxmock.NewRows([]string{"id", "name", "dsl", "active", "archived", "revision", "updated_at", "updated_by_id", "updated_by_login"}).
-			AddRow(id, "orders", []byte(testReportDSL), false, false, int64(1), pgtype.Timestamptz{}, pgtype.UUID{}, "ctl"),
+		pgxmock.NewRows([]string{
+			"id", "name", "dsl", "active", "archived", "revision",
+			"updated_at", "updated_by_id", "updated_by_login", "all_access",
+		}).AddRow(id, "orders", []byte(testReportDSL), false, false, int64(1), pgtype.Timestamptz{}, pgtype.UUID{}, "ctl", false),
 	)
 	pool.ExpectQuery("ListRecipientsByReportID").WithArgs(id).WillReturnRows(
 		pgxmock.NewRows([]string{

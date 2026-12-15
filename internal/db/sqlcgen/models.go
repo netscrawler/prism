@@ -173,6 +173,12 @@ type Report struct {
 	UpdatedAt      pgtype.Timestamptz
 	UpdatedByID    pgtype.UUID
 	UpdatedByLogin string
+	AllAccess      bool
+}
+
+type ReportAccessGroup struct {
+	ReportID pgtype.UUID
+	GroupID  pgtype.UUID
 }
 
 type ReportCron struct {

@@ -23,6 +23,8 @@ const (
 	PermConnectionsRead Perm = "connections.read"
 	// PermConnectionsManage разрешает изменять подключения.
 	PermConnectionsManage Perm = "connections.manage"
+	// PermReportsRead разрешает читать доступные отчёты.
+	PermReportsRead Perm = "reports.read"
 
 	// PermManageDelivery — полномочие рассылок: получатели, чаты, кроны
 	// Строка хранится в accounts.permissions.
@@ -57,6 +59,7 @@ var permRoles = map[Perm][]string{ //nolint:exhaustive // полномочия �
 	PermGroupsRead:        {RoleAdmin, RoleEditor},
 	PermConnectionsRead:   {RoleAdmin, RoleEditor},
 	PermConnectionsManage: {RoleAdmin},
+	PermReportsRead:       {RoleAdmin, RoleEditor, RoleViewer},
 }
 
 // capabilityPerms — полномочия: фиксированный набор из двух

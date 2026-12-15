@@ -16,7 +16,7 @@ func (mw *MW) RecoverMiddleware(next http.Handler) http.Handler {
 				mw.log.Error("panic recovered",
 					"error", err,
 					"method", r.Method,
-					"url", r.URL.String(),
+					"url", requestLogURL(r),
 				)
 
 				httplib.ErrInternal.WriteCtx(w, r)

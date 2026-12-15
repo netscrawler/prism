@@ -1484,6 +1484,97 @@ paths:
           $ref: "#/components/responses/Internal"
         "503":
           $ref: "#/components/responses/ConnectionKeyUnavailable"
+  /api/v1/lk/reports:
+    get:
+      summary: Список отчётов
+      description: >-
+        Viewer получает только доступные ему активные отчёты и только поля краткой
+        проекции. Editor и admin получают расширенную проекцию. Порядок по имени.
+        Total учитывает видимость и фильтры. Некорректный фильтр даёт 400 invalid_query.
+      security:
+        - cookieAuth: []
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Offset"
+        - name: q
+          in: query
+          description: Подстрока имени или заголовка без учёта регистра.
+          schema: {type: string, maxLength: 200}
+        - name: active
+          in: query
+          schema: {type: boolean}
+        - name: archived
+          in: query
+          schema: {type: boolean, default: false}
+        - name: group_id
+          in: query
+          description: >-
+            Для viewer фильтр доступен по группам, в которых он состоит.
+            Чужая или отсутствующая группа даёт пустой результат и total=0.
+          schema: {type: string, format: uuid}
+      responses:
+        "200":
+          description: Страница отчётов
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/PageEnvelope"
+                  - type: object
+                    properties:
+                      items:
+                        type: array
+                        items:
+                          oneOf:
+                            - $ref: "#/components/schemas/ReportListViewer"
+                            - $ref: "#/components/schemas/ReportListFull"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "500":
+          $ref: "#/components/responses/Internal"
+        "503":
+          $ref: "#/components/responses/LDAPUnavailable"
+  /api/v1/lk/reports/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema: {type: string, format: uuid}
+    get:
+      summary: Прочитать отчёт
+      description: Viewer получает безопасную проекцию. Editor и admin получают DSL и ETag.
+      security:
+        - cookieAuth: []
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Отчёт в проекции для роли пользователя
+          headers:
+            ETag:
+              $ref: "#/components/headers/ETag"
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: "#/components/schemas/ReportViewer"
+                  - $ref: "#/components/schemas/ReportFull"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/Internal"
+        "503":
+          $ref: "#/components/responses/LDAPUnavailable"
 components:
   securitySchemes:
     cookieAuth:
@@ -1572,6 +1663,109 @@ components:
           schema:
             $ref: "#/components/schemas/LDAPMappingInput"
   schemas:
+    ReportListViewer:
+      type: object
+      additionalProperties: false
+      required: [id, name, title, uses_period]
+      properties:
+        id: {type: string, format: uuid}
+        name: {type: string}
+        title: {type: string}
+        uses_period: {type: boolean}
+    ReportListFull:
+      type: object
+      additionalProperties: false
+      required: [id, name, title, active, archived, all, groups, updated_at, last_run_status]
+      properties:
+        id: {type: string, format: uuid}
+        name: {type: string}
+        title: {type: string}
+        active: {type: boolean}
+        archived: {type: boolean}
+        all: {type: boolean}
+        groups:
+          type: array
+          items: {type: string, format: uuid}
+        updated_at: {type: string, format: date-time}
+        last_run_status: {type: [string, "null"]}
+    ReportFull:
+      type: object
+      additionalProperties: false
+      required: [id, dsl, version, revision, updated_at, updated_by, archived, access]
+      properties:
+        id: {type: string, format: uuid}
+        dsl:
+          type: object
+          description: DSL v2 со ссылками на общие сущности по имени.
+        version: {type: integer, minimum: 1}
+        revision: {type: integer, minimum: 1}
+        updated_at: {type: string, format: date-time}
+        updated_by:
+          type: object
+          additionalProperties: false
+          required: [id, login]
+          properties:
+            id: {type: [string, "null"], format: uuid}
+            login: {type: string}
+        archived: {type: boolean}
+        access:
+          type: object
+          additionalProperties: false
+          required: [all, groups]
+          properties:
+            all: {type: boolean}
+            groups:
+              type: array
+              items: {type: string, format: uuid}
+    ReportViewer:
+      type: object
+      additionalProperties: false
+      required: [id, name, title, revision, uses_period, default_period, period_presets, parameters, outputs]
+      properties:
+        id: {type: string, format: uuid}
+        name: {type: string}
+        title: {type: string}
+        revision: {type: integer, minimum: 1}
+        uses_period: {type: boolean}
+        default_period: {enum: [today, yesterday, week, month, null]}
+        period_presets:
+          type: array
+          items: {type: string, enum: [today, yesterday, week, month]}
+        parameters:
+          type: array
+          items:
+            $ref: "#/components/schemas/ReportParameterViewer"
+        outputs:
+          type: array
+          items:
+            $ref: "#/components/schemas/ReportOutputViewer"
+    ReportParameterViewer:
+      type: object
+      additionalProperties: false
+      required: [name, type, required]
+      properties:
+        name: {type: string}
+        title: {type: string}
+        description: {type: string}
+        type: {type: string, enum: [string, integer, number, boolean, date, datetime]}
+        required: {type: boolean}
+        default: {type: [string, number, boolean]}
+        enum:
+          type: array
+          items: {type: [string, integer]}
+        minimum: {type: [number, string]}
+        maximum: {type: [number, string]}
+    ReportOutputViewer:
+      type: object
+      additionalProperties: false
+      required: [node_id, title, formats, dashboard]
+      properties:
+        node_id: {type: string}
+        title: {type: string}
+        formats:
+          type: array
+          items: {type: string, enum: [html, pdf, png, xlsx, csv, text]}
+        dashboard: {type: boolean}
     ConnectionKind:
       type: string
       enum: [postgres, grafana, prometheus, zabbix, http, metabase, jira, appmetrica]

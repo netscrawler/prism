@@ -181,7 +181,7 @@ func (q *Queries) FindRecipientIDByName(ctx context.Context, name string) (int32
 }
 
 const getActiveReportRowByName = `-- name: GetActiveReportRowByName :one
-select id, name, dsl, active, archived, revision, updated_at, updated_by_id, updated_by_login from reports where name = $1 and active and not archived
+select id, name, dsl, active, archived, revision, updated_at, updated_by_id, updated_by_login, all_access from reports where name = $1 and active and not archived
 `
 
 func (q *Queries) GetActiveReportRowByName(ctx context.Context, name string) (Report, error) {
@@ -197,12 +197,13 @@ func (q *Queries) GetActiveReportRowByName(ctx context.Context, name string) (Re
 		&i.UpdatedAt,
 		&i.UpdatedByID,
 		&i.UpdatedByLogin,
+		&i.AllAccess,
 	)
 	return i, err
 }
 
 const getAnyReportRowByName = `-- name: GetAnyReportRowByName :one
-select id, name, dsl, active, archived, revision, updated_at, updated_by_id, updated_by_login from reports where name = $1 and not archived
+select id, name, dsl, active, archived, revision, updated_at, updated_by_id, updated_by_login, all_access from reports where name = $1 and not archived
 `
 
 func (q *Queries) GetAnyReportRowByName(ctx context.Context, name string) (Report, error) {
@@ -218,6 +219,7 @@ func (q *Queries) GetAnyReportRowByName(ctx context.Context, name string) (Repor
 		&i.UpdatedAt,
 		&i.UpdatedByID,
 		&i.UpdatedByLogin,
+		&i.AllAccess,
 	)
 	return i, err
 }
@@ -239,7 +241,7 @@ func (q *Queries) GetPublicLink(ctx context.Context, publicID pgtype.UUID) (GetP
 }
 
 const getReportRowByID = `-- name: GetReportRowByID :one
-select id, name, dsl, active, archived, revision, updated_at, updated_by_id, updated_by_login from reports where id = $1 and not archived
+select id, name, dsl, active, archived, revision, updated_at, updated_by_id, updated_by_login, all_access from reports where id = $1 and not archived
 `
 
 func (q *Queries) GetReportRowByID(ctx context.Context, id pgtype.UUID) (Report, error) {
@@ -255,6 +257,7 @@ func (q *Queries) GetReportRowByID(ctx context.Context, id pgtype.UUID) (Report,
 		&i.UpdatedAt,
 		&i.UpdatedByID,
 		&i.UpdatedByLogin,
+		&i.AllAccess,
 	)
 	return i, err
 }
@@ -522,7 +525,7 @@ func (q *Queries) ListReportLinkedCrons(ctx context.Context, name string) ([]Lis
 }
 
 const listReportRows = `-- name: ListReportRows :many
-select id, name, dsl, active, archived, revision, updated_at, updated_by_id, updated_by_login from reports where not archived order by name
+select id, name, dsl, active, archived, revision, updated_at, updated_by_id, updated_by_login, all_access from reports where not archived order by name
 `
 
 func (q *Queries) ListReportRows(ctx context.Context) ([]Report, error) {
@@ -544,6 +547,7 @@ func (q *Queries) ListReportRows(ctx context.Context) ([]Report, error) {
 			&i.UpdatedAt,
 			&i.UpdatedByID,
 			&i.UpdatedByLogin,
+			&i.AllAccess,
 		); err != nil {
 			return nil, err
 		}
