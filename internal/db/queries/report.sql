@@ -25,11 +25,21 @@ insert into reports (id, name, dsl, active, updated_by_id, updated_by_login)
 values ($1, $2, $3, $4, sqlc.arg(updated_by_id), coalesce(sqlc.narg(updated_by_login)::text, 'ctl'))
 on conflict (name) do nothing returning id;
 
--- name: GetPublicLink :one
-select report_id, expires_at from public_reports where public_id = $1;
+-- name: GetReportRowByPublicLink :one
+select r.* from public_reports p
+join reports r on r.id = p.report_id
+where p.public_id = $1 and not r.archived and p.revoked_at is null
+  and (p.expires_at is null or p.expires_at > now());
+
+-- name: PublicLinkExists :one
+select exists (select 1 from public_reports where public_id = $1);
 
 -- name: CreatePublicLink :one
-insert into public_reports (public_id, report_id, expires_at) values ($1, $2, $3) returning public_id;
+insert into public_reports (public_id, report_id, expires_at)
+select sqlc.arg(public_id)::uuid, id, sqlc.narg(expires_at)::timestamptz
+from reports where name = sqlc.arg(report_name) and not archived
+for share
+returning public_id;
 
 -- name: ListPublicLinks :many
 select p.public_id, r.name as report_name, p.created_at, p.expires_at
@@ -40,7 +50,12 @@ order by p.created_at desc;
 
 -- name: ExpirePublicLink :execrows
 update public_reports set expires_at = now()
-where public_id = $1 and (expires_at is null or expires_at > now());
+where public_id = $1 and report_id is not null and revoked_at is null
+  and (expires_at is null or expires_at > now());
+
+-- name: RevokeReportPublicLinks :exec
+update public_reports set revoked_at = now(), expires_at = least(expires_at, now())
+where report_id = $1 and revoked_at is null;
 
 -- name: ListRecipientsByReportID :many
 select

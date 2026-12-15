@@ -29,6 +29,15 @@ func (q *Queries) AppendReportVersion(ctx context.Context, arg AppendReportVersi
 	return err
 }
 
+const deleteArchivedReport = `-- name: DeleteArchivedReport :exec
+delete from reports where id = $1 and archived
+`
+
+func (q *Queries) DeleteArchivedReport(ctx context.Context, id pgtype.UUID) error {
+	_, err := q.db.Exec(ctx, deleteArchivedReport, id)
+	return err
+}
+
 const getReportForValidation = `-- name: GetReportForValidation :one
 select name from reports where id = $1
 `
@@ -41,20 +50,50 @@ func (q *Queries) GetReportForValidation(ctx context.Context, id pgtype.UUID) (s
 }
 
 const lockReportForWrite = `-- name: LockReportForWrite :one
-select name, revision, archived from reports where id = $1 for update
+select name, revision, archived, active, dsl, all_access from reports where id = $1 for update
 `
 
 type LockReportForWriteRow struct {
-	Name     string
-	Revision int64
-	Archived bool
+	Name      string
+	Revision  int64
+	Archived  bool
+	Active    bool
+	Dsl       []byte
+	AllAccess bool
 }
 
 func (q *Queries) LockReportForWrite(ctx context.Context, id pgtype.UUID) (LockReportForWriteRow, error) {
 	row := q.db.QueryRow(ctx, lockReportForWrite, id)
 	var i LockReportForWriteRow
-	err := row.Scan(&i.Name, &i.Revision, &i.Archived)
+	err := row.Scan(
+		&i.Name,
+		&i.Revision,
+		&i.Archived,
+		&i.Active,
+		&i.Dsl,
+		&i.AllAccess,
+	)
 	return i, err
+}
+
+const replaceReportAccessGroups = `-- name: ReplaceReportAccessGroups :exec
+with removed as (
+    delete from report_access_groups
+    where report_id = $1::uuid and not (group_id = any($2::uuid[]))
+)
+insert into report_access_groups (report_id, group_id)
+select $1::uuid, unnest($2::uuid[])
+on conflict (report_id, group_id) do nothing
+`
+
+type ReplaceReportAccessGroupsParams struct {
+	ReportID pgtype.UUID
+	Ids      []pgtype.UUID
+}
+
+func (q *Queries) ReplaceReportAccessGroups(ctx context.Context, arg ReplaceReportAccessGroupsParams) error {
+	_, err := q.db.Exec(ctx, replaceReportAccessGroups, arg.ReportID, arg.Ids)
+	return err
 }
 
 const replaceReportCrons = `-- name: ReplaceReportCrons :exec
@@ -107,6 +146,57 @@ func (q *Queries) ReserveReportName(ctx context.Context, nameNorm string) (int64
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const setReportArchived = `-- name: SetReportArchived :exec
+update reports
+set archived = $1, dsl = $2, active = false,
+    revision = revision + 1, updated_at = now(),
+    updated_by_id = $3, updated_by_login = $4
+where id = $5
+`
+
+type SetReportArchivedParams struct {
+	Archived       bool
+	Dsl            []byte
+	UpdatedByID    pgtype.UUID
+	UpdatedByLogin string
+	ID             pgtype.UUID
+}
+
+func (q *Queries) SetReportArchived(ctx context.Context, arg SetReportArchivedParams) error {
+	_, err := q.db.Exec(ctx, setReportArchived,
+		arg.Archived,
+		arg.Dsl,
+		arg.UpdatedByID,
+		arg.UpdatedByLogin,
+		arg.ID,
+	)
+	return err
+}
+
+const updateReportAccess = `-- name: UpdateReportAccess :exec
+update reports
+set all_access = $1, revision = revision + 1,
+    updated_at = now(), updated_by_id = $2, updated_by_login = $3
+where id = $4
+`
+
+type UpdateReportAccessParams struct {
+	AllAccess      bool
+	UpdatedByID    pgtype.UUID
+	UpdatedByLogin string
+	ID             pgtype.UUID
+}
+
+func (q *Queries) UpdateReportAccess(ctx context.Context, arg UpdateReportAccessParams) error {
+	_, err := q.db.Exec(ctx, updateReportAccess,
+		arg.AllAccess,
+		arg.UpdatedByID,
+		arg.UpdatedByLogin,
+		arg.ID,
+	)
+	return err
 }
 
 const updateReportDSL = `-- name: UpdateReportDSL :exec

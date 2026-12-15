@@ -2,7 +2,32 @@
 insert into report_names (name_norm) values ($1) on conflict (name_norm) do nothing;
 
 -- name: LockReportForWrite :one
-select name, revision, archived from reports where id = $1 for update;
+select name, revision, archived, active, dsl, all_access from reports where id = $1 for update;
+
+-- name: UpdateReportAccess :exec
+update reports
+set all_access = sqlc.arg(all_access), revision = revision + 1,
+    updated_at = now(), updated_by_id = sqlc.arg(updated_by_id), updated_by_login = sqlc.arg(updated_by_login)
+where id = sqlc.arg(id);
+
+-- name: ReplaceReportAccessGroups :exec
+with removed as (
+    delete from report_access_groups
+    where report_id = sqlc.arg(report_id)::uuid and not (group_id = any(sqlc.arg(ids)::uuid[]))
+)
+insert into report_access_groups (report_id, group_id)
+select sqlc.arg(report_id)::uuid, unnest(sqlc.arg(ids)::uuid[])
+on conflict (report_id, group_id) do nothing;
+
+-- name: SetReportArchived :exec
+update reports
+set archived = sqlc.arg(archived), dsl = sqlc.arg(dsl), active = false,
+    revision = revision + 1, updated_at = now(),
+    updated_by_id = sqlc.arg(updated_by_id), updated_by_login = sqlc.arg(updated_by_login)
+where id = sqlc.arg(id);
+
+-- name: DeleteArchivedReport :exec
+delete from reports where id = $1 and archived;
 
 -- name: GetReportForValidation :one
 select name from reports where id = $1;

@@ -133,7 +133,7 @@ L1.1…L1.6 → L2.1…L2.3 → L3.1…L3.2 → S1.1
 |---|---|---|---|---|---|
 | L6.1 `lk-reports-write` | Создание, правка, validate, реестр имён, If-Match | LK-RPT-05..08, LK-LIFE-01, LK-LIFE-09, LK-LIFE-11..13, LK-LIFE-16 | A09 ч. → L6.3, A26 ч. → L6.3, A35 | ✓ | — |
 | L6.2 `lk-report-versions` | Версии, diff, откат | LK-VER-01..04, LK-LIFE-05 | A10 ч. → L6.3 | ✓ | — |
-| L6.3 `lk-report-lifecycle-access` | Архив, восстановление, удаление, копия, доступ и `publish_reports` | LK-RPT-09, LK-RPT-11..12, LK-LIFE-03 | A09, A10, A12, A26, A27 ч. → L7.7 | — | ✓ |
+| L6.3 `lk-report-lifecycle-access` | Архив, восстановление, удаление, копия, доступ и `publish_reports` | LK-RPT-09, LK-RPT-11..12, LK-LIFE-03 | A09, A10 ч. → L7.2, A12, A26, A27 ч. → L7.7 | ✓ | ✓ |
 | L6.4 `lk-ctl-bot-write` | `ctl apply` create-only, `ctl export`, аудит ctl, пути записи бота | LK-LIFE-08, LK-AUD-05 | A13 | — | — |
 
 ## ЛК-7: запуски, файлы, доставка, публичные ссылки

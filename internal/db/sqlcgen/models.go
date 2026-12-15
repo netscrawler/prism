@@ -180,6 +180,7 @@ type PublicReport struct {
 	ReportID  pgtype.UUID
 	CreatedAt pgtype.Timestamptz
 	ExpiresAt pgtype.Timestamptz
+	RevokedAt pgtype.Timestamptz
 }
 
 type Recipient struct {

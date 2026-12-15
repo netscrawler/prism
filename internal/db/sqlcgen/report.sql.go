@@ -74,17 +74,21 @@ func (q *Queries) CreateEmailTemplate(ctx context.Context, arg CreateEmailTempla
 }
 
 const createPublicLink = `-- name: CreatePublicLink :one
-insert into public_reports (public_id, report_id, expires_at) values ($1, $2, $3) returning public_id
+insert into public_reports (public_id, report_id, expires_at)
+select $1::uuid, id, $2::timestamptz
+from reports where name = $3 and not archived
+for share
+returning public_id
 `
 
 type CreatePublicLinkParams struct {
-	PublicID  pgtype.UUID
-	ReportID  pgtype.UUID
-	ExpiresAt pgtype.Timestamptz
+	PublicID   pgtype.UUID
+	ExpiresAt  pgtype.Timestamptz
+	ReportName string
 }
 
 func (q *Queries) CreatePublicLink(ctx context.Context, arg CreatePublicLinkParams) (pgtype.UUID, error) {
-	row := q.db.QueryRow(ctx, createPublicLink, arg.PublicID, arg.ReportID, arg.ExpiresAt)
+	row := q.db.QueryRow(ctx, createPublicLink, arg.PublicID, arg.ExpiresAt, arg.ReportName)
 	var public_id pgtype.UUID
 	err := row.Scan(&public_id)
 	return public_id, err
@@ -156,7 +160,8 @@ func (q *Queries) CreateReportDSL(ctx context.Context, arg CreateReportDSLParams
 
 const expirePublicLink = `-- name: ExpirePublicLink :execrows
 update public_reports set expires_at = now()
-where public_id = $1 and (expires_at is null or expires_at > now())
+where public_id = $1 and report_id is not null and revoked_at is null
+  and (expires_at is null or expires_at > now())
 `
 
 func (q *Queries) ExpirePublicLink(ctx context.Context, publicID pgtype.UUID) (int64, error) {
@@ -233,28 +238,37 @@ func (q *Queries) GetAnyReportRowByName(ctx context.Context, name string) (Repor
 	return i, err
 }
 
-const getPublicLink = `-- name: GetPublicLink :one
-select report_id, expires_at from public_reports where public_id = $1
-`
-
-type GetPublicLinkRow struct {
-	ReportID  pgtype.UUID
-	ExpiresAt pgtype.Timestamptz
-}
-
-func (q *Queries) GetPublicLink(ctx context.Context, publicID pgtype.UUID) (GetPublicLinkRow, error) {
-	row := q.db.QueryRow(ctx, getPublicLink, publicID)
-	var i GetPublicLinkRow
-	err := row.Scan(&i.ReportID, &i.ExpiresAt)
-	return i, err
-}
-
 const getReportRowByID = `-- name: GetReportRowByID :one
 select id, name, dsl, active, archived, revision, updated_at, updated_by_id, updated_by_login, all_access from reports where id = $1 and not archived
 `
 
 func (q *Queries) GetReportRowByID(ctx context.Context, id pgtype.UUID) (Report, error) {
 	row := q.db.QueryRow(ctx, getReportRowByID, id)
+	var i Report
+	err := row.Scan(
+		&i.ID,
+		&i.Name,
+		&i.Dsl,
+		&i.Active,
+		&i.Archived,
+		&i.Revision,
+		&i.UpdatedAt,
+		&i.UpdatedByID,
+		&i.UpdatedByLogin,
+		&i.AllAccess,
+	)
+	return i, err
+}
+
+const getReportRowByPublicLink = `-- name: GetReportRowByPublicLink :one
+select r.id, r.name, r.dsl, r.active, r.archived, r.revision, r.updated_at, r.updated_by_id, r.updated_by_login, r.all_access from public_reports p
+join reports r on r.id = p.report_id
+where p.public_id = $1 and not r.archived and p.revoked_at is null
+  and (p.expires_at is null or p.expires_at > now())
+`
+
+func (q *Queries) GetReportRowByPublicLink(ctx context.Context, publicID pgtype.UUID) (Report, error) {
+	row := q.db.QueryRow(ctx, getReportRowByPublicLink, publicID)
 	var i Report
 	err := row.Scan(
 		&i.ID,
@@ -604,4 +618,25 @@ func (q *Queries) ListReportsForLK(ctx context.Context, arg ListReportsForLKPara
 		return nil, err
 	}
 	return items, nil
+}
+
+const publicLinkExists = `-- name: PublicLinkExists :one
+select exists (select 1 from public_reports where public_id = $1)
+`
+
+func (q *Queries) PublicLinkExists(ctx context.Context, publicID pgtype.UUID) (bool, error) {
+	row := q.db.QueryRow(ctx, publicLinkExists, publicID)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
+const revokeReportPublicLinks = `-- name: RevokeReportPublicLinks :exec
+update public_reports set revoked_at = now(), expires_at = least(expires_at, now())
+where report_id = $1 and revoked_at is null
+`
+
+func (q *Queries) RevokeReportPublicLinks(ctx context.Context, reportID pgtype.UUID) error {
+	_, err := q.db.Exec(ctx, revokeReportPublicLinks, reportID)
+	return err
 }

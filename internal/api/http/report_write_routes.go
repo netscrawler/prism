@@ -36,6 +36,16 @@ func registerReportWriteRoutes(
 			reports.Rollback,
 		)
 	})
+	r.Group("/reports/{id}", func(r *authmw.PermRouter) {
+		r.Use(handlers.DecodeReportLifecycle(maxBodyBytes))
+		r.Use(session...)
+		r.Use(reports.CheckReportWriteAccess)
+		r.Post("/archive", auth.PermReportsWrite, reports.Archive)
+		r.Post("/restore", auth.PermReportsManage, reports.Restore)
+		r.Delete("", auth.PermReportsManage, reports.Delete)
+		r.Post("/copy", auth.PermReportsWrite, reports.Copy)
+		r.Put("/access", auth.PermReportsWrite, reports.SetAccess)
+	})
 }
 
 func registerReportVersionReadRoutes(

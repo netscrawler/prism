@@ -31,6 +31,8 @@ const (
 	PermReportsRead Perm = "reports.read"
 	// PermReportsWrite разрешает создавать и редактировать отчёты.
 	PermReportsWrite Perm = "reports.write"
+	// PermReportsManage разрешает восстанавливать и окончательно удалять отчёты.
+	PermReportsManage Perm = "reports.manage"
 	// PermEditorContractsRead разрешает читать контракты редактора отчётов.
 	PermEditorContractsRead Perm = "editor_contracts.read"
 
@@ -74,6 +76,7 @@ var permRoles = map[Perm][]string{ //nolint:exhaustive // полномочия �
 	PermSecretsManage:       {RoleAdmin},
 	PermReportsRead:         {RoleAdmin, RoleEditor, RoleViewer},
 	PermReportsWrite:        {RoleAdmin, RoleEditor},
+	PermReportsManage:       {RoleAdmin},
 	PermEditorContractsRead: {RoleAdmin, RoleEditor},
 	PermSharedEntitiesRead:  {RoleAdmin, RoleEditor},
 }

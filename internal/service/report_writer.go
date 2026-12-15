@@ -50,6 +50,7 @@ type ReportWriter struct {
 	pool   db.TxBeginner
 	source *connection.Source
 	log    *slog.Logger
+	runs   reportLifecycleRuns
 }
 
 // NewReportWriter создаёт сервис записи отчётов.
@@ -77,28 +78,9 @@ func (w *ReportWriter) Create(
 			return err
 		}
 
-		report, refs, err := w.checkInput(ctx, q, input, nil)
-		if err != nil {
-			return err
-		}
+		var err error
 
-		actor, _ := audit.ActorFrom(ctx)
-
-		id, err := store.InsertReport(ctx, q, sqlcgen.CreateReportDSLParams{
-			ID:   pgtype.UUID{Bytes: uuid.New(), Valid: true},
-			Name: report.Name,
-			Dsl:  input.DSL,
-			UpdatedByID: pgtype.UUID{
-				Bytes: actor.ID,
-				Valid: actor.ID != uuid.Nil,
-			},
-			UpdatedByLogin: &actor.Login,
-		}, input.Comment)
-		if err != nil {
-			return err
-		}
-
-		created, err = finishReportWrite(ctx, q, id, refs, reportCreateAction)
+		created, err = w.insert(ctx, q, input, reportCreateAction)
 
 		return err
 	})
@@ -112,6 +94,36 @@ func (w *ReportWriter) Create(
 	}
 
 	return created, nil
+}
+
+func (w *ReportWriter) insert(
+	ctx context.Context,
+	q *sqlcgen.Queries,
+	input ReportInput,
+	action string,
+) (sqlcgen.GetLKReportRow, error) {
+	report, refs, err := w.checkInput(ctx, q, input, nil)
+	if err != nil {
+		return sqlcgen.GetLKReportRow{}, err
+	}
+
+	actor, _ := audit.ActorFrom(ctx)
+
+	id, err := store.InsertReport(ctx, q, sqlcgen.CreateReportDSLParams{
+		ID:   pgtype.UUID{Bytes: uuid.New(), Valid: true},
+		Name: report.Name,
+		Dsl:  input.DSL,
+		UpdatedByID: pgtype.UUID{
+			Bytes: actor.ID,
+			Valid: actor.ID != uuid.Nil,
+		},
+		UpdatedByLogin: &actor.Login,
+	}, input.Comment)
+	if err != nil {
+		return sqlcgen.GetLKReportRow{}, err
+	}
+
+	return finishReportWrite(ctx, q, id, refs, action)
 }
 
 // Update заменяет DSL при совпадении ревизии и сохраняет новый снимок версии.
@@ -156,27 +168,17 @@ func (w *ReportWriter) saveRevision(
 	}
 
 	err := db.ExecTx(ctx, w.pool, func(q *sqlcgen.Queries) error {
-		if err := auth.CheckMutationPermission(
+		reportID := pgtype.UUID{Bytes: id, Valid: true}
+
+		current, err := lockReportMutation(
 			ctx,
 			q,
+			reportID,
+			revision,
 			auth.PermReportsWrite,
-		); err != nil {
-			return err
-		}
-
-		reportID := pgtype.UUID{Bytes: id, Valid: true}
-		current, err := q.LockReportForWrite(ctx, reportID)
-
-		if errors.Is(err, pgx.ErrNoRows) {
-			return models.ErrNotFound
-		}
-
+		)
 		if err != nil {
-			return fmt.Errorf("lock report for update: %w", err)
-		}
-
-		if current.Revision != revision {
-			return &store.VersionConflictError{Current: current.Revision}
+			return err
 		}
 
 		if current.Archived {
@@ -312,7 +314,9 @@ func (w *ReportWriter) auditFailure(
 			cause,
 		); !conflict &&
 			!errors.Is(cause, models.ErrAlreadyExist) &&
-			!errors.Is(cause, ErrReportArchived) {
+			!errors.Is(cause, ErrReportArchived) &&
+			!errors.Is(cause, ErrReportNotArchived) &&
+			!errors.Is(cause, ErrReportRunInProgress) {
 			return cause
 		}
 
@@ -453,16 +457,16 @@ func finishReportWrite(
 		)
 	}
 
-	if _, err := db.BumpSchedulerRevision(ctx, q); err != nil {
-		return sqlcgen.GetLKReportRow{}, err
-	}
+	return finishReportMutation(ctx, q, id, action)
+}
 
-	if err := audit.Write(ctx, q, audit.Event{
-		Action:     action,
-		ObjectType: "report",
-		ObjectKey:  uuid.UUID(id.Bytes).String(),
-		Result:     audit.ResultSuccess,
-	}); err != nil {
+func finishReportMutation(
+	ctx context.Context,
+	q *sqlcgen.Queries,
+	id pgtype.UUID,
+	action string,
+) (sqlcgen.GetLKReportRow, error) {
+	if _, err := auditReportMutation(ctx, q, id, action); err != nil {
 		return sqlcgen.GetLKReportRow{}, err
 	}
 
@@ -472,5 +476,24 @@ func finishReportWrite(
 		ID:         id,
 		Privileged: true,
 		AccountID:  pgtype.UUID{Bytes: principal.AccountID, Valid: true},
+	})
+}
+
+func auditReportMutation(
+	ctx context.Context,
+	q *sqlcgen.Queries,
+	id pgtype.UUID,
+	action string,
+) (models.SchedulerStatus, error) {
+	status, err := db.BumpSchedulerRevision(ctx, q)
+	if err != nil {
+		return status, err
+	}
+
+	return status, audit.Write(ctx, q, audit.Event{
+		Action:     action,
+		ObjectType: "report",
+		ObjectKey:  uuid.UUID(id.Bytes).String(),
+		Result:     audit.ResultSuccess,
 	})
 }

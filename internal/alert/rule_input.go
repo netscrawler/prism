@@ -134,7 +134,7 @@ func validateScope(
 	case "reports":
 		lookup = q.LockAlertScopeReports
 	case "groups":
-		lookup = q.LockAlertScopeGroups
+		lookup = q.LockAccessGroupIDs
 	default:
 		return nil, &RuleValidationError{
 			"/scope/kind",

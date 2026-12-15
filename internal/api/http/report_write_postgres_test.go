@@ -255,7 +255,12 @@ func newReportWriteFixture(t *testing.T) sharedEntityFixture {
 	)
 	router := httplib.NewRouter()
 	routes := authmw.NewPermRouter(router)
-	registerReportWriteRoutes(routes, reports, 1<<20)
+	registerReportWriteRoutes(
+		routes,
+		reports,
+		1<<20,
+		authmw.CSRF("https://lk.example.test"),
+	)
 	registerReportVersionReadRoutes(routes, reports)
 
 	return sharedEntityFixture{

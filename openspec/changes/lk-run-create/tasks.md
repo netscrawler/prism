@@ -11,7 +11,7 @@
 
 - [ ] 2.1 Снимок (D4) и `dependency_changed` при старте. Тест S08: правка подключения после принятия — `failed/dependency_changed`; правка отчёта не меняет снимок. Проверка: `go test ./internal/runqueue/...`.
 - [ ] 2.2 Идемпотентность (D2). Тесты A14 и A28: конкурентные одинаковые запросы — один запуск; другое тело — 409; повтор после правки отчёта — прежний ID; через 24 часа ключ не действует; без ключа — 400. Проверка: `go test ./internal/runqueue/...`.
-- [ ] 2.3 Режимы, `report_revision`, `export_nodes`, `nothing_to_deliver` для Telegram, `confirm`, ограничения `run_in_progress`/`production_run_in_progress` (D1, D3); OpenAPI `POST lk/reports/{id}/runs`, затем обработчик и аудит. Тесты по сценариям спеки. Проверка: `go test ./internal/api/http/...` и контрактный тест.
+- [ ] 2.3 Режимы, `report_revision`, `export_nodes`, `nothing_to_deliver` для Telegram, `confirm`, ограничения `run_in_progress`/`production_run_in_progress` (D1, D3); OpenAPI `POST lk/reports/{id}/runs`, затем обработчик и аудит. Тесты по сценариям спеки и A10: запрос запуска архивного отчёта от editor/admin получает 409 `report_archived`. Проверка: `go test ./internal/api/http/...` и контрактный тест.
 
 ## 3. Исполнение
 

@@ -84,6 +84,3 @@ select id, type from recipients where public_id = $1;
 
 -- name: LockAlertScopeReports :many
 select id from reports where id = any($1::uuid[]) for key share;
-
--- name: LockAlertScopeGroups :many
-select id from access_groups where id = any($1::uuid[]) for key share;

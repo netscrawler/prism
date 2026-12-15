@@ -249,6 +249,11 @@ func (g *Groups) Delete(ctx context.Context, id uuid.UUID) error {
 			return fmt.Errorf("bump accounts revision: %w", berr)
 		}
 
+		// Новые связи с отчётами берут блокировку группы до блокировки отчёта.
+		if lockErr := q.LockAccessGroupForDelete(ctx, gid); lockErr != nil {
+			return fmt.Errorf("lock access group for deletion: %w", lockErr)
+		}
+
 		if bumpErr := q.BumpReportsRevisionForGroup(ctx, gid); bumpErr != nil {
 			return fmt.Errorf("bump reports revision: %w", bumpErr)
 		}

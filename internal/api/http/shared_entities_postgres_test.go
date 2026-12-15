@@ -202,7 +202,8 @@ func TestPostgresSharedEntitiesProtectRecipientOfConcurrentAlertRule(
 	var fk *pgconn.PgError
 
 	require.ErrorAs(t, err, &fk)
-	require.Equal(t, "23503", fk.Code)
+	require.Contains(t, []string{"23503", "23001"}, fk.Code)
+	require.Equal(t, "alert_rules_recipient_id_fkey", fk.ConstraintName)
 
 	_, err = f.pool.Exec(ctx, "delete from alert_rules where id = $1", ruleID)
 	require.NoError(t, err)

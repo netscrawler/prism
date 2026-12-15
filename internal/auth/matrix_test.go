@@ -27,6 +27,9 @@ func TestAllowed(t *testing.T) {
 		{RoleAdmin, PermReportsRead, true},
 		{RoleEditor, PermReportsRead, true},
 		{RoleViewer, PermReportsRead, true},
+		{RoleAdmin, PermReportsManage, true},
+		{RoleEditor, PermReportsManage, false},
+		{RoleViewer, PermReportsManage, false},
 		{"root", PermSelfManage, false}, // неизвестная роль
 		{RoleAdmin, "unknown", false},   // неизвестное право
 		{"", PermSelfManage, false},

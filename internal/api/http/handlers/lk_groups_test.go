@@ -351,6 +351,8 @@ func TestGroupsDelete_MembershipDropped(t *testing.T) {
 				AddRow(pg(acc2)))
 		p.ExpectExec(bumpAccsQ).WithArgs(pgxmock.AnyArg()).
 			WillReturnResult(pgxmock.NewResult("UPDATE", 2))
+		p.ExpectExec("LockAccessGroupForDelete").WithArgs(pg(grpID)).
+			WillReturnResult(pgxmock.NewResult("SELECT", 1))
 		p.ExpectExec("BumpReportsRevisionForGroup").WithArgs(pg(grpID)).
 			WillReturnResult(pgxmock.NewResult("UPDATE", 0))
 		p.ExpectExec(delGrpQ).WithArgs(pg(grpID)).

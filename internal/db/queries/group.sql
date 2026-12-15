@@ -27,6 +27,12 @@ returning id, name, name_norm, created_at, revision;
 -- name: DeleteAccessGroup :execrows
 delete from access_groups where id = $1;
 
+-- name: LockAccessGroupForDelete :exec
+select id from access_groups where id = $1 for update;
+
+-- name: LockAccessGroupIDs :many
+select id from access_groups where id = any(sqlc.arg(ids)::uuid[]) for key share;
+
 -- name: ListAccessGroups :many
 select id, name, revision, created_at
 from access_groups

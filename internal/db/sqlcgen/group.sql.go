@@ -234,6 +234,39 @@ func (q *Queries) ListGroupAccountIDs(ctx context.Context, groupID pgtype.UUID) 
 	return items, nil
 }
 
+const lockAccessGroupForDelete = `-- name: LockAccessGroupForDelete :exec
+select id from access_groups where id = $1 for update
+`
+
+func (q *Queries) LockAccessGroupForDelete(ctx context.Context, id pgtype.UUID) error {
+	_, err := q.db.Exec(ctx, lockAccessGroupForDelete, id)
+	return err
+}
+
+const lockAccessGroupIDs = `-- name: LockAccessGroupIDs :many
+select id from access_groups where id = any($1::uuid[]) for key share
+`
+
+func (q *Queries) LockAccessGroupIDs(ctx context.Context, ids []pgtype.UUID) ([]pgtype.UUID, error) {
+	rows, err := q.db.Query(ctx, lockAccessGroupIDs, ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []pgtype.UUID
+	for rows.Next() {
+		var id pgtype.UUID
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const renameAccessGroup = `-- name: RenameAccessGroup :one
 update access_groups
 set name      = $2,

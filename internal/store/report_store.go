@@ -12,6 +12,7 @@ import (
 	"support_bot/internal/models"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
@@ -133,16 +134,25 @@ func (s *ReportStore) GetByPublicID(
 		return nil, fmt.Errorf("parse public id: %w", err)
 	}
 
-	link, err := s.q.GetPublicLink(ctx, id)
-	if err != nil {
-		return nil, translateNoRows(err)
+	row, err := s.q.GetReportRowByPublicLink(ctx, id)
+	if err == nil {
+		return s.assemble(ctx, row)
 	}
 
-	if link.ExpiresAt.Valid && !link.ExpiresAt.Time.After(time.Now()) {
+	if !errors.Is(err, pgx.ErrNoRows) {
+		return nil, fmt.Errorf("load public report: %w", err)
+	}
+
+	exists, err := s.q.PublicLinkExists(ctx, id)
+	if err != nil {
+		return nil, fmt.Errorf("check public link: %w", err)
+	}
+
+	if exists {
 		return nil, models.ErrLinkExpired
 	}
 
-	return s.GetByID(ctx, link.ReportID)
+	return nil, models.ErrNotFound
 }
 
 // CreatePublicLink создаёт ссылку на отчёт; ttl == 0 — бессрочная.
@@ -151,11 +161,6 @@ func (s *ReportStore) CreatePublicLink(
 	reportName string,
 	ttl time.Duration,
 ) (string, error) {
-	row, err := s.q.GetAnyReportRowByName(ctx, reportName)
-	if err != nil {
-		return "", translateNoRows(err)
-	}
-
 	var expires pgtype.Timestamptz
 
 	if ttl > 0 {
@@ -165,11 +170,11 @@ func (s *ReportStore) CreatePublicLink(
 	id := uuid.New()
 
 	if _, err := s.q.CreatePublicLink(ctx, sqlcgen.CreatePublicLinkParams{
-		PublicID:  pgtype.UUID{Bytes: id, Valid: true},
-		ReportID:  row.ID,
-		ExpiresAt: expires,
+		PublicID:   pgtype.UUID{Bytes: id, Valid: true},
+		ReportName: reportName,
+		ExpiresAt:  expires,
 	}); err != nil {
-		return "", fmt.Errorf("create public link: %w", err)
+		return "", fmt.Errorf("create public link: %w", translateNoRows(err))
 	}
 
 	return id.String(), nil
@@ -228,8 +233,13 @@ func (s *ReportStore) ExpirePublicLink(
 		return true, nil
 	}
 
-	if _, err := s.q.GetPublicLink(ctx, id); err != nil {
-		return false, translateNoRows(err)
+	exists, err := s.q.PublicLinkExists(ctx, id)
+	if err != nil {
+		return false, fmt.Errorf("check public link: %w", err)
+	}
+
+	if !exists {
+		return false, models.ErrNotFound
 	}
 
 	return false, nil

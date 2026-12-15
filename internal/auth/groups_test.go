@@ -379,6 +379,8 @@ func TestGroupsDelete(t *testing.T) {
 				AddRow(pgID(grpAcc2)))
 		pool.ExpectExec(bumpAccsSQL).WithArgs(&bumped).
 			WillReturnResult(pgxmock.NewResult("UPDATE", 2))
+		pool.ExpectExec("LockAccessGroupForDelete").WithArgs(pgID(grpID)).
+			WillReturnResult(pgxmock.NewResult("SELECT", 1))
 		pool.ExpectExec(bumpReportsSQL).WithArgs(pgID(grpID)).
 			WillReturnResult(pgxmock.NewResult("UPDATE", 1))
 		pool.ExpectExec(delGrpSQL).WithArgs(pgID(grpID)).

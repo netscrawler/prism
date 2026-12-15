@@ -303,30 +303,6 @@ func (q *Queries) LockAlertRule(ctx context.Context, id pgtype.UUID) (LockAlertR
 	return i, err
 }
 
-const lockAlertScopeGroups = `-- name: LockAlertScopeGroups :many
-select id from access_groups where id = any($1::uuid[]) for key share
-`
-
-func (q *Queries) LockAlertScopeGroups(ctx context.Context, dollar_1 []pgtype.UUID) ([]pgtype.UUID, error) {
-	rows, err := q.db.Query(ctx, lockAlertScopeGroups, dollar_1)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []pgtype.UUID
-	for rows.Next() {
-		var id pgtype.UUID
-		if err := rows.Scan(&id); err != nil {
-			return nil, err
-		}
-		items = append(items, id)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const lockAlertScopeReports = `-- name: LockAlertScopeReports :many
 select id from reports where id = any($1::uuid[]) for key share
 `

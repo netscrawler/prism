@@ -21,7 +21,8 @@ import (
 )
 
 const (
-	reportObjectType = "report"
+	reportObjectType   = "report"
+	reportDeleteAction = "report.delete"
 )
 
 type reportWriteKey struct{}
@@ -85,20 +86,17 @@ func (h *ReportsHandler) CheckReportWriteAccess(
 			return
 		}
 
-		if auth.HasPerm(p, auth.PermReportsWrite) {
+		action := reportWriteAction(r)
+		perm := auth.PermReportsWrite
+
+		if action == "report.restore" || action == reportDeleteAction {
+			perm = auth.PermReportsManage
+		}
+
+		if auth.HasPerm(p, perm) {
 			next.ServeHTTP(w, r)
 
 			return
-		}
-
-		action := "report.validate"
-		switch {
-		case r.Method == http.MethodPut:
-			action = "report.update"
-		case strings.HasSuffix(r.Pattern, "/rollback"):
-			action = "report.rollback"
-		case !strings.HasSuffix(r.Pattern, "/validate"):
-			action = "report.create"
 		}
 
 		denied := h.writer.AuditDenied(r.Context(), action)
@@ -109,6 +107,29 @@ func (h *ReportsHandler) CheckReportWriteAccess(
 
 		h.writeReportError(w, r, uuid.Nil, denied)
 	})
+}
+
+func reportWriteAction(r *http.Request) string {
+	switch {
+	case r.Method == http.MethodDelete:
+		return reportDeleteAction
+	case strings.HasSuffix(r.Pattern, "/access"):
+		return "report.access"
+	case r.Method == http.MethodPut:
+		return "report.update"
+	case strings.HasSuffix(r.Pattern, "/archive"):
+		return "report.archive"
+	case strings.HasSuffix(r.Pattern, "/restore"):
+		return "report.restore"
+	case strings.HasSuffix(r.Pattern, "/copy"):
+		return "report.copy"
+	case strings.HasSuffix(r.Pattern, "/rollback"):
+		return "report.rollback"
+	case strings.HasSuffix(r.Pattern, "/validate"):
+		return "report.validate"
+	default:
+		return "report.create"
+	}
 }
 
 func reportInput(r *http.Request) service.ReportInput {
@@ -129,8 +150,17 @@ func (h *ReportsHandler) Create(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	h.writeCreatedReport(w, r, r.URL.Path, row)
+}
+
+func (h *ReportsHandler) writeCreatedReport(
+	w http.ResponseWriter,
+	r *http.Request,
+	reportListPath string,
+	row sqlcgen.GetLKReportRow,
+) {
 	id := uuid.UUID(row.ID.Bytes).String()
-	w.Header().Set("Location", r.URL.Path+"/"+id)
+	w.Header().Set("Location", reportListPath+"/"+id)
 	w.Header().Set("ETag", httplib.ETag(reportObjectType, id, row.Revision))
 	respondJSON(
 		w,
@@ -274,7 +304,21 @@ func (h *ReportsHandler) writeReportError(
 	}
 
 	if errors.Is(err, service.ErrReportArchived) {
-		httplib.NewHTTPError(http.StatusConflict, "report_archived", "Archived reports cannot be updated").
+		httplib.NewHTTPError(http.StatusConflict, "report_archived", "Report is archived").
+			WriteCtx(w, r)
+
+		return
+	}
+
+	if errors.Is(err, service.ErrReportNotArchived) {
+		httplib.NewHTTPError(http.StatusConflict, "report_not_archived", "Report is not archived").
+			WriteCtx(w, r)
+
+		return
+	}
+
+	if errors.Is(err, service.ErrReportRunInProgress) {
+		httplib.NewHTTPError(http.StatusConflict, "run_in_progress", "Report has unfinished runs").
 			WriteCtx(w, r)
 
 		return
