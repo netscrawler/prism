@@ -25,3 +25,6 @@ where is_active = false and ch_type = 'tg';
 
 -- name: DeleteChat :execrows
 delete from chats where id = $1 and ch_type = 'tg';
+
+-- name: LockTelegramChatForDelete :one
+select id from chats where id = $1 and ch_type = 'tg' for update;

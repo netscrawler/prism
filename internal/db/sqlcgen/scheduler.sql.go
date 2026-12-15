@@ -140,6 +140,59 @@ func (q *Queries) GetSchedulerState(ctx context.Context) (SchedulerState, error)
 	return i, err
 }
 
+const lockScheduledCron = `-- name: LockScheduledCron :one
+select id from crons
+where name = $1 and is_active and event_type = $2
+for share
+`
+
+type LockScheduledCronParams struct {
+	CronName  string
+	EventType int32
+}
+
+func (q *Queries) LockScheduledCron(ctx context.Context, arg LockScheduledCronParams) (int32, error) {
+	row := q.db.QueryRow(ctx, lockScheduledCron, arg.CronName, arg.EventType)
+	var id int32
+	err := row.Scan(&id)
+	return id, err
+}
+
+const lockScheduledReports = `-- name: LockScheduledReports :many
+select r.id
+from reports r
+join report_crons rc on rc.report_id = r.id
+join crons c on c.id = rc.cron_id
+where c.name = $1 and c.is_active and c.event_type = $2
+  and r.active and not r.archived
+order by r.id for share of r
+`
+
+type LockScheduledReportsParams struct {
+	CronName  string
+	EventType int32
+}
+
+func (q *Queries) LockScheduledReports(ctx context.Context, arg LockScheduledReportsParams) ([]pgtype.UUID, error) {
+	rows, err := q.db.Query(ctx, lockScheduledReports, arg.CronName, arg.EventType)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []pgtype.UUID
+	for rows.Next() {
+		var id pgtype.UUID
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const markSchedulerApplied = `-- name: MarkSchedulerApplied :execrows
 update scheduler_state
 set applied_revision = desired_revision,

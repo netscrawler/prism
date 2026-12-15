@@ -131,7 +131,8 @@ func TestV2ReportThroughOrchestrator(t *testing.T) {
 	require.Equal(t, models.RunStatusPartial, run.Status)
 	require.Contains(t, run.Error, "render_failed")
 	require.Contains(t, run.Error, "/nodes/3/properties/layout/rows/0/blocks/0")
-	require.Contains(t, run.Error, "test receiver unavailable")
+	require.Contains(t, run.Error, "Не удалось доставить отчёт.")
+	require.NotContains(t, run.Error, "test receiver unavailable")
 	require.NoError(t, mock.ExpectationsWereMet())
 }
 
@@ -298,8 +299,8 @@ func (j *graphRunJournal) Finished(
 func (*graphRunJournal) LastSuccessHash(
 	context.Context,
 	string,
-) (string, bool) {
-	return "", false
+) (string, bool, error) {
+	return "", false, nil
 }
 
 func executeReport(

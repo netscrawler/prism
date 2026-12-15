@@ -16,3 +16,6 @@ limit sqlc.arg('limit') offset sqlc.arg('offset')::bigint;
 select version, author_id, author_login, created_at, comment, dsl
 from report_versions
 where report_id = sqlc.arg(report_id)::uuid and version = sqlc.arg(version)::int;
+
+-- name: CurrentRunReportVersion :one
+select coalesce(max(version), 0)::int from report_versions where report_id = $1;

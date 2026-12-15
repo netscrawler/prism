@@ -233,6 +233,46 @@ func (s *Source) Get(
 	return s.config.Get(ctx, kind, name)
 }
 
+// ForRun читает выбранный источник подключений в транзакции запуска.
+func (s *Source) ForRun(q *sqlcgen.Queries) Provider {
+	if s == nil {
+		return nil
+	}
+
+	if s.db == nil {
+		return s.config
+	}
+
+	return runProvider{store: NewStore(q, s.db.store.cipher)}
+}
+
+type runProvider struct {
+	store *Store
+}
+
+func (p runProvider) Get(
+	ctx context.Context,
+	kind Kind,
+	name string,
+) (Entry, error) {
+	row, err := p.store.q.LockRunConnection(
+		ctx,
+		sqlcgen.LockRunConnectionParams{
+			Kind: string(kind),
+			Name: name,
+		},
+	)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Entry{}, notFound(kind, name)
+	}
+
+	if err != nil {
+		return Entry{}, err
+	}
+
+	return p.store.decodeEntry(row)
+}
+
 func newConfigProvider(entries []Entry) (configProvider, error) {
 	provider := staticProvider(entries)
 

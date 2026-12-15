@@ -8,14 +8,24 @@ select * from reports where not archived order by name;
 select * from reports where name = $1 and not archived;
 
 -- name: ListReportsForLK :many
-select name, coalesce(report_dsl_for_queries(dsl)->>'title', '')::text as title
+select id, name, revision, coalesce(report_dsl_for_queries(dsl)->>'title', '')::text as title,
+       coalesce((report_dsl_for_queries(dsl)->>'uses_period')::boolean, true)::boolean as uses_period
 from reports
-where not archived and sqlc.arg('include_hidden')::boolean
-order by name limit sqlc.arg('limit') offset sqlc.arg('offset');
+where not archived and (sqlc.arg('privileged')::boolean or
+    report_visible_to(id, active, archived, all_access, sqlc.arg('account_id')::uuid))
+order by name limit sqlc.arg('limit') offset sqlc.arg('offset')::bigint;
 
 -- name: CountReportsForLK :one
 select count(*) from reports
-where not archived and sqlc.arg('include_hidden')::boolean;
+where not archived and (sqlc.arg('privileged')::boolean or
+    report_visible_to(id, active, archived, all_access, sqlc.arg('account_id')::uuid));
+
+-- name: GetBotReportForPeriod :one
+select revision, dsl from reports
+where id = sqlc.arg('id')::uuid and not archived
+  and (active or sqlc.arg('test')::boolean)
+  and (sqlc.arg('privileged')::boolean or
+       report_visible_to(id, active, archived, all_access, sqlc.arg('account_id')::uuid));
 
 -- name: CreateReportDSL :one
 insert into reports (id, name, dsl, active, updated_by_id, updated_by_login)
@@ -56,6 +66,8 @@ where report_id = $1 and revoked_at is null;
 
 -- name: ListRecipientsByReportID :many
 select
+    rc.id as recipient_id,
+    rc.chat_id as chat_entity_id,
     rc.name,
     rc.config,
     rc.remote_path,
@@ -78,6 +90,18 @@ join recipients rc on rc.id = rr.recipient_id
 left join chats c on c.id = rc.chat_id
 left join email_templates e on e.id = rc.email_id
 where rr.report_id = $1;
+
+-- name: LockRunRecipientsAndChats :many
+select coalesce(c.id, 0)::int as chat_id
+from (
+    select rc.id, rc.chat_id
+    from report_recipients rr
+    join recipients rc on rc.id = rr.recipient_id
+    where rr.report_id = $1
+    order by rc.id for share of rc
+) rc
+left join lateral (select id from chats where id = rc.chat_id for share) c on true
+order by rc.id;
 
 -- name: ListCronsByReportID :many
 select c.cron, c.name, c.description, c.is_active, c.event_type

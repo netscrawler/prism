@@ -7,6 +7,9 @@ set value = excluded.value, host = excluded.host, revision = secrets.revision + 
 -- name: GetSecret :one
 select value, host from secrets where name = $1;
 
+-- name: LockRunSecret :one
+select id, revision, value, host from secrets where name = $1 for share;
+
 -- name: ListSecrets :many
 select name, host from secrets order by name;
 

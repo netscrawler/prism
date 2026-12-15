@@ -22,72 +22,41 @@ type Graph struct {
 	Scripts     pipeline.ScriptLoader
 }
 
-func (g Graph) run(ctx context.Context, report models.Report) (Result, error) {
-	definition, err := dsl.Parse(report.DSL)
-	if err != nil {
-		return Result{}, err
+func (g Graph) run(
+	ctx context.Context,
+	report models.Report,
+	pinned *pipeline.Snapshot,
+) (Result, error) {
+	var snapshot pipeline.Snapshot
+
+	if pinned != nil {
+		snapshot = *pinned
+	} else {
+		definition, err := dsl.Parse(report.DSL)
+		if err != nil {
+			return Result{}, err
+		}
+
+		snapshot.DSL = definition
+		snapshot.Location = format.ReportLocation(nil)
+		snapshot.RunTime = time.Now().In(snapshot.Location)
 	}
 
 	if g.Runner == nil {
 		return Result{}, errors.New("report graph runner is unavailable")
 	}
 
-	location := format.ReportLocation(nil)
-	snapshot := pipeline.Snapshot{
-		RunID:          report.RunID,
-		DSL:            definition,
-		Location:       location,
-		RunTime:        time.Now().In(location),
-		IgnoreEvaluate: report.IgnoreEvaluate,
-	}
+	snapshot.RunID = report.RunID
+	snapshot.IgnoreEvaluate = report.IgnoreEvaluate
 
 	if ctxErr := ctx.Err(); ctxErr != nil {
 		return Result{Pipeline: g.Runner.Unstarted(ctx, snapshot)}, ctxErr
 	}
 
-	resolved, fields := params.Resolve(
-		definition.Parameters,
-		nil,
-		params.SourceDefault,
-	)
-	if len(fields) > 0 {
-		issues := make([]error, len(fields))
-		for i, field := range fields {
-			issues[i] = field
+	if pinned == nil {
+		if err := g.prepareLegacy(ctx, report, &snapshot); err != nil {
+			return Result{Pipeline: g.Runner.Unstarted(ctx, snapshot)}, err
 		}
-
-		return Result{
-			Pipeline: g.Runner.Unstarted(ctx, snapshot),
-		}, errors.Join(issues...)
-	}
-
-	snapshot.Params = resolved
-
-	if definition.UsesPeriod {
-		period := cmp.Or(
-			report.Period,
-			models.PeriodName(definition.DefaultPeriod),
-		)
-
-		from, to, periodErr := period.Range(snapshot.RunTime)
-		if periodErr != nil {
-			return Result{
-				Pipeline: g.Runner.Unstarted(ctx, snapshot),
-			}, fmt.Errorf(
-				"report period: %w",
-				periodErr,
-			)
-		}
-
-		snapshot.Period = pipeline.Period{From: from, To: to}
-	}
-
-	if depErr := snapshot.LoadDependencies(
-		ctx,
-		g.Connections,
-		g.Scripts,
-	); depErr != nil {
-		return Result{Pipeline: g.Runner.Unstarted(ctx, snapshot)}, depErr
 	}
 
 	graph, err := g.Runner.Run(ctx, snapshot)
@@ -112,4 +81,42 @@ func (g Graph) run(ctx context.Context, report models.Report) (Result, error) {
 	}
 
 	return result, nil
+}
+
+func (g Graph) prepareLegacy(
+	ctx context.Context,
+	report models.Report,
+	snapshot *pipeline.Snapshot,
+) error {
+	resolved, fields := params.Resolve(
+		snapshot.DSL.Parameters,
+		nil,
+		params.SourceDefault,
+	)
+	if len(fields) > 0 {
+		issues := make([]error, len(fields))
+		for i, field := range fields {
+			issues[i] = field
+		}
+
+		return errors.Join(issues...)
+	}
+
+	snapshot.Params = resolved
+
+	if snapshot.DSL.UsesPeriod {
+		period := cmp.Or(
+			report.Period,
+			models.PeriodName(snapshot.DSL.DefaultPeriod),
+		)
+
+		from, to, periodErr := period.Range(snapshot.RunTime)
+		if periodErr != nil {
+			return fmt.Errorf("report period: %w", periodErr)
+		}
+
+		snapshot.Period = pipeline.Period{From: from, To: to}
+	}
+
+	return snapshot.LoadDependencies(ctx, g.Connections, g.Scripts)
 }

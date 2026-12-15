@@ -22,14 +22,9 @@ var (
 		"reports_show_list",
 		"user_report_page",
 		"ignore",
-		"report_gen",
 		"user_back",
 		"admin_reports_show_list",
-		"admin_report_select",
 		"admin_report_page",
-		"report_resend",
-		"report_get",
-		"report_runs",
 		"back_to_report_list",
 		"manage_users",
 		"list_user",
@@ -105,7 +100,7 @@ func NewRouter(
 	)
 	user.HandleCallbackQuery(
 		userH.GenerateSelectedReport,
-		th.CallbackDataPrefix("report_gen;"),
+		th.CallbackDataPrefix(handlers.ReportGenerate+";"),
 	)
 	// Generic back handler to allow returning to previous user menu
 	user.HandleCallbackQuery(userH.Back, th.CallbackDataEqual("user_back"))
@@ -119,7 +114,7 @@ func NewRouter(
 	)
 	admin.HandleCallbackQuery(
 		adminH.SelectReport,
-		th.CallbackDataPrefix("admin_report_select;"),
+		th.CallbackDataPrefix(handlers.ReportSelect+";"),
 	)
 	admin.HandleCallbackQuery(
 		adminH.LoadReportPage,
@@ -127,15 +122,15 @@ func NewRouter(
 	)
 	admin.HandleCallbackQuery(
 		adminH.ResendSelectReport,
-		th.CallbackDataPrefix("report_resend;"),
+		th.CallbackDataPrefix(handlers.ReportManual+";"),
 	)
 	admin.HandleCallbackQuery(
 		adminH.GenerateSelectedReport,
-		th.CallbackDataPrefix("report_get;"),
+		th.CallbackDataPrefix(handlers.ReportGet+";"),
 	)
 	admin.HandleCallbackQuery(
 		adminH.ListRuns,
-		th.CallbackDataPrefix("report_runs;"),
+		th.CallbackDataPrefix(handlers.ReportJournal+";"),
 	)
 	admin.HandleCallbackQuery(
 		adminH.LoadReportPage,

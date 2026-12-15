@@ -32,8 +32,33 @@ import (
 // httpModule регистрирует зависимости этого компонента в контейнере приложения.
 var httpModule = fx.Module(
 	"http",
-	fx.Provide(newReportHandler, newAuthDeps, newHTTPServer, newMetricsServer),
+	fx.Provide(
+		newReportHandler,
+		newRunsHandler,
+		newAuthDeps,
+		newHTTPServer,
+		newMetricsServer,
+	),
 )
+
+func newRunsHandler(
+	pool *postgres.DB,
+	queue *runqueue.Queue,
+	executor *runqueue.Executor,
+	snapshots store.RunSnapshots,
+	log *slog.Logger,
+) *apihandlers.RunsHandler {
+	return apihandlers.NewRunsHandler(
+		reportsvc.NewRunAdmission(
+			pool.GetConn(),
+			queue,
+			executor.Ready,
+			snapshots,
+			log,
+		),
+		log,
+	)
+}
 
 // newReportHandler создаёт HTTP-обработчик запуска отчётов.
 func newReportHandler(
@@ -226,6 +251,7 @@ func newHTTPServer(
 	connectionsHandler *apihandlers.ConnectionsHandler,
 	secretsHandler *apihandlers.SecretsHandler,
 	reportsHandler *apihandlers.ReportsHandler,
+	runsHandler *apihandlers.RunsHandler,
 	editorContractsHandler *apihandlers.EditorContractsHandler,
 	sharedEntitiesHandler *apihandlers.SharedEntitiesHandler,
 	alertRulesHandler *apihandlers.AlertRulesHandler,
@@ -245,6 +271,7 @@ func newHTTPServer(
 			Connections:     connectionsHandler,
 			Secrets:         secretsHandler,
 			Reports:         reportsHandler,
+			Runs:            runsHandler,
 			EditorContracts: editorContractsHandler,
 			SharedEntities:  sharedEntitiesHandler,
 			AlertRules:      alertRulesHandler,

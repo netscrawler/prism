@@ -159,3 +159,14 @@ func (q *Queries) ListChats(ctx context.Context) ([]ListChatsRow, error) {
 	}
 	return items, nil
 }
+
+const lockTelegramChatForDelete = `-- name: LockTelegramChatForDelete :one
+select id from chats where id = $1 and ch_type = 'tg' for update
+`
+
+func (q *Queries) LockTelegramChatForDelete(ctx context.Context, id int32) (int32, error) {
+	row := q.db.QueryRow(ctx, lockTelegramChatForDelete, id)
+	var id_2 int32
+	err := row.Scan(&id_2)
+	return id_2, err
+}

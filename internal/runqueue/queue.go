@@ -24,6 +24,8 @@ var (
 	ErrQueueFull = errors.New("run queue is full")
 	// ErrBusy означает, что боевой запуск этого отчёта уже ожидает или выполняется.
 	ErrBusy = errors.New("production run is in progress")
+	// ErrAuthorBusy означает, что у автора уже есть незавершённый запуск отчёта.
+	ErrAuthorBusy = errors.New("run is in progress for this author")
 )
 
 // Queue управляет приёмом и выбором долговечных запусков.
@@ -36,6 +38,7 @@ type Queue struct {
 	finishSeed        maphash.Seed
 	finishLocks       [64]sync.Mutex
 	systemRunFinished func(context.Context, models.Run)
+	prepare           PrepareHandler
 }
 
 // New создаёт очередь с проверенными лимитами и таймаутами.
@@ -57,6 +60,11 @@ func New(
 // SetSystemRunReporter подключает публикацию системных итогов до запуска воркеров.
 func (q *Queue) SetSystemRunReporter(finish func(context.Context, models.Run)) {
 	q.systemRunFinished = finish
+}
+
+// SetRunPreparer подключает подготовку запуска в транзакции выбора до запуска воркеров.
+func (q *Queue) SetRunPreparer(prepare PrepareHandler) {
+	q.prepare = prepare
 }
 
 func (q *Queue) finishLock(reportID pgtype.UUID) *sync.Mutex {
@@ -110,6 +118,23 @@ func (q *Queue) Enqueue(
 		return uuid.Nil, fmt.Errorf("lock run queue: %w", err)
 	}
 
+	if run.AuthorID.Valid {
+		busy, err := tx.HasUnfinishedAuthorRun(
+			ctx,
+			sqlcgen.HasUnfinishedAuthorRunParams{
+				AuthorID: run.AuthorID,
+				ReportID: run.ReportID,
+			},
+		)
+		if err != nil {
+			return uuid.Nil, fmt.Errorf("check unfinished author run: %w", err)
+		}
+
+		if busy {
+			return uuid.Nil, ErrAuthorBusy
+		}
+	}
+
 	pending, err := tx.CountQueuedRuns(ctx)
 	if err != nil {
 		return uuid.Nil, fmt.Errorf("count queued runs: %w", err)
@@ -155,7 +180,23 @@ func (q *Queue) Claim(
 	ctx context.Context,
 	now func() time.Time,
 ) (sqlcgen.Run, error) {
-	var run sqlcgen.Run
+	claimed, err := q.claim(ctx, now, nil)
+
+	return claimed.row, err
+}
+
+type claimedRun struct {
+	row        sqlcgen.Run
+	prepared   Preparation
+	finishedAt time.Time
+}
+
+func (q *Queue) claim(
+	ctx context.Context,
+	now func() time.Time,
+	prepare PrepareHandler,
+) (claimedRun, error) {
+	var claimed claimedRun
 
 	err := db.ExecTx(ctx, q.pool, func(tx *sqlcgen.Queries) error {
 		// Без общей блокировки два выбора могут увидеть один свободный слот.
@@ -167,7 +208,7 @@ func (q *Queue) Claim(
 
 		var err error
 
-		run, err = tx.ClaimRun(ctx, sqlcgen.ClaimRunParams{
+		claimed.row, err = tx.ClaimRun(ctx, sqlcgen.ClaimRunParams{
 			RunningSince: pgtype.Timestamptz{Time: started, Valid: true},
 			Deadline: pgtype.Timestamptz{
 				Time:  started.Add(q.runTimeout),
@@ -180,12 +221,30 @@ func (q *Queue) Claim(
 			Concurrency: int64(q.concurrency),
 			ViewSlots:   int64(q.concurrency / 2),
 		})
+		if err != nil {
+			return err
+		}
 
-		return err
+		if prepare != nil {
+			claimed.prepared = prepare(ctx, tx, claimed.row)
+			if failure := claimed.prepared.Failure; failure != nil {
+				claimed.finishedAt = now()
+
+				return saveRunResult(
+					ctx,
+					tx,
+					claimed.row.ID,
+					claimed.finishedAt,
+					*failure,
+				)
+			}
+		}
+
+		return nil
 	})
 	if err != nil {
-		return sqlcgen.Run{}, err
+		return claimedRun{}, err
 	}
 
-	return run, nil
+	return claimed, nil
 }

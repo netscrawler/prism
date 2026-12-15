@@ -5,7 +5,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
+	"path"
 	"strings"
 	"sync"
 	"testing"
@@ -14,6 +16,8 @@ import (
 	"support_bot/internal/collector"
 	"support_bot/internal/db/sqlcgen"
 	"support_bot/internal/delivery"
+	"support_bot/internal/delivery/guard"
+	"support_bot/internal/delivery/telegram"
 	"support_bot/internal/export/layout"
 	"support_bot/internal/export/table"
 	"support_bot/internal/generator"
@@ -25,6 +29,8 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgtype"
+	"github.com/mymmrac/telego"
+	"github.com/mymmrac/telego/telegoapi"
 	"github.com/stretchr/testify/require"
 )
 
@@ -180,7 +186,7 @@ func TestOrchestrator_Generate_RecordsCancelledGraph(t *testing.T) {
 
 	done := make(chan error, 1)
 	go func() {
-		_, run, err := o.generateFile(ctx, report, models.RunKindWeb)
+		_, run, err := o.generateFile(ctx, report, models.RunKindWeb, nil)
 		journal.Finished(context.WithoutCancel(ctx), run)
 
 		done <- err
@@ -236,7 +242,8 @@ type fakeRecorder struct {
 	// prevHash содержит хеш предыдущего успешного запуска.
 	prevHash string
 	// prevOK указывает, найден ли предыдущий успешный запуск.
-	prevOK bool
+	prevOK  bool
+	hashErr error
 	// hashCalls считает обращения за хешем последнего запуска.
 	hashCalls int
 }
@@ -245,13 +252,13 @@ type fakeRecorder struct {
 func (f *fakeRecorder) LastSuccessHash(
 	_ context.Context,
 	_ string,
-) (string, bool) {
+) (string, bool, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 
 	f.hashCalls++
 
-	return f.prevHash, f.prevOK
+	return f.prevHash, f.prevOK, f.hashErr
 }
 
 // Record сохраняет тестовый результат запуска отчёта.
@@ -355,8 +362,11 @@ func (f *fakeTg) got() []string {
 }
 
 // smbRcpt создаёт тестового получателя SMB.
-func smbRcpt(path string) models.Recipient {
-	return models.Recipient{Type: models.SambaRecipient, RemotePath: &path}
+func smbRcpt(remotePath string) models.Recipient {
+	return models.Recipient{
+		Type:       models.SambaRecipient,
+		RemotePath: &remotePath,
+	}
 }
 
 // goodReport создаёт тестовый отчёт с корректными данными.
@@ -491,7 +501,7 @@ func TestOrchestrator_GenerateAndDeliver_RecordsRun(t *testing.T) {
 			goodReport(smbRcpt("bad")),
 			models.RunStatusFailed,
 			"",
-			"upload failed",
+			"Не удалось доставить отчёт.",
 		},
 		{
 			"partial",
@@ -499,7 +509,7 @@ func TestOrchestrator_GenerateAndDeliver_RecordsRun(t *testing.T) {
 			goodReport(smbRcpt("ok"), smbRcpt("bad")),
 			models.RunStatusPartial,
 			"",
-			"upload failed",
+			"Не удалось доставить отчёт.",
 		},
 	}
 
@@ -552,8 +562,7 @@ func TestOrchestrator_GenerateAndDeliver_RecordsRun(t *testing.T) {
 	}
 }
 
-// TestOrchestrator_GenerateAndDeliver_Dedup проверяет пропуск дубля только для cron
-// с report.Dedup и запись DataHash.
+// TestOrchestrator_GenerateAndDeliver_Dedup проверяет подавление повторов боевых запусков.
 func TestOrchestrator_GenerateAndDeliver_Dedup(t *testing.T) {
 	same := pipeline.HashFinal(map[string]*table.Table{"q1": &sourceTable})
 
@@ -591,7 +600,7 @@ func TestOrchestrator_GenerateAndDeliver_Dedup(t *testing.T) {
 		},
 		{
 			"manual same hash", true, models.RunKindManual, same, true,
-			models.RunStatusSuccess, "", same, 0,
+			models.RunStatusSkipped, "duplicate", same, 1,
 		},
 		{
 			"dedup off", false, models.RunKindCron, same, true,
@@ -603,6 +612,10 @@ func TestOrchestrator_GenerateAndDeliver_Dedup(t *testing.T) {
 		},
 		{
 			"test no hash", true, models.RunKindTest, same, true,
+			models.RunStatusSuccess, "", "", 0,
+		},
+		{
+			"web no hash", true, models.RunKindWeb, same, true,
 			models.RunStatusSuccess, "", "", 0,
 		},
 	}
@@ -645,6 +658,49 @@ func TestOrchestrator_GenerateAndDeliver_Dedup(t *testing.T) {
 	}
 }
 
+func TestQueuedRunDoesNotDeliverWhenDedupComparisonFails(t *testing.T) {
+	o, rec := newRunOrch(t, nil)
+
+	rec.hashErr = errors.New("dedup store unavailable")
+	o.snd = nil
+
+	report := goodReport(smbRcpt("ok"))
+
+	report.Dedup = true
+
+	run := o.generateAndDeliver(
+		t.Context(),
+		report,
+		models.RunKindManual,
+		nil,
+		nil,
+	)
+
+	require.Equal(t, models.RunStatusFailed, run.Status)
+	require.Equal(t, "dedup_failed", run.ErrorCode)
+}
+
+func TestQueuedDashboardWithoutRecipientsDoesNotAdvanceDedup(t *testing.T) {
+	o, _ := newRunOrch(t, nil)
+
+	o.snd = nil
+
+	report := reportFixture("true", layout.FormatHTML)
+
+	report.Dedup = true
+
+	run := o.generateAndDeliver(
+		t.Context(),
+		report,
+		models.RunKindManual,
+		nil,
+		nil,
+	)
+
+	require.Equal(t, models.RunStatusSuccess, run.Status)
+	require.Empty(t, run.DataHash)
+}
+
 func TestOrchestratorQueuedRunPassesKindAndChat(t *testing.T) {
 	for _, kind := range []models.RunKind{models.RunKindCron, models.RunKindManual, models.RunKindTest, models.RunKindLK} {
 		t.Run(string(kind), func(t *testing.T) {
@@ -675,13 +731,92 @@ func TestOrchestratorQueuedRunPassesKindAndChat(t *testing.T) {
 	}
 }
 
+type queuedRunTelegramAPI struct{ calls []string }
+
+func (a *queuedRunTelegramAPI) Call(
+	_ context.Context,
+	url string,
+	data *telegoapi.RequestData,
+) (*telegoapi.Response, error) {
+	a.calls = append(a.calls, path.Base(url))
+
+	if data.BodyStream != nil {
+		if _, err := io.Copy(io.Discard, data.BodyStream); err != nil {
+			return nil, err
+		}
+	}
+
+	return &telegoapi.Response{
+		Ok: true, Result: []byte(`{"message_id":17,"chat":{"id":42},"date":0}`),
+	}, nil
+}
+
+func TestQueuedRunStopsTelegramAfterConfirmedDelivery(t *testing.T) {
+	o, _ := newRunOrch(t, nil)
+	api := &queuedRunTelegramAPI{}
+	bot, err := telego.NewBot(
+		"1:"+strings.Repeat("a", 35),
+		telego.WithAPICaller(api),
+	)
+	require.NoError(t, err)
+
+	o.snd = delivery.NewDispatcher(
+		telegram.NewChatAdaptor(bot, nil, o.log),
+		nil,
+		nil,
+		nil,
+	)
+
+	ctx := guard.WithCheck(t.Context(), func(context.Context) error {
+		if len(api.calls) > 0 {
+			return models.ErrNotFound
+		}
+
+		return nil
+	})
+
+	report := goodReport()
+	result := o.HandleLoadedQueuedRun(ctx, sqlcgen.Run{
+		Kind: string(
+			models.RunKindTest,
+		),
+		Snapshot: []byte(`{"telegram_chat_id":42}`),
+	}, runqueue.PreparedRun{Report: &report}, nil)
+
+	require.Equal(t, []string{"sendDocument"}, api.calls)
+	require.Equal(t, string(models.RunStatusPartial), result.State)
+	require.Equal(t, "report_unavailable", result.ErrorCode)
+}
+
+func TestQueuedFileRunChecksAccessAfterGeneration(t *testing.T) {
+	log := slog.New(slog.DiscardHandler)
+	o := &Orchestrator{
+		gen: newTestGenerator(t, nil), runs: &fakeRecorder{}, log: log,
+	}
+	ctx := guard.WithCheck(
+		t.Context(),
+		func(context.Context) error { return models.ErrNotFound },
+	)
+	report := goodReport()
+	result := o.HandleLoadedQueuedRun(
+		ctx,
+		sqlcgen.Run{Kind: string(models.RunKindWeb)},
+		runqueue.PreparedRun{Report: &report, FileOnly: true},
+		nil,
+	)
+
+	require.Equal(t, string(models.RunStatusCancelled), result.State)
+	require.Equal(t, "report_unavailable", result.ErrorCode)
+	require.NotEmpty(t, result.Nodes)
+}
+
 func (o *Orchestrator) recordGenerated(
 	ctx context.Context,
 	report models.Report,
 	kind models.RunKind,
 	chatID *int64,
 ) {
-	run := o.generateAndDeliver(ctx, report, kind, chatID)
+	run := o.generateAndDeliver(ctx, report, kind, chatID, nil)
 	result := o.result(run)
 	result.AfterCommit(ctx, time.Now(), result)
 }
@@ -734,8 +869,6 @@ func TestOrchestrator_GenerateAndDeliver_TestKind(t *testing.T) {
 			o.snd = delivery.NewDispatcher(tg, fakeSmb{}, nil, nil)
 
 			report := reportFixture("false", layout.FormatCSV, smbRcpt("ok"))
-
-			report.IgnoreEvaluate = tt.kind == models.RunKindTest
 
 			o.recordGenerated(context.Background(), report, tt.kind, &chatID)
 

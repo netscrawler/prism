@@ -50,6 +50,7 @@ var reportPipelineModule = fx.Module("report_pipeline", fx.Provide(
 	fx.Annotate(newDelChan, fx.ResultTags(`name:"delChan"`)),
 	newShdAPIChan,
 	newCronStore,
+	newRunSnapshots,
 	fx.Annotate(
 		newSheduler,
 		fx.ParamTags(``, ``, `name:"eventChan"`),
@@ -111,8 +112,21 @@ func newSheduler(
 func newCronStore(
 	rdb *postgres.DB,
 	queue *runqueue.Queue,
+	snapshots reportstore.RunSnapshots,
 ) *reportstore.CronStore {
-	return reportstore.NewCronStore(rdb.GetConn(), queue)
+	return reportstore.NewCronStore(rdb.GetConn(), queue, snapshots)
+}
+
+func newRunSnapshots(
+	connections *connection.Source,
+	secrets *reportstore.SecretStore,
+	location *time.Location,
+) reportstore.RunSnapshots {
+	return reportstore.RunSnapshots{
+		Connections: connections,
+		Secrets:     secrets,
+		Location:    location,
+	}
 }
 
 // newScriptStore создаёт хранилище Lua-скриптов из основного пула PostgreSQL.

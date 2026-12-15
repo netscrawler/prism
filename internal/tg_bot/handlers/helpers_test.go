@@ -1,14 +1,14 @@
 package handlers
 
 import (
-	"slices"
+	"math"
 	"strings"
 	"testing"
 	"time"
 
 	"support_bot/internal/models"
 
-	"github.com/mymmrac/telego"
+	"github.com/google/uuid"
 )
 
 // TestFormatRun проверяет форматирование статуса, причины, ошибки и времени запуска.
@@ -74,104 +74,51 @@ func TestFormatRuns_Empty(t *testing.T) {
 	}
 }
 
-// TestGetReportInfoFromQueryPeriod проверяет разбор кода периода из callback-данных отчёта.
-func TestGetReportInfoFromQueryPeriod(t *testing.T) {
-	tests := []struct {
-		// data задаёт callback-данные теста.
-		data string
-		// code задаёт код периода в тесте.
-		code string
-		// wantErr задаёт ожидаемую ошибку.
-		wantErr bool
-	}{
-		{"report_get;1;rep;2", "", false},
-		{"report_get;1;rep;2;y", "y", false},
-		{"report_get;1;rep;2;y;x", "", true},
-		{"report_get;1;rep", "", true},
-	}
+func TestReportCallback(t *testing.T) {
+	id := uuid.MustParse("ffffffff-ffff-ffff-ffff-ffffffffffff")
+	for _, step := range []string{choosePeriod, noPeriod, "t", "y", "w", "m"} {
+		want := reportCallback{
+			ID:       id,
+			Revision: math.MaxInt64,
+			Page:     math.MaxInt,
+			Step:     step,
+		}
+		data := want.data(ReportGet)
 
-	for _, tt := range tests {
-		got, err := getReportInfoFromQuery(telego.CallbackQuery{Data: tt.data})
-		if (err != nil) != tt.wantErr || got.PeriodCode != tt.code {
-			t.Errorf("%q: code=%q err=%v", tt.data, got.PeriodCode, err)
+		if len(data) > maxCallbackData {
+			t.Fatalf("callback exceeds Telegram limit: %d bytes", len(data))
+		}
+
+		got, err := parseReportCallback(data)
+		if err != nil || got != want {
+			t.Fatalf("%q: got %+v, %v; want %+v", data, got, err, want)
 		}
 	}
-}
 
-// TestPeriodStep проверяет выбор периода или клавиатуры для разового запуска отчёта.
-func TestPeriodStep(t *testing.T) {
-	rep := reportInfoFromQuery{
-		Callback:   "report_get",
-		ID:         "1",
-		ReportName: "rep",
-		PageFrom:   2,
+	callback := reportCallback{ID: id, Revision: 7, Page: 2, Step: choosePeriod}
+	markup := periodMarkup(callback, ReportGet, "back")
+
+	for i, preset := range []string{"t", "y", "w", "m"} {
+		got, err := parseReportCallback(
+			markup.InlineKeyboard[i/2][i%2].CallbackData,
+		)
+		want := callback
+
+		want.Step = preset
+
+		if err != nil || got != want {
+			t.Fatalf("preset %q: got %+v, %v; want %+v", preset, got, err, want)
+		}
 	}
 
-	t.Run("uses period, no code: keyboard", func(t *testing.T) {
-		p, mark := periodStep(rep, true, "back")
-		if p != "" || mark == nil {
-			t.Fatalf("p=%q mark=%v", p, mark)
+	for _, data := range []string{
+		"report_get;0;old_title;1;y",
+		callback.data(ReportGet) + ";m",
+		strings.ReplaceAll(callback.data(ReportGet), ";?", ";x"),
+		strings.Repeat("x", maxCallbackData+1),
+	} {
+		if _, err := parseReportCallback(data); err == nil {
+			t.Errorf("accepted malformed callback %q", data)
 		}
-
-		var presets []string
-
-		for _, row := range mark.InlineKeyboard[:2] {
-			for _, button := range row {
-				presets = append(presets, button.CallbackData)
-			}
-		}
-
-		want := []string{
-			"report_get;1;rep;2;t", "report_get;1;rep;2;y",
-			"report_get;1;rep;2;w", "report_get;1;rep;2;m",
-		}
-		if !slices.Equal(presets, want) {
-			t.Errorf("preset callbacks = %q, want %q", presets, want)
-		}
-
-		if got := mark.InlineKeyboard[2][0].CallbackData; got != "back" {
-			t.Errorf("back = %q", got)
-		}
-	})
-
-	t.Run("no period in report: run at once", func(t *testing.T) {
-		if p, mark := periodStep(rep, false, "back"); p != "" || mark != nil {
-			t.Fatalf("p=%q mark=%v", p, mark)
-		}
-	})
-
-	t.Run("code y: yesterday", func(t *testing.T) {
-		r := rep
-
-		r.PeriodCode = "y"
-
-		if p, mark := periodStep(
-			r,
-			true,
-			"back",
-		); p != models.PeriodYesterday ||
-			mark != nil {
-			t.Fatalf("p=%q mark=%v", p, mark)
-		}
-	})
-
-	t.Run("unknown code: default period", func(t *testing.T) {
-		r := rep
-
-		r.PeriodCode = "zz"
-
-		if p, mark := periodStep(r, true, "back"); p != "" || mark != nil {
-			t.Fatalf("p=%q mark=%v", p, mark)
-		}
-	})
-
-	t.Run("too long name: default period, no keyboard", func(t *testing.T) {
-		r := rep
-
-		r.ReportName = strings.Repeat("a", 60)
-
-		if p, mark := periodStep(r, true, "back"); p != "" || mark != nil {
-			t.Fatalf("p=%q mark=%v", p, mark)
-		}
-	})
+	}
 }

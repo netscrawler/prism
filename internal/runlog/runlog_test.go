@@ -151,14 +151,14 @@ func TestLastSuccessHash(t *testing.T) {
 
 	st.hash = "h"
 
-	h, ok := r.LastSuccessHash(t.Context(), "r1")
+	h, ok, err := r.LastSuccessHash(t.Context(), "r1")
+	require.NoError(t, err)
 	assert.True(t, ok)
 	assert.Equal(t, "h", h)
 
 	st.hashErr = errors.New("db down")
-	h, ok = r.LastSuccessHash(t.Context(), "r1")
-	assert.False(t, ok)
-	assert.Empty(t, h)
+	_, _, err = r.LastSuccessHash(t.Context(), "r1")
+	assert.ErrorIs(t, err, st.hashErr)
 }
 
 // TestFirstFailureAlerts проверяет уведомление при первом сбое отчёта.

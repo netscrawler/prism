@@ -15,7 +15,10 @@ import (
 	"support_bot/internal/audit"
 	"support_bot/internal/auth"
 	"support_bot/internal/pkg/httplib"
+	"support_bot/internal/runqueue"
+	"support_bot/internal/service"
 	"support_bot/internal/shareddelivery"
+	"support_bot/internal/store"
 	"support_bot/internal/testpostgres"
 
 	"github.com/google/uuid"
@@ -206,6 +209,112 @@ func TestPostgresSharedEntitiesProtectRecipientOfConcurrentAlertRule(
 	require.Equal(t, "alert_rules_recipient_id_fkey", fk.ConstraintName)
 
 	_, err = f.pool.Exec(ctx, "delete from alert_rules where id = $1", ruleID)
+	require.NoError(t, err)
+	f.call(t, http.MethodDelete, path, "", etag, http.StatusNoContent)
+}
+
+func TestPostgresSharedEntityDeleteProtectsRecipientInSnapshot(t *testing.T) {
+	t.Parallel()
+
+	f := newSharedEntityFixture(t)
+	created := f.call(
+		t,
+		http.MethodPost,
+		"/recipients",
+		`{"name":"inbox","type":"email","email":{"dest":["ops@example.test"],"subject":"Report"}}`,
+		"",
+		http.StatusCreated,
+	)
+	path := created.Header().Get("Location")
+	etag := created.Header().Get("ETag")
+	recipientID := strings.TrimPrefix(path, "/recipients/")
+	reportID := uuid.New()
+	ctx := auth.WithPrincipal(t.Context(), f.actor)
+
+	ctx = audit.WithActor(
+		ctx,
+		audit.Actor{
+			ID:     f.actor.AccountID,
+			Login:  f.actor.Login,
+			Method: f.actor.Method,
+		},
+	)
+
+	_, err := f.pool.Exec(ctx, `
+		insert into reports (id, name, dsl, active) values ($1, 'source', $2, true)
+	`, reportID, `{"schema_version":2,"title":"Source","nodes":[
+		{"id":"out","component":"snk.report","properties":{"formats":["csv"]}}]}`)
+	require.NoError(t, err)
+
+	_, err = f.pool.Exec(ctx, `
+		insert into report_recipients (report_id, recipient_id)
+		select $1, id from recipients where public_id = $2
+	`, reportID, recipientID)
+	require.NoError(t, err)
+
+	queue := runqueue.New(f.pool, 1, 1, time.Minute, time.Minute)
+	admission := service.NewRunAdmission(
+		f.pool,
+		queue,
+		func() bool { return true },
+		store.RunSnapshots{},
+		slog.New(slog.DiscardHandler),
+	)
+	runID, err := admission.EnqueueLK(
+		ctx,
+		"pending-recipient-run",
+		runqueue.RunRequest{
+			ReportID:       reportID,
+			ReportRevision: 1,
+			Mode:           "manual",
+			Confirm:        true,
+		},
+	)
+	require.NoError(t, err)
+
+	_, err = f.pool.Exec(
+		ctx,
+		"delete from report_recipients where report_id = $1",
+		reportID,
+	)
+	require.NoError(t, err)
+
+	read := f.call(t, http.MethodGet, path, "", "", http.StatusOK)
+	require.Contains(t, read.Body.String(), `"reports":[]`)
+	require.Contains(t, read.Body.String(), `"run_ids":["`+runID.String()+`"]`)
+
+	const expected = `"dependencies":[{"type":"run","id":"`
+
+	for _, state := range []string{"queued", "running"} {
+		_, err = f.pool.Exec(
+			ctx,
+			"update runs set state = $1 where id = $2",
+			state,
+			runID,
+		)
+		require.NoError(t, err)
+
+		blocked := f.call(
+			t,
+			http.MethodDelete,
+			path,
+			"",
+			etag,
+			http.StatusConflict,
+		)
+		require.Contains(t, blocked.Body.String(), "resource_in_use")
+		require.Contains(
+			t,
+			blocked.Body.String(),
+			expected+runID.String()+`"}]`,
+		)
+	}
+
+	_, err = f.pool.Exec(
+		ctx,
+		"update runs set state = 'succeeded' where id = $1",
+		runID,
+	)
 	require.NoError(t, err)
 	f.call(t, http.MethodDelete, path, "", etag, http.StatusNoContent)
 }

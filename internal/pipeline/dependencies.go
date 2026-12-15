@@ -4,14 +4,32 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"maps"
+	"slices"
 
 	"support_bot/internal/component"
 	"support_bot/internal/connection"
+	"support_bot/internal/dsl"
 )
 
 // ScriptLoader загружает текст библиотечного скрипта по имени.
 type ScriptLoader interface {
 	GetByName(context.Context, string) (string, error)
+}
+
+// SelectExports оставляет в графе выбранные узлы отчёта, сохраняя остальные узлы и проверки.
+func (s *Snapshot) SelectExports(ids []string) {
+	if ids == nil {
+		return
+	}
+
+	s.DSL.Nodes = slices.DeleteFunc(
+		slices.Clone(s.DSL.Nodes),
+		func(node dsl.Node) bool {
+			return node.Component == "snk.report" &&
+				!slices.Contains(ids, node.ID)
+		},
+	)
 }
 
 // LoadDependencies фиксирует нужные графу подключения и тексты Lua до сбора данных.
@@ -30,6 +48,7 @@ func (s *Snapshot) LoadDependencies(
 		cache:    make(map[connectionKey]connectionLookup),
 	}
 	texts := make(map[string]string)
+	secrets := make(map[string]struct{})
 
 	for _, node := range nodes {
 		if node.result.Status == Pruned {
@@ -48,6 +67,25 @@ func (s *Snapshot) LoadDependencies(
 				return err
 			}
 
+			if node.node.Component == "src.http" {
+				var props sourceProperties
+
+				if err := json.Unmarshal(
+					node.node.Properties,
+					&props,
+				); err != nil {
+					return sourceError(
+						node.node.ID,
+						"Некорректные свойства источника.",
+						err,
+					)
+				}
+
+				if props.Secret != "" {
+					secrets[props.Secret] = struct{}{}
+				}
+			}
+
 		case node.node.Component == componentLua:
 			if err := loadScript(ctx, node, scripts, texts); err != nil {
 				return err
@@ -57,6 +95,7 @@ func (s *Snapshot) LoadDependencies(
 
 	s.Connections = connections.entries
 	s.Scripts = texts
+	s.SecretNames = slices.Sorted(maps.Keys(secrets))
 
 	return nil
 }

@@ -10,10 +10,8 @@ order by prev.finished_at desc, prev.id desc
 limit 1;
 
 -- name: LastReportRunSuccessHash :one
-select data_hash from runs
-where report_id = (select id from reports where name = $1) and state = 'succeeded' and kind in ('cron', 'manual')
-order by started_at desc, id desc
-limit 1;
+select d.hash from reports r left join dedup_state d on d.report_id = r.id
+where r.name = $1 for update of r;
 
 -- name: ListReportRuns :many
 select id, report_name, kind, state, skip_reason, error_code, error_message, snapshot,
@@ -24,7 +22,11 @@ order by created_at desc, id desc
 limit sqlc.arg('limit');
 
 -- name: DeleteReportRunsBefore :execrows
-delete from runs where state not in ('queued', 'running') and finished_at < $1;
+delete from runs where state not in ('queued', 'running') and finished_at < $1
+  and not exists (
+      select 1 from idempotency_keys
+      where run_id = runs.id and created_at > statement_timestamp() - interval '24 hours'
+  );
 
 -- name: CountRunsByStateAndKind :many
 select state, kind, count(*) as total from runs group by state, kind;

@@ -18,9 +18,26 @@ func CheckMutationPermission(
 	q *sqlcgen.Queries,
 	perm Perm,
 ) error {
+	principal, err := MutationPrincipal(ctx, q)
+	if err != nil {
+		return err
+	}
+
+	if !HasPerm(principal, perm) {
+		return ErrPermissionDenied
+	}
+
+	return nil
+}
+
+// MutationPrincipal читает актуальные права и проверяет состояние под блокировкой учётки.
+func MutationPrincipal(
+	ctx context.Context,
+	q *sqlcgen.Queries,
+) (Principal, error) {
 	principal, ok := PrincipalFrom(ctx)
 	if !ok {
-		return ErrInvalidCredentials
+		return Principal{}, ErrInvalidCredentials
 	}
 
 	account, err := q.LockAccountForMutation(
@@ -28,11 +45,11 @@ func CheckMutationPermission(
 		pgtype.UUID{Bytes: principal.AccountID, Valid: true},
 	)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return ErrInvalidCredentials
+		return Principal{}, ErrInvalidCredentials
 	}
 
 	if err != nil {
-		return fmt.Errorf("lock mutation account: %w", err)
+		return Principal{}, fmt.Errorf("lock mutation account: %w", err)
 	}
 
 	if err := credentialAccountStatus(
@@ -43,25 +60,55 @@ func CheckMutationPermission(
 		account.AdDenied,
 		account.AdCheckedAt,
 	); err != nil {
-		return err
+		return Principal{}, err
 	}
 
 	if account.MustChangePassword {
-		return ErrPasswordChangeRequired
+		return Principal{}, ErrPasswordChangeRequired
 	}
 
-	if !HasPerm(
-		Principal{
-			Role: account.Role,
-			Permissions: EffectivePermissions(
-				account.Role,
-				account.Permissions,
-			),
-		},
-		perm,
-	) {
-		return ErrPermissionDenied
+	principal.Role = account.Role
+	principal.Permissions = EffectivePermissions(
+		account.Role,
+		account.Permissions,
+	)
+
+	return principal, nil
+}
+
+// ReadRunAuthor проверяет актуальность учётки без блокировки и без привязки к сессии.
+func ReadRunAuthor(
+	ctx context.Context,
+	q *sqlcgen.Queries,
+	id pgtype.UUID,
+) (Principal, *int64, error) {
+	account, err := q.GetRunAuthor(ctx, id)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Principal{}, nil, ErrInvalidCredentials
 	}
 
-	return nil
+	if err != nil {
+		return Principal{}, nil, err
+	}
+
+	if err := credentialAccountStatus(
+		time.Now(),
+		account.Source,
+		account.Role,
+		account.Disabled,
+		account.AdDenied,
+		account.AdCheckedAt,
+	); err != nil {
+		return Principal{}, nil, err
+	}
+
+	if account.MustChangePassword {
+		return Principal{}, nil, ErrPasswordChangeRequired
+	}
+
+	return Principal{
+		AccountID:   id.Bytes,
+		Role:        account.Role,
+		Permissions: EffectivePermissions(account.Role, account.Permissions),
+	}, account.TelegramID, nil
 }

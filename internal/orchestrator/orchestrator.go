@@ -7,9 +7,11 @@ import (
 	"html"
 	"log/slog"
 	"slices"
+	"strings"
 	"time"
 
 	"support_bot/internal/db/sqlcgen"
+	"support_bot/internal/delivery/guard"
 	"support_bot/internal/export/layout"
 	"support_bot/internal/generator"
 	"support_bot/internal/models"
@@ -39,7 +41,7 @@ type SentMsgSaver interface {
 // RunRecorder публикует итоги исполненных запусков.
 type RunRecorder interface {
 	Finished(context.Context, models.Run)
-	LastSuccessHash(context.Context, string) (string, bool)
+	LastSuccessHash(context.Context, string) (string, bool, error)
 }
 
 // MessageSender доставляет сообщение получателям и шлёт служебный текст в Telegram.
@@ -114,7 +116,7 @@ func (o *Orchestrator) Generate(
 	ctx context.Context,
 	report models.Report,
 ) (models.Data, error) {
-	data, _, err := o.generateFile(ctx, report, models.RunKindWeb)
+	data, _, err := o.generateFile(ctx, report, models.RunKindWeb, nil)
 
 	return data, err
 }
@@ -123,6 +125,7 @@ func (o *Orchestrator) generateFile(
 	ctx context.Context,
 	report models.Report,
 	kind models.RunKind,
+	snapshot *pipeline.Snapshot,
 ) (models.Data, models.Run, error) {
 	run := models.Run{
 		ID:         report.RunID,
@@ -133,9 +136,14 @@ func (o *Orchestrator) generateFile(
 		StartedAt:  time.Now(),
 	}
 
-	result, err := o.generate(ctx, report, &run)
+	result, err := o.generate(ctx, report, &run, snapshot)
+	if checkErr := guard.Check(ctx); checkErr != nil {
+		return models.Data{}, run, checkErr
+	}
+
 	if err != nil {
-		run.Status, run.Error = models.RunStatusFailed, reportRunError(err)
+		run.Status = models.RunStatusFailed
+		run.ErrorCode, run.Error = reportRunError(err)
 
 		return models.Data{}, run, err
 	}
@@ -150,9 +158,8 @@ func (o *Orchestrator) generateFile(
 	}
 
 	if result.Pipeline != nil && result.Pipeline.Partial() {
-		run.Status, run.Error = models.RunStatusPartial, reportRunError(
-			result.Pipeline.OutputError(),
-		)
+		run.Status = models.RunStatusPartial
+		run.ErrorCode, run.Error = reportRunError(result.Pipeline.OutputError())
 	}
 
 	return result.Files[0], run, nil
@@ -183,6 +190,7 @@ func (o *Orchestrator) GeneratePublic(
 				ctx,
 				report,
 				models.RunKindPublic,
+				nil,
 			)
 			outcome.StartedAt = queued.StartedAt.Time
 
@@ -213,10 +221,55 @@ func (o *Orchestrator) run(ctx context.Context) {
 	}
 }
 
-// HandleQueuedRun выполняет принятый отчёт в слоте очереди.
+// HandleQueuedRun загружает и выполняет принятый отчёт в слоте очереди.
 func (o *Orchestrator) HandleQueuedRun(
 	ctx context.Context,
 	queued sqlcgen.Run,
+) runqueue.Result {
+	report, err := o.rL.LoadQueuedRun(ctx, queued)
+
+	return o.HandleLoadedQueuedRun(
+		ctx,
+		queued,
+		runqueue.PreparedRun{Report: report},
+		err,
+	)
+}
+
+// PrepareQueuedRun связывает загрузку в транзакции claim с исполнением или отказом.
+func (o *Orchestrator) PrepareQueuedRun(
+	load func(context.Context, *sqlcgen.Queries, sqlcgen.Run) (runqueue.PreparedRun, error),
+	authorize func(context.Context, sqlcgen.Run, *int64) error,
+) runqueue.PrepareHandler {
+	return func(ctx context.Context, tx *sqlcgen.Queries, row sqlcgen.Run) runqueue.Preparation {
+		prepared, err := load(ctx, tx, row)
+		if errors.Is(err, runqueue.ErrDependencyChanged) ||
+			errors.Is(err, models.ErrNotFound) {
+			failure := o.HandleLoadedQueuedRun(ctx, row, prepared, err)
+
+			return runqueue.Preparation{Failure: &failure}
+		}
+
+		return runqueue.Preparation{
+			Handle: func(ctx context.Context, row sqlcgen.Run) runqueue.Result {
+				if authorize != nil && err == nil {
+					ctx = guard.WithCheck(ctx, func(ctx context.Context) error {
+						return authorize(ctx, row, prepared.TelegramChat)
+					})
+				}
+
+				return o.HandleLoadedQueuedRun(ctx, row, prepared, err)
+			},
+		}
+	}
+}
+
+// HandleLoadedQueuedRun выполняет отчёт, подготовленный транзакцией выбора запуска.
+func (o *Orchestrator) HandleLoadedQueuedRun(
+	ctx context.Context,
+	queued sqlcgen.Run,
+	prepared runqueue.PreparedRun,
+	loadErr error,
 ) runqueue.Result {
 	run := models.Run{
 		ID: uuid.UUID(
@@ -230,56 +283,109 @@ func (o *Orchestrator) HandleQueuedRun(
 		run.ReportName = *queued.ReportName
 	}
 
-	report, err := o.rL.LoadQueuedRun(ctx, queued)
 	switch {
-	case errors.Is(err, models.ErrNotFound):
+	case errors.Is(loadErr, models.ErrNotFound):
 		run.Status = models.RunStatusCancelled
 		run.ErrorCode = "report_unavailable"
 		run.Error = "Отчёт больше недоступен."
 
 		return o.result(run)
 
-	case err != nil:
-		o.log.ErrorContext(ctx, "load queued report", slog.Any("error", err))
+	case errors.Is(loadErr, runqueue.ErrDependencyChanged):
+		run.Status, run.ErrorCode, run.Error = models.RunStatusFailed, "dependency_changed", "Подключение или секрет изменились до запуска."
+
+		return o.result(run)
+
+	case errors.Is(loadErr, runqueue.ErrInvalidSnapshot):
+		run.Status, run.ErrorCode, run.Error = models.RunStatusFailed, "invalid_snapshot", "Не удалось прочитать параметры запуска."
+
+		return o.result(run)
+
+	case loadErr != nil:
+		o.log.ErrorContext(
+			ctx,
+			"load queued report",
+			slog.Any("error", loadErr),
+		)
 
 		run.Status, run.ErrorCode, run.Error = models.RunStatusFailed, "report_load_failed", "Не удалось загрузить отчёт."
 
 		return o.result(run)
 	}
 
-	var snapshot runqueue.BotSnapshot
+	report := prepared.Report
 
-	if len(queued.Snapshot) > 0 {
-		if err := json.Unmarshal(queued.Snapshot, &snapshot); err != nil {
+	report.RunID = run.ID
+
+	chatID := prepared.TelegramChat
+
+	if prepared.Graph == nil {
+		var err error
+
+		chatID, err = queuedRecipient(report, queued.Snapshot)
+		if err != nil {
 			run.Status, run.ErrorCode, run.Error = models.RunStatusFailed, "invalid_snapshot", "Не удалось прочитать параметры запуска."
 
 			return o.result(run)
 		}
 	}
 
-	report.RunID = run.ID
-	report.IgnoreEvaluate = run.Kind == models.RunKindTest
-	report.Period = snapshot.Period
-
-	if snapshot.ChatID != nil {
-		report.Recipients = []models.Recipient{
-			{
-				Name: "Telegram",
-				Type: models.TelegramRecipient,
-				Chat: &models.Chat{
-					ChatID:   *snapshot.ChatID,
-					Type:     "private",
-					IsActive: true,
-					ChType:   models.ChatTypeTg,
-				},
-			},
-		}
+	if prepared.FileOnly {
+		//nolint:errcheck,gosec // generateFile уже записывает ошибку в итог запуска.
+		_, run, _ = o.generateFile(ctx, *report, run.Kind, prepared.Graph)
+	} else {
+		run = o.generateAndDeliver(
+			ctx,
+			*report,
+			run.Kind,
+			chatID,
+			prepared.Graph,
+		)
 	}
 
-	run = o.generateAndDeliver(ctx, *report, run.Kind, snapshot.ChatID)
+	applyAuthorizationOutcome(ctx, &run)
+
 	run.StartedAt = queued.StartedAt.Time
 
 	return o.result(run)
+}
+
+func applyAuthorizationOutcome(ctx context.Context, run *models.Run) {
+	confirmed, err := guard.Outcome(ctx)
+	if err == nil {
+		return
+	}
+
+	run.Reason, run.DataHash = "", ""
+	if !errors.Is(err, models.ErrNotFound) {
+		run.Status, run.ErrorCode, run.Error = models.RunStatusInterrupted, "authorization_failed", "Не удалось проверить право на запуск."
+
+		return
+	}
+
+	run.Status, run.ErrorCode, run.Error = models.RunStatusCancelled, "report_unavailable", "Отчёт больше недоступен."
+	if confirmed {
+		run.Status = models.RunStatusPartial
+	}
+}
+
+func queuedRecipient(report *models.Report, raw []byte) (*int64, error) {
+	var snapshot runqueue.BotSnapshot
+
+	if len(raw) > 0 {
+		if err := json.Unmarshal(raw, &snapshot); err != nil {
+			return nil, err
+		}
+	}
+
+	report.Period = snapshot.Period
+	if snapshot.ChatID != nil {
+		report.Recipients = []models.Recipient{
+			runqueue.TelegramRecipient(*snapshot.ChatID),
+		}
+	}
+
+	return snapshot.ChatID, nil
 }
 
 func (o *Orchestrator) result(run models.Run) runqueue.Result {
@@ -318,8 +424,13 @@ func (o *Orchestrator) generate(
 	ctx context.Context,
 	report models.Report,
 	run *models.Run,
+	snapshot *pipeline.Snapshot,
 ) (generator.Result, error) {
-	result, err := o.gen.Execute(ctx, report)
+	if run.Kind == models.RunKindTest {
+		report.IgnoreEvaluate = true
+	}
+
+	result, err := o.gen.Execute(ctx, report, snapshot)
 	if result.Pipeline != nil {
 		run.Nodes = result.Pipeline.Telemetry
 	}
@@ -327,16 +438,16 @@ func (o *Orchestrator) generate(
 	return result, err
 }
 
-func reportRunError(err error) string {
+func reportRunError(err error) (code, message string) {
 	if failure, ok := errors.AsType[*pipeline.NodeError](err); ok {
 		safeFailure := *failure
 
 		safeFailure.Message = "Ошибка выполнения узла отчёта."
 
-		return safeFailure.Error()
+		return safeFailure.Code, safeFailure.Error()
 	}
 
-	return "Не удалось выполнить отчёт."
+	return "run_failed", "Не удалось выполнить отчёт."
 }
 
 // generateAndDeliver исполняет отчёт и при положительной оценке выполняет доставку.
@@ -345,6 +456,7 @@ func (o *Orchestrator) generateAndDeliver(
 	report models.Report,
 	kind models.RunKind,
 	chatID *int64,
+	snapshot *pipeline.Snapshot,
 ) (run models.Run) {
 	run = models.Run{
 		ID: report.RunID, ReportID: report.ID,
@@ -355,25 +467,40 @@ func (o *Orchestrator) generateAndDeliver(
 		StartedAt:  time.Now(),
 	}
 
-	result, err := o.generate(ctx, report, &run)
+	result, err := o.generate(ctx, report, &run, snapshot)
+	if guard.Check(ctx) != nil {
+		return run
+	}
+
 	if err != nil {
 		o.log.ErrorContext(ctx, "error create report", slog.Any("error", err))
 
-		run.Status, run.Error = models.RunStatusFailed, reportRunError(err)
-		o.notifyTest(ctx, kind, chatID, errText(err))
+		run.Status = models.RunStatusFailed
+		run.ErrorCode, run.Error = reportRunError(err)
+		o.notifyTest(ctx, kind, chatID, errText(run.ErrorCode, run.Error))
 
 		return run
 	}
 
 	if !result.Approved {
-		if kind != models.RunKindTest {
-			run.Status, run.Reason = models.RunStatusSkipped, "evaluate"
+		run.Status, run.Reason = models.RunStatusSkipped, "evaluate"
 
-			return run
-		}
+		return run
+	}
 
-		// Пробный запуск доставляется и при ложном условии.
-		run.Reason = "evaluate_false"
+	duplicate, err := o.isDuplicate(ctx, report, result, &run)
+	if err != nil {
+		o.log.ErrorContext(ctx, "compare report hash", slog.Any("error", err))
+
+		run.Status, run.ErrorCode, run.Error = models.RunStatusFailed, "dedup_failed", "Не удалось проверить повтор отчёта."
+
+		return run
+	}
+
+	if duplicate {
+		run.Status, run.Reason = models.RunStatusSkipped, models.RunReasonDuplicate
+
+		return run
 	}
 
 	var outputErr error
@@ -381,27 +508,22 @@ func (o *Orchestrator) generateAndDeliver(
 	if result.Pipeline != nil {
 		outputErr = result.Pipeline.OutputError()
 		if outputErr != nil {
-			run.Status, run.Error = models.RunStatusPartial, reportRunError(
-				outputErr,
-			)
+			run.Status = models.RunStatusPartial
+			run.ErrorCode, run.Error = reportRunError(outputErr)
 		}
 
 		if !o.canDeliverGraph(ctx, result.Files, report.Recipients, &run) {
+			run.DataHash = ""
+
 			return run
 		}
 	}
 
-	if o.isDuplicate(ctx, report, result, &run) {
-		if outputErr == nil {
-			run.Status = models.RunStatusSkipped
-		}
-
-		run.Reason = models.RunReasonDuplicate
-
-		return run
+	delivered, err := o.deliver(ctx, report, result)
+	if delivered == 0 {
+		run.DataHash = ""
 	}
 
-	delivered, err := o.deliver(ctx, report, result)
 	if err != nil {
 		o.log.ErrorContext(
 			ctx,
@@ -409,33 +531,28 @@ func (o *Orchestrator) generateAndDeliver(
 			slog.Any("error", err),
 		)
 
-		failure := errors.Join(outputErr, err)
-
-		run.Status, run.Error = models.RunStatusFailed, err.Error()
+		message := "Не удалось доставить отчёт."
 		if outputErr != nil {
-			run.Error += "\n" + reportRunError(outputErr)
+			message += "\n" + run.Error
 		}
+
+		run.Status, run.ErrorCode, run.Error = models.RunStatusFailed, "delivery_failed", message
 
 		if delivered > 0 || outputErr != nil {
 			run.Status = models.RunStatusPartial
 		}
 
-		o.notifyTest(ctx, kind, chatID, errText(failure))
+		o.notifyTest(ctx, kind, chatID, errText(run.ErrorCode, run.Error))
 
 		return run
 	}
 
-	evalLine := "🧪 evaluate = true"
-	switch {
-	case outputErr != nil:
-		evalLine = errText(outputErr)
-	case report.IgnoreEvaluate:
-		evalLine = "🧪 Условие отчёта пропущено в пробном запуске"
-	case !result.Approved:
-		evalLine = "🧪 evaluate = false — по расписанию отчёт не был бы отправлен"
+	note := "🧪 Условие отчёта пропущено в пробном запуске"
+	if outputErr != nil {
+		note = errText(run.ErrorCode, run.Error)
 	}
 
-	o.notifyTest(ctx, kind, chatID, evalLine)
+	o.notifyTest(ctx, kind, chatID, note)
 
 	return run
 }
@@ -445,30 +562,24 @@ func (o *Orchestrator) isDuplicate(
 	report models.Report,
 	result generator.Result,
 	run *models.Run,
-) bool {
-	if run.Kind == models.RunKindTest || run.Kind == models.RunKindLK {
-		return false
+) (bool, error) {
+	if run.Kind != models.RunKindCron && run.Kind != models.RunKindManual {
+		return false, nil
 	}
 
 	run.DataHash = result.DataHash()
+
+	if !report.Dedup {
+		return false, nil
+	}
+
 	if run.DataHash == "" {
-		o.log.WarnContext(ctx, "dataset is not marshalable, dedup skipped")
-
-		return false
+		return false, errors.New("report dataset cannot be hashed")
 	}
 
-	if !report.Dedup || run.Kind != models.RunKindCron {
-		return false
-	}
+	previous, found, err := o.runs.LastSuccessHash(ctx, report.Name)
 
-	previous, found := o.runs.LastSuccessHash(ctx, report.Name)
-	if found && previous == run.DataHash {
-		o.log.InfoContext(ctx, "data unchanged, send skipped")
-
-		return true
-	}
-
-	return false
+	return found && previous == run.DataHash, err
 }
 
 func (o *Orchestrator) canDeliverGraph(
@@ -478,7 +589,17 @@ func (o *Orchestrator) canDeliverGraph(
 	run *models.Run,
 ) bool {
 	if len(files) == 0 {
-		run.Status, run.Error = models.RunStatusFailed, "Выходы отчёта не сформировали артефактов."
+		run.Status = models.RunStatusFailed
+		if run.ErrorCode == "" {
+			run.ErrorCode, run.Error = "no_artifacts", "Выходы отчёта не сформировали артефактов."
+		}
+
+		o.notifyTest(
+			ctx,
+			run.Kind,
+			run.ChatID,
+			errText(run.ErrorCode, run.Error),
+		)
 
 		return false
 	}
@@ -510,16 +631,20 @@ func (o *Orchestrator) canDeliverGraph(
 		ctx,
 		run.Kind,
 		run.ChatID,
-		"❌ Нет артефактов для отправки в чат",
+		errText("nothing_to_deliver", "Нет артефактов для отправки в чат."),
 	)
 
 	return false
 }
 
 // errText — текст ошибки для чата: до 500 символов (по рунам), с экранированием HTML.
-func errText(err error) string {
+func errText(code, message string) string {
+	if !strings.HasPrefix(message, code+" ") {
+		message = code + ": " + message
+	}
+
 	// Redact до обрезки, иначе обрезка может разрезать секрет.
-	r := []rune(secret.Redact(err.Error()))
+	r := []rune(secret.Redact(message))
 	if len(r) > 500 {
 		r = r[:500]
 	}

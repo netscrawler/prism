@@ -161,6 +161,7 @@ func (c *Collector) FetchSource(
 		timeout,
 		req.Params,
 		req.Secret,
+		req.BoundSecret,
 		&secrets,
 	)
 	if err != nil {
@@ -206,6 +207,7 @@ func (c *Collector) download(
 	optTimeout time.Duration,
 	params map[string]string,
 	secretName string,
+	boundSecret *collector.SourceSecret,
 	secrets *[]secret.String,
 ) ([]byte, string, error) {
 	if len(params) > 0 {
@@ -251,6 +253,7 @@ func (c *Collector) download(
 		cfg,
 		opts,
 		secretName,
+		boundSecret,
 		secrets,
 	); authErr != nil {
 		return nil, "", authErr
@@ -323,6 +326,7 @@ func (c *Collector) authorize(
 	cfg Config,
 	opts options,
 	secretName string,
+	boundSecret *collector.SourceSecret,
 	secrets *[]secret.String,
 ) error {
 	mode := cmp.Or(opts.Auth, cfg.Auth)
@@ -333,15 +337,7 @@ func (c *Collector) authorize(
 	*secrets = append(*secrets, cfg.Token, cfg.Password)
 
 	if secretName != "" {
-		if c.secrets == nil {
-			return fmt.Errorf(
-				"%w: secret %q: secrets are not supported",
-				collector.ErrSourceSecretUnavailable,
-				secretName,
-			)
-		}
-
-		v, host, err := c.secrets.Get(ctx, secretName)
+		v, host, err := c.sourceSecret(ctx, secretName, boundSecret)
 		if err != nil {
 			return fmt.Errorf(
 				"%w: secret %q: %w",
@@ -395,4 +391,19 @@ func (c *Collector) authorize(
 	}
 
 	return nil
+}
+
+func (c *Collector) sourceSecret(
+	ctx context.Context,
+	name string,
+	bound *collector.SourceSecret,
+) (value, host string, err error) {
+	switch {
+	case bound != nil:
+		return bound.Value.Value(), bound.Host, nil
+	case c.secrets == nil:
+		return "", "", errors.New("secrets are not supported")
+	default:
+		return c.secrets.Get(ctx, name)
+	}
 }

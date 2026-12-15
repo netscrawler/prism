@@ -81,7 +81,7 @@ func TestRunStore_LastSuccessHash(t *testing.T) {
 	}{
 		{
 			"hash",
-			pgxmock.NewRows([]string{"data_hash"}).AddRow(&h),
+			pgxmock.NewRows([]string{"hash"}).AddRow(&h),
 			nil,
 			"abc",
 			true,
@@ -89,7 +89,7 @@ func TestRunStore_LastSuccessHash(t *testing.T) {
 		{"no rows", nil, pgx.ErrNoRows, "", false},
 		{
 			"null",
-			pgxmock.NewRows([]string{"data_hash"}).AddRow((*string)(nil)),
+			pgxmock.NewRows([]string{"hash"}).AddRow((*string)(nil)),
 			nil,
 			"",
 			false,
@@ -98,7 +98,7 @@ func TestRunStore_LastSuccessHash(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			q := pool.ExpectQuery("select data_hash from runs").
+			q := pool.ExpectQuery("select d.hash from reports").
 				WithArgs("r")
 			if tt.err != nil {
 				q.WillReturnError(tt.err)
@@ -214,6 +214,8 @@ func TestRunStore_List(t *testing.T) {
 func TestRunStore_DeleteOlderThan(t *testing.T) {
 	s, pool := newRunStoreForTest(t)
 
+	pool.ExpectExec("delete from idempotency_keys").
+		WillReturnResult(pgxmock.NewResult("DELETE", 1))
 	pool.ExpectExec("delete from runs").WithArgs(pgxmock.AnyArg()).
 		WillReturnResult(pgxmock.NewResult("DELETE", 7))
 

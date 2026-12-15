@@ -35,6 +35,15 @@ var (
 // Handler исполняет захваченное задание до результата или отмены ctx.
 type Handler func(ctx context.Context, run sqlcgen.Run) Result
 
+// PrepareHandler подготавливает исполнение или терминальный итог в транзакции claim.
+type PrepareHandler func(context.Context, *sqlcgen.Queries, sqlcgen.Run) Preparation
+
+// Preparation задаёт обработчик принятого снимка или отказ до исполнения.
+type Preparation struct {
+	Handle  Handler
+	Failure *Result
+}
+
 // Result содержит итог и безопасные метаданные для журнала запуска.
 type Result struct {
 	State        string
@@ -89,10 +98,23 @@ func (q *Queue) work(
 	defer poll.Stop()
 
 	for claimCtx.Err() == nil && runCtx.Err() == nil {
-		run, err := q.Claim(claimCtx, time.Now)
+		claimed, err := q.claim(claimCtx, time.Now, q.prepare)
 		if err == nil {
+			if failure := claimed.prepared.Failure; failure != nil {
+				if failure.AfterCommit != nil {
+					failure.AfterCommit(runCtx, claimed.finishedAt, *failure)
+				}
+
+				continue
+			}
+
+			prepared := claimed.prepared.Handle
+			if prepared == nil {
+				prepared = handle
+			}
+
 			//nolint:errcheck,gosec // recordResult уже журналирует ошибки сохранения.
-			_, _ = q.execute(runCtx, run, handle, log)
+			_, _ = q.execute(runCtx, claimed.row, prepared, log)
 
 			continue
 		}
@@ -243,50 +265,82 @@ func (q *Queue) finish(
 	finished time.Time,
 	result Result,
 ) error {
+	return db.ExecTx(ctx, q.pool, func(tx *sqlcgen.Queries) error {
+		return saveRunResult(ctx, tx, id, finished, result)
+	})
+}
+
+func saveRunResult(
+	ctx context.Context,
+	tx *sqlcgen.Queries,
+	id pgtype.UUID,
+	finished time.Time,
+	result Result,
+) error {
 	if !result.valid() {
 		return errRunResult
 	}
 
-	return db.ExecTx(ctx, q.pool, func(tx *sqlcgen.Queries) error {
-		count, err := tx.FinishRunningRun(ctx, sqlcgen.FinishRunningRunParams{
-			ID:         id,
-			State:      result.State,
-			FinishedAt: pgtype.Timestamptz{Time: finished, Valid: true},
-			ErrorCode:  result.ErrorCode,
-			ErrorMessage: secret.Redact(
-				strings.ReplaceAll(
-					strings.ToValidUTF8(result.ErrorMessage, "�"),
-					"\x00",
-					"",
-				),
+	var dedupReport pgtype.UUID
+
+	if result.State == string(models.RunStatusSuccess) &&
+		result.DataHash != "" {
+		// Жизненный цикл отчёта берёт блокировку отчёта раньше блокировки запуска.
+		var err error
+
+		dedupReport, err = tx.LockRunDedupReport(ctx, id)
+		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+			return fmt.Errorf("lock dedup report: %w", err)
+		}
+	}
+
+	count, err := tx.FinishRunningRun(ctx, sqlcgen.FinishRunningRunParams{
+		ID:         id,
+		State:      result.State,
+		FinishedAt: pgtype.Timestamptz{Time: finished, Valid: true},
+		ErrorCode:  result.ErrorCode,
+		ErrorMessage: secret.Redact(
+			strings.ReplaceAll(
+				strings.ToValidUTF8(result.ErrorMessage, "�"),
+				"\x00",
+				"",
 			),
-			SkipReason: result.SkipReason,
-			DataHash:   result.DataHash,
-		})
-		if err != nil {
-			return fmt.Errorf("finish run: %w", err)
-		}
-
-		if count == 0 {
-			return errRunNotRunning
-		}
-
-		if len(result.Nodes) == 0 {
-			return nil
-		}
-
-		nodes, err := json.Marshal(result.Nodes)
-		if err != nil {
-			return fmt.Errorf("marshal run telemetry: %w", err)
-		}
-
-		return tx.InsertRunNodeTelemetry(
-			ctx,
-			sqlcgen.InsertRunNodeTelemetryParams{
-				RunID: id, Nodes: nodes,
-			},
-		)
+		),
+		SkipReason: result.SkipReason,
+		DataHash:   result.DataHash,
 	})
+	if err != nil {
+		return fmt.Errorf("finish run: %w", err)
+	}
+
+	if count == 0 {
+		return errRunNotRunning
+	}
+
+	if dedupReport.Valid {
+		if saveErr := tx.SaveRunDedupHash(ctx, sqlcgen.SaveRunDedupHashParams{
+			ReportID: dedupReport, Hash: result.DataHash,
+			UpdatedAt: pgtype.Timestamptz{Time: finished, Valid: true},
+		}); saveErr != nil {
+			return fmt.Errorf("save run dedup hash: %w", saveErr)
+		}
+	}
+
+	if len(result.Nodes) == 0 {
+		return nil
+	}
+
+	nodes, err := json.Marshal(result.Nodes)
+	if err != nil {
+		return fmt.Errorf("marshal run telemetry: %w", err)
+	}
+
+	return tx.InsertRunNodeTelemetry(
+		ctx,
+		sqlcgen.InsertRunNodeTelemetryParams{
+			RunID: id, Nodes: nodes,
+		},
+	)
 }
 
 func (q *Queue) sweep(ctx context.Context, log *slog.Logger) {

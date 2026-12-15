@@ -106,6 +106,9 @@ func TestServiceDeleteOfConnectionUsedByArchivedReport(t *testing.T) {
 
 	pool.ExpectBegin()
 	expectMutationLock(pool, pgtype.UUID{Bytes: id, Valid: true}, nil)
+	pool.ExpectQuery("ListRunsUsingConnection").
+		WithArgs(false, "postgres", "metrics", pgtype.UUID{Bytes: id, Valid: true}).
+		WillReturnRows(pgxmock.NewRows([]string{"id"}))
 	pool.ExpectRollback()
 
 	var inUse *InUseError
@@ -141,6 +144,9 @@ func TestServiceRollsBackOnAuditFailureAndRedactsError(t *testing.T) {
 
 	pool.ExpectBegin()
 	expectMutationLock(pool, arg, nil)
+	pool.ExpectQuery("ListRunsUsingConnection").
+		WithArgs(false, "postgres", "metrics", arg).
+		WillReturnRows(pgxmock.NewRows([]string{"id"}))
 	pool.ExpectExec("DeleteConnection").WithArgs(arg).
 		WillReturnResult(pgxmock.NewResult("DELETE", 1))
 	pool.ExpectExec("InsertAuditEvent").WithArgs(

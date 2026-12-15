@@ -1,9 +1,12 @@
 package models
 
+import "github.com/google/uuid"
+
 // ReportForTgLK содержит данные отчёта, показываемые в Telegram-боте личного кабинета.
 type ReportForTgLK struct {
-	// ID — прежнее поле протокола кнопок. Для отчётов v2 используется имя.
-	ID int
+	ID         uuid.UUID
+	Revision   int64
+	UsesPeriod bool
 	// Name — системное имя отчёта.
 	Name string
 	// Title — заголовок отчёта для пользователя.

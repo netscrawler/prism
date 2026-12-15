@@ -2,138 +2,231 @@ package service
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
-	"fmt"
+	"log/slog"
+	"time"
 
 	"support_bot/internal/audit"
 	"support_bot/internal/auth"
 	"support_bot/internal/db"
 	"support_bot/internal/db/sqlcgen"
-	"support_bot/internal/dsl"
 	"support_bot/internal/models"
-	"support_bot/internal/params"
 	"support_bot/internal/runqueue"
+	"support_bot/internal/store"
 
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
-// ErrRunRequiresParameters означает, что боту недоступен ввод обязательных параметров.
-var ErrRunRequiresParameters = errors.New("report requires request parameters")
-
-// RunAdmission принимает запуск бота и сохраняет запись до подтверждения.
+// RunAdmission принимает запуск пользователя и сохраняет запись до подтверждения.
 type RunAdmission struct {
-	pool     db.TxBeginner
-	queue    *runqueue.Queue
-	executor *runqueue.Executor
+	pool      db.TxBeginner
+	queue     *runqueue.Queue
+	ready     func() bool
+	snapshots store.RunSnapshots
+	log       *slog.Logger
 }
 
-// NewRunAdmission связывает вход бота с очередью PostgreSQL.
+// NewRunAdmission связывает входы пользователя с очередью PostgreSQL.
 func NewRunAdmission(
 	pool db.TxBeginner,
 	queue *runqueue.Queue,
-	executor *runqueue.Executor,
+	ready func() bool,
+	snapshots store.RunSnapshots,
+	log *slog.Logger,
 ) *RunAdmission {
-	return &RunAdmission{pool: pool, queue: queue, executor: executor}
+	return &RunAdmission{
+		pool:      pool,
+		queue:     queue,
+		ready:     ready,
+		snapshots: snapshots,
+		log:       log,
+	}
 }
 
-// EnqueueBot проверяет актуальные права и записывает параметры запуска в одной транзакции.
+// EnqueueBot принимает запрос из личного чата с ключом, полученным из обновления Telegram.
 func (a *RunAdmission) EnqueueBot(
 	ctx context.Context,
-	name string,
-	kind models.RunKind,
-	snapshot runqueue.BotSnapshot,
-) error {
+	key string,
+	request runqueue.RunRequest,
+	telegramID int64,
+) (uuid.UUID, error) {
 	principal, ok := auth.PrincipalFrom(ctx)
 	if !ok {
-		return auth.ErrInvalidCredentials
+		return uuid.Nil, auth.ErrInvalidCredentials
 	}
 
-	if !a.executor.Ready() {
-		return runqueue.ErrExecutorUnavailable
+	kind := models.RunKind(request.Mode)
+	permission := auth.PermReportsWrite
+
+	switch kind {
+	case models.RunKindLK:
+		permission = auth.PermReportsRead
+	case models.RunKindTest:
+		request.Destination = new(runTelegram)
+	case models.RunKindManual:
+		if !request.Confirm {
+			return uuid.Nil, ErrRunConfirmationRequired
+		}
+
+	default:
+		return uuid.Nil, models.ErrNotFound
 	}
 
 	author := pgtype.UUID{Bytes: principal.AccountID, Valid: true}
 
-	return db.ExecTx(ctx, a.pool, func(q *sqlcgen.Queries) error {
-		if err := auth.CheckMutationPermission(
-			ctx,
-			q,
-			auth.PermReportsWrite,
-		); err != nil {
-			return err
-		}
+	var report sqlcgen.Report
 
-		switch kind {
-		case models.RunKindManual:
-		case models.RunKindLK, models.RunKindTest:
-			if snapshot.ChatID == nil {
-				return auth.ErrInvalidCredentials
+	id, err := a.queue.AcceptIdempotent(
+		ctx,
+		principal.AccountID,
+		key,
+		request,
+		func(ctx context.Context, q *sqlcgen.Queries) error {
+			account, err := auth.MutationPrincipal(ctx, q)
+			if err != nil {
+				return err
 			}
 
-			account, err := q.GetAccountByTelegramID(ctx, *snapshot.ChatID)
-			if errors.Is(err, pgx.ErrNoRows) ||
-				err == nil && account.ID != author {
-				return auth.ErrInvalidCredentials
+			visible, err := q.LockVisibleReportForRun(
+				ctx,
+				sqlcgen.LockVisibleReportForRunParams{
+					ReportID: pgtype.UUID{
+						Bytes: request.ReportID,
+						Valid: true,
+					},
+					Privileged: auth.IsEditorOrAdmin(account),
+					AccountID:  author,
+				},
+			)
+			if errors.Is(err, pgx.ErrNoRows) {
+				return models.ErrNotFound
 			}
 
 			if err != nil {
 				return err
 			}
 
-		default:
-			return models.ErrNotFound
-		}
+			if !auth.HasPerm(account, permission) {
+				return auth.ErrPermissionDenied
+			}
 
-		row, err := q.LockRunReportByName(ctx, name)
-		switch {
-		case errors.Is(err, pgx.ErrNoRows):
-			return models.ErrNotFound
-		case err != nil:
-			return err
-		case row.Archived, !row.Active && kind != models.RunKindTest:
-			return models.ErrNotFound
-		}
+			report = visible.Report
+			if report.Archived ||
+				(!report.Active && kind != models.RunKindTest) {
+				return models.ErrNotFound
+			}
 
-		definition, err := dsl.Parse(row.Dsl)
-		if err != nil {
-			return fmt.Errorf("read report DSL: %w", err)
-		}
+			linked, err := q.GetRunTelegramID(ctx, author)
+			if err != nil {
+				return err
+			}
 
-		if params.RequiresRequest(definition.Parameters) {
-			return ErrRunRequiresParameters
-		}
+			if linked == nil || *linked != telegramID {
+				return auth.ErrInvalidCredentials
+			}
 
-		raw, err := json.Marshal(snapshot)
-		if err != nil {
-			return err
-		}
+			return nil
+		},
+		func(ctx context.Context, q *sqlcgen.Queries, normalized runqueue.RunRequest) (uuid.UUID, error) {
+			if normalized.ReportRevision != report.Revision {
+				return uuid.Nil, &store.VersionConflictError{
+					Current: report.Revision,
+				}
+			}
 
-		if !a.executor.Ready() {
-			return runqueue.ErrExecutorUnavailable
-		}
+			options := store.RunSnapshotOptions{
+				Channel: "bot", Base: time.Now(), Period: normalized.Period,
+				RequireTarget: kind == models.RunKindManual,
+			}
+			if kind != models.RunKindManual {
+				options.TelegramChat = &telegramID
+			}
 
-		id, err := a.queue.Enqueue(ctx, q, sqlcgen.Run{
-			Kind: string(
+			return a.enqueue(
+				ctx,
+				q,
+				report,
 				kind,
-			),
-			ReportID:       row.ID,
-			ReportName:     &name,
-			ReportRevision: &row.Revision,
-			AuthorID:       author,
-			AuthorLogin:    &principal.Login,
-			Snapshot:       raw,
-		})
-		if err != nil {
-			return err
-		}
+				author,
+				principal.Login,
+				options,
+			)
+		},
+	)
 
-		return audit.Write(ctx, q, audit.Event{
-			Action:     "run.create",
-			ObjectType: "run",
-			ObjectKey:  id.String(),
-			Result:     audit.ResultSuccess,
-		})
+	return id, a.auditRejection(ctx, err)
+}
+
+func (a *RunAdmission) auditRejection(ctx context.Context, cause error) error {
+	if cause == nil {
+		return nil
+	}
+
+	if _, ok := audit.ActorFrom(ctx); !ok {
+		return cause
+	}
+
+	event := audit.Event{Action: "run.create", ObjectType: "run"}
+	_, versionConflict := errors.AsType[*store.VersionConflictError](cause)
+
+	switch {
+	case errors.Is(cause, auth.ErrInvalidCredentials),
+		errors.Is(cause, auth.ErrPermissionDenied),
+		errors.Is(cause, auth.ErrPasswordChangeRequired),
+		errors.Is(cause, models.ErrNotFound):
+		event.Result = audit.ResultDenied
+	case versionConflict,
+		errors.Is(cause, ErrReportArchived),
+		errors.Is(cause, ErrRunReportInactive),
+		errors.Is(cause, ErrRunTelegramNotLinked),
+		errors.Is(cause, runqueue.ErrIdempotencyConflict),
+		errors.Is(cause, runqueue.ErrAuthorBusy),
+		errors.Is(cause, runqueue.ErrBusy):
+		event.Result = audit.ResultConflict
+	default:
+		return cause
+	}
+
+	return audit.WriteStandalone(ctx, a.pool, a.log, event, cause)
+}
+
+func (a *RunAdmission) enqueue(
+	ctx context.Context,
+	q *sqlcgen.Queries,
+	report sqlcgen.Report,
+	kind models.RunKind,
+	author pgtype.UUID,
+	login string,
+	options store.RunSnapshotOptions,
+) (uuid.UUID, error) {
+	snapshot, err := a.snapshots.Build(ctx, q, report, options)
+	if err != nil {
+		return uuid.Nil, err
+	}
+
+	if !a.ready() {
+		return uuid.Nil, runqueue.ErrExecutorUnavailable
+	}
+
+	id, err := a.queue.Enqueue(ctx, q, sqlcgen.Run{
+		Kind:           string(kind),
+		ReportID:       report.ID,
+		ReportName:     &report.Name,
+		ReportRevision: &report.Revision,
+		AuthorID:       author,
+		AuthorLogin:    &login,
+		Snapshot:       snapshot,
+	})
+	if err != nil {
+		return uuid.Nil, err
+	}
+
+	return id, audit.Write(ctx, q, audit.Event{
+		Action:     "run.create",
+		ObjectType: "run",
+		ObjectKey:  id.String(),
+		Result:     audit.ResultSuccess,
 	})
 }

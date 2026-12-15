@@ -1,6 +1,8 @@
 package handlers
 
 import (
+	"context"
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"html"
@@ -10,9 +12,12 @@ import (
 	"time"
 	"unicode/utf16"
 
+	"support_bot/internal/auth"
 	"support_bot/internal/models"
 	"support_bot/internal/runqueue"
+	"support_bot/internal/store"
 	"support_bot/internal/tg_bot/menu"
+	"support_bot/internal/tg_bot/middlewares"
 	"support_bot/internal/tg_bot/service"
 
 	"github.com/google/uuid"
@@ -21,13 +26,28 @@ import (
 	"github.com/mymmrac/telego/telegoutil"
 )
 
+func staleReportCallback(err error) bool {
+	_, conflict := errors.AsType[*store.VersionConflictError](err)
+
+	return conflict || errors.Is(err, models.ErrNotFound) ||
+		errors.Is(
+			err,
+			auth.ErrPermissionDenied,
+		) || errors.Is(err, auth.ErrInvalidCredentials)
+}
+
 func reportLaunchError(err error, fallback string) string {
 	switch {
+	case staleReportCallback(err):
+		return middlewares.StaleCallback
 	case errors.Is(err, service.ErrReportRequiresRequest):
 		return "Отчёт запускается только из личного кабинета."
 	case errors.Is(err, runqueue.ErrQueueFull):
 		return "Очередь запусков заполнена. Повторите через несколько секунд."
-	case errors.Is(err, runqueue.ErrBusy):
+	case errors.Is(err, store.ErrNothingToDeliver):
+		return "У отчёта нет форматов, которые можно отправить в Telegram."
+	case errors.Is(err, runqueue.ErrBusy),
+		errors.Is(err, runqueue.ErrAuthorBusy):
 		return "Отчёт уже поставлен в очередь или выполняется."
 	case errors.Is(err, runqueue.ErrExecutorUnavailable):
 		return "Исполнитель временно недоступен. Повторите позже."
@@ -51,16 +71,13 @@ func mapReportRPLToMarkup(rp models.LoadReportRPL) telego.InlineKeyboardMarkup {
 	rows := make([][]telego.InlineKeyboardButton, 0, len(rp.Reports)+1)
 
 	for _, report := range rp.Reports {
+		callback := reportCallback{
+			ID: report.ID, Revision: report.Revision, Page: rp.CurrentPage,
+			Step: reportPeriodStep(report.UsesPeriod),
+		}
+
 		rows = append(rows, []telego.InlineKeyboardButton{
-			{
-				Text: report.Title,
-				CallbackData: fmt.Sprintf(
-					"report_gen;%d;%s;%d",
-					report.ID,
-					report.Name,
-					rp.CurrentPage,
-				),
-			},
+			{Text: report.Title, CallbackData: callback.data(ReportGenerate)},
 		})
 	}
 
@@ -99,16 +116,15 @@ func mapReportRPLToAdminMarkup(
 	rows := make([][]telego.InlineKeyboardButton, 0, len(rp.Reports)+2)
 
 	for _, report := range rp.Reports {
+		callback := reportCallback{
+			ID:       report.ID,
+			Revision: report.Revision,
+			Page:     rp.CurrentPage,
+			Step:     noPeriod,
+		}
+
 		rows = append(rows, []telego.InlineKeyboardButton{
-			{
-				Text: report.Title,
-				CallbackData: fmt.Sprintf(
-					"admin_report_select;%d;%s;%d",
-					report.ID,
-					report.Name,
-					rp.CurrentPage,
-				),
-			},
+			{Text: report.Title, CallbackData: callback.data(ReportSelect)},
 		})
 	}
 
@@ -145,6 +161,17 @@ func getMarkupForReport(
 	r models.ReportInfo,
 	pageFrom int,
 ) telego.InlineKeyboardMarkup {
+	callback := reportCallback{
+		ID:       r.ID,
+		Revision: r.Revision,
+		Page:     pageFrom,
+		Step:     noPeriod,
+	}
+	manual := callback.data(ReportManual)
+	journal := callback.data(ReportJournal)
+
+	callback.Step = reportPeriodStep(r.UsesPeriod)
+
 	return telego.InlineKeyboardMarkup{
 		InlineKeyboard: [][]telego.InlineKeyboardButton{
 			{
@@ -155,36 +182,10 @@ func getMarkupForReport(
 						pageFrom,
 					),
 				},
-				{
-					Text: "▶️ Запустить",
-					CallbackData: fmt.Sprintf(
-						"report_resend;%s;%s;%d",
-						r.ID,
-						r.Name,
-						pageFrom,
-					),
-				},
-				{
-					Text: "📤 Получить",
-					CallbackData: fmt.Sprintf(
-						"report_get;%s;%s;%d",
-						r.ID,
-						r.Name,
-						pageFrom,
-					),
-				},
+				{Text: "▶️ Запустить", CallbackData: manual},
+				{Text: "📤 Получить", CallbackData: callback.data(ReportGet)},
 			},
-			{
-				{
-					Text: "🧾 Запуски",
-					CallbackData: fmt.Sprintf(
-						"report_runs;%s;%s;%d",
-						r.ID,
-						r.Name,
-						pageFrom,
-					),
-				},
-			},
+			{{Text: "🧾 Запуски", CallbackData: journal}},
 		},
 	}
 }
@@ -269,122 +270,222 @@ func editOrSendRich(
 	return nil
 }
 
-// reportInfoFromQuery содержит идентификатор, имя и страницу отчёта из callback-запроса.
-type reportInfoFromQuery struct {
-	// ID содержит идентификатор выбранного отчёта.
-	ID string
-	// ReportName содержит имя выбранного отчёта.
-	ReportName string
-	// PageFrom содержит номер страницы, к которой нужно вернуться.
-	PageFrom int
-	// Callback содержит исходный callback-запрос.
-	Callback string
-	// PeriodCode — необязательное 5-е поле callback (t|y|w|m).
-	PeriodCode string
+// Префиксы отчётов в callback с UUID и ревизией.
+const (
+	ReportSelect   = "rs2"
+	ReportJournal  = "rj2"
+	ReportGenerate = "rg2"
+	ReportGet      = "rt2"
+	ReportManual   = "rm2"
+
+	choosePeriod = "?"
+	noPeriod     = "-"
+)
+
+type reportCallback struct {
+	ID       uuid.UUID
+	Revision int64
+	Page     int
+	Step     string
 }
 
-// getReportInfoFromQuery разбирает данные callback-запроса о выбранном отчёте.
-func getReportInfoFromQuery(
-	query telego.CallbackQuery,
-) (reportInfoFromQuery, error) {
-	data := strings.Split(query.Data, ";")
-	if len(data) != 4 && len(data) != 5 {
-		return reportInfoFromQuery{}, fmt.Errorf(
-			"report info must be a format: (callback;id;report_name;page_from[;period]) %s",
-			query.Data,
-		)
+func (r reportCallback) data(action string) string {
+	return strings.Join([]string{
+		action,
+		base64.RawURLEncoding.EncodeToString(r.ID[:]),
+		strconv.FormatInt(r.Revision, 36),
+		strconv.FormatInt(int64(r.Page), 36),
+		r.Step,
+	}, ";")
+}
+
+func parseReportCallback(data string) (reportCallback, error) {
+	fields := strings.Split(data, ";")
+	invalid := errors.New("invalid report callback")
+
+	if len(data) > maxCallbackData || len(fields) != 5 {
+		return reportCallback{}, invalid
 	}
 
-	periodCode := ""
-	if len(data) == 5 {
-		periodCode = data[4]
-	}
-
-	callback, id, reportName, pageFromStr := data[0], data[1], data[2], data[3]
-	if reportName == "" {
-		return reportInfoFromQuery{}, errors.New("empty report name from query")
-	}
-
-	pageFrom, err := strconv.Atoi(pageFromStr)
+	idBytes, err := base64.RawURLEncoding.Strict().DecodeString(fields[1])
 	if err != nil {
-		// Некорректная страница не должна мешать открыть сам отчёт.
-		pageFrom = 0
+		return reportCallback{}, invalid
 	}
 
-	_, err = strconv.Atoi(id)
-	if err != nil {
-		return reportInfoFromQuery{}, errors.New(
-			"report id from query must be a integer",
-		)
+	id, err := uuid.FromBytes(idBytes)
+	if err != nil || id == uuid.Nil {
+		return reportCallback{}, invalid
 	}
 
-	return reportInfoFromQuery{
-		ID:         id,
-		ReportName: reportName,
-		PageFrom:   pageFrom,
-		Callback:   callback,
-		PeriodCode: periodCode,
+	revision, err := strconv.ParseInt(fields[2], 36, 64)
+	if err != nil || revision <= 0 {
+		return reportCallback{}, invalid
+	}
+
+	page, err := strconv.ParseInt(fields[3], 36, strconv.IntSize)
+	if err != nil || page <= 0 {
+		return reportCallback{}, invalid
+	}
+
+	step := fields[4]
+	switch fields[0] {
+	case ReportGenerate, ReportGet:
+		_, preset := models.PeriodByCode(step)
+		if !preset && step != choosePeriod && step != noPeriod {
+			return reportCallback{}, invalid
+		}
+
+	case ReportSelect, ReportManual, ReportJournal:
+		if step != noPeriod {
+			return reportCallback{}, invalid
+		}
+
+	default:
+		return reportCallback{}, invalid
+	}
+
+	return reportCallback{
+		ID:       id,
+		Revision: revision,
+		Page:     int(page),
+		Step:     step,
 	}, nil
 }
 
-// periodStep решает, что делать с запуском: вернуть markup — показать выбор периода,
-// иначе запускать за period (пустой — DefaultPeriod отчёта).
-func periodStep(
-	rep reportInfoFromQuery,
-	usesPeriod bool,
-	back string,
-) (models.PeriodName, *telego.InlineKeyboardMarkup) {
-	if rep.PeriodCode != "" {
-		p, ok := models.PeriodByCode(rep.PeriodCode)
-		if !ok {
-			slog.Warn(
-				"unknown period code, using default",
-				slog.String("data", rep.PeriodCode),
-			)
-		}
-
-		return p, nil
+func reportPeriodStep(usesPeriod bool) string {
+	if usesPeriod {
+		return choosePeriod
 	}
 
-	if !usesPeriod {
-		return "", nil
-	}
+	return noPeriod
+}
 
-	base := fmt.Sprintf(
-		"%s;%s;%s;%d;",
-		rep.Callback,
-		rep.ID,
-		rep.ReportName,
-		rep.PageFrom,
-	)
-	// Telegram: callback data не длиннее 64 байт; код всегда один символ.
-	if len(base)+1 > maxCallbackData {
-		slog.Warn("period callback too long, using default period",
-			slog.String("report", rep.ReportName))
+func periodMarkup(
+	rep reportCallback,
+	action, back string,
+) *telego.InlineKeyboardMarkup {
+	button := func(text string, period models.PeriodName) telego.InlineKeyboardButton {
+		rep.Step = period.Code()
 
-		return "", nil
-	}
-
-	btn := func(text string, p models.PeriodName) telego.InlineKeyboardButton {
 		return telego.InlineKeyboardButton{
 			Text:         text,
-			CallbackData: base + p.Code(),
+			CallbackData: rep.data(action),
 		}
 	}
 
-	return "", &telego.InlineKeyboardMarkup{
+	return &telego.InlineKeyboardMarkup{
 		InlineKeyboard: [][]telego.InlineKeyboardButton{
 			{
-				btn("Сегодня", models.PeriodToday),
-				btn("Вчера", models.PeriodYesterday),
+				button("Сегодня", models.PeriodToday),
+				button("Вчера", models.PeriodYesterday),
 			},
 			{
-				btn("Неделя (7 дн.)", models.PeriodWeek),
-				btn("Прошлый месяц", models.PeriodMonth),
+				button("Неделя (7 дн.)", models.PeriodWeek),
+				button("Прошлый месяц", models.PeriodMonth),
 			},
 			{{Text: msgBack, CallbackData: back}},
 		},
 	}
+}
+
+func launchReport(
+	ctx *th.Context,
+	query telego.CallbackQuery,
+	reports *service.Report,
+	kind models.RunKind,
+) error {
+	rep, err := parseReportCallback(query.Data)
+	if err != nil {
+		return middlewares.DenyCallback(ctx, query)
+	}
+
+	tctx, cancel := context.WithTimeout(
+		context.WithoutCancel(ctx),
+		15*time.Second,
+	)
+	defer cancel()
+
+	const failureMessage = "Не удалось запустить отчёт. Повторите попытку позже."
+
+	if rep.Step == choosePeriod {
+		if err := reports.CheckPeriodChoice(
+			tctx,
+			rep.ID,
+			rep.Revision,
+			kind == models.RunKindTest,
+		); err != nil {
+			if staleReportCallback(err) {
+				return middlewares.DenyCallback(ctx, query)
+			}
+
+			return editOrSend(
+				ctx,
+				query,
+				reportLaunchError(err, failureMessage),
+				nil,
+			)
+		}
+
+		action := ReportGenerate
+		back := fmt.Sprintf("user_report_page;%d", rep.Page)
+
+		if kind == models.RunKindTest {
+			action = ReportGet
+
+			selection := rep
+
+			selection.Step = noPeriod
+			back = selection.data(ReportSelect)
+		}
+
+		return editOrSend(
+			ctx,
+			query,
+			"Выберите период отчёта.",
+			periodMarkup(rep, action, back),
+		)
+	}
+
+	request := runqueue.RunRequest{
+		ReportID: rep.ID, ReportRevision: rep.Revision,
+		Mode: string(kind), Confirm: kind == models.RunKindManual,
+	}
+	period, chosen := models.PeriodByCode(rep.Step)
+
+	if chosen {
+		preset := string(period)
+
+		request.Period = &models.PeriodRequest{Preset: &preset}
+	}
+
+	// Токен начинается с числового ID бота, не меняющегося при ротации.
+	botID, _, _ := strings.Cut(ctx.Bot().Token(), ":")
+	key := fmt.Sprintf("telegram:%s:%020d", botID, ctx.UpdateID())
+
+	if err := reports.Enqueue(tctx, key, request, query.From.ID); err != nil {
+		if staleReportCallback(err) {
+			return middlewares.DenyCallback(ctx, query)
+		}
+
+		return editOrSend(
+			ctx,
+			query,
+			reportLaunchError(err, failureMessage),
+			nil,
+		)
+	}
+
+	message := "Отчёт" + periodPhrase(period) + " поставлен в очередь."
+	switch kind {
+	case models.RunKindTest:
+		message += " Результат придёт в этот чат. Это пробный запуск: условие отправки не проверяется."
+	case models.RunKindManual:
+		message += " Результат будет отправлен получателям."
+	default:
+		message += " Результат придёт в этот чат."
+	}
+
+	return editOrSend(ctx, query, message, nil)
 }
 
 // periodPhrase — « за вчера» для текста подтверждения; для пустого периода — "".

@@ -2,6 +2,7 @@ package tgbot
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"io"
 	"log/slog"
@@ -12,13 +13,16 @@ import (
 
 	"support_bot/internal/audit"
 	"support_bot/internal/auth"
+	"support_bot/internal/db/sqlcgen"
 	"support_bot/internal/models"
+	"support_bot/internal/runqueue"
 	"support_bot/internal/tg_bot/handlers"
 	"support_bot/internal/tg_bot/middlewares"
 	"support_bot/internal/tg_bot/service"
 	service_mock "support_bot/internal/tg_bot/service/mock"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/mymmrac/telego"
 	ta "github.com/mymmrac/telego/telegoapi"
 	th "github.com/mymmrac/telego/telegohandler"
@@ -44,6 +48,17 @@ func (f testRunLister) List(
 	limit int,
 ) ([]models.Run, error) {
 	return f(ctx, name, limit)
+}
+
+type botAdmissionStub func(context.Context, string, runqueue.RunRequest, int64) (uuid.UUID, error)
+
+func (f botAdmissionStub) EnqueueBot(
+	ctx context.Context,
+	key string,
+	request runqueue.RunRequest,
+	telegramID int64,
+) (uuid.UUID, error) {
+	return f(ctx, key, request, telegramID)
 }
 
 func TestRouterAccountAccess(t *testing.T) {
@@ -144,17 +159,40 @@ func TestRouterAccountAccess(t *testing.T) {
 	}
 	runReads := 0
 	repo := service_mock.NewMockReportProvider(t)
+	reportID := uuid.New()
+	reportSuffix := ";" + base64.RawURLEncoding.EncodeToString(
+		reportID[:],
+	) + ";7;1;"
 	repo.EXPECT().
-		GetByName(mock.Anything, "parameterized").
-		Return(&models.Report{
-			DSLUsesPeriod: true,
-			DSL: []byte(`{"schema_version":2,"parameters":[
-			{"name":"region","type":"string","required":true}
-		]}`),
-		}, nil).
-		Times(3)
+		GetByID(mock.Anything, pgtype.UUID{Bytes: reportID, Valid: true}).
+		Return(&models.Report{ID: reportID, Name: "report", Revision: 7}, nil).
+		Twice()
+	repo.EXPECT().BotReportForPeriod(mock.Anything, reportID, id, true, true).
+		Return(sqlcgen.GetBotReportForPeriodRow{
+			Revision: 7,
+			Dsl: []byte(`{"schema_version":2,"uses_period":true,"parameters":[
+				{"name":"region","type":"string","required":true}
+			]}`),
+		}, nil).Once()
 
-	report := service.NewReportService(nil, repo, testRunLister(
+	var keys []string
+
+	admission := botAdmissionStub(func(
+		_ context.Context, key string, request runqueue.RunRequest, chatID int64,
+	) (uuid.UUID, error) {
+		require.Equal(t, telegramID, chatID)
+		require.Equal(t, reportID, request.ReportID)
+		require.EqualValues(t, 7, request.ReportRevision)
+		require.Equal(t, string(models.RunKindLK), request.Mode)
+		require.NotNil(t, request.Period)
+		require.Equal(t, "yesterday", *request.Period.Preset)
+
+		keys = append(keys, key)
+
+		return uuid.New(), nil
+	})
+
+	report := service.NewReportService(admission, repo, testRunLister(
 		func(_ context.Context, name string, limit int) ([]models.Run, error) {
 			require.Equal(t, "report", name)
 			require.Equal(t, 10, limit)
@@ -221,7 +259,7 @@ func TestRouterAccountAccess(t *testing.T) {
 	require.Equal(t, "answerCallbackQuery", method)
 	require.Equal(t, middlewares.StaleCallback, text)
 
-	const journalCallback = "report_runs;1;report;1"
+	journalCallback := handlers.ReportJournal + reportSuffix + "-"
 
 	send(cb(journalCallback, chat))
 	require.Equal(
@@ -259,19 +297,21 @@ func TestRouterAccountAccess(t *testing.T) {
 	require.Contains(t, document, "<export> · snk.report")
 	require.Contains(t, document, largeDetail)
 
+	send(cb(handlers.ReportGet+reportSuffix+"?", chat))
+	require.Equal(t, "Отчёт запускается только из личного кабинета.", edited)
+
 	for _, callback := range []string{"report_gen", "report_get", "report_resend"} {
-		send(cb(callback+";1;parameterized;1", chat))
-		require.Equal(
-			t,
-			"Отчёт запускается только из личного кабинета.",
-			edited,
-		)
+		send(cb(callback+";0;parameterized;1", chat))
+		require.Equal(t, middlewares.StaleCallback, text)
 	}
 
-	// Старые кнопки пробного запуска и журнала теряют доступ сразу после понижения.
 	current.Role = auth.RoleViewer
 
-	for _, data := range []string{"report_get;1;report;1", "report_runs;1;report;1"} {
+	for _, data := range []string{
+		handlers.ReportGet + reportSuffix + "y",
+		handlers.ReportManual + reportSuffix + "-",
+		journalCallback,
+	} {
 		send(cb(data, chat))
 		require.Equal(t, "answerCallbackQuery", method)
 		require.Equal(t, middlewares.StaleCallback, text)
@@ -279,13 +319,26 @@ func TestRouterAccountAccess(t *testing.T) {
 		require.Equal(t, 2, runReads)
 	}
 
+	update := cb(handlers.ReportGenerate+reportSuffix+"y", chat)
+
+	update.UpdateID = 101
+	send(update)
+	send(update)
+
+	update.UpdateID++
+	send(update)
+	require.Len(t, keys, 3)
+	require.Equal(t, keys[0], keys[1])
+	require.NotEqual(t, keys[0], keys[2])
+	require.Contains(t, edited, "Отчёт за вчера поставлен в очередь.")
+
 	current.Role = auth.RoleEditor
 
 	for _, other := range []telego.Chat{
 		{ID: -1, Type: telego.ChatTypeGroup},
 		{ID: telegramID + 1, Type: telego.ChatTypePrivate},
 	} {
-		send(cb("report_runs;1;report;1", other))
+		send(cb(journalCallback, other))
 		require.Equal(t, "answerCallbackQuery", method)
 		require.Equal(t, middlewares.StaleCallback, text)
 		require.Equal(t, []string{"answerCallbackQuery"}, methods)

@@ -42,7 +42,7 @@ func TestPostgresOldTickAfterReportArchive(t *testing.T) {
 
 	_, err = pool.Exec(ctx, `
 		insert into reports (id, name, dsl, active)
-		values ($1, 'scheduled', '{"name":"scheduled","active":true}', true)
+		values ($1, 'scheduled', '{"schema_version":2,"name":"scheduled","active":true}', true)
 	`, reportID)
 	require.NoError(t, err)
 
@@ -61,6 +61,7 @@ func TestPostgresOldTickAfterReportArchive(t *testing.T) {
 	crons := store.NewCronStore(
 		pool,
 		runqueue.New(pool, 2, 100, time.Minute, time.Minute),
+		store.RunSnapshots{},
 	)
 	applied, err := crons.MarkSchedulerApplied(ctx, 1)
 	require.NoError(t, err)

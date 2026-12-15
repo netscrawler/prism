@@ -13,11 +13,17 @@ import (
 
 const countReportsForLK = `-- name: CountReportsForLK :one
 select count(*) from reports
-where not archived and $1::boolean
+where not archived and ($1::boolean or
+    report_visible_to(id, active, archived, all_access, $2::uuid))
 `
 
-func (q *Queries) CountReportsForLK(ctx context.Context, includeHidden bool) (int64, error) {
-	row := q.db.QueryRow(ctx, countReportsForLK, includeHidden)
+type CountReportsForLKParams struct {
+	Privileged bool
+	AccountID  pgtype.UUID
+}
+
+func (q *Queries) CountReportsForLK(ctx context.Context, arg CountReportsForLKParams) (int64, error) {
+	row := q.db.QueryRow(ctx, countReportsForLK, arg.Privileged, arg.AccountID)
 	var count int64
 	err := row.Scan(&count)
 	return count, err
@@ -216,6 +222,38 @@ func (q *Queries) GetAnyReportRowByName(ctx context.Context, name string) (Repor
 	return i, err
 }
 
+const getBotReportForPeriod = `-- name: GetBotReportForPeriod :one
+select revision, dsl from reports
+where id = $1::uuid and not archived
+  and (active or $2::boolean)
+  and ($3::boolean or
+       report_visible_to(id, active, archived, all_access, $4::uuid))
+`
+
+type GetBotReportForPeriodParams struct {
+	ID         pgtype.UUID
+	Test       bool
+	Privileged bool
+	AccountID  pgtype.UUID
+}
+
+type GetBotReportForPeriodRow struct {
+	Revision int64
+	Dsl      []byte
+}
+
+func (q *Queries) GetBotReportForPeriod(ctx context.Context, arg GetBotReportForPeriodParams) (GetBotReportForPeriodRow, error) {
+	row := q.db.QueryRow(ctx, getBotReportForPeriod,
+		arg.ID,
+		arg.Test,
+		arg.Privileged,
+		arg.AccountID,
+	)
+	var i GetBotReportForPeriodRow
+	err := row.Scan(&i.Revision, &i.Dsl)
+	return i, err
+}
+
 const getReportRowByID = `-- name: GetReportRowByID :one
 select id, name, dsl, active, archived, revision, updated_at, updated_by_id, updated_by_login, all_access from reports where id = $1 and not archived
 `
@@ -410,6 +448,8 @@ func (q *Queries) ListPublicLinks(ctx context.Context, reportName *string) ([]Li
 
 const listRecipientsByReportID = `-- name: ListRecipientsByReportID :many
 select
+    rc.id as recipient_id,
+    rc.chat_id as chat_entity_id,
     rc.name,
     rc.config,
     rc.remote_path,
@@ -435,6 +475,8 @@ where rr.report_id = $1
 `
 
 type ListRecipientsByReportIDRow struct {
+	RecipientID             int32
+	ChatEntityID            *int32
 	Name                    string
 	Config                  []byte
 	RemotePath              *string
@@ -464,6 +506,8 @@ func (q *Queries) ListRecipientsByReportID(ctx context.Context, reportID pgtype.
 	for rows.Next() {
 		var i ListRecipientsByReportIDRow
 		if err := rows.Scan(
+			&i.RecipientID,
+			&i.ChatEntityID,
 			&i.Name,
 			&i.Config,
 			&i.RemotePath,
@@ -561,25 +605,36 @@ func (q *Queries) ListReportRows(ctx context.Context) ([]Report, error) {
 }
 
 const listReportsForLK = `-- name: ListReportsForLK :many
-select name, coalesce(report_dsl_for_queries(dsl)->>'title', '')::text as title
+select id, name, revision, coalesce(report_dsl_for_queries(dsl)->>'title', '')::text as title,
+       coalesce((report_dsl_for_queries(dsl)->>'uses_period')::boolean, true)::boolean as uses_period
 from reports
-where not archived and $1::boolean
-order by name limit $3 offset $2
+where not archived and ($1::boolean or
+    report_visible_to(id, active, archived, all_access, $2::uuid))
+order by name limit $4 offset $3::bigint
 `
 
 type ListReportsForLKParams struct {
-	IncludeHidden bool
-	Offset        int32
-	Limit         int32
+	Privileged bool
+	AccountID  pgtype.UUID
+	Offset     int64
+	Limit      int32
 }
 
 type ListReportsForLKRow struct {
-	Name  string
-	Title string
+	ID         pgtype.UUID
+	Name       string
+	Revision   int64
+	Title      string
+	UsesPeriod bool
 }
 
 func (q *Queries) ListReportsForLK(ctx context.Context, arg ListReportsForLKParams) ([]ListReportsForLKRow, error) {
-	rows, err := q.db.Query(ctx, listReportsForLK, arg.IncludeHidden, arg.Offset, arg.Limit)
+	rows, err := q.db.Query(ctx, listReportsForLK,
+		arg.Privileged,
+		arg.AccountID,
+		arg.Offset,
+		arg.Limit,
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -587,10 +642,49 @@ func (q *Queries) ListReportsForLK(ctx context.Context, arg ListReportsForLKPara
 	var items []ListReportsForLKRow
 	for rows.Next() {
 		var i ListReportsForLKRow
-		if err := rows.Scan(&i.Name, &i.Title); err != nil {
+		if err := rows.Scan(
+			&i.ID,
+			&i.Name,
+			&i.Revision,
+			&i.Title,
+			&i.UsesPeriod,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const lockRunRecipientsAndChats = `-- name: LockRunRecipientsAndChats :many
+select coalesce(c.id, 0)::int as chat_id
+from (
+    select rc.id, rc.chat_id
+    from report_recipients rr
+    join recipients rc on rc.id = rr.recipient_id
+    where rr.report_id = $1
+    order by rc.id for share of rc
+) rc
+left join lateral (select id from chats where id = rc.chat_id for share) c on true
+order by rc.id
+`
+
+func (q *Queries) LockRunRecipientsAndChats(ctx context.Context, reportID pgtype.UUID) ([]int32, error) {
+	rows, err := q.db.Query(ctx, lockRunRecipientsAndChats, reportID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []int32
+	for rows.Next() {
+		var chat_id int32
+		if err := rows.Scan(&chat_id); err != nil {
+			return nil, err
+		}
+		items = append(items, chat_id)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err

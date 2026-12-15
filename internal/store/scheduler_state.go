@@ -45,6 +45,29 @@ func (s *CronStore) ClaimScheduledTick(
 	var names []string
 
 	err = db.ExecTx(ctx, s.pool, func(q *sqlcgen.Queries) error {
+		// Порядок блокировок совпадает с записью отчёта: отчёт, крон, ревизия планировщика.
+		if !cleanup {
+			if _, lockErr := q.LockScheduledReports(
+				ctx,
+				sqlcgen.LockScheduledReportsParams{
+					CronName: unit.Name, EventType: eventType,
+				},
+			); lockErr != nil {
+				return lockErr
+			}
+		}
+
+		_, lockErr := q.LockScheduledCron(ctx, sqlcgen.LockScheduledCronParams{
+			CronName: unit.Name, EventType: eventType,
+		})
+		if errors.Is(lockErr, pgx.ErrNoRows) {
+			return nil
+		}
+
+		if lockErr != nil {
+			return lockErr
+		}
+
 		targets, claimErr := q.ClaimScheduledTick(
 			ctx,
 			sqlcgen.ClaimScheduledTickParams{
@@ -85,14 +108,31 @@ func (s *CronStore) enqueueCron(
 	q *sqlcgen.Queries,
 	target sqlcgen.ClaimScheduledTickRow,
 ) error {
-	_, err := s.queue.Enqueue(ctx, q, sqlcgen.Run{
+	row, err := q.GetReportRowByID(ctx, target.ReportID)
+	if errors.Is(err, pgx.ErrNoRows) || err == nil && !row.Active {
+		return nil
+	}
+
+	if err != nil {
+		return err
+	}
+
+	raw, err := s.snapshots.Build(ctx, q, row, RunSnapshotOptions{
+		Channel: "cron", Base: target.ScheduledAt.Time,
+	})
+	if err != nil {
+		return err
+	}
+
+	_, err = s.queue.Enqueue(ctx, q, sqlcgen.Run{
 		Kind:           "cron",
 		ReportID:       target.ReportID,
-		ReportName:     &target.Name,
-		ReportRevision: target.Revision,
+		ReportName:     &row.Name,
+		ReportRevision: &row.Revision,
 		CronID:         &target.CronID,
 		EventType:      &target.EventType,
 		ScheduledAt:    target.ScheduledAt,
+		Snapshot:       raw,
 	})
 
 	var reason string

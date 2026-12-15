@@ -2,8 +2,6 @@ package handlers
 
 import (
 	"context"
-	"errors"
-	"fmt"
 	"log/slog"
 	"strconv"
 	"strings"
@@ -11,7 +9,6 @@ import (
 
 	"support_bot/internal/models"
 	"support_bot/internal/tg_bot/menu"
-	"support_bot/internal/tg_bot/middlewares"
 	"support_bot/internal/tg_bot/service"
 
 	"github.com/mymmrac/telego"
@@ -167,75 +164,7 @@ func (u *UserHandler) GenerateSelectedReport(
 	ctx *th.Context,
 	query telego.CallbackQuery,
 ) error {
-	rep, err := getReportInfoFromQuery(query)
-	if err != nil {
-		return u.bot.AnswerCallbackQuery(ctx, &telego.AnswerCallbackQueryParams{
-			CallbackQueryID: query.ID,
-			Text:            msgNoReport,
-		})
-	}
-
-	tctx, cancel := context.WithTimeout(
-		context.WithoutCancel(ctx),
-		15*time.Second,
-	)
-	defer cancel()
-
-	uses, err := u.report.UsesPeriod(tctx, rep.ReportName)
-	if errors.Is(err, models.ErrNotFound) {
-		return middlewares.DenyCallback(ctx, query)
-	}
-
-	if ackErr := u.bot.AnswerCallbackQuery(
-		ctx,
-		&telego.AnswerCallbackQueryParams{
-			CallbackQueryID: query.ID,
-		},
-	); ackErr != nil {
-		return ackErr
-	}
-
-	const retryMessage = "Не удалось запустить отчёт. Повторите попытку позже."
-
-	if err != nil {
-		return editOrSend(ctx, query, reportLaunchError(err, retryMessage), nil)
-	}
-
-	period, mark := periodStep(
-		rep,
-		uses,
-		fmt.Sprintf("user_report_page;%d", rep.PageFrom),
-	)
-	if mark != nil {
-		return editOrSend(ctx, query, "Выберите период отчёта.", mark)
-	}
-
-	title := query.Message.Message().Chat.FirstName
-
-	chat := &models.Chat{
-		ChatID:   query.Message.GetChat().ID,
-		Title:    &title,
-		Type:     query.Message.GetChat().Type,
-		IsActive: true,
-		ChType:   models.ChatTypeTg,
-	}
-
-	err = u.report.GenerateReportByName(tctx, rep.ReportName, chat, period)
-	if errors.Is(err, models.ErrNotFound) {
-		return editOrSend(ctx, query, middlewares.StaleCallback, nil)
-	}
-
-	if err != nil {
-		return editOrSend(ctx, query, reportLaunchError(err, retryMessage), nil)
-	}
-
-	return editOrSend(
-		ctx,
-		query,
-		"Отчёт"+periodPhrase(period)+" поставлен в очередь."+
-			" Результат придёт в этот чат в течение нескольких минут.",
-		nil,
-	)
+	return launchReport(ctx, query, u.report, models.RunKindLK)
 }
 
 // LoadReports показывает первую страницу доступных пользователю отчётов.

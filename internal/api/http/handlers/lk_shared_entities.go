@@ -372,6 +372,7 @@ func (h *SharedEntitiesHandler) writeError(
 			)
 		}
 
+		appendRunDependencies(conflict, inUse.Usage.RunIDs)
 		conflict.WriteCtx(w, r)
 
 		return
@@ -393,5 +394,16 @@ func (h *SharedEntitiesHandler) writeError(
 	default:
 		h.log.ErrorContext(r.Context(), "shared entity operation failed")
 		httplib.ErrInternal.WriteCtx(w, r)
+	}
+}
+
+func appendRunDependencies(conflict *httplib.HTTPError, ids []uuid.UUID) {
+	for _, id := range ids {
+		conflict.Dependencies = append(
+			conflict.Dependencies,
+			httplib.Dependency{
+				Type: "run", ID: id,
+			},
+		)
 	}
 }

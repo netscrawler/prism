@@ -1,0 +1,482 @@
+package store
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"maps"
+	"slices"
+	"time"
+
+	"support_bot/internal/collector"
+	"support_bot/internal/connection"
+	"support_bot/internal/db/sqlcgen"
+	"support_bot/internal/dsl"
+	"support_bot/internal/export/format"
+	"support_bot/internal/export/layout"
+	"support_bot/internal/models"
+	"support_bot/internal/params"
+	"support_bot/internal/pipeline"
+	"support_bot/internal/runqueue"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+)
+
+// RunSnapshots создаёт снимки запуска и загружает их зависимости в транзакции.
+type RunSnapshots struct {
+	Connections *connection.Source
+	Secrets     *SecretStore
+	Location    *time.Location
+}
+
+// RunSnapshotOptions задаёт выбор пользователя и время расчёта периода.
+type RunSnapshotOptions struct {
+	Channel       string
+	Period        *models.PeriodRequest
+	TelegramChat  *int64
+	ExportNodes   []string
+	Params        map[string]json.RawMessage
+	Base          time.Time
+	FileOnly      bool
+	RequireTarget bool
+}
+
+var (
+	// ErrRunRequiresParameters означает, что боту недоступен ввод обязательных параметров.
+	ErrRunRequiresParameters = errors.New("report requires request parameters")
+	// ErrNothingToDeliver означает, что выходы не содержат файлов для отправки в Telegram.
+	ErrNothingToDeliver = errors.New("no files to deliver to Telegram")
+	// ErrRunTargetRequired означает, что ручному запуску нужен получатель или дашборд.
+	ErrRunTargetRequired = errors.New(
+		"manual run requires a recipient or dashboard",
+	)
+)
+
+// RunValidationError содержит ошибки всех полей запроса запуска.
+type RunValidationError struct {
+	Fields []dsl.FieldError
+}
+
+func (*RunValidationError) Error() string { return "invalid run request" }
+
+// Build фиксирует настройки отчёта после проверки прав и перед записью в очередь.
+func (s RunSnapshots) Build(
+	ctx context.Context,
+	q *sqlcgen.Queries,
+	row sqlcgen.Report,
+	options RunSnapshotOptions,
+) ([]byte, error) {
+	definition, err := dsl.Parse(row.Dsl)
+	if err != nil {
+		return nil, fmt.Errorf("read report DSL: %w", err)
+	}
+
+	if options.Channel == "bot" &&
+		params.RequiresRequest(definition.Parameters) {
+		return nil, ErrRunRequiresParameters
+	}
+
+	base := options.Base.In(format.ReportLocation(s.Location))
+
+	period, periodErr := models.ResolvePeriod(
+		definition.UsesPeriod,
+		models.PeriodName(definition.DefaultPeriod),
+		options.Period,
+		base,
+	)
+	resolved, issues := params.Resolve(
+		definition.Parameters,
+		options.Params,
+		params.SourceRequest,
+	)
+	issuesByField := runExportIssues(definition.Nodes, options.ExportNodes)
+
+	if periodErr != nil {
+		issuesByField = append(issuesByField, dsl.FieldError{
+			Path: "/period", Code: "invalid_period", Message: periodErr.Error(),
+		})
+	}
+
+	for _, issue := range issues {
+		issuesByField = append(issuesByField, dsl.FieldError(issue))
+	}
+
+	if len(issuesByField) > 0 {
+		return nil, &RunValidationError{Fields: issuesByField}
+	}
+
+	values, err := json.Marshal(resolved)
+	if err != nil {
+		return nil, err
+	}
+
+	graph := pipeline.Snapshot{DSL: definition}
+	graph.SelectExports(options.ExportNodes)
+
+	formats := dsl.ReportFormats(graph.DSL.Nodes)
+	if options.TelegramChat != nil &&
+		!slices.ContainsFunc(formats, func(format layout.Format) bool {
+			return format != layout.FormatHTML
+		}) {
+		return nil, ErrNothingToDeliver
+	}
+
+	snapshot := runqueue.Snapshot{
+		ReportID:     uuid.UUID(row.ID.Bytes),
+		ReportName:   row.Name,
+		Revision:     row.Revision,
+		DSL:          row.Dsl,
+		TelegramChat: options.TelegramChat,
+		FileOnly:     options.FileOnly,
+		Channel:      options.Channel,
+		RunTime:      base,
+		Timezone:     base.Location().String(),
+		Period:       period,
+		Params:       values,
+		ExportNodes:  make([]string, 0),
+	}
+	if recipientErr := loadRunRecipients(
+		ctx,
+		q,
+		row,
+		&snapshot,
+	); recipientErr != nil {
+		return nil, recipientErr
+	}
+
+	if options.RequireTarget && len(snapshot.Recipients) == 0 &&
+		!slices.Contains(formats, layout.FormatHTML) {
+		return nil, ErrRunTargetRequired
+	}
+
+	if depErr := graph.LoadDependencies(
+		ctx,
+		s.Connections.ForRun(q),
+		runScriptLoader{q},
+	); depErr != nil {
+		return nil, depErr
+	}
+
+	version, err := q.CurrentRunReportVersion(ctx, row.ID)
+	if err != nil {
+		return nil, err
+	}
+
+	snapshot.ReportVersion = version
+	snapshot.Scripts = graph.Scripts
+	snapshot.Connections = make(
+		[]runqueue.ConnectionStamp,
+		0,
+		len(graph.Connections),
+	)
+	snapshot.Secrets = make(
+		map[string]runqueue.DependencyStamp,
+		len(graph.SecretNames),
+	)
+
+	for _, node := range graph.DSL.Nodes {
+		if node.Component == "snk.report" {
+			snapshot.ExportNodes = append(snapshot.ExportNodes, node.ID)
+		}
+	}
+
+	for _, entry := range graph.Connections {
+		snapshot.Connections = append(
+			snapshot.Connections,
+			runqueue.ConnectionStamp{
+				ID:       uuid.UUID(entry.ID.Bytes),
+				Revision: entry.Revision,
+				Kind:     entry.Kind,
+				Name:     entry.Name,
+			},
+		)
+	}
+
+	for _, name := range graph.SecretNames {
+		row, err := q.LockRunSecret(ctx, name)
+		if err != nil {
+			return nil, err
+		}
+
+		snapshot.Secrets[name] = runqueue.DependencyStamp{
+			ID:       uuid.UUID(row.ID.Bytes),
+			Revision: row.Revision,
+		}
+	}
+
+	return json.Marshal(snapshot)
+}
+
+type runScriptLoader struct {
+	q *sqlcgen.Queries
+}
+
+func (s runScriptLoader) GetByName(
+	ctx context.Context,
+	name string,
+) (string, error) {
+	script, err := s.q.LockRunScript(ctx, name)
+
+	return script, translateNoRows(err)
+}
+
+func loadRunRecipients(
+	ctx context.Context,
+	q *sqlcgen.Queries,
+	row sqlcgen.Report,
+	snapshot *runqueue.Snapshot,
+) error {
+	switch {
+	case snapshot.FileOnly:
+		return nil
+	case snapshot.TelegramChat != nil:
+		snapshot.Recipients = []models.Recipient{
+			runqueue.TelegramRecipient(*snapshot.TelegramChat),
+		}
+
+	default:
+		if _, err := q.LockRunRecipientsAndChats(ctx, row.ID); err != nil {
+			return err
+		}
+
+		rows, err := q.ListRecipientsByReportID(ctx, row.ID)
+		if err != nil {
+			return err
+		}
+
+		snapshot.Recipients = mapRecipientRows(rows)
+		for i, recipient := range rows {
+			// Старое поле config не участвует в доставке и может содержать учётные данные.
+			snapshot.Recipients[i].Config = nil
+			snapshot.RecipientIDs = append(
+				snapshot.RecipientIDs,
+				recipient.RecipientID,
+			)
+
+			if recipient.ChatEntityID != nil {
+				snapshot.ChatIDs = append(
+					snapshot.ChatIDs,
+					*recipient.ChatEntityID,
+				)
+			}
+		}
+	}
+
+	return nil
+}
+
+func runExportIssues(nodes []dsl.Node, exports []string) []dsl.FieldError {
+	if exports == nil {
+		return nil
+	}
+
+	path := "/export_nodes"
+	if len(exports) == 0 {
+		return []dsl.FieldError{
+			{
+				Path:    path,
+				Code:    "invalid_export_nodes",
+				Message: "Select at least one output.",
+			},
+		}
+	}
+
+	available := make(map[string]bool)
+	for _, node := range nodes {
+		if node.Component == "snk.report" {
+			available[node.ID] = true
+		}
+	}
+
+	var fields []dsl.FieldError
+
+	for _, id := range exports {
+		if !available[id] {
+			fields = append(
+				fields,
+				dsl.FieldError{
+					Path:    path,
+					Code:    "invalid_export_nodes",
+					Message: fmt.Sprintf("Unknown or repeated output %q.", id),
+				},
+			)
+		}
+
+		delete(available, id)
+	}
+
+	return fields
+}
+
+func (s RunSnapshots) restore(
+	ctx context.Context,
+	q *sqlcgen.Queries,
+	snapshot runqueue.Snapshot,
+) (runqueue.PreparedRun, error) {
+	definition, err := dsl.Parse(snapshot.DSL)
+	if err != nil {
+		return runqueue.PreparedRun{}, fmt.Errorf(
+			"%w: %w",
+			runqueue.ErrInvalidSnapshot,
+			err,
+		)
+	}
+
+	values, err := params.Restore(definition.Parameters, snapshot.Params)
+	if err != nil {
+		return runqueue.PreparedRun{}, fmt.Errorf(
+			"%w: %w",
+			runqueue.ErrInvalidSnapshot,
+			err,
+		)
+	}
+
+	location, err := time.LoadLocation(snapshot.Timezone)
+	if err != nil {
+		return runqueue.PreparedRun{}, fmt.Errorf(
+			"%w: %w",
+			runqueue.ErrInvalidSnapshot,
+			err,
+		)
+	}
+
+	graph := &pipeline.Snapshot{
+		DSL:         definition,
+		RunTime:     snapshot.RunTime.In(location),
+		Location:    location,
+		Params:      values,
+		Scripts:     snapshot.Scripts,
+		Connections: make([]connection.Entry, 0, len(snapshot.Connections)),
+		Secrets: make(
+			map[string]collector.SourceSecret,
+			len(snapshot.Secrets),
+		),
+	}
+	graph.SelectExports(snapshot.ExportNodes)
+
+	if snapshot.Period != nil {
+		graph.Period = pipeline.Period{
+			From: snapshot.Period.From,
+			To:   snapshot.Period.To,
+		}
+	}
+
+	provider := s.Connections.ForRun(q)
+	for _, stamp := range snapshot.Connections {
+		if provider == nil {
+			return runqueue.PreparedRun{}, runqueue.ErrDependencyChanged
+		}
+
+		entry, err := provider.Get(ctx, stamp.Kind, stamp.Name)
+		switch {
+		case errors.Is(err, connection.ErrNotFound):
+			return runqueue.PreparedRun{}, runqueue.ErrDependencyChanged
+		case err != nil:
+			return runqueue.PreparedRun{}, err
+		case uuid.UUID(entry.ID.Bytes) != stamp.ID || entry.Revision != stamp.Revision:
+			return runqueue.PreparedRun{}, runqueue.ErrDependencyChanged
+		}
+
+		graph.Connections = append(graph.Connections, entry)
+	}
+
+	for _, name := range slices.Sorted(maps.Keys(snapshot.Secrets)) {
+		stamp := snapshot.Secrets[name]
+		row, err := q.LockRunSecret(ctx, name)
+
+		switch {
+		case errors.Is(err, pgx.ErrNoRows):
+			return runqueue.PreparedRun{}, runqueue.ErrDependencyChanged
+		case err != nil:
+			return runqueue.PreparedRun{}, err
+		case uuid.UUID(row.ID.Bytes) != stamp.ID || row.Revision != stamp.Revision:
+			return runqueue.PreparedRun{}, runqueue.ErrDependencyChanged
+		}
+
+		value, err := s.Secrets.decrypt(name, row.Host, row.Value)
+		if err != nil {
+			return runqueue.PreparedRun{}, err
+		}
+
+		graph.Secrets[name] = collector.SourceSecret{
+			Value: value,
+			Host:  row.Host,
+		}
+	}
+
+	report := &models.Report{
+		ID:            snapshot.ReportID,
+		Name:          snapshot.ReportName,
+		Revision:      snapshot.Revision,
+		Title:         definition.Title,
+		DSL:           snapshot.DSL,
+		DSLUsesPeriod: definition.UsesPeriod,
+		Evaluation:    definition.Evaluation,
+		Dedup:         definition.Dedup,
+		Recipients:    snapshot.Recipients,
+		DefaultPeriod: models.PeriodName(definition.DefaultPeriod),
+	}
+
+	return runqueue.PreparedRun{
+		Report:       report,
+		Graph:        graph,
+		TelegramChat: snapshot.TelegramChat,
+		FileOnly:     snapshot.FileOnly,
+	}, nil
+}
+
+// Load проверяет актуальную доступность и восстанавливает принятый снимок в транзакции claim.
+func (s RunSnapshots) Load(
+	ctx context.Context,
+	q *sqlcgen.Queries,
+	run sqlcgen.Run,
+	authorizeAuthor func(context.Context, *sqlcgen.Queries, sqlcgen.Run, *int64) (bool, error),
+) (runqueue.PreparedRun, error) {
+	var snapshot runqueue.Snapshot
+
+	// В старом снимке period был строкой и не было DSL.
+	decodeErr := json.Unmarshal(run.Snapshot, &snapshot)
+
+	privileged, err := authorizeAuthor(ctx, q, run, snapshot.TelegramChat)
+	if err != nil {
+		return runqueue.PreparedRun{}, err
+	}
+
+	// Архивирование меняет отчёт и строки очереди в этой последовательности.
+	// Claim уже держит строку очереди, поэтому читаем отчёт без встречной блокировки.
+	active, err := CheckRunReportAccess(ctx, q, run, privileged)
+	if err != nil {
+		return runqueue.PreparedRun{}, err
+	}
+
+	if len(snapshot.DSL) > 0 {
+		if decodeErr != nil {
+			return runqueue.PreparedRun{}, runqueue.ErrInvalidSnapshot
+		}
+
+		prepared, restoreErr := s.restore(ctx, q, snapshot)
+		if restoreErr != nil {
+			return runqueue.PreparedRun{}, restoreErr
+		}
+
+		prepared.Report.Active = active
+
+		return prepared, nil
+	}
+
+	row, err := q.GetReportRowByID(ctx, run.ReportID)
+	if err != nil {
+		return runqueue.PreparedRun{}, translateNoRows(err)
+	}
+
+	tx := &ReportStore{q: q}
+
+	report, err := tx.assemble(ctx, row)
+
+	return runqueue.PreparedRun{
+		Report:       report,
+		TelegramChat: snapshot.TelegramChat,
+	}, err
+}

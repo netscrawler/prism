@@ -6,16 +6,26 @@ import (
 	"time"
 
 	"support_bot/internal/metrics"
+	"support_bot/internal/tg_bot/handlers"
 
 	"github.com/mymmrac/telego"
 	th "github.com/mymmrac/telego/telegohandler"
 )
 
-// Значения ниже задают запасную метку типа обновления Telegram.
 const (
 	// labelOther обозначает обновления, которые не входят в известные категории метрик.
-	labelOther = "other"
+	labelOther    = "other"
+	labelCallback = "callback"
 )
+
+// Метки отчётов сохраняют названия действий при смене формата callback.
+var reportCallbackLabels = map[string]string{
+	handlers.ReportGenerate: "report_gen",
+	handlers.ReportSelect:   "admin_report_select",
+	handlers.ReportManual:   "report_resend",
+	handlers.ReportGet:      "report_get",
+	handlers.ReportJournal:  "report_runs",
+}
 
 // updateLabels maps an update to bounded (type, command) metric labels.
 func updateLabels(u telego.Update) (typ, command string) {
@@ -37,13 +47,18 @@ func updateLabels(u telego.Update) (typ, command string) {
 		return "message", cmd
 
 	case u.CallbackQuery != nil:
+		prefix, _, _ := strings.Cut(u.CallbackQuery.Data, ";")
+		if action, ok := reportCallbackLabels[prefix]; ok {
+			return labelCallback, action
+		}
+
 		for _, c := range botCallbacks {
 			if strings.HasPrefix(u.CallbackQuery.Data, c) {
-				return "callback", c
+				return labelCallback, c
 			}
 		}
 
-		return "callback", labelOther
+		return labelCallback, labelOther
 	}
 
 	return labelOther, labelOther

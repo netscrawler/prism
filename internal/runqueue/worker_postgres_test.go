@@ -111,6 +111,75 @@ func TestPostgresWorkerTransitionsAreGuarded(t *testing.T) {
 	require.Equal(t, "hash", hash)
 }
 
+func TestPostgresWorkerUpdatesDedupOnlyAfterProductionSuccess(t *testing.T) {
+	t.Parallel()
+
+	pool := testpostgres.NewPool(t, "../../migrations/init.sql")
+	queue := New(pool, 2, 10, time.Minute, time.Minute)
+	ctx := t.Context()
+	report := uuid.New()
+	_, err := pool.Exec(
+		ctx,
+		"insert into reports (id,name,dsl) values ($1,'orders','{}')",
+		report,
+	)
+	require.NoError(t, err)
+
+	q := sqlcgen.New(pool)
+	initial, err := q.LastReportRunSuccessHash(ctx, "orders")
+	require.NoError(t, err)
+	require.Nil(t, initial)
+
+	for _, tc := range []struct {
+		kind, state, hash, wantHash string
+	}{
+		{"cron", "succeeded", "original", "original"},
+		{"web", "succeeded", "web", "original"},
+		{"test", "succeeded", "test", "original"},
+		{"manual", "failed", "failed", "original"},
+		{"cron", "partial", "partial", "original"},
+		{"manual", "succeeded", "updated", "updated"},
+	} {
+		id := uuid.New()
+
+		_, insertErr := pool.Exec(
+			ctx,
+			`insert into runs (id,kind,state,report_id)
+			values ($1,$2,'running',$3)`,
+			id,
+			tc.kind,
+			report,
+		)
+		require.NoError(t, insertErr)
+
+		result := Result{State: tc.state, DataHash: tc.hash}
+		if tc.state != "succeeded" {
+			result.ErrorCode, result.ErrorMessage = "delivery_failed", "delivery failed"
+		}
+
+		require.NoError(
+			t,
+			queue.finish(
+				ctx,
+				pgtype.UUID{Bytes: id, Valid: true},
+				time.Now(),
+				result,
+			),
+		)
+
+		hash, hashErr := q.LastReportRunSuccessHash(ctx, "orders")
+		require.NoError(t, hashErr)
+		require.Equal(t, &tc.wantHash, hash, tc.kind+"/"+tc.state)
+	}
+
+	_, err = pool.Exec(ctx, "delete from runs where report_id=$1", report)
+	require.NoError(t, err)
+
+	hash, err := q.LastReportRunSuccessHash(ctx, "orders")
+	require.NoError(t, err)
+	require.Equal(t, new("updated"), hash)
+}
+
 func TestPostgresWorkersDrainClaimedRunsAndFreeSlot(t *testing.T) {
 	t.Parallel()
 

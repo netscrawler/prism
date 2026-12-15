@@ -179,3 +179,145 @@ func (q *Queries) ListReportsUsingRecipient(ctx context.Context, recipientID int
 	}
 	return items, nil
 }
+
+const listRunsUsingConnection = `-- name: ListRunsUsingConnection :many
+select id from runs
+where state in ('queued', 'running')
+  and snapshot->'connections' @> jsonb_build_array(case when $1::boolean
+    then jsonb_build_object('kind', $2::text,
+        'name', $3::text, 'id', $4::uuid)
+    else jsonb_build_object('id', $4::uuid)
+  end)
+order by id
+`
+
+type ListRunsUsingConnectionParams struct {
+	ConfigMode     bool
+	ConnectionKind string
+	ConnectionName string
+	ConnectionID   pgtype.UUID
+}
+
+func (q *Queries) ListRunsUsingConnection(ctx context.Context, arg ListRunsUsingConnectionParams) ([]pgtype.UUID, error) {
+	rows, err := q.db.Query(ctx, listRunsUsingConnection,
+		arg.ConfigMode,
+		arg.ConnectionKind,
+		arg.ConnectionName,
+		arg.ConnectionID,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []pgtype.UUID
+	for rows.Next() {
+		var id pgtype.UUID
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listRunsUsingDeliveryResource = `-- name: ListRunsUsingDeliveryResource :many
+select id from runs
+where state in ('queued', 'running')
+  and case $1::text
+    when 'recipient' then snapshot->'recipient_ids' @> jsonb_build_array($2::int)
+    when 'chat' then snapshot->'chat_ids' @> jsonb_build_array($2::int)
+    when 'cron' then cron_id = $2::int
+    else false
+  end
+order by id
+`
+
+type ListRunsUsingDeliveryResourceParams struct {
+	Kind       string
+	ResourceID int32
+}
+
+func (q *Queries) ListRunsUsingDeliveryResource(ctx context.Context, arg ListRunsUsingDeliveryResourceParams) ([]pgtype.UUID, error) {
+	rows, err := q.db.Query(ctx, listRunsUsingDeliveryResource, arg.Kind, arg.ResourceID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []pgtype.UUID
+	for rows.Next() {
+		var id pgtype.UUID
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listRunsUsingScript = `-- name: ListRunsUsingScript :many
+select id from runs
+where state in ('queued', 'running')
+  and snapshot->'scripts'->$1::text is not null
+order by id
+`
+
+func (q *Queries) ListRunsUsingScript(ctx context.Context, scriptName string) ([]pgtype.UUID, error) {
+	rows, err := q.db.Query(ctx, listRunsUsingScript, scriptName)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []pgtype.UUID
+	for rows.Next() {
+		var id pgtype.UUID
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listRunsUsingSecrets = `-- name: ListRunsUsingSecrets :many
+select runs.id, dependency.name::text as name
+from runs
+cross join lateral jsonb_object_keys(case when jsonb_typeof(runs.snapshot->'secrets') = 'object'
+    then runs.snapshot->'secrets' end) as dependency(name)
+where runs.state in ('queued', 'running')
+  and dependency.name = any($1::text[])
+order by runs.id
+`
+
+type ListRunsUsingSecretsRow struct {
+	ID   pgtype.UUID
+	Name string
+}
+
+func (q *Queries) ListRunsUsingSecrets(ctx context.Context, secretNames []string) ([]ListRunsUsingSecretsRow, error) {
+	rows, err := q.db.Query(ctx, listRunsUsingSecrets, secretNames)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListRunsUsingSecretsRow
+	for rows.Next() {
+		var i ListRunsUsingSecretsRow
+		if err := rows.Scan(&i.ID, &i.Name); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}

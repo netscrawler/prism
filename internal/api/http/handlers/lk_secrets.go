@@ -63,6 +63,7 @@ type secretResponse struct {
 	UpdatedAt string            `json:"updated_at"`
 	UpdatedBy updateActor       `json:"updated_by"`
 	Usages    []connectionUsage `json:"usages"`
+	RunIDs    []uuid.UUID       `json:"run_ids,omitempty"`
 }
 
 // List возвращает страницу метаданных и места использования секретов.
@@ -253,6 +254,7 @@ func secretDTO(detail store.SecretDetails) secretResponse {
 		UpdatedAt: detail.UpdatedAt.Time.UTC().Format(dto.TimeLayout),
 		UpdatedBy: updateActorFrom(detail.UpdatedByID, detail.UpdatedByLogin),
 		Usages:    secretReportUsages(detail.Usage),
+		RunIDs:    detail.RunIDs,
 	}
 }
 
@@ -338,6 +340,8 @@ func (h *SecretsHandler) secretError(
 				httplib.Dependency{Type: secretDependencyType, ID: usage.ID},
 			)
 		}
+
+		appendRunDependencies(conflict, used.RunIDs)
 
 		return conflict
 	}

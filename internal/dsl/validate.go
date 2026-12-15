@@ -89,6 +89,18 @@ func Validate(raw []byte, ctx ValidationContext) ValidationResult {
 }
 
 func hasDeliveryFormat(nodes []Node) bool {
+	return slices.ContainsFunc(
+		ReportFormats(nodes),
+		func(format layout.Format) bool {
+			return format != layout.FormatHTML
+		},
+	)
+}
+
+// ReportFormats перечисляет форматы выходных узлов отчёта.
+func ReportFormats(nodes []Node) []layout.Format {
+	var formats []layout.Format
+
 	for _, node := range nodes {
 		if node.Component != reportOutput {
 			continue
@@ -102,14 +114,10 @@ func hasDeliveryFormat(nodes []Node) bool {
 			continue
 		}
 
-		for _, format := range properties.Formats {
-			if format != layout.FormatHTML {
-				return true
-			}
-		}
+		formats = append(formats, properties.Formats...)
 	}
 
-	return false
+	return formats
 }
 
 // NewValidationResult сортирует, устраняет дубли и ограничивает число ошибок DSL.

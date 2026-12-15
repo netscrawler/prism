@@ -26,6 +26,17 @@ func (q *Queries) CountReportVersions(ctx context.Context, reportID pgtype.UUID)
 	return count, err
 }
 
+const currentRunReportVersion = `-- name: CurrentRunReportVersion :one
+select coalesce(max(version), 0)::int from report_versions where report_id = $1
+`
+
+func (q *Queries) CurrentRunReportVersion(ctx context.Context, reportID pgtype.UUID) (int32, error) {
+	row := q.db.QueryRow(ctx, currentRunReportVersion, reportID)
+	var column_1 int32
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
 const getReportVersion = `-- name: GetReportVersion :one
 select version, author_id, author_login, created_at, comment, dsl
 from report_versions

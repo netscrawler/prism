@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strings"
 
+	"support_bot/internal/delivery/guard"
 	"support_bot/internal/delivery/smtp"
 	"support_bot/internal/metrics"
 	"support_bot/internal/models"
@@ -210,6 +211,10 @@ func (d *Dispatcher) Send(ctx context.Context, m *models.Message) (
 
 		metrics.DeliveryRecipient.WithLabelValues(channel, status, metrics.Reason(err)).
 			Inc()
+
+		if _, denied := guard.Outcome(ctx); denied != nil {
+			break
+		}
 	}
 
 	return sentMsg, delivered, sendErr

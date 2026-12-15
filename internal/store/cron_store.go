@@ -16,13 +16,23 @@ type CronStore struct {
 	// q выполняет типизированные запросы к PostgreSQL.
 	q *sqlcgen.Queries
 	// pool задаёт параметры отдельного соединения LISTEN.
-	pool  *pgxpool.Pool
-	queue *runqueue.Queue
+	pool      *pgxpool.Pool
+	queue     *runqueue.Queue
+	snapshots RunSnapshots
 }
 
 // NewCronStore создаёт хранилище расписаний поверх пула PostgreSQL.
-func NewCronStore(pool *pgxpool.Pool, queue *runqueue.Queue) *CronStore {
-	return &CronStore{q: sqlcgen.New(pool), pool: pool, queue: queue}
+func NewCronStore(
+	pool *pgxpool.Pool,
+	queue *runqueue.Queue,
+	snapshots RunSnapshots,
+) *CronStore {
+	return &CronStore{
+		q:         sqlcgen.New(pool),
+		pool:      pool,
+		queue:     queue,
+		snapshots: snapshots,
+	}
 }
 
 // LoadActive возвращает только расписания с is_active = true — неактивные

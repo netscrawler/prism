@@ -100,26 +100,33 @@ func TestReportStoreLoadPagedClampsPageAndHidesReportsFromViewer(t *testing.T) {
 	t.Parallel()
 
 	reports, pool := mockReportStore(t)
-	pool.ExpectQuery("CountReportsForLK").WithArgs(true).
-		WillReturnRows(pgxmock.NewRows([]string{"count"}).AddRow(int64(11)))
-	pool.ExpectQuery("ListReportsForLK").WithArgs(true, int32(10), int32(5)).
-		WillReturnRows(pgxmock.NewRows([]string{"name", "title"}).AddRow("orders", "Orders"))
+	account := pgtype.UUID{Bytes: uuid.New(), Valid: true}
+	report := pgtype.UUID{Bytes: uuid.New(), Valid: true}
 
-	page, total, err := reports.LoadPaged(t.Context(), 100, true)
+	pool.ExpectQuery("CountReportsForLK").WithArgs(true, account).
+		WillReturnRows(pgxmock.NewRows([]string{"count"}).AddRow(int64(11)))
+	pool.ExpectQuery("ListReportsForLK").
+		WithArgs(true, account, int64(10), int32(5)).
+		WillReturnRows(pgxmock.NewRows([]string{"id", "name", "revision", "title", "uses_period"}).
+			AddRow(report, "orders", int64(3), "Orders", true))
+
+	page, total, err := reports.LoadPaged(t.Context(), 100, account.Bytes, true)
 	require.NoError(t, err)
 	require.Equal(t, 11, total)
-	require.Equal(
-		t,
-		[]models.ReportForTgLK{{Name: "orders", Title: "Orders"}},
-		page,
-	)
+	require.Equal(t, []models.ReportForTgLK{
+		{
+			ID:         report.Bytes,
+			Name:       "orders",
+			Title:      "Orders",
+			Revision:   3,
+			UsesPeriod: true,
+		},
+	}, page)
 
-	pool.ExpectQuery("CountReportsForLK").WithArgs(false).
+	pool.ExpectQuery("CountReportsForLK").WithArgs(false, account).
 		WillReturnRows(pgxmock.NewRows([]string{"count"}).AddRow(int64(0)))
-	pool.ExpectQuery("ListReportsForLK").WithArgs(false, int32(0), int32(5)).
-		WillReturnRows(pgxmock.NewRows([]string{"name", "title"}))
 
-	page, total, err = reports.LoadPaged(t.Context(), 0, false)
+	page, total, err = reports.LoadPaged(t.Context(), 0, account.Bytes, false)
 	require.NoError(t, err)
 	require.Zero(t, total)
 	require.Empty(t, page)

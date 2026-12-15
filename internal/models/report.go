@@ -53,8 +53,9 @@ func (r Report) UsesPeriod() bool {
 
 // ReportInfo содержит сводку настроек отчёта для отображения.
 type ReportInfo struct {
-	// ID — идентификатор отчёта.
-	ID string
+	ID         uuid.UUID
+	Revision   int64
+	UsesPeriod bool
 	// Name — системное имя отчёта.
 	Name string
 	// Title — название отчёта.

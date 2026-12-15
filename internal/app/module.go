@@ -5,10 +5,14 @@ import (
 	"context"
 
 	apihttp "support_bot/internal/api/http"
+	"support_bot/internal/db/sqlcgen"
 	"support_bot/internal/metrics"
 	"support_bot/internal/orchestrator"
+	"support_bot/internal/postgres"
 	"support_bot/internal/runqueue"
+	"support_bot/internal/service"
 	"support_bot/internal/sheduler"
+	"support_bot/internal/store"
 	tgbot "support_bot/internal/tg_bot"
 
 	"go.uber.org/fx"
@@ -39,9 +43,21 @@ var Module = fx.Options(
 		lc fx.Lifecycle,
 		cancel context.CancelFunc,
 		executor *runqueue.Executor,
+		queue *runqueue.Queue,
 		scheduler *sheduler.Sheduler,
 		orch *orchestrator.Orchestrator,
+		snapshots store.RunSnapshots,
+		db *postgres.DB,
 	) {
+		queries := sqlcgen.New(db.GetConn())
+		queue.SetRunPreparer(orch.PrepareQueuedRun(
+			func(ctx context.Context, q *sqlcgen.Queries, run sqlcgen.Run) (runqueue.PreparedRun, error) {
+				return snapshots.Load(ctx, q, run, service.AuthorizeRunAuthor)
+			},
+			func(ctx context.Context, run sqlcgen.Run, chatID *int64) error {
+				return service.AuthorizeRun(ctx, queries, run, chatID)
+			},
+		))
 		lc.Append(fx.Hook{
 			OnStart: func(ctx context.Context) error {
 				err := executor.Start(ctx, orch.HandleQueuedRun, scheduler.Run)

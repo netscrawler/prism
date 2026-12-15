@@ -42,6 +42,7 @@ type Detail struct {
 	Properties map[string]any
 	Secrets    map[string]bool
 	Usage      []Usage
+	RunIDs     []uuid.UUID
 }
 
 func NewService(
@@ -59,18 +60,54 @@ func (s *Service) Get(ctx context.Context, id uuid.UUID) (Detail, error) {
 		return Detail{}, err
 	}
 
-	finder := s.usage(sqlcgen.New(s.pool), s.source)
+	q := sqlcgen.New(s.pool)
+	finder := s.usage(q, s.source)
 
 	usage, err := finder.Find(ctx, entry.Kind, entry.Name)
 	if err != nil {
 		return Detail{}, fmt.Errorf("find connection usage: %w", err)
 	}
 
-	detail := connectionDetail(entry, s.source.Mode(), usage)
+	mode := s.source.Mode()
+
+	runs, err := runsUsingConnection(ctx, q, entry, mode)
+	if err != nil {
+		return Detail{}, err
+	}
+
+	detail := connectionDetail(entry, mode, usage)
 
 	detail.ID = id
+	detail.RunIDs = runs
 
 	return detail, nil
+}
+
+func runsUsingConnection(
+	ctx context.Context,
+	q *sqlcgen.Queries,
+	entry Entry,
+	mode Mode,
+) ([]uuid.UUID, error) {
+	rows, err := q.ListRunsUsingConnection(
+		ctx,
+		sqlcgen.ListRunsUsingConnectionParams{
+			ConnectionID:   pgtype.UUID{Bytes: entry.ID.Bytes, Valid: true},
+			ConnectionKind: string(entry.Kind),
+			ConnectionName: entry.Name,
+			ConfigMode:     mode == ConfigMode,
+		},
+	)
+	if err != nil {
+		return nil, fmt.Errorf("find runs using connection: %w", err)
+	}
+
+	runs := make([]uuid.UUID, len(rows))
+	for i, row := range rows {
+		runs[i] = uuid.UUID(row.Bytes)
+	}
+
+	return runs, nil
 }
 
 func connectionDetail(entry Entry, mode Mode, usage []Usage) Detail {

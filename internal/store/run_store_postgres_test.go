@@ -36,14 +36,30 @@ func TestPostgresRunRetentionDeletesOnlyOldTerminalRuns(t *testing.T) {
 	cutoff := time.Now().Add(-365 * 24 * time.Hour)
 	old := cutoff.Add(-time.Hour)
 	recent := cutoff.Add(time.Hour)
+	queuedID, protectedID, accountID := uuid.New(), uuid.New(), uuid.New()
 
 	_, err := pool.Exec(ctx, `
 		insert into runs (id, kind, state, report_name, created_at, finished_at)
 		values ($1, 'test', 'failed', 'purge', $5, $5),
 		       ($2, 'test', 'succeeded', 'recent', $5, $6),
 		       ($3, 'test', 'queued', 'queued', $5, $5),
-		       ($4, 'test', 'running', 'running', $5, $5)
-	`, uuid.New(), uuid.New(), uuid.New(), uuid.New(), old, recent)
+		       ($4, 'test', 'running', 'running', $5, $5),
+		       ($7, 'test', 'succeeded', 'protected', $5, $5)
+	`, uuid.New(), uuid.New(), queuedID, uuid.New(), old, recent, protectedID)
+	require.NoError(t, err)
+
+	_, err = pool.Exec(
+		ctx,
+		"insert into accounts (id,login,role,source) values ($1,'editor','editor','local')",
+		accountID,
+	)
+	require.NoError(t, err)
+
+	_, err = pool.Exec(ctx, `
+		insert into idempotency_keys (account_id,key,fingerprint,run_id,created_at)
+		values ($1,'active',decode('01','hex'),$2,statement_timestamp()),
+		       ($1,'expired',decode('02','hex'),$3,statement_timestamp() - interval '24 hours')
+	`, accountID, protectedID, queuedID)
 	require.NoError(t, err)
 
 	deleted, err := NewRunStore(pool).DeleteOlderThan(ctx, cutoff)
@@ -55,5 +71,14 @@ func TestPostgresRunRetentionDeletesOnlyOldTerminalRuns(t *testing.T) {
 	err = pool.QueryRow(ctx, "select array_agg(report_name order by report_name) from runs").
 		Scan(&remaining)
 	require.NoError(t, err)
-	require.Equal(t, []string{"queued", "recent", "running"}, remaining)
+	require.Equal(
+		t,
+		[]string{"protected", "queued", "recent", "running"},
+		remaining,
+	)
+
+	err = pool.QueryRow(ctx, "select array_agg(key order by key) from idempotency_keys").
+		Scan(&remaining)
+	require.NoError(t, err)
+	require.Equal(t, []string{"active"}, remaining)
 }

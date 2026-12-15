@@ -63,37 +63,20 @@ func PeriodByCode(code string) (PeriodName, bool) {
 
 // Range возвращает полуинтервал [from, to) в часовом поясе now.
 func (p PeriodName) Range(now time.Time) (from, to time.Time, err error) {
-	d := time.Date(
-		now.Year(),
-		now.Month(),
-		now.Day(),
-		0,
-		0,
-		0,
-		0,
-		now.Location(),
-	)
+	year, month, day := now.Date()
+	date := time.Date(year, month, day, 0, 0, 0, 0, time.UTC)
+	start, end := date, date
 
 	switch p {
 	case PeriodToday:
-		return d, d.AddDate(0, 0, 1), nil
+		end = date.AddDate(0, 0, 1)
 	case PeriodYesterday:
-		return d.AddDate(0, 0, -1), d, nil
+		start = date.AddDate(0, 0, -1)
 	case PeriodWeek:
-		return d.AddDate(0, 0, -7), d, nil
+		start = date.AddDate(0, 0, -7)
 	case PeriodMonth:
-		first := time.Date(
-			now.Year(),
-			now.Month(),
-			1,
-			0,
-			0,
-			0,
-			0,
-			now.Location(),
-		)
-
-		return first.AddDate(0, -1, 0), first, nil
+		end = time.Date(year, month, 1, 0, 0, 0, 0, time.UTC)
+		start = end.AddDate(0, -1, 0)
 
 	default:
 		return time.Time{}, time.Time{}, fmt.Errorf(
@@ -101,4 +84,42 @@ func (p PeriodName) Range(now time.Time) (from, to time.Time, err error) {
 			string(p),
 		)
 	}
+
+	location := now.Location()
+
+	from = localDateStart(start, location)
+	to = localDateStart(end, location)
+
+	return from, to, nil
+}
+
+func localDateStart(date time.Time, location *time.Location) time.Time {
+	year, month, day := date.Date()
+	guess := time.Date(year, month, day, 0, 0, 0, 0, location)
+	zoneStart, zoneEnd := guess.ZoneBounds()
+	_, offset := guess.Zone()
+	midnight := date.Add(-time.Duration(offset) * time.Second)
+
+	if !zoneStart.IsZero() {
+		_, previousOffset := zoneStart.Add(-time.Nanosecond).Zone()
+		previousMidnight := date.Add(-time.Duration(previousOffset) * time.Second).
+			In(location)
+		_, actualOffset := previousMidnight.Zone()
+
+		// При повторе полуночи берём более ранний момент.
+		if previousMidnight.Before(midnight) && actualOffset == previousOffset {
+			return previousMidnight
+		}
+
+		if midnight.Before(zoneStart) {
+			return zoneStart
+		}
+	}
+
+	// При пропуске полуночи границей становится момент перевода часов.
+	if zoneEnd.After(guess) && !midnight.Before(zoneEnd) {
+		return zoneEnd
+	}
+
+	return midnight.In(location)
 }

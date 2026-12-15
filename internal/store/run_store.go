@@ -47,8 +47,7 @@ func (s *RunStore) PreviousStatus(
 	return models.RunStatus(st), true, nil
 }
 
-// LastSuccessHash — data_hash последнего успешного cron/manual запуска; ok=false, если запусков
-// или хэша нет.
+// LastSuccessHash возвращает сохранённый хеш последнего успешного cron/manual запуска.
 func (s *RunStore) LastSuccessHash(
 	ctx context.Context,
 	reportName string,
@@ -169,6 +168,10 @@ func (s *RunStore) DeleteOlderThan(
 	ctx context.Context,
 	before time.Time,
 ) (int64, error) {
+	if err := s.q.DeleteExpiredRunIdempotencyKeys(ctx); err != nil {
+		return 0, fmt.Errorf("delete expired run idempotency keys: %w", err)
+	}
+
 	return s.q.DeleteReportRunsBefore(
 		ctx,
 		pgtype.Timestamptz{Time: before, Valid: true},

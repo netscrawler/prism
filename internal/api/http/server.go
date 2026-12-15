@@ -50,6 +50,8 @@ type LKDeps struct {
 	AlertRules *handlers.AlertRulesHandler
 	// Reports обслуживает чтение отчётов в личном кабинете.
 	Reports *handlers.ReportsHandler
+	// Runs принимает запросы на запуск отчёта.
+	Runs *handlers.RunsHandler
 	// EditorContracts обслуживает контракты редактора отчётов.
 	EditorContracts *handlers.EditorContractsHandler
 	// Sessions сервис серверных сессий.
@@ -191,6 +193,15 @@ func New(
 				lkDeps.Reports,
 				cfg.MaxBodyBytes,
 				session...)
+			r.Group("", func(r *authmw.PermRouter) {
+				r.Use(handlers.DecodeRunInput(cfg.MaxBodyBytes))
+				r.Use(session...)
+				r.Post(
+					"/reports/{id}/runs",
+					auth.PermReportsRead,
+					lkDeps.Runs.Create,
+				)
+			})
 			r.Use(session...)
 			r.Post(
 				"/users/{user_id}/reset-password",

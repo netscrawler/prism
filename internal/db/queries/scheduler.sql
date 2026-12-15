@@ -61,3 +61,17 @@ order by r.id;
 update scheduler_state
 set state = 'error', error_code = $2
 where singleton and desired_revision = $1;
+
+-- name: LockScheduledCron :one
+select id from crons
+where name = sqlc.arg(cron_name) and is_active and event_type = sqlc.arg(event_type)
+for share;
+
+-- name: LockScheduledReports :many
+select r.id
+from reports r
+join report_crons rc on rc.report_id = r.id
+join crons c on c.id = rc.cron_id
+where c.name = sqlc.arg(cron_name) and c.is_active and c.event_type = sqlc.arg(event_type)
+  and r.active and not r.archived
+order by r.id for share of r;

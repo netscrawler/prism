@@ -345,6 +345,32 @@ func (q *Queries) LockReportConnection(ctx context.Context, arg LockReportConnec
 	return i, err
 }
 
+const lockRunConnection = `-- name: LockRunConnection :one
+select id, name, kind, properties, secrets, revision, updated_at, updated_by_id, updated_by_login from connections where kind = $1 and name = $2 for share
+`
+
+type LockRunConnectionParams struct {
+	Kind string
+	Name string
+}
+
+func (q *Queries) LockRunConnection(ctx context.Context, arg LockRunConnectionParams) (Connection, error) {
+	row := q.db.QueryRow(ctx, lockRunConnection, arg.Kind, arg.Name)
+	var i Connection
+	err := row.Scan(
+		&i.ID,
+		&i.Name,
+		&i.Kind,
+		&i.Properties,
+		&i.Secrets,
+		&i.Revision,
+		&i.UpdatedAt,
+		&i.UpdatedByID,
+		&i.UpdatedByLogin,
+	)
+	return i, err
+}
+
 const updateConnection = `-- name: UpdateConnection :one
 update connections
 set properties = $1, secrets = $2, updated_by_id = $3, updated_by_login = $4,

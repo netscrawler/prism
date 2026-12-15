@@ -227,6 +227,72 @@ func TestPostgresLKSecrets(t *testing.T) {
 
 	_, err = pool.Exec(ctx, "delete from reports where id = $1", archivedID)
 	require.NoError(t, err)
+
+	runID := uuid.New()
+
+	_, err = pool.Exec(ctx, `
+		insert into runs (id, kind, state, report_id, snapshot)
+		values ($1, 'web', 'queued', $2, jsonb_build_object('secrets',
+			jsonb_build_object('Billing', jsonb_build_object('id', $3::uuid, 'revision', 2))))
+	`, runID, archivedID, secretID)
+	require.NoError(t, err)
+
+	read := admin.call(t, http.MethodGet, target, "", "", http.StatusOK)
+	require.Contains(t, read.Body.String(), `"usages":[]`)
+	require.Contains(t, read.Body.String(), `"run_ids":["`+runID.String()+`"]`)
+
+	// A pending run blocks deletion, but only current DSL constrains the host.
+	updated = admin.call(
+		t,
+		http.MethodPut,
+		target,
+		`{"host":"another.example.test","value":"`+replaced+`"}`,
+		newTag,
+		http.StatusOK,
+	)
+	newTag = updated.Header().Get("ETag")
+	require.Contains(
+		t,
+		updated.Body.String(),
+		`"run_ids":["`+runID.String()+`"]`,
+	)
+
+	for _, state := range []string{"queued", "running"} {
+		_, err = pool.Exec(
+			ctx,
+			"update runs set state = $1 where id = $2",
+			state,
+			runID,
+		)
+		require.NoError(t, err)
+
+		blocked := admin.call(
+			t,
+			http.MethodDelete,
+			target,
+			"",
+			newTag,
+			http.StatusConflict,
+		)
+		require.Contains(t, blocked.Body.String(), "resource_in_use")
+		require.Contains(
+			t,
+			blocked.Body.String(),
+			`"dependencies":[{"type":"run","id":"`+runID.String()+`"}]`,
+		)
+		require.ErrorContains(
+			t,
+			secretStore.Delete(ctx, "Billing"),
+			runID.String(),
+		)
+	}
+
+	_, err = pool.Exec(
+		ctx,
+		"update runs set state = 'succeeded' where id = $1",
+		runID,
+	)
+	require.NoError(t, err)
 	admin.call(t, http.MethodDelete, target, "", newTag, http.StatusNoContent)
 	admin.call(t, http.MethodGet, target, "", "", http.StatusNotFound)
 
@@ -240,7 +306,7 @@ func TestPostgresLKSecrets(t *testing.T) {
 		from audit_events where object_type = 'secret' and object_key = $1 and result = 'success'
 	`, id).Scan(&changes, &details)
 	require.NoError(t, err)
-	require.Equal(t, 3, changes)
+	require.Equal(t, 4, changes)
 
 	for _, sensitive := range []string{initial, replaced, encrypted, `"value"`, `"hash"`} {
 		require.NotContains(t, details, sensitive)

@@ -61,13 +61,7 @@ func sourceRequest(
 	node dsl.Node,
 	rule component.ConnectionRule,
 ) (collector.SourceRequest, error) {
-	var props struct {
-		Query    string            `json:"query"`
-		Params   map[string]string `json:"params"`
-		Options  json.RawMessage   `json:"options"`
-		Secret   string            `json:"secret"`
-		CardUUID string            `json:"card_uuid"`
-	}
+	var props sourceProperties
 
 	if err := json.Unmarshal(node.Properties, &props); err != nil {
 		return collector.SourceRequest{}, sourceError(
@@ -97,7 +91,7 @@ func sourceRequest(
 		props.Params[key] = value
 	}
 
-	return collector.SourceRequest{
+	req := collector.SourceRequest{
 		Query:      props.Query,
 		Params:     props.Params,
 		Options:    props.Options,
@@ -105,7 +99,25 @@ func sourceRequest(
 		CardUUID:   props.CardUUID,
 		Connection: entry,
 		Grafana:    grafana,
-	}, nil
+	}
+	if props.Secret != "" && r.secrets != nil {
+		bound, ok := r.secrets[props.Secret]
+		if !ok {
+			return collector.SourceRequest{}, collector.ErrSourceSecretUnavailable
+		}
+
+		req.BoundSecret = &bound
+	}
+
+	return req, nil
+}
+
+type sourceProperties struct {
+	Query    string            `json:"query"`
+	Params   map[string]string `json:"params"`
+	Options  json.RawMessage   `json:"options"`
+	Secret   string            `json:"secret"`
+	CardUUID string            `json:"card_uuid"`
 }
 
 func sourceConnections(

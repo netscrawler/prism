@@ -6,10 +6,12 @@ package service_mock
 
 import (
 	"context"
+	"support_bot/internal/db/sqlcgen"
 	"support_bot/internal/models"
 	"support_bot/internal/shareddelivery"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgtype"
 	mock "github.com/stretchr/testify/mock"
 )
 
@@ -597,55 +599,139 @@ func (_m *MockReportProvider) EXPECT() *MockReportProvider_Expecter {
 	return &MockReportProvider_Expecter{mock: &_m.Mock}
 }
 
-// GetByName provides a mock function for the type MockReportProvider
-func (_mock *MockReportProvider) GetByName(ctx context.Context, reportName string) (*models.Report, error) {
-	ret := _mock.Called(ctx, reportName)
+// BotReportForPeriod provides a mock function for the type MockReportProvider
+func (_mock *MockReportProvider) BotReportForPeriod(context1 context.Context, uUID uuid.UUID, uUID1 uuid.UUID, b bool, b1 bool) (sqlcgen.GetBotReportForPeriodRow, error) {
+	ret := _mock.Called(context1, uUID, uUID1, b, b1)
 
 	if len(ret) == 0 {
-		panic("no return value specified for GetByName")
+		panic("no return value specified for BotReportForPeriod")
 	}
 
-	var r0 *models.Report
+	var r0 sqlcgen.GetBotReportForPeriodRow
 	var r1 error
-	if returnFunc, ok := ret.Get(0).(func(context.Context, string) (*models.Report, error)); ok {
-		return returnFunc(ctx, reportName)
+	if returnFunc, ok := ret.Get(0).(func(context.Context, uuid.UUID, uuid.UUID, bool, bool) (sqlcgen.GetBotReportForPeriodRow, error)); ok {
+		return returnFunc(context1, uUID, uUID1, b, b1)
 	}
-	if returnFunc, ok := ret.Get(0).(func(context.Context, string) *models.Report); ok {
-		r0 = returnFunc(ctx, reportName)
+	if returnFunc, ok := ret.Get(0).(func(context.Context, uuid.UUID, uuid.UUID, bool, bool) sqlcgen.GetBotReportForPeriodRow); ok {
+		r0 = returnFunc(context1, uUID, uUID1, b, b1)
 	} else {
-		if ret.Get(0) != nil {
-			r0 = ret.Get(0).(*models.Report)
-		}
+		r0 = ret.Get(0).(sqlcgen.GetBotReportForPeriodRow)
 	}
-	if returnFunc, ok := ret.Get(1).(func(context.Context, string) error); ok {
-		r1 = returnFunc(ctx, reportName)
+	if returnFunc, ok := ret.Get(1).(func(context.Context, uuid.UUID, uuid.UUID, bool, bool) error); ok {
+		r1 = returnFunc(context1, uUID, uUID1, b, b1)
 	} else {
 		r1 = ret.Error(1)
 	}
 	return r0, r1
 }
 
-// MockReportProvider_GetByName_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'GetByName'
-type MockReportProvider_GetByName_Call struct {
+// MockReportProvider_BotReportForPeriod_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'BotReportForPeriod'
+type MockReportProvider_BotReportForPeriod_Call struct {
 	*mock.Call
 }
 
-// GetByName is a helper method to define mock.On call
-//   - ctx context.Context
-//   - reportName string
-func (_e *MockReportProvider_Expecter) GetByName(ctx any, reportName any) *MockReportProvider_GetByName_Call {
-	return &MockReportProvider_GetByName_Call{Call: _e.mock.On("GetByName", ctx, reportName)}
+// BotReportForPeriod is a helper method to define mock.On call
+//   - context1 context.Context
+//   - uUID uuid.UUID
+//   - uUID1 uuid.UUID
+//   - b bool
+//   - b1 bool
+func (_e *MockReportProvider_Expecter) BotReportForPeriod(context1 any, uUID any, uUID1 any, b any, b1 any) *MockReportProvider_BotReportForPeriod_Call {
+	return &MockReportProvider_BotReportForPeriod_Call{Call: _e.mock.On("BotReportForPeriod", context1, uUID, uUID1, b, b1)}
 }
 
-func (_c *MockReportProvider_GetByName_Call) Run(run func(ctx context.Context, reportName string)) *MockReportProvider_GetByName_Call {
+func (_c *MockReportProvider_BotReportForPeriod_Call) Run(run func(context1 context.Context, uUID uuid.UUID, uUID1 uuid.UUID, b bool, b1 bool)) *MockReportProvider_BotReportForPeriod_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 context.Context
 		if args[0] != nil {
 			arg0 = args[0].(context.Context)
 		}
-		var arg1 string
+		var arg1 uuid.UUID
 		if args[1] != nil {
-			arg1 = args[1].(string)
+			arg1 = args[1].(uuid.UUID)
+		}
+		var arg2 uuid.UUID
+		if args[2] != nil {
+			arg2 = args[2].(uuid.UUID)
+		}
+		var arg3 bool
+		if args[3] != nil {
+			arg3 = args[3].(bool)
+		}
+		var arg4 bool
+		if args[4] != nil {
+			arg4 = args[4].(bool)
+		}
+		run(
+			arg0,
+			arg1,
+			arg2,
+			arg3,
+			arg4,
+		)
+	})
+	return _c
+}
+
+func (_c *MockReportProvider_BotReportForPeriod_Call) Return(getBotReportForPeriodRow sqlcgen.GetBotReportForPeriodRow, err error) *MockReportProvider_BotReportForPeriod_Call {
+	_c.Call.Return(getBotReportForPeriodRow, err)
+	return _c
+}
+
+func (_c *MockReportProvider_BotReportForPeriod_Call) RunAndReturn(run func(context1 context.Context, uUID uuid.UUID, uUID1 uuid.UUID, b bool, b1 bool) (sqlcgen.GetBotReportForPeriodRow, error)) *MockReportProvider_BotReportForPeriod_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// GetByID provides a mock function for the type MockReportProvider
+func (_mock *MockReportProvider) GetByID(context1 context.Context, uUID pgtype.UUID) (*models.Report, error) {
+	ret := _mock.Called(context1, uUID)
+
+	if len(ret) == 0 {
+		panic("no return value specified for GetByID")
+	}
+
+	var r0 *models.Report
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, pgtype.UUID) (*models.Report, error)); ok {
+		return returnFunc(context1, uUID)
+	}
+	if returnFunc, ok := ret.Get(0).(func(context.Context, pgtype.UUID) *models.Report); ok {
+		r0 = returnFunc(context1, uUID)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).(*models.Report)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func(context.Context, pgtype.UUID) error); ok {
+		r1 = returnFunc(context1, uUID)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// MockReportProvider_GetByID_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'GetByID'
+type MockReportProvider_GetByID_Call struct {
+	*mock.Call
+}
+
+// GetByID is a helper method to define mock.On call
+//   - context1 context.Context
+//   - uUID pgtype.UUID
+func (_e *MockReportProvider_Expecter) GetByID(context1 any, uUID any) *MockReportProvider_GetByID_Call {
+	return &MockReportProvider_GetByID_Call{Call: _e.mock.On("GetByID", context1, uUID)}
+}
+
+func (_c *MockReportProvider_GetByID_Call) Run(run func(context1 context.Context, uUID pgtype.UUID)) *MockReportProvider_GetByID_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 pgtype.UUID
+		if args[1] != nil {
+			arg1 = args[1].(pgtype.UUID)
 		}
 		run(
 			arg0,
@@ -655,19 +741,19 @@ func (_c *MockReportProvider_GetByName_Call) Run(run func(ctx context.Context, r
 	return _c
 }
 
-func (_c *MockReportProvider_GetByName_Call) Return(report *models.Report, err error) *MockReportProvider_GetByName_Call {
+func (_c *MockReportProvider_GetByID_Call) Return(report *models.Report, err error) *MockReportProvider_GetByID_Call {
 	_c.Call.Return(report, err)
 	return _c
 }
 
-func (_c *MockReportProvider_GetByName_Call) RunAndReturn(run func(ctx context.Context, reportName string) (*models.Report, error)) *MockReportProvider_GetByName_Call {
+func (_c *MockReportProvider_GetByID_Call) RunAndReturn(run func(context1 context.Context, uUID pgtype.UUID) (*models.Report, error)) *MockReportProvider_GetByID_Call {
 	_c.Call.Return(run)
 	return _c
 }
 
 // GetLinkedCrons provides a mock function for the type MockReportProvider
-func (_mock *MockReportProvider) GetLinkedCrons(ctx context.Context, reportName string) ([]models.SheduleUnit, error) {
-	ret := _mock.Called(ctx, reportName)
+func (_mock *MockReportProvider) GetLinkedCrons(context1 context.Context, s string) ([]models.SheduleUnit, error) {
+	ret := _mock.Called(context1, s)
 
 	if len(ret) == 0 {
 		panic("no return value specified for GetLinkedCrons")
@@ -676,17 +762,17 @@ func (_mock *MockReportProvider) GetLinkedCrons(ctx context.Context, reportName 
 	var r0 []models.SheduleUnit
 	var r1 error
 	if returnFunc, ok := ret.Get(0).(func(context.Context, string) ([]models.SheduleUnit, error)); ok {
-		return returnFunc(ctx, reportName)
+		return returnFunc(context1, s)
 	}
 	if returnFunc, ok := ret.Get(0).(func(context.Context, string) []models.SheduleUnit); ok {
-		r0 = returnFunc(ctx, reportName)
+		r0 = returnFunc(context1, s)
 	} else {
 		if ret.Get(0) != nil {
 			r0 = ret.Get(0).([]models.SheduleUnit)
 		}
 	}
 	if returnFunc, ok := ret.Get(1).(func(context.Context, string) error); ok {
-		r1 = returnFunc(ctx, reportName)
+		r1 = returnFunc(context1, s)
 	} else {
 		r1 = ret.Error(1)
 	}
@@ -699,13 +785,13 @@ type MockReportProvider_GetLinkedCrons_Call struct {
 }
 
 // GetLinkedCrons is a helper method to define mock.On call
-//   - ctx context.Context
-//   - reportName string
-func (_e *MockReportProvider_Expecter) GetLinkedCrons(ctx any, reportName any) *MockReportProvider_GetLinkedCrons_Call {
-	return &MockReportProvider_GetLinkedCrons_Call{Call: _e.mock.On("GetLinkedCrons", ctx, reportName)}
+//   - context1 context.Context
+//   - s string
+func (_e *MockReportProvider_Expecter) GetLinkedCrons(context1 any, s any) *MockReportProvider_GetLinkedCrons_Call {
+	return &MockReportProvider_GetLinkedCrons_Call{Call: _e.mock.On("GetLinkedCrons", context1, s)}
 }
 
-func (_c *MockReportProvider_GetLinkedCrons_Call) Run(run func(ctx context.Context, reportName string)) *MockReportProvider_GetLinkedCrons_Call {
+func (_c *MockReportProvider_GetLinkedCrons_Call) Run(run func(context1 context.Context, s string)) *MockReportProvider_GetLinkedCrons_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 context.Context
 		if args[0] != nil {
@@ -728,14 +814,14 @@ func (_c *MockReportProvider_GetLinkedCrons_Call) Return(sheduleUnits []models.S
 	return _c
 }
 
-func (_c *MockReportProvider_GetLinkedCrons_Call) RunAndReturn(run func(ctx context.Context, reportName string) ([]models.SheduleUnit, error)) *MockReportProvider_GetLinkedCrons_Call {
+func (_c *MockReportProvider_GetLinkedCrons_Call) RunAndReturn(run func(context1 context.Context, s string) ([]models.SheduleUnit, error)) *MockReportProvider_GetLinkedCrons_Call {
 	_c.Call.Return(run)
 	return _c
 }
 
 // LoadPaged provides a mock function for the type MockReportProvider
-func (_mock *MockReportProvider) LoadPaged(ctx context.Context, page int, includeHidden bool) ([]models.ReportForTgLK, int, error) {
-	ret := _mock.Called(ctx, page, includeHidden)
+func (_mock *MockReportProvider) LoadPaged(context1 context.Context, n int, uUID uuid.UUID, b bool) ([]models.ReportForTgLK, int, error) {
+	ret := _mock.Called(context1, n, uUID, b)
 
 	if len(ret) == 0 {
 		panic("no return value specified for LoadPaged")
@@ -744,23 +830,23 @@ func (_mock *MockReportProvider) LoadPaged(ctx context.Context, page int, includ
 	var r0 []models.ReportForTgLK
 	var r1 int
 	var r2 error
-	if returnFunc, ok := ret.Get(0).(func(context.Context, int, bool) ([]models.ReportForTgLK, int, error)); ok {
-		return returnFunc(ctx, page, includeHidden)
+	if returnFunc, ok := ret.Get(0).(func(context.Context, int, uuid.UUID, bool) ([]models.ReportForTgLK, int, error)); ok {
+		return returnFunc(context1, n, uUID, b)
 	}
-	if returnFunc, ok := ret.Get(0).(func(context.Context, int, bool) []models.ReportForTgLK); ok {
-		r0 = returnFunc(ctx, page, includeHidden)
+	if returnFunc, ok := ret.Get(0).(func(context.Context, int, uuid.UUID, bool) []models.ReportForTgLK); ok {
+		r0 = returnFunc(context1, n, uUID, b)
 	} else {
 		if ret.Get(0) != nil {
 			r0 = ret.Get(0).([]models.ReportForTgLK)
 		}
 	}
-	if returnFunc, ok := ret.Get(1).(func(context.Context, int, bool) int); ok {
-		r1 = returnFunc(ctx, page, includeHidden)
+	if returnFunc, ok := ret.Get(1).(func(context.Context, int, uuid.UUID, bool) int); ok {
+		r1 = returnFunc(context1, n, uUID, b)
 	} else {
 		r1 = ret.Get(1).(int)
 	}
-	if returnFunc, ok := ret.Get(2).(func(context.Context, int, bool) error); ok {
-		r2 = returnFunc(ctx, page, includeHidden)
+	if returnFunc, ok := ret.Get(2).(func(context.Context, int, uuid.UUID, bool) error); ok {
+		r2 = returnFunc(context1, n, uUID, b)
 	} else {
 		r2 = ret.Error(2)
 	}
@@ -773,14 +859,15 @@ type MockReportProvider_LoadPaged_Call struct {
 }
 
 // LoadPaged is a helper method to define mock.On call
-//   - ctx context.Context
-//   - page int
-//   - includeHidden bool
-func (_e *MockReportProvider_Expecter) LoadPaged(ctx any, page any, includeHidden any) *MockReportProvider_LoadPaged_Call {
-	return &MockReportProvider_LoadPaged_Call{Call: _e.mock.On("LoadPaged", ctx, page, includeHidden)}
+//   - context1 context.Context
+//   - n int
+//   - uUID uuid.UUID
+//   - b bool
+func (_e *MockReportProvider_Expecter) LoadPaged(context1 any, n any, uUID any, b any) *MockReportProvider_LoadPaged_Call {
+	return &MockReportProvider_LoadPaged_Call{Call: _e.mock.On("LoadPaged", context1, n, uUID, b)}
 }
 
-func (_c *MockReportProvider_LoadPaged_Call) Run(run func(ctx context.Context, page int, includeHidden bool)) *MockReportProvider_LoadPaged_Call {
+func (_c *MockReportProvider_LoadPaged_Call) Run(run func(context1 context.Context, n int, uUID uuid.UUID, b bool)) *MockReportProvider_LoadPaged_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 context.Context
 		if args[0] != nil {
@@ -790,25 +877,30 @@ func (_c *MockReportProvider_LoadPaged_Call) Run(run func(ctx context.Context, p
 		if args[1] != nil {
 			arg1 = args[1].(int)
 		}
-		var arg2 bool
+		var arg2 uuid.UUID
 		if args[2] != nil {
-			arg2 = args[2].(bool)
+			arg2 = args[2].(uuid.UUID)
+		}
+		var arg3 bool
+		if args[3] != nil {
+			arg3 = args[3].(bool)
 		}
 		run(
 			arg0,
 			arg1,
 			arg2,
+			arg3,
 		)
 	})
 	return _c
 }
 
-func (_c *MockReportProvider_LoadPaged_Call) Return(reportForTgLKs []models.ReportForTgLK, n int, err error) *MockReportProvider_LoadPaged_Call {
-	_c.Call.Return(reportForTgLKs, n, err)
+func (_c *MockReportProvider_LoadPaged_Call) Return(reportForTgLKs []models.ReportForTgLK, n1 int, err error) *MockReportProvider_LoadPaged_Call {
+	_c.Call.Return(reportForTgLKs, n1, err)
 	return _c
 }
 
-func (_c *MockReportProvider_LoadPaged_Call) RunAndReturn(run func(ctx context.Context, page int, includeHidden bool) ([]models.ReportForTgLK, int, error)) *MockReportProvider_LoadPaged_Call {
+func (_c *MockReportProvider_LoadPaged_Call) RunAndReturn(run func(context1 context.Context, n int, uUID uuid.UUID, b bool) ([]models.ReportForTgLK, int, error)) *MockReportProvider_LoadPaged_Call {
 	_c.Call.Return(run)
 	return _c
 }

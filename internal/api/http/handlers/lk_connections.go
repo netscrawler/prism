@@ -131,7 +131,8 @@ func (h *ConnectionsHandler) Get(w http.ResponseWriter, r *http.Request) {
 		connectionResponse
 
 		Usages []connectionUsage `json:"usages"`
-	}{connectionDTO(detail), connectionUsages(detail.Usage)})
+		RunIDs []uuid.UUID       `json:"run_ids,omitempty"`
+	}{connectionDTO(detail), connectionUsages(detail.Usage), detail.RunIDs})
 }
 
 // Create создаёт подключение из переданных настроек.
@@ -347,7 +348,7 @@ func connectionError(
 		conflict.Dependencies = make(
 			[]httplib.Dependency,
 			0,
-			len(inUse.Usage)+len(inUse.Connections),
+			len(inUse.Usage)+len(inUse.Connections)+len(inUse.RunIDs),
 		)
 
 		for _, usage := range inUse.Usage {
@@ -363,6 +364,8 @@ func connectionError(
 				httplib.Dependency{Type: connectionResource, ID: dependency},
 			)
 		}
+
+		appendRunDependencies(conflict, inUse.RunIDs)
 
 		return conflict
 	}

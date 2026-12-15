@@ -67,6 +67,15 @@ update runs set state = sqlc.arg(state)::text,
                 data_hash = nullif(sqlc.arg(data_hash)::text, '')
 where id = sqlc.arg(id) and runs.state = 'running';
 
+-- name: LockRunDedupReport :one
+select r.id from reports r join runs j on j.report_id = r.id
+where j.id = $1 and j.state = 'running' and j.kind in ('cron', 'manual')
+for update of r;
+
+-- name: SaveRunDedupHash :exec
+insert into dedup_state (report_id, hash, updated_at) values ($1, $2, $3)
+on conflict (report_id) do update set hash = excluded.hash, updated_at = excluded.updated_at;
+
 -- name: InsertSkippedCronRun :exec
 insert into runs (id, kind, state, report_id, report_name, report_revision, cron_id, event_type, scheduled_at, finished_at, skip_reason)
 values (sqlc.arg(id), 'cron', 'skipped', sqlc.arg(report_id), sqlc.arg(report_name),
@@ -90,7 +99,7 @@ where state = 'queued' and author_id = sqlc.arg(author_id);
 update runs set state = 'cancelled', finished_at = clock_timestamp(),
                 error_code = 'telegram_unlinked', error_message = 'Привязка Telegram удалена.'
 where state = 'queued' and author_id = sqlc.arg(author_id)
-  and kind in ('lk', 'test') and snapshot->>'telegram_chat_id' is not null;
+  and kind in ('lk', 'test', 'web') and snapshot->>'telegram_chat_id' is not null;
 
 -- name: CheckCronRunTarget :one
 select exists(select 1 from reports r
@@ -99,8 +108,31 @@ select exists(select 1 from reports r
     where r.id = sqlc.arg(report_id) and r.active and not r.archived
       and c.id = sqlc.arg(cron_id) and c.is_active and c.event_type = sqlc.arg(event_type));
 
--- name: LockRunReportByName :one
-select id, name, revision, active, archived, dsl from reports where name = $1 for share;
+-- name: LockVisibleReportForRun :one
+select sqlc.embed(r)
+from reports r
+where r.id = sqlc.arg(report_id)::uuid and
+    (sqlc.arg(privileged)::boolean or report_visible_to(r.id, r.active, r.archived, r.all_access, sqlc.arg(account_id)::uuid))
+for share;
+
+-- name: GetRunTelegramID :one
+select telegram_id from accounts where id = $1;
+
+-- name: GetRunAuthor :one
+select source, role, permissions, disabled, must_change_password, ad_denied, ad_checked_at, telegram_id
+from accounts where id = $1;
+
+-- name: GetVisibleRunReport :one
+select r.active, r.archived
+from reports r
+where r.id = sqlc.arg(report_id)::uuid and
+    (sqlc.arg(privileged)::boolean or report_visible_to(r.id, r.active, r.archived, r.all_access, sqlc.arg(account_id)::uuid));
+
+-- name: HasUnfinishedAuthorRun :one
+select exists (
+    select 1 from runs where report_id = sqlc.arg(report_id)::uuid and author_id = sqlc.arg(author_id)::uuid
+      and state in ('queued', 'running') and kind in ('web', 'test', 'manual', 'lk')
+);
 
 -- name: LockPublicRunReport :one
 select r.revision

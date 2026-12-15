@@ -38,6 +38,8 @@ type Snapshot struct {
 	DSL         dsl.Report
 	Connections []connection.Entry
 	Scripts     map[string]string
+	SecretNames []string
+	Secrets     map[string]collector.SourceSecret
 	Period      Period
 	Params      params.Snapshot
 	// IgnoreEvaluate обходит условие отчёта при пробном запуске.
@@ -207,6 +209,7 @@ type execution struct {
 	params      map[string]any
 	paramRow    *table.Table
 	scripts     map[string]string
+	secrets     map[string]collector.SourceSecret
 }
 
 type graphNode struct {
@@ -299,6 +302,7 @@ func (r *Runner) Run(
 		params:   values,
 		paramRow: parameterTable(snap),
 		scripts:  snap.Scripts,
+		secrets:  snap.Secrets,
 	}
 	if collectErr := run.collect(ctx); collectErr != nil {
 		return result, collectErr

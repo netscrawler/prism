@@ -199,7 +199,7 @@ func (_c *MockRunRecorder_Finished_Call) RunAndReturn(run func(context1 context.
 }
 
 // LastSuccessHash provides a mock function for the type MockRunRecorder
-func (_mock *MockRunRecorder) LastSuccessHash(context1 context.Context, s string) (string, bool) {
+func (_mock *MockRunRecorder) LastSuccessHash(context1 context.Context, s string) (string, bool, error) {
 	ret := _mock.Called(context1, s)
 
 	if len(ret) == 0 {
@@ -208,7 +208,8 @@ func (_mock *MockRunRecorder) LastSuccessHash(context1 context.Context, s string
 
 	var r0 string
 	var r1 bool
-	if returnFunc, ok := ret.Get(0).(func(context.Context, string) (string, bool)); ok {
+	var r2 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, string) (string, bool, error)); ok {
 		return returnFunc(context1, s)
 	}
 	if returnFunc, ok := ret.Get(0).(func(context.Context, string) string); ok {
@@ -221,7 +222,12 @@ func (_mock *MockRunRecorder) LastSuccessHash(context1 context.Context, s string
 	} else {
 		r1 = ret.Get(1).(bool)
 	}
-	return r0, r1
+	if returnFunc, ok := ret.Get(2).(func(context.Context, string) error); ok {
+		r2 = returnFunc(context1, s)
+	} else {
+		r2 = ret.Error(2)
+	}
+	return r0, r1, r2
 }
 
 // MockRunRecorder_LastSuccessHash_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'LastSuccessHash'
@@ -254,12 +260,12 @@ func (_c *MockRunRecorder_LastSuccessHash_Call) Run(run func(context1 context.Co
 	return _c
 }
 
-func (_c *MockRunRecorder_LastSuccessHash_Call) Return(s1 string, b bool) *MockRunRecorder_LastSuccessHash_Call {
-	_c.Call.Return(s1, b)
+func (_c *MockRunRecorder_LastSuccessHash_Call) Return(s1 string, b bool, err error) *MockRunRecorder_LastSuccessHash_Call {
+	_c.Call.Return(s1, b, err)
 	return _c
 }
 
-func (_c *MockRunRecorder_LastSuccessHash_Call) RunAndReturn(run func(context1 context.Context, s string) (string, bool)) *MockRunRecorder_LastSuccessHash_Call {
+func (_c *MockRunRecorder_LastSuccessHash_Call) RunAndReturn(run func(context1 context.Context, s string) (string, bool, error)) *MockRunRecorder_LastSuccessHash_Call {
 	_c.Call.Return(run)
 	return _c
 }

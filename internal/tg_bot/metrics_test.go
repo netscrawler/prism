@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"support_bot/internal/metrics"
+	"support_bot/internal/tg_bot/handlers"
 
 	"github.com/mymmrac/telego"
 	th "github.com/mymmrac/telego/telegohandler"
@@ -40,7 +41,12 @@ func TestUpdateLabels(t *testing.T) {
 		{"start with bot and args", msg("/start@bot x"), "message", "start"},
 		{"unknown command", msg("/foo"), "message", "other"},
 		{"plain text", msg("hello"), "message", "other"},
-		{"callback prefix", cb("report_gen_today"), "callback", "report_gen"},
+		{
+			"callback prefix",
+			cb(handlers.ReportGenerate + ";id;revision;page;y"),
+			"callback",
+			"report_gen",
+		},
 		{
 			"callback specific first",
 			cb("admin_report_page;3"),

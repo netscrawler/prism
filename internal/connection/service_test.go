@@ -8,6 +8,8 @@ import (
 	"support_bot/internal/db/sqlcgen"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgtype"
+	"github.com/pashagolub/pgxmock/v4"
 	"github.com/stretchr/testify/require"
 )
 
@@ -21,10 +23,27 @@ func (find usageFinderFunc) Find(
 	return find(ctx, kind, name)
 }
 
-func readService(source *Source, finder UsageFinder) *Service {
-	return NewService(source, nil, func(*sqlcgen.Queries, *Source) UsageFinder {
-		return finder
-	})
+func readService(
+	t *testing.T,
+	source *Source,
+	finder UsageFinder,
+) (*Service, pgxmock.PgxPoolIface) {
+	t.Helper()
+
+	pool, err := pgxmock.NewPool()
+	require.NoError(t, err)
+	t.Cleanup(pool.Close)
+	t.Cleanup(func() { require.NoError(t, pool.ExpectationsWereMet()) })
+
+	service := NewService(
+		source,
+		pool,
+		func(*sqlcgen.Queries, *Source) UsageFinder {
+			return finder
+		},
+	)
+
+	return service, pool
 }
 
 func TestServiceGetReturnsUsageAndOnlySecretPresence(t *testing.T) {
@@ -58,8 +77,12 @@ func TestServiceGetReturnsUsageAndOnlySecretPresence(t *testing.T) {
 			return uses, nil
 		},
 	)
-	service := readService(source, finder)
+	service, pool := readService(t, source, finder)
 	id := configConnectionID(key)
+
+	pool.ExpectQuery("ListRunsUsingConnection").
+		WithArgs(true, string(key.kind), key.name, pgtype.UUID{Valid: true}).
+		WillReturnRows(pgxmock.NewRows([]string{"id"}))
 
 	detail, err := service.Get(t.Context(), id)
 	require.NoError(t, err)
@@ -95,8 +118,8 @@ func TestServiceGetPropagatesUsageFinderError(t *testing.T) {
 		},
 	}})}
 	findErr := errors.New("usage lookup failed")
-	service := readService(
-		source,
+	service, _ := readService(
+		t, source,
 		usageFinderFunc(func(context.Context, Kind, string) ([]Usage, error) {
 			return nil, findErr
 		}),
@@ -126,12 +149,16 @@ func TestServiceGetRedactsCredentialsInLegacyConfig(t *testing.T) {
 			Headers:    headers,
 		},
 	}})}
-	service := readService(
-		source,
+	service, pool := readService(
+		t, source,
 		usageFinderFunc(func(context.Context, Kind, string) ([]Usage, error) {
 			return nil, nil
 		}),
 	)
+
+	pool.ExpectQuery("ListRunsUsingConnection").
+		WithArgs(true, string(key.kind), key.name, pgtype.UUID{Valid: true}).
+		WillReturnRows(pgxmock.NewRows([]string{"id"}))
 
 	detail, err := service.Get(t.Context(), configConnectionID(key))
 	require.NoError(t, err)

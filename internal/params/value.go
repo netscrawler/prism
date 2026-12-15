@@ -10,6 +10,50 @@ import (
 	"time"
 )
 
+// Restore читает сохранённые типизированные значения и их исходные источники.
+// Даты были сериализованы из time.Time, поэтому используют тот же формат, что datetime.
+func Restore(
+	decls []Decl,
+	raw json.RawMessage,
+) (Snapshot, error) {
+	var persisted struct {
+		Values  map[string]json.RawMessage `json:"values"`
+		Sources map[string]Source          `json:"sources"`
+	}
+
+	if err := json.Unmarshal(raw, &persisted); err != nil {
+		return Snapshot{}, err
+	}
+
+	snapshot := Snapshot{
+		Values: make(Values, len(persisted.Values)), Sources: persisted.Sources,
+	}
+	for _, decl := range decls {
+		raw, ok := persisted.Values[decl.Name]
+		if !ok {
+			continue
+		}
+
+		kind := decl.Type
+		if kind == TypeDate {
+			kind = TypeDateTime
+		}
+
+		value, err := parseValue(kind, raw)
+		if err != nil {
+			return Snapshot{}, fieldError(
+				decl.Name,
+				"param_type",
+				"Недопустимый тип в снимке.",
+			)
+		}
+
+		snapshot.Values[decl.Name] = value
+	}
+
+	return snapshot, nil
+}
+
 func validateValue(decl Decl, raw json.RawMessage) (any, []FieldError) {
 	value, err := parseValue(decl.Type, raw)
 	if err != nil {

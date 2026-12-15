@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"log/slog"
 
+	"support_bot/internal/delivery/guard"
 	"support_bot/internal/models"
 	"support_bot/internal/pkg/retry"
 
@@ -255,11 +256,17 @@ func (ca *ChatAdaptor) do(
 		ca.log,
 		op,
 		func(ctx context.Context) error {
+			if _, denied := guard.Outcome(ctx); denied != nil {
+				return retry.Permanent(denied)
+			}
+
 			if err := ca.rl.Wait(ctx); err != nil {
 				return retry.Permanent(err)
 			}
 
-			return classify(call(ctx))
+			return guard.Attempt(ctx, true, func(ctx context.Context) error {
+				return classify(call(ctx))
+			})
 		},
 	)
 }

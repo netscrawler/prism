@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"log/slog"
 
+	"support_bot/internal/delivery/guard"
 	"support_bot/internal/models"
 	"support_bot/internal/pkg/retry"
 
@@ -79,7 +80,7 @@ func (ca *Adaptor) SendText(
 
 	var repl maxModel.SendMessageResult
 
-	err := ca.do(ctx, "max.Send", func(ctx context.Context) (err error) {
+	err := ca.do(ctx, "max.Send", true, func(ctx context.Context) (err error) {
 		repl, err = ca.api.Messages.Send(ctx, maxMsg)
 
 		return err
@@ -156,7 +157,7 @@ func (ca *Adaptor) sendUploads(
 
 	var repl maxModel.SendMessageResult
 
-	err := ca.do(ctx, "max.Send", func(ctx context.Context) (err error) {
+	err := ca.do(ctx, "max.Send", true, func(ctx context.Context) (err error) {
 		repl, err = ca.api.Messages.Send(ctx, maxMsg)
 
 		return err
@@ -182,11 +183,19 @@ func (ca *Adaptor) DeleteMsg(
 
 	var r maxModel.SimpleQueryResult
 
-	err := ca.do(ctx, "max.DeleteMsg", func(ctx context.Context) (err error) {
-		r, err = ca.api.Messages.DeleteMessage(ctx, deRef(message.MessageIDStr))
+	err := ca.do(
+		ctx,
+		"max.DeleteMsg",
+		false,
+		func(ctx context.Context) (err error) {
+			r, err = ca.api.Messages.DeleteMessage(
+				ctx,
+				deRef(message.MessageIDStr),
+			)
 
-		return err
-	})
+			return err
+		},
+	)
 	if err != nil {
 		return fmt.Errorf("max delete message: %w", err)
 	}
@@ -202,6 +211,7 @@ func (ca *Adaptor) DeleteMsg(
 func (ca *Adaptor) do(
 	ctx context.Context,
 	op string,
+	confirmsDelivery bool,
 	call func(context.Context) error,
 ) error {
 	return retry.Do(
@@ -210,11 +220,15 @@ func (ca *Adaptor) do(
 		ca.log,
 		op,
 		func(ctx context.Context) error {
+			if _, denied := guard.Outcome(ctx); denied != nil {
+				return retry.Permanent(denied)
+			}
+
 			if err := ca.rl.Wait(ctx); err != nil {
 				return retry.Permanent(err)
 			}
 
-			return call(ctx)
+			return guard.Attempt(ctx, confirmsDelivery, call)
 		},
 	)
 }
@@ -229,17 +243,22 @@ func (ca *Adaptor) upload(
 
 	var token string
 
-	err := ca.do(ctx, "max.Upload", func(ctx context.Context) (err error) {
-		token, err = ca.api.Upload.Upload(
-			ctx,
-			typ,
-			bytes.NewReader(raw),
-			d.FileName,
-			int64(len(raw)),
-		)
+	err := ca.do(
+		ctx,
+		"max.Upload",
+		false,
+		func(ctx context.Context) (err error) {
+			token, err = ca.api.Upload.Upload(
+				ctx,
+				typ,
+				bytes.NewReader(raw),
+				d.FileName,
+				int64(len(raw)),
+			)
 
-		return err
-	})
+			return err
+		},
+	)
 
 	return token, err
 }

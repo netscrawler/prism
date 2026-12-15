@@ -77,6 +77,10 @@ func TestConnectionUsageFinder(t *testing.T) {
 					AddRow(pgtype.UUID{Bytes: id, Valid: true}, "archived-report", []byte(report), true),
 				)
 
+			pool.ExpectQuery("ListRunsUsingConnection").
+				WithArgs(false, string(tc.kind), tc.connection, idArg).
+				WillReturnRows(pgxmock.NewRows([]string{"id"}))
+
 			service := connection.NewService(
 				source,
 				pool,

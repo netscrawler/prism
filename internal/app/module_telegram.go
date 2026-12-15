@@ -88,16 +88,23 @@ func newDeliveryService(
 
 // newReportService создаёт Telegram-сервис управления отчётами.
 func newReportService(
-	rdb *postgres.DB,
+	pool *postgres.DB,
 	queue *runqueue.Queue,
 	executor *runqueue.Executor,
+	snapshots reportstore.RunSnapshots,
 	reportStore *reportstore.ReportStore,
 	runStore *reportstore.RunStore,
 	log *slog.Logger,
 	location *time.Location,
 ) *service.Report {
 	return service.NewReportService(
-		reportsvc.NewRunAdmission(rdb.GetConn(), queue, executor),
+		reportsvc.NewRunAdmission(
+			pool.GetConn(),
+			queue,
+			executor.Ready,
+			snapshots,
+			log,
+		),
 		reportStore,
 		runStore,
 		log,

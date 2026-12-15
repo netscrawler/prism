@@ -58,6 +58,8 @@ func checkUnlinkTelegramCancelsQueuedDeliveries(t *testing.T, byAdmin bool) {
 	}{
 		{"own report", "lk", "queued", personal, accountID, "cancelled"},
 		{"own test", "test", "queued", personal, accountID, "cancelled"},
+		{"own web Telegram", "web", "queued", personal, accountID, "cancelled"},
+		{"own web file", "web", "queued", "{}", accountID, "queued"},
 		{"without chat", "test", "queued", "{}", accountID, "queued"},
 		{"production", "manual", "queued", personal, accountID, "queued"},
 		{

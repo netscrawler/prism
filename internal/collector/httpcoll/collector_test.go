@@ -694,6 +694,15 @@ func TestFetchSourceSecret(t *testing.T) {
 	require.Empty(t, got.Get("Authorization"))
 	require.Empty(t, got.Get("X-Legacy-Key"))
 
+	req.BoundSecret = &collectorpkg.SourceSecret{
+		Value: "queued-token",
+		Host:  local("").host,
+	}
+	_, err = c.FetchSource(t.Context(), req)
+	require.NoError(t, err)
+	require.Equal(t, "queued-token", (<-headers).Get("X-Api-Key"))
+
+	req.BoundSecret = nil
 	req.Secret = "missing"
 	_, err = c.FetchSource(t.Context(), req)
 	require.ErrorContains(t, err, "missing")
@@ -707,5 +716,5 @@ func TestFetchSourceSecret(t *testing.T) {
 	req.CardUUID = strings.Replace(srv.URL, "://", "://user:pass@", 1)
 	_, err = c.FetchSource(t.Context(), req)
 	require.ErrorContains(t, err, "without userinfo")
-	require.EqualValues(t, 3, calls.Load())
+	require.EqualValues(t, 4, calls.Load())
 }

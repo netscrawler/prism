@@ -38,6 +38,7 @@ func (e *RevisionConflictError) Unwrap() error { return ErrRevisionConflict }
 // InUseError перечисляет отчёты и подключения Prometheus, удерживающие ресурс.
 type InUseError struct {
 	Usage       []Usage
+	RunIDs      []uuid.UUID
 	Connections []uuid.UUID
 }
 
@@ -183,7 +184,14 @@ func (s *Service) Delete(
 			return err
 		}
 
-		dependent := &InUseError{Usage: usage}
+		runs, err := runsUsingConnection(ctx, store.q, Entry{
+			ID: row.ID, Kind: kind, Name: row.Name,
+		}, DBMode)
+		if err != nil {
+			return err
+		}
+
+		dependent := &InUseError{Usage: usage, RunIDs: runs}
 		if kind == Grafana {
 			ids, lookupErr := store.q.ListPrometheusIDsUsingGrafana(
 				ctx,
@@ -201,7 +209,8 @@ func (s *Service) Delete(
 			}
 		}
 
-		if len(dependent.Usage) > 0 || len(dependent.Connections) > 0 {
+		if len(dependent.Usage) > 0 || len(dependent.Connections) > 0 ||
+			len(dependent.RunIDs) > 0 {
 			return dependent
 		}
 

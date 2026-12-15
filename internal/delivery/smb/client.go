@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"sync"
 
+	"support_bot/internal/delivery/guard"
 	"support_bot/internal/models"
 	"support_bot/internal/pkg/retry"
 
@@ -166,21 +167,23 @@ func (smb *SMB) write(
 		return errors.New("smb not connected")
 	}
 
-	err := smb.fs.WriteFile(remotePath, raw, 0o644)
-	if err != nil {
-		smb.log.ErrorContext(
-			ctx,
-			"failed write remote file",
-			slog.Any("file", name),
-			slog.Any("error", err),
-		)
+	return guard.Attempt(ctx, true, func(ctx context.Context) error {
+		err := smb.fs.WriteFile(remotePath, raw, 0o644)
+		if err != nil {
+			smb.log.ErrorContext(
+				ctx,
+				"failed write remote file",
+				slog.Any("file", name),
+				slog.Any("error", err),
+			)
 
-		return fmt.Errorf(
-			"failed to write to remote file %s: %w",
-			remotePath,
-			err,
-		)
-	}
+			return fmt.Errorf(
+				"failed to write to remote file %s: %w",
+				remotePath,
+				err,
+			)
+		}
 
-	return nil
+		return nil
+	})
 }

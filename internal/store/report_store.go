@@ -223,51 +223,69 @@ func (s *ReportStore) ExpirePublicLink(
 	return false, nil
 }
 
-// LoadPaged загружает страницу отчётов и общее число записей.
+// LoadPaged загружает страницу отчётов, доступных учётке Telegram.
 func (s *ReportStore) LoadPaged(
 	ctx context.Context,
 	page int,
-	includeHidden bool,
+	accountID uuid.UUID,
+	privileged bool,
 ) ([]models.ReportForTgLK, int, error) {
-	if page <= 0 {
-		page = 1
-	}
+	account := pgtype.UUID{Bytes: accountID, Valid: true}
 
-	total, err := s.q.CountReportsForLK(ctx, includeHidden)
+	total, err := s.q.CountReportsForLK(ctx, sqlcgen.CountReportsForLKParams{
+		Privileged: privileged, AccountID: account,
+	})
 	if err != nil {
 		return nil, 0, fmt.Errorf("count reports: %w", err)
 	}
 
-	if total > 0 {
-		page = min(page, (int(total)+ReportsPageSize-1)/ReportsPageSize)
+	if total == 0 {
+		return nil, 0, nil
 	}
 
-	offset := int32(page-1) * ReportsPageSize
+	page = min(max(page, 1), (int(total)+ReportsPageSize-1)/ReportsPageSize)
 
-	rows, err := s.q.ListReportsForLK(
-		ctx,
-		sqlcgen.ListReportsForLKParams{
-			IncludeHidden: includeHidden,
-			Limit:         ReportsPageSize,
-			Offset:        offset,
-		},
-	)
+	rows, err := s.q.ListReportsForLK(ctx, sqlcgen.ListReportsForLKParams{
+		Privileged: privileged,
+		AccountID:  account,
+		Limit:      ReportsPageSize,
+		Offset:     int64(page-1) * ReportsPageSize,
+	})
 	if err != nil {
 		return nil, 0, fmt.Errorf("list reports for lk: %w", err)
 	}
 
 	reports := make([]models.ReportForTgLK, 0, len(rows))
 	for _, row := range rows {
-		reports = append(
-			reports,
-			models.ReportForTgLK{
-				Name:  row.Name,
-				Title: row.Title,
-			},
-		)
+		reports = append(reports, models.ReportForTgLK{
+			ID:         uuid.UUID(row.ID.Bytes),
+			Name:       row.Name,
+			Title:      row.Title,
+			Revision:   row.Revision,
+			UsesPeriod: row.UsesPeriod,
+		})
 	}
 
 	return reports, int(total), nil
+}
+
+// BotReportForPeriod читает DSL для показа периодов после проверки видимости.
+func (s *ReportStore) BotReportForPeriod(
+	ctx context.Context,
+	id, accountID uuid.UUID,
+	privileged, test bool,
+) (sqlcgen.GetBotReportForPeriodRow, error) {
+	row, err := s.q.GetBotReportForPeriod(
+		ctx,
+		sqlcgen.GetBotReportForPeriodParams{
+			ID:         pgtype.UUID{Bytes: id, Valid: true},
+			AccountID:  pgtype.UUID{Bytes: accountID, Valid: true},
+			Privileged: privileged,
+			Test:       test,
+		},
+	)
+
+	return row, translateNoRows(err)
 }
 
 // GetLinkedCrons возвращает расписания, связанные с отчётом.
@@ -440,30 +458,14 @@ func (s *ReportStore) LoadQueuedRun(
 			return translateNoRows(err)
 		}
 
-		if !row.Active && run.Kind != string(models.RunKindTest) {
-			return models.ErrNotFound
-		}
-
-		if run.Kind == string(models.RunKindCron) {
-			if run.CronID == nil || run.EventType == nil {
-				return models.ErrNotFound
-			}
-
-			active, targetErr := q.CheckCronRunTarget(
-				ctx,
-				sqlcgen.CheckCronRunTargetParams{
-					ReportID:  run.ReportID,
-					CronID:    *run.CronID,
-					EventType: *run.EventType,
-				},
-			)
-			if targetErr != nil {
-				return targetErr
-			}
-
-			if !active {
-				return models.ErrNotFound
-			}
+		if targetErr := checkQueuedRunTarget(
+			ctx,
+			q,
+			run,
+			row.Active,
+			row.Archived,
+		); targetErr != nil {
+			return targetErr
 		}
 
 		tx := &ReportStore{q: q}
@@ -474,4 +476,36 @@ func (s *ReportStore) LoadQueuedRun(
 	})
 
 	return report, err
+}
+
+func checkQueuedRunTarget(
+	ctx context.Context,
+	q *sqlcgen.Queries,
+	run sqlcgen.Run,
+	active, archived bool,
+) error {
+	if archived || !active && run.Kind != string(models.RunKindTest) {
+		return models.ErrNotFound
+	}
+
+	if run.Kind != string(models.RunKindCron) {
+		return nil
+	}
+
+	if run.CronID == nil || run.EventType == nil {
+		return models.ErrNotFound
+	}
+
+	linked, err := q.CheckCronRunTarget(ctx, sqlcgen.CheckCronRunTargetParams{
+		ReportID: run.ReportID, CronID: *run.CronID, EventType: *run.EventType,
+	})
+	if err != nil {
+		return err
+	}
+
+	if !linked {
+		return models.ErrNotFound
+	}
+
+	return nil
 }

@@ -205,27 +205,12 @@ func fallbackText(run models.Run, prevBad, prevErr bool) string {
 	}
 }
 
-// LastSuccessHash — хэш данных последнего успешного запуска. Ошибка store → ("", false):
-// лучше дубль, чем потеря отправки.
+// LastSuccessHash возвращает хеш последнего успешного боевого запуска.
 func (r *Recorder) LastSuccessHash(
 	ctx context.Context,
 	report string,
-) (string, bool) {
-	h, ok, err := r.store.LastSuccessHash(ctx, report)
-	if err != nil {
-		r.log.WarnContext(
-			ctx,
-			"runlog: read previous run hash",
-			"report",
-			report,
-			"error",
-			err,
-		)
-
-		return "", false
-	}
-
-	return h, ok
+) (string, bool, error) {
+	return r.store.LastSuccessHash(ctx, report)
 }
 
 // truncate режет по рунам (до экранирования), чтобы не порвать UTF-8 и HTML-сущности.

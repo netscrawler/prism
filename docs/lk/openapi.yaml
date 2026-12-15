@@ -3221,6 +3221,152 @@ paths:
           $ref: "#/components/responses/Internal"
         "503":
           $ref: "#/components/responses/LDAPUnavailable"
+  /api/v1/lk/reports/{id}/runs:
+    post:
+      summary: Создать запуск сохранённого отчёта
+      description: |
+        - `file` доступен всем ролям для видимого отчёта. Тип запуска `web`.
+          Артефакты скачиваются отдельно после выполнения. Рассылки нет.
+        - `telegram` доступен всем ролям для видимого отчёта. Тип запуска `web`.
+          Отправка идёт в личный привязанный Telegram автора. HTML не отправляется.
+        - `test` доступен editor и admin. Тип запуска `test`.
+          `destination` выбирает файл (по умолчанию) или личный привязанный Telegram.
+          Условие `evaluation` и дедупликация обходятся. Боевое состояние и получатели
+          отчёта не затрагиваются.
+        - `manual` доступен editor и admin, требует `confirm: true` и использует все
+          выходы. Тип запуска `manual`. Доставка идёт получателям принятого снимка.
+          Применяются `evaluation` и дедупликация как для cron.
+
+        `file` и `telegram` соблюдают `evaluation` и не используют дедупликацию.
+        `test` допускается для выключенного отчёта. Архивный отчёт недоступен для
+        запуска. Для ручной повторной доставки нужен новый ключ и `confirm: true`.
+        При повторной доставке получатели могут получить уже отправленные файлы ещё раз.
+
+        При первом принятии сервер атомарно фиксирует запуск, аудит и неизменяемый
+        снимок отчёта, периода, параметров и получателей. Перед исполнением проверяются
+        сохранённые ревизии подключений и секретов. Их изменение до старта завершает
+        запуск как `failed` с кодом `dependency_changed`. Перед стартом и каждой
+        доставкой повторно проверяются состояние учётки и LDAP, роль, доступ к
+        отчёту, его архивность и применимость текущей Telegram-привязки. Утрата
+        доступа отменяет запуск, а при подтверждённых доставках он завершается
+        как `partial`, если исход каждой начатой доставки известен.
+      security:
+        - cookieAuth: []
+          csrfToken: []
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: {type: string, format: uuid}
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ReportRunInput"
+      responses:
+        "202":
+          description: >-
+            Запуск принят после фиксации запуска, снимка, ключа и аудита.
+            Идемпотентный повтор возвращает те же run_id и Location. Состояние
+            читается отдельно по status_url.
+          headers:
+            Location:
+              required: true
+              description: Совпадает со status_url, в том числе при повторе запроса.
+              schema:
+                $ref: "#/components/schemas/RunStatusURL"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ReportRunAccepted"
+              example:
+                run_id: c743a43e-2406-4f2c-9189-5b88efd44859
+                status_url: /api/v1/lk/runs/c743a43e-2406-4f2c-9189-5b88efd44859
+        "400":
+          $ref: "#/components/responses/BadRequest"
+          description: >-
+            Некорректный запрос, пропущенный или некорректный Idempotency-Key либо
+            отсутствующее подтверждение ручного запуска (confirmation_required).
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+          description: Отчёт не найден или недоступен вызывающему.
+        "409":
+          description: |
+            - `version_conflict` — report_revision устарел.
+            - `idempotency_conflict` — ключ уже принят для другого отчёта или тела запроса.
+            - `run_in_progress` — у автора уже есть незавершённый запуск этого отчёта.
+            - `production_run_in_progress` — у отчёта уже есть незавершённый боевой запуск.
+            - `telegram_not_linked` — для доставки в личный Telegram нужна привязка.
+            - `report_archived` — видимый отчёт находится в архиве.
+            - `report_inactive` — видимый отчёт выключен, а режим требует активного отчёта.
+          headers:
+            X-Request-ID:
+              $ref: "#/components/headers/XRequestID"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "422":
+          description: >-
+            Ошибка бизнес-валидации полей (validation_failed), ручной запуск без
+            получателей и без дашборда либо отсутствие среди выбранных выходов
+            форматов для личного Telegram (nothing_to_deliver). Ошибки
+            параметров возвращаются вместе в fields. Возможные коды полей
+            param_unknown, param_missing, param_type, param_enum, param_range
+            и param_pattern.
+          headers:
+            X-Request-ID:
+              $ref: "#/components/headers/XRequestID"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              examples:
+                invalidParams:
+                  value:
+                    code: 422
+                    message: Request validation failed
+                    error: validation_failed
+                    request_id: req-1
+                    fields:
+                      - {path: /params/department, code: param_missing, message: A parameter value is required}
+                nothingToDeliver:
+                  value: {code: 422, message: No files can be delivered to Telegram, error: nothing_to_deliver, request_id: req-2}
+        "429":
+          description: Очередь заполнена (queue_full). Запуск не создан.
+          headers:
+            X-Request-ID:
+              $ref: "#/components/headers/XRequestID"
+            Retry-After:
+              schema: {type: integer, const: 5}
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "500":
+          $ref: "#/components/responses/Internal"
+        "503":
+          description: >-
+            Исполнитель недоступен или останавливается (executor_unavailable)
+            либо отсутствует актуальная проверка LDAP (ldap_unavailable).
+          headers:
+            X-Request-ID:
+              $ref: "#/components/headers/XRequestID"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
   /api/v1/lk/schema/report:
     get:
       summary: Получить схему отчёта
@@ -3314,6 +3460,23 @@ components:
       schema:
         type: string
   parameters:
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      description: >-
+        Непрозрачный ASCII-ключ в пределах учётки и операции создания запуска.
+        Действует 24 часа от первого принятия. Повторы срок не продлевают.
+        После проверки текущих прав сервер ищет ключ до проверки актуальной
+        ревизии отчёта и лимитов очереди. Повтор с тем же отчётом и тем же
+        нормализованным запросом возвращает прежний запуск после изменения
+        отчёта, пока режим запуска доступен вызывающему. Порядок export_nodes при
+        сравнении не учитывается. Период при повторе не пересчитывается.
+      schema:
+        type: string
+        minLength: 16
+        maxLength: 128
+        pattern: '^[\x20-\x7e]+$'
     IfMatch:
       name: If-Match
       in: header
@@ -3443,6 +3606,10 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/SharedEntityReport"
+        run_ids:
+          type: array
+          description: ID незавершённых запусков, в снимках которых есть ресурс.
+          items: {type: string, format: uuid}
     ChatUsage:
       allOf:
         - $ref: "#/components/schemas/SharedEntityUsage"
@@ -3672,6 +3839,93 @@ components:
           properties:
             schema_version: {const: 2}
         comment: {type: string, maxLength: 1000}
+    ReportRunInput:
+      type: object
+      additionalProperties: false
+      required: [mode, report_revision]
+      properties:
+        mode: {type: string, enum: [file, telegram, test, manual]}
+        report_revision:
+          type: integer
+          format: int64
+          minimum: 1
+          description: Revision отчёта, которую прочитал клиент.
+        period:
+          $ref: "#/components/schemas/ReportRunPeriod"
+        params:
+          type: object
+          description: >-
+            Значения по именам объявленных параметров отчёта. Допустимые типы и
+            ограничения задаёт DSL. Даты и время передаются строками. Сервер
+            применяет заданные в отчёте значения по умолчанию к пропущенным
+            параметрам. Ошибки возвращаются в fields с путём /params/<имя>.
+          propertyNames: {pattern: '^[a-z][a-z0-9_]{0,63}$'}
+          additionalProperties: {type: [string, number, boolean]}
+        export_nodes:
+          type: array
+          description: ID узлов snk.report отчёта. При отсутствии используются все выходы.
+          minItems: 1
+          uniqueItems: true
+          items: {type: string, pattern: '^[a-z0-9_]{1,64}$'}
+        destination:
+          type: string
+          enum: [file, telegram]
+          description: Назначение результата в режиме test. При отсутствии используется file.
+        confirm:
+          type: boolean
+          description: Подтверждение ручного запуска.
+      allOf:
+        - if:
+            properties: {mode: {const: manual}}
+          then:
+            required: [confirm]
+            properties: {confirm: {const: true}, export_nodes: false}
+        - if:
+            properties: {mode: {const: test}}
+          then:
+            properties: {destination: {default: file}}
+          else:
+            properties: {destination: false}
+    ReportRunPeriod:
+      description: >-
+        Полуоткрытый период [from, to), фиксируется в момент принятия запуска.
+        Для отчёта с uses_period=false поле period запрещено. При отсутствии
+        периода используется default_period отчёта или today. Границы preset
+        вычисляются календарно в report_timezone. Для диапазона требуется
+        from < to и не более 366 суток.
+      oneOf:
+        - type: object
+          additionalProperties: false
+          required: [preset]
+          properties:
+            preset: {type: string, enum: [today, yesterday, week, month]}
+        - type: object
+          additionalProperties: false
+          required: [from, to]
+          properties:
+            from:
+              $ref: "#/components/schemas/RunPeriodTimestamp"
+            to:
+              $ref: "#/components/schemas/RunPeriodTimestamp"
+    RunPeriodTimestamp:
+      type: string
+      format: date-time
+      description: RFC 3339 с явно заданным смещением или Z.
+      pattern: '^[0-9]{4}-[0-9]{2}-[0-9]{2}[Tt][0-9]{2}:[0-9]{2}:[0-9]{2}(\.[0-9]{1,9}0*)?([Zz]|[+-](0[0-9]|1[0-9]|2[0-3]):[0-5][0-9])$'
+    RunStatusURL:
+      type: string
+      format: uri-reference
+      description: Относительный URL состояния запуска в журнале.
+      pattern: '^/api/v1/lk/runs/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+      example: /api/v1/lk/runs/c743a43e-2406-4f2c-9189-5b88efd44859
+    ReportRunAccepted:
+      type: object
+      additionalProperties: false
+      required: [run_id, status_url]
+      properties:
+        run_id: {type: string, format: uuid}
+        status_url:
+          $ref: "#/components/schemas/RunStatusURL"
     ReportVersionNumber:
       type: integer
       format: int32
@@ -3833,6 +4087,10 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/ConnectionUsage"
+        run_ids:
+          type: array
+          description: ID незавершённых запусков, в снимках которых есть ресурс.
+          items: {type: string, format: uuid}
         affected_reports:
           type: array
           items:
@@ -3860,6 +4118,10 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/ConnectionUsage"
+        run_ids:
+          type: array
+          description: ID незавершённых запусков, в снимках которых есть ресурс.
+          items: {type: string, format: uuid}
       example:
         id: "c743a43e-2406-4f2c-9189-5b88efd44859"
         name: billing
@@ -4035,6 +4297,12 @@ components:
         - secret_name_conflict
         - report_name_conflict
         - report_archived
+        - confirmation_required
+        - idempotency_conflict
+        - run_in_progress
+        - production_run_in_progress
+        - telegram_not_linked
+        - nothing_to_deliver
         - secrets_key_unavailable
     Me:
       type: object
@@ -4179,7 +4447,7 @@ components:
             type: object
             required: [type, id]
             properties:
-              type: {type: string, enum: [report, connection, recipient, alert_rule]}
+              type: {type: string, enum: [report, connection, recipient, alert_rule, run]}
               id: {type: string, format: uuid}
     SessionInfo:
       type: object

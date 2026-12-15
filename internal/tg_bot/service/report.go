@@ -8,32 +8,37 @@ import (
 	"time"
 
 	"support_bot/internal/auth"
+	"support_bot/internal/db/sqlcgen"
 	"support_bot/internal/dsl"
 	"support_bot/internal/models"
 	"support_bot/internal/params"
 	"support_bot/internal/runqueue"
-	reportsvc "support_bot/internal/service"
 	"support_bot/internal/store"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgtype"
 )
 
 // ErrReportRequiresRequest означает, что боту недоступен ввод обязательных параметров.
-var ErrReportRequiresRequest = reportsvc.ErrRunRequiresParameters
+var ErrReportRequiresRequest = store.ErrRunRequiresParameters
 
 // ReportProvider задаёт операции чтения отчётов для Telegram-сервиса.
 type ReportProvider interface {
-	// GetByName загружает отчёт по имени.
-	GetByName(ctx context.Context, reportName string) (*models.Report, error)
-	// LoadPaged возвращает страницу отчётов и общее число записей.
+	GetByID(context.Context, pgtype.UUID) (*models.Report, error)
 	LoadPaged(
-		ctx context.Context,
-		page int,
-		includeHidden bool,
+		context.Context,
+		int,
+		uuid.UUID,
+		bool,
 	) ([]models.ReportForTgLK, int, error)
-	// GetLinkedCrons возвращает расписания, связанные с отчётом.
-	GetLinkedCrons(
-		ctx context.Context,
-		reportName string,
-	) ([]models.SheduleUnit, error)
+	BotReportForPeriod(
+		context.Context,
+		uuid.UUID,
+		uuid.UUID,
+		bool,
+		bool,
+	) (sqlcgen.GetBotReportForPeriodRow, error)
+	GetLinkedCrons(context.Context, string) ([]models.SheduleUnit, error)
 }
 
 // RunLister отдаёт журнал запусков отчёта (новые сначала).
@@ -51,9 +56,9 @@ type BotRunAdmission interface {
 	EnqueueBot(
 		context.Context,
 		string,
-		models.RunKind,
-		runqueue.BotSnapshot,
-	) error
+		runqueue.RunRequest,
+		int64,
+	) (uuid.UUID, error)
 }
 
 // Report запускает отчёты и готовит сведения о них для Telegram.
@@ -94,10 +99,17 @@ func NewReportService(
 // ListRuns возвращает последние запуски отчёта с заданным ограничением числа записей.
 func (r *Report) ListRuns(
 	ctx context.Context,
-	reportName string,
+	id uuid.UUID,
 	limit int,
-) ([]models.Run, error) {
-	return r.runs.List(ctx, reportName, limit)
+) (string, []models.Run, error) {
+	report, err := r.repo.GetByID(ctx, pgtype.UUID{Bytes: id, Valid: true})
+	if err != nil {
+		return "", nil, err
+	}
+
+	runs, err := r.runs.List(ctx, report.Name, limit)
+
+	return report.Name, runs, err
 }
 
 // LoadReportsWithPagination загружает первую страницу отчётов и число страниц.
@@ -112,9 +124,17 @@ func (r *Report) LoadReportByPage(
 	ctx context.Context,
 	page int,
 ) (models.LoadReportRPL, error) {
-	p, _ := auth.PrincipalFrom(ctx)
+	p, ok := auth.PrincipalFrom(ctx)
+	if !ok {
+		return models.LoadReportRPL{}, auth.ErrInvalidCredentials
+	}
 
-	reports, rCount, err := r.repo.LoadPaged(ctx, page, auth.IsEditorOrAdmin(p))
+	reports, rCount, err := r.repo.LoadPaged(
+		ctx,
+		page,
+		p.AccountID,
+		auth.IsEditorOrAdmin(p),
+	)
 	if err != nil {
 		return models.LoadReportRPL{}, err
 	}
@@ -137,110 +157,72 @@ func (r *Report) LoadReportByPage(
 	return rpl, nil
 }
 
-// GenerateReportByName ставит разовую генерацию отчёта для указанного чата в очередь.
-func (r *Report) GenerateReportByName(
+// Enqueue принимает запрос Telegram и возвращает ошибку, если он не был принят.
+func (r *Report) Enqueue(
 	ctx context.Context,
-	reportName string,
-	chat *models.Chat,
-	period models.PeriodName,
+	key string,
+	request runqueue.RunRequest,
+	telegramID int64,
 ) error {
-	if _, err := r.loadRunnableReport(ctx, reportName); err != nil {
-		return err
-	}
+	_, err := r.admission.EnqueueBot(ctx, key, request, telegramID)
 
-	return r.admission.EnqueueBot(
-		ctx,
-		reportName,
-		models.RunKindLK,
-		runqueue.BotSnapshot{Period: period, ChatID: &chat.ChatID},
-	)
+	return err
 }
 
-// GenerateTestReportByName — пробный запуск отчёта админом в его чат.
-func (r *Report) GenerateTestReportByName(
+// CheckPeriodChoice проверяет доступ и ревизию перед показом периодов.
+func (r *Report) CheckPeriodChoice(
 	ctx context.Context,
-	reportName string,
-	chat *models.Chat,
-	period models.PeriodName,
+	id uuid.UUID,
+	revision int64,
+	test bool,
 ) error {
-	if _, err := r.loadRunnableReport(ctx, reportName); err != nil {
-		return err
-	}
-
-	return r.admission.EnqueueBot(
-		ctx,
-		reportName,
-		models.RunKindTest,
-		runqueue.BotSnapshot{Period: period, ChatID: &chat.ChatID},
-	)
-}
-
-// UsesPeriod проверяет доступность запуска из бота и необходимость выбора периода.
-func (r *Report) UsesPeriod(
-	ctx context.Context,
-	reportName string,
-) (bool, error) {
-	rpt, err := r.loadRunnableReport(ctx, reportName)
-	if err != nil {
-		return false, err
-	}
-
-	return rpt.UsesPeriod(), nil
-}
-
-func (r *Report) loadRunnableReport(
-	ctx context.Context,
-	reportName string,
-) (*models.Report, error) {
 	p, ok := auth.PrincipalFrom(ctx)
 	if !ok {
-		return nil, auth.ErrInvalidCredentials
+		return auth.ErrInvalidCredentials
 	}
 
-	if !auth.IsEditorOrAdmin(p) {
-		return nil, models.ErrNotFound
+	privileged := auth.IsEditorOrAdmin(p)
+	if test && !privileged {
+		return auth.ErrPermissionDenied
 	}
 
-	report, err := r.repo.GetByName(ctx, reportName)
-	if err != nil || len(report.DSL) == 0 {
-		return report, err
-	}
-
-	definition, err := dsl.Parse(report.DSL)
+	row, err := r.repo.BotReportForPeriod(
+		ctx,
+		id,
+		p.AccountID,
+		privileged,
+		test,
+	)
 	if err != nil {
-		return nil, err
+		return err
+	}
+
+	if row.Revision != revision {
+		return &store.VersionConflictError{Current: row.Revision}
+	}
+
+	definition, err := dsl.Parse(row.Dsl)
+	if err != nil {
+		return fmt.Errorf("read report DSL: %w", err)
+	}
+
+	if !definition.UsesPeriod {
+		return models.ErrNotFound
 	}
 
 	if params.RequiresRequest(definition.Parameters) {
-		return nil, ErrReportRequiresRequest
+		return ErrReportRequiresRequest
 	}
 
-	return report, nil
+	return nil
 }
 
-// GenerateAndSendReportByName ставит генерацию и рассылку отчёта в очередь.
-func (r *Report) GenerateAndSendReportByName(
+// GetReportInfo собирает описание отчёта, источников, получателей и расписаний.
+func (r *Report) GetReportInfo(
 	ctx context.Context,
-	reportName string,
-) error {
-	if _, err := r.loadRunnableReport(ctx, reportName); err != nil {
-		return err
-	}
-
-	return r.admission.EnqueueBot(
-		ctx,
-		reportName,
-		models.RunKindManual,
-		runqueue.BotSnapshot{},
-	)
-}
-
-// GetReportInfoByName собирает описание отчёта, источников, получателей и расписаний.
-func (r *Report) GetReportInfoByName(
-	ctx context.Context,
-	reportName string,
+	id uuid.UUID,
 ) (models.ReportInfo, error) {
-	rpt, err := r.repo.GetByName(ctx, reportName)
+	rpt, err := r.repo.GetByID(ctx, pgtype.UUID{Bytes: id, Valid: true})
 	if err != nil {
 		return models.ReportInfo{}, fmt.Errorf(
 			"%w: (%w)",
@@ -251,7 +233,7 @@ func (r *Report) GetReportInfoByName(
 
 	var cronString, recipientString []string
 
-	crons, err := r.repo.GetLinkedCrons(ctx, reportName)
+	crons, err := r.repo.GetLinkedCrons(ctx, rpt.Name)
 	if err != nil {
 		cronString = []string{
 			fmt.Sprintf("%s: (%s)", models.ErrInternal.Error(), err.Error()),
@@ -281,6 +263,9 @@ func (r *Report) GetReportInfoByName(
 	}
 
 	rpInf := models.ReportInfo{
+		ID:         rpt.ID,
+		Revision:   rpt.Revision,
+		UsesPeriod: rpt.UsesPeriod(),
 		Name:       rpt.Name,
 		Title:      rpt.Title,
 		Evaluation: rpt.Evaluation,

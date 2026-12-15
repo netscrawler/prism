@@ -170,6 +170,16 @@ func (s *Store) Get(
 			return err
 		}
 
+		usage.RunIDs, err = deps.RunsUsingDeliveryResource(
+			ctx,
+			q,
+			string(kind),
+			entity.rowID,
+		)
+		if err != nil {
+			return err
+		}
+
 		if kind == Cron {
 			entity.Scheduler, err = readSchedulerStatus(ctx, q)
 		}
@@ -380,7 +390,20 @@ func (s *Store) Delete(
 				}
 			}
 
+			var err error
+
+			usage.RunIDs, err = deps.RunsUsingDeliveryResource(
+				ctx,
+				q,
+				string(kind),
+				before.rowID,
+			)
+			if err != nil {
+				return err
+			}
+
 			if len(usage.Reports) != 0 || len(ruleIDs) != 0 ||
+				len(usage.RunIDs) != 0 ||
 				(usage.Recipients != nil && len(*usage.Recipients) != 0) {
 				return &InUseError{Usage: usage, AlertRuleIDs: ruleIDs}
 			}

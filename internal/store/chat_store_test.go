@@ -221,14 +221,23 @@ func TestChatStoreDeleteUsesRecordID(t *testing.T) {
 		query       = "delete from chats where id = \\$1 and ch_type = 'tg'"
 	)
 
-	pool.ExpectExec(query).
-		WithArgs(id).
+	pool.ExpectBegin()
+	pool.ExpectQuery("LockTelegramChatForDelete").WithArgs(id).
+		WillReturnRows(pgxmock.NewRows([]string{"id"}).AddRow(id))
+	pool.ExpectQuery("ListRunsUsingDeliveryResource").WithArgs("chat", id).
+		WillReturnRows(pgxmock.NewRows([]string{"id"}))
+	pool.ExpectExec(query).WithArgs(id).
 		WillReturnResult(pgxmock.NewResult("DELETE", 1))
-	pool.ExpectExec(query).
-		WithArgs(id).
-		WillReturnResult(pgxmock.NewResult("DELETE", 0))
+	pool.ExpectCommit()
+
+	pool.ExpectBegin()
+	pool.ExpectQuery("LockTelegramChatForDelete").WithArgs(id).
+		WillReturnError(pgx.ErrNoRows)
+	pool.ExpectRollback()
 
 	store := NewChatStoreForTest(sqlcgen.New(pool))
+
+	store.pool = pool
 	require.NoError(t, store.Delete(t.Context(), id))
 	require.ErrorIs(t, store.Delete(t.Context(), id), models.ErrNotFound)
 	require.NoError(t, pool.ExpectationsWereMet())

@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"support_bot/internal/delivery/guard"
 	"support_bot/internal/models"
 )
 
@@ -112,6 +113,29 @@ func TestUploadRetriesAfterError(t *testing.T) {
 
 	if fs.writes != 3 || string(fs.written) != "hello" {
 		t.Fatalf("writes=%d written=%q", fs.writes, fs.written)
+	}
+}
+
+func TestUploadRechecksAccessAfterAcquiringShare(t *testing.T) {
+	fs := &fakeShare{}
+	s := newTestSMB(fs)
+	denied := errors.New("delivery access revoked")
+	ctx := guard.WithCheck(t.Context(), func(context.Context) error {
+		if s.mu.TryLock() {
+			s.mu.Unlock()
+
+			return nil
+		}
+
+		return denied
+	})
+
+	if err := s.Upload(ctx, "dir", testData()); !errors.Is(err, denied) {
+		t.Fatalf("upload returned %v, want %v", err, denied)
+	}
+
+	if fs.writes != 0 {
+		t.Fatalf("writes after revoked access: %d, want 0", fs.writes)
 	}
 }
 

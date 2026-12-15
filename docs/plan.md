@@ -141,8 +141,8 @@ L1.1…L1.6 → L2.1…L2.3 → L3.1…L3.2 → S1.1
 | id | Что | Требования | Приёмка | Миграция | SR |
 |---|---|---|---|---|---|
 | L7.1 `lk-run-queue` | Долговечная очередь и состояния, лимиты, восстановление после рестарта, единственный исполнитель | LK-JOB-01, LK-JOB-07..08, LK-JOB-16 | A14 ч. → L7.2, A18 | ✓ | — |
-| L7.2 `lk-run-create` | `POST runs`: file/telegram/test/manual, снимок с ревизиями подключений и параметрами, Idempotency-Key, перепроверки прав, evaluation/dedup по режимам, бот | LK-RUN-01..04, LK-RUN-06, LK-JOB-02, LK-JOB-05..06, LK-JOB-09, LK-TG-10 | A11, A14, A19 ч. → L7.5, A28, S08 | ✓ | ✓ |
-| L7.3 `lk-run-period-journal` | Расчёт периода, журнал и статус по ролям | LK-RUN-05, LK-JOB-03..04, LK-JOB-13..14 | A25 ч. → L9.3 | — | ✓ |
+| L7.2 `lk-run-create` | `POST runs`: file/telegram/test/manual, снимок с рассчитанным периодом, ревизиями подключений и параметрами, Idempotency-Key, перепроверки прав, evaluation/dedup по режимам, бот | LK-RUN-01..04, LK-RUN-06, LK-JOB-02, LK-JOB-05..06, LK-JOB-09, LK-JOB-14, LK-TG-10 | A11, A14, A19 ч. → L7.5, A25 ч. периоды, A28, S08 | ✓ | ✓ |
+| L7.3 `lk-run-period-journal` | Журнал и статус по ролям с сохранённым периодом | LK-RUN-05, LK-JOB-03..04, LK-JOB-13 | — | — | ✓ |
 | L7.4 `lk-artifact-storage` | Хранилище артефактов, квоты, каталог запуска, очистка, скачивание | LK-JOB-11..12, LK-JOB-19 (квоты) | A17, A32 ч. → L7.6 | ✓ | — |
 | L7.5 `lk-delivery-intents` | Намерения доставки, unknown → interrupted, итоги запуска | LK-JOB-10, LK-JOB-17..18 | A16, A19, A29, A30 | ✓ | — |
 | L7.6 `lk-run-cancellation` | Настоящее прерывание DuckDB и Lua, освобождение слота | LK-JOB-19 (прерывание) | A32 | — | ✓ |
@@ -174,7 +174,7 @@ L1.1…L1.6 → L2.1…L2.3 → L3.1…L3.2 → S1.1
 
 Изменение, которое меняет поведение, правит или удаляет соответствующую спецификацию из `openspec/specs/`:
 
-- `report-period` — S2.1 (`uses_period`), S3.1 (период в SQL и Lua), L7.3;
+- `report-period` — S2.1 (`uses_period`), S3.1 (период в SQL и Lua), L7.2;
 - `public-report-links` — L7.7, E5.2;
 - `report-dedup` — S2.5;
 - `report-failure-alerts` — S4.1;

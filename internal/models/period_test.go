@@ -75,6 +75,52 @@ func TestPeriodName_Range(t *testing.T) {
 	require.Error(t, err)
 }
 
+func TestPeriodName_RangeMidnightTransitions(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		zone     string
+		date     string
+		from, to string
+	}{
+		{
+			zone: "America/Santiago",
+			date: "2024-09-08",
+			from: "2024-09-08T04:00:00Z",
+			to:   "2024-09-09T03:00:00Z",
+		},
+		{
+			zone: "Asia/Amman",
+			date: "2021-10-29",
+			from: "2021-10-28T21:00:00Z",
+			to:   "2021-10-29T22:00:00Z",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.zone, func(t *testing.T) {
+			t.Parallel()
+
+			location, err := time.LoadLocation(tt.zone)
+			require.NoError(t, err)
+
+			noon, err := time.ParseInLocation(
+				time.DateTime,
+				tt.date+" 12:00:00",
+				location,
+			)
+			require.NoError(t, err)
+
+			from, to, err := models.PeriodToday.Range(noon)
+			require.NoError(t, err)
+			require.Equal(t, location, from.Location())
+			require.Equal(t, location, to.Location())
+			require.Equal(t, tt.from, from.UTC().Format(time.RFC3339))
+			require.Equal(t, tt.to, to.UTC().Format(time.RFC3339))
+		})
+	}
+}
+
 // TestParsePeriod проверяет разбор имён периодов и значения по умолчанию.
 func TestParsePeriod(t *testing.T) {
 	t.Parallel()

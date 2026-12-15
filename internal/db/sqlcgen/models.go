@@ -136,12 +136,26 @@ type CronTick struct {
 	SkipReason  *string
 }
 
+type DedupState struct {
+	ReportID  pgtype.UUID
+	Hash      string
+	UpdatedAt pgtype.Timestamptz
+}
+
 type EmailTemplate struct {
 	ID      int32
 	Dest    []string
 	Copy    []string
 	Subject string
 	Body    *string
+}
+
+type IdempotencyKey struct {
+	AccountID   pgtype.UUID
+	Key         string
+	Fingerprint []byte
+	RunID       pgtype.UUID
+	CreatedAt   pgtype.Timestamptz
 }
 
 type LdapMapping struct {

@@ -19,6 +19,7 @@ import (
 	"strings"
 	"time"
 
+	"support_bot/internal/delivery/guard"
 	"support_bot/internal/pkg/retry"
 )
 
@@ -58,7 +59,9 @@ func (s *Sender) Send(ctx context.Context, mail Mail) error {
 		s.log,
 		"smtp.Send",
 		func(ctx context.Context) error {
-			return classify(s.send(ctx, message, recipients))
+			return guard.Attempt(ctx, true, func(ctx context.Context) error {
+				return classify(s.send(ctx, message, recipients))
+			})
 		},
 	)
 }
@@ -155,6 +158,10 @@ func (s *Sender) send(
 
 			return fmt.Errorf("add recipient %s: %w", recipient, err)
 		}
+	}
+
+	if checkErr := guard.Check(ctx); checkErr != nil {
+		return retry.Permanent(checkErr)
 	}
 
 	w, err := client.Data()

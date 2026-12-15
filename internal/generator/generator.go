@@ -109,7 +109,7 @@ func (g *Generator) Generate(
 	case g.c <- job{ctx: ctx, report: report, result: result}:
 	case <-ctx.Done():
 		if g.graph.Runner != nil {
-			planned, err := g.graph.run(ctx, report)
+			planned, err := g.graph.run(ctx, report, nil)
 			if planned.Pipeline != nil {
 				return planned, err
 			}
@@ -127,8 +127,9 @@ func (g *Generator) Generate(
 func (g *Generator) Execute(
 	ctx context.Context,
 	report models.Report,
+	snapshot *pipeline.Snapshot,
 ) (Result, error) {
-	return g.graph.run(ctx, report)
+	return g.graph.run(ctx, report, snapshot)
 }
 
 // worker обрабатывает задания генерации с отдельным ограничением времени для каждого.
@@ -150,7 +151,7 @@ func (g *Generator) worker(ctx context.Context, jobs <-chan job, id uint8) {
 			}
 
 			rCtx, cancel := context.WithTimeout(j.ctx, generationTimeout)
-			result, err := g.graph.run(rCtx, j.report)
+			result, err := g.graph.run(rCtx, j.report, nil)
 
 			cancel()
 

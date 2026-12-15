@@ -11,6 +11,7 @@ import (
 	"support_bot/internal/db/sqlcgen"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/pashagolub/pgxmock/v4"
 	"github.com/stretchr/testify/require"
@@ -82,6 +83,8 @@ func TestWorkerPutsInterruptedInFinalRetryAfterProcessStops(t *testing.T) {
 		finished := time.Now()
 
 		pool.ExpectBegin()
+		pool.ExpectQuery("select r.id from reports").WithArgs(run.ID).
+			WillReturnError(pgx.ErrNoRows)
 		pool.ExpectExec("update runs set state").
 			WithArgs("succeeded", pgxmock.AnyArg(), "", "", "", "hash", run.ID).
 			WillReturnError(errors.New("transient connection failure"))

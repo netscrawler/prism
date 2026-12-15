@@ -37,7 +37,7 @@ const cancelQueuedTelegramDeliveries = `-- name: CancelQueuedTelegramDeliveries 
 update runs set state = 'cancelled', finished_at = clock_timestamp(),
                 error_code = 'telegram_unlinked', error_message = 'Привязка Telegram удалена.'
 where state = 'queued' and author_id = $1
-  and kind in ('lk', 'test') and snapshot->>'telegram_chat_id' is not null
+  and kind in ('lk', 'test', 'web') and snapshot->>'telegram_chat_id' is not null
 `
 
 func (q *Queries) CancelQueuedTelegramDeliveries(ctx context.Context, authorID pgtype.UUID) (int64, error) {
@@ -271,6 +271,93 @@ func (q *Queries) FinishRunningRun(ctx context.Context, arg FinishRunningRunPara
 	return result.RowsAffected(), nil
 }
 
+const getRunAuthor = `-- name: GetRunAuthor :one
+select source, role, permissions, disabled, must_change_password, ad_denied, ad_checked_at, telegram_id
+from accounts where id = $1
+`
+
+type GetRunAuthorRow struct {
+	Source             string
+	Role               string
+	Permissions        []string
+	Disabled           bool
+	MustChangePassword bool
+	AdDenied           bool
+	AdCheckedAt        pgtype.Timestamptz
+	TelegramID         *int64
+}
+
+func (q *Queries) GetRunAuthor(ctx context.Context, id pgtype.UUID) (GetRunAuthorRow, error) {
+	row := q.db.QueryRow(ctx, getRunAuthor, id)
+	var i GetRunAuthorRow
+	err := row.Scan(
+		&i.Source,
+		&i.Role,
+		&i.Permissions,
+		&i.Disabled,
+		&i.MustChangePassword,
+		&i.AdDenied,
+		&i.AdCheckedAt,
+		&i.TelegramID,
+	)
+	return i, err
+}
+
+const getRunTelegramID = `-- name: GetRunTelegramID :one
+select telegram_id from accounts where id = $1
+`
+
+func (q *Queries) GetRunTelegramID(ctx context.Context, id pgtype.UUID) (*int64, error) {
+	row := q.db.QueryRow(ctx, getRunTelegramID, id)
+	var telegram_id *int64
+	err := row.Scan(&telegram_id)
+	return telegram_id, err
+}
+
+const getVisibleRunReport = `-- name: GetVisibleRunReport :one
+select r.active, r.archived
+from reports r
+where r.id = $1::uuid and
+    ($2::boolean or report_visible_to(r.id, r.active, r.archived, r.all_access, $3::uuid))
+`
+
+type GetVisibleRunReportParams struct {
+	ReportID   pgtype.UUID
+	Privileged bool
+	AccountID  pgtype.UUID
+}
+
+type GetVisibleRunReportRow struct {
+	Active   bool
+	Archived bool
+}
+
+func (q *Queries) GetVisibleRunReport(ctx context.Context, arg GetVisibleRunReportParams) (GetVisibleRunReportRow, error) {
+	row := q.db.QueryRow(ctx, getVisibleRunReport, arg.ReportID, arg.Privileged, arg.AccountID)
+	var i GetVisibleRunReportRow
+	err := row.Scan(&i.Active, &i.Archived)
+	return i, err
+}
+
+const hasUnfinishedAuthorRun = `-- name: HasUnfinishedAuthorRun :one
+select exists (
+    select 1 from runs where report_id = $1::uuid and author_id = $2::uuid
+      and state in ('queued', 'running') and kind in ('web', 'test', 'manual', 'lk')
+)
+`
+
+type HasUnfinishedAuthorRunParams struct {
+	ReportID pgtype.UUID
+	AuthorID pgtype.UUID
+}
+
+func (q *Queries) HasUnfinishedAuthorRun(ctx context.Context, arg HasUnfinishedAuthorRunParams) (bool, error) {
+	row := q.db.QueryRow(ctx, hasUnfinishedAuthorRun, arg.ReportID, arg.AuthorID)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
 const insertSkippedCronRun = `-- name: InsertSkippedCronRun :exec
 insert into runs (id, kind, state, report_id, report_name, report_revision, cron_id, event_type, scheduled_at, finished_at, skip_reason)
 values ($1, 'cron', 'skipped', $2, $3,
@@ -388,6 +475,19 @@ func (q *Queries) LockRunClaim(ctx context.Context) error {
 	return err
 }
 
+const lockRunDedupReport = `-- name: LockRunDedupReport :one
+select r.id from reports r join runs j on j.report_id = r.id
+where j.id = $1 and j.state = 'running' and j.kind in ('cron', 'manual')
+for update of r
+`
+
+func (q *Queries) LockRunDedupReport(ctx context.Context, id pgtype.UUID) (pgtype.UUID, error) {
+	row := q.db.QueryRow(ctx, lockRunDedupReport, id)
+	var id_2 pgtype.UUID
+	err := row.Scan(&id_2)
+	return id_2, err
+}
+
 const lockRunEnqueue = `-- name: LockRunEnqueue :exec
 select pg_advisory_xact_lock(1381322323, 1)
 `
@@ -397,29 +497,38 @@ func (q *Queries) LockRunEnqueue(ctx context.Context) error {
 	return err
 }
 
-const lockRunReportByName = `-- name: LockRunReportByName :one
-select id, name, revision, active, archived, dsl from reports where name = $1 for share
+const lockVisibleReportForRun = `-- name: LockVisibleReportForRun :one
+select r.id, r.name, r.dsl, r.active, r.archived, r.revision, r.updated_at, r.updated_by_id, r.updated_by_login, r.all_access
+from reports r
+where r.id = $1::uuid and
+    ($2::boolean or report_visible_to(r.id, r.active, r.archived, r.all_access, $3::uuid))
+for share
 `
 
-type LockRunReportByNameRow struct {
-	ID       pgtype.UUID
-	Name     string
-	Revision int64
-	Active   bool
-	Archived bool
-	Dsl      []byte
+type LockVisibleReportForRunParams struct {
+	ReportID   pgtype.UUID
+	Privileged bool
+	AccountID  pgtype.UUID
 }
 
-func (q *Queries) LockRunReportByName(ctx context.Context, name string) (LockRunReportByNameRow, error) {
-	row := q.db.QueryRow(ctx, lockRunReportByName, name)
-	var i LockRunReportByNameRow
+type LockVisibleReportForRunRow struct {
+	Report Report
+}
+
+func (q *Queries) LockVisibleReportForRun(ctx context.Context, arg LockVisibleReportForRunParams) (LockVisibleReportForRunRow, error) {
+	row := q.db.QueryRow(ctx, lockVisibleReportForRun, arg.ReportID, arg.Privileged, arg.AccountID)
+	var i LockVisibleReportForRunRow
 	err := row.Scan(
-		&i.ID,
-		&i.Name,
-		&i.Revision,
-		&i.Active,
-		&i.Archived,
-		&i.Dsl,
+		&i.Report.ID,
+		&i.Report.Name,
+		&i.Report.Dsl,
+		&i.Report.Active,
+		&i.Report.Archived,
+		&i.Report.Revision,
+		&i.Report.UpdatedAt,
+		&i.Report.UpdatedByID,
+		&i.Report.UpdatedByLogin,
+		&i.Report.AllAccess,
 	)
 	return i, err
 }
@@ -442,6 +551,22 @@ func (q *Queries) ReportHasUnfinishedRuns(ctx context.Context, reportID pgtype.U
 	var exists bool
 	err := row.Scan(&exists)
 	return exists, err
+}
+
+const saveRunDedupHash = `-- name: SaveRunDedupHash :exec
+insert into dedup_state (report_id, hash, updated_at) values ($1, $2, $3)
+on conflict (report_id) do update set hash = excluded.hash, updated_at = excluded.updated_at
+`
+
+type SaveRunDedupHashParams struct {
+	ReportID  pgtype.UUID
+	Hash      string
+	UpdatedAt pgtype.Timestamptz
+}
+
+func (q *Queries) SaveRunDedupHash(ctx context.Context, arg SaveRunDedupHashParams) error {
+	_, err := q.db.Exec(ctx, saveRunDedupHash, arg.ReportID, arg.Hash, arg.UpdatedAt)
+	return err
 }
 
 const startPublicRun = `-- name: StartPublicRun :one

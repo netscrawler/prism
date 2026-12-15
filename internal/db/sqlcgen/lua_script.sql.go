@@ -20,6 +20,17 @@ func (q *Queries) GetScriptByName(ctx context.Context, name string) (string, err
 	return script, err
 }
 
+const lockRunScript = `-- name: LockRunScript :one
+select script from lua_scripts where name = $1 for share
+`
+
+func (q *Queries) LockRunScript(ctx context.Context, name string) (string, error) {
+	row := q.db.QueryRow(ctx, lockRunScript, name)
+	var script string
+	err := row.Scan(&script)
+	return script, err
+}
+
 const saveScriptIfAbsent = `-- name: SaveScriptIfAbsent :execrows
 insert into lua_scripts(name, script) values ($1, $2)
 on conflict (name) do nothing

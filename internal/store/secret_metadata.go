@@ -18,7 +18,8 @@ type SecretMetadata = sqlcgen.GetSecretMetadataRow
 type SecretDetails struct {
 	SecretMetadata
 
-	Usage []deps.SecretUsage
+	Usage  []deps.SecretUsage
+	RunIDs []uuid.UUID
 }
 
 // Metadata читает метаданные секрета и его места использования без шифртекста.
@@ -39,7 +40,16 @@ func (s *SecretStore) Metadata(
 		return SecretDetails{}, err
 	}
 
-	return SecretDetails{SecretMetadata: row, Usage: usages[row.Name]}, nil
+	runs, err := deps.RunsUsingSecrets(ctx, s.q, []string{row.Name})
+	if err != nil {
+		return SecretDetails{}, err
+	}
+
+	return SecretDetails{
+		SecretMetadata: row,
+		Usage:          usages[row.Name],
+		RunIDs:         runs[row.Name],
+	}, nil
 }
 
 // ListMetadata ищет секреты по имени и возвращает страницу с местами использования.
@@ -76,10 +86,16 @@ func (s *SecretStore) ListMetadata(
 		return nil, 0, err
 	}
 
+	runs, err := deps.RunsUsingSecrets(ctx, s.q, names)
+	if err != nil {
+		return nil, 0, err
+	}
+
 	for i, row := range rows {
 		items[i] = SecretDetails{
 			SecretMetadata: SecretMetadata(row),
 			Usage:          usages[row.Name],
+			RunIDs:         runs[row.Name],
 		}
 	}
 

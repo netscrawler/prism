@@ -32,6 +32,7 @@ func TestPostgresSchedulerRevisionAndNotification(t *testing.T) {
 	store := NewCronStore(
 		pool,
 		runqueue.New(pool, 2, 100, time.Minute, time.Minute),
+		RunSnapshots{},
 	)
 
 	changes := make(chan struct{}, 1)
@@ -107,6 +108,7 @@ func TestPostgresClaimScheduledTick(t *testing.T) {
 	store := NewCronStore(
 		pool,
 		runqueue.New(pool, 2, 100, time.Minute, time.Minute),
+		RunSnapshots{},
 	)
 
 	_, err := pool.Exec(ctx, `
@@ -115,8 +117,8 @@ func TestPostgresClaimScheduledTick(t *testing.T) {
 			('00000000-0000-0000-0000-000000000002', '* * * * *', 'cleanup', true, 1),
 			('00000000-0000-0000-0000-000000000003', '* * * * *', 'disabled-cron', false, 0);
 		insert into reports (id, name, dsl, active, archived) values
-			('00000000-0000-0000-0000-000000000004', 'first', '{}', true, false),
-			('00000000-0000-0000-0000-000000000005', 'second', '{}', true, false),
+			('00000000-0000-0000-0000-000000000004', 'first', '{"schema_version":2}', true, false),
+			('00000000-0000-0000-0000-000000000005', 'second', '{"schema_version":2}', true, false),
 			('00000000-0000-0000-0000-000000000006', 'disabled', '{}', false, false),
 			('00000000-0000-0000-0000-000000000007', 'archived', '{}', true, true);
 		insert into report_crons (report_id, cron_id)
@@ -186,6 +188,7 @@ func TestPostgresClaimScheduledTick(t *testing.T) {
 	full := NewCronStore(
 		pool,
 		runqueue.New(pool, 2, 2, time.Minute, time.Minute),
+		RunSnapshots{},
 	)
 	for range 2 {
 		names, err = full.ClaimScheduledTick(

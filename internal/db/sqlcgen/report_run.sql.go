@@ -43,6 +43,10 @@ func (q *Queries) CountRunsByStateAndKind(ctx context.Context) ([]CountRunsBySta
 
 const deleteReportRunsBefore = `-- name: DeleteReportRunsBefore :execrows
 delete from runs where state not in ('queued', 'running') and finished_at < $1
+  and not exists (
+      select 1 from idempotency_keys
+      where run_id = runs.id and created_at > statement_timestamp() - interval '24 hours'
+  )
 `
 
 func (q *Queries) DeleteReportRunsBefore(ctx context.Context, finishedAt pgtype.Timestamptz) (int64, error) {
@@ -73,17 +77,15 @@ func (q *Queries) LastReportRunStatus(ctx context.Context, currentID pgtype.UUID
 }
 
 const lastReportRunSuccessHash = `-- name: LastReportRunSuccessHash :one
-select data_hash from runs
-where report_id = (select id from reports where name = $1) and state = 'succeeded' and kind in ('cron', 'manual')
-order by started_at desc, id desc
-limit 1
+select d.hash from reports r left join dedup_state d on d.report_id = r.id
+where r.name = $1 for update of r
 `
 
 func (q *Queries) LastReportRunSuccessHash(ctx context.Context, name string) (*string, error) {
 	row := q.db.QueryRow(ctx, lastReportRunSuccessHash, name)
-	var data_hash *string
-	err := row.Scan(&data_hash)
-	return data_hash, err
+	var hash *string
+	err := row.Scan(&hash)
+	return hash, err
 }
 
 const listReportRuns = `-- name: ListReportRuns :many

@@ -7,6 +7,7 @@ import (
 	"log/slog"
 
 	"support_bot/internal/db/sqlcgen"
+	"support_bot/internal/deps"
 	"support_bot/internal/models"
 
 	"github.com/google/uuid"
@@ -17,6 +18,7 @@ import (
 
 // ChatStore хранит Telegram-чаты и ищет их по идентификатору.
 type ChatStore struct {
+	pool txBeginner
 	// q выполняет типизированные запросы к PostgreSQL.
 	q *sqlcgen.Queries
 	// log записывает события и ошибки хранилища.
@@ -26,8 +28,9 @@ type ChatStore struct {
 // NewChatStore создаёт хранилище чатов поверх пула PostgreSQL.
 func NewChatStore(pool *pgxpool.Pool, log *slog.Logger) *ChatStore {
 	return &ChatStore{
-		q:   sqlcgen.New(pool),
-		log: log.With(slog.Any("module", "store.chat")),
+		pool: pool,
+		q:    sqlcgen.New(pool),
+		log:  log.With(slog.Any("module", "store.chat")),
 	}
 }
 
@@ -112,16 +115,26 @@ func (s *ChatStore) GetAll(ctx context.Context) ([]models.TgChatDTO, error) {
 
 // Delete удаляет чат по идентификатору записи.
 func (s *ChatStore) Delete(ctx context.Context, id int32) error {
-	n, err := s.q.DeleteChat(ctx, id)
-	if err != nil {
-		return fmt.Errorf("delete chat: %w", err)
-	}
+	return ExecTx(ctx, s.pool, func(q *sqlcgen.Queries) error {
+		if _, err := q.LockTelegramChatForDelete(ctx, id); err != nil {
+			return translateNoRows(err)
+		}
 
-	if n == 0 {
-		return models.ErrNotFound
-	}
+		runs, err := deps.RunsUsingDeliveryResource(ctx, q, "chat", id)
+		if err != nil {
+			return err
+		}
 
-	return nil
+		if len(runs) != 0 {
+			return fmt.Errorf("chat is used by runs: %v", runs)
+		}
+
+		if _, err := q.DeleteChat(ctx, id); err != nil {
+			return fmt.Errorf("delete chat: %w", err)
+		}
+
+		return nil
+	})
 }
 
 // mapChatRow преобразует строку БД в модель чата.

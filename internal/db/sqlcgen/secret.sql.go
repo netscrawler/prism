@@ -253,6 +253,29 @@ func (q *Queries) ListSecrets(ctx context.Context) ([]ListSecretsRow, error) {
 	return items, nil
 }
 
+const lockRunSecret = `-- name: LockRunSecret :one
+select id, revision, value, host from secrets where name = $1 for share
+`
+
+type LockRunSecretRow struct {
+	ID       pgtype.UUID
+	Revision int64
+	Value    string
+	Host     string
+}
+
+func (q *Queries) LockRunSecret(ctx context.Context, name string) (LockRunSecretRow, error) {
+	row := q.db.QueryRow(ctx, lockRunSecret, name)
+	var i LockRunSecretRow
+	err := row.Scan(
+		&i.ID,
+		&i.Revision,
+		&i.Value,
+		&i.Host,
+	)
+	return i, err
+}
+
 const lockSecretForDelete = `-- name: LockSecretForDelete :one
 select name from secrets where name = $1 for update
 `

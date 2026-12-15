@@ -165,6 +165,9 @@ func TestSecretStoreListMetadataIncludesArchivedUsageWithoutCipher(
 			AddRow(reportID, "report", true, []byte(`{"id":"billing","component":"src.http","connection":"api","properties":{"secret":"tok"}}`), "tok"),
 		)
 
+	pool.ExpectQuery("ListRunsUsingSecrets").WithArgs([]string{"tok"}).
+		WillReturnRows(pgxmock.NewRows([]string{"id", "name"}))
+
 	items, total, err := s.ListMetadata(t.Context(), "tok", 2, 4)
 	require.NoError(t, err)
 	require.Equal(t, int64(8), total)
@@ -191,6 +194,8 @@ func TestSecretStore_Delete(t *testing.T) {
 	expectSecretLock(pool, "ok")
 	pool.ExpectQuery("ReportUsesSecret").WithArgs("ok").
 		WillReturnRows(pgxmock.NewRows([]string{"exists"}).AddRow(false))
+	pool.ExpectQuery("ListRunsUsingSecrets").WithArgs([]string{"ok"}).
+		WillReturnRows(pgxmock.NewRows([]string{"id", "name"}))
 	pool.ExpectExec("delete from secrets").WithArgs("ok").
 		WillReturnResult(pgxmock.NewResult("DELETE", 1))
 	pool.ExpectCommit()

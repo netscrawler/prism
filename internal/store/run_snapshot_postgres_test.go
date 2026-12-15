@@ -1,0 +1,448 @@
+package store_test
+
+import (
+	"context"
+	"encoding/base64"
+	"encoding/json"
+	"log/slog"
+	"testing"
+	"time"
+
+	"support_bot/internal/connection"
+	"support_bot/internal/db/sqlcgen"
+	"support_bot/internal/models"
+	"support_bot/internal/orchestrator"
+	"support_bot/internal/params"
+	"support_bot/internal/pkg/secret"
+	"support_bot/internal/runqueue"
+	"support_bot/internal/service"
+	"support_bot/internal/store"
+	"support_bot/internal/testpostgres"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/jackc/pgx/v5/pgtype"
+	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+const (
+	queuedReportDSL = `{
+	"schema_version": 2, "title": "Original", "uses_period": true,
+	"parameters": [
+		{"name":"id","type":"integer","default":9007199254740993},
+		{"name":"day","type":"date","default":"2026-01-15"},
+		{"name":"instant","type":"datetime","default":"2026-01-15T20:59:00Z"}
+	],
+	"nodes": [
+		{"id":"data","component":"src.http","connection":"source","properties":{"secret":"auth"}},
+		{"id":"transform","component":"xf.lua","inputs":["data"],"properties":{"script_name":"transform"}},
+		{"id":"output","component":"snk.report","inputs":["transform"],"properties":{}}
+	]
+}`
+)
+
+func TestPostgresCaptureLocksPendingSnapshotDependencies(t *testing.T) {
+	t.Parallel()
+
+	pool, _, snapshots, id := queuedReport(t)
+	ctx := t.Context()
+	tx, err := pool.Begin(ctx)
+	require.NoError(t, err)
+
+	defer func() { _ = tx.Rollback(ctx) }()
+
+	q := sqlcgen.New(tx)
+	row, err := q.GetReportRowByID(ctx, pgtype.UUID{Bytes: id, Valid: true})
+	require.NoError(t, err)
+
+	_, err = snapshots.Build(ctx, q, row, store.RunSnapshotOptions{
+		Channel: "web", Base: time.Now(),
+	})
+	require.NoError(t, err)
+
+	for _, lock := range []string{
+		"select id from recipients for update nowait",
+		"select id from chats for update nowait",
+		"select id from connections for update nowait",
+		"select id from secrets for update nowait",
+		"select name from lua_scripts for update nowait",
+	} {
+		_, err := pool.Exec(ctx, lock)
+
+		var conflict *pgconn.PgError
+
+		require.ErrorAs(t, err, &conflict, lock)
+		require.Equal(t, "55P03", conflict.Code, lock)
+	}
+}
+
+func TestPostgresQueuedRunSnapshotAcrossMidnight(t *testing.T) {
+	pool, queue, snapshots, reportID := queuedReport(t)
+	ctx := t.Context()
+	queued := enqueueSnapshotCron(t, pool, queue, snapshots)
+
+	var saved runqueue.Snapshot
+
+	require.NoError(t, json.Unmarshal(queued, &saved))
+	require.Equal(t, reportID, saved.ReportID)
+	require.Equal(t, int32(1), saved.ReportVersion)
+	require.Equal(t, []string{"output"}, saved.ExportNodes)
+	require.Equal(t, "Europe/Moscow", saved.Period.TZ)
+	require.Equal(t, models.PeriodToday, saved.Period.Preset)
+	require.NotContains(t, string(queued), "private-token")
+	require.NotContains(t, string(queued), "embedded-legacy-password")
+
+	_, err := pool.Exec(ctx, `
+		update reports set dsl = '{"schema_version":2,"title":"Edited"}', revision = revision + 1;
+		update lua_scripts set script = 'return "edited"';
+		update chats set chat_id = 456;
+		update report_versions set version = 2;
+	`)
+	require.NoError(t, err)
+
+	loaded := make(chan runqueue.PreparedRun, 1)
+	setQueuedRunPreparer(queue, snapshots, func(
+		_ context.Context, _ sqlcgen.Run, prepared runqueue.PreparedRun, loadErr error,
+	) runqueue.Result {
+		if loadErr != nil {
+			return runqueue.Result{
+				State:        "failed",
+				ErrorCode:    "unexpected",
+				ErrorMessage: loadErr.Error(),
+			}
+		}
+
+		loaded <- prepared
+
+		return runqueue.Result{State: "succeeded"}
+	})
+	awaitQueuedRun(t, pool, queue, "succeeded", "")
+
+	prepared := <-loaded
+
+	var startedAt time.Time
+
+	require.NoError(
+		t,
+		pool.QueryRow(ctx, "select started_at from runs").Scan(&startedAt),
+	)
+	require.True(t, startedAt.After(prepared.Graph.Period.To))
+	require.Equal(t, "Original", prepared.Report.Title)
+	require.Equal(t, int64(1), prepared.Report.Revision)
+	require.Equal(t, int64(123), prepared.Report.Recipients[0].Chat.ChatID)
+	require.Equal(t, "return inputs.data", prepared.Graph.Scripts["transform"])
+	require.Equal(
+		t,
+		time.Date(2026, 1, 14, 21, 0, 0, 0, time.UTC),
+		prepared.Graph.Period.From,
+	)
+	require.Equal(
+		t,
+		time.Date(2026, 1, 15, 21, 0, 0, 0, time.UTC),
+		prepared.Graph.Period.To,
+	)
+	require.Equal(
+		t,
+		int64(9007199254740993),
+		prepared.Graph.Params.Values["id"],
+	)
+	require.Equal(
+		t,
+		time.Date(2026, 1, 15, 0, 0, 0, 0, time.UTC),
+		prepared.Graph.Params.Values["day"],
+	)
+	require.Equal(
+		t,
+		time.Date(2026, 1, 15, 20, 59, 0, 0, time.UTC),
+		prepared.Graph.Params.Values["instant"],
+	)
+	require.Equal(t, params.SourceDefault, prepared.Graph.Params.Sources["id"])
+	require.Equal(
+		t,
+		"private-token",
+		prepared.Graph.Secrets["auth"].Value.Value(),
+	)
+}
+
+func TestPostgresQueuedRunFailsWhenDependencyChanges(t *testing.T) {
+	for _, update := range []struct {
+		name string
+		sql  string
+	}{
+		{"connection revised", "update connections set revision = revision + 1"},
+		{"secret revised", "update secrets set revision = revision + 1"},
+		{"secret missing", "delete from secrets"},
+	} {
+		t.Run(update.name, func(t *testing.T) {
+			pool, queue, snapshots, _ := queuedReport(t)
+			enqueueSnapshotCron(t, pool, queue, snapshots)
+
+			_, err := pool.Exec(t.Context(), update.sql)
+			require.NoError(t, err)
+
+			queue.SetRunPreparer(
+				prepareSnapshotWithoutGenerator(pool, snapshots),
+			)
+			awaitQueuedRun(t, pool, queue, "failed", "dependency_changed")
+		})
+	}
+}
+
+func TestPostgresQueuedRunReauthorizesBeforeClaim(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		revoke string
+	}{
+		{"role downgrade", "update accounts set role = 'viewer'"},
+		{"Telegram binding changed", "update accounts set telegram_id = 43"},
+		{"test report archived", "update reports set active = false, archived = true"},
+		{"cron detached", "delete from report_crons"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			pool, queue, snapshots, reportID := queuedReport(t)
+			ctx := t.Context()
+
+			if tc.name == "cron detached" {
+				enqueueSnapshotCron(t, pool, queue, snapshots)
+			} else {
+				authorID := uuid.New()
+				_, err := pool.Exec(
+					ctx,
+					`insert into accounts(id,login,source,role,telegram_id)
+					values ($1,'run-author','local','editor',42)`,
+					authorID,
+				)
+				require.NoError(t, err)
+
+				_, err = pool.Exec(
+					ctx,
+					"update reports set active = false where id = $1",
+					reportID,
+				)
+				require.NoError(t, err)
+
+				run := sqlcgen.Run{
+					Kind:     string(models.RunKindTest),
+					ReportID: pgtype.UUID{Bytes: reportID, Valid: true},
+					AuthorID: pgtype.UUID{Bytes: authorID, Valid: true},
+				}
+				require.NoError(
+					t,
+					service.AuthorizeRun(
+						ctx,
+						sqlcgen.New(pool),
+						run,
+						new(int64(42)),
+					),
+				)
+
+				_, err = pool.Exec(
+					ctx,
+					`insert into runs(id,kind,state,report_id,author_id,snapshot)
+					values ($1,'test','queued',$2,$3,'{"telegram_chat_id":42}')`,
+					uuid.New(),
+					reportID,
+					authorID,
+				)
+				require.NoError(t, err)
+			}
+
+			_, err := pool.Exec(ctx, tc.revoke)
+			require.NoError(t, err)
+			queue.SetRunPreparer(
+				prepareSnapshotWithoutGenerator(pool, snapshots),
+			)
+			awaitQueuedRun(t, pool, queue, "cancelled", "report_unavailable")
+		})
+	}
+}
+
+func prepareSnapshotWithoutGenerator(
+	pool *pgxpool.Pool,
+	snapshots store.RunSnapshots,
+) runqueue.PrepareHandler {
+	// Без генератора ошибочный допуск задания приведёт к падению теста.
+	orch := orchestrator.New(
+		nil,
+		nil,
+		nil,
+		nil,
+		nil,
+		nil,
+		snapshotRecorder{},
+		slog.Default(),
+	)
+
+	return orch.PrepareQueuedRun(
+		func(ctx context.Context, q *sqlcgen.Queries, run sqlcgen.Run) (runqueue.PreparedRun, error) {
+			return snapshots.Load(ctx, q, run, service.AuthorizeRunAuthor)
+		},
+		func(ctx context.Context, run sqlcgen.Run, chatID *int64) error {
+			return service.AuthorizeRun(ctx, sqlcgen.New(pool), run, chatID)
+		},
+	)
+}
+
+type snapshotRecorder struct{}
+
+func (snapshotRecorder) Finished(context.Context, models.Run) {}
+
+func (snapshotRecorder) LastSuccessHash(
+	context.Context,
+	string,
+) (string, bool, error) {
+	return "", false, nil
+}
+
+func setQueuedRunPreparer(
+	queue *runqueue.Queue,
+	snapshots store.RunSnapshots,
+	handle func(context.Context, sqlcgen.Run, runqueue.PreparedRun, error) runqueue.Result,
+) {
+	queue.SetRunPreparer(
+		func(ctx context.Context, q *sqlcgen.Queries, run sqlcgen.Run) runqueue.Preparation {
+			prepared, err := snapshots.Load(
+				ctx,
+				q,
+				run,
+				service.AuthorizeRunAuthor,
+			)
+
+			return runqueue.Preparation{
+				Handle: func(ctx context.Context, run sqlcgen.Run) runqueue.Result {
+					return handle(ctx, run, prepared, err)
+				},
+			}
+		},
+	)
+}
+
+func queuedReport(
+	t *testing.T,
+) (*pgxpool.Pool, *runqueue.Queue, store.RunSnapshots, uuid.UUID) {
+	t.Helper()
+
+	pool := testpostgres.NewPool(t, "../../migrations/init.sql")
+	ctx := t.Context()
+	q := sqlcgen.New(pool)
+	log := slog.New(slog.DiscardHandler)
+	cipher, err := secret.NewCipher(
+		base64.StdEncoding.EncodeToString(make([]byte, 32)),
+	)
+	require.NoError(t, err)
+
+	_, err = connection.NewStore(q, cipher).Insert(
+		ctx, connection.HTTP, "source",
+		connection.HTTPConfig{
+			BaseURL: "https://source.example",
+		}, connection.Actor{Login: "test"},
+	)
+	require.NoError(t, err)
+
+	sources, err := connection.NewProvider(ctx, nil, q, cipher, log)
+	require.NoError(t, err)
+
+	secrets := store.NewSecretStore(pool, cipher)
+	require.NoError(
+		t,
+		secrets.Set(ctx, "auth", "source.example", "private-token"),
+	)
+
+	reportID := uuid.New()
+
+	_, err = pool.Exec(
+		ctx,
+		"insert into reports (id, name, dsl, active) values ($1, 'scheduled', $2, true)",
+		reportID,
+		queuedReportDSL,
+	)
+	require.NoError(t, err)
+
+	_, err = pool.Exec(ctx, `
+		insert into crons (public_id, name, cron, is_active, event_type)
+		values ('00000000-0000-0000-0000-000000000001', 'daily', '* * * * *', true, 0);
+		insert into report_crons (report_id, cron_id)
+		select reports.id, crons.id from reports cross join crons;
+		insert into lua_scripts(name, script) values ('transform', 'return inputs.data');
+		insert into chats (public_id, chat_id, type)
+		values ('00000000-0000-0000-0000-000000000002', 123, 'private');
+		insert into recipients (public_id, name, config, chat_id, type)
+		select '00000000-0000-0000-0000-000000000003', 'original',
+		       '{"password":"embedded-legacy-password"}', id, 'tg' from chats;
+		insert into report_recipients (report_id, recipient_id)
+		select reports.id, recipients.id from reports cross join recipients;
+		insert into report_versions (report_id, version, dsl, author_login)
+		select id, 1, dsl, 'test' from reports;
+	`)
+	require.NoError(t, err)
+
+	queue := runqueue.New(pool, 1, 10, time.Minute, time.Minute)
+
+	return pool, queue, store.RunSnapshots{
+		Connections: sources,
+		Secrets:     secrets,
+	}, reportID
+}
+
+func enqueueSnapshotCron(
+	t *testing.T,
+	pool *pgxpool.Pool,
+	queue *runqueue.Queue,
+	snapshots store.RunSnapshots,
+) []byte {
+	t.Helper()
+
+	crons := store.NewCronStore(pool, queue, snapshots)
+	_, err := crons.ClaimScheduledTick(
+		t.Context(),
+		models.SheduleUnit{Name: "daily"},
+		1,
+		time.Date(2026, 1, 15, 20, 59, 0, 0, time.UTC),
+	)
+	require.NoError(t, err)
+
+	var raw []byte
+
+	require.NoError(
+		t,
+		pool.QueryRow(t.Context(), "select snapshot from runs where state = 'queued'").
+			Scan(&raw),
+	)
+
+	return raw
+}
+
+func awaitQueuedRun(
+	t *testing.T,
+	pool *pgxpool.Pool,
+	queue *runqueue.Queue,
+	expectedState, expectedCode string,
+) {
+	t.Helper()
+
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan struct{})
+
+	go func() {
+		defer close(done)
+
+		queue.Work(ctx, ctx, nil, nil, slog.New(slog.DiscardHandler))
+	}()
+
+	defer func() {
+		cancel()
+		<-done
+	}()
+
+	require.EventuallyWithT(t, func(c *assert.CollectT) {
+		var state, code string
+
+		err := pool.QueryRow(ctx, "select state, coalesce(error_code, '') from runs").
+			Scan(&state, &code)
+		require.NoError(c, err)
+		require.Equal(c, expectedState, state)
+		require.Equal(c, expectedCode, code)
+	}, 5*time.Second, 25*time.Millisecond)
+}

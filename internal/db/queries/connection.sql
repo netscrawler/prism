@@ -21,6 +21,9 @@ order by name, id;
 -- name: GetConnectionStamp :one
 select id, revision from connections where kind = $1 and name = $2;
 
+-- name: LockRunConnection :one
+select * from connections where kind = $1 and name = $2 for share;
+
 -- name: LockConnectionByID :one
 select id, name, kind, properties, secrets, revision, updated_at, updated_by_id, updated_by_login
 from connections

@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"support_bot/internal/db/sqlcgen"
+	"support_bot/internal/deps"
 	"support_bot/internal/models"
 	"support_bot/internal/pkg/secret"
 
@@ -90,14 +91,30 @@ func (s *SecretStore) Get(
 		return "", "", fmt.Errorf("get secret %q: %w", name, err)
 	}
 
-	v, err := s.cipher.Decrypt(name, row.Host, row.Value)
+	v, err := s.decrypt(name, row.Host, row.Value)
 	if err != nil {
 		return "", "", err
 	}
 
-	secret.Register(secret.String(v))
+	return v.Value(), row.Host, nil
+}
 
-	return v, row.Host, nil
+func (s *SecretStore) decrypt(
+	name, host, ciphertext string,
+) (secret.String, error) {
+	if s == nil || s.cipher == nil {
+		return "", errNoSecretsKey
+	}
+
+	value, err := s.cipher.Decrypt(name, host, ciphertext)
+	if err != nil {
+		return "", err
+	}
+
+	v := secret.String(value)
+	secret.Register(v)
+
+	return v, nil
 }
 
 // List возвращает имена секретов и хосты, к которым они привязаны.
@@ -133,6 +150,15 @@ func (s *SecretStore) Delete(ctx context.Context, name string) error {
 
 		if used {
 			return fmt.Errorf("secret %q is used by reports", name)
+		}
+
+		runs, err := deps.RunsUsingSecrets(ctx, q, []string{name})
+		if err != nil {
+			return err
+		}
+
+		if len(runs[name]) != 0 {
+			return fmt.Errorf("secret %q is used by runs: %v", name, runs[name])
 		}
 
 		if _, err := q.DeleteSecret(ctx, name); err != nil {

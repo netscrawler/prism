@@ -97,4 +97,5 @@ type RecipientRef struct {
 type Usage struct {
 	Reports    []Report        `json:"reports"`
 	Recipients *[]RecipientRef `json:"recipients,omitzero"`
+	RunIDs     []uuid.UUID     `json:"run_ids,omitempty"`
 }

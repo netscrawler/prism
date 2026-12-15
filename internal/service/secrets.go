@@ -45,7 +45,8 @@ func (e *SecretHostConflictError) Error() string {
 }
 
 type SecretInUseError struct {
-	Usage []deps.SecretUsage
+	Usage  []deps.SecretUsage
+	RunIDs []uuid.UUID
 }
 
 func (e *SecretInUseError) Error() string { return "secret is in use" }
@@ -134,6 +135,13 @@ func (w *SecretWriter) Update(
 			ciphertext,
 			usage,
 		)
+		if err != nil {
+			return err
+		}
+
+		runs, err := deps.RunsUsingSecrets(ctx, q, []string{before.Name})
+
+		updated.RunIDs = runs[before.Name]
 
 		return err
 	})
@@ -254,8 +262,13 @@ func deleteSecret(
 	before store.SecretMetadata,
 	usage []deps.SecretUsage,
 ) error {
-	if len(usage) != 0 {
-		return &SecretInUseError{Usage: usage}
+	runs, err := deps.RunsUsingSecrets(ctx, q, []string{before.Name})
+	if err != nil {
+		return err
+	}
+
+	if len(usage) != 0 || len(runs[before.Name]) != 0 {
+		return &SecretInUseError{Usage: usage, RunIDs: runs[before.Name]}
 	}
 
 	if _, err := q.DeleteSecret(ctx, before.Name); err != nil {
