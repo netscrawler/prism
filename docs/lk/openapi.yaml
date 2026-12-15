@@ -2241,6 +2241,15 @@ paths:
       responses:
         "204":
           description: Объект удалён
+          headers:
+            X-Scheduler-Desired-Revision:
+              description: Желаемая ревизия расписания после удаления
+              required: true
+              schema: {type: integer, format: int64, minimum: 1}
+            X-Scheduler-Applied-Revision:
+              description: Применённая ревизия расписания на момент удаления
+              required: true
+              schema: {type: integer, format: int64, minimum: 0}
         "400":
           $ref: "#/components/responses/BadRequest"
         "401":
@@ -2320,7 +2329,7 @@ paths:
         schema: {type: string, format: uuid}
     get:
       summary: Прочитать отчёт
-      description: Viewer получает безопасную проекцию. Editor и admin получают DSL и ETag.
+      description: Viewer получает безопасную проекцию. Editor и admin получают DSL, ETag и состояние применения расписания.
       security:
         - cookieAuth: []
         - bearerAuth: []
@@ -2571,7 +2580,7 @@ components:
       required: [name, cron, enabled, event_type]
       properties:
         name: {type: string, description: 'Неизменяемый ключ. При создании требуется от 1 до 128 символов.'}
-        cron: {type: string}
+        cron: {type: string, description: 'Пять полей (минута, час, день месяца, месяц, день недели) в report_timezone. Секунды, TZ, CRON_TZ и макросы запрещены.'}
         description: {type: [string, "null"]}
         enabled: {type: boolean}
         event_type: {type: integer, enum: [0, 1]}
@@ -2620,15 +2629,30 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/SharedEntityReport"
+    SchedulerStatus:
+      type: object
+      additionalProperties: false
+      required: [desired_revision, applied_revision, state]
+      properties:
+        desired_revision: {type: integer, format: int64, minimum: 1}
+        applied_revision: {type: integer, format: int64, minimum: 0}
+        state: {type: string, enum: [pending, applied, error]}
     Cron:
       type: object
-      required: [id, revision, name, cron, enabled, event_type]
+      required: [id, revision, name, cron, enabled, event_type, next_runs, scheduler]
       properties:
         name: {type: string}
         cron: {type: string}
         description: {type: [string, "null"]}
         enabled: {type: boolean}
         event_type: {type: integer, enum: [0, 1]}
+        scheduler:
+          $ref: "#/components/schemas/SchedulerStatus"
+        next_runs:
+          type: array
+          description: До пяти следующих срабатываний выражения в UTC, включая предпросмотр выключенного крона. Пустой список, если срабатываний нет.
+          maxItems: 5
+          items: {type: string, format: date-time}
         id: {type: string, format: uuid}
         revision: {type: integer, minimum: 1}
         usages:
@@ -2721,7 +2745,7 @@ components:
     ReportFull:
       type: object
       additionalProperties: false
-      required: [id, dsl, version, revision, updated_at, updated_by, archived, access]
+      required: [id, dsl, version, revision, updated_at, updated_by, archived, access, scheduler]
       properties:
         id: {type: string, format: uuid}
         dsl:
@@ -2733,6 +2757,8 @@ components:
         updated_by:
           $ref: "#/components/schemas/UpdateActor"
         archived: {type: boolean}
+        scheduler:
+          $ref: "#/components/schemas/SchedulerStatus"
         access:
           type: object
           additionalProperties: false

@@ -11,6 +11,7 @@ import (
 	"support_bot/internal/db"
 	"support_bot/internal/db/sqlcgen"
 	"support_bot/internal/deps"
+	"support_bot/internal/models"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -119,8 +120,18 @@ func (s *Store) List(
 				return err
 			}
 
-			for _, row := range rows {
-				items = append(items, fromCron(row).Entity)
+			if len(rows) > 0 {
+				status, statusErr := readSchedulerStatus(ctx, queries)
+				if statusErr != nil {
+					return statusErr
+				}
+
+				for _, row := range rows {
+					entity := fromCron(row).Entity
+
+					entity.Scheduler = status
+					items = append(items, entity)
+				}
 			}
 
 			total, err = queries.CountLKCrons(ctx, q)
@@ -154,11 +165,34 @@ func (s *Store) Get(
 		}
 
 		usage, err = findUsage(ctx, q, kind, entity.rowID)
+		if err != nil {
+			return err
+		}
+
+		if kind == Cron {
+			entity.Scheduler, err = readSchedulerStatus(ctx, q)
+		}
 
 		return err
 	})
 
 	return entity.Entity, usage, err
+}
+
+func readSchedulerStatus(
+	ctx context.Context,
+	q *sqlcgen.Queries,
+) (*models.SchedulerStatus, error) {
+	row, err := q.GetSchedulerState(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("read scheduler status: %w", err)
+	}
+
+	return &models.SchedulerStatus{
+		DesiredRevision: row.DesiredRevision,
+		AppliedRevision: row.AppliedRevision,
+		State:           row.State,
+	}, nil
 }
 
 func (s *Store) read(
@@ -210,7 +244,7 @@ func (s *Store) Create(
 			return err
 		}
 
-		return writeAudit(
+		if err := writeAudit(
 			ctx,
 			q,
 			kind,
@@ -219,7 +253,19 @@ func (s *Store) Create(
 			nil,
 			&created.Entity,
 			[]Report{},
-		)
+		); err != nil {
+			return err
+		}
+
+		if kind == Cron {
+			status, bumpErr := db.BumpSchedulerRevision(ctx, q)
+
+			created.Scheduler = &status
+
+			return bumpErr
+		}
+
+		return nil
 	})
 	if pgErr, ok := errors.AsType[*pgconn.PgError](
 		err,
@@ -241,7 +287,7 @@ func (s *Store) Update(
 ) (Entity, []Report, error) {
 	var updated storedEntity
 
-	usage, err := s.mutate(
+	usage, status, err := s.mutate(
 		ctx,
 		kind,
 		id,
@@ -279,6 +325,8 @@ func (s *Store) Update(
 		},
 	)
 
+	updated.Scheduler = status
+
 	return updated.Entity, usage.Reports, err
 }
 
@@ -287,8 +335,8 @@ func (s *Store) Delete(
 	kind Kind,
 	id uuid.UUID,
 	revision int64,
-) error {
-	_, err := s.mutate(
+) (*models.SchedulerStatus, error) {
+	_, status, err := s.mutate(
 		ctx,
 		kind,
 		id,
@@ -322,7 +370,7 @@ func (s *Store) Delete(
 		},
 	)
 
-	return err
+	return status, err
 }
 
 func (s *Store) mutate(
@@ -331,8 +379,11 @@ func (s *Store) mutate(
 	id uuid.UUID,
 	revision int64,
 	fn func(*sqlcgen.Queries, storedEntity, Usage) error,
-) (Usage, error) {
-	var usage Usage
+) (Usage, *models.SchedulerStatus, error) {
+	var (
+		usage  Usage
+		status *models.SchedulerStatus
+	)
 
 	err := db.ExecTx(ctx, s.pool, func(q *sqlcgen.Queries) error {
 		if err := auth.CheckMutationPermission(
@@ -362,10 +413,22 @@ func (s *Store) mutate(
 			return err
 		}
 
-		return fn(q, before, usage)
+		if err := fn(q, before, usage); err != nil {
+			return err
+		}
+
+		if kind == Cron {
+			updated, bumpErr := db.BumpSchedulerRevision(ctx, q)
+
+			status = &updated
+
+			return bumpErr
+		}
+
+		return nil
 	})
 
-	return usage, err
+	return usage, status, err
 }
 
 func findUsage(

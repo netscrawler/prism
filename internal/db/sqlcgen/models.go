@@ -109,6 +109,14 @@ type Cron struct {
 	PublicID    pgtype.UUID
 }
 
+type CronTick struct {
+	ReportID    pgtype.UUID
+	CronID      int32
+	ScheduledAt pgtype.Timestamptz
+	EventType   int32
+	SkipReason  *string
+}
+
 type EmailTemplate struct {
 	ID      int32
 	Dest    []string
@@ -221,6 +229,15 @@ type RunNodeTelemetry struct {
 	Artifacts  []byte
 	Code       *string
 	Message    *string
+}
+
+type SchedulerState struct {
+	Singleton       bool
+	DesiredRevision int64
+	AppliedRevision int64
+	State           string
+	ErrorCode       *string
+	UpdatedAt       pgtype.Timestamptz
 }
 
 type SchemaInfo struct {

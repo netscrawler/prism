@@ -18,6 +18,8 @@ const (
 	lOp = "op"
 	// lStatus — статус операции в метках метрики.
 	lStatus = "status"
+	// lCode — код результата или ошибки в метках метрики.
+	lCode = "code"
 )
 
 // runBuckets задаёт границы гистограмм длительности в секундах.
@@ -48,7 +50,7 @@ var (
 	NodeErrors = promauto.NewCounterVec(prometheus.CounterOpts{
 		Name: "sbot_node_errors_total",
 		Help: "Ошибки исполнения узлов графа.",
-	}, []string{"component", "code"})
+	}, []string{"component", lCode})
 
 	// ReportLastSuccess измеряет Unix-время последнего успешного запуска отчёта.
 	ReportLastSuccess = promauto.NewGaugeVec(prometheus.GaugeOpts{
@@ -103,7 +105,7 @@ var (
 	HTTPRequests = promauto.NewCounterVec(prometheus.CounterOpts{
 		Name: "sbot_http_requests_total",
 		Help: "Число входящих HTTP-запросов по маршруту и коду ответа.",
-	}, []string{"route", "code"})
+	}, []string{"route", lCode})
 
 	// HTTPRequestDuration измеряет длительность обработки входящих HTTP-запросов.
 	HTTPRequestDuration = promauto.NewHistogramVec(prometheus.HistogramOpts{
@@ -146,6 +148,18 @@ var (
 		Name: "sbot_scheduler_running",
 		Help: "1, если планировщик запущен.",
 	})
+
+	// SchedulerApplyDelay измеряет время от записи ревизии до применения расписания.
+	SchedulerApplyDelay = promauto.NewHistogram(prometheus.HistogramOpts{
+		Name: "sbot_scheduler_apply_delay_seconds",
+		Help: "Задержка применения желаемой ревизии расписания.",
+	})
+
+	// SchedulerApplyErrors измеряет число ошибок применения расписания.
+	SchedulerApplyErrors = promauto.NewCounterVec(prometheus.CounterOpts{
+		Name: "sbot_scheduler_apply_errors_total",
+		Help: "Число ошибок применения расписания по коду.",
+	}, []string{lCode})
 
 	// BuildInfo публикует версию и коммит исполняемого файла.
 	BuildInfo = promauto.NewGaugeVec(prometheus.GaugeOpts{

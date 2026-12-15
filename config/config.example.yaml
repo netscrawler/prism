@@ -244,6 +244,8 @@ runs:
 jobs:
     # Лимит параллельных рендеров Chromium.
     concurrency: 2
+# Часовой пояс отчётов и расписаний (IANA).
+report_timezone: Europe/Moscow
 
 # Настройки DuckDB для запуска графа.
 duckdb:

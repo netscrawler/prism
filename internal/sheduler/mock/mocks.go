@@ -7,6 +7,7 @@ package sheduler_mock
 import (
 	"context"
 	"support_bot/internal/models"
+	"time"
 
 	mock "github.com/stretchr/testify/mock"
 )
@@ -45,6 +46,143 @@ type MockSheduleLoader_Expecter struct {
 
 func (_m *MockSheduleLoader) EXPECT() *MockSheduleLoader_Expecter {
 	return &MockSheduleLoader_Expecter{mock: &_m.Mock}
+}
+
+// ClaimScheduledTick provides a mock function for the type MockSheduleLoader
+func (_mock *MockSheduleLoader) ClaimScheduledTick(ctx context.Context, unit models.SheduleUnit, revision int64, scheduledAt time.Time) ([]string, error) {
+	ret := _mock.Called(ctx, unit, revision, scheduledAt)
+
+	if len(ret) == 0 {
+		panic("no return value specified for ClaimScheduledTick")
+	}
+
+	var r0 []string
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, models.SheduleUnit, int64, time.Time) ([]string, error)); ok {
+		return returnFunc(ctx, unit, revision, scheduledAt)
+	}
+	if returnFunc, ok := ret.Get(0).(func(context.Context, models.SheduleUnit, int64, time.Time) []string); ok {
+		r0 = returnFunc(ctx, unit, revision, scheduledAt)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).([]string)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func(context.Context, models.SheduleUnit, int64, time.Time) error); ok {
+		r1 = returnFunc(ctx, unit, revision, scheduledAt)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// MockSheduleLoader_ClaimScheduledTick_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'ClaimScheduledTick'
+type MockSheduleLoader_ClaimScheduledTick_Call struct {
+	*mock.Call
+}
+
+// ClaimScheduledTick is a helper method to define mock.On call
+//   - ctx context.Context
+//   - unit models.SheduleUnit
+//   - revision int64
+//   - scheduledAt time.Time
+func (_e *MockSheduleLoader_Expecter) ClaimScheduledTick(ctx any, unit any, revision any, scheduledAt any) *MockSheduleLoader_ClaimScheduledTick_Call {
+	return &MockSheduleLoader_ClaimScheduledTick_Call{Call: _e.mock.On("ClaimScheduledTick", ctx, unit, revision, scheduledAt)}
+}
+
+func (_c *MockSheduleLoader_ClaimScheduledTick_Call) Run(run func(ctx context.Context, unit models.SheduleUnit, revision int64, scheduledAt time.Time)) *MockSheduleLoader_ClaimScheduledTick_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 models.SheduleUnit
+		if args[1] != nil {
+			arg1 = args[1].(models.SheduleUnit)
+		}
+		var arg2 int64
+		if args[2] != nil {
+			arg2 = args[2].(int64)
+		}
+		var arg3 time.Time
+		if args[3] != nil {
+			arg3 = args[3].(time.Time)
+		}
+		run(
+			arg0,
+			arg1,
+			arg2,
+			arg3,
+		)
+	})
+	return _c
+}
+
+func (_c *MockSheduleLoader_ClaimScheduledTick_Call) Return(strings []string, err error) *MockSheduleLoader_ClaimScheduledTick_Call {
+	_c.Call.Return(strings, err)
+	return _c
+}
+
+func (_c *MockSheduleLoader_ClaimScheduledTick_Call) RunAndReturn(run func(ctx context.Context, unit models.SheduleUnit, revision int64, scheduledAt time.Time) ([]string, error)) *MockSheduleLoader_ClaimScheduledTick_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// ListenScheduleChanges provides a mock function for the type MockSheduleLoader
+func (_mock *MockSheduleLoader) ListenScheduleChanges(ctx context.Context, changes chan<- struct{}) error {
+	ret := _mock.Called(ctx, changes)
+
+	if len(ret) == 0 {
+		panic("no return value specified for ListenScheduleChanges")
+	}
+
+	var r0 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, chan<- struct{}) error); ok {
+		r0 = returnFunc(ctx, changes)
+	} else {
+		r0 = ret.Error(0)
+	}
+	return r0
+}
+
+// MockSheduleLoader_ListenScheduleChanges_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'ListenScheduleChanges'
+type MockSheduleLoader_ListenScheduleChanges_Call struct {
+	*mock.Call
+}
+
+// ListenScheduleChanges is a helper method to define mock.On call
+//   - ctx context.Context
+//   - changes chan<- struct{}
+func (_e *MockSheduleLoader_Expecter) ListenScheduleChanges(ctx any, changes any) *MockSheduleLoader_ListenScheduleChanges_Call {
+	return &MockSheduleLoader_ListenScheduleChanges_Call{Call: _e.mock.On("ListenScheduleChanges", ctx, changes)}
+}
+
+func (_c *MockSheduleLoader_ListenScheduleChanges_Call) Run(run func(ctx context.Context, changes chan<- struct{})) *MockSheduleLoader_ListenScheduleChanges_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 chan<- struct{}
+		if args[1] != nil {
+			arg1 = args[1].(chan<- struct{})
+		}
+		run(
+			arg0,
+			arg1,
+		)
+	})
+	return _c
+}
+
+func (_c *MockSheduleLoader_ListenScheduleChanges_Call) Return(err error) *MockSheduleLoader_ListenScheduleChanges_Call {
+	_c.Call.Return(err)
+	return _c
+}
+
+func (_c *MockSheduleLoader_ListenScheduleChanges_Call) RunAndReturn(run func(ctx context.Context, changes chan<- struct{}) error) *MockSheduleLoader_ListenScheduleChanges_Call {
+	_c.Call.Return(run)
+	return _c
 }
 
 // LoadActive provides a mock function for the type MockSheduleLoader
@@ -105,6 +243,201 @@ func (_c *MockSheduleLoader_LoadActive_Call) Return(sheduleUnits []models.Shedul
 }
 
 func (_c *MockSheduleLoader_LoadActive_Call) RunAndReturn(run func(ctx context.Context) ([]models.SheduleUnit, error)) *MockSheduleLoader_LoadActive_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// LoadSchedulerRevision provides a mock function for the type MockSheduleLoader
+func (_mock *MockSheduleLoader) LoadSchedulerRevision(ctx context.Context) (int64, time.Time, error) {
+	ret := _mock.Called(ctx)
+
+	if len(ret) == 0 {
+		panic("no return value specified for LoadSchedulerRevision")
+	}
+
+	var r0 int64
+	var r1 time.Time
+	var r2 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context) (int64, time.Time, error)); ok {
+		return returnFunc(ctx)
+	}
+	if returnFunc, ok := ret.Get(0).(func(context.Context) int64); ok {
+		r0 = returnFunc(ctx)
+	} else {
+		r0 = ret.Get(0).(int64)
+	}
+	if returnFunc, ok := ret.Get(1).(func(context.Context) time.Time); ok {
+		r1 = returnFunc(ctx)
+	} else {
+		r1 = ret.Get(1).(time.Time)
+	}
+	if returnFunc, ok := ret.Get(2).(func(context.Context) error); ok {
+		r2 = returnFunc(ctx)
+	} else {
+		r2 = ret.Error(2)
+	}
+	return r0, r1, r2
+}
+
+// MockSheduleLoader_LoadSchedulerRevision_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'LoadSchedulerRevision'
+type MockSheduleLoader_LoadSchedulerRevision_Call struct {
+	*mock.Call
+}
+
+// LoadSchedulerRevision is a helper method to define mock.On call
+//   - ctx context.Context
+func (_e *MockSheduleLoader_Expecter) LoadSchedulerRevision(ctx any) *MockSheduleLoader_LoadSchedulerRevision_Call {
+	return &MockSheduleLoader_LoadSchedulerRevision_Call{Call: _e.mock.On("LoadSchedulerRevision", ctx)}
+}
+
+func (_c *MockSheduleLoader_LoadSchedulerRevision_Call) Run(run func(ctx context.Context)) *MockSheduleLoader_LoadSchedulerRevision_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		run(
+			arg0,
+		)
+	})
+	return _c
+}
+
+func (_c *MockSheduleLoader_LoadSchedulerRevision_Call) Return(n int64, time1 time.Time, err error) *MockSheduleLoader_LoadSchedulerRevision_Call {
+	_c.Call.Return(n, time1, err)
+	return _c
+}
+
+func (_c *MockSheduleLoader_LoadSchedulerRevision_Call) RunAndReturn(run func(ctx context.Context) (int64, time.Time, error)) *MockSheduleLoader_LoadSchedulerRevision_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// MarkSchedulerApplied provides a mock function for the type MockSheduleLoader
+func (_mock *MockSheduleLoader) MarkSchedulerApplied(ctx context.Context, revision int64) (bool, error) {
+	ret := _mock.Called(ctx, revision)
+
+	if len(ret) == 0 {
+		panic("no return value specified for MarkSchedulerApplied")
+	}
+
+	var r0 bool
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, int64) (bool, error)); ok {
+		return returnFunc(ctx, revision)
+	}
+	if returnFunc, ok := ret.Get(0).(func(context.Context, int64) bool); ok {
+		r0 = returnFunc(ctx, revision)
+	} else {
+		r0 = ret.Get(0).(bool)
+	}
+	if returnFunc, ok := ret.Get(1).(func(context.Context, int64) error); ok {
+		r1 = returnFunc(ctx, revision)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// MockSheduleLoader_MarkSchedulerApplied_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'MarkSchedulerApplied'
+type MockSheduleLoader_MarkSchedulerApplied_Call struct {
+	*mock.Call
+}
+
+// MarkSchedulerApplied is a helper method to define mock.On call
+//   - ctx context.Context
+//   - revision int64
+func (_e *MockSheduleLoader_Expecter) MarkSchedulerApplied(ctx any, revision any) *MockSheduleLoader_MarkSchedulerApplied_Call {
+	return &MockSheduleLoader_MarkSchedulerApplied_Call{Call: _e.mock.On("MarkSchedulerApplied", ctx, revision)}
+}
+
+func (_c *MockSheduleLoader_MarkSchedulerApplied_Call) Run(run func(ctx context.Context, revision int64)) *MockSheduleLoader_MarkSchedulerApplied_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 int64
+		if args[1] != nil {
+			arg1 = args[1].(int64)
+		}
+		run(
+			arg0,
+			arg1,
+		)
+	})
+	return _c
+}
+
+func (_c *MockSheduleLoader_MarkSchedulerApplied_Call) Return(b bool, err error) *MockSheduleLoader_MarkSchedulerApplied_Call {
+	_c.Call.Return(b, err)
+	return _c
+}
+
+func (_c *MockSheduleLoader_MarkSchedulerApplied_Call) RunAndReturn(run func(ctx context.Context, revision int64) (bool, error)) *MockSheduleLoader_MarkSchedulerApplied_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// MarkSchedulerError provides a mock function for the type MockSheduleLoader
+func (_mock *MockSheduleLoader) MarkSchedulerError(ctx context.Context, revision int64, code string) error {
+	ret := _mock.Called(ctx, revision, code)
+
+	if len(ret) == 0 {
+		panic("no return value specified for MarkSchedulerError")
+	}
+
+	var r0 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, int64, string) error); ok {
+		r0 = returnFunc(ctx, revision, code)
+	} else {
+		r0 = ret.Error(0)
+	}
+	return r0
+}
+
+// MockSheduleLoader_MarkSchedulerError_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'MarkSchedulerError'
+type MockSheduleLoader_MarkSchedulerError_Call struct {
+	*mock.Call
+}
+
+// MarkSchedulerError is a helper method to define mock.On call
+//   - ctx context.Context
+//   - revision int64
+//   - code string
+func (_e *MockSheduleLoader_Expecter) MarkSchedulerError(ctx any, revision any, code any) *MockSheduleLoader_MarkSchedulerError_Call {
+	return &MockSheduleLoader_MarkSchedulerError_Call{Call: _e.mock.On("MarkSchedulerError", ctx, revision, code)}
+}
+
+func (_c *MockSheduleLoader_MarkSchedulerError_Call) Run(run func(ctx context.Context, revision int64, code string)) *MockSheduleLoader_MarkSchedulerError_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 int64
+		if args[1] != nil {
+			arg1 = args[1].(int64)
+		}
+		var arg2 string
+		if args[2] != nil {
+			arg2 = args[2].(string)
+		}
+		run(
+			arg0,
+			arg1,
+			arg2,
+		)
+	})
+	return _c
+}
+
+func (_c *MockSheduleLoader_MarkSchedulerError_Call) Return(err error) *MockSheduleLoader_MarkSchedulerError_Call {
+	_c.Call.Return(err)
+	return _c
+}
+
+func (_c *MockSheduleLoader_MarkSchedulerError_Call) RunAndReturn(run func(ctx context.Context, revision int64, code string) error) *MockSheduleLoader_MarkSchedulerError_Call {
 	_c.Call.Return(run)
 	return _c
 }

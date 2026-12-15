@@ -46,6 +46,7 @@ select r.id, r.name, r.dsl, r.archived, r.revision, r.updated_at, r.updated_by_i
        case when sqlc.arg('privileged')::boolean then
            array(select rg.group_id from report_access_groups rg where rg.report_id = r.id order by rg.group_id)
            else array[]::uuid[]
-       end::uuid[] as groups
-from reports r
+       end::uuid[] as groups,
+       s.desired_revision, s.applied_revision, s.state as scheduler_state
+from reports r cross join scheduler_state s
 where r.id = sqlc.arg('id')::uuid;

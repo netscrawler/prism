@@ -5,7 +5,6 @@ import (
 	"context"
 
 	apihttp "support_bot/internal/api/http"
-	eventcreator "support_bot/internal/event_creator"
 	"support_bot/internal/metrics"
 	"support_bot/internal/orchestrator"
 	"support_bot/internal/sheduler"
@@ -30,14 +29,13 @@ var Module = fx.Options(
 		*apihttp.Server,
 		*metrics.Server,
 		*sheduler.Sheduler,
-		*eventcreator.EventCreator,
 		*orchestrator.Deleter,
 	) {
 	}),
 	// Registered after the terminal-component Invoke above, so this hook is
 	// appended to the fx.Lifecycle last. fx runs OnStop hooks in reverse
 	// registration order, so cancel() — which stops every appCtx-scoped
-	// goroutine (sheduler, event creator, deleter, generator, orchestrator)
+	// goroutine (sheduler, deleter, generator, orchestrator)
 	// — fires FIRST on shutdown, before rdb.Stop() and the other OnStop
 	// hooks registered earlier in the graph.
 	fx.Invoke(func(lc fx.Lifecycle, cancel context.CancelFunc) {

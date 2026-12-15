@@ -9,6 +9,7 @@ import (
 	"slices"
 
 	"support_bot/internal/connection"
+	"support_bot/internal/db"
 	"support_bot/internal/db/sqlcgen"
 	"support_bot/internal/dsl"
 	"support_bot/internal/models"
@@ -97,11 +98,21 @@ func (s *ReportStore) createDSL(
 			return fmt.Errorf("create report: %w", err)
 		}
 
-		if err := s.linkRecipients(ctx, q, id, recipients); err != nil {
-			return err
+		if linkErr := s.linkRecipients(ctx, q, id, recipients); linkErr != nil {
+			return linkErr
 		}
 
-		return s.linkCrons(ctx, q, id, crons)
+		if len(crons) == 0 {
+			return nil
+		}
+
+		if linkErr := s.linkCrons(ctx, q, id, crons); linkErr != nil {
+			return linkErr
+		}
+
+		_, err = db.BumpSchedulerRevision(ctx, q)
+
+		return err
 	})
 }
 
@@ -230,6 +241,10 @@ func (s *ReportStore) getOrCreateCron(
 
 	if !errors.Is(translateNoRows(err), models.ErrNotFound) {
 		return 0, fmt.Errorf("find cron: %w", err)
+	}
+
+	if _, cronErr := models.NewCron(cron.Cron); cronErr != nil {
+		return 0, cronErr
 	}
 
 	eventType, err := checkedInt32(cron.EventType)

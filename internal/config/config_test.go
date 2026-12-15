@@ -190,6 +190,22 @@ func TestLoadExport(t *testing.T) {
 	)
 }
 
+func TestLoadReportTimezone(t *testing.T) {
+	t.Setenv("REPORT_TIMEZONE", "")
+	require.NoError(t, os.Unsetenv("REPORT_TIMEZONE"))
+
+	cfg := loadYAML(t, "metabase_domain: x\n")
+	require.Equal(t, "Europe/Moscow", cfg.ReportTimezone)
+
+	cfg = loadYAML(t, "report_timezone: America/New_York\n")
+	require.Equal(t, "America/New_York", cfg.ReportTimezone)
+
+	for _, invalid := range []string{"''", "Local", "Europe/Unknown"} {
+		cfg = loadYAML(t, "report_timezone: "+invalid+"\n")
+		require.ErrorContains(t, cfg.ValidateRuntime(), "report_timezone")
+	}
+}
+
 // TestLoadDeliveryDelays проверяет загрузку интервалов повторной доставки.
 func TestLoadDeliveryDelays(t *testing.T) {
 	cfg := loadYAML(t, "delivery:\n  retry:\n    delays: [2s, 3s]\n")

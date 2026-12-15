@@ -37,7 +37,8 @@ const (
 // Default создаёт пример конфигурации со значениями по умолчанию.
 func Default() *Config {
 	return &Config{
-		Jobs: jobs{Concurrency: defaultJobsConcurrency},
+		Jobs:           jobs{Concurrency: defaultJobsConcurrency},
+		ReportTimezone: defaultReportTimezone,
 		Log: logger.LogConfig{
 			Level:   "prod",
 			File:    "./log.log",

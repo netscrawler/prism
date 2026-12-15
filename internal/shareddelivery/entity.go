@@ -2,6 +2,8 @@
 package shareddelivery
 
 import (
+	"support_bot/internal/models"
+
 	"github.com/google/uuid"
 )
 
@@ -56,24 +58,25 @@ type WriteInput struct {
 	Cron      CronInput
 }
 
-// Entity содержит только поля, описанные в контракте ЛК и аудита.
+// Entity содержит данные справочника и публичное состояние расписания для ЛК.
 type Entity struct {
-	ID                      uuid.UUID `json:"id"`
-	Revision                int64     `json:"revision"`
-	Name                    *string   `json:"name,omitzero"`
-	Type                    *string   `json:"type,omitzero"`
-	ChatID                  *string   `json:"chat_id,omitzero"`
-	ThreadID                *int32    `json:"thread_id,omitzero"`
-	NeedDeleteAfterEndOfDay *bool     `json:"need_delete_after_end_of_day,omitzero"`
-	RemotePath              *string   `json:"remote_path,omitzero"`
-	Email                   *Email    `json:"email,omitzero"`
-	Channel                 *string   `json:"channel,omitzero"`
-	Title                   *string   `json:"title,omitzero"`
-	Description             *string   `json:"description,omitzero"`
-	Active                  *bool     `json:"active,omitzero"`
-	Cron                    *string   `json:"cron,omitzero"`
-	Enabled                 *bool     `json:"enabled,omitzero"`
-	EventType               *int32    `json:"event_type,omitzero"`
+	ID                      uuid.UUID               `json:"id"`
+	Revision                int64                   `json:"revision"`
+	Name                    *string                 `json:"name,omitzero"`
+	Type                    *string                 `json:"type,omitzero"`
+	ChatID                  *string                 `json:"chat_id,omitzero"`
+	ThreadID                *int32                  `json:"thread_id,omitzero"`
+	NeedDeleteAfterEndOfDay *bool                   `json:"need_delete_after_end_of_day,omitzero"`
+	RemotePath              *string                 `json:"remote_path,omitzero"`
+	Email                   *Email                  `json:"email,omitzero"`
+	Channel                 *string                 `json:"channel,omitzero"`
+	Title                   *string                 `json:"title,omitzero"`
+	Description             *string                 `json:"description,omitzero"`
+	Active                  *bool                   `json:"active,omitzero"`
+	Cron                    *string                 `json:"cron,omitzero"`
+	Enabled                 *bool                   `json:"enabled,omitzero"`
+	EventType               *int32                  `json:"event_type,omitzero"`
+	Scheduler               *models.SchedulerStatus `json:"scheduler,omitempty"`
 }
 
 // Report — затронутый отчёт, в том числе архивный.

@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net/netip"
@@ -20,6 +21,7 @@ import (
 	"support_bot/internal/postgres"
 	reportsvc "support_bot/internal/service"
 	"support_bot/internal/shareddelivery"
+	"support_bot/internal/sheduler"
 	"support_bot/internal/store"
 
 	"go.uber.org/fx"
@@ -77,6 +79,7 @@ func newAuthDeps(
 	cipher *secret.Cipher,
 	log *slog.Logger,
 	lc fx.Lifecycle,
+	location *time.Location,
 ) (authDeps, error) {
 	trusted, err := auth.ParseTrusted(cfg.LK.TrustedProxies)
 	if err != nil {
@@ -161,6 +164,7 @@ func newAuthDeps(
 			shareddelivery.NewStore(db.GetConn()),
 			cfg.HTTP.MaxBodyBytes,
 			log,
+			location,
 		),
 		EditorContracts: apihandlers.NewEditorContractsHandler(
 			sources,
@@ -259,6 +263,7 @@ func newMetricsServer(
 	sources *connection.Source,
 	log *slog.Logger,
 	lc fx.Lifecycle,
+	scheduler *sheduler.Sheduler,
 ) *metrics.Server {
 	if !cfg.Metrics.Enabled {
 		return nil
@@ -267,7 +272,13 @@ func newMetricsServer(
 	metrics.RegisterPool(db.GetConn().Stat)
 	metrics.RegisterConnections(sources)
 
-	srv := metrics.NewServer(cfg.Metrics.Addr, db.GetConn().Ping, log)
+	srv := metrics.NewServer(cfg.Metrics.Addr, func(ctx context.Context) error {
+		if !scheduler.Ready() {
+			return errors.New("scheduler is not ready")
+		}
+
+		return db.GetConn().Ping(ctx)
+	}, log)
 
 	lc.Append(fx.Hook{
 		OnStart: func(context.Context) error {

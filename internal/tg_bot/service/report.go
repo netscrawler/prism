@@ -14,8 +14,6 @@ import (
 	"support_bot/internal/params"
 	"support_bot/internal/sheduler"
 	"support_bot/internal/store"
-
-	"github.com/robfig/cron/v3"
 )
 
 // ErrReportRequiresRequest означает, что боту недоступен ввод обязательных параметров.
@@ -61,6 +59,8 @@ type Report struct {
 	lookup auth.TelegramPrincipalLookup
 	// runs читает историю запусков отчётов.
 	runs RunLister
+	// location задаёт часовой пояс расписаний.
+	location *time.Location
 
 	// log записывает события и ошибки Telegram-сервиса.
 	log *slog.Logger
@@ -74,6 +74,7 @@ func NewReportService(
 	runs RunLister,
 	lookup auth.TelegramPrincipalLookup,
 	log *slog.Logger,
+	location *time.Location,
 ) *Report {
 	l := log.With(slog.Any("module", "tg_bot.service.report"))
 
@@ -83,6 +84,7 @@ func NewReportService(
 		EventAPI: eventAPI,
 		repo:     repo,
 		runs:     runs,
+		location: location,
 		log:      l,
 	}
 }
@@ -285,7 +287,10 @@ func (r *Report) GetReportInfoByName(
 	nextCronStr := ""
 
 	if len(cronString) > 0 {
-		nextCron, err := calculateNearestCronActivation(crons)
+		nextCron, err := calculateNearestCronActivation(
+			crons,
+			time.Now().In(r.location),
+		)
 		if err != nil {
 			nextCronStr = err.Error()
 		} else {
@@ -308,17 +313,19 @@ func (r *Report) GetReportInfoByName(
 // calculateNearestCronActivation находит ближайшее следующее срабатывание среди расписаний.
 func calculateNearestCronActivation(
 	units []models.SheduleUnit,
+	now time.Time,
 ) (time.Time, error) {
 	var nearest time.Time
 
 	for _, u := range units {
-		t, err := calculateNextCronActivation(u.Crontab)
+		schedule, err := models.ParseCron(u.Crontab)
 		if err != nil {
 			continue
 		}
 
-		if nearest.IsZero() || t.Before(nearest) {
-			nearest = t
+		next := schedule.Next(now)
+		if !next.IsZero() && (nearest.IsZero() || next.Before(nearest)) {
+			nearest = next
 		}
 	}
 
@@ -327,14 +334,4 @@ func calculateNearestCronActivation(
 	}
 
 	return nearest, nil
-}
-
-// calculateNextCronActivation вычисляет следующее срабатывание cron-выражения.
-func calculateNextCronActivation(cronTab string) (time.Time, error) {
-	cr, err := cron.ParseStandard(cronTab)
-	if err != nil {
-		return time.Time{}, fmt.Errorf("%w: (%w)", models.ErrInternal, err)
-	}
-
-	return cr.Next(time.Now()), nil
 }

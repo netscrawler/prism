@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"log/slog"
+	"time"
 
 	"support_bot/internal/auth"
 	"support_bot/internal/config"
@@ -100,6 +101,7 @@ func newReportService(
 	runStore *reportstore.RunStore,
 	sessions *auth.Sessions,
 	log *slog.Logger,
+	location *time.Location,
 ) *service.Report {
 	return service.NewReportService(
 		shed,
@@ -108,6 +110,7 @@ func newReportService(
 		runStore,
 		sessions.TelegramPrincipal,
 		log,
+		location,
 	)
 }
 

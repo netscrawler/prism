@@ -32,6 +32,8 @@ import (
 
 	"github.com/ilyakaznacheev/cleanenv"
 	"github.com/joho/godotenv"
+
+	_ "time/tzdata" // База IANA для сборок без системного tzdata.
 )
 
 // Config объединяет настройки источников данных, доставки, API и хранилища.
@@ -74,6 +76,8 @@ type Config struct {
 	Runs runlog.Config `comment:"Журнал запусков отчётов." yaml:"runs"`
 	// Jobs задаёт лимиты выполнения запусков.
 	Jobs jobs `comment:"Выполнение запусков отчётов." yaml:"jobs"`
+	// ReportTimezone задаёт часовой пояс отчётов и расписаний.
+	ReportTimezone string `comment:"Часовой пояс отчётов и расписаний (IANA)." env:"REPORT_TIMEZONE" yaml:"report_timezone"`
 	// DuckDB задаёт лимиты DuckDB для каждого запуска графа.
 	DuckDB duck.Config `comment:"Настройки DuckDB для запуска графа." yaml:"duckdb"`
 	// Run задаёт параметры рабочих каталогов запусков.
@@ -92,6 +96,7 @@ type Config struct {
 
 const (
 	defaultJobsConcurrency = 2
+	defaultReportTimezone  = "Europe/Moscow"
 )
 
 type jobs struct {
@@ -132,7 +137,10 @@ type timeout struct {
 
 // Load загружает конфигурацию из файла или из переменных окружения.
 func Load(path string) (*Config, error) {
-	cfg := Config{Jobs: jobs{Concurrency: defaultJobsConcurrency}}
+	cfg := Config{
+		Jobs:           jobs{Concurrency: defaultJobsConcurrency},
+		ReportTimezone: defaultReportTimezone,
+	}
 
 	configPath := fetchConfigPath(path)
 
@@ -226,6 +234,16 @@ func (c Config) Validate() error {
 	)
 }
 
+// ReportLocation загружает часовой пояс отчётов и расписаний.
+func (c Config) ReportLocation() (*time.Location, error) {
+	loc, err := time.LoadLocation(c.ReportTimezone)
+	if err != nil || c.ReportTimezone == "" || c.ReportTimezone == "Local" {
+		return nil, errors.New("report_timezone: must be an IANA time zone")
+	}
+
+	return loc, nil
+}
+
 // ValidateRuntime проверяет настройки, используемые независимо от источника подключений.
 func (c Config) ValidateRuntime() error {
 	var errs []error
@@ -243,6 +261,10 @@ func (c Config) ValidateRuntime() error {
 
 	if c.Jobs.Concurrency < 1 {
 		errs = append(errs, errors.New("jobs.concurrency: must be positive"))
+	}
+
+	if _, err := c.ReportLocation(); err != nil {
+		errs = append(errs, err)
 	}
 
 	if err := c.DuckDB.Validate(); err != nil {

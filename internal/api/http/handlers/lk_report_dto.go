@@ -55,14 +55,15 @@ func reportListFullFrom(row sqlcgen.ListLKReportsRow) reportListFull {
 }
 
 type reportFull struct {
-	ID        uuid.UUID       `json:"id"`
-	DSL       json.RawMessage `json:"dsl"`
-	Version   int             `json:"version"`
-	Revision  int64           `json:"revision"`
-	UpdatedAt time.Time       `json:"updated_at"`
-	UpdatedBy updateActor     `json:"updated_by"`
-	Archived  bool            `json:"archived"`
-	Access    reportAccess    `json:"access"`
+	ID        uuid.UUID              `json:"id"`
+	DSL       json.RawMessage        `json:"dsl"`
+	Version   int                    `json:"version"`
+	Revision  int64                  `json:"revision"`
+	UpdatedAt time.Time              `json:"updated_at"`
+	UpdatedBy updateActor            `json:"updated_by"`
+	Archived  bool                   `json:"archived"`
+	Access    reportAccess           `json:"access"`
+	Scheduler models.SchedulerStatus `json:"scheduler"`
 }
 
 type updateActor struct {
@@ -93,6 +94,11 @@ func reportFullFrom(row sqlcgen.GetLKReportRow) reportFull {
 		UpdatedAt: row.UpdatedAt.Time,
 		UpdatedBy: updateActorFrom(row.UpdatedByID, row.UpdatedByLogin),
 		Archived:  row.Archived,
+		Scheduler: models.SchedulerStatus{
+			DesiredRevision: row.DesiredRevision,
+			AppliedRevision: row.AppliedRevision,
+			State:           row.SchedulerState,
+		},
 		Access: reportAccess{
 			All:    row.AllAccess,
 			Groups: reportGroupIDs(row.Groups),

@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"support_bot/internal/api/http/authmw"
 	"support_bot/internal/api/http/handlers"
@@ -39,10 +40,18 @@ func newSharedEntityFixture(t *testing.T) sharedEntityFixture {
 	require.NoError(t, err)
 
 	mux := httplib.NewRouter()
+	loc, err := time.LoadLocation("Europe/Moscow")
+	require.NoError(t, err)
+
 	registerSharedEntityRoutes(
 		authmw.NewPermRouter(mux),
 		handlers.NewSharedEntitiesHandler(
-			shareddelivery.NewStore(pool), 4096, slog.New(slog.DiscardHandler),
+			shareddelivery.NewStore(
+				pool,
+			),
+			4096,
+			slog.New(slog.DiscardHandler),
+			loc,
 		),
 	)
 
@@ -347,6 +356,15 @@ func TestPostgresSharedEntitiesCronRevisionAuditAndPermissions(t *testing.T) {
 	path := created.Header().Get("Location")
 	etag := created.Header().Get("ETag")
 
+	var response map[string]json.RawMessage
+
+	require.NoError(t, json.Unmarshal(created.Body.Bytes(), &response))
+	require.JSONEq(
+		t,
+		`{"desired_revision":2,"applied_revision":0,"state":"pending"}`,
+		string(response["scheduler"]),
+	)
+
 	archived := uuid.New()
 	_, err := f.pool.Exec(t.Context(), `
 		insert into reports (id, name, dsl, archived) values ($1, 'archived', '{}', true)
@@ -363,7 +381,31 @@ func TestPostgresSharedEntitiesCronRevisionAuditAndPermissions(t *testing.T) {
 
 	updated := f.call(t, http.MethodPut, path, after, etag, http.StatusOK)
 	require.Contains(t, updated.Body.String(), archived.String())
+	require.NoError(t, json.Unmarshal(updated.Body.Bytes(), &response))
+	require.JSONEq(
+		t,
+		`{"desired_revision":3,"applied_revision":0,"state":"pending"}`,
+		string(response["scheduler"]),
+	)
 	f.call(t, http.MethodPut, path, before, etag, http.StatusConflict)
+	f.call(
+		t,
+		http.MethodDelete,
+		path,
+		"",
+		updated.Header().Get("ETag"),
+		http.StatusConflict,
+	)
+
+	read := f.call(t, http.MethodGet, path, "", "", http.StatusOK)
+
+	response = nil
+	require.NoError(t, json.Unmarshal(read.Body.Bytes(), &response))
+	require.JSONEq(
+		t,
+		`{"desired_revision":3,"applied_revision":0,"state":"pending"}`,
+		string(response["scheduler"]),
+	)
 
 	var oldCron, newCron, affected string
 
@@ -392,4 +434,94 @@ func TestPostgresSharedEntitiesCronRevisionAuditAndPermissions(t *testing.T) {
 	)
 	require.NoError(t, err)
 	f.call(t, http.MethodPut, path, before, etag, http.StatusForbidden)
+}
+
+func TestPostgresSharedEntitiesCronNextRuns(t *testing.T) {
+	t.Parallel()
+
+	f := newSharedEntityFixture(t)
+	f.call(t, http.MethodPost, "/crons",
+		`{"name":"bad","cron":"@daily","enabled":true,"event_type":0}`, "",
+		http.StatusUnprocessableEntity,
+	)
+
+	created := f.call(
+		t,
+		http.MethodPost,
+		"/crons",
+		`{"name":"daily","cron":"0 9 * * *","enabled":false,"event_type":0}`,
+		"",
+		http.StatusCreated,
+	)
+	path := created.Header().Get("Location")
+	got := f.call(t, http.MethodGet, path, "", "", http.StatusOK)
+	list := f.call(t, http.MethodGet, "/crons", "", "", http.StatusOK)
+
+	type cronPreview struct {
+		NextRuns []time.Time `json:"next_runs"`
+	}
+
+	for _, resp := range []*httptest.ResponseRecorder{created, got} {
+		var entity cronPreview
+
+		require.NoError(t, json.Unmarshal(resp.Body.Bytes(), &entity))
+		assertCronNextRuns(t, entity.NextRuns, 6)
+	}
+
+	var page httplib.List[cronPreview]
+
+	require.NoError(t, json.Unmarshal(list.Body.Bytes(), &page))
+	require.Len(t, page.Items, 1)
+	assertCronNextRuns(t, page.Items[0].NextRuns, 6)
+
+	updated := f.call(t, http.MethodPut, path,
+		`{"name":"daily","cron":"0 10 * * *","enabled":true,"event_type":0}`,
+		got.Header().Get("ETag"), http.StatusOK,
+	)
+
+	var entity cronPreview
+
+	require.NoError(t, json.Unmarshal(updated.Body.Bytes(), &entity))
+	assertCronNextRuns(t, entity.NextRuns, 7)
+
+	_, err := f.pool.Exec(
+		t.Context(),
+		"update crons set cron = '@daily' where name = 'daily'",
+	)
+	require.NoError(t, err)
+
+	legacy := f.call(t, http.MethodGet, path, "", "", http.StatusOK)
+
+	var fields map[string]json.RawMessage
+
+	require.NoError(t, json.Unmarshal(legacy.Body.Bytes(), &fields))
+	require.Equal(t, "[]", string(fields["next_runs"]))
+
+	deleted := f.call(
+		t,
+		http.MethodDelete,
+		path,
+		"",
+		legacy.Header().Get("ETag"),
+		http.StatusNoContent,
+	)
+	require.Empty(t, deleted.Body.String())
+	require.Equal(t, "4", deleted.Header().Get("X-Scheduler-Desired-Revision"))
+	require.Equal(t, "0", deleted.Header().Get("X-Scheduler-Applied-Revision"))
+}
+
+func assertCronNextRuns(t *testing.T, runs []time.Time, hour int) {
+	t.Helper()
+
+	require.Len(t, runs, 5)
+
+	for i, run := range runs {
+		require.Equal(t, "UTC", run.Location().String())
+		require.Equal(t, hour, run.Hour())
+		require.Zero(t, run.Minute())
+
+		if i > 0 {
+			require.Equal(t, runs[i-1].AddDate(0, 0, 1), run)
+		}
+	}
 }

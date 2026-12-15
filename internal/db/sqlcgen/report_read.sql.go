@@ -56,8 +56,9 @@ select r.id, r.name, r.dsl, r.archived, r.revision, r.updated_at, r.updated_by_i
        case when $2::boolean then
            array(select rg.group_id from report_access_groups rg where rg.report_id = r.id order by rg.group_id)
            else array[]::uuid[]
-       end::uuid[] as groups
-from reports r
+       end::uuid[] as groups,
+       s.desired_revision, s.applied_revision, s.state as scheduler_state
+from reports r cross join scheduler_state s
 where r.id = $3::uuid
 `
 
@@ -68,17 +69,20 @@ type GetLKReportParams struct {
 }
 
 type GetLKReportRow struct {
-	ID             pgtype.UUID
-	Name           string
-	Dsl            []byte
-	Archived       bool
-	Revision       int64
-	UpdatedAt      pgtype.Timestamptz
-	UpdatedByID    pgtype.UUID
-	UpdatedByLogin string
-	AllAccess      bool
-	ViewerVisible  bool
-	Groups         []pgtype.UUID
+	ID              pgtype.UUID
+	Name            string
+	Dsl             []byte
+	Archived        bool
+	Revision        int64
+	UpdatedAt       pgtype.Timestamptz
+	UpdatedByID     pgtype.UUID
+	UpdatedByLogin  string
+	AllAccess       bool
+	ViewerVisible   bool
+	Groups          []pgtype.UUID
+	DesiredRevision int64
+	AppliedRevision int64
+	SchedulerState  string
 }
 
 func (q *Queries) GetLKReport(ctx context.Context, arg GetLKReportParams) (GetLKReportRow, error) {
@@ -96,6 +100,9 @@ func (q *Queries) GetLKReport(ctx context.Context, arg GetLKReportParams) (GetLK
 		&i.AllAccess,
 		&i.ViewerVisible,
 		&i.Groups,
+		&i.DesiredRevision,
+		&i.AppliedRevision,
+		&i.SchedulerState,
 	)
 	return i, err
 }

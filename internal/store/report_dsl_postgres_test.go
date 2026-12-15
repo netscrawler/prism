@@ -14,6 +14,7 @@ import (
 	"support_bot/internal/db/sqlcgen"
 	"support_bot/internal/deps"
 	"support_bot/internal/dsl"
+	"support_bot/internal/models"
 	"support_bot/internal/pkg/secret"
 	"support_bot/internal/testpostgres"
 
@@ -27,6 +28,29 @@ func postgresReportPool(t *testing.T) *pgxpool.Pool {
 	t.Helper()
 
 	return testpostgres.NewPool(t, "../../migrations/init.sql")
+}
+
+func TestPostgresReportCronValidatesOnlyNewExpressions(t *testing.T) {
+	t.Parallel()
+
+	pool := postgresReportPool(t)
+	reports := NewReportStore(pool, slog.New(slog.DiscardHandler))
+	q := sqlcgen.New(pool)
+
+	cron := models.Cron{Name: "daily", Cron: "@daily"}
+	_, err := reports.getOrCreateCron(t.Context(), q, cron)
+	require.ErrorIs(t, err, models.ErrInvalidCron)
+
+	cron.Cron = "0 9 * * *"
+
+	id, err := reports.getOrCreateCron(t.Context(), q, cron)
+	require.NoError(t, err)
+
+	cron.Cron = "@daily"
+
+	reused, err := reports.getOrCreateCron(t.Context(), q, cron)
+	require.NoError(t, err)
+	require.Equal(t, id, reused)
 }
 
 func TestPostgresReportDSLSeparatesNodesAndPreservesJSON(t *testing.T) {
@@ -70,6 +94,45 @@ func TestPostgresReportDSLSeparatesNodesAndPreservesJSON(t *testing.T) {
 	report, err = reports.GetByName(t.Context(), "orders")
 	require.NoError(t, err)
 	require.Equal(t, changed, string(report.DSL))
+}
+
+func TestPostgresReportDSLUpdatesSchedulerRevisionWhenLinkingCrons(
+	t *testing.T,
+) {
+	t.Parallel()
+
+	pool := postgresReportPool(t)
+	reports := NewReportStore(pool, slog.New(slog.DiscardHandler))
+	q := sqlcgen.New(pool)
+	before, err := q.GetSchedulerState(t.Context())
+	require.NoError(t, err)
+
+	raw := []byte(
+		strings.Replace(
+			testReportDSL,
+			`"nodes":`,
+			`"crons":["daily","weekly"],"nodes":`,
+			1,
+		),
+	)
+	crons := []models.Cron{
+		{Name: "daily", Cron: "0 9 * * *"},
+		{Name: "weekly", Cron: "@weekly"},
+	}
+
+	err = reports.CreateDSL(t.Context(), raw, nil, crons, nil)
+	require.ErrorIs(t, err, models.ErrInvalidCron)
+
+	failed, err := q.GetSchedulerState(t.Context())
+	require.NoError(t, err)
+	require.Equal(t, before.DesiredRevision, failed.DesiredRevision)
+
+	crons[1].Cron = "0 9 * * 1"
+	require.NoError(t, reports.CreateDSL(t.Context(), raw, nil, crons, nil))
+
+	saved, err := q.GetSchedulerState(t.Context())
+	require.NoError(t, err)
+	require.Equal(t, before.DesiredRevision+1, saved.DesiredRevision)
 }
 
 func TestPostgresSecretDeleteWaitsForArchivedReportReference(t *testing.T) {

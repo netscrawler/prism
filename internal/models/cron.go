@@ -4,6 +4,8 @@ package models
 import (
 	"errors"
 	"fmt"
+	"strings"
+	"time"
 
 	"github.com/robfig/cron/v3"
 )
@@ -38,11 +40,95 @@ type CronVO string
 // ErrInvalidCron означает, что cron-выражение не прошло проверку.
 var ErrInvalidCron = errors.New("invalid cron")
 
+var cronParser = cron.NewParser(
+	cron.Minute | cron.Hour | cron.Dom | cron.Month | cron.Dow,
+)
+
+// ParseCron разбирает пять полей cron без встроенного часового пояса.
+func ParseCron(expression string) (cron.Schedule, error) {
+	expression = strings.TrimSpace(expression)
+	if strings.HasPrefix(expression, "TZ=") ||
+		strings.HasPrefix(expression, "CRON_TZ=") {
+		return nil, ErrInvalidCron
+	}
+
+	schedule, err := cronParser.Parse(expression)
+	if err != nil {
+		return nil, ErrInvalidCron
+	}
+
+	return localCron{schedule: schedule}, nil
+}
+
+type localCron struct {
+	schedule cron.Schedule
+}
+
+func (c localCron) Next(after time.Time) time.Time {
+	// Диапазон между соседними 29 февраля может достигать восьми лет.
+	const searchYears = 8
+
+	loc := after.Location()
+	limit := after.AddDate(searchYears, 0, 0).Add(time.Nanosecond)
+	cursor, start := after, after
+
+	for cursor.Before(limit) {
+		_, offset := cursor.Zone()
+		_, end := cursor.ZoneBounds()
+
+		if !end.IsZero() && !end.After(cursor) {
+			// POSIX-правило в Go может считать конец високосного года как 365 суток.
+			end = time.Date(cursor.UTC().Year()+1, time.January, 1, 0, 0, 0, 0, time.UTC).
+				In(loc)
+		}
+
+		if end.IsZero() || limit.Before(end) {
+			end = limit
+		}
+
+		// В пределах постоянного смещения поиск не пропускает даты при переводе часов.
+		next := c.nextInZone(start.In(time.FixedZone("", offset)), end)
+		if !next.IsZero() && next.Before(end) {
+			return next.In(loc)
+		}
+
+		cursor = end
+		start = end.Add(-time.Nanosecond)
+	}
+
+	return time.Time{}
+}
+
+func (c localCron) nextInZone(start, end time.Time) time.Time {
+	next := c.schedule.Next(start)
+	if !next.IsZero() {
+		return next
+	}
+
+	// robfig/cron прекращает поиск после пятого года от начального.
+	const nextSearchYear = 6
+
+	retry := time.Date(
+		start.Year()+nextSearchYear,
+		time.January,
+		1,
+		0,
+		0,
+		0,
+		0,
+		start.Location(),
+	)
+	if !retry.Before(end) {
+		return time.Time{}
+	}
+
+	return c.schedule.Next(retry.Add(-time.Nanosecond))
+}
+
 // NewCron проверяет стандартное cron-выражение из пяти полей.
 func NewCron(cronExpr string) (CronVO, error) {
-	_, err := cron.ParseStandard(cronExpr) // 5 полей (без секунд)
-	if err != nil {
-		return "", ErrInvalidCron
+	if _, err := ParseCron(cronExpr); err != nil {
+		return "", err
 	}
 
 	return CronVO(cronExpr), nil

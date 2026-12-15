@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 
 	"support_bot/internal/api/http/authmw"
 	"support_bot/internal/api/http/handlers"
@@ -311,7 +312,7 @@ func TestSharedEntityCreateRequiresManageDelivery(t *testing.T) {
 	registerSharedEntityRoutes(
 		authmw.NewPermRouter(mux),
 		handlers.NewSharedEntitiesHandler(
-			nil, 1024, slog.New(slog.DiscardHandler),
+			nil, 1024, slog.New(slog.DiscardHandler), time.UTC,
 		),
 	)
 

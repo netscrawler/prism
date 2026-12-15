@@ -71,6 +71,9 @@ func TestLKReportDetail(t *testing.T) {
 					"all_access",
 					"viewer_visible",
 					"groups",
+					"desired_revision",
+					"applied_revision",
+					"scheduler_state",
 				}).AddRow(
 					pg(
 						reportID,
@@ -79,7 +82,7 @@ func TestLKReportDetail(t *testing.T) {
 						Time:  now,
 						Valid: true,
 					}, pgtype.UUID{}, "ctl",
-					false, tt.visible, []pgtype.UUID{},
+					false, tt.visible, []pgtype.UUID{}, int64(4), int64(3), "pending",
 				),
 				)
 
@@ -103,7 +106,8 @@ func TestLKReportDetail(t *testing.T) {
 				require.JSONEq(t, fmt.Sprintf(`{
 					"id":%q,"dsl":%s,"version":1,"revision":7,"archived":true,
 					"updated_at":"2026-12-15T00:00:00Z","updated_by":{"id":null,"login":"ctl"},
-					"access":{"all":false,"groups":[]}
+					"access":{"all":false,"groups":[]},
+					"scheduler":{"desired_revision":4,"applied_revision":3,"state":"pending"}
 				}`, reportID.String(), reportsTestDSL), rec.Body.String())
 
 				return

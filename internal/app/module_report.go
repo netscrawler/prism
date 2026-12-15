@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"log/slog"
+	"time"
 
 	"support_bot/internal/collector"
 	"support_bot/internal/collector/appmetrica"
@@ -42,7 +43,7 @@ const (
 
 // reportPipelineModule регистрирует зависимости этого компонента в контейнере приложения.
 var reportPipelineModule = fx.Module("report_pipeline", fx.Provide(
-	fx.Annotate(newScheduleEventsChan, fx.ResultTags(`name:"scheduleEvents"`)),
+	(*config.Config).ReportLocation,
 	fx.Annotate(newEventChan, fx.ResultTags(`name:"eventChan"`)),
 	fx.Annotate(newDelChan, fx.ResultTags(`name:"delChan"`)),
 	newSpecialEventChan,
@@ -50,11 +51,7 @@ var reportPipelineModule = fx.Module("report_pipeline", fx.Provide(
 	newCronStore,
 	fx.Annotate(
 		newSheduler,
-		fx.ParamTags(``, ``, ``, `name:"scheduleEvents"`, ``),
-	),
-	fx.Annotate(
-		newEventCreator,
-		fx.ParamTags(``, ``, ``, `name:"scheduleEvents"`, `name:"eventChan"`),
+		fx.ParamTags(``, ``, ``, `name:"eventChan"`, ``),
 	),
 	fx.Annotate(newEventAPI, fx.ParamTags(`name:"eventChan"`, ``)),
 	newScriptStore,
@@ -84,11 +81,6 @@ var reportPipelineModule = fx.Module("report_pipeline", fx.Provide(
 	newReportGenService,
 ))
 
-// newScheduleEventsChan создаёт канал событий расписания для планировщика.
-func newScheduleEventsChan() chan models.Event {
-	return make(chan models.Event, reportBufferSize)
-}
-
 // newEventChan создаёт канал событий запуска отчётов.
 func newEventChan() chan models.Event {
 	return make(chan models.Event, reportBufferSize)
@@ -114,45 +106,44 @@ func newSheduler(
 	appCtx context.Context,
 	cronStore *reportstore.CronStore,
 	log *slog.Logger,
-	scheduleEvents chan models.Event,
+	events chan models.Event,
 	shdAPI chan sheduler.SheduleAPIEvent,
 	lc fx.Lifecycle,
+	location *time.Location,
 ) *sheduler.Sheduler {
-	shd := sheduler.NewSheduler(cronStore, log, scheduleEvents, shdAPI)
+	shd := sheduler.NewSheduler(
+		cronStore,
+		log,
+		events,
+		shdAPI,
+		location,
+	)
 
+	ctx, cancel := context.WithCancel(appCtx)
+	done := make(chan struct{})
 	lc.Append(fx.Hook{
-		OnStart: func(context.Context) error { return shd.Start(appCtx) },
-		OnStop: func(context.Context) error {
-			shd.Stop()
+		OnStart: func(context.Context) error {
+			go func() {
+				defer close(done)
+
+				shd.Run(ctx)
+			}()
 
 			return nil
+		},
+		OnStop: func(stop context.Context) error {
+			cancel()
+
+			select {
+			case <-done:
+				return nil
+			case <-stop.Done():
+				return stop.Err()
+			}
 		},
 	})
 
 	return shd
-}
-
-// newEventCreator создаёт обработчик событий расписания и регистрирует его остановку.
-func newEventCreator(
-	appCtx context.Context,
-	cronStore *reportstore.CronStore,
-	log *slog.Logger,
-	scheduleEvents chan models.Event,
-	eventChan chan models.Event,
-	lc fx.Lifecycle,
-) *eventcreator.EventCreator {
-	evC := eventcreator.New(scheduleEvents, eventChan, log, cronStore)
-
-	// No OnStop here — mirrors the original app.go asymmetry: the scheduler
-	// and other lifecycle-managed components stop, but the event creator's
-	// goroutine was never wired to a Stop hook in the pre-fx code either.
-	lc.Append(
-		fx.Hook{
-			OnStart: func(context.Context) error { return evC.Start(appCtx) },
-		},
-	)
-
-	return evC
 }
 
 // newCronStore создаёт хранилище расписаний из основного пула PostgreSQL.

@@ -3,7 +3,7 @@
 Prometheus-сервер поднимается на `metrics.addr` (по умолчанию `127.0.0.1:9090`, env `METRICS_ADDR`), только если `metrics.enabled: true` (`METRICS_ENABLED`). Эндпоинты:
 
 - `/metrics` — метрики;
-- `/healthz` — `ok` (200) или 503, если не отвечает БД (пинг с таймаутом 2 с).
+- `/healthz` — `ok` (200) после первичной сборки расписания при доступной БД. До готовности планировщика или при ошибке пинга БД с таймаутом 2 с возвращает 503.
 
 Кроме `sbot_*` экспортируются стандартные `go_*` и `process_*`.
 
@@ -108,11 +108,18 @@ Middleware `Metrics` в `api/http/middlewares`. `route` — шаблон мар�
 | `sbot_lua_duration_seconds` | histogram | `script` | Длительность выполнения узла Lua |
 | `sbot_lua_errors_total` | counter | `script`, `reason` | Ошибки выполнения узла Lua |
 
+## Планировщик
+
+| Метрика | Тип | Метки | Что значит |
+|---|---|---|---|
+| `sbot_scheduler_running` | gauge | — | 1, пока планировщик запущен, 0 после остановки |
+| `sbot_scheduler_apply_delay_seconds` | histogram | — | Время от записи желаемой ревизии в БД до её успешного применения, включая первичную сборку после запуска |
+| `sbot_scheduler_apply_errors_total` | counter | `code` | Ошибки чтения ревизии (`revision_unavailable`), загрузки расписания (`load_failed`), разбора крона (`invalid_cron`) и записи подтверждения (`apply_failed`) |
+
 ## Служебные
 
 | Метрика | Тип | Метки | Что значит |
 |---|---|---|---|
-| `sbot_scheduler_running` | gauge | — | 1, пока планировщик запущен; 0 после `Stop` |
 | `sbot_build_info` | gauge | `version`, `commit` | Всегда 1; версия и коммит сборки (`cli/run.go`) |
 
 ## Метка `reason`

@@ -4,9 +4,12 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"strconv"
 	"strings"
+	"time"
 
 	httperrors "support_bot/internal/api/http/errors"
+	"support_bot/internal/models"
 	"support_bot/internal/pkg/httplib"
 	"support_bot/internal/shareddelivery"
 
@@ -15,17 +18,61 @@ import (
 
 // SharedEntitiesHandler обслуживает справочники доставки и расписания ЛК.
 type SharedEntitiesHandler struct {
-	store   *shareddelivery.Store
-	maxBody int64
-	log     *slog.Logger
+	store    *shareddelivery.Store
+	maxBody  int64
+	log      *slog.Logger
+	location *time.Location
+}
+
+type sharedEntityResponse struct {
+	shareddelivery.Entity
+
+	NextRuns []time.Time `json:"next_runs,omitzero"`
 }
 
 func NewSharedEntitiesHandler(
 	store *shareddelivery.Store,
 	maxBody int64,
 	log *slog.Logger,
+	location *time.Location,
 ) *SharedEntitiesHandler {
-	return &SharedEntitiesHandler{store: store, maxBody: maxBody, log: log}
+	return &SharedEntitiesHandler{
+		store:    store,
+		maxBody:  maxBody,
+		log:      log,
+		location: location,
+	}
+}
+
+func (h *SharedEntitiesHandler) responseEntity(
+	entity shareddelivery.Entity,
+	now time.Time,
+) sharedEntityResponse {
+	response := sharedEntityResponse{Entity: entity}
+	if entity.Cron == nil {
+		return response
+	}
+
+	const runCount = 5
+
+	response.NextRuns = make([]time.Time, 0, runCount)
+
+	schedule, err := models.ParseCron(*entity.Cron)
+	if err != nil {
+		return response
+	}
+
+	next := now.In(h.location)
+	for range runCount {
+		next = schedule.Next(next)
+		if next.IsZero() {
+			break
+		}
+
+		response.NextRuns = append(response.NextRuns, next.UTC())
+	}
+
+	return response
 }
 
 func (h *SharedEntitiesHandler) List(
@@ -59,12 +106,19 @@ func (h *SharedEntitiesHandler) List(
 			return
 		}
 
+		now := time.Now()
+		responses := make([]sharedEntityResponse, 0, len(items))
+
+		for _, entity := range items {
+			responses = append(responses, h.responseEntity(entity, now))
+		}
+
 		respondJSON(
 			w,
 			r,
 			h.log,
 			http.StatusOK,
-			httplib.NewList(items, int(total)),
+			httplib.NewList(responses, int(total)),
 			"write shared entity list",
 		)
 	}
@@ -86,10 +140,10 @@ func (h *SharedEntitiesHandler) Get(kind shareddelivery.Kind) http.HandlerFunc {
 
 		setSharedETag(w, kind, entity)
 		respondJSON(w, r, h.log, http.StatusOK, struct {
-			shareddelivery.Entity
+			sharedEntityResponse
 
 			Usage shareddelivery.Usage `json:"usages"`
-		}{entity, usage}, "write shared entity detail")
+		}{h.responseEntity(entity, time.Now()), usage}, "write shared entity detail")
 	}
 }
 
@@ -118,7 +172,7 @@ func (h *SharedEntitiesHandler) Create(
 			r,
 			h.log,
 			http.StatusCreated,
-			entity,
+			h.responseEntity(entity, time.Now()),
 			"write created shared entity",
 		)
 	}
@@ -155,10 +209,10 @@ func (h *SharedEntitiesHandler) Update(
 
 		setSharedETag(w, kind, entity)
 		respondJSON(w, r, h.log, http.StatusOK, struct {
-			shareddelivery.Entity
+			sharedEntityResponse
 
 			Reports []shareddelivery.Report `json:"affected_reports"`
-		}{entity, reports}, "write updated shared entity")
+		}{h.responseEntity(entity, time.Now()), reports}, "write updated shared entity")
 	}
 }
 
@@ -171,10 +225,18 @@ func (h *SharedEntitiesHandler) Delete(
 			return
 		}
 
-		if err := h.store.Delete(r.Context(), kind, id, revision); err != nil {
+		status, err := h.store.Delete(r.Context(), kind, id, revision)
+		if err != nil {
 			h.writeError(w, r, kind, id, err)
 
 			return
+		}
+
+		if status != nil {
+			w.Header().
+				Set("X-Scheduler-Desired-Revision", strconv.FormatInt(status.DesiredRevision, 10))
+			w.Header().
+				Set("X-Scheduler-Applied-Revision", strconv.FormatInt(status.AppliedRevision, 10))
 		}
 
 		w.WriteHeader(http.StatusNoContent)

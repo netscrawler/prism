@@ -158,7 +158,7 @@ func TestRouterAccountAccess(t *testing.T) {
 
 			return []models.Run{run}, nil
 		},
-	), nil, slog.New(slog.DiscardHandler))
+	), nil, slog.New(slog.DiscardHandler), time.UTC)
 	admin := handlers.NewAdminHandler(bot, nil, report)
 	user := handlers.NewUserHandler(bot, report)
 	NewRouter(bh, admin, &user, middlewares.NewMw(lookup), nil, nil)
