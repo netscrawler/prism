@@ -66,3 +66,8 @@ where kind = 'prometheus' and properties->>'grafana' = sqlc.arg(grafana_name)::t
 select id from connections
 where kind = 'prometheus' and properties->>'grafana' = sqlc.arg(grafana_name)::text
 order by id;
+
+-- name: ListConnectionNames :many
+select name, kind
+from connections
+order by name, kind;

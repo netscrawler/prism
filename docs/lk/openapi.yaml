@@ -1575,6 +1575,74 @@ paths:
           $ref: "#/components/responses/Internal"
         "503":
           $ref: "#/components/responses/LDAPUnavailable"
+  /api/v1/lk/schema/report:
+    get:
+      summary: Получить схему отчёта
+      description: Доступно editor и admin.
+      security:
+        - cookieAuth: []
+        - bearerAuth: []
+      responses:
+        "200":
+          description: JSON Schema 2020-12 описания отчёта DSL v2
+          content:
+            application/schema+json:
+              schema:
+                type: object
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "500":
+          $ref: "#/components/responses/Internal"
+        "503":
+          $ref: "#/components/responses/LDAPUnavailable"
+  /api/v1/lk/dictionaries:
+    get:
+      summary: Получить справочники редактора
+      description: Доступно editor и admin.
+      security:
+        - cookieAuth: []
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Имена общих сущностей и безопасные сведения о подключениях
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EditorDictionaries"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "500":
+          $ref: "#/components/responses/Internal"
+        "503":
+          $ref: "#/components/responses/LDAPUnavailable"
+  /api/v1/lk/components:
+    get:
+      summary: Получить каталог компонентов
+      description: Доступно editor и admin.
+      security:
+        - cookieAuth: []
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Компоненты графа отчёта и правила их настройки
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/EditorComponent"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "500":
+          $ref: "#/components/responses/Internal"
+        "503":
+          $ref: "#/components/responses/LDAPUnavailable"
 components:
   securitySchemes:
     cookieAuth:
@@ -1663,6 +1731,62 @@ components:
           schema:
             $ref: "#/components/schemas/LDAPMappingInput"
   schemas:
+    EditorDictionaries:
+      type: object
+      additionalProperties: false
+      required: [connections, export_formats, recipient_types, period_presets, recipients, chats, crons, scripts, secrets]
+      properties:
+        connections:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [name, kind]
+            properties:
+              name: {type: string}
+              kind: {type: string}
+        export_formats: {type: array, items: {type: string}}
+        recipient_types: {type: array, items: {type: string}}
+        period_presets: {type: array, items: {type: string}}
+        recipients: {type: array, items: {type: string}}
+        chats:
+          type: array
+          description: Уникальные непустые названия чатов
+          items: {type: string}
+        crons: {type: array, items: {type: string}}
+        scripts: {type: array, items: {type: string}}
+        secrets: {type: array, items: {type: string}}
+    EditorComponent:
+      type: object
+      additionalProperties: false
+      required: [name, kind, title, description, properties_schema, inputs, connection]
+      properties:
+        name: {type: string}
+        kind: {type: string}
+        title: {type: string}
+        description: {type: string}
+        properties_schema:
+          type: object
+          description: JSON Schema свойств компонента
+        inputs:
+          type: object
+          required: [min, max, ordered]
+          properties:
+            min: {type: integer, minimum: 0}
+            max:
+              type: integer
+              minimum: -1
+              description: Минус один обозначает отсутствие верхней границы
+            ordered: {type: boolean}
+        connection:
+          type: object
+          required: [required, optional, kinds]
+          properties:
+            required: {type: boolean}
+            optional: {type: boolean}
+            kinds: {type: array, items: {type: string}}
+            default: {type: string}
+            inline_property: {type: string}
     ReportListViewer:
       type: object
       additionalProperties: false
@@ -2043,10 +2167,16 @@ components:
           description: 12–128 символов, максимум 512 байт UTF-8
     FieldError:
       type: object
-      required: [field, code]
+      required: [code]
+      oneOf:
+        - required: [field]
+        - required: [path, message]
       properties:
         field:
           type: string
+        path:
+          type: string
+          description: JSON Pointer до поля, пустая строка обозначает корень документа
         code:
           type: string
         message:
@@ -2068,6 +2198,9 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/FieldError"
+        truncated:
+          type: boolean
+          description: При превышении лимита ошибок проверки
         revision:
           type: integer
           description: Текущая ревизия ресурса (только у version_conflict)

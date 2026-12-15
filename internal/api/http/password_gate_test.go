@@ -26,6 +26,10 @@ const (
 // lookupGate — сессия админа, созданного ctl user create: флаг обязательной
 // смены пароля включается после сброса и на первом входе.
 func lookupGate(p pgxmock.PgxPoolIface, must bool) {
+	lookupSessionRole(p, auth.RoleAdmin, must)
+}
+
+func lookupSessionRole(p pgxmock.PgxPoolIface, role string, must bool) {
 	now := time.Now()
 
 	p.ExpectQuery("from sessions s join accounts a").
@@ -43,7 +47,7 @@ func lookupGate(p pgxmock.PgxPoolIface, must bool) {
 				pgtype.UUID{Bytes: uuid.MustParse(
 					"00000000-0000-0000-0000-00000000acc1",
 				), Valid: true},
-				"csrf", now, now, "ivanov", "Ivan", "i@x.io", "local", "admin",
+				"csrf", now, now, "ivanov", "Ivan", "i@x.io", "local", role,
 				[]string{}, false, must, false, pgtype.Timestamptz{}, true,
 			),
 		)

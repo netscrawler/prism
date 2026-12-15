@@ -35,7 +35,7 @@ func JSONSchema() []byte {
 }
 
 func reportSchema() Schema {
-	formats := nonEmptyArray(stringEnum(outputFormats()...))
+	formats := nonEmptyArray(stringEnum(OutputFormats()...))
 
 	formats["uniqueItems"] = true
 
@@ -85,7 +85,8 @@ func reportSchema() Schema {
 	return schema
 }
 
-func outputFormats() []string {
+// OutputFormats возвращает поддерживаемые движком форматы отчёта.
+func OutputFormats() []string {
 	formats := make(map[string]bool)
 
 	for _, def := range blockDefs {

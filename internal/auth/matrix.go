@@ -25,6 +25,8 @@ const (
 	PermConnectionsManage Perm = "connections.manage"
 	// PermReportsRead разрешает читать доступные отчёты.
 	PermReportsRead Perm = "reports.read"
+	// PermEditorContractsRead разрешает читать контракты редактора отчётов.
+	PermEditorContractsRead Perm = "editor_contracts.read"
 
 	// PermManageDelivery — полномочие рассылок: получатели, чаты, кроны
 	// Строка хранится в accounts.permissions.
@@ -54,12 +56,13 @@ func IsEditorOrAdmin(p Principal) bool {
 // текущему состоянию учётки на каждом запросе: понижение роли действует
 // уже на следующий запрос.
 var permRoles = map[Perm][]string{ //nolint:exhaustive // полномочия матрицей не назначаются — они в capabilityPerms
-	PermSelfManage:        {RoleAdmin, RoleEditor, RoleViewer},
-	PermUsersManage:       {RoleAdmin},
-	PermGroupsRead:        {RoleAdmin, RoleEditor},
-	PermConnectionsRead:   {RoleAdmin, RoleEditor},
-	PermConnectionsManage: {RoleAdmin},
-	PermReportsRead:       {RoleAdmin, RoleEditor, RoleViewer},
+	PermSelfManage:          {RoleAdmin, RoleEditor, RoleViewer},
+	PermUsersManage:         {RoleAdmin},
+	PermGroupsRead:          {RoleAdmin, RoleEditor},
+	PermConnectionsRead:     {RoleAdmin, RoleEditor},
+	PermConnectionsManage:   {RoleAdmin},
+	PermReportsRead:         {RoleAdmin, RoleEditor, RoleViewer},
+	PermEditorContractsRead: {RoleAdmin, RoleEditor},
 }
 
 // capabilityPerms — полномочия: фиксированный набор из двух

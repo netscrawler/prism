@@ -2,11 +2,69 @@ package httplib
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"reflect"
 	"testing"
 )
+
+func TestValidationError(t *testing.T) {
+	fields := make([]FieldError, 0, 150)
+	for i := 74; i >= 0; i-- {
+		path := ""
+		if i > 0 {
+			path = fmt.Sprintf("/%02d", i)
+		}
+
+		fields = append(fields,
+			FieldError{Path: new(path), Code: "b", Message: "Ошибка"},
+			FieldError{Path: new(path), Code: "a", Message: "Ошибка"},
+		)
+	}
+
+	req := httptest.NewRequest(http.MethodGet, "/", http.NoBody)
+
+	req = req.WithContext(WithRequestID(req.Context(), "rid-validation"))
+
+	rec := httptest.NewRecorder()
+	ValidationError(fields).WriteCtx(rec, req)
+
+	var body HTTPError
+
+	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+		t.Fatal(err)
+	}
+
+	if rec.Code != 422 || body.Kind != "validation_failed" ||
+		body.RequestID != "rid-validation" || !body.Truncated || len(body.Fields) != 100 {
+		t.Fatalf("unexpected validation response: %s", rec.Body.String())
+	}
+
+	if body.Fields[0].Path == nil || *body.Fields[0].Path != "" ||
+		body.Fields[0].Code != "a" ||
+		body.Fields[1].Code != "b" ||
+		*body.Fields[99].Path != "/49" ||
+		body.Fields[99].Code != "b" {
+		t.Fatalf("unexpected field order: %s", rec.Body.String())
+	}
+
+	if *fields[0].Path != "/74" || ValidationError(fields[:100]).Truncated {
+		t.Fatal("input modified or 100 fields marked as truncated")
+	}
+}
+
+func TestValidationErrorUsesJSONPointer(t *testing.T) {
+	err := ValidationError([]FieldError{{Field: "a/b~c", Code: "invalid"}})
+
+	want := FieldError{
+		Path: new("/a~1b~0c"), Code: "invalid",
+		Message: "Значение не прошло проверку.",
+	}
+	if !reflect.DeepEqual(err.Fields, []FieldError{want}) {
+		t.Fatalf("unexpected validation fields: %+v", err.Fields)
+	}
+}
 
 // TestHTTPError_Error_ReturnsMessage проверяет текст метода Error.
 func TestHTTPError_Error_ReturnsMessage(t *testing.T) {

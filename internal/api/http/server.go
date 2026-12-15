@@ -43,6 +43,8 @@ type LKDeps struct {
 	Connections *handlers.ConnectionsHandler
 	// Reports обслуживает чтение отчётов в личном кабинете.
 	Reports *handlers.ReportsHandler
+	// EditorContracts обслуживает контракты редактора отчётов.
+	EditorContracts *handlers.EditorContractsHandler
 	// Sessions сервис серверных сессий.
 	Sessions *auth.Sessions
 	// Limiter ограничитель частоты запросов.
@@ -253,6 +255,21 @@ func New(
 			registerConnectionRoutes(r, lkDeps.Connections)
 			r.Get("/reports", auth.PermReportsRead, lkDeps.Reports.List)
 			r.Get("/reports/{id}", auth.PermReportsRead, lkDeps.Reports.Get)
+			r.Get(
+				"/schema/report",
+				auth.PermEditorContractsRead,
+				lkDeps.EditorContracts.ReportSchema,
+			)
+			r.Get(
+				"/dictionaries",
+				auth.PermEditorContractsRead,
+				lkDeps.EditorContracts.Dictionaries,
+			)
+			r.Get(
+				"/components",
+				auth.PermEditorContractsRead,
+				lkDeps.EditorContracts.Components,
+			)
 		})
 	}
 

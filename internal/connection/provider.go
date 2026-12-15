@@ -1,6 +1,7 @@
 package connection
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -125,6 +126,40 @@ func (s *Source) Status(ctx context.Context) (Status, error) {
 	}
 
 	return Status{Source: DBMode, Count: stats.Total}, nil
+}
+
+// Name содержит только поля подключения, доступные редактору в справочнике.
+type Name struct {
+	Name string `json:"name"`
+	Kind Kind   `json:"kind"`
+}
+
+// ListNames возвращает имена и виды подключений активного источника.
+func (s *Source) ListNames(ctx context.Context) ([]Name, error) {
+	if s.db != nil {
+		rows, err := s.db.store.q.ListConnectionNames(ctx)
+		if err != nil {
+			return nil, fmt.Errorf("list connection names: %w", err)
+		}
+
+		names := make([]Name, 0, len(rows))
+		for _, row := range rows {
+			names = append(names, Name{Name: row.Name, Kind: Kind(row.Kind)})
+		}
+
+		return names, nil
+	}
+
+	names := make([]Name, 0, len(s.config))
+	for key := range s.config {
+		names = append(names, Name{Name: key.name, Kind: key.kind})
+	}
+
+	slices.SortFunc(names, func(a, b Name) int {
+		return cmp.Or(cmp.Compare(a.Name, b.Name), cmp.Compare(a.Kind, b.Kind))
+	})
+
+	return names, nil
 }
 
 // HasKind сообщает, есть ли подключение этого вида в активном источнике.

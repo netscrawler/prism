@@ -1,10 +1,13 @@
 package httplib
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"log/slog"
 	"net/http"
+	"slices"
+	"strings"
 
 	"github.com/google/uuid"
 )
@@ -21,6 +24,8 @@ type HTTPError struct {
 	RequestID string `json:"request_id"`
 	// Fields — ошибки отдельных полей запроса.
 	Fields []FieldError `json:"fields,omitempty"`
+	// Truncated сообщает, что часть ошибок полей не вошла в ответ.
+	Truncated bool `json:"truncated,omitempty"`
 	// Revision — текущая версия ресурса при конфликте.
 	Revision int64 `json:"revision,omitempty"`
 	// ETag — метка текущей версии ресурса.
@@ -38,7 +43,9 @@ type Dependency struct {
 // FieldError содержит ошибку проверки одного поля запроса.
 type FieldError struct {
 	// Field — имя поля с ошибкой.
-	Field string `json:"field"`
+	Field string `json:"field,omitempty"`
+	// Path — JSON Pointer. Пустая строка указывает на корень документа.
+	Path *string `json:"path,omitempty"`
 	// Code — машинный код ошибки поля.
 	Code string `json:"code"`
 	// Message — текст ошибки поля для клиента.
@@ -61,6 +68,47 @@ func ValidationFailed(message string, fields ...FieldError) *HTTPError {
 	e.Fields = fields
 
 	return e
+}
+
+// ValidationError возвращает до 100 ошибок в порядке пути и кода.
+func ValidationError(fields []FieldError) *HTTPError {
+	const limit = 100
+
+	sorted := slices.Clone(fields)
+	for i := range sorted {
+		field := &sorted[i]
+		if field.Path == nil {
+			field.Path = new(fieldPointer(field.Field))
+		}
+
+		field.Field = ""
+		field.Message = cmp.Or(field.Message, "Значение не прошло проверку.")
+	}
+
+	slices.SortStableFunc(sorted, func(a, b FieldError) int {
+		if order := cmp.Compare(*a.Path, *b.Path); order != 0 {
+			return order
+		}
+
+		return cmp.Compare(a.Code, b.Code)
+	})
+
+	e := ValidationFailed(
+		"Описание не прошло проверку.",
+		sorted[:min(len(sorted), limit)]...,
+	)
+
+	e.Truncated = len(sorted) > limit
+
+	return e
+}
+
+func fieldPointer(name string) string {
+	if name == "" {
+		return ""
+	}
+
+	return "/" + strings.NewReplacer("~", "~0", "/", "~1").Replace(name)
 }
 
 // Error возвращает текст HTTP-ошибки.

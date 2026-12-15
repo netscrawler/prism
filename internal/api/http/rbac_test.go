@@ -17,6 +17,18 @@ import (
 // Матрица «маршрут × роль» захардкожена по ТЗ 4.1, а не читается из кода
 // internal/auth: self.manage — все роли, users.manage — только admin.
 var routeRoles = map[string]map[string]bool{
+	"GET /api/v1/lk/schema/report": {
+		auth.RoleAdmin:  true,
+		auth.RoleEditor: true,
+	},
+	"GET /api/v1/lk/dictionaries": {
+		auth.RoleAdmin:  true,
+		auth.RoleEditor: true,
+	},
+	"GET /api/v1/lk/components": {
+		auth.RoleAdmin:  true,
+		auth.RoleEditor: true,
+	},
 	"GET /api/v1/lk/reports": {
 		auth.RoleAdmin: true, auth.RoleEditor: true, auth.RoleViewer: true,
 	},

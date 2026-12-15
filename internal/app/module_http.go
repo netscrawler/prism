@@ -13,6 +13,7 @@ import (
 	"support_bot/internal/auth/ldap"
 	"support_bot/internal/config"
 	"support_bot/internal/connection"
+	"support_bot/internal/db/sqlcgen"
 	"support_bot/internal/metrics"
 	"support_bot/internal/postgres"
 	reportsvc "support_bot/internal/service"
@@ -50,6 +51,8 @@ type authDeps struct {
 	Connections *apihandlers.ConnectionsHandler
 	// Reports обслуживает чтение отчётов в личном кабинете.
 	Reports *apihandlers.ReportsHandler
+	// EditorContracts обслуживает контракты редактора отчётов.
+	EditorContracts *apihandlers.EditorContractsHandler
 	// Sessions управляет сеансами входа.
 	Sessions *auth.Sessions
 	// Limiter ограничивает частоту попыток входа.
@@ -139,6 +142,11 @@ func newAuthDeps(
 			reportsvc.NewReportReader(db.GetConn()),
 			log,
 		),
+		EditorContracts: apihandlers.NewEditorContractsHandler(
+			sources,
+			sqlcgen.New(db.GetConn()),
+			log,
+		),
 		Sessions: sessions,
 		Limiter:  rl,
 		Trusted:  trusted,
@@ -185,6 +193,7 @@ func newHTTPServer(
 	groupsHandler *apihandlers.GroupsHandler,
 	connectionsHandler *apihandlers.ConnectionsHandler,
 	reportsHandler *apihandlers.ReportsHandler,
+	editorContractsHandler *apihandlers.EditorContractsHandler,
 	sessions *auth.Sessions,
 	rl *auth.RateLimiter,
 	trusted []netip.Prefix,
@@ -194,14 +203,15 @@ func newHTTPServer(
 	httpSrv := apihttp.New(
 		&cfg.HTTP, &cfg.LK, reportHandler,
 		apihttp.LKDeps{
-			Auth:        authHandler,
-			Users:       usersHandler,
-			Groups:      groupsHandler,
-			Connections: connectionsHandler,
-			Reports:     reportsHandler,
-			Sessions:    sessions,
-			Limiter:     rl,
-			Trusted:     trusted,
+			Auth:            authHandler,
+			Users:           usersHandler,
+			Groups:          groupsHandler,
+			Connections:     connectionsHandler,
+			Reports:         reportsHandler,
+			EditorContracts: editorContractsHandler,
+			Sessions:        sessions,
+			Limiter:         rl,
+			Trusted:         trusted,
 		},
 		log,
 	)

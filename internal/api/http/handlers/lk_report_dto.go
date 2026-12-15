@@ -154,12 +154,7 @@ func reportViewerFrom(row sqlcgen.GetLKReportRow) (reportViewer, error) {
 	}
 	if report.UsesPeriod {
 		result.DefaultPeriod = &report.DefaultPeriod
-		result.PeriodPresets = []models.PeriodName{
-			models.PeriodToday,
-			models.PeriodYesterday,
-			models.PeriodWeek,
-			models.PeriodMonth,
-		}
+		result.PeriodPresets = models.PeriodPresets()
 	}
 
 	for _, decl := range report.Parameters {

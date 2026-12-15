@@ -20,6 +20,11 @@ const (
 	PeriodMonth PeriodName = "month"
 )
 
+// PeriodPresets возвращает готовые интервалы в порядке отображения.
+func PeriodPresets() []PeriodName {
+	return []PeriodName{PeriodToday, PeriodYesterday, PeriodWeek, PeriodMonth}
+}
+
 // periodCodes сопоставляет периодам короткие коды для Telegram callback data.
 var periodCodes = map[PeriodName]string{
 	PeriodToday:     "t",

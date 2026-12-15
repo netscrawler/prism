@@ -26,19 +26,19 @@ const (
 
 // InputRule задаёт допустимое число входов. Max равный -1 означает отсутствие верхней границы.
 type InputRule struct {
-	Min     int
-	Max     int
-	Ordered bool
+	Min     int  `json:"min"`
+	Max     int  `json:"max"`
+	Ordered bool `json:"ordered"`
 }
 
 // ConnectionRule описывает допустимые виды и значение подключения по умолчанию.
 type ConnectionRule struct {
-	Required bool
-	Optional bool
-	Kinds    []connection.Kind
-	Default  string
+	Required bool              `json:"required"`
+	Optional bool              `json:"optional"`
+	Kinds    []connection.Kind `json:"kinds"`
+	Default  string            `json:"default,omitempty"`
 	// InlineProperty задаёт свойство, которое можно указать вместо имени подключения.
-	InlineProperty string
+	InlineProperty string `json:"inline_property,omitempty"`
 }
 
 // Resolve возвращает явное имя подключения либо имя по умолчанию.

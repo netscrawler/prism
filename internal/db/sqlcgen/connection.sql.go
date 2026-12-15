@@ -158,6 +158,37 @@ func (q *Queries) InsertConnection(ctx context.Context, arg InsertConnectionPara
 	return err
 }
 
+const listConnectionNames = `-- name: ListConnectionNames :many
+select name, kind
+from connections
+order by name, kind
+`
+
+type ListConnectionNamesRow struct {
+	Name string
+	Kind string
+}
+
+func (q *Queries) ListConnectionNames(ctx context.Context) ([]ListConnectionNamesRow, error) {
+	rows, err := q.db.Query(ctx, listConnectionNames)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListConnectionNamesRow
+	for rows.Next() {
+		var i ListConnectionNamesRow
+		if err := rows.Scan(&i.Name, &i.Kind); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listConnections = `-- name: ListConnections :many
 select id, name, kind, properties, secrets, revision, updated_at, updated_by_id, updated_by_login
 from connections

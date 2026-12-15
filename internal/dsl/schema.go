@@ -7,6 +7,7 @@ import (
 	"sync"
 
 	"support_bot/internal/component"
+	"support_bot/internal/models"
 	"support_bot/internal/params"
 
 	"github.com/santhosh-tekuri/jsonschema/v6"
@@ -96,7 +97,7 @@ func buildReportSchema() schema {
 		"uses_period": schema{typeKey: booleanType, defaultKey: true},
 		"default_period": schema{
 			typeKey:    stringType,
-			enumKey:    []string{defaultPeriod, "yesterday", "week", "month"},
+			enumKey:    models.PeriodPresets(),
 			defaultKey: defaultPeriod,
 		},
 		"parameters": schema{typeKey: arrayType, itemsKey: parameterSchema()},
