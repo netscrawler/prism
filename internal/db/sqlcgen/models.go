@@ -47,6 +47,25 @@ type AccountGroup struct {
 	GroupID   pgtype.UUID
 }
 
+type AlertRule struct {
+	ID              pgtype.UUID
+	Name            string
+	Enabled         bool
+	ScopeKind       string
+	ScopeIds        []pgtype.UUID
+	Events          []string
+	RecipientID     int32
+	CooldownMinutes int32
+	Revision        int64
+}
+
+type AlertState struct {
+	RuleID     pgtype.UUID
+	ReportID   pgtype.UUID
+	Event      string
+	LastSentAt pgtype.Timestamptz
+}
+
 type ApiToken struct {
 	ID         pgtype.UUID
 	AccountID  pgtype.UUID
@@ -198,6 +217,11 @@ type ReportAccessGroup struct {
 type ReportCron struct {
 	ReportID pgtype.UUID
 	CronID   int32
+}
+
+type ReportLastOutcome struct {
+	ReportID pgtype.UUID
+	Outcome  string
 }
 
 type ReportRecipient struct {

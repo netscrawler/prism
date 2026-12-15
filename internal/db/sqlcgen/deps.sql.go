@@ -11,6 +11,33 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const listAlertRulesUsingRecipient = `-- name: ListAlertRulesUsingRecipient :many
+select id
+from alert_rules
+where recipient_id = $1
+order by id
+`
+
+func (q *Queries) ListAlertRulesUsingRecipient(ctx context.Context, recipientID int32) ([]pgtype.UUID, error) {
+	rows, err := q.db.Query(ctx, listAlertRulesUsingRecipient, recipientID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []pgtype.UUID
+	for rows.Next() {
+		var id pgtype.UUID
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listRecipientsUsingChat = `-- name: ListRecipientsUsingChat :many
 select id, public_id, name, type
 from recipients

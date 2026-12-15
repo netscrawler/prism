@@ -1,6 +1,7 @@
 package http
 
 import (
+	"context"
 	"encoding/json"
 	"log/slog"
 	"net/http"
@@ -18,6 +19,7 @@ import (
 	"support_bot/internal/testpostgres"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/stretchr/testify/require"
 )
@@ -78,7 +80,25 @@ func (f sharedEntityFixture) call(
 ) *httptest.ResponseRecorder {
 	t.Helper()
 
-	ctx := auth.WithPrincipal(t.Context(), f.actor)
+	rec := f.request(t.Context(), method, path, body, etag)
+	require.Equal(
+		t,
+		status,
+		rec.Code,
+		"%s %s: %s",
+		method,
+		path,
+		rec.Body.String(),
+	)
+
+	return rec
+}
+
+func (f sharedEntityFixture) request(
+	ctx context.Context,
+	method, path, body, etag string,
+) *httptest.ResponseRecorder {
+	ctx = auth.WithPrincipal(ctx, f.actor)
 
 	ctx = audit.WithActor(
 		ctx,
@@ -103,17 +123,90 @@ func (f sharedEntityFixture) call(
 
 	rec := httptest.NewRecorder()
 	f.mux.ServeHTTP(rec, req)
-	require.Equal(
-		t,
-		status,
-		rec.Code,
-		"%s %s: %s",
-		method,
-		path,
-		rec.Body.String(),
-	)
 
 	return rec
+}
+
+func TestPostgresSharedEntitiesProtectRecipientOfConcurrentAlertRule(
+	t *testing.T,
+) {
+	t.Parallel()
+
+	f := newSharedEntityFixture(t)
+	recipient := f.call(
+		t,
+		http.MethodPost,
+		"/recipients",
+		`{"name":"inbox","type":"email","email":{"dest":["ops@example.test"],"subject":"Alert"}}`,
+		"",
+		http.StatusCreated,
+	)
+	path, etag := recipient.Header().
+		Get("Location"),
+		recipient.Header().
+			Get("ETag")
+	recipientID := strings.TrimPrefix(path, "/recipients/")
+	ruleID := uuid.New()
+
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+
+	write, err := f.pool.Begin(ctx)
+	require.NoError(t, err)
+
+	defer func() { _ = write.Rollback(ctx) }()
+
+	_, err = write.Exec(ctx, `
+		insert into alert_rules (id, name, enabled, scope_kind, events, recipient_id)
+		select $1, 'disabled rule', false, 'all', array['failed'], id
+		from recipients where public_id = $2
+	`, ruleID, recipientID)
+	require.NoError(t, err)
+
+	done := make(chan *httptest.ResponseRecorder, 1)
+
+	go func() { done <- f.request(ctx, http.MethodDelete, path, "", etag) }()
+
+	require.Eventually(t, func() bool {
+		var blocked bool
+
+		queryErr := f.pool.QueryRow(ctx, `select exists (
+			select 1 from pg_stat_activity
+			where application_name = current_setting('application_name')
+				and wait_event_type = 'Lock' and query like '-- name: LockLKRecipient%'
+		)`).Scan(&blocked)
+
+		return queryErr == nil && blocked
+	}, 2*time.Second, 10*time.Millisecond)
+	require.NoError(t, write.Commit(ctx))
+
+	blocked := <-done
+	require.Equal(t, http.StatusConflict, blocked.Code, blocked.Body.String())
+
+	var conflict httplib.HTTPError
+
+	require.NoError(t, json.Unmarshal(blocked.Body.Bytes(), &conflict))
+	require.Equal(t, "resource_in_use", conflict.Kind)
+	require.Equal(
+		t,
+		[]httplib.Dependency{{Type: "alert_rule", ID: ruleID}},
+		conflict.Dependencies,
+	)
+
+	_, err = f.pool.Exec(
+		ctx,
+		"delete from recipients where public_id = $1",
+		recipientID,
+	)
+
+	var fk *pgconn.PgError
+
+	require.ErrorAs(t, err, &fk)
+	require.Equal(t, "23503", fk.Code)
+
+	_, err = f.pool.Exec(ctx, "delete from alert_rules where id = $1", ruleID)
+	require.NoError(t, err)
+	f.call(t, http.MethodDelete, path, "", etag, http.StatusNoContent)
 }
 
 func TestPostgresSharedEntitiesProtectChatsAndArchivedReports(t *testing.T) {

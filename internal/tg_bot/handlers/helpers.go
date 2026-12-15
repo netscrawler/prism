@@ -396,10 +396,11 @@ func periodPhrase(p models.PeriodName) string {
 
 // runStatusIcon сопоставляет статус запуска с символом для сообщения.
 var runStatusIcon = map[models.RunStatus]string{
-	models.RunStatusSuccess: "✅",
-	models.RunStatusSkipped: "⏭",
-	models.RunStatusFailed:  "❌",
-	models.RunStatusPartial: "⚠️",
+	models.RunStatusSuccess:     "✅",
+	models.RunStatusSkipped:     "⏭",
+	models.RunStatusFailed:      "❌",
+	models.RunStatusPartial:     "⚠️",
+	models.RunStatusInterrupted: "🛑",
 }
 
 // formatRuns форматирует историю запусков отчёта для Telegram.

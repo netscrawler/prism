@@ -1,6 +1,7 @@
 package runlog
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"log/slog"
@@ -115,7 +116,7 @@ func (a *fakeAlerter) Alert(_ context.Context, text string) error {
 func setup() (*Recorder, *fakeStore, *fakeAlerter) {
 	st, al := &fakeStore{deleteCall: make(chan time.Time, 4)}, &fakeAlerter{}
 
-	return New(st, al, Config{}, slog.New(slog.DiscardHandler)), st, al
+	return New(st, al, nil, Config{}, slog.New(slog.DiscardHandler)), st, al
 }
 
 // run создаёт тестовую запись запуска с заданным статусом.
@@ -201,17 +202,152 @@ func TestLKDoesNotMuteCronFailure(t *testing.T) {
 	assert.Contains(t, al.texts[0], "y")
 }
 
-// TestInsertErrorStillAlerts проверяет уведомление о сбое даже при ошибке записи истории запуска.
-func TestInsertErrorStillAlerts(t *testing.T) {
+// TestInsertErrorSkipsAlerts проверяет, что без записи итога уведомлений нет.
+func TestInsertErrorSkipsAlerts(t *testing.T) {
 	r, st, al := setup()
 
 	st.insertErr = errors.New("db down")
+	r.processRules = func(context.Context, models.Run) (bool, error) {
+		t.Fatal("правила вызваны до записи итога запуска")
+
+		return false, nil
+	}
 
 	assert.NotPanics(
 		t,
 		func() { r.Record(t.Context(), run(models.RunKindCron, models.RunStatusFailed, "a")) },
 	)
-	assert.Len(t, al.texts, 1)
+	assert.Empty(t, al.texts)
+}
+
+func TestRuleMatchSuppressesFallbackAfterRecording(t *testing.T) {
+	r, st, al := setup()
+
+	var applied []models.RunStatus
+
+	r.processRules = func(_ context.Context, completed models.Run) (bool, error) {
+		require.Equal(t, completed, st.runs[len(st.runs)-1])
+
+		applied = append(applied, completed.Status)
+
+		return completed.Status != models.RunStatusInterrupted, nil
+	}
+
+	ctx := t.Context()
+	r.Record(ctx, run(models.RunKindTest, models.RunStatusFailed, "test"))
+	r.Record(ctx, run("preview", models.RunStatusFailed, "preview"))
+	r.Record(ctx, run(models.RunKindCron, models.RunStatusPartial, "partial"))
+	r.Record(ctx, run(models.RunKindCron, models.RunStatusSuccess, ""))
+	require.Empty(t, al.texts)
+
+	r.Record(
+		ctx,
+		run(models.RunKindManual, models.RunStatusInterrupted, "interrupted"),
+	)
+	require.Len(t, al.texts, 1)
+	require.Contains(t, al.texts[0], "interrupted")
+	require.Equal(t, []models.RunStatus{
+		models.RunStatusPartial,
+		models.RunStatusSuccess,
+		models.RunStatusInterrupted,
+	}, applied)
+}
+
+func TestRuleCheckErrorSuppressesFallback(t *testing.T) {
+	r, st, al := setup()
+
+	var log bytes.Buffer
+
+	r.log = slog.New(slog.NewTextHandler(&log, nil))
+	r.processRules = func(context.Context, models.Run) (bool, error) {
+		return false, errors.New("private report details")
+	}
+
+	r.Record(
+		t.Context(),
+		run(models.RunKindCron, models.RunStatusFailed, "boom"),
+	)
+	require.Len(t, st.runs, 1)
+	require.Empty(t, al.texts)
+	require.Contains(t, log.String(), "reason=other")
+	require.NotContains(t, log.String(), "private report details")
+}
+
+func TestOrdinarySkippedKeepsFallbackWithoutMatchingRule(t *testing.T) {
+	r, _, al := setup()
+
+	r.processRules = func(context.Context, models.Run) (bool, error) { return false, nil }
+
+	r.Record(
+		t.Context(),
+		run(models.RunKindCron, models.RunStatusFailed, "boom"),
+	)
+	r.Record(t.Context(), run(models.RunKindCron, models.RunStatusSkipped, ""))
+	require.Len(t, al.texts, 2)
+	require.Contains(t, al.texts[1], "снова работает")
+}
+
+func TestProductionRecordsSerializeUntilRulesAreChecked(t *testing.T) {
+	r, st, _ := setup()
+	failureChecking := make(chan struct{})
+	releaseFailure := make(chan struct{})
+	successChecking := make(chan struct{}, 1)
+
+	r.processRules = func(_ context.Context, completed models.Run) (bool, error) {
+		if completed.Status == models.RunStatusFailed {
+			close(failureChecking)
+			<-releaseFailure
+		} else {
+			successChecking <- struct{}{}
+		}
+
+		return true, nil
+	}
+
+	ctx := t.Context()
+	failedDone := make(chan struct{})
+
+	go func() {
+		defer close(failedDone)
+
+		r.Record(ctx, run(models.RunKindCron, models.RunStatusFailed, "boom"))
+	}()
+
+	<-failureChecking
+
+	successStarted, successDone := make(chan struct{}), make(chan struct{})
+
+	go func() {
+		close(successStarted)
+		defer close(successDone)
+
+		r.Record(ctx, run(models.RunKindManual, models.RunStatusSuccess, ""))
+	}()
+
+	<-successStarted
+
+	select {
+	case <-successChecking:
+		t.Error("success reached rule checking before failed completed it")
+	case <-time.After(40 * time.Millisecond):
+	}
+
+	st.mu.Lock()
+
+	hadOnlyFailed := st.lastCalls == 1 && len(st.runs) == 1 &&
+		st.runs[0].Status == models.RunStatusFailed
+	st.mu.Unlock()
+	close(releaseFailure)
+	<-failedDone
+	<-successDone
+	require.True(
+		t,
+		hadOnlyFailed,
+		"success was recorded before failed completed rule checking",
+	)
+	require.Equal(t, []models.RunStatus{
+		models.RunStatusFailed, models.RunStatusSuccess,
+	}, []models.RunStatus{st.runs[0].Status, st.runs[1].Status})
 }
 
 // TestErrorEscapedAndTruncated проверяет экранирование HTML и ограничение длины ошибки в уведомлении.

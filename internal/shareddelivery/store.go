@@ -44,7 +44,8 @@ type RevisionConflictError struct {
 func (e *RevisionConflictError) Error() string { return "shared entity revision conflict" }
 
 type InUseError struct {
-	Usage Usage
+	Usage        Usage
+	AlertRuleIDs []uuid.UUID
 }
 
 func (e *InUseError) Error() string { return "shared entity is in use" }
@@ -293,6 +294,22 @@ func (s *Store) Update(
 		id,
 		revision,
 		func(q *sqlcgen.Queries, before storedEntity, usage Usage) error {
+			if kind == Recipient &&
+				input.Recipient.Type == models.SambaRecipient {
+				ruleIDs, err := deps.AlertRulesUsingRecipient(
+					ctx,
+					q,
+					before.rowID,
+				)
+				if err != nil {
+					return err
+				}
+
+				if len(ruleIDs) != 0 {
+					return &InUseError{AlertRuleIDs: ruleIDs}
+				}
+			}
+
 			if err := writeEntity(
 				ctx,
 				q,
@@ -342,9 +359,25 @@ func (s *Store) Delete(
 		id,
 		revision,
 		func(q *sqlcgen.Queries, before storedEntity, usage Usage) error {
-			if len(usage.Reports) != 0 ||
+			var ruleIDs []uuid.UUID
+
+			if kind == Recipient {
+				var err error
+
+				// Блокировка получателя в mutate сериализует удаление со вставкой ссылок по FK.
+				ruleIDs, err = deps.AlertRulesUsingRecipient(
+					ctx,
+					q,
+					before.rowID,
+				)
+				if err != nil {
+					return err
+				}
+			}
+
+			if len(usage.Reports) != 0 || len(ruleIDs) != 0 ||
 				(usage.Recipients != nil && len(*usage.Recipients) != 0) {
-				return &InUseError{Usage: usage}
+				return &InUseError{Usage: usage, AlertRuleIDs: ruleIDs}
 			}
 
 			if err := deleteEntity(

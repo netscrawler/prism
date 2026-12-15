@@ -8,8 +8,10 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"mime"
+	"mime/quotedprintable"
 	"net"
 	"net/smtp"
 	"path/filepath"
@@ -96,6 +98,12 @@ func (s *Sender) send(
 			)
 		}
 	}()
+
+	if deadline, ok := ctx.Deadline(); ok {
+		if deadlineErr := conn.SetDeadline(deadline); deadlineErr != nil {
+			return fmt.Errorf("set SMTP deadline: %w", deadlineErr)
+		}
+	}
 
 	client, err := smtp.NewClient(conn, s.cfg.Host)
 	if err != nil {
@@ -224,10 +232,8 @@ func (s *Sender) buildMessage(mail Mail) []byte {
 		)
 
 		fmt.Fprintf(&buf, "--%s\r\n", boundary)
-		buf.WriteString("Content-Type: text/plain; charset=utf-8\r\n")
-		buf.WriteString("Content-Transfer-Encoding: quoted-printable\r\n\r\n")
-		buf.WriteString(mail.Body)
-		buf.WriteString("\r\n\r\n")
+		writeBody(&buf, mail.Body)
+		buf.WriteString("\r\n")
 
 		for _, f := range mail.Attachments {
 			file, name := f.File, f.Name
@@ -236,13 +242,22 @@ func (s *Sender) buildMessage(mail Mail) []byte {
 
 		fmt.Fprintf(&buf, "--%s--\r\n", boundary)
 	} else {
-		buf.WriteString("Content-Type: text/plain; charset=utf-8\r\n")
-		buf.WriteString("Content-Transfer-Encoding: quoted-printable\r\n\r\n")
-		buf.WriteString(mail.Body)
-		buf.WriteString("\r\n")
+		writeBody(&buf, mail.Body)
 	}
 
 	return buf.Bytes()
+}
+
+func writeBody(buf *bytes.Buffer, body string) {
+	buf.WriteString("Content-Type: text/plain; charset=utf-8\r\n")
+	buf.WriteString("Content-Transfer-Encoding: quoted-printable\r\n\r\n")
+
+	encoded := quotedprintable.NewWriter(buf)
+	//nolint:errcheck,gosec // bytes.Buffer не возвращает ошибок записи.
+	_, _ = io.WriteString(encoded, body)
+	_ = encoded.Close() //nolint:gosec // Сброс в bytes.Buffer не возвращает ошибок.
+
+	buf.WriteString("\r\n")
 }
 
 // writeAttachment кодирует и добавляет файл во вложения MIME-сообщения.

@@ -5,6 +5,7 @@ import (
 	"log/slog"
 	"time"
 
+	"support_bot/internal/alert"
 	"support_bot/internal/collector"
 	"support_bot/internal/collector/appmetrica"
 	"support_bot/internal/collector/grafana"
@@ -58,8 +59,9 @@ var reportPipelineModule = fx.Module("report_pipeline", fx.Provide(
 	newSentMsgStore,
 	newRunStore,
 	newRunAlerter,
+	newAlertProcessor,
 	newRunRecorder,
-	fx.Annotate(newDeleter, fx.ParamTags(``, `name:"delChan"`, ``, ``, ``, ``)),
+	fx.Annotate(newDeleter, fx.ParamTags(``, `name:"delChan"`)),
 	newBrowserPool,
 	newGraphRunner,
 	newGenerator,
@@ -186,16 +188,25 @@ func newRunAlerter(
 	return runlog.NewTgAlerter(cfg.Alerts, tg, notify)
 }
 
+func newAlertProcessor(
+	rdb *postgres.DB,
+	dispatcher *delivery.Dispatcher,
+	log *slog.Logger,
+) *alert.Processor {
+	return alert.New(rdb.GetConn(), dispatcher.SendAlert, log)
+}
+
 // newRunRecorder создаёт регистратор истории запусков и подключает его жизненный цикл.
 func newRunRecorder(
 	appCtx context.Context,
 	store *reportstore.RunStore,
 	alerter runlog.Alerter,
+	alerts *alert.Processor,
 	cfg *config.Config,
 	log *slog.Logger,
 	lc fx.Lifecycle,
 ) *runlog.Recorder {
-	rec := runlog.New(store, alerter, cfg.Runs, log)
+	rec := runlog.New(store, alerter, alerts.Process, cfg.Runs, log)
 
 	lc.Append(fx.Hook{OnStart: func(context.Context) error {
 		rec.Start(appCtx)
@@ -213,10 +224,18 @@ func newDeleter(
 	tg *telegram.ChatAdaptor,
 	maxAdp *maxadp.Adaptor,
 	delRepo *reportstore.SentMsgStore,
+	alerter runlog.Alerter,
 	log *slog.Logger,
 	lc fx.Lifecycle,
 ) *orchestrator.Deleter {
-	deleter := orchestrator.NewDeleter(delChan, tg, maxAdp, delRepo, log)
+	deleter := orchestrator.NewDeleter(
+		delChan,
+		tg,
+		maxAdp,
+		delRepo,
+		alerter,
+		log,
+	)
 
 	lc.Append(fx.Hook{OnStart: func(context.Context) error {
 		deleter.Start(appCtx)

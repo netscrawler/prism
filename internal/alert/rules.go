@@ -1,0 +1,333 @@
+package alert
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+
+	"support_bot/internal/audit"
+	"support_bot/internal/auth"
+	"support_bot/internal/db"
+	"support_bot/internal/db/sqlcgen"
+	"support_bot/internal/models"
+	"support_bot/internal/store"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/jackc/pgx/v5/pgtype"
+	"github.com/jackc/pgx/v5/pgxpool"
+)
+
+// ErrRuleNameConflict означает, что имя правила уже занято.
+var ErrRuleNameConflict = errors.New("alert rule name is already in use")
+
+type (
+	// Scope определяет отчёты, к которым применяется правило.
+	Scope struct {
+		Kind string      `json:"kind"`
+		IDs  []uuid.UUID `json:"ids"`
+	}
+
+	// Rule содержит настройки и актуальную ревизию правила.
+	Rule struct {
+		ID              uuid.UUID `json:"id"`
+		Name            string    `json:"name"`
+		Enabled         bool      `json:"enabled"`
+		Scope           Scope     `json:"scope"`
+		Events          []string  `json:"events"`
+		Recipient       uuid.UUID `json:"recipient"`
+		CooldownMinutes int32     `json:"cooldown_minutes"`
+		Revision        int64     `json:"revision"`
+	}
+
+	// RuleInput — изменяемые поля правила.
+	RuleInput struct {
+		Name            string    `json:"name"`
+		Enabled         *bool     `json:"enabled"`
+		Scope           Scope     `json:"scope"`
+		Events          []string  `json:"events"`
+		Recipient       uuid.UUID `json:"recipient"`
+		CooldownMinutes *int32    `json:"cooldown_minutes"`
+	}
+
+	// RuleValidationError описывает недопустимое поле правила.
+	RuleValidationError struct {
+		Path    string
+		Code    string
+		Message string
+	}
+
+	// RuleStore читает правила и записывает их вместе с аудитом.
+	RuleStore struct {
+		pool *pgxpool.Pool
+		log  *slog.Logger
+	}
+)
+
+func (e *RuleValidationError) Error() string { return e.Message }
+
+// NewRuleStore создаёт хранилище правил алертов.
+func NewRuleStore(pool *pgxpool.Pool, log *slog.Logger) *RuleStore {
+	return &RuleStore{pool: pool, log: log}
+}
+
+func (s *RuleStore) List(
+	ctx context.Context,
+	search string,
+	enabled *bool,
+	limit, offset int64,
+) ([]Rule, int, error) {
+	var (
+		items []Rule
+		total int64
+	)
+
+	err := pgx.BeginTxFunc(
+		ctx,
+		s.pool,
+		pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly},
+		func(tx pgx.Tx) error {
+			q := sqlcgen.New(tx)
+
+			rows, err := q.ListAlertRules(ctx, sqlcgen.ListAlertRulesParams{
+				Q: search, Enabled: enabled, Limit: limit, Offset: offset,
+			})
+			if err != nil {
+				return fmt.Errorf("list alert rules: %w", err)
+			}
+
+			items = make([]Rule, 0, len(rows))
+			for _, row := range rows {
+				items = append(
+					items,
+					mapRule(row.AlertRule, row.RecipientPublicID),
+				)
+			}
+
+			total, err = q.CountAlertRules(ctx, sqlcgen.CountAlertRulesParams{
+				Q: search, Enabled: enabled,
+			})
+			if err != nil {
+				return fmt.Errorf("count alert rules: %w", err)
+			}
+
+			return nil
+		},
+	)
+
+	return items, int(total), err
+}
+
+func (s *RuleStore) Get(ctx context.Context, id uuid.UUID) (Rule, error) {
+	row, err := sqlcgen.New(s.pool).GetAlertRule(ctx, dbRuleID(id))
+	if err != nil {
+		return Rule{}, ruleReadError(err)
+	}
+
+	return mapRule(row.AlertRule, row.RecipientPublicID), nil
+}
+
+func (s *RuleStore) Create(ctx context.Context, in RuleInput) (Rule, error) {
+	return s.save(ctx, uuid.New(), nil, in)
+}
+
+func (s *RuleStore) Update(
+	ctx context.Context,
+	id uuid.UUID,
+	revision int64,
+	in RuleInput,
+) (Rule, error) {
+	return s.save(ctx, id, &revision, in)
+}
+
+func (s *RuleStore) Delete(ctx context.Context, id uuid.UUID) error {
+	return s.mutate(
+		ctx,
+		RuleObjectType+".delete",
+		id,
+		func(q *sqlcgen.Queries, event *audit.Event) error {
+			row, err := q.LockAlertRule(ctx, dbRuleID(id))
+			if err != nil {
+				return ruleReadError(err)
+			}
+
+			if err := q.DeleteAlertRule(ctx, row.AlertRule.ID); err != nil {
+				return fmt.Errorf("delete alert rule: %w", err)
+			}
+
+			event.Details = map[string]any{
+				"before": mapRule(row.AlertRule, row.RecipientPublicID),
+				"after":  nil,
+			}
+
+			return nil
+		},
+	)
+}
+
+func (s *RuleStore) save(
+	ctx context.Context,
+	id uuid.UUID,
+	revision *int64,
+	in RuleInput,
+) (Rule, error) {
+	action := RuleObjectType + ".create"
+	if revision != nil {
+		action = RuleObjectType + ".update"
+	}
+
+	var result Rule
+
+	err := s.mutate(
+		ctx,
+		action,
+		id,
+		func(q *sqlcgen.Queries, event *audit.Event) error {
+			var before *Rule
+
+			if revision != nil {
+				row, err := q.LockAlertRule(ctx, dbRuleID(id))
+				if err != nil {
+					return ruleReadError(err)
+				}
+
+				if row.AlertRule.Revision != *revision {
+					return &store.VersionConflictError{
+						Current: row.AlertRule.Revision,
+					}
+				}
+
+				before = new(mapRule(row.AlertRule, row.RecipientPublicID))
+			}
+
+			params, err := prepareRule(ctx, q, id, in)
+			if err != nil {
+				return err
+			}
+
+			var currentRevision int64
+
+			if revision == nil {
+				currentRevision, err = q.CreateAlertRule(ctx, params)
+			} else {
+				currentRevision, err = q.UpdateAlertRule(
+					ctx,
+					sqlcgen.UpdateAlertRuleParams(params),
+				)
+			}
+
+			if err != nil {
+				return fmt.Errorf("save alert rule: %w", err)
+			}
+
+			result = Rule{
+				ID:      id,
+				Name:    params.Name,
+				Enabled: params.Enabled,
+				Scope: mapScope(
+					params.ScopeKind,
+					params.ScopeIds,
+				),
+				Events:          params.Events,
+				Recipient:       in.Recipient,
+				CooldownMinutes: params.CooldownMinutes,
+				Revision:        currentRevision,
+			}
+			event.Details = map[string]any{"before": before, "after": result}
+
+			return nil
+		},
+	)
+
+	return result, err
+}
+
+func (s *RuleStore) mutate(
+	ctx context.Context,
+	action string,
+	id uuid.UUID,
+	change func(*sqlcgen.Queries, *audit.Event) error,
+) error {
+	event := audit.Event{
+		Action: action, ObjectType: RuleObjectType,
+		ObjectKey: id.String(), Result: audit.ResultSuccess,
+	}
+	err := db.ExecTx(ctx, s.pool, func(q *sqlcgen.Queries) error {
+		if err := auth.CheckMutationPermission(
+			ctx,
+			q,
+			auth.PermManageDelivery,
+		); err != nil {
+			return err
+		}
+
+		if err := change(q, &event); err != nil {
+			return err
+		}
+
+		return audit.Write(ctx, q, event)
+	})
+
+	if pgErr, ok := errors.AsType[*pgconn.PgError](err); ok &&
+		pgErr.Code == "23505" && pgErr.ConstraintName == "alert_rules_name_key" {
+		err = ErrRuleNameConflict
+	}
+
+	switch {
+	case errors.Is(err, auth.ErrPermissionDenied),
+		errors.Is(err, auth.ErrInvalidCredentials),
+		errors.Is(err, auth.ErrPasswordChangeRequired):
+		event.Result = audit.ResultDenied
+	default:
+		if _, conflict := errors.AsType[*store.VersionConflictError](
+			err,
+		); !conflict &&
+			!errors.Is(err, ErrRuleNameConflict) {
+			return err
+		}
+
+		event.Result = audit.ResultConflict
+	}
+
+	event.Details = nil
+
+	return audit.WriteStandalone(ctx, s.pool, s.log, event, err)
+}
+
+func mapRule(row sqlcgen.AlertRule, recipient pgtype.UUID) Rule {
+	return Rule{
+		ID:      uuid.UUID(row.ID.Bytes),
+		Name:    row.Name,
+		Enabled: row.Enabled,
+		Scope:   mapScope(row.ScopeKind, row.ScopeIds),
+		Events:  row.Events,
+		Recipient: uuid.UUID(
+			recipient.Bytes,
+		),
+		CooldownMinutes: row.CooldownMinutes,
+		Revision:        row.Revision,
+	}
+}
+
+func mapScope(kind string, values []pgtype.UUID) Scope {
+	ids := make([]uuid.UUID, len(values))
+	for i, value := range values {
+		ids[i] = uuid.UUID(value.Bytes)
+	}
+
+	return Scope{Kind: kind, IDs: ids}
+}
+
+func dbRuleID(id uuid.UUID) pgtype.UUID {
+	return pgtype.UUID{Bytes: id, Valid: true}
+}
+
+func ruleReadError(err error) error {
+	if errors.Is(err, pgx.ErrNoRows) {
+		return models.ErrNotFound
+	}
+
+	return fmt.Errorf("read alert rule: %w", err)
+}

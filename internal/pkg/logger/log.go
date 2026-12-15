@@ -12,13 +12,19 @@ type ctxKey string
 // Ключи ниже связывают дополнительные поля журнала с контекстом.
 const (
 	// slogFields задаёт ключ для полей slog в контексте.
-	slogFields ctxKey = "slog_fields"
+	slogFields   ctxKey = "slog_fields"
+	suppressLogs ctxKey = "suppress_logs"
 )
 
 // contextHandler добавляет поля из контекста к записям slog.
 type contextHandler struct {
 	// Handler передаёт записи базовому обработчику slog.
 	slog.Handler
+}
+
+// Enabled пропускает записи, отключённые для конкретной операции.
+func (h contextHandler) Enabled(ctx context.Context, level slog.Level) bool {
+	return ctx.Value(suppressLogs) != true && h.Handler.Enabled(ctx, level)
 }
 
 // Handle добавляет атрибуты из контекста к записи и передаёт её вложенному обработчику.
@@ -57,4 +63,9 @@ func AppendCtx(parent context.Context, attr ...slog.Attr) context.Context {
 	}
 
 	return context.WithValue(parent, slogFields, slices.Clone(attr))
+}
+
+// WithoutLogs отключает подробные записи операций в этом контексте.
+func WithoutLogs(ctx context.Context) context.Context {
+	return context.WithValue(ctx, suppressLogs, true)
 }

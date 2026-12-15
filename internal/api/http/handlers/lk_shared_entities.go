@@ -365,6 +365,13 @@ func (h *SharedEntitiesHandler) writeError(
 			}
 		}
 
+		for _, ruleID := range inUse.AlertRuleIDs {
+			conflict.Dependencies = append(
+				conflict.Dependencies,
+				httplib.Dependency{Type: "alert_rule", ID: ruleID},
+			)
+		}
+
 		conflict.WriteCtx(w, r)
 
 		return

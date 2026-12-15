@@ -6,9 +6,9 @@ import (
 	"support_bot/internal/models"
 )
 
-// Alerter отправляет текст уведомления о смене состояния отчёта.
+// Alerter отправляет административные уведомления.
 type Alerter interface {
-	// Alert отправляет текст уведомления о состоянии отчёта.
+	// Alert отправляет текст административного уведомления.
 	Alert(ctx context.Context, text string) error
 }
 

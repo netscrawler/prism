@@ -16,6 +16,7 @@ sql:
       - "migrations/init.sql/011_shared_entities_keys.sql"
       - "migrations/init.sql/012_secret_metadata.sql"
       - "migrations/init.sql/013_scheduler_state.sql"
+      - "migrations/init.sql/014_alert_rules.sql"
     gen:
       go:
         package: "sqlcgen"

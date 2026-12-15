@@ -255,6 +255,49 @@ func (s *recordedSMTP) Send(_ context.Context, mail smtp.Mail) error {
 	return nil
 }
 
+func TestSendAlertUsesTextForSupportedChannels(t *testing.T) {
+	tg, maxChat, mail := &recordedTelegram{}, &recordedMax{}, &recordedSMTP{}
+	d := NewDispatcher(tg, nil, mail, maxChat)
+
+	const text = "Отчёт <заказы>\nКод ошибки: run_failed"
+
+	require.NoError(t, d.SendAlert(t.Context(), models.Recipient{
+		Type: models.TelegramRecipient,
+		Chat: &models.Chat{ChatID: 1, ChType: models.ChatTypeTg},
+	}, text))
+	require.NoError(t, d.SendAlert(t.Context(), models.Recipient{
+		Type: models.MaxRecipient,
+		Chat: &models.Chat{ChatID: 2, ChType: models.ChatTypeMax},
+	}, text))
+	require.NoError(t, d.SendAlert(t.Context(), models.Recipient{
+		Type: models.EmailRecipient,
+		Email: &models.EmailTemplate{
+			Dest:    []string{"ops@example.test"},
+			Copy:    []string{"backup@example.test"},
+			Subject: "Report template",
+		},
+	}, text))
+
+	require.Equal(
+		t,
+		[]string{"Отчёт &lt;заказы&gt;\nКод ошибки: run_failed"},
+		tg.texts,
+	)
+	require.Equal(t, tg.texts, maxChat.texts)
+	require.Equal(t, []string{"ops@example.test"}, mail.mail.Recipients)
+	require.Equal(t, []string{"backup@example.test"}, mail.mail.Copy)
+	require.Equal(t, text, mail.mail.Body)
+	require.Empty(t, mail.mail.Attachments)
+	require.Error(
+		t,
+		d.SendAlert(
+			t.Context(),
+			models.Recipient{Type: models.SambaRecipient},
+			text,
+		),
+	)
+}
+
 func TestDispatcherV2Artifacts(t *testing.T) {
 	t.Parallel()
 

@@ -2,9 +2,11 @@
 package delivery
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
+	"html"
 	"log/slog"
 	"path"
 	"slices"
@@ -13,6 +15,7 @@ import (
 	"support_bot/internal/delivery/smtp"
 	"support_bot/internal/metrics"
 	"support_bot/internal/models"
+	"support_bot/internal/pkg/logger"
 	"support_bot/internal/pkg/text"
 )
 
@@ -114,6 +117,42 @@ func (d *Dispatcher) TgText(
 	_, err := d.tg.SendText(ctx, models.TgChat{ChatID: chatID}, msg)
 
 	return err
+}
+
+// SendAlert отправляет служебный текст через Telegram, Max или SMTP.
+func (d *Dispatcher) SendAlert(
+	ctx context.Context,
+	recipient models.Recipient,
+	alert string,
+) error {
+	ctx = logger.WithoutLogs(ctx)
+
+	switch recipient.Type {
+	case models.EmailRecipient:
+		if recipient.Email == nil {
+			return errEmptyRecipient
+		}
+
+		return d.smtp.Send(ctx, smtp.Mail{
+			Recipients: recipient.Email.Dest,
+			Copy:       recipient.Email.Copy,
+			Subject:    "Уведомление об отчёте",
+			Body:       alert,
+		})
+
+	case models.TelegramRecipient:
+		_, err := sendTg(ctx, alertMessage(alert), d.tg, recipient)
+
+		return err
+
+	case models.MaxRecipient:
+		_, err := sendMax(ctx, alertMessage(alert), d.max, recipient)
+
+		return err
+
+	default:
+		return errInvalidChatRecipient
+	}
 }
 
 // Send отправляет содержимое отчёта всем получателям, возвращает успешно доставленные сообщения, число доставок и объединённые ошибки.
@@ -244,6 +283,14 @@ func sendTg(
 	}
 
 	return retMsg, sendErr
+}
+
+func alertMessage(alert string) *models.Message {
+	return &models.Message{
+		Text: []models.Data{
+			{Data: bytes.NewBufferString(html.EscapeString(alert))},
+		},
+	}
 }
 
 // sendMax отправляет текст и вложения получателю Max, сохраняя идентификаторы частично доставленных сообщений.

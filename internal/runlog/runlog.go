@@ -4,8 +4,10 @@ package runlog
 import (
 	"context"
 	"fmt"
+	"hash/maphash"
 	"html"
 	"log/slog"
+	"sync"
 	"time"
 
 	"support_bot/internal/metrics"
@@ -49,24 +51,37 @@ type Recorder struct {
 	store Store
 	// alerter отправляет уведомления при смене состояния.
 	alerter Alerter
+	// processRules запускает правила после записи итога.
+	processRules func(context.Context, models.Run) (bool, error)
 	// cfg содержит настройки уведомлений или срока хранения.
 	cfg Config
 	// log записывает ошибки журнала и уведомлений.
 	log *slog.Logger
+	// Блокировки удерживают порядок записи и проверки правил одного отчёта.
+	reportLockSeed maphash.Seed
+	reportLocks    [32]sync.Mutex
 }
 
 // New создаёт регистратор запусков с заданным сроком хранения.
-func New(store Store, alerter Alerter, cfg Config, log *slog.Logger) *Recorder {
+func New(
+	store Store,
+	alerter Alerter,
+	processRules func(context.Context, models.Run) (bool, error),
+	cfg Config,
+	log *slog.Logger,
+) *Recorder {
 	if cfg.Retention <= 0 {
 		cfg.Retention = defaultRetain
 	}
 
-	return &Recorder{store: store, alerter: alerter, cfg: cfg, log: log}
-}
-
-// bad указывает, является ли статус запуска ошибкой или частичным успехом.
-func bad(s models.RunStatus) bool {
-	return s == models.RunStatusFailed || s == models.RunStatusPartial
+	return &Recorder{
+		store:          store,
+		alerter:        alerter,
+		processRules:   processRules,
+		cfg:            cfg,
+		log:            log,
+		reportLockSeed: maphash.MakeSeed(),
+	}
 }
 
 // ReserveID выделяет идентификатор запуска до исполнения графа.
@@ -77,7 +92,32 @@ func (r *Recorder) ReserveID(ctx context.Context) (int64, error) {
 // Record пишет запуск и для cron/manual уведомляет о переходе сбой <-> норма.
 // test и lk в состоянии уведомлений не участвуют.
 func (r *Recorder) Record(ctx context.Context, run models.Run) {
+	text := r.record(ctx, run)
+	if text == "" {
+		return
+	}
+
+	if err := r.alerter.Alert(ctx, text); err != nil {
+		r.log.ErrorContext(
+			ctx,
+			"runlog: send notification",
+			"report",
+			run.ReportName,
+			"error",
+			err,
+		)
+	}
+}
+
+func (r *Recorder) record(ctx context.Context, run models.Run) string {
 	track := run.Kind == models.RunKindCron || run.Kind == models.RunKindManual
+	if track {
+		hash := maphash.String(r.reportLockSeed, run.ReportName)
+		lock := &r.reportLocks[hash%uint64(len(r.reportLocks))]
+
+		lock.Lock()
+		defer lock.Unlock()
+	}
 
 	var (
 		prev             models.RunStatus
@@ -124,22 +164,48 @@ func (r *Recorder) Record(ctx context.Context, run models.Run) {
 			"error",
 			err,
 		)
+
+		return ""
 	}
 
 	// Дубль нейтрален: не уведомляет и не считается предыдущим запуском.
 	if !track ||
 		run.Status == models.RunStatusSkipped &&
 			run.Reason == models.RunReasonDuplicate {
-		return
+		return ""
 	}
 
-	prevBad := hasPrev && bad(prev)
+	if !r.allowFallback(ctx, run) {
+		return ""
+	}
 
-	var text string
+	return fallbackText(run, hasPrev && prev.IsFailure(), prevErr)
+}
 
+func (r *Recorder) allowFallback(ctx context.Context, run models.Run) bool {
+	if r.processRules == nil {
+		return true
+	}
+
+	matched, err := r.processRules(ctx, run)
+	if err != nil {
+		r.log.ErrorContext(
+			ctx,
+			"runlog: process alert rules",
+			"reason",
+			metrics.Reason(err),
+		)
+
+		return false
+	}
+
+	return !matched
+}
+
+func fallbackText(run models.Run, prevBad, prevErr bool) string {
 	switch {
-	case bad(run.Status) && !prevBad:
-		text = fmt.Sprintf(
+	case run.Status.IsFailure() && !prevBad:
+		return fmt.Sprintf(
 			"⚠️ Отчёт <b>%s</b> (%s): %s\n<pre>%s</pre>",
 			html.EscapeString(run.ReportName),
 			run.Kind,
@@ -147,26 +213,15 @@ func (r *Recorder) Record(ctx context.Context, run models.Run) {
 			html.EscapeString(truncate(run.Error)),
 		)
 
-	case !bad(run.Status) && prevBad && !prevErr:
-		text = fmt.Sprintf(
+	case !run.Status.IsFailure() && prevBad && !prevErr:
+		return fmt.Sprintf(
 			"✅ Отчёт <b>%s</b> снова работает (%s)",
 			html.EscapeString(run.ReportName),
 			run.Kind,
 		)
 
 	default:
-		return
-	}
-
-	if err := r.alerter.Alert(ctx, text); err != nil {
-		r.log.ErrorContext(
-			ctx,
-			"runlog: send notification",
-			"report",
-			run.ReportName,
-			"error",
-			err,
-		)
+		return ""
 	}
 }
 

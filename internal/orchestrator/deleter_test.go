@@ -8,6 +8,8 @@ import (
 	"time"
 
 	"support_bot/internal/models"
+
+	"github.com/stretchr/testify/require"
 )
 
 // stubMsgDeleter фиксирует вызов удаления сообщения и возвращает заданную ошибку.
@@ -26,8 +28,7 @@ func (s *stubMsgDeleter) DeleteMsg(context.Context, models.SentMessage) error {
 }
 
 // TestDeleter_DeleteOne проверяет выбор адаптера доставки по ChType/полям
-// сообщения и решение о пометке "удалено" — единственную бизнес-логику,
-// которую содержит Deleter (остальное — тонкие обёртки над repo).
+// сообщения, отметку удаления и признак окончательной ошибки.
 func TestDeleter_DeleteOne(t *testing.T) {
 	tests := []struct {
 		// name называет тестовый сценарий.
@@ -40,6 +41,8 @@ func TestDeleter_DeleteOne(t *testing.T) {
 		maxErr error
 		// wantMarkDeleted указывает, должна ли запись получить отметку удаления.
 		wantMarkDeleted bool
+		// wantTerminalFailure указывает, исчерпаны ли попытки очистки.
+		wantTerminalFailure bool
 		// wantTgCalled указывает, ожидается ли вызов Telegram.
 		wantTgCalled bool
 		// wantMaxCalled указывает, ожидается ли вызов Max.
@@ -80,7 +83,8 @@ func TestDeleter_DeleteOne(t *testing.T) {
 				MessageID:    0,
 				MessageIDStr: nil,
 			},
-			wantMarkDeleted: true,
+			wantMarkDeleted:     true,
+			wantTerminalFailure: true,
 		},
 		{
 			name: "свежая ошибка удаления не помечает сообщение удалённым",
@@ -98,9 +102,10 @@ func TestDeleter_DeleteOne(t *testing.T) {
 				ChType: models.ChatTypeTg,
 				Time:   time.Now().Add(-49 * time.Hour),
 			},
-			tgErr:           errors.New("telegram unavailable"),
-			wantMarkDeleted: true,
-			wantTgCalled:    true,
+			tgErr:               errors.New("telegram unavailable"),
+			wantMarkDeleted:     true,
+			wantTerminalFailure: true,
+			wantTgCalled:        true,
 		},
 	}
 
@@ -114,11 +119,10 @@ func TestDeleter_DeleteOne(t *testing.T) {
 				log:    slog.New(slog.DiscardHandler),
 			}
 
-			got := d.deleteOne(context.Background(), tt.msg)
+			marked, terminal := d.deleteOne(t.Context(), tt.msg)
 
-			if got != tt.wantMarkDeleted {
-				t.Errorf("deleteOne() = %v, want %v", got, tt.wantMarkDeleted)
-			}
+			require.Equal(t, tt.wantMarkDeleted, marked)
+			require.Equal(t, tt.wantTerminalFailure, terminal)
 
 			if tg.called != tt.wantTgCalled {
 				t.Errorf(
@@ -134,6 +138,110 @@ func TestDeleter_DeleteOne(t *testing.T) {
 					mx.called,
 					tt.wantMaxCalled,
 				)
+			}
+		})
+	}
+}
+
+type cleanupFixture struct {
+	messages     []models.SentMessage
+	marks        []bool
+	commitErr    error
+	committed    bool
+	alerts       []string
+	alertedEarly bool
+}
+
+func (*cleanupFixture) MarkEndOfDayMsgDeleted(
+	context.Context,
+) error {
+	return nil
+}
+
+func (*cleanupFixture) RemoveDeletedMessages(context.Context) (int64, error) {
+	return 0, nil
+}
+
+func (f *cleanupFixture) WithLockedMsgsToDelete(
+	ctx context.Context,
+	deleteOne func(context.Context, models.SentMessage) bool,
+) error {
+	for _, msg := range f.messages {
+		f.marks = append(f.marks, deleteOne(ctx, msg))
+	}
+
+	f.committed = f.commitErr == nil
+
+	return f.commitErr
+}
+
+func (f *cleanupFixture) Alert(_ context.Context, text string) error {
+	f.alertedEarly = f.alertedEarly || !f.committed
+	f.alerts = append(f.alerts, text)
+
+	return nil
+}
+
+func TestDeleterAlertsAfterCommitOnlyForTerminalFailures(t *testing.T) {
+	now := time.Now()
+	success := models.SentMessage{ChType: models.ChatTypeMax, Time: now}
+	retry := models.SentMessage{ChType: models.ChatTypeTg, Time: now}
+	expired := models.SentMessage{
+		ChType: models.ChatTypeTg,
+		Time:   now.Add(-49 * time.Hour),
+	}
+	missing := models.SentMessage{Time: now, Title: "private title"}
+
+	for _, tc := range []struct {
+		name      string
+		messages  []models.SentMessage
+		commitErr error
+		wantMarks []bool
+		wantAlert bool
+	}{
+		{
+			name:      "успех и временная ошибка",
+			messages:  []models.SentMessage{success, retry},
+			wantMarks: []bool{true, false},
+		},
+		{
+			name:      "две окончательные ошибки",
+			messages:  []models.SentMessage{success, retry, expired, missing},
+			wantMarks: []bool{true, false, true, true},
+			wantAlert: true,
+		},
+		{
+			name:      "откат отметок",
+			messages:  []models.SentMessage{expired, missing},
+			commitErr: errors.New("commit failed"),
+			wantMarks: []bool{true, true},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			fixture := &cleanupFixture{
+				messages:  tc.messages,
+				commitErr: tc.commitErr,
+			}
+			tg := &stubMsgDeleter{err: errors.New("private transport error")}
+			deleter := NewDeleter(
+				nil,
+				tg,
+				&stubMsgDeleter{},
+				fixture,
+				fixture,
+				slog.New(slog.DiscardHandler),
+			)
+
+			deleter.delete(t.Context())
+			require.Equal(t, tc.wantMarks, fixture.marks)
+			require.False(t, fixture.alertedEarly)
+
+			if tc.wantAlert {
+				require.Equal(t, []string{
+					"⚠️ Окончательная ошибка очистки сообщений. Не удалено: 2.",
+				}, fixture.alerts)
+			} else {
+				require.Empty(t, fixture.alerts)
 			}
 		})
 	}

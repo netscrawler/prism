@@ -46,6 +46,8 @@ type LKDeps struct {
 	Secrets *handlers.SecretsHandler
 	// SharedEntities обслуживает справочники доставки и расписания.
 	SharedEntities *handlers.SharedEntitiesHandler
+	// AlertRules обслуживает правила алертов.
+	AlertRules *handlers.AlertRulesHandler
 	// Reports обслуживает чтение отчётов в личном кабинете.
 	Reports *handlers.ReportsHandler
 	// EditorContracts обслуживает контракты редактора отчётов.
@@ -260,6 +262,7 @@ func New(
 			registerConnectionRoutes(r, lkDeps.Connections)
 			registerSecretRoutes(r, lkDeps.Secrets)
 			registerSharedEntityRoutes(r, lkDeps.SharedEntities)
+			registerAlertRuleRoutes(r, lkDeps.AlertRules)
 			r.Get("/reports", auth.PermReportsRead, lkDeps.Reports.List)
 			r.Get("/reports/{id}", auth.PermReportsRead, lkDeps.Reports.Get)
 			r.Get(
@@ -355,6 +358,19 @@ func registerSharedEntityRoutes(
 		r.Put(detail, auth.PermManageDelivery, h.Update(resource.kind))
 		r.Delete(detail, auth.PermManageDelivery, h.Delete(resource.kind))
 	}
+}
+
+func registerAlertRuleRoutes(
+	r *authmw.PermRouter,
+	h *handlers.AlertRulesHandler,
+) {
+	const list, detail = "/alert-rules", "/alert-rules/{id}"
+
+	r.Get(list, auth.PermSharedEntitiesRead, h.List)
+	r.Get(detail, auth.PermSharedEntitiesRead, h.Get)
+	r.Post(list, auth.PermManageDelivery, h.Create)
+	r.Put(detail, auth.PermManageDelivery, h.Update)
+	r.Delete(detail, auth.PermManageDelivery, h.Delete)
 }
 
 // Addr возвращает адрес прослушивания HTTP-сервера.

@@ -3,10 +3,13 @@ package orchestrator
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
 	"time"
 
+	"support_bot/internal/metrics"
 	"support_bot/internal/models"
+	"support_bot/internal/runlog"
 )
 
 // msgDeleter удаляет ранее отправленное сообщение через транспорт доставки.
@@ -37,6 +40,8 @@ type Deleter struct {
 
 	// repo хранит отправленные сообщения и их отметки удаления.
 	repo deleterStore
+	// alerter уведомляет администраторов об окончательных ошибках очистки.
+	alerter runlog.Alerter
 
 	// evC принимает события удаления сообщений.
 	evC chan models.Event
@@ -51,16 +56,18 @@ func NewDeleter(
 	tgDel msgDeleter,
 	maxDel msgDeleter,
 	repo deleterStore,
+	alerter runlog.Alerter,
 	log *slog.Logger,
 ) *Deleter {
 	l := log.With(slog.Any("module", "deleter"))
 
 	return &Deleter{
-		tgDel:  tgDel,
-		maxDel: maxDel,
-		repo:   repo,
-		log:    l,
-		evC:    evC,
+		tgDel:   tgDel,
+		maxDel:  maxDel,
+		repo:    repo,
+		alerter: alerter,
+		log:     l,
+		evC:     evC,
 	}
 }
 
@@ -107,13 +114,42 @@ func (d *Deleter) delete(ctx context.Context) {
 	d.clearDeletedMessages(ctx)
 	d.log.InfoContext(ctx, "start deleting messages")
 
-	err := d.repo.WithLockedMsgsToDelete(ctx, d.deleteOne)
+	var failed int
+
+	err := d.repo.WithLockedMsgsToDelete(
+		ctx,
+		func(ctx context.Context, msg models.SentMessage) bool {
+			markDeleted, terminalFailure := d.deleteOne(ctx, msg)
+			if terminalFailure {
+				failed++
+			}
+
+			return markDeleted
+		},
+	)
 	if err != nil {
 		d.log.ErrorContext(
 			ctx,
 			"failed to process messages to delete",
 			slog.Any("err", err),
 		)
+
+		return
+	}
+
+	if failed != 0 {
+		text := fmt.Sprintf(
+			"⚠️ Окончательная ошибка очистки сообщений. Не удалено: %d.",
+			failed,
+		)
+		if alertErr := d.alerter.Alert(ctx, text); alertErr != nil {
+			d.log.ErrorContext(
+				ctx,
+				"failed to send cleanup notification",
+				"reason",
+				metrics.Reason(alertErr),
+			)
+		}
 	}
 }
 
@@ -121,9 +157,12 @@ func (d *Deleter) delete(ctx context.Context) {
 // сообщение удалённым. Для неизвестного типа чата ненулевой MessageID
 // выбирает Telegram, а заданный MessageIDStr выбирает Max; Max имеет
 // приоритет, если заданы оба идентификатора. Сообщение помечается
-// удалённым при успехе или если ошибка удаления держится ≥48 часов (чтобы не
-// пытаться бесконечно); иначе остаётся залоченным до следующего тика.
-func (d *Deleter) deleteOne(ctx context.Context, m models.SentMessage) bool {
+// удалённым при успехе или окончательной ошибке. Ошибка становится окончательной,
+// если сообщение отправлено не менее 48 часов назад или у него нет адаптера доставки.
+func (d *Deleter) deleteOne(
+	ctx context.Context,
+	m models.SentMessage,
+) (markDeleted, terminalFailure bool) {
 	var del msgDeleter
 
 	switch m.ChType {
@@ -141,10 +180,7 @@ func (d *Deleter) deleteOne(ctx context.Context, m models.SentMessage) bool {
 		}
 	}
 
-	// del остаётся nil, если ChType не tg/max, MessageID == 0 и
-	// MessageIDStr == nil — адаптер доставки определить нечем. Такое
-	// сообщение не связано ни с одним каналом, поэтому логируем и сразу
-	// помечаем удалённым.
+	// Без адаптера повторная попытка ничего не изменит.
 	if del == nil {
 		d.log.ErrorContext(
 			ctx,
@@ -152,7 +188,7 @@ func (d *Deleter) deleteOne(ctx context.Context, m models.SentMessage) bool {
 			slog.Any("id", m.ID),
 		)
 
-		return true
+		return true, true
 	}
 
 	if err := del.DeleteMsg(ctx, m); err != nil {
@@ -162,10 +198,12 @@ func (d *Deleter) deleteOne(ctx context.Context, m models.SentMessage) bool {
 			slog.Any("err", err),
 		)
 
-		return time.Since(m.Time) >= 48*time.Hour
+		expired := time.Since(m.Time) >= 48*time.Hour
+
+		return expired, expired
 	}
 
-	return true
+	return true, false
 }
 
 // clearDeletedMessages физически удаляет из хранилища сообщения, уже отмеченные удалёнными.

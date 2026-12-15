@@ -62,7 +62,7 @@ const lastReportRunStatus = `-- name: LastReportRunStatus :one
 select status from report_runs
 where report_name = $1 and kind in ('cron', 'manual')
   and (status <> 'skipped' or reason is distinct from 'duplicate')
-order by started_at desc
+order by finished_at desc, id desc
 limit 1
 `
 

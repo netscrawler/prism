@@ -50,6 +50,23 @@ func TestAppendCtxKeepsSiblingFieldsIndependent(t *testing.T) {
 	}
 }
 
+func TestWithoutLogsSuppressesOnlyBoundOperation(t *testing.T) {
+	var out bytes.Buffer
+
+	log := getLogger(
+		"json",
+		&out,
+		nil,
+	).WithGroup("fields").
+		With("module", "alert")
+	ctx := t.Context()
+	log.ErrorContext(WithoutLogs(ctx), "private recipient error")
+	log.ErrorContext(ctx, "public error category")
+
+	require.NotContains(t, out.String(), "private recipient error")
+	require.Contains(t, out.String(), "public error category")
+}
+
 // TestSetup_ExcludeFields проверяет исключение настроенных атрибутов из записи журнала.
 func TestSetup_ExcludeFields(t *testing.T) {
 	tests := []struct {

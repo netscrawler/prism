@@ -32,6 +32,8 @@ const (
 	RunStatusFailed RunStatus = "failed"
 	// RunStatusPartial — запуск с частичным успехом.
 	RunStatusPartial RunStatus = "partial"
+	// RunStatusInterrupted — прерванный запуск.
+	RunStatusInterrupted RunStatus = "interrupted"
 )
 
 // RunReasonDuplicate означает пропуск отправки из-за неизменившихся данных.
@@ -64,6 +66,12 @@ type Run struct {
 	FinishedAt time.Time
 	// Nodes содержит только метаданные узлов графа.
 	Nodes []RunNodeTelemetry
+}
+
+// IsFailure отмечает статусы сбоя, включая частичный и прерванный запуск.
+func (s RunStatus) IsFailure() bool {
+	return s == RunStatusFailed || s == RunStatusPartial ||
+		s == RunStatusInterrupted
 }
 
 // RunNodeTelemetry хранит метаданные узла без содержимого таблиц и файлов.

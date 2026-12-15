@@ -1,0 +1,362 @@
+package alert
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"log/slog"
+	"strings"
+	"testing"
+	"testing/synctest"
+	"time"
+
+	"support_bot/internal/metrics"
+	"support_bot/internal/models"
+	"support_bot/internal/runlog"
+	"support_bot/internal/store"
+	"support_bot/internal/testpostgres"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/prometheus/client_golang/prometheus/testutil"
+	"github.com/stretchr/testify/require"
+)
+
+func TestPostgresAlertRulesScopeAndCooldown(t *testing.T) {
+	pool, reportID, recipientID := alertFixture(t)
+	ctx := t.Context()
+	groupID := uuid.New()
+	_, err := pool.Exec(
+		ctx,
+		"insert into access_groups (id, name, name_norm) values ($1, 'Ops', 'ops')",
+		groupID,
+	)
+	require.NoError(t, err)
+
+	_, err = pool.Exec(
+		ctx,
+		"insert into report_access_groups values ($1, $2)",
+		reportID,
+		groupID,
+	)
+	require.NoError(t, err)
+
+	_, err = pool.Exec(ctx, `
+		insert into alert_rules (id, name, scope_kind, scope_ids, events, recipient_id)
+		values ($1, 'group', 'groups', array[$2::uuid], array['failed', 'recovered'], $3),
+		       ($4, 'report', 'reports', array[$5::uuid], array['interrupted'], $3),
+		       ($6, 'all', 'all', array[]::uuid[], array['partial'], $3)
+	`, uuid.New(), groupID, recipientID, uuid.New(), reportID, uuid.New())
+	require.NoError(t, err)
+
+	_, err = pool.Exec(
+		ctx,
+		"update alert_rules set enabled = false where name = 'all'",
+	)
+	require.NoError(t, err)
+
+	type sentAlert struct {
+		text      string
+		recipient models.Recipient
+	}
+
+	failedMetric := metrics.AlertsFailed.WithLabelValues("interrupted")
+	failures := testutil.ToFloat64(failedMetric)
+	suppressedMetric := metrics.AlertsSuppressed.WithLabelValues("failed")
+	suppressed := testutil.ToFloat64(suppressedMetric)
+	sent := make(chan sentAlert, 8)
+	log := slog.New(slog.DiscardHandler)
+	clock := time.Date(2026, 12, 15, 8, 0, 0, 0, time.UTC)
+
+	p := New(
+		pool,
+		func(_ context.Context, recipient models.Recipient, text string) error {
+			sent <- sentAlert{text: text, recipient: recipient}
+
+			if strings.Contains(text, "interrupted") {
+				return errors.New("delivery unavailable")
+			}
+
+			return nil
+		},
+		log,
+	)
+
+	p.now = func() time.Time { return clock }
+
+	run := models.Run{
+		ReportName: "orders",
+		Kind:       models.RunKindCron,
+		Error:      "private report data",
+	}
+	process := func(kind models.RunKind, status models.RunStatus, expected bool) {
+		run.Kind, run.Status, run.FinishedAt = kind, status, clock
+
+		matched, processErr := p.Process(ctx, run)
+		require.NoError(t, processErr)
+		require.Equal(t, expected, matched, status)
+	}
+	next := func(event string) sentAlert {
+		select {
+		case item := <-sent:
+			require.Contains(t, item.text, "Событие: "+event)
+
+			return item
+
+		case <-time.After(5 * time.Second):
+			t.Fatal("правило не отправило уведомление")
+
+			return sentAlert{}
+		}
+	}
+
+	process(models.RunKindTest, models.RunStatusFailed, false)
+	process("preview", models.RunStatusFailed, false)
+	process(models.RunKindCron, models.RunStatusSuccess, false)
+	process(models.RunKindCron, models.RunStatusFailed, true)
+
+	first := next("failed")
+	require.Contains(t, first.text, "orders (Заказы)")
+	require.Contains(t, first.text, "2026-12-15T08:00:00Z")
+	require.Contains(t, first.text, "run_failed")
+	require.NotContains(t, first.text, run.Error)
+	require.Equal(
+		t,
+		models.RecipientType(models.EmailRecipient),
+		first.recipient.Type,
+	)
+	require.Equal(t, []string{"ops@example.test"}, first.recipient.Email.Dest)
+
+	clock = clock.Add(5 * time.Minute)
+
+	process(models.RunKindCron, models.RunStatusFailed, true)
+	require.InDelta(
+		t,
+		suppressed+1,
+		testutil.ToFloat64(suppressedMetric),
+		0.001,
+	)
+
+	repo := store.NewRunStore(pool)
+	fallback := new(rejectFallback)
+	rec := runlog.New(repo, fallback, p.Process, runlog.Config{}, log)
+	require.NoError(t, repo.Insert(ctx, models.Run{
+		ReportName: run.ReportName,
+		Kind:       models.RunKindCron,
+		Status:     models.RunStatusSuccess,
+		StartedAt: clock.Add(
+			-2 * time.Minute,
+		),
+		FinishedAt: clock.Add(-time.Minute),
+	}))
+
+	run.StartedAt = clock.Add(-5 * time.Minute)
+	require.NoError(t, repo.Insert(ctx, run))
+
+	status, found, err := repo.LastStatus(ctx, run.ReportName)
+	require.NoError(t, err)
+	require.True(t, found)
+	require.Equal(t, models.RunStatusFailed, status)
+
+	run.Status, run.FinishedAt = models.RunStatusSkipped, clock.Add(time.Second)
+	rec.Record(ctx, run)
+	require.False(t, fallback.called)
+	require.Empty(t, sent)
+
+	process(models.RunKindManual, models.RunStatusSuccess, true)
+	next(recovered)
+	process(models.RunKindCron, models.RunStatusSuccess, false)
+
+	run.Kind, run.Status = models.RunKindCron, models.RunStatusInterrupted
+	run.FinishedAt = clock.Add(2 * time.Second)
+	rec.Record(ctx, run)
+	next("interrupted")
+	require.Eventually(t, func() bool {
+		return testutil.ToFloat64(failedMetric) == failures+1
+	}, time.Second, time.Millisecond)
+
+	status, found, err = repo.LastStatus(ctx, run.ReportName)
+	require.NoError(t, err)
+	require.True(t, found)
+	require.Equal(t, models.RunStatusInterrupted, status)
+	require.False(t, fallback.called)
+
+	clock = clock.Add(10 * time.Minute)
+
+	process(models.RunKindCron, models.RunStatusSuccess, true)
+	next(recovered)
+	process(models.RunKindCron, models.RunStatusFailed, true)
+	next("failed")
+	process(models.RunKindCron, models.RunStatusPartial, false)
+
+	_, err = pool.Exec(
+		ctx,
+		"insert into reports (id, name, dsl) values ($1, 'outside', '{}')",
+		uuid.New(),
+	)
+	require.NoError(t, err)
+
+	run.ReportName = "outside"
+
+	process(models.RunKindCron, models.RunStatusInterrupted, false)
+	process(models.RunKindCron, models.RunStatusFailed, false)
+}
+
+func TestPostgresAlertRulesSerializeConcurrentTransitions(t *testing.T) {
+	pool, _, recipientID := alertFixture(t)
+	ctx := t.Context()
+	_, err := pool.Exec(ctx, `
+		insert into alert_rules (id, name, scope_kind, events, recipient_id)
+		values ($1, 'global', 'all', array['failed', 'recovered'], $2)
+	`, uuid.New(), recipientID)
+	require.NoError(t, err)
+
+	events := make(chan string, 4)
+	p := New(
+		pool,
+		func(_ context.Context, _ models.Recipient, text string) error {
+			events <- text
+
+			return nil
+		},
+		slog.New(slog.DiscardHandler),
+	)
+
+	runConcurrently := func(status models.RunStatus) int {
+		t.Helper()
+
+		type result struct {
+			matched bool
+			err     error
+		}
+
+		start := make(chan struct{})
+		done := make(chan result, 2)
+
+		for range 2 {
+			go func() {
+				<-start
+
+				matched, err := p.Process(ctx, models.Run{
+					ReportName: "orders",
+					Kind:       models.RunKindCron,
+					Status:     status,
+				})
+				done <- result{matched: matched, err: err}
+			}()
+		}
+
+		close(start)
+
+		var matches int
+
+		for range 2 {
+			value := <-done
+			require.NoError(t, value.err)
+
+			if value.matched {
+				matches++
+			}
+		}
+
+		return matches
+	}
+
+	metric := metrics.AlertsSuppressed.WithLabelValues("failed")
+	before := testutil.ToFloat64(metric)
+
+	require.Equal(t, 2, runConcurrently(models.RunStatusFailed))
+	require.InDelta(t, before+1, testutil.ToFloat64(metric), 0.001)
+	require.Equal(t, 1, runConcurrently(models.RunStatusSuccess))
+
+	msgs := make([]string, 0, 2)
+	for range 2 {
+		select {
+		case msg := <-events:
+			msgs = append(msgs, msg)
+		case <-time.After(5 * time.Second):
+			t.Fatal("правило не отправило уведомление")
+		}
+	}
+
+	allMsgs := strings.Join(msgs, "\n")
+	require.Contains(t, allMsgs, "Событие: failed")
+	require.Contains(t, allMsgs, "Событие: recovered")
+
+	var reserved int
+
+	require.NoError(
+		t,
+		pool.QueryRow(ctx, "select count(*) from alert_state").Scan(&reserved),
+	)
+	require.Equal(t, 1, reserved)
+}
+
+func TestAlertDeliveryDeadlineAndSafeFailure(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		var out bytes.Buffer
+
+		metric := metrics.AlertsFailed.WithLabelValues("failed")
+		before := testutil.ToFloat64(metric)
+		p := New(
+			nil,
+			func(ctx context.Context, _ models.Recipient, _ string) error {
+				<-ctx.Done()
+
+				return errors.Join(
+					ctx.Err(),
+					errors.New("ops@example.test private report data"),
+				)
+			},
+			slog.New(slog.NewTextHandler(&out, nil)),
+		)
+		started := time.Now()
+
+		p.deliver(t.Context(), models.Recipient{}, "unsafe detail", "failed")
+
+		require.Equal(t, 30*time.Second, time.Since(started))
+		require.InDelta(t, before+1, testutil.ToFloat64(metric), 0.001)
+		require.Contains(t, out.String(), "reason=timeout")
+		require.NotContains(t, out.String(), "ops@example.test")
+		require.NotContains(t, out.String(), "private report data")
+		require.NotContains(t, out.String(), "unsafe detail")
+	})
+}
+
+type rejectFallback struct{ called bool }
+
+func (f *rejectFallback) Alert(context.Context, string) error {
+	f.called = true
+
+	return nil
+}
+
+func alertFixture(t *testing.T) (*pgxpool.Pool, uuid.UUID, int32) {
+	t.Helper()
+
+	pool := testpostgres.NewPool(t, "../../migrations/init.sql")
+	ctx := t.Context()
+	reportID := uuid.New()
+
+	_, err := pool.Exec(ctx, `
+		insert into reports (id, name, dsl)
+		values ($1, 'orders', '{"title": "Заказы"}')
+	`, reportID)
+	require.NoError(t, err)
+
+	var recipientID int32
+
+	err = pool.QueryRow(ctx, `
+		with template as (
+			insert into email_templates (dest, subject)
+			values (array['ops@example.test'], 'Template')
+			returning id
+		)
+		insert into recipients (public_id, name, type, email_id)
+		select $1, 'ops', 'email', id from template
+		returning id
+	`, uuid.New()).Scan(&recipientID)
+	require.NoError(t, err)
+
+	return pool, reportID, recipientID
+}

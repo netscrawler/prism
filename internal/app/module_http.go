@@ -8,6 +8,7 @@ import (
 	"net/netip"
 	"time"
 
+	"support_bot/internal/alert"
 	apihttp "support_bot/internal/api/http"
 	apihandlers "support_bot/internal/api/http/handlers"
 	"support_bot/internal/auth"
@@ -60,6 +61,8 @@ type authDeps struct {
 	Reports *apihandlers.ReportsHandler
 	// SharedEntities обслуживает справочники доставки и расписания.
 	SharedEntities *apihandlers.SharedEntitiesHandler
+	// AlertRules обслуживает правила алертов.
+	AlertRules *apihandlers.AlertRulesHandler
 	// EditorContracts обслуживает контракты редактора отчётов.
 	EditorContracts *apihandlers.EditorContractsHandler
 	// Sessions управляет сеансами входа.
@@ -166,6 +169,9 @@ func newAuthDeps(
 			log,
 			location,
 		),
+		AlertRules: apihandlers.NewAlertRulesHandler(
+			alert.NewRuleStore(db.GetConn(), log), cfg.HTTP.MaxBodyBytes, log,
+		),
 		EditorContracts: apihandlers.NewEditorContractsHandler(
 			sources,
 			sqlcgen.New(db.GetConn()),
@@ -220,6 +226,7 @@ func newHTTPServer(
 	reportsHandler *apihandlers.ReportsHandler,
 	editorContractsHandler *apihandlers.EditorContractsHandler,
 	sharedEntitiesHandler *apihandlers.SharedEntitiesHandler,
+	alertRulesHandler *apihandlers.AlertRulesHandler,
 	sessions *auth.Sessions,
 	rl *auth.RateLimiter,
 	trusted []netip.Prefix,
@@ -237,6 +244,7 @@ func newHTTPServer(
 			Reports:         reportsHandler,
 			EditorContracts: editorContractsHandler,
 			SharedEntities:  sharedEntitiesHandler,
+			AlertRules:      alertRulesHandler,
 			Sessions:        sessions,
 			Limiter:         rl,
 			Trusted:         trusted,

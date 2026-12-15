@@ -17,6 +17,16 @@ Prometheus-сервер поднимается на `metrics.addr` (по умо�
 | `sbot_report_run_duration_seconds` | histogram | `kind`, `report` | Длительность запуска (`FinishedAt - StartedAt`) |
 | `sbot_report_last_success_timestamp_seconds` | gauge | `report` | Unix-время последнего запуска `cron`/`manual` со статусом `success` |
 
+## Правила алертов
+
+Метка `event` принимает значения `failed`, `partial`, `interrupted` и `recovered`.
+
+| Метрика | Тип | Метки | Что значит |
+|---|---|---|---|
+| `sbot_alerts_sent_total` | counter | `event` | Уведомления, доставленные по правилам |
+| `sbot_alerts_suppressed_total` | counter | `event` | Совпадения, для которых ещё действует cooldown |
+| `sbot_alerts_failed_total` | counter | `event` | Уведомления по правилам с ошибкой доставки, включая таймаут |
+
 ## Узлы графа
 
 Метрики обновляются при завершении графа. Метка `component` содержит имя компонента из реестра, а `code` — стабильный код ошибки. Для поиска отдельного исполнения в журнале используются поля логов `run_id` и `node_id`.

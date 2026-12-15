@@ -5,6 +5,8 @@ import (
 	"fmt"
 
 	"support_bot/internal/db/sqlcgen"
+
+	"github.com/google/uuid"
 )
 
 // RecipientsUsingChat возвращает получателей с прямой ссылкой на чат.
@@ -47,6 +49,25 @@ func ReportsUsingRecipient(
 	}
 
 	return rows, nil
+}
+
+// AlertRulesUsingRecipient возвращает ID правил алертов, включая отключённые.
+func AlertRulesUsingRecipient(
+	ctx context.Context,
+	q *sqlcgen.Queries,
+	id int32,
+) ([]uuid.UUID, error) {
+	rows, err := q.ListAlertRulesUsingRecipient(ctx, id)
+	if err != nil {
+		return nil, fmt.Errorf("list alert rules using recipient: %w", err)
+	}
+
+	ids := make([]uuid.UUID, len(rows))
+	for i, row := range rows {
+		ids[i] = uuid.UUID(row.Bytes)
+	}
+
+	return ids, nil
 }
 
 // ReportsUsingCron возвращает отчёты, включая архивные, со ссылкой на крон.

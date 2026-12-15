@@ -19,6 +19,12 @@ join report_recipients rr on rr.report_id = r.id
 where rr.recipient_id = $1
 order by r.name;
 
+-- name: ListAlertRulesUsingRecipient :many
+select id
+from alert_rules
+where recipient_id = $1
+order by id;
+
 -- name: ListReportsUsingCron :many
 select r.id, r.name, r.archived
 from reports r
