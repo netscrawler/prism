@@ -17,6 +17,7 @@ import (
 	"path/filepath"
 	"slices"
 
+	"support_bot/internal/audit"
 	"support_bot/internal/config"
 	"support_bot/internal/connection"
 	"support_bot/internal/db/sqlcgen"
@@ -417,37 +418,29 @@ func applyDSLs(args []string) error {
 		return err
 	}
 
-	reportsStore := store.NewReportStore(db.GetConn(), slog.Default())
+	writer := service.NewReportWriter(db.GetConn(), provider, slog.Default())
 
+	ctx = audit.WithActor(ctx, ctlActor())
+
+	return applyReportFiles(ctx, writer, files, os.Stdout)
+}
+
+func applyReportFiles(
+	ctx context.Context,
+	writer *service.ReportWriter,
+	files []string,
+	out io.Writer,
+) error {
 	var failures []error
 
 	for _, f := range files {
 		if filepath.Ext(f) != ".json" {
-			fmt.Fprintf(os.Stderr, "Skipping file %s: not a JSON file\n", f)
+			fmt.Fprintf(out, "Skipping file %s: not a JSON file\n", f)
 
 			continue
 		}
 
-		file, err := os.ReadFile(f)
-		if err != nil {
-			failures = append(failures, fmt.Errorf("read %s: %w", f, err))
-
-			continue
-		}
-
-		fmt.Fprintf(os.Stdout, "Saving report %s\n", f)
-
-		parsed, err := readReportDSL(ctx, file)
-		if err == nil {
-			err = reportsStore.CreateDSL(
-				ctx,
-				parsed.raw,
-				parsed.recipients,
-				parsed.crons,
-				provider,
-			)
-		}
-
+		err := applyReportFile(ctx, writer, f)
 		if err != nil {
 			failures = append(
 				failures,
@@ -457,10 +450,44 @@ func applyDSLs(args []string) error {
 			continue
 		}
 
-		fmt.Fprintf(os.Stdout, "Saved report %s\n", f)
+		fmt.Fprintf(
+			out,
+			"Отчёт %s сохранён выключенным. Включите его через ЛК.\n",
+			f,
+		)
 	}
 
 	return errors.Join(failures...)
+}
+
+func applyReportFile(
+	ctx context.Context,
+	writer *service.ReportWriter,
+	file string,
+) error {
+	raw, err := os.ReadFile(file)
+	if err != nil {
+		return err
+	}
+
+	report, err := readReportDSL(ctx, raw)
+	if err != nil {
+		return err
+	}
+
+	doc, err := reportMembers(report.raw)
+	if err != nil {
+		return err
+	}
+
+	doc["active"] = jsontext.Value("false")
+
+	raw, err = writeReportMembers(doc)
+	if err != nil {
+		return err
+	}
+
+	return writer.Import(ctx, raw, report.recipients, report.crons)
 }
 
 // validateDSLs проверяет определения отчётов в указанных файлах.

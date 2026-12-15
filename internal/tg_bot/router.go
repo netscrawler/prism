@@ -39,6 +39,7 @@ var (
 		"show_user",
 		"manage_chats",
 		"confirm_delete_chat_by_id",
+		"chat_del",
 		"confirm_delete_chat",
 		"delete_chat_by_id",
 		"delete_chat",
@@ -46,6 +47,7 @@ var (
 		"show_chat",
 		"manage_cron",
 		"list_cron",
+		"cron_set",
 		"start_cron",
 		"stop_cron",
 		"back",
@@ -151,28 +153,24 @@ func NewRouter(
 	)
 	delivery.HandleCallbackQuery(
 		adminH.ConfirmDeleteChat,
-		th.CallbackDataPrefix("confirm_delete_chat_by_id;"),
+		th.CallbackDataPrefix("chat_del;"),
 	)
 	delivery.HandleCallbackQuery(
 		adminH.ShowChat,
 		th.CallbackDataPrefix("show_chat_by_id;"),
 	)
+	delivery.HandleCallbackQuery(adminH.ListCrons, th.Or(
+		th.CallbackDataEqual("manage_cron"), th.CallbackDataEqual("list_cron"),
+		th.CallbackDataPrefix("list_cron;"),
+	))
 	delivery.HandleCallbackQuery(
-		adminH.ManageCrons,
-		th.CallbackDataEqual("manage_cron"),
+		adminH.ToggleCron,
+		th.CallbackDataPrefix("cron_set;"),
 	)
-	delivery.HandleCallbackQuery(
-		adminH.ListCrons,
-		th.CallbackDataEqual("list_cron"),
-	)
-	delivery.HandleCallbackQuery(
-		adminH.StartJobs,
-		th.CallbackDataEqual("start_cron"),
-	)
-	delivery.HandleCallbackQuery(
-		adminH.StopJobs,
-		th.CallbackDataEqual("stop_cron"),
-	)
+	delivery.HandleCallbackQuery(adminH.RefreshDeliveryMenu, th.Or(
+		th.CallbackDataEqual("start_cron"), th.CallbackDataEqual("stop_cron"),
+		th.CallbackDataPrefix("confirm_delete_chat_by_id;"),
+	))
 	// Generic back handler to return to admin main menu from any submenu
 	admin.HandleCallbackQuery(adminH.Back, th.CallbackDataEqual("back"))
 

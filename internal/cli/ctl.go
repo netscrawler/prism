@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"support_bot/internal/audit"
 	"support_bot/internal/config"
 	"support_bot/internal/postgres"
 	"support_bot/internal/processor/lua"
@@ -180,6 +181,8 @@ func saveScript(args []string) error {
 	if err != nil {
 		return err
 	}
+
+	ctx = audit.WithActor(ctx, ctlActor())
 
 	mng := service.NewScriptManager(store.NewScriptStore(db.GetConn()))
 

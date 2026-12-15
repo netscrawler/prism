@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"support_bot/internal/audit"
 	"support_bot/internal/config"
 	"support_bot/internal/connection"
 	"support_bot/internal/pkg/secret"
@@ -18,12 +19,18 @@ import (
 )
 
 const (
-	importActor     = "operator"
+	importActor     = "system:operator"
 	importPassword  = "test-grafana-import-password"
 	importLockQuery = "select pg_advisory_xact_lock"
 )
 
 type importArg func(any) bool
+
+var importAuditActor = audit.Actor{
+	Login:  importActor,
+	Method: audit.MethodCtl,
+	OpID:   "test-import",
+}
 
 func (arg importArg) Match(value any) bool { return arg(value) }
 
@@ -88,7 +95,13 @@ func TestImportConnectionsRepeatIsNoop(t *testing.T) {
 
 	pool.ExpectCommit()
 
-	n, err := importConnections(t.Context(), pool, cipher, entries, importActor)
+	n, err := importConnections(
+		t.Context(),
+		pool,
+		cipher,
+		entries,
+		importAuditActor,
+	)
 	require.NoError(t, err)
 	require.Equal(t, len(entries), n)
 
@@ -100,7 +113,13 @@ func TestImportConnectionsRepeatIsNoop(t *testing.T) {
 
 	pool.ExpectCommit()
 
-	n, err = importConnections(t.Context(), pool, cipher, entries, importActor)
+	n, err = importConnections(
+		t.Context(),
+		pool,
+		cipher,
+		entries,
+		importAuditActor,
+	)
 	require.NoError(t, err)
 	require.Zero(t, n)
 }
@@ -129,7 +148,7 @@ func TestImportConflictRollsBackEarlierWriteAndAudit(t *testing.T) {
 		pool,
 		cipher,
 		[]connection.Entry{entry},
-		importActor,
+		importAuditActor,
 	)
 	require.NoError(t, err)
 
@@ -159,7 +178,7 @@ func TestImportConflictRollsBackEarlierWriteAndAudit(t *testing.T) {
 		pool,
 		cipher,
 		[]connection.Entry{first, entry},
-		importActor,
+		importAuditActor,
 	)
 	require.Zero(t, n)
 	require.ErrorContains(
@@ -179,7 +198,13 @@ func TestImportHidesDatabaseErrorPayload(t *testing.T) {
 	pool.ExpectExec(importLockQuery).WillReturnError(errors.New(importPassword))
 	pool.ExpectRollback()
 
-	n, err := importConnections(t.Context(), pool, cipher, nil, importActor)
+	n, err := importConnections(
+		t.Context(),
+		pool,
+		cipher,
+		nil,
+		importAuditActor,
+	)
 	require.Zero(t, n)
 	require.ErrorContains(t, err, "lock connection import")
 	require.NotContains(t, err.Error(), importPassword)

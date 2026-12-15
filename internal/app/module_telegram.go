@@ -11,7 +11,7 @@ import (
 	eventcreator "support_bot/internal/event_creator"
 	maxbot "support_bot/internal/max_bot"
 	"support_bot/internal/postgres"
-	"support_bot/internal/sheduler"
+	"support_bot/internal/shareddelivery"
 	reportstore "support_bot/internal/store"
 	tgbot "support_bot/internal/tg_bot"
 	"support_bot/internal/tg_bot/handlers"
@@ -30,10 +30,8 @@ var telegramModule = fx.Module(
 	fx.Provide(
 		newTelegramBot,
 		newMaxBot,
-		newChatStore,
 		newNotify,
-		newChatService,
-		newScheduleAPI,
+		newDeliveryService,
 		newReportService,
 		newAdminHandler,
 		newUserHandler,
@@ -65,11 +63,6 @@ func newMaxBot(
 	return maxBot, nil
 }
 
-// newChatStore создаёт хранилище чатов из основного пула PostgreSQL.
-func newChatStore(rdb *postgres.DB, log *slog.Logger) *reportstore.ChatStore {
-	return reportstore.NewChatStore(rdb.GetConn(), log)
-}
-
 // newNotify создаёт сервис уведомлений пользователей.
 func newNotify(
 	tg *telegram.ChatAdaptor,
@@ -79,36 +72,31 @@ func newNotify(
 	return service.NewNotify(tg, sessions, log)
 }
 
-// newChatService создаёт сервис управления чатами и уведомлениями.
-func newChatService(
-	chatStore *reportstore.ChatStore,
+// newDeliveryService создаёт сервис настроек доставки бота поверх хранилища ЛК.
+func newDeliveryService(
+	rdb *postgres.DB,
 	notify *service.Notify,
 	sessions *auth.Sessions,
-) *service.Chat {
-	return service.NewChat(chatStore, notify, sessions.TelegramPrincipal)
-}
-
-// newScheduleAPI связывает канал команд с API планировщика.
-func newScheduleAPI(shdAPI chan sheduler.SheduleAPIEvent) *sheduler.SheduleAPI {
-	return sheduler.NewSheduleAPI(shdAPI)
+) *service.Delivery {
+	return service.NewDelivery(
+		shareddelivery.NewStore(rdb.GetConn()),
+		notify,
+		sessions.TelegramPrincipal,
+	)
 }
 
 // newReportService создаёт Telegram-сервис управления отчётами.
 func newReportService(
-	shed *sheduler.SheduleAPI,
 	evAPI *eventcreator.EventAPI,
 	reportStore *reportstore.ReportStore,
 	runStore *reportstore.RunStore,
-	sessions *auth.Sessions,
 	log *slog.Logger,
 	location *time.Location,
 ) *service.Report {
 	return service.NewReportService(
-		shed,
 		evAPI,
 		reportStore,
 		runStore,
-		sessions.TelegramPrincipal,
 		log,
 		location,
 	)
@@ -117,12 +105,12 @@ func newReportService(
 // newAdminHandler создаёт обработчик команд администратора.
 func newAdminHandler(
 	tgBot *telego.Bot,
-	chatService *service.Chat,
+	deliveryService *service.Delivery,
 	reportService *service.Report,
 ) *handlers.AdminHandler {
 	return handlers.NewAdminHandler(
 		tgBot,
-		chatService,
+		deliveryService,
 		reportService,
 	)
 }

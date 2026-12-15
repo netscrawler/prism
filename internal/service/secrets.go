@@ -80,8 +80,8 @@ func (w *SecretWriter) Create(
 			return err
 		}
 
-		if err := keys.Validate(name); err != nil {
-			return &SecretValidationError{Field: "name", Message: err.Error()}
+		if err := validateSecretName(name); err != nil {
+			return err
 		}
 
 		normalized, err := validateSecretInput(host, value)
@@ -94,37 +94,9 @@ func (w *SecretWriter) Create(
 			return err
 		}
 
-		actor, _ := audit.ActorFrom(ctx)
-		row, err := q.InsertSecret(ctx, sqlcgen.InsertSecretParams{
-			ID:    pgtype.UUID{Bytes: uuid.New(), Valid: true},
-			Name:  name,
-			Host:  normalized,
-			Value: ciphertext,
-			UpdatedByID: pgtype.UUID{
-				Bytes: actor.ID,
-				Valid: actor.ID != uuid.Nil,
-			},
-			UpdatedByLogin: actor.Login,
-		})
+		created, err = insertSecret(ctx, q, name, normalized, ciphertext)
 
-		if errors.Is(err, pgx.ErrNoRows) {
-			return ErrSecretNameConflict
-		}
-
-		if err != nil {
-			return fmt.Errorf("insert secret: %w", err)
-		}
-
-		created = store.SecretMetadata(row)
-
-		return writeSecretAudit(
-			ctx,
-			q,
-			"secret.create",
-			created.ID,
-			nil,
-			&created,
-		)
+		return err
 	})
 	if err != nil {
 		return store.SecretDetails{}, err
@@ -154,52 +126,16 @@ func (w *SecretWriter) Update(
 			return err
 		}
 
-		var provider connection.Provider = connection.NewStore(q, w.cipher)
-
-		if w.source != nil && w.source.Mode() == connection.ConfigMode {
-			provider = w.source
-		}
-
-		incompatible, err := store.CheckSecretHostChange(
-			ctx, provider, before.Host, normalized, usage,
-		)
-		if err != nil {
-			return err
-		}
-
-		if len(incompatible) != 0 {
-			return &SecretHostConflictError{Usage: incompatible}
-		}
-
-		actor, _ := audit.ActorFrom(ctx)
-
-		row, err := q.ReplaceSecret(ctx, sqlcgen.ReplaceSecretParams{
-			ID:    before.ID,
-			Host:  normalized,
-			Value: ciphertext,
-			UpdatedByID: pgtype.UUID{
-				Bytes: actor.ID,
-				Valid: actor.ID != uuid.Nil,
-			},
-			UpdatedByLogin: actor.Login,
-		})
-		if err != nil {
-			return fmt.Errorf("replace secret: %w", err)
-		}
-
-		updated = store.SecretDetails{
-			SecretMetadata: store.SecretMetadata(row),
-			Usage:          usage,
-		}
-
-		return writeSecretAudit(
+		updated, err = w.replaceSecret(
 			ctx,
 			q,
-			"secret.update",
-			before.ID,
-			&before,
-			&updated.SecretMetadata,
+			before,
+			normalized,
+			ciphertext,
+			usage,
 		)
+
+		return err
 	})
 	if err != nil {
 		return store.SecretDetails{}, err
@@ -216,23 +152,124 @@ func (w *SecretWriter) Delete(
 	return w.mutate(ctx, id, revision, func(
 		q *sqlcgen.Queries, before store.SecretMetadata, usage []deps.SecretUsage,
 	) error {
-		if len(usage) != 0 {
-			return &SecretInUseError{Usage: usage}
-		}
-
-		if _, err := q.DeleteSecret(ctx, before.Name); err != nil {
-			return fmt.Errorf("delete secret: %w", err)
-		}
-
-		return writeSecretAudit(
-			ctx,
-			q,
-			"secret.delete",
-			before.ID,
-			&before,
-			nil,
-		)
+		return deleteSecret(ctx, q, before, usage)
 	})
+}
+
+func insertSecret(
+	ctx context.Context,
+	q *sqlcgen.Queries,
+	name, host, ciphertext string,
+) (store.SecretMetadata, error) {
+	actor, _ := audit.ActorFrom(ctx)
+	row, err := q.InsertSecret(ctx, sqlcgen.InsertSecretParams{
+		ID:    pgtype.UUID{Bytes: uuid.New(), Valid: true},
+		Name:  name,
+		Host:  host,
+		Value: ciphertext,
+		UpdatedByID: pgtype.UUID{
+			Bytes: actor.ID,
+			Valid: actor.ID != uuid.Nil,
+		},
+		UpdatedByLogin: actor.Login,
+	})
+
+	if errors.Is(err, pgx.ErrNoRows) {
+		return store.SecretMetadata{}, ErrSecretNameConflict
+	}
+
+	if err != nil {
+		return store.SecretMetadata{}, fmt.Errorf("insert secret: %w", err)
+	}
+
+	created := store.SecretMetadata(row)
+
+	err = writeSecretAudit(ctx, q, "secret.create", created.ID, nil, &created)
+
+	return created, err
+}
+
+func (w *SecretWriter) replaceSecret(
+	ctx context.Context,
+	q *sqlcgen.Queries,
+	before store.SecretMetadata,
+	normalized, ciphertext string,
+	usage []deps.SecretUsage,
+) (store.SecretDetails, error) {
+	var provider connection.Provider = connection.NewStore(q, w.cipher)
+
+	if w.source != nil && w.source.Mode() == connection.ConfigMode {
+		provider = w.source
+	}
+
+	incompatible, err := store.CheckSecretHostChange(
+		ctx, provider, before.Host, normalized, usage,
+	)
+	if err != nil {
+		return store.SecretDetails{}, err
+	}
+
+	if len(incompatible) != 0 {
+		return store.SecretDetails{}, &SecretHostConflictError{
+			Usage: incompatible,
+		}
+	}
+
+	actor, _ := audit.ActorFrom(ctx)
+
+	row, err := q.ReplaceSecret(ctx, sqlcgen.ReplaceSecretParams{
+		ID:    before.ID,
+		Host:  normalized,
+		Value: ciphertext,
+		UpdatedByID: pgtype.UUID{
+			Bytes: actor.ID,
+			Valid: actor.ID != uuid.Nil,
+		},
+		UpdatedByLogin: actor.Login,
+	})
+	if err != nil {
+		return store.SecretDetails{}, fmt.Errorf("replace secret: %w", err)
+	}
+
+	updated := store.SecretDetails{
+		SecretMetadata: store.SecretMetadata(row),
+		Usage:          usage,
+	}
+
+	err = writeSecretAudit(
+		ctx,
+		q,
+		"secret.update",
+		before.ID,
+		&before,
+		&updated.SecretMetadata,
+	)
+
+	return updated, err
+}
+
+func deleteSecret(
+	ctx context.Context,
+	q *sqlcgen.Queries,
+	before store.SecretMetadata,
+	usage []deps.SecretUsage,
+) error {
+	if len(usage) != 0 {
+		return &SecretInUseError{Usage: usage}
+	}
+
+	if _, err := q.DeleteSecret(ctx, before.Name); err != nil {
+		return fmt.Errorf("delete secret: %w", err)
+	}
+
+	return writeSecretAudit(
+		ctx,
+		q,
+		"secret.delete",
+		before.ID,
+		&before,
+		nil,
+	)
 }
 
 func (w *SecretWriter) mutate(
@@ -273,6 +310,14 @@ func (w *SecretWriter) mutate(
 
 		return write(q, store.SecretMetadata(row), usages[row.Name])
 	})
+}
+
+func validateSecretName(name string) error {
+	if err := keys.Validate(name); err != nil {
+		return &SecretValidationError{Field: "name", Message: err.Error()}
+	}
+
+	return nil
 }
 
 func validateSecretInput(host, value string) (string, error) {

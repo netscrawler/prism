@@ -149,7 +149,7 @@ func TestRouterAccountAccess(t *testing.T) {
 		}, nil).
 		Times(3)
 
-	report := service.NewReportService(nil, nil, repo, testRunLister(
+	report := service.NewReportService(nil, repo, testRunLister(
 		func(_ context.Context, name string, limit int) ([]models.Run, error) {
 			require.Equal(t, "report", name)
 			require.Equal(t, 10, limit)
@@ -158,7 +158,7 @@ func TestRouterAccountAccess(t *testing.T) {
 
 			return []models.Run{run}, nil
 		},
-	), nil, slog.New(slog.DiscardHandler), time.UTC)
+	), slog.New(slog.DiscardHandler), time.UTC)
 	admin := handlers.NewAdminHandler(bot, nil, report)
 	user := handlers.NewUserHandler(bot, report)
 	NewRouter(bh, admin, &user, middlewares.NewMw(lookup), nil, nil)

@@ -18,18 +18,6 @@ var (
 		CallbackData: "manage_cron",
 	}
 
-	// StartCron включает рассылки по расписанию.
-	StartCron = telego.InlineKeyboardButton{
-		Text:         "▶️ Запустить рассылки",
-		CallbackData: "start_cron",
-	}
-
-	// StopCron останавливает рассылки по расписанию.
-	StopCron = telego.InlineKeyboardButton{
-		Text:         "⏹ Остановить рассылки",
-		CallbackData: "stop_cron",
-	}
-
 	// ListChats открывает список зарегистрированных чатов.
 	ListChats = telego.InlineKeyboardButton{
 		Text:         "📋 Список чатов",

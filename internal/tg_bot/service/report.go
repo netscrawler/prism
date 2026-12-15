@@ -12,7 +12,6 @@ import (
 	eventcreator "support_bot/internal/event_creator"
 	"support_bot/internal/models"
 	"support_bot/internal/params"
-	"support_bot/internal/sheduler"
 	"support_bot/internal/store"
 )
 
@@ -51,12 +50,8 @@ type Report struct {
 	// EventAPI ставит события генерации отчётов в очередь.
 	*eventcreator.EventAPI
 
-	// schedule передаёт команды планировщику.
-	schedule *sheduler.SheduleAPI
 	// repo загружает отчёты и их расписания из хранилища.
 	repo ReportProvider
-	// lookup повторно проверяет права перед переключением планировщика.
-	lookup auth.TelegramPrincipalLookup
 	// runs читает историю запусков отчётов.
 	runs RunLister
 	// location задаёт часовой пояс расписаний.
@@ -68,19 +63,15 @@ type Report struct {
 
 // NewReportService создаёт Telegram-сервис отчётов с очередями и хранилищами.
 func NewReportService(
-	shd *sheduler.SheduleAPI,
 	eventAPI *eventcreator.EventAPI,
 	repo ReportProvider,
 	runs RunLister,
-	lookup auth.TelegramPrincipalLookup,
 	log *slog.Logger,
 	location *time.Location,
 ) *Report {
 	l := log.With(slog.Any("module", "tg_bot.service.report"))
 
 	return &Report{
-		schedule: shd,
-		lookup:   lookup,
 		EventAPI: eventAPI,
 		repo:     repo,
 		runs:     runs,
@@ -208,25 +199,6 @@ func (r *Report) loadRunnableReport(
 	}
 
 	return report, nil
-}
-
-// SetCronRunning проверяет текущее право и переключает планировщик.
-func (r *Report) SetCronRunning(
-	ctx context.Context,
-	telegramID int64,
-	running bool,
-) error {
-	if err := authorizeDelivery(ctx, r.lookup, telegramID); err != nil {
-		return err
-	}
-
-	if running {
-		r.schedule.Start()
-	} else {
-		r.schedule.Stop()
-	}
-
-	return nil
 }
 
 // tgRecipient создаёт получателя разового отчёта для текущего Telegram-чата.

@@ -6,12 +6,17 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"log/slog"
 	"os"
 	"os/signal"
 	"strings"
 
+	"support_bot/internal/audit"
 	"support_bot/internal/config"
+	"support_bot/internal/connection"
+	"support_bot/internal/db/sqlcgen"
 	"support_bot/internal/pkg/secret"
+	"support_bot/internal/service"
 	"support_bot/internal/store"
 )
 
@@ -96,18 +101,32 @@ func secretCtl(args []string) error {
 	}
 	defer closeDB(ctx, db)
 
-	st := store.NewSecretStore(db.GetConn(), c)
+	ctx = audit.WithActor(ctx, ctlActor())
+
+	pool := db.GetConn()
 
 	switch cmd {
 	case secretSet:
-		if err := st.Set(ctx, *name, *host, value); err != nil {
+		source, err := connection.NewProvider(
+			ctx,
+			cfg.ConnectionEntries(),
+			sqlcgen.New(pool),
+			c,
+			slog.Default(),
+		)
+		if err != nil {
+			return err
+		}
+
+		writer := service.NewSecretWriter(pool, c, source)
+		if err := writer.SetFromCtl(ctx, *name, *host, value); err != nil {
 			return err
 		}
 
 		fmt.Fprintf(os.Stdout, "Secret %s saved\n", *name)
 
 	case secretList:
-		list, err := st.List(ctx)
+		list, err := store.NewSecretStore(pool, c).List(ctx)
 		if err != nil {
 			return err
 		}
@@ -117,7 +136,8 @@ func secretCtl(args []string) error {
 		}
 
 	case secretDelete:
-		if err := st.Delete(ctx, *name); err != nil {
+		writer := service.NewSecretWriter(pool, c, nil)
+		if err := writer.DeleteFromCtl(ctx, *name); err != nil {
 			return err
 		}
 

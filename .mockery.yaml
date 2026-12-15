@@ -27,7 +27,7 @@ packages:
       all: false
     interfaces:
       ReportProvider:
-      ChatProvider:
+      DeliveryProvider:
       AdminNotifier:
   support_bot/internal/sheduler:
     config:

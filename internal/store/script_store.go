@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 
+	"support_bot/internal/audit"
 	"support_bot/internal/db/sqlcgen"
 
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -11,13 +12,15 @@ import (
 
 // ScriptStore загружает и сохраняет Lua-скрипты в PostgreSQL.
 type ScriptStore struct {
+	pool txBeginner
+
 	// q выполняет типизированные запросы к PostgreSQL.
 	q *sqlcgen.Queries
 }
 
 // NewScriptStore создаёт хранилище скриптов поверх пула PostgreSQL.
 func NewScriptStore(pool *pgxpool.Pool) *ScriptStore {
-	return &ScriptStore{q: sqlcgen.New(pool)}
+	return &ScriptStore{pool: pool, q: sqlcgen.New(pool)}
 }
 
 // GetByName реализует lua.PluginProvider для загрузки исходного кода скрипта.
@@ -36,12 +39,29 @@ func (s *ScriptStore) GetByName(
 // Save сохраняет скрипт, не перезаписывая существующий с тем же именем —
 // CLI-команда script save исторически не обновляет уже сохранённые скрипты.
 func (s *ScriptStore) Save(ctx context.Context, name, script string) error {
-	if err := s.q.SaveScriptIfAbsent(
-		ctx,
-		sqlcgen.SaveScriptIfAbsentParams{Name: name, Script: script},
-	); err != nil {
-		return fmt.Errorf("save script: %w", err)
+	params := sqlcgen.SaveScriptIfAbsentParams{Name: name, Script: script}
+	if _, ok := audit.ActorFrom(ctx); !ok {
+		_, err := s.q.SaveScriptIfAbsent(ctx, params)
+		if err != nil {
+			return fmt.Errorf("save script: %w", err)
+		}
+
+		return nil
 	}
 
-	return nil
+	return ExecTx(ctx, s.pool, func(q *sqlcgen.Queries) error {
+		inserted, err := q.SaveScriptIfAbsent(ctx, params)
+		if err != nil {
+			return fmt.Errorf("save script: %w", err)
+		}
+
+		if inserted == 0 {
+			return nil
+		}
+
+		return audit.Write(ctx, q, audit.Event{
+			Action: "script.save", ObjectType: "script", ObjectKey: name,
+			Result: audit.ResultSuccess,
+		})
+	})
 }

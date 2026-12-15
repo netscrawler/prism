@@ -1,7 +1,6 @@
 package service
 
 import (
-	"context"
 	"log/slog"
 	"testing"
 	"time"
@@ -155,23 +154,4 @@ func TestReportListByAccountRole(t *testing.T) {
 			require.NoError(t, err)
 		})
 	}
-}
-
-func TestCronSwitchRejectsRevokedDeliveryPermission(t *testing.T) {
-	ctx := auth.WithPrincipal(t.Context(), deliveryActor)
-	svc := &Report{
-		lookup: func(_ context.Context, id int64) (auth.Principal, error) {
-			require.Equal(t, testTGID, id)
-
-			return auth.Principal{
-				AccountID: deliveryActor.AccountID,
-				Role:      auth.RoleEditor,
-			}, nil
-		},
-	}
-	require.ErrorIs(
-		t,
-		svc.SetCronRunning(ctx, testTGID, true),
-		auth.ErrInvalidCredentials,
-	)
 }

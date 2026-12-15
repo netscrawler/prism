@@ -20,7 +20,7 @@ func (q *Queries) GetScriptByName(ctx context.Context, name string) (string, err
 	return script, err
 }
 
-const saveScriptIfAbsent = `-- name: SaveScriptIfAbsent :exec
+const saveScriptIfAbsent = `-- name: SaveScriptIfAbsent :execrows
 insert into lua_scripts(name, script) values ($1, $2)
 on conflict (name) do nothing
 `
@@ -30,7 +30,10 @@ type SaveScriptIfAbsentParams struct {
 	Script string
 }
 
-func (q *Queries) SaveScriptIfAbsent(ctx context.Context, arg SaveScriptIfAbsentParams) error {
-	_, err := q.db.Exec(ctx, saveScriptIfAbsent, arg.Name, arg.Script)
-	return err
+func (q *Queries) SaveScriptIfAbsent(ctx context.Context, arg SaveScriptIfAbsentParams) (int64, error) {
+	result, err := q.db.Exec(ctx, saveScriptIfAbsent, arg.Name, arg.Script)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }

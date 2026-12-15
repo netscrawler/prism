@@ -8,7 +8,6 @@ import (
 	"log/slog"
 	"os"
 	"os/signal"
-	"os/user"
 	"reflect"
 
 	"support_bot/internal/audit"
@@ -19,7 +18,6 @@ import (
 	"support_bot/internal/postgres"
 	"support_bot/internal/store"
 
-	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 )
 
@@ -88,17 +86,12 @@ func connectionsCtl(args []string) error {
 	}
 	defer closeDB(ctx, db)
 
-	actor := "ctl"
-	if u, lookupErr := user.Current(); lookupErr == nil {
-		actor = u.Username
-	}
-
 	imported, err := importConnections(
 		ctx,
 		db.GetConn(),
 		cipher,
 		cfg.ConnectionEntries(),
-		actor,
+		ctlActor(),
 	)
 	if err != nil {
 		return err
@@ -114,11 +107,9 @@ func importConnections(
 	pool txPool,
 	cipher *secret.Cipher,
 	entries []connection.Entry,
-	actor string,
+	actor audit.Actor,
 ) (int, error) {
-	ctx = audit.WithActor(ctx, audit.Actor{
-		Login: actor, Method: audit.MethodCtl, OpID: uuid.New().String(),
-	})
+	ctx = audit.WithActor(ctx, actor)
 
 	imported := 0
 
@@ -129,7 +120,7 @@ func importConnections(
 
 		dst := connection.NewStore(q, cipher)
 		for _, entry := range entries {
-			created, err := importConnection(ctx, q, dst, entry, actor)
+			created, err := importConnection(ctx, q, dst, entry, actor.Login)
 			if err != nil {
 				return err
 			}

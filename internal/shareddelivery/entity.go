@@ -32,6 +32,7 @@ type RecipientInput struct {
 	NeedDeleteAfterEndOfDay *bool   `json:"need_delete_after_end_of_day"`
 	RemotePath              *string `json:"remote_path"`
 	Email                   *Email  `json:"email"`
+	legacyConfig            []byte
 }
 
 type ChatInput struct {

@@ -18,6 +18,10 @@ from secrets where id = $1;
 select id, name, host, revision, updated_at, updated_by_id, updated_by_login
 from secrets where id = $1 for update;
 
+-- name: LockSecretMetadataByName :one
+select id, name, host, revision, updated_at, updated_by_id, updated_by_login
+from secrets where name = $1 for update;
+
 -- name: InsertSecret :one
 insert into secrets (id, name, host, value, updated_by_id, updated_by_login)
 values ($1, $2, $3, $4, $5, $6)

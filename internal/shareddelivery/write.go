@@ -158,6 +158,7 @@ func writeRecipient(
 		_, err = q.CreateRecipient(ctx, sqlcgen.CreateRecipientParams{
 			PublicID:                id,
 			Name:                    input.Name,
+			Config:                  input.legacyConfig,
 			Type:                    &input.Type,
 			ChatID:                  chatID,
 			EmailID:                 emailID,

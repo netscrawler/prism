@@ -213,8 +213,6 @@ func (s *Store) Create(
 	kind Kind,
 	input WriteInput,
 ) (Entity, error) {
-	id := publicID(uuid.New())
-
 	var created storedEntity
 
 	err := db.ExecTx(ctx, s.pool, func(q *sqlcgen.Queries) error {
@@ -226,35 +224,10 @@ func (s *Store) Create(
 			return err
 		}
 
-		if err := writeEntity(
-			ctx,
-			q,
-			kind,
-			id,
-			nil,
-			input,
-			Usage{},
-		); err != nil {
-			return err
-		}
-
 		var err error
 
-		created, err = getEntity(ctx, q, kind, id)
+		created, err = createEntity(ctx, q, kind, input)
 		if err != nil {
-			return err
-		}
-
-		if err := writeAudit(
-			ctx,
-			q,
-			kind,
-			"create",
-			created.ID,
-			nil,
-			&created.Entity,
-			[]Report{},
-		); err != nil {
 			return err
 		}
 
@@ -268,15 +241,47 @@ func (s *Store) Create(
 
 		return nil
 	})
-	if pgErr, ok := errors.AsType[*pgconn.PgError](
-		err,
-	); ok && pgErr.Code == "23505" &&
-		(pgErr.ConstraintName == "chats_chat_id_ch_type_key" ||
-			pgErr.ConstraintName == "recipients_name_key" || pgErr.ConstraintName == "crons_name_key") {
+	if isKeyConflict(err) {
 		return Entity{}, ErrKeyConflict
 	}
 
 	return created.Entity, err
+}
+
+func createEntity(
+	ctx context.Context,
+	q *sqlcgen.Queries,
+	kind Kind,
+	input WriteInput,
+) (storedEntity, error) {
+	id := publicID(uuid.New())
+	if err := writeEntity(ctx, q, kind, id, nil, input, Usage{}); err != nil {
+		return storedEntity{}, err
+	}
+
+	created, err := getEntity(ctx, q, kind, id)
+	if err != nil {
+		return storedEntity{}, err
+	}
+
+	return created, writeAudit(
+		ctx,
+		q,
+		kind,
+		"create",
+		created.ID,
+		nil,
+		&created.Entity,
+		[]Report{},
+	)
+}
+
+func isKeyConflict(err error) bool {
+	pgErr, ok := errors.AsType[*pgconn.PgError](err)
+
+	return ok && pgErr.Code == "23505" &&
+		(pgErr.ConstraintName == "chats_chat_id_ch_type_key" ||
+			pgErr.ConstraintName == "recipients_name_key" || pgErr.ConstraintName == "crons_name_key")
 }
 
 func (s *Store) Update(

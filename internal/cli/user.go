@@ -9,7 +9,6 @@ import (
 	"io"
 	"os"
 	"os/signal"
-	"os/user"
 	"strings"
 
 	"support_bot/internal/audit"
@@ -184,14 +183,7 @@ func createAccount(
 		return fmt.Errorf("hash password: %w", err)
 	}
 
-	actor := "ctl"
-	if u, uerr := user.Current(); uerr == nil {
-		actor = u.Username
-	}
-
-	ctx = audit.WithActor(ctx, audit.Actor{
-		Login: actor, Method: audit.MethodCtl, OpID: uuid.New().String(),
-	})
+	ctx = audit.WithActor(ctx, ctlActor())
 
 	view := accountView{
 		Login:              login,
