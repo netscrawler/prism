@@ -1,0 +1,263 @@
+package handlers
+
+import (
+	"context"
+	"encoding/json/jsontext"
+	"encoding/json/v2"
+	"errors"
+	"net/http"
+	"strings"
+
+	httperrors "support_bot/internal/api/http/errors"
+	"support_bot/internal/auth"
+	"support_bot/internal/dsl"
+	"support_bot/internal/models"
+	"support_bot/internal/pkg/httplib"
+	"support_bot/internal/service"
+	"support_bot/internal/store"
+
+	"github.com/google/uuid"
+)
+
+const (
+	reportObjectType = "report"
+)
+
+type reportWriteKey struct{}
+
+type reportWriteBody struct {
+	DSL     jsontext.Value `json:"dsl"`
+	Comment jsontext.Value `json:"comment"`
+}
+
+// DecodeReportWrite проверяет синтаксис тела и его размер до аутентификации.
+func DecodeReportWrite(maxBody int64) httplib.Middleware {
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			body, failure := httplib.Decode[reportWriteBody](r, maxBody)
+			if failure != nil {
+				failure.WriteCtx(w, r)
+
+				return
+			}
+
+			input := service.ReportInput{DSL: body.DSL}
+			if len(body.Comment) != 0 {
+				var comment string
+
+				if body.Comment.Kind() != '"' ||
+					json.Unmarshal(body.Comment, &comment) != nil {
+					httplib.NewHTTPError(http.StatusBadRequest, "invalid_json", "comment must be a string").
+						WriteCtx(w, r)
+
+					return
+				}
+
+				input.Comment = &comment
+			}
+
+			ctx := context.WithValue(r.Context(), reportWriteKey{}, input)
+			next.ServeHTTP(w, r.WithContext(ctx))
+		})
+	}
+}
+
+// CheckReportWriteAccess сохраняет 404 для скрытого отчёта до проверки права записи.
+func (h *ReportsHandler) CheckReportWriteAccess(
+	next http.Handler,
+) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		p, ok := principal(w, r)
+		if !ok {
+			return
+		}
+
+		if auth.HasPerm(p, auth.PermReportsWrite) {
+			next.ServeHTTP(w, r)
+
+			return
+		}
+
+		action := "report.validate"
+		switch {
+		case r.Method == http.MethodPut:
+			action = "report.update"
+		case !strings.HasSuffix(r.Pattern, "/validate"):
+			action = "report.create"
+		}
+
+		denied := h.writer.AuditDenied(r.Context(), action)
+
+		if r.PathValue("id") != "" {
+			id, ok := pathUUID(w, r, "id")
+			if !ok {
+				return
+			}
+
+			if _, err := h.reader.Get(r.Context(), p, id); err != nil {
+				h.writeReadError(w, r, err)
+
+				return
+			}
+		}
+
+		h.writeReportError(w, r, uuid.Nil, denied)
+	})
+}
+
+func reportInput(r *http.Request) service.ReportInput {
+	input, ok := r.Context().Value(reportWriteKey{}).(service.ReportInput)
+	if !ok {
+		return service.ReportInput{}
+	}
+
+	return input
+}
+
+// Create сохраняет новый отчёт.
+func (h *ReportsHandler) Create(w http.ResponseWriter, r *http.Request) {
+	row, err := h.writer.Create(r.Context(), reportInput(r))
+	if err != nil {
+		h.writeReportError(w, r, uuid.Nil, err)
+
+		return
+	}
+
+	id := uuid.UUID(row.ID.Bytes).String()
+	w.Header().Set("Location", r.URL.Path+"/"+id)
+	w.Header().Set("ETag", httplib.ETag(reportObjectType, id, row.Revision))
+	respondJSON(
+		w,
+		r,
+		h.log,
+		http.StatusCreated,
+		reportFullFrom(row),
+		"write created report",
+	)
+}
+
+// Update полностью заменяет DSL при совпадении If-Match.
+func (h *ReportsHandler) Update(w http.ResponseWriter, r *http.Request) {
+	id, ok := pathUUID(w, r, "id")
+	if !ok {
+		return
+	}
+
+	revision, failure := httplib.ParseIfMatch(r, reportObjectType, id.String())
+	if failure != nil {
+		failure.WriteCtx(w, r)
+
+		return
+	}
+
+	row, err := h.writer.Update(r.Context(), id, revision, reportInput(r))
+	if err != nil {
+		h.writeReportError(w, r, id, err)
+
+		return
+	}
+
+	w.Header().
+		Set("ETag", httplib.ETag(reportObjectType, id.String(), row.Revision))
+	respondJSON(
+		w,
+		r,
+		h.log,
+		http.StatusOK,
+		reportFullFrom(row),
+		"write updated report",
+	)
+}
+
+// Validate проверяет DSL нового или существующего отчёта без сохранения.
+func (h *ReportsHandler) Validate(w http.ResponseWriter, r *http.Request) {
+	input := reportInput(r)
+
+	var err error
+
+	if r.PathValue("id") == "" {
+		err = h.writer.ValidateCreate(r.Context(), input)
+	} else {
+		id, ok := pathUUID(w, r, "id")
+		if !ok {
+			return
+		}
+
+		err = h.writer.ValidateUpdate(r.Context(), id, input)
+	}
+
+	if err != nil {
+		h.writeReportError(w, r, uuid.Nil, err)
+
+		return
+	}
+
+	respondJSON(
+		w,
+		r,
+		h.log,
+		http.StatusOK,
+		dsl.NewValidationResult(nil),
+		"write report validation",
+	)
+}
+
+func (h *ReportsHandler) writeReportError(
+	w http.ResponseWriter,
+	r *http.Request,
+	id uuid.UUID,
+	err error,
+) {
+	if validation, ok := errors.AsType[*service.ReportValidationError](
+		err,
+	); ok {
+		fields := make([]httplib.FieldError, 0, len(validation.Result.Fields))
+		for _, field := range validation.Result.Fields {
+			fields = append(
+				fields,
+				httplib.FieldError{
+					Path:    new(field.Path),
+					Code:    field.Code,
+					Message: field.Message,
+				},
+			)
+		}
+
+		response := httplib.ValidationError(fields)
+
+		response.Truncated = validation.Result.Truncated
+		response.WriteCtx(w, r)
+
+		return
+	}
+
+	if conflict, ok := errors.AsType[*store.VersionConflictError](err); ok {
+		httplib.VersionConflict(reportObjectType, id.String(), conflict.Current).
+			WriteCtx(w, r)
+
+		return
+	}
+
+	if errors.Is(err, models.ErrAlreadyExist) {
+		httplib.NewHTTPError(http.StatusConflict, "report_name_conflict", "Report name is already in use").
+			WriteCtx(w, r)
+
+		return
+	}
+
+	if errors.Is(err, service.ErrReportArchived) {
+		httplib.NewHTTPError(http.StatusConflict, "report_archived", "Archived reports cannot be updated").
+			WriteCtx(w, r)
+
+		return
+	}
+
+	if response, ok := httperrors.FromDomain(err); ok {
+		response.WriteCtx(w, r)
+
+		return
+	}
+
+	h.log.ErrorContext(r.Context(), "write lk report failed")
+	httplib.ErrInternal.WriteCtx(w, r)
+}

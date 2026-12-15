@@ -254,7 +254,7 @@ func (q *Queries) ListMatchingAlertRules(ctx context.Context, arg ListMatchingAl
 }
 
 const lockAlertReport = `-- name: LockAlertReport :one
-select id, coalesce(dsl->>'title', '')::text as title
+select id, coalesce(report_dsl_for_queries(dsl)->>'title', '')::text as title
 from reports
 where name = $1
 for no key update

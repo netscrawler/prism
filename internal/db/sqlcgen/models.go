@@ -224,6 +224,11 @@ type ReportLastOutcome struct {
 	Outcome  string
 }
 
+type ReportName struct {
+	NameNorm  string
+	CreatedAt pgtype.Timestamptz
+}
+
 type ReportRecipient struct {
 	ReportID    pgtype.UUID
 	RecipientID int32
@@ -240,6 +245,16 @@ type ReportRun struct {
 	StartedAt  pgtype.Timestamptz
 	FinishedAt pgtype.Timestamptz
 	DataHash   *string
+}
+
+type ReportVersion struct {
+	ReportID    pgtype.UUID
+	Version     int32
+	Dsl         []byte
+	AuthorID    pgtype.UUID
+	AuthorLogin string
+	CreatedAt   pgtype.Timestamptz
+	Comment     *string
 }
 
 type RunNodeTelemetry struct {

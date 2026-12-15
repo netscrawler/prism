@@ -176,12 +176,19 @@ func New(
 		// маршрут — со своим правом.
 		perms.Group("/api/v1/lk", func(r *authmw.PermRouter) {
 			r.Use(mw.NoStore)
-			r.Use(
+
+			session := []httplib.Middleware{
 				authmw.Authenticate(lkDeps.Sessions, lkDeps.Trusted, log),
 				authmw.RequirePasswordChange,
 				authmw.RequireSession,
 				authmw.CSRF(lkCfg.PublicOrigin),
-			)
+			}
+			r.Group("", func(r *authmw.PermRouter) {
+				r.Use(handlers.DecodeReportWrite(cfg.MaxBodyBytes))
+				r.Use(session...)
+				registerReportWriteRoutes(r, lkDeps.Reports)
+			})
+			r.Use(session...)
 			r.Post(
 				"/users/{user_id}/reset-password",
 				auth.PermUsersManage,

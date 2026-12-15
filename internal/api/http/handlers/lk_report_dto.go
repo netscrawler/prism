@@ -89,7 +89,7 @@ func reportFullFrom(row sqlcgen.GetLKReportRow) reportFull {
 	return reportFull{
 		ID:        uuid.UUID(row.ID.Bytes),
 		DSL:       row.Dsl,
-		Version:   1, // Хранение версий DSL вводится вместе с редактированием отчётов.
+		Version:   int(row.Version),
 		Revision:  row.Revision,
 		UpdatedAt: row.UpdatedAt.Time,
 		UpdatedBy: updateActorFrom(row.UpdatedByID, row.UpdatedByLogin),

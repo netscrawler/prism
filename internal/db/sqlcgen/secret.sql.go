@@ -184,7 +184,7 @@ const listSecretUsage = `-- name: ListSecretUsage :many
 select r.id, r.name, r.archived, source.node::json as node,
        (source.node->'properties'->>'secret')::text as secret_name
 from reports r
-cross join lateral json_array_elements(r.dsl->'nodes') with ordinality as source(node, position)
+cross join lateral json_array_elements(report_dsl_for_queries(r.dsl)->'nodes') with ordinality as source(node, position)
 where source.node->>'component' = 'src.http'
     and (source.node->'properties'->>'secret') = any($1::text[])
 order by r.name, source.position
@@ -355,7 +355,7 @@ func (q *Queries) ReplaceSecret(ctx context.Context, arg ReplaceSecretParams) (R
 const reportUsesSecret = `-- name: ReportUsesSecret :one
 select exists (
     select 1 from reports r
-    cross join lateral json_array_elements(r.dsl->'nodes') as source(node)
+    cross join lateral json_array_elements(report_dsl_for_queries(r.dsl)->'nodes') as source(node)
     where source.node->>'component' = 'src.http'
       and source.node->'properties'->>'secret' = $1::text
 )

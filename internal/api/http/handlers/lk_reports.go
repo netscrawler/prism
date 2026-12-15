@@ -15,18 +15,20 @@ import (
 	"github.com/google/uuid"
 )
 
-// ReportsHandler обслуживает чтение отчётов в личном кабинете.
+// ReportsHandler обслуживает чтение и запись отчётов в личном кабинете.
 type ReportsHandler struct {
 	reader *service.ReportReader
+	writer *service.ReportWriter
 	log    *slog.Logger
 }
 
 // NewReportsHandler создаёт HTTP-обработчик отчётов ЛК.
 func NewReportsHandler(
 	reader *service.ReportReader,
+	writer *service.ReportWriter,
 	log *slog.Logger,
 ) *ReportsHandler {
-	return &ReportsHandler{reader: reader, log: log}
+	return &ReportsHandler{reader: reader, writer: writer, log: log}
 }
 
 // List возвращает страницу видимых отчётов в проекции для роли.

@@ -2490,6 +2490,91 @@ paths:
           $ref: "#/components/responses/Internal"
         "503":
           $ref: "#/components/responses/LDAPUnavailable"
+    post:
+      summary: Создать отчёт
+      description: >-
+        Доступно editor и admin. Отчёт создаётся выключенным, с версией 1,
+        ревизией 1 и закрытым доступом. Явное active=true даёт 422 с кодом поля
+        initially_inactive_required. Зарезервированное имя даёт 409 report_name_conflict.
+      security:
+        - cookieAuth: []
+          csrfToken: []
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ReportInput"
+      responses:
+        "201":
+          description: Отчёт создан
+          headers:
+            Location:
+              schema: {type: string}
+            ETag:
+              $ref: "#/components/headers/ETag"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ReportFull"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "422":
+          $ref: "#/components/responses/UnprocessableEntity"
+        "500":
+          $ref: "#/components/responses/Internal"
+        "503":
+          $ref: "#/components/responses/LDAPUnavailable"
+  /api/v1/lk/reports/validate:
+    post:
+      summary: Проверить DSL перед созданием отчёта
+      description: >-
+        Доступно editor и admin. Проверяет DSL и зависимости без сохранения.
+        Поле active=true отклоняется. Ошибки содержат JSON Pointer относительно DSL.
+      security:
+        - cookieAuth: []
+          csrfToken: []
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ReportInput"
+      responses:
+        "200":
+          description: Проверка пройдена
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ReportValidationSuccess"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "422":
+          $ref: "#/components/responses/UnprocessableEntity"
+        "500":
+          $ref: "#/components/responses/Internal"
+        "503":
+          $ref: "#/components/responses/LDAPUnavailable"
   /api/v1/lk/reports/{id}:
     parameters:
       - name: id
@@ -2522,6 +2607,103 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/Internal"
+        "503":
+          $ref: "#/components/responses/LDAPUnavailable"
+    put:
+      summary: Заменить DSL отчёта
+      description: >-
+        Доступно editor и admin. Имя должно совпадать с именем отчёта.
+        Каждое сохранение создаёт версию DSL и увеличивает ревизию ресурса.
+        Правка архивного отчёта даёт 409 report_archived.
+        При конфликте перечитайте отчёт и проверьте изменения перед повторной записью.
+      security:
+        - cookieAuth: []
+          csrfToken: []
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/IfMatch"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ReportInput"
+      responses:
+        "200":
+          description: Отчёт сохранён
+          headers:
+            ETag:
+              $ref: "#/components/headers/ETag"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ReportFull"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "422":
+          $ref: "#/components/responses/UnprocessableEntity"
+        "428":
+          $ref: "#/components/responses/PreconditionRequired"
+        "500":
+          $ref: "#/components/responses/Internal"
+        "503":
+          $ref: "#/components/responses/LDAPUnavailable"
+  /api/v1/lk/reports/{id}/validate:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema: {type: string, format: uuid}
+    post:
+      summary: Проверить DSL перед изменением отчёта
+      description: >-
+        Доступно editor и admin. Проверяет DSL и зависимости без сохранения.
+        Имя должно совпадать с именем отчёта. Ошибки содержат JSON Pointer относительно DSL.
+      security:
+        - cookieAuth: []
+          csrfToken: []
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ReportInput"
+      responses:
+        "200":
+          description: Проверка пройдена
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ReportValidationSuccess"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "422":
+          $ref: "#/components/responses/UnprocessableEntity"
         "500":
           $ref: "#/components/responses/Internal"
         "503":
@@ -2962,6 +3144,28 @@ components:
           items: {type: string, format: uuid}
         updated_at: {type: string, format: date-time}
         last_run_status: {type: [string, "null"]}
+    ReportInput:
+      type: object
+      additionalProperties: false
+      required: [dsl]
+      properties:
+        dsl:
+          type: object
+          description: >-
+            DSL v2 со ссылками на общие сущности по имени. JSON Schema доступна
+            по GET /api/v1/lk/schema/report. При сохранении сервер также проверяет
+            зависимости в базе данных.
+          required: [schema_version]
+          properties:
+            schema_version: {const: 2}
+        comment: {type: string, maxLength: 1000}
+    ReportValidationSuccess:
+      type: object
+      additionalProperties: false
+      required: [valid, fields]
+      properties:
+        valid: {const: true}
+        fields: {type: array, maxItems: 0}
     ReportFull:
       type: object
       additionalProperties: false
@@ -3280,6 +3484,8 @@ components:
         - entity_key_conflict
         - connection_name_conflict
         - secret_name_conflict
+        - report_name_conflict
+        - report_archived
         - secrets_key_unavailable
     Me:
       type: object

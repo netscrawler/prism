@@ -74,6 +74,7 @@ func TestLKReportDetail(t *testing.T) {
 					"desired_revision",
 					"applied_revision",
 					"scheduler_state",
+					"version",
 				}).AddRow(
 					pg(
 						reportID,
@@ -82,7 +83,7 @@ func TestLKReportDetail(t *testing.T) {
 						Time:  now,
 						Valid: true,
 					}, pgtype.UUID{}, "ctl",
-					false, tt.visible, []pgtype.UUID{}, int64(4), int64(3), "pending",
+					false, tt.visible, []pgtype.UUID{}, int64(4), int64(3), "pending", int32(1),
 				),
 				)
 
@@ -242,6 +243,7 @@ func testReportsHandler(t *testing.T) (*ReportsHandler, pgxmock.PgxPoolIface) {
 
 	return NewReportsHandler(
 		service.NewReportReader(pool),
+		nil,
 		slog.New(slog.DiscardHandler),
 	), pool
 }

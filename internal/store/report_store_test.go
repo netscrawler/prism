@@ -132,9 +132,15 @@ func TestReportStoreCreateDSLUsesExactBytesAndPreservesExisting(t *testing.T) {
 	id := pgtype.UUID{Bytes: uuid.New(), Valid: true}
 
 	pool.ExpectBegin()
+	pool.ExpectExec("ReserveReportName").
+		WithArgs("orders").
+		WillReturnResult(pgxmock.NewResult("INSERT", 1))
 	pool.ExpectQuery("CreateReportDSL").
-		WithArgs(pgxmock.AnyArg(), "orders", []byte(testReportDSL), false).
+		WithArgs(pgxmock.AnyArg(), "orders", []byte(testReportDSL), false, pgtype.UUID{}, (*string)(nil)).
 		WillReturnRows(pgxmock.NewRows([]string{"id"}).AddRow(id))
+	pool.ExpectExec("AppendReportVersion").
+		WithArgs((*string)(nil), id).
+		WillReturnResult(pgxmock.NewResult("INSERT", 1))
 	pool.ExpectCommit()
 	require.NoError(
 		t,
@@ -149,16 +155,23 @@ func TestReportStoreCreateDSLUsesExactBytesAndPreservesExisting(t *testing.T) {
 	)
 
 	pool.ExpectBegin()
-	pool.ExpectQuery("CreateReportDSL").
-		WithArgs(pgxmock.AnyArg(), "orders", []byte(testReportDSL), false).
-		WillReturnError(pgx.ErrNoRows)
+	pool.ExpectExec("ReserveReportName").
+		WithArgs("orders").
+		WillReturnResult(pgxmock.NewResult("INSERT", 0))
 	pool.ExpectRollback()
 	require.ErrorIs(
 		t,
 		reports.createDSL(
 			t.Context(),
 			pool,
-			[]byte(testReportDSL),
+			[]byte(
+				strings.Replace(
+					testReportDSL,
+					`"name": "orders"`,
+					`"name": "ORDERS"`,
+					1,
+				),
+			),
 			nil,
 			nil,
 			nil,
@@ -227,9 +240,15 @@ func TestReportStoreLocksDirectAndTransitiveConnectionsBeforeInsert(
 	pool.ExpectQuery("LockReportConnection.*for share").
 		WithArgs("dash", []string{"grafana"}).
 		WillReturnRows(pgxmock.NewRows([]string{"kind", "grafana"}).AddRow("grafana", ""))
+	pool.ExpectExec("ReserveReportName").
+		WithArgs("orders").
+		WillReturnResult(pgxmock.NewResult("INSERT", 1))
 	pool.ExpectQuery("CreateReportDSL").
-		WithArgs(pgxmock.AnyArg(), "orders", []byte(raw), false).
+		WithArgs(pgxmock.AnyArg(), "orders", []byte(raw), false, pgtype.UUID{}, (*string)(nil)).
 		WillReturnRows(pgxmock.NewRows([]string{"id"}).AddRow(pgtype.UUID{Valid: true}))
+	pool.ExpectExec("AppendReportVersion").
+		WithArgs((*string)(nil), pgtype.UUID{Valid: true}).
+		WillReturnResult(pgxmock.NewResult("INSERT", 1))
 	pool.ExpectCommit()
 
 	require.NoError(

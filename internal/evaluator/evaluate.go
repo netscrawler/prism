@@ -69,6 +69,26 @@ func NewEngine() (*Engine, error) {
 	}, nil
 }
 
+// CompileEvaluation проверяет условие отправки в окружении отчётов без вычисления.
+func (e *Engine) CompileEvaluation(expression string) error {
+	if expression == AlwaysTrueExpr || expression == AlwaysFalseExpr {
+		return nil
+	}
+
+	ast, issues := e.env.Compile(expression)
+	if err := issues.Err(); err != nil {
+		return err
+	}
+
+	output := ast.OutputType()
+	if output != cel.BoolType && output != cel.DynType &&
+		output != cel.AnyType {
+		return fmt.Errorf("evaluation must return bool, got %s", output)
+	}
+
+	return nil
+}
+
 // EvalStr вычисляет строку с префиксом = как CEL-выражение, а остальные строки возвращает без изменений.
 func (e *Engine) EvalStr(
 	ctx context.Context,

@@ -1,0 +1,39 @@
+-- name: ReserveReportName :execrows
+insert into report_names (name_norm) values ($1) on conflict (name_norm) do nothing;
+
+-- name: LockReportForWrite :one
+select name, revision, archived from reports where id = $1 for update;
+
+-- name: GetReportForValidation :one
+select name from reports where id = $1;
+
+-- name: UpdateReportDSL :exec
+update reports
+set dsl = sqlc.arg(dsl), active = sqlc.arg(active), revision = revision + 1,
+    updated_at = now(), updated_by_id = sqlc.arg(updated_by_id), updated_by_login = sqlc.arg(updated_by_login)
+where id = sqlc.arg(id);
+
+-- name: AppendReportVersion :exec
+insert into report_versions (report_id, version, dsl, author_id, author_login, created_at, comment)
+select r.id, coalesce((select max(v.version) from report_versions v where v.report_id = r.id), 0) + 1,
+       r.dsl, r.updated_by_id, r.updated_by_login, r.updated_at, sqlc.narg(comment)::text
+from reports r
+where r.id = sqlc.arg(report_id)::uuid;
+
+-- name: ReplaceReportRecipients :exec
+with removed as (
+    delete from report_recipients
+    where report_id = sqlc.arg(report_id)::uuid and not (recipient_id = any(sqlc.arg(ids)::int[]))
+)
+insert into report_recipients (report_id, recipient_id)
+select sqlc.arg(report_id)::uuid, unnest(sqlc.arg(ids)::int[])
+on conflict (report_id, recipient_id) do nothing;
+
+-- name: ReplaceReportCrons :exec
+with removed as (
+    delete from report_crons
+    where report_id = sqlc.arg(report_id)::uuid and not (cron_id = any(sqlc.arg(ids)::int[]))
+)
+insert into report_crons (report_id, cron_id)
+select sqlc.arg(report_id)::uuid, unnest(sqlc.arg(ids)::int[])
+on conflict (report_id, cron_id) do nothing;

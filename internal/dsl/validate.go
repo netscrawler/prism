@@ -37,12 +37,12 @@ func Validate(raw []byte, ctx ValidationContext) ValidationResult {
 	if err != nil {
 		issue, _ := errors.AsType[FieldError](err)
 
-		return validationResult([]FieldError{issue})
+		return NewValidationResult([]FieldError{issue})
 	}
 
 	instance, err := jsonschema.UnmarshalJSON(bytes.NewReader(raw))
 	if err != nil {
-		return validationResult([]FieldError{decodeError(err)})
+		return NewValidationResult([]FieldError{decodeError(err)})
 	}
 
 	_, compiled := reportSchema()
@@ -50,11 +50,11 @@ func Validate(raw []byte, ctx ValidationContext) ValidationResult {
 		if cause, ok := errors.AsType[*jsonschema.ValidationError](err); ok {
 			issues := schemaIssues(nil, report.Nodes, cause)
 			if len(issues) > 0 {
-				return validationResult(issues)
+				return NewValidationResult(issues)
 			}
 		}
 
-		return validationResult(
+		return NewValidationResult(
 			[]FieldError{
 				{
 					Code:    "invalid_schema",
@@ -85,7 +85,7 @@ func Validate(raw []byte, ctx ValidationContext) ValidationResult {
 		issues = append(issues, FieldError(issue))
 	}
 
-	return validationResult(issues)
+	return NewValidationResult(issues)
 }
 
 func hasDeliveryFormat(nodes []Node) bool {
@@ -112,7 +112,8 @@ func hasDeliveryFormat(nodes []Node) bool {
 	return false
 }
 
-func validationResult(issues []FieldError) ValidationResult {
+// NewValidationResult сортирует, устраняет дубли и ограничивает число ошибок DSL.
+func NewValidationResult(issues []FieldError) ValidationResult {
 	if len(issues) == 0 {
 		return ValidationResult{Valid: true, Fields: []FieldError{}}
 	}

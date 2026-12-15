@@ -52,7 +52,7 @@ func TestPostgresLKReportAccess(t *testing.T) {
 	exec(
 		`insert into reports(id, name, dsl, active, archived, all_access) values
 	    ($1, 'a-public', '{"title":"Public"}', true, false, true),
-	    ($2, 'b-member', '{"title":"Rate 100%","uses_period":false}', true, false, false),
+	    ($2, 'b-member', '{"title":"Rate 100%","uses_period":false,"x-ui":{"note":"\u0000","number":1e200000},"nodes":[{"component":"src.http","properties":{"secret":"token"}}]}', true, false, false),
 	    ($3, 'c-foreign', '{"title":"Foreign"}', true, false, false),
 	    ($4, 'd-inactive', '{"title":"Inactive"}', false, false, true),
 	    ($5, 'e-archived', '{"title":"Archived"}', true, true, true)`,
@@ -189,4 +189,14 @@ func TestPostgresLKReportAccess(t *testing.T) {
 	require.False(t, row.ViewerVisible)
 	require.Equal(t, []pgtype.UUID{foreign}, row.Groups)
 	require.EqualValues(t, 2, row.Revision)
+	require.Contains(
+		t,
+		string(row.Dsl),
+		`"x-ui":{"note":"\u0000","number":1e200000}`,
+	)
+
+	usages, err := q.ListSecretUsage(ctx, []string{"token"})
+	require.NoError(t, err)
+	require.Len(t, usages, 1)
+	require.Equal(t, memberID, uuid.UUID(usages[0].ID.Bytes))
 }

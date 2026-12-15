@@ -189,7 +189,7 @@ func testLK(log *slog.Logger) LKDeps {
 			1024,
 			log,
 		),
-		Reports:         handlers.NewReportsHandler(nil, log),
+		Reports:         handlers.NewReportsHandler(nil, nil, log),
 		EditorContracts: handlers.NewEditorContractsHandler(nil, nil, log),
 		Secrets:         handlers.NewSecretsHandler(nil, nil, 1024, log),
 		AlertRules:      handlers.NewAlertRulesHandler(nil, 1024, log),

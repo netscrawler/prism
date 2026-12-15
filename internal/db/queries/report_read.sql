@@ -1,6 +1,6 @@
 -- name: ListLKReports :many
-select r.id, r.name, coalesce(r.dsl->>'title', '')::text as title,
-       coalesce((r.dsl->>'uses_period')::boolean, true)::boolean as uses_period,
+select r.id, r.name, coalesce(report_dsl_for_queries(r.dsl)->>'title', '')::text as title,
+       coalesce((report_dsl_for_queries(r.dsl)->>'uses_period')::boolean, true)::boolean as uses_period,
        r.active, r.archived, r.all_access, r.updated_at,
        case when sqlc.arg('privileged')::boolean then
            array(select rg.group_id from report_access_groups rg where rg.report_id = r.id order by rg.group_id)
@@ -21,7 +21,7 @@ where (sqlc.arg('privileged')::boolean or report_visible_to(r.id, r.active, r.ar
         ))
   ))
   and (sqlc.arg('q')::text = '' or strpos(lower(r.name), lower(sqlc.arg('q')::text)) > 0
-      or strpos(lower(r.dsl->>'title'), lower(sqlc.arg('q')::text)) > 0)
+      or strpos(lower(report_dsl_for_queries(r.dsl)->>'title'), lower(sqlc.arg('q')::text)) > 0)
 order by r.name
 limit sqlc.arg('limit') offset sqlc.arg('offset')::bigint;
 
@@ -38,7 +38,7 @@ where (sqlc.arg('privileged')::boolean or report_visible_to(r.id, r.active, r.ar
         ))
   ))
   and (sqlc.arg('q')::text = '' or strpos(lower(r.name), lower(sqlc.arg('q')::text)) > 0
-      or strpos(lower(r.dsl->>'title'), lower(sqlc.arg('q')::text)) > 0);
+      or strpos(lower(report_dsl_for_queries(r.dsl)->>'title'), lower(sqlc.arg('q')::text)) > 0);
 
 -- name: GetLKReport :one
 select r.id, r.name, r.dsl, r.archived, r.revision, r.updated_at, r.updated_by_id, r.updated_by_login, r.all_access,
@@ -47,6 +47,7 @@ select r.id, r.name, r.dsl, r.archived, r.revision, r.updated_at, r.updated_by_i
            array(select rg.group_id from report_access_groups rg where rg.report_id = r.id order by rg.group_id)
            else array[]::uuid[]
        end::uuid[] as groups,
-       s.desired_revision, s.applied_revision, s.state as scheduler_state
+       s.desired_revision, s.applied_revision, s.state as scheduler_state,
+       coalesce((select max(v.version) from report_versions v where v.report_id = r.id), 1)::int as version
 from reports r cross join scheduler_state s
 where r.id = sqlc.arg('id')::uuid;

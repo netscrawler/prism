@@ -15,7 +15,6 @@ import (
 	"support_bot/internal/models"
 
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
@@ -86,14 +85,10 @@ func (s *ReportStore) createDSL(
 			return err
 		}
 
-		id, err := q.CreateReportDSL(ctx, sqlcgen.CreateReportDSLParams{
+		id, err := InsertReport(ctx, q, sqlcgen.CreateReportDSLParams{
 			ID:   pgtype.UUID{Bytes: uuid.New(), Valid: true},
 			Name: report.Name, Dsl: raw, Active: report.Active,
-		})
-		if errors.Is(err, pgx.ErrNoRows) {
-			return models.ErrAlreadyExist
-		}
-
+		}, nil)
 		if err != nil {
 			return fmt.Errorf("create report: %w", err)
 		}

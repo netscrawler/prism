@@ -161,6 +161,7 @@ func newAuthDeps(
 		),
 		Reports: apihandlers.NewReportsHandler(
 			reportsvc.NewReportReader(db.GetConn()),
+			reportsvc.NewReportWriter(db.GetConn(), sources, log),
 			log,
 		),
 		SharedEntities: apihandlers.NewSharedEntitiesHandler(

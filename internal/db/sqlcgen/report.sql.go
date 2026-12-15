@@ -126,15 +126,18 @@ func (q *Queries) CreateRecipient(ctx context.Context, arg CreateRecipientParams
 }
 
 const createReportDSL = `-- name: CreateReportDSL :one
-insert into reports(id, name, dsl, active) values ($1, $2, $3, $4)
+insert into reports (id, name, dsl, active, updated_by_id, updated_by_login)
+values ($1, $2, $3, $4, $5, coalesce($6::text, 'ctl'))
 on conflict (name) do nothing returning id
 `
 
 type CreateReportDSLParams struct {
-	ID     pgtype.UUID
-	Name   string
-	Dsl    []byte
-	Active bool
+	ID             pgtype.UUID
+	Name           string
+	Dsl            []byte
+	Active         bool
+	UpdatedByID    pgtype.UUID
+	UpdatedByLogin *string
 }
 
 func (q *Queries) CreateReportDSL(ctx context.Context, arg CreateReportDSLParams) (pgtype.UUID, error) {
@@ -143,6 +146,8 @@ func (q *Queries) CreateReportDSL(ctx context.Context, arg CreateReportDSLParams
 		arg.Name,
 		arg.Dsl,
 		arg.Active,
+		arg.UpdatedByID,
+		arg.UpdatedByLogin,
 	)
 	var id pgtype.UUID
 	err := row.Scan(&id)
@@ -564,7 +569,7 @@ func (q *Queries) ListReportRows(ctx context.Context) ([]Report, error) {
 }
 
 const listReportsForLK = `-- name: ListReportsForLK :many
-select name, coalesce(dsl->>'title', '')::text as title
+select name, coalesce(report_dsl_for_queries(dsl)->>'title', '')::text as title
 from reports
 where not archived and $1::boolean
 order by name limit $3 offset $2

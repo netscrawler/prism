@@ -11,7 +11,7 @@ select * from reports where name = $1 and active and not archived;
 select * from reports where name = $1 and not archived;
 
 -- name: ListReportsForLK :many
-select name, coalesce(dsl->>'title', '')::text as title
+select name, coalesce(report_dsl_for_queries(dsl)->>'title', '')::text as title
 from reports
 where not archived and sqlc.arg('include_hidden')::boolean
 order by name limit sqlc.arg('limit') offset sqlc.arg('offset');
@@ -21,7 +21,8 @@ select count(*) from reports
 where not archived and sqlc.arg('include_hidden')::boolean;
 
 -- name: CreateReportDSL :one
-insert into reports(id, name, dsl, active) values ($1, $2, $3, $4)
+insert into reports (id, name, dsl, active, updated_by_id, updated_by_login)
+values ($1, $2, $3, $4, sqlc.arg(updated_by_id), coalesce(sqlc.narg(updated_by_login)::text, 'ctl'))
 on conflict (name) do nothing returning id;
 
 -- name: GetPublicLink :one
