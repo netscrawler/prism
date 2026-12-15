@@ -9,6 +9,7 @@ import (
 	"support_bot/internal/config"
 	"support_bot/internal/metrics"
 	"support_bot/internal/pkg/logger"
+	"support_bot/internal/runqueue"
 
 	"go.uber.org/fx"
 	"go.uber.org/fx/fxevent"
@@ -52,7 +53,9 @@ func Run(version, commit, buildTime string, args []string) error {
 	fxApp := fx.New(
 		app.Module,
 		fx.Supply(cfg, log),
-		fx.StopTimeout(cfg.Timeout.Shutdown),
+		fx.StopTimeout(
+			cfg.Jobs.ShutdownTimeout+runqueue.ShutdownCleanupTimeout+cfg.Timeout.Shutdown,
+		),
 		fx.WithLogger(func(log *slog.Logger) fxevent.Logger {
 			return &fxevent.SlogLogger{Logger: log}
 		}),

@@ -17,6 +17,7 @@ import (
 	"support_bot/internal/pipeline"
 	"support_bot/internal/pkg/logger"
 
+	"github.com/google/uuid"
 	"github.com/prometheus/client_golang/prometheus"
 	dto "github.com/prometheus/client_model/go"
 	"github.com/stretchr/testify/require"
@@ -44,7 +45,7 @@ func TestRunReportsNodeObservations(t *testing.T) {
 		counter,
 	)
 	_, err := r.Run(t.Context(), pipeline.Snapshot{
-		RunID: 73,
+		RunID: uuid.UUID{73},
 		DSL: dsl.Report{Title: private, Nodes: []dsl.Node{
 			sqlNode("failed", "", "invalid syntax "+private),
 			sqlNode("cancelled", "", "select * from failed", "failed"),
@@ -85,13 +86,13 @@ func TestRunReportsNodeObservations(t *testing.T) {
 	states := make(map[string]string)
 	for record := range bytes.SplitSeq(bytes.TrimSpace(logs.Bytes()), []byte("\n")) {
 		var line struct {
-			RunID  int64  `json:"run_id"`
-			NodeID string `json:"node_id"`
-			State  string `json:"state"`
+			RunID  uuid.UUID `json:"run_id"`
+			NodeID string    `json:"node_id"`
+			State  string    `json:"state"`
 		}
 
 		require.NoError(t, json.Unmarshal(record, &line))
-		require.EqualValues(t, 73, line.RunID)
+		require.Equal(t, uuid.UUID{73}, line.RunID)
 		require.NotContains(t, states, line.NodeID)
 
 		states[line.NodeID] = line.State
@@ -141,7 +142,7 @@ func TestSourceTimeoutReportsFailureAndNestedLog(t *testing.T) {
 	counter := metrics.NodeErrors.WithLabelValues("src.http", "timeout")
 	before := metricSample(t, counter).GetCounter().GetValue()
 	result, err := r.Run(t.Context(), pipeline.Snapshot{
-		RunID: 47,
+		RunID: uuid.UUID{47},
 		DSL: dsl.Report{
 			Nodes: []dsl.Node{httpSource("fetch", ""), sink("fetch")},
 		},
@@ -168,13 +169,13 @@ func TestSourceTimeoutReportsFailureAndNestedLog(t *testing.T) {
 		require.Equal(t, 1, bytes.Count(record, []byte(`"node_id":`)))
 
 		var line struct {
-			Message string `json:"msg"`
-			RunID   int64  `json:"run_id"`
-			NodeID  string `json:"node_id"`
+			Message string    `json:"msg"`
+			RunID   uuid.UUID `json:"run_id"`
+			NodeID  string    `json:"node_id"`
 		}
 
 		require.NoError(t, json.Unmarshal(record, &line))
-		require.EqualValues(t, 47, line.RunID)
+		require.Equal(t, uuid.UUID{47}, line.RunID)
 
 		if line.Message == "nested source log" {
 			require.Equal(t, "fetch", line.NodeID)

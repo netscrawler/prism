@@ -6,6 +6,7 @@ package orchestrator_mock
 
 import (
 	"context"
+	"support_bot/internal/db/sqlcgen"
 	"support_bot/internal/models"
 
 	mock "github.com/stretchr/testify/mock"
@@ -47,76 +48,70 @@ func (_m *MockReportLoader) EXPECT() *MockReportLoader_Expecter {
 	return &MockReportLoader_Expecter{mock: &_m.Mock}
 }
 
-// LoadByEvent provides a mock function for the type MockReportLoader
-func (_mock *MockReportLoader) LoadByEvent(ctx context.Context, event string, active bool) (*models.Report, error) {
-	ret := _mock.Called(ctx, event, active)
+// LoadQueuedRun provides a mock function for the type MockReportLoader
+func (_mock *MockReportLoader) LoadQueuedRun(context1 context.Context, run sqlcgen.Run) (*models.Report, error) {
+	ret := _mock.Called(context1, run)
 
 	if len(ret) == 0 {
-		panic("no return value specified for LoadByEvent")
+		panic("no return value specified for LoadQueuedRun")
 	}
 
 	var r0 *models.Report
 	var r1 error
-	if returnFunc, ok := ret.Get(0).(func(context.Context, string, bool) (*models.Report, error)); ok {
-		return returnFunc(ctx, event, active)
+	if returnFunc, ok := ret.Get(0).(func(context.Context, sqlcgen.Run) (*models.Report, error)); ok {
+		return returnFunc(context1, run)
 	}
-	if returnFunc, ok := ret.Get(0).(func(context.Context, string, bool) *models.Report); ok {
-		r0 = returnFunc(ctx, event, active)
+	if returnFunc, ok := ret.Get(0).(func(context.Context, sqlcgen.Run) *models.Report); ok {
+		r0 = returnFunc(context1, run)
 	} else {
 		if ret.Get(0) != nil {
 			r0 = ret.Get(0).(*models.Report)
 		}
 	}
-	if returnFunc, ok := ret.Get(1).(func(context.Context, string, bool) error); ok {
-		r1 = returnFunc(ctx, event, active)
+	if returnFunc, ok := ret.Get(1).(func(context.Context, sqlcgen.Run) error); ok {
+		r1 = returnFunc(context1, run)
 	} else {
 		r1 = ret.Error(1)
 	}
 	return r0, r1
 }
 
-// MockReportLoader_LoadByEvent_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'LoadByEvent'
-type MockReportLoader_LoadByEvent_Call struct {
+// MockReportLoader_LoadQueuedRun_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'LoadQueuedRun'
+type MockReportLoader_LoadQueuedRun_Call struct {
 	*mock.Call
 }
 
-// LoadByEvent is a helper method to define mock.On call
-//   - ctx context.Context
-//   - event string
-//   - active bool
-func (_e *MockReportLoader_Expecter) LoadByEvent(ctx any, event any, active any) *MockReportLoader_LoadByEvent_Call {
-	return &MockReportLoader_LoadByEvent_Call{Call: _e.mock.On("LoadByEvent", ctx, event, active)}
+// LoadQueuedRun is a helper method to define mock.On call
+//   - context1 context.Context
+//   - run sqlcgen.Run
+func (_e *MockReportLoader_Expecter) LoadQueuedRun(context1 any, run any) *MockReportLoader_LoadQueuedRun_Call {
+	return &MockReportLoader_LoadQueuedRun_Call{Call: _e.mock.On("LoadQueuedRun", context1, run)}
 }
 
-func (_c *MockReportLoader_LoadByEvent_Call) Run(run func(ctx context.Context, event string, active bool)) *MockReportLoader_LoadByEvent_Call {
+func (_c *MockReportLoader_LoadQueuedRun_Call) Run(run func(context1 context.Context, run sqlcgen.Run)) *MockReportLoader_LoadQueuedRun_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 context.Context
 		if args[0] != nil {
 			arg0 = args[0].(context.Context)
 		}
-		var arg1 string
+		var arg1 sqlcgen.Run
 		if args[1] != nil {
-			arg1 = args[1].(string)
-		}
-		var arg2 bool
-		if args[2] != nil {
-			arg2 = args[2].(bool)
+			arg1 = args[1].(sqlcgen.Run)
 		}
 		run(
 			arg0,
 			arg1,
-			arg2,
 		)
 	})
 	return _c
 }
 
-func (_c *MockReportLoader_LoadByEvent_Call) Return(report *models.Report, err error) *MockReportLoader_LoadByEvent_Call {
+func (_c *MockReportLoader_LoadQueuedRun_Call) Return(report *models.Report, err error) *MockReportLoader_LoadQueuedRun_Call {
 	_c.Call.Return(report, err)
 	return _c
 }
 
-func (_c *MockReportLoader_LoadByEvent_Call) RunAndReturn(run func(ctx context.Context, event string, active bool) (*models.Report, error)) *MockReportLoader_LoadByEvent_Call {
+func (_c *MockReportLoader_LoadQueuedRun_Call) RunAndReturn(run func(context1 context.Context, run sqlcgen.Run) (*models.Report, error)) *MockReportLoader_LoadQueuedRun_Call {
 	_c.Call.Return(run)
 	return _c
 }
@@ -157,91 +152,25 @@ func (_m *MockRunRecorder) EXPECT() *MockRunRecorder_Expecter {
 	return &MockRunRecorder_Expecter{mock: &_m.Mock}
 }
 
-// LastSuccessHash provides a mock function for the type MockRunRecorder
-func (_mock *MockRunRecorder) LastSuccessHash(ctx context.Context, report string) (string, bool) {
-	ret := _mock.Called(ctx, report)
-
-	if len(ret) == 0 {
-		panic("no return value specified for LastSuccessHash")
-	}
-
-	var r0 string
-	var r1 bool
-	if returnFunc, ok := ret.Get(0).(func(context.Context, string) (string, bool)); ok {
-		return returnFunc(ctx, report)
-	}
-	if returnFunc, ok := ret.Get(0).(func(context.Context, string) string); ok {
-		r0 = returnFunc(ctx, report)
-	} else {
-		r0 = ret.Get(0).(string)
-	}
-	if returnFunc, ok := ret.Get(1).(func(context.Context, string) bool); ok {
-		r1 = returnFunc(ctx, report)
-	} else {
-		r1 = ret.Get(1).(bool)
-	}
-	return r0, r1
-}
-
-// MockRunRecorder_LastSuccessHash_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'LastSuccessHash'
-type MockRunRecorder_LastSuccessHash_Call struct {
-	*mock.Call
-}
-
-// LastSuccessHash is a helper method to define mock.On call
-//   - ctx context.Context
-//   - report string
-func (_e *MockRunRecorder_Expecter) LastSuccessHash(ctx any, report any) *MockRunRecorder_LastSuccessHash_Call {
-	return &MockRunRecorder_LastSuccessHash_Call{Call: _e.mock.On("LastSuccessHash", ctx, report)}
-}
-
-func (_c *MockRunRecorder_LastSuccessHash_Call) Run(run func(ctx context.Context, report string)) *MockRunRecorder_LastSuccessHash_Call {
-	_c.Call.Run(func(args mock.Arguments) {
-		var arg0 context.Context
-		if args[0] != nil {
-			arg0 = args[0].(context.Context)
-		}
-		var arg1 string
-		if args[1] != nil {
-			arg1 = args[1].(string)
-		}
-		run(
-			arg0,
-			arg1,
-		)
-	})
-	return _c
-}
-
-func (_c *MockRunRecorder_LastSuccessHash_Call) Return(s string, b bool) *MockRunRecorder_LastSuccessHash_Call {
-	_c.Call.Return(s, b)
-	return _c
-}
-
-func (_c *MockRunRecorder_LastSuccessHash_Call) RunAndReturn(run func(ctx context.Context, report string) (string, bool)) *MockRunRecorder_LastSuccessHash_Call {
-	_c.Call.Return(run)
-	return _c
-}
-
-// Record provides a mock function for the type MockRunRecorder
-func (_mock *MockRunRecorder) Record(ctx context.Context, run models.Run) {
-	_mock.Called(ctx, run)
+// Finished provides a mock function for the type MockRunRecorder
+func (_mock *MockRunRecorder) Finished(context1 context.Context, run models.Run) {
+	_mock.Called(context1, run)
 	return
 }
 
-// MockRunRecorder_Record_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'Record'
-type MockRunRecorder_Record_Call struct {
+// MockRunRecorder_Finished_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'Finished'
+type MockRunRecorder_Finished_Call struct {
 	*mock.Call
 }
 
-// Record is a helper method to define mock.On call
-//   - ctx context.Context
+// Finished is a helper method to define mock.On call
+//   - context1 context.Context
 //   - run models.Run
-func (_e *MockRunRecorder_Expecter) Record(ctx any, run any) *MockRunRecorder_Record_Call {
-	return &MockRunRecorder_Record_Call{Call: _e.mock.On("Record", ctx, run)}
+func (_e *MockRunRecorder_Expecter) Finished(context1 any, run any) *MockRunRecorder_Finished_Call {
+	return &MockRunRecorder_Finished_Call{Call: _e.mock.On("Finished", context1, run)}
 }
 
-func (_c *MockRunRecorder_Record_Call) Run(run func(ctx context.Context, run models.Run)) *MockRunRecorder_Record_Call {
+func (_c *MockRunRecorder_Finished_Call) Run(run func(context1 context.Context, run models.Run)) *MockRunRecorder_Finished_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 context.Context
 		if args[0] != nil {
@@ -259,72 +188,78 @@ func (_c *MockRunRecorder_Record_Call) Run(run func(ctx context.Context, run mod
 	return _c
 }
 
-func (_c *MockRunRecorder_Record_Call) Return() *MockRunRecorder_Record_Call {
+func (_c *MockRunRecorder_Finished_Call) Return() *MockRunRecorder_Finished_Call {
 	_c.Call.Return()
 	return _c
 }
 
-func (_c *MockRunRecorder_Record_Call) RunAndReturn(run func(ctx context.Context, run models.Run)) *MockRunRecorder_Record_Call {
+func (_c *MockRunRecorder_Finished_Call) RunAndReturn(run func(context1 context.Context, run models.Run)) *MockRunRecorder_Finished_Call {
 	_c.Run(run)
 	return _c
 }
 
-// ReserveID provides a mock function for the type MockRunRecorder
-func (_mock *MockRunRecorder) ReserveID(ctx context.Context) (int64, error) {
-	ret := _mock.Called(ctx)
+// LastSuccessHash provides a mock function for the type MockRunRecorder
+func (_mock *MockRunRecorder) LastSuccessHash(context1 context.Context, s string) (string, bool) {
+	ret := _mock.Called(context1, s)
 
 	if len(ret) == 0 {
-		panic("no return value specified for ReserveID")
+		panic("no return value specified for LastSuccessHash")
 	}
 
-	var r0 int64
-	var r1 error
-	if returnFunc, ok := ret.Get(0).(func(context.Context) (int64, error)); ok {
-		return returnFunc(ctx)
+	var r0 string
+	var r1 bool
+	if returnFunc, ok := ret.Get(0).(func(context.Context, string) (string, bool)); ok {
+		return returnFunc(context1, s)
 	}
-	if returnFunc, ok := ret.Get(0).(func(context.Context) int64); ok {
-		r0 = returnFunc(ctx)
+	if returnFunc, ok := ret.Get(0).(func(context.Context, string) string); ok {
+		r0 = returnFunc(context1, s)
 	} else {
-		r0 = ret.Get(0).(int64)
+		r0 = ret.Get(0).(string)
 	}
-	if returnFunc, ok := ret.Get(1).(func(context.Context) error); ok {
-		r1 = returnFunc(ctx)
+	if returnFunc, ok := ret.Get(1).(func(context.Context, string) bool); ok {
+		r1 = returnFunc(context1, s)
 	} else {
-		r1 = ret.Error(1)
+		r1 = ret.Get(1).(bool)
 	}
 	return r0, r1
 }
 
-// MockRunRecorder_ReserveID_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'ReserveID'
-type MockRunRecorder_ReserveID_Call struct {
+// MockRunRecorder_LastSuccessHash_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'LastSuccessHash'
+type MockRunRecorder_LastSuccessHash_Call struct {
 	*mock.Call
 }
 
-// ReserveID is a helper method to define mock.On call
-//   - ctx context.Context
-func (_e *MockRunRecorder_Expecter) ReserveID(ctx any) *MockRunRecorder_ReserveID_Call {
-	return &MockRunRecorder_ReserveID_Call{Call: _e.mock.On("ReserveID", ctx)}
+// LastSuccessHash is a helper method to define mock.On call
+//   - context1 context.Context
+//   - s string
+func (_e *MockRunRecorder_Expecter) LastSuccessHash(context1 any, s any) *MockRunRecorder_LastSuccessHash_Call {
+	return &MockRunRecorder_LastSuccessHash_Call{Call: _e.mock.On("LastSuccessHash", context1, s)}
 }
 
-func (_c *MockRunRecorder_ReserveID_Call) Run(run func(ctx context.Context)) *MockRunRecorder_ReserveID_Call {
+func (_c *MockRunRecorder_LastSuccessHash_Call) Run(run func(context1 context.Context, s string)) *MockRunRecorder_LastSuccessHash_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 context.Context
 		if args[0] != nil {
 			arg0 = args[0].(context.Context)
 		}
+		var arg1 string
+		if args[1] != nil {
+			arg1 = args[1].(string)
+		}
 		run(
 			arg0,
+			arg1,
 		)
 	})
 	return _c
 }
 
-func (_c *MockRunRecorder_ReserveID_Call) Return(n int64, err error) *MockRunRecorder_ReserveID_Call {
-	_c.Call.Return(n, err)
+func (_c *MockRunRecorder_LastSuccessHash_Call) Return(s1 string, b bool) *MockRunRecorder_LastSuccessHash_Call {
+	_c.Call.Return(s1, b)
 	return _c
 }
 
-func (_c *MockRunRecorder_ReserveID_Call) RunAndReturn(run func(ctx context.Context) (int64, error)) *MockRunRecorder_ReserveID_Call {
+func (_c *MockRunRecorder_LastSuccessHash_Call) RunAndReturn(run func(context1 context.Context, s string) (string, bool)) *MockRunRecorder_LastSuccessHash_Call {
 	_c.Call.Return(run)
 	return _c
 }

@@ -36,7 +36,6 @@ var (
 )
 
 // reportLifecycleRuns работает в транзакции под блокировкой строки отчёта.
-// До появления очереди запусков поле ReportWriter.runs остаётся пустым.
 type reportLifecycleRuns interface {
 	CancelPending(context.Context, *sqlcgen.Queries, pgtype.UUID) error
 	HasUnfinished(context.Context, *sqlcgen.Queries, pgtype.UUID) (bool, error)
@@ -102,6 +101,16 @@ func (w *ReportWriter) Archive(
 			return fmt.Errorf("revoke public links: %w", revokeErr)
 		}
 
+		archived, err = finishReportMutation(
+			ctx,
+			q,
+			reportID,
+			reportArchiveAction,
+		)
+		if err != nil {
+			return err
+		}
+
 		if w.runs != nil {
 			if cancelErr := w.runs.CancelPending(
 				ctx,
@@ -112,14 +121,7 @@ func (w *ReportWriter) Archive(
 			}
 		}
 
-		archived, err = finishReportMutation(
-			ctx,
-			q,
-			reportID,
-			reportArchiveAction,
-		)
-
-		return err
+		return nil
 	})
 	if err != nil {
 		return sqlcgen.GetLKReportRow{}, w.auditFailure(
@@ -410,4 +412,22 @@ func inactiveReportDSL(raw []byte, name *string) ([]byte, error) {
 	}
 
 	return json.Marshal(fields, json.Deterministic(true))
+}
+
+type queueReportLifecycle struct{}
+
+func (queueReportLifecycle) CancelPending(
+	ctx context.Context,
+	q *sqlcgen.Queries,
+	reportID pgtype.UUID,
+) error {
+	return q.CancelQueuedReportRuns(ctx, reportID)
+}
+
+func (queueReportLifecycle) HasUnfinished(
+	ctx context.Context,
+	q *sqlcgen.Queries,
+	reportID pgtype.UUID,
+) (bool, error) {
+	return q.ReportHasUnfinishedRuns(ctx, reportID)
 }

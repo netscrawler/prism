@@ -8,6 +8,9 @@ import (
 	"log/slog"
 
 	"support_bot/internal/models"
+	"support_bot/internal/runqueue"
+
+	"github.com/google/uuid"
 )
 
 // ReportDB задаёт поиск отчёта по его публичному идентификатору.
@@ -16,11 +19,8 @@ type ReportDB interface {
 	GetByPublicID(ctx context.Context, reportID string) (*models.Report, error)
 }
 
-// ReportGenerator задаёт генерацию данных для найденного отчёта.
-type ReportGenerator interface {
-	// Generate создаёт данные выбранного отчёта.
-	Generate(ctx context.Context, report models.Report) (models.Data, error)
-}
+// ReportGenerator исполняет отчёт по публичной ссылке.
+type ReportGenerator func(context.Context, uuid.UUID, models.Report) (models.Data, error)
 
 // Report объединяет поиск отчёта и генерацию его содержимого.
 type Report struct {
@@ -46,16 +46,16 @@ func (r *Report) GenerateReport(
 	ctx context.Context,
 	reportID string,
 ) (models.Data, error) {
-	report, err := r.db.GetByPublicID(ctx, reportID)
+	token, err := uuid.Parse(reportID)
 	if err != nil {
-		if errors.Is(err, models.ErrNotFound) {
-			return models.Data{}, models.ErrNotFound
-		}
-
-		return models.Data{}, fmt.Errorf("get report: %w", err)
+		return models.Data{}, models.ErrNotFound
 	}
 
-	data, err := r.gen.Generate(ctx, *report)
+	data, err := r.generatePublic(ctx, token, reportID)
+	if errors.Is(err, runqueue.ErrPublicReportChanged) {
+		data, err = r.generatePublic(ctx, token, reportID)
+	}
+
 	if err != nil {
 		if errors.Is(err, models.ErrNotFound) {
 			return models.Data{}, models.ErrNotFound
@@ -66,4 +66,17 @@ func (r *Report) GenerateReport(
 	}
 
 	return data, nil
+}
+
+func (r *Report) generatePublic(
+	ctx context.Context,
+	token uuid.UUID,
+	reportID string,
+) (models.Data, error) {
+	report, err := r.db.GetByPublicID(ctx, reportID)
+	if err != nil {
+		return models.Data{}, err
+	}
+
+	return r.gen(ctx, token, *report)
 }

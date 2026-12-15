@@ -426,6 +426,9 @@ func TestAdminDelete_LastAdmin(t *testing.T) {
 	pool.ExpectQuery(lockAdminsSQL).WillReturnRows(
 		pgxmock.NewRows([]string{"id"}).AddRow(pgID(pwTarget)),
 	)
+	pool.ExpectExec("update runs set state").
+		WithArgs(pgID(pwTarget)).
+		WillReturnResult(pgxmock.NewResult("UPDATE", 0))
 	pool.ExpectExec(delAccSQL).WithArgs(pgID(pwTarget)).
 		WillReturnResult(pgxmock.NewResult("DELETE", 1))
 	pool.ExpectQuery(countAdminsSQL).WillReturnRows(countRow(0))
@@ -457,6 +460,9 @@ func TestAdminDelete_NotLast(t *testing.T) {
 			AddRow(pgID(pwTarget)).
 			AddRow(pgID(pwAdmin)),
 	)
+	pool.ExpectExec("update runs set state").
+		WithArgs(pgID(pwTarget)).
+		WillReturnResult(pgxmock.NewResult("UPDATE", 0))
 	pool.ExpectExec(delAccSQL).WithArgs(pgID(pwTarget)).
 		WillReturnResult(pgxmock.NewResult("DELETE", 1))
 	pool.ExpectQuery(countAdminsSQL).WillReturnRows(countRow(1))
@@ -488,6 +494,9 @@ func TestAdminDelete_NotAdmin(t *testing.T) {
 	pool.ExpectQuery(getByIDSQL).WithArgs(pgxmock.AnyArg()).WillReturnRows(
 		accRow(pwTarget, "target", "local", "viewer", []string{}),
 	)
+	pool.ExpectExec("update runs set state").
+		WithArgs(pgID(pwTarget)).
+		WillReturnResult(pgxmock.NewResult("UPDATE", 0))
 	pool.ExpectExec(delAccSQL).WithArgs(pgID(pwTarget)).
 		WillReturnResult(pgxmock.NewResult("DELETE", 1))
 	pool.ExpectExec(auditSQL).WithArgs(
@@ -619,6 +628,9 @@ func TestAdminUpdate_LdapOnlyDisabled(t *testing.T) {
 		[]string{"publish_reports"}, true, int64(7),
 	).WillReturnRows(revRow(8))
 	// Отключение отзывает сессии, API-токены и код привязки.
+	pool.ExpectExec("update runs set state = 'cancelled'").
+		WithArgs(pgID(pwTarget)).
+		WillReturnResult(pgxmock.NewResult("UPDATE", 1))
 	expectRevokeAll(pool, pwTarget, 1, 2, 0)
 	pool.ExpectQuery(getAccSQL).WithArgs(pgxmock.AnyArg()).WillReturnRows(
 		accViewRow(pwTarget, "aduser", "ldap",
@@ -943,6 +955,9 @@ func TestAdminUpdate_DisableRevokesCredentials(t *testing.T) {
 	pool.ExpectQuery(accGrpsSQL).WithArgs(pgxmock.AnyArg()).
 		WillReturnRows(groupRows())
 	// Сессии, токены и код отзываются перед публичными ссылками.
+	pool.ExpectExec("update runs set state = 'cancelled'").
+		WithArgs(pgID(pwTarget)).
+		WillReturnResult(pgxmock.NewResult("UPDATE", 1))
 	expectRevokeAll(pool, pwTarget, 2, 1, 0)
 	pool.ExpectQuery(getAccSQL).WithArgs(pgxmock.AnyArg()).WillReturnRows(
 		accViewRow(pwTarget, "target", "local",
@@ -1175,6 +1190,9 @@ func TestAdminDelete_RevokesPublicLinks(t *testing.T) {
 	pool.ExpectQuery(getByIDSQL).WithArgs(pgxmock.AnyArg()).WillReturnRows(
 		accRow(pwTarget, "target", "local", "viewer", []string{}),
 	)
+	pool.ExpectExec("update runs set state").
+		WithArgs(pgID(pwTarget)).
+		WillReturnResult(pgxmock.NewResult("UPDATE", 0))
 	pool.ExpectExec(delAccSQL).WithArgs(pgID(pwTarget)).
 		WillReturnResult(pgxmock.NewResult("DELETE", 1))
 	pool.ExpectExec(auditSQL).WithArgs(

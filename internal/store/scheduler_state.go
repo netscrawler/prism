@@ -6,9 +6,12 @@ import (
 	"fmt"
 	"time"
 
+	"support_bot/internal/db"
 	"support_bot/internal/db/sqlcgen"
 	"support_bot/internal/models"
+	"support_bot/internal/runqueue"
 
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 )
@@ -25,7 +28,7 @@ func (s *CronStore) LoadSchedulerRevision(
 	return row.DesiredRevision, row.UpdatedAt.Time, nil
 }
 
-// ClaimScheduledTick возвращает только цели, для которых тик обработан впервые.
+// ClaimScheduledTick фиксирует запуск в очереди и возвращает только события очистки.
 func (s *CronStore) ClaimScheduledTick(
 	ctx context.Context,
 	unit models.SheduleUnit,
@@ -37,18 +40,85 @@ func (s *CronStore) ClaimScheduledTick(
 		return nil, fmt.Errorf("invalid scheduled event type: %w", err)
 	}
 
-	names, err := s.q.ClaimScheduledTick(ctx, sqlcgen.ClaimScheduledTickParams{
-		CronName:    unit.Name,
-		Revision:    revision,
-		EventType:   eventType,
-		Cleanup:     unit.EventType == int(models.EventTypeDeleteSentReport),
-		ScheduledAt: pgtype.Timestamptz{Time: scheduledAt, Valid: true},
+	cleanup := unit.EventType == int(models.EventTypeDeleteSentReport)
+
+	var names []string
+
+	err = db.ExecTx(ctx, s.pool, func(q *sqlcgen.Queries) error {
+		targets, claimErr := q.ClaimScheduledTick(
+			ctx,
+			sqlcgen.ClaimScheduledTickParams{
+				CronName:    unit.Name,
+				Revision:    revision,
+				EventType:   eventType,
+				Cleanup:     cleanup,
+				ScheduledAt: pgtype.Timestamptz{Time: scheduledAt, Valid: true},
+			},
+		)
+		if claimErr != nil {
+			return claimErr
+		}
+
+		for _, target := range targets {
+			if cleanup {
+				names = append(names, target.Name)
+
+				continue
+			}
+
+			if enqueueErr := s.enqueueCron(ctx, q, target); enqueueErr != nil {
+				return enqueueErr
+			}
+		}
+
+		return nil
 	})
 	if err != nil {
 		return nil, fmt.Errorf("claim scheduled tick: %w", err)
 	}
 
 	return names, nil
+}
+
+func (s *CronStore) enqueueCron(
+	ctx context.Context,
+	q *sqlcgen.Queries,
+	target sqlcgen.ClaimScheduledTickRow,
+) error {
+	_, err := s.queue.Enqueue(ctx, q, sqlcgen.Run{
+		Kind:           "cron",
+		ReportID:       target.ReportID,
+		ReportName:     &target.Name,
+		ReportRevision: target.Revision,
+		CronID:         &target.CronID,
+		EventType:      &target.EventType,
+		ScheduledAt:    target.ScheduledAt,
+	})
+
+	var reason string
+
+	switch {
+	case errors.Is(err, runqueue.ErrBusy):
+		reason = "busy"
+	case errors.Is(err, runqueue.ErrQueueFull):
+		reason = "queue_full"
+	default:
+		return err
+	}
+
+	return q.InsertSkippedCronRun(ctx, sqlcgen.InsertSkippedCronRunParams{
+		ID: pgtype.UUID{
+			Bytes: uuid.New(),
+			Valid: true,
+		},
+		ReportID:       target.ReportID,
+		ReportName:     &target.Name,
+		ReportRevision: target.Revision,
+		CronID:         &target.CronID,
+		EventType:      &target.EventType,
+		ScheduledAt:    target.ScheduledAt,
+		SkipReason:     &reason,
+	})
 }
 
 // MarkSchedulerApplied подтверждает ревизию, пока она ещё желаемая.

@@ -9,86 +9,33 @@ import (
 
 	"support_bot/internal/db/sqlcgen"
 	"support_bot/internal/models"
+	"support_bot/internal/runqueue"
 
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-// Ограничения ниже задают максимальный размер полей истории запусков.
-const (
-	// maxRunErrorRunes ограничивает сохраняемый текст ошибки 4000 символами Unicode.
-	maxRunErrorRunes = 4000
-)
-
-// RunStore — журнал запусков отчётов поверх sqlc-запросов report_run.sql.
+// RunStore читает журнал запусков и телеметрию графа.
 type RunStore struct {
-	// q выполняет типизированные запросы к PostgreSQL.
-	q    *sqlcgen.Queries
-	pool interface {
-		Begin(context.Context) (pgx.Tx, error)
-	}
+	q *sqlcgen.Queries
 }
 
 // NewRunStore создаёт хранилище истории запусков отчётов.
 func NewRunStore(pool *pgxpool.Pool) *RunStore {
-	return &RunStore{q: sqlcgen.New(pool), pool: pool}
+	return &RunStore{q: sqlcgen.New(pool)}
 }
 
-// ReserveID выделяет идентификатор запуска до исполнения графа.
-func (s *RunStore) ReserveID(ctx context.Context) (int64, error) {
-	return s.q.ReserveReportRunID(ctx)
-}
-
-// Insert пишет запуск; текст ошибки режется по рунам, пустые строки -> NULL.
-func (s *RunStore) Insert(ctx context.Context, r models.Run) error {
-	if rs := []rune(r.Error); len(rs) > maxRunErrorRunes {
-		r.Error = string(rs[:maxRunErrorRunes])
-	}
-
-	params := sqlcgen.InsertReportRunParams{
-		ReportName: r.ReportName,
-		Kind:       string(r.Kind),
-		Status:     string(r.Status),
-		Reason:     nilIfEmpty(r.Reason),
-		Error:      nilIfEmpty(r.Error),
-		ChatID:     r.ChatID,
-		StartedAt:  pgtype.Timestamptz{Time: r.StartedAt, Valid: true},
-		FinishedAt: pgtype.Timestamptz{Time: r.FinishedAt, Valid: true},
-		DataHash:   nilIfEmpty(r.DataHash),
-		RunID:      r.ID,
-	}
-	if len(r.Nodes) == 0 {
-		return s.q.InsertReportRun(ctx, params)
-	}
-
-	nodes, err := json.Marshal(r.Nodes)
-	if err != nil {
-		return fmt.Errorf("marshal run node telemetry: %w", err)
-	}
-
-	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
-		q := s.q.WithTx(tx)
-		if err := q.InsertReportRun(ctx, params); err != nil {
-			return err
-		}
-
-		return q.InsertRunNodeTelemetry(
-			ctx,
-			sqlcgen.InsertRunNodeTelemetryParams{
-				RunID: r.ID,
-				Nodes: nodes,
-			},
-		)
-	})
-}
-
-// LastStatus — статус последнего cron/manual запуска; ok=false, если запусков нет.
-func (s *RunStore) LastStatus(
+// PreviousStatus возвращает предыдущий завершённый cron/manual запуск того же отчёта.
+func (s *RunStore) PreviousStatus(
 	ctx context.Context,
-	reportName string,
+	runID uuid.UUID,
 ) (models.RunStatus, bool, error) {
-	st, err := s.q.LastReportRunStatus(ctx, reportName)
+	st, err := s.q.LastReportRunStatus(
+		ctx,
+		pgtype.UUID{Bytes: runID, Valid: true},
+	)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return "", false, nil
 	}
@@ -141,20 +88,32 @@ func (s *RunStore) List(
 		return runs, nil
 	}
 
-	ids := make([]int64, len(rows))
-	indexes := make(map[int64]int, len(rows))
+	ids := make([]pgtype.UUID, len(rows))
+	indexes := make(map[pgtype.UUID]int, len(rows))
 
 	for i, r := range rows {
 		ids[i] = r.ID
 		indexes[r.ID] = i
+
+		var snapshot runqueue.BotSnapshot
+
+		if len(r.Snapshot) > 0 {
+			decodeErr := json.Unmarshal(r.Snapshot, &snapshot)
+			if decodeErr != nil {
+				return nil, fmt.Errorf("decode bot run snapshot: %w", decodeErr)
+			}
+		}
+
 		runs[i] = models.Run{
-			ID:         r.ID,
-			ReportName: r.ReportName,
+			ID:         uuid.UUID(r.ID.Bytes),
+			ReportName: derefStr(r.ReportName),
 			Kind:       models.RunKind(r.Kind),
-			Status:     models.RunStatus(r.Status),
-			Reason:     derefStr(r.Reason),
-			Error:      derefStr(r.Error),
-			ChatID:     r.ChatID,
+			Status:     models.RunStatus(r.State),
+			Reason:     derefStr(r.SkipReason),
+			Error:      derefStr(r.ErrorMessage),
+			ErrorCode:  derefStr(r.ErrorCode),
+			CreatedAt:  r.CreatedAt.Time,
+			ChatID:     snapshot.ChatID,
 			StartedAt:  r.StartedAt.Time,
 			FinishedAt: r.FinishedAt.Time,
 		}
@@ -214,13 +173,4 @@ func (s *RunStore) DeleteOlderThan(
 		ctx,
 		pgtype.Timestamptz{Time: before, Valid: true},
 	)
-}
-
-// nilIfEmpty представляет пустую строку как nil для nullable столбца БД.
-func nilIfEmpty(s string) *string {
-	if s == "" {
-		return nil
-	}
-
-	return &s
 }

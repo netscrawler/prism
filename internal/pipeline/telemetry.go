@@ -23,7 +23,7 @@ func (r *execution) nodeContext(
 ) context.Context {
 	return logger.AppendCtx(
 		ctx,
-		slog.Int64("run_id", r.runID),
+		slog.String("run_id", r.runID.String()),
 		slog.String("node_id", nodeID),
 	)
 }

@@ -61,11 +61,13 @@ with current_revision as (
     select report_id, cron_id, $5, event_type
     from eligible
     on conflict do nothing
-    returning report_id
+    returning report_id, cron_id, scheduled_at, event_type
 )
-select coalesce(r.name, $1)::text as name
+select claimed.report_id, coalesce(r.name, $1)::text as name,
+       r.revision, claimed.cron_id, claimed.scheduled_at, claimed.event_type
 from claimed
 left join reports r on r.id = claimed.report_id
+order by r.id
 `
 
 type ClaimScheduledTickParams struct {
@@ -76,7 +78,16 @@ type ClaimScheduledTickParams struct {
 	ScheduledAt pgtype.Timestamptz
 }
 
-func (q *Queries) ClaimScheduledTick(ctx context.Context, arg ClaimScheduledTickParams) ([]string, error) {
+type ClaimScheduledTickRow struct {
+	ReportID    pgtype.UUID
+	Name        string
+	Revision    *int64
+	CronID      int32
+	ScheduledAt pgtype.Timestamptz
+	EventType   int32
+}
+
+func (q *Queries) ClaimScheduledTick(ctx context.Context, arg ClaimScheduledTickParams) ([]ClaimScheduledTickRow, error) {
 	rows, err := q.db.Query(ctx, claimScheduledTick,
 		arg.CronName,
 		arg.Revision,
@@ -88,13 +99,20 @@ func (q *Queries) ClaimScheduledTick(ctx context.Context, arg ClaimScheduledTick
 		return nil, err
 	}
 	defer rows.Close()
-	var items []string
+	var items []ClaimScheduledTickRow
 	for rows.Next() {
-		var name string
-		if err := rows.Scan(&name); err != nil {
+		var i ClaimScheduledTickRow
+		if err := rows.Scan(
+			&i.ReportID,
+			&i.Name,
+			&i.Revision,
+			&i.CronID,
+			&i.ScheduledAt,
+			&i.EventType,
+		); err != nil {
 			return nil, err
 		}
-		items = append(items, name)
+		items = append(items, i)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err

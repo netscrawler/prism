@@ -366,6 +366,10 @@ func (a *Admin) Delete(
 			}
 		}
 
+		if cancelErr := q.CancelQueuedAuthorRuns(ctx, accID); cancelErr != nil {
+			return fmt.Errorf("cancel account runs: %w", cancelErr)
+		}
+
 		n, err := q.DeleteAccount(ctx, accID)
 		if err != nil {
 			return fmt.Errorf("delete account: %w", err)

@@ -10,6 +10,7 @@ import (
 
 	"support_bot/internal/collector"
 	"support_bot/internal/connection"
+	"support_bot/internal/db/sqlcgen"
 	"support_bot/internal/dsl"
 	"support_bot/internal/export/layout"
 	"support_bot/internal/export/table"
@@ -19,7 +20,9 @@ import (
 	"support_bot/internal/pipeline"
 	"support_bot/internal/processor/duck"
 
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/pashagolub/pgxmock/v4"
 	"github.com/stretchr/testify/require"
 )
@@ -164,33 +167,26 @@ func TestV2HTMLIsDownloadableWithoutDelivery(t *testing.T) {
 	gen, mock := newReportGenerator(ctx, t)
 	raw := strings.NewReplacer(`["csv"]`, `["html"]`, `"recipients":["test"],`, "").
 		Replace(graphReportDSL)
-	report := models.Report{Name: "orders", DSL: []byte(raw)}
+	report := models.Report{Name: "orders", DSL: []byte(raw), RunID: uuid.New()}
 	require.True(t, dsl.Validate(report.DSL, dsl.ValidationContext{}).Valid)
 
 	expectReportQuery(mock)
 
-	journal := graphRunJournal{runs: make(chan models.Run, 1)}
 	orch := orchestrator.New(
-		nil,
 		nil,
 		nil,
 		nil,
 		gen,
 		nil,
 		nil,
-		journal,
+		nil,
 		slog.New(slog.DiscardHandler),
 	)
 	file, err := orch.Generate(ctx, report)
 	require.NoError(t, err)
 	require.Equal(t, layout.FormatHTML, file.Format)
 	require.Equal(t, "orders.html", file.FileName)
-
-	run := <-journal.runs
-	require.Equal(t, models.RunKindWeb, run.Kind)
-	require.Equal(t, models.RunStatusSuccess, run.Status)
-	require.Equal(t, run.ID, file.RunID)
-	require.Len(t, run.Nodes, 4)
+	require.Equal(t, report.RunID, file.RunID)
 
 	expectReportQuery(mock)
 
@@ -198,6 +194,7 @@ func TestV2HTMLIsDownloadableWithoutDelivery(t *testing.T) {
 	require.Nil(t, message)
 	require.Equal(t, models.RunStatusSuccess, run.Status)
 	require.Empty(t, run.DataHash)
+	require.Len(t, run.Nodes, 4)
 
 	expectReportQuery(mock)
 
@@ -254,10 +251,9 @@ func expectReportQuery(mock pgxmock.PgxPoolIface) {
 
 type graphReportLoader struct{ report models.Report }
 
-func (l graphReportLoader) LoadByEvent(
+func (l graphReportLoader) LoadQueuedRun(
 	context.Context,
-	string,
-	bool,
+	sqlcgen.Run,
 ) (*models.Report, error) {
 	report := l.report
 
@@ -265,15 +261,15 @@ func (l graphReportLoader) LoadByEvent(
 }
 
 type graphReportSender struct {
-	message chan *models.Message
+	message *models.Message
 	err     error
 }
 
-func (s graphReportSender) Send(
+func (s *graphReportSender) Send(
 	_ context.Context,
 	message *models.Message,
 ) ([]models.SentMessage, int, error) {
-	s.message <- message
+	s.message = message
 
 	if s.err != nil {
 		return nil, 0, s.err
@@ -282,7 +278,7 @@ func (s graphReportSender) Send(
 	return nil, 1, nil
 }
 
-func (graphReportSender) TgText(
+func (*graphReportSender) TgText(
 	context.Context,
 	int64,
 	string,
@@ -290,20 +286,16 @@ func (graphReportSender) TgText(
 	return nil
 }
 
-type graphRunJournal struct{ runs chan models.Run }
+type graphRunJournal struct{ run models.Run }
 
-func (graphRunJournal) ReserveID(context.Context) (int64, error) {
-	return 42, nil
-}
-
-func (j graphRunJournal) Record(
+func (j *graphRunJournal) Finished(
 	_ context.Context,
 	run models.Run,
 ) {
-	j.runs <- run
+	j.run = run
 }
 
-func (graphRunJournal) LastSuccessHash(
+func (*graphRunJournal) LastSuccessHash(
 	context.Context,
 	string,
 ) (string, bool) {
@@ -319,17 +311,9 @@ func executeReport(
 ) (*models.Message, models.Run) {
 	t.Helper()
 
-	ctx, cancel := context.WithCancel(ctx)
-	defer cancel()
-
-	events := make(chan models.Event, 1)
-	sender := graphReportSender{
-		message: make(chan *models.Message, 1),
-		err:     sendErr,
-	}
-	journal := graphRunJournal{runs: make(chan models.Run, 1)}
+	sender := &graphReportSender{err: sendErr}
+	journal := &graphRunJournal{}
 	orch := orchestrator.New(
-		events,
 		nil,
 		nil,
 		graphReportLoader{report},
@@ -339,22 +323,17 @@ func executeReport(
 		journal,
 		slog.New(slog.DiscardHandler),
 	)
-	orch.Start(ctx)
+	id := uuid.New()
+	result := orch.HandleQueuedRun(ctx, sqlcgen.Run{
+		ID:         pgtype.UUID{Bytes: id, Valid: true},
+		Kind:       string(models.RunKindCron),
+		ReportName: &report.Name,
+		StartedAt:  pgtype.Timestamptz{Time: time.Now(), Valid: true},
+	})
+	require.NotNil(t, result.AfterCommit)
+	result.AfterCommit(ctx, time.Now(), result)
+	require.Equal(t, id, journal.run.ID)
+	require.Equal(t, models.RunKindCron, journal.run.Kind)
 
-	events <- models.Event{Name: report.Name, Type: models.EventTypeGenReport}
-
-	select {
-	case run := <-journal.runs:
-		select {
-		case message := <-sender.message:
-			return message, run
-		default:
-			return nil, run
-		}
-
-	case <-ctx.Done():
-		t.Fatalf("отчёт не появился в журнале: %v", ctx.Err())
-
-		return nil, models.Run{}
-	}
+	return sender.message, journal.run
 }

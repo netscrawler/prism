@@ -8,9 +8,10 @@ import (
 	"support_bot/internal/auth"
 	"support_bot/internal/config"
 	"support_bot/internal/delivery/telegram"
-	eventcreator "support_bot/internal/event_creator"
 	maxbot "support_bot/internal/max_bot"
 	"support_bot/internal/postgres"
+	"support_bot/internal/runqueue"
+	reportsvc "support_bot/internal/service"
 	"support_bot/internal/shareddelivery"
 	reportstore "support_bot/internal/store"
 	tgbot "support_bot/internal/tg_bot"
@@ -87,14 +88,16 @@ func newDeliveryService(
 
 // newReportService создаёт Telegram-сервис управления отчётами.
 func newReportService(
-	evAPI *eventcreator.EventAPI,
+	rdb *postgres.DB,
+	queue *runqueue.Queue,
+	executor *runqueue.Executor,
 	reportStore *reportstore.ReportStore,
 	runStore *reportstore.RunStore,
 	log *slog.Logger,
 	location *time.Location,
 ) *service.Report {
 	return service.NewReportService(
-		evAPI,
+		reportsvc.NewRunAdmission(rdb.GetConn(), queue, executor),
 		reportStore,
 		runStore,
 		log,

@@ -36,7 +36,7 @@ func TestFormatRun(t *testing.T) {
 		{
 			"success",
 			run(models.RunStatusSuccess, "", ""),
-			"02.01 15:04 · cron · ✅ success · 3.2s",
+			"02.01 15:04 · cron · ✅ succeeded · 3.2s",
 		},
 		{
 			"long error",

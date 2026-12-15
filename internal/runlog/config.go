@@ -5,7 +5,7 @@ import "time"
 // Config задаёт срок хранения журнала запусков отчётов.
 type Config struct {
 	// Retention задаёт срок хранения записей журнала запусков.
-	Retention time.Duration `comment:"Сколько хранить записи журнала запусков отчётов." env:"RUNS_RETENTION" env-default:"720h" yaml:"retention"`
+	Retention time.Duration `comment:"Сколько хранить записи журнала запусков отчётов." env:"RUNS_RETENTION" env-default:"8760h" yaml:"retention"`
 }
 
 // AlertsConfig задаёт адрес доставки уведомлений о сбоях отчётов.

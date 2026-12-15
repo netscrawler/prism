@@ -13,6 +13,8 @@ import (
 	"support_bot/internal/metrics"
 	"support_bot/internal/models"
 	"support_bot/internal/pkg/secret"
+
+	"github.com/google/uuid"
 )
 
 // Значения ниже задают ограничения и интервалы журнала запусков.
@@ -21,21 +23,14 @@ const (
 	maxErrRunes = 500
 	// cleanupInterval задаёт период удаления устаревших записей журнала.
 	cleanupInterval = 24 * time.Hour
-	// defaultRetain задаёт срок хранения записей без явной настройки.
-	defaultRetain = 720 * time.Hour
+	// DefaultRetention задаёт срок хранения журнала без явной настройки.
+	DefaultRetention = 365 * 24 * time.Hour
 )
 
 // Store хранит историю запусков и возвращает сведения о предыдущих запусках.
 type Store interface {
-	// ReserveID выделяет идентификатор запуска до исполнения графа.
-	ReserveID(ctx context.Context) (int64, error)
-	// Insert сохраняет запись запуска отчёта.
-	Insert(ctx context.Context, run models.Run) error
-	// LastStatus возвращает статус предыдущего запуска отчёта и признак его наличия.
-	LastStatus(
-		ctx context.Context,
-		reportName string,
-	) (models.RunStatus, bool, error)
+	// PreviousStatus возвращает предыдущий итог относительно записанного запуска.
+	PreviousStatus(context.Context, uuid.UUID) (models.RunStatus, bool, error)
 	// LastSuccessHash возвращает хеш данных последнего успешного запуска.
 	LastSuccessHash(
 		ctx context.Context,
@@ -71,7 +66,7 @@ func New(
 	log *slog.Logger,
 ) *Recorder {
 	if cfg.Retention <= 0 {
-		cfg.Retention = defaultRetain
+		cfg.Retention = DefaultRetention
 	}
 
 	return &Recorder{
@@ -84,14 +79,8 @@ func New(
 	}
 }
 
-// ReserveID выделяет идентификатор запуска до исполнения графа.
-func (r *Recorder) ReserveID(ctx context.Context) (int64, error) {
-	return r.store.ReserveID(ctx)
-}
-
-// Record пишет запуск и для cron/manual уведомляет о переходе сбой <-> норма.
-// test и lk в состоянии уведомлений не участвуют.
-func (r *Recorder) Record(ctx context.Context, run models.Run) {
+// Finished публикует метрики и уведомления после сохранения итога запуска.
+func (r *Recorder) Finished(ctx context.Context, run models.Run) {
 	text := r.record(ctx, run)
 	if text == "" {
 		return
@@ -110,7 +99,8 @@ func (r *Recorder) Record(ctx context.Context, run models.Run) {
 }
 
 func (r *Recorder) record(ctx context.Context, run models.Run) string {
-	track := run.Kind == models.RunKindCron || run.Kind == models.RunKindManual
+	track := run.Status != models.RunStatusCancelled &&
+		(run.Kind == models.RunKindCron || run.Kind == models.RunKindManual)
 	if track {
 		hash := maphash.String(r.reportLockSeed, run.ReportName)
 		lock := &r.reportLocks[hash%uint64(len(r.reportLocks))]
@@ -127,7 +117,7 @@ func (r *Recorder) record(ctx context.Context, run models.Run) string {
 	if track {
 		var err error
 
-		prev, hasPrev, err = r.store.LastStatus(ctx, run.ReportName)
+		prev, hasPrev, err = r.store.PreviousStatus(ctx, run.ID)
 		if err != nil {
 			prevErr = true
 
@@ -146,26 +136,16 @@ func (r *Recorder) record(ctx context.Context, run models.Run) string {
 
 	metrics.ReportRuns.WithLabelValues(string(run.Kind), string(run.Status), run.ReportName).
 		Inc()
-	metrics.ReportRunDuration.WithLabelValues(string(run.Kind), run.ReportName).
-		Observe(run.FinishedAt.Sub(run.StartedAt).Seconds())
+
+	if !run.StartedAt.IsZero() {
+		metrics.ReportRunDuration.WithLabelValues(string(run.Kind), run.ReportName).
+			Observe(run.FinishedAt.Sub(run.StartedAt).Seconds())
+	}
 
 	// test/lk не должны маскировать падающий по cron отчёт.
 	if track && run.Status == models.RunStatusSuccess {
 		metrics.ReportLastSuccess.WithLabelValues(run.ReportName).
 			Set(float64(run.FinishedAt.Unix()))
-	}
-
-	if err := r.store.Insert(ctx, run); err != nil {
-		r.log.ErrorContext(
-			ctx,
-			"runlog: write run",
-			"report",
-			run.ReportName,
-			"error",
-			err,
-		)
-
-		return ""
 	}
 
 	// Дубль нейтрален: не уведомляет и не считается предыдущим запуском.

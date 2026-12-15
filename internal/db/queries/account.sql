@@ -139,7 +139,8 @@ where a.source = 'ldap' and m.singleton
               and s.last_request_at > sqlc.arg('idle_before')::timestamptz
               and s.created_at > sqlc.arg('created_before')::timestamptz)
        or exists (select 1 from api_tokens t where t.account_id = a.id
-                  and t.revoked_at is null and t.expires_at > sqlc.arg('now')::timestamptz))
+                  and t.revoked_at is null and t.expires_at > sqlc.arg('now')::timestamptz)
+       or exists (select 1 from runs r where r.author_id = a.id and r.state in ('queued', 'running')))
 order by a.id;
 
 -- name: LockLDAPAccountForSync :one

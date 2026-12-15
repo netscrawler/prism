@@ -19,6 +19,7 @@ sql:
       - "migrations/init.sql/014_alert_rules.sql"
       - "migrations/init.sql/015_report_names_versions.sql"
       - "migrations/init.sql/016_public_report_tombstones.sql"
+      - "migrations/init.sql/017_runs.sql"
     gen:
       go:
         package: "sqlcgen"

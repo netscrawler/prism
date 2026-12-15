@@ -6,12 +6,16 @@ import (
 	"fmt"
 	"html"
 	"text/template"
+
+	"github.com/google/uuid"
 )
 
 // Report содержит настройки сбора, обработки, экспорта и доставки отчёта.
 type Report struct {
+	ID       uuid.UUID `json:"-"`
+	Revision int64     `json:"-"`
 	// RunID связывает исполнение графа с записью в журнале.
-	RunID int64 `json:"-"`
+	RunID uuid.UUID `json:"-"`
 	// DSL содержит исходное определение отчёта v2.
 	DSL json.RawMessage `json:"-"`
 	// DSLUsesPeriod задаёт признак периода для определения v2.

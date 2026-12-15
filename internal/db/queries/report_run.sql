@@ -1,33 +1,30 @@
--- report_run.sql
--- Журнал запусков отчётов (таблица report_runs).
-
--- name: ReserveReportRunID :one
-select nextval(pg_get_serial_sequence('report_runs', 'id'))::bigint;
-
--- name: InsertReportRun :exec
-insert into report_runs(report_name, kind, status, reason, error, chat_id, started_at, finished_at, data_hash, id)
-values ($1, $2, $3, $4, $5, $6, $7, $8, $9,
-        coalesce(nullif(sqlc.arg(run_id)::bigint, 0), nextval(pg_get_serial_sequence('report_runs', 'id'))));
-
 -- name: LastReportRunStatus :one
-select status from report_runs
-where report_name = $1 and kind in ('cron', 'manual')
-  and (status <> 'skipped' or reason is distinct from 'duplicate')
-order by finished_at desc, id desc
+select prev.state
+from runs prev
+join runs current on current.id = sqlc.arg(current_id)
+where prev.report_id = current.report_id and prev.kind in ('cron', 'manual')
+  and (prev.finished_at, prev.id) < (current.finished_at, current.id)
+  and prev.state <> 'cancelled'
+  and (prev.state <> 'skipped' or coalesce(prev.skip_reason, '') not in ('duplicate', 'busy', 'queue_full'))
+order by prev.finished_at desc, prev.id desc
 limit 1;
 
 -- name: LastReportRunSuccessHash :one
-select data_hash from report_runs
-where report_name = $1 and status = 'success' and kind in ('cron', 'manual')
-order by started_at desc
+select data_hash from runs
+where report_id = (select id from reports where name = $1) and state = 'succeeded' and kind in ('cron', 'manual')
+order by started_at desc, id desc
 limit 1;
 
 -- name: ListReportRuns :many
-select id, report_name, kind, status, reason, error, chat_id, started_at, finished_at
-from report_runs
-where report_name = $1
-order by started_at desc
-limit $2;
+select id, report_name, kind, state, skip_reason, error_code, error_message, snapshot,
+       created_at, started_at, finished_at
+from runs
+where report_id = (select id from reports where name = sqlc.arg(report_name))
+order by created_at desc, id desc
+limit sqlc.arg('limit');
 
 -- name: DeleteReportRunsBefore :execrows
-delete from report_runs where started_at < $1;
+delete from runs where state not in ('queued', 'running') and finished_at < $1;
+
+-- name: CountRunsByStateAndKind :many
+select state, kind, count(*) as total from runs group by state, kind;

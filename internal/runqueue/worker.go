@@ -1,0 +1,384 @@
+package runqueue
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log/slog"
+	"strings"
+	"sync"
+	"time"
+
+	"support_bot/internal/db"
+	"support_bot/internal/db/sqlcgen"
+	"support_bot/internal/models"
+	"support_bot/internal/pkg/secret"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
+)
+
+const (
+	pollInterval     = time.Second
+	sweepInterval    = 10 * time.Second
+	dbTimeout        = 2 * time.Second
+	stateInterrupted = "interrupted"
+	codeRunTimeout   = "run_timeout"
+)
+
+var (
+	errRunNotRunning = errors.New("run is no longer running")
+	errRunResult     = errors.New("invalid terminal run result")
+)
+
+// Handler исполняет захваченное задание до результата или отмены ctx.
+type Handler func(ctx context.Context, run sqlcgen.Run) Result
+
+// Result содержит итог и безопасные метаданные для журнала запуска.
+type Result struct {
+	State        string
+	ErrorCode    string
+	ErrorMessage string
+	SkipReason   string
+	DataHash     string
+	Nodes        []models.RunNodeTelemetry
+	AfterCommit  func(context.Context, time.Time, Result)
+}
+
+// Work запускает пул воркеров и ждёт их остановки. Отмена claimCtx прекращает
+// выбор новых заданий, отмена runCtx дополнительно прерывает исполняемые задания.
+func (q *Queue) Work(
+	claimCtx, runCtx context.Context,
+	connConfig *pgx.ConnConfig,
+	handle Handler,
+	log *slog.Logger,
+) {
+	claims, cancel := context.WithCancel(claimCtx)
+	defer cancel()
+
+	stop := context.AfterFunc(runCtx, cancel)
+	defer stop()
+
+	wake := make(chan struct{}, q.concurrency)
+
+	var workers sync.WaitGroup
+
+	for range q.concurrency {
+		workers.Go(func() {
+			q.work(claims, runCtx, wake, handle, log)
+		})
+	}
+
+	workers.Go(func() { q.sweep(claims, log) })
+
+	if connConfig != nil {
+		workers.Go(func() { listenRuns(claims, connConfig, wake, log) })
+	}
+
+	workers.Wait()
+}
+
+func (q *Queue) work(
+	claimCtx, runCtx context.Context,
+	wake <-chan struct{},
+	handle Handler,
+	log *slog.Logger,
+) {
+	poll := time.NewTicker(pollInterval)
+	defer poll.Stop()
+
+	for claimCtx.Err() == nil && runCtx.Err() == nil {
+		run, err := q.Claim(claimCtx, time.Now)
+		if err == nil {
+			//nolint:errcheck,gosec // recordResult уже журналирует ошибки сохранения.
+			_, _ = q.execute(runCtx, run, handle, log)
+
+			continue
+		}
+
+		if claimCtx.Err() == nil && !errors.Is(err, pgx.ErrNoRows) {
+			log.ErrorContext(claimCtx, "claim run failed")
+		}
+
+		select {
+		case <-claimCtx.Done():
+			return
+		case <-poll.C:
+		case <-wake:
+		}
+	}
+}
+
+func (q *Queue) execute(
+	runCtx context.Context,
+	run sqlcgen.Run,
+	handle Handler,
+	log *slog.Logger,
+) (Result, error) {
+	ctx, cancel := context.WithDeadline(runCtx, run.DeadlineAt.Time)
+	defer cancel()
+
+	var result Result
+
+	if ctx.Err() == nil {
+		result = handle(ctx, run)
+	}
+
+	finished := time.Now()
+	notifications, nodes := result.AfterCommit, result.Nodes
+
+	switch {
+	case !finished.Before(run.DeadlineAt.Time),
+		errors.Is(ctx.Err(), context.DeadlineExceeded) && runCtx.Err() == nil:
+		result = Result{
+			State: stateInterrupted, ErrorCode: codeRunTimeout,
+			ErrorMessage: "Превышено время исполнения запуска.",
+		}
+
+	case ctx.Err() != nil:
+		result = processInterrupted()
+	case !result.valid():
+		result = Result{
+			State: "failed", ErrorCode: "invalid_run_result",
+			ErrorMessage: "Исполнитель вернул недопустимый итог запуска.",
+		}
+	}
+
+	result.AfterCommit, result.Nodes = notifications, nodes
+
+	err := q.recordResult(runCtx, run, finished, result, log)
+
+	return result, err
+}
+
+func (q *Queue) recordResult(
+	ctx context.Context,
+	run sqlcgen.Run,
+	finished time.Time,
+	result Result,
+	log *slog.Logger,
+) error {
+	if isProduction(run.Kind) {
+		// Commit освобождает отчёт для следующего запуска до обработки алертов.
+		lock := q.finishLock(run.ReportID)
+
+		lock.Lock()
+		defer lock.Unlock()
+	}
+
+	for {
+		writeParent := ctx
+		stopping := ctx.Err() != nil
+
+		if stopping {
+			writeParent = context.WithoutCancel(ctx)
+
+			if result.State != stateInterrupted ||
+				result.ErrorCode != codeRunTimeout {
+				notifications, nodes := result.AfterCommit, result.Nodes
+
+				result = processInterrupted()
+				result.AfterCommit, result.Nodes = notifications, nodes
+			}
+		}
+
+		writeCtx, cancel := context.WithTimeout(writeParent, dbTimeout)
+		err := q.finish(writeCtx, run.ID, finished, result)
+
+		cancel()
+
+		if err == nil {
+			if result.AfterCommit != nil {
+				result.AfterCommit(ctx, finished, result)
+			}
+
+			return nil
+		}
+
+		if errors.Is(err, errRunNotRunning) {
+			return err
+		}
+
+		log.ErrorContext(
+			ctx,
+			"persist run result failed",
+			slog.String("run_id", run.ID.String()),
+		)
+
+		if stopping {
+			return err
+		}
+
+		select {
+		case <-ctx.Done():
+		case <-time.After(pollInterval):
+		}
+	}
+}
+
+func processInterrupted() Result {
+	return Result{
+		State: stateInterrupted, ErrorCode: "process_interrupted",
+		ErrorMessage: "Исполнение прервано остановкой процесса.",
+	}
+}
+
+func (r Result) valid() bool {
+	switch r.State {
+	case "succeeded":
+		return true
+	case "skipped":
+		return r.SkipReason != ""
+	case "failed", "partial", "interrupted", "cancelled":
+		return r.ErrorCode != "" && r.ErrorMessage != ""
+	default:
+		return false
+	}
+}
+
+func (q *Queue) finish(
+	ctx context.Context,
+	id pgtype.UUID,
+	finished time.Time,
+	result Result,
+) error {
+	if !result.valid() {
+		return errRunResult
+	}
+
+	return db.ExecTx(ctx, q.pool, func(tx *sqlcgen.Queries) error {
+		count, err := tx.FinishRunningRun(ctx, sqlcgen.FinishRunningRunParams{
+			ID:         id,
+			State:      result.State,
+			FinishedAt: pgtype.Timestamptz{Time: finished, Valid: true},
+			ErrorCode:  result.ErrorCode,
+			ErrorMessage: secret.Redact(
+				strings.ReplaceAll(
+					strings.ToValidUTF8(result.ErrorMessage, "�"),
+					"\x00",
+					"",
+				),
+			),
+			SkipReason: result.SkipReason,
+			DataHash:   result.DataHash,
+		})
+		if err != nil {
+			return fmt.Errorf("finish run: %w", err)
+		}
+
+		if count == 0 {
+			return errRunNotRunning
+		}
+
+		if len(result.Nodes) == 0 {
+			return nil
+		}
+
+		nodes, err := json.Marshal(result.Nodes)
+		if err != nil {
+			return fmt.Errorf("marshal run telemetry: %w", err)
+		}
+
+		return tx.InsertRunNodeTelemetry(
+			ctx,
+			sqlcgen.InsertRunNodeTelemetryParams{
+				RunID: id, Nodes: nodes,
+			},
+		)
+	})
+}
+
+func (q *Queue) sweep(ctx context.Context, log *slog.Logger) {
+	ticker := time.NewTicker(sweepInterval)
+	defer ticker.Stop()
+
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			if err := q.expire(
+				ctx,
+				time.Now(),
+			); err != nil &&
+				ctx.Err() == nil {
+				log.ErrorContext(ctx, "expire queued runs failed")
+			}
+		}
+	}
+}
+
+func (q *Queue) expire(ctx context.Context, now time.Time) error {
+	var expired []sqlcgen.ListExpiredQueuedRunsRow
+
+	readCtx, cancel := context.WithTimeout(ctx, dbTimeout)
+	err := db.ExecTx(readCtx, q.pool, func(tx *sqlcgen.Queries) error {
+		var queryErr error
+
+		expired, queryErr = tx.ListExpiredQueuedRuns(
+			readCtx,
+			pgtype.Timestamptz{
+				Time: now.Add(-q.queueTimeout), Valid: true,
+			},
+		)
+
+		return queryErr
+	})
+
+	cancel()
+
+	if err != nil {
+		return err
+	}
+
+	for _, row := range expired {
+		if err := q.expireRun(ctx, row, now); err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
+
+func (q *Queue) expireRun(
+	ctx context.Context,
+	row sqlcgen.ListExpiredQueuedRunsRow,
+	now time.Time,
+) error {
+	if isProduction(row.Kind) {
+		lock := q.finishLock(row.ReportID)
+
+		lock.Lock()
+		defer lock.Unlock()
+	}
+
+	var finished sqlcgen.Run
+
+	writeCtx, cancel := context.WithTimeout(ctx, dbTimeout)
+	err := db.ExecTx(writeCtx, q.pool, func(tx *sqlcgen.Queries) error {
+		var queryErr error
+
+		finished, queryErr = tx.ExpireQueuedRun(
+			writeCtx,
+			sqlcgen.ExpireQueuedRunParams{
+				ID:         row.ID,
+				FinishedAt: pgtype.Timestamptz{Time: now, Valid: true},
+			},
+		)
+
+		return queryErr
+	})
+
+	cancel()
+
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil
+	}
+
+	if err == nil {
+		q.publishSystemRun(ctx, finished)
+	}
+
+	return err
+}

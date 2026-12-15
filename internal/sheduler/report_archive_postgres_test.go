@@ -8,6 +8,7 @@ import (
 	"support_bot/internal/audit"
 	"support_bot/internal/auth"
 	"support_bot/internal/models"
+	"support_bot/internal/runqueue"
 	"support_bot/internal/service"
 	"support_bot/internal/store"
 	"support_bot/internal/testpostgres"
@@ -57,7 +58,10 @@ func TestPostgresOldTickAfterReportArchive(t *testing.T) {
 	`, reportID)
 	require.NoError(t, err)
 
-	crons := store.NewCronStore(pool)
+	crons := store.NewCronStore(
+		pool,
+		runqueue.New(pool, 2, 100, time.Minute, time.Minute),
+	)
 	applied, err := crons.MarkSchedulerApplied(ctx, 1)
 	require.NoError(t, err)
 	require.True(t, applied)
@@ -70,8 +74,16 @@ func TestPostgresOldTickAfterReportArchive(t *testing.T) {
 	}
 	now := time.Now().UTC()
 	scheduler.tick(ctx, unit, 1, now)
-	require.Len(t, events, 1)
-	require.Equal(t, models.NewEvent("scheduled", unit.EventType), <-events)
+	require.Empty(t, events)
+
+	var queued int
+
+	require.NoError(
+		t,
+		pool.QueryRow(ctx, "select count(*) from runs where state='queued'").
+			Scan(&queued),
+	)
+	require.Equal(t, 1, queued)
 
 	archived, err := service.NewReportWriter(pool, nil, log).
 		Archive(ctx, reportID, 1)
@@ -79,6 +91,15 @@ func TestPostgresOldTickAfterReportArchive(t *testing.T) {
 	require.Equal(t, "pending", archived.SchedulerState)
 	require.EqualValues(t, 1, archived.AppliedRevision)
 	require.EqualValues(t, 2, archived.DesiredRevision)
+
+	var cancelled int
+
+	require.NoError(
+		t,
+		pool.QueryRow(ctx, "select count(*) from runs where state='cancelled'").
+			Scan(&cancelled),
+	)
+	require.Equal(t, 1, cancelled)
 
 	scheduler.tick(ctx, unit, 1, now.Add(time.Microsecond))
 	require.Empty(t, events)

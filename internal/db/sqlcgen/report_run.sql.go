@@ -11,87 +11,87 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
-const deleteReportRunsBefore = `-- name: DeleteReportRunsBefore :execrows
-delete from report_runs where started_at < $1
+const countRunsByStateAndKind = `-- name: CountRunsByStateAndKind :many
+select state, kind, count(*) as total from runs group by state, kind
 `
 
-func (q *Queries) DeleteReportRunsBefore(ctx context.Context, startedAt pgtype.Timestamptz) (int64, error) {
-	result, err := q.db.Exec(ctx, deleteReportRunsBefore, startedAt)
+type CountRunsByStateAndKindRow struct {
+	State string
+	Kind  string
+	Total int64
+}
+
+func (q *Queries) CountRunsByStateAndKind(ctx context.Context) ([]CountRunsByStateAndKindRow, error) {
+	rows, err := q.db.Query(ctx, countRunsByStateAndKind)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []CountRunsByStateAndKindRow
+	for rows.Next() {
+		var i CountRunsByStateAndKindRow
+		if err := rows.Scan(&i.State, &i.Kind, &i.Total); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const deleteReportRunsBefore = `-- name: DeleteReportRunsBefore :execrows
+delete from runs where state not in ('queued', 'running') and finished_at < $1
+`
+
+func (q *Queries) DeleteReportRunsBefore(ctx context.Context, finishedAt pgtype.Timestamptz) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteReportRunsBefore, finishedAt)
 	if err != nil {
 		return 0, err
 	}
 	return result.RowsAffected(), nil
 }
 
-const insertReportRun = `-- name: InsertReportRun :exec
-insert into report_runs(report_name, kind, status, reason, error, chat_id, started_at, finished_at, data_hash, id)
-values ($1, $2, $3, $4, $5, $6, $7, $8, $9,
-        coalesce(nullif($10::bigint, 0), nextval(pg_get_serial_sequence('report_runs', 'id'))))
-`
-
-type InsertReportRunParams struct {
-	ReportName string
-	Kind       string
-	Status     string
-	Reason     *string
-	Error      *string
-	ChatID     *int64
-	StartedAt  pgtype.Timestamptz
-	FinishedAt pgtype.Timestamptz
-	DataHash   *string
-	RunID      int64
-}
-
-func (q *Queries) InsertReportRun(ctx context.Context, arg InsertReportRunParams) error {
-	_, err := q.db.Exec(ctx, insertReportRun,
-		arg.ReportName,
-		arg.Kind,
-		arg.Status,
-		arg.Reason,
-		arg.Error,
-		arg.ChatID,
-		arg.StartedAt,
-		arg.FinishedAt,
-		arg.DataHash,
-		arg.RunID,
-	)
-	return err
-}
-
 const lastReportRunStatus = `-- name: LastReportRunStatus :one
-select status from report_runs
-where report_name = $1 and kind in ('cron', 'manual')
-  and (status <> 'skipped' or reason is distinct from 'duplicate')
-order by finished_at desc, id desc
+select prev.state
+from runs prev
+join runs current on current.id = $1
+where prev.report_id = current.report_id and prev.kind in ('cron', 'manual')
+  and (prev.finished_at, prev.id) < (current.finished_at, current.id)
+  and prev.state <> 'cancelled'
+  and (prev.state <> 'skipped' or coalesce(prev.skip_reason, '') not in ('duplicate', 'busy', 'queue_full'))
+order by prev.finished_at desc, prev.id desc
 limit 1
 `
 
-func (q *Queries) LastReportRunStatus(ctx context.Context, reportName string) (string, error) {
-	row := q.db.QueryRow(ctx, lastReportRunStatus, reportName)
-	var status string
-	err := row.Scan(&status)
-	return status, err
+func (q *Queries) LastReportRunStatus(ctx context.Context, currentID pgtype.UUID) (string, error) {
+	row := q.db.QueryRow(ctx, lastReportRunStatus, currentID)
+	var state string
+	err := row.Scan(&state)
+	return state, err
 }
 
 const lastReportRunSuccessHash = `-- name: LastReportRunSuccessHash :one
-select data_hash from report_runs
-where report_name = $1 and status = 'success' and kind in ('cron', 'manual')
-order by started_at desc
+select data_hash from runs
+where report_id = (select id from reports where name = $1) and state = 'succeeded' and kind in ('cron', 'manual')
+order by started_at desc, id desc
 limit 1
 `
 
-func (q *Queries) LastReportRunSuccessHash(ctx context.Context, reportName string) (*string, error) {
-	row := q.db.QueryRow(ctx, lastReportRunSuccessHash, reportName)
+func (q *Queries) LastReportRunSuccessHash(ctx context.Context, name string) (*string, error) {
+	row := q.db.QueryRow(ctx, lastReportRunSuccessHash, name)
 	var data_hash *string
 	err := row.Scan(&data_hash)
 	return data_hash, err
 }
 
 const listReportRuns = `-- name: ListReportRuns :many
-select id, report_name, kind, status, reason, error, chat_id, started_at, finished_at
-from report_runs
-where report_name = $1
-order by started_at desc
+select id, report_name, kind, state, skip_reason, error_code, error_message, snapshot,
+       created_at, started_at, finished_at
+from runs
+where report_id = (select id from reports where name = $1)
+order by created_at desc, id desc
 limit $2
 `
 
@@ -101,15 +101,17 @@ type ListReportRunsParams struct {
 }
 
 type ListReportRunsRow struct {
-	ID         int64
-	ReportName string
-	Kind       string
-	Status     string
-	Reason     *string
-	Error      *string
-	ChatID     *int64
-	StartedAt  pgtype.Timestamptz
-	FinishedAt pgtype.Timestamptz
+	ID           pgtype.UUID
+	ReportName   *string
+	Kind         string
+	State        string
+	SkipReason   *string
+	ErrorCode    *string
+	ErrorMessage *string
+	Snapshot     []byte
+	CreatedAt    pgtype.Timestamptz
+	StartedAt    pgtype.Timestamptz
+	FinishedAt   pgtype.Timestamptz
 }
 
 func (q *Queries) ListReportRuns(ctx context.Context, arg ListReportRunsParams) ([]ListReportRunsRow, error) {
@@ -125,10 +127,12 @@ func (q *Queries) ListReportRuns(ctx context.Context, arg ListReportRunsParams) 
 			&i.ID,
 			&i.ReportName,
 			&i.Kind,
-			&i.Status,
-			&i.Reason,
-			&i.Error,
-			&i.ChatID,
+			&i.State,
+			&i.SkipReason,
+			&i.ErrorCode,
+			&i.ErrorMessage,
+			&i.Snapshot,
+			&i.CreatedAt,
 			&i.StartedAt,
 			&i.FinishedAt,
 		); err != nil {
@@ -140,18 +144,4 @@ func (q *Queries) ListReportRuns(ctx context.Context, arg ListReportRunsParams) 
 		return nil, err
 	}
 	return items, nil
-}
-
-const reserveReportRunID = `-- name: ReserveReportRunID :one
-
-select nextval(pg_get_serial_sequence('report_runs', 'id'))::bigint
-`
-
-// report_run.sql
-// Журнал запусков отчётов (таблица report_runs).
-func (q *Queries) ReserveReportRunID(ctx context.Context) (int64, error) {
-	row := q.db.QueryRow(ctx, reserveReportRunID)
-	var column_1 int64
-	err := row.Scan(&column_1)
-	return column_1, err
 }

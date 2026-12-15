@@ -50,10 +50,51 @@ paths:
           $ref: "#/components/responses/BadRequest"
         "404":
           $ref: "#/components/responses/NotFound"
+        "409":
+          description: Отчёт изменился во время подготовки запуска (report_changed)
+          headers:
+            X-Request-ID:
+              $ref: "#/components/headers/XRequestID"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
         "410":
           $ref: "#/components/responses/Gone"
+        "429":
+          description: Есть ожидающие запуски или заняты все слоты исполнения (queue_full)
+          headers:
+            X-Request-ID:
+              $ref: "#/components/headers/XRequestID"
+            Retry-After:
+              description: Повторить через 5 секунд
+              schema:
+                type: integer
+                example: 5
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
         "500":
           $ref: "#/components/responses/Internal"
+        "503":
+          description: Исполнитель отчётов недоступен или останавливается (executor_unavailable)
+          headers:
+            X-Request-ID:
+              $ref: "#/components/headers/XRequestID"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "504":
+          description: Истёк срок исполнения запуска (run_timeout)
+          headers:
+            X-Request-ID:
+              $ref: "#/components/headers/XRequestID"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
   /api/v1/auth/login:
     post:
       summary: Вход по логину и паролю
@@ -3969,6 +4010,10 @@ components:
         - invalid_credentials
         - no_role
         - ldap_unavailable
+        - executor_unavailable
+        - queue_full
+        - run_timeout
+        - report_changed
         - rate_limited
         - csrf_failed
         - unsupported_auth_method

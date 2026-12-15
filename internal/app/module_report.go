@@ -20,7 +20,6 @@ import (
 	"support_bot/internal/delivery"
 	maxadp "support_bot/internal/delivery/max"
 	"support_bot/internal/delivery/telegram"
-	eventcreator "support_bot/internal/event_creator"
 	"support_bot/internal/export/browser"
 	"support_bot/internal/generator"
 	"support_bot/internal/models"
@@ -28,11 +27,13 @@ import (
 	graph "support_bot/internal/pipeline"
 	"support_bot/internal/postgres"
 	"support_bot/internal/runlog"
+	"support_bot/internal/runqueue"
 	reportsvc "support_bot/internal/service"
 	"support_bot/internal/sheduler"
 	reportstore "support_bot/internal/store"
 	"support_bot/internal/tg_bot/service"
 
+	"github.com/google/uuid"
 	"go.uber.org/fx"
 )
 
@@ -47,14 +48,12 @@ var reportPipelineModule = fx.Module("report_pipeline", fx.Provide(
 	(*config.Config).ReportLocation,
 	fx.Annotate(newEventChan, fx.ResultTags(`name:"eventChan"`)),
 	fx.Annotate(newDelChan, fx.ResultTags(`name:"delChan"`)),
-	newSpecialEventChan,
 	newShdAPIChan,
 	newCronStore,
 	fx.Annotate(
 		newSheduler,
-		fx.ParamTags(``, ``, ``, `name:"eventChan"`, ``),
+		fx.ParamTags(``, ``, `name:"eventChan"`),
 	),
-	fx.Annotate(newEventAPI, fx.ParamTags(`name:"eventChan"`, ``)),
 	newScriptStore,
 	newSentMsgStore,
 	newRunStore,
@@ -71,7 +70,6 @@ var reportPipelineModule = fx.Module("report_pipeline", fx.Provide(
 		fx.ParamTags(
 			``,
 			`name:"eventChan"`,
-			``,
 			`name:"delChan"`,
 			``,
 			``,
@@ -93,72 +91,28 @@ func newDelChan() chan models.Event {
 	return make(chan models.Event, reportBufferSize)
 }
 
-// newSpecialEventChan создаёт канал специальных событий личного кабинета.
-func newSpecialEventChan() chan models.SpecialEventForLK {
-	return make(chan models.SpecialEventForLK, reportBufferSize)
-}
-
 // newShdAPIChan создаёт канал команд API планировщика.
 func newShdAPIChan() chan sheduler.SheduleAPIEvent {
 	return make(chan sheduler.SheduleAPIEvent, 5)
 }
 
-// newSheduler создаёт планировщик и регистрирует его остановку.
+// newSheduler создаёт планировщик, запускаемый владельцем блокировки очереди.
 func newSheduler(
-	appCtx context.Context,
 	cronStore *reportstore.CronStore,
 	log *slog.Logger,
 	events chan models.Event,
 	shdAPI chan sheduler.SheduleAPIEvent,
-	lc fx.Lifecycle,
 	location *time.Location,
 ) *sheduler.Sheduler {
-	shd := sheduler.NewSheduler(
-		cronStore,
-		log,
-		events,
-		shdAPI,
-		location,
-	)
-
-	ctx, cancel := context.WithCancel(appCtx)
-	done := make(chan struct{})
-	lc.Append(fx.Hook{
-		OnStart: func(context.Context) error {
-			go func() {
-				defer close(done)
-
-				shd.Run(ctx)
-			}()
-
-			return nil
-		},
-		OnStop: func(stop context.Context) error {
-			cancel()
-
-			select {
-			case <-done:
-				return nil
-			case <-stop.Done():
-				return stop.Err()
-			}
-		},
-	})
-
-	return shd
+	return sheduler.NewSheduler(cronStore, log, events, shdAPI, location)
 }
 
 // newCronStore создаёт хранилище расписаний из основного пула PostgreSQL.
-func newCronStore(rdb *postgres.DB) *reportstore.CronStore {
-	return reportstore.NewCronStore(rdb.GetConn())
-}
-
-// newEventAPI связывает каналы событий с API запуска отчётов.
-func newEventAPI(
-	eventChan chan models.Event,
-	specialEventChan chan models.SpecialEventForLK,
-) *eventcreator.EventAPI {
-	return eventcreator.NewEventAPI(eventChan, specialEventChan)
+func newCronStore(
+	rdb *postgres.DB,
+	queue *runqueue.Queue,
+) *reportstore.CronStore {
+	return reportstore.NewCronStore(rdb.GetConn(), queue)
 }
 
 // newScriptStore создаёт хранилище Lua-скриптов из основного пула PostgreSQL.
@@ -294,26 +248,18 @@ func newGraphRunner(
 	})
 }
 
-// newGenerator создаёт генератор файлов и текста отчётов.
+// newGenerator создаёт исполнитель графа для слота долговечной очереди.
 func newGenerator(
-	appCtx context.Context,
 	log *slog.Logger,
-	lc fx.Lifecycle,
 	runner *graph.Runner,
 	sources *connection.Source,
 	scripts *reportstore.ScriptStore,
 ) *generator.Generator {
-	gen := generator.New(4, log, generator.Graph{
-		Runner: runner, Connections: sources, Scripts: scripts,
-	})
-
-	lc.Append(fx.Hook{OnStart: func(context.Context) error {
-		gen.Start(appCtx)
-
-		return nil
-	}})
-
-	return gen
+	return generator.New(
+		1,
+		log,
+		generator.Graph{Runner: runner, Connections: sources, Scripts: scripts},
+	)
 }
 
 // newReportStore создаёт хранилище отчётов из основного пула PostgreSQL.
@@ -328,7 +274,6 @@ func newReportStore(
 func newOrchestrator(
 	appCtx context.Context,
 	eventChan chan models.Event,
-	specialEventChan chan models.SpecialEventForLK,
 	delChan chan models.Event,
 	orchRepo *reportstore.ReportStore,
 	gen *generator.Generator,
@@ -340,7 +285,6 @@ func newOrchestrator(
 ) *orchestrator.Orchestrator {
 	orch := orchestrator.New(
 		eventChan,
-		specialEventChan,
 		delChan,
 		orchRepo,
 		gen,
@@ -363,7 +307,14 @@ func newOrchestrator(
 func newReportGenService(
 	reportStore *reportstore.ReportStore,
 	orch *orchestrator.Orchestrator,
+	executor *runqueue.Executor,
 	log *slog.Logger,
 ) *reportsvc.Report {
-	return reportsvc.NewReport(reportStore, orch, log)
+	return reportsvc.NewReport(
+		reportStore,
+		func(ctx context.Context, token uuid.UUID, report models.Report) (models.Data, error) {
+			return orch.GeneratePublic(ctx, executor, token, report)
+		},
+		log,
+	)
 }

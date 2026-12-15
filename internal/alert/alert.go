@@ -13,6 +13,7 @@ import (
 	"support_bot/internal/metrics"
 	"support_bot/internal/models"
 
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 )
@@ -95,7 +96,13 @@ func (p *Processor) prepare(
 
 	err := db.ExecTx(ctx, p.pool, func(q *sqlcgen.Queries) error {
 		// Строка отчёта сериализует историю даже до появления первого итога.
-		report, err := q.LockAlertReport(ctx, run.ReportName)
+		report, err := q.LockAlertReport(ctx, sqlcgen.LockAlertReportParams{
+			ReportID: pgtype.UUID{
+				Bytes: run.ReportID,
+				Valid: run.ReportID != uuid.Nil,
+			},
+			ReportName: run.ReportName,
+		})
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil
 		}

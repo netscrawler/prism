@@ -20,6 +20,7 @@ import (
 	"support_bot/internal/metrics"
 	"support_bot/internal/pkg/secret"
 	"support_bot/internal/postgres"
+	"support_bot/internal/runqueue"
 	reportsvc "support_bot/internal/service"
 	"support_bot/internal/shareddelivery"
 	"support_bot/internal/sheduler"
@@ -231,6 +232,7 @@ func newHTTPServer(
 	sessions *auth.Sessions,
 	rl *auth.RateLimiter,
 	trusted []netip.Prefix,
+	executor *runqueue.Executor,
 	log *slog.Logger,
 	lc fx.Lifecycle,
 ) *apihttp.Server {
@@ -249,6 +251,7 @@ func newHTTPServer(
 			Sessions:        sessions,
 			Limiter:         rl,
 			Trusted:         trusted,
+			RunReady:        executor.Ready,
 		},
 		log,
 	)
@@ -273,6 +276,7 @@ func newMetricsServer(
 	log *slog.Logger,
 	lc fx.Lifecycle,
 	scheduler *sheduler.Sheduler,
+	executor *runqueue.Executor,
 ) *metrics.Server {
 	if !cfg.Metrics.Enabled {
 		return nil
@@ -280,8 +284,13 @@ func newMetricsServer(
 
 	metrics.RegisterPool(db.GetConn().Stat)
 	metrics.RegisterConnections(sources)
+	metrics.RegisterRunQueue(sqlcgen.New(db.GetConn()))
 
 	srv := metrics.NewServer(cfg.Metrics.Addr, func(ctx context.Context) error {
+		if !executor.Ready() {
+			return errors.New("run executor is not ready")
+		}
+
 		if !scheduler.Ready() {
 			return errors.New("scheduler is not ready")
 		}

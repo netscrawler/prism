@@ -12,6 +12,8 @@ const (
 	lReport = "report"
 	// lType — тип операции или источника в метках метрики.
 	lType = "type"
+	// lKind — вид запуска отчёта.
+	lKind = "kind"
 	// lReason — причина сбоя в метках метрики.
 	lReason = "reason"
 	// lOp — имя операции в метках метрики.
@@ -32,14 +34,14 @@ var (
 	ReportRuns = promauto.NewCounterVec(prometheus.CounterOpts{
 		Name: "sbot_report_runs_total",
 		Help: "Число запусков отчётов по виду, статусу и отчёту.",
-	}, []string{"kind", lStatus, lReport})
+	}, []string{lKind, lStatus, lReport})
 
 	// ReportRunDuration измеряет длительность запуска отчёта по виду и имени.
 	ReportRunDuration = promauto.NewHistogramVec(prometheus.HistogramOpts{
 		Name:    "sbot_report_run_duration_seconds",
 		Help:    "Длительность запуска отчёта по виду и отчёту.",
 		Buckets: runBuckets,
-	}, []string{"kind", lReport})
+	}, []string{lKind, lReport})
 
 	// NodeDuration измеряет длительность исполнения узла графа.
 	NodeDuration = promauto.NewHistogramVec(prometheus.HistogramOpts{

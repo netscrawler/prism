@@ -6,6 +6,7 @@ import (
 
 	"support_bot/internal/db/sqlcgen"
 	"support_bot/internal/models"
+	"support_bot/internal/runqueue"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 )
@@ -15,12 +16,13 @@ type CronStore struct {
 	// q выполняет типизированные запросы к PostgreSQL.
 	q *sqlcgen.Queries
 	// pool задаёт параметры отдельного соединения LISTEN.
-	pool *pgxpool.Pool
+	pool  *pgxpool.Pool
+	queue *runqueue.Queue
 }
 
 // NewCronStore создаёт хранилище расписаний поверх пула PostgreSQL.
-func NewCronStore(pool *pgxpool.Pool) *CronStore {
-	return &CronStore{q: sqlcgen.New(pool), pool: pool}
+func NewCronStore(pool *pgxpool.Pool, queue *runqueue.Queue) *CronStore {
+	return &CronStore{q: sqlcgen.New(pool), pool: pool, queue: queue}
 }
 
 // LoadActive возвращает только расписания с is_active = true — неактивные

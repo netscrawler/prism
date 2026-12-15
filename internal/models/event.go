@@ -9,8 +9,6 @@ const (
 	EventTypeGenReport eventType = iota
 	// EventTypeDeleteSentReport удаляет ранее отправленный отчёт.
 	EventTypeDeleteSentReport
-	// EventTypeGenReportForTG генерирует отчёт для Telegram.
-	EventTypeGenReportForTG
 )
 
 // Event передаёт обработчику имя отчёта и требуемое действие.
@@ -38,18 +36,4 @@ func NewEvent(name string, t int) Event {
 		Name: name,
 		Type: et,
 	}
-}
-
-// SpecialEventForLK содержит параметры запуска отчёта из личного кабинета.
-type SpecialEventForLK struct {
-	// Event — имя отчёта и действие обработчика.
-	Event
-	// Recipient — адресат результата запуска.
-	Recipient
-
-	// Test — пробный запуск админа.
-	Test bool
-
-	// Period — период выгрузки; пусто — период по умолчанию отчёта.
-	Period PeriodName
 }

@@ -12,6 +12,7 @@ import (
 	"support_bot/internal/auth/ldap"
 	"support_bot/internal/auth/ldap/ldaptest"
 	"support_bot/internal/db/sqlcgen"
+	"support_bot/internal/testpostgres"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -19,6 +20,42 @@ import (
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/stretchr/testify/require"
 )
+
+func TestPostgresLDAPSyncCancelsQueuedRunsWithoutCredentials(t *testing.T) {
+	pool := testpostgres.NewPool(t, "../../migrations/init.sql")
+	ctx := t.Context()
+	accountID, objectGUID, runID := uuid.New(), uuid.New(), uuid.New()
+
+	_, err := pool.Exec(ctx, `
+		insert into accounts (id, object_guid, login, source, role)
+		values ($1, $2, 'editor', 'ldap', 'editor')
+	`, accountID, objectGUID)
+	require.NoError(t, err)
+
+	_, err = pool.Exec(ctx, `
+		insert into runs (id, kind, state, author_id)
+		values ($1, 'lk', 'queued', $2)
+	`, runID, accountID)
+	require.NoError(t, err)
+
+	sync := NewLDAPSync(
+		pool,
+		ldapDirectory(
+			ldap.User{GUID: objectGUID, Login: "editor", Disabled: true},
+		),
+	)
+	sync.runOnce(ctx, slog.New(slog.DiscardHandler))
+
+	var state, code string
+
+	require.NoError(
+		t,
+		pool.QueryRow(ctx, "select state, coalesce(error_code, '') from runs where id=$1", runID).
+			Scan(&state, &code),
+	)
+	require.Equal(t, "cancelled", state)
+	require.Equal(t, "account_disabled", code)
+}
 
 func TestLDAPSyncMetrics(t *testing.T) {
 	_, pool := newSessions(t)
@@ -254,6 +291,9 @@ func TestLDAPSyncDenialAndRecovery(t *testing.T) {
 					(*string)(
 						nil,
 					), &user.DisplayName, &user.Email, &user.DN, false, candidate.ID).
+				WillReturnResult(pgxmock.NewResult("UPDATE", 1))
+			pool.ExpectExec("update runs set state = 'cancelled'").
+				WithArgs(candidate.ID).
 				WillReturnResult(pgxmock.NewResult("UPDATE", 1))
 			expectRevokeAll(pool, uuid.UUID(candidate.ID.Bytes), 2, 1, 0)
 			pool.ExpectExec(auditSQL).

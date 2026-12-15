@@ -11,17 +11,26 @@ import (
 	"unicode/utf16"
 
 	"support_bot/internal/models"
+	"support_bot/internal/runqueue"
 	"support_bot/internal/tg_bot/menu"
 	"support_bot/internal/tg_bot/service"
 
+	"github.com/google/uuid"
 	"github.com/mymmrac/telego"
 	th "github.com/mymmrac/telego/telegohandler"
 	"github.com/mymmrac/telego/telegoutil"
 )
 
 func reportLaunchError(err error, fallback string) string {
-	if errors.Is(err, service.ErrReportRequiresRequest) {
+	switch {
+	case errors.Is(err, service.ErrReportRequiresRequest):
 		return "Отчёт запускается только из личного кабинета."
+	case errors.Is(err, runqueue.ErrQueueFull):
+		return "Очередь запусков заполнена. Повторите через несколько секунд."
+	case errors.Is(err, runqueue.ErrBusy):
+		return "Отчёт уже поставлен в очередь или выполняется."
+	case errors.Is(err, runqueue.ErrExecutorUnavailable):
+		return "Исполнитель временно недоступен. Повторите позже."
 	}
 
 	return fallback
@@ -401,6 +410,7 @@ var runStatusIcon = map[models.RunStatus]string{
 	models.RunStatusFailed:      "❌",
 	models.RunStatusPartial:     "⚠️",
 	models.RunStatusInterrupted: "🛑",
+	models.RunStatusCancelled:   "🚫",
 }
 
 // formatRuns форматирует историю запусков отчёта для Telegram.
@@ -496,17 +506,27 @@ func formatRun(r models.Run) string {
 
 func runText(r models.Run) string {
 	icon := runStatusIcon[r.Status]
+	start := r.StartedAt
+
+	if start.IsZero() {
+		start = r.CreatedAt
+	}
+
 	line := fmt.Sprintf(
-		"%s · %s · %s %s · %s",
-		r.StartedAt.Local().Format("02.01 15:04"),
+		"%s · %s · %s %s",
+		start.Local().Format("02.01 15:04"),
 		r.Kind,
 		icon,
 		r.Status,
-		r.FinishedAt.Sub(r.StartedAt).Round(100*time.Millisecond),
 	)
+	if !r.StartedAt.IsZero() && !r.FinishedAt.IsZero() {
+		line += " · " + r.FinishedAt.Sub(r.StartedAt).
+			Round(100*time.Millisecond).
+			String()
+	}
 
-	if r.ID != 0 {
-		line = fmt.Sprintf("#%d · %s", r.ID, line)
+	if r.ID != uuid.Nil {
+		line = fmt.Sprintf("#%s · %s", r.ID, line)
 	}
 
 	detail := r.Error

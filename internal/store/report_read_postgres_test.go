@@ -65,9 +65,12 @@ func TestPostgresLKReportAccess(t *testing.T) {
 	exec(`insert into report_access_groups(report_id, group_id) values
 	    ($1, $3), ($1, $2), ($4, $3)`, memberID, member, foreign, foreignID)
 	exec(
-		`insert into report_runs(report_name, kind, status, started_at, finished_at) values
-	    ('a-public', 'cron', 'failed', now(), now()),
-	    ('a-public', 'test', 'success', now(), now())`,
+		`insert into runs(id, report_id, report_name, kind, state, created_at, started_at, finished_at) values
+	    ($1, $3, 'a-public', 'cron', 'failed', now() - interval '1 minute', now(), now()),
+	    ($2, $3, 'a-public', 'test', 'succeeded', now(), now(), now())`,
+		uuid.New(),
+		uuid.New(),
+		publicID,
 	)
 
 	rows, err := q.ListLKReports(
@@ -136,7 +139,7 @@ func TestPostgresLKReportAccess(t *testing.T) {
 	)
 	require.NoError(t, err)
 	require.Len(t, rows, 4)
-	require.Equal(t, "success", rows[0].LastRunStatus)
+	require.Equal(t, "succeeded", rows[0].LastRunStatus)
 	require.Empty(t, rows[1].LastRunStatus)
 	require.Equal(t, []pgtype.UUID{member, foreign}, rows[1].Groups)
 

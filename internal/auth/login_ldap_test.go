@@ -210,6 +210,8 @@ func TestLDAPLoginWithoutRoleRevokesExistingCredentials(t *testing.T) {
 		WillReturnResult(pgxmock.NewResult("UPDATE", 1))
 	pool.ExpectExec("delete from account_groups").WithArgs(pgID(id)).
 		WillReturnResult(pgxmock.NewResult("DELETE", 1))
+	pool.ExpectExec("update runs set state = 'cancelled'").WithArgs(pgID(id)).
+		WillReturnResult(pgxmock.NewResult("UPDATE", 1))
 	expectRevokeAll(pool, id, 2, 1, 0)
 	expectAudit(pool, id, user.Login, "denied", reason("no_role"))
 	pool.ExpectCommit()
@@ -484,6 +486,9 @@ func TestAdminDeleteLDAPAccountCreatesTombstoneInTransaction(t *testing.T) {
 	pool.ExpectExec("insert into ldap_tombstones").WithArgs(
 		pgxmock.AnyArg(), guid, "ivanov", pgID(pwAdmin),
 	).WillReturnResult(pgxmock.NewResult("INSERT", 1))
+	pool.ExpectExec("update runs set state").
+		WithArgs(pgID(pwTarget)).
+		WillReturnResult(pgxmock.NewResult("UPDATE", 0))
 	pool.ExpectExec(delAccSQL).WithArgs(pgID(pwTarget)).
 		WillReturnResult(pgxmock.NewResult("DELETE", 1))
 	pool.ExpectExec(auditSQL).WithArgs(

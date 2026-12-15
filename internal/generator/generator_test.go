@@ -12,6 +12,7 @@ import (
 	"support_bot/internal/pipeline"
 	"support_bot/internal/processor/duck"
 
+	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 )
 
@@ -72,7 +73,7 @@ func TestGenerateRecordsGraphCancelledBeforeDispatch(t *testing.T) {
 	cancel()
 
 	result, err := g.Generate(ctx, models.Report{
-		RunID: 19,
+		RunID: uuid.UUID{19},
 		DSL: []byte(`{"schema_version":2,"name":"r","title":"Test","nodes":[
 			{"id":"used","component":"xf.sql","properties":{"sql":"select 1"}},
 			{"id":"unused","component":"xf.sql","properties":{"sql":"select 2"}},
@@ -81,7 +82,7 @@ func TestGenerateRecordsGraphCancelledBeforeDispatch(t *testing.T) {
 	})
 	require.ErrorIs(t, err, context.Canceled)
 	require.NotNil(t, result.Pipeline)
-	require.EqualValues(t, 19, result.Pipeline.RunID)
+	require.Equal(t, uuid.UUID{19}, result.Pipeline.RunID)
 	require.Len(t, result.Pipeline.Telemetry, 3)
 	require.Equal(t, "cancelled", result.Pipeline.Telemetry[0].State)
 	require.Equal(t, "pruned", result.Pipeline.Telemetry[1].State)

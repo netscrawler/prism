@@ -46,6 +46,9 @@ func TestDeleteLDAPMappingRevokesRoleInSameTransaction(t *testing.T) {
 	pool.ExpectExec("set role = \\$2, permissions = \\$3, ad_denied = \\$4, revision = revision \\+ 1").
 		WithArgs(pgID(accountID), roleNone, []string{}, true).
 		WillReturnResult(pgxmock.NewResult("UPDATE", 1))
+	pool.ExpectExec("update runs set state = 'cancelled'").
+		WithArgs(pgID(accountID)).
+		WillReturnResult(pgxmock.NewResult("UPDATE", 1))
 	expectRevokeAll(pool, accountID, 2, 1, 0)
 	pool.ExpectExec(auditSQL).
 		WithArgs(pgID(pwAdmin), "admin", &testIP, "session", "ldap_mapping.delete",

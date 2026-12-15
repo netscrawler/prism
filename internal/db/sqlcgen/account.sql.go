@@ -567,7 +567,8 @@ where a.source = 'ldap' and m.singleton
               and s.last_request_at > $1::timestamptz
               and s.created_at > $2::timestamptz)
        or exists (select 1 from api_tokens t where t.account_id = a.id
-                  and t.revoked_at is null and t.expires_at > $3::timestamptz))
+                  and t.revoked_at is null and t.expires_at > $3::timestamptz)
+       or exists (select 1 from runs r where r.author_id = a.id and r.state in ('queued', 'running')))
 order by a.id
 `
 

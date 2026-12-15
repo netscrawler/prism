@@ -1,0 +1,218 @@
+package runqueue
+
+import (
+	"context"
+	"fmt"
+	"log/slog"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"support_bot/internal/db/sqlcgen"
+
+	"github.com/jackc/pgx/v5"
+)
+
+const (
+	leaseCheckInterval = time.Second
+
+	// ShutdownCleanupTimeout оставляет время на запись итогов и закрытие соединения.
+	ShutdownCleanupTimeout = 2 * dbTimeout
+)
+
+// Executor координирует единственного исполнителя очереди и планировщика.
+type Executor struct {
+	queue        *Queue
+	connConfig   *pgx.ConnConfig
+	grace        time.Duration
+	log          *slog.Logger
+	ready        atomic.Bool
+	cancelClaims context.CancelFunc
+	cancelRuns   context.CancelFunc
+	done         chan struct{}
+	publicMu     sync.Mutex
+	publicRuns   sync.WaitGroup
+	runContext   context.Context
+}
+
+// NewExecutor создаёт координатор с выделенной сессией PostgreSQL.
+func NewExecutor(
+	queue *Queue,
+	connConfig *pgx.ConnConfig,
+	grace time.Duration,
+	log *slog.Logger,
+) *Executor {
+	return &Executor{
+		queue:      queue,
+		connConfig: connConfig,
+		grace:      grace,
+		log:        log,
+	}
+}
+
+// Ready показывает, что исполнитель удерживает блокировку и принимает работу.
+func (e *Executor) Ready() bool { return e.ready.Load() }
+
+// Start получает блокировку, восстанавливает журнал и запускает компоненты.
+// При занятой блокировке приложение может обслуживать запросы без запуска отчётов.
+func (e *Executor) Start(
+	ctx context.Context,
+	handle Handler,
+	schedule func(context.Context),
+) error {
+	lease, err := pgx.ConnectConfig(ctx, e.connConfig)
+	if err != nil {
+		return fmt.Errorf("connect run executor: %w", err)
+	}
+
+	q := sqlcgen.New(lease)
+
+	acquired, err := q.TryLockRunExecutor(ctx)
+	if err != nil {
+		e.closeLease(lease)
+
+		return fmt.Errorf("lock run executor: %w", err)
+	}
+
+	if !acquired {
+		e.closeLease(lease)
+		e.log.Warn("run executor is owned by another instance")
+
+		return nil
+	}
+
+	// Восстанавливаем журнал в той же сессии, которая держит блокировку.
+	recovered, err := q.InterruptStaleRunningRuns(ctx)
+	if err != nil {
+		e.closeLease(lease)
+
+		return fmt.Errorf("interrupt stale running runs: %w", err)
+	}
+
+	for _, run := range recovered {
+		e.queue.publishSystemRun(ctx, run)
+	}
+
+	lifetime := context.WithoutCancel(ctx)
+	claims, cancelClaims := context.WithCancel(lifetime)
+	runs, cancelRuns := context.WithCancel(lifetime)
+
+	e.cancelClaims, e.cancelRuns = cancelClaims, cancelRuns
+	e.done = make(chan struct{})
+	e.publicMu.Lock()
+
+	e.runContext = runs
+	e.ready.Store(true)
+	e.publicMu.Unlock()
+
+	go e.supervise(claims, runs, lease, handle, schedule)
+
+	return nil
+}
+
+// Stop прекращает приём и даёт начатым запускам время завершиться.
+func (e *Executor) Stop(ctx context.Context) error {
+	if e.done == nil {
+		return nil
+	}
+
+	e.stopAdmission()
+	e.cancelClaims()
+
+	timer := time.NewTimer(e.grace)
+	defer timer.Stop()
+
+	select {
+	case <-e.done:
+		return nil
+	case <-timer.C:
+		e.cancelRuns()
+	case <-ctx.Done():
+		e.cancelRuns()
+
+		return ctx.Err()
+	}
+
+	select {
+	case <-e.done:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+func (e *Executor) supervise(
+	claims, runs context.Context,
+	lease *pgx.Conn,
+	handle Handler,
+	schedule func(context.Context),
+) {
+	defer close(e.done)
+	defer e.closeLease(lease)
+	defer e.cancelClaims()
+	defer e.cancelRuns()
+	defer e.stopAdmission()
+
+	var components sync.WaitGroup
+
+	if handle != nil {
+		components.Go(
+			func() { e.queue.Work(claims, runs, e.connConfig, handle, e.log) },
+		)
+	}
+
+	if schedule != nil {
+		components.Go(func() { schedule(claims) })
+	}
+
+	finished, markFinished := context.WithCancel(context.WithoutCancel(runs))
+
+	go func() {
+		components.Wait()
+		e.stopAdmission()
+		e.publicRuns.Wait()
+		markFinished()
+	}()
+
+	ticker := time.NewTicker(leaseCheckInterval)
+	defer ticker.Stop()
+
+	for {
+		select {
+		case <-finished.Done():
+			return
+		case <-ticker.C:
+			attempt, cancel := context.WithTimeout(finished, dbTimeout)
+			err := lease.Ping(attempt)
+
+			cancel()
+
+			if err != nil && finished.Err() == nil {
+				e.log.Error("run executor lease lost")
+				e.stopAdmission()
+				e.cancelClaims()
+				e.cancelRuns()
+
+				<-finished.Done()
+
+				return
+			}
+		}
+	}
+}
+
+func (e *Executor) stopAdmission() {
+	e.publicMu.Lock()
+	e.ready.Store(false)
+	e.publicMu.Unlock()
+}
+
+func (e *Executor) closeLease(lease *pgx.Conn) {
+	ctx, cancel := context.WithTimeout(context.Background(), dbTimeout)
+	defer cancel()
+
+	// Закрытие выделенной сессии освобождает session-level блокировку.
+	if err := lease.Close(ctx); err != nil {
+		e.log.Warn("close run executor lease")
+	}
+}

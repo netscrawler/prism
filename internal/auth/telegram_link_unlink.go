@@ -113,7 +113,12 @@ func unlinkTelegram(
 		return fmt.Errorf("delete telegram link codes: %w", err)
 	}
 
-	if changed == 0 && codes == 0 {
+	cancelled, err := q.CancelQueuedTelegramDeliveries(ctx, accID)
+	if err != nil {
+		return fmt.Errorf("cancel queued Telegram deliveries: %w", err)
+	}
+
+	if changed == 0 && codes == 0 && cancelled == 0 {
 		return nil
 	}
 

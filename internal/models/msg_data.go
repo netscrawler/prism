@@ -4,6 +4,8 @@ import (
 	"bytes"
 
 	"support_bot/internal/export/layout"
+
+	"github.com/google/uuid"
 )
 
 // sendKind определяет способ доставки части отчёта.
@@ -31,7 +33,7 @@ type Data struct {
 	// Format — формат артефакта.
 	Format layout.Format
 	// RunID связывает артефакт графа с записью в журнале.
-	RunID int64 `json:"-"`
+	RunID uuid.UUID `json:"-"`
 }
 
 // NewArtifactData превращает готовый артефакт в часть отчёта, сохраняя исходное имя.

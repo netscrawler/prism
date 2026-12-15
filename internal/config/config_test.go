@@ -206,6 +206,56 @@ func TestLoadReportTimezone(t *testing.T) {
 	}
 }
 
+func TestLoadJobs(t *testing.T) {
+	for _, key := range []string{
+		"JOBS_CONCURRENCY", "JOBS_QUEUE_SIZE", "JOBS_RUN_TIMEOUT",
+		"JOBS_QUEUE_TIMEOUT", "JOBS_SHUTDOWN_TIMEOUT",
+	} {
+		t.Setenv(key, "")
+		require.NoError(t, os.Unsetenv(key))
+	}
+
+	cfg := loadYAML(t, "metabase_domain: x\n")
+	require.Equal(t, config.Default().Jobs, cfg.Jobs)
+	require.Equal(t, 2, cfg.Jobs.Concurrency)
+	require.Equal(t, 100, cfg.Jobs.QueueSize)
+	require.Equal(t, 5*time.Minute, cfg.Jobs.RunTimeout)
+	require.Equal(t, 10*time.Minute, cfg.Jobs.QueueTimeout)
+	require.Equal(t, 30*time.Second, cfg.Jobs.ShutdownTimeout)
+
+	cfg = loadYAML(
+		t,
+		"jobs:\n  queue_size: 12\n  run_timeout: 7m\n  queue_timeout: 8m\n  shutdown_timeout: 45s\n",
+	)
+	require.Equal(t, 12, cfg.Jobs.QueueSize)
+	require.Equal(t, 7*time.Minute, cfg.Jobs.RunTimeout)
+	require.Equal(t, 8*time.Minute, cfg.Jobs.QueueTimeout)
+	require.Equal(t, 45*time.Second, cfg.Jobs.ShutdownTimeout)
+
+	cfg = loadYAML(
+		t,
+		"jobs:\n  queue_size: 0\n  run_timeout: -1s\n  queue_timeout: 0s\n  shutdown_timeout: 0s\n",
+	)
+	for _, key := range []string{"queue_size", "run_timeout", "queue_timeout", "shutdown_timeout"} {
+		require.ErrorContains(
+			t,
+			cfg.ValidateRuntime(),
+			"jobs."+key+": must be positive",
+		)
+	}
+
+	t.Setenv("JOBS_QUEUE_SIZE", "14")
+	t.Setenv("JOBS_RUN_TIMEOUT", "2m")
+	t.Setenv("JOBS_QUEUE_TIMEOUT", "3m")
+	t.Setenv("JOBS_SHUTDOWN_TIMEOUT", "1m")
+
+	cfg = loadYAML(t, "jobs:\n  queue_size: 12\n")
+	require.Equal(t, 14, cfg.Jobs.QueueSize)
+	require.Equal(t, 2*time.Minute, cfg.Jobs.RunTimeout)
+	require.Equal(t, 3*time.Minute, cfg.Jobs.QueueTimeout)
+	require.Equal(t, time.Minute, cfg.Jobs.ShutdownTimeout)
+}
+
 // TestLoadDeliveryDelays проверяет загрузку интервалов повторной доставки.
 func TestLoadDeliveryDelays(t *testing.T) {
 	cfg := loadYAML(t, "delivery:\n  retry:\n    delays: [2s, 3s]\n")

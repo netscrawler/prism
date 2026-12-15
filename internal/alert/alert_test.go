@@ -85,6 +85,7 @@ func TestPostgresAlertRulesScopeAndCooldown(t *testing.T) {
 	p.now = func() time.Time { return clock }
 
 	run := models.Run{
+		ReportID:   reportID,
 		ReportName: "orders",
 		Kind:       models.RunKindCron,
 		Error:      "private report data",
@@ -140,26 +141,44 @@ func TestPostgresAlertRulesScopeAndCooldown(t *testing.T) {
 	repo := store.NewRunStore(pool)
 	fallback := new(rejectFallback)
 	rec := runlog.New(repo, fallback, p.Process, runlog.Config{}, log)
-	require.NoError(t, repo.Insert(ctx, models.Run{
+
+	saveRun := func(run models.Run) uuid.UUID {
+		id := uuid.New()
+		_, insertErr := pool.Exec(ctx, `
+			insert into runs (
+				id, kind, state, report_id, report_name, created_at, started_at,
+				finished_at, error_code, error_message, skip_reason
+			)
+			values ($1, $2, $3, $4, $5, $6, $6, $7, nullif($8, ''), nullif($9, ''), nullif($10, ''))
+		`, id, run.Kind, run.Status, reportID, run.ReportName, run.StartedAt,
+			run.FinishedAt, run.ErrorCode, run.Error, run.Reason)
+		require.NoError(t, insertErr)
+
+		return id
+	}
+
+	saveRun(models.Run{
 		ReportName: run.ReportName,
 		Kind:       models.RunKindCron,
 		Status:     models.RunStatusSuccess,
-		StartedAt: clock.Add(
-			-2 * time.Minute,
-		),
+		StartedAt:  clock.Add(-2 * time.Minute),
 		FinishedAt: clock.Add(-time.Minute),
-	}))
+	})
 
 	run.StartedAt = clock.Add(-5 * time.Minute)
-	require.NoError(t, repo.Insert(ctx, run))
+	run.ErrorCode = "run_failed"
+	saveRun(run)
 
-	status, found, err := repo.LastStatus(ctx, run.ReportName)
+	run.Status, run.FinishedAt = models.RunStatusSkipped, clock.Add(time.Second)
+	run.ErrorCode, run.Error, run.Reason = "", "", "evaluate"
+	run.ID = saveRun(run)
+
+	status, found, err := repo.PreviousStatus(ctx, run.ID)
 	require.NoError(t, err)
 	require.True(t, found)
 	require.Equal(t, models.RunStatusFailed, status)
 
-	run.Status, run.FinishedAt = models.RunStatusSkipped, clock.Add(time.Second)
-	rec.Record(ctx, run)
+	rec.Finished(ctx, run)
 	require.False(t, fallback.called)
 	require.Empty(t, sent)
 
@@ -167,18 +186,29 @@ func TestPostgresAlertRulesScopeAndCooldown(t *testing.T) {
 	next(recovered)
 	process(models.RunKindCron, models.RunStatusSuccess, false)
 
+	_, err = pool.Exec(
+		ctx,
+		"update reports set name='renamed' where id=$1",
+		reportID,
+	)
+	require.NoError(t, err)
+
 	run.Kind, run.Status = models.RunKindCron, models.RunStatusInterrupted
+	run.StartedAt = clock.Add(time.Second)
 	run.FinishedAt = clock.Add(2 * time.Second)
-	rec.Record(ctx, run)
+	run.ErrorCode, run.Error, run.Reason = "process_interrupted", "Execution interrupted.", ""
+	run.ID = saveRun(run)
+	rec.Finished(ctx, run)
 	next("interrupted")
 	require.Eventually(t, func() bool {
 		return testutil.ToFloat64(failedMetric) == failures+1
 	}, time.Second, time.Millisecond)
 
-	status, found, err = repo.LastStatus(ctx, run.ReportName)
+	recorded, err := repo.List(ctx, "renamed", 1)
 	require.NoError(t, err)
-	require.True(t, found)
-	require.Equal(t, models.RunStatusInterrupted, status)
+	require.Len(t, recorded, 1)
+	require.Equal(t, run.ID, recorded[0].ID)
+	require.Equal(t, models.RunStatusInterrupted, recorded[0].Status)
 	require.False(t, fallback.called)
 
 	clock = clock.Add(10 * time.Minute)
@@ -197,6 +227,7 @@ func TestPostgresAlertRulesScopeAndCooldown(t *testing.T) {
 	require.NoError(t, err)
 
 	run.ReportName = "outside"
+	run.ReportID = uuid.Nil
 
 	process(models.RunKindCron, models.RunStatusInterrupted, false)
 	process(models.RunKindCron, models.RunStatusFailed, false)

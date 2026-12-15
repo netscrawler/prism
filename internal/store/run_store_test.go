@@ -2,15 +2,15 @@ package store
 
 import (
 	"context"
-	"errors"
-	"strings"
 	"testing"
 	"time"
 
 	"support_bot/internal/db/sqlcgen"
 	"support_bot/internal/models"
 
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/pashagolub/pgxmock/v4"
 	"github.com/stretchr/testify/require"
 )
@@ -26,136 +26,18 @@ func newRunStoreForTest(t *testing.T) (*RunStore, pgxmock.PgxPoolIface) {
 
 	t.Cleanup(pool.Close)
 
-	return &RunStore{q: sqlcgen.New(pool), pool: pool}, pool
-}
-
-// TestRunStore_Insert_TruncatesErrorByRunes проверяет усечение длинной ошибки по символам Unicode.
-func TestRunStore_Insert_TruncatesErrorByRunes(t *testing.T) {
-	s, pool := newRunStoreForTest(t)
-
-	long := strings.Repeat("ы", 5000)
-	want := strings.Repeat("ы", 4000)
-	now := time.Now()
-
-	pool.ExpectExec("insert into report_runs").
-		WithArgs("r", "cron", "failed", (*string)(nil), &want, (*int64)(nil), pgxmock.AnyArg(), pgxmock.AnyArg(), (*string)(nil), int64(0)).
-		WillReturnResult(pgxmock.NewResult("INSERT", 1))
-
-	err := s.Insert(context.Background(), models.Run{
-		ReportName: "r",
-		Kind:       models.RunKindCron,
-		Status:     models.RunStatusFailed,
-		Error:      long,
-		StartedAt:  now,
-		FinishedAt: now,
-	})
-	if err != nil {
-		t.Fatalf("Insert() error = %v", err)
-	}
-
-	if err := pool.ExpectationsWereMet(); err != nil {
-		t.Fatalf("unmet expectations: %v", err)
-	}
-}
-
-// TestRunStore_Insert_EmptyStringsAreNil проверяет запись пустых строк как NULL.
-func TestRunStore_Insert_EmptyStringsAreNil(t *testing.T) {
-	s, pool := newRunStoreForTest(t)
-	now := time.Now()
-
-	pool.ExpectExec("insert into report_runs").
-		WithArgs("r", "manual", "success", (*string)(nil), (*string)(nil), (*int64)(nil), pgxmock.AnyArg(), pgxmock.AnyArg(), (*string)(nil), int64(0)).
-		WillReturnResult(pgxmock.NewResult("INSERT", 1))
-
-	err := s.Insert(context.Background(), models.Run{
-		ReportName: "r",
-		Kind:       models.RunKindManual,
-		Status:     models.RunStatusSuccess,
-		StartedAt:  now,
-		FinishedAt: now,
-	})
-	if err != nil {
-		t.Fatalf("Insert() error = %v", err)
-	}
-
-	if err := pool.ExpectationsWereMet(); err != nil {
-		t.Fatalf("unmet expectations: %v", err)
-	}
-}
-
-func TestRunStore_InsertsNodeTelemetryAtomically(t *testing.T) {
-	writeErr := errors.New("cannot insert telemetry")
-
-	for _, tc := range []struct {
-		name string
-		err  error
-	}{
-		{"commit", nil},
-		{"rollback", writeErr},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			s, pool := newRunStoreForTest(t)
-			now := time.Now()
-			run := models.Run{
-				ID:         42,
-				ReportName: "r",
-				Kind:       models.RunKindWeb,
-				Status:     models.RunStatusSuccess,
-				StartedAt:  now,
-				FinishedAt: now,
-				Nodes: []models.RunNodeTelemetry{
-					{
-						NodeID:    "sink",
-						Component: "snk.report",
-						State:     "succeeded",
-						Artifacts: []models.RunNodeArtifact{
-							{Name: "out.csv", Size: 100},
-						},
-					},
-				},
-			}
-
-			const rows = `[{"node_id":"sink","component":"snk.report","state":"succeeded","duration_ms":0,"artifacts":[{"name":"out.csv","size":100}]}]`
-
-			pool.ExpectQuery("nextval").
-				WillReturnRows(pgxmock.NewRows([]string{"nextval"}).AddRow(run.ID))
-
-			id, err := s.ReserveID(t.Context())
-			require.NoError(t, err)
-			require.Equal(t, run.ID, id)
-
-			pool.ExpectBegin()
-			pool.ExpectExec("insert into report_runs").
-				WithArgs("r", "web", "success", (*string)(nil), (*string)(nil), (*int64)(nil), pgxmock.AnyArg(), pgxmock.AnyArg(), (*string)(nil), id).
-				WillReturnResult(pgxmock.NewResult("INSERT", 1))
-
-			insert := pool.ExpectExec("insert into run_node_telemetry").
-				WithArgs(id, []byte(rows))
-			if tc.err != nil {
-				insert.WillReturnError(tc.err)
-				pool.ExpectRollback()
-			} else {
-				insert.WillReturnResult(pgxmock.NewResult("INSERT", 1))
-				pool.ExpectCommit()
-			}
-
-			pool.ExpectRollback().WillReturnError(pgx.ErrTxClosed)
-
-			require.ErrorIs(t, s.Insert(t.Context(), run), tc.err)
-			require.NoError(t, pool.ExpectationsWereMet())
-		})
-	}
+	return &RunStore{q: sqlcgen.New(pool)}, pool
 }
 
 // TestRunStore_LastStatus проверяет статус последнего запуска и отсутствие запусков.
 func TestRunStore_LastStatus(t *testing.T) {
 	s, pool := newRunStoreForTest(t)
 
-	pool.ExpectQuery("select status from report_runs").
-		WithArgs("none").
+	pool.ExpectQuery("select prev.state").
+		WithArgs(pgtype.UUID{Bytes: uuid.UUID{1}, Valid: true}).
 		WillReturnError(pgx.ErrNoRows)
 
-	st, ok, err := s.LastStatus(context.Background(), "none")
+	st, ok, err := s.PreviousStatus(context.Background(), uuid.UUID{1})
 	if err != nil || ok || st != "" {
 		t.Fatalf(
 			"no rows: got (%q, %v, %v), want (\"\", false, nil)",
@@ -165,10 +47,11 @@ func TestRunStore_LastStatus(t *testing.T) {
 		)
 	}
 
-	pool.ExpectQuery("select status from report_runs").WithArgs("r").
+	pool.ExpectQuery("select prev.state").
+		WithArgs(pgtype.UUID{Bytes: uuid.UUID{2}, Valid: true}).
 		WillReturnRows(pgxmock.NewRows([]string{"status"}).AddRow("partial"))
 
-	st, ok, err = s.LastStatus(context.Background(), "r")
+	st, ok, err = s.PreviousStatus(context.Background(), uuid.UUID{2})
 	if err != nil || !ok || st != models.RunStatusPartial {
 		t.Fatalf(
 			"row: got (%q, %v, %v), want (partial, true, nil)",
@@ -215,7 +98,7 @@ func TestRunStore_LastSuccessHash(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			q := pool.ExpectQuery("select data_hash from report_runs").
+			q := pool.ExpectQuery("select data_hash from runs").
 				WithArgs("r")
 			if tt.err != nil {
 				q.WillReturnError(tt.err)
@@ -242,26 +125,33 @@ func TestRunStore_LastSuccessHash(t *testing.T) {
 func TestRunStore_List(t *testing.T) {
 	s, pool := newRunStoreForTest(t)
 	started := time.Now().Truncate(time.Second)
-	reason, chat := "no data", int64(42)
+	reason := "no data"
+	ids := []pgtype.UUID{
+		{Bytes: uuid.UUID{2}, Valid: true},
+		{Bytes: uuid.UUID{1}, Valid: true},
+	}
+	moment := pgtype.Timestamptz{Time: started, Valid: true}
 
-	pool.ExpectQuery("from report_runs").WithArgs("r", int32(5)).
+	pool.ExpectQuery("from runs").WithArgs("r", int32(5)).
 		WillReturnRows(pgxmock.NewRows([]string{
 			"id",
 			"report_name",
 			"kind",
-			"status",
-			"reason",
-			"error",
-			"chat_id",
+			"state",
+			"skip_reason",
+			"error_code",
+			"error_message",
+			"snapshot",
+			"created_at",
 			"started_at",
 			"finished_at",
 		}).
-			AddRow(int64(2), "r", "lk", "skipped", &reason, (*string)(nil), &chat, started, started).
-			AddRow(int64(1), "r", "web", "success", (*string)(nil), (*string)(nil), (*int64)(nil), started, started),
+			AddRow(ids[0], new("r"), "lk", "skipped", &reason, nil, nil, []byte(`{"telegram_chat_id":42}`), moment, moment, moment).
+			AddRow(ids[1], new("r"), "web", "succeeded", nil, nil, nil, []byte(nil), moment, moment, moment),
 		)
 
 	code, message := "sql_failed", "Ошибка узла."
-	pool.ExpectQuery("from run_node_telemetry").WithArgs([]int64{2, 1}).
+	pool.ExpectQuery("from run_node_telemetry").WithArgs(ids).
 		WillReturnRows(pgxmock.NewRows([]string{
 			"run_id",
 			"node_id",
@@ -274,12 +164,13 @@ func TestRunStore_List(t *testing.T) {
 			"code",
 			"message",
 		}).
-			AddRow(int64(1), "sink", "snk.report", "succeeded", started, int64(11),
+			AddRow(ids[1], "sink", "snk.report", "succeeded", moment, int64(11),
 				[]byte(
 					`[{"name":"in","rows":4}]`,
 				), []byte(`[{"name":"out.csv","size":20}]`), &code, &message).
-			AddRow(int64(1), "unused", "xf.sql", "pruned", nil, int64(0),
-				[]byte("[]"), []byte("[]"), (*string)(nil), (*string)(nil)))
+			AddRow(ids[1], "unused", "xf.sql", "pruned", pgtype.Timestamptz{}, int64(0),
+				[]byte("[]"), []byte("[]"), (*string)(nil), (*string)(nil)),
+		)
 
 	runs, err := s.List(context.Background(), "r", 5)
 	if err != nil {
@@ -295,9 +186,9 @@ func TestRunStore_List(t *testing.T) {
 		t.Fatalf("unexpected run: %+v", got)
 	}
 
-	require.EqualValues(t, 2, got.ID)
+	require.Equal(t, uuid.UUID{2}, got.ID)
 	require.Empty(t, got.Nodes)
-	require.EqualValues(t, 1, runs[1].ID)
+	require.Equal(t, uuid.UUID{1}, runs[1].ID)
 	require.Len(t, runs[1].Nodes, 2)
 
 	node, unused := runs[1].Nodes[0], runs[1].Nodes[1]
@@ -323,7 +214,7 @@ func TestRunStore_List(t *testing.T) {
 func TestRunStore_DeleteOlderThan(t *testing.T) {
 	s, pool := newRunStoreForTest(t)
 
-	pool.ExpectExec("delete from report_runs").WithArgs(pgxmock.AnyArg()).
+	pool.ExpectExec("delete from runs").WithArgs(pgxmock.AnyArg()).
 		WillReturnResult(pgxmock.NewResult("DELETE", 7))
 
 	n, err := s.DeleteOlderThan(context.Background(), time.Now())

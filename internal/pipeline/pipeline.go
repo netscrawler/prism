@@ -23,6 +23,7 @@ import (
 	"support_bot/internal/params"
 	"support_bot/internal/processor/duck"
 
+	"github.com/google/uuid"
 	"golang.org/x/sync/errgroup"
 )
 
@@ -33,7 +34,7 @@ type Period struct {
 
 // Snapshot содержит принятые данные запуска. Вызывающая сторона передаёт неизменяемые значения.
 type Snapshot struct {
-	RunID       int64
+	RunID       uuid.UUID
 	DSL         dsl.Report
 	Connections []connection.Entry
 	Scripts     map[string]string
@@ -76,7 +77,7 @@ type NodeResult struct {
 
 // Result содержит результаты узлов, итоговый набор и артефакты выходов.
 type Result struct {
-	RunID        int64
+	RunID        uuid.UUID
 	Telemetry    []models.RunNodeTelemetry
 	Nodes        map[string]*NodeResult
 	FinalTables  map[string]*table.Table
@@ -198,7 +199,7 @@ func New(
 
 type execution struct {
 	runner      *Runner
-	runID       int64
+	runID       uuid.UUID
 	nodes       []graphNode
 	session     *duck.Session
 	connections connection.Provider

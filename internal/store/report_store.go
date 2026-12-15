@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"time"
 
+	"support_bot/internal/db"
 	"support_bot/internal/db/sqlcgen"
 	"support_bot/internal/dsl"
 	"support_bot/internal/models"
@@ -93,29 +94,6 @@ func (s *ReportStore) GetByName(
 	name string,
 ) (*models.Report, error) {
 	row, err := s.q.GetAnyReportRowByName(ctx, name)
-	if err != nil {
-		return nil, translateNoRows(err)
-	}
-
-	return s.assemble(ctx, row)
-}
-
-// LoadByEvent загружает отчёт по имени события и при active требует активную запись.
-func (s *ReportStore) LoadByEvent(
-	ctx context.Context,
-	event string,
-	active bool,
-) (*models.Report, error) {
-	if active {
-		row, err := s.q.GetActiveReportRowByName(ctx, event)
-		if err != nil {
-			return nil, translateNoRows(err)
-		}
-
-		return s.assemble(ctx, row)
-	}
-
-	row, err := s.q.GetAnyReportRowByName(ctx, event)
 	if err != nil {
 		return nil, translateNoRows(err)
 	}
@@ -337,6 +315,8 @@ func (s *ReportStore) assemble(
 	}
 
 	return &models.Report{
+		ID:            uuid.UUID(row.ID.Bytes),
+		Revision:      row.Revision,
 		Name:          row.Name,
 		Title:         def.Title,
 		Evaluation:    def.Evaluation,
@@ -445,4 +425,53 @@ func intPtr(i *int32) *int {
 	v := int(*i)
 
 	return &v
+}
+
+// LoadQueuedRun проверяет текущее состояние отчёта и расписания перед исполнением.
+func (s *ReportStore) LoadQueuedRun(
+	ctx context.Context,
+	run sqlcgen.Run,
+) (*models.Report, error) {
+	var report *models.Report
+
+	err := db.ExecTx(ctx, s.pool, func(q *sqlcgen.Queries) error {
+		row, err := q.LockQueuedRunReport(ctx, run.ReportID)
+		if err != nil {
+			return translateNoRows(err)
+		}
+
+		if !row.Active && run.Kind != string(models.RunKindTest) {
+			return models.ErrNotFound
+		}
+
+		if run.Kind == string(models.RunKindCron) {
+			if run.CronID == nil || run.EventType == nil {
+				return models.ErrNotFound
+			}
+
+			active, targetErr := q.CheckCronRunTarget(
+				ctx,
+				sqlcgen.CheckCronRunTargetParams{
+					ReportID:  run.ReportID,
+					CronID:    *run.CronID,
+					EventType: *run.EventType,
+				},
+			)
+			if targetErr != nil {
+				return targetErr
+			}
+
+			if !active {
+				return models.ErrNotFound
+			}
+		}
+
+		tx := &ReportStore{q: q}
+
+		report, err = tx.assemble(ctx, row)
+
+		return err
+	})
+
+	return report, err
 }

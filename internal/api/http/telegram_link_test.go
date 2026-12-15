@@ -487,6 +487,8 @@ func expectTelegramUnlink(
 		WillReturnResult(pgxmock.NewResult("UPDATE", changed))
 	pool.ExpectExec("delete from telegram_link_codes").WithArgs(target).
 		WillReturnResult(pgxmock.NewResult("DELETE", 1))
+	pool.ExpectExec("CancelQueuedTelegramDeliveries").WithArgs(target).
+		WillReturnResult(pgxmock.NewResult("UPDATE", 1))
 	pool.ExpectExec("insert into audit_events").
 		WithArgs(actor, pgxmock.AnyArg(), pgxmock.AnyArg(),
 			"session", "telegram_link.unlink", "account", uuid.UUID(target.Bytes).String(), "success", []byte("{}"), pgxmock.AnyArg(),

@@ -59,7 +59,12 @@ func NewReportWriter(
 	source *connection.Source,
 	log *slog.Logger,
 ) *ReportWriter {
-	return &ReportWriter{pool: pool, source: source, log: log}
+	return &ReportWriter{
+		pool:   pool,
+		source: source,
+		log:    log,
+		runs:   queueReportLifecycle{},
+	}
 }
 
 // Create сохраняет выключенный отчёт с закрытым доступом и версией 1.

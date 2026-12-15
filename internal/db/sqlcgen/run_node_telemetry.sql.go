@@ -7,13 +7,15 @@ package sqlcgen
 
 import (
 	"context"
+
+	"github.com/jackc/pgx/v5/pgtype"
 )
 
 const insertRunNodeTelemetry = `-- name: InsertRunNodeTelemetry :exec
 insert into run_node_telemetry (
     run_id, node_id, component, state, started_at, duration_ms, tables, artifacts, code, message
 )
-select $1::bigint, node_id, component, state, started_at, duration_ms,
+select $1::uuid, node_id, component, state, started_at, duration_ms,
        coalesce(tables, '[]'::jsonb), coalesce(artifacts, '[]'::jsonb), code, message
 from jsonb_to_recordset($2::jsonb) as node (
     node_id text, component text, state text, started_at timestamptz, duration_ms bigint,
@@ -22,7 +24,7 @@ from jsonb_to_recordset($2::jsonb) as node (
 `
 
 type InsertRunNodeTelemetryParams struct {
-	RunID int64
+	RunID pgtype.UUID
 	Nodes []byte
 }
 
@@ -34,11 +36,11 @@ func (q *Queries) InsertRunNodeTelemetry(ctx context.Context, arg InsertRunNodeT
 const listRunNodeTelemetry = `-- name: ListRunNodeTelemetry :many
 select run_id, node_id, component, state, started_at, duration_ms, tables, artifacts, code, message
 from run_node_telemetry
-where run_id = any($1::bigint[])
+where run_id = any($1::uuid[])
 order by run_id, node_id
 `
 
-func (q *Queries) ListRunNodeTelemetry(ctx context.Context, runIds []int64) ([]RunNodeTelemetry, error) {
+func (q *Queries) ListRunNodeTelemetry(ctx context.Context, runIds []pgtype.UUID) ([]RunNodeTelemetry, error) {
 	rows, err := q.db.Query(ctx, listRunNodeTelemetry, runIds)
 	if err != nil {
 		return nil, err

@@ -1,0 +1,250 @@
+package runqueue
+
+import (
+	"context"
+	"log/slog"
+	"testing"
+	"time"
+
+	"support_bot/internal/db"
+	"support_bot/internal/db/sqlcgen"
+	"support_bot/internal/models"
+	"support_bot/internal/testpostgres"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgtype"
+	"github.com/stretchr/testify/require"
+)
+
+func TestPostgresWorkerTransitionsAreGuarded(t *testing.T) {
+	t.Parallel()
+
+	const queueTimeout = 10 * time.Minute
+
+	pool := testpostgres.NewPool(t, "../../migrations/init.sql")
+	queue := New(pool, 2, 100, time.Minute, queueTimeout)
+	ctx := t.Context()
+	now := time.Date(2026, 12, 15, 17, 0, 0, 0, time.UTC)
+	expired, fresh, running := uuid.New(), uuid.New(), uuid.New()
+	expiredCron, reportID := uuid.New(), uuid.New()
+
+	_, err := pool.Exec(ctx, `
+		insert into runs (id,kind,state,created_at) values
+		    ($1,'test','queued',$4), ($2,'test','queued',$5), ($3,'test','running',$4)
+	`, expired, fresh, running, now.Add(-queueTimeout), now.Add(-queueTimeout+time.Second))
+	require.NoError(t, err)
+
+	_, err = pool.Exec(ctx, `
+		insert into runs (id,kind,state,created_at,report_id,report_name)
+		values ($1,'cron','queued',$2,$3,'orders')
+	`, expiredCron, now.Add(-queueTimeout), reportID)
+	require.NoError(t, err)
+
+	var published []models.Run
+
+	queue.SetSystemRunReporter(func(ctx context.Context, run models.Run) {
+		var state string
+
+		require.NoError(
+			t,
+			pool.QueryRow(ctx, "select state from runs where id=$1", run.ID).
+				Scan(&state),
+		)
+		require.Equal(t, "failed", state)
+
+		published = append(published, run)
+	})
+	require.NoError(t, queue.expire(ctx, now))
+	require.NoError(t, queue.expire(ctx, now))
+	require.Len(t, published, 1)
+	require.Equal(t, expiredCron, published[0].ID)
+	require.Equal(t, reportID, published[0].ReportID)
+	require.Equal(t, "queue_timeout", published[0].ErrorCode)
+	require.True(t, published[0].StartedAt.IsZero())
+
+	runningID := pgtype.UUID{Bytes: running, Valid: true}
+	require.NoError(
+		t,
+		queue.finish(
+			ctx,
+			runningID,
+			now,
+			Result{State: "succeeded", DataHash: "hash"},
+		),
+	)
+	require.ErrorIs(
+		t,
+		queue.finish(ctx, runningID, now.Add(time.Second), Result{
+			State:        "interrupted",
+			ErrorCode:    "run_timeout",
+			ErrorMessage: "timeout",
+		}),
+		errRunNotRunning,
+	)
+
+	var (
+		state, hash string
+		code        *string
+		finished    pgtype.Timestamptz
+	)
+
+	err = pool.QueryRow(ctx, "select state,error_code,finished_at from runs where id=$1", expired).
+		Scan(&state, &code, &finished)
+	require.NoError(t, err)
+	require.Equal(t, "failed", state)
+	require.NotNil(t, code)
+	require.Equal(t, "queue_timeout", *code)
+	require.True(t, finished.Time.Equal(now))
+
+	err = pool.QueryRow(ctx, "select state,finished_at from runs where id=$1", fresh).
+		Scan(&state, &finished)
+	require.NoError(t, err)
+	require.Equal(t, "queued", state)
+	require.False(t, finished.Valid)
+
+	err = pool.QueryRow(ctx, "select state,error_code,finished_at,data_hash from runs where id=$1", running).
+		Scan(&state, &code, &finished, &hash)
+	require.NoError(t, err)
+	require.Equal(t, "succeeded", state)
+	require.Nil(t, code)
+	require.True(t, finished.Time.Equal(now))
+	require.Equal(t, "hash", hash)
+}
+
+func TestPostgresWorkersDrainClaimedRunsAndFreeSlot(t *testing.T) {
+	t.Parallel()
+
+	pool := testpostgres.NewPool(t, "../../migrations/init.sql")
+	queue := New(pool, 2, 100, time.Minute, 10*time.Minute)
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+
+	defer cancel()
+
+	var ids []uuid.UUID
+
+	for range 3 {
+		require.NoError(
+			t,
+			db.ExecTx(ctx, pool, func(tx *sqlcgen.Queries) error {
+				id, err := queue.Enqueue(ctx, tx, sqlcgen.Run{Kind: "test"})
+
+				ids = append(ids, id)
+
+				return err
+			}),
+		)
+	}
+
+	claims, stopClaims := context.WithCancel(ctx)
+	defer stopClaims()
+
+	started := make(chan uuid.UUID, 3)
+	release := make(chan struct{}, 3)
+	done := make(chan struct{})
+
+	go func() {
+		defer close(done)
+
+		queue.Work(
+			claims,
+			ctx,
+			pool.Config().ConnConfig,
+			func(ctx context.Context, run sqlcgen.Run) Result {
+				started <- uuid.UUID(run.ID.Bytes)
+
+				select {
+				case <-ctx.Done():
+				case <-release:
+				}
+
+				return Result{State: "succeeded"}
+			},
+			slog.New(slog.DiscardHandler),
+		)
+	}()
+
+	t.Cleanup(func() {
+		cancel()
+
+		select {
+		case <-done:
+		case <-time.After(5 * time.Second):
+			t.Error("воркеры не остановились")
+		}
+	})
+
+	next := func() uuid.UUID {
+		t.Helper()
+
+		select {
+		case id := <-started:
+			return id
+		case <-ctx.Done():
+			t.Fatal("исполнение не началось")
+
+			return uuid.Nil
+		}
+	}
+
+	require.ElementsMatch(t, ids[:2], []uuid.UUID{next(), next()})
+
+	var state string
+
+	err := pool.QueryRow(ctx, "select state from runs where id=$1", ids[2]).
+		Scan(&state)
+	require.NoError(t, err)
+	require.Equal(t, "queued", state)
+
+	release <- struct{}{}
+
+	require.Equal(t, ids[2], next())
+	stopClaims()
+
+	release <- struct{}{}
+
+	release <- struct{}{}
+
+	select {
+	case <-done:
+	case <-ctx.Done():
+		t.Fatal("воркеры не завершили выполняющиеся запуски")
+	}
+
+	var succeeded int
+
+	err = pool.QueryRow(ctx, "select count(*) from runs where state='succeeded'").
+		Scan(&succeeded)
+	require.NoError(t, err)
+	require.Equal(t, 3, succeeded)
+}
+
+func TestPostgresRunListenerWakesOnEmptyNotification(t *testing.T) {
+	t.Parallel()
+
+	pool := testpostgres.NewPool(t, "../../migrations/init.sql")
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+
+	defer cancel()
+
+	wake := make(chan struct{}, 1)
+	done := make(chan error, 1)
+
+	go func() { done <- subscribeRuns(ctx, pool.Config().ConnConfig, wake) }()
+
+	select {
+	case <-wake:
+	case <-ctx.Done():
+		t.Fatal("нет сигнала после подписки")
+	}
+
+	require.NoError(t, sqlcgen.New(pool).NotifyRunQueued(ctx))
+
+	select {
+	case <-wake:
+	case <-ctx.Done():
+		t.Fatal("нет сигнала после notify")
+	}
+
+	cancel()
+	require.ErrorIs(t, <-done, context.Canceled)
+}

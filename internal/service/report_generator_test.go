@@ -7,6 +7,8 @@ import (
 	"testing"
 
 	"support_bot/internal/models"
+
+	"github.com/google/uuid"
 )
 
 // fakeReportDB возвращает подготовленный отчёт по публичному идентификатору.
@@ -36,6 +38,7 @@ type fakeReportGenerator struct {
 // Generate возвращает заданные данные и ошибку генерации.
 func (f fakeReportGenerator) Generate(
 	_ context.Context,
+	_ uuid.UUID,
 	_ models.Report,
 ) (models.Data, error) {
 	return f.data, f.err
@@ -46,11 +49,11 @@ func (f fakeReportGenerator) Generate(
 func TestGenerateReport_NotFoundFromDB(t *testing.T) {
 	r := NewReport(
 		fakeReportDB{err: models.ErrNotFound},
-		fakeReportGenerator{},
+		(fakeReportGenerator{}).Generate,
 		slog.New(slog.DiscardHandler),
 	)
 
-	_, err := r.GenerateReport(context.Background(), "some-id")
+	_, err := r.GenerateReport(context.Background(), uuid.NewString())
 	if !errors.Is(err, models.ErrNotFound) {
 		t.Fatalf("GenerateReport() error = %v, want models.ErrNotFound", err)
 	}
@@ -62,11 +65,11 @@ func TestGenerateReport_NotFoundFromDB(t *testing.T) {
 func TestGenerateReport_NotFoundFromGenerator(t *testing.T) {
 	r := NewReport(
 		fakeReportDB{report: &models.Report{Name: "r1"}},
-		fakeReportGenerator{err: models.ErrNotFound},
+		(fakeReportGenerator{err: models.ErrNotFound}).Generate,
 		slog.New(slog.DiscardHandler),
 	)
 
-	_, err := r.GenerateReport(context.Background(), "some-id")
+	_, err := r.GenerateReport(context.Background(), uuid.NewString())
 	if !errors.Is(err, models.ErrNotFound) {
 		t.Fatalf("GenerateReport() error = %v, want models.ErrNotFound", err)
 	}
@@ -78,11 +81,11 @@ func TestGenerateReport_ReturnsGeneratedData(t *testing.T) {
 	want := models.Data{FileName: "out.csv"}
 	r := NewReport(
 		fakeReportDB{report: &models.Report{Name: "r1"}},
-		fakeReportGenerator{data: want},
+		(fakeReportGenerator{data: want}).Generate,
 		slog.New(slog.DiscardHandler),
 	)
 
-	got, err := r.GenerateReport(context.Background(), "some-id")
+	got, err := r.GenerateReport(context.Background(), uuid.NewString())
 	if err != nil {
 		t.Fatalf("GenerateReport() error = %v", err)
 	}

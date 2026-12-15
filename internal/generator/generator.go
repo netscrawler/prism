@@ -123,6 +123,14 @@ func (g *Generator) Generate(
 	return r.result, r.err
 }
 
+// Execute исполняет отчёт в уже выделенном слоте долговечной очереди.
+func (g *Generator) Execute(
+	ctx context.Context,
+	report models.Report,
+) (Result, error) {
+	return g.graph.run(ctx, report)
+}
+
 // worker обрабатывает задания генерации с отдельным ограничением времени для каждого.
 func (g *Generator) worker(ctx context.Context, jobs <-chan job, id uint8) {
 	g.log.DebugContext(ctx, fmt.Sprintf("start worker %d", id))

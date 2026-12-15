@@ -4,9 +4,6 @@ select * from reports where id = $1 and not archived;
 -- name: ListReportRows :many
 select * from reports where not archived order by name;
 
--- name: GetActiveReportRowByName :one
-select * from reports where name = $1 and active and not archived;
-
 -- name: GetAnyReportRowByName :one
 select * from reports where name = $1 and not archived;
 

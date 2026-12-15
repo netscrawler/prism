@@ -38,14 +38,44 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Error"
+        "409":
+          description: Отчёт изменился во время подготовки запуска (report_changed)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
         "410":
           description: Срок действия ссылки истёк или она отозвана
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/Error"
+        "429":
+          description: Есть ожидающие запуски или заняты все слоты исполнения (queue_full)
+          headers:
+            Retry-After:
+              description: Повторить через 5 секунд
+              schema:
+                type: integer
+                example: 5
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
         "500":
           description: Внутренняя ошибка при генерации отчёта
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "503":
+          description: Исполнитель отчётов недоступен или останавливается (executor_unavailable)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "504":
+          description: Истёк срок исполнения запуска (run_timeout)
           content:
             application/json:
               schema:
@@ -58,6 +88,9 @@ components:
         code:
           type: integer
           example: 404
+        kind:
+          type: string
+          example: not_found
         message:
           type: string
           example: the requested resource could not be found

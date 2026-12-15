@@ -1,13 +1,13 @@
 package service
 
 import (
+	"context"
 	"log/slog"
 	"testing"
-	"time"
 
 	"support_bot/internal/auth"
-	eventcreator "support_bot/internal/event_creator"
 	"support_bot/internal/models"
+	"support_bot/internal/runqueue"
 	service_mock "support_bot/internal/tg_bot/service/mock"
 
 	"github.com/stretchr/testify/require"
@@ -15,7 +15,6 @@ import (
 
 // TestGenerateReportPeriod проверяет передачу периода в событие разовой генерации отчёта.
 func TestGenerateReportPeriod(t *testing.T) {
-	outSp := make(chan models.SpecialEventForLK, 2)
 	ctx := auth.WithPrincipal(
 		t.Context(),
 		auth.Principal{Role: auth.RoleEditor},
@@ -28,14 +27,25 @@ func TestGenerateReportPeriod(t *testing.T) {
 		]}`)}, nil).
 		Twice()
 
-	svc := &Report{
-		repo:     repo,
-		EventAPI: eventcreator.NewEventAPI(nil, outSp),
-		log:      slog.Default(),
-	}
-	chat := &models.Chat{ChatID: 1}
+	var seen []models.RunKind
 
 	y := models.PeriodYesterday
+	svc := &Report{
+		repo: repo,
+		log:  slog.Default(),
+		admission: testBotAdmission(
+			func(_ context.Context, name string, kind models.RunKind, snap runqueue.BotSnapshot) error {
+				require.Equal(t, "r", name)
+				require.Equal(t, y, snap.Period)
+				require.EqualValues(t, 1, *snap.ChatID)
+
+				seen = append(seen, kind)
+
+				return nil
+			},
+		),
+	}
+	chat := &models.Chat{ChatID: 1}
 
 	if err := svc.GenerateReportByName(ctx, "r", chat, y); err != nil {
 		t.Fatal(err)
@@ -45,25 +55,22 @@ func TestGenerateReportPeriod(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	seen := map[bool]bool{}
+	require.Equal(
+		t,
+		[]models.RunKind{models.RunKindLK, models.RunKindTest},
+		seen,
+	)
+}
 
-	for range 2 {
-		select {
-		case ev := <-outSp:
-			seen[ev.Test] = true
+type testBotAdmission func(context.Context, string, models.RunKind, runqueue.BotSnapshot) error
 
-			if ev.Period != y {
-				t.Errorf("period=%q, want yesterday", ev.Period)
-			}
-
-		case <-time.After(time.Second):
-			t.Fatal("no event")
-		}
-	}
-
-	if !seen[true] || !seen[false] {
-		t.Errorf("want both test and regular events, got %v", seen)
-	}
+func (f testBotAdmission) EnqueueBot(
+	ctx context.Context,
+	name string,
+	kind models.RunKind,
+	snapshot runqueue.BotSnapshot,
+) error {
+	return f(ctx, name, kind, snapshot)
 }
 
 // TestUsesPeriod проверяет определение необходимости выбора периода для отчёта.

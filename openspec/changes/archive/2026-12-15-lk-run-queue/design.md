@@ -10,6 +10,8 @@
 ### D1. Таблица `runs`
 `runs(id uuid, kind, state, report_id, report_name, report_revision, author_id null, author_login null, cron_id null, event_type null, scheduled_at null, created_at, started_at, finished_at, deadline_at, error_code, error_message, skip_reason, snapshot jsonb, ...)`; индексы `(state, created_at, id)` и частичный уникальный `(report_id) where state in ('queued','running') and kind in ('cron','manual')` — подавление второго боевого запуска на уровне БД. Снимок заполняет L7.2. Старый `report_runs` и его запросы удаляются; журнал бота читает `runs`.
 
+По решению пользователя новый журнал начинается пустым. Миграция удаляет старые записи `report_runs` и связанную телеметрию, сохраняя сообщения и состояние алертов. В процессе реализации старую таблицу и её запросы убираем в 3.1 одновременно с переводом текущих читателей и писателей журнала. Этот переход входит в ту же новую миграцию этапа.
+
 ### D2. Выбор задания
 Воркер: `SELECT ... FROM runs WHERE state='queued' AND (kind <> 'view' OR $view_slots_free) ORDER BY created_at, id FOR UPDATE SKIP LOCKED LIMIT 1` → `running`, `started_at`, `deadline_at`. Число воркеров = `jobs.concurrency`. Квота `view` (половина слотов) считается по `running` view в той же транзакции. Уведомление о новом задании — `NOTIFY runs`, плюс опрос раз в секунду.
 

@@ -49,11 +49,13 @@ with current_revision as (
     select report_id, cron_id, sqlc.arg('scheduled_at'), event_type
     from eligible
     on conflict do nothing
-    returning report_id
+    returning report_id, cron_id, scheduled_at, event_type
 )
-select coalesce(r.name, sqlc.arg('cron_name'))::text as name
+select claimed.report_id, coalesce(r.name, sqlc.arg('cron_name'))::text as name,
+       r.revision, claimed.cron_id, claimed.scheduled_at, claimed.event_type
 from claimed
-left join reports r on r.id = claimed.report_id;
+left join reports r on r.id = claimed.report_id
+order by r.id;
 
 -- name: MarkSchedulerError :exec
 update scheduler_state

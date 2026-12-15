@@ -336,6 +336,8 @@ func TestUsersDelete_LoginInAudit(t *testing.T) {
 		p.ExpectQuery(getAccUpdQ).WithArgs(pg(usrID)).WillReturnRows(
 			usrUpdRow(usrID, "petrov", "local", "viewer"),
 		)
+		p.ExpectExec("update runs set state = 'cancelled'").WithArgs(pg(usrID)).
+			WillReturnResult(pgxmock.NewResult("UPDATE", 0))
 		p.ExpectExec(delAccQ).WithArgs(pg(usrID)).
 			WillReturnResult(pgxmock.NewResult("DELETE", 1))
 		p.ExpectExec(auditQ).WithArgs(

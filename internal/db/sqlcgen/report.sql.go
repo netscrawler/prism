@@ -194,28 +194,6 @@ func (q *Queries) FindRecipientIDByName(ctx context.Context, name string) (int32
 	return id, err
 }
 
-const getActiveReportRowByName = `-- name: GetActiveReportRowByName :one
-select id, name, dsl, active, archived, revision, updated_at, updated_by_id, updated_by_login, all_access from reports where name = $1 and active and not archived
-`
-
-func (q *Queries) GetActiveReportRowByName(ctx context.Context, name string) (Report, error) {
-	row := q.db.QueryRow(ctx, getActiveReportRowByName, name)
-	var i Report
-	err := row.Scan(
-		&i.ID,
-		&i.Name,
-		&i.Dsl,
-		&i.Active,
-		&i.Archived,
-		&i.Revision,
-		&i.UpdatedAt,
-		&i.UpdatedByID,
-		&i.UpdatedByLogin,
-		&i.AllAccess,
-	)
-	return i, err
-}
-
 const getAnyReportRowByName = `-- name: GetAnyReportRowByName :one
 select id, name, dsl, active, archived, revision, updated_at, updated_by_id, updated_by_login, all_access from reports where name = $1 and not archived
 `

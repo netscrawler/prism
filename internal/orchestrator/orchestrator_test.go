@@ -2,16 +2,17 @@ package orchestrator
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"testing"
 	"time"
 
 	"support_bot/internal/collector"
+	"support_bot/internal/db/sqlcgen"
 	"support_bot/internal/delivery"
 	"support_bot/internal/export/layout"
 	"support_bot/internal/export/table"
@@ -20,7 +21,10 @@ import (
 	"support_bot/internal/pipeline"
 	"support_bot/internal/pkg/secret"
 	"support_bot/internal/processor/duck"
+	"support_bot/internal/runqueue"
 
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/stretchr/testify/require"
 )
 
@@ -41,7 +45,6 @@ func (f graphSource) FetchSource(
 func newTestGenerator(
 	t *testing.T,
 	source collector.SourceFetcher,
-	workers uint8,
 ) *generator.Generator {
 	t.Helper()
 
@@ -64,7 +67,7 @@ func newTestGenerator(
 	)
 	require.NoError(t, err)
 
-	g := generator.New(workers, log, generator.Graph{Runner: runner})
+	g := generator.New(1, log, generator.Graph{Runner: runner})
 	g.Start(t.Context())
 
 	return g
@@ -97,7 +100,7 @@ func reportFixture(
 // первый экспортированный файл.
 func TestOrchestrator_Generate_ReturnsFirstExport(t *testing.T) {
 	o := &Orchestrator{
-		gen:  newTestGenerator(t, nil, 1),
+		gen:  newTestGenerator(t, nil),
 		runs: new(fakeRecorder),
 		log:  slog.New(slog.DiscardHandler),
 	}
@@ -122,7 +125,7 @@ func TestOrchestrator_Generate_ReturnsFirstExport(t *testing.T) {
 // [models.ErrNotFound] (отчёт не подлежит отправке).
 func TestOrchestrator_Generate_NegativeEvaluationIsNotFound(t *testing.T) {
 	o := &Orchestrator{
-		gen:  newTestGenerator(t, nil, 1),
+		gen:  newTestGenerator(t, nil),
 		runs: new(fakeRecorder),
 		log:  slog.New(slog.DiscardHandler),
 	}
@@ -167,7 +170,8 @@ func TestOrchestrator_Generate_RecordsCancelledGraph(t *testing.T) {
 	o := &Orchestrator{gen: gen, log: log, runs: journal}
 
 	report := models.Report{
-		Name: "r",
+		RunID: uuid.UUID{41},
+		Name:  "r",
 		DSL: []byte(`{"schema_version":2,"name":"r","title":"Test","nodes":[
 			{"id":"source","component":"src.http","properties":{"card_uuid":"https://example.test/"}},
 			{"id":"sink","component":"snk.report","inputs":["source"],"properties":{}}
@@ -176,7 +180,9 @@ func TestOrchestrator_Generate_RecordsCancelledGraph(t *testing.T) {
 
 	done := make(chan error, 1)
 	go func() {
-		_, err := o.Generate(ctx, report)
+		_, run, err := o.generateFile(ctx, report, models.RunKindWeb)
+		journal.Finished(context.WithoutCancel(ctx), run)
+
 		done <- err
 	}()
 
@@ -193,7 +199,7 @@ func TestOrchestrator_Generate_RecordsCancelledGraph(t *testing.T) {
 
 	run := journal.wait(t)[0]
 	require.NoError(t, journal.recordCtxErr)
-	require.EqualValues(t, 41, run.ID)
+	require.Equal(t, uuid.UUID{41}, run.ID)
 	require.Equal(t, models.RunKindWeb, run.Kind)
 	require.Equal(t, models.RunStatusFailed, run.Status)
 	require.Len(t, run.Nodes, 2)
@@ -210,129 +216,13 @@ type fakeLoader struct {
 }
 
 // LoadByEvent возвращает тестовый отчёт по событию.
-func (f fakeLoader) LoadByEvent(
+func (f fakeLoader) LoadQueuedRun(
 	_ context.Context,
-	_ string,
-	_ bool,
+	_ sqlcgen.Run,
 ) (*models.Report, error) {
 	r := f.report
 
 	return &r, nil
-}
-
-// blockingCollector.FetchSource блокируется до закрытия release, отслеживая
-// число одновременных вызовов (и пиковое значение), чтобы тест мог проверить
-// границы конкурентности без гонки по времени.
-type blockingCollector struct {
-	// release разблокирует тестовый сбор данных.
-	release chan struct{}
-	// inFlight считает одновременно выполняемые сборы данных.
-	inFlight *int32
-	// peak хранит максимум одновременных сборов.
-	peak *int32
-}
-
-func (b blockingCollector) FetchSource(
-	ctx context.Context,
-	_ collector.SourceRequest,
-) (*table.Table, error) {
-	n := atomic.AddInt32(b.inFlight, 1)
-
-	for {
-		p := atomic.LoadInt32(b.peak)
-		if n <= p || atomic.CompareAndSwapInt32(b.peak, p, n) {
-			break
-		}
-	}
-
-	select {
-	case <-b.release:
-	case <-ctx.Done():
-	}
-
-	atomic.AddInt32(b.inFlight, -1)
-
-	return &sourceTable, ctx.Err()
-}
-
-// TestOrchestrator_ProcessGenReportEvent_BoundsInFlightGenerations защищает
-// от утечки горутин на каждое событие: processGenReportEvent никогда не
-// должен допускать больше maxInFlightGenerations одновременных вызовов
-// generateAndDeliver, сколько бы событий ни пришло параллельно.
-func TestOrchestrator_ProcessGenReportEvent_BoundsInFlightGenerations(
-	t *testing.T,
-) {
-	var inFlight, peak int32
-
-	release := make(chan struct{})
-	clct := blockingCollector{
-		release:  release,
-		inFlight: &inFlight,
-		peak:     &peak,
-	}
-
-	ctx, cancel := context.WithCancel(context.Background())
-	t.Cleanup(cancel)
-
-	o := &Orchestrator{
-		gen: newTestGenerator(t, clct, maxInFlightGenerations*2),
-		rL: fakeLoader{
-			report: reportFixture("false", layout.FormatCSV),
-		},
-		runs:   &fakeRecorder{},
-		genSem: make(chan struct{}, maxInFlightGenerations),
-		log:    slog.New(slog.DiscardHandler),
-	}
-
-	var wg sync.WaitGroup
-
-	for range maxInFlightGenerations * 4 {
-		wg.Go(func() {
-			o.processGenReportEvent(
-				ctx,
-				"ev",
-				true,
-				nil,
-				models.RunKindCron,
-				"",
-			)
-		})
-	}
-
-	deadline := time.Now().Add(2 * time.Second)
-	for atomic.LoadInt32(&inFlight) != maxInFlightGenerations {
-		if time.Now().After(deadline) {
-			t.Fatalf(
-				"timed out waiting for %d in-flight generations, got %d",
-				maxInFlightGenerations, atomic.LoadInt32(&inFlight),
-			)
-		}
-
-		time.Sleep(5 * time.Millisecond)
-	}
-
-	close(release)
-	wg.Wait() // доказывает лишь, что каждый вызов processGenReportEvent завершился, т.е. прошёл семафор
-
-	deadline = time.Now().Add(2 * time.Second)
-	for atomic.LoadInt32(&inFlight) != 0 {
-		if time.Now().After(deadline) {
-			t.Fatalf(
-				"timed out waiting for in-flight generations to drain, got %d",
-				atomic.LoadInt32(&inFlight),
-			)
-		}
-
-		time.Sleep(5 * time.Millisecond)
-	}
-
-	if p := atomic.LoadInt32(&peak); p > maxInFlightGenerations {
-		t.Fatalf(
-			"peak in-flight generations = %d, want <= %d",
-			p,
-			maxInFlightGenerations,
-		)
-	}
 }
 
 // fakeRecorder сохраняет записи журнала запусков.
@@ -351,10 +241,6 @@ type fakeRecorder struct {
 	hashCalls int
 }
 
-func (f *fakeRecorder) ReserveID(context.Context) (int64, error) {
-	return 41, nil
-}
-
 // LastSuccessHash возвращает тестовый хеш предыдущего успешного запуска.
 func (f *fakeRecorder) LastSuccessHash(
 	_ context.Context,
@@ -369,7 +255,7 @@ func (f *fakeRecorder) LastSuccessHash(
 }
 
 // Record сохраняет тестовый результат запуска отчёта.
-func (f *fakeRecorder) Record(ctx context.Context, run models.Run) {
+func (f *fakeRecorder) Finished(ctx context.Context, run models.Run) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 
@@ -452,6 +338,14 @@ func (f *fakeTg) SendText(
 	return &models.SentMessage{}, nil
 }
 
+func (f *fakeTg) SendDocument(
+	context.Context,
+	models.TgChat,
+	[]models.Data,
+) ([]models.SentMessage, error) {
+	return []models.SentMessage{{MessageID: 1}}, nil
+}
+
 // got возвращает сообщения, записанные тестовой заглушкой.
 func (f *fakeTg) got() []string {
 	f.mu.Lock()
@@ -468,6 +362,43 @@ func smbRcpt(path string) models.Recipient {
 // goodReport создаёт тестовый отчёт с корректными данными.
 func goodReport(rcpts ...models.Recipient) models.Report {
 	return reportFixture("true", layout.FormatCSV, rcpts...)
+}
+
+func TestGraphWithoutRecipients(t *testing.T) {
+	tests := []struct {
+		kind       models.RunKind
+		format     layout.Format
+		wantStatus models.RunStatus
+		wantReason string
+	}{
+		{
+			models.RunKindCron,
+			layout.FormatCSV,
+			models.RunStatusSkipped,
+			"no_recipients",
+		},
+		{models.RunKindCron, layout.FormatHTML, models.RunStatusSuccess, ""},
+		{models.RunKindManual, layout.FormatCSV, models.RunStatusSuccess, ""},
+	}
+
+	for _, tt := range tests {
+		t.Run(string(tt.kind)+"/"+string(tt.format), func(t *testing.T) {
+			orch := Orchestrator{}
+			run := models.Run{Kind: tt.kind, Status: models.RunStatusSuccess}
+
+			require.False(
+				t,
+				orch.canDeliverGraph(
+					t.Context(),
+					[]models.Data{{Format: tt.format}},
+					nil,
+					&run,
+				),
+			)
+			require.Equal(t, tt.wantStatus, run.Status)
+			require.Equal(t, tt.wantReason, run.Reason)
+		})
+	}
 }
 
 // newRunOrch собирает оркестратор с тестовыми зависимостями и журналом запусков.
@@ -488,11 +419,10 @@ func newRunOrch(
 	rec := &fakeRecorder{}
 
 	return &Orchestrator{
-		gen:         newTestGenerator(t, source, 1),
+		gen:         newTestGenerator(t, source),
 		snd:         delivery.NewDispatcher(&fakeTg{}, fakeSmb{}, nil, nil),
 		sentMsgRepo: fakeSaver{},
 		runs:        rec,
-		genSem:      make(chan struct{}, maxInFlightGenerations),
 		log:         slog.New(slog.DiscardHandler),
 	}, rec
 }
@@ -578,7 +508,7 @@ func TestOrchestrator_GenerateAndDeliver_RecordsRun(t *testing.T) {
 			o, rec := newRunOrch(t, tt.sourceErr)
 
 			chatID := int64(7)
-			o.generateAndDeliver(
+			o.recordGenerated(
 				context.Background(),
 				tt.report,
 				models.RunKindManual,
@@ -687,7 +617,7 @@ func TestOrchestrator_GenerateAndDeliver_Dedup(t *testing.T) {
 
 			report.Dedup = tt.dedup
 
-			o.generateAndDeliver(context.Background(), report, tt.kind, nil)
+			o.recordGenerated(context.Background(), report, tt.kind, nil)
 
 			r := rec.wait(t)[0]
 			if r.Status != tt.wantStatus || r.Reason != tt.wantReason {
@@ -715,73 +645,45 @@ func TestOrchestrator_GenerateAndDeliver_Dedup(t *testing.T) {
 	}
 }
 
-// TestOrchestrator_Run_PassesKindAndChat проверяет, что run() сопоставляет
-// каналы событий типам запуска, а для ЛК пробрасывает ChatID получателя.
-func TestOrchestrator_Run_PassesKindAndChat(t *testing.T) {
-	rcpt := smbRcpt("ok")
-
-	rcpt.Chat = &models.Chat{ChatID: 42}
-
-	tests := []struct {
-		// name называет тестовый сценарий.
-		name string
-		// send задаёт тестовый способ доставки.
-		send func(o *Orchestrator)
-		// wantKind содержит ожидаемый вид запуска.
-		wantKind models.RunKind
-		// wantChat содержит ожидаемый чат получателя.
-		wantChat *int64
-	}{
-		{
-			"cron",
-			func(o *Orchestrator) { o.EventC <- models.Event{Name: "ev"} },
-			models.RunKindCron,
-			nil,
-		},
-		{"manual", func(o *Orchestrator) {
-			o.SpecialEventC <- models.SpecialEventForLK{Event: models.Event{Name: "ev", Type: models.EventTypeGenReport}}
-		}, models.RunKindManual, nil},
-		{"test", func(o *Orchestrator) {
-			o.SpecialEventC <- models.SpecialEventForLK{
-				Event:     models.Event{Name: "ev", Type: models.EventTypeGenReportForTG},
-				Recipient: rcpt,
-				Test:      true,
-			}
-		}, models.RunKindTest, new(int64(42))},
-		{"lk", func(o *Orchestrator) {
-			o.SpecialEventC <- models.SpecialEventForLK{
-				Event:     models.Event{Name: "ev", Type: models.EventTypeGenReportForTG},
-				Recipient: rcpt,
-			}
-		}, models.RunKindLK, new(int64(42))},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
+func TestOrchestratorQueuedRunPassesKindAndChat(t *testing.T) {
+	for _, kind := range []models.RunKind{models.RunKindCron, models.RunKindManual, models.RunKindTest, models.RunKindLK} {
+		t.Run(string(kind), func(t *testing.T) {
 			o, rec := newRunOrch(t, nil)
 
-			o.EventC = make(chan models.Event)
-			o.SpecialEventC = make(chan models.SpecialEventForLK)
 			o.rL = fakeLoader{report: goodReport(smbRcpt("ok"))}
 
-			ctx, cancel := context.WithCancel(context.Background())
-			t.Cleanup(cancel)
+			snapshot := runqueue.BotSnapshot{}
 
-			go o.run(ctx)
-
-			tt.send(o)
-
-			r := rec.wait(t)[0]
-			if r.Kind != tt.wantKind {
-				t.Fatalf("kind = %s, want %s", r.Kind, tt.wantKind)
+			if kind == models.RunKindLK || kind == models.RunKindTest {
+				snapshot.ChatID = new(int64(42))
 			}
 
-			if (r.ChatID == nil) != (tt.wantChat == nil) ||
-				r.ChatID != nil && *r.ChatID != *tt.wantChat {
-				t.Fatalf("chat id = %v, want %v", r.ChatID, tt.wantChat)
-			}
+			raw, err := json.Marshal(snapshot)
+			require.NoError(t, err)
+
+			result := o.HandleQueuedRun(t.Context(), sqlcgen.Run{
+				Kind: string(kind), Snapshot: raw,
+				StartedAt: pgtype.Timestamptz{Time: time.Now(), Valid: true},
+			})
+			require.Equal(t, string(models.RunStatusSuccess), result.State)
+			result.AfterCommit(t.Context(), time.Now(), result)
+
+			run := rec.wait(t)[0]
+			require.Equal(t, kind, run.Kind)
+			require.Equal(t, snapshot.ChatID, run.ChatID)
 		})
 	}
+}
+
+func (o *Orchestrator) recordGenerated(
+	ctx context.Context,
+	report models.Report,
+	kind models.RunKind,
+	chatID *int64,
+) {
+	run := o.generateAndDeliver(ctx, report, kind, chatID)
+	result := o.result(run)
+	result.AfterCommit(ctx, time.Now(), result)
 }
 
 // TestOrchestrator_GenerateAndDeliver_TestKind проверяет пробный запуск админа:
@@ -835,7 +737,7 @@ func TestOrchestrator_GenerateAndDeliver_TestKind(t *testing.T) {
 
 			report.IgnoreEvaluate = tt.kind == models.RunKindTest
 
-			o.generateAndDeliver(context.Background(), report, tt.kind, &chatID)
+			o.recordGenerated(context.Background(), report, tt.kind, &chatID)
 
 			r := rec.wait(t)[0]
 			if r.Kind != tt.kind || r.Status != tt.wantStatus ||
@@ -881,7 +783,7 @@ func TestOrchestrator_TestKind_RedactsSecretInError(t *testing.T) {
 	tg := &fakeTg{}
 
 	o.snd = delivery.NewDispatcher(tg, fakeSmb{}, nil, nil)
-	o.generateAndDeliver(
+	o.recordGenerated(
 		context.Background(),
 		goodReport(smbRcpt("ok")),
 		models.RunKindTest,
@@ -896,7 +798,7 @@ func TestOrchestrator_TestKind_RedactsSecretInError(t *testing.T) {
 }
 
 // Период события берётся только для lk; cron/manual идут с периодом по умолчанию (today).
-func TestOrchestrator_ProcessGenReportEvent_Period(t *testing.T) {
+func TestOrchestratorQueuedRunPeriod(t *testing.T) {
 	cases := []struct {
 		// name называет тестовый сценарий.
 		name string
@@ -931,19 +833,23 @@ func TestOrchestrator_ProcessGenReportEvent_Period(t *testing.T) {
 						return &sourceTable, nil
 					},
 				),
-				1,
 			)
 			report := goodReport()
 
 			o := &Orchestrator{
-				gen:    g,
-				rL:     fakeLoader{report: report},
-				runs:   &fakeRecorder{},
-				genSem: make(chan struct{}, maxInFlightGenerations),
-				log:    slog.New(slog.DiscardHandler),
+				gen:  g,
+				rL:   fakeLoader{report: report},
+				runs: &fakeRecorder{},
+				log:  slog.New(slog.DiscardHandler),
 			}
 
-			o.processGenReportEvent(ctx, "ev", false, nil, c.kind, c.period)
+			raw, err := json.Marshal(runqueue.BotSnapshot{Period: c.period})
+			require.NoError(t, err)
+
+			_ = o.HandleQueuedRun(
+				ctx,
+				sqlcgen.Run{Kind: string(c.kind), Snapshot: raw},
+			)
 
 			select {
 			case value := <-span:

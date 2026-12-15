@@ -18,7 +18,7 @@ import (
 // Количества отозванного идут в детали события аудита под ключами "sessions",
 // "api_tokens", "link_codes" и "public_links" — как в password.change/reset.
 type Revoker interface {
-	// RevokeAccountCredentials отзывает сессии, API-токены и коды привязки.
+	// RevokeAccountCredentials отзывает сессии, API-токены и коды привязки, отменяет ожидающие запуски.
 	RevokeAccountCredentials(
 		ctx context.Context, q *sqlcgen.Queries, accountID uuid.UUID,
 	) (sessions, tokens, codes int, err error)
@@ -51,16 +51,18 @@ func NewCredentialRevoker(now func() time.Time) *CredentialRevoker {
 	return &CredentialRevoker{now: now}
 }
 
-// RevokeAccountCredentials отзывает сессии, API-токены и коды привязки
-// учётки (общая с Sessions логика отзыва credentials).
+// RevokeAccountCredentials отзывает доступы и отменяет ожидающие запуски учётки.
 func (r *CredentialRevoker) RevokeAccountCredentials(
 	ctx context.Context,
 	q *sqlcgen.Queries,
 	accountID uuid.UUID,
 ) (sessions, tokens, codes int, err error) {
-	return revokeAccountCredentials(
-		ctx, q, pgtype.UUID{Bytes: accountID, Valid: true}, r.now,
-	)
+	id := pgtype.UUID{Bytes: accountID, Valid: true}
+	if err := q.CancelQueuedAuthorRuns(ctx, id); err != nil {
+		return 0, 0, 0, fmt.Errorf("cancel account runs: %w", err)
+	}
+
+	return revokeAccountCredentials(ctx, q, id, r.now)
 }
 
 // RevokePublicLinks отзывает публичные ссылки учётки; PublicLinks nil — no-op.

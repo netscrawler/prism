@@ -3,19 +3,22 @@
 Prometheus-сервер поднимается на `metrics.addr` (по умолчанию `127.0.0.1:9090`, env `METRICS_ADDR`), только если `metrics.enabled: true` (`METRICS_ENABLED`). Эндпоинты:
 
 - `/metrics` — метрики;
-- `/healthz` — `ok` (200) после первичной сборки расписания при доступной БД. До готовности планировщика или при ошибке пинга БД с таймаутом 2 с возвращает 503.
+- `/healthz` — `ok` (200), когда экземпляр удерживает блокировку исполнителя, планировщик загрузил расписание и БД ответила на пинг за 2 с. В остальных случаях возвращает 503.
 
 Кроме `sbot_*` экспортируются стандартные `go_*` и `process_*`.
 
 ## Запуски отчётов
 
-Пишутся в `runlog.Record` при записи каждого запуска.
+Метрики очереди читаются одним запросом из PostgreSQL при сборе `/metrics`. Ряды завершённых запусков публикуются, пока в журнале есть записи соответствующего типа и состояния. По умолчанию терминальные записи хранятся 365 дней (`runs.retention`, `RUNS_RETENTION`) и очищаются ежедневно. При ошибке чтения глубина очереди и число исполняемых запусков принимают значение `NaN`.
 
 | Метрика | Тип | Метки | Что значит |
 |---|---|---|---|
-| `sbot_report_runs_total` | counter | `kind` (cron/manual/lk/test/web), `status` (success/skipped/failed/partial), `report` | Запуски отчётов |
+| `sbot_run_queue_depth` | gauge | — | Число ожидающих запусков (`queued`) |
+| `sbot_run_queue_running` | gauge | — | Число исполняемых запусков (`running`) |
+| `sbot_run_queue_completed` | gauge | `state` (succeeded/skipped/partial/failed/interrupted/cancelled), `kind` | Число терминальных записей в журнале, включая отменённые, пропущенные и прерванные при рестарте |
+| `sbot_report_runs_total` | counter | `kind`, `status`, `report` | Итоги, переданные регистратору после исполнения запуска |
 | `sbot_report_run_duration_seconds` | histogram | `kind`, `report` | Длительность запуска (`FinishedAt - StartedAt`) |
-| `sbot_report_last_success_timestamp_seconds` | gauge | `report` | Unix-время последнего запуска `cron`/`manual` со статусом `success` |
+| `sbot_report_last_success_timestamp_seconds` | gauge | `report` | Unix-время последнего запуска `cron`/`manual` со статусом `succeeded` |
 
 ## Правила алертов
 

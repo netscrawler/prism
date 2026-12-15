@@ -127,8 +127,13 @@ func TestRouterAccountAccess(t *testing.T) {
 
 	started := time.Date(2026, 12, 14, 11, 0, 0, 0, time.Local)
 	run := models.Run{
-		ID: 42, Kind: models.RunKindWeb, Status: models.RunStatusPartial,
-		StartedAt: started, FinishedAt: started.Add(time.Second),
+		ID: uuid.UUID{
+			42,
+		},
+		Kind:       models.RunKindWeb,
+		Status:     models.RunStatusPartial,
+		StartedAt:  started,
+		FinishedAt: started.Add(time.Second),
 		Nodes: []models.RunNodeTelemetry{{
 			NodeID: "<export>", Component: "snk.report", State: "failed",
 			StartedAt: &started, DurationMS: 111,
@@ -226,7 +231,7 @@ func TestRouterAccountAccess(t *testing.T) {
 		text,
 	)
 	require.Equal(t, 1, runReads)
-	require.Contains(t, edited, "#42")
+	require.Contains(t, edited, "#2a000000-0000-0000-0000-000000000000")
 	require.Contains(
 		t,
 		edited,
@@ -247,7 +252,7 @@ func TestRouterAccountAccess(t *testing.T) {
 		methods,
 	)
 	require.Equal(t, 2, runReads)
-	require.Contains(t, edited, "#42")
+	require.Contains(t, edited, "#2a000000-0000-0000-0000-000000000000")
 	require.Contains(t, edited, "Полный журнал приложен файлом.")
 	require.NotContains(t, edited, "snk.report")
 	require.Contains(t, document, "run-journal.txt")

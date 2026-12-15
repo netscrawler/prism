@@ -119,8 +119,8 @@ select r.id, r.name, coalesce(report_dsl_for_queries(r.dsl)->>'title', '')::text
            else array[]::uuid[]
        end::uuid[] as groups,
        coalesce(case when $1::boolean then (
-           select rr.status from report_runs rr
-           where rr.report_name = r.name order by rr.started_at desc, rr.id desc limit 1
+           select rr.state from runs rr
+           where rr.report_id = r.id order by rr.created_at desc, rr.id desc limit 1
        ) end, '')::text as last_run_status
 from reports r
 where ($1::boolean or report_visible_to(r.id, r.active, r.archived, r.all_access, $2::uuid))

@@ -95,12 +95,30 @@ type Config struct {
 }
 
 const (
-	defaultJobsConcurrency = 2
-	defaultReportTimezone  = "Europe/Moscow"
+	defaultJobsConcurrency  = 2
+	defaultJobsQueueSize    = 100
+	defaultJobsRunTimeout   = 5 * time.Minute
+	defaultJobsQueueTimeout = 10 * time.Minute
+	defaultJobsShutdown     = 30 * time.Second
+	defaultReportTimezone   = "Europe/Moscow"
 )
 
 type jobs struct {
-	Concurrency int `comment:"Лимит параллельных рендеров Chromium." env:"JOBS_CONCURRENCY" yaml:"concurrency"`
+	Concurrency     int           `comment:"Лимит параллельных запусков."                                                                        env:"JOBS_CONCURRENCY"      yaml:"concurrency"`
+	QueueSize       int           `comment:"Сколько запусков могут ждать в очереди."                                                             env:"JOBS_QUEUE_SIZE"       yaml:"queue_size"`
+	RunTimeout      time.Duration `comment:"Лимит времени исполнения запуска, включая доставку."                                                 env:"JOBS_RUN_TIMEOUT"      yaml:"run_timeout"`
+	QueueTimeout    time.Duration `comment:"Лимит времени ожидания запуска в очереди."                                                           env:"JOBS_QUEUE_TIMEOUT"    yaml:"queue_timeout"`
+	ShutdownTimeout time.Duration `comment:"Сколько ждать активные запуски при остановке сервиса."                                               env:"JOBS_SHUTDOWN_TIMEOUT" yaml:"shutdown_timeout"`
+}
+
+func defaultJobs() jobs {
+	return jobs{
+		Concurrency:     defaultJobsConcurrency,
+		QueueSize:       defaultJobsQueueSize,
+		RunTimeout:      defaultJobsRunTimeout,
+		QueueTimeout:    defaultJobsQueueTimeout,
+		ShutdownTimeout: defaultJobsShutdown,
+	}
 }
 
 type runConfig struct {
@@ -138,7 +156,7 @@ type timeout struct {
 // Load загружает конфигурацию из файла или из переменных окружения.
 func Load(path string) (*Config, error) {
 	cfg := Config{
-		Jobs:           jobs{Concurrency: defaultJobsConcurrency},
+		Jobs:           defaultJobs(),
 		ReportTimezone: defaultReportTimezone,
 	}
 
@@ -259,8 +277,22 @@ func (c Config) ValidateRuntime() error {
 	need("database.user", c.Database.User == "")
 	need("database.name", c.Database.Name == "")
 
-	if c.Jobs.Concurrency < 1 {
-		errs = append(errs, errors.New("jobs.concurrency: must be positive"))
+	for _, field := range []struct {
+		name string
+		ok   bool
+	}{
+		{"concurrency", c.Jobs.Concurrency > 0},
+		{"queue_size", c.Jobs.QueueSize > 0},
+		{"run_timeout", c.Jobs.RunTimeout > 0},
+		{"queue_timeout", c.Jobs.QueueTimeout > 0},
+		{"shutdown_timeout", c.Jobs.ShutdownTimeout > 0},
+	} {
+		if !field.ok {
+			errs = append(
+				errs,
+				fmt.Errorf("jobs.%s: must be positive", field.name),
+			)
+		}
 	}
 
 	if _, err := c.ReportLocation(); err != nil {

@@ -37,7 +37,7 @@ const (
 // Default создаёт пример конфигурации со значениями по умолчанию.
 func Default() *Config {
 	return &Config{
-		Jobs:           jobs{Concurrency: defaultJobsConcurrency},
+		Jobs:           defaultJobs(),
 		ReportTimezone: defaultReportTimezone,
 		Log: logger.LogConfig{
 			Level:   "prod",
@@ -115,7 +115,7 @@ func Default() *Config {
 				15 * time.Second,
 			},
 		}},
-		Runs:    runlog.Config{Retention: 720 * time.Hour},
+		Runs:    runlog.Config{Retention: runlog.DefaultRetention},
 		Metrics: metrics.Config{Enabled: true, Addr: "127.0.0.1:9090"},
 		Databases: map[string]pgcollector.Config{
 			exampleName: {

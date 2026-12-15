@@ -9,14 +9,15 @@ import (
 
 	"support_bot/internal/auth"
 	"support_bot/internal/dsl"
-	eventcreator "support_bot/internal/event_creator"
 	"support_bot/internal/models"
 	"support_bot/internal/params"
+	"support_bot/internal/runqueue"
+	reportsvc "support_bot/internal/service"
 	"support_bot/internal/store"
 )
 
 // ErrReportRequiresRequest означает, что боту недоступен ввод обязательных параметров.
-var ErrReportRequiresRequest = errors.New("report requires request parameters")
+var ErrReportRequiresRequest = reportsvc.ErrRunRequiresParameters
 
 // ReportProvider задаёт операции чтения отчётов для Telegram-сервиса.
 type ReportProvider interface {
@@ -45,10 +46,20 @@ type RunLister interface {
 	) ([]models.Run, error)
 }
 
+// BotRunAdmission записывает запрос бота в долговечную очередь.
+type BotRunAdmission interface {
+	EnqueueBot(
+		context.Context,
+		string,
+		models.RunKind,
+		runqueue.BotSnapshot,
+	) error
+}
+
 // Report запускает отчёты и готовит сведения о них для Telegram.
 type Report struct {
-	// EventAPI ставит события генерации отчётов в очередь.
-	*eventcreator.EventAPI
+	// admission ставит запуски отчётов в очередь.
+	admission BotRunAdmission
 
 	// repo загружает отчёты и их расписания из хранилища.
 	repo ReportProvider
@@ -63,7 +74,7 @@ type Report struct {
 
 // NewReportService создаёт Telegram-сервис отчётов с очередями и хранилищами.
 func NewReportService(
-	eventAPI *eventcreator.EventAPI,
+	admission BotRunAdmission,
 	repo ReportProvider,
 	runs RunLister,
 	log *slog.Logger,
@@ -72,11 +83,11 @@ func NewReportService(
 	l := log.With(slog.Any("module", "tg_bot.service.report"))
 
 	return &Report{
-		EventAPI: eventAPI,
-		repo:     repo,
-		runs:     runs,
-		location: location,
-		log:      l,
+		admission: admission,
+		repo:      repo,
+		runs:      runs,
+		location:  location,
+		log:       l,
 	}
 }
 
@@ -137,9 +148,12 @@ func (r *Report) GenerateReportByName(
 		return err
 	}
 
-	r.ProduceSpecialEvent(ctx, reportName, tgRecipient(chat), period)
-
-	return nil
+	return r.admission.EnqueueBot(
+		ctx,
+		reportName,
+		models.RunKindLK,
+		runqueue.BotSnapshot{Period: period, ChatID: &chat.ChatID},
+	)
 }
 
 // GenerateTestReportByName — пробный запуск отчёта админом в его чат.
@@ -153,9 +167,12 @@ func (r *Report) GenerateTestReportByName(
 		return err
 	}
 
-	r.ProduceTestEvent(ctx, reportName, tgRecipient(chat), period)
-
-	return nil
+	return r.admission.EnqueueBot(
+		ctx,
+		reportName,
+		models.RunKindTest,
+		runqueue.BotSnapshot{Period: period, ChatID: &chat.ChatID},
+	)
 }
 
 // UsesPeriod проверяет доступность запуска из бота и необходимость выбора периода.
@@ -201,16 +218,6 @@ func (r *Report) loadRunnableReport(
 	return report, nil
 }
 
-// tgRecipient создаёт получателя разового отчёта для текущего Telegram-чата.
-func tgRecipient(chat *models.Chat) models.Recipient {
-	return models.Recipient{
-		Name:                    "SpetialTGRcpt",
-		Chat:                    chat,
-		Type:                    models.TelegramRecipient,
-		NeedDeleteAfterEndOfDay: false,
-	}
-}
-
 // GenerateAndSendReportByName ставит генерацию и рассылку отчёта в очередь.
 func (r *Report) GenerateAndSendReportByName(
 	ctx context.Context,
@@ -220,9 +227,12 @@ func (r *Report) GenerateAndSendReportByName(
 		return err
 	}
 
-	r.ProduceGenEvent(ctx, reportName)
-
-	return nil
+	return r.admission.EnqueueBot(
+		ctx,
+		reportName,
+		models.RunKindManual,
+		runqueue.BotSnapshot{},
+	)
 }
 
 // GetReportInfoByName собирает описание отчёта, источников, получателей и расписаний.

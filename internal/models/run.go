@@ -1,6 +1,10 @@
 package models
 
-import "time"
+import (
+	"time"
+
+	"github.com/google/uuid"
+)
 
 // RunKind указывает способ запуска отчёта.
 type RunKind string
@@ -17,6 +21,8 @@ const (
 	RunKindTest RunKind = "test"
 	// RunKindWeb — разовая генерация для скачивания.
 	RunKindWeb RunKind = "web"
+	// RunKindPublic — запрос по публичной ссылке.
+	RunKindPublic RunKind = "public"
 )
 
 // RunStatus описывает результат запуска отчёта.
@@ -25,7 +31,7 @@ type RunStatus string
 // Статусы фиксируют итог попытки сформировать и отправить отчёт.
 const (
 	// RunStatusSuccess — успешный запуск.
-	RunStatusSuccess RunStatus = "success"
+	RunStatusSuccess RunStatus = "succeeded"
 	// RunStatusSkipped — запуск без отправки отчёта.
 	RunStatusSkipped RunStatus = "skipped"
 	// RunStatusFailed — запуск с ошибкой.
@@ -34,6 +40,8 @@ const (
 	RunStatusPartial RunStatus = "partial"
 	// RunStatusInterrupted — прерванный запуск.
 	RunStatusInterrupted RunStatus = "interrupted"
+	// RunStatusCancelled — отменённый запуск.
+	RunStatusCancelled RunStatus = "cancelled"
 )
 
 // RunReasonDuplicate означает пропуск отправки из-за неизменившихся данных.
@@ -45,13 +53,16 @@ const (
 // Run содержит запись о запуске отчёта. Пустые Reason, Error и DataHash хранятся в БД как NULL.
 type Run struct {
 	// ID связывает журнал и исполнение графа.
-	ID int64
+	ID uuid.UUID
 	// ReportName — системное имя отчёта.
 	ReportName string
+	ReportID   uuid.UUID
 	// Kind — способ запуска.
 	Kind RunKind
 	// Status — итог запуска.
-	Status RunStatus
+	Status    RunStatus
+	CreatedAt time.Time
+	ErrorCode string
 	// Reason — причина пропуска или другой особый результат.
 	Reason string
 	// Error — текст ошибки запуска.

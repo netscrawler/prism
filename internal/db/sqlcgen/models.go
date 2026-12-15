@@ -235,19 +235,6 @@ type ReportRecipient struct {
 	RecipientID int32
 }
 
-type ReportRun struct {
-	ID         int64
-	ReportName string
-	Kind       string
-	Status     string
-	Reason     *string
-	Error      *string
-	ChatID     *int64
-	StartedAt  pgtype.Timestamptz
-	FinishedAt pgtype.Timestamptz
-	DataHash   *string
-}
-
 type ReportVersion struct {
 	ReportID    pgtype.UUID
 	Version     int32
@@ -258,8 +245,31 @@ type ReportVersion struct {
 	Comment     *string
 }
 
+type Run struct {
+	ID             pgtype.UUID
+	Kind           string
+	State          string
+	ReportID       pgtype.UUID
+	ReportName     *string
+	ReportRevision *int64
+	AuthorID       pgtype.UUID
+	AuthorLogin    *string
+	CronID         *int32
+	EventType      *int32
+	ScheduledAt    pgtype.Timestamptz
+	CreatedAt      pgtype.Timestamptz
+	StartedAt      pgtype.Timestamptz
+	FinishedAt     pgtype.Timestamptz
+	DeadlineAt     pgtype.Timestamptz
+	ErrorCode      *string
+	ErrorMessage   *string
+	SkipReason     *string
+	Snapshot       []byte
+	DataHash       *string
+}
+
 type RunNodeTelemetry struct {
-	RunID      int64
+	RunID      pgtype.UUID
 	NodeID     string
 	Component  string
 	State      string

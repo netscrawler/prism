@@ -15,14 +15,16 @@ import (
 	"support_bot/internal/export/layout"
 	"support_bot/internal/export/table"
 	"support_bot/internal/models"
+
+	"github.com/google/uuid"
 )
 
 // Artifact содержит файл и ID узла snk.report, который его сформировал.
 type Artifact struct {
 	export.Artifact
 
-	RunID  int64  `json:"run_id"`
-	NodeID string `json:"node_id"`
+	RunID  uuid.UUID `json:"run_id"`
+	NodeID string    `json:"node_id"`
 }
 
 func (r *execution) renderSinks(

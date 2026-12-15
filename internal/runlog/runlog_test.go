@@ -9,12 +9,14 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"support_bot/internal/metrics"
 	"support_bot/internal/models"
 	"support_bot/internal/pkg/secret"
 
+	"github.com/google/uuid"
 	"github.com/prometheus/client_golang/prometheus/testutil"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -28,8 +30,6 @@ type fakeStore struct {
 	runs []models.Run
 	// lastCalls считает чтения предыдущего статуса.
 	lastCalls int
-	// insertErr задаёт ошибку записи запуска.
-	insertErr error
 	// hash содержит хеш предыдущего успешного запуска.
 	hash string
 	// hashErr задаёт ошибку чтения хеша.
@@ -38,36 +38,29 @@ type fakeStore struct {
 	deleteCall chan time.Time
 }
 
-func (s *fakeStore) ReserveID(context.Context) (int64, error) {
-	return 1, nil
-}
-
-// Insert сохраняет тестовую запись запуска или возвращает заданную ошибку.
-func (s *fakeStore) Insert(_ context.Context, run models.Run) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
-	if s.insertErr != nil {
-		return s.insertErr
-	}
-
-	s.runs = append(s.runs, run)
-
-	return nil
-}
-
-// LastStatus возвращает статус предыдущего тестового запуска.
-func (s *fakeStore) LastStatus(
+// PreviousStatus возвращает статус предыдущего тестового запуска.
+func (s *fakeStore) PreviousStatus(
 	_ context.Context,
-	name string,
+	id uuid.UUID,
 ) (models.RunStatus, bool, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
 	s.lastCalls++
-	for _, r := range slices.Backward(s.runs) {
-		if r.ReportName == name &&
+
+	current := slices.IndexFunc(
+		s.runs,
+		func(run models.Run) bool { return run.ID == id },
+	)
+
+	if current < 0 {
+		return "", false, nil
+	}
+
+	for _, r := range slices.Backward(s.runs[:current]) {
+		if r.ReportName == s.runs[current].ReportName &&
 			(r.Kind == models.RunKindCron || r.Kind == models.RunKindManual) &&
+			r.Status != models.RunStatusCancelled &&
 			(r.Status != models.RunStatusSkipped || r.Reason != models.RunReasonDuplicate) {
 			return r.Status, true, nil
 		}
@@ -112,11 +105,30 @@ func (a *fakeAlerter) Alert(_ context.Context, text string) error {
 	return nil
 }
 
+type recorderFixture struct {
+	*Recorder
+
+	store *fakeStore
+}
+
+func (f *recorderFixture) finish(ctx context.Context, run models.Run) {
+	run.ID = uuid.New()
+
+	f.store.mu.Lock()
+
+	f.store.runs = append(f.store.runs, run)
+	f.store.mu.Unlock()
+
+	f.Finished(ctx, run)
+}
+
 // setup создаёт регистратор запусков и заглушки для теста.
-func setup() (*Recorder, *fakeStore, *fakeAlerter) {
+func setup() (*recorderFixture, *fakeStore, *fakeAlerter) {
 	st, al := &fakeStore{deleteCall: make(chan time.Time, 4)}, &fakeAlerter{}
 
-	return New(st, al, nil, Config{}, slog.New(slog.DiscardHandler)), st, al
+	recorder := New(st, al, nil, Config{}, slog.New(slog.DiscardHandler))
+
+	return &recorderFixture{Recorder: recorder, store: st}, st, al
 }
 
 // run создаёт тестовую запись запуска с заданным статусом.
@@ -152,7 +164,7 @@ func TestLastSuccessHash(t *testing.T) {
 // TestFirstFailureAlerts проверяет уведомление при первом сбое отчёта.
 func TestFirstFailureAlerts(t *testing.T) {
 	r, _, al := setup()
-	r.Record(
+	r.finish(
 		t.Context(),
 		run(models.RunKindCron, models.RunStatusFailed, "boom"),
 	)
@@ -164,16 +176,22 @@ func TestFirstFailureAlerts(t *testing.T) {
 // TestRepeatedFailureSilent проверяет отсутствие повторного уведомления при продолжающемся сбое.
 func TestRepeatedFailureSilent(t *testing.T) {
 	r, _, al := setup()
-	r.Record(t.Context(), run(models.RunKindCron, models.RunStatusFailed, "a"))
-	r.Record(t.Context(), run(models.RunKindCron, models.RunStatusFailed, "b"))
+	r.finish(t.Context(), run(models.RunKindCron, models.RunStatusFailed, "a"))
+	r.finish(t.Context(), run(models.RunKindCron, models.RunStatusFailed, "b"))
 	assert.Len(t, al.texts, 1)
 }
 
 // TestRecovery проверяет уведомление после восстановления отчёта.
 func TestRecovery(t *testing.T) {
 	r, _, al := setup()
-	r.Record(t.Context(), run(models.RunKindCron, models.RunStatusFailed, "a"))
-	r.Record(
+	r.finish(t.Context(), run(models.RunKindCron, models.RunStatusFailed, "a"))
+	r.finish(
+		t.Context(),
+		run(models.RunKindCron, models.RunStatusCancelled, "отчёт недоступен"),
+	)
+	require.Len(t, al.texts, 1)
+
+	r.finish(
 		t.Context(),
 		run(models.RunKindManual, models.RunStatusSuccess, ""),
 	)
@@ -185,8 +203,8 @@ func TestRecovery(t *testing.T) {
 // TestTestAndLKIgnored проверяет, что пробные запуски и запуски ЛК не меняют состояние уведомлений.
 func TestTestAndLKIgnored(t *testing.T) {
 	r, st, al := setup()
-	r.Record(t.Context(), run(models.RunKindTest, models.RunStatusFailed, "a"))
-	r.Record(t.Context(), run(models.RunKindLK, models.RunStatusFailed, "a"))
+	r.finish(t.Context(), run(models.RunKindTest, models.RunStatusFailed, "a"))
+	r.finish(t.Context(), run(models.RunKindLK, models.RunStatusFailed, "a"))
 	assert.Empty(t, al.texts)
 	assert.Zero(t, st.lastCalls)
 	assert.Len(t, st.runs, 2)
@@ -195,29 +213,11 @@ func TestTestAndLKIgnored(t *testing.T) {
 // TestLKDoesNotMuteCronFailure проверяет, что запуск ЛК не скрывает сбой запуска по расписанию.
 func TestLKDoesNotMuteCronFailure(t *testing.T) {
 	r, _, al := setup()
-	r.Record(t.Context(), run(models.RunKindCron, models.RunStatusSuccess, ""))
-	r.Record(t.Context(), run(models.RunKindLK, models.RunStatusFailed, "x"))
-	r.Record(t.Context(), run(models.RunKindCron, models.RunStatusFailed, "y"))
+	r.finish(t.Context(), run(models.RunKindCron, models.RunStatusSuccess, ""))
+	r.finish(t.Context(), run(models.RunKindLK, models.RunStatusFailed, "x"))
+	r.finish(t.Context(), run(models.RunKindCron, models.RunStatusFailed, "y"))
 	require.Len(t, al.texts, 1)
 	assert.Contains(t, al.texts[0], "y")
-}
-
-// TestInsertErrorSkipsAlerts проверяет, что без записи итога уведомлений нет.
-func TestInsertErrorSkipsAlerts(t *testing.T) {
-	r, st, al := setup()
-
-	st.insertErr = errors.New("db down")
-	r.processRules = func(context.Context, models.Run) (bool, error) {
-		t.Fatal("правила вызваны до записи итога запуска")
-
-		return false, nil
-	}
-
-	assert.NotPanics(
-		t,
-		func() { r.Record(t.Context(), run(models.RunKindCron, models.RunStatusFailed, "a")) },
-	)
-	assert.Empty(t, al.texts)
 }
 
 func TestRuleMatchSuppressesFallbackAfterRecording(t *testing.T) {
@@ -234,13 +234,13 @@ func TestRuleMatchSuppressesFallbackAfterRecording(t *testing.T) {
 	}
 
 	ctx := t.Context()
-	r.Record(ctx, run(models.RunKindTest, models.RunStatusFailed, "test"))
-	r.Record(ctx, run("preview", models.RunStatusFailed, "preview"))
-	r.Record(ctx, run(models.RunKindCron, models.RunStatusPartial, "partial"))
-	r.Record(ctx, run(models.RunKindCron, models.RunStatusSuccess, ""))
+	r.finish(ctx, run(models.RunKindTest, models.RunStatusFailed, "test"))
+	r.finish(ctx, run("preview", models.RunStatusFailed, "preview"))
+	r.finish(ctx, run(models.RunKindCron, models.RunStatusPartial, "partial"))
+	r.finish(ctx, run(models.RunKindCron, models.RunStatusSuccess, ""))
 	require.Empty(t, al.texts)
 
-	r.Record(
+	r.finish(
 		ctx,
 		run(models.RunKindManual, models.RunStatusInterrupted, "interrupted"),
 	)
@@ -263,7 +263,7 @@ func TestRuleCheckErrorSuppressesFallback(t *testing.T) {
 		return false, errors.New("private report details")
 	}
 
-	r.Record(
+	r.finish(
 		t.Context(),
 		run(models.RunKindCron, models.RunStatusFailed, "boom"),
 	)
@@ -278,16 +278,16 @@ func TestOrdinarySkippedKeepsFallbackWithoutMatchingRule(t *testing.T) {
 
 	r.processRules = func(context.Context, models.Run) (bool, error) { return false, nil }
 
-	r.Record(
+	r.finish(
 		t.Context(),
 		run(models.RunKindCron, models.RunStatusFailed, "boom"),
 	)
-	r.Record(t.Context(), run(models.RunKindCron, models.RunStatusSkipped, ""))
+	r.finish(t.Context(), run(models.RunKindCron, models.RunStatusSkipped, ""))
 	require.Len(t, al.texts, 2)
 	require.Contains(t, al.texts[1], "снова работает")
 }
 
-func TestProductionRecordsSerializeUntilRulesAreChecked(t *testing.T) {
+func TestProductionNotificationsSerializeUntilRulesAreChecked(t *testing.T) {
 	r, st, _ := setup()
 	failureChecking := make(chan struct{})
 	releaseFailure := make(chan struct{})
@@ -310,7 +310,7 @@ func TestProductionRecordsSerializeUntilRulesAreChecked(t *testing.T) {
 	go func() {
 		defer close(failedDone)
 
-		r.Record(ctx, run(models.RunKindCron, models.RunStatusFailed, "boom"))
+		r.finish(ctx, run(models.RunKindCron, models.RunStatusFailed, "boom"))
 	}()
 
 	<-failureChecking
@@ -321,7 +321,7 @@ func TestProductionRecordsSerializeUntilRulesAreChecked(t *testing.T) {
 		close(successStarted)
 		defer close(successDone)
 
-		r.Record(ctx, run(models.RunKindManual, models.RunStatusSuccess, ""))
+		r.finish(ctx, run(models.RunKindManual, models.RunStatusSuccess, ""))
 	}()
 
 	<-successStarted
@@ -334,16 +334,16 @@ func TestProductionRecordsSerializeUntilRulesAreChecked(t *testing.T) {
 
 	st.mu.Lock()
 
-	hadOnlyFailed := st.lastCalls == 1 && len(st.runs) == 1 &&
-		st.runs[0].Status == models.RunStatusFailed
+	previousReadCalls := st.lastCalls
 	st.mu.Unlock()
 	close(releaseFailure)
 	<-failedDone
 	<-successDone
-	require.True(
+	require.Equal(
 		t,
-		hadOnlyFailed,
-		"success was recorded before failed completed rule checking",
+		1,
+		previousReadCalls,
+		"success read previous status before failure completed rule checking",
 	)
 	require.Equal(t, []models.RunStatus{
 		models.RunStatusFailed, models.RunStatusSuccess,
@@ -353,7 +353,7 @@ func TestProductionRecordsSerializeUntilRulesAreChecked(t *testing.T) {
 // TestErrorEscapedAndTruncated проверяет экранирование HTML и ограничение длины ошибки в уведомлении.
 func TestErrorEscapedAndTruncated(t *testing.T) {
 	r, _, al := setup()
-	r.Record(
+	r.finish(
 		t.Context(),
 		run(models.RunKindCron, models.RunStatusFailed, "<script>"),
 	)
@@ -361,7 +361,7 @@ func TestErrorEscapedAndTruncated(t *testing.T) {
 	assert.NotContains(t, al.texts[0], "<script>")
 
 	r2, _, al2 := setup()
-	r2.Record(
+	r2.finish(
 		t.Context(),
 		run(
 			models.RunKindCron,
@@ -372,27 +372,32 @@ func TestErrorEscapedAndTruncated(t *testing.T) {
 	assert.Contains(t, al2.texts[0], "<pre>"+strings.Repeat("я", 500)+"…</pre>")
 }
 
-// TestStartCleansUp проверяет удаление устаревших записей журнала при запуске регистратора.
+// TestStartCleansUp проверяет очистку журнала при старте и через сутки.
 func TestStartCleansUp(t *testing.T) {
-	r, st, _ := setup()
-	ctx, cancel := context.WithCancel(t.Context())
+	synctest.Test(t, func(t *testing.T) {
+		r, st, _ := setup()
+		ctx, cancel := context.WithCancel(t.Context())
 
-	defer cancel()
+		defer cancel()
 
-	r.Start(ctx)
+		const day = 24 * time.Hour
 
-	select {
-	case before := <-st.deleteCall:
-		assert.WithinDuration(
-			t,
-			time.Now().Add(-720*time.Hour),
-			before,
-			time.Minute,
-		)
+		start := time.Now()
 
-	case <-time.After(time.Second):
-		t.Fatal("cleanup was not called")
-	}
+		r.Start(ctx)
+		synctest.Wait()
+		require.Len(t, st.deleteCall, 1)
+		require.Equal(t, start.Add(-365*day), <-st.deleteCall)
+
+		time.Sleep(day - time.Nanosecond)
+		synctest.Wait()
+		require.Empty(t, st.deleteCall)
+
+		time.Sleep(time.Nanosecond)
+		synctest.Wait()
+		require.Len(t, st.deleteCall, 1)
+		require.Equal(t, start.Add(day-365*day), <-st.deleteCall)
+	})
 }
 
 // fakeTG запоминает текст уведомления, отправленного в тестовый чат.
@@ -446,16 +451,14 @@ func TestTgAlerter(t *testing.T) {
 	assert.Empty(t, tg.text)
 }
 
-// TestRecordCountsRun проверяет обновление счётчика запусков при записи результата.
-func TestRecordCountsRun(t *testing.T) {
-	r, st, _ := setup()
-
-	st.insertErr = errors.New("db down") // метрика пишется и при ошибке БД
+// TestFinishedCountsRun проверяет обновление счётчика запусков при записи результата.
+func TestFinishedCountsRun(t *testing.T) {
+	r, _, _ := setup()
 
 	c := metrics.ReportRuns.WithLabelValues("cron", "failed", "r1")
 	before := testutil.ToFloat64(c)
 
-	r.Record(
+	r.finish(
 		t.Context(),
 		run(models.RunKindCron, models.RunStatusFailed, "boom"),
 	)
@@ -463,12 +466,12 @@ func TestRecordCountsRun(t *testing.T) {
 	assert.InDelta(t, 1, testutil.ToFloat64(c)-before, 0)
 }
 
-// TestRecordRedactsSecrets проверяет удаление секретов из записываемого текста ошибки.
-func TestRecordRedactsSecrets(t *testing.T) {
+// TestFinishedRedactsSecrets проверяет удаление секретов из уведомления.
+func TestFinishedRedactsSecrets(t *testing.T) {
 	secret.Register("tok-12345")
 
-	r, st, al := setup()
-	r.Record(
+	r, _, al := setup()
+	r.finish(
 		t.Context(),
 		run(
 			models.RunKindCron,
@@ -477,9 +480,6 @@ func TestRecordRedactsSecrets(t *testing.T) {
 		),
 	)
 
-	require.Len(t, st.runs, 1)
-	assert.Contains(t, st.runs[0].Error, "***")
-	assert.NotContains(t, st.runs[0].Error, "tok-12345")
 	require.Len(t, al.texts, 1)
 	assert.Contains(t, al.texts[0], "***")
 	assert.NotContains(t, al.texts[0], "tok-12345")
@@ -490,17 +490,17 @@ func TestRecordDuplicateIsNeutral(t *testing.T) {
 	r, _, al := setup()
 	ctx := t.Context()
 
-	r.Record(ctx, run(models.RunKindCron, models.RunStatusSuccess, ""))
-	r.Record(ctx, run(models.RunKindCron, models.RunStatusFailed, "boom"))
+	r.finish(ctx, run(models.RunKindCron, models.RunStatusSuccess, ""))
+	r.finish(ctx, run(models.RunKindCron, models.RunStatusFailed, "boom"))
 	require.Len(t, al.texts, 1)
 
 	dup := run(models.RunKindCron, models.RunStatusSkipped, "")
 
 	dup.Reason = models.RunReasonDuplicate
-	r.Record(ctx, dup)
+	r.finish(ctx, dup)
 	require.Len(t, al.texts, 1)
 
-	r.Record(ctx, run(models.RunKindCron, models.RunStatusSuccess, ""))
+	r.finish(ctx, run(models.RunKindCron, models.RunStatusSuccess, ""))
 	require.Len(t, al.texts, 2)
 	assert.Contains(t, al.texts[1], "снова работает")
 }
@@ -513,7 +513,7 @@ func TestRecordLastSuccessGauge(t *testing.T) {
 
 	ok.ReportName = "last-success-test"
 	ok.FinishedAt = time.Unix(1700000000, 0)
-	r.Record(t.Context(), ok)
+	r.finish(t.Context(), ok)
 
 	g := metrics.ReportLastSuccess.WithLabelValues("last-success-test")
 	assert.InDelta(t, 1700000000, testutil.ToFloat64(g), 0)
@@ -522,7 +522,7 @@ func TestRecordLastSuccessGauge(t *testing.T) {
 
 	part.ReportName = "last-success-test"
 	part.FinishedAt = time.Unix(1700000999, 0)
-	r.Record(t.Context(), part)
+	r.finish(t.Context(), part)
 
 	assert.InDelta(t, 1700000000, testutil.ToFloat64(g), 0)
 
@@ -530,7 +530,7 @@ func TestRecordLastSuccessGauge(t *testing.T) {
 
 	tst.ReportName = "last-success-test"
 	tst.FinishedAt = time.Unix(1700001999, 0)
-	r.Record(t.Context(), tst)
+	r.finish(t.Context(), tst)
 
 	assert.InDelta(t, 1700000000, testutil.ToFloat64(g), 0)
 }

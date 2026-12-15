@@ -8,6 +8,7 @@ import (
 	"support_bot/internal/db"
 	"support_bot/internal/db/sqlcgen"
 	"support_bot/internal/models"
+	"support_bot/internal/runqueue"
 	"support_bot/internal/testpostgres"
 
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -28,7 +29,10 @@ func TestPostgresSchedulerRevisionAndNotification(t *testing.T) {
 	require.NoError(t, err)
 	t.Cleanup(pool.Close)
 
-	store := NewCronStore(pool)
+	store := NewCronStore(
+		pool,
+		runqueue.New(pool, 2, 100, time.Minute, time.Minute),
+	)
 
 	changes := make(chan struct{}, 1)
 	listenerDone := make(chan error, 1)
@@ -100,7 +104,10 @@ func TestPostgresSchedulerRevisionAndNotification(t *testing.T) {
 func TestPostgresClaimScheduledTick(t *testing.T) {
 	pool := testpostgres.NewPool(t, "../../migrations/init.sql")
 	ctx := t.Context()
-	store := NewCronStore(pool)
+	store := NewCronStore(
+		pool,
+		runqueue.New(pool, 2, 100, time.Minute, time.Minute),
+	)
 
 	_, err := pool.Exec(ctx, `
 		insert into crons (public_id, cron, name, is_active, event_type) values
@@ -122,7 +129,7 @@ func TestPostgresClaimScheduledTick(t *testing.T) {
 
 	names, err := store.ClaimScheduledTick(ctx, unit, 1, at)
 	require.NoError(t, err)
-	require.ElementsMatch(t, []string{"first", "second"}, names)
+	require.Empty(t, names)
 
 	names, err = store.ClaimScheduledTick(ctx, unit, 1, at)
 	require.NoError(t, err)
@@ -153,7 +160,15 @@ func TestPostgresClaimScheduledTick(t *testing.T) {
 
 	names, err = store.ClaimScheduledTick(ctx, unit, 2, at.Add(time.Minute))
 	require.NoError(t, err)
-	require.ElementsMatch(t, []string{"first", "second"}, names)
+	require.Empty(t, names)
+
+	var queued, skipped int
+
+	err = pool.QueryRow(ctx, "select count(*) filter (where state='queued'), count(*) filter (where skip_reason='busy') from runs").
+		Scan(&queued, &skipped)
+	require.NoError(t, err)
+	require.Equal(t, 2, queued)
+	require.Equal(t, 2, skipped)
 
 	cleanup := models.SheduleUnit{
 		Name:      "cleanup",
@@ -167,6 +182,26 @@ func TestPostgresClaimScheduledTick(t *testing.T) {
 	names, err = store.ClaimScheduledTick(ctx, cleanup, 2, at)
 	require.NoError(t, err)
 	require.Empty(t, names)
+
+	full := NewCronStore(
+		pool,
+		runqueue.New(pool, 2, 2, time.Minute, time.Minute),
+	)
+	for range 2 {
+		names, err = full.ClaimScheduledTick(
+			ctx,
+			unit,
+			2,
+			at.Add(2*time.Minute),
+		)
+		require.NoError(t, err)
+		require.Empty(t, names)
+	}
+
+	err = pool.QueryRow(ctx, "select count(*) from runs where state='skipped' and skip_reason='queue_full'").
+		Scan(&skipped)
+	require.NoError(t, err)
+	require.Equal(t, 2, skipped)
 }
 
 func awaitScheduleNotification(

@@ -2,37 +2,27 @@ package orchestrator
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
-	"fmt"
 	"html"
 	"log/slog"
 	"slices"
 	"time"
 
+	"support_bot/internal/db/sqlcgen"
 	"support_bot/internal/export/layout"
 	"support_bot/internal/generator"
 	"support_bot/internal/models"
 	"support_bot/internal/pipeline"
 	"support_bot/internal/pkg/secret"
+	"support_bot/internal/runqueue"
+
+	"github.com/google/uuid"
 )
 
-// Ограничение ниже задаёт число одновременных генераций отчётов.
-// ponytail: семафор фиксированного размера; при изменении числа воркеров
-// генератора согласуйте с ним и это ограничение.
-const (
-	// maxInFlightGenerations ограничивает одновременную генерацию отчётов.
-	maxInFlightGenerations = 8
-	runRecordTimeout       = 5 * time.Second
-)
-
-// ReportLoader загружает отчёты по имени события и признаку активности.
+// ReportLoader загружает актуальные настройки принятого запуска.
 type ReportLoader interface {
-	// LoadByEvent загружает отчёт по имени события и при active требует активную запись.
-	LoadByEvent(
-		ctx context.Context,
-		event string,
-		active bool,
-	) (*models.Report, error)
+	LoadQueuedRun(context.Context, sqlcgen.Run) (*models.Report, error)
 }
 
 // SentMsgSaver сохраняет информацию об отправленном сообщении, чтобы deleter
@@ -46,14 +36,10 @@ type SentMsgSaver interface {
 	) error
 }
 
-// RunRecorder записывает итог запуска отчёта в журнал (internal/runlog).
+// RunRecorder публикует итоги исполненных запусков.
 type RunRecorder interface {
-	// ReserveID выделяет идентификатор запуска до исполнения графа.
-	ReserveID(ctx context.Context) (int64, error)
-	// Record записывает результат запуска отчёта.
-	Record(ctx context.Context, run models.Run)
-	// LastSuccessHash возвращает хеш данных последнего успешного запуска.
-	LastSuccessHash(ctx context.Context, report string) (string, bool)
+	Finished(context.Context, models.Run)
+	LastSuccessHash(context.Context, string) (string, bool)
 }
 
 // MessageSender доставляет сообщение получателям и шлёт служебный текст в Telegram.
@@ -71,8 +57,6 @@ type MessageSender interface {
 type Orchestrator struct {
 	// EventC принимает события расписания и генерации отчётов.
 	EventC chan models.Event
-	// SpecialEventC принимает события разовой генерации отчётов.
-	SpecialEventC chan models.SpecialEventForLK
 
 	// DeleteC передаёт события удаления отправленных отчётов.
 	DeleteC chan models.Event
@@ -89,9 +73,6 @@ type Orchestrator struct {
 	// runs записывает результаты запусков отчётов.
 	runs RunRecorder
 
-	// genSem ограничивает число одновременных генераций.
-	genSem chan struct{}
-
 	// log записывает ход работы и ошибки.
 	log *slog.Logger
 }
@@ -99,7 +80,6 @@ type Orchestrator struct {
 // New создаёт оркестратор с каналами событий и ограничением параллельной генерации.
 func New(
 	evC chan models.Event,
-	specialEventC chan models.SpecialEventForLK,
 	delC chan models.Event,
 	rl ReportLoader,
 	gen *generator.Generator,
@@ -111,16 +91,14 @@ func New(
 	l := log.With(slog.Any("module", "orchestrator"))
 
 	return &Orchestrator{
-		EventC:        evC,
-		SpecialEventC: specialEventC,
-		DeleteC:       delC,
-		rL:            rl,
-		gen:           gen,
-		snd:           snd,
-		sentMsgRepo:   sentMsgRepo,
-		runs:          runs,
-		genSem:        make(chan struct{}, maxInFlightGenerations),
-		log:           l,
+		EventC:      evC,
+		DeleteC:     delC,
+		rL:          rl,
+		gen:         gen,
+		snd:         snd,
+		sentMsgRepo: sentMsgRepo,
+		runs:        runs,
+		log:         l,
 	}
 }
 
@@ -131,26 +109,35 @@ func (o *Orchestrator) Start(ctx context.Context) {
 	go o.run(ctx)
 }
 
-// Generate выполняет разовую генерацию отчёта и возвращает первый экспорт.
-// При отрицательной оценке условия или отсутствии экспортов возвращает
-// [models.ErrNotFound].
+// Generate выполняет разовую генерацию и возвращает первый экспорт.
 func (o *Orchestrator) Generate(
 	ctx context.Context,
 	report models.Report,
 ) (models.Data, error) {
+	data, _, err := o.generateFile(ctx, report, models.RunKindWeb)
+
+	return data, err
+}
+
+func (o *Orchestrator) generateFile(
+	ctx context.Context,
+	report models.Report,
+	kind models.RunKind,
+) (models.Data, models.Run, error) {
 	run := models.Run{
+		ID:         report.RunID,
+		ReportID:   report.ID,
 		ReportName: report.Name,
-		Kind:       models.RunKindWeb,
+		Kind:       kind,
 		Status:     models.RunStatusSuccess,
 		StartedAt:  time.Now(),
 	}
-	defer o.recordRun(ctx, &run)
 
 	result, err := o.generate(ctx, report, &run)
 	if err != nil {
 		run.Status, run.Error = models.RunStatusFailed, reportRunError(err)
 
-		return models.Data{}, err
+		return models.Data{}, run, err
 	}
 
 	if !result.Approved || len(result.Files) == 0 {
@@ -159,7 +146,7 @@ func (o *Orchestrator) Generate(
 			run.Status, run.Reason = models.RunStatusFailed, "no_artifacts"
 		}
 
-		return models.Data{}, models.ErrNotFound
+		return models.Data{}, run, models.ErrNotFound
 	}
 
 	if result.Pipeline != nil && result.Pipeline.Partial() {
@@ -168,176 +155,176 @@ func (o *Orchestrator) Generate(
 		)
 	}
 
-	return result.Files[0], nil
+	return result.Files[0], run, nil
 }
 
-// run обрабатывает события генерации и удаления из входных каналов до их закрытия или отмены контекста.
+// GeneratePublic исполняет внешний запрос в долговечной очереди.
+func (o *Orchestrator) GeneratePublic(
+	ctx context.Context,
+	executor *runqueue.Executor,
+	token uuid.UUID,
+	report models.Report,
+) (models.Data, error) {
+	var (
+		data        models.Data
+		generateErr error
+	)
+
+	err := executor.Public(
+		ctx,
+		token,
+		report,
+		func(ctx context.Context, queued sqlcgen.Run) runqueue.Result {
+			report.RunID = uuid.UUID(queued.ID.Bytes)
+
+			var outcome models.Run
+
+			data, outcome, generateErr = o.generateFile(
+				ctx,
+				report,
+				models.RunKindPublic,
+			)
+			outcome.StartedAt = queued.StartedAt.Time
+
+			return o.result(outcome)
+		},
+	)
+	if err != nil {
+		return models.Data{}, err
+	}
+
+	return data, generateErr
+}
+
 func (o *Orchestrator) run(ctx context.Context) {
 	for {
 		select {
 		case <-ctx.Done():
-			o.log.InfoContext(ctx, "context cancelled. stopping")
-
 			return
-
 		case event, ok := <-o.EventC:
 			if !ok {
-				o.log.WarnContext(ctx, "event chan closed")
-
 				return
 			}
 
-			// События расписания генерации и очистки приходят по одному каналу.
-			switch event.Type {
-			case models.EventTypeDeleteSentReport:
+			if event.Type == models.EventTypeDeleteSentReport {
 				o.processDelReportEvent(ctx, event.Name)
-
-			default:
-				o.processGenReportEvent(
-					ctx,
-					event.Name,
-					true,
-					nil,
-					models.RunKindCron,
-					"",
-				)
-			}
-
-		case event, ok := <-o.SpecialEventC:
-			if !ok {
-				o.log.WarnContext(ctx, "event chan closed")
-
-				return
-			}
-
-			// Специальный канал различает пробный, разовый и обычный запуск.
-			switch event.Event.Type {
-			case models.EventTypeGenReportForTG:
-				kind := models.RunKindLK
-				if event.Test {
-					kind = models.RunKindTest
-				}
-
-				o.processGenReportEvent(
-					ctx,
-					event.Event.Name,
-					false,
-					&event.Recipient,
-					kind,
-					event.Period,
-				)
-
-			case models.EventTypeGenReport:
-				o.processGenReportEvent(
-					ctx,
-					event.Event.Name,
-					false,
-					nil,
-					models.RunKindManual,
-					"",
-				)
-
-			default:
 			}
 		}
 	}
 }
 
-// processGenReportEvent загружает отчет(ы), зарегистрированные на event, и
-// доставляет каждый из них — вызывающий код не различает, какой канал или
-// тип события это вызвал, кроме двух реально варьируемых параметров:
-// затрагивает ли событие только активные отчеты, и опциональный override
-// получателя для разового случая (например, "сгенерировать прямо сейчас для
-// этого чата в ЛК").
-func (o *Orchestrator) processGenReportEvent(
+// HandleQueuedRun выполняет принятый отчёт в слоте очереди.
+func (o *Orchestrator) HandleQueuedRun(
 	ctx context.Context,
-	event string,
-	active bool,
-	recipientOverride *models.Recipient,
-	kind models.RunKind,
-	period models.PeriodName,
-) {
-	reports, err := o.getReportByEvent(ctx, event, active)
-	if err != nil {
-		o.log.ErrorContext(ctx, "error loading report", slog.Any("error", err))
-
-		return
+	queued sqlcgen.Run,
+) runqueue.Result {
+	run := models.Run{
+		ID: uuid.UUID(
+			queued.ID.Bytes,
+		),
+		ReportID:  uuid.UUID(queued.ReportID.Bytes),
+		Kind:      models.RunKind(queued.Kind),
+		StartedAt: queued.StartedAt.Time,
+	}
+	if queued.ReportName != nil {
+		run.ReportName = *queued.ReportName
 	}
 
-	for _, report := range reports {
-		var chatID *int64
+	report, err := o.rL.LoadQueuedRun(ctx, queued)
+	switch {
+	case errors.Is(err, models.ErrNotFound):
+		run.Status = models.RunStatusCancelled
+		run.ErrorCode = "report_unavailable"
+		run.Error = "Отчёт больше недоступен."
 
-		// Пробный запуск админа экспортирует отчёт даже при ложном evaluate.
-		report.IgnoreEvaluate = kind == models.RunKindTest
-		report.Period = period
+		return o.result(run)
 
-		if recipientOverride != nil {
-			report.Recipients = []models.Recipient{*recipientOverride}
+	case err != nil:
+		o.log.ErrorContext(ctx, "load queued report", slog.Any("error", err))
 
-			if recipientOverride.Chat != nil {
-				chatID = &recipientOverride.Chat.ChatID
+		run.Status, run.ErrorCode, run.Error = models.RunStatusFailed, "report_load_failed", "Не удалось загрузить отчёт."
+
+		return o.result(run)
+	}
+
+	var snapshot runqueue.BotSnapshot
+
+	if len(queued.Snapshot) > 0 {
+		if err := json.Unmarshal(queued.Snapshot, &snapshot); err != nil {
+			run.Status, run.ErrorCode, run.Error = models.RunStatusFailed, "invalid_snapshot", "Не удалось прочитать параметры запуска."
+
+			return o.result(run)
+		}
+	}
+
+	report.RunID = run.ID
+	report.IgnoreEvaluate = run.Kind == models.RunKindTest
+	report.Period = snapshot.Period
+
+	if snapshot.ChatID != nil {
+		report.Recipients = []models.Recipient{
+			{
+				Name: "Telegram",
+				Type: models.TelegramRecipient,
+				Chat: &models.Chat{
+					ChatID:   *snapshot.ChatID,
+					Type:     "private",
+					IsActive: true,
+					ChType:   models.ChatTypeTg,
+				},
+			},
+		}
+	}
+
+	run = o.generateAndDeliver(ctx, *report, run.Kind, snapshot.ChatID)
+	run.StartedAt = queued.StartedAt.Time
+
+	return o.result(run)
+}
+
+func (o *Orchestrator) result(run models.Run) runqueue.Result {
+	code, message := run.ErrorCode, run.Error
+	if run.Status.IsFailure() {
+		if code == "" {
+			code = "run_failed"
+			if run.Reason != "" {
+				code = run.Reason
 			}
 		}
 
-		o.log.DebugContext(
-			ctx,
-			"sending report to generator",
-			slog.Any("report", report.Name),
-		)
-
-		select {
-		case o.genSem <- struct{}{}:
-			go func(report models.Report) {
-				defer func() { <-o.genSem }()
-
-				o.generateAndDeliver(ctx, report, kind, chatID)
-			}(report)
-
-		case <-ctx.Done():
-			return
+		if message == "" {
+			message = "Запуск завершился с ошибкой."
 		}
+	}
+
+	return runqueue.Result{
+		State:        string(run.Status),
+		ErrorCode:    code,
+		ErrorMessage: message,
+		SkipReason:   run.Reason,
+		DataHash:     run.DataHash,
+		Nodes:        run.Nodes,
+		AfterCommit: func(ctx context.Context, finished time.Time, result runqueue.Result) {
+			run.Status = models.RunStatus(result.State)
+			run.Error, run.ErrorCode, run.Reason = result.ErrorMessage, result.ErrorCode, result.SkipReason
+			run.FinishedAt = finished
+			o.runs.Finished(ctx, run)
+		},
 	}
 }
 
-// generate выполняет сбор, обработку и экспорт отчёта через общий генератор.
-// Результат возвращается вызывающему коду для доставки или разового запроса.
+// generate выполняет сбор, обработку и экспорт внутри слота очереди.
 func (o *Orchestrator) generate(
 	ctx context.Context,
 	report models.Report,
 	run *models.Run,
 ) (generator.Result, error) {
-	runID, err := o.runs.ReserveID(ctx)
-	if err != nil {
-		return generator.Result{}, fmt.Errorf("reserve report run ID: %w", err)
-	}
-
-	run.ID = runID
-	report.RunID = runID
-
-	result, err := o.gen.Generate(ctx, report)
-
+	result, err := o.gen.Execute(ctx, report)
 	if result.Pipeline != nil {
 		run.Nodes = result.Pipeline.Telemetry
 	}
 
 	return result, err
-}
-
-func (o *Orchestrator) recordRun(ctx context.Context, run *models.Run) {
-	run.FinishedAt = time.Now()
-	if run.ID != 0 {
-		recordCtx, cancel := context.WithTimeout(
-			context.WithoutCancel(ctx),
-			runRecordTimeout,
-		)
-		defer cancel()
-
-		o.runs.Record(recordCtx, *run)
-
-		return
-	}
-
-	o.runs.Record(ctx, *run)
 }
 
 func reportRunError(err error) string {
@@ -352,25 +339,21 @@ func reportRunError(err error) string {
 	return "Не удалось выполнить отчёт."
 }
 
-// generateAndDeliver прогоняет отчет через общий пул воркеров генератора и,
-// при положительной оценке, доставляет его получателям отчета. Запускается
-// в отдельной горутине, чтобы занятый пул никогда не блокировал event loop.
-// Итог запуска пишется в журнал ровно один раз.
+// generateAndDeliver исполняет отчёт и при положительной оценке выполняет доставку.
 func (o *Orchestrator) generateAndDeliver(
 	ctx context.Context,
 	report models.Report,
 	kind models.RunKind,
 	chatID *int64,
-) {
-	run := models.Run{
+) (run models.Run) {
+	run = models.Run{
+		ID: report.RunID, ReportID: report.ID,
 		ReportName: report.Name,
 		Kind:       kind,
 		Status:     models.RunStatusSuccess,
 		ChatID:     chatID,
 		StartedAt:  time.Now(),
 	}
-
-	defer o.recordRun(ctx, &run)
 
 	result, err := o.generate(ctx, report, &run)
 	if err != nil {
@@ -379,14 +362,14 @@ func (o *Orchestrator) generateAndDeliver(
 		run.Status, run.Error = models.RunStatusFailed, reportRunError(err)
 		o.notifyTest(ctx, kind, chatID, errText(err))
 
-		return
+		return run
 	}
 
 	if !result.Approved {
 		if kind != models.RunKindTest {
 			run.Status, run.Reason = models.RunStatusSkipped, "evaluate"
 
-			return
+			return run
 		}
 
 		// Пробный запуск доставляется и при ложном условии.
@@ -404,7 +387,7 @@ func (o *Orchestrator) generateAndDeliver(
 		}
 
 		if !o.canDeliverGraph(ctx, result.Files, report.Recipients, &run) {
-			return
+			return run
 		}
 	}
 
@@ -415,7 +398,7 @@ func (o *Orchestrator) generateAndDeliver(
 
 		run.Reason = models.RunReasonDuplicate
 
-		return
+		return run
 	}
 
 	delivered, err := o.deliver(ctx, report, result)
@@ -439,7 +422,7 @@ func (o *Orchestrator) generateAndDeliver(
 
 		o.notifyTest(ctx, kind, chatID, errText(failure))
 
-		return
+		return run
 	}
 
 	evalLine := "🧪 evaluate = true"
@@ -453,6 +436,8 @@ func (o *Orchestrator) generateAndDeliver(
 	}
 
 	o.notifyTest(ctx, kind, chatID, evalLine)
+
+	return run
 }
 
 func (o *Orchestrator) isDuplicate(
@@ -499,6 +484,14 @@ func (o *Orchestrator) canDeliverGraph(
 	}
 
 	if len(recipients) == 0 {
+		if run.Kind == models.RunKindCron &&
+			run.Status == models.RunStatusSuccess &&
+			!slices.ContainsFunc(files, func(file models.Data) bool {
+				return file.Format == layout.FormatHTML
+			}) {
+			run.Status, run.Reason = models.RunStatusSkipped, "no_recipients"
+		}
+
 		return false
 	}
 
@@ -640,35 +633,4 @@ func (o *Orchestrator) processDelReportEvent(
 	case o.DeleteC <- models.Event{Name: event, Type: models.EventTypeDeleteSentReport}:
 		o.log.InfoContext(ctx, "sending delete event to deleter")
 	}
-}
-
-// getReportByEvent загружает отчёты, связанные с событием, и возвращает их для генерации.
-func (o *Orchestrator) getReportByEvent(
-	ctx context.Context,
-	event string,
-	active bool,
-) ([]models.Report, error) {
-	l := o.log.With(slog.Any("event", event))
-	l.DebugContext(ctx, "getting report by event")
-
-	l.DebugContext(ctx, "cache miss, loading report")
-
-	reports, err := o.rL.LoadByEvent(ctx, event, active)
-	if err != nil {
-		l.ErrorContext(
-			ctx,
-			"error while loading report",
-			slog.Any("error", err),
-		)
-
-		return nil, err
-	}
-
-	if !active {
-		return []models.Report{*reports}, nil
-	}
-
-	l.DebugContext(ctx, "reports loaded", slog.Any("reports_count", 1))
-
-	return []models.Report{*reports}, nil
 }

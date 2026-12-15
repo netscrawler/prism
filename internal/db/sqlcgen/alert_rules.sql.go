@@ -256,17 +256,23 @@ func (q *Queries) ListMatchingAlertRules(ctx context.Context, arg ListMatchingAl
 const lockAlertReport = `-- name: LockAlertReport :one
 select id, coalesce(report_dsl_for_queries(dsl)->>'title', '')::text as title
 from reports
-where name = $1
+where id = $1::uuid
+   or ($1::uuid is null and name = $2)
 for no key update
 `
+
+type LockAlertReportParams struct {
+	ReportID   pgtype.UUID
+	ReportName string
+}
 
 type LockAlertReportRow struct {
 	ID    pgtype.UUID
 	Title string
 }
 
-func (q *Queries) LockAlertReport(ctx context.Context, name string) (LockAlertReportRow, error) {
-	row := q.db.QueryRow(ctx, lockAlertReport, name)
+func (q *Queries) LockAlertReport(ctx context.Context, arg LockAlertReportParams) (LockAlertReportRow, error) {
+	row := q.db.QueryRow(ctx, lockAlertReport, arg.ReportID, arg.ReportName)
 	var i LockAlertReportRow
 	err := row.Scan(&i.ID, &i.Title)
 	return i, err
