@@ -10,6 +10,7 @@ import (
 
 	httperrors "support_bot/internal/api/http/errors"
 	"support_bot/internal/auth"
+	"support_bot/internal/db/sqlcgen"
 	"support_bot/internal/dsl"
 	"support_bot/internal/models"
 	"support_bot/internal/pkg/httplib"
@@ -41,25 +42,37 @@ func DecodeReportWrite(maxBody int64) httplib.Middleware {
 				return
 			}
 
-			input := service.ReportInput{DSL: body.DSL}
-			if len(body.Comment) != 0 {
-				var comment string
-
-				if body.Comment.Kind() != '"' ||
-					json.Unmarshal(body.Comment, &comment) != nil {
-					httplib.NewHTTPError(http.StatusBadRequest, "invalid_json", "comment must be a string").
-						WriteCtx(w, r)
-
-					return
-				}
-
-				input.Comment = &comment
+			comment, ok := decodeReportComment(w, r, body.Comment)
+			if !ok {
+				return
 			}
 
+			input := service.ReportInput{DSL: body.DSL, Comment: comment}
 			ctx := context.WithValue(r.Context(), reportWriteKey{}, input)
 			next.ServeHTTP(w, r.WithContext(ctx))
 		})
 	}
+}
+
+func decodeReportComment(
+	w http.ResponseWriter,
+	r *http.Request,
+	raw jsontext.Value,
+) (*string, bool) {
+	if len(raw) == 0 {
+		return nil, true
+	}
+
+	var comment string
+
+	if raw.Kind() != '"' || json.Unmarshal(raw, &comment) != nil {
+		httplib.NewHTTPError(http.StatusBadRequest, "invalid_json", "comment must be a string").
+			WriteCtx(w, r)
+
+		return nil, false
+	}
+
+	return &comment, true
 }
 
 // CheckReportWriteAccess сохраняет 404 для скрытого отчёта до проверки права записи.
@@ -82,23 +95,16 @@ func (h *ReportsHandler) CheckReportWriteAccess(
 		switch {
 		case r.Method == http.MethodPut:
 			action = "report.update"
+		case strings.HasSuffix(r.Pattern, "/rollback"):
+			action = "report.rollback"
 		case !strings.HasSuffix(r.Pattern, "/validate"):
 			action = "report.create"
 		}
 
 		denied := h.writer.AuditDenied(r.Context(), action)
 
-		if r.PathValue("id") != "" {
-			id, ok := pathUUID(w, r, "id")
-			if !ok {
-				return
-			}
-
-			if _, err := h.reader.Get(r.Context(), p, id); err != nil {
-				h.writeReadError(w, r, err)
-
-				return
-			}
+		if r.PathValue("id") != "" && !h.checkReportVisible(w, r, p) {
+			return
 		}
 
 		h.writeReportError(w, r, uuid.Nil, denied)
@@ -138,19 +144,41 @@ func (h *ReportsHandler) Create(w http.ResponseWriter, r *http.Request) {
 
 // Update полностью заменяет DSL при совпадении If-Match.
 func (h *ReportsHandler) Update(w http.ResponseWriter, r *http.Request) {
-	id, ok := pathUUID(w, r, "id")
+	id, revision, ok := reportWriteTarget(w, r)
 	if !ok {
 		return
+	}
+
+	row, err := h.writer.Update(r.Context(), id, revision, reportInput(r))
+	h.writeUpdatedReport(w, r, id, row, err)
+}
+
+func reportWriteTarget(
+	w http.ResponseWriter,
+	r *http.Request,
+) (uuid.UUID, int64, bool) {
+	id, ok := pathUUID(w, r, "id")
+	if !ok {
+		return uuid.Nil, 0, false
 	}
 
 	revision, failure := httplib.ParseIfMatch(r, reportObjectType, id.String())
 	if failure != nil {
 		failure.WriteCtx(w, r)
 
-		return
+		return uuid.Nil, 0, false
 	}
 
-	row, err := h.writer.Update(r.Context(), id, revision, reportInput(r))
+	return id, revision, true
+}
+
+func (h *ReportsHandler) writeUpdatedReport(
+	w http.ResponseWriter,
+	r *http.Request,
+	id uuid.UUID,
+	row sqlcgen.GetLKReportRow,
+	err error,
+) {
 	if err != nil {
 		h.writeReportError(w, r, id, err)
 

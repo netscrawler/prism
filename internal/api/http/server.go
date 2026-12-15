@@ -183,11 +183,11 @@ func New(
 				authmw.RequireSession,
 				authmw.CSRF(lkCfg.PublicOrigin),
 			}
-			r.Group("", func(r *authmw.PermRouter) {
-				r.Use(handlers.DecodeReportWrite(cfg.MaxBodyBytes))
-				r.Use(session...)
-				registerReportWriteRoutes(r, lkDeps.Reports)
-			})
+			registerReportWriteRoutes(
+				r,
+				lkDeps.Reports,
+				cfg.MaxBodyBytes,
+				session...)
 			r.Use(session...)
 			r.Post(
 				"/users/{user_id}/reset-password",
@@ -272,6 +272,7 @@ func New(
 			registerAlertRuleRoutes(r, lkDeps.AlertRules)
 			r.Get("/reports", auth.PermReportsRead, lkDeps.Reports.List)
 			r.Get("/reports/{id}", auth.PermReportsRead, lkDeps.Reports.Get)
+			registerReportVersionReadRoutes(r, lkDeps.Reports)
 			r.Get(
 				"/schema/report",
 				auth.PermEditorContractsRead,

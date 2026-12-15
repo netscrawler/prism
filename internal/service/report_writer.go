@@ -26,6 +26,7 @@ const (
 	maxReportCommentLength = 1000
 	reportCreateAction     = "report.create"
 	reportUpdateAction     = "report.update"
+	reportRollbackAction   = "report.rollback"
 )
 
 // ErrReportArchived сообщает, что архивный отчёт нельзя редактировать.
@@ -120,7 +121,39 @@ func (w *ReportWriter) Update(
 	revision int64,
 	input ReportInput,
 ) (sqlcgen.GetLKReportRow, error) {
+	return w.saveRevision(ctx, id, revision, input, nil)
+}
+
+// Rollback сохраняет исторический снимок как новую версию при совпадении ревизии.
+func (w *ReportWriter) Rollback(
+	ctx context.Context,
+	id uuid.UUID,
+	revision int64,
+	version int32,
+	comment *string,
+) (sqlcgen.GetLKReportRow, error) {
+	return w.saveRevision(
+		ctx,
+		id,
+		revision,
+		ReportInput{Comment: comment},
+		&version,
+	)
+}
+
+func (w *ReportWriter) saveRevision(
+	ctx context.Context,
+	id uuid.UUID,
+	revision int64,
+	input ReportInput,
+	rollbackVersion *int32,
+) (sqlcgen.GetLKReportRow, error) {
 	var updated sqlcgen.GetLKReportRow
+
+	action := reportUpdateAction
+	if rollbackVersion != nil {
+		action = reportRollbackAction
+	}
 
 	err := db.ExecTx(ctx, w.pool, func(q *sqlcgen.Queries) error {
 		if err := auth.CheckMutationPermission(
@@ -150,6 +183,20 @@ func (w *ReportWriter) Update(
 			return ErrReportArchived
 		}
 
+		if rollbackVersion != nil {
+			snapshot, versionErr := getReportVersion(
+				ctx,
+				q,
+				reportID,
+				*rollbackVersion,
+			)
+			if versionErr != nil {
+				return versionErr
+			}
+
+			input.DSL = snapshot.Dsl
+		}
+
 		report, refs, err := w.checkInput(ctx, q, input, &current.Name)
 		if err != nil {
 			return err
@@ -170,7 +217,7 @@ func (w *ReportWriter) Update(
 			q,
 			reportID,
 			refs,
-			reportUpdateAction,
+			action,
 		)
 
 		return err
@@ -178,7 +225,7 @@ func (w *ReportWriter) Update(
 	if err != nil {
 		return sqlcgen.GetLKReportRow{}, w.auditFailure(
 			ctx,
-			reportUpdateAction,
+			action,
 			id.String(),
 			err,
 		)

@@ -2708,6 +2708,213 @@ paths:
           $ref: "#/components/responses/Internal"
         "503":
           $ref: "#/components/responses/LDAPUnavailable"
+  /api/v1/lk/reports/{id}/versions:
+    get:
+      summary: Получить список версий отчёта
+      description: Доступно editor и admin, в том числе для архивного отчёта. Порядок по убыванию времени создания и номера версии.
+      security:
+        - cookieAuth: []
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: {type: string, format: uuid}
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Offset"
+      responses:
+        "200":
+          description: Страница метаданных версий отчёта
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/PageEnvelope"
+                  - properties:
+                      items:
+                        type: array
+                        items:
+                          $ref: "#/components/schemas/ReportVersionMetadata"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/Internal"
+        "503":
+          $ref: "#/components/responses/LDAPUnavailable"
+  /api/v1/lk/reports/{id}/versions/{version}:
+    get:
+      summary: Прочитать снимок DSL версии отчёта
+      description: >-
+        Доступно editor и admin, в том числе для архивного отчёта.
+        Некорректный номер версии даёт 400 `invalid_version`.
+      security:
+        - cookieAuth: []
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: {type: string, format: uuid}
+        - name: version
+          in: path
+          required: true
+          schema:
+            $ref: "#/components/schemas/ReportVersionNumber"
+      responses:
+        "200":
+          description: Метаданные версии и полный снимок DSL
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ReportVersion"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/Internal"
+        "503":
+          $ref: "#/components/responses/LDAPUnavailable"
+  /api/v1/lk/reports/{id}/diff:
+    get:
+      summary: Сравнить две версии отчёта
+      description: >-
+        Доступно editor и admin. Пути JSON Pointer отсортированы лексикографически.
+        Массив сравнивается целиком. Некорректные параметры дают 400 `invalid_query`.
+      security:
+        - cookieAuth: []
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: {type: string, format: uuid}
+        - name: from
+          in: query
+          required: true
+          schema:
+            $ref: "#/components/schemas/ReportVersionNumber"
+        - name: to
+          in: query
+          required: true
+          schema:
+            $ref: "#/components/schemas/ReportVersionNumber"
+      responses:
+        "200":
+          description: Изменения DSL
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [changes]
+                properties:
+                  changes:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/ReportVersionChange"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/Internal"
+        "503":
+          $ref: "#/components/responses/LDAPUnavailable"
+  /api/v1/lk/reports/{id}/rollback:
+    post:
+      summary: Откатить DSL отчёта к версии
+      description: >-
+        Доступно editor и admin. Сохраняет исторический DSL новой версией
+        при актуальной ревизии и сохраняет текущий доступ. Ссылки проверяются
+        по текущим зависимостям. Пропущенный или неположительный номер версии даёт
+        400 `invalid_version`.
+        Архивный отчёт даёт 409 `report_archived`. При конфликте ревизии перечитайте
+        отчёт перед повторным запросом.
+      security:
+        - cookieAuth: []
+          csrfToken: []
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: {type: string, format: uuid}
+        - $ref: "#/components/parameters/IfMatch"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [version]
+              properties:
+                version:
+                  $ref: "#/components/schemas/ReportVersionNumber"
+                comment: {type: string, maxLength: 1000}
+      responses:
+        "200":
+          description: Новая версия отчёта сохранена
+          headers:
+            ETag:
+              $ref: "#/components/headers/ETag"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ReportFull"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "422":
+          description: Исторический DSL не проходит текущую проверку (`validation_failed`).
+          headers:
+            X-Request-ID:
+              $ref: "#/components/headers/XRequestID"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              examples:
+                recipientDeleted:
+                  value:
+                    code: 422
+                    message: Описание не прошло проверку.
+                    error: validation_failed
+                    request_id: req-1
+                    fields:
+                      - {path: /recipients/0, code: recipient_not_found, message: Получатель не найден.}
+        "428":
+          $ref: "#/components/responses/PreconditionRequired"
+        "500":
+          $ref: "#/components/responses/Internal"
+        "503":
+          $ref: "#/components/responses/LDAPUnavailable"
   /api/v1/lk/schema/report:
     get:
       summary: Получить схему отчёта
@@ -3159,6 +3366,38 @@ components:
           properties:
             schema_version: {const: 2}
         comment: {type: string, maxLength: 1000}
+    ReportVersionNumber:
+      type: integer
+      format: int32
+      minimum: 1
+      maximum: 2147483647
+    ReportVersionMetadata:
+      type: object
+      required: [version, author, created_at, comment]
+      properties:
+        version:
+          $ref: "#/components/schemas/ReportVersionNumber"
+        author:
+          $ref: "#/components/schemas/UpdateActor"
+        created_at: {type: string, format: date-time}
+        comment: {type: [string, "null"]}
+    ReportVersion:
+      allOf:
+        - $ref: "#/components/schemas/ReportVersionMetadata"
+        - type: object
+          required: [dsl]
+          properties:
+            dsl: {type: object}
+    ReportVersionChange:
+      type: object
+      additionalProperties: false
+      required: [path, old_present, new_present, old_value, new_value]
+      properties:
+        path: {type: string, description: JSON Pointer относительно корня DSL}
+        old_present: {type: boolean}
+        new_present: {type: boolean}
+        old_value: {description: 'При old_present=false значение отсутствовало; здесь null.'}
+        new_value: {description: 'При new_present=false значение отсутствует; здесь null.'}
     ReportValidationSuccess:
       type: object
       additionalProperties: false

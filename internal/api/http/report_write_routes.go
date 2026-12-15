@@ -4,15 +4,48 @@ import (
 	"support_bot/internal/api/http/authmw"
 	"support_bot/internal/api/http/handlers"
 	"support_bot/internal/auth"
+	"support_bot/internal/pkg/httplib"
 )
 
 func registerReportWriteRoutes(
 	r *authmw.PermRouter,
 	reports *handlers.ReportsHandler,
+	maxBodyBytes int64,
+	session ...httplib.Middleware,
 ) {
-	r.Use(reports.CheckReportWriteAccess)
-	r.Post("/reports", auth.PermReportsWrite, reports.Create)
-	r.Put("/reports/{id}", auth.PermReportsWrite, reports.Update)
-	r.Post("/reports/validate", auth.PermReportsWrite, reports.Validate)
-	r.Post("/reports/{id}/validate", auth.PermReportsWrite, reports.Validate)
+	r.Group("", func(r *authmw.PermRouter) {
+		r.Use(handlers.DecodeReportWrite(maxBodyBytes))
+		r.Use(session...)
+		r.Use(reports.CheckReportWriteAccess)
+		r.Post("/reports", auth.PermReportsWrite, reports.Create)
+		r.Put("/reports/{id}", auth.PermReportsWrite, reports.Update)
+		r.Post("/reports/validate", auth.PermReportsWrite, reports.Validate)
+		r.Post(
+			"/reports/{id}/validate",
+			auth.PermReportsWrite,
+			reports.Validate,
+		)
+	})
+	r.Group("", func(r *authmw.PermRouter) {
+		r.Use(handlers.DecodeReportRollback(maxBodyBytes))
+		r.Use(session...)
+		r.Use(reports.CheckReportWriteAccess)
+		r.Post(
+			"/reports/{id}/rollback",
+			auth.PermReportsWrite,
+			reports.Rollback,
+		)
+	})
+}
+
+func registerReportVersionReadRoutes(
+	r *authmw.PermRouter,
+	reports *handlers.ReportsHandler,
+) {
+	r.Group("/reports/{id}", func(r *authmw.PermRouter) {
+		r.Use(reports.CheckReportVersionReadAccess)
+		r.Get("/versions", auth.PermReportsWrite, reports.ListVersions)
+		r.Get("/versions/{version}", auth.PermReportsWrite, reports.GetVersion)
+		r.Get("/diff", auth.PermReportsWrite, reports.DiffVersions)
+	})
 }

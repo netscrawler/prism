@@ -255,8 +255,8 @@ func newReportWriteFixture(t *testing.T) sharedEntityFixture {
 	)
 	router := httplib.NewRouter()
 	routes := authmw.NewPermRouter(router)
-	routes.Use(handlers.DecodeReportWrite(1 << 20))
-	registerReportWriteRoutes(routes, reports)
+	registerReportWriteRoutes(routes, reports, 1<<20)
+	registerReportVersionReadRoutes(routes, reports)
 
 	return sharedEntityFixture{
 		pool: pool,
