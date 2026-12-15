@@ -11,7 +11,7 @@ import (
 	"github.com/prometheus/client_golang/prometheus"
 )
 
-// RegisterConnections регистрирует число подключений в активном источнике.
+// RegisterConnections регистрирует число подключений в PostgreSQL.
 func RegisterConnections(source *connection.Source) {
 	if err := prometheus.Register(newConnectionsGauge(source)); err != nil {
 		if _, ok := errors.AsType[prometheus.AlreadyRegisteredError](err); !ok {
@@ -25,8 +25,8 @@ func newConnectionsGauge(source *connection.Source) prometheus.GaugeFunc {
 	return prometheus.NewGaugeFunc(prometheus.GaugeOpts{
 		Namespace:   "sbot",
 		Name:        "connections_total",
-		Help:        "Число подключений в активном источнике настроек.",
-		ConstLabels: prometheus.Labels{"source": string(source.Mode())},
+		Help:        "Число подключений в PostgreSQL.",
+		ConstLabels: prometheus.Labels{"source": string(connection.DBMode)},
 	}, func() float64 {
 		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 		defer cancel()

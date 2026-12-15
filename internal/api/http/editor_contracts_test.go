@@ -20,81 +20,45 @@ import (
 func TestEditorDictionaries(t *testing.T) {
 	t.Parallel()
 
-	const (
-		dsn = "postgres://alice:private-password@db.example/orders"
-		url = "https://private.example/api"
+	pool, err := pgxmock.NewPool()
+	require.NoError(t, err)
+	t.Cleanup(pool.Close)
+
+	pool.ExpectQuery("select count").
+		WillReturnRows(pgxmock.NewRows([]string{"total", "has_secrets"}).AddRow(int64(2), false))
+
+	log := slog.New(slog.DiscardHandler)
+	queries := sqlcgen.New(pool)
+	source, err := connection.NewProvider(t.Context(), queries, nil)
+	require.NoError(t, err)
+
+	call := editorContractClient(
+		pool,
+		handlers.NewEditorContractsHandler(source, queries, log),
 	)
+	lookupSessionRole(pool, auth.RoleEditor, false)
 
-	for _, mode := range []connection.Mode{connection.ConfigMode, connection.DBMode} {
-		t.Run(string(mode), func(t *testing.T) {
-			t.Parallel()
+	pool.ExpectQuery("select name, kind from connections order by name, kind").
+		WillReturnRows(pgxmock.NewRows([]string{"name", "kind"}).
+			AddRow("inventory", "http").
+			AddRow("orders", "postgres"))
 
-			pool, err := pgxmock.NewPool()
-			require.NoError(t, err)
-			t.Cleanup(pool.Close)
+	pool.ExpectQuery("select array").
+		WillReturnRows(pgxmock.NewRows([]string{"recipients", "chats", "crons", "scripts", "secrets"}).
+			AddRow([]string{"finance"}, []string{"Operations"}, []string{"weekly"}, []string{"join"}, []string{"token"}),
+		)
 
-			var count int64
-
-			if mode == connection.DBMode {
-				count = 2
-			}
-
-			pool.ExpectQuery("select count").
-				WillReturnRows(pgxmock.NewRows([]string{"total", "has_secrets"}).AddRow(count, false))
-
-			log := slog.New(slog.DiscardHandler)
-			queries := sqlcgen.New(pool)
-			source, err := connection.NewProvider(
-				t.Context(),
-				[]connection.Entry{
-					{
-						Name:   "orders",
-						Kind:   connection.Postgres,
-						Config: connection.PostgresConfig{DSN: dsn},
-					},
-					{
-						Name:   "inventory",
-						Kind:   connection.HTTP,
-						Config: connection.HTTPConfig{BaseURL: url},
-					},
-				},
-				queries,
-				nil,
-				log,
-			)
-			require.NoError(t, err)
-
-			call := editorContractClient(
-				pool,
-				handlers.NewEditorContractsHandler(source, queries, log),
-			)
-			lookupSessionRole(pool, auth.RoleEditor, false)
-
-			if mode == connection.DBMode {
-				pool.ExpectQuery("select name, kind from connections order by name, kind").
-					WillReturnRows(pgxmock.NewRows([]string{"name", "kind"}).
-						AddRow("inventory", "http").
-						AddRow("orders", "postgres"))
-			}
-
-			pool.ExpectQuery("select array").
-				WillReturnRows(pgxmock.NewRows([]string{"recipients", "chats", "crons", "scripts", "secrets"}).
-					AddRow([]string{"finance"}, []string{"Operations"}, []string{"weekly"}, []string{"join"}, []string{"token"}),
-				)
-
-			rec := call("/api/v1/lk/dictionaries")
-			require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
-			require.JSONEq(t, `{
-				"connections": [{"name": "inventory", "kind": "http"}, {"name": "orders", "kind": "postgres"}],
-				"export_formats": ["csv", "html", "pdf", "png", "text", "xlsx"],
-				"recipient_types": ["email", "tg", "smb", "max"],
-				"period_presets": ["today", "yesterday", "week", "month"],
-				"recipients": ["finance"], "chats": ["Operations"], "crons": ["weekly"],
-				"scripts": ["join"], "secrets": ["token"]
-			}`, rec.Body.String())
-			require.NoError(t, pool.ExpectationsWereMet())
-		})
-	}
+	rec := call("/api/v1/lk/dictionaries")
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	require.JSONEq(t, `{
+		"connections": [{"name": "inventory", "kind": "http"}, {"name": "orders", "kind": "postgres"}],
+		"export_formats": ["csv", "html", "pdf", "png", "text", "xlsx"],
+		"recipient_types": ["email", "tg", "smb", "max"],
+		"period_presets": ["today", "yesterday", "week", "month"],
+		"recipients": ["finance"], "chats": ["Operations"], "crons": ["weekly"],
+		"scripts": ["join"], "secrets": ["token"]
+	}`, rec.Body.String())
+	require.NoError(t, pool.ExpectationsWereMet())
 }
 
 func TestEditorComponents(t *testing.T) {

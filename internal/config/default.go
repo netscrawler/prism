@@ -4,12 +4,6 @@ import (
 	"time"
 
 	apihttp "support_bot/internal/api/http"
-	"support_bot/internal/collector/appmetrica"
-	"support_bot/internal/collector/httpcoll"
-	"support_bot/internal/collector/jira"
-	pgcollector "support_bot/internal/collector/postgres"
-	"support_bot/internal/collector/prometheus"
-	"support_bot/internal/collector/zabbix"
 	"support_bot/internal/delivery/smb"
 	"support_bot/internal/delivery/smtp"
 	"support_bot/internal/lk"
@@ -24,14 +18,8 @@ import (
 
 // Значения-заглушки для примера конфига.
 const (
-	// exampleName задаёт пример имени в конфигурации.
-	exampleName = "example"
-	// exampleName2 задаёт второй пример имени в конфигурации.
-	exampleName2 = "example-2"
 	// examplePassword задаёт пример пароля в конфигурации.
 	examplePassword = "password"
-	// exampleToken задаёт пример токена в конфигурации.
-	exampleToken = "token"
 )
 
 // Default создаёт пример конфигурации со значениями по умолчанию.
@@ -45,16 +33,6 @@ func Default() *Config {
 			Output:  []string{"stdout"},
 			Format:  "text",
 			Exclude: []string{"time"},
-		},
-		MetabaseDomain: "https://metabase.domain",
-		AppMetrica: appmetrica.Config{
-			OAuthToken: "auth token for appmetrica",
-			Timeout:    5 * time.Minute,
-		},
-		Jira: jira.Config{
-			AuthToken: "auth token from jira",
-			JiraHost:  "https://your-jira-instance.atlassian.net",
-			Timeout:   5 * time.Minute,
 		},
 		Database: postgres.Config{
 			Port:            5432,
@@ -117,67 +95,6 @@ func Default() *Config {
 		}},
 		Runs:    runlog.Config{Retention: runlog.DefaultRetention},
 		Metrics: metrics.Config{Enabled: true, Addr: "127.0.0.1:9090"},
-		Databases: map[string]pgcollector.Config{
-			exampleName: {
-				DSN:              "dsn://",
-				ReadOnly:         new(true),
-				StatementTimeout: 5 * time.Second,
-				MaxConns:         5,
-			},
-			exampleName2: {
-				DSN:              "dsn://",
-				ReadOnly:         new(true),
-				StatementTimeout: 5 * time.Second,
-				MaxConns:         5,
-			},
-		},
-		Grafana: map[string]prometheus.GrafanaConfig{
-			exampleName: {
-				URL:     "https://grafana.example",
-				Token:   exampleToken,
-				Timeout: 15 * time.Second,
-			},
-			exampleName2: {
-				URL:     "https://grafana.example",
-				Token:   exampleToken,
-				Timeout: 15 * time.Second,
-			},
-		},
-		Prometheus: map[string]prometheus.Config{
-			exampleName: {
-				URL:           "https://prometheus.org",
-				BearerToken:   exampleToken,
-				Grafana:       "",
-				DatasourceUID: "",
-				Timeout:       0,
-			},
-			exampleName2: {
-				URL:         "https://prometheus.org",
-				BearerToken: "",
-				BasicAuth: &prometheus.BasicAuth{
-					User:     "user",
-					Password: examplePassword,
-				},
-				Grafana:       "",
-				DatasourceUID: "",
-				Timeout:       15 * time.Second,
-			},
-		},
-		Zabbix: map[string]zabbix.Config{
-			exampleName: {
-				URL:     "https://zabbix.org",
-				Token:   exampleToken,
-				Timeout: 15 * time.Second,
-			},
-		},
-		HTTPSources: map[string]httpcoll.Config{
-			exampleName: {
-				BaseURL: "https://api.example.com",
-				Auth:    "bearer",
-				Token:   exampleToken,
-				Timeout: 15 * time.Second,
-			},
-		},
 		Alerts: runlog.AlertsConfig{
 			ChatID:   13141412432,
 			ThreadID: 12,

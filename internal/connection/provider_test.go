@@ -1,8 +1,6 @@
 package connection_test
 
 import (
-	"bytes"
-	"log/slog"
 	"testing"
 
 	"support_bot/internal/connection"
@@ -19,124 +17,13 @@ const (
 	cachedConnectionName = "ops"
 )
 
-func TestProviderUsesConfigWithEmptyDatabase(t *testing.T) {
-	t.Parallel()
-
-	q, pool, _ := setupConnectionStore(t)
-	expectConnectionStats(pool, 0, false)
-
-	entries := []connection.Entry{
-		{
-			Kind: connection.Prometheus,
-			Name: "metrics",
-			Config: connection.PrometheusConfig{
-				Grafana:       "ops",
-				DatasourceUID: "prom",
-			},
-		},
-		{
-			Kind:   connection.Grafana,
-			Name:   "ops",
-			Config: connection.GrafanaConfig{URL: "https://grafana.example"},
-		},
-	}
-
-	source, err := connection.NewProvider(
-		t.Context(),
-		entries,
-		q,
-		nil,
-		slog.Default(),
-	)
-	require.NoError(t, err)
-	require.Equal(t, connection.ConfigMode, source.Mode())
-
-	entry, err := source.Get(t.Context(), connection.Grafana, "ops")
-	require.NoError(t, err)
-	require.Equal(t, entries[1], entry)
-
-	_, err = source.Get(t.Context(), connection.Prometheus, "ops")
-	require.ErrorIs(t, err, connection.ErrNotFound)
-
-	hasGrafana, err := source.HasKind(t.Context(), connection.Grafana)
-	require.NoError(t, err)
-	require.True(t, hasGrafana)
-
-	hasZabbix, err := source.HasKind(t.Context(), connection.Zabbix)
-	require.NoError(t, err)
-	require.False(t, hasZabbix)
-}
-
-func TestProviderValidatesOnlyActiveConfig(t *testing.T) {
-	t.Parallel()
-
-	q, pool, _ := setupConnectionStore(t)
-	expectConnectionStats(pool, 2, false)
-
-	var logs bytes.Buffer
-
-	log := slog.New(slog.NewTextHandler(&logs, nil))
-	entries := []connection.Entry{
-		{
-			Kind: connection.Jira,
-			Name: connection.DefaultName,
-			Config: connection.JiraConfig{
-				JiraHost: "https://internal-jira.invalid",
-			},
-		},
-		{
-			Kind: connection.Prometheus,
-			Name: "old-metrics",
-			Config: connection.PrometheusConfig{
-				Grafana:       "removed",
-				DatasourceUID: "prom",
-			},
-		},
-	}
-
-	source, err := connection.NewProvider(t.Context(), entries, q, nil, log)
-	require.NoError(t, err)
-	require.Equal(t, connection.DBMode, source.Mode())
-	require.Contains(t, logs.String(), "level=WARN")
-	require.NotContains(t, logs.String(), "internal-jira")
-	require.NotContains(t, logs.String(), "old-metrics")
-
-	pool.ExpectQuery("select exists").
-		WithArgs(string(connection.Grafana)).
-		WillReturnRows(pgxmock.NewRows([]string{"exists"}).AddRow(true))
-
-	present, err := source.HasKind(t.Context(), connection.Grafana)
-	require.NoError(t, err)
-	require.True(t, present)
-
-	expectConnectionStampError(
-		pool,
-		connection.Prometheus,
-		"old-metrics",
-		pgx.ErrNoRows,
-	)
-
-	_, err = source.Get(t.Context(), connection.Prometheus, "old-metrics")
-	require.ErrorIs(t, err, connection.ErrNotFound)
-
-	expectConnectionStats(pool, 0, false)
-
-	_, err = connection.NewProvider(t.Context(), entries, q, nil, log)
-	require.ErrorContains(t, err, "jira.auth_token")
-
-	expectConnectionStats(pool, 0, false)
-
-	_, err = connection.NewProvider(t.Context(), entries[1:], q, nil, log)
-	require.ErrorContains(t, err, "removed")
-}
-
 func TestProviderRequiresKeyWhenDatabaseHasSecrets(t *testing.T) {
 	t.Parallel()
 
 	q, pool, _ := setupConnectionStore(t)
 	expectConnectionStats(pool, 1, true)
 
-	_, err := connection.NewProvider(t.Context(), nil, q, nil, slog.Default())
+	_, err := connection.NewProvider(t.Context(), q, nil)
 	require.ErrorIs(t, err, connection.ErrNoSecretsKey)
 }
 
@@ -154,10 +41,8 @@ func TestProviderCachesAndRefreshesDatabaseEntries(t *testing.T) {
 
 	source, err := connection.NewProvider(
 		t.Context(),
-		nil,
 		q,
 		nil,
-		slog.Default(),
 	)
 	require.NoError(t, err)
 
@@ -227,10 +112,8 @@ func TestProviderConcurrentCacheMiss(t *testing.T) {
 
 	source, err := connection.NewProvider(
 		t.Context(),
-		nil,
 		q,
 		nil,
-		slog.Default(),
 	)
 	require.NoError(t, err)
 

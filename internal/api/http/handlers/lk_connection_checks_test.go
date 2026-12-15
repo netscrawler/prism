@@ -42,18 +42,12 @@ func TestConnectionChecksShareAccountLimit(t *testing.T) {
 		WillReturnRows(pgxmock.NewRows([]string{"total", "has_secrets"}).AddRow(int64(0), false))
 
 	log := slog.New(slog.DiscardHandler)
-	source, err := connection.NewProvider(t.Context(), []connection.Entry{{
-		Name: "fixture", Kind: connection.HTTP,
-		Config: connection.HTTPConfig{BaseURL: server.URL},
-	}}, sqlcgen.New(pool), nil, log)
+	source, err := connection.NewProvider(t.Context(), sqlcgen.New(pool), nil)
 	require.NoError(t, err)
 
 	svc := connection.NewService(source, pool, nil)
-	items, _, err := svc.List(t.Context(), connection.ListFilter{Limit: 1})
-	require.NoError(t, err)
-	require.Len(t, items, 1)
-
-	id := items[0].ID
+	id := uuid.New()
+	idArg := pgtype.UUID{Bytes: id, Valid: true}
 	h := NewConnectionsHandler(svc, auth.NewConnectionCheckLimiter(), 1024, log)
 	accountID := uuid.New()
 	base := auth.WithPrincipal(
@@ -83,6 +77,24 @@ func TestConnectionChecksShareAccountLimit(t *testing.T) {
 			key := ""
 			if i%2 == 1 {
 				key = id.String()
+
+				pool.ExpectQuery("GetConnectionByID").WithArgs(idArg).
+					WillReturnRows(pgxmock.NewRows([]string{
+						"id",
+						"name",
+						"kind",
+						"properties",
+						"secrets",
+						"revision",
+						"updated_at",
+						"updated_by_id",
+						"updated_by_login",
+					}).AddRow(idArg, "fixture", "http",
+						[]byte(
+							fmt.Sprintf(`{"base_url":%q}`, server.URL),
+						), []byte(nil), int64(1),
+						pgtype.Timestamptz{}, pgtype.UUID{}, "admin"),
+					)
 			}
 
 			pool.ExpectExec("InsertAuditEvent").WithArgs(

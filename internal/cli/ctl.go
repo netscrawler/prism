@@ -26,13 +26,13 @@ const (
 	cmdCreate = "create"
 )
 
-// Ctl разбирает подкоманду управления данными приложения и подключениями.
+// Ctl разбирает подкоманду управления данными приложения.
 func Ctl() {
 	if len(os.Args) < 3 {
 		fmt.Fprintf(os.Stderr, "Usage: %s ctl <command> [args]\n", os.Args[0])
 		fmt.Fprintf(
 			os.Stderr,
-			"Commands: export, create, apply, validate, script, link, secret, user, connections\n",
+			"Commands: export, create, apply, validate, script, link, secret, user\n",
 		)
 
 		return
@@ -57,8 +57,6 @@ func Ctl() {
 		err = secretCtl(os.Args[3:])
 	case "user":
 		err = userCtl(os.Args[3:])
-	case "connections":
-		err = connectionsCtl(os.Args[3:])
 	default:
 		fmt.Fprintf(os.Stderr, "Unknown ctl command: %s\n", os.Args[2])
 		os.Exit(1)

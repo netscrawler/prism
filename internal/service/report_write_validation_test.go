@@ -2,14 +2,12 @@ package service
 
 import (
 	"fmt"
-	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"sync/atomic"
 	"testing"
 
-	"support_bot/internal/connection"
 	"support_bot/internal/db"
 	"support_bot/internal/db/sqlcgen"
 	"support_bot/internal/store"
@@ -186,7 +184,6 @@ func TestReportWriteValidationReferences(t *testing.T) {
 						t.Context(),
 						q,
 						report,
-						nil,
 					)
 
 					return err
@@ -259,7 +256,6 @@ func TestReportWriteValidationDoesNotExecute(t *testing.T) {
 				t.Context(),
 				q,
 				report,
-				nil,
 			)
 
 			return err
@@ -275,47 +271,4 @@ func expectReportRecipient(pool pgxmock.PgxPoolIface) {
 		WillReturnRows(pgxmock.NewRows([]string{"id", "type", "chat_id", "email_id", "remote_path"}).
 			AddRow(int32(11), new("tg"), new(int32(12)), (*int32)(nil), (*string)(nil)),
 		)
-}
-
-func TestReportWriteValidationConfigConnection(t *testing.T) {
-	t.Parallel()
-
-	pool, err := pgxmock.NewPool()
-	require.NoError(t, err)
-	t.Cleanup(pool.Close)
-	pool.ExpectQuery("GetConnectionStats").
-		WillReturnRows(pgxmock.NewRows([]string{"total", "has_secrets"}).AddRow(int64(0), false))
-
-	sources, err := connection.NewProvider(t.Context(), []connection.Entry{
-		{
-			Kind:   connection.HTTP,
-			Name:   "local",
-			Config: connection.HTTPConfig{BaseURL: "https://example.test"},
-		},
-	}, sqlcgen.New(pool), nil, slog.Default())
-	require.NoError(t, err)
-
-	report, result, err := store.ValidateReportDSL(writeValidationDSL(
-		`{"id":"data","component":"src.http","connection":"local","properties":{}}`,
-		"",
-	))
-	require.NoError(t, err)
-	require.True(t, result.Valid, "%+v", result.Fields)
-	pool.ExpectBegin()
-	pool.ExpectCommit()
-	require.NoError(
-		t,
-		db.ExecTx(t.Context(), pool, func(q *sqlcgen.Queries) error {
-			_, result, err = store.ValidateReportReferences(
-				t.Context(),
-				q,
-				report,
-				sources,
-			)
-
-			return err
-		}),
-	)
-	require.True(t, result.Valid, "%+v", result.Fields)
-	require.NoError(t, pool.ExpectationsWereMet())
 }

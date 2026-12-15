@@ -2,7 +2,6 @@ package metrics
 
 import (
 	"context"
-	"log/slog"
 	"math"
 	"testing"
 
@@ -17,27 +16,16 @@ import (
 func TestConnectionsGauge(t *testing.T) {
 	t.Parallel()
 
-	t.Run("config", func(t *testing.T) {
-		t.Parallel()
+	registry, pool := setupConnectionsGauge(t, 0)
+	expectConnectionCount(pool, 5)
+	assertConnectionsGauge(t, registry, connection.DBMode, 5)
 
-		registry, _ := setupConnectionsGauge(t, 0)
-		assertConnectionsGauge(t, registry, connection.ConfigMode, 1)
-	})
+	expectConnectionCount(pool, 0)
+	assertConnectionsGauge(t, registry, connection.DBMode, 0)
 
-	t.Run("db", func(t *testing.T) {
-		t.Parallel()
-
-		registry, pool := setupConnectionsGauge(t, 2)
-		expectConnectionCount(pool, 5)
-		assertConnectionsGauge(t, registry, connection.DBMode, 5)
-
-		expectConnectionCount(pool, 0)
-		assertConnectionsGauge(t, registry, connection.DBMode, 0)
-
-		pool.ExpectQuery("select count").
-			WillReturnError(context.DeadlineExceeded)
-		assertConnectionsGauge(t, registry, connection.DBMode, math.NaN())
-	})
+	pool.ExpectQuery("select count").
+		WillReturnError(context.DeadlineExceeded)
+	assertConnectionsGauge(t, registry, connection.DBMode, math.NaN())
 }
 
 func setupConnectionsGauge(
@@ -55,16 +43,10 @@ func setupConnectionsGauge(
 
 	expectConnectionCount(pool, initialCount)
 
-	entries := []connection.Entry{{
-		Kind: connection.Grafana, Name: "alerts",
-		Config: connection.GrafanaConfig{URL: "https://grafana.example"},
-	}}
 	source, err := connection.NewProvider(
 		t.Context(),
-		entries,
 		sqlcgen.New(pool),
 		nil,
-		slog.New(slog.DiscardHandler),
 	)
 	require.NoError(t, err)
 

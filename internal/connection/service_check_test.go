@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -47,10 +46,8 @@ func TestUnsavedCheckAuditsCanceledRequestWithoutSecrets(t *testing.T) {
 
 	source, err := NewProvider(
 		t.Context(),
-		nil,
 		sqlcgen.New(pool),
 		nil,
-		slog.New(slog.DiscardHandler),
 	)
 	require.NoError(t, err)
 

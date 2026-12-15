@@ -1,7 +1,6 @@
 package store
 
 import (
-	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -39,10 +38,8 @@ func TestPostgresSavedCheckKeepsConnectionRevision(t *testing.T) {
 
 	source, err := connection.NewProvider(
 		ctx,
-		nil,
 		q,
 		nil,
-		slog.New(slog.DiscardHandler),
 	)
 	require.NoError(t, err)
 

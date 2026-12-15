@@ -86,7 +86,7 @@ func TestPostgresOldTickAfterReportArchive(t *testing.T) {
 	)
 	require.Equal(t, 1, queued)
 
-	archived, err := service.NewReportWriter(pool, nil, log).
+	archived, err := service.NewReportWriter(pool, log).
 		Archive(ctx, reportID, 1)
 	require.NoError(t, err)
 	require.Equal(t, "pending", archived.SchedulerState)

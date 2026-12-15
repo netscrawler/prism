@@ -1,24 +1,9 @@
 # http-collector Specification
 
 ## Purpose
-Позволяет собирать в отчёты данные из любого HTTP API, который отдаёт JSON, NDJSON, CSV, XML, XLSX, YAML или текст: источник описывается в конфиге бота или прямо в карточке отчёта в БД.
+Позволяет собирать в отчёты данные из HTTP API в форматах JSON, NDJSON, CSV, XML, XLSX, YAML или text. Источник задаётся сохранённым подключением или напрямую в DSL отчёта.
 
 ## Requirements
-
-### Requirement: Источник запроса типа http
-Для узла `src.http` с полем `connection` URL SHALL строиться как `base_url` подключения + свойство `query` (путь), а авторизация, заголовки и таймаут SHALL браться из подключения. Без `connection` свойство `card_uuid` MUST быть абсолютным `http://` или `https://` URL без userinfo и используется как есть. Запрос SHALL выполняться методом GET; `params` узла SHALL добавляться в query string.
-
-#### Scenario: Источник из конфига
-- **WHEN** подключение `billing` с `base_url = https://billing.local`, узел `connection: billing`, `query: /api/items`, params `{"from": "2026-10-01"}`
-- **THEN** уходит `GET https://billing.local/api/items?from=2026-10-01` с авторизацией из подключения `billing`
-
-#### Scenario: URL из БД
-- **WHEN** узел без `connection` с `card_uuid = https://api.example.com/v1/stats`
-- **THEN** уходит `GET https://api.example.com/v1/stats`
-
-#### Scenario: Не URL и не имя из конфига
-- **WHEN** у узла нет `connection`, а `card_uuid = billingg`
-- **THEN** описание не проходит проверку, запрос не отправляется
 
 ### Requirement: Опции запроса
 Свойство `options` узла `src.http` SHALL задавать `headers` (объект строк), `format`, `root`, `delimiter`, `sheet`, `auth` (`bearer`, `basic` или `header`), `auth_header`, `timeout`. Опции узла SHALL перекрывать значения из подключения; заголовки SHALL объединяться с перекрытием по имени. Неизвестный ключ или значение `format`/`auth` вне списка MUST отклоняться при проверке описания отчёта.
@@ -168,3 +153,18 @@ Lua-скрипты SHALL вызывать коллектор как `collector.h
 #### Scenario: Секрет из Lua
 - **WHEN** скрипт передаёт `options = {secret = "billing_token"}`
 - **THEN** вызов возвращает `nil, <ошибка>`, запрос не отправляется
+
+### Requirement: Источник запроса src.http
+Для узла `src.http` с полем `connection` настройки SHALL читаться из подключения вида `http` в PostgreSQL. URL строится из `base_url` подключения и пути `query`. Без `connection` свойство `card_uuid` MUST быть абсолютным HTTP(S) URL без userinfo. Запрос SHALL выполняться методом GET с `params` узла в query string.
+
+#### Scenario: Именованный источник
+- **WHEN** узел ссылается на подключение `billing` и задаёт путь `/api/items`
+- **THEN** запрос использует базовый адрес, авторизацию, заголовки и таймаут подключения
+
+#### Scenario: Прямой URL
+- **WHEN** узел без подключения задаёт абсолютный HTTPS URL в `card_uuid`
+- **THEN** запрос отправляется на этот URL
+
+#### Scenario: Отсутствует абсолютный URL
+- **WHEN** узел без подключения задаёт `card_uuid: billing`
+- **THEN** отчет отклоняется при валидации

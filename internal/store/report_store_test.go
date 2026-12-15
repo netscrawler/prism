@@ -219,10 +219,8 @@ func TestReportStoreLocksDirectAndTransitiveConnectionsBeforeInsert(
 
 	source, err := connection.NewProvider(
 		t.Context(),
-		nil,
 		sqlcgen.New(pool),
 		nil,
-		slog.New(slog.DiscardHandler),
 	)
 	require.NoError(t, err)
 

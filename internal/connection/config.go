@@ -43,19 +43,19 @@ type HTTPConfig struct {
 // JiraConfig задаёт подключение к Jira.
 type JiraConfig struct {
 	// AuthToken авторизует запросы к Jira.
-	AuthToken secret.String `env:"AUTH_TOKEN" json:"AuthToken" yaml:"auth_token"`
+	AuthToken secret.String `json:"AuthToken" yaml:"auth_token"`
 	// JiraHost задаёт адрес сервера Jira.
-	JiraHost string `env:"HOST" json:"JiraHost" yaml:"jira_host"`
+	JiraHost string `json:"JiraHost" yaml:"jira_host"`
 	// Timeout ограничивает длительность HTTP-запроса.
-	Timeout time.Duration `env:"TIMEOUT" json:"Timeout" yaml:"timeout"`
+	Timeout time.Duration `json:"Timeout" yaml:"timeout"`
 }
 
 // AppMetricaConfig задаёт токен и таймаут запросов к AppMetrica.
 type AppMetricaConfig struct {
 	// OAuthToken авторизует запросы к API AppMetrica.
-	OAuthToken secret.String `env:"O_AUTH_TOKEN" json:"OAuthToken" yaml:"o_auth_token"`
+	OAuthToken secret.String `json:"OAuthToken" yaml:"o_auth_token"`
 	// Timeout ограничивает длительность запроса к API.
-	Timeout time.Duration `env:"TIMEOUT" json:"Timeout" yaml:"Timeout"`
+	Timeout time.Duration `json:"Timeout" yaml:"Timeout"`
 }
 
 // ZabbixConfig задаёт URL, токен и таймаут источника Zabbix.

@@ -300,16 +300,6 @@ func (q *Queries) LockConnectionByID(ctx context.Context, id pgtype.UUID) (Conne
 	return i, err
 }
 
-const lockConnectionImport = `-- name: LockConnectionImport :exec
-select pg_advisory_xact_lock(1129270862, 1)
-`
-
-// First key is the CONN namespace. The two-integer key space is separate from bigint account locks.
-func (q *Queries) LockConnectionImport(ctx context.Context) error {
-	_, err := q.db.Exec(ctx, lockConnectionImport)
-	return err
-}
-
 const lockGrafanaForPrometheus = `-- name: LockGrafanaForPrometheus :one
 select id from connections where kind = 'grafana' and name = $1 for share
 `

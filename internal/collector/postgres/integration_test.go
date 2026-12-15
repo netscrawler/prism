@@ -2,7 +2,6 @@ package postgres
 
 import (
 	"context"
-	"log/slog"
 	"os"
 	"testing"
 	"time"
@@ -39,14 +38,12 @@ func TestIntegrationReadOnly(t *testing.T) {
 	)
 	require.NoError(t, err)
 
-	c, err := New(
-		ctx,
-		map[string]Config{
-			"db": {DSN: secret.String(dsn), StatementTimeout: time.Second},
-		},
-		slog.New(slog.DiscardHandler),
-	)
-	require.NoError(t, err)
+	cfgs := map[string]Config{
+		"db": {DSN: secret.String(dsn), StatementTimeout: time.Second},
+	}
+	c := NewWithProvider(connection.NewStaticProvider(
+		connection.AppendEntries(nil, connection.Postgres, cfgs),
+	))
 	t.Cleanup(c.Close)
 
 	_, err = c.Fetch(ctx, "db", "delete from pgcoll_tmp", nil)

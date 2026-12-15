@@ -137,10 +137,6 @@ func (h *ConnectionsHandler) Get(w http.ResponseWriter, r *http.Request) {
 
 // Create создаёт подключение из переданных настроек.
 func (h *ConnectionsHandler) Create(w http.ResponseWriter, r *http.Request) {
-	if h.configManaged(w, r) {
-		return
-	}
-
 	input, ok := h.decodeInput(w, r)
 	if !ok {
 		return
@@ -159,10 +155,6 @@ func (h *ConnectionsHandler) Create(w http.ResponseWriter, r *http.Request) {
 
 // Update заменяет открытые настройки и применяет изменения секретов.
 func (h *ConnectionsHandler) Update(w http.ResponseWriter, r *http.Request) {
-	if h.configManaged(w, r) {
-		return
-	}
-
 	input, ok := h.decodeInput(w, r)
 	if !ok {
 		return
@@ -189,10 +181,6 @@ func (h *ConnectionsHandler) Update(w http.ResponseWriter, r *http.Request) {
 
 // Delete удаляет подключение без зависимостей.
 func (h *ConnectionsHandler) Delete(w http.ResponseWriter, r *http.Request) {
-	if h.configManaged(w, r) {
-		return
-	}
-
 	id, revision, ok := connectionMutationTarget(w, r)
 	if !ok {
 		return
@@ -226,24 +214,6 @@ func connectionMutationTarget(
 	return id, revision, true
 }
 
-func (h *ConnectionsHandler) configManaged(
-	w http.ResponseWriter,
-	r *http.Request,
-) bool {
-	if h.service.Mode() != connection.ConfigMode {
-		return false
-	}
-
-	connectionError(
-		h.log,
-		r,
-		uuid.Nil,
-		connection.ErrManagedByConfig,
-	).WriteCtx(w, r)
-
-	return true
-}
-
 func (h *ConnectionsHandler) decodeInput(
 	w http.ResponseWriter,
 	r *http.Request,
@@ -274,10 +244,8 @@ func (h *ConnectionsHandler) writeDetail(
 	detail connection.Detail,
 	payload any,
 ) {
-	if detail.Source == connection.DBMode {
-		w.Header().
-			Set("ETag", httplib.ETag(connectionResource, detail.ID.String(), detail.Revision))
-	}
+	w.Header().
+		Set("ETag", httplib.ETag(connectionResource, detail.ID.String(), detail.Revision))
 
 	respondJSON(w, r, h.log, status, payload, "write connection response")
 }
@@ -288,16 +256,13 @@ func connectionDTO(detail connection.Detail) connectionResponse {
 		Name:       detail.Name,
 		Kind:       detail.Kind,
 		Source:     detail.Source,
+		Revision:   detail.Revision,
 		Properties: detail.Properties,
 		Secrets:    detail.Secrets,
 	}
 
-	if detail.Source == connection.DBMode {
-		item.Revision = detail.Revision
-
-		if detail.UpdatedAt.Valid {
-			item.UpdatedAt = detail.UpdatedAt.Time.UTC().Format(dto.TimeLayout)
-		}
+	if detail.UpdatedAt.Valid {
+		item.UpdatedAt = detail.UpdatedAt.Time.UTC().Format(dto.TimeLayout)
 	}
 
 	return item
@@ -375,12 +340,6 @@ func connectionError(
 		return httplib.ErrNotFound
 	case errors.Is(err, connection.ErrInvalidMutation):
 		return httplib.ValidationFailed("Invalid connection settings")
-	case errors.Is(err, connection.ErrManagedByConfig):
-		return httplib.NewHTTPError(
-			http.StatusConflict,
-			"managed_by_config",
-			"Connections are managed by config",
-		)
 
 	case errors.Is(err, connection.ErrNameConflict):
 		return httplib.NewHTTPError(

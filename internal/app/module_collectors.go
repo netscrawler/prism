@@ -4,8 +4,6 @@ import (
 	"context"
 	"errors"
 	"log/slog"
-	"maps"
-	"slices"
 
 	"support_bot/internal/collector/appmetrica"
 	"support_bot/internal/collector/grafana"
@@ -48,17 +46,16 @@ func newConnectionProvider(
 	cfg *config.Config,
 	rdb *pgdb.DB,
 	cipher *secret.Cipher,
-	log *slog.Logger,
 ) (*connection.Source, error) {
 	dbCtx, cancel := context.WithTimeout(ctx, cfg.Database.DatabaseConnect)
 	defer cancel()
 
 	return connection.NewProvider(
-		dbCtx, cfg.ConnectionEntries(), sqlcgen.New(rdb.GetConn()), cipher, log,
+		dbCtx, sqlcgen.New(rdb.GetConn()), cipher,
 	)
 }
 
-// newMetabase создаёт клиент Metabase по адресу из конфигурации.
+// newMetabase создаёт клиент Metabase с доступом к подключениям.
 func newMetabase(sources *connection.Source) *metabase.Metabase {
 	return metabase.NewWithProvider(sources)
 }
@@ -100,22 +97,10 @@ func newJira(sources *connection.Source) *jira.Collector {
 
 // newPostgresCollector создаёт коллектор PostgreSQL и регистрирует закрытие его соединений.
 func newPostgresCollector(
-	ctx context.Context,
 	lc fx.Lifecycle,
-	cfg *config.Config,
 	sources *connection.Source,
-	log *slog.Logger,
-) (*postgres.Collector, error) {
-	var warmNames []string
-
-	if sources.Mode() == connection.ConfigMode {
-		warmNames = slices.Sorted(maps.Keys(cfg.Databases))
-	}
-
-	pg, err := postgres.NewWithProvider(ctx, sources, warmNames, log)
-	if err != nil {
-		return nil, err
-	}
+) *postgres.Collector {
+	pg := postgres.NewWithProvider(sources)
 
 	lc.Append(fx.Hook{OnStop: func(context.Context) error {
 		pg.Close()
@@ -123,7 +108,7 @@ func newPostgresCollector(
 		return nil
 	}})
 
-	return pg, nil
+	return pg
 }
 
 // newPrometheusCollector создаёт коллектор Prometheus по настроенным источникам.

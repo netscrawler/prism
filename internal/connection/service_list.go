@@ -1,8 +1,6 @@
 package connection
 
 import (
-	"bytes"
-	"cmp"
 	"context"
 	"errors"
 	"slices"
@@ -10,7 +8,6 @@ import (
 
 	"support_bot/internal/db/sqlcgen"
 
-	"github.com/jackc/pgx/v5/pgtype"
 	"golang.org/x/text/cases"
 )
 
@@ -20,11 +17,6 @@ type ListFilter struct {
 	Query  string
 	Limit  int
 	Offset int
-}
-
-// Mode сообщает, из какого источника сервис читает подключения.
-func (s *Service) Mode() Mode {
-	return s.source.Mode()
 }
 
 // List возвращает страницу подключений и число записей до пагинации.
@@ -38,13 +30,7 @@ func (s *Service) List(
 		return query == "" || strings.Contains(fold.String(name), query)
 	}
 
-	if s.Mode() == ConfigMode {
-		items, total := s.listConfig(filter, matches)
-
-		return items, total, nil
-	}
-
-	rows, err := s.source.db.store.q.ListConnections(ctx, string(filter.Kind))
+	rows, err := s.source.store.q.ListConnections(ctx, string(filter.Kind))
 	if err != nil {
 		return nil, 0, errors.New("list connections failed")
 	}
@@ -57,48 +43,21 @@ func (s *Service) List(
 	details := make([]Detail, 0, len(page))
 
 	for _, row := range page {
-		entry, err := s.source.db.store.decodeEntry(row)
+		entry, err := s.source.store.decodeEntry(row)
 		if err != nil {
 			return nil, 0, errors.New("decode connection failed")
 		}
 
-		details = append(details, connectionDetail(entry, DBMode, nil))
+		details = append(details, connectionDetail(entry, nil))
 	}
 
 	return details, len(rows), nil
 }
 
-func (s *Service) listConfig(
+func connectionPage(
+	items []sqlcgen.Connection,
 	filter ListFilter,
-	matches func(string) bool,
-) ([]Detail, int) {
-	entries := make([]Entry, 0, len(s.source.config))
-	for key, entry := range s.source.config {
-		if (filter.Kind == "" || key.kind == filter.Kind) && matches(key.name) {
-			entry.ID = pgtype.UUID{Bytes: configConnectionID(key), Valid: true}
-			entries = append(entries, entry)
-		}
-	}
-
-	slices.SortFunc(entries, func(a, b Entry) int {
-		if order := cmp.Compare(a.Name, b.Name); order != 0 {
-			return order
-		}
-
-		return bytes.Compare(a.ID.Bytes[:], b.ID.Bytes[:])
-	})
-
-	page := connectionPage(entries, filter)
-	details := make([]Detail, 0, len(page))
-
-	for _, entry := range page {
-		details = append(details, connectionDetail(entry, ConfigMode, nil))
-	}
-
-	return details, len(entries)
-}
-
-func connectionPage[T any](items []T, filter ListFilter) []T {
+) []sqlcgen.Connection {
 	start := min(max(filter.Offset, 0), len(items))
 
 	items = items[start:]

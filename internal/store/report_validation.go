@@ -113,7 +113,6 @@ func ValidateReportReferences(
 	ctx context.Context,
 	q *sqlcgen.Queries,
 	report dsl.Report,
-	sources *connection.Source,
 ) (ReportReferences, dsl.ValidationResult, error) {
 	refs := ReportReferences{
 		RecipientIDs: make([]int32, len(report.Recipients)),
@@ -147,7 +146,7 @@ func ValidateReportReferences(
 
 	for i, node := range report.Nodes {
 		path := reportNodePath(i)
-		err := checkReportConnection(ctx, q, node, sources, path+"/connection")
+		err := checkReportConnection(ctx, q, node, path+"/connection")
 
 		if queryErr := appendReportField(&fields, err); queryErr != nil {
 			return ReportReferences{}, dsl.ValidationResult{}, queryErr
@@ -290,16 +289,9 @@ func checkReportConnection(
 	ctx context.Context,
 	q *sqlcgen.Queries,
 	node dsl.Node,
-	sources *connection.Source,
 	path string,
 ) error {
-	var err error
-
-	if sources != nil && sources.Mode() == connection.ConfigMode {
-		err = checkNodeConnection(ctx, node, sources)
-	} else {
-		err = lockNodeConnection(ctx, q, node)
-	}
+	err := lockNodeConnection(ctx, q, node)
 
 	switch {
 	case errors.Is(err, connection.ErrKindMismatch):

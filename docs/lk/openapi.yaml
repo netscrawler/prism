@@ -1313,7 +1313,7 @@ paths:
           $ref: "#/components/responses/Internal"
     post:
       summary: Создать подключение
-      description: Требуется роль admin. В режиме config возвращается managed_by_config.
+      description: Требуется роль admin.
       security:
         - cookieAuth: []
           csrfToken: []
@@ -1358,7 +1358,7 @@ paths:
         schema: {type: string, format: uuid}
     get:
       summary: Подключение и места его использования
-      description: Доступно editor и admin. Для подключения из БД возвращается ETag.
+      description: Доступно editor и admin. Возвращается ETag.
       security:
         - cookieAuth: []
         - bearerAuth: []
@@ -4073,7 +4073,7 @@ components:
         name: {type: string}
         kind:
           $ref: "#/components/schemas/ConnectionKind"
-        source: {type: string, enum: [db, config]}
+        source: {type: string, enum: [db]}
         revision: {type: integer, minimum: 1}
         updated_at: {type: string, format: date-time}
         properties: {type: object}
@@ -4290,7 +4290,6 @@ components:
         - name_taken
         - ldap_immutable
         - invalid_kind
-        - managed_by_config
         - resource_in_use
         - entity_key_conflict
         - connection_name_conflict
@@ -4837,7 +4836,7 @@ components:
                 etag: '"secret:c743a43e-2406-4f2c-9189-5b88efd44859:2"'
     ConnectionConflict:
       description: >-
-        managed_by_config — активен источник config, resource_in_use — есть зависимости,
+        resource_in_use — есть зависимости,
         connection_name_conflict — занята пара kind/name, version_conflict — устарела ревизия.
       headers:
         X-Request-ID:
@@ -4849,8 +4848,6 @@ components:
           schema:
             $ref: "#/components/schemas/Error"
           examples:
-            managedByConfig:
-              value: {code: 409, message: Connections are managed by config, error: managed_by_config, request_id: req-1}
             resourceInUse:
               value:
                 code: 409

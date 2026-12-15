@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"log/slog"
 	"sync"
 	"time"
 
@@ -45,72 +44,19 @@ type (
 
 	queryPool interface {
 		txBeginner
-		Ping(ctx context.Context) error
 		Close()
 	}
 )
 
-// New создаёт коллектор из настроек, заданных вызывающим кодом.
-func New(
-	ctx context.Context,
-	cfgs map[string]Config,
-	log *slog.Logger,
-) (*Collector, error) {
-	entries := connection.AppendEntries(nil, connection.Postgres, cfgs)
-
-	names := make([]string, 0, len(entries))
-	for _, entry := range entries {
-		names = append(names, entry.Name)
-	}
-
-	return NewWithProvider(
-		ctx,
-		connection.NewStaticProvider(entries),
-		names,
-		log,
-	)
-}
-
-// NewWithProvider создаёт коллектор. warmNames задаёт базы для проверки при старте.
-func NewWithProvider(
-	ctx context.Context,
-	provider connection.Provider,
-	warmNames []string,
-	log *slog.Logger,
-) (*Collector, error) {
-	c := &Collector{
+// NewWithProvider создаёт коллектор, открывающий пулы при первом запросе.
+func NewWithProvider(provider connection.Provider) *Collector {
+	return &Collector{
 		provider: provider,
 		openPool: func(ctx context.Context, cfg *pgxpool.Config) (queryPool, error) {
 			return pgxpool.NewWithConfig(ctx, cfg)
 		},
-		dbs: make(map[string]*target, len(warmNames)),
+		dbs: make(map[string]*target),
 	}
-
-	for _, name := range warmNames {
-		t, err := c.acquire(ctx, name)
-		if err != nil {
-			c.Close()
-
-			return nil, err
-		}
-
-		err = t.pool.Ping(ctx)
-		t.users.Done()
-
-		if err != nil {
-			log.WarnContext(
-				ctx,
-				"postgres collector: ping failed",
-				slog.String(
-					"database",
-					name,
-				),
-				slog.Any("error", secret.RedactError(err, t.secrets...)),
-			)
-		}
-	}
-
-	return c, nil
 }
 
 // Close прекращает приём запросов и закрывает все пулы после возврата соединений.

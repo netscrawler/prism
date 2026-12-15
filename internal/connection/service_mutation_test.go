@@ -30,7 +30,7 @@ func TestServiceUpdatePreservesDSNAndAuditsWithoutIt(t *testing.T) {
 	dbID := pgtype.UUID{Bytes: id, Valid: true}
 
 	fields := map[string]string{"dsn": dsn}
-	ciphertext, err := service.source.db.store.encryptSecrets(
+	ciphertext, err := service.source.store.encryptSecrets(
 		Postgres,
 		"metrics",
 		fields,
@@ -107,7 +107,7 @@ func TestServiceDeleteOfConnectionUsedByArchivedReport(t *testing.T) {
 	pool.ExpectBegin()
 	expectMutationLock(pool, pgtype.UUID{Bytes: id, Valid: true}, nil)
 	pool.ExpectQuery("ListRunsUsingConnection").
-		WithArgs(false, "postgres", "metrics", pgtype.UUID{Bytes: id, Valid: true}).
+		WithArgs(pgtype.UUID{Bytes: id, Valid: true}).
 		WillReturnRows(pgxmock.NewRows([]string{"id"}))
 	pool.ExpectRollback()
 
@@ -145,7 +145,7 @@ func TestServiceRollsBackOnAuditFailureAndRedactsError(t *testing.T) {
 	pool.ExpectBegin()
 	expectMutationLock(pool, arg, nil)
 	pool.ExpectQuery("ListRunsUsingConnection").
-		WithArgs(false, "postgres", "metrics", arg).
+		WithArgs(arg).
 		WillReturnRows(pgxmock.NewRows([]string{"id"}))
 	pool.ExpectExec("DeleteConnection").WithArgs(arg).
 		WillReturnResult(pgxmock.NewResult("DELETE", 1))
@@ -227,12 +227,12 @@ func mutationFixture(
 	require.NoError(t, err)
 
 	source := &Source{
-		db: &dbProvider{store: NewStore(sqlcgen.New(pool), cipher)},
+		store: NewStore(sqlcgen.New(pool), cipher),
 	}
 	service := NewService(
 		source,
 		pool,
-		func(*sqlcgen.Queries, *Source) UsageFinder {
+		func(*sqlcgen.Queries) UsageFinder {
 			return usageFinderFunc(
 				func(context.Context, Kind, string) ([]Usage, error) {
 					return usage, nil

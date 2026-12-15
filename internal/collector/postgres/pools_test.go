@@ -2,7 +2,6 @@ package postgres
 
 import (
 	"context"
-	"log/slog"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -94,8 +93,7 @@ func TestCollectorSwitchesPoolWithoutInterruptingReservedQuery(t *testing.T) {
 		},
 	)
 
-	c, err := NewWithProvider(ctx, provider, nil, slog.New(slog.DiscardHandler))
-	require.NoError(t, err)
+	c := NewWithProvider(provider)
 
 	defer c.Close()
 

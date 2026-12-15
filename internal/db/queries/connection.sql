@@ -48,10 +48,6 @@ select count(*) as total, count(secrets) > 0 as has_secrets from connections;
 -- name: HasConnectionKind :one
 select exists(select 1 from connections where kind = $1);
 
--- name: LockConnectionImport :exec
--- First key is the CONN namespace. The two-integer key space is separate from bigint account locks.
-select pg_advisory_xact_lock(1129270862, 1);
-
 -- name: LockReportConnection :one
 select kind, coalesce(properties->>'grafana', '')::text as grafana
 from connections

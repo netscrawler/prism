@@ -61,8 +61,7 @@ func (s *ReportStore) createDSL(
 		return errors.New("shared entities do not match report DSL")
 	}
 
-	source, fromSource := provider.(*connection.Source)
-	database := fromSource && source.Mode() == connection.DBMode
+	_, database := provider.(*connection.Source)
 
 	if !database {
 		for _, node := range report.Nodes {

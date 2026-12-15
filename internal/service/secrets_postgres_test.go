@@ -36,7 +36,7 @@ func TestPostgresSecretWritesRequireAuditAndCurrentPermission(t *testing.T) {
 	)
 	require.NoError(t, err)
 
-	writer := NewSecretWriter(pool, key, nil)
+	writer := NewSecretWriter(pool, key)
 
 	_, err = writer.Create(ctx, name, "example.test", "plaintext")
 	require.ErrorContains(t, err, "audit: no actor")

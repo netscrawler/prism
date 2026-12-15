@@ -35,7 +35,7 @@ func TestReportWriterRejectsActiveCreateBeforeInserting(t *testing.T) {
 		}).AddRow(auth.RoleEditor, "local", []string{}, false, false, false, pgtype.Timestamptz{}))
 	pool.ExpectRollback()
 
-	writer := NewReportWriter(pool, nil, slog.New(slog.DiscardHandler))
+	writer := NewReportWriter(pool, slog.New(slog.DiscardHandler))
 	ctx := auth.WithPrincipal(
 		t.Context(),
 		auth.Principal{AccountID: id, Role: auth.RoleEditor},

@@ -19,11 +19,8 @@ import (
 
 	"support_bot/internal/audit"
 	"support_bot/internal/config"
-	"support_bot/internal/connection"
-	"support_bot/internal/db/sqlcgen"
 	"support_bot/internal/dsl"
 	"support_bot/internal/models"
-	"support_bot/internal/pkg/secret"
 	"support_bot/internal/service"
 	"support_bot/internal/store"
 )
@@ -245,31 +242,6 @@ func writeReportMembers(doc map[string]jsontext.Value) ([]byte, error) {
 	return data.Bytes(), nil
 }
 
-func reportConnectionProvider(
-	ctx context.Context,
-	cfg *config.Config,
-	q *sqlcgen.Queries,
-) (*connection.Source, error) {
-	var cipher *secret.Cipher
-
-	if cfg.Secrets.Key != "" {
-		var err error
-
-		cipher, err = secret.NewCipher(cfg.Secrets.Key.Value())
-		if err != nil {
-			return nil, fmt.Errorf("load connection cipher: %w", err)
-		}
-	}
-
-	return connection.NewProvider(
-		ctx,
-		cfg.ConnectionEntries(),
-		q,
-		cipher,
-		slog.Default(),
-	)
-}
-
 // exportReportsDslFromDB выгружает определения отчётов из БД в отдельные JSON-файлы.
 func exportReportsDslFromDB(args []string) error {
 	fs := flag.NewFlagSet("ctl export", flag.ContinueOnError)
@@ -409,16 +381,7 @@ func applyDSLs(args []string) error {
 	}
 	defer closeDB(ctx, db)
 
-	provider, err := reportConnectionProvider(
-		ctx,
-		cfg,
-		sqlcgen.New(db.GetConn()),
-	)
-	if err != nil {
-		return err
-	}
-
-	writer := service.NewReportWriter(db.GetConn(), provider, slog.Default())
+	writer := service.NewReportWriter(db.GetConn(), slog.Default())
 
 	ctx = audit.WithActor(ctx, ctlActor())
 

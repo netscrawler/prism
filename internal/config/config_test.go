@@ -11,12 +11,6 @@ import (
 	"testing"
 	"time"
 
-	"support_bot/internal/collector/appmetrica"
-	"support_bot/internal/collector/httpcoll"
-	"support_bot/internal/collector/jira"
-	pgcollector "support_bot/internal/collector/postgres"
-	"support_bot/internal/collector/prometheus"
-	"support_bot/internal/collector/zabbix"
 	"support_bot/internal/config"
 	"support_bot/internal/delivery/smb"
 	"support_bot/internal/delivery/smtp"
@@ -38,31 +32,10 @@ func fullSecretsConfig() config.Config {
 			Password: "db-pass-1",
 			DSN:      "postgres://u:dsn-pass-2@h/db",
 		},
-		TgBot:      tgbot.Config{TelegramToken: "tg-token-3"},
-		MaxBot:     maxbot.Config{Token: "max-token-4"},
-		SMTP:       smtp.Config{Password: "smtp-pass-5"},
-		SMB:        smb.Config{Password: "smb-pass-6"},
-		Jira:       jira.Config{AuthToken: "jira-token-7"},
-		AppMetrica: appmetrica.Config{OAuthToken: "appm-token-8"},
-		Databases: map[string]pgcollector.Config{
-			"analytics": {DSN: "postgres://ro:map-dsn-9@host:5432/db"},
-		},
-		Grafana: map[string]prometheus.GrafanaConfig{
-			"ops": {Token: "graf-token-10"},
-		},
-		Prometheus: map[string]prometheus.Config{
-			"a": {BearerToken: "bearer-11"},
-			"b": {
-				BasicAuth: &prometheus.BasicAuth{
-					User:     "u",
-					Password: "basic-pass-12",
-				},
-			},
-		},
-		Zabbix: map[string]zabbix.Config{"z": {Token: "zbx-token-13"}},
-		HTTPSources: map[string]httpcoll.Config{
-			"h": {Token: "http-token-15", Password: "http-pass-16"},
-		},
+		TgBot:  tgbot.Config{TelegramToken: "tg-token-3"},
+		MaxBot: maxbot.Config{Token: "max-token-4"},
+		SMTP:   smtp.Config{Password: "smtp-pass-5"},
+		SMB:    smb.Config{Password: "smb-pass-6"},
 	}
 
 	cfg.Secrets.Key = "secrets-key-14"
@@ -78,16 +51,7 @@ var allSecrets = []string{
 	"max-token-4",
 	"smtp-pass-5",
 	"smb-pass-6",
-	"jira-token-7",
-	"appm-token-8",
-	"map-dsn-9",
-	"graf-token-10",
-	"bearer-11",
-	"basic-pass-12",
-	"zbx-token-13",
 	"secrets-key-14",
-	"http-token-15",
-	"http-pass-16",
 }
 
 // TestLogDoesNotLeakSecrets проверяет маскирование секретов при журналировании конфигурации.
@@ -109,9 +73,6 @@ func TestLogDoesNotLeakSecrets(t *testing.T) {
 			assert.NotContains(t, buf.String(), s, name)
 		}
 	}
-
-	assert.Equal(t, "graf-token-10", cfg.Grafana["ops"].Token.Value())
-	assert.Equal(t, "http-token-15", cfg.HTTPSources["h"].Token.Value())
 }
 
 // TestSecretFieldsAreSecretString: поля с token|password|dsn|secret в имени — только secret.String.
@@ -171,7 +132,7 @@ func TestLoadExport(t *testing.T) {
 		require.NoError(t, os.Unsetenv(key))
 	}
 
-	cfg := loadYAML(t, "metabase_domain: x\n")
+	cfg := loadYAML(t, "{}\n")
 	require.Equal(t, 2, cfg.Jobs.Concurrency)
 	require.Empty(t, cfg.Export.ChromiumPath)
 
@@ -185,7 +146,7 @@ func TestLoadExport(t *testing.T) {
 	cfg = loadYAML(t, "jobs:\n  concurrency: 0\n")
 	require.ErrorContains(
 		t,
-		cfg.ValidateRuntime(),
+		cfg.Validate(),
 		"jobs.concurrency: must be positive",
 	)
 }
@@ -194,7 +155,7 @@ func TestLoadReportTimezone(t *testing.T) {
 	t.Setenv("REPORT_TIMEZONE", "")
 	require.NoError(t, os.Unsetenv("REPORT_TIMEZONE"))
 
-	cfg := loadYAML(t, "metabase_domain: x\n")
+	cfg := loadYAML(t, "{}\n")
 	require.Equal(t, "Europe/Moscow", cfg.ReportTimezone)
 
 	cfg = loadYAML(t, "report_timezone: America/New_York\n")
@@ -202,7 +163,7 @@ func TestLoadReportTimezone(t *testing.T) {
 
 	for _, invalid := range []string{"''", "Local", "Europe/Unknown"} {
 		cfg = loadYAML(t, "report_timezone: "+invalid+"\n")
-		require.ErrorContains(t, cfg.ValidateRuntime(), "report_timezone")
+		require.ErrorContains(t, cfg.Validate(), "report_timezone")
 	}
 }
 
@@ -215,7 +176,7 @@ func TestLoadJobs(t *testing.T) {
 		require.NoError(t, os.Unsetenv(key))
 	}
 
-	cfg := loadYAML(t, "metabase_domain: x\n")
+	cfg := loadYAML(t, "{}\n")
 	require.Equal(t, config.Default().Jobs, cfg.Jobs)
 	require.Equal(t, 2, cfg.Jobs.Concurrency)
 	require.Equal(t, 100, cfg.Jobs.QueueSize)
@@ -239,7 +200,7 @@ func TestLoadJobs(t *testing.T) {
 	for _, key := range []string{"queue_size", "run_timeout", "queue_timeout", "shutdown_timeout"} {
 		require.ErrorContains(
 			t,
-			cfg.ValidateRuntime(),
+			cfg.Validate(),
 			"jobs."+key+": must be positive",
 		)
 	}
@@ -265,7 +226,7 @@ func TestLoadDeliveryDelays(t *testing.T) {
 		cfg.Delivery.Retry.Delays,
 	)
 
-	cfg = loadYAML(t, "metabase_domain: x\n")
+	cfg = loadYAML(t, "{}\n")
 	assert.Equal(
 		t,
 		retry.Delays{time.Second, 5 * time.Second, 15 * time.Second},
@@ -278,7 +239,7 @@ func TestLoadDeliveryDelays(t *testing.T) {
 
 // TestLoadMetricsAddrDefault проверяет адрес сервера метрик по умолчанию.
 func TestLoadMetricsAddrDefault(t *testing.T) {
-	cfg := loadYAML(t, "metabase_domain: x\n")
+	cfg := loadYAML(t, "{}\n")
 	assert.Equal(t, "127.0.0.1:9090", cfg.Metrics.Addr)
 	assert.False(t, cfg.Metrics.Enabled)
 
@@ -286,20 +247,51 @@ func TestLoadMetricsAddrDefault(t *testing.T) {
 	assert.True(t, cfg.Metrics.Enabled)
 }
 
-// TestLoadRegistersDSNSecrets проверяет регистрацию строк подключения как секретов.
-func TestLoadRegistersDSNSecrets(t *testing.T) {
-	dsn := "postgres://u:cfgpw-8842@h:5432/db"
-	loadYAML(t, "databases:\n  main:\n    dsn: "+dsn+"\n")
+func TestLoadIgnoresLegacySourceSettings(t *testing.T) {
+	t.Setenv("METABASE_DOMAIN", "https://legacy.example")
+	t.Setenv("JIRA_TIMEOUT", "invalid duration")
+	t.Setenv("APP_METRICA_TIMEOUT", "invalid duration")
 
-	assert.Equal(t, "x ***", secret.Redact("x cfgpw-8842"))
-	assert.Equal(t, "***", secret.Redact(dsn))
+	cfg := loadYAML(t, `metabase_domain: https://legacy.example
+appmetrica:
+  o_auth_token: legacy-token
+  Timeout: invalid duration
+jira:
+  jira_host: https://legacy.example
+databases:
+  analytics:
+    dsn: postgres://user:legacy-password@host/db
+    max_conns: invalid integer
+grafana:
+  ops:
+    unsupported: field
+prometheus:
+  primary:
+    timeout: invalid duration
+zabbix:
+  production:
+    timeout: invalid duration
+http_sources:
+  billing:
+    unknown: field
+extra_setting: ignored
+database:
+  host: database.example
+  user: sbot
+  name: sbot
+telegram:
+  telegram_token: test-token
+`)
+	require.NoError(t, cfg.Validate())
+	require.Equal(t, "database.example", cfg.Database.Host)
+	require.Equal(t, "test-token", cfg.TgBot.TelegramToken.Value())
 }
 
 // validMinimal — дефолтный конфиг без необязательных секций.
 func validMinimal() config.Config {
 	c := *config.Default()
 
-	c.SMTP, c.SMB, c.Jira, c.MaxBot = smtp.Config{}, smb.Config{}, jira.Config{}, maxbot.Config{}
+	c.SMTP, c.SMB, c.MaxBot = smtp.Config{}, smb.Config{}, maxbot.Config{}
 
 	return c
 }
@@ -354,11 +346,6 @@ func TestValidate(t *testing.T) {
 			name:    "max включён без токена",
 			mutate:  func(c *config.Config) { c.MaxBot.Enabled = true },
 			wantErr: []string{"max.max_token"},
-		},
-		{
-			name:    "jira_host без токена",
-			mutate:  func(c *config.Config) { c.Jira.JiraHost = "https://j" },
-			wantErr: []string{"jira.auth_token"},
 		},
 		{
 			name:    "secrets key 16 байт",

@@ -31,7 +31,7 @@ func TestPostgresCtlSecretAuditAndHostBinding(t *testing.T) {
 	)
 	require.NoError(t, err)
 
-	writer := service.NewSecretWriter(pool, cipher, nil)
+	writer := service.NewSecretWriter(pool, cipher)
 	actor := ctlActor()
 	ctx := audit.WithActor(t.Context(), actor)
 	require.NoError(

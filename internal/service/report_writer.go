@@ -10,7 +10,6 @@ import (
 
 	"support_bot/internal/audit"
 	"support_bot/internal/auth"
-	"support_bot/internal/connection"
 	"support_bot/internal/db"
 	"support_bot/internal/db/sqlcgen"
 	"support_bot/internal/dsl"
@@ -47,23 +46,20 @@ func (e *ReportValidationError) Error() string { return "report validation faile
 
 // ReportWriter проверяет и сохраняет определения отчётов личного кабинета.
 type ReportWriter struct {
-	pool   db.TxBeginner
-	source *connection.Source
-	log    *slog.Logger
-	runs   reportLifecycleRuns
+	pool db.TxBeginner
+	log  *slog.Logger
+	runs reportLifecycleRuns
 }
 
 // NewReportWriter создаёт сервис записи отчётов.
 func NewReportWriter(
 	pool db.TxBeginner,
-	source *connection.Source,
 	log *slog.Logger,
 ) *ReportWriter {
 	return &ReportWriter{
-		pool:   pool,
-		source: source,
-		log:    log,
-		runs:   queueReportLifecycle{},
+		pool: pool,
+		log:  log,
+		runs: queueReportLifecycle{},
 	}
 }
 
@@ -361,7 +357,6 @@ func (w *ReportWriter) checkInput(
 		ctx,
 		q,
 		report,
-		w.source,
 	)
 	if err == nil && !result.Valid {
 		err = &ReportValidationError{Result: result}

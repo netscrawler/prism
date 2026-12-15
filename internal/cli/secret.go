@@ -6,15 +6,12 @@ import (
 	"flag"
 	"fmt"
 	"io"
-	"log/slog"
 	"os"
 	"os/signal"
 	"strings"
 
 	"support_bot/internal/audit"
 	"support_bot/internal/config"
-	"support_bot/internal/connection"
-	"support_bot/internal/db/sqlcgen"
 	"support_bot/internal/pkg/secret"
 	"support_bot/internal/service"
 	"support_bot/internal/store"
@@ -107,18 +104,7 @@ func secretCtl(args []string) error {
 
 	switch cmd {
 	case secretSet:
-		source, err := connection.NewProvider(
-			ctx,
-			cfg.ConnectionEntries(),
-			sqlcgen.New(pool),
-			c,
-			slog.Default(),
-		)
-		if err != nil {
-			return err
-		}
-
-		writer := service.NewSecretWriter(pool, c, source)
+		writer := service.NewSecretWriter(pool, c)
 		if err := writer.SetFromCtl(ctx, *name, *host, value); err != nil {
 			return err
 		}
@@ -136,7 +122,7 @@ func secretCtl(args []string) error {
 		}
 
 	case secretDelete:
-		writer := service.NewSecretWriter(pool, c, nil)
+		writer := service.NewSecretWriter(pool, c)
 		if err := writer.DeleteFromCtl(ctx, *name); err != nil {
 			return err
 		}

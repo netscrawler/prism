@@ -3,7 +3,6 @@ package deps
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"slices"
 
@@ -16,17 +15,12 @@ import (
 )
 
 type connectionUsageFinder struct {
-	q      *sqlcgen.Queries
-	source *connection.Source
+	q *sqlcgen.Queries
 }
 
 // NewConnectionUsageFinder читает зависимости запросами вызывающего, в том числе в его транзакции.
-// В режиме конфигурации транзитивные ссылки Prometheus берутся из source.
-func NewConnectionUsageFinder(
-	q *sqlcgen.Queries,
-	source *connection.Source,
-) connection.UsageFinder {
-	return connectionUsageFinder{q: q, source: source}
+func NewConnectionUsageFinder(q *sqlcgen.Queries) connection.UsageFinder {
+	return connectionUsageFinder{q: q}
 }
 
 func (f connectionUsageFinder) Find(
@@ -38,13 +32,17 @@ func (f connectionUsageFinder) Find(
 		return nil, nil
 	}
 
-	matchesGrafana := func(string) (bool, error) { return false, nil }
+	var prometheusAliases []string
+
 	if kind == connection.Grafana {
 		var err error
 
-		matchesGrafana, err = f.grafanaAliases(ctx, name)
+		prometheusAliases, err = f.q.ListPrometheusUsingGrafana(ctx, name)
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf(
+				"find Prometheus connections using Grafana: %w",
+				err,
+			)
 		}
 	}
 
@@ -80,10 +78,7 @@ func (f connectionUsageFinder) Find(
 			matches := alias == name && slices.Contains(rule.Kinds, kind)
 			if !matches && kind == connection.Grafana &&
 				slices.Contains(rule.Kinds, connection.Prometheus) {
-				matches, err = matchesGrafana(alias)
-				if err != nil {
-					return nil, err
-				}
+				matches = slices.Contains(prometheusAliases, alias)
 			}
 
 			if matches {
@@ -104,37 +99,4 @@ func NodeConnection(node dsl.Node) (component.ConnectionRule, string) {
 	def, _ := component.Lookup(node.Component)
 
 	return def.Connection, def.Connection.Resolve(node.Connection)
-}
-
-func (f connectionUsageFinder) grafanaAliases(
-	ctx context.Context,
-	grafana string,
-) (func(string) (bool, error), error) {
-	if f.source != nil && f.source.Mode() == connection.ConfigMode {
-		return func(alias string) (bool, error) {
-			cfg, err := connection.GetConfig[connection.PrometheusConfig](
-				ctx,
-				f.source,
-				connection.Prometheus,
-				alias,
-			)
-			if errors.Is(err, connection.ErrNotFound) {
-				return false, nil
-			}
-
-			return cfg.Grafana == grafana, err
-		}, nil
-	}
-
-	aliases, err := f.q.ListPrometheusUsingGrafana(ctx, grafana)
-	if err != nil {
-		return nil, fmt.Errorf(
-			"find Prometheus connections using Grafana: %w",
-			err,
-		)
-	}
-
-	return func(alias string) (bool, error) {
-		return slices.Contains(aliases, alias), nil
-	}, nil
 }

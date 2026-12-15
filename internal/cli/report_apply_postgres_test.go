@@ -24,7 +24,7 @@ func TestPostgresCtlApplyBatch(t *testing.T) {
 	t.Parallel()
 
 	pool := testpostgres.NewPool(t, "../../migrations/init.sql")
-	writer := service.NewReportWriter(pool, nil, nil)
+	writer := service.NewReportWriter(pool, nil)
 	ctx := audit.WithActor(t.Context(), ctlActor())
 	folder := t.TempDir()
 
@@ -106,7 +106,7 @@ func TestPostgresCtlApplySharedRecipients(t *testing.T) {
 	t.Parallel()
 
 	pool := testpostgres.NewPool(t, "../../migrations/init.sql")
-	writer := service.NewReportWriter(pool, nil, nil)
+	writer := service.NewReportWriter(pool, nil)
 	ctx := audit.WithActor(t.Context(), ctlActor())
 	folder := t.TempDir()
 

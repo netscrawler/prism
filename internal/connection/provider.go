@@ -1,11 +1,9 @@
 package connection
 
 import (
-	"cmp"
 	"context"
 	"errors"
 	"fmt"
-	"log/slog"
 	"maps"
 	"slices"
 	"sync"
@@ -31,10 +29,11 @@ type (
 		Count  int64 `json:"count"`
 	}
 
-	// Source выбирает один источник подключений при создании.
+	// Source читает и кеширует подключения из PostgreSQL.
 	Source struct {
-		config configProvider
-		db     *dbProvider
+		store *Store
+		mu    sync.Mutex
+		cache map[connectionKey]*Entry
 	}
 
 	connectionKey struct {
@@ -42,47 +41,28 @@ type (
 		name string
 	}
 
-	configProvider map[connectionKey]Entry
-
-	dbProvider struct {
-		store *Store
-		mu    sync.Mutex
-		cache map[connectionKey]*Entry
-	}
+	memoryProvider map[connectionKey]Entry
 )
 
 const (
-	// DefaultName — имя подключений из одиночных секций конфигурации.
+	// DefaultName — имя подключения, используемое компонентом по умолчанию.
 	DefaultName = "default"
-	// ConfigMode использует настройки из файла и переменных окружения.
-	ConfigMode Mode = "config"
 	// DBMode использует настройки из PostgreSQL.
 	DBMode Mode = "db"
 )
 
-// ErrNotFound означает, что в выбранном источнике нет такого подключения.
+// ErrNotFound означает, что подключение не найдено.
 var ErrNotFound = errors.New("connection not found")
 
-// NewProvider выбирает источник при старте и проверяет его доступность.
+// NewProvider проверяет доступность хранилища подключений.
 func NewProvider(
 	ctx context.Context,
-	entries []Entry,
 	q *sqlcgen.Queries,
 	cipher *secret.Cipher,
-	log *slog.Logger,
 ) (*Source, error) {
 	stats, err := q.GetConnectionStats(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("check connections in database: %w", err)
-	}
-
-	if stats.Total == 0 {
-		sources, err := newConfigProvider(entries)
-		if err != nil {
-			return nil, err
-		}
-
-		return &Source{config: sources}, nil
 	}
 
 	if stats.HasSecrets && cipher == nil {
@@ -92,35 +72,15 @@ func NewProvider(
 		)
 	}
 
-	if len(entries) > 0 {
-		log.WarnContext(
-			ctx,
-			"connection settings from config are ignored in database mode",
-		)
-	}
-
-	return &Source{db: &dbProvider{
+	return &Source{
 		store: NewStore(q, cipher),
 		cache: make(map[connectionKey]*Entry),
-	}}, nil
+	}, nil
 }
 
-// Mode возвращает выбранный при старте источник подключений.
-func (s *Source) Mode() Mode {
-	if s.db != nil {
-		return DBMode
-	}
-
-	return ConfigMode
-}
-
-// Status возвращает число подключений из выбранного при старте источника.
+// Status возвращает число подключений в PostgreSQL.
 func (s *Source) Status(ctx context.Context) (Status, error) {
-	if s.db == nil {
-		return Status{Source: ConfigMode, Count: int64(len(s.config))}, nil
-	}
-
-	stats, err := s.db.store.q.GetConnectionStats(ctx)
+	stats, err := s.store.q.GetConnectionStats(ctx)
 	if err != nil {
 		return Status{Source: DBMode}, fmt.Errorf("count connections: %w", err)
 	}
@@ -134,47 +94,24 @@ type Name struct {
 	Kind Kind   `json:"kind"`
 }
 
-// ListNames возвращает имена и виды подключений активного источника.
+// ListNames возвращает имена и виды подключений.
 func (s *Source) ListNames(ctx context.Context) ([]Name, error) {
-	if s.db != nil {
-		rows, err := s.db.store.q.ListConnectionNames(ctx)
-		if err != nil {
-			return nil, fmt.Errorf("list connection names: %w", err)
-		}
-
-		names := make([]Name, 0, len(rows))
-		for _, row := range rows {
-			names = append(names, Name{Name: row.Name, Kind: Kind(row.Kind)})
-		}
-
-		return names, nil
+	rows, err := s.store.q.ListConnectionNames(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("list connection names: %w", err)
 	}
 
-	names := make([]Name, 0, len(s.config))
-	for key := range s.config {
-		names = append(names, Name{Name: key.name, Kind: key.kind})
+	names := make([]Name, 0, len(rows))
+	for _, row := range rows {
+		names = append(names, Name{Name: row.Name, Kind: Kind(row.Kind)})
 	}
-
-	slices.SortFunc(names, func(a, b Name) int {
-		return cmp.Or(cmp.Compare(a.Name, b.Name), cmp.Compare(a.Kind, b.Kind))
-	})
 
 	return names, nil
 }
 
-// HasKind сообщает, есть ли подключение этого вида в активном источнике.
+// HasKind сообщает, есть ли подключение этого вида в PostgreSQL.
 func (s *Source) HasKind(ctx context.Context, kind Kind) (bool, error) {
-	if s.db != nil {
-		return s.db.store.q.HasConnectionKind(ctx, string(kind))
-	}
-
-	for key := range s.config {
-		if key.kind == kind {
-			return true, nil
-		}
-	}
-
-	return false, nil
+	return s.store.q.HasConnectionKind(ctx, string(kind))
 }
 
 // GetConfig возвращает типизированные настройки для коллектора.
@@ -215,35 +152,13 @@ func AppendEntries[T any](
 	return entries
 }
 
-// NewStaticProvider отдаёт уже проверенные настройки из памяти.
-func NewStaticProvider(entries []Entry) Provider {
-	return staticProvider(entries)
-}
-
-// Get возвращает настройки по виду и имени из активного источника.
-func (s *Source) Get(
-	ctx context.Context,
-	kind Kind,
-	name string,
-) (Entry, error) {
-	if s.db != nil {
-		return s.db.Get(ctx, kind, name)
-	}
-
-	return s.config.Get(ctx, kind, name)
-}
-
-// ForRun читает выбранный источник подключений в транзакции запуска.
+// ForRun читает подключения в транзакции запуска.
 func (s *Source) ForRun(q *sqlcgen.Queries) Provider {
 	if s == nil {
 		return nil
 	}
 
-	if s.db == nil {
-		return s.config
-	}
-
-	return runProvider{store: NewStore(q, s.db.store.cipher)}
+	return runProvider{store: NewStore(q, s.store.cipher)}
 }
 
 type runProvider struct {
@@ -273,31 +188,9 @@ func (p runProvider) Get(
 	return p.store.decodeEntry(row)
 }
 
-func newConfigProvider(entries []Entry) (configProvider, error) {
-	provider := staticProvider(entries)
-
-	hasGrafana := func(name string) bool {
-		_, ok := provider[connectionKey{kind: Grafana, name: name}]
-
-		return ok
-	}
-
-	for _, entry := range entries {
-		if err := entry.Kind.Validate(entry.Config, hasGrafana); err != nil {
-			return nil, fmt.Errorf(
-				"validate %s connection %q: %w",
-				entry.Kind,
-				entry.Name,
-				err,
-			)
-		}
-	}
-
-	return provider, nil
-}
-
-func staticProvider(entries []Entry) configProvider {
-	provider := make(configProvider, len(entries))
+// NewStaticProvider отдаёт уже проверенные настройки из памяти.
+func NewStaticProvider(entries []Entry) Provider {
+	provider := make(memoryProvider, len(entries))
 	for _, entry := range entries {
 		provider[connectionKey{kind: entry.Kind, name: entry.Name}] = entry
 	}
@@ -305,7 +198,7 @@ func staticProvider(entries []Entry) configProvider {
 	return provider
 }
 
-func (p configProvider) Get(
+func (p memoryProvider) Get(
 	_ context.Context,
 	kind Kind,
 	name string,
@@ -318,19 +211,20 @@ func (p configProvider) Get(
 	return entry, nil
 }
 
-func (p *dbProvider) Get(
+// Get возвращает настройки по виду и имени.
+func (s *Source) Get(
 	ctx context.Context,
 	kind Kind,
 	name string,
 ) (Entry, error) {
 	key := connectionKey{kind: kind, name: name}
 
-	p.mu.Lock()
+	s.mu.Lock()
 
-	cached := p.cache[key]
-	p.mu.Unlock()
+	cached := s.cache[key]
+	s.mu.Unlock()
 
-	stamp, err := p.store.q.GetConnectionStamp(
+	stamp, err := s.store.q.GetConnectionStamp(
 		ctx,
 		sqlcgen.GetConnectionStampParams{
 			Kind: string(kind),
@@ -338,7 +232,7 @@ func (p *dbProvider) Get(
 		},
 	)
 	if errors.Is(err, pgx.ErrNoRows) {
-		p.replaceCached(key, cached, nil)
+		s.replaceCached(key, cached, nil)
 
 		return Entry{}, notFound(kind, name)
 	}
@@ -357,9 +251,9 @@ func (p *dbProvider) Get(
 		return *cached, nil
 	}
 
-	entry, err := p.store.Get(ctx, kind, name)
+	entry, err := s.store.Get(ctx, kind, name)
 	if errors.Is(err, pgx.ErrNoRows) {
-		p.replaceCached(key, cached, nil)
+		s.replaceCached(key, cached, nil)
 
 		return Entry{}, notFound(kind, name)
 	}
@@ -368,27 +262,27 @@ func (p *dbProvider) Get(
 		return Entry{}, err
 	}
 
-	p.replaceCached(key, cached, &entry)
+	s.replaceCached(key, cached, &entry)
 
 	return entry, nil
 }
 
-func (p *dbProvider) replaceCached(key connectionKey, previous, next *Entry) {
-	p.mu.Lock()
-	defer p.mu.Unlock()
+func (s *Source) replaceCached(key connectionKey, previous, next *Entry) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
 
 	// Не перезаписываем снимок, установленный параллельным чтением.
-	if p.cache[key] != previous {
+	if s.cache[key] != previous {
 		return
 	}
 
 	if next == nil {
-		delete(p.cache, key)
+		delete(s.cache, key)
 
 		return
 	}
 
-	p.cache[key] = next
+	s.cache[key] = next
 }
 
 func notFound(kind Kind, name string) error {

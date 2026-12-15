@@ -2,12 +2,15 @@ package connection
 
 import (
 	"context"
+	"encoding/base64"
 	"errors"
 	"testing"
 
 	"support_bot/internal/db/sqlcgen"
+	"support_bot/internal/pkg/secret"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/pashagolub/pgxmock/v4"
 	"github.com/stretchr/testify/require"
@@ -25,7 +28,7 @@ func (find usageFinderFunc) Find(
 
 func readService(
 	t *testing.T,
-	source *Source,
+	cfg Entry,
 	finder UsageFinder,
 ) (*Service, pgxmock.PgxPoolIface) {
 	t.Helper()
@@ -35,10 +38,30 @@ func readService(
 	t.Cleanup(pool.Close)
 	t.Cleanup(func() { require.NoError(t, pool.ExpectationsWereMet()) })
 
+	cipher, err := secret.NewCipher(
+		base64.StdEncoding.EncodeToString(make([]byte, 32)),
+	)
+	require.NoError(t, err)
+
+	store := NewStore(sqlcgen.New(pool), cipher)
+	properties, ciphertext, err := store.encodeConfig(
+		cfg.Kind,
+		cfg.Name,
+		cfg.Config,
+	)
+	require.NoError(t, err)
+
+	pool.ExpectQuery("GetConnectionByID").WithArgs(cfg.ID).
+		WillReturnRows(pgxmock.NewRows([]string{
+			"id", "name", "kind", "properties", "secrets", "revision",
+			"updated_at", "updated_by_id", "updated_by_login",
+		}).AddRow(cfg.ID, cfg.Name, string(cfg.Kind), properties, ciphertext,
+			int64(1), pgtype.Timestamptz{}, pgtype.UUID{}, "admin"))
+
 	service := NewService(
-		source,
+		&Source{store: store},
 		pool,
-		func(*sqlcgen.Queries, *Source) UsageFinder {
+		func(*sqlcgen.Queries) UsageFinder {
 			return finder
 		},
 	)
@@ -52,7 +75,9 @@ func TestServiceGetReturnsUsageAndOnlySecretPresence(t *testing.T) {
 	const password = "fixture-password"
 
 	key := connectionKey{kind: Prometheus, name: DefaultName}
-	source := &Source{config: staticProvider([]Entry{{
+	id := uuid.New()
+	entry := Entry{
+		ID:   pgtype.UUID{Bytes: id, Valid: true},
 		Kind: key.kind,
 		Name: key.name,
 		Config: PrometheusConfig{
@@ -62,7 +87,7 @@ func TestServiceGetReturnsUsageAndOnlySecretPresence(t *testing.T) {
 				Password: password,
 			},
 		},
-	}})}
+	}
 	uses := []Usage{{
 		ReportID:   uuid.New(),
 		ReportName: "archived report",
@@ -77,17 +102,16 @@ func TestServiceGetReturnsUsageAndOnlySecretPresence(t *testing.T) {
 			return uses, nil
 		},
 	)
-	service, pool := readService(t, source, finder)
-	id := configConnectionID(key)
+	service, pool := readService(t, entry, finder)
 
 	pool.ExpectQuery("ListRunsUsingConnection").
-		WithArgs(true, string(key.kind), key.name, pgtype.UUID{Valid: true}).
+		WithArgs(entry.ID).
 		WillReturnRows(pgxmock.NewRows([]string{"id"}))
 
 	detail, err := service.Get(t.Context(), id)
 	require.NoError(t, err)
 	require.Equal(t, id, detail.ID)
-	require.Equal(t, ConfigMode, detail.Source)
+	require.Equal(t, DBMode, detail.Source)
 	require.Equal(t, uses, detail.Usage)
 	require.Equal(
 		t,
@@ -100,7 +124,9 @@ func TestServiceGetReturnsUsageAndOnlySecretPresence(t *testing.T) {
 		detail.Properties["basic_auth"],
 	)
 
-	delete(source.config, key)
+	pool.ExpectQuery("GetConnectionByID").
+		WithArgs(entry.ID).
+		WillReturnError(pgx.ErrNoRows)
 
 	_, err = service.Get(t.Context(), id)
 	require.ErrorIs(t, err, ErrNotFound)
@@ -110,26 +136,28 @@ func TestServiceGetPropagatesUsageFinderError(t *testing.T) {
 	t.Parallel()
 
 	key := connectionKey{kind: Prometheus, name: "metrics"}
-	source := &Source{config: staticProvider([]Entry{{
+	id := uuid.New()
+	entry := Entry{
+		ID:   pgtype.UUID{Bytes: id, Valid: true},
 		Kind: key.kind,
 		Name: key.name,
 		Config: PrometheusConfig{
 			URL: "https://prom.example",
 		},
-	}})}
+	}
 	findErr := errors.New("usage lookup failed")
 	service, _ := readService(
-		t, source,
+		t, entry,
 		usageFinderFunc(func(context.Context, Kind, string) ([]Usage, error) {
 			return nil, findErr
 		}),
 	)
 
-	_, err := service.Get(t.Context(), configConnectionID(key))
+	_, err := service.Get(t.Context(), id)
 	require.ErrorIs(t, err, findErr)
 }
 
-func TestServiceGetRedactsCredentialsInLegacyConfig(t *testing.T) {
+func TestServiceGetRejectsCredentialsInPublicProperties(t *testing.T) {
 	t.Parallel()
 
 	const password = "fixture-password"
@@ -140,7 +168,9 @@ func TestServiceGetRedactsCredentialsInLegacyConfig(t *testing.T) {
 		"Authorization": password,
 		"x-token":       password,
 	}
-	source := &Source{config: staticProvider([]Entry{{
+	id := uuid.New()
+	entry := Entry{
+		ID:   pgtype.UUID{Bytes: id, Valid: true},
 		Kind: key.kind,
 		Name: key.name,
 		Config: HTTPConfig{
@@ -148,30 +178,15 @@ func TestServiceGetRedactsCredentialsInLegacyConfig(t *testing.T) {
 			AuthHeader: "X-Token",
 			Headers:    headers,
 		},
-	}})}
-	service, pool := readService(
-		t, source,
+	}
+	service, _ := readService(
+		t, entry,
 		usageFinderFunc(func(context.Context, Kind, string) ([]Usage, error) {
 			return nil, nil
 		}),
 	)
 
-	pool.ExpectQuery("ListRunsUsingConnection").
-		WithArgs(true, string(key.kind), key.name, pgtype.UUID{Valid: true}).
-		WillReturnRows(pgxmock.NewRows([]string{"id"}))
-
-	detail, err := service.Get(t.Context(), configConnectionID(key))
-	require.NoError(t, err)
-	require.NotContains(t, detail.Properties, "base_url")
-	require.Equal(
-		t,
-		map[string]string{"Accept": "application/json"},
-		detail.Properties["headers"],
-	)
-	require.Equal(
-		t,
-		map[string]bool{"token": false, "password": false},
-		detail.Secrets,
-	)
-	require.Len(t, headers, 3)
+	_, err := service.Get(t.Context(), id)
+	require.ErrorIs(t, err, ErrUnsafeProperties)
+	require.NotContains(t, err.Error(), password)
 }

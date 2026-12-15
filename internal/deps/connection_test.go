@@ -1,7 +1,6 @@
 package deps
 
 import (
-	"log/slog"
 	"testing"
 
 	"support_bot/internal/connection"
@@ -49,10 +48,8 @@ func TestConnectionUsageFinder(t *testing.T) {
 
 			source, err := connection.NewProvider(
 				t.Context(),
-				nil,
 				q,
 				nil,
-				slog.New(slog.DiscardHandler),
 			)
 			require.NoError(t, err)
 
@@ -78,7 +75,7 @@ func TestConnectionUsageFinder(t *testing.T) {
 				)
 
 			pool.ExpectQuery("ListRunsUsingConnection").
-				WithArgs(false, string(tc.kind), tc.connection, idArg).
+				WithArgs(idArg).
 				WillReturnRows(pgxmock.NewRows([]string{"id"}))
 
 			service := connection.NewService(
@@ -105,45 +102,4 @@ func TestConnectionUsageFinder(t *testing.T) {
 			}}, detail.Usage)
 		})
 	}
-}
-
-func TestConnectionUsageFinderUsesActiveConfig(t *testing.T) {
-	t.Parallel()
-
-	pool, err := pgxmock.NewPool()
-	require.NoError(t, err)
-	t.Cleanup(pool.Close)
-
-	q := sqlcgen.New(pool)
-	pool.ExpectQuery("GetConnectionStats").
-		WillReturnRows(pgxmock.NewRows([]string{"total", "has_secrets"}).AddRow(int64(0), false))
-
-	source, err := connection.NewProvider(t.Context(), []connection.Entry{
-		{
-			Kind: connection.Prometheus,
-			Name: "metrics",
-			Config: connection.PrometheusConfig{
-				Grafana:       "dash",
-				DatasourceUID: "prom",
-			},
-		},
-		{
-			Kind:   connection.Grafana,
-			Name:   "dash",
-			Config: connection.GrafanaConfig{URL: "https://example.test"},
-		},
-	}, q, nil, slog.New(slog.DiscardHandler))
-	require.NoError(t, err)
-
-	pool.ExpectQuery("ListConnectionUsageReports").
-		WillReturnRows(pgxmock.NewRows([]string{"id", "name", "dsl", "archived"}).
-			AddRow(pgtype.UUID{Valid: true}, "report", []byte(`{"schema_version":2,"nodes":[{"id":"metrics","component":"src.prometheus","connection":"metrics","properties":{}}]}`), false),
-		)
-
-	finder := NewConnectionUsageFinder(q, source)
-	usages, err := finder.Find(t.Context(), connection.Grafana, "dash")
-	require.NoError(t, err)
-	require.Len(t, usages, 1)
-	require.Equal(t, []string{"metrics"}, usages[0].NodeIDs)
-	require.NoError(t, pool.ExpectationsWereMet())
 }

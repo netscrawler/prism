@@ -12,8 +12,6 @@ import (
 	"support_bot/internal/api/http/handlers"
 	"support_bot/internal/audit"
 	"support_bot/internal/auth"
-	"support_bot/internal/connection"
-	"support_bot/internal/db/sqlcgen"
 	"support_bot/internal/pkg/httplib"
 	"support_bot/internal/pkg/secret"
 	"support_bot/internal/service"
@@ -41,13 +39,11 @@ func TestPostgresLKSecrets(t *testing.T) {
 	require.NoError(t, err)
 
 	log := slog.New(slog.DiscardHandler)
-	source, err := connection.NewProvider(ctx, nil, sqlcgen.New(pool), key, log)
-	require.NoError(t, err)
 
 	secretStore := store.NewSecretStore(pool, key)
 	r := httplib.NewRouter()
 	registerSecretRoutes(authmw.NewPermRouter(r), handlers.NewSecretsHandler(
-		secretStore, service.NewSecretWriter(pool, key, source), 1<<20, log,
+		secretStore, service.NewSecretWriter(pool, key), 1<<20, log,
 	))
 
 	adminID, editorID := uuid.New(), uuid.New()

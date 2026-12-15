@@ -181,13 +181,13 @@ func newAuthDeps(
 		),
 		Secrets: apihandlers.NewSecretsHandler(
 			secrets,
-			reportsvc.NewSecretWriter(db.GetConn(), cipher, sources),
+			reportsvc.NewSecretWriter(db.GetConn(), cipher),
 			cfg.HTTP.MaxBodyBytes,
 			log,
 		),
 		Reports: apihandlers.NewReportsHandler(
 			reportsvc.NewReportReader(db.GetConn()),
-			reportsvc.NewReportWriter(db.GetConn(), sources, log),
+			reportsvc.NewReportWriter(db.GetConn(), log),
 			log,
 		),
 		SharedEntities: apihandlers.NewSharedEntitiesHandler(

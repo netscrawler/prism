@@ -77,7 +77,7 @@ func TestPostgresReportLifecycle(t *testing.T) {
 	}
 	insertCron()
 
-	writer := NewReportWriter(pool, nil, nil)
+	writer := NewReportWriter(pool, nil)
 	runs := &testReportLifecycleRuns{}
 
 	writer.runs = runs

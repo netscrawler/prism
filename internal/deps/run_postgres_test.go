@@ -66,19 +66,12 @@ func TestPostgresFindPendingRunDependencies(t *testing.T) {
 		require.Empty(t, hits)
 	}
 
-	for _, config := range []bool{false, true} {
-		hits, lookupErr := q.ListRunsUsingConnection(
-			ctx,
-			sqlcgen.ListRunsUsingConnectionParams{
-				ConnectionID:   pgtype.UUID{Bytes: connectionID, Valid: true},
-				ConfigMode:     config,
-				ConnectionName: "integration",
-				ConnectionKind: "http",
-			},
-		)
-		require.NoError(t, lookupErr)
-		require.Equal(t, []pgtype.UUID{{Bytes: runID, Valid: true}}, hits)
-	}
+	hits, err := q.ListRunsUsingConnection(
+		ctx,
+		pgtype.UUID{Bytes: connectionID, Valid: true},
+	)
+	require.NoError(t, err)
+	require.Equal(t, []pgtype.UUID{{Bytes: runID, Valid: true}}, hits)
 
 	secrets, err := RunsUsingSecrets(ctx, q, []string{"secret", "unknown"})
 	require.NoError(t, err)

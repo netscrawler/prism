@@ -327,7 +327,6 @@ func queuedReport(
 	pool := testpostgres.NewPool(t, "../../migrations/init.sql")
 	ctx := t.Context()
 	q := sqlcgen.New(pool)
-	log := slog.New(slog.DiscardHandler)
 	cipher, err := secret.NewCipher(
 		base64.StdEncoding.EncodeToString(make([]byte, 32)),
 	)
@@ -341,7 +340,7 @@ func queuedReport(
 	)
 	require.NoError(t, err)
 
-	sources, err := connection.NewProvider(ctx, nil, q, cipher, log)
+	sources, err := connection.NewProvider(ctx, q, cipher)
 	require.NoError(t, err)
 
 	secrets := store.NewSecretStore(pool, cipher)

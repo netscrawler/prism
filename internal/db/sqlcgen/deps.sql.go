@@ -183,28 +183,12 @@ func (q *Queries) ListReportsUsingRecipient(ctx context.Context, recipientID int
 const listRunsUsingConnection = `-- name: ListRunsUsingConnection :many
 select id from runs
 where state in ('queued', 'running')
-  and snapshot->'connections' @> jsonb_build_array(case when $1::boolean
-    then jsonb_build_object('kind', $2::text,
-        'name', $3::text, 'id', $4::uuid)
-    else jsonb_build_object('id', $4::uuid)
-  end)
+  and snapshot->'connections' @> jsonb_build_array(jsonb_build_object('id', $1::uuid))
 order by id
 `
 
-type ListRunsUsingConnectionParams struct {
-	ConfigMode     bool
-	ConnectionKind string
-	ConnectionName string
-	ConnectionID   pgtype.UUID
-}
-
-func (q *Queries) ListRunsUsingConnection(ctx context.Context, arg ListRunsUsingConnectionParams) ([]pgtype.UUID, error) {
-	rows, err := q.db.Query(ctx, listRunsUsingConnection,
-		arg.ConfigMode,
-		arg.ConnectionKind,
-		arg.ConnectionName,
-		arg.ConnectionID,
-	)
+func (q *Queries) ListRunsUsingConnection(ctx context.Context, connectionID pgtype.UUID) ([]pgtype.UUID, error) {
+	rows, err := q.db.Query(ctx, listRunsUsingConnection, connectionID)
 	if err != nil {
 		return nil, err
 	}

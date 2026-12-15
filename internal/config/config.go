@@ -10,13 +10,6 @@ import (
 	"time"
 
 	apihttp "support_bot/internal/api/http"
-	"support_bot/internal/collector/appmetrica"
-	"support_bot/internal/collector/httpcoll"
-	"support_bot/internal/collector/jira"
-	pgcollector "support_bot/internal/collector/postgres"
-	"support_bot/internal/collector/prometheus"
-	"support_bot/internal/collector/zabbix"
-	"support_bot/internal/connection"
 	"support_bot/internal/delivery/smb"
 	"support_bot/internal/delivery/smtp"
 	"support_bot/internal/lk"
@@ -36,28 +29,12 @@ import (
 	_ "time/tzdata" // База IANA для сборок без системного tzdata.
 )
 
-// Config объединяет настройки источников данных, доставки, API и хранилища.
+// Config объединяет настройки доставки, API и хранилища.
 type Config struct {
 	// Log задаёт формат и уровень журналирования.
 	Log logger.LogConfig `comment:"Настройки логгирования" yaml:"log"`
-	// MetabaseDomain задаёт адрес Metabase для загрузки данных отчётов.
-	MetabaseDomain string `comment:"Адрес Metabase для забора данных" env:"METABASE_DOMAIN" yaml:"metabase_domain"`
-	// AppMetrica содержит настройки источника AppMetrica.
-	AppMetrica appmetrica.Config `env:"APP_METRICA" yaml:"appmetrica"`
-	// Jira содержит настройки источника Jira.
-	Jira jira.Config `env:"JIRA" yaml:"jira"`
 	// Database задаёт подключение к основной БД приложения.
 	Database postgres.Config `comment:"Настройки подключения к Postgres" yaml:"database"`
-	// Databases сопоставляет имена источников с настройками PostgreSQL.
-	Databases map[string]pgcollector.Config `comment:"Подключения PostgreSQL для src.postgres.\nКлюч — имя подключения в поле connection узла." yaml:"databases"`
-	// Grafana сопоставляет имена источников с настройками Grafana.
-	Grafana map[string]prometheus.GrafanaConfig `comment:"Подключения к Grafana: для запросов к Prometheus через proxy datasource и для src.grafana_alerts.\nКлюч указывается в поле grafana секции prometheus или в поле connection узла." yaml:"grafana"`
-	// Prometheus сопоставляет имена источников с настройками Prometheus.
-	Prometheus map[string]prometheus.Config `comment:"Подключения Prometheus для src.prometheus.\nКлюч — имя подключения в поле connection узла." yaml:"prometheus"`
-	// Zabbix сопоставляет имена источников с настройками Zabbix.
-	Zabbix map[string]zabbix.Config `comment:"Подключения Zabbix для src.zabbix.\nКлюч — имя подключения в поле connection узла." yaml:"zabbix"`
-	// HTTPSources сопоставляет имена источников с настройками HTTP-коллектора.
-	HTTPSources map[string]httpcoll.Config `comment:"Подключения HTTP для src.http.\nКлюч — имя подключения в поле connection узла." yaml:"http_sources"`
 	// TgBot задаёт настройки Telegram-бота.
 	TgBot tgbot.Config `comment:"Настройки Telegram-бота.\nИспользуется для приема команд и отправки уведомлений." yaml:"telegram"`
 	// Timeout задаёт таймауты работы приложения.
@@ -197,42 +174,16 @@ func Load(path string) (*Config, error) {
 
 // registerSecrets передаёт все секреты конфига в secret.Redact.
 func registerSecrets(cfg *Config) {
+	// DSN основной БД регистрируется при его построении в postgres.Config.getDSN.
 	secret.Register(
 		cfg.Database.Password,
 		cfg.TgBot.TelegramToken,
 		cfg.MaxBot.Token,
 		cfg.SMTP.Password,
 		cfg.SMB.Password,
-		cfg.Jira.AuthToken,
-		cfg.AppMetrica.OAuthToken,
 		cfg.Secrets.Key,
 		ldapBindPassword(cfg),
 	)
-
-	// Database.DSN здесь ещё пуст: его регистрирует postgres.Config.getDSN.
-	for _, d := range cfg.Databases {
-		secret.RegisterDSN(d.DSN)
-	}
-
-	for _, p := range cfg.Prometheus {
-		secret.Register(p.BearerToken)
-
-		if p.BasicAuth != nil {
-			secret.Register(p.BasicAuth.Password)
-		}
-	}
-
-	for _, g := range cfg.Grafana {
-		secret.Register(g.Token)
-	}
-
-	for _, z := range cfg.Zabbix {
-		secret.Register(z.Token)
-	}
-
-	for _, h := range cfg.HTTPSources {
-		secret.Register(h.Token, h.Password)
-	}
 }
 
 // ldapBindPassword передаёт пароль сервисной учётки в общий реестр маскирования секретов.
@@ -242,14 +193,6 @@ func ldapBindPassword(cfg *Config) secret.String {
 	}
 
 	return cfg.LK.LDAP.BindPassword
-}
-
-// Validate проверяет обязательные настройки в том числе для источника Jira из конфигурации.
-func (c Config) Validate() error {
-	return errors.Join(
-		c.ValidateRuntime(),
-		connection.Jira.Validate(c.Jira, nil),
-	)
 }
 
 // ReportLocation загружает часовой пояс отчётов и расписаний.
@@ -262,8 +205,8 @@ func (c Config) ReportLocation() (*time.Location, error) {
 	return loc, nil
 }
 
-// ValidateRuntime проверяет настройки, используемые независимо от источника подключений.
-func (c Config) ValidateRuntime() error {
+// Validate проверяет настройки приложения.
+func (c Config) Validate() error {
 	var errs []error
 
 	need := func(path string, empty bool) {

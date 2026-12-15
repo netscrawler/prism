@@ -2,7 +2,6 @@ package postgres
 
 import (
 	"context"
-	"log/slog"
 	"testing"
 	"time"
 
@@ -82,13 +81,7 @@ func newMocked(t *testing.T) (*Collector, pgxmock.PgxPoolIface) {
 		connection.AppendEntries(nil, connection.Postgres, cfgs),
 	)
 
-	c, err := NewWithProvider(
-		t.Context(),
-		provider,
-		nil,
-		slog.New(slog.DiscardHandler),
-	)
-	require.NoError(t, err)
+	c := NewWithProvider(provider)
 
 	c.openPool = func(context.Context, *pgxpool.Config) (queryPool, error) {
 		return m, nil

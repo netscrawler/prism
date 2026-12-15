@@ -18,7 +18,7 @@ func TestPostgresReportAccess(t *testing.T) {
 	t.Parallel()
 
 	pool := testpostgres.NewPool(t, "../../migrations/init.sql")
-	writer := NewReportWriter(pool, nil, slog.New(slog.DiscardHandler))
+	writer := NewReportWriter(pool, slog.New(slog.DiscardHandler))
 
 	account := func(role string) context.Context {
 		t.Helper()

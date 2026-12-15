@@ -1,7 +1,7 @@
 # grafana-alerts-collector Specification
 
 ## Purpose
-Позволяет собирать в отчёты данные об алертах Grafana-managed alerting: активные экземпляры, состояние правил и историю срабатываний из Grafana, описанной в конфиге бота.
+Позволяет собирать в отчёты активные экземпляры, состояние правил и историю срабатываний Grafana-managed alerting. Источник задаётся сохранённым подключением Grafana.
 
 ## Requirements
 
@@ -69,3 +69,10 @@ Lua-скрипты SHALL вызывать коллектор как `collector.g
 #### Scenario: Нет секции grafana
 - **WHEN** нет ни одного подключения вида `grafana`
 - **THEN** в Lua `collector.grafana_alerts` равен nil
+
+### Requirement: Настройки подключения Grafana
+Узел `src.grafana_alerts` SHALL читать настройки источника из подключения вида `grafana` в PostgreSQL.
+
+#### Scenario: Сохранённое подключение
+- **WHEN** узел указывает имя сохранённого подключения Grafana
+- **THEN** запрос использует адрес и авторизацию этого подключения

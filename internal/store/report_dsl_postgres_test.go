@@ -302,13 +302,10 @@ func TestPostgresReportLocksConnectionDependenciesWithOnePoolConnection(
 
 	source, err := connection.NewProvider(
 		ctx,
-		nil,
 		q,
 		nil,
-		slog.New(slog.DiscardHandler),
 	)
 	require.NoError(t, err)
-	require.Equal(t, connection.DBMode, source.Mode())
 
 	raw := strings.Replace(
 		testReportDSL,
@@ -327,7 +324,7 @@ func TestPostgresReportLocksConnectionDependenciesWithOnePoolConnection(
 	reports := NewReportStore(pool, slog.New(slog.DiscardHandler))
 	require.NoError(t, reports.CreateDSL(ctx, []byte(raw), nil, nil, source))
 
-	finder := deps.NewConnectionUsageFinder(q, source)
+	finder := deps.NewConnectionUsageFinder(q)
 	usages, err := finder.Find(ctx, connection.Grafana, "dash")
 	require.NoError(t, err)
 	require.Len(t, usages, 1)
@@ -367,8 +364,7 @@ func TestPostgresConnectionDeleteWaitsForArchivedReference(t *testing.T) {
 	)
 	require.NoError(t, err)
 
-	log := slog.New(slog.DiscardHandler)
-	source, err := connection.NewProvider(ctx, nil, q, nil, log)
+	source, err := connection.NewProvider(ctx, q, nil)
 	require.NoError(t, err)
 
 	write, err := pool.Begin(ctx)
@@ -457,8 +453,7 @@ func TestPostgresConnectionCRUDPreservesSecretAndRecordsAudit(
 		connection.GrafanaConfig{URL: "https://example.test"}, actor)
 	require.NoError(t, err)
 
-	log := slog.New(slog.DiscardHandler)
-	source, err := connection.NewProvider(ctx, nil, q, cipher, log)
+	source, err := connection.NewProvider(ctx, q, cipher)
 	require.NoError(t, err)
 
 	service := connection.NewService(

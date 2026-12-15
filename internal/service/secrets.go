@@ -55,15 +55,13 @@ func (e *SecretInUseError) Error() string { return "secret is in use" }
 type SecretWriter struct {
 	pool   *pgxpool.Pool
 	cipher *secret.Cipher
-	source *connection.Source
 }
 
 func NewSecretWriter(
 	pool *pgxpool.Pool,
 	cipher *secret.Cipher,
-	source *connection.Source,
 ) *SecretWriter {
-	return &SecretWriter{pool: pool, cipher: cipher, source: source}
+	return &SecretWriter{pool: pool, cipher: cipher}
 }
 
 func (w *SecretWriter) Create(
@@ -204,11 +202,7 @@ func (w *SecretWriter) replaceSecret(
 	normalized, ciphertext string,
 	usage []deps.SecretUsage,
 ) (store.SecretDetails, error) {
-	var provider connection.Provider = connection.NewStore(q, w.cipher)
-
-	if w.source != nil && w.source.Mode() == connection.ConfigMode {
-		provider = w.source
-	}
+	provider := connection.NewStore(q, w.cipher)
 
 	incompatible, err := store.CheckSecretHostChange(
 		ctx, provider, before.Host, normalized, usage,

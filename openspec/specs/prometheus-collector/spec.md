@@ -1,7 +1,7 @@
 # prometheus-collector Specification
 
 ## Purpose
-Позволяет собирать данные для отчётов PromQL-запросами к Prometheus-совместимым источникам из конфига бота, напрямую или через Grafana.
+Позволяет собирать данные для отчётов PromQL-запросами к Prometheus-совместимым источникам. Сохранённое подключение ведёт к источнику напрямую или через Grafana.
 
 ## Requirements
 
@@ -71,24 +71,20 @@
 - **WHEN** источник описан как `{grafana: "ops", datasource_uid: "abc"}`
 - **THEN** запрос уходит на `<url ops>/api/datasources/proxy/uid/abc/api/v1/query` с токеном подключения Grafana `ops`
 
-### Requirement: Конфигурация источников
-Prometheus и Grafana SHALL использовать подключения видов `prometheus` и `grafana` из БД либо одноимённые секции конфига до импорта. Источник MUST выбрать прямой `url` с необязательным `bearer_token` или `basic_auth` либо `grafana` + `datasource_uid` со ссылкой на существующее подключение вида `grafana`. При ошибке сохранение отклоняется. В режиме конфига бот MUST прервать старт и назвать запись. Токены и пароли MUST маскироваться в логе конфига.
-
-#### Scenario: Оба варианта сразу
-- **WHEN** у записи заданы и `url`, и `grafana`
-- **THEN** бот не стартует и в ошибке есть имя записи
-
-#### Scenario: Ссылка на несуществующую Grafana
-- **WHEN** запись ссылается на `grafana: "ops"`, а подключения `ops` вида `grafana` нет
-- **THEN** ошибка содержит оба имени
-
-#### Scenario: Маскирование секретов
-- **WHEN** конфиг выводится в лог
-- **THEN** `token`, `bearer_token` и пароль `basic_auth` не видны в открытом виде
-
 ### Requirement: Вызов из Lua
 Lua-скрипты SHALL вызывать коллектор как `collector.prom.collect(name, promql, params)` с той же логикой, что у запроса `prom`. Вызов SHALL возвращать `rows, nil` при успехе и `nil, err` при ошибке.
 
 #### Scenario: Ошибка из Lua
 - **WHEN** скрипт вызывает `collector.prom.collect("unknown", "up")`
 - **THEN** первое возвращаемое значение равно nil, второе — строка с ошибкой
+
+### Requirement: Хранение подключений Prometheus
+Коллектор SHALL читать настройки из подключений `prometheus` и `grafana` в PostgreSQL. Подключение MUST задавать прямой `url` с необязательным `bearer_token` или `basic_auth` либо пару `grafana` и `datasource_uid` со ссылкой на существующее подключение `grafana`. Некорректная комбинация MUST отклоняться при сохранении. Токены и пароли MUST маскироваться в логах и ошибках.
+
+#### Scenario: Ссылка на Grafana
+- **WHEN** подключение Prometheus ссылается на отсутствующее подключение Grafana
+- **THEN** сохранение отклоняется
+
+#### Scenario: Два способа
+- **WHEN** подключение содержит прямой URL и ссылку на Grafana
+- **THEN** сохранение отклоняется

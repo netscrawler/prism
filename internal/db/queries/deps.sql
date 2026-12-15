@@ -46,11 +46,7 @@ order by id;
 -- name: ListRunsUsingConnection :many
 select id from runs
 where state in ('queued', 'running')
-  and snapshot->'connections' @> jsonb_build_array(case when sqlc.arg(config_mode)::boolean
-    then jsonb_build_object('kind', sqlc.arg(connection_kind)::text,
-        'name', sqlc.arg(connection_name)::text, 'id', sqlc.arg(connection_id)::uuid)
-    else jsonb_build_object('id', sqlc.arg(connection_id)::uuid)
-  end)
+  and snapshot->'connections' @> jsonb_build_array(jsonb_build_object('id', sqlc.arg(connection_id)::uuid))
 order by id;
 
 -- name: ListRunsUsingSecrets :many

@@ -16,7 +16,6 @@ import (
 )
 
 var (
-	ErrManagedByConfig  = errors.New("connections are managed by config")
 	ErrRevisionRequired = errors.New("connection revision is required")
 	ErrRevisionConflict = errors.New("connection revision conflict")
 	ErrInvalidMutation  = errors.New("invalid connection mutation")
@@ -82,7 +81,7 @@ func (s *Service) Create(
 		detail = connectionDetail(Entry{
 			ID: id, Name: input.Name, Kind: input.Kind, Config: cfg,
 			Revision: row.Revision, UpdatedAt: row.UpdatedAt, UpdatedBy: actor,
-		}, DBMode, nil)
+		}, nil)
 
 		return writeMutationAudit(ctx, store.q, "create", nil, &detail)
 	})
@@ -122,7 +121,7 @@ func (s *Service) Update(
 			return err
 		}
 
-		usage, err := s.usage(store.q, s.source).
+		usage, err := s.usage(store.q).
 			Find(ctx, entry.Kind, entry.Name)
 		if err != nil {
 			return err
@@ -148,13 +147,13 @@ func (s *Service) Update(
 			return err
 		}
 
-		before := connectionDetail(entry, DBMode, nil)
+		before := connectionDetail(entry, nil)
 
 		entry.Config = cfg
 		entry.Revision = updated.Revision
 		entry.UpdatedAt = updated.UpdatedAt
 		entry.UpdatedBy = actor
-		detail = connectionDetail(entry, DBMode, usage)
+		detail = connectionDetail(entry, usage)
 
 		return writeMutationAudit(ctx, store.q, "update", &before, &detail)
 	})
@@ -179,14 +178,12 @@ func (s *Service) Delete(
 
 		kind := Kind(row.Kind)
 
-		usage, err := s.usage(store.q, s.source).Find(ctx, kind, row.Name)
+		usage, err := s.usage(store.q).Find(ctx, kind, row.Name)
 		if err != nil {
 			return err
 		}
 
-		runs, err := runsUsingConnection(ctx, store.q, Entry{
-			ID: row.ID, Kind: kind, Name: row.Name,
-		}, DBMode)
+		runs, err := runsUsingConnection(ctx, store.q, row.ID)
 		if err != nil {
 			return err
 		}
@@ -223,7 +220,7 @@ func (s *Service) Delete(
 			return err
 		}
 
-		before := connectionDetail(entry, DBMode, nil)
+		before := connectionDetail(entry, nil)
 
 		return writeMutationAudit(ctx, store.q, "delete", &before, nil)
 	})
@@ -313,10 +310,6 @@ func (s *Service) mutate(
 	ctx context.Context,
 	operation func(*Store, Actor) error,
 ) error {
-	if s.source.Mode() == ConfigMode {
-		return ErrManagedByConfig
-	}
-
 	caller, ok := audit.ActorFrom(ctx)
 	if !ok {
 		return ErrMutationFailed
@@ -327,7 +320,7 @@ func (s *Service) mutate(
 		Login: caller.Login,
 	}
 	err := db.ExecTx(ctx, s.pool, func(q *sqlcgen.Queries) error {
-		return operation(NewStore(q, s.source.db.store.cipher), actor)
+		return operation(NewStore(q, s.source.store.cipher), actor)
 	})
 
 	return safeMutationError(err)
