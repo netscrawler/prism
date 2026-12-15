@@ -42,6 +42,8 @@ type LKDeps struct {
 	Groups *handlers.GroupsHandler
 	// Connections обслуживает подключения источников.
 	Connections *handlers.ConnectionsHandler
+	// Secrets обслуживает метаданные и запись секретов HTTP-источников.
+	Secrets *handlers.SecretsHandler
 	// SharedEntities обслуживает справочники доставки и расписания.
 	SharedEntities *handlers.SharedEntitiesHandler
 	// Reports обслуживает чтение отчётов в личном кабинете.
@@ -256,6 +258,7 @@ func New(
 				lkDeps.Groups.Delete,
 			)
 			registerConnectionRoutes(r, lkDeps.Connections)
+			registerSecretRoutes(r, lkDeps.Secrets)
 			registerSharedEntityRoutes(r, lkDeps.SharedEntities)
 			r.Get("/reports", auth.PermReportsRead, lkDeps.Reports.List)
 			r.Get("/reports/{id}", auth.PermReportsRead, lkDeps.Reports.Get)
@@ -321,6 +324,16 @@ func registerConnectionRoutes(
 	r.Post(detail+"/test", auth.PermConnectionsManage, h.TestSaved)
 	r.Put(detail, auth.PermConnectionsManage, h.Update)
 	r.Delete(detail, auth.PermConnectionsManage, h.Delete)
+}
+
+func registerSecretRoutes(r *authmw.PermRouter, h *handlers.SecretsHandler) {
+	const list, detail = "/secrets", "/secrets/{id}"
+
+	r.Get(list, auth.PermSecretsRead, h.List)
+	r.Get(detail, auth.PermSecretsRead, h.Get)
+	r.Post(list, auth.PermSecretsManage, h.Create)
+	r.Put(detail, auth.PermSecretsManage, h.Update)
+	r.Delete(detail, auth.PermSecretsManage, h.Delete)
 }
 
 func registerSharedEntityRoutes(

@@ -9,7 +9,9 @@ import (
 	"support_bot/internal/db/sqlcgen"
 	"support_bot/internal/pkg/secret"
 
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/pashagolub/pgxmock/v4"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -45,7 +47,7 @@ func TestSecretStore_SetGetRoundtrip(t *testing.T) {
 	s, pool := newSecretStore(t, true)
 
 	pool.ExpectExec("insert into secrets").
-		WithArgs("tok", pgxmock.AnyArg(), "billing.local:8080").
+		WithArgs("tok", pgxmock.AnyArg(), "billing.local:8080", pgxmock.AnyArg()).
 		WillReturnResult(pgxmock.NewResult("INSERT", 1))
 
 	require.NoError(t, s.Set(
@@ -137,6 +139,48 @@ func TestSecretStore_List(t *testing.T) {
 	got, err := s.List(context.Background())
 	require.NoError(t, err)
 	assert.Equal(t, []SecretInfo{{"a", "h1"}, {"b", "h2"}}, got)
+}
+
+func TestSecretStoreListMetadataIncludesArchivedUsageWithoutCipher(
+	t *testing.T,
+) {
+	s, pool := newSecretStore(t, false)
+	id := pgtype.UUID{Bytes: uuid.New(), Valid: true}
+	reportID := pgtype.UUID{Bytes: uuid.New(), Valid: true}
+
+	pool.ExpectQuery("ListSecretMetadata").WithArgs("tok", int64(4), int64(2)).
+		WillReturnRows(pgxmock.NewRows([]string{
+			"id",
+			"name",
+			"host",
+			"revision",
+			"updated_at",
+			"updated_by_id",
+			"updated_by_login",
+		}).AddRow(id, "tok", "billing.local", int64(3), pgtype.Timestamptz{}, pgtype.UUID{}, "ctl"))
+	pool.ExpectQuery("CountSecretMetadata").WithArgs("tok").
+		WillReturnRows(pgxmock.NewRows([]string{"count"}).AddRow(int64(8)))
+	pool.ExpectQuery("ListSecretUsage").WithArgs([]string{"tok"}).
+		WillReturnRows(pgxmock.NewRows([]string{"id", "name", "archived", "node", "secret_name"}).
+			AddRow(reportID, "report", true, []byte(`{"id":"billing","component":"src.http","connection":"api","properties":{"secret":"tok"}}`), "tok"),
+		)
+
+	items, total, err := s.ListMetadata(t.Context(), "tok", 2, 4)
+	require.NoError(t, err)
+	require.Equal(t, int64(8), total)
+	require.Len(t, items, 1)
+	require.Equal(t, id, items[0].ID)
+	require.Equal(t, "billing.local", items[0].Host)
+	require.Equal(t, int64(3), items[0].Revision)
+	require.Equal(t, "ctl", items[0].UpdatedByLogin)
+	require.Len(t, items[0].Usage, 1)
+
+	usage := items[0].Usage[0]
+	require.True(t, usage.Archived)
+	require.Equal(t, uuid.UUID(reportID.Bytes), usage.ReportID)
+	require.Equal(t, "billing", usage.Node.ID)
+	require.Equal(t, "api", usage.Node.Connection)
+	require.NoError(t, pool.ExpectationsWereMet())
 }
 
 // TestSecretStore_Delete проверяет удаление секрета и обработку отсутствующей записи.

@@ -16,9 +16,11 @@ import (
 	"support_bot/internal/db/sqlcgen"
 	"support_bot/internal/deps"
 	"support_bot/internal/metrics"
+	"support_bot/internal/pkg/secret"
 	"support_bot/internal/postgres"
 	reportsvc "support_bot/internal/service"
 	"support_bot/internal/shareddelivery"
+	"support_bot/internal/store"
 
 	"go.uber.org/fx"
 )
@@ -50,6 +52,8 @@ type authDeps struct {
 	Groups *apihandlers.GroupsHandler
 	// Connections управляет подключениями источников.
 	Connections *apihandlers.ConnectionsHandler
+	// Secrets обслуживает метаданные и запись секретов HTTP-источников.
+	Secrets *apihandlers.SecretsHandler
 	// Reports обслуживает чтение отчётов в личном кабинете.
 	Reports *apihandlers.ReportsHandler
 	// SharedEntities обслуживает справочники доставки и расписания.
@@ -69,6 +73,8 @@ func newAuthDeps(
 	cfg *config.Config,
 	db *postgres.DB,
 	sources *connection.Source,
+	secrets *store.SecretStore,
+	cipher *secret.Cipher,
 	log *slog.Logger,
 	lc fx.Lifecycle,
 ) (authDeps, error) {
@@ -141,6 +147,12 @@ func newAuthDeps(
 			cfg.HTTP.MaxBodyBytes,
 			log,
 		),
+		Secrets: apihandlers.NewSecretsHandler(
+			secrets,
+			reportsvc.NewSecretWriter(db.GetConn(), cipher, sources),
+			cfg.HTTP.MaxBodyBytes,
+			log,
+		),
 		Reports: apihandlers.NewReportsHandler(
 			reportsvc.NewReportReader(db.GetConn()),
 			log,
@@ -200,6 +212,7 @@ func newHTTPServer(
 	usersHandler *apihandlers.UsersHandler,
 	groupsHandler *apihandlers.GroupsHandler,
 	connectionsHandler *apihandlers.ConnectionsHandler,
+	secretsHandler *apihandlers.SecretsHandler,
 	reportsHandler *apihandlers.ReportsHandler,
 	editorContractsHandler *apihandlers.EditorContractsHandler,
 	sharedEntitiesHandler *apihandlers.SharedEntitiesHandler,
@@ -216,6 +229,7 @@ func newHTTPServer(
 			Users:           usersHandler,
 			Groups:          groupsHandler,
 			Connections:     connectionsHandler,
+			Secrets:         secretsHandler,
 			Reports:         reportsHandler,
 			EditorContracts: editorContractsHandler,
 			SharedEntities:  sharedEntitiesHandler,

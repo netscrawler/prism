@@ -351,10 +351,7 @@ func (c *Collector) authorize(
 			)
 		}
 
-		// Секрет уходит только на свой хост: "host:port" сравнивается с портом,
-		// "host" (в том числе IPv6 без скобок) — с любым портом.
-		if !strings.EqualFold(host, u.Host) &&
-			!strings.EqualFold(host, u.Hostname()) {
+		if !secret.HostMatches(host, u) {
 			return fmt.Errorf(
 				"secret %q is bound to host %q, request host %q",
 				secretName, host, u.Host,

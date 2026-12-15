@@ -1484,6 +1484,203 @@ paths:
           $ref: "#/components/responses/Internal"
         "503":
           $ref: "#/components/responses/ConnectionKeyUnavailable"
+  /api/v1/lk/secrets:
+    get:
+      summary: Список метаданных секретов
+      description: Доступен editor и admin. Места использования ограничены видимыми отчётами.
+      security:
+        - cookieAuth: []
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Offset"
+        - $ref: "#/components/parameters/Q"
+      responses:
+        "200":
+          description: Страница метаданных секретов
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/PageEnvelope"
+                  - properties:
+                      items:
+                        type: array
+                        items:
+                          $ref: "#/components/schemas/SecretMetadata"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "500":
+          $ref: "#/components/responses/Internal"
+    post:
+      summary: Создать секрет
+      description: Требуется роль admin.
+      security:
+        - cookieAuth: []
+          csrfToken: []
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SecretCreate"
+            example: {name: billing, host: billing.local, value: example-token}
+      responses:
+        "201":
+          description: Секрет создан
+          headers:
+            Location:
+              schema: {type: string}
+            ETag:
+              $ref: "#/components/headers/ETag"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SecretMetadata"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/SecretConflict"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "422":
+          $ref: "#/components/responses/UnprocessableEntity"
+        "500":
+          $ref: "#/components/responses/Internal"
+        "503":
+          $ref: "#/components/responses/ConnectionKeyUnavailable"
+  /api/v1/lk/secrets/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema: {type: string, format: uuid}
+    get:
+      summary: Метаданные секрета и места использования
+      description: Доступны editor и admin. Места использования ограничены видимыми отчётами.
+      security:
+        - cookieAuth: []
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Метаданные секрета
+          headers:
+            ETag:
+              $ref: "#/components/headers/ETag"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SecretMetadata"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/Internal"
+    put:
+      summary: Заменить хост и значение секрета
+      description: Требуется роль admin. Несовместимый хост отклоняется с деталями в fields.
+      security:
+        - cookieAuth: []
+          csrfToken: []
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/IfMatch"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SecretReplace"
+            example: {host: 'billing.local:8443', value: example-token}
+      responses:
+        "200":
+          description: Секрет заменён
+          headers:
+            ETag:
+              $ref: "#/components/headers/ETag"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SecretMetadata"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/SecretConflict"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "422":
+          description: Недопустимые поля или несовместимый хост с перечнем узлов
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              examples:
+                incompatibleHost:
+                  value:
+                    code: 422
+                    message: Secret host is incompatible with HTTP nodes
+                    error: validation_failed
+                    request_id: req-2
+                    fields:
+                      - path: /host
+                        code: secret_host_conflict
+                        message: Incompatible with node "billing-http" in report b9a6f59c-f0fb-4cfd-b2bc-f7bfff00104e
+        "428":
+          $ref: "#/components/responses/PreconditionRequired"
+        "500":
+          $ref: "#/components/responses/Internal"
+        "503":
+          $ref: "#/components/responses/ConnectionKeyUnavailable"
+    delete:
+      summary: Удалить секрет
+      description: Требуется роль admin. Ссылки из отчётов, включая архивные, блокируют удаление.
+      security:
+        - cookieAuth: []
+          csrfToken: []
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/IfMatch"
+      responses:
+        "204":
+          description: Секрет удалён
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/SecretConflict"
+        "428":
+          $ref: "#/components/responses/PreconditionRequired"
+        "500":
+          $ref: "#/components/responses/Internal"
   /api/v1/lk/recipients:
     get:
       summary: Получатели
@@ -2534,12 +2731,7 @@ components:
         revision: {type: integer, minimum: 1}
         updated_at: {type: string, format: date-time}
         updated_by:
-          type: object
-          additionalProperties: false
-          required: [id, login]
-          properties:
-            id: {type: [string, "null"], format: uuid}
-            login: {type: string}
+          $ref: "#/components/schemas/UpdateActor"
         archived: {type: boolean}
         access:
           type: object
@@ -2650,6 +2842,66 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/ConnectionUsage"
+    UpdateActor:
+      type: object
+      additionalProperties: false
+      required: [id, login]
+      properties:
+        id: {type: [string, "null"], format: uuid}
+        login: {type: string}
+    SecretMetadata:
+      type: object
+      additionalProperties: false
+      required: [id, name, host, revision, updated_at, updated_by, usages]
+      properties:
+        id: {type: string, format: uuid}
+        name: {type: string}
+        host: {type: string}
+        revision: {type: integer, minimum: 1}
+        updated_at: {type: string, format: date-time}
+        updated_by:
+          $ref: "#/components/schemas/UpdateActor"
+        usages:
+          type: array
+          items:
+            $ref: "#/components/schemas/ConnectionUsage"
+      example:
+        id: "c743a43e-2406-4f2c-9189-5b88efd44859"
+        name: billing
+        host: billing.local
+        revision: 1
+        updated_at: "2026-12-15T10:00:00.000Z"
+        updated_by: {id: "460cd2cc-dc78-4da7-a34f-26cf310c55ba", login: admin}
+        usages: []
+    SecretCreate:
+      type: object
+      additionalProperties: false
+      required: [name, host, value]
+      properties:
+        name: {type: string, minLength: 1, maxLength: 128}
+        host:
+          $ref: "#/components/schemas/SecretHost"
+        value:
+          $ref: "#/components/schemas/SecretValue"
+    SecretReplace:
+      type: object
+      additionalProperties: false
+      required: [host, value]
+      properties:
+        host:
+          $ref: "#/components/schemas/SecretHost"
+        value:
+          $ref: "#/components/schemas/SecretValue"
+    SecretHost:
+      type: string
+      minLength: 1
+      description: Имя хоста с необязательным портом. Схема, путь и userinfo запрещены. Пробелы по краям удаляются, регистр приводится к нижнему.
+    SecretValue:
+      type: string
+      minLength: 1
+      maxLength: 65536
+      writeOnly: true
+      description: От 1 до 65536 байт в UTF-8.
     ConnectionUsage:
       type: object
       required: [report_id, report_name, archived, node_ids]
@@ -2744,6 +2996,7 @@ components:
         - bad_request
         - unauthorized
         - forbidden
+        - permission_denied
         - not_found
         - conflict
         - link_expired
@@ -2780,6 +3033,7 @@ components:
         - resource_in_use
         - entity_key_conflict
         - connection_name_conflict
+        - secret_name_conflict
         - secrets_key_unavailable
     Me:
       type: object
@@ -3266,6 +3520,34 @@ components:
                 ok: false
                 latency_ms: 29
                 error: {code: auth_failed, message: Source authentication failed}
+    SecretConflict:
+      description: resource_in_use — есть зависимости, secret_name_conflict — занято имя, version_conflict — устарела ревизия.
+      headers:
+        ETag:
+          $ref: "#/components/headers/ETag"
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          examples:
+            nameConflict:
+              value: {code: 409, message: Secret name is already in use, error: secret_name_conflict, request_id: req-3}
+            resourceInUse:
+              value:
+                code: 409
+                message: Secret is in use
+                error: resource_in_use
+                request_id: req-4
+                dependencies:
+                  - {type: report, id: "b9a6f59c-f0fb-4cfd-b2bc-f7bfff00104e"}
+            versionConflict:
+              value:
+                code: 409
+                message: Resource was modified by another request
+                error: version_conflict
+                request_id: req-5
+                revision: 2
+                etag: '"secret:c743a43e-2406-4f2c-9189-5b88efd44859:2"'
     ConnectionConflict:
       description: >-
         managed_by_config — активен источник config, resource_in_use — есть зависимости,

@@ -82,7 +82,8 @@ func TestPostgresSecretDeleteWaitsForArchivedReportReference(t *testing.T) {
 
 	_, err := pool.Exec(
 		ctx,
-		"insert into secrets(name, value, host) values ('billing', '', 'example.test')",
+		"insert into secrets(id, name, value, host) values ($1, 'billing', '', 'example.test')",
+		uuid.New(),
 	)
 	require.NoError(t, err)
 
@@ -138,6 +139,63 @@ func TestPostgresSecretDeleteWaitsForArchivedReportReference(t *testing.T) {
 
 	require.NoError(t, write.Commit(ctx))
 	require.ErrorContains(t, <-done, `secret "billing" is used by reports`)
+}
+
+func TestPostgresSecretMetadataTracksCLIUpdates(t *testing.T) {
+	t.Parallel()
+
+	pool := postgresReportPool(t)
+	cipher, err := secret.NewCipher(
+		base64.StdEncoding.EncodeToString(make([]byte, 32)),
+	)
+	require.NoError(t, err)
+
+	secrets := NewSecretStore(pool, cipher)
+	require.NoError(
+		t,
+		secrets.Set(t.Context(), "billing", "example.test", "first"),
+	)
+
+	items, total, err := secrets.ListMetadata(t.Context(), "BILL", 10, 0)
+	require.NoError(t, err)
+	require.Equal(t, int64(1), total)
+	require.Len(t, items, 1)
+	require.Equal(t, int64(1), items[0].Revision)
+
+	secretID := uuid.UUID(items[0].ID.Bytes)
+
+	raw := strings.Replace(
+		testReportDSL,
+		`"card_uuid":`,
+		`"secret": "billing", "card_uuid":`,
+		1,
+	)
+	reportID := uuid.New()
+
+	_, err = pool.Exec(
+		t.Context(),
+		`insert into reports(id, name, dsl, archived) values ($1, 'orders', $2, true)`,
+		reportID,
+		raw,
+	)
+	require.NoError(t, err)
+	require.NoError(
+		t,
+		secrets.Set(t.Context(), "billing", "example.test", "second"),
+	)
+
+	details, err := secrets.Metadata(t.Context(), secretID)
+	require.NoError(t, err)
+	require.Equal(t, int64(2), details.Revision)
+	require.Equal(t, "ctl", details.UpdatedByLogin)
+	require.False(t, details.UpdatedByID.Valid)
+	require.Len(t, details.Usage, 1)
+	require.Equal(t, reportID, details.Usage[0].ReportID)
+	require.True(t, details.Usage[0].Archived)
+
+	value, _, err := secrets.Get(t.Context(), "billing")
+	require.NoError(t, err)
+	require.Equal(t, "second", value)
 }
 
 func TestPostgresReportLocksConnectionDependenciesWithOnePoolConnection(

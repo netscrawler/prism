@@ -7,7 +7,20 @@ package sqlcgen
 
 import (
 	"context"
+
+	"github.com/jackc/pgx/v5/pgtype"
 )
+
+const countSecretMetadata = `-- name: CountSecretMetadata :one
+select count(*) from secrets where strpos(lower(name), lower($1::text)) > 0
+`
+
+func (q *Queries) CountSecretMetadata(ctx context.Context, dollar_1 string) (int64, error) {
+	row := q.db.QueryRow(ctx, countSecretMetadata, dollar_1)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
 
 const deleteSecret = `-- name: DeleteSecret :execrows
 delete from secrets where name = $1
@@ -35,6 +48,180 @@ func (q *Queries) GetSecret(ctx context.Context, name string) (GetSecretRow, err
 	var i GetSecretRow
 	err := row.Scan(&i.Value, &i.Host)
 	return i, err
+}
+
+const getSecretMetadata = `-- name: GetSecretMetadata :one
+select id, name, host, revision, updated_at, updated_by_id, updated_by_login
+from secrets where id = $1
+`
+
+type GetSecretMetadataRow struct {
+	ID             pgtype.UUID
+	Name           string
+	Host           string
+	Revision       int64
+	UpdatedAt      pgtype.Timestamptz
+	UpdatedByID    pgtype.UUID
+	UpdatedByLogin string
+}
+
+func (q *Queries) GetSecretMetadata(ctx context.Context, id pgtype.UUID) (GetSecretMetadataRow, error) {
+	row := q.db.QueryRow(ctx, getSecretMetadata, id)
+	var i GetSecretMetadataRow
+	err := row.Scan(
+		&i.ID,
+		&i.Name,
+		&i.Host,
+		&i.Revision,
+		&i.UpdatedAt,
+		&i.UpdatedByID,
+		&i.UpdatedByLogin,
+	)
+	return i, err
+}
+
+const insertSecret = `-- name: InsertSecret :one
+insert into secrets (id, name, host, value, updated_by_id, updated_by_login)
+values ($1, $2, $3, $4, $5, $6)
+on conflict (name) do nothing
+returning id, name, host, revision, updated_at, updated_by_id, updated_by_login
+`
+
+type InsertSecretParams struct {
+	ID             pgtype.UUID
+	Name           string
+	Host           string
+	Value          string
+	UpdatedByID    pgtype.UUID
+	UpdatedByLogin string
+}
+
+type InsertSecretRow struct {
+	ID             pgtype.UUID
+	Name           string
+	Host           string
+	Revision       int64
+	UpdatedAt      pgtype.Timestamptz
+	UpdatedByID    pgtype.UUID
+	UpdatedByLogin string
+}
+
+func (q *Queries) InsertSecret(ctx context.Context, arg InsertSecretParams) (InsertSecretRow, error) {
+	row := q.db.QueryRow(ctx, insertSecret,
+		arg.ID,
+		arg.Name,
+		arg.Host,
+		arg.Value,
+		arg.UpdatedByID,
+		arg.UpdatedByLogin,
+	)
+	var i InsertSecretRow
+	err := row.Scan(
+		&i.ID,
+		&i.Name,
+		&i.Host,
+		&i.Revision,
+		&i.UpdatedAt,
+		&i.UpdatedByID,
+		&i.UpdatedByLogin,
+	)
+	return i, err
+}
+
+const listSecretMetadata = `-- name: ListSecretMetadata :many
+select id, name, host, revision, updated_at, updated_by_id, updated_by_login
+from secrets
+where strpos(lower(name), lower($1::text)) > 0
+order by name
+limit $3::bigint offset $2::bigint
+`
+
+type ListSecretMetadataParams struct {
+	Q      string
+	Offset int64
+	Limit  int64
+}
+
+type ListSecretMetadataRow struct {
+	ID             pgtype.UUID
+	Name           string
+	Host           string
+	Revision       int64
+	UpdatedAt      pgtype.Timestamptz
+	UpdatedByID    pgtype.UUID
+	UpdatedByLogin string
+}
+
+func (q *Queries) ListSecretMetadata(ctx context.Context, arg ListSecretMetadataParams) ([]ListSecretMetadataRow, error) {
+	rows, err := q.db.Query(ctx, listSecretMetadata, arg.Q, arg.Offset, arg.Limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListSecretMetadataRow
+	for rows.Next() {
+		var i ListSecretMetadataRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Name,
+			&i.Host,
+			&i.Revision,
+			&i.UpdatedAt,
+			&i.UpdatedByID,
+			&i.UpdatedByLogin,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listSecretUsage = `-- name: ListSecretUsage :many
+select r.id, r.name, r.archived, source.node::json as node,
+       (source.node->'properties'->>'secret')::text as secret_name
+from reports r
+cross join lateral json_array_elements(r.dsl->'nodes') with ordinality as source(node, position)
+where source.node->>'component' = 'src.http'
+    and (source.node->'properties'->>'secret') = any($1::text[])
+order by r.name, source.position
+`
+
+type ListSecretUsageRow struct {
+	ID         pgtype.UUID
+	Name       string
+	Archived   bool
+	Node       []byte
+	SecretName string
+}
+
+func (q *Queries) ListSecretUsage(ctx context.Context, secretNames []string) ([]ListSecretUsageRow, error) {
+	rows, err := q.db.Query(ctx, listSecretUsage, secretNames)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListSecretUsageRow
+	for rows.Next() {
+		var i ListSecretUsageRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Name,
+			&i.Archived,
+			&i.Node,
+			&i.SecretName,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const listSecrets = `-- name: ListSecrets :many
@@ -77,6 +264,36 @@ func (q *Queries) LockSecretForDelete(ctx context.Context, name string) (string,
 	return name_2, err
 }
 
+const lockSecretMetadata = `-- name: LockSecretMetadata :one
+select id, name, host, revision, updated_at, updated_by_id, updated_by_login
+from secrets where id = $1 for update
+`
+
+type LockSecretMetadataRow struct {
+	ID             pgtype.UUID
+	Name           string
+	Host           string
+	Revision       int64
+	UpdatedAt      pgtype.Timestamptz
+	UpdatedByID    pgtype.UUID
+	UpdatedByLogin string
+}
+
+func (q *Queries) LockSecretMetadata(ctx context.Context, id pgtype.UUID) (LockSecretMetadataRow, error) {
+	row := q.db.QueryRow(ctx, lockSecretMetadata, id)
+	var i LockSecretMetadataRow
+	err := row.Scan(
+		&i.ID,
+		&i.Name,
+		&i.Host,
+		&i.Revision,
+		&i.UpdatedAt,
+		&i.UpdatedByID,
+		&i.UpdatedByLogin,
+	)
+	return i, err
+}
+
 const lockSecretReference = `-- name: LockSecretReference :one
 select name from secrets where name = $1 for key share
 `
@@ -86,6 +303,53 @@ func (q *Queries) LockSecretReference(ctx context.Context, name string) (string,
 	var name_2 string
 	err := row.Scan(&name_2)
 	return name_2, err
+}
+
+const replaceSecret = `-- name: ReplaceSecret :one
+update secrets
+set host = $2, value = $3, revision = revision + 1, updated_at = now(),
+    updated_by_id = $4, updated_by_login = $5
+where id = $1
+returning id, name, host, revision, updated_at, updated_by_id, updated_by_login
+`
+
+type ReplaceSecretParams struct {
+	ID             pgtype.UUID
+	Host           string
+	Value          string
+	UpdatedByID    pgtype.UUID
+	UpdatedByLogin string
+}
+
+type ReplaceSecretRow struct {
+	ID             pgtype.UUID
+	Name           string
+	Host           string
+	Revision       int64
+	UpdatedAt      pgtype.Timestamptz
+	UpdatedByID    pgtype.UUID
+	UpdatedByLogin string
+}
+
+func (q *Queries) ReplaceSecret(ctx context.Context, arg ReplaceSecretParams) (ReplaceSecretRow, error) {
+	row := q.db.QueryRow(ctx, replaceSecret,
+		arg.ID,
+		arg.Host,
+		arg.Value,
+		arg.UpdatedByID,
+		arg.UpdatedByLogin,
+	)
+	var i ReplaceSecretRow
+	err := row.Scan(
+		&i.ID,
+		&i.Name,
+		&i.Host,
+		&i.Revision,
+		&i.UpdatedAt,
+		&i.UpdatedByID,
+		&i.UpdatedByLogin,
+	)
+	return i, err
 }
 
 const reportUsesSecret = `-- name: ReportUsesSecret :one
@@ -105,18 +369,25 @@ func (q *Queries) ReportUsesSecret(ctx context.Context, secretName string) (bool
 }
 
 const upsertSecret = `-- name: UpsertSecret :exec
-insert into secrets(name, value, host) values ($1, $2, $3)
+insert into secrets(name, value, host, id) values ($1, $2, $3, $4)
 on conflict (name) do update
-set value = excluded.value, host = excluded.host, updated_at = now()
+set value = excluded.value, host = excluded.host, revision = secrets.revision + 1,
+    updated_at = now(), updated_by_id = null, updated_by_login = 'ctl'
 `
 
 type UpsertSecretParams struct {
 	Name  string
 	Value string
 	Host  string
+	ID    pgtype.UUID
 }
 
 func (q *Queries) UpsertSecret(ctx context.Context, arg UpsertSecretParams) error {
-	_, err := q.db.Exec(ctx, upsertSecret, arg.Name, arg.Value, arg.Host)
+	_, err := q.db.Exec(ctx, upsertSecret,
+		arg.Name,
+		arg.Value,
+		arg.Host,
+		arg.ID,
+	)
 	return err
 }

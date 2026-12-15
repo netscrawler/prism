@@ -1,0 +1,52 @@
+package deps
+
+import (
+	"context"
+	"encoding/json/v2"
+	"fmt"
+
+	"support_bot/internal/db/sqlcgen"
+	"support_bot/internal/dsl"
+
+	"github.com/google/uuid"
+)
+
+// SecretUsage описывает узел src.http, включая узлы архивных отчётов.
+type SecretUsage struct {
+	ReportID   uuid.UUID
+	ReportName string
+	Archived   bool
+	Node       dsl.Node
+}
+
+// SecretUsages группирует узлы по имени используемого секрета.
+func SecretUsages(
+	ctx context.Context,
+	q *sqlcgen.Queries,
+	names []string,
+) (map[string][]SecretUsage, error) {
+	rows, err := q.ListSecretUsage(ctx, names)
+	if err != nil {
+		return nil, fmt.Errorf("list secret usages: %w", err)
+	}
+
+	usages := make(map[string][]SecretUsage)
+	for _, row := range rows {
+		usage := SecretUsage{
+			ReportID:   uuid.UUID(row.ID.Bytes),
+			ReportName: row.Name,
+			Archived:   row.Archived,
+		}
+		if err := json.Unmarshal(row.Node, &usage.Node); err != nil {
+			return nil, fmt.Errorf(
+				"decode HTTP node in report %s: %w",
+				row.ID,
+				err,
+			)
+		}
+
+		usages[row.SecretName] = append(usages[row.SecretName], usage)
+	}
+
+	return usages, nil
+}

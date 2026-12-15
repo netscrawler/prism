@@ -10,7 +10,9 @@ import (
 	"support_bot/internal/models"
 	"support_bot/internal/pkg/secret"
 
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -59,7 +61,10 @@ func (s *SecretStore) Set(ctx context.Context, name, host, plain string) error {
 
 	if err := s.q.UpsertSecret(
 		ctx,
-		sqlcgen.UpsertSecretParams{Name: name, Value: enc, Host: host},
+		sqlcgen.UpsertSecretParams{
+			Name: name, Value: enc, Host: host,
+			ID: pgtype.UUID{Bytes: uuid.New(), Valid: true},
+		},
 	); err != nil {
 		return fmt.Errorf("save secret %q: %w", name, err)
 	}

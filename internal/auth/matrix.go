@@ -23,6 +23,10 @@ const (
 	PermConnectionsRead Perm = "connections.read"
 	// PermConnectionsManage разрешает изменять подключения.
 	PermConnectionsManage Perm = "connections.manage"
+	// PermSecretsRead разрешает читать метаданные секретов.
+	PermSecretsRead Perm = "secrets.read"
+	// PermSecretsManage разрешает создавать, заменять и удалять секреты.
+	PermSecretsManage Perm = "secrets.manage"
 	// PermReportsRead разрешает читать доступные отчёты.
 	PermReportsRead Perm = "reports.read"
 	// PermEditorContractsRead разрешает читать контракты редактора отчётов.
@@ -64,6 +68,8 @@ var permRoles = map[Perm][]string{ //nolint:exhaustive // полномочия �
 	PermGroupsRead:          {RoleAdmin, RoleEditor},
 	PermConnectionsRead:     {RoleAdmin, RoleEditor},
 	PermConnectionsManage:   {RoleAdmin},
+	PermSecretsRead:         {RoleAdmin, RoleEditor},
+	PermSecretsManage:       {RoleAdmin},
 	PermReportsRead:         {RoleAdmin, RoleEditor, RoleViewer},
 	PermEditorContractsRead: {RoleAdmin, RoleEditor},
 	PermSharedEntitiesRead:  {RoleAdmin, RoleEditor},

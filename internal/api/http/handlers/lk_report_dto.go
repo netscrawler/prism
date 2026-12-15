@@ -60,12 +60,12 @@ type reportFull struct {
 	Version   int             `json:"version"`
 	Revision  int64           `json:"revision"`
 	UpdatedAt time.Time       `json:"updated_at"`
-	UpdatedBy reportActor     `json:"updated_by"`
+	UpdatedBy updateActor     `json:"updated_by"`
 	Archived  bool            `json:"archived"`
 	Access    reportAccess    `json:"access"`
 }
 
-type reportActor struct {
+type updateActor struct {
 	ID    *uuid.UUID `json:"id"`
 	Login string     `json:"login"`
 }
@@ -75,19 +75,23 @@ type reportAccess struct {
 	Groups []uuid.UUID `json:"groups"`
 }
 
-func reportFullFrom(row sqlcgen.GetLKReportRow) reportFull {
-	actor := reportActor{Login: row.UpdatedByLogin}
-	if row.UpdatedByID.Valid {
-		actor.ID = new(uuid.UUID(row.UpdatedByID.Bytes))
+func updateActorFrom(id pgtype.UUID, login string) updateActor {
+	actor := updateActor{Login: login}
+	if id.Valid {
+		actor.ID = new(uuid.UUID(id.Bytes))
 	}
 
+	return actor
+}
+
+func reportFullFrom(row sqlcgen.GetLKReportRow) reportFull {
 	return reportFull{
 		ID:        uuid.UUID(row.ID.Bytes),
 		DSL:       row.Dsl,
 		Version:   1, // Хранение версий DSL вводится вместе с редактированием отчётов.
 		Revision:  row.Revision,
 		UpdatedAt: row.UpdatedAt.Time,
-		UpdatedBy: actor,
+		UpdatedBy: updateActorFrom(row.UpdatedByID, row.UpdatedByLogin),
 		Archived:  row.Archived,
 		Access: reportAccess{
 			All:    row.AllAccess,

@@ -228,10 +228,14 @@ type SchemaInfo struct {
 }
 
 type Secret struct {
-	Name      string
-	Value     string
-	Host      string
-	UpdatedAt pgtype.Timestamptz
+	Name           string
+	Value          string
+	Host           string
+	UpdatedAt      pgtype.Timestamptz
+	ID             pgtype.UUID
+	Revision       int64
+	UpdatedByID    pgtype.UUID
+	UpdatedByLogin string
 }
 
 type SentMessage struct {
