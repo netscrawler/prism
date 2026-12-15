@@ -649,6 +649,36 @@ func (q *Queries) ListLDAPTombstones(ctx context.Context, arg ListLDAPTombstones
 	return items, nil
 }
 
+const lockAccountForMutation = `-- name: LockAccountForMutation :one
+select role, source, permissions, disabled, must_change_password, ad_denied, ad_checked_at
+from accounts where id = $1 for share
+`
+
+type LockAccountForMutationRow struct {
+	Role               string
+	Source             string
+	Permissions        []string
+	Disabled           bool
+	MustChangePassword bool
+	AdDenied           bool
+	AdCheckedAt        pgtype.Timestamptz
+}
+
+func (q *Queries) LockAccountForMutation(ctx context.Context, id pgtype.UUID) (LockAccountForMutationRow, error) {
+	row := q.db.QueryRow(ctx, lockAccountForMutation, id)
+	var i LockAccountForMutationRow
+	err := row.Scan(
+		&i.Role,
+		&i.Source,
+		&i.Permissions,
+		&i.Disabled,
+		&i.MustChangePassword,
+		&i.AdDenied,
+		&i.AdCheckedAt,
+	)
+	return i, err
+}
+
 const lockEnabledLocalAdmins = `-- name: LockEnabledLocalAdmins :many
 select id from accounts where source = 'local' and role = 'admin' and not disabled order by id for update
 `

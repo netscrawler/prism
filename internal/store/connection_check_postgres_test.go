@@ -9,6 +9,7 @@ import (
 	"support_bot/internal/audit"
 	"support_bot/internal/connection"
 	"support_bot/internal/db/sqlcgen"
+	"support_bot/internal/deps"
 
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
@@ -48,7 +49,7 @@ func TestPostgresSavedCheckKeepsConnectionRevision(t *testing.T) {
 	before, err := q.GetConnectionByID(ctx, id)
 	require.NoError(t, err)
 
-	result, err := connection.NewService(source, pool, NewConnectionUsageFinder).
+	result, err := connection.NewService(source, pool, deps.NewConnectionUsageFinder).
 		TestSaved(ctx, uuid.UUID(id.Bytes))
 	require.NoError(t, err)
 	require.Empty(t, result.Code)

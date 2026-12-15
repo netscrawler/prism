@@ -24,7 +24,7 @@ func (q *Queries) CountReportsForLK(ctx context.Context, includeHidden bool) (in
 }
 
 const createCron = `-- name: CreateCron :one
-insert into crons(cron, name, description, is_active, event_type) values ($1, $2, $3, $4, $5) returning id
+insert into crons(cron, name, description, is_active, event_type, public_id) values ($1, $2, $3, $4, $5, $6) returning id
 `
 
 type CreateCronParams struct {
@@ -33,6 +33,7 @@ type CreateCronParams struct {
 	Description *string
 	IsActive    bool
 	EventType   int32
+	PublicID    pgtype.UUID
 }
 
 func (q *Queries) CreateCron(ctx context.Context, arg CreateCronParams) (int32, error) {
@@ -42,6 +43,7 @@ func (q *Queries) CreateCron(ctx context.Context, arg CreateCronParams) (int32, 
 		arg.Description,
 		arg.IsActive,
 		arg.EventType,
+		arg.PublicID,
 	)
 	var id int32
 	err := row.Scan(&id)
@@ -89,8 +91,8 @@ func (q *Queries) CreatePublicLink(ctx context.Context, arg CreatePublicLinkPara
 }
 
 const createRecipient = `-- name: CreateRecipient :one
-insert into recipients(name, config, remote_path, chat_id, thread_id, email_id, type, need_delete_after_end_of_day)
-values ($1, coalesce($2::jsonb, '{}'::jsonb), $3, $4, $5, $6, $7, $8)
+insert into recipients(name, config, remote_path, chat_id, thread_id, email_id, type, need_delete_after_end_of_day, public_id)
+values ($1, coalesce($2::jsonb, '{}'::jsonb), $3, $4, $5, $6, $7, $8, $9)
 returning id
 `
 
@@ -103,6 +105,7 @@ type CreateRecipientParams struct {
 	EmailID                 *int32
 	Type                    *string
 	NeedDeleteAfterEndOfDay *bool
+	PublicID                pgtype.UUID
 }
 
 func (q *Queries) CreateRecipient(ctx context.Context, arg CreateRecipientParams) (int32, error) {
@@ -115,6 +118,7 @@ func (q *Queries) CreateRecipient(ctx context.Context, arg CreateRecipientParams
 		arg.EmailID,
 		arg.Type,
 		arg.NeedDeleteAfterEndOfDay,
+		arg.PublicID,
 	)
 	var id int32
 	err := row.Scan(&id)

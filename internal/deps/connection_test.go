@@ -1,4 +1,4 @@
-package store
+package deps
 
 import (
 	"log/slog"
@@ -6,7 +6,6 @@ import (
 
 	"support_bot/internal/connection"
 	"support_bot/internal/db/sqlcgen"
-	"support_bot/internal/dsl"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgtype"
@@ -142,8 +141,5 @@ func TestConnectionUsageFinderUsesActiveConfig(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, usages, 1)
 	require.Equal(t, []string{"metrics"}, usages[0].NodeIDs)
-	require.ErrorIs(t, checkNodeConnection(t.Context(), dsl.Node{
-		ID: "metrics", Component: "src.prometheus", Connection: "dash",
-	}, source), connection.ErrKindMismatch)
 	require.NoError(t, pool.ExpectationsWereMet())
 }

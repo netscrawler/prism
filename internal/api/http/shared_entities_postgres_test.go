@@ -1,0 +1,395 @@
+package http
+
+import (
+	"encoding/json"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+
+	"support_bot/internal/api/http/authmw"
+	"support_bot/internal/api/http/handlers"
+	"support_bot/internal/audit"
+	"support_bot/internal/auth"
+	"support_bot/internal/pkg/httplib"
+	"support_bot/internal/shareddelivery"
+	"support_bot/internal/testpostgres"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/stretchr/testify/require"
+)
+
+type sharedEntityFixture struct {
+	pool  *pgxpool.Pool
+	mux   *http.ServeMux
+	actor auth.Principal
+}
+
+func newSharedEntityFixture(t *testing.T) sharedEntityFixture {
+	t.Helper()
+
+	pool := testpostgres.NewPool(t, "../../../migrations/init.sql")
+	id := uuid.New()
+	_, err := pool.Exec(t.Context(), `
+		insert into accounts (id, login, display_name, source, role, permissions, password_hash)
+		values ($1, 'editor', 'Editor', 'local', 'editor', array['manage_delivery'], 'unused')
+	`, id)
+	require.NoError(t, err)
+
+	mux := httplib.NewRouter()
+	registerSharedEntityRoutes(
+		authmw.NewPermRouter(mux),
+		handlers.NewSharedEntitiesHandler(
+			shareddelivery.NewStore(pool), 4096, slog.New(slog.DiscardHandler),
+		),
+	)
+
+	return sharedEntityFixture{
+		pool,
+		mux.Mux(),
+		auth.Principal{
+			AccountID: id,
+			Login:     "editor",
+			Role:      auth.RoleEditor,
+			Method:    audit.MethodToken,
+			Permissions: auth.EffectivePermissions(
+				auth.RoleEditor,
+				[]string{string(auth.PermManageDelivery)},
+			),
+		},
+	}
+}
+
+func (f sharedEntityFixture) call(
+	t *testing.T,
+	method, path, body, etag string,
+	status int,
+) *httptest.ResponseRecorder {
+	t.Helper()
+
+	ctx := auth.WithPrincipal(t.Context(), f.actor)
+
+	ctx = audit.WithActor(
+		ctx,
+		audit.Actor{
+			ID:     f.actor.AccountID,
+			Login:  f.actor.Login,
+			Method: f.actor.Method,
+		},
+	)
+
+	req := httptest.NewRequestWithContext(
+		ctx,
+		method,
+		path,
+		strings.NewReader(body),
+	)
+	req.Header.Set("Content-Type", "application/json")
+
+	if etag != "" {
+		req.Header.Set("If-Match", etag)
+	}
+
+	rec := httptest.NewRecorder()
+	f.mux.ServeHTTP(rec, req)
+	require.Equal(
+		t,
+		status,
+		rec.Code,
+		"%s %s: %s",
+		method,
+		path,
+		rec.Body.String(),
+	)
+
+	return rec
+}
+
+func TestPostgresSharedEntitiesProtectChatsAndArchivedReports(t *testing.T) {
+	t.Parallel()
+
+	const (
+		chatTG  = `{"chat_id":"100","channel":"tg","type":"group","active":true}`
+		chatMax = `{"chat_id":"100","channel":"max","type":"group","active":true}`
+	)
+
+	f := newSharedEntityFixture(t)
+	invalid := f.call(
+		t,
+		http.MethodPost,
+		"/chats",
+		`{"chat_id":"100","channel":"tg","type":"a\u0000b","active":true}`,
+		"",
+		http.StatusUnprocessableEntity,
+	)
+	require.Contains(t, invalid.Body.String(), `"path":"/type"`)
+
+	tg := f.call(t, http.MethodPost, "/chats", chatTG, "", http.StatusCreated)
+	maxChat := f.call(
+		t,
+		http.MethodPost,
+		"/chats",
+		chatMax,
+		"",
+		http.StatusCreated,
+	)
+	f.call(t, http.MethodPost, "/chats", chatTG, "", http.StatusConflict)
+
+	chatPath := tg.Header().Get("Location")
+	require.NotEqual(t, maxChat.Header().Get("Location"), chatPath)
+
+	chatPublicID := strings.TrimPrefix(chatPath, "/chats/")
+	etag := tg.Header().Get("ETag")
+
+	// Multiple recipients link directly to the chat and share one archived report.
+	archived := uuid.New()
+	_, err := f.pool.Exec(t.Context(), `
+		insert into reports (id, name, dsl, archived) values ($1, 'archived', '{}', true)
+	`, archived)
+	require.NoError(t, err)
+
+	for _, name := range []string{"first", "second"} {
+		body := `{"name":"` + name + `","type":"tg","chat_id":"` + chatPublicID +
+			`","thread_id":8,"need_delete_after_end_of_day":false}`
+		recipient := f.call(
+			t,
+			http.MethodPost,
+			"/recipients",
+			body,
+			"",
+			http.StatusCreated,
+		)
+		recipientID := strings.TrimPrefix(
+			recipient.Header().Get("Location"),
+			"/recipients/",
+		)
+
+		_, err := f.pool.Exec(t.Context(), `
+			insert into report_recipients (report_id, recipient_id)
+			select $1, id from recipients where public_id = $2
+		`, archived, recipientID)
+		require.NoError(t, err)
+
+		f.call(
+			t,
+			http.MethodDelete,
+			"/recipients/"+recipientID,
+			"",
+			recipient.Header().Get("ETag"),
+			http.StatusConflict,
+		)
+	}
+
+	read := f.call(t, http.MethodGet, chatPath, "", "", http.StatusOK)
+
+	var detail struct {
+		Usage shareddelivery.Usage `json:"usages"`
+	}
+
+	require.NoError(t, json.Unmarshal(read.Body.Bytes(), &detail))
+	require.Equal(
+		t,
+		[]shareddelivery.Report{
+			{ID: archived, Name: "archived", Archived: true},
+		},
+		detail.Usage.Reports,
+	)
+	require.Len(t, *detail.Usage.Recipients, 2)
+
+	badUpdate := f.call(
+		t,
+		http.MethodPut,
+		chatPath,
+		chatMax,
+		etag,
+		http.StatusUnprocessableEntity,
+	)
+	require.Contains(t, badUpdate.Body.String(), `"path":"/channel"`)
+
+	blocked := f.call(
+		t,
+		http.MethodDelete,
+		chatPath,
+		"",
+		etag,
+		http.StatusConflict,
+	)
+	require.Contains(t, blocked.Body.String(), `"error":"resource_in_use"`)
+	require.Contains(t, blocked.Body.String(), archived.String())
+
+	read = f.call(t, http.MethodGet, chatPath, "", "", http.StatusOK)
+	require.JSONEq(t, tg.Body.String(), removeUsage(t, read))
+	require.Equal(t, etag, read.Header().Get("ETag"))
+
+	f.call(
+		t,
+		http.MethodDelete,
+		maxChat.Header().Get("Location"),
+		"",
+		maxChat.Header().Get("ETag"),
+		http.StatusNoContent,
+	)
+}
+
+func removeUsage(t *testing.T, rec *httptest.ResponseRecorder) string {
+	t.Helper()
+
+	var body map[string]json.RawMessage
+
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &body))
+	delete(body, "usages")
+
+	data, err := json.Marshal(body)
+	require.NoError(t, err)
+
+	return string(data)
+}
+
+func TestPostgresSharedEntitiesValidateTemplatesAndStoreKnownFields(
+	t *testing.T,
+) {
+	t.Parallel()
+
+	f := newSharedEntityFixture(t)
+	for _, tc := range []struct{ subject, body, path string }{
+		{"{{ unrecognized }}", "body", "/email/subject"},
+		{"Subject", "{{", "/email/body"},
+		{"{{ env \\\"PATH\\\" }}", "body", "/email/subject"},
+	} {
+		raw := `{"name":"mail","type":"email","email":{"dest":["ops@example.test"],"subject":"` +
+			tc.subject + `","body":"` + tc.body + `"}}`
+		response := f.call(
+			t,
+			http.MethodPost,
+			"/recipients",
+			raw,
+			"",
+			http.StatusUnprocessableEntity,
+		)
+		require.Contains(t, response.Body.String(), tc.path)
+	}
+
+	// Fail deliberately if evaluated by the writer; compilation accepts the template.
+	const valid = `{"name":"mail","type":"email","email":{"dest":["ops@example.test"],"subject":"{{ .MissingField }}","body":"body"}}`
+
+	created := f.call(
+		t,
+		http.MethodPost,
+		"/recipients",
+		valid,
+		"",
+		http.StatusCreated,
+	)
+	id := created.Header().Get("Location")
+
+	_, err := f.pool.Exec(
+		t.Context(),
+		`update recipients set config = '{"legacy":"private"}' where name = 'mail'`,
+	)
+	require.NoError(t, err)
+
+	read := f.call(t, http.MethodGet, id, "", "", http.StatusOK)
+	require.NotContains(t, read.Body.String(), "legacy")
+
+	updated := f.call(
+		t,
+		http.MethodPut,
+		id,
+		valid,
+		read.Header().Get("ETag"),
+		http.StatusOK,
+	)
+
+	var n int
+
+	require.NoError(
+		t,
+		f.pool.QueryRow(t.Context(), "select count(*) from email_templates").
+			Scan(&n),
+	)
+	require.Equal(t, 1, n)
+
+	f.call(
+		t,
+		http.MethodDelete,
+		id,
+		"",
+		updated.Header().Get("ETag"),
+		http.StatusNoContent,
+	)
+	require.NoError(
+		t,
+		f.pool.QueryRow(t.Context(), "select count(*) from email_templates").
+			Scan(&n),
+	)
+	require.Zero(t, n)
+}
+
+func TestPostgresSharedEntitiesCronRevisionAuditAndPermissions(t *testing.T) {
+	t.Parallel()
+
+	const (
+		before = `{"name":"daily","cron":"0 9 * * *","enabled":false,"event_type":0}`
+		after  = `{"name":"daily","cron":"0 10 * * *","enabled":true,"event_type":1}`
+	)
+
+	f := newSharedEntityFixture(t)
+	created := f.call(
+		t,
+		http.MethodPost,
+		"/crons",
+		before,
+		"",
+		http.StatusCreated,
+	)
+	path := created.Header().Get("Location")
+	etag := created.Header().Get("ETag")
+
+	archived := uuid.New()
+	_, err := f.pool.Exec(t.Context(), `
+		insert into reports (id, name, dsl, archived) values ($1, 'archived', '{}', true)
+	`, archived)
+	require.NoError(t, err)
+
+	_, err = f.pool.Exec(t.Context(), `
+		insert into report_crons (report_id, cron_id)
+		select $1, id from crons where public_id = $2
+	`, archived, strings.TrimPrefix(path, "/crons/"))
+	require.NoError(t, err)
+
+	f.call(t, http.MethodPut, path, after, "", http.StatusPreconditionRequired)
+
+	updated := f.call(t, http.MethodPut, path, after, etag, http.StatusOK)
+	require.Contains(t, updated.Body.String(), archived.String())
+	f.call(t, http.MethodPut, path, before, etag, http.StatusConflict)
+
+	var oldCron, newCron, affected string
+
+	require.NoError(t, f.pool.QueryRow(t.Context(), `
+		select details->'before'->>'cron', details->'after'->>'cron', details->'affected_reports'->0->>'id'
+		from audit_events where action = 'cron.update'
+	`).Scan(&oldCron, &newCron, &affected))
+	require.Equal(t, "0 9 * * *", oldCron)
+	require.Equal(t, "0 10 * * *", newCron)
+	require.Equal(t, archived.String(), affected)
+
+	page := f.call(
+		t,
+		http.MethodGet,
+		"/crons?q=DAILY&offset=1&limit=1",
+		"",
+		"",
+		http.StatusOK,
+	)
+	require.JSONEq(t, `{"items":[],"total":1}`, page.Body.String())
+
+	// The outer middleware still sees the grant from authentication.
+	_, err = f.pool.Exec(
+		t.Context(),
+		"update accounts set permissions = '{}' where login = 'editor'",
+	)
+	require.NoError(t, err)
+	f.call(t, http.MethodPut, path, before, etag, http.StatusForbidden)
+}

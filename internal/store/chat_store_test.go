@@ -33,7 +33,7 @@ func TestChatStore_GetByID_ReturnsPopulatedChat(t *testing.T) {
 	title := "Test Chat"
 	description := "some description"
 
-	pool.ExpectQuery("select id, chat_id, title, type, description, is_active, ch_type").
+	pool.ExpectQuery("from chats where id = \\$1 and ch_type = 'tg'").
 		WithArgs(int32(1)).
 		WillReturnRows(pgxmock.NewRows(
 			[]string{
@@ -84,7 +84,7 @@ func TestChatStore_Exists_ReturnsTrueForKnownChatID(t *testing.T) {
 	}
 	defer pool.Close()
 
-	pool.ExpectQuery("select id from chats where chat_id = \\$1").
+	pool.ExpectQuery("select id from chats where chat_id = \\$1 and ch_type = 'tg'").
 		WithArgs(int64(555)).
 		WillReturnRows(pgxmock.NewRows([]string{"id"}).AddRow(int32(1)))
 
@@ -114,7 +114,7 @@ func TestChatStore_Exists_NoRowsIsFalse(t *testing.T) {
 	}
 	defer pool.Close()
 
-	pool.ExpectQuery("select id from chats where chat_id = \\$1").
+	pool.ExpectQuery("select id from chats where chat_id = \\$1 and ch_type = 'tg'").
 		WithArgs(int64(999)).
 		WillReturnError(pgx.ErrNoRows)
 
@@ -146,7 +146,7 @@ func TestChatStore_Exists_PropagatesQueryError(t *testing.T) {
 
 	dbErr := errors.New("connection reset")
 
-	pool.ExpectQuery("select id from chats where chat_id = \\$1").
+	pool.ExpectQuery("select id from chats where chat_id = \\$1 and ch_type = 'tg'").
 		WithArgs(int64(100)).
 		WillReturnError(dbErr)
 
@@ -177,7 +177,7 @@ func TestChatStore_GetAll_FiltersInactiveChats(t *testing.T) {
 
 	title := "Inactive Chat"
 
-	pool.ExpectQuery("select id, chat_id, title, type, description, is_active, ch_type\nfrom chats\nwhere is_active = false").
+	pool.ExpectQuery("from chats where is_active = false and ch_type = 'tg'").
 		WillReturnRows(pgxmock.NewRows(
 			[]string{
 				"id",
@@ -218,7 +218,7 @@ func TestChatStoreDeleteUsesRecordID(t *testing.T) {
 
 	const (
 		id    int32 = 19
-		query       = "delete from chats where id = \\$1"
+		query       = "delete from chats where id = \\$1 and ch_type = 'tg'"
 	)
 
 	pool.ExpectExec(query).

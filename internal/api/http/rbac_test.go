@@ -89,6 +89,39 @@ var routeRoles = map[string]map[string]bool{
 	"POST /api/v1/lk/connections/{connection_id}/test": {auth.RoleAdmin: true},
 	"PUT /api/v1/lk/connections/{connection_id}":       {auth.RoleAdmin: true},
 	"DELETE /api/v1/lk/connections/{connection_id}":    {auth.RoleAdmin: true},
+	"GET /api/v1/lk/recipients": {
+		auth.RoleAdmin:  true,
+		auth.RoleEditor: true,
+	},
+	"GET /api/v1/lk/recipients/{id}": {
+		auth.RoleAdmin:  true,
+		auth.RoleEditor: true,
+	},
+	"POST /api/v1/lk/recipients":        {auth.RoleAdmin: true},
+	"PUT /api/v1/lk/recipients/{id}":    {auth.RoleAdmin: true},
+	"DELETE /api/v1/lk/recipients/{id}": {auth.RoleAdmin: true},
+	"GET /api/v1/lk/chats": {
+		auth.RoleAdmin:  true,
+		auth.RoleEditor: true,
+	},
+	"GET /api/v1/lk/chats/{id}": {
+		auth.RoleAdmin:  true,
+		auth.RoleEditor: true,
+	},
+	"POST /api/v1/lk/chats":        {auth.RoleAdmin: true},
+	"PUT /api/v1/lk/chats/{id}":    {auth.RoleAdmin: true},
+	"DELETE /api/v1/lk/chats/{id}": {auth.RoleAdmin: true},
+	"GET /api/v1/lk/crons": {
+		auth.RoleAdmin:  true,
+		auth.RoleEditor: true,
+	},
+	"GET /api/v1/lk/crons/{id}": {
+		auth.RoleAdmin:  true,
+		auth.RoleEditor: true,
+	},
+	"POST /api/v1/lk/crons":        {auth.RoleAdmin: true},
+	"PUT /api/v1/lk/crons/{id}":    {auth.RoleAdmin: true},
+	"DELETE /api/v1/lk/crons/{id}": {auth.RoleAdmin: true},
 	"GET /api/v1/lk/users": {
 		auth.RoleAdmin: true,
 	},
@@ -229,9 +262,20 @@ func TestRoutes_RoleMatrix(t *testing.T) {
 // roleStub кладёт в контекст Principal с ролью из заголовка X-Test-Role.
 func roleStub(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		role := r.Header.Get("X-Test-Role")
+
+		var grants []string
+
+		if r.Header.Get("X-Test-Manage-Delivery") == "true" {
+			grants = []string{string(auth.PermManageDelivery)}
+		}
+
 		r = r.WithContext(auth.WithPrincipal(
 			r.Context(),
-			auth.Principal{Role: r.Header.Get("X-Test-Role")},
+			auth.Principal{
+				Role:        role,
+				Permissions: auth.EffectivePermissions(role, grants),
+			},
 		))
 		next.ServeHTTP(w, r)
 	})
@@ -249,4 +293,47 @@ func deniedWithPermission(rec *httptest.ResponseRecorder) bool {
 	}
 
 	return rec.Code == http.StatusForbidden && body.Error == "permission_denied"
+}
+
+func TestSharedEntityCreateRequiresManageDelivery(t *testing.T) {
+	t.Parallel()
+
+	mux := httplib.NewRouter()
+	registerSharedEntityRoutes(
+		authmw.NewPermRouter(mux),
+		handlers.NewSharedEntitiesHandler(
+			nil, 1024, slog.New(slog.DiscardHandler),
+		),
+	)
+
+	for _, tc := range []struct {
+		granted bool
+		want    int
+	}{
+		{false, http.StatusForbidden},
+		{true, http.StatusBadRequest},
+	} {
+		req := httptest.NewRequest(http.MethodPost, "/recipients", http.NoBody)
+		req.Header.Set("X-Test-Role", auth.RoleEditor)
+
+		if tc.granted {
+			req.Header.Set("X-Test-Manage-Delivery", "true")
+		}
+
+		rec := httptest.NewRecorder()
+		roleStub(mux.Mux()).ServeHTTP(rec, req)
+
+		if rec.Code != tc.want {
+			t.Fatalf(
+				"editor with manage_delivery=%t: got %d, want %d",
+				tc.granted,
+				rec.Code,
+				tc.want,
+			)
+		}
+
+		if !tc.granted && !deniedWithPermission(rec) {
+			t.Fatalf("editor without permission: %s", rec.Body.String())
+		}
+	}
 }

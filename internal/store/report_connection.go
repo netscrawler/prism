@@ -9,23 +9,18 @@ import (
 	"support_bot/internal/component"
 	"support_bot/internal/connection"
 	"support_bot/internal/db/sqlcgen"
+	"support_bot/internal/deps"
 	"support_bot/internal/dsl"
 
 	"github.com/jackc/pgx/v5"
 )
-
-func nodeConnection(node dsl.Node) (component.ConnectionRule, string) {
-	def, _ := component.Lookup(node.Component)
-
-	return def.Connection, def.Connection.Resolve(node.Connection)
-}
 
 func checkNodeConnection(
 	ctx context.Context,
 	node dsl.Node,
 	provider connection.Provider,
 ) error {
-	rule, name := nodeConnection(node)
+	rule, name := deps.NodeConnection(node)
 	if name == "" {
 		return nil
 	}
@@ -93,7 +88,7 @@ func lockNodeConnection(
 	q *sqlcgen.Queries,
 	node dsl.Node,
 ) error {
-	rule, name := nodeConnection(node)
+	rule, name := deps.NodeConnection(node)
 	if name == "" {
 		return nil
 	}

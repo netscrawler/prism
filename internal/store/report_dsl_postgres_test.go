@@ -5,8 +5,6 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"log/slog"
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -14,11 +12,12 @@ import (
 	"support_bot/internal/audit"
 	"support_bot/internal/connection"
 	"support_bot/internal/db/sqlcgen"
+	"support_bot/internal/deps"
 	"support_bot/internal/dsl"
 	"support_bot/internal/pkg/secret"
+	"support_bot/internal/testpostgres"
 
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/stretchr/testify/require"
@@ -27,52 +26,7 @@ import (
 func postgresReportPool(t *testing.T) *pgxpool.Pool {
 	t.Helper()
 
-	dsn := os.Getenv("SBOT_TEST_DATABASE_URL")
-	if dsn == "" {
-		t.Skip("set SBOT_TEST_DATABASE_URL to test against PostgreSQL")
-	}
-
-	admin, err := pgxpool.New(t.Context(), dsn)
-	require.NoError(t, err)
-	t.Cleanup(admin.Close)
-
-	schema := "report_dsl_test_" + strings.ReplaceAll(uuid.NewString(), "-", "")
-	identifier := pgx.Identifier{schema}.Sanitize()
-
-	_, err = admin.Exec(t.Context(), "create schema "+identifier)
-	require.NoError(t, err)
-	t.Cleanup(func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		defer cancel()
-
-		_, dropErr := admin.Exec(ctx, "drop schema "+identifier+" cascade")
-		require.NoError(t, dropErr)
-	})
-
-	config, err := pgxpool.ParseConfig(dsn)
-	require.NoError(t, err)
-
-	config.ConnConfig.RuntimeParams["search_path"] = schema
-	config.ConnConfig.RuntimeParams["application_name"] = schema
-	config.MaxConns = 4
-
-	pool, err := pgxpool.NewWithConfig(t.Context(), config)
-	require.NoError(t, err)
-	t.Cleanup(pool.Close)
-
-	files, err := filepath.Glob("../../migrations/init.sql/*.sql")
-	require.NoError(t, err)
-	require.NotEmpty(t, files)
-
-	for _, file := range files {
-		raw, err := os.ReadFile(file)
-		require.NoError(t, err)
-
-		_, err = pool.Exec(t.Context(), string(raw))
-		require.NoError(t, err, file)
-	}
-
-	return pool
+	return testpostgres.NewPool(t, "../../migrations/init.sql")
 }
 
 func TestPostgresReportDSLSeparatesNodesAndPreservesJSON(t *testing.T) {
@@ -252,7 +206,7 @@ func TestPostgresReportLocksConnectionDependenciesWithOnePoolConnection(
 	reports := NewReportStore(pool, slog.New(slog.DiscardHandler))
 	require.NoError(t, reports.CreateDSL(ctx, []byte(raw), nil, nil, source))
 
-	finder := NewConnectionUsageFinder(q, source)
+	finder := deps.NewConnectionUsageFinder(q, source)
 	usages, err := finder.Find(ctx, connection.Grafana, "dash")
 	require.NoError(t, err)
 	require.Len(t, usages, 1)
@@ -325,7 +279,11 @@ func TestPostgresConnectionDeleteWaitsForArchivedReference(t *testing.T) {
 	)
 	require.NoError(t, err)
 
-	service := connection.NewService(source, pool, NewConnectionUsageFinder)
+	service := connection.NewService(
+		source,
+		pool,
+		deps.NewConnectionUsageFinder,
+	)
 	done := make(chan error, 1)
 
 	go func() { done <- service.Delete(ctx, uuid.UUID(id.Bytes), 1) }()
@@ -382,7 +340,11 @@ func TestPostgresConnectionCRUDPreservesSecretAndRecordsAudit(
 	source, err := connection.NewProvider(ctx, nil, q, cipher, log)
 	require.NoError(t, err)
 
-	service := connection.NewService(source, pool, NewConnectionUsageFinder)
+	service := connection.NewService(
+		source,
+		pool,
+		deps.NewConnectionUsageFinder,
+	)
 	created, err := service.Create(ctx, connection.WriteInput{
 		Name: "orders",
 		Kind: connection.Postgres,

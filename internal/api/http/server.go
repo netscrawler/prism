@@ -14,6 +14,7 @@ import (
 	"support_bot/internal/auth"
 	"support_bot/internal/lk"
 	"support_bot/internal/pkg/httplib"
+	"support_bot/internal/shareddelivery"
 )
 
 // Server объединяет HTTP-сервер, маршруты и конфигурацию.
@@ -41,6 +42,8 @@ type LKDeps struct {
 	Groups *handlers.GroupsHandler
 	// Connections обслуживает подключения источников.
 	Connections *handlers.ConnectionsHandler
+	// SharedEntities обслуживает справочники доставки и расписания.
+	SharedEntities *handlers.SharedEntitiesHandler
 	// Reports обслуживает чтение отчётов в личном кабинете.
 	Reports *handlers.ReportsHandler
 	// EditorContracts обслуживает контракты редактора отчётов.
@@ -253,6 +256,7 @@ func New(
 				lkDeps.Groups.Delete,
 			)
 			registerConnectionRoutes(r, lkDeps.Connections)
+			registerSharedEntityRoutes(r, lkDeps.SharedEntities)
 			r.Get("/reports", auth.PermReportsRead, lkDeps.Reports.List)
 			r.Get("/reports/{id}", auth.PermReportsRead, lkDeps.Reports.Get)
 			r.Get(
@@ -317,6 +321,27 @@ func registerConnectionRoutes(
 	r.Post(detail+"/test", auth.PermConnectionsManage, h.TestSaved)
 	r.Put(detail, auth.PermConnectionsManage, h.Update)
 	r.Delete(detail, auth.PermConnectionsManage, h.Delete)
+}
+
+func registerSharedEntityRoutes(
+	r *authmw.PermRouter,
+	h *handlers.SharedEntitiesHandler,
+) {
+	for _, resource := range []struct {
+		path string
+		kind shareddelivery.Kind
+	}{
+		{"/recipients", shareddelivery.Recipient},
+		{"/chats", shareddelivery.Chat},
+		{"/crons", shareddelivery.Cron},
+	} {
+		detail := resource.path + "/{id}"
+		r.Get(resource.path, auth.PermSharedEntitiesRead, h.List(resource.kind))
+		r.Get(detail, auth.PermSharedEntitiesRead, h.Get(resource.kind))
+		r.Post(resource.path, auth.PermManageDelivery, h.Create(resource.kind))
+		r.Put(detail, auth.PermManageDelivery, h.Update(resource.kind))
+		r.Delete(detail, auth.PermManageDelivery, h.Delete(resource.kind))
+	}
 }
 
 // Addr возвращает адрес прослушивания HTTP-сервера.

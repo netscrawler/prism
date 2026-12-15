@@ -9,7 +9,9 @@ import (
 	"support_bot/internal/db/sqlcgen"
 	"support_bot/internal/models"
 
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -32,6 +34,7 @@ func NewChatStore(pool *pgxpool.Pool, log *slog.Logger) *ChatStore {
 // Create сохраняет Telegram-чат и его статус активности.
 func (s *ChatStore) Create(ctx context.Context, chat *models.TgChatDTO) error {
 	_, err := s.q.CreateChat(ctx, sqlcgen.CreateChatParams{
+		PublicID:    pgtype.UUID{Bytes: uuid.New(), Valid: true},
 		ChatID:      chat.ChatID,
 		Title:       &chat.Title,
 		Type:        chat.Type,

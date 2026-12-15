@@ -1,0 +1,328 @@
+package handlers
+
+import (
+	"errors"
+	"log/slog"
+	"net/http"
+	"strings"
+
+	httperrors "support_bot/internal/api/http/errors"
+	"support_bot/internal/pkg/httplib"
+	"support_bot/internal/shareddelivery"
+
+	"github.com/google/uuid"
+)
+
+// SharedEntitiesHandler обслуживает справочники доставки и расписания ЛК.
+type SharedEntitiesHandler struct {
+	store   *shareddelivery.Store
+	maxBody int64
+	log     *slog.Logger
+}
+
+func NewSharedEntitiesHandler(
+	store *shareddelivery.Store,
+	maxBody int64,
+	log *slog.Logger,
+) *SharedEntitiesHandler {
+	return &SharedEntitiesHandler{store: store, maxBody: maxBody, log: log}
+}
+
+func (h *SharedEntitiesHandler) List(
+	kind shareddelivery.Kind,
+) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		page, herr := httplib.ParsePage(r)
+		if herr != nil {
+			herr.WriteCtx(w, r)
+
+			return
+		}
+
+		if strings.ContainsRune(page.Q, 0) {
+			httplib.NewHTTPError(http.StatusBadRequest, "invalid_query", "q must not contain NUL").
+				WriteCtx(w, r)
+
+			return
+		}
+
+		items, total, err := h.store.List(
+			r.Context(),
+			kind,
+			page.Q,
+			int64(page.Limit),
+			int64(page.Offset),
+		)
+		if err != nil {
+			h.writeError(w, r, kind, uuid.Nil, err)
+
+			return
+		}
+
+		respondJSON(
+			w,
+			r,
+			h.log,
+			http.StatusOK,
+			httplib.NewList(items, int(total)),
+			"write shared entity list",
+		)
+	}
+}
+
+func (h *SharedEntitiesHandler) Get(kind shareddelivery.Kind) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		id, ok := pathUUID(w, r, "id")
+		if !ok {
+			return
+		}
+
+		entity, usage, err := h.store.Get(r.Context(), kind, id)
+		if err != nil {
+			h.writeError(w, r, kind, id, err)
+
+			return
+		}
+
+		setSharedETag(w, kind, entity)
+		respondJSON(w, r, h.log, http.StatusOK, struct {
+			shareddelivery.Entity
+
+			Usage shareddelivery.Usage `json:"usages"`
+		}{entity, usage}, "write shared entity detail")
+	}
+}
+
+func (h *SharedEntitiesHandler) Create(
+	kind shareddelivery.Kind,
+) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		input, herr := h.decode(r, kind)
+		if herr != nil {
+			herr.WriteCtx(w, r)
+
+			return
+		}
+
+		entity, err := h.store.Create(r.Context(), kind, input)
+		if err != nil {
+			h.writeError(w, r, kind, uuid.Nil, err)
+
+			return
+		}
+
+		w.Header().Set("Location", r.URL.Path+"/"+entity.ID.String())
+		setSharedETag(w, kind, entity)
+		respondJSON(
+			w,
+			r,
+			h.log,
+			http.StatusCreated,
+			entity,
+			"write created shared entity",
+		)
+	}
+}
+
+func (h *SharedEntitiesHandler) Update(
+	kind shareddelivery.Kind,
+) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		id, revision, ok := sharedMutationTarget(w, r, kind)
+		if !ok {
+			return
+		}
+
+		input, herr := h.decode(r, kind)
+		if herr != nil {
+			herr.WriteCtx(w, r)
+
+			return
+		}
+
+		entity, reports, err := h.store.Update(
+			r.Context(),
+			kind,
+			id,
+			revision,
+			input,
+		)
+		if err != nil {
+			h.writeError(w, r, kind, id, err)
+
+			return
+		}
+
+		setSharedETag(w, kind, entity)
+		respondJSON(w, r, h.log, http.StatusOK, struct {
+			shareddelivery.Entity
+
+			Reports []shareddelivery.Report `json:"affected_reports"`
+		}{entity, reports}, "write updated shared entity")
+	}
+}
+
+func (h *SharedEntitiesHandler) Delete(
+	kind shareddelivery.Kind,
+) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		id, revision, ok := sharedMutationTarget(w, r, kind)
+		if !ok {
+			return
+		}
+
+		if err := h.store.Delete(r.Context(), kind, id, revision); err != nil {
+			h.writeError(w, r, kind, id, err)
+
+			return
+		}
+
+		w.WriteHeader(http.StatusNoContent)
+	}
+}
+
+func (h *SharedEntitiesHandler) decode(
+	r *http.Request,
+	kind shareddelivery.Kind,
+) (shareddelivery.WriteInput, *httplib.HTTPError) {
+	var (
+		in  shareddelivery.WriteInput
+		err *httplib.HTTPError
+	)
+
+	switch kind {
+	case shareddelivery.Recipient:
+		in.Recipient, err = httplib.Decode[shareddelivery.RecipientInput](
+			r,
+			h.maxBody,
+		)
+
+	case shareddelivery.Chat:
+		in.Chat, err = httplib.Decode[shareddelivery.ChatInput](r, h.maxBody)
+	case shareddelivery.Cron:
+		in.Cron, err = httplib.Decode[shareddelivery.CronInput](r, h.maxBody)
+	default:
+		return in, httplib.ErrInternal
+	}
+
+	if err != nil && err.Code == http.StatusBadRequest {
+		err = httplib.NewHTTPError(
+			err.Code,
+			err.Kind,
+			"Invalid shared entity request body",
+		)
+	}
+
+	return in, err
+}
+
+func sharedMutationTarget(
+	w http.ResponseWriter,
+	r *http.Request,
+	kind shareddelivery.Kind,
+) (uuid.UUID, int64, bool) {
+	id, ok := pathUUID(w, r, "id")
+	if !ok {
+		return uuid.Nil, 0, false
+	}
+
+	revision, herr := httplib.ParseIfMatch(r, string(kind), id.String())
+	if herr != nil {
+		herr.WriteCtx(w, r)
+
+		return uuid.Nil, 0, false
+	}
+
+	return id, revision, true
+}
+
+func setSharedETag(
+	w http.ResponseWriter,
+	kind shareddelivery.Kind,
+	entity shareddelivery.Entity,
+) {
+	w.Header().
+		Set("ETag", httplib.ETag(string(kind), entity.ID.String(), entity.Revision))
+}
+
+func (h *SharedEntitiesHandler) writeError(
+	w http.ResponseWriter,
+	r *http.Request,
+	kind shareddelivery.Kind,
+	id uuid.UUID,
+	err error,
+) {
+	if validation, ok := errors.AsType[*shareddelivery.ValidationError](
+		err,
+	); ok {
+		fields := make([]httplib.FieldError, 0, len(validation.Fields))
+		for _, field := range validation.Fields {
+			fields = append(
+				fields,
+				httplib.FieldError{
+					Path:    &field.Path,
+					Code:    field.Code,
+					Message: field.Message,
+				},
+			)
+		}
+
+		httplib.ValidationError(fields).WriteCtx(w, r)
+
+		return
+	}
+
+	if conflict, ok := errors.AsType[*shareddelivery.RevisionConflictError](
+		err,
+	); ok {
+		httplib.VersionConflict(string(kind), id.String(), conflict.Current).
+			WriteCtx(w, r)
+
+		return
+	}
+
+	if inUse, ok := errors.AsType[*shareddelivery.InUseError](err); ok {
+		conflict := httplib.NewHTTPError(
+			http.StatusConflict,
+			"resource_in_use",
+			"Shared entity is in use",
+		)
+		for _, report := range inUse.Usage.Reports {
+			conflict.Dependencies = append(
+				conflict.Dependencies,
+				httplib.Dependency{Type: "report", ID: report.ID},
+			)
+		}
+
+		if inUse.Usage.Recipients != nil {
+			for _, recipient := range *inUse.Usage.Recipients {
+				conflict.Dependencies = append(
+					conflict.Dependencies,
+					httplib.Dependency{Type: "recipient", ID: recipient.ID},
+				)
+			}
+		}
+
+		conflict.WriteCtx(w, r)
+
+		return
+	}
+
+	if response, ok := httperrors.FromDomain(err); ok {
+		response.WriteCtx(w, r)
+
+		return
+	}
+
+	switch {
+	case errors.Is(err, shareddelivery.ErrNotFound):
+		httplib.ErrNotFound.WriteCtx(w, r)
+	case errors.Is(err, shareddelivery.ErrKeyConflict):
+		httplib.NewHTTPError(http.StatusConflict, "entity_key_conflict", "Shared entity key is already in use").
+			WriteCtx(w, r)
+
+	default:
+		h.log.ErrorContext(r.Context(), "shared entity operation failed")
+		httplib.ErrInternal.WriteCtx(w, r)
+	}
+}

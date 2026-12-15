@@ -184,3 +184,7 @@ select count(*) from ldap_tombstones;
 
 -- name: DeleteLDAPTombstone :execrows
 delete from ldap_tombstones where id = $1;
+
+-- name: LockAccountForMutation :one
+select role, source, permissions, disabled, must_change_password, ad_denied, ad_checked_at
+from accounts where id = $1 for share;

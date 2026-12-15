@@ -82,6 +82,8 @@ type Chat struct {
 	Description *string
 	IsActive    bool
 	ChType      string
+	Revision    int64
+	PublicID    pgtype.UUID
 }
 
 type Connection struct {
@@ -103,6 +105,8 @@ type Cron struct {
 	Description *string
 	IsActive    bool
 	EventType   int32
+	Revision    int64
+	PublicID    pgtype.UUID
 }
 
 type EmailTemplate struct {
@@ -161,6 +165,8 @@ type Recipient struct {
 	EmailID                 *int32
 	Type                    *string
 	NeedDeleteAfterEndOfDay *bool
+	Revision                int64
+	PublicID                pgtype.UUID
 }
 
 type Report struct {

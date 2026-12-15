@@ -238,7 +238,8 @@ func (s *ReportStore) getOrCreateCron(
 	}
 
 	return q.CreateCron(ctx, sqlcgen.CreateCronParams{
-		Cron: cron.Cron, Name: cron.Name, Description: &cron.Description,
+		PublicID: pgtype.UUID{Bytes: uuid.New(), Valid: true},
+		Cron:     cron.Cron, Name: cron.Name, Description: &cron.Description,
 		IsActive: cron.IsActive, EventType: eventType,
 	})
 }
@@ -304,6 +305,7 @@ func (s *ReportStore) createRecipient(
 	recipientType := string(recipient.Type)
 
 	return q.CreateRecipient(ctx, sqlcgen.CreateRecipientParams{
+		PublicID:                pgtype.UUID{Bytes: uuid.New(), Valid: true},
 		Name:                    recipient.Name,
 		Config:                  recipient.Config,
 		RemotePath:              recipient.RemotePath,
@@ -335,6 +337,7 @@ func (s *ReportStore) getOrCreateChat(
 	}
 
 	return q.CreateChat(ctx, sqlcgen.CreateChatParams{
+		PublicID:    pgtype.UUID{Bytes: uuid.New(), Valid: true},
 		ChatID:      chat.ChatID,
 		Title:       chat.Title,
 		Type:        chat.Type,

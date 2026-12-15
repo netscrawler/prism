@@ -1484,6 +1484,582 @@ paths:
           $ref: "#/components/responses/Internal"
         "503":
           $ref: "#/components/responses/ConnectionKeyUnavailable"
+  /api/v1/lk/recipients:
+    get:
+      summary: Получатели
+      description: Доступно editor и admin. Поиск по имени.
+      security:
+        - cookieAuth: []
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Offset"
+        - $ref: "#/components/parameters/Q"
+      responses:
+        "200":
+          description: Страница справочника
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/PageEnvelope"
+                  - properties:
+                      items:
+                        type: array
+                        items:
+                          $ref: "#/components/schemas/Recipient"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "500":
+          $ref: "#/components/responses/Internal"
+        "503":
+          $ref: "#/components/responses/LDAPUnavailable"
+    post:
+      summary: Создать получателя
+      description: Доступно admin и editor с manage_delivery.
+      security:
+        - cookieAuth: []
+          csrfToken: []
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RecipientInput"
+            example: {name: daily, type: tg, chat_id: '412f5306-3133-4fdb-ba67-e72f612b16a3', need_delete_after_end_of_day: false}
+      responses:
+        "201":
+          description: Объект создан
+          headers:
+            Location:
+              schema: {type: string}
+            ETag:
+              $ref: "#/components/headers/ETag"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Recipient"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/SharedEntityConflict"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "422":
+          $ref: "#/components/responses/UnprocessableEntity"
+        "500":
+          $ref: "#/components/responses/Internal"
+        "503":
+          $ref: "#/components/responses/LDAPUnavailable"
+  /api/v1/lk/recipients/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema: {type: string, format: uuid}
+    get:
+      summary: Объект и места использования
+      description: Доступно editor и admin, включает архивные отчёты.
+      security:
+        - cookieAuth: []
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Объект с местами использования
+          headers:
+            ETag:
+              $ref: "#/components/headers/ETag"
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Recipient"
+                  - required: [usages]
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/Internal"
+        "503":
+          $ref: "#/components/responses/LDAPUnavailable"
+    put:
+      summary: Изменить получателя
+      description: Доступно admin и editor с manage_delivery. Редактируемые поля заменяются полностью. Бизнес-ключ неизменяем.
+      security:
+        - cookieAuth: []
+          csrfToken: []
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/IfMatch"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RecipientInput"
+            example: {name: daily, type: tg, chat_id: '412f5306-3133-4fdb-ba67-e72f612b16a3', need_delete_after_end_of_day: false}
+      responses:
+        "200":
+          description: Объект изменён, перечислены затронутые отчёты
+          headers:
+            ETag:
+              $ref: "#/components/headers/ETag"
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Recipient"
+                  - required: [affected_reports]
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/SharedEntityConflict"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "422":
+          $ref: "#/components/responses/UnprocessableEntity"
+        "428":
+          $ref: "#/components/responses/PreconditionRequired"
+        "500":
+          $ref: "#/components/responses/Internal"
+        "503":
+          $ref: "#/components/responses/LDAPUnavailable"
+    delete:
+      summary: Удалить получателя
+      description: Доступно admin и editor с manage_delivery. Объект с текущими зависимостями защищён от удаления.
+      security:
+        - cookieAuth: []
+          csrfToken: []
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/IfMatch"
+      responses:
+        "204":
+          description: Объект удалён
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/SharedEntityConflict"
+        "428":
+          $ref: "#/components/responses/PreconditionRequired"
+        "500":
+          $ref: "#/components/responses/Internal"
+        "503":
+          $ref: "#/components/responses/LDAPUnavailable"
+  /api/v1/lk/chats:
+    get:
+      summary: Чаты
+      description: Доступно editor и admin. Поиск по ID чата или заголовку.
+      security:
+        - cookieAuth: []
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Offset"
+        - $ref: "#/components/parameters/Q"
+      responses:
+        "200":
+          description: Страница справочника
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/PageEnvelope"
+                  - properties:
+                      items:
+                        type: array
+                        items:
+                          $ref: "#/components/schemas/Chat"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "500":
+          $ref: "#/components/responses/Internal"
+        "503":
+          $ref: "#/components/responses/LDAPUnavailable"
+    post:
+      summary: Создать чат
+      description: Доступно admin и editor с manage_delivery.
+      security:
+        - cookieAuth: []
+          csrfToken: []
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ChatInput"
+            example: {chat_id: '-1001234567890', channel: tg, type: supergroup, title: Reports, active: true}
+      responses:
+        "201":
+          description: Объект создан
+          headers:
+            Location:
+              schema: {type: string}
+            ETag:
+              $ref: "#/components/headers/ETag"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Chat"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/SharedEntityConflict"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "422":
+          $ref: "#/components/responses/UnprocessableEntity"
+        "500":
+          $ref: "#/components/responses/Internal"
+        "503":
+          $ref: "#/components/responses/LDAPUnavailable"
+  /api/v1/lk/chats/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema: {type: string, format: uuid}
+    get:
+      summary: Объект и места использования
+      description: Доступно editor и admin, включает архивные отчёты.
+      security:
+        - cookieAuth: []
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Объект с местами использования
+          headers:
+            ETag:
+              $ref: "#/components/headers/ETag"
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Chat"
+                  - required: [usages]
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/Internal"
+        "503":
+          $ref: "#/components/responses/LDAPUnavailable"
+    put:
+      summary: Изменить чат
+      description: Доступно admin и editor с manage_delivery. Редактируемые поля заменяются полностью. Бизнес-ключ неизменяем.
+      security:
+        - cookieAuth: []
+          csrfToken: []
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/IfMatch"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ChatInput"
+            example: {chat_id: '-1001234567890', channel: tg, type: supergroup, title: Reports, active: true}
+      responses:
+        "200":
+          description: Объект изменён, перечислены затронутые отчёты
+          headers:
+            ETag:
+              $ref: "#/components/headers/ETag"
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Chat"
+                  - required: [affected_reports]
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/SharedEntityConflict"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "422":
+          $ref: "#/components/responses/UnprocessableEntity"
+        "428":
+          $ref: "#/components/responses/PreconditionRequired"
+        "500":
+          $ref: "#/components/responses/Internal"
+        "503":
+          $ref: "#/components/responses/LDAPUnavailable"
+    delete:
+      summary: Удалить чат
+      description: Доступно admin и editor с manage_delivery. Объект с текущими зависимостями защищён от удаления.
+      security:
+        - cookieAuth: []
+          csrfToken: []
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/IfMatch"
+      responses:
+        "204":
+          description: Объект удалён
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/SharedEntityConflict"
+        "428":
+          $ref: "#/components/responses/PreconditionRequired"
+        "500":
+          $ref: "#/components/responses/Internal"
+        "503":
+          $ref: "#/components/responses/LDAPUnavailable"
+  /api/v1/lk/crons:
+    get:
+      summary: Кроны
+      description: Доступно editor и admin. Поиск по имени.
+      security:
+        - cookieAuth: []
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Offset"
+        - $ref: "#/components/parameters/Q"
+      responses:
+        "200":
+          description: Страница справочника
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/PageEnvelope"
+                  - properties:
+                      items:
+                        type: array
+                        items:
+                          $ref: "#/components/schemas/Cron"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "500":
+          $ref: "#/components/responses/Internal"
+        "503":
+          $ref: "#/components/responses/LDAPUnavailable"
+    post:
+      summary: Создать крон
+      description: Доступно admin и editor с manage_delivery.
+      security:
+        - cookieAuth: []
+          csrfToken: []
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CronInput"
+            example: {name: daily, cron: '0 10 * * *', enabled: true, event_type: 0}
+      responses:
+        "201":
+          description: Объект создан
+          headers:
+            Location:
+              schema: {type: string}
+            ETag:
+              $ref: "#/components/headers/ETag"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Cron"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/SharedEntityConflict"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "422":
+          $ref: "#/components/responses/UnprocessableEntity"
+        "500":
+          $ref: "#/components/responses/Internal"
+        "503":
+          $ref: "#/components/responses/LDAPUnavailable"
+  /api/v1/lk/crons/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema: {type: string, format: uuid}
+    get:
+      summary: Объект и места использования
+      description: Доступно editor и admin, включает архивные отчёты.
+      security:
+        - cookieAuth: []
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Объект с местами использования
+          headers:
+            ETag:
+              $ref: "#/components/headers/ETag"
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Cron"
+                  - required: [usages]
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/Internal"
+        "503":
+          $ref: "#/components/responses/LDAPUnavailable"
+    put:
+      summary: Изменить крон
+      description: Доступно admin и editor с manage_delivery. Редактируемые поля заменяются полностью. Бизнес-ключ неизменяем.
+      security:
+        - cookieAuth: []
+          csrfToken: []
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/IfMatch"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CronInput"
+            example: {name: daily, cron: '0 10 * * *', enabled: true, event_type: 0}
+      responses:
+        "200":
+          description: Объект изменён, перечислены затронутые отчёты
+          headers:
+            ETag:
+              $ref: "#/components/headers/ETag"
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Cron"
+                  - required: [affected_reports]
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/SharedEntityConflict"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "422":
+          $ref: "#/components/responses/UnprocessableEntity"
+        "428":
+          $ref: "#/components/responses/PreconditionRequired"
+        "500":
+          $ref: "#/components/responses/Internal"
+        "503":
+          $ref: "#/components/responses/LDAPUnavailable"
+    delete:
+      summary: Удалить крон
+      description: Доступно admin и editor с manage_delivery. Объект с текущими зависимостями защищён от удаления.
+      security:
+        - cookieAuth: []
+          csrfToken: []
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/IfMatch"
+      responses:
+        "204":
+          description: Объект удалён
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/SharedEntityConflict"
+        "428":
+          $ref: "#/components/responses/PreconditionRequired"
+        "500":
+          $ref: "#/components/responses/Internal"
+        "503":
+          $ref: "#/components/responses/LDAPUnavailable"
   /api/v1/lk/reports:
     get:
       summary: Список отчётов
@@ -1731,6 +2307,139 @@ components:
           schema:
             $ref: "#/components/schemas/LDAPMappingInput"
   schemas:
+    SharedEntityReport:
+      type: object
+      required: [id, name, archived]
+      properties:
+        id: {type: string, format: uuid}
+        name: {type: string}
+        archived: {type: boolean}
+    SharedEntityUsage:
+      type: object
+      required: [reports]
+      properties:
+        reports:
+          type: array
+          items:
+            $ref: "#/components/schemas/SharedEntityReport"
+    ChatUsage:
+      allOf:
+        - $ref: "#/components/schemas/SharedEntityUsage"
+        - type: object
+          required: [recipients]
+          properties:
+            recipients:
+              type: array
+              items:
+                type: object
+                required: [id, name]
+                properties:
+                  id: {type: string, format: uuid}
+                  name: {type: string}
+    RecipientInput:
+      type: object
+      required: [name, type]
+      additionalProperties: false
+      description: Для tg/max нужны chat_id и need_delete_after_end_of_day, для email нужен email, для smb нужен remote_path.
+      properties:
+        name: {type: string, description: 'Неизменяемый ключ. При создании требуется от 1 до 128 символов.'}
+        type: {type: string, enum: [tg, max, email, smb]}
+        chat_id: {type: [string, "null"], format: uuid}
+        thread_id: {type: [integer, "null"], minimum: 0, maximum: 2147483647, description: "Для max допустимы только 0 и null."}
+        need_delete_after_end_of_day: {type: [boolean, "null"]}
+        remote_path: {type: [string, "null"]}
+        email:
+          type: [object, "null"]
+          additionalProperties: false
+          required: [dest, subject]
+          properties:
+            dest: {type: array, minItems: 1, items: {type: string}}
+            copy: {type: array, items: {type: string}}
+            subject: {type: string, minLength: 1}
+            body: {type: [string, "null"]}
+    ChatInput:
+      type: object
+      additionalProperties: false
+      required: [chat_id, channel, type, active]
+      properties:
+        chat_id: {type: string, pattern: '^-?[0-9]+$'}
+        channel: {type: string, enum: [tg, max]}
+        type: {type: string, minLength: 1, maxLength: 50}
+        title: {type: [string, "null"], maxLength: 255}
+        description: {type: [string, "null"]}
+        active: {type: boolean}
+    CronInput:
+      type: object
+      additionalProperties: false
+      required: [name, cron, enabled, event_type]
+      properties:
+        name: {type: string, description: 'Неизменяемый ключ. При создании требуется от 1 до 128 символов.'}
+        cron: {type: string}
+        description: {type: [string, "null"]}
+        enabled: {type: boolean}
+        event_type: {type: integer, enum: [0, 1]}
+    Recipient:
+      type: object
+      required: [id, revision, name, type]
+      properties:
+        name: {type: string}
+        type: {type: string, enum: [tg, max, email, smb]}
+        chat_id: {type: [string, "null"], format: uuid}
+        thread_id: {type: [integer, "null"], minimum: 0, maximum: 2147483647, description: "Для max допустимы только 0 и null."}
+        need_delete_after_end_of_day: {type: [boolean, "null"]}
+        remote_path: {type: [string, "null"]}
+        email:
+          type: [object, "null"]
+          additionalProperties: false
+          required: [dest, subject]
+          properties:
+            dest: {type: array, minItems: 1, items: {type: string}}
+            copy: {type: array, items: {type: string}}
+            subject: {type: string, minLength: 1}
+            body: {type: [string, "null"]}
+        id: {type: string, format: uuid}
+        revision: {type: integer, minimum: 1}
+        usages:
+          $ref: "#/components/schemas/SharedEntityUsage"
+        affected_reports:
+          type: array
+          items:
+            $ref: "#/components/schemas/SharedEntityReport"
+    Chat:
+      type: object
+      required: [id, revision, chat_id, channel, type, active]
+      properties:
+        chat_id: {type: string, pattern: '^-?[0-9]+$'}
+        channel: {type: string, enum: [tg, max]}
+        type: {type: string, minLength: 1, maxLength: 50}
+        title: {type: [string, "null"], maxLength: 255}
+        description: {type: [string, "null"]}
+        active: {type: boolean}
+        id: {type: string, format: uuid}
+        revision: {type: integer, minimum: 1}
+        usages:
+          $ref: "#/components/schemas/ChatUsage"
+        affected_reports:
+          type: array
+          items:
+            $ref: "#/components/schemas/SharedEntityReport"
+    Cron:
+      type: object
+      required: [id, revision, name, cron, enabled, event_type]
+      properties:
+        name: {type: string}
+        cron: {type: string}
+        description: {type: [string, "null"]}
+        enabled: {type: boolean}
+        event_type: {type: integer, enum: [0, 1]}
+        id: {type: string, format: uuid}
+        revision: {type: integer, minimum: 1}
+        usages:
+          $ref: "#/components/schemas/SharedEntityUsage"
+        affected_reports:
+          type: array
+          items:
+            $ref: "#/components/schemas/SharedEntityReport"
     EditorDictionaries:
       type: object
       additionalProperties: false
@@ -2069,6 +2778,7 @@ components:
         - invalid_kind
         - managed_by_config
         - resource_in_use
+        - entity_key_conflict
         - connection_name_conflict
         - secrets_key_unavailable
     Me:
@@ -2214,7 +2924,7 @@ components:
             type: object
             required: [type, id]
             properties:
-              type: {type: string, enum: [report, connection]}
+              type: {type: string, enum: [report, connection, recipient]}
               id: {type: string, format: uuid}
     SessionInfo:
       type: object
@@ -2518,6 +3228,30 @@ components:
         disabled:
           type: boolean
   responses:
+    SharedEntityConflict:
+      description: resource_in_use — есть зависимости, version_conflict — устаревшая ревизия, entity_key_conflict — ключ занят.
+      headers:
+        X-Request-ID:
+          $ref: "#/components/headers/XRequestID"
+        ETag:
+          $ref: "#/components/headers/ETag"
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          examples:
+            inUse:
+              value:
+                code: 409
+                message: Shared entity is in use
+                error: resource_in_use
+                request_id: req-1
+                dependencies:
+                  - {type: recipient, id: "c743a43e-2406-4f2c-9189-5b88efd44859"}
+            version:
+              value: {code: 409, message: Resource has changed, error: version_conflict, request_id: req-2, revision: 2}
+            duplicateKey:
+              value: {code: 409, message: Shared entity key is already in use, error: entity_key_conflict, request_id: req-3}
     ConnectionCheck:
       description: Итог проверки соединения. Лимит времени — 10 секунд, лимит частоты — 10 проверок в минуту на учётку.
       content:
@@ -2595,7 +3329,7 @@ components:
           schema:
             $ref: "#/components/schemas/Error"
     Forbidden:
-      description: Запрещено (csrf_failed — чужой Origin или неверный CSRF-токен; session_required — операция недоступна API-токену)
+      description: Запрещено (permission_denied — недостаточно прав; csrf_failed — чужой Origin или неверный CSRF-токен; session_required — операция недоступна API-токену)
       headers:
         X-Request-ID:
           $ref: "#/components/headers/XRequestID"

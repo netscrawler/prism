@@ -14,10 +14,11 @@ import (
 	"support_bot/internal/config"
 	"support_bot/internal/connection"
 	"support_bot/internal/db/sqlcgen"
+	"support_bot/internal/deps"
 	"support_bot/internal/metrics"
 	"support_bot/internal/postgres"
 	reportsvc "support_bot/internal/service"
-	"support_bot/internal/store"
+	"support_bot/internal/shareddelivery"
 
 	"go.uber.org/fx"
 )
@@ -51,6 +52,8 @@ type authDeps struct {
 	Connections *apihandlers.ConnectionsHandler
 	// Reports обслуживает чтение отчётов в личном кабинете.
 	Reports *apihandlers.ReportsHandler
+	// SharedEntities обслуживает справочники доставки и расписания.
+	SharedEntities *apihandlers.SharedEntitiesHandler
 	// EditorContracts обслуживает контракты редактора отчётов.
 	EditorContracts *apihandlers.EditorContractsHandler
 	// Sessions управляет сеансами входа.
@@ -132,7 +135,7 @@ func newAuthDeps(
 			connection.NewService(
 				sources,
 				db.GetConn(),
-				store.NewConnectionUsageFinder,
+				deps.NewConnectionUsageFinder,
 			),
 			checkLimiter,
 			cfg.HTTP.MaxBodyBytes,
@@ -140,6 +143,11 @@ func newAuthDeps(
 		),
 		Reports: apihandlers.NewReportsHandler(
 			reportsvc.NewReportReader(db.GetConn()),
+			log,
+		),
+		SharedEntities: apihandlers.NewSharedEntitiesHandler(
+			shareddelivery.NewStore(db.GetConn()),
+			cfg.HTTP.MaxBodyBytes,
 			log,
 		),
 		EditorContracts: apihandlers.NewEditorContractsHandler(
@@ -194,6 +202,7 @@ func newHTTPServer(
 	connectionsHandler *apihandlers.ConnectionsHandler,
 	reportsHandler *apihandlers.ReportsHandler,
 	editorContractsHandler *apihandlers.EditorContractsHandler,
+	sharedEntitiesHandler *apihandlers.SharedEntitiesHandler,
 	sessions *auth.Sessions,
 	rl *auth.RateLimiter,
 	trusted []netip.Prefix,
@@ -209,6 +218,7 @@ func newHTTPServer(
 			Connections:     connectionsHandler,
 			Reports:         reportsHandler,
 			EditorContracts: editorContractsHandler,
+			SharedEntities:  sharedEntitiesHandler,
 			Sessions:        sessions,
 			Limiter:         rl,
 			Trusted:         trusted,

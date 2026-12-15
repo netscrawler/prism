@@ -7,11 +7,13 @@ package sqlcgen
 
 import (
 	"context"
+
+	"github.com/jackc/pgx/v5/pgtype"
 )
 
 const createChat = `-- name: CreateChat :one
-insert into chats(chat_id, title, type, description, is_active, ch_type)
-values ($1, $2, $3, $4, $5, $6)
+insert into chats(chat_id, title, type, description, is_active, ch_type, public_id)
+values ($1, $2, $3, $4, $5, $6, $7)
 returning id
 `
 
@@ -22,6 +24,7 @@ type CreateChatParams struct {
 	Description *string
 	IsActive    bool
 	ChType      string
+	PublicID    pgtype.UUID
 }
 
 func (q *Queries) CreateChat(ctx context.Context, arg CreateChatParams) (int32, error) {
@@ -32,6 +35,7 @@ func (q *Queries) CreateChat(ctx context.Context, arg CreateChatParams) (int32, 
 		arg.Description,
 		arg.IsActive,
 		arg.ChType,
+		arg.PublicID,
 	)
 	var id int32
 	err := row.Scan(&id)
@@ -39,7 +43,7 @@ func (q *Queries) CreateChat(ctx context.Context, arg CreateChatParams) (int32, 
 }
 
 const deleteChat = `-- name: DeleteChat :execrows
-delete from chats where id = $1
+delete from chats where id = $1 and ch_type = 'tg'
 `
 
 func (q *Queries) DeleteChat(ctx context.Context, id int32) (int64, error) {
@@ -84,12 +88,22 @@ func (q *Queries) FindChatIDByChatID(ctx context.Context, chatID int64) (int32, 
 const getChatByID = `-- name: GetChatByID :one
 select id, chat_id, title, type, description, is_active, ch_type
 from chats
-where id = $1
+where id = $1 and ch_type = 'tg'
 `
 
-func (q *Queries) GetChatByID(ctx context.Context, id int32) (Chat, error) {
+type GetChatByIDRow struct {
+	ID          int32
+	ChatID      int64
+	Title       *string
+	Type        string
+	Description *string
+	IsActive    bool
+	ChType      string
+}
+
+func (q *Queries) GetChatByID(ctx context.Context, id int32) (GetChatByIDRow, error) {
 	row := q.db.QueryRow(ctx, getChatByID, id)
-	var i Chat
+	var i GetChatByIDRow
 	err := row.Scan(
 		&i.ID,
 		&i.ChatID,
@@ -105,18 +119,28 @@ func (q *Queries) GetChatByID(ctx context.Context, id int32) (Chat, error) {
 const listChats = `-- name: ListChats :many
 select id, chat_id, title, type, description, is_active, ch_type
 from chats
-where is_active = false
+where is_active = false and ch_type = 'tg'
 `
 
-func (q *Queries) ListChats(ctx context.Context) ([]Chat, error) {
+type ListChatsRow struct {
+	ID          int32
+	ChatID      int64
+	Title       *string
+	Type        string
+	Description *string
+	IsActive    bool
+	ChType      string
+}
+
+func (q *Queries) ListChats(ctx context.Context) ([]ListChatsRow, error) {
 	rows, err := q.db.Query(ctx, listChats)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var items []Chat
+	var items []ListChatsRow
 	for rows.Next() {
-		var i Chat
+		var i ListChatsRow
 		if err := rows.Scan(
 			&i.ID,
 			&i.ChatID,

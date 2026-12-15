@@ -1,4 +1,5 @@
-package store
+// Package deps находит зависимости между отчётами и общими сущностями.
+package deps
 
 import (
 	"context"
@@ -6,6 +7,7 @@ import (
 	"fmt"
 	"slices"
 
+	"support_bot/internal/component"
 	"support_bot/internal/connection"
 	"support_bot/internal/db/sqlcgen"
 	"support_bot/internal/dsl"
@@ -70,7 +72,7 @@ func (f connectionUsageFinder) Find(
 			Archived:   row.Archived,
 		}
 		for _, node := range report.Nodes {
-			rule, alias := nodeConnection(node)
+			rule, alias := NodeConnection(node)
 			if alias == "" {
 				continue
 			}
@@ -95,6 +97,13 @@ func (f connectionUsageFinder) Find(
 	}
 
 	return usages, nil
+}
+
+// NodeConnection возвращает правило подключения компонента и фактический ключ узла.
+func NodeConnection(node dsl.Node) (component.ConnectionRule, string) {
+	def, _ := component.Lookup(node.Component)
+
+	return def.Connection, def.Connection.Resolve(node.Connection)
 }
 
 func (f connectionUsageFinder) grafanaAliases(

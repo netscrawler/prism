@@ -28,6 +28,9 @@ const (
 	// PermEditorContractsRead разрешает читать контракты редактора отчётов.
 	PermEditorContractsRead Perm = "editor_contracts.read"
 
+	// PermSharedEntitiesRead разрешает читать справочники доставки и расписания.
+	PermSharedEntitiesRead Perm = "shared_entities.read"
+
 	// PermManageDelivery — полномочие рассылок: получатели, чаты, кроны
 	// Строка хранится в accounts.permissions.
 	PermManageDelivery Perm = "manage_delivery"
@@ -63,6 +66,7 @@ var permRoles = map[Perm][]string{ //nolint:exhaustive // полномочия �
 	PermConnectionsManage:   {RoleAdmin},
 	PermReportsRead:         {RoleAdmin, RoleEditor, RoleViewer},
 	PermEditorContractsRead: {RoleAdmin, RoleEditor},
+	PermSharedEntitiesRead:  {RoleAdmin, RoleEditor},
 }
 
 // capabilityPerms — полномочия: фиксированный набор из двух
