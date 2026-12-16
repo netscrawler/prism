@@ -3,11 +3,15 @@ package runqueue
 import (
 	"context"
 	"log/slog"
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
+	"support_bot/internal/artifact"
 	"support_bot/internal/db/sqlcgen"
 	"support_bot/internal/models"
+	"support_bot/internal/pipeline"
 	"support_bot/internal/testpostgres"
 
 	"github.com/google/uuid"
@@ -35,10 +39,23 @@ func TestPostgresExecutorOwnsLeaseAndRecoversRuns(t *testing.T) {
 	require.NoError(t, err)
 
 	started := make(chan uuid.UUID, 1)
+	rendered := make(chan error, 1)
 	cancelled := make(chan struct{})
 	schedulerStarted := make(chan struct{})
 	schedulerStopped := make(chan struct{})
 	owner := NewExecutor(queue, cfg, time.Second, log)
+	storage := artifact.NewStore(pool, t.TempDir(), 1024)
+	require.NoError(t, storage.Prepare())
+	owner.SetArtifactStorage(storage, time.Hour)
+
+	staleWork := filepath.Join(storage.Workdir(), staleID.String())
+	require.NoError(t, os.MkdirAll(staleWork, 0o700))
+	require.NoError(t, storage.Publish(
+		ctx,
+		staleID,
+		[]pipeline.Artifact{{Bytes: []byte("old")}},
+		time.Now().Add(-time.Hour),
+	))
 
 	var published []models.Run
 
@@ -62,6 +79,11 @@ func TestPostgresExecutorOwnsLeaseAndRecoversRuns(t *testing.T) {
 		owner.Start(ctx, func(ctx context.Context, job sqlcgen.Run) Result {
 			started <- uuid.UUID(job.ID.Bytes)
 
+			rendered <- storage.Publish(
+				ctx, uuid.UUID(job.ID.Bytes), []pipeline.Artifact{{Bytes: []byte("ok")}},
+				time.Now().Add(-time.Hour),
+			)
+
 			<-ctx.Done()
 			close(cancelled)
 
@@ -74,6 +96,16 @@ func TestPostgresExecutorOwnsLeaseAndRecoversRuns(t *testing.T) {
 	)
 
 	require.True(t, owner.Ready())
+	require.NoDirExists(t, staleWork)
+
+	var validExpiry bool
+
+	require.NoError(t, pool.QueryRow(ctx, `
+		select a.expires_at = r.finished_at + interval '1 hour'
+		from artifacts a join runs r on r.id = a.run_id
+		where r.id = $1
+	`, staleID).Scan(&validExpiry))
+	require.True(t, validExpiry)
 	require.Len(t, published, 1)
 	require.Equal(t, staleCron, published[0].ID)
 	require.Equal(t, reportID, published[0].ReportID)
@@ -94,6 +126,8 @@ func TestPostgresExecutorOwnsLeaseAndRecoversRuns(t *testing.T) {
 		t.Fatal("queued job was not resumed")
 	}
 
+	require.NoError(t, <-rendered)
+
 	var state, code string
 
 	err = pool.QueryRow(ctx, "select state,error_code from runs where id=$1", staleID).
@@ -103,7 +137,11 @@ func TestPostgresExecutorOwnsLeaseAndRecoversRuns(t *testing.T) {
 	require.Equal(t, "process_restarted", code)
 
 	second := NewExecutor(queue, cfg, time.Second, log)
+	second.SetArtifactStorage(storage, time.Hour)
 	t.Cleanup(func() { stopExecutorTest(t, second) })
+
+	activeWork := filepath.Join(storage.Workdir(), queuedID.String())
+	require.NoError(t, os.MkdirAll(activeWork, 0o700))
 
 	secondStarted := make(chan struct{}, 1)
 	require.NoError(
@@ -116,6 +154,14 @@ func TestPostgresExecutorOwnsLeaseAndRecoversRuns(t *testing.T) {
 	)
 	require.False(t, second.Ready())
 	require.Empty(t, secondStarted)
+	require.DirExists(t, activeWork)
+
+	require.NoError(t, os.MkdirAll(staleWork, 0o700))
+
+	_, err = storage.Cleanup(ctx)
+	require.NoError(t, err)
+	require.NoDirExists(t, staleWork)
+	require.DirExists(t, activeWork)
 
 	var terminated bool
 
@@ -148,6 +194,12 @@ func TestPostgresExecutorOwnsLeaseAndRecoversRuns(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, "interrupted", state)
 	require.Equal(t, "process_interrupted", code)
+	require.NoError(t, pool.QueryRow(ctx, `
+		select a.expires_at = r.finished_at + interval '1 hour'
+		from artifacts a join runs r on r.id = a.run_id
+		where r.id = $1
+	`, queuedID).Scan(&validExpiry))
+	require.True(t, validExpiry)
 }
 
 func TestPostgresExecutorKeepsLeaseDuringGracefulStop(t *testing.T) {

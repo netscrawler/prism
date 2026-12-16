@@ -35,6 +35,7 @@ type Queue struct {
 	queueSize         int
 	runTimeout        time.Duration
 	queueTimeout      time.Duration
+	artifactRetention time.Duration
 	finishSeed        maphash.Seed
 	finishLocks       [64]sync.Mutex
 	systemRunFinished func(context.Context, models.Run)
@@ -230,7 +231,7 @@ func (q *Queue) claim(
 			if failure := claimed.prepared.Failure; failure != nil {
 				claimed.finishedAt = now()
 
-				return saveRunResult(
+				return q.saveRunResult(
 					ctx,
 					tx,
 					claimed.row.ID,

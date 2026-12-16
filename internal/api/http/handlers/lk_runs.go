@@ -10,6 +10,7 @@ import (
 	"net/http"
 
 	httperrors "support_bot/internal/api/http/errors"
+	"support_bot/internal/artifact"
 	"support_bot/internal/models"
 	"support_bot/internal/pkg/httplib"
 	"support_bot/internal/runqueue"
@@ -23,6 +24,7 @@ import (
 type RunsHandler struct {
 	admission *service.RunAdmission
 	store     *store.RunStore
+	artifacts *artifact.Store
 	log       *slog.Logger
 }
 
@@ -30,9 +32,15 @@ type RunsHandler struct {
 func NewRunsHandler(
 	admission *service.RunAdmission,
 	journal *store.RunStore,
+	artifacts *artifact.Store,
 	log *slog.Logger,
 ) *RunsHandler {
-	return &RunsHandler{admission: admission, store: journal, log: log}
+	return &RunsHandler{
+		admission: admission,
+		store:     journal,
+		artifacts: artifacts,
+		log:       log,
+	}
 }
 
 type runInputKey struct{}
@@ -167,7 +175,7 @@ func (h *RunsHandler) Create(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	statusURL := "/api/v1/lk/runs/" + id.String()
+	statusURL := runStatusURL(id)
 	w.Header().Set("Location", statusURL)
 	respondJSON(w, r, h.log, http.StatusAccepted, struct {
 		RunID     uuid.UUID `json:"run_id"`

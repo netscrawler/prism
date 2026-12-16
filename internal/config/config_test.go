@@ -167,6 +167,56 @@ func TestLoadReportTimezone(t *testing.T) {
 	}
 }
 
+func TestLoadArtifactSettings(t *testing.T) {
+	cfg := loadYAML(t, "{}\n")
+	require.Equal(t, config.Default().Storage, cfg.Storage)
+	require.Equal(t, config.Default().Run, cfg.Run)
+	require.Equal(t, config.Default().Retention, cfg.Retention)
+
+	t.Setenv("ARTIFACTS_RETENTION", "12h")
+
+	cfg = loadYAML(t, `
+storage:
+  path: /var/lib/sbot
+  max_bytes: 4096
+run:
+  max_result_bytes: 1024
+  workspace_max_bytes: 2048
+retention:
+  artifacts: 2h
+runs:
+  retention: 72h
+`)
+	require.Equal(t, "/var/lib/sbot", cfg.Storage.Path)
+	require.EqualValues(t, 4096, cfg.Storage.MaxBytes)
+	require.EqualValues(t, 1024, cfg.Run.MaxResultBytes)
+	require.EqualValues(t, 2048, cfg.Run.WorkspaceMaxBytes)
+	require.Equal(t, 12*time.Hour, cfg.Retention.Artifacts)
+	require.Equal(t, 72*time.Hour, cfg.Runs.Retention)
+
+	t.Setenv("ARTIFACTS_RETENTION", "0s")
+
+	cfg = loadYAML(t, `
+lk:
+  enabled: true
+storage:
+  path: " "
+  max_bytes: -1
+run:
+  max_result_bytes: 0
+  workspace_max_bytes: 0
+`)
+
+	err := cfg.Validate()
+
+	for _, field := range []string{
+		"storage.path", "storage.max_bytes", "run.max_result_bytes",
+		"run.workspace_max_bytes", "retention.artifacts",
+	} {
+		require.ErrorContains(t, err, field)
+	}
+}
+
 func TestLoadJobs(t *testing.T) {
 	for _, key := range []string{
 		"JOBS_CONCURRENCY", "JOBS_QUEUE_SIZE", "JOBS_RUN_TIMEOUT",

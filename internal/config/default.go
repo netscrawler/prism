@@ -27,6 +27,12 @@ func Default() *Config {
 	return &Config{
 		Jobs:           defaultJobs(),
 		ReportTimezone: defaultReportTimezone,
+		Run: runConfig{
+			MaxResultBytes:    defaultResultMaxBytes,
+			WorkspaceMaxBytes: defaultWorkspaceBytes,
+		},
+		Storage:   storageConfig{MaxBytes: defaultStorageMaxBytes},
+		Retention: retentionConfig{Artifacts: defaultArtifactTTL},
 		Log: logger.LogConfig{
 			Level:   "prod",
 			File:    "./log.log",

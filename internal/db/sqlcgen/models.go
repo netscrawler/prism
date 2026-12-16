@@ -78,6 +78,17 @@ type ApiToken struct {
 	RevokedAt  pgtype.Timestamptz
 }
 
+type Artifact struct {
+	ID          pgtype.UUID
+	RunID       pgtype.UUID
+	ExportNode  string
+	Format      string
+	Name        string
+	ContentType string
+	SizeBytes   int64
+	ExpiresAt   pgtype.Timestamptz
+}
+
 type AuditEvent struct {
 	ID         int64
 	CreatedAt  pgtype.Timestamptz
@@ -341,6 +352,11 @@ type Session struct {
 	LastRequestAt pgtype.Timestamptz
 	Ip            *netip.Addr
 	UserAgent     string
+}
+
+type StorageUsage struct {
+	ID        int32
+	UsedBytes int64
 }
 
 type TelegramLinkCode struct {

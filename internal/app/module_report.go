@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"support_bot/internal/alert"
+	"support_bot/internal/artifact"
 	"support_bot/internal/collector"
 	"support_bot/internal/collector/appmetrica"
 	"support_bot/internal/collector/grafana"
@@ -234,6 +235,7 @@ func newBrowserPool(
 
 func newGraphRunner(
 	cfg *config.Config,
+	artifacts *artifact.Store,
 	log *slog.Logger,
 	pool *browser.Pool,
 	mb *metabase.Metabase,
@@ -245,12 +247,19 @@ func newGraphRunner(
 	zbx *zabbix.Collector,
 	httpColl *httpcoll.Collector,
 ) (*graph.Runner, error) {
-	return graph.New(graph.Config{
-		Workdir: cfg.Run.Workdir,
-		DuckDB:  cfg.DuckDB,
-		Browser: pool,
-		Log:     log,
-	}, map[string]collector.SourceFetcher{
+	graphConfig := graph.Config{
+		Workdir:           cfg.Run.Workdir,
+		WorkspaceMaxBytes: cfg.Run.WorkspaceMaxBytes,
+		DuckDB:            cfg.DuckDB,
+		Browser:           pool,
+		Log:               log,
+	}
+	if artifacts != nil {
+		graphConfig.Workdir = artifacts.Workdir()
+		graphConfig.DedicatedWorkdir = true
+	}
+
+	return graph.New(graphConfig, map[string]collector.SourceFetcher{
 		"src.metabase":       mb,
 		"src.appmetrica":     appM,
 		"src.jira":           jiraColl,
@@ -296,6 +305,8 @@ func newOrchestrator(
 	runs *runlog.Recorder,
 	log *slog.Logger,
 	lc fx.Lifecycle,
+	cfg *config.Config,
+	artifacts *artifact.Store,
 ) *orchestrator.Orchestrator {
 	orch := orchestrator.New(
 		eventChan,
@@ -306,6 +317,11 @@ func newOrchestrator(
 		delRepo,
 		runs,
 		log,
+	)
+	orch.SetArtifactStorage(
+		artifacts,
+		cfg.Retention.Artifacts,
+		cfg.Run.MaxResultBytes,
 	)
 
 	lc.Append(fx.Hook{OnStart: func(context.Context) error {

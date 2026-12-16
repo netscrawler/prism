@@ -20,6 +20,16 @@ Prometheus-сервер поднимается на `metrics.addr` (по умо�
 | `sbot_report_run_duration_seconds` | histogram | `kind`, `report` | Длительность запуска (`FinishedAt - StartedAt`) |
 | `sbot_report_last_success_timestamp_seconds` | gauge | `report` | Unix-время последнего запуска `cron`/`manual` со статусом `succeeded` |
 
+## Хранилище артефактов
+
+Метрики публикуются при настроенном `storage.path`. Исполнитель учитывает очистку при получении блокировки и затем каждый час. Удаления, подтверждённые транзакцией, учитываются и при частичном сбое прохода.
+
+| Метрика | Тип | Метки | Что значит |
+|---|---|---|---|
+| `sbot_artifact_storage_used_bytes` | gauge | — | Байты, зафиксированные в квоте PostgreSQL. Значение читается при каждом сборе с таймаутом 2 с. При ошибке метрика принимает `NaN`. |
+| `sbot_artifact_cleanup_deleted_total` | counter | — | Число удалённых записей артефактов. Файлы без записи в БД в счётчик не входят. |
+| `sbot_artifact_cleanup_errors_total` | counter | — | Число проходов с ошибкой. Обычная отмена при остановке в счётчик не входит. |
+
 ## Правила алертов
 
 Метка `event` принимает значения `failed`, `partial`, `interrupted` и `recovered`.

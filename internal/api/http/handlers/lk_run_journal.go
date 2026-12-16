@@ -30,7 +30,7 @@ type runViewer struct {
 	StartedAt   *time.Time             `json:"started_at"`
 	FinishedAt  *time.Time             `json:"finished_at"`
 	Period      *models.ResolvedPeriod `json:"period"`
-	Artifacts   []struct{}             `json:"artifacts"`
+	Artifacts   []runArtifact          `json:"artifacts"`
 	Error       *runJournalError       `json:"error"`
 	SkipReason  *string                `json:"skip_reason"`
 }
@@ -45,6 +45,12 @@ type runFull struct {
 	ScheduledAt    *time.Time                `json:"scheduled_at"`
 	DeadlineAt     *time.Time                `json:"deadline_at"`
 	Nodes          []models.RunNodeTelemetry `json:"nodes"`
+}
+
+type runArtifact struct {
+	store.RunJournalArtifact
+
+	DownloadURL string `json:"download_url"`
 }
 
 type runJournalError struct {
@@ -292,8 +298,19 @@ func projectRun(
 		),
 		FinishedAt: utcRunTime(entry.FinishedAt),
 		Period:     entry.Period,
-		Artifacts:  []struct{}{},
+		Artifacts:  make([]runArtifact, 0, len(entry.Artifacts)),
 	}
+
+	for _, file := range entry.Artifacts {
+		file.ExpiresAt = file.ExpiresAt.UTC()
+		view.Artifacts = append(view.Artifacts, runArtifact{
+			RunJournalArtifact: file,
+			DownloadURL: runStatusURL(
+				entry.ID,
+			) + "/artifacts/" + file.ID.String(),
+		})
+	}
+
 	if entry.Period != nil {
 		period := *entry.Period
 
@@ -398,6 +415,12 @@ func safeRunJournalError(code string) (string, string) {
 		return code, "Failed to verify run access"
 	case "no_artifacts", "render_failed", "delivery_failed":
 		return code, "Report output failed"
+	case "result_too_large":
+		return code, "Run output exceeded its size limit"
+	case "storage_full":
+		return code, "Artifact storage is full"
+	case "workspace_limit_exceeded":
+		return code, "Run workspace exceeded its size limit"
 	case "invalid_snapshot",
 		"report_load_failed",
 		"invalid_run_result",

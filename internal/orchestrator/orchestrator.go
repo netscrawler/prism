@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"support_bot/internal/artifact"
 	"support_bot/internal/db/sqlcgen"
 	"support_bot/internal/delivery/guard"
 	"support_bot/internal/export/layout"
@@ -55,6 +56,14 @@ type MessageSender interface {
 	TgText(ctx context.Context, chatID int64, text string) error
 }
 
+type reportGenerator interface {
+	Execute(
+		context.Context,
+		models.Report,
+		*pipeline.Snapshot,
+	) (generator.Result, error)
+}
+
 // Orchestrator принимает события отчётов, запускает генерацию и доставку, записывает результаты.
 type Orchestrator struct {
 	// EventC принимает события расписания и генерации отчётов.
@@ -66,7 +75,7 @@ type Orchestrator struct {
 	// rL загружает отчёты по событиям.
 	rL ReportLoader
 	// gen генерирует данные и файлы отчётов.
-	gen *generator.Generator
+	gen reportGenerator
 
 	// snd доставляет готовые отчёты.
 	snd MessageSender
@@ -76,7 +85,10 @@ type Orchestrator struct {
 	runs RunRecorder
 
 	// log записывает ход работы и ошибки.
-	log *slog.Logger
+	log               *slog.Logger
+	artifacts         *artifact.Store
+	artifactRetention time.Duration
+	maxResultBytes    int64
 }
 
 // New создаёт оркестратор с каналами событий и ограничением параллельной генерации.
@@ -111,6 +123,13 @@ func (o *Orchestrator) Start(ctx context.Context) {
 	go o.run(ctx)
 }
 
+// SetArtifactStorage configures output limits and retention before starting runs.
+func (o *Orchestrator) SetArtifactStorage(
+	store *artifact.Store, retention time.Duration, maxResultBytes int64,
+) {
+	o.artifacts, o.artifactRetention, o.maxResultBytes = store, retention, maxResultBytes
+}
+
 // Generate выполняет разовую генерацию и возвращает первый экспорт.
 func (o *Orchestrator) Generate(
 	ctx context.Context,
@@ -137,7 +156,18 @@ func (o *Orchestrator) generateFile(
 	}
 
 	result, err := o.generate(ctx, report, &run, snapshot)
+	if ctxErr := ctx.Err(); ctxErr != nil {
+		o.retainStopped(ctx, report, result, &run, err)
+
+		run.Status = models.RunStatusFailed
+		run.ErrorCode, run.Error = reportRunError(errors.Join(ctxErr, err))
+
+		return models.Data{}, run, ctxErr
+	}
+
 	if checkErr := guard.Check(ctx); checkErr != nil {
+		o.retainStopped(ctx, report, result, &run, err)
+
 		return models.Data{}, run, checkErr
 	}
 
@@ -155,6 +185,16 @@ func (o *Orchestrator) generateFile(
 		}
 
 		return models.Data{}, run, models.ErrNotFound
+	}
+
+	if err := o.publishArtifacts(ctx, run.ID, result); err != nil {
+		failArtifactPublication(&run, err)
+
+		return models.Data{}, run, err
+	}
+
+	if err := ctx.Err(); err != nil {
+		return models.Data{}, run, err
 	}
 
 	if result.Pipeline != nil && result.Pipeline.Partial() {
@@ -435,10 +475,23 @@ func (o *Orchestrator) generate(
 		run.Nodes = result.Pipeline.Telemetry
 	}
 
+	if exceedsResultLimit(result, o.maxResultBytes) {
+		return result, errors.Join(err, errResultTooLarge)
+	}
+
 	return result, err
 }
 
 func reportRunError(err error) (code, message string) {
+	switch {
+	case errors.Is(err, errResultTooLarge):
+		return "result_too_large", "Превышен размер результата запуска."
+	case errors.Is(err, pipeline.ErrWorkspaceLimit):
+		return "workspace_limit_exceeded", "Превышен размер рабочего каталога запуска."
+	case errors.Is(err, artifact.ErrStorageFull):
+		return "storage_full", "Недостаточно места в хранилище результатов."
+	}
+
 	if failure, ok := errors.AsType[*pipeline.NodeError](err); ok {
 		safeFailure := *failure
 
@@ -468,7 +521,9 @@ func (o *Orchestrator) generateAndDeliver(
 	}
 
 	result, err := o.generate(ctx, report, &run, snapshot)
-	if guard.Check(ctx) != nil {
+	if ctx.Err() != nil || guard.Check(ctx) != nil {
+		o.retainStopped(ctx, report, result, &run, err)
+
 		return run
 	}
 
@@ -477,7 +532,10 @@ func (o *Orchestrator) generateAndDeliver(
 
 		run.Status = models.RunStatusFailed
 		run.ErrorCode, run.Error = reportRunError(err)
-		o.notifyTest(ctx, kind, chatID, errText(run.ErrorCode, run.Error))
+
+		if !isRunLimit(err) {
+			o.notifyTest(ctx, kind, chatID, errText(run.ErrorCode, run.Error))
+		}
 
 		return run
 	}
@@ -490,6 +548,12 @@ func (o *Orchestrator) generateAndDeliver(
 
 	duplicate, err := o.isDuplicate(ctx, report, result, &run)
 	if err != nil {
+		if ctx.Err() != nil {
+			o.retainStopped(ctx, report, result, &run, nil)
+
+			return run
+		}
+
 		o.log.ErrorContext(ctx, "compare report hash", slog.Any("error", err))
 
 		run.Status, run.ErrorCode, run.Error = models.RunStatusFailed, "dedup_failed", "Не удалось проверить повтор отчёта."
@@ -505,6 +569,7 @@ func (o *Orchestrator) generateAndDeliver(
 
 	var outputErr error
 
+	canDeliver := true
 	if result.Pipeline != nil {
 		outputErr = result.Pipeline.OutputError()
 		if outputErr != nil {
@@ -512,11 +577,33 @@ func (o *Orchestrator) generateAndDeliver(
 			run.ErrorCode, run.Error = reportRunError(outputErr)
 		}
 
-		if !o.canDeliverGraph(ctx, result.Files, report.Recipients, &run) {
+		canDeliver = o.canDeliverGraph(
+			ctx,
+			result.Files,
+			report.Recipients,
+			&run,
+		)
+		if run.Status == models.RunStatusSkipped {
 			run.DataHash = ""
 
 			return run
 		}
+	}
+
+	if publishErr := o.publishArtifacts(
+		ctx,
+		run.ID,
+		result,
+	); publishErr != nil {
+		failArtifactPublication(&run, publishErr)
+
+		return run
+	}
+
+	if !canDeliver || ctx.Err() != nil {
+		run.DataHash = ""
+
+		return run
 	}
 
 	delivered, err := o.deliver(ctx, report, result)
@@ -659,7 +746,7 @@ func (o *Orchestrator) notifyTest(
 	chatID *int64,
 	text string,
 ) {
-	if kind != models.RunKindTest || chatID == nil {
+	if kind != models.RunKindTest || chatID == nil || ctx.Err() != nil {
 		return
 	}
 

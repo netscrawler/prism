@@ -3457,6 +3457,72 @@ paths:
           $ref: "#/components/responses/Internal"
         "503":
           $ref: "#/components/responses/LDAPUnavailable"
+  /api/v1/lk/runs/{id}/artifacts/{artifact_id}:
+    get:
+      summary: Скачать артефакт запуска
+      description: >-
+        Доступно только автору при текущем доступе к отчёту. Скачивание
+        читает готовый файл и не запускает генерацию.
+      security:
+        - cookieAuth: []
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: {type: string, format: uuid}
+        - name: artifact_id
+          in: path
+          required: true
+          schema: {type: string, format: uuid}
+      responses:
+        "200":
+          description: Файл с Content-Type сохранённого формата.
+          headers:
+            Content-Disposition:
+              schema: {type: string}
+              example: attachment; filename=report.pdf
+            Cache-Control:
+              schema: {type: string, const: no-store}
+            X-Content-Type-Options:
+              schema: {type: string, const: nosniff}
+            X-Request-ID:
+              $ref: "#/components/headers/XRequestID"
+          content:
+            "*/*":
+              schema: {type: string, format: binary}
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          description: Запуск ещё не завершён (result_not_ready).
+          headers:
+            X-Request-ID:
+              $ref: "#/components/headers/XRequestID"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "410":
+          description: >-
+            Срок истёк, метаданные ещё сохранены (result_expired),
+            либо файл недоступен при наличии действующих метаданных (result_unavailable).
+          headers:
+            X-Request-ID:
+              $ref: "#/components/headers/XRequestID"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "500":
+          $ref: "#/components/responses/Internal"
+        "503":
+          $ref: "#/components/responses/LDAPUnavailable"
   /api/v1/lk/schema/report:
     get:
       summary: Получить схему отчёта
@@ -4058,9 +4124,9 @@ components:
             preset: {type: string, enum: [today, yesterday, week, month]}
         artifacts:
           type: array
-          description: Пустой массив до подключения хранилища артефактов.
-          maxItems: 0
-          items: {}
+          description: Неистёкшие результаты завершённого запуска, которые автор вправе скачать.
+          items:
+            $ref: "#/components/schemas/RunArtifact"
         error:
           type: [object, "null"]
           additionalProperties: false
@@ -4070,6 +4136,22 @@ components:
             message: {type: string}
             request_id: {type: string}
         skip_reason: {type: [string, "null"]}
+    RunArtifact:
+      type: object
+      additionalProperties: false
+      required: [id, export_node, format, name, content_type, size_bytes, expires_at, download_url]
+      properties:
+        id: {type: string, format: uuid}
+        export_node: {type: string}
+        format: {type: string, enum: [text, html, png, pdf, csv, xlsx]}
+        name: {type: string}
+        content_type: {type: string}
+        size_bytes: {type: integer, format: int64, minimum: 0}
+        expires_at: {type: string, format: date-time}
+        download_url:
+          type: string
+          format: uri-reference
+          pattern: '^/api/v1/lk/runs/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/artifacts/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
     RunFull:
       unevaluatedProperties: false
       allOf:

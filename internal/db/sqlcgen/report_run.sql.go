@@ -181,6 +181,20 @@ with visible as (
                then j.snapshot -> 'period'
            end as period,
            case
+               when j.author_id = $9::uuid and r.id is not null and not r.archived
+                   and j.state not in ('queued', 'running', 'skipped')
+                   and ($8::boolean or
+                       (j.kind in ('web', 'lk') and report_visible_to(r.id, r.active, r.archived, r.all_access, $9::uuid)))
+               then (
+                   select jsonb_agg(to_jsonb(a) order by a.id)
+                   from (
+                       select id, export_node, format, name, content_type, size_bytes, expires_at
+                       from artifacts
+                       where run_id = j.id and expires_at > statement_timestamp()
+                   ) a
+               )
+           end as artifacts,
+           case
                when j.kind = 'lk' then 'telegram'
                when j.kind = 'web' and j.snapshot ->> 'telegram_chat_id' is not null then 'telegram'
                when j.kind = 'web' then 'file'

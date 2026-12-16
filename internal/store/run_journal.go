@@ -33,6 +33,28 @@ type RunJournalEntry struct {
 	ScheduledAt    *time.Time                `json:"scheduled_at"`
 	DeadlineAt     *time.Time                `json:"deadline_at"`
 	Nodes          []models.RunNodeTelemetry `json:"-"`
+	Artifacts      []RunJournalArtifact      `json:"artifacts"`
+}
+
+// RunJournalArtifact holds the public fields of a downloadable artifact.
+type RunJournalArtifact struct {
+	ID          uuid.UUID `json:"id"`
+	ExportNode  string    `json:"export_node"`
+	Format      string    `json:"format"`
+	Name        string    `json:"name"`
+	ContentType string    `json:"content_type"`
+	SizeBytes   int64     `json:"size_bytes"`
+	ExpiresAt   time.Time `json:"expires_at"`
+}
+
+// ArtifactForDownload checks the run owner and current report visibility before returning metadata.
+func (s *RunStore) ArtifactForDownload(
+	ctx context.Context,
+	filter sqlcgen.GetRunArtifactForDownloadParams,
+) (sqlcgen.GetRunArtifactForDownloadRow, error) {
+	row, err := s.q.GetRunArtifactForDownload(ctx, filter)
+
+	return row, translateNoRows(err)
 }
 
 // Journal applies the same visibility predicate to the page and its total.

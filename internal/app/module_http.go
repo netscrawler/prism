@@ -11,6 +11,7 @@ import (
 	"support_bot/internal/alert"
 	apihttp "support_bot/internal/api/http"
 	apihandlers "support_bot/internal/api/http/handlers"
+	"support_bot/internal/artifact"
 	"support_bot/internal/auth"
 	"support_bot/internal/auth/ldap"
 	"support_bot/internal/config"
@@ -47,6 +48,7 @@ func newRunsHandler(
 	executor *runqueue.Executor,
 	snapshots store.RunSnapshots,
 	journal *store.RunStore,
+	artifacts *artifact.Store,
 	log *slog.Logger,
 ) *apihandlers.RunsHandler {
 	return apihandlers.NewRunsHandler(
@@ -58,6 +60,7 @@ func newRunsHandler(
 			log,
 		),
 		journal,
+		artifacts,
 		log,
 	)
 }
@@ -314,6 +317,10 @@ func newMetricsServer(
 	metrics.RegisterPool(db.GetConn().Stat)
 	metrics.RegisterConnections(sources)
 	metrics.RegisterRunQueue(sqlcgen.New(db.GetConn()))
+
+	if cfg.Storage.Path != "" {
+		metrics.RegisterArtifactStorage(sqlcgen.New(db.GetConn()))
+	}
 
 	srv := metrics.NewServer(cfg.Metrics.Addr, func(ctx context.Context) error {
 		if !executor.Ready() {

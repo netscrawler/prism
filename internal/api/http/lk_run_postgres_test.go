@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"support_bot/internal/api/http/handlers"
+	"support_bot/internal/artifact"
 	"support_bot/internal/audit"
 	"support_bot/internal/auth"
 	"support_bot/internal/lk"
@@ -621,11 +622,13 @@ func TestPostgresBotRunReplaysPinnedRevisionAndRechecksViewerAccess(
 }
 
 type lkRunFixture struct {
-	pool      *pgxpool.Pool
-	mux       http.Handler
-	sessions  *auth.Sessions
-	admission *service.RunAdmission
-	ready     bool
+	pool         *pgxpool.Pool
+	mux          http.Handler
+	sessions     *auth.Sessions
+	admission    *service.RunAdmission
+	artifacts    *artifact.Store
+	artifactPath string
+	ready        bool
 }
 
 func (f *lkRunFixture) checkRunAudit(
@@ -658,10 +661,16 @@ func newLKRunFixture(t *testing.T, queueSize int) *lkRunFixture {
 
 	pool := testpostgres.NewPool(t, "../../../migrations/init.sql")
 	log := slog.New(slog.DiscardHandler)
+	artifactPath := t.TempDir()
+	artifacts := artifact.NewStore(pool, artifactPath, 1<<20)
+	require.NoError(t, artifacts.Prepare())
+
 	fixture := &lkRunFixture{
-		pool:     pool,
-		sessions: auth.NewSessions(pool),
-		ready:    true,
+		pool:         pool,
+		sessions:     auth.NewSessions(pool),
+		ready:        true,
+		artifacts:    artifacts,
+		artifactPath: artifactPath,
 	}
 	deps := testLK(log)
 
@@ -675,6 +684,7 @@ func newLKRunFixture(t *testing.T, queueSize int) *lkRunFixture {
 	deps.Runs = handlers.NewRunsHandler(
 		fixture.admission,
 		store.NewRunStore(pool),
+		artifacts,
 		log,
 	)
 	fixture.mux = New(

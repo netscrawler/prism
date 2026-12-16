@@ -8,6 +8,8 @@ import (
 	"sync/atomic"
 	"time"
 
+	"support_bot/internal/artifact"
+	"support_bot/internal/db"
 	"support_bot/internal/db/sqlcgen"
 
 	"github.com/jackc/pgx/v5"
@@ -33,6 +35,7 @@ type Executor struct {
 	publicMu     sync.Mutex
 	publicRuns   sync.WaitGroup
 	runContext   context.Context
+	artifacts    *artifact.Store
 }
 
 // NewExecutor создаёт координатор с выделенной сессией PostgreSQL.
@@ -52,6 +55,15 @@ func NewExecutor(
 
 // Ready показывает, что исполнитель удерживает блокировку и принимает работу.
 func (e *Executor) Ready() bool { return e.ready.Load() }
+
+// SetArtifactStorage configures retention and cleanup before starting the executor.
+func (e *Executor) SetArtifactStorage(
+	store *artifact.Store,
+	retention time.Duration,
+) {
+	e.artifacts = store
+	e.queue.artifactRetention = retention
+}
 
 // Start получает блокировку, восстанавливает журнал и запускает компоненты.
 // При занятой блокировке приложение может обслуживать запросы без запуска отчётов.
@@ -82,7 +94,7 @@ func (e *Executor) Start(
 	}
 
 	// Восстанавливаем журнал в той же сессии, которая держит блокировку.
-	recovered, err := q.InterruptStaleRunningRuns(ctx)
+	recovered, err := e.recoverRuns(ctx, lease)
 	if err != nil {
 		e.closeLease(lease)
 
@@ -91,6 +103,20 @@ func (e *Executor) Start(
 
 	for _, run := range recovered {
 		e.queue.publishSystemRun(ctx, run)
+	}
+
+	if e.artifacts != nil {
+		if err := e.artifacts.ResetWorkdir(); err != nil {
+			e.closeLease(lease)
+
+			return err
+		}
+
+		if _, err := e.artifacts.Cleanup(ctx); err != nil {
+			e.closeLease(lease)
+
+			return fmt.Errorf("clean artifact storage on startup: %w", err)
+		}
 	}
 
 	lifetime := context.WithoutCancel(ctx)
@@ -108,6 +134,37 @@ func (e *Executor) Start(
 	go e.supervise(claims, runs, lease, handle, schedule)
 
 	return nil
+}
+
+func (e *Executor) recoverRuns(
+	ctx context.Context,
+	lease *pgx.Conn,
+) ([]sqlcgen.Run, error) {
+	var rows []sqlcgen.Run
+
+	err := db.ExecTx(ctx, lease, func(q *sqlcgen.Queries) error {
+		var err error
+
+		rows, err = q.InterruptStaleRunningRuns(ctx)
+		if err != nil {
+			return err
+		}
+
+		for _, row := range rows {
+			if expiryErr := e.queue.setArtifactExpiry(
+				ctx,
+				q,
+				row.ID,
+				row.FinishedAt.Time,
+			); expiryErr != nil {
+				return expiryErr
+			}
+		}
+
+		return nil
+	})
+
+	return rows, err
 }
 
 // Stop прекращает приём и даёт начатым запускам время завершиться.
@@ -165,6 +222,10 @@ func (e *Executor) supervise(
 		components.Go(func() { schedule(claims) })
 	}
 
+	if e.artifacts != nil {
+		components.Go(func() { e.cleanArtifacts(claims) })
+	}
+
 	finished, markFinished := context.WithCancel(context.WithoutCancel(runs))
 
 	go func() {
@@ -196,6 +257,25 @@ func (e *Executor) supervise(
 				<-finished.Done()
 
 				return
+			}
+		}
+	}
+}
+
+func (e *Executor) cleanArtifacts(ctx context.Context) {
+	ticker := time.NewTicker(time.Hour)
+	defer ticker.Stop()
+
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			if _, err := e.artifacts.Cleanup(
+				ctx,
+			); err != nil &&
+				ctx.Err() == nil {
+				e.log.Warn("artifact cleanup failed")
 			}
 		}
 	}

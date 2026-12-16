@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	apihttp "support_bot/internal/api/http"
@@ -59,6 +60,10 @@ type Config struct {
 	DuckDB duck.Config `comment:"Настройки DuckDB для запуска графа." yaml:"duckdb"`
 	// Run задаёт параметры рабочих каталогов запусков.
 	Run runConfig `comment:"Рабочие каталоги запусков графа." yaml:"run"`
+	// Storage задаёт каталог и общую квоту хранилища результатов.
+	Storage storageConfig `comment:"Хранилище результатов запусков." yaml:"storage"`
+	// Retention задаёт срок хранения файлов.
+	Retention retentionConfig `comment:"Срок хранения результатов запусков." yaml:"retention"`
 	// Export задаёт параметры постраничного рендера.
 	Export exportConfig `comment:"Экспорт отчётов." yaml:"export"`
 	// Delivery задаёт настройки повторов доставки.
@@ -78,6 +83,10 @@ const (
 	defaultJobsQueueTimeout = 10 * time.Minute
 	defaultJobsShutdown     = 30 * time.Second
 	defaultReportTimezone   = "Europe/Moscow"
+	defaultStorageMaxBytes  = 10 << 30
+	defaultResultMaxBytes   = 100 << 20
+	defaultWorkspaceBytes   = 1 << 30
+	defaultArtifactTTL      = 24 * time.Hour
 )
 
 type jobs struct {
@@ -99,7 +108,18 @@ func defaultJobs() jobs {
 }
 
 type runConfig struct {
-	Workdir string `comment:"Родительский каталог для рабочих каталогов запусков. Пустое значение использует системный временный каталог." env:"RUN_WORKDIR" yaml:"workdir"`
+	Workdir           string `comment:"Родительский каталог для рабочих каталогов запусков. Пустое значение использует системный временный каталог."                                                                                                env:"RUN_WORKDIR"             yaml:"workdir"`
+	MaxResultBytes    int64  `comment:"Суммарный лимит результатов одного запуска в байтах."                                                                                                                                                        env:"RUN_MAX_RESULT_BYTES"    yaml:"max_result_bytes"`
+	WorkspaceMaxBytes int64  `comment:"Лимит рабочего каталога одного запуска в байтах."                                                                                                                                                            env:"RUN_WORKSPACE_MAX_BYTES" yaml:"workspace_max_bytes"`
+}
+
+type storageConfig struct {
+	Path     string `comment:"Постоянный локальный каталог вне web-root. Обязателен при включённом ЛК."                                                       env:"STORAGE_PATH"      yaml:"path"`
+	MaxBytes int64  `comment:"Общая квота хранилища результатов в байтах."                                                                                    env:"STORAGE_MAX_BYTES" yaml:"max_bytes"`
+}
+
+type retentionConfig struct {
+	Artifacts time.Duration `comment:"Срок хранения файлов после завершения запуска." env:"ARTIFACTS_RETENTION" yaml:"artifacts"`
 }
 
 type exportConfig struct {
@@ -135,6 +155,12 @@ func Load(path string) (*Config, error) {
 	cfg := Config{
 		Jobs:           defaultJobs(),
 		ReportTimezone: defaultReportTimezone,
+		Run: runConfig{
+			MaxResultBytes:    defaultResultMaxBytes,
+			WorkspaceMaxBytes: defaultWorkspaceBytes,
+		},
+		Storage:   storageConfig{MaxBytes: defaultStorageMaxBytes},
+		Retention: retentionConfig{Artifacts: defaultArtifactTTL},
 	}
 
 	configPath := fetchConfigPath(path)
@@ -219,21 +245,29 @@ func (c Config) Validate() error {
 	need("database.host", c.Database.Host == "")
 	need("database.user", c.Database.User == "")
 	need("database.name", c.Database.Name == "")
+	need(
+		"storage.path",
+		c.LK.Enabled && strings.TrimSpace(c.Storage.Path) == "",
+	)
 
 	for _, field := range []struct {
 		name string
 		ok   bool
 	}{
-		{"concurrency", c.Jobs.Concurrency > 0},
-		{"queue_size", c.Jobs.QueueSize > 0},
-		{"run_timeout", c.Jobs.RunTimeout > 0},
-		{"queue_timeout", c.Jobs.QueueTimeout > 0},
-		{"shutdown_timeout", c.Jobs.ShutdownTimeout > 0},
+		{"jobs.concurrency", c.Jobs.Concurrency > 0},
+		{"jobs.queue_size", c.Jobs.QueueSize > 0},
+		{"jobs.run_timeout", c.Jobs.RunTimeout > 0},
+		{"jobs.queue_timeout", c.Jobs.QueueTimeout > 0},
+		{"jobs.shutdown_timeout", c.Jobs.ShutdownTimeout > 0},
+		{"storage.max_bytes", c.Storage.MaxBytes > 0},
+		{"run.max_result_bytes", c.Run.MaxResultBytes > 0},
+		{"run.workspace_max_bytes", c.Run.WorkspaceMaxBytes > 0},
+		{"retention.artifacts", c.Retention.Artifacts > 0},
 	} {
 		if !field.ok {
 			errs = append(
 				errs,
-				fmt.Errorf("jobs.%s: must be positive", field.name),
+				fmt.Errorf("%s: must be positive", field.name),
 			)
 		}
 	}

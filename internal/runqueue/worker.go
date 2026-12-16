@@ -266,11 +266,11 @@ func (q *Queue) finish(
 	result Result,
 ) error {
 	return db.ExecTx(ctx, q.pool, func(tx *sqlcgen.Queries) error {
-		return saveRunResult(ctx, tx, id, finished, result)
+		return q.saveRunResult(ctx, tx, id, finished, result)
 	})
 }
 
-func saveRunResult(
+func (q *Queue) saveRunResult(
 	ctx context.Context,
 	tx *sqlcgen.Queries,
 	id pgtype.UUID,
@@ -317,6 +317,15 @@ func saveRunResult(
 		return errRunNotRunning
 	}
 
+	if expiryErr := q.setArtifactExpiry(
+		ctx,
+		tx,
+		id,
+		finished,
+	); expiryErr != nil {
+		return expiryErr
+	}
+
 	if dedupReport.Valid {
 		if saveErr := tx.SaveRunDedupHash(ctx, sqlcgen.SaveRunDedupHashParams{
 			ReportID: dedupReport, Hash: result.DataHash,
@@ -341,6 +350,29 @@ func saveRunResult(
 			RunID: id, Nodes: nodes,
 		},
 	)
+}
+
+func (q *Queue) setArtifactExpiry(
+	ctx context.Context,
+	tx *sqlcgen.Queries,
+	id pgtype.UUID,
+	finished time.Time,
+) error {
+	if q.artifactRetention == 0 {
+		return nil
+	}
+
+	err := tx.SetRunArtifactExpiry(ctx, sqlcgen.SetRunArtifactExpiryParams{
+		RunID: id,
+		ExpiresAt: pgtype.Timestamptz{
+			Time: finished.Add(q.artifactRetention), Valid: true,
+		},
+	})
+	if err != nil {
+		return fmt.Errorf("set artifact expiry: %w", err)
+	}
+
+	return nil
 }
 
 func (q *Queue) sweep(ctx context.Context, log *slog.Logger) {

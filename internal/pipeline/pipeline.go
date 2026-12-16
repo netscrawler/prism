@@ -51,6 +51,8 @@ type Snapshot struct {
 // Config задаёт корневой рабочий каталог и ограничения выполнения.
 type Config struct {
 	Workdir           string
+	DedicatedWorkdir  bool
+	WorkspaceMaxBytes int64
 	DuckDB            duck.Config
 	SourceParallelism int
 	Browser           *browser.Pool
@@ -254,7 +256,7 @@ func (r *Runner) Run(
 		return result, ctxErr
 	}
 
-	workdir, err := os.MkdirTemp(r.config.Workdir, "report-run-")
+	workdir, err := r.openWorkspace(snap.RunID)
 	if err != nil {
 		return result, fmt.Errorf("create report workspace: %w", err)
 	}
@@ -268,19 +270,36 @@ func (r *Runner) Run(
 		}
 	}()
 
+	var finish func() error
+
+	if r.config.WorkspaceMaxBytes > 0 {
+		ctx, finish = watchWorkspace(ctx, workdir, r.config.WorkspaceMaxBytes)
+	}
+
 	session, err := duck.NewSession(ctx, workdir, r.config.DuckDB)
+	if session != nil {
+		defer func() {
+			if closeErr := session.Close(); closeErr != nil {
+				err = errors.Join(
+					err,
+					fmt.Errorf("close report DuckDB: %w", closeErr),
+				)
+			}
+		}()
+	}
+
+	if finish != nil {
+		defer func() {
+			// Check before closing DuckDB, which can remove spill files.
+			if workspaceErr := finish(); workspaceErr != nil {
+				err = errors.Join(err, workspaceErr)
+			}
+		}()
+	}
+
 	if err != nil {
 		return result, fmt.Errorf("open report DuckDB: %w", err)
 	}
-
-	defer func() {
-		if closeErr := session.Close(); closeErr != nil {
-			err = errors.Join(
-				err,
-				fmt.Errorf("close report DuckDB: %w", closeErr),
-			)
-		}
-	}()
 
 	values := make(map[string]any, len(snap.Params.Values)+2)
 	maps.Copy(values, snap.Params.Values)

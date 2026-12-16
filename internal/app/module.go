@@ -26,7 +26,7 @@ var Module = fx.Options(
 	telegramModule,
 	reportPipelineModule,
 	httpModule,
-	fx.Provide(newRunQueue, newRunExecutor),
+	fx.Provide(newArtifactStore, newRunQueue, newRunExecutor),
 	// fx's dependency graph is lazy — these components have no other
 	// dependents, so force their construction here to register their
 	// fx.Lifecycle hooks.
