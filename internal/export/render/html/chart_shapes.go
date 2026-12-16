@@ -17,14 +17,19 @@ func slicesChart(chart *document.ChartView, opt option) {
 	data := make([]option, 0, len(series.Points))
 
 	for _, point := range series.Points {
-		data = append(data, option{
+		item := option{
 			nameField: format.FormatValue(
 				point.Label,
 				chart.Formats.Label,
 				chart.Location,
 			),
 			valueField: point.Value,
-		})
+		}
+		if chart.Clickable {
+			item[rowIndexField] = point.RowIndex
+		}
+
+		data = append(data, item)
 	}
 
 	item := option{
@@ -54,6 +59,7 @@ type treemapNode struct {
 	Name     string         `json:"name"`
 	Value    any            `json:"value,omitempty"`
 	Children []*treemapNode `json:"children,omitempty"`
+	RowIndex *int           `json:"row_index,omitempty"`
 }
 
 func treemap(chart *document.ChartView, opt option) {
@@ -111,6 +117,11 @@ func treemapNodes(
 			chart.Location,
 		)
 		node.Value = point.Value
+
+		if chart.Clickable {
+			node.RowIndex = new(point.RowIndex)
+		}
+
 		placed[node] = true
 
 		if point.Parent == nil {
@@ -155,6 +166,11 @@ func gauge(chart *document.ChartView, opt option) {
 		colors = append(colors, []any{1.0, thresholds[len(thresholds)-1].Color})
 	}
 
+	data := option{valueField: view.Value}
+	if chart.Clickable {
+		data[rowIndexField] = 0
+	}
+
 	opt[seriesField] = []option{
 		{
 			typeField:   "gauge",
@@ -164,7 +180,7 @@ func gauge(chart *document.ChartView, opt option) {
 			centerField: chartCenter(chart.Legend),
 			"radius":    "78%",
 			"axisLine":  option{"lineStyle": option{colorField: colors}},
-			dataField:   []option{{valueField: view.Value}},
+			dataField:   []option{data},
 			formatField: chartFormat(view.Format),
 		},
 	}
@@ -211,6 +227,14 @@ func radar(chart *document.ChartView, opt option) {
 			[]option{{nameField: row.Title, valueField: values}},
 			chartFormat(row.Format),
 		)
+		if chart.Clickable {
+			indices := make([]int, len(row.Points))
+			for i, point := range row.Points {
+				indices[i] = point.RowIndex
+			}
+
+			item[rowIndicesField] = indices
+		}
 
 		series = append(series, item)
 	}
@@ -249,7 +273,7 @@ func sankey(chart *document.ChartView, opt option) {
 	links := make([]option, 0, len(series.Points))
 	for _, point := range series.Points {
 		if point.Value != nil {
-			links = append(links, option{
+			edge := option{
 				"source": addNode(point.Source, chart.Formats.Source),
 				"target": addNode(point.Target, chart.Formats.Target),
 				"source_name": format.FormatValue(
@@ -263,7 +287,12 @@ func sankey(chart *document.ChartView, opt option) {
 					chart.Location,
 				),
 				valueField: point.Value,
-			})
+			}
+			if chart.Clickable {
+				edge[rowIndexField] = point.RowIndex
+			}
+
+			links = append(links, edge)
 		}
 	}
 

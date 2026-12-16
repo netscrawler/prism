@@ -56,6 +56,7 @@ var reportTemplate = template.Must(
 		"chartJSON":    chartJSON,
 		"columnWidths": layout.ColumnWidths,
 		"cssColor":     cssColor,
+		"increment":    func(value int) int { return value + 1 },
 		"miniBar":      miniBar,
 		"tableGroups":  tableGroups,
 		"totalCells":   totalCells,

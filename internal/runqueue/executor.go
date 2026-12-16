@@ -146,6 +146,12 @@ func (e *Executor) Start(
 
 			return fmt.Errorf("clean artifact storage on startup: %w", err)
 		}
+
+		if err := e.artifacts.CleanupDashboards(ctx); err != nil {
+			e.closeLease(lease)
+
+			return fmt.Errorf("clean dashboard storage on startup: %w", err)
+		}
 	}
 
 	leaseState := runLease{
@@ -308,6 +314,9 @@ func (e *Executor) cleanArtifacts(ctx context.Context) {
 	ticker := time.NewTicker(time.Hour)
 	defer ticker.Stop()
 
+	daily := time.NewTicker(24 * time.Hour)
+	defer daily.Stop()
+
 	for {
 		select {
 		case <-ctx.Done():
@@ -318,6 +327,14 @@ func (e *Executor) cleanArtifacts(ctx context.Context) {
 			); err != nil &&
 				ctx.Err() == nil {
 				e.log.Warn("artifact cleanup failed")
+			}
+
+		case <-daily.C:
+			if err := e.artifacts.CleanupDashboards(
+				ctx,
+			); err != nil &&
+				ctx.Err() == nil {
+				e.log.Warn("dashboard cleanup failed")
 			}
 		}
 	}

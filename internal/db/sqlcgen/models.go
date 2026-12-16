@@ -147,6 +147,20 @@ type CronTick struct {
 	SkipReason  *string
 }
 
+type DashboardVersion struct {
+	ReportID     pgtype.UUID
+	NodeID       string
+	RunID        pgtype.UUID
+	CreatedAt    pgtype.Timestamptz
+	Period       []byte
+	Params       []byte
+	HtmlPath     string
+	SizeBytes    int64
+	ScriptHashes []string
+	ClickMap     []byte
+	Defaults     bool
+}
+
 type DedupState struct {
 	ReportID  pgtype.UUID
 	Hash      string

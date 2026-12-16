@@ -616,12 +616,21 @@ func (o *Orchestrator) generateAndDeliver(
 		return run
 	}
 
-	if publishErr := o.publishArtifacts(
+	publishErr := o.publishArtifacts(
 		ctx,
 		run.ID,
 		result,
-	); publishErr != nil {
+	)
+
+	effects.dashboardSaved, err = o.publishDashboards(ctx, run, result.Pipeline)
+	effects.outputErr = errors.Join(effects.outputErr, err)
+
+	if publishErr != nil {
 		failArtifactPublication(&run, publishErr)
+
+		if effects.dashboardSaved {
+			run.Status = models.RunStatusPartial
+		}
 
 		return run
 	}

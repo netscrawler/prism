@@ -29,7 +29,10 @@ const (
 	enumKey        = "enum"
 	patternKey     = "pattern"
 	minLengthKey   = "minLength"
+	minimumKey     = "minimum"
+	maximumKey     = "maximum"
 	booleanType    = "boolean"
+	integerType    = "integer"
 	stringType     = "string"
 	objectType     = "object"
 	arrayType      = "array"
@@ -85,7 +88,7 @@ func buildReportSchema() schema {
 	}
 
 	root := objectSchema(schema{
-		"schema_version": schema{typeKey: "integer", constKey: Version},
+		"schema_version": schema{typeKey: integerType, constKey: Version},
 		"name": schema{
 			typeKey:    stringType,
 			patternKey: `^[A-Za-z0-9_.-]{1,64}$`,
@@ -100,6 +103,20 @@ func buildReportSchema() schema {
 			enumKey:    models.PeriodPresets(),
 			defaultKey: defaultPeriod,
 		},
+		"history": objectSchema(schema{
+			"days": schema{
+				typeKey:    integerType,
+				minimumKey: 1,
+				maximumKey: maxHistoryDays,
+				defaultKey: defaultHistoryDays,
+			},
+			"max_versions": schema{
+				typeKey:    integerType,
+				minimumKey: 1,
+				maximumKey: maxHistoryVersions,
+				defaultKey: defaultHistoryMaxVersions,
+			},
+		}),
 		"parameters": schema{typeKey: arrayType, itemsKey: parameterSchema()},
 		nodesKey: schema{
 			typeKey: arrayType, itemsKey: schema{oneOfKey: variants},
@@ -148,11 +165,11 @@ func parameterSchema() schema {
 		},
 		enumKey: schema{
 			typeKey:  arrayType,
-			itemsKey: schema{typeKey: []string{stringType, "integer"}},
+			itemsKey: schema{typeKey: []string{stringType, integerType}},
 		},
 		"options_from": optionsFrom,
-		"minimum":      bound,
-		"maximum":      bound,
+		minimumKey:     bound,
+		maximumKey:     bound,
 		patternKey:     schema{typeKey: stringType},
 	}, "name", typeKey)
 }
@@ -215,12 +232,16 @@ func buildNodeSchema(def component.Def) schema {
 }
 
 func objectSchema(properties schema, required ...string) schema {
-	return schema{
+	object := schema{
 		typeKey:                objectType,
 		propertiesKey:          properties,
-		requiredKey:            required,
 		"additionalProperties": false,
 	}
+	if len(required) > 0 {
+		object[requiredKey] = required
+	}
+
+	return object
 }
 
 func referencesSchema(items schema) schema {

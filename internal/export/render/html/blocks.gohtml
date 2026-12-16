@@ -1,5 +1,5 @@
 {{define "block"}}
-    <section class="blk" data-block-id="{{.ID}}" style="grid-column: span {{.Width}}">
+    <section class="blk" data-block-id="{{.ID}}"{{if .Click}} data-clickable="true"{{end}} style="grid-column: span {{.Width}}">
         {{with .Title}}<h2 class="blk-title">{{.}}</h2>{{end}}
         {{with .Table}}
             {{template "table" .}}
@@ -22,6 +22,7 @@
 
 {{define "table"}}
     {{$table := .}}
+    {{$rowIndex := 0}}
     <div class="table-scroll">
         <table class="report-table">
             <colgroup>
@@ -45,7 +46,7 @@
                             </tr>
                         {{end}}
                         {{range .Cells}}
-                            <tr class="table-row">
+                            <tr class="table-row"{{if $table.Clickable}} data-row-index="{{$rowIndex}}"{{end}}>
                                 {{range $i, $cell := .}}
                                     {{$column := index $table.Columns $i}}
                                     <td class="align-{{alignment $column.Align}}{{if .Style.Bold}} cell-bold{{end}}{{if .Style.Italic}} cell-italic{{end}}"
@@ -57,7 +58,7 @@
                                         {{- end -}}
                                     </td>
                                 {{end}}
-                            </tr>
+                            </tr>{{ $rowIndex = increment $rowIndex }}
                         {{end}}
                         {{if .Totals}}{{template "totals" (totalCells $table.Columns .Totals)}}{{end}}
                     </tbody>

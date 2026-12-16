@@ -397,8 +397,9 @@ func (s RunSnapshots) restore(
 
 	if snapshot.Period != nil {
 		graph.Period = pipeline.Period{
-			From: snapshot.Period.From,
-			To:   snapshot.Period.To,
+			From:   snapshot.Period.From,
+			To:     snapshot.Period.To,
+			Preset: snapshot.Period.Preset,
 		}
 	}
 

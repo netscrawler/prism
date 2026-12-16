@@ -18,6 +18,11 @@ const (
 	maxXUIBytes    = 256 << 10
 	maxFieldErrors = 100
 	defaultPeriod  = "today"
+
+	defaultHistoryDays        = 90
+	defaultHistoryMaxVersions = 200
+	maxHistoryDays            = 3650
+	maxHistoryVersions        = 10000
 )
 
 // Report задаёт граф отчёта и ссылки на общие сущности по имени.
@@ -30,11 +35,18 @@ type Report struct {
 	Dedup         bool           `json:"dedup"`
 	UsesPeriod    bool           `json:"uses_period"`
 	DefaultPeriod string         `json:"default_period"`
+	History       History        `json:"history,omitzero"`
 	Parameters    []params.Decl  `json:"parameters,omitempty"`
 	Nodes         []Node         `json:"nodes"`
 	Recipients    []string       `json:"recipients,omitempty"`
 	Crons         []string       `json:"crons,omitempty"`
 	XUI           jsontext.Value `json:"x-ui,omitempty"`
+}
+
+// History задаёт срок и число сохраняемых версий каждого дашборда отчёта.
+type History struct {
+	Days        int `json:"days"`
+	MaxVersions int `json:"max_versions"`
 }
 
 // Node описывает одну операцию графа.
@@ -74,7 +86,14 @@ func checkType(dec *jsontext.Decoder, target any) error {
 
 // Parse читает структуру DSL v2, сохраняет сырые JSON-объекты и применяет значения по умолчанию.
 func Parse(raw []byte) (Report, error) {
-	report := Report{UsesPeriod: true, DefaultPeriod: defaultPeriod}
+	report := Report{
+		UsesPeriod:    true,
+		DefaultPeriod: defaultPeriod,
+		History: History{
+			Days:        defaultHistoryDays,
+			MaxVersions: defaultHistoryMaxVersions,
+		},
+	}
 	if err := json.Unmarshal(
 		raw,
 		&report,

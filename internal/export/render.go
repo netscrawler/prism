@@ -34,6 +34,13 @@ type Artifact struct {
 	Name        string        `json:"name"`
 	ContentType string        `json:"content_type"`
 	Bytes       []byte        `json:"bytes"`
+	HTML        *HTMLMetadata `json:"-"`
+}
+
+// HTMLMetadata содержит хеши скриптов и серверную карту кликов дашборда.
+type HTMLMetadata struct {
+	ScriptHashes []string
+	ClickMap     document.ClickMap
 }
 
 // Output содержит успешные артефакты и ошибки отдельных форматов.
@@ -60,20 +67,27 @@ func render(ctx context.Context, in Input, printPaged printPages) Output {
 	wantPDF := slices.Contains(in.Formats, layout.FormatPDF)
 	wantPNG := slices.Contains(in.Formats, layout.FormatPNG)
 	wantPaged := wantPDF || wantPNG
-	wantMarkup := wantPaged || slices.Contains(in.Formats, layout.FormatHTML)
+	wantHTML := slices.Contains(in.Formats, layout.FormatHTML)
+	wantMarkup := wantPaged || wantHTML
 	wantXLSX := slices.Contains(in.Formats, layout.FormatXLSX)
 
 	var (
 		doc        *document.Doc
 		resolveErr error
 		markup     []byte
+		hashes     []string
 		paged      browser.Result
 		workbook   []byte
 	)
 
 	if wantMarkup || wantXLSX ||
 		slices.Contains(in.Formats, layout.FormatText) {
-		doc, resolveErr = document.Resolve(
+		resolve := document.Resolve
+		if wantHTML {
+			resolve = document.ResolveDashboard
+		}
+
+		doc, resolveErr = resolve(
 			ctx,
 			in.Tables,
 			in.Layout,
@@ -96,6 +110,7 @@ func render(ctx context.Context, in Input, printPaged printPages) Output {
 		rendered, err := html.Render(doc)
 
 		markup, htmlErr = rendered.HTML, err
+		hashes = rendered.ScriptHashes
 	}
 
 	if wantPaged || len(chartIDs) > 0 {
@@ -133,13 +148,7 @@ func render(ctx context.Context, in Input, printPaged printPages) Output {
 	for _, format := range in.Formats {
 		switch format {
 		case layout.FormatHTML:
-			out.add(
-				format,
-				name+".html",
-				"text/html; charset=utf-8",
-				markup,
-				htmlErr,
-			)
+			out.addHTML(name, markup, hashes, doc, htmlErr)
 
 		case layout.FormatPDF:
 			out.add(
@@ -339,6 +348,30 @@ func (out *Output) add(
 		out.Artifacts,
 		Artifact{Format: format, Name: name, ContentType: mime, Bytes: data},
 	)
+}
+
+func (out *Output) addHTML(
+	name string, markup []byte, hashes []string, doc *document.Doc, err error,
+) {
+	var clicks document.ClickMap
+
+	if err == nil {
+		clicks, err = doc.ClickMap()
+	}
+
+	if err != nil {
+		out.Errors[layout.FormatHTML] = err
+
+		return
+	}
+
+	out.Artifacts = append(out.Artifacts, Artifact{
+		Format:      layout.FormatHTML,
+		Name:        name + ".html",
+		ContentType: "text/html; charset=utf-8",
+		Bytes:       markup,
+		HTML:        &HTMLMetadata{ScriptHashes: hashes, ClickMap: clicks},
+	})
 }
 
 func (out *Output) addCSV(

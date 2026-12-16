@@ -90,7 +90,7 @@ func cartesianSeries(
 		kind = "line"
 	}
 
-	data := cartesianData(chart, series, categories, stackDomain)
+	data, rowIndices := cartesianData(chart, series, categories, stackDomain)
 
 	encode := option{"x": 0, "y": 1, tooltipField: []int{1}}
 	if chart.Horizontal {
@@ -100,6 +100,9 @@ func cartesianSeries(
 	item := plottedSeries(kind, series, data, chartFormat(valueFormat))
 
 	item["encode"] = encode
+	if chart.Clickable {
+		item[rowIndicesField] = rowIndices
+	}
 
 	if chart.Kind == layout.ChartKindArea {
 		item["areaStyle"] = option{}
@@ -147,43 +150,59 @@ func cartesianData(
 	series document.Series,
 	categories chartCategories,
 	stackDomain []int64,
-) [][]any {
+) ([][]any, []any) {
 	if stackDomain != nil {
-		return stackedTimePoints(series, stackDomain)
+		return stackedTimePoints(series, stackDomain, chart.Clickable)
 	}
 
 	data := make([][]any, 0, len(series.Points))
+
+	var rowIndices []any
+
 	for _, point := range series.Points {
 		if x := xCoordinate(chart, categories, point.X); x != nil {
 			data = append(data, []any{x, point.Y})
+			if chart.Clickable {
+				rowIndices = append(rowIndices, point.RowIndex)
+			}
 		}
 	}
 
-	return data
+	return data, rowIndices
 }
 
-func stackedTimePoints(series document.Series, domain []int64) [][]any {
-	points := make(map[int64][]any)
+func stackedTimePoints(
+	series document.Series,
+	domain []int64,
+	clickable bool,
+) ([][]any, []any) {
+	points := make(map[int64][]document.ChartPoint)
 	for _, point := range series.Points {
 		if date, ok := point.X.(time.Time); ok {
 			ms := date.UnixMilli()
 
-			points[ms] = append(points[ms], point.Y)
+			points[ms] = append(points[ms], point)
 		}
 	}
 
 	data := make([][]any, 0, len(domain))
+
+	var rowIndices []any
+
 	for _, ms := range domain {
-		var value any
+		var value, rowIndex any
 
 		if row := points[ms]; len(row) != 0 {
-			value, points[ms] = row[0], row[1:]
+			value, rowIndex, points[ms] = row[0].Y, row[0].RowIndex, row[1:]
 		}
 
 		data = append(data, []any{ms, value})
+		if clickable {
+			rowIndices = append(rowIndices, rowIndex)
+		}
 	}
 
-	return data
+	return data, rowIndices
 }
 
 func scatter(chart *document.ChartView, opt option) {
@@ -232,6 +251,8 @@ func scatterSeries(
 	data := make([][]any, 0, len(series.Points))
 	bubble := chart.Kind == layout.ChartKindBubble
 
+	var rowIndices []int
+
 	for _, point := range series.Points {
 		x := xCoordinate(chart, categories, point.X)
 		if x == nil {
@@ -244,6 +265,9 @@ func scatterSeries(
 		}
 
 		data = append(data, item)
+		if chart.Clickable {
+			rowIndices = append(rowIndices, point.RowIndex)
+		}
 	}
 
 	encode := option{"x": 0, "y": 1}
@@ -267,6 +291,9 @@ func scatterSeries(
 	item := plottedSeries("scatter", series, data, formats)
 
 	item["encode"] = encode
+	if chart.Clickable {
+		item[rowIndicesField] = rowIndices
+	}
 
 	return item
 }

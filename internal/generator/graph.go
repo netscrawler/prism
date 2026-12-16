@@ -129,7 +129,7 @@ func (g Graph) prepareLegacy(
 			return fmt.Errorf("report period: %w", periodErr)
 		}
 
-		snapshot.Period = pipeline.Period{From: from, To: to}
+		snapshot.Period = pipeline.Period{From: from, To: to, Preset: period}
 	}
 
 	return snapshot.LoadDependencies(ctx, g.Connections, g.Scripts)

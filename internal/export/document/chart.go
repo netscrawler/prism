@@ -17,10 +17,11 @@ const (
 )
 
 type chartInput struct {
-	source  table.Table
-	index   map[string]int
-	loc     *time.Location
-	formats map[string]format.Spec
+	source    table.Table
+	index     map[string]int
+	loc       *time.Location
+	formats   map[string]format.Spec
+	clickable bool
 }
 
 type chartField struct {
@@ -115,10 +116,11 @@ func resolveChart(
 	}
 
 	input := chartInput{
-		source:  source,
-		index:   index,
-		loc:     loc,
-		formats: options.Formats,
+		source:    source,
+		index:     index,
+		loc:       loc,
+		formats:   options.Formats,
+		clickable: block.OnClick != nil,
 	}
 	view := &ChartView{
 		Kind: options.Kind, Legend: options.Legend, Height: options.Height,
@@ -230,7 +232,7 @@ func (input chartInput) wide(
 	}
 
 	view.Categories = make([]any, 0, len(input.source.Rows))
-	for _, row := range input.source.Rows {
+	for rowIndex, row := range input.source.Rows {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
@@ -242,6 +244,10 @@ func (input chartInput) wide(
 		point := ChartPoint{X: category}
 		if radar {
 			point = ChartPoint{Label: category}
+		}
+
+		if input.clickable {
+			point.RowIndex = rowIndex
 		}
 
 		for i, field := range fields {
@@ -370,7 +376,7 @@ func (input chartInput) points(
 	}
 
 	categories := make(map[any]struct{})
-	for _, row := range input.source.Rows {
+	for rowIndex, row := range input.source.Rows {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
@@ -410,12 +416,17 @@ func (input chartInput) points(
 
 		selected := &view.Series[position]
 
-		selected.Points = append(selected.Points, ChartPoint{
+		point := ChartPoint{
 			X: x, Y: p.y.value(row), Size: p.size.value(row),
 			Value: p.value.value(row), Label: p.label.value(row),
 			Parent: p.parent.value(row), Source: p.source.value(row),
 			Target: p.target.value(row),
-		})
+		}
+		if input.clickable {
+			point.RowIndex = rowIndex
+		}
+
+		selected.Points = append(selected.Points, point)
 	}
 
 	return nil

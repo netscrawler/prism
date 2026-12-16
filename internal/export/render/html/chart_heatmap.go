@@ -19,7 +19,10 @@ func heatmap(chart *document.ChartView, opt option) {
 	grid["containLabel"] = true
 	opt["grid"] = grid
 
-	var low, high float64
+	var (
+		low, high  float64
+		rowIndices []int
+	)
 
 	for _, point := range series.Points {
 		x := xCoordinate(chart, xCategories, point.X)
@@ -37,6 +40,9 @@ func heatmap(chart *document.ChartView, opt option) {
 		low, high = min(low, numeric), max(high, numeric)
 
 		data = append(data, []any{x, y, point.Value})
+		if chart.Clickable {
+			rowIndices = append(rowIndices, point.RowIndex)
+		}
 	}
 
 	xAxis := xChartAxis(chart, xCategories, true)
@@ -51,6 +57,10 @@ func heatmap(chart *document.ChartView, opt option) {
 
 	if chart.XType == axisTime {
 		timeHeatmap(xAxis, item, data)
+	}
+
+	if chart.Clickable {
+		item[rowIndicesField] = rowIndices
 	}
 
 	opt["xAxis"], opt["yAxis"] = xAxis, categoryAxis(yCategories, true)

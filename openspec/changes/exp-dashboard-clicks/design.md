@@ -8,10 +8,10 @@
 ## Decisions
 
 ### D1. Скрипт
-`init.js` вешает обработчики: ECharts `chart.on('click', p => post(blockId, p.dataIndex))`, строки таблиц — делегирование по `tr[data-row-index]` внутри блоков с `data-on-click`. `window.parent.postMessage({type:'on_click', block_id, row_index}, '*')` — целевой origin неизвестен html (iframe без `allow-same-origin` имеет opaque origin), поэтому проверку источника делает ЛК: `event.source === iframe.contentWindow`.
+`init.js` вешает обработчики ECharts и делегирует клики строк таблиц по `tr[data-row-index]` внутри блоков с `data-clickable`. Индекс строки карты для графиков берётся из метаданных сохранённого HTML E5.1. У ряда с разбиением локальный `dataIndex` сам по себе не задаёт строку карты. `window.parent.postMessage({type:'on_click', block_id, row_index}, '*')` использует проверку источника в ЛК `event.source === iframe.contentWindow` из-за opaque origin iframe. Версии, записанные до выпуска обработчиков, получают скрипт обработки при выдаче с его CSP-хешем. Сохранённый HTML остаётся прежним.
 
 ### D2. Сервер
-`click` находит результат по `run_id`: запуск `view` (`live_results`) того же отчёта и `node_id` или версию (`dashboard_versions`); проверяет доступ к отчёту; берёт `on_click` блока из layout снимка запуска, значения — из `click_map[block_id][row_index]`. Ответ: `{action:"filter", params:{...}}`, `{action:"open_report", report_id, params}` (после проверки доступа к цели) или `{action:"url", url}`.
+`click` находит результат по `run_id`: запуск `view` (`live_results`) того же отчёта и `node_id` или версию (`dashboard_versions`). Для живого результата исходное действие берётся из снимка, значения — из карты кликов. Для версии действие и значения берутся из её карты по `block_id` и `row_index`. По решению пользователя от 2026-12-16 для версии запись запуска в журнале не требуется. Ответ после проверки доступа к отчёту: `{action:"filter", params:{...}}`, `{action:"open_report", report_id, params}` (с проверкой текущего доступа к цели) или `{action:"url", url}`.
 
 ### D3. Pdf
 Для печати (pdf/png) рендер ставит `<a href>` в ячейках строк таблиц с `url`. Для графиков `paginate.js` после отрисовки накладывает поверх каждой точки прозрачный абсолютно позиционированный `<a href>` по координатам `chart.convertToPixel`; chromium сохраняет такие ссылки в pdf. Так требование «ссылка ячейки или точки» выполняется для обоих блоков без изменения вида.

@@ -38,20 +38,20 @@ func resolveTable(
 	source table.Table,
 	options layout.TableOptions,
 	loc *time.Location,
-) (*TableView, error) {
+) (*TableView, [][]any, error) {
 	index, err := indexTable(ctx, source)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 
 	columns, err := projectColumns(options.Columns, source.Columns, index)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 
 	rows, err := sortTableRows(ctx, source.Rows, options.Sort, index)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 
 	var groups []tableGroup
@@ -59,7 +59,7 @@ func resolveTable(
 	if options.GroupBy != "" {
 		field, found := index[options.GroupBy]
 		if !found {
-			return nil, blockFailure(
+			return nil, nil, blockFailure(
 				"Колонка группировки отсутствует во входной таблице.",
 			)
 		}
@@ -71,7 +71,7 @@ func resolveTable(
 
 		rows, groups, err = groupTableRows(ctx, rows, field, spec, loc)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 	}
 
@@ -82,7 +82,7 @@ func resolveTable(
 		columns,
 	)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 
 	view, err := buildTableView(
@@ -94,18 +94,18 @@ func resolveTable(
 		loc,
 	)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 
 	if err := applyTableStyles(
 		ctx, view, source.Columns, rows, index, options.Conditional,
 	); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 
 	view.setVisibleRows(options.Limit)
 
-	return view, nil
+	return view, rows[:view.Shown], nil
 }
 
 func indexTable(

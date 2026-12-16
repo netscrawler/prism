@@ -13,6 +13,8 @@ import (
 type Doc struct {
 	Page layout.Page
 	Tabs []Tab
+
+	clickErr error
 }
 
 // PageContext содержит данные узла и запуска для разрешения layout.
@@ -52,6 +54,7 @@ type Block struct {
 	Text    *TextView
 	Heading *HeadingView
 	Divider *Divider
+	Click   *ClickBlock
 }
 
 // TableView содержит колонки, данные и итоги таблицы.
@@ -65,6 +68,7 @@ type TableView struct {
 	LimitNote string
 	Cells     [][]Cell
 	AllCells  [][]Cell
+	Clickable bool
 }
 
 // Group содержит заголовок и итоги одной группы. Подзаголовок показывают, если Cells не пуст.
@@ -133,6 +137,7 @@ type ChartView struct {
 	Gauge      *ChartGauge
 	Formats    ChartFormats
 	Location   *time.Location
+	Clickable  bool
 }
 
 // ChartFormats задаёт представление полей общей для графика проекции.
@@ -152,14 +157,15 @@ type Series struct {
 
 // ChartPoint содержит исходные поля точки, предусмотренные схемой вида графика.
 type ChartPoint struct {
-	X      any
-	Y      any
-	Size   any
-	Value  any
-	Label  any
-	Parent any
-	Source any
-	Target any
+	X        any
+	Y        any
+	Size     any
+	Value    any
+	Label    any
+	Parent   any
+	Source   any
+	Target   any
+	RowIndex int
 }
 
 // ChartGauge содержит одно значение и диапазоны индикатора.

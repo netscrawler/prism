@@ -33,9 +33,10 @@ var (
 )
 
 const (
-	artifactDir = "artifacts"
-	tempDir     = "tmp"
-	workDir     = "work"
+	artifactDir  = "artifacts"
+	dashboardDir = "dashboards"
+	tempDir      = "tmp"
+	workDir      = "work"
 )
 
 // Store publishes files and their metadata as a batch.
@@ -64,6 +65,10 @@ func (s *Store) Prepare() error {
 
 	if err := root.MkdirAll(artifactDir, 0o700); err != nil {
 		return fmt.Errorf("create artifact directory: %w", err)
+	}
+
+	if err := root.MkdirAll(dashboardDir, 0o700); err != nil {
+		return fmt.Errorf("create dashboard directory: %w", err)
 	}
 
 	return nil
@@ -220,7 +225,11 @@ func (s *Store) writeBatch(
 		written = append(written, name)
 	}
 
-	for _, name := range []string{dir, artifactDir} {
+	return syncDirectories(root, dir, artifactDir)
+}
+
+func syncDirectories(root *os.Root, names ...string) error {
+	for _, name := range names {
 		f, err := root.Open(name)
 		if err != nil {
 			return fmt.Errorf("open artifact directory to sync: %w", err)
@@ -420,17 +429,21 @@ func removeOrphans(root *os.Root, paths []sqlcgen.ListArtifactPathsRow) error {
 		keep[filepath.Dir(name)] = true
 	}
 
+	return removeOrphanTree(root, artifactDir, keep)
+}
+
+func removeOrphanTree(root *os.Root, dir string, keep map[string]bool) error {
 	// WalkDir never follows symlinks, and skipped directories are removed as a whole.
 	return fs.WalkDir(
 		root.FS(),
-		artifactDir,
+		dir,
 		func(path string, entry fs.DirEntry, err error) error {
 			if err != nil {
 				return err
 			}
 
 			name := filepath.FromSlash(path)
-			if path == artifactDir || keep[name] {
+			if path == dir || keep[name] {
 				return nil
 			}
 

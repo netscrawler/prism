@@ -59,20 +59,20 @@ func TestRenderKeepsSuccessfulFormats(t *testing.T) {
 	require.Equal(
 		t,
 		Artifact{
-			layout.FormatPNG,
-			"заказы_p01.png",
-			"image/png",
-			[]byte("first"),
+			Format:      layout.FormatPNG,
+			Name:        "заказы_p01.png",
+			ContentType: "image/png",
+			Bytes:       []byte("first"),
 		},
 		out.Artifacts[0],
 	)
 	require.Equal(
 		t,
 		Artifact{
-			layout.FormatPNG,
-			"заказы_p02.png",
-			"image/png",
-			[]byte("second"),
+			Format:      layout.FormatPNG,
+			Name:        "заказы_p02.png",
+			ContentType: "image/png",
+			Bytes:       []byte("second"),
 		},
 		out.Artifacts[1],
 	)
@@ -80,6 +80,93 @@ func TestRenderKeepsSuccessfulFormats(t *testing.T) {
 	require.Equal(t, "заказы.html", out.Artifacts[2].Name)
 	require.Equal(t, "text/html; charset=utf-8", out.Artifacts[2].ContentType)
 	require.Contains(t, string(out.Artifacts[2].Bytes), "<title>Заказы</title>")
+}
+
+func TestRenderClickFailureKeepsOtherFormats(t *testing.T) {
+	t.Parallel()
+
+	input := Input{
+		Formats: []layout.Format{layout.FormatHTML, layout.FormatText},
+		Tables: map[string]table.Table{
+			"records": {
+				Columns: []table.Column{{Name: "name", Type: table.String}},
+				Rows:    [][]any{{"alpha"}},
+			},
+		},
+		Layout: layout.Layout{Rows: []layout.Row{{Blocks: []layout.Block{
+			{
+				ID:    "records",
+				Type:  layout.BlockTypeTable,
+				Table: "records",
+				Width: 12,
+				OnClick: &layout.OnClick{
+					Action: "filter",
+					Param:  "name",
+					Field:  "missing",
+				},
+			},
+		}}}},
+	}
+
+	got := Render(t.Context(), input)
+	require.Error(t, got.Errors[layout.FormatHTML])
+	require.Len(t, got.Artifacts, 1)
+	require.Equal(t, layout.FormatText, got.Artifacts[0].Format)
+
+	input.Formats = []layout.Format{layout.FormatText}
+	got = Render(t.Context(), input)
+	require.Empty(t, got.Errors)
+	require.Len(t, got.Artifacts, 1)
+}
+
+func TestRenderDashboardKeepsChartSourceIndexes(t *testing.T) {
+	t.Parallel()
+
+	got := Render(t.Context(), Input{
+		Formats: []layout.Format{layout.FormatHTML},
+		Tables: map[string]table.Table{
+			"records": {
+				Columns: []table.Column{
+					{Name: "name", Type: table.String},
+					{Name: "group", Type: table.String},
+					{Name: "count", Type: table.Integer},
+				},
+				Rows: [][]any{
+					{"alpha", "A", int64(1)},
+					{"bravo", "B", int64(9)},
+					{"charlie", "A", int64(2)},
+					{"delta", "A", nil},
+				},
+			},
+		},
+		Layout: layout.Layout{Rows: []layout.Row{{Blocks: []layout.Block{
+			{
+				ID:      "chart",
+				Type:    layout.BlockTypeChart,
+				Table:   "records",
+				Width:   12,
+				Kind:    layout.ChartKindBar,
+				SplitBy: "group",
+				X:       "name",
+				Value:   "count",
+				OnClick: &layout.OnClick{
+					Action: "filter",
+					Param:  "name",
+					Field:  "name",
+				},
+			},
+		}}}},
+	})
+	require.Empty(t, got.Errors)
+	require.Len(t, got.Artifacts, 1)
+
+	file := got.Artifacts[0]
+	require.NotEmpty(t, file.HTML.ScriptHashes)
+	require.Contains(t, string(file.Bytes), `"row_indices":[0,2,3]`)
+	require.Contains(t, string(file.Bytes), `"row_indices":[1]`)
+	require.Equal(t, []map[string]any{
+		{"name": "alpha"}, {"name": "bravo"}, {"name": "charlie"}, nil,
+	}, file.HTML.ClickMap["chart"].Rows)
 }
 
 func TestRenderTextAndCSV(t *testing.T) {

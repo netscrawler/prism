@@ -30,6 +30,7 @@ import (
 // Period задаёт полуоткрытый интервал запуска.
 type Period struct {
 	From, To time.Time
+	Preset   models.PeriodName
 }
 
 // Snapshot содержит принятые данные запуска. Вызывающая сторона передаёт неизменяемые значения.
@@ -88,6 +89,7 @@ type Result struct {
 	Artifacts    []Artifact
 	OutputErrors []*NodeError
 	Skipped      bool
+	Dashboard    *DashboardRun
 }
 
 // Partial сообщает, что запуск вернул артефакты и ошибки выходов.

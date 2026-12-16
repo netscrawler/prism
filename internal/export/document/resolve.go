@@ -35,7 +35,17 @@ func Resolve(
 	l layout.Layout,
 	pageCtx PageContext,
 ) (*Doc, error) {
-	return resolve(ctx, tables, l, pageCtx, false)
+	return resolve(ctx, tables, l, pageCtx, false, false)
+}
+
+// ResolveDashboard строит HTML-документ и его серверную карту кликов.
+func ResolveDashboard(
+	ctx context.Context,
+	tables map[string]table.Table,
+	l layout.Layout,
+	pageCtx PageContext,
+) (*Doc, error) {
+	return resolve(ctx, tables, l, pageCtx, false, true)
 }
 
 // ResolveTables разрешает табличные блоки для CSV с исходными путями ошибок.
@@ -45,7 +55,7 @@ func ResolveTables(
 	l layout.Layout,
 	pageCtx PageContext,
 ) (*Doc, error) {
-	return resolve(ctx, tables, l, pageCtx, true)
+	return resolve(ctx, tables, l, pageCtx, true, false)
 }
 
 func resolve(
@@ -54,6 +64,7 @@ func resolve(
 	l layout.Layout,
 	pageCtx PageContext,
 	onlyTables bool,
+	clicks bool,
 ) (*Doc, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
@@ -65,7 +76,7 @@ func resolve(
 	}
 
 	path := fmt.Sprintf("/nodes/%d/properties/layout", pageCtx.NodeIndex)
-	resolver := resolver{tables: tables, pageCtx: pageCtx}
+	resolver := resolver{tables: tables, pageCtx: pageCtx, clicks: clicks}
 
 	if !onlyTables {
 		var err error
@@ -87,7 +98,11 @@ func resolve(
 			return nil, err
 		}
 
-		return &Doc{Page: page, Tabs: []Tab{{Rows: rows}}}, nil
+		return &Doc{
+			Page:     page,
+			Tabs:     []Tab{{Rows: rows}},
+			clickErr: resolver.clickErr,
+		}, nil
 	}
 
 	tabs := make([]Tab, len(l.Tabs))
@@ -105,7 +120,7 @@ func resolve(
 		tabs[i] = Tab{ID: tab.ID, Title: tab.Title, Rows: rows}
 	}
 
-	return &Doc{Page: page, Tabs: tabs}, nil
+	return &Doc{Page: page, Tabs: tabs, clickErr: resolver.clickErr}, nil
 }
 
 func (r *resolver) resolvePage(
@@ -147,12 +162,16 @@ func (r *resolver) resolveRows(
 				continue
 			}
 
-			view, err := r.resolveBlock(ctx, block)
+			blockPath := fmt.Sprintf(
+				"%s/%d/blocks/%d",
+				path,
+				rowIndex,
+				blockIndex,
+			)
+
+			view, err := r.resolveBlock(ctx, block, blockPath)
 			if err != nil {
-				return nil, withBlockPath(
-					err,
-					fmt.Sprintf("%s/%d/blocks/%d", path, rowIndex, blockIndex),
-				)
+				return nil, withBlockPath(err, blockPath)
 			}
 
 			blocks[blockIndex] = view
@@ -167,6 +186,7 @@ func (r *resolver) resolveRows(
 func (r *resolver) resolveBlock(
 	ctx context.Context,
 	block layout.Block,
+	path string,
 ) (Block, error) {
 	view := Block{
 		ID:     block.ID,
@@ -203,10 +223,17 @@ func (r *resolver) resolveBlock(
 		var err error
 
 		loc := r.pageCtx.Location
+		shown := source.Rows
 
 		switch block.Type {
 		case layout.BlockTypeTable:
-			view.Table, err = resolveTable(ctx, source, block.TableOptions, loc)
+			view.Table, shown, err = resolveTable(
+				ctx,
+				source,
+				block.TableOptions,
+				loc,
+			)
+
 		case layout.BlockTypeMetric:
 			view.Metric, err = resolveMetric(ctx, r.tables, source, block, loc)
 		default:
@@ -215,6 +242,26 @@ func (r *resolver) resolveBlock(
 
 		if err != nil {
 			return Block{}, err
+		}
+
+		if r.clicks && r.clickErr == nil && block.OnClick != nil &&
+			block.Type != layout.BlockTypeMetric {
+			view.Click, err = resolveClickBlock(
+				ctx,
+				*block.OnClick,
+				source.Columns,
+				shown,
+				loc,
+				visibleChartRows(view.Chart, len(shown)),
+			)
+			switch {
+			case err != nil:
+				r.clickErr = withBlockPath(err, path+"/on_click")
+			case view.Table != nil:
+				view.Table.Clickable = true
+			default:
+				view.Chart.Clickable = true
+			}
 		}
 
 	default:

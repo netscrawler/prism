@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	"support_bot/internal/component"
@@ -27,6 +28,39 @@ type Artifact struct {
 	ID     uuid.UUID `json:"id"`
 	RunID  uuid.UUID `json:"run_id"`
 	NodeID string    `json:"node_id"`
+}
+
+// DashboardRun содержит период и параметры, использованные для HTML.
+type DashboardRun struct {
+	Period   *models.ResolvedPeriod
+	Params   params.Values
+	Defaults bool
+}
+
+func dashboardRun(snap Snapshot) *DashboardRun {
+	run := &DashboardRun{Params: snap.Params.Values, Defaults: true}
+	if snap.DSL.UsesPeriod {
+		run.Period = &models.ResolvedPeriod{
+			From: snap.Period.From.UTC(),
+			To:   snap.Period.To.UTC(),
+			TZ: format.ReportLocation(snap.Location).
+				String(),
+			Preset: snap.Period.Preset,
+		}
+		run.Defaults = snap.Period.Preset == models.PeriodName(
+			snap.DSL.DefaultPeriod,
+		)
+	}
+
+	for name := range snap.Params.Values {
+		if snap.Params.Sources[name] != params.SourceDefault {
+			run.Defaults = false
+
+			break
+		}
+	}
+
+	return run
 }
 
 func (r *execution) renderSinks(
@@ -85,6 +119,13 @@ func (r *execution) renderSinks(
 
 	if len(result.Artifacts) == 0 {
 		return result.OutputError()
+	}
+
+	if !r.preview &&
+		slices.ContainsFunc(result.Artifacts, func(file Artifact) bool {
+			return file.HTML != nil
+		}) {
+		result.Dashboard = dashboardRun(snap)
 	}
 
 	return nil
