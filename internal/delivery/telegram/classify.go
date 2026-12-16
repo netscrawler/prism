@@ -4,6 +4,7 @@ import (
 	"errors"
 	"time"
 
+	"support_bot/internal/delivery/outcome"
 	"support_bot/internal/pkg/retry"
 
 	"github.com/mymmrac/telego/telegoapi"
@@ -15,19 +16,20 @@ const (
 	maxRetryAfter = 60
 )
 
-// classify размечает ошибку Telegram API для retry.Do: что не лечится повтором — Permanent,
-// флуд-контроль — After, остальное (сеть, 5xx) повторяется как есть.
+// classify повторяет лишь ошибки соединения и подтверждённые отказы Telegram.
 func classify(err error) error {
-	apiErr, ok := errors.AsType[*telegoapi.Error](err)
-	if err == nil || !ok {
+	if err == nil || outcome.BeforeSend(err) {
 		return err
 	}
 
-	switch apiErr.ErrorCode {
-	case 400, 401, 403, 404:
-		return retry.Permanent(err)
-	case 429:
-		if apiErr.Parameters == nil {
+	apiErr, ok := errors.AsType[*telegoapi.Error](err)
+	if !ok || apiErr.ErrorCode < 400 {
+		return retry.Permanent(outcome.MarkUnknown(err))
+	}
+
+	switch {
+	case apiErr.ErrorCode == 429:
+		if apiErr.Parameters == nil || apiErr.Parameters.RetryAfter <= 0 {
 			return err
 		}
 
@@ -39,7 +41,10 @@ func classify(err error) error {
 			err,
 			time.Duration(apiErr.Parameters.RetryAfter)*time.Second,
 		)
-	}
 
-	return err
+	case apiErr.ErrorCode >= 500:
+		return err
+	default:
+		return retry.Permanent(err)
+	}
 }

@@ -7,10 +7,15 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net/http"
+	"time"
 
 	"support_bot/internal/delivery/guard"
+	"support_bot/internal/delivery/intent"
+	"support_bot/internal/delivery/outcome"
 	"support_bot/internal/models"
 	"support_bot/internal/pkg/retry"
+	"support_bot/internal/pkg/secret"
 
 	maxcli "github.com/max-messenger/max-bot-api-client-go/v2"
 	maxModel "github.com/max-messenger/max-bot-api-client-go/v2/model"
@@ -24,6 +29,10 @@ var ErrMaxAdaptorInactive = errors.New("max adaptor inactive from config")
 type Adaptor struct {
 	// api обращается к API мессенджера Max.
 	api *maxcli.Api
+
+	baseURL string
+	token   secret.String
+	http    *http.Client
 
 	// rl ограничивает частоту запросов к API.
 	rl *rate.Limiter
@@ -41,6 +50,8 @@ type Adaptor struct {
 // New создаёт адаптер Max с лимитером и повторами запросов.
 func New(
 	api *maxcli.Api,
+	baseURL string,
+	token secret.String,
 	delays retry.Delays,
 	active bool,
 	log *slog.Logger,
@@ -56,7 +67,19 @@ func New(
 		return adp
 	}
 
+	if baseURL == "" {
+		baseURL = "https://" + maxcli.DefaultHostV2
+	}
+
 	adp.api = api
+	adp.baseURL = baseURL
+	adp.token = token
+	adp.http = &http.Client{
+		Timeout: 30 * time.Second,
+		CheckRedirect: func(*http.Request, []*http.Request) error {
+			return http.ErrUseLastResponse
+		},
+	}
 	adp.rl = rate.NewLimiter(rate.Limit(9), 5)
 
 	return adp
@@ -75,13 +98,12 @@ func (ca *Adaptor) SendText(
 	maxMsg := &maxcli.Message{}
 
 	maxMsg = maxMsg.SetText(msg).
-		SetChat(chat.ChatID).
 		SetFormat(maxModel.FormatHTML)
 
 	var repl maxModel.SendMessageResult
 
 	err := ca.do(ctx, "max.Send", true, func(ctx context.Context) (err error) {
-		repl, err = ca.api.Messages.Send(ctx, maxMsg)
+		repl, err = ca.sendMessage(ctx, chat.ChatID, maxMsg)
 
 		return err
 	})
@@ -120,11 +142,16 @@ func (ca *Adaptor) sendUploads(
 	files []models.Data,
 ) (*models.SentMessage, error) {
 	if !ca.active {
-		return nil, ErrMaxAdaptorInactive
+		return nil, intent.Track(
+			ctx,
+			files,
+			func(context.Context) ([]string, error) {
+				return nil, ErrMaxAdaptorInactive
+			},
+		)
 	}
 
 	maxMsg := &maxcli.Message{}
-	maxMsg.SetChat(chat.ChatID)
 
 	attach := maxModel.AttachFile
 	if kind == maxModel.UploadImage {
@@ -133,14 +160,29 @@ func (ca *Adaptor) sendUploads(
 
 	var uploadErr error
 
-	tokens := 0
+	uploaded := make([]models.Data, 0, len(files))
+	for _, file := range files {
+		if blocked := intent.Blocked(ctx); blocked != nil {
+			return nil, errors.Join(uploadErr, blocked)
+		}
 
-	for _, i := range files {
-		token, err := ca.upload(ctx, kind, i)
+		token, err := ca.upload(ctx, kind, file)
+		if err == nil && token == "" {
+			err = errors.New("missing upload token in Max response")
+		}
+
 		if err != nil {
+			failure := intent.Track(
+				ctx,
+				[]models.Data{file},
+				func(context.Context) ([]string, error) {
+					return nil, err
+				},
+			)
+
 			uploadErr = errors.Join(
 				uploadErr,
-				fmt.Errorf("upload %s: %w", i.FileName, err),
+				fmt.Errorf("upload %s: %w", file.FileName, failure),
 			)
 
 			continue
@@ -148,28 +190,42 @@ func (ca *Adaptor) sendUploads(
 
 		maxMsg.AddAttachByToken(token, attach)
 
-		tokens++
+		uploaded = append(uploaded, file)
 	}
 
-	if tokens == 0 {
+	if len(uploaded) == 0 {
 		return nil, uploadErr
 	}
 
-	var repl maxModel.SendMessageResult
+	msg, err := intent.TrackMessage(
+		ctx,
+		uploaded,
+		func(ctx context.Context) (*models.SentMessage, error) {
+			var reply maxModel.SendMessageResult
 
-	err := ca.do(ctx, "max.Send", true, func(ctx context.Context) (err error) {
-		repl, err = ca.api.Messages.Send(ctx, maxMsg)
+			err := ca.do(
+				ctx,
+				"max.Send",
+				true,
+				func(ctx context.Context) (err error) {
+					reply, err = ca.sendMessage(ctx, chat.ChatID, maxMsg)
 
-		return err
-	})
-	if err != nil {
-		return nil, errors.Join(
-			fmt.Errorf("max send to chat %d: %w", chat.ChatID, err),
-			uploadErr,
-		)
-	}
+					return err
+				},
+			)
+			if err != nil {
+				return nil, fmt.Errorf(
+					"max send to chat %d: %w",
+					chat.ChatID,
+					err,
+				)
+			}
 
-	return models.NewMsgFromMax(repl.Message), uploadErr
+			return models.NewMsgFromMax(reply.Message), nil
+		},
+	)
+
+	return msg, errors.Join(err, uploadErr)
 }
 
 // DeleteMsg удаляет ранее отправленное сообщение.
@@ -255,6 +311,15 @@ func (ca *Adaptor) upload(
 				d.FileName,
 				int64(len(raw)),
 			)
+			// Загруженное вложение ещё не доставлено в чат.
+			if err != nil {
+				if _, ok := errors.AsType[*maxcli.Error](
+					err,
+				); !ok &&
+					!outcome.BeforeSend(err) {
+					return retry.Permanent(err)
+				}
+			}
 
 			return err
 		},

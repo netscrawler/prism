@@ -18,6 +18,7 @@ import (
 	"support_bot/internal/collector/zabbix"
 	"support_bot/internal/config"
 	"support_bot/internal/connection"
+	"support_bot/internal/db/sqlcgen"
 	"support_bot/internal/delivery"
 	maxadp "support_bot/internal/delivery/max"
 	"support_bot/internal/delivery/telegram"
@@ -307,6 +308,7 @@ func newOrchestrator(
 	lc fx.Lifecycle,
 	cfg *config.Config,
 	artifacts *artifact.Store,
+	rdb *postgres.DB,
 ) *orchestrator.Orchestrator {
 	orch := orchestrator.New(
 		eventChan,
@@ -318,6 +320,7 @@ func newOrchestrator(
 		runs,
 		log,
 	)
+	orch.SetDeliveryJournal(sqlcgen.New(rdb.GetConn()))
 	orch.SetArtifactStorage(
 		artifacts,
 		cfg.Retention.Artifacts,

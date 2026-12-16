@@ -387,24 +387,18 @@ func TestGraphWithoutRecipients(t *testing.T) {
 			models.RunStatusSkipped,
 			"no_recipients",
 		},
-		{models.RunKindCron, layout.FormatHTML, models.RunStatusSuccess, ""},
-		{models.RunKindManual, layout.FormatCSV, models.RunStatusSuccess, ""},
+		{models.RunKindCron, layout.FormatHTML, models.RunStatusFailed, ""},
+		{models.RunKindManual, layout.FormatCSV, models.RunStatusFailed, ""},
 	}
 
 	for _, tt := range tests {
 		t.Run(string(tt.kind)+"/"+string(tt.format), func(t *testing.T) {
-			orch := Orchestrator{}
-			run := models.Run{Kind: tt.kind, Status: models.RunStatusSuccess}
+			o, _ := newRunOrch(t, nil)
 
-			require.False(
-				t,
-				orch.canDeliverGraph(
-					t.Context(),
-					[]models.Data{{Format: tt.format}},
-					nil,
-					&run,
-				),
-			)
+			o.snd = nil
+
+			report := reportFixture("true", tt.format)
+			run := o.generateAndDeliver(t.Context(), report, tt.kind, nil, nil)
 			require.Equal(t, tt.wantStatus, run.Status)
 			require.Equal(t, tt.wantReason, run.Reason)
 		})
@@ -491,9 +485,9 @@ func TestOrchestrator_GenerateAndDeliver_RecordsRun(t *testing.T) {
 			"no recipients",
 			nil,
 			goodReport(),
-			models.RunStatusSuccess,
+			models.RunStatusFailed,
 			"",
-			"",
+			"Не удалось доставить отчёт.",
 		},
 		{
 			"all sends failed",
@@ -697,7 +691,7 @@ func TestQueuedDashboardWithoutRecipientsDoesNotAdvanceDedup(t *testing.T) {
 		nil,
 	)
 
-	require.Equal(t, models.RunStatusSuccess, run.Status)
+	require.Equal(t, models.RunStatusFailed, run.Status)
 	require.Empty(t, run.DataHash)
 }
 

@@ -45,6 +45,8 @@ func newMaxAdaptor(
 ) *maxadp.Adaptor {
 	return maxadp.New(
 		maxBot,
+		cfg.MaxBot.APIProxy,
+		cfg.MaxBot.Token,
 		cfg.Delivery.Retry.Delays,
 		cfg.MaxBot.Enabled,
 		log,

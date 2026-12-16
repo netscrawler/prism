@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"support_bot/internal/delivery/guard"
+	"support_bot/internal/delivery/outcome"
 	"support_bot/internal/pkg/retry"
 )
 
@@ -46,6 +47,10 @@ func New(cfg Config, delays retry.Delays, log *slog.Logger) *Sender {
 
 // Send отправляет письмо через SMTP с повторами временных ошибок.
 func (s *Sender) Send(ctx context.Context, mail Mail) error {
+	if strings.ContainsAny(mail.MessageID, "<>\r\n \t") {
+		return errors.New("invalid SMTP message ID")
+	}
+
 	message := s.buildMessage(mail)
 
 	recipients := slices.Concat(mail.Recipients, mail.Copy)
@@ -72,8 +77,6 @@ func (s *Sender) send(
 	message []byte,
 	recipients []string,
 ) error {
-	auth := smtp.PlainAuth("", s.cfg.Email, s.cfg.Password.Value(), s.cfg.Host)
-
 	addr := net.JoinHostPort(s.cfg.Host, s.cfg.Port)
 
 	tlsConfig := &tls.Config{
@@ -91,16 +94,23 @@ func (s *Sender) send(
 		return fmt.Errorf("connect to SMTP: %w", err)
 	}
 
-	defer func() {
-		closeErr := conn.Close()
-		if closeErr != nil {
-			s.log.ErrorContext(
-				ctx,
-				"unable close connection correctly",
-				slog.Any("error", closeErr),
-			)
-		}
-	}()
+	defer conn.Close()
+
+	return s.sendConn(ctx, conn, message, recipients)
+}
+
+func (s *Sender) sendConn(
+	ctx context.Context,
+	conn net.Conn,
+	message []byte,
+	recipients []string,
+) error {
+	stop := context.AfterFunc(ctx, func() {
+		_ = conn.Close() //nolint:gosec // Отмена не требует повторного закрытия.
+	})
+	defer stop()
+
+	auth := smtp.PlainAuth("", s.cfg.Email, s.cfg.Password.Value(), s.cfg.Host)
 
 	if deadline, ok := ctx.Deadline(); ok {
 		if deadlineErr := conn.SetDeadline(deadline); deadlineErr != nil {
@@ -118,17 +128,6 @@ func (s *Sender) send(
 
 		return fmt.Errorf("create SMTP client: %w", err)
 	}
-
-	defer func() {
-		quitErr := client.Quit()
-		if quitErr != nil {
-			s.log.ErrorContext(
-				ctx,
-				"unable quit from client correctly",
-				slog.Any("error", quitErr),
-			)
-		}
-	}()
 
 	if err = client.Auth(auth); err != nil {
 		s.log.ErrorContext(
@@ -182,7 +181,9 @@ func (s *Sender) send(
 			slog.Any("error", err),
 		)
 
-		return fmt.Errorf("write message: %w", err)
+		return retry.Permanent(
+			outcome.MarkUnknown(fmt.Errorf("write message: %w", err)),
+		)
 	}
 
 	if err = w.Close(); err != nil {
@@ -192,7 +193,9 @@ func (s *Sender) send(
 			slog.Any("error", err),
 		)
 
-		return fmt.Errorf("close writer: %w", err)
+		return retry.Permanent(
+			outcome.MarkUnknown(fmt.Errorf("close writer: %w", err)),
+		)
 	}
 
 	s.log.InfoContext(
@@ -220,13 +223,18 @@ func (s *Sender) buildMessage(mail Mail) []byte {
 	fmt.Fprintf(&buf, "Subject: %s\r\n", encodedSubject)
 
 	fmt.Fprintf(&buf, "Date: %s\r\n", time.Now().Format(time.RFC1123Z))
-	fmt.Fprintf(
-		&buf,
-		"Message-MessageID: <%d.%s@%s>\r\n",
-		time.Now().UnixNano(),
-		randomBoundary(),
-		s.cfg.Host,
-	)
+
+	messageID := mail.MessageID
+	if messageID == "" {
+		messageID = fmt.Sprintf(
+			"%d.%s@%s",
+			time.Now().UnixNano(),
+			randomBoundary(),
+			s.cfg.Host,
+		)
+	}
+
+	fmt.Fprintf(&buf, "Message-ID: <%s>\r\n", messageID)
 	buf.WriteString("MIME-Version: 1.0\r\n")
 
 	boundary := "boundary-" + randomBoundary()

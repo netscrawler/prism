@@ -12,12 +12,15 @@ import (
 	"slices"
 	"strings"
 
-	"support_bot/internal/delivery/guard"
+	"support_bot/internal/delivery/intent"
+	"support_bot/internal/delivery/outcome"
 	"support_bot/internal/delivery/smtp"
 	"support_bot/internal/metrics"
 	"support_bot/internal/models"
 	"support_bot/internal/pkg/logger"
 	"support_bot/internal/pkg/text"
+
+	"github.com/google/uuid"
 )
 
 const (
@@ -160,7 +163,9 @@ func (d *Dispatcher) SendAlert(
 func (d *Dispatcher) Send(ctx context.Context, m *models.Message) (
 	sentMsg []models.SentMessage, delivered int, sendErr error,
 ) {
-	for _, r := range m.Recipients {
+	for i, r := range m.Recipients {
+		ctxRecipient := intent.WithRecipient(ctx, i, r)
+
 		var (
 			err     error
 			channel string
@@ -172,25 +177,25 @@ func (d *Dispatcher) Send(ctx context.Context, m *models.Message) (
 
 			var msg []models.SentMessage
 
-			msg, err = sendTg(ctx, m, d.tg, r)
+			msg, err = sendTg(ctxRecipient, m, d.tg, r)
 			if r.NeedDeleteAfterEndOfDay {
 				sentMsg = append(sentMsg, msg...)
 			}
 
 		case models.EmailRecipient:
 			channel = "smtp"
-			err = sendSMTP(ctx, m, d.smtp, r)
+			err = sendSMTP(ctxRecipient, m, d.smtp, r)
 
 		case models.SambaRecipient:
 			channel = "smb"
-			err = sendSMB(ctx, m, d.smb, r)
+			err = sendSMB(ctxRecipient, m, d.smb, r)
 
 		case models.MaxRecipient:
 			channel = "max"
 
 			var msg []models.SentMessage
 
-			msg, err = sendMax(ctx, m, d.max, r)
+			msg, err = sendMax(ctxRecipient, m, d.max, r)
 			// частично отправленное сообщение нужно удалить в конце дня даже при ошибке
 			if r.NeedDeleteAfterEndOfDay {
 				sentMsg = append(sentMsg, msg...)
@@ -202,17 +207,23 @@ func (d *Dispatcher) Send(ctx context.Context, m *models.Message) (
 		}
 
 		status := "ok"
-		if err != nil {
-			status = "failed"
-			sendErr = errors.Join(sendErr, err)
-		} else {
+		if err == nil {
 			delivered++
+		} else {
+			status = "failed"
+			if outcome.Of(err) == outcome.Unknown {
+				status = "unknown"
+			}
+
+			sendErr = errors.Join(sendErr, err)
 		}
 
 		metrics.DeliveryRecipient.WithLabelValues(channel, status, metrics.Reason(err)).
 			Inc()
 
-		if _, denied := guard.Outcome(ctx); denied != nil {
+		if blocked := intent.Blocked(ctx); blocked != nil {
+			sendErr = errors.Join(sendErr, blocked)
+
 			break
 		}
 	}
@@ -248,7 +259,13 @@ func sendTg(
 
 	if m.Text != nil {
 		for _, data := range m.Text {
-			msg, err := sender.SendText(ctx, rcpt, data.Data.String())
+			msg, err := intent.TrackMessage(
+				ctx,
+				[]models.Data{data},
+				func(ctx context.Context) (*models.SentMessage, error) {
+					return sender.SendText(ctx, rcpt, data.Data.String())
+				},
+			)
 			if err != nil {
 				sendErr = errors.Join(
 					sendErr,
@@ -262,8 +279,16 @@ func sendTg(
 		}
 	}
 
-	if m.Files != nil {
-		msg, err := sender.SendDocument(ctx, rcpt, m.Files)
+	for _, file := range m.Files {
+		files := []models.Data{file}
+
+		msg, err := intent.TrackMessages(
+			ctx,
+			files,
+			func(ctx context.Context) ([]models.SentMessage, error) {
+				return sender.SendDocument(ctx, rcpt, files)
+			},
+		)
 		if err != nil {
 			sendErr = errors.Join(
 				sendErr,
@@ -279,7 +304,13 @@ func sendTg(
 		images := slices.Clone(album)
 		uniqueArtifactNames(images, false)
 
-		msg, err := sender.SendMedia(ctx, rcpt, images)
+		msg, err := intent.TrackMessages(
+			ctx,
+			images,
+			func(ctx context.Context) ([]models.SentMessage, error) {
+				return sender.SendMedia(ctx, rcpt, images)
+			},
+		)
 		if err != nil {
 			sendErr = errors.Join(sendErr, fmt.Errorf("sending media: %w", err))
 		}
@@ -326,7 +357,13 @@ func sendMax(
 
 	if m.Text != nil {
 		for _, data := range m.Text {
-			msg, err := sender.SendText(ctx, rcpt, data.Data.String())
+			msg, err := intent.TrackMessage(
+				ctx,
+				[]models.Data{data},
+				func(ctx context.Context) (*models.SentMessage, error) {
+					return sender.SendText(ctx, rcpt, data.Data.String())
+				},
+			)
 			if err != nil {
 				sendErr = errors.Join(
 					sendErr,
@@ -390,7 +427,17 @@ func sendSMB(
 	uniqueArtifactNames(files, true)
 
 	for _, f := range files {
-		err := sender.Upload(ctx, *rcpt, f)
+		err := intent.Track(
+			ctx,
+			[]models.Data{f},
+			func(ctx context.Context) ([]string, error) {
+				if err := sender.Upload(ctx, *rcpt, f); err != nil {
+					return nil, err
+				}
+
+				return []string{path.Join(*rcpt, f.FileName)}, nil
+			},
+		)
 		if err != nil {
 			sendErr = errors.Join(sendErr, err)
 		}
@@ -431,14 +478,27 @@ func sendSMTP(
 		Attachments: []smtp.Attachment{},
 	}
 
-	for _, f := range reportAttachments(m) {
+	files := reportAttachments(m)
+	for _, f := range files {
 		mail.Attachments = append(mail.Attachments, smtp.Attachment{
 			File: f.Data,
 			Name: f.FileName,
 		})
 	}
 
-	return sender.Send(ctx, mail)
+	mail.MessageID = uuid.NewString() + "@support-bot"
+
+	return intent.Track(
+		ctx,
+		files,
+		func(ctx context.Context) ([]string, error) {
+			if err := sender.Send(ctx, mail); err != nil {
+				return nil, err
+			}
+
+			return []string{mail.MessageID}, nil
+		},
+	)
 }
 
 func reportAttachments(m *models.Message) []models.Data {

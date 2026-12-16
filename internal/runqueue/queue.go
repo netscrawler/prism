@@ -28,9 +28,14 @@ var (
 	ErrAuthorBusy = errors.New("run is in progress for this author")
 )
 
+type queueDB interface {
+	db.TxBeginner
+	sqlcgen.DBTX
+}
+
 // Queue управляет приёмом и выбором долговечных запусков.
 type Queue struct {
-	pool              db.TxBeginner
+	pool              queueDB
 	concurrency       int
 	queueSize         int
 	runTimeout        time.Duration
@@ -44,7 +49,7 @@ type Queue struct {
 
 // New создаёт очередь с проверенными лимитами и таймаутами.
 func New(
-	pool db.TxBeginner,
+	pool queueDB,
 	concurrency, queueSize int,
 	runTimeout, queueTimeout time.Duration,
 ) *Queue {
@@ -203,6 +208,10 @@ func (q *Queue) claim(
 		// Без общей блокировки два выбора могут увидеть один свободный слот.
 		if err := tx.LockRunClaim(ctx); err != nil {
 			return fmt.Errorf("lock run claim: %w", err)
+		}
+
+		if err := CheckLease(ctx, tx); err != nil {
+			return err
 		}
 
 		started := now()

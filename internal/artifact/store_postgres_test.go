@@ -228,3 +228,27 @@ func testFile(name string) pipeline.Artifact {
 		RunID:       uuid.Nil,
 	}
 }
+
+func TestPostgresDuplicateArtifactIDPreservesPublishedFile(t *testing.T) {
+	s, pool := newTestStore(t, 100)
+	ctx := t.Context()
+	runID := uuid.New()
+	file := testFile("report.txt")
+
+	file.ID = uuid.New()
+
+	expiry := time.Now().Add(time.Hour)
+	require.NoError(t, s.Publish(ctx, runID, []pipeline.Artifact{file}, expiry))
+
+	original := append([]byte(nil), file.Bytes...)
+
+	file.Bytes = []byte("replacement")
+	require.Error(t, s.Publish(ctx, runID, []pipeline.Artifact{file}, expiry))
+
+	onDisk, err := os.ReadFile(
+		filepath.Join(s.path, artifactDir, runID.String(), file.ID.String()),
+	)
+	require.NoError(t, err)
+	require.Equal(t, original, onDisk)
+	require.EqualValues(t, len(original), usedStorage(t, pool))
+}

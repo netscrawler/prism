@@ -98,7 +98,7 @@ func (smb *SMB) connect(ctx context.Context) error {
 
 	smb.conn = conn
 	smb.session = sess
-	smb.fs = fs
+	smb.fs = mountedShare{fs}
 	smb.mu.Unlock()
 
 	slog.Info("SMB connected", slog.String("share", smb.cfg.Share))

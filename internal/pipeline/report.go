@@ -23,6 +23,7 @@ import (
 type Artifact struct {
 	export.Artifact
 
+	ID     uuid.UUID `json:"id"`
 	RunID  uuid.UUID `json:"run_id"`
 	NodeID string    `json:"node_id"`
 }
@@ -141,6 +142,7 @@ func (r *execution) renderReport(
 		result.Artifacts = append(
 			result.Artifacts,
 			Artifact{
+				ID:       uuid.New(),
 				RunID:    result.RunID,
 				NodeID:   node.node.ID,
 				Artifact: artifact,

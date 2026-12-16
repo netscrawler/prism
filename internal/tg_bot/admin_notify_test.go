@@ -38,7 +38,10 @@ func TestAdminAlertDelivery(t *testing.T) {
 
 			sent = append(sent, params)
 
-			return &ta.Response{Ok: true, Result: json.RawMessage("{}")}, nil
+			return &ta.Response{
+				Ok:     true,
+				Result: json.RawMessage(`{"message_id":17}`),
+			}, nil
 		},
 	)
 	bot, err := telego.NewBot(

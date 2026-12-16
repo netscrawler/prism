@@ -187,20 +187,12 @@ func (s *Store) writeBatch(
 			return err
 		}
 
-		id := uuid.New()
-		pending := filepath.Join(stage, id.String())
-		name := filepath.Join(dir, id.String())
-
-		if err := writeFile(root, pending, file.Bytes); err != nil {
-			return fmt.Errorf("write staged artifact: %w", err)
+		id := file.ID
+		if id == uuid.Nil {
+			id = uuid.New()
 		}
 
-		if err := root.Rename(pending, name); err != nil {
-			return fmt.Errorf("publish artifact file: %w", err)
-		}
-
-		written = append(written, name)
-
+		// Reserve the ID before writing, so a replay cannot replace a committed file.
 		if err := q.InsertArtifact(ctx, sqlcgen.InsertArtifactParams{
 			ID:          pgtype.UUID{Bytes: id, Valid: true},
 			RunID:       pgtype.UUID{Bytes: runID, Valid: true},
@@ -213,6 +205,19 @@ func (s *Store) writeBatch(
 		}); err != nil {
 			return fmt.Errorf("insert artifact metadata: %w", err)
 		}
+
+		pending := filepath.Join(stage, id.String())
+		name := filepath.Join(dir, id.String())
+
+		if err := writeFile(root, pending, file.Bytes); err != nil {
+			return fmt.Errorf("write staged artifact: %w", err)
+		}
+
+		if err := root.Rename(pending, name); err != nil {
+			return fmt.Errorf("publish artifact file: %w", err)
+		}
+
+		written = append(written, name)
 	}
 
 	for _, name := range []string{dir, artifactDir} {

@@ -158,3 +158,53 @@ func TestPostgresSkippedRunDoesNotPublishArtifacts(t *testing.T) {
 	)
 	require.Zero(t, count)
 }
+
+func TestPostgresEvaluationAndDedupDoNotPublishArtifacts(t *testing.T) {
+	pool := testpostgres.NewPool(t, "../../migrations/init.sql")
+	storage := artifact.NewStore(pool, t.TempDir(), 1024)
+	require.NoError(t, storage.Prepare())
+
+	o, recorder := newRunOrch(t, nil)
+	o.SetArtifactStorage(storage, time.Hour, 1024)
+
+	o.snd = nil
+
+	file := reportFixture("false", layout.FormatCSV)
+
+	file.RunID = uuid.New()
+
+	data, web, err := o.generateFile(t.Context(), file, models.RunKindWeb, nil)
+	require.ErrorIs(t, err, models.ErrNotFound)
+	require.Equal(t, models.RunStatusSkipped, web.Status)
+	require.Equal(t, "evaluate", web.Reason)
+	require.Nil(t, data.Data)
+
+	recorder.prevOK = true
+	recorder.prevHash = pipeline.HashFinal(
+		map[string]*table.Table{"q1": &sourceTable},
+	)
+
+	report := goodReport(smbRcpt("unused"))
+
+	report.Dedup = true
+	report.RunID = uuid.New()
+
+	run := o.generateAndDeliver(
+		t.Context(),
+		report,
+		models.RunKindManual,
+		nil,
+		nil,
+	)
+	require.Equal(t, models.RunStatusSkipped, run.Status)
+	require.Equal(t, models.RunReasonDuplicate, run.Reason)
+
+	var count int
+
+	require.NoError(
+		t,
+		pool.QueryRow(t.Context(), "select count(*) from artifacts").
+			Scan(&count),
+	)
+	require.Zero(t, count)
+}

@@ -38,13 +38,14 @@ type runViewer struct {
 type runFull struct {
 	runViewer
 
-	Kind           string                    `json:"type"`
-	ActorID        *uuid.UUID                `json:"actor_id"`
-	ReportRevision *int64                    `json:"report_revision"`
-	ReportVersion  *int32                    `json:"report_version"`
-	ScheduledAt    *time.Time                `json:"scheduled_at"`
-	DeadlineAt     *time.Time                `json:"deadline_at"`
-	Nodes          []models.RunNodeTelemetry `json:"nodes"`
+	Kind           string                     `json:"type"`
+	ActorID        *uuid.UUID                 `json:"actor_id"`
+	ReportRevision *int64                     `json:"report_revision"`
+	ReportVersion  *int32                     `json:"report_version"`
+	ScheduledAt    *time.Time                 `json:"scheduled_at"`
+	DeadlineAt     *time.Time                 `json:"deadline_at"`
+	Nodes          []models.RunNodeTelemetry  `json:"nodes"`
+	Deliveries     []store.RunJournalDelivery `json:"deliveries,omitzero"`
 }
 
 type runArtifact struct {
@@ -364,6 +365,13 @@ func projectRun(
 		nodes = append(nodes, node)
 	}
 
+	for i := range entry.Deliveries {
+		delivery := &entry.Deliveries[i]
+
+		delivery.CreatedAt = delivery.CreatedAt.UTC()
+		delivery.UpdatedAt = delivery.UpdatedAt.UTC()
+	}
+
 	return runFull{
 		runViewer:      view,
 		Kind:           entry.Kind,
@@ -375,6 +383,7 @@ func projectRun(
 		),
 		DeadlineAt: utcRunTime(entry.DeadlineAt),
 		Nodes:      nodes,
+		Deliveries: entry.Deliveries,
 	}
 }
 
@@ -413,8 +422,12 @@ func safeRunJournalError(code string) (string, string) {
 		return code, "The operation was cancelled"
 	case "authorization_failed":
 		return code, "Failed to verify run access"
-	case "no_artifacts", "render_failed", "delivery_failed":
+	case "no_artifacts", "render_failed":
 		return code, "Report output failed"
+	case "delivery_failed":
+		return code, "Report delivery failed"
+	case "delivery_unknown":
+		return code, "Report delivery could not be confirmed"
 	case "result_too_large":
 		return code, "Run output exceeded its size limit"
 	case "storage_full":

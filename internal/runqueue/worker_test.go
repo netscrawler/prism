@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"support_bot/internal/db/sqlcgen"
+	"support_bot/internal/models"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -16,6 +17,64 @@ import (
 	"github.com/pashagolub/pgxmock/v4"
 	"github.com/stretchr/testify/require"
 )
+
+func TestWorkerInterruptsAfterLosingLeaseDuringHandler(t *testing.T) {
+	t.Parallel()
+
+	const pid = int64(17)
+
+	pool := newQueueMock(t)
+	queue := New(pool, 2, 100, time.Minute, 10*time.Minute)
+	run := sqlcgen.Run{
+		ID: pgtype.UUID{Bytes: uuid.New(), Valid: true},
+		DeadlineAt: pgtype.Timestamptz{
+			Time:  time.Now().Add(time.Minute),
+			Valid: true,
+		},
+	}
+
+	for _, held := range []bool{true, false} {
+		pool.ExpectQuery("select exists").WithArgs(pid).
+			WillReturnRows(pgxmock.NewRows([]string{"exists"}).AddRow(held))
+	}
+
+	pool.ExpectBegin()
+	pool.ExpectExec("update runs set state").
+		WithArgs("interrupted", pgxmock.AnyArg(), "process_interrupted", pgxmock.AnyArg(), "", "", run.ID).
+		WillReturnResult(pgxmock.NewResult("UPDATE", 1))
+	pool.ExpectExec("update delivery_intents").
+		WithArgs(run.ID).
+		WillReturnResult(pgxmock.NewResult("UPDATE", 0))
+	pool.ExpectExec("insert into run_node_telemetry").
+		WithArgs(run.ID, pgxmock.AnyArg()).
+		WillReturnResult(pgxmock.NewResult("INSERT", 1))
+	pool.ExpectCommit()
+
+	var lost, notified bool
+
+	ctx := context.WithValue(t.Context(), leaseKey{}, runLease{
+		pid: pid, lost: func() { lost = true },
+	})
+	nodes := []models.RunNodeTelemetry{{NodeID: "render"}}
+	result, err := queue.execute(
+		ctx, run, func(context.Context, sqlcgen.Run) Result {
+			return Result{
+				State:    "succeeded",
+				Nodes:    nodes,
+				DataHash: "late",
+				AfterCommit: func(_ context.Context, _ time.Time, result Result) {
+					require.Equal(t, "interrupted", result.State)
+
+					notified = true
+				},
+			}
+		}, slog.New(slog.DiscardHandler),
+	)
+	require.NoError(t, err)
+	require.True(t, lost)
+	require.True(t, notified)
+	require.Equal(t, nodes, result.Nodes)
+}
 
 func TestWorkerOverridesHandlerResultAfterInterruption(t *testing.T) {
 	t.Parallel()
@@ -49,6 +108,9 @@ func TestWorkerOverridesHandlerResultAfterInterruption(t *testing.T) {
 				pool.ExpectExec("update runs set state").
 					WithArgs("interrupted", pgxmock.AnyArg(), tc.code, pgxmock.AnyArg(), "", "", run.ID).
 					WillReturnResult(pgxmock.NewResult("UPDATE", 1))
+				pool.ExpectExec("update delivery_intents").
+					WithArgs(run.ID).
+					WillReturnResult(pgxmock.NewResult("UPDATE", 0))
 				pool.ExpectCommit()
 
 				ctx, cancel := context.WithCancel(t.Context())
@@ -93,6 +155,9 @@ func TestWorkerPutsInterruptedInFinalRetryAfterProcessStops(t *testing.T) {
 		pool.ExpectExec("update runs set state").
 			WithArgs("interrupted", pgxmock.AnyArg(), "process_interrupted", pgxmock.AnyArg(), "", "", run.ID).
 			WillReturnResult(pgxmock.NewResult("UPDATE", 1))
+		pool.ExpectExec("update delivery_intents").
+			WithArgs(run.ID).
+			WillReturnResult(pgxmock.NewResult("UPDATE", 0))
 		pool.ExpectCommit()
 
 		ctx, cancel := context.WithCancel(t.Context())

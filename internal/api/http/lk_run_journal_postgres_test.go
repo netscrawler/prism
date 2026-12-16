@@ -2,15 +2,146 @@ package http
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 
 	"support_bot/internal/auth"
 
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 )
+
+func TestPostgresLKRunJournalDeliveries(t *testing.T) {
+	fixture := newLKRunFixture(t, 10)
+	viewer, viewerToken := fixture.account(t, auth.RoleViewer)
+	_, editorToken := fixture.account(t, auth.RoleEditor)
+	_, adminToken := fixture.account(t, auth.RoleAdmin)
+	report := fixture.report(t, "csv", true, false)
+	run, oldRun := uuid.New(), uuid.New()
+	artifact := uuid.New()
+	_, err := fixture.pool.Exec(t.Context(), `
+		insert into runs (id,kind,state,author_id,report_id,error_code,error_message)
+		values ($1,'web','running',$3,$4,null,null),
+		       ($2,'web','failed',$3,$4,'delivery_failed','private_run_error')
+	`, run, oldRun, viewer, report)
+	require.NoError(t, err)
+
+	started := time.Date(2026, 12, 16, 8, 0, 0, 0, time.UTC)
+	deliveries := []struct {
+		state, target, safeTarget string
+		errorCode, safeError      string
+	}{
+		{
+			"pending",
+			`{"channel":"tg","chat_id":"-9223372036854775808","thread_id":7,"token":"private_bot_token"}`,
+			`{"channel":"tg","chat_id":"-9223372036854775808","thread_id":7}`,
+			"private_unrecognized_code",
+			"null",
+		},
+		{
+			"sent", `{"channel":"email","addresses":["ops@example.org"]}`,
+			`{"channel":"email","addresses":["ops@example.org"]}`, "", "null",
+		},
+		{
+			"failed",
+			`{"channel":"smb","addresses":["reports/team"]}`,
+			`{"channel":"smb","addresses":["reports/team"]}`,
+			"delivery_failed",
+			`"delivery_failed"`,
+		},
+		{
+			"unknown",
+			`{"channel":"max","chat_id":"42"}`,
+			`{"channel":"max","chat_id":"42"}`,
+			"delivery_unknown",
+			`"delivery_unknown"`,
+		},
+	}
+
+	want := make([]string, 0, len(deliveries))
+
+	for i, entry := range deliveries {
+		id := uuid.New()
+		created := started.Add(time.Duration(i) * time.Second)
+		updated := created.Add(time.Minute)
+
+		_, err = fixture.pool.Exec(t.Context(), `
+			insert into delivery_intents (
+			    id, run_id, recipient_id, target, artifact_ids, state, external_ids,
+			    error_code, created_at, updated_at
+			)
+			values ($1,$2,17,$3,array[$4::uuid],$5,'["private_external_id"]',
+			        nullif($6,''),$7,$8)
+		`, id, run, entry.target, artifact, entry.state, entry.errorCode, created, updated)
+		require.NoError(t, err)
+
+		want = append(want, fmt.Sprintf(`{
+			"id":%q,"state":%q,"target":%s,"artifact_ids":[%q],
+			"created_at":%q,"updated_at":%q,"error_code":%s
+		}`, id, entry.state, entry.safeTarget, artifact, created.Format(time.RFC3339),
+			updated.Format(time.RFC3339), entry.safeError))
+	}
+
+	read := func(token, suffix string) map[string]json.RawMessage {
+		req := httptest.NewRequestWithContext(
+			t.Context(), http.MethodGet, "/api/v1/lk/runs"+suffix, nil,
+		)
+		req.Header.Set("Authorization", "Bearer "+token)
+
+		rec := httptest.NewRecorder()
+		fixture.mux.ServeHTTP(rec, req)
+		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+		require.NotContains(t, rec.Body.String(), "private_")
+
+		var body map[string]json.RawMessage
+
+		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &body))
+
+		return body
+	}
+
+	for _, token := range []string{editorToken, adminToken} {
+		detail := read(token, "/"+run.String())
+
+		var got []json.RawMessage
+
+		require.NoError(t, json.Unmarshal(detail["deliveries"], &got))
+		require.Len(t, got, len(want))
+
+		for i, row := range got {
+			require.JSONEq(t, want[i], string(row))
+		}
+
+		list := read(token, "")
+		require.NotContains(t, string(list["items"]), `"deliveries"`)
+		require.NotContains(t, string(list["items"]), "ops@example.org")
+	}
+
+	detail := read(viewerToken, "/"+run.String())
+	require.NotContains(t, detail, "deliveries")
+	require.NotContains(
+		t,
+		string(read(viewerToken, "")["items"]),
+		"ops@example.org",
+	)
+
+	old := read(editorToken, "/"+oldRun.String())
+	require.JSONEq(t, "[]", string(old["deliveries"]))
+	require.Contains(t, string(old["error"]), `"code":"delivery_failed"`)
+
+	_, err = fixture.pool.Exec(t.Context(), `
+		update runs set state = 'interrupted', error_code = 'delivery_unknown' where id = $1
+	`, run)
+	require.NoError(t, err)
+	require.Contains(
+		t,
+		string(read(viewerToken, "/"+run.String())["error"]),
+		`"code":"delivery_unknown"`,
+	)
+}
 
 func TestPostgresLKRunJournalVisibility(t *testing.T) {
 	fixture := newLKRunFixture(t, 10)

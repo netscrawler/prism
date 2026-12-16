@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"support_bot/internal/delivery/outcome"
 	"support_bot/internal/delivery/smtp"
 	"support_bot/internal/export/layout"
 	"support_bot/internal/metrics"
@@ -450,6 +451,8 @@ func TestDispatcherSendRecipientMetrics(t *testing.T) {
 		name string
 		// rcpt задаёт получателя тестового сообщения.
 		rcpt models.Recipient
+		// smtpErr задаёт результат тестовой отправки по SMTP.
+		smtpErr error
 		// reason задаёт ожидаемую причину в метрике доставки.
 		// status задаёт ожидаемый статус доставки.
 		// channel задаёт ожидаемый канал доставки.
@@ -458,11 +461,13 @@ func TestDispatcherSendRecipientMetrics(t *testing.T) {
 		{
 			"tg nil chat",
 			models.Recipient{Type: models.TelegramRecipient},
+			nil,
 			"tg", "failed", "other",
 		},
 		{
 			"unsupported",
 			models.Recipient{Type: "bogus"},
+			nil,
 			"unknown", "failed", "other",
 		},
 		{
@@ -471,7 +476,17 @@ func TestDispatcherSendRecipientMetrics(t *testing.T) {
 				Type:  models.EmailRecipient,
 				Email: &models.EmailTemplate{Dest: []string{"a@b.c"}},
 			},
+			nil,
 			"smtp", "ok", "",
+		},
+		{
+			"smtp acknowledgment lost",
+			models.Recipient{
+				Type:  models.EmailRecipient,
+				Email: &models.EmailTemplate{Dest: []string{"a@b.c"}},
+			},
+			outcome.MarkUnknown(context.DeadlineExceeded),
+			"smtp", "unknown", "timeout",
 		},
 	}
 
@@ -485,7 +500,7 @@ func TestDispatcherSendRecipientMetrics(t *testing.T) {
 			before := testutil.ToFloat64(c)
 
 			m := models.NewMessage("r", nil, nil, tt.rcpt)
-			d := NewDispatcher(fakeTg{}, nil, fakeSMTP{}, nil)
+			d := NewDispatcher(fakeTg{}, nil, fakeSMTP{err: tt.smtpErr}, nil)
 
 			_, _, _ = d.Send(context.Background(), m)
 

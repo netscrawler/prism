@@ -34,6 +34,8 @@ type Data struct {
 	Format layout.Format
 	// RunID связывает артефакт графа с записью в журнале.
 	RunID uuid.UUID `json:"-"`
+	// ArtifactID identifies the published result used for delivery.
+	ArtifactID uuid.UUID `json:"-"`
 }
 
 // NewArtifactData превращает готовый артефакт в часть отчёта, сохраняя исходное имя.

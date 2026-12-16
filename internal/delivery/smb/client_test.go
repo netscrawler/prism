@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"support_bot/internal/delivery/guard"
+	"support_bot/internal/delivery/outcome"
 	"support_bot/internal/models"
 )
 
@@ -25,7 +26,12 @@ type fakeShare struct {
 }
 
 // WriteFile имитирует сбой первых записей, затем запоминает содержимое файла.
-func (f *fakeShare) WriteFile(_ string, data []byte, _ os.FileMode) error {
+func (f *fakeShare) WriteFile(
+	_ context.Context,
+	_ string,
+	data []byte,
+	_ os.FileMode,
+) error {
 	f.writes++
 	if f.writes <= f.failures {
 		return errors.New("write failed")
@@ -102,17 +108,17 @@ func TestCloseCancelsMonitorContext(t *testing.T) {
 	}
 }
 
-// TestUploadRetriesAfterError проверяет повтор загрузки после ошибки.
-func TestUploadRetriesAfterError(t *testing.T) {
-	fs := &fakeShare{failures: 2}
+func TestUploadDoesNotRetryUnknownWrite(t *testing.T) {
+	fs := &fakeShare{failures: 1}
 	s := newTestSMB(fs)
 
-	if err := s.Upload(context.Background(), "dir", testData()); err != nil {
-		t.Fatal(err)
-	}
-
-	if fs.writes != 3 || string(fs.written) != "hello" {
-		t.Fatalf("writes=%d written=%q", fs.writes, fs.written)
+	err := s.Upload(t.Context(), "dir", testData())
+	if !errors.Is(err, outcome.ErrUnknown) || fs.writes != 1 {
+		t.Fatalf(
+			"writes=%d, err=%v, want one attempt with unknown outcome",
+			fs.writes,
+			err,
+		)
 	}
 }
 
@@ -151,8 +157,8 @@ func TestUploadCancelledContextStopsRetries(t *testing.T) {
 		t.Fatal("expected an error")
 	}
 
-	if fs.writes != 1 {
-		t.Fatalf("writes after ctx cancel: %d, want 1", fs.writes)
+	if fs.writes != 0 {
+		t.Fatalf("writes after ctx cancel: %d, want 0", fs.writes)
 	}
 }
 

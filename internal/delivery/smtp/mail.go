@@ -14,6 +14,9 @@ type Mail struct {
 	// Subject задаёт тему письма.
 	Subject string `json:"subject"`
 
+	// MessageID задаёт идентификатор письма без угловых скобок.
+	MessageID string `json:"-"`
+
 	// Body содержит текст письма.
 	Body string `json:"body"`
 

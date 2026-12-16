@@ -34,6 +34,7 @@ type RunJournalEntry struct {
 	DeadlineAt     *time.Time                `json:"deadline_at"`
 	Nodes          []models.RunNodeTelemetry `json:"-"`
 	Artifacts      []RunJournalArtifact      `json:"artifacts"`
+	Deliveries     []RunJournalDelivery      `json:"deliveries"`
 }
 
 // RunJournalArtifact holds the public fields of a downloadable artifact.
@@ -45,6 +46,24 @@ type RunJournalArtifact struct {
 	ContentType string    `json:"content_type"`
 	SizeBytes   int64     `json:"size_bytes"`
 	ExpiresAt   time.Time `json:"expires_at"`
+}
+
+// RunJournalDelivery contains the public fields of a delivery in a full run detail.
+type RunJournalDelivery struct {
+	ID          uuid.UUID                `json:"id"`
+	State       string                   `json:"state"`
+	Target      runJournalDeliveryTarget `json:"target"`
+	ArtifactIDs []uuid.UUID              `json:"artifact_ids"`
+	CreatedAt   time.Time                `json:"created_at"`
+	UpdatedAt   time.Time                `json:"updated_at"`
+	ErrorCode   *string                  `json:"error_code"`
+}
+
+type runJournalDeliveryTarget struct {
+	Channel   models.RecipientType `json:"channel"`
+	Addresses []string             `json:"addresses,omitempty"`
+	ChatID    string               `json:"chat_id,omitempty"`
+	ThreadID  *int                 `json:"thread_id,omitempty"`
 }
 
 // ArtifactForDownload checks the run owner and current report visibility before returning metadata.

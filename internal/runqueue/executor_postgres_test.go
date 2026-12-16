@@ -2,6 +2,7 @@ package runqueue
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -37,6 +38,8 @@ func TestPostgresExecutorOwnsLeaseAndRecoversRuns(t *testing.T) {
 		values ($1,'cron','running',$2,'orders')
 	`, staleCron, reportID)
 	require.NoError(t, err)
+
+	insertDeliveryRecoveryFixture(t, pool, staleID)
 
 	started := make(chan uuid.UUID, 1)
 	rendered := make(chan error, 1)
@@ -135,6 +138,7 @@ func TestPostgresExecutorOwnsLeaseAndRecoversRuns(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, "interrupted", state)
 	require.Equal(t, "process_restarted", code)
+	assertDeliveryRecovered(t, pool, staleID)
 
 	second := NewExecutor(queue, cfg, time.Second, log)
 	second.SetArtifactStorage(storage, time.Hour)
@@ -163,6 +167,8 @@ func TestPostgresExecutorOwnsLeaseAndRecoversRuns(t *testing.T) {
 	require.NoDirExists(t, staleWork)
 	require.DirExists(t, activeWork)
 
+	insertDeliveryRecoveryFixture(t, pool, queuedID)
+
 	var terminated bool
 
 	err = pool.QueryRow(ctx, `
@@ -172,6 +178,17 @@ func TestPostgresExecutorOwnsLeaseAndRecoversRuns(t *testing.T) {
 	`).Scan(&terminated)
 	require.NoError(t, err)
 	require.True(t, terminated)
+
+	lostLease := context.WithoutCancel(owner.runContext)
+	require.Eventually(t, func() bool {
+		return errors.Is(
+			CheckLease(lostLease, sqlcgen.New(pool)),
+			ErrExecutorUnavailable,
+		)
+	}, 3*time.Second, 10*time.Millisecond)
+
+	_, err = queue.Claim(lostLease, time.Now)
+	require.ErrorIs(t, err, ErrExecutorUnavailable)
 
 	select {
 	case <-cancelled:
@@ -194,12 +211,44 @@ func TestPostgresExecutorOwnsLeaseAndRecoversRuns(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, "interrupted", state)
 	require.Equal(t, "process_interrupted", code)
+	assertDeliveryRecovered(t, pool, queuedID)
 	require.NoError(t, pool.QueryRow(ctx, `
 		select a.expires_at = r.finished_at + interval '1 hour'
 		from artifacts a join runs r on r.id = a.run_id
 		where r.id = $1
 	`, queuedID).Scan(&validExpiry))
 	require.True(t, validExpiry)
+}
+
+func insertDeliveryRecoveryFixture(
+	t *testing.T, pool sqlcgen.DBTX, runID uuid.UUID,
+) {
+	t.Helper()
+
+	_, err := pool.Exec(t.Context(), `
+		insert into delivery_intents (id, run_id, target, artifact_ids, state, external_ids)
+		values ($1, $3, '{}', '{}', 'pending', null),
+		       ($2, $3, '{}', '{}', 'sent', '["17"]')
+	`, uuid.New(), uuid.New(), runID)
+	require.NoError(t, err)
+}
+
+func assertDeliveryRecovered(
+	t *testing.T, pool sqlcgen.DBTX, runID uuid.UUID,
+) {
+	t.Helper()
+
+	var pending, unknown, sent int
+
+	require.NoError(t, pool.QueryRow(t.Context(), `
+		select count(*) filter (where state = 'pending'),
+		       count(*) filter (where state = 'unknown' and error_code = 'delivery_unknown'),
+		       count(*) filter (where state = 'sent' and external_ids = '["17"]')
+		from delivery_intents where run_id = $1
+	`, runID).Scan(&pending, &unknown, &sent))
+	require.Zero(t, pending)
+	require.Equal(t, 1, unknown)
+	require.Equal(t, 1, sent)
 }
 
 func TestPostgresExecutorKeepsLeaseDuringGracefulStop(t *testing.T) {

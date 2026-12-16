@@ -3429,7 +3429,9 @@ paths:
   /api/v1/lk/runs/{id}:
     get:
       summary: Получить состояние запуска
-      description: Действуют те же правила видимости и проекции, что для списка журнала.
+      description: >-
+        Действуют правила видимости списка журнала. Editor и admin также получают
+        статусы доставок этого запуска.
       security:
         - cookieAuth: []
         - bearerAuth: []
@@ -3444,7 +3446,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/RunJournalEntry"
+                $ref: "#/components/schemas/RunJournalDetail"
         "400":
           $ref: "#/components/responses/BadRequest"
         "401":
@@ -4093,6 +4095,11 @@ components:
       oneOf:
         - $ref: "#/components/schemas/RunFull"
         - $ref: "#/components/schemas/RunViewer"
+    RunJournalDetail:
+      description: Для editor и admin возвращается RunFullDetail, для viewer — RunViewer.
+      oneOf:
+        - $ref: "#/components/schemas/RunFullDetail"
+        - $ref: "#/components/schemas/RunViewer"
     RunViewer:
       allOf:
         - $ref: "#/components/schemas/RunJournalCommon"
@@ -4153,7 +4160,23 @@ components:
           format: uri-reference
           pattern: '^/api/v1/lk/runs/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/artifacts/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
     RunFull:
+      $ref: "#/components/schemas/RunFullCommon"
       unevaluatedProperties: false
+    RunFullDetail:
+      unevaluatedProperties: false
+      allOf:
+        - $ref: "#/components/schemas/RunFullCommon"
+        - type: object
+          required: [deliveries]
+          properties:
+            deliveries:
+              type: array
+              description: >-
+                Сохранённые статусы доставки. Если у запуска нет записей
+                о доставке, возвращается пустой массив.
+              items:
+                $ref: "#/components/schemas/RunJournalDelivery"
+    RunFullCommon:
       allOf:
         - $ref: "#/components/schemas/RunJournalCommon"
         - type: object
@@ -4170,6 +4193,34 @@ components:
               type: array
               items:
                 $ref: "#/components/schemas/RunJournalNode"
+    RunJournalDelivery:
+      type: object
+      additionalProperties: false
+      required: [id, state, target, artifact_ids, created_at, updated_at, error_code]
+      properties:
+        id: {type: string, format: uuid}
+        state: {type: string, enum: [pending, sent, failed, unknown]}
+        target:
+          type: object
+          additionalProperties: false
+          required: [channel]
+          properties:
+            channel: {type: string, enum: [tg, max, email, smb]}
+            addresses:
+              type: array
+              items: {type: string}
+              description: Адреса электронной почты или путь назначения SMB.
+            chat_id: {type: string, pattern: '^-?[0-9]+$'}
+            thread_id: {type: integer}
+        artifact_ids:
+          type: array
+          description: ID связанных артефактов, включая уже удалённые по сроку хранения.
+          items: {type: string, format: uuid}
+        created_at: {type: string, format: date-time}
+        updated_at: {type: string, format: date-time}
+        error_code:
+          type: [string, "null"]
+          enum: [delivery_failed, delivery_unknown, null]
     RunJournalNode:
       type: object
       required: [node_id, component, state, duration_ms]

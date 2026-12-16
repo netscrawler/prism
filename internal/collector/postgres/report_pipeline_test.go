@@ -128,7 +128,8 @@ func TestV2ReportThroughOrchestrator(t *testing.T) {
 	)
 	require.NotNil(t, message)
 	require.Len(t, message.Files, 1)
-	require.Equal(t, models.RunStatusPartial, run.Status)
+	require.Equal(t, models.RunStatusFailed, run.Status)
+	require.Equal(t, "delivery_failed", run.ErrorCode)
 	require.Contains(t, run.Error, "render_failed")
 	require.Contains(t, run.Error, "/nodes/3/properties/layout/rows/0/blocks/0")
 	require.Contains(t, run.Error, "Не удалось доставить отчёт.")
@@ -193,7 +194,8 @@ func TestV2HTMLIsDownloadableWithoutDelivery(t *testing.T) {
 
 	message, run := executeReport(ctx, t, gen, report, nil)
 	require.Nil(t, message)
-	require.Equal(t, models.RunStatusSuccess, run.Status)
+	require.Equal(t, models.RunStatusFailed, run.Status)
+	require.Equal(t, "delivery_failed", run.ErrorCode)
 	require.Empty(t, run.DataHash)
 	require.Len(t, run.Nodes, 4)
 
@@ -204,8 +206,8 @@ func TestV2HTMLIsDownloadableWithoutDelivery(t *testing.T) {
 	}
 	message, run = executeReport(ctx, t, gen, report, nil)
 	require.Nil(t, message)
-	require.Equal(t, models.RunStatusSkipped, run.Status)
-	require.Equal(t, "nothing_to_deliver", run.Reason)
+	require.Equal(t, models.RunStatusFailed, run.Status)
+	require.Equal(t, "delivery_failed", run.ErrorCode)
 	require.NoError(t, mock.ExpectationsWereMet())
 }
 

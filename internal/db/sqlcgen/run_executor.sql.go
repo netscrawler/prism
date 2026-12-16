@@ -9,6 +9,23 @@ import (
 	"context"
 )
 
+const holdsRunExecutor = `-- name: HoldsRunExecutor :one
+select exists (
+    select from pg_catalog.pg_locks
+    where locktype = 'advisory'
+      and database = (select oid from pg_catalog.pg_database where datname = current_database())
+      and classid = 1381322323 and objid = 3 and objsubid = 2
+      and mode = 'ExclusiveLock' and granted and pid = $1::bigint
+)
+`
+
+func (q *Queries) HoldsRunExecutor(ctx context.Context, leasePid int64) (bool, error) {
+	row := q.db.QueryRow(ctx, holdsRunExecutor, leasePid)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
 const interruptStaleRunningRuns = `-- name: InterruptStaleRunningRuns :many
 update runs
 set state = 'interrupted', finished_at = clock_timestamp(), error_code = 'process_restarted',

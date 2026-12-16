@@ -77,6 +77,7 @@ func (g Graph) run(
 		)
 
 		file.RunID = artifact.RunID
+		file.ArtifactID = artifact.ID
 		result.Files = append(result.Files, file)
 	}
 

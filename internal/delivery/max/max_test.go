@@ -4,15 +4,18 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
+	"support_bot/internal/delivery/outcome"
 	"support_bot/internal/models"
 	"support_bot/internal/pkg/retry"
 
@@ -25,8 +28,8 @@ type fakeMax struct {
 	// mu защищает состояние тестового API при параллельных вызовах.
 	mu         sync.Mutex
 	failUpload map[string]bool // имя файла -> всегда 500
-	// failSend задаёт ошибку отправки тестового API.
-	failSend bool
+	// sendStatus задаёт ошибку отправки тестового API.
+	sendStatus int
 	// sendCalls считает вызовы отправки тестового API.
 	sendCalls int
 	// uploadCalls считает вызовы загрузки тестового API.
@@ -36,8 +39,8 @@ type fakeMax struct {
 }
 
 // apiError отвечает ошибкой API в JSON, иначе клиент MAX сам повторяет запрос с паузами в секунды.
-func apiError(w http.ResponseWriter) {
-	w.WriteHeader(http.StatusInternalServerError)
+func apiError(w http.ResponseWriter, status int) {
+	w.WriteHeader(status)
 
 	_, _ = io.WriteString(w, `{"code":"internal.error","message":"boom"}`)
 }
@@ -76,7 +79,7 @@ func newAdaptor(t *testing.T, f *fakeMax) *Adaptor {
 		f.mu.Unlock()
 
 		if fail {
-			apiError(w)
+			apiError(w, http.StatusInternalServerError)
 
 			return
 		}
@@ -103,11 +106,11 @@ func newAdaptor(t *testing.T, f *fakeMax) *Adaptor {
 
 			f.sent = append(f.sent, body)
 
-			fail := f.failSend
+			status := f.sendStatus
 			f.mu.Unlock()
 
-			if fail {
-				apiError(w)
+			if status != 0 {
+				apiError(w, status)
 
 				return
 			}
@@ -123,6 +126,8 @@ func newAdaptor(t *testing.T, f *fakeMax) *Adaptor {
 
 	return New(
 		api,
+		srv.URL,
+		"token",
 		retry.Delays{time.Millisecond, time.Millisecond},
 		true,
 		slog.New(slog.DiscardHandler),
@@ -213,26 +218,36 @@ func TestSendUploadsAttachType(t *testing.T) {
 
 // TestSendTextRetriesAndReturnsLastError проверяет повтор отправки текста и возврат последней ошибки.
 func TestSendTextRetriesAndReturnsLastError(t *testing.T) {
-	f := &fakeMax{failSend: true}
-	adp := newAdaptor(t, f)
+	for _, tt := range []struct {
+		status int
+		calls  int
+		want   outcome.Outcome
+	}{
+		{http.StatusInternalServerError, 3, outcome.NotSent},
+		{http.StatusBadGateway, 1, outcome.Unknown},
+		{http.StatusGatewayTimeout, 1, outcome.Unknown},
+	} {
+		t.Run(http.StatusText(tt.status), func(t *testing.T) {
+			f := &fakeMax{sendStatus: tt.status}
+			adp := newAdaptor(t, f)
+			_, err := adp.SendText(t.Context(), models.MaxChat{ChatID: 1}, "hi")
 
-	_, err := adp.SendText(
-		context.Background(),
-		models.MaxChat{ChatID: 1},
-		"hi",
-	)
-	if err == nil {
-		t.Fatal("want error")
-	}
-
-	if f.sendCalls != 3 {
-		t.Fatalf("want 3 attempts, got %d", f.sendCalls)
+			if outcome.Of(err) != tt.want || f.sendCalls != tt.calls {
+				t.Fatalf(
+					"calls=%d, err=%v, want %d attempts with outcome %v",
+					f.sendCalls,
+					err,
+					tt.calls,
+					tt.want,
+				)
+			}
+		})
 	}
 }
 
 // TestSendTextCancelledCtxStopsRetries проверяет остановку повторов после отмены контекста.
 func TestSendTextCancelledCtxStopsRetries(t *testing.T) {
-	f := &fakeMax{failSend: true}
+	f := &fakeMax{sendStatus: http.StatusInternalServerError}
 	adp := newAdaptor(t, f)
 
 	ctx, cancel := context.WithCancel(context.Background())
@@ -248,5 +263,39 @@ func TestSendTextCancelledCtxStopsRetries(t *testing.T) {
 
 	if f.sendCalls > 1 {
 		t.Fatalf("retried after cancel: %d calls", f.sendCalls)
+	}
+}
+
+func TestSendTextDoesNotRetryAfterResponseTimeout(t *testing.T) {
+	var calls atomic.Int32
+
+	server := httptest.NewServer(
+		http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+			calls.Add(1)
+
+			_, _ = io.Copy(io.Discard, r.Body)
+			<-r.Context().Done()
+		}),
+	)
+	defer server.Close()
+
+	adp := New(
+		nil,
+		server.URL,
+		"token",
+		retry.Delays{0, 0},
+		true,
+		slog.New(slog.DiscardHandler),
+	)
+
+	adp.http.Timeout = 500 * time.Millisecond
+
+	_, err := adp.SendText(t.Context(), models.MaxChat{ChatID: 1}, "hi")
+	if !errors.Is(err, outcome.ErrUnknown) || calls.Load() != 1 {
+		t.Fatalf(
+			"calls=%d, err=%v, want one attempt with unknown outcome",
+			calls.Load(),
+			err,
+		)
 	}
 }

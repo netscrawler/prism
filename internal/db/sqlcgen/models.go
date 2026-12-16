@@ -153,6 +153,19 @@ type DedupState struct {
 	UpdatedAt pgtype.Timestamptz
 }
 
+type DeliveryIntent struct {
+	ID          pgtype.UUID
+	RunID       pgtype.UUID
+	RecipientID *int32
+	Target      []byte
+	ArtifactIds []pgtype.UUID
+	State       string
+	ExternalIds []byte
+	ErrorCode   *string
+	CreatedAt   pgtype.Timestamptz
+	UpdatedAt   pgtype.Timestamptz
+}
+
 type EmailTemplate struct {
 	ID      int32
 	Dest    []string

@@ -38,6 +38,35 @@ type Executor struct {
 	artifacts    *artifact.Store
 }
 
+type leaseKey struct{}
+
+type runLease struct {
+	pid  int64
+	lost func()
+}
+
+// CheckLease проверяет владение блокировкой до начала работы или отправки.
+func CheckLease(ctx context.Context, q *sqlcgen.Queries) error {
+	lease, ok := ctx.Value(leaseKey{}).(runLease)
+	if !ok {
+		return nil
+	}
+
+	attempt, cancel := context.WithTimeout(ctx, dbTimeout)
+	defer cancel()
+
+	held, err := q.HoldsRunExecutor(attempt, lease.pid)
+	if err == nil && held {
+		return nil
+	}
+
+	if ctx.Err() == nil {
+		lease.lost()
+	}
+
+	return ErrExecutorUnavailable
+}
+
 // NewExecutor создаёт координатор с выделенной сессией PostgreSQL.
 func NewExecutor(
 	queue *Queue,
@@ -119,7 +148,20 @@ func (e *Executor) Start(
 		}
 	}
 
-	lifetime := context.WithoutCancel(ctx)
+	leaseState := runLease{
+		pid: int64(lease.PgConn().PID()),
+		lost: sync.OnceFunc(func() {
+			e.log.Error("run executor lease lost")
+			e.stopAdmission()
+			e.cancelClaims()
+			e.cancelRuns()
+		}),
+	}
+	lifetime := context.WithValue(
+		context.WithoutCancel(ctx),
+		leaseKey{},
+		leaseState,
+	)
 	claims, cancelClaims := context.WithCancel(lifetime)
 	runs, cancelRuns := context.WithCancel(lifetime)
 
@@ -143,6 +185,10 @@ func (e *Executor) recoverRuns(
 	var rows []sqlcgen.Run
 
 	err := db.ExecTx(ctx, lease, func(q *sqlcgen.Queries) error {
+		if err := q.LockRunClaim(ctx); err != nil {
+			return fmt.Errorf("wait for in-flight claims: %w", err)
+		}
+
 		var err error
 
 		rows, err = q.InterruptStaleRunningRuns(ctx)
@@ -151,6 +197,10 @@ func (e *Executor) recoverRuns(
 		}
 
 		for _, row := range rows {
+			if err := q.MarkPendingDeliveriesUnknown(ctx, row.ID); err != nil {
+				return fmt.Errorf("recover pending deliveries: %w", err)
+			}
+
 			if expiryErr := e.queue.setArtifactExpiry(
 				ctx,
 				q,
@@ -238,22 +288,14 @@ func (e *Executor) supervise(
 	ticker := time.NewTicker(leaseCheckInterval)
 	defer ticker.Stop()
 
+	queries := sqlcgen.New(lease)
+
 	for {
 		select {
 		case <-finished.Done():
 			return
 		case <-ticker.C:
-			attempt, cancel := context.WithTimeout(finished, dbTimeout)
-			err := lease.Ping(attempt)
-
-			cancel()
-
-			if err != nil && finished.Err() == nil {
-				e.log.Error("run executor lease lost")
-				e.stopAdmission()
-				e.cancelClaims()
-				e.cancelRuns()
-
+			if CheckLease(finished, queries) != nil {
 				<-finished.Done()
 
 				return

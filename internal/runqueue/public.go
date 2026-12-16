@@ -42,7 +42,9 @@ func (e *Executor) Public(
 
 	defer e.publicRuns.Done()
 
-	runCtx, cancel := context.WithCancel(ctx)
+	runCtx, cancel := context.WithCancel(
+		context.WithValue(ctx, leaseKey{}, lifetime.Value(leaseKey{})),
+	)
 	defer cancel()
 
 	stop := context.AfterFunc(lifetime, cancel)
@@ -111,6 +113,10 @@ func (e *Executor) startPublic(
 
 		if !e.Ready() {
 			return ErrExecutorUnavailable
+		}
+
+		if leaseErr := CheckLease(ctx, q); leaseErr != nil {
+			return leaseErr
 		}
 
 		now := time.Now()

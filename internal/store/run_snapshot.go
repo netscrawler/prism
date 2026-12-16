@@ -422,6 +422,7 @@ func (s RunSnapshots) restore(
 	return runqueue.PreparedRun{
 		Report:       report,
 		Graph:        graph,
+		RecipientIDs: snapshot.RecipientIDs,
 		TelegramChat: snapshot.TelegramChat,
 		FileOnly:     snapshot.FileOnly,
 	}, nil

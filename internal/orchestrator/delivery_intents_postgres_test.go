@@ -1,0 +1,281 @@
+package orchestrator
+
+import (
+	"context"
+	"errors"
+	"log/slog"
+	"strings"
+	"testing"
+	"time"
+
+	"support_bot/internal/artifact"
+	"support_bot/internal/db/sqlcgen"
+	"support_bot/internal/delivery"
+	"support_bot/internal/delivery/guard"
+	"support_bot/internal/delivery/telegram"
+	"support_bot/internal/export/layout"
+	"support_bot/internal/generator"
+	"support_bot/internal/models"
+	"support_bot/internal/pipeline"
+	"support_bot/internal/runqueue"
+	"support_bot/internal/testpostgres"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgtype"
+	"github.com/mymmrac/telego"
+	"github.com/stretchr/testify/require"
+)
+
+type intentSMBFunc func(context.Context, string, models.Data) error
+
+func (f intentSMBFunc) Upload(
+	ctx context.Context,
+	address string,
+	data models.Data,
+) error {
+	return f(ctx, address, data)
+}
+
+func TestPostgresRunDeliveryIntents(t *testing.T) {
+	pool := testpostgres.NewPool(t, "../../migrations/init.sql")
+	storage := artifact.NewStore(pool, t.TempDir(), 1024)
+	require.NoError(t, storage.Prepare())
+
+	_, err := pool.Exec(t.Context(), `
+		create function lose_delivery_confirmation() returns trigger language plpgsql as $$
+		begin
+		    raise exception using errcode = '08006', message = 'connection lost';
+		end;
+		$$;
+		create trigger lose_delivery_confirmation before update on delivery_intents
+		for each row when (new.state = 'sent' and new.target->'addresses'->>0 = 'lost result')
+		execute procedure lose_delivery_confirmation();
+	`)
+	require.NoError(t, err)
+
+	log := slog.New(slog.DiscardHandler)
+
+	for _, tt := range []struct {
+		name          string
+		kind          models.RunKind
+		fileOnly      bool
+		wantState     models.RunStatus
+		wantCode      string
+		wantRows      int
+		wantAddresses []string
+		wantFailed    int
+		wantFailedID  int32
+		wantPending   int
+		stop          string
+	}{
+		{
+			name: "one failed recipient", kind: models.RunKindLK,
+			wantState: models.RunStatusPartial, wantCode: "delivery_failed", wantRows: 6,
+			wantAddresses: []string{"first", "first", "fails", "fails", "last", "last"},
+			wantFailed:    2, wantFailedID: 12,
+		},
+		{name: "file", kind: models.RunKindWeb, fileOnly: true, wantState: models.RunStatusSuccess},
+		{name: "test file", kind: models.RunKindTest, fileOnly: true, wantState: models.RunStatusSuccess},
+		{name: "test telegram", kind: models.RunKindTest, wantState: models.RunStatusSuccess, wantRows: 2},
+		{
+			name: "access revoked after send", kind: models.RunKindLK, stop: "revoke",
+			wantState: models.RunStatusPartial, wantCode: "report_unavailable", wantRows: 2,
+			wantAddresses: []string{"first"}, wantFailed: 1, wantFailedID: 11,
+		},
+		{
+			name: "database loses confirmation", kind: models.RunKindLK, stop: "database",
+			wantState: models.RunStatusInterrupted, wantCode: "delivery_unknown", wantRows: 1,
+			wantAddresses: []string{"lost result"}, wantPending: 1,
+		},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			ctx := t.Context()
+			id := uuid.New()
+			_, err := pool.Exec(
+				ctx,
+				"insert into runs(id, kind, state) values ($1, $2, 'running')",
+				id,
+				tt.kind,
+			)
+			require.NoError(t, err)
+
+			files := make([]models.Data, 0, 2)
+			outputs := make([]pipeline.Artifact, 0, 2)
+
+			for range 2 {
+				file := models.NewArtifactData(
+					layout.FormatCSV,
+					"out.csv",
+					[]byte("row"),
+				)
+
+				file.ArtifactID = uuid.New()
+				files = append(files, file)
+				outputs = append(outputs, pipeline.Artifact{
+					ID:     file.ArtifactID,
+					Format: file.Format,
+					Name:   file.FileName,
+					Bytes:  file.Data.Bytes(),
+				})
+			}
+
+			var addresses []string
+
+			smb := intentSMBFunc(
+				func(ctx context.Context, address string, data models.Data) error {
+					addresses = append(addresses, address)
+
+					var pending int
+
+					queryErr := pool.QueryRow(ctx, `
+					select count(*) from delivery_intents
+					where run_id = $1 and state = 'pending'
+					and target->'addresses'->>0 = $2 and artifact_ids = array[$3::uuid]
+				`, id, address, data.ArtifactID).Scan(&pending)
+					require.NoError(t, queryErr)
+					require.Equal(t, 1, pending)
+
+					if address == "fails" {
+						return errors.New("private upstream error")
+					}
+
+					return nil
+				},
+			)
+			api := &queuedRunTelegramAPI{}
+			bot, err := telego.NewBot(
+				"1:"+strings.Repeat("a", 35),
+				telego.WithAPICaller(api),
+			)
+			require.NoError(t, err)
+
+			o := &Orchestrator{
+				log: log,
+				gen: resultGenerator{generator.Result{
+					Approved: true,
+					Files:    files,
+					Pipeline: &pipeline.Result{Artifacts: outputs},
+				}},
+				snd: delivery.NewDispatcher(
+					telegram.NewChatAdaptor(bot, nil, log),
+					smb,
+					nil,
+					nil,
+				),
+			}
+			o.SetArtifactStorage(storage, time.Hour, 1024)
+			o.SetDeliveryJournal(sqlcgen.New(pool))
+
+			report := goodReport(
+				smbRcpt("first"),
+				smbRcpt("fails"),
+				smbRcpt("last"),
+			)
+			switch tt.stop {
+			case "revoke":
+				ctx = guard.WithCheck(ctx, func(context.Context) error {
+					if len(addresses) > 0 {
+						return models.ErrNotFound
+					}
+
+					return nil
+				})
+
+			case "database":
+				report.Recipients[0] = smbRcpt("lost result")
+			}
+
+			prepared := runqueue.PreparedRun{
+				Report:       &report,
+				FileOnly:     tt.fileOnly,
+				Graph:        &pipeline.Snapshot{},
+				RecipientIDs: []int32{11, 12, 13},
+			}
+
+			if !tt.fileOnly && tt.kind == models.RunKindTest {
+				prepared.TelegramChat = new(int64(42))
+				report.Recipients = []models.Recipient{
+					runqueue.TelegramRecipient(42),
+				}
+				prepared.RecipientIDs = nil
+			}
+
+			run := o.HandleLoadedQueuedRun(ctx, sqlcgen.Run{
+				ID: pgtype.UUID{Bytes: id, Valid: true}, Kind: string(tt.kind),
+			}, prepared, nil)
+			require.Equal(t, string(tt.wantState), run.State)
+			require.Equal(t, tt.wantCode, run.ErrorCode)
+
+			rows, err := pool.Query(ctx, `
+				select d.state, d.recipient_id, a.id, d.external_ids, d.error_code
+				from delivery_intents d
+				join artifacts a on a.run_id = d.run_id and a.id = any(d.artifact_ids)
+				where d.run_id = $1
+			`, id)
+			require.NoError(t, err)
+
+			defer rows.Close()
+
+			seen := map[uuid.UUID]int{}
+
+			var sent, failed, pending int
+
+			for rows.Next() {
+				var (
+					state       string
+					recipient   *int32
+					fileID      uuid.UUID
+					externalIDs []byte
+					code        *string
+				)
+
+				require.NoError(
+					t,
+					rows.Scan(&state, &recipient, &fileID, &externalIDs, &code),
+				)
+
+				seen[fileID]++
+
+				switch state {
+				case "sent":
+					sent++
+
+					require.NotEmpty(t, externalIDs)
+					require.Nil(t, code)
+
+				case "failed":
+					failed++
+
+					require.Equal(t, tt.wantFailedID, *recipient)
+					require.Equal(t, "delivery_failed", *code)
+
+				case "pending":
+					pending++
+
+				default:
+					t.Fatalf("unexpected intent state: %s", state)
+				}
+			}
+
+			require.NoError(t, rows.Err())
+			require.Equal(t, tt.wantRows, sent+failed+pending)
+			require.Equal(t, tt.wantPending, pending)
+			require.Equal(t, tt.wantFailed, failed)
+			require.Equal(t, tt.wantAddresses, addresses)
+
+			if pending == 0 {
+				for _, file := range files {
+					require.Equal(
+						t,
+						tt.wantRows/len(files),
+						seen[file.ArtifactID],
+					)
+				}
+			}
+
+			if tt.fileOnly {
+				require.Empty(t, api.calls)
+			}
+		})
+	}
+}

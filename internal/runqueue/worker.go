@@ -141,10 +141,21 @@ func (q *Queue) execute(
 	ctx, cancel := context.WithDeadline(runCtx, run.DeadlineAt.Time)
 	defer cancel()
 
-	var result Result
+	queries := sqlcgen.New(q.pool)
+
+	var (
+		result   Result
+		leaseErr error
+	)
 
 	if ctx.Err() == nil {
-		result = handle(ctx, run)
+		leaseErr = CheckLease(ctx, queries)
+		if leaseErr == nil {
+			result = handle(ctx, run)
+			if ctx.Err() == nil {
+				leaseErr = CheckLease(ctx, queries)
+			}
+		}
 	}
 
 	finished := time.Now()
@@ -158,7 +169,7 @@ func (q *Queue) execute(
 			ErrorMessage: "Превышено время исполнения запуска.",
 		}
 
-	case ctx.Err() != nil:
+	case ctx.Err() != nil, leaseErr != nil:
 		result = processInterrupted()
 	case !result.valid():
 		result = Result{
@@ -315,6 +326,15 @@ func (q *Queue) saveRunResult(
 
 	if count == 0 {
 		return errRunNotRunning
+	}
+
+	if result.State == stateInterrupted {
+		if updateErr := tx.MarkPendingDeliveriesUnknown(
+			ctx,
+			id,
+		); updateErr != nil {
+			return fmt.Errorf("interrupt pending deliveries: %w", updateErr)
+		}
 	}
 
 	if expiryErr := q.setArtifactExpiry(

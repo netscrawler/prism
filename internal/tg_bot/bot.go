@@ -5,7 +5,9 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"net/http"
 
+	"support_bot/internal/delivery/telegram"
 	"support_bot/internal/pkg"
 
 	"github.com/mymmrac/telego"
@@ -25,14 +27,18 @@ func NewTelegramBot(
 			"proxy addr not empty, creating bot with system proxy",
 			slog.Any("proxy addr", cfg.Proxy),
 		)
-
-		client, err := pkg.BuildHTTPClient(cfg.Proxy)
-		if err != nil {
-			return nil, nil, err
-		}
-
-		opts = append(opts, telego.WithHTTPClient(client))
 	}
+
+	client, err := pkg.BuildHTTPClient(cfg.Proxy)
+	if err != nil {
+		return nil, nil, err
+	}
+
+	client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	opts = append(
+		opts,
+		telego.WithAPICaller(telegram.HTTPCaller{Client: client}),
+	)
 
 	if cfg.APIProxy != "" {
 		log.Info(

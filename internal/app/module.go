@@ -55,7 +55,12 @@ var Module = fx.Options(
 				return snapshots.Load(ctx, q, run, service.AuthorizeRunAuthor)
 			},
 			func(ctx context.Context, run sqlcgen.Run, chatID *int64) error {
-				return service.AuthorizeRun(ctx, queries, run, chatID)
+				err := service.AuthorizeRun(ctx, queries, run, chatID)
+				if err != nil {
+					return err
+				}
+
+				return runqueue.CheckLease(ctx, queries)
 			},
 		))
 		lc.Append(fx.Hook{

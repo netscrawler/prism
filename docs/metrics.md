@@ -61,7 +61,13 @@ Prometheus-сервер поднимается на `metrics.addr` (по умо�
 | `sbot_delivery_failures_total` | counter | `op`, `reason` | Операции, завершившиеся ошибкой: исчерпаны повторы или ошибка permanent. Отмена ctx не считается |
 | `sbot_delivery_retries_total` | counter | `op` | Принятые решения о повторе (инкремент перед паузой) |
 | `sbot_delivery_duration_seconds` | histogram | `op` | Длительность всей операции с повторами |
-| `sbot_delivery_recipient_total` | counter | `channel` (tg/max/smtp/smb/unknown), `status` (ok/failed), `reason` | Итог по каждому получателю в `Dispatcher.Send`; при `ok` `reason` пустая |
+| `sbot_delivery_recipient_total` | counter | `channel` (tg/max/smtp/smb/unknown), `status` (ok/failed/unknown), `reason` | Итог по каждому получателю в `Dispatcher.Send`. При `ok` причина пуста |
+
+Статус `failed` означает известную ошибку доставки, для которой в журнале используется
+код `delivery_failed`. Статус `unknown` означает, что исход хотя бы одной отправки
+получателю не удалось подтвердить, в том числе при сбое записи подтверждения.
+Соответствующий код журнала — `delivery_unknown`. Метрика учитывает итоги,
+полученные диспетчером. Восстановленные после рестарта состояния доступны в журнале запуска.
 
 ## HTTP-запросы к источникам
 
@@ -168,10 +174,10 @@ Middleware `Metrics` в `api/http/middlewares`. `route` — шаблон мар�
 
 ## Примеры PromQL
 
-Доля неудачных доставок по каналу за 1 час:
+Доля доставок с ошибкой или неподтверждённым исходом по каналу за 1 час:
 
 ```promql
-sum by (channel) (increase(sbot_delivery_recipient_total{status="failed"}[1h]))
+sum by (channel) (increase(sbot_delivery_recipient_total{status=~"failed|unknown"}[1h]))
 /
 sum by (channel) (increase(sbot_delivery_recipient_total[1h]))
 ```

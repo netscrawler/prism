@@ -16,6 +16,7 @@ import (
 type PreparedRun struct {
 	Report       *models.Report
 	Graph        *pipeline.Snapshot
+	RecipientIDs []int32
 	TelegramChat *int64
 	FileOnly     bool
 }

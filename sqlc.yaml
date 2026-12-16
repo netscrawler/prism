@@ -22,6 +22,7 @@ sql:
       - "migrations/init.sql/017_runs.sql"
       - "migrations/init.sql/018_run_requests.sql"
       - "migrations/init.sql/019_artifacts.sql"
+      - "migrations/init.sql/020_delivery_intents.sql"
     gen:
       go:
         package: "sqlcgen"

@@ -78,6 +78,19 @@ with visible as (
                )
            end as artifacts,
            case
+               when sqlc.arg(privileged)::boolean and sqlc.narg(run_id)::uuid is not null
+               then coalesce((
+                   select jsonb_agg(to_jsonb(d) order by d.created_at, d.id)
+                   from (
+                       select id, state, target, artifact_ids, created_at, updated_at,
+                              case when error_code in ('delivery_failed', 'delivery_unknown')
+                                  then error_code
+                              end as error_code
+                       from delivery_intents where run_id = j.id
+                   ) d
+               ), '[]'::jsonb)
+           end as deliveries,
+           case
                when j.kind = 'lk' then 'telegram'
                when j.kind = 'web' and j.snapshot ->> 'telegram_chat_id' is not null then 'telegram'
                when j.kind = 'web' then 'file'

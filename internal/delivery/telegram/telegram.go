@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 
 	"support_bot/internal/delivery/guard"
 	"support_bot/internal/models"
@@ -85,7 +86,7 @@ func (ca *ChatAdaptor) SendText(
 				ParseMode:       telego.ModeHTML,
 			})
 
-			return err
+			return checkMessage(tgMsg, err)
 		},
 	)
 	if err != nil {
@@ -129,11 +130,16 @@ func (ca *ChatAdaptor) SendMedia(
 						Photo:           telego.InputFile{File: fresh[0]()},
 					},
 				)
-				if photoErr == nil {
-					tgMsg = []telego.Message{*photo}
+				if confirmErr := checkMessage(
+					photo,
+					photoErr,
+				); confirmErr != nil {
+					return confirmErr
 				}
 
-				return photoErr
+				tgMsg = []telego.Message{*photo}
+
+				return nil
 			}
 
 			album := make([]telego.InputMedia, 0, len(fresh))
@@ -152,8 +158,20 @@ func (ca *ChatAdaptor) SendMedia(
 					Media:           album,
 				},
 			)
+			if err != nil {
+				return err
+			}
 
-			return err
+			if len(tgMsg) != len(fresh) ||
+				slices.ContainsFunc(tgMsg, func(msg telego.Message) bool {
+					return msg.MessageID == 0
+				}) {
+				return errors.New(
+					"response from Telegram does not confirm the entire album",
+				)
+			}
+
+			return nil
 		},
 	)
 	if err != nil {
@@ -203,7 +221,7 @@ func (ca *ChatAdaptor) SendDocument(
 					},
 				)
 
-				return err
+				return checkMessage(tgMsg, err)
 			},
 		)
 		if err != nil {
@@ -229,6 +247,14 @@ func (ca *ChatAdaptor) SendDocument(
 	}
 
 	return retMsg, retErr
+}
+
+func checkMessage(msg *telego.Message, err error) error {
+	if err == nil && (msg == nil || msg.MessageID == 0) {
+		return errors.New("response from Telegram has no message ID")
+	}
+
+	return err
 }
 
 // DeleteMsg удаляет ранее отправленное сообщение.

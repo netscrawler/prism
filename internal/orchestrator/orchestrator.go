@@ -13,6 +13,8 @@ import (
 	"support_bot/internal/artifact"
 	"support_bot/internal/db/sqlcgen"
 	"support_bot/internal/delivery/guard"
+	"support_bot/internal/delivery/intent"
+	"support_bot/internal/dsl"
 	"support_bot/internal/export/layout"
 	"support_bot/internal/generator"
 	"support_bot/internal/models"
@@ -87,6 +89,7 @@ type Orchestrator struct {
 	// log записывает ход работы и ошибки.
 	log               *slog.Logger
 	artifacts         *artifact.Store
+	deliveryJournal   *sqlcgen.Queries
 	artifactRetention time.Duration
 	maxResultBytes    int64
 }
@@ -178,11 +181,15 @@ func (o *Orchestrator) generateFile(
 		return models.Data{}, run, err
 	}
 
-	if !result.Approved || len(result.Files) == 0 {
+	if !result.Approved {
 		run.Status, run.Reason = models.RunStatusSkipped, "evaluate"
-		if result.Approved {
-			run.Status, run.Reason = models.RunStatusFailed, "no_artifacts"
-		}
+
+		return models.Data{}, run, models.ErrNotFound
+	}
+
+	if len(result.Files) == 0 {
+		run.Status = models.RunStatusFailed
+		run.ErrorCode, run.Error = "no_artifacts", "Выходы отчёта не сформировали артефактов."
 
 		return models.Data{}, run, models.ErrNotFound
 	}
@@ -197,12 +204,22 @@ func (o *Orchestrator) generateFile(
 		return models.Data{}, run, err
 	}
 
-	if result.Pipeline != nil && result.Pipeline.Partial() {
-		run.Status = models.RunStatusPartial
-		run.ErrorCode, run.Error = reportRunError(result.Pipeline.OutputError())
+	effects := runEffects{publishedArtifacts: len(result.Files)}
+	if result.Pipeline != nil {
+		effects.outputErr = result.Pipeline.OutputError()
+	}
+
+	run.Status = effects.status(kind, true)
+	if effects.outputErr != nil {
+		run.ErrorCode, run.Error = reportRunError(effects.outputErr)
 	}
 
 	return result.Files[0], run, nil
+}
+
+// SetDeliveryJournal enables durable delivery intents for queued report runs.
+func (o *Orchestrator) SetDeliveryJournal(q *sqlcgen.Queries) {
+	o.deliveryJournal = q
 }
 
 // GeneratePublic исполняет внешний запрос в долговечной очереди.
@@ -374,6 +391,15 @@ func (o *Orchestrator) HandleLoadedQueuedRun(
 		//nolint:errcheck,gosec // generateFile уже записывает ошибку в итог запуска.
 		_, run, _ = o.generateFile(ctx, *report, run.Kind, prepared.Graph)
 	} else {
+		if o.deliveryJournal != nil {
+			ctx = intent.WithRun(
+				ctx,
+				o.deliveryJournal,
+				run.ID,
+				prepared.RecipientIDs,
+			)
+		}
+
 		run = o.generateAndDeliver(
 			ctx,
 			*report,
@@ -391,6 +417,10 @@ func (o *Orchestrator) HandleLoadedQueuedRun(
 }
 
 func applyAuthorizationOutcome(ctx context.Context, run *models.Run) {
+	if run.Status == models.RunStatusInterrupted {
+		return
+	}
+
 	confirmed, err := guard.Outcome(ctx)
 	if err == nil {
 		return
@@ -404,7 +434,7 @@ func applyAuthorizationOutcome(ctx context.Context, run *models.Run) {
 	}
 
 	run.Status, run.ErrorCode, run.Error = models.RunStatusCancelled, "report_unavailable", "Отчёт больше недоступен."
-	if confirmed {
+	if confirmed || intent.Confirmed(ctx) > 0 {
 		run.Status = models.RunStatusPartial
 	}
 }
@@ -567,27 +597,16 @@ func (o *Orchestrator) generateAndDeliver(
 		return run
 	}
 
-	var outputErr error
-
-	canDeliver := true
+	effects := runEffects{publishedArtifacts: len(result.Files)}
 	if result.Pipeline != nil {
-		outputErr = result.Pipeline.OutputError()
-		if outputErr != nil {
-			run.Status = models.RunStatusPartial
-			run.ErrorCode, run.Error = reportRunError(outputErr)
-		}
+		effects.outputErr = result.Pipeline.OutputError()
+	}
 
-		canDeliver = o.canDeliverGraph(
-			ctx,
-			result.Files,
-			report.Recipients,
-			&run,
-		)
-		if run.Status == models.RunStatusSkipped {
-			run.DataHash = ""
+	if kind == models.RunKindCron && len(report.Recipients) == 0 &&
+		!hasDashboardOutput(snapshot, result.Files) {
+		run.Status, run.Reason, run.DataHash = models.RunStatusSkipped, "no_recipients", ""
 
-			return run
-		}
+		return run
 	}
 
 	if publishErr := o.publishArtifacts(
@@ -600,48 +619,83 @@ func (o *Orchestrator) generateAndDeliver(
 		return run
 	}
 
-	if !canDeliver || ctx.Err() != nil {
+	if ctx.Err() != nil {
 		run.DataHash = ""
 
 		return run
 	}
 
-	delivered, err := o.deliver(ctx, report, result)
-	if delivered == 0 {
+	if len(report.Recipients) > 0 {
+		if slices.ContainsFunc(result.Files, func(file models.Data) bool {
+			return file.Format != layout.FormatHTML
+		}) {
+			delivered, deliveryErr := o.deliver(ctx, report, result)
+
+			effects.deliveryConfirmed = delivered > 0 ||
+				intent.Confirmed(ctx) > 0
+			effects.deliveryErr = deliveryErr
+		} else {
+			effects.deliveryErr = errors.New("no artifacts for delivery")
+		}
+	}
+
+	run.Status = effects.status(kind, false)
+	if run.Status != models.RunStatusSuccess {
 		run.DataHash = ""
 	}
 
-	if err != nil {
-		o.log.ErrorContext(
-			ctx,
-			"error delivering report",
-			slog.Any("error", err),
+	if run.Status == models.RunStatusInterrupted {
+		run.ErrorCode, run.Error = "delivery_unknown", "Не удалось подтвердить результат доставки."
+
+		return run
+	}
+
+	o.recordDeliveryOutcome(ctx, &run, effects)
+
+	return run
+}
+
+func hasDashboardOutput(snapshot *pipeline.Snapshot, files []models.Data) bool {
+	if snapshot != nil {
+		return slices.Contains(
+			dsl.ReportFormats(snapshot.DSL.Nodes),
+			layout.FormatHTML,
 		)
+	}
 
-		message := "Не удалось доставить отчёт."
-		if outputErr != nil {
-			message += "\n" + run.Error
+	return slices.ContainsFunc(files, func(file models.Data) bool {
+		return file.Format == layout.FormatHTML
+	})
+}
+
+func (o *Orchestrator) recordDeliveryOutcome(
+	ctx context.Context,
+	run *models.Run,
+	effects runEffects,
+) {
+	switch {
+	case run.Status == models.RunStatusFailed && effects.publishedArtifacts == 0 && effects.outputErr == nil:
+		run.ErrorCode, run.Error = "no_artifacts", "Выходы отчёта не сформировали артефактов."
+	case effects.deliveryErr != nil:
+		run.ErrorCode, run.Error = "delivery_failed", "Не удалось доставить отчёт."
+		if effects.outputErr != nil {
+			_, details := reportRunError(effects.outputErr)
+
+			run.Error += "\n" + details
 		}
 
-		run.Status, run.ErrorCode, run.Error = models.RunStatusFailed, "delivery_failed", message
-
-		if delivered > 0 || outputErr != nil {
-			run.Status = models.RunStatusPartial
-		}
-
-		o.notifyTest(ctx, kind, chatID, errText(run.ErrorCode, run.Error))
-
-		return run
+	case effects.outputErr != nil:
+		run.ErrorCode, run.Error = reportRunError(effects.outputErr)
+	case run.Status == models.RunStatusFailed:
+		run.ErrorCode, run.Error = "delivery_failed", "Не удалось доставить отчёт."
 	}
 
 	note := "🧪 Условие отчёта пропущено в пробном запуске"
-	if outputErr != nil {
+	if run.ErrorCode != "" {
 		note = errText(run.ErrorCode, run.Error)
 	}
 
-	o.notifyTest(ctx, kind, chatID, note)
-
-	return run
+	o.notifyTest(ctx, run.Kind, run.ChatID, note)
 }
 
 func (o *Orchestrator) isDuplicate(
@@ -669,61 +723,6 @@ func (o *Orchestrator) isDuplicate(
 	return found && previous == run.DataHash, err
 }
 
-func (o *Orchestrator) canDeliverGraph(
-	ctx context.Context,
-	files []models.Data,
-	recipients []models.Recipient,
-	run *models.Run,
-) bool {
-	if len(files) == 0 {
-		run.Status = models.RunStatusFailed
-		if run.ErrorCode == "" {
-			run.ErrorCode, run.Error = "no_artifacts", "Выходы отчёта не сформировали артефактов."
-		}
-
-		o.notifyTest(
-			ctx,
-			run.Kind,
-			run.ChatID,
-			errText(run.ErrorCode, run.Error),
-		)
-
-		return false
-	}
-
-	if len(recipients) == 0 {
-		if run.Kind == models.RunKindCron &&
-			run.Status == models.RunStatusSuccess &&
-			!slices.ContainsFunc(files, func(file models.Data) bool {
-				return file.Format == layout.FormatHTML
-			}) {
-			run.Status, run.Reason = models.RunStatusSkipped, "no_recipients"
-		}
-
-		return false
-	}
-
-	if slices.ContainsFunc(
-		files,
-		func(file models.Data) bool { return file.Format != layout.FormatHTML },
-	) {
-		return true
-	}
-
-	if run.Status == models.RunStatusSuccess {
-		run.Status, run.Reason = models.RunStatusSkipped, "nothing_to_deliver"
-	}
-
-	o.notifyTest(
-		ctx,
-		run.Kind,
-		run.ChatID,
-		errText("nothing_to_deliver", "Нет артефактов для отправки в чат."),
-	)
-
-	return false
-}
-
 // errText — текст ошибки для чата: до 500 символов (по рунам), с экранированием HTML.
 func errText(code, message string) string {
 	if !strings.HasPrefix(message, code+" ") {
@@ -746,7 +745,8 @@ func (o *Orchestrator) notifyTest(
 	chatID *int64,
 	text string,
 ) {
-	if kind != models.RunKindTest || chatID == nil || ctx.Err() != nil {
+	if kind != models.RunKindTest || chatID == nil ||
+		intent.Blocked(ctx) != nil {
 		return
 	}
 

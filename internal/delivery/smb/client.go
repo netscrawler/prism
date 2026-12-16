@@ -12,20 +12,37 @@ import (
 	"sync"
 
 	"support_bot/internal/delivery/guard"
+	"support_bot/internal/delivery/outcome"
 	"support_bot/internal/models"
 	"support_bot/internal/pkg/retry"
 
 	"github.com/hirochachacha/go-smb2"
 )
 
-// share — то, что нужно от *smb2.Share; позволяет подменять шару в тестах.
+// share — смонтированная папка.
 type share interface {
 	// WriteFile записывает файл в смонтированную папку.
-	WriteFile(name string, data []byte, perm os.FileMode) error
+	WriteFile(
+		ctx context.Context,
+		name string,
+		data []byte,
+		perm os.FileMode,
+	) error
 	// Stat возвращает сведения о файле в смонтированной папке.
 	Stat(name string) (os.FileInfo, error)
 	// Umount размонтирует сетевую папку.
 	Umount() error
+}
+
+type mountedShare struct{ *smb2.Share }
+
+func (s mountedShare) WriteFile(
+	ctx context.Context,
+	name string,
+	data []byte,
+	perm os.FileMode,
+) error {
+	return s.WithContext(ctx).WriteFile(name, data, perm)
 }
 
 // SMB управляет подключением к сетевой папке и повторными попытками загрузки.
@@ -140,6 +157,10 @@ func (smb *SMB) Upload(
 		return errors.New("smb conn inactive from config")
 	}
 
+	if remote == "" || data.FileName == "" {
+		return errors.New("empty SMB destination")
+	}
+
 	remotePath := filepath.Join(remote, data.FileName)
 	raw := data.Data.Bytes()
 
@@ -168,7 +189,11 @@ func (smb *SMB) write(
 	}
 
 	return guard.Attempt(ctx, true, func(ctx context.Context) error {
-		err := smb.fs.WriteFile(remotePath, raw, 0o644)
+		if err := ctx.Err(); err != nil {
+			return retry.Permanent(err)
+		}
+
+		err := smb.fs.WriteFile(ctx, remotePath, raw, 0o644)
 		if err != nil {
 			smb.log.ErrorContext(
 				ctx,
@@ -177,10 +202,8 @@ func (smb *SMB) write(
 				slog.Any("error", err),
 			)
 
-			return fmt.Errorf(
-				"failed to write to remote file %s: %w",
-				remotePath,
-				err,
+			return retry.Permanent(
+				outcome.MarkUnknown(fmt.Errorf("write SMB file: %w", err)),
 			)
 		}
 
