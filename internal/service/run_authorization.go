@@ -22,6 +22,10 @@ func AuthorizeRun(
 		return err
 	}
 
+	if run.Kind == string(models.RunKindPreview) {
+		return nil
+	}
+
 	_, err = store.CheckRunReportAccess(ctx, q, run, privileged)
 
 	return err
@@ -36,7 +40,7 @@ func AuthorizeRunAuthor(
 ) (bool, error) {
 	perm := auth.PermReportsRead
 	switch models.RunKind(run.Kind) {
-	case models.RunKindManual, models.RunKindTest:
+	case models.RunKindManual, models.RunKindTest, models.RunKindPreview:
 		perm = auth.PermReportsWrite
 	case models.RunKindWeb, models.RunKindLK:
 	default:

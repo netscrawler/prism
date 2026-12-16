@@ -22,6 +22,19 @@ type Graph struct {
 	Scripts     pipeline.ScriptLoader
 }
 
+// Preview исполняет целевой узел из подготовленного снимка.
+func (g *Generator) Preview(
+	ctx context.Context, snapshot pipeline.Snapshot, nodeID string,
+) (pipeline.PreviewResult, error) {
+	if g.graph.Runner == nil {
+		return pipeline.PreviewResult{}, errors.New(
+			"report graph runner is unavailable",
+		)
+	}
+
+	return g.graph.Runner.Preview(ctx, snapshot, nodeID)
+}
+
 func (g Graph) run(
 	ctx context.Context,
 	report models.Report,

@@ -98,6 +98,46 @@ func TestPostgresClaimGuardsCapacityAndViewQuota(t *testing.T) {
 	require.ErrorIs(t, err, pgx.ErrNoRows)
 }
 
+func TestPostgresPreviewUsesSeparateAuthorSlot(t *testing.T) {
+	t.Parallel()
+
+	pool := testpostgres.NewPool(t, "../../migrations/init.sql")
+	queue := New(pool, 2, 10, time.Minute, time.Minute)
+	author, other := uuid.New(), uuid.New()
+	report := pgtype.UUID{Bytes: uuid.New(), Valid: true}
+
+	for _, id := range []uuid.UUID{author, other} {
+		_, err := pool.Exec(t.Context(), `
+			insert into accounts(id,login,display_name,source,role,password_hash)
+			values ($1,$2,'test','local','editor','unused')
+		`, id, id.String())
+		require.NoError(t, err)
+	}
+
+	enqueue := func(kind string, authorID uuid.UUID, reportID pgtype.UUID) error {
+		return db.ExecTx(t.Context(), pool, func(q *sqlcgen.Queries) error {
+			_, err := queue.Enqueue(t.Context(), q, sqlcgen.Run{
+				Kind: kind, ReportID: reportID,
+				AuthorID: pgtype.UUID{Bytes: authorID, Valid: true},
+			})
+
+			return err
+		})
+	}
+
+	require.NoError(t, enqueue("web", author, report))
+	require.NoError(t, enqueue("preview", author, pgtype.UUID{}))
+	require.ErrorIs(t, enqueue("preview", author, pgtype.UUID{}), ErrAuthorBusy)
+	require.NoError(t, enqueue("preview", other, pgtype.UUID{}))
+
+	_, err := pool.Exec(
+		t.Context(),
+		"update runs set state = 'succeeded' where kind = 'preview'",
+	)
+	require.NoError(t, err)
+	require.NoError(t, enqueue("preview", author, pgtype.UUID{}))
+}
+
 func TestPostgresEnqueueBusyLeavesTransactionUsable(t *testing.T) {
 	t.Parallel()
 

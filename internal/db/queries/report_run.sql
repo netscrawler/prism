@@ -65,10 +65,12 @@ with visible as (
                then j.snapshot -> 'period'
            end as period,
            case
-               when j.author_id = sqlc.arg(account_id)::uuid and r.id is not null and not r.archived
+               when j.author_id = sqlc.arg(account_id)::uuid
                    and j.state not in ('queued', 'running', 'skipped')
-                   and (sqlc.arg(privileged)::boolean or
-                       (j.kind in ('web', 'lk') and report_visible_to(r.id, r.active, r.archived, r.all_access, sqlc.arg(account_id)::uuid)))
+                   and case when j.kind = 'preview' then sqlc.arg(privileged)::boolean and j.state = 'succeeded'
+                            else r.id is not null and not r.archived and (sqlc.arg(privileged)::boolean or
+                                 (j.kind in ('web', 'lk') and report_visible_to(r.id, r.active, r.archived, r.all_access, sqlc.arg(account_id)::uuid)))
+                       end
                then (
                    select jsonb_agg(to_jsonb(a) order by a.id)
                    from (

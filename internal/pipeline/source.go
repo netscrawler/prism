@@ -7,11 +7,13 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"strings"
 
 	"support_bot/internal/collector"
 	"support_bot/internal/component"
 	"support_bot/internal/connection"
 	"support_bot/internal/dsl"
+	"support_bot/internal/export/table"
 	"support_bot/internal/pkg/secret"
 )
 
@@ -51,7 +53,55 @@ func sourceExecutor(
 			)
 		}
 
+		if r.preview {
+			// A source can return request credentials, including in its column names.
+			redactPreviewSource(output, req)
+		}
+
 		return singleOutput(node.EffectiveOutput(), output), nil
+	}
+}
+
+func redactPreviewSource(data *table.Table, req collector.SourceRequest) {
+	values := append(req.Connection.Credentials(), req.Grafana.Credentials()...)
+
+	if req.BoundSecret != nil {
+		value := req.BoundSecret.Value
+		if value != "" {
+			values = append(values, value)
+		}
+
+		if user, password, ok := strings.Cut(value.Value(), ":"); ok {
+			values = append(
+				values,
+				secret.BasicAuthCredential(user, secret.String(password)),
+			)
+			if password != "" {
+				values = append(values, secret.String(password))
+			}
+		}
+	}
+
+	if len(values) == 0 {
+		return
+	}
+
+	redact := secret.ValueRedactor(values...).Replace
+	for i := range data.Columns {
+		data.Columns[i].Name = redact(data.Columns[i].Name)
+	}
+
+	for _, row := range data.Rows {
+		for i, value := range row {
+			switch value := value.(type) {
+			case string:
+				row[i] = redact(value)
+			case int64, float64, bool:
+				if slices.Contains(values, secret.String(fmt.Sprint(value))) {
+					row[i] = nil
+				}
+			}
+		}
 	}
 }
 

@@ -38,7 +38,26 @@ func (s *Snapshot) LoadDependencies(
 	provider connection.Provider,
 	scripts ScriptLoader,
 ) error {
-	nodes, _, err := plan(s.DSL.Nodes)
+	return s.loadDependencies(ctx, provider, scripts, nil)
+}
+
+// LoadPreviewDependencies фиксирует зависимости выбранного узла и его предков.
+func (s *Snapshot) LoadPreviewDependencies(
+	ctx context.Context,
+	provider connection.Provider,
+	scripts ScriptLoader,
+	nodeID string,
+) error {
+	return s.loadDependencies(ctx, provider, scripts, &nodeID)
+}
+
+func (s *Snapshot) loadDependencies(
+	ctx context.Context,
+	provider connection.Provider,
+	scripts ScriptLoader,
+	target *string,
+) error {
+	nodes, _, err := plan(s.DSL.Nodes, target)
 	if err != nil {
 		return err
 	}

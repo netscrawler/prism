@@ -23,6 +23,8 @@ const (
 	RunKindWeb RunKind = "web"
 	// RunKindPublic — запрос по публичной ссылке.
 	RunKindPublic RunKind = "public"
+	// RunKindPreview — предпросмотр узла из переданного DSL.
+	RunKindPreview RunKind = "preview"
 )
 
 // RunStatus описывает результат запуска отчёта.

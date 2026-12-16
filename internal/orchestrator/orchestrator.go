@@ -66,7 +66,8 @@ type Orchestrator struct {
 	// rL загружает отчёты по событиям.
 	rL ReportLoader
 	// gen генерирует данные и файлы отчётов.
-	gen reportGenerator
+	gen       reportGenerator
+	previewer *generator.Generator
 
 	// snd доставляет готовые отчёты.
 	snd MessageSender
@@ -94,13 +95,14 @@ func New(
 	l := log.With(slog.Any("module", "orchestrator"))
 
 	return &Orchestrator{
-		EventC:  evC,
-		DeleteC: delC,
-		rL:      rl,
-		gen:     gen,
-		snd:     snd,
-		runs:    runs,
-		log:     l,
+		EventC:    evC,
+		DeleteC:   delC,
+		rL:        rl,
+		gen:       gen,
+		previewer: gen,
+		snd:       snd,
+		runs:      runs,
+		log:       l,
 	}
 }
 
@@ -357,6 +359,13 @@ func (o *Orchestrator) HandleLoadedQueuedRun(
 		)
 
 		run.Status, run.ErrorCode, run.Error = models.RunStatusFailed, "report_load_failed", "Не удалось загрузить отчёт."
+
+		return o.result(run)
+	}
+
+	if run.Kind == models.RunKindPreview {
+		o.preview(ctx, prepared, &run)
+		applyAuthorizationOutcome(ctx, &run)
 
 		return o.result(run)
 	}

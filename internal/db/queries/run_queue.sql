@@ -131,8 +131,11 @@ where r.id = sqlc.arg(report_id)::uuid and
 
 -- name: HasUnfinishedAuthorRun :one
 select exists (
-    select 1 from runs where report_id = sqlc.arg(report_id)::uuid and author_id = sqlc.arg(author_id)::uuid
-      and state in ('queued', 'running') and kind in ('web', 'test', 'manual', 'lk')
+    select 1 from runs where author_id = sqlc.arg(author_id)::uuid
+      and state in ('queued', 'running')
+      and case when sqlc.arg(preview)::boolean then kind = 'preview'
+               else report_id = sqlc.narg(report_id)::uuid and kind in ('web', 'test', 'manual', 'lk')
+          end
 );
 
 -- name: LockPublicRunReport :one

@@ -37,6 +37,8 @@ type RunRequest struct {
 	ExportNodes    []string                   `json:"export_nodes"`
 	Destination    *string                    `json:"destination"`
 	Confirm        bool                       `json:"confirm"`
+	DSL            json.RawMessage            `json:"dsl,omitempty"`
+	PreviewNode    string                     `json:"node_id,omitempty"`
 }
 
 // ValidateIdempotencyKey проверяет длину ключа и допустимость его байтов в HTTP и PostgreSQL.

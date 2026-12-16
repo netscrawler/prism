@@ -81,6 +81,11 @@ func (h *RunsHandler) DownloadArtifact(w http.ResponseWriter, r *http.Request) {
 
 		return
 
+	case row.PreviewExpired:
+		writeArtifactExpired(w, r)
+
+		return
+
 	case !row.ID.Valid:
 		httplib.ErrNotFound.WriteCtx(w, r)
 
@@ -104,8 +109,7 @@ func (h *RunsHandler) streamArtifact(
 ) {
 	file, err := h.artifacts.Open(metadata, time.Now())
 	if errors.Is(err, artifact.ErrExpired) {
-		httplib.NewHTTPError(http.StatusGone, "result_expired", "Artifact expired").
-			WriteCtx(w, r)
+		writeArtifactExpired(w, r)
 
 		return
 	}
@@ -142,4 +146,9 @@ func (h *RunsHandler) streamArtifact(
 	if _, err := io.Copy(w, file); err != nil && r.Context().Err() == nil {
 		h.log.WarnContext(r.Context(), "stream artifact failed")
 	}
+}
+
+func writeArtifactExpired(w http.ResponseWriter, r *http.Request) {
+	httplib.NewHTTPError(http.StatusGone, "result_expired", "Artifact expired").
+		WriteCtx(w, r)
 }

@@ -15,6 +15,7 @@ import (
 	"support_bot/internal/export/layout"
 	"support_bot/internal/export/table"
 	"support_bot/internal/models"
+	"support_bot/internal/params"
 
 	"github.com/google/uuid"
 )
@@ -47,7 +48,7 @@ func (r *execution) renderSinks(
 			return err
 		}
 
-		if node.kind != component.Sink {
+		if node.kind != component.Sink || node.result.Status == Pruned {
 			continue
 		}
 
@@ -123,7 +124,20 @@ func (r *execution) renderReport(
 
 	tables := make(map[string]table.Table, len(node.result.Inputs))
 	for name, data := range node.result.Inputs {
-		tables[name] = *data
+		view := *data
+		if r.preview {
+			if params.IsSQLTableName(name) {
+				continue
+			}
+
+			view.Rows = previewRows(data.Rows)
+		}
+
+		tables[name] = view
+	}
+
+	if r.preview {
+		props.Formats = []layout.Format{layout.FormatHTML}
 	}
 
 	page.Title = cmp.Or(props.Title, page.Title)

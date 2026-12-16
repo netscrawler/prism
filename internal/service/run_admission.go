@@ -19,6 +19,10 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const (
+	runObjectType = "run"
+)
+
 // RunAdmission принимает запуск пользователя и сохраняет запись до подтверждения.
 type RunAdmission struct {
 	pool      db.TxBeginner
@@ -168,7 +172,7 @@ func (a *RunAdmission) auditRejection(ctx context.Context, cause error) error {
 		return cause
 	}
 
-	event := audit.Event{Action: "run.create", ObjectType: "run"}
+	event := audit.Event{Action: "run.create", ObjectType: runObjectType}
 	_, versionConflict := errors.AsType[*store.VersionConflictError](cause)
 
 	switch {
@@ -225,7 +229,7 @@ func (a *RunAdmission) enqueue(
 
 	return id, audit.Write(ctx, q, audit.Event{
 		Action:     "run.create",
-		ObjectType: "run",
+		ObjectType: runObjectType,
 		ObjectKey:  id.String(),
 		Result:     audit.ResultSuccess,
 	})

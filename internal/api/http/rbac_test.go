@@ -52,6 +52,9 @@ var routeRoles = map[string]map[string]bool{
 	"GET /api/v1/lk/runs": {
 		auth.RoleAdmin: true, auth.RoleEditor: true, auth.RoleViewer: true,
 	},
+	"POST /api/v1/lk/runs/preview": {
+		auth.RoleAdmin: true, auth.RoleEditor: true,
+	},
 	"GET /api/v1/lk/runs/{id}": {
 		auth.RoleAdmin: true, auth.RoleEditor: true, auth.RoleViewer: true,
 	},

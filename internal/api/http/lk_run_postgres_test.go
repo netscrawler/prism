@@ -626,6 +626,7 @@ type lkRunFixture struct {
 	mux          http.Handler
 	sessions     *auth.Sessions
 	admission    *service.RunAdmission
+	queue        *runqueue.Queue
 	artifacts    *artifact.Store
 	artifactPath string
 	ready        bool
@@ -659,6 +660,22 @@ func (f *lkRunFixture) checkRunAudit(
 func newLKRunFixture(t *testing.T, queueSize int) *lkRunFixture {
 	t.Helper()
 
+	return newLKRunFixtureWithSnapshots(
+		t,
+		queueSize,
+		func(*pgxpool.Pool) store.RunSnapshots {
+			return store.RunSnapshots{}
+		},
+	)
+}
+
+func newLKRunFixtureWithSnapshots(
+	t *testing.T,
+	queueSize int,
+	snapshots func(*pgxpool.Pool) store.RunSnapshots,
+) *lkRunFixture {
+	t.Helper()
+
 	pool := testpostgres.NewPool(t, "../../../migrations/init.sql")
 	log := slog.New(slog.DiscardHandler)
 	artifactPath := t.TempDir()
@@ -676,11 +693,17 @@ func newLKRunFixture(t *testing.T, queueSize int) *lkRunFixture {
 
 	deps.Sessions = fixture.sessions
 
-	queue := runqueue.New(pool, 2, queueSize, time.Minute, time.Minute)
+	fixture.queue = runqueue.New(pool, 2, queueSize, time.Minute, time.Minute)
 
-	fixture.admission = service.NewRunAdmission(pool, queue, func() bool {
-		return fixture.ready
-	}, store.RunSnapshots{}, log)
+	fixture.admission = service.NewRunAdmission(
+		pool,
+		fixture.queue,
+		func() bool {
+			return fixture.ready
+		},
+		snapshots(pool),
+		log,
+	)
 	deps.Runs = handlers.NewRunsHandler(
 		fixture.admission,
 		store.NewRunStore(pool),

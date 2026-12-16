@@ -129,7 +129,7 @@ func (r *execution) prepareSinks(
 	producers := make(map[string]int)
 
 	for i, node := range r.nodes {
-		if node.kind != component.Sink {
+		if node.kind != component.Sink || node.result.Status == Pruned {
 			continue
 		}
 

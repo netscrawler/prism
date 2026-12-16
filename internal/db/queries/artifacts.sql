@@ -26,16 +26,20 @@ select * from artifacts where run_id = $1 and id = $2;
 -- name: GetRunArtifactForDownload :one
 select j.state, a.id, coalesce(a.name, '')::text as name,
        coalesce(a.content_type, '')::text as content_type,
-       coalesce(a.size_bytes, 0)::bigint as size_bytes, a.expires_at
+       coalesce(a.size_bytes, 0)::bigint as size_bytes, a.expires_at,
+       coalesce(j.kind = 'preview' and j.state = 'succeeded' and j.id = sqlc.arg(artifact_id)::uuid
+           and j.finished_at + interval '1 hour' <= statement_timestamp(), false)::boolean as preview_expired
 from runs j
-join reports r on r.id = j.report_id
+left join reports r on r.id = j.report_id
 left join artifacts a on a.run_id = j.id and a.id = sqlc.arg(artifact_id)::uuid
     and j.state not in ('queued', 'running', 'skipped')
+    and (j.kind <> 'preview' or j.state = 'succeeded')
 where j.id = sqlc.arg(run_id)::uuid
   and j.author_id = sqlc.arg(account_id)::uuid
-  and not r.archived
-  and (sqlc.arg(privileged)::boolean or
-       (j.kind in ('web', 'lk') and report_visible_to(r.id, r.active, r.archived, r.all_access, sqlc.arg(account_id)::uuid)));
+  and case when j.kind = 'preview' then sqlc.arg(privileged)::boolean
+           else not r.archived and (sqlc.arg(privileged)::boolean or
+                (j.kind in ('web', 'lk') and report_visible_to(r.id, r.active, r.archived, r.all_access, sqlc.arg(account_id)::uuid)))
+      end;
 
 -- name: ListExpiredArtifacts :many
 select a.id, a.run_id, a.size_bytes
@@ -49,7 +53,10 @@ where a.expires_at <= statement_timestamp()
 delete from artifacts where id = $1;
 
 -- name: SetRunArtifactExpiry :exec
-update artifacts set expires_at = $1 where run_id = $2;
+update artifacts a
+set expires_at = case when r.kind = 'preview' then sqlc.arg(preview_expires_at)::timestamptz
+                      else sqlc.arg(expires_at)::timestamptz end
+from runs r where a.run_id = r.id and a.run_id = sqlc.arg(run_id)::uuid;
 
 -- name: ListArtifactPaths :many
 select id, run_id from artifacts;

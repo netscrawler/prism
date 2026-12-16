@@ -135,3 +135,67 @@ func TestLoadDependenciesFreezesNeededConnectionsAndScripts(t *testing.T) {
 	require.Equal(t, []string{"prometheus/main", "grafana/proxy"}, connections)
 	require.Equal(t, []string{"copy"}, scripts)
 }
+
+func TestLoadPreviewDependenciesPrunesUnrelatedBranches(t *testing.T) {
+	t.Parallel()
+
+	target := dsl.Node{
+		ID: "target", Component: "xf.lua", Inputs: []string{"source"},
+		Properties: []byte(`{"script_name":"preview"}`),
+	}
+	snapshot := pipeline.Snapshot{DSL: dsl.Report{Nodes: []dsl.Node{
+		{
+			ID: "source", Component: "src.postgres", Connection: "preview",
+			Properties: []byte(`{"query":"SELECT 1"}`),
+		},
+		{
+			ID: "other", Component: "src.postgres", Connection: "other",
+			Properties: []byte(`{"query":"SELECT 2"}`),
+		},
+		target,
+		sink("other"),
+	}}}
+
+	provider := snapshotProvider(
+		func(_ context.Context, kind connection.Kind, name string) (connection.Entry, error) {
+			if name != "preview" {
+				return connection.Entry{}, connection.ErrNotFound
+			}
+
+			return connection.Entry{Kind: kind, Name: name, Revision: 1}, nil
+		},
+	)
+	scripts := snapshotScripts(
+		func(_ context.Context, name string) (string, error) {
+			require.Equal(t, "preview", name)
+
+			return `return inputs`, nil
+		},
+	)
+	require.NoError(
+		t,
+		snapshot.LoadPreviewDependencies(
+			t.Context(),
+			provider,
+			scripts,
+			target.ID,
+		),
+	)
+	require.Equal(t, []connection.Entry{
+		{Kind: connection.Postgres, Name: "preview", Revision: 1},
+	}, snapshot.Connections)
+	require.Equal(
+		t,
+		map[string]string{"preview": `return inputs`},
+		snapshot.Scripts,
+	)
+	require.Error(
+		t,
+		snapshot.LoadPreviewDependencies(
+			t.Context(),
+			provider,
+			scripts,
+			"unknown",
+		),
+	)
+}

@@ -66,6 +66,14 @@ type runPeriodBody struct {
 	To     runValue[*string] `json:"to"`
 }
 
+func (period runPeriodBody) request() *models.PeriodRequest {
+	return &models.PeriodRequest{
+		Preset: period.Preset.value,
+		From:   period.From.value,
+		To:     period.To.value,
+	}
+}
+
 type runValue[T any] struct {
 	value T
 	set   bool
@@ -123,13 +131,7 @@ func DecodeRunInput(maxBody int64) httplib.Middleware {
 				Confirm:        body.Confirm.value,
 			}
 			if body.Period.set {
-				period := body.Period.value
-
-				request.Period = &models.PeriodRequest{
-					Preset: period.Preset.value,
-					From:   period.From.value,
-					To:     period.To.value,
-				}
+				request.Period = body.Period.value.request()
 			}
 
 			ctx := context.WithValue(
@@ -175,6 +177,14 @@ func (h *RunsHandler) Create(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	h.writeRunAccepted(w, r, id)
+}
+
+func (h *RunsHandler) writeRunAccepted(
+	w http.ResponseWriter,
+	r *http.Request,
+	id uuid.UUID,
+) {
 	statusURL := runStatusURL(id)
 	w.Header().Set("Location", statusURL)
 	respondJSON(w, r, h.log, http.StatusAccepted, struct {
@@ -197,7 +207,11 @@ func runAdmissionError(err error, reportID uuid.UUID) *httplib.HTTPError {
 			)
 		}
 
-		return httplib.ValidationError(fields)
+		response := httplib.ValidationError(fields)
+
+		response.Truncated = failure.Truncated
+
+		return response
 	}
 
 	if conflict, ok := errors.AsType[*store.VersionConflictError](err); ok {

@@ -387,6 +387,9 @@ func (q *Queue) setArtifactExpiry(
 		ExpiresAt: pgtype.Timestamptz{
 			Time: finished.Add(q.artifactRetention), Valid: true,
 		},
+		PreviewExpiresAt: pgtype.Timestamptz{
+			Time: finished.Add(PreviewRetention), Valid: true,
+		},
 	})
 	if err != nil {
 		return fmt.Errorf("set artifact expiry: %w", err)

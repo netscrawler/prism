@@ -41,6 +41,7 @@ type RunSnapshotOptions struct {
 	Base          time.Time
 	FileOnly      bool
 	RequireTarget bool
+	PreviewNode   string
 }
 
 var (
@@ -56,7 +57,8 @@ var (
 
 // RunValidationError содержит ошибки всех полей запроса запуска.
 type RunValidationError struct {
-	Fields []dsl.FieldError
+	Fields    []dsl.FieldError
+	Truncated bool
 }
 
 func (*RunValidationError) Error() string { return "invalid run request" }
@@ -92,6 +94,17 @@ func (s RunSnapshots) Build(
 		params.SourceRequest,
 	)
 	issuesByField := runExportIssues(definition.Nodes, options.ExportNodes)
+
+	if options.PreviewNode != "" &&
+		!slices.ContainsFunc(definition.Nodes, func(node dsl.Node) bool {
+			return node.ID == options.PreviewNode
+		}) {
+		issuesByField = append(issuesByField, dsl.FieldError{
+			Path:    "/node_id",
+			Code:    "unknown_node",
+			Message: "Узел не найден в графе.",
+		})
+	}
 
 	if periodErr != nil {
 		issuesByField = append(issuesByField, dsl.FieldError{
@@ -136,7 +149,23 @@ func (s RunSnapshots) Build(
 		Period:       period,
 		Params:       values,
 		ExportNodes:  make([]string, 0),
+		PreviewNode:  options.PreviewNode,
 	}
+	if options.PreviewNode != "" {
+		snapshot.ExportNodes = nil
+
+		if depErr := graph.LoadPreviewDependencies(
+			ctx,
+			s.Connections.ForRun(q),
+			runScriptLoader{q},
+			options.PreviewNode,
+		); depErr != nil {
+			return nil, depErr
+		}
+
+		return marshalRunSnapshot(ctx, q, snapshot, graph)
+	}
+
 	if recipientErr := loadRunRecipients(
 		ctx,
 		q,
@@ -165,6 +194,22 @@ func (s RunSnapshots) Build(
 	}
 
 	snapshot.ReportVersion = version
+
+	for _, node := range graph.DSL.Nodes {
+		if node.Component == "snk.report" {
+			snapshot.ExportNodes = append(snapshot.ExportNodes, node.ID)
+		}
+	}
+
+	return marshalRunSnapshot(ctx, q, snapshot, graph)
+}
+
+func marshalRunSnapshot(
+	ctx context.Context,
+	q *sqlcgen.Queries,
+	snapshot runqueue.Snapshot,
+	graph pipeline.Snapshot,
+) ([]byte, error) {
 	snapshot.Scripts = graph.Scripts
 	snapshot.Connections = make(
 		[]runqueue.ConnectionStamp,
@@ -175,12 +220,6 @@ func (s RunSnapshots) Build(
 		map[string]runqueue.DependencyStamp,
 		len(graph.SecretNames),
 	)
-
-	for _, node := range graph.DSL.Nodes {
-		if node.Component == "snk.report" {
-			snapshot.ExportNodes = append(snapshot.ExportNodes, node.ID)
-		}
-	}
 
 	for _, entry := range graph.Connections {
 		snapshot.Connections = append(
@@ -425,6 +464,7 @@ func (s RunSnapshots) restore(
 		RecipientIDs: snapshot.RecipientIDs,
 		TelegramChat: snapshot.TelegramChat,
 		FileOnly:     snapshot.FileOnly,
+		PreviewNode:  snapshot.PreviewNode,
 	}, nil
 }
 
@@ -443,6 +483,15 @@ func (s RunSnapshots) Load(
 	privileged, err := authorizeAuthor(ctx, q, run, snapshot.TelegramChat)
 	if err != nil {
 		return runqueue.PreparedRun{}, err
+	}
+
+	if run.Kind == string(models.RunKindPreview) {
+		if decodeErr != nil || len(snapshot.DSL) == 0 ||
+			snapshot.PreviewNode == "" {
+			return runqueue.PreparedRun{}, runqueue.ErrInvalidSnapshot
+		}
+
+		return s.restore(ctx, q, snapshot)
 	}
 
 	// Архивирование меняет отчёт и строки очереди в этой последовательности.

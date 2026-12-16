@@ -341,18 +341,22 @@ func (q *Queries) GetVisibleRunReport(ctx context.Context, arg GetVisibleRunRepo
 
 const hasUnfinishedAuthorRun = `-- name: HasUnfinishedAuthorRun :one
 select exists (
-    select 1 from runs where report_id = $1::uuid and author_id = $2::uuid
-      and state in ('queued', 'running') and kind in ('web', 'test', 'manual', 'lk')
+    select 1 from runs where author_id = $1::uuid
+      and state in ('queued', 'running')
+      and case when $2::boolean then kind = 'preview'
+               else report_id = $3::uuid and kind in ('web', 'test', 'manual', 'lk')
+          end
 )
 `
 
 type HasUnfinishedAuthorRunParams struct {
-	ReportID pgtype.UUID
 	AuthorID pgtype.UUID
+	Preview  bool
+	ReportID pgtype.UUID
 }
 
 func (q *Queries) HasUnfinishedAuthorRun(ctx context.Context, arg HasUnfinishedAuthorRunParams) (bool, error) {
-	row := q.db.QueryRow(ctx, hasUnfinishedAuthorRun, arg.ReportID, arg.AuthorID)
+	row := q.db.QueryRow(ctx, hasUnfinishedAuthorRun, arg.AuthorID, arg.Preview, arg.ReportID)
 	var exists bool
 	err := row.Scan(&exists)
 	return exists, err

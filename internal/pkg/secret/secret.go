@@ -104,6 +104,11 @@ func RedactValues(text string, values ...String) string {
 		return text
 	}
 
+	return ValueRedactor(values...).Replace(text)
+}
+
+// ValueRedactor маскирует указанные значения и их экранированные формы в JSON.
+func ValueRedactor(values ...String) *strings.Replacer {
 	patterns := make([]string, 0, len(values)*2)
 	for _, value := range values {
 		if value == "" {
@@ -130,7 +135,7 @@ func RedactValues(text string, values ...String) string {
 		pairs = append(pairs, pattern, mask)
 	}
 
-	return strings.NewReplacer(pairs...).Replace(text)
+	return strings.NewReplacer(pairs...)
 }
 
 // RedactError маскирует сообщение и сохраняет проверку через errors.Is.

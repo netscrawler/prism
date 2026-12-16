@@ -59,16 +59,20 @@ func (q *Queries) GetRunArtifact(ctx context.Context, arg GetRunArtifactParams) 
 const getRunArtifactForDownload = `-- name: GetRunArtifactForDownload :one
 select j.state, a.id, coalesce(a.name, '')::text as name,
        coalesce(a.content_type, '')::text as content_type,
-       coalesce(a.size_bytes, 0)::bigint as size_bytes, a.expires_at
+       coalesce(a.size_bytes, 0)::bigint as size_bytes, a.expires_at,
+       coalesce(j.kind = 'preview' and j.state = 'succeeded' and j.id = $1::uuid
+           and j.finished_at + interval '1 hour' <= statement_timestamp(), false)::boolean as preview_expired
 from runs j
-join reports r on r.id = j.report_id
+left join reports r on r.id = j.report_id
 left join artifacts a on a.run_id = j.id and a.id = $1::uuid
     and j.state not in ('queued', 'running', 'skipped')
+    and (j.kind <> 'preview' or j.state = 'succeeded')
 where j.id = $2::uuid
   and j.author_id = $3::uuid
-  and not r.archived
-  and ($4::boolean or
-       (j.kind in ('web', 'lk') and report_visible_to(r.id, r.active, r.archived, r.all_access, $3::uuid)))
+  and case when j.kind = 'preview' then $4::boolean
+           else not r.archived and ($4::boolean or
+                (j.kind in ('web', 'lk') and report_visible_to(r.id, r.active, r.archived, r.all_access, $3::uuid)))
+      end
 `
 
 type GetRunArtifactForDownloadParams struct {
@@ -79,12 +83,13 @@ type GetRunArtifactForDownloadParams struct {
 }
 
 type GetRunArtifactForDownloadRow struct {
-	State       string
-	ID          pgtype.UUID
-	Name        string
-	ContentType string
-	SizeBytes   int64
-	ExpiresAt   pgtype.Timestamptz
+	State          string
+	ID             pgtype.UUID
+	Name           string
+	ContentType    string
+	SizeBytes      int64
+	ExpiresAt      pgtype.Timestamptz
+	PreviewExpired bool
 }
 
 func (q *Queries) GetRunArtifactForDownload(ctx context.Context, arg GetRunArtifactForDownloadParams) (GetRunArtifactForDownloadRow, error) {
@@ -102,6 +107,7 @@ func (q *Queries) GetRunArtifactForDownload(ctx context.Context, arg GetRunArtif
 		&i.ContentType,
 		&i.SizeBytes,
 		&i.ExpiresAt,
+		&i.PreviewExpired,
 	)
 	return i, err
 }
@@ -269,15 +275,19 @@ func (q *Queries) ReserveArtifactStorage(ctx context.Context, arg ReserveArtifac
 }
 
 const setRunArtifactExpiry = `-- name: SetRunArtifactExpiry :exec
-update artifacts set expires_at = $1 where run_id = $2
+update artifacts a
+set expires_at = case when r.kind = 'preview' then $1::timestamptz
+                      else $2::timestamptz end
+from runs r where a.run_id = r.id and a.run_id = $3::uuid
 `
 
 type SetRunArtifactExpiryParams struct {
-	ExpiresAt pgtype.Timestamptz
-	RunID     pgtype.UUID
+	PreviewExpiresAt pgtype.Timestamptz
+	ExpiresAt        pgtype.Timestamptz
+	RunID            pgtype.UUID
 }
 
 func (q *Queries) SetRunArtifactExpiry(ctx context.Context, arg SetRunArtifactExpiryParams) error {
-	_, err := q.db.Exec(ctx, setRunArtifactExpiry, arg.ExpiresAt, arg.RunID)
+	_, err := q.db.Exec(ctx, setRunArtifactExpiry, arg.PreviewExpiresAt, arg.ExpiresAt, arg.RunID)
 	return err
 }

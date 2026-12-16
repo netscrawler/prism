@@ -130,6 +130,7 @@ func (q *Queue) Enqueue(
 			sqlcgen.HasUnfinishedAuthorRunParams{
 				AuthorID: run.AuthorID,
 				ReportID: run.ReportID,
+				Preview:  run.Kind == string(models.RunKindPreview),
 			},
 		)
 		if err != nil {

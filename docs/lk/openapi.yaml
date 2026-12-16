@@ -3468,6 +3468,89 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Error"
+  /api/v1/lk/runs/preview:
+    post:
+      summary: Создать предпросмотр узла
+      description: |
+        Доступно editor и admin. DSL можно передать до сохранения отчёта.
+        Выполняются целевой узел и его предки. JSON с первыми 100 строками
+        каждой таблицы и HTML для snk.report доступен автору в течение часа
+        после завершения. Рассылки нет.
+      security:
+        - cookieAuth: []
+          csrfToken: []
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [mode, dsl, node_id]
+              properties:
+                mode: {const: preview}
+                dsl:
+                  $ref: "#/components/schemas/ReportInput/properties/dsl"
+                node_id: {type: string, minLength: 1}
+                period:
+                  $ref: "#/components/schemas/ReportRunPeriod"
+                params:
+                  type: object
+                  additionalProperties: true
+      responses:
+        "202":
+          description: Предпросмотр принят. Повтор с тем же ключом и запросом возвращает тот же запуск.
+          headers:
+            Location:
+              required: true
+              schema:
+                $ref: "#/components/schemas/RunStatusURL"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ReportRunAccepted"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          description: Ключ использован для другого запроса или у автора уже выполняется предпросмотр.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "422":
+          description: Ошибки DSL, целевого узла, периода или параметров. Ошибки параметров перечисляются вместе в fields.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: Очередь заполнена.
+          headers:
+            Retry-After:
+              schema: {type: integer, const: 5}
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "500":
+          $ref: "#/components/responses/Internal"
+        "503":
+          description: Исполнитель, хранилище результатов или проверка LDAP недоступны.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
   /api/v1/lk/runs:
     get:
       summary: Получить журнал запусков
@@ -3564,8 +3647,9 @@ paths:
     get:
       summary: Скачать артефакт запуска
       description: >-
-        Доступно только автору при текущем доступе к отчёту. Скачивание
-        читает готовый файл и не запускает генерацию.
+        Для отчёта скачивание доступно автору с текущим доступом к отчёту.
+        JSON предпросмотра доступен только его автору с ролью editor или admin.
+        Скачивание читает готовый файл.
       security:
         - cookieAuth: []
         - bearerAuth: []
@@ -4262,7 +4346,7 @@ components:
       properties:
         id: {type: string, format: uuid}
         export_node: {type: string}
-        format: {type: string, enum: [text, html, png, pdf, csv, xlsx]}
+        format: {type: string, enum: [text, html, png, pdf, csv, xlsx, json]}
         name: {type: string}
         content_type: {type: string}
         size_bytes: {type: integer, format: int64, minimum: 0}

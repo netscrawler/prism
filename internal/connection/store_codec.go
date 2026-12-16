@@ -6,7 +6,53 @@ import (
 	"strings"
 
 	"support_bot/internal/pkg/secret"
+
+	"github.com/jackc/pgx/v5"
 )
+
+// Credentials возвращает секретные значения закреплённого подключения.
+func (e Entry) Credentials() []secret.String {
+	cfg := reflect.ValueOf(e.Config)
+	if cfg.Kind() != reflect.Struct {
+		return nil
+	}
+
+	fields := make(map[string]string)
+	splitConfig(cfg, "", fields)
+
+	values := make([]secret.String, 0, len(fields))
+	for _, value := range fields {
+		values = append(values, secret.String(value))
+	}
+
+	switch config := e.Config.(type) {
+	case PostgresConfig:
+		if config.DSN != "" {
+			parsed, err := pgx.ParseConfig(config.DSN.Value())
+			if err == nil && parsed.Password != "" {
+				values = append(values, secret.String(parsed.Password))
+			}
+		}
+
+	case HTTPConfig:
+		if config.Password != "" {
+			values = append(
+				values,
+				secret.BasicAuthCredential(config.User, config.Password),
+			)
+		}
+
+	case PrometheusConfig:
+		if auth := config.BasicAuth; auth != nil {
+			values = append(
+				values,
+				secret.BasicAuthCredential(auth.User, auth.Password),
+			)
+		}
+	}
+
+	return values
+}
 
 func splitConfig(
 	cfg reflect.Value,

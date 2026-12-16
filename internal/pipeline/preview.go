@@ -1,0 +1,76 @@
+package pipeline
+
+import (
+	"context"
+	"maps"
+	"slices"
+
+	"support_bot/internal/export/table"
+	"support_bot/internal/params"
+)
+
+const (
+	previewRowLimit = 100
+)
+
+// PreviewResult содержит образцы таблиц узла и HTML для выхода отчёта.
+type PreviewResult struct {
+	Tables []TablePreview `json:"tables"`
+	HTML   string         `json:"html,omitempty"`
+}
+
+// TablePreview содержит схему, полное число строк и первые строки таблицы.
+type TablePreview struct {
+	Name     string         `json:"name"`
+	Columns  []table.Column `json:"columns"`
+	RowCount int            `json:"row_count"`
+	Rows     [][]any        `json:"rows"`
+}
+
+// Preview исполняет выбранный узел и его предков без вычисления условия отчёта.
+func (r *Runner) Preview(
+	ctx context.Context,
+	snap Snapshot,
+	nodeID string,
+) (PreviewResult, error) {
+	run, err := r.run(ctx, snap, &nodeID)
+	if err != nil {
+		return PreviewResult{}, err
+	}
+
+	node := run.Nodes[nodeID]
+	result := PreviewResult{
+		Tables: make([]TablePreview, 0, len(node.Inputs)+len(node.Tables)),
+	}
+
+	for _, tables := range []map[string]*table.Table{node.Inputs, node.Tables} {
+		for _, name := range slices.Sorted(maps.Keys(tables)) {
+			if params.IsSQLTableName(name) {
+				continue
+			}
+
+			data := tables[name]
+
+			result.Tables = append(result.Tables, TablePreview{
+				Name:     name,
+				Columns:  data.Columns,
+				RowCount: len(data.Rows),
+				Rows:     slices.Clone(previewRows(data.Rows)),
+			})
+		}
+	}
+
+	if len(run.Artifacts) > 0 {
+		result.HTML = string(run.Artifacts[0].Bytes)
+	}
+
+	return result, nil
+}
+
+func previewRows(rows [][]any) [][]any {
+	if rows == nil {
+		return [][]any{}
+	}
+
+	return rows[:min(len(rows), previewRowLimit)]
+}

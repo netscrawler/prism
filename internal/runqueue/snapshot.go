@@ -12,6 +12,11 @@ import (
 	"github.com/google/uuid"
 )
 
+const (
+	// PreviewRetention задаёт срок хранения результата от завершения запуска.
+	PreviewRetention = time.Hour
+)
+
 // PreparedRun содержит отчёт и данные графа, закреплённые на старте.
 type PreparedRun struct {
 	Report       *models.Report
@@ -19,6 +24,7 @@ type PreparedRun struct {
 	RecipientIDs []int32
 	TelegramChat *int64
 	FileOnly     bool
+	PreviewNode  string
 }
 
 var (
@@ -62,6 +68,7 @@ type Snapshot struct {
 	TelegramChat  *int64                     `json:"telegram_chat_id,omitempty"`
 	FileOnly      bool                       `json:"file_only,omitempty"`
 	ExportNodes   []string                   `json:"export_nodes"`
+	PreviewNode   string                     `json:"preview_node,omitempty"`
 	Channel       string                     `json:"channel"`
 	RunTime       time.Time                  `json:"run_time"`
 	Timezone      string                     `json:"timezone"`

@@ -202,6 +202,11 @@ func New(
 				)
 			})
 			r.Use(session...)
+			r.Post(
+				"/runs/preview",
+				auth.PermReportsWrite,
+				lkDeps.Runs.Preview(cfg.MaxBodyBytes),
+			)
 			r.Get("/runs", auth.PermReportsRead, lkDeps.Runs.List)
 			r.Get("/runs/{id}", auth.PermReportsRead, lkDeps.Runs.Get)
 			r.Get(

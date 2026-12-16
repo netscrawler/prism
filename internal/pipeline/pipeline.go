@@ -212,6 +212,7 @@ type execution struct {
 	paramRow    *table.Table
 	scripts     map[string]string
 	secrets     map[string]collector.SourceSecret
+	preview     bool
 }
 
 type graphNode struct {
@@ -224,7 +225,7 @@ type graphNode struct {
 
 // Unstarted возвращает состояния узлов при остановке до открытия рабочей БД.
 func (r *Runner) Unstarted(ctx context.Context, snap Snapshot) *Result {
-	_, result, err := plan(snap.DSL.Nodes)
+	_, result, err := plan(snap.DSL.Nodes, nil)
 	if err != nil {
 		return nil
 	}
@@ -239,12 +240,20 @@ func (r *Runner) Unstarted(ctx context.Context, snap Snapshot) *Result {
 func (r *Runner) Run(
 	ctx context.Context,
 	snap Snapshot,
+) (*Result, error) {
+	return r.run(ctx, snap, nil)
+}
+
+func (r *Runner) run(
+	ctx context.Context,
+	snap Snapshot,
+	target *string,
 ) (result *Result, err error) {
 	if snap.RunTime.IsZero() {
 		snap.RunTime = time.Now()
 	}
 
-	nodes, result, err := plan(snap.DSL.Nodes)
+	nodes, result, err := plan(snap.DSL.Nodes, target)
 	if err != nil {
 		return nil, err
 	}
@@ -322,6 +331,7 @@ func (r *Runner) Run(
 		paramRow: parameterTable(snap),
 		scripts:  snap.Scripts,
 		secrets:  snap.Secrets,
+		preview:  target != nil,
 	}
 	if collectErr := run.collect(ctx); collectErr != nil {
 		return result, collectErr
@@ -336,7 +346,7 @@ func (r *Runner) Run(
 		return result, err
 	}
 
-	if !snap.IgnoreEvaluate {
+	if !run.preview && !snap.IgnoreEvaluate {
 		approved, evalErr := r.engine.EvaluateTables(
 			ctx, result.FinalTables, snap.DSL.Evaluation, run.params,
 		)
@@ -354,7 +364,7 @@ func (r *Runner) Run(
 	return result, run.renderSinks(ctx, snap, result)
 }
 
-func plan(nodes []dsl.Node) ([]graphNode, *Result, error) {
+func plan(nodes []dsl.Node, target *string) ([]graphNode, *Result, error) {
 	result := &Result{
 		Nodes:     make(map[string]*NodeResult, len(nodes)),
 		Telemetry: make([]models.RunNodeTelemetry, len(nodes)),
@@ -390,9 +400,19 @@ func plan(nodes []dsl.Node) ([]graphNode, *Result, error) {
 			node: node, kind: def.Kind, result: state, telemetry: telemetry,
 		}
 
-		if def.Kind == component.Sink || def.Kind == component.Check {
+		if target == nil &&
+			(def.Kind == component.Sink || def.Kind == component.Check) {
 			needed = append(needed, i)
 		}
+	}
+
+	if target != nil {
+		index, ok := indexes[*target]
+		if !ok {
+			return nil, nil, errors.New("graph has no preview target")
+		}
+
+		needed = append(needed, index)
 	}
 
 	for i := range planned {
