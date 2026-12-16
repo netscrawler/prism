@@ -1,0 +1,103 @@
+package store
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"time"
+
+	"support_bot/internal/db/sqlcgen"
+	"support_bot/internal/models"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgtype"
+)
+
+// RunJournalEntry contains the selected journal columns before API projection.
+type RunJournalEntry struct {
+	ID             uuid.UUID                 `json:"id"`
+	ReportID       *uuid.UUID                `json:"report_id"`
+	ReportTitle    *string                   `json:"report_title"`
+	Kind           string                    `json:"kind"`
+	Mode           string                    `json:"mode"`
+	State          models.RunStatus          `json:"state"`
+	CreatedAt      time.Time                 `json:"created_at"`
+	StartedAt      *time.Time                `json:"started_at"`
+	FinishedAt     *time.Time                `json:"finished_at"`
+	Period         *models.ResolvedPeriod    `json:"period"`
+	ErrorCode      *string                   `json:"error_code"`
+	SkipReason     *string                   `json:"skip_reason"`
+	ActorID        *uuid.UUID                `json:"author_id"`
+	ReportRevision *int64                    `json:"report_revision"`
+	ReportVersion  *int32                    `json:"report_version"`
+	ScheduledAt    *time.Time                `json:"scheduled_at"`
+	DeadlineAt     *time.Time                `json:"deadline_at"`
+	Nodes          []models.RunNodeTelemetry `json:"-"`
+}
+
+// Journal applies the same visibility predicate to the page and its total.
+func (s *RunStore) Journal(
+	ctx context.Context,
+	filter sqlcgen.ListRunJournalParams,
+) ([]RunJournalEntry, int, error) {
+	row, err := s.q.ListRunJournal(ctx, filter)
+	if err != nil {
+		return nil, 0, err
+	}
+
+	var entries []RunJournalEntry
+
+	if err := json.Unmarshal(row.Items, &entries); err != nil {
+		return nil, 0, fmt.Errorf("decode run journal: %w", err)
+	}
+
+	if filter.Privileged && len(entries) != 0 {
+		if err := s.readJournalNodes(ctx, entries); err != nil {
+			return nil, 0, err
+		}
+	}
+
+	return entries, int(row.Total), nil
+}
+
+func (s *RunStore) readJournalNodes(
+	ctx context.Context,
+	entries []RunJournalEntry,
+) error {
+	ids := make([]pgtype.UUID, 0, len(entries))
+	indexes := make(map[pgtype.UUID]int, len(entries))
+
+	for i := range entries {
+		// Воркер сохраняет телеметрию при завершении, в другом снимке БД.
+		if entries[i].State == "queued" || entries[i].State == "running" {
+			continue
+		}
+
+		id := pgtype.UUID{Bytes: entries[i].ID, Valid: true}
+
+		ids = append(ids, id)
+		indexes[id] = i
+	}
+
+	if len(ids) == 0 {
+		return nil
+	}
+
+	rows, err := s.q.ListRunNodeTelemetry(ctx, ids)
+	if err != nil {
+		return err
+	}
+
+	for _, row := range rows {
+		node, err := decodeRunNodeTelemetry(row)
+		if err != nil {
+			return err
+		}
+
+		entry := &entries[indexes[row.RunID]]
+
+		entry.Nodes = append(entry.Nodes, node)
+	}
+
+	return nil
+}

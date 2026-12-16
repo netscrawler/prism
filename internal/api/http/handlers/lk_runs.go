@@ -22,15 +22,17 @@ import (
 // RunsHandler принимает пользовательские запуски отчётов.
 type RunsHandler struct {
 	admission *service.RunAdmission
+	store     *store.RunStore
 	log       *slog.Logger
 }
 
 // NewRunsHandler связывает маршрут с приёмом в долговечную очередь.
 func NewRunsHandler(
 	admission *service.RunAdmission,
+	journal *store.RunStore,
 	log *slog.Logger,
 ) *RunsHandler {
-	return &RunsHandler{admission: admission, log: log}
+	return &RunsHandler{admission: admission, store: journal, log: log}
 }
 
 type runInputKey struct{}

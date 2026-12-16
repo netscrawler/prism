@@ -672,7 +672,11 @@ func newLKRunFixture(t *testing.T, queueSize int) *lkRunFixture {
 	fixture.admission = service.NewRunAdmission(pool, queue, func() bool {
 		return fixture.ready
 	}, store.RunSnapshots{}, log)
-	deps.Runs = handlers.NewRunsHandler(fixture.admission, log)
+	deps.Runs = handlers.NewRunsHandler(
+		fixture.admission,
+		store.NewRunStore(pool),
+		log,
+	)
 	fixture.mux = New(
 		&Config{MaxBodyBytes: 4096},
 		&lk.Config{Enabled: true},

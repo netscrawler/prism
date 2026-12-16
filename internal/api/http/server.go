@@ -203,6 +203,8 @@ func New(
 				)
 			})
 			r.Use(session...)
+			r.Get("/runs", auth.PermReportsRead, lkDeps.Runs.List)
+			r.Get("/runs/{id}", auth.PermReportsRead, lkDeps.Runs.Get)
 			r.Post(
 				"/users/{user_id}/reset-password",
 				auth.PermUsersManage,

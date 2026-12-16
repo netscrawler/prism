@@ -30,3 +30,49 @@ delete from runs where state not in ('queued', 'running') and finished_at < $1
 
 -- name: CountRunsByStateAndKind :many
 select state, kind, count(*) as total from runs group by state, kind;
+
+-- name: ListRunJournal :one
+with visible as (
+    select j.id, j.created_at
+    from runs j
+    left join reports r on r.id = j.report_id
+    where (sqlc.narg(run_id)::uuid is null or j.id = sqlc.narg(run_id)::uuid)
+      and (sqlc.narg(report_id)::uuid is null or j.report_id = sqlc.narg(report_id)::uuid)
+      and (sqlc.narg(actor_id)::uuid is null or j.author_id = sqlc.narg(actor_id)::uuid)
+      and (sqlc.narg(kind)::text is null or j.kind = sqlc.narg(kind)::text)
+      and (sqlc.narg(state)::text is null or j.state = sqlc.narg(state)::text)
+      and (sqlc.narg(created_from)::timestamptz is null or j.created_at >= sqlc.narg(created_from)::timestamptz)
+      and (sqlc.narg(created_to)::timestamptz is null or j.created_at < sqlc.narg(created_to)::timestamptz)
+      and case when sqlc.arg(privileged)::boolean then j.kind <> 'preview' or j.author_id = sqlc.arg(account_id)::uuid
+               else j.author_id = sqlc.arg(account_id)::uuid and j.kind in ('web', 'lk')
+                   and report_visible_to(r.id, r.active, r.archived, r.all_access, sqlc.arg(account_id)::uuid)
+          end
+), page as (
+    select * from visible
+    order by created_at desc, id desc
+    limit sqlc.arg(page_size)::bigint offset sqlc.arg(page_offset)::bigint
+), projected as (
+    select j.id, j.report_id,
+           coalesce(nullif(j.snapshot #>> '{dsl,title}', ''),
+                    nullif(report_dsl_for_queries(r.dsl) ->> 'title', ''), j.report_name) as report_title,
+           j.kind, j.state, j.author_id, j.report_revision,
+           nullif(j.snapshot ->> 'report_version', '0')::integer as report_version,
+           j.created_at, j.started_at, j.finished_at, j.scheduled_at, j.deadline_at,
+           j.error_code, j.skip_reason,
+           -- Before L7.2, bot runs stored only a preset string.
+           case when jsonb_typeof(j.snapshot -> 'period') = 'object'
+               then j.snapshot -> 'period'
+           end as period,
+           case
+               when j.kind = 'lk' then 'telegram'
+               when j.kind = 'web' and j.snapshot ->> 'telegram_chat_id' is not null then 'telegram'
+               when j.kind = 'web' then 'file'
+               else j.kind
+           end as mode
+    from page
+    join runs j on j.id = page.id
+    left join reports r on r.id = j.report_id
+)
+select (select count(*) from visible)::bigint as total,
+       coalesce(jsonb_agg(projected order by projected.created_at desc, projected.id desc), '[]'::jsonb)::jsonb as items
+from projected;

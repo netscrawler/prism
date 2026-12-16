@@ -46,6 +46,7 @@ func newRunsHandler(
 	queue *runqueue.Queue,
 	executor *runqueue.Executor,
 	snapshots store.RunSnapshots,
+	journal *store.RunStore,
 	log *slog.Logger,
 ) *apihandlers.RunsHandler {
 	return apihandlers.NewRunsHandler(
@@ -56,6 +57,7 @@ func newRunsHandler(
 			snapshots,
 			log,
 		),
+		journal,
 		log,
 	)
 }

@@ -147,3 +147,88 @@ func (q *Queries) ListReportRuns(ctx context.Context, arg ListReportRunsParams) 
 	}
 	return items, nil
 }
+
+const listRunJournal = `-- name: ListRunJournal :one
+with visible as (
+    select j.id, j.created_at
+    from runs j
+    left join reports r on r.id = j.report_id
+    where ($1::uuid is null or j.id = $1::uuid)
+      and ($2::uuid is null or j.report_id = $2::uuid)
+      and ($3::uuid is null or j.author_id = $3::uuid)
+      and ($4::text is null or j.kind = $4::text)
+      and ($5::text is null or j.state = $5::text)
+      and ($6::timestamptz is null or j.created_at >= $6::timestamptz)
+      and ($7::timestamptz is null or j.created_at < $7::timestamptz)
+      and case when $8::boolean then j.kind <> 'preview' or j.author_id = $9::uuid
+               else j.author_id = $9::uuid and j.kind in ('web', 'lk')
+                   and report_visible_to(r.id, r.active, r.archived, r.all_access, $9::uuid)
+          end
+), page as (
+    select id, created_at from visible
+    order by created_at desc, id desc
+    limit $11::bigint offset $10::bigint
+), projected as (
+    select j.id, j.report_id,
+           coalesce(nullif(j.snapshot #>> '{dsl,title}', ''),
+                    nullif(report_dsl_for_queries(r.dsl) ->> 'title', ''), j.report_name) as report_title,
+           j.kind, j.state, j.author_id, j.report_revision,
+           nullif(j.snapshot ->> 'report_version', '0')::integer as report_version,
+           j.created_at, j.started_at, j.finished_at, j.scheduled_at, j.deadline_at,
+           j.error_code, j.skip_reason,
+           -- Before L7.2, bot runs stored only a preset string.
+           case when jsonb_typeof(j.snapshot -> 'period') = 'object'
+               then j.snapshot -> 'period'
+           end as period,
+           case
+               when j.kind = 'lk' then 'telegram'
+               when j.kind = 'web' and j.snapshot ->> 'telegram_chat_id' is not null then 'telegram'
+               when j.kind = 'web' then 'file'
+               else j.kind
+           end as mode
+    from page
+    join runs j on j.id = page.id
+    left join reports r on r.id = j.report_id
+)
+select (select count(*) from visible)::bigint as total,
+       coalesce(jsonb_agg(projected order by projected.created_at desc, projected.id desc), '[]'::jsonb)::jsonb as items
+from projected
+`
+
+type ListRunJournalParams struct {
+	RunID       pgtype.UUID
+	ReportID    pgtype.UUID
+	ActorID     pgtype.UUID
+	Kind        *string
+	State       *string
+	CreatedFrom pgtype.Timestamptz
+	CreatedTo   pgtype.Timestamptz
+	Privileged  bool
+	AccountID   pgtype.UUID
+	PageOffset  int64
+	PageSize    int64
+}
+
+type ListRunJournalRow struct {
+	Total int64
+	Items []byte
+}
+
+func (q *Queries) ListRunJournal(ctx context.Context, arg ListRunJournalParams) (ListRunJournalRow, error) {
+	row := q.db.QueryRow(ctx, listRunJournal,
+		arg.RunID,
+		arg.ReportID,
+		arg.ActorID,
+		arg.Kind,
+		arg.State,
+		arg.CreatedFrom,
+		arg.CreatedTo,
+		arg.Privileged,
+		arg.AccountID,
+		arg.PageOffset,
+		arg.PageSize,
+	)
+	var i ListRunJournalRow
+	err := row.Scan(&i.Total, &i.Items)
+	return i, err
+}

@@ -3367,6 +3367,96 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Error"
+  /api/v1/lk/runs:
+    get:
+      summary: Получить журнал запусков
+      description: >-
+        Editor и admin видят все запуски, кроме чужих preview. Viewer видит
+        только свои web и lk по доступным ему сейчас отчётам. Фильтры и total
+        применяются в пределах этой видимости. Записи отсортированы от новых к старым.
+      security:
+        - cookieAuth: []
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Offset"
+        - name: report_id
+          in: query
+          schema: {type: string, format: uuid}
+        - name: actor_id
+          in: query
+          schema: {type: string, format: uuid}
+        - name: type
+          in: query
+          schema:
+            $ref: "#/components/schemas/RunKind"
+        - name: state
+          in: query
+          schema:
+            $ref: "#/components/schemas/RunState"
+        - name: from
+          in: query
+          description: Включительная нижняя граница времени создания запуска.
+          schema: {type: string, format: date-time}
+        - name: to
+          in: query
+          description: Исключительная верхняя граница времени создания запуска.
+          schema: {type: string, format: date-time}
+      responses:
+        "200":
+          description: Страница видимых запусков.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/PageEnvelope"
+                  - type: object
+                    properties:
+                      items:
+                        type: array
+                        items:
+                          $ref: "#/components/schemas/RunJournalEntry"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "500":
+          $ref: "#/components/responses/Internal"
+        "503":
+          $ref: "#/components/responses/LDAPUnavailable"
+  /api/v1/lk/runs/{id}:
+    get:
+      summary: Получить состояние запуска
+      description: Действуют те же правила видимости и проекции, что для списка журнала.
+      security:
+        - cookieAuth: []
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: {type: string, format: uuid}
+      responses:
+        "200":
+          description: Состояние видимого запуска.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RunJournalEntry"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/Internal"
+        "503":
+          $ref: "#/components/responses/LDAPUnavailable"
   /api/v1/lk/schema/report:
     get:
       summary: Получить схему отчёта
@@ -3926,6 +4016,105 @@ components:
         run_id: {type: string, format: uuid}
         status_url:
           $ref: "#/components/schemas/RunStatusURL"
+    RunKind:
+      type: string
+      enum: [cron, manual, test, web, lk, public, cleanup, preview, view]
+    RunState:
+      type: string
+      enum: [queued, running, succeeded, skipped, partial, failed, interrupted, cancelled]
+    RunJournalEntry:
+      description: Для editor и admin возвращается RunFull, для viewer — RunViewer.
+      oneOf:
+        - $ref: "#/components/schemas/RunFull"
+        - $ref: "#/components/schemas/RunViewer"
+    RunViewer:
+      allOf:
+        - $ref: "#/components/schemas/RunJournalCommon"
+        - type: object
+          properties:
+            mode: {type: string, enum: [file, telegram]}
+      unevaluatedProperties: false
+    RunJournalCommon:
+      type: object
+      required: [id, report_id, report_title, mode, state, created_at, started_at, finished_at, period, artifacts, error, skip_reason]
+      properties:
+        id: {type: string, format: uuid}
+        report_id: {type: [string, "null"], format: uuid}
+        report_title: {type: [string, "null"]}
+        mode: {type: string, enum: [file, telegram, cron, manual, test, public, cleanup, preview, view]}
+        state:
+          $ref: "#/components/schemas/RunState"
+        created_at: {type: string, format: date-time}
+        started_at: {type: [string, "null"], format: date-time}
+        finished_at: {type: [string, "null"], format: date-time}
+        period:
+          type: [object, "null"]
+          description: Сохранённые при принятии запуска границы полуинтервала в UTC.
+          required: [from, to, timezone]
+          properties:
+            from: {type: string, format: date-time}
+            to: {type: string, format: date-time}
+            timezone: {type: string}
+            preset: {type: string, enum: [today, yesterday, week, month]}
+        artifacts:
+          type: array
+          description: Пустой массив до подключения хранилища артефактов.
+          maxItems: 0
+          items: {}
+        error:
+          type: [object, "null"]
+          additionalProperties: false
+          required: [code, message, request_id]
+          properties:
+            code: {type: string, example: sql_failed}
+            message: {type: string}
+            request_id: {type: string}
+        skip_reason: {type: [string, "null"]}
+    RunFull:
+      unevaluatedProperties: false
+      allOf:
+        - $ref: "#/components/schemas/RunJournalCommon"
+        - type: object
+          required: [type, actor_id, report_revision, report_version, scheduled_at, deadline_at, nodes]
+          properties:
+            type:
+              $ref: "#/components/schemas/RunKind"
+            actor_id: {type: [string, "null"], format: uuid}
+            report_revision: {type: [integer, "null"], format: int64}
+            report_version: {type: [integer, "null"], format: int32}
+            scheduled_at: {type: [string, "null"], format: date-time}
+            deadline_at: {type: [string, "null"], format: date-time}
+            nodes:
+              type: array
+              items:
+                $ref: "#/components/schemas/RunJournalNode"
+    RunJournalNode:
+      type: object
+      required: [node_id, component, state, duration_ms]
+      properties:
+        node_id: {type: string}
+        component: {type: string}
+        state: {type: string, enum: [succeeded, failed, warned, skipped, pruned, cancelled]}
+        started_at: {type: string, format: date-time}
+        duration_ms: {type: integer, format: int64, minimum: 0}
+        tables:
+          type: array
+          items:
+            type: object
+            required: [name, rows]
+            properties:
+              name: {type: string}
+              rows: {type: integer, minimum: 0}
+        artifacts:
+          type: array
+          items:
+            type: object
+            required: [name, size]
+            properties:
+              name: {type: string}
+              size: {type: integer, minimum: 0}
+        code: {type: string}
+        message: {type: string}
     ReportVersionNumber:
       type: integer
       format: int32
