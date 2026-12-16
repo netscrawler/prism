@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"log/slog"
+	"os"
 	"testing"
 	"time"
 
@@ -231,16 +232,21 @@ func TestNodeErrorDoesNotLogSQL(t *testing.T) {
 func TestRunNodeTimeout(t *testing.T) {
 	t.Parallel()
 
-	r := checkRunner(t)
+	workdir := t.TempDir()
+	r := runner(
+		t,
+		pipeline.Config{Workdir: workdir, WorkspaceMaxBytes: 1 << 20},
+		nil,
+	)
 	ctx, cancel := context.WithTimeout(t.Context(), 500*time.Millisecond)
 	t.Cleanup(cancel)
 
+	deadline, _ := ctx.Deadline()
+
 	nodes := []dsl.Node{
-		httpSource("src", ""),
 		{
 			ID:         "lua",
 			Component:  "xf.lua",
-			Inputs:     []string{"src"},
 			Properties: []byte(`{"script":"while true do end"}`),
 		},
 		sink("lua"),
@@ -251,9 +257,14 @@ func TestRunNodeTimeout(t *testing.T) {
 
 	require.ErrorAs(t, err, &failure)
 	require.ErrorIs(t, err, context.DeadlineExceeded)
+	require.Less(t, time.Since(deadline), time.Second)
 	require.Equal(t, "timeout", failure.Code)
 	require.Equal(t, "lua", failure.NodeID)
-	require.Equal(t, "cancelled", result.Telemetry[1].State)
-	require.Equal(t, "timeout", result.Telemetry[1].Code)
-	require.NotNil(t, result.Telemetry[1].StartedAt)
+	require.Equal(t, "cancelled", result.Telemetry[0].State)
+	require.Equal(t, "timeout", result.Telemetry[0].Code)
+	require.NotNil(t, result.Telemetry[0].StartedAt)
+
+	files, err := os.ReadDir(workdir)
+	require.NoError(t, err)
+	require.Empty(t, files)
 }

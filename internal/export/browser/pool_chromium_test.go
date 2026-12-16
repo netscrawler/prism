@@ -8,6 +8,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/chromedp/cdproto/cdp"
+	"github.com/chromedp/cdproto/runtime"
+	"github.com/chromedp/cdproto/target"
 	"github.com/chromedp/chromedp"
 	"github.com/stretchr/testify/require"
 )
@@ -55,6 +58,81 @@ func TestPoolRestartsChromium(t *testing.T) {
 	))
 	require.NotSame(t, first, second)
 	require.Equal(t, "restarted", title)
+}
+
+func TestRunHTMLCancelsBlockedChromium(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+	defer cancel()
+
+	pool, err := NewPool(os.Getenv("EXPORT_CHROMIUM_PATH"), 1)
+	require.NoError(t, err)
+	t.Cleanup(pool.Close)
+
+	renderCtx, stop := context.WithCancel(ctx)
+	defer stop()
+
+	started := make(chan target.ID, 1)
+	finished := make(chan error, 1)
+
+	go func() {
+		finished <- pool.RunHTML(renderCtx, []byte(`<p>report</p>`),
+			chromedp.ActionFunc(func(ctx context.Context) error {
+				tab := chromedp.FromContext(ctx).Target.TargetID
+
+				chromedp.ListenTarget(ctx, func(event any) {
+					if _, ok := event.(*runtime.EventConsoleAPICalled); ok {
+						select {
+						case started <- tab:
+						default:
+						}
+					}
+				})
+
+				return chromedp.Evaluate(
+					`console.log('started'); new Promise(() => {})`,
+					nil,
+					awaitPromise,
+				).Do(ctx)
+			}),
+		)
+	}()
+
+	var blockedTab target.ID
+
+	select {
+	case blockedTab = <-started:
+	case err := <-finished:
+		t.Fatalf("render finished before Chromium blocked: %v", err)
+	case <-ctx.Done():
+		t.Fatal("Chromium did not start rendering")
+	}
+
+	stop()
+
+	select {
+	case err := <-finished:
+		require.ErrorIs(t, err, context.Canceled)
+	case <-time.After(5 * time.Second):
+		t.Fatal("Chromium did not stop rendering")
+	}
+
+	var tabs []*target.Info
+
+	require.NoError(t, pool.RunHTML(ctx, []byte(`<p>next report</p>`),
+		chromedp.ActionFunc(func(ctx context.Context) error {
+			browser := chromedp.FromContext(ctx).Browser
+
+			var err error
+
+			tabs, err = target.GetTargets().Do(cdp.WithExecutor(ctx, browser))
+
+			return err
+		}),
+	))
+
+	for _, tab := range tabs {
+		require.NotEqual(t, blockedTab, tab.TargetID)
+	}
 }
 
 func TestPoolLimitsTabs(t *testing.T) {

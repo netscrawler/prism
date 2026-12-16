@@ -183,7 +183,7 @@ func (s *Session) Register(
 		definitions[i] = quoteIdentifier(col.Name) + " " + sqlType
 	}
 
-	tx, err := s.conn.BeginTx(ctx, nil)
+	tx, err := s.begin(ctx)
 	if err != nil {
 		return err
 	}
@@ -213,6 +213,10 @@ func (s *Session) Register(
 			appender.CloseWithCancel(ctx),
 		)
 	}); err != nil {
+		return err
+	}
+
+	if err := ctx.Err(); err != nil {
 		return err
 	}
 
@@ -275,7 +279,7 @@ func (s *Session) MaterializeWithViews(
 	name, query string,
 	views map[string]string,
 ) (*table.Table, error) {
-	tx, err := s.conn.BeginTx(ctx, nil)
+	tx, err := s.begin(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -303,7 +307,12 @@ func (s *Session) MaterializeWithViews(
 			return fmt.Errorf("duckdb: unexpected driver connection %T", conn)
 		}
 
-		// Prepare rejects multiple statements. The context-aware driver variant executes all of them.
+		// The driver can reject multiple statements only with Prepare, which
+		// cannot interrupt parsing or planning once started.
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			return ctxErr
+		}
+
 		stmt, prepareErr := driverConn.Prepare(
 			"CREATE TABLE " + quoted + " AS " + query,
 		)
@@ -343,11 +352,24 @@ func (s *Session) MaterializeWithViews(
 		}
 	}
 
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+
 	if err := tx.Commit(); err != nil {
 		return nil, err
 	}
 
 	return result, nil
+}
+
+func (s *Session) begin(ctx context.Context) (*sql.Tx, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+
+	// Statements use ctx. Deferred rollback keeps cleanup synchronous.
+	return s.conn.BeginTx(context.WithoutCancel(ctx), nil)
 }
 
 func quoteIdentifier(name string) string {
