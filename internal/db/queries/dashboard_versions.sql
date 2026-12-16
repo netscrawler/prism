@@ -10,6 +10,24 @@ select exists (
     select 1 from dashboard_versions where report_id = $1 and node_id = $2 and run_id = $3
 );
 
+-- name: ListDashboardVersions :many
+select run_id, created_at, period, params
+from dashboard_versions
+where report_id = $1 and node_id = $2
+order by created_at desc, run_id desc;
+
+-- name: GetDashboardVersion :one
+select html_path, size_bytes, script_hashes
+from dashboard_versions
+where report_id = $1 and node_id = $2 and run_id = $3;
+
+-- name: GetLatestDefaultDashboardVersion :one
+select html_path, size_bytes, script_hashes
+from dashboard_versions
+where report_id = $1 and node_id = $2 and defaults
+order by created_at desc, run_id desc
+limit 1;
+
 -- name: PruneDashboardVersions :many
 with ranked as (
     select v.report_id, v.node_id, v.run_id, v.created_at,

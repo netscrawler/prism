@@ -8,6 +8,7 @@ import (
 	"sync"
 	"time"
 
+	"support_bot/internal/artifact"
 	"support_bot/internal/audit"
 	"support_bot/internal/auth"
 	"support_bot/internal/db"
@@ -37,64 +38,127 @@ func (e *PublicLinkRateLimitError) Error() string { return "public link rate lim
 
 // Report проверяет публичные ссылки и запускает отчёты.
 type Report struct {
-	pool    *pgxpool.Pool
-	gen     ReportGenerator
-	limiter *auth.PublicLinkLimiter
-	running sync.Map
+	pool      *pgxpool.Pool
+	artifacts *artifact.Store
+	gen       ReportGenerator
+	limiter   *auth.PublicLinkLimiter
+	running   sync.Map
 }
 
-// NewReport создаёт сервис генерации отчёта по публичной ссылке.
-func NewReport(pool *pgxpool.Pool, gen ReportGenerator) *Report {
-	return &Report{pool: pool, gen: gen, limiter: auth.NewPublicLinkLimiter()}
+// NewReport создаёт сервис получения отчёта по публичной ссылке.
+func NewReport(
+	pool *pgxpool.Pool,
+	artifacts *artifact.Store,
+	gen ReportGenerator,
+) *Report {
+	return &Report{
+		pool:      pool,
+		artifacts: artifacts,
+		gen:       gen,
+		limiter:   auth.NewPublicLinkLimiter(),
+	}
 }
 
-// GenerateReport проверяет ссылку по хешу токена, генерирует отчёт и перепроверяет доступ к ответу.
+// GenerateReport возвращает сохранённый дашборд или запускает отчёт по публичной ссылке.
+// allow проверяет лимит IP для генерации и неизвестных токенов, если задан.
 func (r *Report) GenerateReport(
 	ctx context.Context,
 	hash [32]byte,
-) (models.Data, error) {
-	link, err := sqlcgen.New(r.pool).GetPublicLinkByHash(ctx, hash[:])
-	if errors.Is(err, pgx.ErrNoRows) {
-		return models.Data{}, models.ErrNotFound
+	allow func() error,
+) (PublicReport, error) {
+	link, report, err := r.lookupPublicReport(ctx, hash)
+	if err != nil && !errors.Is(err, models.ErrNotFound) {
+		return PublicReport{}, err
+	}
+
+	if err == nil {
+		nodeID, dashboardErr := firstDashboardNode(report.DSL)
+		if dashboardErr != nil {
+			return PublicReport{}, dashboardErr
+		}
+
+		if nodeID != "" {
+			return r.openPublicDashboard(ctx, link, report.Revision, nodeID)
+		}
+	}
+
+	if allow != nil {
+		if limitErr := allow(); limitErr != nil {
+			return PublicReport{}, limitErr
+		}
 	}
 
 	if err != nil {
-		return models.Data{}, fmt.Errorf("lookup public link: %w", err)
+		return PublicReport{}, err
+	}
+
+	return r.generateLimited(ctx, link, report)
+}
+
+func (r *Report) lookupPublicReport(
+	ctx context.Context,
+	hash [32]byte,
+) (sqlcgen.PublicLink, models.Report, error) {
+	link, err := sqlcgen.New(r.pool).GetPublicLinkByHash(ctx, hash[:])
+	if errors.Is(err, pgx.ErrNoRows) {
+		return link, models.Report{}, models.ErrNotFound
+	}
+
+	if err != nil {
+		return link, models.Report{}, fmt.Errorf("lookup public link: %w", err)
 	}
 
 	report, err := r.publicReport(ctx, link)
-	if err != nil {
-		return models.Data{}, err
-	}
 
+	return link, report, err
+}
+
+func (r *Report) generateLimited(
+	ctx context.Context,
+	link sqlcgen.PublicLink,
+	report models.Report,
+) (PublicReport, error) {
 	id := uuid.UUID(link.ID.Bytes)
 	if _, busy := r.running.LoadOrStore(id, struct{}{}); busy {
-		return models.Data{}, &PublicLinkRateLimitError{RetryAfter: time.Second}
+		return PublicReport{}, &PublicLinkRateLimitError{
+			RetryAfter: time.Second,
+		}
 	}
 
 	defer r.running.Delete(id)
 
 	if ok, retry := r.limiter.Allow(id); !ok {
-		return models.Data{}, &PublicLinkRateLimitError{RetryAfter: retry}
+		return PublicReport{}, &PublicLinkRateLimitError{RetryAfter: retry}
 	}
 
 	data, err := r.generatePublic(ctx, link, report)
 	if errors.Is(err, runqueue.ErrPublicReportChanged) {
 		report, err = r.publicReport(ctx, link)
-		if err == nil {
-			data, err = r.generatePublic(ctx, link, report)
+		if err != nil {
+			return PublicReport{}, err
 		}
+
+		nodeID, dashboardErr := firstDashboardNode(report.DSL)
+		if dashboardErr != nil {
+			return PublicReport{}, dashboardErr
+		}
+
+		if nodeID != "" {
+			return r.openPublicDashboard(ctx, link, report.Revision, nodeID)
+		}
+
+		data, err = r.generatePublic(ctx, link, report)
 	}
 
 	if err != nil {
-		return models.Data{}, err
+		return PublicReport{}, err
 	}
 
 	if _, err := r.publicReport(ctx, link); err != nil {
-		return models.Data{}, err
+		return PublicReport{}, err
 	}
 
-	return data, nil
+	return PublicReport{Data: data}, nil
 }
 
 func (r *Report) generatePublic(

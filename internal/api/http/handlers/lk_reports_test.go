@@ -244,6 +244,7 @@ func testReportsHandler(t *testing.T) (*ReportsHandler, pgxmock.PgxPoolIface) {
 	return NewReportsHandler(
 		service.NewReportReader(pool),
 		nil,
+		nil,
 		slog.New(slog.DiscardHandler),
 	), pool
 }

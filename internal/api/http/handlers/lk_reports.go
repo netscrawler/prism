@@ -8,6 +8,7 @@ import (
 	"unicode/utf8"
 
 	httperrors "support_bot/internal/api/http/errors"
+	"support_bot/internal/artifact"
 	"support_bot/internal/auth"
 	"support_bot/internal/pkg/httplib"
 	"support_bot/internal/service"
@@ -17,18 +18,25 @@ import (
 
 // ReportsHandler обслуживает чтение и запись отчётов в личном кабинете.
 type ReportsHandler struct {
-	reader *service.ReportReader
-	writer *service.ReportWriter
-	log    *slog.Logger
+	reader    *service.ReportReader
+	writer    *service.ReportWriter
+	artifacts *artifact.Store
+	log       *slog.Logger
 }
 
 // NewReportsHandler создаёт HTTP-обработчик отчётов ЛК.
 func NewReportsHandler(
 	reader *service.ReportReader,
 	writer *service.ReportWriter,
+	artifacts *artifact.Store,
 	log *slog.Logger,
 ) *ReportsHandler {
-	return &ReportsHandler{reader: reader, writer: writer, log: log}
+	return &ReportsHandler{
+		reader:    reader,
+		writer:    writer,
+		artifacts: artifacts,
+		log:       log,
+	}
 }
 
 // List возвращает страницу видимых отчётов в проекции для роли.

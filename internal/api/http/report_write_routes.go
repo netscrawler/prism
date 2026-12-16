@@ -76,3 +76,24 @@ func registerReportVersionReadRoutes(
 		r.Get("/diff", auth.PermReportsWrite, reports.DiffVersions)
 	})
 }
+
+func registerReportReadRoutes(
+	r *authmw.PermRouter,
+	reports *handlers.ReportsHandler,
+) {
+	r.Get("/reports", auth.PermReportsRead, reports.List)
+	r.Get("/reports/{id}", auth.PermReportsRead, reports.Get)
+	registerReportVersionReadRoutes(r, reports)
+
+	r.Group(
+		"/reports/{id}/dashboards/{node_id}/versions",
+		func(r *authmw.PermRouter) {
+			r.Get("", auth.PermReportsRead, reports.ListDashboardVersions)
+			r.Get(
+				"/{run_id}",
+				auth.PermReportsRead,
+				reports.GetDashboardVersion,
+			)
+		},
+	)
+}

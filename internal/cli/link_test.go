@@ -129,6 +129,7 @@ func TestPostgresLinkCLI(t *testing.T) {
 
 	generator := service.NewReport(
 		pool,
+		nil,
 		func(_ context.Context, _ models.Report, _ runqueue.PublicAdmission) (models.Data, error) {
 			generated++
 
@@ -136,7 +137,7 @@ func TestPostgresLinkCLI(t *testing.T) {
 		},
 	)
 
-	_, err = generator.GenerateReport(ctx, digest)
+	_, err = generator.GenerateReport(ctx, digest, nil)
 	require.NoError(t, err)
 
 	_, err = pool.Exec(
@@ -146,7 +147,7 @@ func TestPostgresLinkCLI(t *testing.T) {
 	)
 	require.NoError(t, err)
 
-	_, err = generator.GenerateReport(ctx, digest)
+	_, err = generator.GenerateReport(ctx, digest, nil)
 	require.ErrorIs(t, err, models.ErrLinkExpired)
 
 	_, err = pool.Exec(
@@ -165,7 +166,7 @@ func TestPostgresLinkCLI(t *testing.T) {
 
 	require.NoError(t, linkRevoke(ctx, open, io.Discard, []string{id.String()}))
 
-	_, err = generator.GenerateReport(ctx, digest)
+	_, err = generator.GenerateReport(ctx, digest, nil)
 	require.ErrorIs(t, err, models.ErrLinkExpired)
 	require.Equal(t, 1, generated)
 	require.ErrorContains(

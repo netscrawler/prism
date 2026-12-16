@@ -11,6 +11,57 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const getDashboardVersion = `-- name: GetDashboardVersion :one
+select html_path, size_bytes, script_hashes
+from dashboard_versions
+where report_id = $1 and node_id = $2 and run_id = $3
+`
+
+type GetDashboardVersionParams struct {
+	ReportID pgtype.UUID
+	NodeID   string
+	RunID    pgtype.UUID
+}
+
+type GetDashboardVersionRow struct {
+	HtmlPath     string
+	SizeBytes    int64
+	ScriptHashes []string
+}
+
+func (q *Queries) GetDashboardVersion(ctx context.Context, arg GetDashboardVersionParams) (GetDashboardVersionRow, error) {
+	row := q.db.QueryRow(ctx, getDashboardVersion, arg.ReportID, arg.NodeID, arg.RunID)
+	var i GetDashboardVersionRow
+	err := row.Scan(&i.HtmlPath, &i.SizeBytes, &i.ScriptHashes)
+	return i, err
+}
+
+const getLatestDefaultDashboardVersion = `-- name: GetLatestDefaultDashboardVersion :one
+select html_path, size_bytes, script_hashes
+from dashboard_versions
+where report_id = $1 and node_id = $2 and defaults
+order by created_at desc, run_id desc
+limit 1
+`
+
+type GetLatestDefaultDashboardVersionParams struct {
+	ReportID pgtype.UUID
+	NodeID   string
+}
+
+type GetLatestDefaultDashboardVersionRow struct {
+	HtmlPath     string
+	SizeBytes    int64
+	ScriptHashes []string
+}
+
+func (q *Queries) GetLatestDefaultDashboardVersion(ctx context.Context, arg GetLatestDefaultDashboardVersionParams) (GetLatestDefaultDashboardVersionRow, error) {
+	row := q.db.QueryRow(ctx, getLatestDefaultDashboardVersion, arg.ReportID, arg.NodeID)
+	var i GetLatestDefaultDashboardVersionRow
+	err := row.Scan(&i.HtmlPath, &i.SizeBytes, &i.ScriptHashes)
+	return i, err
+}
+
 const hasDashboardVersion = `-- name: HasDashboardVersion :one
 select exists (
     select 1 from dashboard_versions where report_id = $1 and node_id = $2 and run_id = $3
@@ -84,6 +135,50 @@ func (q *Queries) ListDashboardPaths(ctx context.Context) ([]string, error) {
 			return nil, err
 		}
 		items = append(items, html_path)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listDashboardVersions = `-- name: ListDashboardVersions :many
+select run_id, created_at, period, params
+from dashboard_versions
+where report_id = $1 and node_id = $2
+order by created_at desc, run_id desc
+`
+
+type ListDashboardVersionsParams struct {
+	ReportID pgtype.UUID
+	NodeID   string
+}
+
+type ListDashboardVersionsRow struct {
+	RunID     pgtype.UUID
+	CreatedAt pgtype.Timestamptz
+	Period    []byte
+	Params    []byte
+}
+
+func (q *Queries) ListDashboardVersions(ctx context.Context, arg ListDashboardVersionsParams) ([]ListDashboardVersionsRow, error) {
+	rows, err := q.db.Query(ctx, listDashboardVersions, arg.ReportID, arg.NodeID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListDashboardVersionsRow
+	for rows.Next() {
+		var i ListDashboardVersionsRow
+		if err := rows.Scan(
+			&i.RunID,
+			&i.CreatedAt,
+			&i.Period,
+			&i.Params,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err

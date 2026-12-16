@@ -10,8 +10,8 @@ import (
 
 	"support_bot/internal/api/http/handlers"
 	"support_bot/internal/lk"
-	"support_bot/internal/models"
 	"support_bot/internal/runqueue"
+	"support_bot/internal/service"
 
 	"github.com/stretchr/testify/require"
 )
@@ -21,8 +21,9 @@ type unavailableReportProvider struct{}
 func (unavailableReportProvider) GenerateReport(
 	context.Context,
 	[32]byte,
-) (models.Data, error) {
-	return models.Data{}, runqueue.ErrExecutorUnavailable
+	func() error,
+) (service.PublicReport, error) {
+	return service.PublicReport{}, runqueue.ErrExecutorUnavailable
 }
 
 func TestPublicReportLimitsTrustedClientIPBeforeLookup(t *testing.T) {

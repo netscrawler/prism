@@ -266,20 +266,25 @@ func (s *Store) Open(
 		return nil, ErrExpired
 	}
 
+	return s.openFile(
+		storedPath(metadata.RunID, metadata.ID),
+		metadata.SizeBytes,
+	)
+}
+
+func (s *Store) openFile(name string, size int64) (*os.File, error) {
 	root, err := os.OpenRoot(s.path)
 	if err != nil {
 		return nil, errors.Join(ErrUnavailable, err)
 	}
 	defer root.Close()
 
-	name := storedPath(metadata.RunID, metadata.ID)
-
 	info, err := root.Lstat(name)
 	if err != nil {
 		return nil, errors.Join(ErrUnavailable, err)
 	}
 
-	if !info.Mode().IsRegular() || info.Size() != metadata.SizeBytes {
+	if !info.Mode().IsRegular() || info.Size() != size {
 		return nil, ErrUnavailable
 	}
 

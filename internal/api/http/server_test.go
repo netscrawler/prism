@@ -13,6 +13,7 @@ import (
 	"support_bot/internal/auth"
 	"support_bot/internal/lk"
 	"support_bot/internal/models"
+	"support_bot/internal/service"
 )
 
 // notFoundProvider возвращает отсутствие отчёта в тестах сервера.
@@ -22,8 +23,9 @@ type notFoundProvider struct{}
 func (notFoundProvider) GenerateReport(
 	context.Context,
 	[32]byte,
-) (models.Data, error) {
-	return models.Data{}, models.ErrNotFound
+	func() error,
+) (service.PublicReport, error) {
+	return service.PublicReport{}, models.ErrNotFound
 }
 
 // serve отправляет тестовый запрос в HTTP-сервер.
@@ -192,7 +194,7 @@ func testLK(log *slog.Logger) LKDeps {
 			1024,
 			log,
 		),
-		Reports:         handlers.NewReportsHandler(nil, nil, log),
+		Reports:         handlers.NewReportsHandler(nil, nil, nil, log),
 		Runs:            handlers.NewRunsHandler(nil, nil, nil, log),
 		EditorContracts: handlers.NewEditorContractsHandler(nil, nil, log),
 		Secrets:         handlers.NewSecretsHandler(nil, nil, 1024, log),

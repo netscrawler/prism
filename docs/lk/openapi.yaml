@@ -21,8 +21,12 @@ paths:
                 type: string
   /api/v1/public/report/{token}:
     get:
-      summary: Скачать сформированный отчёт по публичной ссылке
-      description: Публичная ссылка, авторизация не требуется. Запуск использует общий слот без очереди.
+      summary: Открыть отчёт по публичной ссылке
+      description: >-
+        Публичная ссылка доступна без входа. Для отчёта с дашбордом возвращается
+        последняя сохранённая версия первого HTML-узла на параметрах и периоде по
+        умолчанию. Сохранённая версия отдаётся без запуска и лимитов генерации.
+        Отчёт без дашборда генерируется в общем слоте без очереди.
       security: []
       parameters:
         - name: token
@@ -33,23 +37,44 @@ paths:
             pattern: '^[A-Za-z0-9_-]{43}$'
       responses:
         "200":
-          description: Файл отчёта
+          description: Сохранённый HTML дашборда или сформированный файл отчёта.
           headers:
             Content-Disposition:
-              description: attachment; filename=...
+              description: >-
+                `inline` для дашборда, `attachment; filename=...` для сформированного файла.
               schema:
                 type: string
+            Content-Security-Policy:
+              description: Песочница и SHA-256-хеши разрешённых скриптов сохранённого HTML.
+              schema: {type: string}
+            Referrer-Policy:
+              description: Защищает URL публичной ссылки при переходах из сохранённого HTML.
+              schema: {type: string, const: no-referrer}
+            Cache-Control:
+              schema: {type: string, const: no-store}
+            X-Content-Type-Options:
+              description: Действует для HTML сохранённой версии.
+              schema: {type: string, const: nosniff}
             X-Request-ID:
               $ref: "#/components/headers/XRequestID"
           content:
+            text/html:
+              schema: {type: string}
             application/octet-stream:
               schema:
                 type: string
                 format: binary
         "404":
-          $ref: "#/components/responses/NotFound"
+          description: Ссылка не найдена (not_found) или нет доступной версии дашборда по умолчанию (no_version).
+          headers:
+            X-Request-ID:
+              $ref: "#/components/headers/XRequestID"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
         "409":
-          description: Отчёт изменился во время подготовки запуска (report_changed)
+          description: Отчёт изменился во время подготовки ответа (report_changed).
           headers:
             X-Request-ID:
               $ref: "#/components/headers/XRequestID"
@@ -3192,6 +3217,93 @@ paths:
           $ref: "#/components/responses/Internal"
         "503":
           $ref: "#/components/responses/LDAPUnavailable"
+  /api/v1/lk/reports/{id}/dashboards/{node_id}/versions:
+    get:
+      summary: Получить список версий дашборда
+      description: >-
+        Версии доступны всем, кто видит отчёт, включая viewer. Список включает
+        версии чужих и системных запусков и отсортирован от новых к старым.
+      security:
+        - cookieAuth: []
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: {type: string, format: uuid}
+        - name: node_id
+          in: path
+          required: true
+          schema: {type: string, pattern: '^[a-z0-9_]{1,64}$'}
+      responses:
+        "200":
+          description: Метаданные сохранённых версий узла. При отсутствии версий возвращается пустой массив.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/DashboardVersionMetadata"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/Internal"
+        "503":
+          $ref: "#/components/responses/LDAPUnavailable"
+  /api/v1/lk/reports/{id}/dashboards/{node_id}/versions/{run_id}:
+    get:
+      summary: Открыть версию дашборда
+      description: Сохранённая версия доступна всем, кто видит отчёт, включая viewer.
+      security:
+        - cookieAuth: []
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: {type: string, format: uuid}
+        - name: node_id
+          in: path
+          required: true
+          schema: {type: string, pattern: '^[a-z0-9_]{1,64}$'}
+        - name: run_id
+          in: path
+          required: true
+          schema: {type: string, format: uuid}
+      responses:
+        "200":
+          description: HTML сохранённой версии для iframe с sandbox="allow-scripts".
+          headers:
+            Content-Disposition:
+              schema: {type: string, const: inline}
+            Content-Security-Policy:
+              description: >-
+                Песочница разрешает исполнение встроенных скриптов с сохранёнными SHA-256-хешами
+                и встраивание только страницами того же происхождения.
+              schema: {type: string}
+            Cache-Control:
+              schema: {type: string, const: no-store}
+            X-Content-Type-Options:
+              schema: {type: string, const: nosniff}
+            X-Request-ID:
+              $ref: "#/components/headers/XRequestID"
+          content:
+            text/html:
+              schema: {type: string}
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/Internal"
+        "503":
+          $ref: "#/components/responses/LDAPUnavailable"
   /api/v1/lk/reports/{id}/diff:
     get:
       summary: Сравнить две версии отчёта
@@ -4448,6 +4560,24 @@ components:
               size: {type: integer, minimum: 0}
         code: {type: string}
         message: {type: string}
+    DashboardVersionMetadata:
+      type: object
+      additionalProperties: false
+      required: [run_id, created_at, period, params]
+      properties:
+        run_id: {type: string, format: uuid}
+        created_at: {type: string, format: date-time}
+        period:
+          type: [object, "null"]
+          required: [from, to, timezone]
+          properties:
+            from: {type: string, format: date-time}
+            to: {type: string, format: date-time}
+            timezone: {type: string}
+            preset: {type: string, enum: [today, yesterday, week, month]}
+        params:
+          type: object
+          description: Значения параметров сохранённой версии.
     ReportVersionNumber:
       type: integer
       format: int32

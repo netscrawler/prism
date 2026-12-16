@@ -251,6 +251,7 @@ func newReportWriteFixture(t *testing.T) sharedEntityFixture {
 	reports := handlers.NewReportsHandler(
 		service.NewReportReader(pool),
 		service.NewReportWriter(pool, log),
+		nil,
 		log,
 	)
 	router := httplib.NewRouter()

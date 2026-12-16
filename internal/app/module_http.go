@@ -108,6 +108,7 @@ type authDeps struct {
 func newAuthDeps(
 	cfg *config.Config,
 	db *postgres.DB,
+	artifacts *artifact.Store,
 	sources *connection.Source,
 	secrets *store.SecretStore,
 	cipher *secret.Cipher,
@@ -193,6 +194,7 @@ func newAuthDeps(
 		Reports: apihandlers.NewReportsHandler(
 			reportsvc.NewReportReader(db.GetConn()),
 			reportsvc.NewReportWriter(db.GetConn(), log),
+			artifacts,
 			log,
 		),
 		SharedEntities: apihandlers.NewSharedEntitiesHandler(

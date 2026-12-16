@@ -11,6 +11,7 @@ import (
 	"support_bot/internal/models"
 	"support_bot/internal/pkg/httplib"
 	"support_bot/internal/runqueue"
+	"support_bot/internal/service"
 )
 
 // fakeProvider возвращает заданную ошибку в тестах отчётов.
@@ -23,8 +24,9 @@ type fakeProvider struct {
 func (f fakeProvider) GenerateReport(
 	context.Context,
 	[32]byte,
-) (models.Data, error) {
-	return models.Data{}, f.err
+	func() error,
+) (service.PublicReport, error) {
+	return service.PublicReport{}, f.err
 }
 
 // TestGetGeneratedReportByToken_Errors проверяет HTTP-ошибки при получении публичного отчёта.
@@ -56,7 +58,7 @@ func TestGetGeneratedReportByToken_Errors(t *testing.T) {
 
 			w := httptest.NewRecorder()
 
-			h.GetGeneratedReportByToken(w, r)
+			h.GetGeneratedReportByToken(nil).ServeHTTP(w, r)
 
 			if w.Code != tt.want {
 				t.Fatalf("status = %d, want %d", w.Code, tt.want)
@@ -78,7 +80,7 @@ func TestGetGeneratedReportByToken_ErrorBody(t *testing.T) {
 
 	w := httptest.NewRecorder()
 
-	h.GetGeneratedReportByToken(w, r)
+	h.GetGeneratedReportByToken(nil).ServeHTTP(w, r)
 
 	var body httplib.HTTPError
 

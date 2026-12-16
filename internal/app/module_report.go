@@ -321,9 +321,11 @@ func newReportGenService(
 	pool *postgres.DB,
 	orch *orchestrator.Orchestrator,
 	executor *runqueue.Executor,
+	artifacts *artifact.Store,
 ) *reportsvc.Report {
 	return reportsvc.NewReport(
 		pool.GetConn(),
+		artifacts,
 		func(ctx context.Context, report models.Report, admit runqueue.PublicAdmission) (models.Data, error) {
 			return orch.GeneratePublic(ctx, executor, report, admit)
 		},

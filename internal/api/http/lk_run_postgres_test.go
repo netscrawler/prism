@@ -692,6 +692,12 @@ func newLKRunFixtureWithSnapshots(
 	deps := testLK(log)
 
 	deps.Sessions = fixture.sessions
+	deps.Reports = handlers.NewReportsHandler(
+		service.NewReportReader(pool),
+		nil,
+		artifacts,
+		log,
+	)
 
 	fixture.queue = runqueue.New(pool, 2, queueSize, time.Minute, time.Minute)
 

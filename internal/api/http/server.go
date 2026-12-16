@@ -97,8 +97,10 @@ func New(
 
 	router.Group("/api/v1/public", func(r *httplib.Router) {
 		r.Use(mw.NoStore)
-		r.Use(authmw.Middleware(auth.NewPublicIPLimiter(), lkDeps.Trusted))
-		r.Get("/report/{token}", reportHandler.GetGeneratedReportByToken)
+		r.Get(
+			"/report/{token}",
+			reportHandler.GetGeneratedReportByToken(lkDeps.Trusted),
+		)
 	})
 
 	// Маршруты auth/lk регистрируются здесь только при lk.enabled; catch-all
@@ -295,10 +297,8 @@ func New(
 			registerSecretRoutes(r, lkDeps.Secrets)
 			registerSharedEntityRoutes(r, lkDeps.SharedEntities)
 			registerAlertRuleRoutes(r, lkDeps.AlertRules)
-			r.Get("/reports", auth.PermReportsRead, lkDeps.Reports.List)
-			r.Get("/reports/{id}", auth.PermReportsRead, lkDeps.Reports.Get)
 			registerPublicLinkManagementRoutes(r, lkDeps.Reports)
-			registerReportVersionReadRoutes(r, lkDeps.Reports)
+			registerReportReadRoutes(r, lkDeps.Reports)
 			r.Get(
 				"/schema/report",
 				auth.PermEditorContractsRead,

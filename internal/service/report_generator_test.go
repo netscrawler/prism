@@ -36,9 +36,13 @@ func (f fakeReportGenerator) Generate(
 // возвращает models.ErrNotFound, если хеш токена отсутствует в БД.
 func TestGenerateReport_NotFoundFromDB(t *testing.T) {
 	pool := testpostgres.NewPool(t, "../../migrations/init.sql")
-	r := NewReport(pool, (fakeReportGenerator{}).Generate)
+	r := NewReport(pool, nil, (fakeReportGenerator{}).Generate)
 
-	_, err := r.GenerateReport(t.Context(), sha256.Sum256([]byte("missing")))
+	_, err := r.GenerateReport(
+		t.Context(),
+		sha256.Sum256([]byte("missing")),
+		nil,
+	)
 	if !errors.Is(err, models.ErrNotFound) {
 		t.Fatalf("GenerateReport() error = %v, want models.ErrNotFound", err)
 	}
@@ -53,7 +57,7 @@ func TestGenerateReport_NotFoundFromGenerator(t *testing.T) {
 		fakeReportGenerator{err: models.ErrNotFound},
 	)
 
-	_, err := r.GenerateReport(t.Context(), hash)
+	_, err := r.GenerateReport(t.Context(), hash, nil)
 	if !errors.Is(err, models.ErrNotFound) {
 		t.Fatalf("GenerateReport() error = %v, want models.ErrNotFound", err)
 	}
@@ -65,7 +69,7 @@ func TestGenerateReport_ReturnsGeneratedData(t *testing.T) {
 	want := models.Data{FileName: "out.csv"}
 	r, hash := newPublicReportFixture(t, fakeReportGenerator{data: want})
 
-	got, err := r.GenerateReport(t.Context(), hash)
+	got, err := r.GenerateReport(t.Context(), hash, nil)
 	if err != nil {
 		t.Fatalf("GenerateReport() error = %v", err)
 	}
@@ -90,7 +94,7 @@ func TestPostgresPublicLinkRejectsParallelGeneration(t *testing.T) {
 	}
 
 	go func() {
-		_, err := r.GenerateReport(ctx, hash)
+		_, err := r.GenerateReport(ctx, hash, nil)
 		finished <- err
 	}()
 
@@ -102,7 +106,7 @@ func TestPostgresPublicLinkRejectsParallelGeneration(t *testing.T) {
 		t.Fatal("generation did not start")
 	}
 
-	_, err := r.GenerateReport(t.Context(), hash)
+	_, err := r.GenerateReport(t.Context(), hash, nil)
 
 	var limit *PublicLinkRateLimitError
 
@@ -124,7 +128,7 @@ func newPublicReportFixture(
 	hash := sha256.Sum256([]byte("public token"))
 	_, err := pool.Exec(
 		t.Context(),
-		`insert into reports (id, name, dsl, active) values ($1, 'public', '{}', true)`,
+		`insert into reports (id, name, dsl, active) values ($1, 'public', '{"schema_version":2}', true)`,
 		report,
 	)
 	require.NoError(t, err)
@@ -138,5 +142,5 @@ func newPublicReportFixture(
 	)
 	require.NoError(t, err)
 
-	return NewReport(pool, gen.Generate), hash
+	return NewReport(pool, nil, gen.Generate), hash
 }

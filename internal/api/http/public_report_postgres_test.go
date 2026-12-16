@@ -71,6 +71,7 @@ func TestPostgresPublicReportAccessAndLimits(t *testing.T) {
 	log := slog.New(slog.DiscardHandler)
 	svc := service.NewReport(
 		pool,
+		nil,
 		func(_ context.Context, _ models.Report, _ runqueue.PublicAdmission) (models.Data, error) {
 			generated++
 

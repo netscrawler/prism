@@ -16,6 +16,9 @@ import (
 type schema = map[string]any
 
 const (
+	// NodeIDPattern задаёт допустимые идентификаторы узлов отчёта.
+	NodeIDPattern = `^[a-z0-9_]{1,64}$`
+
 	schemaID       = "urn:support-bot:report-dsl-v2"
 	nodeSchemaURL  = schemaID + "#/properties/nodes/items"
 	reportOutput   = "snk.report"
@@ -141,7 +144,7 @@ func buildReportSchema() schema {
 func parameterSchema() schema {
 	bound := schema{typeKey: []string{stringType, "number"}}
 	optionsFrom := objectSchema(schema{
-		"node":  schema{typeKey: stringType, patternKey: `^[a-z0-9_]{1,64}$`},
+		"node":  schema{typeKey: stringType, patternKey: NodeIDPattern},
 		"field": schema{typeKey: stringType, minLengthKey: 1},
 	}, "node", "field")
 
@@ -175,7 +178,7 @@ func parameterSchema() schema {
 }
 
 func buildNodeSchema(def component.Def) schema {
-	id := schema{typeKey: stringType, patternKey: `^[a-z0-9_]{1,64}$`}
+	id := schema{typeKey: stringType, patternKey: NodeIDPattern}
 	inputs := referencesSchema(id)
 
 	inputs["minItems"] = def.Inputs.Min

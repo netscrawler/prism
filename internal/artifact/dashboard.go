@@ -18,6 +18,16 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
+// OpenDashboard открывает файл версии после проверки доступа к отчёту.
+func (s *Store) OpenDashboard(path string, size int64) (*os.File, error) {
+	if s == nil || filepath.Clean(path) != path ||
+		!strings.HasPrefix(path, dashboardDir+string(filepath.Separator)) {
+		return nil, ErrUnavailable
+	}
+
+	return s.openFile(path, size)
+}
+
 // PublishDashboard резервирует квоту и атомарно публикует неизменяемую версию.
 func (s *Store) PublishDashboard(
 	ctx context.Context,

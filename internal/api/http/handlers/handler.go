@@ -4,13 +4,17 @@ import (
 	"context"
 	"log/slog"
 
-	"support_bot/internal/models"
+	"support_bot/internal/service"
 )
 
 // ReportProvider определяет получение сформированного отчёта.
 type ReportProvider interface {
-	// GenerateReport формирует отчёт по хешу публичного токена и возвращает его содержимое.
-	GenerateReport(ctx context.Context, hash [32]byte) (models.Data, error)
+	// GenerateReport отдаёт результат отчёта, проверяя лимит IP перед генерацией.
+	GenerateReport(
+		ctx context.Context,
+		hash [32]byte,
+		allow func() error,
+	) (service.PublicReport, error)
 }
 
 // Handler обрабатывает публичные запросы к отчётам.
