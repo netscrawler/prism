@@ -11,8 +11,16 @@ import (
 	"time"
 )
 
+const (
+	publicReportPrefix = "/api/v1/public/report/"
+)
+
 // Эти пути могут содержать пароли, токены и параметры поиска.
-var noBodyLogPrefixes = []string{"/api/v1/auth/", "/api/v1/lk/"}
+var noBodyLogPrefixes = []string{
+	"/api/v1/auth/",
+	"/api/v1/lk/",
+	publicReportPrefix,
+}
 
 // hasNoBodyLog определяет маршруты, тело которых нельзя записывать в журнал.
 func hasNoBodyLog(path string) bool {
@@ -22,6 +30,10 @@ func hasNoBodyLog(path string) bool {
 }
 
 func requestLogURL(r *http.Request) string {
+	if strings.HasPrefix(r.URL.Path, publicReportPrefix) {
+		return publicReportPrefix + "{token}"
+	}
+
 	if hasNoBodyLog(r.URL.Path) {
 		return cmp.Or(r.Pattern, r.URL.EscapedPath())
 	}

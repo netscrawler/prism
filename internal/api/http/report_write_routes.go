@@ -46,6 +46,23 @@ func registerReportWriteRoutes(
 		r.Post("/copy", auth.PermReportsWrite, reports.Copy)
 		r.Put("/access", auth.PermReportsWrite, reports.SetAccess)
 	})
+	r.Group("", func(r *authmw.PermRouter) {
+		r.Use(handlers.DecodePublicLinkInput(maxBodyBytes))
+		r.Use(session...)
+		r.Post(
+			"/reports/{id}/links",
+			auth.PermPublishReports,
+			reports.CreatePublicLink,
+		)
+	})
+}
+
+func registerPublicLinkManagementRoutes(
+	r *authmw.PermRouter,
+	reports *handlers.ReportsHandler,
+) {
+	r.Get("/reports/{id}/links", auth.PermReportsWrite, reports.ListPublicLinks)
+	r.Delete("/links/{id}", auth.PermReportsWrite, reports.RevokePublicLink)
 }
 
 func registerReportVersionReadRoutes(

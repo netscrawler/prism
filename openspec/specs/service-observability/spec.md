@@ -97,8 +97,8 @@
 `/metrics` SHALL отдавать `sbot_http_requests_total{route,code}` и `sbot_http_request_duration_seconds{route}`, где `route` — шаблон маршрута, без значений параметров пути. Запросы, не совпавшие ни с одним маршрутом, MAY не учитываться.
 
 #### Scenario: Запрос отчёта по ссылке
-- **WHEN** клиент запросил `/api/v1/public/report/42`, ответ 200
-- **THEN** `sbot_http_requests_total{route="GET /api/v1/public/report/{report_id}",code="200"}` увеличился на 1
+- **WHEN** клиент получил ответ 200 по действующей публичной ссылке
+- **THEN** `sbot_http_requests_total{route="GET /api/v1/public/report/{token}",code="200"}` увеличился на 1
 
 ### Requirement: Метрики Telegram-бота
 `/metrics` SHALL отдавать `sbot_bot_updates_total{type,command,status}` и `sbot_bot_update_duration_seconds{type}`. `type` — `message`, `callback` или `other`; `command` — имя известной боту команды или кнопки, иначе `other`; `status` — `ok` или `error` по результату обработки.

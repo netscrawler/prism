@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"time"
 
 	"support_bot/internal/db"
 	"support_bot/internal/db/sqlcgen"
@@ -13,7 +12,6 @@ import (
 	"support_bot/internal/models"
 
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
@@ -99,128 +97,6 @@ func (s *ReportStore) GetByName(
 	}
 
 	return s.assemble(ctx, row)
-}
-
-// GetByPublicID загружает отчёт по публичному UUID и отклоняет истёкшую ссылку.
-func (s *ReportStore) GetByPublicID(
-	ctx context.Context,
-	publicID string,
-) (*models.Report, error) {
-	var id pgtype.UUID
-
-	if err := id.Scan(publicID); err != nil {
-		return nil, fmt.Errorf("parse public id: %w", err)
-	}
-
-	row, err := s.q.GetReportRowByPublicLink(ctx, id)
-	if err == nil {
-		return s.assemble(ctx, row)
-	}
-
-	if !errors.Is(err, pgx.ErrNoRows) {
-		return nil, fmt.Errorf("load public report: %w", err)
-	}
-
-	exists, err := s.q.PublicLinkExists(ctx, id)
-	if err != nil {
-		return nil, fmt.Errorf("check public link: %w", err)
-	}
-
-	if exists {
-		return nil, models.ErrLinkExpired
-	}
-
-	return nil, models.ErrNotFound
-}
-
-// CreatePublicLink создаёт ссылку на отчёт; ttl == 0 — бессрочная.
-func (s *ReportStore) CreatePublicLink(
-	ctx context.Context,
-	reportName string,
-	ttl time.Duration,
-) (string, error) {
-	var expires pgtype.Timestamptz
-
-	if ttl > 0 {
-		expires = pgtype.Timestamptz{Time: time.Now().Add(ttl), Valid: true}
-	}
-
-	id := uuid.New()
-
-	if _, err := s.q.CreatePublicLink(ctx, sqlcgen.CreatePublicLinkParams{
-		PublicID:   pgtype.UUID{Bytes: id, Valid: true},
-		ReportName: reportName,
-		ExpiresAt:  expires,
-	}); err != nil {
-		return "", fmt.Errorf("create public link: %w", translateNoRows(err))
-	}
-
-	return id.String(), nil
-}
-
-// ListPublicLinks возвращает ссылки, новые первыми; пустое reportName — без фильтра.
-func (s *ReportStore) ListPublicLinks(
-	ctx context.Context,
-	reportName string,
-) ([]models.PublicLink, error) {
-	var filter *string
-
-	if reportName != "" {
-		filter = &reportName
-	}
-
-	rows, err := s.q.ListPublicLinks(ctx, filter)
-	if err != nil {
-		return nil, fmt.Errorf("list public links: %w", err)
-	}
-
-	links := make([]models.PublicLink, 0, len(rows))
-	for _, row := range rows {
-		link := models.PublicLink{
-			ID:        uuid.UUID(row.PublicID.Bytes).String(),
-			Report:    row.ReportName,
-			CreatedAt: row.CreatedAt.Time,
-		}
-		if row.ExpiresAt.Valid {
-			link.ExpiresAt = &row.ExpiresAt.Time
-		}
-
-		links = append(links, link)
-	}
-
-	return links, nil
-}
-
-// ExpirePublicLink гасит ссылку; false, nil — ссылка уже неактивна.
-func (s *ReportStore) ExpirePublicLink(
-	ctx context.Context,
-	publicID string,
-) (bool, error) {
-	var id pgtype.UUID
-
-	if err := id.Scan(publicID); err != nil {
-		return false, fmt.Errorf("parse public id: %w", err)
-	}
-
-	n, err := s.q.ExpirePublicLink(ctx, id)
-	if err != nil {
-		return false, fmt.Errorf("expire public link: %w", err)
-	}
-
-	if n > 0 {
-		return true, nil
-	}
-
-	exists, err := s.q.PublicLinkExists(ctx, id)
-	if err != nil {
-		return false, fmt.Errorf("check public link: %w", err)
-	}
-
-	if !exists {
-		return false, models.ErrNotFound
-	}
-
-	return false, nil
 }
 
 // LoadPaged загружает страницу отчётов, доступных учётке Telegram.

@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"flag"
@@ -12,25 +13,34 @@ import (
 	"text/tabwriter"
 	"time"
 
+	"support_bot/internal/audit"
+	"support_bot/internal/db/sqlcgen"
 	"support_bot/internal/models"
-	"support_bot/internal/store"
+	"support_bot/internal/service"
+
+	"github.com/google/uuid"
 )
 
 // linkStore определяет операции с публичными ссылками, используемые командой CLI.
 type linkStore interface {
-	// CreatePublicLink создаёт ссылку на отчёт и возвращает её публичный идентификатор.
-	CreatePublicLink(
+	// CreatePublicLinkFromCLI возвращает ID управления и токен новой ссылки.
+	CreatePublicLinkFromCLI(
 		ctx context.Context,
 		reportName string,
-		ttl time.Duration,
-	) (string, error)
-	// ListPublicLinks возвращает публичные ссылки указанного отчёта.
-	ListPublicLinks(
+		expires *time.Time,
+	) (uuid.UUID, string, error)
+	// ListPublicLinksFromCLI возвращает метаданные публичных ссылок.
+	ListPublicLinksFromCLI(
 		ctx context.Context,
-		reportName string,
-	) ([]models.PublicLink, error)
-	// ExpirePublicLink отзывает ссылку и сообщает, была ли она активной.
-	ExpirePublicLink(ctx context.Context, publicID string) (bool, error)
+		reportName *string,
+	) ([]sqlcgen.ListManagedPublicLinksRow, error)
+	// RevokePublicLinkFromCLI отзывает ссылку и сообщает, был ли это первый отзыв.
+	RevokePublicLinkFromCLI(ctx context.Context, id uuid.UUID) (bool, error)
+}
+
+type cliLinkStore struct {
+	*service.ReportWriter
+	*service.ReportReader
 }
 
 // openLinkStore подключает БД; возвращает store и функцию закрытия.
@@ -46,18 +56,10 @@ func openLinkStoreDB(
 		return nil, nil, err
 	}
 
-	return store.NewReportStore(
-			db.GetConn(),
-			slog.Default(),
-		), func() {
-			if err := db.Stop(ctx); err != nil {
-				slog.ErrorContext(
-					ctx,
-					"stop link database",
-					slog.Any("error", err),
-				)
-			}
-		}, nil
+	return &cliLinkStore{
+		ReportWriter: service.NewReportWriter(db.GetConn(), slog.Default()),
+		ReportReader: service.NewReportReader(db.GetConn()),
+	}, func() { closeDB(ctx, db) }, nil
 }
 
 // linkCtl разбирает подкоманды создания, просмотра и отзыва публичных ссылок.
@@ -71,6 +73,8 @@ func linkCtl(args []string) error {
 
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer cancel()
+
+	ctx = audit.WithActor(ctx, ctlActor())
 
 	switch args[0] {
 	case cmdCreate:
@@ -108,20 +112,30 @@ func linkCreate(
 		return errors.New("no report name provided")
 	}
 
+	if *ttl < 0 {
+		return errors.New("link TTL must be non-negative")
+	}
+
 	st, closeFn, err := open(ctx, *cfgPath)
 	if err != nil {
 		return err
 	}
 	defer closeFn()
 
-	id, err := st.CreatePublicLink(ctx, *report, *ttl)
+	var expires *time.Time
+
+	if *ttl > 0 {
+		expires = new(time.Now().Add(*ttl))
+	}
+
+	id, token, err := st.CreatePublicLinkFromCLI(ctx, *report, expires)
 	if err != nil {
 		return fmt.Errorf("create link: %w", err)
 	}
 
-	_, _ = fmt.Fprintf(w, "%s\n/api/v1/public/report/%s\n", id, id)
+	_, err = fmt.Fprintf(w, "%s\n/api/v1/public/report/%s\n", id, token)
 
-	return nil
+	return err
 }
 
 // linkList выводит публичные ссылки на отчёты.
@@ -145,38 +159,59 @@ func linkList(
 	}
 	defer closeFn()
 
-	links, err := st.ListPublicLinks(ctx, *report)
+	var reportFilter *string
+
+	if *report != "" {
+		reportFilter = report
+	}
+
+	links, err := st.ListPublicLinksFromCLI(ctx, reportFilter)
 	if err != nil {
 		return fmt.Errorf("list links: %w", err)
 	}
 
-	now := time.Now()
 	tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
 
-	_, _ = fmt.Fprintln(tw, "UUID\tОТЧЁТ\tСОЗДАНА\tИСТЕКАЕТ\tСОСТОЯНИЕ")
+	_, _ = fmt.Fprintln(tw, "UUID\tОТЧЁТ\tАВТОР\tСОЗДАНА\tИСТЕКАЕТ\tСОСТОЯНИЕ")
 
 	for _, l := range links {
-		expires, state := "-", "активна"
-		if l.ExpiresAt != nil {
-			expires = l.ExpiresAt.Format(time.RFC3339)
+		expires, author := "-", "-"
+		if l.ExpiresAt.Valid {
+			expires = l.ExpiresAt.Time.Format(time.RFC3339)
 		}
 
-		if !l.Active(now) {
-			state = "истекла"
+		if l.AuthorLogin != nil {
+			author = cmp.Or(*l.AuthorLogin, "-")
 		}
 
 		_, _ = fmt.Fprintf(
 			tw,
-			"%s\t%s\t%s\t%s\t%s\n",
-			l.ID,
-			l.Report,
-			l.CreatedAt.Format(time.RFC3339),
+			"%s\t%s\t%s\t%s\t%s\t%s\n",
+			uuid.UUID(l.ID.Bytes),
+			l.ReportName,
+			author,
+			l.CreatedAt.Time.Format(time.RFC3339),
 			expires,
-			state,
+			linkStatus(l.Status),
 		)
 	}
 
 	return tw.Flush()
+}
+
+func linkStatus(status string) string {
+	switch status {
+	case "active":
+		return "активна"
+	case "expired":
+		return "истекла"
+	case "revoked":
+		return "отозвана"
+	case "inactive":
+		return "неактивна"
+	default:
+		return status
+	}
 }
 
 // linkRevoke отзывает публичную ссылку по идентификатору.
@@ -197,13 +232,18 @@ func linkRevoke(
 		return errors.New("usage: ctl link revoke -config <path> <uuid>")
 	}
 
+	id, err := uuid.Parse(fs.Arg(0))
+	if err != nil {
+		return fmt.Errorf("parse link id: %w", err)
+	}
+
 	st, closeFn, err := open(ctx, *cfgPath)
 	if err != nil {
 		return err
 	}
 	defer closeFn()
 
-	revoked, err := st.ExpirePublicLink(ctx, fs.Arg(0))
+	revoked, err := st.RevokePublicLinkFromCLI(ctx, id)
 	switch {
 	case errors.Is(err, models.ErrNotFound):
 		return errors.New("link not found")

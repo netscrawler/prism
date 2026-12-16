@@ -423,25 +423,20 @@ func (q *Queries) ListExpiredQueuedRuns(ctx context.Context, queuedBefore pgtype
 }
 
 const lockPublicRunReport = `-- name: LockPublicRunReport :one
-select r.revision
-from reports r
-join public_reports p on p.report_id = r.id
-where p.public_id = $1 and r.id = $2
-  and r.active and not r.archived
-  and p.revoked_at is null and (p.expires_at is null or p.expires_at > now())
-for share of r, p
+select name, revision, dsl from reports where id = $1 and active and not archived for share
 `
 
-type LockPublicRunReportParams struct {
-	PublicID pgtype.UUID
-	ReportID pgtype.UUID
+type LockPublicRunReportRow struct {
+	Name     string
+	Revision int64
+	Dsl      []byte
 }
 
-func (q *Queries) LockPublicRunReport(ctx context.Context, arg LockPublicRunReportParams) (int64, error) {
-	row := q.db.QueryRow(ctx, lockPublicRunReport, arg.PublicID, arg.ReportID)
-	var revision int64
-	err := row.Scan(&revision)
-	return revision, err
+func (q *Queries) LockPublicRunReport(ctx context.Context, id pgtype.UUID) (LockPublicRunReportRow, error) {
+	row := q.db.QueryRow(ctx, lockPublicRunReport, id)
+	var i LockPublicRunReportRow
+	err := row.Scan(&i.Name, &i.Revision, &i.Dsl)
+	return i, err
 }
 
 const lockQueuedRunReport = `-- name: LockQueuedRunReport :one
@@ -574,8 +569,7 @@ insert into runs(id, kind, state, report_id, report_name, report_revision, start
 select $1, 'public', 'running', $2, $3,
        $4, $5, $6
 where (select count(*) from runs where state = 'running') < $7::bigint
-  and not exists(select 1 from runs where state = 'queued'
-       and created_at > $8::timestamptz)
+  and not exists(select 1 from runs where state = 'queued')
 returning id, kind, state, report_id, report_name, report_revision, author_id, author_login, cron_id, event_type, scheduled_at, created_at, started_at, finished_at, deadline_at, error_code, error_message, skip_reason, snapshot, data_hash
 `
 
@@ -587,7 +581,6 @@ type StartPublicRunParams struct {
 	StartedAt      pgtype.Timestamptz
 	DeadlineAt     pgtype.Timestamptz
 	Concurrency    int64
-	QueuedAfter    pgtype.Timestamptz
 }
 
 func (q *Queries) StartPublicRun(ctx context.Context, arg StartPublicRunParams) (Run, error) {
@@ -599,7 +592,6 @@ func (q *Queries) StartPublicRun(ctx context.Context, arg StartPublicRunParams) 
 		arg.StartedAt,
 		arg.DeadlineAt,
 		arg.Concurrency,
-		arg.QueuedAfter,
 	)
 	var i Run
 	err := row.Scan(

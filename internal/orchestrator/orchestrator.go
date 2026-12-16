@@ -160,7 +160,9 @@ func (o *Orchestrator) generateFile(
 
 	result, err := o.generate(ctx, report, &run, snapshot)
 	if ctxErr := ctx.Err(); ctxErr != nil {
-		o.retainStopped(ctx, report, result, &run, err)
+		if kind != models.RunKindPublic {
+			o.retainStopped(ctx, report, result, &run, err)
+		}
 
 		run.Status = models.RunStatusFailed
 		run.ErrorCode, run.Error = reportRunError(errors.Join(ctxErr, err))
@@ -169,7 +171,9 @@ func (o *Orchestrator) generateFile(
 	}
 
 	if checkErr := guard.Check(ctx); checkErr != nil {
-		o.retainStopped(ctx, report, result, &run, err)
+		if kind != models.RunKindPublic {
+			o.retainStopped(ctx, report, result, &run, err)
+		}
 
 		return models.Data{}, run, checkErr
 	}
@@ -194,10 +198,12 @@ func (o *Orchestrator) generateFile(
 		return models.Data{}, run, models.ErrNotFound
 	}
 
-	if err := o.publishArtifacts(ctx, run.ID, result); err != nil {
-		failArtifactPublication(&run, err)
+	if kind != models.RunKindPublic {
+		if err := o.publishArtifacts(ctx, run.ID, result); err != nil {
+			failArtifactPublication(&run, err)
 
-		return models.Data{}, run, err
+			return models.Data{}, run, err
+		}
 	}
 
 	if err := ctx.Err(); err != nil {
@@ -226,8 +232,8 @@ func (o *Orchestrator) SetDeliveryJournal(q *sqlcgen.Queries) {
 func (o *Orchestrator) GeneratePublic(
 	ctx context.Context,
 	executor *runqueue.Executor,
-	token uuid.UUID,
 	report models.Report,
+	admit runqueue.PublicAdmission,
 ) (models.Data, error) {
 	var (
 		data        models.Data
@@ -236,8 +242,8 @@ func (o *Orchestrator) GeneratePublic(
 
 	err := executor.Public(
 		ctx,
-		token,
 		report,
+		admit,
 		func(ctx context.Context, queued sqlcgen.Run) runqueue.Result {
 			report.RunID = uuid.UUID(queued.ID.Bytes)
 

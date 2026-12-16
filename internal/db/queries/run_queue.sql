@@ -135,21 +135,14 @@ select exists (
 );
 
 -- name: LockPublicRunReport :one
-select r.revision
-from reports r
-join public_reports p on p.report_id = r.id
-where p.public_id = sqlc.arg(public_id) and r.id = sqlc.arg(report_id)
-  and r.active and not r.archived
-  and p.revoked_at is null and (p.expires_at is null or p.expires_at > now())
-for share of r, p;
+select name, revision, dsl from reports where id = $1 and active and not archived for share;
 
 -- name: StartPublicRun :one
 insert into runs(id, kind, state, report_id, report_name, report_revision, started_at, deadline_at)
 select sqlc.arg(id), 'public', 'running', sqlc.arg(report_id), sqlc.arg(report_name),
        sqlc.arg(report_revision), sqlc.arg(started_at), sqlc.arg(deadline_at)
 where (select count(*) from runs where state = 'running') < sqlc.arg(concurrency)::bigint
-  and not exists(select 1 from runs where state = 'queued'
-       and created_at > sqlc.arg(queued_after)::timestamptz)
+  and not exists(select 1 from runs where state = 'queued')
 returning *;
 
 -- name: LockQueuedRunReport :one

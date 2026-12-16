@@ -6,18 +6,18 @@ info:
 servers:
   - url: /api/v1/public
 paths:
-  /report/{report_id}:
+  /report/{token}:
     get:
-      summary: Получить сгенерированный отчёт по публичному идентификатору
-      operationId: getGeneratedReportByID
+      summary: Получить сгенерированный отчёт по публичному токену
+      operationId: getGeneratedReportByToken
       parameters:
-        - name: report_id
+        - name: token
           in: path
           required: true
-          description: Публичный UUID отчёта (public_reports.public_id)
+          description: Токен публичной ссылки в base64url без заполнения
           schema:
             type: string
-            format: uuid
+            pattern: '^[A-Za-z0-9_-]{43}$'
       responses:
         "200":
           description: Файл сгенерированного отчёта
@@ -26,14 +26,8 @@ paths:
               schema:
                 type: string
                 format: binary
-        "400":
-          description: report_id не является корректным UUID
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Error"
         "404":
-          description: Отчёт с указанным public_id не найден
+          description: Токен неизвестен или отчёт не сформирован
           content:
             application/json:
               schema:
@@ -45,16 +39,16 @@ paths:
               schema:
                 $ref: "#/components/schemas/Error"
         "410":
-          description: Срок действия ссылки истёк или она отозвана
+          description: Ссылка истекла, отозвана или недоступна из-за состояния отчёта
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/Error"
         "429":
-          description: Есть ожидающие запуски или заняты все слоты исполнения (queue_full)
+          description: Превышен лимит запросов или нет свободного слота исполнения
           headers:
             Retry-After:
-              description: Повторить через 5 секунд
+              description: Число секунд до повтора
               schema:
                 type: integer
                 example: 5
@@ -69,7 +63,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/Error"
         "503":
-          description: Исполнитель отчётов недоступен или останавливается (executor_unavailable)
+          description: Исполнитель недоступен или срок действия прав LDAP-автора требует перепроверки
           content:
             application/json:
               schema:
@@ -88,9 +82,11 @@ components:
         code:
           type: integer
           example: 404
-        kind:
+        error:
           type: string
           example: not_found
         message:
           type: string
           example: the requested resource could not be found
+        request_id:
+          type: string

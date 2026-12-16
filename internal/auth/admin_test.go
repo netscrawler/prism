@@ -213,19 +213,6 @@ func expectUpdateBase(
 		WillReturnRows(groupRows())
 }
 
-// expectCountAndReadBack ожидает пересчёт админов и чтение обновлённой
-// учётки для ответа.
-func expectCountAndReadBack(
-	pool pgxmock.PgxPoolIface,
-	viewRow *pgxmock.Rows,
-	admins int64,
-) {
-	pool.ExpectQuery(countAdminsSQL).WillReturnRows(countRow(admins))
-	pool.ExpectQuery(getAccSQL).
-		WithArgs(pgxmock.AnyArg()).
-		WillReturnRows(viewRow)
-}
-
 // demoteP — понижение роли local-admin с заданной ревизией.
 func demoteP(rev int64) AdminUpdate {
 	return AdminUpdate{
@@ -426,6 +413,9 @@ func TestAdminDelete_LastAdmin(t *testing.T) {
 	pool.ExpectQuery(lockAdminsSQL).WillReturnRows(
 		pgxmock.NewRows([]string{"id"}).AddRow(pgID(pwTarget)),
 	)
+	pool.ExpectExec("update public_links set revoked_at").
+		WithArgs(pgID(pwTarget)).
+		WillReturnResult(pgxmock.NewResult("UPDATE", 0))
 	pool.ExpectExec("update runs set state").
 		WithArgs(pgID(pwTarget)).
 		WillReturnResult(pgxmock.NewResult("UPDATE", 0))
@@ -460,6 +450,9 @@ func TestAdminDelete_NotLast(t *testing.T) {
 			AddRow(pgID(pwTarget)).
 			AddRow(pgID(pwAdmin)),
 	)
+	pool.ExpectExec("update public_links set revoked_at").
+		WithArgs(pgID(pwTarget)).
+		WillReturnResult(pgxmock.NewResult("UPDATE", 0))
 	pool.ExpectExec("update runs set state").
 		WithArgs(pgID(pwTarget)).
 		WillReturnResult(pgxmock.NewResult("UPDATE", 0))
@@ -494,6 +487,9 @@ func TestAdminDelete_NotAdmin(t *testing.T) {
 	pool.ExpectQuery(getByIDSQL).WithArgs(pgxmock.AnyArg()).WillReturnRows(
 		accRow(pwTarget, "target", "local", "viewer", []string{}),
 	)
+	pool.ExpectExec("update public_links set revoked_at").
+		WithArgs(pgID(pwTarget)).
+		WillReturnResult(pgxmock.NewResult("UPDATE", 0))
 	pool.ExpectExec("update runs set state").
 		WithArgs(pgID(pwTarget)).
 		WillReturnResult(pgxmock.NewResult("UPDATE", 0))
@@ -632,6 +628,9 @@ func TestAdminUpdate_LdapOnlyDisabled(t *testing.T) {
 		WithArgs(pgID(pwTarget)).
 		WillReturnResult(pgxmock.NewResult("UPDATE", 1))
 	expectRevokeAll(pool, pwTarget, 1, 2, 0)
+	pool.ExpectExec("update public_links set revoked_at").
+		WithArgs(pgID(pwTarget)).
+		WillReturnResult(pgxmock.NewResult("UPDATE", 0))
 	pool.ExpectQuery(getAccSQL).WithArgs(pgxmock.AnyArg()).WillReturnRows(
 		accViewRow(pwTarget, "aduser", "ldap",
 			[]string{"publish_reports"}, true, 8),
@@ -883,11 +882,11 @@ func TestAdminUpdate_ConcurrentDemotions(t *testing.T) {
 		accRow(admB, "beta", "local", "admin", []string{}),
 		3, 4,
 	)
-	expectCountAndReadBack(
-		pool,
-		accViewRow(admB, "beta", "local", []string{}, false, 4),
-		1,
-	)
+	pool.ExpectQuery(countAdminsSQL).WillReturnRows(countRow(1))
+	pool.ExpectExec("update public_links set revoked_at").WithArgs(pgID(admB)).
+		WillReturnResult(pgxmock.NewResult("UPDATE", 0))
+	pool.ExpectQuery(getAccSQL).WithArgs(pgxmock.AnyArg()).
+		WillReturnRows(accViewRow(admB, "beta", "local", []string{}, false, 4))
 	pool.ExpectExec(auditSQL).WithArgs(
 		pgID(pwAdmin), "admin", &testIP, "session", "account.update", "account",
 		"beta", "success",

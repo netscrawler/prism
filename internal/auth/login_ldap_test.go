@@ -199,7 +199,7 @@ func TestLDAPLoginWithoutRoleRevokesExistingCredentials(t *testing.T) {
 	pool.ExpectBegin()
 	pool.ExpectQuery(selectSQL).WithArgs(user.Login).
 		WillReturnRows(pgxmock.NewRows([]string{"id", "source", "disabled"}).AddRow(pgID(id), sourceLDAP, false))
-	expectLDAPByGUID(pool, user, id, RoleEditor, -time.Hour)
+	expectLDAPByGUID(pool, user, id, RoleAdmin, -time.Hour)
 	acct{id: id, source: sourceLDAP}.expectSelect(pool, user.Login)
 	pool.ExpectQuery("from ldap_mappings order by id").
 		WillReturnRows(ldapMappingRows())
@@ -213,6 +213,8 @@ func TestLDAPLoginWithoutRoleRevokesExistingCredentials(t *testing.T) {
 	pool.ExpectExec("update runs set state = 'cancelled'").WithArgs(pgID(id)).
 		WillReturnResult(pgxmock.NewResult("UPDATE", 1))
 	expectRevokeAll(pool, id, 2, 1, 0)
+	pool.ExpectExec("update public_links set revoked_at").WithArgs(pgID(id)).
+		WillReturnResult(pgxmock.NewResult("UPDATE", 1))
 	expectAudit(pool, id, user.Login, "denied", reason("no_role"))
 	pool.ExpectCommit()
 
@@ -480,6 +482,9 @@ func TestAdminDeleteLDAPAccountCreatesTombstoneInTransaction(t *testing.T) {
 	pool.ExpectQuery(getByIDSQL).WithArgs(pgxmock.AnyArg()).WillReturnRows(
 		accRow(pwTarget, "ivanov", "ldap", "none", []string{}),
 	)
+	pool.ExpectExec("update public_links set revoked_at").
+		WithArgs(pgID(pwTarget)).
+		WillReturnResult(pgxmock.NewResult("UPDATE", 0))
 	pool.ExpectQuery("select object_guid, login from accounts").
 		WithArgs(pgID(pwTarget)).
 		WillReturnRows(pgxmock.NewRows([]string{"object_guid", "login"}).AddRow(guid, "ivanov"))

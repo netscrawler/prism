@@ -60,8 +60,6 @@ type LKDeps struct {
 	Limiter *auth.RateLimiter
 	// Trusted доверенные сети обратных прокси.
 	Trusted []netip.Prefix
-	// RunReady проверяет, доступно ли принятие новых запусков отчётов.
-	RunReady func() bool
 }
 
 // New создаёт HTTP-сервер с маршрутами отчётов и личного кабинета.
@@ -98,8 +96,9 @@ func New(
 	)
 
 	router.Group("/api/v1/public", func(r *httplib.Router) {
-		r.Use(middlewares.RequireRunAdmission(lkDeps.RunReady))
-		r.Get("/report/{report_id}", reportHandler.GetGeneratedReportByID)
+		r.Use(mw.NoStore)
+		r.Use(authmw.Middleware(auth.NewPublicIPLimiter(), lkDeps.Trusted))
+		r.Get("/report/{token}", reportHandler.GetGeneratedReportByToken)
 	})
 
 	// Маршруты auth/lk регистрируются здесь только при lk.enabled; catch-all
@@ -293,6 +292,7 @@ func New(
 			registerAlertRuleRoutes(r, lkDeps.AlertRules)
 			r.Get("/reports", auth.PermReportsRead, lkDeps.Reports.List)
 			r.Get("/reports/{id}", auth.PermReportsRead, lkDeps.Reports.Get)
+			registerPublicLinkManagementRoutes(r, lkDeps.Reports)
 			registerReportVersionReadRoutes(r, lkDeps.Reports)
 			r.Get(
 				"/schema/report",

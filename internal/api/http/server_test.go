@@ -21,7 +21,7 @@ type notFoundProvider struct{}
 // GenerateReport возвращает результат генерации отчёта.
 func (notFoundProvider) GenerateReport(
 	context.Context,
-	string,
+	[32]byte,
 ) (models.Data, error) {
 	return models.Data{}, models.ErrNotFound
 }
@@ -68,8 +68,11 @@ func TestServer_NotFoundJSON(t *testing.T) {
 		{"auth disabled", false, http.MethodGet, "/api/v1/auth/me", true},
 		{"lk disabled", false, http.MethodGet, "/api/v1/lk/x/y", true},
 		{
-			"public still routed", false, http.MethodGet,
-			"/api/v1/public/report/3f0c1c2e-8f55-4c1e-9a3b-0d6a1f1f2b3c", false,
+			"public still routed",
+			false,
+			http.MethodGet,
+			"/api/v1/public/report/AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+			true,
 		},
 		{"lk enabled", true, http.MethodGet, "/api/v1/lk/nope", true},
 		{"login disabled", false, http.MethodPost, "/api/v1/auth/login", true},

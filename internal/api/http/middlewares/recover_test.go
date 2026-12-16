@@ -47,3 +47,30 @@ func TestMW_RecoverMiddleware_ReturnsInternalServerErrorAndDoesNotLogHeaders(
 		)
 	}
 }
+
+func TestPublicReportTokenIsMaskedWithoutRoutePattern(t *testing.T) {
+	const token = "private-url-token"
+
+	var logs bytes.Buffer
+
+	mw := NewMiddleware(slog.New(slog.NewTextHandler(&logs, nil)), 1024)
+	handler := mw.RecoverMiddleware(
+		mw.LogRequest(
+			http.HandlerFunc(func(_ http.ResponseWriter, _ *http.Request) {
+				panic(token)
+			}),
+		),
+	)
+
+	req := httptest.NewRequest(
+		http.MethodGet,
+		publicReportPrefix+token+"?token="+token,
+		http.NoBody,
+	)
+	handler.ServeHTTP(httptest.NewRecorder(), req)
+
+	if strings.Contains(logs.String(), token) ||
+		strings.Count(logs.String(), publicReportPrefix+"{token}") != 2 {
+		t.Fatal("public request or panic logs were not masked")
+	}
+}

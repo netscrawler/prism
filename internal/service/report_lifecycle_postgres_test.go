@@ -2,7 +2,6 @@ package service
 
 import (
 	"context"
-	"log/slog"
 	"testing"
 
 	"support_bot/internal/audit"
@@ -10,7 +9,6 @@ import (
 	"support_bot/internal/db/sqlcgen"
 	"support_bot/internal/dsl"
 	"support_bot/internal/models"
-	"support_bot/internal/store"
 	"support_bot/internal/testpostgres"
 
 	"github.com/google/uuid"
@@ -115,25 +113,37 @@ func TestPostgresReportLifecycle(t *testing.T) {
 	_, err = writer.Delete(ctx, id, active.Revision, true)
 	require.ErrorIs(t, err, ErrReportNotArchived)
 
-	reports := store.NewReportStore(pool, slog.New(slog.DiscardHandler))
-	link, err := reports.CreatePublicLink(ctx, active.Name, 0)
+	link := uuid.New()
+
+	var expiresAt pgtype.Timestamptz
+
+	err = pool.QueryRow(ctx, `
+		insert into public_links (id, report_id, token_hash, expires_at)
+		values ($1, $2, decode(repeat('ab', 32), 'hex'), now() + interval '1 day')
+		returning expires_at
+	`, link, id).Scan(&expiresAt)
 	require.NoError(t, err)
 
-	_, err = reports.GetByPublicID(ctx, link)
-	require.NoError(t, err)
+	assertLinkRevoked := func() pgtype.Timestamptz {
+		t.Helper()
 
-	expired, err := reports.CreatePublicLink(ctx, active.Name, 0)
-	require.NoError(t, err)
+		var (
+			revokedAt, expiry pgtype.Timestamptz
+			reason            string
+			reportID          uuid.UUID
+		)
 
-	_, err = pool.Exec(
-		ctx,
-		"update public_reports set expires_at = now() - interval '1 minute' where public_id = $1",
-		expired,
-	)
-	require.NoError(t, err)
+		scanErr := pool.QueryRow(ctx, `
+			select report_id, revoked_at, revoke_reason, expires_at from public_links where id = $1
+		`, link).Scan(&reportID, &revokedAt, &reason, &expiry)
+		require.NoError(t, scanErr)
+		require.Equal(t, id, reportID)
+		require.True(t, revokedAt.Valid)
+		require.Equal(t, "report_archived", reason)
+		require.Equal(t, expiresAt, expiry)
 
-	_, err = reports.GetByPublicID(ctx, expired)
-	require.ErrorIs(t, err, models.ErrLinkExpired)
+		return revokedAt
+	}
 
 	copied, err := writer.Copy(ctx, id, active.Revision, "copy", nil)
 	require.NoError(t, err)
@@ -162,11 +172,7 @@ func TestPostgresReportLifecycle(t *testing.T) {
 	require.False(t, archivedDef.Active)
 	require.JSONEq(t, string(copyDef.XUI), string(archivedDef.XUI))
 
-	_, err = reports.GetByPublicID(ctx, link)
-	require.ErrorIs(t, err, models.ErrLinkExpired)
-
-	_, err = reports.CreatePublicLink(ctx, archivedDef.Name, 0)
-	require.ErrorIs(t, err, models.ErrNotFound)
+	revokedAt := assertLinkRevoked()
 
 	_, err = writer.Update(ctx, id, archived.Revision, ReportInput{})
 	require.ErrorIs(t, err, ErrReportArchived)
@@ -200,8 +206,7 @@ func TestPostgresReportLifecycle(t *testing.T) {
 	require.Len(t, restored.Groups, 1)
 	require.Equal(t, groupID, uuid.UUID(restored.Groups[0].Bytes))
 
-	_, err = reports.GetByPublicID(ctx, link)
-	require.ErrorIs(t, err, models.ErrLinkExpired)
+	require.Equal(t, revokedAt, assertLinkRevoked())
 
 	archivedAgain, err := writer.Archive(ctx, id, restored.Revision)
 	require.NoError(t, err)
@@ -217,8 +222,7 @@ func TestPostgresReportLifecycle(t *testing.T) {
 	_, err = writer.Delete(ctx, id, archivedAgain.Revision, true)
 	require.NoError(t, err)
 
-	_, err = reports.GetByPublicID(ctx, link)
-	require.ErrorIs(t, err, models.ErrLinkExpired)
+	require.Equal(t, revokedAt, assertLinkRevoked())
 
 	reusedName, err := inactiveReportDSL(created.Dsl, new("REPORT"))
 	require.NoError(t, err)

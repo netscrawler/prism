@@ -296,6 +296,9 @@ func TestLDAPSyncDenialAndRecovery(t *testing.T) {
 				WithArgs(candidate.ID).
 				WillReturnResult(pgxmock.NewResult("UPDATE", 1))
 			expectRevokeAll(pool, uuid.UUID(candidate.ID.Bytes), 2, 1, 0)
+			pool.ExpectExec("update public_links set revoked_at").
+				WithArgs(candidate.ID).
+				WillReturnResult(pgxmock.NewResult("UPDATE", 0))
 			pool.ExpectExec(auditSQL).
 				WithArgs(pgxmock.AnyArg(), "", pgxmock.AnyArg(), "system",
 					"ldap.sync.revoke", "account", uuid.UUID(candidate.ID.Bytes).String(), "success",

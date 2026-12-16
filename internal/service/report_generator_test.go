@@ -2,30 +2,18 @@ package service
 
 import (
 	"context"
+	"crypto/sha256"
 	"errors"
-	"log/slog"
 	"testing"
+	"time"
 
 	"support_bot/internal/models"
+	"support_bot/internal/runqueue"
+	"support_bot/internal/testpostgres"
 
 	"github.com/google/uuid"
+	"github.com/stretchr/testify/require"
 )
-
-// fakeReportDB возвращает подготовленный отчёт по публичному идентификатору.
-type fakeReportDB struct {
-	// report содержит отчёт для генерации.
-	report *models.Report
-	// err задаёт ошибку, возвращаемую тестовой реализацией.
-	err error
-}
-
-// GetByPublicID возвращает заданный отчёт и ошибку поиска.
-func (f fakeReportDB) GetByPublicID(
-	_ context.Context,
-	_ string,
-) (*models.Report, error) {
-	return f.report, f.err
-}
 
 // fakeReportGenerator возвращает подготовленный результат генерации.
 type fakeReportGenerator struct {
@@ -38,22 +26,19 @@ type fakeReportGenerator struct {
 // Generate возвращает заданные данные и ошибку генерации.
 func (f fakeReportGenerator) Generate(
 	_ context.Context,
-	_ uuid.UUID,
 	_ models.Report,
+	_ runqueue.PublicAdmission,
 ) (models.Data, error) {
 	return f.data, f.err
 }
 
 // TestGenerateReport_NotFoundFromDB проверяет, что GenerateReport
-// пробрасывает models.ErrNotFound, если отчет с данным public_id не найден в БД.
+// возвращает models.ErrNotFound, если хеш токена отсутствует в БД.
 func TestGenerateReport_NotFoundFromDB(t *testing.T) {
-	r := NewReport(
-		fakeReportDB{err: models.ErrNotFound},
-		(fakeReportGenerator{}).Generate,
-		slog.New(slog.DiscardHandler),
-	)
+	pool := testpostgres.NewPool(t, "../../migrations/init.sql")
+	r := NewReport(pool, (fakeReportGenerator{}).Generate)
 
-	_, err := r.GenerateReport(context.Background(), uuid.NewString())
+	_, err := r.GenerateReport(t.Context(), sha256.Sum256([]byte("missing")))
 	if !errors.Is(err, models.ErrNotFound) {
 		t.Fatalf("GenerateReport() error = %v, want models.ErrNotFound", err)
 	}
@@ -63,13 +48,12 @@ func TestGenerateReport_NotFoundFromDB(t *testing.T) {
 // пробрасывает models.ErrNotFound, если сам генератор вернул эту ошибку
 // (отчет найден в БД, но генерация сообщает об отсутствии данных).
 func TestGenerateReport_NotFoundFromGenerator(t *testing.T) {
-	r := NewReport(
-		fakeReportDB{report: &models.Report{Name: "r1"}},
-		(fakeReportGenerator{err: models.ErrNotFound}).Generate,
-		slog.New(slog.DiscardHandler),
+	r, hash := newPublicReportFixture(
+		t,
+		fakeReportGenerator{err: models.ErrNotFound},
 	)
 
-	_, err := r.GenerateReport(context.Background(), uuid.NewString())
+	_, err := r.GenerateReport(t.Context(), hash)
 	if !errors.Is(err, models.ErrNotFound) {
 		t.Fatalf("GenerateReport() error = %v, want models.ErrNotFound", err)
 	}
@@ -79,13 +63,9 @@ func TestGenerateReport_NotFoundFromGenerator(t *testing.T) {
 // отчета и успешной генерации GenerateReport возвращает данные без ошибки.
 func TestGenerateReport_ReturnsGeneratedData(t *testing.T) {
 	want := models.Data{FileName: "out.csv"}
-	r := NewReport(
-		fakeReportDB{report: &models.Report{Name: "r1"}},
-		(fakeReportGenerator{data: want}).Generate,
-		slog.New(slog.DiscardHandler),
-	)
+	r, hash := newPublicReportFixture(t, fakeReportGenerator{data: want})
 
-	got, err := r.GenerateReport(context.Background(), uuid.NewString())
+	got, err := r.GenerateReport(t.Context(), hash)
 	if err != nil {
 		t.Fatalf("GenerateReport() error = %v", err)
 	}
@@ -93,4 +73,70 @@ func TestGenerateReport_ReturnsGeneratedData(t *testing.T) {
 	if got.FileName != want.FileName {
 		t.Fatalf("GenerateReport() = %+v, want %+v", got, want)
 	}
+}
+
+func TestPostgresPublicLinkRejectsParallelGeneration(t *testing.T) {
+	r, hash := newPublicReportFixture(t, fakeReportGenerator{})
+	started, finished := make(chan struct{}), make(chan error, 1)
+	ctx, cancel := context.WithCancel(t.Context())
+
+	defer cancel()
+
+	r.gen = func(ctx context.Context, _ models.Report, _ runqueue.PublicAdmission) (models.Data, error) {
+		close(started)
+		<-ctx.Done()
+
+		return models.Data{}, ctx.Err()
+	}
+
+	go func() {
+		_, err := r.GenerateReport(ctx, hash)
+		finished <- err
+	}()
+
+	select {
+	case <-started:
+	case err := <-finished:
+		t.Fatalf("generation did not start: %v", err)
+	case <-time.After(5 * time.Second):
+		t.Fatal("generation did not start")
+	}
+
+	_, err := r.GenerateReport(t.Context(), hash)
+
+	var limit *PublicLinkRateLimitError
+
+	require.ErrorAs(t, err, &limit)
+	require.Positive(t, limit.RetryAfter)
+
+	cancel()
+	require.ErrorIs(t, <-finished, context.Canceled)
+}
+
+func newPublicReportFixture(
+	t *testing.T,
+	gen fakeReportGenerator,
+) (*Report, [32]byte) {
+	t.Helper()
+
+	pool := testpostgres.NewPool(t, "../../migrations/init.sql")
+	report, link := uuid.New(), uuid.New()
+	hash := sha256.Sum256([]byte("public token"))
+	_, err := pool.Exec(
+		t.Context(),
+		`insert into reports (id, name, dsl, active) values ($1, 'public', '{}', true)`,
+		report,
+	)
+	require.NoError(t, err)
+
+	_, err = pool.Exec(
+		t.Context(),
+		`insert into public_links (id, report_id, token_hash) values ($1, $2, $3)`,
+		link,
+		report,
+		hash[:],
+	)
+	require.NoError(t, err)
+
+	return NewReport(pool, gen.Generate), hash
 }

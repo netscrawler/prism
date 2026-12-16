@@ -14,6 +14,9 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+// PublicAdmission повторно подтверждает публичный доступ в транзакции выделения слота.
+type PublicAdmission func(context.Context, *sqlcgen.Queries) error
+
 var (
 	// ErrRunTimeout означает, что выполнение прервано по дедлайну.
 	ErrRunTimeout = errors.New("run timed out")
@@ -24,8 +27,8 @@ var (
 // Public исполняет синхронный публичный запрос в общей ёмкости очереди.
 func (e *Executor) Public(
 	ctx context.Context,
-	token uuid.UUID,
 	report models.Report,
+	admit PublicAdmission,
 	handle Handler,
 ) error {
 	e.publicMu.Lock()
@@ -50,7 +53,7 @@ func (e *Executor) Public(
 	stop := context.AfterFunc(lifetime, cancel)
 	defer stop()
 
-	run, err := e.startPublic(runCtx, token, report)
+	run, err := e.startPublic(runCtx, report, admit)
 	if err != nil {
 		return err
 	}
@@ -73,34 +76,26 @@ func (e *Executor) Public(
 
 func (e *Executor) startPublic(
 	ctx context.Context,
-	token uuid.UUID,
 	report models.Report,
+	admit PublicAdmission,
 ) (sqlcgen.Run, error) {
-	var run sqlcgen.Run
+	var (
+		run    sqlcgen.Run
+		denied error
+	)
 
 	err := db.ExecTx(ctx, e.queue.pool, func(q *sqlcgen.Queries) error {
 		reportID := pgtype.UUID{Bytes: report.ID, Valid: true}
 
-		revision, err := q.LockPublicRunReport(
-			ctx,
-			sqlcgen.LockPublicRunReportParams{
-				PublicID: pgtype.UUID{
-					Bytes: token,
-					Valid: true,
-				},
-				ReportID: reportID,
-			},
-		)
-		if errors.Is(err, pgx.ErrNoRows) {
-			return models.ErrLinkExpired
-		}
+		if err := admit(ctx, q); err != nil {
+			if errors.Is(err, models.ErrLinkExpired) {
+				// Проверка могла отозвать ссылку после потери прав автором.
+				denied = err
 
-		if err != nil {
+				return nil
+			}
+
 			return err
-		}
-
-		if revision != report.Revision {
-			return ErrPublicReportChanged
 		}
 
 		if lockErr := q.LockRunEnqueue(ctx); lockErr != nil {
@@ -120,6 +115,13 @@ func (e *Executor) startPublic(
 		}
 
 		now := time.Now()
+		timeout := 5 * time.Minute
+
+		if e.queue.runTimeout > 0 {
+			timeout = min(timeout, e.queue.runTimeout)
+		}
+
+		var err error
 
 		run, err = q.StartPublicRun(ctx, sqlcgen.StartPublicRunParams{
 			ID:             pgtype.UUID{Bytes: uuid.New(), Valid: true},
@@ -128,11 +130,7 @@ func (e *Executor) startPublic(
 			ReportRevision: &report.Revision,
 			StartedAt:      pgtype.Timestamptz{Time: now, Valid: true},
 			DeadlineAt: pgtype.Timestamptz{
-				Time:  now.Add(e.queue.runTimeout),
-				Valid: true,
-			},
-			QueuedAfter: pgtype.Timestamptz{
-				Time:  now.Add(-e.queue.queueTimeout),
+				Time:  now.Add(timeout),
 				Valid: true,
 			},
 			Concurrency: int64(e.queue.concurrency),
@@ -143,6 +141,9 @@ func (e *Executor) startPublic(
 
 		return err
 	})
+	if err != nil {
+		return sqlcgen.Run{}, err
+	}
 
-	return run, err
+	return run, denied
 }

@@ -3,164 +3,182 @@ package cli
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/base64"
+	"io"
+	"log/slog"
 	"strings"
 	"testing"
 	"time"
 
+	"support_bot/internal/audit"
+	"support_bot/internal/db/sqlcgen"
 	"support_bot/internal/models"
+	"support_bot/internal/runqueue"
+	"support_bot/internal/service"
+	"support_bot/internal/testpostgres"
+
+	"github.com/google/uuid"
+	"github.com/stretchr/testify/require"
 )
 
-// fakeLinks сохраняет вызовы хранилища публичных ссылок для тестов.
-type fakeLinks struct {
-	// ttl запоминает срок действия созданной ссылки.
-	ttl time.Duration
-	// report запоминает имя отчёта, для которого создана ссылка.
-	report string
-	// links задаёт ссылки, возвращаемые заглушкой.
-	links []models.PublicLink
-	// revoked задаёт результат отзыва ссылки.
-	revoked bool
-	// err задаёт ошибку операции заглушки.
-	err error
+func TestLinkInvalidArgs(t *testing.T) {
+	t.Parallel()
+
+	open := func(context.Context, string) (linkStore, func(), error) {
+		t.Fatal("invalid arguments opened a database")
+
+		return nil, nil, nil
+	}
+
+	require.Error(t, linkCreate(t.Context(), open, io.Discard, nil))
+	require.Error(
+		t,
+		linkCreate(
+			t.Context(),
+			open,
+			io.Discard,
+			[]string{"-report", "r", "-ttl", "-1h"},
+		),
+	)
+	require.Error(
+		t,
+		linkRevoke(t.Context(), open, io.Discard, []string{"not-an-id"}),
+	)
 }
 
-// CreatePublicLink сохраняет параметры создания ссылки в тестовой заглушке.
-func (f *fakeLinks) CreatePublicLink(
-	_ context.Context,
-	r string,
-	ttl time.Duration,
-) (string, error) {
-	f.report, f.ttl = r, ttl
+func TestPostgresLinkCLI(t *testing.T) {
+	t.Parallel()
 
-	return "uuid-1", f.err
-}
+	pool := testpostgres.NewPool(t, "../../migrations/init.sql")
+	ctx := audit.WithActor(t.Context(), ctlActor())
+	dailyID := uuid.New()
+	_, err := pool.Exec(
+		ctx,
+		`insert into reports (id, name, dsl, active, archived) values
+		($1, 'daily', '{"schema_version":2}', true, false),
+		($2, 'required', '{"schema_version":2,"parameters":[{"name":"region","type":"string","required":true}]}', true, false),
+		($3, 'inactive', '{"schema_version":2}', false, false),
+		($4, 'archived', '{"schema_version":2}', false, true)`,
+		dailyID,
+		uuid.New(),
+		uuid.New(),
+		uuid.New(),
+	)
+	require.NoError(t, err)
 
-// ListPublicLinks возвращает ссылки из тестовой заглушки.
-func (f *fakeLinks) ListPublicLinks(
-	context.Context,
-	string,
-) ([]models.PublicLink, error) {
-	return f.links, f.err
-}
+	linkDB := &cliLinkStore{
+		service.NewReportWriter(pool, slog.Default()),
+		service.NewReportReader(pool),
+	}
+	open := func(context.Context, string) (linkStore, func(), error) { return linkDB, func() {}, nil }
 
-// ExpirePublicLink сохраняет отзыв ссылки в тестовой заглушке.
-func (f *fakeLinks) ExpirePublicLink(context.Context, string) (bool, error) {
-	return f.revoked, f.err
-}
-
-// openFake создаёт тестовое хранилище публичных ссылок.
-func openFake(f *fakeLinks) openLinkStore {
-	return func(context.Context, string) (linkStore, func(), error) { return f, func() {}, nil }
-}
-
-// TestLinkCreate проверяет передачу срока действия и имени отчёта при создании ссылки.
-func TestLinkCreate(t *testing.T) {
-	f := &fakeLinks{}
+	for _, name := range []string{"missing", "required", "inactive", "archived"} {
+		require.Error(
+			t,
+			linkCreate(ctx, open, io.Discard, []string{"-report", name}),
+			name,
+		)
+	}
 
 	var out bytes.Buffer
 
-	if err := linkCreate(
-		t.Context(),
-		openFake(f),
-		&out,
-		[]string{"-report", "r", "-ttl", "168h"},
-	); err != nil {
-		t.Fatal(err)
-	}
-
-	if f.report != "r" || f.ttl != 168*time.Hour {
-		t.Fatalf("got %q %v", f.report, f.ttl)
-	}
-
-	if !strings.Contains(out.String(), "/api/v1/public/report/uuid-1") {
-		t.Fatalf("output: %q", out.String())
-	}
-
-	if err := linkCreate(t.Context(), openFake(f), &out, nil); err == nil {
-		t.Fatal("want error without -report")
-	}
-
-	f.err = models.ErrNotFound
-	if err := linkCreate(
-		t.Context(),
-		openFake(f),
-		&out,
-		[]string{"-report", "x"},
-	); err == nil {
-		t.Fatal("want error for missing report")
-	}
-}
-
-// TestLinkList проверяет вывод списка публичных ссылок.
-func TestLinkList(t *testing.T) {
-	past := time.Now().Add(-time.Hour)
-	f := &fakeLinks{links: []models.PublicLink{
-		{ID: "forever", Report: "r", CreatedAt: time.Now()},
-		{ID: "old", Report: "r", CreatedAt: time.Now(), ExpiresAt: &past},
-	}}
-
-	var out bytes.Buffer
-
-	if err := linkList(t.Context(), openFake(f), &out, nil); err != nil {
-		t.Fatal(err)
-	}
+	require.NoError(
+		t,
+		linkCreate(
+			ctx,
+			open,
+			&out,
+			[]string{"-report", "daily", "-ttl", "168h"},
+		),
+	)
 
 	lines := strings.Split(strings.TrimSpace(out.String()), "\n")
-	if len(lines) != 3 {
-		t.Fatalf("output: %q", out.String())
-	}
+	require.Len(t, lines, 2)
 
-	if !strings.Contains(lines[1], " - ") ||
-		!strings.Contains(lines[1], "активна") {
-		t.Errorf("forever: %q", lines[1])
-	}
+	id, err := uuid.Parse(lines[0])
+	require.NoError(t, err)
 
-	if !strings.Contains(lines[2], "истекла") {
-		t.Errorf("old: %q", lines[2])
-	}
-}
+	secret, ok := strings.CutPrefix(lines[1], "/api/v1/public/report/")
+	require.True(t, ok)
 
-// TestLinkRevoke проверяет вывод результата отзыва публичной ссылки.
-func TestLinkRevoke(t *testing.T) {
-	var out bytes.Buffer
+	token, err := base64.RawURLEncoding.Strict().DecodeString(secret)
+	require.NoError(t, err)
+	require.Len(t, token, 32)
 
-	f := &fakeLinks{revoked: true}
+	digest := sha256.Sum256(token)
 
-	if err := linkRevoke(
-		t.Context(),
-		openFake(f),
-		&out,
-		[]string{"id"},
-	); err != nil ||
-		!strings.Contains(out.String(), "отозвана") {
-		t.Fatalf("revoked: %v %q", err, out.String())
-	}
+	q := sqlcgen.New(pool)
+	row, err := q.GetPublicLinkByHash(ctx, digest[:])
+	require.NoError(t, err)
+	require.Equal(t, id, uuid.UUID(row.ID.Bytes))
+	require.Equal(t, dailyID, uuid.UUID(row.ReportID.Bytes))
+	require.False(t, row.AuthorID.Valid)
+
+	actor, _ := audit.ActorFrom(ctx)
+	require.Equal(t, &actor.Login, row.AuthorLogin)
+	require.True(t, row.ExpiresAt.Valid)
+	require.WithinDuration(
+		t,
+		row.CreatedAt.Time.Add(168*time.Hour),
+		row.ExpiresAt.Time,
+		time.Second,
+	)
+
+	var generated int
+
+	generator := service.NewReport(
+		pool,
+		func(_ context.Context, _ models.Report, _ runqueue.PublicAdmission) (models.Data, error) {
+			generated++
+
+			return models.Data{}, nil
+		},
+	)
+
+	_, err = generator.GenerateReport(ctx, digest)
+	require.NoError(t, err)
+
+	_, err = pool.Exec(
+		ctx,
+		"update public_links set expires_at = now() - interval '1 minute' where id = $1",
+		id,
+	)
+	require.NoError(t, err)
+
+	_, err = generator.GenerateReport(ctx, digest)
+	require.ErrorIs(t, err, models.ErrLinkExpired)
+
+	_, err = pool.Exec(
+		ctx,
+		"update public_links set expires_at = null where id = $1",
+		id,
+	)
+	require.NoError(t, err)
 
 	out.Reset()
+	require.NoError(
+		t,
+		linkList(ctx, open, &out, []string{"-report", "missing"}),
+	)
+	require.NotContains(t, out.String(), id.String())
 
-	f.revoked = false
-	if err := linkRevoke(
-		t.Context(),
-		openFake(f),
-		&out,
-		[]string{"id"},
-	); err != nil ||
-		!strings.Contains(out.String(), "уже неактивна") {
-		t.Fatalf("inactive: %v %q", err, out.String())
-	}
+	require.NoError(t, linkRevoke(ctx, open, io.Discard, []string{id.String()}))
 
-	f.err = models.ErrNotFound
-	if err := linkRevoke(
-		t.Context(),
-		openFake(f),
-		&out,
-		[]string{"id"},
-	); err == nil ||
-		!strings.Contains(err.Error(), "not found") {
-		t.Fatalf("not found: %v", err)
-	}
+	_, err = generator.GenerateReport(ctx, digest)
+	require.ErrorIs(t, err, models.ErrLinkExpired)
+	require.Equal(t, 1, generated)
+	require.ErrorContains(
+		t,
+		linkRevoke(ctx, open, io.Discard, []string{uuid.NewString()}),
+		"link not found",
+	)
 
-	if err := linkRevoke(t.Context(), openFake(f), &out, nil); err == nil {
-		t.Fatal("want error without uuid")
-	}
+	out.Reset()
+	require.NoError(t, linkList(ctx, open, &out, []string{"-report", "daily"}))
+	require.Contains(t, out.String(), id.String())
+	require.Contains(t, out.String(), actor.Login)
+	require.Contains(t, out.String(), "отозвана")
+	require.NotContains(t, out.String(), secret)
+	require.Len(t, strings.Split(strings.TrimSpace(out.String()), "\n"), 2)
 }

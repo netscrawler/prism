@@ -1,45 +1,98 @@
 package http
 
 import (
+	"context"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"testing"
 
 	"support_bot/internal/api/http/handlers"
 	"support_bot/internal/lk"
+	"support_bot/internal/models"
+	"support_bot/internal/runqueue"
 
 	"github.com/stretchr/testify/require"
 )
+
+type unavailableReportProvider struct{}
+
+func (unavailableReportProvider) GenerateReport(
+	context.Context,
+	[32]byte,
+) (models.Data, error) {
+	return models.Data{}, runqueue.ErrExecutorUnavailable
+}
+
+func TestPublicReportLimitsTrustedClientIPBeforeLookup(t *testing.T) {
+	t.Parallel()
+
+	log := slog.New(slog.DiscardHandler)
+	server := New(
+		&Config{},
+		&lk.Config{},
+		handlers.NewHandler(notFoundProvider{}, log),
+		LKDeps{
+			Trusted: []netip.Prefix{netip.MustParsePrefix("192.0.2.0/24")},
+		},
+		log,
+	)
+
+	call := func(client string, want int) *httptest.ResponseRecorder {
+		t.Helper()
+
+		rec := httptest.NewRecorder()
+		request := httptest.NewRequest(
+			http.MethodGet,
+			"/api/v1/public/report/invalid-id",
+			http.NoBody,
+		)
+
+		request.RemoteAddr = "192.0.2.1:1234"
+		request.Header.Set("X-Forwarded-For", client)
+		server.Router().Mux().ServeHTTP(rec, request)
+		require.Equal(t, want, rec.Code)
+
+		return rec
+	}
+
+	for range 20 {
+		call("2001:db8::1", http.StatusNotFound)
+	}
+
+	require.NotEmpty(
+		t,
+		call(
+			"2001:db8::1",
+			http.StatusTooManyRequests,
+		).Header().
+			Get("Retry-After"),
+	)
+	call("2001:db8::2", http.StatusNotFound)
+}
 
 func TestPublicReportRejectsWhenExecutorUnavailable(t *testing.T) {
 	t.Parallel()
 
 	log := slog.New(slog.DiscardHandler)
-	ready := false
 	server := New(
-		&Config{},
-		&lk.Config{},
-		handlers.NewHandler(nil, log),
-		LKDeps{
-			RunReady: func() bool { return ready },
-		},
-		log,
+		&Config{}, &lk.Config{},
+		handlers.NewHandler(unavailableReportProvider{}, log),
+		LKDeps{}, log,
 	)
-	router := server.Router().Mux()
 
-	request := httptest.NewRequest(
-		http.MethodGet,
-		"/api/v1/public/report/invalid-id",
-		http.NoBody,
-	)
-	rec := httptest.NewRecorder()
-	router.ServeHTTP(rec, request)
-	require.Equal(t, http.StatusServiceUnavailable, rec.Code)
-	require.Contains(t, rec.Body.String(), "executor_unavailable")
-
-	ready = true
-	rec = httptest.NewRecorder()
-	router.ServeHTTP(rec, request)
-	require.Equal(t, http.StatusBadRequest, rec.Code)
+	for token, status := range map[string]int{
+		"invalid-id": http.StatusNotFound,
+		"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA": http.StatusServiceUnavailable,
+	} {
+		rec := httptest.NewRecorder()
+		request := httptest.NewRequest(
+			http.MethodGet,
+			"/api/v1/public/report/"+token,
+			http.NoBody,
+		)
+		server.Router().Mux().ServeHTTP(rec, request)
+		require.Equal(t, status, rec.Code)
+	}
 }

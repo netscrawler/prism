@@ -19,18 +19,18 @@ paths:
             application/yaml:
               schema:
                 type: string
-  /api/v1/public/report/{report_id}:
+  /api/v1/public/report/{token}:
     get:
       summary: Скачать сформированный отчёт по публичной ссылке
-      description: Публичная ссылка, авторизация не требуется.
+      description: Публичная ссылка, авторизация не требуется. Запуск использует общий слот без очереди.
       security: []
       parameters:
-        - name: report_id
+        - name: token
           in: path
           required: true
           schema:
             type: string
-            format: uuid
+            pattern: '^[A-Za-z0-9_-]{43}$'
       responses:
         "200":
           description: Файл отчёта
@@ -46,8 +46,6 @@ paths:
               schema:
                 type: string
                 format: binary
-        "400":
-          $ref: "#/components/responses/BadRequest"
         "404":
           $ref: "#/components/responses/NotFound"
         "409":
@@ -62,12 +60,14 @@ paths:
         "410":
           $ref: "#/components/responses/Gone"
         "429":
-          description: Есть ожидающие запуски или заняты все слоты исполнения (queue_full)
+          description: >-
+            Есть ожидающие запуски или заняты все слоты исполнения (`queue_full`),
+            превышен лимит запросов или уже выполняется запуск для ссылки (`rate_limited`).
           headers:
             X-Request-ID:
               $ref: "#/components/headers/XRequestID"
             Retry-After:
-              description: Повторить через 5 секунд
+              description: Сколько секунд ждать перед повторным запросом.
               schema:
                 type: integer
                 example: 5
@@ -78,7 +78,9 @@ paths:
         "500":
           $ref: "#/components/responses/Internal"
         "503":
-          description: Исполнитель отчётов недоступен или останавливается (executor_unavailable)
+          description: >-
+            Исполнитель отчётов недоступен или останавливается (`executor_unavailable`),
+            либо устарела проверка LDAP-прав автора ссылки (`ldap_unavailable`).
           headers:
             X-Request-ID:
               $ref: "#/components/headers/XRequestID"
@@ -2755,6 +2757,105 @@ paths:
           $ref: "#/components/responses/Internal"
         "503":
           $ref: "#/components/responses/LDAPUnavailable"
+  /api/v1/lk/reports/{id}/links:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema: {type: string, format: uuid}
+    get:
+      summary: Получить публичные ссылки отчёта
+      description: Доступно editor и admin. Ответ содержит метаданные ссылок.
+      security:
+        - cookieAuth: []
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Список ссылок
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/ReportPublicLink"
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "500": {$ref: "#/components/responses/Internal"}
+        "503": {$ref: "#/components/responses/LDAPUnavailable"}
+    post:
+      summary: Создать публичную ссылку отчёта
+      description: >-
+        Доступно admin и editor с полномочием publish_reports для активного неархивного отчёта.
+        Путь с токеном возвращается один раз. При потере ответа клиент не повторяет POST
+        автоматически, а сначала читает метаданные ссылок.
+      security:
+        - cookieAuth: []
+          csrfToken: []
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [confirm, expires_at]
+              properties:
+                confirm: {type: boolean, const: true}
+                expires_at: {type: [string, "null"], format: date-time}
+      responses:
+        "201":
+          description: Ссылка создана
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [id, url]
+                properties:
+                  id: {type: string, format: uuid}
+                  url: {type: string, format: uri-reference}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "413": {$ref: "#/components/responses/PayloadTooLarge"}
+        "415": {$ref: "#/components/responses/UnsupportedMediaType"}
+        "422":
+          description: >-
+            Отчёт выключен или архивирован (`report_inactive`), срок истёк (`invalid_expiry`)
+            или обязательный параметр отчёта не имеет значения по умолчанию (`param_missing`).
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+        "500": {$ref: "#/components/responses/Internal"}
+        "503": {$ref: "#/components/responses/LDAPUnavailable"}
+  /api/v1/lk/links/{id}:
+    delete:
+      summary: Отозвать публичную ссылку
+      description: Доступно editor и admin. Повторный отзыв ссылки возвращает 204.
+      security:
+        - cookieAuth: []
+          csrfToken: []
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: {type: string, format: uuid}
+      responses:
+        "204": {description: Ссылка отозвана}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "500": {$ref: "#/components/responses/Internal"}
+        "503": {$ref: "#/components/responses/LDAPUnavailable"}
   /api/v1/lk/reports/{id}/archive:
     parameters:
       - name: id
@@ -3997,6 +4098,17 @@ components:
           properties:
             schema_version: {const: 2}
         comment: {type: string, maxLength: 1000}
+    ReportPublicLink:
+      type: object
+      required: [id, author_id, author_login, created_at, expires_at, revoked_at, status]
+      properties:
+        id: {type: string, format: uuid}
+        author_id: {type: [string, "null"], format: uuid}
+        author_login: {type: [string, "null"]}
+        created_at: {type: string, format: date-time}
+        expires_at: {type: [string, "null"], format: date-time}
+        revoked_at: {type: [string, "null"], format: date-time}
+        status: {type: string, enum: [active, expired, revoked, inactive]}
     ReportRunInput:
       type: object
       additionalProperties: false

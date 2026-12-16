@@ -65,17 +65,22 @@ func (r *CredentialRevoker) RevokeAccountCredentials(
 	return revokeAccountCredentials(ctx, q, id, r.now)
 }
 
-// RevokePublicLinks отзывает публичные ссылки учётки; PublicLinks nil — no-op.
+// RevokePublicLinks отзывает публичные ссылки учётки.
 func (r *CredentialRevoker) RevokePublicLinks(
 	ctx context.Context,
 	q *sqlcgen.Queries,
 	accountID uuid.UUID,
 ) (int, error) {
-	if r.PublicLinks == nil {
-		return 0, nil
+	if r.PublicLinks != nil {
+		return r.PublicLinks.RevokeAccountLinks(ctx, q, accountID)
 	}
 
-	return r.PublicLinks.RevokeAccountLinks(ctx, q, accountID)
+	n, err := q.RevokeAccountPublicLinks(
+		ctx,
+		pgtype.UUID{Bytes: accountID, Valid: true},
+	)
+
+	return int(n), err
 }
 
 // revokeAccountCredentials — общая логика отзыва сессий, API-токенов и кодов

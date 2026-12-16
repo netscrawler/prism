@@ -10,6 +10,7 @@ import (
 
 	"support_bot/internal/models"
 	"support_bot/internal/pkg/httplib"
+	"support_bot/internal/runqueue"
 )
 
 // fakeProvider возвращает заданную ошибку в тестах отчётов.
@@ -21,13 +22,13 @@ type fakeProvider struct {
 // GenerateReport возвращает результат генерации отчёта.
 func (f fakeProvider) GenerateReport(
 	context.Context,
-	string,
+	[32]byte,
 ) (models.Data, error) {
 	return models.Data{}, f.err
 }
 
-// TestGetGeneratedReportByID_Errors проверяет HTTP-ошибки при получении публичного отчёта.
-func TestGetGeneratedReportByID_Errors(t *testing.T) {
+// TestGetGeneratedReportByToken_Errors проверяет HTTP-ошибки при получении публичного отчёта.
+func TestGetGeneratedReportByToken_Errors(t *testing.T) {
 	tests := []struct {
 		// name — название проверяемого сценария.
 		name string
@@ -38,6 +39,8 @@ func TestGetGeneratedReportByID_Errors(t *testing.T) {
 	}{
 		{"expired", models.ErrLinkExpired, http.StatusGone},
 		{"not found", models.ErrNotFound, http.StatusNotFound},
+		{"queue full", runqueue.ErrQueueFull, http.StatusTooManyRequests},
+		{"run timeout", runqueue.ErrRunTimeout, http.StatusGatewayTimeout},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -46,11 +49,14 @@ func TestGetGeneratedReportByID_Errors(t *testing.T) {
 				slog.New(slog.DiscardHandler),
 			)
 			r := httptest.NewRequest(http.MethodGet, "/", http.NoBody)
-			r.SetPathValue("report_id", "123e4567-e89b-42d3-a456-426614174000")
+			r.SetPathValue(
+				"token",
+				"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+			)
 
 			w := httptest.NewRecorder()
 
-			h.GetGeneratedReportByID(w, r)
+			h.GetGeneratedReportByToken(w, r)
 
 			if w.Code != tt.want {
 				t.Fatalf("status = %d, want %d", w.Code, tt.want)
@@ -59,8 +65,8 @@ func TestGetGeneratedReportByID_Errors(t *testing.T) {
 	}
 }
 
-// TestGetGeneratedReportByID_ErrorBody проверяет тело ошибки публичного отчёта.
-func TestGetGeneratedReportByID_ErrorBody(t *testing.T) {
+// TestGetGeneratedReportByToken_ErrorBody проверяет тело ошибки публичного отчёта.
+func TestGetGeneratedReportByToken_ErrorBody(t *testing.T) {
 	h := NewHandler(
 		fakeProvider{err: models.ErrNotFound},
 		slog.New(slog.DiscardHandler),
@@ -68,11 +74,11 @@ func TestGetGeneratedReportByID_ErrorBody(t *testing.T) {
 	r := httptest.NewRequest(http.MethodGet, "/", http.NoBody)
 
 	r = r.WithContext(httplib.WithRequestID(r.Context(), "rid-1"))
-	r.SetPathValue("report_id", "123e4567-e89b-42d3-a456-426614174000")
+	r.SetPathValue("token", "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA")
 
 	w := httptest.NewRecorder()
 
-	h.GetGeneratedReportByID(w, r)
+	h.GetGeneratedReportByToken(w, r)
 
 	var body httplib.HTTPError
 

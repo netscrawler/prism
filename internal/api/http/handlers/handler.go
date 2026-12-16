@@ -9,8 +9,8 @@ import (
 
 // ReportProvider определяет получение сформированного отчёта.
 type ReportProvider interface {
-	// GenerateReport формирует отчёт по идентификатору и возвращает его содержимое.
-	GenerateReport(ctx context.Context, reportID string) (models.Data, error)
+	// GenerateReport формирует отчёт по хешу публичного токена и возвращает его содержимое.
+	GenerateReport(ctx context.Context, hash [32]byte) (models.Data, error)
 }
 
 // Handler обрабатывает публичные запросы к отчётам.

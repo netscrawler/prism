@@ -262,6 +262,7 @@ func newReportWriteFixture(t *testing.T) sharedEntityFixture {
 		authmw.CSRF("https://lk.example.test"),
 	)
 	registerReportVersionReadRoutes(routes, reports)
+	registerPublicLinkManagementRoutes(routes, reports)
 
 	return sharedEntityFixture{
 		pool: pool,

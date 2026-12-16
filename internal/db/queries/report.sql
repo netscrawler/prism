@@ -32,37 +32,49 @@ insert into reports (id, name, dsl, active, updated_by_id, updated_by_login)
 values ($1, $2, $3, $4, sqlc.arg(updated_by_id), coalesce(sqlc.narg(updated_by_login)::text, 'ctl'))
 on conflict (name) do nothing returning id;
 
--- name: GetReportRowByPublicLink :one
-select r.* from public_reports p
-join reports r on r.id = p.report_id
-where p.public_id = $1 and not r.archived and p.revoked_at is null
-  and (p.expires_at is null or p.expires_at > now());
-
--- name: PublicLinkExists :one
-select exists (select 1 from public_reports where public_id = $1);
-
--- name: CreatePublicLink :one
-insert into public_reports (public_id, report_id, expires_at)
-select sqlc.arg(public_id)::uuid, id, sqlc.narg(expires_at)::timestamptz
-from reports where name = sqlc.arg(report_name) and not archived
-for share
-returning public_id;
-
--- name: ListPublicLinks :many
-select p.public_id, r.name as report_name, p.created_at, p.expires_at
-from public_reports p
-join reports r on r.id = p.report_id
-where not r.archived and (sqlc.narg('report_name')::text is null or r.name = sqlc.narg('report_name'))
-order by p.created_at desc;
-
--- name: ExpirePublicLink :execrows
-update public_reports set expires_at = now()
-where public_id = $1 and report_id is not null and revoked_at is null
-  and (expires_at is null or expires_at > now());
+-- name: LockPublicLinkReport :one
+select id, active, archived, dsl from reports
+where id = sqlc.narg(report_id)::uuid or (name = sqlc.narg(report_name)::text and not archived)
+for share;
 
 -- name: RevokeReportPublicLinks :exec
-update public_reports set revoked_at = now(), expires_at = least(expires_at, now())
+update public_links set revoked_at = now(), revoke_reason = 'report_archived'
 where report_id = $1 and revoked_at is null;
+
+-- name: RevokeAccountPublicLinks :execrows
+update public_links set revoked_at = now(), revoke_reason = 'author_access_revoked'
+where author_id = $1 and revoked_at is null;
+
+-- name: InsertManagedPublicLink :exec
+insert into public_links (id, report_id, token_hash, author_id, author_login, expires_at)
+values ($1, $2, $3, $4, $5, $6);
+
+-- name: ListManagedPublicLinks :many
+select p.id, p.author_id, p.author_login, p.created_at, p.expires_at, p.revoked_at,
+       coalesce(r.name, p.report_id::text)::text as report_name,
+       (case
+           when p.revoked_at is not null then 'revoked'
+           when p.expires_at <= now() then 'expired'
+           when r.id is null or not r.active or r.archived then 'inactive'
+           else 'active'
+       end)::text as status
+from public_links p left join reports r on r.id = p.report_id
+where (sqlc.narg(report_id)::uuid is null or p.report_id = sqlc.narg(report_id))
+  and (sqlc.narg(report_name)::text is null or r.name = sqlc.narg(report_name))
+order by p.created_at desc, p.id;
+
+-- name: LockManagedPublicLink :one
+select revoked_at from public_links where id = $1 for update;
+
+-- name: RevokeManagedPublicLink :exec
+update public_links set revoked_at = now(), revoke_reason = sqlc.arg(reason)::text
+where id = sqlc.arg(id) and revoked_at is null;
+
+-- name: GetPublicLinkByHash :one
+select * from public_links where token_hash = $1;
+
+-- name: LockPublicLinkForGeneration :one
+select revoked_at, expires_at from public_links where id = $1 for update;
 
 -- name: ListRecipientsByReportID :many
 select

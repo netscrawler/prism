@@ -76,6 +76,43 @@ func MutationPrincipal(
 	return principal, nil
 }
 
+// LockPublicLinkAuthor проверяет актуальность полномочия публикации под блокировкой учётки.
+func LockPublicLinkAuthor(
+	ctx context.Context,
+	q *sqlcgen.Queries,
+	id pgtype.UUID,
+) error {
+	if !id.Valid {
+		return nil
+	}
+
+	account, err := q.LockAccountForMutation(ctx, id)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return ErrPermissionDenied
+	}
+
+	if err != nil {
+		return err
+	}
+
+	p := Principal{
+		Role:        account.Role,
+		Permissions: EffectivePermissions(account.Role, account.Permissions),
+	}
+	if account.Disabled || account.AdDenied || !HasPerm(p, PermPublishReports) {
+		return ErrPermissionDenied
+	}
+
+	return credentialAccountStatus(
+		time.Now(),
+		account.Source,
+		account.Role,
+		account.Disabled,
+		account.AdDenied,
+		account.AdCheckedAt,
+	)
+}
+
 // ReadRunAuthor проверяет актуальность учётки без блокировки и без привязки к сессии.
 func ReadRunAuthor(
 	ctx context.Context,

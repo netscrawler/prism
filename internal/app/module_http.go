@@ -263,7 +263,6 @@ func newHTTPServer(
 	sessions *auth.Sessions,
 	rl *auth.RateLimiter,
 	trusted []netip.Prefix,
-	executor *runqueue.Executor,
 	log *slog.Logger,
 	lc fx.Lifecycle,
 ) *apihttp.Server {
@@ -283,7 +282,6 @@ func newHTTPServer(
 			Sessions:        sessions,
 			Limiter:         rl,
 			Trusted:         trusted,
-			RunReady:        executor.Ready,
 		},
 		log,
 	)

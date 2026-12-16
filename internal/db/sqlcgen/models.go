@@ -212,13 +212,16 @@ type LuaScript struct {
 	Script string
 }
 
-type PublicReport struct {
-	ID        int32
-	PublicID  pgtype.UUID
-	ReportID  pgtype.UUID
-	CreatedAt pgtype.Timestamptz
-	ExpiresAt pgtype.Timestamptz
-	RevokedAt pgtype.Timestamptz
+type PublicLink struct {
+	ID           pgtype.UUID
+	ReportID     pgtype.UUID
+	TokenHash    []byte
+	AuthorID     pgtype.UUID
+	AuthorLogin  *string
+	CreatedAt    pgtype.Timestamptz
+	ExpiresAt    pgtype.Timestamptz
+	RevokedAt    pgtype.Timestamptz
+	RevokeReason *string
 }
 
 type Recipient struct {

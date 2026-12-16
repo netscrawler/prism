@@ -35,7 +35,6 @@ import (
 	reportstore "support_bot/internal/store"
 	"support_bot/internal/tg_bot/service"
 
-	"github.com/google/uuid"
 	"go.uber.org/fx"
 )
 
@@ -338,16 +337,14 @@ func newOrchestrator(
 
 // newReportGenService создаёт сервис ручного запуска и генерации отчётов.
 func newReportGenService(
-	reportStore *reportstore.ReportStore,
+	pool *postgres.DB,
 	orch *orchestrator.Orchestrator,
 	executor *runqueue.Executor,
-	log *slog.Logger,
 ) *reportsvc.Report {
 	return reportsvc.NewReport(
-		reportStore,
-		func(ctx context.Context, token uuid.UUID, report models.Report) (models.Data, error) {
-			return orch.GeneratePublic(ctx, executor, token, report)
+		pool.GetConn(),
+		func(ctx context.Context, report models.Report, admit runqueue.PublicAdmission) (models.Data, error) {
+			return orch.GeneratePublic(ctx, executor, report, admit)
 		},
-		log,
 	)
 }

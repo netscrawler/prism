@@ -79,27 +79,6 @@ func (q *Queries) CreateEmailTemplate(ctx context.Context, arg CreateEmailTempla
 	return id, err
 }
 
-const createPublicLink = `-- name: CreatePublicLink :one
-insert into public_reports (public_id, report_id, expires_at)
-select $1::uuid, id, $2::timestamptz
-from reports where name = $3 and not archived
-for share
-returning public_id
-`
-
-type CreatePublicLinkParams struct {
-	PublicID   pgtype.UUID
-	ExpiresAt  pgtype.Timestamptz
-	ReportName string
-}
-
-func (q *Queries) CreatePublicLink(ctx context.Context, arg CreatePublicLinkParams) (pgtype.UUID, error) {
-	row := q.db.QueryRow(ctx, createPublicLink, arg.PublicID, arg.ExpiresAt, arg.ReportName)
-	var public_id pgtype.UUID
-	err := row.Scan(&public_id)
-	return public_id, err
-}
-
 const createRecipient = `-- name: CreateRecipient :one
 insert into recipients(name, config, remote_path, chat_id, thread_id, email_id, type, need_delete_after_end_of_day, public_id)
 values ($1, coalesce($2::jsonb, '{}'::jsonb), $3, $4, $5, $6, $7, $8, $9)
@@ -162,20 +141,6 @@ func (q *Queries) CreateReportDSL(ctx context.Context, arg CreateReportDSLParams
 	var id pgtype.UUID
 	err := row.Scan(&id)
 	return id, err
-}
-
-const expirePublicLink = `-- name: ExpirePublicLink :execrows
-update public_reports set expires_at = now()
-where public_id = $1 and report_id is not null and revoked_at is null
-  and (expires_at is null or expires_at > now())
-`
-
-func (q *Queries) ExpirePublicLink(ctx context.Context, publicID pgtype.UUID) (int64, error) {
-	result, err := q.db.Exec(ctx, expirePublicLink, publicID)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected(), nil
 }
 
 const findCronIDByName = `-- name: FindCronIDByName :one
@@ -254,6 +219,27 @@ func (q *Queries) GetBotReportForPeriod(ctx context.Context, arg GetBotReportFor
 	return i, err
 }
 
+const getPublicLinkByHash = `-- name: GetPublicLinkByHash :one
+select id, report_id, token_hash, author_id, author_login, created_at, expires_at, revoked_at, revoke_reason from public_links where token_hash = $1
+`
+
+func (q *Queries) GetPublicLinkByHash(ctx context.Context, tokenHash []byte) (PublicLink, error) {
+	row := q.db.QueryRow(ctx, getPublicLinkByHash, tokenHash)
+	var i PublicLink
+	err := row.Scan(
+		&i.ID,
+		&i.ReportID,
+		&i.TokenHash,
+		&i.AuthorID,
+		&i.AuthorLogin,
+		&i.CreatedAt,
+		&i.ExpiresAt,
+		&i.RevokedAt,
+		&i.RevokeReason,
+	)
+	return i, err
+}
+
 const getReportRowByID = `-- name: GetReportRowByID :one
 select id, name, dsl, active, archived, revision, updated_at, updated_by_id, updated_by_login, all_access from reports where id = $1 and not archived
 `
@@ -276,29 +262,30 @@ func (q *Queries) GetReportRowByID(ctx context.Context, id pgtype.UUID) (Report,
 	return i, err
 }
 
-const getReportRowByPublicLink = `-- name: GetReportRowByPublicLink :one
-select r.id, r.name, r.dsl, r.active, r.archived, r.revision, r.updated_at, r.updated_by_id, r.updated_by_login, r.all_access from public_reports p
-join reports r on r.id = p.report_id
-where p.public_id = $1 and not r.archived and p.revoked_at is null
-  and (p.expires_at is null or p.expires_at > now())
+const insertManagedPublicLink = `-- name: InsertManagedPublicLink :exec
+insert into public_links (id, report_id, token_hash, author_id, author_login, expires_at)
+values ($1, $2, $3, $4, $5, $6)
 `
 
-func (q *Queries) GetReportRowByPublicLink(ctx context.Context, publicID pgtype.UUID) (Report, error) {
-	row := q.db.QueryRow(ctx, getReportRowByPublicLink, publicID)
-	var i Report
-	err := row.Scan(
-		&i.ID,
-		&i.Name,
-		&i.Dsl,
-		&i.Active,
-		&i.Archived,
-		&i.Revision,
-		&i.UpdatedAt,
-		&i.UpdatedByID,
-		&i.UpdatedByLogin,
-		&i.AllAccess,
+type InsertManagedPublicLinkParams struct {
+	ID          pgtype.UUID
+	ReportID    pgtype.UUID
+	TokenHash   []byte
+	AuthorID    pgtype.UUID
+	AuthorLogin *string
+	ExpiresAt   pgtype.Timestamptz
+}
+
+func (q *Queries) InsertManagedPublicLink(ctx context.Context, arg InsertManagedPublicLinkParams) error {
+	_, err := q.db.Exec(ctx, insertManagedPublicLink,
+		arg.ID,
+		arg.ReportID,
+		arg.TokenHash,
+		arg.AuthorID,
+		arg.AuthorLogin,
+		arg.ExpiresAt,
 	)
-	return i, err
+	return err
 }
 
 const linkCronToReport = `-- name: LinkCronToReport :exec
@@ -406,35 +393,55 @@ func (q *Queries) ListCronsByReportID(ctx context.Context, reportID pgtype.UUID)
 	return items, nil
 }
 
-const listPublicLinks = `-- name: ListPublicLinks :many
-select p.public_id, r.name as report_name, p.created_at, p.expires_at
-from public_reports p
-join reports r on r.id = p.report_id
-where not r.archived and ($1::text is null or r.name = $1)
-order by p.created_at desc
+const listManagedPublicLinks = `-- name: ListManagedPublicLinks :many
+select p.id, p.author_id, p.author_login, p.created_at, p.expires_at, p.revoked_at,
+       coalesce(r.name, p.report_id::text)::text as report_name,
+       (case
+           when p.revoked_at is not null then 'revoked'
+           when p.expires_at <= now() then 'expired'
+           when r.id is null or not r.active or r.archived then 'inactive'
+           else 'active'
+       end)::text as status
+from public_links p left join reports r on r.id = p.report_id
+where ($1::uuid is null or p.report_id = $1)
+  and ($2::text is null or r.name = $2)
+order by p.created_at desc, p.id
 `
 
-type ListPublicLinksRow struct {
-	PublicID   pgtype.UUID
-	ReportName string
-	CreatedAt  pgtype.Timestamptz
-	ExpiresAt  pgtype.Timestamptz
+type ListManagedPublicLinksParams struct {
+	ReportID   pgtype.UUID
+	ReportName *string
 }
 
-func (q *Queries) ListPublicLinks(ctx context.Context, reportName *string) ([]ListPublicLinksRow, error) {
-	rows, err := q.db.Query(ctx, listPublicLinks, reportName)
+type ListManagedPublicLinksRow struct {
+	ID          pgtype.UUID
+	AuthorID    pgtype.UUID
+	AuthorLogin *string
+	CreatedAt   pgtype.Timestamptz
+	ExpiresAt   pgtype.Timestamptz
+	RevokedAt   pgtype.Timestamptz
+	ReportName  string
+	Status      string
+}
+
+func (q *Queries) ListManagedPublicLinks(ctx context.Context, arg ListManagedPublicLinksParams) ([]ListManagedPublicLinksRow, error) {
+	rows, err := q.db.Query(ctx, listManagedPublicLinks, arg.ReportID, arg.ReportName)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var items []ListPublicLinksRow
+	var items []ListManagedPublicLinksRow
 	for rows.Next() {
-		var i ListPublicLinksRow
+		var i ListManagedPublicLinksRow
 		if err := rows.Scan(
-			&i.PublicID,
-			&i.ReportName,
+			&i.ID,
+			&i.AuthorID,
+			&i.AuthorLogin,
 			&i.CreatedAt,
 			&i.ExpiresAt,
+			&i.RevokedAt,
+			&i.ReportName,
+			&i.Status,
 		); err != nil {
 			return nil, err
 		}
@@ -659,6 +666,63 @@ func (q *Queries) ListReportsForLK(ctx context.Context, arg ListReportsForLKPara
 	return items, nil
 }
 
+const lockManagedPublicLink = `-- name: LockManagedPublicLink :one
+select revoked_at from public_links where id = $1 for update
+`
+
+func (q *Queries) LockManagedPublicLink(ctx context.Context, id pgtype.UUID) (pgtype.Timestamptz, error) {
+	row := q.db.QueryRow(ctx, lockManagedPublicLink, id)
+	var revoked_at pgtype.Timestamptz
+	err := row.Scan(&revoked_at)
+	return revoked_at, err
+}
+
+const lockPublicLinkForGeneration = `-- name: LockPublicLinkForGeneration :one
+select revoked_at, expires_at from public_links where id = $1 for update
+`
+
+type LockPublicLinkForGenerationRow struct {
+	RevokedAt pgtype.Timestamptz
+	ExpiresAt pgtype.Timestamptz
+}
+
+func (q *Queries) LockPublicLinkForGeneration(ctx context.Context, id pgtype.UUID) (LockPublicLinkForGenerationRow, error) {
+	row := q.db.QueryRow(ctx, lockPublicLinkForGeneration, id)
+	var i LockPublicLinkForGenerationRow
+	err := row.Scan(&i.RevokedAt, &i.ExpiresAt)
+	return i, err
+}
+
+const lockPublicLinkReport = `-- name: LockPublicLinkReport :one
+select id, active, archived, dsl from reports
+where id = $1::uuid or (name = $2::text and not archived)
+for share
+`
+
+type LockPublicLinkReportParams struct {
+	ReportID   pgtype.UUID
+	ReportName *string
+}
+
+type LockPublicLinkReportRow struct {
+	ID       pgtype.UUID
+	Active   bool
+	Archived bool
+	Dsl      []byte
+}
+
+func (q *Queries) LockPublicLinkReport(ctx context.Context, arg LockPublicLinkReportParams) (LockPublicLinkReportRow, error) {
+	row := q.db.QueryRow(ctx, lockPublicLinkReport, arg.ReportID, arg.ReportName)
+	var i LockPublicLinkReportRow
+	err := row.Scan(
+		&i.ID,
+		&i.Active,
+		&i.Archived,
+		&i.Dsl,
+	)
+	return i, err
+}
+
 const lockRunRecipientsAndChats = `-- name: LockRunRecipientsAndChats :many
 select coalesce(c.id, 0)::int as chat_id
 from (
@@ -692,19 +756,36 @@ func (q *Queries) LockRunRecipientsAndChats(ctx context.Context, reportID pgtype
 	return items, nil
 }
 
-const publicLinkExists = `-- name: PublicLinkExists :one
-select exists (select 1 from public_reports where public_id = $1)
+const revokeAccountPublicLinks = `-- name: RevokeAccountPublicLinks :execrows
+update public_links set revoked_at = now(), revoke_reason = 'author_access_revoked'
+where author_id = $1 and revoked_at is null
 `
 
-func (q *Queries) PublicLinkExists(ctx context.Context, publicID pgtype.UUID) (bool, error) {
-	row := q.db.QueryRow(ctx, publicLinkExists, publicID)
-	var exists bool
-	err := row.Scan(&exists)
-	return exists, err
+func (q *Queries) RevokeAccountPublicLinks(ctx context.Context, authorID pgtype.UUID) (int64, error) {
+	result, err := q.db.Exec(ctx, revokeAccountPublicLinks, authorID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const revokeManagedPublicLink = `-- name: RevokeManagedPublicLink :exec
+update public_links set revoked_at = now(), revoke_reason = $1::text
+where id = $2 and revoked_at is null
+`
+
+type RevokeManagedPublicLinkParams struct {
+	Reason string
+	ID     pgtype.UUID
+}
+
+func (q *Queries) RevokeManagedPublicLink(ctx context.Context, arg RevokeManagedPublicLinkParams) error {
+	_, err := q.db.Exec(ctx, revokeManagedPublicLink, arg.Reason, arg.ID)
+	return err
 }
 
 const revokeReportPublicLinks = `-- name: RevokeReportPublicLinks :exec
-update public_reports set revoked_at = now(), expires_at = least(expires_at, now())
+update public_links set revoked_at = now(), revoke_reason = 'report_archived'
 where report_id = $1 and revoked_at is null
 `
 

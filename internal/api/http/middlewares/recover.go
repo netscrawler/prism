@@ -2,6 +2,7 @@ package middlewares
 
 import (
 	"net/http"
+	"strings"
 
 	"support_bot/internal/pkg/httplib"
 )
@@ -13,11 +14,18 @@ func (mw *MW) RecoverMiddleware(next http.Handler) http.Handler {
 			if err := recover(); err != nil {
 				// Логируем только метод и путь: r целиком содержит заголовки
 				// (Authorization/Cookie), которые нельзя писать в лог.
-				mw.log.Error("panic recovered",
-					"error", err,
+				attributes := []any{
 					"method", r.Method,
 					"url", requestLogURL(r),
-				)
+				}
+				if !strings.HasPrefix(r.URL.Path, publicReportPrefix) {
+					attributes = append(attributes, "error", err)
+				}
+
+				mw.log.ErrorContext(
+					r.Context(),
+					"panic recovered",
+					attributes...)
 
 				httplib.ErrInternal.WriteCtx(w, r)
 			}

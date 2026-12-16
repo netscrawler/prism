@@ -12,6 +12,8 @@ import (
 // RateLimiter — скользящее окно по IP в памяти процесса.
 type RateLimiter struct {
 	*attemptWindow[netip.Prefix]
+
+	perAddress bool
 }
 
 // TelegramLinkLimiter ограничивает попытки привязки по Telegram ID.
@@ -21,6 +23,11 @@ type TelegramLinkLimiter struct {
 
 // ConnectionCheckLimiter ограничивает проверки подключений по учётке.
 type ConnectionCheckLimiter struct {
+	*attemptWindow[uuid.UUID]
+}
+
+// PublicLinkLimiter ограничивает запуски по идентификатору публичной ссылки.
+type PublicLinkLimiter struct {
 	*attemptWindow[uuid.UUID]
 }
 
@@ -34,12 +41,24 @@ type attemptWindow[K comparable] struct {
 	// window — длительность окна подсчёта попыток.
 	window time.Duration
 	// now — источник текущего времени.
-	now func() time.Time
+	now         func() time.Time
+	lastCleanup time.Time
 }
 
 // NewRateLimiter — создаёт ограничитель числа попыток для одного IP-адреса.
 func NewRateLimiter(limit int, window time.Duration) *RateLimiter {
-	return &RateLimiter{newAttemptWindow[netip.Prefix](limit, window)}
+	return &RateLimiter{
+		attemptWindow: newAttemptWindow[netip.Prefix](limit, window),
+	}
+}
+
+// NewPublicIPLimiter считает до двадцати запросов за минуту на один IP-адрес.
+func NewPublicIPLimiter() *RateLimiter {
+	limiter := NewRateLimiter(20, time.Minute)
+
+	limiter.perAddress = true
+
+	return limiter
 }
 
 // NewTelegramLinkLimiter разрешает пять попыток привязки за скользящую минуту.
@@ -50,6 +69,16 @@ func NewTelegramLinkLimiter() *TelegramLinkLimiter {
 // NewConnectionCheckLimiter разрешает десять проверок за скользящую минуту.
 func NewConnectionCheckLimiter() *ConnectionCheckLimiter {
 	return &ConnectionCheckLimiter{newAttemptWindow[uuid.UUID](10, time.Minute)}
+}
+
+// NewPublicLinkLimiter разрешает десять запусков ссылки за скользящую минуту.
+func NewPublicLinkLimiter() *PublicLinkLimiter {
+	return &PublicLinkLimiter{newAttemptWindow[uuid.UUID](10, time.Minute)}
+}
+
+// Allow учитывает запуск, если окно ссылки ещё не заполнено.
+func (rl *PublicLinkLimiter) Allow(id uuid.UUID) (bool, time.Duration) {
+	return rl.allow(id)
 }
 
 func newAttemptWindow[K comparable](
@@ -71,7 +100,14 @@ func (rl *RateLimiter) Allow(ip netip.Addr) (bool, time.Duration) {
 
 	if ip.IsValid() {
 		ip = ip.Unmap()
-		key = netip.PrefixFrom(ip, min(ip.BitLen(), 64)).Masked()
+
+		bits := ip.BitLen()
+
+		if !rl.perAddress {
+			bits = min(bits, 64)
+		}
+
+		key = netip.PrefixFrom(ip, bits).Masked()
 	}
 
 	return rl.allow(key)
@@ -96,6 +132,10 @@ func (rl *attemptWindow[K]) allow(key K) (bool, time.Duration) {
 	defer rl.mu.Unlock()
 
 	now := rl.now()
+	if now.Sub(rl.lastCleanup) >= rl.window {
+		rl.cleanup(now)
+	}
+
 	hits := rl.fresh(rl.hits[key], now)
 
 	if len(hits) < rl.limit {
@@ -130,13 +170,17 @@ func (rl *attemptWindow[K]) Cleanup() {
 	rl.mu.Lock()
 	defer rl.mu.Unlock()
 
-	now := rl.now()
+	rl.cleanup(rl.now())
+}
 
+func (rl *attemptWindow[K]) cleanup(now time.Time) {
 	for key, hits := range rl.hits {
 		if len(rl.fresh(hits, now)) == 0 {
 			delete(rl.hits, key)
 		}
 	}
+
+	rl.lastCleanup = now
 }
 
 // Run чистит карту раз в окно до отмены ctx.

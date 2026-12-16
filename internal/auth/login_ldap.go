@@ -228,20 +228,32 @@ func (l *Login) finishLDAPLogin(
 		Permissions:    permissions,
 		TelegramLinked: existing.TelegramLinked,
 	}
-	if !rights.HasRole {
-		if !newAccount {
-			if _, _, _, err := l.revoker.RevokeAccountCredentials(
-				ctx,
-				q,
-				acc.ID,
-			); err != nil {
-				return Account{}, "", fmt.Errorf(
-					"revoke LDAP credentials: %w",
-					err,
-				)
-			}
+	if !rights.HasRole && !newAccount {
+		if _, _, _, err := l.revoker.RevokeAccountCredentials(
+			ctx,
+			q,
+			acc.ID,
+		); err != nil {
+			return Account{}, "", fmt.Errorf("revoke LDAP credentials: %w", err)
 		}
+	}
 
+	if !newAccount &&
+		lostPublishReports(
+			existing.Role,
+			existing.Permissions,
+			role,
+			permissions,
+		) {
+		if _, err := l.revoker.RevokePublicLinks(ctx, q, acc.ID); err != nil {
+			return Account{}, "", fmt.Errorf(
+				"revoke LDAP public links: %w",
+				err,
+			)
+		}
+	}
+
+	if !rights.HasRole {
 		return acc, reasonNoRole, nil
 	}
 
