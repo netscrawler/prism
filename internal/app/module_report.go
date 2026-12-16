@@ -57,7 +57,6 @@ var reportPipelineModule = fx.Module("report_pipeline", fx.Provide(
 		fx.ParamTags(``, ``, `name:"eventChan"`),
 	),
 	newScriptStore,
-	newSentMsgStore,
 	newRunStore,
 	newRunAlerter,
 	newAlertProcessor,
@@ -135,14 +134,6 @@ func newScriptStore(rdb *postgres.DB) *reportstore.ScriptStore {
 	return reportstore.NewScriptStore(rdb.GetConn())
 }
 
-// newSentMsgStore создаёт хранилище отправленных сообщений.
-func newSentMsgStore(
-	rdb *postgres.DB,
-	log *slog.Logger,
-) *reportstore.SentMsgStore {
-	return reportstore.NewSentMsgStore(rdb.GetConn(), log)
-}
-
 // newRunStore создаёт хранилище истории запусков отчётов.
 func newRunStore(rdb *postgres.DB) *reportstore.RunStore {
 	return reportstore.NewRunStore(rdb.GetConn())
@@ -188,31 +179,23 @@ func newRunRecorder(
 
 // newDeleter создаёт обработчик удаления отправленных сообщений.
 func newDeleter(
-	appCtx context.Context,
+	rdb *postgres.DB,
 	delChan chan models.Event,
 	tg *telegram.ChatAdaptor,
 	maxAdp *maxadp.Adaptor,
-	delRepo *reportstore.SentMsgStore,
 	alerter runlog.Alerter,
+	location *time.Location,
 	log *slog.Logger,
-	lc fx.Lifecycle,
 ) *orchestrator.Deleter {
-	deleter := orchestrator.NewDeleter(
+	return orchestrator.NewDeleter(
+		rdb.GetConn(),
 		delChan,
 		tg,
 		maxAdp,
-		delRepo,
 		alerter,
+		location,
 		log,
 	)
-
-	lc.Append(fx.Hook{OnStart: func(context.Context) error {
-		deleter.Start(appCtx)
-
-		return nil
-	}})
-
-	return deleter
 }
 
 func newBrowserPool(
@@ -301,7 +284,6 @@ func newOrchestrator(
 	orchRepo *reportstore.ReportStore,
 	gen *generator.Generator,
 	snd *delivery.Dispatcher,
-	delRepo *reportstore.SentMsgStore,
 	runs *runlog.Recorder,
 	log *slog.Logger,
 	lc fx.Lifecycle,
@@ -315,7 +297,6 @@ func newOrchestrator(
 		orchRepo,
 		gen,
 		snd,
-		delRepo,
 		runs,
 		log,
 	)

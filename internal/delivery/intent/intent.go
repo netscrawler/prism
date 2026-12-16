@@ -13,6 +13,7 @@ import (
 	"support_bot/internal/db/sqlcgen"
 	"support_bot/internal/delivery/guard"
 	"support_bot/internal/delivery/outcome"
+	"support_bot/internal/export/format"
 	"support_bot/internal/models"
 
 	"github.com/google/uuid"
@@ -31,14 +32,16 @@ type run struct {
 	q            *sqlcgen.Queries
 	id           uuid.UUID
 	recipientIDs []int32
+	location     *time.Location
 	err          error
 	confirmed    int
 }
 
 type destination struct {
-	journal *run
-	target  target
-	id      *int32
+	journal        *run
+	target         target
+	id             *int32
+	deleteEndOfDay bool
 }
 
 type target struct {
@@ -54,11 +57,17 @@ func WithRun(
 	q *sqlcgen.Queries,
 	id uuid.UUID,
 	recipientIDs []int32,
+	location *time.Location,
 ) context.Context {
 	return context.WithValue(
 		ctx,
 		runKey{},
-		&run{q: q, id: id, recipientIDs: recipientIDs},
+		&run{
+			q:            q,
+			id:           id,
+			recipientIDs: recipientIDs,
+			location:     format.ReportLocation(location),
+		},
 	)
 }
 
@@ -81,6 +90,7 @@ func WithRecipient(
 	switch r.Type {
 	case models.TelegramRecipient, models.MaxRecipient:
 		if r.Chat != nil {
+			d.deleteEndOfDay = r.NeedDeleteAfterEndOfDay
 			d.target.ChatID, d.target.ThreadID = strconv.FormatInt(
 				r.Chat.ChatID,
 				10,
@@ -129,6 +139,15 @@ func Track(
 	files []models.Data,
 	send func(context.Context) ([]string, error),
 ) error {
+	return track(ctx, files, send, nil)
+}
+
+func track(
+	ctx context.Context,
+	files []models.Data,
+	send func(context.Context) ([]string, error),
+	messages func() []models.SentMessage,
+) error {
 	if err := Blocked(ctx); err != nil {
 		return err
 	}
@@ -161,7 +180,19 @@ func Track(
 		journal.confirmed++
 	}
 
-	if storeErr := journal.finish(ctx, id, externalIDs, err); storeErr != nil {
+	var obligations []deleteObligation
+
+	if d.deleteEndOfDay && messages != nil {
+		obligations = d.obligations(messages(), time.Now())
+	}
+
+	if storeErr := journal.finish(
+		ctx,
+		id,
+		externalIDs,
+		obligations,
+		err,
+	); storeErr != nil {
 		journal.err = fmt.Errorf("%w: %w", ErrJournal, storeErr)
 		if err == nil {
 			journal.err = outcome.MarkUnknown(journal.err)
@@ -208,9 +239,13 @@ func (j *run) finish(
 	ctx context.Context,
 	id pgtype.UUID,
 	externalIDs []string,
+	obligations []deleteObligation,
 	sendErr error,
 ) error {
-	result := sqlcgen.FinishDeliveryIntentParams{ID: id}
+	result := sqlcgen.FinishDeliveryIntentParams{
+		IntentID:    id,
+		Obligations: []byte("[]"),
+	}
 	switch outcome.Of(sendErr) {
 	case outcome.Sent:
 		result.State = "sent"
@@ -224,6 +259,15 @@ func (j *run) finish(
 		var err error
 
 		result.ExternalIds, err = json.Marshal(externalIDs)
+		if err != nil {
+			return err
+		}
+	}
+
+	if len(obligations) > 0 {
+		var err error
+
+		result.Obligations, err = json.Marshal(obligations)
 		if err != nil {
 			return err
 		}
@@ -252,17 +296,21 @@ func TrackMessage(
 ) (*models.SentMessage, error) {
 	var msg *models.SentMessage
 
-	err := Track(ctx, files, func(ctx context.Context) ([]string, error) {
-		var err error
+	_, err := TrackMessages(
+		ctx,
+		files,
+		func(ctx context.Context) ([]models.SentMessage, error) {
+			var err error
 
-		msg, err = send(ctx)
+			msg, err = send(ctx)
 
-		if msg == nil {
-			return nil, err
-		}
+			if msg == nil {
+				return nil, err
+			}
 
-		return messageIDs([]models.SentMessage{*msg}), err
-	})
+			return []models.SentMessage{*msg}, err
+		},
+	)
 
 	return msg, err
 }
@@ -275,13 +323,13 @@ func TrackMessages(
 ) ([]models.SentMessage, error) {
 	var msgs []models.SentMessage
 
-	err := Track(ctx, files, func(ctx context.Context) ([]string, error) {
+	err := track(ctx, files, func(ctx context.Context) ([]string, error) {
 		var err error
 
 		msgs, err = send(ctx)
 
 		return messageIDs(msgs), err
-	})
+	}, func() []models.SentMessage { return msgs })
 
 	return msgs, err
 }
@@ -289,12 +337,65 @@ func TrackMessages(
 func messageIDs(msgs []models.SentMessage) []string {
 	ids := make([]string, 0, len(msgs))
 	for _, msg := range msgs {
-		if msg.MessageIDStr != nil && *msg.MessageIDStr != "" {
-			ids = append(ids, *msg.MessageIDStr)
-		} else if msg.MessageID != 0 {
-			ids = append(ids, strconv.Itoa(msg.MessageID))
+		if id := externalMessageID(msg); id != "" {
+			ids = append(ids, id)
 		}
 	}
 
 	return ids
+}
+
+func externalMessageID(msg models.SentMessage) string {
+	if msg.MessageIDStr != nil && *msg.MessageIDStr != "" {
+		return *msg.MessageIDStr
+	}
+
+	if msg.MessageID != 0 {
+		return strconv.Itoa(msg.MessageID)
+	}
+
+	return ""
+}
+
+type deleteObligation struct {
+	ID        uuid.UUID            `json:"id"`
+	Channel   models.RecipientType `json:"channel"`
+	ChatID    string               `json:"chat_id"`
+	ThreadID  int                  `json:"thread_id"`
+	MessageID string               `json:"message_id"`
+	DueAt     time.Time            `json:"due_at"`
+}
+
+func (d destination) obligations(
+	messages []models.SentMessage,
+	now time.Time,
+) []deleteObligation {
+	obligations := make([]deleteObligation, 0, len(messages))
+	for _, msg := range messages {
+		id := externalMessageID(msg)
+		if id == "" {
+			continue
+		}
+
+		sentAt := msg.Time
+		if sentAt.Unix() <= 0 {
+			sentAt = now
+		}
+
+		thread := msg.ThreadID
+		if d.target.ThreadID != nil {
+			thread = *d.target.ThreadID
+		}
+
+		obligations = append(obligations, deleteObligation{
+			ID:        uuid.New(),
+			Channel:   d.target.Channel,
+			ChatID:    d.target.ChatID,
+			ThreadID:  thread,
+			MessageID: id,
+			DueAt:     models.NextDayStart(sentAt.In(d.journal.location)),
+		})
+	}
+
+	return obligations
 }

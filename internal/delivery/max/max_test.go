@@ -38,6 +38,52 @@ type fakeMax struct {
 	sent []maxModel.NewMessageBody
 }
 
+func TestDeleteMsgRecognizesMaxMissingMessage(t *testing.T) {
+	t.Parallel()
+
+	for _, tt := range []struct {
+		name string
+		body string
+		fail bool
+	}{
+		{name: "missing", body: `{"success":false,"code":"not.found"}`},
+		{name: "denied", body: `{"success":false,"code":"chat.denied"}`, fail: true},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			server := httptest.NewServer(
+				http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+					if r.Method != http.MethodDelete ||
+						r.URL.Query().Get("message_id") != "mid" {
+						t.Errorf("unexpected request %s %s", r.Method, r.URL)
+					}
+
+					_, _ = io.WriteString(w, tt.body)
+				}),
+			)
+			defer server.Close()
+
+			adapter := New(
+				nil,
+				server.URL,
+				"token",
+				nil,
+				true,
+				slog.New(slog.DiscardHandler),
+			)
+			err := adapter.DeleteMsg(
+				t.Context(),
+				models.SentMessage{MessageIDStr: new("mid")},
+			)
+
+			if (err != nil) != tt.fail {
+				t.Fatalf("DeleteMsg() = %v, want failure %v", err, tt.fail)
+			}
+		})
+	}
+}
+
 // apiError отвечает ошибкой API в JSON, иначе клиент MAX сам повторяет запрос с паузами в секунды.
 func apiError(w http.ResponseWriter, status int) {
 	w.WriteHeader(status)

@@ -38,14 +38,15 @@ type runViewer struct {
 type runFull struct {
 	runViewer
 
-	Kind           string                     `json:"type"`
-	ActorID        *uuid.UUID                 `json:"actor_id"`
-	ReportRevision *int64                     `json:"report_revision"`
-	ReportVersion  *int32                     `json:"report_version"`
-	ScheduledAt    *time.Time                 `json:"scheduled_at"`
-	DeadlineAt     *time.Time                 `json:"deadline_at"`
-	Nodes          []models.RunNodeTelemetry  `json:"nodes"`
-	Deliveries     []store.RunJournalDelivery `json:"deliveries,omitzero"`
+	Kind                string                     `json:"type"`
+	ActorID             *uuid.UUID                 `json:"actor_id"`
+	ReportRevision      *int64                     `json:"report_revision"`
+	ReportVersion       *int32                     `json:"report_version"`
+	ScheduledAt         *time.Time                 `json:"scheduled_at"`
+	DeadlineAt          *time.Time                 `json:"deadline_at"`
+	CleanupObligationID *uuid.UUID                 `json:"cleanup_obligation_id,omitempty"`
+	Nodes               []models.RunNodeTelemetry  `json:"nodes"`
+	Deliveries          []store.RunJournalDelivery `json:"deliveries,omitzero"`
 }
 
 type runArtifact struct {
@@ -381,9 +382,10 @@ func projectRun(
 		ScheduledAt: utcRunTime(
 			entry.ScheduledAt,
 		),
-		DeadlineAt: utcRunTime(entry.DeadlineAt),
-		Nodes:      nodes,
-		Deliveries: entry.Deliveries,
+		DeadlineAt:          utcRunTime(entry.DeadlineAt),
+		CleanupObligationID: entry.CleanupObligationID,
+		Nodes:               nodes,
+		Deliveries:          entry.Deliveries,
 	}
 }
 
@@ -428,6 +430,8 @@ func safeRunJournalError(code string) (string, string) {
 		return code, "Report delivery failed"
 	case "delivery_unknown":
 		return code, "Report delivery could not be confirmed"
+	case "cleanup_failed":
+		return code, "Message could not be deleted"
 	case "result_too_large":
 		return code, "Run output exceeded its size limit"
 	case "storage_full":

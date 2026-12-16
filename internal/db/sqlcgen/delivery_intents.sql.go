@@ -11,31 +11,42 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
-const finishDeliveryIntent = `-- name: FinishDeliveryIntent :execrows
-update delivery_intents
-set state = $1, external_ids = $2,
-    error_code = $3, updated_at = statement_timestamp()
-where id = $4 and state = 'pending'
+const finishDeliveryIntent = `-- name: FinishDeliveryIntent :one
+with changed as (
+    update delivery_intents as intent
+    set state = $1, external_ids = $2,
+        error_code = $3, updated_at = statement_timestamp()
+    where intent.id = $4 and intent.state = 'pending'
+    returning intent.run_id
+), obligations as (
+    insert into delete_obligations (id, channel, chat_id, thread_id, message_id, due_at, source_run_id)
+    select item.id, item.channel, item.chat_id, item.thread_id, item.message_id, item.due_at, changed.run_id
+    from changed cross join jsonb_to_recordset($5::jsonb)
+        as item(id uuid, channel text, chat_id bigint, thread_id integer, message_id text, due_at timestamptz)
+    on conflict (source_run_id, channel, chat_id, message_id) do nothing
+)
+select count(*) from changed
 `
 
 type FinishDeliveryIntentParams struct {
 	State       string
 	ExternalIds []byte
 	ErrorCode   *string
-	ID          pgtype.UUID
+	IntentID    pgtype.UUID
+	Obligations []byte
 }
 
 func (q *Queries) FinishDeliveryIntent(ctx context.Context, arg FinishDeliveryIntentParams) (int64, error) {
-	result, err := q.db.Exec(ctx, finishDeliveryIntent,
+	row := q.db.QueryRow(ctx, finishDeliveryIntent,
 		arg.State,
 		arg.ExternalIds,
 		arg.ErrorCode,
-		arg.ID,
+		arg.IntentID,
+		arg.Obligations,
 	)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected(), nil
+	var count int64
+	err := row.Scan(&count)
+	return count, err
 }
 
 const insertDeliveryIntent = `-- name: InsertDeliveryIntent :execrows

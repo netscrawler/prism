@@ -176,6 +176,7 @@ with visible as (
            nullif(j.snapshot ->> 'report_version', '0')::integer as report_version,
            j.created_at, j.started_at, j.finished_at, j.scheduled_at, j.deadline_at,
            j.error_code, j.skip_reason,
+           case when j.kind = 'cleanup' then j.snapshot ->> 'cleanup_obligation_id' end as cleanup_obligation_id,
            -- Before L7.2, bot runs stored only a preset string.
            case when jsonb_typeof(j.snapshot -> 'period') = 'object'
                then j.snapshot -> 'period'

@@ -237,27 +237,16 @@ func (ca *Adaptor) DeleteMsg(
 		return ErrMaxAdaptorInactive
 	}
 
-	var r maxModel.SimpleQueryResult
-
 	err := ca.do(
 		ctx,
 		"max.DeleteMsg",
 		false,
-		func(ctx context.Context) (err error) {
-			r, err = ca.api.Messages.DeleteMessage(
-				ctx,
-				deRef(message.MessageIDStr),
-			)
-
-			return err
+		func(ctx context.Context) error {
+			return ca.deleteMessage(ctx, deRef(message.MessageIDStr))
 		},
 	)
 	if err != nil {
 		return fmt.Errorf("max delete message: %w", err)
-	}
-
-	if !r.Success {
-		return errors.New("failed to delete message")
 	}
 
 	return nil

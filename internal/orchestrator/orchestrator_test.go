@@ -308,18 +308,6 @@ func (fakeSmb) Upload(_ context.Context, remote string, _ models.Data) error {
 	return nil
 }
 
-// fakeSaver подменяет сохранение отправленных сообщений в тестах.
-type fakeSaver struct{}
-
-// SaveTgMsg фиксирует сохранение тестового отправленного сообщения.
-func (fakeSaver) SaveTgMsg(
-	context.Context,
-	string,
-	[]models.SentMessage,
-) error {
-	return nil
-}
-
 // fakeTg записывает тексты SendText.
 type fakeTg struct {
 	// embedded содержит встроенную тестовую реализацию интерфейса.
@@ -423,11 +411,10 @@ func newRunOrch(
 	rec := &fakeRecorder{}
 
 	return &Orchestrator{
-		gen:         newTestGenerator(t, source),
-		snd:         delivery.NewDispatcher(&fakeTg{}, fakeSmb{}, nil, nil),
-		sentMsgRepo: fakeSaver{},
-		runs:        rec,
-		log:         slog.New(slog.DiscardHandler),
+		gen:  newTestGenerator(t, source),
+		snd:  delivery.NewDispatcher(&fakeTg{}, fakeSmb{}, nil, nil),
+		runs: rec,
+		log:  slog.New(slog.DiscardHandler),
 	}, rec
 }
 

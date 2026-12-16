@@ -93,6 +93,14 @@ func (p PeriodName) Range(now time.Time) (from, to time.Time, err error) {
 	return from, to, nil
 }
 
+// NextDayStart возвращает начало следующего календарного дня в часовом поясе now.
+func NextDayStart(now time.Time) time.Time {
+	year, month, day := now.Date()
+	tomorrow := time.Date(year, month, day+1, 0, 0, 0, 0, time.UTC)
+
+	return localDateStart(tomorrow, now.Location())
+}
+
 func localDateStart(date time.Time, location *time.Location) time.Time {
 	year, month, day := date.Date()
 	guess := time.Date(year, month, day, 0, 0, 0, 0, location)

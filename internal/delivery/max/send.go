@@ -131,3 +131,70 @@ func classifyResponse(resp *http.Response) error {
 
 	return retry.Permanent(outcome.MarkUnknown(statusErr))
 }
+
+// deleteMessage сохраняет код ошибки Max, который SDK отбрасывает при HTTP 200.
+func (ca *Adaptor) deleteMessage(ctx context.Context, messageID string) error {
+	target, err := url.Parse(ca.baseURL)
+	if err != nil {
+		return retry.Permanent(err)
+	}
+
+	target.Path, target.RawPath = "/messages", ""
+	target.RawQuery = url.Values{"message_id": {messageID}}.Encode()
+
+	req, err := http.NewRequestWithContext(
+		ctx,
+		http.MethodDelete,
+		target.String(),
+		http.NoBody,
+	)
+	if err != nil {
+		return retry.Permanent(err)
+	}
+
+	req.Header.Set(maxcli.AuthorizationHeader, ca.token.Value())
+
+	resp, err := outcome.Request(ca.http, req)
+
+	if outcome.Of(err) == outcome.Unknown {
+		return retry.Permanent(err)
+	}
+
+	if err != nil {
+		return err
+	}
+
+	defer resp.Body.Close()
+
+	if resp.StatusCode < http.StatusOK ||
+		resp.StatusCode >= http.StatusMultipleChoices {
+		err = classifyResponse(resp)
+		if apiErr, ok := errors.AsType[*maxcli.Error](
+			err,
+		); ok &&
+			maxMessageMissing(apiErr.Code) {
+			return nil
+		}
+
+		return err
+	}
+
+	var result struct {
+		Success bool   `json:"success"`
+		Code    string `json:"code"`
+	}
+
+	if err := json.NewDecoder(resp.Body).Decode(&result); err != nil {
+		return retry.Permanent(err)
+	}
+
+	if result.Success || maxMessageMissing(result.Code) {
+		return nil
+	}
+
+	return retry.Permanent(errors.New("failed to delete Max message"))
+}
+
+func maxMessageMissing(code string) bool {
+	return code == "not.found" || code == "message.not.found"
+}

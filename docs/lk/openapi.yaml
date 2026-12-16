@@ -4301,6 +4301,10 @@ components:
             report_version: {type: [integer, "null"], format: int32}
             scheduled_at: {type: [string, "null"], format: date-time}
             deadline_at: {type: [string, "null"], format: date-time}
+            cleanup_obligation_id:
+              type: string
+              format: uuid
+              description: Обязательство удаления, общее для всех попыток очистки этого сообщения.
             nodes:
               type: array
               items:

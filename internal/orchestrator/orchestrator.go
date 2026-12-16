@@ -30,17 +30,6 @@ type ReportLoader interface {
 	LoadQueuedRun(context.Context, sqlcgen.Run) (*models.Report, error)
 }
 
-// SentMsgSaver сохраняет информацию об отправленном сообщении, чтобы deleter
-// мог позже его удалить (например, сообщения в Telegram в конце дня).
-type SentMsgSaver interface {
-	// SaveTgMsg сохраняет отправленные сообщения для последующего удаления.
-	SaveTgMsg(
-		ctx context.Context,
-		reportName string,
-		msgs []models.SentMessage,
-	) error
-}
-
 // RunRecorder публикует итоги исполненных запусков.
 type RunRecorder interface {
 	Finished(context.Context, models.Run)
@@ -81,8 +70,6 @@ type Orchestrator struct {
 
 	// snd доставляет готовые отчёты.
 	snd MessageSender
-	// sentMsgRepo сохраняет сведения об отправленных сообщениях.
-	sentMsgRepo SentMsgSaver
 	// runs записывает результаты запусков отчётов.
 	runs RunRecorder
 
@@ -101,21 +88,19 @@ func New(
 	rl ReportLoader,
 	gen *generator.Generator,
 	snd MessageSender,
-	sentMsgRepo SentMsgSaver,
 	runs RunRecorder,
 	log *slog.Logger,
 ) *Orchestrator {
 	l := log.With(slog.Any("module", "orchestrator"))
 
 	return &Orchestrator{
-		EventC:      evC,
-		DeleteC:     delC,
-		rL:          rl,
-		gen:         gen,
-		snd:         snd,
-		sentMsgRepo: sentMsgRepo,
-		runs:        runs,
-		log:         l,
+		EventC:  evC,
+		DeleteC: delC,
+		rL:      rl,
+		gen:     gen,
+		snd:     snd,
+		runs:    runs,
+		log:     l,
 	}
 }
 
@@ -398,11 +383,18 @@ func (o *Orchestrator) HandleLoadedQueuedRun(
 		_, run, _ = o.generateFile(ctx, *report, run.Kind, prepared.Graph)
 	} else {
 		if o.deliveryJournal != nil {
+			var location *time.Location
+
+			if prepared.Graph != nil {
+				location = prepared.Graph.Location
+			}
+
 			ctx = intent.WithRun(
 				ctx,
 				o.deliveryJournal,
 				run.ID,
 				prepared.RecipientIDs,
+				location,
 			)
 		}
 
@@ -789,7 +781,7 @@ func (o *Orchestrator) deliver(
 		meta,
 		report.Recipients...)
 
-	resMsg, delivered, sendErr := o.snd.Send(ctx, msg)
+	_, delivered, sendErr := o.snd.Send(ctx, msg)
 	if sendErr != nil {
 		l.ErrorContext(
 			ctx,
@@ -798,21 +790,8 @@ func (o *Orchestrator) deliver(
 		)
 	}
 
-	if len(resMsg) == 0 {
+	if sendErr == nil {
 		l.InfoContext(ctx, "report generated")
-
-		return delivered, sendErr
-	}
-
-	l.InfoContext(
-		ctx,
-		"saving message to database",
-		slog.Any("report", report.Name),
-		slog.Any("message", resMsg),
-	)
-
-	if err := o.sentMsgRepo.SaveTgMsg(ctx, msg.ReportName, resMsg); err != nil {
-		l.WarnContext(ctx, "result msg save failed", slog.Any("error", err))
 	}
 
 	return delivered, sendErr

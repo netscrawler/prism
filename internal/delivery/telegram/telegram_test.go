@@ -4,6 +4,8 @@ import (
 	"context"
 	"io"
 	"log/slog"
+	"net/http"
+	"net/http/httptest"
 	"path"
 	"strings"
 	"testing"
@@ -64,4 +66,35 @@ func TestSendMediaUsesPhotoForSingleImage(t *testing.T) {
 	require.Len(t, sent, 1)
 	require.Equal(t, 17, sent[0].MessageID)
 	require.Equal(t, "image", photo.Data.String())
+}
+
+func TestDeleteMsgRecognizesTelegramMissingMessage(t *testing.T) {
+	t.Parallel()
+
+	server := httptest.NewServer(
+		http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.WriteHeader(http.StatusBadRequest)
+
+			_, _ = io.WriteString(
+				w,
+				`{"ok":false,"error_code":400,"description":"Bad Request: message to delete not found"}`,
+			)
+		}),
+	)
+	defer server.Close()
+
+	bot, err := telego.NewBot("1:"+strings.Repeat("a", 35),
+		telego.WithAPIServer(server.URL),
+		telego.WithAPICaller(HTTPCaller{Client: server.Client()}),
+	)
+	require.NoError(t, err)
+
+	adapter := NewChatAdaptor(bot, nil, slog.New(slog.DiscardHandler))
+	require.NoError(
+		t,
+		adapter.DeleteMsg(
+			t.Context(),
+			models.SentMessage{ChatID: 4, MessageID: 17},
+		),
+	)
 }

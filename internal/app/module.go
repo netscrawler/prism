@@ -3,6 +3,7 @@ package app
 
 import (
 	"context"
+	"sync"
 
 	apihttp "support_bot/internal/api/http"
 	"support_bot/internal/db/sqlcgen"
@@ -35,7 +36,6 @@ var Module = fx.Options(
 		*apihttp.Server,
 		*metrics.Server,
 		*sheduler.Sheduler,
-		*orchestrator.Deleter,
 	) {
 	}),
 	// Останавливаем приём и дожидаемся исполнителя до остановки его зависимостей.
@@ -45,6 +45,7 @@ var Module = fx.Options(
 		executor *runqueue.Executor,
 		queue *runqueue.Queue,
 		scheduler *sheduler.Sheduler,
+		deleter *orchestrator.Deleter,
 		orch *orchestrator.Orchestrator,
 		snapshots store.RunSnapshots,
 		db *postgres.DB,
@@ -65,7 +66,17 @@ var Module = fx.Options(
 		))
 		lc.Append(fx.Hook{
 			OnStart: func(ctx context.Context) error {
-				err := executor.Start(ctx, orch.HandleQueuedRun, scheduler.Run)
+				err := executor.Start(
+					ctx,
+					orch.HandleQueuedRun,
+					func(ctx context.Context) {
+						var workers sync.WaitGroup
+
+						workers.Go(func() { deleter.Run(ctx) })
+						scheduler.Run(ctx)
+						workers.Wait()
+					},
+				)
 				if err != nil {
 					cancel()
 				}

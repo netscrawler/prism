@@ -270,7 +270,6 @@ func prepareSnapshotWithoutGenerator(
 		nil,
 		nil,
 		nil,
-		nil,
 		snapshotRecorder{},
 		slog.Default(),
 	)

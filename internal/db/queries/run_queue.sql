@@ -28,7 +28,7 @@ select pg_advisory_xact_lock(1381322323, 2);
 -- name: ClaimRun :one
 with active as (
     select count(*) as total, count(*) filter (where kind = 'view') as views
-        from runs where state = 'running'
+        from runs where state = 'running' and kind <> 'cleanup'
 ), candidate as (
     select queued.id from runs queued cross join active
     where queued.state = 'queued'
@@ -88,7 +88,8 @@ update runs set state = 'cancelled', finished_at = clock_timestamp(),
 where state = 'queued' and report_id = sqlc.arg(report_id);
 
 -- name: ReportHasUnfinishedRuns :one
-select exists(select 1 from runs where report_id = sqlc.arg(report_id) and state in ('queued', 'running'));
+select exists(select 1 from runs
+              where report_id = sqlc.arg(report_id) and state in ('queued', 'running') and kind <> 'cleanup');
 
 -- name: CancelQueuedAuthorRuns :exec
 update runs set state = 'cancelled', finished_at = clock_timestamp(),
@@ -141,7 +142,7 @@ select name, revision, dsl from reports where id = $1 and active and not archive
 insert into runs(id, kind, state, report_id, report_name, report_revision, started_at, deadline_at)
 select sqlc.arg(id), 'public', 'running', sqlc.arg(report_id), sqlc.arg(report_name),
        sqlc.arg(report_revision), sqlc.arg(started_at), sqlc.arg(deadline_at)
-where (select count(*) from runs where state = 'running') < sqlc.arg(concurrency)::bigint
+where (select count(*) from runs where state = 'running' and kind <> 'cleanup') < sqlc.arg(concurrency)::bigint
   and not exists(select 1 from runs where state = 'queued')
 returning *;
 

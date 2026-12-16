@@ -153,6 +153,20 @@ type DedupState struct {
 	UpdatedAt pgtype.Timestamptz
 }
 
+type DeleteObligation struct {
+	ID            pgtype.UUID
+	Channel       string
+	ChatID        int64
+	ThreadID      int32
+	MessageID     string
+	DueAt         pgtype.Timestamptz
+	State         string
+	Attempts      int32
+	LastAttemptAt pgtype.Timestamptz
+	FirstFailedAt pgtype.Timestamptz
+	SourceRunID   pgtype.UUID
+}
+
 type DeliveryIntent struct {
 	ID          pgtype.UUID
 	RunID       pgtype.UUID
@@ -344,19 +358,6 @@ type Secret struct {
 	Revision       int64
 	UpdatedByID    pgtype.UUID
 	UpdatedByLogin string
-}
-
-type SentMessage struct {
-	ID           int32
-	ChatID       int64
-	ThreadID     int32
-	MessageID    int64
-	Title        string
-	SentAt       pgtype.Timestamptz
-	Deleted      bool
-	ReportName   string
-	MessageIDStr *string
-	ChType       string
 }
 
 type Session struct {

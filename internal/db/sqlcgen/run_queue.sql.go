@@ -72,7 +72,7 @@ func (q *Queries) CheckCronRunTarget(ctx context.Context, arg CheckCronRunTarget
 const claimRun = `-- name: ClaimRun :one
 with active as (
     select count(*) as total, count(*) filter (where kind = 'view') as views
-        from runs where state = 'running'
+        from runs where state = 'running' and kind <> 'cleanup'
 ), candidate as (
     select queued.id from runs queued cross join active
     where queued.state = 'queued'
@@ -538,7 +538,8 @@ func (q *Queries) NotifyRunQueued(ctx context.Context) error {
 }
 
 const reportHasUnfinishedRuns = `-- name: ReportHasUnfinishedRuns :one
-select exists(select 1 from runs where report_id = $1 and state in ('queued', 'running'))
+select exists(select 1 from runs
+              where report_id = $1 and state in ('queued', 'running') and kind <> 'cleanup')
 `
 
 func (q *Queries) ReportHasUnfinishedRuns(ctx context.Context, reportID pgtype.UUID) (bool, error) {
@@ -568,7 +569,7 @@ const startPublicRun = `-- name: StartPublicRun :one
 insert into runs(id, kind, state, report_id, report_name, report_revision, started_at, deadline_at)
 select $1, 'public', 'running', $2, $3,
        $4, $5, $6
-where (select count(*) from runs where state = 'running') < $7::bigint
+where (select count(*) from runs where state = 'running' and kind <> 'cleanup') < $7::bigint
   and not exists(select 1 from runs where state = 'queued')
 returning id, kind, state, report_id, report_name, report_revision, author_id, author_login, cron_id, event_type, scheduled_at, created_at, started_at, finished_at, deadline_at, error_code, error_message, skip_reason, snapshot, data_hash
 `

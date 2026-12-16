@@ -8,12 +8,14 @@ import (
 	"fmt"
 	"log/slog"
 	"slices"
+	"strings"
 
 	"support_bot/internal/delivery/guard"
 	"support_bot/internal/models"
 	"support_bot/internal/pkg/retry"
 
 	"github.com/mymmrac/telego"
+	"github.com/mymmrac/telego/telegoapi"
 	"golang.org/x/time/rate"
 )
 
@@ -263,10 +265,16 @@ func (ca *ChatAdaptor) DeleteMsg(
 	message models.SentMessage,
 ) error {
 	return ca.do(ctx, "telegram.DeleteMsg", func(ctx context.Context) error {
-		return ca.bot.DeleteMessage(ctx, &telego.DeleteMessageParams{
+		err := ca.bot.DeleteMessage(ctx, &telego.DeleteMessageParams{
 			MessageID: message.MessageID,
 			ChatID:    telego.ChatID{ID: message.ChatID},
 		})
+		if apiErr, ok := errors.AsType[*telegoapi.Error](err); ok &&
+			apiErr.ErrorCode == 400 && strings.Contains(apiErr.Description, "message to delete not found") {
+			return nil
+		}
+
+		return err
 	})
 }
 

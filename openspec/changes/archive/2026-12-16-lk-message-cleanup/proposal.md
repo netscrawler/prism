@@ -22,6 +22,6 @@
 
 ## Impact
 
-- БД: `delete_obligations` вместо привязки `sent_messages` к отчёту (следующий `NNN`, `sqlc.yaml`).
+- БД: пустой реестр `delete_obligations` вместо `sent_messages` (следующий `NNN`, `sqlc.yaml`). Ранее отправленные сообщения остаются в чатах.
 - Код: `internal/orchestrator/deleter.go`, запись обязательства при доставке (L7.5), журнал запусков `cleanup`, административное уведомление.
 - Предпосылки: L7.1–L7.7 в архиве.

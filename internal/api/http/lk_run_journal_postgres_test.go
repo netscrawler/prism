@@ -132,6 +132,27 @@ func TestPostgresLKRunJournalDeliveries(t *testing.T) {
 	require.JSONEq(t, "[]", string(old["deliveries"]))
 	require.Contains(t, string(old["error"]), `"code":"delivery_failed"`)
 
+	cleanup, obligation := uuid.New(), uuid.New()
+
+	_, err = fixture.pool.Exec(t.Context(), `
+		insert into runs (id,kind,state,snapshot,error_code)
+		values ($1,'cleanup','failed',jsonb_build_object('cleanup_obligation_id',$2::uuid),'cleanup_failed')
+	`, cleanup, obligation)
+	require.NoError(t, err)
+
+	cleanupDetail := read(editorToken, "/"+cleanup.String())
+	require.JSONEq(
+		t,
+		fmt.Sprintf("%q", obligation),
+		string(cleanupDetail["cleanup_obligation_id"]),
+	)
+	require.Contains(
+		t,
+		string(cleanupDetail["error"]),
+		`"code":"cleanup_failed"`,
+	)
+	require.NotContains(t, old, "cleanup_obligation_id")
+
 	_, err = fixture.pool.Exec(t.Context(), `
 		update runs set state = 'interrupted', error_code = 'delivery_unknown' where id = $1
 	`, run)

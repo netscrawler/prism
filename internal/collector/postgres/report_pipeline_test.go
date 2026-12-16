@@ -181,7 +181,6 @@ func TestV2HTMLIsDownloadableWithoutDelivery(t *testing.T) {
 		gen,
 		nil,
 		nil,
-		nil,
 		slog.New(slog.DiscardHandler),
 	)
 	file, err := orch.Generate(ctx, report)
@@ -322,7 +321,6 @@ func executeReport(
 		graphReportLoader{report},
 		gen,
 		sender,
-		nil,
 		journal,
 		slog.New(slog.DiscardHandler),
 	)
