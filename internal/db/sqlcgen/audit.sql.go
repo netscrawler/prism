@@ -59,8 +59,9 @@ func (q *Queries) InsertAuditEvent(ctx context.Context, arg InsertAuditEventPara
 }
 
 const listAuditEvents = `-- name: ListAuditEvents :one
-with matching as (
-    select id, created_at
+with page as (
+    select id, created_at, actor_id, actor_login, host(actor_ip) as actor_ip,
+           method, action, object_type, object_key, result, details, request_id
     from audit_events
     where ($1::uuid is null or actor_id = $1::uuid)
       and created_at >= $2::timestamptz
@@ -69,20 +70,22 @@ with matching as (
       and ($5::text is null or object_key = $5::text)
       and ($6::timestamptz is null or created_at >= $6::timestamptz)
       and ($7::timestamptz is null or created_at < $7::timestamptz)
-), page as (
-    select id
-    from matching
     order by created_at desc, id desc
     limit $9::bigint offset $8::bigint
-), projected as (
-    select a.id, a.created_at, a.actor_id, a.actor_login, host(a.actor_ip) as actor_ip,
-           a.method, a.action, a.object_type, a.object_key, a.result, a.details, a.request_id
-    from page
-    join audit_events a on a.id = page.id
 )
-select (select count(*) from matching)::bigint as total,
-       coalesce(jsonb_agg(projected order by projected.created_at desc, projected.id desc), '[]'::jsonb)::jsonb as items
-from projected
+select (
+    select count(*)
+    from audit_events
+    where ($1::uuid is null or actor_id = $1::uuid)
+      and created_at >= $2::timestamptz
+      and ($3::text is null or action = $3::text)
+      and ($4::text is null or object_type = $4::text)
+      and ($5::text is null or object_key = $5::text)
+      and ($6::timestamptz is null or created_at >= $6::timestamptz)
+      and ($7::timestamptz is null or created_at < $7::timestamptz)
+)::bigint as total,
+       coalesce(jsonb_agg(page order by page.created_at desc, page.id desc), '[]'::jsonb)::jsonb as items
+from page
 `
 
 type ListAuditEventsParams struct {
@@ -102,6 +105,8 @@ type ListAuditEventsRow struct {
 	Items []byte
 }
 
+// Keep the page and count predicates in sync. The bounded page can use the
+// created_at/id index without sorting a materialized copy of all matching rows.
 func (q *Queries) ListAuditEvents(ctx context.Context, arg ListAuditEventsParams) (ListAuditEventsRow, error) {
 	row := q.db.QueryRow(ctx, listAuditEvents,
 		arg.ActorID,

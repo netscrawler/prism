@@ -93,12 +93,26 @@ func TestOpenAPI_MatchesRoutes(t *testing.T) {
 	var registered []string
 
 	for _, r := range s.Router().Routes() {
-		if r.Method == "" || r.Pattern == specPath {
+		if r.Method == "" {
 			continue
 		}
 
 		registered = append(registered, r.Method+" "+r.Pattern)
 	}
+
+	notDoc, notReg := diffRoutes(registered, documentedRoutes(t))
+	for _, r := range notDoc {
+		t.Errorf("route registered but missing in OpenAPI: %s", r)
+	}
+
+	for _, r := range notReg {
+		t.Errorf("route in OpenAPI but not registered: %s", r)
+	}
+}
+
+// documentedRoutes returns the method and path template of each OpenAPI operation.
+func documentedRoutes(t *testing.T) []string {
+	t.Helper()
 
 	var spec struct {
 		// Paths — пути, описанные в OpenAPI.
@@ -112,10 +126,6 @@ func TestOpenAPI_MatchesRoutes(t *testing.T) {
 	var documented []string
 
 	for path, ops := range spec.Paths {
-		if path == specPath {
-			continue
-		}
-
 		for m := range ops {
 			if slices.Contains(
 				[]string{"get", "post", "put", "patch", "delete", "head"},
@@ -126,14 +136,9 @@ func TestOpenAPI_MatchesRoutes(t *testing.T) {
 		}
 	}
 
-	notDoc, notReg := diffRoutes(registered, documented)
-	for _, r := range notDoc {
-		t.Errorf("route registered but missing in OpenAPI: %s", r)
-	}
+	slices.Sort(documented)
 
-	for _, r := range notReg {
-		t.Errorf("route in OpenAPI but not registered: %s", r)
-	}
+	return documented
 }
 
 // TestOpenAPI_Served проверяет выдачу описания OpenAPI по HTTP.

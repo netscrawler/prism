@@ -467,8 +467,8 @@ func TestUsersList_QReachesSQL(t *testing.T) {
 			).WillReturnRows(
 				usrViewRow(usrID, "petrov", "local", false, 1),
 			)
-			p.ExpectQuery(accGrpsQ).WithArgs(pg(usrID)).
-				WillReturnRows(pgxmock.NewRows([]string{"id", "name"}))
+			p.ExpectQuery(accGrpsQ).WithArgs([]pgtype.UUID{pg(usrID)}).
+				WillReturnRows(pgxmock.NewRows([]string{"account_id", "id", "name"}))
 		},
 		http.MethodGet, "/api/v1/lk/users?q=pet&role=viewer", "",
 	)

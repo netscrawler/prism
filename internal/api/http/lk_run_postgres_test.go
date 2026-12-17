@@ -45,6 +45,8 @@ func TestPostgresLKRunReplayChecksAccessBeforeQueue(t *testing.T) {
 		http.StatusAccepted,
 		"",
 	)
+	validateOpenAPIResponse(t, "POST /api/v1/lk/reports/{id}/runs", accepted)
+
 	runID := acceptedRunID(t, accepted)
 	require.Equal(
 		t,

@@ -182,6 +182,7 @@ paths:
         отсутствующая cookie даёт 204 без действий. Для действующей сессии
         нужен верный X-CSRF-Token (csrf_failed).
       security:
+        - {}
         - cookieAuth: []
           csrfToken: []
       responses:
@@ -201,9 +202,10 @@ paths:
       summary: Профиль текущей учётки
       security:
         - cookieAuth: []
+        - bearerAuth: []
       responses:
         "200":
-          description: Профиль и CSRF-токен сессии
+          description: Профиль и CSRF-токен сессии. При входе по Bearer поле csrf_token равно null.
           content:
             application/json:
               schema:
@@ -550,6 +552,7 @@ paths:
       security:
         - cookieAuth: []
           csrfToken: []
+        - bearerAuth: []
       parameters:
         - name: id
           in: path
@@ -833,6 +836,7 @@ paths:
       security:
         - cookieAuth: []
           csrfToken: []
+        - bearerAuth: []
       requestBody:
         required: true
         content:
@@ -1161,6 +1165,7 @@ paths:
       security:
         - cookieAuth: []
           csrfToken: []
+        - bearerAuth: []
       requestBody:
         required: true
         content:

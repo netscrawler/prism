@@ -178,6 +178,8 @@ func TestServer_IssueTelegramLinkCode(t *testing.T) {
 			t.Fatalf("request %d: %d %s", i+1, rec.Code, rec.Body)
 		}
 
+		validateOpenAPIResponse(t, "POST /api/v1/auth/telegram-link", rec)
+
 		var body struct {
 			Code      string `json:"code"`
 			ExpiresAt string `json:"expires_at"`

@@ -50,6 +50,7 @@ func TestEditorDictionaries(t *testing.T) {
 
 	rec := call("/api/v1/lk/dictionaries")
 	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	validateOpenAPIResponse(t, "GET /api/v1/lk/dictionaries", rec)
 	require.JSONEq(t, `{
 		"connections": [{"name": "inventory", "kind": "http"}, {"name": "orders", "kind": "postgres"}],
 		"export_formats": ["csv", "html", "pdf", "png", "text", "xlsx"],
@@ -77,6 +78,7 @@ func TestEditorComponents(t *testing.T) {
 
 	rec := call("/api/v1/lk/components")
 	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	validateOpenAPIResponse(t, "GET /api/v1/lk/components", rec)
 
 	var catalog []struct {
 		Name       string          `json:"name"`

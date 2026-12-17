@@ -164,6 +164,7 @@ func TestPostgresLKAudit(t *testing.T) {
 	}
 
 	rec := get(adminToken, filters, http.StatusOK)
+	validateOpenAPIResponse(t, "GET "+path, rec)
 
 	var page httplib.List[event]
 

@@ -49,6 +49,7 @@ func TestLKEditorReportContracts(t *testing.T) {
 	require.Equal(t, http.StatusOK, catalog.Code, catalog.Body.String())
 	require.NoError(t, pool.ExpectationsWereMet())
 
+	validateOpenAPIResponse(t, "GET /api/v1/lk/schema/report", schema)
 	checkCatalogSchemas(t, schema.Body.Bytes(), catalog.Body.Bytes())
 
 	rawSchema, err := jsonschema.UnmarshalJSON(

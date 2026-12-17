@@ -1,7 +1,6 @@
 package http
 
 import (
-	"bytes"
 	"context"
 	"encoding/base64"
 	"encoding/json"
@@ -12,7 +11,6 @@ import (
 	"testing"
 	"time"
 
-	openapi "support_bot/docs/lk"
 	"support_bot/internal/api/http/handlers"
 	"support_bot/internal/auth"
 	"support_bot/internal/auth/ldap"
@@ -27,9 +25,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/pashagolub/pgxmock/v4"
-	"github.com/santhosh-tekuri/jsonschema/v6"
 	"github.com/stretchr/testify/require"
-	"gopkg.in/yaml.v3"
 )
 
 func TestSystemStatusDegrades(t *testing.T) {
@@ -101,7 +97,7 @@ func TestSystemStatusDegrades(t *testing.T) {
 		status.New(pool, "v1.2.3", nil, func() bool { return true }, cleanups),
 	)
 	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
-	validateSystemStatusContract(t, rec.Body.Bytes())
+	validateOpenAPIResponse(t, "GET /api/v1/lk/system/status", rec)
 	require.Equal(t, "no-store", rec.Header().Get("Cache-Control"))
 	require.NotContains(t, rec.Body.String(), dsn)
 	require.Contains(
@@ -202,7 +198,7 @@ func TestPostgresSystemStatusA24(t *testing.T) {
 		nil,
 	))
 	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
-	validateSystemStatusContract(t, rec.Body.Bytes())
+	validateOpenAPIResponse(t, "GET /api/v1/lk/system/status", rec)
 	require.Contains(t, rec.Body.String(), `"build_version":"v1.2.3"`)
 	require.Contains(t, rec.Body.String(), `"database":{"available":true}`)
 	require.Contains(t, rec.Body.String(), `"schema":{"version":2}`)
@@ -227,37 +223,6 @@ func TestPostgresSystemStatusA24(t *testing.T) {
 	for _, private := range []string{ldapHost, ldapDN, ldapPass, connName, connHost, connPass, dsn} {
 		require.NotContains(t, rec.Body.String(), private)
 	}
-}
-
-func validateSystemStatusContract(t *testing.T, data []byte) {
-	t.Helper()
-
-	var spec struct {
-		Components struct {
-			Schemas map[string]any `yaml:"schemas"`
-		} `yaml:"components"`
-	}
-
-	require.NoError(t, yaml.Unmarshal(openapi.Spec, &spec))
-	require.Contains(t, spec.Components.Schemas, "SystemStatus")
-
-	const schemaURL = "https://example.test/system-status.schema.json"
-
-	compiler := jsonschema.NewCompiler()
-	require.NoError(
-		t,
-		compiler.AddResource(
-			schemaURL,
-			spec.Components.Schemas["SystemStatus"],
-		),
-	)
-
-	schema, err := compiler.Compile(schemaURL)
-	require.NoError(t, err)
-
-	payload, err := jsonschema.UnmarshalJSON(bytes.NewReader(data))
-	require.NoError(t, err)
-	require.NoError(t, schema.Validate(payload))
 }
 
 func systemStatusResponse(

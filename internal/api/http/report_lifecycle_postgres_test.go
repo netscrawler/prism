@@ -2,6 +2,7 @@ package http
 
 import (
 	"net/http"
+	"strings"
 	"testing"
 
 	"support_bot/internal/audit"
@@ -41,6 +42,14 @@ func TestPostgresLKReportLifecycle(t *testing.T) {
 		http.StatusBadRequest,
 	)
 
+	reportID := strings.TrimPrefix(path, reportWritePath+"/")
+	_, err := editor.pool.Exec(
+		t.Context(),
+		"update reports set all_access = true where id = $1",
+		reportID,
+	)
+	require.NoError(t, err)
+
 	access := editor.call(
 		t,
 		http.MethodPut,
@@ -52,6 +61,13 @@ func TestPostgresLKReportLifecycle(t *testing.T) {
 	require.Contains(t, access.Body.String(), `"version":1`)
 	require.Contains(t, access.Body.String(), `"scheduler":`)
 	require.NotEqual(t, etag, access.Header().Get("ETag"))
+
+	var all bool
+
+	require.NoError(t, editor.pool.QueryRow(
+		t.Context(), "select all_access from reports where id = $1", reportID,
+	).Scan(&all))
+	require.False(t, all)
 
 	editor.call(
 		t,
@@ -150,7 +166,7 @@ func TestPostgresLKReportLifecycle(t *testing.T) {
 
 	admin.actor.Role = auth.RoleAdmin
 
-	_, err := admin.pool.Exec(
+	_, err = admin.pool.Exec(
 		t.Context(),
 		"update accounts set role = 'admin' where id = $1",
 		admin.actor.AccountID,

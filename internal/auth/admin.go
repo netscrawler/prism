@@ -408,8 +408,7 @@ func (a *Admin) Get(
 	return a.snapshot(row, groups), nil
 }
 
-// List возвращает страницу учёток и общее число по фильтру;
-// группы каждой учётки дочитываются отдельно.
+// List возвращает страницу учёток с группами и общее число по фильтру.
 func (a *Admin) List(
 	ctx context.Context,
 	f AdminListFilter,
@@ -431,18 +430,31 @@ func (a *Admin) List(
 		return nil, 0, fmt.Errorf("list accounts: %w", err)
 	}
 
-	items := make([]AdminAccount, 0, len(rows))
+	if len(rows) == 0 {
+		return []AdminAccount{}, total, nil
+	}
 
-	for _, row := range rows {
-		groups, err := q.ListAccountGroups(ctx, row.ID)
-		if err != nil {
-			return nil, 0, fmt.Errorf("list account groups: %w", err)
-		}
+	ids := make([]pgtype.UUID, len(rows))
+	for i, row := range rows {
+		ids[i] = row.ID
+	}
 
-		items = append(
-			items,
-			a.snapshot(sqlcgen.GetAccountByIDRow(row), groups),
+	groups, err := q.ListAccountGroupsForAccounts(ctx, ids)
+	if err != nil {
+		return nil, 0, fmt.Errorf("list account groups: %w", err)
+	}
+
+	byAccount := make(map[pgtype.UUID][]sqlcgen.ListAccountGroupsRow)
+	for _, group := range groups {
+		byAccount[group.AccountID] = append(
+			byAccount[group.AccountID],
+			sqlcgen.ListAccountGroupsRow{ID: group.ID, Name: group.Name},
 		)
+	}
+
+	items := make([]AdminAccount, len(rows))
+	for i, row := range rows {
+		items[i] = a.snapshot(sqlcgen.GetAccountByIDRow(row), byAccount[row.ID])
 	}
 
 	return items, total, nil

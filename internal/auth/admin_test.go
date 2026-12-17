@@ -1304,7 +1304,7 @@ func TestAdminList(t *testing.T) {
 
 	pool.ExpectQuery(countAccSQL).WithArgs(
 		pgxmock.AnyArg(), pgxmock.AnyArg(), pgxmock.AnyArg(), pgxmock.AnyArg(),
-	).WillReturnRows(countRow(2))
+	).WillReturnRows(countRow(3))
 	pool.ExpectQuery(listAccSQL).WithArgs(
 		pgxmock.AnyArg(), pgxmock.AnyArg(), pgxmock.AnyArg(),
 		pgxmock.AnyArg(), pgxmock.AnyArg(), pgxmock.AnyArg(),
@@ -1316,17 +1316,23 @@ func TestAdminList(t *testing.T) {
 				pgtype.Timestamptz{}, ts(0), ts(0), int64(1), false,
 			).
 			AddRow(
-				pgID(pwTarget), "beta", "Иванов И И", "i@x.io", "local",
+				pgID(admB), "beta", "Иванов И И", "i@x.io", "local",
 				"admin", []string{}, false, false, 0,
 				pgtype.Timestamptz{}, ts(0), ts(0), int64(2), true,
 			),
 	)
-	pool.ExpectQuery(accGrpsSQL).WithArgs(pgID(pwTarget)).
-		WillReturnRows(groupRows())
-	pool.ExpectQuery(accGrpsSQL).WithArgs(pgID(pwTarget)).
-		WillReturnRows(groupRows(admG1))
+	pool.ExpectQuery("ListAccountGroupsForAccounts").
+		WithArgs([]pgtype.UUID{pgID(pwTarget), pgID(admB)}).
+		WillReturnRows(
+			pgxmock.NewRows([]string{"account_id", "id", "name"}).
+				AddRow(pgID(admB), pgID(admG1), "Group A").
+				AddRow(pgID(admB), pgID(admG0), "Group Z"),
+		)
 
-	items, total, err := a.List(t.Context(), AdminListFilter{Limit: 50})
+	items, total, err := a.List(
+		t.Context(),
+		AdminListFilter{Limit: 2, Offset: 1},
+	)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1335,14 +1341,16 @@ func TestAdminList(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if total != 2 || len(items) != 2 {
+	if total != 3 || len(items) != 2 {
 		t.Fatalf("total = %d, items = %d", total, len(items))
 	}
 
 	if items[0].Login != "alpha" || items[0].Revision != 1 ||
-		items[0].TelegramLinked || !items[1].TelegramLinked ||
-		len(items[1].Groups) != 1 ||
-		items[1].Groups[0].ID != admG1 {
+		items[0].TelegramLinked || len(items[0].Groups) != 0 ||
+		items[1].Login != "beta" || !items[1].TelegramLinked ||
+		!slices.Equal(items[1].Groups, []AccountGroup{
+			{ID: admG1, Name: "Group A"}, {ID: admG0, Name: "Group Z"},
+		}) {
 		t.Fatalf("items = %+v", items)
 	}
 }

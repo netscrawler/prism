@@ -109,6 +109,13 @@ func TestPostgresLKRunArtifactDownload(t *testing.T) {
 	)
 	require.Equal(t, 1, count)
 
+	const reportsPath = "/api/v1/lk/reports"
+
+	page := readArtifact(t, fixture, owner, reportsPath, http.StatusOK, "")
+	validateOpenAPIResponse(t, "GET "+reportsPath, page)
+	require.Contains(t, page.Body.String(), `"total":1`)
+	require.Contains(t, page.Body.String(), report.String())
+
 	execArtifactSQL(
 		t,
 		fixture,
@@ -117,6 +124,18 @@ func TestPostgresLKRunArtifactDownload(t *testing.T) {
 	)
 	readArtifact(t, fixture, owner, url, http.StatusNotFound, "not_found")
 	readArtifact(t, fixture, owner, runURL, http.StatusNotFound, "not_found")
+	readArtifact(
+		t,
+		fixture,
+		owner,
+		reportsPath+"/"+report.String(),
+		http.StatusNotFound,
+		"not_found",
+	)
+
+	page = readArtifact(t, fixture, owner, reportsPath, http.StatusOK, "")
+	require.JSONEq(t, `{"items":[],"total":0}`, page.Body.String())
+
 	execArtifactSQL(
 		t,
 		fixture,

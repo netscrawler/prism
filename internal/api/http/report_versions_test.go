@@ -144,6 +144,11 @@ func TestPostgresLKReportVersions(t *testing.T) {
 	require.Empty(t, history.Items[1].DSL)
 
 	snapshot := f.call(t, http.MethodGet, versions+"/1", "", "", http.StatusOK)
+	validateOpenAPIResponse(
+		t,
+		"GET /api/v1/lk/reports/{id}/versions/{version}",
+		snapshot,
+	)
 	require.Contains(
 		t,
 		snapshot.Body.String(),
@@ -216,6 +221,7 @@ func TestPostgresLKReportVersions(t *testing.T) {
 	const rollbackBody = `{"version":1,"comment":"restore first"}`
 
 	viewer.call(t, http.MethodGet, versions, "", "", http.StatusNotFound)
+	viewer.call(t, http.MethodGet, versions+"/1", "", "", http.StatusNotFound)
 	viewer.call(
 		t,
 		http.MethodPost,
@@ -227,6 +233,7 @@ func TestPostgresLKReportVersions(t *testing.T) {
 
 	groupID := addReportVersionViewer(t, viewer, reportID)
 	viewer.call(t, http.MethodGet, versions, "", "", http.StatusForbidden)
+	viewer.call(t, http.MethodGet, versions+"/1", "", "", http.StatusForbidden)
 	viewer.call(
 		t,
 		http.MethodGet,

@@ -94,6 +94,8 @@ func TestPostgresLKReportWrite(t *testing.T) {
 		1,
 	)
 
+	active = strings.Replace(active, "first note", strings.Repeat("я", 1001), 1)
+
 	bad = f.call(
 		t,
 		http.MethodPost,
@@ -107,16 +109,36 @@ func TestPostgresLKReportWrite(t *testing.T) {
 		bad.Body.String(),
 		`"code":"initially_inactive_required"`,
 	)
+	validateOpenAPIResponse(t, "POST /api/v1/lk/reports", bad)
+
+	var failure struct {
+		Fields []struct {
+			Path string `json:"path"`
+			Code string `json:"code"`
+		} `json:"fields"`
+	}
+
+	require.NoError(t, json.Unmarshal(bad.Body.Bytes(), &failure))
+	require.Len(t, failure.Fields, 2)
+	require.Equal(t, "/active", failure.Fields[0].Path)
+	require.Equal(t, "/comment", failure.Fields[1].Path)
+	require.Equal(t, "invalid_comment", failure.Fields[1].Code)
 
 	ok := f.call(
 		t,
 		http.MethodPost,
 		reportWritePath+"/validate",
-		reportWriteBody,
+		strings.Replace(
+			reportWriteBody,
+			"first note",
+			strings.Repeat("я", 1000),
+			1,
+		),
 		"",
 		http.StatusOK,
 	)
 	require.JSONEq(t, `{"valid":true,"fields":[]}`, ok.Body.String())
+	validateOpenAPIResponse(t, "POST /api/v1/lk/reports/validate", ok)
 
 	created := f.call(
 		t,
@@ -126,6 +148,8 @@ func TestPostgresLKReportWrite(t *testing.T) {
 		"",
 		http.StatusCreated,
 	)
+	validateOpenAPIResponse(t, "POST /api/v1/lk/reports", created)
+
 	path, etag := created.Header().Get("Location"), created.Header().Get("ETag")
 	require.True(t, strings.HasPrefix(path, reportWritePath+"/"))
 	require.NotEmpty(t, etag)

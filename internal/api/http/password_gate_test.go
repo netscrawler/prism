@@ -94,6 +94,7 @@ func TestServer_PasswordChangeRequired(t *testing.T) {
 	lookupGate(pool, true)
 
 	rec := call("/api/v1/auth/sessions")
+	validateOpenAPIResponse(t, "GET /api/v1/auth/sessions", rec)
 
 	var blocked struct {
 		// Error — сведения об ошибке HTTP-ответа.
@@ -112,6 +113,7 @@ func TestServer_PasswordChangeRequired(t *testing.T) {
 	lookupGate(pool, true)
 
 	rec = call("/api/v1/auth/me")
+	validateOpenAPIResponse(t, "GET /api/v1/auth/me", rec)
 
 	var me struct {
 		// MustChangePassword — требуется ли пользователю сменить пароль.
@@ -148,6 +150,8 @@ func TestServer_PasswordChangeRequired(t *testing.T) {
 	if rec = call("/api/v1/auth/sessions"); rec.Code != http.StatusOK {
 		t.Fatalf("after change: %d %s", rec.Code, rec.Body)
 	}
+
+	validateOpenAPIResponse(t, "GET /api/v1/auth/sessions", rec)
 
 	if err := pool.ExpectationsWereMet(); err != nil {
 		t.Fatal(err)

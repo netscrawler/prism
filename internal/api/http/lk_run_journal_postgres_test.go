@@ -97,6 +97,13 @@ func TestPostgresLKRunJournalDeliveries(t *testing.T) {
 		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
 		require.NotContains(t, rec.Body.String(), "private_")
 
+		operation := "GET /api/v1/lk/runs"
+		if suffix != "" {
+			operation += "/{id}"
+		}
+
+		validateOpenAPIResponse(t, operation, rec)
+
 		var body map[string]json.RawMessage
 
 		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &body))

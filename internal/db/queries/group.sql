@@ -45,6 +45,13 @@ join access_groups g on g.id = ag.group_id
 where ag.account_id = $1
 order by g.name_norm;
 
+-- name: ListAccountGroupsForAccounts :many
+select ag.account_id, g.id, g.name
+from account_groups ag
+join access_groups g on g.id = ag.group_id
+where ag.account_id = any(sqlc.arg(account_ids)::uuid[])
+order by ag.account_id, g.name_norm;
+
 -- name: DeleteAccountGroups :exec
 delete from account_groups where account_id = $1;
 

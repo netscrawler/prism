@@ -210,6 +210,40 @@ func (q *Queries) ListAccountGroups(ctx context.Context, accountID pgtype.UUID) 
 	return items, nil
 }
 
+const listAccountGroupsForAccounts = `-- name: ListAccountGroupsForAccounts :many
+select ag.account_id, g.id, g.name
+from account_groups ag
+join access_groups g on g.id = ag.group_id
+where ag.account_id = any($1::uuid[])
+order by ag.account_id, g.name_norm
+`
+
+type ListAccountGroupsForAccountsRow struct {
+	AccountID pgtype.UUID
+	ID        pgtype.UUID
+	Name      string
+}
+
+func (q *Queries) ListAccountGroupsForAccounts(ctx context.Context, accountIds []pgtype.UUID) ([]ListAccountGroupsForAccountsRow, error) {
+	rows, err := q.db.Query(ctx, listAccountGroupsForAccounts, accountIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListAccountGroupsForAccountsRow
+	for rows.Next() {
+		var i ListAccountGroupsForAccountsRow
+		if err := rows.Scan(&i.AccountID, &i.ID, &i.Name); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listGroupAccountIDs = `-- name: ListGroupAccountIDs :many
 select account_id from account_groups where group_id = $1
 `

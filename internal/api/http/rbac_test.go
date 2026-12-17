@@ -5,6 +5,8 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"regexp"
+	"strings"
 	"testing"
 	"time"
 
@@ -13,10 +15,21 @@ import (
 	"support_bot/internal/auth"
 	"support_bot/internal/lk"
 	"support_bot/internal/pkg/httplib"
+
+	"github.com/stretchr/testify/require"
 )
 
-// Матрица «маршрут × роль» захардкожена по ТЗ 4.1, а не читается из кода
-// internal/auth: self.manage — все роли, users.manage — только admin.
+const (
+	editorDelivery = "editor+manage_delivery"
+	editorPublish  = "editor+publish_reports"
+)
+
+var deliveryWriteRoles = map[string]bool{
+	auth.RoleAdmin: true,
+	editorDelivery: true,
+}
+
+// routeRoles задаёт ожидания для защищённых маршрутов по §4.1 ТЗ ЛК.
 var routeRoles = map[string]map[string]bool{
 	"GET /api/v1/lk/audit":         {auth.RoleAdmin: true},
 	"GET /api/v1/lk/system/status": {auth.RoleAdmin: true},
@@ -84,7 +97,10 @@ var routeRoles = map[string]map[string]bool{
 	"GET /api/v1/lk/reports/{id}/links": {
 		auth.RoleAdmin: true, auth.RoleEditor: true,
 	},
-	"POST /api/v1/lk/reports/{id}/links": {auth.RoleAdmin: true},
+	"POST /api/v1/lk/reports/{id}/links": {
+		auth.RoleAdmin: true,
+		editorPublish:  true,
+	},
 	"DELETE /api/v1/lk/links/{id}": {
 		auth.RoleAdmin: true, auth.RoleEditor: true,
 	},
@@ -206,18 +222,18 @@ var routeRoles = map[string]map[string]bool{
 		auth.RoleAdmin:  true,
 		auth.RoleEditor: true,
 	},
-	"POST /api/v1/lk/recipients":        {auth.RoleAdmin: true},
-	"PUT /api/v1/lk/recipients/{id}":    {auth.RoleAdmin: true},
-	"DELETE /api/v1/lk/recipients/{id}": {auth.RoleAdmin: true},
+	"POST /api/v1/lk/recipients":        deliveryWriteRoles,
+	"PUT /api/v1/lk/recipients/{id}":    deliveryWriteRoles,
+	"DELETE /api/v1/lk/recipients/{id}": deliveryWriteRoles,
 	"GET /api/v1/lk/alert-rules": {
 		auth.RoleAdmin: true, auth.RoleEditor: true,
 	},
 	"GET /api/v1/lk/alert-rules/{id}": {
 		auth.RoleAdmin: true, auth.RoleEditor: true,
 	},
-	"POST /api/v1/lk/alert-rules":        {auth.RoleAdmin: true},
-	"PUT /api/v1/lk/alert-rules/{id}":    {auth.RoleAdmin: true},
-	"DELETE /api/v1/lk/alert-rules/{id}": {auth.RoleAdmin: true},
+	"POST /api/v1/lk/alert-rules":        deliveryWriteRoles,
+	"PUT /api/v1/lk/alert-rules/{id}":    deliveryWriteRoles,
+	"DELETE /api/v1/lk/alert-rules/{id}": deliveryWriteRoles,
 	"GET /api/v1/lk/chats": {
 		auth.RoleAdmin:  true,
 		auth.RoleEditor: true,
@@ -226,9 +242,9 @@ var routeRoles = map[string]map[string]bool{
 		auth.RoleAdmin:  true,
 		auth.RoleEditor: true,
 	},
-	"POST /api/v1/lk/chats":        {auth.RoleAdmin: true},
-	"PUT /api/v1/lk/chats/{id}":    {auth.RoleAdmin: true},
-	"DELETE /api/v1/lk/chats/{id}": {auth.RoleAdmin: true},
+	"POST /api/v1/lk/chats":        deliveryWriteRoles,
+	"PUT /api/v1/lk/chats/{id}":    deliveryWriteRoles,
+	"DELETE /api/v1/lk/chats/{id}": deliveryWriteRoles,
 	"GET /api/v1/lk/crons": {
 		auth.RoleAdmin:  true,
 		auth.RoleEditor: true,
@@ -237,9 +253,9 @@ var routeRoles = map[string]map[string]bool{
 		auth.RoleAdmin:  true,
 		auth.RoleEditor: true,
 	},
-	"POST /api/v1/lk/crons":        {auth.RoleAdmin: true},
-	"PUT /api/v1/lk/crons/{id}":    {auth.RoleAdmin: true},
-	"DELETE /api/v1/lk/crons/{id}": {auth.RoleAdmin: true},
+	"POST /api/v1/lk/crons":        deliveryWriteRoles,
+	"PUT /api/v1/lk/crons/{id}":    deliveryWriteRoles,
+	"DELETE /api/v1/lk/crons/{id}": deliveryWriteRoles,
 	"GET /api/v1/lk/users": {
 		auth.RoleAdmin: true,
 	},
@@ -280,11 +296,6 @@ var routeRoles = map[string]map[string]bool{
 	"DELETE /api/v1/lk/groups/{group_id}": {auth.RoleAdmin: true},
 }
 
-// matrixRoles перечисляет роли для проверки матрицы доступа.
-var matrixRoles = []string{
-	auth.RoleAdmin, auth.RoleEditor, auth.RoleViewer,
-}
-
 // newServer строит сервер с включённым lk — как в openapi_test.
 func newServer() *Server {
 	log := slog.New(slog.DiscardHandler)
@@ -323,57 +334,171 @@ func TestPermRegistry(t *testing.T) {
 	}
 }
 
-// Маршрут каждой роли отвечает по матрице — основа приёмки A04. Собирается
-// минимальный сервер из реестра реального сервера: те же маршруты и права,
-// заглушки вместо обработчиков; роль подкладывается в контекст через
-// auth.WithPrincipal, Authenticate в проверке не участвует.
+// TestRoutes_RoleMatrix проверяет каждый маршрут OpenAPI для сценария A04.
+// Для вошедших пользователей заглушка проверяет допуск до обработчика,
+// а запросы без учётных данных проходят через настоящий сервер.
 func TestRoutes_RoleMatrix(t *testing.T) {
-	routes := newServer().PermRoutes()
+	server := newServer()
+	router := httplib.NewRouter()
+	roleRouter := authmw.NewPermRouter(router)
 
-	mux := http.NewServeMux()
-	pr := authmw.NewPermRouter(httplib.NewRouterWithMux(mux))
-
-	for _, rt := range routes {
-		pr.Handle(
-			httplib.HTTPMethod(rt.Method),
-			rt.Pattern,
-			rt.Perm,
-			http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-				w.WriteHeader(http.StatusOK)
-			}),
+	for _, route := range server.PermRoutes() {
+		roleRouter.HandleFunc(
+			httplib.HTTPMethod(route.Method),
+			route.Pattern,
+			route.Perm,
+			func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) },
 		)
 	}
 
-	h := roleStub(mux)
+	publicStatus := map[string]int{
+		"GET /api/v1/openapi.yaml":          http.StatusOK,
+		"GET /api/v1/public/report/{token}": http.StatusNotFound,
+		"POST /api/v1/auth/login":           http.StatusBadRequest,
+		"POST /api/v1/auth/logout":          http.StatusNoContent,
+	}
+	personas := []struct {
+		name  string
+		role  string
+		grant string
+	}{
+		{name: auth.RoleAdmin, role: auth.RoleAdmin},
+		{name: auth.RoleEditor, role: auth.RoleEditor},
+		{name: editorDelivery, role: auth.RoleEditor, grant: "manage_delivery"},
+		{name: editorPublish, role: auth.RoleEditor, grant: "publish_reports"},
+		{name: auth.RoleViewer, role: auth.RoleViewer},
+		{name: "anonymous"},
+	}
+	operations := documentedRoutes(t)
+	require.Len(
+		t,
+		operations,
+		len(routeRoles)+len(publicStatus),
+		"строки матрицы A04 должны совпадать с OpenAPI",
+	)
 
-	for _, rt := range routes {
-		key := rt.Method + " " + rt.Pattern
+	for _, operation := range operations {
+		roles, protected := routeRoles[operation]
+		public, isPublic := publicStatus[operation]
+		require.NotEqual(
+			t,
+			protected,
+			isPublic,
+			"операция %s должна иметь одну строку матрицы",
+			operation,
+		)
 
-		allowed, ok := routeRoles[key]
-		if !ok {
-			t.Fatalf("%s: нет строки в таблице ожиданий матрицы", key)
+		for _, persona := range personas {
+			t.Run(operation+"/"+persona.name, func(t *testing.T) {
+				request := matrixRequest(t, operation)
+				if persona.role != "" {
+					principal := auth.Principal{
+						Role: persona.role,
+						Permissions: auth.EffectivePermissions(
+							persona.role,
+							[]string{persona.grant},
+						),
+					}
+
+					request = request.WithContext(
+						auth.WithPrincipal(request.Context(), principal),
+					)
+				}
+
+				handler := server.Router().Mux()
+				status, code := public, ""
+
+				switch {
+				case protected && persona.role == "":
+					status, code = http.StatusUnauthorized, "unauthorized"
+				case protected:
+					handler = router.Mux()
+					status = http.StatusNoContent
+
+					if !roles[persona.role] && !roles[persona.name] {
+						status, code = http.StatusForbidden, "permission_denied"
+					}
+				}
+
+				rec := httptest.NewRecorder()
+				handler.ServeHTTP(rec, request)
+				require.Equal(t, status, rec.Code, rec.Body.String())
+
+				if code != "" {
+					require.Contains(t, rec.Body.String(), `"error":"`+code+`"`)
+				}
+			})
 		}
+	}
+}
 
-		for _, role := range matrixRoles {
-			req := httptest.NewRequest(rt.Method, rt.Pattern, http.NoBody)
-			req.Header.Set("X-Test-Role", role)
+var matrixPathParameter = regexp.MustCompile(`\{[^}]+\}`)
+
+// matrixRequest проходит проверку тела и параметров перед аутентификацией.
+func matrixRequest(t *testing.T, operation string) *http.Request {
+	t.Helper()
+
+	method, pattern, _ := strings.Cut(operation, " ")
+	path := matrixPathParameter.ReplaceAllString(
+		pattern,
+		"00000000-0000-0000-0000-000000000001",
+	)
+	body := `{}`
+
+	switch operation {
+	case "GET /api/v1/public/report/{token}":
+		path = strings.ReplaceAll(pattern, "{token}", strings.Repeat("A", 43))
+	case "POST /api/v1/auth/login":
+		body = ""
+	case "POST /api/v1/lk/reports/{id}/rollback":
+		body = `{"version":1}`
+	case "POST /api/v1/lk/reports/{id}/copy":
+		body = `{"name":"Copy"}`
+	case "PUT /api/v1/lk/reports/{id}/access":
+		body = `{"all":false,"groups":[]}`
+	case "POST /api/v1/lk/reports/{id}/links":
+		body = `{"confirm":true,"expires_at":null}`
+	case "POST /api/v1/lk/reports/{id}/runs":
+		body = `{"mode":"file","report_revision":1}`
+	}
+
+	req := httptest.NewRequestWithContext(
+		t.Context(),
+		method,
+		path,
+		strings.NewReader(body),
+	)
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Idempotency-Key", "a04-test-request")
+
+	return req
+}
+
+// TestPostgresA04SessionOnly verifies the authentication method gates at the API boundary.
+func TestPostgresA04SessionOnly(t *testing.T) {
+	fixture := newLKRunFixture(t, 2)
+	_, token := fixture.account(t, auth.RoleAdmin)
+
+	for _, operation := range []string{
+		"POST /api/v1/auth/tokens",
+		"POST /api/v1/auth/telegram-link",
+		"DELETE /api/v1/auth/telegram-link",
+		"GET /api/v1/auth/sessions",
+		"DELETE /api/v1/auth/sessions/{session_id}",
+		"POST /api/v1/auth/password",
+		"POST /api/v1/lk/users/{user_id}/reset-password",
+		"DELETE /api/v1/lk/users/{user_id}/sessions",
+		"DELETE /api/v1/lk/users/{user_id}/telegram-link",
+	} {
+		t.Run(operation, func(t *testing.T) {
+			request := matrixRequest(t, operation)
+			request.Header.Set("Authorization", "Bearer "+token)
 
 			rec := httptest.NewRecorder()
-			h.ServeHTTP(rec, req)
-
-			if allowed[role] && rec.Code == http.StatusForbidden {
-				t.Errorf("%s: роли %q отвечено 403", key, role)
-
-				continue
-			}
-
-			if !allowed[role] && !deniedWithPermission(rec) {
-				t.Errorf(
-					"%s: роли %q статус %d, want 403 permission_denied",
-					key, role, rec.Code,
-				)
-			}
-		}
+			fixture.mux.ServeHTTP(rec, request)
+			require.Equal(t, http.StatusForbidden, rec.Code, rec.Body.String())
+			require.Contains(t, rec.Body.String(), `"error":"session_required"`)
+		})
 	}
 }
 
