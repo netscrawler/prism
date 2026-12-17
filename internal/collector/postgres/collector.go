@@ -3,7 +3,6 @@ package postgres
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -17,24 +16,6 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
-// Fetch выполняет SQL в транзакции только для чтения и возвращает строки с нормализованными типами.
-func (c *Collector) Fetch(
-	ctx context.Context,
-	db, sql string,
-	params map[string]string,
-) ([]map[string]any, error) {
-	t, err := c.acquire(ctx, db)
-	if err != nil {
-		return nil, err
-	}
-
-	defer t.users.Done()
-
-	rows, err := t.fetch(ctx, sql, params)
-
-	return rows, secret.RedactError(err, t.secrets...)
-}
-
 // FetchSource выполняет SQL с настройками принятого снимка подключения.
 func (c *Collector) FetchSource(
 	ctx context.Context,
@@ -46,15 +27,7 @@ func (c *Collector) FetchSource(
 	}
 	defer release()
 
-	var result *table.Table
-
-	err = t.query(ctx, req.Query, req.Params, func(rows pgx.Rows) error {
-		var collectErr error
-
-		result, collectErr = sourceTable(rows)
-
-		return collectErr
-	})
+	result, err := t.query(ctx, req.Query, req.Params)
 
 	return result, secret.RedactError(err, t.secrets...)
 }
@@ -134,48 +107,15 @@ func decodeNumerics(
 	return nil
 }
 
-func (t *target) fetch(
-	ctx context.Context,
-	sql string,
-	params map[string]string,
-) ([]map[string]any, error) {
-	var res []map[string]any
-
-	err := t.query(ctx, sql, params, func(rows pgx.Rows) error {
-		var err error
-
-		res, err = pgx.CollectRows(rows, pgx.RowToMap)
-
-		return err
-	})
-	if err != nil {
-		return nil, err
-	}
-
-	// Нормализация как у Metabase-коллектора: numeric/time/uuid -> float64/строки.
-	raw, err := json.Marshal(res)
-	if err != nil {
-		return nil, fmt.Errorf("marshal rows: %w", err)
-	}
-
-	out := []map[string]any{}
-	if err := json.Unmarshal(raw, &out); err != nil {
-		return nil, fmt.Errorf("unmarshal rows: %w", err)
-	}
-
-	return out, nil
-}
-
 func (t *target) query(
 	ctx context.Context,
 	sql string,
 	params map[string]string,
-	collect func(pgx.Rows) error,
-) error {
+) (*table.Table, error) {
 	// Только чтение и никогда Commit: любая запись откатывается (граница безопасности).
 	tx, err := t.pool.BeginTx(ctx, pgx.TxOptions{AccessMode: pgx.ReadOnly})
 	if err != nil {
-		return fmt.Errorf("begin tx: %w", err)
+		return nil, fmt.Errorf("begin tx: %w", err)
 	}
 
 	defer func() {
@@ -202,7 +142,7 @@ func (t *target) query(
 			t.timeout.Milliseconds(),
 		),
 	); err != nil {
-		return fmt.Errorf("set statement_timeout: %w", err)
+		return nil, fmt.Errorf("set statement_timeout: %w", err)
 	}
 
 	args := make(pgx.NamedArgs, len(params))
@@ -212,12 +152,13 @@ func (t *target) query(
 
 	rows, err := tx.Query(ctx, sql, args)
 	if err != nil {
-		return fmt.Errorf("query: %w", err)
+		return nil, fmt.Errorf("query: %w", err)
 	}
 
-	if err := collect(rows); err != nil {
-		return fmt.Errorf("collect rows: %w", err)
+	result, err := sourceTable(rows)
+	if err != nil {
+		return nil, fmt.Errorf("collect rows: %w", err)
 	}
 
-	return nil
+	return result, nil
 }

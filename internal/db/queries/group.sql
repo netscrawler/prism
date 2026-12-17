@@ -13,9 +13,6 @@ from access_groups where id = $1;
 -- name: GetAccessGroupIDByNameNorm :one
 select id from access_groups where name_norm = $1;
 
--- name: GetAccessGroupRevision :one
-select revision from access_groups where id = $1;
-
 -- name: RenameAccessGroup :one
 update access_groups
 set name      = $2,

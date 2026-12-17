@@ -38,22 +38,24 @@ func TestIntegrationReadOnly(t *testing.T) {
 	)
 	require.NoError(t, err)
 
-	cfgs := map[string]Config{
-		"db": {DSN: secret.String(dsn), StatementTimeout: time.Second},
-	}
-	c := NewWithProvider(connection.NewStaticProvider(
-		connection.AppendEntries(nil, connection.Postgres, cfgs),
-	))
+	c := New()
 	t.Cleanup(c.Close)
 
-	_, err = c.Fetch(ctx, "db", "delete from pgcoll_tmp", nil)
-	require.Error(t, err)
+	entry := connection.Entry{
+		Kind: connection.Postgres, Name: "db",
+		Config: Config{DSN: secret.String(dsn), StatementTimeout: time.Second},
+	}
+	req := collector.SourceRequest{Connection: entry}
 
-	_, err = c.Fetch(ctx, "db", "create table pgcoll_x(i int)", nil)
-	require.Error(t, err)
-
-	_, err = c.Fetch(ctx, "db", "select 1; delete from pgcoll_tmp", nil)
-	require.Error(t, err)
+	for _, query := range []string{
+		"delete from pgcoll_tmp",
+		"create table pgcoll_x(i int)",
+		"select 1; delete from pgcoll_tmp",
+	} {
+		req.Query = query
+		_, err = c.FetchSource(ctx, req)
+		require.Error(t, err, query)
+	}
 
 	var n int
 
@@ -65,43 +67,34 @@ func TestIntegrationReadOnly(t *testing.T) {
 
 	start := time.Now()
 
-	_, err = c.Fetch(ctx, "db", "select pg_sleep(5)", nil)
+	req.Query = "select pg_sleep(5)"
+	_, err = c.FetchSource(ctx, req)
 	require.Error(t, err)
 	require.Less(t, time.Since(start), 4*time.Second)
 
-	got, err := c.Fetch(ctx, "db", "show default_transaction_read_only", nil)
-	require.NoError(t, err)
-	require.Equal(
-		t,
-		[]map[string]any{{"default_transaction_read_only": "on"}},
-		got,
-	)
+	req.Query = "show default_transaction_read_only"
 
-	got, err = c.Fetch(
-		ctx,
-		"db",
-		"select @v::text as v",
-		map[string]string{"v": "1; drop table x"},
-	)
+	got, err := c.FetchSource(ctx, req)
 	require.NoError(t, err)
-	require.Equal(t, []map[string]any{{"v": "1; drop table x"}}, got)
+	require.Equal(t, "default_transaction_read_only", got.Columns[0].Name)
+	require.Equal(t, [][]any{{"on"}}, got.Rows)
 
-	testIntegratedSource(t, c, dsn)
+	req.Query = "select @v::text as v"
+	req.Params = map[string]string{"v": "1; drop table x"}
+	got, err = c.FetchSource(ctx, req)
+	require.NoError(t, err)
+	require.Equal(t, "v", got.Columns[0].Name)
+	require.Equal(t, [][]any{{"1; drop table x"}}, got.Rows)
+
+	testIntegratedSource(t, c, entry)
 }
 
-func testIntegratedSource(t *testing.T, c *Collector, dsn string) {
+func testIntegratedSource(t *testing.T, c *Collector, entry connection.Entry) {
 	t.Helper()
 
 	req := collector.SourceRequest{
-		Connection: connection.Entry{
-			Kind: connection.Postgres,
-			Name: "db",
-			Config: Config{
-				DSN:              secret.String(dsn),
-				StatementTimeout: time.Second,
-			},
-		},
-		Query: "select 1 as b, 2.5::numeric as a, date '2026-01-02' as d, null::boolean as n",
+		Connection: entry,
+		Query:      "select 1 as b, 2.5::numeric as a, date '2026-01-02' as d, null::boolean as n",
 	}
 	got, err := c.FetchSource(t.Context(), req)
 	require.NoError(t, err)
@@ -123,8 +116,4 @@ func testIntegratedSource(t *testing.T, c *Collector, dsn string) {
 		},
 		got.Rows,
 	)
-
-	req.Query = "delete from pgcoll_tmp"
-	_, err = c.FetchSource(t.Context(), req)
-	require.Error(t, err)
 }

@@ -260,3 +260,35 @@ func testReportsRequest(
 		AccountID: accountID, Role: role,
 	}))
 }
+
+// TestDiffVersionQuery проверяет общий контракт фильтров до чтения версий.
+func TestDiffVersionQuery(t *testing.T) {
+	t.Parallel()
+
+	for name, diff := range map[string]http.HandlerFunc{
+		"reports": (&ReportsHandler{}).DiffVersions,
+		"scripts": (&ScriptsHandler{}).DiffVersions,
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			for _, query := range []string{
+				"from=1", "to=1", "from=0&to=2", "from=1&to=2147483648",
+				"from=1&from=1&to=2", "from=2&to=1&to=1", "from=1&to=2&x=3",
+				"from=1&to=2&%ZZ",
+			} {
+				req := httptest.NewRequest(
+					http.MethodGet,
+					"/diff?"+query,
+					http.NoBody,
+				)
+				req.SetPathValue("id", uuid.NewString())
+
+				rec := httptest.NewRecorder()
+				diff(rec, req)
+				require.Equal(t, http.StatusBadRequest, rec.Code, query)
+				require.Contains(t, rec.Body.String(), "invalid_query", query)
+			}
+		})
+	}
+}

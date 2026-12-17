@@ -76,12 +76,7 @@ func newMocked(t *testing.T) (*Collector, pgxmock.PgxPoolIface) {
 	m, err := pgxmock.NewPool()
 	require.NoError(t, err)
 
-	cfgs := map[string]Config{"main": {DSN: "postgres://reader@localhost/main"}}
-	provider := connection.NewStaticProvider(
-		connection.AppendEntries(nil, connection.Postgres, cfgs),
-	)
-
-	c := NewWithProvider(provider)
+	c := New()
 
 	c.openPool = func(context.Context, *pgxpool.Config) (queryPool, error) {
 		return m, nil
@@ -92,8 +87,18 @@ func newMocked(t *testing.T) (*Collector, pgxmock.PgxPoolIface) {
 	return c, m
 }
 
-// TestFetch проверяет выполнение SQL-запроса и чтение строк.
-func TestFetch(t *testing.T) {
+func sourceRequest(sql string) collector.SourceRequest {
+	return collector.SourceRequest{
+		Connection: connection.Entry{
+			Kind: connection.Postgres, Name: "main",
+			Config: Config{DSN: "postgres://reader@localhost/main"},
+		},
+		Query: sql,
+	}
+}
+
+// TestFetchSourceNamedArgs проверяет выполнение SQL-запроса и чтение строк.
+func TestFetchSourceNamedArgs(t *testing.T) {
 	c, m := newMocked(t)
 	ts := time.Date(2024, 1, 2, 3, 4, 5, 0, time.UTC)
 
@@ -104,26 +109,24 @@ func TestFetch(t *testing.T) {
 		WillReturnRows(pgxmock.NewRows([]string{"n", "t"}).AddRow(int64(5), ts))
 	m.ExpectRollback()
 
-	got, err := c.Fetch(
-		context.Background(),
-		"main",
-		"select @a",
-		map[string]string{"a": "1"},
-	)
+	req := sourceRequest("select @a")
+
+	req.Params = map[string]string{"a": "1"}
+
+	got, err := c.FetchSource(t.Context(), req)
 	require.NoError(t, err)
-	require.Equal(
-		t,
-		[]map[string]any{{"n": float64(5), "t": "2024-01-02T03:04:05Z"}},
-		got,
-	)
+	require.Equal(t, []table.Column{
+		{Name: "n", Type: table.Integer}, {Name: "t", Type: table.DateTime},
+	}, got.Columns)
+	require.Equal(t, [][]any{{int64(5), ts}}, got.Rows)
 	require.NoError(
 		t,
 		m.ExpectationsWereMet(),
 	) // Commit не ожидался, значит и не вызывался
 }
 
-// TestFetchEmpty проверяет пустой результат SQL-запроса.
-func TestFetchEmpty(t *testing.T) {
+// TestFetchSourceEmpty проверяет пустой результат SQL-запроса.
+func TestFetchSourceEmpty(t *testing.T) {
 	c, m := newMocked(t)
 
 	m.ExpectBeginTx(pgx.TxOptions{AccessMode: pgx.ReadOnly})
@@ -133,20 +136,22 @@ func TestFetchEmpty(t *testing.T) {
 		WillReturnRows(pgxmock.NewRows([]string{"n"}))
 	m.ExpectRollback()
 
-	got, err := c.Fetch(
-		context.Background(),
-		"main",
-		"select 1 where false",
-		nil,
+	got, err := c.FetchSource(
+		t.Context(),
+		sourceRequest("select 1 where false"),
 	)
 	require.NoError(t, err)
-	require.NotNil(t, got)
-	require.Empty(t, got)
+	require.Equal(
+		t,
+		[]table.Column{{Name: "n", Type: table.String}},
+		got.Columns,
+	)
+	require.Empty(t, got.Rows)
 	require.NoError(t, m.ExpectationsWereMet())
 }
 
-// TestFetchQueryError проверяет передачу ошибки SQL-запроса.
-func TestFetchQueryError(t *testing.T) {
+// TestFetchSourceQueryError проверяет передачу ошибки SQL-запроса.
+func TestFetchSourceQueryError(t *testing.T) {
 	c, m := newMocked(t)
 
 	m.ExpectBeginTx(pgx.TxOptions{AccessMode: pgx.ReadOnly})
@@ -156,17 +161,20 @@ func TestFetchQueryError(t *testing.T) {
 		WillReturnError(context.DeadlineExceeded)
 	m.ExpectRollback()
 
-	_, err := c.Fetch(context.Background(), "main", "select 1", nil)
+	_, err := c.FetchSource(t.Context(), sourceRequest("select 1"))
 	require.ErrorIs(t, err, context.DeadlineExceeded)
 	require.NoError(t, m.ExpectationsWereMet())
 }
 
-// TestFetchUnknownDB проверяет отказ для неизвестной базы данных.
-func TestFetchUnknownDB(t *testing.T) {
+// TestFetchSourceUnknownDB проверяет отказ для неизвестной базы данных.
+func TestFetchSourceUnknownDB(t *testing.T) {
 	c, _ := newMocked(t)
 
-	_, err := c.Fetch(context.Background(), "nope", "select 1", nil)
-	require.EqualError(t, err, `unknown database "nope"`)
+	_, err := c.FetchSource(t.Context(), collector.SourceRequest{
+		Connection: connection.Entry{Kind: connection.Postgres, Name: "nope"},
+		Query:      "select 1",
+	})
+	require.EqualError(t, err, `postgres connection "nope" is unavailable`)
 }
 
 func TestFetchSource(t *testing.T) {
@@ -178,13 +186,10 @@ func TestFetchSource(t *testing.T) {
 		WillReturnRows(pgxmock.NewRows([]string{"z", "a"}).AddRow(int32(1), true))
 	m.ExpectRollback()
 
-	got, err := c.FetchSource(t.Context(), collector.SourceRequest{
-		Connection: connection.Entry{
-			Kind: connection.Postgres, Name: "snapshot",
-			Config: Config{DSN: "postgres://reader@localhost/snapshot"},
-		},
-		Query: "select 1 as z, true as a",
-	})
+	got, err := c.FetchSource(
+		t.Context(),
+		sourceRequest("select 1 as z, true as a"),
+	)
 	require.NoError(t, err)
 	require.Equal(
 		t,

@@ -71,7 +71,7 @@ func TestPostgresQueuedViewPublishesOnlyLiveResult(t *testing.T) {
 			)
 			require.NoError(t, err)
 
-			gen := generator.New(1, log, generator.Graph{Runner: graph})
+			gen := &generator.Generator{Runner: graph}
 			o := orchestrator.New(
 				nil,
 				nil,

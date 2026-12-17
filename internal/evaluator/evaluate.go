@@ -89,16 +89,8 @@ func (e *Engine) CompileEvaluation(expression string) error {
 	return nil
 }
 
-// EvalStr вычисляет строку с префиксом = как CEL-выражение, а остальные строки возвращает без изменений.
-func (e *Engine) EvalStr(
-	ctx context.Context,
-	expression string,
-	from, to time.Time,
-) (string, error) {
-	return e.EvalStrWithParams(ctx, expression, from, to, nil)
-}
-
-// EvalStrWithParams вычисляет параметр источника в контексте принятого запуска.
+// EvalStrWithParams вычисляет параметры с префиксом = как CEL-выражения запуска.
+// Остальные строки возвращаются без изменений.
 func (e *Engine) EvalStrWithParams(
 	ctx context.Context,
 	expression string,
@@ -125,24 +117,6 @@ func (e *Engine) EvalStrWithParams(
 	}
 
 	return ResultString(out)
-}
-
-// Evaluate определяет, разрешает ли CEL-выражение отправку набора данных.
-func (e *Engine) Evaluate(
-	ctx context.Context,
-	data models.Dataset,
-	expr string,
-) (bool, error) {
-	switch expr {
-	case AlwaysTrueExpr:
-		return true, nil
-	case AlwaysFalseExpr:
-		return false, nil
-	default:
-		return e.eval(ctx, expr, map[string]any{
-			"report": data,
-		})
-	}
 }
 
 // EvaluateTables проверяет условие над итоговыми таблицами и параметрами запуска.

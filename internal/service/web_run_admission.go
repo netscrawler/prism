@@ -136,7 +136,7 @@ func (a *RunAdmission) acceptWeb(
 	chatID *int64,
 ) (uuid.UUID, error) {
 	if request.ReportRevision != row.Revision {
-		return uuid.Nil, &store.VersionConflictError{Current: row.Revision}
+		return uuid.Nil, &models.VersionConflictError{Current: row.Revision}
 	}
 
 	kind, err := webRunKind(request)

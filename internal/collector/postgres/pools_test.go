@@ -3,11 +3,12 @@ package postgres
 import (
 	"context"
 	"sync"
-	"sync/atomic"
 	"testing"
 	"time"
 
+	"support_bot/internal/collector"
 	"support_bot/internal/connection"
+	"support_bot/internal/export/table"
 	"support_bot/internal/pkg/secret"
 
 	"github.com/jackc/pgx/v5"
@@ -15,16 +16,6 @@ import (
 	"github.com/pashagolub/pgxmock/v4"
 	"github.com/stretchr/testify/require"
 )
-
-type testProvider func(context.Context, connection.Kind, string) (connection.Entry, error)
-
-func (provider testProvider) Get(
-	ctx context.Context,
-	kind connection.Kind,
-	name string,
-) (connection.Entry, error) {
-	return provider(ctx, kind, name)
-}
 
 type trackedPool struct {
 	pgxmock.PgxPoolIface
@@ -65,35 +56,22 @@ func TestCollectorSwitchesPoolWithoutInterruptingReservedQuery(t *testing.T) {
 
 	defer cancel()
 
-	var rev atomic.Int64
-
-	rev.Store(1)
-
-	provider := testProvider(
-		func(_ context.Context, kind connection.Kind, gotName string) (connection.Entry, error) {
-			if kind != connection.Postgres || gotName != name {
-				return connection.Entry{}, connection.ErrNotFound
-			}
-
-			revision := rev.Load()
-			host := "previous.example"
-
-			if revision == 2 {
-				host = "current.example"
-			}
-
-			return connection.Entry{
+	request := func(revision int64, host string) collector.SourceRequest {
+		return collector.SourceRequest{
+			Connection: connection.Entry{
+				Kind:     connection.Postgres,
+				Name:     name,
 				Revision: revision,
 				Config: Config{
 					DSN: secret.String(
 						"postgres://reader@" + host + "/reports",
 					),
 				},
-			}, nil
-		},
-	)
-
-	c := NewWithProvider(provider)
+			},
+			Query: "select value",
+		}
+	}
+	c := New()
 
 	defer c.Close()
 
@@ -102,9 +80,8 @@ func TestCollectorSwitchesPoolWithoutInterruptingReservedQuery(t *testing.T) {
 	oldPool.beginStarted = make(chan struct{})
 	oldPool.beginAllowed = make(chan struct{})
 
-	var release sync.Once
-
-	defer release.Do(func() { close(oldPool.beginAllowed) })
+	release := sync.OnceFunc(func() { close(oldPool.beginAllowed) })
+	defer release()
 
 	newPool := newTrackedPool(t)
 
@@ -120,14 +97,14 @@ func TestCollectorSwitchesPoolWithoutInterruptingReservedQuery(t *testing.T) {
 	}
 
 	type result struct {
-		rows []map[string]any
+		data *table.Table
 		err  error
 	}
 
 	oldResult := make(chan result, 1)
 	go func() {
-		rows, queryErr := c.Fetch(ctx, name, "select value", nil)
-		oldResult <- result{rows, queryErr}
+		data, queryErr := c.FetchSource(ctx, request(1, "previous.example"))
+		oldResult <- result{data, queryErr}
 	}()
 
 	select {
@@ -136,11 +113,9 @@ func TestCollectorSwitchesPoolWithoutInterruptingReservedQuery(t *testing.T) {
 		t.Fatal("old query never reached BeginTx")
 	}
 
-	rev.Store(2)
-
-	current, err := c.Fetch(ctx, name, "select value", nil)
+	current, err := c.FetchSource(ctx, request(2, "current.example"))
 	require.NoError(t, err)
-	require.Equal(t, []map[string]any{{"value": "current"}}, current)
+	require.Equal(t, [][]any{{"current"}}, current.Rows)
 	require.Never(t, func() bool {
 		select {
 		case <-oldPool.closed:
@@ -150,12 +125,12 @@ func TestCollectorSwitchesPoolWithoutInterruptingReservedQuery(t *testing.T) {
 		}
 	}, 20*time.Millisecond, time.Millisecond)
 
-	release.Do(func() { close(oldPool.beginAllowed) })
+	release()
 
 	select {
 	case got := <-oldResult:
 		require.NoError(t, got.err)
-		require.Equal(t, []map[string]any{{"value": "previous"}}, got.rows)
+		require.Equal(t, [][]any{{"previous"}}, got.data.Rows)
 
 	case <-ctx.Done():
 		t.Fatal("old query did not finish")
@@ -196,29 +171,34 @@ func prepareQuery(pool *trackedPool, value string) {
 	pool.ExpectClose()
 }
 
-func TestSnapshotLeasePreservesLivePool(t *testing.T) {
-	live := newTrackedPool(t)
-	previous := newTrackedPool(t)
-	c := &Collector{
-		dbs: map[string]*target{"reports": {pool: live, revision: 2}},
-		openPool: func(_ context.Context, cfg *pgxpool.Config) (queryPool, error) {
-			require.Equal(t, "previous.example", cfg.ConnConfig.Host)
-
-			return previous, nil
-		},
-	}
-
+func TestFetchSourceReleasesPoolForEachRequest(t *testing.T) {
+	c := New()
 	defer c.Close()
 
-	lease, release, err := c.acquireSnapshot(t.Context(), connection.Entry{
-		Name:     "reports",
-		Kind:     connection.Postgres,
-		Revision: 1,
-		Config:   Config{DSN: "postgres://reader@previous.example/reports"},
-	})
-	require.NoError(t, err)
-	release()
+	req := sourceRequest("select value")
+	for range 2 {
+		pool := newTrackedPool(t)
 
-	require.Same(t, previous, lease.pool)
-	require.Same(t, live, c.dbs["reports"].pool)
+		c.openPool = func(_ context.Context, cfg *pgxpool.Config) (queryPool, error) {
+			require.Equal(t, "localhost", cfg.ConnConfig.Host)
+
+			return pool, nil
+		}
+
+		prepareQuery(pool, "same")
+
+		_, err := c.FetchSource(t.Context(), req)
+		require.NoError(t, err)
+
+		select {
+		case <-pool.closed:
+		case <-time.After(5 * time.Second):
+			t.Fatal("snapshot pool did not close after query")
+		}
+	}
+
+	c.Close()
+
+	_, err := c.FetchSource(t.Context(), req)
+	require.ErrorContains(t, err, "collector is closed")
 }

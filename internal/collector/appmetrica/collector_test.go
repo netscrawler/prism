@@ -2,7 +2,6 @@ package appmetrica
 
 import (
 	"bytes"
-	"context"
 	"io"
 	"log/slog"
 	"net/http"
@@ -18,8 +17,8 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// TestFetchSendsRealToken проверяет передачу настоящего токена в запросе AppMetrica.
-func TestFetchSendsRealToken(t *testing.T) {
+// TestFetchSourceSendsRealToken проверяет передачу настоящего токена в запросе AppMetrica.
+func TestFetchSourceSendsRealToken(t *testing.T) {
 	var got string
 
 	srv := httptest.NewServer(
@@ -32,21 +31,17 @@ func TestFetchSendsRealToken(t *testing.T) {
 	)
 	defer srv.Close()
 
-	c := NewCollector(&Config{OAuthToken: "am-secret"}, slog.Default())
-	_, err := c.Fetch(t.Context(), srv.URL, nil)
+	c := NewWithProvider(nil, slog.Default())
+	_, err := c.FetchSource(t.Context(), collectorpkg.SourceRequest{
+		Connection: connection.Entry{
+			Kind: connection.AppMetrica, Name: connection.DefaultName,
+			Config: Config{OAuthToken: "am-secret"},
+		},
+		CardUUID: srv.URL,
+	})
 	require.NoError(t, err)
 
 	require.Equal(t, "OAuth am-secret", got)
-}
-
-type testProvider func(context.Context, connection.Kind, string) (connection.Entry, error)
-
-func (p testProvider) Get(
-	ctx context.Context,
-	kind connection.Kind,
-	name string,
-) (connection.Entry, error) {
-	return p(ctx, kind, name)
 }
 
 type testTransport func(*http.Request) (*http.Response, error)
@@ -57,27 +52,15 @@ func (t testTransport) RoundTrip(
 	return t(req)
 }
 
-func TestRequestsReadCurrentConnection(t *testing.T) {
+func TestReportUsesSnapshotAndApplicationsUseProvider(t *testing.T) {
 	t.Parallel()
 
 	var auth []string
 
-	provider := testProvider(func(
-		_ context.Context, kind connection.Kind, name string,
-	) (connection.Entry, error) {
-		require.Equal(t, connection.AppMetrica, kind)
-		require.Equal(t, connection.DefaultName, name)
-
-		if len(auth) == 0 {
-			return connection.Entry{
-				Config: Config{OAuthToken: "report-token"},
-			}, nil
-		}
-
-		return connection.Entry{
-			Config: Config{OAuthToken: "applications-token"},
-		}, nil
-	})
+	provider := connection.NewStaticProvider([]connection.Entry{{
+		Kind: connection.AppMetrica, Name: connection.DefaultName,
+		Config: Config{OAuthToken: "applications-token"},
+	}})
 
 	var logs bytes.Buffer
 
@@ -108,11 +91,13 @@ func TestRequestsReadCurrentConnection(t *testing.T) {
 		},
 	)
 
-	_, err := collector.Fetch(
-		t.Context(),
-		"https://appmetrica.example/report?key=report-token",
-		nil,
-	)
+	_, err := collector.FetchSource(t.Context(), collectorpkg.SourceRequest{
+		Connection: connection.Entry{
+			Kind: connection.AppMetrica, Name: connection.DefaultName,
+			Config: Config{OAuthToken: "report-token"},
+		},
+		CardUUID: "https://appmetrica.example/report?key=report-token",
+	})
 	require.NoError(t, err)
 	require.NotContains(t, logs.String(), "report-token")
 

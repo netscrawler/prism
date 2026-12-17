@@ -303,7 +303,7 @@ func startTestPreviewExecutor(
 	)
 	require.NoError(t, err)
 
-	gen := generator.New(1, log, generator.Graph{Runner: graph})
+	gen := &generator.Generator{Runner: graph}
 	o := orchestrator.New(nil, nil, nil, gen, nil, previewRecorder{}, log)
 	o.SetArtifactStorage(f.artifacts, 24*time.Hour, 1<<20)
 

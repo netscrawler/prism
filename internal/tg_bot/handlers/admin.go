@@ -13,7 +13,6 @@ import (
 	"support_bot/internal/auth"
 	"support_bot/internal/models"
 	"support_bot/internal/shareddelivery"
-	"support_bot/internal/tg_bot/menu"
 	"support_bot/internal/tg_bot/middlewares"
 	"support_bot/internal/tg_bot/service"
 
@@ -71,13 +70,13 @@ func (h *AdminHandler) ListReports(
 			ctx,
 			query,
 			"Ошибка получения отчетов",
-			menu.BackMarkup,
+			backMarkup,
 		)
 	}
 
 	mark := mapReportRPLToAdminMarkup(rpl)
 
-	err = editOrSend(ctx, query, menu.MsgHelloReport, &mark)
+	err = editOrSend(ctx, query, msgHelloReport, &mark)
 
 	return err
 }
@@ -119,7 +118,7 @@ func (h *AdminHandler) LoadReportPage(
 			ChatID:      telego.ChatID{ID: query.Message.GetChat().ID},
 			MessageID:   query.Message.GetMessageID(),
 			Text:        "Ошибка получения отчетов: " + err.Error(),
-			ReplyMarkup: menu.BackMarkup,
+			ReplyMarkup: backMarkup,
 		})
 
 		return err
@@ -127,7 +126,7 @@ func (h *AdminHandler) LoadReportPage(
 
 	mark := mapReportRPLToAdminMarkup(rpl)
 
-	err = editOrSend(ctx, query, menu.MsgHelloReport, &mark)
+	err = editOrSend(ctx, query, msgHelloReport, &mark)
 
 	return err
 }
@@ -225,18 +224,10 @@ func (h *AdminHandler) AddChat(ctx *th.Context, message telego.Message) error {
 		return err
 	}
 
-	dto := models.NewTgChatDTO(
-		message.Chat.ID,
-		message.Chat.Title,
-		message.Chat.Type,
-		message.Chat.Username,
-	)
-	dto.DeActivate()
-
 	tctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
 
-	err := h.delivery.AddChat(tctx, message.From.ID, dto)
+	err := h.delivery.AddChat(tctx, message.From.ID, message.Chat)
 	if isDeniedDelivery(err) {
 		return middlewares.Reply(
 			ctx,
@@ -259,12 +250,12 @@ func (h *AdminHandler) ListChats(
 			ctx,
 			query,
 			"Не удалось получить список чатов"+err.Error(),
-			menu.BackMarkup,
+			backMarkup,
 		)
 	}
 
 	if len(chats) == 0 {
-		return editOrSend(ctx, query, "Список чатов пуст", menu.BackMarkup)
+		return editOrSend(ctx, query, "Список чатов пуст", backMarkup)
 	}
 
 	rows := make([][]telego.InlineKeyboardButton, 0, len(chats)+1)
@@ -277,7 +268,7 @@ func (h *AdminHandler) ListChats(
 
 	rows = append(rows, []telego.InlineKeyboardButton{{
 		Text:         msgBackMenu,
-		CallbackData: "back",
+		CallbackData: AdminBack,
 	}})
 
 	mkp := telego.InlineKeyboardMarkup{InlineKeyboard: rows}
@@ -300,7 +291,7 @@ func (h *AdminHandler) DeleteChat(
 			ctx,
 			query,
 			"Не удалось получить информацию о чате.",
-			menu.BackMarkup,
+			backMarkup,
 		)
 	}
 
@@ -309,7 +300,7 @@ func (h *AdminHandler) DeleteChat(
 			Text:         "Да",
 			CallbackData: revisionCallback("chat_del", chat.ID, chat.Revision),
 		},
-		{Text: "Нет", CallbackData: "back"},
+		{Text: "Нет", CallbackData: AdminBack},
 	})
 
 	return editOrSend(
@@ -350,11 +341,11 @@ func (h *AdminHandler) ConfirmDeleteChat(
 			ctx,
 			query,
 			"Не удалось удалить чат.",
-			menu.BackMarkup,
+			backMarkup,
 		)
 	}
 
-	return editOrSend(ctx, query, "Чат удалён.", menu.BackMarkup)
+	return editOrSend(ctx, query, "Чат удалён.", backMarkup)
 }
 
 // ShowChat показывает сведения о выбранном чате.
@@ -372,7 +363,7 @@ func (h *AdminHandler) ShowChat(
 			ctx,
 			query,
 			"Не удалось получить информацию о чате.",
-			menu.BackMarkup,
+			backMarkup,
 		)
 	}
 
@@ -384,7 +375,7 @@ func (h *AdminHandler) ShowChat(
 		*chat.Active,
 	)
 	mark := tu.InlineKeyboard([]telego.InlineKeyboardButton{
-		menu.Back,
+		backButton,
 		{
 			Text:         "Удалить чат",
 			CallbackData: "delete_chat_by_id;" + chat.ID.String(),
@@ -444,10 +435,10 @@ func showAdminMenu(ctx *th.Context, message telego.Message) error {
 
 func adminMenu(ctx context.Context) *telego.InlineKeyboardMarkup {
 	p, _ := auth.PrincipalFrom(ctx)
-	buttons := []telego.InlineKeyboardButton{menu.ShowReportsAdmin}
+	buttons := []telego.InlineKeyboardButton{showReportsAdminButton}
 
 	if auth.HasPerm(p, auth.PermManageDelivery) {
-		buttons = append(buttons, menu.ManageCron, menu.ManageChats)
+		buttons = append(buttons, manageCronButton, manageChatsButton)
 	}
 
 	return tu.InlineKeyboard(tu.InlineKeyboardCols(1, buttons...)...)

@@ -24,7 +24,7 @@ import (
 
 // Collector получает отчёты и список приложений через API AppMetrica.
 type Collector struct {
-	// provider возвращает учётные данные и настройки таймаута.
+	// provider возвращает настройки для GetApplications.
 	provider connection.Provider
 	// client выполняет HTTP-запросы с повтором временных ошибок.
 	client *http.Client
@@ -33,14 +33,7 @@ type Collector struct {
 	log *slog.Logger
 }
 
-// NewCollector создаёт коллектор с повтором временных HTTP-ошибок.
-func NewCollector(cfg *Config, log *slog.Logger) *Collector {
-	return NewWithProvider(connection.NewStaticProvider([]connection.Entry{{
-		Kind: connection.AppMetrica, Name: connection.DefaultName, Config: *cfg,
-	}}), log)
-}
-
-// NewWithProvider создаёт коллектор, читающий настройки перед каждым запросом.
+// NewWithProvider создаёт коллектор с провайдером для запросов списка приложений.
 func NewWithProvider(
 	provider connection.Provider,
 	log *slog.Logger,
@@ -52,24 +45,6 @@ func NewWithProvider(
 		client:   &http.Client{Transport: rt},
 		log:      log,
 	}
-}
-
-// Fetch загружает отчёт по URL и преобразует JSON или CSV в строки данных.
-func (c *Collector) Fetch(
-	ctx context.Context,
-	target string,
-	params map[string]string,
-) ([]map[string]any, error) {
-	cfg, err := connection.GetConfig[Config](
-		ctx, c.provider, connection.AppMetrica, connection.DefaultName,
-	)
-	if err != nil {
-		return nil, err
-	}
-
-	rows, err := c.fetch(ctx, target, params, cfg, nil)
-
-	return rows, secret.RedactError(err, cfg.OAuthToken)
 }
 
 // FetchSource получает отчёт с токеном из принятого снимка AppMetrica.
@@ -122,16 +97,7 @@ func (c *Collector) fetch(
 
 	req.URL.RawQuery = q.Encode()
 
-	if order == nil {
-		c.log.DebugContext(
-			ctx,
-			"making request",
-			"url",
-			secret.RedactValues(req.URL.String(), cfg.OAuthToken),
-		)
-	} else {
-		c.log.DebugContext(ctx, "making request")
-	}
+	c.log.DebugContext(ctx, "making request")
 
 	raw, err := c.do(req, cfg)
 	if err != nil {
@@ -139,16 +105,7 @@ func (c *Collector) fetch(
 	}
 	defer raw.Body.Close()
 
-	if order == nil {
-		c.log.DebugContext(
-			ctx,
-			"parsing response",
-			"status",
-			secret.RedactValues(raw.Status, cfg.OAuthToken),
-		)
-	} else {
-		c.log.DebugContext(ctx, "parsing response", "status", raw.StatusCode)
-	}
+	c.log.DebugContext(ctx, "parsing response", "status", raw.StatusCode)
 
 	mediaType, _, err := mime.ParseMediaType(raw.Header.Get("Content-Type"))
 	if err != nil {
@@ -257,10 +214,8 @@ func (c *Collector) processJSONResponse(
 		return nil, err
 	}
 
-	if order != nil {
-		order.Add(report.Query.Dimensions...)
-		order.Add(report.Query.Metrics...)
-	}
+	order.Add(report.Query.Dimensions...)
+	order.Add(report.Query.Metrics...)
 
 	result := make([]map[string]any, 0, len(report.Data))
 
@@ -277,14 +232,9 @@ func (c *Collector) processJSONResponse(
 		}
 
 		for i, name := range report.Query.Metrics {
-			switch {
-			case i >= len(row.Metrics):
-				m[name] = nil
-			case row.Metrics[i] != nil:
+			if i < len(row.Metrics) && row.Metrics[i] != nil {
 				m[name] = *row.Metrics[i]
-			case order == nil:
-				m[name] = float64(0)
-			default:
+			} else {
 				m[name] = nil
 			}
 		}
@@ -330,9 +280,7 @@ func (c *Collector) processCSVResponse(
 		headers[i] = strings.TrimSpace(headers[i])
 	}
 
-	if order != nil {
-		order.Add(headers...)
-	}
+	order.Add(headers...)
 
 	result := make([]map[string]any, 0)
 

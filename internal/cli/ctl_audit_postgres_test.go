@@ -1,12 +1,15 @@
 package cli
 
 import (
+	"context"
 	"encoding/base64"
 	"io"
 	"log/slog"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
+	"time"
 
 	"support_bot/internal/audit"
 	"support_bot/internal/models"
@@ -39,10 +42,28 @@ func TestPostgresCtlSecretAuditAndHostBinding(t *testing.T) {
 	writer := service.NewSecretWriter(pool, cipher)
 	actor := ctlActor()
 	ctx := audit.WithActor(t.Context(), actor)
+	noKey := service.NewSecretWriter(pool, nil)
+	require.ErrorIs(
+		t,
+		noKey.SetFromCtl(ctx, name, host, firstValue),
+		service.ErrSecretsKeyUnavailable,
+	)
+
+	var invalid *service.SecretValidationError
+
+	require.ErrorAs(t, writer.SetFromCtl(ctx, name, " ", firstValue), &invalid)
+	require.Equal(t, "host", invalid.Field)
 	require.NoError(
 		t,
 		writer.SetFromCtl(ctx, name, " BÜCHER.example ", firstValue),
 	)
+
+	secrets := store.NewSecretStore(pool, cipher)
+	metadata, count, err := secrets.ListMetadata(ctx, "BILL", 1, 0)
+	require.NoError(t, err)
+	require.Equal(t, int64(1), count)
+	require.Len(t, metadata, 1)
+	require.Equal(t, int64(1), metadata[0].Revision)
 
 	id := uuid.New()
 
@@ -71,18 +92,20 @@ func TestPostgresCtlSecretAuditAndHostBinding(t *testing.T) {
 	)
 	require.NoError(t, writer.SetFromCtl(ctx, name, host, secondValue))
 
-	secrets := store.NewSecretStore(pool, cipher)
 	value, savedHost, err := secrets.Get(ctx, name)
 	require.NoError(t, err)
 	require.Equal(t, secondValue, value)
 	require.Equal(t, host, savedHost)
+	require.Equal(t, "***", secret.Redact(secondValue))
 
-	metadata, count, err := secrets.ListMetadata(ctx, name, 1, 0)
+	details, err := secrets.Metadata(ctx, uuid.UUID(metadata[0].ID.Bytes))
 	require.NoError(t, err)
-	require.Equal(t, int64(1), count)
-	require.Len(t, metadata, 1)
-	require.Equal(t, actor.Login, metadata[0].UpdatedByLogin)
-	require.Equal(t, int64(2), metadata[0].Revision)
+	require.Equal(t, actor.Login, details.UpdatedByLogin)
+	require.False(t, details.UpdatedByID.Valid)
+	require.Equal(t, int64(2), details.Revision)
+	require.Len(t, details.Usage, 1)
+	require.Equal(t, id, details.Usage[0].ReportID)
+	require.True(t, details.Usage[0].Archived)
 
 	_, err = pool.Exec(ctx, "delete from reports where id = $1", id)
 	require.NoError(t, err)
@@ -105,6 +128,85 @@ func TestPostgresCtlSecretAuditAndHostBinding(t *testing.T) {
 		actions,
 	)
 	require.False(t, loggedValues)
+}
+
+func TestPostgresCtlSecretDeleteWaitsForArchivedReportReference(t *testing.T) {
+	t.Parallel()
+
+	pool := testpostgres.NewPool(t, "../../migrations/init.sql")
+	ctx, cancel := context.WithTimeout(
+		audit.WithActor(t.Context(), ctlActor()), 5*time.Second,
+	)
+
+	defer cancel()
+
+	raw := []byte(strings.NewReplacer(
+		`"active": true`, `"active": false`,
+		`"card_uuid":`, `"secret": "billing", "card_uuid":`,
+	).Replace(importReportDSL("orders", "")))
+
+	var invalid *service.ReportValidationError
+
+	err := service.NewReportWriter(pool, nil).Import(ctx, raw, nil, nil)
+	require.ErrorAs(t, err, &invalid)
+	require.Len(t, invalid.Result.Fields, 1)
+	require.Equal(t, "secret_not_found", invalid.Result.Fields[0].Code)
+	require.Equal(
+		t,
+		"/nodes/0/properties/secret",
+		invalid.Result.Fields[0].Path,
+	)
+
+	cipher, err := secret.NewCipher(
+		base64.StdEncoding.EncodeToString(make([]byte, 32)),
+	)
+	require.NoError(t, err)
+
+	secrets := service.NewSecretWriter(pool, cipher)
+	require.NoError(
+		t,
+		secrets.SetFromCtl(ctx, "billing", "example.test", "first"),
+	)
+
+	tx, err := pool.Begin(ctx)
+	require.NoError(t, err)
+
+	defer func() { _ = tx.Rollback(ctx) }()
+
+	require.NoError(
+		t,
+		service.NewReportWriter(tx, nil).Import(ctx, raw, nil, nil),
+	)
+
+	_, err = tx.Exec(
+		ctx,
+		"update reports set archived = true where name = 'orders'",
+	)
+	require.NoError(t, err)
+
+	blocker := tx.Conn().PgConn().PID()
+	done := make(chan error, 1)
+
+	go func() { done <- secrets.DeleteFromCtl(ctx, "billing") }()
+
+	require.Eventually(t, func() bool {
+		var blocked bool
+
+		err := pool.QueryRow(ctx, `select exists (
+			select 1 from pg_stat_activity
+			where application_name = current_setting('application_name')
+			and $1 = any(pg_blocking_pids(pid))
+		)`, blocker).Scan(&blocked)
+
+		return err == nil && blocked
+	}, 2*time.Second, 10*time.Millisecond)
+	require.NoError(t, tx.Commit(ctx))
+
+	var inUse *service.SecretInUseError
+
+	require.ErrorAs(t, <-done, &inUse)
+	require.Len(t, inUse.Usage, 1)
+	require.True(t, inUse.Usage[0].Archived)
 }
 
 func TestPostgresCtlScriptAuditOnlyOnInsert(t *testing.T) {

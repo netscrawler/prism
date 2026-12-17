@@ -53,47 +53,6 @@ func (s *CronStore) LoadActive(
 	return units, nil
 }
 
-// LoadEvents возвращает привязки cron→отчёт только для отчётов с
-// active = true — событие для неактивного отчёта создавать не нужно.
-func (s *CronStore) LoadEvents(
-	ctx context.Context,
-) ([]models.ReportCronEvent, error) {
-	rows, err := s.q.ListEventsForActiveReports(ctx)
-	if err != nil {
-		return nil, fmt.Errorf("load events for active reports: %w", err)
-	}
-
-	return mapReportCronEvents(rows), nil
-}
-
-// LoadEventsByCronName возвращает привязки cron→отчёт для одного расписания
-// по имени, также только для отчётов с active = true.
-func (s *CronStore) LoadEventsByCronName(
-	ctx context.Context,
-	name string,
-) ([]models.ReportCronEvent, error) {
-	rows, err := s.q.ListEventsForActiveReportsByCronName(ctx, name)
-	if err != nil {
-		return nil, fmt.Errorf(
-			"load events for active reports by cron name: %w",
-			err,
-		)
-	}
-
-	events := make([]models.ReportCronEvent, 0, len(rows))
-	for _, row := range rows {
-		events = append(
-			events,
-			models.ReportCronEvent{
-				CronName: row.CronName,
-				Name:     row.ReportName,
-			},
-		)
-	}
-
-	return events, nil
-}
-
 // mapCronRow преобразует строку БД в модель расписания.
 func mapCronRow(row sqlcgen.ListActiveCronsRow) models.SheduleUnit {
 	return models.SheduleUnit{
@@ -101,22 +60,4 @@ func mapCronRow(row sqlcgen.ListActiveCronsRow) models.SheduleUnit {
 		Name:      row.Name,
 		EventType: int(row.EventType),
 	}
-}
-
-// mapReportCronEvents сопоставляет расписания отчёта с именами событий.
-func mapReportCronEvents(
-	rows []sqlcgen.ListEventsForActiveReportsRow,
-) []models.ReportCronEvent {
-	events := make([]models.ReportCronEvent, 0, len(rows))
-	for _, row := range rows {
-		events = append(
-			events,
-			models.ReportCronEvent{
-				CronName: row.CronName,
-				Name:     row.ReportName,
-			},
-		)
-	}
-
-	return events
 }

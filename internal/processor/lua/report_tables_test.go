@@ -1,4 +1,4 @@
-package luapkg
+package lua
 
 import (
 	"math"
@@ -35,7 +35,7 @@ func TestReportTablesRoundTrip(t *testing.T) {
 		},
 	}
 
-	encoded := TablesToLua(state, map[string]*table.Table{"example": input})
+	encoded := tablesToLua(state, map[string]*table.Table{"example": input})
 	state.SetGlobal("inputs", encoded)
 	require.NoError(t, state.DoString(`
 		assert(inputs.example.columns[1].name == "z")
@@ -45,7 +45,7 @@ func TestReportTablesRoundTrip(t *testing.T) {
 		assert(inputs.example.records[2].z == 42)
 	`))
 
-	decoded, err := TablesFromLua(encoded)
+	decoded, err := tablesFromLua(encoded)
 	require.NoError(t, err)
 	require.Equal(t, input, decoded["example"])
 }
@@ -63,7 +63,7 @@ func TestReportTablesInferTypesAndOrder(t *testing.T) {
 		}, rest = {{ title = "test" }} }
 	`))
 
-	outputs, err := TablesFromLua(state.Get(-1))
+	outputs, err := tablesFromLua(state.Get(-1))
 	require.NoError(t, err)
 	require.Equal(t, &table.Table{
 		Columns: []table.Column{
@@ -97,7 +97,7 @@ func TestReportTablesRejectInvalidOutput(t *testing.T) {
 
 			require.NoError(t, state.DoString(script))
 
-			_, err := TablesFromLua(state.Get(-1))
+			_, err := tablesFromLua(state.Get(-1))
 			require.Error(t, err)
 		})
 	}

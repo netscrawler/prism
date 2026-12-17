@@ -3,7 +3,6 @@ package handlers
 import (
 	"encoding/json/jsontext"
 	"net/http"
-	"net/url"
 
 	"support_bot/internal/pkg/httplib"
 )
@@ -105,18 +104,8 @@ func (h *ScriptsHandler) DiffVersions(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	query, err := url.ParseQuery(r.URL.RawQuery)
-	from, fromOK := parseReportVersion(query.Get("from"))
-	to, toOK := parseReportVersion(query.Get("to"))
-
-	if err != nil || len(query) != 2 || len(query["from"]) != 1 ||
-		len(query["to"]) != 1 ||
-		!fromOK ||
-		!toOK {
-		invalidReportFilter(
-			"from and to must each specify one positive version number",
-		).WriteCtx(w, r)
-
+	from, to, ok := versionRange(w, r)
+	if !ok {
 		return
 	}
 

@@ -16,7 +16,6 @@ import (
 	"support_bot/internal/pkg/httplib"
 	"support_bot/internal/processor/lua"
 	"support_bot/internal/service"
-	"support_bot/internal/store"
 
 	"github.com/google/uuid"
 )
@@ -392,7 +391,7 @@ func (h *ScriptsHandler) scriptError(
 		return scriptValidation(invalid.Field, invalid.Code, invalid.Message)
 	}
 
-	if conflict, ok := errors.AsType[*store.VersionConflictError](err); ok {
+	if conflict, ok := errors.AsType[*models.VersionConflictError](err); ok {
 		return httplib.VersionConflict(
 			scriptResource,
 			id.String(),

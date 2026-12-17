@@ -121,16 +121,6 @@ func (o *Orchestrator) SetArtifactStorage(
 	o.artifacts, o.artifactRetention, o.maxResultBytes = store, retention, maxResultBytes
 }
 
-// Generate выполняет разовую генерацию и возвращает первый экспорт.
-func (o *Orchestrator) Generate(
-	ctx context.Context,
-	report models.Report,
-) (models.Data, error) {
-	data, _, err := o.generateFile(ctx, report, models.RunKindWeb, nil)
-
-	return data, err
-}
-
 func (o *Orchestrator) generateFile(
 	ctx context.Context,
 	report models.Report,

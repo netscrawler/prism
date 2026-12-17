@@ -110,12 +110,7 @@ func readReportDSL(ctx context.Context, raw []byte) (cliReport, error) {
 		}
 	}
 
-	def, err := dsl.Parse(report.raw)
-	if err != nil {
-		return cliReport{}, err
-	}
-
-	result := dsl.Validate(report.raw, dsl.ValidationContext{})
+	def, result := dsl.Validate(report.raw, dsl.ValidationContext{})
 	if !result.Valid {
 		return cliReport{}, result.Fields[0]
 	}

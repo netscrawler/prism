@@ -33,14 +33,9 @@ type reportLuaProperties struct {
 
 // ValidateReportDSL проверяет DSL и компилирует выражения и встроенные скрипты.
 func ValidateReportDSL(raw []byte) (dsl.Report, dsl.ValidationResult, error) {
-	result := dsl.Validate(raw, dsl.ValidationContext{})
+	report, result := dsl.Validate(raw, dsl.ValidationContext{})
 	if !result.Valid {
-		return dsl.Report{}, result, nil
-	}
-
-	report, err := dsl.Parse(raw)
-	if err != nil {
-		return report, result, err
+		return report, result, nil
 	}
 
 	engine, err := reportEvaluationEngine()

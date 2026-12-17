@@ -28,7 +28,7 @@ func newSecretStore(
 	require.NoError(t, err)
 	t.Cleanup(pool.Close)
 
-	s := &SecretStore{pool: pool, q: sqlcgen.New(pool)}
+	s := &SecretStore{q: sqlcgen.New(pool)}
 
 	if withKey {
 		k := make([]byte, 32)
@@ -42,48 +42,9 @@ func newSecretStore(
 	return s, pool
 }
 
-// TestSecretStore_SetGetRoundtrip проверяет шифрование при сохранении и расшифрование при чтении секрета.
-func TestSecretStore_SetGetRoundtrip(t *testing.T) {
-	s, pool := newSecretStore(t, true)
-
-	pool.ExpectExec("insert into secrets").
-		WithArgs("tok", pgxmock.AnyArg(), "billing.local:8080", pgxmock.AnyArg()).
-		WillReturnResult(pgxmock.NewResult("INSERT", 1))
-
-	require.NoError(t, s.Set(
-		context.Background(), "tok", " Billing.Local:8080 ", "plain-value-1"))
-
-	// Достаём шифртекст через повторный Encrypt нельзя (nonce случайный), поэтому шифруем сами.
-	stored, err := s.cipher.Encrypt(
-		"tok",
-		"billing.local:8080",
-		"plain-value-1",
-	)
-	require.NoError(t, err)
-	assert.NotContains(t, stored, "plain-value-1")
-
-	pool.ExpectQuery("select value, host from secrets").
-		WithArgs("tok").
-		WillReturnRows(pgxmock.NewRows([]string{"value", "host"}).
-			AddRow(stored, "billing.local:8080"))
-
-	got, host, err := s.Get(context.Background(), "tok")
-	require.NoError(t, err)
-	assert.Equal(t, "plain-value-1", got)
-	assert.Equal(t, "billing.local:8080", host)
-	assert.Equal(t, "***", secret.Redact("plain-value-1"))
-	require.NoError(t, pool.ExpectationsWereMet())
-}
-
-// TestSecretStore_NoKey проверяет ошибку сохранения и чтения без ключа шифрования.
+// TestSecretStore_NoKey проверяет отказ читать значение без ключа шифрования.
 func TestSecretStore_NoKey(t *testing.T) {
 	s, _ := newSecretStore(t, false)
-
-	require.ErrorContains(
-		t,
-		s.Set(context.Background(), "a", "h", "b"),
-		"SECRETS_KEY is not set",
-	)
 
 	_, _, err := s.Get(context.Background(), "a")
 	require.ErrorContains(t, err, "SECRETS_KEY is not set")
@@ -99,17 +60,6 @@ func TestSecretStore_GetNotFound(t *testing.T) {
 
 	_, _, err := s.Get(context.Background(), "nope")
 	require.ErrorContains(t, err, `"nope" not found`)
-}
-
-// TestSecretStore_SetEmptyHost проверяет отказ сохранять секрет без хоста.
-func TestSecretStore_SetEmptyHost(t *testing.T) {
-	s, _ := newSecretStore(t, true)
-
-	require.ErrorContains(
-		t,
-		s.Set(context.Background(), "a", " ", "b"),
-		"host is empty",
-	)
 }
 
 // TestSecretStore_GetHostTampered проверяет отказ расшифровывать секрет после подмены хоста.
@@ -184,44 +134,4 @@ func TestSecretStoreListMetadataIncludesArchivedUsageWithoutCipher(
 	require.Equal(t, "billing", usage.Node.ID)
 	require.Equal(t, "api", usage.Node.Connection)
 	require.NoError(t, pool.ExpectationsWereMet())
-}
-
-// TestSecretStore_Delete проверяет удаление секрета и обработку отсутствующей записи.
-func TestSecretStore_Delete(t *testing.T) {
-	s, pool := newSecretStore(t, false)
-
-	pool.ExpectBegin()
-	expectSecretLock(pool, "ok")
-	pool.ExpectQuery("ReportUsesSecret").WithArgs("ok").
-		WillReturnRows(pgxmock.NewRows([]string{"exists"}).AddRow(false))
-	pool.ExpectQuery("ListRunsUsingSecrets").WithArgs([]string{"ok"}).
-		WillReturnRows(pgxmock.NewRows([]string{"id", "name"}))
-	pool.ExpectExec("delete from secrets").WithArgs("ok").
-		WillReturnResult(pgxmock.NewResult("DELETE", 1))
-	pool.ExpectCommit()
-	require.NoError(t, s.Delete(t.Context(), "ok"))
-
-	pool.ExpectBegin()
-	pool.ExpectQuery("LockSecretForDelete").
-		WithArgs("gone").
-		WillReturnError(pgx.ErrNoRows)
-	pool.ExpectRollback()
-	require.ErrorContains(t, s.Delete(t.Context(), "gone"), `"gone" not found`)
-
-	pool.ExpectBegin()
-	expectSecretLock(pool, "used")
-	pool.ExpectQuery("ReportUsesSecret").WithArgs("used").
-		WillReturnRows(pgxmock.NewRows([]string{"exists"}).AddRow(true))
-	pool.ExpectRollback()
-	require.ErrorContains(
-		t,
-		s.Delete(t.Context(), "used"),
-		`secret "used" is used by reports`,
-	)
-	require.NoError(t, pool.ExpectationsWereMet())
-}
-
-func expectSecretLock(pool pgxmock.PgxPoolIface, name string) {
-	pool.ExpectQuery("LockSecretForDelete").WithArgs(name).
-		WillReturnRows(pgxmock.NewRows([]string{"name"}).AddRow(name))
 }

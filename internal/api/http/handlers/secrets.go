@@ -10,6 +10,7 @@ import (
 	"support_bot/internal/api/http/dto"
 	httperrors "support_bot/internal/api/http/errors"
 	"support_bot/internal/deps"
+	"support_bot/internal/models"
 	"support_bot/internal/pkg/httplib"
 	"support_bot/internal/service"
 	"support_bot/internal/store"
@@ -289,7 +290,7 @@ func (h *SecretsHandler) secretError(
 		return response
 	}
 
-	if conflict, ok := errors.AsType[*store.VersionConflictError](err); ok {
+	if conflict, ok := errors.AsType[*models.VersionConflictError](err); ok {
 		return httplib.VersionConflict(
 			secretResource,
 			id.String(),

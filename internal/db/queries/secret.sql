@@ -1,9 +1,3 @@
--- name: UpsertSecret :exec
-insert into secrets(name, value, host, id) values ($1, $2, $3, $4)
-on conflict (name) do update
-set value = excluded.value, host = excluded.host, revision = secrets.revision + 1,
-    updated_at = now(), updated_by_id = null, updated_by_login = 'ctl';
-
 -- name: GetSecret :one
 select value, host from secrets where name = $1;
 
@@ -59,17 +53,3 @@ order by r.name, source.position;
 
 -- name: DeleteSecret :execrows
 delete from secrets where name = $1;
-
--- name: LockSecretReference :one
-select name from secrets where name = $1 for key share;
-
--- name: LockSecretForDelete :one
-select name from secrets where name = $1 for update;
-
--- name: ReportUsesSecret :one
-select exists (
-    select 1 from reports r
-    cross join lateral json_array_elements(report_dsl_for_queries(r.dsl)->'nodes') as source(node)
-    where source.node->>'component' = 'src.http'
-      and source.node->'properties'->>'secret' = sqlc.arg(secret_name)::text
-);

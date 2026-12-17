@@ -311,7 +311,7 @@ func (w *ReportWriter) auditFailure(
 		errors.Is(cause, auth.ErrPasswordChangeRequired):
 		event.Result = audit.ResultDenied
 	default:
-		if _, conflict := errors.AsType[*store.VersionConflictError](
+		if _, conflict := errors.AsType[*models.VersionConflictError](
 			cause,
 		); !conflict &&
 			!errors.Is(cause, models.ErrAlreadyExist) &&

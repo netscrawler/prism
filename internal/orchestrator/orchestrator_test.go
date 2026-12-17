@@ -76,10 +76,7 @@ func newTestGenerator(
 	)
 	require.NoError(t, err)
 
-	g := generator.New(1, log, generator.Graph{Runner: runner})
-	g.Start(t.Context())
-
-	return g
+	return &generator.Generator{Runner: runner}
 }
 
 func reportFixture(
@@ -104,10 +101,7 @@ func reportFixture(
 	}
 }
 
-// TestOrchestrator_Generate_ReturnsFirstExport проверяет, что при
-// положительной оценке условия [Orchestrator.Generate] возвращает
-// первый экспортированный файл.
-func TestOrchestrator_Generate_ReturnsFirstExport(t *testing.T) {
+func TestGenerateFileReturnsFirstExport(t *testing.T) {
 	o := &Orchestrator{
 		gen:  newTestGenerator(t, nil),
 		runs: new(fakeRecorder),
@@ -125,14 +119,10 @@ func TestOrchestrator_Generate_ReturnsFirstExport(t *testing.T) {
 	before := new(dto.Metric)
 	require.NoError(t, duration.Write(before))
 
-	data, err := o.Generate(ctx, report)
-	if err != nil {
-		t.Fatalf("Generate() error = %v", err)
-	}
-
-	if data.FileName != "out_q1.csv" {
-		t.Fatalf("Generate() = %+v, want FileName out_q1.csv", data)
-	}
+	data, run, err := o.generateFile(ctx, report, models.RunKindWeb, nil)
+	require.NoError(t, err)
+	require.Equal(t, models.RunStatusSuccess, run.Status)
+	require.Equal(t, "out_q1.csv", data.FileName)
 
 	after := new(dto.Metric)
 	require.NoError(t, duration.Write(after))
@@ -143,10 +133,7 @@ func TestOrchestrator_Generate_ReturnsFirstExport(t *testing.T) {
 	)
 }
 
-// TestOrchestrator_Generate_NegativeEvaluationIsNotFound проверяет, что при
-// отрицательной оценке условия [Orchestrator.Generate] возвращает
-// [models.ErrNotFound] (отчёт не подлежит отправке).
-func TestOrchestrator_Generate_NegativeEvaluationIsNotFound(t *testing.T) {
+func TestGenerateFileNegativeEvaluationIsNotFound(t *testing.T) {
 	o := &Orchestrator{
 		gen:  newTestGenerator(t, nil),
 		runs: new(fakeRecorder),
@@ -156,10 +143,11 @@ func TestOrchestrator_Generate_NegativeEvaluationIsNotFound(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
 
-	_, err := o.Generate(ctx, reportFixture("false", layout.FormatCSV))
-	if !errors.Is(err, models.ErrNotFound) {
-		t.Fatalf("Generate() error = %v, want models.ErrNotFound", err)
-	}
+	report := reportFixture("false", layout.FormatCSV)
+	_, run, err := o.generateFile(ctx, report, models.RunKindWeb, nil)
+	require.ErrorIs(t, err, models.ErrNotFound)
+	require.Equal(t, models.RunStatusSkipped, run.Status)
+	require.Equal(t, models.RunReasonEvaluate, run.Reason)
 }
 
 type cancellableGraphSource struct{ started chan struct{} }
@@ -174,7 +162,7 @@ func (s cancellableGraphSource) FetchSource(
 	return nil, ctx.Err()
 }
 
-func TestOrchestrator_Generate_RecordsCancelledGraph(t *testing.T) {
+func TestGenerateFileRecordsCancelledGraph(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
 
@@ -186,8 +174,7 @@ func TestOrchestrator_Generate_RecordsCancelledGraph(t *testing.T) {
 	require.NoError(t, err)
 
 	log := slog.New(slog.DiscardHandler)
-	gen := generator.New(1, log, generator.Graph{Runner: runner})
-	gen.Start(t.Context())
+	gen := &generator.Generator{Runner: runner}
 
 	journal := new(fakeRecorder)
 	o := &Orchestrator{gen: gen, log: log, runs: journal}

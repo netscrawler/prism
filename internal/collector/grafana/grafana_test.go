@@ -1,7 +1,6 @@
 package grafana
 
 import (
-	"context"
 	"io"
 	"log/slog"
 	"net/http"
@@ -12,7 +11,6 @@ import (
 	"time"
 
 	"support_bot/internal/collector"
-	"support_bot/internal/collector/prometheus"
 	"support_bot/internal/connection"
 	"support_bot/internal/export/table"
 
@@ -36,11 +34,11 @@ const (
   "alerts":[{"labels":{"host":"c"},"annotations":{},"state":"Pending","activeAt":"0001-01-01T00:00:00Z","value":"v3"}]}]}]}}`
 )
 
-// newTestCollector создаёт сборщик Grafana с тестовым HTTP-сервером.
-func newTestCollector(
+// newTestSource возвращает снимок тестового сервера и счётчик запросов.
+func newTestSource(
 	t *testing.T,
 	h http.HandlerFunc,
-) (*Collector, *atomic.Int32) {
+) (collector.SourceRequest, *atomic.Int32) {
 	t.Helper()
 
 	var calls atomic.Int32
@@ -53,11 +51,14 @@ func newTestCollector(
 	)
 	t.Cleanup(srv.Close)
 
-	c := New(map[string]prometheus.GrafanaConfig{
-		"g": {URL: srv.URL + "/", Token: "secret", Timeout: 5 * time.Second},
-	}, slog.Default())
-
-	return c, &calls
+	return collector.SourceRequest{
+		Connection: connection.Entry{
+			Kind: connection.Grafana, Name: "g",
+			Config: connection.GrafanaConfig{
+				URL: srv.URL + "/", Token: "secret", Timeout: 5 * time.Second,
+			},
+		},
+	}, &calls
 }
 
 // rulesHandler возвращает тестовый JSON со сгруппированными правилами.
@@ -70,33 +71,29 @@ func rulesHandler(
 
 // TestPathAndBearer проверяет путь запроса и Bearer-токен.
 func TestPathAndBearer(t *testing.T) {
-	c, _ := newTestCollector(t, func(w http.ResponseWriter, r *http.Request) {
+	c := New(slog.Default())
+	req, _ := newTestSource(t, func(w http.ResponseWriter, r *http.Request) {
 		assert.Equal(t, "/api/prometheus/grafana/api/v1/rules", r.URL.Path)
 		assert.Equal(t, "Bearer secret", r.Header.Get("Authorization"))
 		assert.Equal(t, "application/json", r.Header.Get("Accept"))
 		rulesHandler(w, r)
 	})
 
-	_, err := c.Fetch(context.Background(), "g", "rules", nil)
+	req.Query = "rules"
+
+	_, err := c.FetchSource(t.Context(), req)
 	require.NoError(t, err)
 }
 
-type testProvider func(context.Context, connection.Kind, string) (connection.Entry, error)
-
-func (p testProvider) Get(
-	ctx context.Context,
-	kind connection.Kind,
-	name string,
-) (connection.Entry, error) {
-	return p(ctx, kind, name)
-}
-
-func TestFetchUsesProvider(t *testing.T) {
+func TestFetchSourceRedactsSnapshotToken(t *testing.T) {
 	const token = "Qz!"
+
+	var calls atomic.Int32
 
 	srv := httptest.NewServer(
 		http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			assert.Equal(t, "/api/prometheus/grafana/api/v1/rules", r.URL.Path)
+			calls.Add(1)
 			assert.Equal(t, "Bearer "+token, r.Header.Get("Authorization"))
 			w.WriteHeader(http.StatusBadRequest)
 
@@ -108,113 +105,128 @@ func TestFetchUsesProvider(t *testing.T) {
 	)
 	defer srv.Close()
 
-	var calls int
-
-	p := testProvider(
-		func(_ context.Context, kind connection.Kind, name string) (connection.Entry, error) {
-			require.Equal(t, connection.Grafana, kind)
-			require.Equal(t, "ops", name)
-
-			calls++
-
-			return connection.Entry{
-				Config: connection.GrafanaConfig{URL: srv.URL, Token: token},
-			}, nil
+	_, err := New(
+		slog.Default(),
+	).FetchSource(t.Context(), collector.SourceRequest{
+		Connection: connection.Entry{
+			Kind: connection.Grafana, Name: "ops",
+			Config: connection.GrafanaConfig{URL: srv.URL, Token: token},
 		},
-	)
-	c := NewWithProvider(p, slog.Default())
-
-	_, err := c.Fetch(t.Context(), "ops", "rules", nil)
+		Query: "rules",
+	})
 	require.ErrorContains(t, err, "receiver showed ***")
 	require.NotContains(t, err.Error(), token[:2])
-	require.Equal(t, 1, calls)
+	require.EqualValues(t, 1, calls.Load())
 }
 
 // TestRules проверяет преобразование правил Grafana в строки отчёта.
 func TestRules(t *testing.T) {
-	c, _ := newTestCollector(t, rulesHandler)
+	c := New(slog.Default())
+	req, _ := newTestSource(t, rulesHandler)
 
-	rows, err := c.Fetch(context.Background(), "g", "rules", nil)
+	req.Query = "rules"
+
+	got, err := c.FetchSource(t.Context(), req)
 	require.NoError(t, err)
-	require.Len(t, rows, 3)
-	require.Equal(t, map[string]any{
-		"folder":           "folderA",
-		"group":            "g1",
-		"rule":             "HighCPU",
-		"state":            "firing",
-		"health":           "ok",
-		"last_evaluation":  "2026-10-23T10:00:00Z",
-		"active_instances": 2,
-		"team":             "ops",
-	}, rows[0])
-	require.Equal(t, 0, rows[1]["active_instances"])
-	require.Nil(t, rows[1]["last_evaluation"])
+
+	eval := time.Date(2026, 10, 23, 10, 0, 0, 0, time.UTC)
+
+	require.Equal(t, "team", got.Columns[7].Name)
+	require.Equal(t, [][]any{
+		{"folderA", "g1", "HighCPU", "firing", "ok", eval, int64(2), "ops"},
+		{"folderA", "g1", "Idle", "inactive", "ok", nil, int64(0), nil},
+		{"folderB", "g2", "Disk", "pending", "ok", eval, int64(1), nil},
+	}, got.Rows)
 }
 
 // TestActive проверяет выбор активных оповещений.
 func TestActive(t *testing.T) {
-	c, _ := newTestCollector(t, rulesHandler)
+	c := New(slog.Default())
+	req, _ := newTestSource(t, rulesHandler)
 
-	rows, err := c.Fetch(context.Background(), "g", "active", nil)
+	req.Query = "active"
+
+	got, err := c.FetchSource(t.Context(), req)
 	require.NoError(t, err)
-	require.Len(t, rows, 3)
-	require.Equal(t, map[string]any{
-		"alertname":          "HighCPU",
-		"state":              "Alerting",
-		"active_at":          "2026-10-23T09:00:00Z",
-		"value":              "[ var='B' value=1 ]",
-		"folder":             "folderA",
-		"group":              "g1",
-		"host":               "a",
-		"annotation_summary": "hot",
-	}, rows[0])
-	// служебная колонка state перезаписывает одноимённый label
-	require.Equal(t, "Pending", rows[1]["state"])
-	require.Nil(t, rows[2]["active_at"])
+
+	at := time.Date(2026, 10, 23, 9, 0, 0, 0, time.UTC)
+
+	require.Equal(t, []table.Column{
+		{Name: "host", Type: table.String},
+		{Name: "annotation_summary", Type: table.String},
+	}, got.Columns[6:])
+	// Служебная колонка state перезаписывает одноимённую метку.
+	require.Equal(t, [][]any{
+		{
+			"HighCPU",
+			"Alerting",
+			at,
+			"[ var='B' value=1 ]",
+			"folderA",
+			"g1",
+			"a",
+			"hot",
+		},
+		{
+			"HighCPU",
+			"Pending",
+			at.Add(30 * time.Minute),
+			"v2",
+			"folderA",
+			"g1",
+			"b",
+			nil,
+		},
+		{"Disk", "Pending", nil, "v3", "folderB", "g2", "c", nil},
+	}, got.Rows)
 }
 
 // TestFilters проверяет фильтрацию правил по папке, группе и состоянию.
 func TestFilters(t *testing.T) {
-	c, _ := newTestCollector(t, rulesHandler)
-	ctx := context.Background()
+	c := New(slog.Default())
+	req, _ := newTestSource(t, rulesHandler)
 
-	rows, err := c.Fetch(
-		ctx,
-		"g",
-		"active",
-		map[string]string{"state": "Pending", "folder": "folderB"},
-	)
-	require.NoError(t, err)
-	require.Len(t, rows, 1)
-	require.Equal(t, "Disk", rows[0]["alertname"])
+	req.Query = "active"
+	req.Params = map[string]string{"state": "Pending", "folder": "folderB"}
 
-	rows, err = c.Fetch(
-		ctx,
-		"g",
-		"rules",
-		map[string]string{"alertname": "Idle"},
-	)
+	got, err := c.FetchSource(t.Context(), req)
 	require.NoError(t, err)
-	require.Len(t, rows, 1)
-	require.Equal(t, "Idle", rows[0]["rule"])
+	require.Len(t, got.Rows, 1)
+	require.Equal(t, "Disk", got.Rows[0][0])
 
-	rows, err = c.Fetch(ctx, "g", "rules", map[string]string{"group": "g2"})
+	req.Query = "rules"
+	req.Params = map[string]string{"alertname": "Idle"}
+	got, err = c.FetchSource(t.Context(), req)
 	require.NoError(t, err)
-	require.Len(t, rows, 1)
+	require.Len(t, got.Rows, 1)
+	require.Equal(t, "Idle", got.Rows[0][2])
+
+	req.Params = map[string]string{"group": "g2"}
+	got, err = c.FetchSource(t.Context(), req)
+	require.NoError(t, err)
+	require.Len(t, got.Rows, 1)
+	require.Equal(t, "Disk", got.Rows[0][2])
 }
 
 // TestValidationBeforeRequest проверяет отклонение неверных параметров до HTTP-запроса.
 func TestValidationBeforeRequest(t *testing.T) {
-	c, calls := newTestCollector(t, rulesHandler)
-	ctx := context.Background()
+	c := New(slog.Default())
+	req, calls := newTestSource(t, rulesHandler)
 
-	_, err := c.Fetch(ctx, "g", "rules", map[string]string{"limit": "5"})
+	req.Query = "rules"
+	req.Params = map[string]string{"limit": "5"}
+
+	_, err := c.FetchSource(t.Context(), req)
 	require.ErrorContains(t, err, "limit")
 
-	_, err = c.Fetch(ctx, "g", "history", map[string]string{"folder": "x"})
+	req.Query = "history"
+	req.Params = map[string]string{"folder": "x"}
+	_, err = c.FetchSource(t.Context(), req)
 	require.ErrorContains(t, err, "folder")
 
-	_, err = c.Fetch(ctx, "g", "nope", nil)
+	req.Query = "nope"
+	req.Params = nil
+	_, err = c.FetchSource(t.Context(), req)
 	require.ErrorContains(t, err, "active, rules, history")
 
 	require.Zero(t, calls.Load())
@@ -222,7 +234,8 @@ func TestValidationBeforeRequest(t *testing.T) {
 
 // TestHistory проверяет преобразование истории оповещений.
 func TestHistory(t *testing.T) {
-	c, _ := newTestCollector(t, func(w http.ResponseWriter, r *http.Request) {
+	c := New(slog.Default())
+	req, _ := newTestSource(t, func(w http.ResponseWriter, r *http.Request) {
 		assert.Equal(t, "/api/annotations", r.URL.Path)
 
 		q := r.URL.Query()
@@ -236,60 +249,49 @@ func TestHistory(t *testing.T) {
 {"time":1792749700000,"timeEnd":1792749800000,"alertName":"","prevState":"Alerting","newState":"Normal","text":"B {alertname=B, team=x} - "}]`))
 	})
 
-	rows, err := c.Fetch(
-		context.Background(),
-		"g",
-		"history",
-		map[string]string{
-			"from": "2026-10-23T10:00:00Z",
-			"to":   "1792753200000",
-		},
-	)
-	require.NoError(t, err)
-	require.Len(t, rows, 2)
-	assert.Equal(t, "2026-10-23T10:00:00Z", rows[0]["time"])
-	require.Nil(t, rows[0]["time_end"])
-	assert.Equal(t, "2026-10-23T10:03:20Z", rows[1]["time_end"])
-	assert.Equal(t, "Alerting", rows[0]["new_state"])
-	assert.Equal(t, "A", rows[0]["alertname"])
-	require.Equal(
-		t,
-		"B",
-		rows[1]["alertname"],
-	) // unified alerting: имя только в text
+	req.Query = "history"
+	req.Params = map[string]string{
+		"from": "2026-10-23T10:00:00Z",
+		"to":   "1792753200000",
+	}
 
-	rows, err = c.Fetch(
-		context.Background(),
-		"g",
-		"history",
-		map[string]string{
-			"from":      "2026-10-23T10:00:00Z",
-			"to":        "1792753200000",
-			"alertname": "B",
-		},
-	)
+	got, err := c.FetchSource(t.Context(), req)
 	require.NoError(t, err)
-	require.Len(t, rows, 1)
+
+	// Во втором событии имя оповещения присутствует только в тексте.
+	at := time.Date(2026, 10, 23, 10, 0, 0, 0, time.UTC)
+	require.Equal(t, [][]any{
+		{at, nil, "A", "Normal", "Alerting", "t1"},
+		{
+			at.Add(100 * time.Second),
+			at.Add(200 * time.Second),
+			"B",
+			"Alerting",
+			"Normal",
+			"B {alertname=B, team=x} - ",
+		},
+	}, got.Rows)
+
+	req.Params["alertname"] = "B"
+	got, err = c.FetchSource(t.Context(), req)
+	require.NoError(t, err)
+	require.Len(t, got.Rows, 1)
+	require.Equal(t, "B", got.Rows[0][2])
 }
 
 // TestHistoryBadParams проверяет неверные границы и ограничения истории.
 func TestHistoryBadParams(t *testing.T) {
-	c, calls := newTestCollector(t, rulesHandler)
+	c := New(slog.Default())
+	req, calls := newTestSource(t, rulesHandler)
 
-	_, err := c.Fetch(
-		context.Background(),
-		"g",
-		"history",
-		map[string]string{"from": "вчера"},
-	)
+	req.Query = "history"
+	req.Params = map[string]string{"from": "вчера"}
+
+	_, err := c.FetchSource(t.Context(), req)
 	require.ErrorContains(t, err, "from")
 
-	_, err = c.Fetch(
-		context.Background(),
-		"g",
-		"history",
-		map[string]string{"limit": "0"},
-	)
+	req.Params = map[string]string{"limit": "0"}
+	_, err = c.FetchSource(t.Context(), req)
 	require.ErrorContains(t, err, "limit")
 
 	require.Zero(t, calls.Load())
@@ -297,14 +299,17 @@ func TestHistoryBadParams(t *testing.T) {
 
 // TestHTTPError проверяет обработку неуспешного HTTP-ответа.
 func TestHTTPError(t *testing.T) {
-	c, _ := newTestCollector(t, func(w http.ResponseWriter, _ *http.Request) {
+	c := New(slog.Default())
+	req, _ := newTestSource(t, func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusForbidden)
 
 		_, _ = w.Write([]byte(`{"message":"access denied"}`))
 	})
 
 	for _, mode := range []string{"rules", "history"} {
-		_, err := c.Fetch(context.Background(), "g", mode, nil)
+		req.Query = mode
+
+		_, err := c.FetchSource(t.Context(), req)
 		require.ErrorContains(t, err, "403")
 		require.ErrorContains(t, err, "access denied")
 		require.NotContains(t, err.Error(), "secret")
@@ -313,26 +318,31 @@ func TestHTTPError(t *testing.T) {
 
 // TestStatusError проверяет ошибку, возвращённую Grafana API.
 func TestStatusError(t *testing.T) {
-	c, _ := newTestCollector(t, func(w http.ResponseWriter, _ *http.Request) {
+	c := New(slog.Default())
+	req, _ := newTestSource(t, func(w http.ResponseWriter, _ *http.Request) {
 		_, _ = w.Write(
 			[]byte(`{"status":"error","errorType":"bad_data","error":"boom"}`),
 		)
 	})
 
-	_, err := c.Fetch(context.Background(), "g", "rules", nil)
+	req.Query = "rules"
+
+	_, err := c.FetchSource(t.Context(), req)
 	require.ErrorContains(t, err, "bad_data: boom")
 
-	c, _ = newTestCollector(t, func(w http.ResponseWriter, _ *http.Request) {
+	req, _ = newTestSource(t, func(w http.ResponseWriter, _ *http.Request) {
 		_, _ = w.Write([]byte(`{}`))
 	})
 
-	_, err = c.Fetch(context.Background(), "g", "rules", nil)
+	req.Query = "rules"
+	_, err = c.FetchSource(t.Context(), req)
 	require.ErrorContains(t, err, "not a rules API")
 }
 
 // TestErrorsKeepCodeAndBody проверяет сохранение кода и тела ответа в тексте ошибки.
 func TestErrorsKeepCodeAndBody(t *testing.T) {
-	c, _ := newTestCollector(t, func(w http.ResponseWriter, _ *http.Request) {
+	c := New(slog.Default())
+	req, _ := newTestSource(t, func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusBadGateway)
 
 		_, _ = w.Write(
@@ -340,26 +350,32 @@ func TestErrorsKeepCodeAndBody(t *testing.T) {
 		)
 	})
 
-	_, err := c.Fetch(context.Background(), "g", "rules", nil)
+	req.Query = "rules"
+
+	_, err := c.FetchSource(t.Context(), req)
 	require.ErrorContains(t, err, "502")
 	require.ErrorContains(t, err, "bad_data: boom")
 	require.ErrorContains(t, err, `"status":"error"`)
 
-	c, _ = newTestCollector(t, func(w http.ResponseWriter, _ *http.Request) {
+	req, _ = newTestSource(t, func(w http.ResponseWriter, _ *http.Request) {
 		_, _ = w.Write([]byte(`<html>oops</html>`))
 	})
 
-	_, err = c.Fetch(context.Background(), "g", "history", nil)
+	req.Query = "history"
+	_, err = c.FetchSource(t.Context(), req)
 	require.ErrorContains(t, err, "200")
 	require.ErrorContains(t, err, "<html>oops</html>")
 }
 
 // TestUnknownGrafana проверяет отказ для неизвестного сервера Grafana.
 func TestUnknownGrafana(t *testing.T) {
-	c, _ := newTestCollector(t, rulesHandler)
-
-	_, err := c.Fetch(context.Background(), "zzz", "rules", nil)
-	require.ErrorContains(t, err, `unknown grafana "zzz"`)
+	_, err := New(
+		slog.Default(),
+	).FetchSource(t.Context(), collector.SourceRequest{
+		Connection: connection.Entry{Kind: connection.Grafana, Name: "zzz"},
+		Query:      "rules",
+	})
+	require.ErrorContains(t, err, `grafana connection "zzz" is unavailable`)
 }
 
 func TestFetchSourceModes(t *testing.T) {
@@ -394,7 +410,7 @@ func TestFetchSourceModes(t *testing.T) {
 	)
 	defer server.Close()
 
-	c := NewWithProvider(nil, slog.New(slog.DiscardHandler))
+	c := New(slog.New(slog.DiscardHandler))
 	req := collector.SourceRequest{Connection: connection.Entry{
 		Kind: connection.Grafana,
 		Name: "dash",

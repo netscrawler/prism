@@ -10,9 +10,9 @@ import (
 
 	"support_bot/internal/audit"
 	"support_bot/internal/auth/ldap"
+	"support_bot/internal/db"
 	"support_bot/internal/db/sqlcgen"
 	"support_bot/internal/metrics"
-	"support_bot/internal/store"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -137,7 +137,7 @@ func (l *Login) Check(
 		source string
 	)
 
-	err := store.ExecTx(ctx, l.pool, func(q *sqlcgen.Queries) error {
+	err := db.ExecTx(ctx, l.pool, func(q *sqlcgen.Queries) error {
 		var err error
 
 		acc, reason, err = l.attempt(ctx, q, login, password, &source)

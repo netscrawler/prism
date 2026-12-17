@@ -1,7 +1,6 @@
 package metabase
 
 import (
-	"context"
 	"io"
 	"net/http"
 	"strings"
@@ -14,16 +13,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-type testProvider func(context.Context, connection.Kind, string) (connection.Entry, error)
-
-func (p testProvider) Get(
-	ctx context.Context,
-	kind connection.Kind,
-	name string,
-) (connection.Entry, error) {
-	return p(ctx, kind, name)
-}
-
 type testTransport func(*http.Request) (*http.Response, error)
 
 func (t testTransport) RoundTrip(
@@ -32,30 +21,12 @@ func (t testTransport) RoundTrip(
 	return t(req)
 }
 
-func TestFetchReadsCurrentConnection(t *testing.T) {
+func TestFetchSourceUsesEachSnapshot(t *testing.T) {
 	t.Parallel()
 
 	var domains []string
 
-	provider := testProvider(func(
-		_ context.Context, kind connection.Kind, name string,
-	) (connection.Entry, error) {
-		require.Equal(t, connection.Metabase, kind)
-		require.Equal(t, connection.DefaultName, name)
-
-		if len(domains) == 0 {
-			return connection.Entry{
-				Config: connection.MetabaseConfig{
-					Domain: "https://first.example",
-				},
-			}, nil
-		}
-
-		return connection.Entry{
-			Config: connection.MetabaseConfig{Domain: "https://second.example"},
-		}, nil
-	})
-	collector := NewWithProvider(provider)
+	collector := New()
 
 	collector.client.Transport = testTransport(
 		func(req *http.Request) (*http.Response, error) {
@@ -73,17 +44,31 @@ func TestFetchReadsCurrentConnection(t *testing.T) {
 		},
 	)
 
-	for range 2 {
-		rows, err := collector.Fetch(t.Context(), "card-id", nil)
+	for _, domain := range []string{"https://first.example", "https://second.example"} {
+		got, err := collector.FetchSource(
+			t.Context(),
+			collectorpkg.SourceRequest{
+				Connection: connection.Entry{
+					Kind: connection.Metabase, Name: connection.DefaultName,
+					Config: connection.MetabaseConfig{Domain: domain},
+				},
+				CardUUID: "card-id",
+			},
+		)
 		require.NoError(t, err)
-		require.Equal(t, []map[string]any{{"total": float64(5)}}, rows)
+		require.Equal(
+			t,
+			[]table.Column{{Name: "total", Type: table.Integer}},
+			got.Columns,
+		)
+		require.Equal(t, [][]any{{int64(5)}}, got.Rows)
 	}
 
 	require.Equal(t, []string{"first.example", "second.example"}, domains)
 }
 
 func TestFetchSourcePreservesJSONFields(t *testing.T) {
-	m := NewWithProvider(nil)
+	m := New()
 
 	m.client.Transport = testTransport(
 		func(req *http.Request) (*http.Response, error) {

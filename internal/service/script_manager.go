@@ -16,7 +16,6 @@ import (
 	"support_bot/internal/deps"
 	"support_bot/internal/models"
 	"support_bot/internal/processor/lua"
-	"support_bot/internal/store"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -336,7 +335,7 @@ func (m *ScriptManager) auditFailure(
 		errors.Is(cause, auth.ErrPasswordChangeRequired):
 		event.Result = audit.ResultDenied
 	default:
-		_, revision := errors.AsType[*store.VersionConflictError](cause)
+		_, revision := errors.AsType[*models.VersionConflictError](cause)
 		_, inUse := errors.AsType[*ScriptInUseError](cause)
 
 		if !revision && !inUse && !errors.Is(cause, models.ErrAlreadyExist) {
@@ -366,7 +365,7 @@ func lockScriptRevision(
 	}
 
 	if row.Revision != revision {
-		return sqlcgen.LuaScript{}, &store.VersionConflictError{
+		return sqlcgen.LuaScript{}, &models.VersionConflictError{
 			Current: row.Revision,
 		}
 	}

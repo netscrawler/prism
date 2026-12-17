@@ -6,9 +6,9 @@ import (
 	"fmt"
 
 	"support_bot/internal/audit"
+	"support_bot/internal/db"
 	"support_bot/internal/db/sqlcgen"
 	"support_bot/internal/models"
-	"support_bot/internal/store"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgtype"
@@ -21,7 +21,7 @@ func (s *Sessions) UnlinkTelegram(
 ) error {
 	accID := pgtype.UUID{Bytes: accountID, Valid: true}
 
-	return store.ExecTx(ctx, s.pool, func(q *sqlcgen.Queries) error {
+	return db.ExecTx(ctx, s.pool, func(q *sqlcgen.Queries) error {
 		if _, err := s.lockTelegramLinkSession(
 			ctx,
 			q,
@@ -45,7 +45,7 @@ func (s *Sessions) AdminUnlinkTelegram(
 	accID := pgtype.UUID{Bytes: accountID, Valid: true}
 	actorID := pgtype.UUID{Bytes: actor.AccountID, Valid: true}
 
-	err := store.ExecTx(ctx, s.pool, func(q *sqlcgen.Queries) error {
+	err := db.ExecTx(ctx, s.pool, func(q *sqlcgen.Queries) error {
 		accounts, err := q.LockTelegramLinkAccounts(
 			ctx,
 			sqlcgen.LockTelegramLinkAccountsParams{
@@ -76,7 +76,7 @@ func (s *Sessions) AdminUnlinkTelegram(
 			}
 
 			if account.Revision != expectedRevision {
-				return &store.VersionConflictError{Current: account.Revision}
+				return &models.VersionConflictError{Current: account.Revision}
 			}
 
 			return unlinkTelegram(ctx, q, accID)
@@ -84,7 +84,7 @@ func (s *Sessions) AdminUnlinkTelegram(
 
 		return models.ErrNotFound
 	})
-	if _, conflict := errors.AsType[*store.VersionConflictError](
+	if _, conflict := errors.AsType[*models.VersionConflictError](
 		err,
 	); conflict {
 		s.recordTelegramLinkRejection(

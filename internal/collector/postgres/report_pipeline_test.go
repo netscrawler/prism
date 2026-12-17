@@ -51,7 +51,7 @@ func TestV2ReportThroughOrchestrator(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
 	t.Cleanup(cancel)
 
-	gen, mock := newReportGenerator(ctx, t)
+	gen, mock := newReportGenerator(t)
 	report := models.Report{
 		Name: "orders",
 		DSL:  []byte(graphReportDSL),
@@ -63,11 +63,12 @@ func TestV2ReportThroughOrchestrator(t *testing.T) {
 			},
 		},
 	}
-	require.True(t, dsl.Validate(report.DSL, dsl.ValidationContext{}).Valid)
+	_, validation := dsl.Validate(report.DSL, dsl.ValidationContext{})
+	require.True(t, validation.Valid, "%+v", validation.Fields)
 
 	expectReportQuery(mock)
 
-	generated, err := gen.Generate(ctx, report)
+	generated, err := gen.Execute(ctx, report, nil)
 	require.NoError(t, err)
 	require.Equal(t, []table.Column{
 		{Name: "amount", Type: table.Integer},
@@ -115,7 +116,8 @@ func TestV2ReportThroughOrchestrator(t *testing.T) {
 		1,
 	)
 	report.DSL = []byte(partial)
-	require.True(t, dsl.Validate(report.DSL, dsl.ValidationContext{}).Valid)
+	_, validation = dsl.Validate(report.DSL, dsl.ValidationContext{})
+	require.True(t, validation.Valid, "%+v", validation.Fields)
 
 	expectReportQuery(mock)
 
@@ -140,17 +142,18 @@ func TestV2ReportThroughOrchestrator(t *testing.T) {
 func TestV2GeneratorReturnsLuaOutputMismatch(t *testing.T) {
 	t.Parallel()
 
-	gen, mock := newReportGenerator(t.Context(), t)
+	gen, mock := newReportGenerator(t)
 	raw := strings.Replace(graphReportDSL,
 		`"id":"daily","component":"xf.sql","inputs":["orders"],
 		 "properties":{"sql":"SELECT amount::BIGINT AS amount, amount::DECIMAL(18,2) AS total, DATE '2026-12-14' AS day FROM orders ORDER BY amount"}`,
 		`"id":"daily","component":"xf.lua","inputs":["orders"],
 		 "properties":{"script":"return { debug = inputs.orders }","outputs":[{"name":"daily"}]}`, 1)
-	require.True(t, dsl.Validate([]byte(raw), dsl.ValidationContext{}).Valid)
+	_, validation := dsl.Validate([]byte(raw), dsl.ValidationContext{})
+	require.True(t, validation.Valid, "%+v", validation.Fields)
 
 	expectReportQuery(mock)
 
-	_, err := gen.Generate(t.Context(), models.Report{DSL: []byte(raw)})
+	_, err := gen.Execute(t.Context(), models.Report{DSL: []byte(raw)}, nil)
 
 	var failure *pipeline.NodeError
 
@@ -166,25 +169,20 @@ func TestV2HTMLIsDownloadableWithoutDelivery(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
 	t.Cleanup(cancel)
 
-	gen, mock := newReportGenerator(ctx, t)
+	gen, mock := newReportGenerator(t)
 	raw := strings.NewReplacer(`["csv"]`, `["html"]`, `"recipients":["test"],`, "").
 		Replace(graphReportDSL)
 	report := models.Report{Name: "orders", DSL: []byte(raw), RunID: uuid.New()}
-	require.True(t, dsl.Validate(report.DSL, dsl.ValidationContext{}).Valid)
+	_, validation := dsl.Validate(report.DSL, dsl.ValidationContext{})
+	require.True(t, validation.Valid, "%+v", validation.Fields)
 
 	expectReportQuery(mock)
 
-	orch := orchestrator.New(
-		nil,
-		nil,
-		nil,
-		gen,
-		nil,
-		nil,
-		slog.New(slog.DiscardHandler),
-	)
-	file, err := orch.Generate(ctx, report)
+	result, err := gen.Execute(ctx, report, nil)
 	require.NoError(t, err)
+	require.Len(t, result.Files, 1)
+
+	file := result.Files[0]
 	require.Equal(t, layout.FormatHTML, file.Format)
 	require.Equal(t, "orders.html", file.FileName)
 	require.Equal(t, report.RunID, file.RunID)
@@ -211,7 +209,6 @@ func TestV2HTMLIsDownloadableWithoutDelivery(t *testing.T) {
 }
 
 func newReportGenerator(
-	ctx context.Context,
 	t *testing.T,
 ) (*generator.Generator, pgxmock.PgxPoolIface) {
 	t.Helper()
@@ -223,21 +220,16 @@ func newReportGenerator(
 	)
 	require.NoError(t, err)
 
-	gen := generator.New(
-		1,
-		slog.New(slog.DiscardHandler),
-		generator.Graph{
-			Runner: runner,
-			Connections: connection.NewStaticProvider([]connection.Entry{
-				{
-					Kind:   connection.Postgres,
-					Name:   "main",
-					Config: Config{DSN: "postgres://reader@localhost/main"},
-				},
-			}),
-		},
-	)
-	gen.Start(ctx)
+	gen := &generator.Generator{
+		Runner: runner,
+		Connections: connection.NewStaticProvider([]connection.Entry{
+			{
+				Kind:   connection.Postgres,
+				Name:   "main",
+				Config: Config{DSN: "postgres://reader@localhost/main"},
+			},
+		}),
+	}
 
 	return gen, mock
 }

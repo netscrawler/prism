@@ -3,6 +3,7 @@ package store
 import (
 	"testing"
 
+	"support_bot/internal/db"
 	"support_bot/internal/db/sqlcgen"
 
 	"github.com/google/uuid"
@@ -170,7 +171,7 @@ func TestPostgresReportAccess(t *testing.T) {
 		require.False(t, row.ViewerVisible)
 	}
 
-	require.NoError(t, ExecTx(ctx, pool, func(tx *sqlcgen.Queries) error {
+	require.NoError(t, db.ExecTx(ctx, pool, func(tx *sqlcgen.Queries) error {
 		if bumpErr := tx.BumpReportsRevisionForGroup(
 			ctx,
 			member,

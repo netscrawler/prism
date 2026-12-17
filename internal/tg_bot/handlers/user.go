@@ -8,7 +8,6 @@ import (
 	"time"
 
 	"support_bot/internal/models"
-	"support_bot/internal/tg_bot/menu"
 	"support_bot/internal/tg_bot/service"
 
 	"github.com/mymmrac/telego"
@@ -38,7 +37,7 @@ func NewUserHandler(
 // showUserMenu отправляет пользователю главное меню.
 func showUserMenu(bot *telego.Bot, message telego.Message) error {
 	rmkp := tu.InlineKeyboard(
-		tu.InlineKeyboardCols(1, menu.ShowReports)...)
+		tu.InlineKeyboardCols(1, showReportsButton)...)
 
 	_, err := bot.SendMessage(
 		context.Background(),
@@ -88,7 +87,7 @@ func (u *UserHandler) Back(ctx *th.Context, query telego.CallbackQuery) error {
 	answerCallback(ctx, query)
 
 	rmkp := tu.InlineKeyboard(
-		tu.InlineKeyboardCols(1, menu.ShowReports)...)
+		tu.InlineKeyboardCols(1, showReportsButton)...)
 
 	return editOrSend(
 		ctx,
@@ -142,7 +141,7 @@ func (u *UserHandler) LoadReportsPage(
 
 	mark := mapReportRPLToMarkup(rpl)
 
-	err = editOrSend(ctx, query, menu.MsgHelloReport, &mark)
+	err = editOrSend(ctx, query, msgHelloReport, &mark)
 
 	return err
 }
@@ -188,7 +187,7 @@ func (u *UserHandler) LoadReports(
 
 	mark := mapReportRPLToMarkup(rpl)
 
-	err = editOrSend(ctx, query, menu.MsgHelloReport, &mark)
+	err = editOrSend(ctx, query, msgHelloReport, &mark)
 
 	return err
 }

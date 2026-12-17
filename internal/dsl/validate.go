@@ -31,18 +31,19 @@ type ValidationResult struct {
 	Truncated bool         `json:"truncated,omitempty"`
 }
 
-// Validate проверяет структуру DSL, параметры, связи узлов и свойства компонентов.
-func Validate(raw []byte, ctx ValidationContext) ValidationResult {
+// Validate разбирает DSL и проверяет схему, параметры, связи и свойства узлов.
+// При ошибках вместо частично проверенного отчёта возвращается нулевой [Report].
+func Validate(raw []byte, ctx ValidationContext) (Report, ValidationResult) {
 	report, err := Parse(raw)
 	if err != nil {
 		issue, _ := errors.AsType[FieldError](err)
 
-		return NewValidationResult([]FieldError{issue})
+		return Report{}, NewValidationResult([]FieldError{issue})
 	}
 
 	instance, err := jsonschema.UnmarshalJSON(bytes.NewReader(raw))
 	if err != nil {
-		return NewValidationResult([]FieldError{decodeError(err)})
+		return Report{}, NewValidationResult([]FieldError{decodeError(err)})
 	}
 
 	_, compiled := reportSchema()
@@ -50,11 +51,11 @@ func Validate(raw []byte, ctx ValidationContext) ValidationResult {
 		if cause, ok := errors.AsType[*jsonschema.ValidationError](err); ok {
 			issues := schemaIssues(nil, report.Nodes, cause)
 			if len(issues) > 0 {
-				return NewValidationResult(issues)
+				return Report{}, NewValidationResult(issues)
 			}
 		}
 
-		return NewValidationResult(
+		return Report{}, NewValidationResult(
 			[]FieldError{
 				{
 					Code:    "invalid_schema",
@@ -85,7 +86,11 @@ func Validate(raw []byte, ctx ValidationContext) ValidationResult {
 		issues = append(issues, FieldError(issue))
 	}
 
-	return NewValidationResult(issues)
+	if len(issues) > 0 {
+		return Report{}, NewValidationResult(issues)
+	}
+
+	return report, NewValidationResult(nil)
 }
 
 func hasDeliveryFormat(nodes []Node) bool {

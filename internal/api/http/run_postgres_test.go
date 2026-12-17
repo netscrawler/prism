@@ -590,7 +590,7 @@ func TestPostgresBotRunReplaysPinnedRevisionAndRechecksViewerAccess(
 		request,
 		telegramID,
 	)
-	require.ErrorAs(t, err, new(*store.VersionConflictError))
+	require.ErrorAs(t, err, new(*models.VersionConflictError))
 
 	_, err = fixture.admission.EnqueueBot(ctx, replayKey, request, telegramID+1)
 	require.ErrorIs(t, err, auth.ErrInvalidCredentials)

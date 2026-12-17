@@ -233,18 +233,8 @@ func (h *ReportsHandler) DiffVersions(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	query, err := url.ParseQuery(r.URL.RawQuery)
-	from, fromOK := parseReportVersion(query.Get("from"))
-	to, toOK := parseReportVersion(query.Get("to"))
-
-	if err != nil || len(query) != 2 || len(query["from"]) != 1 ||
-		len(query["to"]) != 1 ||
-		!fromOK ||
-		!toOK {
-		invalidReportFilter(
-			"from and to must each specify one positive version number",
-		).WriteCtx(w, r)
-
+	from, to, ok := versionRange(w, r)
+	if !ok {
 		return
 	}
 
@@ -311,6 +301,26 @@ func (h *ReportsHandler) Rollback(w http.ResponseWriter, r *http.Request) {
 		input.comment,
 	)
 	h.writeUpdatedReport(w, r, id, row, err)
+}
+
+// versionRange читает ровно по одному номеру каждой из сравниваемых версий.
+func versionRange(w http.ResponseWriter, r *http.Request) (int32, int32, bool) {
+	query, err := url.ParseQuery(r.URL.RawQuery)
+	from, fromOK := parseReportVersion(query.Get("from"))
+	to, toOK := parseReportVersion(query.Get("to"))
+
+	if err != nil || len(query) != 2 || len(query["from"]) != 1 ||
+		len(query["to"]) != 1 ||
+		!fromOK ||
+		!toOK {
+		invalidReportFilter(
+			"from and to must each specify one positive version number",
+		).WriteCtx(w, r)
+
+		return 0, 0, false
+	}
+
+	return from, to, true
 }
 
 func parseReportVersion(s string) (int32, bool) {

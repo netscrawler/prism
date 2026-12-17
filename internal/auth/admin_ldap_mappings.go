@@ -7,9 +7,9 @@ import (
 
 	"support_bot/internal/audit"
 	"support_bot/internal/auth/ldap"
+	"support_bot/internal/db"
 	"support_bot/internal/db/sqlcgen"
 	"support_bot/internal/models"
-	"support_bot/internal/store"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -121,7 +121,7 @@ func (a *Admin) DeleteLDAPMapping(
 	id uuid.UUID,
 	revision int64,
 ) error {
-	return store.ExecTx(ctx, a.pool, func(q *sqlcgen.Queries) error {
+	return db.ExecTx(ctx, a.pool, func(q *sqlcgen.Queries) error {
 		if _, err := q.BumpLDAPMappingsRevision(ctx); err != nil {
 			return fmt.Errorf("bump LDAP mappings revision: %w", err)
 		}
@@ -244,7 +244,7 @@ func (a *Admin) saveLDAPMapping(
 
 	var out LDAPMapping
 
-	txErr := store.ExecTx(ctx, a.pool, func(q *sqlcgen.Queries) error {
+	txErr := db.ExecTx(ctx, a.pool, func(q *sqlcgen.Queries) error {
 		if _, err := q.BumpLDAPMappingsRevision(ctx); err != nil {
 			return fmt.Errorf("bump LDAP mappings revision: %w", err)
 		}
@@ -364,7 +364,7 @@ func ldapMappingAtRevision(
 	}
 
 	if mapping.Revision != revision {
-		return LDAPMapping{}, &store.VersionConflictError{
+		return LDAPMapping{}, &models.VersionConflictError{
 			Current: mapping.Revision,
 		}
 	}

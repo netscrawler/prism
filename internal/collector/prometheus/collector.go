@@ -4,7 +4,6 @@ package prometheus
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -22,8 +21,6 @@ import (
 
 // Collector выполняет запросы к именованным источникам Prometheus.
 type Collector struct {
-	// provider хранит настройки подключений по имени источника.
-	provider connection.Provider
 	// client — HTTP-клиент для запросов с повтором временных ошибок.
 	client *http.Client
 	// log — журнал предупреждений API.
@@ -31,37 +28,8 @@ type Collector struct {
 }
 
 // New создаёт сборщик для прямых источников Prometheus и источников через Grafana.
-func New(
-	cfgs map[string]Config,
-	grafanas map[string]GrafanaConfig,
-	log *slog.Logger,
-) (*Collector, error) {
-	hasGrafana := func(name string) bool {
-		_, found := grafanas[name]
-
-		return found
-	}
-
-	for name, cfg := range cfgs {
-		if err := connection.Prometheus.Validate(cfg, hasGrafana); err != nil {
-			return nil, fmt.Errorf("prometheus %q: %w", name, err)
-		}
-	}
-
-	entries := connection.AppendEntries(nil, connection.Prometheus, cfgs)
-
-	entries = connection.AppendEntries(entries, connection.Grafana, grafanas)
-
-	return NewWithProvider(connection.NewStaticProvider(entries), log), nil
-}
-
-// NewWithProvider создаёт сборщик, который читает настройки при каждом запросе.
-func NewWithProvider(
-	provider connection.Provider,
-	log *slog.Logger,
-) *Collector {
+func New(log *slog.Logger) *Collector {
 	return &Collector{
-		provider: provider,
 		client: &http.Client{
 			Transport: retry.NewRoundTripper(http.DefaultTransport),
 		},
@@ -100,22 +68,6 @@ type sample struct {
 	Value []any `json:"value"`
 	// Values — значения для запроса интервала.
 	Values [][]any `json:"values"`
-}
-
-// Fetch выполняет PromQL-запрос и преобразует временные ряды в строки отчёта.
-func (c *Collector) Fetch(
-	ctx context.Context,
-	target, query string,
-	params map[string]string,
-) ([]map[string]any, error) {
-	src, err := c.source(ctx, target)
-	if err != nil {
-		return nil, err
-	}
-
-	rows, err := c.fetch(ctx, src, target, query, params, nil)
-
-	return rows, secret.RedactError(err, src.credentials...)
 }
 
 // FetchSource выполняет PromQL по снимку источника и его прокси Grafana.
@@ -179,40 +131,6 @@ func (c *Collector) FetchSource(
 	}
 
 	return result, nil
-}
-
-func (c *Collector) source(ctx context.Context, target string) (source, error) {
-	cfg, err := connection.GetConfig[Config](
-		ctx,
-		c.provider,
-		connection.Prometheus,
-		target,
-	)
-	if errors.Is(err, connection.ErrNotFound) {
-		return source{}, fmt.Errorf("unknown prometheus source %q", target)
-	}
-
-	if err != nil {
-		return source{}, fmt.Errorf("prometheus %s: %w", target, err)
-	}
-
-	var grafana GrafanaConfig
-
-	if cfg.Grafana != "" {
-		grafana, err = connection.GetConfig[GrafanaConfig](
-			ctx, c.provider, connection.Grafana, cfg.Grafana,
-		)
-		if err != nil {
-			return source{}, fmt.Errorf(
-				"prometheus %s: grafana %q: %w",
-				target,
-				cfg.Grafana,
-				err,
-			)
-		}
-	}
-
-	return buildSource(cfg, grafana), nil
 }
 
 func (c *Collector) fetch(
@@ -285,19 +203,7 @@ func (c *Collector) fetch(
 		)
 	}
 
-	if order == nil {
-		for _, w := range r.Warnings {
-			c.log.WarnContext(
-				ctx,
-				"prometheus warning",
-				slog.String("source", target),
-				slog.String(
-					"warning",
-					secret.RedactValues(w, src.credentials...),
-				),
-			)
-		}
-	} else if len(r.Warnings) != 0 {
+	if len(r.Warnings) != 0 {
 		c.log.WarnContext(ctx, "prometheus returned warnings",
 			slog.Int("count", len(r.Warnings)),
 		)
@@ -330,17 +236,15 @@ func toRows(
 	rows := make([]map[string]any, 0, len(series))
 
 	for _, s := range series {
-		if order != nil {
-			for _, name := range s.Metric.Names {
-				if name == "__name__" {
-					name = "metric"
-				}
+		for _, name := range s.Metric.Names {
+			if name == "__name__" {
+				name = "metric"
+			}
 
-				// Имена вычисляемых колонок имеют приоритет над метками.
-				if name != "value" &&
-					(name != "timestamp" || resultType != resultMatrix) {
-					order.Add(name)
-				}
+			// Имена вычисляемых колонок имеют приоритет над метками.
+			if name != "value" &&
+				(name != "timestamp" || resultType != resultMatrix) {
+				order.Add(name)
 			}
 		}
 
@@ -367,13 +271,13 @@ func toRows(
 
 			row["value"] = nil
 
-			if order != nil && resultType == resultMatrix {
+			if resultType == resultMatrix {
 				row["timestamp"] = nil
 			}
 
 			if len(p) == 2 {
 				if resultType == resultMatrix {
-					row["timestamp"] = formatTS(p[0], order != nil)
+					row["timestamp"] = formatTS(p[0])
 				}
 
 				row["value"] = parseValue(p[1])
@@ -383,19 +287,17 @@ func toRows(
 		}
 	}
 
-	if order != nil {
-		if resultType == resultMatrix {
-			order.Add("timestamp")
-		}
-
-		order.Add("value")
+	if resultType == resultMatrix {
+		order.Add("timestamp")
 	}
+
+	order.Add("value")
 
 	return rows, nil
 }
 
-// formatTS преобразует Unix-время с дробными секундами в строку RFC3339 UTC.
-func formatTS(v any, typed bool) any {
+// formatTS преобразует Unix-время с дробными секундами в момент времени UTC.
+func formatTS(v any) any {
 	f, ok := v.(float64)
 	if !ok {
 		return nil
@@ -403,12 +305,7 @@ func formatTS(v any, typed bool) any {
 
 	sec, frac := math.Modf(f)
 
-	timestamp := time.Unix(int64(sec), int64(frac*1e9)).UTC()
-	if typed {
-		return timestamp
-	}
-
-	return timestamp.Format(time.RFC3339)
+	return time.Unix(int64(sec), int64(frac*1e9)).UTC()
 }
 
 // parseValue превращает конечное числовое значение Prometheus в float64.

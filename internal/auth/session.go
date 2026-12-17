@@ -12,8 +12,8 @@ import (
 	"time"
 
 	"support_bot/internal/audit"
+	"support_bot/internal/db"
 	"support_bot/internal/db/sqlcgen"
-	"support_bot/internal/store"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -105,7 +105,7 @@ func (s *Sessions) Create(
 		return pgtype.Timestamptz{Time: t, Valid: true}
 	}
 
-	if err := store.ExecTx(ctx, s.pool, func(q *sqlcgen.Queries) error {
+	if err := db.ExecTx(ctx, s.pool, func(q *sqlcgen.Queries) error {
 		if err := s.lockCredentialAccount(ctx, q, accID); err != nil {
 			return err
 		}
@@ -212,7 +212,7 @@ func (s *Sessions) Delete(
 ) (bool, error) {
 	var deleted bool
 
-	err := store.ExecTx(ctx, s.pool, func(q *sqlcgen.Queries) error {
+	err := db.ExecTx(ctx, s.pool, func(q *sqlcgen.Queries) error {
 		n, err := q.DeleteSession(ctx, sqlcgen.DeleteSessionParams{
 			ID:        pgtype.UUID{Bytes: sessionID, Valid: true},
 			AccountID: pgtype.UUID{Bytes: accountID, Valid: true},

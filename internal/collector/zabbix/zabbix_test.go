@@ -1,7 +1,6 @@
 package zabbix
 
 import (
-	"context"
 	"encoding/json"
 	"io"
 	"log/slog"
@@ -20,11 +19,11 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// newTestCollector создаёт сборщик с тестовым HTTP-сервером и счётчиком запросов.
-func newTestCollector(
+// newTestSource возвращает снимок тестового сервера и счётчик запросов.
+func newTestSource(
 	t *testing.T,
 	h http.HandlerFunc,
-) (*Collector, *atomic.Int32) {
+) (collector.SourceRequest, *atomic.Int32) {
 	t.Helper()
 
 	var calls atomic.Int32
@@ -37,12 +36,17 @@ func newTestCollector(
 	)
 	t.Cleanup(srv.Close)
 
-	c, err := New(map[string]Config{
-		"z": {URL: srv.URL + "/", Token: "secret", Timeout: 5 * time.Second},
-	}, slog.Default())
-	require.NoError(t, err)
-
-	return c, &calls
+	return collector.SourceRequest{
+		Connection: connection.Entry{
+			Kind: connection.Zabbix,
+			Name: "z",
+			Config: Config{
+				URL:     srv.URL + "/",
+				Token:   "secret",
+				Timeout: 5 * time.Second,
+			},
+		},
+	}, &calls
 }
 
 // reply создаёт обработчик с указанным результатом JSON-RPC.
@@ -54,18 +58,10 @@ func reply(result string) http.HandlerFunc {
 	}
 }
 
-// fetch выполняет тестовый запрос к источнику Zabbix.
-func fetch(
-	c *Collector,
-	query string,
-	params map[string]string,
-) ([]map[string]any, error) {
-	return c.Fetch(context.Background(), "z", query, params)
-}
-
 // TestRequestShape проверяет путь, заголовки и тело запроса JSON-RPC.
 func TestRequestShape(t *testing.T) {
-	c, calls := newTestCollector(
+	c := New(slog.Default())
+	req, calls := newTestSource(
 		t,
 		func(w http.ResponseWriter, r *http.Request) {
 			assert.Equal(t, "/api_jsonrpc.php", r.URL.Path)
@@ -86,31 +82,22 @@ func TestRequestShape(t *testing.T) {
 		},
 	)
 
-	_, err := fetch(
-		c,
-		`{"method":"problem.get","params":{"severities":[4,5]}}`,
-		nil,
-	)
+	req.Query = `{"method":"problem.get","params":{"severities":[4,5]}}`
+
+	_, err := c.FetchSource(t.Context(), req)
 	require.NoError(t, err)
 	require.EqualValues(t, 1, calls.Load())
 }
 
-type testProvider func(context.Context, connection.Kind, string) (connection.Entry, error)
-
-func (p testProvider) Get(
-	ctx context.Context,
-	kind connection.Kind,
-	name string,
-) (connection.Entry, error) {
-	return p(ctx, kind, name)
-}
-
-func TestFetchUsesProvider(t *testing.T) {
+func TestFetchSourceRedactsSnapshotToken(t *testing.T) {
 	const token = "Qz"
+
+	var calls atomic.Int32
 
 	srv := httptest.NewServer(
 		http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			assert.Equal(t, "/api_jsonrpc.php", r.URL.Path)
+			calls.Add(1)
 			assert.Equal(t, "Bearer "+token, r.Header.Get("Authorization"))
 			w.WriteHeader(http.StatusBadRequest)
 
@@ -122,48 +109,47 @@ func TestFetchUsesProvider(t *testing.T) {
 	)
 	defer srv.Close()
 
-	var calls int
-
-	p := testProvider(
-		func(_ context.Context, kind connection.Kind, name string) (connection.Entry, error) {
-			require.Equal(t, connection.Zabbix, kind)
-			require.Equal(t, "prod", name)
-
-			calls++
-
-			return connection.Entry{
-				Config: Config{URL: srv.URL, Token: token},
-			}, nil
+	_, err := New(
+		slog.Default(),
+	).FetchSource(t.Context(), collector.SourceRequest{
+		Connection: connection.Entry{
+			Kind: connection.Zabbix, Name: "prod",
+			Config: Config{URL: srv.URL, Token: token},
 		},
-	)
-	c := NewWithProvider(p, slog.Default())
-
-	_, err := c.Fetch(t.Context(), "prod", `{"method":"host.get"}`, nil)
+		Query: `{"method":"host.get"}`,
+	})
 	require.ErrorContains(t, err, "receiver showed ***")
 	require.NotContains(t, err.Error(), token[:1])
-	require.Equal(t, 1, calls)
+	require.EqualValues(t, 1, calls.Load())
 }
 
 // TestRejectedWithoutRequest проверяет отказ для запрещённого метода до отправки запроса.
 func TestRejectedWithoutRequest(t *testing.T) {
-	c, calls := newTestCollector(t, reply("[]"))
+	c := New(slog.Default())
+	req, calls := newTestSource(t, reply("[]"))
 
-	_, err := fetch(c, `{"method":"host.delete","params":["10084"]}`, nil)
+	req.Query = `{"method":"host.delete","params":["10084"]}`
+
+	_, err := c.FetchSource(t.Context(), req)
 	require.ErrorContains(t, err, "host.delete")
 
 	// Zabbix берёт только первые два сегмента: host.delete.get выполнил бы host.delete.
 	for _, m := range []string{"host.delete.get", ".get", "host..get", "HOST.GET"} {
-		_, err = fetch(c, `{"method":"`+m+`","params":{}}`, nil)
+		req.Query = `{"method":"` + m + `","params":{}}`
+		_, err = c.FetchSource(t.Context(), req)
 		require.ErrorContains(t, err, "forbidden", m)
 	}
 
-	_, err = fetch(c, `{"method":"host.get","params":{},"extra":1}`, nil)
+	req.Query = `{"method":"host.get","params":{},"extra":1}`
+	_, err = c.FetchSource(t.Context(), req)
 	require.Error(t, err)
 
-	_, err = fetch(c, `{"method":"host.get"} {"x":1}`, nil)
+	req.Query = `{"method":"host.get"} {"x":1}`
+	_, err = c.FetchSource(t.Context(), req)
 	require.Error(t, err)
 
-	_, err = fetch(c, `{"params":{}}`, nil)
+	req.Query = `{"params":{}}`
+	_, err = c.FetchSource(t.Context(), req)
 	require.Error(t, err)
 
 	require.Zero(t, calls.Load())
@@ -173,25 +159,23 @@ func TestRejectedWithoutRequest(t *testing.T) {
 func TestSubstitution(t *testing.T) {
 	var got map[string]any
 
-	c, _ := newTestCollector(t, func(w http.ResponseWriter, r *http.Request) {
+	c := New(slog.Default())
+	req, _ := newTestSource(t, func(w http.ResponseWriter, r *http.Request) {
 		b, _ := io.ReadAll(r.Body)
 		assert.NoError(t, json.Unmarshal(b, &got))
 		reply("[]")(w, r)
 	})
 
-	_, err := fetch(
-		c,
-		`{"method":"host.get","params":{"groupids":["${group}"]}}`,
-		map[string]string{"group": "15"},
-	)
+	req.Query = `{"method":"host.get","params":{"groupids":["${group}"]}}`
+	req.Params = map[string]string{"group": "15"}
+
+	_, err := c.FetchSource(t.Context(), req)
 	require.NoError(t, err)
 	require.Equal(t, map[string]any{"groupids": []any{"15"}}, got["params"])
 
-	_, err = fetch(
-		c,
-		`{"method":"host.get","params":{"search":{"name":"${q}"}}}`,
-		map[string]string{"q": `a", "x": "1`},
-	)
+	req.Query = `{"method":"host.get","params":{"search":{"name":"${q}"}}}`
+	req.Params = map[string]string{"q": `a", "x": "1`}
+	_, err = c.FetchSource(t.Context(), req)
 	require.NoError(t, err)
 	require.Equal(
 		t,
@@ -204,71 +188,103 @@ func TestSubstitution(t *testing.T) {
 
 // TestMissingPlaceholder проверяет ошибку при отсутствии значения параметра.
 func TestMissingPlaceholder(t *testing.T) {
-	c, calls := newTestCollector(t, reply("[]"))
+	c := New(slog.Default())
+	req, calls := newTestSource(t, reply("[]"))
 
-	_, err := fetch(c, `{"method":"host.get","params":{"host":"${host}"}}`, nil)
+	req.Query = `{"method":"host.get","params":{"host":"${host}"}}`
+
+	_, err := c.FetchSource(t.Context(), req)
 	require.ErrorContains(t, err, "host")
 	require.Zero(t, calls.Load())
 }
 
 // TestNumberLiteralKept проверяет сохранение числовых литералов JSON-запроса.
 func TestNumberLiteralKept(t *testing.T) {
-	c, _ := newTestCollector(t, func(w http.ResponseWriter, r *http.Request) {
+	c := New(slog.Default())
+	req, _ := newTestSource(t, func(w http.ResponseWriter, r *http.Request) {
 		b, _ := io.ReadAll(r.Body)
 		assert.Contains(t, string(b), `"time_from":1729700000`)
 		reply("[]")(w, r)
 	})
 
-	_, err := fetch(
-		c,
-		`{"method":"problem.get","params":{"time_from":1729700000}}`,
-		nil,
-	)
+	req.Query = `{"method":"problem.get","params":{"time_from":1729700000}}`
+
+	_, err := c.FetchSource(t.Context(), req)
 	require.NoError(t, err)
 }
 
 // TestFlattenNested проверяет разворачивание вложенных объектов ответа.
 func TestFlattenNested(t *testing.T) {
-	c, _ := newTestCollector(t, reply(
+	c := New(slog.Default())
+	req, _ := newTestSource(t, reply(
 		`[{"eventid":"1","severity":"4","hosts":[{"host":"db1"}],"tags":[{"tag":"svc","value":"api"}]}]`,
 	))
 
-	rows, err := fetch(c, `{"method":"problem.get","params":{}}`, nil)
+	req.Query = `{"method":"problem.get","params":{}}`
+
+	got, err := c.FetchSource(t.Context(), req)
 	require.NoError(t, err)
-	require.Equal(t, []map[string]any{{
-		"eventid": "1", "severity": "4", "hosts.0.host": "db1",
-		"tags.0.tag": "svc", "tags.0.value": "api",
-	}}, rows)
+	require.Equal(t, []table.Column{
+		{Name: "eventid", Type: table.String},
+		{Name: "severity", Type: table.String},
+		{Name: "hosts.0.host", Type: table.String},
+		{Name: "tags.0.tag", Type: table.String},
+		{Name: "tags.0.value", Type: table.String},
+	}, got.Columns)
+	require.Equal(t, [][]any{{"1", "4", "db1", "svc", "api"}}, got.Rows)
 }
 
 // TestScalarObjectEmptyAndNumber проверяет преобразование скаляров, объектов и пустых результатов.
 func TestScalarObjectEmptyAndNumber(t *testing.T) {
 	q := `{"method":"host.get","params":{}}`
 
-	c, _ := newTestCollector(t, reply(`"42"`))
-	rows, err := fetch(c, q, nil)
-	require.NoError(t, err)
-	require.Equal(t, []map[string]any{{"result": "42"}}, rows)
+	c := New(slog.Default())
+	req, _ := newTestSource(t, reply(`"42"`))
 
-	c, _ = newTestCollector(t, reply(`{"a":{"b":"c"}}`))
-	rows, err = fetch(c, q, nil)
-	require.NoError(t, err)
-	require.Equal(t, []map[string]any{{"a.b": "c"}}, rows)
+	req.Query = q
 
-	c, _ = newTestCollector(t, reply(`[]`))
-	rows, err = fetch(c, q, nil)
+	got, err := c.FetchSource(t.Context(), req)
 	require.NoError(t, err)
-	require.Empty(t, rows)
+	require.Equal(
+		t,
+		[]table.Column{{Name: "result", Type: table.String}},
+		got.Columns,
+	)
+	require.Equal(t, [][]any{{"42"}}, got.Rows)
 
-	c, _ = newTestCollector(t, reply(`[{"n":5}]`))
-	rows, err = fetch(c, q, nil)
+	req, _ = newTestSource(t, reply(`{"a":{"b":"c"}}`))
+	req.Query = q
+	got, err = c.FetchSource(t.Context(), req)
 	require.NoError(t, err)
-	require.InEpsilon(t, 5.0, rows[0]["n"], 1e-9)
+	require.Equal(
+		t,
+		[]table.Column{{Name: "a.b", Type: table.String}},
+		got.Columns,
+	)
+	require.Equal(t, [][]any{{"c"}}, got.Rows)
+
+	req, _ = newTestSource(t, reply(`[]`))
+	req.Query = q
+	got, err = c.FetchSource(t.Context(), req)
+	require.NoError(t, err)
+	require.Empty(t, got.Rows)
+
+	req, _ = newTestSource(t, reply(`[{"n":5}]`))
+	req.Query = q
+	got, err = c.FetchSource(t.Context(), req)
+	require.NoError(t, err)
+	require.Equal(
+		t,
+		[]table.Column{{Name: "n", Type: table.Integer}},
+		got.Columns,
+	)
+	require.Equal(t, [][]any{{int64(5)}}, got.Rows)
 }
 
 // TestRPCError проверяет передачу ошибки Zabbix API.
 func TestRPCError(t *testing.T) {
-	c, _ := newTestCollector(t, func(w http.ResponseWriter, _ *http.Request) {
+	c := New(slog.Default())
+	req, _ := newTestSource(t, func(w http.ResponseWriter, _ *http.Request) {
 		_, _ = w.Write(
 			[]byte(
 				`{"jsonrpc":"2.0","error":{"code":-32602,"message":"Invalid params.",` +
@@ -277,7 +293,9 @@ func TestRPCError(t *testing.T) {
 		)
 	})
 
-	_, err := fetch(c, `{"method":"problem.get","params":{"foo":1}}`, nil)
+	req.Query = `{"method":"problem.get","params":{"foo":1}}`
+
+	_, err := c.FetchSource(t.Context(), req)
 	require.ErrorContains(t, err, "Invalid params.")
 	require.ErrorContains(t, err, "unexpected parameter")
 	require.NotContains(t, err.Error(), "secret")
@@ -285,36 +303,37 @@ func TestRPCError(t *testing.T) {
 
 // TestHTTP502 проверяет обработку ошибки HTTP-сервера.
 func TestHTTP502(t *testing.T) {
-	c, _ := newTestCollector(t, func(w http.ResponseWriter, _ *http.Request) {
+	c := New(slog.Default())
+	req, _ := newTestSource(t, func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusBadGateway)
 
 		_, _ = w.Write([]byte("<html>Bad Gateway</html>"))
 	})
 
-	_, err := fetch(c, `{"method":"host.get","params":{}}`, nil)
+	req.Query = `{"method":"host.get","params":{}}`
+
+	_, err := c.FetchSource(t.Context(), req)
 	require.ErrorContains(t, err, "502")
 }
 
 // TestUnknownSource проверяет отказ для неизвестного источника.
 func TestUnknownSource(t *testing.T) {
-	c, _ := newTestCollector(t, reply("[]"))
-
-	_, err := c.Fetch(
-		context.Background(),
-		"nope",
-		`{"method":"host.get"}`,
-		nil,
-	)
+	_, err := New(
+		slog.Default(),
+	).FetchSource(t.Context(), collector.SourceRequest{
+		Connection: connection.Entry{Kind: connection.Zabbix, Name: "nope"},
+		Query:      `{"method":"host.get"}`,
+	})
 	require.ErrorContains(t, err, "nope")
 }
 
-// TestNewValidation проверяет обязательность адреса и токена источника.
-func TestNewValidation(t *testing.T) {
-	_, err := New(map[string]Config{"prod": {Token: "t"}}, slog.Default())
-	require.ErrorContains(t, err, `zabbix "prod": url is not set`)
+// TestConnectionValidation проверяет обязательность адреса и токена источника.
+func TestConnectionValidation(t *testing.T) {
+	err := connection.Zabbix.Validate(Config{Token: "t"}, nil)
+	require.ErrorContains(t, err, `url is not set`)
 
-	_, err = New(map[string]Config{"prod": {URL: "http://x"}}, slog.Default())
-	require.ErrorContains(t, err, `zabbix "prod": token is not set`)
+	err = connection.Zabbix.Validate(Config{URL: "http://x"}, nil)
+	require.ErrorContains(t, err, `token is not set`)
 }
 
 func TestFetchSourceSnapshot(t *testing.T) {
@@ -337,7 +356,7 @@ func TestFetchSourceSnapshot(t *testing.T) {
 
 	defer server.Close()
 
-	c := NewWithProvider(nil, slog.New(slog.DiscardHandler))
+	c := New(slog.New(slog.DiscardHandler))
 	req := collector.SourceRequest{
 		Connection: connection.Entry{
 			Kind: connection.Zabbix, Name: "snapshot",

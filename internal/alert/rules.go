@@ -11,7 +11,6 @@ import (
 	"support_bot/internal/db"
 	"support_bot/internal/db/sqlcgen"
 	"support_bot/internal/models"
-	"support_bot/internal/store"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -194,7 +193,7 @@ func (s *RuleStore) save(
 				}
 
 				if row.AlertRule.Revision != *revision {
-					return &store.VersionConflictError{
+					return &models.VersionConflictError{
 						Current: row.AlertRule.Revision,
 					}
 				}
@@ -281,7 +280,7 @@ func (s *RuleStore) mutate(
 		errors.Is(err, auth.ErrPasswordChangeRequired):
 		event.Result = audit.ResultDenied
 	default:
-		if _, conflict := errors.AsType[*store.VersionConflictError](
+		if _, conflict := errors.AsType[*models.VersionConflictError](
 			err,
 		); !conflict &&
 			!errors.Is(err, ErrRuleNameConflict) {

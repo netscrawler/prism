@@ -12,7 +12,6 @@ import (
 	"support_bot/internal/dsl"
 	"support_bot/internal/models"
 	"support_bot/internal/processor/lua"
-	"support_bot/internal/store"
 	"support_bot/internal/testpostgres"
 
 	"github.com/google/uuid"
@@ -127,11 +126,11 @@ func TestPostgresScriptVersions(t *testing.T) {
 	require.EqualValues(t, 2, second.Revision)
 
 	_, err = manager.Update(admin, first.ID, first.Revision, changed)
-	require.ErrorAs(t, err, new(*store.VersionConflictError))
+	require.ErrorAs(t, err, new(*models.VersionConflictError))
 	require.ErrorAs(
 		t,
 		manager.Delete(admin, first.ID, first.Revision),
-		new(*store.VersionConflictError),
+		new(*models.VersionConflictError),
 	)
 
 	changes, err := manager.Diff(admin, first.ID, 1, 2)

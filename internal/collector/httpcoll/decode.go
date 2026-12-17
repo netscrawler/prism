@@ -15,7 +15,6 @@ import (
 	"unicode/utf8"
 
 	"support_bot/internal/collector"
-	"support_bot/internal/pkg/funcs"
 
 	"github.com/xuri/excelize/v2"
 )
@@ -76,10 +75,44 @@ func responseFormat(format, contentType string) (string, error) {
 // row приводит значение к строке результата: объект разворачивается, скаляр уходит в value.
 func row(v any) map[string]any {
 	if m, ok := v.(map[string]any); ok {
-		return funcs.Flatten(m)
+		out := make(map[string]any)
+		flatten("", m, out)
+
+		return out
 	}
 
 	return map[string]any{"value": v}
+}
+
+// flatten разворачивает объекты XML и YAML в точечные пути.
+// Массивы объектов получают индексы, смешанные и скалярные массивы остаются целыми.
+func flatten(prefix string, value any, out map[string]any) {
+	switch x := value.(type) {
+	case map[string]any:
+		for key, child := range x {
+			if prefix != "" {
+				key = prefix + "." + key
+			}
+
+			flatten(key, child, out)
+		}
+
+	case []any:
+		for _, item := range x {
+			if _, ok := item.(map[string]any); !ok {
+				out[prefix] = x
+
+				return
+			}
+		}
+
+		for i, item := range x {
+			flatten(prefix+"."+strconv.Itoa(i), item, out)
+		}
+
+	default:
+		out[prefix] = x
+	}
 }
 
 // docRows идёт по root (ключи через точку) и превращает найденное значение в строки.
@@ -129,7 +162,7 @@ func decodeCSV(
 		return nil, fmt.Errorf("decode csv: %w", err)
 	}
 
-	if order != nil && len(records) > 0 {
+	if len(records) > 0 {
 		order.Add(records[0]...)
 	}
 
@@ -228,7 +261,7 @@ func decodeXLSX(
 		return nil, fmt.Errorf("read xlsx sheet %q: %w", sheet, err)
 	}
 
-	if order != nil && len(records) > 0 {
+	if len(records) > 0 {
 		order.Add(records[0]...)
 	}
 
@@ -270,8 +303,8 @@ type xnode struct {
 	text strings.Builder
 }
 
-// value возвращает текст листа без атрибутов — строка; иначе map (повторяющиеся дети — под индексами "0", "1", ...,
-// чтобы [funcs.Flatten] дал tag.0, tag.1 даже для скаляров).
+// value возвращает текст листа без атрибутов или карту значений узла.
+// Для повторяющихся узлов [flatten] сохранит индексы tag.0, tag.1 даже у скаляров.
 func (n *xnode) value() any {
 	text := strings.TrimSpace(n.text.String())
 	if len(n.kids) == 0 && len(n.attrs) == 0 {
@@ -470,10 +503,7 @@ func decodeXML(
 	rows := make([]map[string]any, 0, len(level))
 	for _, n := range level {
 		rows = append(rows, row(n.value()))
-
-		if order != nil {
-			n.addColumns("", order)
-		}
+		n.addColumns("", order)
 	}
 
 	return rows, nil

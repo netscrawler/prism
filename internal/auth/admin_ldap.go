@@ -6,9 +6,9 @@ import (
 	"time"
 
 	"support_bot/internal/audit"
+	"support_bot/internal/db"
 	"support_bot/internal/db/sqlcgen"
 	"support_bot/internal/models"
-	"support_bot/internal/store"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgtype"
@@ -67,7 +67,7 @@ func (a *Admin) ListLDAPTombstones(
 
 // DeleteLDAPTombstone снимает запрет и пишет аудит в одной транзакции.
 func (a *Admin) DeleteLDAPTombstone(ctx context.Context, id uuid.UUID) error {
-	return store.ExecTx(ctx, a.pool, func(q *sqlcgen.Queries) error {
+	return db.ExecTx(ctx, a.pool, func(q *sqlcgen.Queries) error {
 		n, err := q.DeleteLDAPTombstone(
 			ctx,
 			pgtype.UUID{Bytes: id, Valid: true},

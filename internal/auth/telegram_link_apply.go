@@ -7,8 +7,8 @@ import (
 	"fmt"
 
 	"support_bot/internal/audit"
+	"support_bot/internal/db"
 	"support_bot/internal/db/sqlcgen"
-	"support_bot/internal/store"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
@@ -43,7 +43,7 @@ func (s *Sessions) ApplyTelegramLinkCode(
 
 	var actor audit.Actor
 
-	applyErr := store.ExecTx(ctx, s.pool, func(q *sqlcgen.Queries) error {
+	applyErr := db.ExecTx(ctx, s.pool, func(q *sqlcgen.Queries) error {
 		account, err := q.LockAccountByTelegramLinkCode(ctx, hash)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrInvalidTelegramLinkCode

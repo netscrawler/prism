@@ -8,7 +8,6 @@ import (
 	"net/http"
 
 	"support_bot/internal/delivery/telegram"
-	"support_bot/internal/pkg"
 
 	"github.com/mymmrac/telego"
 	th "github.com/mymmrac/telego/telegohandler"
@@ -29,7 +28,7 @@ func NewTelegramBot(
 		)
 	}
 
-	client, err := pkg.BuildHTTPClient(cfg.Proxy)
+	client, err := buildHTTPClient(cfg.Proxy)
 	if err != nil {
 		return nil, nil, err
 	}

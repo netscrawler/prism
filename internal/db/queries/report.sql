@@ -128,28 +128,5 @@ left join crons c on c.id = rc.cron_id
 left join reports r on rc.report_id = r.id
 where c.is_active = true and r.name = $1 and not r.archived;
 
--- name: FindRecipientIDByName :one
-select id from recipients where name = $1;
-
--- name: CreateRecipient :one
-insert into recipients(name, config, remote_path, chat_id, thread_id, email_id, type, need_delete_after_end_of_day, public_id)
-values ($1, coalesce(sqlc.narg(config)::jsonb, '{}'::jsonb), sqlc.narg(remote_path), sqlc.narg(chat_id), sqlc.narg(thread_id), sqlc.narg(email_id), sqlc.narg(type), sqlc.narg(need_delete_after_end_of_day), sqlc.arg(public_id))
-returning id;
-
--- name: CreateEmailTemplate :one
-insert into email_templates(dest, copy, subject, body) values ($1, $2, $3, $4) returning id;
-
--- name: LinkRecipientToReport :exec
-insert into report_recipients(report_id, recipient_id) values ($1, $2);
-
--- name: FindCronIDByName :one
-select id from crons where name = $1;
-
--- name: CreateCron :one
-insert into crons(cron, name, description, is_active, event_type, public_id) values ($1, $2, $3, $4, $5, $6) returning id;
-
--- name: LinkCronToReport :exec
-insert into report_crons(report_id, cron_id) values ($1, $2);
-
 -- name: ListConnectionUsageReports :many
 select id, name, dsl, archived from reports order by name;

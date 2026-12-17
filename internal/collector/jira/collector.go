@@ -18,54 +18,15 @@ import (
 
 // Collector выполняет JQL-запросы к Jira.
 type Collector struct {
-	// provider возвращает адрес Jira, токен и таймаут.
-	provider connection.Provider
 	// client выполняет HTTP-запросы с повтором временных ошибок.
 	client *http.Client
 }
 
-// New создаёт клиент Jira с заданными настройками.
-func New(cfg Config) *Collector {
-	return NewWithProvider(connection.NewStaticProvider([]connection.Entry{{
-		Kind: connection.Jira, Name: connection.DefaultName, Config: cfg,
-	}}))
-}
-
-// NewWithProvider создаёт коллектор, читающий настройки перед каждым запросом.
-func NewWithProvider(provider connection.Provider) *Collector {
+// New создаёт клиент Jira с повтором временных HTTP-ошибок.
+func New() *Collector {
 	rt := retry.NewRoundTripper(http.DefaultTransport)
 
-	return &Collector{provider: provider, client: &http.Client{Transport: rt}}
-}
-
-// Fetch возвращает найденные задачи и метаданные поиска по JQL.
-func (c *Collector) Fetch(
-	ctx context.Context,
-	jql string,
-	params map[string]string,
-) ([]map[string]any, error) {
-	cfg, err := connection.GetConfig[Config](
-		ctx, c.provider, connection.Jira, connection.DefaultName,
-	)
-	if err != nil {
-		return nil, err
-	}
-
-	resp, err := c.search(ctx, jql, params, cfg)
-	if err != nil {
-		return nil, secret.RedactError(err, cfg.AuthToken)
-	}
-	defer resp.Body.Close()
-
-	var rpl SearchRPL
-
-	if err := json.NewDecoder(resp.Body).Decode(&rpl); err != nil {
-		return nil, secret.RedactError(err, cfg.AuthToken)
-	}
-
-	rpl.Flatten()
-
-	return rpl.GetMap(), nil
+	return &Collector{client: &http.Client{Transport: rt}}
 }
 
 // FetchSource выполняет JQL по снимку Jira и возвращает таблицу задач.

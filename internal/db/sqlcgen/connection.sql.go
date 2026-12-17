@@ -119,17 +119,6 @@ func (q *Queries) GetConnectionStats(ctx context.Context) (GetConnectionStatsRow
 	return i, err
 }
 
-const hasConnectionKind = `-- name: HasConnectionKind :one
-select exists(select 1 from connections where kind = $1)
-`
-
-func (q *Queries) HasConnectionKind(ctx context.Context, kind string) (bool, error) {
-	row := q.db.QueryRow(ctx, hasConnectionKind, kind)
-	var exists bool
-	err := row.Scan(&exists)
-	return exists, err
-}
-
 const insertConnection = `-- name: InsertConnection :exec
 insert into connections (id, name, kind, properties, secrets, updated_by_id, updated_by_login)
 values ($1, $2, $3, $4, $5, $6, $7)

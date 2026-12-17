@@ -2,7 +2,6 @@ package prometheus
 
 import (
 	"bytes"
-	"context"
 	"io"
 	"log/slog"
 	"net/http"
@@ -67,10 +66,15 @@ func TestBuildSources(t *testing.T) {
 			"mutually exclusive",
 		},
 	}
+	hasGrafana := func(name string) bool {
+		_, ok := gr[name]
+
+		return ok
+	}
+
 	for _, tc := range bad {
-		_, err := New(map[string]Config{"bad": tc.cfg}, gr, slog.Default())
+		err := connection.Prometheus.Validate(tc.cfg, hasGrafana)
 		require.Error(t, err, tc.name)
-		require.Contains(t, err.Error(), `"bad"`, tc.name)
 		require.Contains(t, err.Error(), tc.want, tc.name)
 	}
 
@@ -85,15 +89,12 @@ func TestBuildSources(t *testing.T) {
 		"proxy2": {Grafana: "ops", DatasourceUID: "abc", Timeout: time.Minute},
 		"proxy0": {Grafana: "ops0", DatasourceUID: "abc"},
 	}
-	c, err := New(cfgs, gr, slog.Default())
-	require.NoError(t, err)
-
 	srcs := make(map[string]source, len(cfgs))
-	for name := range cfgs {
-		src, lookupErr := c.source(t.Context(), name)
-		require.NoError(t, lookupErr)
 
-		srcs[name] = src
+	for name, cfg := range cfgs {
+		require.NoError(t, connection.Prometheus.Validate(cfg, hasGrafana))
+
+		srcs[name] = buildSource(cfg, gr[cfg.Grafana])
 	}
 
 	req := func(name string) *http.Request {
@@ -127,17 +128,7 @@ func TestBuildSources(t *testing.T) {
 	require.Equal(t, defaultTimeout, srcs["proxy0"].timeout)
 }
 
-type testProvider func(context.Context, connection.Kind, string) (connection.Entry, error)
-
-func (p testProvider) Get(
-	ctx context.Context,
-	kind connection.Kind,
-	name string,
-) (connection.Entry, error) {
-	return p(ctx, kind, name)
-}
-
-func TestFetchReloadsGrafanaProxy(t *testing.T) {
+func TestFetchSourceReloadsGrafanaProxy(t *testing.T) {
 	const (
 		firstToken  = "proxy-first-token"
 		secondToken = "proxy-second-token"
@@ -164,55 +155,36 @@ func TestFetchReloadsGrafanaProxy(t *testing.T) {
 
 	defer srv.Close()
 
-	var (
-		log      bytes.Buffer
-		lookedUp []string
-	)
+	var log bytes.Buffer
 
-	token := firstToken
-	p := testProvider(
-		func(_ context.Context, kind connection.Kind, name string) (connection.Entry, error) {
-			lookedUp = append(lookedUp, string(kind)+"/"+name)
-			if kind == connection.Prometheus {
-				return connection.Entry{
-					Config: Config{Grafana: "ops", DatasourceUID: "abc"},
-				}, nil
-			}
-
-			return connection.Entry{
-				Config: GrafanaConfig{
-					URL:   srv.URL,
-					Token: secret.String(token),
-				},
-			}, nil
+	c := New(slog.New(slog.NewTextHandler(&log, nil)))
+	req := collector.SourceRequest{
+		Query: "up",
+		Connection: connection.Entry{
+			Kind: connection.Prometheus, Name: "main",
+			Config: Config{Grafana: "ops", DatasourceUID: "abc"},
 		},
-	)
-	c := NewWithProvider(p, slog.New(slog.NewTextHandler(&log, nil)))
+		Grafana: connection.Entry{Kind: connection.Grafana, Name: "ops"},
+	}
 
 	for _, current := range []string{firstToken, secondToken} {
-		token = current
+		req.Grafana.Config = GrafanaConfig{
+			URL:   srv.URL,
+			Token: secret.String(current),
+		}
 
-		_, err := c.Fetch(t.Context(), "main", "up", nil)
+		_, err := c.FetchSource(t.Context(), req)
 		require.NoError(t, err)
 		require.Equal(t, "Bearer "+current, <-auths)
 	}
 
-	require.Equal(
-		t,
-		[]string{
-			"prometheus/main",
-			"grafana/ops",
-			"prometheus/main",
-			"grafana/ops",
-		},
-		lookedUp,
-	)
-	require.Contains(t, log.String(), "receiver showed Bearer ***")
+	require.Equal(t, 2, strings.Count(log.String(), "count=1"))
+	require.NotContains(t, log.String(), "receiver showed")
 	require.NotContains(t, log.String(), firstToken)
 	require.NotContains(t, log.String(), secondToken)
 }
 
-func TestFetchRedactsBasicAuthBeforeLoggingAndTruncation(t *testing.T) {
+func TestFetchSourceRedactsBasicAuthBeforeLoggingAndTruncation(t *testing.T) {
 	const credential = "dTp6IQ==" // Строка Basic для тестовых учётных данных.
 
 	srv := httptest.NewServer(
@@ -246,19 +218,25 @@ func TestFetchRedactsBasicAuthBeforeLoggingAndTruncation(t *testing.T) {
 
 	var log bytes.Buffer
 
-	c, err := New(map[string]Config{
-		"main": {
-			URL:       srv.URL,
-			BasicAuth: &BasicAuth{User: "u", Password: "z!"},
+	c := New(slog.New(slog.NewTextHandler(&log, nil)))
+	req := collector.SourceRequest{
+		Connection: connection.Entry{
+			Kind: connection.Prometheus, Name: "main",
+			Config: Config{
+				URL: srv.URL, BasicAuth: &BasicAuth{User: "u", Password: "z!"},
+			},
 		},
-	}, nil, slog.New(slog.NewTextHandler(&log, nil)))
+		Query: "warn",
+	}
+	_, err := c.FetchSource(t.Context(), req)
 	require.NoError(t, err)
+	require.Contains(t, log.String(), "count=1")
+	require.NotContains(t, log.String(), credential)
+	require.NotContains(t, log.String(), "z!")
+	require.NotContains(t, log.String(), "saw")
 
-	_, err = c.Fetch(t.Context(), "main", "warn", nil)
-	require.NoError(t, err)
-	require.Contains(t, log.String(), "saw *** and ***")
-
-	_, err = c.Fetch(t.Context(), "main", "fail", nil)
+	req.Query = "fail"
+	_, err = c.FetchSource(t.Context(), req)
 	require.ErrorContains(t, err, "HTTP 401")
 	require.NotContains(t, err.Error(), credential[:2])
 }
@@ -305,35 +283,20 @@ func TestBuildRequest(t *testing.T) {
 	require.ErrorContains(t, err, "end, step")
 }
 
-// newTestCollector создаёт сборщик для тестового HTTP-сервера.
-func newTestCollector(
-	t *testing.T,
-	h http.HandlerFunc,
-	cfg Config,
-	gr map[string]GrafanaConfig,
-) *Collector {
+// newTestSource создаёт снимок прямого подключения к тестовому серверу Prometheus.
+func newTestSource(t *testing.T, h http.HandlerFunc) collector.SourceRequest {
 	t.Helper()
 
 	srv := httptest.NewServer(h)
 	t.Cleanup(srv.Close)
 
-	if cfg.URL == "" && cfg.Grafana == "" {
-		cfg.URL = srv.URL
+	return collector.SourceRequest{
+		Connection: connection.Entry{
+			Kind: connection.Prometheus, Name: "main",
+			Config: Config{URL: srv.URL},
+		},
+		Query: "up",
 	}
-
-	for k, g := range gr {
-		g.URL = srv.URL
-		gr[k] = g
-	}
-
-	c, err := New(
-		map[string]Config{"main": cfg},
-		gr,
-		slog.New(slog.DiscardHandler),
-	)
-	require.NoError(t, err)
-
-	return c
 }
 
 // respond отправляет тестовый ответ Prometheus API.
@@ -345,11 +308,12 @@ func respond(body string) http.HandlerFunc {
 	}
 }
 
-// TestFetchVector проверяет преобразование мгновенного вектора в строки отчёта.
-func TestFetchVector(t *testing.T) {
+// TestFetchSourceVector проверяет преобразование мгновенного вектора в строки отчёта.
+func TestFetchSourceVector(t *testing.T) {
 	var got *http.Request
 
-	c := newTestCollector(t, func(w http.ResponseWriter, r *http.Request) {
+	c := New(slog.New(slog.DiscardHandler))
+	req := newTestSource(t, func(w http.ResponseWriter, r *http.Request) {
 		got = r
 		respond(
 			`{"status":"success","warnings":["w"],"data":{"resultType":"vector","result":[
@@ -360,97 +324,106 @@ func TestFetchVector(t *testing.T) {
 			w,
 			r,
 		)
-	}, Config{}, nil)
+	})
 
-	rows, err := c.Fetch(
-		context.Background(),
-		"main",
-		"up",
-		map[string]string{"time": "42"},
-	)
+	req.Params = map[string]string{"time": "42"}
+
+	data, err := c.FetchSource(t.Context(), req)
 	require.NoError(t, err)
 	require.Equal(t, "/api/v1/query", got.URL.Path)
 	require.Equal(t, "up", got.URL.Query().Get("query"))
 	require.Equal(t, "42", got.URL.Query().Get("time"))
-	require.Equal(t, []map[string]any{
-		{"metric": "up", "job": "api", "value": float64(1)},
-		{"job": "nan", "value": nil},
-		{"job": "hist", "value": nil},
-	}, rows)
+	require.Equal(t, []table.Column{
+		{Name: "metric", Type: table.String},
+		{Name: "job", Type: table.String},
+		{Name: "value", Type: table.Number},
+	}, data.Columns)
+	require.Equal(t, [][]any{
+		{"up", "api", float64(1)},
+		{nil, "nan", nil},
+		{nil, "hist", nil},
+	}, data.Rows)
 }
 
-// TestFetchMatrix проверяет преобразование матрицы временных рядов в строки отчёта.
-func TestFetchMatrix(t *testing.T) {
+// TestFetchSourceMatrix проверяет преобразование матрицы временных рядов в строки отчёта.
+func TestFetchSourceMatrix(t *testing.T) {
 	var got *http.Request
 
-	c := newTestCollector(t, func(w http.ResponseWriter, r *http.Request) {
+	c := New(slog.New(slog.DiscardHandler))
+	req := newTestSource(t, func(w http.ResponseWriter, r *http.Request) {
 		got = r
 		respond(`{"status":"success","data":{"resultType":"matrix","result":[
 			{"metric":{"__name__":"up"},"values":[[1700000000,"1"],[1700003600.5,"+Inf"]]}]}}`)(w, r)
-	}, Config{}, nil)
+	})
 
-	rows, err := c.Fetch(context.Background(), "main", "up",
-		map[string]string{"start": "1", "end": "2", "step": "1h"})
+	req.Params = map[string]string{"start": "1", "end": "2", "step": "1h"}
+
+	data, err := c.FetchSource(t.Context(), req)
 	require.NoError(t, err)
 	require.Equal(t, "/api/v1/query_range", got.URL.Path)
 	require.Equal(t, "1h", got.URL.Query().Get("step"))
-	require.Equal(t, []map[string]any{
-		{
-			"metric":    "up",
-			"timestamp": "2023-11-14T22:13:20Z",
-			"value":     float64(1),
-		},
-		{"metric": "up", "timestamp": "2023-11-14T23:13:20Z", "value": nil},
-	}, rows)
+	require.Equal(t, []table.Column{
+		{Name: "metric", Type: table.String},
+		{Name: "timestamp", Type: table.DateTime},
+		{Name: "value", Type: table.Number},
+	}, data.Columns)
+	require.Equal(t, [][]any{
+		{"up", time.Unix(1700000000, 0).UTC(), float64(1)},
+		{"up", time.Unix(1700003600, 500000000).UTC(), nil},
+	}, data.Rows)
 }
 
-// TestFetchErrors проверяет обработку ошибок HTTP и Prometheus API.
-func TestFetchErrors(t *testing.T) {
-	c := newTestCollector(
+// TestFetchSourceErrors проверяет обработку ошибок HTTP и Prometheus API.
+func TestFetchSourceErrors(t *testing.T) {
+	c := New(slog.New(slog.DiscardHandler))
+	req := newTestSource(
 		t,
 		respond(
 			`{"status":"error","errorType":"bad_data","error":"parse error"}`,
 		),
-		Config{},
-		nil,
 	)
-	_, err := c.Fetch(context.Background(), "main", "up{", nil)
+
+	req.Query = "up{"
+
+	_, err := c.FetchSource(t.Context(), req)
 	require.ErrorContains(t, err, "bad_data: parse error")
 
-	_, err = c.Fetch(context.Background(), "nope", "up", nil)
-	require.EqualError(t, err, `unknown prometheus source "nope"`)
+	_, err = c.FetchSource(t.Context(), collector.SourceRequest{
+		Connection: connection.Entry{Kind: connection.Prometheus, Name: "nope"},
+		Query:      "up",
+	})
+	require.EqualError(t, err, `prometheus connection "nope" is unavailable`)
 
-	c = newTestCollector(
+	req = newTestSource(
 		t,
 		respond(
 			`{"status":"success","data":{"resultType":"scalar","result":[1,"2"]}}`,
 		),
-		Config{},
-		nil,
 	)
-	_, err = c.Fetch(context.Background(), "main", "1+1", nil)
+	req.Query = "1+1"
+	_, err = c.FetchSource(t.Context(), req)
 	require.ErrorContains(t, err, "scalar")
 
-	c = newTestCollector(t, func(w http.ResponseWriter, _ *http.Request) {
+	req = newTestSource(t, func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusBadGateway)
 
 		_, _ = io.WriteString(w, "<html>bad gateway</html>")
-	}, Config{}, nil)
-	_, err = c.Fetch(context.Background(), "main", "up", nil)
+	})
+	_, err = c.FetchSource(t.Context(), req)
 	require.ErrorContains(t, err, "502")
 
-	c = newTestCollector(t, func(w http.ResponseWriter, _ *http.Request) {
+	req = newTestSource(t, func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusUnauthorized)
 
 		_, _ = io.WriteString(w, `{"message":"invalid API key"}`)
-	}, Config{}, nil)
-	_, err = c.Fetch(context.Background(), "main", "up", nil)
+	})
+	_, err = c.FetchSource(t.Context(), req)
 	require.ErrorContains(t, err, "HTTP 401")
 	require.ErrorContains(t, err, "invalid API key")
 }
 
-// TestFetchAuth проверяет передачу настроек авторизации в HTTP-запросе.
-func TestFetchAuth(t *testing.T) {
+// TestFetchSourceAuth проверяет передачу настроек авторизации в HTTP-запросе.
+func TestFetchSourceAuth(t *testing.T) {
 	var got *http.Request
 
 	h := func(w http.ResponseWriter, r *http.Request) {
@@ -463,9 +436,25 @@ func TestFetchAuth(t *testing.T) {
 		)
 	}
 
-	c := newTestCollector(t, h, Config{Grafana: "ops", DatasourceUID: "abc"},
-		map[string]GrafanaConfig{"ops": {Token: "gt"}})
-	_, err := c.Fetch(context.Background(), "main", "up", nil)
+	srv := httptest.NewServer(http.HandlerFunc(h))
+	defer srv.Close()
+
+	c := New(slog.New(slog.DiscardHandler))
+	req := collector.SourceRequest{
+		Connection: connection.Entry{
+			Kind: connection.Prometheus, Name: "main",
+			Config: Config{Grafana: "ops", DatasourceUID: "abc"},
+		},
+		Query: "up",
+	}
+	_, err := c.FetchSource(t.Context(), req)
+	require.ErrorContains(t, err, "grafana \"ops\" is unavailable")
+
+	req.Grafana = connection.Entry{
+		Kind: connection.Grafana, Name: "ops",
+		Config: GrafanaConfig{URL: srv.URL, Token: "gt"},
+	}
+	_, err = c.FetchSource(t.Context(), req)
 	require.NoError(t, err)
 	require.Equal(
 		t,
@@ -474,25 +463,17 @@ func TestFetchAuth(t *testing.T) {
 	)
 	require.Equal(t, "Bearer gt", got.Header.Get("Authorization"))
 
-	c = newTestCollector(
-		t,
-		h,
-		Config{BasicAuth: &BasicAuth{User: "u", Password: "p"}},
-		nil,
-	)
-	_, err = c.Fetch(context.Background(), "main", "up", nil)
+	req.Connection.Config = Config{
+		URL:       srv.URL,
+		BasicAuth: &BasicAuth{User: "u", Password: "p"},
+	}
+	_, err = c.FetchSource(t.Context(), req)
 	require.NoError(t, err)
 
 	u, p, ok := got.BasicAuth()
 	require.True(t, ok)
 	require.Equal(t, "u", u)
 	require.Equal(t, "p", p)
-}
-
-// TestNewValidates проверяет отказ при неверных настройках источника.
-func TestNewValidates(t *testing.T) {
-	_, err := New(map[string]Config{"x": {}}, nil, slog.Default())
-	require.ErrorContains(t, err, `"x"`)
 }
 
 func TestFetchSourceSnapshotProxy(t *testing.T) {
@@ -522,7 +503,7 @@ func TestFetchSourceSnapshotProxy(t *testing.T) {
 
 	var log bytes.Buffer
 
-	c := NewWithProvider(nil, slog.New(slog.NewTextHandler(&log, nil)))
+	c := New(slog.New(slog.NewTextHandler(&log, nil)))
 	got, err := c.FetchSource(t.Context(), collector.SourceRequest{
 		Query: "up",
 		Connection: connection.Entry{

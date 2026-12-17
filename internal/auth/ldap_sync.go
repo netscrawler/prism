@@ -12,9 +12,9 @@ import (
 
 	"support_bot/internal/audit"
 	"support_bot/internal/auth/ldap"
+	"support_bot/internal/db"
 	"support_bot/internal/db/sqlcgen"
 	"support_bot/internal/metrics"
-	"support_bot/internal/store"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -213,7 +213,7 @@ func (s *LDAPSync) commitResult(
 	checked time.Time,
 	reason string,
 ) error {
-	return store.ExecTx(ctx, s.pool, func(q *sqlcgen.Queries) error {
+	return db.ExecTx(ctx, s.pool, func(q *sqlcgen.Queries) error {
 		revision, err := q.LockLDAPMappingsRevisionForShare(ctx)
 		if err != nil {
 			return fmt.Errorf("lock LDAP mappings revision: %w", err)

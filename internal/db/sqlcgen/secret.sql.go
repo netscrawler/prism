@@ -276,17 +276,6 @@ func (q *Queries) LockRunSecret(ctx context.Context, name string) (LockRunSecret
 	return i, err
 }
 
-const lockSecretForDelete = `-- name: LockSecretForDelete :one
-select name from secrets where name = $1 for update
-`
-
-func (q *Queries) LockSecretForDelete(ctx context.Context, name string) (string, error) {
-	row := q.db.QueryRow(ctx, lockSecretForDelete, name)
-	var name_2 string
-	err := row.Scan(&name_2)
-	return name_2, err
-}
-
 const lockSecretMetadata = `-- name: LockSecretMetadata :one
 select id, name, host, revision, updated_at, updated_by_id, updated_by_login
 from secrets where id = $1 for update
@@ -347,17 +336,6 @@ func (q *Queries) LockSecretMetadataByName(ctx context.Context, name string) (Lo
 	return i, err
 }
 
-const lockSecretReference = `-- name: LockSecretReference :one
-select name from secrets where name = $1 for key share
-`
-
-func (q *Queries) LockSecretReference(ctx context.Context, name string) (string, error) {
-	row := q.db.QueryRow(ctx, lockSecretReference, name)
-	var name_2 string
-	err := row.Scan(&name_2)
-	return name_2, err
-}
-
 const replaceSecret = `-- name: ReplaceSecret :one
 update secrets
 set host = $2, value = $3, revision = revision + 1, updated_at = now(),
@@ -403,44 +381,4 @@ func (q *Queries) ReplaceSecret(ctx context.Context, arg ReplaceSecretParams) (R
 		&i.UpdatedByLogin,
 	)
 	return i, err
-}
-
-const reportUsesSecret = `-- name: ReportUsesSecret :one
-select exists (
-    select 1 from reports r
-    cross join lateral json_array_elements(report_dsl_for_queries(r.dsl)->'nodes') as source(node)
-    where source.node->>'component' = 'src.http'
-      and source.node->'properties'->>'secret' = $1::text
-)
-`
-
-func (q *Queries) ReportUsesSecret(ctx context.Context, secretName string) (bool, error) {
-	row := q.db.QueryRow(ctx, reportUsesSecret, secretName)
-	var exists bool
-	err := row.Scan(&exists)
-	return exists, err
-}
-
-const upsertSecret = `-- name: UpsertSecret :exec
-insert into secrets(name, value, host, id) values ($1, $2, $3, $4)
-on conflict (name) do update
-set value = excluded.value, host = excluded.host, revision = secrets.revision + 1,
-    updated_at = now(), updated_by_id = null, updated_by_login = 'ctl'
-`
-
-type UpsertSecretParams struct {
-	Name  string
-	Value string
-	Host  string
-	ID    pgtype.UUID
-}
-
-func (q *Queries) UpsertSecret(ctx context.Context, arg UpsertSecretParams) error {
-	_, err := q.db.Exec(ctx, upsertSecret,
-		arg.Name,
-		arg.Value,
-		arg.Host,
-		arg.ID,
-	)
-	return err
 }

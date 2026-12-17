@@ -45,9 +45,6 @@ delete from connections where id = $1;
 -- name: GetConnectionStats :one
 select count(*) as total, count(secrets) > 0 as has_secrets from connections;
 
--- name: HasConnectionKind :one
-select exists(select 1 from connections where kind = $1);
-
 -- name: LockReportConnection :one
 select kind, coalesce(properties->>'grafana', '')::text as grafana
 from connections

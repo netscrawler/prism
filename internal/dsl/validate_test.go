@@ -149,7 +149,7 @@ func TestValidateGraph(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
-			got := dsl.Validate(
+			_, got := dsl.Validate(
 				reportDocument(tc.nodes...),
 				dsl.ValidationContext{},
 			)
@@ -185,7 +185,7 @@ func TestValidateDeliveryFormats(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
-			got := dsl.Validate(tc.raw, dsl.ValidationContext{})
+			_, got := dsl.Validate(tc.raw, dsl.ValidationContext{})
 			require.Equal(t, len(tc.want) == 0, got.Valid)
 			require.Equal(t, tc.want, fieldKeys(got.Fields))
 		})
@@ -208,7 +208,7 @@ func TestValidateConnections(t *testing.T) {
 		},
 	}
 
-	got := dsl.Validate(
+	_, got := dsl.Validate(
 		reportDocument(sourceNode, sinkNode("orders", "orders")),
 		ctx,
 	)
@@ -220,7 +220,10 @@ func TestValidateConnections(t *testing.T) {
 
 	const jira = `{"id":"orders","component":"src.jira","properties":{"card_uuid":"project=ORDERS"}}`
 
-	got = dsl.Validate(reportDocument(jira, sinkNode("orders", "orders")), ctx)
+	_, got = dsl.Validate(
+		reportDocument(jira, sinkNode("orders", "orders")),
+		ctx,
+	)
 	require.Equal(
 		t,
 		dsl.ValidationResult{Valid: true, Fields: []dsl.FieldError{}},
@@ -241,7 +244,7 @@ func TestValidateHTTPConnectionChoice(t *testing.T) {
 		{`"connection":"data", "properties":{"card_uuid":"https://example.test/data"}`, false},
 	} {
 		http := `{"id":"orders","component":"src.http",` + tc.fields + `}`
-		got := dsl.Validate(
+		_, got := dsl.Validate(
 			reportDocument(http, sinkNode("orders", "orders")),
 			dsl.ValidationContext{},
 		)
@@ -266,7 +269,7 @@ func TestValidateUsesDeclaredLuaTables(t *testing.T) {
 	}`
 
 	raw := reportDocument(sourceNode, lua, sinkNode("a", "Продажи за день"))
-	got := dsl.Validate(raw, dsl.ValidationContext{})
+	_, got := dsl.Validate(raw, dsl.ValidationContext{})
 	require.Equal(
 		t,
 		dsl.ValidationResult{Valid: true, Fields: []dsl.FieldError{}},
@@ -289,7 +292,7 @@ func TestValidateSortsAndLimitsErrors(t *testing.T) {
 		}`, i))
 	}
 
-	got := dsl.Validate(reportDocument(nodes...), dsl.ValidationContext{})
+	_, got := dsl.Validate(reportDocument(nodes...), dsl.ValidationContext{})
 	require.False(t, got.Valid)
 	require.True(t, got.Truncated)
 	require.Len(t, got.Fields, 100)
@@ -298,7 +301,7 @@ func TestValidateSortsAndLimitsErrors(t *testing.T) {
 
 func TestValidateHTTPUnknownOption(t *testing.T) {
 	source := `{"id":"data","component":"src.http","properties":{"card_uuid":"https://example.test/data","options":{"fromat":"csv"}}}`
-	got := dsl.Validate(
+	_, got := dsl.Validate(
 		reportDocument(source, sinkNode("data", "data")),
 		dsl.ValidationContext{},
 	)

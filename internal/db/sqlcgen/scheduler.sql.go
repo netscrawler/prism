@@ -140,6 +140,36 @@ func (q *Queries) GetSchedulerState(ctx context.Context) (SchedulerState, error)
 	return i, err
 }
 
+const listActiveCrons = `-- name: ListActiveCrons :many
+select cron, name, event_type from crons where is_active = true
+`
+
+type ListActiveCronsRow struct {
+	Cron      string
+	Name      string
+	EventType int32
+}
+
+func (q *Queries) ListActiveCrons(ctx context.Context) ([]ListActiveCronsRow, error) {
+	rows, err := q.db.Query(ctx, listActiveCrons)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListActiveCronsRow
+	for rows.Next() {
+		var i ListActiveCronsRow
+		if err := rows.Scan(&i.Cron, &i.Name, &i.EventType); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const lockScheduledCron = `-- name: LockScheduledCron :one
 select id from crons
 where name = $1 and is_active and event_type = $2

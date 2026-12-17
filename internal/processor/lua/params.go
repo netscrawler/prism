@@ -4,7 +4,6 @@ import (
 	"errors"
 
 	"support_bot/internal/export/table"
-	luapkg "support_bot/internal/pkg/lua"
 
 	lua "github.com/yuin/gopher-lua"
 )
@@ -17,7 +16,7 @@ func setReadOnlyParams(vm *lua.LState, data *table.Table) error {
 		}
 
 		for i, column := range data.Columns {
-			value := luapkg.TableCellToLua(vm, column.Type, data.Rows[0][i])
+			value := tableCellToLua(vm, column.Type, data.Rows[0][i])
 			if value.Type() == lua.LTTable {
 				return errors.New("expected scalar report parameter")
 			}

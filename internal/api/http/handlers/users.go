@@ -9,8 +9,8 @@ import (
 	"support_bot/internal/api/http/dto"
 	"support_bot/internal/api/http/errors"
 	"support_bot/internal/auth"
+	"support_bot/internal/models"
 	"support_bot/internal/pkg/httplib"
-	"support_bot/internal/store"
 
 	"github.com/google/uuid"
 )
@@ -54,7 +54,7 @@ func writeSvcErr(
 	resource, op, id string,
 	err error,
 ) {
-	var vc *store.VersionConflictError
+	var vc *models.VersionConflictError
 
 	if errors.As(err, &vc) && id != "" {
 		httplib.VersionConflict(resource, id, vc.Current).WriteCtx(w, r)

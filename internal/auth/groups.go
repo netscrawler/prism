@@ -10,9 +10,9 @@ import (
 	"unicode/utf8"
 
 	"support_bot/internal/audit"
+	"support_bot/internal/db"
 	"support_bot/internal/db/sqlcgen"
 	"support_bot/internal/models"
-	"support_bot/internal/store"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -112,7 +112,7 @@ func (g *Groups) Create(ctx context.Context, name string) (Group, error) {
 
 	var out Group
 
-	if err := store.ExecTx(ctx, g.pool, func(q *sqlcgen.Queries) error {
+	if err := db.ExecTx(ctx, g.pool, func(q *sqlcgen.Queries) error {
 		row, err := q.CreateAccessGroup(ctx, sqlcgen.CreateAccessGroupParams{
 			ID:       pgtype.UUID{Bytes: uuid.New(), Valid: true},
 			Name:     name,
@@ -139,7 +139,7 @@ func (g *Groups) Create(ctx context.Context, name string) (Group, error) {
 }
 
 // Rename переименовывает группу в одной транзакции: If-Match по ревизии
-// (чужая — *store.VersionConflictError). ID и назначения учёток не меняются.
+// (чужая — *models.VersionConflictError). ID и назначения учёток не меняются.
 // Имя уникально без учёта регистра: чужое имя — ErrGroupNameTaken,
 // собственное (в любом регистре) — не ошибка, ревизия растёт. Группы нет —
 // models.ErrNotFound.
@@ -159,7 +159,7 @@ func (g *Groups) Rename(
 
 	var out Group
 
-	if err := store.ExecTx(ctx, g.pool, func(q *sqlcgen.Queries) error {
+	if err := db.ExecTx(ctx, g.pool, func(q *sqlcgen.Queries) error {
 		gid := pgtype.UUID{Bytes: id, Valid: true}
 
 		// Pre-check дубля с исключением собственной группы: своё имя —
@@ -185,7 +185,7 @@ func (g *Groups) Rename(
 		}
 
 		if cur.Revision != expectedRevision {
-			return &store.VersionConflictError{Current: cur.Revision}
+			return &models.VersionConflictError{Current: cur.Revision}
 		}
 
 		row, err := q.RenameAccessGroup(ctx, sqlcgen.RenameAccessGroupParams{
@@ -194,7 +194,7 @@ func (g *Groups) Rename(
 		if err != nil {
 			// Ревизию под этим запросом успел сменить другой: ErrNoRows.
 			if errors.Is(err, pgx.ErrNoRows) {
-				return &store.VersionConflictError{Current: cur.Revision}
+				return &models.VersionConflictError{Current: cur.Revision}
 			}
 
 			// Гонка с параллельным созданием такого же имени.
@@ -221,7 +221,7 @@ func (g *Groups) Rename(
 // Связи удаляются каскадно в той же транзакции. Число затронутых учёток
 // входит в событие group.delete. Отсутствующая группа даёт models.ErrNotFound.
 func (g *Groups) Delete(ctx context.Context, id uuid.UUID) error {
-	return store.ExecTx(ctx, g.pool, func(q *sqlcgen.Queries) error {
+	return db.ExecTx(ctx, g.pool, func(q *sqlcgen.Queries) error {
 		// Каскад меняет сопоставления, поэтому блокируем их до учёток.
 		if _, err := q.BumpLDAPMappingsRevision(ctx); err != nil {
 			return fmt.Errorf("bump LDAP mappings revision: %w", err)

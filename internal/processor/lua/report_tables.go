@@ -1,4 +1,4 @@
-package luapkg
+package lua
 
 import (
 	"errors"
@@ -23,8 +23,8 @@ const (
 	maxExactLuaInteger = 1 << 53
 )
 
-// TablesToLua передаёт порядок колонок, позиционные строки и записи по именам полей.
-func TablesToLua(
+// tablesToLua передаёт порядок колонок, позиционные строки и записи по именам полей.
+func tablesToLua(
 	ls *luaEngine.LState,
 	inputs map[string]*table.Table,
 ) *luaEngine.LTable {
@@ -48,7 +48,7 @@ func TablesToLua(
 			record := ls.CreateTable(0, len(values))
 
 			for i, value := range values {
-				cell := TableCellToLua(ls, data.Columns[i].Type, value)
+				cell := tableCellToLua(ls, data.Columns[i].Type, value)
 				row.RawSetInt(i+1, cell)
 				record.RawSetString(data.Columns[i].Name, cell)
 			}
@@ -67,8 +67,8 @@ func TablesToLua(
 	return result
 }
 
-// TableCellToLua передаёт типизированное значение без потери точности.
-func TableCellToLua(
+// tableCellToLua передаёт типизированное значение без потери точности.
+func tableCellToLua(
 	ls *luaEngine.LState,
 	kind table.Type,
 	value any,
@@ -90,11 +90,11 @@ func TableCellToLua(
 		return luaEngine.LString(strconv.FormatInt(cell, 10))
 	}
 
-	return GoValueToLua(ls, value)
+	return goValueToLua(ls, value)
 }
 
-// TablesFromLua читает именованные таблицы с явными колонками или массивы записей.
-func TablesFromLua(value luaEngine.LValue) (map[string]*table.Table, error) {
+// tablesFromLua читает именованные таблицы с явными колонками или массивы записей.
+func tablesFromLua(value luaEngine.LValue) (map[string]*table.Table, error) {
 	outputs, ok := value.(*luaEngine.LTable)
 	if !ok {
 		return nil, errors.New("expected a table of named outputs")

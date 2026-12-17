@@ -115,14 +115,18 @@ func TestPostgresClaimScheduledTick(t *testing.T) {
 		insert into crons (public_id, cron, name, is_active, event_type) values
 			('00000000-0000-0000-0000-000000000001', '* * * * *', 'gen', true, 0),
 			('00000000-0000-0000-0000-000000000002', '* * * * *', 'cleanup', true, 1),
-			('00000000-0000-0000-0000-000000000003', '* * * * *', 'disabled-cron', false, 0);
+			('00000000-0000-0000-0000-000000000003', '* * * * *', 'disabled-cron', false, 0),
+			('00000000-0000-0000-0000-000000000008', '* * * * *', 'other-cron', true, 0);
 		insert into reports (id, name, dsl, active, archived) values
 			('00000000-0000-0000-0000-000000000004', 'first', '{"schema_version":2}', true, false),
 			('00000000-0000-0000-0000-000000000005', 'second', '{"schema_version":2}', true, false),
 			('00000000-0000-0000-0000-000000000006', 'disabled', '{}', false, false),
-			('00000000-0000-0000-0000-000000000007', 'archived', '{}', true, true);
+			('00000000-0000-0000-0000-000000000007', 'archived', '{}', true, true),
+			('00000000-0000-0000-0000-000000000009', 'other-report', '{"schema_version":2}', true, false);
 		insert into report_crons (report_id, cron_id)
-		select r.id, c.id from reports r cross join crons c where c.event_type = 0;
+		select r.id, c.id from reports r cross join crons c
+		where (c.name in ('gen', 'disabled-cron') and r.name <> 'other-report')
+		   or (c.name = 'other-cron' and r.name = 'other-report');
 	`)
 	require.NoError(t, err)
 
@@ -164,12 +168,18 @@ func TestPostgresClaimScheduledTick(t *testing.T) {
 	require.NoError(t, err)
 	require.Empty(t, names)
 
-	var queued, skipped int
+	var (
+		queued  []string
+		skipped int
+	)
 
-	err = pool.QueryRow(ctx, "select count(*) filter (where state='queued'), count(*) filter (where skip_reason='busy') from runs").
-		Scan(&queued, &skipped)
+	err = pool.QueryRow(ctx, `
+		select array_agg(r.report_name order by r.report_name) filter (where r.state = 'queued'),
+		       count(*) filter (where r.skip_reason = 'busy')
+		from runs r
+	`).Scan(&queued, &skipped)
 	require.NoError(t, err)
-	require.Equal(t, 2, queued)
+	require.Equal(t, []string{"first", "second"}, queued)
 	require.Equal(t, 2, skipped)
 
 	cleanup := models.SheduleUnit{

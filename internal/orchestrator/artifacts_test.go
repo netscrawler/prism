@@ -97,7 +97,7 @@ func TestWorkspaceLimitStopsBeforeDelivery(t *testing.T) {
 	require.NoError(t, err)
 
 	o := &Orchestrator{
-		gen: generator.New(1, log, generator.Graph{Runner: runner}),
+		gen: &generator.Generator{Runner: runner},
 		log: log,
 	}
 	report := reportFixture("true", layout.FormatCSV, smbRcpt("unused"))

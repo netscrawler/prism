@@ -1,7 +1,6 @@
 package jira
 
 import (
-	"context"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -15,8 +14,8 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// TestFetchSendsRealToken проверяет передачу настоящего токена в запросе Jira.
-func TestFetchSendsRealToken(t *testing.T) {
+// TestFetchSourceSendsRealToken проверяет передачу настоящего токена в запросе Jira.
+func TestFetchSourceSendsRealToken(t *testing.T) {
 	var got string
 
 	srv := httptest.NewServer(
@@ -27,24 +26,18 @@ func TestFetchSendsRealToken(t *testing.T) {
 	)
 	defer srv.Close()
 
-	_, err := New(
-		Config{AuthToken: "jira-secret", JiraHost: srv.URL},
-	).Fetch(t.Context(), "x", nil)
+	_, err := New().FetchSource(t.Context(), collectorpkg.SourceRequest{
+		Connection: connection.Entry{
+			Kind: connection.Jira, Name: connection.DefaultName,
+			Config: Config{AuthToken: "jira-secret", JiraHost: srv.URL},
+		},
+		CardUUID: "x",
+	})
 	require.NoError(t, err)
 	require.Equal(t, "Bearer jira-secret", got)
 }
 
-type testProvider func(context.Context, connection.Kind, string) (connection.Entry, error)
-
-func (p testProvider) Get(
-	ctx context.Context,
-	kind connection.Kind,
-	name string,
-) (connection.Entry, error) {
-	return p(ctx, kind, name)
-}
-
-func TestFetchReadsCurrentConnection(t *testing.T) {
+func TestFetchSourceUsesEachSnapshot(t *testing.T) {
 	t.Parallel()
 
 	auth := make(chan string, 2)
@@ -59,20 +52,15 @@ func TestFetchReadsCurrentConnection(t *testing.T) {
 	)
 	t.Cleanup(srv.Close)
 
-	cfg := Config{JiraHost: srv.URL}
-	collector := NewWithProvider(testProvider(func(
-		_ context.Context, kind connection.Kind, name string,
-	) (connection.Entry, error) {
-		require.Equal(t, connection.Jira, kind)
-		require.Equal(t, connection.DefaultName, name)
-
-		return connection.Entry{Config: cfg}, nil
-	}))
-
+	collector := New()
 	for _, token := range []secret.String{"initial-token", "updated-token"} {
-		cfg.AuthToken = token
-
-		_, err := collector.Fetch(t.Context(), "project = support", nil)
+		_, err := collector.FetchSource(t.Context(), collectorpkg.SourceRequest{
+			Connection: connection.Entry{
+				Kind: connection.Jira, Name: connection.DefaultName,
+				Config: Config{JiraHost: srv.URL, AuthToken: token},
+			},
+			CardUUID: "project = support",
+		})
 		require.NoError(t, err)
 		require.Equal(t, "Bearer "+token.Value(), <-auth)
 	}
@@ -97,9 +85,7 @@ func TestFetchSourceTablesIssuesInResponseOrder(t *testing.T) {
 	)
 	defer srv.Close()
 
-	got, err := NewWithProvider(
-		nil,
-	).FetchSource(t.Context(), collectorpkg.SourceRequest{
+	got, err := New().FetchSource(t.Context(), collectorpkg.SourceRequest{
 		Connection: connection.Entry{
 			Kind: connection.Jira,
 			Name: connection.DefaultName,

@@ -198,7 +198,7 @@ func (r *Report) CheckPeriodChoice(
 	}
 
 	if row.Revision != revision {
-		return &store.VersionConflictError{Current: row.Revision}
+		return &models.VersionConflictError{Current: row.Revision}
 	}
 
 	definition, err := dsl.Parse(row.Dsl)

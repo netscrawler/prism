@@ -1,3 +1,6 @@
+-- name: ListActiveCrons :many
+select cron, name, event_type from crons where is_active = true;
+
 -- name: GetSchedulerState :one
 select singleton, desired_revision, applied_revision, state, error_code, updated_at
 from scheduler_state

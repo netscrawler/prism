@@ -214,7 +214,7 @@ func runAdmissionError(err error, reportID uuid.UUID) *httplib.HTTPError {
 		return response
 	}
 
-	if conflict, ok := errors.AsType[*store.VersionConflictError](err); ok {
+	if conflict, ok := errors.AsType[*models.VersionConflictError](err); ok {
 		return httplib.VersionConflict(
 			reportObjectType,
 			reportID.String(),

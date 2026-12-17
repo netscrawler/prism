@@ -11,9 +11,9 @@ import (
 
 	"support_bot/internal/audit"
 	"support_bot/internal/auth/ldap"
+	"support_bot/internal/db"
 	"support_bot/internal/db/sqlcgen"
 	"support_bot/internal/models"
-	"support_bot/internal/store"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -209,7 +209,7 @@ func NewAdmin(pool SessionDB) *Admin {
 // ссылки, потеря эффективного publish_reports — публичные ссылки;
 // включение отозванное не возвращает.
 // Отсутствующая учётка даёт [models.ErrNotFound], чужая ревизия —
-// [store.VersionConflictError].
+// [models.VersionConflictError].
 func (a *Admin) Update(
 	ctx context.Context,
 	actorID, accountID uuid.UUID,
@@ -236,7 +236,7 @@ func (a *Admin) updateTx(
 ) (AdminAccount, error) {
 	var out AdminAccount
 
-	if err := store.ExecTx(ctx, a.pool, func(q *sqlcgen.Queries) error {
+	if err := db.ExecTx(ctx, a.pool, func(q *sqlcgen.Queries) error {
 		accID := pgtype.UUID{Bytes: accountID, Valid: true}
 
 		row, rev, err := readAccountForUpdate(ctx, q, accID, p.ExpectedRevision)
@@ -306,7 +306,7 @@ func (a *Admin) Delete(
 	ctx context.Context,
 	actorID, accountID uuid.UUID,
 ) error {
-	return store.ExecTx(ctx, a.pool, func(q *sqlcgen.Queries) error {
+	return db.ExecTx(ctx, a.pool, func(q *sqlcgen.Queries) error {
 		accID := pgtype.UUID{Bytes: accountID, Valid: true}
 
 		if _, err := q.LockAccount(ctx, accID); err != nil {
@@ -485,7 +485,7 @@ func (a *Admin) Create(
 
 	var out AdminAccount
 
-	if err := store.ExecTx(ctx, a.pool, func(q *sqlcgen.Queries) error {
+	if err := db.ExecTx(ctx, a.pool, func(q *sqlcgen.Queries) error {
 		accID := pgtype.UUID{Bytes: uuid.New(), Valid: true}
 
 		if err := checkGroupsExist(ctx, q, p.GroupIDs); err != nil {
@@ -545,7 +545,7 @@ func (a *Admin) Create(
 // failed_logins = 0, locked_until = NULL; аудит account.unlock. Учётки нет —
 // models.ErrNotFound.
 func (a *Admin) Unlock(ctx context.Context, accountID uuid.UUID) error {
-	return store.ExecTx(ctx, a.pool, func(q *sqlcgen.Queries) error {
+	return db.ExecTx(ctx, a.pool, func(q *sqlcgen.Queries) error {
 		accID := pgtype.UUID{Bytes: accountID, Valid: true}
 
 		row, err := accountForUpdate(ctx, q, accID)
@@ -572,7 +572,7 @@ func (a *Admin) EvictAccountSessions(
 	ctx context.Context,
 	accountID uuid.UUID,
 ) error {
-	return store.ExecTx(ctx, a.pool, func(q *sqlcgen.Queries) error {
+	return db.ExecTx(ctx, a.pool, func(q *sqlcgen.Queries) error {
 		accID := pgtype.UUID{Bytes: accountID, Valid: true}
 
 		row, err := accountForUpdate(ctx, q, accID)
@@ -745,7 +745,7 @@ func accountForUpdate(
 }
 
 // readAccountForUpdate блокирует учётку, читает её состояние и проверяет
-// If-Match: ревизия не совпала — *store.VersionConflictError.
+// If-Match: ревизия не совпала — *models.VersionConflictError.
 func readAccountForUpdate(
 	ctx context.Context,
 	q *sqlcgen.Queries,
@@ -775,7 +775,7 @@ func readAccountForUpdate(
 
 	if rev != expected {
 		return sqlcgen.GetAccountByIDForUpdateRow{}, 0,
-			&store.VersionConflictError{Current: rev}
+			&models.VersionConflictError{Current: rev}
 	}
 
 	return row, rev, nil
@@ -851,7 +851,7 @@ func applyAdminUpdate(
 		},
 	); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
-			return nil, &store.VersionConflictError{Current: rev}
+			return nil, &models.VersionConflictError{Current: rev}
 		}
 
 		return nil, fmt.Errorf("update account: %w", err)

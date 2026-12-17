@@ -76,7 +76,7 @@ func TestDashboardHistoryDefaultsAndBounds(t *testing.T) {
 			t.Parallel()
 
 			raw := []byte(report + tt.history + "}")
-			validation := dsl.Validate(raw, dsl.ValidationContext{})
+			parsed, validation := dsl.Validate(raw, dsl.ValidationContext{})
 
 			if len(tt.fieldErrors) > 0 {
 				require.False(t, validation.Valid)
@@ -87,8 +87,6 @@ func TestDashboardHistoryDefaultsAndBounds(t *testing.T) {
 
 			require.True(t, validation.Valid, "%+v", validation.Fields)
 
-			parsed, err := dsl.Parse(raw)
-			require.NoError(t, err)
 			require.Equal(t, tt.want, parsed.History)
 		})
 	}

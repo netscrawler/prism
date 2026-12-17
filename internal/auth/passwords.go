@@ -9,9 +9,9 @@ import (
 	"time"
 
 	"support_bot/internal/audit"
+	"support_bot/internal/db"
 	"support_bot/internal/db/sqlcgen"
 	"support_bot/internal/models"
-	"support_bot/internal/store"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -65,7 +65,7 @@ func (s *Sessions) ChangePassword(
 
 	var acc Account
 
-	if err := store.ExecTx(ctx, s.pool, func(q *sqlcgen.Queries) error {
+	if err := db.ExecTx(ctx, s.pool, func(q *sqlcgen.Queries) error {
 		if _, err := q.LockAccount(ctx, accID); err != nil {
 			return fmt.Errorf("lock account: %w", err)
 		}
@@ -183,7 +183,7 @@ func (s *Sessions) ResetPassword(
 
 	accID := pgtype.UUID{Bytes: accountID, Valid: true}
 
-	if err := store.ExecTx(ctx, s.pool, func(q *sqlcgen.Queries) error {
+	if err := db.ExecTx(ctx, s.pool, func(q *sqlcgen.Queries) error {
 		if _, err := q.LockAccount(ctx, accID); err != nil {
 			return fmt.Errorf("lock account: %w", err)
 		}

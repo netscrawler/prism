@@ -6,7 +6,6 @@ import (
 	"support_bot/internal/auth"
 	"support_bot/internal/db/sqlcgen"
 	"support_bot/internal/models"
-	"support_bot/internal/store"
 	service_mock "support_bot/internal/tg_bot/service/mock"
 
 	"github.com/google/uuid"
@@ -41,7 +40,7 @@ func TestReportPeriodChoiceChecksSavedRevisionAndParameters(t *testing.T) {
 	require.ErrorAs(
 		t,
 		svc.CheckPeriodChoice(ctx, id, 6, false),
-		new(*store.VersionConflictError),
+		new(*models.VersionConflictError),
 	)
 	require.ErrorIs(
 		t,

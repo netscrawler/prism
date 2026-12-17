@@ -112,17 +112,6 @@ func (q *Queries) GetLDAPMappingByID(ctx context.Context, id pgtype.UUID) (LdapM
 	return i, err
 }
 
-const getLDAPMappingsRevision = `-- name: GetLDAPMappingsRevision :one
-select revision from ldap_mappings_revision where singleton
-`
-
-func (q *Queries) GetLDAPMappingsRevision(ctx context.Context) (int64, error) {
-	row := q.db.QueryRow(ctx, getLDAPMappingsRevision)
-	var revision int64
-	err := row.Scan(&revision)
-	return revision, err
-}
-
 const listLDAPMappings = `-- name: ListLDAPMappings :many
 select id, ad_group_guid, ad_group_dn, kind, role, access_group_id, permission, revision
 from ldap_mappings

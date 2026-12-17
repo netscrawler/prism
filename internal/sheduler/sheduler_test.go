@@ -192,30 +192,34 @@ func TestSchedulerRetriesFailureWithoutReplacingLastValidSchedule(
 	})
 }
 
-func TestSchedulerTickOnlyDispatchesClaimedReports(t *testing.T) {
+func TestSchedulerTickOnlyDispatchesClaimedCleanup(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		f := newScheduleFixture(t, "* * * * *")
 		entry := f.scheduler.cron.Entries()[0]
 
-		// В БД отчёт уже выключен, но запись расписания ещё действует.
-		f.store.disabled = true
+		// В БД очистка уже выключена, но запись расписания ещё действует.
+		f.store.setDisabled(true)
 
 		time.Sleep(time.Until(entry.Next))
 		synctest.Wait()
 		require.Empty(t, f.events)
-		require.Len(t, f.store.attempts, 1)
+		require.Len(t, f.store.snapshot().attempts, 1)
 
 		// Проверяем тот же тик после включения и повторной обработки.
-		f.store.disabled = false
+		f.store.setDisabled(false)
 
 		entry.Job.Run()
 		entry.Job.Run()
 		require.Len(t, f.events, 1)
-		require.Equal(t, models.NewEvent("report", 0), <-f.events)
+		require.Equal(
+			t,
+			models.NewEvent("cleanup", int(models.EventTypeDeleteSentReport)),
+			<-f.events,
+		)
 		require.Equal(
 			t,
 			[]time.Time{entry.Next.UTC(), entry.Next.UTC(), entry.Next.UTC()},
-			f.store.attempts,
+			f.store.snapshot().attempts,
 		)
 	})
 }
@@ -230,13 +234,13 @@ func TestSchedulerDoesNotReplayTicksAfterRestart(t *testing.T) {
 		restarted := startSchedule(t, f.store)
 		require.True(t, restarted.scheduler.Ready())
 		require.Equal(t, int64(2), f.store.snapshot().status.AppliedRevision)
-		require.Empty(t, f.store.attempts)
+		require.Empty(t, f.store.snapshot().attempts)
 		require.Empty(t, restarted.events)
 
 		next := restarted.scheduler.cron.Entries()[0].Next
 		time.Sleep(time.Until(next))
 		synctest.Wait()
-		require.Equal(t, []time.Time{next.UTC()}, f.store.attempts)
+		require.Equal(t, []time.Time{next.UTC()}, f.store.snapshot().attempts)
 		require.Len(t, restarted.events, 1)
 	})
 }
@@ -260,9 +264,10 @@ func newScheduleFixture(t *testing.T, expression string) scheduleFixture {
 				State:           "applied",
 			},
 		},
-		units:  []models.SheduleUnit{{Crontab: expression}},
 		notify: make(chan struct{}),
 	}
+
+	store.replace(false, expression)
 
 	return startSchedule(t, store)
 }
@@ -317,11 +322,11 @@ type scheduleTestStore struct {
 	notify chan struct{}
 
 	disabled bool
-	attempts []time.Time
 	claimed  time.Time
 }
 
 type scheduleTestState struct {
+	attempts  []time.Time
 	status    models.SchedulerStatus
 	loads     int
 	errorCode string
@@ -331,7 +336,18 @@ func (s *scheduleTestStore) snapshot() scheduleTestState {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	return s.state
+	state := s.state
+
+	state.attempts = slices.Clone(s.state.attempts)
+
+	return state
+}
+
+func (s *scheduleTestStore) setDisabled(disabled bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	s.disabled = disabled
 }
 
 func (s *scheduleTestStore) replace(bump bool, expressions ...string) {
@@ -346,7 +362,10 @@ func (s *scheduleTestStore) replace(bump bool, expressions ...string) {
 
 	s.units = make([]models.SheduleUnit, 0, len(expressions))
 	for _, expression := range expressions {
-		s.units = append(s.units, models.SheduleUnit{Crontab: expression})
+		s.units = append(s.units, models.SheduleUnit{
+			Name: "cleanup", Crontab: expression,
+			EventType: int(models.EventTypeDeleteSentReport),
+		})
 	}
 }
 
@@ -420,18 +439,21 @@ func (s *scheduleTestStore) ListenScheduleChanges(
 
 func (s *scheduleTestStore) ClaimScheduledTick(
 	_ context.Context,
-	_ models.SheduleUnit,
+	unit models.SheduleUnit,
 	revision int64,
 	scheduledAt time.Time,
 ) ([]string, error) {
-	s.attempts = append(s.attempts, scheduledAt)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	s.state.attempts = append(s.state.attempts, scheduledAt)
 
 	if s.disabled || s.claimed.Equal(scheduledAt) ||
-		s.snapshot().status.DesiredRevision != revision {
+		s.state.status.DesiredRevision != revision {
 		return nil, nil
 	}
 
 	s.claimed = scheduledAt
 
-	return []string{"report"}, nil
+	return []string{unit.Name}, nil
 }

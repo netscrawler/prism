@@ -5,7 +5,6 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -65,8 +64,6 @@ type source struct {
 
 // Collector получает правила, активные оповещения и историю из Grafana.
 type Collector struct {
-	// provider хранит подключения к Grafana по имени.
-	provider connection.Provider
 	// client — HTTP-клиент для запросов к Grafana.
 	client *http.Client
 	// log — журнал запросов сборщика.
@@ -74,22 +71,8 @@ type Collector struct {
 }
 
 // New создаёт сборщик для настроенных серверов Grafana.
-func New(
-	grafanas map[string]connection.GrafanaConfig,
-	log *slog.Logger,
-) *Collector {
-	entries := connection.AppendEntries(nil, connection.Grafana, grafanas)
-
-	return NewWithProvider(connection.NewStaticProvider(entries), log)
-}
-
-// NewWithProvider создаёт сборщик, который читает настройки при каждом запросе.
-func NewWithProvider(
-	provider connection.Provider,
-	log *slog.Logger,
-) *Collector {
+func New(log *slog.Logger) *Collector {
 	return &Collector{
-		provider: provider,
 		client: &http.Client{
 			Transport: retry.NewRoundTripper(http.DefaultTransport),
 		},
@@ -160,32 +143,6 @@ type annotation struct {
 	NewState string `json:"newState"`
 	// Text — текст события истории.
 	Text string `json:"text"`
-}
-
-// Fetch получает правила или историю Grafana и применяет разрешённые фильтры.
-func (c *Collector) Fetch(
-	ctx context.Context,
-	target, mode string,
-	params map[string]string,
-) ([]map[string]any, error) {
-	cfg, err := connection.GetConfig[connection.GrafanaConfig](
-		ctx,
-		c.provider,
-		connection.Grafana,
-		target,
-	)
-	if errors.Is(err, connection.ErrNotFound) {
-		return nil, fmt.Errorf("unknown grafana %q", target)
-	}
-
-	if err != nil {
-		return nil, fmt.Errorf("grafana %s: %w", target, err)
-	}
-
-	src := buildSource(cfg)
-	rows, err := c.fetch(ctx, src, target, mode, params, nil)
-
-	return rows, secret.RedactError(err, src.token)
 }
 
 // FetchSource получает типизированную таблицу оповещений по снимку Grafana.
@@ -332,7 +289,7 @@ func (c *Collector) fetch(
 	var rows []map[string]any
 
 	if mode == modeHistory {
-		rows, err = historyRows(body, code, src.token, order != nil)
+		rows, err = historyRows(body, code, src.token)
 	} else {
 		rows, err = ruleRows(body, code, mode, src.token, params, order)
 	}
@@ -444,7 +401,6 @@ func historyRows(
 	body []byte,
 	code int,
 	token secret.String,
-	typed bool,
 ) ([]map[string]any, error) {
 	if !ok2xx(code) {
 		return nil, httpErr(code, body, token)
@@ -464,8 +420,8 @@ func historyRows(
 	rows := make([]map[string]any, 0, len(as))
 	for _, a := range as {
 		rows = append(rows, map[string]any{
-			"time":       fmtMS(a.Time, typed),
-			"time_end":   fmtMS(a.TimeEnd, typed),
+			"time":       fmtMS(a.Time),
+			"time_end":   fmtMS(a.TimeEnd),
 			colAlertname: alertName(a),
 			"prev_state": a.PrevState,
 			"new_state":  a.NewState,
@@ -546,18 +502,13 @@ func ruleRows(
 				row["rule"] = rule.Name
 				row["state"] = rule.State
 				row["health"] = rule.Health
-				row["last_evaluation"] = fmtTime(
-					rule.LastEvaluation,
-					order != nil,
-				)
+				row["last_evaluation"] = fmtTime(rule.LastEvaluation)
 				row["active_instances"] = len(rule.Alerts)
 
 				if matches(row, params, "rule") {
 					rows = append(rows, row)
 
-					if order != nil {
-						order.Add(rule.Labels.Names...)
-					}
+					order.Add(rule.Labels.Names...)
 				}
 
 				continue
@@ -573,7 +524,7 @@ func ruleRows(
 
 				row[colAlertname] = rule.Name
 				row["state"] = a.State
-				row["active_at"] = fmtTime(a.ActiveAt, order != nil)
+				row["active_at"] = fmtTime(a.ActiveAt)
 				row["value"] = a.Value
 				row["folder"] = g.File
 				row["group"] = g.Name
@@ -581,12 +532,10 @@ func ruleRows(
 				if matches(row, params, colAlertname) {
 					rows = append(rows, row)
 
-					if order != nil {
-						order.Add(a.Labels.Names...)
+					order.Add(a.Labels.Names...)
 
-						for _, name := range a.Annotations.Names {
-							order.Add("annotation_" + name)
-						}
+					for _, name := range a.Annotations.Names {
+						order.Add("annotation_" + name)
 					}
 				}
 			}
@@ -604,25 +553,21 @@ func copyLabels(row map[string]any, labels map[string]string) {
 }
 
 // fmtTime возвращает nil для отсутствующего времени проверки правила.
-func fmtTime(t time.Time, typed bool) any {
+func fmtTime(t time.Time) any {
 	if t.IsZero() {
 		return nil
 	}
 
-	if typed {
-		return t.UTC()
-	}
-
-	return t.UTC().Format(time.RFC3339)
+	return t.UTC()
 }
 
 // fmtMS преобразует миллисекунды Unix в значение времени для отчёта.
-func fmtMS(ms int64, typed bool) any {
+func fmtMS(ms int64) any {
 	if ms == 0 {
 		return nil
 	}
 
-	return fmtTime(time.UnixMilli(ms), typed)
+	return fmtTime(time.UnixMilli(ms))
 }
 
 // matches проверяет параметры фильтра для строки результата.

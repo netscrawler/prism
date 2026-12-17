@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"support_bot/internal/evaluator"
+	"support_bot/internal/export/table"
 	"support_bot/internal/models"
 
 	"github.com/stretchr/testify/assert"
@@ -35,28 +36,28 @@ func TestEvaluatorRunParameters(t *testing.T) {
 	require.True(t, ok)
 }
 
-// TestEvaluator_Evaluate проверяет вычисление условий отправки по данным отчёта.
-func TestEvaluator_Evaluate(t *testing.T) {
+// TestEvaluator_EvaluateTables проверяет вычисление условий отправки по данным отчёта.
+func TestEvaluator_EvaluateTables(t *testing.T) {
 	t.Parallel()
 
 	eval, err := evaluator.NewEngine()
-	if err != nil {
-		t.Fatal(err)
+	require.NoError(t, err)
+
+	sheet := &table.Table{
+		Columns: []table.Column{
+			{Name: "total", Type: table.Integer},
+			{Name: "count", Type: table.Integer},
+		},
+		Rows: [][]any{{int64(0), int64(5)}, {int64(10), int64(0)}},
 	}
 
 	t.Run("simple test", func(t *testing.T) {
 		t.Parallel()
 
-		report := map[string][]map[string]any{
-			"sheet1": {
-				{"total": 0, "count": 5},
-				{"total": 10, "count": 0},
-			},
-		}
-
+		report := map[string]*table.Table{"sheet1": sheet}
 		fn := `report["sheet1"].all(r, r["total"] != 0)`
 
-		allow, err := eval.Evaluate(t.Context(), report, fn)
+		allow, err := eval.EvaluateTables(t.Context(), report, fn, nil)
 		require.NoError(t, err)
 		assert.False(t, allow)
 	})
@@ -64,12 +65,12 @@ func TestEvaluator_Evaluate(t *testing.T) {
 	t.Run("none data", func(t *testing.T) {
 		t.Parallel()
 
-		report := map[string][]map[string]any{}
+		report := map[string]*table.Table{}
 
 		fn := `report["sheet1"].all(r, r["total"] != 0)`
 
 		// Нет листа — ошибка оценки условия: запуск станет failed, а не тихо пропустится.
-		allow, err := eval.Evaluate(t.Context(), report, fn)
+		allow, err := eval.EvaluateTables(t.Context(), report, fn, nil)
 		require.ErrorContains(t, err, "no such key: sheet1")
 		assert.False(t, allow)
 	})
@@ -77,13 +78,13 @@ func TestEvaluator_Evaluate(t *testing.T) {
 	t.Run("count test one sheet", func(t *testing.T) {
 		t.Parallel()
 
-		report := map[string][]map[string]any{
+		report := map[string]*table.Table{
 			"sheet1": {},
 		}
 
 		fn := `size(report["sheet1"]) > 1`
 
-		allow, err := eval.Evaluate(t.Context(), report, fn)
+		allow, err := eval.EvaluateTables(t.Context(), report, fn, nil)
 		require.NoError(t, err)
 		assert.False(t, allow)
 	})
@@ -91,17 +92,14 @@ func TestEvaluator_Evaluate(t *testing.T) {
 	t.Run("count test all sheets", func(t *testing.T) {
 		t.Parallel()
 
-		report := map[string][]map[string]any{
+		report := map[string]*table.Table{
 			"sheet1": {},
-			"sheet2": {
-				{"total": 0, "count": 5},
-				{"total": 10, "count": 0},
-			},
+			"sheet2": sheet,
 		}
 
 		fn := `report.map(k, report[k]).flatten().size() > 1`
 
-		allow, err := eval.Evaluate(t.Context(), report, fn)
+		allow, err := eval.EvaluateTables(t.Context(), report, fn, nil)
 		require.NoError(t, err)
 		assert.True(t, allow)
 	})
@@ -109,18 +107,18 @@ func TestEvaluator_Evaluate(t *testing.T) {
 	t.Run("always expr", func(t *testing.T) {
 		t.Parallel()
 
-		ok, err := eval.Evaluate(t.Context(), nil, "[*]")
+		ok, err := eval.EvaluateTables(t.Context(), nil, "[*]", nil)
 		require.NoError(t, err)
 		assert.True(t, ok)
 
-		ok, err = eval.Evaluate(t.Context(), nil, "[!*]")
+		ok, err = eval.EvaluateTables(t.Context(), nil, "[!*]", nil)
 		require.NoError(t, err)
 		assert.False(t, ok)
 	})
 }
 
-// TestEngine_EvalStr_Period проверяет подстановку границ периода в строковое CEL-выражение.
-func TestEngine_EvalStr_Period(t *testing.T) {
+// TestEngine_EvalStrWithParams_Period проверяет подстановку границ периода в строковое CEL-выражение.
+func TestEngine_EvalStrWithParams_Period(t *testing.T) {
 	t.Parallel()
 
 	eval, err := evaluator.NewEngine()
@@ -129,18 +127,30 @@ func TestEngine_EvalStr_Period(t *testing.T) {
 	from, to, err := models.PeriodToday.Range(time.Now())
 	require.NoError(t, err)
 
-	want, err := eval.EvalStr(t.Context(), "=today()", from, to)
+	want, err := eval.EvalStrWithParams(t.Context(), "=today()", from, to, nil)
 	require.NoError(t, err)
 
-	got, err := eval.EvalStr(t.Context(), "=period_from", from, to)
+	got, err := eval.EvalStrWithParams(
+		t.Context(),
+		"=period_from",
+		from,
+		to,
+		nil,
+	)
 	require.NoError(t, err)
 	assert.Equal(t, want, got)
 
-	got, err = eval.EvalStr(t.Context(), "=addDays(period_to, -1)", from, to)
+	got, err = eval.EvalStrWithParams(
+		t.Context(),
+		"=addDays(period_to, -1)",
+		from,
+		to,
+		nil,
+	)
 	require.NoError(t, err)
 	assert.Equal(t, want, got)
 
-	got, err = eval.EvalStr(t.Context(), "plain", from, to)
+	got, err = eval.EvalStrWithParams(t.Context(), "plain", from, to, nil)
 	require.NoError(t, err)
 	assert.Equal(t, "plain", got)
 }

@@ -1,6 +1,9 @@
 package models
 
-import "errors"
+import (
+	"errors"
+	"fmt"
+)
 
 // Ошибки описывают типовые результаты операций с доменными объектами.
 var (
@@ -13,3 +16,14 @@ var (
 	// ErrLinkExpired означает, что срок действия ссылки истёк.
 	ErrLinkExpired = errors.New("LinkExpired")
 )
+
+// VersionConflictError означает, что ревизия записи не совпала с ожидаемой.
+type VersionConflictError struct {
+	// Current содержит актуальную версию записи при конфликте обновления.
+	Current int64
+}
+
+// Error возвращает текст ошибки конфликта версий.
+func (e *VersionConflictError) Error() string {
+	return fmt.Sprintf("version conflict: current revision %d", e.Current)
+}

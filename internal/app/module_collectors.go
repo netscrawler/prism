@@ -27,13 +27,13 @@ import (
 var collectorsModule = fx.Module(
 	"collectors",
 	fx.Provide(
-		newMetabase,
+		metabase.New,
 		newAppMetricaCollector,
-		newJira,
+		jira.New,
 		newPostgresCollector,
-		newPrometheusCollector,
-		newGrafanaAlertsCollector,
-		newZabbixCollector,
+		prometheus.New,
+		grafana.New,
+		zabbix.New,
 		newCipher,
 		newSecretStore,
 		newHTTPCollector,
@@ -55,12 +55,7 @@ func newConnectionProvider(
 	)
 }
 
-// newMetabase создаёт клиент Metabase с доступом к подключениям.
-func newMetabase(sources *connection.Source) *metabase.Metabase {
-	return metabase.NewWithProvider(sources)
-}
-
-// newAppMetricaCollector создаёт коллектор AppMetrica и регистрирует его завершение.
+// newAppMetricaCollector создаёт коллектор и запрашивает список приложений AppMetrica.
 func newAppMetricaCollector(
 	ctx context.Context,
 	sources *connection.Source,
@@ -90,17 +85,9 @@ func newAppMetricaCollector(
 	return appM
 }
 
-// newJira создаёт клиент Jira по настройкам приложения.
-func newJira(sources *connection.Source) *jira.Collector {
-	return jira.NewWithProvider(sources)
-}
-
 // newPostgresCollector создаёт коллектор PostgreSQL и регистрирует закрытие его соединений.
-func newPostgresCollector(
-	lc fx.Lifecycle,
-	sources *connection.Source,
-) *postgres.Collector {
-	pg := postgres.NewWithProvider(sources)
+func newPostgresCollector(lc fx.Lifecycle) *postgres.Collector {
+	pg := postgres.New()
 
 	lc.Append(fx.Hook{OnStop: func(context.Context) error {
 		pg.Close()
@@ -109,30 +96,6 @@ func newPostgresCollector(
 	}})
 
 	return pg
-}
-
-// newPrometheusCollector создаёт коллектор Prometheus по настроенным источникам.
-func newPrometheusCollector(
-	sources *connection.Source,
-	log *slog.Logger,
-) *prometheus.Collector {
-	return prometheus.NewWithProvider(sources, log)
-}
-
-// newGrafanaAlertsCollector создаёт коллектор предупреждений Grafana.
-func newGrafanaAlertsCollector(
-	sources *connection.Source,
-	log *slog.Logger,
-) *grafana.Collector {
-	return grafana.NewWithProvider(sources, log)
-}
-
-// newZabbixCollector создаёт коллектор Zabbix по настроенным источникам.
-func newZabbixCollector(
-	sources *connection.Source,
-	log *slog.Logger,
-) *zabbix.Collector {
-	return zabbix.NewWithProvider(sources, log)
 }
 
 // newCipher возвращает nil без SECRETS_KEY: секреты из БД тогда недоступны.

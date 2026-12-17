@@ -3,15 +3,12 @@ package store
 import (
 	"bytes"
 	"log/slog"
-	"strings"
 	"testing"
 
-	"support_bot/internal/connection"
 	"support_bot/internal/db/sqlcgen"
 	"support_bot/internal/models"
 
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/pashagolub/pgxmock/v4"
 	"github.com/stretchr/testify/require"
@@ -130,134 +127,4 @@ func TestReportStoreLoadPagedClampsPageAndHidesReportsFromViewer(t *testing.T) {
 	require.NoError(t, err)
 	require.Zero(t, total)
 	require.Empty(t, page)
-}
-
-func TestReportStoreCreateDSLUsesExactBytesAndPreservesExisting(t *testing.T) {
-	t.Parallel()
-
-	reports, pool := mockReportStore(t)
-	id := pgtype.UUID{Bytes: uuid.New(), Valid: true}
-
-	pool.ExpectBegin()
-	pool.ExpectExec("ReserveReportName").
-		WithArgs("orders").
-		WillReturnResult(pgxmock.NewResult("INSERT", 1))
-	pool.ExpectQuery("CreateReportDSL").
-		WithArgs(pgxmock.AnyArg(), "orders", []byte(testReportDSL), false, pgtype.UUID{}, (*string)(nil)).
-		WillReturnRows(pgxmock.NewRows([]string{"id"}).AddRow(id))
-	pool.ExpectExec("AppendReportVersion").
-		WithArgs((*string)(nil), id).
-		WillReturnResult(pgxmock.NewResult("INSERT", 1))
-	pool.ExpectCommit()
-	require.NoError(
-		t,
-		reports.createDSL(
-			t.Context(),
-			pool,
-			[]byte(testReportDSL),
-			nil,
-			nil,
-			nil,
-		),
-	)
-
-	pool.ExpectBegin()
-	pool.ExpectExec("ReserveReportName").
-		WithArgs("orders").
-		WillReturnResult(pgxmock.NewResult("INSERT", 0))
-	pool.ExpectRollback()
-	require.ErrorIs(
-		t,
-		reports.createDSL(
-			t.Context(),
-			pool,
-			[]byte(
-				strings.Replace(
-					testReportDSL,
-					`"name": "orders"`,
-					`"name": "ORDERS"`,
-					1,
-				),
-			),
-			nil,
-			nil,
-			nil,
-		),
-		models.ErrAlreadyExist,
-	)
-}
-
-func TestReportStoreCreateDSLRejectsMissingSecret(t *testing.T) {
-	t.Parallel()
-
-	reports, pool := mockReportStore(t)
-	raw := strings.Replace(
-		testReportDSL,
-		`"card_uuid":`,
-		`"secret": "missing", "card_uuid":`,
-		1,
-	)
-
-	pool.ExpectBegin()
-	pool.ExpectQuery("LockSecretReference").
-		WithArgs("missing").
-		WillReturnError(pgx.ErrNoRows)
-	pool.ExpectRollback()
-
-	err := reports.createDSL(t.Context(), pool, []byte(raw), nil, nil, nil)
-	require.ErrorContains(t, err, `secret "missing"`)
-}
-
-func TestReportStoreLocksDirectAndTransitiveConnectionsBeforeInsert(
-	t *testing.T,
-) {
-	t.Parallel()
-
-	reports, pool := mockReportStore(t)
-	pool.ExpectQuery("GetConnectionStats").
-		WillReturnRows(pgxmock.NewRows([]string{"total", "has_secrets"}).AddRow(int64(2), false))
-
-	source, err := connection.NewProvider(
-		t.Context(),
-		sqlcgen.New(pool),
-		nil,
-	)
-	require.NoError(t, err)
-
-	raw := strings.Replace(
-		testReportDSL,
-		`"component": "src.http"`,
-		`"component": "src.prometheus", "connection": "metrics"`,
-		1,
-	)
-
-	raw = strings.Replace(
-		raw,
-		`"card_uuid": "https://example.test/data"`,
-		`"query": "up"`,
-		1,
-	)
-
-	pool.ExpectBegin()
-	pool.ExpectQuery("LockReportConnection.*for share").
-		WithArgs("metrics", []string{"prometheus"}).
-		WillReturnRows(pgxmock.NewRows([]string{"kind", "grafana"}).AddRow("prometheus", "dash"))
-	pool.ExpectQuery("LockReportConnection.*for share").
-		WithArgs("dash", []string{"grafana"}).
-		WillReturnRows(pgxmock.NewRows([]string{"kind", "grafana"}).AddRow("grafana", ""))
-	pool.ExpectExec("ReserveReportName").
-		WithArgs("orders").
-		WillReturnResult(pgxmock.NewResult("INSERT", 1))
-	pool.ExpectQuery("CreateReportDSL").
-		WithArgs(pgxmock.AnyArg(), "orders", []byte(raw), false, pgtype.UUID{}, (*string)(nil)).
-		WillReturnRows(pgxmock.NewRows([]string{"id"}).AddRow(pgtype.UUID{Valid: true}))
-	pool.ExpectExec("AppendReportVersion").
-		WithArgs((*string)(nil), pgtype.UUID{Valid: true}).
-		WillReturnResult(pgxmock.NewResult("INSERT", 1))
-	pool.ExpectCommit()
-
-	require.NoError(
-		t,
-		reports.createDSL(t.Context(), pool, []byte(raw), nil, nil, source),
-	)
 }

@@ -13,7 +13,6 @@ import (
 	"support_bot/internal/db/sqlcgen"
 	"support_bot/internal/dsl"
 	"support_bot/internal/models"
-	"support_bot/internal/store"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -359,7 +358,7 @@ func lockReportRevision(
 	}
 
 	if current.Revision != revision {
-		return current, &store.VersionConflictError{Current: current.Revision}
+		return current, &models.VersionConflictError{Current: current.Revision}
 	}
 
 	return current, nil

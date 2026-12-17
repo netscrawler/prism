@@ -2,17 +2,24 @@ package cli
 
 import (
 	"bytes"
+	"context"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"support_bot/internal/audit"
+	"support_bot/internal/connection"
+	"support_bot/internal/db/sqlcgen"
+	"support_bot/internal/deps"
 	"support_bot/internal/models"
 	"support_bot/internal/service"
 	"support_bot/internal/shareddelivery"
 	"support_bot/internal/testpostgres"
 
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/stretchr/testify/require"
 )
 
@@ -31,7 +38,8 @@ func TestPostgresCtlApplyBatch(t *testing.T) {
 	writeReport := func(name, cron string) string {
 		t.Helper()
 
-		fields := `"crons":[{"name":"daily","cron":"` + cron + `","is_active":true}],`
+		fields := `"crons":[{"name":"weekly","cron":"0 9 * * 1"},
+			{"name":"daily","cron":"` + cron + `","is_active":true}],`
 		if name == "second" {
 			fields += `"recipients":[{"name":"rollback","type":"email","email":{"dest":["ops@example.test"],"subject":"Orders"}}],`
 		}
@@ -49,30 +57,67 @@ func TestPostgresCtlApplyBatch(t *testing.T) {
 
 	var out bytes.Buffer
 
-	err := applyReportFiles(ctx, writer, []string{first, second, third}, &out)
+	q := sqlcgen.New(pool)
+	before, err := q.GetSchedulerState(ctx)
+	require.NoError(t, err)
+
+	invalid := writeReport("invalid", "@daily")
+
+	err = applyReportFiles(ctx, writer, []string{invalid}, &out)
+	require.ErrorAs(t, err, new(*shareddelivery.ValidationError))
+
+	failed, err := q.GetSchedulerState(ctx)
+	require.NoError(t, err)
+	require.Equal(t, before.DesiredRevision, failed.DesiredRevision)
+
+	crons, err := q.CountCrons(ctx, "")
+	require.NoError(t, err)
+	require.Zero(t, crons)
+
+	err = applyReportFiles(ctx, writer, []string{first, second, third}, &out)
+	require.ErrorIs(t, err, shareddelivery.ErrKeyConflict)
 	require.ErrorContains(t, err, "daily")
 	require.Contains(t, out.String(), first)
 	require.Contains(t, out.String(), third)
 	require.Contains(t, out.String(), "выключен")
 	require.ErrorContains(t, err, second)
 
-	var names []string
+	saved, err := q.GetSchedulerState(ctx)
+	require.NoError(t, err)
+	require.Equal(t, before.DesiredRevision+2, saved.DesiredRevision)
+
+	var names, urls []string
 
 	err = pool.QueryRow(ctx, `
-		select array_agg(r.name order by r.name)
+		select array_agg(r.name order by r.name),
+		       array_agg(r.dsl #>> '{nodes,0,properties,card_uuid}' order by r.name)
 		from reports r
 		join report_versions v on v.report_id = r.id and v.version = 1
 		where not r.active and not r.all_access and (r.dsl->>'active')::boolean = false
-	`).Scan(&names)
+		  and r.dsl::text = v.dsl::text
+		  and (select array_agg(c.name::text order by c.name)
+		       from report_crons rc join crons c on c.id = rc.cron_id
+		       where rc.report_id = r.id) = array['daily', 'weekly']
+	`).Scan(&names, &urls)
 	require.NoError(t, err)
 	require.Equal(t, []string{"first", "third"}, names)
+	require.Equal(
+		t,
+		[]string{"https://example.test/first", "https://example.test/third"},
+		urls,
+	)
 
-	var xui string
+	var xui []byte
 
 	err = pool.QueryRow(ctx, "select dsl->'x-ui' from reports where name = 'first'").
 		Scan(&xui)
 	require.NoError(t, err)
-	require.JSONEq(t, importXUI, xui)
+	require.True(
+		t,
+		bytes.Equal([]byte(importXUI), xui),
+		"импорт изменил байты x-ui: %s",
+		xui,
+	)
 
 	var rolledBackRecipients int
 
@@ -100,6 +145,73 @@ func TestPostgresCtlApplyBatch(t *testing.T) {
 	ignored := filepath.Join(folder, "README.md")
 	require.NoError(t, applyReportFiles(ctx, writer, []string{ignored}, &out))
 	require.Contains(t, out.String(), "Skipping file "+ignored)
+}
+
+func TestPostgresCtlImportLocksConnectionDependencies(t *testing.T) {
+	t.Parallel()
+
+	pool := testpostgres.NewPool(t, "../../migrations/init.sql")
+	ctx, cancel := context.WithTimeout(
+		audit.WithActor(t.Context(), ctlActor()), 5*time.Second,
+	)
+
+	defer cancel()
+
+	_, err := pool.Exec(ctx, `
+		insert into connections(id, name, kind, properties, updated_by_login) values
+		  ($1, 'metrics', 'prometheus', '{"grafana":"dash"}', 'test'),
+		  ($2, 'dash', 'grafana', '{}', 'test')`, uuid.New(), uuid.New())
+	require.NoError(t, err)
+
+	raw := strings.NewReplacer(
+		"src.postgres", "src.prometheus",
+		"analytics", "metrics",
+		"select 1 as order_id", "up",
+	).Replace(dslExample)
+
+	// Импорт использует одно соединение. Внешняя транзакция удерживает блокировки
+	// после возврата Import, пока второе соединение пытается изменить обе строки.
+	tx, err := pool.Begin(ctx)
+	require.NoError(t, err)
+
+	defer func() { _ = tx.Rollback(ctx) }()
+
+	writer := service.NewReportWriter(tx, nil)
+	mismatch := strings.Replace(raw, "metrics", "dash", 1)
+
+	var invalid *service.ReportValidationError
+
+	require.ErrorAs(t, writer.Import(ctx, []byte(mismatch), nil, nil), &invalid)
+	require.Len(t, invalid.Result.Fields, 1)
+	require.Equal(t, "connection_kind_mismatch", invalid.Result.Fields[0].Code)
+	require.NoError(t, writer.Import(ctx, []byte(raw), nil, nil))
+
+	for _, name := range []string{"metrics", "dash"} {
+		_, err = pool.Exec(
+			ctx,
+			"select id from connections where name = $1 for update nowait",
+			name,
+		)
+
+		var conflict *pgconn.PgError
+
+		require.ErrorAs(t, err, &conflict, name)
+		require.Equal(t, "55P03", conflict.Code, name)
+	}
+
+	require.NoError(t, tx.Commit(ctx))
+
+	q := sqlcgen.New(pool)
+	row, err := q.GetAnyReportRowByName(ctx, "orders")
+	require.NoError(t, err)
+	require.Equal(t, raw, string(row.Dsl))
+
+	finder := deps.NewConnectionUsageFinder(q)
+	usages, err := finder.Find(ctx, connection.Grafana, "dash")
+	require.NoError(t, err)
+	require.Len(t, usages, 1)
+	require.Equal(t, "orders", usages[0].ReportName)
+	require.Equal(t, []string{"orders"}, usages[0].NodeIDs)
 }
 
 func TestPostgresCtlApplySharedRecipients(t *testing.T) {
@@ -179,6 +291,6 @@ func importReportDSL(name, fields string) string {
 		`"connection": "analytics",`,
 		"",
 		`"query": "select 1 as order_id"`,
-		`"card_uuid": "https://example.test/data"`,
+		`"card_uuid": "https://example.test/`+name+`"`,
 	).Replace(dslExample)
 }

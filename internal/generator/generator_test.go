@@ -5,7 +5,6 @@ import (
 	"errors"
 	"log/slog"
 	"testing"
-	"time"
 
 	"support_bot/internal/dsl"
 	"support_bot/internal/models"
@@ -16,7 +15,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func TestGenerateUsesDeclaredDefault(t *testing.T) {
+func TestExecuteUsesDeclaredDefault(t *testing.T) {
 	t.Parallel()
 
 	log := slog.New(slog.DiscardHandler)
@@ -26,10 +25,9 @@ func TestGenerateUsesDeclaredDefault(t *testing.T) {
 	)
 	require.NoError(t, err)
 
-	g := New(1, log, Graph{Runner: runner})
-	g.Start(t.Context())
+	g := Generator{Runner: runner}
 
-	result, err := g.Generate(t.Context(), models.Report{
+	result, err := g.Execute(t.Context(), models.Report{
 		DSL: []byte(`{
 			"schema_version": 2, "name": "sales", "title": "Продажи",
 			"uses_period": false,
@@ -47,7 +45,7 @@ func TestGenerateUsesDeclaredDefault(t *testing.T) {
 				}}
 			]
 		}`),
-	})
+	}, nil)
 	require.NoError(t, err)
 	require.True(t, result.Approved)
 	require.Equal(
@@ -58,7 +56,7 @@ func TestGenerateUsesDeclaredDefault(t *testing.T) {
 	require.Len(t, result.Files, 1)
 }
 
-func TestGenerateRecordsGraphCancelledBeforeDispatch(t *testing.T) {
+func TestExecuteRecordsGraphCancelledBeforeStart(t *testing.T) {
 	t.Parallel()
 
 	log := slog.New(slog.DiscardHandler)
@@ -68,18 +66,18 @@ func TestGenerateRecordsGraphCancelledBeforeDispatch(t *testing.T) {
 	)
 	require.NoError(t, err)
 
-	g := New(1, log, Graph{Runner: runner})
+	g := Generator{Runner: runner}
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 
-	result, err := g.Generate(ctx, models.Report{
+	result, err := g.Execute(ctx, models.Report{
 		RunID: uuid.UUID{19},
 		DSL: []byte(`{"schema_version":2,"name":"r","title":"Test","nodes":[
 			{"id":"used","component":"xf.sql","properties":{"sql":"select 1"}},
 			{"id":"unused","component":"xf.sql","properties":{"sql":"select 2"}},
 			{"id":"sink","component":"snk.report","inputs":["used"],"properties":{}}
 		]}`),
-	})
+	}, nil)
 	require.ErrorIs(t, err, context.Canceled)
 	require.NotNil(t, result.Pipeline)
 	require.Equal(t, uuid.UUID{19}, result.Pipeline.RunID)
@@ -90,23 +88,20 @@ func TestGenerateRecordsGraphCancelledBeforeDispatch(t *testing.T) {
 	require.Nil(t, result.Pipeline.Telemetry[0].StartedAt)
 }
 
-func TestGeneratorRejectsInvalidDSL(t *testing.T) {
+func TestExecuteRejectsInvalidDSL(t *testing.T) {
 	t.Parallel()
 
-	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
-	defer cancel()
+	var g Generator
 
-	g := New(1, slog.New(slog.DiscardHandler), Graph{})
-	g.Start(ctx)
-
-	_, err := g.Generate(
-		ctx,
+	_, err := g.Execute(
+		t.Context(),
 		models.Report{DSL: []byte(`{"schema_version":1}`)},
+		nil,
 	)
 	if issue, ok := errors.AsType[dsl.FieldError](
 		err,
 	); !ok ||
 		issue.Code != "invalid_schema_version" {
-		t.Fatalf("Generate() error = %v, want invalid_schema_version", err)
+		t.Fatalf("Execute() error = %v, want invalid_schema_version", err)
 	}
 }

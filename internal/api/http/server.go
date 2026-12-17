@@ -136,14 +136,16 @@ func New(
 			r.Post("/logout", webDeps.Auth.Logout)
 		})
 
+		session := []httplib.Middleware{
+			authmw.Authenticate(webDeps.Sessions, webDeps.Trusted, log),
+			authmw.RequirePasswordChange,
+			authmw.RequireSession,
+			authmw.CSRF(webCfg.PublicOrigin),
+		}
+
 		perms.Group("/api/v1/auth", func(r *authmw.PermRouter) {
 			r.Use(mw.NoStore)
-			r.Use(
-				authmw.Authenticate(webDeps.Sessions, webDeps.Trusted, log),
-				authmw.RequirePasswordChange,
-				authmw.RequireSession,
-				authmw.CSRF(webCfg.PublicOrigin),
-			)
+			r.Use(session...)
 			r.Get("/me", auth.PermSelfManage, webDeps.Auth.Me)
 			r.Get(
 				"/sessions", auth.PermSelfManage, webDeps.Auth.ListSessions,
@@ -179,13 +181,6 @@ func New(
 		// маршрут — со своим правом.
 		perms.Group("/api/v1", func(r *authmw.PermRouter) {
 			r.Use(mw.NoStore)
-
-			session := []httplib.Middleware{
-				authmw.Authenticate(webDeps.Sessions, webDeps.Trusted, log),
-				authmw.RequirePasswordChange,
-				authmw.RequireSession,
-				authmw.CSRF(webCfg.PublicOrigin),
-			}
 			registerReportWriteRoutes(
 				r,
 				webDeps.Reports,

@@ -1,32 +1,26 @@
-// Package generator создаёт содержимое отчётов из собранных данных.
+// Package generator исполняет граф отчёта и собирает файлы для выдачи и доставки.
 package generator
 
 import (
+	"cmp"
 	"context"
+	"errors"
 	"fmt"
-	"log/slog"
 	"time"
 
+	"support_bot/internal/connection"
+	"support_bot/internal/dsl"
+	"support_bot/internal/export/format"
 	"support_bot/internal/models"
+	"support_bot/internal/params"
 	"support_bot/internal/pipeline"
 )
 
-// Лимиты ниже ограничивают работу одного задания генерации.
-const (
-	// generationTimeout освобождает воркер, если сбор, обработка или экспорт
-	// отчёта не завершились за отведённое время.
-	generationTimeout = 5 * time.Minute
-)
-
-// job передаёт отчёт и контекст в общий пул воркеров [Generator]. Канал
-// result возвращает собранные данные, экспорт и решение об отправке.
-type job struct {
-	// ctx содержит контекст вызова генерации.
-	ctx context.Context
-	// report содержит отчёт для генерации.
-	report models.Report
-	// result передаёт результат ожидающему вызову.
-	result chan<- jobResult
+// Generator исполняет отчёт по готовому снимку или подготавливает его из DSL.
+type Generator struct {
+	Runner      *pipeline.Runner
+	Connections connection.Provider
+	Scripts     pipeline.ScriptLoader
 }
 
 // Result содержит данные, файлы и решение об отправке готового отчёта.
@@ -45,117 +39,117 @@ func (r Result) DataHash() string {
 	return ""
 }
 
-// jobResult хранит результат генерации для ожидающего вызова.
-type jobResult struct {
-	result Result
-	err    error
-}
-
-// Generator распределяет генерацию отчётов между ограниченным числом воркеров.
-type Generator struct {
-	// c передаёт задания воркерам генерации.
-	c chan job
-
-	// graph исполняет отчёты DSL v2.
-	graph Graph
-
-	// numWorkers ограничивает число параллельных генераций.
-	numWorkers uint8
-
-	// log записывает события и ошибки доставки.
-	log *slog.Logger
-}
-
-// New создаёт генератор с ограниченным числом воркеров.
-func New(
-	workers uint8,
-	log *slog.Logger,
-	graph Graph,
-) *Generator {
-	l := log.With(slog.Any("module", "generator"))
-
-	if workers == 0 {
-		workers = 1
+// Preview исполняет целевой узел из подготовленного снимка.
+func (g *Generator) Preview(
+	ctx context.Context, snapshot pipeline.Snapshot, nodeID string,
+) (pipeline.PreviewResult, error) {
+	if g.Runner == nil {
+		return pipeline.PreviewResult{}, errors.New(
+			"report graph runner is unavailable",
+		)
 	}
 
-	return &Generator{
-		c:          make(chan job),
-		log:        l,
-		numWorkers: workers,
-		graph:      graph,
-	}
+	return g.Runner.Preview(ctx, snapshot, nodeID)
 }
 
-// Start запускает настроенное число воркеров до отмены контекста.
-func (g *Generator) Start(ctx context.Context) {
-	for i := range g.numWorkers {
-		go g.worker(ctx, g.c, i)
-	}
-}
-
-// Generate отправляет report в общий пул воркеров и блокируется до его
-// обработки, возвращая итоговые таблицы, экспортированные файлы и
-// результат оценки условия отправки. Метод не делает никакой
-// специфичной для вызывающего кода интерпретации результата — доставка
-// отчета и любая семантика "не найдено" остаются ответственностью
-// вызывающего кода.
-func (g *Generator) Generate(
-	ctx context.Context,
-	report models.Report,
-) (Result, error) {
-	result := make(chan jobResult, 1)
-
-	select {
-	case g.c <- job{ctx: ctx, report: report, result: result}:
-	case <-ctx.Done():
-		if g.graph.Runner != nil {
-			planned, err := g.graph.run(ctx, report, nil)
-			if planned.Pipeline != nil {
-				return planned, err
-			}
-		}
-
-		return Result{}, ctx.Err()
-	}
-
-	r := <-result
-
-	return r.result, r.err
-}
-
-// Execute исполняет отчёт в уже выделенном слоте долговечной очереди.
+// Execute выполняет граф в слоте очереди. Без снимка параметры и зависимости
+// разрешаются при запуске, в том числе для публичной выгрузки.
 func (g *Generator) Execute(
 	ctx context.Context,
 	report models.Report,
-	snapshot *pipeline.Snapshot,
+	pinned *pipeline.Snapshot,
 ) (Result, error) {
-	return g.graph.run(ctx, report, snapshot)
-}
+	var snapshot pipeline.Snapshot
 
-// worker обрабатывает задания генерации с отдельным ограничением времени для каждого.
-func (g *Generator) worker(ctx context.Context, jobs <-chan job, id uint8) {
-	g.log.DebugContext(ctx, fmt.Sprintf("start worker %d", id))
+	if pinned != nil {
+		snapshot = *pinned
+	} else {
+		definition, err := dsl.Parse(report.DSL)
+		if err != nil {
+			return Result{}, err
+		}
 
-	for {
-		select {
-		case <-ctx.Done():
-			g.log.DebugContext(ctx, "context cancelled")
+		snapshot.DSL = definition
+		snapshot.Location = format.ReportLocation(nil)
+		snapshot.RunTime = time.Now().In(snapshot.Location)
+	}
 
-			return
+	if g.Runner == nil {
+		return Result{}, errors.New("report graph runner is unavailable")
+	}
 
-		case j, ok := <-jobs:
-			if !ok {
-				g.log.DebugContext(ctx, "jobs chan closed")
+	snapshot.RunID = report.RunID
+	snapshot.IgnoreEvaluate = report.IgnoreEvaluate
 
-				return
-			}
+	if ctxErr := ctx.Err(); ctxErr != nil {
+		return Result{Pipeline: g.Runner.Unstarted(ctx, snapshot)}, ctxErr
+	}
 
-			rCtx, cancel := context.WithTimeout(j.ctx, generationTimeout)
-			result, err := g.graph.run(rCtx, j.report, nil)
-
-			cancel()
-
-			j.result <- jobResult{result: result, err: err}
+	if pinned == nil {
+		if err := g.prepareUnpinned(ctx, report, &snapshot); err != nil {
+			return Result{Pipeline: g.Runner.Unstarted(ctx, snapshot)}, err
 		}
 	}
+
+	graph, err := g.Runner.Run(ctx, snapshot)
+	result := Result{Pipeline: graph}
+
+	if err != nil {
+		return result, err
+	}
+
+	result.Approved = !graph.Skipped
+	result.Files = make([]models.Data, 0, len(graph.Artifacts))
+
+	for _, artifact := range graph.Artifacts {
+		file := models.NewArtifactData(
+			artifact.Format,
+			artifact.Name,
+			artifact.Bytes,
+		)
+
+		file.RunID = artifact.RunID
+		file.ArtifactID = artifact.ID
+		result.Files = append(result.Files, file)
+	}
+
+	return result, nil
+}
+
+func (g *Generator) prepareUnpinned(
+	ctx context.Context,
+	report models.Report,
+	snapshot *pipeline.Snapshot,
+) error {
+	resolved, fields := params.Resolve(
+		snapshot.DSL.Parameters,
+		nil,
+		params.SourceDefault,
+	)
+	if len(fields) > 0 {
+		issues := make([]error, len(fields))
+		for i, field := range fields {
+			issues[i] = field
+		}
+
+		return errors.Join(issues...)
+	}
+
+	snapshot.Params = resolved
+
+	if snapshot.DSL.UsesPeriod {
+		period := cmp.Or(
+			report.Period,
+			models.PeriodName(snapshot.DSL.DefaultPeriod),
+		)
+
+		from, to, periodErr := period.Range(snapshot.RunTime)
+		if periodErr != nil {
+			return fmt.Errorf("report period: %w", periodErr)
+		}
+
+		snapshot.Period = pipeline.Period{From: from, To: to, Preset: period}
+	}
+
+	return snapshot.LoadDependencies(ctx, g.Connections, g.Scripts)
 }

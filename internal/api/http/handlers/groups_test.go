@@ -252,6 +252,21 @@ func TestGroupsUpdate_IfMatch(t *testing.T) {
 		t.Fatalf("status=%d body=%s", rec.Code, rec.Body)
 	}
 
+	// У отсутствующей группы нет ревизии для ETag.
+	rec = callGroups(t, func(p pgxmock.PgxPoolIface) {
+		p.ExpectBegin()
+		p.ExpectQuery(grpNameQ).WithArgs("support").
+			WillReturnError(pgx.ErrNoRows)
+		p.ExpectQuery(getGrpQ).WithArgs(pg(grpID)).
+			WillReturnError(pgx.ErrNoRows)
+		p.ExpectRollback()
+	}, http.MethodPut, "/api/v1/groups/"+grpID.String(), body, grpIfMatch(4))
+
+	if rec.Code != http.StatusNotFound || rec.Header().Get("ETag") != "" {
+		t.Fatalf("status=%d etag=%q body=%s", rec.Code,
+			rec.Header().Get("ETag"), rec.Body)
+	}
+
 	// Чужая ревизия — 409 version_conflict с актуальным ETag.
 	rec = callGroups(t, func(p pgxmock.PgxPoolIface) {
 		p.ExpectBegin()

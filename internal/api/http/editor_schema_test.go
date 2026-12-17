@@ -93,7 +93,7 @@ func TestEditorReportContracts(t *testing.T) {
 				require.NoError(t, err)
 
 				schemaErr := published.Validate(instance)
-				result := dsl.Validate(raw, dsl.ValidationContext{})
+				_, result := dsl.Validate(raw, dsl.ValidationContext{})
 
 				require.Equal(
 					t,

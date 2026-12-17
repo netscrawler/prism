@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"support_bot/internal/audit"
 	"support_bot/internal/connection"
 	"support_bot/internal/db/sqlcgen"
 	"support_bot/internal/models"
@@ -426,9 +427,13 @@ func queuedReport(
 	require.NoError(t, err)
 
 	secrets := store.NewSecretStore(pool, cipher)
+	ctl := audit.WithActor(ctx, audit.Actor{
+		Login: "system:test", Method: audit.MethodCtl, OpID: uuid.NewString(),
+	})
+	writer := service.NewSecretWriter(pool, cipher)
 	require.NoError(
 		t,
-		secrets.Set(ctx, "auth", "source.example", "private-token"),
+		writer.SetFromCtl(ctl, "auth", "source.example", "private-token"),
 	)
 
 	reportID := uuid.New()

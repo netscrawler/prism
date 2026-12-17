@@ -5,7 +5,7 @@ import (
 	"testing"
 
 	"support_bot/internal/auth/ldap"
-	"support_bot/internal/store"
+	"support_bot/internal/models"
 
 	"github.com/google/uuid"
 	"github.com/pashagolub/pgxmock/v4"
@@ -70,7 +70,7 @@ func TestUpdateLDAPMappingStaleRevisionPrecedesInvalidTarget(t *testing.T) {
 
 	_, err := a.UpdateLDAPMapping(t.Context(), id, 1, LDAPMappingInput{})
 
-	var conflict *store.VersionConflictError
+	var conflict *models.VersionConflictError
 
 	require.ErrorAs(t, err, &conflict)
 	require.Equal(t, int64(2), conflict.Current)

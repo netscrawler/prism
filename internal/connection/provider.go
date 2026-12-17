@@ -4,8 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"maps"
-	"slices"
 	"sync"
 
 	"support_bot/internal/db/sqlcgen"
@@ -109,11 +107,6 @@ func (s *Source) ListNames(ctx context.Context) ([]Name, error) {
 	return names, nil
 }
 
-// HasKind сообщает, есть ли подключение этого вида в PostgreSQL.
-func (s *Source) HasKind(ctx context.Context, kind Kind) (bool, error) {
-	return s.store.q.HasConnectionKind(ctx, string(kind))
-}
-
 // GetConfig возвращает типизированные настройки для коллектора.
 func GetConfig[T any](
 	ctx context.Context,
@@ -134,22 +127,6 @@ func GetConfig[T any](
 	}
 
 	return cfg, nil
-}
-
-// AppendEntries добавляет именованные настройки в порядке имён.
-func AppendEntries[T any](
-	entries []Entry,
-	kind Kind,
-	configs map[string]T,
-) []Entry {
-	for _, name := range slices.Sorted(maps.Keys(configs)) {
-		entries = append(
-			entries,
-			Entry{Kind: kind, Name: name, Config: configs[name]},
-		)
-	}
-
-	return entries
 }
 
 // ForRun читает подключения в транзакции запуска.

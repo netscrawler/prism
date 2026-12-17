@@ -10,7 +10,6 @@ import (
 	"path/filepath"
 
 	"support_bot/internal/config"
-	"support_bot/internal/pkg"
 
 	"gopkg.in/yaml.v3"
 )
@@ -167,7 +166,7 @@ func configCreate(args []string) error {
 func marshalConfig(cfg *config.Config, format string) (string, error) {
 	switch format {
 	case ".yaml", ".yml", "yaml", "yml":
-		node, err := pkg.StructToYAMLNode(cfg)
+		node, err := structToYAMLNode(cfg)
 		if err != nil {
 			return "", fmt.Errorf("create config node: %w", err)
 		}
@@ -180,7 +179,7 @@ func marshalConfig(cfg *config.Config, format string) (string, error) {
 		return string(mCfg), nil
 
 	case ".env", "env":
-		defEnv, err := pkg.GenerateEnv(cfg, "", "")
+		defEnv, err := generateEnv(cfg, "", "")
 		if err != nil {
 			return "", fmt.Errorf("generate env: %w", err)
 		}

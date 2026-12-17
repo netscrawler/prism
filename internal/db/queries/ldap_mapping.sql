@@ -31,9 +31,6 @@ returning id, ad_group_guid, ad_group_dn, kind, role, access_group_id, permissio
 -- name: DeleteLDAPMapping :execrows
 delete from ldap_mappings where id = $1 and revision = $2;
 
--- name: GetLDAPMappingsRevision :one
-select revision from ldap_mappings_revision where singleton;
-
 -- name: LockLDAPMappingsRevisionForShare :one
 select revision from ldap_mappings_revision where singleton for share;
 

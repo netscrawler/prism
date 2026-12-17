@@ -6,7 +6,6 @@ import (
 	"testing"
 
 	"support_bot/internal/models"
-	"support_bot/internal/store"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -298,7 +297,7 @@ func TestGroupsRename(t *testing.T) {
 
 		_, err := g.Rename(adminCtx(), grpID, 4, "support")
 
-		var vc *store.VersionConflictError
+		var vc *models.VersionConflictError
 
 		if !errors.As(err, &vc) || vc.Current != 5 {
 			t.Fatalf("err = %v, want VersionConflictError{5}", err)
@@ -321,7 +320,7 @@ func TestGroupsRename(t *testing.T) {
 
 		_, err := g.Rename(adminCtx(), grpID, 4, "support")
 
-		var vc *store.VersionConflictError
+		var vc *models.VersionConflictError
 
 		if !errors.As(err, &vc) || vc.Current != 4 {
 			t.Fatalf("err = %v, want VersionConflictError{4}", err)
@@ -346,6 +345,30 @@ func TestGroupsRename(t *testing.T) {
 			err, ErrGroupNameTaken,
 		) {
 			t.Fatalf("err = %v, want ErrGroupNameTaken", err)
+		}
+	})
+
+	t.Run("update error rolls back without reread", func(t *testing.T) {
+		g, pool := newGroups(t)
+		updateErr := errors.New("update failed")
+
+		pool.ExpectBegin()
+		pool.ExpectQuery(grpByNameSQL).WithArgs("support").
+			WillReturnError(pgx.ErrNoRows)
+		pool.ExpectQuery(getGrpSQL).WithArgs(pgID(grpID)).
+			WillReturnRows(grpRow(grpID, "Sales", 4))
+		pool.ExpectQuery(updGrpSQL).WithArgs(
+			pgID(grpID), "support", "support", int64(4),
+		).WillReturnError(updateErr)
+		pool.ExpectRollback()
+
+		_, err := g.Rename(adminCtx(), grpID, 4, "support")
+		if !errors.Is(err, updateErr) {
+			t.Fatalf("err = %v, want %v", err, updateErr)
+		}
+
+		if err := pool.ExpectationsWereMet(); err != nil {
+			t.Fatal(err)
 		}
 	})
 

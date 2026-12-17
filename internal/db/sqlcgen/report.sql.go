@@ -29,91 +29,6 @@ func (q *Queries) CountBotReports(ctx context.Context, arg CountBotReportsParams
 	return count, err
 }
 
-const createCron = `-- name: CreateCron :one
-insert into crons(cron, name, description, is_active, event_type, public_id) values ($1, $2, $3, $4, $5, $6) returning id
-`
-
-type CreateCronParams struct {
-	Cron        string
-	Name        string
-	Description *string
-	IsActive    bool
-	EventType   int32
-	PublicID    pgtype.UUID
-}
-
-func (q *Queries) CreateCron(ctx context.Context, arg CreateCronParams) (int32, error) {
-	row := q.db.QueryRow(ctx, createCron,
-		arg.Cron,
-		arg.Name,
-		arg.Description,
-		arg.IsActive,
-		arg.EventType,
-		arg.PublicID,
-	)
-	var id int32
-	err := row.Scan(&id)
-	return id, err
-}
-
-const createEmailTemplate = `-- name: CreateEmailTemplate :one
-insert into email_templates(dest, copy, subject, body) values ($1, $2, $3, $4) returning id
-`
-
-type CreateEmailTemplateParams struct {
-	Dest    []string
-	Copy    []string
-	Subject string
-	Body    *string
-}
-
-func (q *Queries) CreateEmailTemplate(ctx context.Context, arg CreateEmailTemplateParams) (int32, error) {
-	row := q.db.QueryRow(ctx, createEmailTemplate,
-		arg.Dest,
-		arg.Copy,
-		arg.Subject,
-		arg.Body,
-	)
-	var id int32
-	err := row.Scan(&id)
-	return id, err
-}
-
-const createRecipient = `-- name: CreateRecipient :one
-insert into recipients(name, config, remote_path, chat_id, thread_id, email_id, type, need_delete_after_end_of_day, public_id)
-values ($1, coalesce($2::jsonb, '{}'::jsonb), $3, $4, $5, $6, $7, $8, $9)
-returning id
-`
-
-type CreateRecipientParams struct {
-	Name                    string
-	Config                  []byte
-	RemotePath              *string
-	ChatID                  *int32
-	ThreadID                *int32
-	EmailID                 *int32
-	Type                    *string
-	NeedDeleteAfterEndOfDay *bool
-	PublicID                pgtype.UUID
-}
-
-func (q *Queries) CreateRecipient(ctx context.Context, arg CreateRecipientParams) (int32, error) {
-	row := q.db.QueryRow(ctx, createRecipient,
-		arg.Name,
-		arg.Config,
-		arg.RemotePath,
-		arg.ChatID,
-		arg.ThreadID,
-		arg.EmailID,
-		arg.Type,
-		arg.NeedDeleteAfterEndOfDay,
-		arg.PublicID,
-	)
-	var id int32
-	err := row.Scan(&id)
-	return id, err
-}
-
 const createReportDSL = `-- name: CreateReportDSL :one
 insert into reports (id, name, dsl, active, updated_by_id, updated_by_login)
 values ($1, $2, $3, $4, $5, coalesce($6::text, 'ctl'))
@@ -139,28 +54,6 @@ func (q *Queries) CreateReportDSL(ctx context.Context, arg CreateReportDSLParams
 		arg.UpdatedByLogin,
 	)
 	var id pgtype.UUID
-	err := row.Scan(&id)
-	return id, err
-}
-
-const findCronIDByName = `-- name: FindCronIDByName :one
-select id from crons where name = $1
-`
-
-func (q *Queries) FindCronIDByName(ctx context.Context, name string) (int32, error) {
-	row := q.db.QueryRow(ctx, findCronIDByName, name)
-	var id int32
-	err := row.Scan(&id)
-	return id, err
-}
-
-const findRecipientIDByName = `-- name: FindRecipientIDByName :one
-select id from recipients where name = $1
-`
-
-func (q *Queries) FindRecipientIDByName(ctx context.Context, name string) (int32, error) {
-	row := q.db.QueryRow(ctx, findRecipientIDByName, name)
-	var id int32
 	err := row.Scan(&id)
 	return id, err
 }
@@ -285,34 +178,6 @@ func (q *Queries) InsertManagedPublicLink(ctx context.Context, arg InsertManaged
 		arg.AuthorLogin,
 		arg.ExpiresAt,
 	)
-	return err
-}
-
-const linkCronToReport = `-- name: LinkCronToReport :exec
-insert into report_crons(report_id, cron_id) values ($1, $2)
-`
-
-type LinkCronToReportParams struct {
-	ReportID pgtype.UUID
-	CronID   int32
-}
-
-func (q *Queries) LinkCronToReport(ctx context.Context, arg LinkCronToReportParams) error {
-	_, err := q.db.Exec(ctx, linkCronToReport, arg.ReportID, arg.CronID)
-	return err
-}
-
-const linkRecipientToReport = `-- name: LinkRecipientToReport :exec
-insert into report_recipients(report_id, recipient_id) values ($1, $2)
-`
-
-type LinkRecipientToReportParams struct {
-	ReportID    pgtype.UUID
-	RecipientID int32
-}
-
-func (q *Queries) LinkRecipientToReport(ctx context.Context, arg LinkRecipientToReportParams) error {
-	_, err := q.db.Exec(ctx, linkRecipientToReport, arg.ReportID, arg.RecipientID)
 	return err
 }
 

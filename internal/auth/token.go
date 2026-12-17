@@ -9,8 +9,8 @@ import (
 	"time"
 
 	"support_bot/internal/audit"
+	"support_bot/internal/db"
 	"support_bot/internal/db/sqlcgen"
-	"support_bot/internal/store"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -77,7 +77,7 @@ func (s *Sessions) CreateToken(
 		return pgtype.Timestamptz{Time: v, Valid: true}
 	}
 
-	if err := store.ExecTx(ctx, s.pool, func(q *sqlcgen.Queries) error {
+	if err := db.ExecTx(ctx, s.pool, func(q *sqlcgen.Queries) error {
 		if err := s.lockCredentialAccount(ctx, q, accID); err != nil {
 			return err
 		}
@@ -142,7 +142,7 @@ func (s *Sessions) RevokeToken(
 	id := pgtype.UUID{Bytes: tokenID, Valid: true}
 	accID := pgtype.UUID{Bytes: accountID, Valid: true}
 
-	err := store.ExecTx(ctx, s.pool, func(q *sqlcgen.Queries) error {
+	err := db.ExecTx(ctx, s.pool, func(q *sqlcgen.Queries) error {
 		row, err := q.GetAPITokenForAccount(
 			ctx,
 			sqlcgen.GetAPITokenForAccountParams{

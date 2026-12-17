@@ -245,16 +245,13 @@ func newGraphRunner(
 
 // newGenerator создаёт исполнитель графа для слота долговечной очереди.
 func newGenerator(
-	log *slog.Logger,
 	runner *graph.Runner,
 	sources *connection.Source,
 	scripts *reportstore.ScriptStore,
 ) *generator.Generator {
-	return generator.New(
-		1,
-		log,
-		generator.Graph{Runner: runner, Connections: sources, Scripts: scripts},
-	)
+	return &generator.Generator{
+		Runner: runner, Connections: sources, Scripts: scripts,
+	}
 }
 
 // newReportStore создаёт хранилище отчётов из основного пула PostgreSQL.

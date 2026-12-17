@@ -13,21 +13,14 @@ import (
 
 	"support_bot/internal/audit"
 	"support_bot/internal/auth"
+	"support_bot/internal/db"
 	"support_bot/internal/db/sqlcgen"
-	"support_bot/internal/store"
 
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgtype"
 	"golang.org/x/term"
 )
-
-// txPool позволяет начинать транзакции создания учётных записей.
-type txPool interface {
-	// Begin начинает транзакцию для атомарного создания учётной записи и записи аудита.
-	Begin(context.Context) (pgx.Tx, error)
-}
 
 // accountView — снимок учётки для аудита; без пароля и хеша.
 type accountView struct {
@@ -76,13 +69,13 @@ func userCtl(args []string) error {
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer cancel()
 
-	db, err := setupDB(ctx, *cfgPath)
+	conn, err := setupDB(ctx, *cfgPath)
 	if err != nil {
 		return err
 	}
-	defer closeDB(ctx, db)
+	defer closeDB(ctx, conn)
 
-	return createAccount(ctx, db.GetConn(), pw, os.Stdout, p)
+	return createAccount(ctx, conn.GetConn(), pw, os.Stdout, p)
 }
 
 // readPassword: с терминала — двойной ввод без эха, иначе первая строка stdin.
@@ -163,7 +156,7 @@ func (p *accountParams) validate() error {
 // createAccount проверяет параметры и создаёт учётную запись в транзакции.
 func createAccount(
 	ctx context.Context,
-	pool txPool,
+	pool db.TxBeginner,
 	pw string,
 	out io.Writer,
 	p accountParams,
@@ -192,7 +185,7 @@ func createAccount(
 		MustChangePassword: true,
 	}
 
-	err = store.ExecTx(ctx, pool, func(q *sqlcgen.Queries) error {
+	err = db.ExecTx(ctx, pool, func(q *sqlcgen.Queries) error {
 		if _, cerr := q.CreateAccount(ctx, sqlcgen.CreateAccountParams{
 			ID:                 pgtype.UUID{Bytes: uuid.New(), Valid: true},
 			Login:              login,

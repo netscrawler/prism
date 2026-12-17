@@ -15,7 +15,6 @@ import (
 	"support_bot/internal/models"
 	"support_bot/internal/pkg/httplib"
 	"support_bot/internal/service"
-	"support_bot/internal/store"
 
 	"github.com/google/uuid"
 )
@@ -289,7 +288,7 @@ func (h *ReportsHandler) writeReportError(
 		return
 	}
 
-	if conflict, ok := errors.AsType[*store.VersionConflictError](err); ok {
+	if conflict, ok := errors.AsType[*models.VersionConflictError](err); ok {
 		httplib.VersionConflict(reportObjectType, id.String(), conflict.Current).
 			WriteCtx(w, r)
 

@@ -138,7 +138,7 @@ func (a *RunAdmission) EnqueueBot(
 		},
 		func(ctx context.Context, q *sqlcgen.Queries, normalized runqueue.RunRequest) (uuid.UUID, error) {
 			if normalized.ReportRevision != report.Revision {
-				return uuid.Nil, &store.VersionConflictError{
+				return uuid.Nil, &models.VersionConflictError{
 					Current: report.Revision,
 				}
 			}
@@ -176,7 +176,7 @@ func (a *RunAdmission) auditRejection(ctx context.Context, cause error) error {
 	}
 
 	event := audit.Event{Action: "run.create", ObjectType: runObjectType}
-	_, versionConflict := errors.AsType[*store.VersionConflictError](cause)
+	_, versionConflict := errors.AsType[*models.VersionConflictError](cause)
 
 	switch {
 	case errors.Is(cause, auth.ErrInvalidCredentials),

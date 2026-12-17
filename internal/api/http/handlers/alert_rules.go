@@ -10,8 +10,8 @@ import (
 
 	"support_bot/internal/alert"
 	httperrors "support_bot/internal/api/http/errors"
+	"support_bot/internal/models"
 	"support_bot/internal/pkg/httplib"
-	"support_bot/internal/store"
 
 	"github.com/google/uuid"
 )
@@ -182,7 +182,7 @@ func (h *AlertRulesHandler) ruleError(
 		return response
 	}
 
-	if conflict, ok := errors.AsType[*store.VersionConflictError](err); ok {
+	if conflict, ok := errors.AsType[*models.VersionConflictError](err); ok {
 		return httplib.VersionConflict(
 			alert.RuleObjectType,
 			id.String(),

@@ -11,7 +11,6 @@ import (
 	"support_bot/internal/auth"
 	"support_bot/internal/models"
 	"support_bot/internal/shareddelivery"
-	"support_bot/internal/tg_bot/menu"
 	"support_bot/internal/tg_bot/middlewares"
 
 	"github.com/google/uuid"
@@ -57,7 +56,7 @@ func (h *AdminHandler) showCrons(
 			ctx,
 			query,
 			"Не удалось получить список расписаний.",
-			menu.BackMarkup,
+			backMarkup,
 		)
 	}
 
@@ -70,7 +69,7 @@ func (h *AdminHandler) showCrons(
 			ctx,
 			query,
 			"Список расписаний пуст.",
-			menu.BackMarkup,
+			backMarkup,
 		)
 	}
 
@@ -110,7 +109,7 @@ func (h *AdminHandler) showCrons(
 		rows = append(rows, navigation)
 	}
 
-	rows = append(rows, []telego.InlineKeyboardButton{menu.Back})
+	rows = append(rows, []telego.InlineKeyboardButton{backButton})
 
 	return editOrSend(
 		ctx,
@@ -144,7 +143,7 @@ func (h *AdminHandler) ToggleCron(
 			ctx,
 			query,
 			"Не удалось изменить расписание.",
-			menu.BackMarkup,
+			backMarkup,
 		)
 
 	default:
@@ -161,7 +160,7 @@ func (h *AdminHandler) RefreshDeliveryMenu(
 		ctx,
 		query,
 		"Данные изменились. Обновите меню и повторите действие.",
-		menu.BackMarkup,
+		backMarkup,
 	)
 }
 

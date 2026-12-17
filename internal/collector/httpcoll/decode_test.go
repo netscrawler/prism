@@ -121,6 +121,15 @@ func TestDecode(t *testing.T) {
 			want: []map[string]any{{"id": int64(1), "tags.env": "prod"}},
 		},
 		{
+			name:  "yaml arrays",
+			ctype: "text/yaml",
+			body:  "hosts: [{name: app}, {name: db}]\ntags: [api, web]\nempty: []\nmixed: [{id: 1}, x]\n",
+			want: []map[string]any{{
+				"hosts.0.name": "app", "hosts.1.name": "db",
+				"tags": `["api","web"]`, "mixed": `[{"id":1},"x"]`,
+			}},
+		},
+		{
 			name: "yaml non-string keys", ctype: "text/yaml",
 			body: "1: {2: a}\n",
 			want: []map[string]any{{"1.2": "a"}},

@@ -46,6 +46,122 @@ func (q *Queries) CountRecipients(ctx context.Context, dollar_1 string) (int64, 
 	return count, err
 }
 
+const createChat = `-- name: CreateChat :one
+insert into chats(chat_id, title, type, description, is_active, ch_type, public_id)
+values ($1, $2, $3, $4, $5, $6, $7)
+returning id
+`
+
+type CreateChatParams struct {
+	ChatID      int64
+	Title       *string
+	Type        string
+	Description *string
+	IsActive    bool
+	ChType      string
+	PublicID    pgtype.UUID
+}
+
+func (q *Queries) CreateChat(ctx context.Context, arg CreateChatParams) (int32, error) {
+	row := q.db.QueryRow(ctx, createChat,
+		arg.ChatID,
+		arg.Title,
+		arg.Type,
+		arg.Description,
+		arg.IsActive,
+		arg.ChType,
+		arg.PublicID,
+	)
+	var id int32
+	err := row.Scan(&id)
+	return id, err
+}
+
+const createCron = `-- name: CreateCron :one
+insert into crons(cron, name, description, is_active, event_type, public_id) values ($1, $2, $3, $4, $5, $6) returning id
+`
+
+type CreateCronParams struct {
+	Cron        string
+	Name        string
+	Description *string
+	IsActive    bool
+	EventType   int32
+	PublicID    pgtype.UUID
+}
+
+func (q *Queries) CreateCron(ctx context.Context, arg CreateCronParams) (int32, error) {
+	row := q.db.QueryRow(ctx, createCron,
+		arg.Cron,
+		arg.Name,
+		arg.Description,
+		arg.IsActive,
+		arg.EventType,
+		arg.PublicID,
+	)
+	var id int32
+	err := row.Scan(&id)
+	return id, err
+}
+
+const createEmailTemplate = `-- name: CreateEmailTemplate :one
+insert into email_templates(dest, copy, subject, body) values ($1, $2, $3, $4) returning id
+`
+
+type CreateEmailTemplateParams struct {
+	Dest    []string
+	Copy    []string
+	Subject string
+	Body    *string
+}
+
+func (q *Queries) CreateEmailTemplate(ctx context.Context, arg CreateEmailTemplateParams) (int32, error) {
+	row := q.db.QueryRow(ctx, createEmailTemplate,
+		arg.Dest,
+		arg.Copy,
+		arg.Subject,
+		arg.Body,
+	)
+	var id int32
+	err := row.Scan(&id)
+	return id, err
+}
+
+const createRecipient = `-- name: CreateRecipient :one
+insert into recipients(name, config, remote_path, chat_id, thread_id, email_id, type, need_delete_after_end_of_day, public_id)
+values ($1, coalesce($2::jsonb, '{}'::jsonb), $3, $4, $5, $6, $7, $8, $9)
+returning id
+`
+
+type CreateRecipientParams struct {
+	Name                    string
+	Config                  []byte
+	RemotePath              *string
+	ChatID                  *int32
+	ThreadID                *int32
+	EmailID                 *int32
+	Type                    *string
+	NeedDeleteAfterEndOfDay *bool
+	PublicID                pgtype.UUID
+}
+
+func (q *Queries) CreateRecipient(ctx context.Context, arg CreateRecipientParams) (int32, error) {
+	row := q.db.QueryRow(ctx, createRecipient,
+		arg.Name,
+		arg.Config,
+		arg.RemotePath,
+		arg.ChatID,
+		arg.ThreadID,
+		arg.EmailID,
+		arg.Type,
+		arg.NeedDeleteAfterEndOfDay,
+		arg.PublicID,
+	)
+	var id int32
+	err := row.Scan(&id)
+	return id, err
+}
+
 const deleteCron = `-- name: DeleteCron :exec
 delete from crons where public_id = $1
 `

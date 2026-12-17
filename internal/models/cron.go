@@ -10,23 +10,15 @@ import (
 	"github.com/robfig/cron/v3"
 )
 
-// SheduleUnit связывает отчёт и тип события с cron-выражением.
+// SheduleUnit связывает имя расписания и тип события с cron-выражением.
 type SheduleUnit struct {
-	// Crontab — cron-выражение для запуска отчёта.
+	// Crontab — cron-выражение для запуска задачи.
 	Crontab string `db:"cron"`
-	// Name — системное имя отчёта.
+	// Name — системное имя расписания.
 	Name string `db:"name"`
 
 	// EventType — тип запускаемого события.
 	EventType int `db:"event_type"`
-}
-
-// ReportCronEvent задаёт имя отчёта и расписания для запуска через очередь событий.
-type ReportCronEvent struct {
-	// Name — системное имя отчёта.
-	Name string
-	// CronName — имя расписания.
-	CronName string
 }
 
 // String возвращает имя расписания вместе с cron-выражением.

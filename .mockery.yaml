@@ -1,4 +1,4 @@
-all: true
+all: false
 dir: "{{.InterfaceDir}}/mock"
 filename: mocks.go
 force-file-write: true
@@ -6,31 +6,11 @@ formatter: goimports
 log-level: info
 structname: "{{.Mock}}{{.InterfaceName}}"
 pkgname: "{{.SrcPackageName}}_mock"
-recursive: true
 require-template-schema-exists: true
 template: testify
 template-schema: "{{.Template}}.schema.json"
 packages:
-  support_bot/internal/orchestrator:
-    config:
-      all: false
-    interfaces:
-      ReportLoader:
-      RunRecorder:
   support_bot/internal/tg_bot/service:
-    config:
-      all: false
     interfaces:
       ReportProvider:
       DeliveryProvider:
-      AdminNotifier:
-  support_bot/internal/sheduler:
-    config:
-      all: false
-    interfaces:
-      SheduleLoader:
-  support_bot/internal/event_creator:
-    config:
-      all: false
-    interfaces:
-      EventProvider:

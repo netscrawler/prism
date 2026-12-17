@@ -2,13 +2,15 @@ package service
 
 import (
 	"context"
+	"errors"
 	"fmt"
 
 	"support_bot/internal/auth"
 	"support_bot/internal/db/sqlcgen"
-	"support_bot/internal/store"
+	"support_bot/internal/models"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
@@ -71,36 +73,30 @@ func (r *ReportReader) List(
 	return rows, int(total), nil
 }
 
-type reportDetail sqlcgen.GetReportRow
-
-func (r reportDetail) VisibleTo(p auth.Principal) bool {
-	return auth.IsEditorOrAdmin(p) ||
-		p.Role == auth.RoleViewer && r.ViewerVisible
-}
-
 // Get возвращает отчёт, доступный указанной учётке, по его ID.
 func (r *ReportReader) Get(
 	ctx context.Context,
 	p auth.Principal,
 	id uuid.UUID,
 ) (sqlcgen.GetReportRow, error) {
-	return store.GetVisible(
-		func() (sqlcgen.GetReportRow, error) {
-			row, err := r.q.GetReport(ctx, sqlcgen.GetReportParams{
-				AccountID:  pgtype.UUID{Bytes: p.AccountID, Valid: true},
-				Privileged: auth.IsEditorOrAdmin(p),
-				ID:         pgtype.UUID{Bytes: id, Valid: true},
-			})
-			if err != nil {
-				return sqlcgen.GetReportRow{}, fmt.Errorf(
-					"get report: %w",
-					err,
-				)
-			}
+	privileged := auth.IsEditorOrAdmin(p)
+	row, err := r.q.GetReport(ctx, sqlcgen.GetReportParams{
+		AccountID:  pgtype.UUID{Bytes: p.AccountID, Valid: true},
+		Privileged: privileged,
+		ID:         pgtype.UUID{Bytes: id, Valid: true},
+	})
 
-			return row, nil
-		},
-		func(row sqlcgen.GetReportRow) bool { return auth.Visible(p, reportDetail(row)) },
-		func(row sqlcgen.GetReportRow) (sqlcgen.GetReportRow, error) { return row, nil },
-	)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return sqlcgen.GetReportRow{}, models.ErrNotFound
+	}
+
+	if err != nil {
+		return sqlcgen.GetReportRow{}, fmt.Errorf("get report: %w", err)
+	}
+
+	if privileged || p.Role == auth.RoleViewer && row.ViewerVisible {
+		return row, nil
+	}
+
+	return sqlcgen.GetReportRow{}, models.ErrNotFound
 }

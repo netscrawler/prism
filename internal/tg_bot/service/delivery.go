@@ -14,6 +14,7 @@ import (
 	"support_bot/internal/shareddelivery"
 
 	"github.com/google/uuid"
+	"github.com/mymmrac/telego"
 )
 
 // DeliveryProvider выполняет общие с ЛК операции настройки доставки.
@@ -70,7 +71,7 @@ func NewDelivery(
 func (d *Delivery) AddChat(
 	ctx context.Context,
 	telegramID int64,
-	chat *models.TgChatDTO,
+	chat telego.Chat,
 ) error {
 	if err := authorizeDelivery(ctx, d.lookup, telegramID); err != nil {
 		return err
@@ -78,32 +79,36 @@ func (d *Delivery) AddChat(
 
 	_, err := d.repo.Create(ctx, shareddelivery.Chat, shareddelivery.WriteInput{
 		Chat: shareddelivery.ChatInput{
-			ChatID: strconv.FormatInt(
-				chat.ChatID,
-				10,
-			),
+			ChatID:      strconv.FormatInt(chat.ID, 10),
 			Channel:     models.ChatTypeTg,
 			Type:        chat.Type,
 			Title:       &chat.Title,
-			Description: chat.Description,
-			Active:      &chat.IsActive,
+			Description: &chat.Username,
+			Active:      new(false),
 		},
 	})
-	if err != nil {
-		if errors.Is(err, shareddelivery.ErrKeyConflict) {
-			err = models.ErrAlreadyExist
-		} else if !errors.Is(err, auth.ErrPermissionDenied) {
-			err = fmt.Errorf("%w: create chat: %w", models.ErrInternal, err)
-		}
-
-		d.notify.SendAdminNotify(ctx, newAddNewChatErrorTemplate(*chat, err))
-
-		return err
+	if errors.Is(err, shareddelivery.ErrKeyConflict) {
+		err = models.ErrAlreadyExist
+	} else if err != nil && !errors.Is(err, auth.ErrPermissionDenied) {
+		err = fmt.Errorf("%w: create chat: %w", models.ErrInternal, err)
 	}
 
-	d.notify.SendAdminNotify(ctx, newAddNewChatSuccessTemplate(*chat))
+	d.notify.SendAdminNotify(ctx, addChatNotification(chat, err))
 
-	return nil
+	return err
+}
+
+func addChatNotification(chat telego.Chat, err error) string {
+	details := fmt.Sprintf("Чат: \n\tID: %d\n\tTitle: %s", chat.ID, chat.Title)
+	if err != nil {
+		return fmt.Sprintf(
+			"Ошибка добавления нового чата:\n%s\nОшибка: %s",
+			details,
+			err,
+		)
+	}
+
+	return "Добавлен новый чат в рассылку: " + details
 }
 
 // RemoveChat удаляет Telegram-чат по ревизии из кнопки подтверждения.

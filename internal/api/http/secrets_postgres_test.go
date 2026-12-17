@@ -41,9 +41,10 @@ func TestPostgresSecrets(t *testing.T) {
 	log := slog.New(slog.DiscardHandler)
 
 	secretStore := store.NewSecretStore(pool, key)
+	writer := service.NewSecretWriter(pool, key)
 	r := httplib.NewRouter()
 	registerSecretRoutes(authmw.NewPermRouter(r), handlers.NewSecretsHandler(
-		secretStore, service.NewSecretWriter(pool, key), 1<<20, log,
+		secretStore, writer, 1<<20, log,
 	))
 
 	adminID, editorID := uuid.New(), uuid.New()
@@ -253,6 +254,9 @@ func TestPostgresSecrets(t *testing.T) {
 		`"run_ids":["`+runID.String()+`"]`,
 	)
 
+	ctl := audit.WithActor(ctx, audit.Actor{
+		Login: "system:test", Method: audit.MethodCtl, OpID: uuid.NewString(),
+	})
 	for _, state := range []string{"queued", "running"} {
 		_, err = pool.Exec(
 			ctx,
@@ -276,11 +280,11 @@ func TestPostgresSecrets(t *testing.T) {
 			blocked.Body.String(),
 			`"dependencies":[{"type":"run","id":"`+runID.String()+`"}]`,
 		)
-		require.ErrorContains(
-			t,
-			secretStore.Delete(ctx, "Billing"),
-			runID.String(),
-		)
+
+		var conflict *service.SecretInUseError
+
+		require.ErrorAs(t, writer.DeleteFromCtl(ctl, "Billing"), &conflict)
+		require.Equal(t, []uuid.UUID{runID}, conflict.RunIDs)
 	}
 
 	_, err = pool.Exec(

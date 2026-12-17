@@ -1,4 +1,4 @@
-package pkg
+package cli
 
 import (
 	"errors"
@@ -7,8 +7,8 @@ import (
 	"strings"
 )
 
-// GenerateEnv создаёт файл окружения из переданных настроек приложения.
-func GenerateEnv(v any, prefix, groupComment string) (string, error) {
+// generateEnv создаёт файл окружения из переданных настроек приложения.
+func generateEnv(v any, prefix, groupComment string) (string, error) {
 	rv := reflect.ValueOf(v)
 	if rv.Kind() == reflect.Pointer {
 		rv = rv.Elem()
@@ -57,7 +57,7 @@ func GenerateEnv(v any, prefix, groupComment string) (string, error) {
 
 			subGroupComment := comment
 
-			subEnv, err := GenerateEnv(
+			subEnv, err := generateEnv(
 				fv.Interface(),
 				subPrefix,
 				subGroupComment,

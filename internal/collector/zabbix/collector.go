@@ -18,7 +18,6 @@ import (
 	"support_bot/internal/collector"
 	"support_bot/internal/connection"
 	"support_bot/internal/export/table"
-	"support_bot/internal/pkg/funcs"
 	"support_bot/internal/pkg/secret"
 )
 
@@ -48,8 +47,6 @@ type source struct {
 
 // Collector выполняет читающие запросы к настроенным серверам Zabbix.
 type Collector struct {
-	// provider хранит подключения к серверам по имени источника.
-	provider connection.Provider
 	// Без retry.NewRoundTripper: он переотправляет уже прочитанное тело POST, повтор ушёл бы пустым.
 	// client — HTTP-клиент для JSON-RPC запросов.
 	client *http.Client
@@ -57,25 +54,9 @@ type Collector struct {
 	log *slog.Logger
 }
 
-// New создаёт коллектор; валидацию делаем тут, т.к. env-default для значений map не работает.
-func New(cfgs map[string]Config, log *slog.Logger) (*Collector, error) {
-	for name, c := range cfgs {
-		if err := connection.Zabbix.Validate(c, nil); err != nil {
-			return nil, fmt.Errorf("zabbix %q: %w", name, err)
-		}
-	}
-
-	entries := connection.AppendEntries(nil, connection.Zabbix, cfgs)
-
-	return NewWithProvider(connection.NewStaticProvider(entries), log), nil
-}
-
-// NewWithProvider создаёт сборщик, который читает настройки при каждом запросе.
-func NewWithProvider(
-	provider connection.Provider,
-	log *slog.Logger,
-) *Collector {
-	return &Collector{provider: provider, client: &http.Client{}, log: log}
+// New создаёт клиент JSON-RPC API Zabbix.
+func New(log *slog.Logger) *Collector {
+	return &Collector{client: &http.Client{}, log: log}
 }
 
 // request содержит имя метода и параметры JSON-RPC запроса.
@@ -99,41 +80,6 @@ type response struct {
 	} `json:"error"`
 }
 
-// Fetch выполняет разрешённый запрос Zabbix и возвращает строки отчёта.
-func (c *Collector) Fetch(
-	ctx context.Context,
-	target, query string,
-	params map[string]string,
-) ([]map[string]any, error) {
-	cfg, err := connection.GetConfig[Config](
-		ctx,
-		c.provider,
-		connection.Zabbix,
-		target,
-	)
-	if errors.Is(err, connection.ErrNotFound) {
-		return nil, fmt.Errorf("unknown zabbix %q", target)
-	}
-
-	if err != nil {
-		return nil, fmt.Errorf("zabbix %s: %w", target, err)
-	}
-
-	raw, err := c.fetch(ctx, target, query, params, cfg, false)
-	if err != nil {
-		return nil, err
-	}
-
-	// Без UseNumber: Lua-конвертер не знает json.Number.
-	var result any
-
-	if err := json.Unmarshal(raw, &result); err != nil {
-		return nil, fmt.Errorf("zabbix %s: no result: %w", target, err)
-	}
-
-	return rows(result), nil
-}
-
 // FetchSource выполняет читающий запрос по снимку Zabbix.
 func (c *Collector) FetchSource(
 	ctx context.Context,
@@ -153,7 +99,6 @@ func (c *Collector) FetchSource(
 		req.Query,
 		req.Params,
 		cfg,
-		true,
 	)
 	if err != nil {
 		return nil, err
@@ -169,9 +114,8 @@ func (c *Collector) fetch(
 	target, query string,
 	params map[string]string,
 	cfg Config,
-	strict bool,
 ) (json.RawMessage, error) {
-	req, err := checkedQuery(query, strict)
+	req, err := checkedQuery(query)
 	if err != nil {
 		return nil, fmt.Errorf("zabbix %s: %w", target, err)
 	}
@@ -208,34 +152,32 @@ func (c *Collector) fetch(
 
 // ValidateQuery проверяет синтаксис и режим чтения запроса узла Zabbix.
 func ValidateQuery(query string) error {
-	_, err := checkedQuery(query, true)
+	_, err := checkedQuery(query)
 
 	return err
 }
 
-func checkedQuery(query string, strict bool) (request, error) {
+func checkedQuery(query string) (request, error) {
 	req, err := parseQuery(query)
 	if err != nil {
 		return req, err
 	}
 
-	if strict {
-		fields, err := collector.JSONFields(json.RawMessage(query))
-		if err != nil {
-			return req, err
-		}
+	fields, err := collector.JSONFields(json.RawMessage(query))
+	if err != nil {
+		return req, err
+	}
 
-		for _, field := range fields {
-			if field.Name != "method" && field.Name != "params" {
-				return req, fmt.Errorf("query: unknown field %q", field.Name)
-			}
+	for _, field := range fields {
+		if field.Name != "method" && field.Name != "params" {
+			return req, fmt.Errorf("query: unknown field %q", field.Name)
 		}
+	}
 
-		switch req.Params.(type) {
-		case map[string]any, []any:
-		default:
-			return req, errors.New("query: params must be an object or array")
-		}
+	switch req.Params.(type) {
+	case map[string]any, []any:
+	default:
+		return req, errors.New("query: params must be an object or array")
 	}
 
 	if !readMethod.MatchString(req.Method) {
@@ -395,24 +337,4 @@ func (c *Collector) call(
 	}
 
 	return r.Result, nil
-}
-
-// rows разворачивает объекты ответа в плоские строки, а скаляры сохраняет в поле result.
-func rows(result any) []map[string]any {
-	items, ok := result.([]any)
-	if !ok {
-		items = []any{result}
-	}
-
-	out := make([]map[string]any, 0, len(items))
-
-	for _, it := range items {
-		if obj, ok := it.(map[string]any); ok {
-			out = append(out, funcs.Flatten(obj))
-		} else {
-			out = append(out, map[string]any{"result": it})
-		}
-	}
-
-	return out
 }

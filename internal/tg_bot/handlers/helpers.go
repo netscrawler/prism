@@ -16,7 +16,6 @@ import (
 	"support_bot/internal/models"
 	"support_bot/internal/runqueue"
 	"support_bot/internal/store"
-	"support_bot/internal/tg_bot/menu"
 	"support_bot/internal/tg_bot/middlewares"
 	"support_bot/internal/tg_bot/service"
 
@@ -27,7 +26,7 @@ import (
 )
 
 func staleReportCallback(err error) bool {
-	_, conflict := errors.AsType[*store.VersionConflictError](err)
+	_, conflict := errors.AsType[*models.VersionConflictError](err)
 
 	return conflict || errors.Is(err, models.ErrNotFound) ||
 		errors.Is(
@@ -149,7 +148,7 @@ func mapReportRPLToAdminMarkup(
 		})
 	}
 
-	rows = append(rows, navRow, []telego.InlineKeyboardButton{menu.Back})
+	rows = append(rows, navRow, []telego.InlineKeyboardButton{backButton})
 
 	return telego.InlineKeyboardMarkup{
 		InlineKeyboard: rows,

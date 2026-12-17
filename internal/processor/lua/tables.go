@@ -6,7 +6,6 @@ import (
 	"strings"
 
 	"support_bot/internal/export/table"
-	luapkg "support_bot/internal/pkg/lua"
 
 	lua "github.com/yuin/gopher-lua"
 )
@@ -33,7 +32,7 @@ func RunTables(
 		return nil, paramsErr
 	}
 
-	data := luapkg.TablesToLua(vm, inputs)
+	data := tablesToLua(vm, inputs)
 	vm.SetGlobal("inputs", data)
 
 	chunk, err := vm.Load(strings.NewReader(script), "xf.lua")
@@ -64,5 +63,5 @@ func RunTables(
 		value = vm.Get(-2)
 	}
 
-	return luapkg.TablesFromLua(value)
+	return tablesFromLua(value)
 }

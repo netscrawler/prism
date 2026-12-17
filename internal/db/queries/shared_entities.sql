@@ -1,3 +1,8 @@
+-- name: CreateRecipient :one
+insert into recipients(name, config, remote_path, chat_id, thread_id, email_id, type, need_delete_after_end_of_day, public_id)
+values ($1, coalesce(sqlc.narg(config)::jsonb, '{}'::jsonb), sqlc.narg(remote_path), sqlc.narg(chat_id), sqlc.narg(thread_id), sqlc.narg(email_id), sqlc.narg(type), sqlc.narg(need_delete_after_end_of_day), sqlc.arg(public_id))
+returning id;
+
 -- name: GetRecipient :one
 select r.id, r.public_id, r.revision, r.name, r.type, c.public_id as chat_public_id, r.thread_id,
        r.need_delete_after_end_of_day, r.remote_path, r.email_id, e.dest, e.copy, e.subject, e.body
@@ -32,12 +37,20 @@ where public_id = sqlc.arg('public_id');
 -- name: DeleteRecipient :exec
 delete from recipients where public_id = $1;
 
+-- name: CreateEmailTemplate :one
+insert into email_templates(dest, copy, subject, body) values ($1, $2, $3, $4) returning id;
+
 -- name: LockEmailTemplate :one
 select id from email_templates where id = $1 for update;
 
 -- name: DeleteUnusedEmailTemplate :exec
 delete from email_templates e
 where e.id = $1 and not exists (select 1 from recipients where email_id = e.id);
+
+-- name: CreateChat :one
+insert into chats(chat_id, title, type, description, is_active, ch_type, public_id)
+values ($1, $2, $3, $4, $5, $6, $7)
+returning id;
 
 -- name: GetChat :one
 select * from chats where public_id = $1;
@@ -68,6 +81,9 @@ where public_id = sqlc.arg('public_id');
 
 -- name: DeleteManagedChat :exec
 delete from chats where public_id = $1;
+
+-- name: CreateCron :one
+insert into crons(cron, name, description, is_active, event_type, public_id) values ($1, $2, $3, $4, $5, $6) returning id;
 
 -- name: GetCron :one
 select * from crons where public_id = $1;

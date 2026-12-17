@@ -131,7 +131,7 @@ func TestValidateParameters(t *testing.T) {
 			t.Parallel()
 
 			raw := []byte(report + `,"parameters":` + tc.parameters + `}`)
-			result := dsl.Validate(raw, dsl.ValidationContext{})
+			_, result := dsl.Validate(raw, dsl.ValidationContext{})
 
 			require.Equal(
 				t,
@@ -167,7 +167,7 @@ func TestValidateOptionTable(t *testing.T) {
 	} {
 		raw := []byte(report + `,"parameters":[{"name":"region","type":"string",
 			"options_from":{"node":"cities","field":"city"` + tc.table + `}}]}`)
-		result := dsl.Validate(raw, dsl.ValidationContext{})
+		_, result := dsl.Validate(raw, dsl.ValidationContext{})
 		require.ElementsMatch(t, tc.want, fieldKeys(result.Fields))
 	}
 }

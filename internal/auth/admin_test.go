@@ -11,7 +11,6 @@ import (
 	"support_bot/internal/audit"
 	"support_bot/internal/db/sqlcgen"
 	"support_bot/internal/models"
-	"support_bot/internal/store"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -808,7 +807,7 @@ func TestAdminUpdate_VersionConflict(t *testing.T) {
 
 	_, err := a.Update(adminCtx(), pwAdmin, pwTarget, p)
 
-	var vc *store.VersionConflictError
+	var vc *models.VersionConflictError
 
 	if !errors.As(err, &vc) || vc.Current != 5 {
 		t.Fatalf("err = %v", err)

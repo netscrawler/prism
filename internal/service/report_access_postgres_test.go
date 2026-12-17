@@ -7,7 +7,7 @@ import (
 
 	"support_bot/internal/audit"
 	"support_bot/internal/auth"
-	"support_bot/internal/store"
+	"support_bot/internal/models"
 	"support_bot/internal/testpostgres"
 
 	"github.com/google/uuid"
@@ -94,7 +94,7 @@ func TestPostgresReportAccess(t *testing.T) {
 	require.Equal(t, published.Revision+1, updated.Revision)
 
 	_, err = writer.Update(editor, id, published.Revision, input)
-	require.ErrorAs(t, err, new(*store.VersionConflictError))
+	require.ErrorAs(t, err, new(*models.VersionConflictError))
 
 	closed, err := writer.SetAccess(editor, id, updated.Revision, false, nil)
 	require.NoError(t, err)

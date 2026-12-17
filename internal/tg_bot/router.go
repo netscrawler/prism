@@ -19,11 +19,11 @@ var (
 	botCommands = []string{"start", "help", "admin", "add", "link"}
 	// botCallbacks перечисляет известные callback-значения для меток метрик без высокой кардинальности.
 	botCallbacks = []string{
-		"reports_show_list",
+		handlers.UserReports,
 		"user_report_page",
 		"ignore",
 		"user_back",
-		"admin_reports_show_list",
+		handlers.AdminReports,
 		"admin_report_page",
 		"back_to_report_list",
 		"manage_users",
@@ -32,7 +32,7 @@ var (
 		"delete_user",
 		"remove_user",
 		"show_user",
-		"manage_chats",
+		handlers.ManageChats,
 		"confirm_delete_chat_by_id",
 		"chat_del",
 		"confirm_delete_chat",
@@ -40,12 +40,12 @@ var (
 		"delete_chat",
 		"show_chat_by_id",
 		"show_chat",
-		"manage_cron",
+		handlers.ManageCron,
 		"list_cron",
 		"cron_set",
 		"start_cron",
 		"stop_cron",
-		"back",
+		handlers.AdminBack,
 	}
 )
 
@@ -88,7 +88,7 @@ func NewRouter(
 	user.HandleMessage(userH.Help, th.CommandEqual("help"))
 	user.HandleCallbackQuery(
 		userH.LoadReports,
-		th.CallbackDataEqual("reports_show_list"),
+		th.CallbackDataEqual(handlers.UserReports),
 	)
 	user.HandleCallbackQuery(
 		userH.LoadReportsPage,
@@ -110,7 +110,7 @@ func NewRouter(
 	admin.HandleMessage(adminH.Start, th.CommandEqual("admin"))
 	admin.HandleCallbackQuery(
 		adminH.ListReports,
-		th.CallbackDataEqual("admin_reports_show_list"),
+		th.CallbackDataEqual(handlers.AdminReports),
 	)
 	admin.HandleCallbackQuery(
 		adminH.SelectReport,
@@ -140,7 +140,7 @@ func NewRouter(
 	delivery := private.Group(middlewares.DeliveryFilter)
 	delivery.HandleCallbackQuery(
 		adminH.ListChats,
-		th.CallbackDataEqual("manage_chats"),
+		th.CallbackDataEqual(handlers.ManageChats),
 	)
 	delivery.HandleCallbackQuery(
 		adminH.DeleteChat,
@@ -155,7 +155,8 @@ func NewRouter(
 		th.CallbackDataPrefix("show_chat_by_id;"),
 	)
 	delivery.HandleCallbackQuery(adminH.ListCrons, th.Or(
-		th.CallbackDataEqual("manage_cron"), th.CallbackDataEqual("list_cron"),
+		th.CallbackDataEqual(handlers.ManageCron),
+		th.CallbackDataEqual("list_cron"),
 		th.CallbackDataPrefix("list_cron;"),
 	))
 	delivery.HandleCallbackQuery(
@@ -167,7 +168,10 @@ func NewRouter(
 		th.CallbackDataPrefix("confirm_delete_chat_by_id;"),
 	))
 	// Generic back handler to return to admin main menu from any submenu
-	admin.HandleCallbackQuery(adminH.Back, th.CallbackDataEqual("back"))
+	admin.HandleCallbackQuery(
+		adminH.Back,
+		th.CallbackDataEqual(handlers.AdminBack),
+	)
 
 	base.HandleMessage(
 		adminH.AddChat,

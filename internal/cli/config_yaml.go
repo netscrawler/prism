@@ -1,4 +1,4 @@
-package pkg
+package cli
 
 import (
 	"errors"
@@ -7,8 +7,8 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-// StructToYAMLNode преобразует структуру в YAML-узел, используя теги yaml и comment полей.
-func StructToYAMLNode(v any) (*yaml.Node, error) {
+// structToYAMLNode преобразует структуру в YAML-узел, используя теги yaml и comment полей.
+func structToYAMLNode(v any) (*yaml.Node, error) {
 	rv := reflect.ValueOf(v)
 	if rv.Kind() == reflect.Pointer {
 		rv = rv.Elem()
@@ -48,7 +48,7 @@ func StructToYAMLNode(v any) (*yaml.Node, error) {
 
 		switch value.Kind() {
 		case reflect.Struct:
-			child, err := StructToYAMLNode(value.Interface())
+			child, err := structToYAMLNode(value.Interface())
 			if err != nil {
 				return nil, err
 			}

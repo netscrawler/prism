@@ -86,19 +86,6 @@ func (s *ReportStore) GetByID(
 	return s.assemble(ctx, row)
 }
 
-// GetByName загружает отчёт по имени независимо от его активности.
-func (s *ReportStore) GetByName(
-	ctx context.Context,
-	name string,
-) (*models.Report, error) {
-	row, err := s.q.GetAnyReportRowByName(ctx, name)
-	if err != nil {
-		return nil, translateNoRows(err)
-	}
-
-	return s.assemble(ctx, row)
-}
-
 // LoadPaged загружает страницу отчётов, доступных учётке Telegram.
 func (s *ReportStore) LoadPaged(
 	ctx context.Context,

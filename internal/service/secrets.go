@@ -307,7 +307,7 @@ func (w *SecretWriter) mutate(
 		}
 
 		if row.Revision != revision {
-			return &store.VersionConflictError{Current: row.Revision}
+			return &models.VersionConflictError{Current: row.Revision}
 		}
 
 		usages, err := deps.SecretUsages(ctx, q, []string{row.Name})

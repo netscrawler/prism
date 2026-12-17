@@ -54,7 +54,15 @@ func TestPublishedSchemaMatchesValidatorOnReportExamples(t *testing.T) {
 				require.NoError(t, err)
 
 				schemaErr := published.Validate(instance)
-				result := dsl.Validate(raw, dsl.ValidationContext{})
+				report, result := dsl.Validate(raw, dsl.ValidationContext{})
+
+				if examples.valid {
+					parsed, parseErr := dsl.Parse(raw)
+					require.NoError(t, parseErr)
+					require.Equal(t, parsed, report)
+				} else {
+					require.Zero(t, report)
+				}
 
 				require.Equal(
 					t,

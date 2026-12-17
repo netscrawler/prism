@@ -10,8 +10,8 @@ import (
 	"time"
 
 	"support_bot/internal/audit"
+	"support_bot/internal/db"
 	"support_bot/internal/db/sqlcgen"
-	"support_bot/internal/store"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -59,7 +59,7 @@ func (s *Sessions) IssueTelegramLinkCode(
 
 	var expires pgtype.Timestamptz
 
-	err := store.ExecTx(ctx, s.pool, func(q *sqlcgen.Queries) error {
+	err := db.ExecTx(ctx, s.pool, func(q *sqlcgen.Queries) error {
 		account, err := s.lockTelegramLinkSession(ctx, q, accID, sessionID)
 		if err != nil {
 			return err

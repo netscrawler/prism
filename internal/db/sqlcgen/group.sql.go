@@ -128,17 +128,6 @@ func (q *Queries) GetAccessGroupIDByNameNorm(ctx context.Context, nameNorm strin
 	return id, err
 }
 
-const getAccessGroupRevision = `-- name: GetAccessGroupRevision :one
-select revision from access_groups where id = $1
-`
-
-func (q *Queries) GetAccessGroupRevision(ctx context.Context, id pgtype.UUID) (int64, error) {
-	row := q.db.QueryRow(ctx, getAccessGroupRevision, id)
-	var revision int64
-	err := row.Scan(&revision)
-	return revision, err
-}
-
 const listAccessGroups = `-- name: ListAccessGroups :many
 select id, name, revision, created_at
 from access_groups

@@ -9,9 +9,11 @@ import (
 	"support_bot/internal/auth"
 	"support_bot/internal/models"
 	"support_bot/internal/shareddelivery"
+	"support_bot/internal/testpostgres"
 	service_mock "support_bot/internal/tg_bot/service/mock"
 
 	"github.com/google/uuid"
+	"github.com/mymmrac/telego"
 	"github.com/stretchr/testify/require"
 )
 
@@ -19,6 +21,39 @@ type fakeAdminNotifier struct{}
 
 func (fakeAdminNotifier) AdminTelegramIDs(context.Context) ([]int64, error) {
 	return nil, nil
+}
+
+func TestPostgresDeliveryListsOnlyInactiveTelegramChats(t *testing.T) {
+	t.Parallel()
+
+	ctx := t.Context()
+	pool := testpostgres.NewPool(t, "../../../migrations/init.sql")
+	inactive, active, maxID := uuid.New(), uuid.New(), uuid.New()
+	_, err := pool.Exec(ctx, `
+		insert into chats (public_id, chat_id, title, type, description, is_active, ch_type) values
+		  ($1, 123, 'Orders', 'group', 'Daily', false, 'tg'),
+		  ($2, 456, 'Active', 'group', '', true, 'tg'),
+		  ($3, 123, 'Other', 'group', '', false, 'max')`, inactive, active, maxID)
+	require.NoError(t, err)
+
+	delivery := NewDelivery(shareddelivery.NewStore(pool), nil, nil)
+	chats, err := delivery.ListChats(ctx)
+	require.NoError(t, err)
+	require.Len(t, chats, 1)
+	require.Equal(t, inactive, chats[0].ID)
+	require.Equal(t, "123", *chats[0].ChatID)
+	require.Equal(t, models.ChatTypeTg, *chats[0].Channel)
+	require.Equal(t, "group", *chats[0].Type)
+	require.Equal(t, "Orders", *chats[0].Title)
+	require.Equal(t, "Daily", *chats[0].Description)
+	require.False(t, *chats[0].Active)
+
+	chat, err := delivery.GetChat(ctx, active)
+	require.NoError(t, err)
+	require.True(t, *chat.Active)
+
+	_, err = delivery.GetChat(ctx, maxID)
+	require.ErrorIs(t, err, models.ErrNotFound)
 }
 
 func TestDeliveryRejectsRevokedPermission(t *testing.T) {
@@ -43,7 +78,7 @@ func TestDeliveryRejectsRevokedPermission(t *testing.T) {
 	delivery := NewDelivery(nil, nil, lookup)
 	require.ErrorIs(
 		t,
-		delivery.AddChat(ctx, telegramID, &models.TgChatDTO{ChatID: 22}),
+		delivery.AddChat(ctx, telegramID, telego.Chat{ID: 22}),
 		auth.ErrInvalidCredentials,
 	)
 	require.ErrorIs(
@@ -58,16 +93,33 @@ func TestDeliveryRejectsRevokedPermission(t *testing.T) {
 	)
 }
 
+func TestAddChatNotification(t *testing.T) {
+	t.Parallel()
+
+	chat := telego.Chat{ID: -1001234567890, Title: "Заказы"}
+	require.Equal(
+		t,
+		"Добавлен новый чат в рассылку: Чат: \n\tID: -1001234567890\n\tTitle: Заказы",
+		addChatNotification(chat, nil),
+	)
+	require.Equal(
+		t,
+		"Ошибка добавления нового чата:\nЧат: \n\tID: -1001234567890\n\tTitle: Заказы\nОшибка: AlreadyExist",
+		addChatNotification(chat, models.ErrAlreadyExist),
+	)
+}
+
 func TestDeliveryAddChatResult(t *testing.T) {
 	t.Parallel()
 
 	dbErr := errors.New("connection reset")
 	cases := []struct {
 		name     string
+		username string
 		storeErr error
 		wantErr  error
 	}{
-		{name: "success"},
+		{name: "success", username: "orders"},
 		{
 			name:     "duplicate",
 			storeErr: shareddelivery.ErrKeyConflict,
@@ -94,17 +146,22 @@ func TestDeliveryAddChatResult(t *testing.T) {
 				return actor, nil
 			}
 
-			chat := models.NewTgChatDTO(200, "Same Title", "group", "")
+			chat := telego.Chat{
+				ID:       -1001234567890,
+				Title:    "Same Title",
+				Type:     telego.ChatTypeGroup,
+				Username: tc.username,
+			}
 			repo := service_mock.NewMockDeliveryProvider(t)
 			repo.EXPECT().
 				Create(ctx, shareddelivery.Chat, shareddelivery.WriteInput{
 					Chat: shareddelivery.ChatInput{
-						ChatID:      "200",
+						ChatID:      "-1001234567890",
 						Channel:     models.ChatTypeTg,
 						Type:        "group",
 						Title:       &chat.Title,
-						Description: chat.Description,
-						Active:      &chat.IsActive,
+						Description: &chat.Username,
+						Active:      new(false),
 					},
 				}).
 				Return(shareddelivery.Entity{}, tc.storeErr).
