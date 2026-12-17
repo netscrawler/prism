@@ -13,7 +13,6 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/pashagolub/pgxmock/v4"
-	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
@@ -76,19 +75,6 @@ func TestSecretStore_GetHostTampered(t *testing.T) {
 
 	_, _, err = s.Get(context.Background(), "tok")
 	require.Error(t, err)
-}
-
-// TestSecretStore_List проверяет перечисление имён секретов и связанных хостов.
-func TestSecretStore_List(t *testing.T) {
-	s, pool := newSecretStore(t, false)
-
-	pool.ExpectQuery("select name, host from secrets").
-		WillReturnRows(pgxmock.NewRows([]string{"name", "host"}).
-			AddRow("a", "h1").AddRow("b", "h2"))
-
-	got, err := s.List(context.Background())
-	require.NoError(t, err)
-	assert.Equal(t, []SecretInfo{{"a", "h1"}, {"b", "h2"}}, got)
 }
 
 func TestSecretStoreListMetadataIncludesArchivedUsageWithoutCipher(

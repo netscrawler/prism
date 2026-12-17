@@ -510,7 +510,7 @@ func TestPostgresBotRunReplaysPinnedRevisionAndRechecksViewerAccess(
 		audit.Actor{ID: viewer, Login: "viewer", Method: audit.MethodBot},
 	)
 
-	repo := store.NewReportStore(fixture.pool, slog.New(slog.DiscardHandler))
+	repo := store.NewReportStore(fixture.pool)
 	page, total, err := repo.LoadPaged(ctx, 1, viewer, false)
 	require.NoError(t, err)
 	require.Equal(t, 2, total)

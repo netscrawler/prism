@@ -2,9 +2,7 @@ package store
 
 import (
 	"context"
-	"errors"
 	"fmt"
-	"log/slog"
 
 	"support_bot/internal/db/sqlcgen"
 	"support_bot/internal/dsl"
@@ -12,15 +10,12 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgtype"
-	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 // ReportStore хранит отчёты и их связанные данные в PostgreSQL.
 type ReportStore struct {
 	// q выполняет типизированные запросы к PostgreSQL.
 	q *sqlcgen.Queries
-	// log записывает события и ошибки хранилища.
-	log *slog.Logger
 }
 
 // Размер страницы ниже используется для постраничной загрузки отчётов.
@@ -29,44 +24,9 @@ const (
 	ReportsPageSize = 5
 )
 
-// NewReportStore создаёт хранилище отчётов с пулом подключений и журналом.
-func NewReportStore(pool *pgxpool.Pool, log *slog.Logger) *ReportStore {
-	return &ReportStore{
-		q:   sqlcgen.New(pool),
-		log: log.With(slog.Any("module", "store.report")),
-	}
-}
-
-// Load загружает все отчёты, возвращая успешно собранные записи и объединённые ошибки остальных.
-func (s *ReportStore) Load(ctx context.Context) ([]models.Report, error) {
-	rows, err := s.q.ListReportRows(ctx)
-	if err != nil {
-		return nil, fmt.Errorf("list reports: %w", err)
-	}
-
-	reports := make([]models.Report, 0, len(rows))
-
-	var errs []error
-
-	for _, row := range rows {
-		report, err := s.assemble(ctx, row)
-		if err != nil {
-			s.log.ErrorContext(
-				ctx,
-				"error assembling report",
-				slog.Any("report_name", row.Name),
-				slog.Any("error", err),
-			)
-
-			errs = append(errs, fmt.Errorf("report %s: %w", row.Name, err))
-
-			continue
-		}
-
-		reports = append(reports, *report)
-	}
-
-	return reports, errors.Join(errs...)
+// NewReportStore создаёт хранилище для чтения отчётов из PostgreSQL.
+func NewReportStore(db sqlcgen.DBTX) *ReportStore {
+	return &ReportStore{q: sqlcgen.New(db)}
 }
 
 // GetByID загружает отчёт по внутреннему идентификатору.
@@ -171,7 +131,7 @@ func (s *ReportStore) GetLinkedCrons(
 	return crons, nil
 }
 
-// assemble читает свойства DSL и привязанные общие сущности.
+// assemble читает свойства DSL и получателей отчёта.
 func (s *ReportStore) assemble(
 	ctx context.Context,
 	row sqlcgen.Report,
@@ -186,11 +146,6 @@ func (s *ReportStore) assemble(
 		return nil, fmt.Errorf("load recipients: %w", err)
 	}
 
-	crons, err := s.q.ListCronsByReportID(ctx, row.ID)
-	if err != nil {
-		return nil, fmt.Errorf("load crons: %w", err)
-	}
-
 	return &models.Report{
 		ID:            uuid.UUID(row.ID.Bytes),
 		Revision:      row.Revision,
@@ -201,7 +156,6 @@ func (s *ReportStore) assemble(
 		Dedup:         def.Dedup,
 		DefaultPeriod: models.PeriodName(def.DefaultPeriod),
 		Recipients:    mapRecipientRows(recipients),
-		Crons:         mapCronRows(crons),
 		DSL:           row.Dsl,
 		DSLUsesPeriod: def.UsesPeriod,
 	}, nil
@@ -256,23 +210,6 @@ func mapRecipientRows(
 	}
 
 	return recipients
-}
-
-// mapCronRows преобразует строки расписаний отчёта в элементы модели.
-func mapCronRows(rows []sqlcgen.ListCronsByReportIDRow) []models.Cron {
-	crons := make([]models.Cron, 0, len(rows))
-
-	for _, row := range rows {
-		crons = append(crons, models.Cron{
-			Name:        row.Name,
-			Cron:        row.Cron,
-			Description: derefStr(row.Description),
-			IsActive:    row.IsActive,
-			EventType:   int(row.EventType),
-		})
-	}
-
-	return crons
 }
 
 // derefStr возвращает значение строки по указателю или пустую строку для nil.

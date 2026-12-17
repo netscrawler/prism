@@ -1,6 +1,6 @@
 -- name: CreateRecipient :one
-insert into recipients(name, config, remote_path, chat_id, thread_id, email_id, type, need_delete_after_end_of_day, public_id)
-values ($1, coalesce(sqlc.narg(config)::jsonb, '{}'::jsonb), sqlc.narg(remote_path), sqlc.narg(chat_id), sqlc.narg(thread_id), sqlc.narg(email_id), sqlc.narg(type), sqlc.narg(need_delete_after_end_of_day), sqlc.arg(public_id))
+insert into recipients(name, remote_path, chat_id, thread_id, email_id, type, need_delete_after_end_of_day, public_id)
+values ($1, sqlc.narg(remote_path), sqlc.narg(chat_id), sqlc.narg(thread_id), sqlc.narg(email_id), sqlc.narg(type), sqlc.narg(need_delete_after_end_of_day), sqlc.arg(public_id))
 returning id;
 
 -- name: GetRecipient :one

@@ -255,11 +255,8 @@ func newGenerator(
 }
 
 // newReportStore создаёт хранилище отчётов из основного пула PostgreSQL.
-func newReportStore(
-	rdb *postgres.DB,
-	log *slog.Logger,
-) *reportstore.ReportStore {
-	return reportstore.NewReportStore(rdb.GetConn(), log)
+func newReportStore(rdb *postgres.DB) *reportstore.ReportStore {
+	return reportstore.NewReportStore(rdb.GetConn())
 }
 
 // newOrchestrator связывает обработку событий, генерацию и доставку отчётов.

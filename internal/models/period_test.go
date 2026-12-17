@@ -121,22 +121,6 @@ func TestPeriodName_RangeMidnightTransitions(t *testing.T) {
 	}
 }
 
-// TestParsePeriod проверяет разбор имён периодов и значения по умолчанию.
-func TestParsePeriod(t *testing.T) {
-	t.Parallel()
-
-	p, err := models.ParsePeriod("")
-	require.NoError(t, err)
-	assert.Equal(t, models.PeriodToday, p)
-
-	p, err = models.ParsePeriod("week")
-	require.NoError(t, err)
-	assert.Equal(t, models.PeriodWeek, p)
-
-	_, err = models.ParsePeriod("bogus")
-	require.Error(t, err)
-}
-
 // TestPeriodCodes проверяет прямое и обратное преобразование коротких кодов.
 func TestPeriodCodes(t *testing.T) {
 	t.Parallel()

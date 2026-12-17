@@ -125,6 +125,82 @@ func loadYAML(t *testing.T, body string) *config.Config {
 	return cfg
 }
 
+// TestConfigSource проверяет выбор БД, включая отсутствие явно заданного файла.
+func TestConfigSource(t *testing.T) {
+	dir := t.TempDir()
+	t.Chdir(dir)
+	t.Setenv("CONFIG_PATH", "")
+	t.Setenv("DATABASE_HOST", "from-env")
+
+	cfg, err := config.Load("")
+	require.NoError(t, err)
+	require.Equal(t, "from-env", cfg.Database.Host)
+
+	for _, name := range []string{"not-found.yaml", "not-found.env"} {
+		t.Setenv("CONFIG_PATH", name)
+
+		_, err = config.Load("")
+		require.ErrorIs(t, err, os.ErrNotExist)
+	}
+
+	t.Setenv("CONFIG_PATH", "")
+
+	_, err = config.Load("not-found.yaml")
+	require.ErrorIs(t, err, os.ErrNotExist)
+}
+
+func TestConfigDatabasePrecedence(t *testing.T) {
+	t.Chdir(t.TempDir())
+	t.Setenv("CONFIG_PATH", "")
+	t.Setenv("DATABASE_HOST", "process")
+
+	require.NoError(
+		t,
+		os.WriteFile("config.yaml", []byte("database:\n  host: yaml\n"), 0o600),
+	)
+	require.NoError(
+		t,
+		os.WriteFile(".env", []byte("DATABASE_HOST=local\n"), 0o600),
+	)
+	require.NoError(
+		t,
+		os.WriteFile("selected.env", []byte("DATABASE_HOST=selected\n"), 0o600),
+	)
+
+	for _, tc := range []struct{ file, host string }{
+		{"", "process"}, {"config.yaml", "process"}, {"selected.env", "selected"},
+	} {
+		cfg, err := config.Load(tc.file)
+		require.NoError(t, err)
+		require.Equal(t, tc.host, cfg.Database.Host)
+	}
+}
+
+// TestEnvFileError проверяет, что ошибка разбора не выводит строки с паролем.
+func TestEnvFileError(t *testing.T) {
+	const canary = "test-bootstrap-canary"
+
+	for _, name := range []string{"", "setup.env", "setup.ENV"} {
+		t.Run("file-"+name, func(t *testing.T) {
+			t.Chdir(t.TempDir())
+			t.Setenv("CONFIG_PATH", "")
+
+			file := name
+			if file == "" {
+				file = ".env"
+			}
+
+			data := []byte("SBOT_BOOTSTRAP_ADMIN_PASSWORD=\"" + canary)
+			require.NoError(t, os.WriteFile(file, data, 0o600))
+
+			_, err := config.Load(name)
+			require.Error(t, err)
+			require.ErrorContains(t, err, file)
+			require.NotContains(t, err.Error(), canary)
+		})
+	}
+}
+
 // TestLoadExport проверяет настройки Chromium и лимит рендеров.
 func TestLoadExport(t *testing.T) {
 	for _, key := range []string{"EXPORT_CHROMIUM_PATH", "JOBS_CONCURRENCY"} {

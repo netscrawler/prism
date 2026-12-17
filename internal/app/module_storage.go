@@ -41,7 +41,34 @@ func newDB(
 	log *slog.Logger,
 	lc fx.Lifecycle,
 ) (*postgres.DB, error) {
-	connCtx, cancel := context.WithTimeout(ctx, cfg.Database.DatabaseConnect)
+	conn, err := openDB(ctx, cfg.Database, log)
+	if err != nil {
+		return nil, err
+	}
+
+	initCtx, cancel := context.WithTimeout(ctx, cfg.Database.DatabaseConnect)
+	defer cancel()
+
+	if err := bootstrapAdmin(
+		initCtx,
+		conn.GetConn(),
+		cfg.Web.Enabled,
+	); err != nil {
+		return nil, errors.Join(err, conn.Stop(ctx))
+	}
+
+	lc.Append(fx.Hook{OnStop: conn.Stop})
+
+	return conn, nil
+}
+
+// openDB проверяет версию схемы до первой записи в любом режиме запуска.
+func openDB(
+	ctx context.Context,
+	cfg postgres.Config,
+	log *slog.Logger,
+) (*postgres.DB, error) {
+	connCtx, cancel := context.WithTimeout(ctx, cfg.DatabaseConnect)
 	defer cancel()
 
 	connCtx = logger.AppendCtx(
@@ -49,28 +76,16 @@ func newDB(
 		slog.Any("function", "connecting to database"),
 	)
 
-	rdb, err := postgres.New(connCtx, cfg.Database, log)
+	conn, err := postgres.New(connCtx, cfg, log)
 	if err != nil {
-		log.ErrorContext(
-			connCtx,
-			"unable to create connection",
-			slog.Any("error", err),
-		)
-
-		return nil, err
+		return nil, fmt.Errorf("create db connection: %w", err)
 	}
 
-	if err := checkSchemaVersion(connCtx, rdb.GetConn()); err != nil {
-		return nil, errors.Join(err, rdb.Stop(connCtx))
+	if err := checkSchemaVersion(connCtx, conn.GetConn()); err != nil {
+		return nil, errors.Join(err, conn.Stop(connCtx))
 	}
 
-	lc.Append(fx.Hook{
-		OnStop: func(ctx context.Context) error {
-			return rdb.Stop(ctx)
-		},
-	})
-
-	return rdb, nil
+	return conn, nil
 }
 
 func checkSchemaVersion(ctx context.Context, db interface {

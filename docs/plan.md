@@ -2,6 +2,8 @@
 
 Редакция 2026-10-25. Источники: `docs/api/requirements.md` (API, A01–A38), `docs/system/requirements.md` (SYS, S01–S12), `docs/export/requirements.md` (EXP, E01–E15). Документы сверены между собой (раздел 28 ТЗ ЛК).
 
+После перехода на управление через веб-API команда `ctl` исключена из поставки. Идентификаторы завершённых этапов оставлены для связи с архивом OpenSpec. Актуальный порядок запуска и обновления приведён в [инструкции для v2](system/v2-release.md).
+
 Каждая строка ниже — одно openspec-изменение: `/opsx:propose <id>` → `/opsx:apply` → `/opsx:archive` → коммит. Этапы ТЗ (ЛК-1…9, SYS-1…5, EXP-1…6) разбиты на изменения, каждое из которых отдельно проходит build, test и lint.
 
 ## Как пользоваться
@@ -56,7 +58,7 @@ L1.1…L1.6 → L2.1…L2.3 → L3.1…L3.2 → S1.1
 |---|---|---|---|---|---|
 | L1.1 `lk-api-foundation` | `/api/v1`, формат ошибок, пагинация, request_id, лимиты тела, `web.enabled`, каркас OpenAPI и тест «маршруты = OpenAPI» | API-HTTP-01..05, API-HTTP-08..13, API-NFR-01..04, API-OPS-03, API-OPS-07 | A15 ч. → L9.4 | — | ✓ |
 | L1.2 `lk-audit-revision-base` | Транзакционный аудит, revision/ETag/If-Match | API-AUD-01..02, API-AUD-06, API-LIFE-04, API-LIFE-17 | A22 ч. → L9.1 | ✓ | ✓ |
-| L1.3 `lk-local-accounts` | Учётки local, argon2id, `ctl user create`, блокировка, rate-limit, trusted_proxies | API-LOC-01..03, API-LOC-06..07, API-SEC-01..03, API-AUTH-01, API-AUTH-07 | A01 ч. → L1.6 | ✓ | ✓ |
+| L1.3 `lk-local-accounts` | Учётки local, argon2id, первый администратор при запуске ЛК, блокировка, rate-limit, trusted_proxies | API-LOC-01..03, API-LOC-06..07, API-SEC-01..03, API-AUTH-01, API-AUTH-07 | A01 ч. → L1.6 | ✓ | ✓ |
 | L1.4 `lk-sessions-csrf` | Сессии, cookie, CSRF и Origin, вход/выход, свои сессии, лимит 20, `auth/me` | API-SES-01..06, API-AUTH-04, API-USR-06 | A02 ч. → L1.5 | ✓ | ✓ |
 | L1.5 `lk-api-tokens` | API-токены, Bearer, ограничения способа входа | API-TOK-01..04, API-AUTH-05..06, API-AUTH-09 | A02, A03 ч. → L1.6 | ✓ | ✓ |
 | L1.6 `lk-rbac-passwords` | Матрица ролей, 404 для скрытого, смена и сброс пароля | API-ROLE-01..04, API-ROLE-07, API-LOC-04..05, API-AUTH-02 | A01, A03, A04 ч. → L9.4 | — | ✓ |
@@ -80,7 +82,7 @@ L1.1…L1.6 → L2.1…L2.3 → L3.1…L3.2 → S1.1
 
 | id | Что | Требования | Приёмка | Миграция | SR |
 |---|---|---|---|---|---|
-| S1.1 `sys-connections-store` | Подключения в БД, шифрование секретных полей, revision, пул postgres, режим config/db, `ctl connections import` | SYS-CON-01..02, SYS-CON-05..06, SYS-OPS-02 | S01, S02 ч. → S1.2 | ✓ | ✓ |
+| S1.1 `sys-connections-store` | Подключения в БД, шифрование секретных полей, revision, пул postgres, режим config/db, импорт старым бинарником | SYS-CON-01..02, SYS-CON-05..06, SYS-OPS-02 | S01, S02 ч. → S1.2 | ✓ | ✓ |
 | S1.2 `sys-connections-api` | Маршруты API-CONN, места использования и `resource_in_use` по DSL v2, `managed_by_config` | API-CONN-01, API-CONN-03, SYS-CON-03 | S02 ч. → S5.1 (снимок и превью), A34 ч. → S1.3 | — | ✓ |
 | S1.3 `sys-connection-test` | Проверка соединения, лимит 10/мин, аудит | SYS-CON-04, API-CONN-02 | S03, A34 | — | ✓ |
 
@@ -89,7 +91,7 @@ L1.1…L1.6 → L2.1…L2.3 → L3.1…L3.2 → S1.1
 | id | Что | Требования | Приёмка | Миграция | SR |
 |---|---|---|---|---|---|
 | S2.1 `sys-dsl-v2-registry` | Реестр компонентов, модель и JSON Schema DSL v2, валидатор графа, `uses_period`, `x-ui`, свойства `snk.report` из реестра экспорта | SYS-DSL-01..05, SYS-CMP-01..06 (схемы), SYS-EXP-01..03, API-LIFE-10 | S04, S12 | — | — |
-| S2.2 `sys-v2-schema-ctl` | Хранение отчётов v2, `ctl apply`/`export` только v2, отказ старта на БД v1, `resource_in_use` подключений по DSL v2 (SYS-CON-03) | SYS-DSL-06, SYS-MIG-02..03, API-MIG-03 | S05 ч. → S2.5, A35 ч. → L6.1 | ✓ | — |
+| S2.2 `sys-v2-schema-ctl` | Хранение отчётов v2, только DSL v2, отказ старта на БД v1, `resource_in_use` подключений по DSL v2 (SYS-CON-03) | SYS-DSL-06, SYS-MIG-02..03, API-MIG-03 | S05 ч. → S2.5, A35 ч. → L6.1 | ✓ | — |
 | S2.3 `sys-graph-executor` | Топологическое исполнение, один DuckDB в каталоге запуска, типизированные таблицы, источники как компоненты, `xf.sql`, `pruned` | SYS-ENG-01..03, SYS-ENG-06, SYS-CMP-02 (исполнение), EXP-TBL-02, EXP-TBL-02a | S06 | — | — |
 | S2.4 `sys-lua-assert-nodes` | `xf.lua` с `outputs`, `qa.assert`, коды ошибок узлов, конфликт имён | SYS-CMP-03..04 (исполнение), SYS-ENG-02, SYS-ENG-05, EXP-TBL-03 | S07 ч. → S2.5 | — | ✓ |
 | S2.5 `sys-snk-report-node` (EXP-4) | Узел `snk.report` вызывает `Render`, evaluation и хеш dedup v2 над итоговым набором, доставка артефактов | SYS-ENG-04, SYS-EXP-04, EXP-DLV-01..02 | E09, S05, S07 | — | — |
@@ -134,7 +136,7 @@ L1.1…L1.6 → L2.1…L2.3 → L3.1…L3.2 → S1.1
 | L6.1 `lk-reports-write` | Создание, правка, validate, реестр имён, If-Match | API-RPT-05..08, API-LIFE-01, API-LIFE-09, API-LIFE-11..13, API-LIFE-16 | A09 ч. → L6.3, A26 ч. → L6.3, A35 | ✓ | — |
 | L6.2 `lk-report-versions` | Версии, diff, откат | API-VER-01..04, API-LIFE-05 | A10 ч. → L6.3 | ✓ | — |
 | L6.3 `lk-report-lifecycle-access` | Архив, восстановление, удаление, копия, доступ и `publish_reports` | API-RPT-09, API-RPT-11..12, API-LIFE-03 | A09, A10 ч. → L7.2, A12, A26, A27 ч. → L7.7 | ✓ | ✓ |
-| L6.4 `lk-ctl-bot-write` | `ctl apply` create-only, `ctl export`, аудит ctl, пути записи бота | API-LIFE-08, API-AUD-05 | A13 | — | — |
+| L6.4 `lk-ctl-bot-write` | Запись через ЛК, аудит, пути записи бота | API-LIFE-08, API-AUD-05 | A13 | — | — |
 
 ## ЛК-7: запуски, файлы, доставка, публичные ссылки
 

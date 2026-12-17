@@ -30,7 +30,7 @@ const (
 	MethodToken Method = "token"
 	// MethodBot обозначает действие бота.
 	MethodBot Method = "bot"
-	// MethodCtl обозначает действие команды управления.
+	// MethodCtl отмечает обслуживание после восстановления и прежние команды.
 	MethodCtl Method = "ctl"
 	// MethodSystem обозначает системное действие.
 	MethodSystem Method = "system"
@@ -61,7 +61,7 @@ type Actor struct {
 	IP netip.Addr
 	// Method содержит способ аутентификации инициатора.
 	Method Method
-	// OpID содержит идентификатор операции ctl вместо HTTP request ID.
+	// OpID содержит идентификатор операции вне HTTP-запроса.
 	OpID string
 }
 

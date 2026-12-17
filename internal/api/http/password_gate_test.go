@@ -23,7 +23,7 @@ const (
 	gateTok = "gate-tok"
 )
 
-// lookupGate — сессия админа, созданного ctl user create: флаг обязательной
+// lookupGate — сессия админа, созданного при первом запуске: флаг обязательной
 // смены пароля включается после сброса и на первом входе.
 func lookupGate(p pgxmock.PgxPoolIface, must bool) {
 	lookupSessionRole(p, auth.RoleAdmin, must)

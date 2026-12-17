@@ -56,6 +56,11 @@ func TestReportWriteValidationBeforeTransaction(t *testing.T) {
 			path:   "/params/region", code: "param_missing",
 		},
 		{
+			name: "unknown default period", nodes: httpReportSource,
+			fields: `"default_period":"weak",`,
+			path:   "/default_period", code: "invalid_schema",
+		},
+		{
 			name:  "invalid inline Lua",
 			nodes: luaReportNodes(`"script":"local ="`),
 			path:  "/nodes/1/properties/script", code: "lua_compile",
@@ -94,6 +99,31 @@ func TestReportWriteValidationBeforeTransaction(t *testing.T) {
 	require.Len(t, result.Fields, 1)
 	require.Equal(t, "/evaluation", result.Fields[0].Path)
 	require.Equal(t, "cel_compile", result.Fields[0].Code)
+}
+
+func TestReportWriteParameterDefaults(t *testing.T) {
+	t.Parallel()
+
+	for _, tt := range []struct {
+		fields, period string
+	}{
+		{
+			fields: `"parameters":[{"name":"region","type":"string","required":true}],`,
+			period: "today",
+		},
+		{
+			fields: `"crons":["daily"],"default_period":"yesterday",
+				"parameters":[{"name":"region","type":"string","required":true,"default":"msk"}],`,
+			period: "yesterday",
+		},
+	} {
+		report, result, err := store.ValidateReportDSL(
+			writeValidationDSL(httpReportSource, tt.fields),
+		)
+		require.NoError(t, err)
+		require.True(t, result.Valid, "%+v", result.Fields)
+		require.Equal(t, tt.period, report.DefaultPeriod)
+	}
 }
 
 func TestReportWriteValidationReferences(t *testing.T) {

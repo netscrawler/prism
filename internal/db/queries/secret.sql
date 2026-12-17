@@ -4,9 +4,6 @@ select value, host from secrets where name = $1;
 -- name: LockRunSecret :one
 select id, revision, value, host from secrets where name = $1 for share;
 
--- name: ListSecrets :many
-select name, host from secrets order by name;
-
 -- name: GetSecretMetadata :one
 select id, name, host, revision, updated_at, updated_by_id, updated_by_login
 from secrets where id = $1;
@@ -14,10 +11,6 @@ from secrets where id = $1;
 -- name: LockSecretMetadata :one
 select id, name, host, revision, updated_at, updated_by_id, updated_by_login
 from secrets where id = $1 for update;
-
--- name: LockSecretMetadataByName :one
-select id, name, host, revision, updated_at, updated_by_id, updated_by_login
-from secrets where name = $1 for update;
 
 -- name: InsertSecret :one
 insert into secrets (id, name, host, value, updated_by_id, updated_by_login)

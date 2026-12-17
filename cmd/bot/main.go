@@ -2,12 +2,12 @@
 package main
 
 import (
+	"errors"
+	"flag"
 	"fmt"
 	"os"
 	"runtime"
 	"strings"
-
-	"support_bot/internal/cli"
 )
 
 var (
@@ -19,49 +19,70 @@ var (
 	BuildTime = "unknown"
 )
 
-// main выбирает CLI-команду по аргументам и завершает процесс при ошибке.
 func main() {
-	var err error
-
-	if len(os.Args) < 2 {
-		err = cli.Run(Version, Commit, BuildTime, nil)
-	} else {
-		switch os.Args[1] {
-		case "run":
-			err = cli.Run(Version, Commit, BuildTime, os.Args[2:])
-		case "version":
-			version()
-		case "ctl":
-			cli.Ctl()
-		case "config":
-			cli.Config()
-		case "help", "-h", "--help":
-			cli.Help()
-		default:
-			if strings.HasPrefix(os.Args[1], "-") {
-				err = cli.Run(Version, Commit, BuildTime, os.Args[1:])
-			} else {
-				cli.Help()
-				os.Exit(1)
-			}
-		}
-	}
-
-	if err != nil {
+	err := execute(os.Args[1:])
+	if err != nil && !errors.Is(err, flag.ErrHelp) {
 		fmt.Fprintf(os.Stderr, "Error: %v\n", err)
 		os.Exit(1)
 	}
 }
 
-// version печатает версию, хеш коммита и время сборки.
-func version() {
-	fmt.Fprintf(
-		os.Stdout,
-		"Version: %s\nCommit: %s\nBuildTime: %s\nRuntime: %s",
-		Version,
-		Commit,
-		BuildTime,
-		runtime.Version(),
-	)
-	os.Exit(0)
+func execute(args []string) error {
+	if len(args) == 0 {
+		return run(nil)
+	}
+
+	switch args[0] {
+	case "run":
+		return run(args[1:])
+	case "config":
+		return configure(args[1:])
+	case "help", "-h", "--help":
+		fmt.Fprintf(os.Stderr, usage, os.Args[0])
+	case "version":
+		fmt.Fprintf(
+			os.Stdout,
+			"Version: %s\nCommit: %s\nBuildTime: %s\nRuntime: %s",
+			Version,
+			Commit,
+			BuildTime,
+			runtime.Version(),
+		)
+
+	case "ctl":
+		return errors.New(
+			"команда ctl удалена. Управляйте данными через веб-API /api/v1",
+		)
+
+	default:
+		if strings.HasPrefix(args[0], "-") {
+			return run(args)
+		}
+
+		return fmt.Errorf(
+			"unknown command %q. Use %s help",
+			args[0],
+			os.Args[0],
+		)
+	}
+
+	return nil
 }
+
+const (
+	usage = `Support TgBot
+
+  %[1]s [run] [-config путь]             Запустить сервис
+  %[1]s run --after-restore [-config путь]
+                                         Обработать восстановленную БД и выйти
+  %[1]s config validate -config путь    Проверить настройки
+  %[1]s config update -config путь      Обновить файл настроек
+  %[1]s config create [-format yaml|env] [-out путь]
+                                         Создать пример настроек
+  %[1]s version                         Показать версию
+  %[1]s help                            Показать справку
+
+При первом запуске ЛК на пустой БД задайте SBOT_BOOTSTRAP_ADMIN_PASSWORD.
+Отчёты и другие данные доступны через веб-API /api/v1.
+`
+)

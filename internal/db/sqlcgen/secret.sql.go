@@ -224,35 +224,6 @@ func (q *Queries) ListSecretUsage(ctx context.Context, secretNames []string) ([]
 	return items, nil
 }
 
-const listSecrets = `-- name: ListSecrets :many
-select name, host from secrets order by name
-`
-
-type ListSecretsRow struct {
-	Name string
-	Host string
-}
-
-func (q *Queries) ListSecrets(ctx context.Context) ([]ListSecretsRow, error) {
-	rows, err := q.db.Query(ctx, listSecrets)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []ListSecretsRow
-	for rows.Next() {
-		var i ListSecretsRow
-		if err := rows.Scan(&i.Name, &i.Host); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const lockRunSecret = `-- name: LockRunSecret :one
 select id, revision, value, host from secrets where name = $1 for share
 `
@@ -294,36 +265,6 @@ type LockSecretMetadataRow struct {
 func (q *Queries) LockSecretMetadata(ctx context.Context, id pgtype.UUID) (LockSecretMetadataRow, error) {
 	row := q.db.QueryRow(ctx, lockSecretMetadata, id)
 	var i LockSecretMetadataRow
-	err := row.Scan(
-		&i.ID,
-		&i.Name,
-		&i.Host,
-		&i.Revision,
-		&i.UpdatedAt,
-		&i.UpdatedByID,
-		&i.UpdatedByLogin,
-	)
-	return i, err
-}
-
-const lockSecretMetadataByName = `-- name: LockSecretMetadataByName :one
-select id, name, host, revision, updated_at, updated_by_id, updated_by_login
-from secrets where name = $1 for update
-`
-
-type LockSecretMetadataByNameRow struct {
-	ID             pgtype.UUID
-	Name           string
-	Host           string
-	Revision       int64
-	UpdatedAt      pgtype.Timestamptz
-	UpdatedByID    pgtype.UUID
-	UpdatedByLogin string
-}
-
-func (q *Queries) LockSecretMetadataByName(ctx context.Context, name string) (LockSecretMetadataByNameRow, error) {
-	row := q.db.QueryRow(ctx, lockSecretMetadataByName, name)
-	var i LockSecretMetadataByNameRow
 	err := row.Scan(
 		&i.ID,
 		&i.Name,

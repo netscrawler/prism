@@ -70,7 +70,7 @@ type Config struct {
 	// Delivery задаёт настройки повторов доставки.
 	Delivery delivery `comment:"Доставка отчётов." yaml:"delivery"`
 	// Secrets задаёт ключ шифрования секретов.
-	Secrets secrets `comment:"Шифрование секретов в БД (ctl secret)." yaml:"secrets"`
+	Secrets secrets `comment:"Шифрование секретов в БД." yaml:"secrets"`
 	// Web задаёт настройки личного кабинета.
 	Web web.Config `comment:"Личный кабинет (веб-интерфейс и HTTP API /api/v1)." yaml:"web"`
 	// Metrics задаёт адрес и настройки сервера метрик.
@@ -171,38 +171,40 @@ func Load(path string) (*Config, error) {
 	}
 
 	configPath := fetchConfigPath(path)
+	envConfig := strings.EqualFold(filepath.Ext(configPath), ".env")
 
-	ext := filepath.Ext(configPath)
-
-	envFile := ".env"
-	if ext == ".env" {
-		envFile = configPath
+	// При явном файле окружения cleanenv сам разбирает его один раз.
+	if !envConfig {
+		err := godotenv.Load()
+		if err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return nil, envFileError(".env", err)
+		}
 	}
 
-	// Отсутствие .env — не ошибка.
-	err := godotenv.Load(envFile)
-	if err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return nil, fmt.Errorf("load env file %s: %w", envFile, err)
-	}
+	if configPath == "" {
+		if err := cleanenv.ReadEnv(&cfg); err != nil {
+			return nil, fmt.Errorf("read environment: %w", err)
+		}
+	} else if err := cleanenv.ReadConfig(configPath, &cfg); err != nil {
+		if envConfig {
+			return nil, envFileError(configPath, err)
+		}
 
-	// Загрузка конфигурации
-	if configPath != "" {
-		// Если путь к файлу указан, загружаем из YAML
-		err = cleanenv.ReadConfig(configPath, &cfg)
-		if err != nil {
-			return nil, fmt.Errorf("error readYaml config: %w", err)
-		}
-	} else {
-		// Если путь не указан, загружаем из переменных окружения
-		err = cleanenv.ReadEnv(&cfg)
-		if err != nil {
-			return nil, fmt.Errorf("error readEnv config: %w", err)
-		}
+		return nil, fmt.Errorf("read configuration file: %w", err)
 	}
 
 	registerSecrets(&cfg)
 
 	return &cfg, nil
+}
+
+// Парсер .env включает значение или остаток файла в текст ошибки.
+func envFileError(path string, err error) error {
+	if pathErr, ok := errors.AsType[*fs.PathError](err); ok {
+		return pathErr
+	}
+
+	return fmt.Errorf("cannot parse environment file %q", path)
 }
 
 // registerSecrets передаёт все секреты конфига в secret.Redact.
@@ -322,22 +324,22 @@ func (c Config) Validate() error {
 		append(errs, c.Log.Validate(), c.HTTP.Validate(), c.Web.Validate())...)
 }
 
-// Приоритет: 1) аргумент командной строки, 2) переменная окружения, 3) значение по умолчанию.
+// Только отсутствие стандартного файла допускает загрузку из окружения.
+// Подмена явно указанного файла могла бы направить восстановление в другую БД.
 func fetchConfigPath(path string) string {
-	if path == "" {
-		path = os.Getenv("CONFIG_PATH")
-	}
-
-	if path == "" {
-		path = "./config.yaml"
-	}
-
 	if path != "" {
-		//nolint:gosec // путь конфига задаёт оператор
-		if _, err := os.Stat(path); os.IsNotExist(err) {
-			return ""
-		}
+		return path
 	}
 
-	return path
+	if configured := os.Getenv("CONFIG_PATH"); configured != "" {
+		return configured
+	}
+
+	const fallback = "./config.yaml"
+
+	if _, err := os.Stat(fallback); errors.Is(err, fs.ErrNotExist) {
+		return ""
+	}
+
+	return fallback
 }

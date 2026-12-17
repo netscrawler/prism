@@ -2,10 +2,8 @@ package store
 
 import (
 	"bytes"
-	"log/slog"
 	"testing"
 
-	"support_bot/internal/db/sqlcgen"
 	"support_bot/internal/models"
 
 	"github.com/google/uuid"
@@ -41,10 +39,7 @@ func mockReportStore(t *testing.T) (*ReportStore, pgxmock.PgxPoolIface) {
 	t.Cleanup(pool.Close)
 	t.Cleanup(func() { require.NoError(t, pool.ExpectationsWereMet()) })
 
-	return &ReportStore{
-		q:   sqlcgen.New(pool),
-		log: slog.New(slog.DiscardHandler),
-	}, pool
+	return NewReportStore(pool), pool
 }
 
 func TestReportStoreReadsDSLAndLinkedEntities(t *testing.T) {
@@ -79,9 +74,9 @@ func TestReportStoreReadsDSLAndLinkedEntities(t *testing.T) {
 			"chat_ch_type",
 		}),
 	)
-	pool.ExpectQuery("ListCronsByReportID").WithArgs(id).WillReturnRows(
-		pgxmock.NewRows([]string{"cron", "name", "description", "is_active", "event_type"}).
-			AddRow("0 9 * * *", "morning", new("Morning"), true, int32(0)),
+	pool.ExpectQuery("ListReportLinkedCrons").WithArgs("orders").WillReturnRows(
+		pgxmock.NewRows([]string{"cron", "name"}).
+			AddRow(new("0 9 * * *"), new("morning")),
 	)
 
 	report, err := reports.GetByID(t.Context(), id)
@@ -90,7 +85,12 @@ func TestReportStoreReadsDSLAndLinkedEntities(t *testing.T) {
 	require.True(t, bytes.Equal([]byte(testReportDSL), report.DSL))
 	require.False(t, report.UsesPeriod())
 	require.Equal(t, models.PeriodToday, report.DefaultPeriod)
-	require.Equal(t, "morning", report.Crons[0].Name)
+
+	crons, err := reports.GetLinkedCrons(t.Context(), report.Name)
+	require.NoError(t, err)
+	require.Equal(t, []models.SheduleUnit{
+		{Name: "morning", Crontab: "0 9 * * *"},
+	}, crons)
 }
 
 func TestReportStoreLoadPagedClampsPageAndHidesReportsFromViewer(t *testing.T) {

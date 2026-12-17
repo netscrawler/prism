@@ -1,9 +1,6 @@
 -- name: GetReportRowByID :one
 select * from reports where id = $1 and not archived;
 
--- name: ListReportRows :many
-select * from reports where not archived order by name;
-
 -- name: GetAnyReportRowByName :one
 select * from reports where name = $1 and not archived;
 
@@ -34,8 +31,7 @@ on conflict (name) do nothing returning id;
 
 -- name: LockPublicLinkReport :one
 select id, active, archived, dsl from reports
-where id = sqlc.narg(report_id)::uuid or (name = sqlc.narg(report_name)::text and not archived)
-for share;
+where id = $1 for share;
 
 -- name: RevokeReportPublicLinks :exec
 update public_links set revoked_at = now(), revoke_reason = 'report_archived'
@@ -51,7 +47,6 @@ values ($1, $2, $3, $4, $5, $6);
 
 -- name: ListManagedPublicLinks :many
 select p.id, p.author_id, p.author_login, p.created_at, p.expires_at, p.revoked_at,
-       coalesce(r.name, p.report_id::text)::text as report_name,
        (case
            when p.revoked_at is not null then 'revoked'
            when p.expires_at <= now() then 'expired'
@@ -59,8 +54,7 @@ select p.id, p.author_id, p.author_login, p.created_at, p.expires_at, p.revoked_
            else 'active'
        end)::text as status
 from public_links p left join reports r on r.id = p.report_id
-where (sqlc.narg(report_id)::uuid is null or p.report_id = sqlc.narg(report_id))
-  and (sqlc.narg(report_name)::text is null or r.name = sqlc.narg(report_name))
+where p.report_id = $1
 order by p.created_at desc, p.id;
 
 -- name: LockManagedPublicLink :one
@@ -114,12 +108,6 @@ from (
 ) rc
 left join lateral (select id from chats where id = rc.chat_id for share) c on true
 order by rc.id;
-
--- name: ListCronsByReportID :many
-select c.cron, c.name, c.description, c.is_active, c.event_type
-from report_crons rc
-join crons c on c.id = rc.cron_id
-where rc.report_id = $1;
 
 -- name: ListReportLinkedCrons :many
 select c.cron as cron, c.name as name

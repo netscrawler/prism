@@ -24,9 +24,9 @@ func TestPostgresScriptPermissions(t *testing.T) {
 
 	pool := testpostgres.NewPool(t, "../../migrations/init.sql")
 	manager := NewScriptManager(pool, slog.New(slog.DiscardHandler))
-	admin := scriptAccount(t, pool, auth.RoleAdmin)
-	editor := scriptAccount(t, pool, auth.RoleEditor)
-	viewer := scriptAccount(t, pool, auth.RoleViewer)
+	admin := localAccountContext(t, pool, auth.RoleAdmin)
+	editor := localAccountContext(t, pool, auth.RoleEditor)
+	viewer := localAccountContext(t, pool, auth.RoleViewer)
 	input := ScriptInput{Name: "Usage.lua", Code: "return 1"}
 
 	script, err := manager.Create(admin, input)
@@ -92,7 +92,7 @@ func TestPostgresScriptVersions(t *testing.T) {
 
 	pool := testpostgres.NewPool(t, "../../migrations/init.sql")
 	manager := NewScriptManager(pool, slog.New(slog.DiscardHandler))
-	admin := scriptAccount(t, pool, auth.RoleAdmin)
+	admin := localAccountContext(t, pool, auth.RoleAdmin)
 	input := ScriptInput{Name: "Usage.lua", Code: "os.exit(42)"}
 
 	first, err := manager.Create(admin, input)
@@ -244,7 +244,7 @@ func TestPostgresScriptDependencies(t *testing.T) {
 
 	pool := testpostgres.NewPool(t, "../../migrations/init.sql")
 	manager := NewScriptManager(pool, slog.New(slog.DiscardHandler))
-	admin := scriptAccount(t, pool, auth.RoleAdmin)
+	admin := localAccountContext(t, pool, auth.RoleAdmin)
 	input := ScriptInput{Name: "Library", Code: "return 1"}
 
 	script, err := manager.Create(admin, input)
@@ -327,13 +327,40 @@ func TestPostgresScriptDependencies(t *testing.T) {
 	require.ErrorIs(t, err, models.ErrAlreadyExist)
 }
 
+func TestPostgresScriptCreateRollsBackOnAuditFailure(t *testing.T) {
+	t.Parallel()
+
+	pool := testpostgres.NewPool(t, "../../migrations/init.sql")
+	manager := NewScriptManager(pool, slog.New(slog.DiscardHandler))
+	admin := localAccountContext(t, pool, auth.RoleAdmin)
+	input := ScriptInput{Name: "rollback.lua", Code: "return 2"}
+
+	_, err := pool.Exec(
+		admin,
+		`alter table audit_events add check (object_key <> 'rollback.lua')`,
+	)
+	require.NoError(t, err)
+
+	_, err = manager.Create(admin, input)
+	require.ErrorContains(t, err, "insert audit event")
+
+	var saved bool
+
+	err = pool.QueryRow(admin, `
+		select exists (select from lua_scripts where name = $1)
+		    or exists (select from script_names where name_norm = $1)
+	`, input.Name).Scan(&saved)
+	require.NoError(t, err)
+	require.False(t, saved)
+}
+
 func TestPostgresScriptNameReservedConcurrently(t *testing.T) {
 	t.Parallel()
 
 	pool := testpostgres.NewPool(t, "../../migrations/init.sql")
 	manager := NewScriptManager(pool, slog.New(slog.DiscardHandler))
-	admin := scriptAccount(t, pool, auth.RoleAdmin)
-	otherAdmin := scriptAccount(t, pool, auth.RoleAdmin)
+	admin := localAccountContext(t, pool, auth.RoleAdmin)
+	otherAdmin := localAccountContext(t, pool, auth.RoleAdmin)
 
 	start := make(chan struct{})
 	results := make(chan error, 2)
@@ -369,7 +396,7 @@ func TestPostgresScriptNameReservedConcurrently(t *testing.T) {
 	require.ErrorIs(t, second, models.ErrAlreadyExist)
 }
 
-func scriptAccount(
+func localAccountContext(
 	t *testing.T,
 	pool *pgxpool.Pool,
 	role string,

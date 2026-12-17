@@ -39,27 +39,6 @@ func (w *ReportWriter) CreatePublicLink(
 	id uuid.UUID,
 	expires *time.Time,
 ) (uuid.UUID, string, error) {
-	return w.createPublicLink(ctx, sqlcgen.LockPublicLinkReportParams{
-		ReportID: pgtype.UUID{Bytes: id, Valid: true},
-	}, expires)
-}
-
-// CreatePublicLinkFromCLI создаёт ссылку на отчёт по имени от оператора ctl.
-func (w *ReportWriter) CreatePublicLinkFromCLI(
-	ctx context.Context,
-	name string,
-	expires *time.Time,
-) (uuid.UUID, string, error) {
-	return w.createPublicLink(ctx, sqlcgen.LockPublicLinkReportParams{
-		ReportName: &name,
-	}, expires)
-}
-
-func (w *ReportWriter) createPublicLink(
-	ctx context.Context,
-	lookup sqlcgen.LockPublicLinkReportParams,
-	expires *time.Time,
-) (uuid.UUID, string, error) {
 	linkID := uuid.New()
 
 	var token [32]byte
@@ -71,28 +50,19 @@ func (w *ReportWriter) createPublicLink(
 	digest := sha256.Sum256(token[:])
 
 	err := db.ExecTx(ctx, w.pool, func(q *sqlcgen.Queries) error {
-		var authorID pgtype.UUID
+		author, err := auth.MutationPrincipal(ctx, q)
+		if err != nil {
+			return err
+		}
 
-		actor, _ := audit.ActorFrom(ctx)
-		authorLogin := actor.Login
-
-		if lookup.ReportName == nil {
-			author, err := auth.MutationPrincipal(ctx, q)
-			if err != nil {
-				return err
-			}
-
-			if !auth.HasPerm(author, auth.PermPublishReports) {
-				return auth.ErrPermissionDenied
-			}
-
-			authorID = pgtype.UUID{Bytes: author.AccountID, Valid: true}
-			authorLogin = author.Login
-		} else if actor.Method != audit.MethodCtl {
+		if !auth.HasPerm(author, auth.PermPublishReports) {
 			return auth.ErrPermissionDenied
 		}
 
-		report, err := q.LockPublicLinkReport(ctx, lookup)
+		report, err := q.LockPublicLinkReport(
+			ctx,
+			pgtype.UUID{Bytes: id, Valid: true},
+		)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return models.ErrNotFound
 		}
@@ -133,8 +103,8 @@ func (w *ReportWriter) createPublicLink(
 				},
 				ReportID:    report.ID,
 				TokenHash:   digest[:],
-				AuthorID:    authorID,
-				AuthorLogin: &authorLogin,
+				AuthorID:    pgtype.UUID{Bytes: author.AccountID, Valid: true},
+				AuthorLogin: &author.Login,
 				ExpiresAt:   expiry,
 			},
 		); err != nil {
@@ -175,19 +145,7 @@ func (r *ReportReader) ListPublicLinks(
 		return nil, fmt.Errorf("get linked report: %w", err)
 	}
 
-	return r.q.ListManagedPublicLinks(ctx, sqlcgen.ListManagedPublicLinksParams{
-		ReportID: reportID,
-	})
-}
-
-// ListPublicLinksFromCLI читает метаданные ссылок с необязательным фильтром по отчёту.
-func (r *ReportReader) ListPublicLinksFromCLI(
-	ctx context.Context,
-	name *string,
-) ([]sqlcgen.ListManagedPublicLinksRow, error) {
-	return r.q.ListManagedPublicLinks(ctx, sqlcgen.ListManagedPublicLinksParams{
-		ReportName: name,
-	})
+	return r.q.ListManagedPublicLinks(ctx, reportID)
 }
 
 // RevokePublicLink сохраняет время первого отзыва и записывает событие аудита.
@@ -204,69 +162,36 @@ func (w *ReportWriter) RevokePublicLink(
 			return err
 		}
 
-		_, err := revokePublicLink(ctx, q, id)
+		linkID := pgtype.UUID{Bytes: id, Valid: true}
+		revokedAt, err := q.LockManagedPublicLink(ctx, linkID)
 
-		return err
-	})
-}
+		if errors.Is(err, pgx.ErrNoRows) {
+			return models.ErrNotFound
+		}
 
-// RevokePublicLinkFromCLI отзывает ссылку от имени оператора ctl.
-func (w *ReportWriter) RevokePublicLinkFromCLI(
-	ctx context.Context,
-	id uuid.UUID,
-) (bool, error) {
-	actor, _ := audit.ActorFrom(ctx)
-	if actor.Method != audit.MethodCtl {
-		return false, auth.ErrPermissionDenied
-	}
+		if err != nil {
+			return fmt.Errorf("lock public link: %w", err)
+		}
 
-	var revoked bool
+		if revokedAt.Valid {
+			return nil
+		}
 
-	err := db.ExecTx(ctx, w.pool, func(q *sqlcgen.Queries) error {
-		var err error
+		if err := q.RevokeManagedPublicLink(
+			ctx,
+			sqlcgen.RevokeManagedPublicLinkParams{
+				ID:     linkID,
+				Reason: "manual",
+			},
+		); err != nil {
+			return fmt.Errorf("revoke public link: %w", err)
+		}
 
-		revoked, err = revokePublicLink(ctx, q, id)
-
-		return err
-	})
-
-	return revoked && err == nil, err
-}
-
-func revokePublicLink(
-	ctx context.Context,
-	q *sqlcgen.Queries,
-	id uuid.UUID,
-) (bool, error) {
-	linkID := pgtype.UUID{Bytes: id, Valid: true}
-	revokedAt, err := q.LockManagedPublicLink(ctx, linkID)
-
-	if errors.Is(err, pgx.ErrNoRows) {
-		return false, models.ErrNotFound
-	}
-
-	if err != nil {
-		return false, fmt.Errorf("lock public link: %w", err)
-	}
-
-	if revokedAt.Valid {
-		return false, nil
-	}
-
-	if err := q.RevokeManagedPublicLink(
-		ctx,
-		sqlcgen.RevokeManagedPublicLinkParams{
-			ID:     linkID,
-			Reason: "manual",
-		},
-	); err != nil {
-		return false, fmt.Errorf("revoke public link: %w", err)
-	}
-
-	return true, audit.Write(ctx, q, audit.Event{
-		Action:     "public_link.revoke",
-		ObjectType: publicLinkObjectType,
-		ObjectKey:  id.String(),
-		Result:     audit.ResultSuccess,
+		return audit.Write(ctx, q, audit.Event{
+			Action:     "public_link.revoke",
+			ObjectType: publicLinkObjectType,
+			ObjectKey:  id.String(),
+			Result:     audit.ResultSuccess,
+		})
 	})
 }

@@ -41,10 +41,9 @@ func TestPostgresSecrets(t *testing.T) {
 	log := slog.New(slog.DiscardHandler)
 
 	secretStore := store.NewSecretStore(pool, key)
-	writer := service.NewSecretWriter(pool, key)
 	r := httplib.NewRouter()
 	registerSecretRoutes(authmw.NewPermRouter(r), handlers.NewSecretsHandler(
-		secretStore, writer, 1<<20, log,
+		secretStore, service.NewSecretWriter(pool, key), 1<<20, log,
 	))
 
 	adminID, editorID := uuid.New(), uuid.New()
@@ -80,7 +79,7 @@ func TestPostgresSecrets(t *testing.T) {
 	request := `{"name":"Billing","host":" EXAMPLE.TEST ","value":"` + initial + `"}`
 	editor.call(t, http.MethodPost, endpoint, request, "", http.StatusForbidden)
 
-	for _, host := range []string{"https://example.test", "example.test/api"} {
+	for _, host := range []string{" ", "https://example.test", "example.test/api"} {
 		bad := `{"name":"Billing","host":"` + host + `","value":"` + initial + `"}`
 		response := admin.call(
 			t,
@@ -210,6 +209,7 @@ func TestPostgresSecrets(t *testing.T) {
 	value, host, err = secretStore.Get(ctx, "Billing")
 	require.NoError(t, err)
 	require.Equal(t, replaced, value)
+	require.Equal(t, "***", secret.Redact(replaced))
 	require.Equal(t, "example.test:8443", host)
 
 	var encrypted string
@@ -254,9 +254,6 @@ func TestPostgresSecrets(t *testing.T) {
 		`"run_ids":["`+runID.String()+`"]`,
 	)
 
-	ctl := audit.WithActor(ctx, audit.Actor{
-		Login: "system:test", Method: audit.MethodCtl, OpID: uuid.NewString(),
-	})
 	for _, state := range []string{"queued", "running"} {
 		_, err = pool.Exec(
 			ctx,
@@ -280,11 +277,6 @@ func TestPostgresSecrets(t *testing.T) {
 			blocked.Body.String(),
 			`"dependencies":[{"type":"run","id":"`+runID.String()+`"}]`,
 		)
-
-		var conflict *service.SecretInUseError
-
-		require.ErrorAs(t, writer.DeleteFromCtl(ctl, "Billing"), &conflict)
-		require.Equal(t, []uuid.UUID{runID}, conflict.RunIDs)
 	}
 
 	_, err = pool.Exec(

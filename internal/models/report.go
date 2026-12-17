@@ -36,8 +36,6 @@ type Report struct {
 	Dedup bool `json:"dedup,omitempty"`
 	// DefaultPeriod — период выгрузки по умолчанию.
 	DefaultPeriod PeriodName `json:"default_period,omitempty"`
-	// Crons — расписания запуска.
-	Crons []Cron `json:"crons,omitempty"`
 
 	// IgnoreEvaluate — игнорировать условие отправки при пробном запуске администратора; значение не сохраняется.
 	IgnoreEvaluate bool `json:"-"`
@@ -192,18 +190,4 @@ type Chat struct {
 	IsActive bool `json:"is_active"`
 	// ChType — тип сервиса обмена сообщениями.
 	ChType string `json:"ch_type"`
-}
-
-// Cron содержит расписание запуска отчёта.
-type Cron struct {
-	// Name — имя расписания.
-	Name string `json:"name"`
-	// Cron — cron-выражение запуска.
-	Cron string `json:"cron"`
-	// Description — описание расписания.
-	Description string `json:"description"`
-	// IsActive — включено ли расписание.
-	IsActive bool `json:"is_active"`
-	// EventType — тип создаваемого события.
-	EventType int `json:"event_type"`
 }

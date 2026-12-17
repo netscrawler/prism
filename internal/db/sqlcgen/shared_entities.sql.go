@@ -128,14 +128,13 @@ func (q *Queries) CreateEmailTemplate(ctx context.Context, arg CreateEmailTempla
 }
 
 const createRecipient = `-- name: CreateRecipient :one
-insert into recipients(name, config, remote_path, chat_id, thread_id, email_id, type, need_delete_after_end_of_day, public_id)
-values ($1, coalesce($2::jsonb, '{}'::jsonb), $3, $4, $5, $6, $7, $8, $9)
+insert into recipients(name, remote_path, chat_id, thread_id, email_id, type, need_delete_after_end_of_day, public_id)
+values ($1, $2, $3, $4, $5, $6, $7, $8)
 returning id
 `
 
 type CreateRecipientParams struct {
 	Name                    string
-	Config                  []byte
 	RemotePath              *string
 	ChatID                  *int32
 	ThreadID                *int32
@@ -148,7 +147,6 @@ type CreateRecipientParams struct {
 func (q *Queries) CreateRecipient(ctx context.Context, arg CreateRecipientParams) (int32, error) {
 	row := q.db.QueryRow(ctx, createRecipient,
 		arg.Name,
-		arg.Config,
 		arg.RemotePath,
 		arg.ChatID,
 		arg.ThreadID,

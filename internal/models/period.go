@@ -33,20 +33,6 @@ var periodCodes = map[PeriodName]string{
 	PeriodMonth:     "m",
 }
 
-// ParsePeriod разбирает имя периода: пустая строка означает today.
-func ParsePeriod(s string) (PeriodName, error) {
-	if s == "" {
-		return PeriodToday, nil
-	}
-
-	p := PeriodName(s)
-	if _, ok := periodCodes[p]; !ok {
-		return "", fmt.Errorf("unknown period %q", s)
-	}
-
-	return p, nil
-}
-
 // Code возвращает короткий код для callback data.
 func (p PeriodName) Code() string { return periodCodes[p] }
 

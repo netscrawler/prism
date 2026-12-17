@@ -13,7 +13,7 @@
 - **THEN** запрос уходит с `Accept: application/json`
 
 #### Scenario: Неизвестная опция
-- **WHEN** отчёт применяется через `ctl apply` с узлом `src.http` и options `{"fromat": "csv"}`
+- **WHEN** в ЛК сохраняют отчёт с узлом `src.http` и options `{"fromat": "csv"}`
 - **THEN** проверка отчёта завершается ошибкой с путём к `fromat`, отчёт не сохраняется
 
 ### Requirement: Авторизация из секрета

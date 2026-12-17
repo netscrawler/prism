@@ -355,6 +355,23 @@ func TestPostgresSharedEntitiesProtectChatsAndArchivedReports(t *testing.T) {
 	chatPublicID := strings.TrimPrefix(chatPath, "/chats/")
 	etag := tg.Header().Get("ETag")
 
+	for _, tc := range []struct{ field, body string }{
+		{"/chat_id", `{"name":"wrong-channel","type":"max","chat_id":"` + chatPublicID +
+			`","need_delete_after_end_of_day":false}`},
+		{"/email/dest", `{"name":"inbox","type":"email","email":{"dest":[],"subject":"Report"}}`},
+		{"/remote_path", `{"name":"share","type":"smb"}`},
+	} {
+		rec := f.call(
+			t,
+			http.MethodPost,
+			"/recipients",
+			tc.body,
+			"",
+			http.StatusUnprocessableEntity,
+		)
+		require.Contains(t, rec.Body.String(), `"path":"`+tc.field+`"`)
+	}
+
 	// Multiple recipients link directly to the chat and share one archived report.
 	archived := uuid.New()
 	_, err := f.pool.Exec(t.Context(), `

@@ -46,15 +46,19 @@ func TestPostgresPublicReportAccessAndLimits(t *testing.T) {
 	token[0] = 81
 
 	hash := sha256.Sum256(token[:])
+	legacyToken := [32]byte{82}
+	legacyHash := sha256.Sum256(legacyToken[:])
 
 	_, err = pool.Exec(
 		ctx,
-		`insert into public_links(id, report_id, token_hash, author_id)
-		values ($1, $2, $3, $4)`,
+		`insert into public_links(id, report_id, token_hash, author_id, author_login)
+		values ($1, $2, $3, $4, null), ($5, $2, $6, null, 'system:operator')`,
 		link,
 		report,
 		hash[:],
 		author,
+		uuid.New(),
+		legacyHash[:],
 	)
 	require.NoError(t, err)
 
@@ -140,6 +144,9 @@ func TestPostgresPublicReportAccessAndLimits(t *testing.T) {
 
 	call(encoded, http.StatusGone)
 	require.Equal(t, 10, generated)
+
+	beforeResponse = nil
+
 	update(`update reports set active = true where id = $1`, report)
 	require.NotEmpty(
 		t,
@@ -150,8 +157,14 @@ func TestPostgresPublicReportAccessAndLimits(t *testing.T) {
 	call(encoded, http.StatusGone)
 	update(`update accounts set disabled = false where id = $1`, author)
 	call(encoded, http.StatusGone)
+
+	// Ранее выданные ссылки системного автора не привязаны к учётной записи.
+	legacy := base64.RawURLEncoding.EncodeToString(legacyToken[:])
+	require.Equal(t, "output", call(legacy, http.StatusOK).Body.String())
+
 	update(`delete from reports where id = $1`, report)
 	call(encoded, http.StatusGone)
+	call(legacy, http.StatusGone)
 
 	var reason string
 

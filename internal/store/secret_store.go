@@ -29,14 +29,6 @@ func NewSecretStore(pool *pgxpool.Pool, c *secret.Cipher) *SecretStore {
 // errNoSecretsKey сообщает об отсутствии ключа шифрования секретов.
 var errNoSecretsKey = errors.New("SECRETS_KEY is not set")
 
-// SecretInfo содержит имя секрета и хост, на который его разрешено отправлять.
-type SecretInfo struct {
-	// Name содержит имя секрета.
-	Name string
-	// Host содержит хост, с которым связан секрет.
-	Host string
-}
-
 // Get расшифровывает секрет и регистрирует значение для маскирования в ошибках.
 func (s *SecretStore) Get(
 	ctx context.Context,
@@ -79,19 +71,4 @@ func (s *SecretStore) decrypt(
 	secret.Register(v)
 
 	return v, nil
-}
-
-// List возвращает имена секретов и хосты, к которым они привязаны.
-func (s *SecretStore) List(ctx context.Context) ([]SecretInfo, error) {
-	rows, err := s.q.ListSecrets(ctx)
-	if err != nil {
-		return nil, fmt.Errorf("list secrets: %w", err)
-	}
-
-	out := make([]SecretInfo, len(rows))
-	for i, r := range rows {
-		out[i] = SecretInfo{Name: r.Name, Host: r.Host}
-	}
-
-	return out, nil
 }

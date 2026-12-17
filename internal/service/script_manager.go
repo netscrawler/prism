@@ -45,7 +45,7 @@ type ScriptInUseError struct {
 
 func (e *ScriptInUseError) Error() string { return "script is in use" }
 
-// ScriptManager управляет скриптами и их версиями для ЛК и ctl.
+// ScriptManager управляет скриптами и их версиями.
 type ScriptManager struct {
 	pool *pgxpool.Pool
 	q    *sqlcgen.Queries
@@ -67,102 +67,40 @@ func (m *ScriptManager) Create(
 	const action = "script.create"
 
 	err := m.write(ctx, action, func(q *sqlcgen.Queries) error {
-		var err error
+		if !scriptNamePattern.MatchString(input.Name) {
+			return invalidScriptName()
+		}
 
-		row, err = insertScript(ctx, q, input, action)
+		if err := validateScript(input.Code, input.Comment); err != nil {
+			return err
+		}
 
-		return err
+		// Новые имена состоят из ASCII, для них simple case-fold совпадает с ToLower.
+		reserved, err := q.ReserveScriptName(ctx, strings.ToLower(input.Name))
+		if err != nil {
+			return fmt.Errorf("reserve script name: %w", err)
+		}
+
+		if reserved == 0 {
+			return models.ErrAlreadyExist
+		}
+
+		row, err = q.InsertScript(ctx, sqlcgen.InsertScriptParams{
+			Name:     input.Name,
+			Script:   input.Code,
+			PublicID: scriptUUID(uuid.New()),
+		})
+		if err != nil {
+			return fmt.Errorf("insert script: %w", err)
+		}
+
+		return appendScriptVersion(ctx, q, row, action, input.Comment)
 	})
 	if err != nil {
 		return Script{}, err
 	}
 
 	return scriptView(row), nil
-}
-
-// SaveFromCtl создаёт скрипт и версию 1. Повтор для точного имени идемпотентен.
-func (m *ScriptManager) SaveFromCtl(
-	ctx context.Context,
-	name, code string,
-) error {
-	const action = "script.save"
-
-	if err := checkCtlActor(ctx); err != nil {
-		return m.auditFailure(ctx, action, err)
-	}
-
-	if !utf8.ValidString(name) || strings.ContainsRune(name, 0) {
-		return invalidScriptName()
-	}
-
-	err := db.ExecTx(ctx, m.pool, func(q *sqlcgen.Queries) error {
-		_, err := q.GetScriptByName(ctx, name)
-		if err == nil {
-			return nil
-		}
-
-		if !errors.Is(err, pgx.ErrNoRows) {
-			return fmt.Errorf("read existing script: %w", err)
-		}
-
-		_, err = insertScript(
-			ctx,
-			q,
-			ScriptInput{Name: name, Code: code},
-			action,
-		)
-		if !errors.Is(err, models.ErrAlreadyExist) {
-			return err
-		}
-
-		// Конкурентная запись могла занять то же имя после первого чтения.
-		_, lookupErr := q.GetScriptByName(ctx, name)
-		if lookupErr == nil {
-			return nil
-		}
-
-		if !errors.Is(lookupErr, pgx.ErrNoRows) {
-			return fmt.Errorf("read concurrently created script: %w", lookupErr)
-		}
-
-		return err
-	})
-
-	return m.auditFailure(ctx, action, err)
-}
-
-func insertScript(
-	ctx context.Context,
-	q *sqlcgen.Queries,
-	input ScriptInput,
-	action string,
-) (sqlcgen.LuaScript, error) {
-	if !scriptNamePattern.MatchString(input.Name) {
-		return sqlcgen.LuaScript{}, invalidScriptName()
-	}
-
-	if err := validateScript(input.Code, input.Comment); err != nil {
-		return sqlcgen.LuaScript{}, err
-	}
-
-	// Новые имена состоят из ASCII, для них simple case-fold совпадает с ToLower.
-	reserved, err := q.ReserveScriptName(ctx, strings.ToLower(input.Name))
-	if err != nil {
-		return sqlcgen.LuaScript{}, fmt.Errorf("reserve script name: %w", err)
-	}
-
-	if reserved == 0 {
-		return sqlcgen.LuaScript{}, models.ErrAlreadyExist
-	}
-
-	row, err := q.InsertScript(ctx, sqlcgen.InsertScriptParams{
-		Name: input.Name, Script: input.Code, PublicID: scriptUUID(uuid.New()),
-	})
-	if err != nil {
-		return sqlcgen.LuaScript{}, fmt.Errorf("insert script: %w", err)
-	}
-
-	return row, appendScriptVersion(ctx, q, row, action, input.Comment)
 }
 
 // Update сохраняет новый код как следующую версию при совпадении ревизии.

@@ -681,7 +681,7 @@ type accCreateDiff struct {
 	MustChangePassword bool `json:"must_change_password"`
 }
 
-// writeCreateAudit пишет событие account.create — как ctl user create.
+// writeCreateAudit пишет событие account.create без пароля и его хеша.
 func writeCreateAudit(
 	ctx context.Context,
 	q *sqlcgen.Queries,

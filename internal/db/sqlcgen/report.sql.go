@@ -272,50 +272,8 @@ func (q *Queries) ListConnectionUsageReports(ctx context.Context) ([]ListConnect
 	return items, nil
 }
 
-const listCronsByReportID = `-- name: ListCronsByReportID :many
-select c.cron, c.name, c.description, c.is_active, c.event_type
-from report_crons rc
-join crons c on c.id = rc.cron_id
-where rc.report_id = $1
-`
-
-type ListCronsByReportIDRow struct {
-	Cron        string
-	Name        string
-	Description *string
-	IsActive    bool
-	EventType   int32
-}
-
-func (q *Queries) ListCronsByReportID(ctx context.Context, reportID pgtype.UUID) ([]ListCronsByReportIDRow, error) {
-	rows, err := q.db.Query(ctx, listCronsByReportID, reportID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []ListCronsByReportIDRow
-	for rows.Next() {
-		var i ListCronsByReportIDRow
-		if err := rows.Scan(
-			&i.Cron,
-			&i.Name,
-			&i.Description,
-			&i.IsActive,
-			&i.EventType,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const listManagedPublicLinks = `-- name: ListManagedPublicLinks :many
 select p.id, p.author_id, p.author_login, p.created_at, p.expires_at, p.revoked_at,
-       coalesce(r.name, p.report_id::text)::text as report_name,
        (case
            when p.revoked_at is not null then 'revoked'
            when p.expires_at <= now() then 'expired'
@@ -323,15 +281,9 @@ select p.id, p.author_id, p.author_login, p.created_at, p.expires_at, p.revoked_
            else 'active'
        end)::text as status
 from public_links p left join reports r on r.id = p.report_id
-where ($1::uuid is null or p.report_id = $1)
-  and ($2::text is null or r.name = $2)
+where p.report_id = $1
 order by p.created_at desc, p.id
 `
-
-type ListManagedPublicLinksParams struct {
-	ReportID   pgtype.UUID
-	ReportName *string
-}
 
 type ListManagedPublicLinksRow struct {
 	ID          pgtype.UUID
@@ -340,12 +292,11 @@ type ListManagedPublicLinksRow struct {
 	CreatedAt   pgtype.Timestamptz
 	ExpiresAt   pgtype.Timestamptz
 	RevokedAt   pgtype.Timestamptz
-	ReportName  string
 	Status      string
 }
 
-func (q *Queries) ListManagedPublicLinks(ctx context.Context, arg ListManagedPublicLinksParams) ([]ListManagedPublicLinksRow, error) {
-	rows, err := q.db.Query(ctx, listManagedPublicLinks, arg.ReportID, arg.ReportName)
+func (q *Queries) ListManagedPublicLinks(ctx context.Context, reportID pgtype.UUID) ([]ListManagedPublicLinksRow, error) {
+	rows, err := q.db.Query(ctx, listManagedPublicLinks, reportID)
 	if err != nil {
 		return nil, err
 	}
@@ -360,7 +311,6 @@ func (q *Queries) ListManagedPublicLinks(ctx context.Context, arg ListManagedPub
 			&i.CreatedAt,
 			&i.ExpiresAt,
 			&i.RevokedAt,
-			&i.ReportName,
 			&i.Status,
 		); err != nil {
 			return nil, err
@@ -496,41 +446,6 @@ func (q *Queries) ListReportLinkedCrons(ctx context.Context, name string) ([]Lis
 	return items, nil
 }
 
-const listReportRows = `-- name: ListReportRows :many
-select id, name, dsl, active, archived, revision, updated_at, updated_by_id, updated_by_login, all_access from reports where not archived order by name
-`
-
-func (q *Queries) ListReportRows(ctx context.Context) ([]Report, error) {
-	rows, err := q.db.Query(ctx, listReportRows)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []Report
-	for rows.Next() {
-		var i Report
-		if err := rows.Scan(
-			&i.ID,
-			&i.Name,
-			&i.Dsl,
-			&i.Active,
-			&i.Archived,
-			&i.Revision,
-			&i.UpdatedAt,
-			&i.UpdatedByID,
-			&i.UpdatedByLogin,
-			&i.AllAccess,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const lockManagedPublicLink = `-- name: LockManagedPublicLink :one
 select revoked_at from public_links where id = $1 for update
 `
@@ -560,14 +475,8 @@ func (q *Queries) LockPublicLinkForGeneration(ctx context.Context, id pgtype.UUI
 
 const lockPublicLinkReport = `-- name: LockPublicLinkReport :one
 select id, active, archived, dsl from reports
-where id = $1::uuid or (name = $2::text and not archived)
-for share
+where id = $1 for share
 `
-
-type LockPublicLinkReportParams struct {
-	ReportID   pgtype.UUID
-	ReportName *string
-}
 
 type LockPublicLinkReportRow struct {
 	ID       pgtype.UUID
@@ -576,8 +485,8 @@ type LockPublicLinkReportRow struct {
 	Dsl      []byte
 }
 
-func (q *Queries) LockPublicLinkReport(ctx context.Context, arg LockPublicLinkReportParams) (LockPublicLinkReportRow, error) {
-	row := q.db.QueryRow(ctx, lockPublicLinkReport, arg.ReportID, arg.ReportName)
+func (q *Queries) LockPublicLinkReport(ctx context.Context, id pgtype.UUID) (LockPublicLinkReportRow, error) {
+	row := q.db.QueryRow(ctx, lockPublicLinkReport, id)
 	var i LockPublicLinkReportRow
 	err := row.Scan(
 		&i.ID,
