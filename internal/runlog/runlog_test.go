@@ -5,11 +5,12 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"net/http"
+	"net/http/httptest"
 	"slices"
 	"strings"
 	"sync"
 	"testing"
-	"testing/synctest"
 	"time"
 
 	"support_bot/internal/metrics"
@@ -17,6 +18,7 @@ import (
 	"support_bot/internal/pkg/secret"
 
 	"github.com/google/uuid"
+	"github.com/prometheus/client_golang/prometheus/promhttp"
 	"github.com/prometheus/client_golang/prometheus/testutil"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -34,8 +36,6 @@ type fakeStore struct {
 	hash string
 	// hashErr задаёт ошибку чтения хеша.
 	hashErr error
-	// deleteCall считает удаления старых записей.
-	deleteCall chan time.Time
 }
 
 // PreviousStatus возвращает статус предыдущего тестового запуска.
@@ -77,16 +77,6 @@ func (s *fakeStore) LastSuccessHash(
 	return s.hash, s.hash != "", s.hashErr
 }
 
-// DeleteOlderThan считает вызов удаления старых тестовых записей.
-func (s *fakeStore) DeleteOlderThan(
-	_ context.Context,
-	before time.Time,
-) (int64, error) {
-	s.deleteCall <- before
-
-	return 0, nil
-}
-
 // fakeAlerter запоминает отправленные уведомления в тестах.
 type fakeAlerter struct {
 	// mu защищает тестовые данные от одновременного доступа.
@@ -124,9 +114,9 @@ func (f *recorderFixture) finish(ctx context.Context, run models.Run) {
 
 // setup создаёт регистратор запусков и заглушки для теста.
 func setup() (*recorderFixture, *fakeStore, *fakeAlerter) {
-	st, al := &fakeStore{deleteCall: make(chan time.Time, 4)}, &fakeAlerter{}
+	st, al := &fakeStore{}, &fakeAlerter{}
 
-	recorder := New(st, al, nil, Config{}, slog.New(slog.DiscardHandler))
+	recorder := New(st, al, nil, slog.New(slog.DiscardHandler))
 
 	return &recorderFixture{Recorder: recorder, store: st}, st, al
 }
@@ -372,34 +362,6 @@ func TestErrorEscapedAndTruncated(t *testing.T) {
 	assert.Contains(t, al2.texts[0], "<pre>"+strings.Repeat("я", 500)+"…</pre>")
 }
 
-// TestStartCleansUp проверяет очистку журнала при старте и через сутки.
-func TestStartCleansUp(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		r, st, _ := setup()
-		ctx, cancel := context.WithCancel(t.Context())
-
-		defer cancel()
-
-		const day = 24 * time.Hour
-
-		start := time.Now()
-
-		r.Start(ctx)
-		synctest.Wait()
-		require.Len(t, st.deleteCall, 1)
-		require.Equal(t, start.Add(-365*day), <-st.deleteCall)
-
-		time.Sleep(day - time.Nanosecond)
-		synctest.Wait()
-		require.Empty(t, st.deleteCall)
-
-		time.Sleep(time.Nanosecond)
-		synctest.Wait()
-		require.Len(t, st.deleteCall, 1)
-		require.Equal(t, start.Add(day-365*day), <-st.deleteCall)
-	})
-}
-
 // fakeTG запоминает текст уведомления, отправленного в тестовый чат.
 type fakeTG struct {
 	// chat содержит тестовый чат уведомления.
@@ -451,19 +413,42 @@ func TestTgAlerter(t *testing.T) {
 	assert.Empty(t, tg.text)
 }
 
-// TestFinishedCountsRun проверяет обновление счётчика запусков при записи результата.
+// TestFinishedCountsRun проверяет метки после записи результата запуска.
 func TestFinishedCountsRun(t *testing.T) {
 	r, _, _ := setup()
 
-	c := metrics.ReportRuns.WithLabelValues("cron", "failed", "r1")
+	c := metrics.ReportRuns.WithLabelValues("cron", "failed")
 	before := testutil.ToFloat64(c)
 
-	r.finish(
-		t.Context(),
-		run(models.RunKindCron, models.RunStatusFailed, "boom"),
-	)
+	failed := run(models.RunKindCron, models.RunStatusFailed, "boom")
+
+	failed.ReportName = "internal_report_for_metrics_test"
+	failed.StartedAt = time.Now().Add(-time.Second)
+	failed.FinishedAt = time.Now()
+	r.finish(t.Context(), failed)
 
 	assert.InDelta(t, 1, testutil.ToFloat64(c)-before, 0)
+
+	scrape := httptest.NewRecorder()
+	promhttp.Handler().ServeHTTP(
+		scrape, httptest.NewRequest(http.MethodGet, "/metrics", http.NoBody),
+	)
+	require.Equal(t, http.StatusOK, scrape.Code)
+
+	body := scrape.Body.String()
+	assert.Contains(
+		t,
+		body,
+		`sbot_report_runs_total{kind="cron",status="failed"}`,
+	)
+	assert.Contains(
+		t,
+		body,
+		`sbot_report_run_duration_seconds_count{kind="cron"}`,
+	)
+	assert.NotContains(t, body, failed.ReportName)
+	assert.NotContains(t, body, "sbot_report_last_success_timestamp_seconds")
+	assert.NotRegexp(t, `[{,](report|card|login|token|ip)=`, body)
 }
 
 // TestFinishedRedactsSecrets проверяет удаление секретов из уведомления.
@@ -503,34 +488,4 @@ func TestRecordDuplicateIsNeutral(t *testing.T) {
 	r.finish(ctx, run(models.RunKindCron, models.RunStatusSuccess, ""))
 	require.Len(t, al.texts, 2)
 	assert.Contains(t, al.texts[1], "снова работает")
-}
-
-// TestRecordLastSuccessGauge проверяет обновление метрики последнего успешного запуска.
-func TestRecordLastSuccessGauge(t *testing.T) {
-	r, _, _ := setup()
-
-	ok := run(models.RunKindCron, models.RunStatusSuccess, "")
-
-	ok.ReportName = "last-success-test"
-	ok.FinishedAt = time.Unix(1700000000, 0)
-	r.finish(t.Context(), ok)
-
-	g := metrics.ReportLastSuccess.WithLabelValues("last-success-test")
-	assert.InDelta(t, 1700000000, testutil.ToFloat64(g), 0)
-
-	part := run(models.RunKindCron, models.RunStatusPartial, "")
-
-	part.ReportName = "last-success-test"
-	part.FinishedAt = time.Unix(1700000999, 0)
-	r.finish(t.Context(), part)
-
-	assert.InDelta(t, 1700000000, testutil.ToFloat64(g), 0)
-
-	tst := run(models.RunKindTest, models.RunStatusSuccess, "")
-
-	tst.ReportName = "last-success-test"
-	tst.FinishedAt = time.Unix(1700001999, 0)
-	r.finish(t.Context(), tst)
-
-	assert.InDelta(t, 1700000000, testutil.ToFloat64(g), 0)
 }

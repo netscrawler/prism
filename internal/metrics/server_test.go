@@ -3,7 +3,6 @@ package metrics
 import (
 	"context"
 	"errors"
-	"io"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -12,7 +11,7 @@ import (
 	"time"
 )
 
-// get выполняет тестовый HTTP-запрос к серверу метрик.
+// get выполняет запрос через реальный маршрутизатор сервера метрик.
 func get(
 	t *testing.T,
 	ping func(context.Context) error,
@@ -20,49 +19,58 @@ func get(
 ) (int, string) {
 	t.Helper()
 
-	ts := httptest.NewServer(NewServer("", ping, slog.Default()).srv.Handler)
-	t.Cleanup(ts.Close)
+	rec := httptest.NewRecorder()
+	handler := NewServer("", ping, slog.Default()).srv.Handler
+	handler.ServeHTTP(
+		rec,
+		httptest.NewRequest(http.MethodGet, path, http.NoBody),
+	)
 
-	resp, err := http.Get(ts.URL + path)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	defer func() { _ = resp.Body.Close() }()
-
-	b, _ := io.ReadAll(resp.Body)
-
-	return resp.StatusCode, string(b)
+	return rec.Code, rec.Body.String()
 }
 
 // TestHealthzOK проверяет успешный ответ проверки состояния.
 func TestHealthzOK(t *testing.T) {
-	code, body := get(t, func(context.Context) error { return nil }, "/healthz")
+	code, body := get(t, func(context.Context) error {
+		t.Fatal("liveness called readiness check")
+
+		return nil
+	}, "/healthz")
 	if code != 200 || body != "ok" {
 		t.Fatalf("got %d %q", code, body)
 	}
 }
 
-// TestHealthzError проверяет ответ при ошибке проверки состояния.
-func TestHealthzError(t *testing.T) {
-	code, body := get(
-		t,
-		func(context.Context) error { return errors.New("db down") },
-		"/healthz",
-	)
-	if code != 503 || !strings.Contains(body, "db down") {
+// TestReadyzOK проверяет успешный ответ проверки готовности.
+func TestReadyzOK(t *testing.T) {
+	code, body := get(t, func(context.Context) error { return nil }, "/readyz")
+	if code != http.StatusOK || body != "ok" {
 		t.Fatalf("got %d %q", code, body)
 	}
 }
 
-// TestHealthzTimeout проверяет ограничение времени проверки состояния.
-func TestHealthzTimeout(t *testing.T) {
+// TestReadyzError проверяет безопасный ответ при ошибке проверки готовности.
+func TestReadyzError(t *testing.T) {
+	code, body := get(
+		t,
+		func(context.Context) error {
+			return errors.New("postgres://user:password@db.internal/db")
+		},
+		"/readyz",
+	)
+	if code != http.StatusServiceUnavailable || body != "not ready\n" {
+		t.Fatalf("got %d %q", code, body)
+	}
+}
+
+// TestReadyzTimeout проверяет ограничение времени проверки готовности.
+func TestReadyzTimeout(t *testing.T) {
 	start := time.Now()
 	code, _ := get(t, func(ctx context.Context) error {
 		<-ctx.Done()
 
 		return ctx.Err()
-	}, "/healthz")
+	}, "/readyz")
 
 	if code != 503 {
 		t.Fatalf("got %d", code)

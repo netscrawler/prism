@@ -2,7 +2,6 @@ package auth
 
 import (
 	"context"
-	"log/slog"
 	"testing"
 	"time"
 
@@ -39,30 +38,23 @@ func TestPurgeTokens(t *testing.T) {
 	}
 }
 
-// TestRunTokenCleanup_CancelledContext проверяет остановку очистки токенов после отмены контекста.
-func TestRunTokenCleanup_CancelledContext(t *testing.T) {
+// TestPurgeSessions сверяет пороги очистки с таймаутами сессий.
+func TestPurgeSessions(t *testing.T) {
 	s, pool := newSessions(t)
 
-	pool.ExpectExec(purgeTokSQL).
-		WithArgs(purgeBefore()).
-		WillReturnResult(pgxmock.NewResult("DELETE", 0))
-	pool.ExpectExec("delete from telegram_link_issues").
-		WillReturnResult(pgxmock.NewResult("DELETE", 0))
+	pool.ExpectExec("DeleteStaleSessions").
+		WithArgs(
+			pgtype.Timestamptz{Time: testNow.Add(-IdleTimeout), Valid: true},
+			pgtype.Timestamptz{
+				Time:  testNow.Add(-AbsoluteTimeout),
+				Valid: true,
+			},
+		).
+		WillReturnResult(pgxmock.NewResult("DELETE", 2))
 
-	ctx, cancel := context.WithCancel(context.Background())
-	cancel()
-
-	done := make(chan struct{})
-
-	go func() {
-		s.RunTokenCleanup(ctx, slog.New(slog.DiscardHandler))
-		close(done)
-	}()
-
-	select {
-	case <-done:
-	case <-time.After(5 * time.Second):
-		t.Fatal("RunTokenCleanup did not exit")
+	n, err := s.PurgeSessions(t.Context())
+	if err != nil || n != 2 {
+		t.Fatalf("n=%d err=%v", n, err)
 	}
 
 	if err := pool.ExpectationsWereMet(); err != nil {

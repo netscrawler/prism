@@ -41,6 +41,12 @@ type LDAPSync struct {
 	now func() time.Time
 	// revoker отзывает доступ внутри транзакции.
 	revoker Revoker
+	status  atomic.Pointer[ldapSyncStatus]
+}
+
+type ldapSyncStatus struct {
+	lastSuccess   time.Time
+	lastErrorCode string
 }
 
 // NewLDAPSync создаёт задачу фоновой проверки.
@@ -50,6 +56,22 @@ func NewLDAPSync(pool SessionDB, directory ldap.Directory) *LDAPSync {
 	s.revoker = NewCredentialRevoker(func() time.Time { return s.now() })
 
 	return s
+}
+
+// SyncStatus возвращает время последнего успешного цикла и безопасный код текущей ошибки.
+func (s *LDAPSync) SyncStatus() (time.Time, string) {
+	if status := s.status.Load(); status != nil {
+		return status.lastSuccess, status.lastErrorCode
+	}
+
+	return time.Time{}, ""
+}
+
+func (s *LDAPSync) recordSyncError(code string) {
+	lastSuccess, _ := s.SyncStatus()
+	s.status.Store(
+		&ldapSyncStatus{lastSuccess: lastSuccess, lastErrorCode: code},
+	)
 }
 
 // Run проверяет учётки при запуске и затем по таймеру до отмены контекста.
@@ -87,6 +109,7 @@ func (s *LDAPSync) runOnce(ctx context.Context, log *slog.Logger) {
 	)
 	if err != nil {
 		if ctx.Err() == nil && !errors.Is(err, context.Canceled) {
+			s.recordSyncError("database")
 			metrics.RecordLDAPSyncErrors(0, 1)
 			log.ErrorContext(ctx, "list LDAP accounts for sync")
 		}
@@ -128,11 +151,19 @@ func (s *LDAPSync) runOnce(ctx context.Context, log *slog.Logger) {
 	}
 
 	if directoryErrors != 0 || databaseErrors != 0 {
+		code := "directory"
+		if databaseErrors != 0 {
+			code = "database"
+		}
+
+		s.recordSyncError(code)
 		log.WarnContext(ctx, "LDAP sync completed with errors",
 			slog.Int64("directory_errors", directoryErrors),
 			slog.Int64("storage_errors", databaseErrors))
 	} else if len(accounts) != 0 {
-		metrics.RecordLDAPSyncSuccess(s.now())
+		completed := s.now()
+		s.status.Store(&ldapSyncStatus{lastSuccess: completed})
+		metrics.RecordLDAPSyncSuccess(completed)
 	}
 }
 

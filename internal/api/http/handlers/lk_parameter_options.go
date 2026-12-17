@@ -79,6 +79,7 @@ func (h *RunsHandler) ParameterOptions(publicOrigin string) http.HandlerFunc {
 		defer file.Close()
 
 		w.Header().Set("Content-Type", "application/json")
+		w.Header().Set("Content-Disposition", "inline")
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 
 		if _, err := io.Copy(w, file); err != nil && ctx.Err() == nil {

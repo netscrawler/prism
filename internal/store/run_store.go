@@ -9,6 +9,7 @@ import (
 
 	"support_bot/internal/db/sqlcgen"
 	"support_bot/internal/models"
+	"support_bot/internal/runlog"
 	"support_bot/internal/runqueue"
 
 	"github.com/google/uuid"
@@ -19,12 +20,31 @@ import (
 
 // RunStore читает журнал запусков и телеметрию графа.
 type RunStore struct {
-	q *sqlcgen.Queries
+	q         *sqlcgen.Queries
+	retention time.Duration
 }
 
 // NewRunStore создаёт хранилище истории запусков отчётов.
-func NewRunStore(pool *pgxpool.Pool) *RunStore {
-	return &RunStore{q: sqlcgen.New(pool)}
+func NewRunStore(pool *pgxpool.Pool, retention time.Duration) *RunStore {
+	if retention <= 0 {
+		retention = runlog.DefaultRetention
+	}
+
+	return &RunStore{q: sqlcgen.New(pool), retention: retention}
+}
+
+func (s *RunStore) journalCutoff() pgtype.Timestamptz {
+	return pgtype.Timestamptz{Time: time.Now().Add(-s.retention), Valid: true}
+}
+
+// PurgeJournal удаляет завершённые запуски после срока хранения журнала.
+func (s *RunStore) PurgeJournal(ctx context.Context) (int64, error) {
+	n, err := s.q.DeleteReportRunsBefore(ctx, s.journalCutoff())
+	if err != nil {
+		return 0, fmt.Errorf("delete expired runs: %w", err)
+	}
+
+	return n, nil
 }
 
 // PreviousStatus возвращает предыдущий завершённый cron/manual запуск того же отчёта.
@@ -75,8 +95,9 @@ func (s *RunStore) List(
 	limit int,
 ) ([]models.Run, error) {
 	rows, err := s.q.ListReportRuns(ctx, sqlcgen.ListReportRunsParams{
-		ReportName: reportName,
-		Limit:      int32(limit), //nolint:gosec // limit мал
+		ReportName:      reportName,
+		RetentionCutoff: s.journalCutoff(),
+		Limit:           int32(limit), //nolint:gosec // limit мал
 	})
 	if err != nil {
 		return nil, err
@@ -161,19 +182,4 @@ func decodeRunNodeTelemetry(
 	}
 
 	return node, nil
-}
-
-// DeleteOlderThan удаляет запуски отчётов до указанного времени и возвращает число удалённых строк.
-func (s *RunStore) DeleteOlderThan(
-	ctx context.Context,
-	before time.Time,
-) (int64, error) {
-	if err := s.q.DeleteExpiredRunIdempotencyKeys(ctx); err != nil {
-		return 0, fmt.Errorf("delete expired run idempotency keys: %w", err)
-	}
-
-	return s.q.DeleteReportRunsBefore(
-		ctx,
-		pgtype.Timestamptz{Time: before, Valid: true},
-	)
 }

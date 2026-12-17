@@ -712,7 +712,7 @@ func newLKRunFixtureWithSnapshots(
 	)
 	deps.Runs = handlers.NewRunsHandler(
 		fixture.admission,
-		store.NewRunStore(pool),
+		store.NewRunStore(pool, 0),
 		artifacts,
 		log,
 	)

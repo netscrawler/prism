@@ -135,8 +135,8 @@ func newScriptStore(rdb *postgres.DB) *reportstore.ScriptStore {
 }
 
 // newRunStore создаёт хранилище истории запусков отчётов.
-func newRunStore(rdb *postgres.DB) *reportstore.RunStore {
-	return reportstore.NewRunStore(rdb.GetConn())
+func newRunStore(rdb *postgres.DB, cfg *config.Config) *reportstore.RunStore {
+	return reportstore.NewRunStore(rdb.GetConn(), cfg.Runs.Retention)
 }
 
 // newRunAlerter создаёт Telegram-оповещатель об ошибках запусков.
@@ -156,25 +156,14 @@ func newAlertProcessor(
 	return alert.New(rdb.GetConn(), dispatcher.SendAlert, log)
 }
 
-// newRunRecorder создаёт регистратор истории запусков и подключает его жизненный цикл.
+// newRunRecorder создаёт регистратор истории запусков.
 func newRunRecorder(
-	appCtx context.Context,
 	store *reportstore.RunStore,
 	alerter runlog.Alerter,
 	alerts *alert.Processor,
-	cfg *config.Config,
 	log *slog.Logger,
-	lc fx.Lifecycle,
 ) *runlog.Recorder {
-	rec := runlog.New(store, alerter, alerts.Process, cfg.Runs, log)
-
-	lc.Append(fx.Hook{OnStart: func(context.Context) error {
-		rec.Start(appCtx)
-
-		return nil
-	}})
-
-	return rec
+	return runlog.New(store, alerter, alerts.Process, log)
 }
 
 // newDeleter создаёт обработчик удаления отправленных сообщений.

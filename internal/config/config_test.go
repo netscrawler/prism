@@ -234,6 +234,30 @@ func TestAuditRetention(t *testing.T) {
 	require.ErrorContains(t, cfg.Validate(), "retention.audit")
 }
 
+// TestRunRetention проверяет значение по умолчанию и отклонение неположительных сроков.
+func TestRunRetention(t *testing.T) {
+	t.Setenv("RUNS_RETENTION", "")
+	require.NoError(t, os.Unsetenv("RUNS_RETENTION"))
+
+	cfg := loadYAML(t, "{}\n")
+	require.Equal(t, config.Default().Runs.Retention, cfg.Runs.Retention)
+	require.Equal(t, 8760*time.Hour, cfg.Runs.Retention)
+
+	const wantError = "runs.retention: must be positive"
+
+	for _, value := range []string{"0s", "-1h"} {
+		cfg = loadYAML(t, "runs:\n  retention: "+value+"\n")
+		require.ErrorContains(t, cfg.Validate(), wantError)
+	}
+
+	for _, value := range []string{"0s", "-1h"} {
+		t.Setenv("RUNS_RETENTION", value)
+
+		cfg = loadYAML(t, "runs:\n  retention: 72h\n")
+		require.ErrorContains(t, cfg.Validate(), wantError)
+	}
+}
+
 func TestLoadJobs(t *testing.T) {
 	for _, key := range []string{
 		"JOBS_CONCURRENCY", "JOBS_QUEUE_SIZE", "JOBS_RUN_TIMEOUT",

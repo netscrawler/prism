@@ -23,6 +23,7 @@ func TestRunQueueMetrics(t *testing.T) {
 			AddRow("queued", "lk", int64(2)).
 			AddRow("queued", "cron", int64(1)).
 			AddRow("running", "public", int64(1)).
+			AddRow("running", "lk", int64(2)).
 			AddRow("cancelled", "test", int64(1)).
 			AddRow("skipped", "cron", int64(1)),
 	)
@@ -43,7 +44,11 @@ func TestRunQueueMetrics(t *testing.T) {
 		sbot_run_queue_depth 3
 		# HELP sbot_run_queue_running Исполняемые запуски.
 		# TYPE sbot_run_queue_running gauge
-		sbot_run_queue_running 1
+		sbot_run_queue_running 3
+		# HELP sbot_run_queue_running_by_kind Исполняемые запуски по типу.
+		# TYPE sbot_run_queue_running_by_kind gauge
+		sbot_run_queue_running_by_kind{kind="lk"} 2
+		sbot_run_queue_running_by_kind{kind="public"} 1
 	`)))
 	require.NoError(t, pool.ExpectationsWereMet())
 }

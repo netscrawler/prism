@@ -16,8 +16,7 @@ import (
 )
 
 const (
-	leaseCheckInterval  = time.Second
-	liveCleanupInterval = 10 * time.Minute
+	leaseCheckInterval = time.Second
 
 	// ShutdownCleanupTimeout оставляет время на запись итогов и закрытие соединения.
 	ShutdownCleanupTimeout = 2 * dbTimeout
@@ -140,18 +139,6 @@ func (e *Executor) Start(
 			e.closeLease(lease)
 
 			return err
-		}
-
-		if _, err := e.artifacts.Cleanup(ctx); err != nil {
-			e.closeLease(lease)
-
-			return fmt.Errorf("clean artifact storage on startup: %w", err)
-		}
-
-		if err := e.artifacts.CleanupDashboards(ctx); err != nil {
-			e.closeLease(lease)
-
-			return fmt.Errorf("clean dashboard storage on startup: %w", err)
 		}
 	}
 
@@ -279,10 +266,6 @@ func (e *Executor) supervise(
 		components.Go(func() { schedule(claims) })
 	}
 
-	if handle != nil || e.artifacts != nil {
-		components.Go(func() { e.cleanArtifacts(claims) })
-	}
-
 	finished, markFinished := context.WithCancel(context.WithoutCancel(runs))
 
 	go func() {
@@ -309,58 +292,6 @@ func (e *Executor) supervise(
 			}
 		}
 	}
-}
-
-func (e *Executor) cleanArtifacts(ctx context.Context) {
-	ticker := time.NewTicker(time.Hour)
-	defer ticker.Stop()
-
-	daily := time.NewTicker(24 * time.Hour)
-	defer daily.Stop()
-
-	live := time.NewTicker(liveCleanupInterval)
-	defer live.Stop()
-
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case <-ticker.C:
-			if e.artifacts != nil {
-				if _, err := e.artifacts.Cleanup(
-					ctx,
-				); err != nil &&
-					ctx.Err() == nil {
-					e.log.Warn("artifact cleanup failed")
-				}
-			}
-
-		case <-daily.C:
-			if e.artifacts != nil {
-				if err := e.artifacts.CleanupDashboards(
-					ctx,
-				); err != nil &&
-					ctx.Err() == nil {
-					e.log.Warn("dashboard cleanup failed")
-				}
-			}
-
-		case <-live.C:
-			if err := e.cleanLive(ctx); err != nil && ctx.Err() == nil {
-				e.log.Warn("live dashboard cleanup failed")
-			}
-		}
-	}
-}
-
-func (e *Executor) cleanLive(ctx context.Context) error {
-	if e.artifacts == nil {
-		return sqlcgen.New(e.queue.pool).DeleteExpiredLiveResults(ctx)
-	}
-
-	_, err := e.artifacts.CleanupLive(ctx)
-
-	return err
 }
 
 func (e *Executor) stopAdmission() {

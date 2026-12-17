@@ -18,6 +18,10 @@ var (
 	runQueueRunning = prometheus.NewDesc(
 		"sbot_run_queue_running", "Исполняемые запуски.", nil, nil,
 	)
+	runQueueRunningByKind = prometheus.NewDesc(
+		"sbot_run_queue_running_by_kind", "Исполняемые запуски по типу.",
+		[]string{lKind}, nil,
+	)
 	runQueueCompleted = prometheus.NewDesc(
 		"sbot_run_queue_completed",
 		"Завершённые запуски в журнале по состоянию и типу.",
@@ -44,6 +48,8 @@ func (c runQueueCollector) Describe(out chan<- *prometheus.Desc) {
 
 	out <- runQueueRunning
 
+	out <- runQueueRunningByKind
+
 	out <- runQueueCompleted
 }
 
@@ -67,6 +73,10 @@ func (c runQueueCollector) Collect(out chan<- prometheus.Metric) {
 			queued += count
 		case "running":
 			running += count
+			out <- prometheus.MustNewConstMetric(
+				runQueueRunningByKind, prometheus.GaugeValue, count, row.Kind,
+			)
+
 		default:
 			out <- prometheus.MustNewConstMetric(
 				runQueueCompleted, prometheus.GaugeValue, count, row.State, row.Kind,

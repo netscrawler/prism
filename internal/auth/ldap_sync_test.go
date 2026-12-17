@@ -96,6 +96,11 @@ func TestLDAPSyncMetrics(t *testing.T) {
 		WithArgs(pgxmock.AnyArg(), pgxmock.AnyArg(), pgxmock.AnyArg()).
 		WillReturnError(errors.New("query failed"))
 	s.runOnce(t.Context(), log)
+
+	lastSuccess, statusCode := s.SyncStatus()
+	require.True(t, lastSuccess.IsZero())
+	require.Equal(t, "database", statusCode)
+
 	pool.ExpectQuery(list).
 		WithArgs(pgxmock.AnyArg(), pgxmock.AnyArg(), pgxmock.AnyArg()).
 		WillReturnError(context.Canceled)
@@ -108,6 +113,10 @@ func TestLDAPSyncMetrics(t *testing.T) {
 		WillReturnRows(rows().AddRow(candidate.ID, candidate.ObjectGuid, candidate.Revision,
 			candidate.AdCheckedAt, candidate.MappingsRevision))
 	s.runOnce(t.Context(), log)
+
+	lastSuccess, statusCode = s.SyncStatus()
+	require.True(t, lastSuccess.IsZero())
+	require.Equal(t, "directory", statusCode)
 
 	age, directoryErrors, databaseErrors := ldapSyncMetrics(t)
 	require.InDelta(t, previousDirectoryErrors+1, directoryErrors, 0)
@@ -136,6 +145,10 @@ func TestLDAPSyncMetrics(t *testing.T) {
 		WillReturnResult(pgxmock.NewResult("UPDATE", 1))
 	pool.ExpectCommit()
 	s.runOnce(t.Context(), log)
+
+	lastSuccess, statusCode = s.SyncStatus()
+	require.Equal(t, now, lastSuccess)
+	require.Empty(t, statusCode)
 
 	oldAge, _, _ := ldapSyncMetrics(t)
 	require.GreaterOrEqual(t, oldAge, time.Hour.Seconds())

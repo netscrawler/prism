@@ -8,7 +8,6 @@ import (
 	"html"
 	"log/slog"
 	"sync"
-	"time"
 
 	"support_bot/internal/metrics"
 	"support_bot/internal/models"
@@ -17,14 +16,9 @@ import (
 	"github.com/google/uuid"
 )
 
-// Значения ниже задают ограничения и интервалы журнала запусков.
 const (
 	// maxErrRunes ограничивает длину текста ошибки в уведомлении числом рун.
 	maxErrRunes = 500
-	// cleanupInterval задаёт период удаления устаревших записей журнала.
-	cleanupInterval = 24 * time.Hour
-	// DefaultRetention задаёт срок хранения журнала без явной настройки.
-	DefaultRetention = 365 * 24 * time.Hour
 )
 
 // Store хранит историю запусков и возвращает сведения о предыдущих запусках.
@@ -36,8 +30,6 @@ type Store interface {
 		ctx context.Context,
 		reportName string,
 	) (string, bool, error)
-	// DeleteOlderThan удаляет записи старше заданного времени и возвращает их число.
-	DeleteOlderThan(ctx context.Context, before time.Time) (int64, error)
 }
 
 // Recorder записывает историю запусков, метрики и уведомления о смене состояния.
@@ -48,8 +40,6 @@ type Recorder struct {
 	alerter Alerter
 	// processRules запускает правила после записи итога.
 	processRules func(context.Context, models.Run) (bool, error)
-	// cfg содержит настройки уведомлений или срока хранения.
-	cfg Config
 	// log записывает ошибки журнала и уведомлений.
 	log *slog.Logger
 	// Блокировки удерживают порядок записи и проверки правил одного отчёта.
@@ -57,23 +47,17 @@ type Recorder struct {
 	reportLocks    [32]sync.Mutex
 }
 
-// New создаёт регистратор запусков с заданным сроком хранения.
+// New создаёт регистратор запусков.
 func New(
 	store Store,
 	alerter Alerter,
 	processRules func(context.Context, models.Run) (bool, error),
-	cfg Config,
 	log *slog.Logger,
 ) *Recorder {
-	if cfg.Retention <= 0 {
-		cfg.Retention = DefaultRetention
-	}
-
 	return &Recorder{
 		store:          store,
 		alerter:        alerter,
 		processRules:   processRules,
-		cfg:            cfg,
 		log:            log,
 		reportLockSeed: maphash.MakeSeed(),
 	}
@@ -134,18 +118,12 @@ func (r *Recorder) record(ctx context.Context, run models.Run) string {
 
 	run.Error = secret.Redact(run.Error)
 
-	metrics.ReportRuns.WithLabelValues(string(run.Kind), string(run.Status), run.ReportName).
+	metrics.ReportRuns.WithLabelValues(string(run.Kind), string(run.Status)).
 		Inc()
 
 	if !run.StartedAt.IsZero() {
-		metrics.ReportRunDuration.WithLabelValues(string(run.Kind), run.ReportName).
+		metrics.ReportRunDuration.WithLabelValues(string(run.Kind)).
 			Observe(run.FinishedAt.Sub(run.StartedAt).Seconds())
-	}
-
-	// test/lk не должны маскировать падающий по cron отчёт.
-	if track && run.Status == models.RunStatusSuccess {
-		metrics.ReportLastSuccess.WithLabelValues(run.ReportName).
-			Set(float64(run.FinishedAt.Unix()))
 	}
 
 	// Дубль нейтрален: не уведомляет и не считается предыдущим запуском.
@@ -221,30 +199,4 @@ func truncate(s string) string {
 	}
 
 	return string(rs[:maxErrRunes]) + "…"
-}
-
-// Start раз в сутки удаляет записи старше retention; выходит по ctx.Done().
-func (r *Recorder) Start(ctx context.Context) {
-	go func() {
-		t := time.NewTicker(cleanupInterval)
-		defer t.Stop()
-
-		for {
-			n, err := r.store.DeleteOlderThan(
-				ctx,
-				time.Now().Add(-r.cfg.Retention),
-			)
-			if err != nil {
-				r.log.ErrorContext(ctx, "runlog: purge journal", "error", err)
-			} else {
-				r.log.InfoContext(ctx, "runlog: purge journal", "deleted", n)
-			}
-
-			select {
-			case <-ctx.Done():
-				return
-			case <-t.C:
-			}
-		}
-	}()
 }

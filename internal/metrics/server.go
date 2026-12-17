@@ -18,31 +18,37 @@ type Server struct {
 	log *slog.Logger
 }
 
-// NewServer создаёт сервер с маршрутами /metrics и /healthz.
+// NewServer создаёт сервер с маршрутами /metrics, /healthz и /readyz.
 func NewServer(
 	addr string,
-	ping func(context.Context) error,
+	checkReady func(context.Context) error,
 	log *slog.Logger,
 ) *Server {
 	mux := http.NewServeMux()
 	mux.Handle("/metrics", promhttp.Handler())
-	mux.HandleFunc("/healthz", func(w http.ResponseWriter, r *http.Request) {
-		ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
-		defer cancel()
 
-		if err := ping(ctx); err != nil {
-			http.Error(w, err.Error(), http.StatusServiceUnavailable)
-
-			return
-		}
-
+	writeOK := func(w http.ResponseWriter, r *http.Request) {
 		if _, err := w.Write([]byte("ok")); err != nil {
-			slog.ErrorContext(
+			log.ErrorContext(
 				r.Context(),
 				"write health response",
 				slog.Any("error", err),
 			)
 		}
+	}
+
+	mux.HandleFunc("GET /healthz", writeOK)
+	mux.HandleFunc("GET /readyz", func(w http.ResponseWriter, r *http.Request) {
+		ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
+		defer cancel()
+
+		if err := checkReady(ctx); err != nil || ctx.Err() != nil {
+			http.Error(w, "not ready", http.StatusServiceUnavailable)
+
+			return
+		}
+
+		writeOK(w, r)
 	})
 
 	return &Server{

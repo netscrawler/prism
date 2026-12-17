@@ -8,6 +8,7 @@ import (
 	"slices"
 	"time"
 
+	"support_bot/internal/component"
 	"support_bot/internal/metrics"
 	"support_bot/internal/models"
 	"support_bot/internal/pkg/logger"
@@ -34,9 +35,10 @@ func (n graphNode) finishTelemetry(
 	err error,
 ) {
 	record := n.telemetry
+	elapsed := time.Since(started)
 
 	record.StartedAt = &started
-	record.DurationMS = time.Since(started).Milliseconds()
+	record.DurationMS = elapsed.Milliseconds()
 	record.State = string(n.result.Status)
 
 	switch {
@@ -67,6 +69,16 @@ func (n graphNode) finishTelemetry(
 	case n.result.Status == Warned:
 		record.Code = "assertion_failed"
 		record.Message = "Проверка данных не пройдена."
+	}
+
+	if n.kind == component.Source {
+		metrics.CollectorDuration.WithLabelValues(record.Component).
+			Observe(elapsed.Seconds())
+
+		if record.State == string(Failed) {
+			metrics.CollectorErrors.WithLabelValues(record.Component, metrics.Reason(err)).
+				Inc()
+		}
 	}
 
 	for _, name := range slices.Sorted(maps.Keys(n.result.Tables)) {

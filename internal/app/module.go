@@ -3,12 +3,10 @@ package app
 
 import (
 	"context"
-	"log/slog"
 	"sync"
 
 	apihttp "support_bot/internal/api/http"
-	"support_bot/internal/audit"
-	"support_bot/internal/config"
+	"support_bot/internal/cleanup"
 	"support_bot/internal/db/sqlcgen"
 	"support_bot/internal/metrics"
 	"support_bot/internal/orchestrator"
@@ -30,7 +28,7 @@ var Module = fx.Options(
 	telegramModule,
 	reportPipelineModule,
 	httpModule,
-	fx.Provide(newArtifactStore, newRunQueue, newRunExecutor),
+	fx.Provide(newArtifactStore, newRunQueue, newRunExecutor, newCleanup),
 	// fx's dependency graph is lazy — these components have no other
 	// dependents, so force their construction here to register their
 	// fx.Lifecycle hooks.
@@ -52,8 +50,7 @@ var Module = fx.Options(
 		orch *orchestrator.Orchestrator,
 		snapshots store.RunSnapshots,
 		db *postgres.DB,
-		cfg *config.Config,
-		log *slog.Logger,
+		cleanups *cleanup.Scheduler,
 	) {
 		queries := sqlcgen.New(db.GetConn())
 		queue.SetRunPreparer(orch.PrepareQueuedRun(
@@ -78,14 +75,7 @@ var Module = fx.Options(
 						var workers sync.WaitGroup
 
 						workers.Go(func() { deleter.Run(ctx) })
-						workers.Go(func() {
-							audit.RunRetention(
-								ctx,
-								queries,
-								cfg.Retention.Audit,
-								log,
-							)
-						})
+						workers.Go(func() { cleanups.Run(ctx) })
 						scheduler.Run(ctx)
 						workers.Wait()
 					},

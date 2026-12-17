@@ -7,10 +7,10 @@
 ## Requirements
 
 ### Requirement: Отдельный внутренний адрес
-Эндпоинты `/metrics` и `/healthz` SHALL обслуживаться отдельным HTTP-сервером на адресе `metrics.addr` (по умолчанию `127.0.0.1:9090`), если `metrics.enabled` равен `true`. По умолчанию `metrics.enabled` равен `false`, и сервер не запускается. Публичный HTTP API MUST NOT отдавать эти эндпоинты.
+Эндпоинты `/metrics`, `/healthz` и `/readyz` SHALL обслуживаться отдельным HTTP-сервером на адресе `metrics.addr` (по умолчанию `127.0.0.1:9090`), если `metrics.enabled` равен `true`. По умолчанию `metrics.enabled` равен `false`, и сервер не запускается. Публичный HTTP API MUST NOT отдавать эти эндпоинты.
 
 #### Scenario: Запрос метрик на публичный порт
-- **WHEN** клиент запрашивает `/metrics` на порту публичного API
+- **WHEN** клиент запрашивает `/metrics`, `/healthz` или `/readyz` на порту публичного API
 - **THEN** ответ 404
 
 #### Scenario: Сервер отключён
@@ -18,29 +18,29 @@
 - **THEN** бот стартует, внутренний сервер не слушает ни один порт
 
 ### Requirement: Healthcheck
-`GET /healthz` SHALL отвечать `200` с телом `ok`, если PostgreSQL ответил на ping не дольше чем за 2 секунды, и `503` с текстом ошибки в остальных случаях. Доступность внешних источников (Metabase, Jira, Prometheus и т.д.) и Telegram на ответ MUST NOT влиять.
+`GET /healthz` SHALL отвечать `200` с телом `ok` без обращения к БД и внешним сервисам. `GET /readyz` SHALL отвечать `200` с телом `ok`, если сервис готов по требованиям `system-status`, или `503` с безопасным сообщением.
 
 #### Scenario: База недоступна
 - **WHEN** PostgreSQL не отвечает
-- **THEN** `/healthz` отвечает 503 не дольше чем через ~2 секунды
+- **THEN** `/healthz` отвечает 200, а `/readyz` отвечает 503 не позднее чем через ~2 секунды
 
 #### Scenario: Metabase лежит
-- **WHEN** Metabase недоступен, а PostgreSQL отвечает
-- **THEN** `/healthz` отвечает 200
+- **WHEN** Metabase недоступен, а все проверки готовности проходят
+- **THEN** `/healthz` и `/readyz` отвечают 200
 
 ### Requirement: Метрики запусков отчётов
-`/metrics` SHALL отдавать счётчик запусков отчётов по типу, статусу и имени отчёта и гистограмму длительности запусков по типу и имени отчёта. Значения SHALL совпадать с записями журнала запусков с момента старта процесса.
+`/metrics` SHALL отдавать счётчик запусков отчётов по типу и итогу и гистограмму длительности запусков по типу. Метки с именем отчёта, логином, токеном и IP MUST NOT использоваться. Значения SHALL совпадать с записями журнала запусков с момента старта процесса.
 
 #### Scenario: Упавший запуск
-- **WHEN** запуск отчёта `daily` по cron завершился статусом `failed`
-- **THEN** `sbot_report_runs_total{kind="cron",status="failed",report="daily"}` увеличился на 1
+- **WHEN** запуск отчёта по cron завершился итогом `failed`
+- **THEN** `sbot_report_runs_total{kind="cron",status="failed"}` увеличился на 1, метки `report` нет
 
 ### Requirement: Метрики сбора и доставки
-`/metrics` SHALL отдавать длительность и число ошибок сбора по типу запроса (`mb`, `pg`, `prom` и т.д.), имени отчёта и названию карточки, а ошибки — ещё по причине. Гистограмма длительности сбора SHALL различать сборы до 600 секунд. `/metrics` SHALL отдавать число повторов, успешных отправок, длительность и итоговых ошибок (с причиной) по операции канала доставки.
+`/metrics` SHALL отдавать длительность и число ошибок сбора по компоненту источника (`src.postgres`, `src.prometheus` и т.д.), а ошибки — ещё по причине; метки с именем отчёта и узла MUST NOT использоваться. Гистограмма длительности сбора SHALL различать сборы до 600 секунд. `/metrics` SHALL отдавать число повторов, успешных отправок, длительность и итоговых ошибок (с причиной) по операции канала доставки.
 
 #### Scenario: Ошибка запроса pg
-- **WHEN** запрос типа `pg` карточки `orders` отчёта `daily` завершился ошибкой
-- **THEN** `sbot_collector_errors_total{type="pg",report="daily",card="orders",reason="other"}` увеличился на 1
+- **WHEN** узел `src.postgres` завершился ошибкой
+- **THEN** `sbot_collector_errors_total{component="src.postgres",reason="other"}` увеличился на 1
 
 #### Scenario: Повтор отправки
 - **WHEN** отправка документа в Telegram прошла со второй попытки
@@ -64,17 +64,6 @@
 - **WHEN** Telegram ответил ошибкой с кодом 403
 - **THEN** ошибка учтена с `reason="http_4xx"`
 
-### Requirement: Время последнего успешного запуска
-`/metrics` SHALL отдавать `sbot_report_last_success_timestamp_seconds{report}` — unix-время завершения последнего запуска отчёта вида `cron` или `manual` со статусом `success` с момента старта процесса. Другие статусы и виды `test`, `lk` значение MUST NOT менять.
-
-#### Scenario: Частичный запуск
-- **WHEN** запуск отчёта `daily` завершился статусом `partial`
-- **THEN** `sbot_report_last_success_timestamp_seconds{report="daily"}` не изменился
-
-#### Scenario: Тестовый запуск из админки
-- **WHEN** тестовый запуск отчёта `daily` завершился статусом `success`
-- **THEN** `sbot_report_last_success_timestamp_seconds{report="daily"}` не изменился
-
 ### Requirement: Учёт доставки по получателям
 `/metrics` SHALL отдавать `sbot_delivery_recipient_total{channel,status,reason}`: каждая попытка доставить сообщение получателю учитывается ровно один раз со `status` `ok` или `failed`, включая ошибки до обращения к каналу. `channel` — `tg`, `max`, `smtp`, `smb` или `unknown` для неподдерживаемого типа получателя.
 
@@ -87,11 +76,11 @@
 - **THEN** `sbot_delivery_recipient_total{channel="unknown",status="failed",reason="other"}` увеличился на 1
 
 ### Requirement: HTTP-повторы к источникам
-`/metrics` SHALL отдавать по хосту источника число повторов HTTP-запроса из-за сетевой ошибки (`sbot_source_http_retries_total{host}`) и число запросов, не удавшихся после всех повторов (`sbot_source_http_failures_total{host,reason}`).
+`/metrics` SHALL отдавать число повторов HTTP-запросов к источникам и число неудачных запросов после повторов с меткой причины. Адрес источника MUST NOT попадать в метки.
 
 #### Scenario: Источник недоступен
-- **WHEN** запрос к `metabase.local` падал сетевой ошибкой во всех попытках
-- **THEN** `sbot_source_http_retries_total{host="metabase.local"}` увеличился на 3, `sbot_source_http_failures_total{host="metabase.local"}` — на 1
+- **WHEN** источник отклонял TCP-подключение во всех четырёх попытках
+- **THEN** `sbot_source_http_retries_total` увеличился на 3, `sbot_source_http_failures_total{reason="other"}` — на 1
 
 ### Requirement: Метрики публичного HTTP API
 `/metrics` SHALL отдавать `sbot_http_requests_total{route,code}` и `sbot_http_request_duration_seconds{route}`, где `route` — шаблон маршрута, без значений параметров пути. Запросы, не совпавшие ни с одним маршрутом, MAY не учитываться.
@@ -146,3 +135,17 @@
 #### Scenario: Ошибка SQL-узла
 - **WHEN** узел `xf.sql` завершился `sql_failed`
 - **THEN** счётчик ошибок узлов с `component="xf.sql"` и `code="sql_failed"` увеличился на 1, без метки отчёта
+
+### Requirement: Метрики очереди, планировщика, LDAP и хранилища
+`/metrics` SHALL отдавать длину очереди, число исполняемых и завершённых запусков по состоянию и типу, время генерации, число доставок `failed` и `unknown`, задержку и ошибки применения расписаний, возраст и ошибки синхронизации LDAP, объём артефактов и результат очистки. Метки с именем отчёта, логином, токеном и IP MUST NOT использоваться.
+
+#### Scenario: Очередь
+- **WHEN** в очереди 5 заданий
+- **THEN** метрика длины очереди равна 5
+
+### Requirement: Метрики API личного кабинета
+HTTP-метрики ЛК SHALL использовать шаблон маршрута, а не фактический путь, и дополняться счётчиком входов по источнику (`local`, `ldap`) и результату. Длительность запроса измеряется на сервере без скачивания тела файла.
+
+#### Scenario: Маршрут с ID
+- **WHEN** запрошен `GET /api/v1/lk/reports/<uuid>`
+- **THEN** метрика записана с маршрутом `/api/v1/lk/reports/{id}`

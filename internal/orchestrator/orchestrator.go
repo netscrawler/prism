@@ -17,6 +17,7 @@ import (
 	"support_bot/internal/dsl"
 	"support_bot/internal/export/layout"
 	"support_bot/internal/generator"
+	"support_bot/internal/metrics"
 	"support_bot/internal/models"
 	"support_bot/internal/pipeline"
 	"support_bot/internal/pkg/secret"
@@ -518,7 +519,12 @@ func (o *Orchestrator) generate(
 		report.IgnoreEvaluate = true
 	}
 
+	started := time.Now()
 	result, err := o.gen.Execute(ctx, report, snapshot)
+
+	metrics.ReportGenerationDuration.WithLabelValues(string(run.Kind)).
+		Observe(time.Since(started).Seconds())
+
 	if result.Pipeline != nil {
 		run.Nodes = result.Pipeline.Telemetry
 	}

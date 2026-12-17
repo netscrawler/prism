@@ -132,7 +132,7 @@ func TestRunStore_List(t *testing.T) {
 	}
 	moment := pgtype.Timestamptz{Time: started, Valid: true}
 
-	pool.ExpectQuery("from runs").WithArgs("r", int32(5)).
+	pool.ExpectQuery("from runs").WithArgs("r", pgxmock.AnyArg(), int32(5)).
 		WillReturnRows(pgxmock.NewRows([]string{
 			"id",
 			"report_name",
@@ -210,17 +210,17 @@ func TestRunStore_List(t *testing.T) {
 	require.NoError(t, pool.ExpectationsWereMet())
 }
 
-// TestRunStore_DeleteOlderThan проверяет удаление старых запусков и число удалённых строк.
-func TestRunStore_DeleteOlderThan(t *testing.T) {
+// TestRunStore_PurgeJournal проверяет удаление старых запусков и число удалённых строк.
+func TestRunStore_PurgeJournal(t *testing.T) {
 	s, pool := newRunStoreForTest(t)
 
-	pool.ExpectExec("delete from idempotency_keys").
-		WillReturnResult(pgxmock.NewResult("DELETE", 1))
 	pool.ExpectExec("delete from runs").WithArgs(pgxmock.AnyArg()).
 		WillReturnResult(pgxmock.NewResult("DELETE", 7))
 
-	n, err := s.DeleteOlderThan(context.Background(), time.Now())
+	n, err := s.PurgeJournal(t.Context())
 	if err != nil || n != 7 {
 		t.Fatalf("got (%d, %v), want (7, nil)", n, err)
 	}
+
+	require.NoError(t, pool.ExpectationsWereMet())
 }

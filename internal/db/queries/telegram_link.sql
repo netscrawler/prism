@@ -20,6 +20,9 @@ values ($1, statement_timestamp());
 delete from telegram_link_issues
 where issued_at <= statement_timestamp() - interval '1 hour';
 
+-- name: DeleteExpiredTelegramLinkCodes :execrows
+delete from telegram_link_codes where expires_at <= statement_timestamp();
+
 -- name: UpsertTelegramLinkCode :one
 insert into telegram_link_codes (account_id, code_hash, expires_at, created_at)
 values ($1, $2, statement_timestamp() + interval '10 minutes', statement_timestamp())

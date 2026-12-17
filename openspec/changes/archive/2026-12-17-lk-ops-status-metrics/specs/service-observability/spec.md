@@ -2,6 +2,28 @@
 
 ## MODIFIED Requirements
 
+### Requirement: Отдельный внутренний адрес
+Эндпоинты `/metrics`, `/healthz` и `/readyz` SHALL обслуживаться отдельным HTTP-сервером на адресе `metrics.addr` (по умолчанию `127.0.0.1:9090`), если `metrics.enabled` равен `true`. По умолчанию `metrics.enabled` равен `false`, и сервер не запускается. Публичный HTTP API MUST NOT отдавать эти эндпоинты.
+
+#### Scenario: Запрос метрик на публичный порт
+- **WHEN** клиент запрашивает `/metrics`, `/healthz` или `/readyz` на порту публичного API
+- **THEN** ответ 404
+
+#### Scenario: Сервер отключён
+- **WHEN** `metrics.enabled` не задан или равен `false`
+- **THEN** бот стартует, внутренний сервер не слушает ни один порт
+
+### Requirement: Healthcheck
+`GET /healthz` SHALL отвечать `200` с телом `ok` без обращения к БД и внешним сервисам. `GET /readyz` SHALL отвечать `200` с телом `ok`, если сервис готов по требованиям `system-status`, или `503` с безопасным сообщением.
+
+#### Scenario: База недоступна
+- **WHEN** PostgreSQL не отвечает
+- **THEN** `/healthz` отвечает 200, а `/readyz` отвечает 503 не позднее чем через ~2 секунды
+
+#### Scenario: Metabase лежит
+- **WHEN** Metabase недоступен, а все проверки готовности проходят
+- **THEN** `/healthz` и `/readyz` отвечают 200
+
 ### Requirement: Метрики запусков отчётов
 `/metrics` SHALL отдавать счётчик запусков отчётов по типу и итогу и гистограмму длительности запусков по типу. Метки с именем отчёта, логином, токеном и IP MUST NOT использоваться. Значения SHALL совпадать с записями журнала запусков с момента старта процесса.
 
@@ -19,6 +41,13 @@
 #### Scenario: Повтор отправки
 - **WHEN** отправка документа в Telegram прошла со второй попытки
 - **THEN** `sbot_delivery_retries_total{op="telegram.SendDocument"}` и `sbot_delivery_sent_total{op="telegram.SendDocument"}` увеличились на 1, `sbot_delivery_failures_total` для этой операции не изменился
+
+### Requirement: HTTP-повторы к источникам
+`/metrics` SHALL отдавать число повторов HTTP-запросов к источникам и число неудачных запросов после повторов с меткой причины. Адрес источника MUST NOT попадать в метки.
+
+#### Scenario: Источник недоступен
+- **WHEN** источник отклонял TCP-подключение во всех четырёх попытках
+- **THEN** `sbot_source_http_retries_total` увеличился на 3, `sbot_source_http_failures_total{reason="other"}` — на 1
 
 ## REMOVED Requirements
 

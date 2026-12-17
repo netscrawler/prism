@@ -141,6 +141,15 @@ func TestSourceTimeoutReportsFailureAndNestedLog(t *testing.T) {
 	)
 	counter := metrics.NodeErrors.WithLabelValues("src.http", "timeout")
 	before := metricSample(t, counter).GetCounter().GetValue()
+	sourceErrors := metrics.CollectorErrors.WithLabelValues(
+		"src.http",
+		"timeout",
+	)
+	beforeSourceErrors := metricSample(t, sourceErrors).GetCounter().GetValue()
+	sourceDuration, ok := metrics.CollectorDuration.WithLabelValues("src.http").(prometheus.Metric)
+	require.True(t, ok)
+
+	beforeDuration := metricSample(t, sourceDuration).GetHistogram()
 	result, err := r.Run(t.Context(), pipeline.Snapshot{
 		RunID: uuid.UUID{47},
 		DSL: dsl.Report{
@@ -152,6 +161,16 @@ func TestSourceTimeoutReportsFailureAndNestedLog(t *testing.T) {
 	require.Equal(t, "failed", result.Telemetry[0].State)
 	require.Equal(t, "timeout", result.Telemetry[0].Code)
 	require.Equal(t, "cancelled", result.Telemetry[1].State)
+	require.InDelta(
+		t,
+		beforeSourceErrors+1,
+		metricSample(t, sourceErrors).GetCounter().GetValue(),
+		0,
+	)
+	require.Equal(
+		t, beforeDuration.GetSampleCount()+1,
+		metricSample(t, sourceDuration).GetHistogram().GetSampleCount(),
+	)
 	require.InDelta(
 		t,
 		before+1,

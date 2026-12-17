@@ -125,6 +125,23 @@ func (q *Queries) DeleteSessionByTokenForAccount(ctx context.Context, arg Delete
 	return err
 }
 
+const deleteStaleSessions = `-- name: DeleteStaleSessions :execrows
+delete from sessions where last_request_at <= $1 or created_at <= $2
+`
+
+type DeleteStaleSessionsParams struct {
+	IdleBefore    pgtype.Timestamptz
+	CreatedBefore pgtype.Timestamptz
+}
+
+func (q *Queries) DeleteStaleSessions(ctx context.Context, arg DeleteStaleSessionsParams) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteStaleSessions, arg.IdleBefore, arg.CreatedBefore)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const getSessionByToken = `-- name: GetSessionByToken :one
 select s.id, s.account_id, s.csrf_token, s.created_at, s.last_request_at,
        a.login, a.display_name, a.email, a.source, a.role, a.permissions, a.disabled, a.must_change_password,

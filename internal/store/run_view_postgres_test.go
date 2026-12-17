@@ -262,6 +262,10 @@ func TestPostgresQueuedViewPublishesOnlyLiveResult(t *testing.T) {
 				sqlcgen.GetRunArtifactForDownloadParams{
 					RunID:      runID,
 					ArtifactID: artifactID,
+					RetentionCutoff: pgtype.Timestamptz{
+						Time:  time.Now().Add(-time.Hour),
+						Valid: true,
+					},
 					AccountID:  author,
 					Privileged: true,
 				},

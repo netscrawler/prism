@@ -3,23 +3,45 @@ package middlewares
 import (
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 
 	"support_bot/internal/metrics"
 )
 
-// Metrics считает запросы и их длительность по шаблону маршрута (r.Pattern),
-// а не по URL, чтобы не плодить кардинальность.
+// Metrics считает HTTP-запросы и измеряет их длительность по шаблону маршрута.
 func (mw *MW) Metrics(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		start := time.Now()
-		rec := &responseRecorder{ResponseWriter: w, status: http.StatusOK}
+		route := r.Pattern
+		_, path, hasMethod := strings.Cut(route, " ")
+
+		if !hasMethod {
+			path = route
+		}
+
+		isLK := strings.HasPrefix(path, "/api/v1/lk/") ||
+			strings.HasPrefix(path, "/api/v1/auth/")
+		if isLK {
+			route = path
+		}
+
+		rec := &responseRecorder{
+			ResponseWriter: w,
+			status:         http.StatusOK,
+			trackFile:      isLK,
+		}
 
 		next.ServeHTTP(rec, r)
 
-		metrics.HTTPRequests.WithLabelValues(r.Pattern, strconv.Itoa(rec.status)).
+		end := rec.fileStarted
+		if end.IsZero() {
+			end = time.Now()
+		}
+
+		metrics.HTTPRequests.WithLabelValues(route, strconv.Itoa(rec.status)).
 			Inc()
-		metrics.HTTPRequestDuration.WithLabelValues(r.Pattern).
-			Observe(time.Since(start).Seconds())
+		metrics.HTTPRequestDuration.WithLabelValues(route).
+			Observe(end.Sub(start).Seconds())
 	})
 }

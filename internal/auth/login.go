@@ -11,6 +11,7 @@ import (
 	"support_bot/internal/audit"
 	"support_bot/internal/auth/ldap"
 	"support_bot/internal/db/sqlcgen"
+	"support_bot/internal/metrics"
 	"support_bot/internal/store"
 
 	"github.com/google/uuid"
@@ -133,12 +134,14 @@ func (l *Login) Check(
 	var (
 		acc    Account
 		reason string
+		source string
 	)
 
 	err := store.ExecTx(ctx, l.pool, func(q *sqlcgen.Queries) error {
 		var err error
 
-		if acc, reason, err = l.attempt(ctx, q, login, password); err != nil {
+		acc, reason, err = l.attempt(ctx, q, login, password, &source)
+		if err != nil {
 			return err
 		}
 
@@ -157,6 +160,18 @@ func (l *Login) Check(
 
 		return audit.Write(actx, q, ev)
 	})
+	if source != "" {
+		result := audit.ResultSuccess
+		switch {
+		case err != nil:
+			result = audit.ResultFailed
+		case reason != "":
+			result = audit.ResultDenied
+		}
+
+		metrics.LoginAttempts.WithLabelValues(source, string(result)).Inc()
+	}
+
 	if err != nil {
 		return Account{}, err
 	}
@@ -179,10 +194,15 @@ func (l *Login) attempt(
 	ctx context.Context,
 	q *sqlcgen.Queries,
 	login, password string,
+	source *string,
 ) (acc Account, reason string, err error) {
 	if l.directory != nil {
-		return l.attemptLDAPOrLocal(ctx, q, login, password)
+		*source = sourceLDAP
+
+		return l.attemptLDAPOrLocal(ctx, q, login, password, source)
 	}
+
+	*source = sourceLocal
 
 	return l.attemptLocal(ctx, q, login, password)
 }

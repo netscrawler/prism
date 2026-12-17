@@ -32,19 +32,19 @@ func (x RoundTripper) RoundTrip(req *http.Request) (*http.Response, error) {
 		}
 
 		if r >= retry {
-			metrics.SourceHTTPFailures.WithLabelValues(req.URL.Host, metrics.Reason(err)).
+			metrics.SourceHTTPFailures.WithLabelValues(metrics.Reason(err)).
 				Inc()
 
 			return resp, err
 		}
 
-		metrics.SourceHTTPRetries.WithLabelValues(req.URL.Host).Inc()
+		metrics.SourceHTTPRetries.Inc()
 
 		select {
 		case <-time.After(delay):
 			delay *= 3
 		case <-ctx.Done():
-			metrics.SourceHTTPFailures.WithLabelValues(req.URL.Host, metrics.Reason(ctx.Err())).
+			metrics.SourceHTTPFailures.WithLabelValues(metrics.Reason(ctx.Err())).
 				Inc()
 
 			return &http.Response{}, ctx.Err()

@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"support_bot/internal/auth"
+	"support_bot/internal/store"
 
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
@@ -162,6 +163,78 @@ func TestPostgresLKRunJournalDeliveries(t *testing.T) {
 		string(read(viewerToken, "/"+run.String())["error"]),
 		`"code":"delivery_unknown"`,
 	)
+}
+
+func TestPostgresLKRunJournalHidesExpiredRowsBeforeCleanup(t *testing.T) {
+	fixture := newLKRunFixture(t, 10)
+	admin, token := fixture.account(t, auth.RoleAdmin)
+	report := fixture.report(t, "csv", true, false)
+	expired, fresh, active := uuid.New(), uuid.New(), uuid.New()
+
+	_, err := fixture.pool.Exec(t.Context(), `
+		insert into runs (id, kind, state, author_id, report_id, created_at, finished_at)
+		values ($1, 'lk', 'failed', $4, $5, now() - interval '2 years', now() - interval '2 years'),
+		       ($2, 'lk', 'failed', $4, $5, now() - interval '2 years', now()),
+		       ($3, 'lk', 'running', $4, $5, now() - interval '2 years', now() - interval '2 years')
+	`, expired, fresh, active, admin, report)
+	require.NoError(t, err)
+
+	liveArtifact, expiredArtifact := uuid.New(), uuid.New()
+
+	_, err = fixture.pool.Exec(t.Context(), `
+		insert into artifacts (id, run_id, export_node, format, name, content_type, size_bytes, expires_at)
+		values ($1, $3, 'out', 'csv', 'old-run.csv', 'text/csv', 10, now() + interval '1 hour'),
+		       ($2, $4, 'out', 'csv', 'expired.csv', 'text/csv', 10, now() - interval '1 hour')
+	`, liveArtifact, expiredArtifact, expired, fresh)
+	require.NoError(t, err)
+
+	get := func(suffix string) *httptest.ResponseRecorder {
+		t.Helper()
+
+		req := httptest.NewRequestWithContext(
+			t.Context(), http.MethodGet, "/api/v1/lk/runs"+suffix, http.NoBody,
+		)
+		req.Header.Set("Authorization", "Bearer "+token)
+
+		rec := httptest.NewRecorder()
+		fixture.mux.ServeHTTP(rec, req)
+
+		return rec
+	}
+
+	list := get("")
+	require.Equal(t, http.StatusOK, list.Code, list.Body.String())
+	require.Contains(t, list.Body.String(), `"total":2`)
+	require.Contains(t, list.Body.String(), fresh.String())
+	require.Contains(t, list.Body.String(), active.String())
+	require.NotContains(t, list.Body.String(), expired.String())
+	require.Equal(t, http.StatusNotFound, get("/"+expired.String()).Code)
+
+	require.Equal(
+		t,
+		http.StatusNotFound,
+		get("/"+expired.String()+"/artifacts/"+liveArtifact.String()).Code,
+	)
+
+	gone := get("/" + fresh.String() + "/artifacts/" + expiredArtifact.String())
+	require.Equal(t, http.StatusGone, gone.Code, gone.Body.String())
+	require.Contains(t, gone.Body.String(), `"error":"result_expired"`)
+
+	botRuns, err := store.NewRunStore(fixture.pool, 0).
+		List(t.Context(), report.String(), 10)
+	require.NoError(t, err)
+	require.Len(t, botRuns, 2)
+
+	for _, run := range botRuns {
+		require.Contains(t, []uuid.UUID{fresh, active}, run.ID)
+	}
+
+	var remains bool
+
+	require.NoError(t, fixture.pool.QueryRow(t.Context(),
+		"select exists(select 1 from runs where id=$1)", expired,
+	).Scan(&remains))
+	require.True(t, remains)
 }
 
 func TestPostgresLKRunJournalVisibility(t *testing.T) {

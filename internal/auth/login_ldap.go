@@ -35,6 +35,7 @@ func validLDAPLogin(login string) bool {
 // attemptLDAPOrLocal сохраняет приоритет local и привязывает AD-вход к GUID.
 func (l *Login) attemptLDAPOrLocal(
 	ctx context.Context, q *sqlcgen.Queries, login, password string,
+	source *string,
 ) (Account, string, error) {
 	if !validLDAPLogin(login) {
 		CheckDummy(password)
@@ -45,8 +46,11 @@ func (l *Login) attemptLDAPOrLocal(
 	// Не держим блокировку строки во время сетевого LDAP-запроса.
 	row, err := q.GetAccountByLogin(ctx, login)
 	switch {
-	case err == nil && row.Source == "local":
+	case err == nil && row.Source == sourceLocal:
+		*source = sourceLocal
+
 		return l.attemptLocal(ctx, q, login, password)
+
 	case err == nil && row.Disabled:
 		return Account{ID: row.ID.Bytes}, reasonDisabled, nil
 	case err == nil, errors.Is(err, pgx.ErrNoRows):

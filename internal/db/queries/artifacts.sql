@@ -35,6 +35,8 @@ left join artifacts a on a.run_id = j.id and a.id = sqlc.arg(artifact_id)::uuid
     and j.state not in ('queued', 'running', 'skipped')
     and (j.kind <> 'preview' or j.state = 'succeeded')
 where j.id = sqlc.arg(run_id)::uuid
+  and (j.state in ('queued', 'running') or j.finished_at is null
+       or j.finished_at >= sqlc.arg(retention_cutoff)::timestamptz)
   and j.kind <> 'view'
   and j.author_id = sqlc.arg(account_id)::uuid
   and case when j.kind = 'preview' then sqlc.arg(privileged)::boolean

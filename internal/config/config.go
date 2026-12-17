@@ -74,7 +74,7 @@ type Config struct {
 	// LK задаёт настройки личного кабинета.
 	LK lk.Config `comment:"Личный кабинет (веб-интерфейс и API /api/v1/auth, /api/v1/lk)." yaml:"lk"`
 	// Metrics задаёт адрес и настройки сервера метрик.
-	Metrics metrics.Config `comment:"Сервер /metrics и /healthz." yaml:"metrics"`
+	Metrics metrics.Config `comment:"Сервер /metrics, /healthz и /readyz." yaml:"metrics"`
 }
 
 const (
@@ -156,6 +156,7 @@ type timeout struct {
 // Load загружает конфигурацию из файла или из переменных окружения.
 func Load(path string) (*Config, error) {
 	cfg := Config{
+		Runs:           runlog.Config{Retention: runlog.DefaultRetention},
 		Jobs:           defaultJobs(),
 		ReportTimezone: defaultReportTimezone,
 		Run: runConfig{
@@ -269,6 +270,7 @@ func (c Config) Validate() error {
 		{"run.max_result_bytes", c.Run.MaxResultBytes > 0},
 		{"run.workspace_max_bytes", c.Run.WorkspaceMaxBytes > 0},
 		{"retention.artifacts", c.Retention.Artifacts > 0},
+		{"runs.retention", c.Runs.Retention > 0},
 	} {
 		if !field.ok {
 			errs = append(

@@ -4332,6 +4332,28 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Error"
+  /api/v1/lk/system/status:
+    get:
+      summary: Получить системную диагностику
+      description: >-
+        Доступно только admin. При сбое отдельного источника ответ содержит
+        остальные данные и безопасный код ошибки источника.
+      security:
+        - cookieAuth: []
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Снимок состояния сервиса.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SystemStatus"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "503":
+          $ref: "#/components/responses/LDAPUnavailable"
   /api/v1/lk/audit:
     get:
       summary: Получить журнал аудита
@@ -4721,6 +4743,94 @@ components:
           schema:
             $ref: "#/components/schemas/LDAPMappingInput"
   schemas:
+    SystemStatus:
+      type: object
+      additionalProperties: false
+      required: [build_version, time, database, schema, ldap, worker, queue, scheduler, artifacts, connections, cleanup]
+      properties:
+        build_version: {type: string}
+        time: {type: string, format: date-time}
+        database:
+          type: object
+          additionalProperties: false
+          required: [available]
+          properties:
+            available: {type: boolean}
+            error_code: {enum: [unavailable, timeout]}
+        schema:
+          type: object
+          additionalProperties: false
+          required: [version]
+          properties:
+            version: {type: [integer, "null"]}
+            error_code: {enum: [unavailable, timeout]}
+        ldap:
+          type: object
+          additionalProperties: false
+          required: [configured, last_success, last_error_code]
+          properties:
+            configured: {type: boolean}
+            last_success: {type: [string, "null"], format: date-time}
+            last_error_code: {enum: [directory, database, null]}
+        worker:
+          type: object
+          additionalProperties: false
+          required: [ready]
+          properties:
+            ready: {type: boolean}
+        queue:
+          type: object
+          additionalProperties: false
+          required: [length]
+          properties:
+            length: {type: [integer, "null"], minimum: 0}
+            error_code: {enum: [unavailable, timeout]}
+        scheduler:
+          type: object
+          additionalProperties: false
+          required: [desired_revision, applied_revision, state, lag_seconds, last_error_code]
+          properties:
+            desired_revision: {type: [integer, "null"], minimum: 0}
+            applied_revision: {type: [integer, "null"], minimum: 0}
+            state: {enum: [pending, applied, error, null]}
+            lag_seconds:
+              type: [number, "null"]
+              minimum: 0
+              description: Возраст неприменённой желаемой ревизии в секундах. Для применённой равен нулю.
+            last_error_code: {enum: [load_failed, invalid_cron, apply_failed, unknown, null]}
+            error_code: {enum: [unavailable, timeout]}
+        artifacts:
+          type: object
+          additionalProperties: false
+          required: [used_bytes, last_cleanup]
+          properties:
+            used_bytes: {type: [integer, "null"], minimum: 0}
+            last_cleanup:
+              type: [string, "null"]
+              format: date-time
+              description: Время завершения последней попытки очистки артефактов. Null до первой попытки.
+            error_code: {enum: [unavailable, timeout]}
+        connections:
+          type: object
+          additionalProperties: false
+          required: [source, count]
+          properties:
+            source: {const: db}
+            count: {type: [integer, "null"], minimum: 0}
+            error_code: {enum: [unavailable, timeout]}
+        cleanup:
+          type: object
+          description: Последние завершённые попытки очистки в этом процессе.
+          propertyNames:
+            enum: [artifacts, dashboards, live_results, audit, runs, idempotency_keys, api_tokens,
+              sessions, telegram_link_codes, telegram_link_issues]
+          additionalProperties:
+            type: object
+            additionalProperties: false
+            required: [finished_at]
+            properties:
+              finished_at: {type: string, format: date-time}
+              error_code: {const: cleanup_failed}
     AlertRuleScope:
       type: object
       required: [kind]

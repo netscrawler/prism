@@ -72,6 +72,8 @@ func (s *RunStore) ArtifactForDownload(
 	ctx context.Context,
 	filter sqlcgen.GetRunArtifactForDownloadParams,
 ) (sqlcgen.GetRunArtifactForDownloadRow, error) {
+	filter.RetentionCutoff = s.journalCutoff()
+
 	row, err := s.q.GetRunArtifactForDownload(ctx, filter)
 
 	return row, translateNoRows(err)
@@ -82,6 +84,8 @@ func (s *RunStore) Journal(
 	ctx context.Context,
 	filter sqlcgen.ListRunJournalParams,
 ) ([]RunJournalEntry, int, error) {
+	filter.RetentionCutoff = s.journalCutoff()
+
 	row, err := s.q.ListRunJournal(ctx, filter)
 	if err != nil {
 		return nil, 0, err

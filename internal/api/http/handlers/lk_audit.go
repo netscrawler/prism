@@ -9,6 +9,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"support_bot/internal/audit"
 	"support_bot/internal/db/sqlcgen"
 	"support_bot/internal/pkg/httplib"
 
@@ -22,11 +23,17 @@ type AuditHandler struct {
 	queries *sqlcgen.Queries
 	// log регистрирует сбои чтения и записи ответа.
 	log *slog.Logger
+	// retention задаёт срок хранения, совпадающий с порогом фоновой очистки.
+	retention time.Duration
 }
 
 // NewAuditHandler создаёт обработчик журнала аудита.
-func NewAuditHandler(queries *sqlcgen.Queries, log *slog.Logger) *AuditHandler {
-	return &AuditHandler{queries: queries, log: log}
+func NewAuditHandler(
+	queries *sqlcgen.Queries,
+	retention time.Duration,
+	log *slog.Logger,
+) *AuditHandler {
+	return &AuditHandler{queries: queries, retention: retention, log: log}
 }
 
 // List возвращает страницу аудита с фильтрами и числом найденных записей.
@@ -36,6 +43,11 @@ func (h *AuditHandler) List(w http.ResponseWriter, r *http.Request) {
 		herr.WriteCtx(w, r)
 
 		return
+	}
+
+	filter.RetentionCutoff = pgtype.Timestamptz{
+		Time:  audit.RetentionCutoff(time.Now(), h.retention),
+		Valid: true,
 	}
 
 	row, err := h.queries.ListAuditEvents(r.Context(), filter)

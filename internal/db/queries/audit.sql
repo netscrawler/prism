@@ -7,6 +7,7 @@ with matching as (
     select id, created_at
     from audit_events
     where (sqlc.narg(actor_id)::uuid is null or actor_id = sqlc.narg(actor_id)::uuid)
+      and created_at >= sqlc.arg(retention_cutoff)::timestamptz
       and (sqlc.narg(action)::text is null or action = sqlc.narg(action)::text)
       and (sqlc.narg(object_type)::text is null or object_type = sqlc.narg(object_type)::text)
       and (sqlc.narg(object_key)::text is null or object_key = sqlc.narg(object_key)::text)

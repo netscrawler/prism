@@ -38,11 +38,10 @@ func (f fakeRT) RoundTrip(*http.Request) (*http.Response, error) {
 
 // TestRoundTripper_Metrics проверяет метрики повторов и ошибок HTTP-транспорта.
 func TestRoundTripper_Metrics(t *testing.T) {
-	// host — имя тестового HTTP-источника для метрик.
-	const host = "src.test"
+	const sourceURL = "http://192.0.2.42:8123/x"
 
-	retries := metrics.SourceHTTPRetries.WithLabelValues(host)
-	failures := metrics.SourceHTTPFailures.WithLabelValues(host, "canceled")
+	retries := metrics.SourceHTTPRetries
+	failures := metrics.SourceHTTPFailures.WithLabelValues("canceled")
 	r0, f0 := testutil.ToFloat64(retries), testutil.ToFloat64(failures)
 
 	ctx, cancel := context.WithCancel(context.Background())
@@ -51,7 +50,7 @@ func TestRoundTripper_Metrics(t *testing.T) {
 	req, _ := http.NewRequestWithContext(
 		ctx,
 		http.MethodGet,
-		"http://"+host+"/x",
+		sourceURL,
 		http.NoBody,
 	)
 
@@ -74,7 +73,7 @@ func TestRoundTripper_Metrics(t *testing.T) {
 	req, _ = http.NewRequestWithContext(
 		context.Background(),
 		http.MethodGet,
-		"http://"+host+"/x",
+		sourceURL,
 		http.NoBody,
 	)
 

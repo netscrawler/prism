@@ -4,6 +4,7 @@ import (
 	"testing"
 	"time"
 
+	"support_bot/internal/db/sqlcgen"
 	"support_bot/internal/models"
 	"support_bot/internal/testpostgres"
 
@@ -24,7 +25,7 @@ func TestPostgresPreviousStatusIgnoresCancelledRuns(t *testing.T) {
 	`, uuid.New(), uuid.New(), completedID, reportID)
 	require.NoError(t, err)
 
-	status, found, err := NewRunStore(pool).PreviousStatus(ctx, completedID)
+	status, found, err := NewRunStore(pool, 0).PreviousStatus(ctx, completedID)
 	require.NoError(t, err)
 	require.True(t, found)
 	require.Equal(t, models.RunStatusFailed, status)
@@ -62,7 +63,7 @@ func TestPostgresRunRetentionDeletesOnlyOldTerminalRuns(t *testing.T) {
 	`, accountID, protectedID, queuedID)
 	require.NoError(t, err)
 
-	deleted, err := NewRunStore(pool).DeleteOlderThan(ctx, cutoff)
+	deleted, err := NewRunStore(pool, 0).PurgeJournal(ctx)
 	require.NoError(t, err)
 	require.EqualValues(t, 1, deleted)
 
@@ -76,6 +77,13 @@ func TestPostgresRunRetentionDeletesOnlyOldTerminalRuns(t *testing.T) {
 		[]string{"protected", "queued", "recent", "running"},
 		remaining,
 	)
+
+	err = pool.QueryRow(ctx, "select array_agg(key order by key) from idempotency_keys").
+		Scan(&remaining)
+	require.NoError(t, err)
+	require.Equal(t, []string{"active", "expired"}, remaining)
+
+	require.NoError(t, sqlcgen.New(pool).DeleteExpiredRunIdempotencyKeys(ctx))
 
 	err = pool.QueryRow(ctx, "select array_agg(key order by key) from idempotency_keys").
 		Scan(&remaining)

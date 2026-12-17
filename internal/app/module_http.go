@@ -2,7 +2,6 @@ package app
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"log/slog"
 	"net/netip"
@@ -14,6 +13,7 @@ import (
 	"support_bot/internal/artifact"
 	"support_bot/internal/auth"
 	"support_bot/internal/auth/ldap"
+	"support_bot/internal/cleanup"
 	"support_bot/internal/config"
 	"support_bot/internal/connection"
 	"support_bot/internal/db/sqlcgen"
@@ -25,6 +25,7 @@ import (
 	reportsvc "support_bot/internal/service"
 	"support_bot/internal/shareddelivery"
 	"support_bot/internal/sheduler"
+	"support_bot/internal/status"
 	"support_bot/internal/store"
 
 	"go.uber.org/fx"
@@ -114,10 +115,21 @@ type authDeps struct {
 	EditorContracts *apihandlers.EditorContractsHandler
 	// Sessions управляет сеансами входа.
 	Sessions *auth.Sessions
+	// LDAPSync сверяет активные LDAP-учётки при включённом каталоге.
+	LDAPSync *auth.LDAPSync
 	// Limiter ограничивает частоту попыток входа.
 	Limiter *auth.RateLimiter
 	// Trusted определяет доверенные прокси HTTP-сервера.
 	Trusted []netip.Prefix
+}
+
+type statusDeps struct {
+	fx.In
+
+	Version  status.BuildVersion `optional:"true"`
+	Executor *runqueue.Executor
+	LDAPSync *auth.LDAPSync
+	Cleanup  *cleanup.Scheduler
 }
 
 // newAuthDeps создаёт сервисы входа и HTTP-обработчики пользователей и групп.
@@ -141,6 +153,8 @@ func newAuthDeps(
 	login := auth.NewLogin(db.GetConn())
 	admin := auth.NewAdmin(db.GetConn())
 
+	var ldapSync *auth.LDAPSync
+
 	if cfg.LK.LDAP != nil {
 		directory, err := ldap.New(*cfg.LK.LDAP)
 		if err != nil {
@@ -151,7 +165,8 @@ func newAuthDeps(
 		admin.SetLDAPMappingDirectory(directory)
 
 		if cfg.LK.Enabled {
-			registerLDAPSync(lc, auth.NewLDAPSync(db.GetConn(), directory), log)
+			ldapSync = auth.NewLDAPSync(db.GetConn(), directory)
+			registerLDAPSync(lc, ldapSync, log)
 		}
 	}
 
@@ -164,7 +179,6 @@ func newAuthDeps(
 		OnStart: func(context.Context) error {
 			go rl.Run(ctx)
 			go checkLimiter.Run(ctx)
-			go sessions.RunTokenCleanup(ctx, log)
 
 			return nil
 		},
@@ -228,6 +242,7 @@ func newAuthDeps(
 			log,
 		),
 		Sessions: sessions,
+		LDAPSync: ldapSync,
 		Limiter:  rl,
 		Trusted:  trusted,
 	}, nil
@@ -285,14 +300,23 @@ func newHTTPServer(
 	trusted []netip.Prefix,
 	log *slog.Logger,
 	lc fx.Lifecycle,
+	diagnostics statusDeps,
 ) *apihttp.Server {
 	httpSrv := apihttp.New(
 		&cfg.HTTP, &cfg.LK, reportHandler,
 		apihttp.LKDeps{
 			Auth:  authHandler,
 			Users: usersHandler,
+			SystemStatus: apihandlers.SystemStatus(
+				status.New(
+					db.GetConn(), diagnostics.Version, diagnostics.LDAPSync,
+					diagnostics.Executor.Ready, diagnostics.Cleanup,
+				),
+				log,
+			),
 			Audit: apihandlers.NewAuditHandler(
 				sqlcgen.New(db.GetConn()),
+				cfg.Retention.Audit,
 				log,
 			),
 			Groups:          groupsHandler,
@@ -332,6 +356,7 @@ func newMetricsServer(
 	lc fx.Lifecycle,
 	scheduler *sheduler.Sheduler,
 	executor *runqueue.Executor,
+	cleanups *cleanup.Scheduler,
 ) *metrics.Server {
 	if !cfg.Metrics.Enabled {
 		return nil
@@ -340,21 +365,20 @@ func newMetricsServer(
 	metrics.RegisterPool(db.GetConn().Stat)
 	metrics.RegisterConnections(sources)
 	metrics.RegisterRunQueue(sqlcgen.New(db.GetConn()))
+	metrics.RegisterCleanup(cleanups)
 
 	if cfg.Storage.Path != "" {
 		metrics.RegisterArtifactStorage(sqlcgen.New(db.GetConn()))
 	}
 
 	srv := metrics.NewServer(cfg.Metrics.Addr, func(ctx context.Context) error {
-		if !executor.Ready() {
-			return errors.New("run executor is not ready")
-		}
-
-		if !scheduler.Ready() {
-			return errors.New("scheduler is not ready")
-		}
-
-		return db.GetConn().Ping(ctx)
+		return checkReadiness(
+			ctx,
+			db.GetConn(),
+			cfg.Storage.Path,
+			executor.Ready(),
+			scheduler.Ready(),
+		)
 	}, log)
 
 	lc.Append(fx.Hook{

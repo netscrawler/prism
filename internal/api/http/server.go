@@ -40,6 +40,8 @@ type LKDeps struct {
 	Users *handlers.UsersHandler
 	// Audit обработчик чтения журнала аудита.
 	Audit *handlers.AuditHandler
+	// SystemStatus обработчик системной диагностики.
+	SystemStatus http.HandlerFunc
 	// Groups группы доступа пользователя.
 	Groups *handlers.GroupsHandler
 	// Connections обслуживает подключения источников.
@@ -88,16 +90,7 @@ func New(
 		mw.LogRequest,
 	)
 
-	router.Get(
-		"/api/v1/openapi.yaml",
-		func(w http.ResponseWriter, _ *http.Request) {
-			w.Header().Set("Content-Type", "application/yaml")
-
-			if _, err := w.Write(openapi.Spec); err != nil {
-				log.Warn("write openapi spec", slog.Any("error", err))
-			}
-		},
-	)
+	router.Get("/api/v1/openapi.yaml", serveOpenAPI(log))
 
 	router.Group("/api/v1/public", func(r *httplib.Router) {
 		r.Use(mw.NoStore)
@@ -209,6 +202,11 @@ func New(
 			})
 			r.Use(session...)
 			r.Get("/audit", auth.PermAuditRead, lkDeps.Audit.List)
+			r.Get(
+				"/system/status",
+				auth.PermSystemStatusRead,
+				lkDeps.SystemStatus,
+			)
 			r.Post(
 				"/runs/preview",
 				auth.PermReportsWrite,
@@ -337,6 +335,16 @@ func New(
 		router: router,
 		perms:  perms,
 		log:    log,
+	}
+}
+
+func serveOpenAPI(log *slog.Logger) http.HandlerFunc {
+	return func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/yaml")
+
+		if _, err := w.Write(openapi.Spec); err != nil {
+			log.Warn("write openapi spec", slog.Any("error", err))
+		}
 	}
 }
 

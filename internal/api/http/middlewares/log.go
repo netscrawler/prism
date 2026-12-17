@@ -52,16 +52,26 @@ type responseRecorder struct {
 	body bytes.Buffer
 	// maxBodySize хранит значение max body size.
 	maxBodySize int64
+	// trackFile включает замер времени до передачи файла.
+	trackFile bool
+	// fileStarted хранит момент записи заголовков файла или начала записи тела.
+	fileStarted time.Time
 }
 
 // WriteHeader записывает HTTP-статус и сохраняет его для журнала.
 func (r *responseRecorder) WriteHeader(status int) {
 	r.status = status
+	if status >= 200 {
+		r.markFileStart()
+	}
+
 	r.ResponseWriter.WriteHeader(status)
 }
 
 // Write записывает тело ответа и учитывает отправленные байты.
 func (r *responseRecorder) Write(b []byte) (int, error) {
+	r.markFileStart()
+
 	if remaining := r.maxBodySize - int64(r.body.Len()); remaining > 0 {
 		if int64(len(b)) > remaining {
 			r.body.Write(b[:remaining])
@@ -71,6 +81,13 @@ func (r *responseRecorder) Write(b []byte) (int, error) {
 	}
 
 	return r.ResponseWriter.Write(b)
+}
+
+func (r *responseRecorder) markFileStart() {
+	if r.trackFile && r.fileStarted.IsZero() &&
+		r.Header().Get("Content-Disposition") != "" {
+		r.fileStarted = time.Now()
+	}
 }
 
 // LogRequest записывает итог HTTP-запроса.

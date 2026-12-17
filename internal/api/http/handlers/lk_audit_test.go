@@ -28,7 +28,7 @@ func TestAuditRejectsInvalidQuery(t *testing.T) {
 		t.Run(query, func(t *testing.T) {
 			t.Parallel()
 
-			h := NewAuditHandler(nil, slog.New(slog.DiscardHandler))
+			h := NewAuditHandler(nil, 0, slog.New(slog.DiscardHandler))
 			req := httptest.NewRequest(
 				http.MethodGet,
 				"/api/v1/lk/audit?"+query,

@@ -68,19 +68,22 @@ left join artifacts a on a.run_id = j.id and a.id = $1::uuid
     and j.state not in ('queued', 'running', 'skipped')
     and (j.kind <> 'preview' or j.state = 'succeeded')
 where j.id = $2::uuid
+  and (j.state in ('queued', 'running') or j.finished_at is null
+       or j.finished_at >= $3::timestamptz)
   and j.kind <> 'view'
-  and j.author_id = $3::uuid
-  and case when j.kind = 'preview' then $4::boolean
-           else not r.archived and ($4::boolean or
-                (j.kind in ('web', 'lk') and report_visible_to(r.id, r.active, r.archived, r.all_access, $3::uuid)))
+  and j.author_id = $4::uuid
+  and case when j.kind = 'preview' then $5::boolean
+           else not r.archived and ($5::boolean or
+                (j.kind in ('web', 'lk') and report_visible_to(r.id, r.active, r.archived, r.all_access, $4::uuid)))
       end
 `
 
 type GetRunArtifactForDownloadParams struct {
-	ArtifactID pgtype.UUID
-	RunID      pgtype.UUID
-	AccountID  pgtype.UUID
-	Privileged bool
+	ArtifactID      pgtype.UUID
+	RunID           pgtype.UUID
+	RetentionCutoff pgtype.Timestamptz
+	AccountID       pgtype.UUID
+	Privileged      bool
 }
 
 type GetRunArtifactForDownloadRow struct {
@@ -97,6 +100,7 @@ func (q *Queries) GetRunArtifactForDownload(ctx context.Context, arg GetRunArtif
 	row := q.db.QueryRow(ctx, getRunArtifactForDownload,
 		arg.ArtifactID,
 		arg.RunID,
+		arg.RetentionCutoff,
 		arg.AccountID,
 		arg.Privileged,
 	)

@@ -1,12 +1,20 @@
 package cli
 
 import (
+	"path/filepath"
 	"testing"
 
 	"support_bot/internal/config"
 
 	"github.com/stretchr/testify/require"
 )
+
+// TestValidateExampleConfig проверяет пример конфигурации командой config validate.
+func TestValidateExampleConfig(t *testing.T) {
+	path := filepath.Join("..", "..", "config", "config.example.yaml")
+	require.FileExists(t, path)
+	require.NoError(t, configValidate([]string{"-config", path}))
+}
 
 // TestMarshalConfigKeepsRealSecrets проверяет сохранение секретов при экспорте конфигурации.
 func TestMarshalConfigKeepsRealSecrets(t *testing.T) {

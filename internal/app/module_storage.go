@@ -77,13 +77,8 @@ func checkSchemaVersion(ctx context.Context, db interface {
 	QueryRow(context.Context, string, ...any) pgx.Row
 },
 ) error {
-	var version int
-
-	if err := db.QueryRow(
-		ctx,
-		"select version from schema_info where (select count(*) from schema_info) = 1",
-	).
-		Scan(&version); err != nil {
+	version, err := postgres.SchemaVersion(ctx, db)
+	if err != nil {
 		return fmt.Errorf(
 			"database schema v1/unknown; %s: %w",
 			schemaUpgradeHelp,

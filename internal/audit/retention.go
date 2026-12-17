@@ -2,7 +2,7 @@ package audit
 
 import (
 	"context"
-	"log/slog"
+	"fmt"
 	"time"
 
 	"support_bot/internal/db/sqlcgen"
@@ -13,42 +13,20 @@ import (
 const (
 	// MinRetention задаёт минимальный и исходный срок хранения аудита.
 	MinRetention = 365 * 24 * time.Hour
-	// cleanupInterval задаёт период между очистками аудита.
-	cleanupInterval = 24 * time.Hour
 )
 
-// RunRetention очищает просроченные события сразу и далее раз в сутки.
-func RunRetention(
+// RetentionCutoff возвращает срок, общий для чтения и очистки аудита.
+func RetentionCutoff(now time.Time, retention time.Duration) time.Time {
+	return now.Add(-max(retention, MinRetention))
+}
+
+// PurgeExpired удаляет события после минимального и настроенного сроков хранения.
+func PurgeExpired(
 	ctx context.Context,
 	q *sqlcgen.Queries,
 	retention time.Duration,
-	log *slog.Logger,
-) {
-	ticker := time.NewTicker(cleanupInterval)
-	defer ticker.Stop()
-
-	for ctx.Err() == nil {
-		deleted, err := purgeExpired(ctx, q, time.Now(), retention)
-		if ctx.Err() != nil {
-			return
-		}
-
-		if err != nil {
-			log.ErrorContext(ctx, "purge audit journal", slog.Any("error", err))
-		} else {
-			log.InfoContext(
-				ctx,
-				"purge audit journal",
-				slog.Int64("deleted", deleted),
-			)
-		}
-
-		select {
-		case <-ctx.Done():
-			return
-		case <-ticker.C:
-		}
-	}
+) (int64, error) {
+	return purgeExpired(ctx, q, time.Now(), retention)
 }
 
 func purgeExpired(
@@ -57,8 +35,13 @@ func purgeExpired(
 	now time.Time,
 	retention time.Duration,
 ) (int64, error) {
-	return q.DeleteExpiredAuditEvents(ctx, pgtype.Timestamptz{
-		Time:  now.Add(-max(retention, MinRetention)),
+	n, err := q.DeleteExpiredAuditEvents(ctx, pgtype.Timestamptz{
+		Time:  RetentionCutoff(now, retention),
 		Valid: true,
 	})
+	if err != nil {
+		return 0, fmt.Errorf("delete expired audit events: %w", err)
+	}
+
+	return n, nil
 }

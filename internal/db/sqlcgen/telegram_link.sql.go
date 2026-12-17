@@ -54,6 +54,18 @@ func (q *Queries) CountTelegramLinkIssues(ctx context.Context, accountID pgtype.
 	return count, err
 }
 
+const deleteExpiredTelegramLinkCodes = `-- name: DeleteExpiredTelegramLinkCodes :execrows
+delete from telegram_link_codes where expires_at <= statement_timestamp()
+`
+
+func (q *Queries) DeleteExpiredTelegramLinkCodes(ctx context.Context) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteExpiredTelegramLinkCodes)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const deleteStaleTelegramLinkIssues = `-- name: DeleteStaleTelegramLinkIssues :execrows
 delete from telegram_link_issues
 where issued_at <= statement_timestamp() - interval '1 hour'

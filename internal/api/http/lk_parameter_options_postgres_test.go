@@ -89,6 +89,7 @@ func TestPostgresLKParameterOptions(t *testing.T) {
 		},
 	)
 	require.Contains(t, forbidden.Body.String(), "csrf_failed")
+	require.Empty(t, forbidden.Header().Get("Content-Disposition"))
 
 	request(
 		http.MethodGet,
@@ -121,6 +122,7 @@ func TestPostgresLKParameterOptions(t *testing.T) {
 	)
 	require.JSONEq(t, `{"values":["Moscow","Omsk"]}`, response.Body.String())
 	require.Equal(t, "no-store", response.Header().Get("Cache-Control"))
+	require.Equal(t, "inline", response.Header().Get("Content-Disposition"))
 
 	cached := request(http.MethodGet, path, "", http.StatusOK, withToken)
 	require.JSONEq(t, response.Body.String(), cached.Body.String())

@@ -138,9 +138,9 @@ func TestPostgresAlertRulesScopeAndCooldown(t *testing.T) {
 		0.001,
 	)
 
-	repo := store.NewRunStore(pool)
+	repo := store.NewRunStore(pool, 0)
 	fallback := new(rejectFallback)
-	rec := runlog.New(repo, fallback, p.Process, runlog.Config{}, log)
+	rec := runlog.New(repo, fallback, p.Process, log)
 
 	saveRun := func(run models.Run) uuid.UUID {
 		id := uuid.New()

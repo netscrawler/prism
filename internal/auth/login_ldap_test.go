@@ -8,11 +8,13 @@ import (
 
 	"support_bot/internal/auth/ldap"
 	"support_bot/internal/auth/ldap/ldaptest"
+	"support_bot/internal/metrics"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/pashagolub/pgxmock/v4"
+	"github.com/prometheus/client_golang/prometheus/testutil"
 	"github.com/stretchr/testify/require"
 )
 
@@ -85,6 +87,8 @@ func ldapMappingRows() *pgxmock.Rows {
 // TestLDAPLoginCreatesAccountWithoutRole проверяет создание без выдачи сессии.
 func TestLDAPLoginCreatesAccountWithoutRole(t *testing.T) {
 	l, pool := newLogin(t)
+	counter := metrics.LoginAttempts.WithLabelValues("ldap", "denied")
+	before := testutil.ToFloat64(counter)
 	user := ldap.User{
 		GUID:        uuid.New(),
 		Login:       "ivanov",
@@ -127,6 +131,7 @@ func TestLDAPLoginCreatesAccountWithoutRole(t *testing.T) {
 
 	_, err := l.Check(t.Context(), "ivanov", testPW, testIP)
 	require.ErrorIs(t, err, ErrNoRole)
+	require.InDelta(t, before+1, testutil.ToFloat64(counter), 0)
 	require.Equal(t, []string{"authenticate:ivanov"}, directory.Calls)
 	require.NoError(t, pool.ExpectationsWereMet())
 }
@@ -243,6 +248,8 @@ func TestLDAPLoginInvalidCredentialsDoesNotCheckMappedRole(t *testing.T) {
 // TestLDAPLoginLocalPriority запрещает обращение к AD для локальной учётки.
 func TestLDAPLoginLocalPriority(t *testing.T) {
 	l, pool := newLogin(t)
+	counter := metrics.LoginAttempts.WithLabelValues("local", "success")
+	before := testutil.ToFloat64(counter)
 	directory := &ldaptest.Fake{AuthError: errors.New("must not call LDAP")}
 	l.SetDirectory(directory)
 
@@ -261,6 +268,7 @@ func TestLDAPLoginLocalPriority(t *testing.T) {
 
 	got, err := l.Check(t.Context(), "ivanov", testPW, testIP)
 	require.NoError(t, err)
+	require.InDelta(t, before+1, testutil.ToFloat64(counter), 0)
 	require.Equal(t, id, got.ID)
 	require.Empty(t, directory.Calls)
 	require.NoError(t, pool.ExpectationsWereMet())

@@ -18,6 +18,8 @@ select id, report_name, kind, state, skip_reason, error_code, error_message, sna
        created_at, started_at, finished_at
 from runs
 where report_id = (select id from reports where name = sqlc.arg(report_name))
+  and (state in ('queued', 'running') or finished_at is null
+       or finished_at >= sqlc.arg(retention_cutoff)::timestamptz)
 order by created_at desc, id desc
 limit sqlc.arg('limit');
 
@@ -37,6 +39,8 @@ with visible as (
     from runs j
     left join reports r on r.id = j.report_id
     where (sqlc.narg(run_id)::uuid is null or j.id = sqlc.narg(run_id)::uuid)
+      and (j.state in ('queued', 'running') or j.finished_at is null
+           or j.finished_at >= sqlc.arg(retention_cutoff)::timestamptz)
       and (sqlc.narg(report_id)::uuid is null or j.report_id = sqlc.narg(report_id)::uuid)
       and (sqlc.narg(actor_id)::uuid is null or j.author_id = sqlc.narg(actor_id)::uuid)
       and (sqlc.narg(kind)::text is null or j.kind = sqlc.narg(kind)::text)

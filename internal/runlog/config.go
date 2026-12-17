@@ -2,10 +2,15 @@ package runlog
 
 import "time"
 
+const (
+	// DefaultRetention задаёт срок хранения журнала без явной настройки.
+	DefaultRetention = 365 * 24 * time.Hour
+)
+
 // Config задаёт срок хранения журнала запусков отчётов.
 type Config struct {
 	// Retention задаёт срок хранения записей журнала запусков.
-	Retention time.Duration `comment:"Сколько хранить записи журнала запусков отчётов." env:"RUNS_RETENTION" env-default:"8760h" yaml:"retention"`
+	Retention time.Duration `comment:"Сколько хранить записи журнала запусков отчётов." env:"RUNS_RETENTION" yaml:"retention"`
 }
 
 // AlertsConfig задаёт адрес доставки уведомлений о сбоях отчётов.

@@ -21,6 +21,7 @@ import (
 	"support_bot/internal/export/layout"
 	"support_bot/internal/export/table"
 	"support_bot/internal/generator"
+	"support_bot/internal/metrics"
 	"support_bot/internal/models"
 	"support_bot/internal/pipeline"
 	"support_bot/internal/pkg/secret"
@@ -31,6 +32,8 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/mymmrac/telego"
 	"github.com/mymmrac/telego/telegoapi"
+	"github.com/prometheus/client_golang/prometheus"
+	dto "github.com/prometheus/client_model/go"
 	"github.com/stretchr/testify/require"
 )
 
@@ -116,6 +119,12 @@ func TestOrchestrator_Generate_ReturnsFirstExport(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
 
+	duration, ok := metrics.ReportGenerationDuration.WithLabelValues("web").(prometheus.Metric)
+	require.True(t, ok)
+
+	before := new(dto.Metric)
+	require.NoError(t, duration.Write(before))
+
 	data, err := o.Generate(ctx, report)
 	if err != nil {
 		t.Fatalf("Generate() error = %v", err)
@@ -124,6 +133,14 @@ func TestOrchestrator_Generate_ReturnsFirstExport(t *testing.T) {
 	if data.FileName != "out_q1.csv" {
 		t.Fatalf("Generate() = %+v, want FileName out_q1.csv", data)
 	}
+
+	after := new(dto.Metric)
+	require.NoError(t, duration.Write(after))
+	require.Equal(
+		t,
+		before.GetHistogram().GetSampleCount()+1,
+		after.GetHistogram().GetSampleCount(),
+	)
 }
 
 // TestOrchestrator_Generate_NegativeEvaluationIsNotFound проверяет, что при

@@ -117,6 +117,16 @@ func TestServer_NotFoundJSON(t *testing.T) {
 	}
 }
 
+// TestServer_MetricsRoutesInternal проверяет изоляцию внутренних маршрутов.
+func TestServer_MetricsRoutesInternal(t *testing.T) {
+	for _, path := range []string{"/metrics", "/healthz", "/readyz"} {
+		rec := serve(t, true, http.MethodGet, path)
+		if rec.Code != http.StatusNotFound {
+			t.Errorf("%s: status = %d, want 404", path, rec.Code)
+		}
+	}
+}
+
 // TestServer_LoginRateLimited проверяет ограничение частоты запросов входа.
 func TestServer_LoginRateLimited(t *testing.T) {
 	log := slog.New(slog.DiscardHandler)
@@ -187,7 +197,7 @@ func testLK(log *slog.Logger) LKDeps {
 			log,
 		),
 		Users:  handlers.NewUsersHandler(nil, s, 1024, log),
-		Audit:  handlers.NewAuditHandler(nil, log),
+		Audit:  handlers.NewAuditHandler(nil, 0, log),
 		Groups: handlers.NewGroupsHandler(nil, 1024, log),
 		Connections: handlers.NewConnectionsHandler(
 			nil,

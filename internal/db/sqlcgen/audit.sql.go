@@ -63,16 +63,17 @@ with matching as (
     select id, created_at
     from audit_events
     where ($1::uuid is null or actor_id = $1::uuid)
-      and ($2::text is null or action = $2::text)
-      and ($3::text is null or object_type = $3::text)
-      and ($4::text is null or object_key = $4::text)
-      and ($5::timestamptz is null or created_at >= $5::timestamptz)
-      and ($6::timestamptz is null or created_at < $6::timestamptz)
+      and created_at >= $2::timestamptz
+      and ($3::text is null or action = $3::text)
+      and ($4::text is null or object_type = $4::text)
+      and ($5::text is null or object_key = $5::text)
+      and ($6::timestamptz is null or created_at >= $6::timestamptz)
+      and ($7::timestamptz is null or created_at < $7::timestamptz)
 ), page as (
     select id
     from matching
     order by created_at desc, id desc
-    limit $8::bigint offset $7::bigint
+    limit $9::bigint offset $8::bigint
 ), projected as (
     select a.id, a.created_at, a.actor_id, a.actor_login, host(a.actor_ip) as actor_ip,
            a.method, a.action, a.object_type, a.object_key, a.result, a.details, a.request_id
@@ -85,14 +86,15 @@ from projected
 `
 
 type ListAuditEventsParams struct {
-	ActorID     pgtype.UUID
-	Action      *string
-	ObjectType  *string
-	ObjectKey   *string
-	CreatedFrom pgtype.Timestamptz
-	CreatedTo   pgtype.Timestamptz
-	PageOffset  int64
-	PageSize    int64
+	ActorID         pgtype.UUID
+	RetentionCutoff pgtype.Timestamptz
+	Action          *string
+	ObjectType      *string
+	ObjectKey       *string
+	CreatedFrom     pgtype.Timestamptz
+	CreatedTo       pgtype.Timestamptz
+	PageOffset      int64
+	PageSize        int64
 }
 
 type ListAuditEventsRow struct {
@@ -103,6 +105,7 @@ type ListAuditEventsRow struct {
 func (q *Queries) ListAuditEvents(ctx context.Context, arg ListAuditEventsParams) (ListAuditEventsRow, error) {
 	row := q.db.QueryRow(ctx, listAuditEvents,
 		arg.ActorID,
+		arg.RetentionCutoff,
 		arg.Action,
 		arg.ObjectType,
 		arg.ObjectKey,

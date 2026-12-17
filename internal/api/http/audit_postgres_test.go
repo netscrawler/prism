@@ -54,7 +54,7 @@ func TestPostgresLKAudit(t *testing.T) {
 	}
 
 	actor := uuid.New()
-	start := time.Date(2026, 12, 17, 7, 0, 0, 0, time.UTC)
+	start := time.Now().UTC().Truncate(time.Second)
 
 	insert := func(at time.Time, who *uuid.UUID, action, kind, key string) int64 {
 		t.Helper()
@@ -100,6 +100,13 @@ func TestPostgresLKAudit(t *testing.T) {
 	insert(start, nil, "report.update", "report", report)
 	insert(start, &actor, "report.update", "report", "other")
 	insert(start, &actor, "report.update", "script", report)
+	insert(
+		start.AddDate(-2, 0, 0),
+		&actor,
+		"report.update",
+		"report",
+		"expired-audit",
+	)
 
 	var logOutput bytes.Buffer
 
@@ -107,7 +114,7 @@ func TestPostgresLKAudit(t *testing.T) {
 	deps := testLK(log)
 
 	deps.Sessions = auth.NewSessions(pool)
-	deps.Audit = handlers.NewAuditHandler(sqlcgen.New(pool), log)
+	deps.Audit = handlers.NewAuditHandler(sqlcgen.New(pool), 0, log)
 
 	srv := New(
 		&Config{MaxBodyBytes: 1024},
@@ -136,6 +143,9 @@ func TestPostgresLKAudit(t *testing.T) {
 
 		return rec
 	}
+
+	expired := get(adminToken, "object_id=expired-audit", http.StatusOK)
+	require.JSONEq(t, `{"items":[],"total":0}`, expired.Body.String())
 
 	filters := url.Values{
 		"actor_id":    {actor.String()},

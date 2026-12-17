@@ -1,24 +1,43 @@
 # Метрики
 
-Prometheus-сервер поднимается на `metrics.addr` (по умолчанию `127.0.0.1:9090`, env `METRICS_ADDR`), только если `metrics.enabled: true` (`METRICS_ENABLED`). Эндпоинты:
+Prometheus-сервер поднимается на `metrics.addr` (по умолчанию `127.0.0.1:9090`, env `METRICS_ADDR`), только если `metrics.enabled: true` (`METRICS_ENABLED`).
 
-- `/metrics` — метрики;
-- `/healthz` — `ok` (200), когда экземпляр удерживает блокировку исполнителя, планировщик загрузил расписание и БД ответила на пинг за 2 с. В остальных случаях возвращает 503.
+- `/metrics` отдаёт метрики.
+- `/healthz` возвращает `ok` (200), пока HTTP-сервер отвечает. Запросов к внешним источникам нет.
+- `/readyz` возвращает `ok` (200), если PostgreSQL доступен и схема совместима, исполнитель удерживает блокировку, планировщик загрузил расписание, а в `storage.path` можно писать. Для проверки БД отведено до двух секунд. При неготовности сервер возвращает 503. Доступный для записи `storage.path` требуется и при `lk.enabled: false`. Отказ LDAP и источников отчётов на готовность не влияет.
 
 Кроме `sbot_*` экспортируются стандартные `go_*` и `process_*`.
 
+## Что изменилось
+
+- Из метрик запусков убрана метка `report`. Панели по итогу и длительности можно группировать по `kind`.
+- Вместо удалённой `sbot_report_last_success_timestamp_seconds` используйте журнал `GET /api/v1/lk/runs` и правила алертов с событием `recovered` для отдельных отчётов. Для общего числа успехов используйте `sbot_report_runs_total{status="succeeded"}`.
+- Сбор агрегируется по `component`. Из HTTP-метрик источников убрана метка `host`.
+
 ## Запуски отчётов
 
-Метрики очереди читаются одним запросом из PostgreSQL при сборе `/metrics`. Ряды завершённых запусков публикуются, пока в журнале есть записи соответствующего типа и состояния. По умолчанию терминальные записи хранятся 365 дней (`runs.retention`, `RUNS_RETENTION`) и очищаются ежедневно. При ошибке чтения глубина очереди и число исполняемых запусков принимают значение `NaN`.
+Метрики очереди читаются одним запросом из PostgreSQL при сборе `/metrics`. Ряды по типу и состоянию публикуются при наличии соответствующих записей. По умолчанию терминальные записи хранятся 365 дней (`runs.retention`, `RUNS_RETENTION`) и очищаются ежедневно. При ошибке чтения глубина очереди и общее число исполняемых запусков принимают значение `NaN`.
 
 | Метрика | Тип | Метки | Что значит |
 |---|---|---|---|
 | `sbot_run_queue_depth` | gauge | — | Число ожидающих запусков (`queued`) |
 | `sbot_run_queue_running` | gauge | — | Число исполняемых запусков (`running`) |
+| `sbot_run_queue_running_by_kind` | gauge | `kind` | Число исполняемых запусков каждого типа |
 | `sbot_run_queue_completed` | gauge | `state` (succeeded/skipped/partial/failed/interrupted/cancelled), `kind` | Число терминальных записей в журнале, включая отменённые, пропущенные и прерванные при рестарте |
-| `sbot_report_runs_total` | counter | `kind`, `status`, `report` | Итоги, переданные регистратору после исполнения запуска |
-| `sbot_report_run_duration_seconds` | histogram | `kind`, `report` | Длительность запуска (`FinishedAt - StartedAt`) |
-| `sbot_report_last_success_timestamp_seconds` | gauge | `report` | Unix-время последнего запуска `cron`/`manual` со статусом `succeeded` |
+| `sbot_report_runs_total` | counter | `kind`, `status` | Итоги, переданные регистратору после сохранения результата исполнения, с момента старта процесса |
+| `sbot_report_run_duration_seconds` | histogram | `kind` | Длительность зарегистрированного запуска (`FinishedAt - StartedAt`) |
+| `sbot_report_generation_duration_seconds` | histogram | `kind` | Длительность сбора, обработки и экспорта отчёта до публикации и доставки |
+
+## Фоновые очистки
+
+Планировщик запускается на экземпляре, удерживающем блокировку исполнителя. Он очищает live-результаты каждые 10 минут, артефакты каждый час, а версии дашбордов, аудит, журнал запусков, ключи идемпотентности и истёкшие учётные данные ежедневно. Задачи с часовым и суточным интервалами также выполняются при старте владельца блокировки. Ошибка одной задачи не отменяет остальные и учитывается до следующей попытки этой задачи.
+
+| Метрика | Тип | Метки | Что значит |
+|---|---|---|---|
+| `sbot_cleanup_last_attempt_timestamp_seconds` | gauge | `cleanup` | Unix-время завершения последней попытки |
+| `sbot_cleanup_last_attempt_success` | gauge | `cleanup` | 1 при успехе, 0 при ошибке |
+
+Метка `cleanup` содержит только фиксированный вид задачи. До первой попытки ряда для задачи нет.
 
 ## Хранилище артефактов
 
@@ -51,6 +70,13 @@ Prometheus-сервер поднимается на `metrics.addr` (по умо�
 
 У источников метка `component` начинается с `src.`. Метрики исполнения Lua используют `component="xf.lua"`.
 
+## Сбор данных
+
+| Метрика | Тип | Метки | Что значит |
+|---|---|---|---|
+| `sbot_collector_duration_seconds` | histogram | `component` | Длительность исполнения узла источника, с бакетами до 600 секунд |
+| `sbot_collector_errors_total` | counter | `component`, `reason` | Ошибки узлов источников по причине сбоя |
+
 ## Доставка
 
 Операция `op` — имя вызова в `retry.Do`, например `smtp.Send`, `smb.Upload`, `telegram.DeleteMsg`.
@@ -75,8 +101,8 @@ Prometheus-сервер поднимается на `metrics.addr` (по умо�
 
 | Метрика | Тип | Метки | Что значит |
 |---|---|---|---|
-| `sbot_source_http_retries_total` | counter | `host` | Принятые решения о повторе; инкремент перед паузой, поэтому отмена ctx во время паузы повтор всё равно учитывает |
-| `sbot_source_http_failures_total` | counter | `host`, `reason` | Запрос не удался после всех попыток или прерван отменой ctx |
+| `sbot_source_http_retries_total` | counter | — | Решения о повторе. Счётчик увеличивается перед паузой, поэтому учитывает повторы, отменённые во время паузы |
+| `sbot_source_http_failures_total` | counter | `reason` | Запрос не удался после всех попыток или прерван отменой ctx |
 
 ## Подключения к источникам
 
@@ -86,14 +112,15 @@ Prometheus-сервер поднимается на `metrics.addr` (по умо�
 |---|---|---|---|
 | `sbot_connections_total` | gauge | `source` (`db`) | Число подключений в PostgreSQL. При ошибке чтения из БД значение равно `NaN`. |
 
-## Публичный API
+## HTTP API и входы в ЛК
 
-Middleware `Metrics` в `api/http/middlewares`. `route` — шаблон маршрута (`r.Pattern`), не URL.
+Метка `route` содержит шаблон маршрута. Для ЛК и маршрутов `/api/v1/auth/` она содержит только шаблон пути, например `/api/v1/lk/reports/{id}`. Для публичного API шаблон включает метод.
 
 | Метрика | Тип | Метки | Что значит |
 |---|---|---|---|
 | `sbot_http_requests_total` | counter | `route`, `code` | Запросы по маршруту и коду ответа (по умолчанию 200) |
-| `sbot_http_request_duration_seconds` | histogram | `route` | Длительность обработки (бакеты по умолчанию) |
+| `sbot_http_request_duration_seconds` | histogram | `route` | Длительность обработки. Потоковые ответы ЛК измеряются до записи заголовков файла или первого фрагмента тела. |
+| `sbot_login_attempts_total` | counter | `source` (local/ldap), `result` (success/denied/failed) | Результаты проверок учётных данных при входе. Успех фиксируется после сохранения аудита проверки |
 
 ## Telegram-бот
 
@@ -164,7 +191,6 @@ Middleware `Metrics` в `api/http/middlewares`. `route` — шаблон мар�
 
 ## Особенности
 
-- Серии с `report` живут до рестарта процесса: удаление или переименование отчёта их не убирает.
 - Не учитываются: запросы, не совпавшие с маршрутом (404 мультиплексора), и паники в HTTP-обработчиках.
 - Неизвестные команды и callback'и бота дают `command="other"`. Апдейты, не подошедшие ни под один обработчик, считаются со `status="ok"`.
 - `channel="unknown"` — неподдерживаемый тип получателя.
@@ -182,26 +208,20 @@ sum by (channel) (increase(sbot_delivery_recipient_total{status=~"failed|unknown
 sum by (channel) (increase(sbot_delivery_recipient_total[1h]))
 ```
 
-Отчёты без успеха больше 26 часов:
-
-```promql
-time() - sbot_report_last_success_timestamp_seconds > 26*3600
-```
-
 p95 длительности сбора по типу источника:
 
 ```promql
 histogram_quantile(0.95,
-  sum by (le, component) (rate(sbot_node_duration_seconds_bucket{component=~"src[.].+"}[1h])))
+  sum by (le, component) (rate(sbot_collector_duration_seconds_bucket[1h])))
 ```
 
 Десять типов источников с наибольшим числом ошибок за сутки:
 
 ```promql
-topk(10, sum by (component) (increase(sbot_node_errors_total{component=~"src[.].+"}[24h])))
+topk(10, sum by (component) (increase(sbot_collector_errors_total[24h])))
 ```
 
-RPS и p95 публичного API по маршруту:
+RPS и p95 HTTP API по маршруту:
 
 ```promql
 sum by (route) (rate(sbot_http_requests_total[5m]))
