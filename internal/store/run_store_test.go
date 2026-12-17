@@ -180,7 +180,8 @@ func TestRunStore_List(t *testing.T) {
 	require.Len(t, runs, 2)
 
 	got := runs[0]
-	if got.Kind != models.RunKindTelegram || got.Status != models.RunStatusSkipped ||
+	if got.Kind != models.RunKindTelegram ||
+		got.Status != models.RunStatusSkipped ||
 		got.Reason != "no data" ||
 		got.Error != "" ||
 		got.ChatID == nil ||
