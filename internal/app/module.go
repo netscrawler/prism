@@ -28,7 +28,13 @@ var Module = fx.Options(
 	telegramModule,
 	reportPipelineModule,
 	httpModule,
-	fx.Provide(newArtifactStore, newRunQueue, newRunExecutor, newCleanup),
+	fx.Provide(
+		newArtifactStore,
+		newRunQueue,
+		newRunExecutor,
+		newRunAdmission,
+		newCleanup,
+	),
 	// fx's dependency graph is lazy — these components have no other
 	// dependents, so force their construction here to register their
 	// fx.Lifecycle hooks.
@@ -44,7 +50,6 @@ var Module = fx.Options(
 		lc fx.Lifecycle,
 		cancel context.CancelFunc,
 		executor *runqueue.Executor,
-		queue *runqueue.Queue,
 		scheduler *sheduler.Sheduler,
 		deleter *orchestrator.Deleter,
 		orch *orchestrator.Orchestrator,
@@ -53,7 +58,7 @@ var Module = fx.Options(
 		cleanups *cleanup.Scheduler,
 	) {
 		queries := sqlcgen.New(db.GetConn())
-		queue.SetRunPreparer(orch.PrepareQueuedRun(
+		prepare := orch.PrepareQueuedRun(
 			func(ctx context.Context, q *sqlcgen.Queries, run sqlcgen.Run) (runqueue.PreparedRun, error) {
 				return snapshots.Load(ctx, q, run, service.AuthorizeRunAuthor)
 			},
@@ -65,12 +70,12 @@ var Module = fx.Options(
 
 				return runqueue.CheckLease(ctx, queries)
 			},
-		))
+		)
 		lc.Append(fx.Hook{
 			OnStart: func(ctx context.Context) error {
 				err := executor.Start(
 					ctx,
-					orch.HandleQueuedRun,
+					prepare,
 					func(ctx context.Context) {
 						var workers sync.WaitGroup
 

@@ -26,11 +26,6 @@ import (
 	"github.com/google/uuid"
 )
 
-// ReportLoader загружает актуальные настройки принятого запуска.
-type ReportLoader interface {
-	LoadQueuedRun(context.Context, sqlcgen.Run) (*models.Report, error)
-}
-
 // RunRecorder публикует итоги исполненных запусков.
 type RunRecorder interface {
 	Finished(context.Context, models.Run)
@@ -58,14 +53,12 @@ type reportGenerator interface {
 
 // Orchestrator принимает события отчётов, запускает генерацию и доставку, записывает результаты.
 type Orchestrator struct {
-	// EventC принимает события расписания и генерации отчётов.
+	// EventC принимает события очистки по расписанию.
 	EventC chan models.Event
 
 	// DeleteC передаёт события удаления отправленных отчётов.
 	DeleteC chan models.Event
 
-	// rL загружает отчёты по событиям.
-	rL ReportLoader
 	// gen генерирует данные и файлы отчётов.
 	gen       reportGenerator
 	previewer *generator.Generator
@@ -83,11 +76,10 @@ type Orchestrator struct {
 	maxResultBytes    int64
 }
 
-// New создаёт оркестратор с каналами событий и ограничением параллельной генерации.
+// New связывает генерацию, доставку и журнал запусков с каналами очистки.
 func New(
 	evC chan models.Event,
 	delC chan models.Event,
-	rl ReportLoader,
 	gen *generator.Generator,
 	snd MessageSender,
 	runs RunRecorder,
@@ -98,7 +90,6 @@ func New(
 	return &Orchestrator{
 		EventC:    evC,
 		DeleteC:   delC,
-		rL:        rl,
 		gen:       gen,
 		previewer: gen,
 		snd:       snd,
@@ -262,21 +253,6 @@ func (o *Orchestrator) run(ctx context.Context) {
 	}
 }
 
-// HandleQueuedRun загружает и выполняет принятый отчёт в слоте очереди.
-func (o *Orchestrator) HandleQueuedRun(
-	ctx context.Context,
-	queued sqlcgen.Run,
-) runqueue.Result {
-	report, err := o.rL.LoadQueuedRun(ctx, queued)
-
-	return o.HandleLoadedQueuedRun(
-		ctx,
-		queued,
-		runqueue.PreparedRun{Report: report},
-		err,
-	)
-}
-
 // PrepareQueuedRun связывает загрузку в транзакции claim с исполнением или отказом.
 func (o *Orchestrator) PrepareQueuedRun(
 	load func(context.Context, *sqlcgen.Queries, sqlcgen.Run) (runqueue.PreparedRun, error),
@@ -286,7 +262,7 @@ func (o *Orchestrator) PrepareQueuedRun(
 		prepared, err := load(ctx, tx, row)
 		if errors.Is(err, runqueue.ErrDependencyChanged) ||
 			errors.Is(err, models.ErrNotFound) {
-			failure := o.HandleLoadedQueuedRun(ctx, row, prepared, err)
+			failure := o.handlePreparedRun(ctx, row, prepared, err)
 
 			return runqueue.Preparation{Failure: &failure}
 		}
@@ -299,14 +275,14 @@ func (o *Orchestrator) PrepareQueuedRun(
 					})
 				}
 
-				return o.HandleLoadedQueuedRun(ctx, row, prepared, err)
+				return o.handlePreparedRun(ctx, row, prepared, err)
 			},
 		}
 	}
 }
 
-// HandleLoadedQueuedRun выполняет отчёт, подготовленный транзакцией выбора запуска.
-func (o *Orchestrator) HandleLoadedQueuedRun(
+// handlePreparedRun выполняет отчёт, подготовленный транзакцией выбора запуска.
+func (o *Orchestrator) handlePreparedRun(
 	ctx context.Context,
 	queued sqlcgen.Run,
 	prepared runqueue.PreparedRun,
@@ -379,6 +355,7 @@ func (o *Orchestrator) HandleLoadedQueuedRun(
 	chatID := prepared.TelegramChat
 
 	if prepared.Graph == nil {
+		// В снимках без DSL период и чат хранятся в формате BotSnapshot.
 		var err error
 
 		chatID, err = queuedRecipient(report, queued.Snapshot)

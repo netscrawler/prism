@@ -79,23 +79,27 @@ func TestPostgresExecutorOwnsLeaseAndRecoversRuns(t *testing.T) {
 	t.Cleanup(func() { stopExecutorTest(t, owner) })
 	require.NoError(
 		t,
-		owner.Start(ctx, func(ctx context.Context, job sqlcgen.Run) Result {
-			started <- uuid.UUID(job.ID.Bytes)
+		owner.Start(
+			ctx,
+			prepareHandler(func(ctx context.Context, job sqlcgen.Run) Result {
+				started <- uuid.UUID(job.ID.Bytes)
 
-			rendered <- storage.Publish(
-				ctx, uuid.UUID(job.ID.Bytes), []pipeline.Artifact{{Bytes: []byte("ok")}},
-				time.Now().Add(-time.Hour),
-			)
+				rendered <- storage.Publish(
+					ctx, uuid.UUID(job.ID.Bytes), []pipeline.Artifact{{Bytes: []byte("ok")}},
+					time.Now().Add(-time.Hour),
+				)
 
-			<-ctx.Done()
-			close(cancelled)
+				<-ctx.Done()
+				close(cancelled)
 
-			return Result{State: "succeeded"}
-		}, func(ctx context.Context) {
-			close(schedulerStarted)
-			<-ctx.Done()
-			close(schedulerStopped)
-		}),
+				return Result{State: "succeeded"}
+			}),
+			func(ctx context.Context) {
+				close(schedulerStarted)
+				<-ctx.Done()
+				close(schedulerStopped)
+			},
+		),
 	)
 
 	require.True(t, owner.Ready())
@@ -150,11 +154,15 @@ func TestPostgresExecutorOwnsLeaseAndRecoversRuns(t *testing.T) {
 	secondStarted := make(chan struct{}, 1)
 	require.NoError(
 		t,
-		second.Start(ctx, func(context.Context, sqlcgen.Run) Result {
-			secondStarted <- struct{}{}
+		second.Start(
+			ctx,
+			prepareHandler(func(context.Context, sqlcgen.Run) Result {
+				secondStarted <- struct{}{}
 
-			return Result{State: "succeeded"}
-		}, func(context.Context) { secondStarted <- struct{}{} }),
+				return Result{State: "succeeded"}
+			}),
+			func(context.Context) { secondStarted <- struct{}{} },
+		),
 	)
 	require.False(t, second.Ready())
 	require.Empty(t, secondStarted)
@@ -273,19 +281,23 @@ func TestPostgresExecutorKeepsLeaseDuringGracefulStop(t *testing.T) {
 
 	require.NoError(
 		t,
-		owner.Start(ctx, func(ctx context.Context, _ sqlcgen.Run) Result {
-			active <- ctx
+		owner.Start(
+			ctx,
+			prepareHandler(func(ctx context.Context, _ sqlcgen.Run) Result {
+				active <- ctx
 
-			select {
-			case <-ctx.Done():
-			case <-release:
-			}
+				select {
+				case <-ctx.Done():
+				case <-release:
+				}
 
-			return Result{State: "succeeded"}
-		}, func(ctx context.Context) {
-			<-ctx.Done()
-			close(schedulerStopped)
-		}),
+				return Result{State: "succeeded"}
+			}),
+			func(ctx context.Context) {
+				<-ctx.Done()
+				close(schedulerStopped)
+			},
+		),
 	)
 
 	var runCtx context.Context

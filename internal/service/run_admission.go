@@ -49,6 +49,34 @@ func NewRunAdmission(
 	}
 }
 
+// lockRunAccountAndReport блокирует учётку и видимый ей отчёт до поиска
+// принятого запуска по ключу идемпотентности.
+func lockRunAccountAndReport(
+	ctx context.Context,
+	q *sqlcgen.Queries,
+	author pgtype.UUID,
+	reportID uuid.UUID,
+) (auth.Principal, sqlcgen.Report, error) {
+	account, err := auth.MutationPrincipal(ctx, q)
+	if err != nil {
+		return account, sqlcgen.Report{}, err
+	}
+
+	visible, err := q.LockVisibleReportForRun(
+		ctx,
+		sqlcgen.LockVisibleReportForRunParams{
+			ReportID:   pgtype.UUID{Bytes: reportID, Valid: true},
+			Privileged: auth.IsEditorOrAdmin(account),
+			AccountID:  author,
+		},
+	)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return account, sqlcgen.Report{}, models.ErrNotFound
+	}
+
+	return account, visible.Report, err
+}
+
 // EnqueueBot принимает запрос из личного чата с ключом, полученным из обновления Telegram.
 func (a *RunAdmission) EnqueueBot(
 	ctx context.Context,
@@ -91,26 +119,9 @@ func (a *RunAdmission) EnqueueBot(
 		key,
 		request,
 		func(ctx context.Context, q *sqlcgen.Queries) error {
-			account, err := auth.MutationPrincipal(ctx, q)
-			if err != nil {
-				return err
-			}
-
-			visible, err := q.LockVisibleReportForRun(
-				ctx,
-				sqlcgen.LockVisibleReportForRunParams{
-					ReportID: pgtype.UUID{
-						Bytes: request.ReportID,
-						Valid: true,
-					},
-					Privileged: auth.IsEditorOrAdmin(account),
-					AccountID:  author,
-				},
+			account, visible, err := lockRunAccountAndReport(
+				ctx, q, author, request.ReportID,
 			)
-			if errors.Is(err, pgx.ErrNoRows) {
-				return models.ErrNotFound
-			}
-
 			if err != nil {
 				return err
 			}
@@ -119,7 +130,7 @@ func (a *RunAdmission) EnqueueBot(
 				return auth.ErrPermissionDenied
 			}
 
-			report = visible.Report
+			report = visible
 			if report.Archived ||
 				(!report.Active && kind != models.RunKindTest) {
 				return models.ErrNotFound

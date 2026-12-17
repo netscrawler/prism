@@ -44,7 +44,6 @@ type Queue struct {
 	finishSeed        maphash.Seed
 	finishLocks       [64]sync.Mutex
 	systemRunFinished func(context.Context, models.Run)
-	prepare           PrepareHandler
 }
 
 // New создаёт очередь с проверенными лимитами и таймаутами.
@@ -66,11 +65,6 @@ func New(
 // SetSystemRunReporter подключает публикацию системных итогов до запуска воркеров.
 func (q *Queue) SetSystemRunReporter(finish func(context.Context, models.Run)) {
 	q.systemRunFinished = finish
-}
-
-// SetRunPreparer подключает подготовку запуска в транзакции выбора до запуска воркеров.
-func (q *Queue) SetRunPreparer(prepare PrepareHandler) {
-	q.prepare = prepare
 }
 
 func (q *Queue) finishLock(reportID pgtype.UUID) *sync.Mutex {

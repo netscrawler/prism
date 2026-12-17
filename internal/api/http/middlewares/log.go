@@ -41,14 +41,13 @@ func requestLogURL(r *http.Request) string {
 
 // responseRecorder запоминает статус и размер HTTP-ответа для журнала.
 type responseRecorder struct {
-	// http хранит значение http.
 	http.ResponseWriter
 
 	// status HTTP-статус ответа.
 	status int
-	// body хранит значение body.
-	body bytes.Buffer
-	// maxBodySize хранит значение max body size.
+	// bodySize учитывает размер буферов, переданных в Write, до maxBodySize.
+	bodySize int64
+	// maxBodySize ограничивает только значение в журнале.
 	maxBodySize int64
 	// trackFile включает замер времени до передачи файла.
 	trackFile bool
@@ -66,16 +65,12 @@ func (r *responseRecorder) WriteHeader(status int) {
 	r.ResponseWriter.WriteHeader(status)
 }
 
-// Write записывает тело ответа и учитывает отправленные байты.
+// Write учитывает размер до передачи данных, в том числе при неполной записи.
 func (r *responseRecorder) Write(b []byte) (int, error) {
 	r.markFileStart()
 
-	if remaining := r.maxBodySize - int64(r.body.Len()); remaining > 0 {
-		if int64(len(b)) > remaining {
-			r.body.Write(b[:remaining])
-		} else {
-			r.body.Write(b)
-		}
+	if remaining := r.maxBodySize - r.bodySize; remaining > 0 {
+		r.bodySize += min(remaining, int64(len(b)))
 	}
 
 	return r.ResponseWriter.Write(b)
@@ -141,7 +136,7 @@ func (mw *MW) LogRequest(next http.Handler) http.Handler {
 			slog.String("url", logURL),
 			slog.String("remote_addr", r.RemoteAddr),
 			slog.Int("status", rec.status),
-			slog.Int("response_body_size", rec.body.Len()),
+			slog.Int64("response_body_size", rec.bodySize),
 			slog.Duration("duration", stop.Sub(start)),
 		)
 	})

@@ -13,7 +13,6 @@ import (
 	"support_bot/internal/store"
 
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
@@ -58,33 +57,14 @@ func (a *RunAdmission) EnqueueWeb(
 		key,
 		request,
 		func(ctx context.Context, q *sqlcgen.Queries) error {
-			account, err := auth.MutationPrincipal(ctx, q)
-			if err != nil {
-				return err
-			}
-
-			visible, err := q.LockVisibleReportForRun(
-				ctx,
-				sqlcgen.LockVisibleReportForRunParams{
-					ReportID: pgtype.UUID{
-						Bytes: request.ReportID,
-						Valid: true,
-					},
-					Privileged: auth.IsEditorOrAdmin(
-						account,
-					),
-					AccountID: author,
-				},
+			account, visible, err := lockRunAccountAndReport(
+				ctx, q, author, request.ReportID,
 			)
-			if errors.Is(err, pgx.ErrNoRows) {
-				return models.ErrNotFound
-			}
-
 			if err != nil {
 				return err
 			}
 
-			row = visible.Report
+			row = visible
 
 			if (request.Mode == runModeManual || request.Mode == runModeTest) &&
 				!auth.HasPerm(account, auth.PermReportsWrite) {

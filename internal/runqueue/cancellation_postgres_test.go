@@ -118,7 +118,7 @@ func TestPostgresInterruptedLuaRunsReleaseWorkerSlot(t *testing.T) {
 			ctx,
 			ctx,
 			pool.Config().ConnConfig,
-			handler,
+			prepareHandler(handler),
 			slog.New(slog.DiscardHandler),
 		)
 	}()

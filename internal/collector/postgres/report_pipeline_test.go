@@ -19,6 +19,7 @@ import (
 	"support_bot/internal/orchestrator"
 	"support_bot/internal/pipeline"
 	"support_bot/internal/processor/duck"
+	"support_bot/internal/runqueue"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -243,17 +244,6 @@ func expectReportQuery(mock pgxmock.PgxPoolIface) {
 	mock.ExpectRollback()
 }
 
-type graphReportLoader struct{ report models.Report }
-
-func (l graphReportLoader) LoadQueuedRun(
-	context.Context,
-	sqlcgen.Run,
-) (*models.Report, error) {
-	report := l.report
-
-	return &report, nil
-}
-
 type graphReportSender struct {
 	message *models.Message
 	err     error
@@ -310,19 +300,25 @@ func executeReport(
 	orch := orchestrator.New(
 		nil,
 		nil,
-		graphReportLoader{report},
 		gen,
 		sender,
 		journal,
 		slog.New(slog.DiscardHandler),
 	)
 	id := uuid.New()
-	result := orch.HandleQueuedRun(ctx, sqlcgen.Run{
+	run := sqlcgen.Run{
 		ID:         pgtype.UUID{Bytes: id, Valid: true},
 		Kind:       string(models.RunKindCron),
 		ReportName: &report.Name,
 		StartedAt:  pgtype.Timestamptz{Time: time.Now(), Valid: true},
-	})
+	}
+	prepare := orch.PrepareQueuedRun(
+		func(context.Context, *sqlcgen.Queries, sqlcgen.Run) (runqueue.PreparedRun, error) {
+			return runqueue.PreparedRun{Report: &report}, nil
+		},
+		nil,
+	)
+	result := prepare(ctx, nil, run).Handle(ctx, run)
 	require.NotNil(t, result.AfterCommit)
 	result.AfterCommit(ctx, time.Now(), result)
 	require.Equal(t, id, journal.run.ID)

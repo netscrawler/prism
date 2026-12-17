@@ -83,7 +83,7 @@ func newDeliveryBotTest(t *testing.T) deliveryBotTest {
 	NewRouter(
 		bh,
 		admin,
-		&user,
+		user,
 		middlewares.NewMw(sessions.TelegramPrincipal),
 		sessions,
 		nil,

@@ -200,7 +200,7 @@ func TestPostgresRunDeliveryIntents(t *testing.T) {
 				prepared.RecipientIDs = nil
 			}
 
-			run := o.HandleLoadedQueuedRun(ctx, sqlcgen.Run{
+			run := o.handlePreparedRun(ctx, sqlcgen.Run{
 				ID: pgtype.UUID{Bytes: id, Valid: true}, Kind: string(tt.kind),
 			}, prepared, nil)
 			require.Equal(t, string(tt.wantState), run.State)

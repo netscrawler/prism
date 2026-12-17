@@ -187,22 +187,30 @@ func TestPostgresQueuedRunSnapshotAcrossMidnight(t *testing.T) {
 	require.NoError(t, err)
 
 	loaded := make(chan runqueue.PreparedRun, 1)
-	setQueuedRunPreparer(queue, snapshots, func(
-		_ context.Context, _ sqlcgen.Run, prepared runqueue.PreparedRun, loadErr error,
-	) runqueue.Result {
+	prepare := func(ctx context.Context, q *sqlcgen.Queries, run sqlcgen.Run) runqueue.Preparation {
+		prepared, loadErr := snapshots.Load(
+			ctx,
+			q,
+			run,
+			service.AuthorizeRunAuthor,
+		)
 		if loadErr != nil {
-			return runqueue.Result{
+			return runqueue.Preparation{Failure: &runqueue.Result{
 				State:        "failed",
 				ErrorCode:    "unexpected",
 				ErrorMessage: loadErr.Error(),
-			}
+			}}
 		}
 
-		loaded <- prepared
+		return runqueue.Preparation{
+			Handle: func(context.Context, sqlcgen.Run) runqueue.Result {
+				loaded <- prepared
 
-		return runqueue.Result{State: "succeeded"}
-	})
-	awaitQueuedRun(t, pool, queue, "succeeded", "")
+				return runqueue.Result{State: "succeeded"}
+			},
+		}
+	}
+	awaitQueuedRun(t, pool, queue, prepare, "succeeded", "")
 
 	prepared := <-loaded
 
@@ -266,10 +274,15 @@ func TestPostgresQueuedRunFailsWhenDependencyChanges(t *testing.T) {
 			_, err := pool.Exec(t.Context(), update.sql)
 			require.NoError(t, err)
 
-			queue.SetRunPreparer(
-				prepareSnapshotWithoutGenerator(pool, snapshots),
+			prepare := prepareSnapshotWithoutGenerator(pool, snapshots)
+			awaitQueuedRun(
+				t,
+				pool,
+				queue,
+				prepare,
+				"failed",
+				"dependency_changed",
 			)
-			awaitQueuedRun(t, pool, queue, "failed", "dependency_changed")
 		})
 	}
 }
@@ -335,10 +348,16 @@ func TestPostgresQueuedRunReauthorizesBeforeClaim(t *testing.T) {
 
 			_, err := pool.Exec(ctx, tc.revoke)
 			require.NoError(t, err)
-			queue.SetRunPreparer(
-				prepareSnapshotWithoutGenerator(pool, snapshots),
+
+			prepare := prepareSnapshotWithoutGenerator(pool, snapshots)
+			awaitQueuedRun(
+				t,
+				pool,
+				queue,
+				prepare,
+				"cancelled",
+				"report_unavailable",
 			)
-			awaitQueuedRun(t, pool, queue, "cancelled", "report_unavailable")
 		})
 	}
 }
@@ -349,7 +368,6 @@ func prepareSnapshotWithoutGenerator(
 ) runqueue.PrepareHandler {
 	// Без генератора ошибочный допуск задания приведёт к падению теста.
 	orch := orchestrator.New(
-		nil,
 		nil,
 		nil,
 		nil,
@@ -377,29 +395,6 @@ func (snapshotRecorder) LastSuccessHash(
 	string,
 ) (string, bool, error) {
 	return "", false, nil
-}
-
-func setQueuedRunPreparer(
-	queue *runqueue.Queue,
-	snapshots store.RunSnapshots,
-	handle func(context.Context, sqlcgen.Run, runqueue.PreparedRun, error) runqueue.Result,
-) {
-	queue.SetRunPreparer(
-		func(ctx context.Context, q *sqlcgen.Queries, run sqlcgen.Run) runqueue.Preparation {
-			prepared, err := snapshots.Load(
-				ctx,
-				q,
-				run,
-				service.AuthorizeRunAuthor,
-			)
-
-			return runqueue.Preparation{
-				Handle: func(ctx context.Context, run sqlcgen.Run) runqueue.Result {
-					return handle(ctx, run, prepared, err)
-				},
-			}
-		},
-	)
 }
 
 func queuedReport(
@@ -505,6 +500,7 @@ func awaitQueuedRun(
 	t *testing.T,
 	pool *pgxpool.Pool,
 	queue *runqueue.Queue,
+	prepare runqueue.PrepareHandler,
 	expectedState, expectedCode string,
 ) {
 	t.Helper()
@@ -515,7 +511,7 @@ func awaitQueuedRun(
 	go func() {
 		defer close(done)
 
-		queue.Work(ctx, ctx, nil, nil, slog.New(slog.DiscardHandler))
+		queue.Work(ctx, ctx, nil, prepare, slog.New(slog.DiscardHandler))
 	}()
 
 	defer func() {

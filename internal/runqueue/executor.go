@@ -98,7 +98,7 @@ func (e *Executor) SetArtifactStorage(
 // При занятой блокировке приложение может обслуживать запросы без запуска отчётов.
 func (e *Executor) Start(
 	ctx context.Context,
-	handle Handler,
+	prepare PrepareHandler,
 	schedule func(context.Context),
 ) error {
 	lease, err := pgx.ConnectConfig(ctx, e.connConfig)
@@ -167,7 +167,7 @@ func (e *Executor) Start(
 	e.ready.Store(true)
 	e.publicMu.Unlock()
 
-	go e.supervise(claims, runs, lease, handle, schedule)
+	go e.supervise(claims, runs, lease, prepare, schedule)
 
 	return nil
 }
@@ -245,7 +245,7 @@ func (e *Executor) Stop(ctx context.Context) error {
 func (e *Executor) supervise(
 	claims, runs context.Context,
 	lease *pgx.Conn,
-	handle Handler,
+	prepare PrepareHandler,
 	schedule func(context.Context),
 ) {
 	defer close(e.done)
@@ -256,9 +256,9 @@ func (e *Executor) supervise(
 
 	var components sync.WaitGroup
 
-	if handle != nil {
+	if prepare != nil {
 		components.Go(
-			func() { e.queue.Work(claims, runs, e.connConfig, handle, e.log) },
+			func() { e.queue.Work(claims, runs, e.connConfig, prepare, e.log) },
 		)
 	}
 

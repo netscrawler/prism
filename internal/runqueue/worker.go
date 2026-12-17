@@ -61,7 +61,7 @@ type Result struct {
 func (q *Queue) Work(
 	claimCtx, runCtx context.Context,
 	connConfig *pgx.ConnConfig,
-	handle Handler,
+	prepare PrepareHandler,
 	log *slog.Logger,
 ) {
 	claims, cancel := context.WithCancel(claimCtx)
@@ -76,7 +76,7 @@ func (q *Queue) Work(
 
 	for range q.concurrency {
 		workers.Go(func() {
-			q.work(claims, runCtx, wake, handle, log)
+			q.work(claims, runCtx, wake, prepare, log)
 		})
 	}
 
@@ -92,14 +92,14 @@ func (q *Queue) Work(
 func (q *Queue) work(
 	claimCtx, runCtx context.Context,
 	wake <-chan struct{},
-	handle Handler,
+	prepare PrepareHandler,
 	log *slog.Logger,
 ) {
 	poll := time.NewTicker(pollInterval)
 	defer poll.Stop()
 
 	for claimCtx.Err() == nil && runCtx.Err() == nil {
-		claimed, err := q.claim(claimCtx, time.Now, q.prepare)
+		claimed, err := q.claim(claimCtx, time.Now, prepare)
 		if err == nil {
 			if failure := claimed.prepared.Failure; failure != nil {
 				if failure.AfterCommit != nil {
@@ -109,13 +109,8 @@ func (q *Queue) work(
 				continue
 			}
 
-			prepared := claimed.prepared.Handle
-			if prepared == nil {
-				prepared = handle
-			}
-
 			//nolint:errcheck,gosec // recordResult уже журналирует ошибки сохранения.
-			_, _ = q.execute(runCtx, claimed.row, prepared, log)
+			_, _ = q.execute(runCtx, claimed.row, claimed.prepared.Handle, log)
 
 			continue
 		}

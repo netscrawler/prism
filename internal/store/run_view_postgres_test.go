@@ -75,7 +75,6 @@ func TestPostgresQueuedViewPublishesOnlyLiveResult(t *testing.T) {
 			o := orchestrator.New(
 				nil,
 				nil,
-				nil,
 				gen,
 				nil,
 				snapshotRecorder{},
@@ -170,7 +169,7 @@ func TestPostgresQueuedViewPublishesOnlyLiveResult(t *testing.T) {
 
 			q := sqlcgen.New(pool)
 			checks := 0
-			queue.SetRunPreparer(o.PrepareQueuedRun(
+			prepare := o.PrepareQueuedRun(
 				func(ctx context.Context, tx *sqlcgen.Queries, job sqlcgen.Run) (runqueue.PreparedRun, error) {
 					return snapshots.Load(
 						ctx,
@@ -193,8 +192,8 @@ func TestPostgresQueuedViewPublishesOnlyLiveResult(t *testing.T) {
 
 					return service.AuthorizeRun(ctx, q, job, chat)
 				},
-			))
-			awaitQueuedRun(t, pool, queue, tt.wantState, tt.wantCode)
+			)
+			awaitQueuedRun(t, pool, queue, prepare, tt.wantState, tt.wantCode)
 
 			var (
 				hash                         string

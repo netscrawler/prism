@@ -219,22 +219,6 @@ func TestGenerateFileRecordsCancelledGraph(t *testing.T) {
 	require.Nil(t, run.Nodes[1].StartedAt)
 }
 
-// fakeLoader подменяет загрузку отчёта по событию в тестах.
-type fakeLoader struct {
-	// report содержит отчёт, возвращаемый тестовой загрузкой.
-	report models.Report
-}
-
-// LoadByEvent возвращает тестовый отчёт по событию.
-func (f fakeLoader) LoadQueuedRun(
-	_ context.Context,
-	_ sqlcgen.Run,
-) (*models.Report, error) {
-	r := f.report
-
-	return &r, nil
-}
-
 // fakeRecorder сохраняет записи журнала запусков.
 type fakeRecorder struct {
 	// mu защищает данные тестовой заглушки.
@@ -686,12 +670,27 @@ func TestQueuedDashboardWithoutRecipientsDoesNotAdvanceDedup(t *testing.T) {
 	require.Empty(t, run.DataHash)
 }
 
+func (o *Orchestrator) executeQueuedReport(
+	ctx context.Context,
+	report models.Report,
+	run sqlcgen.Run,
+) runqueue.Result {
+	prepare := o.PrepareQueuedRun(
+		func(context.Context, *sqlcgen.Queries, sqlcgen.Run) (runqueue.PreparedRun, error) {
+			return runqueue.PreparedRun{Report: &report}, nil
+		},
+		nil,
+	)
+
+	return prepare(ctx, nil, run).Handle(ctx, run)
+}
+
 func TestOrchestratorQueuedRunPassesKindAndChat(t *testing.T) {
 	for _, kind := range []models.RunKind{models.RunKindCron, models.RunKindManual, models.RunKindTest, models.RunKindTelegram} {
 		t.Run(string(kind), func(t *testing.T) {
 			o, rec := newRunOrch(t, nil)
 
-			o.rL = fakeLoader{report: goodReport(smbRcpt("ok"))}
+			report := goodReport(smbRcpt("ok"))
 
 			snapshot := runqueue.BotSnapshot{}
 
@@ -702,7 +701,7 @@ func TestOrchestratorQueuedRunPassesKindAndChat(t *testing.T) {
 			raw, err := json.Marshal(snapshot)
 			require.NoError(t, err)
 
-			result := o.HandleQueuedRun(t.Context(), sqlcgen.Run{
+			result := o.executeQueuedReport(t.Context(), report, sqlcgen.Run{
 				Kind: string(kind), Snapshot: raw,
 				StartedAt: pgtype.Timestamptz{Time: time.Now(), Valid: true},
 			})
@@ -761,7 +760,7 @@ func TestQueuedRunStopsTelegramAfterConfirmedDelivery(t *testing.T) {
 	})
 
 	report := goodReport()
-	result := o.HandleLoadedQueuedRun(ctx, sqlcgen.Run{
+	result := o.handlePreparedRun(ctx, sqlcgen.Run{
 		Kind: string(
 			models.RunKindTest,
 		),
@@ -783,7 +782,7 @@ func TestQueuedFileRunChecksAccessAfterGeneration(t *testing.T) {
 		func(context.Context) error { return models.ErrNotFound },
 	)
 	report := goodReport()
-	result := o.HandleLoadedQueuedRun(
+	result := o.handlePreparedRun(
 		ctx,
 		sqlcgen.Run{Kind: string(models.RunKindWeb)},
 		runqueue.PreparedRun{Report: &report, FileOnly: true},
@@ -956,7 +955,6 @@ func TestOrchestratorQueuedRunPeriod(t *testing.T) {
 
 			o := &Orchestrator{
 				gen:  g,
-				rL:   fakeLoader{report: report},
 				runs: &fakeRecorder{},
 				log:  slog.New(slog.DiscardHandler),
 			}
@@ -964,8 +962,9 @@ func TestOrchestratorQueuedRunPeriod(t *testing.T) {
 			raw, err := json.Marshal(runqueue.BotSnapshot{Period: c.period})
 			require.NoError(t, err)
 
-			_ = o.HandleQueuedRun(
+			_ = o.executeQueuedReport(
 				ctx,
+				report,
 				sqlcgen.Run{Kind: string(c.kind), Snapshot: raw},
 			)
 

@@ -451,28 +451,6 @@ func (q *Queries) LockPublicRunReport(ctx context.Context, id pgtype.UUID) (Lock
 	return i, err
 }
 
-const lockQueuedRunReport = `-- name: LockQueuedRunReport :one
-select id, name, dsl, active, archived, revision, updated_at, updated_by_id, updated_by_login, all_access from reports where id = $1 and not archived for share
-`
-
-func (q *Queries) LockQueuedRunReport(ctx context.Context, id pgtype.UUID) (Report, error) {
-	row := q.db.QueryRow(ctx, lockQueuedRunReport, id)
-	var i Report
-	err := row.Scan(
-		&i.ID,
-		&i.Name,
-		&i.Dsl,
-		&i.Active,
-		&i.Archived,
-		&i.Revision,
-		&i.UpdatedAt,
-		&i.UpdatedByID,
-		&i.UpdatedByLogin,
-		&i.AllAccess,
-	)
-	return i, err
-}
-
 const lockRunClaim = `-- name: LockRunClaim :exec
 select pg_advisory_xact_lock(1381322323, 2)
 `

@@ -304,18 +304,18 @@ func startTestPreviewExecutor(
 	require.NoError(t, err)
 
 	gen := &generator.Generator{Runner: graph}
-	o := orchestrator.New(nil, nil, nil, gen, nil, previewRecorder{}, log)
+	o := orchestrator.New(nil, nil, gen, nil, previewRecorder{}, log)
 	o.SetArtifactStorage(f.artifacts, 24*time.Hour, 1<<20)
 
 	q := sqlcgen.New(f.pool)
-	f.queue.SetRunPreparer(o.PrepareQueuedRun(
+	prepare := o.PrepareQueuedRun(
 		func(ctx context.Context, tx *sqlcgen.Queries, run sqlcgen.Run) (runqueue.PreparedRun, error) {
 			return snapshots.Load(ctx, tx, run, service.AuthorizeRunAuthor)
 		},
 		func(ctx context.Context, row sqlcgen.Run, chat *int64) error {
 			return service.AuthorizeRun(ctx, q, row, chat)
 		},
-	))
+	)
 
 	executor := runqueue.NewExecutor(
 		f.queue,
@@ -324,7 +324,7 @@ func startTestPreviewExecutor(
 		log,
 	)
 	executor.SetArtifactStorage(f.artifacts, 24*time.Hour)
-	require.NoError(t, executor.Start(t.Context(), o.HandleQueuedRun, nil))
+	require.NoError(t, executor.Start(t.Context(), prepare, nil))
 	require.True(t, executor.Ready())
 
 	t.Cleanup(func() {

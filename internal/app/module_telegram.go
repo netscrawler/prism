@@ -10,7 +10,6 @@ import (
 	"support_bot/internal/delivery/telegram"
 	maxbot "support_bot/internal/max_bot"
 	"support_bot/internal/postgres"
-	"support_bot/internal/runqueue"
 	reportsvc "support_bot/internal/service"
 	"support_bot/internal/shareddelivery"
 	reportstore "support_bot/internal/store"
@@ -34,8 +33,8 @@ var telegramModule = fx.Module(
 		newNotify,
 		newDeliveryService,
 		newReportService,
-		newAdminHandler,
-		newUserHandler,
+		handlers.NewAdminHandler,
+		handlers.NewUserHandler,
 		newMw,
 		newRouter,
 	),
@@ -88,51 +87,19 @@ func newDeliveryService(
 
 // newReportService создаёт Telegram-сервис управления отчётами.
 func newReportService(
-	pool *postgres.DB,
-	queue *runqueue.Queue,
-	executor *runqueue.Executor,
-	snapshots reportstore.RunSnapshots,
+	admission *reportsvc.RunAdmission,
 	reportStore *reportstore.ReportStore,
 	runStore *reportstore.RunStore,
 	log *slog.Logger,
 	location *time.Location,
 ) *service.Report {
 	return service.NewReportService(
-		reportsvc.NewRunAdmission(
-			pool.GetConn(),
-			queue,
-			executor.Ready,
-			snapshots,
-			log,
-		),
+		admission,
 		reportStore,
 		runStore,
 		log,
 		location,
 	)
-}
-
-// newAdminHandler создаёт обработчик команд администратора.
-func newAdminHandler(
-	tgBot *telego.Bot,
-	deliveryService *service.Delivery,
-	reportService *service.Report,
-) *handlers.AdminHandler {
-	return handlers.NewAdminHandler(
-		tgBot,
-		deliveryService,
-		reportService,
-	)
-}
-
-// newUserHandler создаёт обработчик команд пользователя.
-func newUserHandler(
-	tgBot *telego.Bot,
-	reportService *service.Report,
-) *handlers.UserHandler {
-	userHandler := handlers.NewUserHandler(tgBot, reportService)
-
-	return &userHandler
 }
 
 // newMw создаёт middleware проверки пользователя Telegram.

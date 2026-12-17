@@ -204,7 +204,7 @@ func TestRouterAccountAccess(t *testing.T) {
 	), slog.New(slog.DiscardHandler), time.UTC)
 	admin := handlers.NewAdminHandler(bot, nil, report)
 	user := handlers.NewUserHandler(bot, report)
-	NewRouter(bh, admin, &user, middlewares.NewMw(lookup), nil, nil)
+	NewRouter(bh, admin, user, middlewares.NewMw(lookup), nil, nil)
 
 	from := telego.User{ID: telegramID}
 	chat := telego.Chat{ID: telegramID, Type: telego.ChatTypePrivate}

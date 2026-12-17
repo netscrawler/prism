@@ -154,6 +154,3 @@ select sqlc.arg(id), 'public', 'running', sqlc.arg(report_id), sqlc.arg(report_n
 where (select count(*) from runs where state = 'running' and kind <> 'cleanup') < sqlc.arg(concurrency)::bigint
   and not exists(select 1 from runs where state = 'queued')
 returning *;
-
--- name: LockQueuedRunReport :one
-select * from reports where id = $1 and not archived for share;

@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"log/slog"
 
-	"support_bot/internal/db"
 	"support_bot/internal/db/sqlcgen"
 	"support_bot/internal/dsl"
 	"support_bot/internal/models"
@@ -18,8 +17,6 @@ import (
 
 // ReportStore хранит отчёты и их связанные данные в PostgreSQL.
 type ReportStore struct {
-	// pool содержит пул подключений PostgreSQL для операций хранилища.
-	pool *pgxpool.Pool
 	// q выполняет типизированные запросы к PostgreSQL.
 	q *sqlcgen.Queries
 	// log записывает события и ошибки хранилища.
@@ -35,9 +32,8 @@ const (
 // NewReportStore создаёт хранилище отчётов с пулом подключений и журналом.
 func NewReportStore(pool *pgxpool.Pool, log *slog.Logger) *ReportStore {
 	return &ReportStore{
-		pool: pool,
-		q:    sqlcgen.New(pool),
-		log:  log.With(slog.Any("module", "store.report")),
+		q:   sqlcgen.New(pool),
+		log: log.With(slog.Any("module", "store.report")),
 	}
 }
 
@@ -306,69 +302,4 @@ func intPtr(i *int32) *int {
 	v := int(*i)
 
 	return &v
-}
-
-// LoadQueuedRun проверяет текущее состояние отчёта и расписания перед исполнением.
-func (s *ReportStore) LoadQueuedRun(
-	ctx context.Context,
-	run sqlcgen.Run,
-) (*models.Report, error) {
-	var report *models.Report
-
-	err := db.ExecTx(ctx, s.pool, func(q *sqlcgen.Queries) error {
-		row, err := q.LockQueuedRunReport(ctx, run.ReportID)
-		if err != nil {
-			return translateNoRows(err)
-		}
-
-		if targetErr := checkQueuedRunTarget(
-			ctx,
-			q,
-			run,
-			row.Active,
-			row.Archived,
-		); targetErr != nil {
-			return targetErr
-		}
-
-		tx := &ReportStore{q: q}
-
-		report, err = tx.assemble(ctx, row)
-
-		return err
-	})
-
-	return report, err
-}
-
-func checkQueuedRunTarget(
-	ctx context.Context,
-	q *sqlcgen.Queries,
-	run sqlcgen.Run,
-	active, archived bool,
-) error {
-	if archived || !active && run.Kind != string(models.RunKindTest) {
-		return models.ErrNotFound
-	}
-
-	if run.Kind != string(models.RunKindCron) {
-		return nil
-	}
-
-	if run.CronID == nil || run.EventType == nil {
-		return models.ErrNotFound
-	}
-
-	linked, err := q.CheckCronRunTarget(ctx, sqlcgen.CheckCronRunTargetParams{
-		ReportID: run.ReportID, CronID: *run.CronID, EventType: *run.EventType,
-	})
-	if err != nil {
-		return err
-	}
-
-	if !linked {
-		return models.ErrNotFound
-	}
-
-	return nil
 }

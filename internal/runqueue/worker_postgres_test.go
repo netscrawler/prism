@@ -183,6 +183,61 @@ func TestPostgresWorkerUpdatesDedupOnlyAfterProductionSuccess(t *testing.T) {
 	require.Equal(t, new("updated"), hash)
 }
 
+func prepareHandler(handle Handler) PrepareHandler {
+	return func(context.Context, *sqlcgen.Queries, sqlcgen.Run) Preparation {
+		return Preparation{Handle: handle}
+	}
+}
+
+func TestPostgresWorkerCommitsRejectionBeforeNotification(t *testing.T) {
+	t.Parallel()
+
+	pool := testpostgres.NewPool(t, "../../migrations/init.sql")
+	queue := New(pool, 1, 10, time.Minute, time.Minute)
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+
+	defer cancel()
+
+	id := uuid.New()
+	_, err := pool.Exec(
+		ctx,
+		"insert into runs (id,kind,state) values ($1,'test','queued')",
+		id,
+	)
+	require.NoError(t, err)
+
+	// Другое соединение видит только зафиксированные изменения.
+	state := func() string {
+		var value string
+
+		require.NoError(
+			t,
+			pool.QueryRow(ctx, "select state from runs where id=$1", id).
+				Scan(&value),
+		)
+
+		return value
+	}
+
+	prepare := func(_ context.Context, _ *sqlcgen.Queries, row sqlcgen.Run) Preparation {
+		require.Equal(t, "running", row.State)
+		require.Equal(t, "queued", state())
+
+		return Preparation{Failure: &Result{
+			State:        "cancelled",
+			ErrorCode:    "report_unavailable",
+			ErrorMessage: "Отчёт больше недоступен.",
+			AfterCommit: func(context.Context, time.Time, Result) {
+				require.Equal(t, "cancelled", state())
+				cancel()
+			},
+		}}
+	}
+
+	queue.work(ctx, ctx, nil, prepare, slog.New(slog.DiscardHandler))
+	require.ErrorIs(t, ctx.Err(), context.Canceled)
+}
+
 func TestPostgresWorkersDrainClaimedRunsAndFreeSlot(t *testing.T) {
 	t.Parallel()
 
@@ -221,7 +276,7 @@ func TestPostgresWorkersDrainClaimedRunsAndFreeSlot(t *testing.T) {
 			claims,
 			ctx,
 			pool.Config().ConnConfig,
-			func(ctx context.Context, run sqlcgen.Run) Result {
+			prepareHandler(func(ctx context.Context, run sqlcgen.Run) Result {
 				started <- uuid.UUID(run.ID.Bytes)
 
 				select {
@@ -230,7 +285,7 @@ func TestPostgresWorkersDrainClaimedRunsAndFreeSlot(t *testing.T) {
 				}
 
 				return Result{State: "succeeded"}
-			},
+			}),
 			slog.New(slog.DiscardHandler),
 		)
 	}()

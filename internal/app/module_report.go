@@ -267,7 +267,6 @@ func newOrchestrator(
 	appCtx context.Context,
 	eventChan chan models.Event,
 	delChan chan models.Event,
-	orchRepo *reportstore.ReportStore,
 	gen *generator.Generator,
 	snd *delivery.Dispatcher,
 	runs *runlog.Recorder,
@@ -280,7 +279,6 @@ func newOrchestrator(
 	orch := orchestrator.New(
 		eventChan,
 		delChan,
-		orchRepo,
 		gen,
 		snd,
 		runs,

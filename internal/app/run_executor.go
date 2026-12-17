@@ -8,6 +8,8 @@ import (
 	"support_bot/internal/postgres"
 	"support_bot/internal/runlog"
 	"support_bot/internal/runqueue"
+	"support_bot/internal/service"
+	reportstore "support_bot/internal/store"
 )
 
 func newArtifactStore(
@@ -47,6 +49,23 @@ func newRunQueue(
 	queue.SetSystemRunReporter(recorder.Finished)
 
 	return queue
+}
+
+// newRunAdmission подключает HTTP и Telegram к одной очереди запусков.
+func newRunAdmission(
+	db *postgres.DB,
+	queue *runqueue.Queue,
+	executor *runqueue.Executor,
+	snapshots reportstore.RunSnapshots,
+	log *slog.Logger,
+) *service.RunAdmission {
+	return service.NewRunAdmission(
+		db.GetConn(),
+		queue,
+		executor.Ready,
+		snapshots,
+		log,
+	)
 }
 
 func newRunExecutor(

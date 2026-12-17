@@ -27,8 +27,8 @@ type UserHandler struct {
 func NewUserHandler(
 	bot *telego.Bot,
 	reportService *service.Report,
-) UserHandler {
-	return UserHandler{
+) *UserHandler {
+	return &UserHandler{
 		bot:    bot,
 		report: reportService,
 	}
