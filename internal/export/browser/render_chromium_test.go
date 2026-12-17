@@ -112,6 +112,7 @@ func TestRenderPaginatedReport(t *testing.T) {
 		true,
 		true,
 		[]string{"trend"},
+		nil,
 	)
 	require.NoError(t, err)
 	require.NoError(t, result.PDFError)
@@ -223,6 +224,7 @@ func TestRenderReportsOversizedBlock(t *testing.T) {
 		true,
 		true,
 		[]string{"funnel"},
+		nil,
 	)
 
 	var failure *PaginationError
@@ -276,6 +278,7 @@ func TestRenderChartsOnRibbon(t *testing.T) {
 		false,
 		false,
 		[]string{id},
+		nil,
 	)
 	require.NoError(t, err)
 	require.NoError(t, result.ChartError)
@@ -290,6 +293,7 @@ func TestRenderChartsOnRibbon(t *testing.T) {
 		true,
 		true,
 		[]string{id, "missing"},
+		nil,
 	)
 	require.NoError(t, err)
 	require.NoError(t, result.PDFError)

@@ -2,11 +2,14 @@ package orchestrator
 
 import (
 	"bytes"
+	"crypto/sha256"
+	"encoding/base64"
 	"os"
 	"path/filepath"
 	"testing"
 	"time"
 
+	"support_bot/assets"
 	"support_bot/internal/artifact"
 	"support_bot/internal/export/layout"
 	"support_bot/internal/models"
@@ -75,7 +78,13 @@ func TestPostgresDashboardVersionsAreProductionResults(t *testing.T) {
 	`, report.ID, cron.ID).Scan(&path, &defaults, &period, &hashes, &clicks))
 	require.True(t, defaults)
 	require.Contains(t, string(period), "today")
-	require.Equal(t, []string{}, hashes)
+
+	clickDigest := sha256.Sum256([]byte(assets.DashboardClicks))
+	require.Equal(
+		t,
+		[]string{"sha256-" + base64.StdEncoding.EncodeToString(clickDigest[:])},
+		hashes,
+	)
 	require.JSONEq(
 		t,
 		`{"listing":{"action":{"action":"url"},"rows":[{"url":"https://example.test/items/val"}]}}`,
@@ -85,6 +94,7 @@ func TestPostgresDashboardVersionsAreProductionResults(t *testing.T) {
 	original, err := os.ReadFile(filepath.Join(root, path))
 	require.NoError(t, err)
 	require.Contains(t, string(original), "Original dashboard")
+	require.Contains(t, string(original), assets.DashboardClicks)
 
 	report.RunID = uuid.New()
 	report.Period = models.PeriodYesterday

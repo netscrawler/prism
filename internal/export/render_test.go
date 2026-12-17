@@ -34,7 +34,7 @@ func TestRenderKeepsSuccessfulFormats(t *testing.T) {
 		PageContext: document.PageContext{Title: "Заказы"},
 		FileName:    "../за\r\nказы",
 		ReportName:  "fallback",
-	}, func(_ context.Context, html []byte, pdf, png bool, ids []string) (browser.Result, error) {
+	}, func(_ context.Context, html []byte, pdf, png bool, ids []string, _ map[string][]string) (browser.Result, error) {
 		printed++
 
 		require.True(t, pdf && png)
@@ -313,7 +313,7 @@ func TestRenderAddsFullPaginationErrorPath(t *testing.T) {
 		},
 		PageContext: document.PageContext{NodeIndex: 2},
 		ReportName:  "orders",
-	}, func(context.Context, []byte, bool, bool, []string) (browser.Result, error) {
+	}, func(context.Context, []byte, bool, bool, []string, map[string][]string) (browser.Result, error) {
 		return browser.Result{}, fmt.Errorf(
 			"paginate: %w",
 			&browser.PaginationError{

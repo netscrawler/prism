@@ -503,7 +503,7 @@ Telegram становится вторичным каналом, который 
 | POST L/reports/{id}/dashboards/{node_id}/live | Живой запрос `{period?,params?}` (EXP-LIVE-02). JSON 200 сообщает о готовом результате, JSON 202 — об обновлении. При наличии возвращается URL результата, ID запуска `view` получает его автор. Готовность проверяется повторным POST с теми же фильтрами. Доступен всем, кто видит отчёт **[решение пользователя]** |
 | GET L/reports/{id}/dashboards/{node_id}/live/{result_id} | HTML живого результата с CSP. Сервер проверяет текущий доступ к отчёту, ревизию, узел и срок хранения **[решение пользователя]** |
 | GET L/reports/{id}/params/{name}/options | Варианты параметра по `options_from` (EXP-LIVE-03). Для сессии обязателен `X-CSRF-Token` **[решение пользователя]** |
-| POST L/reports/{id}/dashboards/{node_id}/click | `{run_id,block_id,row_index}` → действие клика с проверкой прав (EXP-LIVE-04) **[ред. экспорт v2]** |
+| POST L/reports/{id}/dashboards/{node_id}/click | `block_id`, `row_index` и ровно один идентификатор: `run_id` сохранённой версии или `result_id` живого результата. Сервер определяет действие и проверяет права (EXP-LIVE-04) **[решение пользователя]** |
 | POST L/reports/{id}/runs; GET L/runs; GET L/runs/{id} | Создать запуск; видимые запуски и статус |
 | GET L/runs/{id}/artifacts/{artifact_id} | Скачать собственный артефакт |
 | GET L/reports/{id}/dashboards/{node_id}/versions; GET L/reports/{id}/dashboards/{node_id}/versions/{run_id} | Версии дашборда `{run_id,created_at,period,params}` и html версии с заголовками EXP-DSH-08; доступ — EXP-DSH-06 **[ред. экспорт v2]** |

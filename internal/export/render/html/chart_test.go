@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"os"
+	"slices"
 	"strconv"
 	"testing"
 	"time"
@@ -112,7 +113,7 @@ func TestSankeyKeepsDistinctValuesWithTheSameLabel(t *testing.T) {
 	require.NotEqual(t, nodes[0]["id"], nodes[1]["id"])
 }
 
-func resolveCharts(t *testing.T) *document.Doc {
+func resolveCharts(t *testing.T, clickable ...string) *document.Doc {
 	t.Helper()
 
 	properties, err := os.ReadFile("../../layout/testdata/valid/charts.json")
@@ -142,7 +143,25 @@ func resolveCharts(t *testing.T) *document.Doc {
 
 	single.Rows = single.Rows[1:2]
 
-	doc, err := document.Resolve(
+	resolve := document.Resolve
+	if len(clickable) != 0 {
+		resolve = document.ResolveDashboard
+
+		for _, row := range report.Layout.Rows {
+			for i := range row.Blocks {
+				block := &row.Blocks[i]
+				if slices.Contains(clickable, block.ID) {
+					block.OnClick = &layout.OnClick{
+						Action: "filter",
+						Param:  "region",
+						Field:  "region",
+					}
+				}
+			}
+		}
+	}
+
+	doc, err := resolve(
 		t.Context(),
 		map[string]table.Table{"data": input, "single": single},
 		report.Layout,

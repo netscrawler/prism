@@ -49,7 +49,7 @@ type Output struct {
 	Errors    map[layout.Format]error
 }
 
-type printPages func(context.Context, []byte, bool, bool, []string) (browser.Result, error)
+type printPages func(context.Context, []byte, bool, bool, []string, map[string][]string) (browser.Result, error)
 
 // Render возвращает файлы в порядке запрошенных форматов.
 func Render(ctx context.Context, in Input) Output {
@@ -85,6 +85,8 @@ func render(ctx context.Context, in Input, printPaged printPages) Output {
 		resolve := document.Resolve
 		if wantHTML {
 			resolve = document.ResolveDashboard
+		} else if wantPDF {
+			resolve = document.ResolvePrint
 		}
 
 		doc, resolveErr = resolve(
@@ -114,19 +116,8 @@ func render(ctx context.Context, in Input, printPaged printPages) Output {
 	}
 
 	if wantPaged || len(chartIDs) > 0 {
-		if htmlErr != nil {
-			paged.PDFError, paged.PNGError, paged.ChartError = htmlErr, htmlErr, htmlErr
-		} else {
-			paged = renderPages(
-				ctx,
-				printPaged,
-				markup,
-				wantPDF,
-				wantPNG,
-				in.PageContext.NodeIndex,
-				chartIDs,
-			)
-		}
+		paged = renderPages(ctx, printPaged, markup, wantPDF, wantPNG,
+			in.PageContext.NodeIndex, chartIDs, doc, htmlErr)
 	}
 
 	if wantXLSX && resolveErr == nil {
@@ -228,14 +219,47 @@ func renderPages(
 	pdf, png bool,
 	nodeIndex int,
 	chartIDs []string,
+	doc *document.Doc,
+	htmlErr error,
 ) browser.Result {
-	if printPaged == nil {
-		err := errors.New("a Chromium pool is required for paged export")
-
-		return browser.Result{PDFError: err, PNGError: err, ChartError: err}
+	if htmlErr != nil {
+		return browser.Result{
+			PDFError:   htmlErr,
+			PNGError:   htmlErr,
+			ChartError: htmlErr,
+		}
 	}
 
-	paged, err := printPaged(ctx, markup, pdf, png, chartIDs)
+	var (
+		links   map[string][]string
+		linkErr error
+	)
+
+	if pdf {
+		links, linkErr = doc.PDFLinks()
+	}
+
+	if printPaged == nil {
+		err := errors.New("a Chromium pool is required for paged export")
+		if linkErr == nil {
+			linkErr = err
+		}
+
+		return browser.Result{PDFError: linkErr, PNGError: err, ChartError: err}
+	}
+
+	paged, err := printPaged(
+		ctx,
+		markup,
+		pdf && linkErr == nil,
+		png,
+		chartIDs,
+		links,
+	)
+	if linkErr != nil {
+		paged.PDFError = linkErr
+	}
+
 	if err == nil {
 		return paged
 	}

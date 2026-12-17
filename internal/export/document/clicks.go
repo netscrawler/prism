@@ -2,9 +2,7 @@ package document
 
 import (
 	"context"
-	"net/url"
 	"slices"
-	"strings"
 	"time"
 
 	"support_bot/internal/export/expr"
@@ -14,6 +12,10 @@ import (
 
 	"github.com/google/cel-go/cel"
 	"github.com/google/cel-go/common/types"
+)
+
+const (
+	clickURL = "url"
 )
 
 // ClickMap сопоставляет ID блока с действием и значениями показанных строк.
@@ -45,6 +47,42 @@ func (d *Doc) ClickMap() (ClickMap, error) {
 	return result, nil
 }
 
+// PDFLinks возвращает готовые адреса по ID блока и исходному индексу строки.
+func (d *Doc) PDFLinks() (map[string][]string, error) {
+	if d.linkErr != nil {
+		return nil, d.linkErr
+	}
+
+	var result map[string][]string
+
+	for _, tab := range d.Tabs {
+		for _, row := range tab.Rows {
+			for _, block := range row.Blocks {
+				if block.Click == nil ||
+					block.Click.Action.Action != clickURL ||
+					len(block.Click.Rows) == 0 {
+					continue
+				}
+
+				if result == nil {
+					result = make(map[string][]string)
+				}
+
+				links := make([]string, len(block.Click.Rows))
+				for index, values := range block.Click.Rows {
+					if address, ok := values[clickURL].(string); ok {
+						links[index] = address
+					}
+				}
+
+				result[block.ID] = links
+			}
+		}
+	}
+
+	return result, nil
+}
+
 func resolveClickBlock(
 	ctx context.Context,
 	action layout.OnClick,
@@ -57,7 +95,7 @@ func resolveClickBlock(
 		Action: action,
 		Rows:   make([]map[string]any, len(rows)),
 	}
-	if action.Action == "url" {
+	if action.Action == clickURL {
 		click.Action.URL = ""
 
 		err := resolveClickURLs(
@@ -107,7 +145,13 @@ func resolveClickBlock(
 
 		values := make(map[string]any, len(fields))
 		for name, index := range fields {
-			values[name] = row[index]
+			value := row[index]
+			if date, ok := value.(time.Time); ok &&
+				columns[index].Type == table.Date {
+				value = date.Format(time.DateOnly)
+			}
+
+			values[name] = value
 		}
 
 		click.Rows[i] = values
@@ -185,14 +229,11 @@ func resolveClickURLs(
 			return blockFailure("Не удалось вычислить адрес действия.")
 		}
 
-		target, err := url.Parse(link)
-		if err != nil || target.Hostname() == "" ||
-			!strings.EqualFold(target.Scheme, "http") &&
-				!strings.EqualFold(target.Scheme, "https") {
+		if !layout.IsClickURL(link) {
 			return blockFailure("Адрес действия должен быть HTTP или HTTPS.")
 		}
 
-		results[i] = map[string]any{"url": link}
+		results[i] = map[string]any{clickURL: link}
 	}
 
 	return ctx.Err()

@@ -105,7 +105,7 @@ func (h *ReportsHandler) GetDashboardVersion(
 	}
 	defer file.Close()
 
-	if err := httplib.WriteDashboard(
+	if err := httplib.WriteDashboardVersion(
 		w,
 		file,
 		version.ScriptHashes,

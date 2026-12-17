@@ -47,7 +47,7 @@ func TestRenderRasterChartCaptureErrorPath(t *testing.T) {
 
 	printed := 0
 	out := render(t.Context(), in, func(
-		_ context.Context, markup []byte, pdf, png bool, ids []string,
+		_ context.Context, markup []byte, pdf, png bool, ids []string, _ map[string][]string,
 	) (browser.Result, error) {
 		printed++
 

@@ -2,6 +2,7 @@ package document
 
 import (
 	"testing"
+	"time"
 
 	"support_bot/internal/export/layout"
 	"support_bot/internal/export/table"
@@ -13,6 +14,18 @@ func TestDocumentClickMapUsesShownTableRows(t *testing.T) {
 	t.Parallel()
 
 	input := clickTestTable()
+
+	input.Columns = append(
+		input.Columns,
+		table.Column{Name: "day", Type: table.Date},
+	)
+
+	day := time.Date(2026, 3, 19, 0, 0, 0, 0, time.FixedZone("MSK", 3*60*60))
+
+	for i := range input.Rows {
+		input.Rows[i] = append(input.Rows[i], day)
+	}
+
 	options := layout.TableOptions{
 		Columns: []layout.Column{{Field: "name"}},
 		Sort:    []layout.Sort{{Field: "name"}},
@@ -28,7 +41,7 @@ func TestDocumentClickMapUsesShownTableRows(t *testing.T) {
 			OnClick: &layout.OnClick{
 				Action: "open_report",
 				Report: "details",
-				Params: map[string]string{"record": "id"},
+				Params: map[string]string{"record": "id", "day": "day"},
 			},
 		},
 		{
@@ -55,11 +68,11 @@ func TestDocumentClickMapUsesShownTableRows(t *testing.T) {
 			Action: layout.OnClick{
 				Action: "open_report",
 				Report: "details",
-				Params: map[string]string{"record": "id"},
+				Params: map[string]string{"record": "id", "day": "day"},
 			},
 			Rows: []map[string]any{
-				{"id": int64(21)},
-				{"id": int64(32)},
+				{"id": int64(21), "day": "2026-03-19"},
+				{"id": int64(32), "day": "2026-03-19"},
 			},
 		},
 	}, clicks)

@@ -37,6 +37,8 @@ var chartScripts = []inlineScript{
 	newInlineScript(static.ChartInit),
 }
 
+var clickScript = newInlineScript(static.DashboardClicks)
+
 func newInlineScript(source string) inlineScript {
 	digest := sha256.Sum256([]byte(source))
 
@@ -65,14 +67,11 @@ var reportTemplate = template.Must(
 
 // Render формирует самодостаточный HTML разрешённого документа.
 func Render(doc *document.Doc) (Result, error) {
-	view := reportView{Doc: doc}
+	view := reportView{Doc: doc, Scripts: reportScripts(doc)}
 	result := Result{}
 
-	if doc != nil && hasCharts(doc) {
-		view.Scripts = chartScripts
-		for _, script := range view.Scripts {
-			result.ScriptHashes = append(result.ScriptHashes, script.hash)
-		}
+	for _, script := range view.Scripts {
+		result.ScriptHashes = append(result.ScriptHashes, script.hash)
 	}
 
 	var output bytes.Buffer
@@ -87,18 +86,33 @@ func Render(doc *document.Doc) (Result, error) {
 	return result, nil
 }
 
-func hasCharts(doc *document.Doc) bool {
+func reportScripts(doc *document.Doc) []inlineScript {
+	if doc == nil {
+		return nil
+	}
+
+	var charts, clicks bool
+
 	for _, tab := range doc.Tabs {
 		for _, row := range tab.Rows {
 			for _, block := range row.Blocks {
-				if block.Chart != nil {
-					return true
-				}
+				charts = charts || block.Chart != nil
+				clicks = clicks || block.Click != nil
 			}
 		}
 	}
 
-	return false
+	var scripts []inlineScript
+
+	if charts {
+		scripts = append(scripts, chartScripts...)
+	}
+
+	if clicks {
+		scripts = append(scripts, clickScript)
+	}
+
+	return scripts
 }
 
 func chartJSON(chart *document.ChartView) (template.JS, error) {

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strconv"
 
 	"support_bot/assets"
 
@@ -50,7 +51,7 @@ func (p *Pool) Render(
 	html []byte,
 	pdf, png bool,
 ) (Result, error) {
-	return p.RenderWithCharts(ctx, html, pdf, png, nil)
+	return p.RenderWithCharts(ctx, html, pdf, png, nil, nil)
 }
 
 // RenderWithCharts печатает отчёт и снимает указанные блоки в одной вкладке Chromium.
@@ -59,6 +60,7 @@ func (p *Pool) RenderWithCharts(
 	html []byte,
 	pdf, png bool,
 	blockIDs []string,
+	links map[string][]string,
 ) (Result, error) {
 	var result Result
 
@@ -80,7 +82,7 @@ func (p *Pool) RenderWithCharts(
 			var pageErr error
 
 			if paged {
-				pageErr = result.renderPages(ctx, pdf, png)
+				pageErr = result.renderPages(ctx, pdf, png, links)
 			}
 
 			if len(blockIDs) == 0 {
@@ -118,7 +120,11 @@ func (p *Pool) RenderWithCharts(
 	return result, err
 }
 
-func (r *Result) renderPages(ctx context.Context, pdf, png bool) error {
+func (r *Result) renderPages(
+	ctx context.Context,
+	pdf, png bool,
+	links map[string][]string,
+) error {
 	var geometry pagination
 
 	if err := paginate(&geometry).Do(ctx); err != nil {
@@ -134,7 +140,7 @@ func (r *Result) renderPages(ctx context.Context, pdf, png bool) error {
 	if pdf {
 		r.PDFError = captureErr
 		if captureErr == nil {
-			r.PDF, r.PDFError = printPDF(ctx, shots)
+			r.PDF, r.PDFError = printPDF(ctx, shots, links)
 		}
 	}
 
@@ -161,7 +167,17 @@ func awaitPromise(params *runtime.EvaluateParams) *runtime.EvaluateParams {
 	return params.WithAwaitPromise(true)
 }
 
-func printPDF(ctx context.Context, shots [][]byte) (pdf []byte, err error) {
+func printPDF(
+	ctx context.Context,
+	shots [][]byte,
+	links map[string][]string,
+) (pdf []byte, err error) {
+	if len(links) != 0 {
+		if linkErr := attachPDFLinks(ctx, links); linkErr != nil {
+			return nil, linkErr
+		}
+	}
+
 	encoded, err := json.Marshal(shots)
 	if err != nil {
 		return nil, fmt.Errorf("encode Chromium page shots: %w", err)
@@ -213,6 +229,22 @@ func printPDF(ctx context.Context, shots [][]byte) (pdf []byte, err error) {
 	}
 
 	return pdf, nil
+}
+
+func attachPDFLinks(ctx context.Context, links map[string][]string) error {
+	encoded, err := json.Marshal(links)
+	if err != nil {
+		return fmt.Errorf("encode Chromium PDF links: %w", err)
+	}
+
+	script := "(" + assets.PDFLinks + ")(JSON.parse(" + strconv.Quote(
+		string(encoded),
+	) + "))"
+	if err := chromedp.Evaluate(script, nil).Do(ctx); err != nil {
+		return fmt.Errorf("attach Chromium PDF links: %w", err)
+	}
+
+	return nil
 }
 
 func capturePages(

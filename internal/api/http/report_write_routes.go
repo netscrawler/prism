@@ -110,6 +110,11 @@ func registerReportReadRoutes(
 		auth.PermReportsRead,
 		reports.GetLiveDashboard,
 	)
+	r.Post(
+		"/reports/{id}/dashboards/{node_id}/click",
+		auth.PermReportsRead,
+		reports.DashboardClick(maxBodyBytes),
+	)
 	registerReportVersionReadRoutes(r, reports)
 
 	r.Group(

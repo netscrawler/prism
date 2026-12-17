@@ -19,8 +19,9 @@ type resolver struct {
 	pageCtx  PageContext
 	env      *cel.Env
 	bindings map[string]any
-	clicks   bool
+	clicks   clickMode
 	clickErr error
+	linkErr  error
 }
 
 func (r *resolver) interpolate(

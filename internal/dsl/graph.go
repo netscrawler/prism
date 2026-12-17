@@ -8,12 +8,14 @@ import (
 
 	"support_bot/internal/component"
 	"support_bot/internal/connection"
+	"support_bot/internal/export/table"
 	"support_bot/internal/params"
 )
 
 type tableOutput struct {
-	name string
-	path jsontext.Pointer
+	name    string
+	path    jsontext.Pointer
+	columns []table.Column
 }
 
 type graph struct {
@@ -54,6 +56,10 @@ func validateGraph(
 		}
 
 		g.checkOptionSources(parameters)
+	}
+
+	if len(g.issues) == 0 {
+		g.checkDashboardFilters(parameters)
 	}
 
 	return g.issues
@@ -139,7 +145,8 @@ func (g *graph) declaredOutputs(
 ) []tableOutput {
 	var props struct {
 		Outputs []struct {
-			Name string `json:"name"`
+			Name    string         `json:"name"`
+			Columns []table.Column `json:"columns"`
 		} `json:"outputs"`
 	}
 
@@ -159,7 +166,8 @@ func (g *graph) declaredOutputs(
 
 	for index, declared := range props.Outputs {
 		output := tableOutput{
-			name: declared.Name,
+			name:    declared.Name,
+			columns: declared.Columns,
 			path: outputPath.AppendToken(strconv.Itoa(index)).
 				AppendToken("name"),
 		}

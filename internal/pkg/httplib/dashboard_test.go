@@ -60,3 +60,38 @@ func TestWriteDashboard(t *testing.T) {
 		})
 	}
 }
+
+func TestWriteDashboardVersion(t *testing.T) {
+	const oldHTML = "<!doctype html><body>Сохранённая версия</body>"
+
+	for _, tt := range []struct {
+		name   string
+		html   string
+		hashes []string
+	}{
+		{name: "old version", html: oldHTML},
+		{
+			name:   "embedded click handler",
+			html:   oldHTML + dashboardClickTag,
+			hashes: []string{dashboardClickHash},
+		},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			rec := httptest.NewRecorder()
+			require.NoError(
+				t,
+				WriteDashboardVersion(
+					rec,
+					strings.NewReader(tt.html),
+					tt.hashes,
+				),
+			)
+			require.Equal(t, oldHTML+dashboardClickTag, rec.Body.String())
+			require.Contains(
+				t,
+				rec.Header().Get("Content-Security-Policy"),
+				"script-src '"+dashboardClickHash+"'",
+			)
+		})
+	}
+}

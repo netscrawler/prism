@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"support_bot/internal/auth"
@@ -99,7 +100,8 @@ func TestPostgresLKDashboardVersions(t *testing.T) {
 	]`, manualRun, cronRun, period, params), list.Body.String())
 
 	saved := get(versionPath, http.StatusOK)
-	require.Equal(t, html, saved.Body.String())
+	require.True(t, strings.HasPrefix(saved.Body.String(), html))
+	require.Contains(t, saved.Body.String(), "window.parent.postMessage")
 	require.Equal(t, "text/html", saved.Header().Get("Content-Type"))
 	require.Contains(
 		t,

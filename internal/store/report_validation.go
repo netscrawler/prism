@@ -119,7 +119,10 @@ func ValidateReportReferences(
 		CronIDs:      make([]int32, len(report.Crons)),
 	}
 
-	var fields []dsl.FieldError
+	fields, err := checkDashboardTargets(ctx, q, report)
+	if err != nil {
+		return ReportReferences{}, dsl.ValidationResult{}, err
+	}
 
 	for i, name := range report.Recipients {
 		id, err := checkReportRecipient(

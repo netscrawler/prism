@@ -277,6 +277,180 @@ func newReportWriteFixture(t *testing.T) sharedEntityFixture {
 	}
 }
 
+func TestPostgresLKReportWriteDashboardClicks(t *testing.T) {
+	t.Parallel()
+
+	const (
+		recordsSource = `{"id":"data","component":"src.http","properties":{"card_uuid":"https://example.test/data"}}`
+		recordsLua    = `{"id":"data","component":"xf.lua","inputs":["source"],"properties":{
+			"script":"return { data = {{ value = 7 }} }",
+			"outputs":[{"name":"data","columns":[{"name":"value","type":"integer"}]}]
+		}}`
+		recordsSQL = `{"id":"data","component":"xf.sql","inputs":["source"],"output":"data","properties":{"sql":"select 7 as value"}}`
+		rows       = `"rows":[{"blocks":[{"id":"data","type":"table","w":12,"table":"data"}]}]`
+		filter     = `{"action":"filter","param":"amount","field":"value"}`
+		open       = `{"action":"open_report","report":"Details","params":{"amount":"value"}}`
+		blockPath  = "/nodes/2/properties/layout/"
+		tabClick   = blockPath + "tabs/0/rows/0/blocks/0/on_click"
+		rowClick   = blockPath + "rows/0/blocks/0/on_click"
+	)
+
+	f := newReportWriteFixture(t)
+	makeBody := func(source, paramType, action string, tab bool) string {
+		t.Helper()
+
+		input := strings.Replace(
+			recordsSource,
+			`"id":"data"`,
+			`"id":"source"`,
+			1,
+		)
+		body := strings.Replace(
+			reportWriteBody,
+			recordsSource,
+			input+","+source,
+			1,
+		)
+
+		if paramType != "" {
+			params := `"parameters":[{"name":"amount","type":"` + paramType + `"}],"nodes":[`
+
+			body = strings.Replace(body, `"nodes":[`, params, 1)
+		}
+
+		if action == "" {
+			return body
+		}
+
+		blocks := strings.Replace(
+			rows,
+			`"table":"data"`,
+			`"table":"data","on_click":`+action,
+			1,
+		)
+		if tab {
+			blocks = `"tabs":[{"id":"overview","title":"Обзор",` + blocks + `}]`
+		}
+
+		return strings.Replace(body, rows, blocks, 1)
+	}
+
+	validate := func(body string, status int, pointer, code string) {
+		t.Helper()
+
+		rec := f.call(
+			t,
+			http.MethodPost,
+			reportWritePath+"/validate",
+			body,
+			"",
+			status,
+		)
+		if status != http.StatusOK {
+			require.Contains(t, rec.Body.String(), `"path":"`+pointer+`"`)
+			require.Contains(t, rec.Body.String(), `"code":"`+code+`"`)
+		}
+	}
+
+	validate(
+		makeBody(recordsSQL, "", filter, false),
+		http.StatusUnprocessableEntity,
+		rowClick+"/param",
+		"param_unknown",
+	)
+	validate(
+		makeBody(recordsLua, "string", filter, true),
+		http.StatusUnprocessableEntity,
+		tabClick+"/field",
+		"param_type",
+	)
+
+	unknownField := strings.Replace(filter, `"value"`, `"unknown"`, 1)
+	validate(
+		makeBody(recordsLua, "integer", unknownField, false),
+		http.StatusUnprocessableEntity,
+		rowClick+"/field",
+		"click_field_not_found",
+	)
+	validate(
+		makeBody(recordsLua, "number", filter, true),
+		http.StatusOK,
+		"",
+		"",
+	)
+	validate(
+		makeBody(recordsSQL, "string", filter, true),
+		http.StatusOK,
+		"",
+		"",
+	)
+
+	invalidURL := makeBody(
+		recordsSQL,
+		"",
+		`{"action":"url","url":"ftp://docs.example.test/report"}`,
+		false,
+	)
+	rec := f.call(
+		t,
+		http.MethodPost,
+		reportWritePath,
+		invalidURL,
+		"",
+		http.StatusUnprocessableEntity,
+	)
+	require.Contains(t, rec.Body.String(), `"path":"`+rowClick+`/url"`)
+
+	validate(
+		makeBody(recordsSQL, "", open, true),
+		http.StatusUnprocessableEntity,
+		tabClick+"/report",
+		"report_not_found",
+	)
+
+	target := strings.Replace(
+		makeBody(recordsSQL, "integer", "", false),
+		`"name":"Sales"`,
+		`"name":"Details"`,
+		1,
+	)
+	f.call(t, http.MethodPost, reportWritePath, target, "", http.StatusCreated)
+	validate(makeBody(recordsSQL, "", open, true), http.StatusOK, "", "")
+
+	self := strings.Replace(
+		makeBody(recordsSQL, "integer", open, true),
+		`"name":"Sales"`,
+		`"name":"Details"`,
+		1,
+	)
+	validate(
+		self,
+		http.StatusUnprocessableEntity,
+		tabClick+"/report",
+		"same_report",
+	)
+
+	unknownParam := strings.Replace(open, `"amount"`, `"bad~/name"`, 1)
+	validate(
+		makeBody(recordsSQL, "", unknownParam, true),
+		http.StatusUnprocessableEntity,
+		tabClick+"/params/bad~0~1name",
+		"param_unknown",
+	)
+
+	_, err := f.pool.Exec(
+		t.Context(),
+		"update reports set archived = true where name = 'Details'",
+	)
+	require.NoError(t, err)
+	validate(
+		makeBody(recordsSQL, "", open, true),
+		http.StatusUnprocessableEntity,
+		tabClick+"/report",
+		"report_not_found",
+	)
+}
+
 func TestPostgresLKReportWriteConflicts(t *testing.T) {
 	t.Parallel()
 

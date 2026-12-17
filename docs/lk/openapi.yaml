@@ -3439,6 +3439,91 @@ paths:
           $ref: "#/components/responses/Internal"
         "503":
           $ref: "#/components/responses/LDAPUnavailable"
+  /api/v1/lk/reports/{id}/dashboards/{node_id}/click:
+    post:
+      summary: Разрешить действие по клику в дашборде
+      description: >-
+        Доступно всем, кто видит отчёт. Для сохранённой версии передайте run_id,
+        для живого результата — result_id из ссылки на HTML. Действие и значения
+        сервер берёт из карты выбранного результата.
+      security:
+        - cookieAuth: []
+          csrfToken: []
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: {type: string, format: uuid}
+        - name: node_id
+          in: path
+          required: true
+          schema: {type: string, pattern: '^[a-z0-9_]{1,64}$'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [block_id, row_index]
+              oneOf:
+                - required: [run_id]
+                - required: [result_id]
+              properties:
+                run_id: {type: string, format: uuid}
+                result_id: {type: string, format: uuid}
+                block_id: {type: string, minLength: 1}
+                row_index: {type: integer, minimum: 0, maximum: 2147483647}
+      responses:
+        "200":
+          description: Действие и значения из серверной карты кликов.
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - type: object
+                    required: [action, params]
+                    properties:
+                      action: {type: string, const: filter}
+                      params: {type: object, additionalProperties: true}
+                  - type: object
+                    required: [action, report_id, params]
+                    properties:
+                      action: {type: string, const: open_report}
+                      report_id: {type: string, format: uuid}
+                      params: {type: object, additionalProperties: true}
+                  - type: object
+                    required: [action, url]
+                    properties:
+                      action: {type: string, const: url}
+                      url: {type: string, format: uri, pattern: '^[hH][tT][tT][pP][sS]?://'}
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          description: Отчёт, результат, строка, блок или целевой отчёт недоступны.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "422":
+          description: Значение поля несовместимо с параметром отчёта.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "500":
+          $ref: "#/components/responses/Internal"
+        "503":
+          $ref: "#/components/responses/LDAPUnavailable"
   /api/v1/lk/reports/{id}/params/{name}/options:
     get:
       summary: Получить варианты параметра отчёта

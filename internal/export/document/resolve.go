@@ -16,6 +16,14 @@ const (
 	ChartTooLarge = "chart_too_large"
 )
 
+type clickMode uint8
+
+const (
+	noClicks clickMode = iota
+	urlClicks
+	allClicks
+)
+
 // BlockError содержит безопасное описание и путь JSON Pointer из узла.
 type BlockError struct {
 	Code    string `json:"code"`
@@ -35,7 +43,7 @@ func Resolve(
 	l layout.Layout,
 	pageCtx PageContext,
 ) (*Doc, error) {
-	return resolve(ctx, tables, l, pageCtx, false, false)
+	return resolve(ctx, tables, l, pageCtx, false, noClicks)
 }
 
 // ResolveDashboard строит HTML-документ и его серверную карту кликов.
@@ -45,7 +53,17 @@ func ResolveDashboard(
 	l layout.Layout,
 	pageCtx PageContext,
 ) (*Doc, error) {
-	return resolve(ctx, tables, l, pageCtx, false, true)
+	return resolve(ctx, tables, l, pageCtx, false, allClicks)
+}
+
+// ResolvePrint строит документ и разрешает ссылки для PDF.
+func ResolvePrint(
+	ctx context.Context,
+	tables map[string]table.Table,
+	l layout.Layout,
+	pageCtx PageContext,
+) (*Doc, error) {
+	return resolve(ctx, tables, l, pageCtx, false, urlClicks)
 }
 
 // ResolveTables разрешает табличные блоки для CSV с исходными путями ошибок.
@@ -55,7 +73,7 @@ func ResolveTables(
 	l layout.Layout,
 	pageCtx PageContext,
 ) (*Doc, error) {
-	return resolve(ctx, tables, l, pageCtx, true, false)
+	return resolve(ctx, tables, l, pageCtx, true, noClicks)
 }
 
 func resolve(
@@ -64,7 +82,7 @@ func resolve(
 	l layout.Layout,
 	pageCtx PageContext,
 	onlyTables bool,
-	clicks bool,
+	clicks clickMode,
 ) (*Doc, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
@@ -102,6 +120,7 @@ func resolve(
 			Page:     page,
 			Tabs:     []Tab{{Rows: rows}},
 			clickErr: resolver.clickErr,
+			linkErr:  resolver.linkErr,
 		}, nil
 	}
 
@@ -120,7 +139,12 @@ func resolve(
 		tabs[i] = Tab{ID: tab.ID, Title: tab.Title, Rows: rows}
 	}
 
-	return &Doc{Page: page, Tabs: tabs, clickErr: resolver.clickErr}, nil
+	return &Doc{
+		Page:     page,
+		Tabs:     tabs,
+		clickErr: resolver.clickErr,
+		linkErr:  resolver.linkErr,
+	}, nil
 }
 
 func (r *resolver) resolvePage(
@@ -244,8 +268,7 @@ func (r *resolver) resolveBlock(
 			return Block{}, err
 		}
 
-		if r.clicks && r.clickErr == nil && block.OnClick != nil &&
-			block.Type != layout.BlockTypeMetric {
+		if r.resolvesClick(block) {
 			view.Click, err = resolveClickBlock(
 				ctx,
 				*block.OnClick,
@@ -256,7 +279,15 @@ func (r *resolver) resolveBlock(
 			)
 			switch {
 			case err != nil:
-				r.clickErr = withBlockPath(err, path+"/on_click")
+				failure := withBlockPath(err, path+"/on_click")
+				if r.clickErr == nil {
+					r.clickErr = failure
+				}
+
+				if block.OnClick.Action == clickURL {
+					r.linkErr = failure
+				}
+
 			case view.Table != nil:
 				view.Table.Clickable = true
 			default:
@@ -269,6 +300,18 @@ func (r *resolver) resolveBlock(
 	}
 
 	return view, nil
+}
+
+func (r *resolver) resolvesClick(block layout.Block) bool {
+	if block.OnClick == nil || block.Type == layout.BlockTypeMetric {
+		return false
+	}
+
+	if block.OnClick.Action == clickURL {
+		return r.clicks != noClicks && r.linkErr == nil
+	}
+
+	return r.clicks == allClicks && r.clickErr == nil
 }
 
 func withBlockPath(err error, path string) error {

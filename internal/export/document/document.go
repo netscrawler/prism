@@ -15,6 +15,7 @@ type Doc struct {
 	Tabs []Tab
 
 	clickErr error
+	linkErr  error
 }
 
 // PageContext содержит данные узла и запуска для разрешения layout.

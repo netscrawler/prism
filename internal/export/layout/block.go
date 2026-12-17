@@ -1,6 +1,11 @@
 package layout
 
-import "support_bot/internal/export/format"
+import (
+	"net/url"
+	"strings"
+
+	"support_bot/internal/export/format"
+)
 
 // BlockType определяет вид блока.
 type BlockType string
@@ -149,4 +154,12 @@ type OnClick struct {
 	Report string            `json:"report,omitempty"`
 	Params map[string]string `json:"params,omitzero"`
 	URL    string            `json:"url,omitempty"`
+}
+
+// IsClickURL проверяет разрешённый адрес после подстановки значений строки.
+func IsClickURL(address string) bool {
+	target, err := url.Parse(address)
+
+	return err == nil && target.Hostname() != "" &&
+		(strings.EqualFold(target.Scheme, "http") || strings.EqualFold(target.Scheme, "https"))
 }
