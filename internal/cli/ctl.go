@@ -17,7 +17,6 @@ import (
 	"support_bot/internal/postgres"
 	"support_bot/internal/processor/lua"
 	"support_bot/internal/service"
-	"support_bot/internal/store"
 )
 
 // Команды ниже выбирают операцию управления ресурсами приложения.
@@ -182,34 +181,51 @@ func saveScript(args []string) error {
 
 	ctx = audit.WithActor(ctx, ctlActor())
 
-	mng := service.NewScriptManager(store.NewScriptStore(db.GetConn()))
+	return saveScriptFiles(
+		ctx,
+		service.NewScriptManager(db.GetConn(), slog.Default()),
+		files,
+		os.Stdout,
+	)
+}
 
-	for _, f := range files {
-		scriptName := filepath.Base(f)
+func saveScriptFiles(
+	ctx context.Context,
+	manager *service.ScriptManager,
+	files []string,
+	out io.Writer,
+) error {
+	var failures []error
 
-		script, err := os.ReadFile(f)
+	for _, file := range files {
+		script, err := os.ReadFile(file)
 		if err != nil {
-			fmt.Fprintf(
-				os.Stderr,
-				"Unable to read script file %s: %v\n",
-				f,
-				err,
+			failures = append(
+				failures,
+				fmt.Errorf("read script file %s: %w", file, err),
 			)
 
 			continue
 		}
 
-		err = mng.Save(ctx, scriptName, string(script))
-		if err != nil {
-			fmt.Fprintf(os.Stderr, "read script file: %v\n", err)
+		scriptName := filepath.Base(file)
+		if err := manager.SaveFromCtl(
+			ctx,
+			scriptName,
+			string(script),
+		); err != nil {
+			failures = append(
+				failures,
+				fmt.Errorf("save script %s: %w", scriptName, err),
+			)
 
 			continue
 		}
 
-		fmt.Fprintf(os.Stdout, "Script %s saved successfully\n", scriptName)
+		fmt.Fprintf(out, "Script %s saved successfully\n", scriptName)
 	}
 
-	return nil
+	return errors.Join(failures...)
 }
 
 // createExampleScript создаёт пример Lua-скрипта.

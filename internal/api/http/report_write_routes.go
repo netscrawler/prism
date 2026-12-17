@@ -82,6 +82,7 @@ func registerLKResourceRoutes(
 ) {
 	registerConnectionRoutes(r, deps.Connections)
 	registerSecretRoutes(r, deps.Secrets)
+	registerScriptRoutes(r, deps.Scripts)
 	registerSharedEntityRoutes(r, deps.SharedEntities)
 	registerAlertRuleRoutes(r, deps.AlertRules)
 	registerReportReadRoutes(r, deps, maxBodyBytes, publicOrigin)

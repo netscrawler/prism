@@ -250,9 +250,11 @@ type LiveResult struct {
 }
 
 type LuaScript struct {
-	ID     int32
-	Name   string
-	Script string
+	ID       int32
+	Name     string
+	Script   string
+	Revision int64
+	PublicID pgtype.UUID
 }
 
 type PublicLink struct {
@@ -377,6 +379,21 @@ type SchedulerState struct {
 
 type SchemaInfo struct {
 	Version int32
+}
+
+type ScriptName struct {
+	NameNorm  string
+	CreatedAt pgtype.Timestamptz
+}
+
+type ScriptVersion struct {
+	ScriptID    int32
+	Version     int32
+	Code        string
+	AuthorID    pgtype.UUID
+	AuthorLogin string
+	CreatedAt   pgtype.Timestamptz
+	Comment     *string
 }
 
 type Secret struct {

@@ -14,10 +14,9 @@ import (
 	"support_bot/internal/dsl"
 	"support_bot/internal/evaluator"
 	"support_bot/internal/models"
+	"support_bot/internal/processor/lua"
 
 	"github.com/jackc/pgx/v5"
-	lua "github.com/yuin/gopher-lua"
-	"github.com/yuin/gopher-lua/parse"
 )
 
 const (
@@ -70,7 +69,7 @@ func ValidateReportDSL(raw []byte) (dsl.Report, dsl.ValidationResult, error) {
 		}
 
 		if properties.Script != "" {
-			if err := compileReportLua(properties.Script); err != nil {
+			if err := lua.Compile(properties.Script); err != nil {
 				fields = append(
 					fields,
 					reportLuaError(reportNodePath(i)+"/properties/script"),
@@ -80,19 +79,6 @@ func ValidateReportDSL(raw []byte) (dsl.Report, dsl.ValidationResult, error) {
 	}
 
 	return report, dsl.NewValidationResult(fields), nil
-}
-
-func compileReportLua(source string) error {
-	const name = "report"
-
-	chunk, err := parse.Parse(strings.NewReader(source), name)
-	if err != nil {
-		return err
-	}
-
-	_, err = lua.Compile(chunk, name)
-
-	return err
 }
 
 func reportLuaError(path string) dsl.FieldError {
@@ -382,7 +368,7 @@ func checkReportLibraryScript(
 		return fmt.Errorf("lock report script: %w", err)
 	}
 
-	if err := compileReportLua(script); err != nil {
+	if err := lua.Compile(script); err != nil {
 		return reportLuaError(path)
 	}
 

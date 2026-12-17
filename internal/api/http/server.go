@@ -44,6 +44,8 @@ type LKDeps struct {
 	Connections *handlers.ConnectionsHandler
 	// Secrets обслуживает метаданные и запись секретов HTTP-источников.
 	Secrets *handlers.SecretsHandler
+	// Scripts обслуживает библиотеку Lua-скриптов.
+	Scripts *handlers.ScriptsHandler
 	// SharedEntities обслуживает справочники доставки и расписания.
 	SharedEntities *handlers.SharedEntitiesHandler
 	// AlertRules обслуживает правила алертов.
@@ -371,6 +373,23 @@ func registerSecretRoutes(r *authmw.PermRouter, h *handlers.SecretsHandler) {
 	r.Post(list, auth.PermSecretsManage, h.Create)
 	r.Put(detail, auth.PermSecretsManage, h.Update)
 	r.Delete(detail, auth.PermSecretsManage, h.Delete)
+}
+
+func registerScriptRoutes(r *authmw.PermRouter, h *handlers.ScriptsHandler) {
+	const list, detail = "/scripts", "/scripts/{id}"
+
+	r.Group("", func(r *authmw.PermRouter) {
+		r.Use(h.AuditDenied)
+		r.Get(list, auth.PermScriptsRead, h.List)
+		r.Get(detail, auth.PermScriptsRead, h.Get)
+		r.Get(detail+"/versions", auth.PermScriptsRead, h.ListVersions)
+		r.Get(detail+"/versions/{version}", auth.PermScriptsRead, h.GetVersion)
+		r.Get(detail+"/diff", auth.PermScriptsRead, h.DiffVersions)
+		r.Post(list, auth.PermScriptsManage, h.Create)
+		r.Put(detail, auth.PermScriptsManage, h.Update)
+		r.Delete(detail, auth.PermScriptsManage, h.Delete)
+		r.Post(detail+"/rollback", auth.PermScriptsManage, h.Rollback)
+	})
 }
 
 func registerSharedEntityRoutes(

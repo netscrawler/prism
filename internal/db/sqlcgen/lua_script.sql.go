@@ -7,7 +7,83 @@ package sqlcgen
 
 import (
 	"context"
+
+	"github.com/jackc/pgx/v5/pgtype"
 )
+
+const appendScriptVersion = `-- name: AppendScriptVersion :exec
+insert into script_versions (script_id, version, code, author_id, author_login, comment)
+select id, revision::int, script, $1, $2, $3
+from lua_scripts where id = $4
+`
+
+type AppendScriptVersionParams struct {
+	AuthorID    pgtype.UUID
+	AuthorLogin string
+	Comment     *string
+	ScriptID    int32
+}
+
+func (q *Queries) AppendScriptVersion(ctx context.Context, arg AppendScriptVersionParams) error {
+	_, err := q.db.Exec(ctx, appendScriptVersion,
+		arg.AuthorID,
+		arg.AuthorLogin,
+		arg.Comment,
+		arg.ScriptID,
+	)
+	return err
+}
+
+const countScriptVersions = `-- name: CountScriptVersions :one
+select count(v.version) from lua_scripts s left join script_versions v on v.script_id = s.id
+where s.public_id = $1
+group by s.id
+`
+
+func (q *Queries) CountScriptVersions(ctx context.Context, publicID pgtype.UUID) (int64, error) {
+	row := q.db.QueryRow(ctx, countScriptVersions, publicID)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
+const countScripts = `-- name: CountScripts :one
+select count(*) from lua_scripts
+where strpos(lower(name collate "C"), lower($1::text collate "C")) > 0
+`
+
+func (q *Queries) CountScripts(ctx context.Context, dollar_1 string) (int64, error) {
+	row := q.db.QueryRow(ctx, countScripts, dollar_1)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
+const deleteScript = `-- name: DeleteScript :exec
+delete from lua_scripts where id = $1
+`
+
+func (q *Queries) DeleteScript(ctx context.Context, id int32) error {
+	_, err := q.db.Exec(ctx, deleteScript, id)
+	return err
+}
+
+const getScript = `-- name: GetScript :one
+select id, name, script, revision, public_id from lua_scripts where public_id = $1
+`
+
+func (q *Queries) GetScript(ctx context.Context, publicID pgtype.UUID) (LuaScript, error) {
+	row := q.db.QueryRow(ctx, getScript, publicID)
+	var i LuaScript
+	err := row.Scan(
+		&i.ID,
+		&i.Name,
+		&i.Script,
+		&i.Revision,
+		&i.PublicID,
+	)
+	return i, err
+}
 
 const getScriptByName = `-- name: GetScriptByName :one
 select script from lua_scripts where name = $1
@@ -18,6 +94,193 @@ func (q *Queries) GetScriptByName(ctx context.Context, name string) (string, err
 	var script string
 	err := row.Scan(&script)
 	return script, err
+}
+
+const getScriptVersion = `-- name: GetScriptVersion :one
+select v.version, v.code, v.author_id, v.author_login, v.created_at, v.comment
+from lua_scripts s join script_versions v on v.script_id = s.id
+where s.public_id = $1 and v.version = $2
+`
+
+type GetScriptVersionParams struct {
+	PublicID pgtype.UUID
+	Version  int32
+}
+
+type GetScriptVersionRow struct {
+	Version     int32
+	Code        string
+	AuthorID    pgtype.UUID
+	AuthorLogin string
+	CreatedAt   pgtype.Timestamptz
+	Comment     *string
+}
+
+func (q *Queries) GetScriptVersion(ctx context.Context, arg GetScriptVersionParams) (GetScriptVersionRow, error) {
+	row := q.db.QueryRow(ctx, getScriptVersion, arg.PublicID, arg.Version)
+	var i GetScriptVersionRow
+	err := row.Scan(
+		&i.Version,
+		&i.Code,
+		&i.AuthorID,
+		&i.AuthorLogin,
+		&i.CreatedAt,
+		&i.Comment,
+	)
+	return i, err
+}
+
+const insertScript = `-- name: InsertScript :one
+insert into lua_scripts (name, script, public_id) values ($1, $2, $3)
+returning id, name, script, revision, public_id
+`
+
+type InsertScriptParams struct {
+	Name     string
+	Script   string
+	PublicID pgtype.UUID
+}
+
+func (q *Queries) InsertScript(ctx context.Context, arg InsertScriptParams) (LuaScript, error) {
+	row := q.db.QueryRow(ctx, insertScript, arg.Name, arg.Script, arg.PublicID)
+	var i LuaScript
+	err := row.Scan(
+		&i.ID,
+		&i.Name,
+		&i.Script,
+		&i.Revision,
+		&i.PublicID,
+	)
+	return i, err
+}
+
+const listScriptUsage = `-- name: ListScriptUsage :many
+select distinct r.id, r.name, r.archived,
+       (source.node->'properties'->>'script_name')::text as script_name
+from reports r
+cross join lateral json_array_elements(report_dsl_for_queries(r.dsl)->'nodes') as source(node)
+where source.node->>'component' = 'xf.lua'
+  and (source.node->'properties'->>'script_name')::text collate "C" = any($1::text[])
+order by r.name, r.id
+`
+
+type ListScriptUsageRow struct {
+	ID         pgtype.UUID
+	Name       string
+	Archived   bool
+	ScriptName string
+}
+
+func (q *Queries) ListScriptUsage(ctx context.Context, scriptNames []string) ([]ListScriptUsageRow, error) {
+	rows, err := q.db.Query(ctx, listScriptUsage, scriptNames)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListScriptUsageRow
+	for rows.Next() {
+		var i ListScriptUsageRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Name,
+			&i.Archived,
+			&i.ScriptName,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listScriptVersions = `-- name: ListScriptVersions :many
+select v.version, v.author_id, v.author_login, v.created_at, v.comment
+from lua_scripts s join script_versions v on v.script_id = s.id
+where s.public_id = $1
+order by v.version desc
+limit $3::int offset $2::bigint
+`
+
+type ListScriptVersionsParams struct {
+	PublicID pgtype.UUID
+	Offset   int64
+	Limit    int32
+}
+
+type ListScriptVersionsRow struct {
+	Version     int32
+	AuthorID    pgtype.UUID
+	AuthorLogin string
+	CreatedAt   pgtype.Timestamptz
+	Comment     *string
+}
+
+func (q *Queries) ListScriptVersions(ctx context.Context, arg ListScriptVersionsParams) ([]ListScriptVersionsRow, error) {
+	rows, err := q.db.Query(ctx, listScriptVersions, arg.PublicID, arg.Offset, arg.Limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListScriptVersionsRow
+	for rows.Next() {
+		var i ListScriptVersionsRow
+		if err := rows.Scan(
+			&i.Version,
+			&i.AuthorID,
+			&i.AuthorLogin,
+			&i.CreatedAt,
+			&i.Comment,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listScripts = `-- name: ListScripts :many
+select public_id, name, revision from lua_scripts
+where strpos(lower(name collate "C"), lower($1::text collate "C")) > 0
+order by name collate "C"
+limit $3::int offset $2::bigint
+`
+
+type ListScriptsParams struct {
+	Q      string
+	Offset int64
+	Limit  int32
+}
+
+type ListScriptsRow struct {
+	PublicID pgtype.UUID
+	Name     string
+	Revision int64
+}
+
+func (q *Queries) ListScripts(ctx context.Context, arg ListScriptsParams) ([]ListScriptsRow, error) {
+	rows, err := q.db.Query(ctx, listScripts, arg.Q, arg.Offset, arg.Limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListScriptsRow
+	for rows.Next() {
+		var i ListScriptsRow
+		if err := rows.Scan(&i.PublicID, &i.Name, &i.Revision); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const lockRunScript = `-- name: LockRunScript :one
@@ -31,20 +294,56 @@ func (q *Queries) LockRunScript(ctx context.Context, name string) (string, error
 	return script, err
 }
 
-const saveScriptIfAbsent = `-- name: SaveScriptIfAbsent :execrows
-insert into lua_scripts(name, script) values ($1, $2)
-on conflict (name) do nothing
+const lockScript = `-- name: LockScript :one
+select id, name, script, revision, public_id from lua_scripts where public_id = $1 for update
 `
 
-type SaveScriptIfAbsentParams struct {
-	Name   string
-	Script string
+func (q *Queries) LockScript(ctx context.Context, publicID pgtype.UUID) (LuaScript, error) {
+	row := q.db.QueryRow(ctx, lockScript, publicID)
+	var i LuaScript
+	err := row.Scan(
+		&i.ID,
+		&i.Name,
+		&i.Script,
+		&i.Revision,
+		&i.PublicID,
+	)
+	return i, err
 }
 
-func (q *Queries) SaveScriptIfAbsent(ctx context.Context, arg SaveScriptIfAbsentParams) (int64, error) {
-	result, err := q.db.Exec(ctx, saveScriptIfAbsent, arg.Name, arg.Script)
+const reserveScriptName = `-- name: ReserveScriptName :execrows
+insert into script_names (name_norm) values ($1) on conflict do nothing
+`
+
+func (q *Queries) ReserveScriptName(ctx context.Context, nameNorm string) (int64, error) {
+	result, err := q.db.Exec(ctx, reserveScriptName, nameNorm)
 	if err != nil {
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const updateScript = `-- name: UpdateScript :one
+update lua_scripts
+set script = $2, revision = revision + 1
+where id = $1
+returning id, name, script, revision, public_id
+`
+
+type UpdateScriptParams struct {
+	ID     int32
+	Script string
+}
+
+func (q *Queries) UpdateScript(ctx context.Context, arg UpdateScriptParams) (LuaScript, error) {
+	row := q.db.QueryRow(ctx, updateScript, arg.ID, arg.Script)
+	var i LuaScript
+	err := row.Scan(
+		&i.ID,
+		&i.Name,
+		&i.Script,
+		&i.Revision,
+		&i.PublicID,
+	)
+	return i, err
 }

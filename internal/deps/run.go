@@ -49,18 +49,30 @@ func RunsUsingSecrets(
 	return runs, nil
 }
 
-// RunsUsingScript возвращает незавершённые запуски со снимком библиотечного скрипта.
+// RunsUsingScript проверяет все незавершённые запуски и возвращает ID видимых администратору.
 func RunsUsingScript(
 	ctx context.Context,
 	q *sqlcgen.Queries,
 	name string,
-) ([]uuid.UUID, error) {
-	rows, err := q.ListRunsUsingScript(ctx, name)
+	accountID uuid.UUID,
+) ([]uuid.UUID, bool, error) {
+	rows, err := q.ListRunsUsingScript(ctx, sqlcgen.ListRunsUsingScriptParams{
+		ScriptName: name,
+		AccountID:  pgtype.UUID{Bytes: accountID, Valid: true},
+	})
 	if err != nil {
-		return nil, fmt.Errorf("find runs using script: %w", err)
+		return nil, false, fmt.Errorf("find runs using script: %w", err)
 	}
 
-	return runIDs(rows), nil
+	var visible []uuid.UUID
+
+	for _, row := range rows {
+		if row.Visible {
+			visible = append(visible, uuid.UUID(row.ID.Bytes))
+		}
+	}
+
+	return visible, len(rows) > 0, nil
 }
 
 func runIDs(rows []pgtype.UUID) []uuid.UUID {

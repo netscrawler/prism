@@ -69,31 +69,3 @@ func TestScriptStore_GetByName_NoRowsReturnsNotFound(t *testing.T) {
 		t.Fatalf("unmet expectations: %v", err)
 	}
 }
-
-// TestScriptStore_Save_InsertsWithoutOverwritingOnConflict проверяет, что Save
-// выполняет INSERT ... ON CONFLICT (name) DO NOTHING с переданными именем и
-// текстом скрипта, не перезаписывая уже существующую запись.
-func TestScriptStore_Save_InsertsWithoutOverwritingOnConflict(t *testing.T) {
-	pool, err := pgxmock.NewPool()
-	if err != nil {
-		t.Fatalf("pgxmock.NewPool() error = %v", err)
-	}
-	defer pool.Close()
-
-	pool.ExpectExec("insert into lua_scripts\\(name, script\\) values \\(\\$1, \\$2\\) on conflict \\(name\\) do nothing").
-		WithArgs("weekly.lua", "return 1").
-		WillReturnResult(pgxmock.NewResult("INSERT", 1))
-
-	s := &ScriptStore{q: sqlcgen.New(pool)}
-	if err := s.Save(
-		context.Background(),
-		"weekly.lua",
-		"return 1",
-	); err != nil {
-		t.Fatalf("Save() error = %v", err)
-	}
-
-	if err := pool.ExpectationsWereMet(); err != nil {
-		t.Fatalf("unmet expectations: %v", err)
-	}
-}

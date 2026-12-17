@@ -1552,6 +1552,379 @@ paths:
           $ref: "#/components/responses/Internal"
         "503":
           $ref: "#/components/responses/ConnectionKeyUnavailable"
+  /api/v1/lk/scripts:
+    get:
+      summary: Список Lua-скриптов
+      description: Доступен editor и admin. Показывает отчёты, включая архивные, которые ссылаются на скрипт.
+      security:
+        - cookieAuth: []
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Offset"
+        - $ref: "#/components/parameters/Q"
+      responses:
+        "200":
+          description: Страница библиотеки без исходного кода
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/PageEnvelope"
+                  - properties:
+                      items:
+                        type: array
+                        items:
+                          $ref: "#/components/schemas/ScriptListItem"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "500":
+          $ref: "#/components/responses/Internal"
+        "503":
+          $ref: "#/components/responses/LDAPUnavailable"
+    post:
+      summary: Создать Lua-скрипт
+      description: Доступно admin. Код компилируется без исполнения, имя резервируется без учёта регистра навсегда.
+      security:
+        - cookieAuth: []
+          csrfToken: []
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ScriptCreate"
+      responses:
+        "201":
+          description: Скрипт сохранён с первой версией
+          headers:
+            Location:
+              schema: {type: string}
+            ETag:
+              $ref: "#/components/headers/ETag"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ScriptWithCode"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/ScriptConflict"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "422":
+          $ref: "#/components/responses/ScriptValidation"
+        "500":
+          $ref: "#/components/responses/Internal"
+        "503":
+          $ref: "#/components/responses/LDAPUnavailable"
+  /api/v1/lk/scripts/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema: {type: string, format: uuid}
+    get:
+      summary: Прочитать Lua-скрипт
+      description: Доступно editor и admin.
+      security:
+        - cookieAuth: []
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Код скрипта и места использования
+          headers:
+            ETag:
+              $ref: "#/components/headers/ETag"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ScriptDetail"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/Internal"
+        "503":
+          $ref: "#/components/responses/LDAPUnavailable"
+    put:
+      summary: Сохранить новую версию Lua-скрипта
+      description: Доступно admin. Имя неизменяемо, код компилируется без исполнения.
+      security:
+        - cookieAuth: []
+          csrfToken: []
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/IfMatch"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ScriptWrite"
+      responses:
+        "200":
+          description: Сохранён новый код
+          headers:
+            ETag:
+              $ref: "#/components/headers/ETag"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ScriptWithCode"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/ScriptConflict"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "422":
+          $ref: "#/components/responses/ScriptValidation"
+        "428":
+          $ref: "#/components/responses/PreconditionRequired"
+        "500":
+          $ref: "#/components/responses/Internal"
+        "503":
+          $ref: "#/components/responses/LDAPUnavailable"
+    delete:
+      summary: Удалить Lua-скрипт
+      description: >-
+        Доступно admin. Нельзя удалить скрипт, используемый отчётом, в том числе
+        архивным, или снимком незавершённого запуска. Имя остаётся занятым.
+      security:
+        - cookieAuth: []
+          csrfToken: []
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/IfMatch"
+      responses:
+        "204":
+          description: Скрипт удалён
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/ScriptConflict"
+        "428":
+          $ref: "#/components/responses/PreconditionRequired"
+        "500":
+          $ref: "#/components/responses/Internal"
+        "503":
+          $ref: "#/components/responses/LDAPUnavailable"
+  /api/v1/lk/scripts/{id}/versions:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema: {type: string, format: uuid}
+    get:
+      summary: Список версий Lua-скрипта
+      description: Доступен editor и admin. Порядок по убыванию номера версии.
+      security:
+        - cookieAuth: []
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Offset"
+      responses:
+        "200":
+          description: Страница метаданных версий без исходного кода
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/PageEnvelope"
+                  - properties:
+                      items:
+                        type: array
+                        items:
+                          $ref: "#/components/schemas/ReportVersionMetadata"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/Internal"
+        "503":
+          $ref: "#/components/responses/LDAPUnavailable"
+  /api/v1/lk/scripts/{id}/versions/{version}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema: {type: string, format: uuid}
+    get:
+      summary: Прочитать версию Lua-скрипта
+      description: Доступно editor и admin.
+      security:
+        - cookieAuth: []
+        - bearerAuth: []
+      parameters:
+        - name: version
+          in: path
+          required: true
+          schema:
+            $ref: "#/components/schemas/ReportVersionNumber"
+      responses:
+        "200":
+          description: Метаданные версии и полный исходный код
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ScriptVersion"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/Internal"
+        "503":
+          $ref: "#/components/responses/LDAPUnavailable"
+  /api/v1/lk/scripts/{id}/diff:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema: {type: string, format: uuid}
+    get:
+      summary: Сравнить две версии Lua-скрипта
+      description: Доступно editor и admin. Изменения кода относятся к JSON Pointer /code.
+      security:
+        - cookieAuth: []
+        - bearerAuth: []
+      parameters:
+        - name: from
+          in: query
+          required: true
+          schema:
+            $ref: "#/components/schemas/ReportVersionNumber"
+        - name: to
+          in: query
+          required: true
+          schema:
+            $ref: "#/components/schemas/ReportVersionNumber"
+      responses:
+        "200":
+          description: Изменения кода
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [changes]
+                properties:
+                  changes:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/ReportVersionChange"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/Internal"
+        "503":
+          $ref: "#/components/responses/LDAPUnavailable"
+  /api/v1/lk/scripts/{id}/rollback:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema: {type: string, format: uuid}
+    post:
+      summary: Откатить Lua-скрипт к версии
+      description: Доступно admin. Исторический код компилируется без исполнения и сохраняется новой версией.
+      security:
+        - cookieAuth: []
+          csrfToken: []
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/IfMatch"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [version]
+              properties:
+                version:
+                  $ref: "#/components/schemas/ReportVersionNumber"
+                comment: {type: string, maxLength: 1000}
+      responses:
+        "200":
+          description: Результат отката сохранён новой версией
+          headers:
+            ETag:
+              $ref: "#/components/headers/ETag"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ScriptWithCode"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/ScriptConflict"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "422":
+          $ref: "#/components/responses/ScriptValidation"
+        "428":
+          $ref: "#/components/responses/PreconditionRequired"
+        "500":
+          $ref: "#/components/responses/Internal"
+        "503":
+          $ref: "#/components/responses/LDAPUnavailable"
   /api/v1/lk/secrets:
     get:
       summary: Список метаданных секретов
@@ -5067,6 +5440,62 @@ components:
       properties:
         id: {type: [string, "null"], format: uuid}
         login: {type: string}
+    ScriptWrite:
+      type: object
+      additionalProperties: false
+      required: [name, code]
+      properties:
+        name: {type: string, description: Текущее неизменяемое имя скрипта.}
+        code: {type: string}
+        comment: {type: string, maxLength: 1000}
+    ScriptCreate:
+      allOf:
+        - $ref: "#/components/schemas/ScriptWrite"
+        - properties:
+            name:
+              type: string
+              pattern: '^[A-Za-z0-9_.-]{1,64}$'
+    ScriptMetadata:
+      type: object
+      required: [id, name, revision]
+      properties:
+        id: {type: string, format: uuid}
+        name: {type: string}
+        revision: {type: integer, minimum: 1}
+    ScriptListItem:
+      allOf:
+        - $ref: "#/components/schemas/ScriptMetadata"
+        - type: object
+          required: [usage]
+          properties:
+            usage:
+              type: array
+              items:
+                type: object
+                additionalProperties: false
+                required: [report_id, report_name, archived]
+                properties:
+                  report_id: {type: string, format: uuid}
+                  report_name: {type: string}
+                  archived: {type: boolean}
+    ScriptWithCode:
+      allOf:
+        - $ref: "#/components/schemas/ScriptMetadata"
+        - type: object
+          required: [code]
+          properties:
+            code: {type: string}
+    ScriptDetail:
+      allOf:
+        - $ref: "#/components/schemas/ScriptListItem"
+        - $ref: "#/components/schemas/ScriptWithCode"
+    ScriptVersion:
+      allOf:
+        - $ref: "#/components/schemas/ReportVersionMetadata"
+        - type: object
+          required: [code]
+          properties:
+            code: {type: string}
     SecretMetadata:
       type: object
       additionalProperties: false
@@ -5259,6 +5688,7 @@ components:
         - entity_key_conflict
         - connection_name_conflict
         - secret_name_conflict
+        - script_name_conflict
         - report_name_conflict
         - report_archived
         - confirmation_required
@@ -5771,6 +6201,28 @@ components:
                 ok: false
                 latency_ms: 29
                 error: {code: auth_failed, message: Source authentication failed}
+    ScriptConflict:
+      description: resource_in_use — отчёты или незавершённые запуски используют скрипт, script_name_conflict — имя занято, version_conflict — устарела ревизия.
+      headers:
+        ETag:
+          $ref: "#/components/headers/ETag"
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    ScriptValidation:
+      description: Код или другие поля не прошли проверку. Для ошибки Lua поле /code содержит код lua_compile и сообщение с номером строки.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          example:
+            code: 422
+            error: validation_failed
+            message: Lua-скрипт не прошёл проверку.
+            request_id: req-1
+            fields:
+              - {path: /code, code: lua_compile, message: 'Строка 7: at EOF: syntax error'}
     SecretConflict:
       description: resource_in_use — есть зависимости, secret_name_conflict — занято имя, version_conflict — устарела ревизия.
       headers:

@@ -11,11 +11,6 @@ require-template-schema-exists: true
 template: testify
 template-schema: "{{.Template}}.schema.json"
 packages:
-  support_bot/internal/service:
-    config:
-      all: false
-    interfaces:
-      ScriptSaver:
   support_bot/internal/orchestrator:
     config:
       all: false

@@ -198,6 +198,7 @@ func testLK(log *slog.Logger) LKDeps {
 		Runs:            handlers.NewRunsHandler(nil, nil, nil, log),
 		EditorContracts: handlers.NewEditorContractsHandler(nil, nil, log),
 		Secrets:         handlers.NewSecretsHandler(nil, nil, 1024, log),
+		Scripts:         handlers.NewScriptsHandler(nil, 1024, log),
 		AlertRules:      handlers.NewAlertRulesHandler(nil, 1024, log),
 		Sessions:        s,
 		Limiter:         auth.NewRateLimiter(20, time.Minute),

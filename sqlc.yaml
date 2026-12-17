@@ -27,6 +27,7 @@ sql:
       - "migrations/init.sql/022_delete_obligations.sql"
       - "migrations/init.sql/023_dashboard_versions.sql"
       - "migrations/init.sql/024_live_results.sql"
+      - "migrations/init.sql/025_script_versions.sql"
     gen:
       go:
         package: "sqlcgen"

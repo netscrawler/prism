@@ -36,11 +36,27 @@ var httpModule = fx.Module(
 	fx.Provide(
 		newReportHandler,
 		newRunsHandler,
+		newScriptsHandler,
 		newAuthDeps,
 		newHTTPServer,
 		newMetricsServer,
 	),
 )
+
+func newScriptsHandler(
+	cfg *config.Config,
+	db *postgres.DB,
+	log *slog.Logger,
+) *apihandlers.ScriptsHandler {
+	return apihandlers.NewScriptsHandler(
+		reportsvc.NewScriptManager(
+			db.GetConn(),
+			log,
+		),
+		cfg.HTTP.MaxBodyBytes,
+		log,
+	)
+}
 
 func newRunsHandler(
 	pool *postgres.DB,
@@ -257,6 +273,7 @@ func newHTTPServer(
 	groupsHandler *apihandlers.GroupsHandler,
 	connectionsHandler *apihandlers.ConnectionsHandler,
 	secretsHandler *apihandlers.SecretsHandler,
+	scriptsHandler *apihandlers.ScriptsHandler,
 	reportsHandler *apihandlers.ReportsHandler,
 	runsHandler *apihandlers.RunsHandler,
 	editorContractsHandler *apihandlers.EditorContractsHandler,
@@ -276,6 +293,7 @@ func newHTTPServer(
 			Groups:          groupsHandler,
 			Connections:     connectionsHandler,
 			Secrets:         secretsHandler,
+			Scripts:         scriptsHandler,
 			Reports:         reportsHandler,
 			Runs:            runsHandler,
 			EditorContracts: editorContractsHandler,

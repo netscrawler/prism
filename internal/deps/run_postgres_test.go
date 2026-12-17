@@ -77,11 +77,13 @@ func TestPostgresFindPendingRunDependencies(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, map[string][]uuid.UUID{"secret": {runID}}, secrets)
 
-	scripts, err := RunsUsingScript(ctx, q, "library")
+	scripts, inUse, err := RunsUsingScript(ctx, q, "library", uuid.Nil)
 	require.NoError(t, err)
 	require.Equal(t, []uuid.UUID{runID}, scripts)
+	require.True(t, inUse)
 
-	scripts, err = RunsUsingScript(ctx, q, "unknown")
+	scripts, inUse, err = RunsUsingScript(ctx, q, "unknown", uuid.Nil)
 	require.NoError(t, err)
 	require.Empty(t, scripts)
+	require.False(t, inUse)
 }

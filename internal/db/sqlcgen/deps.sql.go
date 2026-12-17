@@ -245,25 +245,36 @@ func (q *Queries) ListRunsUsingDeliveryResource(ctx context.Context, arg ListRun
 }
 
 const listRunsUsingScript = `-- name: ListRunsUsingScript :many
-select id from runs
+select id, coalesce(kind <> 'preview' or author_id = $1::uuid, false)::boolean as visible
+from runs
 where state in ('queued', 'running')
-  and snapshot->'scripts'->$1::text is not null
+  and snapshot->'scripts'->$2::text is not null
 order by id
 `
 
-func (q *Queries) ListRunsUsingScript(ctx context.Context, scriptName string) ([]pgtype.UUID, error) {
-	rows, err := q.db.Query(ctx, listRunsUsingScript, scriptName)
+type ListRunsUsingScriptParams struct {
+	AccountID  pgtype.UUID
+	ScriptName string
+}
+
+type ListRunsUsingScriptRow struct {
+	ID      pgtype.UUID
+	Visible bool
+}
+
+func (q *Queries) ListRunsUsingScript(ctx context.Context, arg ListRunsUsingScriptParams) ([]ListRunsUsingScriptRow, error) {
+	rows, err := q.db.Query(ctx, listRunsUsingScript, arg.AccountID, arg.ScriptName)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var items []pgtype.UUID
+	var items []ListRunsUsingScriptRow
 	for rows.Next() {
-		var id pgtype.UUID
-		if err := rows.Scan(&id); err != nil {
+		var i ListRunsUsingScriptRow
+		if err := rows.Scan(&i.ID, &i.Visible); err != nil {
 			return nil, err
 		}
-		items = append(items, id)
+		items = append(items, i)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err

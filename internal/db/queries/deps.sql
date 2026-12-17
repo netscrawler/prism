@@ -59,7 +59,8 @@ where runs.state in ('queued', 'running')
 order by runs.id;
 
 -- name: ListRunsUsingScript :many
-select id from runs
+select id, coalesce(kind <> 'preview' or author_id = sqlc.arg(account_id)::uuid, false)::boolean as visible
+from runs
 where state in ('queued', 'running')
   and snapshot->'scripts'->sqlc.arg(script_name)::text is not null
 order by id;

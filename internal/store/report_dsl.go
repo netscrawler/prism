@@ -145,7 +145,7 @@ func checkNodeReferences(
 		}
 
 		if props.ScriptName != "" {
-			if _, err := q.GetScriptByName(ctx, props.ScriptName); err != nil {
+			if _, err := q.LockReportScript(ctx, props.ScriptName); err != nil {
 				return fmt.Errorf(
 					"script %q: %w",
 					props.ScriptName,
