@@ -145,7 +145,11 @@ func Help() {
 	)
 	fmt.Fprintf(
 		os.Stderr,
-		"               user      Учётки ЛК: create --login --role (пароль из stdin, смена при первом входе)\n\n",
+		"               user      Учётки ЛК: create --login --role (пароль из stdin, смена при первом входе)\n",
+	)
+	fmt.Fprintf(
+		os.Stderr,
+		"               maintenance after-restore -config <путь>  Обслуживание восстановленной БД\n\n",
 	)
 
 	fmt.Fprintf(
