@@ -11,6 +11,7 @@ import (
 	"time"
 
 	apihttp "support_bot/internal/api/http"
+	"support_bot/internal/audit"
 	"support_bot/internal/delivery/smb"
 	"support_bot/internal/delivery/smtp"
 	"support_bot/internal/lk"
@@ -62,8 +63,8 @@ type Config struct {
 	Run runConfig `comment:"Рабочие каталоги запусков графа." yaml:"run"`
 	// Storage задаёт каталог и общую квоту хранилища результатов.
 	Storage storageConfig `comment:"Хранилище результатов запусков." yaml:"storage"`
-	// Retention задаёт срок хранения файлов.
-	Retention retentionConfig `comment:"Срок хранения результатов запусков." yaml:"retention"`
+	// Retention задаёт сроки хранения файлов и журнала аудита.
+	Retention retentionConfig `comment:"Сроки хранения результатов запусков и журнала аудита." yaml:"retention"`
 	// Export задаёт параметры постраничного рендера.
 	Export exportConfig `comment:"Экспорт отчётов." yaml:"export"`
 	// Delivery задаёт настройки повторов доставки.
@@ -120,6 +121,8 @@ type storageConfig struct {
 
 type retentionConfig struct {
 	Artifacts time.Duration `comment:"Срок хранения файлов после завершения запуска." env:"ARTIFACTS_RETENTION" yaml:"artifacts"`
+	// Audit задаёт срок хранения записей журнала аудита.
+	Audit time.Duration `comment:"Срок хранения аудита. Минимум 365 суток (8760h)." env:"AUDIT_RETENTION" yaml:"audit"`
 }
 
 type exportConfig struct {
@@ -159,8 +162,11 @@ func Load(path string) (*Config, error) {
 			MaxResultBytes:    defaultResultMaxBytes,
 			WorkspaceMaxBytes: defaultWorkspaceBytes,
 		},
-		Storage:   storageConfig{MaxBytes: defaultStorageMaxBytes},
-		Retention: retentionConfig{Artifacts: defaultArtifactTTL},
+		Storage: storageConfig{MaxBytes: defaultStorageMaxBytes},
+		Retention: retentionConfig{
+			Artifacts: defaultArtifactTTL,
+			Audit:     audit.MinRetention,
+		},
 	}
 
 	configPath := fetchConfigPath(path)
@@ -270,6 +276,13 @@ func (c Config) Validate() error {
 				fmt.Errorf("%s: must be positive", field.name),
 			)
 		}
+	}
+
+	if c.Retention.Audit < audit.MinRetention {
+		errs = append(
+			errs,
+			errors.New("retention.audit: must be at least 365 days (8760h)"),
+		)
 	}
 
 	if _, err := c.ReportLocation(); err != nil {

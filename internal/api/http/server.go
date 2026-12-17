@@ -38,6 +38,8 @@ type LKDeps struct {
 	Auth *handlers.AuthHandler
 	// Users обработчик управления учётными записями.
 	Users *handlers.UsersHandler
+	// Audit обработчик чтения журнала аудита.
+	Audit *handlers.AuditHandler
 	// Groups группы доступа пользователя.
 	Groups *handlers.GroupsHandler
 	// Connections обслуживает подключения источников.
@@ -206,6 +208,7 @@ func New(
 				)
 			})
 			r.Use(session...)
+			r.Get("/audit", auth.PermAuditRead, lkDeps.Audit.List)
 			r.Post(
 				"/runs/preview",
 				auth.PermReportsWrite,

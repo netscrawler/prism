@@ -4,6 +4,7 @@ import (
 	"time"
 
 	apihttp "support_bot/internal/api/http"
+	"support_bot/internal/audit"
 	"support_bot/internal/delivery/smb"
 	"support_bot/internal/delivery/smtp"
 	"support_bot/internal/lk"
@@ -31,8 +32,11 @@ func Default() *Config {
 			MaxResultBytes:    defaultResultMaxBytes,
 			WorkspaceMaxBytes: defaultWorkspaceBytes,
 		},
-		Storage:   storageConfig{MaxBytes: defaultStorageMaxBytes},
-		Retention: retentionConfig{Artifacts: defaultArtifactTTL},
+		Storage: storageConfig{MaxBytes: defaultStorageMaxBytes},
+		Retention: retentionConfig{
+			Artifacts: defaultArtifactTTL,
+			Audit:     audit.MinRetention,
+		},
 		Log: logger.LogConfig{
 			Level:   "prod",
 			File:    "./log.log",

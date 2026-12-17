@@ -4332,6 +4332,63 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Error"
+  /api/v1/lk/audit:
+    get:
+      summary: Получить журнал аудита
+      description: >-
+        Доступен только admin. Записи отсортированы по created_at и id по убыванию.
+        Неизвестные фильтры отклоняются.
+      security:
+        - cookieAuth: []
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Offset"
+        - name: actor_id
+          in: query
+          schema: {type: string, format: uuid}
+        - name: action
+          in: query
+          schema: {type: string, minLength: 1}
+        - name: object_type
+          in: query
+          schema: {type: string, minLength: 1}
+        - name: object_id
+          in: query
+          description: Точное значение ключа объекта из поля object_key.
+          schema: {type: string, minLength: 1}
+        - name: from
+          in: query
+          description: Включительная нижняя граница времени записи.
+          schema: {type: string, format: date-time}
+        - name: to
+          in: query
+          description: Исключительная верхняя граница времени записи.
+          schema: {type: string, format: date-time}
+      responses:
+        "200":
+          description: Страница событий и общее число событий с учётом фильтров.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/PageEnvelope"
+                  - type: object
+                    properties:
+                      items:
+                        type: array
+                        items:
+                          $ref: "#/components/schemas/AuditEvent"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "500":
+          $ref: "#/components/responses/Internal"
+        "503":
+          $ref: "#/components/responses/LDAPUnavailable"
   /api/v1/lk/runs:
     get:
       summary: Получить журнал запусков
@@ -5067,6 +5124,34 @@ components:
     RunState:
       type: string
       enum: [queued, running, succeeded, skipped, partial, failed, interrupted, cancelled]
+    AuditEvent:
+      type: object
+      required:
+        - id
+        - created_at
+        - actor_id
+        - actor_login
+        - actor_ip
+        - method
+        - action
+        - object_type
+        - object_key
+        - result
+        - details
+        - request_id
+      properties:
+        id: {type: integer, format: int64}
+        created_at: {type: string, format: date-time}
+        actor_id: {type: [string, "null"], format: uuid}
+        actor_login: {type: string}
+        actor_ip: {type: [string, "null"]}
+        method: {type: string, enum: [session, token, bot, ctl, system]}
+        action: {type: string}
+        object_type: {type: string}
+        object_key: {type: string}
+        result: {type: string, enum: [success, denied, conflict, failed]}
+        details: {type: object, additionalProperties: true}
+        request_id: {type: string}
     RunJournalEntry:
       description: Для editor и admin возвращается RunFull, для viewer — RunViewer.
       oneOf:

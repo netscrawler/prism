@@ -16,6 +16,8 @@ const (
 	// PermUsersManage — учётки, роли, полномочия, группы доступа
 	// (создание, правка, удаление), сопоставление с AD.
 	PermUsersManage Perm = "users.manage"
+	// PermAuditRead разрешает читать журнал аудита.
+	PermAuditRead Perm = "audit.read"
 	// PermGroupsRead — чтение списка групп доступа: editor
 	// видит группы, чтобы назначать доступ; полные объекты — только admin.
 	PermGroupsRead Perm = "groups.read"
@@ -73,6 +75,7 @@ func IsEditorOrAdmin(p Principal) bool {
 var permRoles = map[Perm][]string{ //nolint:exhaustive // полномочия матрицей не назначаются — они в capabilityPerms
 	PermSelfManage:          {RoleAdmin, RoleEditor, RoleViewer},
 	PermUsersManage:         {RoleAdmin},
+	PermAuditRead:           {RoleAdmin},
 	PermGroupsRead:          {RoleAdmin, RoleEditor},
 	PermConnectionsRead:     {RoleAdmin, RoleEditor},
 	PermConnectionsManage:   {RoleAdmin},

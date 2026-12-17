@@ -217,6 +217,23 @@ run:
 	}
 }
 
+func TestAuditRetention(t *testing.T) {
+	const day = 24 * time.Hour
+
+	cfg := loadYAML(t, "{}\n")
+	require.Equal(t, 365*day, cfg.Retention.Audit)
+	require.Equal(t, cfg.Retention.Audit, config.Default().Retention.Audit)
+
+	cfg = loadYAML(t, "retention:\n  audit: 8784h\n")
+	require.Equal(t, 366*day, cfg.Retention.Audit)
+
+	t.Setenv("AUDIT_RETENTION", "8736h")
+
+	cfg = loadYAML(t, "retention:\n  audit: 8760h\n")
+	require.Equal(t, 364*day, cfg.Retention.Audit)
+	require.ErrorContains(t, cfg.Validate(), "retention.audit")
+}
+
 func TestLoadJobs(t *testing.T) {
 	for _, key := range []string{
 		"JOBS_CONCURRENCY", "JOBS_QUEUE_SIZE", "JOBS_RUN_TIMEOUT",

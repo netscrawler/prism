@@ -187,6 +187,7 @@ func testLK(log *slog.Logger) LKDeps {
 			log,
 		),
 		Users:  handlers.NewUsersHandler(nil, s, 1024, log),
+		Audit:  handlers.NewAuditHandler(nil, log),
 		Groups: handlers.NewGroupsHandler(nil, 1024, log),
 		Connections: handlers.NewConnectionsHandler(
 			nil,

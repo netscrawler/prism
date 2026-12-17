@@ -267,6 +267,7 @@ func registerLDAPSync(
 // newHTTPServer создаёт HTTP-сервер с маршрутизатором API и аутентификацией.
 func newHTTPServer(
 	cfg *config.Config,
+	db *postgres.DB,
 	reportHandler *apihandlers.Handler,
 	authHandler *apihandlers.AuthHandler,
 	usersHandler *apihandlers.UsersHandler,
@@ -288,8 +289,12 @@ func newHTTPServer(
 	httpSrv := apihttp.New(
 		&cfg.HTTP, &cfg.LK, reportHandler,
 		apihttp.LKDeps{
-			Auth:            authHandler,
-			Users:           usersHandler,
+			Auth:  authHandler,
+			Users: usersHandler,
+			Audit: apihandlers.NewAuditHandler(
+				sqlcgen.New(db.GetConn()),
+				log,
+			),
 			Groups:          groupsHandler,
 			Connections:     connectionsHandler,
 			Secrets:         secretsHandler,

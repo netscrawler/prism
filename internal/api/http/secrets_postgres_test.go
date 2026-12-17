@@ -298,8 +298,9 @@ func TestPostgresLKSecrets(t *testing.T) {
 	)
 
 	err = pool.QueryRow(ctx, `
-		select count(*), coalesce(string_agg(details::text, ' '), '')
-		from audit_events where object_type = 'secret' and object_key = $1 and result = 'success'
+		select count(*) filter (where object_type = 'secret' and object_key = $1 and result = 'success'),
+		       coalesce(string_agg(details::text, ' '), '')
+		from audit_events
 	`, id).Scan(&changes, &details)
 	require.NoError(t, err)
 	require.Equal(t, 4, changes)

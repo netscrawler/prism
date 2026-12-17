@@ -12,6 +12,18 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const deleteExpiredAuditEvents = `-- name: DeleteExpiredAuditEvents :execrows
+delete from audit_events where created_at < $1::timestamptz
+`
+
+func (q *Queries) DeleteExpiredAuditEvents(ctx context.Context, cutoff pgtype.Timestamptz) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteExpiredAuditEvents, cutoff)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const insertAuditEvent = `-- name: InsertAuditEvent :exec
 insert into audit_events (actor_id, actor_login, actor_ip, method, action, object_type, object_key, result, details, request_id)
 values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
@@ -44,4 +56,62 @@ func (q *Queries) InsertAuditEvent(ctx context.Context, arg InsertAuditEventPara
 		arg.RequestID,
 	)
 	return err
+}
+
+const listAuditEvents = `-- name: ListAuditEvents :one
+with matching as (
+    select id, created_at
+    from audit_events
+    where ($1::uuid is null or actor_id = $1::uuid)
+      and ($2::text is null or action = $2::text)
+      and ($3::text is null or object_type = $3::text)
+      and ($4::text is null or object_key = $4::text)
+      and ($5::timestamptz is null or created_at >= $5::timestamptz)
+      and ($6::timestamptz is null or created_at < $6::timestamptz)
+), page as (
+    select id
+    from matching
+    order by created_at desc, id desc
+    limit $8::bigint offset $7::bigint
+), projected as (
+    select a.id, a.created_at, a.actor_id, a.actor_login, host(a.actor_ip) as actor_ip,
+           a.method, a.action, a.object_type, a.object_key, a.result, a.details, a.request_id
+    from page
+    join audit_events a on a.id = page.id
+)
+select (select count(*) from matching)::bigint as total,
+       coalesce(jsonb_agg(projected order by projected.created_at desc, projected.id desc), '[]'::jsonb)::jsonb as items
+from projected
+`
+
+type ListAuditEventsParams struct {
+	ActorID     pgtype.UUID
+	Action      *string
+	ObjectType  *string
+	ObjectKey   *string
+	CreatedFrom pgtype.Timestamptz
+	CreatedTo   pgtype.Timestamptz
+	PageOffset  int64
+	PageSize    int64
+}
+
+type ListAuditEventsRow struct {
+	Total int64
+	Items []byte
+}
+
+func (q *Queries) ListAuditEvents(ctx context.Context, arg ListAuditEventsParams) (ListAuditEventsRow, error) {
+	row := q.db.QueryRow(ctx, listAuditEvents,
+		arg.ActorID,
+		arg.Action,
+		arg.ObjectType,
+		arg.ObjectKey,
+		arg.CreatedFrom,
+		arg.CreatedTo,
+		arg.PageOffset,
+		arg.PageSize,
+	)
+	var i ListAuditEventsRow
+	err := row.Scan(&i.Total, &i.Items)
+	return i, err
 }

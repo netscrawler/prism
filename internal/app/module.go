@@ -3,9 +3,12 @@ package app
 
 import (
 	"context"
+	"log/slog"
 	"sync"
 
 	apihttp "support_bot/internal/api/http"
+	"support_bot/internal/audit"
+	"support_bot/internal/config"
 	"support_bot/internal/db/sqlcgen"
 	"support_bot/internal/metrics"
 	"support_bot/internal/orchestrator"
@@ -49,6 +52,8 @@ var Module = fx.Options(
 		orch *orchestrator.Orchestrator,
 		snapshots store.RunSnapshots,
 		db *postgres.DB,
+		cfg *config.Config,
+		log *slog.Logger,
 	) {
 		queries := sqlcgen.New(db.GetConn())
 		queue.SetRunPreparer(orch.PrepareQueuedRun(
@@ -73,6 +78,14 @@ var Module = fx.Options(
 						var workers sync.WaitGroup
 
 						workers.Go(func() { deleter.Run(ctx) })
+						workers.Go(func() {
+							audit.RunRetention(
+								ctx,
+								queries,
+								cfg.Retention.Audit,
+								log,
+							)
+						})
 						scheduler.Run(ctx)
 						workers.Wait()
 					},
