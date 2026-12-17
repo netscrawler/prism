@@ -30,7 +30,7 @@ type ReportProvider interface {
 		int,
 		uuid.UUID,
 		bool,
-	) ([]models.ReportForTgLK, int, error)
+	) ([]models.BotReport, int, error)
 	BotReportForPeriod(
 		context.Context,
 		uuid.UUID,

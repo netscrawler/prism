@@ -105,10 +105,10 @@ func (s *ReportStore) LoadPaged(
 	page int,
 	accountID uuid.UUID,
 	privileged bool,
-) ([]models.ReportForTgLK, int, error) {
+) ([]models.BotReport, int, error) {
 	account := pgtype.UUID{Bytes: accountID, Valid: true}
 
-	total, err := s.q.CountReportsForLK(ctx, sqlcgen.CountReportsForLKParams{
+	total, err := s.q.CountBotReports(ctx, sqlcgen.CountBotReportsParams{
 		Privileged: privileged, AccountID: account,
 	})
 	if err != nil {
@@ -121,19 +121,19 @@ func (s *ReportStore) LoadPaged(
 
 	page = min(max(page, 1), (int(total)+ReportsPageSize-1)/ReportsPageSize)
 
-	rows, err := s.q.ListReportsForLK(ctx, sqlcgen.ListReportsForLKParams{
+	rows, err := s.q.ListBotReports(ctx, sqlcgen.ListBotReportsParams{
 		Privileged: privileged,
 		AccountID:  account,
 		Limit:      ReportsPageSize,
 		Offset:     int64(page-1) * ReportsPageSize,
 	})
 	if err != nil {
-		return nil, 0, fmt.Errorf("list reports for lk: %w", err)
+		return nil, 0, fmt.Errorf("list bot reports: %w", err)
 	}
 
-	reports := make([]models.ReportForTgLK, 0, len(rows))
+	reports := make([]models.BotReport, 0, len(rows))
 	for _, row := range rows {
-		reports = append(reports, models.ReportForTgLK{
+		reports = append(reports, models.BotReport{
 			ID:         uuid.UUID(row.ID.Bytes),
 			Name:       row.Name,
 			Title:      row.Title,

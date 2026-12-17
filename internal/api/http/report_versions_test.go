@@ -18,7 +18,7 @@ func TestReportRollbackBodyBeforeAuthentication(t *testing.T) {
 	t.Parallel()
 
 	server := newServer()
-	path := "/api/v1/lk/reports/" + uuid.NewString() + "/rollback"
+	path := "/api/v1/reports/" + uuid.NewString() + "/rollback"
 
 	for _, tt := range []struct {
 		body, contentType string
@@ -55,7 +55,7 @@ func TestReportRollbackBodyBeforeAuthentication(t *testing.T) {
 	}
 }
 
-func TestPostgresLKReportVersions(t *testing.T) {
+func TestPostgresReportVersions(t *testing.T) {
 	t.Parallel()
 
 	f := newReportWriteFixture(t)
@@ -146,7 +146,7 @@ func TestPostgresLKReportVersions(t *testing.T) {
 	snapshot := f.call(t, http.MethodGet, versions+"/1", "", "", http.StatusOK)
 	validateOpenAPIResponse(
 		t,
-		"GET /api/v1/lk/reports/{id}/versions/{version}",
+		"GET /api/v1/reports/{id}/versions/{version}",
 		snapshot,
 	)
 	require.Contains(

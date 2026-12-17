@@ -67,8 +67,8 @@ func NewReportWriter(
 func (w *ReportWriter) Create(
 	ctx context.Context,
 	input ReportInput,
-) (sqlcgen.GetLKReportRow, error) {
-	var created sqlcgen.GetLKReportRow
+) (sqlcgen.GetReportRow, error) {
+	var created sqlcgen.GetReportRow
 
 	err := db.ExecTx(ctx, w.pool, func(q *sqlcgen.Queries) error {
 		if err := auth.CheckMutationPermission(
@@ -86,7 +86,7 @@ func (w *ReportWriter) Create(
 		return err
 	})
 	if err != nil {
-		return sqlcgen.GetLKReportRow{}, w.auditFailure(
+		return sqlcgen.GetReportRow{}, w.auditFailure(
 			ctx,
 			reportCreateAction,
 			"",
@@ -102,10 +102,10 @@ func (w *ReportWriter) insert(
 	q *sqlcgen.Queries,
 	input ReportInput,
 	action string,
-) (sqlcgen.GetLKReportRow, error) {
+) (sqlcgen.GetReportRow, error) {
 	report, refs, err := w.checkInput(ctx, q, input, nil)
 	if err != nil {
-		return sqlcgen.GetLKReportRow{}, err
+		return sqlcgen.GetReportRow{}, err
 	}
 
 	actor, _ := audit.ActorFrom(ctx)
@@ -121,7 +121,7 @@ func (w *ReportWriter) insert(
 		UpdatedByLogin: &actor.Login,
 	}, input.Comment)
 	if err != nil {
-		return sqlcgen.GetLKReportRow{}, err
+		return sqlcgen.GetReportRow{}, err
 	}
 
 	return finishReportWrite(ctx, q, id, refs, action)
@@ -133,7 +133,7 @@ func (w *ReportWriter) Update(
 	id uuid.UUID,
 	revision int64,
 	input ReportInput,
-) (sqlcgen.GetLKReportRow, error) {
+) (sqlcgen.GetReportRow, error) {
 	return w.saveRevision(ctx, id, revision, input, nil)
 }
 
@@ -144,7 +144,7 @@ func (w *ReportWriter) Rollback(
 	revision int64,
 	version int32,
 	comment *string,
-) (sqlcgen.GetLKReportRow, error) {
+) (sqlcgen.GetReportRow, error) {
 	return w.saveRevision(
 		ctx,
 		id,
@@ -160,8 +160,8 @@ func (w *ReportWriter) saveRevision(
 	revision int64,
 	input ReportInput,
 	rollbackVersion *int32,
-) (sqlcgen.GetLKReportRow, error) {
-	var updated sqlcgen.GetLKReportRow
+) (sqlcgen.GetReportRow, error) {
+	var updated sqlcgen.GetReportRow
 
 	action := reportUpdateAction
 	if rollbackVersion != nil {
@@ -226,7 +226,7 @@ func (w *ReportWriter) saveRevision(
 		return err
 	})
 	if err != nil {
-		return sqlcgen.GetLKReportRow{}, w.auditFailure(
+		return sqlcgen.GetReportRow{}, w.auditFailure(
 			ctx,
 			action,
 			id.String(),
@@ -435,14 +435,14 @@ func finishReportWrite(
 	id pgtype.UUID,
 	refs store.ReportReferences,
 	action string,
-) (sqlcgen.GetLKReportRow, error) {
+) (sqlcgen.GetReportRow, error) {
 	if err := q.ReplaceReportRecipients(
 		ctx,
 		sqlcgen.ReplaceReportRecipientsParams{
 			ReportID: id, Ids: refs.RecipientIDs,
 		},
 	); err != nil {
-		return sqlcgen.GetLKReportRow{}, fmt.Errorf(
+		return sqlcgen.GetReportRow{}, fmt.Errorf(
 			"replace report recipients: %w",
 			err,
 		)
@@ -451,7 +451,7 @@ func finishReportWrite(
 	if err := q.ReplaceReportCrons(ctx, sqlcgen.ReplaceReportCronsParams{
 		ReportID: id, Ids: refs.CronIDs,
 	}); err != nil {
-		return sqlcgen.GetLKReportRow{}, fmt.Errorf(
+		return sqlcgen.GetReportRow{}, fmt.Errorf(
 			"replace report crons: %w",
 			err,
 		)
@@ -465,14 +465,14 @@ func finishReportMutation(
 	q *sqlcgen.Queries,
 	id pgtype.UUID,
 	action string,
-) (sqlcgen.GetLKReportRow, error) {
+) (sqlcgen.GetReportRow, error) {
 	if _, err := auditReportMutation(ctx, q, id, action); err != nil {
-		return sqlcgen.GetLKReportRow{}, err
+		return sqlcgen.GetReportRow{}, err
 	}
 
 	principal, _ := auth.PrincipalFrom(ctx)
 
-	return q.GetLKReport(ctx, sqlcgen.GetLKReportParams{
+	return q.GetReport(ctx, sqlcgen.GetReportParams{
 		ID:         id,
 		Privileged: true,
 		AccountID:  pgtype.UUID{Bytes: principal.AccountID, Valid: true},

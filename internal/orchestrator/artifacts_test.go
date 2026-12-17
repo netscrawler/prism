@@ -104,7 +104,13 @@ func TestWorkspaceLimitStopsBeforeDelivery(t *testing.T) {
 
 	report.RunID = runID
 
-	run := o.generateAndDeliver(t.Context(), report, models.RunKindLK, nil, nil)
+	run := o.generateAndDeliver(
+		t.Context(),
+		report,
+		models.RunKindTelegram,
+		nil,
+		nil,
+	)
 	require.Equal(t, models.RunStatusFailed, run.Status)
 	require.Equal(t, "workspace_limit_exceeded", run.ErrorCode)
 	require.NoDirExists(t, path)

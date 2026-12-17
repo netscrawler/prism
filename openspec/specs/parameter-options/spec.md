@@ -7,7 +7,7 @@
 ## Requirements
 
 ### Requirement: Варианты параметра
-`GET /lk/reports/{id}/params/{name}/options` SHALL возвращать для параметра с `options_from: {node, table?, field}` уникальные значения колонки `field` выбранной таблицы узла `node`, не больше 1000, по возрастанию. Доступно каждому с доступом к отчёту. Без доступа или без `options_from` — 404.
+`GET /api/v1/reports/{id}/params/{name}/options` SHALL возвращать для параметра с `options_from: {node, table?, field}` уникальные значения колонки `field` выбранной таблицы узла `node`, не больше 1000, по возрастанию. Доступно каждому с доступом к отчёту. Без доступа или без `options_from` — 404.
 
 #### Scenario: Больше тысячи значений
 - **WHEN** в колонке 5000 уникальных значений

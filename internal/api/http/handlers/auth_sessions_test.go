@@ -311,7 +311,7 @@ func TestDeleteSession(t *testing.T) {
 func TestMe_Token(t *testing.T) {
 	// Тестовые константы ниже задают стабильные входные данные сценария.
 	// tok задаёт тестовый токен доступа.
-	const tok = "lk_secret"
+	const tok = "api_secret"
 
 	p, err := pgxmock.NewPool()
 	if err != nil {

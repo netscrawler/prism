@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"support_bot/internal/lk"
+	"support_bot/internal/web"
 
 	golap "github.com/go-ldap/ldap/v3"
 	"github.com/google/uuid"
@@ -62,7 +62,7 @@ func (f *fakeConn) Close() error { return nil }
 func testClient(t *testing.T) *Client {
 	t.Helper()
 
-	client, err := New(lk.LDAPConfig{
+	client, err := New(web.LDAPConfig{
 		Servers:      []string{"one.example.com:636", "two.example.com:636"},
 		Mode:         "ldaps",
 		BaseDN:       "dc=example,dc=com",

@@ -22,7 +22,7 @@ func TestPostgresConfirmedMessagesPersistCleanupWithDelivery(t *testing.T) {
 	id := uuid.New()
 	_, err := pool.Exec(
 		ctx,
-		"insert into runs(id, kind, state) values ($1, 'lk', 'running')",
+		"insert into runs(id, kind, state) values ($1, 'telegram', 'running')",
 		id,
 	)
 	require.NoError(t, err)

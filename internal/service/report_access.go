@@ -21,10 +21,10 @@ func (w *ReportWriter) SetAccess(
 	revision int64,
 	all bool,
 	groups []uuid.UUID,
-) (sqlcgen.GetLKReportRow, error) {
+) (sqlcgen.GetReportRow, error) {
 	reportID := pgtype.UUID{Bytes: id, Valid: true}
 
-	var updated sqlcgen.GetLKReportRow
+	var updated sqlcgen.GetReportRow
 
 	err := db.ExecTx(ctx, w.pool, func(q *sqlcgen.Queries) error {
 		if err := auth.CheckMutationPermission(
@@ -111,7 +111,7 @@ func (w *ReportWriter) SetAccess(
 		return err
 	})
 	if err != nil {
-		return sqlcgen.GetLKReportRow{}, w.auditFailure(
+		return sqlcgen.GetReportRow{}, w.auditFailure(
 			ctx,
 			reportAccessAction,
 			id.String(),

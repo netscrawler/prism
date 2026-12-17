@@ -15,8 +15,8 @@ const (
 	RunKindCron RunKind = "cron"
 	// RunKindManual — ручной запуск.
 	RunKindManual RunKind = "manual"
-	// RunKindLK — запуск из личного кабинета.
-	RunKindLK RunKind = "lk"
+	// RunKindTelegram — получение отчёта через Telegram-бота.
+	RunKindTelegram RunKind = "telegram"
 	// RunKindTest — пробный запуск.
 	RunKindTest RunKind = "test"
 	// RunKindWeb — разовая генерация для скачивания.

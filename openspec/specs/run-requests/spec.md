@@ -7,7 +7,7 @@
 ## Requirements
 
 ### Requirement: Режимы запуска
-`POST /lk/reports/{id}/runs` SHALL принимать `mode`: `file` и `telegram` (тип `web`) — доступным отчётам для всех ролей; `test` и `manual` — editor и admin. `telegram` отправляет в личный Telegram автора (без привязки — 409 `telegram_not_linked`). `test` игнорирует `evaluation` и dedup и не меняет боевое состояние. `manual` требует `confirm:true` (иначе 400 `confirmation_required`) и доставляет всем получателям снимка.
+`POST /api/v1/reports/{id}/runs` SHALL принимать `mode`: `file` и `telegram` (тип `web`) — доступным отчётам для всех ролей; `test` и `manual` — editor и admin. `telegram` отправляет в личный Telegram автора (без привязки — 409 `telegram_not_linked`). `test` игнорирует `evaluation` и dedup и не меняет боевое состояние. `manual` требует `confirm:true` (иначе 400 `confirmation_required`) и доставляет всем получателям снимка.
 
 #### Scenario: Viewer запускает test
 - **WHEN** viewer отправляет `mode: test`
@@ -75,7 +75,7 @@
 - **THEN** боевой хеш dedup отчёта не изменился
 
 ### Requirement: Получение в боте
-Получение отчёта в боте SHALL создавать запуск типа `lk` через ту же очередь с выбором preset-периода, параметрами по умолчанию и ключом идемпотентности из ID обновления Telegram; ограничения те же, что у ЛК.
+Получение отчёта в боте SHALL создавать запуск типа `telegram` через ту же очередь с выбором preset-периода, параметрами по умолчанию и ключом идемпотентности из ID обновления Telegram; ограничения те же, что у ЛК.
 
 #### Scenario: Повтор обновления Telegram
 - **WHEN** Telegram повторно доставил то же обновление

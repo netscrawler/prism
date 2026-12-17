@@ -146,7 +146,7 @@ func TestRunStore_List(t *testing.T) {
 			"started_at",
 			"finished_at",
 		}).
-			AddRow(ids[0], new("r"), "lk", "skipped", &reason, nil, nil, []byte(`{"telegram_chat_id":42}`), moment, moment, moment).
+			AddRow(ids[0], new("r"), "telegram", "skipped", &reason, nil, nil, []byte(`{"telegram_chat_id":42}`), moment, moment, moment).
 			AddRow(ids[1], new("r"), "web", "succeeded", nil, nil, nil, []byte(nil), moment, moment, moment),
 		)
 
@@ -180,8 +180,11 @@ func TestRunStore_List(t *testing.T) {
 	require.Len(t, runs, 2)
 
 	got := runs[0]
-	if got.Kind != models.RunKindLK || got.Status != models.RunStatusSkipped ||
-		got.Reason != "no data" || got.Error != "" || got.ChatID == nil || *got.ChatID != 42 ||
+	if got.Kind != models.RunKindTelegram || got.Status != models.RunStatusSkipped ||
+		got.Reason != "no data" ||
+		got.Error != "" ||
+		got.ChatID == nil ||
+		*got.ChatID != 42 ||
 		!got.StartedAt.Equal(started) {
 		t.Fatalf("unexpected run: %+v", got)
 	}

@@ -65,8 +65,11 @@ func (a *RunAdmission) EnqueueBot(
 	permission := auth.PermReportsWrite
 
 	switch kind {
-	case models.RunKindLK:
+	case models.RunKindTelegram:
 		permission = auth.PermReportsRead
+		// Сохраняем формат отпечатка для ключей идемпотентности, записанных до миграции.
+		request.Mode = "lk"
+
 	case models.RunKindTest:
 		request.Destination = new(runTelegram)
 	case models.RunKindManual:

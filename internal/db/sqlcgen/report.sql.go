@@ -11,19 +11,19 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
-const countReportsForLK = `-- name: CountReportsForLK :one
+const countBotReports = `-- name: CountBotReports :one
 select count(*) from reports
 where not archived and ($1::boolean or
     report_visible_to(id, active, archived, all_access, $2::uuid))
 `
 
-type CountReportsForLKParams struct {
+type CountBotReportsParams struct {
 	Privileged bool
 	AccountID  pgtype.UUID
 }
 
-func (q *Queries) CountReportsForLK(ctx context.Context, arg CountReportsForLKParams) (int64, error) {
-	row := q.db.QueryRow(ctx, countReportsForLK, arg.Privileged, arg.AccountID)
+func (q *Queries) CountBotReports(ctx context.Context, arg CountBotReportsParams) (int64, error) {
+	row := q.db.QueryRow(ctx, countBotReports, arg.Privileged, arg.AccountID)
 	var count int64
 	err := row.Scan(&count)
 	return count, err
@@ -316,6 +316,61 @@ func (q *Queries) LinkRecipientToReport(ctx context.Context, arg LinkRecipientTo
 	return err
 }
 
+const listBotReports = `-- name: ListBotReports :many
+select id, name, revision, coalesce(report_dsl_for_queries(dsl)->>'title', '')::text as title,
+       coalesce((report_dsl_for_queries(dsl)->>'uses_period')::boolean, true)::boolean as uses_period
+from reports
+where not archived and ($1::boolean or
+    report_visible_to(id, active, archived, all_access, $2::uuid))
+order by name limit $4 offset $3::bigint
+`
+
+type ListBotReportsParams struct {
+	Privileged bool
+	AccountID  pgtype.UUID
+	Offset     int64
+	Limit      int32
+}
+
+type ListBotReportsRow struct {
+	ID         pgtype.UUID
+	Name       string
+	Revision   int64
+	Title      string
+	UsesPeriod bool
+}
+
+func (q *Queries) ListBotReports(ctx context.Context, arg ListBotReportsParams) ([]ListBotReportsRow, error) {
+	rows, err := q.db.Query(ctx, listBotReports,
+		arg.Privileged,
+		arg.AccountID,
+		arg.Offset,
+		arg.Limit,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListBotReportsRow
+	for rows.Next() {
+		var i ListBotReportsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Name,
+			&i.Revision,
+			&i.Title,
+			&i.UsesPeriod,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listConnectionUsageReports = `-- name: ListConnectionUsageReports :many
 select id, name, dsl, archived from reports order by name
 `
@@ -600,61 +655,6 @@ func (q *Queries) ListReportRows(ctx context.Context) ([]Report, error) {
 			&i.UpdatedByID,
 			&i.UpdatedByLogin,
 			&i.AllAccess,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const listReportsForLK = `-- name: ListReportsForLK :many
-select id, name, revision, coalesce(report_dsl_for_queries(dsl)->>'title', '')::text as title,
-       coalesce((report_dsl_for_queries(dsl)->>'uses_period')::boolean, true)::boolean as uses_period
-from reports
-where not archived and ($1::boolean or
-    report_visible_to(id, active, archived, all_access, $2::uuid))
-order by name limit $4 offset $3::bigint
-`
-
-type ListReportsForLKParams struct {
-	Privileged bool
-	AccountID  pgtype.UUID
-	Offset     int64
-	Limit      int32
-}
-
-type ListReportsForLKRow struct {
-	ID         pgtype.UUID
-	Name       string
-	Revision   int64
-	Title      string
-	UsesPeriod bool
-}
-
-func (q *Queries) ListReportsForLK(ctx context.Context, arg ListReportsForLKParams) ([]ListReportsForLKRow, error) {
-	rows, err := q.db.Query(ctx, listReportsForLK,
-		arg.Privileged,
-		arg.AccountID,
-		arg.Offset,
-		arg.Limit,
-	)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []ListReportsForLKRow
-	for rows.Next() {
-		var i ListReportsForLKRow
-		if err := rows.Scan(
-			&i.ID,
-			&i.Name,
-			&i.Revision,
-			&i.Title,
-			&i.UsesPeriod,
 		); err != nil {
 			return nil, err
 		}

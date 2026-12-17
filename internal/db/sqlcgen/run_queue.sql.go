@@ -37,7 +37,7 @@ const cancelQueuedTelegramDeliveries = `-- name: CancelQueuedTelegramDeliveries 
 update runs set state = 'cancelled', finished_at = clock_timestamp(),
                 error_code = 'telegram_unlinked', error_message = 'Привязка Telegram удалена.'
 where state = 'queued' and author_id = $1
-  and kind in ('lk', 'test', 'web') and snapshot->>'telegram_chat_id' is not null
+  and kind in ('telegram', 'test', 'web') and snapshot->>'telegram_chat_id' is not null
 `
 
 func (q *Queries) CancelQueuedTelegramDeliveries(ctx context.Context, authorID pgtype.UUID) (int64, error) {
@@ -352,7 +352,7 @@ select exists (
     select 1 from runs where author_id = $1::uuid
       and state in ('queued', 'running')
       and case when $2::boolean then kind = 'preview'
-               else report_id = $3::uuid and kind in ('web', 'test', 'manual', 'lk')
+               else report_id = $3::uuid and kind in ('web', 'test', 'manual', 'telegram')
           end
 )
 `

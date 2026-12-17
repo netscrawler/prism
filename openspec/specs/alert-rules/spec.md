@@ -24,7 +24,7 @@
 - **THEN** ответ 409 `resource_in_use`
 
 ### Requirement: Источник событий
-События SHALL вычисляться только по боевым запускам `cron` и `manual` после фиксации итога; запуски `test`, `web`, `lk`, `preview`, `view` и `public` MUST NOT порождать алертов. `recovered` — первый `succeeded` после `failed`, `partial` или `interrupted` того же отчёта.
+События SHALL вычисляться только по боевым запускам `cron` и `manual` после фиксации итога; запуски `test`, `web`, `telegram`, `preview`, `view` и `public` MUST NOT порождать алертов. `recovered` — первый `succeeded` после `failed`, `partial` или `interrupted` того же отчёта.
 
 #### Scenario: Тестовый запуск упал
 - **WHEN** тестовый запуск отчёта завершился `failed`

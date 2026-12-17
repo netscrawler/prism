@@ -91,7 +91,7 @@ func TestMW_LogRequest_SkipsBodyOnAuthPaths(t *testing.T) {
 	// body задаёт тестовое тело ответа HTTP.
 	const body = `{"password":"hunter2"}`
 
-	for _, path := range []string{"/api/v1/auth/login", "/api/v1/lk/reports"} {
+	for _, path := range []string{"/api/v1/auth/login", "/api/v1/reports"} {
 		logBuf.Reset()
 
 		req := httptest.NewRequest(
@@ -130,11 +130,11 @@ func TestMW_RecoverMiddleware_WritesJSONInternal(t *testing.T) {
 	rec := httptest.NewRecorder()
 	req := httptest.NewRequest(
 		http.MethodGet,
-		"/api/v1/lk/reports/private-report?q=private-query",
+		"/api/v1/reports/private-report?q=private-query",
 		http.NoBody,
 	)
 
-	req.Pattern = "GET /api/v1/lk/reports/{id}"
+	req.Pattern = "GET /api/v1/reports/{id}"
 
 	h.ServeHTTP(rec, req)
 

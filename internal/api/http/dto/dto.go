@@ -1,4 +1,4 @@
-// Package dto contains the JSON wire types used by LK HTTP handlers.
+// Package dto contains the JSON wire types used by HTTP handlers.
 package dto
 
 import (

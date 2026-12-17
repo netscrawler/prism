@@ -106,7 +106,7 @@ where state = 'queued' and author_id = sqlc.arg(author_id);
 update runs set state = 'cancelled', finished_at = clock_timestamp(),
                 error_code = 'telegram_unlinked', error_message = 'Привязка Telegram удалена.'
 where state = 'queued' and author_id = sqlc.arg(author_id)
-  and kind in ('lk', 'test', 'web') and snapshot->>'telegram_chat_id' is not null;
+  and kind in ('telegram', 'test', 'web') and snapshot->>'telegram_chat_id' is not null;
 
 -- name: CheckCronRunTarget :one
 select exists(select 1 from reports r
@@ -140,7 +140,7 @@ select exists (
     select 1 from runs where author_id = sqlc.arg(author_id)::uuid
       and state in ('queued', 'running')
       and case when sqlc.arg(preview)::boolean then kind = 'preview'
-               else report_id = sqlc.narg(report_id)::uuid and kind in ('web', 'test', 'manual', 'lk')
+               else report_id = sqlc.narg(report_id)::uuid and kind in ('web', 'test', 'manual', 'telegram')
           end
 );
 

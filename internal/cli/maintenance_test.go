@@ -54,7 +54,7 @@ func TestAfterRestore(t *testing.T) {
 					"data_hash",
 					"view_cancel_requested_at",
 				}).AddRow(
-					runID, "lk", "interrupted", nil, nil, nil, nil, nil, nil,
+					runID, "telegram", "interrupted", nil, nil, nil, nil, nil, nil,
 					nil, nil, time.Now(), nil, nil, nil, nil, nil, nil, nil, nil, nil,
 				),
 				)

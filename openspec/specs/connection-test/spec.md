@@ -7,7 +7,7 @@
 ## Requirements
 
 ### Requirement: Проверка соединения
-Admin SHALL проверять сохранённое подключение (`POST /lk/connections/{id}/test`) и несохранённое по телу (`POST /lk/connections/test`). Выполняется минимальный запрос вида с таймаутом 10 секунд. Проверка MUST NOT менять подключение и его revision. Editor и viewer получают 403.
+Admin SHALL проверять сохранённое подключение (`POST /api/v1/connections/{id}/test`) и несохранённое по телу (`POST /api/v1/connections/test`). Выполняется минимальный запрос вида с таймаутом 10 секунд. Проверка MUST NOT менять подключение и его revision. Editor и viewer получают 403.
 
 #### Scenario: Успешная проверка
 - **WHEN** admin проверяет доступную базу postgres

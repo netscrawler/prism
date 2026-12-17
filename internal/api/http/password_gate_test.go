@@ -10,7 +10,7 @@ import (
 
 	"support_bot/internal/api/http/handlers"
 	"support_bot/internal/auth"
-	"support_bot/internal/lk"
+	"support_bot/internal/web"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgtype"
@@ -53,7 +53,7 @@ func lookupSessionRole(p pgxmock.PgxPoolIface, role string, must bool) {
 		)
 }
 
-// Первый вход с обязательной сменой пароля (LK-LOC-05): маршрут закрыт
+// Первый вход с обязательной сменой пароля (API-LOC-05): маршрут закрыт
 // 403 password_change_required, me доступен и сообщает флаг; после смены
 // пароля маршрут открывается.
 func TestServer_PasswordChangeRequired(t *testing.T) {
@@ -66,7 +66,7 @@ func TestServer_PasswordChangeRequired(t *testing.T) {
 
 	log := slog.New(slog.DiscardHandler)
 	sessions := auth.NewSessions(pool)
-	deps := testLK(log)
+	deps := testWeb(log)
 
 	deps.Sessions = sessions
 	deps.Auth = handlers.NewAuthHandler(
@@ -75,7 +75,7 @@ func TestServer_PasswordChangeRequired(t *testing.T) {
 
 	srv := New(
 		&Config{MaxBodyBytes: 1024},
-		&lk.Config{Enabled: true},
+		&web.Config{Enabled: true},
 		handlers.NewHandler(notFoundProvider{}, log),
 		deps,
 		log,

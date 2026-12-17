@@ -22,7 +22,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func TestPostgresLKCreatesFirstConnection(t *testing.T) {
+func TestPostgresCreatesFirstConnection(t *testing.T) {
 	t.Parallel()
 
 	const (

@@ -144,7 +144,7 @@ func newAuthDeps(
 	lc fx.Lifecycle,
 	location *time.Location,
 ) (authDeps, error) {
-	trusted, err := auth.ParseTrusted(cfg.LK.TrustedProxies)
+	trusted, err := auth.ParseTrusted(cfg.Web.TrustedProxies)
 	if err != nil {
 		return authDeps{}, fmt.Errorf("parse trusted proxies: %w", err)
 	}
@@ -155,8 +155,8 @@ func newAuthDeps(
 
 	var ldapSync *auth.LDAPSync
 
-	if cfg.LK.LDAP != nil {
-		directory, err := ldap.New(*cfg.LK.LDAP)
+	if cfg.Web.LDAP != nil {
+		directory, err := ldap.New(*cfg.Web.LDAP)
 		if err != nil {
 			return authDeps{}, fmt.Errorf("configure LDAP: %w", err)
 		}
@@ -164,7 +164,7 @@ func newAuthDeps(
 		login.SetDirectory(directory)
 		admin.SetLDAPMappingDirectory(directory)
 
-		if cfg.LK.Enabled {
+		if cfg.Web.Enabled {
 			ldapSync = auth.NewLDAPSync(db.GetConn(), directory)
 			registerLDAPSync(lc, ldapSync, log)
 		}
@@ -194,8 +194,8 @@ func newAuthDeps(
 			login,
 			sessions,
 			trusted,
-			cfg.LK.PublicOrigin,
-			cfg.LK.CookieSecure,
+			cfg.Web.PublicOrigin,
+			cfg.Web.CookieSecure,
 			cfg.HTTP.MaxBodyBytes,
 			log,
 		),
@@ -303,8 +303,8 @@ func newHTTPServer(
 	diagnostics statusDeps,
 ) *apihttp.Server {
 	httpSrv := apihttp.New(
-		&cfg.HTTP, &cfg.LK, reportHandler,
-		apihttp.LKDeps{
+		&cfg.HTTP, &cfg.Web, reportHandler,
+		apihttp.WebDeps{
 			Auth:  authHandler,
 			Users: usersHandler,
 			SystemStatus: apihandlers.SystemStatus(

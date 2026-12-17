@@ -2,8 +2,8 @@ package models
 
 import "github.com/google/uuid"
 
-// ReportForTgLK содержит данные отчёта, показываемые в Telegram-боте личного кабинета.
-type ReportForTgLK struct {
+// BotReport содержит данные отчёта, показываемые в Telegram-боте личного кабинета.
+type BotReport struct {
 	ID         uuid.UUID
 	Revision   int64
 	UsesPeriod bool
@@ -22,5 +22,5 @@ type LoadReportRPL struct {
 	// CurrentPage — номер текущей страницы.
 	CurrentPage int
 	// Reports — отчёты текущей страницы.
-	Reports []ReportForTgLK
+	Reports []BotReport
 }

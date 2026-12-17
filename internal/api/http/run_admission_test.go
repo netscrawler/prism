@@ -9,9 +9,9 @@ import (
 	"testing"
 
 	"support_bot/internal/api/http/handlers"
-	"support_bot/internal/lk"
 	"support_bot/internal/runqueue"
 	"support_bot/internal/service"
+	"support_bot/internal/web"
 
 	"github.com/stretchr/testify/require"
 )
@@ -32,9 +32,9 @@ func TestPublicReportLimitsTrustedClientIPBeforeLookup(t *testing.T) {
 	log := slog.New(slog.DiscardHandler)
 	server := New(
 		&Config{},
-		&lk.Config{},
+		&web.Config{},
 		handlers.NewHandler(notFoundProvider{}, log),
-		LKDeps{
+		WebDeps{
 			Trusted: []netip.Prefix{netip.MustParsePrefix("192.0.2.0/24")},
 		},
 		log,
@@ -78,9 +78,9 @@ func TestPublicReportRejectsWhenExecutorUnavailable(t *testing.T) {
 
 	log := slog.New(slog.DiscardHandler)
 	server := New(
-		&Config{}, &lk.Config{},
+		&Config{}, &web.Config{},
 		handlers.NewHandler(unavailableReportProvider{}, log),
-		LKDeps{}, log,
+		WebDeps{}, log,
 	)
 
 	for token, status := range map[string]int{

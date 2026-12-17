@@ -56,7 +56,7 @@ func checkUnlinkTelegramCancelsQueuedDeliveries(t *testing.T, byAdmin bool) {
 		author                       uuid.UUID
 		after                        string
 	}{
-		{"own report", "lk", "queued", personal, accountID, "cancelled"},
+		{"own report", "telegram", "queued", personal, accountID, "cancelled"},
 		{"own test", "test", "queued", personal, accountID, "cancelled"},
 		{"own web Telegram", "web", "queued", personal, accountID, "cancelled"},
 		{"own web file", "web", "queued", "{}", accountID, "queued"},
@@ -64,14 +64,14 @@ func checkUnlinkTelegramCancelsQueuedDeliveries(t *testing.T, byAdmin bool) {
 		{"production", "manual", "queued", personal, accountID, "queued"},
 		{
 			"other author",
-			"lk",
+			"telegram",
 			"queued",
 			`{"telegram_chat_id":456}`,
 			otherID,
 			"queued",
 		},
-		{"started", "lk", "running", personal, accountID, "running"},
-		{"finished", "lk", "succeeded", personal, accountID, "succeeded"},
+		{"started", "telegram", "running", personal, accountID, "running"},
+		{"finished", "telegram", "succeeded", personal, accountID, "succeeded"},
 	}
 
 	for _, run := range runs {

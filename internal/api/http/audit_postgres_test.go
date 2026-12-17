@@ -13,21 +13,21 @@ import (
 	"support_bot/internal/api/http/handlers"
 	"support_bot/internal/auth"
 	"support_bot/internal/db/sqlcgen"
-	"support_bot/internal/lk"
 	"support_bot/internal/pkg/httplib"
 	"support_bot/internal/testpostgres"
+	"support_bot/internal/web"
 
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 )
 
-func TestPostgresLKAudit(t *testing.T) {
+func TestPostgresAudit(t *testing.T) {
 	t.Parallel()
 
 	const (
-		path        = "/api/v1/lk/audit"
-		adminToken  = "lk_audit-test-admin"
-		editorToken = "lk_audit-test-editor"
+		path        = "/api/v1/audit"
+		adminToken  = "api_audit-test-admin"
+		editorToken = "api_audit-test-editor"
 		detail      = "audit-detail-test-marker"
 		report      = "historical-report-key"
 	)
@@ -48,7 +48,7 @@ func TestPostgresLKAudit(t *testing.T) {
 
 		_, err = pool.Exec(ctx, `
 			insert into api_tokens (id, account_id, name, token_hash, prefix, created_at, expires_at, last_used_at)
-			values ($1, $2, 'audit', $3, 'lk_audit', now(), now() + interval '1 hour', now())`,
+			values ($1, $2, 'audit', $3, 'api_audit', now(), now() + interval '1 hour', now())`,
 			uuid.New(), account, auth.HashToken(token))
 		require.NoError(t, err)
 	}
@@ -111,14 +111,14 @@ func TestPostgresLKAudit(t *testing.T) {
 	var logOutput bytes.Buffer
 
 	log := slog.New(slog.NewJSONHandler(&logOutput, nil))
-	deps := testLK(log)
+	deps := testWeb(log)
 
 	deps.Sessions = auth.NewSessions(pool)
 	deps.Audit = handlers.NewAuditHandler(sqlcgen.New(pool), 0, log)
 
 	srv := New(
 		&Config{MaxBodyBytes: 1024},
-		&lk.Config{Enabled: true},
+		&web.Config{Enabled: true},
 		handlers.NewHandler(notFoundProvider{}, log),
 		deps,
 		log,

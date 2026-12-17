@@ -17,7 +17,7 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"support_bot/internal/lk"
+	"support_bot/internal/web"
 
 	"github.com/go-ldap/ldap/v3"
 	"github.com/google/uuid"
@@ -102,7 +102,7 @@ type connection interface {
 // Client использует один общий таймаут на перебор всех настроенных серверов.
 type Client struct {
 	// cfg — настройки LDAP-клиента.
-	cfg lk.LDAPConfig
+	cfg web.LDAPConfig
 	// roots — доверенные корневые сертификаты.
 	roots *x509.CertPool
 	// dial — функция открытия LDAP-соединения.
@@ -110,7 +110,7 @@ type Client struct {
 }
 
 // New проверяет конфиг и готовит доверенные CA до первого входа.
-func New(cfg lk.LDAPConfig) (*Client, error) {
+func New(cfg web.LDAPConfig) (*Client, error) {
 	if err := cfg.Validate(); err != nil {
 		return nil, err
 	}
@@ -119,7 +119,7 @@ func New(cfg lk.LDAPConfig) (*Client, error) {
 		host, _, err := net.SplitHostPort(server)
 		if err != nil || host == "" {
 			return nil, fmt.Errorf(
-				"lk.ldap.servers: invalid host:port %q",
+				"web.ldap.servers: invalid host:port %q",
 				server,
 			)
 		}
@@ -133,11 +133,11 @@ func New(cfg lk.LDAPConfig) (*Client, error) {
 	if cfg.CAFile != "" {
 		pem, err := os.ReadFile(cfg.CAFile)
 		if err != nil {
-			return nil, fmt.Errorf("read lk.ldap.ca_file: %w", err)
+			return nil, fmt.Errorf("read web.ldap.ca_file: %w", err)
 		}
 
 		if !roots.AppendCertsFromPEM(pem) {
-			return nil, errors.New("lk.ldap.ca_file: no valid certificates")
+			return nil, errors.New("web.ldap.ca_file: no valid certificates")
 		}
 	}
 

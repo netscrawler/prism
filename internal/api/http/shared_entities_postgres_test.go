@@ -176,7 +176,7 @@ func TestPostgresSharedEntitiesProtectRecipientOfConcurrentAlertRule(
 		queryErr := f.pool.QueryRow(ctx, `select exists (
 			select 1 from pg_stat_activity
 			where application_name = current_setting('application_name')
-				and wait_event_type = 'Lock' and query like '-- name: LockLKRecipient%'
+				and wait_event_type = 'Lock' and query like '-- name: LockRecipient%'
 		)`).Scan(&blocked)
 
 		return queryErr == nil && blocked
@@ -260,7 +260,7 @@ func TestPostgresSharedEntityDeleteProtectsRecipientInSnapshot(t *testing.T) {
 		store.RunSnapshots{},
 		slog.New(slog.DiscardHandler),
 	)
-	runID, err := admission.EnqueueLK(
+	runID, err := admission.EnqueueWeb(
 		ctx,
 		"pending-recipient-run",
 		runqueue.RunRequest{

@@ -10,7 +10,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func TestPostgresLKReportAccess(t *testing.T) {
+func TestPostgresReportAccess(t *testing.T) {
 	t.Parallel()
 
 	pool := postgresReportPool(t)
@@ -73,9 +73,9 @@ func TestPostgresLKReportAccess(t *testing.T) {
 		publicID,
 	)
 
-	rows, err := q.ListLKReports(
+	rows, err := q.ListReports(
 		ctx,
-		sqlcgen.ListLKReportsParams{AccountID: account, Limit: 5},
+		sqlcgen.ListReportsParams{AccountID: account, Limit: 5},
 	)
 	require.NoError(t, err)
 	require.Len(t, rows, 2)
@@ -86,9 +86,9 @@ func TestPostgresLKReportAccess(t *testing.T) {
 	require.False(t, rows[1].UsesPeriod)
 	require.Empty(t, rows[1].Groups)
 
-	count, err := q.CountLKReports(
+	count, err := q.CountReports(
 		ctx,
-		sqlcgen.CountLKReportsParams{AccountID: account},
+		sqlcgen.CountReportsParams{AccountID: account},
 	)
 	require.NoError(t, err)
 	require.EqualValues(t, 2, count)
@@ -103,9 +103,9 @@ func TestPostgresLKReportAccess(t *testing.T) {
 		{groupID: member, want: 1},
 		{groupID: foreign, privileged: true, want: 2},
 	} {
-		filteredCount, countErr := q.CountLKReports(
+		filteredCount, countErr := q.CountReports(
 			ctx,
-			sqlcgen.CountLKReportsParams{
+			sqlcgen.CountReportsParams{
 				Privileged: filter.privileged,
 				AccountID:  account,
 				GroupID:    filter.groupID,
@@ -120,9 +120,9 @@ func TestPostgresLKReportAccess(t *testing.T) {
 			filter.groupID,
 		)
 
-		filteredRows, listErr := q.ListLKReports(
+		filteredRows, listErr := q.ListReports(
 			ctx,
-			sqlcgen.ListLKReportsParams{
+			sqlcgen.ListReportsParams{
 				Privileged: filter.privileged,
 				AccountID:  account,
 				GroupID:    filter.groupID,
@@ -133,9 +133,9 @@ func TestPostgresLKReportAccess(t *testing.T) {
 		require.Len(t, filteredRows, filter.want, "group %v", filter.groupID)
 	}
 
-	rows, err = q.ListLKReports(
+	rows, err = q.ListReports(
 		ctx,
-		sqlcgen.ListLKReportsParams{Privileged: true, Limit: 5},
+		sqlcgen.ListReportsParams{Privileged: true, Limit: 5},
 	)
 	require.NoError(t, err)
 	require.Len(t, rows, 4)
@@ -143,7 +143,7 @@ func TestPostgresLKReportAccess(t *testing.T) {
 	require.Empty(t, rows[1].LastRunStatus)
 	require.Equal(t, []pgtype.UUID{member, foreign}, rows[1].Groups)
 
-	rows, err = q.ListLKReports(ctx, sqlcgen.ListLKReportsParams{
+	rows, err = q.ListReports(ctx, sqlcgen.ListReportsParams{
 		Privileged: true,
 		Limit:      5,
 		Q:          "RATE 100%",
@@ -154,15 +154,15 @@ func TestPostgresLKReportAccess(t *testing.T) {
 	require.Len(t, rows, 1)
 	require.Equal(t, "b-member", rows[0].Name)
 
-	rows, err = q.ListLKReports(
+	rows, err = q.ListReports(
 		ctx,
-		sqlcgen.ListLKReportsParams{Privileged: true, Limit: 5, Q: "_"},
+		sqlcgen.ListReportsParams{Privileged: true, Limit: 5, Q: "_"},
 	)
 	require.NoError(t, err)
 	require.Empty(t, rows)
 
 	for _, id := range []uuid.UUID{foreignID, inactiveID, archivedID} {
-		row, getErr := q.GetLKReport(ctx, sqlcgen.GetLKReportParams{
+		row, getErr := q.GetReport(ctx, sqlcgen.GetReportParams{
 			AccountID: account,
 			ID:        pgtype.UUID{Bytes: id, Valid: true},
 		})
@@ -183,7 +183,7 @@ func TestPostgresLKReportAccess(t *testing.T) {
 		return deleteErr
 	}))
 
-	row, err := q.GetLKReport(ctx, sqlcgen.GetLKReportParams{
+	row, err := q.GetReport(ctx, sqlcgen.GetReportParams{
 		Privileged: true,
 		AccountID:  account,
 		ID:         pgtype.UUID{Bytes: memberID, Valid: true},

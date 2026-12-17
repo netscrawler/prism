@@ -103,9 +103,9 @@ func TestReportStoreLoadPagedClampsPageAndHidesReportsFromViewer(t *testing.T) {
 	account := pgtype.UUID{Bytes: uuid.New(), Valid: true}
 	report := pgtype.UUID{Bytes: uuid.New(), Valid: true}
 
-	pool.ExpectQuery("CountReportsForLK").WithArgs(true, account).
+	pool.ExpectQuery("CountBotReports").WithArgs(true, account).
 		WillReturnRows(pgxmock.NewRows([]string{"count"}).AddRow(int64(11)))
-	pool.ExpectQuery("ListReportsForLK").
+	pool.ExpectQuery("ListBotReports").
 		WithArgs(true, account, int64(10), int32(5)).
 		WillReturnRows(pgxmock.NewRows([]string{"id", "name", "revision", "title", "uses_period"}).
 			AddRow(report, "orders", int64(3), "Orders", true))
@@ -113,7 +113,7 @@ func TestReportStoreLoadPagedClampsPageAndHidesReportsFromViewer(t *testing.T) {
 	page, total, err := reports.LoadPaged(t.Context(), 100, account.Bytes, true)
 	require.NoError(t, err)
 	require.Equal(t, 11, total)
-	require.Equal(t, []models.ReportForTgLK{
+	require.Equal(t, []models.BotReport{
 		{
 			ID:         report.Bytes,
 			Name:       "orders",
@@ -123,7 +123,7 @@ func TestReportStoreLoadPagedClampsPageAndHidesReportsFromViewer(t *testing.T) {
 		},
 	}, page)
 
-	pool.ExpectQuery("CountReportsForLK").WithArgs(false, account).
+	pool.ExpectQuery("CountBotReports").WithArgs(false, account).
 		WillReturnRows(pgxmock.NewRows([]string{"count"}).AddRow(int64(0)))
 
 	page, total, err = reports.LoadPaged(t.Context(), 0, account.Bytes, false)

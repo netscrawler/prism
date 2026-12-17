@@ -21,7 +21,7 @@ import (
 )
 
 // ErrGroupNameTaken — имя группы занято другой группой без учёта регистра
-// (LK access groups); обработчик отвечает 409 name_taken.
+// (access groups); обработчик отвечает 409 name_taken.
 var ErrGroupNameTaken = errors.New("group name already taken")
 
 // Константы ниже задают имена и связи групп доступа.
@@ -49,7 +49,7 @@ type Group struct {
 	CreatedAt time.Time
 }
 
-// Groups — ведение групп доступа (LK access groups): список, создание,
+// Groups — ведение групп доступа (access groups): список, создание,
 // чтение, переименование, удаление. Каждое изменение — одна транзакция
 // с аудитом; актор берётся из ctx (audit.WithActor).
 type Groups struct {
@@ -62,7 +62,7 @@ func NewGroups(pool SessionDB) *Groups {
 	return &Groups{pool: pool}
 }
 
-// List возвращает все группы, отсортированные по имени (LK access groups).
+// List возвращает все группы, отсортированные по имени (access groups).
 // Пагинации нет: список групп мал, клиент получает его целиком.
 func (g *Groups) List(ctx context.Context) ([]Group, error) {
 	rows, err := sqlcgen.New(g.pool).ListAccessGroups(ctx)

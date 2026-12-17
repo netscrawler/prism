@@ -190,21 +190,27 @@ func TestRecovery(t *testing.T) {
 	assert.Contains(t, al.texts[1], "(manual)")
 }
 
-// TestTestAndLKIgnored проверяет, что пробные запуски и запуски ЛК не меняют состояние уведомлений.
-func TestTestAndLKIgnored(t *testing.T) {
+// TestTestAndTelegramIgnored проверяет, что пробные запуски и запуски ЛК не меняют состояние уведомлений.
+func TestTestAndTelegramIgnored(t *testing.T) {
 	r, st, al := setup()
 	r.finish(t.Context(), run(models.RunKindTest, models.RunStatusFailed, "a"))
-	r.finish(t.Context(), run(models.RunKindLK, models.RunStatusFailed, "a"))
+	r.finish(
+		t.Context(),
+		run(models.RunKindTelegram, models.RunStatusFailed, "a"),
+	)
 	assert.Empty(t, al.texts)
 	assert.Zero(t, st.lastCalls)
 	assert.Len(t, st.runs, 2)
 }
 
-// TestLKDoesNotMuteCronFailure проверяет, что запуск ЛК не скрывает сбой запуска по расписанию.
-func TestLKDoesNotMuteCronFailure(t *testing.T) {
+// TestTelegramDoesNotMuteCronFailure проверяет, что запуск ЛК не скрывает сбой запуска по расписанию.
+func TestTelegramDoesNotMuteCronFailure(t *testing.T) {
 	r, _, al := setup()
 	r.finish(t.Context(), run(models.RunKindCron, models.RunStatusSuccess, ""))
-	r.finish(t.Context(), run(models.RunKindLK, models.RunStatusFailed, "x"))
+	r.finish(
+		t.Context(),
+		run(models.RunKindTelegram, models.RunStatusFailed, "x"),
+	)
 	r.finish(t.Context(), run(models.RunKindCron, models.RunStatusFailed, "y"))
 	require.Len(t, al.texts, 1)
 	assert.Contains(t, al.texts[0], "y")

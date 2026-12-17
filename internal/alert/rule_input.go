@@ -199,7 +199,7 @@ func validateRecipient(
 	publicID := dbRuleID(id)
 
 	// PUT получателя проверяет ссылки на правила под этой же блокировкой.
-	if _, err := q.LockLKRecipient(ctx, publicID); err != nil {
+	if _, err := q.LockRecipient(ctx, publicID); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return 0, &RuleValidationError{
 				ruleRecipientPath,

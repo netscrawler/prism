@@ -42,7 +42,7 @@ func AuthorizeRunAuthor(
 	switch models.RunKind(run.Kind) {
 	case models.RunKindManual, models.RunKindTest, models.RunKindPreview:
 		perm = auth.PermReportsWrite
-	case models.RunKindWeb, models.RunKindLK, models.RunKindView:
+	case models.RunKindWeb, models.RunKindTelegram, models.RunKindView:
 	default:
 		return true, nil
 	}

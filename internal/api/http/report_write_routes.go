@@ -77,8 +77,8 @@ func registerReportVersionReadRoutes(
 	})
 }
 
-func registerLKResourceRoutes(
-	r *authmw.PermRouter, deps LKDeps, maxBodyBytes int64, publicOrigin string,
+func registerResourceRoutes(
+	r *authmw.PermRouter, deps WebDeps, maxBodyBytes int64, publicOrigin string,
 ) {
 	registerConnectionRoutes(r, deps.Connections)
 	registerSecretRoutes(r, deps.Secrets)
@@ -89,7 +89,7 @@ func registerLKResourceRoutes(
 }
 
 func registerReportReadRoutes(
-	r *authmw.PermRouter, deps LKDeps, maxBodyBytes int64, publicOrigin string,
+	r *authmw.PermRouter, deps WebDeps, maxBodyBytes int64, publicOrigin string,
 ) {
 	reports := deps.Reports
 	registerPublicLinkManagementRoutes(r, reports)

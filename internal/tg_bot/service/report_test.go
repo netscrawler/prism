@@ -60,7 +60,7 @@ func TestReportListByAccountRole(t *testing.T) {
 			)
 			repo := service_mock.NewMockReportProvider(t)
 			repo.EXPECT().LoadPaged(ctx, 1, account, role != auth.RoleViewer).
-				Return([]models.ReportForTgLK{{Name: "r"}}, 1, nil)
+				Return([]models.BotReport{{Name: "r"}}, 1, nil)
 
 			svc := &Report{repo: repo}
 			_, err := svc.LoadReportsWithPagination(ctx)

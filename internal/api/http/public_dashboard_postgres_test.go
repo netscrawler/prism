@@ -15,11 +15,11 @@ import (
 	"support_bot/internal/artifact"
 	"support_bot/internal/db"
 	"support_bot/internal/db/sqlcgen"
-	"support_bot/internal/lk"
 	"support_bot/internal/models"
 	"support_bot/internal/runqueue"
 	"support_bot/internal/service"
 	"support_bot/internal/testpostgres"
+	"support_bot/internal/web"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgtype"
@@ -112,9 +112,9 @@ func TestPostgresPublicDashboardVersions(t *testing.T) {
 	log := slog.New(slog.DiscardHandler)
 	mux := New(
 		&Config{},
-		&lk.Config{},
+		&web.Config{},
 		handlers.NewHandler(svc, log),
-		LKDeps{},
+		WebDeps{},
 		log,
 	).Router().
 		Mux()

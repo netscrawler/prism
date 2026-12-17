@@ -14,7 +14,7 @@
 - **THEN** у отчёта нет дашборда и истории
 
 ### Requirement: Создание версии
-Версию SHALL создавать каждый запуск `cron` или `manual`, в котором html узла отрисовался успешно, в том числе с итогом `partial`. Запуски `web`, `lk`, `view`, `test`, `preview`, `public`, `cleanup` и запуски с итогом `skipped` MUST NOT создавать версий.
+Версию SHALL создавать каждый запуск `cron` или `manual`, в котором html узла отрисовался успешно, в том числе с итогом `partial`. Запуски `web`, `telegram`, `view`, `test`, `preview`, `public`, `cleanup` и запуски с итогом `skipped` MUST NOT создавать версий.
 
 #### Scenario: Тестовый запуск
 - **WHEN** выполнен `test` отчёта с дашбордом

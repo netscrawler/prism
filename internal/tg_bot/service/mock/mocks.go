@@ -820,24 +820,24 @@ func (_c *MockReportProvider_GetLinkedCrons_Call) RunAndReturn(run func(context1
 }
 
 // LoadPaged provides a mock function for the type MockReportProvider
-func (_mock *MockReportProvider) LoadPaged(context1 context.Context, n int, uUID uuid.UUID, b bool) ([]models.ReportForTgLK, int, error) {
+func (_mock *MockReportProvider) LoadPaged(context1 context.Context, n int, uUID uuid.UUID, b bool) ([]models.BotReport, int, error) {
 	ret := _mock.Called(context1, n, uUID, b)
 
 	if len(ret) == 0 {
 		panic("no return value specified for LoadPaged")
 	}
 
-	var r0 []models.ReportForTgLK
+	var r0 []models.BotReport
 	var r1 int
 	var r2 error
-	if returnFunc, ok := ret.Get(0).(func(context.Context, int, uuid.UUID, bool) ([]models.ReportForTgLK, int, error)); ok {
+	if returnFunc, ok := ret.Get(0).(func(context.Context, int, uuid.UUID, bool) ([]models.BotReport, int, error)); ok {
 		return returnFunc(context1, n, uUID, b)
 	}
-	if returnFunc, ok := ret.Get(0).(func(context.Context, int, uuid.UUID, bool) []models.ReportForTgLK); ok {
+	if returnFunc, ok := ret.Get(0).(func(context.Context, int, uuid.UUID, bool) []models.BotReport); ok {
 		r0 = returnFunc(context1, n, uUID, b)
 	} else {
 		if ret.Get(0) != nil {
-			r0 = ret.Get(0).([]models.ReportForTgLK)
+			r0 = ret.Get(0).([]models.BotReport)
 		}
 	}
 	if returnFunc, ok := ret.Get(1).(func(context.Context, int, uuid.UUID, bool) int); ok {
@@ -895,12 +895,12 @@ func (_c *MockReportProvider_LoadPaged_Call) Run(run func(context1 context.Conte
 	return _c
 }
 
-func (_c *MockReportProvider_LoadPaged_Call) Return(reportForTgLKs []models.ReportForTgLK, n1 int, err error) *MockReportProvider_LoadPaged_Call {
-	_c.Call.Return(reportForTgLKs, n1, err)
+func (_c *MockReportProvider_LoadPaged_Call) Return(botReports []models.BotReport, n1 int, err error) *MockReportProvider_LoadPaged_Call {
+	_c.Call.Return(botReports, n1, err)
 	return _c
 }
 
-func (_c *MockReportProvider_LoadPaged_Call) RunAndReturn(run func(context1 context.Context, n int, uUID uuid.UUID, b bool) ([]models.ReportForTgLK, int, error)) *MockReportProvider_LoadPaged_Call {
+func (_c *MockReportProvider_LoadPaged_Call) RunAndReturn(run func(context1 context.Context, n int, uUID uuid.UUID, b bool) ([]models.BotReport, int, error)) *MockReportProvider_LoadPaged_Call {
 	_c.Call.Return(run)
 	return _c
 }

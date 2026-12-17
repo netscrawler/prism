@@ -164,7 +164,7 @@ func (u *UserHandler) GenerateSelectedReport(
 	ctx *th.Context,
 	query telego.CallbackQuery,
 ) error {
-	return launchReport(ctx, query, u.report, models.RunKindLK)
+	return launchReport(ctx, query, u.report, models.RunKindTelegram)
 }
 
 // LoadReports показывает первую страницу доступных пользователю отчётов.

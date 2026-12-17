@@ -11,9 +11,9 @@ import (
 
 	"support_bot/internal/api/http/handlers"
 	"support_bot/internal/auth"
-	"support_bot/internal/lk"
 	"support_bot/internal/models"
 	"support_bot/internal/service"
+	"support_bot/internal/web"
 )
 
 // notFoundProvider возвращает отсутствие отчёта в тестах сервера.
@@ -39,9 +39,9 @@ func serve(
 	log := slog.New(slog.DiscardHandler)
 	s := New(
 		&Config{MaxBodyBytes: 1024},
-		&lk.Config{Enabled: enabled},
+		&web.Config{Enabled: enabled},
 		handlers.NewHandler(notFoundProvider{}, log),
-		testLK(log),
+		testWeb(log),
 		log,
 	)
 	rec := httptest.NewRecorder()
@@ -68,7 +68,7 @@ func TestServer_NotFoundJSON(t *testing.T) {
 		noStore bool
 	}{
 		{"auth disabled", false, http.MethodGet, "/api/v1/auth/me", true},
-		{"lk disabled", false, http.MethodGet, "/api/v1/lk/x/y", true},
+		{"reports disabled", false, http.MethodGet, "/api/v1/reports", true},
 		{
 			"public still routed",
 			false,
@@ -76,7 +76,8 @@ func TestServer_NotFoundJSON(t *testing.T) {
 			"/api/v1/public/report/AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
 			true,
 		},
-		{"lk enabled", true, http.MethodGet, "/api/v1/lk/nope", true},
+		{"unknown resource", true, http.MethodGet, "/api/v1/nope", true},
+		{"removed route", true, http.MethodGet, "/api/v1/lk/reports", true},
 		{"login disabled", false, http.MethodPost, "/api/v1/auth/login", true},
 		{"auth enabled post", true, http.MethodPost, "/api/v1/auth/x", true},
 	}
@@ -132,9 +133,9 @@ func TestServer_LoginRateLimited(t *testing.T) {
 	log := slog.New(slog.DiscardHandler)
 	s := New(
 		&Config{MaxBodyBytes: 1024},
-		&lk.Config{Enabled: true},
+		&web.Config{Enabled: true},
 		handlers.NewHandler(notFoundProvider{}, log),
-		testLK(log),
+		testWeb(log),
 		log,
 	)
 
@@ -164,9 +165,9 @@ func TestServer_LoginForeignOrigin(t *testing.T) {
 	log := slog.New(slog.DiscardHandler)
 	s := New(
 		&Config{MaxBodyBytes: 1024},
-		&lk.Config{Enabled: true, PublicOrigin: "https://lk.example.com/"},
+		&web.Config{Enabled: true, PublicOrigin: "https://web.example.com/"},
 		handlers.NewHandler(notFoundProvider{}, log),
-		testLK(log),
+		testWeb(log),
 		log,
 	)
 	req := httptest.NewRequest(
@@ -182,11 +183,11 @@ func TestServer_LoginForeignOrigin(t *testing.T) {
 	}
 }
 
-// testLK — зависимости ЛК без БД: хватает маршрутов, не доходящих до запросов.
-func testLK(log *slog.Logger) LKDeps {
+// testWeb — зависимости ЛК без БД: хватает маршрутов, не доходящих до запросов.
+func testWeb(log *slog.Logger) WebDeps {
 	s := auth.NewSessions(nil)
 
-	return LKDeps{
+	return WebDeps{
 		Auth: handlers.NewAuthHandler(
 			auth.NewLogin(nil),
 			s,

@@ -11,7 +11,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func TestPostgresLKReportLifecycle(t *testing.T) {
+func TestPostgresReportLifecycle(t *testing.T) {
 	t.Parallel()
 
 	editor := newReportWriteFixture(t)

@@ -37,7 +37,7 @@ func TestRunOutcome(t *testing.T) {
 			models.RunStatusPartial,
 		},
 		{
-			"Telegram success", models.RunKindLK, false,
+			"Telegram success", models.RunKindTelegram, false,
 			runEffects{deliveryConfirmed: true},
 			models.RunStatusSuccess,
 		},
@@ -52,7 +52,7 @@ func TestRunOutcome(t *testing.T) {
 			models.RunStatusFailed,
 		},
 		{
-			"confirmed partial delivery", models.RunKindLK, false,
+			"confirmed partial delivery", models.RunKindTelegram, false,
 			runEffects{deliveryConfirmed: true, deliveryErr: sendErr},
 			models.RunStatusPartial,
 		},
@@ -67,7 +67,7 @@ func TestRunOutcome(t *testing.T) {
 			models.RunStatusPartial,
 		},
 		{
-			"dashboard not a useful Telegram result", models.RunKindLK, false,
+			"dashboard not a useful Telegram result", models.RunKindTelegram, false,
 			runEffects{dashboardSaved: true, deliveryErr: sendErr},
 			models.RunStatusFailed,
 		},

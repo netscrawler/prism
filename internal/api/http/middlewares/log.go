@@ -6,7 +6,6 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
-	"slices"
 	"strings"
 	"time"
 )
@@ -15,18 +14,17 @@ const (
 	publicReportPrefix = "/api/v1/public/report/"
 )
 
-// Эти пути могут содержать пароли, токены и параметры поиска.
-var noBodyLogPrefixes = []string{
-	"/api/v1/auth/",
-	"/api/v1/lk/",
-	publicReportPrefix,
+// isProtectedAPIPath выделяет запросы, которые могут содержать конфиденциальные данные.
+func isProtectedAPIPath(path string) bool {
+	return strings.HasPrefix(path, "/api/v1/") &&
+		!strings.HasPrefix(path, "/api/v1/public/") &&
+		path != "/api/v1/openapi.yaml"
 }
 
 // hasNoBodyLog определяет маршруты, тело которых нельзя записывать в журнал.
 func hasNoBodyLog(path string) bool {
-	return slices.ContainsFunc(noBodyLogPrefixes, func(p string) bool {
-		return strings.HasPrefix(path, p)
-	})
+	return isProtectedAPIPath(path) ||
+		strings.HasPrefix(path, publicReportPrefix)
 }
 
 func requestLogURL(r *http.Request) string {

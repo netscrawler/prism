@@ -145,8 +145,8 @@ func TestCreateToken(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if !strings.HasPrefix(got.Token, "lk_") || len(got.Token) != 46 ||
-		got.Prefix != got.Token[:11] || got.Name != "ci" ||
+	if !strings.HasPrefix(got.Token, "api_") || len(got.Token) != 47 ||
+		got.Prefix != got.Token[:12] || got.Name != "ci" ||
 		got.LastUsedAt != nil {
 		t.Fatalf("body=%s", rec.Body)
 	}
@@ -247,13 +247,13 @@ func TestListTokens(t *testing.T) {
 				"created_at",
 				"expires_at",
 				"last_used_at",
-			}).AddRow(pg(id), "ci", "lk_abcdefgh", now, now, pgtype.Timestamptz{}),
+			}).AddRow(pg(id), "ci", "api_abcdefgh", now, now, pgtype.Timestamptz{}),
 		)
 	}, http.MethodGet, "/api/v1/auth/tokens", "")
 
 	b := rec.Body.String()
 	if rec.Code != http.StatusOK || strings.Contains(b, `"token"`) ||
-		!strings.Contains(b, `"prefix":"lk_abcdefgh"`) ||
+		!strings.Contains(b, `"prefix":"api_abcdefgh"`) ||
 		!strings.Contains(b, `"last_used_at":null`) {
 		t.Fatalf("status=%d body=%s", rec.Code, b)
 	}

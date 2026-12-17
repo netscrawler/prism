@@ -50,9 +50,9 @@ func TestMW_Metrics_CountsByRoutePatternAndStatus(t *testing.T) {
 	}
 }
 
-// TestLKMetricsDownload проверяет метку шаблона и замер до начала передачи файла.
-func TestLKMetricsDownload(t *testing.T) {
-	const route = "/api/v1/lk/runs/{id}/artifacts/{artifact_id}"
+// TestMetricsDownload проверяет метку шаблона и замер до начала передачи файла.
+func TestMetricsDownload(t *testing.T) {
+	const route = "/api/v1/runs/{id}/artifacts/{artifact_id}"
 
 	mw := NewMiddleware(slog.New(slog.DiscardHandler), 0)
 	router := httplib.NewRouter()
@@ -78,7 +78,7 @@ func TestLKMetricsDownload(t *testing.T) {
 		rec := httptest.NewRecorder()
 		req := httptest.NewRequest(
 			http.MethodGet,
-			"/api/v1/lk/runs/a/artifacts/b",
+			"/api/v1/runs/a/artifacts/b",
 			http.NoBody,
 		)
 		router.Mux().ServeHTTP(rec, req)
@@ -94,8 +94,8 @@ func TestLKMetricsDownload(t *testing.T) {
 	require.InDelta(t, 1, last.GetSampleSum()-first.GetSampleSum(), 0)
 }
 
-func TestLKMetricsParameterOptions(t *testing.T) {
-	const route = "/api/v1/lk/reports/{id}/params/{name}/options"
+func TestMetricsParameterOptions(t *testing.T) {
+	const route = "/api/v1/reports/{id}/params/{name}/options"
 
 	for _, tc := range []struct {
 		name        string
@@ -135,7 +135,7 @@ func TestLKMetricsParameterOptions(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				req := httptest.NewRequest(
 					http.MethodGet,
-					"/api/v1/lk/reports/a/params/b/options",
+					"/api/v1/reports/a/params/b/options",
 					http.NoBody,
 				)
 

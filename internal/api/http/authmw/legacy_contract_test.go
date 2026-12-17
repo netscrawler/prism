@@ -29,7 +29,7 @@ const (
 	// getTokenSQL содержит SQL-шаблон чтения API-токена вместе с учётной записью.
 	getTokenSQL = "from api_tokens t join accounts a"
 	// rawToken содержит предъявляемый в тестах Bearer-токен.
-	rawToken = "lk_secret"
+	rawToken = "api_secret"
 )
 
 // sessionColumns перечисляет колонки тестовой записи сессии.
@@ -538,7 +538,7 @@ func TestBearerSkipsCSRF(t *testing.T) {
 		slog.New(slog.DiscardHandler),
 	)(
 		CSRF(
-			"https://lk.example.com",
+			"https://web.example.com",
 		)(
 			http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}),
 		),
@@ -619,7 +619,7 @@ func TestClientIPContract(t *testing.T) {
 func TestCSRFContract(t *testing.T) {
 	// Тестовые константы ниже задают стабильные входные данные сценария.
 	// origin задаёт допустимый источник запроса в тесте.
-	const origin = "https://lk.example.com"
+	const origin = "https://web.example.com"
 
 	h := CSRF(
 		origin + "/",
@@ -708,11 +708,11 @@ func TestCSRFContract(t *testing.T) {
 // TestCheckOriginContract проверяет допустимые значения заголовка Origin.
 func TestCheckOriginContract(t *testing.T) {
 	h := CheckOrigin(
-		"https://lk.example.com/",
+		"https://web.example.com/",
 	)(
 		http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}),
 	)
-	for origin, want := range map[string]int{"https://evil.example": http.StatusForbidden, "": http.StatusOK, "https://lk.example.com": http.StatusOK} {
+	for origin, want := range map[string]int{"https://evil.example": http.StatusForbidden, "": http.StatusOK, "https://web.example.com": http.StatusOK} {
 		t.Run(origin, func(t *testing.T) {
 			r := httptest.NewRequest(http.MethodPost, "/x", http.NoBody)
 			if origin != "" {
@@ -782,7 +782,7 @@ func TestSessionAndPasswordChangeGatesContract(t *testing.T) {
 
 	r := httptest.NewRequest(http.MethodPost, "/x", http.NoBody)
 
-	r.Pattern = "POST /api/v1/lk/users/{user_id}/reset-password"
+	r.Pattern = "POST /api/v1/users/{user_id}/reset-password"
 	r = r.WithContext(
 		auth.WithPrincipal(
 			r.Context(),

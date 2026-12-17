@@ -37,8 +37,8 @@ func (r *ReportReader) List(
 	ctx context.Context,
 	p auth.Principal,
 	filter ReportListFilter,
-) ([]sqlcgen.ListLKReportsRow, int, error) {
-	query := sqlcgen.CountLKReportsParams{
+) ([]sqlcgen.ListReportsRow, int, error) {
+	query := sqlcgen.CountReportsParams{
 		Privileged: auth.IsEditorOrAdmin(p),
 		AccountID:  pgtype.UUID{Bytes: p.AccountID, Valid: true},
 		Archived:   filter.Archived,
@@ -49,12 +49,12 @@ func (r *ReportReader) List(
 		query.GroupID = pgtype.UUID{Bytes: *filter.GroupID, Valid: true}
 	}
 
-	total, err := r.q.CountLKReports(ctx, query)
+	total, err := r.q.CountReports(ctx, query)
 	if err != nil {
-		return nil, 0, fmt.Errorf("count lk reports: %w", err)
+		return nil, 0, fmt.Errorf("count reports: %w", err)
 	}
 
-	rows, err := r.q.ListLKReports(ctx, sqlcgen.ListLKReportsParams{
+	rows, err := r.q.ListReports(ctx, sqlcgen.ListReportsParams{
 		Privileged: query.Privileged,
 		AccountID:  query.AccountID,
 		Archived:   query.Archived,
@@ -65,15 +65,15 @@ func (r *ReportReader) List(
 		Offset:     filter.Offset,
 	})
 	if err != nil {
-		return nil, 0, fmt.Errorf("list lk reports: %w", err)
+		return nil, 0, fmt.Errorf("list reports: %w", err)
 	}
 
 	return rows, int(total), nil
 }
 
-type lkReport sqlcgen.GetLKReportRow
+type reportDetail sqlcgen.GetReportRow
 
-func (r lkReport) VisibleTo(p auth.Principal) bool {
+func (r reportDetail) VisibleTo(p auth.Principal) bool {
 	return auth.IsEditorOrAdmin(p) ||
 		p.Role == auth.RoleViewer && r.ViewerVisible
 }
@@ -83,24 +83,24 @@ func (r *ReportReader) Get(
 	ctx context.Context,
 	p auth.Principal,
 	id uuid.UUID,
-) (sqlcgen.GetLKReportRow, error) {
+) (sqlcgen.GetReportRow, error) {
 	return store.GetVisible(
-		func() (sqlcgen.GetLKReportRow, error) {
-			row, err := r.q.GetLKReport(ctx, sqlcgen.GetLKReportParams{
+		func() (sqlcgen.GetReportRow, error) {
+			row, err := r.q.GetReport(ctx, sqlcgen.GetReportParams{
 				AccountID:  pgtype.UUID{Bytes: p.AccountID, Valid: true},
 				Privileged: auth.IsEditorOrAdmin(p),
 				ID:         pgtype.UUID{Bytes: id, Valid: true},
 			})
 			if err != nil {
-				return sqlcgen.GetLKReportRow{}, fmt.Errorf(
-					"get lk report: %w",
+				return sqlcgen.GetReportRow{}, fmt.Errorf(
+					"get report: %w",
 					err,
 				)
 			}
 
 			return row, nil
 		},
-		func(row sqlcgen.GetLKReportRow) bool { return auth.Visible(p, lkReport(row)) },
-		func(row sqlcgen.GetLKReportRow) (sqlcgen.GetLKReportRow, error) { return row, nil },
+		func(row sqlcgen.GetReportRow) bool { return auth.Visible(p, reportDetail(row)) },
+		func(row sqlcgen.GetReportRow) (sqlcgen.GetReportRow, error) { return row, nil },
 	)
 }

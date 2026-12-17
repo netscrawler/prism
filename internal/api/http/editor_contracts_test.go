@@ -11,7 +11,7 @@ import (
 	"support_bot/internal/auth"
 	"support_bot/internal/connection"
 	"support_bot/internal/db/sqlcgen"
-	"support_bot/internal/lk"
+	"support_bot/internal/web"
 
 	"github.com/pashagolub/pgxmock/v4"
 	"github.com/stretchr/testify/require"
@@ -48,9 +48,9 @@ func TestEditorDictionaries(t *testing.T) {
 			AddRow([]string{"finance"}, []string{"Operations"}, []string{"weekly"}, []string{"join"}, []string{"token"}),
 		)
 
-	rec := call("/api/v1/lk/dictionaries")
+	rec := call("/api/v1/dictionaries")
 	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
-	validateOpenAPIResponse(t, "GET /api/v1/lk/dictionaries", rec)
+	validateOpenAPIResponse(t, "GET /api/v1/dictionaries", rec)
 	require.JSONEq(t, `{
 		"connections": [{"name": "inventory", "kind": "http"}, {"name": "orders", "kind": "postgres"}],
 		"export_formats": ["csv", "html", "pdf", "png", "text", "xlsx"],
@@ -76,9 +76,9 @@ func TestEditorComponents(t *testing.T) {
 	)
 	lookupSessionRole(pool, auth.RoleEditor, false)
 
-	rec := call("/api/v1/lk/components")
+	rec := call("/api/v1/components")
 	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
-	validateOpenAPIResponse(t, "GET /api/v1/lk/components", rec)
+	validateOpenAPIResponse(t, "GET /api/v1/components", rec)
 
 	var catalog []struct {
 		Name       string          `json:"name"`
@@ -123,13 +123,13 @@ func editorContractClient(
 	editor *handlers.EditorContractsHandler,
 ) func(string) *httptest.ResponseRecorder {
 	log := slog.New(slog.DiscardHandler)
-	deps := testLK(log)
+	deps := testWeb(log)
 
 	deps.Sessions = auth.NewSessions(pool)
 	deps.EditorContracts = editor
 
 	srv := New(
-		&Config{MaxBodyBytes: 1024}, &lk.Config{Enabled: true},
+		&Config{MaxBodyBytes: 1024}, &web.Config{Enabled: true},
 		handlers.NewHandler(notFoundProvider{}, log), deps, log,
 	)
 

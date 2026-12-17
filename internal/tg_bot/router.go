@@ -174,7 +174,7 @@ func NewRouter(
 		th.CommandEqual("add"),
 		middlewares.DeliveryFilter,
 	)
-	base.HandleCallbackQuery(usersManagedInLK, middlewares.ViewerFilter, th.Or(
+	base.HandleCallbackQuery(usersManagedOnWeb, middlewares.ViewerFilter, th.Or(
 		th.CallbackDataEqual("manage_users"),
 		th.CallbackDataEqual("list_user"),
 		th.CallbackDataEqual("add_user"),
@@ -201,7 +201,7 @@ func NewRouter(
 	return &Router{handler: tHandler}
 }
 
-func usersManagedInLK(ctx *th.Context, query telego.CallbackQuery) error {
+func usersManagedOnWeb(ctx *th.Context, query telego.CallbackQuery) error {
 	return ctx.Bot().AnswerCallbackQuery(ctx, &telego.AnswerCallbackQueryParams{
 		CallbackQueryID: query.ID,
 		Text:            "Пользователями управляют в личном кабинете.",

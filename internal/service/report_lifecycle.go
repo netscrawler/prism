@@ -46,10 +46,10 @@ func (w *ReportWriter) Archive(
 	ctx context.Context,
 	id uuid.UUID,
 	revision int64,
-) (sqlcgen.GetLKReportRow, error) {
+) (sqlcgen.GetReportRow, error) {
 	reportID := pgtype.UUID{Bytes: id, Valid: true}
 
-	var archived sqlcgen.GetLKReportRow
+	var archived sqlcgen.GetReportRow
 
 	err := db.ExecTx(ctx, w.pool, func(q *sqlcgen.Queries) error {
 		current, err := lockReportMutation(
@@ -124,7 +124,7 @@ func (w *ReportWriter) Archive(
 		return nil
 	})
 	if err != nil {
-		return sqlcgen.GetLKReportRow{}, w.auditFailure(
+		return sqlcgen.GetReportRow{}, w.auditFailure(
 			ctx,
 			reportArchiveAction,
 			id.String(),
@@ -140,10 +140,10 @@ func (w *ReportWriter) Restore(
 	ctx context.Context,
 	id uuid.UUID,
 	revision int64,
-) (sqlcgen.GetLKReportRow, error) {
+) (sqlcgen.GetReportRow, error) {
 	reportID := pgtype.UUID{Bytes: id, Valid: true}
 
-	var restored sqlcgen.GetLKReportRow
+	var restored sqlcgen.GetReportRow
 
 	err := db.ExecTx(ctx, w.pool, func(q *sqlcgen.Queries) error {
 		current, err := lockReportMutation(
@@ -192,7 +192,7 @@ func (w *ReportWriter) Restore(
 		return err
 	})
 	if err != nil {
-		return sqlcgen.GetLKReportRow{}, w.auditFailure(
+		return sqlcgen.GetReportRow{}, w.auditFailure(
 			ctx,
 			reportRestoreAction,
 			id.String(),
@@ -283,10 +283,10 @@ func (w *ReportWriter) Copy(
 	revision int64,
 	name string,
 	comment *string,
-) (sqlcgen.GetLKReportRow, error) {
+) (sqlcgen.GetReportRow, error) {
 	reportID := pgtype.UUID{Bytes: id, Valid: true}
 
-	var copied sqlcgen.GetLKReportRow
+	var copied sqlcgen.GetReportRow
 
 	err := db.ExecTx(ctx, w.pool, func(q *sqlcgen.Queries) error {
 		current, err := lockReportMutation(
@@ -315,7 +315,7 @@ func (w *ReportWriter) Copy(
 		return err
 	})
 	if err != nil {
-		return sqlcgen.GetLKReportRow{}, w.auditFailure(
+		return sqlcgen.GetReportRow{}, w.auditFailure(
 			ctx,
 			reportCopyAction,
 			id.String(),

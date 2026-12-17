@@ -17,10 +17,10 @@ import (
 	"support_bot/internal/cleanup"
 	"support_bot/internal/connection"
 	"support_bot/internal/db/sqlcgen"
-	"support_bot/internal/lk"
 	"support_bot/internal/pkg/secret"
 	"support_bot/internal/status"
 	"support_bot/internal/testpostgres"
+	"support_bot/internal/web"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgtype"
@@ -97,7 +97,7 @@ func TestSystemStatusDegrades(t *testing.T) {
 		status.New(pool, "v1.2.3", nil, func() bool { return true }, cleanups),
 	)
 	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
-	validateOpenAPIResponse(t, "GET /api/v1/lk/system/status", rec)
+	validateOpenAPIResponse(t, "GET /api/v1/system/status", rec)
 	require.Equal(t, "no-store", rec.Header().Get("Cache-Control"))
 	require.NotContains(t, rec.Body.String(), dsn)
 	require.Contains(
@@ -184,7 +184,7 @@ func TestPostgresSystemStatusA24(t *testing.T) {
 		connection.PostgresConfig{DSN: dsn}, connection.Actor{Login: "admin"})
 	require.NoError(t, err)
 
-	directory, err := ldap.New(lk.LDAPConfig{
+	directory, err := ldap.New(web.LDAPConfig{
 		Servers: []string{ldapHost}, Mode: "ldaps", BaseDN: "dc=internal",
 		BindDN: ldapDN, BindPassword: ldapPass,
 	})
@@ -198,7 +198,7 @@ func TestPostgresSystemStatusA24(t *testing.T) {
 		nil,
 	))
 	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
-	validateOpenAPIResponse(t, "GET /api/v1/lk/system/status", rec)
+	validateOpenAPIResponse(t, "GET /api/v1/system/status", rec)
 	require.Contains(t, rec.Body.String(), `"build_version":"v1.2.3"`)
 	require.Contains(t, rec.Body.String(), `"database":{"available":true}`)
 	require.Contains(t, rec.Body.String(), `"schema":{"version":2}`)
@@ -230,18 +230,18 @@ func systemStatusResponse(
 	collector *status.Collector,
 ) *httptest.ResponseRecorder {
 	log := slog.New(slog.DiscardHandler)
-	deps := testLK(log)
+	deps := testWeb(log)
 
 	deps.Sessions = auth.NewSessions(sessions)
 	deps.SystemStatus = handlers.SystemStatus(collector, log)
 
 	server := New(
-		&Config{MaxBodyBytes: 1024}, &lk.Config{Enabled: true},
+		&Config{MaxBodyBytes: 1024}, &web.Config{Enabled: true},
 		handlers.NewHandler(notFoundProvider{}, log), deps, log,
 	)
 	req := httptest.NewRequest(
 		http.MethodGet,
-		"/api/v1/lk/system/status",
+		"/api/v1/system/status",
 		http.NoBody,
 	)
 	req.AddCookie(&http.Cookie{Name: auth.CookieName, Value: gateTok})

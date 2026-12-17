@@ -29,7 +29,7 @@ update accounts set failed_logins = $2, locked_until = $3 where id = $1;
 -- name: RecordLoginSuccess :exec
 update accounts set failed_logins = 0, locked_until = null, last_login_at = $2 where id = $1;
 
--- LK users admin queries: paged listing, If-Match edits, locking and deletion.
+-- users admin queries: paged listing, If-Match edits, locking and deletion.
 
 -- name: ListAccounts :many
 select id, login, display_name, email, source, role, permissions, disabled,

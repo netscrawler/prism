@@ -6,8 +6,8 @@
 Support TgBot — сервис автогенерации отчётов: сбор данных из источников (Metabase, Jira, AppMetrica, Zabbix), обработка пайплайном (Lua-скрипты, SQL над DuckDB), экспорт в text/html/png/pdf/csv/xlsx и доставка (Telegram, Max, SMTP, SMB). Отчёты, cron-расписание и логи — в PostgreSQL. Подробный обзор — `README.md`.
 
 - `cmd/bot` — основной бинарник `sbot`.
-- `internal/`: `collector` (сбор), `processor` (обработка; `processor/lua` — Lua-песочница, граница безопасности), `generator` (генерация отчётов), `delivery` (доставка), `sheduler` (планировщик — именно `sheduler`, с опечаткой), `orchestrator`, `tg_bot` (Telegram-бот), `cli` (команды CLI), `api`/`lk`/`auth`/`store` (веб-ЛК и HTTP API), `db` (sqlc).
-- `docs/lk/` — требования и OpenAPI веб-ЛК; `swagger.yaml` — публичный HTTP API отчётов.
+- `internal/`: `collector` (сбор), `processor` (обработка; `processor/lua` — Lua-песочница, граница безопасности), `generator` (генерация отчётов), `delivery` (доставка), `sheduler` (планировщик — именно `sheduler`, с опечаткой), `orchestrator`, `tg_bot` (Telegram-бот), `cli` (команды CLI), `api`/`web`/`auth`/`store` (веб-ЛК и HTTP API), `db` (sqlc).
+- `docs/api/` — требования и OpenAPI веб-ЛК; `swagger.yaml` — публичный HTTP API отчётов.
 - `CLAUDE.md` в корне — те же правила для другого агента; правки правил вносить синхронно в оба файла.
 
 ## Модели

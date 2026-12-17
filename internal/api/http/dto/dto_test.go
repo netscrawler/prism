@@ -52,13 +52,13 @@ func TestTokenFromPreservesNullAndUTCLayout(t *testing.T) {
 func TestCreatedTokenEmbedsTokenFields(t *testing.T) {
 	got, err := json.Marshal(NewCreatedToken(auth.CreatedToken{
 		ID:   uuid.MustParse("00000000-0000-0000-0000-000000000001"),
-		Name: "ci", Prefix: "lk_abcdefgh", Token: "lk_secret",
+		Name: "ci", Prefix: "api_abcdefgh", Token: "api_secret",
 	}))
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	for _, field := range []string{`"id"`, `"name"`, `"prefix"`, `"token":"lk_secret"`} {
+	for _, field := range []string{`"id"`, `"name"`, `"prefix"`, `"token":"api_secret"`} {
 		if !strings.Contains(string(got), field) {
 			t.Fatalf("JSON = %s; missing %s", got, field)
 		}

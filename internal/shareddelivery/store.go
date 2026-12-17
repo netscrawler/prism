@@ -72,9 +72,9 @@ func (s *Store) List(
 	err := s.read(ctx, func(queries *sqlcgen.Queries) error {
 		switch kind {
 		case Recipient:
-			rows, err := queries.ListLKRecipients(
+			rows, err := queries.ListRecipients(
 				ctx,
-				sqlcgen.ListLKRecipientsParams{
+				sqlcgen.ListRecipientsParams{
 					Q:      q,
 					Limit:  limit,
 					Offset: offset,
@@ -87,18 +87,22 @@ func (s *Store) List(
 			for _, row := range rows {
 				items = append(
 					items,
-					fromRecipient(sqlcgen.GetLKRecipientRow(row)).Entity,
+					fromRecipient(sqlcgen.GetRecipientRow(row)).Entity,
 				)
 			}
 
-			total, err = queries.CountLKRecipients(ctx, q)
+			total, err = queries.CountRecipients(ctx, q)
 
 			return err
 
 		case Chat:
-			rows, err := queries.ListLKChats(
+			rows, err := queries.ListManagedChats(
 				ctx,
-				sqlcgen.ListLKChatsParams{Q: q, Limit: limit, Offset: offset},
+				sqlcgen.ListManagedChatsParams{
+					Q:      q,
+					Limit:  limit,
+					Offset: offset,
+				},
 			)
 			if err != nil {
 				return err
@@ -108,14 +112,14 @@ func (s *Store) List(
 				items = append(items, fromChat(row).Entity)
 			}
 
-			total, err = queries.CountLKChats(ctx, q)
+			total, err = queries.CountChats(ctx, q)
 
 			return err
 
 		case Cron:
-			rows, err := queries.ListLKCrons(
+			rows, err := queries.ListCrons(
 				ctx,
-				sqlcgen.ListLKCronsParams{Q: q, Limit: limit, Offset: offset},
+				sqlcgen.ListCronsParams{Q: q, Limit: limit, Offset: offset},
 			)
 			if err != nil {
 				return err
@@ -135,7 +139,7 @@ func (s *Store) List(
 				}
 			}
 
-			total, err = queries.CountLKCrons(ctx, q)
+			total, err = queries.CountCrons(ctx, q)
 
 			return err
 
@@ -570,17 +574,17 @@ func getEntity(
 ) (storedEntity, error) {
 	switch kind {
 	case Recipient:
-		row, err := q.GetLKRecipient(ctx, id)
+		row, err := q.GetRecipient(ctx, id)
 
 		return fromRecipient(row), notFound(err)
 
 	case Chat:
-		row, err := q.GetLKChat(ctx, id)
+		row, err := q.GetChat(ctx, id)
 
 		return fromChat(row), notFound(err)
 
 	case Cron:
-		row, err := q.GetLKCron(ctx, id)
+		row, err := q.GetCron(ctx, id)
 
 		return fromCron(row), notFound(err)
 
@@ -602,11 +606,11 @@ func lockRevision(
 
 	switch kind {
 	case Recipient:
-		rev, err = q.LockLKRecipient(ctx, id)
+		rev, err = q.LockRecipient(ctx, id)
 	case Chat:
-		rev, err = q.LockLKChat(ctx, id)
+		rev, err = q.LockChat(ctx, id)
 	case Cron:
-		rev, err = q.LockLKCron(ctx, id)
+		rev, err = q.LockCron(ctx, id)
 	default:
 		return 0, fmt.Errorf("unknown shared entity kind %q", kind)
 	}
@@ -626,7 +630,7 @@ func publicID(id uuid.UUID) pgtype.UUID {
 	return pgtype.UUID{Bytes: id, Valid: true}
 }
 
-func fromRecipient(row sqlcgen.GetLKRecipientRow) storedEntity {
+func fromRecipient(row sqlcgen.GetRecipientRow) storedEntity {
 	entity := Entity{
 		ID:       uuid.UUID(row.PublicID.Bytes),
 		Revision: row.Revision,

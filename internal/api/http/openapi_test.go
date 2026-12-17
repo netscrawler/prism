@@ -7,10 +7,10 @@ import (
 	"strings"
 	"testing"
 
-	openapi "support_bot/docs/lk"
+	openapi "support_bot/docs/api"
 	"support_bot/internal/api/http/authmw"
 	"support_bot/internal/api/http/handlers"
-	"support_bot/internal/lk"
+	"support_bot/internal/web"
 
 	"gopkg.in/yaml.v3"
 )
@@ -84,9 +84,9 @@ func TestOpenAPI_MatchesRoutes(t *testing.T) {
 	log := slog.New(slog.DiscardHandler)
 	s := New(
 		&Config{MaxBodyBytes: 1024},
-		&lk.Config{Enabled: true},
+		&web.Config{Enabled: true},
 		handlers.NewHandler(notFoundProvider{}, log),
-		testLK(log),
+		testWeb(log),
 		log,
 	)
 
@@ -163,9 +163,9 @@ func TestSessionOnly_MatchesRoutes(t *testing.T) {
 	log := slog.New(slog.DiscardHandler)
 	s := New(
 		&Config{MaxBodyBytes: 1024},
-		&lk.Config{Enabled: true},
+		&web.Config{Enabled: true},
 		handlers.NewHandler(notFoundProvider{}, log),
-		testLK(log),
+		testWeb(log),
 		log,
 	)
 

@@ -7,14 +7,14 @@ import (
 	"net/http"
 	"net/netip"
 
-	openapi "support_bot/docs/lk"
+	openapi "support_bot/docs/api"
 	"support_bot/internal/api/http/authmw"
 	"support_bot/internal/api/http/handlers"
 	"support_bot/internal/api/http/middlewares"
 	"support_bot/internal/auth"
-	"support_bot/internal/lk"
 	"support_bot/internal/pkg/httplib"
 	"support_bot/internal/shareddelivery"
+	"support_bot/internal/web"
 )
 
 // Server объединяет HTTP-сервер, маршруты и конфигурацию.
@@ -32,8 +32,8 @@ type Server struct {
 	log *slog.Logger
 }
 
-// LKDeps — зависимости маршрутов личного кабинета.
-type LKDeps struct {
+// WebDeps — зависимости маршрутов личного кабинета.
+type WebDeps struct {
 	// Auth обработчик входа и сессионных операций.
 	Auth *handlers.AuthHandler
 	// Users обработчик управления учётными записями.
@@ -71,9 +71,9 @@ type LKDeps struct {
 // New создаёт HTTP-сервер с маршрутами отчётов и личного кабинета.
 func New(
 	cfg *Config,
-	lkCfg *lk.Config,
+	webCfg *web.Config,
 	reportHandler *handlers.Handler,
-	lkDeps LKDeps,
+	webDeps WebDeps,
 	log *slog.Logger,
 ) *Server {
 	router := httplib.NewRouter()
@@ -96,28 +96,28 @@ func New(
 		r.Use(mw.NoStore)
 		r.Get(
 			"/report/{token}",
-			reportHandler.GetGeneratedReportByToken(lkDeps.Trusted),
+			reportHandler.GetGeneratedReportByToken(webDeps.Trusted),
 		)
 	})
 
-	// Маршруты auth/lk регистрируются здесь только при lk.enabled; catch-all
-	// всегда, чтобы 404 прошёл через цепочку группы (JSON, request id, no-store).
+	// Ресурсы и вход включаются через web.enabled. Обработчики неизвестных
+	// маршрутов всегда возвращают JSON, request ID и Cache-Control: no-store.
 	notFound := func(w http.ResponseWriter, r *http.Request) {
 		httplib.ErrNotFound.WriteCtx(w, r)
 	}
 
-	for _, prefix := range []string{"/api/v1/auth", "/api/v1/lk"} {
+	for _, prefix := range []string{"/api/v1/auth", "/api/v1"} {
 		router.Group(prefix, func(r *httplib.Router) {
 			r.Use(mw.NoStore)
 			r.HandleFunc("", "/", notFound)
 		})
 	}
 
-	// Все маршруты auth/lk, кроме login/logout, регистрируются только через
+	// Все маршруты входа и ресурсов, кроме login/logout, регистрируются только через
 	// обёртку: право — обязательный аргумент, реестр — основа тестов матрицы.
 	perms := authmw.NewPermRouter(router)
 
-	if lkCfg.Enabled {
+	if webCfg.Enabled {
 		// login и logout — до/вне аутентификации: Principal ещё нет,
 		// право им не назначается.
 		router.Group("/api/v1/auth", func(r *httplib.Router) {
@@ -126,69 +126,69 @@ func New(
 			r.Group("", func(r *httplib.Router) {
 				// Лимитер стоит до разбора тела.
 				r.Use(
-					authmw.Middleware(lkDeps.Limiter, lkDeps.Trusted),
-					authmw.CheckOrigin(lkCfg.PublicOrigin),
+					authmw.Middleware(webDeps.Limiter, webDeps.Trusted),
+					authmw.CheckOrigin(webCfg.PublicOrigin),
 				)
-				r.Post("/login", lkDeps.Auth.Login)
+				r.Post("/login", webDeps.Auth.Login)
 			})
 
 			// Logout сам разбирает cookie: просроченная сессия не даёт 401.
-			r.Post("/logout", lkDeps.Auth.Logout)
+			r.Post("/logout", webDeps.Auth.Logout)
 		})
 
 		perms.Group("/api/v1/auth", func(r *authmw.PermRouter) {
 			r.Use(mw.NoStore)
 			r.Use(
-				authmw.Authenticate(lkDeps.Sessions, lkDeps.Trusted, log),
+				authmw.Authenticate(webDeps.Sessions, webDeps.Trusted, log),
 				authmw.RequirePasswordChange,
 				authmw.RequireSession,
-				authmw.CSRF(lkCfg.PublicOrigin),
+				authmw.CSRF(webCfg.PublicOrigin),
 			)
-			r.Get("/me", auth.PermSelfManage, lkDeps.Auth.Me)
+			r.Get("/me", auth.PermSelfManage, webDeps.Auth.Me)
 			r.Get(
-				"/sessions", auth.PermSelfManage, lkDeps.Auth.ListSessions,
+				"/sessions", auth.PermSelfManage, webDeps.Auth.ListSessions,
 			)
 			r.Delete(
 				"/sessions/{session_id}",
 				auth.PermSelfManage,
-				lkDeps.Auth.DeleteSession,
+				webDeps.Auth.DeleteSession,
 			)
-			r.Get("/tokens", auth.PermSelfManage, lkDeps.Auth.ListTokens)
-			r.Post("/tokens", auth.PermSelfManage, lkDeps.Auth.CreateToken)
+			r.Get("/tokens", auth.PermSelfManage, webDeps.Auth.ListTokens)
+			r.Post("/tokens", auth.PermSelfManage, webDeps.Auth.CreateToken)
 			r.Post(
 				"/telegram-link",
 				auth.PermSelfManage,
-				lkDeps.Auth.IssueTelegramLinkCode,
+				webDeps.Auth.IssueTelegramLinkCode,
 			)
 			r.Delete(
 				"/telegram-link",
 				auth.PermSelfManage,
-				lkDeps.Auth.UnlinkTelegram,
+				webDeps.Auth.UnlinkTelegram,
 			)
 			r.Delete(
 				"/tokens/{token_id}",
 				auth.PermSelfManage,
-				lkDeps.Auth.RevokeToken,
+				webDeps.Auth.RevokeToken,
 			)
 			r.Post(
-				"/password", auth.PermSelfManage, lkDeps.Auth.ChangePassword,
+				"/password", auth.PermSelfManage, webDeps.Auth.ChangePassword,
 			)
 		})
 
-		// Группа lk: та же цепочка аутентификации, что у auth, каждый
+		// Группа ресурсов: та же цепочка аутентификации, что у auth, каждый
 		// маршрут — со своим правом.
-		perms.Group("/api/v1/lk", func(r *authmw.PermRouter) {
+		perms.Group("/api/v1", func(r *authmw.PermRouter) {
 			r.Use(mw.NoStore)
 
 			session := []httplib.Middleware{
-				authmw.Authenticate(lkDeps.Sessions, lkDeps.Trusted, log),
+				authmw.Authenticate(webDeps.Sessions, webDeps.Trusted, log),
 				authmw.RequirePasswordChange,
 				authmw.RequireSession,
-				authmw.CSRF(lkCfg.PublicOrigin),
+				authmw.CSRF(webCfg.PublicOrigin),
 			}
 			registerReportWriteRoutes(
 				r,
-				lkDeps.Reports,
+				webDeps.Reports,
 				cfg.MaxBodyBytes,
 				session...)
 			r.Group("", func(r *authmw.PermRouter) {
@@ -197,125 +197,125 @@ func New(
 				r.Post(
 					"/reports/{id}/runs",
 					auth.PermReportsRead,
-					lkDeps.Runs.Create,
+					webDeps.Runs.Create,
 				)
 			})
 			r.Use(session...)
-			r.Get("/audit", auth.PermAuditRead, lkDeps.Audit.List)
+			r.Get("/audit", auth.PermAuditRead, webDeps.Audit.List)
 			r.Get(
 				"/system/status",
 				auth.PermSystemStatusRead,
-				lkDeps.SystemStatus,
+				webDeps.SystemStatus,
 			)
 			r.Post(
 				"/runs/preview",
 				auth.PermReportsWrite,
-				lkDeps.Runs.Preview(cfg.MaxBodyBytes),
+				webDeps.Runs.Preview(cfg.MaxBodyBytes),
 			)
-			r.Get("/runs", auth.PermReportsRead, lkDeps.Runs.List)
-			r.Get("/runs/{id}", auth.PermReportsRead, lkDeps.Runs.Get)
+			r.Get("/runs", auth.PermReportsRead, webDeps.Runs.List)
+			r.Get("/runs/{id}", auth.PermReportsRead, webDeps.Runs.Get)
 			r.Get(
 				"/runs/{id}/artifacts/{artifact_id}",
 				auth.PermReportsRead,
-				lkDeps.Runs.DownloadArtifact,
+				webDeps.Runs.DownloadArtifact,
 			)
 			r.Post(
 				"/users/{user_id}/reset-password",
 				auth.PermUsersManage,
-				lkDeps.Auth.ResetPassword,
+				webDeps.Auth.ResetPassword,
 			)
 			r.Delete(
 				"/users/{user_id}/telegram-link",
 				auth.PermUsersManage,
-				lkDeps.Users.UnlinkTelegram,
+				webDeps.Users.UnlinkTelegram,
 			)
 			r.Get(
 				"/ldap-tombstones",
 				auth.PermUsersManage,
-				lkDeps.Users.ListLDAPTombstones,
+				webDeps.Users.ListLDAPTombstones,
 			)
 			r.Delete(
 				"/ldap-tombstones/{id}",
 				auth.PermUsersManage,
-				lkDeps.Users.DeleteLDAPTombstone,
+				webDeps.Users.DeleteLDAPTombstone,
 			)
-			registerLDAPMappingRoutes(r, lkDeps.Users)
-			r.Get("/users", auth.PermUsersManage, lkDeps.Users.List)
-			r.Post("/users", auth.PermUsersManage, lkDeps.Users.Create)
+			registerLDAPMappingRoutes(r, webDeps.Users)
+			r.Get("/users", auth.PermUsersManage, webDeps.Users.List)
+			r.Post("/users", auth.PermUsersManage, webDeps.Users.Create)
 			r.Get(
 				"/users/{user_id}",
 				auth.PermUsersManage,
-				lkDeps.Users.Get,
+				webDeps.Users.Get,
 			)
 			r.Put(
 				"/users/{user_id}",
 				auth.PermUsersManage,
-				lkDeps.Users.Update,
+				webDeps.Users.Update,
 			)
 			r.Delete(
 				"/users/{user_id}",
 				auth.PermUsersManage,
-				lkDeps.Users.Delete,
+				webDeps.Users.Delete,
 			)
 			r.Post(
 				"/users/{user_id}/unlock",
 				auth.PermUsersManage,
-				lkDeps.Users.Unlock,
+				webDeps.Users.Unlock,
 			)
 			r.Delete(
 				"/users/{user_id}/sessions",
 				auth.PermUsersManage,
-				lkDeps.Users.EvictSessions,
+				webDeps.Users.EvictSessions,
 			)
 			r.Get(
 				"/users/{user_id}/tokens",
 				auth.PermUsersManage,
-				lkDeps.Users.ListUserTokens,
+				webDeps.Users.ListUserTokens,
 			)
 			r.Delete(
 				"/users/{user_id}/tokens/{token_id}",
 				auth.PermUsersManage,
-				lkDeps.Users.RevokeUserToken,
+				webDeps.Users.RevokeUserToken,
 			)
 			// Список групп доступен и editor'у (только ID и имя,
-			// LK-ROLE-05), ведение групп — admin.
-			r.Get("/groups", auth.PermGroupsRead, lkDeps.Groups.List)
-			r.Post("/groups", auth.PermUsersManage, lkDeps.Groups.Create)
+			// API-ROLE-05), ведение групп — admin.
+			r.Get("/groups", auth.PermGroupsRead, webDeps.Groups.List)
+			r.Post("/groups", auth.PermUsersManage, webDeps.Groups.Create)
 			r.Get(
 				"/groups/{group_id}",
 				auth.PermUsersManage,
-				lkDeps.Groups.Get,
+				webDeps.Groups.Get,
 			)
 			r.Put(
 				"/groups/{group_id}",
 				auth.PermUsersManage,
-				lkDeps.Groups.Update,
+				webDeps.Groups.Update,
 			)
 			r.Delete(
 				"/groups/{group_id}",
 				auth.PermUsersManage,
-				lkDeps.Groups.Delete,
+				webDeps.Groups.Delete,
 			)
-			registerLKResourceRoutes(
+			registerResourceRoutes(
 				r,
-				lkDeps,
+				webDeps,
 				cfg.MaxBodyBytes,
-				lkCfg.PublicOrigin,
+				webCfg.PublicOrigin,
 			)
 			r.Get(
 				"/schema/report",
 				auth.PermEditorContractsRead,
-				lkDeps.EditorContracts.ReportSchema,
+				webDeps.EditorContracts.ReportSchema,
 			)
 			r.Get(
 				"/dictionaries",
 				auth.PermEditorContractsRead,
-				lkDeps.EditorContracts.Dictionaries,
+				webDeps.EditorContracts.Dictionaries,
 			)
 			r.Get(
 				"/components",
 				auth.PermEditorContractsRead,
-				lkDeps.EditorContracts.Components,
+				webDeps.EditorContracts.Components,
 			)
 		})
 	}

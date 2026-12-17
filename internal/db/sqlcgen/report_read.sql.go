@@ -11,7 +11,7 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
-const countLKReports = `-- name: CountLKReports :one
+const countReports = `-- name: CountReports :one
 select count(*)
 from reports r
 where ($1::boolean or report_visible_to(r.id, r.active, r.archived, r.all_access, $2::uuid))
@@ -27,7 +27,7 @@ where ($1::boolean or report_visible_to(r.id, r.active, r.archived, r.all_access
       or strpos(lower(report_dsl_for_queries(r.dsl)->>'title'), lower($6::text)) > 0)
 `
 
-type CountLKReportsParams struct {
+type CountReportsParams struct {
 	Privileged bool
 	AccountID  pgtype.UUID
 	Archived   bool
@@ -36,8 +36,8 @@ type CountLKReportsParams struct {
 	Q          string
 }
 
-func (q *Queries) CountLKReports(ctx context.Context, arg CountLKReportsParams) (int64, error) {
-	row := q.db.QueryRow(ctx, countLKReports,
+func (q *Queries) CountReports(ctx context.Context, arg CountReportsParams) (int64, error) {
+	row := q.db.QueryRow(ctx, countReports,
 		arg.Privileged,
 		arg.AccountID,
 		arg.Archived,
@@ -50,7 +50,7 @@ func (q *Queries) CountLKReports(ctx context.Context, arg CountLKReportsParams) 
 	return count, err
 }
 
-const getLKReport = `-- name: GetLKReport :one
+const getReport = `-- name: GetReport :one
 select r.id, r.name, r.dsl, r.archived, r.revision, r.updated_at, r.updated_by_id, r.updated_by_login, r.all_access,
        report_visible_to(r.id, r.active, r.archived, r.all_access, $1::uuid)::boolean as viewer_visible,
        case when $2::boolean then
@@ -63,13 +63,13 @@ from reports r cross join scheduler_state s
 where r.id = $3::uuid
 `
 
-type GetLKReportParams struct {
+type GetReportParams struct {
 	AccountID  pgtype.UUID
 	Privileged bool
 	ID         pgtype.UUID
 }
 
-type GetLKReportRow struct {
+type GetReportRow struct {
 	ID              pgtype.UUID
 	Name            string
 	Dsl             []byte
@@ -87,9 +87,9 @@ type GetLKReportRow struct {
 	Version         int32
 }
 
-func (q *Queries) GetLKReport(ctx context.Context, arg GetLKReportParams) (GetLKReportRow, error) {
-	row := q.db.QueryRow(ctx, getLKReport, arg.AccountID, arg.Privileged, arg.ID)
-	var i GetLKReportRow
+func (q *Queries) GetReport(ctx context.Context, arg GetReportParams) (GetReportRow, error) {
+	row := q.db.QueryRow(ctx, getReport, arg.AccountID, arg.Privileged, arg.ID)
+	var i GetReportRow
 	err := row.Scan(
 		&i.ID,
 		&i.Name,
@@ -110,7 +110,7 @@ func (q *Queries) GetLKReport(ctx context.Context, arg GetLKReportParams) (GetLK
 	return i, err
 }
 
-const listLKReports = `-- name: ListLKReports :many
+const listReports = `-- name: ListReports :many
 select r.id, r.name, coalesce(report_dsl_for_queries(r.dsl)->>'title', '')::text as title,
        coalesce((report_dsl_for_queries(r.dsl)->>'uses_period')::boolean, true)::boolean as uses_period,
        r.active, r.archived, r.all_access, r.updated_at,
@@ -138,7 +138,7 @@ order by r.name
 limit $8 offset $7::bigint
 `
 
-type ListLKReportsParams struct {
+type ListReportsParams struct {
 	Privileged bool
 	AccountID  pgtype.UUID
 	Archived   bool
@@ -149,7 +149,7 @@ type ListLKReportsParams struct {
 	Limit      int32
 }
 
-type ListLKReportsRow struct {
+type ListReportsRow struct {
 	ID            pgtype.UUID
 	Name          string
 	Title         string
@@ -162,8 +162,8 @@ type ListLKReportsRow struct {
 	LastRunStatus string
 }
 
-func (q *Queries) ListLKReports(ctx context.Context, arg ListLKReportsParams) ([]ListLKReportsRow, error) {
-	rows, err := q.db.Query(ctx, listLKReports,
+func (q *Queries) ListReports(ctx context.Context, arg ListReportsParams) ([]ListReportsRow, error) {
+	rows, err := q.db.Query(ctx, listReports,
 		arg.Privileged,
 		arg.AccountID,
 		arg.Archived,
@@ -177,9 +177,9 @@ func (q *Queries) ListLKReports(ctx context.Context, arg ListLKReportsParams) ([
 		return nil, err
 	}
 	defer rows.Close()
-	var items []ListLKReportsRow
+	var items []ListReportsRow
 	for rows.Next() {
-		var i ListLKReportsRow
+		var i ListReportsRow
 		if err := rows.Scan(
 			&i.ID,
 			&i.Name,

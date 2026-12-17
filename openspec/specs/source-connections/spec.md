@@ -46,7 +46,7 @@
 Список, просмотр и места использования подключений SHALL быть доступны editor и admin, создание, правка и удаление — только admin (иначе 403). Список поддерживает фильтры `q` и `kind` и пагинацию.
 
 #### Scenario: Editor создаёт подключение
-- **WHEN** editor отправляет `POST /lk/connections`
+- **WHEN** editor отправляет `POST /api/v1/connections`
 - **THEN** ответ 403
 
 #### Scenario: Editor читает список

@@ -12,11 +12,11 @@ import (
 	"testing"
 
 	"support_bot/internal/api/http/handlers"
-	"support_bot/internal/lk"
 	"support_bot/internal/models"
 	"support_bot/internal/runqueue"
 	"support_bot/internal/service"
 	"support_bot/internal/testpostgres"
+	"support_bot/internal/web"
 
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
@@ -87,9 +87,9 @@ func TestPostgresPublicReportAccessAndLimits(t *testing.T) {
 	)
 	router := New(
 		&Config{},
-		&lk.Config{},
+		&web.Config{},
 		handlers.NewHandler(svc, log),
-		LKDeps{},
+		WebDeps{},
 		log,
 	).Router().
 		Mux()

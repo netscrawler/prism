@@ -1,4 +1,4 @@
-// Package httperrors maps LK domain errors to transport errors.
+// Package httperrors maps domain errors to transport errors.
 package httperrors
 
 import (
@@ -16,7 +16,7 @@ const (
 	validationMessage = "request validation failed"
 )
 
-// FromDomain returns the stable HTTP representation of an LK domain error
+// FromDomain returns the stable HTTP representation of a domain error
 // whose response does not depend on the calling operation. Context-specific
 // responses use the factories below at the HTTP boundary.
 func FromDomain(err error) (*httplib.HTTPError, bool) {

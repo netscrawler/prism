@@ -7,7 +7,7 @@ select * from reports where not archived order by name;
 -- name: GetAnyReportRowByName :one
 select * from reports where name = $1 and not archived;
 
--- name: ListReportsForLK :many
+-- name: ListBotReports :many
 select id, name, revision, coalesce(report_dsl_for_queries(dsl)->>'title', '')::text as title,
        coalesce((report_dsl_for_queries(dsl)->>'uses_period')::boolean, true)::boolean as uses_period
 from reports
@@ -15,7 +15,7 @@ where not archived and (sqlc.arg('privileged')::boolean or
     report_visible_to(id, active, archived, all_access, sqlc.arg('account_id')::uuid))
 order by name limit sqlc.arg('limit') offset sqlc.arg('offset')::bigint;
 
--- name: CountReportsForLK :one
+-- name: CountBotReports :one
 select count(*) from reports
 where not archived and (sqlc.arg('privileged')::boolean or
     report_visible_to(id, active, archived, all_access, sqlc.arg('account_id')::uuid));

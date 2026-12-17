@@ -76,7 +76,7 @@ func writeChat(
 		return immutableKey("/chat_id")
 	}
 
-	return q.UpdateLKChat(ctx, sqlcgen.UpdateLKChatParams{
+	return q.UpdateChat(ctx, sqlcgen.UpdateChatParams{
 		PublicID:    id,
 		Type:        input.Type,
 		Title:       input.Title,
@@ -113,7 +113,7 @@ func writeCron(
 		return err
 	}
 
-	return q.UpdateLKCron(ctx, sqlcgen.UpdateLKCronParams{
+	return q.UpdateCron(ctx, sqlcgen.UpdateCronParams{
 		PublicID: id, Cron: input.Cron, Description: input.Description,
 		IsActive: *input.Enabled, EventType: *input.EventType,
 	})
@@ -174,7 +174,7 @@ func writeRecipient(
 		return lockErr
 	}
 
-	err = q.UpdateLKRecipient(ctx, sqlcgen.UpdateLKRecipientParams{
+	err = q.UpdateRecipient(ctx, sqlcgen.UpdateRecipientParams{
 		PublicID:                id,
 		Type:                    &input.Type,
 		ChatID:                  chatID,
@@ -207,7 +207,7 @@ func deleteEntity(
 			return err
 		}
 
-		if err := q.DeleteLKRecipient(ctx, id); err != nil {
+		if err := q.DeleteRecipient(ctx, id); err != nil {
 			return err
 		}
 
@@ -218,9 +218,9 @@ func deleteEntity(
 		return nil
 
 	case Chat:
-		return q.DeleteLKChat(ctx, id)
+		return q.DeleteManagedChat(ctx, id)
 	case Cron:
-		return q.DeleteLKCron(ctx, id)
+		return q.DeleteCron(ctx, id)
 	default:
 		return fmt.Errorf("unknown shared entity kind %q", kind)
 	}

@@ -605,7 +605,7 @@ func TestOrchestrator_GenerateAndDeliver_Dedup(t *testing.T) {
 			models.RunStatusSuccess, "", same, 0,
 		},
 		{
-			"lk no hash", true, models.RunKindLK, same, true,
+			"telegram no hash", true, models.RunKindTelegram, same, true,
 			models.RunStatusSuccess, "", "", 0,
 		},
 		{
@@ -700,7 +700,7 @@ func TestQueuedDashboardWithoutRecipientsDoesNotAdvanceDedup(t *testing.T) {
 }
 
 func TestOrchestratorQueuedRunPassesKindAndChat(t *testing.T) {
-	for _, kind := range []models.RunKind{models.RunKindCron, models.RunKindManual, models.RunKindTest, models.RunKindLK} {
+	for _, kind := range []models.RunKind{models.RunKindCron, models.RunKindManual, models.RunKindTest, models.RunKindTelegram} {
 		t.Run(string(kind), func(t *testing.T) {
 			o, rec := newRunOrch(t, nil)
 
@@ -708,7 +708,7 @@ func TestOrchestratorQueuedRunPassesKindAndChat(t *testing.T) {
 
 			snapshot := runqueue.BotSnapshot{}
 
-			if kind == models.RunKindLK || kind == models.RunKindTest {
+			if kind == models.RunKindTelegram || kind == models.RunKindTest {
 				snapshot.ChatID = new(int64(42))
 			}
 
@@ -820,7 +820,7 @@ func (o *Orchestrator) recordGenerated(
 }
 
 // TestOrchestrator_GenerateAndDeliver_TestKind проверяет пробный запуск админа:
-// доставка при ложном evaluate, служебные строки и их отсутствие для lk.
+// доставка при ложном evaluate, служебные строки и их отсутствие для telegram.
 func TestOrchestrator_GenerateAndDeliver_TestKind(t *testing.T) {
 	chatID := int64(7)
 
@@ -852,9 +852,9 @@ func TestOrchestrator_GenerateAndDeliver_TestKind(t *testing.T) {
 			models.RunStatusFailed, "", "❌", "source_failed",
 		},
 		{
-			"lk evaluate false",
+			"telegram evaluate false",
 			nil,
-			models.RunKindLK,
+			models.RunKindTelegram,
 			models.RunStatusSkipped, "evaluate", "", "",
 		},
 	}
@@ -928,7 +928,7 @@ func TestOrchestrator_TestKind_RedactsSecretInError(t *testing.T) {
 	}
 }
 
-// Период события берётся только для lk; cron/manual идут с периодом по умолчанию (today).
+// Период события берётся только для telegram; cron/manual идут с периодом по умолчанию (today).
 func TestOrchestratorQueuedRunPeriod(t *testing.T) {
 	cases := []struct {
 		// name называет тестовый сценарий.
@@ -941,8 +941,8 @@ func TestOrchestratorQueuedRunPeriod(t *testing.T) {
 		want time.Duration
 	}{
 		{
-			"lk берёт период события",
-			models.RunKindLK,
+			"telegram берёт период события",
+			models.RunKindTelegram,
 			models.PeriodWeek,
 			7 * 24 * time.Hour,
 		},

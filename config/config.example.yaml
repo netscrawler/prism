@@ -124,20 +124,20 @@ http:
     max_header_value_count: 40
     # HTTP server max body bytes
     max_body_bytes: 10485760
-# Личный кабинет (веб-интерфейс и API /api/v1/auth, /api/v1/lk).
+# Личный кабинет (веб-интерфейс и HTTP API /api/v1).
 # Наружу выставляется только за обратным прокси с HTTPS: сам сервер слушает без TLS.
 # cookie_secure: false — только для локальной разработки по http.
 # Приложение ограничивает проверку подключения 10 секундами и 10 проверками в минуту на учётную запись.
-lk:
-    # Включает маршруты /api/v1/auth и /api/v1/lk; меняется только с рестартом.
+web:
+    # Включает вход и защищённые ресурсы /api/v1; меняется только с рестартом.
     enabled: false
-    # Внешний адрес ЛК: схема, хост и порт без пути (https://lk.example.com); нужен для проверки Origin.
+    # Внешний адрес ЛК: схема, хост и порт без пути (https://web.example.com); нужен для проверки Origin.
     public_origin: ""
     # CIDR обратных прокси, которым доверяем X-Forwarded-For (Forwarded не читается); по умолчанию пусто.
     trusted_proxies: []
     # Флаг Secure у cookie сессии; false — только для локальной разработки по http.
     cookie_secure: true
-    # Пример настройки AD. Без lk.ldap LDAP-аутентификация отключена.
+    # Пример настройки AD. Без web.ldap LDAP-аутентификация отключена.
     # Укажите свои servers, base_dn, bind_dn и bind_password. В mode допустимы ldaps и starttls.
     # Если ca_file не указан, используются системные CA. Умолчания login_attribute и timeout показаны ниже.
     # ldap:

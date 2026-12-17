@@ -11,65 +11,65 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
-const countLKChats = `-- name: CountLKChats :one
+const countChats = `-- name: CountChats :one
 select count(*) from chats
 where $1::text = '' or strpos(chat_id::text, $1::text) > 0
       or strpos(lower(title), lower($1::text)) > 0
 `
 
-func (q *Queries) CountLKChats(ctx context.Context, dollar_1 string) (int64, error) {
-	row := q.db.QueryRow(ctx, countLKChats, dollar_1)
+func (q *Queries) CountChats(ctx context.Context, dollar_1 string) (int64, error) {
+	row := q.db.QueryRow(ctx, countChats, dollar_1)
 	var count int64
 	err := row.Scan(&count)
 	return count, err
 }
 
-const countLKCrons = `-- name: CountLKCrons :one
+const countCrons = `-- name: CountCrons :one
 select count(*) from crons where strpos(lower(name), lower($1::text)) > 0
 `
 
-func (q *Queries) CountLKCrons(ctx context.Context, dollar_1 string) (int64, error) {
-	row := q.db.QueryRow(ctx, countLKCrons, dollar_1)
+func (q *Queries) CountCrons(ctx context.Context, dollar_1 string) (int64, error) {
+	row := q.db.QueryRow(ctx, countCrons, dollar_1)
 	var count int64
 	err := row.Scan(&count)
 	return count, err
 }
 
-const countLKRecipients = `-- name: CountLKRecipients :one
+const countRecipients = `-- name: CountRecipients :one
 select count(*) from recipients where strpos(lower(name), lower($1::text)) > 0
 `
 
-func (q *Queries) CountLKRecipients(ctx context.Context, dollar_1 string) (int64, error) {
-	row := q.db.QueryRow(ctx, countLKRecipients, dollar_1)
+func (q *Queries) CountRecipients(ctx context.Context, dollar_1 string) (int64, error) {
+	row := q.db.QueryRow(ctx, countRecipients, dollar_1)
 	var count int64
 	err := row.Scan(&count)
 	return count, err
 }
 
-const deleteLKChat = `-- name: DeleteLKChat :exec
-delete from chats where public_id = $1
-`
-
-func (q *Queries) DeleteLKChat(ctx context.Context, publicID pgtype.UUID) error {
-	_, err := q.db.Exec(ctx, deleteLKChat, publicID)
-	return err
-}
-
-const deleteLKCron = `-- name: DeleteLKCron :exec
+const deleteCron = `-- name: DeleteCron :exec
 delete from crons where public_id = $1
 `
 
-func (q *Queries) DeleteLKCron(ctx context.Context, publicID pgtype.UUID) error {
-	_, err := q.db.Exec(ctx, deleteLKCron, publicID)
+func (q *Queries) DeleteCron(ctx context.Context, publicID pgtype.UUID) error {
+	_, err := q.db.Exec(ctx, deleteCron, publicID)
 	return err
 }
 
-const deleteLKRecipient = `-- name: DeleteLKRecipient :exec
+const deleteManagedChat = `-- name: DeleteManagedChat :exec
+delete from chats where public_id = $1
+`
+
+func (q *Queries) DeleteManagedChat(ctx context.Context, publicID pgtype.UUID) error {
+	_, err := q.db.Exec(ctx, deleteManagedChat, publicID)
+	return err
+}
+
+const deleteRecipient = `-- name: DeleteRecipient :exec
 delete from recipients where public_id = $1
 `
 
-func (q *Queries) DeleteLKRecipient(ctx context.Context, publicID pgtype.UUID) error {
-	_, err := q.db.Exec(ctx, deleteLKRecipient, publicID)
+func (q *Queries) DeleteRecipient(ctx context.Context, publicID pgtype.UUID) error {
+	_, err := q.db.Exec(ctx, deleteRecipient, publicID)
 	return err
 }
 
@@ -83,28 +83,28 @@ func (q *Queries) DeleteUnusedEmailTemplate(ctx context.Context, id int32) error
 	return err
 }
 
-const findChatForLKRecipient = `-- name: FindChatForLKRecipient :one
+const findChatForRecipient = `-- name: FindChatForRecipient :one
 select id, ch_type from chats where public_id = $1 for key share
 `
 
-type FindChatForLKRecipientRow struct {
+type FindChatForRecipientRow struct {
 	ID     int32
 	ChType string
 }
 
-func (q *Queries) FindChatForLKRecipient(ctx context.Context, publicID pgtype.UUID) (FindChatForLKRecipientRow, error) {
-	row := q.db.QueryRow(ctx, findChatForLKRecipient, publicID)
-	var i FindChatForLKRecipientRow
+func (q *Queries) FindChatForRecipient(ctx context.Context, publicID pgtype.UUID) (FindChatForRecipientRow, error) {
+	row := q.db.QueryRow(ctx, findChatForRecipient, publicID)
+	var i FindChatForRecipientRow
 	err := row.Scan(&i.ID, &i.ChType)
 	return i, err
 }
 
-const getLKChat = `-- name: GetLKChat :one
+const getChat = `-- name: GetChat :one
 select id, chat_id, title, type, description, is_active, ch_type, revision, public_id from chats where public_id = $1
 `
 
-func (q *Queries) GetLKChat(ctx context.Context, publicID pgtype.UUID) (Chat, error) {
-	row := q.db.QueryRow(ctx, getLKChat, publicID)
+func (q *Queries) GetChat(ctx context.Context, publicID pgtype.UUID) (Chat, error) {
+	row := q.db.QueryRow(ctx, getChat, publicID)
 	var i Chat
 	err := row.Scan(
 		&i.ID,
@@ -120,12 +120,12 @@ func (q *Queries) GetLKChat(ctx context.Context, publicID pgtype.UUID) (Chat, er
 	return i, err
 }
 
-const getLKCron = `-- name: GetLKCron :one
+const getCron = `-- name: GetCron :one
 select id, cron, name, description, is_active, event_type, revision, public_id from crons where public_id = $1
 `
 
-func (q *Queries) GetLKCron(ctx context.Context, publicID pgtype.UUID) (Cron, error) {
-	row := q.db.QueryRow(ctx, getLKCron, publicID)
+func (q *Queries) GetCron(ctx context.Context, publicID pgtype.UUID) (Cron, error) {
+	row := q.db.QueryRow(ctx, getCron, publicID)
 	var i Cron
 	err := row.Scan(
 		&i.ID,
@@ -140,7 +140,7 @@ func (q *Queries) GetLKCron(ctx context.Context, publicID pgtype.UUID) (Cron, er
 	return i, err
 }
 
-const getLKRecipient = `-- name: GetLKRecipient :one
+const getRecipient = `-- name: GetRecipient :one
 select r.id, r.public_id, r.revision, r.name, r.type, c.public_id as chat_public_id, r.thread_id,
        r.need_delete_after_end_of_day, r.remote_path, r.email_id, e.dest, e.copy, e.subject, e.body
 from recipients r
@@ -149,7 +149,7 @@ left join email_templates e on e.id = r.email_id
 where r.public_id = $1
 `
 
-type GetLKRecipientRow struct {
+type GetRecipientRow struct {
 	ID                      int32
 	PublicID                pgtype.UUID
 	Revision                int64
@@ -166,9 +166,9 @@ type GetLKRecipientRow struct {
 	Body                    *string
 }
 
-func (q *Queries) GetLKRecipient(ctx context.Context, publicID pgtype.UUID) (GetLKRecipientRow, error) {
-	row := q.db.QueryRow(ctx, getLKRecipient, publicID)
-	var i GetLKRecipientRow
+func (q *Queries) GetRecipient(ctx context.Context, publicID pgtype.UUID) (GetRecipientRow, error) {
+	row := q.db.QueryRow(ctx, getRecipient, publicID)
+	var i GetRecipientRow
 	err := row.Scan(
 		&i.ID,
 		&i.PublicID,
@@ -188,7 +188,49 @@ func (q *Queries) GetLKRecipient(ctx context.Context, publicID pgtype.UUID) (Get
 	return i, err
 }
 
-const listLKChats = `-- name: ListLKChats :many
+const listCrons = `-- name: ListCrons :many
+select id, cron, name, description, is_active, event_type, revision, public_id from crons
+where strpos(lower(name), lower($1::text)) > 0
+order by name
+limit $3::bigint offset $2::bigint
+`
+
+type ListCronsParams struct {
+	Q      string
+	Offset int64
+	Limit  int64
+}
+
+func (q *Queries) ListCrons(ctx context.Context, arg ListCronsParams) ([]Cron, error) {
+	rows, err := q.db.Query(ctx, listCrons, arg.Q, arg.Offset, arg.Limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []Cron
+	for rows.Next() {
+		var i Cron
+		if err := rows.Scan(
+			&i.ID,
+			&i.Cron,
+			&i.Name,
+			&i.Description,
+			&i.IsActive,
+			&i.EventType,
+			&i.Revision,
+			&i.PublicID,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listManagedChats = `-- name: ListManagedChats :many
 select id, chat_id, title, type, description, is_active, ch_type, revision, public_id from chats
 where $1::text = '' or strpos(chat_id::text, $1::text) > 0
       or strpos(lower(title), lower($1::text)) > 0
@@ -196,14 +238,14 @@ order by chat_id, ch_type
 limit $3::bigint offset $2::bigint
 `
 
-type ListLKChatsParams struct {
+type ListManagedChatsParams struct {
 	Q      string
 	Offset int64
 	Limit  int64
 }
 
-func (q *Queries) ListLKChats(ctx context.Context, arg ListLKChatsParams) ([]Chat, error) {
-	rows, err := q.db.Query(ctx, listLKChats, arg.Q, arg.Offset, arg.Limit)
+func (q *Queries) ListManagedChats(ctx context.Context, arg ListManagedChatsParams) ([]Chat, error) {
+	rows, err := q.db.Query(ctx, listManagedChats, arg.Q, arg.Offset, arg.Limit)
 	if err != nil {
 		return nil, err
 	}
@@ -232,49 +274,7 @@ func (q *Queries) ListLKChats(ctx context.Context, arg ListLKChatsParams) ([]Cha
 	return items, nil
 }
 
-const listLKCrons = `-- name: ListLKCrons :many
-select id, cron, name, description, is_active, event_type, revision, public_id from crons
-where strpos(lower(name), lower($1::text)) > 0
-order by name
-limit $3::bigint offset $2::bigint
-`
-
-type ListLKCronsParams struct {
-	Q      string
-	Offset int64
-	Limit  int64
-}
-
-func (q *Queries) ListLKCrons(ctx context.Context, arg ListLKCronsParams) ([]Cron, error) {
-	rows, err := q.db.Query(ctx, listLKCrons, arg.Q, arg.Offset, arg.Limit)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []Cron
-	for rows.Next() {
-		var i Cron
-		if err := rows.Scan(
-			&i.ID,
-			&i.Cron,
-			&i.Name,
-			&i.Description,
-			&i.IsActive,
-			&i.EventType,
-			&i.Revision,
-			&i.PublicID,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const listLKRecipients = `-- name: ListLKRecipients :many
+const listRecipients = `-- name: ListRecipients :many
 select r.id, r.public_id, r.revision, r.name, r.type, c.public_id as chat_public_id, r.thread_id,
        r.need_delete_after_end_of_day, r.remote_path, r.email_id, e.dest, e.copy, e.subject, e.body
 from recipients r
@@ -285,13 +285,13 @@ order by r.name
 limit $3::bigint offset $2::bigint
 `
 
-type ListLKRecipientsParams struct {
+type ListRecipientsParams struct {
 	Q      string
 	Offset int64
 	Limit  int64
 }
 
-type ListLKRecipientsRow struct {
+type ListRecipientsRow struct {
 	ID                      int32
 	PublicID                pgtype.UUID
 	Revision                int64
@@ -308,15 +308,15 @@ type ListLKRecipientsRow struct {
 	Body                    *string
 }
 
-func (q *Queries) ListLKRecipients(ctx context.Context, arg ListLKRecipientsParams) ([]ListLKRecipientsRow, error) {
-	rows, err := q.db.Query(ctx, listLKRecipients, arg.Q, arg.Offset, arg.Limit)
+func (q *Queries) ListRecipients(ctx context.Context, arg ListRecipientsParams) ([]ListRecipientsRow, error) {
+	rows, err := q.db.Query(ctx, listRecipients, arg.Q, arg.Offset, arg.Limit)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var items []ListLKRecipientsRow
+	var items []ListRecipientsRow
 	for rows.Next() {
-		var i ListLKRecipientsRow
+		var i ListRecipientsRow
 		if err := rows.Scan(
 			&i.ID,
 			&i.PublicID,
@@ -343,6 +343,28 @@ func (q *Queries) ListLKRecipients(ctx context.Context, arg ListLKRecipientsPara
 	return items, nil
 }
 
+const lockChat = `-- name: LockChat :one
+select revision from chats where public_id = $1 for update
+`
+
+func (q *Queries) LockChat(ctx context.Context, publicID pgtype.UUID) (int64, error) {
+	row := q.db.QueryRow(ctx, lockChat, publicID)
+	var revision int64
+	err := row.Scan(&revision)
+	return revision, err
+}
+
+const lockCron = `-- name: LockCron :one
+select revision from crons where public_id = $1 for update
+`
+
+func (q *Queries) LockCron(ctx context.Context, publicID pgtype.UUID) (int64, error) {
+	row := q.db.QueryRow(ctx, lockCron, publicID)
+	var revision int64
+	err := row.Scan(&revision)
+	return revision, err
+}
+
 const lockEmailTemplate = `-- name: LockEmailTemplate :one
 select id from email_templates where id = $1 for update
 `
@@ -354,47 +376,25 @@ func (q *Queries) LockEmailTemplate(ctx context.Context, id int32) (int32, error
 	return id_2, err
 }
 
-const lockLKChat = `-- name: LockLKChat :one
-select revision from chats where public_id = $1 for update
-`
-
-func (q *Queries) LockLKChat(ctx context.Context, publicID pgtype.UUID) (int64, error) {
-	row := q.db.QueryRow(ctx, lockLKChat, publicID)
-	var revision int64
-	err := row.Scan(&revision)
-	return revision, err
-}
-
-const lockLKCron = `-- name: LockLKCron :one
-select revision from crons where public_id = $1 for update
-`
-
-func (q *Queries) LockLKCron(ctx context.Context, publicID pgtype.UUID) (int64, error) {
-	row := q.db.QueryRow(ctx, lockLKCron, publicID)
-	var revision int64
-	err := row.Scan(&revision)
-	return revision, err
-}
-
-const lockLKRecipient = `-- name: LockLKRecipient :one
+const lockRecipient = `-- name: LockRecipient :one
 select revision from recipients where public_id = $1 for update
 `
 
-func (q *Queries) LockLKRecipient(ctx context.Context, publicID pgtype.UUID) (int64, error) {
-	row := q.db.QueryRow(ctx, lockLKRecipient, publicID)
+func (q *Queries) LockRecipient(ctx context.Context, publicID pgtype.UUID) (int64, error) {
+	row := q.db.QueryRow(ctx, lockRecipient, publicID)
 	var revision int64
 	err := row.Scan(&revision)
 	return revision, err
 }
 
-const updateLKChat = `-- name: UpdateLKChat :exec
+const updateChat = `-- name: UpdateChat :exec
 update chats
 set type = $1, title = $2, description = $3,
     is_active = $4, revision = revision + 1
 where public_id = $5
 `
 
-type UpdateLKChatParams struct {
+type UpdateChatParams struct {
 	Type        string
 	Title       *string
 	Description *string
@@ -402,8 +402,8 @@ type UpdateLKChatParams struct {
 	PublicID    pgtype.UUID
 }
 
-func (q *Queries) UpdateLKChat(ctx context.Context, arg UpdateLKChatParams) error {
-	_, err := q.db.Exec(ctx, updateLKChat,
+func (q *Queries) UpdateChat(ctx context.Context, arg UpdateChatParams) error {
+	_, err := q.db.Exec(ctx, updateChat,
 		arg.Type,
 		arg.Title,
 		arg.Description,
@@ -413,14 +413,14 @@ func (q *Queries) UpdateLKChat(ctx context.Context, arg UpdateLKChatParams) erro
 	return err
 }
 
-const updateLKCron = `-- name: UpdateLKCron :exec
+const updateCron = `-- name: UpdateCron :exec
 update crons
 set cron = $1, description = $2, is_active = $3,
     event_type = $4, revision = revision + 1
 where public_id = $5
 `
 
-type UpdateLKCronParams struct {
+type UpdateCronParams struct {
 	Cron        string
 	Description *string
 	IsActive    bool
@@ -428,8 +428,8 @@ type UpdateLKCronParams struct {
 	PublicID    pgtype.UUID
 }
 
-func (q *Queries) UpdateLKCron(ctx context.Context, arg UpdateLKCronParams) error {
-	_, err := q.db.Exec(ctx, updateLKCron,
+func (q *Queries) UpdateCron(ctx context.Context, arg UpdateCronParams) error {
+	_, err := q.db.Exec(ctx, updateCron,
 		arg.Cron,
 		arg.Description,
 		arg.IsActive,
@@ -439,7 +439,7 @@ func (q *Queries) UpdateLKCron(ctx context.Context, arg UpdateLKCronParams) erro
 	return err
 }
 
-const updateLKRecipient = `-- name: UpdateLKRecipient :exec
+const updateRecipient = `-- name: UpdateRecipient :exec
 update recipients
 set type = $1, chat_id = $2, thread_id = $3,
     need_delete_after_end_of_day = $4, remote_path = $5,
@@ -447,7 +447,7 @@ set type = $1, chat_id = $2, thread_id = $3,
 where public_id = $7
 `
 
-type UpdateLKRecipientParams struct {
+type UpdateRecipientParams struct {
 	Type                    *string
 	ChatID                  *int32
 	ThreadID                *int32
@@ -457,8 +457,8 @@ type UpdateLKRecipientParams struct {
 	PublicID                pgtype.UUID
 }
 
-func (q *Queries) UpdateLKRecipient(ctx context.Context, arg UpdateLKRecipientParams) error {
-	_, err := q.db.Exec(ctx, updateLKRecipient,
+func (q *Queries) UpdateRecipient(ctx context.Context, arg UpdateRecipientParams) error {
+	_, err := q.db.Exec(ctx, updateRecipient,
 		arg.Type,
 		arg.ChatID,
 		arg.ThreadID,

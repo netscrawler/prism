@@ -14,7 +14,6 @@ import (
 	"support_bot/internal/audit"
 	"support_bot/internal/delivery/smb"
 	"support_bot/internal/delivery/smtp"
-	"support_bot/internal/lk"
 	maxbot "support_bot/internal/max_bot"
 	"support_bot/internal/metrics"
 	"support_bot/internal/pkg/logger"
@@ -24,6 +23,7 @@ import (
 	"support_bot/internal/processor/duck"
 	"support_bot/internal/runlog"
 	tgbot "support_bot/internal/tg_bot"
+	"support_bot/internal/web"
 
 	"github.com/ilyakaznacheev/cleanenv"
 	"github.com/joho/godotenv"
@@ -71,8 +71,8 @@ type Config struct {
 	Delivery delivery `comment:"Доставка отчётов." yaml:"delivery"`
 	// Secrets задаёт ключ шифрования секретов.
 	Secrets secrets `comment:"Шифрование секретов в БД (ctl secret)." yaml:"secrets"`
-	// LK задаёт настройки личного кабинета.
-	LK lk.Config `comment:"Личный кабинет (веб-интерфейс и API /api/v1/auth, /api/v1/lk)." yaml:"lk"`
+	// Web задаёт настройки личного кабинета.
+	Web web.Config `comment:"Личный кабинет (веб-интерфейс и HTTP API /api/v1)." yaml:"web"`
 	// Metrics задаёт адрес и настройки сервера метрик.
 	Metrics metrics.Config `comment:"Сервер /metrics, /healthz и /readyz." yaml:"metrics"`
 }
@@ -221,11 +221,11 @@ func registerSecrets(cfg *Config) {
 
 // ldapBindPassword передаёт пароль сервисной учётки в общий реестр маскирования секретов.
 func ldapBindPassword(cfg *Config) secret.String {
-	if cfg.LK.LDAP == nil {
+	if cfg.Web.LDAP == nil {
 		return ""
 	}
 
-	return cfg.LK.LDAP.BindPassword
+	return cfg.Web.LDAP.BindPassword
 }
 
 // ReportLocation загружает часовой пояс отчётов и расписаний.
@@ -254,7 +254,7 @@ func (c Config) Validate() error {
 	need("database.name", c.Database.Name == "")
 	need(
 		"storage.path",
-		c.LK.Enabled && strings.TrimSpace(c.Storage.Path) == "",
+		c.Web.Enabled && strings.TrimSpace(c.Storage.Path) == "",
 	)
 
 	for _, field := range []struct {
@@ -319,7 +319,7 @@ func (c Config) Validate() error {
 	}
 
 	return errors.Join(
-		append(errs, c.Log.Validate(), c.HTTP.Validate(), c.LK.Validate())...)
+		append(errs, c.Log.Validate(), c.HTTP.Validate(), c.Web.Validate())...)
 }
 
 // Приоритет: 1) аргумент командной строки, 2) переменная окружения, 3) значение по умолчанию.

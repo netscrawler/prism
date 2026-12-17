@@ -13,8 +13,8 @@ import (
 	"support_bot/internal/api/http/authmw"
 	"support_bot/internal/api/http/handlers"
 	"support_bot/internal/auth"
-	"support_bot/internal/lk"
 	"support_bot/internal/pkg/httplib"
+	"support_bot/internal/web"
 
 	"github.com/stretchr/testify/require"
 )
@@ -31,123 +31,123 @@ var deliveryWriteRoles = map[string]bool{
 
 // routeRoles задаёт ожидания для защищённых маршрутов по §4.1 ТЗ ЛК.
 var routeRoles = map[string]map[string]bool{
-	"GET /api/v1/lk/audit":         {auth.RoleAdmin: true},
-	"GET /api/v1/lk/system/status": {auth.RoleAdmin: true},
-	"GET /api/v1/lk/scripts": {
+	"GET /api/v1/audit":         {auth.RoleAdmin: true},
+	"GET /api/v1/system/status": {auth.RoleAdmin: true},
+	"GET /api/v1/scripts": {
 		auth.RoleAdmin: true, auth.RoleEditor: true,
 	},
-	"GET /api/v1/lk/scripts/{id}": {
+	"GET /api/v1/scripts/{id}": {
 		auth.RoleAdmin: true, auth.RoleEditor: true,
 	},
-	"GET /api/v1/lk/scripts/{id}/versions": {
+	"GET /api/v1/scripts/{id}/versions": {
 		auth.RoleAdmin: true, auth.RoleEditor: true,
 	},
-	"GET /api/v1/lk/scripts/{id}/versions/{version}": {
+	"GET /api/v1/scripts/{id}/versions/{version}": {
 		auth.RoleAdmin: true, auth.RoleEditor: true,
 	},
-	"GET /api/v1/lk/scripts/{id}/diff": {
+	"GET /api/v1/scripts/{id}/diff": {
 		auth.RoleAdmin: true, auth.RoleEditor: true,
 	},
-	"POST /api/v1/lk/scripts":               {auth.RoleAdmin: true},
-	"PUT /api/v1/lk/scripts/{id}":           {auth.RoleAdmin: true},
-	"DELETE /api/v1/lk/scripts/{id}":        {auth.RoleAdmin: true},
-	"POST /api/v1/lk/scripts/{id}/rollback": {auth.RoleAdmin: true},
-	"GET /api/v1/lk/schema/report": {
+	"POST /api/v1/scripts":               {auth.RoleAdmin: true},
+	"PUT /api/v1/scripts/{id}":           {auth.RoleAdmin: true},
+	"DELETE /api/v1/scripts/{id}":        {auth.RoleAdmin: true},
+	"POST /api/v1/scripts/{id}/rollback": {auth.RoleAdmin: true},
+	"GET /api/v1/schema/report": {
 		auth.RoleAdmin:  true,
 		auth.RoleEditor: true,
 	},
-	"GET /api/v1/lk/dictionaries": {
+	"GET /api/v1/dictionaries": {
 		auth.RoleAdmin:  true,
 		auth.RoleEditor: true,
 	},
-	"GET /api/v1/lk/components": {
+	"GET /api/v1/components": {
 		auth.RoleAdmin:  true,
 		auth.RoleEditor: true,
 	},
-	"GET /api/v1/lk/reports": {
+	"GET /api/v1/reports": {
 		auth.RoleAdmin: true, auth.RoleEditor: true, auth.RoleViewer: true,
 	},
-	"GET /api/v1/lk/reports/{id}": {
+	"GET /api/v1/reports/{id}": {
 		auth.RoleAdmin: true, auth.RoleEditor: true, auth.RoleViewer: true,
 	},
-	"GET /api/v1/lk/reports/{id}/params/{name}/options": {
+	"GET /api/v1/reports/{id}/params/{name}/options": {
 		auth.RoleAdmin: true, auth.RoleEditor: true, auth.RoleViewer: true,
 	},
-	"POST /api/v1/lk/reports/{id}/dashboards/{node_id}/live": {
+	"POST /api/v1/reports/{id}/dashboards/{node_id}/live": {
 		auth.RoleAdmin: true, auth.RoleEditor: true, auth.RoleViewer: true,
 	},
-	"GET /api/v1/lk/reports/{id}/dashboards/{node_id}/live/{result_id}": {
+	"GET /api/v1/reports/{id}/dashboards/{node_id}/live/{result_id}": {
 		auth.RoleAdmin: true, auth.RoleEditor: true, auth.RoleViewer: true,
 	},
-	"POST /api/v1/lk/reports/{id}/dashboards/{node_id}/click": {
+	"POST /api/v1/reports/{id}/dashboards/{node_id}/click": {
 		auth.RoleAdmin: true, auth.RoleEditor: true, auth.RoleViewer: true,
 	},
-	"GET /api/v1/lk/reports/{id}/dashboards/{node_id}/versions": {
+	"GET /api/v1/reports/{id}/dashboards/{node_id}/versions": {
 		auth.RoleAdmin: true, auth.RoleEditor: true, auth.RoleViewer: true,
 	},
-	"GET /api/v1/lk/reports/{id}/dashboards/{node_id}/versions/{run_id}": {
+	"GET /api/v1/reports/{id}/dashboards/{node_id}/versions/{run_id}": {
 		auth.RoleAdmin: true, auth.RoleEditor: true, auth.RoleViewer: true,
 	},
-	"POST /api/v1/lk/reports": {
+	"POST /api/v1/reports": {
 		auth.RoleAdmin: true, auth.RoleEditor: true,
 	},
-	"POST /api/v1/lk/reports/{id}/runs": {
+	"POST /api/v1/reports/{id}/runs": {
 		auth.RoleAdmin: true, auth.RoleEditor: true, auth.RoleViewer: true,
 	},
-	"GET /api/v1/lk/reports/{id}/links": {
+	"GET /api/v1/reports/{id}/links": {
 		auth.RoleAdmin: true, auth.RoleEditor: true,
 	},
-	"POST /api/v1/lk/reports/{id}/links": {
+	"POST /api/v1/reports/{id}/links": {
 		auth.RoleAdmin: true,
 		editorPublish:  true,
 	},
-	"DELETE /api/v1/lk/links/{id}": {
+	"DELETE /api/v1/links/{id}": {
 		auth.RoleAdmin: true, auth.RoleEditor: true,
 	},
-	"GET /api/v1/lk/runs": {
+	"GET /api/v1/runs": {
 		auth.RoleAdmin: true, auth.RoleEditor: true, auth.RoleViewer: true,
 	},
-	"POST /api/v1/lk/runs/preview": {
+	"POST /api/v1/runs/preview": {
 		auth.RoleAdmin: true, auth.RoleEditor: true,
 	},
-	"GET /api/v1/lk/runs/{id}": {
+	"GET /api/v1/runs/{id}": {
 		auth.RoleAdmin: true, auth.RoleEditor: true, auth.RoleViewer: true,
 	},
-	"GET /api/v1/lk/runs/{id}/artifacts/{artifact_id}": {
+	"GET /api/v1/runs/{id}/artifacts/{artifact_id}": {
 		auth.RoleAdmin: true, auth.RoleEditor: true, auth.RoleViewer: true,
 	},
-	"PUT /api/v1/lk/reports/{id}": {
+	"PUT /api/v1/reports/{id}": {
 		auth.RoleAdmin: true, auth.RoleEditor: true,
 	},
-	"POST /api/v1/lk/reports/validate": {
+	"POST /api/v1/reports/validate": {
 		auth.RoleAdmin: true, auth.RoleEditor: true,
 	},
-	"POST /api/v1/lk/reports/{id}/validate": {
+	"POST /api/v1/reports/{id}/validate": {
 		auth.RoleAdmin: true, auth.RoleEditor: true,
 	},
-	"GET /api/v1/lk/reports/{id}/versions": {
+	"GET /api/v1/reports/{id}/versions": {
 		auth.RoleAdmin: true, auth.RoleEditor: true,
 	},
-	"GET /api/v1/lk/reports/{id}/versions/{version}": {
+	"GET /api/v1/reports/{id}/versions/{version}": {
 		auth.RoleAdmin: true, auth.RoleEditor: true,
 	},
-	"GET /api/v1/lk/reports/{id}/diff": {
+	"GET /api/v1/reports/{id}/diff": {
 		auth.RoleAdmin: true, auth.RoleEditor: true,
 	},
-	"POST /api/v1/lk/reports/{id}/rollback": {
+	"POST /api/v1/reports/{id}/rollback": {
 		auth.RoleAdmin: true, auth.RoleEditor: true,
 	},
-	"POST /api/v1/lk/reports/{id}/archive": {
+	"POST /api/v1/reports/{id}/archive": {
 		auth.RoleAdmin:  true,
 		auth.RoleEditor: true,
 	},
-	"POST /api/v1/lk/reports/{id}/restore": {auth.RoleAdmin: true},
-	"DELETE /api/v1/lk/reports/{id}":       {auth.RoleAdmin: true},
-	"POST /api/v1/lk/reports/{id}/copy": {
+	"POST /api/v1/reports/{id}/restore": {auth.RoleAdmin: true},
+	"DELETE /api/v1/reports/{id}":       {auth.RoleAdmin: true},
+	"POST /api/v1/reports/{id}/copy": {
 		auth.RoleAdmin:  true,
 		auth.RoleEditor: true,
 	},
-	"PUT /api/v1/lk/reports/{id}/access": {
+	"PUT /api/v1/reports/{id}/access": {
 		auth.RoleAdmin:  true,
 		auth.RoleEditor: true,
 	},
@@ -182,129 +182,129 @@ var routeRoles = map[string]map[string]bool{
 	"POST /api/v1/auth/password": {
 		auth.RoleAdmin: true, auth.RoleEditor: true, auth.RoleViewer: true,
 	},
-	"POST /api/v1/lk/users/{user_id}/reset-password": {
+	"POST /api/v1/users/{user_id}/reset-password": {
 		auth.RoleAdmin: true,
 	},
-	"GET /api/v1/lk/ldap-tombstones":         {auth.RoleAdmin: true},
-	"DELETE /api/v1/lk/ldap-tombstones/{id}": {auth.RoleAdmin: true},
-	"GET /api/v1/lk/ldap-mappings":           {auth.RoleAdmin: true},
-	"POST /api/v1/lk/ldap-mappings":          {auth.RoleAdmin: true},
-	"GET /api/v1/lk/ldap-mappings/{id}":      {auth.RoleAdmin: true},
-	"PUT /api/v1/lk/ldap-mappings/{id}":      {auth.RoleAdmin: true},
-	"DELETE /api/v1/lk/ldap-mappings/{id}":   {auth.RoleAdmin: true},
-	"POST /api/v1/lk/ldap-mappings/preview":  {auth.RoleAdmin: true},
-	"GET /api/v1/lk/connections": {
+	"GET /api/v1/ldap-tombstones":         {auth.RoleAdmin: true},
+	"DELETE /api/v1/ldap-tombstones/{id}": {auth.RoleAdmin: true},
+	"GET /api/v1/ldap-mappings":           {auth.RoleAdmin: true},
+	"POST /api/v1/ldap-mappings":          {auth.RoleAdmin: true},
+	"GET /api/v1/ldap-mappings/{id}":      {auth.RoleAdmin: true},
+	"PUT /api/v1/ldap-mappings/{id}":      {auth.RoleAdmin: true},
+	"DELETE /api/v1/ldap-mappings/{id}":   {auth.RoleAdmin: true},
+	"POST /api/v1/ldap-mappings/preview":  {auth.RoleAdmin: true},
+	"GET /api/v1/connections": {
 		auth.RoleAdmin:  true,
 		auth.RoleEditor: true,
 	},
-	"GET /api/v1/lk/connections/{connection_id}": {
+	"GET /api/v1/connections/{connection_id}": {
 		auth.RoleAdmin: true, auth.RoleEditor: true,
 	},
-	"POST /api/v1/lk/connections":                      {auth.RoleAdmin: true},
-	"POST /api/v1/lk/connections/test":                 {auth.RoleAdmin: true},
-	"POST /api/v1/lk/connections/{connection_id}/test": {auth.RoleAdmin: true},
-	"PUT /api/v1/lk/connections/{connection_id}":       {auth.RoleAdmin: true},
-	"DELETE /api/v1/lk/connections/{connection_id}":    {auth.RoleAdmin: true},
-	"GET /api/v1/lk/secrets": {
+	"POST /api/v1/connections":                      {auth.RoleAdmin: true},
+	"POST /api/v1/connections/test":                 {auth.RoleAdmin: true},
+	"POST /api/v1/connections/{connection_id}/test": {auth.RoleAdmin: true},
+	"PUT /api/v1/connections/{connection_id}":       {auth.RoleAdmin: true},
+	"DELETE /api/v1/connections/{connection_id}":    {auth.RoleAdmin: true},
+	"GET /api/v1/secrets": {
 		auth.RoleAdmin: true, auth.RoleEditor: true,
 	},
-	"GET /api/v1/lk/secrets/{id}": {
+	"GET /api/v1/secrets/{id}": {
 		auth.RoleAdmin: true, auth.RoleEditor: true,
 	},
-	"POST /api/v1/lk/secrets":        {auth.RoleAdmin: true},
-	"PUT /api/v1/lk/secrets/{id}":    {auth.RoleAdmin: true},
-	"DELETE /api/v1/lk/secrets/{id}": {auth.RoleAdmin: true},
-	"GET /api/v1/lk/recipients": {
+	"POST /api/v1/secrets":        {auth.RoleAdmin: true},
+	"PUT /api/v1/secrets/{id}":    {auth.RoleAdmin: true},
+	"DELETE /api/v1/secrets/{id}": {auth.RoleAdmin: true},
+	"GET /api/v1/recipients": {
 		auth.RoleAdmin:  true,
 		auth.RoleEditor: true,
 	},
-	"GET /api/v1/lk/recipients/{id}": {
+	"GET /api/v1/recipients/{id}": {
 		auth.RoleAdmin:  true,
 		auth.RoleEditor: true,
 	},
-	"POST /api/v1/lk/recipients":        deliveryWriteRoles,
-	"PUT /api/v1/lk/recipients/{id}":    deliveryWriteRoles,
-	"DELETE /api/v1/lk/recipients/{id}": deliveryWriteRoles,
-	"GET /api/v1/lk/alert-rules": {
+	"POST /api/v1/recipients":        deliveryWriteRoles,
+	"PUT /api/v1/recipients/{id}":    deliveryWriteRoles,
+	"DELETE /api/v1/recipients/{id}": deliveryWriteRoles,
+	"GET /api/v1/alert-rules": {
 		auth.RoleAdmin: true, auth.RoleEditor: true,
 	},
-	"GET /api/v1/lk/alert-rules/{id}": {
+	"GET /api/v1/alert-rules/{id}": {
 		auth.RoleAdmin: true, auth.RoleEditor: true,
 	},
-	"POST /api/v1/lk/alert-rules":        deliveryWriteRoles,
-	"PUT /api/v1/lk/alert-rules/{id}":    deliveryWriteRoles,
-	"DELETE /api/v1/lk/alert-rules/{id}": deliveryWriteRoles,
-	"GET /api/v1/lk/chats": {
+	"POST /api/v1/alert-rules":        deliveryWriteRoles,
+	"PUT /api/v1/alert-rules/{id}":    deliveryWriteRoles,
+	"DELETE /api/v1/alert-rules/{id}": deliveryWriteRoles,
+	"GET /api/v1/chats": {
 		auth.RoleAdmin:  true,
 		auth.RoleEditor: true,
 	},
-	"GET /api/v1/lk/chats/{id}": {
+	"GET /api/v1/chats/{id}": {
 		auth.RoleAdmin:  true,
 		auth.RoleEditor: true,
 	},
-	"POST /api/v1/lk/chats":        deliveryWriteRoles,
-	"PUT /api/v1/lk/chats/{id}":    deliveryWriteRoles,
-	"DELETE /api/v1/lk/chats/{id}": deliveryWriteRoles,
-	"GET /api/v1/lk/crons": {
+	"POST /api/v1/chats":        deliveryWriteRoles,
+	"PUT /api/v1/chats/{id}":    deliveryWriteRoles,
+	"DELETE /api/v1/chats/{id}": deliveryWriteRoles,
+	"GET /api/v1/crons": {
 		auth.RoleAdmin:  true,
 		auth.RoleEditor: true,
 	},
-	"GET /api/v1/lk/crons/{id}": {
+	"GET /api/v1/crons/{id}": {
 		auth.RoleAdmin:  true,
 		auth.RoleEditor: true,
 	},
-	"POST /api/v1/lk/crons":        deliveryWriteRoles,
-	"PUT /api/v1/lk/crons/{id}":    deliveryWriteRoles,
-	"DELETE /api/v1/lk/crons/{id}": deliveryWriteRoles,
-	"GET /api/v1/lk/users": {
+	"POST /api/v1/crons":        deliveryWriteRoles,
+	"PUT /api/v1/crons/{id}":    deliveryWriteRoles,
+	"DELETE /api/v1/crons/{id}": deliveryWriteRoles,
+	"GET /api/v1/users": {
 		auth.RoleAdmin: true,
 	},
-	"POST /api/v1/lk/users": {
+	"POST /api/v1/users": {
 		auth.RoleAdmin: true,
 	},
-	"GET /api/v1/lk/users/{user_id}": {
+	"GET /api/v1/users/{user_id}": {
 		auth.RoleAdmin: true,
 	},
-	"PUT /api/v1/lk/users/{user_id}": {
+	"PUT /api/v1/users/{user_id}": {
 		auth.RoleAdmin: true,
 	},
-	"DELETE /api/v1/lk/users/{user_id}": {
+	"DELETE /api/v1/users/{user_id}": {
 		auth.RoleAdmin: true,
 	},
-	"POST /api/v1/lk/users/{user_id}/unlock": {
+	"POST /api/v1/users/{user_id}/unlock": {
 		auth.RoleAdmin: true,
 	},
-	"DELETE /api/v1/lk/users/{user_id}/telegram-link": {
+	"DELETE /api/v1/users/{user_id}/telegram-link": {
 		auth.RoleAdmin: true,
 	},
-	"DELETE /api/v1/lk/users/{user_id}/sessions": {
+	"DELETE /api/v1/users/{user_id}/sessions": {
 		auth.RoleAdmin: true,
 	},
-	"GET /api/v1/lk/users/{user_id}/tokens": {
+	"GET /api/v1/users/{user_id}/tokens": {
 		auth.RoleAdmin: true,
 	},
-	"DELETE /api/v1/lk/users/{user_id}/tokens/{token_id}": {
+	"DELETE /api/v1/users/{user_id}/tokens/{token_id}": {
 		auth.RoleAdmin: true,
 	},
-	"GET /api/v1/lk/groups": {
+	"GET /api/v1/groups": {
 		auth.RoleAdmin:  true,
 		auth.RoleEditor: true,
 	},
-	"POST /api/v1/lk/groups":              {auth.RoleAdmin: true},
-	"GET /api/v1/lk/groups/{group_id}":    {auth.RoleAdmin: true},
-	"PUT /api/v1/lk/groups/{group_id}":    {auth.RoleAdmin: true},
-	"DELETE /api/v1/lk/groups/{group_id}": {auth.RoleAdmin: true},
+	"POST /api/v1/groups":              {auth.RoleAdmin: true},
+	"GET /api/v1/groups/{group_id}":    {auth.RoleAdmin: true},
+	"PUT /api/v1/groups/{group_id}":    {auth.RoleAdmin: true},
+	"DELETE /api/v1/groups/{group_id}": {auth.RoleAdmin: true},
 }
 
-// newServer строит сервер с включённым lk — как в openapi_test.
+// newServer строит сервер с включённым веб-доступом — как в openapi_test.
 func newServer() *Server {
 	log := slog.New(slog.DiscardHandler)
 
 	return New(
 		&Config{MaxBodyBytes: 1024},
-		&lk.Config{Enabled: true},
+		&web.Config{Enabled: true},
 		handlers.NewHandler(notFoundProvider{}, log),
-		testLK(log),
+		testWeb(log),
 		log,
 	)
 }
@@ -450,15 +450,15 @@ func matrixRequest(t *testing.T, operation string) *http.Request {
 		path = strings.ReplaceAll(pattern, "{token}", strings.Repeat("A", 43))
 	case "POST /api/v1/auth/login":
 		body = ""
-	case "POST /api/v1/lk/reports/{id}/rollback":
+	case "POST /api/v1/reports/{id}/rollback":
 		body = `{"version":1}`
-	case "POST /api/v1/lk/reports/{id}/copy":
+	case "POST /api/v1/reports/{id}/copy":
 		body = `{"name":"Copy"}`
-	case "PUT /api/v1/lk/reports/{id}/access":
+	case "PUT /api/v1/reports/{id}/access":
 		body = `{"all":false,"groups":[]}`
-	case "POST /api/v1/lk/reports/{id}/links":
+	case "POST /api/v1/reports/{id}/links":
 		body = `{"confirm":true,"expires_at":null}`
-	case "POST /api/v1/lk/reports/{id}/runs":
+	case "POST /api/v1/reports/{id}/runs":
 		body = `{"mode":"file","report_revision":1}`
 	}
 
@@ -476,7 +476,7 @@ func matrixRequest(t *testing.T, operation string) *http.Request {
 
 // TestPostgresA04SessionOnly verifies the authentication method gates at the API boundary.
 func TestPostgresA04SessionOnly(t *testing.T) {
-	fixture := newLKRunFixture(t, 2)
+	fixture := newWebRunFixture(t, 2)
 	_, token := fixture.account(t, auth.RoleAdmin)
 
 	for _, operation := range []string{
@@ -486,9 +486,9 @@ func TestPostgresA04SessionOnly(t *testing.T) {
 		"GET /api/v1/auth/sessions",
 		"DELETE /api/v1/auth/sessions/{session_id}",
 		"POST /api/v1/auth/password",
-		"POST /api/v1/lk/users/{user_id}/reset-password",
-		"DELETE /api/v1/lk/users/{user_id}/sessions",
-		"DELETE /api/v1/lk/users/{user_id}/telegram-link",
+		"POST /api/v1/users/{user_id}/reset-password",
+		"DELETE /api/v1/users/{user_id}/sessions",
+		"DELETE /api/v1/users/{user_id}/telegram-link",
 	} {
 		t.Run(operation, func(t *testing.T) {
 			request := matrixRequest(t, operation)

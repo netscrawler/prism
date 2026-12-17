@@ -22,7 +22,7 @@ const (
 	getTokSQL = "from api_tokens t join accounts a"
 	// touchTokSQL — фрагмент SQL-запроса, используемый тестовым ожиданием.
 	touchTokSQL = "update api_tokens"
-	// rawToken — секретный токен тестового запроса.
+	// rawToken — ранее выпущенный токен, который должен оставаться действующим.
 	rawToken = "lk_secret"
 )
 
@@ -147,8 +147,8 @@ func TestCreateToken(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if !strings.HasPrefix(got.Token, tokenPrefix) || len(got.Token) != 46 ||
-		got.Prefix != got.Token[:11] {
+	if !strings.HasPrefix(got.Token, tokenPrefix) || len(got.Token) != 47 ||
+		got.Prefix != got.Token[:12] {
 		t.Fatalf("token=%q prefix=%q", got.Token, got.Prefix)
 	}
 

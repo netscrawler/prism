@@ -74,7 +74,7 @@ where j.id = $2::uuid
   and j.author_id = $4::uuid
   and case when j.kind = 'preview' then $5::boolean
            else not r.archived and ($5::boolean or
-                (j.kind in ('web', 'lk') and report_visible_to(r.id, r.active, r.archived, r.all_access, $4::uuid)))
+                (j.kind in ('web', 'telegram') and report_visible_to(r.id, r.active, r.archived, r.all_access, $4::uuid)))
       end
 `
 

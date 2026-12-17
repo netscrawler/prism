@@ -17,11 +17,11 @@ import (
 
 const (
 	api          = "/api/v1"
-	reportsPath  = api + "/lk/reports"
-	accountsPath = api + "/lk/users"
-	groupsPath   = api + "/lk/groups"
-	runsPath     = api + "/lk/runs"
-	auditPath    = api + "/lk/audit"
+	reportsPath  = api + "/reports"
+	accountsPath = api + "/users"
+	groupsPath   = api + "/groups"
+	runsPath     = api + "/runs"
+	auditPath    = api + "/audit"
 )
 
 var (

@@ -48,7 +48,7 @@ with visible as (
       and (sqlc.narg(created_from)::timestamptz is null or j.created_at >= sqlc.narg(created_from)::timestamptz)
       and (sqlc.narg(created_to)::timestamptz is null or j.created_at < sqlc.narg(created_to)::timestamptz)
       and case when sqlc.arg(privileged)::boolean then j.kind <> 'preview' or j.author_id = sqlc.arg(account_id)::uuid
-               else j.author_id = sqlc.arg(account_id)::uuid and j.kind in ('web', 'lk', 'view')
+               else j.author_id = sqlc.arg(account_id)::uuid and j.kind in ('web', 'telegram', 'view')
                    and report_visible_to(r.id, r.active, r.archived, r.all_access, sqlc.arg(account_id)::uuid)
           end
 ), page as (
@@ -74,7 +74,7 @@ with visible as (
                    and j.state not in ('queued', 'running', 'skipped')
                    and case when j.kind = 'preview' then sqlc.arg(privileged)::boolean and j.state = 'succeeded'
                             else r.id is not null and not r.archived and (sqlc.arg(privileged)::boolean or
-                                 (j.kind in ('web', 'lk') and report_visible_to(r.id, r.active, r.archived, r.all_access, sqlc.arg(account_id)::uuid)))
+                                 (j.kind in ('web', 'telegram') and report_visible_to(r.id, r.active, r.archived, r.all_access, sqlc.arg(account_id)::uuid)))
                        end
                then (
                    select jsonb_agg(to_jsonb(a) order by a.id)
@@ -99,7 +99,6 @@ with visible as (
                ), '[]'::jsonb)
            end as deliveries,
            case
-               when j.kind = 'lk' then 'telegram'
                when j.kind = 'web' and j.snapshot ->> 'telegram_chat_id' is not null then 'telegram'
                when j.kind = 'web' then 'file'
                else j.kind

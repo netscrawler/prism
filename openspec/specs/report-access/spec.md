@@ -7,7 +7,7 @@
 ## Requirements
 
 ### Requirement: Назначение доступа
-`PUT /lk/reports/{id}/access` `{all, groups}` SHALL полностью заменять назначение доступа при совпадении `If-Match`, не создавать новую версию DSL, увеличивать revision и писаться в аудит. Доступно admin и editor.
+`PUT /api/v1/reports/{id}/access` `{all, groups}` SHALL полностью заменять назначение доступа при совпадении `If-Match`, не создавать новую версию DSL, увеличивать revision и писаться в аудит. Доступно admin и editor.
 
 #### Scenario: ETag после смены доступа
 - **WHEN** editor меняет группы отчёта

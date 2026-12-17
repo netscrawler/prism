@@ -37,7 +37,7 @@ func TestClientIP(t *testing.T) {
 
 // TestCSRFAndOrigin проверяет проверки CSRF и Origin для изменяющих запросов.
 func TestCSRFAndOrigin(t *testing.T) {
-	h := CSRF("https://lk.example")(
+	h := CSRF("https://web.example")(
 		http.HandlerFunc(
 			func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) },
 		),
@@ -48,7 +48,7 @@ func TestCSRFAndOrigin(t *testing.T) {
 		auth.WithPrincipal(req.Context(), auth.Principal{CSRFToken: "token"}),
 	)
 	req.Header.Set("X-Csrf-Token", "token")
-	req.Header.Set("Origin", "https://lk.example")
+	req.Header.Set("Origin", "https://web.example")
 
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, req)
@@ -62,7 +62,7 @@ func TestCSRFAndOrigin(t *testing.T) {
 
 	rec = httptest.NewRecorder()
 	CheckOrigin(
-		"https://lk.example",
+		"https://web.example",
 	)(
 		http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}),
 	).ServeHTTP(rec, bad)
@@ -96,7 +96,7 @@ func TestGates(t *testing.T) {
 	}
 
 	req = httptest.NewRequest(http.MethodPost, "/", http.NoBody)
-	req.Pattern = "POST /api/v1/lk/users"
+	req.Pattern = "POST /api/v1/users"
 	req = req.WithContext(
 		auth.WithPrincipal(
 			req.Context(),

@@ -34,7 +34,7 @@ func TestPostgresLDAPSyncCancelsQueuedRunsWithoutCredentials(t *testing.T) {
 
 	_, err = pool.Exec(ctx, `
 		insert into runs (id, kind, state, author_id)
-		values ($1, 'lk', 'queued', $2)
+		values ($1, 'telegram', 'queued', $2)
 	`, runID, accountID)
 	require.NoError(t, err)
 

@@ -1,4 +1,4 @@
-// Command loadtest seeds and exercises an isolated, loopback-only LK test server.
+// Command loadtest seeds and exercises an isolated, loopback-only test server.
 package main
 
 import (
@@ -49,7 +49,7 @@ func parseArgs(args []string) (string, config, error) {
 		&cfg.baseURL,
 		"base-url",
 		"",
-		"loopback HTTP URL of the isolated LK server",
+		"loopback HTTP URL of the isolated server",
 	)
 	flags.StringVar(
 		&cfg.stubURL,

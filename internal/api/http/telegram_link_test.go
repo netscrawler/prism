@@ -14,8 +14,8 @@ import (
 	"support_bot/internal/api/http/handlers"
 	"support_bot/internal/audit"
 	"support_bot/internal/auth"
-	"support_bot/internal/lk"
 	"support_bot/internal/pkg/httplib"
+	"support_bot/internal/web"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgtype"
@@ -42,7 +42,7 @@ func telegramLinkServer(t *testing.T) (*Server, pgxmock.PgxPoolIface) {
 	})
 
 	log := slog.New(slog.DiscardHandler)
-	deps := testLK(log)
+	deps := testWeb(log)
 
 	deps.Sessions = auth.NewSessions(pool)
 	deps.Auth = handlers.NewAuthHandler(
@@ -57,7 +57,7 @@ func telegramLinkServer(t *testing.T) (*Server, pgxmock.PgxPoolIface) {
 	deps.Users = handlers.NewUsersHandler(nil, deps.Sessions, 1024, log)
 
 	return New(
-		&Config{MaxBodyBytes: 1024}, &lk.Config{Enabled: true},
+		&Config{MaxBodyBytes: 1024}, &web.Config{Enabled: true},
 		handlers.NewHandler(notFoundProvider{}, log), deps, log,
 	), pool
 }
@@ -205,7 +205,7 @@ func TestServer_IssueTelegramLinkCodeRejectsBearer(t *testing.T) {
 	id := pgtype.UUID{Bytes: uuid.New(), Valid: true}
 	now := time.Now()
 
-	const token = "lk_telegram-link-test"
+	const token = "api_telegram-link-test"
 
 	pool.ExpectQuery("from api_tokens t join accounts a").
 		WithArgs(auth.HashToken(token)).
@@ -330,7 +330,7 @@ func TestServer_AdminUnlinkTelegramRequiresCurrentRevision(t *testing.T) {
 	}
 	target := pgtype.UUID{Bytes: uuid.New(), Valid: true}
 	targetID := uuid.UUID(target.Bytes).String()
-	path := "/api/v1/lk/users/" + targetID + "/telegram-link"
+	path := "/api/v1/users/" + targetID + "/telegram-link"
 	tag := httplib.ETag("user", targetID, 4)
 
 	lookupGate(pool, false)
@@ -411,7 +411,7 @@ func TestServer_AdminUnlinkTelegramRechecksActor(t *testing.T) {
 			}
 			target := pgtype.UUID{Bytes: uuid.New(), Valid: true}
 			targetID := uuid.UUID(target.Bytes).String()
-			path := "/api/v1/lk/users/" + targetID + "/telegram-link"
+			path := "/api/v1/users/" + targetID + "/telegram-link"
 
 			lookupGate(pool, false)
 			expectAdminTelegramLinkLocks(

@@ -1,0 +1,262 @@
+package handlers
+
+import (
+	"fmt"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"testing"
+	"time"
+
+	"support_bot/internal/auth"
+	"support_bot/internal/service"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgtype"
+	"github.com/pashagolub/pgxmock/v4"
+	"github.com/stretchr/testify/require"
+)
+
+const (
+	reportsURL     = "/api/v1/reports"
+	reportsTestDSL = `{
+	"schema_version":2, "name":"usage", "title":"Usage",
+	"x-ui":{"hidden":"details"},
+	"parameters":[
+		{"name":"site", "type":"string", "title":"Site", "required":true,
+		 "default":"Moscow", "pattern":"^M", "options_from":{"node":"query", "field":"site"}}
+	],
+	"nodes":[
+		{"id":"query","component":"xf.sql","properties":{"sql":"select data"}},
+		{"id":"chart","component":"snk.report","properties":{
+		 "title":"Chart","formats":["html","csv"],"file_name":"private",
+		 "layout":{"page":{"orientation":"portrait"}}}},
+		{"id":"download","component":"snk.report","properties":{"formats":["pdf"]}}
+	]
+}`
+)
+
+func TestReportDetail(t *testing.T) {
+	t.Parallel()
+
+	reportID, accountID := uuid.New(), uuid.New()
+	now := time.Date(2026, 12, 15, 0, 0, 0, 0, time.UTC)
+
+	for _, tt := range []struct {
+		name    string
+		role    string
+		visible bool
+		want    int
+	}{
+		{"hidden viewer report", auth.RoleViewer, false, http.StatusNotFound},
+		{"visible viewer report", auth.RoleViewer, true, http.StatusOK},
+		{"editor report", auth.RoleEditor, false, http.StatusOK},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			h, pool := testReportsHandler(t)
+			privileged := tt.role == auth.RoleEditor
+			pool.ExpectQuery("GetReport").
+				WithArgs(pg(accountID), privileged, pg(reportID)).
+				WillReturnRows(pgxmock.NewRows([]string{
+					"id",
+					"name",
+					"dsl",
+					"archived",
+					"revision",
+					"updated_at",
+					"updated_by_id",
+					"updated_by_login",
+					"all_access",
+					"viewer_visible",
+					"groups",
+					"desired_revision",
+					"applied_revision",
+					"scheduler_state",
+					"version",
+				}).AddRow(
+					pg(
+						reportID,
+					), "usage", []byte(reportsTestDSL), privileged, int64(7),
+					pgtype.Timestamptz{
+						Time:  now,
+						Valid: true,
+					}, pgtype.UUID{}, "ctl",
+					false, tt.visible, []pgtype.UUID{}, int64(4), int64(3), "pending", int32(1),
+				),
+				)
+
+			req := testReportsRequest(
+				reportsURL+"/"+reportID.String(),
+				accountID,
+				tt.role,
+			)
+			req.SetPathValue("id", reportID.String())
+
+			rec := httptest.NewRecorder()
+			h.Get(rec, req)
+			require.Equal(t, tt.want, rec.Code)
+
+			if privileged {
+				require.Equal(
+					t,
+					fmt.Sprintf(`"report:%s:7"`, reportID),
+					rec.Header().Get("ETag"),
+				)
+				require.JSONEq(t, fmt.Sprintf(`{
+					"id":%q,"dsl":%s,"version":1,"revision":7,"archived":true,
+					"updated_at":"2026-12-15T00:00:00Z","updated_by":{"id":null,"login":"ctl"},
+					"access":{"all":false,"groups":[]},
+					"scheduler":{"desired_revision":4,"applied_revision":3,"state":"pending"}
+				}`, reportID.String(), reportsTestDSL), rec.Body.String())
+
+				return
+			}
+
+			require.Empty(t, rec.Header().Get("ETag"))
+
+			if tt.want == http.StatusNotFound {
+				require.Contains(t, rec.Body.String(), `"error":"not_found"`)
+				require.NotContains(t, rec.Body.String(), reportID.String())
+
+				return
+			}
+
+			require.JSONEq(t, fmt.Sprintf(`{
+				"id":%q,"name":"usage","title":"Usage","revision":7,"uses_period":true,
+				"default_period":"today","period_presets":["today","yesterday","week","month"],
+				"parameters":[{"name":"site","type":"string","title":"Site","required":true,"default":"Moscow"}],
+				"outputs":[
+					{"node_id":"chart","title":"Chart","formats":["html","csv"],"dashboard":true},
+					{"node_id":"download","title":"Usage","formats":["pdf"],"dashboard":false}
+				]
+			}`, reportID.String()), rec.Body.String())
+		})
+	}
+}
+
+func TestReportsList(t *testing.T) {
+	t.Parallel()
+
+	reportID, accountID := uuid.New(), uuid.New()
+	now := time.Date(2026, 12, 15, 0, 0, 0, 0, time.UTC)
+
+	for _, tt := range []struct {
+		role       string
+		privileged bool
+		want       string
+	}{
+		{auth.RoleViewer, false, `{"id":%q,"name":"usage","title":"Usage","uses_period":false}`},
+		{auth.RoleAdmin, true, `{
+			"id":%q,"name":"usage","title":"Usage","active":true,"archived":false,
+			"all":true,"groups":[],"updated_at":"2026-12-15T00:00:00Z","last_run_status":null
+		}`},
+	} {
+		t.Run(tt.role, func(t *testing.T) {
+			t.Parallel()
+
+			h, pool := testReportsHandler(t)
+			pool.ExpectQuery("CountReports").
+				WithArgs(tt.privileged, pg(accountID), false, (*bool)(nil), pgtype.UUID{}, "usage").
+				WillReturnRows(pgxmock.NewRows([]string{"count"}).AddRow(int64(3)))
+			pool.ExpectQuery("ListReports").
+				WithArgs(tt.privileged, pg(accountID), false, (*bool)(nil), pgtype.UUID{}, "usage", int64(2), int32(1)).
+				WillReturnRows(pgxmock.NewRows([]string{
+					"id",
+					"name",
+					"title",
+					"uses_period",
+					"active",
+					"archived",
+					"all_access",
+					"updated_at",
+					"groups",
+					"last_run_status",
+				}).AddRow(
+					pg(reportID), "usage", "Usage", false, true, false, true,
+					pgtype.Timestamptz{
+						Time:  now,
+						Valid: true,
+					}, []pgtype.UUID{}, "",
+				),
+				)
+
+			req := testReportsRequest(
+				reportsURL+"?limit=1&offset=2&q=usage",
+				accountID,
+				tt.role,
+			)
+			rec := httptest.NewRecorder()
+			h.List(rec, req)
+			require.Equal(t, http.StatusOK, rec.Code)
+			require.JSONEq(
+				t,
+				`{"total":3,"items":[`+fmt.Sprintf(
+					tt.want,
+					reportID.String(),
+				)+`]}`,
+				rec.Body.String(),
+			)
+		})
+	}
+}
+
+func TestReportListFilter(t *testing.T) {
+	t.Parallel()
+
+	groupID := uuid.New()
+	req := httptest.NewRequest(
+		http.MethodGet,
+		reportsURL+"?active=false&archived=true&group_id="+groupID.String()+"&offset=2147483648",
+		http.NoBody,
+	)
+	filter, queryErr := reportListFilter(req)
+	require.Nil(t, queryErr)
+	require.NotNil(t, filter.Active)
+	require.False(t, *filter.Active)
+	require.True(t, filter.Archived)
+	require.Equal(t, &groupID, filter.GroupID)
+	require.EqualValues(t, 2147483648, filter.Offset)
+
+	for _, query := range []string{
+		"active=true&active=false", "archived=yes", "group_id=", "q=%00", "q=%ff", "q=%",
+	} {
+		req := httptest.NewRequest(
+			http.MethodGet,
+			reportsURL+"?"+query,
+			http.NoBody,
+		)
+		_, queryErr := reportListFilter(req)
+		require.NotNil(t, queryErr, "%s", query)
+		require.Equal(t, http.StatusBadRequest, queryErr.Code)
+	}
+}
+
+func testReportsHandler(t *testing.T) (*ReportsHandler, pgxmock.PgxPoolIface) {
+	t.Helper()
+
+	pool, err := pgxmock.NewPool()
+	require.NoError(t, err)
+	t.Cleanup(pool.Close)
+	t.Cleanup(func() { require.NoError(t, pool.ExpectationsWereMet()) })
+
+	return NewReportsHandler(
+		service.NewReportReader(pool),
+		nil,
+		nil,
+		slog.New(slog.DiscardHandler),
+	), pool
+}
+
+func testReportsRequest(
+	url string,
+	accountID uuid.UUID,
+	role string,
+) *http.Request {
+	req := httptest.NewRequest(http.MethodGet, url, http.NoBody)
+
+	return req.WithContext(auth.WithPrincipal(req.Context(), auth.Principal{
+		AccountID: accountID, Role: role,
+	}))
+}

@@ -183,7 +183,7 @@ func TestRouterAccountAccess(t *testing.T) {
 		require.Equal(t, telegramID, chatID)
 		require.Equal(t, reportID, request.ReportID)
 		require.EqualValues(t, 7, request.ReportRevision)
-		require.Equal(t, string(models.RunKindLK), request.Mode)
+		require.Equal(t, string(models.RunKindTelegram), request.Mode)
 		require.NotNil(t, request.Period)
 		require.Equal(t, "yesterday", *request.Period.Preset)
 

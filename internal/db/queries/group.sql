@@ -1,5 +1,5 @@
 -- group.sql
--- Access groups and account-group membership (LK users admin).
+-- Access groups and account-group membership (users admin).
 
 -- name: CreateAccessGroup :one
 insert into access_groups (id, name, name_norm)

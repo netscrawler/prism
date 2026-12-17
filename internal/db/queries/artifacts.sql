@@ -41,7 +41,7 @@ where j.id = sqlc.arg(run_id)::uuid
   and j.author_id = sqlc.arg(account_id)::uuid
   and case when j.kind = 'preview' then sqlc.arg(privileged)::boolean
            else not r.archived and (sqlc.arg(privileged)::boolean or
-                (j.kind in ('web', 'lk') and report_visible_to(r.id, r.active, r.archived, r.all_access, sqlc.arg(account_id)::uuid)))
+                (j.kind in ('web', 'telegram') and report_visible_to(r.id, r.active, r.archived, r.all_access, sqlc.arg(account_id)::uuid)))
       end;
 
 -- name: ListExpiredArtifacts :many

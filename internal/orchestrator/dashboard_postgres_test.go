@@ -123,7 +123,7 @@ func TestPostgresDashboardVersionsAreProductionResults(t *testing.T) {
 	require.Equal(t, original, unchanged)
 
 	for _, kind := range []models.RunKind{
-		models.RunKindWeb, models.RunKindLK, models.RunKindTest, models.RunKindPublic,
+		models.RunKindWeb, models.RunKindTelegram, models.RunKindTest, models.RunKindPublic,
 		models.RunKindPreview, "view", "cleanup",
 	} {
 		report.RunID = uuid.New()

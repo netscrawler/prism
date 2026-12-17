@@ -14,12 +14,12 @@ import (
 	"support_bot/internal/config"
 	"support_bot/internal/delivery/smb"
 	"support_bot/internal/delivery/smtp"
-	"support_bot/internal/lk"
 	maxbot "support_bot/internal/max_bot"
 	"support_bot/internal/pkg/retry"
 	"support_bot/internal/pkg/secret"
 	"support_bot/internal/postgres"
 	tgbot "support_bot/internal/tg_bot"
+	"support_bot/internal/web"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -197,7 +197,7 @@ runs:
 	t.Setenv("ARTIFACTS_RETENTION", "0s")
 
 	cfg = loadYAML(t, `
-lk:
+web:
   enabled: true
 storage:
   path: " "
@@ -450,20 +450,20 @@ func TestValidate(t *testing.T) {
 			},
 		},
 		{
-			name:    "lk включён без public_origin",
-			mutate:  func(c *config.Config) { c.LK.Enabled = true },
-			wantErr: []string{"lk.public_origin"},
+			name:    "web включён без public_origin",
+			mutate:  func(c *config.Config) { c.Web.Enabled = true },
+			wantErr: []string{"web.public_origin"},
 		},
 		{
-			name: "lk плохой CIDR",
+			name: "web плохой CIDR",
 			mutate: func(c *config.Config) {
-				c.LK = lk.Config{
+				c.Web = web.Config{
 					Enabled:        true,
-					PublicOrigin:   "https://lk.example.com",
+					PublicOrigin:   "https://web.example.com",
 					TrustedProxies: []string{"10.0.0.0/33"},
 				}
 			},
-			wantErr: []string{"lk.trusted_proxies"},
+			wantErr: []string{"web.trusted_proxies"},
 		},
 		{
 			name: "две ошибки разом",
@@ -502,12 +502,12 @@ func TestValidate(t *testing.T) {
 func TestLoadLDAPConfig(t *testing.T) {
 	cfg := loadYAML(
 		t,
-		"lk:\n  ldap:\n    servers: [ad.example.com:636]\n    mode: ldaps\n    base_dn: dc=example,dc=com\n    bind_dn: cn=svc,dc=example,dc=com\n    bind_password: ldap-secret-17\n",
+		"web:\n  ldap:\n    servers: [ad.example.com:636]\n    mode: ldaps\n    base_dn: dc=example,dc=com\n    bind_dn: cn=svc,dc=example,dc=com\n    bind_password: ldap-secret-17\n",
 	)
-	require.NotNil(t, cfg.LK.LDAP)
-	require.Equal(t, "ldaps", cfg.LK.LDAP.Mode)
-	require.Equal(t, []string{"ad.example.com:636"}, cfg.LK.LDAP.Servers)
-	require.Equal(t, "sAMAccountName", cfg.LK.LDAP.EffectiveLoginAttribute())
-	require.Equal(t, "5s", cfg.LK.LDAP.EffectiveTimeout().String())
+	require.NotNil(t, cfg.Web.LDAP)
+	require.Equal(t, "ldaps", cfg.Web.LDAP.Mode)
+	require.Equal(t, []string{"ad.example.com:636"}, cfg.Web.LDAP.Servers)
+	require.Equal(t, "sAMAccountName", cfg.Web.LDAP.EffectiveLoginAttribute())
+	require.Equal(t, "5s", cfg.Web.LDAP.EffectiveTimeout().String())
 	require.Equal(t, "***", secret.Redact("ldap-secret-17"))
 }

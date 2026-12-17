@@ -38,9 +38,9 @@ var SessionOnly = []string{
 	"GET /api/v1/auth/sessions",
 	"DELETE /api/v1/auth/sessions/{session_id}",
 	"POST /api/v1/auth/password",
-	"POST /api/v1/lk/users/{user_id}/reset-password",
-	"DELETE /api/v1/lk/users/{user_id}/sessions",
-	"DELETE /api/v1/lk/users/{user_id}/telegram-link",
+	"POST /api/v1/users/{user_id}/reset-password",
+	"DELETE /api/v1/users/{user_id}/sessions",
+	"DELETE /api/v1/users/{user_id}/telegram-link",
 }
 
 // passwordChangeAllowed перечисляет маршруты, разрешённые до обязательной смены пароля.

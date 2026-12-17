@@ -28,6 +28,7 @@ sql:
       - "migrations/init.sql/023_dashboard_versions.sql"
       - "migrations/init.sql/024_live_results.sql"
       - "migrations/init.sql/025_script_versions.sql"
+      - "migrations/init.sql/026_telegram_run_kind.sql"
     gen:
       go:
         package: "sqlcgen"

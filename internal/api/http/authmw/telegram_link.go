@@ -33,7 +33,7 @@ func auditTelegramLinkDenials(
 		case "POST /api/v1/auth/telegram-link":
 			action = auth.AuditTelegramLinkIssue
 		case "DELETE /api/v1/auth/telegram-link",
-			"DELETE /api/v1/lk/users/{user_id}/telegram-link":
+			"DELETE /api/v1/users/{user_id}/telegram-link":
 			action = auth.AuditTelegramLinkUnlink
 		default:
 			next.ServeHTTP(w, r)

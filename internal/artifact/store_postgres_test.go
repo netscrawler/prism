@@ -98,7 +98,7 @@ func TestPostgresArtifactParallelQuotaAndExpiration(t *testing.T) {
 	require.ErrorIs(t, err, ErrExpired)
 
 	_, err = pool.Exec(t.Context(), `
-		insert into runs (id, kind, state) values ($1, 'lk', 'running')
+		insert into runs (id, kind, state) values ($1, 'telegram', 'running')
 	`, key.RunID)
 	require.NoError(t, err)
 

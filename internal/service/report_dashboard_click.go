@@ -138,14 +138,14 @@ func (r *ReportReader) ResolveDashboardClick(
 
 func (r *ReportReader) dashboardClickTarget(
 	ctx context.Context, p auth.Principal, name string,
-) (sqlcgen.GetLKReportRow, error) {
+) (sqlcgen.GetReportRow, error) {
 	row, err := r.q.GetAnyReportRowByName(ctx, name)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return sqlcgen.GetLKReportRow{}, models.ErrNotFound
+		return sqlcgen.GetReportRow{}, models.ErrNotFound
 	}
 
 	if err != nil {
-		return sqlcgen.GetLKReportRow{}, fmt.Errorf(
+		return sqlcgen.GetReportRow{}, fmt.Errorf(
 			"read dashboard click target: %w",
 			err,
 		)
@@ -153,11 +153,11 @@ func (r *ReportReader) dashboardClickTarget(
 
 	target, err := r.Get(ctx, p, uuid.UUID(row.ID.Bytes))
 	if err != nil {
-		return sqlcgen.GetLKReportRow{}, err
+		return sqlcgen.GetReportRow{}, err
 	}
 
 	if target.Archived || target.Name != name {
-		return sqlcgen.GetLKReportRow{}, models.ErrNotFound
+		return sqlcgen.GetReportRow{}, models.ErrNotFound
 	}
 
 	return target, nil

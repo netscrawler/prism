@@ -15,7 +15,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func TestPostgresLKPublicLinkManagement(t *testing.T) {
+func TestPostgresPublicLinkManagement(t *testing.T) {
 	t.Parallel()
 
 	f := newReportWriteFixture(t)

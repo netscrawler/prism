@@ -7,7 +7,7 @@
 ## Requirements
 
 ### Requirement: Запрос предпросмотра
-`POST /lk/runs/preview` SHALL принимать `{mode:"preview", dsl, node_id, period?, params?}` с `Idempotency-Key` от editor и admin (viewer — 403). `dsl` проходит полную проверку до создания задания; ошибки — 422 в формате проверки, ошибки параметров — все сразу. `report_revision` не требуется.
+`POST /api/v1/runs/preview` SHALL принимать `{mode:"preview", dsl, node_id, period?, params?}` с `Idempotency-Key` от editor и admin (viewer — 403). `dsl` проходит полную проверку до создания задания; ошибки — 422 в формате проверки, ошибки параметров — все сразу. `report_revision` не требуется.
 
 #### Scenario: Неверные параметры
 - **WHEN** предпросмотр с двумя неверными параметрами

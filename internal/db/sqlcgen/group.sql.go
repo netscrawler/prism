@@ -64,7 +64,7 @@ type CreateAccessGroupParams struct {
 }
 
 // group.sql
-// Access groups and account-group membership (LK users admin).
+// Access groups and account-group membership (users admin).
 func (q *Queries) CreateAccessGroup(ctx context.Context, arg CreateAccessGroupParams) (AccessGroup, error) {
 	row := q.db.QueryRow(ctx, createAccessGroup, arg.ID, arg.Name, arg.NameNorm)
 	var i AccessGroup

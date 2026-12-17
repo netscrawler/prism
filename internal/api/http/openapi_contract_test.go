@@ -13,7 +13,7 @@ import (
 	"strings"
 	"testing"
 
-	openapi "support_bot/docs/lk"
+	openapi "support_bot/docs/api"
 	"support_bot/internal/api/http/authmw"
 	"support_bot/internal/auth"
 
@@ -24,7 +24,7 @@ import (
 )
 
 const (
-	openAPIContractURL = "https://example.test/lk/openapi.json"
+	openAPIContractURL = "https://example.test/api/openapi.json"
 )
 
 type openAPIObject = map[string]any
@@ -103,7 +103,7 @@ func TestOpenAPI_Authentication(t *testing.T) {
 			// Чтение вариантов параметра может поставить пересчёт в очередь.
 			if route.Method != http.MethodGet &&
 				route.Method != http.MethodHead ||
-				route.Pattern == "/api/v1/lk/reports/{id}/params/{name}/options" {
+				route.Pattern == "/api/v1/reports/{id}/params/{name}/options" {
 				cookie["csrfToken"] = []any{}
 			}
 
@@ -364,8 +364,8 @@ func validateOpenAPIResponse(
 // TestOpenAPI_RequestLimits проверяет границы HTTP-декодирования и параметры списка.
 func TestOpenAPI_RequestLimits(t *testing.T) {
 	const (
-		reports = "/api/v1/lk/reports"
-		runs    = "/api/v1/lk/reports/00000000-0000-0000-0000-000000000001/runs"
+		reports = "/api/v1/reports"
+		runs    = "/api/v1/reports/00000000-0000-0000-0000-000000000001/runs"
 	)
 
 	server := newServer()

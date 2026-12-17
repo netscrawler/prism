@@ -69,7 +69,7 @@ func TestPostgresRunDeliveryIntents(t *testing.T) {
 		stop          string
 	}{
 		{
-			name: "one failed recipient", kind: models.RunKindLK,
+			name: "one failed recipient", kind: models.RunKindTelegram,
 			wantState: models.RunStatusPartial, wantCode: "delivery_failed", wantRows: 6,
 			wantAddresses: []string{"first", "first", "fails", "fails", "last", "last"},
 			wantFailed:    2, wantFailedID: 12,
@@ -78,12 +78,12 @@ func TestPostgresRunDeliveryIntents(t *testing.T) {
 		{name: "test file", kind: models.RunKindTest, fileOnly: true, wantState: models.RunStatusSuccess},
 		{name: "test telegram", kind: models.RunKindTest, wantState: models.RunStatusSuccess, wantRows: 2},
 		{
-			name: "access revoked after send", kind: models.RunKindLK, stop: "revoke",
+			name: "access revoked after send", kind: models.RunKindTelegram, stop: "revoke",
 			wantState: models.RunStatusPartial, wantCode: "report_unavailable", wantRows: 2,
 			wantAddresses: []string{"first"}, wantFailed: 1, wantFailedID: 11,
 		},
 		{
-			name: "database loses confirmation", kind: models.RunKindLK, stop: "database",
+			name: "database loses confirmation", kind: models.RunKindTelegram, stop: "database",
 			wantState: models.RunStatusInterrupted, wantCode: "delivery_unknown", wantRows: 1,
 			wantAddresses: []string{"lost result"}, wantPending: 1,
 		},

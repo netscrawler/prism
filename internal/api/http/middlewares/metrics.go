@@ -20,16 +20,15 @@ func (mw *MW) Metrics(next http.Handler) http.Handler {
 			path = route
 		}
 
-		isLK := strings.HasPrefix(path, "/api/v1/lk/") ||
-			strings.HasPrefix(path, "/api/v1/auth/")
-		if isLK {
+		isProtected := isProtectedAPIPath(path)
+		if isProtected {
 			route = path
 		}
 
 		rec := &responseRecorder{
 			ResponseWriter: w,
 			status:         http.StatusOK,
-			trackFile:      isLK,
+			trackFile:      isProtected,
 		}
 
 		next.ServeHTTP(rec, r)

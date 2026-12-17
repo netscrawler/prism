@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	openapi "support_bot/docs/lk"
+	openapi "support_bot/docs/api"
 	"support_bot/internal/connection"
 
 	"github.com/stretchr/testify/require"

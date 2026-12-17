@@ -199,7 +199,7 @@ func (in RecipientInput) validateMessenger(
 	ctx context.Context,
 	q *sqlcgen.Queries,
 	invalid *ValidationError,
-) (sqlcgen.FindChatForLKRecipientRow, error) {
+) (sqlcgen.FindChatForRecipientRow, error) {
 	if in.ThreadID != nil {
 		if *in.ThreadID < 0 {
 			invalid.add("/thread_id", "Thread ID must be nonnegative")
@@ -218,17 +218,17 @@ func (in RecipientInput) validateMessenger(
 	if in.ChatID == nil {
 		invalid.add("/chat_id", "Chat is required")
 
-		return sqlcgen.FindChatForLKRecipientRow{}, nil
+		return sqlcgen.FindChatForRecipientRow{}, nil
 	}
 
 	id, parseErr := uuid.Parse(*in.ChatID)
 	if parseErr != nil {
 		invalid.add("/chat_id", "Expected a chat UUID")
 
-		return sqlcgen.FindChatForLKRecipientRow{}, invalid.err()
+		return sqlcgen.FindChatForRecipientRow{}, invalid.err()
 	}
 
-	row, err := q.FindChatForLKRecipient(
+	row, err := q.FindChatForRecipient(
 		ctx,
 		pgtype.UUID{Bytes: id, Valid: true},
 	)
@@ -238,7 +238,7 @@ func (in RecipientInput) validateMessenger(
 			"Chat must exist and match the recipient channel",
 		)
 
-		return sqlcgen.FindChatForLKRecipientRow{}, nil
+		return sqlcgen.FindChatForRecipientRow{}, nil
 	}
 
 	if err != nil {

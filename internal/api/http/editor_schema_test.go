@@ -18,7 +18,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func TestLKEditorReportContracts(t *testing.T) {
+func TestEditorReportContracts(t *testing.T) {
 	t.Parallel()
 
 	const reportSchemaURL = "https://example.test/report-dsl-v2.schema.json"
@@ -35,7 +35,7 @@ func TestLKEditorReportContracts(t *testing.T) {
 
 	lookupSessionRole(pool, auth.RoleEditor, false)
 
-	schema := call("/api/v1/lk/schema/report")
+	schema := call("/api/v1/schema/report")
 	require.Equal(t, http.StatusOK, schema.Code, schema.Body.String())
 	require.Equal(
 		t,
@@ -45,11 +45,11 @@ func TestLKEditorReportContracts(t *testing.T) {
 
 	lookupSessionRole(pool, auth.RoleEditor, false)
 
-	catalog := call("/api/v1/lk/components")
+	catalog := call("/api/v1/components")
 	require.Equal(t, http.StatusOK, catalog.Code, catalog.Body.String())
 	require.NoError(t, pool.ExpectationsWereMet())
 
-	validateOpenAPIResponse(t, "GET /api/v1/lk/schema/report", schema)
+	validateOpenAPIResponse(t, "GET /api/v1/schema/report", schema)
 	checkCatalogSchemas(t, schema.Body.Bytes(), catalog.Body.Bytes())
 
 	rawSchema, err := jsonschema.UnmarshalJSON(

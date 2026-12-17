@@ -475,7 +475,7 @@ type ListAccountsRow struct {
 	TelegramLinked     bool
 }
 
-// LK users admin queries: paged listing, If-Match edits, locking and deletion.
+// users admin queries: paged listing, If-Match edits, locking and deletion.
 func (q *Queries) ListAccounts(ctx context.Context, arg ListAccountsParams) ([]ListAccountsRow, error) {
 	rows, err := q.db.Query(ctx, listAccounts,
 		arg.Q,

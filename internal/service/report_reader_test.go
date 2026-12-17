@@ -44,7 +44,7 @@ func TestReportReaderGet(t *testing.T) {
 			t.Cleanup(func() { require.NoError(t, pool.ExpectationsWereMet()) })
 
 			id := pgtype.UUID{Bytes: reportID, Valid: true}
-			query := pool.ExpectQuery("GetLKReport").WithArgs(
+			query := pool.ExpectQuery("GetReport").WithArgs(
 				pgtype.UUID{Bytes: accountID, Valid: true}, tt.privileged, id,
 			)
 

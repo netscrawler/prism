@@ -11,7 +11,7 @@
 
 #### Scenario: Viewer и версия cron
 - **WHEN** viewer с доступом к отчёту открывает версию cron-запуска
-- **THEN** html отдаётся, а `GET /lk/runs/{run_id}` этого запуска — 404
+- **THEN** html отдаётся, а `GET /api/v1/runs/{run_id}` этого запуска — 404
 
 #### Scenario: Без доступа
 - **WHEN** viewer без доступа к отчёту запрашивает список версий
@@ -32,5 +32,5 @@ Html дашборда и версий SHALL отдаваться с `Content-Typ
 Маршруты шаблонов экспорта MUST NOT существовать.
 
 #### Scenario: Старый маршрут
-- **WHEN** клиент вызывает `GET /api/v1/lk/templates`
+- **WHEN** клиент вызывает `GET /api/v1/templates`
 - **THEN** ответ 404

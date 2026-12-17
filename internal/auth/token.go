@@ -20,8 +20,10 @@ import (
 // Константы ниже задают срок жизни и число API-токенов.
 const (
 	// tokenPrefix — префикс API-токена для его распознавания.
-	tokenPrefix = "lk_"
-	// Префикс значения, который виден в списке: "lk_" + 8 символов.
+	tokenPrefix = "api_"
+	// legacyTokenPrefix распознаёт токены, выпущенные до переименования API.
+	legacyTokenPrefix = "lk_"
+	// Префикс значения, который виден в списке: "api_" + 8 символов.
 	tokenShownLen = len(tokenPrefix) + 8
 	// maxAPITokens — максимальное число API-токенов учётной записи.
 	maxAPITokens = 20
@@ -180,7 +182,8 @@ func (s *Sessions) LookupToken(
 	ctx context.Context,
 	token string,
 ) (Principal, bool, error) {
-	if !strings.HasPrefix(token, tokenPrefix) {
+	if !strings.HasPrefix(token, tokenPrefix) &&
+		!strings.HasPrefix(token, legacyTokenPrefix) {
 		return Principal{}, false, nil
 	}
 

@@ -1,4 +1,4 @@
--- name: ListLKReports :many
+-- name: ListReports :many
 select r.id, r.name, coalesce(report_dsl_for_queries(r.dsl)->>'title', '')::text as title,
        coalesce((report_dsl_for_queries(r.dsl)->>'uses_period')::boolean, true)::boolean as uses_period,
        r.active, r.archived, r.all_access, r.updated_at,
@@ -25,7 +25,7 @@ where (sqlc.arg('privileged')::boolean or report_visible_to(r.id, r.active, r.ar
 order by r.name
 limit sqlc.arg('limit') offset sqlc.arg('offset')::bigint;
 
--- name: CountLKReports :one
+-- name: CountReports :one
 select count(*)
 from reports r
 where (sqlc.arg('privileged')::boolean or report_visible_to(r.id, r.active, r.archived, r.all_access, sqlc.arg('account_id')::uuid))
@@ -40,7 +40,7 @@ where (sqlc.arg('privileged')::boolean or report_visible_to(r.id, r.active, r.ar
   and (sqlc.arg('q')::text = '' or strpos(lower(r.name), lower(sqlc.arg('q')::text)) > 0
       or strpos(lower(report_dsl_for_queries(r.dsl)->>'title'), lower(sqlc.arg('q')::text)) > 0);
 
--- name: GetLKReport :one
+-- name: GetReport :one
 select r.id, r.name, r.dsl, r.archived, r.revision, r.updated_at, r.updated_by_id, r.updated_by_login, r.all_access,
        report_visible_to(r.id, r.active, r.archived, r.all_access, sqlc.arg('account_id')::uuid)::boolean as viewer_visible,
        case when sqlc.arg('privileged')::boolean then

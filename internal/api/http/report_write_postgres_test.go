@@ -33,7 +33,7 @@ const (
 	]},"comment":"first note"}`
 )
 
-func TestPostgresLKReportWrite(t *testing.T) {
+func TestPostgresReportWrite(t *testing.T) {
 	t.Parallel()
 
 	f := newReportWriteFixture(t)
@@ -109,7 +109,7 @@ func TestPostgresLKReportWrite(t *testing.T) {
 		bad.Body.String(),
 		`"code":"initially_inactive_required"`,
 	)
-	validateOpenAPIResponse(t, "POST /api/v1/lk/reports", bad)
+	validateOpenAPIResponse(t, "POST /api/v1/reports", bad)
 
 	var failure struct {
 		Fields []struct {
@@ -138,7 +138,7 @@ func TestPostgresLKReportWrite(t *testing.T) {
 		http.StatusOK,
 	)
 	require.JSONEq(t, `{"valid":true,"fields":[]}`, ok.Body.String())
-	validateOpenAPIResponse(t, "POST /api/v1/lk/reports/validate", ok)
+	validateOpenAPIResponse(t, "POST /api/v1/reports/validate", ok)
 
 	created := f.call(
 		t,
@@ -148,7 +148,7 @@ func TestPostgresLKReportWrite(t *testing.T) {
 		"",
 		http.StatusCreated,
 	)
-	validateOpenAPIResponse(t, "POST /api/v1/lk/reports", created)
+	validateOpenAPIResponse(t, "POST /api/v1/reports", created)
 
 	path, etag := created.Header().Get("Location"), created.Header().Get("ETag")
 	require.True(t, strings.HasPrefix(path, reportWritePath+"/"))
@@ -284,7 +284,7 @@ func newReportWriteFixture(t *testing.T) sharedEntityFixture {
 		routes,
 		reports,
 		1<<20,
-		authmw.CSRF("https://lk.example.test"),
+		authmw.CSRF("https://web.example.test"),
 	)
 	registerReportVersionReadRoutes(routes, reports)
 	registerPublicLinkManagementRoutes(routes, reports)
@@ -301,7 +301,7 @@ func newReportWriteFixture(t *testing.T) sharedEntityFixture {
 	}
 }
 
-func TestPostgresLKReportWriteDashboardClicks(t *testing.T) {
+func TestPostgresReportWriteDashboardClicks(t *testing.T) {
 	t.Parallel()
 
 	const (
@@ -475,7 +475,7 @@ func TestPostgresLKReportWriteDashboardClicks(t *testing.T) {
 	)
 }
 
-func TestPostgresLKReportWriteConflicts(t *testing.T) {
+func TestPostgresReportWriteConflicts(t *testing.T) {
 	t.Parallel()
 
 	f := newReportWriteFixture(t)

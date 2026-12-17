@@ -38,7 +38,7 @@ const (
 )
 
 // resetURL задаёт путь административного сброса пароля в тестах.
-var resetURL = "/api/v1/lk/users/" + otherID.String() + "/reset-password"
+var resetURL = "/api/v1/users/" + otherID.String() + "/reset-password"
 
 // pwCap запоминает аргументы запроса смены/сброса пароля.
 type pwCap struct {
@@ -96,7 +96,7 @@ func callPw(
 		),
 	)
 	mux.Handle(
-		"POST /api/v1/lk/users/{user_id}/reset-password",
+		"POST /api/v1/users/{user_id}/reset-password",
 		authmw.Authenticate(s,
 			nil,
 			slog.New(slog.DiscardHandler),
@@ -247,11 +247,11 @@ func TestChangePassword_ShortNew(t *testing.T) {
 	}
 }
 
-// Bearer-токену смена пароля запрещена (LK-AUTH-05): 403 session_required.
+// Bearer-токену смена пароля запрещена (API-AUTH-05): 403 session_required.
 func TestChangePassword_BearerForbidden(t *testing.T) {
 	// Тестовые константы ниже задают стабильные входные данные сценария.
 	// tok задаёт тестовый токен доступа.
-	const tok = "lk_secret"
+	const tok = "api_secret"
 
 	p, err := pgxmock.NewPool()
 	if err != nil {
@@ -326,7 +326,7 @@ func TestResetPassword_Self(t *testing.T) {
 	rec := callPw(
 		t,
 		func(pgxmock.PgxPoolIface) {},
-		"/api/v1/lk/users/"+accID.String()+"/reset-password",
+		"/api/v1/users/"+accID.String()+"/reset-password",
 		`{"new_password":"`+newPW+`"}`,
 	)
 

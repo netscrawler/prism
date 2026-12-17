@@ -22,7 +22,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func TestPostgresLKSecrets(t *testing.T) {
+func TestPostgresSecrets(t *testing.T) {
 	t.Parallel()
 
 	const (
