@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"math/big"
+	"slices"
 	"strings"
 	"time"
 
@@ -20,6 +21,42 @@ const (
 	typeDouble  = "DOUBLE"
 	typeBoolean = "BOOLEAN"
 )
+
+// DistinctOptions возвращает упорядоченные значения уже вычисленной колонки.
+func (s *Session) DistinctOptions(
+	ctx context.Context,
+	name, field string,
+) (*table.Table, error) {
+	tx, err := s.begin(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback() //nolint:errcheck // Ошибка из DESCRIBE или Commit возвращается вызывающему.
+
+	relation := quoteIdentifier(name)
+
+	columns, selections, err := describe(ctx, tx, relation)
+	if err != nil {
+		return nil, err
+	}
+
+	index := slices.IndexFunc(columns, func(column table.Column) bool {
+		return column.Name == field
+	})
+	if index < 0 {
+		return nil, errors.New("duckdb: unknown options column")
+	}
+
+	if err := tx.Commit(); err != nil {
+		return nil, err
+	}
+
+	column := quoteIdentifier(field)
+	query := "SELECT DISTINCT " + selections[index] + " AS " + column + " FROM " + relation +
+		" WHERE " + column + " IS NOT NULL ORDER BY 1 LIMIT 1000"
+
+	return s.Materialize(ctx, "__report_parameter_options", query)
+}
 
 func readTable(
 	ctx context.Context,

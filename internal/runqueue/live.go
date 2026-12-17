@@ -30,10 +30,23 @@ type ViewFilter struct {
 	Params params.Values
 }
 
+// ParameterOptionsTarget отделяет ключ вариантов параметра от ID HTML-узлов.
+func ParameterOptionsTarget(name string) string { return "options:" + name }
+
+// OptionsRun читает состояние запуска для ожидающего запроса вариантов.
+func (q *Queue) OptionsRun(
+	ctx context.Context,
+	id uuid.UUID,
+) (sqlcgen.GetOptionsRunRow, error) {
+	return sqlcgen.New(q.pool).
+		GetOptionsRun(ctx, pgtype.UUID{Bytes: id, Valid: true})
+}
+
 // ViewAdmission содержит доступный результат и ID незавершённого запуска для его автора.
 type ViewAdmission struct {
 	Refreshing bool
 	RunID      uuid.UUID
+	PendingRun uuid.UUID `json:"-"`
 	ResultID   uuid.UUID
 	NoData     bool
 }
@@ -171,6 +184,7 @@ func (q *Queue) EnqueueView(
 
 	reply.Refreshing = true
 	reply.RunID = runID
+	reply.PendingRun = runID
 
 	return reply, nil
 }
@@ -285,8 +299,11 @@ func viewAdmission(
 		ResultID:   uuid.UUID(current.ResultID.Bytes),
 		NoData:     current.NoData,
 	}
-	if reply.Refreshing && current.PendingAuthorID == author {
-		reply.RunID = uuid.UUID(current.PendingRunID.Bytes)
+	if reply.Refreshing {
+		reply.PendingRun = uuid.UUID(current.PendingRunID.Bytes)
+		if current.PendingAuthorID == author {
+			reply.RunID = reply.PendingRun
+		}
 	}
 
 	return reply

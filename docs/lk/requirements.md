@@ -502,7 +502,7 @@ Telegram становится вторичным каналом, который 
 | GET L/reports/{id}/diff?from=&to=; POST L/reports/{id}/rollback | Diff двух версий; `{version,comment?}` |
 | POST L/reports/{id}/dashboards/{node_id}/live | Живой запрос `{period?,params?}` (EXP-LIVE-02). JSON 200 сообщает о готовом результате, JSON 202 — об обновлении. При наличии возвращается URL результата, ID запуска `view` получает его автор. Готовность проверяется повторным POST с теми же фильтрами. Доступен всем, кто видит отчёт **[решение пользователя]** |
 | GET L/reports/{id}/dashboards/{node_id}/live/{result_id} | HTML живого результата с CSP. Сервер проверяет текущий доступ к отчёту, ревизию, узел и срок хранения **[решение пользователя]** |
-| GET L/reports/{id}/params/{name}/options | Варианты параметра по `options_from` (EXP-LIVE-03) **[ред. экспорт v2]** |
+| GET L/reports/{id}/params/{name}/options | Варианты параметра по `options_from` (EXP-LIVE-03). Для сессии обязателен `X-CSRF-Token` **[решение пользователя]** |
 | POST L/reports/{id}/dashboards/{node_id}/click | `{run_id,block_id,row_index}` → действие клика с проверкой прав (EXP-LIVE-04) **[ред. экспорт v2]** |
 | POST L/reports/{id}/runs; GET L/runs; GET L/runs/{id} | Создать запуск; видимые запуски и статус |
 | GET L/runs/{id}/artifacts/{artifact_id} | Скачать собственный артефакт |

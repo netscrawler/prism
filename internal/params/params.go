@@ -41,6 +41,7 @@ type Decl struct {
 // OptionsFrom указывает колонку выходной таблицы для получения вариантов.
 type OptionsFrom struct {
 	Node  string `json:"node"`
+	Table string `json:"table,omitempty"`
 	Field string `json:"field"`
 }
 

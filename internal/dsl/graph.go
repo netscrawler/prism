@@ -26,7 +26,9 @@ type graph struct {
 	issues      []FieldError
 }
 
-func validateGraph(nodes []Node, ctx ValidationContext) []FieldError {
+func validateGraph(
+	nodes []Node, parameters []params.Decl, ctx ValidationContext,
+) []FieldError {
 	g := graph{
 		nodes:       nodes,
 		definitions: make([]component.Def, len(nodes)),
@@ -50,9 +52,45 @@ func validateGraph(nodes []Node, ctx ValidationContext) []FieldError {
 		for index, node := range nodes {
 			g.checkComponent(index, node, ctx)
 		}
+
+		g.checkOptionSources(parameters)
 	}
 
 	return g.issues
+}
+
+func (g *graph) checkOptionSources(parameters []params.Decl) {
+	for index, param := range parameters {
+		source := param.OptionsFrom
+		if source == nil {
+			continue
+		}
+
+		path := jsontext.Pointer("/parameters").
+			AppendToken(strconv.Itoa(index)).
+			AppendToken("options_from")
+		node, exists := g.indexes[source.Node]
+
+		if !exists || len(g.outputs[node]) == 0 {
+			g.issues = addIssue(g.issues, path.AppendToken("node"),
+				"invalid_options_node", "Укажите узел с выходной таблицей.")
+
+			continue
+		}
+
+		outputs := g.outputs[node]
+		switch {
+		case source.Table == "" && len(outputs) > 1:
+			g.issues = addIssue(g.issues, path.AppendToken("table"),
+				"required_field", "Укажите имя выходной таблицы узла.")
+
+		case source.Table != "" && !slices.ContainsFunc(outputs, func(output tableOutput) bool {
+			return output.name == source.Table
+		}):
+			g.issues = addIssue(g.issues, path.AppendToken("table"),
+				"unknown_options_table", "У узла нет такой выходной таблицы.")
+		}
+	}
 }
 
 func nodePath(index int) jsontext.Pointer {

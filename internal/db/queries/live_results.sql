@@ -37,6 +37,11 @@ where author_id = sqlc.arg(author_id)::uuid and kind = 'view'
 select (view_cancel_requested_at is not null)::boolean as requested
 from runs where id = $1;
 
+-- name: GetOptionsRun :one
+select l.id, l.state as cache_state, r.state as run_state, r.error_code
+from live_results l join runs r on r.id = l.run_id
+where l.run_id = $1 and r.kind = 'view';
+
 -- name: LockViewRunCancellation :one
 select (view_cancel_requested_at is not null)::boolean as requested
 from runs where id = $1 and kind = 'view' and state = 'running'

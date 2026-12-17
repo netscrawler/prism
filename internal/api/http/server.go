@@ -293,12 +293,12 @@ func New(
 				auth.PermUsersManage,
 				lkDeps.Groups.Delete,
 			)
-			registerConnectionRoutes(r, lkDeps.Connections)
-			registerSecretRoutes(r, lkDeps.Secrets)
-			registerSharedEntityRoutes(r, lkDeps.SharedEntities)
-			registerAlertRuleRoutes(r, lkDeps.AlertRules)
-			registerPublicLinkManagementRoutes(r, lkDeps.Reports)
-			registerReportReadRoutes(r, lkDeps, cfg.MaxBodyBytes)
+			registerLKResourceRoutes(
+				r,
+				lkDeps,
+				cfg.MaxBodyBytes,
+				lkCfg.PublicOrigin,
+			)
 			r.Get(
 				"/schema/report",
 				auth.PermEditorContractsRead,

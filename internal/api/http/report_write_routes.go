@@ -77,12 +77,29 @@ func registerReportVersionReadRoutes(
 	})
 }
 
+func registerLKResourceRoutes(
+	r *authmw.PermRouter, deps LKDeps, maxBodyBytes int64, publicOrigin string,
+) {
+	registerConnectionRoutes(r, deps.Connections)
+	registerSecretRoutes(r, deps.Secrets)
+	registerSharedEntityRoutes(r, deps.SharedEntities)
+	registerAlertRuleRoutes(r, deps.AlertRules)
+	registerReportReadRoutes(r, deps, maxBodyBytes, publicOrigin)
+}
+
 func registerReportReadRoutes(
-	r *authmw.PermRouter, deps LKDeps, maxBodyBytes int64,
+	r *authmw.PermRouter, deps LKDeps, maxBodyBytes int64, publicOrigin string,
 ) {
 	reports := deps.Reports
+	registerPublicLinkManagementRoutes(r, reports)
+
 	r.Get("/reports", auth.PermReportsRead, reports.List)
 	r.Get("/reports/{id}", auth.PermReportsRead, reports.Get)
+	r.Get(
+		"/reports/{id}/params/{name}/options",
+		auth.PermReportsRead,
+		deps.Runs.ParameterOptions(publicOrigin),
+	)
 	r.Post(
 		"/reports/{id}/dashboards/{node_id}/live",
 		auth.PermReportsRead,

@@ -43,6 +43,7 @@ type RunSnapshotOptions struct {
 	RequireTarget bool
 	PreviewNode   string
 	ViewNode      string
+	OptionsParam  string
 }
 
 var (
@@ -76,7 +77,16 @@ func (s RunSnapshots) Build(
 		return nil, fmt.Errorf("read report DSL: %w", err)
 	}
 
-	if options.ViewNode != "" {
+	if options.OptionsParam != "" {
+		if options.ViewNode != "" ||
+			definition.ParameterOptions(options.OptionsParam) == nil {
+			return nil, runqueue.ErrInvalidSnapshot
+		}
+
+		options.RequireTarget = false
+	}
+
+	if options.ViewNode != "" || options.OptionsParam != "" {
 		options.FileOnly = true
 		options.ExportNodes = nil
 		options.PreviewNode = ""
@@ -114,7 +124,11 @@ func (s RunSnapshots) Build(
 		return nil, err
 	}
 
-	graph := pipeline.Snapshot{DSL: definition, ViewNode: options.ViewNode}
+	graph := pipeline.Snapshot{
+		DSL:          definition,
+		ViewNode:     options.ViewNode,
+		OptionsParam: options.OptionsParam,
+	}
 	graph.SelectExports(options.ExportNodes)
 
 	formats := dsl.ReportFormats(graph.DSL.Nodes)
@@ -141,6 +155,7 @@ func (s RunSnapshots) Build(
 		ExportNodes:  make([]string, 0),
 		PreviewNode:  options.PreviewNode,
 		ViewNode:     options.ViewNode,
+		OptionsParam: options.OptionsParam,
 	}
 
 	if options.PreviewNode != "" {
@@ -187,9 +202,13 @@ func (s RunSnapshots) Build(
 
 	snapshot.ReportVersion = version
 
-	for _, node := range graph.DSL.Nodes {
-		if node.Component == "snk.report" {
-			snapshot.ExportNodes = append(snapshot.ExportNodes, node.ID)
+	if options.OptionsParam != "" {
+		snapshot.ExportNodes = nil
+	} else {
+		for _, node := range graph.DSL.Nodes {
+			if node.Component == "snk.report" {
+				snapshot.ExportNodes = append(snapshot.ExportNodes, node.ID)
+			}
 		}
 	}
 
@@ -206,11 +225,19 @@ func (s RunSnapshots) ResolveFilters(
 		options.Period,
 		options.Base.In(format.ReportLocation(s.Location)),
 	)
-	resolved, issues := params.Resolve(
-		definition.Parameters,
-		options.Params,
-		params.SourceRequest,
-	)
+	declarations, raw, source := definition.Parameters, options.Params, params.SourceRequest
+
+	if options.OptionsParam != "" {
+		declarations = slices.DeleteFunc(
+			slices.Clone(declarations),
+			func(decl params.Decl) bool {
+				return decl.Name == options.OptionsParam
+			},
+		)
+		raw, source = nil, params.SourceDefault
+	}
+
+	resolved, issues := params.Resolve(declarations, raw, source)
 
 	var fields []dsl.FieldError
 
@@ -386,6 +413,11 @@ func (s RunSnapshots) restore(
 		)
 	}
 
+	if snapshot.OptionsParam != "" &&
+		definition.ParameterOptions(snapshot.OptionsParam) == nil {
+		return runqueue.PreparedRun{}, runqueue.ErrInvalidSnapshot
+	}
+
 	values, err := params.Restore(definition.Parameters, snapshot.Params)
 	if err != nil {
 		return runqueue.PreparedRun{}, fmt.Errorf(
@@ -405,13 +437,14 @@ func (s RunSnapshots) restore(
 	}
 
 	graph := &pipeline.Snapshot{
-		DSL:         definition,
-		ViewNode:    snapshot.ViewNode,
-		RunTime:     snapshot.RunTime.In(location),
-		Location:    location,
-		Params:      values,
-		Scripts:     snapshot.Scripts,
-		Connections: make([]connection.Entry, 0, len(snapshot.Connections)),
+		DSL:          definition,
+		ViewNode:     snapshot.ViewNode,
+		OptionsParam: snapshot.OptionsParam,
+		RunTime:      snapshot.RunTime.In(location),
+		Location:     location,
+		Params:       values,
+		Scripts:      snapshot.Scripts,
+		Connections:  make([]connection.Entry, 0, len(snapshot.Connections)),
 		Secrets: make(
 			map[string]collector.SourceSecret,
 			len(snapshot.Secrets),
@@ -510,6 +543,10 @@ func (s RunSnapshots) Load(
 		return runqueue.PreparedRun{}, err
 	}
 
+	if snapshot.OptionsParam != "" && run.Kind != string(models.RunKindView) {
+		return runqueue.PreparedRun{}, runqueue.ErrInvalidSnapshot
+	}
+
 	if run.Kind == string(models.RunKindPreview) {
 		if decodeErr != nil || len(snapshot.DSL) == 0 ||
 			snapshot.PreviewNode == "" {
@@ -520,7 +557,8 @@ func (s RunSnapshots) Load(
 	}
 
 	if run.Kind == string(models.RunKindView) &&
-		(decodeErr != nil || len(snapshot.DSL) == 0 || snapshot.ViewNode == "" ||
+		(decodeErr != nil || len(snapshot.DSL) == 0 || snapshot.PreviewNode != "" ||
+			(snapshot.ViewNode == "") == (snapshot.OptionsParam == "") ||
 			uuid.UUID(run.ReportID.Bytes) != snapshot.ReportID ||
 			run.ReportRevision == nil || *run.ReportRevision != snapshot.Revision) {
 		return runqueue.PreparedRun{}, runqueue.ErrInvalidSnapshot

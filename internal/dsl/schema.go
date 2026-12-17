@@ -154,6 +154,7 @@ func parameterSchema() schema {
 	bound := schema{typeKey: []string{stringType, "number"}}
 	optionsFrom := objectSchema(schema{
 		"node":  schema{typeKey: stringType, patternKey: NodeIDPattern},
+		"table": schema{typeKey: stringType, minLengthKey: 1},
 		"field": schema{typeKey: stringType, minLengthKey: 1},
 	}, "node", "field")
 

@@ -79,6 +79,15 @@ func TestValidateParameters(t *testing.T) {
 			want:       []string{"/parameters/0/options_from/field required_field"},
 		},
 		{
+			name:       "single options table is implicit",
+			parameters: `[{"name":"region","type":"string","options_from":{"node":"orders","field":"city"}}]`,
+		},
+		{
+			name:       "unknown options node",
+			parameters: `[{"name":"region","type":"string","options_from":{"node":"missing","field":"city"}}]`,
+			want:       []string{"/parameters/0/options_from/node invalid_options_node"},
+		},
+		{
 			name:       "enum rejects default",
 			parameters: `[{"name":"region","type":"string","enum":["msk","spb"],"default":"nsk"}]`,
 			want:       []string{"/parameters/0/default param_enum"},
@@ -136,13 +145,40 @@ func TestValidateParameters(t *testing.T) {
 	}
 }
 
+func TestValidateOptionTable(t *testing.T) {
+	t.Parallel()
+
+	const transform = `{
+		"id":"cities","component":"xf.lua","inputs":["orders"],
+		"properties":{"script_name":"cities","outputs":[{"name":"selected"},{"name":"others"}]}
+	}`
+
+	report := strings.TrimSuffix(string(reportDocument(
+		sourceNode, transform, sinkNode("cities", "selected"),
+	)), "}")
+
+	for _, tc := range []struct {
+		table string
+		want  []string
+	}{
+		{table: "", want: []string{"/parameters/0/options_from/table required_field"}},
+		{table: `,"table":"unknown"`, want: []string{"/parameters/0/options_from/table unknown_options_table"}},
+		{table: `,"table":"selected"`},
+	} {
+		raw := []byte(report + `,"parameters":[{"name":"region","type":"string",
+			"options_from":{"node":"cities","field":"city"` + tc.table + `}}]}`)
+		result := dsl.Validate(raw, dsl.ValidationContext{})
+		require.ElementsMatch(t, tc.want, fieldKeys(result.Fields))
+	}
+}
+
 func TestParseParameterDeclaration(t *testing.T) {
 	t.Parallel()
 
 	const declarations = `[{
 		"name":"region","title":"Регион","description":"Регион продаж",
 		"type":"string","required":true,"default":"","pattern":"",
-		"options_from":{"node":"orders","field":"city"}
+		"options_from":{"node":"orders","table":"orders","field":"city"}
 	},{"name":"city","type":"string","enum":[]}]`
 
 	report, err := dsl.Parse(
@@ -161,7 +197,7 @@ func TestParseParameterDeclaration(t *testing.T) {
 	require.Equal(t, new(""), decl.Pattern)
 	require.Equal(
 		t,
-		&params.OptionsFrom{Node: "orders", Field: "city"},
+		&params.OptionsFrom{Node: "orders", Table: "orders", Field: "city"},
 		decl.OptionsFrom,
 	)
 

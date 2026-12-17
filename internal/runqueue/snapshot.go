@@ -70,6 +70,7 @@ type Snapshot struct {
 	ExportNodes   []string                   `json:"export_nodes"`
 	PreviewNode   string                     `json:"preview_node,omitempty"`
 	ViewNode      string                     `json:"view_node,omitempty"`
+	OptionsParam  string                     `json:"options_param,omitempty"`
 	Channel       string                     `json:"channel"`
 	RunTime       time.Time                  `json:"run_time"`
 	Timezone      string                     `json:"timezone"`

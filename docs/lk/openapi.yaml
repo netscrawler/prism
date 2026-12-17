@@ -3439,6 +3439,82 @@ paths:
           $ref: "#/components/responses/Internal"
         "503":
           $ref: "#/components/responses/LDAPUnavailable"
+  /api/v1/lk/reports/{id}/params/{name}/options:
+    get:
+      summary: Получить варианты параметра отчёта
+      description: >-
+        Доступно всем, кто видит отчёт. Для сессии X-CSRF-Token обязателен.
+        При промахе кеша запускается view. Если до 30 секунд вариантов нет,
+        повторите GET. ID ожидающего запуска возвращается его автору.
+      security:
+        - cookieAuth: []
+          csrfToken: []
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: {type: string, format: uuid}
+        - name: name
+          in: path
+          required: true
+          schema: {type: string, pattern: '^[a-z][a-z0-9_]{0,63}$'}
+      responses:
+        "200":
+          description: Первые 1000 уникальных значений в порядке возрастания.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [values]
+                properties:
+                  values:
+                    type: array
+                    maxItems: 1000
+                    items: {type: [string, number, boolean]}
+        "202":
+          description: Расчёт вариантов продолжается.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status]
+                properties:
+                  status: {type: string, const: refreshing}
+                  run_id: {type: string, format: uuid}
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          description: Запуск завершился без результата (options_unavailable).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "422":
+          description: Ошибка конфигурации источника вариантов или значений по умолчанию.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: Очередь или квота живых запусков заполнена (queue_full).
+          headers:
+            Retry-After:
+              schema: {type: integer, const: 5}
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "500":
+          $ref: "#/components/responses/Internal"
+        "503":
+          $ref: "#/components/responses/LDAPUnavailable"
   /api/v1/lk/reports/{id}/diff:
     get:
       summary: Сравнить две версии отчёта

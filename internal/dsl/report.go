@@ -46,6 +46,17 @@ type Report struct {
 	XUI           jsontext.Value `json:"x-ui,omitempty"`
 }
 
+// ParameterOptions возвращает источник вариантов объявленного параметра.
+func (r Report) ParameterOptions(name string) *params.OptionsFrom {
+	for _, decl := range r.Parameters {
+		if decl.Name == name {
+			return decl.OptionsFrom
+		}
+	}
+
+	return nil
+}
+
 // History задаёт срок и число сохраняемых версий каждого дашборда отчёта.
 type History struct {
 	Days        int `json:"days"`

@@ -64,7 +64,7 @@ func Validate(raw []byte, ctx ValidationContext) ValidationResult {
 		)
 	}
 
-	issues := validateGraph(report.Nodes, ctx)
+	issues := validateGraph(report.Nodes, report.Parameters, ctx)
 	if len(issues) == 0 && len(report.Recipients) > 0 &&
 		!hasDeliveryFormat(report.Nodes) {
 		issues = addIssue(

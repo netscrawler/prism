@@ -43,6 +43,89 @@ const (
 }`
 )
 
+func TestPostgresParameterOptionsSnapshotPinsOnlyTargetDependencies(
+	t *testing.T,
+) {
+	t.Parallel()
+
+	const definition = `{
+		"schema_version":2, "title":"Options", "uses_period":false,
+		"parameters":[
+			{"name":"region","type":"string","required":true,"options_from":{"node":"options","field":"city"}},
+			{"name":"limit","type":"integer","default":7}
+		],
+		"nodes":[
+			{"id":"data","component":"src.http","connection":"source","properties":{"secret":"auth"}},
+			{"id":"options","component":"xf.sql","inputs":["data"],"properties":{"sql":"SELECT city FROM data"}},
+			{"id":"other","component":"src.http","connection":"missing","properties":{}},
+			{"id":"dashboard","component":"snk.report","inputs":["other"],"properties":{}}
+		]
+	}`
+
+	pool, _, snapshots, id := queuedReport(t)
+	ctx := t.Context()
+	report := pgtype.UUID{Bytes: id, Valid: true}
+	author := pgtype.UUID{Bytes: uuid.New(), Valid: true}
+
+	_, err := pool.Exec(
+		ctx,
+		"update reports set dsl = $2, all_access = true where id = $1",
+		report,
+		definition,
+	)
+	require.NoError(t, err)
+
+	_, err = pool.Exec(
+		ctx,
+		"insert into accounts(id,login,source,role) values ($1,'options-author','local','viewer')",
+		author,
+	)
+	require.NoError(t, err)
+
+	q := sqlcgen.New(pool)
+	row, err := q.GetReportRowByID(ctx, report)
+	require.NoError(t, err)
+
+	raw, err := snapshots.Build(ctx, q, row, store.RunSnapshotOptions{
+		Base: time.Now(), Channel: "web", OptionsParam: "region",
+	})
+	require.NoError(t, err)
+
+	var snapshot runqueue.Snapshot
+
+	require.NoError(t, json.Unmarshal(raw, &snapshot))
+	require.Empty(t, snapshot.ExportNodes)
+	require.Empty(t, snapshot.Recipients)
+	require.Empty(t, snapshot.RecipientIDs)
+	require.Len(t, snapshot.Connections, 1)
+	require.Equal(t, "source", snapshot.Connections[0].Name)
+	require.Contains(t, snapshot.Secrets, "auth")
+
+	run := sqlcgen.Run{
+		Kind: string(
+			models.RunKindView,
+		),
+		ReportID:       report,
+		ReportRevision: &row.Revision,
+		AuthorID:       author,
+		Snapshot:       raw,
+	}
+	prepared, err := snapshots.Load(ctx, q, run, service.AuthorizeRunAuthor)
+	require.NoError(t, err)
+	require.True(t, prepared.FileOnly)
+	require.Equal(t, "region", prepared.Graph.OptionsParam)
+	require.Equal(
+		t,
+		params.Values{"limit": int64(7)},
+		prepared.Graph.Params.Values,
+	)
+	require.Equal(
+		t,
+		params.SourceDefault,
+		prepared.Graph.Params.Sources["limit"],
+	)
+}
+
 func TestPostgresCaptureLocksPendingSnapshotDependencies(t *testing.T) {
 	t.Parallel()
 

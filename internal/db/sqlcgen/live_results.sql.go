@@ -35,6 +35,31 @@ func (q *Queries) DeleteExpiredLiveResults(ctx context.Context) error {
 	return err
 }
 
+const getOptionsRun = `-- name: GetOptionsRun :one
+select l.id, l.state as cache_state, r.state as run_state, r.error_code
+from live_results l join runs r on r.id = l.run_id
+where l.run_id = $1 and r.kind = 'view'
+`
+
+type GetOptionsRunRow struct {
+	ID         pgtype.UUID
+	CacheState string
+	RunState   string
+	ErrorCode  *string
+}
+
+func (q *Queries) GetOptionsRun(ctx context.Context, runID pgtype.UUID) (GetOptionsRunRow, error) {
+	row := q.db.QueryRow(ctx, getOptionsRun, runID)
+	var i GetOptionsRunRow
+	err := row.Scan(
+		&i.ID,
+		&i.CacheState,
+		&i.RunState,
+		&i.ErrorCode,
+	)
+	return i, err
+}
+
 const lockViewRunCancellation = `-- name: LockViewRunCancellation :one
 select (view_cancel_requested_at is not null)::boolean as requested
 from runs where id = $1 and kind = 'view' and state = 'running'

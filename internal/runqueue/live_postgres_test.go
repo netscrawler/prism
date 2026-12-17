@@ -199,7 +199,11 @@ func TestPostgresLiveViewSharesAndRefreshesResults(t *testing.T) {
 	require.True(t, found)
 	require.Equal(
 		t,
-		ViewAdmission{Refreshing: true, ResultID: cached.ResultID},
+		ViewAdmission{
+			Refreshing: true,
+			PendingRun: refresh.RunID,
+			ResultID:   cached.ResultID,
+		},
 		preflight,
 	)
 

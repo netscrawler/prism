@@ -40,36 +40,9 @@ func (a *RunAdmission) EnqueueLive(
 	var result DashboardLiveAdmission
 
 	err := db.ExecTx(ctx, a.pool, func(q *sqlcgen.Queries) error {
-		account, err := auth.MutationPrincipal(ctx, q)
+		report, account, err := visibleReportForView(ctx, q, request.ReportID)
 		if err != nil {
 			return err
-		}
-
-		if !auth.HasPerm(account, auth.PermReportsRead) {
-			return auth.ErrPermissionDenied
-		}
-
-		accountID := pgtype.UUID{Bytes: account.AccountID, Valid: true}
-		visible, err := q.LockVisibleReportForRun(
-			ctx,
-			sqlcgen.LockVisibleReportForRunParams{
-				ReportID:   pgtype.UUID{Bytes: request.ReportID, Valid: true},
-				Privileged: auth.IsEditorOrAdmin(account),
-				AccountID:  accountID,
-			},
-		)
-
-		if errors.Is(err, pgx.ErrNoRows) {
-			return models.ErrNotFound
-		}
-
-		if err != nil {
-			return fmt.Errorf("read live report: %w", err)
-		}
-
-		report := visible.Report
-		if report.Archived || !report.Active {
-			return models.ErrNotFound
 		}
 
 		result, err = a.acceptLive(ctx, q, report, account, request, nodeID)
@@ -78,6 +51,44 @@ func (a *RunAdmission) EnqueueLive(
 	})
 
 	return result, err
+}
+
+func visibleReportForView(
+	ctx context.Context, q *sqlcgen.Queries, reportID uuid.UUID,
+) (sqlcgen.Report, auth.Principal, error) {
+	account, err := auth.MutationPrincipal(ctx, q)
+	if err != nil {
+		return sqlcgen.Report{}, account, err
+	}
+
+	if !auth.HasPerm(account, auth.PermReportsRead) {
+		return sqlcgen.Report{}, account, auth.ErrPermissionDenied
+	}
+
+	visible, err := q.LockVisibleReportForRun(
+		ctx,
+		sqlcgen.LockVisibleReportForRunParams{
+			ReportID:   pgtype.UUID{Bytes: reportID, Valid: true},
+			Privileged: auth.IsEditorOrAdmin(account),
+			AccountID:  pgtype.UUID{Bytes: account.AccountID, Valid: true},
+		},
+	)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return sqlcgen.Report{}, account, models.ErrNotFound
+	}
+
+	if err != nil {
+		return sqlcgen.Report{}, account, fmt.Errorf(
+			"read live report: %w",
+			err,
+		)
+	}
+
+	if visible.Report.Archived || !visible.Report.Active {
+		return sqlcgen.Report{}, account, models.ErrNotFound
+	}
+
+	return visible.Report, account, nil
 }
 
 func (a *RunAdmission) acceptLive(
@@ -114,14 +125,50 @@ func (a *RunAdmission) acceptLive(
 		Params:   request.Params,
 		ViewNode: nodeID,
 	}
+
+	reply, err := a.admitView(
+		ctx,
+		q,
+		report,
+		author,
+		definition,
+		nodeID,
+		options,
+	)
+	if err != nil {
+		return result, err
+	}
+
+	result.ViewAdmission = reply
+	if reply.Refreshing && reply.ResultID == uuid.Nil {
+		id, err := q.LatestDashboardRun(ctx, sqlcgen.LatestDashboardRunParams{
+			ReportID: report.ID, NodeID: nodeID,
+		})
+		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+			return result, fmt.Errorf("find fallback dashboard: %w", err)
+		}
+
+		result.FallbackRunID = uuid.UUID(id.Bytes)
+	}
+
+	return result, nil
+}
+
+func (a *RunAdmission) admitView(
+	ctx context.Context, q *sqlcgen.Queries, report sqlcgen.Report,
+	author auth.Principal, definition dsl.Report, cacheTarget string,
+	options store.RunSnapshotOptions,
+) (runqueue.ViewAdmission, error) {
 	period, resolved, fields := a.snapshots.ResolveFilters(definition, options)
 
 	if len(fields) != 0 {
-		return result, &store.RunValidationError{Fields: fields}
+		return runqueue.ViewAdmission{}, &store.RunValidationError{
+			Fields: fields,
+		}
 	}
 
 	filter := runqueue.ViewFilter{
-		NodeID: nodeID,
+		NodeID: cacheTarget,
 		TTL:    time.Duration(definition.Live.CacheTTLMinutes) * time.Minute,
 		Period: period,
 		Params: resolved.Values,
@@ -138,37 +185,18 @@ func (a *RunAdmission) acceptLive(
 	}
 
 	reply, found, err := a.queue.LookupView(ctx, q, run, filter)
+	if err != nil || found {
+		return reply, err
+	}
+
+	if !a.ready() {
+		return reply, runqueue.ErrExecutorUnavailable
+	}
+
+	run.Snapshot, err = a.snapshots.Build(ctx, q, report, options)
 	if err != nil {
-		return result, err
+		return reply, err
 	}
 
-	if !found {
-		if !a.ready() {
-			return result, runqueue.ErrExecutorUnavailable
-		}
-
-		run.Snapshot, err = a.snapshots.Build(ctx, q, report, options)
-		if err != nil {
-			return result, err
-		}
-
-		reply, err = a.queue.EnqueueView(ctx, q, run, filter)
-		if err != nil {
-			return result, err
-		}
-	}
-
-	result.ViewAdmission = reply
-	if reply.Refreshing && reply.ResultID == uuid.Nil {
-		id, err := q.LatestDashboardRun(ctx, sqlcgen.LatestDashboardRunParams{
-			ReportID: report.ID, NodeID: nodeID,
-		})
-		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
-			return result, fmt.Errorf("find fallback dashboard: %w", err)
-		}
-
-		result.FallbackRunID = uuid.UUID(id.Bytes)
-	}
-
-	return result, nil
+	return a.queue.EnqueueView(ctx, q, run, filter)
 }

@@ -38,6 +38,15 @@ func (s *Snapshot) LoadDependencies(
 	provider connection.Provider,
 	scripts ScriptLoader,
 ) error {
+	if s.OptionsParam != "" {
+		source := s.DSL.ParameterOptions(s.OptionsParam)
+		if source == nil {
+			return errors.New("parameter has no options source")
+		}
+
+		return s.loadDependencies(ctx, provider, scripts, &source.Node)
+	}
+
 	return s.loadDependencies(ctx, provider, scripts, nil)
 }
 

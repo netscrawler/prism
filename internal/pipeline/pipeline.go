@@ -38,13 +38,15 @@ type Snapshot struct {
 	RunID uuid.UUID
 	DSL   dsl.Report
 	// ViewNode выбирает единственный HTML-выход при живом запросе.
-	ViewNode    string
-	Connections []connection.Entry
-	Scripts     map[string]string
-	SecretNames []string
-	Secrets     map[string]collector.SourceSecret
-	Period      Period
-	Params      params.Snapshot
+	ViewNode string
+	// OptionsParam выбирает параметр, для которого граф вычислит варианты.
+	OptionsParam string
+	Connections  []connection.Entry
+	Scripts      map[string]string
+	SecretNames  []string
+	Secrets      map[string]collector.SourceSecret
+	Period       Period
+	Params       params.Snapshot
 	// IgnoreEvaluate обходит условие отчёта при пробном запуске.
 	IgnoreEvaluate bool
 	RunTime        time.Time
@@ -92,6 +94,7 @@ type Result struct {
 	OutputErrors []*NodeError
 	Skipped      bool
 	Dashboard    *DashboardRun
+	Options      []any
 }
 
 // Partial сообщает, что запуск вернул артефакты и ошибки выходов.
@@ -229,7 +232,17 @@ type graphNode struct {
 
 // Unstarted возвращает состояния узлов при остановке до открытия рабочей БД.
 func (r *Runner) Unstarted(ctx context.Context, snap Snapshot) *Result {
-	_, result, err := plan(snap.DSL.Nodes, nil, snap.ViewNode)
+	var target *string
+
+	if snap.OptionsParam != "" {
+		if source := snap.DSL.ParameterOptions(
+			snap.OptionsParam,
+		); source != nil {
+			target = &source.Node
+		}
+	}
+
+	_, result, err := plan(snap.DSL.Nodes, target, snap.ViewNode)
 	if err != nil {
 		return nil
 	}
@@ -255,6 +268,17 @@ func (r *Runner) run(
 ) (result *Result, err error) {
 	if snap.RunTime.IsZero() {
 		snap.RunTime = time.Now()
+	}
+
+	var optionsSource *params.OptionsFrom
+
+	if snap.OptionsParam != "" {
+		optionsSource = snap.DSL.ParameterOptions(snap.OptionsParam)
+		if optionsSource == nil {
+			return nil, errors.New("parameter has no options source")
+		}
+
+		target = &optionsSource.Node
 	}
 
 	nodes, result, err := plan(snap.DSL.Nodes, target, snap.ViewNode)
@@ -335,7 +359,7 @@ func (r *Runner) run(
 		paramRow: parameterTable(snap),
 		scripts:  snap.Scripts,
 		secrets:  snap.Secrets,
-		preview:  target != nil,
+		preview:  target != nil && snap.OptionsParam == "",
 	}
 	if collectErr := run.collect(ctx); collectErr != nil {
 		return result, collectErr
@@ -343,6 +367,12 @@ func (r *Runner) run(
 
 	if processErr := run.process(ctx); processErr != nil {
 		return result, processErr
+	}
+
+	if optionsSource != nil {
+		result.Options, err = run.parameterOptions(ctx, optionsSource)
+
+		return result, err
 	}
 
 	result.FinalTables, err = run.prepareSinks(ctx)

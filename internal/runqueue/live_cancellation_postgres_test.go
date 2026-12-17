@@ -41,7 +41,11 @@ func TestPostgresLiveViewReplacesQueuedAndPreservesCurrentOnOverflow(
 
 	shared, err := acceptTestView(ctx, pool, queue, viewer, "first")
 	require.NoError(t, err)
-	require.Equal(t, ViewAdmission{Refreshing: true}, shared)
+	require.Equal(
+		t,
+		ViewAdmission{Refreshing: true, PendingRun: view.RunID},
+		shared,
+	)
 
 	_, err = acceptTestView(ctx, pool, queue, viewer, "second")
 	require.ErrorIs(t, err, ErrQueueFull)
