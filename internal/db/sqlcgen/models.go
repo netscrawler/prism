@@ -234,6 +234,21 @@ type LdapTombstone struct {
 	DeletedBy  pgtype.UUID
 }
 
+type LiveResult struct {
+	ID           pgtype.UUID
+	LiveKey      []byte
+	RunID        pgtype.UUID
+	ReportID     pgtype.UUID
+	Revision     int64
+	NodeID       string
+	ArtifactID   pgtype.UUID
+	ScriptHashes []string
+	ClickMap     []byte
+	State        string
+	CreatedAt    pgtype.Timestamptz
+	ExpiresAt    pgtype.Timestamptz
+}
+
 type LuaScript struct {
 	ID     int32
 	Name   string
@@ -315,26 +330,27 @@ type ReportVersion struct {
 }
 
 type Run struct {
-	ID             pgtype.UUID
-	Kind           string
-	State          string
-	ReportID       pgtype.UUID
-	ReportName     *string
-	ReportRevision *int64
-	AuthorID       pgtype.UUID
-	AuthorLogin    *string
-	CronID         *int32
-	EventType      *int32
-	ScheduledAt    pgtype.Timestamptz
-	CreatedAt      pgtype.Timestamptz
-	StartedAt      pgtype.Timestamptz
-	FinishedAt     pgtype.Timestamptz
-	DeadlineAt     pgtype.Timestamptz
-	ErrorCode      *string
-	ErrorMessage   *string
-	SkipReason     *string
-	Snapshot       []byte
-	DataHash       *string
+	ID                    pgtype.UUID
+	Kind                  string
+	State                 string
+	ReportID              pgtype.UUID
+	ReportName            *string
+	ReportRevision        *int64
+	AuthorID              pgtype.UUID
+	AuthorLogin           *string
+	CronID                *int32
+	EventType             *int32
+	ScheduledAt           pgtype.Timestamptz
+	CreatedAt             pgtype.Timestamptz
+	StartedAt             pgtype.Timestamptz
+	FinishedAt            pgtype.Timestamptz
+	DeadlineAt            pgtype.Timestamptz
+	ErrorCode             *string
+	ErrorMessage          *string
+	SkipReason            *string
+	Snapshot              []byte
+	DataHash              *string
+	ViewCancelRequestedAt pgtype.Timestamptz
 }
 
 type RunNodeTelemetry struct {

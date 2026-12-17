@@ -78,7 +78,13 @@ with active as (
     where queued.state = 'queued'
       and queued.created_at > $3::timestamptz
       and active.total < $4::bigint
-      and (queued.kind <> 'view' or active.views < $5::bigint)
+      and (queued.kind <> 'view' or (
+          active.views < $5::bigint
+          and not exists (
+              select 1 from runs r
+              where r.kind = 'view' and r.state = 'running' and r.author_id = queued.author_id
+          )
+      ))
     order by queued.created_at, queued.id
     limit 1
     for update of queued skip locked
@@ -87,7 +93,7 @@ update runs r set state = 'running',
                   started_at = $1::timestamptz,
                   deadline_at = $2::timestamptz
 from candidate where r.id = candidate.id
-returning r.id, r.kind, r.state, r.report_id, r.report_name, r.report_revision, r.author_id, r.author_login, r.cron_id, r.event_type, r.scheduled_at, r.created_at, r.started_at, r.finished_at, r.deadline_at, r.error_code, r.error_message, r.skip_reason, r.snapshot, r.data_hash
+returning r.id, r.kind, r.state, r.report_id, r.report_name, r.report_revision, r.author_id, r.author_login, r.cron_id, r.event_type, r.scheduled_at, r.created_at, r.started_at, r.finished_at, r.deadline_at, r.error_code, r.error_message, r.skip_reason, r.snapshot, r.data_hash, r.view_cancel_requested_at
 `
 
 type ClaimRunParams struct {
@@ -128,6 +134,7 @@ func (q *Queries) ClaimRun(ctx context.Context, arg ClaimRunParams) (Run, error)
 		&i.SkipReason,
 		&i.Snapshot,
 		&i.DataHash,
+		&i.ViewCancelRequestedAt,
 	)
 	return i, err
 }
@@ -199,7 +206,7 @@ update runs set state = 'failed',
                 error_code = 'queue_timeout',
                 error_message = 'Превышено время ожидания в очереди.'
 where id = $2 and state = 'queued'
-returning id, kind, state, report_id, report_name, report_revision, author_id, author_login, cron_id, event_type, scheduled_at, created_at, started_at, finished_at, deadline_at, error_code, error_message, skip_reason, snapshot, data_hash
+returning id, kind, state, report_id, report_name, report_revision, author_id, author_login, cron_id, event_type, scheduled_at, created_at, started_at, finished_at, deadline_at, error_code, error_message, skip_reason, snapshot, data_hash, view_cancel_requested_at
 `
 
 type ExpireQueuedRunParams struct {
@@ -231,6 +238,7 @@ func (q *Queries) ExpireQueuedRun(ctx context.Context, arg ExpireQueuedRunParams
 		&i.SkipReason,
 		&i.Snapshot,
 		&i.DataHash,
+		&i.ViewCancelRequestedAt,
 	)
 	return i, err
 }
@@ -575,7 +583,7 @@ select $1, 'public', 'running', $2, $3,
        $4, $5, $6
 where (select count(*) from runs where state = 'running' and kind <> 'cleanup') < $7::bigint
   and not exists(select 1 from runs where state = 'queued')
-returning id, kind, state, report_id, report_name, report_revision, author_id, author_login, cron_id, event_type, scheduled_at, created_at, started_at, finished_at, deadline_at, error_code, error_message, skip_reason, snapshot, data_hash
+returning id, kind, state, report_id, report_name, report_revision, author_id, author_login, cron_id, event_type, scheduled_at, created_at, started_at, finished_at, deadline_at, error_code, error_message, skip_reason, snapshot, data_hash, view_cancel_requested_at
 `
 
 type StartPublicRunParams struct {
@@ -620,6 +628,7 @@ func (q *Queries) StartPublicRun(ctx context.Context, arg StartPublicRunParams) 
 		&i.SkipReason,
 		&i.Snapshot,
 		&i.DataHash,
+		&i.ViewCancelRequestedAt,
 	)
 	return i, err
 }

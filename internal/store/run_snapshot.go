@@ -42,6 +42,7 @@ type RunSnapshotOptions struct {
 	FileOnly      bool
 	RequireTarget bool
 	PreviewNode   string
+	ViewNode      string
 }
 
 var (
@@ -75,24 +76,18 @@ func (s RunSnapshots) Build(
 		return nil, fmt.Errorf("read report DSL: %w", err)
 	}
 
+	if options.ViewNode != "" {
+		options.FileOnly = true
+		options.ExportNodes = nil
+		options.PreviewNode = ""
+		options.TelegramChat = nil
+	}
+
 	if options.Channel == "bot" &&
 		params.RequiresRequest(definition.Parameters) {
 		return nil, ErrRunRequiresParameters
 	}
 
-	base := options.Base.In(format.ReportLocation(s.Location))
-
-	period, periodErr := models.ResolvePeriod(
-		definition.UsesPeriod,
-		models.PeriodName(definition.DefaultPeriod),
-		options.Period,
-		base,
-	)
-	resolved, issues := params.Resolve(
-		definition.Parameters,
-		options.Params,
-		params.SourceRequest,
-	)
 	issuesByField := runExportIssues(definition.Nodes, options.ExportNodes)
 
 	if options.PreviewNode != "" &&
@@ -106,15 +101,9 @@ func (s RunSnapshots) Build(
 		})
 	}
 
-	if periodErr != nil {
-		issuesByField = append(issuesByField, dsl.FieldError{
-			Path: "/period", Code: "invalid_period", Message: periodErr.Error(),
-		})
-	}
+	period, resolved, filterIssues := s.ResolveFilters(definition, options)
 
-	for _, issue := range issues {
-		issuesByField = append(issuesByField, dsl.FieldError(issue))
-	}
+	issuesByField = append(issuesByField, filterIssues...)
 
 	if len(issuesByField) > 0 {
 		return nil, &RunValidationError{Fields: issuesByField}
@@ -125,7 +114,7 @@ func (s RunSnapshots) Build(
 		return nil, err
 	}
 
-	graph := pipeline.Snapshot{DSL: definition}
+	graph := pipeline.Snapshot{DSL: definition, ViewNode: options.ViewNode}
 	graph.SelectExports(options.ExportNodes)
 
 	formats := dsl.ReportFormats(graph.DSL.Nodes)
@@ -136,6 +125,7 @@ func (s RunSnapshots) Build(
 		return nil, ErrNothingToDeliver
 	}
 
+	base := options.Base.In(format.ReportLocation(s.Location))
 	snapshot := runqueue.Snapshot{
 		ReportID:     uuid.UUID(row.ID.Bytes),
 		ReportName:   row.Name,
@@ -150,7 +140,9 @@ func (s RunSnapshots) Build(
 		Params:       values,
 		ExportNodes:  make([]string, 0),
 		PreviewNode:  options.PreviewNode,
+		ViewNode:     options.ViewNode,
 	}
+
 	if options.PreviewNode != "" {
 		snapshot.ExportNodes = nil
 
@@ -202,6 +194,37 @@ func (s RunSnapshots) Build(
 	}
 
 	return marshalRunSnapshot(ctx, q, snapshot, graph)
+}
+
+// ResolveFilters рассчитывает период и типизированные параметры для снимка и кеша.
+func (s RunSnapshots) ResolveFilters(
+	definition dsl.Report, options RunSnapshotOptions,
+) (*models.ResolvedPeriod, params.Snapshot, []dsl.FieldError) {
+	period, err := models.ResolvePeriod(
+		definition.UsesPeriod,
+		models.PeriodName(definition.DefaultPeriod),
+		options.Period,
+		options.Base.In(format.ReportLocation(s.Location)),
+	)
+	resolved, issues := params.Resolve(
+		definition.Parameters,
+		options.Params,
+		params.SourceRequest,
+	)
+
+	var fields []dsl.FieldError
+
+	if err != nil {
+		fields = append(fields, dsl.FieldError{
+			Path: "/period", Code: "invalid_period", Message: err.Error(),
+		})
+	}
+
+	for _, issue := range issues {
+		fields = append(fields, dsl.FieldError(issue))
+	}
+
+	return period, resolved, fields
 }
 
 func marshalRunSnapshot(
@@ -383,6 +406,7 @@ func (s RunSnapshots) restore(
 
 	graph := &pipeline.Snapshot{
 		DSL:         definition,
+		ViewNode:    snapshot.ViewNode,
 		RunTime:     snapshot.RunTime.In(location),
 		Location:    location,
 		Params:      values,
@@ -493,6 +517,13 @@ func (s RunSnapshots) Load(
 		}
 
 		return s.restore(ctx, q, snapshot)
+	}
+
+	if run.Kind == string(models.RunKindView) &&
+		(decodeErr != nil || len(snapshot.DSL) == 0 || snapshot.ViewNode == "" ||
+			uuid.UUID(run.ReportID.Bytes) != snapshot.ReportID ||
+			run.ReportRevision == nil || *run.ReportRevision != snapshot.Revision) {
+		return runqueue.PreparedRun{}, runqueue.ErrInvalidSnapshot
 	}
 
 	// Архивирование меняет отчёт и строки очереди в этой последовательности.

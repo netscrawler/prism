@@ -305,7 +305,19 @@ func storedPath(runID, id pgtype.UUID) string {
 }
 
 // Cleanup removes expired and unpublished files and releases confirmed free space.
-func (s *Store) Cleanup(ctx context.Context) (removed int64, resultErr error) {
+func (s *Store) Cleanup(ctx context.Context) (int64, error) {
+	return s.cleanup(ctx, false)
+}
+
+// CleanupLive removes expired live dashboard results.
+func (s *Store) CleanupLive(ctx context.Context) (int64, error) {
+	return s.cleanup(ctx, true)
+}
+
+func (s *Store) cleanup(
+	ctx context.Context,
+	liveOnly bool,
+) (removed int64, resultErr error) {
 	defer func() { metrics.ObserveArtifactCleanup(removed, resultErr) }()
 
 	root, openErr := os.OpenRoot(s.path)
@@ -321,7 +333,7 @@ func (s *Store) Cleanup(ctx context.Context) (removed int64, resultErr error) {
 			return fmt.Errorf("lock artifact quota: %w", lockErr)
 		}
 
-		rows, listErr := q.ListExpiredArtifacts(ctx)
+		rows, listErr := q.ListExpiredArtifacts(ctx, liveOnly)
 		if listErr != nil {
 			return fmt.Errorf("list expired artifacts: %w", listErr)
 		}
@@ -356,6 +368,14 @@ func (s *Store) Cleanup(ctx context.Context) (removed int64, resultErr error) {
 			); releaseErr != nil {
 				return fmt.Errorf("release artifact quota: %w", releaseErr)
 			}
+		}
+
+		if deleteErr := q.DeleteExpiredLiveResults(ctx); deleteErr != nil {
+			return fmt.Errorf("delete expired live results: %w", deleteErr)
+		}
+
+		if liveOnly {
+			return nil
 		}
 
 		paths, err := q.ListArtifactPaths(ctx)

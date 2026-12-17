@@ -78,11 +78,21 @@ func registerReportVersionReadRoutes(
 }
 
 func registerReportReadRoutes(
-	r *authmw.PermRouter,
-	reports *handlers.ReportsHandler,
+	r *authmw.PermRouter, deps LKDeps, maxBodyBytes int64,
 ) {
+	reports := deps.Reports
 	r.Get("/reports", auth.PermReportsRead, reports.List)
 	r.Get("/reports/{id}", auth.PermReportsRead, reports.Get)
+	r.Post(
+		"/reports/{id}/dashboards/{node_id}/live",
+		auth.PermReportsRead,
+		deps.Runs.RefreshDashboard(maxBodyBytes),
+	)
+	r.Get(
+		"/reports/{id}/dashboards/{node_id}/live/{result_id}",
+		auth.PermReportsRead,
+		reports.GetLiveDashboard,
+	)
 	registerReportVersionReadRoutes(r, reports)
 
 	r.Group(

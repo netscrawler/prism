@@ -151,6 +151,14 @@ func (q *Queue) Enqueue(
 		return uuid.Nil, ErrQueueFull
 	}
 
+	return insertLocked(ctx, tx, run)
+}
+
+func insertLocked(
+	ctx context.Context,
+	tx *sqlcgen.Queries,
+	run sqlcgen.Run,
+) (uuid.UUID, error) {
 	id := uuid.New()
 
 	inserted, err := tx.EnqueueRun(ctx, sqlcgen.EnqueueRunParams{
@@ -244,9 +252,9 @@ func (q *Queue) claim(
 				return q.saveRunResult(
 					ctx,
 					tx,
-					claimed.row.ID,
+					claimed.row,
 					claimed.finishedAt,
-					*failure,
+					failure,
 				)
 			}
 		}

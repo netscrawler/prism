@@ -31,7 +31,7 @@ update runs
 set state = 'interrupted', finished_at = clock_timestamp(), error_code = 'process_restarted',
     error_message = 'Исполнение прервано перезапуском процесса.'
 where state = 'running'
-returning id, kind, state, report_id, report_name, report_revision, author_id, author_login, cron_id, event_type, scheduled_at, created_at, started_at, finished_at, deadline_at, error_code, error_message, skip_reason, snapshot, data_hash
+returning id, kind, state, report_id, report_name, report_revision, author_id, author_login, cron_id, event_type, scheduled_at, created_at, started_at, finished_at, deadline_at, error_code, error_message, skip_reason, snapshot, data_hash, view_cancel_requested_at
 `
 
 func (q *Queries) InterruptStaleRunningRuns(ctx context.Context) ([]Run, error) {
@@ -64,6 +64,7 @@ func (q *Queries) InterruptStaleRunningRuns(ctx context.Context) ([]Run, error) 
 			&i.SkipReason,
 			&i.Snapshot,
 			&i.DataHash,
+			&i.ViewCancelRequestedAt,
 		); err != nil {
 			return nil, err
 		}

@@ -35,6 +35,7 @@ left join artifacts a on a.run_id = j.id and a.id = sqlc.arg(artifact_id)::uuid
     and j.state not in ('queued', 'running', 'skipped')
     and (j.kind <> 'preview' or j.state = 'succeeded')
 where j.id = sqlc.arg(run_id)::uuid
+  and j.kind <> 'view'
   and j.author_id = sqlc.arg(account_id)::uuid
   and case when j.kind = 'preview' then sqlc.arg(privileged)::boolean
            else not r.archived and (sqlc.arg(privileged)::boolean or
@@ -45,6 +46,9 @@ where j.id = sqlc.arg(run_id)::uuid
 select a.id, a.run_id, a.size_bytes
 from artifacts a
 where a.expires_at <= statement_timestamp()
+  and (not sqlc.arg(live_only)::boolean or exists (
+    select 1 from live_results l where l.run_id = a.run_id
+  ))
   and not exists (
     select 1 from runs r where r.id = a.run_id and r.state in ('queued', 'running')
   );
@@ -56,7 +60,7 @@ delete from artifacts where id = $1;
 update artifacts a
 set expires_at = case when r.kind = 'preview' then sqlc.arg(preview_expires_at)::timestamptz
                       else sqlc.arg(expires_at)::timestamptz end
-from runs r where a.run_id = r.id and a.run_id = sqlc.arg(run_id)::uuid;
+from runs r where a.run_id = r.id and a.run_id = sqlc.arg(run_id)::uuid and r.kind <> 'view';
 
 -- name: ListArtifactPaths :many
 select id, run_id from artifacts;

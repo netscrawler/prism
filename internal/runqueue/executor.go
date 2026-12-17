@@ -16,7 +16,8 @@ import (
 )
 
 const (
-	leaseCheckInterval = time.Second
+	leaseCheckInterval  = time.Second
+	liveCleanupInterval = 10 * time.Minute
 
 	// ShutdownCleanupTimeout оставляет время на запись итогов и закрытие соединения.
 	ShutdownCleanupTimeout = 2 * dbTimeout
@@ -278,7 +279,7 @@ func (e *Executor) supervise(
 		components.Go(func() { schedule(claims) })
 	}
 
-	if e.artifacts != nil {
+	if handle != nil || e.artifacts != nil {
 		components.Go(func() { e.cleanArtifacts(claims) })
 	}
 
@@ -317,27 +318,49 @@ func (e *Executor) cleanArtifacts(ctx context.Context) {
 	daily := time.NewTicker(24 * time.Hour)
 	defer daily.Stop()
 
+	live := time.NewTicker(liveCleanupInterval)
+	defer live.Stop()
+
 	for {
 		select {
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
-			if _, err := e.artifacts.Cleanup(
-				ctx,
-			); err != nil &&
-				ctx.Err() == nil {
-				e.log.Warn("artifact cleanup failed")
+			if e.artifacts != nil {
+				if _, err := e.artifacts.Cleanup(
+					ctx,
+				); err != nil &&
+					ctx.Err() == nil {
+					e.log.Warn("artifact cleanup failed")
+				}
 			}
 
 		case <-daily.C:
-			if err := e.artifacts.CleanupDashboards(
-				ctx,
-			); err != nil &&
-				ctx.Err() == nil {
-				e.log.Warn("dashboard cleanup failed")
+			if e.artifacts != nil {
+				if err := e.artifacts.CleanupDashboards(
+					ctx,
+				); err != nil &&
+					ctx.Err() == nil {
+					e.log.Warn("dashboard cleanup failed")
+				}
+			}
+
+		case <-live.C:
+			if err := e.cleanLive(ctx); err != nil && ctx.Err() == nil {
+				e.log.Warn("live dashboard cleanup failed")
 			}
 		}
 	}
+}
+
+func (e *Executor) cleanLive(ctx context.Context) error {
+	if e.artifacts == nil {
+		return sqlcgen.New(e.queue.pool).DeleteExpiredLiveResults(ctx)
+	}
+
+	_, err := e.artifacts.CleanupLive(ctx)
+
+	return err
 }
 
 func (e *Executor) stopAdmission() {

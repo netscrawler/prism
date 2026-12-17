@@ -69,7 +69,7 @@ func (a *RunAdmission) acceptPreview(
 		q,
 		sqlcgen.Report{Dsl: request.DSL},
 		store.RunSnapshotOptions{
-			Channel:     "web",
+			Channel:     runChannelWeb,
 			Base:        time.Now(),
 			Period:      request.Period,
 			Params:      request.Params,

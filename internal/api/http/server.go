@@ -298,7 +298,7 @@ func New(
 			registerSharedEntityRoutes(r, lkDeps.SharedEntities)
 			registerAlertRuleRoutes(r, lkDeps.AlertRules)
 			registerPublicLinkManagementRoutes(r, lkDeps.Reports)
-			registerReportReadRoutes(r, lkDeps.Reports)
+			registerReportReadRoutes(r, lkDeps, cfg.MaxBodyBytes)
 			r.Get(
 				"/schema/report",
 				auth.PermEditorContractsRead,

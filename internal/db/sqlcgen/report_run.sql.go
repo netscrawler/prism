@@ -161,7 +161,7 @@ with visible as (
       and ($6::timestamptz is null or j.created_at >= $6::timestamptz)
       and ($7::timestamptz is null or j.created_at < $7::timestamptz)
       and case when $8::boolean then j.kind <> 'preview' or j.author_id = $9::uuid
-               else j.author_id = $9::uuid and j.kind in ('web', 'lk')
+               else j.author_id = $9::uuid and j.kind in ('web', 'lk', 'view')
                    and report_visible_to(r.id, r.active, r.archived, r.all_access, $9::uuid)
           end
 ), page as (
@@ -183,6 +183,7 @@ with visible as (
            end as period,
            case
                when j.author_id = $9::uuid
+                   and j.kind <> 'view'
                    and j.state not in ('queued', 'running', 'skipped')
                    and case when j.kind = 'preview' then $8::boolean and j.state = 'succeeded'
                             else r.id is not null and not r.archived and ($8::boolean or

@@ -34,7 +34,13 @@ with active as (
     where queued.state = 'queued'
       and queued.created_at > sqlc.arg(queued_after)::timestamptz
       and active.total < sqlc.arg(concurrency)::bigint
-      and (queued.kind <> 'view' or active.views < sqlc.arg(view_slots)::bigint)
+      and (queued.kind <> 'view' or (
+          active.views < sqlc.arg(view_slots)::bigint
+          and not exists (
+              select 1 from runs r
+              where r.kind = 'view' and r.state = 'running' and r.author_id = queued.author_id
+          )
+      ))
     order by queued.created_at, queued.id
     limit 1
     for update of queued skip locked

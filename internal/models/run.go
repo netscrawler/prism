@@ -25,6 +25,8 @@ const (
 	RunKindPublic RunKind = "public"
 	// RunKindPreview — предпросмотр узла из переданного DSL.
 	RunKindPreview RunKind = "preview"
+	// RunKindView — запрос живого дашборда.
+	RunKindView RunKind = "view"
 )
 
 // RunStatus описывает результат запуска отчёта.
@@ -46,10 +48,12 @@ const (
 	RunStatusCancelled RunStatus = "cancelled"
 )
 
-// RunReasonDuplicate означает пропуск отправки из-за неизменившихся данных.
+// Причины пропуска описывают результат оценки отчёта.
 const (
 	// RunReasonDuplicate обозначает повтор данных прошлого успешного запуска.
 	RunReasonDuplicate = "duplicate"
+	// RunReasonEvaluate обозначает отрицательное условие отчёта.
+	RunReasonEvaluate = "evaluate"
 )
 
 // Run содержит запись о запуске отчёта. Пустые Reason, Error и DataHash хранятся в БД как NULL.

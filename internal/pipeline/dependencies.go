@@ -57,7 +57,7 @@ func (s *Snapshot) loadDependencies(
 	scripts ScriptLoader,
 	target *string,
 ) error {
-	nodes, _, err := plan(s.DSL.Nodes, target)
+	nodes, _, err := plan(s.DSL.Nodes, target, s.ViewNode)
 	if err != nil {
 		return err
 	}

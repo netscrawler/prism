@@ -18,6 +18,39 @@ import (
 
 var dashboardNodeID = regexp.MustCompile(dsl.NodeIDPattern)
 
+// LiveDashboard читает действующий HTML текущей ревизии для учётки с доступом.
+func (r *ReportReader) LiveDashboard(
+	ctx context.Context,
+	p auth.Principal,
+	reportID uuid.UUID,
+	nodeID string,
+	resultID uuid.UUID,
+) (sqlcgen.GetLiveDashboardRow, error) {
+	if !dashboardNodeID.MatchString(nodeID) {
+		return sqlcgen.GetLiveDashboardRow{}, models.ErrNotFound
+	}
+
+	result, err := r.q.GetLiveDashboard(ctx, sqlcgen.GetLiveDashboardParams{
+		ReportID:   pgtype.UUID{Bytes: reportID, Valid: true},
+		NodeID:     nodeID,
+		ResultID:   pgtype.UUID{Bytes: resultID, Valid: true},
+		AccountID:  pgtype.UUID{Bytes: p.AccountID, Valid: true},
+		Privileged: auth.IsEditorOrAdmin(p),
+	})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return sqlcgen.GetLiveDashboardRow{}, models.ErrNotFound
+	}
+
+	if err != nil {
+		return sqlcgen.GetLiveDashboardRow{}, fmt.Errorf(
+			"get live dashboard: %w",
+			err,
+		)
+	}
+
+	return result, nil
+}
+
 // ListDashboardVersions возвращает версии узла всем, кто видит отчёт.
 func (r *ReportReader) ListDashboardVersions(
 	ctx context.Context,

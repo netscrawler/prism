@@ -68,6 +68,7 @@ left join artifacts a on a.run_id = j.id and a.id = $1::uuid
     and j.state not in ('queued', 'running', 'skipped')
     and (j.kind <> 'preview' or j.state = 'succeeded')
 where j.id = $2::uuid
+  and j.kind <> 'view'
   and j.author_id = $3::uuid
   and case when j.kind = 'preview' then $4::boolean
            else not r.archived and ($4::boolean or
@@ -199,6 +200,9 @@ const listExpiredArtifacts = `-- name: ListExpiredArtifacts :many
 select a.id, a.run_id, a.size_bytes
 from artifacts a
 where a.expires_at <= statement_timestamp()
+  and (not $1::boolean or exists (
+    select 1 from live_results l where l.run_id = a.run_id
+  ))
   and not exists (
     select 1 from runs r where r.id = a.run_id and r.state in ('queued', 'running')
   )
@@ -210,8 +214,8 @@ type ListExpiredArtifactsRow struct {
 	SizeBytes int64
 }
 
-func (q *Queries) ListExpiredArtifacts(ctx context.Context) ([]ListExpiredArtifactsRow, error) {
-	rows, err := q.db.Query(ctx, listExpiredArtifacts)
+func (q *Queries) ListExpiredArtifacts(ctx context.Context, liveOnly bool) ([]ListExpiredArtifactsRow, error) {
+	rows, err := q.db.Query(ctx, listExpiredArtifacts, liveOnly)
 	if err != nil {
 		return nil, err
 	}
@@ -278,7 +282,7 @@ const setRunArtifactExpiry = `-- name: SetRunArtifactExpiry :exec
 update artifacts a
 set expires_at = case when r.kind = 'preview' then $1::timestamptz
                       else $2::timestamptz end
-from runs r where a.run_id = r.id and a.run_id = $3::uuid
+from runs r where a.run_id = r.id and a.run_id = $3::uuid and r.kind <> 'view'
 `
 
 type SetRunArtifactExpiryParams struct {

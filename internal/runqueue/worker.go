@@ -52,6 +52,7 @@ type Result struct {
 	SkipReason   string
 	DataHash     string
 	Nodes        []models.RunNodeTelemetry
+	View         *ViewResult
 	AfterCommit  func(context.Context, time.Time, Result)
 }
 
@@ -142,6 +143,12 @@ func (q *Queue) execute(
 	defer cancel()
 
 	queries := sqlcgen.New(q.pool)
+	if run.Kind == string(models.RunKindView) {
+		viewCtx, stopView := viewContext(ctx, queries, run.ID)
+		defer stopView()
+
+		ctx = viewCtx
+	}
 
 	var (
 		result   Result
@@ -180,7 +187,7 @@ func (q *Queue) execute(
 
 	result.AfterCommit, result.Nodes = notifications, nodes
 
-	err := q.recordResult(runCtx, run, finished, result, log)
+	err := q.recordResult(runCtx, run, finished, &result, log)
 
 	return result, err
 }
@@ -189,7 +196,7 @@ func (q *Queue) recordResult(
 	ctx context.Context,
 	run sqlcgen.Run,
 	finished time.Time,
-	result Result,
+	result *Result,
 	log *slog.Logger,
 ) error {
 	if isProduction(run.Kind) {
@@ -211,19 +218,19 @@ func (q *Queue) recordResult(
 				result.ErrorCode != codeRunTimeout {
 				notifications, nodes := result.AfterCommit, result.Nodes
 
-				result = processInterrupted()
+				*result = processInterrupted()
 				result.AfterCommit, result.Nodes = notifications, nodes
 			}
 		}
 
 		writeCtx, cancel := context.WithTimeout(writeParent, dbTimeout)
-		err := q.finish(writeCtx, run.ID, finished, result)
+		err := q.finish(writeCtx, run, finished, result)
 
 		cancel()
 
 		if err == nil {
 			if result.AfterCommit != nil {
-				result.AfterCommit(ctx, finished, result)
+				result.AfterCommit(ctx, finished, *result)
 			}
 
 			return nil
@@ -272,22 +279,34 @@ func (r Result) valid() bool {
 
 func (q *Queue) finish(
 	ctx context.Context,
-	id pgtype.UUID,
+	run sqlcgen.Run,
 	finished time.Time,
-	result Result,
+	result *Result,
 ) error {
 	return db.ExecTx(ctx, q.pool, func(tx *sqlcgen.Queries) error {
-		return q.saveRunResult(ctx, tx, id, finished, result)
+		return q.saveRunResult(ctx, tx, run, finished, result)
 	})
 }
 
 func (q *Queue) saveRunResult(
 	ctx context.Context,
 	tx *sqlcgen.Queries,
-	id pgtype.UUID,
+	run sqlcgen.Run,
 	finished time.Time,
-	result Result,
+	result *Result,
 ) error {
+	id := run.ID
+	if run.Kind == string(models.RunKindView) {
+		if cancelErr := applyViewCancellation(
+			ctx,
+			tx,
+			id,
+			result,
+		); cancelErr != nil {
+			return cancelErr
+		}
+	}
+
 	if !result.valid() {
 		return errRunResult
 	}
@@ -326,6 +345,20 @@ func (q *Queue) saveRunResult(
 
 	if count == 0 {
 		return errRunNotRunning
+	}
+
+	if result.View != nil &&
+		(result.State == string(models.RunStatusSuccess) ||
+			(result.State == string(models.RunStatusSkipped) && result.SkipReason == models.RunReasonEvaluate)) {
+		if publishErr := publishViewResult(
+			ctx,
+			tx,
+			id,
+			finished,
+			*result.View,
+		); publishErr != nil {
+			return publishErr
+		}
 	}
 
 	if result.State == stateInterrupted {

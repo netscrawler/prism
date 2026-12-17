@@ -18,6 +18,7 @@ import (
 )
 
 const (
+	runChannelWeb = "web"
 	runModeManual = "manual"
 	runModeTest   = "test"
 	runFile       = "file"
@@ -144,7 +145,7 @@ func (a *RunAdmission) acceptLK(
 	}
 
 	return a.enqueue(ctx, q, row, kind, author, login, store.RunSnapshotOptions{
-		Channel:      "web",
+		Channel:      runChannelWeb,
 		Base:         time.Now(),
 		Period:       request.Period,
 		Params:       request.Params,

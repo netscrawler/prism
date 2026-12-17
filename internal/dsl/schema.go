@@ -120,6 +120,15 @@ func buildReportSchema() schema {
 				defaultKey: defaultHistoryMaxVersions,
 			},
 		}),
+		"live": objectSchema(schema{
+			"enabled": schema{typeKey: booleanType, defaultKey: false},
+			"cache_ttl_minutes": schema{
+				typeKey:    integerType,
+				minimumKey: 1,
+				maximumKey: maxLiveCacheTTL,
+				defaultKey: defaultLiveCacheTTL,
+			},
+		}),
 		"parameters": schema{typeKey: arrayType, itemsKey: parameterSchema()},
 		nodesKey: schema{
 			typeKey: arrayType, itemsKey: schema{oneOfKey: variants},

@@ -86,7 +86,8 @@ func (r *execution) renderSinks(
 			continue
 		}
 
-		if result.Skipped {
+		if result.Skipped ||
+			(snap.ViewNode != "" && node.node.ID != snap.ViewNode) {
 			node.result.Status = Skipped
 			node.telemetry.State = string(Skipped)
 
@@ -101,6 +102,7 @@ func (r *execution) renderSinks(
 			r.nodeContext(ctx, node.node.ID),
 			node,
 			snap.DSL.Name,
+			snap.ViewNode != "",
 			page,
 			result,
 		)
@@ -121,7 +123,7 @@ func (r *execution) renderSinks(
 		return result.OutputError()
 	}
 
-	if !r.preview &&
+	if !r.preview && snap.ViewNode == "" &&
 		slices.ContainsFunc(result.Artifacts, func(file Artifact) bool {
 			return file.HTML != nil
 		}) {
@@ -145,6 +147,7 @@ func (r *execution) renderReport(
 	ctx context.Context,
 	node graphNode,
 	reportName string,
+	htmlOnly bool,
 	page document.PageContext,
 	result *Result,
 ) {
@@ -177,7 +180,7 @@ func (r *execution) renderReport(
 		tables[name] = view
 	}
 
-	if r.preview {
+	if r.preview || htmlOnly {
 		props.Formats = []layout.Format{layout.FormatHTML}
 	}
 

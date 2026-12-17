@@ -167,7 +167,7 @@ func TestWorkerPutsInterruptedInFinalRetryAfterProcessStops(t *testing.T) {
 		defer stop.Stop()
 
 		queue.recordResult(
-			ctx, run, finished, Result{State: "succeeded", DataHash: "hash"},
+			ctx, run, finished, &Result{State: "succeeded", DataHash: "hash"},
 			slog.New(slog.DiscardHandler),
 		)
 	})
@@ -202,7 +202,7 @@ func TestWorkerSerializesProductionFinishAndCallback(t *testing.T) {
 	ctx := t.Context()
 
 	go func() {
-		cronDone <- queue.recordResult(ctx, cron, time.Now(), Result{
+		cronDone <- queue.recordResult(ctx, cron, time.Now(), &Result{
 			State: "succeeded",
 			AfterCommit: func(context.Context, time.Time, Result) {
 				close(callbackStarted)
@@ -218,7 +218,7 @@ func TestWorkerSerializesProductionFinishAndCallback(t *testing.T) {
 	go func() {
 		close(manualStarted)
 
-		manualDone <- queue.recordResult(ctx, manual, time.Now(), Result{State: "succeeded"}, log)
+		manualDone <- queue.recordResult(ctx, manual, time.Now(), &Result{State: "succeeded"}, log)
 	}()
 
 	<-manualStarted

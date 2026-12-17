@@ -35,8 +35,10 @@ type Period struct {
 
 // Snapshot содержит принятые данные запуска. Вызывающая сторона передаёт неизменяемые значения.
 type Snapshot struct {
-	RunID       uuid.UUID
-	DSL         dsl.Report
+	RunID uuid.UUID
+	DSL   dsl.Report
+	// ViewNode выбирает единственный HTML-выход при живом запросе.
+	ViewNode    string
 	Connections []connection.Entry
 	Scripts     map[string]string
 	SecretNames []string
@@ -227,7 +229,7 @@ type graphNode struct {
 
 // Unstarted возвращает состояния узлов при остановке до открытия рабочей БД.
 func (r *Runner) Unstarted(ctx context.Context, snap Snapshot) *Result {
-	_, result, err := plan(snap.DSL.Nodes, nil)
+	_, result, err := plan(snap.DSL.Nodes, nil, snap.ViewNode)
 	if err != nil {
 		return nil
 	}
@@ -255,7 +257,7 @@ func (r *Runner) run(
 		snap.RunTime = time.Now()
 	}
 
-	nodes, result, err := plan(snap.DSL.Nodes, target)
+	nodes, result, err := plan(snap.DSL.Nodes, target, snap.ViewNode)
 	if err != nil {
 		return nil, err
 	}
@@ -366,7 +368,11 @@ func (r *Runner) run(
 	return result, run.renderSinks(ctx, snap, result)
 }
 
-func plan(nodes []dsl.Node, target *string) ([]graphNode, *Result, error) {
+func plan(
+	nodes []dsl.Node,
+	target *string,
+	viewNode string,
+) ([]graphNode, *Result, error) {
 	result := &Result{
 		Nodes:     make(map[string]*NodeResult, len(nodes)),
 		Telemetry: make([]models.RunNodeTelemetry, len(nodes)),
@@ -403,8 +409,15 @@ func plan(nodes []dsl.Node, target *string) ([]graphNode, *Result, error) {
 		}
 
 		if target == nil &&
-			(def.Kind == component.Sink || def.Kind == component.Check) {
+			(def.Kind == component.Sink || (viewNode == "" && def.Kind == component.Check)) {
 			needed = append(needed, i)
+		}
+	}
+
+	if viewNode != "" {
+		index, ok := indexes[viewNode]
+		if !ok || planned[index].kind != component.Sink {
+			return nil, nil, errors.New("graph has no live output")
 		}
 	}
 

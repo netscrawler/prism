@@ -3304,6 +3304,141 @@ paths:
           $ref: "#/components/responses/Internal"
         "503":
           $ref: "#/components/responses/LDAPUnavailable"
+  /api/v1/lk/reports/{id}/dashboards/{node_id}/live:
+    post:
+      summary: Запросить живой дашборд
+      description: >-
+        Доступен всем, кто видит отчёт, включая viewer. Сервер использует
+        текущую ревизию отчёта. Одинаковые запросы разделяют запуск и кеш.
+        Пока запрос обновляется, повторите POST с теми же фильтрами.
+      security:
+        - cookieAuth: []
+          csrfToken: []
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: {type: string, format: uuid}
+        - name: node_id
+          in: path
+          required: true
+          schema: {type: string, pattern: '^[a-z0-9_]{1,64}$'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                period:
+                  $ref: "#/components/schemas/ReportRunPeriod"
+                params:
+                  type: object
+                  additionalProperties: true
+      responses:
+        "200":
+          description: Свежий результат из кеша или результат «нет данных».
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DashboardLiveResponse"
+        "202":
+          description: >-
+            Данные обновляются. При наличии возвращается ссылка на прежний
+            подходящий HTML или последнюю версию. ID запуска видит его автор.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DashboardLiveResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          description: Живой режим выключен (live_disabled).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "422":
+          description: Ошибка проверки периода или параметров.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: Очередь или квота живых запусков заполнена (queue_full).
+          headers:
+            Retry-After:
+              schema: {type: integer, const: 5}
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "500":
+          $ref: "#/components/responses/Internal"
+        "503":
+          $ref: "#/components/responses/LDAPUnavailable"
+          description: Служба LDAP или исполнитель запусков недоступны.
+  /api/v1/lk/reports/{id}/dashboards/{node_id}/live/{result_id}:
+    get:
+      summary: Открыть HTML живого дашборда
+      description: >-
+        URL приходит в ответе POST. Результат доступен всем, кто видит отчёт,
+        пока действует срок хранения и совпадает его текущая ревизия.
+      security:
+        - cookieAuth: []
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: {type: string, format: uuid}
+        - name: node_id
+          in: path
+          required: true
+          schema: {type: string, pattern: '^[a-z0-9_]{1,64}$'}
+        - name: result_id
+          in: path
+          required: true
+          schema: {type: string, format: uuid}
+      responses:
+        "200":
+          description: HTML для iframe с sandbox="allow-scripts".
+          headers:
+            Content-Disposition:
+              schema: {type: string, const: inline}
+            Content-Security-Policy:
+              schema: {type: string}
+            Cache-Control:
+              schema: {type: string, const: no-store}
+            X-Content-Type-Options:
+              schema: {type: string, const: nosniff}
+          content:
+            text/html:
+              schema: {type: string}
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/Internal"
+        "503":
+          $ref: "#/components/responses/LDAPUnavailable"
   /api/v1/lk/reports/{id}/diff:
     get:
       summary: Сравнить две версии отчёта
@@ -3668,7 +3803,7 @@ paths:
       summary: Получить журнал запусков
       description: >-
         Editor и admin видят все запуски, кроме чужих preview. Viewer видит
-        только свои web и lk по доступным ему сейчас отчётам. Фильтры и total
+        только свои web, lk и view по доступным ему сейчас отчётам. Фильтры и total
         применяются в пределах этой видимости. Записи отсортированы от новых к старым.
       security:
         - cookieAuth: []
@@ -4560,6 +4695,23 @@ components:
               size: {type: integer, minimum: 0}
         code: {type: string}
         message: {type: string}
+    DashboardLiveResponse:
+      type: object
+      additionalProperties: false
+      required: [status]
+      properties:
+        status: {type: string, enum: [ready, refreshing]}
+        result_url:
+          type: string
+          format: uri-reference
+          description: URL доступного HTML живого результата или версии.
+        no_data:
+          type: boolean
+          description: Доступный результат содержит состояние «нет данных».
+        run_id:
+          type: string
+          format: uuid
+          description: ID незавершённого запуска. Доступен только его автору.
     DashboardVersionMetadata:
       type: object
       additionalProperties: false

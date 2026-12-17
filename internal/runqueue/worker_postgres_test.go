@@ -62,19 +62,19 @@ func TestPostgresWorkerTransitionsAreGuarded(t *testing.T) {
 	require.Equal(t, "queue_timeout", published[0].ErrorCode)
 	require.True(t, published[0].StartedAt.IsZero())
 
-	runningID := pgtype.UUID{Bytes: running, Valid: true}
+	runningRun := sqlcgen.Run{ID: pgtype.UUID{Bytes: running, Valid: true}}
 	require.NoError(
 		t,
 		queue.finish(
 			ctx,
-			runningID,
+			runningRun,
 			now,
-			Result{State: "succeeded", DataHash: "hash"},
+			&Result{State: "succeeded", DataHash: "hash"},
 		),
 	)
 	require.ErrorIs(
 		t,
-		queue.finish(ctx, runningID, now.Add(time.Second), Result{
+		queue.finish(ctx, runningRun, now.Add(time.Second), &Result{
 			State:        "interrupted",
 			ErrorCode:    "run_timeout",
 			ErrorMessage: "timeout",
@@ -161,9 +161,12 @@ func TestPostgresWorkerUpdatesDedupOnlyAfterProductionSuccess(t *testing.T) {
 			t,
 			queue.finish(
 				ctx,
-				pgtype.UUID{Bytes: id, Valid: true},
+				sqlcgen.Run{
+					ID:   pgtype.UUID{Bytes: id, Valid: true},
+					Kind: tc.kind,
+				},
 				time.Now(),
-				result,
+				&result,
 			),
 		)
 

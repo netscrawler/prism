@@ -173,7 +173,7 @@ func (o *Orchestrator) generateFile(
 	}
 
 	if !result.Approved {
-		run.Status, run.Reason = models.RunStatusSkipped, "evaluate"
+		run.Status, run.Reason = models.RunStatusSkipped, models.RunReasonEvaluate
 
 		return models.Data{}, run, models.ErrNotFound
 	}
@@ -368,6 +368,17 @@ func (o *Orchestrator) HandleLoadedQueuedRun(
 		applyAuthorizationOutcome(ctx, &run)
 
 		return o.result(run)
+	}
+
+	if run.Kind == models.RunKindView {
+		view := o.view(ctx, prepared, &run)
+		applyAuthorizationOutcome(ctx, &run)
+
+		result := o.result(run)
+
+		result.View = view
+
+		return result
 	}
 
 	report := prepared.Report
@@ -578,7 +589,7 @@ func (o *Orchestrator) generateAndDeliver(
 	}
 
 	if !result.Approved {
-		run.Status, run.Reason = models.RunStatusSkipped, "evaluate"
+		run.Status, run.Reason = models.RunStatusSkipped, models.RunReasonEvaluate
 
 		return run
 	}

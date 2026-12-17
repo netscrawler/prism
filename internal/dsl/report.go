@@ -23,6 +23,8 @@ const (
 	defaultHistoryMaxVersions = 200
 	maxHistoryDays            = 3650
 	maxHistoryVersions        = 10000
+	defaultLiveCacheTTL       = 10
+	maxLiveCacheTTL           = 1440
 )
 
 // Report задаёт граф отчёта и ссылки на общие сущности по имени.
@@ -36,6 +38,7 @@ type Report struct {
 	UsesPeriod    bool           `json:"uses_period"`
 	DefaultPeriod string         `json:"default_period"`
 	History       History        `json:"history,omitzero"`
+	Live          Live           `json:"live,omitzero"`
 	Parameters    []params.Decl  `json:"parameters,omitempty"`
 	Nodes         []Node         `json:"nodes"`
 	Recipients    []string       `json:"recipients,omitempty"`
@@ -47,6 +50,12 @@ type Report struct {
 type History struct {
 	Days        int `json:"days"`
 	MaxVersions int `json:"max_versions"`
+}
+
+// Live задаёт доступность живого дашборда и срок свежести результата.
+type Live struct {
+	Enabled         bool `json:"enabled"`
+	CacheTTLMinutes int  `json:"cache_ttl_minutes"`
 }
 
 // Node описывает одну операцию графа.
@@ -93,6 +102,7 @@ func Parse(raw []byte) (Report, error) {
 			Days:        defaultHistoryDays,
 			MaxVersions: defaultHistoryMaxVersions,
 		},
+		Live: Live{CacheTTLMinutes: defaultLiveCacheTTL},
 	}
 	if err := json.Unmarshal(
 		raw,

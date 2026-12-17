@@ -69,6 +69,7 @@ type Snapshot struct {
 	FileOnly      bool                       `json:"file_only,omitempty"`
 	ExportNodes   []string                   `json:"export_nodes"`
 	PreviewNode   string                     `json:"preview_node,omitempty"`
+	ViewNode      string                     `json:"view_node,omitempty"`
 	Channel       string                     `json:"channel"`
 	RunTime       time.Time                  `json:"run_time"`
 	Timezone      string                     `json:"timezone"`
