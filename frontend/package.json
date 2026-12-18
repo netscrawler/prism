@@ -1,0 +1,30 @@
+{
+  "name": "sbot-web",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "check": "tsc --noEmit && eslint .",
+    "test": "vitest run src eslint-fsd.test.js",
+    "build": "vite build && node verify-bundle.mjs",
+    "e2e": "playwright test"
+  },
+  "dependencies": {
+    "@fontsource-variable/golos-text": "5.3.1",
+    "@mantine/core": "8.3.18",
+    "@mantine/hooks": "8.3.18",
+    "react": "19.2.8",
+    "react-dom": "19.2.8"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.65.0",
+    "@types/node": "24.10.1",
+    "@types/react": "19.2.18",
+    "@types/react-dom": "19.2.5",
+    "eslint": "10.17.0",
+    "typescript": "5.9.3",
+    "typescript-eslint": "8.76.0",
+    "vite": "7.3.8",
+    "vitest": "4.1.12"
+  }
+}

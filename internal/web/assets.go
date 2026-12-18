@@ -1,0 +1,110 @@
+package web
+
+import (
+	"bytes"
+	"embed"
+	"io/fs"
+	"log/slog"
+	"net/http"
+	"path"
+	"regexp"
+	"strings"
+	"time"
+)
+
+//go:embed all:dist
+var embeddedWeb embed.FS
+
+var (
+	reportPage  = regexp.MustCompile(`^/reports/[0-9A-Fa-f-]+/?$`)
+	hashedAsset = regexp.MustCompile(
+		`^assets/[A-Za-z0-9_-]+-[A-Za-z0-9_-]+\.[A-Za-z0-9]+$`,
+	)
+)
+
+const (
+	shellCSP = "default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; " +
+		"img-src 'self'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'"
+)
+
+// EmbeddedApp раздаёт кабинет из сборки, вложенной в бинарник.
+func EmbeddedApp() http.Handler {
+	bundle, err := fs.Sub(embeddedWeb, "dist/site")
+	if err != nil {
+		return http.NotFoundHandler()
+	}
+
+	return AppHandler(bundle)
+}
+
+// AppHandler раздаёт только хешированные ресурсы и страницы кабинета.
+func AppHandler(bundle fs.FS) http.Handler {
+	index, indexErr := fs.ReadFile(bundle, "index.html")
+
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if indexErr != nil ||
+			(r.Method != http.MethodGet && r.Method != http.MethodHead) {
+			http.NotFound(w, r)
+
+			return
+		}
+
+		name := strings.TrimPrefix(r.URL.Path, "/")
+		if hashedAsset.MatchString(name) {
+			file, err := fs.ReadFile(bundle, name)
+			if err != nil {
+				http.NotFound(w, r)
+
+				return
+			}
+
+			w.Header().Set("X-Content-Type-Options", "nosniff")
+			w.Header().
+				Set("Cache-Control", "public, max-age=31536000, immutable")
+			http.ServeContent(w, r, name, time.Time{}, bytes.NewReader(file))
+
+			return
+		}
+
+		known := r.URL.Path == "/" || reportPage.MatchString(r.URL.Path)
+		if !known {
+			w.Header().Set("Vary", "Accept")
+
+			if !isUnknownPage(r, name) {
+				http.NotFound(w, r)
+
+				return
+			}
+		}
+
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		w.Header().Set("Content-Security-Policy", shellCSP)
+		w.Header().Set("Cache-Control", "no-cache")
+
+		if !known {
+			w.WriteHeader(http.StatusNotFound)
+		}
+
+		if r.Method == http.MethodGet {
+			if _, err := w.Write(index); err != nil {
+				slog.DebugContext(
+					r.Context(),
+					"write embedded page",
+					slog.Any("error", err),
+				)
+			}
+		}
+	})
+}
+
+func isUnknownPage(r *http.Request, name string) bool {
+	first, _, _ := strings.Cut(name, "/")
+	switch first {
+	case "api", "assets", "debug", "metrics", "healthz", "readyz":
+		return false
+	}
+
+	return path.Ext(strings.TrimSuffix(name, "/")) == "" &&
+		strings.Contains(r.Header.Get("Accept"), "text/html")
+}

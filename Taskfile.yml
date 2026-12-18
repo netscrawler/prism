@@ -11,7 +11,7 @@ vars:
     sh: date -u +%Y-%m-%dT%H:%M:%SZ
   CONFIG_NAME: '{{default "local.yaml" .CONFIG_NAME}}'
   CONFIG_PATH: '{{.USER_WORKING_DIR}}/config/{{.CONFIG_NAME}}'
-  MAIN_PACKAGE: ./cmd/bot/main.go
+  MAIN_PACKAGE: ./cmd/bot
   GOOS: linux
   GOARCH: amd64
   BUILD_FLAGS: >-
@@ -25,14 +25,22 @@ tasks:
     cmds:
       - task: build
 
+  build:frontend:
+    desc: Build the embedded web interface
+    cmds:
+      - npm --prefix frontend ci
+      - npm --prefix frontend run build
+
   build:
     desc: Build the binary
+    deps: [build:frontend]
     cmds:
       - mkdir -p {{.BIN_DIR}}
       - CGO_ENABLED=1 GOOS={{.GOOS}} GOARCH={{.GOARCH}} go build -mod=mod {{.BUILD_FLAGS}} -o {{.BIN_DIR}}/{{.BINARY_NAME}} {{.MAIN_PACKAGE}}
 
   run:
     desc: Run the bot
+    deps: [build:frontend]
     cmds:
       - go run {{.BUILD_FLAGS}} {{.MAIN_PACKAGE}} --config={{.CONFIG_PATH}}
 
@@ -54,7 +62,7 @@ tasks:
   docker-build:
     desc: Build docker image
     cmds:
-      - docker build --build-arg BUILD_TIME={{.BUILD_TIME}} -f build.Dockerfile -t support_bot-builder .
+      - docker build --build-arg VERSION={{.VERSION}} --build-arg COMMIT={{.COMMIT}} --build-arg BUILD_TIME={{.BUILD_TIME}} -f build.Dockerfile -t support_bot-builder .
 
   docker-run:
     desc: Build and extract binary from docker

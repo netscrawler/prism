@@ -1,8 +1,17 @@
+FROM node:24.14.0-bookworm-slim AS frontend
+
+WORKDIR /src/frontend
+COPY frontend/package.json frontend/package-lock.json ./
+RUN npm ci
+COPY frontend/index.html frontend/tsconfig.json frontend/vite.config.ts frontend/verify-bundle.mjs ./
+COPY frontend/src/ ./src/
+COPY frontend/public/ ./public/
+RUN npm run build
+
 FROM golang:1.27.3-bookworm AS builder
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
   make \
-  git \
   gcc \
   g++ \
   libc6-dev \
@@ -17,13 +26,18 @@ COPY go.mod go.sum ./
 RUN go mod download
 
 # Теперь исходники
-COPY . .
+COPY assets/ ./assets/
+COPY cmd/ ./cmd/
+COPY docs/api/ ./docs/api/
+COPY internal/ ./internal/
+COPY --from=frontend /src/internal/web/dist/site ./internal/web/dist/site
 
- RUN git config --global --add safe.directory /src
-
+ARG VERSION=dev
+ARG COMMIT=none
 ARG BUILD_TIME
 
-RUN mkdir -p /out && \
+RUN BUILD_TIME=${BUILD_TIME:-$(date -u +%Y-%m-%dT%H:%M:%SZ)} && \
+  mkdir -p /out && \
   CGO_ENABLED=1 \
   GOOS=linux \
   GOARCH=amd64 \
@@ -32,8 +46,8 @@ RUN mkdir -p /out && \
   -linkmode external \
   -extldflags '-static' \
   -s -w \
-  -X main.Version=$(git describe --tags --dirty --always) \
-  -X main.Commit=$(git rev-parse --short HEAD) \
+  -X main.Version=${VERSION} \
+  -X main.Commit=${COMMIT} \
   -X main.BuildTime=${BUILD_TIME}" \
   -o /out/sbot \
-  ./cmd/bot/main.go
+  ./cmd/bot

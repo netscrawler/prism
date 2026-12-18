@@ -1,0 +1,89 @@
+.shell {
+  --page: #131925;
+  --surface: #1b2535;
+  --text: #edf2fb;
+  --line: #657693;
+  --accent: #a7c4ff;
+
+  min-height: 100dvh;
+  font-family: "Golos Text Variable", system-ui, sans-serif;
+  background: var(--page);
+  color: var(--text);
+}
+
+:global([data-mantine-color-scheme='light']) .shell {
+  --page: #f5f7fa;
+  --surface: #fff;
+  --text: #202937;
+  --line: #7a8aa3;
+  --accent: #245bba;
+}
+
+.header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 1rem;
+  padding: .5rem clamp(1rem, 3vw, 2rem);
+  background: var(--surface);
+  border-bottom: 1px solid var(--line);
+}
+
+.brand {
+  color: var(--accent);
+  font-weight: 700;
+}
+
+.main {
+  width: min(100%, 70rem);
+  margin-inline: auto;
+  padding: 2rem clamp(1rem, 3vw, 2rem);
+}
+
+.main h1 {
+  margin: 0;
+  font-size: clamp(1.5rem, 3vw, 2rem);
+  line-height: 1.2;
+}
+
+.main a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  color: var(--accent);
+}
+
+.shell button {
+  min-height: 44px;
+  padding: .25rem .75rem;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  background: var(--surface);
+  color: var(--text);
+  cursor: pointer;
+}
+
+.shell :is(a, button):focus-visible {
+  outline: 3px solid var(--accent);
+  outline-offset: 3px;
+}
+
+.notice {
+  margin-top: 1.5rem;
+  padding: 1rem;
+  border: 1px solid var(--line);
+  border-left: 4px solid var(--accent);
+  background: var(--surface);
+  max-width: 42rem;
+}
+
+.notice h2 {
+  margin: 0;
+  font-size: 1.125rem;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .75rem;
+}

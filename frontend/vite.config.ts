@@ -1,0 +1,14 @@
+import { defineConfig } from 'vite';
+
+export default defineConfig({
+  build: {
+    outDir: '../internal/web/dist/site',
+    emptyOutDir: true,
+    manifest: true,
+  },
+  server: {
+    proxy: {
+      '/api': process.env.SBOT_DEV_URL ?? 'http://127.0.0.1:8080',
+    },
+  },
+});

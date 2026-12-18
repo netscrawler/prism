@@ -1,0 +1,78 @@
+import { expect, test } from '@playwright/test';
+
+test('@F01 прямая ссылка переживает обновление без внешних ресурсов', async ({ page, baseURL }) => {
+  const otherOrigins: string[] = [];
+  page.on('request', (request) => {
+    if (new URL(request.url()).origin !== new URL(baseURL!).origin) {
+      otherOrigins.push(request.url());
+    }
+  });
+
+  expect((await page.goto('/reports/42'))?.status()).toBe(200);
+  const title = page.getByRole('heading', { name: 'Кабинет отчётов' });
+  await expect(title).toBeVisible();
+  expect((await page.reload())?.status()).toBe(200);
+  await expect(title).toBeVisible();
+  await expect(page).toHaveURL(/\/reports\/42$/);
+  expect(otherOrigins).toEqual([]);
+});
+
+test('@F01 отсутствующий файл и API сохраняют собственные ответы', async ({ request }) => {
+  const asset = await request.get('/assets/missing.js');
+  expect(asset.status()).toBe(404);
+  expect(asset.headers()['content-type']).not.toContain('text/html');
+
+  const api = await request.get('/api/v1/missing');
+  expect(api.status()).toBe(404);
+  expect(api.headers()['content-type']).toContain('application/json');
+
+  const post = await request.post('/reports/42');
+  expect(post.status()).toBe(404);
+  expect(post.headers()["content-type"]).not.toContain("text/html");
+});
+
+test('@F01 клавиатура и отказ от обновления сохраняют ввод', async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 720 });
+  await page.goto('/');
+  const theme = page.getByRole('button', { name: 'Светлая тема' });
+  await expect(theme).toBeVisible();
+  await page.keyboard.press('Tab');
+  await expect(theme).toBeFocused();
+  await page.keyboard.press('Space');
+  await expect(page.locator('html')).toHaveAttribute('data-mantine-color-scheme', 'light');
+
+  await page.evaluate(() => {
+    const input = document.createElement('textarea');
+    input.setAttribute('aria-label', 'Черновик для проверки обновления');
+    document.querySelector('main')!.append(input);
+  });
+  const draft = page.getByRole('textbox', { name: 'Черновик для проверки обновления' });
+  await draft.fill('Несохранённые данные');
+  await page.evaluate(() => window.dispatchEvent(new Event('vite:preloadError', { cancelable: true })));
+  await expect(page.getByRole('alert')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Позже' })).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('alert')).toHaveCount(0);
+  await expect(draft).toBeFocused();
+  await expect(draft).toHaveValue('Несохранённые данные');
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(360);
+});
+
+test('@F01 неизвестный адрес отображает страницу 404', async ({ page }) => {
+  expect((await page.goto('/unknown-page'))?.status()).toBe(404);
+  await expect(page.getByRole('heading', { name: 'Страница не найдена' })).toBeVisible();
+  await page.getByRole('link', { name: 'В кабинет' }).click();
+  await expect(page.getByRole('heading', { name: 'Кабинет отчётов' })).toBeVisible();
+});
+
+test('@F01 при исчезновении входного модуля можно перезагрузить страницу', async ({ page }) => {
+  await page.route(/\/assets\/index-[^/]+\.js$/, (route) =>
+    route.fulfill({ status: 404, contentType: 'text/plain', body: 'Файл отсутствует' }),
+  );
+  expect((await page.goto('/reports/42'))?.status()).toBe(200);
+  const retry = page.getByRole('link', { name: 'обновите её' });
+  await expect(retry).toBeVisible();
+  await page.unrouteAll();
+  await retry.click();
+  await expect(page.getByRole('heading', { name: 'Кабинет отчётов' })).toBeVisible();
+});

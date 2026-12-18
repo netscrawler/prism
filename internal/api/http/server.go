@@ -118,6 +118,9 @@ func New(
 	perms := authmw.NewPermRouter(router)
 
 	if webCfg.Enabled {
+		// Кабинет и неизвестные адреса не передают URL и тело в журнал API.
+		router.Mux().Handle("/", web.EmbeddedApp())
+
 		// login и logout — до/вне аутентификации: Principal ещё нет,
 		// право им не назначается.
 		router.Group("/api/v1/auth", func(r *httplib.Router) {
