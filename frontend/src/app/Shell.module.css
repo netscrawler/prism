@@ -87,3 +87,7 @@
   flex-wrap: wrap;
   gap: .75rem;
 }
+
+.sessionExit {
+  margin-block-start: 1rem;
+}

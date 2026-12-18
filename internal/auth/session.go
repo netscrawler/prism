@@ -248,3 +248,24 @@ func (s *Sessions) List(
 
 	return rows, nil
 }
+
+// GroupNames возвращает отображаемые имена групп учётки в порядке нормализованных имён.
+func (s *Sessions) GroupNames(
+	ctx context.Context,
+	accountID uuid.UUID,
+) ([]string, error) {
+	rows, err := sqlcgen.New(s.pool).ListAccountGroups(
+		ctx, pgtype.UUID{Bytes: accountID, Valid: true},
+	)
+	if err != nil {
+		return nil, fmt.Errorf("list account groups: %w", err)
+	}
+
+	names := make([]string, 0, len(rows))
+
+	for _, row := range rows {
+		names = append(names, row.Name)
+	}
+
+	return names, nil
+}

@@ -1,0 +1,70 @@
+.form {
+  display: grid;
+  gap: 1rem;
+  width: min(100%, 28rem);
+  margin-block-start: 1.5rem;
+}
+
+.form :is(h2, p) {
+  margin: 0;
+}
+
+.form h2 {
+  font-size: 1.25rem;
+}
+
+.label {
+  display: inline-block;
+  margin-block-end: .25rem;
+}
+
+.input {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 44px;
+  padding: .5rem .75rem;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+}
+
+.input:focus-visible {
+  outline: 3px solid var(--accent);
+  outline-offset: 3px;
+}
+
+.error {
+  margin-block-start: .25rem;
+}
+
+.password,
+.summary {
+  display: grid;
+  gap: .5rem;
+}
+
+.summary {
+  padding: .75rem;
+  border-inline-start: 4px solid var(--accent);
+  background: var(--surface);
+  overflow-wrap: anywhere;
+}
+
+.form button {
+  justify-self: start;
+  font: inherit;
+}
+
+.form button.submit {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--page);
+  font-weight: 700;
+}
+
+.form button:disabled {
+  opacity: .7;
+  cursor: default;
+}

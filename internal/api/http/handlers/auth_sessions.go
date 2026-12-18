@@ -9,6 +9,8 @@ import (
 	"support_bot/internal/api/http/errors"
 	"support_bot/internal/auth"
 	"support_bot/internal/pkg/httplib"
+
+	"github.com/google/uuid"
 )
 
 // Logout удаляет текущую сессию. Без действующей сессии только очищает cookie.
@@ -80,14 +82,38 @@ func (h *AuthHandler) Me(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	groups, ok := h.accountGroupNames(w, r, p.AccountID)
+	if !ok {
+		return
+	}
+
 	respondJSON(
 		w,
 		r,
 		h.log,
 		http.StatusOK,
-		dto.Me(p, h.reportTimezone),
+		dto.Me(p, groups, h.reportTimezone),
 		"write me response",
 	)
+}
+
+// accountGroupNames пишет ошибку HTTP при сбое чтения групп для профиля.
+func (h *AuthHandler) accountGroupNames(
+	w http.ResponseWriter,
+	r *http.Request,
+	accountID uuid.UUID,
+) ([]string, bool) {
+	ctx := r.Context()
+
+	names, err := h.sessions.GroupNames(ctx, accountID)
+	if err != nil {
+		h.log.ErrorContext(ctx, "list account groups", slog.Any("error", err))
+		httplib.ErrInternal.WriteCtx(w, r)
+
+		return nil, false
+	}
+
+	return names, true
 }
 
 // ListSessions возвращает сессии текущей учётки.

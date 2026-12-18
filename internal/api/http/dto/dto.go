@@ -66,7 +66,7 @@ type MeResponse struct {
 }
 
 // Me создаёт ответ с данными текущей учётной записи.
-func Me(p auth.Principal, reportTimezone string) MeResponse {
+func Me(p auth.Principal, groups []string, reportTimezone string) MeResponse {
 	var csrf *string
 
 	if p.Method != audit.MethodToken {
@@ -76,7 +76,7 @@ func Me(p auth.Principal, reportTimezone string) MeResponse {
 	return MeResponse{
 		ID: p.AccountID.String(), Login: p.Login, DisplayName: p.DisplayName,
 		Email: p.Email, Source: p.Source, Role: p.Role,
-		Permissions: p.Permissions, Groups: []string{},
+		Permissions: p.Permissions, Groups: groups,
 		CSRFToken: csrf, MustChangePassword: p.MustChangePassword,
 		TelegramLinked: p.TelegramLinked, ReportTimezone: reportTimezone,
 	}

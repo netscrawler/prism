@@ -20,6 +20,8 @@ import (
 
 // Значения ниже задают SQL-запросы и токены для проверки сессий.
 const (
+	// accountGroupsQ содержит SQL-шаблон чтения групп учётки.
+	accountGroupsQ = "from account_groups"
 	// getSessQ содержит SQL-шаблон чтения сессии по идентификатору.
 	getSessQ = "from sessions s join accounts a"
 	// delSessQ содержит SQL-шаблон удаления сессии.
@@ -41,6 +43,12 @@ var (
 
 // pg преобразует UUID в валидное значение PostgreSQL для теста.
 func pg(id uuid.UUID) pgtype.UUID { return pgtype.UUID{Bytes: id, Valid: true} }
+
+// expectNoAccountGroups настраивает чтение учётки без назначенных групп.
+func expectNoAccountGroups(pool pgxmock.PgxPoolIface, id uuid.UUID) {
+	pool.ExpectQuery(accountGroupsQ).WithArgs(pg(id)).
+		WillReturnRows(pgxmock.NewRows([]string{"id", "name"}))
+}
 
 // expectLookup настраивает ожидания SQL-запроса для lookup.
 func expectLookup(p pgxmock.PgxPoolIface) {
@@ -213,7 +221,10 @@ func TestLogout(t *testing.T) {
 func TestMe(t *testing.T) {
 	rec := callSess(
 		t,
-		expectLookup,
+		func(pool pgxmock.PgxPoolIface) {
+			expectLookup(pool)
+			expectNoAccountGroups(pool, accID)
+		},
 		http.MethodGet,
 		"/api/v1/auth/me",
 		false,
@@ -346,6 +357,7 @@ func TestMe_Token(t *testing.T) {
 			"ivanov", "Ivan", "i@x.io", "local", "admin", []string{}, false, false, false, pgtype.Timestamptz{}, true,
 		),
 		)
+	expectNoAccountGroups(p, curID)
 
 	s := auth.NewSessions(p)
 	h := NewAuthHandler(

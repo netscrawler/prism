@@ -1,0 +1,104 @@
+import { QueryClient } from '@tanstack/react-query';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { logout, setCsrfProvider, type Me } from '../../../shared/api';
+import { can, createSession } from './Session';
+
+vi.hoisted(() => vi.stubGlobal('location', new URL('https://cabinet.test/')));
+
+const network = vi.fn<(request: Request) => Promise<Response>>();
+const editor: Me = {
+  id: 'editor', login: 'editor', display_name: '', email: '', source: 'local', role: 'editor',
+  permissions: ['manage_delivery'], groups: [], must_change_password: false,
+  telegram_linked: false, csrf_token: 'editor-csrf', report_timezone: 'Europe/Moscow',
+};
+
+beforeEach(() => vi.stubGlobal('fetch', network.mockReset()));
+afterEach(() => setCsrfProvider(() => null));
+
+it('проверяет me до открытия закрытого экрана и различает гостя и обязательную смену', async () => {
+  const session = createSession(new QueryClient());
+  const restricted = { ...editor, must_change_password: true };
+  network.mockResolvedValueOnce(Response.json({ error: 'unauthorized' }, { status: 401 }));
+  network.mockResolvedValueOnce(Response.json(restricted));
+  network.mockResolvedValueOnce(Response.json(editor));
+
+  expect(session.getState()).toEqual({ status: 'checking' });
+  const check = session.check();
+  expect(session.getState()).toEqual({ status: 'checking' });
+  await check;
+  expect(network.mock.calls[0]?.[0].url).toBe('https://cabinet.test/api/v1/auth/me');
+  expect(session.getState()).toEqual({ status: 'guest' });
+
+  await session.check();
+  expect(session.getState()).toEqual({ status: 'restricted', me: restricted });
+  await session.check();
+  expect(session.getState()).toEqual({ status: 'authenticated', me: editor });
+});
+
+it('скрывает профиль и CSRF при обрыве связи до явной повторной проверки', async () => {
+  const session = createSession(new QueryClient());
+  session.replace(editor);
+  network.mockRejectedValueOnce(new TypeError('offline'));
+  network.mockResolvedValueOnce(Response.json(editor));
+
+  await session.check();
+  expect(session.getState().status).toBe('unavailable');
+  expect(session.readCsrf()).toBeNull();
+  expect(network).toHaveBeenCalledTimes(1);
+
+  await session.check();
+  expect(session.getState().status).toBe('authenticated');
+  expect(session.readCsrf()).toBe(editor.csrf_token);
+});
+
+it.each([200, 500])('применяет следующий CSRF к SDK и отклоняет запоздалый ответ проверки %d', async (status) => {
+  const queries = new QueryClient();
+  const session = createSession(queries);
+  setCsrfProvider(session.readCsrf);
+  const next = { ...editor, id: 'next', csrf_token: 'next-csrf', permissions: [] };
+  let release!: () => void;
+  const delayed = new Promise<Response>((resolve) => {
+    release = () => resolve(Response.json(status === 200 ? editor : { error: 'internal' }, { status }));
+  });
+  network.mockReturnValueOnce(delayed);
+  network.mockResolvedValueOnce(new Response(null, { status: 204 }));
+
+  session.replace(editor);
+  queries.setQueryData(['profile', 'sessions'], [{ id: 'old-session' }]);
+  const check = session.check();
+  await vi.waitFor(() => expect(network).toHaveBeenCalledTimes(1));
+  expect(session.readCsrf()).toBeNull();
+  session.replace(next);
+  release();
+  await check;
+
+  expect(queries.getQueryData(['profile', 'sessions'])).toBeUndefined();
+  expect(session.getState()).toEqual({ status: 'authenticated', me: next });
+  await logout();
+  expect(network.mock.calls[1]?.[0].headers.get('X-CSRF-Token')).toBe('next-csrf');
+});
+
+it('сохраняет кеш при тех же правах и очищает при их снижении', async () => {
+  const queries = new QueryClient();
+  const session = createSession(queries);
+  const profileKey = ['profile', 'sessions'];
+  const viewer: Me = { ...editor, permissions: [], role: 'viewer' };
+  session.replace(editor);
+  queries.setQueryData(profileKey, [{ id: 'editor-session' }]);
+  network.mockResolvedValueOnce(Response.json(editor));
+  network.mockResolvedValueOnce(Response.json(viewer));
+
+  await session.check();
+  expect(queries.getQueryData(profileKey)).toEqual([{ id: 'editor-session' }]);
+  await session.check();
+  expect(queries.getQueryData(profileKey)).toBeUndefined();
+  expect(session.getState()).toEqual({ status: 'authenticated', me: viewer });
+});
+
+it('вычисляет полномочия редактора и администратора только в полной сессии', () => {
+  expect(can(editor, 'manage_delivery')).toBe(true);
+  expect(can(editor, 'publish_reports')).toBe(false);
+  expect(can({ ...editor, role: 'viewer' }, 'manage_delivery')).toBe(false);
+  expect(can({ ...editor, role: 'admin' }, 'publish_reports')).toBe(true);
+  expect(can({ ...editor, role: 'admin', must_change_password: true }, 'publish_reports')).toBe(false);
+});

@@ -66,7 +66,15 @@ func AppHandler(bundle fs.FS) http.Handler {
 			return
 		}
 
-		known := r.URL.Path == "/" || reportPage.MatchString(r.URL.Path)
+		var known bool
+
+		switch r.URL.Path {
+		case "/", "/login", "/password", "/profile":
+			known = true
+		default:
+			known = reportPage.MatchString(r.URL.Path)
+		}
+
 		if !known {
 			w.Header().Set("Vary", "Accept")
 

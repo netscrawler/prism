@@ -153,6 +153,7 @@ func TestChangePassword_Success(t *testing.T) {
 	var newHash pwCap
 
 	rec := callPw(t, func(p pgxmock.PgxPoolIface) {
+		expectNoAccountGroups(p, accID)
 		p.ExpectBegin()
 		p.ExpectQuery("from accounts where id").WithArgs(pg(accID)).
 			WillReturnRows(pgxmock.NewRows([]string{"id"}).AddRow(pg(accID)))
@@ -202,6 +203,7 @@ func TestChangePassword_Success(t *testing.T) {
 // TestChangePassword_WrongCurrent проверяет отказ при неверном текущем пароле.
 func TestChangePassword_WrongCurrent(t *testing.T) {
 	rec := callPw(t, func(p pgxmock.PgxPoolIface) {
+		expectNoAccountGroups(p, accID)
 		p.ExpectBegin()
 		p.ExpectQuery("from accounts where id").WithArgs(pg(accID)).
 			WillReturnRows(pgxmock.NewRows([]string{"id"}).AddRow(pg(accID)))
@@ -223,7 +225,9 @@ func TestChangePassword_WrongCurrent(t *testing.T) {
 
 // TestChangePassword_ShortNew проверяет отказ при коротком новом пароле.
 func TestChangePassword_ShortNew(t *testing.T) {
-	rec := callPw(t, func(pgxmock.PgxPoolIface) {}, changeURL,
+	rec := callPw(t, func(p pgxmock.PgxPoolIface) {
+		expectNoAccountGroups(p, accID)
+	}, changeURL,
 		`{"current_password":"`+testPW+`","new_password":"short-pass"}`)
 
 	var b struct {
@@ -245,6 +249,21 @@ func TestChangePassword_ShortNew(t *testing.T) {
 		len(b.Fields) != 1 ||
 		b.Fields[0].Field != "new_password" {
 		t.Fatalf("status = %d body = %s", rec.Code, rec.Body)
+	}
+}
+
+// TestChangePassword_GroupsUnavailable проверяет ответ до начала записи и выпуска cookie.
+func TestChangePassword_GroupsUnavailable(t *testing.T) {
+	rec := callPw(t, func(p pgxmock.PgxPoolIface) {
+		p.ExpectQuery(accountGroupsQ).
+			WithArgs(pg(accID)).
+			WillReturnError(pgx.ErrTxClosed)
+	}, changeURL,
+		`{"current_password":"`+testPW+`","new_password":"`+newPW+`"}`)
+
+	if rec.Code != http.StatusInternalServerError ||
+		len(rec.Result().Cookies()) != 0 {
+		t.Fatalf("status = %d, want 500 without a session cookie", rec.Code)
 	}
 }
 

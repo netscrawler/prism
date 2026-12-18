@@ -1,0 +1,166 @@
+import { expect, test } from '@playwright/test';
+import type { Me } from '../src/shared/api';
+
+const loginPath = '**/api/v1/auth/login';
+const password = ' пароль без обрезки ';
+const local: Me = {
+  id: '00000000-0000-0000-0000-000000000001', login: 'viewer', display_name: '', email: '',
+  source: 'local', role: 'viewer', permissions: [], groups: [], must_change_password: false,
+  telegram_linked: false, csrf_token: 'csrf-login', report_timezone: 'Europe/Moscow',
+};
+
+test.beforeEach(async ({ page }) => {
+  await page.route('**/api/v1/auth/me', (route) => route.fulfill({ status: 401, json: { error: 'unauthorized' } }));
+});
+
+for (const source of ['local', 'ldap']) {
+  test(`@F04 вход ${source} с клавиатуры принимает вставленный пароль без преобразований`, async ({ page }) => {
+    await page.route(loginPath, (route) => {
+      expect(route.request().method()).toBe('POST');
+      expect(route.request().postDataJSON()).toEqual({ login: local.login, password });
+      expect(route.request().headers()).not.toHaveProperty('authorization');
+      expect(route.request().headers()).not.toHaveProperty('x-csrf-token');
+      return route.fulfill({ json: { ...local, source } });
+    });
+    expect((await page.goto('/reports/42'))?.status()).toBe(200);
+    const login = page.getByLabel('Логин', { exact: true });
+    const secret = page.getByLabel('Пароль', { exact: true });
+    await expect(login).toHaveAttribute('autocomplete', 'username');
+    await expect(secret).toHaveAttribute('autocomplete', 'current-password');
+    await page.getByRole('button', { name: 'Светлая тема' }).focus();
+    await page.keyboard.press('Tab');
+    await expect(login).toBeFocused();
+    await page.keyboard.type(`${local.login}-draft`);
+    await page.keyboard.press('Tab');
+    await expect(secret).toBeFocused();
+    await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+    await page.evaluate((text) => navigator.clipboard.writeText(text), password);
+    await page.keyboard.press('Control+V');
+    await expect(secret).toHaveValue(password);
+    await page.keyboard.press('Tab');
+    await expect(page.getByRole('button', { name: 'Показать пароль' })).toBeFocused();
+    await page.keyboard.press('Space');
+    await expect(secret).toHaveAttribute('type', 'text');
+    await expect(page.getByRole('button', { name: 'Скрыть пароль' })).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect(secret).toHaveAttribute('type', 'password');
+    await login.evaluate((input, value) => { (input as HTMLInputElement).value = value; }, local.login);
+    await secret.press('Enter');
+    await expect(page).toHaveURL(/\/profile$/);
+    await expect(page.getByRole('heading', { name: 'Профиль' })).toBeVisible();
+  });
+}
+
+test('@F04 вход одинаково сообщает об ошибке пароля, неизвестной, заблокированной и отключённой учётке', async ({ page }) => {
+  await page.route(loginPath, (route) => route.fulfill({
+    status: 401,
+    json: { error: 'invalid_credentials', message: route.request().postDataJSON().login, request_id: 'login-request' },
+  }));
+  await page.goto('/login');
+  const login = page.getByLabel('Логин', { exact: true });
+  const secret = page.getByLabel('Пароль', { exact: true });
+  await secret.fill(password);
+  for (const reason of ['wrong-password', 'unknown-login', 'locked', 'disabled']) {
+    await login.fill(reason);
+    const response = page.waitForResponse((response) => response.url().endsWith('/auth/login'));
+    await page.getByRole('button', { name: 'Войти', exact: true }).click();
+    expect((await response).status()).toBe(401);
+    await expect(page.getByRole('alert')).toContainText('Неверный логин или пароль.');
+    await expect(page.getByRole('alert')).not.toContainText(reason);
+    await expect(secret).toHaveValue(password);
+  }
+  await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+  await page.getByRole('button', { name: 'Скопировать код запроса' }).click();
+  await expect(page.getByRole('status')).toHaveText('Код запроса скопирован.');
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe('login-request');
+});
+
+test('@F04 вход поясняет отсутствие роли, недоступность AD и паузу Retry-After', async ({ page }) => {
+  await page.clock.install();
+  let attempts = 0;
+  await page.route(loginPath, (route) => {
+    attempts += 1;
+    if (attempts === 1) return route.fulfill({ status: 401, json: { error: 'no_role' } });
+    if (attempts === 2) return route.fulfill({ status: 503, json: { error: 'ldap_unavailable' } });
+    return route.fulfill({ status: 429, json: { error: 'rate_limited' }, headers: { 'Retry-After': '8' } });
+  });
+  await page.goto('/login');
+  await page.getByLabel('Логин', { exact: true }).fill('ad-user');
+  const secret = page.getByLabel('Пароль', { exact: true });
+  await secret.fill(password);
+  const submit = page.getByRole('button', { name: 'Войти', exact: true });
+  const error = page.getByRole('alert');
+  await submit.click();
+  await expect(error).toContainText('Обратитесь к администратору за доступом.');
+  await submit.click();
+  await expect(error).toContainText('Служба AD недоступна.');
+  await submit.click();
+  await expect(error).toContainText('Повторите через 8 с.');
+  await expect(submit).toBeDisabled();
+  await secret.press('Enter');
+  expect(attempts).toBe(3);
+  await page.clock.fastForward(8_100);
+  await expect(submit).toBeEnabled();
+  await expect(secret).toHaveValue(password);
+  expect(attempts).toBe(3);
+});
+
+test('@F04 вход отправляет один запрос при повторе Enter и сохраняет ввод после обрыва', async ({ page }) => {
+  let attempts = 0;
+  let release!: () => void;
+  const delayed = new Promise<void>((resolve) => { release = resolve; });
+  await page.route(loginPath, async (route) => {
+    attempts += 1;
+    await delayed;
+    await route.abort('failed');
+  });
+  await page.goto('/login');
+  const login = page.getByLabel('Логин', { exact: true });
+  const secret = page.getByLabel('Пароль', { exact: true });
+  const submit = page.getByRole('button', { name: 'Войти', exact: true });
+
+  await submit.click();
+  await expect(page.getByRole('alert')).toContainText('Заполните обязательные поля.');
+  await page.getByRole('button', { name: 'К полю «Логин»' }).click();
+  await expect(login).toBeFocused();
+  expect(attempts).toBe(0);
+
+  await login.fill('ad-user');
+  await secret.fill(password);
+  try {
+    await secret.press('Enter');
+    await expect(submit).toBeDisabled();
+    await secret.press('Enter');
+    await expect.poll(() => attempts).toBe(1);
+  } finally {
+    release();
+  }
+  await expect(page.getByRole('alert')).toContainText('Не удалось связаться с сервером.');
+  await expect(submit).toBeDisabled();
+  await page.getByRole('button', { name: 'Проверить сессию' }).click();
+  await expect(page.getByRole('alert')).toContainText('Сессия ещё не открыта.');
+  await expect(submit).toBeEnabled();
+  await expect(login).toHaveValue('ad-user');
+  await expect(secret).toHaveValue(password);
+  expect(attempts).toBe(1);
+});
+
+test('@F04 вход проверяет сессию после 5xx без повторной отправки пароля', async ({ page }) => {
+  let attempts = 0;
+  await page.route('**/api/v1/auth/me', (route) => attempts === 0
+    ? route.fallback()
+    : route.fulfill({ json: local }));
+  await page.route(loginPath, (route) => {
+    attempts += 1;
+    return route.fulfill({ status: 500, json: { error: 'internal' } });
+  });
+  await page.goto('/login');
+  await page.getByLabel('Логин', { exact: true }).fill(local.login);
+  await page.getByLabel('Пароль', { exact: true }).fill(password);
+  const submit = page.getByRole('button', { name: 'Войти', exact: true });
+  await submit.click();
+  await expect(submit).toBeDisabled();
+  await page.getByRole('button', { name: 'Проверить сессию' }).click();
+  await expect(page).toHaveURL(/\/profile$/);
+  expect(attempts).toBe(1);
+});

@@ -107,6 +107,11 @@ func (h *AuthHandler) Login(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	groups, ok := h.accountGroupNames(w, r, acc.ID)
+	if !ok {
+		return
+	}
+
 	var presented string
 
 	if c, cerr := r.Cookie(auth.CookieName); cerr == nil {
@@ -152,7 +157,7 @@ func (h *AuthHandler) Login(w http.ResponseWriter, r *http.Request) {
 			MustChangePassword: acc.MustChangePassword,
 			TelegramLinked:     acc.TelegramLinked,
 			CSRFToken:          csrf,
-		}, h.reportTimezone),
+		}, groups, h.reportTimezone),
 	); err != nil {
 		h.log.WarnContext(ctx, "write login response", slog.Any("error", err))
 	}

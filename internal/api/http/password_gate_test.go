@@ -119,6 +119,8 @@ func TestServer_PasswordChangeRequired(t *testing.T) {
 	}
 
 	lookupGate(pool, true)
+	pool.ExpectQuery("from account_groups").WithArgs(pgxmock.AnyArg()).
+		WillReturnRows(pgxmock.NewRows([]string{"id", "name"}))
 
 	rec = call("/api/v1/auth/me")
 	validateOpenAPIResponse(t, "GET /api/v1/auth/me", rec)

@@ -1,0 +1,117 @@
+.profile {
+  display: grid;
+  align-items: start;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1.25rem;
+  margin-block-start: 1.25rem;
+  overflow-wrap: anywhere;
+}
+
+@media (min-width: 56rem) {
+  .profile {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.65fr);
+  }
+}
+
+.profile section,
+.dialog {
+  padding: clamp(1rem, 3vw, 1.5rem);
+  border: 1px solid var(--line);
+  border-radius: .625rem;
+  background: var(--surface);
+  color: var(--text);
+}
+
+.profile h2,
+.profile h3 {
+  margin-block: 0 .75rem;
+  line-height: 1.3;
+}
+
+.profile h2 {
+  font-size: 1.25rem;
+}
+
+.profile h3 {
+  font-size: 1rem;
+}
+
+.profile :is(h2, summary):focus-visible {
+  outline: 3px solid var(--accent);
+  outline-offset: 3px;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .75rem;
+}
+
+.profile :is(a, button, summary) {
+  min-width: 44px;
+  min-height: 44px;
+}
+
+.profile button:disabled {
+  cursor: wait;
+}
+
+.facts {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+  gap: .5rem .75rem;
+  margin: 0 0 .75rem;
+}
+
+.facts dt {
+  font-weight: 600;
+}
+
+.facts dd,
+.facts ul,
+.sessions {
+  margin: 0;
+}
+
+.facts ul {
+  padding-inline-start: 1rem;
+}
+
+.sessions {
+  list-style: none;
+  padding: 0;
+}
+
+.session {
+  border-block-start: 1px solid var(--line);
+  padding-block: .875rem;
+}
+
+.session:last-child {
+  padding-block-end: 0;
+}
+
+.session summary {
+  width: fit-content;
+  padding-block: .625rem;
+  color: var(--accent);
+  cursor: pointer;
+}
+
+.dialog {
+  width: min(28rem, calc(100% - 2rem));
+}
+
+.dialog::backdrop {
+  background: rgb(0 0 0 / 65%);
+}
+
+.requestId {
+  margin-block-end: .75rem;
+  overflow-wrap: anywhere;
+}
+
+.requestId p {
+  margin-block: .5rem;
+}

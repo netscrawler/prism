@@ -17,7 +17,11 @@ import (
 // TestMePreservesEmptyGroupsAndTokenCSRFNull проверяет пустой список групп и null для CSRF токенной сессии в DTO.
 func TestMePreservesEmptyGroupsAndTokenCSRFNull(t *testing.T) {
 	got, err := json.Marshal(
-		Me(auth.Principal{Method: audit.MethodToken}, "America/New_York"),
+		Me(
+			auth.Principal{Method: audit.MethodToken},
+			[]string{},
+			"America/New_York",
+		),
 	)
 	if err != nil {
 		t.Fatal(err)

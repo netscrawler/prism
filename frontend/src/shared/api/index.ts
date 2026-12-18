@@ -7,7 +7,7 @@ import type { RequestResult } from './generated/client';
 
 // Для точного JSON задайте parseAs: 'stream' и прочитайте успешный response через text().
 // При отправке задайте body, чтобы SDK вызвал bodySerializer: () => snapshot.
-export { pageParams, setCsrfProvider } from './client';
+export { pageParams, setCsrfProvider, setSessionObserver, type AccessFailure } from './client';
 export * from './generated';
 export { apiError } from './errors';
 

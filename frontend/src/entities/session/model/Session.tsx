@@ -1,0 +1,193 @@
+import type { QueryClient } from '@tanstack/react-query';
+import { createContext, useContext, useSyncExternalStore } from 'react';
+import type { AccessFailure, Me } from '../../../shared/api';
+import { requestLogout } from '../api/endSession';
+import { readSession } from '../api/readSession';
+
+type ActiveSession = { status: 'restricted' | 'authenticated'; me: Me };
+type SessionFailure = { path: string; message: string; requestId?: string; localVersion?: number };
+export type SessionState = (
+  | { status: 'checking' | 'unavailable'; preservePassword?: 'mandatory' | 'local' }
+  | { status: 'guest' }
+  | ActiveSession
+) & { failure?: SessionFailure };
+
+const sessionKey = ['session', 'me'] as const;
+const initialState: SessionState = { status: 'checking' };
+
+function sameAccess(previous: Me, current: Me): boolean {
+  return previous.id === current.id && previous.role === current.role &&
+    previous.csrf_token === current.csrf_token &&
+    previous.must_change_password === current.must_change_password &&
+    previous.permissions.length === current.permissions.length &&
+    previous.permissions.every((permission) => current.permissions.includes(permission)) &&
+    previous.groups.length === current.groups.length &&
+    previous.groups.every((group) => current.groups.includes(group));
+}
+
+export function createSession(queries: QueryClient, notifyChange: () => void = () => {}) {
+  queries.setQueryDefaults(sessionKey, { gcTime: Infinity });
+  let pending: { request: AbortController; result: Promise<SessionState['status'] | undefined> } | undefined;
+  let previous: ActiveSession | undefined;
+  let version = 0;
+  let failure: SessionFailure | undefined;
+
+  const getState = () => queries.getQueryData<SessionState>(sessionKey) ?? initialState;
+  const subscribe = (listener: () => void) => queries.getQueryCache().subscribe(listener);
+
+  function getMe(): Me | undefined {
+    const state = getState();
+    return 'me' in state ? state.me : undefined;
+  }
+
+  function setState(next: SessionState) {
+    queries.setQueryData(sessionKey, failure ? { ...next, failure } : next);
+  }
+
+  function stop() {
+    pending?.request.abort();
+    pending = undefined;
+  }
+
+  function apply(me: Me | null) {
+    setState(me ? { status: me.must_change_password ? 'restricted' : 'authenticated', me } : { status: 'guest' });
+  }
+
+  function concealed(status: 'checking' | 'unavailable'): SessionState {
+    const preservePassword = previous?.status === 'restricted' ? 'mandatory'
+      : previous?.me.source === 'local' ? 'local' : undefined;
+    return preservePassword ? { status, preservePassword } : { status };
+  }
+
+  function suspend() {
+    stop();
+    const state = getState();
+    if ('me' in state) previous = state;
+    void queries.cancelQueries();
+    setState(concealed('checking'));
+  }
+
+  async function read(request: AbortController, keepGuest: boolean) {
+
+    try {
+      const current = await readSession(request.signal);
+      if (pending?.request !== request) return;
+      const sameGuest = keepGuest && !current;
+      if (!sameGuest && (!current || !previous || !sameAccess(previous.me, current))) {
+        version += 1;
+        if (previous?.me.id !== current?.id) failure = undefined;
+        queries.clear();
+      }
+      previous = undefined;
+      apply(current);
+      return getState().status;
+    } catch {
+      if (pending?.request !== request) return;
+      queries.clear();
+      setState(keepGuest ? { status: 'guest' } : concealed('unavailable'));
+      return 'unavailable';
+    } finally {
+      if (pending?.request === request) pending = undefined;
+    }
+  }
+
+  async function check({ preserveGuest = false, foreign = false, notifyIfChanged = false } = {}) {
+    const checkedVersion = version;
+    const result = pending && !foreign ? pending.result : startCheck(preserveGuest, foreign);
+    const status = await result;
+    if (notifyIfChanged && status && status !== 'unavailable' && version !== checkedVersion) notifyChange();
+    return status;
+  }
+
+  function startCheck(preserveGuest: boolean, foreign: boolean) {
+    const keepGuest = preserveGuest && getState().status === 'guest';
+    if (foreign) {
+      stop();
+      version += 1;
+      previous = undefined;
+      failure = undefined;
+      queries.clear();
+      setState(initialState);
+    } else if (!keepGuest) {
+      suspend();
+    }
+
+    const request = new AbortController();
+    const result = read(request, keepGuest);
+    pending = { request, result };
+    return result;
+  }
+
+  function replace(me: Me | null, expected = version) {
+    if (expected !== version) {
+      notifyChange();
+      void check({ foreign: true });
+      return false;
+    }
+    stop();
+    version += 1;
+    previous = undefined;
+    failure = undefined;
+    queries.clear();
+    apply(me);
+    notifyChange();
+    return true;
+  }
+
+  function readCsrf() {
+    return getMe()?.csrf_token ?? null;
+  }
+
+  async function logout(expected: number) {
+    if (expected !== version) return { status: 'stale' } as const;
+    const result = await requestLogout();
+    if (result.confirmed) return { status: replace(null, expected) ? 'ended' : 'stale' } as const;
+    if (expected !== version) return { status: 'stale' } as const;
+    return { status: 'unconfirmed', requestId: result.requestId } as const;
+  }
+
+  function reject(expected: number, status: number, detail: AccessFailure) {
+    if (expected !== version) return;
+    if (status === 403) failure = {
+      path: detail.path,
+      message: detail.message,
+      requestId: detail.requestId,
+      localVersion: detail.handledLocally ? expected : undefined,
+    };
+    void check();
+  }
+
+  function clearFailure(path: string) {
+    if (failure?.path !== path) return;
+    failure = undefined;
+    const state = { ...getState() };
+    delete state.failure;
+    setState(state);
+  }
+
+  return { check, clearFailure, getState, getVersion: () => version, logout, readCsrf, reject, replace, stop, subscribe, suspend };
+}
+
+const SessionContext = createContext<ReturnType<typeof createSession> | null>(null);
+export const SessionScope = SessionContext.Provider;
+
+export function useSessionState() {
+  const session = useContext(SessionContext);
+  if (!session) throw new Error('Хранилище сессии не подключено');
+  const state = useSyncExternalStore(session.subscribe, session.getState, session.getState);
+  return {
+    state, version: session.getVersion(), check: session.check, clearFailure: session.clearFailure,
+    logout: session.logout, replace: session.replace,
+  };
+}
+
+export function useSession(): Me {
+  const { state } = useSessionState();
+  if (state.status !== 'authenticated') throw new Error('Для этой страницы нужна полная сессия');
+  return state.me;
+}
+
+export function can(me: Me, permission: Me['permissions'][number]): boolean {
+  return !me.must_change_password &&
+    (me.role === 'admin' || (me.role === 'editor' && me.permissions.includes(permission)));
+}

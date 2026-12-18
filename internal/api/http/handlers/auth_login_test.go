@@ -210,8 +210,9 @@ func credentialAccountRow() *pgxmock.Rows {
 		AddRow("local", "admin", false, false, pgtype.Timestamptz{})
 }
 
-// expectSession ожидает транзакцию Create; oldHash != nil — удаление присланной сессии.
+// expectSession ожидает чтение групп и транзакцию Create, при oldHash — замену присланной сессии.
 func expectSession(p pgxmock.PgxPoolIface, oldHash []byte) {
+	expectNoAccountGroups(p, [16]byte{1})
 	p.ExpectBegin()
 	p.ExpectQuery("select source, role, disabled, ad_denied, ad_checked_at").
 		WithArgs(anyArgs(1)...).
