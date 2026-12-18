@@ -76,9 +76,17 @@ test('@F04 профиль и завершение обоих собственн�
     await expect(page.getByRole('link', { name: 'Сменить пароль' })).toHaveAttribute('href', '/password');
     await expect(page.getByText('Текущий сеанс', { exact: true })).toHaveCount(1);
     await expect(page.locator('time[datetime="2026-12-11T09:30:00Z"]').first()).toHaveText(/11\.12\.2026.*12:30.*GMT\+3/);
-    await page.getByText('Данные клиента', { exact: true }).last().click();
-    await expect(page.getByText(second.user_agent, { exact: true })).toBeVisible();
-    await expect(page.getByText(second.ip!, { exact: true })).toBeVisible();
+    const client = page.getByRole('button', { name: second.user_agent });
+    await expect(client).toHaveAttribute('aria-expanded', 'false');
+    await client.focus();
+    await page.keyboard.press('Enter');
+    await expect(client).toHaveAttribute('aria-expanded', 'true');
+    const details = page.getByRole('cell').filter({ hasText: 'Клиент' });
+    await expect(details.getByText(second.user_agent, { exact: true })).toBeVisible();
+    await expect(details.getByText(second.ip!, { exact: true })).toBeVisible();
+    await expect(details.locator('time')).toHaveText(/11\.12\.2026.*12:30.*GMT\+3/);
+    await page.getByRole('button', { name: 'Светлая тема' }).click();
+    await expect(details).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(360);
 
     const otherButton = page.getByRole('button', { name: `${revoke}: другой сеанс` });
@@ -102,7 +110,13 @@ test('@F04 профиль и завершение обоих собственн�
     await expect(other.getByRole('button', { name: 'Войти', exact: true })).toBeVisible();
     await expect(other.getByText(me.email, { exact: true })).toHaveCount(0);
 
+    await page.locator('dialog').evaluate((dialog) => {
+      dialog.addEventListener('focusin', () => {
+        dialog.dataset.initialTitle = dialog.querySelector('h3')?.textContent ?? '';
+      }, { once: true });
+    });
     await page.getByRole('button', { name: `${revoke}: текущий сеанс` }).click();
+    await expect(confirmation).toHaveAttribute('data-initial-title', 'Завершить текущий сеанс?');
     await confirmation.getByRole('button', { name: revoke, exact: true }).click();
     await expect(page.getByRole('button', { name: 'Войти', exact: true })).toBeVisible();
     await expect(page.getByText(me.email, { exact: true })).toHaveCount(0);

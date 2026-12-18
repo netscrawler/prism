@@ -1,4 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
+import { ChevronDown, CircleAlert, CircleCheck, LoaderCircle, Monitor, Power } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { useSessionState } from '../../../entities/session';
 import { apiError, listSessions, revokeSession, type SessionInfo } from '../../../shared/api';
@@ -18,6 +19,50 @@ class SessionListError extends Error {
 
 function SessionTime({ value }: { value: string }) {
   return <time dateTime={value}>{dateFormat.format(new Date(value))}</time>;
+}
+
+function SessionRow({ session, confirm, submitting }: {
+  session: SessionInfo;
+  confirm: (session: SessionInfo) => void;
+  submitting: boolean;
+}) {
+  const [expanded, setExpanded] = useState(false);
+  const client = session.user_agent || 'Не указан';
+  return (
+    <tbody>
+      <tr>
+        <td>
+          <button type="button" className={styles.client} aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
+            <Monitor size={15} aria-hidden="true" />
+            <span>{client}</span>
+            <ChevronDown size={13} aria-hidden="true" />
+          </button>
+          {session.current && <span className={styles.current}>Текущий сеанс</span>}
+        </td>
+        <td className={styles.desktop}><code>{session.ip || '—'}</code></td>
+        <td className={styles.desktop}><SessionTime value={session.created_at} /></td>
+        <td><SessionTime value={session.last_request_at} /></td>
+        <td>
+          <button
+            type="button" className={styles.end}
+            aria-label={`Завершить сеанс: ${session.current ? 'текущий' : 'другой'} сеанс`}
+            title="Завершить сеанс" onClick={() => confirm(session)} disabled={submitting}
+          ><Power size={15} aria-hidden="true" /></button>
+        </td>
+      </tr>
+      {expanded && (
+        <tr>
+          <td colSpan={5} className={styles.details}>
+            <dl className={styles.facts}>
+              <dt>Клиент</dt><dd>{client}</dd>
+              {session.ip && <><dt className={styles.mobile}>IP</dt><dd className={styles.mobile}>{session.ip}</dd></>}
+              <dt className={styles.mobile}>Вход</dt><dd className={styles.mobile}><SessionTime value={session.created_at} /></dd>
+            </dl>
+          </td>
+        </tr>
+      )}
+    </tbody>
+  );
 }
 
 function isSession(value: unknown): value is SessionInfo {
@@ -64,11 +109,11 @@ export function Sessions({ accountId, onSessionEnded, onSessionUncertain }: {
 
   useEffect(() => () => pending.current?.abort(), []);
 
-  function confirm(session: SessionInfo) {
-    setTarget(session);
+  useEffect(() => {
+    if (!target) return;
     dialog.current?.showModal();
     cancel.current?.focus();
-  }
+  }, [target]);
 
   function refresh() {
     heading.current?.focus();
@@ -116,12 +161,17 @@ export function Sessions({ accountId, onSessionEnded, onSessionUncertain }: {
   return (
     <section aria-labelledby="sessions-title">
       <h2 id="sessions-title" tabIndex={-1} ref={heading}>Активные сеансы</h2>
-      {notice && <p role={notice.type === 'error' ? 'alert' : 'status'}>{notice.message}</p>}
+      {notice && (
+        <p role={notice.type === 'error' ? 'alert' : 'status'}>
+          {notice.type === 'error' ? <CircleAlert size={15} aria-hidden="true" /> : <CircleCheck size={15} aria-hidden="true" />}
+          {notice.message}
+        </p>
+      )}
       {notice?.requestId && <RequestId key={notice.requestId} requestId={notice.requestId} />}
-      {submitting && <p role="status">Завершаем сеанс…</p>}
-      {sessions.isFetching ? <p role="status">Проверяем список сеансов…</p> : sessions.isError ? (
+      {submitting && <p role="status"><LoaderCircle size={15} aria-hidden />Завершаем сеанс…</p>}
+      {sessions.isFetching ? <p role="status"><LoaderCircle size={15} aria-hidden />Проверяем список сеансов…</p> : sessions.isError ? (
         <>
-          {sessions.error.status !== 403 && <p role="alert">{sessions.error.message}</p>}
+          {sessions.error.status !== 403 && <p role="alert"><CircleAlert size={15} aria-hidden="true" />{sessions.error.message}</p>}
           {sessions.error.requestId && <RequestId key={sessions.error.requestId} requestId={sessions.error.requestId} />}
           <button type="button" onClick={() => {
             clearFailure('/api/v1/auth/sessions');
@@ -129,31 +179,21 @@ export function Sessions({ accountId, onSessionEnded, onSessionUncertain }: {
           }}>Обновить список сеансов</button>
         </>
       ) : sessions.data?.length ? (
-        <ul className={styles.sessions}>
+        <table className={styles.sessions} aria-labelledby="sessions-title">
+          <thead>
+            <tr>
+              <th scope="col">Устройство</th>
+              <th scope="col" className={styles.desktop}>IP-адрес</th>
+              <th scope="col" className={styles.desktop}>Вход</th>
+              <th scope="col">Активность</th>
+              <th scope="col" aria-label="Действия" />
+            </tr>
+          </thead>
           {sessions.data.map((session) => (
-            <li key={session.id} className={styles.session}>
-              <h3>{session.current ? 'Текущий сеанс' : 'Другой сеанс'}</h3>
-              <dl className={styles.facts}>
-                <dt>Вход</dt><dd><SessionTime value={session.created_at} /></dd>
-                <dt>Последний запрос</dt><dd><SessionTime value={session.last_request_at} /></dd>
-              </dl>
-              <details>
-                <summary>Данные клиента</summary>
-                <dl className={styles.facts}>
-                  <dt>Клиент</dt><dd>{session.user_agent || 'Не указан'}</dd>
-                  {session.ip && <><dt>IP</dt><dd>{session.ip}</dd></>}
-                </dl>
-              </details>
-              <button
-                type="button"
-                aria-label={`Завершить сеанс: ${session.current ? 'текущий' : 'другой'} сеанс`}
-                onClick={() => confirm(session)}
-                disabled={submitting}
-              >Завершить сеанс</button>
-            </li>
+            <SessionRow key={session.id} session={session} confirm={setTarget} submitting={submitting} />
           ))}
-        </ul>
-      ) : <p>Активных сеансов нет.</p>}
+        </table>
+      ) : <p role="status"><Monitor size={15} aria-hidden />Активных сеансов нет.</p>}
       <dialog ref={dialog} className={styles.dialog} aria-labelledby="revoke-title" aria-describedby="revoke-description"
         onClose={() => setTarget(undefined)}>
         <h3 id="revoke-title">Завершить {target?.current ? 'текущий' : 'другой'} сеанс?</h3>

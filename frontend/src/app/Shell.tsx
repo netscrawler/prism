@@ -1,16 +1,25 @@
 import { MantineProvider } from '@mantine/core';
-import { useEffect, useRef, useState } from 'react';
-import { Navigate, useLocation, useNavigate } from 'react-router';
+import { CircleAlert, KeyRound, LoaderCircle, LogOut, Moon, Sun, TriangleAlert, UserRound } from 'lucide-react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { Navigate, NavLink, useLocation, useNavigate } from 'react-router';
 import { useSessionState } from '../entities/session';
 import { Login, Password } from '../pages/auth';
-import { Profile, RequestId } from '../pages/profile';
+import { Avatar, Profile, RequestId } from '../pages/profile';
 import type { Me } from '../shared/api';
 import prism from './prism.svg?no-inline';
-import { isShellPath, sessionPage, sessionReturnPath } from './sessionRoutes';
+import { sessionPage, sessionReturnPath } from './sessionRoutes';
 import { theme } from './theme';
 import styles from './Shell.module.css';
 
-function SessionPage({ pathname, returnTo }: { pathname: string; returnTo: unknown }) {
+const brand = (
+  <span className={styles.brand}>
+    <img src={prism} alt="" width="24" height="24" />
+    Prism
+  </span>
+);
+
+function SessionPage({ themeButton }: { themeButton: ReactNode }) {
+  const { pathname, state: location } = useLocation();
   const { state, version, check, logout, replace } = useSessionState();
   const navigate = useNavigate();
   const ending = useRef<number | null>(null);
@@ -56,57 +65,84 @@ function SessionPage({ pathname, returnTo }: { pathname: string; returnTo: unkno
     }
   }
 
-  if (leaving === version) return <p role="status">Завершаем сессию…</p>;
-  const page = sessionPage(pathname, state);
-  const preservedPassword = 'preservePassword' in state && (
+  const page = leaving === version ? 'leaving' : sessionPage(pathname, state);
+  const settings = page === 'profile' || page === 'password';
+  const me = settings && state.status === 'authenticated' ? state.me : undefined;
+  const preservedPassword = page !== 'not-found' && 'preservePassword' in state && (
     state.preservePassword === 'mandatory' || (state.preservePassword === 'local' && pathname === '/password')
   );
   const failure = 'me' in state && (page !== 'password' || state.failure?.localVersion !== version) ? state.failure : undefined;
 
   return (
     <>
-      {notice?.version === version && 'me' in state && (
-        <>
-          <p role="alert">{notice.message}</p>
-          {notice.requestId && <RequestId requestId={notice.requestId} />}
-        </>
+      <header className={page === 'login' ? styles.entryHeader : styles.header}>
+        {page !== 'login' && brand}
+        {settings && <span className={styles.trail}>{page === 'profile' ? 'Профиль' : 'Пароль'}</span>}
+        {themeButton}
+        {me && (
+          <span className={styles.identity}>
+            <Avatar me={me} />
+            <span>{me.display_name || me.login}</span>
+          </span>
+        )}
+      </header>
+      {settings && (
+        <nav className={styles.sidebar} aria-label="Навигация кабинета">
+          {me && <NavLink to="/profile"><UserRound aria-hidden size={15} />Профиль</NavLink>}
+          {me?.source === 'local' && <NavLink to="/password"><KeyRound aria-hidden size={15} />Пароль</NavLink>}
+          <button type="button" onClick={() => void endSession()}><LogOut aria-hidden size={15} />Выйти</button>
+        </nav>
       )}
-      {failure && (
-        <>
-          <p role="alert">{failure.message}</p>
-          {failure.requestId && <RequestId requestId={failure.requestId} />}
-        </>
-      )}
-      {page === 'checking' && <p role="status">Проверяем сессию…</p>}
-      {page === 'unavailable' && (
-        <>
-          <p role="alert">Не удалось проверить сессию.</p>
-          <button type="button" onClick={() => void check()}>Повторить проверку</button>
-        </>
-      )}
-      {page === 'login' && <Login />}
-      {(page === 'password' || preservedPassword) && (
-        <div hidden={page !== 'password'}>
-          <Password
-            key={version}
-            mustChange={state.status === 'restricted' || ('preservePassword' in state && state.preservePassword === 'mandatory')}
-            onChanged={passwordChanged}
-            onUncertain={async () => { await check({ notifyIfChanged: true }); }}
+      <main className={page === 'login' ? styles.entry : styles.main}>
+        {page === 'not-found' ? (
+          <>
+            <h1>Страница не найдена</h1>
+            <p>Проверьте адрес или вернитесь в кабинет.</p>
+            <a href="/">В кабинет</a>
+          </>
+        ) : <h1 className={styles.title}>Кабинет отчётов</h1>}
+        {page === 'leaving' && <p role="status"><LoaderCircle aria-hidden size={15} /> Завершаем сессию…</p>}
+        {settings && notice?.version === version && 'me' in state && (
+          <>
+            <p className={styles.alert} role="alert"><CircleAlert aria-hidden size={15} />{notice.message}</p>
+            {notice.requestId && <RequestId requestId={notice.requestId} />}
+          </>
+        )}
+        {settings && failure && (
+          <>
+            <p className={styles.alert} role="alert"><CircleAlert aria-hidden size={15} />{failure.message}</p>
+            {failure.requestId && <RequestId requestId={failure.requestId} />}
+          </>
+        )}
+        {page === 'checking' && <p role="status"><LoaderCircle aria-hidden size={15} /> Проверяем сессию…</p>}
+        {page === 'unavailable' && (
+          <>
+            <p className={styles.alert} role="alert"><CircleAlert aria-hidden size={15} />Не удалось проверить сессию.</p>
+            <button type="button" onClick={() => void check()}>Повторить проверку</button>
+          </>
+        )}
+        {page === 'login' && <Login brand={brand} />}
+        {(page === 'password' || preservedPassword) && (
+          <div hidden={page !== 'password'}>
+            <Password
+              key={version}
+              mustChange={state.status === 'restricted' || ('preservePassword' in state && state.preservePassword === 'mandatory')}
+              onChanged={passwordChanged}
+              onUncertain={async () => { await check({ notifyIfChanged: true }); }}
+            />
+          </div>
+        )}
+        {page === 'profile' && (
+          <Profile
+            onSessionEnded={sessionEnded}
+            onSessionUncertain={(requestId) => {
+              setNotice({ version, message: 'Не удалось подтвердить завершение сеанса. Проверьте обновлённый список перед повтором.', requestId });
+              void check({ notifyIfChanged: true });
+            }}
           />
-          <button className={styles.sessionExit} type="button" onClick={() => void endSession()}>Выйти</button>
-        </div>
-      )}
-      {page === 'profile' && (
-        <Profile
-          onLogout={() => void endSession()}
-          onSessionEnded={sessionEnded}
-          onSessionUncertain={(requestId) => {
-            setNotice({ version, message: 'Не удалось подтвердить завершение сеанса. Проверьте обновлённый список перед повтором.', requestId });
-            void check({ notifyIfChanged: true });
-          }}
-        />
-      )}
-      {page === 'redirect' && <Navigate to={sessionReturnPath(returnTo) ?? '/profile'} replace />}
+        )}
+        {page === 'redirect' && <Navigate to={sessionReturnPath(location?.returnTo) ?? '/profile'} replace />}
+      </main>
     </>
   );
 }
@@ -116,7 +152,8 @@ export function Shell() {
   const [updateAvailable, setUpdateAvailable] = useState(false);
   const deferButton = useRef<HTMLButtonElement>(null);
   const returnFocus = useRef<HTMLElement | null>(null);
-  const { pathname, state } = useLocation();
+  const themeLabel = scheme === 'dark' ? 'Светлая тема' : 'Тёмная тема';
+  const ThemeIcon = scheme === 'dark' ? Sun : Moon;
 
   useEffect(() => {
     function showUpdate(event: Event) {
@@ -143,43 +180,26 @@ export function Shell() {
   return (
     <MantineProvider theme={theme} forceColorScheme={scheme} withCssVariables={false} withGlobalClasses={false}>
       <div className={styles.shell}>
-        <header className={styles.header}>
-          <span className={styles.brand}>
-            <img src={prism} alt="" width="24" height="24" />
-            Prism
-          </span>
-          <button type="button" onClick={() => setScheme(scheme === 'dark' ? 'light' : 'dark')}>
-            {scheme === 'dark' ? 'Светлая тема' : 'Тёмная тема'}
+        <SessionPage themeButton={
+          <button type="button" className={styles.theme} aria-label={themeLabel} title={themeLabel}
+            onClick={() => setScheme(scheme === 'dark' ? 'light' : 'dark')}>
+            <ThemeIcon size={15} aria-hidden />
           </button>
-        </header>
-        <main className={styles.main}>
-          {isShellPath(pathname) ? (
-            <>
-              <h1>Кабинет отчётов</h1>
-              <SessionPage pathname={pathname} returnTo={state?.returnTo} />
-            </>
-          ) : (
-            <>
-              <h1>Страница не найдена</h1>
-              <p>Проверьте адрес или вернитесь в кабинет.</p>
-              <a href="/">В кабинет</a>
-            </>
-          )}
-          {updateAvailable && (
-            <section className={styles.notice} aria-labelledby="update-title" onKeyDown={(event) => {
-              if (event.key === 'Escape') deferUpdate();
-            }}>
-              <div role="alert">
-                <h2 id="update-title">Доступна новая версия кабинета</h2>
-                <p>Часть страницы не загрузилась. Сохраните изменения перед обновлением.</p>
-              </div>
-              <div className={styles.actions}>
-                <button type="button" ref={deferButton} onClick={deferUpdate}>Позже</button>
-                <button type="button" onClick={() => window.location.reload()}>Обновить страницу</button>
-              </div>
-            </section>
-          )}
-        </main>
+        } />
+        {updateAvailable && (
+          <section className={styles.notice} aria-labelledby="update-title" onKeyDown={(event) => {
+            if (event.key === 'Escape') deferUpdate();
+          }}>
+            <div role="alert">
+              <h2 id="update-title"><TriangleAlert aria-hidden size={15} /> Доступна новая версия кабинета</h2>
+              <p>Часть страницы не загрузилась. Сохраните изменения перед обновлением.</p>
+            </div>
+            <div className={styles.actions}>
+              <button type="button" ref={deferButton} onClick={deferUpdate}>Позже</button>
+              <button type="button" onClick={() => window.location.reload()}>Обновить страницу</button>
+            </div>
+          </section>
+        )}
       </div>
     </MantineProvider>
   );

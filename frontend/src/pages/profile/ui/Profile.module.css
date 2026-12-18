@@ -1,117 +1,317 @@
-.profile {
-  display: grid;
-  align-items: start;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 1.25rem;
-  margin-block-start: 1.25rem;
+.profile,
+.requestId {
   overflow-wrap: anywhere;
 }
 
-@media (min-width: 56rem) {
-  .profile {
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1.65fr);
-  }
+.visuallyHidden {
+  position: absolute;
+  clip-path: inset(50%);
 }
 
-.profile section,
-.dialog {
-  padding: clamp(1rem, 3vw, 1.5rem);
-  border: 1px solid var(--line);
-  border-radius: .625rem;
-  background: var(--surface);
-  color: var(--text);
+.avatar {
+  display: inline-grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  flex: none;
+  border-radius: 50%;
+  font-size: 10px;
+  font-weight: 600;
+  color: var(--ink);
+  background: var(--cta);
 }
 
-.profile h2,
-.profile h3 {
-  margin-block: 0 .75rem;
-  line-height: 1.3;
+.identity .avatar {
+  width: 42px;
+  height: 42px;
+  font-size: 16px;
 }
 
-.profile h2 {
-  font-size: 1.25rem;
-}
-
-.profile h3 {
-  font-size: 1rem;
-}
-
-.profile :is(h2, summary):focus-visible {
-  outline: 3px solid var(--accent);
-  outline-offset: 3px;
-}
-
+.identity,
 .actions {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: .75rem;
+  gap: 12px;
 }
 
-.profile :is(a, button, summary) {
-  min-width: 44px;
-  min-height: 44px;
+.identity {
+  padding-bottom: 18px;
+  border-bottom: 1px solid var(--rule);
 }
 
-.profile button:disabled {
-  cursor: wait;
+.identity h2 {
+  margin: 0;
+  font-size: 18px;
+}
+
+.identity p,
+.columns p {
+  margin: 0;
+  font-size: 12px;
+  color: var(--second);
+}
+
+.identity a,
+.telegram,
+.profile p[role] {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.identity a {
+  margin-left: auto;
+  padding: 0 10px;
+  min-height: 30px;
+  background: var(--bg2);
+  border: 1px solid var(--rule);
+  border-radius: 7px;
+  color: var(--fg);
+  font-size: 12px;
+  font-weight: 500;
+  text-decoration: none;
+}
+
+.identity a:hover {
+  background: var(--bg3);
+}
+
+.columns {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 22px;
+  padding: 20px 0 25px;
+}
+
+.columns h3,
+.profile section h2 {
+  margin: 0 0 14px;
+  font-size: 14px;
 }
 
 .facts {
   display: grid;
-  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
-  gap: .5rem .75rem;
-  margin: 0 0 .75rem;
+  grid-template-columns: minmax(68px, auto) minmax(0, 1fr);
+  gap: 10px 16px;
+  margin: 0;
+  font-size: 12px;
 }
 
 .facts dt {
-  font-weight: 600;
+  color: var(--third);
 }
 
-.facts dd,
-.facts ul,
-.sessions {
+.facts dd {
   margin: 0;
 }
 
-.facts ul {
-  padding-inline-start: 1rem;
+.telegram svg,
+.current {
+  color: var(--aqua);
+}
+
+.profile p[role] svg {
+  flex: none;
+}
+
+.profile p[role='alert'] svg {
+  color: var(--bad);
+}
+
+.profile p[role='status'] svg {
+  color: var(--good);
 }
 
 .sessions {
-  list-style: none;
+  table-layout: fixed;
+  border-collapse: collapse;
+  width: 100%;
+  font-size: 12px;
+  text-align: left;
+}
+
+.sessions :is(th, td) {
+  padding: 8px 9px;
+  border-bottom: 1px solid var(--rule);
+}
+
+.sessions th {
+  font-size: 11px;
+  font-weight: 500;
+  background: var(--bg2);
+  color: var(--second);
+}
+
+.sessions th:first-child {
+  width: 31%;
+}
+
+.sessions th:last-child {
+  width: 48px;
+}
+
+.sessions time {
+  font-size: 11.5px;
+}
+
+.sessions button {
+  display: flex;
+  align-items: center;
   padding: 0;
+  border: 0;
+  background: transparent;
 }
 
-.session {
-  border-block-start: 1px solid var(--line);
-  padding-block: .875rem;
+.client {
+  gap: 7px;
+  max-width: 100%;
+  font-weight: 500;
 }
 
-.session:last-child {
-  padding-block-end: 0;
+.client svg {
+  flex: none;
+  color: var(--third);
 }
 
-.session summary {
-  width: fit-content;
-  padding-block: .625rem;
-  color: var(--accent);
-  cursor: pointer;
+.client span {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.client[aria-expanded='true'] svg:last-child {
+  transform: rotate(180deg);
+}
+
+.client:hover {
+  color: var(--sky);
+}
+
+.current {
+  display: block;
+  margin-left: 22px;
+  font-size: 11px;
+}
+
+.end {
+  justify-content: center;
+  width: 30px;
+  color: var(--bad);
+}
+
+.end:hover {
+  background: color-mix(in srgb, var(--bad) 13%, transparent);
+}
+
+.details {
+  background: var(--bg1);
+}
+
+.mobile {
+  display: none;
 }
 
 .dialog {
-  width: min(28rem, calc(100% - 2rem));
+  width: min(420px, 100% - 24px);
+  max-height: 95%;
+  margin: auto;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  box-shadow: var(--shadow);
+  background: var(--bg1);
+  color: var(--fg);
 }
 
 .dialog::backdrop {
-  background: rgb(0 0 0 / 65%);
+  background: rgb(0 0 0 / 55%);
+  backdrop-filter: blur(3px);
+}
+
+.dialog h3 {
+  margin: 0;
+  padding: 16px 20px;
+  font-size: 15px;
+  border-bottom: 1px solid var(--rule);
+}
+
+.dialog p {
+  margin: 16px 20px;
+  color: var(--second);
+}
+
+.dialog .facts {
+  margin: 0 20px 16px;
+}
+
+.actions {
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 12px 20px;
+  border-top: 1px solid var(--rule);
+}
+
+.actions button:last-child {
+  background: var(--danger);
+  color: white;
 }
 
 .requestId {
-  margin-block-end: .75rem;
-  overflow-wrap: anywhere;
+  margin-block-end: 12px;
 }
 
-.requestId p {
-  margin-block: .5rem;
+@media (max-width: 767px) {
+  .identity a,
+  .sessions button {
+    min-height: 44px;
+    min-width: 44px;
+  }
+
+  .identity h2 {
+    font-size: 16px;
+  }
+
+  .columns {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 15px;
+  }
+
+  .columns h3 {
+    margin-bottom: 8px;
+  }
+
+  .facts {
+    grid-template-columns: minmax(100px, 32%) minmax(0, 1fr);
+    gap: 7px 9px;
+  }
+
+  .desktop,
+  .client svg:first-child {
+    display: none;
+  }
+
+  .mobile {
+    display: block;
+  }
+
+  .sessions :is(th, td) {
+    padding-inline: 6px;
+  }
+
+  .sessions th:first-child {
+    width: 45%;
+  }
+
+  .sessions td:last-child {
+    padding-inline: 2px;
+  }
+
+  .sessions td:not(.details) {
+    padding-block: 2px;
+  }
+
+  .current {
+    margin: -5px 0 4px;
+  }
 }

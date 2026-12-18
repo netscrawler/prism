@@ -67,6 +67,13 @@ test('@F04 начальный администратор исправляет т
   await current.fill('incorrect-password');
   await next.fill(newPassword);
   await confirmation.fill(newPassword.trim());
+  await page.getByRole('button', { name: 'Показать новый пароль' }).click();
+  await page.getByRole('button', { name: 'Светлая тема' }).click();
+  await expect(next).toHaveValue(newPassword);
+  await expect(next).toHaveAttribute('type', 'text');
+  await expect(current).toHaveAttribute('type', 'password');
+  await expect(confirmation).toHaveAttribute('type', 'password');
+  await page.getByRole('button', { name: 'Скрыть новый пароль' }).click();
   await confirmation.press('Enter');
   await expect(confirmation).toBeFocused();
   await expect(confirmation).toHaveAttribute('aria-invalid', 'true');
@@ -84,6 +91,9 @@ test('@F04 начальный администратор исправляет т
   await current.fill(initialPassword);
   // Менеджер паролей может обновить DOM без событий ввода.
   await next.evaluate((input, value) => { (input as HTMLInputElement).value = value; }, autofilledPassword);
+  await page.getByRole('button', { name: 'Показать новый пароль' }).click();
+  await page.getByRole('button', { name: 'Тёмная тема' }).click();
+  await expect(next).toHaveValue(autofilledPassword);
   await current.press('Enter');
   await expect(confirmation).toBeFocused();
   await expect(confirmation).toHaveAttribute('aria-invalid', 'true');

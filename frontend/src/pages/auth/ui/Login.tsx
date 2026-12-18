@@ -1,17 +1,16 @@
-import { TextInput } from '@mantine/core';
+import { CircleAlert, LoaderCircle } from 'lucide-react';
 import { useForm } from '@mantine/form';
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { useSessionState } from '../../../entities/session';
 import type { LoginRequest } from '../../../shared/api';
 import { signIn } from '../api/signIn';
+import { AuthInput } from './AuthInput';
 import styles from './AuthForm.module.css';
 
 const labels = { login: 'Логин', password: 'Пароль' } as const;
-const inputClasses = { label: styles.label, input: styles.input, error: styles.error };
 
-export function Login() {
+export function Login({ brand }: { brand: ReactNode }) {
   const { check, replace, version } = useSessionState();
-  const [visible, setVisible] = useState(false);
   const [error, setError] = useState<Awaited<ReturnType<typeof signIn>>['error']>();
   const [copyStatus, setCopyStatus] = useState('');
   const [checking, setChecking] = useState(false);
@@ -97,10 +96,11 @@ export function Login() {
   const firstError = form.errors.login ? 'login' : form.errors.password ? 'password' : null;
 
   return (
-    <form className={styles.form} aria-labelledby="login-title" aria-busy={form.submitting} method="post" noValidate onSubmit={submit}>
-      <h2 id="login-title">Вход</h2>
+    <form className={`${styles.form} ${styles.login}`} aria-labelledby="login-title" aria-busy={form.submitting} method="post" noValidate onSubmit={submit}>
+      <h2 id="login-title" aria-label="Вход в Prism">{brand}</h2>
       {(firstError || error) && (
         <div className={styles.summary} role="alert">
+          <CircleAlert size={15} aria-hidden="true" />
           <p>{error?.message ?? 'Заполните обязательные поля.'}</p>
           {error?.retrySeconds ? <p>{retryUntil ? `Повторите через ${error.retrySeconds} с.` : 'Можно повторить вход.'}</p> : null}
           {error?.verifySession && (
@@ -118,22 +118,17 @@ export function Login() {
         </div>
       )}
       {copyStatus && <p role="status">{copyStatus}</p>}
-      <TextInput
-        unstyled classNames={inputClasses} label={labels.login} name="login" autoComplete="username"
-        autoCapitalize="none" spellCheck={false} required withAsterisk={false}
+      <AuthInput
+        label={labels.login} name="login" autoComplete="username" autoCapitalize="none"
         key={form.key('login')} {...form.getInputProps('login')}
       />
-      <div className={styles.password}>
-        <TextInput
-          unstyled classNames={inputClasses} label={labels.password} name="password" autoComplete="current-password"
-          type={visible ? 'text' : 'password'} spellCheck={false} required withAsterisk={false}
-          key={form.key('password')} {...form.getInputProps('password')}
-        />
-        <button type="button" onClick={() => setVisible(!visible)}>{visible ? 'Скрыть пароль' : 'Показать пароль'}</button>
-      </div>
+      <AuthInput
+        label={labels.password} name="password" autoComplete="current-password" type="password"
+        key={form.key('password')} {...form.getInputProps('password')}
+      />
       <button className={styles.submit} type="submit" disabled={form.submitting || retryUntil !== 0 || error?.verifySession}>Войти</button>
-      {form.submitting && <p role="status">Выполняем вход…</p>}
-      {checking && <p role="status">Проверяем сессию…</p>}
+      {form.submitting && <p role="status"><LoaderCircle size={15} aria-hidden /> Выполняем вход…</p>}
+      {checking && <p role="status"><LoaderCircle size={15} aria-hidden /> Проверяем сессию…</p>}
     </form>
   );
 }

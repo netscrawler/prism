@@ -1,8 +1,10 @@
 import { useForm } from '@mantine/form';
+import { CircleAlert, LoaderCircle, TriangleAlert } from 'lucide-react';
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { isBrowserSession } from '../../../entities/session';
 import { apiError, changePassword, type Me } from '../../../shared/api';
 import { validateConfirmation, validateNewPassword } from '../model/password';
+import { AuthInput } from './AuthInput';
 import authStyles from './AuthForm.module.css';
 import styles from './Password.module.css';
 
@@ -25,6 +27,7 @@ export function Password({ mustChange, onChanged, onUncertain }: Props) {
   const [failure, setFailure] = useState<{ message?: string; requestId?: string | null }>();
   const [copyStatus, setCopyStatus] = useState('');
   const form = useForm({
+    mode: 'uncontrolled',
     initialValues,
     validate: {
       current_password: (value) => value === '' ? 'Введите текущий пароль.' : null,
@@ -117,10 +120,12 @@ export function Password({ mustChange, onChanged, onUncertain }: Props) {
     >
       <h2 id={`${id}-heading`}>{mustChange ? 'Обязательная смена пароля' : 'Смена пароля'}</h2>
       <p className={authStyles.summary} id={`${id}-notice`}>
+        <TriangleAlert size={15} aria-hidden="true" />
         После смены пароля остальные сессии завершатся, а API-токены и коды привязки Telegram будут отозваны.
       </p>
       {(invalidFields.length > 0 || failure?.message || failure?.requestId) && (
         <div className={authStyles.summary} role="alert">
+          <CircleAlert size={15} aria-hidden="true" />
           {failure?.message && <p>{failure.message}</p>}
           {invalidFields.length > 0 && (
             <ul className={styles.errors}>
@@ -142,34 +147,15 @@ export function Password({ mustChange, onChanged, onUncertain }: Props) {
           )}
         </div>
       )}
-      {fields.map(({ name, label, autocomplete }) => {
-        const errorId = `${id}-${name}-error`;
-        const hintId = `${id}-length`;
-        const error = form.errors[name];
-        const describedBy = [name === 'new_password' && hintId, error && errorId]
-          .filter(Boolean).join(' ');
-        return (
-          <div className={styles.field} key={name}>
-            <label htmlFor={`${id}-${name}`}>{label}</label>
-            <input
-              {...form.getInputProps(name, { withError: false })}
-              className={authStyles.input}
-              id={`${id}-${name}`}
-              name={name}
-              type="password"
-              autoComplete={autocomplete}
-              required
-              readOnly={form.submitting}
-              aria-invalid={Boolean(error)}
-              aria-describedby={describedBy || undefined}
-            />
-            {name === 'new_password' && <p id={hintId}>От 12 до 128 символов, до 512 байт.</p>}
-            {error && <p id={errorId}>{error}</p>}
-          </div>
-        );
-      })}
+      {fields.map(({ name, label, autocomplete }) => (
+        <AuthInput
+          key={name} id={`${id}-${name}`} name={name} label={label} autoComplete={autocomplete}
+          type="password" readOnly={form.submitting} {...form.getInputProps(name)}
+          description={name === 'new_password' ? 'От 12 до 128 символов, до 512 байт.' : undefined}
+        />
+      ))}
       <button className={authStyles.submit} type="submit" disabled={form.submitting}>Сменить пароль</button>
-      <p className={styles.status} role="status">{form.submitting ? 'Меняем пароль…' : copyStatus}</p>
+      <p className={styles.status} role="status">{form.submitting ? <><LoaderCircle size={15} aria-hidden /> Меняем пароль…</> : copyStatus}</p>
     </form>
   );
 }

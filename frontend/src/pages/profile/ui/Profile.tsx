@@ -1,3 +1,4 @@
+import { CircleCheck, CircleMinus, KeyRound } from 'lucide-react';
 import { Link } from 'react-router';
 import { useSession } from '../../../entities/session';
 import type { Me } from '../../../shared/api';
@@ -15,8 +16,13 @@ const permissions: Record<Me['permissions'][number], string> = {
   publish_reports: 'Публикация отчётов',
 };
 
-export function Profile({ onLogout, onSessionEnded, onSessionUncertain }: {
-  onLogout: () => void;
+export function Avatar({ me }: { me: Me }) {
+  const name = me.display_name.trim() || me.login;
+  const initials = name.split(/\s+/, 2).map((part) => Array.from(part)[0]).join('').toUpperCase();
+  return <span aria-hidden="true" className={styles.avatar}>{initials}</span>;
+}
+
+export function Profile({ onSessionEnded, onSessionUncertain }: {
   onSessionEnded: () => void;
   onSessionUncertain: (requestId?: string | null) => void;
 }) {
@@ -26,30 +32,41 @@ export function Profile({ onLogout, onSessionEnded, onSessionUncertain }: {
 
   return (
     <div className={styles.profile}>
-      <section aria-labelledby="profile-title">
-        <h2 id="profile-title">Профиль</h2>
-        <dl className={styles.facts}>
-          <dt>Логин</dt><dd>{me.login}</dd>
-          <dt>Имя</dt><dd>{me.display_name || 'Не указано'}</dd>
-          {me.email && <><dt>Почта</dt><dd>{me.email}</dd></>}
-          <dt>Источник</dt><dd>{source}</dd>
-          <dt>Роль</dt><dd>{roles[me.role]}</dd>
-          <dt>Полномочия</dt>
-          <dd>{me.role === 'admin' ? 'Полный доступ' : me.permissions.length
-            ? <ul>{me.permissions.map((permission) => <li key={permission}>{permissions[permission]}</li>)}</ul>
-            : 'Дополнительных полномочий нет'}</dd>
-          <dt>Группы</dt>
-          <dd>{me.groups.length
-            ? <ul>{me.groups.map((group) => <li key={group}>{group}</li>)}</ul>
-            : 'Нет групп'}</dd>
-          <dt>Telegram</dt><dd>{me.telegram_linked ? 'Привязан' : 'Не привязан'}</dd>
-        </dl>
-        {isAD && <p>Пароль меняется в корпоративной учётной записи.</p>}
-        <div className={styles.actions}>
-          {me.source === 'local' && <Link to="/password">Сменить пароль</Link>}
-          <button type="button" onClick={onLogout}>Выйти</button>
+      <header className={styles.identity}>
+        <Avatar me={me} />
+        <div>
+          <h2><span className={styles.visuallyHidden}>Профиль </span>{me.display_name || me.login}</h2>
+          {me.display_name && <p>{me.login}</p>}
         </div>
-      </section>
+        {me.source === 'local' && (
+          <Link to="/password"><KeyRound size={13} aria-hidden="true" />Сменить пароль</Link>
+        )}
+      </header>
+      <div className={styles.columns}>
+        <section>
+          <h3>Учётная запись</h3>
+          <dl className={styles.facts}>
+            {me.email && <><dt>Почта</dt><dd>{me.email}</dd></>}
+            <dt>Источник</dt><dd>{source}</dd>
+            <dt>Telegram</dt>
+            <dd className={styles.telegram}>
+              {me.telegram_linked ? <><CircleCheck size={13} aria-hidden="true" />Привязан</>
+                : <><CircleMinus size={13} aria-hidden="true" />Не привязан</>}
+            </dd>
+          </dl>
+          {isAD && <p>Пароль меняется в корпоративной учётной записи.</p>}
+        </section>
+        <section>
+          <h3>Доступ</h3>
+          <dl className={styles.facts}>
+            <dt>Роль</dt><dd>{roles[me.role]}</dd>
+            <dt>Полномочия</dt>
+            <dd>{me.role === 'admin' ? 'Полный доступ'
+              : me.permissions.map((permission) => permissions[permission]).join(', ') || 'Дополнительных полномочий нет'}</dd>
+            <dt>Группы</dt><dd>{me.groups.join(', ') || 'Нет групп'}</dd>
+          </dl>
+        </section>
+      </div>
       <Sessions accountId={me.id} onSessionEnded={onSessionEnded} onSessionUncertain={onSessionUncertain} />
     </div>
   );

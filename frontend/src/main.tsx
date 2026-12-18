@@ -1,4 +1,4 @@
-import "@fontsource-variable/golos-text";
+import "@fontsource-variable/inter";
 import '@mantine/core/styles.css';
 import { createRoot } from 'react-dom/client';
 import { BrowserRouter } from 'react-router';

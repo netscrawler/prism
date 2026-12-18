@@ -1,8 +1,10 @@
 .form {
   display: grid;
-  gap: 1rem;
-  width: min(100%, 28rem);
-  margin-block-start: 1.5rem;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 15px;
+  width: min(100%, 430px);
+  font-size: 12px;
+  overflow-wrap: anywhere;
 }
 
 .form :is(h2, p) {
@@ -10,61 +12,160 @@
 }
 
 .form h2 {
-  font-size: 1.25rem;
+  font-size: 18px;
 }
 
-.label {
-  display: inline-block;
-  margin-block-end: .25rem;
+.login {
+  max-width: 420px;
+  padding: clamp(20px, 5vw, 26px);
+  background: var(--bg1);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  box-shadow: var(--shadow);
+}
+
+.login h2 {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 5px;
+}
+
+.login h2 img {
+  width: 29px;
+  height: 29px;
+}
+
+.field {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 6px;
+}
+
+.field label {
+  color: var(--second);
+  font-weight: 550;
+}
+
+.wrapper {
+  position: relative;
 }
 
 .input {
-  box-sizing: border-box;
+  display: block;
   width: 100%;
-  min-height: 44px;
-  padding: .5rem .75rem;
-  border: 1px solid var(--line);
-  border-radius: 5px;
-  background: var(--surface);
-  color: var(--text);
+  min-width: 0;
+  padding: 9px 11px;
+  border: 1px solid var(--field-edge);
+  border-radius: 6px;
+  background: var(--bg2);
+  color: var(--fg);
   font: inherit;
+  font-size: 14px;
+  line-height: 1.4;
 }
 
-.input:focus-visible {
-  outline: 3px solid var(--accent);
-  outline-offset: 3px;
+.wrapper[data-with-right-section] .input {
+  padding-right: 46px;
+}
+
+.section {
+  position: absolute;
+  top: 50%;
+  right: 5px;
+  transform: translateY(-50%);
+}
+
+.toggle {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--second);
+}
+
+.toggle:hover {
+  background: var(--bg3);
+}
+
+.hint {
+  color: var(--third);
 }
 
 .error {
-  margin-block-start: .25rem;
+  color: var(--bad);
 }
 
-.password,
+.input[aria-invalid='true'] {
+  border-color: var(--bad);
+}
+
 .summary {
+  --state-color: var(--warn);
   display: grid;
-  gap: .5rem;
+  grid-template-columns: 15px minmax(0, 1fr);
+  gap: 8px;
+  align-items: start;
+  padding: 10px;
+  color: var(--second);
+  background: color-mix(in srgb, var(--state-color) 8%, var(--bg1));
+  border-radius: 6px;
 }
 
-.summary {
-  padding: .75rem;
-  border-inline-start: 4px solid var(--accent);
-  background: var(--surface);
-  overflow-wrap: anywhere;
+.summary[role='alert'] {
+  --state-color: var(--bad);
 }
 
-.form button {
+.summary > svg {
+  grid-row: 1;
+  color: var(--state-color);
+  margin-top: 2px;
+}
+
+.summary > :not(svg) {
+  grid-column: 2;
   justify-self: start;
-  font: inherit;
 }
 
-.form button.submit {
-  border-color: var(--accent);
-  background: var(--accent);
-  color: var(--page);
-  font-weight: 700;
+.submit {
+  justify-self: start;
+  min-height: 35px;
+  padding: 0 15px;
+  border-color: var(--cta);
+  background: var(--cta);
+  color: var(--ink);
+  font-weight: 600;
 }
 
-.form button:disabled {
-  opacity: .7;
-  cursor: default;
+.submit:enabled:hover {
+  filter: brightness(1.05);
+}
+
+.login .submit {
+  width: 100%;
+  min-height: 37px;
+  font-size: 13px;
+}
+
+@media (max-width: 767px) {
+  .input, .toggle, .form .submit, .summary a {
+    min-height: 44px;
+  }
+
+  .summary a {
+    display: inline-flex;
+    align-items: center;
+  }
+
+  .section {
+    right: 0;
+  }
+
+  .toggle {
+    width: 44px;
+  }
 }

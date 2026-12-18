@@ -44,6 +44,9 @@ for (const source of ['local', 'ldap']) {
     await expect(page.getByRole('button', { name: 'Скрыть пароль' })).toBeFocused();
     await page.keyboard.press('Enter');
     await expect(secret).toHaveAttribute('type', 'password');
+    await page.getByRole('button', { name: 'Светлая тема' }).click();
+    await expect(login).toHaveValue(`${local.login}-draft`);
+    await expect(secret).toHaveValue(password);
     await login.evaluate((input, value) => { (input as HTMLInputElement).value = value; }, local.login);
     await secret.press('Enter');
     await expect(page).toHaveURL(/\/profile$/);
