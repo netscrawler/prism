@@ -79,6 +79,7 @@ func callPw(
 		s,
 		nil,
 		"",
+		testReportTimezone,
 		true,
 		1024,
 		slog.New(slog.DiscardHandler),
@@ -188,7 +189,7 @@ func TestChangePassword_Success(t *testing.T) {
 	}
 
 	if me.Login != "ivanov" || me.MustChangePassword || !me.TelegramLinked ||
-		me.CSRFToken == nil || *me.CSRFToken == sessCSRF {
+		me.CSRFToken == nil || *me.CSRFToken == sessCSRF || me.ReportTimezone != testReportTimezone {
 		t.Fatalf("me = %+v", me)
 	}
 
@@ -288,7 +289,14 @@ func TestChangePassword_BearerForbidden(t *testing.T) {
 
 	s := auth.NewSessions(p)
 	h := NewAuthHandler(
-		auth.NewLogin(p), s, nil, "", true, 1024, slog.New(slog.DiscardHandler),
+		auth.NewLogin(p),
+		s,
+		nil,
+		"",
+		testReportTimezone,
+		true,
+		1024,
+		slog.New(slog.DiscardHandler),
 	)
 
 	req := httptest.NewRequest(http.MethodPost, changeURL,

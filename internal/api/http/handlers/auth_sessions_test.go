@@ -99,6 +99,7 @@ func callSess(
 		s,
 		nil,
 		"",
+		testReportTimezone,
 		true,
 		1024,
 		slog.New(slog.DiscardHandler),
@@ -229,7 +230,7 @@ func TestMe(t *testing.T) {
 	}
 
 	if got.Role != "admin" || got.CSRFToken == nil ||
-		*got.CSRFToken != sessCSRF {
+		*got.CSRFToken != sessCSRF || got.ReportTimezone != testReportTimezone {
 		t.Fatalf("body = %s", rec.Body)
 	}
 }
@@ -352,6 +353,7 @@ func TestMe_Token(t *testing.T) {
 		s,
 		nil,
 		"",
+		testReportTimezone,
 		true,
 		1024,
 		slog.New(slog.DiscardHandler),
@@ -365,9 +367,11 @@ func TestMe_Token(t *testing.T) {
 	).
 		ServeHTTP(rec, req)
 
+	body := rec.Body.String()
 	if rec.Code != http.StatusOK ||
-		!strings.Contains(rec.Body.String(), `"csrf_token":null`) ||
-		!strings.Contains(rec.Body.String(), `"telegram_linked":true`) {
-		t.Fatalf("status = %d body = %s", rec.Code, rec.Body)
+		!strings.Contains(body, `"csrf_token":null`) ||
+		!strings.Contains(body, `"report_timezone":"`+testReportTimezone+`"`) ||
+		!strings.Contains(body, `"telegram_linked":true`) {
+		t.Fatalf("status = %d body = %s", rec.Code, body)
 	}
 }

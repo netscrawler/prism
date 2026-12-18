@@ -124,6 +124,7 @@ func newWebDeps(
 			sessions,
 			trusted,
 			cfg.Web.PublicOrigin,
+			cfg.ReportTimezone,
 			cfg.Web.CookieSecure,
 			maxBody,
 			log,

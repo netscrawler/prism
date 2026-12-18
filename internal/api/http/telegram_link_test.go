@@ -50,6 +50,7 @@ func telegramLinkServer(t *testing.T) (*Server, pgxmock.PgxPoolIface) {
 		deps.Sessions,
 		nil,
 		"",
+		"Europe/Moscow",
 		true,
 		1024,
 		log,

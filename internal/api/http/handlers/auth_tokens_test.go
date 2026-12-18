@@ -61,6 +61,7 @@ func callTok(
 		s,
 		nil,
 		"",
+		testReportTimezone,
 		true,
 		1024,
 		slog.New(slog.DiscardHandler),

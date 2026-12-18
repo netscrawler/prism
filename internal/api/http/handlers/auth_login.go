@@ -24,6 +24,8 @@ type AuthHandler struct {
 	trusted []netip.Prefix
 	// origin разрешённый источник запросов.
 	origin string
+	// reportTimezone содержит настроенную IANA-зону отчётов.
+	reportTimezone string
 	// cookieSecure хранит значение cookie secure.
 	cookieSecure bool
 	// maxBody максимальный размер тела запроса в байтах.
@@ -37,19 +39,20 @@ func NewAuthHandler(
 	login *auth.Login,
 	sessions *auth.Sessions,
 	trusted []netip.Prefix,
-	publicOrigin string,
+	publicOrigin, reportTimezone string,
 	cookieSecure bool,
 	maxBody int64,
 	log *slog.Logger,
 ) *AuthHandler {
 	return &AuthHandler{
-		login:        login,
-		sessions:     sessions,
-		trusted:      trusted,
-		origin:       publicOrigin,
-		cookieSecure: cookieSecure,
-		maxBody:      maxBody,
-		log:          log,
+		login:          login,
+		sessions:       sessions,
+		trusted:        trusted,
+		origin:         publicOrigin,
+		reportTimezone: reportTimezone,
+		cookieSecure:   cookieSecure,
+		maxBody:        maxBody,
+		log:            log,
 	}
 }
 
@@ -149,7 +152,7 @@ func (h *AuthHandler) Login(w http.ResponseWriter, r *http.Request) {
 			MustChangePassword: acc.MustChangePassword,
 			TelegramLinked:     acc.TelegramLinked,
 			CSRFToken:          csrf,
-		}),
+		}, h.reportTimezone),
 	); err != nil {
 		h.log.WarnContext(ctx, "write login response", slog.Any("error", err))
 	}

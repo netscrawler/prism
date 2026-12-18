@@ -93,6 +93,9 @@ func TestPostgresDashboardVersions(t *testing.T) {
 	reportPath := "/reports/" + report.String() + "/dashboards/"
 	listPath := reportPath + "out/versions"
 	versionPath := listPath + "/" + cronRun.String()
+	emptyListPath := "/reports/" + otherReport.String() + "/dashboards/out/versions"
+	require.JSONEq(t, "[]", get(emptyListPath, http.StatusOK).Body.String())
+
 	list := get(listPath, http.StatusOK)
 	require.JSONEq(t, fmt.Sprintf(`[
 		{"run_id": %q, "created_at": "2026-12-16T02:00:00Z", "period": null, "params": {}},
@@ -116,10 +119,7 @@ func TestPostgresDashboardVersions(t *testing.T) {
 	)
 	get("/runs/"+cronRun.String(), http.StatusNotFound)
 	get("/templates", http.StatusNotFound)
-	get(
-		"/reports/"+otherReport.String()+"/dashboards/out/versions/"+cronRun.String(),
-		http.StatusNotFound,
-	)
+	get(emptyListPath+"/"+cronRun.String(), http.StatusNotFound)
 	get(reportPath+"other/versions/"+cronRun.String(), http.StatusNotFound)
 	get(reportPath+"out%00/versions", http.StatusNotFound)
 	get(reportPath+"out%00/versions/"+cronRun.String(), http.StatusNotFound)

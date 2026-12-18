@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"encoding/json"
 	"encoding/json/jsontext"
+	"log/slog"
+	"maps"
 	"mime"
 	"net/http"
 	"net/http/httptest"
@@ -15,10 +17,17 @@ import (
 
 	openapi "support_bot/docs/api"
 	"support_bot/internal/api/http/authmw"
+	"support_bot/internal/api/http/handlers"
 	"support_bot/internal/auth"
+	"support_bot/internal/service"
+	"support_bot/internal/store"
+	"support_bot/internal/testpostgres"
+	"support_bot/internal/web"
 
+	"github.com/google/uuid"
 	"github.com/pashagolub/pgxmock/v4"
 	"github.com/santhosh-tekuri/jsonschema/v6"
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"gopkg.in/yaml.v3"
 )
@@ -359,6 +368,453 @@ func validateOpenAPIResponse(
 			AppendToken("schema"),
 	)
 	require.NoError(t, schema.Validate(payload), "%s %s", operation, status)
+}
+
+// TestOpenAPI_F02Schemas проверяет обязательные метаданные и закрытые проекции UI-41.
+func TestOpenAPI_F02Schemas(t *testing.T) {
+	contract := newOpenAPIContract(t)
+	t.Run("Me", func(t *testing.T) {
+		schema := contract.schema(
+			t,
+			openAPIPointer("components", "schemas", "Me"),
+		)
+		profile := maps.Clone(
+			openAPIObjectAt(
+				contract.document,
+				"components",
+				"schemas",
+				"Me",
+				"example",
+			),
+		)
+		require.NoError(t, schema.Validate(profile))
+
+		delete(profile, "report_timezone")
+		require.Error(t, schema.Validate(profile), "missing report_timezone")
+
+		profile["report_timezone"] = ""
+		require.Error(t, schema.Validate(profile), "empty report_timezone")
+	})
+
+	t.Run("ReportViewer", func(t *testing.T) {
+		schema := contract.schema(
+			t,
+			openAPIPointer("components", "schemas", "ReportViewer"),
+		)
+		definition := openAPIObjectAt(
+			contract.document,
+			"components",
+			"schemas",
+			"ReportViewer",
+		)
+		examples, ok := definition["examples"].([]any)
+		require.True(t, ok)
+		require.Len(t, examples, 2)
+
+		live, ok := examples[0].(openAPIObject)
+		require.True(t, ok)
+
+		disabled, ok := examples[1].(openAPIObject)
+		require.True(t, ok)
+		require.Equal(t, true, live["live_enabled"])
+		require.Equal(t, false, disabled["live_enabled"])
+		require.NoError(t, schema.Validate(live))
+		require.NoError(t, schema.Validate(disabled))
+
+		withoutLive := maps.Clone(disabled)
+		delete(withoutLive, "live_enabled")
+		require.Error(t, schema.Validate(withoutLive), "missing live_enabled")
+
+		withoutTTL := maps.Clone(live)
+		delete(withoutTTL, "cache_ttl_minutes")
+		require.Error(
+			t,
+			schema.Validate(withoutTTL),
+			"missing TTL when live is enabled",
+		)
+
+		disabledWithTTL := maps.Clone(disabled)
+
+		disabledWithTTL["cache_ttl_minutes"] = 10
+		require.Error(
+			t,
+			schema.Validate(disabledWithTTL),
+			"TTL when live is disabled",
+		)
+
+		for _, ttl := range []any{0, 1441, nil, 1.5} {
+			report := maps.Clone(live)
+
+			report["cache_ttl_minutes"] = ttl
+			require.Error(t, schema.Validate(report), "TTL %v", ttl)
+		}
+
+		for _, ttl := range []int{1, 1440} {
+			report := maps.Clone(live)
+
+			report["cache_ttl_minutes"] = ttl
+			require.NoError(t, schema.Validate(report), "TTL %d", ttl)
+		}
+
+		for _, name := range []string{"dsl", "access", "layout", "x-ui"} {
+			report := maps.Clone(live)
+
+			report[name] = openAPIObject{}
+			require.Error(
+				t,
+				schema.Validate(report),
+				"internal report field %s",
+				name,
+			)
+		}
+
+		parameter := openAPIObject{
+			"name":        "region",
+			"type":        "string",
+			"required":    true,
+			"has_options": true,
+		}
+		report := maps.Clone(live)
+
+		report["parameters"] = []any{parameter}
+		require.NoError(t, schema.Validate(report))
+
+		delete(parameter, "has_options")
+		require.Error(t, schema.Validate(report), "missing has_options")
+
+		parameter["has_options"] = false
+
+		require.NoError(t, schema.Validate(report))
+
+		for _, name := range []string{"options_from", "pattern", "sql", "table"} {
+			parameter[name] = "internal"
+			require.Error(
+				t,
+				schema.Validate(report),
+				"internal parameter field %s",
+				name,
+			)
+			delete(parameter, name)
+		}
+	})
+}
+
+// TestOpenAPI_F02ReportMetadata проверяет метаданные профиля и отчёта для UI-41.
+func TestOpenAPI_F02ReportMetadata(t *testing.T) {
+	const (
+		reportTimezone = "America/New_York"
+		reportsPath    = "/api/v1/reports"
+		detailPath     = reportsPath + "/{id}"
+	)
+
+	pool := testpostgres.NewPool(t, "../../../migrations/init.sql")
+	log := slog.New(slog.DiscardHandler)
+	fixture := webRunFixture{pool: pool, sessions: auth.NewSessions(pool)}
+	deps := testWeb(log)
+
+	deps.Sessions = fixture.sessions
+	deps.Auth = handlers.NewAuthHandler(
+		auth.NewLogin(pool),
+		fixture.sessions,
+		nil,
+		"",
+		reportTimezone,
+		false,
+		4096,
+		log,
+	)
+	deps.Reports = handlers.NewReportsHandler(
+		service.NewReportReader(pool),
+		nil,
+		nil,
+		log,
+	)
+
+	mux := New(
+		&Config{MaxBodyBytes: 4096},
+		&web.Config{Enabled: true},
+		nil,
+		deps,
+		log,
+	).Router().
+		Mux()
+
+	roles := []string{auth.RoleViewer, auth.RoleEditor, auth.RoleAdmin}
+	tokens := make(map[string]string, len(roles))
+
+	for _, role := range roles {
+		_, tokens[role] = fixture.account(t, role)
+	}
+
+	get := func(t *testing.T, path, operation, role string, status int) (*httptest.ResponseRecorder, openAPIObject) {
+		t.Helper()
+
+		request := httptest.NewRequestWithContext(
+			t.Context(),
+			http.MethodGet,
+			path,
+			nil,
+		)
+		if role != "" {
+			request.Header.Set("Authorization", "Bearer "+tokens[role])
+		}
+
+		response := httptest.NewRecorder()
+		mux.ServeHTTP(response, request)
+		require.Equal(t, status, response.Code, response.Body.String())
+		require.Equal(t, "no-store", response.Header().Get("Cache-Control"))
+		validateOpenAPIResponse(t, "GET "+operation, response)
+
+		var body openAPIObject
+
+		require.NoError(t, json.Unmarshal(response.Body.Bytes(), &body))
+
+		return response, body
+	}
+
+	t.Run("Me", func(t *testing.T) {
+		const path = "/api/v1/auth/me"
+
+		for _, role := range roles {
+			t.Run(role, func(t *testing.T) {
+				_, body := get(t, path, path, role, http.StatusOK)
+				require.Equal(t, role, body["role"])
+				require.Equal(t, reportTimezone, body["report_timezone"])
+				require.Nil(t, body["csrf_token"])
+			})
+		}
+	})
+
+	modes := []struct {
+		id              uuid.UUID
+		name, live, raw string
+		enabled         bool
+	}{
+		{name: "disabled", live: `{"enabled":false,"cache_ttl_minutes":37}`},
+		{name: "live", live: `{"enabled":true}`, enabled: true},
+	}
+
+	catalogItems := make([]any, 0, len(modes))
+
+	for i := range modes {
+		mode := &modes[i]
+
+		mode.id = uuid.New()
+		mode.raw = `{
+			"schema_version": 2, "name": "` + mode.name + `", "title": "Metadata", "active": true,
+			"evaluation": "true",
+			"live": ` + mode.live + `,
+			"parameters": [
+				{"name":"dynamic","type":"string","options_from":{"node":"source","field":"private_field"}},
+				{"name":"static","type":"string","enum":["all"]},
+				{"name":"free","type":"string","pattern":"^private_pattern$"}
+			],
+			"nodes": [
+				{"id":"z","component":"snk.report","inputs":["source"],
+				 "properties":{"title":"PDF","formats":["pdf"],"layout":{"page":{"orientation":"portrait"},
+				  "rows":[{"blocks":[{"id":"private_pdf_layout","type":"table","w":12,"table":"private_table"}]}]}}},
+				{"id":"input","component":"src.http","properties":{"card_uuid":"https://example.test/data"}},
+				{"id":"source","component":"xf.sql","inputs":["input"],"output":"private_table",
+				 "properties":{"sql":"SELECT 'private_query' AS private_field"}},
+				{"id":"a","component":"snk.report","inputs":["source"],
+				 "properties":{"title":"HTML","formats":["html"],"layout":{"page":{"orientation":"portrait"},
+				  "rows":[{"blocks":[{"id":"private_html_layout","type":"table","w":12,"table":"private_table"}]}]}}}
+			],
+			"x-ui": {"name": "private_editor_state"}
+		}`
+
+		_, validation, err := store.ValidateReportDSL([]byte(mode.raw))
+		require.NoError(t, err)
+		require.True(t, validation.Valid, "%+v", validation.Fields)
+
+		_, err = pool.Exec(t.Context(), `
+			insert into reports (id, name, dsl, active, all_access)
+			values ($1, $2, $3, true, true)
+		`, mode.id, mode.name, mode.raw)
+		require.NoError(t, err)
+
+		catalogItems = append(catalogItems, openAPIObject{
+			"id":          mode.id.String(),
+			"name":        mode.name,
+			"title":       "Metadata",
+			"uses_period": true,
+		})
+	}
+
+	hiddenID := uuid.New()
+	_, err := pool.Exec(t.Context(), `
+		insert into reports (id, name, dsl, active, all_access)
+		values ($1, 'hidden', '{"schema_version":2,"title":"Hidden metadata"}', true, false)
+	`, hiddenID)
+	require.NoError(t, err)
+
+	t.Run("Report", func(t *testing.T) {
+		for _, mode := range modes {
+			t.Run(mode.name, func(t *testing.T) {
+				for _, role := range roles {
+					t.Run(role, func(t *testing.T) {
+						response, body := get(
+							t,
+							reportsPath+"/"+mode.id.String(),
+							detailPath,
+							role,
+							http.StatusOK,
+						)
+						require.Equal(t, mode.id.String(), body["id"])
+
+						if role != auth.RoleViewer {
+							require.NotEmpty(t, response.Header().Get("ETag"))
+
+							serialized, err := json.Marshal(body["dsl"])
+							require.NoError(t, err)
+							require.JSONEq(t, mode.raw, string(serialized))
+
+							return
+						}
+
+						assert.Equal(
+							t,
+							mode.enabled,
+							body["live_enabled"],
+							"live_enabled",
+						)
+
+						if mode.enabled {
+							assert.InDelta(
+								t,
+								10,
+								body["cache_ttl_minutes"],
+								0,
+								"cache_ttl_minutes",
+							)
+						} else {
+							assert.NotContains(t, body, "cache_ttl_minutes")
+						}
+
+						assert.Empty(t, response.Header().Get("ETag"))
+						assert.NotContains(t, body, "dsl")
+						assert.NotContains(t, body, "access")
+
+						for _, private := range []string{
+							"options_from", "layout", "pattern", "x-ui",
+							"private_field", "private_table", "private_query", "private_pattern", "private_editor_state",
+							"private_pdf_layout", "private_html_layout",
+						} {
+							assert.NotContains(
+								t,
+								response.Body.String(),
+								private,
+							)
+						}
+
+						assert.Equal(t, []any{
+							openAPIObject{
+								"node_id":   "z",
+								"title":     "PDF",
+								"formats":   []any{"pdf"},
+								"dashboard": false,
+							},
+							openAPIObject{
+								"node_id":   "a",
+								"title":     "HTML",
+								"formats":   []any{"html"},
+								"dashboard": true,
+							},
+						}, body["outputs"])
+
+						assert.Equal(t, []any{
+							openAPIObject{
+								"name":        "dynamic",
+								"type":        "string",
+								"required":    false,
+								"has_options": true,
+							},
+							openAPIObject{
+								"name":        "static",
+								"type":        "string",
+								"required":    false,
+								"has_options": false,
+								"enum":        []any{"all"},
+							},
+							openAPIObject{
+								"name":        "free",
+								"type":        "string",
+								"required":    false,
+								"has_options": false,
+							},
+						}, body["parameters"])
+					})
+				}
+			})
+		}
+	})
+
+	t.Run("Access", func(t *testing.T) {
+		hiddenPath := reportsPath + "/" + hiddenID.String()
+		anonymous, unauthorized := get(
+			t,
+			hiddenPath,
+			detailPath,
+			"",
+			http.StatusUnauthorized,
+		)
+		require.Equal(t, "unauthorized", unauthorized["error"])
+		require.Empty(t, anonymous.Header().Get("ETag"))
+
+		response, hidden := get(
+			t,
+			hiddenPath,
+			detailPath,
+			auth.RoleViewer,
+			http.StatusNotFound,
+		)
+		unknown, missing := get(
+			t,
+			reportsPath+"/"+uuid.NewString(),
+			detailPath,
+			auth.RoleViewer,
+			http.StatusNotFound,
+		)
+		require.Empty(t, response.Header().Get("ETag"))
+		require.Empty(t, unknown.Header().Get("ETag"))
+		require.NotEmpty(t, hidden["request_id"])
+		require.NotEmpty(t, missing["request_id"])
+		delete(hidden, "request_id")
+		delete(missing, "request_id")
+		require.Equal(t, missing, hidden)
+		require.Len(t, hidden, 3)
+		require.Equal(t, "not_found", hidden["error"])
+		require.NotEmpty(t, hidden["message"])
+	})
+
+	t.Run("Catalog", func(t *testing.T) {
+		_, body := get(
+			t,
+			reportsPath,
+			reportsPath,
+			auth.RoleViewer,
+			http.StatusOK,
+		)
+		require.Equal(
+			t,
+			openAPIObject{
+				"items": catalogItems,
+				"total": float64(len(catalogItems)),
+			},
+			body,
+		)
+	})
+
+	t.Run("NoRuns", func(t *testing.T) {
+		var count int
+
+		require.NoError(
+			t,
+			pool.QueryRow(t.Context(), "select count(*) from runs").
+				Scan(&count),
+		)
+		require.Zero(t, count)
+	})
 }
 
 // TestOpenAPI_RequestLimits проверяет границы HTTP-декодирования и параметры списка.

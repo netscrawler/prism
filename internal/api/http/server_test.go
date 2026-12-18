@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -193,6 +194,7 @@ func testWeb(log *slog.Logger) WebDeps {
 			s,
 			nil,
 			"",
+			"Europe/Moscow",
 			false,
 			1024,
 			log,
@@ -219,12 +221,20 @@ func testWeb(log *slog.Logger) WebDeps {
 
 // TestServer_MeWithoutCookie проверяет отказ запроса текущего пользователя без cookie сессии.
 func TestServer_MeWithoutCookie(t *testing.T) {
-	if rec := serve(
+	rec := serve(
 		t,
 		true,
 		http.MethodGet,
 		"/api/v1/auth/me",
-	); rec.Code != http.StatusUnauthorized {
-		t.Fatalf("status = %d", rec.Code)
+	)
+	if rec.Code != http.StatusUnauthorized ||
+		strings.Contains(rec.Body.String(), "report_timezone") ||
+		rec.Header().Get("Cache-Control") != "no-store" {
+		t.Fatalf(
+			"status = %d cache = %q body = %s",
+			rec.Code,
+			rec.Header().Get("Cache-Control"),
+			rec.Body,
+		)
 	}
 }

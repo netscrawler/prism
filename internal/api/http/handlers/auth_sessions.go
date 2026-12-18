@@ -85,7 +85,7 @@ func (h *AuthHandler) Me(w http.ResponseWriter, r *http.Request) {
 		r,
 		h.log,
 		http.StatusOK,
-		dto.Me(p),
+		dto.Me(p, h.reportTimezone),
 		"write me response",
 	)
 }

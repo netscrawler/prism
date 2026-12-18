@@ -34,6 +34,8 @@ const (
 	auditQ = "insert into audit_events"
 	// loginURL содержит путь HTTP-запроса входа.
 	loginURL = "/api/v1/auth/login"
+	// testReportTimezone задаёт одну зону для тестов общих ответов Me.
+	testReportTimezone = "America/New_York"
 )
 
 // testHash хранит хеш тестового пароля.
@@ -96,6 +98,7 @@ func call(
 		auth.NewSessions(pool),
 		nil,
 		"",
+		testReportTimezone,
 		true,
 		1024,
 		slog.New(slog.NewTextHandler(&logs, nil)),
@@ -268,7 +271,7 @@ func TestLogin_Success(t *testing.T) {
 	}
 
 	if me.Role != "admin" || !me.TelegramLinked || me.CSRFToken == nil ||
-		*me.CSRFToken == "" {
+		*me.CSRFToken == "" || me.ReportTimezone != testReportTimezone {
 		t.Fatalf("me = %+v", me)
 	}
 
@@ -359,6 +362,7 @@ func ldapLoginResponse(
 		auth.NewSessions(pool),
 		nil,
 		"",
+		testReportTimezone,
 		true,
 		1024,
 		slog.Default(),

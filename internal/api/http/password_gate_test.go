@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"support_bot/internal/api/http/dto"
 	"support_bot/internal/api/http/handlers"
 	"support_bot/internal/auth"
 	"support_bot/internal/web"
@@ -70,7 +71,14 @@ func TestServer_PasswordChangeRequired(t *testing.T) {
 
 	deps.Sessions = sessions
 	deps.Auth = handlers.NewAuthHandler(
-		auth.NewLogin(pool), sessions, nil, "", true, 1024, log,
+		auth.NewLogin(pool),
+		sessions,
+		nil,
+		"",
+		"Europe/Moscow",
+		true,
+		1024,
+		log,
 	)
 
 	srv := New(
@@ -115,19 +123,14 @@ func TestServer_PasswordChangeRequired(t *testing.T) {
 	rec = call("/api/v1/auth/me")
 	validateOpenAPIResponse(t, "GET /api/v1/auth/me", rec)
 
-	var me struct {
-		// MustChangePassword — требуется ли пользователю сменить пароль.
-		MustChangePassword bool `json:"must_change_password"`
-		// TelegramLinked — фактический признак привязки Telegram.
-		TelegramLinked bool `json:"telegram_linked"`
-	}
+	var me dto.MeResponse
 
 	if err := json.Unmarshal(rec.Body.Bytes(), &me); err != nil {
 		t.Fatal(err)
 	}
 
 	if rec.Code != http.StatusOK || !me.MustChangePassword ||
-		!me.TelegramLinked {
+		!me.TelegramLinked || me.ReportTimezone != "Europe/Moscow" {
 		t.Fatalf("me before change: %d %s", rec.Code, rec.Body)
 	}
 

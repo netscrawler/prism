@@ -116,15 +116,17 @@ func reportGroupIDs(groups []pgtype.UUID) []uuid.UUID {
 }
 
 type reportViewer struct {
-	ID            uuid.UUID               `json:"id"`
-	Name          string                  `json:"name"`
-	Title         string                  `json:"title"`
-	Revision      int64                   `json:"revision"`
-	UsesPeriod    bool                    `json:"uses_period"`
-	DefaultPeriod *string                 `json:"default_period"`
-	PeriodPresets []models.PeriodName     `json:"period_presets"`
-	Parameters    []reportParameterViewer `json:"parameters"`
-	Outputs       []reportOutputViewer    `json:"outputs"`
+	ID              uuid.UUID               `json:"id"`
+	Name            string                  `json:"name"`
+	Title           string                  `json:"title"`
+	Revision        int64                   `json:"revision"`
+	UsesPeriod      bool                    `json:"uses_period"`
+	DefaultPeriod   *string                 `json:"default_period"`
+	PeriodPresets   []models.PeriodName     `json:"period_presets"`
+	LiveEnabled     bool                    `json:"live_enabled"`
+	CacheTTLMinutes int                     `json:"cache_ttl_minutes,omitempty"`
+	Parameters      []reportParameterViewer `json:"parameters"`
+	Outputs         []reportOutputViewer    `json:"outputs"`
 }
 
 type reportParameterViewer struct {
@@ -133,6 +135,7 @@ type reportParameterViewer struct {
 	Description string            `json:"description,omitempty"`
 	Type        params.Type       `json:"type"`
 	Required    bool              `json:"required"`
+	HasOptions  bool              `json:"has_options"`
 	Default     json.RawMessage   `json:"default,omitempty"`
 	Enum        []json.RawMessage `json:"enum,omitempty"`
 	Minimum     json.RawMessage   `json:"minimum,omitempty"`
@@ -159,6 +162,7 @@ func reportViewerFrom(row sqlcgen.GetReportRow) (reportViewer, error) {
 		Revision:      row.Revision,
 		UsesPeriod:    report.UsesPeriod,
 		PeriodPresets: []models.PeriodName{},
+		LiveEnabled:   report.Live.Enabled,
 		Parameters:    make([]reportParameterViewer, 0, len(report.Parameters)),
 		Outputs:       []reportOutputViewer{},
 	}
@@ -167,11 +171,16 @@ func reportViewerFrom(row sqlcgen.GetReportRow) (reportViewer, error) {
 		result.PeriodPresets = models.PeriodPresets()
 	}
 
+	if report.Live.Enabled {
+		result.CacheTTLMinutes = report.Live.CacheTTLMinutes
+	}
+
 	for _, decl := range report.Parameters {
 		result.Parameters = append(result.Parameters, reportParameterViewer{
 			Name: decl.Name, Title: decl.Title, Description: decl.Description,
 			Type: decl.Type, Required: decl.Required, Default: decl.Default,
-			Enum: decl.Enum, Minimum: decl.Minimum, Maximum: decl.Maximum,
+			HasOptions: decl.OptionsFrom != nil,
+			Enum:       decl.Enum, Minimum: decl.Minimum, Maximum: decl.Maximum,
 		})
 	}
 

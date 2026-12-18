@@ -22,9 +22,12 @@ const (
 	reportsTestDSL = `{
 	"schema_version":2, "name":"usage", "title":"Usage",
 	"x-ui":{"hidden":"details"},
+	%s
 	"parameters":[
 		{"name":"site", "type":"string", "title":"Site", "required":true,
-		 "default":"Moscow", "pattern":"^M", "options_from":{"node":"query", "field":"site"}}
+		 "default":"Moscow", "pattern":"^M", "options_from":{"node":"query", "field":"site"}},
+		{"name":"region", "type":"string", "enum":["all"]},
+		{"name":"limit", "type":"integer", "minimum":1, "maximum":100}
 	],
 	"nodes":[
 		{"id":"query","component":"xf.sql","properties":{"sql":"select data"}},
@@ -42,21 +45,31 @@ func TestReportDetail(t *testing.T) {
 	reportID, accountID := uuid.New(), uuid.New()
 	now := time.Date(2026, 12, 15, 0, 0, 0, 0, time.UTC)
 
+	const liveDSL = `"live":{"enabled":true,"cache_ttl_minutes":37},`
+
 	for _, tt := range []struct {
-		name    string
-		role    string
-		visible bool
-		want    int
+		name         string
+		role         string
+		visible      bool
+		want         int
+		liveDSL      string
+		liveMetadata string
 	}{
-		{"hidden viewer report", auth.RoleViewer, false, http.StatusNotFound},
-		{"visible viewer report", auth.RoleViewer, true, http.StatusOK},
-		{"editor report", auth.RoleEditor, false, http.StatusOK},
+		{"hidden viewer report", auth.RoleViewer, false, http.StatusNotFound, "", ""},
+		{"viewer report without live", auth.RoleViewer, true, http.StatusOK, "", `"live_enabled":false,`},
+		{
+			"viewer report with explicit TTL", auth.RoleViewer, true, http.StatusOK,
+			liveDSL, `"live_enabled":true,"cache_ttl_minutes":37,`,
+		},
+		{"editor report", auth.RoleEditor, false, http.StatusOK, liveDSL, ""},
+		{"admin report", auth.RoleAdmin, false, http.StatusOK, liveDSL, ""},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
 			h, pool := testReportsHandler(t)
-			privileged := tt.role == auth.RoleEditor
+			privileged := tt.role != auth.RoleViewer
+			dsl := fmt.Sprintf(reportsTestDSL, tt.liveDSL)
 			pool.ExpectQuery("GetReport").
 				WithArgs(pg(accountID), privileged, pg(reportID)).
 				WillReturnRows(pgxmock.NewRows([]string{
@@ -78,7 +91,7 @@ func TestReportDetail(t *testing.T) {
 				}).AddRow(
 					pg(
 						reportID,
-					), "usage", []byte(reportsTestDSL), privileged, int64(7),
+					), "usage", []byte(dsl), privileged, int64(7),
 					pgtype.Timestamptz{
 						Time:  now,
 						Valid: true,
@@ -109,7 +122,7 @@ func TestReportDetail(t *testing.T) {
 					"updated_at":"2026-12-15T00:00:00Z","updated_by":{"id":null,"login":"ctl"},
 					"access":{"all":false,"groups":[]},
 					"scheduler":{"desired_revision":4,"applied_revision":3,"state":"pending"}
-				}`, reportID.String(), reportsTestDSL), rec.Body.String())
+				}`, reportID.String(), dsl), rec.Body.String())
 
 				return
 			}
@@ -126,12 +139,17 @@ func TestReportDetail(t *testing.T) {
 			require.JSONEq(t, fmt.Sprintf(`{
 				"id":%q,"name":"usage","title":"Usage","revision":7,"uses_period":true,
 				"default_period":"today","period_presets":["today","yesterday","week","month"],
-				"parameters":[{"name":"site","type":"string","title":"Site","required":true,"default":"Moscow"}],
+				%s
+				"parameters":[
+					{"name":"site","type":"string","title":"Site","required":true,"default":"Moscow","has_options":true},
+					{"name":"region","type":"string","required":false,"enum":["all"],"has_options":false},
+					{"name":"limit","type":"integer","required":false,"minimum":1,"maximum":100,"has_options":false}
+				],
 				"outputs":[
 					{"node_id":"chart","title":"Chart","formats":["html","csv"],"dashboard":true},
 					{"node_id":"download","title":"Usage","formats":["pdf"],"dashboard":false}
 				]
-			}`, reportID.String()), rec.Body.String())
+			}`, reportID.String(), tt.liveMetadata), rec.Body.String())
 		})
 	}
 }

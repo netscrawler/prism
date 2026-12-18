@@ -61,10 +61,12 @@ type MeResponse struct {
 	CSRFToken *string `json:"csrf_token"`
 	// MustChangePassword признак обязательной смены пароля.
 	MustChangePassword bool `json:"must_change_password"`
+	// ReportTimezone задаёт настроенную IANA-зону периодов отчётов и расписаний.
+	ReportTimezone string `json:"report_timezone"`
 }
 
 // Me создаёт ответ с данными текущей учётной записи.
-func Me(p auth.Principal) MeResponse {
+func Me(p auth.Principal, reportTimezone string) MeResponse {
 	var csrf *string
 
 	if p.Method != audit.MethodToken {
@@ -76,7 +78,7 @@ func Me(p auth.Principal) MeResponse {
 		Email: p.Email, Source: p.Source, Role: p.Role,
 		Permissions: p.Permissions, Groups: []string{},
 		CSRFToken: csrf, MustChangePassword: p.MustChangePassword,
-		TelegramLinked: p.TelegramLinked,
+		TelegramLinked: p.TelegramLinked, ReportTimezone: reportTimezone,
 	}
 }
 

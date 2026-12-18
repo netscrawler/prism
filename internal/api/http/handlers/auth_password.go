@@ -82,7 +82,7 @@ func (h *AuthHandler) ChangePassword(w http.ResponseWriter, r *http.Request) {
 			),
 			TelegramLinked: acc.TelegramLinked,
 			CSRFToken:      csrf,
-		}),
+		}, h.reportTimezone),
 	); err != nil {
 		h.log.WarnContext(
 			ctx,
