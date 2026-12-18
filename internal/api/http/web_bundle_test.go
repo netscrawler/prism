@@ -31,7 +31,7 @@ func TestWebBundleRouting(t *testing.T) {
 		)
 		_, pattern := configured.Router().
 			Mux().
-			Handler(httptest.NewRequest(http.MethodGet, "/reports/42", nil))
+			Handler(httptest.NewRequest(http.MethodGet, "/reports/42", http.NoBody))
 
 		if registered := pattern == "/"; registered != enabled {
 			t.Fatalf("SPA registered=%t at web.enabled=%t", registered, enabled)

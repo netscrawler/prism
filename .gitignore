@@ -16,6 +16,7 @@ docker.env
 config.json
 .idea
 migrations/*
+!migrations/init.sql
 reports
 config/prod.yaml
 docs/superpowers/plans/
@@ -25,9 +26,11 @@ deploy/ansible/inventory.ini
 .mimosa/
 .opencode/
 .zcode/
+.tmp*/*
 
 /frontend/node_modules/
 /frontend/playwright-report/
 /frontend/test-results/
 /internal/web/dist/*
 !/internal/web/dist/.keep
+.superpowers/brainstorm/
