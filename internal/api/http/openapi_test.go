@@ -1,7 +1,9 @@
 package http
 
 import (
+	"fmt"
 	"log/slog"
+	"maps"
 	"net/http"
 	"slices"
 	"strings"
@@ -114,6 +116,13 @@ func TestOpenAPI_MatchesRoutes(t *testing.T) {
 func documentedRoutes(t *testing.T) []string {
 	t.Helper()
 
+	return slices.Sorted(maps.Keys(documentedOperationIDs(t)))
+}
+
+// documentedOperationIDs сопоставляет метод и путь с именем операции OpenAPI.
+func documentedOperationIDs(t *testing.T) map[string]string {
+	t.Helper()
+
 	var spec struct {
 		// Paths — пути, описанные в OpenAPI.
 		Paths map[string]map[string]any `yaml:"paths"`
@@ -123,22 +132,74 @@ func documentedRoutes(t *testing.T) []string {
 		t.Fatal(err)
 	}
 
-	var documented []string
+	documented := make(map[string]string)
 
 	for path, ops := range spec.Paths {
-		for m := range ops {
-			if slices.Contains(
-				[]string{"get", "post", "put", "patch", "delete", "head"},
-				m,
-			) {
-				documented = append(documented, strings.ToUpper(m)+" "+path)
+		for method, value := range ops {
+			switch method {
+			case "get", "post", "put", "patch", "delete", "head",
+				"options", "trace":
+				op, _ := value.(map[string]any)
+				id, _ := op["operationId"].(string)
+
+				documented[strings.ToUpper(method)+" "+path] = id
 			}
 		}
 	}
 
-	slices.Sort(documented)
-
 	return documented
+}
+
+// checkOperationIDs выявляет операции без имени и совпадения имён в SDK.
+func checkOperationIDs(operations map[string]string) error {
+	seen := make(map[string]string)
+	for route, id := range operations {
+		if strings.TrimSpace(id) == "" {
+			return fmt.Errorf("%s: missing operationId", route)
+		}
+
+		if other, ok := seen[id]; ok {
+			return fmt.Errorf(
+				"%s and %s share operationId %q",
+				route,
+				other,
+				id,
+			)
+		}
+
+		seen[id] = route
+	}
+
+	return nil
+}
+
+// TestOpenAPI_OperationIDs проверяет имена методов клиента, включая выдачу YAML.
+func TestOpenAPI_OperationIDs(t *testing.T) {
+	operations := documentedOperationIDs(t)
+	if err := checkOperationIDs(operations); err != nil {
+		t.Fatal(err)
+	}
+
+	for route, want := range map[string]string{
+		"GET /api/v1/reports/{id}":  "getReport",
+		"PUT /api/v1/reports/{id}":  "saveReport",
+		"POST /api/v1/runs/preview": "previewRun",
+	} {
+		if got := operations[route]; got != want {
+			t.Errorf("%s: operationId = %q, want %q", route, got, want)
+		}
+	}
+}
+
+// TestOpenAPI_DuplicateOperationID проверяет отказ при повторении имени.
+func TestOpenAPI_DuplicateOperationID(t *testing.T) {
+	err := checkOperationIDs(map[string]string{
+		"GET /first":  "getItem",
+		"GET /second": "getItem",
+	})
+	if err == nil {
+		t.Fatal("duplicate operationId accepted")
+	}
 }
 
 // TestOpenAPI_Served проверяет выдачу описания OpenAPI по HTTP.

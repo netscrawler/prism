@@ -10,6 +10,7 @@ info:
 paths:
   /api/v1/openapi.yaml:
     get:
+      operationId: getOpenApi
       summary: Спецификация OpenAPI
       security: []
       responses:
@@ -21,6 +22,7 @@ paths:
                 type: string
   /api/v1/public/report/{token}:
     get:
+      operationId: getPublicReport
       summary: Открыть отчёт по публичной ссылке
       description: >-
         Публичная ссылка доступна без входа. Для отчёта с дашбордом возвращается
@@ -124,6 +126,7 @@ paths:
                 $ref: "#/components/schemas/Error"
   /api/v1/auth/login:
     post:
+      operationId: login
       summary: Вход по логину и паролю
       description: >-
         Проверяет local или LDAP учётные данные и открывает сессию при наличии роли. Присланная
@@ -176,6 +179,7 @@ paths:
           $ref: "#/components/responses/Internal"
   /api/v1/auth/logout:
     post:
+      operationId: logout
       summary: Выход
       description: >-
         Удаляет текущую сессию и очищает cookie. Истёкшая, неизвестная или
@@ -199,6 +203,7 @@ paths:
           $ref: "#/components/responses/Internal"
   /api/v1/auth/me:
     get:
+      operationId: getMe
       summary: Профиль текущей учётки
       security:
         - cookieAuth: []
@@ -216,6 +221,7 @@ paths:
           $ref: "#/components/responses/Internal"
   /api/v1/auth/sessions:
     get:
+      operationId: listSessions
       summary: Активные сессии текущей учётки
       security:
         - cookieAuth: []
@@ -241,6 +247,7 @@ paths:
           $ref: "#/components/responses/Internal"
   /api/v1/auth/sessions/{session_id}:
     delete:
+      operationId: revokeSession
       summary: Завершить сессию
       description: Чужая или неизвестная сессия даёт 404.
       security:
@@ -266,6 +273,7 @@ paths:
           $ref: "#/components/responses/Internal"
   /api/v1/auth/tokens:
     get:
+      operationId: listTokens
       summary: Действующие API-токены текущей учётки
       description: Значение токена не возвращается, только префикс.
       security:
@@ -290,6 +298,7 @@ paths:
         "500":
           $ref: "#/components/responses/Internal"
     post:
+      operationId: createToken
       summary: Выпустить API-токен
       description: >-
         Только по сессии (по Bearer 403 session_required). Не более 20
@@ -329,6 +338,7 @@ paths:
           $ref: "#/components/responses/Internal"
   /api/v1/auth/telegram-link:
     post:
+      operationId: createTelegramLink
       summary: Выдать одноразовый код привязки Telegram
       description: >-
         Только по сессии (по Bearer 403 session_required). Код действует 10 минут.
@@ -371,6 +381,7 @@ paths:
         "503":
           $ref: "#/components/responses/LDAPUnavailable"
     delete:
+      operationId: deleteTelegramLink
       summary: Отвязать Telegram от текущей учётки
       description: >-
         Только по сессии (по Bearer 403 session_required). Отвязка аннулирует
@@ -393,6 +404,7 @@ paths:
           $ref: "#/components/responses/LDAPUnavailable"
   /api/v1/auth/tokens/{token_id}:
     delete:
+      operationId: revokeToken
       summary: Отозвать API-токен
       description: >-
         Повторный отзыв даёт 204. Чужой или неизвестный токен даёт 404.
@@ -420,6 +432,7 @@ paths:
           $ref: "#/components/responses/Internal"
   /api/v1/auth/password:
     post:
+      operationId: changePassword
       summary: Смена своего пароля
       description: >-
         Только по сессии (по Bearer 403 session_required). Требует текущий
@@ -468,6 +481,7 @@ paths:
           $ref: "#/components/responses/Internal"
   /api/v1/users/{user_id}/reset-password:
     post:
+      operationId: resetUserPassword
       summary: Административный сброс пароля
       description: >-
         Задаёт новый пароль любой local-учётке, кроме своей (409
@@ -515,6 +529,7 @@ paths:
           $ref: "#/components/responses/Internal"
   /api/v1/ldap-tombstones:
     get:
+      operationId: listLdapTombstones
       summary: Tombstone удалённых LDAP-учёток
       description: Требуется право users.manage; список отсортирован по времени удаления.
       security:
@@ -547,6 +562,7 @@ paths:
           $ref: "#/components/responses/Internal"
   /api/v1/ldap-tombstones/{id}:
     delete:
+      operationId: deleteLdapTombstone
       summary: Снять tombstone LDAP-учётки
       description: Требуется право users.manage и сессия; операция аудируется.
       security:
@@ -575,6 +591,7 @@ paths:
           $ref: "#/components/responses/Internal"
   /api/v1/ldap-mappings:
     get:
+      operationId: listLdapMappings
       summary: Список сопоставлений групп AD
       description: Требуется право users.manage. Порядок по DN группы AD, затем по ID.
       security:
@@ -606,6 +623,7 @@ paths:
         "500":
           $ref: "#/components/responses/Internal"
     post:
+      operationId: createLdapMapping
       summary: Создать сопоставление
       description: Требуется право users.manage. Создание пересчитывает права LDAP-учёток.
       security:
@@ -642,6 +660,7 @@ paths:
           type: string
           format: uuid
     get:
+      operationId: getLdapMapping
       summary: Сопоставление по ID
       description: Требуется право users.manage.
       security:
@@ -661,6 +680,7 @@ paths:
         "500":
           $ref: "#/components/responses/Internal"
     put:
+      operationId: saveLdapMapping
       summary: Заменить сопоставление
       description: Требуется право users.manage. Замена пересчитывает права LDAP-учёток.
       security:
@@ -697,6 +717,7 @@ paths:
         "503":
           $ref: "#/components/responses/LDAPUnavailable"
     delete:
+      operationId: deleteLdapMapping
       summary: Удалить сопоставление
       description: Требуется право users.manage. Удаление пересчитывает права LDAP-учёток.
       security:
@@ -724,6 +745,7 @@ paths:
           $ref: "#/components/responses/Internal"
   /api/v1/ldap-mappings/preview:
     post:
+      operationId: previewLdapMappings
       summary: Проверить сопоставления для LDAP-логина
       description: Требуется право users.manage. Проверка не меняет состояние учётки.
       security:
@@ -769,6 +791,7 @@ paths:
           $ref: "#/components/responses/LDAPUnavailable"
   /api/v1/users:
     get:
+      operationId: listUsers
       summary: Список учёток
       description: >-
         Требуется право users.manage (роль admin). Фильтры: q — подстрока
@@ -823,6 +846,7 @@ paths:
         "500":
           $ref: "#/components/responses/Internal"
     post:
+      operationId: createUser
       summary: Создать local-учётку
       description: >-
         Требуется право users.manage (роль admin). Источник всегда local;
@@ -868,6 +892,7 @@ paths:
           $ref: "#/components/responses/Internal"
   /api/v1/users/{user_id}:
     get:
+      operationId: getUser
       summary: Учётка по ID
       description: Требуется право users.manage (роль admin).
       security:
@@ -896,6 +921,7 @@ paths:
         "500":
           $ref: "#/components/responses/Internal"
     put:
+      operationId: saveUser
       summary: Полная замена учётки
       description: >-
         Требуется право users.manage (роль admin). Заголовок If-Match с ETag
@@ -952,6 +978,7 @@ paths:
         "500":
           $ref: "#/components/responses/Internal"
     delete:
+      operationId: deleteUser
       summary: Удалить учётку
       description: >-
         Требуется право users.manage (роль admin). Себя удалить нельзя (409
@@ -980,6 +1007,7 @@ paths:
           $ref: "#/components/responses/Internal"
   /api/v1/users/{user_id}/unlock:
     post:
+      operationId: unlockUser
       summary: Снять временную блокировку входа
       description: >-
         Требуется право users.manage (роль admin). Обнуляет счётчик неудачных
@@ -1003,6 +1031,7 @@ paths:
           $ref: "#/components/responses/Internal"
   /api/v1/users/{user_id}/telegram-link:
     delete:
+      operationId: deleteUserTelegramLink
       summary: Отвязать Telegram от учётки
       description: >-
         Требуется право users.manage (роль admin), сессия и актуальный If-Match.
@@ -1034,6 +1063,7 @@ paths:
           $ref: "#/components/responses/LDAPUnavailable"
   /api/v1/users/{user_id}/sessions:
     delete:
+      operationId: revokeUserSessions
       summary: Завершить все сессии учётки
       description: >-
         Требуется право users.manage (роль admin). Завершает все сессии
@@ -1057,6 +1087,7 @@ paths:
           $ref: "#/components/responses/Internal"
   /api/v1/users/{user_id}/tokens:
     get:
+      operationId: listUserTokens
       summary: Действующие API-токены учётки
       description: >-
         Требуется право users.manage (роль admin). Значения токенов не
@@ -1090,6 +1121,7 @@ paths:
           $ref: "#/components/responses/Internal"
   /api/v1/users/{user_id}/tokens/{token_id}:
     delete:
+      operationId: revokeUserToken
       summary: Отозвать API-токен учётки
       description: >-
         Требуется право users.manage (роль admin). Неизвестный токен или
@@ -1119,6 +1151,7 @@ paths:
           $ref: "#/components/responses/Internal"
   /api/v1/groups:
     get:
+      operationId: listGroups
       summary: Список групп доступа
       description: >-
         Требуется право groups.read (роли admin и editor). Пагинации нет —
@@ -1157,6 +1190,7 @@ paths:
         "500":
           $ref: "#/components/responses/Internal"
     post:
+      operationId: createGroup
       summary: Создать группу доступа
       description: >-
         Требуется право users.manage (роль admin). Имя обрезается от пробелов
@@ -1200,6 +1234,7 @@ paths:
           $ref: "#/components/responses/Internal"
   /api/v1/groups/{group_id}:
     get:
+      operationId: getGroup
       summary: Группа по ID
       description: Требуется право users.manage (роль admin).
       security:
@@ -1228,6 +1263,7 @@ paths:
         "500":
           $ref: "#/components/responses/Internal"
     put:
+      operationId: saveGroup
       summary: Переименовать группу
       description: >-
         Требуется право users.manage (роль admin). Заголовок If-Match с ETag
@@ -1283,6 +1319,7 @@ paths:
         "500":
           $ref: "#/components/responses/Internal"
     delete:
+      operationId: deleteGroup
       summary: Удалить группу
       description: >-
         Требуется право users.manage (роль admin). Группа атомарно снимается
@@ -1308,6 +1345,7 @@ paths:
           $ref: "#/components/responses/Internal"
   /api/v1/connections:
     get:
+      operationId: listConnections
       summary: Список подключений
       description: Доступен editor и admin. Порядок по имени и ID.
       security:
@@ -1344,6 +1382,7 @@ paths:
         "500":
           $ref: "#/components/responses/Internal"
     post:
+      operationId: createConnection
       summary: Создать подключение
       description: Требуется роль admin.
       security:
@@ -1389,6 +1428,7 @@ paths:
         required: true
         schema: {type: string, format: uuid}
     get:
+      operationId: getConnection
       summary: Подключение и места его использования
       description: Доступно editor и admin. Возвращается ETag.
       security:
@@ -1419,6 +1459,7 @@ paths:
         "503":
           $ref: "#/components/responses/ConnectionKeyUnavailable"
     put:
+      operationId: saveConnection
       summary: Изменить подключение
       description: >-
         Требуется роль admin. Name и kind должны совпадать с сохранёнными.
@@ -1467,6 +1508,7 @@ paths:
         "503":
           $ref: "#/components/responses/ConnectionKeyUnavailable"
     delete:
+      operationId: deleteConnection
       summary: Удалить подключение
       description: >-
         Требуется роль admin. Используемое подключение защищено от удаления,
@@ -1498,6 +1540,7 @@ paths:
           $ref: "#/components/responses/ConnectionKeyUnavailable"
   /api/v1/connections/test:
     post:
+      operationId: testConnectionDraft
       summary: Проверить несохранённое подключение
       description: Требуется роль admin. Настройки из запроса используются для одной проверки. Проверка записывается в аудит.
       security:
@@ -1529,6 +1572,7 @@ paths:
           $ref: "#/components/responses/ConnectionKeyUnavailable"
   /api/v1/connections/{connection_id}/test:
     post:
+      operationId: testConnection
       summary: Проверить сохранённое подключение
       description: Требуется роль admin. Проверка записывается в аудит и сохраняет текущую ревизию подключения.
       security:
@@ -1559,6 +1603,7 @@ paths:
           $ref: "#/components/responses/ConnectionKeyUnavailable"
   /api/v1/scripts:
     get:
+      operationId: listScripts
       summary: Список Lua-скриптов
       description: Доступен editor и admin. Показывает отчёты, включая архивные, которые ссылаются на скрипт.
       security:
@@ -1592,6 +1637,7 @@ paths:
         "503":
           $ref: "#/components/responses/LDAPUnavailable"
     post:
+      operationId: createScript
       summary: Создать Lua-скрипт
       description: Доступно admin. Код компилируется без исполнения, имя резервируется без учёта регистра навсегда.
       security:
@@ -1641,6 +1687,7 @@ paths:
         required: true
         schema: {type: string, format: uuid}
     get:
+      operationId: getScript
       summary: Прочитать Lua-скрипт
       description: Доступно editor и admin.
       security:
@@ -1669,6 +1716,7 @@ paths:
         "503":
           $ref: "#/components/responses/LDAPUnavailable"
     put:
+      operationId: saveScript
       summary: Сохранить новую версию Lua-скрипта
       description: Доступно admin. Имя неизменяемо, код компилируется без исполнения.
       security:
@@ -1716,6 +1764,7 @@ paths:
         "503":
           $ref: "#/components/responses/LDAPUnavailable"
     delete:
+      operationId: deleteScript
       summary: Удалить Lua-скрипт
       description: >-
         Доступно admin. Нельзя удалить скрипт, используемый отчётом, в том числе
@@ -1752,6 +1801,7 @@ paths:
         required: true
         schema: {type: string, format: uuid}
     get:
+      operationId: listScriptVersions
       summary: Список версий Lua-скрипта
       description: Доступен editor и admin. Порядок по убыванию номера версии.
       security:
@@ -1792,6 +1842,7 @@ paths:
         required: true
         schema: {type: string, format: uuid}
     get:
+      operationId: getScriptVersion
       summary: Прочитать версию Lua-скрипта
       description: Доступно editor и admin.
       security:
@@ -1829,6 +1880,7 @@ paths:
         required: true
         schema: {type: string, format: uuid}
     get:
+      operationId: diffScriptVersions
       summary: Сравнить две версии Lua-скрипта
       description: Доступно editor и admin. Изменения кода относятся к JSON Pointer /code.
       security:
@@ -1878,6 +1930,7 @@ paths:
         required: true
         schema: {type: string, format: uuid}
     post:
+      operationId: rollbackScript
       summary: Откатить Lua-скрипт к версии
       description: Доступно admin. Исторический код компилируется без исполнения и сохраняется новой версией.
       security:
@@ -1932,6 +1985,7 @@ paths:
           $ref: "#/components/responses/LDAPUnavailable"
   /api/v1/secrets:
     get:
+      operationId: listSecrets
       summary: Список метаданных секретов
       description: Доступен editor и admin. Места использования ограничены видимыми отчётами.
       security:
@@ -1963,6 +2017,7 @@ paths:
         "500":
           $ref: "#/components/responses/Internal"
     post:
+      operationId: createSecret
       summary: Создать секрет
       description: Требуется роль admin.
       security:
@@ -2013,6 +2068,7 @@ paths:
         required: true
         schema: {type: string, format: uuid}
     get:
+      operationId: getSecret
       summary: Метаданные секрета и места использования
       description: Доступны editor и admin. Места использования ограничены видимыми отчётами.
       security:
@@ -2039,6 +2095,7 @@ paths:
         "500":
           $ref: "#/components/responses/Internal"
     put:
+      operationId: saveSecret
       summary: Заменить хост и значение секрета
       description: Требуется роль admin. Несовместимый хост отклоняется с деталями в fields.
       security:
@@ -2102,6 +2159,7 @@ paths:
         "503":
           $ref: "#/components/responses/ConnectionKeyUnavailable"
     delete:
+      operationId: deleteSecret
       summary: Удалить секрет
       description: Требуется роль admin. Ссылки из отчётов, включая архивные, блокируют удаление.
       security:
@@ -2129,6 +2187,7 @@ paths:
           $ref: "#/components/responses/Internal"
   /api/v1/alert-rules:
     get:
+      operationId: listAlertRules
       summary: Список правил алертов
       description: Доступно editor и admin. Поиск по имени без учёта регистра.
       security:
@@ -2165,6 +2224,7 @@ paths:
         "503":
           $ref: "#/components/responses/LDAPUnavailable"
     post:
+      operationId: createAlertRule
       summary: Создать правило алерта
       description: Доступно admin и editor с manage_delivery.
       security:
@@ -2214,6 +2274,7 @@ paths:
         required: true
         schema: {type: string, format: uuid}
     get:
+      operationId: getAlertRule
       summary: Получить правило алерта
       description: Доступно editor и admin.
       security:
@@ -2235,6 +2296,7 @@ paths:
         "503":
           $ref: "#/components/responses/LDAPUnavailable"
     put:
+      operationId: saveAlertRule
       summary: Изменить правило алерта
       description: Доступно admin и editor с manage_delivery. Настройки заменяются полностью.
       security:
@@ -2275,6 +2337,7 @@ paths:
         "503":
           $ref: "#/components/responses/LDAPUnavailable"
     delete:
+      operationId: deleteAlertRule
       summary: Удалить правило алерта
       description: Доступно admin и editor с manage_delivery.
       security:
@@ -2298,6 +2361,7 @@ paths:
           $ref: "#/components/responses/LDAPUnavailable"
   /api/v1/recipients:
     get:
+      operationId: listRecipients
       summary: Получатели
       description: Доступно editor и admin. Поиск по имени.
       security:
@@ -2331,6 +2395,7 @@ paths:
         "503":
           $ref: "#/components/responses/LDAPUnavailable"
     post:
+      operationId: createRecipient
       summary: Создать получателя
       description: Доступно admin и editor с manage_delivery.
       security:
@@ -2381,6 +2446,7 @@ paths:
         required: true
         schema: {type: string, format: uuid}
     get:
+      operationId: getRecipient
       summary: Объект и места использования
       description: Доступно editor и admin, включает архивные отчёты.
       security:
@@ -2411,6 +2477,7 @@ paths:
         "503":
           $ref: "#/components/responses/LDAPUnavailable"
     put:
+      operationId: saveRecipient
       summary: Изменить получателя
       description: Доступно admin и editor с manage_delivery. Редактируемые поля заменяются полностью. Бизнес-ключ неизменяем. Правило алерта блокирует смену типа получателя на smb.
       security:
@@ -2461,6 +2528,7 @@ paths:
         "503":
           $ref: "#/components/responses/LDAPUnavailable"
     delete:
+      operationId: deleteRecipient
       summary: Удалить получателя
       description: Доступно admin и editor с manage_delivery. Объект с текущими зависимостями защищён от удаления.
       security:
@@ -2490,6 +2558,7 @@ paths:
           $ref: "#/components/responses/LDAPUnavailable"
   /api/v1/chats:
     get:
+      operationId: listChats
       summary: Чаты
       description: Доступно editor и admin. Поиск по ID чата или заголовку.
       security:
@@ -2523,6 +2592,7 @@ paths:
         "503":
           $ref: "#/components/responses/LDAPUnavailable"
     post:
+      operationId: createChat
       summary: Создать чат
       description: Доступно admin и editor с manage_delivery.
       security:
@@ -2573,6 +2643,7 @@ paths:
         required: true
         schema: {type: string, format: uuid}
     get:
+      operationId: getChat
       summary: Объект и места использования
       description: Доступно editor и admin, включает архивные отчёты.
       security:
@@ -2603,6 +2674,7 @@ paths:
         "503":
           $ref: "#/components/responses/LDAPUnavailable"
     put:
+      operationId: saveChat
       summary: Изменить чат
       description: Доступно admin и editor с manage_delivery. Редактируемые поля заменяются полностью. Бизнес-ключ неизменяем.
       security:
@@ -2653,6 +2725,7 @@ paths:
         "503":
           $ref: "#/components/responses/LDAPUnavailable"
     delete:
+      operationId: deleteChat
       summary: Удалить чат
       description: Доступно admin и editor с manage_delivery. Объект с текущими зависимостями защищён от удаления.
       security:
@@ -2682,6 +2755,7 @@ paths:
           $ref: "#/components/responses/LDAPUnavailable"
   /api/v1/crons:
     get:
+      operationId: listCrons
       summary: Кроны
       description: Доступно editor и admin. Поиск по имени.
       security:
@@ -2715,6 +2789,7 @@ paths:
         "503":
           $ref: "#/components/responses/LDAPUnavailable"
     post:
+      operationId: createCron
       summary: Создать крон
       description: Доступно admin и editor с manage_delivery.
       security:
@@ -2765,6 +2840,7 @@ paths:
         required: true
         schema: {type: string, format: uuid}
     get:
+      operationId: getCron
       summary: Объект и места использования
       description: Доступно editor и admin, включает архивные отчёты.
       security:
@@ -2795,6 +2871,7 @@ paths:
         "503":
           $ref: "#/components/responses/LDAPUnavailable"
     put:
+      operationId: saveCron
       summary: Изменить крон
       description: Доступно admin и editor с manage_delivery. Редактируемые поля заменяются полностью. Бизнес-ключ неизменяем.
       security:
@@ -2845,6 +2922,7 @@ paths:
         "503":
           $ref: "#/components/responses/LDAPUnavailable"
     delete:
+      operationId: deleteCron
       summary: Удалить крон
       description: Доступно admin и editor с manage_delivery. Объект с текущими зависимостями защищён от удаления.
       security:
@@ -2883,6 +2961,7 @@ paths:
           $ref: "#/components/responses/LDAPUnavailable"
   /api/v1/reports:
     get:
+      operationId: listReports
       summary: Список отчётов
       description: >-
         Viewer получает только доступные ему активные отчёты и только поля краткой
@@ -2937,6 +3016,7 @@ paths:
         "503":
           $ref: "#/components/responses/LDAPUnavailable"
     post:
+      operationId: createReport
       summary: Создать отчёт
       description: >-
         Доступно editor и admin. Отчёт создаётся выключенным, с версией 1,
@@ -2984,6 +3064,7 @@ paths:
           $ref: "#/components/responses/LDAPUnavailable"
   /api/v1/reports/validate:
     post:
+      operationId: validateNewReport
       summary: Проверить DSL перед созданием отчёта
       description: >-
         Доступно editor и admin. Проверяет DSL и зависимости без сохранения.
@@ -3028,6 +3109,7 @@ paths:
         required: true
         schema: {type: string, format: uuid}
     get:
+      operationId: getReport
       summary: Прочитать отчёт
       description: Viewer получает безопасную проекцию. Editor и admin получают DSL, ETag и состояние применения расписания.
       security:
@@ -3058,6 +3140,7 @@ paths:
         "503":
           $ref: "#/components/responses/LDAPUnavailable"
     put:
+      operationId: saveReport
       summary: Заменить DSL отчёта
       description: >-
         Доступно editor и admin. Имя должно совпадать с именем отчёта.
@@ -3109,6 +3192,7 @@ paths:
         "503":
           $ref: "#/components/responses/LDAPUnavailable"
     delete:
+      operationId: deleteReport
       summary: Окончательно удалить отчёт
       description: >-
         Доступно admin только для архивного отчёта. Имя остаётся занятым. Незавершённый запуск даёт 409 run_in_progress.
@@ -3167,6 +3251,7 @@ paths:
         required: true
         schema: {type: string, format: uuid}
     get:
+      operationId: listReportLinks
       summary: Получить публичные ссылки отчёта
       description: Доступно editor и admin. Ответ содержит метаданные ссылок.
       security:
@@ -3192,6 +3277,7 @@ paths:
         "500": {$ref: "#/components/responses/Internal"}
         "503": {$ref: "#/components/responses/LDAPUnavailable"}
     post:
+      operationId: createReportLink
       summary: Создать публичную ссылку отчёта
       description: >-
         Доступно admin и editor с полномочием publish_reports для активного неархивного отчёта.
@@ -3240,6 +3326,7 @@ paths:
         "503": {$ref: "#/components/responses/LDAPUnavailable"}
   /api/v1/links/{id}:
     delete:
+      operationId: revokeReportLink
       summary: Отозвать публичную ссылку
       description: Доступно editor и admin. Повторный отзыв ссылки возвращает 204.
       security:
@@ -3266,6 +3353,7 @@ paths:
         required: true
         schema: {type: string, format: uuid}
     post:
+      operationId: archiveReport
       summary: Архивировать отчёт
       description: >-
         Доступно editor и admin. Отчёт выключается, публичные ссылки отзываются. При выключении активного отчёта создаётся версия DSL.
@@ -3314,6 +3402,7 @@ paths:
         required: true
         schema: {type: string, format: uuid}
     post:
+      operationId: restoreReport
       summary: Восстановить отчёт из архива
       description: >-
         Доступно admin. После проверки DSL отчёт возвращается выключенным с прежними группами. При недоступной зависимости ответ 422.
@@ -3362,6 +3451,7 @@ paths:
         required: true
         schema: {type: string, format: uuid}
     post:
+      operationId: copyReport
       summary: Скопировать отчёт
       description: >-
         Доступно editor и admin, включая копирование из архива. If-Match относится к исходному отчёту. Копия выключена, закрыта и имеет версию 1.
@@ -3424,6 +3514,7 @@ paths:
         required: true
         schema: {type: string, format: uuid}
     put:
+      operationId: saveReportAccess
       summary: Назначить доступ к отчёту
       description: >-
         Доступно editor и admin. Переход all из false в true требует publish_reports. Назначение заменяется полностью без новой версии DSL. Архивный отчёт даёт 409 report_archived.
@@ -3479,6 +3570,7 @@ paths:
         required: true
         schema: {type: string, format: uuid}
     post:
+      operationId: validateReport
       summary: Проверить DSL перед изменением отчёта
       description: >-
         Доступно editor и admin. Проверяет DSL и зависимости без сохранения.
@@ -3520,6 +3612,7 @@ paths:
           $ref: "#/components/responses/LDAPUnavailable"
   /api/v1/reports/{id}/versions:
     get:
+      operationId: listReportVersions
       summary: Получить список версий отчёта
       description: Доступно editor и admin, в том числе для архивного отчёта. Порядок по убыванию времени создания и номера версии.
       security:
@@ -3559,6 +3652,7 @@ paths:
           $ref: "#/components/responses/LDAPUnavailable"
   /api/v1/reports/{id}/versions/{version}:
     get:
+      operationId: getReportVersion
       summary: Прочитать снимок DSL версии отчёта
       description: >-
         Доступно editor и admin, в том числе для архивного отчёта.
@@ -3597,6 +3691,7 @@ paths:
           $ref: "#/components/responses/LDAPUnavailable"
   /api/v1/reports/{id}/dashboards/{node_id}/versions:
     get:
+      operationId: listDashboardVersions
       summary: Получить список версий дашборда
       description: >-
         Версии доступны всем, кто видит отчёт, включая viewer. Список включает
@@ -3634,6 +3729,7 @@ paths:
           $ref: "#/components/responses/LDAPUnavailable"
   /api/v1/reports/{id}/dashboards/{node_id}/versions/{run_id}:
     get:
+      operationId: getDashboardVersion
       summary: Открыть версию дашборда
       description: Сохранённая версия доступна всем, кто видит отчёт, включая viewer.
       security:
@@ -3684,6 +3780,7 @@ paths:
           $ref: "#/components/responses/LDAPUnavailable"
   /api/v1/reports/{id}/dashboards/{node_id}/live:
     post:
+      operationId: startLiveDashboard
       summary: Запросить живой дашборд
       description: >-
         Доступен всем, кто видит отчёт, включая viewer. Сервер использует
@@ -3770,6 +3867,7 @@ paths:
           description: Служба LDAP или исполнитель запусков недоступны.
   /api/v1/reports/{id}/dashboards/{node_id}/live/{result_id}:
     get:
+      operationId: getLiveDashboard
       summary: Открыть HTML живого дашборда
       description: >-
         URL приходит в ответе POST. Результат доступен всем, кто видит отчёт,
@@ -3819,6 +3917,7 @@ paths:
           $ref: "#/components/responses/LDAPUnavailable"
   /api/v1/reports/{id}/dashboards/{node_id}/click:
     post:
+      operationId: resolveDashboardClick
       summary: Разрешить действие по клику в дашборде
       description: >-
         Доступно всем, кто видит отчёт. Для сохранённой версии передайте run_id,
@@ -3904,6 +4003,7 @@ paths:
           $ref: "#/components/responses/LDAPUnavailable"
   /api/v1/reports/{id}/params/{name}/options:
     get:
+      operationId: getParameterOptions
       summary: Получить варианты параметра отчёта
       description: >-
         Доступно всем, кто видит отчёт. Для сессии X-CSRF-Token обязателен.
@@ -3980,6 +4080,7 @@ paths:
           $ref: "#/components/responses/LDAPUnavailable"
   /api/v1/reports/{id}/diff:
     get:
+      operationId: diffReportVersions
       summary: Сравнить две версии отчёта
       description: >-
         Доступно editor и admin. Пути JSON Pointer отсортированы лексикографически.
@@ -4030,6 +4131,7 @@ paths:
           $ref: "#/components/responses/LDAPUnavailable"
   /api/v1/reports/{id}/rollback:
     post:
+      operationId: rollbackReport
       summary: Откатить DSL отчёта к версии
       description: >-
         Доступно editor и admin. Сохраняет исторический DSL новой версией
@@ -4110,6 +4212,7 @@ paths:
           $ref: "#/components/responses/LDAPUnavailable"
   /api/v1/reports/{id}/runs:
     post:
+      operationId: createRun
       summary: Создать запуск сохранённого отчёта
       description: |
         - `file` доступен всем ролям для видимого отчёта. Тип запуска `web`.
@@ -4256,6 +4359,7 @@ paths:
                 $ref: "#/components/schemas/Error"
   /api/v1/runs/preview:
     post:
+      operationId: previewRun
       summary: Создать предпросмотр узла
       description: |
         Доступно editor и admin. DSL можно передать до сохранения отчёта.
@@ -4339,6 +4443,7 @@ paths:
                 $ref: "#/components/schemas/Error"
   /api/v1/system/status:
     get:
+      operationId: getSystemStatus
       summary: Получить системную диагностику
       description: >-
         Доступно только admin. При сбое отдельного источника ответ содержит
@@ -4361,6 +4466,7 @@ paths:
           $ref: "#/components/responses/LDAPUnavailable"
   /api/v1/audit:
     get:
+      operationId: listAuditEvents
       summary: Получить журнал аудита
       description: >-
         Доступен только admin. Записи отсортированы по created_at и id по убыванию.
@@ -4418,6 +4524,7 @@ paths:
           $ref: "#/components/responses/LDAPUnavailable"
   /api/v1/runs:
     get:
+      operationId: listRuns
       summary: Получить журнал запусков
       description: >-
         Editor и admin видят все запуски, кроме чужих preview. Viewer видит
@@ -4477,6 +4584,7 @@ paths:
           $ref: "#/components/responses/LDAPUnavailable"
   /api/v1/runs/{id}:
     get:
+      operationId: getRun
       summary: Получить состояние запуска
       description: >-
         Действуют правила видимости списка журнала. Editor и admin также получают
@@ -4510,6 +4618,7 @@ paths:
           $ref: "#/components/responses/LDAPUnavailable"
   /api/v1/runs/{id}/artifacts/{artifact_id}:
     get:
+      operationId: getRunArtifact
       summary: Скачать артефакт запуска
       description: >-
         Для отчёта скачивание доступно автору с текущим доступом к отчёту.
@@ -4577,6 +4686,7 @@ paths:
           $ref: "#/components/responses/LDAPUnavailable"
   /api/v1/schema/report:
     get:
+      operationId: getReportSchema
       summary: Получить схему отчёта
       description: Доступно editor и admin.
       security:
@@ -4599,6 +4709,7 @@ paths:
           $ref: "#/components/responses/LDAPUnavailable"
   /api/v1/dictionaries:
     get:
+      operationId: getDictionaries
       summary: Получить справочники редактора
       description: Доступно editor и admin.
       security:
@@ -4621,6 +4732,7 @@ paths:
           $ref: "#/components/responses/LDAPUnavailable"
   /api/v1/components:
     get:
+      operationId: getComponents
       summary: Получить каталог компонентов
       description: Доступно editor и admin.
       security:

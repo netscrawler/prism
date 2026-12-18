@@ -1,0 +1,58 @@
+import { client } from './generated/client.gen';
+
+const csrfHeader = 'X-CSRF-Token';
+let csrfToken = (): string | null => null;
+
+/** Подключается из app. При смене сессии читаем токен заново для каждого запроса. */
+export function setCsrfProvider(readToken: () => string | null): void {
+  csrfToken = readToken;
+}
+
+client.setConfig({ baseUrl: location.origin, credentials: 'same-origin', redirect: 'error' });
+
+function needsCsrf(method: string, pathname: string): boolean {
+  if (method === 'GET') return /^\/api\/v1\/reports\/[^/]+\/params\/[^/]+\/options$/.test(pathname);
+  if (method === 'POST' && pathname === '/api/v1/auth/login') return false;
+  return !['HEAD', 'OPTIONS', 'TRACE'].includes(method);
+}
+
+client.interceptors.request.use((request, options) => {
+  const url = new URL(request.url);
+  if (options.baseUrl !== location.origin || url.origin !== location.origin ||
+      !url.pathname.startsWith('/api/v1/') || request.redirect !== 'error' ||
+      request.credentials !== 'same-origin') {
+    throw new Error('Запрос за пределами API кабинета запрещён');
+  }
+
+  request.headers.delete('Authorization');
+  const token = needsCsrf(request.method, url.pathname) ? csrfToken() : null;
+  if (token) request.headers.set(csrfHeader, token);
+  else request.headers.delete(csrfHeader);
+
+  // Артефакты text/csv и text/html тоже скачиваются файлом.
+  if (options.url === '/api/v1/runs/{id}/artifacts/{artifact_id}') {
+    options.parseAs = 'blob';
+  }
+  if (options.url === '/api/v1/openapi.yaml') options.parseAs = 'text';
+  return request;
+});
+
+client.interceptors.response.use((response, _request, options) => {
+  if (options.url === '/api/v1/public/report/{token}') {
+    const type = response.headers.get('Content-Type') ?? '';
+    const disposition = response.headers.get('Content-Disposition') ?? '';
+    options.parseAs = /^text\/html\b/i.test(type) && !/^attachment\b/i.test(disposition) ? 'text' : 'blob';
+  }
+  return response;
+});
+
+/** При смене фильтра вызывайте без offset, после удаления передайте новый total. */
+export function pageParams(page: { limit?: number; offset?: number } = {}, total?: number) {
+  const { limit = 50, offset = 0 } = page;
+  const size = Number.isSafeInteger(limit) ? Math.min(200, Math.max(1, limit)) : 50;
+  const start = Number.isSafeInteger(offset) ? Math.max(0, offset) : 0;
+  if (total !== undefined && start >= total) {
+    return { limit: size, offset: Math.max(0, Math.ceil(total / size) - 1) * size };
+  }
+  return { limit: size, offset: start };
+}
