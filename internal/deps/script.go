@@ -4,7 +4,7 @@ import (
 	"context"
 	"fmt"
 
-	"support_bot/internal/db/sqlcgen"
+	"prism/internal/db/sqlcgen"
 
 	"github.com/google/uuid"
 )

@@ -13,9 +13,9 @@ import (
 	"testing"
 	"time"
 
-	"support_bot/internal/metrics"
-	"support_bot/internal/models"
-	"support_bot/internal/pkg/secret"
+	"prism/internal/metrics"
+	"prism/internal/models"
+	"prism/internal/pkg/secret"
 
 	"github.com/google/uuid"
 	"github.com/prometheus/client_golang/prometheus/promhttp"
@@ -445,15 +445,15 @@ func TestFinishedCountsRun(t *testing.T) {
 	assert.Contains(
 		t,
 		body,
-		`sbot_report_runs_total{kind="cron",status="failed"}`,
+		`prism_report_runs_total{kind="cron",status="failed"}`,
 	)
 	assert.Contains(
 		t,
 		body,
-		`sbot_report_run_duration_seconds_count{kind="cron"}`,
+		`prism_report_run_duration_seconds_count{kind="cron"}`,
 	)
 	assert.NotContains(t, body, failed.ReportName)
-	assert.NotContains(t, body, "sbot_report_last_success_timestamp_seconds")
+	assert.NotContains(t, body, "prism_report_last_success_timestamp_seconds")
 	assert.NotRegexp(t, `[{,](report|card|login|token|ip)=`, body)
 }
 

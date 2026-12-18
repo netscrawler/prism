@@ -3,7 +3,7 @@ package pipeline
 import (
 	"testing"
 
-	"support_bot/internal/params"
+	"prism/internal/params"
 
 	"github.com/stretchr/testify/require"
 )

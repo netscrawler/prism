@@ -1,6 +1,6 @@
 package httpcoll
 
-import "support_bot/internal/connection"
+import "prism/internal/connection"
 
 // Config хранит параметры подключения коллектора.
 type Config = connection.HTTPConfig

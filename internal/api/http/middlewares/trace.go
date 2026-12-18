@@ -4,7 +4,7 @@ import (
 	"log/slog"
 	"net/http"
 
-	"support_bot/internal/pkg/logger"
+	"prism/internal/pkg/logger"
 
 	"github.com/google/uuid"
 )

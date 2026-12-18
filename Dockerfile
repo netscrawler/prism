@@ -38,7 +38,7 @@ ARG VERSION=dev
 ARG COMMIT=none
 ARG BUILD_TIME
 
-# Сборка статического бинарника с использованием musl-gcc для совместимости с Debian
+# Сборка статического бинарника с использованием GCC для совместимости с Debian
 RUN BUILD_TIME=${BUILD_TIME:-$(date -u +%Y-%m-%dT%H:%M:%SZ)} \
     && CGO_ENABLED=1 \
            GOOS=linux \
@@ -51,8 +51,8 @@ RUN BUILD_TIME=${BUILD_TIME:-$(date -u +%Y-%m-%dT%H:%M:%SZ)} \
              -X main.Version=${VERSION} \
              -X main.Commit=${COMMIT} \
        	  -X main.BuildTime=${BUILD_TIME}"\
-           -o sbot \
-           ./cmd/bot
+           -o prism \
+           ./cmd/prism
 
 
 # Stage 2: Runtime
@@ -67,20 +67,20 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && rm -rf /var/lib/apt/lists/*
 
 # Создание непривилегированного пользователя для безопасности
-RUN groupadd -r bot && useradd -r -g bot -d /sbot bot
+RUN groupadd -r prism && useradd -r -g prism -d /prism prism
 
-WORKDIR /sbot
+WORKDIR /prism
 
 # Конфигурация подключается при запуске.
-COPY --from=builder /src/sbot .
+COPY --from=builder /src/prism .
 
 # Устанавливаем права доступа
-RUN mkdir config && chown -R bot:bot /sbot
+RUN chown -R prism:prism /prism
 
-# Запуск от имени пользователя bot
-USER bot
+# Запуск от имени пользователя prism
+USER prism
 
 EXPOSE 8080
 
-ENTRYPOINT ["./sbot"]
+ENTRYPOINT ["./prism"]
 

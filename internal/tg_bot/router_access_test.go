@@ -11,15 +11,15 @@ import (
 	"testing"
 	"time"
 
-	"support_bot/internal/audit"
-	"support_bot/internal/auth"
-	"support_bot/internal/db/sqlcgen"
-	"support_bot/internal/models"
-	"support_bot/internal/runqueue"
-	"support_bot/internal/tg_bot/handlers"
-	"support_bot/internal/tg_bot/middlewares"
-	"support_bot/internal/tg_bot/service"
-	service_mock "support_bot/internal/tg_bot/service/mock"
+	"prism/internal/audit"
+	"prism/internal/auth"
+	"prism/internal/db/sqlcgen"
+	"prism/internal/models"
+	"prism/internal/runqueue"
+	"prism/internal/tg_bot/handlers"
+	"prism/internal/tg_bot/middlewares"
+	"prism/internal/tg_bot/service"
+	service_mock "prism/internal/tg_bot/service/mock"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgtype"
@@ -244,6 +244,9 @@ func TestRouterAccountAccess(t *testing.T) {
 			"каждый update должен брать текущие права ровно один раз",
 		)
 	}
+
+	send(msg("/start"))
+	require.Contains(t, text, "Prism Bot")
 
 	// Редактор открывает админское меню без полномочия доставки.
 	send(msg("/admin"))

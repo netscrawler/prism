@@ -9,8 +9,8 @@ import (
 	"strings"
 	"testing"
 
-	"support_bot/internal/auth"
-	"support_bot/internal/db/sqlcgen"
+	"prism/internal/auth"
+	"prism/internal/db/sqlcgen"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgtype"

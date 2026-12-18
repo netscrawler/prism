@@ -6,9 +6,9 @@ import (
 	"errors"
 	"fmt"
 
-	"support_bot/internal/connection"
-	"support_bot/internal/export/table"
-	"support_bot/internal/pkg/secret"
+	"prism/internal/connection"
+	"prism/internal/export/table"
+	"prism/internal/pkg/secret"
 )
 
 // ErrSourceSecretUnavailable означает, что запрошенный секрет источника недоступен.

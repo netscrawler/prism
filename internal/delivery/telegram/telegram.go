@@ -10,9 +10,9 @@ import (
 	"slices"
 	"strings"
 
-	"support_bot/internal/delivery/guard"
-	"support_bot/internal/models"
-	"support_bot/internal/pkg/retry"
+	"prism/internal/delivery/guard"
+	"prism/internal/models"
+	"prism/internal/pkg/retry"
 
 	"github.com/mymmrac/telego"
 	"github.com/mymmrac/telego/telegoapi"

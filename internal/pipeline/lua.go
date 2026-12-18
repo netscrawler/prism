@@ -6,10 +6,10 @@ import (
 	"errors"
 	"time"
 
-	"support_bot/internal/export/table"
-	"support_bot/internal/metrics"
-	"support_bot/internal/pkg/secret"
-	"support_bot/internal/processor/lua"
+	"prism/internal/export/table"
+	"prism/internal/metrics"
+	"prism/internal/pkg/secret"
+	"prism/internal/processor/lua"
 )
 
 type luaOutput struct {

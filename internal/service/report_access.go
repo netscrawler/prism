@@ -4,11 +4,11 @@ import (
 	"context"
 	"fmt"
 
-	"support_bot/internal/audit"
-	"support_bot/internal/auth"
-	"support_bot/internal/db"
-	"support_bot/internal/db/sqlcgen"
-	"support_bot/internal/dsl"
+	"prism/internal/audit"
+	"prism/internal/auth"
+	"prism/internal/db"
+	"prism/internal/db/sqlcgen"
+	"prism/internal/dsl"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgtype"

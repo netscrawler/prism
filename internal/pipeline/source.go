@@ -9,12 +9,12 @@ import (
 	"slices"
 	"strings"
 
-	"support_bot/internal/collector"
-	"support_bot/internal/component"
-	"support_bot/internal/connection"
-	"support_bot/internal/dsl"
-	"support_bot/internal/export/table"
-	"support_bot/internal/pkg/secret"
+	"prism/internal/collector"
+	"prism/internal/component"
+	"prism/internal/connection"
+	"prism/internal/dsl"
+	"prism/internal/export/table"
+	"prism/internal/pkg/secret"
 )
 
 func sourceExecutor(

@@ -3,13 +3,13 @@ package app
 import (
 	"log/slog"
 
-	"support_bot/internal/artifact"
-	"support_bot/internal/config"
-	"support_bot/internal/postgres"
-	"support_bot/internal/runlog"
-	"support_bot/internal/runqueue"
-	"support_bot/internal/service"
-	reportstore "support_bot/internal/store"
+	"prism/internal/artifact"
+	"prism/internal/config"
+	"prism/internal/postgres"
+	"prism/internal/runlog"
+	"prism/internal/runqueue"
+	"prism/internal/service"
+	reportstore "prism/internal/store"
 )
 
 func newArtifactStore(

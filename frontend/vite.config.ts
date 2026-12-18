@@ -8,7 +8,7 @@ export default defineConfig({
   },
   server: {
     proxy: {
-      '/api': process.env.SBOT_DEV_URL ?? 'http://127.0.0.1:8080',
+      '/api': process.env.PRISM_DEV_URL ?? 'http://127.0.0.1:8080',
     },
   },
 });

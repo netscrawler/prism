@@ -6,9 +6,9 @@ import (
 	"testing"
 	"time"
 
-	"support_bot/internal/config"
-	"support_bot/internal/postgres"
-	"support_bot/internal/web"
+	"prism/internal/config"
+	"prism/internal/postgres"
+	"prism/internal/web"
 
 	"github.com/stretchr/testify/require"
 	"go.uber.org/fx"

@@ -4,7 +4,7 @@ package web_test
 import (
 	"testing"
 
-	"support_bot/internal/web"
+	"prism/internal/web"
 
 	"github.com/stretchr/testify/require"
 )

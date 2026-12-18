@@ -6,10 +6,10 @@ import (
 	"fmt"
 	"regexp"
 
-	"support_bot/internal/auth"
-	"support_bot/internal/db/sqlcgen"
-	"support_bot/internal/dsl"
-	"support_bot/internal/models"
+	"prism/internal/auth"
+	"prism/internal/db/sqlcgen"
+	"prism/internal/dsl"
+	"prism/internal/models"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"

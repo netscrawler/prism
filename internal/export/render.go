@@ -7,14 +7,14 @@ import (
 	"fmt"
 	"slices"
 
-	"support_bot/internal/export/browser"
-	"support_bot/internal/export/document"
-	"support_bot/internal/export/layout"
-	"support_bot/internal/export/render/csv"
-	"support_bot/internal/export/render/html"
-	"support_bot/internal/export/render/text"
-	"support_bot/internal/export/render/xlsx"
-	"support_bot/internal/export/table"
+	"prism/internal/export/browser"
+	"prism/internal/export/document"
+	"prism/internal/export/layout"
+	"prism/internal/export/render/csv"
+	"prism/internal/export/render/html"
+	"prism/internal/export/render/text"
+	"prism/internal/export/render/xlsx"
+	"prism/internal/export/table"
 )
 
 // Input задаёт данные, форматы и параметры отчёта.

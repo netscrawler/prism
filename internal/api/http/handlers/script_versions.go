@@ -4,7 +4,7 @@ import (
 	"encoding/json/jsontext"
 	"net/http"
 
-	"support_bot/internal/pkg/httplib"
+	"prism/internal/pkg/httplib"
 )
 
 type scriptVersion struct {

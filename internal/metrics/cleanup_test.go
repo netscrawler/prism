@@ -8,7 +8,7 @@ import (
 	"testing"
 	"testing/synctest"
 
-	"support_bot/internal/cleanup"
+	"prism/internal/cleanup"
 
 	"github.com/prometheus/client_golang/prometheus/testutil"
 	"github.com/stretchr/testify/require"
@@ -48,7 +48,7 @@ func TestCleanupCollector(t *testing.T) {
 			2,
 			testutil.CollectAndCount(
 				collector,
-				"sbot_cleanup_last_attempt_timestamp_seconds",
+				"prism_cleanup_last_attempt_timestamp_seconds",
 			),
 		)
 		require.NoError(
@@ -56,12 +56,12 @@ func TestCleanupCollector(t *testing.T) {
 			testutil.CollectAndCompare(
 				collector,
 				strings.NewReader(`
-# HELP sbot_cleanup_last_attempt_success Итог последней попытки очистки (1 при успехе и 0 при ошибке).
-# TYPE sbot_cleanup_last_attempt_success gauge
-sbot_cleanup_last_attempt_success{cleanup="audit"} 0
-sbot_cleanup_last_attempt_success{cleanup="runs"} 1
+# HELP prism_cleanup_last_attempt_success Итог последней попытки очистки (1 при успехе и 0 при ошибке).
+# TYPE prism_cleanup_last_attempt_success gauge
+prism_cleanup_last_attempt_success{cleanup="audit"} 0
+prism_cleanup_last_attempt_success{cleanup="runs"} 1
 `),
-				"sbot_cleanup_last_attempt_success",
+				"prism_cleanup_last_attempt_success",
 			),
 		)
 	})

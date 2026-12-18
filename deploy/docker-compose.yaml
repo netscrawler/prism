@@ -1,22 +1,24 @@
 # Продовый compose-файл: только сервис приложения.
 # PostgreSQL продовый уже развёрнут отдельно и сюда не добавляется —
-# см. database.host в /etc/sbot/config.yaml.
+# см. database.host в /etc/prism/config.yaml.
 #
 # Локальная сборка образа для проверки:
-#   docker build -f deploy/Dockerfile -t sbot:local .
-#   SBOT_IMAGE_TAG=local docker compose -f deploy/docker-compose.yaml up
+#   docker build -f deploy/Dockerfile -t prism:local .
+#   PRISM_IMAGE_TAG=local PRISM_CONFIG_GID=$(stat -c %g /etc/prism/config.yaml) docker compose -f deploy/docker-compose.yaml up
 #
 # В проде образ доставляется и загружается Ansible-плейбуком
 # deploy-docker.yml (docker save/load), поэтому здесь используется
 # готовый image, а не build.
 services:
-  app:
-    image: "sbot:${SBOT_IMAGE_TAG:-latest}"
-    container_name: sbot
+  prism:
+    image: "prism:${PRISM_IMAGE_TAG:-latest}"
+    container_name: prism
     restart: unless-stopped
+    group_add:
+      - "${PRISM_CONFIG_GID:-prism}"
     ports:
       - "8080:8080"
     environment:
-      - CONFIG_PATH=/etc/sbot/config.yaml
+      - PRISM_CONFIG_PATH=/etc/prism/config.yaml
     volumes:
-      - /etc/sbot/config.yaml:/etc/sbot/config.yaml:ro
+      - /etc/prism/config.yaml:/etc/prism/config.yaml:ro

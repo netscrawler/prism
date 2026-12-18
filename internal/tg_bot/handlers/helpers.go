@@ -12,12 +12,12 @@ import (
 	"time"
 	"unicode/utf16"
 
-	"support_bot/internal/auth"
-	"support_bot/internal/models"
-	"support_bot/internal/runqueue"
-	"support_bot/internal/store"
-	"support_bot/internal/tg_bot/middlewares"
-	"support_bot/internal/tg_bot/service"
+	"prism/internal/auth"
+	"prism/internal/models"
+	"prism/internal/runqueue"
+	"prism/internal/store"
+	"prism/internal/tg_bot/middlewares"
+	"prism/internal/tg_bot/service"
 
 	"github.com/google/uuid"
 	"github.com/mymmrac/telego"

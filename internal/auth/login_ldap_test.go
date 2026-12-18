@@ -6,9 +6,9 @@ import (
 	"testing"
 	"time"
 
-	"support_bot/internal/auth/ldap"
-	"support_bot/internal/auth/ldap/ldaptest"
-	"support_bot/internal/metrics"
+	"prism/internal/auth/ldap"
+	"prism/internal/auth/ldap/ldaptest"
+	"prism/internal/metrics"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"

@@ -9,9 +9,9 @@ import (
 	"testing"
 	"time"
 
-	"support_bot/internal/delivery/guard"
-	"support_bot/internal/delivery/outcome"
-	"support_bot/internal/models"
+	"prism/internal/delivery/guard"
+	"prism/internal/delivery/outcome"
+	"prism/internal/models"
 )
 
 // fakeShare имитирует сетевую папку SMB в тестах.

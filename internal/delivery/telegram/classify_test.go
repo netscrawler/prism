@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"support_bot/internal/pkg/retry"
+	"prism/internal/pkg/retry"
 
 	"github.com/mymmrac/telego/telegoapi"
 )

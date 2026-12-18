@@ -9,7 +9,7 @@ import (
 	"strconv"
 	"time"
 
-	"support_bot/internal/export/table"
+	"prism/internal/export/table"
 
 	luaEngine "github.com/yuin/gopher-lua"
 )

@@ -5,9 +5,9 @@ import (
 	"errors"
 	"fmt"
 
-	"support_bot/internal/db/sqlcgen"
-	"support_bot/internal/models"
-	"support_bot/internal/pkg/secret"
+	"prism/internal/db/sqlcgen"
+	"prism/internal/models"
+	"prism/internal/pkg/secret"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 )
@@ -27,7 +27,7 @@ func NewSecretStore(pool *pgxpool.Pool, c *secret.Cipher) *SecretStore {
 }
 
 // errNoSecretsKey сообщает об отсутствии ключа шифрования секретов.
-var errNoSecretsKey = errors.New("SECRETS_KEY is not set")
+var errNoSecretsKey = errors.New("PRISM_SECRETS_KEY is not set")
 
 // Get расшифровывает секрет и регистрирует значение для маскирования в ошибках.
 func (s *SecretStore) Get(

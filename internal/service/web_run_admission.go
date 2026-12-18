@@ -5,12 +5,12 @@ import (
 	"errors"
 	"time"
 
-	"support_bot/internal/auth"
-	"support_bot/internal/db/sqlcgen"
-	"support_bot/internal/dsl"
-	"support_bot/internal/models"
-	"support_bot/internal/runqueue"
-	"support_bot/internal/store"
+	"prism/internal/auth"
+	"prism/internal/db/sqlcgen"
+	"prism/internal/dsl"
+	"prism/internal/models"
+	"prism/internal/runqueue"
+	"prism/internal/store"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgtype"

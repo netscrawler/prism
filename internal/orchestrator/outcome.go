@@ -3,9 +3,9 @@ package orchestrator
 import (
 	"errors"
 
-	"support_bot/internal/delivery/intent"
-	"support_bot/internal/delivery/outcome"
-	"support_bot/internal/models"
+	"prism/internal/delivery/intent"
+	"prism/internal/delivery/outcome"
+	"prism/internal/models"
 )
 
 type runEffects struct {

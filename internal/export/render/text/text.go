@@ -6,7 +6,7 @@ import (
 	"strconv"
 	"strings"
 
-	"support_bot/internal/export/document"
+	"prism/internal/export/document"
 )
 
 // Render формирует сообщение из заголовков, текста и метрик документа.

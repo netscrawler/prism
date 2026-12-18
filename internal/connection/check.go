@@ -12,8 +12,8 @@ import (
 	"strings"
 	"time"
 
-	"support_bot/internal/pkg/httplib"
-	"support_bot/internal/pkg/secret"
+	"prism/internal/pkg/httplib"
+	"prism/internal/pkg/secret"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"

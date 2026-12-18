@@ -10,20 +10,20 @@ import (
 	"strings"
 	"time"
 
-	apihttp "support_bot/internal/api/http"
-	"support_bot/internal/audit"
-	"support_bot/internal/delivery/smb"
-	"support_bot/internal/delivery/smtp"
-	maxbot "support_bot/internal/max_bot"
-	"support_bot/internal/metrics"
-	"support_bot/internal/pkg/logger"
-	"support_bot/internal/pkg/retry"
-	"support_bot/internal/pkg/secret"
-	"support_bot/internal/postgres"
-	"support_bot/internal/processor/duck"
-	"support_bot/internal/runlog"
-	tgbot "support_bot/internal/tg_bot"
-	"support_bot/internal/web"
+	apihttp "prism/internal/api/http"
+	"prism/internal/audit"
+	"prism/internal/delivery/smb"
+	"prism/internal/delivery/smtp"
+	maxbot "prism/internal/max_bot"
+	"prism/internal/metrics"
+	"prism/internal/pkg/logger"
+	"prism/internal/pkg/retry"
+	"prism/internal/pkg/secret"
+	"prism/internal/postgres"
+	"prism/internal/processor/duck"
+	"prism/internal/runlog"
+	tgbot "prism/internal/tg_bot"
+	"prism/internal/web"
 
 	"github.com/ilyakaznacheev/cleanenv"
 	"github.com/joho/godotenv"
@@ -56,7 +56,7 @@ type Config struct {
 	// Jobs задаёт лимиты выполнения запусков.
 	Jobs jobs `comment:"Выполнение запусков отчётов." yaml:"jobs"`
 	// ReportTimezone задаёт часовой пояс отчётов и расписаний.
-	ReportTimezone string `comment:"Часовой пояс отчётов и расписаний (IANA)." env:"REPORT_TIMEZONE" yaml:"report_timezone"`
+	ReportTimezone string `comment:"Часовой пояс отчётов и расписаний (IANA)." env:"PRISM_REPORT_TIMEZONE" yaml:"report_timezone"`
 	// DuckDB задаёт лимиты DuckDB для каждого запуска графа.
 	DuckDB duck.Config `comment:"Настройки DuckDB для запуска графа." yaml:"duckdb"`
 	// Run задаёт параметры рабочих каталогов запусков.
@@ -91,11 +91,11 @@ const (
 )
 
 type jobs struct {
-	Concurrency     int           `comment:"Лимит параллельных запусков."                                                                        env:"JOBS_CONCURRENCY"      yaml:"concurrency"`
-	QueueSize       int           `comment:"Сколько запусков могут ждать в очереди."                                                             env:"JOBS_QUEUE_SIZE"       yaml:"queue_size"`
-	RunTimeout      time.Duration `comment:"Лимит времени исполнения запуска, включая доставку."                                                 env:"JOBS_RUN_TIMEOUT"      yaml:"run_timeout"`
-	QueueTimeout    time.Duration `comment:"Лимит времени ожидания запуска в очереди."                                                           env:"JOBS_QUEUE_TIMEOUT"    yaml:"queue_timeout"`
-	ShutdownTimeout time.Duration `comment:"Сколько ждать активные запуски при остановке сервиса."                                               env:"JOBS_SHUTDOWN_TIMEOUT" yaml:"shutdown_timeout"`
+	Concurrency     int           `comment:"Лимит параллельных запусков."                                                                        env:"PRISM_JOBS_CONCURRENCY"      yaml:"concurrency"`
+	QueueSize       int           `comment:"Сколько запусков могут ждать в очереди."                                                             env:"PRISM_JOBS_QUEUE_SIZE"       yaml:"queue_size"`
+	RunTimeout      time.Duration `comment:"Лимит времени исполнения запуска, включая доставку."                                                 env:"PRISM_JOBS_RUN_TIMEOUT"      yaml:"run_timeout"`
+	QueueTimeout    time.Duration `comment:"Лимит времени ожидания запуска в очереди."                                                           env:"PRISM_JOBS_QUEUE_TIMEOUT"    yaml:"queue_timeout"`
+	ShutdownTimeout time.Duration `comment:"Сколько ждать активные запуски при остановке сервиса."                                               env:"PRISM_JOBS_SHUTDOWN_TIMEOUT" yaml:"shutdown_timeout"`
 }
 
 func defaultJobs() jobs {
@@ -109,30 +109,30 @@ func defaultJobs() jobs {
 }
 
 type runConfig struct {
-	Workdir           string `comment:"Родительский каталог для рабочих каталогов запусков. Пустое значение использует системный временный каталог."                                                                                                env:"RUN_WORKDIR"             yaml:"workdir"`
-	MaxResultBytes    int64  `comment:"Суммарный лимит результатов одного запуска в байтах."                                                                                                                                                        env:"RUN_MAX_RESULT_BYTES"    yaml:"max_result_bytes"`
-	WorkspaceMaxBytes int64  `comment:"Лимит рабочего каталога одного запуска в байтах."                                                                                                                                                            env:"RUN_WORKSPACE_MAX_BYTES" yaml:"workspace_max_bytes"`
+	Workdir           string `comment:"Родительский каталог для рабочих каталогов запусков. Пустое значение использует системный временный каталог."                                                                                                env:"PRISM_RUN_WORKDIR"             yaml:"workdir"`
+	MaxResultBytes    int64  `comment:"Суммарный лимит результатов одного запуска в байтах."                                                                                                                                                        env:"PRISM_RUN_MAX_RESULT_BYTES"    yaml:"max_result_bytes"`
+	WorkspaceMaxBytes int64  `comment:"Лимит рабочего каталога одного запуска в байтах."                                                                                                                                                            env:"PRISM_RUN_WORKSPACE_MAX_BYTES" yaml:"workspace_max_bytes"`
 }
 
 type storageConfig struct {
-	Path     string `comment:"Постоянный локальный каталог вне web-root. Обязателен при включённом ЛК."                                                       env:"STORAGE_PATH"      yaml:"path"`
-	MaxBytes int64  `comment:"Общая квота хранилища результатов в байтах."                                                                                    env:"STORAGE_MAX_BYTES" yaml:"max_bytes"`
+	Path     string `comment:"Постоянный локальный каталог вне web-root. Обязателен при включённом ЛК."                                                       env:"PRISM_STORAGE_PATH"      yaml:"path"`
+	MaxBytes int64  `comment:"Общая квота хранилища результатов в байтах."                                                                                    env:"PRISM_STORAGE_MAX_BYTES" yaml:"max_bytes"`
 }
 
 type retentionConfig struct {
-	Artifacts time.Duration `comment:"Срок хранения файлов после завершения запуска." env:"ARTIFACTS_RETENTION" yaml:"artifacts"`
+	Artifacts time.Duration `comment:"Срок хранения файлов после завершения запуска." env:"PRISM_ARTIFACTS_RETENTION" yaml:"artifacts"`
 	// Audit задаёт срок хранения записей журнала аудита.
-	Audit time.Duration `comment:"Срок хранения аудита. Минимум 365 суток (8760h)." env:"AUDIT_RETENTION" yaml:"audit"`
+	Audit time.Duration `comment:"Срок хранения аудита. Минимум 365 суток (8760h)." env:"PRISM_AUDIT_RETENTION" yaml:"audit"`
 }
 
 type exportConfig struct {
-	ChromiumPath string `comment:"Путь к Chromium. Пустое значение — поиск в PATH." env:"EXPORT_CHROMIUM_PATH" yaml:"chromium_path"`
+	ChromiumPath string `comment:"Путь к Chromium. Пустое значение — поиск в PATH." env:"PRISM_EXPORT_CHROMIUM_PATH" yaml:"chromium_path"`
 }
 
 // secrets содержит ключ шифрования секретов.
 type secrets struct {
 	// Key содержит ключ шифрования сохранённых секретов.
-	Key secret.String `comment:"Ключ AES-256: base64 от 32 байт (например, openssl rand -base64 32)." env:"SECRETS_KEY" yaml:"key"`
+	Key secret.String `comment:"Ключ AES-256: base64 от 32 байт (например, openssl rand -base64 32)." env:"PRISM_SECRETS_KEY" yaml:"key"`
 }
 
 // delivery содержит настройки доставки отчётов.
@@ -150,7 +150,7 @@ type deliveryRetry struct {
 // timeout содержит таймаут завершения сервиса.
 type timeout struct {
 	// Shutdown ограничивает время завершения сервиса.
-	Shutdown time.Duration `comment:"Shutdown — максимальное время на корректное завершение приложения.\nЗа это время должны завершиться все активные операции.\nЕсли указать слишком маленький период не все процеесы могут завершится корректно" env:"SHUTDOWN_TIMEOUT" env-default:"10s" yaml:"shutdown"`
+	Shutdown time.Duration `comment:"Shutdown — максимальное время на корректное завершение приложения.\nЗа это время должны завершиться все активные операции.\nЕсли указать слишком маленький период не все процеесы могут завершится корректно" env:"PRISM_SHUTDOWN_TIMEOUT" env-default:"10s" yaml:"shutdown"`
 }
 
 // Load загружает конфигурацию из файла или из переменных окружения.
@@ -170,7 +170,11 @@ func Load(path string) (*Config, error) {
 		},
 	}
 
-	configPath := fetchConfigPath(path)
+	configPath, err := fetchConfigPath(path)
+	if err != nil {
+		return nil, err
+	}
+
 	envConfig := strings.EqualFold(filepath.Ext(configPath), ".env")
 
 	// При явном файле окружения cleanenv сам разбирает его один раз.
@@ -326,20 +330,24 @@ func (c Config) Validate() error {
 
 // Только отсутствие стандартного файла допускает загрузку из окружения.
 // Подмена явно указанного файла могла бы направить восстановление в другую БД.
-func fetchConfigPath(path string) string {
+func fetchConfigPath(path string) (string, error) {
 	if path != "" {
-		return path
+		return path, nil
 	}
 
-	if configured := os.Getenv("CONFIG_PATH"); configured != "" {
-		return configured
+	if configured := os.Getenv("PRISM_CONFIG_PATH"); configured != "" {
+		return configured, nil
+	}
+
+	if os.Getenv("CONFIG_PATH") != "" {
+		return "", errors.New("replace CONFIG_PATH with PRISM_CONFIG_PATH")
 	}
 
 	const fallback = "./config.yaml"
 
 	if _, err := os.Stat(fallback); errors.Is(err, fs.ErrNotExist) {
-		return ""
+		return "", nil
 	}
 
-	return fallback
+	return fallback, nil
 }

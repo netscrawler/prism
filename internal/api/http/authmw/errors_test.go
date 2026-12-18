@@ -4,7 +4,7 @@ import (
 	"net/http"
 	"testing"
 
-	"support_bot/internal/pkg/httplib"
+	"prism/internal/pkg/httplib"
 )
 
 // TestFixedErrors проверяет коды и статусы постоянных HTTP-ошибок аутентификации.

@@ -9,12 +9,12 @@ import (
 	"testing"
 	"time"
 
-	"support_bot/internal/auth"
-	"support_bot/internal/db"
-	"support_bot/internal/db/sqlcgen"
-	"support_bot/internal/export"
-	"support_bot/internal/export/layout"
-	"support_bot/internal/pipeline"
+	"prism/internal/auth"
+	"prism/internal/db"
+	"prism/internal/db/sqlcgen"
+	"prism/internal/export"
+	"prism/internal/export/layout"
+	"prism/internal/pipeline"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgtype"

@@ -7,11 +7,11 @@ import (
 	"strings"
 	"testing"
 
-	"support_bot/internal/delivery/outcome"
-	"support_bot/internal/delivery/smtp"
-	"support_bot/internal/export/layout"
-	"support_bot/internal/metrics"
-	"support_bot/internal/models"
+	"prism/internal/delivery/outcome"
+	"prism/internal/delivery/smtp"
+	"prism/internal/export/layout"
+	"prism/internal/metrics"
+	"prism/internal/models"
 
 	"github.com/prometheus/client_golang/prometheus/testutil"
 	"github.com/stretchr/testify/require"

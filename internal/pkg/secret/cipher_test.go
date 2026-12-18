@@ -68,9 +68,9 @@ func TestCipher_Failures(t *testing.T) {
 // TestNewCipher_BadKey проверяет отклонение ключа неверной длины.
 func TestNewCipher_BadKey(t *testing.T) {
 	_, err := NewCipher(testKey(t, 16))
-	require.ErrorContains(t, err, "SECRETS_KEY")
+	require.ErrorContains(t, err, "PRISM_SECRETS_KEY")
 	require.ErrorContains(t, err, "32 bytes")
 
 	_, err = NewCipher("not base64 !")
-	require.ErrorContains(t, err, "SECRETS_KEY")
+	require.ErrorContains(t, err, "PRISM_SECRETS_KEY")
 }

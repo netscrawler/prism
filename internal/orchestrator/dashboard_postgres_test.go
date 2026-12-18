@@ -9,11 +9,11 @@ import (
 	"testing"
 	"time"
 
-	"support_bot/assets"
-	"support_bot/internal/artifact"
-	"support_bot/internal/export/layout"
-	"support_bot/internal/models"
-	"support_bot/internal/testpostgres"
+	"prism/assets"
+	"prism/internal/artifact"
+	"prism/internal/export/layout"
+	"prism/internal/models"
+	"prism/internal/testpostgres"
 
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"

@@ -5,8 +5,8 @@ import (
 	"net/http"
 	"testing"
 
-	"support_bot/internal/auth"
-	"support_bot/internal/models"
+	"prism/internal/auth"
+	"prism/internal/models"
 )
 
 // TestFromDomain проверяет преобразование доменных ошибок в HTTP-ошибки.

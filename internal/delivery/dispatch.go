@@ -12,13 +12,13 @@ import (
 	"slices"
 	"strings"
 
-	"support_bot/internal/delivery/intent"
-	"support_bot/internal/delivery/outcome"
-	"support_bot/internal/delivery/smtp"
-	"support_bot/internal/metrics"
-	"support_bot/internal/models"
-	"support_bot/internal/pkg/logger"
-	"support_bot/internal/pkg/text"
+	"prism/internal/delivery/intent"
+	"prism/internal/delivery/outcome"
+	"prism/internal/delivery/smtp"
+	"prism/internal/metrics"
+	"prism/internal/models"
+	"prism/internal/pkg/logger"
+	"prism/internal/pkg/text"
 
 	"github.com/google/uuid"
 )
@@ -486,7 +486,7 @@ func sendSMTP(
 		})
 	}
 
-	mail.MessageID = uuid.NewString() + "@support-bot"
+	mail.MessageID = uuid.NewString() + "@prism"
 
 	return intent.Track(
 		ctx,

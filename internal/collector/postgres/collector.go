@@ -7,9 +7,9 @@ import (
 	"fmt"
 	"log/slog"
 
-	"support_bot/internal/collector"
-	"support_bot/internal/export/table"
-	"support_bot/internal/pkg/secret"
+	"prism/internal/collector"
+	"prism/internal/export/table"
+	"prism/internal/pkg/secret"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"

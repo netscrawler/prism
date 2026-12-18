@@ -90,7 +90,7 @@ func TestEnvironmentScope(t *testing.T) {
 	require.NoError(t, err)
 
 	for _, env := range []*cel.Env{rules, urls, subst} {
-		_, issues := env.Compile(`env("SECRETS_KEY")`)
+		_, issues := env.Compile(`env("PRISM_SECRETS_KEY")`)
 		require.Error(t, issues.Err())
 	}
 }

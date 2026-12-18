@@ -8,7 +8,7 @@ import (
 	"reflect"
 	"strings"
 
-	"support_bot/internal/pkg/secret"
+	"prism/internal/pkg/secret"
 )
 
 // Kind определяет тип подключения.

@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"time"
 
-	"support_bot/internal/db/sqlcgen"
+	"prism/internal/db/sqlcgen"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgtype"

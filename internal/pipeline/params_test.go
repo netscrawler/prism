@@ -6,12 +6,12 @@ import (
 	"testing"
 	"time"
 
-	"support_bot/internal/collector"
-	"support_bot/internal/dsl"
-	"support_bot/internal/export/table"
-	"support_bot/internal/models"
-	"support_bot/internal/params"
-	"support_bot/internal/pipeline"
+	"prism/internal/collector"
+	"prism/internal/dsl"
+	"prism/internal/export/table"
+	"prism/internal/models"
+	"prism/internal/params"
+	"prism/internal/pipeline"
 
 	"github.com/stretchr/testify/require"
 )

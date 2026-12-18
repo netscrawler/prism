@@ -10,14 +10,14 @@ import (
 	"testing"
 	"time"
 
-	"support_bot/internal/collector"
-	"support_bot/internal/connection"
-	"support_bot/internal/dsl"
-	"support_bot/internal/export/layout"
-	"support_bot/internal/export/table"
-	"support_bot/internal/params"
-	"support_bot/internal/pipeline"
-	"support_bot/internal/processor/duck"
+	"prism/internal/collector"
+	"prism/internal/connection"
+	"prism/internal/dsl"
+	"prism/internal/export/layout"
+	"prism/internal/export/table"
+	"prism/internal/params"
+	"prism/internal/pipeline"
+	"prism/internal/processor/duck"
 
 	"github.com/stretchr/testify/require"
 )

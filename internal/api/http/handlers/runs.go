@@ -9,13 +9,13 @@ import (
 	"log/slog"
 	"net/http"
 
-	httperrors "support_bot/internal/api/http/errors"
-	"support_bot/internal/artifact"
-	"support_bot/internal/models"
-	"support_bot/internal/pkg/httplib"
-	"support_bot/internal/runqueue"
-	"support_bot/internal/service"
-	"support_bot/internal/store"
+	httperrors "prism/internal/api/http/errors"
+	"prism/internal/artifact"
+	"prism/internal/models"
+	"prism/internal/pkg/httplib"
+	"prism/internal/runqueue"
+	"prism/internal/service"
+	"prism/internal/store"
 
 	"github.com/google/uuid"
 )

@@ -9,12 +9,12 @@ import (
 	"os"
 	"os/signal"
 
-	"support_bot/internal/app"
-	"support_bot/internal/config"
-	"support_bot/internal/metrics"
-	"support_bot/internal/pkg/logger"
-	"support_bot/internal/runqueue"
-	"support_bot/internal/status"
+	"prism/internal/app"
+	"prism/internal/config"
+	"prism/internal/metrics"
+	"prism/internal/pkg/logger"
+	"prism/internal/runqueue"
+	"prism/internal/status"
 
 	"go.uber.org/fx"
 	"go.uber.org/fx/fxevent"

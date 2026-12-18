@@ -10,9 +10,9 @@ import (
 	"testing"
 	"time"
 
-	"support_bot/internal/auth"
-	"support_bot/internal/export/layout"
-	"support_bot/internal/pipeline"
+	"prism/internal/auth"
+	"prism/internal/export/layout"
+	"prism/internal/pipeline"
 
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"

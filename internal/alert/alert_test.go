@@ -10,11 +10,11 @@ import (
 	"testing/synctest"
 	"time"
 
-	"support_bot/internal/metrics"
-	"support_bot/internal/models"
-	"support_bot/internal/runlog"
-	"support_bot/internal/store"
-	"support_bot/internal/testpostgres"
+	"prism/internal/metrics"
+	"prism/internal/models"
+	"prism/internal/runlog"
+	"prism/internal/store"
+	"prism/internal/testpostgres"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"

@@ -4,8 +4,8 @@ import (
 	"encoding/json"
 	"testing"
 
-	"support_bot/internal/auth/ldap"
-	"support_bot/internal/models"
+	"prism/internal/auth/ldap"
+	"prism/internal/models"
 
 	"github.com/google/uuid"
 	"github.com/pashagolub/pgxmock/v4"

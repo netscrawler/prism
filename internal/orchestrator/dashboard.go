@@ -5,11 +5,11 @@ import (
 	"encoding/json"
 	"errors"
 
-	"support_bot/internal/artifact"
-	"support_bot/internal/db/sqlcgen"
-	"support_bot/internal/models"
-	"support_bot/internal/params"
-	"support_bot/internal/pipeline"
+	"prism/internal/artifact"
+	"prism/internal/db/sqlcgen"
+	"prism/internal/models"
+	"prism/internal/params"
+	"prism/internal/pipeline"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgtype"

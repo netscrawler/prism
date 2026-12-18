@@ -7,7 +7,7 @@ import (
 	"encoding/json"
 	"testing"
 
-	static "support_bot/assets"
+	static "prism/assets"
 
 	"github.com/stretchr/testify/require"
 	"golang.org/x/net/html"

@@ -10,11 +10,11 @@ import (
 	"testing"
 	"time"
 
-	"support_bot/internal/api/http/handlers"
-	"support_bot/internal/auth"
-	"support_bot/internal/models"
-	"support_bot/internal/service"
-	"support_bot/internal/web"
+	"prism/internal/api/http/handlers"
+	"prism/internal/auth"
+	"prism/internal/models"
+	"prism/internal/service"
+	"prism/internal/web"
 )
 
 // notFoundProvider возвращает отсутствие отчёта в тестах сервера.

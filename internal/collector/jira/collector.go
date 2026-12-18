@@ -9,11 +9,11 @@ import (
 	"net/url"
 	"path"
 
-	"support_bot/internal/collector"
-	"support_bot/internal/connection"
-	"support_bot/internal/export/table"
-	"support_bot/internal/pkg/retry"
-	"support_bot/internal/pkg/secret"
+	"prism/internal/collector"
+	"prism/internal/connection"
+	"prism/internal/export/table"
+	"prism/internal/pkg/retry"
+	"prism/internal/pkg/secret"
 )
 
 // Collector выполняет JQL-запросы к Jira.

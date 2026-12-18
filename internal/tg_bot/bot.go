@@ -7,7 +7,7 @@ import (
 	"log/slog"
 	"net/http"
 
-	"support_bot/internal/delivery/telegram"
+	"prism/internal/delivery/telegram"
 
 	"github.com/mymmrac/telego"
 	th "github.com/mymmrac/telego/telegohandler"

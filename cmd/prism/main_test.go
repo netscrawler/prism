@@ -43,7 +43,7 @@ func TestStartupCommands(t *testing.T) {
 
 	require.NoFileExists(t, "missing.yaml")
 
-	t.Setenv("SBOT_BOOTSTRAP_ADMIN_PASSWORD", "private-startup-password")
+	t.Setenv("PRISM_BOOTSTRAP_ADMIN_PASSWORD", "private-startup-password")
 
 	for _, format := range []string{"yaml", "env"} {
 		path := filepath.Join(t.TempDir(), "sample."+format)

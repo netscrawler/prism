@@ -4,8 +4,8 @@ import (
 	"net/netip"
 	"testing"
 
-	"support_bot/internal/auth"
-	"support_bot/internal/testpostgres"
+	"prism/internal/auth"
+	"prism/internal/testpostgres"
 
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"

@@ -6,7 +6,7 @@ import (
 	"log/slog"
 	"strings"
 
-	"support_bot/internal/auth"
+	"prism/internal/auth"
 
 	"github.com/mymmrac/telego"
 )

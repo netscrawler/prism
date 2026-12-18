@@ -5,8 +5,8 @@ import (
 	"math"
 	"testing"
 
-	"support_bot/internal/connection"
-	"support_bot/internal/db/sqlcgen"
+	"prism/internal/connection"
+	"prism/internal/db/sqlcgen"
 
 	"github.com/pashagolub/pgxmock/v4"
 	"github.com/prometheus/client_golang/prometheus"
@@ -73,7 +73,7 @@ func assertConnectionsGauge(
 	families, err := registry.Gather()
 	require.NoError(t, err)
 	require.Len(t, families, 1)
-	require.Equal(t, "sbot_connections_total", families[0].GetName())
+	require.Equal(t, "prism_connections_total", families[0].GetName())
 	require.Equal(t, "GAUGE", families[0].GetType().String())
 
 	samples := families[0].GetMetric()

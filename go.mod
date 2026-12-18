@@ -1,4 +1,4 @@
-module support_bot
+module prism
 
 go 1.27.3
 

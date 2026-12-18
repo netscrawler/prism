@@ -5,7 +5,7 @@ import (
 	"errors"
 	"sync"
 
-	"support_bot/internal/auth/ldap"
+	"prism/internal/auth/ldap"
 
 	"github.com/google/uuid"
 )

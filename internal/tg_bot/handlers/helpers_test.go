@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"support_bot/internal/models"
+	"prism/internal/models"
 
 	"github.com/google/uuid"
 )

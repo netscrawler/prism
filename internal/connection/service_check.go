@@ -5,8 +5,8 @@ import (
 	"errors"
 	"time"
 
-	"support_bot/internal/audit"
-	"support_bot/internal/db/sqlcgen"
+	"prism/internal/audit"
+	"prism/internal/db/sqlcgen"
 
 	"github.com/google/uuid"
 )

@@ -9,10 +9,10 @@ import (
 	"testing"
 	"time"
 
-	"support_bot/internal/collector"
-	"support_bot/internal/collector/httpcoll"
-	"support_bot/internal/dsl"
-	"support_bot/internal/pipeline"
+	"prism/internal/collector"
+	"prism/internal/collector/httpcoll"
+	"prism/internal/dsl"
+	"prism/internal/pipeline"
 
 	"github.com/stretchr/testify/require"
 )

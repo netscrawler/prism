@@ -13,10 +13,10 @@ import (
 	"testing"
 	"time"
 
-	"support_bot/internal/export/document"
-	"support_bot/internal/export/layout"
-	"support_bot/internal/export/render/html"
-	"support_bot/internal/export/table"
+	"prism/internal/export/document"
+	"prism/internal/export/layout"
+	"prism/internal/export/render/html"
+	"prism/internal/export/table"
 
 	"github.com/chromedp/chromedp"
 	"github.com/stretchr/testify/require"
@@ -25,7 +25,7 @@ import (
 func TestRenderPaginatedReport(t *testing.T) {
 	t.Parallel()
 
-	pool, err := NewPool(os.Getenv("EXPORT_CHROMIUM_PATH"), 1)
+	pool, err := NewPool(os.Getenv("PRISM_EXPORT_CHROMIUM_PATH"), 1)
 	require.NoError(t, err)
 	t.Cleanup(pool.Close)
 
@@ -199,7 +199,7 @@ func TestRenderPaginatedReport(t *testing.T) {
 func TestRenderReportsOversizedBlock(t *testing.T) {
 	t.Parallel()
 
-	pool, err := NewPool(os.Getenv("EXPORT_CHROMIUM_PATH"), 1)
+	pool, err := NewPool(os.Getenv("PRISM_EXPORT_CHROMIUM_PATH"), 1)
 	require.NoError(t, err)
 	t.Cleanup(pool.Close)
 
@@ -243,7 +243,7 @@ func TestRenderReportsOversizedBlock(t *testing.T) {
 func TestRenderChartsOnRibbon(t *testing.T) {
 	t.Parallel()
 
-	pool, err := NewPool(os.Getenv("EXPORT_CHROMIUM_PATH"), 1)
+	pool, err := NewPool(os.Getenv("PRISM_EXPORT_CHROMIUM_PATH"), 1)
 	require.NoError(t, err)
 	t.Cleanup(pool.Close)
 

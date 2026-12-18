@@ -5,8 +5,8 @@ import (
 	"math"
 	"reflect"
 
-	"support_bot/internal/export/layout"
-	"support_bot/internal/export/table"
+	"prism/internal/export/layout"
+	"prism/internal/export/table"
 
 	"github.com/lucasb-eyer/go-colorful"
 )

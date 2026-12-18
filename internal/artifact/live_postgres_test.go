@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"support_bot/internal/pipeline"
+	"prism/internal/pipeline"
 
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"

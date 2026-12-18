@@ -23,19 +23,19 @@ func RegisterPool(stat func() *pgxpool.Stat) {
 	}
 
 	for _, c := range []prometheus.Collector{
-		gauge("sbot_db_pool_acquired_conns", "Число занятых соединений пула БД.",
+		gauge("prism_db_pool_acquired_conns", "Число занятых соединений пула БД.",
 			func(s *pgxpool.Stat) float64 { return float64(s.AcquiredConns()) }),
-		gauge("sbot_db_pool_idle_conns", "Число простаивающих соединений пула БД.",
+		gauge("prism_db_pool_idle_conns", "Число простаивающих соединений пула БД.",
 			func(s *pgxpool.Stat) float64 { return float64(s.IdleConns()) }),
-		gauge("sbot_db_pool_total_conns", "Общее число соединений пула БД.",
+		gauge("prism_db_pool_total_conns", "Общее число соединений пула БД.",
 			func(s *pgxpool.Stat) float64 { return float64(s.TotalConns()) }),
-		gauge("sbot_db_pool_max_conns", "Максимальный размер пула БД.",
+		gauge("prism_db_pool_max_conns", "Максимальный размер пула БД.",
 			func(s *pgxpool.Stat) float64 { return float64(s.MaxConns()) }),
-		counter("sbot_db_pool_acquire_total", "Число успешных получений соединения из пула БД.",
+		counter("prism_db_pool_acquire_total", "Число успешных получений соединения из пула БД.",
 			func(s *pgxpool.Stat) float64 { return float64(s.AcquireCount()) }),
-		counter("sbot_db_pool_empty_acquire_total", "Число получений соединения при пустом пуле БД (с ожиданием).",
+		counter("prism_db_pool_empty_acquire_total", "Число получений соединения при пустом пуле БД (с ожиданием).",
 			func(s *pgxpool.Stat) float64 { return float64(s.EmptyAcquireCount()) }),
-		counter("sbot_db_pool_acquire_wait_seconds_total", "Суммарное время получения соединения из пула БД, секунды.",
+		counter("prism_db_pool_acquire_wait_seconds_total", "Суммарное время получения соединения из пула БД, секунды.",
 			func(s *pgxpool.Stat) float64 { return s.AcquireDuration().Seconds() }),
 	} {
 		if err := prometheus.Register(c); err != nil {

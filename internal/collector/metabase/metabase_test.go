@@ -6,9 +6,9 @@ import (
 	"strings"
 	"testing"
 
-	collectorpkg "support_bot/internal/collector"
-	"support_bot/internal/connection"
-	"support_bot/internal/export/table"
+	collectorpkg "prism/internal/collector"
+	"prism/internal/connection"
+	"prism/internal/export/table"
 
 	"github.com/stretchr/testify/require"
 )

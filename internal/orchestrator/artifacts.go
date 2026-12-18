@@ -5,10 +5,10 @@ import (
 	"errors"
 	"time"
 
-	"support_bot/internal/artifact"
-	"support_bot/internal/generator"
-	"support_bot/internal/models"
-	"support_bot/internal/pipeline"
+	"prism/internal/artifact"
+	"prism/internal/generator"
+	"prism/internal/models"
+	"prism/internal/pipeline"
 
 	"github.com/google/uuid"
 )

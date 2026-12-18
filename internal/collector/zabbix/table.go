@@ -3,8 +3,8 @@ package zabbix
 import (
 	"encoding/json"
 
-	"support_bot/internal/collector"
-	"support_bot/internal/export/table"
+	"prism/internal/collector"
+	"prism/internal/export/table"
 )
 
 func resultTable(raw json.RawMessage) (*table.Table, error) {

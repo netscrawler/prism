@@ -9,10 +9,10 @@ import (
 	"testing"
 	"time"
 
-	"support_bot/internal/auth/ldap"
-	"support_bot/internal/auth/ldap/ldaptest"
-	"support_bot/internal/db/sqlcgen"
-	"support_bot/internal/testpostgres"
+	"prism/internal/auth/ldap"
+	"prism/internal/auth/ldap/ldaptest"
+	"prism/internal/db/sqlcgen"
+	"prism/internal/testpostgres"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -182,13 +182,13 @@ func ldapSyncMetrics(
 
 	for _, family := range families {
 		switch family.GetName() {
-		case "sbot_ldap_sync_last_success_age_seconds":
+		case "prism_ldap_sync_last_success_age_seconds":
 			require.Len(t, family.GetMetric(), 1)
 
 			age = family.GetMetric()[0].GetGauge().GetValue()
 			foundAge = true
 
-		case "sbot_ldap_sync_errors_total":
+		case "prism_ldap_sync_errors_total":
 			for _, metric := range family.GetMetric() {
 				require.Len(t, metric.GetLabel(), 1)
 

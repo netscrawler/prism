@@ -4,8 +4,8 @@ import (
 	"testing"
 	"time"
 
-	"support_bot/internal/db/sqlcgen"
-	"support_bot/internal/testpostgres"
+	"prism/internal/db/sqlcgen"
+	"prism/internal/testpostgres"
 
 	"github.com/stretchr/testify/require"
 )

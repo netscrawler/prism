@@ -19,16 +19,16 @@ import (
 func NewPool(t *testing.T, migrations string) *pgxpool.Pool {
 	t.Helper()
 
-	dsn := os.Getenv("SBOT_TEST_DATABASE_URL")
+	dsn := os.Getenv("PRISM_TEST_DATABASE_URL")
 	if dsn == "" {
-		t.Skip("set SBOT_TEST_DATABASE_URL to test against PostgreSQL")
+		t.Skip("set PRISM_TEST_DATABASE_URL to test against PostgreSQL")
 	}
 
 	admin, err := pgxpool.New(t.Context(), dsn)
 	require.NoError(t, err)
 	t.Cleanup(admin.Close)
 
-	schema := "sbot_test_" + strings.ReplaceAll(uuid.NewString(), "-", "")
+	schema := "prism_test_" + strings.ReplaceAll(uuid.NewString(), "-", "")
 	identifier := pgx.Identifier{schema}.Sanitize()
 
 	_, err = admin.Exec(t.Context(), "create schema "+identifier)

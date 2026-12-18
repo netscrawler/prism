@@ -86,7 +86,7 @@ func TestMetricsBuildInfo(t *testing.T) {
 	BuildInfo.WithLabelValues("test", "test").Set(1)
 
 	code, body := get(t, func(context.Context) error { return nil }, "/metrics")
-	if code != 200 || !strings.Contains(body, "sbot_build_info") {
-		t.Fatalf("got %d, no sbot_build_info", code)
+	if code != 200 || !strings.Contains(body, "prism_build_info") {
+		t.Fatalf("got %d, no prism_build_info", code)
 	}
 }

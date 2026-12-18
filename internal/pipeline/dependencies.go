@@ -7,9 +7,9 @@ import (
 	"maps"
 	"slices"
 
-	"support_bot/internal/component"
-	"support_bot/internal/connection"
-	"support_bot/internal/dsl"
+	"prism/internal/component"
+	"prism/internal/connection"
+	"prism/internal/dsl"
 )
 
 // ScriptLoader загружает текст библиотечного скрипта по имени.

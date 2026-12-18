@@ -2,7 +2,7 @@
 package shareddelivery
 
 import (
-	"support_bot/internal/models"
+	"prism/internal/models"
 
 	"github.com/google/uuid"
 )

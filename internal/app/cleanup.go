@@ -4,14 +4,14 @@ import (
 	"context"
 	"log/slog"
 
-	"support_bot/internal/artifact"
-	"support_bot/internal/audit"
-	"support_bot/internal/auth"
-	"support_bot/internal/cleanup"
-	"support_bot/internal/config"
-	"support_bot/internal/db/sqlcgen"
-	"support_bot/internal/postgres"
-	"support_bot/internal/store"
+	"prism/internal/artifact"
+	"prism/internal/audit"
+	"prism/internal/auth"
+	"prism/internal/cleanup"
+	"prism/internal/config"
+	"prism/internal/db/sqlcgen"
+	"prism/internal/postgres"
+	"prism/internal/store"
 )
 
 func newCleanup(

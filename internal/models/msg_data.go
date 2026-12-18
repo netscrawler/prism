@@ -3,7 +3,7 @@ package models
 import (
 	"bytes"
 
-	"support_bot/internal/export/layout"
+	"prism/internal/export/layout"
 
 	"github.com/google/uuid"
 )

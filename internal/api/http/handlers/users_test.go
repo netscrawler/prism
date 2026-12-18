@@ -10,9 +10,9 @@ import (
 	"testing"
 	"time"
 
-	"support_bot/internal/api/http/authmw"
-	"support_bot/internal/audit"
-	"support_bot/internal/auth"
+	"prism/internal/api/http/authmw"
+	"prism/internal/audit"
+	"prism/internal/auth"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"

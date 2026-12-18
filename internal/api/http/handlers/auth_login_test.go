@@ -11,10 +11,10 @@ import (
 	"strings"
 	"testing"
 
-	"support_bot/internal/api/http/dto"
-	"support_bot/internal/auth"
-	"support_bot/internal/auth/ldap"
-	"support_bot/internal/auth/ldap/ldaptest"
+	"prism/internal/api/http/dto"
+	"prism/internal/auth"
+	"prism/internal/auth/ldap"
+	"prism/internal/auth/ldap/ldaptest"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"

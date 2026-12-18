@@ -5,11 +5,11 @@ import (
 	"fmt"
 	"testing"
 
-	"support_bot/internal/collector"
-	"support_bot/internal/connection"
-	"support_bot/internal/dsl"
-	"support_bot/internal/export/table"
-	"support_bot/internal/pipeline"
+	"prism/internal/collector"
+	"prism/internal/connection"
+	"prism/internal/dsl"
+	"prism/internal/export/table"
+	"prism/internal/pipeline"
 
 	"github.com/stretchr/testify/require"
 )

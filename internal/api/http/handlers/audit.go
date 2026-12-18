@@ -9,9 +9,9 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"support_bot/internal/audit"
-	"support_bot/internal/db/sqlcgen"
-	"support_bot/internal/pkg/httplib"
+	"prism/internal/audit"
+	"prism/internal/db/sqlcgen"
+	"prism/internal/pkg/httplib"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgtype"

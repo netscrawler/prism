@@ -24,7 +24,7 @@ export function SessionProvider({ children }: PropsWithChildren) {
     setSessionObserver(session);
     void session.check();
 
-    const broadcast = typeof BroadcastChannel === 'undefined' ? null : new BroadcastChannel('sbot-session');
+    const broadcast = typeof BroadcastChannel === 'undefined' ? null : new BroadcastChannel('prism-session');
     channel.current = broadcast;
     if (broadcast) broadcast.onmessage = ({ data }) => {
       if (data === 'changed') void session.check({ foreign: true });

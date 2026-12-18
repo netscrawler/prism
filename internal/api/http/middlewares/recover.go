@@ -4,7 +4,7 @@ import (
 	"net/http"
 	"strings"
 
-	"support_bot/internal/pkg/httplib"
+	"prism/internal/pkg/httplib"
 )
 
 // RecoverMiddleware преобразует панику обработчика в ответ об ошибке сервера.

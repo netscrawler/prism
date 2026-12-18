@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { createClient } from '@hey-api/openapi-ts';
 
 const generated = 'src/shared/api/generated';
-const output = mkdtempSync(join(tmpdir(), 'sbot-api-'));
+const output = mkdtempSync(join(tmpdir(), 'prism-api-'));
 const hint = 'Клиент устарел. Выполните npm --prefix frontend run generate';
 
 try {

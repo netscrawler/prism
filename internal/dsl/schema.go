@@ -6,9 +6,9 @@ import (
 	"fmt"
 	"sync"
 
-	"support_bot/internal/component"
-	"support_bot/internal/models"
-	"support_bot/internal/params"
+	"prism/internal/component"
+	"prism/internal/models"
+	"prism/internal/params"
 
 	"github.com/santhosh-tekuri/jsonschema/v6"
 )
@@ -19,7 +19,7 @@ const (
 	// NodeIDPattern задаёт допустимые идентификаторы узлов отчёта.
 	NodeIDPattern = `^[a-z0-9_]{1,64}$`
 
-	schemaID       = "urn:support-bot:report-dsl-v2"
+	schemaID       = "urn:prism:report-dsl-v2"
 	nodeSchemaURL  = schemaID + "#/properties/nodes/items"
 	reportOutput   = "snk.report"
 	propertiesKey  = "properties"

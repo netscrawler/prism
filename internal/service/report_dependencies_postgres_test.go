@@ -6,11 +6,11 @@ import (
 	"testing"
 	"time"
 
-	"support_bot/internal/auth"
-	"support_bot/internal/connection"
-	"support_bot/internal/db/sqlcgen"
-	"support_bot/internal/deps"
-	"support_bot/internal/testpostgres"
+	"prism/internal/auth"
+	"prism/internal/connection"
+	"prism/internal/db/sqlcgen"
+	"prism/internal/deps"
+	"prism/internal/testpostgres"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgconn"

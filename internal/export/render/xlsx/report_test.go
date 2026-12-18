@@ -3,8 +3,8 @@ package xlsx
 import (
 	"testing"
 
-	"support_bot/internal/export/document"
-	"support_bot/internal/export/layout"
+	"prism/internal/export/document"
+	"prism/internal/export/layout"
 
 	"github.com/stretchr/testify/require"
 	"github.com/xuri/excelize/v2"

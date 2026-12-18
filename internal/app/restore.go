@@ -7,10 +7,10 @@ import (
 	"log/slog"
 	"os/user"
 
-	"support_bot/internal/audit"
-	"support_bot/internal/db"
-	"support_bot/internal/db/sqlcgen"
-	"support_bot/internal/postgres"
+	"prism/internal/audit"
+	"prism/internal/db"
+	"prism/internal/db/sqlcgen"
+	"prism/internal/postgres"
 
 	"github.com/google/uuid"
 )
@@ -47,7 +47,7 @@ func afterRestore(ctx context.Context, pool db.TxBeginner) error {
 		}
 
 		if !locked {
-			return errors.New("active run executor: stop all sbot instances")
+			return errors.New("active run executor: stop all prism instances")
 		}
 
 		if err := q.RevokeRestoredCredentials(ctx); err != nil {

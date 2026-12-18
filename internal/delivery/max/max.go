@@ -10,12 +10,12 @@ import (
 	"net/http"
 	"time"
 
-	"support_bot/internal/delivery/guard"
-	"support_bot/internal/delivery/intent"
-	"support_bot/internal/delivery/outcome"
-	"support_bot/internal/models"
-	"support_bot/internal/pkg/retry"
-	"support_bot/internal/pkg/secret"
+	"prism/internal/delivery/guard"
+	"prism/internal/delivery/intent"
+	"prism/internal/delivery/outcome"
+	"prism/internal/models"
+	"prism/internal/pkg/retry"
+	"prism/internal/pkg/secret"
 
 	maxcli "github.com/max-messenger/max-bot-api-client-go/v2"
 	maxModel "github.com/max-messenger/max-bot-api-client-go/v2/model"

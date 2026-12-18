@@ -4,8 +4,8 @@ import (
 	"log/slog"
 	"net/http"
 
-	"support_bot/internal/pkg/httplib"
-	"support_bot/internal/status"
+	"prism/internal/pkg/httplib"
+	"prism/internal/status"
 )
 
 // SystemStatus публикует снимок состояния сервиса.

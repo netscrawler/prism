@@ -7,8 +7,8 @@ import (
 	"testing"
 	"time"
 
-	"support_bot/internal/audit"
-	"support_bot/internal/models"
+	"prism/internal/audit"
+	"prism/internal/models"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"

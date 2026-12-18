@@ -5,10 +5,10 @@ import (
 	"errors"
 	"testing"
 
-	"support_bot/internal/export/browser"
-	"support_bot/internal/export/document"
-	"support_bot/internal/export/layout"
-	"support_bot/internal/export/table"
+	"prism/internal/export/browser"
+	"prism/internal/export/document"
+	"prism/internal/export/layout"
+	"prism/internal/export/table"
 
 	"github.com/stretchr/testify/require"
 )

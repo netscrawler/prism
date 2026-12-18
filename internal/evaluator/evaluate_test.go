@@ -5,9 +5,9 @@ import (
 	"testing"
 	"time"
 
-	"support_bot/internal/evaluator"
-	"support_bot/internal/export/table"
-	"support_bot/internal/models"
+	"prism/internal/evaluator"
+	"prism/internal/export/table"
+	"prism/internal/models"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"

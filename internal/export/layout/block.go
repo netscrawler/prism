@@ -4,7 +4,7 @@ import (
 	"net/url"
 	"strings"
 
-	"support_bot/internal/export/format"
+	"prism/internal/export/format"
 )
 
 // BlockType определяет вид блока.

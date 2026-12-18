@@ -7,10 +7,10 @@ import (
 	"sync"
 	"time"
 
-	"support_bot/internal/auth"
-	"support_bot/internal/cleanup"
-	"support_bot/internal/db/sqlcgen"
-	"support_bot/internal/postgres"
+	"prism/internal/auth"
+	"prism/internal/cleanup"
+	"prism/internal/db/sqlcgen"
+	"prism/internal/postgres"
 )
 
 // BuildVersion — версия, переданная бинарнику при сборке.

@@ -10,11 +10,11 @@ import (
 	"strings"
 	"time"
 
-	"support_bot/internal/auth"
-	"support_bot/internal/models"
-	"support_bot/internal/shareddelivery"
-	"support_bot/internal/tg_bot/middlewares"
-	"support_bot/internal/tg_bot/service"
+	"prism/internal/auth"
+	"prism/internal/models"
+	"prism/internal/shareddelivery"
+	"prism/internal/tg_bot/middlewares"
+	"prism/internal/tg_bot/service"
 
 	"github.com/google/uuid"
 	"github.com/mymmrac/telego"

@@ -5,7 +5,7 @@ import (
 	"errors"
 	"testing"
 
-	"support_bot/internal/db/sqlcgen"
+	"prism/internal/db/sqlcgen"
 
 	"github.com/pashagolub/pgxmock/v4"
 )

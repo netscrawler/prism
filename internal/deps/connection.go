@@ -6,10 +6,10 @@ import (
 	"fmt"
 	"slices"
 
-	"support_bot/internal/component"
-	"support_bot/internal/connection"
-	"support_bot/internal/db/sqlcgen"
-	"support_bot/internal/dsl"
+	"prism/internal/component"
+	"prism/internal/connection"
+	"prism/internal/db/sqlcgen"
+	"prism/internal/dsl"
 
 	"github.com/google/uuid"
 )

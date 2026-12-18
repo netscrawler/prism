@@ -8,12 +8,12 @@ import (
 	"testing"
 	"time"
 
-	"support_bot/internal/auth"
-	"support_bot/internal/shareddelivery"
-	"support_bot/internal/testpostgres"
-	"support_bot/internal/tg_bot/handlers"
-	"support_bot/internal/tg_bot/middlewares"
-	"support_bot/internal/tg_bot/service"
+	"prism/internal/auth"
+	"prism/internal/shareddelivery"
+	"prism/internal/testpostgres"
+	"prism/internal/tg_bot/handlers"
+	"prism/internal/tg_bot/middlewares"
+	"prism/internal/tg_bot/service"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"

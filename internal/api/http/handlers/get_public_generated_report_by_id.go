@@ -9,13 +9,13 @@ import (
 	"strconv"
 	"time"
 
-	"support_bot/internal/api/http/authmw"
-	httperrors "support_bot/internal/api/http/errors"
-	"support_bot/internal/auth"
-	"support_bot/internal/models"
-	"support_bot/internal/pkg/httplib"
-	"support_bot/internal/runqueue"
-	"support_bot/internal/service"
+	"prism/internal/api/http/authmw"
+	httperrors "prism/internal/api/http/errors"
+	"prism/internal/auth"
+	"prism/internal/models"
+	"prism/internal/pkg/httplib"
+	"prism/internal/runqueue"
+	"prism/internal/service"
 )
 
 // GetGeneratedReportByToken создаёт обработчик публичных отчётов с лимитом генерации по IP.

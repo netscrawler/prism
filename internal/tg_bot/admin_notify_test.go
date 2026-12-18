@@ -8,11 +8,11 @@ import (
 	"path"
 	"testing"
 
-	"support_bot/internal/auth"
-	"support_bot/internal/delivery/telegram"
-	"support_bot/internal/metrics"
-	"support_bot/internal/runlog"
-	"support_bot/internal/tg_bot/service"
+	"prism/internal/auth"
+	"prism/internal/delivery/telegram"
+	"prism/internal/metrics"
+	"prism/internal/runlog"
+	"prism/internal/tg_bot/service"
 
 	"github.com/mymmrac/telego"
 	ta "github.com/mymmrac/telego/telegoapi"

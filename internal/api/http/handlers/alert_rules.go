@@ -8,10 +8,10 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"support_bot/internal/alert"
-	httperrors "support_bot/internal/api/http/errors"
-	"support_bot/internal/models"
-	"support_bot/internal/pkg/httplib"
+	"prism/internal/alert"
+	httperrors "prism/internal/api/http/errors"
+	"prism/internal/models"
+	"prism/internal/pkg/httplib"
 
 	"github.com/google/uuid"
 )

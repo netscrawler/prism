@@ -5,7 +5,7 @@ import (
 	"errors"
 	"log/slog"
 
-	"support_bot/internal/auth"
+	"prism/internal/auth"
 )
 
 func authorizeDelivery(

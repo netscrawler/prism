@@ -7,10 +7,10 @@ import (
 	"testing"
 	"time"
 
-	"support_bot/internal/audit"
-	"support_bot/internal/auth"
-	"support_bot/internal/pkg/secret"
-	"support_bot/internal/testpostgres"
+	"prism/internal/audit"
+	"prism/internal/auth"
+	"prism/internal/pkg/secret"
+	"prism/internal/testpostgres"
 
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"

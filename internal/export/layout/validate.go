@@ -9,7 +9,7 @@ import (
 	"slices"
 	"sync"
 
-	"support_bot/internal/export/format"
+	"prism/internal/export/format"
 
 	"github.com/santhosh-tekuri/jsonschema/v6"
 	"github.com/santhosh-tekuri/jsonschema/v6/kind"

@@ -6,8 +6,8 @@ import (
 	"reflect"
 	"time"
 
-	"support_bot/internal/export/format"
-	"support_bot/internal/export/table"
+	"prism/internal/export/format"
+	"prism/internal/export/table"
 )
 
 func prepareCellFormat(

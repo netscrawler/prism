@@ -5,10 +5,10 @@ import (
 	"encoding/json"
 	"time"
 
-	"support_bot/internal/delivery/guard"
-	"support_bot/internal/models"
-	"support_bot/internal/pipeline"
-	"support_bot/internal/runqueue"
+	"prism/internal/delivery/guard"
+	"prism/internal/models"
+	"prism/internal/pipeline"
+	"prism/internal/runqueue"
 )
 
 func (o *Orchestrator) preview(

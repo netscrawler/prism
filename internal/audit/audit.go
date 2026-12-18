@@ -10,9 +10,9 @@ import (
 	"net/netip"
 	"reflect"
 
-	"support_bot/internal/db"
-	"support_bot/internal/db/sqlcgen"
-	"support_bot/internal/pkg/httplib"
+	"prism/internal/db"
+	"prism/internal/db/sqlcgen"
+	"prism/internal/pkg/httplib"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"

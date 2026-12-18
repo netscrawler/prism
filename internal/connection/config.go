@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"time"
 
-	"support_bot/internal/pkg/secret"
+	"prism/internal/pkg/secret"
 )
 
 // PostgresConfig задаёт подключение и ограничения SQL-запросов к PostgreSQL.

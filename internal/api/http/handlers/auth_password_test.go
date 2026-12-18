@@ -9,9 +9,9 @@ import (
 	"testing"
 	"time"
 
-	"support_bot/internal/api/http/authmw"
-	"support_bot/internal/api/http/dto"
-	"support_bot/internal/auth"
+	"prism/internal/api/http/authmw"
+	"prism/internal/api/http/dto"
+	"prism/internal/auth"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"

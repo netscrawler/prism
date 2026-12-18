@@ -1,6 +1,6 @@
 openapi: 3.1.0
 info:
-  title: support_bot API
+  title: Prism API
   version: "1"
   description: >-
     API личного кабинета. Роли и полномочия описаны у свойства
@@ -149,7 +149,7 @@ paths:
               $ref: "#/components/headers/XRequestID"
             Set-Cookie:
               description: >-
-                sbot_session=<токен>; HttpOnly; Secure; SameSite=Lax; Path=/;
+                prism_session=<токен>; HttpOnly; Secure; SameSite=Lax; Path=/;
                 Max-Age=604800
               schema:
                 type: string
@@ -194,7 +194,7 @@ paths:
           description: Cookie очищена
           headers:
             Set-Cookie:
-              description: sbot_session=; Max-Age=0
+              description: prism_session=; Max-Age=0
               schema:
                 type: string
         "403":
@@ -457,7 +457,7 @@ paths:
               $ref: "#/components/headers/XRequestID"
             Set-Cookie:
               description: >-
-                sbot_session=<новый токен>; HttpOnly; Secure; SameSite=Lax;
+                prism_session=<новый токен>; HttpOnly; Secure; SameSite=Lax;
                 Path=/; Max-Age=604800
               schema:
                 type: string
@@ -4760,7 +4760,7 @@ components:
     cookieAuth:
       type: apiKey
       in: cookie
-      name: sbot_session
+      name: prism_session
     bearerAuth:
       type: http
       scheme: bearer

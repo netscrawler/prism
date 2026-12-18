@@ -10,8 +10,8 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"support_bot/internal/db/sqlcgen"
-	"support_bot/internal/pkg/secret"
+	"prism/internal/db/sqlcgen"
+	"prism/internal/pkg/secret"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -50,7 +50,7 @@ const (
 )
 
 // ErrNoSecretsKey сообщает, что операция требует ключа шифрования.
-var ErrNoSecretsKey = errors.New("SECRETS_KEY is not set")
+var ErrNoSecretsKey = errors.New("PRISM_SECRETS_KEY is not set")
 
 // NewStore принимает запросы на пуле либо в уже открытой транзакции.
 func NewStore(q *sqlcgen.Queries, cipher *secret.Cipher) *Store {

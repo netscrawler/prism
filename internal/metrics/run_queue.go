@@ -6,24 +6,24 @@ import (
 	"math"
 	"time"
 
-	"support_bot/internal/db/sqlcgen"
+	"prism/internal/db/sqlcgen"
 
 	"github.com/prometheus/client_golang/prometheus"
 )
 
 var (
 	runQueueDepth = prometheus.NewDesc(
-		"sbot_run_queue_depth", "Запуски, ожидающие в очереди.", nil, nil,
+		"prism_run_queue_depth", "Запуски, ожидающие в очереди.", nil, nil,
 	)
 	runQueueRunning = prometheus.NewDesc(
-		"sbot_run_queue_running", "Исполняемые запуски.", nil, nil,
+		"prism_run_queue_running", "Исполняемые запуски.", nil, nil,
 	)
 	runQueueRunningByKind = prometheus.NewDesc(
-		"sbot_run_queue_running_by_kind", "Исполняемые запуски по типу.",
+		"prism_run_queue_running_by_kind", "Исполняемые запуски по типу.",
 		[]string{lKind}, nil,
 	)
 	runQueueCompleted = prometheus.NewDesc(
-		"sbot_run_queue_completed",
+		"prism_run_queue_completed",
 		"Завершённые запуски в журнале по состоянию и типу.",
 		[]string{"state", lKind},
 		nil,

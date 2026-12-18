@@ -157,7 +157,7 @@ func TestChartFormats(t *testing.T) {
 func compileFixtureSchema(t *testing.T) *jsonschema.Schema {
 	t.Helper()
 
-	const resource = "urn:support-bot:fixture-report"
+	const resource = "urn:prism:fixture-report"
 
 	doc, err := jsonschema.UnmarshalJSON(bytes.NewReader(JSONSchema()))
 	require.NoError(t, err)
@@ -173,6 +173,7 @@ func compileFixtureSchema(t *testing.T) *jsonschema.Schema {
 
 func TestJSONSchemaDeterministic(t *testing.T) {
 	first := JSONSchema()
+	require.Contains(t, string(first), `"$id":"urn:prism:snk-report"`)
 	require.Contains(
 		t,
 		string(first),
@@ -185,7 +186,7 @@ func TestJSONSchemaDeterministic(t *testing.T) {
 }
 
 func TestJSONSchemaCanBeEmbedded(t *testing.T) {
-	const resource = "urn:support-bot:embedded-report"
+	const resource = "urn:prism:embedded-report"
 
 	doc, err := jsonschema.UnmarshalJSON(bytes.NewReader(JSONSchema()))
 	require.NoError(t, err)

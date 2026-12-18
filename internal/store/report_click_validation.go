@@ -7,9 +7,9 @@ import (
 	"slices"
 	"strings"
 
-	"support_bot/internal/db/sqlcgen"
-	"support_bot/internal/dsl"
-	"support_bot/internal/params"
+	"prism/internal/db/sqlcgen"
+	"prism/internal/dsl"
+	"prism/internal/params"
 
 	"github.com/jackc/pgx/v5"
 )

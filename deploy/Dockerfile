@@ -10,16 +10,16 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     fonts-liberation \
     && rm -rf /var/lib/apt/lists/*
 
-RUN groupadd -r bot && useradd -r -g bot -d /sbot bot
+RUN groupadd -r prism && useradd -r -g prism -d /prism prism
 
-WORKDIR /sbot
+WORKDIR /prism
 
-COPY bin/sbot .
+COPY bin/prism .
 
-RUN chown -R bot:bot /sbot
+RUN chown -R prism:prism /prism
 
-USER bot
+USER prism
 
 EXPOSE 8080
 
-ENTRYPOINT ["./sbot"]
+ENTRYPOINT ["./prism"]

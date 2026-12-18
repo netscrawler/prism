@@ -7,14 +7,14 @@ import (
 	"net/http"
 	"net/netip"
 
-	openapi "support_bot/docs/api"
-	"support_bot/internal/api/http/authmw"
-	"support_bot/internal/api/http/handlers"
-	"support_bot/internal/api/http/middlewares"
-	"support_bot/internal/auth"
-	"support_bot/internal/pkg/httplib"
-	"support_bot/internal/shareddelivery"
-	"support_bot/internal/web"
+	openapi "prism/docs/api"
+	"prism/internal/api/http/authmw"
+	"prism/internal/api/http/handlers"
+	"prism/internal/api/http/middlewares"
+	"prism/internal/auth"
+	"prism/internal/pkg/httplib"
+	"prism/internal/shareddelivery"
+	"prism/internal/web"
 )
 
 // Server объединяет HTTP-сервер, маршруты и конфигурацию.

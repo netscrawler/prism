@@ -11,15 +11,15 @@ import (
 	"testing"
 	"time"
 
-	"support_bot/internal/config"
-	"support_bot/internal/delivery/smb"
-	"support_bot/internal/delivery/smtp"
-	maxbot "support_bot/internal/max_bot"
-	"support_bot/internal/pkg/retry"
-	"support_bot/internal/pkg/secret"
-	"support_bot/internal/postgres"
-	tgbot "support_bot/internal/tg_bot"
-	"support_bot/internal/web"
+	"prism/internal/config"
+	"prism/internal/delivery/smb"
+	"prism/internal/delivery/smtp"
+	maxbot "prism/internal/max_bot"
+	"prism/internal/pkg/retry"
+	"prism/internal/pkg/secret"
+	"prism/internal/postgres"
+	tgbot "prism/internal/tg_bot"
+	"prism/internal/web"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -130,29 +130,42 @@ func TestConfigSource(t *testing.T) {
 	dir := t.TempDir()
 	t.Chdir(dir)
 	t.Setenv("CONFIG_PATH", "")
-	t.Setenv("DATABASE_HOST", "from-env")
+	t.Setenv("PRISM_CONFIG_PATH", "")
+	t.Setenv("PRISM_DATABASE_HOST", "from-env")
+	t.Setenv("PRISM_DATABASE_NAME", "")
+	require.NoError(t, os.Unsetenv("PRISM_DATABASE_NAME"))
 
 	cfg, err := config.Load("")
 	require.NoError(t, err)
 	require.Equal(t, "from-env", cfg.Database.Host)
+	require.Equal(t, "prism", cfg.Database.Name)
 
 	for _, name := range []string{"not-found.yaml", "not-found.env"} {
-		t.Setenv("CONFIG_PATH", name)
+		t.Setenv("PRISM_CONFIG_PATH", name)
 
 		_, err = config.Load("")
 		require.ErrorIs(t, err, os.ErrNotExist)
 	}
 
-	t.Setenv("CONFIG_PATH", "")
+	t.Setenv("PRISM_CONFIG_PATH", "")
 
 	_, err = config.Load("not-found.yaml")
+	require.ErrorIs(t, err, os.ErrNotExist)
+
+	t.Setenv("CONFIG_PATH", "restored.yaml")
+
+	_, err = config.Load("")
+	require.ErrorContains(t, err, "PRISM_CONFIG_PATH")
+
+	_, err = config.Load("explicit.yaml")
 	require.ErrorIs(t, err, os.ErrNotExist)
 }
 
 func TestConfigDatabasePrecedence(t *testing.T) {
 	t.Chdir(t.TempDir())
 	t.Setenv("CONFIG_PATH", "")
-	t.Setenv("DATABASE_HOST", "process")
+	t.Setenv("PRISM_CONFIG_PATH", "")
+	t.Setenv("PRISM_DATABASE_HOST", "process")
 
 	require.NoError(
 		t,
@@ -160,11 +173,15 @@ func TestConfigDatabasePrecedence(t *testing.T) {
 	)
 	require.NoError(
 		t,
-		os.WriteFile(".env", []byte("DATABASE_HOST=local\n"), 0o600),
+		os.WriteFile(".env", []byte("PRISM_DATABASE_HOST=local\n"), 0o600),
 	)
 	require.NoError(
 		t,
-		os.WriteFile("selected.env", []byte("DATABASE_HOST=selected\n"), 0o600),
+		os.WriteFile(
+			"selected.env",
+			[]byte("PRISM_DATABASE_HOST=selected\n"),
+			0o600,
+		),
 	)
 
 	for _, tc := range []struct{ file, host string }{
@@ -176,21 +193,62 @@ func TestConfigDatabasePrecedence(t *testing.T) {
 	}
 }
 
+// TestPrismConfigPath проверяет переход с сохранением имени существующей БД.
+func TestPrismConfigPath(t *testing.T) {
+	t.Chdir(t.TempDir())
+	t.Setenv("PRISM_CONFIG_PATH", "selected.env")
+	t.Setenv("PRISM_DATABASE_NAME", "from-process")
+	require.NoError(
+		t,
+		os.WriteFile(
+			"selected.env",
+			[]byte("PRISM_DATABASE_NAME=existing\n"),
+			0o600,
+		),
+	)
+
+	cfg, err := config.Load("")
+	require.NoError(t, err)
+	require.Equal(t, "existing", cfg.Database.Name)
+}
+
+// TestPrismSecretsKey проверяет расшифровку сохранённого до переименования секрета.
+func TestPrismSecretsKey(t *testing.T) {
+	t.Setenv(
+		"PRISM_SECRETS_KEY",
+		"AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
+	)
+
+	cfg := loadYAML(t, "{}\n")
+	cipher, err := secret.NewCipher(cfg.Secrets.Key.Value())
+	require.NoError(t, err)
+
+	plain, err := cipher.Decrypt(
+		"token",
+		"example.com",
+		"AAECAwQFBgcICQoLMWO6bqDTN0fwsvmNttQ8M0BE0O5f",
+	)
+	require.NoError(t, err)
+	require.Equal(t, "value", plain)
+}
+
 // TestEnvFileError проверяет, что ошибка разбора не выводит строки с паролем.
 func TestEnvFileError(t *testing.T) {
 	const canary = "test-bootstrap-canary"
 
+	t.Setenv("CONFIG_PATH", "")
+
 	for _, name := range []string{"", "setup.env", "setup.ENV"} {
 		t.Run("file-"+name, func(t *testing.T) {
 			t.Chdir(t.TempDir())
-			t.Setenv("CONFIG_PATH", "")
+			t.Setenv("PRISM_CONFIG_PATH", "")
 
 			file := name
 			if file == "" {
 				file = ".env"
 			}
 
-			data := []byte("SBOT_BOOTSTRAP_ADMIN_PASSWORD=\"" + canary)
+			data := []byte("PRISM_BOOTSTRAP_ADMIN_PASSWORD=\"" + canary)
 			require.NoError(t, os.WriteFile(file, data, 0o600))
 
 			_, err := config.Load(name)
@@ -203,7 +261,7 @@ func TestEnvFileError(t *testing.T) {
 
 // TestLoadExport проверяет настройки Chromium и лимит рендеров.
 func TestLoadExport(t *testing.T) {
-	for _, key := range []string{"EXPORT_CHROMIUM_PATH", "JOBS_CONCURRENCY"} {
+	for _, key := range []string{"PRISM_EXPORT_CHROMIUM_PATH", "PRISM_JOBS_CONCURRENCY"} {
 		t.Setenv(key, "")
 		require.NoError(t, os.Unsetenv(key))
 	}
@@ -228,8 +286,8 @@ func TestLoadExport(t *testing.T) {
 }
 
 func TestLoadReportTimezone(t *testing.T) {
-	t.Setenv("REPORT_TIMEZONE", "")
-	require.NoError(t, os.Unsetenv("REPORT_TIMEZONE"))
+	t.Setenv("PRISM_REPORT_TIMEZONE", "")
+	require.NoError(t, os.Unsetenv("PRISM_REPORT_TIMEZONE"))
 
 	cfg := loadYAML(t, "{}\n")
 	require.Equal(t, "Europe/Moscow", cfg.ReportTimezone)
@@ -249,11 +307,11 @@ func TestLoadArtifactSettings(t *testing.T) {
 	require.Equal(t, config.Default().Run, cfg.Run)
 	require.Equal(t, config.Default().Retention, cfg.Retention)
 
-	t.Setenv("ARTIFACTS_RETENTION", "12h")
+	t.Setenv("PRISM_ARTIFACTS_RETENTION", "12h")
 
 	cfg = loadYAML(t, `
 storage:
-  path: /var/lib/sbot
+  path: /var/lib/prism
   max_bytes: 4096
 run:
   max_result_bytes: 1024
@@ -263,14 +321,14 @@ retention:
 runs:
   retention: 72h
 `)
-	require.Equal(t, "/var/lib/sbot", cfg.Storage.Path)
+	require.Equal(t, "/var/lib/prism", cfg.Storage.Path)
 	require.EqualValues(t, 4096, cfg.Storage.MaxBytes)
 	require.EqualValues(t, 1024, cfg.Run.MaxResultBytes)
 	require.EqualValues(t, 2048, cfg.Run.WorkspaceMaxBytes)
 	require.Equal(t, 12*time.Hour, cfg.Retention.Artifacts)
 	require.Equal(t, 72*time.Hour, cfg.Runs.Retention)
 
-	t.Setenv("ARTIFACTS_RETENTION", "0s")
+	t.Setenv("PRISM_ARTIFACTS_RETENTION", "0s")
 
 	cfg = loadYAML(t, `
 web:
@@ -303,7 +361,7 @@ func TestAuditRetention(t *testing.T) {
 	cfg = loadYAML(t, "retention:\n  audit: 8784h\n")
 	require.Equal(t, 366*day, cfg.Retention.Audit)
 
-	t.Setenv("AUDIT_RETENTION", "8736h")
+	t.Setenv("PRISM_AUDIT_RETENTION", "8736h")
 
 	cfg = loadYAML(t, "retention:\n  audit: 8760h\n")
 	require.Equal(t, 364*day, cfg.Retention.Audit)
@@ -312,8 +370,8 @@ func TestAuditRetention(t *testing.T) {
 
 // TestRunRetention проверяет значение по умолчанию и отклонение неположительных сроков.
 func TestRunRetention(t *testing.T) {
-	t.Setenv("RUNS_RETENTION", "")
-	require.NoError(t, os.Unsetenv("RUNS_RETENTION"))
+	t.Setenv("PRISM_RUNS_RETENTION", "")
+	require.NoError(t, os.Unsetenv("PRISM_RUNS_RETENTION"))
 
 	cfg := loadYAML(t, "{}\n")
 	require.Equal(t, config.Default().Runs.Retention, cfg.Runs.Retention)
@@ -327,7 +385,7 @@ func TestRunRetention(t *testing.T) {
 	}
 
 	for _, value := range []string{"0s", "-1h"} {
-		t.Setenv("RUNS_RETENTION", value)
+		t.Setenv("PRISM_RUNS_RETENTION", value)
 
 		cfg = loadYAML(t, "runs:\n  retention: 72h\n")
 		require.ErrorContains(t, cfg.Validate(), wantError)
@@ -336,8 +394,8 @@ func TestRunRetention(t *testing.T) {
 
 func TestLoadJobs(t *testing.T) {
 	for _, key := range []string{
-		"JOBS_CONCURRENCY", "JOBS_QUEUE_SIZE", "JOBS_RUN_TIMEOUT",
-		"JOBS_QUEUE_TIMEOUT", "JOBS_SHUTDOWN_TIMEOUT",
+		"PRISM_JOBS_CONCURRENCY", "PRISM_JOBS_QUEUE_SIZE", "PRISM_JOBS_RUN_TIMEOUT",
+		"PRISM_JOBS_QUEUE_TIMEOUT", "PRISM_JOBS_SHUTDOWN_TIMEOUT",
 	} {
 		t.Setenv(key, "")
 		require.NoError(t, os.Unsetenv(key))
@@ -372,10 +430,10 @@ func TestLoadJobs(t *testing.T) {
 		)
 	}
 
-	t.Setenv("JOBS_QUEUE_SIZE", "14")
-	t.Setenv("JOBS_RUN_TIMEOUT", "2m")
-	t.Setenv("JOBS_QUEUE_TIMEOUT", "3m")
-	t.Setenv("JOBS_SHUTDOWN_TIMEOUT", "1m")
+	t.Setenv("PRISM_JOBS_QUEUE_SIZE", "14")
+	t.Setenv("PRISM_JOBS_RUN_TIMEOUT", "2m")
+	t.Setenv("PRISM_JOBS_QUEUE_TIMEOUT", "3m")
+	t.Setenv("PRISM_JOBS_SHUTDOWN_TIMEOUT", "1m")
 
 	cfg = loadYAML(t, "jobs:\n  queue_size: 12\n")
 	require.Equal(t, 14, cfg.Jobs.QueueSize)
@@ -444,8 +502,8 @@ http_sources:
 extra_setting: ignored
 database:
   host: database.example
-  user: sbot
-  name: sbot
+  user: prism
+  name: prism
 telegram:
   telegram_token: test-token
 `)
@@ -517,7 +575,7 @@ func TestValidate(t *testing.T) {
 		{
 			name:    "secrets key 16 байт",
 			mutate:  func(c *config.Config) { c.Secrets.Key = "AAAAAAAAAAAAAAAAAAAAAA==" },
-			wantErr: []string{"SECRETS_KEY", "32 bytes"},
+			wantErr: []string{"PRISM_SECRETS_KEY", "32 bytes"},
 		},
 		{
 			name: "secrets key 32 байта",

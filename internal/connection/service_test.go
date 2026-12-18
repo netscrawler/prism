@@ -6,8 +6,8 @@ import (
 	"errors"
 	"testing"
 
-	"support_bot/internal/db/sqlcgen"
-	"support_bot/internal/pkg/secret"
+	"prism/internal/db/sqlcgen"
+	"prism/internal/pkg/secret"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"

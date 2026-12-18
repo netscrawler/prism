@@ -6,7 +6,7 @@ import (
 	"math"
 	"time"
 
-	"support_bot/internal/connection"
+	"prism/internal/connection"
 
 	"github.com/prometheus/client_golang/prometheus"
 )
@@ -23,7 +23,7 @@ func RegisterConnections(source *connection.Source) {
 func newConnectionsGauge(source *connection.Source) prometheus.GaugeFunc {
 	//nolint:promlinter // Имя gauge задано в OpenSpec S1.1.
 	return prometheus.NewGaugeFunc(prometheus.GaugeOpts{
-		Namespace:   "sbot",
+		Namespace:   "prism",
 		Name:        "connections_total",
 		Help:        "Число подключений в PostgreSQL.",
 		ConstLabels: prometheus.Labels{"source": string(connection.DBMode)},

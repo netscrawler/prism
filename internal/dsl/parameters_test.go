@@ -5,8 +5,8 @@ import (
 	"strings"
 	"testing"
 
-	"support_bot/internal/dsl"
-	"support_bot/internal/params"
+	"prism/internal/dsl"
+	"prism/internal/params"
 
 	"github.com/stretchr/testify/require"
 )

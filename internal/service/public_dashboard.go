@@ -7,11 +7,11 @@ import (
 	"os"
 	"slices"
 
-	"support_bot/internal/db/sqlcgen"
-	"support_bot/internal/dsl"
-	"support_bot/internal/export/layout"
-	"support_bot/internal/models"
-	"support_bot/internal/runqueue"
+	"prism/internal/db/sqlcgen"
+	"prism/internal/dsl"
+	"prism/internal/export/layout"
+	"prism/internal/models"
+	"prism/internal/runqueue"
 
 	"github.com/jackc/pgx/v5"
 )

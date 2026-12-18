@@ -3,8 +3,8 @@ package deps
 import (
 	"testing"
 
-	"support_bot/internal/connection"
-	"support_bot/internal/db/sqlcgen"
+	"prism/internal/connection"
+	"prism/internal/db/sqlcgen"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgtype"

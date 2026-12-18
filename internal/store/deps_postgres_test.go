@@ -3,8 +3,8 @@ package store
 import (
 	"testing"
 
-	"support_bot/internal/db/sqlcgen"
-	"support_bot/internal/deps"
+	"prism/internal/db/sqlcgen"
+	"prism/internal/deps"
 
 	"github.com/stretchr/testify/require"
 )

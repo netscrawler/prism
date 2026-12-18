@@ -8,7 +8,7 @@ import (
 	"fmt"
 	"net/http"
 
-	"support_bot/internal/delivery/outcome"
+	"prism/internal/delivery/outcome"
 
 	"github.com/mymmrac/telego/telegoapi"
 )

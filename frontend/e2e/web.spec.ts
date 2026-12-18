@@ -9,6 +9,12 @@ test('@F01 прямая ссылка переживает обновление �
   });
 
   expect((await page.goto('/reports/42'))?.status()).toBe(200);
+  await expect(page).toHaveTitle('Кабинет отчётов · Prism');
+  const brand = page.getByRole('banner').getByText('Prism', { exact: true });
+  await expect(brand).toBeVisible();
+  const logo = brand.locator('img');
+  await expect(logo).toHaveAttribute('alt', '');
+  await expect.poll(() => logo.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBeGreaterThan(0);
   const title = page.getByRole('heading', { name: 'Кабинет отчётов' });
   await expect(title).toBeVisible();
   expect((await page.reload())?.status()).toBe(200);

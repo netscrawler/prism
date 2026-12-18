@@ -5,10 +5,10 @@ import (
 	"errors"
 	"fmt"
 
-	"support_bot/internal/connection"
-	"support_bot/internal/db/sqlcgen"
-	"support_bot/internal/deps"
-	"support_bot/internal/dsl"
+	"prism/internal/connection"
+	"prism/internal/db/sqlcgen"
+	"prism/internal/deps"
+	"prism/internal/dsl"
 
 	"github.com/jackc/pgx/v5"
 )

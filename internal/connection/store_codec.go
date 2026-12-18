@@ -5,7 +5,7 @@ import (
 	"reflect"
 	"strings"
 
-	"support_bot/internal/pkg/secret"
+	"prism/internal/pkg/secret"
 
 	"github.com/jackc/pgx/v5"
 )

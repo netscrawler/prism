@@ -11,10 +11,10 @@ import (
 	"strconv"
 	"strings"
 
-	"support_bot/internal/api/http/errors"
-	"support_bot/internal/audit"
-	"support_bot/internal/auth"
-	"support_bot/internal/pkg/httplib"
+	"prism/internal/api/http/errors"
+	"prism/internal/audit"
+	"prism/internal/auth"
+	"prism/internal/pkg/httplib"
 )
 
 var (

@@ -7,9 +7,9 @@ import (
 	"testing"
 	"time"
 
-	"support_bot/internal/models"
-	"support_bot/internal/runqueue"
-	"support_bot/internal/testpostgres"
+	"prism/internal/models"
+	"prism/internal/runqueue"
+	"prism/internal/testpostgres"
 
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"

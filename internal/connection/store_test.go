@@ -4,9 +4,9 @@ import (
 	"encoding/base64"
 	"testing"
 
-	"support_bot/internal/connection"
-	"support_bot/internal/db/sqlcgen"
-	"support_bot/internal/pkg/secret"
+	"prism/internal/connection"
+	"prism/internal/db/sqlcgen"
+	"prism/internal/pkg/secret"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgtype"
@@ -249,7 +249,7 @@ func TestStoreRequiresKeyOnlyForSecretValues(t *testing.T) {
 
 	_, err := store.Insert(t.Context(), connection.Grafana, "ops",
 		connection.GrafanaConfig{Token: "test-token"}, connection.Actor{})
-	require.ErrorContains(t, err, "SECRETS_KEY")
+	require.ErrorContains(t, err, "PRISM_SECRETS_KEY")
 
 	pool.ExpectExec("insert into connections").
 		WithArgs(
@@ -322,7 +322,7 @@ func TestStoreGetWithoutKey(t *testing.T) {
 	)
 
 	_, err := store.Get(t.Context(), connection.Grafana, "ops")
-	require.ErrorContains(t, err, "SECRETS_KEY")
+	require.ErrorContains(t, err, "PRISM_SECRETS_KEY")
 }
 
 func TestStoreRejectsCredentialsFromStoredPublicProperties(t *testing.T) {

@@ -43,15 +43,15 @@ const (
 // LogConfig задаёт уровень, формат, выходы и исключаемые поля журнала.
 type LogConfig struct {
 	// Level задаёт профиль уровня журналирования.
-	Level string `comment:"Профиль логирования (debug - уровень DEBUG|prod - Уровень INFO|test - Уровень DEBUG + add source)" env:"LOG_LEVEL" env-default:"prod" yaml:"level"`
+	Level string `comment:"Профиль логирования (debug - уровень DEBUG|prod - Уровень INFO|test - Уровень DEBUG + add source)" env:"PRISM_LOG_LEVEL" env-default:"prod" yaml:"level"`
 	// File задаёт путь к файлу журнала.
-	File string `comment:"Путь к файлу куда писать логи(работает только если в output есть file)" env:"LOG_FILE" yaml:"file"`
+	File string `comment:"Путь к файлу куда писать логи(работает только если в output есть file)" env:"PRISM_LOG_FILE" yaml:"file"`
 	// Output перечисляет выходы журнала.
-	Output []string `comment:"Вывод логов: (stdout|stdin|stderr|file) поддерживает несколько" env:"LOG_OUTPUT" env-default:"stdout" yaml:"output"`
+	Output []string `comment:"Вывод логов: (stdout|stdin|stderr|file) поддерживает несколько" env:"PRISM_LOG_OUTPUT" env-default:"stdout" yaml:"output"`
 	// Format задаёт текстовый или JSON-формат записей.
-	Format string `comment:"Формат в котором пишутся логи: (json|text)" env:"LOG_FORMAT" env-default:"text" yaml:"format"`
+	Format string `comment:"Формат в котором пишутся логи: (json|text)" env:"PRISM_LOG_FORMAT" env-default:"text" yaml:"format"`
 	// Exclude перечисляет стандартные поля, исключаемые из записей.
-	Exclude []string `comment:"Список стандартных полей для исключения (time, level, msg, source)" env:"LOG_EXCLUDE" yaml:"exclude"`
+	Exclude []string `comment:"Список стандартных полей для исключения (time, level, msg, source)" env:"PRISM_LOG_EXCLUDE" yaml:"exclude"`
 }
 
 // Default заполняет отсутствующие настройки журнала значениями по умолчанию.

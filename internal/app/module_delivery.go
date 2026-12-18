@@ -4,12 +4,12 @@ import (
 	"context"
 	"log/slog"
 
-	"support_bot/internal/config"
-	"support_bot/internal/delivery"
-	maxadp "support_bot/internal/delivery/max"
-	"support_bot/internal/delivery/smb"
-	"support_bot/internal/delivery/smtp"
-	"support_bot/internal/delivery/telegram"
+	"prism/internal/config"
+	"prism/internal/delivery"
+	maxadp "prism/internal/delivery/max"
+	"prism/internal/delivery/smb"
+	"prism/internal/delivery/smtp"
+	"prism/internal/delivery/telegram"
 
 	maxcli "github.com/max-messenger/max-bot-api-client-go/v2"
 	"github.com/mymmrac/telego"

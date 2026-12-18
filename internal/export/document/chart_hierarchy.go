@@ -3,8 +3,8 @@ package document
 import (
 	"fmt"
 
-	"support_bot/internal/export/layout"
-	"support_bot/internal/export/table"
+	"prism/internal/export/layout"
+	"prism/internal/export/table"
 )
 
 func checkChartHierarchy(points []ChartPoint, kind layout.ChartKind) error {

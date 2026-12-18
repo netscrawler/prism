@@ -4,9 +4,9 @@ package document
 import (
 	"time"
 
-	"support_bot/internal/export/format"
-	"support_bot/internal/export/layout"
-	"support_bot/internal/export/table"
+	"prism/internal/export/format"
+	"prism/internal/export/layout"
+	"prism/internal/export/table"
 )
 
 // Doc содержит общие данные для всех рендеров.

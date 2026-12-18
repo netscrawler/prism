@@ -6,7 +6,7 @@ import (
 	"errors"
 	"strings"
 
-	"support_bot/internal/pkg/secret"
+	"prism/internal/pkg/secret"
 )
 
 func executeAssert(

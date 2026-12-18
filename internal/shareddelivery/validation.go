@@ -9,10 +9,10 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"support_bot/internal/db/sqlcgen"
-	"support_bot/internal/keys"
-	"support_bot/internal/models"
-	"support_bot/internal/pkg/text"
+	"prism/internal/db/sqlcgen"
+	"prism/internal/keys"
+	"prism/internal/models"
+	"prism/internal/pkg/text"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"

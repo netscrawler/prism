@@ -5,9 +5,9 @@ import (
 	"slices"
 	"time"
 
-	"support_bot/internal/export/document"
-	"support_bot/internal/export/format"
-	"support_bot/internal/export/layout"
+	"prism/internal/export/document"
+	"prism/internal/export/format"
+	"prism/internal/export/layout"
 )
 
 func cartesian(chart *document.ChartView, opt option) {

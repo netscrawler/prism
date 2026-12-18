@@ -6,10 +6,10 @@ import (
 	"log/slog"
 	"net/http"
 
-	"support_bot/internal/api/http/dto"
-	"support_bot/internal/auth"
-	"support_bot/internal/connection"
-	"support_bot/internal/pkg/httplib"
+	"prism/internal/api/http/dto"
+	"prism/internal/auth"
+	"prism/internal/connection"
+	"prism/internal/pkg/httplib"
 
 	"github.com/google/uuid"
 )

@@ -1,13 +1,14 @@
 services:
-  bottst:
+  prism:
+    image: prism:local
     build: .
-    container_name: bottst
+    container_name: prism
     ports:
       - "8080:8080"
     environment:
-      - CONFIG_PATH=/sbot/config/local_docker.yaml
+      - PRISM_CONFIG_PATH=/etc/prism/config.yaml
     volumes:
-      - ./config:/sbot/config:ro
+      - ./config/local_docker.yaml:/etc/prism/config.yaml:ro
     depends_on:
       db:
         condition: service_healthy
@@ -15,12 +16,12 @@ services:
       - internal
   db:
     image: postgres:9.6
-    container_name: stats_db
+    container_name: prism_db
     restart: unless-stopped
     environment:
       POSTGRES_USER: postgres
       POSTGRES_PASSWORD: postgres
-      POSTGRES_DB: bottst
+      POSTGRES_DB: prism
     ports:
       - "5433:5432"
     command: postgres
@@ -47,4 +48,4 @@ services:
 
 networks:
   internal:
-    name: bottst
+    name: prism

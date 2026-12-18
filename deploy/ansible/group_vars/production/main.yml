@@ -1,7 +1,7 @@
 # Каталог на сервере для systemd-релизов: {{ release_path }}/releases/<ts>,
 # симлинк {{ release_path }}/current указывает на активный релиз.
-release_path: /srv/sbot
-service_user: sbot
+release_path: /srv/prism
+service_user: prism
 http_port: 8080
 # Сколько последних релизов хранить на сервере при деплое через systemd.
 keep_releases: 5

@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"strconv"
 
-	"support_bot/internal/db/sqlcgen"
+	"prism/internal/db/sqlcgen"
 
 	"github.com/jackc/pgx/v5/pgtype"
 )

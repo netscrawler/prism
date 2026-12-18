@@ -15,12 +15,12 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"support_bot/internal/collector"
-	"support_bot/internal/connection"
-	"support_bot/internal/export/table"
-	"support_bot/internal/pkg/httplib"
-	"support_bot/internal/pkg/retry"
-	"support_bot/internal/pkg/secret"
+	"prism/internal/collector"
+	"prism/internal/connection"
+	"prism/internal/export/table"
+	"prism/internal/pkg/httplib"
+	"prism/internal/pkg/retry"
+	"prism/internal/pkg/secret"
 )
 
 // Настройки HTTP-сборщика задают ограничения ответа и поддерживаемые способы авторизации.

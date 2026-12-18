@@ -12,9 +12,9 @@ import (
 	"testing"
 	"time"
 
-	"support_bot/internal/export/browser"
-	"support_bot/internal/export/document"
-	"support_bot/internal/export/layout"
+	"prism/internal/export/browser"
+	"prism/internal/export/document"
+	"prism/internal/export/layout"
 
 	"github.com/stretchr/testify/require"
 	"github.com/xuri/excelize/v2"
@@ -23,7 +23,7 @@ import (
 func TestRenderRasterChartsWithPagedFormats(t *testing.T) {
 	t.Parallel()
 
-	pool, err := browser.NewPool(os.Getenv("EXPORT_CHROMIUM_PATH"), 1)
+	pool, err := browser.NewPool(os.Getenv("PRISM_EXPORT_CHROMIUM_PATH"), 1)
 	require.NoError(t, err)
 	t.Cleanup(pool.Close)
 
@@ -59,7 +59,7 @@ func TestRenderRasterChartsWithPagedFormats(t *testing.T) {
 func TestRenderRasterChartsAfterPaginationError(t *testing.T) {
 	t.Parallel()
 
-	pool, err := browser.NewPool(os.Getenv("EXPORT_CHROMIUM_PATH"), 1)
+	pool, err := browser.NewPool(os.Getenv("PRISM_EXPORT_CHROMIUM_PATH"), 1)
 	require.NoError(t, err)
 	t.Cleanup(pool.Close)
 

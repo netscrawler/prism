@@ -4,7 +4,7 @@ package models_test
 import (
 	"testing"
 
-	"support_bot/internal/models"
+	"prism/internal/models"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"

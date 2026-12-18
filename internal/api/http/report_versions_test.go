@@ -7,8 +7,8 @@ import (
 	"strings"
 	"testing"
 
-	"support_bot/internal/auth"
-	"support_bot/internal/pkg/httplib"
+	"prism/internal/auth"
+	"prism/internal/pkg/httplib"
 
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"

@@ -8,10 +8,10 @@ import (
 	"net/netip"
 	"testing"
 
-	"support_bot/internal/api/http/handlers"
-	"support_bot/internal/runqueue"
-	"support_bot/internal/service"
-	"support_bot/internal/web"
+	"prism/internal/api/http/handlers"
+	"prism/internal/runqueue"
+	"prism/internal/service"
+	"prism/internal/web"
 
 	"github.com/stretchr/testify/require"
 )

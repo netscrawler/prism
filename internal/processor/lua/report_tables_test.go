@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"support_bot/internal/export/table"
+	"prism/internal/export/table"
 
 	"github.com/stretchr/testify/require"
 	luaEngine "github.com/yuin/gopher-lua"

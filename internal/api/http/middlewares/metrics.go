@@ -6,7 +6,7 @@ import (
 	"strings"
 	"time"
 
-	"support_bot/internal/metrics"
+	"prism/internal/metrics"
 )
 
 // Metrics считает HTTP-запросы и измеряет их длительность по шаблону маршрута.

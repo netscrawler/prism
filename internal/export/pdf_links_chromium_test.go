@@ -9,8 +9,8 @@ import (
 	"testing"
 	"time"
 
-	"support_bot/internal/export/browser"
-	"support_bot/internal/export/layout"
+	"prism/internal/export/browser"
+	"prism/internal/export/layout"
 
 	"github.com/stretchr/testify/require"
 )
@@ -54,7 +54,7 @@ func TestPDFLinksUseResolvedSourceRows(t *testing.T) {
 		},
 	}})
 
-	pool, err := browser.NewPool(os.Getenv("EXPORT_CHROMIUM_PATH"), 1)
+	pool, err := browser.NewPool(os.Getenv("PRISM_EXPORT_CHROMIUM_PATH"), 1)
 	require.NoError(t, err)
 	t.Cleanup(pool.Close)
 	in.Browser = pool

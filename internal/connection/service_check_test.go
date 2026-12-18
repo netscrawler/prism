@@ -8,8 +8,8 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	"support_bot/internal/audit"
-	"support_bot/internal/db/sqlcgen"
+	"prism/internal/audit"
+	"prism/internal/db/sqlcgen"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgtype"

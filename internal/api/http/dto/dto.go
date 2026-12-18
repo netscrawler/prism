@@ -2,9 +2,9 @@
 package dto
 
 import (
-	"support_bot/internal/audit"
-	"support_bot/internal/auth"
-	"support_bot/internal/db/sqlcgen"
+	"prism/internal/audit"
+	"prism/internal/auth"
+	"prism/internal/db/sqlcgen"
 
 	"github.com/google/uuid"
 )

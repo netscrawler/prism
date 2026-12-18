@@ -21,7 +21,7 @@ func TestPoolRestartsChromium(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
 	defer cancel()
 
-	pool, err := NewPool(os.Getenv("EXPORT_CHROMIUM_PATH"), 2)
+	pool, err := NewPool(os.Getenv("PRISM_EXPORT_CHROMIUM_PATH"), 2)
 	require.NoError(t, err)
 	t.Cleanup(pool.Close)
 
@@ -64,7 +64,7 @@ func TestRunHTMLCancelsBlockedChromium(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
 	defer cancel()
 
-	pool, err := NewPool(os.Getenv("EXPORT_CHROMIUM_PATH"), 1)
+	pool, err := NewPool(os.Getenv("PRISM_EXPORT_CHROMIUM_PATH"), 1)
 	require.NoError(t, err)
 	t.Cleanup(pool.Close)
 
@@ -141,7 +141,7 @@ func TestPoolLimitsTabs(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
 	defer cancel()
 
-	pool, err := NewPool(os.Getenv("EXPORT_CHROMIUM_PATH"), 1)
+	pool, err := NewPool(os.Getenv("PRISM_EXPORT_CHROMIUM_PATH"), 1)
 	require.NoError(t, err)
 	t.Cleanup(pool.Close)
 

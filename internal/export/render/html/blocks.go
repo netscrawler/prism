@@ -4,8 +4,8 @@ import (
 	"math"
 	"regexp"
 
-	"support_bot/internal/export/document"
-	"support_bot/internal/export/layout"
+	"prism/internal/export/document"
+	"prism/internal/export/layout"
 )
 
 var hexColor = regexp.MustCompile(`^#[0-9a-fA-F]{6}$`)

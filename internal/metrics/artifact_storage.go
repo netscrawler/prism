@@ -7,18 +7,18 @@ import (
 	"slices"
 	"time"
 
-	"support_bot/internal/db/sqlcgen"
+	"prism/internal/db/sqlcgen"
 
 	"github.com/prometheus/client_golang/prometheus"
 )
 
 var (
 	artifactCleanupDeleted = prometheus.NewCounter(prometheus.CounterOpts{
-		Name: "sbot_artifact_cleanup_deleted_total",
+		Name: "prism_artifact_cleanup_deleted_total",
 		Help: "Удалённые при очистке записи артефактов.",
 	})
 	artifactCleanupErrors = prometheus.NewCounter(prometheus.CounterOpts{
-		Name: "sbot_artifact_cleanup_errors_total",
+		Name: "prism_artifact_cleanup_errors_total",
 		Help: "Проходы очистки артефактов с ошибками.",
 	})
 )
@@ -40,7 +40,7 @@ func RegisterArtifactStorage(q *sqlcgen.Queries) {
 
 func newArtifactUsageGauge(q *sqlcgen.Queries) prometheus.GaugeFunc {
 	return prometheus.NewGaugeFunc(prometheus.GaugeOpts{
-		Name: "sbot_artifact_storage_used_bytes",
+		Name: "prism_artifact_storage_used_bytes",
 		Help: "Байты артефактов, учтённые в квоте PostgreSQL.",
 	}, func() float64 {
 		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)

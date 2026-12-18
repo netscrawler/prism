@@ -6,8 +6,8 @@ import (
 	"sync/atomic"
 	"time"
 
-	"support_bot/internal/metrics"
-	"support_bot/internal/models"
+	"prism/internal/metrics"
+	"prism/internal/models"
 
 	"github.com/robfig/cron/v3"
 )

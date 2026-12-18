@@ -5,9 +5,9 @@ import (
 	"errors"
 	"time"
 
-	"support_bot/internal/connection"
-	"support_bot/internal/models"
-	"support_bot/internal/pipeline"
+	"prism/internal/connection"
+	"prism/internal/models"
+	"prism/internal/pipeline"
 
 	"github.com/google/uuid"
 )

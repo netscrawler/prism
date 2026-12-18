@@ -10,7 +10,7 @@ import (
 	"strings"
 	"testing"
 
-	"support_bot/internal/pkg/httplib"
+	"prism/internal/pkg/httplib"
 )
 
 // TestMW_RequestID проверяет создание и передачу идентификатора HTTP-запроса.

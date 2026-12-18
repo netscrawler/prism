@@ -361,7 +361,7 @@ test('@F04 сообщение о неподтверждённом отзыве �
 
   active = { ...firstAccount, id: '00000000-0000-0000-0000-000000000002', email: 'new@example.test', csrf_token: 'csrf-new' };
   await page.evaluate(() => {
-    const channel = new BroadcastChannel('sbot-session');
+    const channel = new BroadcastChannel('prism-session');
     channel.postMessage('changed');
     channel.close();
   });

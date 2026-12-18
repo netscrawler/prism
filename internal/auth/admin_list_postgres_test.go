@@ -3,7 +3,7 @@ package auth
 import (
 	"testing"
 
-	"support_bot/internal/testpostgres"
+	"prism/internal/testpostgres"
 
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"

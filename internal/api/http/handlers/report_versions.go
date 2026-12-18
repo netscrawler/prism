@@ -8,11 +8,11 @@ import (
 	"net/url"
 	"strconv"
 
-	"support_bot/internal/api/http/dto"
-	"support_bot/internal/auth"
-	"support_bot/internal/db/sqlcgen"
-	"support_bot/internal/dsl"
-	"support_bot/internal/pkg/httplib"
+	"prism/internal/api/http/dto"
+	"prism/internal/auth"
+	"prism/internal/db/sqlcgen"
+	"prism/internal/dsl"
+	"prism/internal/pkg/httplib"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgtype"

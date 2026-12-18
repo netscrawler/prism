@@ -5,9 +5,9 @@ import (
 	"context"
 	"time"
 
-	"support_bot/internal/export/format"
-	"support_bot/internal/export/layout"
-	"support_bot/internal/export/table"
+	"prism/internal/export/format"
+	"prism/internal/export/layout"
+	"prism/internal/export/table"
 )
 
 const (

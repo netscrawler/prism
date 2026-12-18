@@ -26,7 +26,7 @@ func TestExportProductionAvoidsLegacyRenderer(t *testing.T) {
 	for dependency := range strings.FieldsSeq(string(output)) {
 		for _, forbidden := range []string{
 			"github.com/SebastiaanKlippert/go-wkhtmltopdf",
-			"support_bot/internal/exporter",
+			"prism/internal/exporter",
 		} {
 			if dependency == forbidden ||
 				strings.HasPrefix(dependency, forbidden+"/") {

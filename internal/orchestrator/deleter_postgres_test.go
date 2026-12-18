@@ -7,9 +7,9 @@ import (
 	"testing"
 	"time"
 
-	"support_bot/internal/db/sqlcgen"
-	"support_bot/internal/models"
-	"support_bot/internal/testpostgres"
+	"prism/internal/db/sqlcgen"
+	"prism/internal/models"
+	"prism/internal/testpostgres"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgtype"

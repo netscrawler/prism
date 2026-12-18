@@ -6,9 +6,9 @@ import (
 	"slices"
 	"strconv"
 
-	"support_bot/internal/export/layout"
-	"support_bot/internal/export/table"
-	"support_bot/internal/params"
+	"prism/internal/export/layout"
+	"prism/internal/export/table"
+	"prism/internal/params"
 )
 
 // DashboardClickReference содержит действие блока, его входную таблицу и путь в DSL.

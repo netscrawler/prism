@@ -12,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	"support_bot/internal/export/browser"
+	"prism/internal/export/browser"
 
 	"github.com/chromedp/chromedp"
 	"github.com/stretchr/testify/require"
@@ -31,7 +31,7 @@ func TestRunHTMLBlocksExternalImages(t *testing.T) {
 	)
 	t.Cleanup(server.Close)
 
-	pool, err := browser.NewPool(os.Getenv("EXPORT_CHROMIUM_PATH"), 1)
+	pool, err := browser.NewPool(os.Getenv("PRISM_EXPORT_CHROMIUM_PATH"), 1)
 	require.NoError(t, err)
 	t.Cleanup(pool.Close)
 

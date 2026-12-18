@@ -7,8 +7,8 @@ import (
 	"testing"
 	"time"
 
-	"support_bot/internal/export/table"
-	"support_bot/internal/pipeline"
+	"prism/internal/export/table"
+	"prism/internal/pipeline"
 
 	"github.com/stretchr/testify/require"
 )

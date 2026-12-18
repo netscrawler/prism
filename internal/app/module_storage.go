@@ -6,9 +6,9 @@ import (
 	"fmt"
 	"log/slog"
 
-	"support_bot/internal/config"
-	"support_bot/internal/pkg/logger"
-	"support_bot/internal/postgres"
+	"prism/internal/config"
+	"prism/internal/pkg/logger"
+	"prism/internal/postgres"
 
 	"github.com/jackc/pgx/v5"
 	"go.uber.org/fx"

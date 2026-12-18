@@ -7,8 +7,8 @@ import (
 	"log/slog"
 	"time"
 
-	"support_bot/internal/metrics"
-	"support_bot/internal/pkg/secret"
+	"prism/internal/metrics"
+	"prism/internal/pkg/secret"
 )
 
 // Delays задаёт паузы между попытками [Do]; число попыток на единицу больше числа пауз.

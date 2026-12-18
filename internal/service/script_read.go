@@ -6,11 +6,11 @@ import (
 	"errors"
 	"fmt"
 
-	"support_bot/internal/auth"
-	"support_bot/internal/db/sqlcgen"
-	"support_bot/internal/deps"
-	"support_bot/internal/dsl"
-	"support_bot/internal/models"
+	"prism/internal/auth"
+	"prism/internal/db/sqlcgen"
+	"prism/internal/deps"
+	"prism/internal/dsl"
+	"prism/internal/models"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"

@@ -6,11 +6,11 @@ import (
 	"fmt"
 	"log/slog"
 
-	"support_bot/internal/audit"
-	"support_bot/internal/auth"
-	"support_bot/internal/db"
-	"support_bot/internal/db/sqlcgen"
-	"support_bot/internal/models"
+	"prism/internal/audit"
+	"prism/internal/auth"
+	"prism/internal/db"
+	"prism/internal/db/sqlcgen"
+	"prism/internal/models"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"

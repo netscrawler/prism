@@ -5,16 +5,16 @@ import (
 	"fmt"
 	"os"
 
-	"support_bot/internal/audit"
-	"support_bot/internal/auth"
-	"support_bot/internal/db"
+	"prism/internal/audit"
+	"prism/internal/auth"
+	"prism/internal/db"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 )
 
 const (
-	bootstrapPasswordEnv = "SBOT_BOOTSTRAP_ADMIN_PASSWORD"
+	bootstrapPasswordEnv = "PRISM_BOOTSTRAP_ADMIN_PASSWORD"
 )
 
 // bootstrapAdmin убирает начальный пароль до запуска CEL и дочерних процессов.
@@ -24,8 +24,11 @@ func bootstrapAdmin(
 	webEnabled bool,
 ) error {
 	password := os.Getenv(bootstrapPasswordEnv)
-	if err := os.Unsetenv(bootstrapPasswordEnv); err != nil {
-		return fmt.Errorf("unset %s: %w", bootstrapPasswordEnv, err)
+	// После обновления старый пароль тоже не должен быть доступен отчётам.
+	for _, name := range []string{bootstrapPasswordEnv, "SBOT_BOOTSTRAP_ADMIN_PASSWORD"} {
+		if err := os.Unsetenv(name); err != nil {
+			return fmt.Errorf("unset %s: %w", name, err)
+		}
 	}
 
 	if !webEnabled {

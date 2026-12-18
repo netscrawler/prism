@@ -9,9 +9,9 @@ import (
 	"path/filepath"
 	"testing"
 
-	"support_bot/internal/api/http/handlers"
-	"support_bot/internal/auth"
-	"support_bot/internal/dsl"
+	"prism/internal/api/http/handlers"
+	"prism/internal/auth"
+	"prism/internal/dsl"
 
 	"github.com/pashagolub/pgxmock/v4"
 	"github.com/santhosh-tekuri/jsonschema/v6"

@@ -1,6 +1,6 @@
 openapi: 3.0.3
 info:
-  title: support_bot public HTTP API
+  title: Prism API
   description: Публичный HTTP API для скачивания сгенерированных отчётов по публичной ссылке.
   version: "1.0"
 servers:

@@ -3,8 +3,8 @@ package authmw
 import (
 	"net/http"
 
-	"support_bot/internal/auth"
-	"support_bot/internal/pkg/httplib"
+	"prism/internal/auth"
+	"prism/internal/pkg/httplib"
 )
 
 // PermRoute описывает HTTP-маршрут и требуемое разрешение.

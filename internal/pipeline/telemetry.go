@@ -8,10 +8,10 @@ import (
 	"slices"
 	"time"
 
-	"support_bot/internal/component"
-	"support_bot/internal/metrics"
-	"support_bot/internal/models"
-	"support_bot/internal/pkg/logger"
+	"prism/internal/component"
+	"prism/internal/metrics"
+	"prism/internal/models"
+	"prism/internal/pkg/logger"
 )
 
 const (

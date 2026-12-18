@@ -5,7 +5,7 @@ import (
 	"errors"
 	"net/textproto"
 
-	"support_bot/internal/pkg/retry"
+	"prism/internal/pkg/retry"
 )
 
 // classify: постоянные ответы SMTP (5xx) не повторяются.

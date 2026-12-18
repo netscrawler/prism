@@ -3,10 +3,10 @@ package service
 import (
 	"testing"
 
-	"support_bot/internal/auth"
-	"support_bot/internal/db/sqlcgen"
-	"support_bot/internal/models"
-	service_mock "support_bot/internal/tg_bot/service/mock"
+	"prism/internal/auth"
+	"prism/internal/db/sqlcgen"
+	"prism/internal/models"
+	service_mock "prism/internal/tg_bot/service/mock"
 
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"

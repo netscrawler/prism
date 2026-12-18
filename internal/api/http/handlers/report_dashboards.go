@@ -5,7 +5,7 @@ import (
 	"net/http"
 	"time"
 
-	"support_bot/internal/pkg/httplib"
+	"prism/internal/pkg/httplib"
 
 	"github.com/google/uuid"
 )

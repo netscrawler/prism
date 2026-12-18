@@ -13,9 +13,9 @@ import (
 	"testing"
 	"time"
 
-	"support_bot/internal/delivery/outcome"
-	"support_bot/internal/models"
-	"support_bot/internal/pkg/retry"
+	"prism/internal/delivery/outcome"
+	"prism/internal/models"
+	"prism/internal/pkg/retry"
 
 	"github.com/mymmrac/telego"
 	"github.com/stretchr/testify/require"

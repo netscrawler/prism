@@ -8,8 +8,8 @@ import (
 	"slices"
 	"time"
 
-	"support_bot/internal/export/format"
-	"support_bot/internal/export/table"
+	"prism/internal/export/format"
+	"prism/internal/export/table"
 
 	"github.com/shopspring/decimal"
 )

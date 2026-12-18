@@ -5,20 +5,20 @@ import (
 	"errors"
 	"log/slog"
 
-	"support_bot/internal/collector/appmetrica"
-	"support_bot/internal/collector/grafana"
-	"support_bot/internal/collector/httpcoll"
-	"support_bot/internal/collector/jira"
-	"support_bot/internal/collector/metabase"
-	"support_bot/internal/collector/postgres"
-	"support_bot/internal/collector/prometheus"
-	"support_bot/internal/collector/zabbix"
-	"support_bot/internal/config"
-	"support_bot/internal/connection"
-	"support_bot/internal/db/sqlcgen"
-	"support_bot/internal/pkg/secret"
-	pgdb "support_bot/internal/postgres"
-	"support_bot/internal/store"
+	"prism/internal/collector/appmetrica"
+	"prism/internal/collector/grafana"
+	"prism/internal/collector/httpcoll"
+	"prism/internal/collector/jira"
+	"prism/internal/collector/metabase"
+	"prism/internal/collector/postgres"
+	"prism/internal/collector/prometheus"
+	"prism/internal/collector/zabbix"
+	"prism/internal/config"
+	"prism/internal/connection"
+	"prism/internal/db/sqlcgen"
+	"prism/internal/pkg/secret"
+	pgdb "prism/internal/postgres"
+	"prism/internal/store"
 
 	"go.uber.org/fx"
 )
@@ -98,7 +98,7 @@ func newPostgresCollector(lc fx.Lifecycle) *postgres.Collector {
 	return pg
 }
 
-// newCipher возвращает nil без SECRETS_KEY: секреты из БД тогда недоступны.
+// newCipher возвращает nil без PRISM_SECRETS_KEY: секреты из БД тогда недоступны.
 func newCipher(cfg *config.Config) (*secret.Cipher, error) {
 	if cfg.Secrets.Key == "" {
 		return nil, nil //nolint:nilnil // ключ не задан — не ошибка

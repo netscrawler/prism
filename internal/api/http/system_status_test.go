@@ -11,16 +11,16 @@ import (
 	"testing"
 	"time"
 
-	"support_bot/internal/api/http/handlers"
-	"support_bot/internal/auth"
-	"support_bot/internal/auth/ldap"
-	"support_bot/internal/cleanup"
-	"support_bot/internal/connection"
-	"support_bot/internal/db/sqlcgen"
-	"support_bot/internal/pkg/secret"
-	"support_bot/internal/status"
-	"support_bot/internal/testpostgres"
-	"support_bot/internal/web"
+	"prism/internal/api/http/handlers"
+	"prism/internal/auth"
+	"prism/internal/auth/ldap"
+	"prism/internal/cleanup"
+	"prism/internal/connection"
+	"prism/internal/db/sqlcgen"
+	"prism/internal/pkg/secret"
+	"prism/internal/status"
+	"prism/internal/testpostgres"
+	"prism/internal/web"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgtype"
@@ -149,12 +149,12 @@ func TestPostgresSystemStatusA24(t *testing.T) {
 
 	const (
 		ldapHost = "directory-a24.internal:636"
-		ldapDN   = "cn=sbot-a24,dc=internal"
+		ldapDN   = "cn=prism-a24,dc=internal"
 		ldapPass = "ldap-password-a24"
 		connName = "connection-name-a24"
 		connHost = "database-a24.internal"
 		connPass = "connection-password-a24"
-		dsn      = "postgres://sbot:" + connPass + "@" + connHost + "/private"
+		dsn      = "postgres://prism:" + connPass + "@" + connHost + "/private"
 	)
 
 	ctx := t.Context()

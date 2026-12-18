@@ -11,9 +11,9 @@ import (
 	"testing"
 	"time"
 
-	"support_bot/internal/collector"
-	"support_bot/internal/connection"
-	"support_bot/internal/export/table"
+	"prism/internal/collector"
+	"prism/internal/connection"
+	"prism/internal/export/table"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"

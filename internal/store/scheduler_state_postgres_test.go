@@ -5,11 +5,11 @@ import (
 	"testing"
 	"time"
 
-	"support_bot/internal/db"
-	"support_bot/internal/db/sqlcgen"
-	"support_bot/internal/models"
-	"support_bot/internal/runqueue"
-	"support_bot/internal/testpostgres"
+	"prism/internal/db"
+	"prism/internal/db/sqlcgen"
+	"prism/internal/models"
+	"prism/internal/runqueue"
+	"prism/internal/testpostgres"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/stretchr/testify/require"

@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"support_bot/internal/pkg/httplib"
+	"prism/internal/pkg/httplib"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"

@@ -8,7 +8,7 @@ import (
 	"slices"
 	"strings"
 
-	static "support_bot/assets"
+	static "prism/assets"
 )
 
 var dashboardClickHash = func() string {

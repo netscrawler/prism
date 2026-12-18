@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" role="img" aria-label="Prism">
+  <path d="M14 4 2 26h24Z" fill="#141b2d" stroke="#f26930" stroke-width="2.8" stroke-linejoin="round"/>
+  <path d="m1 14 9 2h7" fill="none" stroke="#596784" stroke-width="3.5"/>
+  <path d="m1 14 9 2h7" fill="none" stroke="#fff" stroke-width="2"/>
+  <path d="M15 15 31 6v4l-16 6Z" fill="#f35a52"/>
+  <path d="M15 15.5 31 11v4l-16 1.5Z" fill="#ffb02e"/>
+  <path d="M15 16 31 16v4l-16-3Z" fill="#29bec1"/>
+  <path d="M15 16.5 31 21v4l-16-7.5Z" fill="#9277ef"/>
+</svg>

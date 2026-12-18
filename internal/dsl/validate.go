@@ -9,10 +9,10 @@ import (
 	"slices"
 	"strconv"
 
-	"support_bot/internal/component"
-	"support_bot/internal/connection"
-	"support_bot/internal/export/layout"
-	"support_bot/internal/params"
+	"prism/internal/component"
+	"prism/internal/connection"
+	"prism/internal/export/layout"
+	"prism/internal/params"
 
 	"github.com/santhosh-tekuri/jsonschema/v6"
 	"github.com/santhosh-tekuri/jsonschema/v6/kind"

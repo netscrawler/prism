@@ -9,12 +9,12 @@ import (
 	"strings"
 	"sync"
 
-	"support_bot/internal/connection"
-	"support_bot/internal/db/sqlcgen"
-	"support_bot/internal/dsl"
-	"support_bot/internal/evaluator"
-	"support_bot/internal/models"
-	"support_bot/internal/processor/lua"
+	"prism/internal/connection"
+	"prism/internal/db/sqlcgen"
+	"prism/internal/dsl"
+	"prism/internal/evaluator"
+	"prism/internal/models"
+	"prism/internal/processor/lua"
 
 	"github.com/jackc/pgx/v5"
 )

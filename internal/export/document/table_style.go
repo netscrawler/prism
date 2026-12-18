@@ -5,9 +5,9 @@ import (
 	"context"
 	"slices"
 
-	"support_bot/internal/export/expr"
-	"support_bot/internal/export/layout"
-	"support_bot/internal/export/table"
+	"prism/internal/export/expr"
+	"prism/internal/export/layout"
+	"prism/internal/export/table"
 )
 
 const (

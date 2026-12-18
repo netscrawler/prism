@@ -6,7 +6,7 @@ import (
 	"io/fs"
 	"testing"
 
-	"support_bot/internal/dsl"
+	"prism/internal/dsl"
 
 	"github.com/santhosh-tekuri/jsonschema/v6"
 	"github.com/stretchr/testify/require"
@@ -20,7 +20,10 @@ func TestPublishedSchemaMatchesValidatorOnReportExamples(t *testing.T) {
 
 	const url = "https://example.test/report-dsl-v2.schema.json"
 
-	schema, err := jsonschema.UnmarshalJSON(bytes.NewReader(dsl.JSONSchema()))
+	data := dsl.JSONSchema()
+	require.Contains(t, string(data), `"$id":"urn:prism:report-dsl-v2"`)
+
+	schema, err := jsonschema.UnmarshalJSON(bytes.NewReader(data))
 	require.NoError(t, err)
 
 	compiler := jsonschema.NewCompiler()

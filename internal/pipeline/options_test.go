@@ -3,9 +3,9 @@ package pipeline_test
 import (
 	"testing"
 
-	"support_bot/internal/dsl"
-	"support_bot/internal/params"
-	"support_bot/internal/pipeline"
+	"prism/internal/dsl"
+	"prism/internal/params"
+	"prism/internal/pipeline"
 
 	"github.com/stretchr/testify/require"
 )

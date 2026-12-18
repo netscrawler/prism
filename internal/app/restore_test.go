@@ -105,7 +105,8 @@ func TestAfterRestoreWithActiveExecutor(t *testing.T) {
 	pool.ExpectRollback()
 
 	err := afterRestore(t.Context(), pool)
-	if err == nil || !strings.Contains(err.Error(), "stop all sbot instances") {
+	if err == nil ||
+		!strings.Contains(err.Error(), "stop all prism instances") {
 		t.Fatalf("afterRestore() = %v", err)
 	}
 

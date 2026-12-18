@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"testing"
 
-	"support_bot/internal/pkg/httplib"
+	"prism/internal/pkg/httplib"
 
 	"github.com/mymmrac/telego/telegoapi"
 )

@@ -6,9 +6,9 @@ import (
 	"strconv"
 	"strings"
 
-	"support_bot/internal/export/expr"
-	"support_bot/internal/export/format"
-	"support_bot/internal/export/table"
+	"prism/internal/export/expr"
+	"prism/internal/export/format"
+	"prism/internal/export/table"
 
 	"github.com/google/cel-go/cel"
 	"github.com/google/cel-go/common/types"

@@ -5,8 +5,8 @@ import (
 	"encoding/json"
 	"fmt"
 
-	"support_bot/internal/auth/ldap"
-	"support_bot/internal/db/sqlcgen"
+	"prism/internal/auth/ldap"
+	"prism/internal/db/sqlcgen"
 )
 
 // loadLDAPMappings читает правила для вычисления LDAP-прав.

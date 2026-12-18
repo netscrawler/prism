@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"support_bot/internal/web"
+	"prism/internal/web"
 
 	golap "github.com/go-ldap/ldap/v3"
 	"github.com/google/uuid"

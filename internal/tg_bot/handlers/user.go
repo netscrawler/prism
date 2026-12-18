@@ -7,8 +7,8 @@ import (
 	"strings"
 	"time"
 
-	"support_bot/internal/models"
-	"support_bot/internal/tg_bot/service"
+	"prism/internal/models"
+	"prism/internal/tg_bot/service"
 
 	"github.com/mymmrac/telego"
 	th "github.com/mymmrac/telego/telegohandler"
@@ -43,7 +43,7 @@ func showUserMenu(bot *telego.Bot, message telego.Message) error {
 		context.Background(),
 		&telego.SendMessageParams{
 			ChatID:      message.Chat.ChatID(),
-			Text:        "Здравствуйте! Я помогу быстро получить нужные отчёты.\n\nНажмите кнопку ниже, чтобы выбрать отчёт и отправить его в этот чат.",
+			Text:        userMenuText,
 			ReplyMarkup: rmkp,
 		},
 	)
@@ -51,11 +51,12 @@ func showUserMenu(bot *telego.Bot, message telego.Message) error {
 	return err
 }
 
-// Текст ниже содержит справку по командам пользователя.
 const (
+	// userMenuText виден при входе и возврате в главное меню.
+	userMenuText = "Prism Bot\n\nВыберите отчёт, и я отправлю его в этот чат."
+
 	// helpMsg содержит справочный текст команды help.
-	helpMsg = `
-Вот что можно сделать:
+	helpMsg = `Prism Bot
 • /start — открыть главное меню
 • Нажмите «📊 Выбрать отчёт» и выберите нужный вариант
 • После запуска отчёт будет отправлен в этот чат
@@ -92,7 +93,7 @@ func (u *UserHandler) Back(ctx *th.Context, query telego.CallbackQuery) error {
 	return editOrSend(
 		ctx,
 		query,
-		"Здравствуйте! Я помогу быстро получить нужные отчёты.\n\nНажмите кнопку ниже, чтобы выбрать отчёт и отправить его в этот чат.",
+		userMenuText,
 		rmkp,
 	)
 }

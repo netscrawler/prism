@@ -11,9 +11,9 @@ import (
 	"strings"
 	"time"
 
-	"support_bot/internal/audit"
-	"support_bot/internal/db"
-	"support_bot/internal/db/sqlcgen"
+	"prism/internal/audit"
+	"prism/internal/db"
+	"prism/internal/db/sqlcgen"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -23,7 +23,7 @@ import (
 // Константы ниже задают срок жизни и число пользовательских сессий.
 const (
 	// CookieName — имя cookie серверной сессии.
-	CookieName = "sbot_session"
+	CookieName = "prism_session"
 	// IdleTimeout — срок бездействия сессии.
 	IdleTimeout = 8 * time.Hour
 	// AbsoluteTimeout — максимальный срок жизни сессии.

@@ -5,8 +5,8 @@ import (
 	"encoding/json"
 	"testing"
 
-	"support_bot/internal/component"
-	"support_bot/internal/connection"
+	"prism/internal/component"
+	"prism/internal/connection"
 
 	"github.com/santhosh-tekuri/jsonschema/v6"
 	"github.com/stretchr/testify/require"

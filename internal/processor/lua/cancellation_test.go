@@ -12,7 +12,7 @@ import (
 )
 
 func TestLuaSetContextInterruptsActiveLoop(t *testing.T) {
-	const child = "SBOT_TEST_LUA_INTERRUPT_CHILD"
+	const child = "PRISM_TEST_LUA_INTERRUPT_CHILD"
 
 	if os.Getenv(child) != "1" {
 		executable, err := os.Executable()

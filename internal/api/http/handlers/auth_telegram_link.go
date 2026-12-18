@@ -4,9 +4,9 @@ import (
 	"log/slog"
 	"net/http"
 
-	"support_bot/internal/api/http/dto"
-	"support_bot/internal/api/http/errors"
-	"support_bot/internal/pkg/httplib"
+	"prism/internal/api/http/dto"
+	"prism/internal/api/http/errors"
+	"prism/internal/pkg/httplib"
 )
 
 // IssueTelegramLinkCode возвращает одноразовый код в ответе на запрос из сессии.

@@ -9,8 +9,8 @@ import (
 	"testing"
 	"time"
 
-	"support_bot/internal/audit"
-	"support_bot/internal/auth"
+	"prism/internal/audit"
+	"prism/internal/auth"
 )
 
 // TestClientIP проверяет определение IP клиента через доверенные прокси.

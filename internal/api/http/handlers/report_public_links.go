@@ -8,8 +8,8 @@ import (
 	"net/http"
 	"time"
 
-	"support_bot/internal/pkg/httplib"
-	"support_bot/internal/service"
+	"prism/internal/pkg/httplib"
+	"prism/internal/service"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgtype"

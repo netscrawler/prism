@@ -7,7 +7,7 @@ import (
 	"strings"
 	"time"
 
-	"support_bot/internal/pkg/secret"
+	"prism/internal/pkg/secret"
 )
 
 // LDAPConfig настраивает защищённое подключение к Active Directory.

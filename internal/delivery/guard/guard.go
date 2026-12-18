@@ -4,7 +4,7 @@ package guard
 import (
 	"context"
 
-	"support_bot/internal/pkg/retry"
+	"prism/internal/pkg/retry"
 )
 
 type contextKey struct{}

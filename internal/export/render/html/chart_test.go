@@ -9,10 +9,10 @@ import (
 	"testing"
 	"time"
 
-	"support_bot/internal/export/document"
-	"support_bot/internal/export/format"
-	"support_bot/internal/export/layout"
-	"support_bot/internal/export/table"
+	"prism/internal/export/document"
+	"prism/internal/export/format"
+	"prism/internal/export/layout"
+	"prism/internal/export/table"
 
 	"github.com/stretchr/testify/require"
 )
@@ -46,7 +46,7 @@ func TestChartOptionsGolden(t *testing.T) {
 
 	const path = "testdata/chart-options.json"
 
-	if os.Getenv("UPDATE_CHART_OPTIONS") != "" {
+	if os.Getenv("PRISM_UPDATE_CHART_OPTIONS") != "" {
 		require.NoError(t, os.WriteFile(path, got.Bytes(), 0o600))
 	}
 

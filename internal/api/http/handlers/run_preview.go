@@ -5,9 +5,9 @@ import (
 	"errors"
 	"net/http"
 
-	"support_bot/internal/models"
-	"support_bot/internal/pkg/httplib"
-	"support_bot/internal/runqueue"
+	"prism/internal/models"
+	"prism/internal/pkg/httplib"
+	"prism/internal/runqueue"
 
 	"github.com/google/uuid"
 )

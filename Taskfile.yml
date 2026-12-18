@@ -1,7 +1,7 @@
 version: '3'
 
 vars:
-  BINARY_NAME: sbot
+  BINARY_NAME: prism
   BIN_DIR: bin
   VERSION:
     sh: git describe --tags --dirty --always
@@ -9,9 +9,9 @@ vars:
     sh: git rev-parse --short HEAD
   BUILD_TIME:
     sh: date -u +%Y-%m-%dT%H:%M:%SZ
-  CONFIG_NAME: '{{default "local.yaml" .CONFIG_NAME}}'
-  CONFIG_PATH: '{{.USER_WORKING_DIR}}/config/{{.CONFIG_NAME}}'
-  MAIN_PACKAGE: ./cmd/bot
+  PRISM_CONFIG_NAME: '{{default "local.yaml" .PRISM_CONFIG_NAME}}'
+  PRISM_CONFIG_PATH: '{{default (printf "%s/config/%s" .USER_WORKING_DIR .PRISM_CONFIG_NAME) .PRISM_CONFIG_PATH}}'
+  MAIN_PACKAGE: ./cmd/prism
   GOOS: linux
   GOARCH: amd64
   BUILD_FLAGS: >-
@@ -39,10 +39,10 @@ tasks:
       - CGO_ENABLED=1 GOOS={{.GOOS}} GOARCH={{.GOARCH}} go build -mod=mod {{.BUILD_FLAGS}} -o {{.BIN_DIR}}/{{.BINARY_NAME}} {{.MAIN_PACKAGE}}
 
   run:
-    desc: Run the bot
+    desc: Run Prism
     deps: [build:frontend]
     cmds:
-      - go run {{.BUILD_FLAGS}} {{.MAIN_PACKAGE}} --config={{.CONFIG_PATH}}
+      - go run {{.BUILD_FLAGS}} {{.MAIN_PACKAGE}} --config="{{.PRISM_CONFIG_PATH}}"
 
   clean:
     desc: Clean build artifacts
@@ -62,15 +62,15 @@ tasks:
   docker-build:
     desc: Build docker image
     cmds:
-      - docker build --build-arg VERSION={{.VERSION}} --build-arg COMMIT={{.COMMIT}} --build-arg BUILD_TIME={{.BUILD_TIME}} -f build.Dockerfile -t support_bot-builder .
+      - docker build --build-arg VERSION={{.VERSION}} --build-arg COMMIT={{.COMMIT}} --build-arg BUILD_TIME={{.BUILD_TIME}} -f build.Dockerfile -t prism-builder .
 
   docker-run:
     desc: Build and extract binary from docker
     deps: [docker-build]
     cmds:
-      - docker create --name support_bot-builder-tmp support_bot-builder
+      - docker create --name prism-builder-tmp prism-builder
       - mkdir -p bin
-      - docker cp support_bot-builder-tmp:/out/sbot ./bin/sbot
-      - docker rm support_bot-builder-tmp
+      - docker cp prism-builder-tmp:/out/prism ./bin/prism
+      - docker rm prism-builder-tmp
       # Релиз теперь через Ansible: deploy/ansible/deploy-systemd.yml
       # или deploy/ansible/deploy-docker.yml (см. deploy/README.md).

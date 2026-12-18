@@ -5,8 +5,8 @@ import (
 	"errors"
 	"fmt"
 
-	"support_bot/internal/audit"
-	"support_bot/internal/db/sqlcgen"
+	"prism/internal/audit"
+	"prism/internal/db/sqlcgen"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"

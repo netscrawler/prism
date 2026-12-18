@@ -11,9 +11,9 @@ import (
 	"strings"
 	"time"
 
-	"support_bot/internal/component"
-	"support_bot/internal/export/table"
-	"support_bot/internal/params"
+	"prism/internal/component"
+	"prism/internal/export/table"
+	"prism/internal/params"
 )
 
 type inputTable struct {

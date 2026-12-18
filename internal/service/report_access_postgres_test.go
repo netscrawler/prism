@@ -5,10 +5,10 @@ import (
 	"log/slog"
 	"testing"
 
-	"support_bot/internal/audit"
-	"support_bot/internal/auth"
-	"support_bot/internal/models"
-	"support_bot/internal/testpostgres"
+	"prism/internal/audit"
+	"prism/internal/auth"
+	"prism/internal/models"
+	"prism/internal/testpostgres"
 
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"

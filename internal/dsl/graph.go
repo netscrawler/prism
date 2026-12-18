@@ -6,10 +6,10 @@ import (
 	"slices"
 	"strconv"
 
-	"support_bot/internal/component"
-	"support_bot/internal/connection"
-	"support_bot/internal/export/table"
-	"support_bot/internal/params"
+	"prism/internal/component"
+	"prism/internal/connection"
+	"prism/internal/export/table"
+	"prism/internal/params"
 )
 
 type tableOutput struct {

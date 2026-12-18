@@ -9,11 +9,11 @@ import (
 	"testing"
 	"time"
 
-	"support_bot/internal/collector"
-	"support_bot/internal/dsl"
-	"support_bot/internal/export/table"
-	"support_bot/internal/pipeline"
-	"support_bot/internal/pkg/secret"
+	"prism/internal/collector"
+	"prism/internal/dsl"
+	"prism/internal/export/table"
+	"prism/internal/pipeline"
+	"prism/internal/pkg/secret"
 
 	"github.com/stretchr/testify/require"
 )

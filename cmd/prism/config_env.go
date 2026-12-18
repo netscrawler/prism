@@ -5,10 +5,12 @@ import (
 	"fmt"
 	"reflect"
 	"strings"
+
+	"github.com/joho/godotenv"
 )
 
 // generateEnv создаёт файл окружения из переданных настроек приложения.
-func generateEnv(v any, prefix, groupComment string) (string, error) {
+func generateEnv(v any, groupComment string) (string, error) {
 	rv := reflect.ValueOf(v)
 	if rv.Kind() == reflect.Pointer {
 		rv = rv.Elem()
@@ -42,26 +44,9 @@ func generateEnv(v any, prefix, groupComment string) (string, error) {
 
 		envKey := field.Tag.Get("env")
 		comment := field.Tag.Get("comment")
-		def := field.Tag.Get("env-default")
 
 		if fv.Kind() == reflect.Struct {
-			subPrefix := prefix
-
-			if envKey != "" {
-				if subPrefix != "" {
-					subPrefix += "_"
-				}
-
-				subPrefix += envKey
-			}
-
-			subGroupComment := comment
-
-			subEnv, err := generateEnv(
-				fv.Interface(),
-				subPrefix,
-				subGroupComment,
-			)
+			subEnv, err := generateEnv(fv.Interface(), comment)
 			if err != nil {
 				return "", err
 			}
@@ -76,19 +61,6 @@ func generateEnv(v any, prefix, groupComment string) (string, error) {
 			continue
 		}
 
-		if prefix != "" {
-			envKey = prefix + "_" + envKey
-		}
-
-		value := def
-		if value == "" {
-			if fv.Kind() == reflect.String {
-				value = fv.String() // не Sprint: secret.String печатается как "***"
-			} else {
-				value = fmt.Sprint(fv.Interface())
-			}
-		}
-
 		if comment != "" {
 			for line := range strings.SplitSeq(comment, "\n") {
 				b.WriteString("# ")
@@ -97,18 +69,36 @@ func generateEnv(v any, prefix, groupComment string) (string, error) {
 			}
 		}
 
-		if fv.Kind() == reflect.Slice {
-			sliceVals := make([]string, fv.Len())
-			for j := range fv.Len() {
-				sliceVals[j] = fmt.Sprint(fv.Index(j).Interface())
-			}
+		var value string
 
-			value = "[" + strings.Join(sliceVals, ",") + "]"
+		switch v := fv.Interface().(type) {
+		case []string:
+			value = strings.Join(v, ",")
+		default:
+			if fv.Kind() == reflect.String {
+				value = fv.String() // secret.String маскируется при форматировании.
+			} else {
+				value = fmt.Sprint(v)
+			}
 		}
 
-		b.WriteString(envKey)
-		b.WriteString("=")
-		b.WriteString(value)
+		line := envKey + "=" + value
+		if strings.ContainsAny(value, " \t\n\r#$\"'") {
+			quoted, err := godotenv.Marshal(map[string]string{envKey: value})
+			if err != nil {
+				return "", fmt.Errorf("encode %s", envKey)
+			}
+
+			line = quoted
+		}
+
+		// Парсер godotenv не всегда читает собственное экранирование без потерь.
+		parsed, err := godotenv.Unmarshal(line)
+		if err != nil || parsed[envKey] != value {
+			return "", fmt.Errorf("cannot safely encode %s", envKey)
+		}
+
+		b.WriteString(line)
 		b.WriteString("\n\n")
 	}
 

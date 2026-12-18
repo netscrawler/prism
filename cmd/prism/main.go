@@ -70,19 +70,21 @@ func execute(args []string) error {
 }
 
 const (
-	usage = `Support TgBot
+	usage = `Prism
 
   %[1]s [run] [-config путь]             Запустить сервис
   %[1]s run --after-restore [-config путь]
                                          Обработать восстановленную БД и выйти
-  %[1]s config validate -config путь    Проверить настройки
+  %[1]s config validate [-config путь]  Проверить настройки
   %[1]s config update -config путь      Обновить файл настроек
   %[1]s config create [-format yaml|env] [-out путь]
                                          Создать пример настроек
   %[1]s version                         Показать версию
   %[1]s help                            Показать справку
 
-При первом запуске ЛК на пустой БД задайте SBOT_BOOTSTRAP_ADMIN_PASSWORD.
+Без -config запуск и проверка используют PRISM_CONFIG_PATH, затем ./config.yaml
+или переменные PRISM_*. На пустой БД задайте PRISM_BOOTSTRAP_ADMIN_PASSWORD
+для первого запуска кабинета.
 Отчёты и другие данные доступны через веб-API /api/v1.
 `
 )

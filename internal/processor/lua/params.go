@@ -3,7 +3,7 @@ package lua
 import (
 	"errors"
 
-	"support_bot/internal/export/table"
+	"prism/internal/export/table"
 
 	lua "github.com/yuin/gopher-lua"
 )

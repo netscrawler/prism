@@ -8,8 +8,8 @@ import (
 	"testing"
 	"time"
 
-	"support_bot/internal/auth"
-	"support_bot/internal/service"
+	"prism/internal/auth"
+	"prism/internal/service"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgtype"

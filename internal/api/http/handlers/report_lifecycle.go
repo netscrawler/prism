@@ -7,7 +7,7 @@ import (
 	"path"
 	"strconv"
 
-	"support_bot/internal/pkg/httplib"
+	"prism/internal/pkg/httplib"
 
 	"github.com/google/uuid"
 )

@@ -6,8 +6,8 @@ import (
 	"testing"
 	"time"
 
-	"support_bot/internal/auth"
-	"support_bot/internal/testpostgres"
+	"prism/internal/auth"
+	"prism/internal/testpostgres"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -17,9 +17,13 @@ import (
 
 func TestBootstrapAdminWebDisabled(t *testing.T) {
 	t.Setenv(bootstrapPasswordEnv, "unused initial password")
+	t.Setenv("SBOT_BOOTSTRAP_ADMIN_PASSWORD", "obsolete initial password")
 	require.NoError(t, bootstrapAdmin(t.Context(), nil, false))
 
 	_, present := os.LookupEnv(bootstrapPasswordEnv)
+	require.False(t, present)
+
+	_, present = os.LookupEnv("SBOT_BOOTSTRAP_ADMIN_PASSWORD")
 	require.False(t, present)
 }
 

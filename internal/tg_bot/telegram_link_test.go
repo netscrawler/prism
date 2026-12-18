@@ -4,7 +4,7 @@ import (
 	"context"
 	"testing"
 
-	"support_bot/internal/auth"
+	"prism/internal/auth"
 
 	"github.com/mymmrac/telego"
 	"github.com/stretchr/testify/require"

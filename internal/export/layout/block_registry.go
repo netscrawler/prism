@@ -3,7 +3,7 @@ package layout
 import (
 	"maps"
 
-	"support_bot/internal/export/format"
+	"prism/internal/export/format"
 )
 
 const (

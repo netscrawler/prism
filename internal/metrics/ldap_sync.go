@@ -15,7 +15,7 @@ var (
 
 	// Возраст успешной LDAP-проверки вычисляется при скрейпе.
 	_ = promauto.NewGaugeFunc(prometheus.GaugeOpts{
-		Name: "sbot_ldap_sync_last_success_age_seconds",
+		Name: "prism_ldap_sync_last_success_age_seconds",
 		Help: "Возраст последнего успешного непустого цикла синхронизации LDAP в секундах.",
 	}, func() float64 {
 		if completed := ldapSyncLastSuccess.Load(); completed != nil {
@@ -27,7 +27,7 @@ var (
 
 	// ldapSyncErrors считает ошибки синхронизации по фиксированным категориям.
 	ldapSyncErrors = promauto.NewCounterVec(prometheus.CounterOpts{
-		Name: "sbot_ldap_sync_errors_total",
+		Name: "prism_ldap_sync_errors_total",
 		Help: "Число ошибок синхронизации LDAP по категории.",
 	}, []string{"category"})
 

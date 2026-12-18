@@ -4,9 +4,9 @@ import (
 	"context"
 	"log/slog"
 
-	"support_bot/internal/delivery/telegram"
-	"support_bot/internal/metrics"
-	"support_bot/internal/models"
+	"prism/internal/delivery/telegram"
+	"prism/internal/metrics"
+	"prism/internal/models"
 )
 
 // AdminNotifier загружает администраторов для рассылки уведомлений.

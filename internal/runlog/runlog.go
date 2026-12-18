@@ -9,9 +9,9 @@ import (
 	"log/slog"
 	"sync"
 
-	"support_bot/internal/metrics"
-	"support_bot/internal/models"
-	"support_bot/internal/pkg/secret"
+	"prism/internal/metrics"
+	"prism/internal/models"
+	"prism/internal/pkg/secret"
 
 	"github.com/google/uuid"
 )

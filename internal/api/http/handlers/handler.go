@@ -4,7 +4,7 @@ import (
 	"context"
 	"log/slog"
 
-	"support_bot/internal/service"
+	"prism/internal/service"
 )
 
 // ReportProvider определяет получение сформированного отчёта.

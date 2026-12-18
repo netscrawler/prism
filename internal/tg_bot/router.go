@@ -4,9 +4,9 @@ import (
 	"context"
 	"log/slog"
 
-	"support_bot/internal/auth"
-	"support_bot/internal/tg_bot/handlers"
-	"support_bot/internal/tg_bot/middlewares"
+	"prism/internal/auth"
+	"prism/internal/tg_bot/handlers"
+	"prism/internal/tg_bot/middlewares"
 
 	"github.com/mymmrac/telego"
 	th "github.com/mymmrac/telego/telegohandler"

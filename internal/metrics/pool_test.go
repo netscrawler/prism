@@ -25,7 +25,7 @@ func TestRegisterPool(t *testing.T) {
 	RegisterPool(pool.Stat) // повторная регистрация не паникует
 
 	_, body := get(t, func(context.Context) error { return nil }, "/metrics")
-	for _, name := range []string{"sbot_db_pool_acquired_conns", "sbot_db_pool_max_conns"} {
+	for _, name := range []string{"prism_db_pool_acquired_conns", "prism_db_pool_max_conns"} {
 		if !strings.Contains(body, name) {
 			t.Errorf("%s missing from /metrics", name)
 		}

@@ -5,9 +5,9 @@ import (
 	"net/http"
 	"unicode/utf8"
 
-	"support_bot/internal/api/http/dto"
-	"support_bot/internal/api/http/errors"
-	"support_bot/internal/pkg/httplib"
+	"prism/internal/api/http/dto"
+	"prism/internal/api/http/errors"
+	"prism/internal/pkg/httplib"
 )
 
 // Константы задают ограничения и имена, используемые HTTP-обработчиками.

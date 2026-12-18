@@ -10,7 +10,7 @@ require-template-schema-exists: true
 template: testify
 template-schema: "{{.Template}}.schema.json"
 packages:
-  support_bot/internal/tg_bot/service:
+  prism/internal/tg_bot/service:
     interfaces:
       ReportProvider:
       DeliveryProvider:

@@ -5,7 +5,7 @@ import (
 	"errors"
 	"net"
 
-	"support_bot/internal/pkg/httplib"
+	"prism/internal/pkg/httplib"
 
 	"github.com/mymmrac/telego/telegoapi"
 )

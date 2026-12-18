@@ -5,9 +5,9 @@ import (
 	stderrors "errors"
 	"net/http"
 
-	"support_bot/internal/auth"
-	"support_bot/internal/models"
-	"support_bot/internal/pkg/httplib"
+	"prism/internal/auth"
+	"prism/internal/models"
+	"prism/internal/pkg/httplib"
 )
 
 // Константы задают ограничения и имена, используемые HTTP-обработчиками.

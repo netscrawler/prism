@@ -6,8 +6,8 @@ import (
 	"strings"
 	"time"
 
-	"support_bot/internal/connection"
-	"support_bot/internal/pkg/secret"
+	"prism/internal/connection"
+	"prism/internal/pkg/secret"
 )
 
 // Значения по умолчанию для HTTP-запросов к Prometheus.

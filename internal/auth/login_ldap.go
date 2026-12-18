@@ -7,8 +7,8 @@ import (
 	"fmt"
 	"unicode/utf8"
 
-	"support_bot/internal/auth/ldap"
-	"support_bot/internal/db/sqlcgen"
+	"prism/internal/auth/ldap"
+	"prism/internal/db/sqlcgen"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"

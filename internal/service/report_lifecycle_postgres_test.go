@@ -4,12 +4,12 @@ import (
 	"context"
 	"testing"
 
-	"support_bot/internal/audit"
-	"support_bot/internal/auth"
-	"support_bot/internal/db/sqlcgen"
-	"support_bot/internal/dsl"
-	"support_bot/internal/models"
-	"support_bot/internal/testpostgres"
+	"prism/internal/audit"
+	"prism/internal/auth"
+	"prism/internal/db/sqlcgen"
+	"prism/internal/dsl"
+	"prism/internal/models"
+	"prism/internal/testpostgres"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgtype"

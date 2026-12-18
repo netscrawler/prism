@@ -5,10 +5,10 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	"support_bot/internal/audit"
-	"support_bot/internal/connection"
-	"support_bot/internal/db/sqlcgen"
-	"support_bot/internal/deps"
+	"prism/internal/audit"
+	"prism/internal/connection"
+	"prism/internal/db/sqlcgen"
+	"prism/internal/deps"
 
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"

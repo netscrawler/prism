@@ -7,8 +7,9 @@ import (
 	"os"
 	"path/filepath"
 
-	"support_bot/internal/config"
+	"prism/internal/config"
 
+	"github.com/joho/godotenv"
 	"gopkg.in/yaml.v3"
 )
 
@@ -39,7 +40,7 @@ func configure(args []string) error {
 		return errors.New("unexpected positional arguments")
 	}
 
-	if *cfgPath == "" {
+	if cmd == "update" && *cfgPath == "" {
 		return errors.New("config path is required")
 	}
 
@@ -49,8 +50,8 @@ func configure(args []string) error {
 	}
 
 	if cmd == "validate" {
-		if err := cfg.Validate(); err != nil {
-			return fmt.Errorf("config validation failed: %w", err)
+		if validateErr := cfg.Validate(); validateErr != nil {
+			return fmt.Errorf("config validation failed: %w", validateErr)
 		}
 
 		fmt.Fprintln(os.Stdout, "Config validation successful")
@@ -58,7 +59,33 @@ func configure(args []string) error {
 		return nil
 	}
 
-	return writeConfig(cfg, filepath.Ext(*cfgPath), *cfgPath)
+	format := filepath.Ext(*cfgPath)
+
+	data, err := marshalConfig(cfg, format)
+	if err != nil {
+		return err
+	}
+
+	if format == ".env" {
+		// Не затираем переменные старой установки или других приложений.
+		fields, err := godotenv.Read(*cfgPath)
+		if err != nil {
+			return errors.New("cannot read environment file")
+		}
+
+		updated, err := godotenv.Unmarshal(data)
+		if err != nil {
+			return errors.New("cannot parse generated environment file")
+		}
+
+		for key := range fields {
+			if _, ok := updated[key]; !ok {
+				return fmt.Errorf("config update would remove key %s", key)
+			}
+		}
+	}
+
+	return writeConfig(data, *cfgPath)
 }
 
 // configCreate выводит пример конфигурации в файл или стандартный вывод.
@@ -80,14 +107,16 @@ func configCreate(args []string) error {
 		return errors.New("unexpected positional arguments")
 	}
 
-	return writeConfig(config.Default(), *format, *out)
-}
-
-func writeConfig(cfg *config.Config, format, path string) error {
-	data, err := marshalConfig(cfg, format)
+	data, err := marshalConfig(config.Default(), *format)
 	if err != nil {
 		return err
 	}
+
+	return writeConfig(data, *out)
+}
+
+func writeConfig(data, path string) error {
+	var err error
 
 	if path == "" {
 		_, err = fmt.Fprint(os.Stdout, data)
@@ -120,7 +149,7 @@ func marshalConfig(cfg *config.Config, format string) (string, error) {
 		return string(mCfg), nil
 
 	case ".env", "env":
-		defEnv, err := generateEnv(cfg, "", "")
+		defEnv, err := generateEnv(cfg, "")
 		if err != nil {
 			return "", fmt.Errorf("generate env: %w", err)
 		}

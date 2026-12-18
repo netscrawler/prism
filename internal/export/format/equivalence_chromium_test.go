@@ -12,8 +12,8 @@ import (
 	"testing"
 	"time"
 
-	"support_bot/assets"
-	"support_bot/internal/export/browser"
+	"prism/assets"
+	"prism/internal/export/browser"
 
 	"github.com/chromedp/chromedp"
 	"github.com/stretchr/testify/require"
@@ -26,7 +26,7 @@ func TestChartFormatterEquivalence(t *testing.T) {
 
 	cases = slices.AppendSeq(cases, maps.Values(excelReferenceCases()))
 
-	pool, err := browser.NewPool(os.Getenv("EXPORT_CHROMIUM_PATH"), 1)
+	pool, err := browser.NewPool(os.Getenv("PRISM_EXPORT_CHROMIUM_PATH"), 1)
 	require.NoError(t, err)
 	t.Cleanup(pool.Close)
 

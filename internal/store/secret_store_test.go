@@ -6,8 +6,8 @@ import (
 	"encoding/base64"
 	"testing"
 
-	"support_bot/internal/db/sqlcgen"
-	"support_bot/internal/pkg/secret"
+	"prism/internal/db/sqlcgen"
+	"prism/internal/pkg/secret"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -46,7 +46,7 @@ func TestSecretStore_NoKey(t *testing.T) {
 	s, _ := newSecretStore(t, false)
 
 	_, _, err := s.Get(context.Background(), "a")
-	require.ErrorContains(t, err, "SECRETS_KEY is not set")
+	require.ErrorContains(t, err, "PRISM_SECRETS_KEY is not set")
 }
 
 // TestSecretStore_GetNotFound проверяет ошибку чтения отсутствующего секрета.

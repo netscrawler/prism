@@ -4,7 +4,7 @@ import (
 	"net/http"
 	"time"
 
-	"support_bot/internal/metrics"
+	"prism/internal/metrics"
 )
 
 // RoundTripper повторяет временно неудачные HTTP-запросы к источникам.

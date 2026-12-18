@@ -5,7 +5,7 @@ import (
 	"strconv"
 	"strings"
 
-	"support_bot/internal/export/document"
+	"prism/internal/export/document"
 
 	"github.com/xuri/excelize/v2"
 )

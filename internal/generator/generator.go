@@ -8,12 +8,12 @@ import (
 	"fmt"
 	"time"
 
-	"support_bot/internal/connection"
-	"support_bot/internal/dsl"
-	"support_bot/internal/export/format"
-	"support_bot/internal/models"
-	"support_bot/internal/params"
-	"support_bot/internal/pipeline"
+	"prism/internal/connection"
+	"prism/internal/dsl"
+	"prism/internal/export/format"
+	"prism/internal/models"
+	"prism/internal/params"
+	"prism/internal/pipeline"
 )
 
 // Generator исполняет отчёт по готовому снимку или подготавливает его из DSL.

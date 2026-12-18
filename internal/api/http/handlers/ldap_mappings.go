@@ -4,8 +4,8 @@ import (
 	"log/slog"
 	"net/http"
 
-	"support_bot/internal/auth"
-	"support_bot/internal/pkg/httplib"
+	"prism/internal/auth"
+	"prism/internal/pkg/httplib"
 )
 
 const (

@@ -8,7 +8,7 @@ import (
 	"strconv"
 	"time"
 
-	"support_bot/internal/export/table"
+	"prism/internal/export/table"
 )
 
 var finalHashMarshalers = json.JoinMarshalers(

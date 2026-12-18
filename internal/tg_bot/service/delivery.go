@@ -9,9 +9,9 @@ import (
 	"slices"
 	"strconv"
 
-	"support_bot/internal/auth"
-	"support_bot/internal/models"
-	"support_bot/internal/shareddelivery"
+	"prism/internal/auth"
+	"prism/internal/models"
+	"prism/internal/shareddelivery"
 
 	"github.com/google/uuid"
 	"github.com/mymmrac/telego"

@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"image/png"
 
-	"support_bot/internal/export/document"
+	"prism/internal/export/document"
 
 	"github.com/xuri/excelize/v2"
 )

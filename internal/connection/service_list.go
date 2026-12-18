@@ -6,7 +6,7 @@ import (
 	"slices"
 	"strings"
 
-	"support_bot/internal/db/sqlcgen"
+	"prism/internal/db/sqlcgen"
 
 	"golang.org/x/text/cases"
 )

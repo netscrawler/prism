@@ -8,10 +8,10 @@ import (
 	"strings"
 	"testing"
 
-	"support_bot/internal/auth"
-	"support_bot/internal/connection"
-	"support_bot/internal/db/sqlcgen"
-	"support_bot/internal/pkg/httplib"
+	"prism/internal/auth"
+	"prism/internal/connection"
+	"prism/internal/db/sqlcgen"
+	"prism/internal/pkg/httplib"
 
 	"github.com/google/uuid"
 	"github.com/pashagolub/pgxmock/v4"

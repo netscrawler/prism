@@ -1,6 +1,6 @@
 package pipeline
 
-import "support_bot/internal/export/table"
+import "prism/internal/export/table"
 
 func parameterTable(snap Snapshot) *table.Table {
 	decls := snap.DSL.Parameters

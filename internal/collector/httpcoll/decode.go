@@ -14,7 +14,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"support_bot/internal/collector"
+	"prism/internal/collector"
 
 	"github.com/xuri/excelize/v2"
 )

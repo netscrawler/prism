@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"support_bot/internal/metrics"
+	"prism/internal/metrics"
 
 	"github.com/prometheus/client_golang/prometheus/testutil"
 )

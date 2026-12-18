@@ -7,11 +7,11 @@ import (
 	"net/http"
 	"net/netip"
 
-	"support_bot/internal/api/http/authmw"
-	"support_bot/internal/api/http/dto"
-	"support_bot/internal/api/http/errors"
-	"support_bot/internal/auth"
-	"support_bot/internal/pkg/httplib"
+	"prism/internal/api/http/authmw"
+	"prism/internal/api/http/dto"
+	"prism/internal/api/http/errors"
+	"prism/internal/auth"
+	"prism/internal/pkg/httplib"
 )
 
 // AuthHandler обслуживает маршруты /api/v1/auth.

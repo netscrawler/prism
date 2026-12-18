@@ -17,7 +17,7 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"support_bot/internal/web"
+	"prism/internal/web"
 
 	"github.com/go-ldap/ldap/v3"
 	"github.com/google/uuid"

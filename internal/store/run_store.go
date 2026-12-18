@@ -7,10 +7,10 @@ import (
 	"fmt"
 	"time"
 
-	"support_bot/internal/db/sqlcgen"
-	"support_bot/internal/models"
-	"support_bot/internal/runlog"
-	"support_bot/internal/runqueue"
+	"prism/internal/db/sqlcgen"
+	"prism/internal/models"
+	"prism/internal/runlog"
+	"prism/internal/runqueue"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"

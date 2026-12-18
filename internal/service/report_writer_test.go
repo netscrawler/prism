@@ -4,7 +4,7 @@ import (
 	"log/slog"
 	"testing"
 
-	"support_bot/internal/auth"
+	"prism/internal/auth"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgtype"

@@ -8,10 +8,10 @@ import (
 	"log/slog"
 	"time"
 
-	"support_bot/internal/db"
-	"support_bot/internal/db/sqlcgen"
-	"support_bot/internal/metrics"
-	"support_bot/internal/models"
+	"prism/internal/db"
+	"prism/internal/db/sqlcgen"
+	"prism/internal/metrics"
+	"prism/internal/models"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"

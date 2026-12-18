@@ -9,10 +9,10 @@ import (
 	"strings"
 	"testing"
 
-	openapi "support_bot/docs/api"
-	"support_bot/internal/api/http/authmw"
-	"support_bot/internal/api/http/handlers"
-	"support_bot/internal/web"
+	openapi "prism/docs/api"
+	"prism/internal/api/http/authmw"
+	"prism/internal/api/http/handlers"
+	"prism/internal/web"
 
 	"gopkg.in/yaml.v3"
 )

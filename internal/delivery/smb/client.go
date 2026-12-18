@@ -11,10 +11,10 @@ import (
 	"path/filepath"
 	"sync"
 
-	"support_bot/internal/delivery/guard"
-	"support_bot/internal/delivery/outcome"
-	"support_bot/internal/models"
-	"support_bot/internal/pkg/retry"
+	"prism/internal/delivery/guard"
+	"prism/internal/delivery/outcome"
+	"prism/internal/models"
+	"prism/internal/pkg/retry"
 
 	"github.com/hirochachacha/go-smb2"
 )

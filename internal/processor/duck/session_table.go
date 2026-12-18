@@ -10,7 +10,7 @@ import (
 	"strings"
 	"time"
 
-	"support_bot/internal/export/table"
+	"prism/internal/export/table"
 
 	duckdb "github.com/duckdb/duckdb-go/v2"
 )

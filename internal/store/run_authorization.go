@@ -3,8 +3,8 @@ package store
 import (
 	"context"
 
-	"support_bot/internal/db/sqlcgen"
-	"support_bot/internal/models"
+	"prism/internal/db/sqlcgen"
+	"prism/internal/models"
 )
 
 // CheckRunReportAccess проверяет видимость отчёта, его состояние и связь с расписанием без блокировок.

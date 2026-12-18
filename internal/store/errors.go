@@ -3,7 +3,7 @@ package store
 import (
 	"errors"
 
-	"support_bot/internal/models"
+	"prism/internal/models"
 
 	"github.com/jackc/pgx/v5"
 )

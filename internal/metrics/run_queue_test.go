@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"support_bot/internal/db/sqlcgen"
+	"prism/internal/db/sqlcgen"
 
 	"github.com/pashagolub/pgxmock/v4"
 	"github.com/prometheus/client_golang/prometheus"
@@ -35,20 +35,20 @@ func TestRunQueueMetrics(t *testing.T) {
 	)
 
 	require.NoError(t, testutil.GatherAndCompare(registry, strings.NewReader(`
-		# HELP sbot_run_queue_completed Завершённые запуски в журнале по состоянию и типу.
-		# TYPE sbot_run_queue_completed gauge
-		sbot_run_queue_completed{kind="cron",state="skipped"} 1
-		sbot_run_queue_completed{kind="test",state="cancelled"} 1
-		# HELP sbot_run_queue_depth Запуски, ожидающие в очереди.
-		# TYPE sbot_run_queue_depth gauge
-		sbot_run_queue_depth 3
-		# HELP sbot_run_queue_running Исполняемые запуски.
-		# TYPE sbot_run_queue_running gauge
-		sbot_run_queue_running 3
-		# HELP sbot_run_queue_running_by_kind Исполняемые запуски по типу.
-		# TYPE sbot_run_queue_running_by_kind gauge
-		sbot_run_queue_running_by_kind{kind="telegram"} 2
-		sbot_run_queue_running_by_kind{kind="public"} 1
+		# HELP prism_run_queue_completed Завершённые запуски в журнале по состоянию и типу.
+		# TYPE prism_run_queue_completed gauge
+		prism_run_queue_completed{kind="cron",state="skipped"} 1
+		prism_run_queue_completed{kind="test",state="cancelled"} 1
+		# HELP prism_run_queue_depth Запуски, ожидающие в очереди.
+		# TYPE prism_run_queue_depth gauge
+		prism_run_queue_depth 3
+		# HELP prism_run_queue_running Исполняемые запуски.
+		# TYPE prism_run_queue_running gauge
+		prism_run_queue_running 3
+		# HELP prism_run_queue_running_by_kind Исполняемые запуски по типу.
+		# TYPE prism_run_queue_running_by_kind gauge
+		prism_run_queue_running_by_kind{kind="telegram"} 2
+		prism_run_queue_running_by_kind{kind="public"} 1
 	`)))
 	require.NoError(t, pool.ExpectationsWereMet())
 }

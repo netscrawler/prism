@@ -9,8 +9,8 @@ import (
 	"strings"
 	"time"
 
-	"support_bot/internal/export/table"
-	"support_bot/internal/models"
+	"prism/internal/export/table"
+	"prism/internal/models"
 
 	"github.com/google/cel-go/cel"
 	"github.com/google/cel-go/common/types"

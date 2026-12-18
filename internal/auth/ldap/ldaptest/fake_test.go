@@ -3,7 +3,7 @@ package ldaptest
 import (
 	"testing"
 
-	"support_bot/internal/auth/ldap"
+	"prism/internal/auth/ldap"
 
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"

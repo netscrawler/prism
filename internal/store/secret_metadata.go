@@ -4,8 +4,8 @@ import (
 	"context"
 	"fmt"
 
-	"support_bot/internal/db/sqlcgen"
-	"support_bot/internal/deps"
+	"prism/internal/db/sqlcgen"
+	"prism/internal/deps"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgtype"

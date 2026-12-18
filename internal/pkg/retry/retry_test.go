@@ -10,8 +10,8 @@ import (
 	"testing"
 	"time"
 
-	"support_bot/internal/metrics"
-	"support_bot/internal/pkg/secret"
+	"prism/internal/metrics"
+	"prism/internal/pkg/secret"
 
 	"github.com/prometheus/client_golang/prometheus/testutil"
 )

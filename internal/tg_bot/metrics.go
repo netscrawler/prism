@@ -5,8 +5,8 @@ import (
 	"strings"
 	"time"
 
-	"support_bot/internal/metrics"
-	"support_bot/internal/tg_bot/handlers"
+	"prism/internal/metrics"
+	"prism/internal/tg_bot/handlers"
 
 	"github.com/mymmrac/telego"
 	th "github.com/mymmrac/telego/telegohandler"

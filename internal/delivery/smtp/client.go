@@ -19,9 +19,9 @@ import (
 	"strings"
 	"time"
 
-	"support_bot/internal/delivery/guard"
-	"support_bot/internal/delivery/outcome"
-	"support_bot/internal/pkg/retry"
+	"prism/internal/delivery/guard"
+	"prism/internal/delivery/outcome"
+	"prism/internal/pkg/retry"
 )
 
 // Sender отправляет письма через настроенный SMTP-сервер.

@@ -5,7 +5,7 @@ import (
 	"strconv"
 	"strings"
 
-	"support_bot/internal/collector"
+	"prism/internal/collector"
 
 	"gopkg.in/yaml.v3"
 )

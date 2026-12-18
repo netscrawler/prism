@@ -7,11 +7,11 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	"support_bot/internal/api/http/handlers"
-	"support_bot/internal/auth"
-	"support_bot/internal/connection"
-	"support_bot/internal/db/sqlcgen"
-	"support_bot/internal/web"
+	"prism/internal/api/http/handlers"
+	"prism/internal/auth"
+	"prism/internal/connection"
+	"prism/internal/db/sqlcgen"
+	"prism/internal/web"
 
 	"github.com/pashagolub/pgxmock/v4"
 	"github.com/stretchr/testify/require"

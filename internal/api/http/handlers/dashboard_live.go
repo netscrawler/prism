@@ -7,9 +7,9 @@ import (
 	"net/http"
 	"time"
 
-	"support_bot/internal/pkg/httplib"
-	"support_bot/internal/runqueue"
-	"support_bot/internal/service"
+	"prism/internal/pkg/httplib"
+	"prism/internal/runqueue"
+	"prism/internal/service"
 
 	"github.com/google/uuid"
 )

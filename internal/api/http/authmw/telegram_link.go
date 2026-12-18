@@ -4,8 +4,8 @@ import (
 	"log/slog"
 	"net/http"
 
-	"support_bot/internal/audit"
-	"support_bot/internal/auth"
+	"prism/internal/audit"
+	"prism/internal/auth"
 )
 
 type telegramLinkResponse struct {

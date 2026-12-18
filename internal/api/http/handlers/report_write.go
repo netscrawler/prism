@@ -8,13 +8,13 @@ import (
 	"net/http"
 	"strings"
 
-	httperrors "support_bot/internal/api/http/errors"
-	"support_bot/internal/auth"
-	"support_bot/internal/db/sqlcgen"
-	"support_bot/internal/dsl"
-	"support_bot/internal/models"
-	"support_bot/internal/pkg/httplib"
-	"support_bot/internal/service"
+	httperrors "prism/internal/api/http/errors"
+	"prism/internal/auth"
+	"prism/internal/db/sqlcgen"
+	"prism/internal/dsl"
+	"prism/internal/models"
+	"prism/internal/pkg/httplib"
+	"prism/internal/service"
 
 	"github.com/google/uuid"
 )

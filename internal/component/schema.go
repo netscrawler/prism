@@ -3,11 +3,11 @@ package component
 import (
 	"encoding/json"
 
-	"support_bot/internal/collector/httpcoll"
-	"support_bot/internal/collector/zabbix"
-	"support_bot/internal/connection"
-	"support_bot/internal/export/layout"
-	"support_bot/internal/export/table"
+	"prism/internal/collector/httpcoll"
+	"prism/internal/collector/zabbix"
+	"prism/internal/connection"
+	"prism/internal/export/layout"
+	"prism/internal/export/table"
 )
 
 const (

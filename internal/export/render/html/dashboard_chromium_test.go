@@ -16,10 +16,10 @@ import (
 	"testing"
 	"time"
 
-	static "support_bot/assets"
-	"support_bot/internal/export/document"
-	"support_bot/internal/export/layout"
-	"support_bot/internal/pkg/httplib"
+	static "prism/assets"
+	"prism/internal/export/document"
+	"prism/internal/export/layout"
+	"prism/internal/pkg/httplib"
 
 	"github.com/chromedp/chromedp"
 	"github.com/stretchr/testify/assert"
@@ -167,7 +167,7 @@ func TestDashboardSandbox(t *testing.T) {
 		chromedp.DisableGPU,
 		chromedp.Flag("no-sandbox", false),
 	}
-	if path := os.Getenv("EXPORT_CHROMIUM_PATH"); path != "" {
+	if path := os.Getenv("PRISM_EXPORT_CHROMIUM_PATH"); path != "" {
 		options = append(options, chromedp.ExecPath(path))
 	}
 

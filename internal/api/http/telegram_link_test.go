@@ -11,11 +11,11 @@ import (
 	"testing"
 	"time"
 
-	"support_bot/internal/api/http/handlers"
-	"support_bot/internal/audit"
-	"support_bot/internal/auth"
-	"support_bot/internal/pkg/httplib"
-	"support_bot/internal/web"
+	"prism/internal/api/http/handlers"
+	"prism/internal/audit"
+	"prism/internal/auth"
+	"prism/internal/pkg/httplib"
+	"prism/internal/web"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgtype"

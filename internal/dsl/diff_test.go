@@ -4,7 +4,7 @@ import (
 	"encoding/json"
 	"testing"
 
-	"support_bot/internal/dsl"
+	"prism/internal/dsl"
 
 	"github.com/stretchr/testify/require"
 )

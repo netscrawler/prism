@@ -11,56 +11,46 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-latest
-    
     steps:
-      - name: Checkout code
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           fetch-depth: 0
-
-      - name: Set up Go
-        uses: actions/setup-go@v5
+      - uses: actions/setup-go@v6
         with:
-          go-version: "1.25.6"
+          go-version-file: go.mod
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
 
-      - name: Get version info
-        id: version
+      - name: Build the embedded UI
+        run: go tool task build:frontend
+
+      - name: Install Linux ARM64 cross compiler
         run: |
-          echo "VERSION=$(git describe --tags --dirty --always)" >> $GITHUB_OUTPUT
-          echo "COMMIT=$(git rev-parse --short HEAD)" >> $GITHUB_OUTPUT
-          echo "BUILD_TIME=$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> $GITHUB_OUTPUT
+          sudo apt-get update
+          sudo apt-get install -y g++-aarch64-linux-gnu
 
-      - name: Build binaries
+      - name: Build Prism for Linux
         env:
-          VERSION: ${{ steps.version.outputs.VERSION }}
-          COMMIT: ${{ steps.version.outputs.COMMIT }}
-          BUILD_TIME: ${{ steps.version.outputs.BUILD_TIME }}
+          CGO_ENABLED: "1"
+          GOOS: linux
         run: |
           mkdir -p dist
-          mkdir -p dist/report
-          
-          # Linux AMD64
-          CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build \
-            -trimpath \
-            -ldflags="-s -w -buildid= -X main.Version=${VERSION} -X main.Commit=${COMMIT} -X main.BuildTime=${BUILD_TIME}" \
-            -o dist/report/sbot-linux-amd64 \
-            ./cmd/bot/main.go
-          
-          # Linux ARM64
-          CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build \
-            -trimpath \
-            -ldflags="-s -w -buildid= -X main.Version=${VERSION} -X main.Commit=${COMMIT} -X main.BuildTime=${BUILD_TIME}" \
-            -o dist/report/sbot-linux-arm64 \
-            ./cmd/bot/main.go
+          version=$(git describe --tags --dirty --always)
+          commit=$(git rev-parse --short HEAD)
+          build_time=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+          flags="-linkmode external -extldflags '-static' -s -w -buildid= -X main.Version=$version -X main.Commit=$commit -X main.BuildTime=$build_time"
+          GOARCH=amd64 go build -trimpath -ldflags="$flags" -o dist/prism-linux-amd64 ./cmd/prism
+          GOARCH=arm64 CC=aarch64-linux-gnu-gcc CXX=aarch64-linux-gnu-g++ \
+            go build -trimpath -ldflags="$flags" -o dist/prism-linux-arm64 ./cmd/prism
 
-      - name: Generate checksums report
+      - name: Generate checksums
         run: |
-          cd dist/report
-          sha256sum * > checksums.txt
+          cd dist
+          sha256sum prism-linux-* > checksums.txt
 
       - name: Upload release assets
         uses: softprops/action-gh-release@v2
         with:
-          files: |
-            dist/report/*
+          files: dist/*
           fail_on_unmatched_files: true

@@ -3,7 +3,7 @@ package authmw
 import (
 	"net/http"
 
-	"support_bot/internal/auth"
+	"prism/internal/auth"
 )
 
 // SessionCookie создаёт host-only cookie серверной сессии.

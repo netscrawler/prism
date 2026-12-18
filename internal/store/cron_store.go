@@ -4,9 +4,9 @@ import (
 	"context"
 	"fmt"
 
-	"support_bot/internal/db/sqlcgen"
-	"support_bot/internal/models"
-	"support_bot/internal/runqueue"
+	"prism/internal/db/sqlcgen"
+	"prism/internal/models"
+	"prism/internal/runqueue"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 )

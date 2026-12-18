@@ -7,7 +7,7 @@ import (
 	"net/textproto"
 	"testing"
 
-	"support_bot/internal/pkg/retry"
+	"prism/internal/pkg/retry"
 )
 
 // TestClassify проверяет классификацию ошибок доставки для повторных попыток.

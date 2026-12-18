@@ -8,8 +8,8 @@ import (
 	"testing"
 	"time"
 
-	"support_bot/internal/auth"
-	"support_bot/internal/store"
+	"prism/internal/auth"
+	"prism/internal/store"
 
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"

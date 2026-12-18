@@ -15,15 +15,15 @@ import (
 	"strings"
 	"time"
 
-	"support_bot/internal/export/table"
+	"prism/internal/export/table"
 
 	duckdb "github.com/duckdb/duckdb-go/v2"
 )
 
 // Config задаёт ограничения DuckDB на один запуск.
 type Config struct {
-	MemoryLimit string `comment:"Лимит памяти DuckDB, например 512MiB. Пустое значение использует лимит DuckDB."                                                 env:"DUCKDB_MEMORY_LIMIT" yaml:"memory_limit"`
-	Threads     int    `comment:"Число потоков DuckDB. Ноль использует число CPU."                                                                               env:"DUCKDB_THREADS"      yaml:"threads"`
+	MemoryLimit string `comment:"Лимит памяти DuckDB, например 512MiB. Пустое значение использует лимит DuckDB."                                                 env:"PRISM_DUCKDB_MEMORY_LIMIT" yaml:"memory_limit"`
+	Threads     int    `comment:"Число потоков DuckDB. Ноль использует число CPU."                                                                               env:"PRISM_DUCKDB_THREADS"      yaml:"threads"`
 }
 
 var memoryLimitPattern = regexp.MustCompile(

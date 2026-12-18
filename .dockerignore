@@ -25,7 +25,7 @@ frontend/public/**
 !frontend/public/golos-text-OFL.txt
 !bin/
 bin/**
-!bin/sbot
+!bin/prism
 **/.env*
 **/*.env
 **/*.toml

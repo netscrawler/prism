@@ -6,7 +6,7 @@
 vault_database_host: localhost
 vault_database_user: postgres
 vault_database_password: CHANGE_ME
-vault_database_name: support_bot
+vault_database_name: prism
 vault_telegram_token: CHANGE_ME
 vault_jira_auth_token: CHANGE_ME
 vault_appmetrica_oauth_token: CHANGE_ME

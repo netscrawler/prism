@@ -5,6 +5,7 @@ import { useSessionState } from '../entities/session';
 import { Login, Password } from '../pages/auth';
 import { Profile, RequestId } from '../pages/profile';
 import type { Me } from '../shared/api';
+import prism from './prism.svg?no-inline';
 import { isShellPath, sessionPage, sessionReturnPath } from './sessionRoutes';
 import { theme } from './theme';
 import styles from './Shell.module.css';
@@ -143,7 +144,10 @@ export function Shell() {
     <MantineProvider theme={theme} forceColorScheme={scheme} withCssVariables={false} withGlobalClasses={false}>
       <div className={styles.shell}>
         <header className={styles.header}>
-          <span className={styles.brand}>Support Bot</span>
+          <span className={styles.brand}>
+            <img src={prism} alt="" width="24" height="24" />
+            Prism
+          </span>
           <button type="button" onClick={() => setScheme(scheme === 'dark' ? 'light' : 'dark')}>
             {scheme === 'dark' ? 'Светлая тема' : 'Тёмная тема'}
           </button>

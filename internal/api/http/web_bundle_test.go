@@ -8,8 +8,8 @@ import (
 	"testing"
 	"testing/fstest"
 
-	"support_bot/internal/api/http/handlers"
-	"support_bot/internal/web"
+	"prism/internal/api/http/handlers"
+	"prism/internal/web"
 )
 
 func TestWebBundleRouting(t *testing.T) {

@@ -5,11 +5,11 @@ import (
 	"encoding/json"
 	"time"
 
-	"support_bot/internal/delivery/guard"
-	"support_bot/internal/export/layout"
-	"support_bot/internal/models"
-	"support_bot/internal/pipeline"
-	"support_bot/internal/runqueue"
+	"prism/internal/delivery/guard"
+	"prism/internal/export/layout"
+	"prism/internal/models"
+	"prism/internal/pipeline"
+	"prism/internal/runqueue"
 
 	"github.com/google/uuid"
 )

@@ -3,8 +3,8 @@ package generator
 import (
 	"testing"
 
-	"support_bot/internal/export/table"
-	"support_bot/internal/pipeline"
+	"prism/internal/export/table"
+	"prism/internal/pipeline"
 )
 
 func TestResultDataHash(t *testing.T) {

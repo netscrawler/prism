@@ -9,8 +9,8 @@ import (
 	"testing/synctest"
 	"time"
 
-	"support_bot/internal/metrics"
-	"support_bot/internal/models"
+	"prism/internal/metrics"
+	"prism/internal/models"
 
 	"github.com/prometheus/client_golang/prometheus/testutil"
 	"github.com/stretchr/testify/assert"

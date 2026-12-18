@@ -5,8 +5,8 @@ import (
 	"net/http"
 	"regexp"
 
-	"support_bot/internal/pkg/httplib"
-	"support_bot/internal/pkg/logger"
+	"prism/internal/pkg/httplib"
+	"prism/internal/pkg/logger"
 
 	"github.com/google/uuid"
 )

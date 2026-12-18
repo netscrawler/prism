@@ -7,13 +7,13 @@ import (
 	"net/http"
 	"sync"
 
-	"support_bot/internal/component"
-	"support_bot/internal/connection"
-	"support_bot/internal/db/sqlcgen"
-	"support_bot/internal/dsl"
-	"support_bot/internal/export/layout"
-	"support_bot/internal/models"
-	"support_bot/internal/pkg/httplib"
+	"prism/internal/component"
+	"prism/internal/connection"
+	"prism/internal/db/sqlcgen"
+	"prism/internal/dsl"
+	"prism/internal/export/layout"
+	"prism/internal/models"
+	"prism/internal/pkg/httplib"
 )
 
 // EditorContractsHandler публикует схему отчёта, каталог и справочники редактора.

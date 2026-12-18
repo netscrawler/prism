@@ -44,7 +44,7 @@ func checkStorageWritable(path string) error {
 		return errors.New("storage is not configured")
 	}
 
-	probe, err := os.CreateTemp(path, ".sbot-readiness-*")
+	probe, err := os.CreateTemp(path, ".prism-readiness-*")
 	if err != nil {
 		return fmt.Errorf("open storage write probe: %w", err)
 	}

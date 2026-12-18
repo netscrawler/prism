@@ -1,32 +1,32 @@
 # Метрики
 
-Prometheus-сервер поднимается на `metrics.addr` (по умолчанию `127.0.0.1:9090`, env `METRICS_ADDR`), только если `metrics.enabled: true` (`METRICS_ENABLED`).
+Prometheus-сервер поднимается на `metrics.addr` (по умолчанию `127.0.0.1:9090`, env `PRISM_METRICS_ADDR`), только если `metrics.enabled: true` (`PRISM_METRICS_ENABLED`).
 
 - `/metrics` отдаёт метрики.
 - `/healthz` возвращает `ok` (200), пока HTTP-сервер отвечает. Запросов к внешним источникам нет.
 - `/readyz` возвращает `ok` (200), если PostgreSQL доступен и схема совместима, исполнитель удерживает блокировку, планировщик загрузил расписание, а в `storage.path` можно писать. Для проверки БД отведено до двух секунд. При неготовности сервер возвращает 503. Доступный для записи `storage.path` требуется и при `web.enabled: false`. Отказ LDAP и источников отчётов на готовность не влияет.
 
-Кроме `sbot_*` экспортируются стандартные `go_*` и `process_*`.
+Кроме `prism_*` экспортируются стандартные `go_*` и `process_*`.
 
 ## Что изменилось
 
 - Из метрик запусков убрана метка `report`. Панели по итогу и длительности можно группировать по `kind`.
-- Вместо удалённой `sbot_report_last_success_timestamp_seconds` используйте журнал `GET /api/v1/runs` и правила алертов с событием `recovered` для отдельных отчётов. Для общего числа успехов используйте `sbot_report_runs_total{status="succeeded"}`.
+- Вместо удалённой `sbot_report_last_success_timestamp_seconds` используйте журнал `GET /api/v1/runs` и правила алертов с событием `recovered` для отдельных отчётов. Для общего числа успехов используйте `prism_report_runs_total{status="succeeded"}`.
 - Сбор агрегируется по `component`. Из HTTP-метрик источников убрана метка `host`.
 
 ## Запуски отчётов
 
-Метрики очереди читаются одним запросом из PostgreSQL при сборе `/metrics`. Ряды по типу и состоянию публикуются при наличии соответствующих записей. По умолчанию терминальные записи хранятся 365 дней (`runs.retention`, `RUNS_RETENTION`) и очищаются ежедневно. При ошибке чтения глубина очереди и общее число исполняемых запусков принимают значение `NaN`.
+Метрики очереди читаются одним запросом из PostgreSQL при сборе `/metrics`. Ряды по типу и состоянию публикуются при наличии соответствующих записей. По умолчанию терминальные записи хранятся 365 дней (`runs.retention`, `PRISM_RUNS_RETENTION`) и очищаются ежедневно. При ошибке чтения глубина очереди и общее число исполняемых запусков принимают значение `NaN`.
 
 | Метрика | Тип | Метки | Что значит |
 |---|---|---|---|
-| `sbot_run_queue_depth` | gauge | — | Число ожидающих запусков (`queued`) |
-| `sbot_run_queue_running` | gauge | — | Число исполняемых запусков (`running`) |
-| `sbot_run_queue_running_by_kind` | gauge | `kind` | Число исполняемых запусков каждого типа |
-| `sbot_run_queue_completed` | gauge | `state` (succeeded/skipped/partial/failed/interrupted/cancelled), `kind` | Число терминальных записей в журнале, включая отменённые, пропущенные и прерванные при рестарте |
-| `sbot_report_runs_total` | counter | `kind`, `status` | Итоги, переданные регистратору после сохранения результата исполнения, с момента старта процесса |
-| `sbot_report_run_duration_seconds` | histogram | `kind` | Длительность зарегистрированного запуска (`FinishedAt - StartedAt`) |
-| `sbot_report_generation_duration_seconds` | histogram | `kind` | Длительность сбора, обработки и экспорта отчёта до публикации и доставки |
+| `prism_run_queue_depth` | gauge | — | Число ожидающих запусков (`queued`) |
+| `prism_run_queue_running` | gauge | — | Число исполняемых запусков (`running`) |
+| `prism_run_queue_running_by_kind` | gauge | `kind` | Число исполняемых запусков каждого типа |
+| `prism_run_queue_completed` | gauge | `state` (succeeded/skipped/partial/failed/interrupted/cancelled), `kind` | Число терминальных записей в журнале, включая отменённые, пропущенные и прерванные при рестарте |
+| `prism_report_runs_total` | counter | `kind`, `status` | Итоги, переданные регистратору после сохранения результата исполнения, с момента старта процесса |
+| `prism_report_run_duration_seconds` | histogram | `kind` | Длительность зарегистрированного запуска (`FinishedAt - StartedAt`) |
+| `prism_report_generation_duration_seconds` | histogram | `kind` | Длительность сбора, обработки и экспорта отчёта до публикации и доставки |
 
 ## Фоновые очистки
 
@@ -34,8 +34,8 @@ Prometheus-сервер поднимается на `metrics.addr` (по умо�
 
 | Метрика | Тип | Метки | Что значит |
 |---|---|---|---|
-| `sbot_cleanup_last_attempt_timestamp_seconds` | gauge | `cleanup` | Unix-время завершения последней попытки |
-| `sbot_cleanup_last_attempt_success` | gauge | `cleanup` | 1 при успехе, 0 при ошибке |
+| `prism_cleanup_last_attempt_timestamp_seconds` | gauge | `cleanup` | Unix-время завершения последней попытки |
+| `prism_cleanup_last_attempt_success` | gauge | `cleanup` | 1 при успехе, 0 при ошибке |
 
 Метка `cleanup` содержит только фиксированный вид задачи. До первой попытки ряда для задачи нет.
 
@@ -45,9 +45,9 @@ Prometheus-сервер поднимается на `metrics.addr` (по умо�
 
 | Метрика | Тип | Метки | Что значит |
 |---|---|---|---|
-| `sbot_artifact_storage_used_bytes` | gauge | — | Байты, зафиксированные в квоте PostgreSQL. Значение читается при каждом сборе с таймаутом 2 с. При ошибке метрика принимает `NaN`. |
-| `sbot_artifact_cleanup_deleted_total` | counter | — | Число удалённых записей артефактов. Файлы без записи в БД в счётчик не входят. |
-| `sbot_artifact_cleanup_errors_total` | counter | — | Число проходов с ошибкой. Обычная отмена при остановке в счётчик не входит. |
+| `prism_artifact_storage_used_bytes` | gauge | — | Байты, зафиксированные в квоте PostgreSQL. Значение читается при каждом сборе с таймаутом 2 с. При ошибке метрика принимает `NaN`. |
+| `prism_artifact_cleanup_deleted_total` | counter | — | Число удалённых записей артефактов. Файлы без записи в БД в счётчик не входят. |
+| `prism_artifact_cleanup_errors_total` | counter | — | Число проходов с ошибкой. Обычная отмена при остановке в счётчик не входит. |
 
 ## Правила алертов
 
@@ -55,9 +55,9 @@ Prometheus-сервер поднимается на `metrics.addr` (по умо�
 
 | Метрика | Тип | Метки | Что значит |
 |---|---|---|---|
-| `sbot_alerts_sent_total` | counter | `event` | Уведомления, доставленные по правилам |
-| `sbot_alerts_suppressed_total` | counter | `event` | Совпадения, для которых ещё действует cooldown |
-| `sbot_alerts_failed_total` | counter | `event` | Уведомления по правилам с ошибкой доставки, включая таймаут |
+| `prism_alerts_sent_total` | counter | `event` | Уведомления, доставленные по правилам |
+| `prism_alerts_suppressed_total` | counter | `event` | Совпадения, для которых ещё действует cooldown |
+| `prism_alerts_failed_total` | counter | `event` | Уведомления по правилам с ошибкой доставки, включая таймаут |
 
 ## Узлы графа
 
@@ -65,8 +65,8 @@ Prometheus-сервер поднимается на `metrics.addr` (по умо�
 
 | Метрика | Тип | Метки | Что значит |
 |---|---|---|---|
-| `sbot_node_duration_seconds` | histogram | `component` | Длительность начатых узлов, включая прерванные во время исполнения |
-| `sbot_node_errors_total` | counter | `component`, `code` | Число узлов со статусом `failed` |
+| `prism_node_duration_seconds` | histogram | `component` | Длительность начатых узлов, включая прерванные во время исполнения |
+| `prism_node_errors_total` | counter | `component`, `code` | Число узлов со статусом `failed` |
 
 У источников метка `component` начинается с `src.`. Метрики исполнения Lua используют `component="xf.lua"`.
 
@@ -74,8 +74,8 @@ Prometheus-сервер поднимается на `metrics.addr` (по умо�
 
 | Метрика | Тип | Метки | Что значит |
 |---|---|---|---|
-| `sbot_collector_duration_seconds` | histogram | `component` | Длительность исполнения узла источника, с бакетами до 600 секунд |
-| `sbot_collector_errors_total` | counter | `component`, `reason` | Ошибки узлов источников по причине сбоя |
+| `prism_collector_duration_seconds` | histogram | `component` | Длительность исполнения узла источника, с бакетами до 600 секунд |
+| `prism_collector_errors_total` | counter | `component`, `reason` | Ошибки узлов источников по причине сбоя |
 
 ## Доставка
 
@@ -83,11 +83,11 @@ Prometheus-сервер поднимается на `metrics.addr` (по умо�
 
 | Метрика | Тип | Метки | Что значит |
 |---|---|---|---|
-| `sbot_delivery_sent_total` | counter | `op` | Операции, завершившиеся успехом (после всех повторов) |
-| `sbot_delivery_failures_total` | counter | `op`, `reason` | Операции, завершившиеся ошибкой: исчерпаны повторы или ошибка permanent. Отмена ctx не считается |
-| `sbot_delivery_retries_total` | counter | `op` | Принятые решения о повторе (инкремент перед паузой) |
-| `sbot_delivery_duration_seconds` | histogram | `op` | Длительность всей операции с повторами |
-| `sbot_delivery_recipient_total` | counter | `channel` (tg/max/smtp/smb/unknown), `status` (ok/failed/unknown), `reason` | Итог по каждому получателю в `Dispatcher.Send`. При `ok` причина пуста |
+| `prism_delivery_sent_total` | counter | `op` | Операции, завершившиеся успехом (после всех повторов) |
+| `prism_delivery_failures_total` | counter | `op`, `reason` | Операции, завершившиеся ошибкой: исчерпаны повторы или ошибка permanent. Отмена ctx не считается |
+| `prism_delivery_retries_total` | counter | `op` | Принятые решения о повторе (инкремент перед паузой) |
+| `prism_delivery_duration_seconds` | histogram | `op` | Длительность всей операции с повторами |
+| `prism_delivery_recipient_total` | counter | `channel` (tg/max/smtp/smb/unknown), `status` (ok/failed/unknown), `reason` | Итог по каждому получателю в `Dispatcher.Send`. При `ok` причина пуста |
 
 Статус `failed` означает известную ошибку доставки, для которой в журнале используется
 код `delivery_failed`. Статус `unknown` означает, что исход хотя бы одной отправки
@@ -101,8 +101,8 @@ Prometheus-сервер поднимается на `metrics.addr` (по умо�
 
 | Метрика | Тип | Метки | Что значит |
 |---|---|---|---|
-| `sbot_source_http_retries_total` | counter | — | Решения о повторе. Счётчик увеличивается перед паузой, поэтому учитывает повторы, отменённые во время паузы |
-| `sbot_source_http_failures_total` | counter | `reason` | Запрос не удался после всех попыток или прерван отменой ctx |
+| `prism_source_http_retries_total` | counter | — | Решения о повторе. Счётчик увеличивается перед паузой, поэтому учитывает повторы, отменённые во время паузы |
+| `prism_source_http_failures_total` | counter | `reason` | Запрос не удался после всех попыток или прерван отменой ctx |
 
 ## Подключения к источникам
 
@@ -110,7 +110,7 @@ Prometheus-сервер поднимается на `metrics.addr` (по умо�
 
 | Метрика | Тип | Метки | Что значит |
 |---|---|---|---|
-| `sbot_connections_total` | gauge | `source` (`db`) | Число подключений в PostgreSQL. При ошибке чтения из БД значение равно `NaN`. |
+| `prism_connections_total` | gauge | `source` (`db`) | Число подключений в PostgreSQL. При ошибке чтения из БД значение равно `NaN`. |
 
 ## HTTP API и входы в ЛК
 
@@ -118,9 +118,9 @@ Prometheus-сервер поднимается на `metrics.addr` (по умо�
 
 | Метрика | Тип | Метки | Что значит |
 |---|---|---|---|
-| `sbot_http_requests_total` | counter | `route`, `code` | Запросы по маршруту и коду ответа (по умолчанию 200) |
-| `sbot_http_request_duration_seconds` | histogram | `route` | Длительность обработки. Потоковые ответы ЛК измеряются до записи заголовков файла или первого фрагмента тела. |
-| `sbot_login_attempts_total` | counter | `source` (local/ldap), `result` (success/denied/failed) | Результаты проверок учётных данных при входе. Успех фиксируется после сохранения аудита проверки |
+| `prism_http_requests_total` | counter | `route`, `code` | Запросы по маршруту и коду ответа (по умолчанию 200) |
+| `prism_http_request_duration_seconds` | histogram | `route` | Длительность обработки. Потоковые ответы ЛК измеряются до записи заголовков файла или первого фрагмента тела. |
+| `prism_login_attempts_total` | counter | `source` (local/ldap), `result` (success/denied/failed) | Результаты проверок учётных данных при входе. Успех фиксируется после сохранения аудита проверки |
 
 ## Telegram-бот
 
@@ -128,9 +128,9 @@ Prometheus-сервер поднимается на `metrics.addr` (по умо�
 
 | Метрика | Тип | Метки | Что значит |
 |---|---|---|---|
-| `sbot_bot_updates_total` | counter | `type` (message/callback/other), `command`, `status` (ok/error) | Обработанные апдейты. `command`: команда из `botCommands` (`start`, `help`, `admin`, `add`) или префикс данных из `botCallbacks`; иначе `other` |
-| `sbot_bot_update_duration_seconds` | histogram | `type` | Длительность обработки апдейта |
-| `sbot_admin_notify_undelivered_total` | counter | — | Административные уведомления, для которых не нашлось ни одного подходящего администратора с привязанным Telegram |
+| `prism_bot_updates_total` | counter | `type` (message/callback/other), `command`, `status` (ok/error) | Обработанные апдейты. `command`: команда из `botCommands` (`start`, `help`, `admin`, `add`) или префикс данных из `botCallbacks`; иначе `other` |
+| `prism_bot_update_duration_seconds` | histogram | `type` | Длительность обработки апдейта |
+| `prism_admin_notify_undelivered_total` | counter | — | Административные уведомления, для которых не нашлось ни одного подходящего администратора с привязанным Telegram |
 
 ## Пул БД
 
@@ -138,13 +138,13 @@ Prometheus-сервер поднимается на `metrics.addr` (по умо�
 
 | Метрика | Тип | Метки | Что значит |
 |---|---|---|---|
-| `sbot_db_pool_acquired_conns` | gauge | — | Занятые соединения |
-| `sbot_db_pool_idle_conns` | gauge | — | Простаивающие соединения |
-| `sbot_db_pool_total_conns` | gauge | — | Всего соединений |
-| `sbot_db_pool_max_conns` | gauge | — | Максимальный размер пула |
-| `sbot_db_pool_acquire_total` | counter | — | Успешные получения соединения |
-| `sbot_db_pool_empty_acquire_total` | counter | — | Получения при пустом пуле (с ожиданием) |
-| `sbot_db_pool_acquire_wait_seconds_total` | counter | — | Суммарное время получения соединения, секунды |
+| `prism_db_pool_acquired_conns` | gauge | — | Занятые соединения |
+| `prism_db_pool_idle_conns` | gauge | — | Простаивающие соединения |
+| `prism_db_pool_total_conns` | gauge | — | Всего соединений |
+| `prism_db_pool_max_conns` | gauge | — | Максимальный размер пула |
+| `prism_db_pool_acquire_total` | counter | — | Успешные получения соединения |
+| `prism_db_pool_empty_acquire_total` | counter | — | Получения при пустом пуле (с ожиданием) |
+| `prism_db_pool_acquire_wait_seconds_total` | counter | — | Суммарное время получения соединения, секунды |
 
 ## Синхронизация LDAP
 
@@ -152,8 +152,8 @@ Prometheus-сервер поднимается на `metrics.addr` (по умо�
 
 | Метрика | Тип | Метки | Что значит |
 |---|---|---|---|
-| `sbot_ldap_sync_last_success_age_seconds` | gauge | — | Секунды с завершения последнего цикла с кандидатами и без ошибок. Значение `NaN` до первого такого цикла. Пустой и отменённый циклы возраст не сбрасывают. |
-| `sbot_ldap_sync_errors_total` | counter | `category` (`directory`, `database`) | Ошибки AD и БД при проверке учёток. Ошибка чтения списка кандидатов считается как `database`. Отмена контекста не считается. |
+| `prism_ldap_sync_last_success_age_seconds` | gauge | — | Секунды с завершения последнего цикла с кандидатами и без ошибок. Значение `NaN` до первого такого цикла. Пустой и отменённый циклы возраст не сбрасывают. |
+| `prism_ldap_sync_errors_total` | counter | `category` (`directory`, `database`) | Ошибки AD и БД при проверке учёток. Ошибка чтения списка кандидатов считается как `database`. Отмена контекста не считается. |
 
 ## Lua
 
@@ -161,22 +161,22 @@ Prometheus-сервер поднимается на `metrics.addr` (по умо�
 
 | Метрика | Тип | Метки | Что значит |
 |---|---|---|---|
-| `sbot_lua_duration_seconds` | histogram | `script` | Длительность выполнения узла Lua |
-| `sbot_lua_errors_total` | counter | `script`, `reason` | Ошибки выполнения узла Lua |
+| `prism_lua_duration_seconds` | histogram | `script` | Длительность выполнения узла Lua |
+| `prism_lua_errors_total` | counter | `script`, `reason` | Ошибки выполнения узла Lua |
 
 ## Планировщик
 
 | Метрика | Тип | Метки | Что значит |
 |---|---|---|---|
-| `sbot_scheduler_running` | gauge | — | 1, пока планировщик запущен, 0 после остановки |
-| `sbot_scheduler_apply_delay_seconds` | histogram | — | Время от записи желаемой ревизии в БД до её успешного применения, включая первичную сборку после запуска |
-| `sbot_scheduler_apply_errors_total` | counter | `code` | Ошибки чтения ревизии (`revision_unavailable`), загрузки расписания (`load_failed`), разбора крона (`invalid_cron`) и записи подтверждения (`apply_failed`) |
+| `prism_scheduler_running` | gauge | — | 1, пока планировщик запущен, 0 после остановки |
+| `prism_scheduler_apply_delay_seconds` | histogram | — | Время от записи желаемой ревизии в БД до её успешного применения, включая первичную сборку после запуска |
+| `prism_scheduler_apply_errors_total` | counter | `code` | Ошибки чтения ревизии (`revision_unavailable`), загрузки расписания (`load_failed`), разбора крона (`invalid_cron`) и записи подтверждения (`apply_failed`) |
 
 ## Служебные
 
 | Метрика | Тип | Метки | Что значит |
 |---|---|---|---|
-| `sbot_build_info` | gauge | `version`, `commit` | Всегда 1; версия и коммит сборки (`cli/run.go`) |
+| `prism_build_info` | gauge | `version`, `commit` | Всегда 1; версия и коммит сборки (`cli/run.go`) |
 
 ## Метка `reason`
 
@@ -196,42 +196,42 @@ Prometheus-сервер поднимается на `metrics.addr` (по умо�
 - `channel="unknown"` — неподдерживаемый тип получателя.
 - У MAX-бота входящих апдейтов нет, метрик бота для него нет.
 - Метрики пула есть только при включённом сервере метрик.
-- `sbot_delivery_failures_total` и `sbot_delivery_recipient_total` считают разное: первая — операции `retry.Do`, вторая — получателей.
+- `prism_delivery_failures_total` и `prism_delivery_recipient_total` считают разное: первая — операции `retry.Do`, вторая — получателей.
 
 ## Примеры PromQL
 
 Доля доставок с ошибкой или неподтверждённым исходом по каналу за 1 час:
 
 ```promql
-sum by (channel) (increase(sbot_delivery_recipient_total{status=~"failed|unknown"}[1h]))
+sum by (channel) (increase(prism_delivery_recipient_total{status=~"failed|unknown"}[1h]))
 /
-sum by (channel) (increase(sbot_delivery_recipient_total[1h]))
+sum by (channel) (increase(prism_delivery_recipient_total[1h]))
 ```
 
 p95 длительности сбора по типу источника:
 
 ```promql
 histogram_quantile(0.95,
-  sum by (le, component) (rate(sbot_collector_duration_seconds_bucket[1h])))
+  sum by (le, component) (rate(prism_collector_duration_seconds_bucket[1h])))
 ```
 
 Десять типов источников с наибольшим числом ошибок за сутки:
 
 ```promql
-topk(10, sum by (component) (increase(sbot_collector_errors_total[24h])))
+topk(10, sum by (component) (increase(prism_collector_errors_total[24h])))
 ```
 
 RPS и p95 HTTP API по маршруту:
 
 ```promql
-sum by (route) (rate(sbot_http_requests_total[5m]))
+sum by (route) (rate(prism_http_requests_total[5m]))
 
 histogram_quantile(0.95,
-  sum by (le, route) (rate(sbot_http_request_duration_seconds_bucket[5m])))
+  sum by (le, route) (rate(prism_http_request_duration_seconds_bucket[5m])))
 ```
 
 Среднее ожидание соединения пула БД (секунды на получение):
 
 ```promql
-rate(sbot_db_pool_acquire_wait_seconds_total[5m]) / rate(sbot_db_pool_acquire_total[5m])
+rate(prism_db_pool_acquire_wait_seconds_total[5m]) / rate(prism_db_pool_acquire_total[5m])
 ```

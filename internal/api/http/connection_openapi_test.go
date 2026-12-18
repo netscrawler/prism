@@ -4,8 +4,8 @@ import (
 	"strings"
 	"testing"
 
-	openapi "support_bot/docs/api"
-	"support_bot/internal/connection"
+	openapi "prism/docs/api"
+	"prism/internal/connection"
 
 	"github.com/stretchr/testify/require"
 	"gopkg.in/yaml.v3"

@@ -6,9 +6,9 @@ import (
 	"net/http"
 	"time"
 
-	"support_bot/internal/api/http/authmw"
-	"support_bot/internal/pkg/httplib"
-	"support_bot/internal/service"
+	"prism/internal/api/http/authmw"
+	"prism/internal/pkg/httplib"
+	"prism/internal/service"
 
 	"github.com/google/uuid"
 )

@@ -10,10 +10,10 @@ import (
 	"sync"
 	"time"
 
-	"support_bot/internal/db"
-	"support_bot/internal/db/sqlcgen"
-	"support_bot/internal/models"
-	"support_bot/internal/pkg/secret"
+	"prism/internal/db"
+	"prism/internal/db/sqlcgen"
+	"prism/internal/models"
+	"prism/internal/pkg/secret"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"

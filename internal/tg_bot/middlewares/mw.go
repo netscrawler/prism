@@ -6,8 +6,8 @@ import (
 	"errors"
 	"log/slog"
 
-	"support_bot/internal/audit"
-	"support_bot/internal/auth"
+	"prism/internal/audit"
+	"prism/internal/auth"
 
 	"github.com/mymmrac/telego"
 	th "github.com/mymmrac/telego/telegohandler"

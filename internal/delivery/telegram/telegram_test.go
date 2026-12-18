@@ -10,8 +10,8 @@ import (
 	"strings"
 	"testing"
 
-	"support_bot/internal/export/layout"
-	"support_bot/internal/models"
+	"prism/internal/export/layout"
+	"prism/internal/models"
 
 	"github.com/mymmrac/telego"
 	"github.com/mymmrac/telego/telegoapi"

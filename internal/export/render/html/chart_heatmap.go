@@ -5,8 +5,8 @@ import (
 	"slices"
 	"time"
 
-	"support_bot/internal/export/document"
-	"support_bot/internal/export/layout"
+	"prism/internal/export/document"
+	"prism/internal/export/layout"
 )
 
 func heatmap(chart *document.ChartView, opt option) {

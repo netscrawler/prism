@@ -7,7 +7,7 @@ import (
 	"fmt"
 	"strconv"
 
-	"support_bot/assets"
+	"prism/assets"
 
 	"github.com/chromedp/cdproto/emulation"
 	"github.com/chromedp/cdproto/page"

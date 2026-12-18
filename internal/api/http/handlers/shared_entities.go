@@ -8,10 +8,10 @@ import (
 	"strings"
 	"time"
 
-	httperrors "support_bot/internal/api/http/errors"
-	"support_bot/internal/models"
-	"support_bot/internal/pkg/httplib"
-	"support_bot/internal/shareddelivery"
+	httperrors "prism/internal/api/http/errors"
+	"prism/internal/models"
+	"prism/internal/pkg/httplib"
+	"prism/internal/shareddelivery"
 
 	"github.com/google/uuid"
 )

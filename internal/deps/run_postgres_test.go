@@ -4,9 +4,9 @@ import (
 	"encoding/json"
 	"testing"
 
-	"support_bot/internal/db/sqlcgen"
-	"support_bot/internal/runqueue"
-	"support_bot/internal/testpostgres"
+	"prism/internal/db/sqlcgen"
+	"prism/internal/runqueue"
+	"prism/internal/testpostgres"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgtype"

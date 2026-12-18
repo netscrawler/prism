@@ -5,7 +5,7 @@ import (
 	"strings"
 	"sync"
 
-	"support_bot/internal/export/expr"
+	"prism/internal/export/expr"
 
 	"github.com/google/cel-go/cel"
 )

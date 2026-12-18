@@ -7,13 +7,13 @@ import (
 	"net/http"
 	"strings"
 
-	"support_bot/internal/api/http/dto"
-	httperrors "support_bot/internal/api/http/errors"
-	"support_bot/internal/deps"
-	"support_bot/internal/models"
-	"support_bot/internal/pkg/httplib"
-	"support_bot/internal/service"
-	"support_bot/internal/store"
+	"prism/internal/api/http/dto"
+	httperrors "prism/internal/api/http/errors"
+	"prism/internal/deps"
+	"prism/internal/models"
+	"prism/internal/pkg/httplib"
+	"prism/internal/service"
+	"prism/internal/store"
 
 	"github.com/google/uuid"
 )

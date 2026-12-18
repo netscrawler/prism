@@ -8,9 +8,9 @@ import (
 	"strings"
 	"testing"
 
-	"support_bot/internal/api/http/authmw"
-	"support_bot/internal/auth"
-	"support_bot/internal/store"
+	"prism/internal/api/http/authmw"
+	"prism/internal/auth"
+	"prism/internal/store"
 
 	"github.com/stretchr/testify/require"
 )

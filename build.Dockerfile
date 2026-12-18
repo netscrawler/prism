@@ -49,5 +49,5 @@ RUN BUILD_TIME=${BUILD_TIME:-$(date -u +%Y-%m-%dT%H:%M:%SZ)} && \
   -X main.Version=${VERSION} \
   -X main.Commit=${COMMIT} \
   -X main.BuildTime=${BUILD_TIME}" \
-  -o /out/sbot \
-  ./cmd/bot
+  -o /out/prism \
+  ./cmd/prism

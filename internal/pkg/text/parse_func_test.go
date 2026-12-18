@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"support_bot/internal/pkg/text"
+	"prism/internal/pkg/text"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"

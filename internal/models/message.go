@@ -1,6 +1,6 @@
 package models
 
-import "support_bot/internal/export/layout"
+import "prism/internal/export/layout"
 
 // Message объединяет содержимое отчёта и адресатов доставки.
 type Message struct {

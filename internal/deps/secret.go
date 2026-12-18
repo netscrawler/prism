@@ -5,8 +5,8 @@ import (
 	"encoding/json/v2"
 	"fmt"
 
-	"support_bot/internal/db/sqlcgen"
-	"support_bot/internal/dsl"
+	"prism/internal/db/sqlcgen"
+	"prism/internal/dsl"
 
 	"github.com/google/uuid"
 )

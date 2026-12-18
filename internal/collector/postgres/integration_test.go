@@ -6,10 +6,10 @@ import (
 	"testing"
 	"time"
 
-	"support_bot/internal/collector"
-	"support_bot/internal/connection"
-	"support_bot/internal/export/table"
-	"support_bot/internal/pkg/secret"
+	"prism/internal/collector"
+	"prism/internal/connection"
+	"prism/internal/export/table"
+	"prism/internal/pkg/secret"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/stretchr/testify/require"
@@ -17,9 +17,9 @@ import (
 
 // TestIntegrationReadOnly проверяет выполнение запросов в режиме чтения на тестовой PostgreSQL.
 func TestIntegrationReadOnly(t *testing.T) {
-	dsn := os.Getenv("PG_COLLECTOR_TEST_DSN")
+	dsn := os.Getenv("PRISM_PG_COLLECTOR_TEST_DSN")
 	if dsn == "" {
-		t.Skip("PG_COLLECTOR_TEST_DSN is not set")
+		t.Skip("PRISM_PG_COLLECTOR_TEST_DSN is not set")
 	}
 
 	ctx := context.Background()

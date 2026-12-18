@@ -8,8 +8,8 @@ import (
 	"testing/synctest"
 	"time"
 
-	"support_bot/internal/metrics"
-	"support_bot/internal/pkg/httplib"
+	"prism/internal/metrics"
+	"prism/internal/pkg/httplib"
 
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/testutil"

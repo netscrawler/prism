@@ -10,10 +10,10 @@ import (
 	"sync/atomic"
 	"testing"
 
-	collectorpkg "support_bot/internal/collector"
-	"support_bot/internal/connection"
-	"support_bot/internal/export/table"
-	"support_bot/internal/pkg/httplib"
+	collectorpkg "prism/internal/collector"
+	"prism/internal/connection"
+	"prism/internal/export/table"
+	"prism/internal/pkg/httplib"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"

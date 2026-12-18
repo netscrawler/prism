@@ -11,9 +11,9 @@ import (
 	"fmt"
 	"slices"
 
-	"support_bot/internal/db"
-	"support_bot/internal/db/sqlcgen"
-	"support_bot/internal/models"
+	"prism/internal/db"
+	"prism/internal/db/sqlcgen"
+	"prism/internal/models"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"

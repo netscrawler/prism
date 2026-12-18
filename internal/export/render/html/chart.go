@@ -3,10 +3,10 @@ package html
 import (
 	"time"
 
-	"support_bot/internal/export/document"
-	"support_bot/internal/export/format"
-	"support_bot/internal/export/layout"
-	"support_bot/internal/export/table"
+	"prism/internal/export/document"
+	"prism/internal/export/format"
+	"prism/internal/export/layout"
+	"prism/internal/export/table"
 )
 
 type option = map[string]any

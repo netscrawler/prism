@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"support_bot/internal/export/table"
+	"prism/internal/export/table"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"

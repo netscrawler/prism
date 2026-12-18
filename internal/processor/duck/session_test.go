@@ -5,8 +5,8 @@ import (
 	"testing"
 	"time"
 
-	"support_bot/internal/export/table"
-	"support_bot/internal/processor/duck"
+	"prism/internal/export/table"
+	"prism/internal/processor/duck"
 
 	"github.com/stretchr/testify/require"
 )

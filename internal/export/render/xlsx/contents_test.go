@@ -7,9 +7,9 @@ import (
 	"testing"
 	"time"
 
-	"support_bot/internal/export/document"
-	"support_bot/internal/export/format"
-	"support_bot/internal/export/layout"
+	"prism/internal/export/document"
+	"prism/internal/export/format"
+	"prism/internal/export/layout"
 
 	"github.com/stretchr/testify/require"
 	"github.com/xuri/excelize/v2"

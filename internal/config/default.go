@@ -3,18 +3,18 @@ package config
 import (
 	"time"
 
-	apihttp "support_bot/internal/api/http"
-	"support_bot/internal/audit"
-	"support_bot/internal/delivery/smb"
-	"support_bot/internal/delivery/smtp"
-	maxbot "support_bot/internal/max_bot"
-	"support_bot/internal/metrics"
-	"support_bot/internal/pkg/logger"
-	"support_bot/internal/pkg/retry"
-	"support_bot/internal/postgres"
-	"support_bot/internal/runlog"
-	tgbot "support_bot/internal/tg_bot"
-	"support_bot/internal/web"
+	apihttp "prism/internal/api/http"
+	"prism/internal/audit"
+	"prism/internal/delivery/smb"
+	"prism/internal/delivery/smtp"
+	maxbot "prism/internal/max_bot"
+	"prism/internal/metrics"
+	"prism/internal/pkg/logger"
+	"prism/internal/pkg/retry"
+	"prism/internal/postgres"
+	"prism/internal/runlog"
+	tgbot "prism/internal/tg_bot"
+	"prism/internal/web"
 )
 
 // Значения-заглушки для примера конфига.
@@ -49,7 +49,7 @@ func Default() *Config {
 			Host:            "localhost",
 			User:            "postgres",
 			Password:        "postgres",
-			Name:            "database_name",
+			Name:            "prism",
 			SSL:             "disable",
 			MaxConns:        10,
 			MaxIdleConns:    5,

@@ -6,11 +6,11 @@ import (
 	"log/slog"
 	"testing"
 
-	"support_bot/internal/auth"
-	"support_bot/internal/models"
-	"support_bot/internal/shareddelivery"
-	"support_bot/internal/testpostgres"
-	service_mock "support_bot/internal/tg_bot/service/mock"
+	"prism/internal/auth"
+	"prism/internal/models"
+	"prism/internal/shareddelivery"
+	"prism/internal/testpostgres"
+	service_mock "prism/internal/tg_bot/service/mock"
 
 	"github.com/google/uuid"
 	"github.com/mymmrac/telego"

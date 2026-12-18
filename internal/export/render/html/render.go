@@ -10,9 +10,9 @@ import (
 	"fmt"
 	"html/template"
 
-	static "support_bot/assets"
-	"support_bot/internal/export/document"
-	"support_bot/internal/export/layout"
+	static "prism/assets"
+	"prism/internal/export/document"
+	"prism/internal/export/layout"
 )
 
 // Result содержит HTML отчёта и CSP-хеши его встроенных скриптов.

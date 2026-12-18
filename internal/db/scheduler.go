@@ -4,8 +4,8 @@ import (
 	"context"
 	"fmt"
 
-	"support_bot/internal/db/sqlcgen"
-	"support_bot/internal/models"
+	"prism/internal/db/sqlcgen"
+	"prism/internal/models"
 )
 
 // BumpSchedulerRevision фиксирует желаемую ревизию и уведомление в транзакции изменения.

@@ -3,7 +3,7 @@ package runlog
 import (
 	"context"
 
-	"support_bot/internal/models"
+	"prism/internal/models"
 )
 
 // Alerter отправляет административные уведомления.

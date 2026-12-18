@@ -8,9 +8,9 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"support_bot/internal/db"
-	"support_bot/internal/db/sqlcgen"
-	"support_bot/internal/store"
+	"prism/internal/db"
+	"prism/internal/db/sqlcgen"
+	"prism/internal/store"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/pashagolub/pgxmock/v4"

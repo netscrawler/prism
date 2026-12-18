@@ -4,8 +4,8 @@ import (
 	"net/http"
 	"strconv"
 
-	httperrors "support_bot/internal/api/http/errors"
-	"support_bot/internal/connection"
+	httperrors "prism/internal/api/http/errors"
+	"prism/internal/connection"
 
 	"github.com/google/uuid"
 )

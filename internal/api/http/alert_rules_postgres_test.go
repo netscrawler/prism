@@ -11,11 +11,11 @@ import (
 	"testing"
 	"time"
 
-	"support_bot/internal/alert"
-	"support_bot/internal/api/http/authmw"
-	"support_bot/internal/api/http/handlers"
-	"support_bot/internal/auth"
-	"support_bot/internal/pkg/httplib"
+	"prism/internal/alert"
+	"prism/internal/api/http/authmw"
+	"prism/internal/api/http/handlers"
+	"prism/internal/auth"
+	"prism/internal/pkg/httplib"
 
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"

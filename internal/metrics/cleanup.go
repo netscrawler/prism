@@ -3,19 +3,19 @@ package metrics
 import (
 	"errors"
 
-	"support_bot/internal/cleanup"
+	"prism/internal/cleanup"
 
 	"github.com/prometheus/client_golang/prometheus"
 )
 
 var (
 	cleanupFinishedAt = prometheus.NewDesc(
-		"sbot_cleanup_last_attempt_timestamp_seconds",
+		"prism_cleanup_last_attempt_timestamp_seconds",
 		"Unix-время завершения последней попытки очистки.",
 		[]string{"cleanup"}, nil,
 	)
 	cleanupSuccess = prometheus.NewDesc(
-		"sbot_cleanup_last_attempt_success",
+		"prism_cleanup_last_attempt_success",
 		"Итог последней попытки очистки (1 при успехе и 0 при ошибке).",
 		[]string{"cleanup"}, nil,
 	)

@@ -6,10 +6,10 @@ import (
 	"sort"
 	"strconv"
 
-	"support_bot/internal/export/document"
-	"support_bot/internal/export/format"
-	"support_bot/internal/export/layout"
-	"support_bot/internal/export/table"
+	"prism/internal/export/document"
+	"prism/internal/export/format"
+	"prism/internal/export/layout"
+	"prism/internal/export/table"
 )
 
 func slicesChart(chart *document.ChartView, opt option) {

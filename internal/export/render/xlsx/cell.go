@@ -5,8 +5,8 @@ import (
 	"time"
 	"unicode/utf16"
 
-	"support_bot/internal/export/document"
-	"support_bot/internal/export/format"
+	"prism/internal/export/document"
+	"prism/internal/export/format"
 
 	"github.com/xuri/excelize/v2"
 )

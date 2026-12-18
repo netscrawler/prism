@@ -5,8 +5,8 @@ import (
 	"maps"
 	"slices"
 
-	"support_bot/internal/export/table"
-	"support_bot/internal/params"
+	"prism/internal/export/table"
+	"prism/internal/params"
 )
 
 const (

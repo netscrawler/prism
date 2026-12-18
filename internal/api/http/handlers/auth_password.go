@@ -5,12 +5,12 @@ import (
 	"log/slog"
 	"net/http"
 
-	"support_bot/internal/api/http/authmw"
-	"support_bot/internal/api/http/dto"
-	"support_bot/internal/api/http/errors"
-	"support_bot/internal/audit"
-	"support_bot/internal/auth"
-	"support_bot/internal/pkg/httplib"
+	"prism/internal/api/http/authmw"
+	"prism/internal/api/http/dto"
+	"prism/internal/api/http/errors"
+	"prism/internal/audit"
+	"prism/internal/auth"
+	"prism/internal/pkg/httplib"
 )
 
 // ChangePassword меняет пароль текущей учётки. Только по сессии: текущая

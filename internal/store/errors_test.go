@@ -4,7 +4,7 @@ import (
 	"errors"
 	"testing"
 
-	"support_bot/internal/models"
+	"prism/internal/models"
 
 	"github.com/jackc/pgx/v5"
 )

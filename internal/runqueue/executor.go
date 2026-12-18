@@ -8,9 +8,9 @@ import (
 	"sync/atomic"
 	"time"
 
-	"support_bot/internal/artifact"
-	"support_bot/internal/db"
-	"support_bot/internal/db/sqlcgen"
+	"prism/internal/artifact"
+	"prism/internal/db"
+	"prism/internal/db/sqlcgen"
 
 	"github.com/jackc/pgx/v5"
 )

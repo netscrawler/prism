@@ -4,9 +4,9 @@ import (
 	"errors"
 	"net/http"
 
-	"support_bot/internal/pkg/httplib"
-	"support_bot/internal/service"
-	"support_bot/internal/store"
+	"prism/internal/pkg/httplib"
+	"prism/internal/service"
+	"prism/internal/store"
 
 	"github.com/google/uuid"
 )

@@ -6,8 +6,8 @@ import (
 	"maps"
 	"slices"
 
-	"support_bot/internal/connection"
-	"support_bot/internal/export/layout"
+	"prism/internal/connection"
+	"prism/internal/export/layout"
 )
 
 // Kind определяет роль узла в графе.

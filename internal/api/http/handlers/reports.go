@@ -7,11 +7,11 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	httperrors "support_bot/internal/api/http/errors"
-	"support_bot/internal/artifact"
-	"support_bot/internal/auth"
-	"support_bot/internal/pkg/httplib"
-	"support_bot/internal/service"
+	httperrors "prism/internal/api/http/errors"
+	"prism/internal/artifact"
+	"prism/internal/auth"
+	"prism/internal/pkg/httplib"
+	"prism/internal/service"
 
 	"github.com/google/uuid"
 )

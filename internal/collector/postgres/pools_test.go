@@ -6,10 +6,10 @@ import (
 	"testing"
 	"time"
 
-	"support_bot/internal/collector"
-	"support_bot/internal/connection"
-	"support_bot/internal/export/table"
-	"support_bot/internal/pkg/secret"
+	"prism/internal/collector"
+	"prism/internal/connection"
+	"prism/internal/export/table"
+	"prism/internal/pkg/secret"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"

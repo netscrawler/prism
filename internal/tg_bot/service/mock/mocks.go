@@ -6,9 +6,9 @@ package service_mock
 
 import (
 	"context"
-	"support_bot/internal/db/sqlcgen"
-	"support_bot/internal/models"
-	"support_bot/internal/shareddelivery"
+	"prism/internal/db/sqlcgen"
+	"prism/internal/models"
+	"prism/internal/shareddelivery"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgtype"

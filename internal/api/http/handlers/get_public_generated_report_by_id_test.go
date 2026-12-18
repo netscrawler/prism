@@ -8,10 +8,10 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	"support_bot/internal/models"
-	"support_bot/internal/pkg/httplib"
-	"support_bot/internal/runqueue"
-	"support_bot/internal/service"
+	"prism/internal/models"
+	"prism/internal/pkg/httplib"
+	"prism/internal/runqueue"
+	"prism/internal/service"
 )
 
 // fakeProvider возвращает заданную ошибку в тестах отчётов.

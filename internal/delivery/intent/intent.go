@@ -10,11 +10,11 @@ import (
 	"strconv"
 	"time"
 
-	"support_bot/internal/db/sqlcgen"
-	"support_bot/internal/delivery/guard"
-	"support_bot/internal/delivery/outcome"
-	"support_bot/internal/export/format"
-	"support_bot/internal/models"
+	"prism/internal/db/sqlcgen"
+	"prism/internal/delivery/guard"
+	"prism/internal/delivery/outcome"
+	"prism/internal/export/format"
+	"prism/internal/models"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgtype"

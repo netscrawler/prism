@@ -5,8 +5,8 @@ import (
 	"strings"
 	"testing"
 
-	"support_bot/internal/audit"
-	"support_bot/internal/auth"
+	"prism/internal/audit"
+	"prism/internal/auth"
 
 	"github.com/stretchr/testify/require"
 )

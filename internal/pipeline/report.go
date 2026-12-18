@@ -9,14 +9,14 @@ import (
 	"slices"
 	"time"
 
-	"support_bot/internal/component"
-	"support_bot/internal/export"
-	"support_bot/internal/export/document"
-	"support_bot/internal/export/format"
-	"support_bot/internal/export/layout"
-	"support_bot/internal/export/table"
-	"support_bot/internal/models"
-	"support_bot/internal/params"
+	"prism/internal/component"
+	"prism/internal/export"
+	"prism/internal/export/document"
+	"prism/internal/export/format"
+	"prism/internal/export/layout"
+	"prism/internal/export/table"
+	"prism/internal/models"
+	"prism/internal/params"
 
 	"github.com/google/uuid"
 )

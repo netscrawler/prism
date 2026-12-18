@@ -52,7 +52,7 @@ export const login = <ThrowOnError extends boolean = false>(options: Options<Log
 export const logout = <ThrowOnError extends boolean = false>(options?: Options<LogoutData, ThrowOnError>): RequestResult<LogoutResponses, LogoutErrors, ThrowOnError> => (options?.client ?? client).post<LogoutResponses, LogoutErrors, ThrowOnError>({
     security: [{
             in: 'cookie',
-            name: 'sbot_session',
+            name: 'prism_session',
             type: 'apiKey'
         }, { name: 'X-CSRF-Token', type: 'apiKey' }],
     url: '/api/v1/auth/logout',
@@ -65,7 +65,7 @@ export const logout = <ThrowOnError extends boolean = false>(options?: Options<L
 export const getMe = <ThrowOnError extends boolean = false>(options?: Options<GetMeData, ThrowOnError>): RequestResult<GetMeResponses, GetMeErrors, ThrowOnError> => (options?.client ?? client).get<GetMeResponses, GetMeErrors, ThrowOnError>({
     security: [{
             in: 'cookie',
-            name: 'sbot_session',
+            name: 'prism_session',
             type: 'apiKey'
         }, { scheme: 'bearer', type: 'http' }],
     url: '/api/v1/auth/me',
@@ -78,7 +78,7 @@ export const getMe = <ThrowOnError extends boolean = false>(options?: Options<Ge
 export const listSessions = <ThrowOnError extends boolean = false>(options?: Options<ListSessionsData, ThrowOnError>): RequestResult<ListSessionsResponses, ListSessionsErrors, ThrowOnError> => (options?.client ?? client).get<ListSessionsResponses, ListSessionsErrors, ThrowOnError>({
     security: [{
             in: 'cookie',
-            name: 'sbot_session',
+            name: 'prism_session',
             type: 'apiKey'
         }],
     url: '/api/v1/auth/sessions',
@@ -93,7 +93,7 @@ export const listSessions = <ThrowOnError extends boolean = false>(options?: Opt
 export const revokeSession = <ThrowOnError extends boolean = false>(options: Options<RevokeSessionData, ThrowOnError>): RequestResult<RevokeSessionResponses, RevokeSessionErrors, ThrowOnError> => (options.client ?? client).delete<RevokeSessionResponses, RevokeSessionErrors, ThrowOnError>({
     security: [{
             in: 'cookie',
-            name: 'sbot_session',
+            name: 'prism_session',
             type: 'apiKey'
         }, { name: 'X-CSRF-Token', type: 'apiKey' }],
     url: '/api/v1/auth/sessions/{session_id}',
@@ -108,7 +108,7 @@ export const revokeSession = <ThrowOnError extends boolean = false>(options: Opt
 export const listTokens = <ThrowOnError extends boolean = false>(options?: Options<ListTokensData, ThrowOnError>): RequestResult<ListTokensResponses, ListTokensErrors, ThrowOnError> => (options?.client ?? client).get<ListTokensResponses, ListTokensErrors, ThrowOnError>({
     security: [{
             in: 'cookie',
-            name: 'sbot_session',
+            name: 'prism_session',
             type: 'apiKey'
         }, { scheme: 'bearer', type: 'http' }],
     url: '/api/v1/auth/tokens',
@@ -123,7 +123,7 @@ export const listTokens = <ThrowOnError extends boolean = false>(options?: Optio
 export const createToken = <ThrowOnError extends boolean = false>(options: Options<CreateTokenData, ThrowOnError>): RequestResult<CreateTokenResponses, CreateTokenErrors, ThrowOnError> => (options.client ?? client).post<CreateTokenResponses, CreateTokenErrors, ThrowOnError>({
     security: [{
             in: 'cookie',
-            name: 'sbot_session',
+            name: 'prism_session',
             type: 'apiKey'
         }, { name: 'X-CSRF-Token', type: 'apiKey' }],
     url: '/api/v1/auth/tokens',
@@ -142,7 +142,7 @@ export const createToken = <ThrowOnError extends boolean = false>(options: Optio
 export const deleteTelegramLink = <ThrowOnError extends boolean = false>(options?: Options<DeleteTelegramLinkData, ThrowOnError>): RequestResult<DeleteTelegramLinkResponses, DeleteTelegramLinkErrors, ThrowOnError> => (options?.client ?? client).delete<DeleteTelegramLinkResponses, DeleteTelegramLinkErrors, ThrowOnError>({
     security: [{
             in: 'cookie',
-            name: 'sbot_session',
+            name: 'prism_session',
             type: 'apiKey'
         }, { name: 'X-CSRF-Token', type: 'apiKey' }],
     url: '/api/v1/auth/telegram-link',
@@ -157,7 +157,7 @@ export const deleteTelegramLink = <ThrowOnError extends boolean = false>(options
 export const createTelegramLink = <ThrowOnError extends boolean = false>(options?: Options<CreateTelegramLinkData, ThrowOnError>): RequestResult<CreateTelegramLinkResponses, CreateTelegramLinkErrors, ThrowOnError> => (options?.client ?? client).post<CreateTelegramLinkResponses, CreateTelegramLinkErrors, ThrowOnError>({
     security: [{
             in: 'cookie',
-            name: 'sbot_session',
+            name: 'prism_session',
             type: 'apiKey'
         }, { name: 'X-CSRF-Token', type: 'apiKey' }],
     url: '/api/v1/auth/telegram-link',
@@ -173,7 +173,7 @@ export const revokeToken = <ThrowOnError extends boolean = false>(options: Optio
     security: [
         {
             in: 'cookie',
-            name: 'sbot_session',
+            name: 'prism_session',
             type: 'apiKey'
         },
         { name: 'X-CSRF-Token', type: 'apiKey' },
@@ -191,7 +191,7 @@ export const revokeToken = <ThrowOnError extends boolean = false>(options: Optio
 export const changePassword = <ThrowOnError extends boolean = false>(options: Options<ChangePasswordData, ThrowOnError>): RequestResult<ChangePasswordResponses, ChangePasswordErrors, ThrowOnError> => (options.client ?? client).post<ChangePasswordResponses, ChangePasswordErrors, ThrowOnError>({
     security: [{
             in: 'cookie',
-            name: 'sbot_session',
+            name: 'prism_session',
             type: 'apiKey'
         }, { name: 'X-CSRF-Token', type: 'apiKey' }],
     url: '/api/v1/auth/password',
@@ -210,7 +210,7 @@ export const changePassword = <ThrowOnError extends boolean = false>(options: Op
 export const resetUserPassword = <ThrowOnError extends boolean = false>(options: Options<ResetUserPasswordData, ThrowOnError>): RequestResult<ResetUserPasswordResponses, ResetUserPasswordErrors, ThrowOnError> => (options.client ?? client).post<ResetUserPasswordResponses, ResetUserPasswordErrors, ThrowOnError>({
     security: [{
             in: 'cookie',
-            name: 'sbot_session',
+            name: 'prism_session',
             type: 'apiKey'
         }, { name: 'X-CSRF-Token', type: 'apiKey' }],
     url: '/api/v1/users/{user_id}/reset-password',
@@ -229,7 +229,7 @@ export const resetUserPassword = <ThrowOnError extends boolean = false>(options:
 export const listLdapTombstones = <ThrowOnError extends boolean = false>(options?: Options<ListLdapTombstonesData, ThrowOnError>): RequestResult<ListLdapTombstonesResponses, ListLdapTombstonesErrors, ThrowOnError> => (options?.client ?? client).get<ListLdapTombstonesResponses, ListLdapTombstonesErrors, ThrowOnError>({
     security: [{
             in: 'cookie',
-            name: 'sbot_session',
+            name: 'prism_session',
             type: 'apiKey'
         }, { scheme: 'bearer', type: 'http' }],
     url: '/api/v1/ldap-tombstones',
@@ -245,7 +245,7 @@ export const deleteLdapTombstone = <ThrowOnError extends boolean = false>(option
     security: [
         {
             in: 'cookie',
-            name: 'sbot_session',
+            name: 'prism_session',
             type: 'apiKey'
         },
         { name: 'X-CSRF-Token', type: 'apiKey' },
@@ -263,7 +263,7 @@ export const deleteLdapTombstone = <ThrowOnError extends boolean = false>(option
 export const listLdapMappings = <ThrowOnError extends boolean = false>(options?: Options<ListLdapMappingsData, ThrowOnError>): RequestResult<ListLdapMappingsResponses, ListLdapMappingsErrors, ThrowOnError> => (options?.client ?? client).get<ListLdapMappingsResponses, ListLdapMappingsErrors, ThrowOnError>({
     security: [{
             in: 'cookie',
-            name: 'sbot_session',
+            name: 'prism_session',
             type: 'apiKey'
         }, { scheme: 'bearer', type: 'http' }],
     url: '/api/v1/ldap-mappings',
@@ -279,7 +279,7 @@ export const createLdapMapping = <ThrowOnError extends boolean = false>(options:
     security: [
         {
             in: 'cookie',
-            name: 'sbot_session',
+            name: 'prism_session',
             type: 'apiKey'
         },
         { name: 'X-CSRF-Token', type: 'apiKey' },
@@ -302,7 +302,7 @@ export const deleteLdapMapping = <ThrowOnError extends boolean = false>(options:
     security: [
         {
             in: 'cookie',
-            name: 'sbot_session',
+            name: 'prism_session',
             type: 'apiKey'
         },
         { name: 'X-CSRF-Token', type: 'apiKey' },
@@ -320,7 +320,7 @@ export const deleteLdapMapping = <ThrowOnError extends boolean = false>(options:
 export const getLdapMapping = <ThrowOnError extends boolean = false>(options: Options<GetLdapMappingData, ThrowOnError>): RequestResult<GetLdapMappingResponses, GetLdapMappingErrors, ThrowOnError> => (options.client ?? client).get<GetLdapMappingResponses, GetLdapMappingErrors, ThrowOnError>({
     security: [{
             in: 'cookie',
-            name: 'sbot_session',
+            name: 'prism_session',
             type: 'apiKey'
         }, { scheme: 'bearer', type: 'http' }],
     url: '/api/v1/ldap-mappings/{id}',
@@ -336,7 +336,7 @@ export const saveLdapMapping = <ThrowOnError extends boolean = false>(options: O
     security: [
         {
             in: 'cookie',
-            name: 'sbot_session',
+            name: 'prism_session',
             type: 'apiKey'
         },
         { name: 'X-CSRF-Token', type: 'apiKey' },
@@ -359,7 +359,7 @@ export const previewLdapMappings = <ThrowOnError extends boolean = false>(option
     security: [
         {
             in: 'cookie',
-            name: 'sbot_session',
+            name: 'prism_session',
             type: 'apiKey'
         },
         { name: 'X-CSRF-Token', type: 'apiKey' },
@@ -381,7 +381,7 @@ export const previewLdapMappings = <ThrowOnError extends boolean = false>(option
 export const listUsers = <ThrowOnError extends boolean = false>(options?: Options<ListUsersData, ThrowOnError>): RequestResult<ListUsersResponses, ListUsersErrors, ThrowOnError> => (options?.client ?? client).get<ListUsersResponses, ListUsersErrors, ThrowOnError>({
     security: [{
             in: 'cookie',
-            name: 'sbot_session',
+            name: 'prism_session',
             type: 'apiKey'
         }, { scheme: 'bearer', type: 'http' }],
     url: '/api/v1/users',
@@ -397,7 +397,7 @@ export const createUser = <ThrowOnError extends boolean = false>(options: Option
     security: [
         {
             in: 'cookie',
-            name: 'sbot_session',
+            name: 'prism_session',
             type: 'apiKey'
         },
         { name: 'X-CSRF-Token', type: 'apiKey' },
@@ -420,7 +420,7 @@ export const deleteUser = <ThrowOnError extends boolean = false>(options: Option
     security: [
         {
             in: 'cookie',
-            name: 'sbot_session',
+            name: 'prism_session',
             type: 'apiKey'
         },
         { name: 'X-CSRF-Token', type: 'apiKey' },
@@ -438,7 +438,7 @@ export const deleteUser = <ThrowOnError extends boolean = false>(options: Option
 export const getUser = <ThrowOnError extends boolean = false>(options: Options<GetUserData, ThrowOnError>): RequestResult<GetUserResponses, GetUserErrors, ThrowOnError> => (options.client ?? client).get<GetUserResponses, GetUserErrors, ThrowOnError>({
     security: [{
             in: 'cookie',
-            name: 'sbot_session',
+            name: 'prism_session',
             type: 'apiKey'
         }, { scheme: 'bearer', type: 'http' }],
     url: '/api/v1/users/{user_id}',
@@ -454,7 +454,7 @@ export const saveUser = <ThrowOnError extends boolean = false>(options: Options<
     security: [
         {
             in: 'cookie',
-            name: 'sbot_session',
+            name: 'prism_session',
             type: 'apiKey'
         },
         { name: 'X-CSRF-Token', type: 'apiKey' },
@@ -477,7 +477,7 @@ export const unlockUser = <ThrowOnError extends boolean = false>(options: Option
     security: [
         {
             in: 'cookie',
-            name: 'sbot_session',
+            name: 'prism_session',
             type: 'apiKey'
         },
         { name: 'X-CSRF-Token', type: 'apiKey' },
@@ -495,7 +495,7 @@ export const unlockUser = <ThrowOnError extends boolean = false>(options: Option
 export const deleteUserTelegramLink = <ThrowOnError extends boolean = false>(options: Options<DeleteUserTelegramLinkData, ThrowOnError>): RequestResult<DeleteUserTelegramLinkResponses, DeleteUserTelegramLinkErrors, ThrowOnError> => (options.client ?? client).delete<DeleteUserTelegramLinkResponses, DeleteUserTelegramLinkErrors, ThrowOnError>({
     security: [{
             in: 'cookie',
-            name: 'sbot_session',
+            name: 'prism_session',
             type: 'apiKey'
         }, { name: 'X-CSRF-Token', type: 'apiKey' }],
     url: '/api/v1/users/{user_id}/telegram-link',
@@ -510,7 +510,7 @@ export const deleteUserTelegramLink = <ThrowOnError extends boolean = false>(opt
 export const revokeUserSessions = <ThrowOnError extends boolean = false>(options: Options<RevokeUserSessionsData, ThrowOnError>): RequestResult<RevokeUserSessionsResponses, RevokeUserSessionsErrors, ThrowOnError> => (options.client ?? client).delete<RevokeUserSessionsResponses, RevokeUserSessionsErrors, ThrowOnError>({
     security: [{
             in: 'cookie',
-            name: 'sbot_session',
+            name: 'prism_session',
             type: 'apiKey'
         }, { name: 'X-CSRF-Token', type: 'apiKey' }],
     url: '/api/v1/users/{user_id}/sessions',
@@ -525,7 +525,7 @@ export const revokeUserSessions = <ThrowOnError extends boolean = false>(options
 export const listUserTokens = <ThrowOnError extends boolean = false>(options: Options<ListUserTokensData, ThrowOnError>): RequestResult<ListUserTokensResponses, ListUserTokensErrors, ThrowOnError> => (options.client ?? client).get<ListUserTokensResponses, ListUserTokensErrors, ThrowOnError>({
     security: [{
             in: 'cookie',
-            name: 'sbot_session',
+            name: 'prism_session',
             type: 'apiKey'
         }, { scheme: 'bearer', type: 'http' }],
     url: '/api/v1/users/{user_id}/tokens',
@@ -541,7 +541,7 @@ export const revokeUserToken = <ThrowOnError extends boolean = false>(options: O
     security: [
         {
             in: 'cookie',
-            name: 'sbot_session',
+            name: 'prism_session',
             type: 'apiKey'
         },
         { name: 'X-CSRF-Token', type: 'apiKey' },
@@ -559,7 +559,7 @@ export const revokeUserToken = <ThrowOnError extends boolean = false>(options: O
 export const listGroups = <ThrowOnError extends boolean = false>(options?: Options<ListGroupsData, ThrowOnError>): RequestResult<ListGroupsResponses, ListGroupsErrors, ThrowOnError> => (options?.client ?? client).get<ListGroupsResponses, ListGroupsErrors, ThrowOnError>({
     security: [{
             in: 'cookie',
-            name: 'sbot_session',
+            name: 'prism_session',
             type: 'apiKey'
         }, { scheme: 'bearer', type: 'http' }],
     url: '/api/v1/groups',
@@ -575,7 +575,7 @@ export const createGroup = <ThrowOnError extends boolean = false>(options: Optio
     security: [
         {
             in: 'cookie',
-            name: 'sbot_session',
+            name: 'prism_session',
             type: 'apiKey'
         },
         { name: 'X-CSRF-Token', type: 'apiKey' },
@@ -598,7 +598,7 @@ export const deleteGroup = <ThrowOnError extends boolean = false>(options: Optio
     security: [
         {
             in: 'cookie',
-            name: 'sbot_session',
+            name: 'prism_session',
             type: 'apiKey'
         },
         { name: 'X-CSRF-Token', type: 'apiKey' },
@@ -616,7 +616,7 @@ export const deleteGroup = <ThrowOnError extends boolean = false>(options: Optio
 export const getGroup = <ThrowOnError extends boolean = false>(options: Options<GetGroupData, ThrowOnError>): RequestResult<GetGroupResponses, GetGroupErrors, ThrowOnError> => (options.client ?? client).get<GetGroupResponses, GetGroupErrors, ThrowOnError>({
     security: [{
             in: 'cookie',
-            name: 'sbot_session',
+            name: 'prism_session',
             type: 'apiKey'
         }, { scheme: 'bearer', type: 'http' }],
     url: '/api/v1/groups/{group_id}',
@@ -632,7 +632,7 @@ export const saveGroup = <ThrowOnError extends boolean = false>(options: Options
     security: [
         {
             in: 'cookie',
-            name: 'sbot_session',
+            name: 'prism_session',
             type: 'apiKey'
         },
         { name: 'X-CSRF-Token', type: 'apiKey' },
@@ -654,7 +654,7 @@ export const saveGroup = <ThrowOnError extends boolean = false>(options: Options
 export const listConnections = <ThrowOnError extends boolean = false>(options?: Options<ListConnectionsData, ThrowOnError>): RequestResult<ListConnectionsResponses, ListConnectionsErrors, ThrowOnError> => (options?.client ?? client).get<ListConnectionsResponses, ListConnectionsErrors, ThrowOnError>({
     security: [{
             in: 'cookie',
-            name: 'sbot_session',
+            name: 'prism_session',
             type: 'apiKey'
         }, { scheme: 'bearer', type: 'http' }],
     url: '/api/v1/connections',
@@ -670,7 +670,7 @@ export const createConnection = <ThrowOnError extends boolean = false>(options: 
     security: [
         {
             in: 'cookie',
-            name: 'sbot_session',
+            name: 'prism_session',
             type: 'apiKey'
         },
         { name: 'X-CSRF-Token', type: 'apiKey' },
@@ -693,7 +693,7 @@ export const deleteConnection = <ThrowOnError extends boolean = false>(options: 
     security: [
         {
             in: 'cookie',
-            name: 'sbot_session',
+            name: 'prism_session',
             type: 'apiKey'
         },
         { name: 'X-CSRF-Token', type: 'apiKey' },
@@ -711,7 +711,7 @@ export const deleteConnection = <ThrowOnError extends boolean = false>(options: 
 export const getConnection = <ThrowOnError extends boolean = false>(options: Options<GetConnectionData, ThrowOnError>): RequestResult<GetConnectionResponses, GetConnectionErrors, ThrowOnError> => (options.client ?? client).get<GetConnectionResponses, GetConnectionErrors, ThrowOnError>({
     security: [{
             in: 'cookie',
-            name: 'sbot_session',
+            name: 'prism_session',
             type: 'apiKey'
         }, { scheme: 'bearer', type: 'http' }],
     url: '/api/v1/connections/{connection_id}',
@@ -727,7 +727,7 @@ export const saveConnection = <ThrowOnError extends boolean = false>(options: Op
     security: [
         {
             in: 'cookie',
-            name: 'sbot_session',
+            name: 'prism_session',
             type: 'apiKey'
         },
         { name: 'X-CSRF-Token', type: 'apiKey' },
@@ -750,7 +750,7 @@ export const testConnectionDraft = <ThrowOnError extends boolean = false>(option
     security: [
         {
             in: 'cookie',
-            name: 'sbot_session',
+            name: 'prism_session',
             type: 'apiKey'
         },
         { name: 'X-CSRF-Token', type: 'apiKey' },
@@ -773,7 +773,7 @@ export const testConnection = <ThrowOnError extends boolean = false>(options: Op
     security: [
         {
             in: 'cookie',
-            name: 'sbot_session',
+            name: 'prism_session',
             type: 'apiKey'
         },
         { name: 'X-CSRF-Token', type: 'apiKey' },
@@ -791,7 +791,7 @@ export const testConnection = <ThrowOnError extends boolean = false>(options: Op
 export const listScripts = <ThrowOnError extends boolean = false>(options?: Options<ListScriptsData, ThrowOnError>): RequestResult<ListScriptsResponses, ListScriptsErrors, ThrowOnError> => (options?.client ?? client).get<ListScriptsResponses, ListScriptsErrors, ThrowOnError>({
     security: [{
             in: 'cookie',
-            name: 'sbot_session',
+            name: 'prism_session',
             type: 'apiKey'
         }, { scheme: 'bearer', type: 'http' }],
     url: '/api/v1/scripts',
@@ -807,7 +807,7 @@ export const createScript = <ThrowOnError extends boolean = false>(options: Opti
     security: [
         {
             in: 'cookie',
-            name: 'sbot_session',
+            name: 'prism_session',
             type: 'apiKey'
         },
         { name: 'X-CSRF-Token', type: 'apiKey' },
@@ -830,7 +830,7 @@ export const deleteScript = <ThrowOnError extends boolean = false>(options: Opti
     security: [
         {
             in: 'cookie',
-            name: 'sbot_session',
+            name: 'prism_session',
             type: 'apiKey'
         },
         { name: 'X-CSRF-Token', type: 'apiKey' },
@@ -848,7 +848,7 @@ export const deleteScript = <ThrowOnError extends boolean = false>(options: Opti
 export const getScript = <ThrowOnError extends boolean = false>(options: Options<GetScriptData, ThrowOnError>): RequestResult<GetScriptResponses, GetScriptErrors, ThrowOnError> => (options.client ?? client).get<GetScriptResponses, GetScriptErrors, ThrowOnError>({
     security: [{
             in: 'cookie',
-            name: 'sbot_session',
+            name: 'prism_session',
             type: 'apiKey'
         }, { scheme: 'bearer', type: 'http' }],
     url: '/api/v1/scripts/{id}',
@@ -864,7 +864,7 @@ export const saveScript = <ThrowOnError extends boolean = false>(options: Option
     security: [
         {
             in: 'cookie',
-            name: 'sbot_session',
+            name: 'prism_session',
             type: 'apiKey'
         },
         { name: 'X-CSRF-Token', type: 'apiKey' },
@@ -886,7 +886,7 @@ export const saveScript = <ThrowOnError extends boolean = false>(options: Option
 export const listScriptVersions = <ThrowOnError extends boolean = false>(options: Options<ListScriptVersionsData, ThrowOnError>): RequestResult<ListScriptVersionsResponses, ListScriptVersionsErrors, ThrowOnError> => (options.client ?? client).get<ListScriptVersionsResponses, ListScriptVersionsErrors, ThrowOnError>({
     security: [{
             in: 'cookie',
-            name: 'sbot_session',
+            name: 'prism_session',
             type: 'apiKey'
         }, { scheme: 'bearer', type: 'http' }],
     url: '/api/v1/scripts/{id}/versions',
@@ -901,7 +901,7 @@ export const listScriptVersions = <ThrowOnError extends boolean = false>(options
 export const getScriptVersion = <ThrowOnError extends boolean = false>(options: Options<GetScriptVersionData, ThrowOnError>): RequestResult<GetScriptVersionResponses, GetScriptVersionErrors, ThrowOnError> => (options.client ?? client).get<GetScriptVersionResponses, GetScriptVersionErrors, ThrowOnError>({
     security: [{
             in: 'cookie',
-            name: 'sbot_session',
+            name: 'prism_session',
             type: 'apiKey'
         }, { scheme: 'bearer', type: 'http' }],
     url: '/api/v1/scripts/{id}/versions/{version}',
@@ -916,7 +916,7 @@ export const getScriptVersion = <ThrowOnError extends boolean = false>(options: 
 export const diffScriptVersions = <ThrowOnError extends boolean = false>(options: Options<DiffScriptVersionsData, ThrowOnError>): RequestResult<DiffScriptVersionsResponses, DiffScriptVersionsErrors, ThrowOnError> => (options.client ?? client).get<DiffScriptVersionsResponses, DiffScriptVersionsErrors, ThrowOnError>({
     security: [{
             in: 'cookie',
-            name: 'sbot_session',
+            name: 'prism_session',
             type: 'apiKey'
         }, { scheme: 'bearer', type: 'http' }],
     url: '/api/v1/scripts/{id}/diff',
@@ -932,7 +932,7 @@ export const rollbackScript = <ThrowOnError extends boolean = false>(options: Op
     security: [
         {
             in: 'cookie',
-            name: 'sbot_session',
+            name: 'prism_session',
             type: 'apiKey'
         },
         { name: 'X-CSRF-Token', type: 'apiKey' },
@@ -954,7 +954,7 @@ export const rollbackScript = <ThrowOnError extends boolean = false>(options: Op
 export const listSecrets = <ThrowOnError extends boolean = false>(options?: Options<ListSecretsData, ThrowOnError>): RequestResult<ListSecretsResponses, ListSecretsErrors, ThrowOnError> => (options?.client ?? client).get<ListSecretsResponses, ListSecretsErrors, ThrowOnError>({
     security: [{
             in: 'cookie',
-            name: 'sbot_session',
+            name: 'prism_session',
             type: 'apiKey'
         }, { scheme: 'bearer', type: 'http' }],
     url: '/api/v1/secrets',
@@ -970,7 +970,7 @@ export const createSecret = <ThrowOnError extends boolean = false>(options: Opti
     security: [
         {
             in: 'cookie',
-            name: 'sbot_session',
+            name: 'prism_session',
             type: 'apiKey'
         },
         { name: 'X-CSRF-Token', type: 'apiKey' },
@@ -993,7 +993,7 @@ export const deleteSecret = <ThrowOnError extends boolean = false>(options: Opti
     security: [
         {
             in: 'cookie',
-            name: 'sbot_session',
+            name: 'prism_session',
             type: 'apiKey'
         },
         { name: 'X-CSRF-Token', type: 'apiKey' },
@@ -1011,7 +1011,7 @@ export const deleteSecret = <ThrowOnError extends boolean = false>(options: Opti
 export const getSecret = <ThrowOnError extends boolean = false>(options: Options<GetSecretData, ThrowOnError>): RequestResult<GetSecretResponses, GetSecretErrors, ThrowOnError> => (options.client ?? client).get<GetSecretResponses, GetSecretErrors, ThrowOnError>({
     security: [{
             in: 'cookie',
-            name: 'sbot_session',
+            name: 'prism_session',
             type: 'apiKey'
         }, { scheme: 'bearer', type: 'http' }],
     url: '/api/v1/secrets/{id}',
@@ -1027,7 +1027,7 @@ export const saveSecret = <ThrowOnError extends boolean = false>(options: Option
     security: [
         {
             in: 'cookie',
-            name: 'sbot_session',
+            name: 'prism_session',
             type: 'apiKey'
         },
         { name: 'X-CSRF-Token', type: 'apiKey' },
@@ -1049,7 +1049,7 @@ export const saveSecret = <ThrowOnError extends boolean = false>(options: Option
 export const listAlertRules = <ThrowOnError extends boolean = false>(options?: Options<ListAlertRulesData, ThrowOnError>): RequestResult<ListAlertRulesResponses, ListAlertRulesErrors, ThrowOnError> => (options?.client ?? client).get<ListAlertRulesResponses, ListAlertRulesErrors, ThrowOnError>({
     security: [{
             in: 'cookie',
-            name: 'sbot_session',
+            name: 'prism_session',
             type: 'apiKey'
         }, { scheme: 'bearer', type: 'http' }],
     url: '/api/v1/alert-rules',
@@ -1065,7 +1065,7 @@ export const createAlertRule = <ThrowOnError extends boolean = false>(options: O
     security: [
         {
             in: 'cookie',
-            name: 'sbot_session',
+            name: 'prism_session',
             type: 'apiKey'
         },
         { name: 'X-CSRF-Token', type: 'apiKey' },
@@ -1088,7 +1088,7 @@ export const deleteAlertRule = <ThrowOnError extends boolean = false>(options: O
     security: [
         {
             in: 'cookie',
-            name: 'sbot_session',
+            name: 'prism_session',
             type: 'apiKey'
         },
         { name: 'X-CSRF-Token', type: 'apiKey' },
@@ -1106,7 +1106,7 @@ export const deleteAlertRule = <ThrowOnError extends boolean = false>(options: O
 export const getAlertRule = <ThrowOnError extends boolean = false>(options: Options<GetAlertRuleData, ThrowOnError>): RequestResult<GetAlertRuleResponses, GetAlertRuleErrors, ThrowOnError> => (options.client ?? client).get<GetAlertRuleResponses, GetAlertRuleErrors, ThrowOnError>({
     security: [{
             in: 'cookie',
-            name: 'sbot_session',
+            name: 'prism_session',
             type: 'apiKey'
         }, { scheme: 'bearer', type: 'http' }],
     url: '/api/v1/alert-rules/{id}',
@@ -1122,7 +1122,7 @@ export const saveAlertRule = <ThrowOnError extends boolean = false>(options: Opt
     security: [
         {
             in: 'cookie',
-            name: 'sbot_session',
+            name: 'prism_session',
             type: 'apiKey'
         },
         { name: 'X-CSRF-Token', type: 'apiKey' },
@@ -1144,7 +1144,7 @@ export const saveAlertRule = <ThrowOnError extends boolean = false>(options: Opt
 export const listRecipients = <ThrowOnError extends boolean = false>(options?: Options<ListRecipientsData, ThrowOnError>): RequestResult<ListRecipientsResponses, ListRecipientsErrors, ThrowOnError> => (options?.client ?? client).get<ListRecipientsResponses, ListRecipientsErrors, ThrowOnError>({
     security: [{
             in: 'cookie',
-            name: 'sbot_session',
+            name: 'prism_session',
             type: 'apiKey'
         }, { scheme: 'bearer', type: 'http' }],
     url: '/api/v1/recipients',
@@ -1160,7 +1160,7 @@ export const createRecipient = <ThrowOnError extends boolean = false>(options: O
     security: [
         {
             in: 'cookie',
-            name: 'sbot_session',
+            name: 'prism_session',
             type: 'apiKey'
         },
         { name: 'X-CSRF-Token', type: 'apiKey' },
@@ -1183,7 +1183,7 @@ export const deleteRecipient = <ThrowOnError extends boolean = false>(options: O
     security: [
         {
             in: 'cookie',
-            name: 'sbot_session',
+            name: 'prism_session',
             type: 'apiKey'
         },
         { name: 'X-CSRF-Token', type: 'apiKey' },
@@ -1201,7 +1201,7 @@ export const deleteRecipient = <ThrowOnError extends boolean = false>(options: O
 export const getRecipient = <ThrowOnError extends boolean = false>(options: Options<GetRecipientData, ThrowOnError>): RequestResult<GetRecipientResponses, GetRecipientErrors, ThrowOnError> => (options.client ?? client).get<GetRecipientResponses, GetRecipientErrors, ThrowOnError>({
     security: [{
             in: 'cookie',
-            name: 'sbot_session',
+            name: 'prism_session',
             type: 'apiKey'
         }, { scheme: 'bearer', type: 'http' }],
     url: '/api/v1/recipients/{id}',
@@ -1217,7 +1217,7 @@ export const saveRecipient = <ThrowOnError extends boolean = false>(options: Opt
     security: [
         {
             in: 'cookie',
-            name: 'sbot_session',
+            name: 'prism_session',
             type: 'apiKey'
         },
         { name: 'X-CSRF-Token', type: 'apiKey' },
@@ -1239,7 +1239,7 @@ export const saveRecipient = <ThrowOnError extends boolean = false>(options: Opt
 export const listChats = <ThrowOnError extends boolean = false>(options?: Options<ListChatsData, ThrowOnError>): RequestResult<ListChatsResponses, ListChatsErrors, ThrowOnError> => (options?.client ?? client).get<ListChatsResponses, ListChatsErrors, ThrowOnError>({
     security: [{
             in: 'cookie',
-            name: 'sbot_session',
+            name: 'prism_session',
             type: 'apiKey'
         }, { scheme: 'bearer', type: 'http' }],
     url: '/api/v1/chats',
@@ -1255,7 +1255,7 @@ export const createChat = <ThrowOnError extends boolean = false>(options: Option
     security: [
         {
             in: 'cookie',
-            name: 'sbot_session',
+            name: 'prism_session',
             type: 'apiKey'
         },
         { name: 'X-CSRF-Token', type: 'apiKey' },
@@ -1278,7 +1278,7 @@ export const deleteChat = <ThrowOnError extends boolean = false>(options: Option
     security: [
         {
             in: 'cookie',
-            name: 'sbot_session',
+            name: 'prism_session',
             type: 'apiKey'
         },
         { name: 'X-CSRF-Token', type: 'apiKey' },
@@ -1296,7 +1296,7 @@ export const deleteChat = <ThrowOnError extends boolean = false>(options: Option
 export const getChat = <ThrowOnError extends boolean = false>(options: Options<GetChatData, ThrowOnError>): RequestResult<GetChatResponses, GetChatErrors, ThrowOnError> => (options.client ?? client).get<GetChatResponses, GetChatErrors, ThrowOnError>({
     security: [{
             in: 'cookie',
-            name: 'sbot_session',
+            name: 'prism_session',
             type: 'apiKey'
         }, { scheme: 'bearer', type: 'http' }],
     url: '/api/v1/chats/{id}',
@@ -1312,7 +1312,7 @@ export const saveChat = <ThrowOnError extends boolean = false>(options: Options<
     security: [
         {
             in: 'cookie',
-            name: 'sbot_session',
+            name: 'prism_session',
             type: 'apiKey'
         },
         { name: 'X-CSRF-Token', type: 'apiKey' },
@@ -1334,7 +1334,7 @@ export const saveChat = <ThrowOnError extends boolean = false>(options: Options<
 export const listCrons = <ThrowOnError extends boolean = false>(options?: Options<ListCronsData, ThrowOnError>): RequestResult<ListCronsResponses, ListCronsErrors, ThrowOnError> => (options?.client ?? client).get<ListCronsResponses, ListCronsErrors, ThrowOnError>({
     security: [{
             in: 'cookie',
-            name: 'sbot_session',
+            name: 'prism_session',
             type: 'apiKey'
         }, { scheme: 'bearer', type: 'http' }],
     url: '/api/v1/crons',
@@ -1350,7 +1350,7 @@ export const createCron = <ThrowOnError extends boolean = false>(options: Option
     security: [
         {
             in: 'cookie',
-            name: 'sbot_session',
+            name: 'prism_session',
             type: 'apiKey'
         },
         { name: 'X-CSRF-Token', type: 'apiKey' },
@@ -1373,7 +1373,7 @@ export const deleteCron = <ThrowOnError extends boolean = false>(options: Option
     security: [
         {
             in: 'cookie',
-            name: 'sbot_session',
+            name: 'prism_session',
             type: 'apiKey'
         },
         { name: 'X-CSRF-Token', type: 'apiKey' },
@@ -1391,7 +1391,7 @@ export const deleteCron = <ThrowOnError extends boolean = false>(options: Option
 export const getCron = <ThrowOnError extends boolean = false>(options: Options<GetCronData, ThrowOnError>): RequestResult<GetCronResponses, GetCronErrors, ThrowOnError> => (options.client ?? client).get<GetCronResponses, GetCronErrors, ThrowOnError>({
     security: [{
             in: 'cookie',
-            name: 'sbot_session',
+            name: 'prism_session',
             type: 'apiKey'
         }, { scheme: 'bearer', type: 'http' }],
     url: '/api/v1/crons/{id}',
@@ -1407,7 +1407,7 @@ export const saveCron = <ThrowOnError extends boolean = false>(options: Options<
     security: [
         {
             in: 'cookie',
-            name: 'sbot_session',
+            name: 'prism_session',
             type: 'apiKey'
         },
         { name: 'X-CSRF-Token', type: 'apiKey' },
@@ -1429,7 +1429,7 @@ export const saveCron = <ThrowOnError extends boolean = false>(options: Options<
 export const listReports = <ThrowOnError extends boolean = false>(options?: Options<ListReportsData, ThrowOnError>): RequestResult<ListReportsResponses, ListReportsErrors, ThrowOnError> => (options?.client ?? client).get<ListReportsResponses, ListReportsErrors, ThrowOnError>({
     security: [{
             in: 'cookie',
-            name: 'sbot_session',
+            name: 'prism_session',
             type: 'apiKey'
         }, { scheme: 'bearer', type: 'http' }],
     url: '/api/v1/reports',
@@ -1445,7 +1445,7 @@ export const createReport = <ThrowOnError extends boolean = false>(options: Opti
     security: [
         {
             in: 'cookie',
-            name: 'sbot_session',
+            name: 'prism_session',
             type: 'apiKey'
         },
         { name: 'X-CSRF-Token', type: 'apiKey' },
@@ -1468,7 +1468,7 @@ export const validateNewReport = <ThrowOnError extends boolean = false>(options:
     security: [
         {
             in: 'cookie',
-            name: 'sbot_session',
+            name: 'prism_session',
             type: 'apiKey'
         },
         { name: 'X-CSRF-Token', type: 'apiKey' },
@@ -1491,7 +1491,7 @@ export const deleteReport = <ThrowOnError extends boolean = false>(options: Opti
     security: [
         {
             in: 'cookie',
-            name: 'sbot_session',
+            name: 'prism_session',
             type: 'apiKey'
         },
         { name: 'X-CSRF-Token', type: 'apiKey' },
@@ -1513,7 +1513,7 @@ export const deleteReport = <ThrowOnError extends boolean = false>(options: Opti
 export const getReport = <ThrowOnError extends boolean = false>(options: Options<GetReportData, ThrowOnError>): RequestResult<GetReportResponses, GetReportErrors, ThrowOnError> => (options.client ?? client).get<GetReportResponses, GetReportErrors, ThrowOnError>({
     security: [{
             in: 'cookie',
-            name: 'sbot_session',
+            name: 'prism_session',
             type: 'apiKey'
         }, { scheme: 'bearer', type: 'http' }],
     url: '/api/v1/reports/{id}',
@@ -1529,7 +1529,7 @@ export const saveReport = <ThrowOnError extends boolean = false>(options: Option
     security: [
         {
             in: 'cookie',
-            name: 'sbot_session',
+            name: 'prism_session',
             type: 'apiKey'
         },
         { name: 'X-CSRF-Token', type: 'apiKey' },
@@ -1551,7 +1551,7 @@ export const saveReport = <ThrowOnError extends boolean = false>(options: Option
 export const listReportLinks = <ThrowOnError extends boolean = false>(options: Options<ListReportLinksData, ThrowOnError>): RequestResult<ListReportLinksResponses, ListReportLinksErrors, ThrowOnError> => (options.client ?? client).get<ListReportLinksResponses, ListReportLinksErrors, ThrowOnError>({
     security: [{
             in: 'cookie',
-            name: 'sbot_session',
+            name: 'prism_session',
             type: 'apiKey'
         }, { scheme: 'bearer', type: 'http' }],
     url: '/api/v1/reports/{id}/links',
@@ -1567,7 +1567,7 @@ export const createReportLink = <ThrowOnError extends boolean = false>(options: 
     security: [
         {
             in: 'cookie',
-            name: 'sbot_session',
+            name: 'prism_session',
             type: 'apiKey'
         },
         { name: 'X-CSRF-Token', type: 'apiKey' },
@@ -1590,7 +1590,7 @@ export const revokeReportLink = <ThrowOnError extends boolean = false>(options: 
     security: [
         {
             in: 'cookie',
-            name: 'sbot_session',
+            name: 'prism_session',
             type: 'apiKey'
         },
         { name: 'X-CSRF-Token', type: 'apiKey' },
@@ -1609,7 +1609,7 @@ export const archiveReport = <ThrowOnError extends boolean = false>(options: Opt
     security: [
         {
             in: 'cookie',
-            name: 'sbot_session',
+            name: 'prism_session',
             type: 'apiKey'
         },
         { name: 'X-CSRF-Token', type: 'apiKey' },
@@ -1632,7 +1632,7 @@ export const restoreReport = <ThrowOnError extends boolean = false>(options: Opt
     security: [
         {
             in: 'cookie',
-            name: 'sbot_session',
+            name: 'prism_session',
             type: 'apiKey'
         },
         { name: 'X-CSRF-Token', type: 'apiKey' },
@@ -1655,7 +1655,7 @@ export const copyReport = <ThrowOnError extends boolean = false>(options: Option
     security: [
         {
             in: 'cookie',
-            name: 'sbot_session',
+            name: 'prism_session',
             type: 'apiKey'
         },
         { name: 'X-CSRF-Token', type: 'apiKey' },
@@ -1678,7 +1678,7 @@ export const saveReportAccess = <ThrowOnError extends boolean = false>(options: 
     security: [
         {
             in: 'cookie',
-            name: 'sbot_session',
+            name: 'prism_session',
             type: 'apiKey'
         },
         { name: 'X-CSRF-Token', type: 'apiKey' },
@@ -1701,7 +1701,7 @@ export const validateReport = <ThrowOnError extends boolean = false>(options: Op
     security: [
         {
             in: 'cookie',
-            name: 'sbot_session',
+            name: 'prism_session',
             type: 'apiKey'
         },
         { name: 'X-CSRF-Token', type: 'apiKey' },
@@ -1723,7 +1723,7 @@ export const validateReport = <ThrowOnError extends boolean = false>(options: Op
 export const listReportVersions = <ThrowOnError extends boolean = false>(options: Options<ListReportVersionsData, ThrowOnError>): RequestResult<ListReportVersionsResponses, ListReportVersionsErrors, ThrowOnError> => (options.client ?? client).get<ListReportVersionsResponses, ListReportVersionsErrors, ThrowOnError>({
     security: [{
             in: 'cookie',
-            name: 'sbot_session',
+            name: 'prism_session',
             type: 'apiKey'
         }, { scheme: 'bearer', type: 'http' }],
     url: '/api/v1/reports/{id}/versions',
@@ -1738,7 +1738,7 @@ export const listReportVersions = <ThrowOnError extends boolean = false>(options
 export const getReportVersion = <ThrowOnError extends boolean = false>(options: Options<GetReportVersionData, ThrowOnError>): RequestResult<GetReportVersionResponses, GetReportVersionErrors, ThrowOnError> => (options.client ?? client).get<GetReportVersionResponses, GetReportVersionErrors, ThrowOnError>({
     security: [{
             in: 'cookie',
-            name: 'sbot_session',
+            name: 'prism_session',
             type: 'apiKey'
         }, { scheme: 'bearer', type: 'http' }],
     url: '/api/v1/reports/{id}/versions/{version}',
@@ -1753,7 +1753,7 @@ export const getReportVersion = <ThrowOnError extends boolean = false>(options: 
 export const listDashboardVersions = <ThrowOnError extends boolean = false>(options: Options<ListDashboardVersionsData, ThrowOnError>): RequestResult<ListDashboardVersionsResponses, ListDashboardVersionsErrors, ThrowOnError> => (options.client ?? client).get<ListDashboardVersionsResponses, ListDashboardVersionsErrors, ThrowOnError>({
     security: [{
             in: 'cookie',
-            name: 'sbot_session',
+            name: 'prism_session',
             type: 'apiKey'
         }, { scheme: 'bearer', type: 'http' }],
     url: '/api/v1/reports/{id}/dashboards/{node_id}/versions',
@@ -1768,7 +1768,7 @@ export const listDashboardVersions = <ThrowOnError extends boolean = false>(opti
 export const getDashboardVersion = <ThrowOnError extends boolean = false>(options: Options<GetDashboardVersionData, ThrowOnError>): RequestResult<GetDashboardVersionResponses, GetDashboardVersionErrors, ThrowOnError> => (options.client ?? client).get<GetDashboardVersionResponses, GetDashboardVersionErrors, ThrowOnError>({
     security: [{
             in: 'cookie',
-            name: 'sbot_session',
+            name: 'prism_session',
             type: 'apiKey'
         }, { scheme: 'bearer', type: 'http' }],
     url: '/api/v1/reports/{id}/dashboards/{node_id}/versions/{run_id}',
@@ -1784,7 +1784,7 @@ export const startLiveDashboard = <ThrowOnError extends boolean = false>(options
     security: [
         {
             in: 'cookie',
-            name: 'sbot_session',
+            name: 'prism_session',
             type: 'apiKey'
         },
         { name: 'X-CSRF-Token', type: 'apiKey' },
@@ -1806,7 +1806,7 @@ export const startLiveDashboard = <ThrowOnError extends boolean = false>(options
 export const getLiveDashboard = <ThrowOnError extends boolean = false>(options: Options<GetLiveDashboardData, ThrowOnError>): RequestResult<GetLiveDashboardResponses, GetLiveDashboardErrors, ThrowOnError> => (options.client ?? client).get<GetLiveDashboardResponses, GetLiveDashboardErrors, ThrowOnError>({
     security: [{
             in: 'cookie',
-            name: 'sbot_session',
+            name: 'prism_session',
             type: 'apiKey'
         }, { scheme: 'bearer', type: 'http' }],
     url: '/api/v1/reports/{id}/dashboards/{node_id}/live/{result_id}',
@@ -1822,7 +1822,7 @@ export const resolveDashboardClick = <ThrowOnError extends boolean = false>(opti
     security: [
         {
             in: 'cookie',
-            name: 'sbot_session',
+            name: 'prism_session',
             type: 'apiKey'
         },
         { name: 'X-CSRF-Token', type: 'apiKey' },
@@ -1845,7 +1845,7 @@ export const getParameterOptions = <ThrowOnError extends boolean = false>(option
     security: [
         {
             in: 'cookie',
-            name: 'sbot_session',
+            name: 'prism_session',
             type: 'apiKey'
         },
         { name: 'X-CSRF-Token', type: 'apiKey' },
@@ -1863,7 +1863,7 @@ export const getParameterOptions = <ThrowOnError extends boolean = false>(option
 export const diffReportVersions = <ThrowOnError extends boolean = false>(options: Options<DiffReportVersionsData, ThrowOnError>): RequestResult<DiffReportVersionsResponses, DiffReportVersionsErrors, ThrowOnError> => (options.client ?? client).get<DiffReportVersionsResponses, DiffReportVersionsErrors, ThrowOnError>({
     security: [{
             in: 'cookie',
-            name: 'sbot_session',
+            name: 'prism_session',
             type: 'apiKey'
         }, { scheme: 'bearer', type: 'http' }],
     url: '/api/v1/reports/{id}/diff',
@@ -1879,7 +1879,7 @@ export const rollbackReport = <ThrowOnError extends boolean = false>(options: Op
     security: [
         {
             in: 'cookie',
-            name: 'sbot_session',
+            name: 'prism_session',
             type: 'apiKey'
         },
         { name: 'X-CSRF-Token', type: 'apiKey' },
@@ -1927,7 +1927,7 @@ export const createRun = <ThrowOnError extends boolean = false>(options: Options
     security: [
         {
             in: 'cookie',
-            name: 'sbot_session',
+            name: 'prism_session',
             type: 'apiKey'
         },
         { name: 'X-CSRF-Token', type: 'apiKey' },
@@ -1954,7 +1954,7 @@ export const previewRun = <ThrowOnError extends boolean = false>(options: Option
     security: [
         {
             in: 'cookie',
-            name: 'sbot_session',
+            name: 'prism_session',
             type: 'apiKey'
         },
         { name: 'X-CSRF-Token', type: 'apiKey' },
@@ -1976,7 +1976,7 @@ export const previewRun = <ThrowOnError extends boolean = false>(options: Option
 export const getSystemStatus = <ThrowOnError extends boolean = false>(options?: Options<GetSystemStatusData, ThrowOnError>): RequestResult<GetSystemStatusResponses, GetSystemStatusErrors, ThrowOnError> => (options?.client ?? client).get<GetSystemStatusResponses, GetSystemStatusErrors, ThrowOnError>({
     security: [{
             in: 'cookie',
-            name: 'sbot_session',
+            name: 'prism_session',
             type: 'apiKey'
         }, { scheme: 'bearer', type: 'http' }],
     url: '/api/v1/system/status',
@@ -1991,7 +1991,7 @@ export const getSystemStatus = <ThrowOnError extends boolean = false>(options?: 
 export const listAuditEvents = <ThrowOnError extends boolean = false>(options?: Options<ListAuditEventsData, ThrowOnError>): RequestResult<ListAuditEventsResponses, ListAuditEventsErrors, ThrowOnError> => (options?.client ?? client).get<ListAuditEventsResponses, ListAuditEventsErrors, ThrowOnError>({
     security: [{
             in: 'cookie',
-            name: 'sbot_session',
+            name: 'prism_session',
             type: 'apiKey'
         }, { scheme: 'bearer', type: 'http' }],
     url: '/api/v1/audit',
@@ -2006,7 +2006,7 @@ export const listAuditEvents = <ThrowOnError extends boolean = false>(options?: 
 export const listRuns = <ThrowOnError extends boolean = false>(options?: Options<ListRunsData, ThrowOnError>): RequestResult<ListRunsResponses, ListRunsErrors, ThrowOnError> => (options?.client ?? client).get<ListRunsResponses, ListRunsErrors, ThrowOnError>({
     security: [{
             in: 'cookie',
-            name: 'sbot_session',
+            name: 'prism_session',
             type: 'apiKey'
         }, { scheme: 'bearer', type: 'http' }],
     url: '/api/v1/runs',
@@ -2021,7 +2021,7 @@ export const listRuns = <ThrowOnError extends boolean = false>(options?: Options
 export const getRun = <ThrowOnError extends boolean = false>(options: Options<GetRunData, ThrowOnError>): RequestResult<GetRunResponses, GetRunErrors, ThrowOnError> => (options.client ?? client).get<GetRunResponses, GetRunErrors, ThrowOnError>({
     security: [{
             in: 'cookie',
-            name: 'sbot_session',
+            name: 'prism_session',
             type: 'apiKey'
         }, { scheme: 'bearer', type: 'http' }],
     url: '/api/v1/runs/{id}',
@@ -2036,7 +2036,7 @@ export const getRun = <ThrowOnError extends boolean = false>(options: Options<Ge
 export const getRunArtifact = <ThrowOnError extends boolean = false>(options: Options<GetRunArtifactData, ThrowOnError>): RequestResult<GetRunArtifactResponses, GetRunArtifactErrors, ThrowOnError> => (options.client ?? client).get<GetRunArtifactResponses, GetRunArtifactErrors, ThrowOnError>({
     security: [{
             in: 'cookie',
-            name: 'sbot_session',
+            name: 'prism_session',
             type: 'apiKey'
         }, { scheme: 'bearer', type: 'http' }],
     url: '/api/v1/runs/{id}/artifacts/{artifact_id}',
@@ -2051,7 +2051,7 @@ export const getRunArtifact = <ThrowOnError extends boolean = false>(options: Op
 export const getReportSchema = <ThrowOnError extends boolean = false>(options?: Options<GetReportSchemaData, ThrowOnError>): RequestResult<GetReportSchemaResponses, GetReportSchemaErrors, ThrowOnError> => (options?.client ?? client).get<GetReportSchemaResponses, GetReportSchemaErrors, ThrowOnError>({
     security: [{
             in: 'cookie',
-            name: 'sbot_session',
+            name: 'prism_session',
             type: 'apiKey'
         }, { scheme: 'bearer', type: 'http' }],
     url: '/api/v1/schema/report',
@@ -2066,7 +2066,7 @@ export const getReportSchema = <ThrowOnError extends boolean = false>(options?: 
 export const getDictionaries = <ThrowOnError extends boolean = false>(options?: Options<GetDictionariesData, ThrowOnError>): RequestResult<GetDictionariesResponses, GetDictionariesErrors, ThrowOnError> => (options?.client ?? client).get<GetDictionariesResponses, GetDictionariesErrors, ThrowOnError>({
     security: [{
             in: 'cookie',
-            name: 'sbot_session',
+            name: 'prism_session',
             type: 'apiKey'
         }, { scheme: 'bearer', type: 'http' }],
     url: '/api/v1/dictionaries',
@@ -2081,7 +2081,7 @@ export const getDictionaries = <ThrowOnError extends boolean = false>(options?: 
 export const getComponents = <ThrowOnError extends boolean = false>(options?: Options<GetComponentsData, ThrowOnError>): RequestResult<GetComponentsResponses, GetComponentsErrors, ThrowOnError> => (options?.client ?? client).get<GetComponentsResponses, GetComponentsErrors, ThrowOnError>({
     security: [{
             in: 'cookie',
-            name: 'sbot_session',
+            name: 'prism_session',
             type: 'apiKey'
         }, { scheme: 'bearer', type: 'http' }],
     url: '/api/v1/components',

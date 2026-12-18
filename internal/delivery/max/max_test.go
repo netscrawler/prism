@@ -15,9 +15,9 @@ import (
 	"testing"
 	"time"
 
-	"support_bot/internal/delivery/outcome"
-	"support_bot/internal/models"
-	"support_bot/internal/pkg/retry"
+	"prism/internal/delivery/outcome"
+	"prism/internal/models"
+	"prism/internal/pkg/retry"
 
 	maxcli "github.com/max-messenger/max-bot-api-client-go/v2"
 	maxModel "github.com/max-messenger/max-bot-api-client-go/v2/model"

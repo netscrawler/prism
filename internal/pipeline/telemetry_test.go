@@ -10,12 +10,12 @@ import (
 	"testing"
 	"time"
 
-	"support_bot/internal/collector"
-	"support_bot/internal/dsl"
-	"support_bot/internal/export/table"
-	"support_bot/internal/metrics"
-	"support_bot/internal/pipeline"
-	"support_bot/internal/pkg/logger"
+	"prism/internal/collector"
+	"prism/internal/dsl"
+	"prism/internal/export/table"
+	"prism/internal/metrics"
+	"prism/internal/pipeline"
+	"prism/internal/pkg/logger"
 
 	"github.com/google/uuid"
 	"github.com/prometheus/client_golang/prometheus"

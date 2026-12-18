@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"support_bot/internal/models"
+	"prism/internal/models"
 )
 
 // TestReportJSON проверяет JSON-представление настроек отчёта.

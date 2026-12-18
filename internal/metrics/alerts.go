@@ -8,19 +8,19 @@ import (
 var (
 	// AlertsSent считает отправленные уведомления по правилам.
 	AlertsSent = promauto.NewCounterVec(prometheus.CounterOpts{
-		Name: "sbot_alerts_sent_total",
+		Name: "prism_alerts_sent_total",
 		Help: "Число отправленных уведомлений по правилам.",
 	}, []string{lEvent})
 
 	// AlertsSuppressed считает уведомления, подавленные cooldown.
 	AlertsSuppressed = promauto.NewCounterVec(prometheus.CounterOpts{
-		Name: "sbot_alerts_suppressed_total",
+		Name: "prism_alerts_suppressed_total",
 		Help: "Число уведомлений, подавленных на время cooldown.",
 	}, []string{lEvent})
 
 	// AlertsFailed считает неудачные попытки доставки уведомлений.
 	AlertsFailed = promauto.NewCounterVec(prometheus.CounterOpts{
-		Name: "sbot_alerts_failed_total",
+		Name: "prism_alerts_failed_total",
 		Help: "Число неудачных попыток доставки уведомлений.",
 	}, []string{lEvent})
 )

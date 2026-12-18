@@ -269,7 +269,7 @@ func (c client) login(
 	}
 
 	for _, cookie := range ret.cookies {
-		if cookie.Name == "sbot_session" {
+		if cookie.Name == "prism_session" {
 			return session{id: me.ID, csrf: me.CSRF, cookie: cookie}, nil
 		}
 	}

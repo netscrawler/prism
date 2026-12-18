@@ -10,9 +10,9 @@ import (
 	"strconv"
 	"strings"
 
-	"support_bot/internal/connection"
-	"support_bot/internal/deps"
-	"support_bot/internal/pkg/secret"
+	"prism/internal/connection"
+	"prism/internal/deps"
+	"prism/internal/pkg/secret"
 
 	"github.com/jackc/pgx/v5"
 	"golang.org/x/net/idna"

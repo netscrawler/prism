@@ -4,8 +4,8 @@ import (
 	"errors"
 	"time"
 
-	"support_bot/internal/connection"
-	"support_bot/internal/pkg/secret"
+	"prism/internal/connection"
+	"prism/internal/pkg/secret"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 )

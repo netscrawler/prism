@@ -6,9 +6,9 @@ import (
 	"math"
 	"strconv"
 
-	"support_bot/internal/export/document"
-	"support_bot/internal/export/format"
-	"support_bot/internal/export/layout"
+	"prism/internal/export/document"
+	"prism/internal/export/format"
+	"prism/internal/export/layout"
 
 	"github.com/xuri/excelize/v2"
 )

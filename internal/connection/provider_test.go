@@ -3,7 +3,7 @@ package connection_test
 import (
 	"testing"
 
-	"support_bot/internal/connection"
+	"prism/internal/connection"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"

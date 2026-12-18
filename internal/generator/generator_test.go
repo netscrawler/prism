@@ -6,10 +6,10 @@ import (
 	"log/slog"
 	"testing"
 
-	"support_bot/internal/dsl"
-	"support_bot/internal/models"
-	"support_bot/internal/pipeline"
-	"support_bot/internal/processor/duck"
+	"prism/internal/dsl"
+	"prism/internal/models"
+	"prism/internal/pipeline"
+	"prism/internal/processor/duck"
 
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"

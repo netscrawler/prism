@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"support_bot/internal/params"
+	"prism/internal/params"
 
 	"github.com/stretchr/testify/require"
 )

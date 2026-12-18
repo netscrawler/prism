@@ -14,16 +14,16 @@ type Cipher struct {
 	aead cipher.AEAD
 }
 
-// NewCipher принимает ключ из SECRETS_KEY: base64 от ровно 32 байт.
+// NewCipher принимает ключ из PRISM_SECRETS_KEY: base64 от ровно 32 байт.
 func NewCipher(b64key string) (*Cipher, error) {
 	key, err := base64.StdEncoding.DecodeString(b64key)
 	if err != nil {
-		return nil, fmt.Errorf("SECRETS_KEY is not valid base64: %w", err)
+		return nil, fmt.Errorf("PRISM_SECRETS_KEY is not valid base64: %w", err)
 	}
 
 	if len(key) != keyLen {
 		return nil, fmt.Errorf(
-			"SECRETS_KEY must decode to %d bytes, got %d",
+			"PRISM_SECRETS_KEY must decode to %d bytes, got %d",
 			keyLen,
 			len(key),
 		)
