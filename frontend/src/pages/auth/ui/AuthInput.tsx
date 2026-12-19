@@ -8,20 +8,34 @@ export function AuthInput({ label, type, ...props }: TextInputProps & { label: s
   const Toggle = visible ? EyeOff : Eye;
   return (
     <TextInput
-      {...props} label={label} type={visible ? 'text' : type} required withAsterisk={false}
-      unstyled spellCheck={false} inputWrapperOrder={['label', 'input', 'description', 'error']}
+      {...props}
+      label={label}
+      type={visible ? 'text' : type}
+      required
+      withAsterisk={false}
+      unstyled
+      spellCheck={false}
+      inputWrapperOrder={['label', 'input', 'description', 'error']}
       classNames={{
-        root: styles.field, input: styles.input, wrapper: styles.wrapper, section: styles.section,
-        error: styles.error, description: styles.hint,
+        root: styles.field,
+        input: styles.input,
+        wrapper: styles.wrapper,
+        section: styles.section,
+        error: styles.error,
+        description: styles.hint,
       }}
-      rightSection={type === 'password' && (
-        <button
-          type="button" className={styles.toggle} onClick={() => setVisible(!visible)}
-          aria-label={`${visible ? 'Скрыть' : 'Показать'} ${label.toLowerCase()}`}
-        >
-          <Toggle size={15} aria-hidden="true" />
-        </button>
-      )}
+      rightSection={
+        type === 'password' && (
+          <button
+            type="button"
+            className={styles.toggle}
+            onClick={() => setVisible(!visible)}
+            aria-label={`${visible ? 'Скрыть' : 'Показать'} ${label.toLowerCase()}`}
+          >
+            <Toggle size={15} aria-hidden="true" />
+          </button>
+        )
+      }
     />
   );
 }

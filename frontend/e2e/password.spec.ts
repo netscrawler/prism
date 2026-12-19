@@ -2,10 +2,14 @@ import { expect, test } from '@playwright/test';
 import type { Me } from '../src/shared/api';
 
 test.beforeEach(async ({ context }) => {
-  await context.route('**/api/v1/auth/tokens', route => route.fulfill({ json: { items: [], total: 0 } }));
+  await context.route('**/api/v1/auth/tokens', (route) =>
+    route.fulfill({ json: { items: [], total: 0 } }),
+  );
 });
 
-test('@F04 начальный администратор исправляет текущий пароль и получает новую сессию', async ({ page }) => {
+test('@F04 начальный администратор исправляет текущий пароль и получает новую сессию', async ({
+  page,
+}) => {
   const admin: Me = {
     id: '00000000-0000-0000-0000-000000000003',
     login: 'admin',
@@ -27,11 +31,16 @@ test('@F04 начальный администратор исправляет т
   let session: Me | undefined;
   let changes = 0;
 
-  await page.route('**/api/v1/auth/me', (route) => session
-    ? route.fulfill({ json: session })
-    : route.fulfill({ status: 401, json: { error: 'unauthorized' } }));
+  await page.route('**/api/v1/auth/me', (route) =>
+    session
+      ? route.fulfill({ json: session })
+      : route.fulfill({ status: 401, json: { error: 'unauthorized' } }),
+  );
   await page.route('**/api/v1/auth/login', (route) => {
-    expect(route.request().postDataJSON()).toEqual({ login: admin.login, password: initialPassword });
+    expect(route.request().postDataJSON()).toEqual({
+      login: admin.login,
+      password: initialPassword,
+    });
     session = admin;
     return route.fulfill({ json: admin });
   });
@@ -44,13 +53,17 @@ test('@F04 начальный администратор исправляет т
       new_password: changes === 1 ? newPassword : autofilledPassword,
     });
     if (changes === 1) {
-      return route.fulfill({ status: 401, json: { error: 'invalid_credentials', request_id: 'password-test' } });
+      return route.fulfill({
+        status: 401,
+        json: { error: 'invalid_credentials', request_id: 'password-test' },
+      });
     }
     session = updated;
     return route.fulfill({ json: updated });
   });
   await page.route(/\/api\/v1\/auth\/sessions(?:\?.*)?$/, (route) =>
-    route.fulfill({ json: { items: [], total: 0 } }));
+    route.fulfill({ json: { items: [], total: 0 } }),
+  );
   await page.route('**/api/v1/auth/logout', (route) => {
     expect(route.request().headers()['x-csrf-token']).toBe(updated.csrf_token);
     session = undefined;
@@ -61,7 +74,9 @@ test('@F04 начальный администратор исправляет т
   await page.getByLabel('Логин', { exact: true }).fill(admin.login);
   await page.getByLabel('Пароль', { exact: true }).fill(initialPassword);
   await page.getByRole('button', { name: 'Войти', exact: true }).click();
-  await expect(page.getByText('После смены пароля остальные сессии завершатся', { exact: false })).toBeVisible();
+  await expect(
+    page.getByText('После смены пароля остальные сессии завершатся', { exact: false }),
+  ).toBeVisible();
   await expect(page.getByText(admin.email, { exact: true })).toHaveCount(0);
 
   const current = page.getByLabel('Текущий пароль', { exact: true });
@@ -94,7 +109,9 @@ test('@F04 начальный администратор исправляет т
 
   await current.fill(initialPassword);
   // Менеджер паролей может обновить DOM без событий ввода.
-  await next.evaluate((input, value) => { (input as HTMLInputElement).value = value; }, autofilledPassword);
+  await next.evaluate((input, value) => {
+    (input as HTMLInputElement).value = value;
+  }, autofilledPassword);
   await page.getByRole('button', { name: 'Показать новый пароль' }).click();
   await page.getByRole('button', { name: 'Тёмная тема' }).click();
   await expect(next).toHaveValue(autofilledPassword);

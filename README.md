@@ -325,6 +325,16 @@ go test ./...
 go tool golangci-lint run
 ```
 
+Для фронтенда выполните из корня репозитория:
+
+```bash
+npm --prefix frontend ci
+npm --prefix frontend run check      # клиент OpenAPI, TypeScript, ESLint с правилами FSD и Prettier
+npm --prefix frontend run lint:fix   # автоисправления ESLint и форматирование Prettier
+```
+
+Для отдельных проверок без записи используйте `npm --prefix frontend run lint` и `npm --prefix frontend run format:check`. Чтобы только отформатировать файлы, выполните `npm --prefix frontend run format`.
+
 Для браузерных тестов экспорта нужны Chromium или Chromium Headless Shell, шрифт Liberation Sans и утилиты Poppler `pdftoppm` и `pdftotext`. Сравнение форматов проверено на Fedora 44 с Chromium Headless Shell 153.0.8010.36, Liberation Sans 2.1.5 и Poppler 26.01.0.
 
 Запускайте тесты от обычного пользователя с включённой песочницей Chromium. Команда найдёт браузер в `PATH`.

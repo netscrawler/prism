@@ -20,8 +20,8 @@ export function Login({ brand }: { brand: ReactNode }) {
     mode: 'uncontrolled',
     initialValues: { login: '', password: '' },
     validate: {
-      login: (value) => value === '' ? 'Введите логин.' : null,
-      password: (value) => value === '' ? 'Введите пароль.' : null,
+      login: (value) => (value === '' ? 'Введите логин.' : null),
+      password: (value) => (value === '' ? 'Введите пароль.' : null),
     },
   });
 
@@ -37,9 +37,13 @@ export function Login({ brand }: { brand: ReactNode }) {
     if (request.current || error?.verifySession || retryUntil > Date.now()) return;
 
     const values = new FormData(event.currentTarget);
-    const body = { login: String(values.get('login') ?? ''), password: String(values.get('password') ?? '') };
+    const body = {
+      login: String(values.get('login') ?? ''),
+      password: String(values.get('password') ?? ''),
+    };
     // У некоторых менеджеров паролей автозаполнение не вызывает событие ввода.
-    if (form.getValues().login !== body.login || form.getValues().password !== body.password) form.setValues(body);
+    if (form.getValues().login !== body.login || form.getValues().password !== body.password)
+      form.setValues(body);
     const invalid = form.validate();
     setError(undefined);
     setCopyStatus('');
@@ -78,7 +82,11 @@ export function Login({ brand }: { brand: ReactNode }) {
     setError((current) => {
       if (!current) return current;
       return status === 'guest'
-        ? { ...current, verifySession: false, message: 'Сессия ещё не открыта. Можно повторить вход.' }
+        ? {
+            ...current,
+            verifySession: false,
+            message: 'Сессия ещё не открыта. Можно повторить вход.',
+          }
         : { ...current, message: 'Не удалось проверить сессию. Повторите проверку.' };
     });
   }
@@ -96,39 +104,82 @@ export function Login({ brand }: { brand: ReactNode }) {
   const firstError = form.errors.login ? 'login' : form.errors.password ? 'password' : null;
 
   return (
-    <form className={`${styles.form} ${styles.login}`} aria-labelledby="login-title" aria-busy={form.submitting} method="post" noValidate onSubmit={submit}>
-      <h2 id="login-title" aria-label="Вход в Prism">{brand}</h2>
+    <form
+      className={`${styles.form} ${styles.login}`}
+      aria-labelledby="login-title"
+      aria-busy={form.submitting}
+      method="post"
+      noValidate
+      onSubmit={submit}
+    >
+      <h2 id="login-title" aria-label="Вход в Prism">
+        {brand}
+      </h2>
       {(firstError || error) && (
         <div className={styles.summary} role="alert">
           <CircleAlert size={15} aria-hidden="true" />
           <p>{error?.message ?? 'Заполните обязательные поля.'}</p>
-          {error?.retrySeconds ? <p>{retryUntil ? `Повторите через ${error.retrySeconds} с.` : 'Можно повторить вход.'}</p> : null}
+          {error?.retrySeconds ? (
+            <p>
+              {retryUntil ? `Повторите через ${error.retrySeconds} с.` : 'Можно повторить вход.'}
+            </p>
+          ) : null}
           {error?.verifySession && (
-            <button type="button" disabled={checking} onClick={() => void verifySession()}>Проверить сессию</button>
+            <button type="button" disabled={checking} onClick={() => void verifySession()}>
+              Проверить сессию
+            </button>
           )}
           {firstError && (
-            <button type="button" onClick={() => form.getInputNode(firstError)?.focus()}>К полю «{labels[firstError]}»</button>
+            <button type="button" onClick={() => form.getInputNode(firstError)?.focus()}>
+              К полю «{labels[firstError]}»
+            </button>
           )}
           {error?.requestId && (
             <>
-              <p>Код запроса <code>{error.requestId}</code></p>
-              <button type="button" onClick={() => void copyRequestId()}>Скопировать код запроса</button>
+              <p>
+                Код запроса <code>{error.requestId}</code>
+              </p>
+              <button type="button" onClick={() => void copyRequestId()}>
+                Скопировать код запроса
+              </button>
             </>
           )}
         </div>
       )}
       {copyStatus && <p role="status">{copyStatus}</p>}
       <AuthInput
-        label={labels.login} name="login" autoComplete="username" autoCapitalize="none"
-        key={form.key('login')} {...form.getInputProps('login')}
+        label={labels.login}
+        name="login"
+        autoComplete="username"
+        autoCapitalize="none"
+        key={form.key('login')}
+        {...form.getInputProps('login')}
       />
       <AuthInput
-        label={labels.password} name="password" autoComplete="current-password" type="password"
-        key={form.key('password')} {...form.getInputProps('password')}
+        label={labels.password}
+        name="password"
+        autoComplete="current-password"
+        type="password"
+        key={form.key('password')}
+        {...form.getInputProps('password')}
       />
-      <button className={styles.submit} type="submit" disabled={form.submitting || retryUntil !== 0 || error?.verifySession}>Войти</button>
-      {form.submitting && <p role="status"><LoaderCircle size={15} aria-hidden /> Выполняем вход…</p>}
-      {checking && <p role="status"><LoaderCircle size={15} aria-hidden /> Проверяем сессию…</p>}
+      <button
+        className={styles.submit}
+        type="submit"
+        disabled={form.submitting || retryUntil !== 0 || error?.verifySession}
+      >
+        Войти
+      </button>
+      {form.submitting && (
+        <p role="status">
+          <LoaderCircle size={15} aria-hidden /> Выполняем вход…
+        </p>
+      )}
+      {checking && (
+        <p role="status">
+          <LoaderCircle size={15} aria-hidden /> Проверяем сессию…
+        </p>
+      )}
     </form>
   );
 }

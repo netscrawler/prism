@@ -1,7 +1,9 @@
 import { expect, test } from '@playwright/test';
 
 test('@F01 прямая ссылка переживает обновление без внешних ресурсов', async ({ page, baseURL }) => {
-  await page.route('**/api/v1/auth/me', (route) => route.fulfill({ status: 401, json: { error: 'unauthorized' } }));
+  await page.route('**/api/v1/auth/me', (route) =>
+    route.fulfill({ status: 401, json: { error: 'unauthorized' } }),
+  );
   const otherOrigins: string[] = [];
   page.on('request', (request) => {
     if (new URL(request.url()).origin !== new URL(baseURL!).origin) {
@@ -15,7 +17,9 @@ test('@F01 прямая ссылка переживает обновление �
   await expect(brand).toBeVisible();
   const logo = brand.locator('img');
   await expect(logo).toHaveAttribute('alt', '');
-  await expect.poll(() => logo.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBeGreaterThan(0);
+  await expect
+    .poll(() => logo.evaluate((img: HTMLImageElement) => img.naturalWidth))
+    .toBeGreaterThan(0);
   const title = page.getByRole('heading', { name: 'Кабинет отчётов' });
   await expect(title).toBeVisible();
   expect((await page.reload())?.status()).toBe(200);
@@ -35,7 +39,7 @@ test('@F01 отсутствующий файл и API сохраняют соб�
 
   const post = await request.post('/reports/42');
   expect(post.status()).toBe(404);
-  expect(post.headers()["content-type"]).not.toContain("text/html");
+  expect(post.headers()['content-type']).not.toContain('text/html');
 });
 
 test('@F01 клавиатура и отказ от обновления сохраняют ввод', async ({ page }) => {
@@ -59,7 +63,9 @@ test('@F01 клавиатура и отказ от обновления сохр
   });
   const draft = page.getByRole('textbox', { name: 'Черновик для проверки обновления' });
   await draft.fill('Несохранённые данные');
-  await page.evaluate(() => window.dispatchEvent(new Event('vite:preloadError', { cancelable: true })));
+  await page.evaluate(() =>
+    window.dispatchEvent(new Event('vite:preloadError', { cancelable: true })),
+  );
   const update = page.getByRole('region', { name: 'Доступна новая версия кабинета' });
   await expect(update.getByRole('alert')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Позже' })).toBeFocused();

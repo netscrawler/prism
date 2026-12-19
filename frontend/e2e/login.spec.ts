@@ -4,22 +4,39 @@ import type { Me } from '../src/shared/api';
 const loginPath = '**/api/v1/auth/login';
 const password = ' пароль без обрезки ';
 const local: Me = {
-  id: '00000000-0000-0000-0000-000000000001', login: 'viewer', display_name: '', email: '',
-  source: 'local', role: 'viewer', permissions: [], groups: [], must_change_password: false,
-  telegram_linked: false, csrf_token: 'csrf-login', report_timezone: 'Europe/Moscow',
+  id: '00000000-0000-0000-0000-000000000001',
+  login: 'viewer',
+  display_name: '',
+  email: '',
+  source: 'local',
+  role: 'viewer',
+  permissions: [],
+  groups: [],
+  must_change_password: false,
+  telegram_linked: false,
+  csrf_token: 'csrf-login',
+  report_timezone: 'Europe/Moscow',
 };
 
 test.beforeEach(async ({ context }) => {
-  await context.route('**/api/v1/auth/tokens', route => route.fulfill({ json: { items: [], total: 0 } }));
-  await context.route('**/api/v1/auth/sessions', route => route.fulfill({ json: { items: [], total: 0 } }));
+  await context.route('**/api/v1/auth/tokens', (route) =>
+    route.fulfill({ json: { items: [], total: 0 } }),
+  );
+  await context.route('**/api/v1/auth/sessions', (route) =>
+    route.fulfill({ json: { items: [], total: 0 } }),
+  );
 });
 
 test.beforeEach(async ({ page }) => {
-  await page.route('**/api/v1/auth/me', (route) => route.fulfill({ status: 401, json: { error: 'unauthorized' } }));
+  await page.route('**/api/v1/auth/me', (route) =>
+    route.fulfill({ status: 401, json: { error: 'unauthorized' } }),
+  );
 });
 
 for (const source of ['local', 'ldap']) {
-  test(`@F04 вход ${source} с клавиатуры принимает вставленный пароль без преобразований`, async ({ page }) => {
+  test(`@F04 вход ${source} с клавиатуры принимает вставленный пароль без преобразований`, async ({
+    page,
+  }) => {
     await page.route(loginPath, (route) => {
       expect(route.request().method()).toBe('POST');
       expect(route.request().postDataJSON()).toEqual({ login: local.login, password });
@@ -52,18 +69,28 @@ for (const source of ['local', 'ldap']) {
     await page.getByRole('button', { name: 'Светлая тема' }).click();
     await expect(login).toHaveValue(`${local.login}-draft`);
     await expect(secret).toHaveValue(password);
-    await login.evaluate((input, value) => { (input as HTMLInputElement).value = value; }, local.login);
+    await login.evaluate((input, value) => {
+      (input as HTMLInputElement).value = value;
+    }, local.login);
     await secret.press('Enter');
     await expect(page).toHaveURL(/\/profile$/);
     await expect(page.getByRole('heading', { name: 'Профиль' })).toBeVisible();
   });
 }
 
-test('@F04 вход одинаково сообщает об ошибке пароля, неизвестной, заблокированной и отключённой учётке', async ({ page }) => {
-  await page.route(loginPath, (route) => route.fulfill({
-    status: 401,
-    json: { error: 'invalid_credentials', message: route.request().postDataJSON().login, request_id: 'login-request' },
-  }));
+test('@F04 вход одинаково сообщает об ошибке пароля, неизвестной, заблокированной и отключённой учётке', async ({
+  page,
+}) => {
+  await page.route(loginPath, (route) =>
+    route.fulfill({
+      status: 401,
+      json: {
+        error: 'invalid_credentials',
+        message: route.request().postDataJSON().login,
+        request_id: 'login-request',
+      },
+    }),
+  );
   await page.goto('/login');
   const login = page.getByLabel('Логин', { exact: true });
   const secret = page.getByLabel('Пароль', { exact: true });
@@ -83,14 +110,20 @@ test('@F04 вход одинаково сообщает об ошибке пар
   expect(await page.evaluate(() => navigator.clipboard.readText())).toBe('login-request');
 });
 
-test('@F04 вход поясняет отсутствие роли, недоступность AD и паузу Retry-After', async ({ page }) => {
+test('@F04 вход поясняет отсутствие роли, недоступность AD и паузу Retry-After', async ({
+  page,
+}) => {
   await page.clock.install();
   let attempts = 0;
   await page.route(loginPath, (route) => {
     attempts += 1;
     if (attempts === 1) return route.fulfill({ status: 401, json: { error: 'no_role' } });
     if (attempts === 2) return route.fulfill({ status: 503, json: { error: 'ldap_unavailable' } });
-    return route.fulfill({ status: 429, json: { error: 'rate_limited' }, headers: { 'Retry-After': '8' } });
+    return route.fulfill({
+      status: 429,
+      json: { error: 'rate_limited' },
+      headers: { 'Retry-After': '8' },
+    });
   });
   await page.goto('/login');
   await page.getByLabel('Логин', { exact: true }).fill('ad-user');
@@ -113,10 +146,14 @@ test('@F04 вход поясняет отсутствие роли, недост
   expect(attempts).toBe(3);
 });
 
-test('@F04 вход отправляет один запрос при повторе Enter и сохраняет ввод после обрыва', async ({ page }) => {
+test('@F04 вход отправляет один запрос при повторе Enter и сохраняет ввод после обрыва', async ({
+  page,
+}) => {
   let attempts = 0;
   let release!: () => void;
-  const delayed = new Promise<void>((resolve) => { release = resolve; });
+  const delayed = new Promise<void>((resolve) => {
+    release = resolve;
+  });
   await page.route(loginPath, async (route) => {
     attempts += 1;
     await delayed;
@@ -155,9 +192,9 @@ test('@F04 вход отправляет один запрос при повто
 
 test('@F04 вход проверяет сессию после 5xx без повторной отправки пароля', async ({ page }) => {
   let attempts = 0;
-  await page.route('**/api/v1/auth/me', (route) => attempts === 0
-    ? route.fallback()
-    : route.fulfill({ json: local }));
+  await page.route('**/api/v1/auth/me', (route) =>
+    attempts === 0 ? route.fallback() : route.fulfill({ json: local }),
+  );
   await page.route(loginPath, (route) => {
     attempts += 1;
     return route.fulfill({ status: 500, json: { error: 'internal' } });

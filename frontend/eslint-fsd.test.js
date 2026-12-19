@@ -4,10 +4,12 @@ import { expect, it } from 'vitest';
 import { boundaries } from './eslint-fsd.js';
 
 const linter = new Linter({ cwd: fileURLToPath(new URL('./', import.meta.url)) });
-const config = [{
-  plugins: { fsd: { rules: { boundaries } } },
-  rules: { 'fsd/boundaries': 'error' },
-}];
+const config = [
+  {
+    plugins: { fsd: { rules: { boundaries } } },
+    rules: { 'fsd/boundaries': 'error' },
+  },
+];
 
 it.each([
   ['./model', undefined],

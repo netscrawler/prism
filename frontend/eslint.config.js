@@ -2,7 +2,15 @@ import tseslint from 'typescript-eslint';
 import { boundaries } from './eslint-fsd.js';
 
 export default tseslint.config(
-  { ignores: ['playwright-report/**', 'test-results/**', 'src/shared/api/generated/**'] },
+  {
+    ignores: [
+      'coverage/**',
+      'dist/**',
+      'playwright-report/**',
+      'test-results/**',
+      'src/shared/api/generated/**',
+    ],
+  },
   tseslint.configs.recommended,
   {
     files: ['src/**/*.{ts,tsx}'],

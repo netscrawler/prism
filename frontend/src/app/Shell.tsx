@@ -1,6 +1,19 @@
 import { MantineProvider } from '@mantine/core';
 import { useMediaQuery } from '@mantine/hooks';
-import { CircleAlert, KeyRound, LoaderCircle, LogOut, Menu, Moon, PanelLeftClose, PanelLeftOpen, Sun, TriangleAlert, UserRound, X } from 'lucide-react';
+import {
+  CircleAlert,
+  KeyRound,
+  LoaderCircle,
+  LogOut,
+  Menu,
+  Moon,
+  PanelLeftClose,
+  PanelLeftOpen,
+  Sun,
+  TriangleAlert,
+  UserRound,
+  X,
+} from 'lucide-react';
 import { Component, Suspense, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Navigate, NavLink, useLocation, useNavigate } from 'react-router';
 import { can, useSessionState } from '../entities/session';
@@ -22,12 +35,16 @@ const brand = (
 
 class PageBoundary extends Component<{ children: ReactNode }> {
   state = { failed: false };
-  static getDerivedStateFromError() { return { failed: true }; }
+  static getDerivedStateFromError() {
+    return { failed: true };
+  }
 
   render() {
-    return this.state.failed
-      ? <p role="alert">Не удалось открыть страницу. Обновите кабинет.</p>
-      : this.props.children;
+    return this.state.failed ? (
+      <p role="alert">Не удалось открыть страницу. Обновите кабинет.</p>
+    ) : (
+      this.props.children
+    );
   }
 }
 
@@ -40,7 +57,11 @@ function SessionPage({ themeButton }: { themeButton: ReactNode }) {
   const [collapsed, setCollapsed] = useState(false);
   const ending = useRef<number | null>(null);
   const [leaving, setLeaving] = useState<number | null>(null);
-  const [notice, setNotice] = useState<{ version: number; message: string; requestId?: string | null }>();
+  const [notice, setNotice] = useState<{
+    version: number;
+    message: string;
+    requestId?: string | null;
+  }>();
 
   function sessionEnded() {
     if (!replace(null, version)) return;
@@ -56,7 +77,10 @@ function SessionPage({ themeButton }: { themeButton: ReactNode }) {
     if (!replace(me, version)) return;
     setNotice(undefined);
     const bookmark = pathname === '/password' ? undefined : pathname;
-    const target = state.status === 'restricted' ? sessionReturnPath(location?.returnTo ?? bookmark, me) : undefined;
+    const target =
+      state.status === 'restricted'
+        ? sessionReturnPath(location?.returnTo ?? bookmark, me)
+        : undefined;
     void navigate(target ?? '/profile', { replace: true });
   }
 
@@ -70,7 +94,9 @@ function SessionPage({ themeButton }: { themeButton: ReactNode }) {
       if (result.status === 'ended') showLogin();
       if (result.status === 'unconfirmed') {
         setNotice({
-          version, message: 'Не удалось подтвердить выход. Повторите выход после проверки, если сессия ещё действует.',
+          version,
+          message:
+            'Не удалось подтвердить выход. Повторите выход после проверки, если сессия ещё действует.',
           requestId: result.requestId,
         });
         await check({ notifyIfChanged: true });
@@ -86,38 +112,69 @@ function SessionPage({ themeButton }: { themeButton: ReactNode }) {
   const page = leaving === version ? 'leaving' : sessionPage(pathname, state);
   const settings = page === 'profile' || page === 'password';
   const me = settings && state.status === 'authenticated' ? state.me : undefined;
-  const preservedPassword = page !== 'not-found' && 'preservePassword' in state && (
-    state.preservePassword === 'mandatory' || (state.preservePassword === 'local' && pathname === '/password')
-  );
-  const failure = 'me' in state && (page !== 'password' || state.failure?.localVersion !== version) ? state.failure : undefined;
+  const preservedPassword =
+    page !== 'not-found' &&
+    'preservePassword' in state &&
+    (state.preservePassword === 'mandatory' ||
+      (state.preservePassword === 'local' && pathname === '/password'));
+  const failure =
+    'me' in state && (page !== 'password' || state.failure?.localVersion !== version)
+      ? state.failure
+      : undefined;
 
   const links = (
     <nav className={styles.sidebar} aria-label="Навигация кабинета">
-      {me && navigation.map(({ path, label, action }) => {
-        if (!can(me, action)) return null;
-        const Icon = action === 'profile' ? UserRound : KeyRound;
-        return <NavLink key={path} to={path} onClick={() => drawer.current?.close()}>
-          <Icon aria-hidden size={15} />{label}
-        </NavLink>;
-      })}
-      <button type="button" onClick={() => void endSession()}><LogOut aria-hidden size={15} />Выйти</button>
+      {me &&
+        navigation.map(({ path, label, action }) => {
+          if (!can(me, action)) return null;
+          const Icon = action === 'profile' ? UserRound : KeyRound;
+          return (
+            <NavLink key={path} to={path} onClick={() => drawer.current?.close()}>
+              <Icon aria-hidden size={15} />
+              {label}
+            </NavLink>
+          );
+        })}
+      <button type="button" onClick={() => void endSession()}>
+        <LogOut aria-hidden size={15} />
+        Выйти
+      </button>
     </nav>
   );
 
   return (
     <>
       <header className={page === 'login' ? styles.entryHeader : styles.header}>
-        {settings && (compact ? (
-          <button type="button" className={styles.toggle} aria-label="Открыть меню" aria-haspopup="dialog"
-            onClick={() => drawer.current?.showModal()}><Menu size={17} aria-hidden /></button>
-        ) : (
-          <button type="button" className={styles.toggle} aria-label={collapsed ? 'Развернуть меню' : 'Свернуть меню'}
-            aria-expanded={!collapsed} onClick={() => setCollapsed(!collapsed)}>
-            {collapsed ? <PanelLeftOpen size={17} aria-hidden /> : <PanelLeftClose size={17} aria-hidden />}
-          </button>
-        ))}
+        {settings &&
+          (compact ? (
+            <button
+              type="button"
+              className={styles.toggle}
+              aria-label="Открыть меню"
+              aria-haspopup="dialog"
+              onClick={() => drawer.current?.showModal()}
+            >
+              <Menu size={17} aria-hidden />
+            </button>
+          ) : (
+            <button
+              type="button"
+              className={styles.toggle}
+              aria-label={collapsed ? 'Развернуть меню' : 'Свернуть меню'}
+              aria-expanded={!collapsed}
+              onClick={() => setCollapsed(!collapsed)}
+            >
+              {collapsed ? (
+                <PanelLeftOpen size={17} aria-hidden />
+              ) : (
+                <PanelLeftClose size={17} aria-hidden />
+              )}
+            </button>
+          ))}
         {page !== 'login' && brand}
-        {settings && <span className={styles.trail}>{page === 'profile' ? 'Профиль' : 'Пароль'}</span>}
+        {settings && (
+          <span className={styles.trail}>{page === 'profile' ? 'Профиль' : 'Пароль'}</span>
+        )}
         {themeButton}
         {me && (
           <NavLink className={styles.identity} to="/profile">
@@ -139,33 +196,57 @@ function SessionPage({ themeButton }: { themeButton: ReactNode }) {
       <main className={page === 'login' ? styles.entry : styles.main}>
         <Suspense key={version} fallback={<p role="status">Загружаем страницу…</p>}>
           {page === 'not-found' ? <NotFound /> : <h1 className={styles.title}>Кабинет отчётов</h1>}
-          {page === 'leaving' && <p role="status"><LoaderCircle aria-hidden size={15} /> Завершаем сессию…</p>}
+          {page === 'leaving' && (
+            <p role="status">
+              <LoaderCircle aria-hidden size={15} /> Завершаем сессию…
+            </p>
+          )}
           {settings && notice?.version === version && 'me' in state && (
             <>
-              <p className={styles.alert} role="alert"><CircleAlert aria-hidden size={15} />{notice.message}</p>
+              <p className={styles.alert} role="alert">
+                <CircleAlert aria-hidden size={15} />
+                {notice.message}
+              </p>
               {notice.requestId && <RequestId requestId={notice.requestId} />}
             </>
           )}
           {settings && failure && (
             <>
-              <p className={styles.alert} role="alert"><CircleAlert aria-hidden size={15} />{failure.message}</p>
+              <p className={styles.alert} role="alert">
+                <CircleAlert aria-hidden size={15} />
+                {failure.message}
+              </p>
               {failure.requestId && <RequestId requestId={failure.requestId} />}
             </>
           )}
-          {page === 'checking' && <p role="status"><LoaderCircle aria-hidden size={15} /> Проверяем сессию…</p>}
+          {page === 'checking' && (
+            <p role="status">
+              <LoaderCircle aria-hidden size={15} /> Проверяем сессию…
+            </p>
+          )}
           {page === 'unavailable' && (
             <>
-              <p className={styles.alert} role="alert"><CircleAlert aria-hidden size={15} />Не удалось проверить сессию.</p>
-              <button type="button" onClick={() => void check()}>Повторить проверку</button>
+              <p className={styles.alert} role="alert">
+                <CircleAlert aria-hidden size={15} />
+                Не удалось проверить сессию.
+              </p>
+              <button type="button" onClick={() => void check()}>
+                Повторить проверку
+              </button>
             </>
           )}
           {page === 'login' && <Login brand={brand} />}
           {(page === 'password' || preservedPassword) && (
             <div hidden={page !== 'password'}>
               <Password
-                mustChange={state.status === 'restricted' || ('preservePassword' in state && state.preservePassword === 'mandatory')}
+                mustChange={
+                  state.status === 'restricted' ||
+                  ('preservePassword' in state && state.preservePassword === 'mandatory')
+                }
                 onChanged={passwordChanged}
-                onUncertain={async () => { await check({ notifyIfChanged: true }); }}
+                onUncertain={async () => {
+                  await check({ notifyIfChanged: true });
+                }}
               />
             </div>
           )}
@@ -173,12 +254,19 @@ function SessionPage({ themeButton }: { themeButton: ReactNode }) {
             <Profile
               onSessionEnded={sessionEnded}
               onSessionUncertain={(requestId) => {
-                setNotice({ version, message: 'Не удалось подтвердить завершение сеанса. Проверьте обновлённый список перед повтором.', requestId });
+                setNotice({
+                  version,
+                  message:
+                    'Не удалось подтвердить завершение сеанса. Проверьте обновлённый список перед повтором.',
+                  requestId,
+                });
                 void check({ notifyIfChanged: true });
               }}
             />
           )}
-          {page === 'redirect' && state.status === 'authenticated' && <Navigate to={sessionReturnPath(location?.returnTo, state.me) ?? '/profile'} replace />}
+          {page === 'redirect' && state.status === 'authenticated' && (
+            <Navigate to={sessionReturnPath(location?.returnTo, state.me) ?? '/profile'} replace />
+          )}
         </Suspense>
       </main>
     </>
@@ -216,27 +304,49 @@ export function Shell() {
   }
 
   return (
-    <MantineProvider theme={theme} forceColorScheme={scheme} withCssVariables={false} withGlobalClasses={false}>
+    <MantineProvider
+      theme={theme}
+      forceColorScheme={scheme}
+      withCssVariables={false}
+      withGlobalClasses={false}
+    >
       <div className={styles.shell}>
         <PageBoundary>
-          <SessionPage themeButton={
-            <button type="button" className={styles.theme} aria-label={themeLabel} title={themeLabel}
-              onClick={() => setScheme(scheme === 'dark' ? 'light' : 'dark')}>
-              <ThemeIcon size={15} aria-hidden />
-            </button>
-          } />
+          <SessionPage
+            themeButton={
+              <button
+                type="button"
+                className={styles.theme}
+                aria-label={themeLabel}
+                title={themeLabel}
+                onClick={() => setScheme(scheme === 'dark' ? 'light' : 'dark')}
+              >
+                <ThemeIcon size={15} aria-hidden />
+              </button>
+            }
+          />
         </PageBoundary>
         {updateAvailable && (
-          <section className={styles.notice} aria-labelledby="update-title" onKeyDown={(event) => {
-            if (event.key === 'Escape') deferUpdate();
-          }}>
+          <section
+            className={styles.notice}
+            aria-labelledby="update-title"
+            onKeyDown={(event) => {
+              if (event.key === 'Escape') deferUpdate();
+            }}
+          >
             <div role="alert">
-              <h2 id="update-title"><TriangleAlert aria-hidden size={15} /> Доступна новая версия кабинета</h2>
+              <h2 id="update-title">
+                <TriangleAlert aria-hidden size={15} /> Доступна новая версия кабинета
+              </h2>
               <p>Часть страницы не загрузилась. Сохраните изменения перед обновлением.</p>
             </div>
             <div className={styles.actions}>
-              <button type="button" ref={deferButton} onClick={deferUpdate}>Позже</button>
-              <button type="button" onClick={() => window.location.reload()}>Обновить страницу</button>
+              <button type="button" ref={deferButton} onClick={deferUpdate}>
+                Позже
+              </button>
+              <button type="button" onClick={() => window.location.reload()}>
+                Обновить страницу
+              </button>
             </div>
           </section>
         )}

@@ -21,7 +21,8 @@
   --warn: #ffb357;
   --danger: #be354a;
   --griddot: #30323a;
-  --shadow: 0 1px 0 rgb(255 255 255 / 4%) inset, 0 4px 12px rgb(0 0 0 / 40%), 0 20px 50px rgb(0 0 0 / 55%);
+  --shadow:
+    0 1px 0 rgb(255 255 255 / 4%) inset, 0 4px 12px rgb(0 0 0 / 40%), 0 20px 50px rgb(0 0 0 / 55%);
 }
 
 :global(html[data-mantine-color-scheme='light']) {
@@ -47,16 +48,21 @@
   --warn: #99500a;
   --danger: #b72338;
   --griddot: #c6cad1;
-  --shadow: 0 1px 0 rgb(255 255 255 / 70%) inset, 0 4px 12px rgb(11 15 26 / 8%), 0 16px 40px rgb(11 15 26 / 10%);
+  --shadow:
+    0 1px 0 rgb(255 255 255 / 70%) inset, 0 4px 12px rgb(11 15 26 / 8%),
+    0 16px 40px rgb(11 15 26 / 10%);
 }
 
 body {
   margin: 0;
   background: var(--bg0);
   color: var(--fg);
-  font: 400 13px/1.5 'Inter Variable', system-ui, sans-serif;
+  font:
+    400 13px/1.5 'Inter Variable',
+    system-ui,
+    sans-serif;
   font-variant-numeric: tabular-nums;
-  letter-spacing: -.005em;
+  letter-spacing: -0.005em;
 }
 
 :where(h1, h2, h3, p, dl, dd) {
@@ -70,17 +76,31 @@ body {
 :is(h1, h2, h3) {
   font-weight: 600;
   line-height: 1.35;
-  letter-spacing: -.015em;
+  letter-spacing: -0.015em;
 }
 
-h1 { font-size: 18px; }
-h2 { font-size: 14px; }
-h3 { font-size: 13px; }
-a { color: var(--sky); }
-svg { flex-shrink: 0; vertical-align: middle; }
+h1 {
+  font-size: 18px;
+}
+h2 {
+  font-size: 14px;
+}
+h3 {
+  font-size: 13px;
+}
+a {
+  color: var(--sky);
+}
+svg {
+  flex-shrink: 0;
+  vertical-align: middle;
+}
 
 button {
-  font: 550 12px/1.5 'Inter Variable', system-ui, sans-serif;
+  font:
+    550 12px/1.5 'Inter Variable',
+    system-ui,
+    sans-serif;
 }
 
 :where(button) {
@@ -103,7 +123,7 @@ button {
 }
 
 :where(button:disabled) {
-  opacity: .48;
+  opacity: 0.48;
   cursor: default;
 }
 
@@ -119,7 +139,11 @@ button {
   grid-template-columns: minmax(0, 1fr);
 }
 
-.header, .brand, .identity, .actions, .alert {
+.header,
+.brand,
+.identity,
+.actions,
+.alert {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -136,7 +160,7 @@ button {
 .brand {
   gap: 9px;
   font-weight: 700;
-  letter-spacing: -.02em;
+  letter-spacing: -0.02em;
 }
 
 .header .brand {
@@ -189,7 +213,7 @@ button {
   grid-template-columns: minmax(0, 1fr);
   place-items: center;
   padding: 60px 16px;
-  background: radial-gradient(var(--griddot) .7px, transparent .85px) center / 16px 16px;
+  background: radial-gradient(var(--griddot) 0.7px, transparent 0.85px) center / 16px 16px;
 }
 
 .title {
@@ -223,7 +247,9 @@ button {
   font-weight: 500;
 }
 
-.sidebar :is(a, button):hover { background: var(--bg2); }
+.sidebar :is(a, button):hover {
+  background: var(--bg2);
+}
 .sidebar a[aria-current] {
   background: color-mix(in srgb, var(--orange) 13%, transparent);
   color: var(--fg);
@@ -231,16 +257,20 @@ button {
   box-shadow: inset 2px 0 var(--orange);
 }
 
-.sidebar a[aria-current] svg { color: var(--orange); }
+.sidebar a[aria-current] svg {
+  color: var(--orange);
+}
 
-.main, :global(#root) > main {
+.main,
+:global(#root) > main {
   min-width: 0;
   max-width: 1180px;
   padding: 22px clamp(15px, 2.4vw, 36px) 25px;
   overflow-wrap: anywhere;
 }
 
-.main > p, .notice p {
+.main > p,
+.notice p {
   margin-block: 8px;
   color: var(--second);
 }
@@ -263,7 +293,9 @@ button {
   box-shadow: var(--shadow);
 }
 
-.notice svg { color: var(--warn); }
+.notice svg {
+  color: var(--warn);
+}
 
 .actions {
   flex-wrap: wrap;
@@ -276,7 +308,9 @@ button {
 }
 
 @media (min-width: 961px) {
-  .shell:has(> .sidebar) { grid-template-columns: clamp(155px, 20%, 240px) minmax(0, 1fr); }
+  .shell:has(> .sidebar) {
+    grid-template-columns: clamp(155px, 20%, 240px) minmax(0, 1fr);
+  }
 }
 
 .toggle {
@@ -301,20 +335,43 @@ button {
   color: var(--fg);
 }
 
-.drawer::backdrop { background: rgb(0 0 0 / 48%); }
-.drawer .sidebar { border: 0; }
-.drawer > button { position: absolute; top: 4px; right: 8px; }
-body:has(.drawer[open]) { overflow: hidden; }
+.drawer::backdrop {
+  background: rgb(0 0 0 / 48%);
+}
+.drawer .sidebar {
+  border: 0;
+}
+.drawer > button {
+  position: absolute;
+  top: 4px;
+  right: 8px;
+}
+body:has(.drawer[open]) {
+  overflow: hidden;
+}
 
 @media (max-width: 767px) {
-  :where(button, summary, a), .sidebar :is(a, button) {
+  :where(button, summary, a),
+  .sidebar :is(a, button) {
     min-height: 44px;
     min-width: 44px;
   }
 
-  :where(a) { display: inline-flex; align-items: center; }
-  .main { padding: 14px 12px 20px; }
-  .header { padding: 0 10px; }
-  .identity { padding: 0 2px; border-radius: 50%; }
-  .identity > :last-child { display: none; }
+  :where(a) {
+    display: inline-flex;
+    align-items: center;
+  }
+  .main {
+    padding: 14px 12px 20px;
+  }
+  .header {
+    padding: 0 10px;
+  }
+  .identity {
+    padding: 0 2px;
+    border-radius: 50%;
+  }
+  .identity > :last-child {
+    display: none;
+  }
 }

@@ -16,19 +16,23 @@ const sessionKey = ['session', 'me'] as const;
 const initialState: SessionState = { status: 'checking' };
 
 function sameAccess(previous: Me, current: Me): boolean {
-  return previous.id === current.id && previous.role === current.role &&
+  return (
+    previous.id === current.id &&
+    previous.role === current.role &&
     previous.csrf_token === current.csrf_token &&
     previous.must_change_password === current.must_change_password &&
     previous.permissions.length === current.permissions.length &&
     previous.permissions.every((permission) => current.permissions.includes(permission)) &&
     previous.groups.length === current.groups.length &&
-    previous.groups.every((group) => current.groups.includes(group));
+    previous.groups.every((group) => current.groups.includes(group))
+  );
 }
 
 export function createSession(queries: QueryClient, notifyChange: () => void = () => {}) {
   queries.setQueryDefaults(['list-return'], { gcTime: Infinity });
   queries.setQueryDefaults(sessionKey, { gcTime: Infinity });
-  let pending: { request: AbortController; result: Promise<SessionState['status'] | undefined> } | undefined;
+  let pending:
+    { request: AbortController; result: Promise<SessionState['status'] | undefined> } | undefined;
   let previous: ActiveSession | undefined;
   let version = 0;
   let failure: SessionFailure | undefined;
@@ -51,12 +55,20 @@ export function createSession(queries: QueryClient, notifyChange: () => void = (
   }
 
   function apply(me: Me | null) {
-    setState(me ? { status: me.must_change_password ? 'restricted' : 'authenticated', me } : { status: 'guest' });
+    setState(
+      me
+        ? { status: me.must_change_password ? 'restricted' : 'authenticated', me }
+        : { status: 'guest' },
+    );
   }
 
   function concealed(status: 'checking' | 'unavailable'): SessionState {
-    const preservePassword = previous?.status === 'restricted' ? 'mandatory'
-      : previous?.me.source === 'local' ? 'local' : undefined;
+    const preservePassword =
+      previous?.status === 'restricted'
+        ? 'mandatory'
+        : previous?.me.source === 'local'
+          ? 'local'
+          : undefined;
     return preservePassword ? { status, preservePassword } : { status };
   }
 
@@ -69,7 +81,6 @@ export function createSession(queries: QueryClient, notifyChange: () => void = (
   }
 
   async function read(request: AbortController, keepGuest: boolean) {
-
     try {
       const current = await readSession(request.signal);
       if (pending?.request !== request) return;
@@ -96,7 +107,8 @@ export function createSession(queries: QueryClient, notifyChange: () => void = (
     const checkedVersion = version;
     const result = pending && !foreign ? pending.result : startCheck(preserveGuest, foreign);
     const status = await result;
-    if (notifyIfChanged && status && status !== 'unavailable' && version !== checkedVersion) notifyChange();
+    if (notifyIfChanged && status && status !== 'unavailable' && version !== checkedVersion)
+      notifyChange();
     return status;
   }
 
@@ -135,7 +147,9 @@ export function createSession(queries: QueryClient, notifyChange: () => void = (
     return true;
   }
 
-  async function refreshProfile(signal = new AbortController().signal): Promise<{ ok: boolean; requestId?: string | null }> {
+  async function refreshProfile(
+    signal = new AbortController().signal,
+  ): Promise<{ ok: boolean; requestId?: string | null }> {
     const current = getMe();
     if (!current) return { ok: false };
     try {
@@ -148,7 +162,10 @@ export function createSession(queries: QueryClient, notifyChange: () => void = (
       apply(next);
       return { ok: true };
     } catch (error) {
-      return { ok: false, requestId: error instanceof SessionReadError ? error.requestId : undefined };
+      return {
+        ok: false,
+        requestId: error instanceof SessionReadError ? error.requestId : undefined,
+      };
     }
   }
 
@@ -166,12 +183,13 @@ export function createSession(queries: QueryClient, notifyChange: () => void = (
 
   function reject(expected: number, status: number, detail: AccessFailure) {
     if (expected !== version) return;
-    if (status === 403) failure = {
-      path: detail.path,
-      message: detail.message,
-      requestId: detail.requestId,
-      localVersion: detail.handledLocally ? expected : undefined,
-    };
+    if (status === 403)
+      failure = {
+        path: detail.path,
+        message: detail.message,
+        requestId: detail.requestId,
+        localVersion: detail.handledLocally ? expected : undefined,
+      };
     void check();
   }
 
@@ -183,7 +201,20 @@ export function createSession(queries: QueryClient, notifyChange: () => void = (
     setState(state);
   }
 
-  return { check, clearFailure, getState, getVersion: () => version, logout, readCsrf, refreshProfile, reject, replace, stop, subscribe, suspend };
+  return {
+    check,
+    clearFailure,
+    getState,
+    getVersion: () => version,
+    logout,
+    readCsrf,
+    refreshProfile,
+    reject,
+    replace,
+    stop,
+    subscribe,
+    suspend,
+  };
 }
 
 const SessionContext = createContext<ReturnType<typeof createSession> | null>(null);
@@ -194,8 +225,13 @@ export function useSessionState() {
   if (!session) throw new Error('Хранилище сессии не подключено');
   const state = useSyncExternalStore(session.subscribe, session.getState, session.getState);
   return {
-    state, version: session.getVersion(), check: session.check, clearFailure: session.clearFailure,
-    refreshProfile: session.refreshProfile, logout: session.logout, replace: session.replace,
+    state,
+    version: session.getVersion(),
+    check: session.check,
+    clearFailure: session.clearFailure,
+    refreshProfile: session.refreshProfile,
+    logout: session.logout,
+    replace: session.replace,
   };
 }
 

@@ -5,7 +5,11 @@
   "scripts": {
     "dev": "vite",
     "generate": "openapi-ts",
-    "check": "node verify-api.mjs && tsc --noEmit && eslint .",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "lint": "eslint .",
+    "lint:fix": "eslint . --fix && npm run format",
+    "check": "node verify-api.mjs && tsc --noEmit && npm run lint && npm run format:check",
     "test": "vitest run src eslint-fsd.test.js",
     "build": "vite build && node verify-bundle.mjs",
     "e2e": "playwright test"
@@ -28,6 +32,7 @@
     "@types/react": "19.2.18",
     "@types/react-dom": "19.2.5",
     "eslint": "10.17.0",
+    "prettier": "3.9.7",
     "typescript": "5.9.3",
     "typescript-eslint": "8.76.0",
     "vite": "7.3.8",

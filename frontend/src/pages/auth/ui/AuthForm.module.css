@@ -152,7 +152,10 @@
 }
 
 @media (max-width: 767px) {
-  .input, .toggle, .form .submit, .summary a {
+  .input,
+  .toggle,
+  .form .submit,
+  .summary a {
     min-height: 44px;
   }
 

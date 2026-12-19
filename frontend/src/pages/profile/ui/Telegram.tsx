@@ -9,7 +9,8 @@ import styles from './Telegram.module.css';
 
 type Command = { value: string; expires: number };
 type Failure = { message: string; requestId?: string | null };
-const unknownIssue = 'Не удалось подтвердить выдачу кода. Проверьте привязку или запросите новый код.';
+const unknownIssue =
+  'Не удалось подтвердить выдачу кода. Проверьте привязку или запросите новый код.';
 const unknownRemoval = 'Не удалось подтвердить отвязку. Проверьте статус перед повтором.';
 
 export function useTelegramCode(linked?: boolean) {
@@ -37,14 +38,23 @@ export function useTelegramCode(linked?: boolean) {
   return { command, setCommand, seconds, retrySeconds, setRetryAt, setNow };
 }
 
-export function Telegram({ command, setCommand, seconds, retrySeconds, setRetryAt, setNow }: ReturnType<typeof useTelegramCode>) {
+export function Telegram({
+  command,
+  setCommand,
+  seconds,
+  retrySeconds,
+  setRetryAt,
+  setNow,
+}: ReturnType<typeof useTelegramCode>) {
   const linked = useSession().telegram_linked;
   const { refreshProfile, clearFailure, state } = useSessionState();
   const [confirm, setConfirm] = useState(false);
   const [busy, setBusy] = useState<'issue' | 'check' | 'unlink'>();
   const [checked, setChecked] = useState(false);
   const [failure, setFailure] = useState<Failure | undefined>(
-    command === 'pending' && state.failure?.path !== '/api/v1/auth/telegram-link' ? { message: unknownIssue } : undefined,
+    command === 'pending' && state.failure?.path !== '/api/v1/auth/telegram-link'
+      ? { message: unknownIssue }
+      : undefined,
   );
   const pending = useRef<AbortController | null>(null);
   useEffect(() => () => pending.current?.abort(), []);
@@ -79,24 +89,40 @@ export function Telegram({ command, setCommand, seconds, retrySeconds, setRetryA
           }
           setCommand(undefined);
           const data = result?.data;
-          if (status === 201 && typeof data?.code === 'string' && /^[A-Za-z0-9_-]{22}$/.test(data.code)
-            && typeof data.expires_at === 'string' && Number.isFinite(Date.parse(data.expires_at))) {
+          if (
+            status === 201 &&
+            typeof data?.code === 'string' &&
+            /^[A-Za-z0-9_-]{22}$/.test(data.code) &&
+            typeof data.expires_at === 'string' &&
+            Number.isFinite(Date.parse(data.expires_at))
+          ) {
             setCommand({ value: '/link ' + data.code, expires: Date.parse(data.expires_at) });
             return;
           }
           if (status !== 409 || detail.error !== 'telegram_already_linked') {
-            setFailure({ requestId, message: status && status >= 400 && status < 500 ? detail.message : unknownIssue });
+            setFailure({
+              requestId,
+              message: status && status >= 400 && status < 500 ? detail.message : unknownIssue,
+            });
             return;
           }
         } else if (status !== 204) {
-          setFailure({ requestId, message: status && status >= 400 && status < 500 ? detail.message : unknownRemoval });
+          setFailure({
+            requestId,
+            message: status && status >= 400 && status < 500 ? detail.message : unknownRemoval,
+          });
         }
       }
       const result = await refreshProfile(signal);
       if (result.ok) setChecked(true);
-      else setFailure(previous => previous ?? {
-        message: 'Не удалось проверить привязку. Повторите проверку.', requestId: result.requestId,
-      });
+      else
+        setFailure(
+          (previous) =>
+            previous ?? {
+              message: 'Не удалось проверить привязку. Повторите проверку.',
+              requestId: result.requestId,
+            },
+        );
     } finally {
       pending.current = null;
       setBusy(undefined);
@@ -107,39 +133,87 @@ export function Telegram({ command, setCommand, seconds, retrySeconds, setRetryA
     <dd className={styles.telegram}>
       <div className={styles.row}>
         <span className={styles.status} role="status">
-          {linked ? <><CircleCheck size={13} aria-hidden="true" />Привязан</>
-            : <><CircleMinus size={13} aria-hidden="true" />Не привязан</>}
+          {linked ? (
+            <>
+              <CircleCheck size={13} aria-hidden="true" />
+              Привязан
+            </>
+          ) : (
+            <>
+              <CircleMinus size={13} aria-hidden="true" />
+              Не привязан
+            </>
+          )}
         </span>
         {linked ? (
-          <button type="button" className={styles.unlink} disabled={!!busy} onClick={() => setConfirm(true)}>
+          <button
+            type="button"
+            className={styles.unlink}
+            disabled={!!busy}
+            onClick={() => setConfirm(true)}
+          >
             Отвязать Telegram
           </button>
         ) : (
-          <button type="button" disabled={!!busy || retrySeconds > 0} onClick={() => void run('issue')}>
+          <button
+            type="button"
+            disabled={!!busy || retrySeconds > 0}
+            onClick={() => void run('issue')}
+          >
             {command && command !== 'pending' ? 'Новый код' : 'Получить код'}
           </button>
         )}
-        <button type="button" disabled={!!busy} onClick={() => void run('check')}>Проверить привязку</button>
+        <button type="button" disabled={!!busy} onClick={() => void run('check')}>
+          Проверить привязку
+        </button>
       </div>
-      {!linked && <>
-        <p>Отправьте команду в личный чат с ботом. Код действует 10 минут. Новый код отменяет предыдущий.</p>
-        {busy !== 'issue' && (command === 'expired' ? <p role="status">Срок действия кода истёк.</p> : typeof command === 'object' && <>
-          <SecretCopy value={command.value} label="Скопировать команду" />
-          <p>Осталось {Math.floor(seconds / 60)}:{String(seconds % 60).padStart(2, '0')}</p>
-        </>)}
-        <p>Если Telegram ID уже занят, отвяжите его от прежней учётной записи.</p>
-        {retrySeconds > 0 && <p>Повтор через {retrySeconds} с.</p>}
-      </>}
+      {!linked && (
+        <>
+          <p>
+            Отправьте команду в личный чат с ботом. Код действует 10 минут. Новый код отменяет
+            предыдущий.
+          </p>
+          {busy !== 'issue' &&
+            (command === 'expired' ? (
+              <p role="status">Срок действия кода истёк.</p>
+            ) : (
+              typeof command === 'object' && (
+                <>
+                  <SecretCopy value={command.value} label="Скопировать команду" />
+                  <p>
+                    Осталось {Math.floor(seconds / 60)}:{String(seconds % 60).padStart(2, '0')}
+                  </p>
+                </>
+              )
+            ))}
+          <p>Если Telegram ID уже занят, отвяжите его от прежней учётной записи.</p>
+          {retrySeconds > 0 && <p>Повтор через {retrySeconds} с.</p>}
+        </>
+      )}
       {busy && <p role="status">Выполняем запрос…</p>}
       {checked && <p role="status">Привязка проверена.</p>}
-      {failure && <>
-        <p role="alert"><CircleAlert size={15} aria-hidden="true" />{failure.message}</p>
-        {failure.requestId && <RequestId requestId={failure.requestId} />}
-      </>}
-      {confirm && <Confirm title="Отвязать Telegram?" action="Отвязать"
-        onCancel={() => setConfirm(false)} onConfirm={() => void run('unlink')}>
-        <p>Ожидающие личные доставки в Telegram будут отменены, код привязки перестанет действовать.</p>
-      </Confirm>}
+      {failure && (
+        <>
+          <p role="alert">
+            <CircleAlert size={15} aria-hidden="true" />
+            {failure.message}
+          </p>
+          {failure.requestId && <RequestId requestId={failure.requestId} />}
+        </>
+      )}
+      {confirm && (
+        <Confirm
+          title="Отвязать Telegram?"
+          action="Отвязать"
+          onCancel={() => setConfirm(false)}
+          onConfirm={() => void run('unlink')}
+        >
+          <p>
+            Ожидающие личные доставки в Telegram будут отменены, код привязки перестанет
+            действовать.
+          </p>
+        </Confirm>
+      )}
     </dd>
   );
 }

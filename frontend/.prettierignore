@@ -1,0 +1,6 @@
+coverage/
+dist/
+playwright-report/
+test-results/
+src/shared/api/generated/
+package-lock.json

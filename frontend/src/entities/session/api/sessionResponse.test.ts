@@ -6,16 +6,31 @@ vi.hoisted(() => vi.stubGlobal('location', new URL('https://cabinet.test/')));
 
 const fetch = vi.fn<(request: Request) => Promise<Response>>();
 const account: Me = {
-  id: '00000000-0000-0000-0000-000000000001', login: 'viewer', display_name: '', email: '', source: 'local',
-  role: 'viewer', permissions: [], groups: [], telegram_linked: false, csrf_token: 'test-csrf',
-  must_change_password: false, report_timezone: 'Europe/Moscow',
+  id: '00000000-0000-0000-0000-000000000001',
+  login: 'viewer',
+  display_name: '',
+  email: '',
+  source: 'local',
+  role: 'viewer',
+  permissions: [],
+  groups: [],
+  telegram_linked: false,
+  csrf_token: 'test-csrf',
+  must_change_password: false,
+  report_timezone: 'Europe/Moscow',
 };
 
 beforeEach(() => vi.stubGlobal('fetch', fetch.mockReset()));
 
 it.each([
   account,
-  { ...account, source: 'ldap', role: 'editor', permissions: ['publish_reports'], groups: ['reports'] },
+  {
+    ...account,
+    source: 'ldap',
+    role: 'editor',
+    permissions: ['publish_reports'],
+    groups: ['reports'],
+  },
   { ...account, role: 'admin', must_change_password: true },
 ])('принимает профиль с корректными полями браузерной сессии ($role)', async (body) => {
   fetch.mockResolvedValueOnce(Response.json(body));
@@ -23,10 +38,14 @@ it.each([
 });
 
 it('пустой успешный ответ требует перепроверки сессии', async () => {
-  fetch.mockResolvedValueOnce(new Response(null, {
-    headers: { 'Content-Type': 'application/json', 'Content-Length': '0' },
-  }));
-  await expect(readSession(new AbortController().signal)).rejects.toThrow('Проверка сессии не завершилась');
+  fetch.mockResolvedValueOnce(
+    new Response(null, {
+      headers: { 'Content-Type': 'application/json', 'Content-Length': '0' },
+    }),
+  );
+  await expect(readSession(new AbortController().signal)).rejects.toThrow(
+    'Проверка сессии не завершилась',
+  );
   expect(fetch).toHaveBeenCalledTimes(1);
 });
 
@@ -48,7 +67,9 @@ it.each([
   { report_timezone: '' },
 ])('отклоняет профиль с полем %j неверного формата', async (invalid) => {
   fetch.mockResolvedValueOnce(Response.json({ ...account, ...invalid }));
-  await expect(readSession(new AbortController().signal)).rejects.toThrow('Проверка сессии не завершилась');
+  await expect(readSession(new AbortController().signal)).rejects.toThrow(
+    'Проверка сессии не завершилась',
+  );
 });
 
 it('распознаёт 401 как отсутствие сессии', async () => {

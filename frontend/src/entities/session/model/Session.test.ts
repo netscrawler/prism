@@ -7,9 +7,18 @@ vi.hoisted(() => vi.stubGlobal('location', new URL('https://cabinet.test/')));
 
 const network = vi.fn<(request: Request) => Promise<Response>>();
 const editor: Me = {
-  id: 'editor', login: 'editor', display_name: '', email: '', source: 'local', role: 'editor',
-  permissions: ['manage_delivery'], groups: [], must_change_password: false,
-  telegram_linked: false, csrf_token: 'editor-csrf', report_timezone: 'Europe/Moscow',
+  id: 'editor',
+  login: 'editor',
+  display_name: '',
+  email: '',
+  source: 'local',
+  role: 'editor',
+  permissions: ['manage_delivery'],
+  groups: [],
+  must_change_password: false,
+  telegram_linked: false,
+  csrf_token: 'editor-csrf',
+  report_timezone: 'Europe/Moscow',
 };
 
 beforeEach(() => vi.stubGlobal('fetch', network.mockReset()));
@@ -51,32 +60,36 @@ it('скрывает профиль и CSRF при обрыве связи до 
   expect(session.readCsrf()).toBe(editor.csrf_token);
 });
 
-it.each([200, 500])('применяет следующий CSRF к SDK и отклоняет запоздалый ответ проверки %d', async (status) => {
-  const queries = new QueryClient();
-  const session = createSession(queries);
-  setCsrfProvider(session.readCsrf);
-  const next = { ...editor, id: 'next', csrf_token: 'next-csrf', permissions: [] };
-  let release!: () => void;
-  const delayed = new Promise<Response>((resolve) => {
-    release = () => resolve(Response.json(status === 200 ? editor : { error: 'internal' }, { status }));
-  });
-  network.mockReturnValueOnce(delayed);
-  network.mockResolvedValueOnce(new Response(null, { status: 204 }));
+it.each([200, 500])(
+  'применяет следующий CSRF к SDK и отклоняет запоздалый ответ проверки %d',
+  async (status) => {
+    const queries = new QueryClient();
+    const session = createSession(queries);
+    setCsrfProvider(session.readCsrf);
+    const next = { ...editor, id: 'next', csrf_token: 'next-csrf', permissions: [] };
+    let release!: () => void;
+    const delayed = new Promise<Response>((resolve) => {
+      release = () =>
+        resolve(Response.json(status === 200 ? editor : { error: 'internal' }, { status }));
+    });
+    network.mockReturnValueOnce(delayed);
+    network.mockResolvedValueOnce(new Response(null, { status: 204 }));
 
-  session.replace(editor);
-  queries.setQueryData(['profile', 'sessions'], [{ id: 'old-session' }]);
-  const check = session.check();
-  await vi.waitFor(() => expect(network).toHaveBeenCalledTimes(1));
-  expect(session.readCsrf()).toBeNull();
-  session.replace(next);
-  release();
-  await check;
+    session.replace(editor);
+    queries.setQueryData(['profile', 'sessions'], [{ id: 'old-session' }]);
+    const check = session.check();
+    await vi.waitFor(() => expect(network).toHaveBeenCalledTimes(1));
+    expect(session.readCsrf()).toBeNull();
+    session.replace(next);
+    release();
+    await check;
 
-  expect(queries.getQueryData(['profile', 'sessions'])).toBeUndefined();
-  expect(session.getState()).toEqual({ status: 'authenticated', me: next });
-  await logout();
-  expect(network.mock.calls[1]?.[0].headers.get('X-CSRF-Token')).toBe('next-csrf');
-});
+    expect(queries.getQueryData(['profile', 'sessions'])).toBeUndefined();
+    expect(session.getState()).toEqual({ status: 'authenticated', me: next });
+    await logout();
+    expect(network.mock.calls[1]?.[0].headers.get('X-CSRF-Token')).toBe('next-csrf');
+  },
+);
 
 it('сохраняет кеш при тех же правах и очищает при их снижении', async () => {
   const queries = new QueryClient();

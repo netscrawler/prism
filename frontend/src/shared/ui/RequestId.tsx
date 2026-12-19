@@ -15,8 +15,12 @@ export function RequestId({ requestId }: { requestId: string }) {
 
   return (
     <div className={styles.requestId}>
-      <p>Код запроса <code>{requestId}</code></p>
-      <button type="button" onClick={() => void copy()}>Скопировать код запроса</button>
+      <p>
+        Код запроса <code>{requestId}</code>
+      </p>
+      <button type="button" onClick={() => void copy()}>
+        Скопировать код запроса
+      </button>
       {status && <p role="status">{status}</p>}
     </div>
   );

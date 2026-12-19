@@ -38,26 +38,41 @@ const revoke = 'Завершить сеанс';
 test.use({ viewport: { width: 360, height: 800 }, timezoneId: 'Europe/Moscow' });
 
 test.beforeEach(async ({ context }) => {
-  await context.route('**/api/v1/auth/tokens', route => route.fulfill({ json: { items: [], total: 0 } }));
+  await context.route('**/api/v1/auth/tokens', (route) =>
+    route.fulfill({ json: { items: [], total: 0 } }),
+  );
 });
 
-test('@F04 профиль и завершение обоих собственных сеансов', async ({ browser, context, page, baseURL }) => {
+test('@F04 профиль и завершение обоих собственных сеансов', async ({
+  browser,
+  context,
+  page,
+  baseURL,
+}) => {
   const active = new Set([first.id, second.id]);
   const own = await browser.newContext({ baseURL });
-  await own.route('**/api/v1/auth/tokens', route => route.fulfill({ json: { items: [], total: 0 } }));
+  await own.route('**/api/v1/auth/tokens', (route) =>
+    route.fulfill({ json: { items: [], total: 0 } }),
+  );
   const bind = async (client: BrowserContext, current: SessionInfo) => {
-    await client.route(mePath, (route) => active.has(current.id)
-      ? route.fulfill({ json: me })
-      : route.fulfill({ status: 401, json: { error: 'unauthorized' } }));
-    await client.route(sessionsPath, (route) => route.fulfill({
-      json: {
-        total: active.size,
-        items: [first, second].filter(({ id }) => active.has(id)).map((item) => ({
-          ...item,
-          current: item.id === current.id,
-        })),
-      },
-    }));
+    await client.route(mePath, (route) =>
+      active.has(current.id)
+        ? route.fulfill({ json: me })
+        : route.fulfill({ status: 401, json: { error: 'unauthorized' } }),
+    );
+    await client.route(sessionsPath, (route) =>
+      route.fulfill({
+        json: {
+          total: active.size,
+          items: [first, second]
+            .filter(({ id }) => active.has(id))
+            .map((item) => ({
+              ...item,
+              current: item.id === current.id,
+            })),
+        },
+      }),
+    );
     await client.route(sessionPath, (route) => {
       expect(route.request().method()).toBe('DELETE');
       expect(route.request().headers()['x-csrf-token']).toBe(me.csrf_token);
@@ -78,9 +93,14 @@ test('@F04 профиль и завершение обоих собственн�
     await expect(page.getByText('Публикация отчётов', { exact: true })).toBeVisible();
     await expect(page.getByText('Отчётность', { exact: true })).toBeVisible();
     await expect(page.getByText('Привязан', { exact: true })).toBeVisible();
-    await expect(page.getByRole('link', { name: 'Сменить пароль' })).toHaveAttribute('href', '/password');
+    await expect(page.getByRole('link', { name: 'Сменить пароль' })).toHaveAttribute(
+      'href',
+      '/password',
+    );
     await expect(page.getByText('Текущий сеанс', { exact: true })).toHaveCount(1);
-    await expect(page.locator('time[datetime="2026-12-11T09:30:00Z"]').first()).toHaveText(/11\.12\.2026.*12:30.*GMT\+3/);
+    await expect(page.locator('time[datetime="2026-12-11T09:30:00Z"]').first()).toHaveText(
+      /11\.12\.2026.*12:30.*GMT\+3/,
+    );
     const client = page.getByRole('button', { name: second.user_agent });
     await expect(client).toHaveAttribute('aria-expanded', 'false');
     await client.focus();
@@ -116,9 +136,13 @@ test('@F04 профиль и завершение обоих собственн�
     await expect(other.getByText(me.email, { exact: true })).toHaveCount(0);
 
     await page.locator('main dialog').evaluate((dialog) => {
-      dialog.addEventListener('focusin', () => {
-        dialog.dataset.initialTitle = dialog.querySelector('h3')?.textContent ?? '';
-      }, { once: true });
+      dialog.addEventListener(
+        'focusin',
+        () => {
+          dialog.dataset.initialTitle = dialog.querySelector('h3')?.textContent ?? '';
+        },
+        { once: true },
+      );
     });
     await page.getByRole('button', { name: `${revoke}: текущий сеанс` }).click();
     await expect(confirmation).toHaveAttribute('data-initial-title', 'Завершить текущий сеанс?');
@@ -133,12 +157,18 @@ test('@F04 профиль и завершение обоих собственн�
 test('@F04 подтверждённый отказ завершения не раскрывает владельца', async ({ context, page }) => {
   await context.grantPermissions(['clipboard-read', 'clipboard-write']);
   await page.route(mePath, (route) => route.fulfill({ json: { ...me, source: 'ldap' } }));
-  await page.route(sessionsPath, (route) => route.fulfill({ json: { total: 1, items: [foreign] } }));
+  await page.route(sessionsPath, (route) =>
+    route.fulfill({ json: { total: 1, items: [foreign] } }),
+  );
   await page.route(sessionPath, (route) => {
     expect(route.request().url()).toMatch(new RegExp(`${foreign.id}$`));
     return route.fulfill({
       status: 404,
-      json: { error: 'not_found', message: 'another-owner@example.test', request_id: 'revoke-request' },
+      json: {
+        error: 'not_found',
+        message: 'another-owner@example.test',
+        request_id: 'revoke-request',
+      },
     });
   });
   await page.goto('/profile');
@@ -152,19 +182,25 @@ test('@F04 подтверждённый отказ завершения не р�
   await expect(page.getByText(me.email, { exact: true })).toBeVisible();
   await expect(page.getByText('revoke-request', { exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Скопировать код запроса' }).click();
-  await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe('revoke-request');
+  await expect
+    .poll(() => page.evaluate(() => navigator.clipboard.readText()))
+    .toBe('revoke-request');
 });
 
 test('@F04 ошибка списка сохраняет копируемый код из X-Request-ID', async ({ context, page }) => {
   await context.grantPermissions(['clipboard-read', 'clipboard-write']);
   await page.route(mePath, (route) => route.fulfill({ json: me }));
-  await page.route(sessionsPath, (route) => route.fulfill({
-    status: 500,
-    json: { error: 'internal_error', message: 'internal response details' },
-    headers: { 'X-Request-ID': 'list-request' },
-  }));
+  await page.route(sessionsPath, (route) =>
+    route.fulfill({
+      status: 500,
+      json: { error: 'internal_error', message: 'internal response details' },
+      headers: { 'X-Request-ID': 'list-request' },
+    }),
+  );
   await page.goto('/profile');
-  await expect(page.getByRole('alert')).toHaveText('Не удалось получить ответ. Проверьте состояние перед повтором.');
+  await expect(page.getByRole('alert')).toHaveText(
+    'Не удалось получить ответ. Проверьте состояние перед повтором.',
+  );
   await expect(page.getByText('internal response details')).toHaveCount(0);
   await expect(page.getByText('list-request', { exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Скопировать код запроса' }).click();
@@ -175,7 +211,9 @@ test('@F04 при обрыве связи перепроверяет сеанс�
   let attempts = 0;
   let active = true;
   let releaseRefresh!: () => void;
-  const refresh = new Promise<void>((resolve) => { releaseRefresh = resolve; });
+  const refresh = new Promise<void>((resolve) => {
+    releaseRefresh = resolve;
+  });
   await page.route(mePath, (route) => route.fulfill({ json: me }));
   await page.route(sessionsPath, async (route) => {
     if (attempts === 1) await refresh;

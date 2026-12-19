@@ -3,31 +3,59 @@ import type { Me } from '../../../shared/api';
 import { can, type Action } from './permissions';
 
 const editor: Me = {
-  id: 'editor', login: 'editor', display_name: '', email: '', source: 'local', role: 'editor',
-  permissions: [], groups: [], must_change_password: false,
-  telegram_linked: false, csrf_token: 'csrf', report_timezone: 'Europe/Moscow',
+  id: 'editor',
+  login: 'editor',
+  display_name: '',
+  email: '',
+  source: 'local',
+  role: 'editor',
+  permissions: [],
+  groups: [],
+  must_change_password: false,
+  telegram_linked: false,
+  csrf_token: 'csrf',
+  report_timezone: 'Europe/Moscow',
 };
 
 const personal: Action[] = ['profile', 'password', 'reports', 'own_runs'];
-const editing: Action[] = ['edit_reports', 'report_access', 'full_journal', 'read_resources', 'read_delivery'];
-const administration: Action[] = ['restore_reports', 'delete_reports', 'manage_resources', 'administration'];
+const editing: Action[] = [
+  'edit_reports',
+  'report_access',
+  'full_journal',
+  'read_resources',
+  'read_delivery',
+];
+const administration: Action[] = [
+  'restore_reports',
+  'delete_reports',
+  'manage_resources',
+  'administration',
+];
 const flags: Me['permissions'] = ['publish_reports', 'manage_delivery'];
 const all = [...personal, ...editing, ...administration, ...flags];
 
 it('не даёт зрителю права редактора даже при лишних флагах', () => {
-  expect(all.filter(action => can({ ...editor, role: 'viewer', permissions: flags }, action))).toEqual(personal);
+  expect(
+    all.filter((action) => can({ ...editor, role: 'viewer', permissions: flags }, action)),
+  ).toEqual(personal);
 });
 
 const combinations: Me['permissions'][] = [[], ['publish_reports'], ['manage_delivery'], flags];
 for (const permissions of combinations) {
   it(`независимо проверяет флаги редактора [${permissions}]`, () => {
-    expect(all.filter(action => can({ ...editor, permissions }, action))).toEqual([...personal, ...editing, ...permissions]);
+    expect(all.filter((action) => can({ ...editor, permissions }, action))).toEqual([
+      ...personal,
+      ...editing,
+      ...permissions,
+    ]);
   });
 }
 
 it('администратор имеет оба флага неявно, но пароль AD в кабинете не меняет', () => {
   const admin = { ...editor, role: 'admin' } as const;
-  expect(all.filter(action => can(admin, action))).toEqual(all);
+  expect(all.filter((action) => can(admin, action))).toEqual(all);
   expect(can({ ...admin, source: 'ldap' }, 'password')).toBe(false);
-  expect(all.filter(action => can({ ...admin, must_change_password: true }, action))).toEqual(['password']);
+  expect(all.filter((action) => can({ ...admin, must_change_password: true }, action))).toEqual([
+    'password',
+  ]);
 });

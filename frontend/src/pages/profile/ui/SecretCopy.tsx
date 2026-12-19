@@ -17,7 +17,10 @@ export function SecretCopy({ value, label }: { value: string; label: string }) {
   return (
     <div className={styles.secret}>
       <code>{value}</code>
-      <button type="button" onClick={() => void copy()}><Copy size={13} aria-hidden />{label}</button>
+      <button type="button" onClick={() => void copy()}>
+        <Copy size={13} aria-hidden />
+        {label}
+      </button>
       <span role="status">{notice}</span>
     </div>
   );

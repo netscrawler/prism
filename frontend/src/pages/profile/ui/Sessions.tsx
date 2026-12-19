@@ -7,15 +7,24 @@ import { ProfileTime } from './ProfileTime';
 import { RequestId } from '../../../shared/ui/RequestId';
 import styles from './Profile.module.css';
 
-const uncertainMessage = 'Не удалось подтвердить завершение сеанса. Проверьте обновлённый список перед повтором.';
+const uncertainMessage =
+  'Не удалось подтвердить завершение сеанса. Проверьте обновлённый список перед повтором.';
 
 class SessionListError extends Error {
-  constructor(message: string, readonly requestId?: string | null, readonly status?: number) {
+  constructor(
+    message: string,
+    readonly requestId?: string | null,
+    readonly status?: number,
+  ) {
     super(message);
   }
 }
 
-function SessionRow({ session, confirm, submitting }: {
+function SessionRow({
+  session,
+  confirm,
+  submitting,
+}: {
   session: SessionInfo;
   confirm: (session: SessionInfo) => void;
   submitting: boolean;
@@ -26,31 +35,56 @@ function SessionRow({ session, confirm, submitting }: {
     <tbody>
       <tr>
         <td>
-          <button type="button" className={styles.client} aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
+          <button
+            type="button"
+            className={styles.client}
+            aria-expanded={expanded}
+            onClick={() => setExpanded(!expanded)}
+          >
             <Monitor size={15} aria-hidden="true" />
             <span>{client}</span>
             <ChevronDown size={13} aria-hidden="true" />
           </button>
           {session.current && <span className={styles.current}>Текущий сеанс</span>}
         </td>
-        <td className={styles.desktop}><code>{session.ip || '—'}</code></td>
-        <td className={styles.desktop}><ProfileTime value={session.created_at} /></td>
-        <td><ProfileTime value={session.last_request_at} /></td>
+        <td className={styles.desktop}>
+          <code>{session.ip || '—'}</code>
+        </td>
+        <td className={styles.desktop}>
+          <ProfileTime value={session.created_at} />
+        </td>
+        <td>
+          <ProfileTime value={session.last_request_at} />
+        </td>
         <td>
           <button
-            type="button" className={styles.end}
+            type="button"
+            className={styles.end}
             aria-label={`Завершить сеанс: ${session.current ? 'текущий' : 'другой'} сеанс`}
-            title="Завершить сеанс" onClick={() => confirm(session)} disabled={submitting}
-          ><Power size={15} aria-hidden="true" /></button>
+            title="Завершить сеанс"
+            onClick={() => confirm(session)}
+            disabled={submitting}
+          >
+            <Power size={15} aria-hidden="true" />
+          </button>
         </td>
       </tr>
       {expanded && (
         <tr>
           <td colSpan={5} className={styles.details}>
             <dl className={styles.facts}>
-              <dt>Клиент</dt><dd>{client}</dd>
-              {session.ip && <><dt className={styles.mobile}>IP</dt><dd className={styles.mobile}>{session.ip}</dd></>}
-              <dt className={styles.mobile}>Вход</dt><dd className={styles.mobile}><ProfileTime value={session.created_at} /></dd>
+              <dt>Клиент</dt>
+              <dd>{client}</dd>
+              {session.ip && (
+                <>
+                  <dt className={styles.mobile}>IP</dt>
+                  <dd className={styles.mobile}>{session.ip}</dd>
+                </>
+              )}
+              <dt className={styles.mobile}>Вход</dt>
+              <dd className={styles.mobile}>
+                <ProfileTime value={session.created_at} />
+              </dd>
             </dl>
           </td>
         </tr>
@@ -62,16 +96,27 @@ function SessionRow({ session, confirm, submitting }: {
 function isSession(value: unknown): value is SessionInfo {
   if (!value || typeof value !== 'object') return false;
   const session = value as Partial<SessionInfo>;
-  return typeof session.id === 'string' && typeof session.current === 'boolean' &&
-    typeof session.user_agent === 'string' && (session.ip === null || typeof session.ip === 'string') &&
-    typeof session.created_at === 'string' && Number.isFinite(Date.parse(session.created_at)) &&
-    typeof session.last_request_at === 'string' && Number.isFinite(Date.parse(session.last_request_at));
+  return (
+    typeof session.id === 'string' &&
+    typeof session.current === 'boolean' &&
+    typeof session.user_agent === 'string' &&
+    (session.ip === null || typeof session.ip === 'string') &&
+    typeof session.created_at === 'string' &&
+    Number.isFinite(Date.parse(session.created_at)) &&
+    typeof session.last_request_at === 'string' &&
+    Number.isFinite(Date.parse(session.last_request_at))
+  );
 }
 
 async function readSessions(signal: AbortSignal): Promise<SessionInfo[]> {
-  const result = await listSessions({ signal }).catch((error: unknown) => ({ error, response: undefined, data: undefined }));
+  const result = await listSessions({ signal }).catch((error: unknown) => ({
+    error,
+    response: undefined,
+    data: undefined,
+  }));
   const { message, requestId, status } = apiError(result);
-  if (!result.data) throw new SessionListError(message, status === 403 ? undefined : requestId, status);
+  if (!result.data)
+    throw new SessionListError(message, status === 403 ? undefined : requestId, status);
   const items: unknown = result.data.items;
   if (!Array.isArray(items) || !items.every(isSession)) {
     throw new SessionListError('Ответ со списком сеансов повреждён.', requestId);
@@ -79,7 +124,11 @@ async function readSessions(signal: AbortSignal): Promise<SessionInfo[]> {
   return items;
 }
 
-export function Sessions({ accountId, onSessionEnded, onSessionUncertain }: {
+export function Sessions({
+  accountId,
+  onSessionEnded,
+  onSessionUncertain,
+}: {
   accountId: string;
   onSessionEnded: () => void;
   onSessionUncertain: (requestId?: string | null) => void;
@@ -94,7 +143,11 @@ export function Sessions({ accountId, onSessionEnded, onSessionUncertain }: {
     refetchOnReconnect: false,
   });
   const [target, setTarget] = useState<SessionInfo>();
-  const [notice, setNotice] = useState<{ type: 'error' | 'success'; message: string; requestId?: string | null }>();
+  const [notice, setNotice] = useState<{
+    type: 'error' | 'success';
+    message: string;
+    requestId?: string | null;
+  }>();
   const [submitting, setSubmitting] = useState(false);
   const heading = useRef<HTMLHeadingElement>(null);
   const dialog = useRef<HTMLDialogElement>(null);
@@ -124,8 +177,10 @@ export function Sessions({ accountId, onSessionEnded, onSessionUncertain }: {
     setNotice(undefined);
 
     try {
-      const result = await revokeSession({ path: { session_id: target.id }, signal: request.signal })
-        .catch((error: unknown) => ({ error, response: undefined }));
+      const result = await revokeSession({
+        path: { session_id: target.id },
+        signal: request.signal,
+      }).catch((error: unknown) => ({ error, response: undefined }));
       if (request.signal.aborted) return;
       if (result.response?.status === 204) {
         if (target.current) {
@@ -154,55 +209,118 @@ export function Sessions({ accountId, onSessionEnded, onSessionUncertain }: {
 
   return (
     <section aria-labelledby="sessions-title">
-      <h2 id="sessions-title" tabIndex={-1} ref={heading}>Активные сеансы</h2>
+      <h2 id="sessions-title" tabIndex={-1} ref={heading}>
+        Активные сеансы
+      </h2>
       {notice && (
         <p role={notice.type === 'error' ? 'alert' : 'status'}>
-          {notice.type === 'error' ? <CircleAlert size={15} aria-hidden="true" /> : <CircleCheck size={15} aria-hidden="true" />}
+          {notice.type === 'error' ? (
+            <CircleAlert size={15} aria-hidden="true" />
+          ) : (
+            <CircleCheck size={15} aria-hidden="true" />
+          )}
           {notice.message}
         </p>
       )}
       {notice?.requestId && <RequestId key={notice.requestId} requestId={notice.requestId} />}
-      {submitting && <p role="status"><LoaderCircle size={15} aria-hidden />Завершаем сеанс…</p>}
-      {sessions.isFetching ? <p role="status"><LoaderCircle size={15} aria-hidden />Проверяем список сеансов…</p> : sessions.isError ? (
+      {submitting && (
+        <p role="status">
+          <LoaderCircle size={15} aria-hidden />
+          Завершаем сеанс…
+        </p>
+      )}
+      {sessions.isFetching ? (
+        <p role="status">
+          <LoaderCircle size={15} aria-hidden />
+          Проверяем список сеансов…
+        </p>
+      ) : sessions.isError ? (
         <>
-          {sessions.error.status !== 403 && <p role="alert"><CircleAlert size={15} aria-hidden="true" />{sessions.error.message}</p>}
-          {sessions.error.requestId && <RequestId key={sessions.error.requestId} requestId={sessions.error.requestId} />}
-          <button type="button" onClick={() => {
-            clearFailure('/api/v1/auth/sessions');
-            refresh();
-          }}>Обновить список сеансов</button>
+          {sessions.error.status !== 403 && (
+            <p role="alert">
+              <CircleAlert size={15} aria-hidden="true" />
+              {sessions.error.message}
+            </p>
+          )}
+          {sessions.error.requestId && (
+            <RequestId key={sessions.error.requestId} requestId={sessions.error.requestId} />
+          )}
+          <button
+            type="button"
+            onClick={() => {
+              clearFailure('/api/v1/auth/sessions');
+              refresh();
+            }}
+          >
+            Обновить список сеансов
+          </button>
         </>
       ) : sessions.data?.length ? (
         <table className={styles.sessions} aria-labelledby="sessions-title">
           <thead>
             <tr>
               <th scope="col">Устройство</th>
-              <th scope="col" className={styles.desktop}>IP-адрес</th>
-              <th scope="col" className={styles.desktop}>Вход</th>
+              <th scope="col" className={styles.desktop}>
+                IP-адрес
+              </th>
+              <th scope="col" className={styles.desktop}>
+                Вход
+              </th>
               <th scope="col">Активность</th>
               <th scope="col" aria-label="Действия" />
             </tr>
           </thead>
           {sessions.data.map((session) => (
-            <SessionRow key={session.id} session={session} confirm={setTarget} submitting={submitting} />
+            <SessionRow
+              key={session.id}
+              session={session}
+              confirm={setTarget}
+              submitting={submitting}
+            />
           ))}
         </table>
-      ) : <p role="status"><Monitor size={15} aria-hidden />Активных сеансов нет.</p>}
-      <dialog ref={dialog} className={styles.dialog} aria-labelledby="revoke-title" aria-describedby="revoke-description"
-        onClose={() => setTarget(undefined)}>
+      ) : (
+        <p role="status">
+          <Monitor size={15} aria-hidden />
+          Активных сеансов нет.
+        </p>
+      )}
+      <dialog
+        ref={dialog}
+        className={styles.dialog}
+        aria-labelledby="revoke-title"
+        aria-describedby="revoke-description"
+        onClose={() => setTarget(undefined)}
+      >
         <h3 id="revoke-title">Завершить {target?.current ? 'текущий' : 'другой'} сеанс?</h3>
-        <p id="revoke-description">{target?.current ? 'Кабинет закроется. Для продолжения потребуется войти.'
-          : 'Чтобы продолжить работу на этом устройстве, потребуется войти заново.'}</p>
+        <p id="revoke-description">
+          {target?.current
+            ? 'Кабинет закроется. Для продолжения потребуется войти.'
+            : 'Чтобы продолжить работу на этом устройстве, потребуется войти заново.'}
+        </p>
         {target && (
           <dl className={styles.facts}>
-            <dt>Вход</dt><dd><ProfileTime value={target.created_at} /></dd>
-            <dt>Клиент</dt><dd>{target.user_agent || 'Не указан'}</dd>
-            {target.ip && <><dt>IP</dt><dd>{target.ip}</dd></>}
+            <dt>Вход</dt>
+            <dd>
+              <ProfileTime value={target.created_at} />
+            </dd>
+            <dt>Клиент</dt>
+            <dd>{target.user_agent || 'Не указан'}</dd>
+            {target.ip && (
+              <>
+                <dt>IP</dt>
+                <dd>{target.ip}</dd>
+              </>
+            )}
           </dl>
         )}
         <div className={styles.actions}>
-          <button type="button" ref={cancel} onClick={() => dialog.current?.close()}>Отмена</button>
-          <button type="button" onClick={() => void revoke()}>Завершить сеанс</button>
+          <button type="button" ref={cancel} onClick={() => dialog.current?.close()}>
+            Отмена
+          </button>
+          <button type="button" onClick={() => void revoke()}>
+            Завершить сеанс
+          </button>
         </div>
       </dialog>
     </section>

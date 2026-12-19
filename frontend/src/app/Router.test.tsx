@@ -9,9 +9,18 @@ import { NotFound, permittedPage } from './Router';
 vi.hoisted(() => vi.stubGlobal('location', new URL('https://cabinet.test/')));
 
 const editor: Me = {
-  id: 'editor', login: 'editor', display_name: '', email: '', source: 'local', role: 'editor',
-  permissions: [], groups: ['Аналитика'], must_change_password: false,
-  telegram_linked: false, csrf_token: 'csrf', report_timezone: 'Europe/Moscow',
+  id: 'editor',
+  login: 'editor',
+  display_name: '',
+  email: '',
+  source: 'local',
+  role: 'editor',
+  permissions: [],
+  groups: ['Аналитика'],
+  must_change_password: false,
+  telegram_linked: false,
+  csrf_token: 'csrf',
+  report_timezone: 'Europe/Moscow',
 };
 
 const pages = [
@@ -40,10 +49,15 @@ it('связывает положение списка с записью ист�
   }
 
   const dashboard = '/reports/42/dashboards/sla';
-  const router = createMemoryRouter([{ path: '*', Component: Fixture }], { initialEntries: [dashboard] });
-  const render = () => renderToStaticMarkup(
-    <QueryClientProvider client={queries}><RouterProvider router={router} /></QueryClientProvider>,
-  );
+  const router = createMemoryRouter([{ path: '*', Component: Fixture }], {
+    initialEntries: [dashboard],
+  });
+  const render = () =>
+    renderToStaticMarkup(
+      <QueryClientProvider client={queries}>
+        <RouterProvider router={router} />
+      </QueryClientProvider>,
+    );
   expect(render()).toContain('Дашборд');
   await router.navigate('/reports');
   expect(render()).toContain('Каталог');
@@ -55,7 +69,12 @@ it('связывает положение списка с записью ист�
   expect(list.saved).toBeUndefined();
   await router.navigate(-1);
   render();
-  expect(list.saved).toEqual({ filters: 'внутренний фильтр', page: 3, scrollY: 235, focusId: 'row-42' });
+  expect(list.saved).toEqual({
+    filters: 'внутренний фильтр',
+    page: 3,
+    scrollY: 235,
+    focusId: 'row-42',
+  });
   await router.navigate(1);
   expect(render()).toContain('iframe');
   read.mockClear();

@@ -2,7 +2,9 @@ import { readFileSync, statSync } from 'node:fs';
 import { resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const root = resolve(process.argv[2] ?? fileURLToPath(new URL('../internal/web/dist/site', import.meta.url)));
+const root = resolve(
+  process.argv[2] ?? fileURLToPath(new URL('../internal/web/dist/site', import.meta.url)),
+);
 const manifest = JSON.parse(readFileSync(resolve(root, '.vite/manifest.json'), 'utf8'));
 if (!manifest['index.html']?.isEntry) {
   throw new Error('В манифесте нет входной страницы');

@@ -27,5 +27,5 @@ export const navigation = [
 export function permittedPage(path: unknown, me: Me, pages: readonly Page[] = navigation) {
   if (me.must_change_password) return;
   const pattern = routePattern(path);
-  return pages.find(page => page.path === pattern && can(me, page.action));
+  return pages.find((page) => page.path === pattern && can(me, page.action));
 }

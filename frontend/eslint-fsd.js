@@ -24,17 +24,23 @@ export const boundaries = {
       const value = node.source?.value;
       if (typeof value !== 'string' || !value.startsWith('.')) return;
 
-      const [targetLayer, targetSlice, ...rest] = segments(resolve(dirname(context.filename), value));
+      const [targetLayer, targetSlice, ...rest] = segments(
+        resolve(dirname(context.filename), value),
+      );
       const targetLevel = layers.indexOf(targetLayer);
       if (targetLevel === -1) return;
-      if (level === targetLevel && (slice === targetSlice || layer === 'app' || layer === 'shared')) return;
+      if (level === targetLevel && (slice === targetSlice || layer === 'app' || layer === 'shared'))
+        return;
 
       if (targetLevel <= level) {
         context.report({ node, messageId: 'direction' });
         return;
       }
 
-      if (targetLayer !== 'shared' && (rest.length > 1 || (rest.length === 1 && rest[0] !== 'index'))) {
+      if (
+        targetLayer !== 'shared' &&
+        (rest.length > 1 || (rest.length === 1 && rest[0] !== 'index'))
+      ) {
         context.report({ node, messageId: 'publicEntry' });
       }
     }

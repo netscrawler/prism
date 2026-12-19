@@ -20,7 +20,10 @@ const permissions: Record<Me['permissions'][number], string> = {
   publish_reports: 'Публикация отчётов',
 };
 
-export function Profile({ onSessionEnded, onSessionUncertain }: {
+export function Profile({
+  onSessionEnded,
+  onSessionUncertain,
+}: {
   onSessionEnded: () => void;
   onSessionUncertain: (requestId?: string | null) => void;
 }) {
@@ -32,19 +35,28 @@ export function Profile({ onSessionEnded, onSessionUncertain }: {
   const telegram = useTelegramCode(me?.telegram_linked);
   if (!me) return null;
   const isAD = me.source === 'ldap';
-  const source = me.source === 'local' ? 'Локальная учётная запись' : isAD ? 'Active Directory' : me.source;
+  const source =
+    me.source === 'local' ? 'Локальная учётная запись' : isAD ? 'Active Directory' : me.source;
 
   return (
     <div className={styles.profile}>
       <header className={styles.identity}>
         <Avatar name={me.display_name.trim() || me.login} large />
         <div>
-          <h2><span className={styles.visuallyHidden}>Профиль </span>{me.display_name || me.login}</h2>
+          <h2>
+            <span className={styles.visuallyHidden}>Профиль </span>
+            {me.display_name || me.login}
+          </h2>
           {me.display_name && <p>{me.login}</p>}
         </div>
         {can(me, 'password') && (
-          <Link to="/password" id="change-password" onClick={event => remember(event.currentTarget.id, null)}>
-            <KeyRound size={13} aria-hidden="true" />Сменить пароль
+          <Link
+            to="/password"
+            id="change-password"
+            onClick={(event) => remember(event.currentTarget.id, null)}
+          >
+            <KeyRound size={13} aria-hidden="true" />
+            Сменить пароль
           </Link>
         )}
       </header>
@@ -52,8 +64,14 @@ export function Profile({ onSessionEnded, onSessionUncertain }: {
         <section>
           <h3>Учётная запись</h3>
           <dl className={styles.facts}>
-            {me.email && <><dt>Почта</dt><dd>{me.email}</dd></>}
-            <dt>Источник</dt><dd>{source}</dd>
+            {me.email && (
+              <>
+                <dt>Почта</dt>
+                <dd>{me.email}</dd>
+              </>
+            )}
+            <dt>Источник</dt>
+            <dd>{source}</dd>
             <dt>Telegram</dt>
             <Telegram {...telegram} />
           </dl>
@@ -62,15 +80,25 @@ export function Profile({ onSessionEnded, onSessionUncertain }: {
         <section>
           <h3>Доступ</h3>
           <dl className={styles.facts}>
-            <dt>Роль</dt><dd>{roles[me.role]}</dd>
+            <dt>Роль</dt>
+            <dd>{roles[me.role]}</dd>
             <dt>Полномочия</dt>
-            <dd>{me.role === 'admin' ? 'Полный доступ'
-              : me.permissions.map((permission) => permissions[permission]).join(', ') || 'Дополнительных полномочий нет'}</dd>
-            <dt>Группы</dt><dd>{me.groups.join(', ') || 'Нет групп'}</dd>
+            <dd>
+              {me.role === 'admin'
+                ? 'Полный доступ'
+                : me.permissions.map((permission) => permissions[permission]).join(', ') ||
+                  'Дополнительных полномочий нет'}
+            </dd>
+            <dt>Группы</dt>
+            <dd>{me.groups.join(', ') || 'Нет групп'}</dd>
           </dl>
         </section>
       </div>
-      <Sessions accountId={me.id} onSessionEnded={onSessionEnded} onSessionUncertain={onSessionUncertain} />
+      <Sessions
+        accountId={me.id}
+        onSessionEnded={onSessionEnded}
+        onSessionUncertain={onSessionUncertain}
+      />
       <Tokens issue={issue} setIssue={setIssue} />
     </div>
   );

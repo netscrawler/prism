@@ -30,7 +30,7 @@ export function Password({ mustChange, onChanged, onUncertain }: Props) {
     mode: 'uncontrolled',
     initialValues,
     validate: {
-      current_password: (value) => value === '' ? 'Введите текущий пароль.' : null,
+      current_password: (value) => (value === '' ? 'Введите текущий пароль.' : null),
       new_password: validateNewPassword,
       confirmation: (value, { new_password }) => validateConfirmation(value, new_password),
     },
@@ -65,7 +65,10 @@ export function Password({ mustChange, onChanged, onUncertain }: Props) {
     form.setSubmitting(true);
     const { current_password, new_password } = values;
     try {
-      const result = await changePassword({ body: { current_password, new_password }, signal: request.signal });
+      const result = await changePassword({
+        body: { current_password, new_password },
+        signal: request.signal,
+      });
       if (request.signal.aborted) return;
       if (isBrowserSession(result.data) && !result.data.must_change_password) {
         form.reset();
@@ -83,12 +86,15 @@ export function Password({ mustChange, onChanged, onUncertain }: Props) {
 
       for (const { field } of error.fields) {
         if (field === 'current_password') form.setFieldError(field, 'Проверьте текущий пароль.');
-        if (field === 'new_password') form.setFieldError(field, 'Проверьте длину и символы нового пароля.');
+        if (field === 'new_password')
+          form.setFieldError(field, 'Проверьте длину и символы нового пароля.');
       }
 
       const unknownResult = !error.status || error.status >= 500 || result.response?.ok;
       setFailure({
-        message: unknownResult ? 'Не удалось подтвердить смену пароля. Проверьте сессию перед повтором.' : error.message,
+        message: unknownResult
+          ? 'Не удалось подтвердить смену пароля. Проверьте сессию перед повтором.'
+          : error.message,
         requestId: error.requestId,
       });
       if (unknownResult || error.status === 401 || error.status === 403) await onUncertain();
@@ -121,7 +127,8 @@ export function Password({ mustChange, onChanged, onUncertain }: Props) {
       <h2 id={`${id}-heading`}>{mustChange ? 'Обязательная смена пароля' : 'Смена пароля'}</h2>
       <p className={authStyles.summary} id={`${id}-notice`}>
         <TriangleAlert size={15} aria-hidden="true" />
-        После смены пароля остальные сессии завершатся, а API-токены и коды привязки Telegram будут отозваны.
+        После смены пароля остальные сессии завершатся, а API-токены и коды привязки Telegram будут
+        отозваны.
       </p>
       {(invalidFields.length > 0 || failure?.message || failure?.requestId) && (
         <div className={authStyles.summary} role="alert">
@@ -131,31 +138,56 @@ export function Password({ mustChange, onChanged, onUncertain }: Props) {
             <ul className={styles.errors}>
               {invalidFields.map(({ name, label }) => (
                 <li key={name}>
-                  <a href={`#${id}-${name}`} onClick={(event) => {
-                    event.preventDefault();
-                    form.getInputNode(name)?.focus();
-                  }}>{label}. {form.errors[name]}</a>
+                  <a
+                    href={`#${id}-${name}`}
+                    onClick={(event) => {
+                      event.preventDefault();
+                      form.getInputNode(name)?.focus();
+                    }}
+                  >
+                    {label}. {form.errors[name]}
+                  </a>
                 </li>
               ))}
             </ul>
           )}
           {failure?.requestId && (
             <>
-              <p>Код запроса <code>{failure.requestId}</code></p>
-              <button type="button" onClick={() => void copyRequestId()}>Скопировать код запроса</button>
+              <p>
+                Код запроса <code>{failure.requestId}</code>
+              </p>
+              <button type="button" onClick={() => void copyRequestId()}>
+                Скопировать код запроса
+              </button>
             </>
           )}
         </div>
       )}
       {fields.map(({ name, label, autocomplete }) => (
         <AuthInput
-          key={name} id={`${id}-${name}`} name={name} label={label} autoComplete={autocomplete}
-          type="password" readOnly={form.submitting} {...form.getInputProps(name)}
+          key={name}
+          id={`${id}-${name}`}
+          name={name}
+          label={label}
+          autoComplete={autocomplete}
+          type="password"
+          readOnly={form.submitting}
+          {...form.getInputProps(name)}
           description={name === 'new_password' ? 'От 12 до 128 символов, до 512 байт.' : undefined}
         />
       ))}
-      <button className={authStyles.submit} type="submit" disabled={form.submitting}>Сменить пароль</button>
-      <p className={styles.status} role="status">{form.submitting ? <><LoaderCircle size={15} aria-hidden /> Меняем пароль…</> : copyStatus}</p>
+      <button className={authStyles.submit} type="submit" disabled={form.submitting}>
+        Сменить пароль
+      </button>
+      <p className={styles.status} role="status">
+        {form.submitting ? (
+          <>
+            <LoaderCircle size={15} aria-hidden /> Меняем пароль…
+          </>
+        ) : (
+          copyStatus
+        )}
+      </p>
     </form>
   );
 }

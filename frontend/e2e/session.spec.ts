@@ -22,7 +22,9 @@ const reportsPath = /\/api\/v1\/reports(?:\?.*)?$/;
 const initialPassword = 'temporary-password';
 
 test.beforeEach(async ({ context }) => {
-  await context.route('**/api/v1/auth/tokens', route => route.fulfill({ json: { items: [], total: 0 } }));
+  await context.route('**/api/v1/auth/tokens', (route) =>
+    route.fulfill({ json: { items: [], total: 0 } }),
+  );
 });
 
 test('@F04 прямая ссылка защищена до обязательной смены пароля', async ({ page }) => {
@@ -33,7 +35,10 @@ test('@F04 прямая ссылка защищена до обязательн�
   let current = restricted;
 
   page.on('request', (request) => {
-    if (current === restricted && (sessionsPath.test(request.url()) || reportsPath.test(request.url()))) {
+    if (
+      current === restricted &&
+      (sessionsPath.test(request.url()) || reportsPath.test(request.url()))
+    ) {
       earlyRequests.push(request.url());
     }
   });
@@ -65,8 +70,8 @@ test('@F04 прямая ссылка защищена до обязательн�
   await expect(page.getByText(changed.email, { exact: true })).toBeVisible();
   expect(earlyRequests).toEqual([]);
 
-  const sessions = page.waitForResponse((response) =>
-    sessionsPath.test(response.url()) && response.request().method() === 'GET',
+  const sessions = page.waitForResponse(
+    (response) => sessionsPath.test(response.url()) && response.request().method() === 'GET',
   );
   expect((await page.reload())?.status()).toBe(200);
   expect((await sessions).status()).toBe(200);
@@ -86,7 +91,9 @@ test('@F04 запоздалый профиль не меняет права и C
   let active: Me | undefined;
   let oldMeStarted = false;
   let releaseOldMe!: () => void;
-  const oldMeDelayed = new Promise<void>((resolve) => { releaseOldMe = resolve; });
+  const oldMeDelayed = new Promise<void>((resolve) => {
+    releaseOldMe = resolve;
+  });
 
   await page.addInitScript(() => {
     const fetch = window.fetch.bind(window);
@@ -114,7 +121,10 @@ test('@F04 запоздалый профиль не меняет права и C
   await context.route(sessionsPath, (route) => route.fulfill({ json: { items: [], total: 0 } }));
   await context.route('**/api/v1/auth/login', (route) => {
     expect(route.request().method()).toBe('POST');
-    expect(route.request().postDataJSON()).toEqual({ login: secondAccount.login, password: initialPassword });
+    expect(route.request().postDataJSON()).toEqual({
+      login: secondAccount.login,
+      password: initialPassword,
+    });
     active = secondAccount;
     return route.fulfill({ json: secondAccount });
   });
@@ -127,7 +137,9 @@ test('@F04 запоздалый профиль не меняет права и C
 
   try {
     expect((await page.goto('/'))?.status()).toBe(200);
-    await expect.poll(() => oldMeStarted, { message: 'При открытии кабинета начинается проверка auth/me' }).toBe(true);
+    await expect
+      .poll(() => oldMeStarted, { message: 'При открытии кабинета начинается проверка auth/me' })
+      .toBe(true);
     const loginTab = await context.newPage();
     await loginTab.goto('/login');
     await loginTab.getByLabel('Логин', { exact: true }).fill(secondAccount.login);
@@ -136,7 +148,9 @@ test('@F04 запоздалый профиль не меняет права и C
     const secondProfile = page.getByText(secondAccount.email, { exact: true });
     await expect(secondProfile).toBeVisible();
 
-    const oldResponse = page.waitForResponse((response) => response.headers()['x-test-account'] === 'first');
+    const oldResponse = page.waitForResponse(
+      (response) => response.headers()['x-test-account'] === 'first',
+    );
     releaseOldMe();
     expect(await (await oldResponse).finished()).toBeNull();
 
@@ -152,13 +166,17 @@ test('@F04 запоздалый профиль не меняет права и C
   }
 });
 
-test('@F04 при возврате фокуса скрывает профиль и применяет снижение полномочий', async ({ page }) => {
+test('@F04 при возврате фокуса скрывает профиль и применяет снижение полномочий', async ({
+  page,
+}) => {
   let delayed: Route | undefined;
   await page.route(mePath, (route) => route.fulfill({ json: firstAccount }));
   await page.route(sessionsPath, (route) => route.fulfill({ json: { items: [], total: 0 } }));
   await page.goto('/profile');
   await expect(page.getByText('Публикация отчётов', { exact: true })).toBeVisible();
-  await page.route(mePath, (route) => { delayed = route; });
+  await page.route(mePath, (route) => {
+    delayed = route;
+  });
 
   await page.evaluate(() => window.dispatchEvent(new Event('focus')));
   await expect(page.getByText(firstAccount.email, { exact: true })).toHaveCount(0);
@@ -169,7 +187,9 @@ test('@F04 при возврате фокуса скрывает профиль 
   await expect(page.getByText('Публикация отчётов', { exact: true })).toHaveCount(0);
 });
 
-test('@F04 сохраняет ввод после перепроверки прежней сессии, но очищает при её смене', async ({ page }) => {
+test('@F04 сохраняет ввод после перепроверки прежней сессии, но очищает при её смене', async ({
+  page,
+}) => {
   let active: Me = { ...firstAccount, must_change_password: true };
   await page.route(mePath, (route) => route.fulfill({ json: active }));
   await page.goto('/password');
@@ -177,14 +197,19 @@ test('@F04 сохраняет ввод после перепроверки пр�
   await field.fill(' неисправленный пароль ');
 
   const verified = page.waitForResponse((response) => response.url().endsWith('/auth/me'));
-  await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true })));
+  await page.evaluate(() =>
+    window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true })),
+  );
   await verified;
   await expect(field).toBeVisible();
   await expect(field).toHaveValue(' неисправленный пароль ');
 
-  await page.route('**/api/v1/auth/password', (route) => route.fulfill({
-    status: 500, json: { error: 'internal', request_id: 'uncertain-password-change' },
-  }));
+  await page.route('**/api/v1/auth/password', (route) =>
+    route.fulfill({
+      status: 500,
+      json: { error: 'internal', request_id: 'uncertain-password-change' },
+    }),
+  );
   await page.getByLabel('Текущий пароль', { exact: true }).fill(initialPassword);
   await page.getByLabel('Подтверждение пароля', { exact: true }).fill(' неисправленный пароль ');
   await page.getByRole('button', { name: 'Сменить пароль', exact: true }).click();
@@ -192,7 +217,11 @@ test('@F04 сохраняет ввод после перепроверки пр�
   await expect(page.getByText('uncertain-password-change', { exact: true })).toBeVisible();
   await expect(field).toHaveValue(' неисправленный пароль ');
 
-  active = { ...active, id: '00000000-0000-0000-0000-000000000003', csrf_token: 'csrf-other-session' };
+  active = {
+    ...active,
+    id: '00000000-0000-0000-0000-000000000003',
+    csrf_token: 'csrf-other-session',
+  };
   const changed = page.waitForResponse((response) => response.url().endsWith('/auth/me'));
   await page.evaluate(() => window.dispatchEvent(new Event('focus')));
   await changed;
@@ -201,9 +230,11 @@ test('@F04 сохраняет ввод после перепроверки пр�
 
 test('@F04 истечение сессии при закрытом запросе возвращает к входу', async ({ page }) => {
   let expired = false;
-  await page.route(mePath, (route) => expired
-    ? route.fulfill({ status: 401, json: { error: 'unauthorized' } })
-    : route.fulfill({ json: firstAccount }));
+  await page.route(mePath, (route) =>
+    expired
+      ? route.fulfill({ status: 401, json: { error: 'unauthorized' } })
+      : route.fulfill({ json: firstAccount }),
+  );
   await page.route(sessionsPath, (route) => {
     expired = true;
     return route.fulfill({ status: 401, json: { error: 'unauthorized' } });
@@ -213,10 +244,14 @@ test('@F04 истечение сессии при закрытом запрос�
   await expect(page.getByText(firstAccount.email, { exact: true })).toHaveCount(0);
 });
 
-test('@F04 password_change_required скрывает профиль и ограничивает доступ сменой пароля', async ({ page }) => {
+test('@F04 password_change_required скрывает профиль и ограничивает доступ сменой пароля', async ({
+  page,
+}) => {
   let restricted = false;
   let requests = 0;
-  await page.route(mePath, (route) => route.fulfill({ json: { ...firstAccount, must_change_password: restricted } }));
+  await page.route(mePath, (route) =>
+    route.fulfill({ json: { ...firstAccount, must_change_password: restricted } }),
+  );
   await page.route(sessionsPath, (route) => {
     requests += 1;
     restricted = true;
@@ -228,8 +263,14 @@ test('@F04 password_change_required скрывает профиль и огра�
   expect(requests).toBe(1);
 });
 
-for (const { status, cached } of [{ status: 401, cached: false }, { status: 403, cached: false }, { status: 403, cached: true }]) {
-  test(`@F04 ${status} списка сеансов ${cached ? 'с загруженными данными' : 'при открытии'} ждёт ручного обновления`, async ({ page }) => {
+for (const { status, cached } of [
+  { status: 401, cached: false },
+  { status: 403, cached: false },
+  { status: 403, cached: true },
+]) {
+  test(`@F04 ${status} списка сеансов ${cached ? 'с загруженными данными' : 'при открытии'} ждёт ручного обновления`, async ({
+    page,
+  }) => {
     let checks = 0;
     let reads = 0;
     let manual = false;
@@ -240,10 +281,16 @@ for (const { status, cached } of [{ status: 401, cached: false }, { status: 403,
     });
     await page.route(sessionsPath, (route) => {
       reads += 1;
-      if (reads === deniedRead) return route.fulfill({
-        status, json: { error: status === 401 ? 'unauthorized' : 'permission_denied', request_id: 'sessions-denied' },
-      });
-      if (reads > deniedRead) expect(manual, 'список не запрашивается повторно без действия пользователя').toBe(true);
+      if (reads === deniedRead)
+        return route.fulfill({
+          status,
+          json: {
+            error: status === 401 ? 'unauthorized' : 'permission_denied',
+            request_id: 'sessions-denied',
+          },
+        });
+      if (reads > deniedRead)
+        expect(manual, 'список не запрашивается повторно без действия пользователя').toBe(true);
       return route.fulfill({ json: { items: [], total: 0 } });
     });
     await page.goto('/profile');
@@ -272,11 +319,29 @@ test('@F04 csrf_failed обновляет профиль и ждёт ручно�
   let csrf = 'csrf-first';
   let attempts = 0;
   const id = '00000000-0000-0000-0000-000000000101';
-  await page.route(mePath, (route) => route.fulfill({ json: { ...firstAccount, csrf_token: csrf } }));
-  await page.route(sessionsPath, (route) => route.fulfill({ json: { items: attempts > 1 ? [] : [{
-    id, ip: null, user_agent: 'Второй клиент', current: false,
-    created_at: '2026-12-18T10:00:00Z', last_request_at: '2026-12-18T10:05:00Z',
-  }], total: attempts > 1 ? 0 : 1 } }));
+  await page.route(mePath, (route) =>
+    route.fulfill({ json: { ...firstAccount, csrf_token: csrf } }),
+  );
+  await page.route(sessionsPath, (route) =>
+    route.fulfill({
+      json: {
+        items:
+          attempts > 1
+            ? []
+            : [
+                {
+                  id,
+                  ip: null,
+                  user_agent: 'Второй клиент',
+                  current: false,
+                  created_at: '2026-12-18T10:00:00Z',
+                  last_request_at: '2026-12-18T10:05:00Z',
+                },
+              ],
+        total: attempts > 1 ? 0 : 1,
+      },
+    }),
+  );
   await page.route(`**/api/v1/auth/sessions/${id}`, (route) => {
     expect(route.request().headers()['x-csrf-token']).toBe(csrf);
     attempts += 1;
@@ -288,10 +353,14 @@ test('@F04 csrf_failed обновляет профиль и ждёт ручно�
   });
   await page.goto('/profile');
   const open = page.getByRole('button', { name: 'Завершить сеанс: другой сеанс' });
-  const confirm = page.getByRole('dialog').getByRole('button', { name: 'Завершить сеанс', exact: true });
+  const confirm = page
+    .getByRole('dialog')
+    .getByRole('button', { name: 'Завершить сеанс', exact: true });
   await open.click();
   await confirm.click();
-  await expect(page.getByRole('alert')).toHaveText('Обновите профиль и повторите действие вручную.');
+  await expect(page.getByRole('alert')).toHaveText(
+    'Обновите профиль и повторите действие вручную.',
+  );
   await expect(open).toBeVisible();
   expect(attempts).toBe(1);
 
@@ -301,7 +370,9 @@ test('@F04 csrf_failed обновляет профиль и ждёт ручно�
   expect(attempts).toBe(2);
 });
 
-test('@F04 при ошибке выхода скрывает данные до проверки, ждёт ручного выхода и проверяет историю', async ({ page }) => {
+test('@F04 при ошибке выхода скрывает данные до проверки, ждёт ручного выхода и проверяет историю', async ({
+  page,
+}) => {
   let active = true;
   let attempts = 0;
   let checkAfterError: Route | undefined;
@@ -310,13 +381,18 @@ test('@F04 при ошибке выхода скрывает данные до �
       checkAfterError = route;
       return;
     }
-    return active ? route.fulfill({ json: firstAccount })
+    return active
+      ? route.fulfill({ json: firstAccount })
       : route.fulfill({ status: 401, json: { error: 'unauthorized' } });
   });
   await page.route(sessionsPath, (route) => route.fulfill({ json: { items: [], total: 0 } }));
   await page.route('**/api/v1/auth/logout', (route) => {
     attempts += 1;
-    if (attempts === 1) return route.fulfill({ status: 500, json: { error: 'internal', request_id: 'uncertain-logout' } });
+    if (attempts === 1)
+      return route.fulfill({
+        status: 500,
+        json: { error: 'internal', request_id: 'uncertain-logout' },
+      });
     active = false;
     return route.fulfill({ status: 204 });
   });
@@ -348,22 +424,48 @@ test('@F04 сообщение о неподтверждённом отзыве �
   let active = firstAccount;
   const sessionId = '00000000-0000-0000-0000-000000000101';
   await page.route(mePath, (route) => route.fulfill({ json: active }));
-  await page.route(sessionsPath, (route) => route.fulfill({ json: { items: [{
-    id: sessionId, current: true, ip: null, user_agent: 'Текущий клиент',
-    created_at: '2026-12-18T10:00:00Z', last_request_at: '2026-12-18T10:05:00Z',
-  }], total: 1 } }));
-  await page.route(`**/api/v1/auth/sessions/${sessionId}`, (route) => route.fulfill({
-    status: 500, json: { error: 'internal', request_id: 'uncertain-current-revoke' },
-  }));
+  await page.route(sessionsPath, (route) =>
+    route.fulfill({
+      json: {
+        items: [
+          {
+            id: sessionId,
+            current: true,
+            ip: null,
+            user_agent: 'Текущий клиент',
+            created_at: '2026-12-18T10:00:00Z',
+            last_request_at: '2026-12-18T10:05:00Z',
+          },
+        ],
+        total: 1,
+      },
+    }),
+  );
+  await page.route(`**/api/v1/auth/sessions/${sessionId}`, (route) =>
+    route.fulfill({
+      status: 500,
+      json: { error: 'internal', request_id: 'uncertain-current-revoke' },
+    }),
+  );
   await page.goto('/profile');
   await page.getByRole('button', { name: 'Завершить сеанс: текущий сеанс' }).click();
-  await page.getByRole('dialog').getByRole('button', { name: 'Завершить сеанс', exact: true }).click();
-  const notice = page.getByRole('alert').filter({ hasText: 'Не удалось подтвердить завершение сеанса.' });
+  await page
+    .getByRole('dialog')
+    .getByRole('button', { name: 'Завершить сеанс', exact: true })
+    .click();
+  const notice = page
+    .getByRole('alert')
+    .filter({ hasText: 'Не удалось подтвердить завершение сеанса.' });
   const requestId = page.getByText('uncertain-current-revoke', { exact: true });
   await expect(notice).toBeVisible();
   await expect(requestId).toBeVisible();
 
-  active = { ...firstAccount, id: '00000000-0000-0000-0000-000000000002', email: 'new@example.test', csrf_token: 'csrf-new' };
+  active = {
+    ...firstAccount,
+    id: '00000000-0000-0000-0000-000000000002',
+    email: 'new@example.test',
+    csrf_token: 'csrf-new',
+  };
   await page.evaluate(() => {
     const channel = new BroadcastChannel('prism-session');
     channel.postMessage('changed');

@@ -8,12 +8,16 @@ function loginFailure(detail: ReturnType<typeof apiError>) {
   const incomplete = detail.status !== undefined && detail.status >= 200 && detail.status < 300;
 
   if (detail.status === 401) {
-    message = detail.error === 'no_role' ? 'Обратитесь к администратору за доступом.' : 'Неверный логин или пароль.';
+    message =
+      detail.error === 'no_role'
+        ? 'Обратитесь к администратору за доступом.'
+        : 'Неверный логин или пароль.';
   } else if (adUnavailable) {
     message = 'Служба AD недоступна. Повторите вход позже.';
   } else if (detail.status === 429) {
     const seconds = Number(detail.retryAfter);
-    if (Number.isSafeInteger(seconds) && seconds > 0 && seconds <= 2_147_483) retrySeconds = seconds;
+    if (Number.isSafeInteger(seconds) && seconds > 0 && seconds <= 2_147_483)
+      retrySeconds = seconds;
     message = 'Слишком много попыток входа.';
   } else if (!detail.status) {
     message = 'Не удалось связаться с сервером. Проверьте состояние сессии.';
@@ -22,7 +26,10 @@ function loginFailure(detail: ReturnType<typeof apiError>) {
   }
 
   return {
-    message, retrySeconds, requestId: detail.requestId, fields: detail.fields,
+    message,
+    retrySeconds,
+    requestId: detail.requestId,
+    fields: detail.fields,
     verifySession: incomplete || !detail.status || (detail.status >= 500 && !adUnavailable),
   };
 }

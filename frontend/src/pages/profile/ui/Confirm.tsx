@@ -1,7 +1,13 @@
 import { useEffect, useId, useRef, type ReactNode } from 'react';
 import styles from './Profile.module.css';
 
-export function Confirm({ title, children, action, onCancel, onConfirm }: {
+export function Confirm({
+  title,
+  children,
+  action,
+  onCancel,
+  onConfirm,
+}: {
   title: string;
   children: ReactNode;
   action: string;
@@ -21,13 +27,31 @@ export function Confirm({ title, children, action, onCancel, onConfirm }: {
   }
 
   return (
-    <dialog ref={dialog} className={styles.dialog} aria-labelledby={id} aria-describedby={id + '-detail'}
-      onCancel={event => { event.preventDefault(); cancel(); }}>
+    <dialog
+      ref={dialog}
+      className={styles.dialog}
+      aria-labelledby={id}
+      aria-describedby={id + '-detail'}
+      onCancel={(event) => {
+        event.preventDefault();
+        cancel();
+      }}
+    >
       <h3 id={id}>{title}</h3>
       <div id={id + '-detail'}>{children}</div>
       <div className={styles.actions}>
-        <button type="button" onClick={cancel}>Отмена</button>
-        <button type="button" onClick={() => { dialog.current?.close(); onConfirm(); }}>{action}</button>
+        <button type="button" onClick={cancel}>
+          Отмена
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            dialog.current?.close();
+            onConfirm();
+          }}
+        >
+          {action}
+        </button>
       </div>
     </dialog>
   );

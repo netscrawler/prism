@@ -9,7 +9,12 @@ export function setCsrfProvider(readToken: () => string | null): void {
   csrfToken = readToken;
 }
 
-export type AccessFailure = { path: string; message: string; requestId?: string; handledLocally: boolean };
+export type AccessFailure = {
+  path: string;
+  message: string;
+  requestId?: string;
+  handledLocally: boolean;
+};
 
 type SessionObserver = {
   getVersion: () => number;
@@ -33,9 +38,13 @@ function needsCsrf(method: string, pathname: string): boolean {
 
 client.interceptors.request.use((request, options) => {
   const url = new URL(request.url);
-  if (options.baseUrl !== location.origin || url.origin !== location.origin ||
-      !url.pathname.startsWith('/api/v1/') || request.redirect !== 'error' ||
-      request.credentials !== 'same-origin') {
+  if (
+    options.baseUrl !== location.origin ||
+    url.origin !== location.origin ||
+    !url.pathname.startsWith('/api/v1/') ||
+    request.redirect !== 'error' ||
+    request.credentials !== 'same-origin'
+  ) {
     throw new Error('Запрос за пределами API кабинета запрещён');
   }
 
@@ -44,8 +53,16 @@ client.interceptors.request.use((request, options) => {
   if (token) request.headers.set(csrfHeader, token);
   else request.headers.delete(csrfHeader);
 
-  if (observer && !url.pathname.startsWith('/api/v1/public/') &&
-      !['/api/v1/openapi.yaml', '/api/v1/auth/login', '/api/v1/auth/logout', '/api/v1/auth/me'].includes(url.pathname)) {
+  if (
+    observer &&
+    !url.pathname.startsWith('/api/v1/public/') &&
+    ![
+      '/api/v1/openapi.yaml',
+      '/api/v1/auth/login',
+      '/api/v1/auth/logout',
+      '/api/v1/auth/me',
+    ].includes(url.pathname)
+  ) {
     requestScope.set(request, { observer, version: observer.getVersion() });
   }
 
@@ -69,9 +86,13 @@ client.interceptors.error.use((error, response, request) => {
   if (password && status === 401 && detail.error === 'invalid_credentials') return error;
 
   const verify = () => {
-    if (scope.observer === observer && !request.signal.aborted) scope.observer.reject(scope.version, status, {
-      path, message: detail.message, requestId: detail.requestId ?? undefined, handledLocally: password,
-    });
+    if (scope.observer === observer && !request.signal.aborted)
+      scope.observer.reject(scope.version, status, {
+        path,
+        message: detail.message,
+        requestId: detail.requestId ?? undefined,
+        handledLocally: password,
+      });
   };
 
   // Сначала Query должен сохранить отказ чтения, иначе отмена при перепроверке сотрёт ошибку.
@@ -84,7 +105,8 @@ client.interceptors.response.use((response, _request, options) => {
   if (options.url === '/api/v1/public/report/{token}') {
     const type = response.headers.get('Content-Type') ?? '';
     const disposition = response.headers.get('Content-Disposition') ?? '';
-    options.parseAs = /^text\/html\b/i.test(type) && !/^attachment\b/i.test(disposition) ? 'text' : 'blob';
+    options.parseAs =
+      /^text\/html\b/i.test(type) && !/^attachment\b/i.test(disposition) ? 'text' : 'blob';
   }
   return response;
 });
