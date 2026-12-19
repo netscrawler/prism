@@ -28,6 +28,7 @@ var ErrLiveDisabled = errors.New("live dashboard is disabled")
 type DashboardLiveAdmission struct {
 	runqueue.ViewAdmission
 
+	WaitID        string
 	FallbackRunID uuid.UUID
 }
 
@@ -140,6 +141,14 @@ func (a *RunAdmission) acceptLive(
 	}
 
 	result.ViewAdmission = reply
+	if reply.Refreshing {
+		result.WaitID = a.viewWaitID(
+			author.AccountID,
+			request.ReportID,
+			reply.PendingRun,
+		)
+	}
+
 	if reply.Refreshing && reply.ResultID == uuid.Nil {
 		id, err := q.LatestDashboardRun(ctx, sqlcgen.LatestDashboardRunParams{
 			ReportID: report.ID, NodeID: nodeID,

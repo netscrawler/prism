@@ -883,3 +883,68 @@ func TestOpenAPI_RequestLimits(t *testing.T) {
 
 	require.NoError(t, pool.ExpectationsWereMet())
 }
+
+// TestOpenAPI_ViewStatus закрепляет контракт ожидания для обоих видов view.
+func TestOpenAPI_ViewStatus(t *testing.T) {
+	const status = "/api/v1/reports/{id}/view-status"
+
+	c := newOpenAPIContract(t)
+	op := openAPIObjectAt(c.document, "paths", status, "get")
+	require.Equal(t, "getViewStatus", op["operationId"])
+	require.Contains(t, op["parameters"], openAPIObject{
+		"in":       "header",
+		"name":     "X-View-Wait",
+		"required": true,
+		"schema": openAPIObject{
+			"type":      "string",
+			"minLength": json.Number("1"),
+		},
+	})
+
+	response := func(path, method, code string) *jsonschema.Schema {
+		return c.schema(
+			t,
+			openAPIPointer("paths", path, method, "responses", code,
+				"content", "application/json", "schema"),
+		)
+	}
+
+	for path, method := range map[string]string{
+		status: "get",
+		"/api/v1/reports/{id}/dashboards/{node_id}/live": "post",
+		"/api/v1/reports/{id}/params/{name}/options":     "get",
+	} {
+		schema := response(path, method, "202")
+		pending := openAPIObject{"status": "refreshing"}
+		require.Error(t, schema.Validate(pending), path)
+
+		pending["wait_id"] = "opaque"
+		require.NoError(t, schema.Validate(pending), path)
+	}
+
+	ready := response(status, "get", "200")
+	for _, body := range []openAPIObject{
+		{"status": "ready", "result_url": "/live/result"},
+		{"status": "ready", "no_data": true},
+		{"values": []any{"x", 1, false}},
+	} {
+		require.NoError(t, ready.Validate(body))
+	}
+
+	require.Error(t, ready.Validate(openAPIObject{"status": "refreshing"}))
+
+	for code, names := range map[string][]string{
+		"409": {"view_failed", "view_superseded", "view_revision_changed"},
+		"410": {"view_expired", "result_unavailable"},
+	} {
+		schema := response(status, "get", code)
+		for _, name := range names {
+			require.NoError(t, schema.Validate(openAPIObject{
+				"code":       json.Number(code),
+				"error":      name,
+				"message":    name,
+				"request_id": "test",
+			}))
+		}
+	}
+}

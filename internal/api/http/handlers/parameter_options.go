@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"prism/internal/api/http/authmw"
+	"prism/internal/db/sqlcgen"
 	"prism/internal/pkg/httplib"
 	"prism/internal/service"
 
@@ -52,40 +53,45 @@ func (h *RunsHandler) ParameterOptions(publicOrigin string) http.HandlerFunc {
 			return
 		}
 
-		if result.Refreshing {
-			reply := struct {
-				Status string    `json:"status"`
-				RunID  uuid.UUID `json:"run_id,omitzero"`
-			}{Status: "refreshing", RunID: result.RunID}
-
-			respondJSON(
-				w,
-				r,
-				h.log,
-				http.StatusAccepted,
-				reply,
-				"write options response",
-			)
+		if result.WaitID != "" {
+			respondJSON(w, r, h.log, http.StatusAccepted, dashboardLiveResponse{
+				Status: "refreshing",
+				WaitID: result.WaitID,
+				RunID:  result.RunID,
+			}, "write options response")
 
 			return
 		}
 
-		file, err := h.artifacts.Open(result.Artifact, time.Now())
-		if err != nil {
+		if err := h.writeOptions(w, r, result.Artifact); err != nil {
 			httplib.ErrNotFound.WriteCtx(w, r)
-
-			return
-		}
-		defer file.Close()
-
-		w.Header().Set("Content-Type", "application/json")
-		w.Header().Set("Content-Disposition", "inline")
-		w.Header().Set("X-Content-Type-Options", "nosniff")
-
-		if _, err := io.Copy(w, file); err != nil && ctx.Err() == nil {
-			h.log.WarnContext(ctx, "stream parameter options failed")
 		}
 	}
+}
+
+func (h *RunsHandler) writeOptions(
+	w http.ResponseWriter,
+	r *http.Request,
+	options sqlcgen.Artifact,
+) error {
+	ctx := r.Context()
+
+	file, err := h.artifacts.Open(options, time.Now())
+	if err != nil {
+		return err
+	}
+
+	defer file.Close()
+
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Content-Disposition", "inline")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+
+	if _, err := io.Copy(w, file); err != nil && ctx.Err() == nil {
+		h.log.WarnContext(ctx, "stream parameter options failed")
+	}
+
+	return nil
 }
 
 func (h *RunsHandler) writeParameterOptionsError(

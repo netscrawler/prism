@@ -28,9 +28,9 @@ var (
 
 // ParameterOptionsResult содержит готовый артефакт или состояние ожидающего запуска.
 type ParameterOptionsResult struct {
-	Artifact   sqlcgen.Artifact
-	Refreshing bool
-	RunID      uuid.UUID
+	Artifact sqlcgen.Artifact
+	WaitID   string
+	RunID    uuid.UUID
 }
 
 // ParameterOptions возвращает варианты из кеша или ожидает результат поставленного view.
@@ -39,7 +39,10 @@ func (a *RunAdmission) ParameterOptions(
 ) (ParameterOptionsResult, error) {
 	target := runqueue.ParameterOptionsTarget(name)
 
-	var admission runqueue.ViewAdmission
+	var (
+		admission runqueue.ViewAdmission
+		observer  uuid.UUID
+	)
 
 	err := db.ExecTx(ctx, a.pool, func(q *sqlcgen.Queries) error {
 		report, account, err := visibleReportForView(ctx, q, reportID)
@@ -56,6 +59,7 @@ func (a *RunAdmission) ParameterOptions(
 			return models.ErrNotFound
 		}
 
+		observer = account.AccountID
 		admission, err = a.admitView(
 			ctx,
 			q,
@@ -85,8 +89,8 @@ func (a *RunAdmission) ParameterOptions(
 
 		if resultID == uuid.Nil {
 			return ParameterOptionsResult{
-				Refreshing: true,
-				RunID:      admission.RunID,
+				WaitID: a.viewWaitID(observer, reportID, admission.PendingRun),
+				RunID:  admission.RunID,
 			}, nil
 		}
 	}

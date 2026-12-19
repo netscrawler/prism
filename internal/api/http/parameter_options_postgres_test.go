@@ -1,7 +1,6 @@
 package http
 
 import (
-	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
@@ -19,29 +18,8 @@ func TestPostgresParameterOptions(t *testing.T) {
 	f := newWebRunFixture(t, 2)
 	owner, _ := f.account(t, auth.RoleViewer)
 	_, token := f.account(t, auth.RoleViewer)
-	report := f.report(t, "html", true, false)
-	base := fmt.Sprintf("/api/v1/reports/%s", report)
+	base := optionsReportPath(t, f)
 	path := base + "/params/region/options"
-
-	_, err := f.pool.Exec(t.Context(), `
-		update reports set dsl = '{
-			"schema_version": 2, "name": "options", "title": "Options", "evaluation": "false",
-			"live": {"enabled": true},
-			"parameters": [
-				{"name": "region", "type": "string", "required": true,
-				 "options_from": {"node": "cities", "field": "city"}}
-			],
-			"nodes": [
-				{"id": "cities", "component": "xf.sql",
-				 "properties": {"sql": "SELECT city FROM (VALUES (''Omsk''), (''Moscow''), (''Omsk'')) AS cities(city)"}},
-				{"id": "out", "component": "snk.report", "inputs": ["cities"],
-				 "properties": {"title": "Cities", "formats": ["html"], "layout": {
-					 "page": {"orientation": "portrait"},
-					 "rows": [{"blocks": [{"id": "cities", "type": "table", "w": 12, "table": "cities"}]}]
-				 }}}
-			]
-		}'::json where id = $1`, report)
-	require.NoError(t, err)
 
 	session, csrf, err := f.sessions.Create(
 		t.Context(),
@@ -127,12 +105,32 @@ func TestPostgresParameterOptions(t *testing.T) {
 	cached := request(http.MethodGet, path, "", http.StatusOK, withToken)
 	require.JSONEq(t, response.Body.String(), cached.Body.String())
 
-	var runs int
+	require.Equal(t, 1, f.viewCount(t))
+}
 
-	require.NoError(t, f.pool.QueryRow(
-		t.Context(),
-		"select count(*) from runs where report_id=$1 and kind='view'",
-		report,
-	).Scan(&runs))
-	require.Equal(t, 1, runs)
+func optionsReportPath(t *testing.T, f *webRunFixture) string {
+	t.Helper()
+
+	report := f.report(t, "html", true, false)
+	_, err := f.pool.Exec(t.Context(), `
+		update reports set dsl = '{
+			"schema_version": 2, "name": "options", "title": "Options", "evaluation": "false",
+			"live": {"enabled": true},
+			"parameters": [
+				{"name": "region", "type": "string", "required": true,
+				 "options_from": {"node": "cities", "field": "city"}}
+			],
+			"nodes": [
+				{"id": "cities", "component": "xf.sql",
+				 "properties": {"sql": "SELECT city FROM (VALUES (''Omsk''), (''Moscow''), (''Omsk'')) AS cities(city)"}},
+				{"id": "out", "component": "snk.report", "inputs": ["cities"],
+				 "properties": {"title": "Cities", "formats": ["html"], "layout": {
+					 "page": {"orientation": "portrait"},
+					 "rows": [{"blocks": [{"id": "cities", "type": "table", "w": 12, "table": "cities"}]}]
+				 }}}
+			]
+		}'::json where id = $1`, report)
+	require.NoError(t, err)
+
+	return "/api/v1/reports/" + report.String()
 }

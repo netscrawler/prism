@@ -81,3 +81,15 @@ delete from live_results l
 where l.expires_at <= statement_timestamp()
   and not exists (select 1 from runs r where r.id = l.run_id and r.state in ('queued', 'running'))
   and not exists (select 1 from artifacts a where a.run_id = l.run_id);
+
+-- name: GetViewStatus :one
+select l.id, l.revision, l.node_id, l.artifact_id, l.state as cache_state,
+       (l.state = 'running' and r.state in ('queued', 'running'))::boolean as pending,
+       (r.view_cancel_requested_at is not null or coalesce(r.error_code = 'view_superseded', false))::boolean as superseded,
+       (l.expires_at <= statement_timestamp() or
+        (l.artifact_id is not null and (a.id is null or a.expires_at <= statement_timestamp())))::boolean as expired,
+       a.expires_at, coalesce(a.size_bytes, 0)::bigint as size_bytes, coalesce(a.format, '')::text as format
+from live_results l
+join runs r on r.id = l.run_id and r.kind = 'view'
+left join artifacts a on a.run_id = l.run_id and a.id = l.artifact_id
+where l.run_id = sqlc.arg(run_id) and l.report_id = sqlc.arg(report_id);

@@ -70,6 +70,9 @@ var routeRoles = map[string]map[string]bool{
 	"GET /api/v1/reports/{id}": {
 		auth.RoleAdmin: true, auth.RoleEditor: true, auth.RoleViewer: true,
 	},
+	"GET /api/v1/reports/{id}/view-status": {
+		auth.RoleAdmin: true, auth.RoleEditor: true, auth.RoleViewer: true,
+	},
 	"GET /api/v1/reports/{id}/params/{name}/options": {
 		auth.RoleAdmin: true, auth.RoleEditor: true, auth.RoleViewer: true,
 	},

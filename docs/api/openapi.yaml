@@ -3778,6 +3778,67 @@ paths:
           $ref: "#/components/responses/Internal"
         "503":
           $ref: "#/components/responses/LDAPUnavailable"
+  /api/v1/reports/{id}/view-status:
+    get:
+      operationId: getViewStatus
+      summary: Проверить состояние живого дашборда или вариантов параметра
+      description: >-
+        Только чтение конкретного расчёта без запуска, отмены и продления срока.
+        Каждый запрос проверяет доступ наблюдателя к отчёту. Передавайте wait_id
+        только в заголовке. При сетевой ошибке повторяйте только эту проверку.
+        Ответы не кешируются (Cache-Control: no-store).
+      security:
+        - cookieAuth: []
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: {type: string, format: uuid}
+        - name: X-View-Wait
+          in: header
+          required: true
+          schema: {type: string, minLength: 1}
+      responses:
+        "200":
+          description: Готовый ответ исходной операции.
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: "#/components/schemas/DashboardLiveResponse"
+                  - $ref: "#/components/schemas/ParameterOptionsResponse"
+        "202":
+          description: Расчёт продолжается. Возвращается тот же wait_id.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ViewPending"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+          description: Нет доступа, расчёт неизвестен или заголовок отсутствует, повторён, неверен либо принадлежит другой учётке.
+        "409":
+          description: Ошибка расчёта (view_failed), вытеснение (view_superseded) или смена ревизии (view_revision_changed).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "410":
+          description: Срок истёк (view_expired) или файл вариантов недоступен при наличии метаданных (result_unavailable).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "500":
+          $ref: "#/components/responses/Internal"
+        "503":
+          $ref: "#/components/responses/LDAPUnavailable"
   /api/v1/reports/{id}/dashboards/{node_id}/live:
     post:
       operationId: startLiveDashboard
@@ -3785,7 +3846,7 @@ paths:
       description: >-
         Доступен всем, кто видит отчёт, включая viewer. Сервер использует
         текущую ревизию отчёта. Одинаковые запросы разделяют запуск и кеш.
-        Пока запрос обновляется, повторите POST с теми же фильтрами.
+        После 202 передайте свой wait_id в X-View-Wait операции getViewStatus.
       security:
         - cookieAuth: []
           csrfToken: []
@@ -3826,7 +3887,12 @@ paths:
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/DashboardLiveResponse"
+                allOf:
+                  - $ref: "#/components/schemas/ViewAccepted"
+                  - type: object
+                    properties:
+                      result_url: {type: string, format: uri-reference}
+                      no_data: {type: boolean}
         "400":
           $ref: "#/components/responses/BadRequest"
         "401":
@@ -4008,7 +4074,7 @@ paths:
       description: >-
         Доступно всем, кто видит отчёт. Для сессии X-CSRF-Token обязателен.
         При промахе кеша запускается view. Если до 30 секунд вариантов нет,
-        повторите GET. ID ожидающего запуска возвращается его автору.
+        ответ 202 содержит wait_id для getViewStatus. ID запуска видит только автор.
       security:
         - cookieAuth: []
           csrfToken: []
@@ -4028,23 +4094,13 @@ paths:
           content:
             application/json:
               schema:
-                type: object
-                required: [values]
-                properties:
-                  values:
-                    type: array
-                    maxItems: 1000
-                    items: {type: [string, number, boolean]}
+                $ref: "#/components/schemas/ParameterOptionsResponse"
         "202":
           description: Расчёт вариантов продолжается.
           content:
             application/json:
               schema:
-                type: object
-                required: [status]
-                properties:
-                  status: {type: string, const: refreshing}
-                  run_id: {type: string, format: uuid}
+                $ref: "#/components/schemas/ViewAccepted"
         "400":
           $ref: "#/components/responses/BadRequest"
         "401":
@@ -5541,23 +5597,47 @@ components:
               size: {type: integer, minimum: 0}
         code: {type: string}
         message: {type: string}
+    ViewPending:
+      type: object
+      required: [status, wait_id]
+      properties:
+        status: {type: string, const: refreshing}
+        wait_id:
+          type: string
+          minLength: 1
+          description: Непрозрачный идентификатор ожидания для текущей учётки и отчёта.
+    ViewAccepted:
+      allOf:
+        - $ref: "#/components/schemas/ViewPending"
+        - type: object
+          properties:
+            run_id:
+              type: string
+              format: uuid
+              description: ID незавершённого запуска. Доступен только его автору.
+    ParameterOptionsResponse:
+      type: object
+      additionalProperties: false
+      required: [values]
+      properties:
+        values:
+          type: array
+          maxItems: 1000
+          items: {type: [string, number, boolean]}
     DashboardLiveResponse:
       type: object
       additionalProperties: false
       required: [status]
       properties:
-        status: {type: string, enum: [ready, refreshing]}
+        status: {type: string, const: ready}
         result_url:
           type: string
           format: uri-reference
-          description: URL доступного HTML живого результата или версии.
-        no_data:
-          type: boolean
-          description: Доступный результат содержит состояние «нет данных».
-        run_id:
-          type: string
-          format: uuid
-          description: ID незавершённого запуска. Доступен только его автору.
+          description: URL доступного HTML живого результата.
+        no_data: {type: boolean, const: true}
+      oneOf:
+        - required: [result_url]
+        - required: [no_data]
     DashboardVersionMetadata:
       type: object
       additionalProperties: false
@@ -6028,6 +6108,11 @@ components:
         - executor_unavailable
         - queue_full
         - run_timeout
+        - view_failed
+        - view_superseded
+        - view_revision_changed
+        - view_expired
+        - result_unavailable
         - report_changed
         - rate_limited
         - csrf_failed

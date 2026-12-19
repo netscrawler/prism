@@ -487,20 +487,32 @@ export type RunJournalNode = {
     message?: string;
 };
 
-export type DashboardLiveResponse = {
-    status: 'ready' | 'refreshing';
+export type ViewPending = {
+    status: 'refreshing';
     /**
-     * URL доступного HTML живого результата или версии.
+     * Непрозрачный идентификатор ожидания для текущей учётки и отчёта.
      */
-    result_url?: string;
-    /**
-     * Доступный результат содержит состояние «нет данных».
-     */
-    no_data?: boolean;
+    wait_id: string;
+};
+
+export type ViewAccepted = ViewPending & {
     /**
      * ID незавершённого запуска. Доступен только его автору.
      */
     run_id?: string;
+};
+
+export type ParameterOptionsResponse = {
+    values: Array<string | number | boolean>;
+};
+
+export type DashboardLiveResponse = unknown & {
+    status: 'ready';
+    /**
+     * URL доступного HTML живого результата.
+     */
+    result_url?: string;
+    no_data?: true;
 };
 
 export type DashboardVersionMetadata = {
@@ -786,7 +798,7 @@ export type LdapMappingPreview = {
 /**
  * Стабильный машинный код ошибки. Значения не меняются; клиент показывает текст по ним, а не по message.
  */
-export type ErrorCode = 'bad_request' | 'unauthorized' | 'forbidden' | 'permission_denied' | 'not_found' | 'conflict' | 'link_expired' | 'internal' | 'invalid_path_param' | 'invalid_json' | 'body_too_large' | 'unsupported_media_type' | 'unknown_field' | 'invalid_pagination' | 'invalid_query' | 'unknown_filter' | 'if_match_required' | 'invalid_if_match' | 'version_conflict' | 'invalid_credentials' | 'no_role' | 'ldap_unavailable' | 'executor_unavailable' | 'queue_full' | 'run_timeout' | 'report_changed' | 'rate_limited' | 'csrf_failed' | 'unsupported_auth_method' | 'session_required' | 'credential_limit' | 'telegram_already_linked' | 'validation_failed' | 'self_modification_forbidden' | 'password_change_required' | 'last_local_admin' | 'login_taken' | 'name_taken' | 'ldap_immutable' | 'invalid_kind' | 'resource_in_use' | 'entity_key_conflict' | 'connection_name_conflict' | 'secret_name_conflict' | 'script_name_conflict' | 'report_name_conflict' | 'report_archived' | 'confirmation_required' | 'idempotency_conflict' | 'run_in_progress' | 'production_run_in_progress' | 'telegram_not_linked' | 'nothing_to_deliver' | 'secrets_key_unavailable';
+export type ErrorCode = 'bad_request' | 'unauthorized' | 'forbidden' | 'permission_denied' | 'not_found' | 'conflict' | 'link_expired' | 'internal' | 'invalid_path_param' | 'invalid_json' | 'body_too_large' | 'unsupported_media_type' | 'unknown_field' | 'invalid_pagination' | 'invalid_query' | 'unknown_filter' | 'if_match_required' | 'invalid_if_match' | 'version_conflict' | 'invalid_credentials' | 'no_role' | 'ldap_unavailable' | 'executor_unavailable' | 'queue_full' | 'run_timeout' | 'view_failed' | 'view_superseded' | 'view_revision_changed' | 'view_expired' | 'result_unavailable' | 'report_changed' | 'rate_limited' | 'csrf_failed' | 'unsupported_auth_method' | 'session_required' | 'credential_limit' | 'telegram_already_linked' | 'validation_failed' | 'self_modification_forbidden' | 'password_change_required' | 'last_local_admin' | 'login_taken' | 'name_taken' | 'ldap_immutable' | 'invalid_kind' | 'resource_in_use' | 'entity_key_conflict' | 'connection_name_conflict' | 'secret_name_conflict' | 'script_name_conflict' | 'report_name_conflict' | 'report_archived' | 'confirmation_required' | 'idempotency_conflict' | 'run_in_progress' | 'production_run_in_progress' | 'telegram_not_linked' | 'nothing_to_deliver' | 'secrets_key_unavailable';
 
 export type Me = {
     id: string;
@@ -6318,6 +6330,68 @@ export type GetDashboardVersionResponses = {
 
 export type GetDashboardVersionResponse = GetDashboardVersionResponses[keyof GetDashboardVersionResponses];
 
+export type GetViewStatusData = {
+    body?: never;
+    headers: {
+        'X-View-Wait': string;
+    };
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/api/v1/reports/{id}/view-status';
+};
+
+export type GetViewStatusErrors = {
+    /**
+     * Некорректный запрос
+     */
+    400: Error;
+    /**
+     * Нет действующей аутентификации (unauthorized: нет, истекла или завершена сессия) или неверные учётные данные при входе (invalid_credentials: ответ одинаков для неизвестного логина, неверного пароля, блокировки и отключённой учётки).
+     */
+    401: Error;
+    /**
+     * Запрещено (permission_denied — недостаточно прав; csrf_failed — чужой Origin или неверный CSRF-токен; session_required — операция недоступна API-токену)
+     */
+    403: Error;
+    /**
+     * Не найдено
+     */
+    404: Error;
+    /**
+     * Ошибка расчёта (view_failed), вытеснение (view_superseded) или смена ревизии (view_revision_changed).
+     */
+    409: Error;
+    /**
+     * Срок истёк (view_expired) или файл вариантов недоступен при наличии метаданных (result_unavailable).
+     */
+    410: Error;
+    /**
+     * Внутренняя ошибка
+     */
+    500: Error;
+    /**
+     * LDAP недоступен (ldap_unavailable)
+     */
+    503: Error;
+};
+
+export type GetViewStatusError = GetViewStatusErrors[keyof GetViewStatusErrors];
+
+export type GetViewStatusResponses = {
+    /**
+     * Готовый ответ исходной операции.
+     */
+    200: DashboardLiveResponse | ParameterOptionsResponse;
+    /**
+     * Расчёт продолжается. Возвращается тот же wait_id.
+     */
+    202: ViewPending;
+};
+
+export type GetViewStatusResponse = GetViewStatusResponses[keyof GetViewStatusResponses];
+
 export type StartLiveDashboardData = {
     body: {
         period?: ReportRunPeriod;
@@ -6390,7 +6464,10 @@ export type StartLiveDashboardResponses = {
     /**
      * Данные обновляются. При наличии возвращается ссылка на прежний подходящий HTML или последнюю версию. ID запуска видит его автор.
      */
-    202: DashboardLiveResponse;
+    202: ViewAccepted & {
+        result_url?: string;
+        no_data?: boolean;
+    };
 };
 
 export type StartLiveDashboardResponse = StartLiveDashboardResponses[keyof StartLiveDashboardResponses];
@@ -6578,16 +6655,11 @@ export type GetParameterOptionsResponses = {
     /**
      * Первые 1000 уникальных значений в порядке возрастания.
      */
-    200: {
-        values: Array<string | number | boolean>;
-    };
+    200: ParameterOptionsResponse;
     /**
      * Расчёт вариантов продолжается.
      */
-    202: {
-        status: 'refreshing';
-        run_id?: string;
-    };
+    202: ViewAccepted;
 };
 
 export type GetParameterOptionsResponse = GetParameterOptionsResponses[keyof GetParameterOptionsResponses];

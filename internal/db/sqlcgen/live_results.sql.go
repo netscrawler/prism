@@ -60,6 +60,57 @@ func (q *Queries) GetOptionsRun(ctx context.Context, runID pgtype.UUID) (GetOpti
 	return i, err
 }
 
+const getViewStatus = `-- name: GetViewStatus :one
+select l.id, l.revision, l.node_id, l.artifact_id, l.state as cache_state,
+       (l.state = 'running' and r.state in ('queued', 'running'))::boolean as pending,
+       (r.view_cancel_requested_at is not null or coalesce(r.error_code = 'view_superseded', false))::boolean as superseded,
+       (l.expires_at <= statement_timestamp() or
+        (l.artifact_id is not null and (a.id is null or a.expires_at <= statement_timestamp())))::boolean as expired,
+       a.expires_at, coalesce(a.size_bytes, 0)::bigint as size_bytes, coalesce(a.format, '')::text as format
+from live_results l
+join runs r on r.id = l.run_id and r.kind = 'view'
+left join artifacts a on a.run_id = l.run_id and a.id = l.artifact_id
+where l.run_id = $1 and l.report_id = $2
+`
+
+type GetViewStatusParams struct {
+	RunID    pgtype.UUID
+	ReportID pgtype.UUID
+}
+
+type GetViewStatusRow struct {
+	ID         pgtype.UUID
+	Revision   int64
+	NodeID     string
+	ArtifactID pgtype.UUID
+	CacheState string
+	Pending    bool
+	Superseded bool
+	Expired    bool
+	ExpiresAt  pgtype.Timestamptz
+	SizeBytes  int64
+	Format     string
+}
+
+func (q *Queries) GetViewStatus(ctx context.Context, arg GetViewStatusParams) (GetViewStatusRow, error) {
+	row := q.db.QueryRow(ctx, getViewStatus, arg.RunID, arg.ReportID)
+	var i GetViewStatusRow
+	err := row.Scan(
+		&i.ID,
+		&i.Revision,
+		&i.NodeID,
+		&i.ArtifactID,
+		&i.CacheState,
+		&i.Pending,
+		&i.Superseded,
+		&i.Expired,
+		&i.ExpiresAt,
+		&i.SizeBytes,
+		&i.Format,
+	)
+	return i, err
+}
+
 const lockViewRunCancellation = `-- name: LockViewRunCancellation :one
 select (view_cancel_requested_at is not null)::boolean as requested
 from runs where id = $1 and kind = 'view' and state = 'running'

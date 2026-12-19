@@ -110,11 +110,7 @@ func TestPostgresLiveDashboard(t *testing.T) {
 		http.StatusAccepted,
 	)
 
-	var first struct {
-		RunID uuid.UUID `json:"run_id"`
-	}
-
-	require.NoError(t, json.Unmarshal(accepted.Body.Bytes(), &first))
+	first := acceptedView(t, accepted)
 	require.NotEqual(t, uuid.Nil, first.RunID)
 
 	runPath := "/api/v1/runs/" + first.RunID.String()
@@ -123,8 +119,8 @@ func TestPostgresLiveDashboard(t *testing.T) {
 	require.JSONEq(
 		t,
 		fmt.Sprintf(
-			`{"status":"refreshing","run_id":%q,"result_url":%q}`,
-			first.RunID,
+			`{"status":"refreshing","run_id":%q,"wait_id":%q,"result_url":%q}`,
+			first.RunID, first.WaitID,
 			base+"/versions/"+oldRunID.String(),
 		),
 		accepted.Body.String(),
@@ -137,8 +133,16 @@ func TestPostgresLiveDashboard(t *testing.T) {
 		"{}",
 		http.StatusAccepted,
 	)
-	require.JSONEq(t, fmt.Sprintf(`{"status":"refreshing","result_url":%q}`,
-		base+"/versions/"+oldRunID.String()), joined.Body.String())
+	second := acceptedView(t, joined)
+	require.JSONEq(
+		t,
+		fmt.Sprintf(
+			`{"status":"refreshing","wait_id":%q,"result_url":%q}`,
+			second.WaitID,
+			base+"/versions/"+oldRunID.String(),
+		),
+		joined.Body.String(),
+	)
 
 	fullReport := f.report(t, "html", true, false)
 
@@ -221,6 +225,15 @@ func TestPostgresLiveDashboard(t *testing.T) {
 		fmt.Sprintf(`{"status":"ready","result_url":%q}`, cached.ResultURL),
 		ready.Body.String(),
 	)
+
+	status = f.viewStatus(
+		t,
+		"/api/v1/reports/"+report.String(),
+		otherToken,
+		second.WaitID,
+	)
+	require.Equal(t, http.StatusOK, status.Code)
+	require.JSONEq(t, ready.Body.String(), status.Body.String())
 
 	opened := request(
 		http.MethodGet,

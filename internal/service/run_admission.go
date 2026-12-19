@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"crypto/cipher"
 	"errors"
 	"log/slog"
 	"time"
@@ -25,11 +26,12 @@ const (
 
 // RunAdmission принимает запуск пользователя и сохраняет запись до подтверждения.
 type RunAdmission struct {
-	pool      db.TxBeginner
-	queue     *runqueue.Queue
-	ready     func() bool
-	snapshots store.RunSnapshots
-	log       *slog.Logger
+	waitCipher cipher.AEAD
+	pool       db.TxBeginner
+	queue      *runqueue.Queue
+	ready      func() bool
+	snapshots  store.RunSnapshots
+	log        *slog.Logger
 }
 
 // NewRunAdmission связывает входы пользователя с очередью PostgreSQL.
@@ -41,11 +43,12 @@ func NewRunAdmission(
 	log *slog.Logger,
 ) *RunAdmission {
 	return &RunAdmission{
-		pool:      pool,
-		queue:     queue,
-		ready:     ready,
-		snapshots: snapshots,
-		log:       log,
+		waitCipher: newViewCipher(),
+		pool:       pool,
+		queue:      queue,
+		ready:      ready,
+		snapshots:  snapshots,
+		log:        log,
 	}
 }
 

@@ -21,6 +21,7 @@ type dashboardLiveInput struct {
 
 type dashboardLiveResponse struct {
 	Status    string    `json:"status"`
+	WaitID    string    `json:"wait_id,omitempty"`
 	ResultURL string    `json:"result_url,omitempty"`
 	NoData    bool      `json:"no_data,omitempty"`
 	RunID     uuid.UUID `json:"run_id,omitzero"`
@@ -58,35 +59,46 @@ func (h *RunsHandler) RefreshDashboard(maxBodyBytes int64) http.HandlerFunc {
 			return
 		}
 
-		code := http.StatusOK
-		reply := dashboardLiveResponse{
-			Status: "ready", NoData: result.NoData, RunID: result.RunID,
-		}
-
-		if result.Refreshing {
-			code, reply.Status = http.StatusAccepted, "refreshing"
-		}
-
-		switch {
-		case result.ResultID != uuid.Nil && !result.NoData:
-			reply.ResultURL = fmt.Sprintf(
-				"/api/v1/reports/%s/dashboards/%s/live/%s",
-				reportID,
-				nodeID,
-				result.ResultID,
-			)
-
-		case result.FallbackRunID != uuid.Nil:
-			reply.ResultURL = fmt.Sprintf(
-				"/api/v1/reports/%s/dashboards/%s/versions/%s",
-				reportID,
-				nodeID,
-				result.FallbackRunID,
-			)
-		}
-
-		respondJSON(w, r, h.log, code, reply, "write dashboard live response")
+		h.writeLive(w, r, reportID, nodeID, result)
 	}
+}
+
+func (h *RunsHandler) writeLive(
+	w http.ResponseWriter,
+	r *http.Request,
+	reportID uuid.UUID,
+	nodeID string,
+	result service.DashboardLiveAdmission,
+) {
+	code := http.StatusOK
+	reply := dashboardLiveResponse{
+		Status: "ready", NoData: result.NoData, RunID: result.RunID,
+	}
+
+	if result.WaitID != "" {
+		reply.WaitID = result.WaitID
+		code, reply.Status = http.StatusAccepted, "refreshing"
+	}
+
+	switch {
+	case result.ResultID != uuid.Nil && !result.NoData:
+		reply.ResultURL = fmt.Sprintf(
+			"/api/v1/reports/%s/dashboards/%s/live/%s",
+			reportID,
+			nodeID,
+			result.ResultID,
+		)
+
+	case result.FallbackRunID != uuid.Nil:
+		reply.ResultURL = fmt.Sprintf(
+			"/api/v1/reports/%s/dashboards/%s/versions/%s",
+			reportID,
+			nodeID,
+			result.FallbackRunID,
+		)
+	}
+
+	respondJSON(w, r, h.log, code, reply, "write dashboard live response")
 }
 
 func (h *RunsHandler) writeDashboardLiveError(

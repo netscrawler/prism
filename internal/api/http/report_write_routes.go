@@ -97,6 +97,11 @@ func registerReportReadRoutes(
 	r.Get("/reports", auth.PermReportsRead, reports.List)
 	r.Get("/reports/{id}", auth.PermReportsRead, reports.Get)
 	r.Get(
+		"/reports/{id}/view-status",
+		auth.PermReportsRead,
+		deps.Runs.ViewStatus,
+	)
+	r.Get(
 		"/reports/{id}/params/{name}/options",
 		auth.PermReportsRead,
 		deps.Runs.ParameterOptions(publicOrigin),
