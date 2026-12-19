@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { initialPeriod, resolvePeriod } from './period';
+import { displayedPeriod, initialPeriod, resolvePeriod } from './period';
 
 const range = (from: string, to: string, zone = 'Europe/Berlin') =>
   resolvePeriod({ ...initialPeriod('custom'), from, to }, zone);
@@ -40,4 +40,23 @@ it('проверяет обе границы и фактическую длит�
     expect(result.period).toBeUndefined();
     expect(result.error).toBeTruthy();
   }
+});
+
+it('сохраняет точные границы снимка при переводе в часовой пояс отчётов', () => {
+  const zone = 'Europe/Berlin';
+  const period = { from: '2026-10-25T00:15:01.123456789Z', to: '2026-10-25T01:15:30Z' };
+  const saved = { ...period, preset: 'today' as const };
+  const draft = displayedPeriod(saved, zone);
+  expect(draft).toMatchObject({
+    from: '2026-10-25T02:15',
+    to: '2026-10-25T02:15',
+    fromOffset: '+02:00',
+    toOffset: '+01:00',
+  });
+  expect(resolvePeriod(draft, zone).period).toEqual(period);
+});
+
+it('не округляет интервал короче миллисекунды до нуля', () => {
+  const period = { from: '2026-10-25T00:15:01.123456788Z', to: '2026-10-25T00:15:01.123456789Z' };
+  expect(resolvePeriod(displayedPeriod(period, 'UTC'), 'UTC').period).toEqual(period);
 });

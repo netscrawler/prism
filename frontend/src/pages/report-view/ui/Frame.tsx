@@ -1,9 +1,17 @@
 import { useElementSize } from '@mantine/hooks';
-import { Maximize, Minimize } from 'lucide-react';
-import { useState } from 'react';
+import { CircleAlert, Maximize, Minimize } from 'lucide-react';
+import { useEffectEvent, useLayoutEffect, useRef, useState } from 'react';
 import { readReport } from '../../../entities/report';
-import { getDashboardVersion, getLiveDashboard, readError } from '../../../shared/api';
+import { can, useSession, useSessionState } from '../../../entities/session';
+import {
+  type ResolveDashboardClickResponse,
+  getDashboardVersion,
+  getLiveDashboard,
+  readError,
+} from '../../../shared/api';
 import { linkTo } from '../../../shared/routes';
+import { RequestId } from '../../../shared/ui/RequestId';
+import { clickFields, resolveClick, uuid } from '../model/actions';
 import styles from './Report.module.css';
 
 export function versionPath(url: string, origin: string, id: string, node: string, runId: string) {
@@ -26,7 +34,7 @@ export function resultPath(
   if (
     (kind !== 'live' && !(pending && kind === 'versions')) ||
     !resultId ||
-    !/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(resultId) ||
+    !uuid.test(resultId) ||
     src !== base + '/' + kind + '/' + resultId
   )
     throw new Error('Недопустимый адрес результата.');
@@ -75,14 +83,107 @@ export async function checkFrame(
 // Ширина альбомного листа 297 мм при 96 dpi с запасом на полосу прокрутки.
 const sheetWidth = 1144;
 
-type Props = { src: string; title: string; visible: boolean; onLoad: () => void };
-export function Frame({ src, title, visible, onLoad }: Props) {
+type Props = {
+  id: string;
+  node: string;
+  src: string;
+  title: string;
+  visible: boolean;
+  onLoad: () => void;
+  onUnavailable: (error: Error) => void;
+  onAction: (
+    action: Exclude<ResolveDashboardClickResponse, { action: 'url' }>,
+    signal: AbortSignal,
+  ) => Promise<void>;
+};
+
+type Failure = Error & Partial<ReturnType<typeof readError>>;
+
+export function Frame({ id, node, src, title, visible, onLoad, onAction, onUnavailable }: Props) {
+  const iframe = useRef<HTMLIFrameElement>(null);
+  const { version } = useSessionState();
+  const full = can(useSession(), 'edit_reports');
+  const [notice, setNotice] = useState<Failure | string>();
+  const perform = useEffectEvent(
+    async (fields: NonNullable<ReturnType<typeof clickFields>>, signal: AbortSignal) => {
+      setNotice(undefined);
+      try {
+        const action = await resolveClick(
+          id,
+          node,
+          resultPath(src, location.origin, id, node, true),
+          fields,
+          signal,
+        );
+        if (signal.aborted) return;
+        if (action.action !== 'url') return await onAction(action, signal);
+        if (!window.open(action.url, '_blank', 'noopener,noreferrer')) setNotice(action.url);
+      } catch (reason) {
+        if (signal.aborted) return;
+        const error: Failure =
+          reason instanceof Error ? reason : new Error('Не удалось выполнить действие.');
+        if (error.status === 404) {
+          try {
+            await readReport(id, full, signal);
+          } catch (source) {
+            if (
+              !signal.aborted &&
+              source instanceof Error &&
+              'status' in source &&
+              (source.status === 403 || source.status === 404)
+            )
+              return onUnavailable(source);
+          }
+        }
+        if (!signal.aborted) setNotice(error);
+      }
+    },
+  );
+
+  useLayoutEffect(() => {
+    if (!visible) return;
+    let active: AbortController | undefined;
+    function receive(event: MessageEvent<unknown>) {
+      if (!event.source || event.source !== iframe.current?.contentWindow) return;
+      const fields = clickFields(event.data);
+      if (!fields) return;
+      active?.abort();
+      active = new AbortController();
+      void perform(fields, active.signal);
+    }
+    window.addEventListener('message', receive);
+    return () => {
+      active?.abort();
+      window.removeEventListener('message', receive);
+    };
+  }, [id, node, src, version, visible]);
+
   const { ref, width } = useElementSize();
   const [original, setOriginal] = useState(false);
   const narrow = width > 0 && width < sheetWidth;
   const scale = narrow && !original ? width / sheetWidth : 1;
   return (
     <>
+      {visible &&
+        notice &&
+        (typeof notice === 'string' ? (
+          <span role="status">
+            <a className={styles.back} href={notice} target="_blank" rel="noopener noreferrer">
+              Открыть ссылку
+            </a>
+          </span>
+        ) : (
+          <div role="alert">
+            <CircleAlert size={15} aria-hidden /> {notice.message}
+            {(notice.status === 400 || notice.status === 422) &&
+              notice.fields?.map((field, i) => (
+                <div key={i}>
+                  {field.field ?? field.path} {field.message ?? field.code}
+                </div>
+              ))}
+            {notice.requestId && <RequestId requestId={notice.requestId} />}
+          </div>
+        ))}
       {narrow && visible && (
         <button type="button" onClick={() => setOriginal(!original)}>
           {original ? (
@@ -107,6 +208,7 @@ export function Frame({ src, title, visible, onLoad }: Props) {
         }}
       >
         <iframe
+          ref={iframe}
           onLoad={onLoad}
           sandbox="allow-scripts"
           title={title}

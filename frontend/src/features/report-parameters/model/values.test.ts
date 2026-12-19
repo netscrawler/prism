@@ -50,3 +50,9 @@ it('сравнивает доли секунды с учётом смещени�
   expect(resolveValues([f], { p5: '2026-01-01T13:00:00.123100+01:00' }).params).toBeUndefined();
   expect(resolveValues([f], { p5: '2026-01-01T13:00:00.123900+01:00' }).params).toBeDefined();
 });
+
+it('отличает пустую строку из действия от отсутствующего значения', () => {
+  const city = { ...fields[0]!, default: 'Омск' };
+  expect(resolveValues([city], { p0: '' }).params).toBe('{"p0":""}');
+  expect(resolveValues([city], {}).params).toBeUndefined();
+});

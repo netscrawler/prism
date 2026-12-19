@@ -7,6 +7,7 @@ import { can, useSession, useSessionState } from '../../../entities/session';
 import { Parameters, type ParameterDraft } from '../../../features/report-parameters';
 import type { readError } from '../../../shared/api';
 import { RequestId } from '../../../shared/ui/RequestId';
+import { liveContext, type ShowAction } from '../model/filters';
 import { intervals, schedule } from '../model/refresh';
 import { checkFrame, Frame, resultPath } from './Frame';
 import styles from './Report.module.css';
@@ -21,6 +22,8 @@ type Props = {
   revision: string;
   ttl: number;
   onDisabled: () => void;
+  showAction: ShowAction;
+  initialInterval?: number;
 };
 type Failure = Error &
   Partial<Pick<ReturnType<typeof readError>, 'status' | 'fields' | 'requestId' | 'retryAfter'>> & {
@@ -38,7 +41,16 @@ type LiveState = {
   until?: number;
 };
 
-export function Live({ form, node, title, revision, ttl, onDisabled }: Props) {
+export function Live({
+  form,
+  node,
+  title,
+  revision,
+  ttl,
+  onDisabled,
+  showAction,
+  initialInterval = 0,
+}: Props) {
   const { reportId: id, onUnavailable } = form;
   const { version } = useSessionState();
   const full = can(useSession(), 'edit_reports');
@@ -53,7 +65,7 @@ export function Live({ form, node, title, revision, ttl, onDisabled }: Props) {
     queryFn: skipToken,
     initialData: () => {
       const limit = client.getQueryData<LiveState>(retryKey);
-      return limit?.until && limit.until > Date.now() ? limit : { interval: 0 };
+      return limit?.until && limit.until > Date.now() ? limit : { interval: initialInterval };
     },
   });
   const { applied, pending, frame, finished, interval, error, until } = state;
@@ -261,6 +273,15 @@ export function Live({ form, node, title, revision, ttl, onDisabled }: Props) {
             key={frame.src + ':' + finished}
             src={frame.src}
             title={title + ' · ' + (pending ? 'Прежние данные' : 'Сейчас')}
+            id={id}
+            node={node}
+            onUnavailable={onUnavailable}
+            onAction={async (action, signal) => {
+              if (action.action === 'open_report') return showAction(action);
+              if (!applied) throw new Error('Обновите данные.');
+              const context = await liveContext(id, node, frame, applied, signal);
+              if (!signal.aborted) showAction(action, context, interval);
+            }}
             visible={visible}
             onLoad={() => void check.refetch()}
           />

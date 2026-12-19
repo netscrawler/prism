@@ -1,4 +1,5 @@
 import type { ReportRunPeriod } from '../../../shared/api';
+import { instant } from './values';
 
 export type PeriodDraft = {
   preset: string;
@@ -6,10 +7,46 @@ export type PeriodDraft = {
   to: string;
   fromOffset: string;
   toOffset: string;
+  fromExact?: string;
+  toExact?: string;
 };
 
 export function initialPeriod(preset: string): PeriodDraft {
   return { preset, from: '', to: '', fromOffset: '', toOffset: '' };
+}
+
+function zoneFormatter(zone: string) {
+  return new Intl.DateTimeFormat('en', {
+    timeZone: zone,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23',
+    timeZoneName: 'longOffset',
+  });
+}
+
+function offset(name?: string) {
+  return name?.slice(3) || '+00:00';
+}
+
+export function displayedPeriod(period: ReportRunPeriod, zone: string): PeriodDraft {
+  if (!('from' in period)) return initialPeriod(period.preset);
+  const formatter = zoneFormatter(zone);
+  const draft = initialPeriod('custom');
+  for (const field of ['from', 'to'] as const) {
+    const parts = formatter.formatToParts(Date.parse(period[field]));
+    const { year, month, day, hour, minute, timeZoneName } = Object.fromEntries(
+      parts.map(({ type, value }) => [type, value]),
+    );
+    draft[field] = year + '-' + month + '-' + day + 'T' + hour + ':' + minute;
+    draft[`${field}Offset`] = offset(timeZoneName);
+    // Ввод по минутам, но до редактирования сохраняем исходный RFC 3339 со всеми долями секунды.
+    draft[`${field}Exact`] = period[field];
+  }
+  return draft;
 }
 
 type Resolution = {
@@ -27,13 +64,14 @@ export function resolvePeriod(draft: PeriodDraft, zone: string): Resolution {
   if (preset !== 'custom') return { error: 'Выберите период.' };
   let formatter: Intl.DateTimeFormat;
   try {
-    formatter = new Intl.DateTimeFormat('en', { timeZone: zone, timeZoneName: 'longOffset' });
+    formatter = zoneFormatter(zone);
   } catch {
     return { error: 'Неизвестный часовой пояс отчётов.' };
   }
   function offsetAt(time: number) {
-    const name = formatter.formatToParts(time).find((part) => part.type === 'timeZoneName')?.value;
-    return name?.slice(3) || '+00:00';
+    return offset(
+      formatter.formatToParts(time).find((part) => part.type === 'timeZoneName')?.value,
+    );
   }
   function offsets(local: string) {
     const wall = Date.parse(local + 'Z');
@@ -59,9 +97,18 @@ export function resolvePeriod(draft: PeriodDraft, zone: string): Resolution {
   const end = toOffsets.length === 1 ? toOffsets[0] : draft.toOffset;
   if (!start || !end || !fromOffsets.includes(start) || !toOffsets.includes(end))
     return { ...choices, error: 'Время повторяется. Выберите смещение UTC.' };
-  const period = { from: from + ':00' + start, to: to + ':00' + end };
-  const minutes = (Date.parse(period.to) - Date.parse(period.from)) / 60000;
-  if (minutes <= 0) return { ...choices, error: 'Начало должно быть раньше конца периода.' };
-  if (minutes > 366 * 1440) return { ...choices, error: 'Период не может превышать 366 суток.' };
-  return { ...choices, period, minutes };
+  const period = {
+    from: draft.fromExact ?? from + ':00' + start,
+    to: draft.toExact ?? to + ':00' + end,
+  };
+  const duration = instant(period.to) - instant(period.from);
+  const minute = 60_000_000_000n;
+  if (duration <= 0n) return { ...choices, error: 'Начало должно быть раньше конца периода.' };
+  if (duration > 366n * 1440n * minute)
+    return { ...choices, error: 'Период не может превышать 366 суток.' };
+  return {
+    ...choices,
+    period,
+    minutes: duration % minute === 0n ? Number(duration / minute) : undefined,
+  };
 }

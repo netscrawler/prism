@@ -1,7 +1,7 @@
 // Тип значения задаёт объявление параметра. До его проверки сохраняем лексему числа.
-export async function readPrecise(response: Response): Promise<unknown> {
+export async function readPrecise(response: Response | string): Promise<unknown> {
   return JSON.parse(
-    await response.text(),
+    typeof response === 'string' ? response : await response.text(),
     (_key: string, value: unknown, context?: { source?: string }) => {
       if (typeof value !== 'number') return value;
       if (context?.source) return context.source;

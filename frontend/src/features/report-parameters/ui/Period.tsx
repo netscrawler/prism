@@ -27,6 +27,7 @@ export function Period({
   const { minutes, error, fromOffsets, toOffsets } = resolved;
   function boundary(field: 'from' | 'to', offsets: string[] = []) {
     const offset = field === 'from' ? 'fromOffset' : 'toOffset';
+    const exact = field === 'from' ? 'fromExact' : 'toExact';
     return (
       <>
         <label>
@@ -35,7 +36,9 @@ export function Period({
             type="datetime-local"
             required
             value={draft[field]}
-            onChange={(event) => onChange({ ...draft, [field]: event.target.value, [offset]: '' })}
+            onChange={(event) =>
+              onChange({ ...draft, [field]: event.target.value, [offset]: '', [exact]: undefined })
+            }
           />
         </label>
         {offsets.length > 1 && (
@@ -44,7 +47,9 @@ export function Period({
             <select
               required
               value={draft[offset]}
-              onChange={(event) => onChange({ ...draft, [offset]: event.target.value })}
+              onChange={(event) =>
+                onChange({ ...draft, [offset]: event.target.value, [exact]: undefined })
+              }
             >
               <option value="">Выберите смещение</option>
               {offsets.map((value) => (

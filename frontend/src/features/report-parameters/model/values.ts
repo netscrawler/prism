@@ -1,7 +1,16 @@
 import type { ReportParameterViewer as Field, ReportRunPeriod } from '../../../shared/api';
 
-export function defaults(fields: Field[]) {
-  return Object.fromEntries(fields.map((f) => [f.name, String(f.default ?? '')]));
+export type FieldValues = Record<string, string | undefined>;
+
+export function defaults(fields: Field[], input?: FieldValues): FieldValues {
+  return Object.fromEntries(
+    fields.map(({ name, type, default: fallback }) => {
+      const raw = input && Object.hasOwn(input, name) ? input[name] : fallback;
+      const value = raw == null ? undefined : String(raw);
+      // В снимке Go сериализует календарную дату как полночь UTC.
+      return [name, type === 'date' ? value?.replace(/T00:00:00Z$/, '') : value];
+    }),
+  );
 }
 
 function dateValid(value: string) {
@@ -14,13 +23,13 @@ function dateValid(value: string) {
 }
 
 // Сервер сравнивает время до наносекунд, Date.parse отбрасывает доли после миллисекунд.
-function instant(value: string) {
+export function instant(value: string) {
   const fraction = value.match(/\.(\d+)/)?.[1] ?? '';
   return BigInt(Date.parse(value)) * 1000000n + BigInt(fraction.padEnd(9, '0').slice(3, 9));
 }
 
-function validate(f: Field, v: string) {
-  if (!v) return f.required ? 'Заполните поле.' : undefined;
+function validate(f: Field, v: string | undefined) {
+  if (v === undefined) return f.required ? 'Заполните поле.' : undefined;
   if (f.enum && !f.enum.some((item) => String(item) === v)) return 'Выберите значение из списка.';
   let compare: (bound: string | number) => number;
   switch (f.type) {
@@ -57,14 +66,14 @@ function validate(f: Field, v: string) {
 }
 
 // Готовый JSON для bodySerializer SDK. Числа вставляем только после проверки синтаксиса.
-export function resolveValues(fields: Field[], draft: Record<string, string>) {
+export function resolveValues(fields: Field[], draft: FieldValues) {
   const errors: Record<string, string> = Object.create(null);
   const entries: string[] = [];
   for (const f of fields) {
-    const v = draft[f.name] ?? '';
+    const v = draft[f.name];
     const error = validate(f, v);
     if (error) errors[f.name] = error;
-    else if (v !== '') {
+    else if (v !== undefined) {
       const raw = ['number', 'integer', 'boolean'].includes(f.type) ? v : JSON.stringify(v);
       entries.push(JSON.stringify(f.name) + ':' + raw);
     }

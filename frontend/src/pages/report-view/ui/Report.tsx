@@ -7,18 +7,25 @@ import {
   LoaderCircle,
   PauseCircle,
 } from 'lucide-react';
-import { useLayoutEffect, useRef } from 'react';
+import { useId, useLayoutEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { Link, useLocation, useNavigate } from 'react-router';
 import { readReport, selectOutput } from '../../../entities/report';
 import { JournalLink } from '../../../entities/run';
-import { Parameters, type ParameterDraft } from '../../../features/report-parameters';
+import {
+  displayedPeriod,
+  Parameters,
+  type ParameterDraft,
+} from '../../../features/report-parameters';
 import { can, useSession, useSessionState } from '../../../entities/session';
 import { linkTo } from '../../../shared/routes';
 import { RequestId } from '../../../shared/ui/RequestId';
+import type { ShowAction } from '../model/filters';
 import { Live } from './Live';
 import { History } from './History';
 import styles from './Report.module.css';
+
+type Transfer = Partial<ParameterDraft> & { interval?: number; filter: boolean };
 
 export function Report({
   id,
@@ -85,8 +92,44 @@ export function Report({
       ? linkTo('/reports/:id/dashboards/:node', { id, node: selected.node_id })
       : undefined;
   const now = dashboard && !runId && !location?.historyOnly;
+  const actionKey = useId();
+  const { data: transfer } = useQuery<Transfer>({
+    queryKey: ['report-parameters', version, id, 'action', location?.actionKey],
+    queryFn: skipToken,
+  });
+  const historyState = { fromCatalog: location?.fromCatalog, historyOnly: true };
+  function disabled() {
+    if (selected)
+      void navigate(linkTo('/reports/:id/dashboards/:node', { id, node: selected.node_id }), {
+        replace: true,
+        state: { ...historyState, disabled: true },
+      });
+  }
+  const showAction: ShowAction = (action, context, interval) => {
+    const filter = action.action === 'filter';
+    const target = filter ? id : action.report_id;
+    const path = filter ? dashboard : linkTo('/reports/:id', { id: target });
+    if (!path) return disabled();
+    const params = filter ? { ...context?.params, ...action.params } : action.params;
+    const period = filter && context?.period;
+    const seed: Transfer = {
+      filter,
+      interval,
+      draft: period ? displayedPeriod(period, me.report_timezone) : undefined,
+      values: Object.fromEntries(
+        Object.entries(params).map(([name, value]) => [name, String(value ?? '')]),
+      ),
+    };
+    queries.setQueryData(['report-parameters', version, target, 'action', actionKey], seed);
+    void navigate(path, {
+      replace: filter,
+      state: { actionKey, fromCatalog: filter && location?.fromCatalog },
+    });
+  };
   const form = data && {
-    initial: queries.getQueryData<ParameterDraft>(entry),
+    initial:
+      queries.getQueryData<ParameterDraft>(entry) ??
+      (transfer?.filter && !now ? undefined : transfer),
     remember: (input: ParameterDraft) => {
       queries.setQueryData(entry, input);
     },
@@ -106,7 +149,6 @@ export function Report({
     (data.presets || data.parameters.length > 0) ? (
       <Parameters key={JSON.stringify([version, id, data.revision])} {...form} />
     ) : null;
-  const historyState = { fromCatalog: location?.fromCatalog, historyOnly: true };
   const back = (
     <>
       <ArrowLeft size={15} aria-hidden />К каталогу
@@ -221,6 +263,11 @@ export function Report({
               </Link>
             </nav>
           )}
+          {(location?.disabled || (transfer?.filter && !dashboard)) && (
+            <p role="status">
+              <PauseCircle size={15} aria-hidden /> Живой режим выключен. Открыта история.
+            </p>
+          )}
           {selected?.dashboard && parameters ? (
             <details className={styles.receipt}>
               <summary>Параметры нового получения</summary>
@@ -241,7 +288,9 @@ export function Report({
               title={selected.title}
               revision={data.revision}
               ttl={data.liveTtl}
-              onDisabled={() => void navigate(dashboard, { replace: true, state: historyState })}
+              showAction={showAction}
+              initialInterval={transfer?.interval}
+              onDisabled={disabled}
             />
           ) : selected.dashboard ? (
             <History
@@ -249,6 +298,7 @@ export function Report({
               node={selected.node_id}
               title={selected.title}
               runId={runId}
+              showAction={showAction}
               onUnavailable={setUnavailable}
             />
           ) : (

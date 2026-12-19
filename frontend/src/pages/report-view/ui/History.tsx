@@ -2,16 +2,12 @@ import { useQuery } from '@tanstack/react-query';
 import { CircleAlert, LoaderCircle, RefreshCw } from 'lucide-react';
 import { useLayoutEffect } from 'react';
 import { Link, useLocation } from 'react-router';
-import { readPrecise } from '../../../entities/report';
 import { runDate } from '../../../entities/run';
 import { can, useSession, useSessionState } from '../../../entities/session';
-import {
-  listDashboardVersions,
-  readError,
-  type DashboardVersionMetadata,
-} from '../../../shared/api';
+import type { DashboardVersionMetadata } from '../../../shared/api';
 import { linkTo } from '../../../shared/routes';
 import { RequestId } from '../../../shared/ui/RequestId';
+import { readVersions, type ShowAction } from '../model/filters';
 import { Frame, checkFrame } from './Frame';
 import styles from './Report.module.css';
 
@@ -20,6 +16,7 @@ type Props = {
   node: string;
   title: string;
   runId?: string;
+  showAction: ShowAction;
   onUnavailable: (error: Error) => void;
 };
 
@@ -38,7 +35,7 @@ function Caption({ item }: { item: DashboardVersionMetadata }) {
   );
 }
 
-export function History({ id, node, title, runId, onUnavailable }: Props) {
+export function History({ id, node, title, runId, onUnavailable, showAction }: Props) {
   const { key } = useLocation();
   const { version } = useSessionState();
   const full = can(useSession(), 'edit_reports');
@@ -47,28 +44,15 @@ export function History({ id, node, title, runId, onUnavailable }: Props) {
     gcTime: 0,
     retry: false,
     queryFn: async ({ signal }) => {
-      const path = { id, node_id: node };
-      const list = await listDashboardVersions({ path, signal, parseAs: 'stream' });
-      if (!list.response?.ok) throw readError(list);
-      const items = await readPrecise(list.response).catch(() => null);
-      if (!Array.isArray(items)) throw new Error('Не удалось прочитать историю.');
-      return items.map((item: DashboardVersionMetadata) => {
-        if (
-          typeof item?.run_id !== 'string' ||
-          !item.params ||
-          typeof item.params !== 'object' ||
-          typeof item.created_at !== 'string'
-        )
-          throw new Error('Не удалось прочитать историю.');
-        return {
-          item,
-          href: linkTo('/reports/:id/dashboards/:node/versions/:runId', {
-            id,
-            node,
-            runId: item.run_id,
-          }),
-        };
-      });
+      const items = await readVersions(id, node, signal);
+      return items.map((item) => ({
+        item,
+        href: linkTo('/reports/:id/dashboards/:node/versions/:runId', {
+          id,
+          node,
+          runId: item.run_id,
+        }),
+      }));
     },
   });
   const rows =
@@ -167,6 +151,10 @@ export function History({ id, node, title, runId, onUnavailable }: Props) {
           key={selected.href + ':' + listQuery.dataUpdatedAt}
           src={'/api/v1' + selected.href}
           title={title + ' · ' + runDate(selected.item.created_at)}
+          id={id}
+          node={node}
+          onUnavailable={onUnavailable}
+          onAction={async (action) => showAction(action, selected.item)}
           visible={!pending}
           onLoad={() => void check.refetch()}
         />

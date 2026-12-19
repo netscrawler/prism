@@ -2,14 +2,14 @@ import { useId, useLayoutEffect, useState } from 'react';
 import { RotateCcw } from 'lucide-react';
 import type { FieldError, ReportParameterViewer as Field } from '../../../shared/api';
 import { initialPeriod, resolvePeriod, type PeriodDraft } from '../model/period';
-import { defaults, resolveValues, snapshot } from '../model/values';
+import { defaults, resolveValues, snapshot, type FieldValues } from '../model/values';
 import { Period } from './Period';
 import { Options } from './Options';
 import styles from './Parameters.module.css';
 
-export type ParameterDraft = { draft: PeriodDraft; values: Record<string, string> };
+export type ParameterDraft = { draft: PeriodDraft; values: FieldValues };
 type Props = {
-  initial?: ParameterDraft;
+  initial?: Partial<ParameterDraft>;
   remember?: (input: ParameterDraft) => void;
   onUnavailable?: (error: Error & { requestId?: string }) => void;
   zone: string;
@@ -46,14 +46,18 @@ export function Parameters({
   const prefix = useId();
   const preset =
     defaultPeriod && presets?.includes(defaultPeriod) ? defaultPeriod : (presets?.[0] ?? 'custom');
-  const reset = () => ({ draft: initialPeriod(preset), values: defaults(fields) });
-  const [{ draft, values }, setInput] = useState(() => initial ?? reset());
+  const reset = (input?: Partial<ParameterDraft>) => ({
+    draft: input?.draft ?? initialPeriod(preset),
+    values: defaults(fields, input?.values),
+  });
+  const [{ draft, values }, setInput] = useState(() => reset(initial));
   function update(input: ParameterDraft) {
     setInput(input);
     remember?.(input);
   }
   const resolved = presets ? resolvePeriod(draft, zone) : {};
   const { period } = resolved;
+  if (period && 'from' in period && (draft.fromExact || draft.toExact)) actual = period;
   const { params, errors: localErrors } = resolveValues(fields, values);
   const valid = params !== undefined && (!presets || !!period);
   const json = valid ? snapshot(params, period) : null;
@@ -127,16 +131,21 @@ export function Parameters({
           />
         )}
         {controls.map(({ f, title, key, messages }) => {
-          const select = (v: string) => update({ draft, values: { ...values, [f.name]: v } });
+          const value = values[f.name];
+          const select = (v: string | undefined) =>
+            update({ draft, values: { ...values, [f.name]: v } });
           const error = localErrors[f.name];
           const input = {
             id: key,
-            required: f.required,
-            value: values[f.name] ?? '',
+            required: f.required && (f.enum !== undefined || value !== ''),
+            // Префикс отличает пустую строку в enum от пропуска.
+            value: f.enum && value !== undefined ? '=' + value : (value ?? ''),
             'aria-describedby': key + '-info',
             'aria-invalid': Boolean(error || messages.length),
             onChange: (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) =>
-              select(e.target.value),
+              select(
+                f.enum && e.target.value ? e.target.value.slice(1) : e.target.value || undefined,
+              ),
           };
           return (
             <div className={styles.field} key={f.name}>
@@ -149,8 +158,8 @@ export function Parameters({
                   <option value="">Не задано</option>
                   {f.enum ? (
                     f.enum.map((v) => (
-                      <option key={v} value={v}>
-                        {v}
+                      <option key={String(v)} value={'=' + v}>
+                        {v === '' ? 'Пустая строка' : String(v)}
                       </option>
                     ))
                   ) : (
@@ -167,7 +176,13 @@ export function Parameters({
                   inputMode={
                     f.type === 'integer' ? 'numeric' : f.type === 'number' ? 'decimal' : undefined
                   }
-                  placeholder={f.type === 'datetime' ? '2026-01-01T12:00:00+03:00' : undefined}
+                  placeholder={
+                    value === ''
+                      ? 'Пустая строка'
+                      : f.type === 'datetime'
+                        ? '2026-01-01T12:00:00+03:00'
+                        : undefined
+                  }
                 />
               )}
               <div id={key + '-info'}>
