@@ -124,23 +124,31 @@ func Parse(raw []byte) (Report, error) {
 		return Report{}, decodeError(err)
 	}
 
-	if report.SchemaVersion != Version {
-		return Report{}, FieldError{
+	if issue := checkEnvelope(report.SchemaVersion, report.XUI); issue != nil {
+		return Report{}, *issue
+	}
+
+	return report, nil
+}
+
+func checkEnvelope(version int, xui jsontext.Value) *FieldError {
+	if version != Version {
+		return &FieldError{
 			Path:    "/schema_version",
 			Code:    "invalid_schema_version",
 			Message: "Требуется версия DSL 2.",
 		}
 	}
 
-	if len(report.XUI) > maxXUIBytes {
-		return Report{}, FieldError{
+	if len(xui) > maxXUIBytes {
+		return &FieldError{
 			Path:    "/x-ui",
 			Code:    "x_ui_too_large",
 			Message: "Размер x-ui превышает 256 КиБ.",
 		}
 	}
 
-	return report, nil
+	return nil
 }
 
 func decodeError(err error) FieldError {

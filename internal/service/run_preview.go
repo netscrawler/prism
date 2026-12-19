@@ -2,11 +2,14 @@ package service
 
 import (
 	"context"
+	"strconv"
+	"strings"
 	"time"
 
 	"prism/internal/audit"
 	"prism/internal/auth"
 	"prism/internal/db/sqlcgen"
+	"prism/internal/dsl"
 	"prism/internal/models"
 	"prism/internal/runqueue"
 	"prism/internal/store"
@@ -42,32 +45,15 @@ func (a *RunAdmission) acceptPreview(
 	ctx context.Context, q *sqlcgen.Queries, request runqueue.RunRequest,
 	accountID uuid.UUID, login string,
 ) (uuid.UUID, error) {
-	report, validation, err := store.ValidateReportDSL(request.DSL)
+	raw, err := validatePreview(ctx, q, request)
 	if err != nil {
 		return uuid.Nil, err
-	}
-
-	if validation.Valid {
-		_, validation, err = store.ValidateReportReferences(ctx, q, report)
-		if err != nil {
-			return uuid.Nil, err
-		}
-	}
-
-	if !validation.Valid {
-		for i := range validation.Fields {
-			validation.Fields[i].Path = "/dsl" + validation.Fields[i].Path
-		}
-
-		return uuid.Nil, &store.RunValidationError{
-			Fields: validation.Fields, Truncated: validation.Truncated,
-		}
 	}
 
 	snapshot, err := a.snapshots.Build(
 		ctx,
 		q,
-		sqlcgen.Report{Dsl: request.DSL},
+		sqlcgen.Report{Dsl: raw},
 		store.RunSnapshotOptions{
 			Channel:     runChannelWeb,
 			Base:        time.Now(),
@@ -103,4 +89,78 @@ func (a *RunAdmission) acceptPreview(
 		ObjectKey:  id.String(),
 		Result:     audit.ResultSuccess,
 	})
+}
+
+func validatePreview(
+	ctx context.Context,
+	q *sqlcgen.Queries,
+	request runqueue.RunRequest,
+) ([]byte, error) {
+	validate := store.ValidateReportDSL
+
+	var indexes []int
+
+	if request.Scope == "branch" {
+		var selection dsl.ValidationResult
+
+		request.DSL, indexes, selection = dsl.PreviewBranch(
+			request.DSL,
+			request.PreviewNode,
+		)
+
+		if !selection.Valid {
+			return nil, previewValidationError(selection, nil)
+		}
+
+		validate = store.ValidateBranchDSL
+	}
+
+	report, validation, err := validate(request.DSL)
+	if err != nil {
+		return nil, err
+	}
+
+	if validation.Valid {
+		_, validation, err = store.ValidateReportReferences(ctx, q, report)
+		if err != nil {
+			return nil, err
+		}
+	}
+
+	if !validation.Valid {
+		return nil, previewValidationError(validation, indexes)
+	}
+
+	return request.DSL, nil
+}
+
+func previewValidationError(
+	validation dsl.ValidationResult,
+	indexes []int,
+) error {
+	for i := range validation.Fields {
+		field := &validation.Fields[i]
+		if field.Path == "/node_id" && field.Code == "unknown_node" {
+			continue
+		}
+
+		path, ok := strings.CutPrefix(field.Path, "/nodes/")
+		if ok && len(indexes) > 0 {
+			token, _, _ := strings.Cut(path, "/")
+			n, err := strconv.Atoi(token)
+
+			if err == nil && n >= 0 && n < len(indexes) {
+				original := strconv.Itoa(indexes[n])
+
+				field.Path = "/nodes/" + original + path[len(token):]
+			}
+		}
+
+		field.Path = "/dsl" + field.Path
+	}
+
+	return &store.RunValidationError{
+		Fields:    validation.Fields,
+		Truncated: validation.Truncated,
+	}
 }

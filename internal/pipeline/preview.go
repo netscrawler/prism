@@ -5,6 +5,7 @@ import (
 	"maps"
 	"slices"
 
+	"prism/internal/export/render/html"
 	"prism/internal/export/table"
 	"prism/internal/params"
 )
@@ -15,8 +16,9 @@ const (
 
 // PreviewResult содержит образцы таблиц узла и HTML для выхода отчёта.
 type PreviewResult struct {
-	Tables []TablePreview `json:"tables"`
-	HTML   string         `json:"html,omitempty"`
+	Tables       []TablePreview `json:"tables"`
+	HTML         string         `json:"html,omitempty"`
+	ScriptHashes []string       `json:"script_hashes,omitempty"`
 }
 
 // TablePreview содержит схему, полное число строк и первые строки таблицы.
@@ -61,7 +63,10 @@ func (r *Runner) Preview(
 	}
 
 	if len(run.Artifacts) > 0 {
-		result.HTML = string(run.Artifacts[0].Bytes)
+		file := run.Artifacts[0]
+
+		result.HTML = string(file.Bytes)
+		result.ScriptHashes = html.ChartScriptHashes(file.HTML.ScriptHashes)
 	}
 
 	return result, nil

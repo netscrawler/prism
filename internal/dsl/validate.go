@@ -22,6 +22,7 @@ import (
 type ValidationContext struct {
 	// ConnectionKinds возвращает виды подключений с заданным именем, если они известны.
 	ConnectionKinds func(name string) []connection.Kind
+	branch          bool
 }
 
 // ValidationResult содержит результат и первые 100 отсортированных ошибок.
@@ -46,7 +47,12 @@ func Validate(raw []byte, ctx ValidationContext) (Report, ValidationResult) {
 		return Report{}, NewValidationResult([]FieldError{decodeError(err)})
 	}
 
-	_, compiled := reportSchema()
+	schemaFor := reportSchema
+	if ctx.branch {
+		schemaFor = branchSchema
+	}
+
+	_, compiled := schemaFor()
 	if err := compiled.Validate(instance); err != nil {
 		if cause, ok := errors.AsType[*jsonschema.ValidationError](err); ok {
 			issues := schemaIssues(nil, report.Nodes, cause)

@@ -13,6 +13,7 @@ import (
 )
 
 type previewInputBody struct {
+	Scope  runValue[string]                     `json:"scope"`
 	Mode   string                               `json:"mode"`
 	DSL    runValue[json.RawMessage]            `json:"dsl"`
 	NodeID string                               `json:"node_id"`
@@ -46,6 +47,13 @@ func (h *RunsHandler) Preview(maxBody int64) http.HandlerFunc {
 			return
 		}
 
+		if body.Scope.set && body.Scope.value != "branch" {
+			httplib.NewHTTPError(http.StatusBadRequest, "bad_request", "Expected scope branch").
+				WriteCtx(w, r)
+
+			return
+		}
+
 		if h.artifacts == nil {
 			runAdmissionError(
 				runqueue.ErrExecutorUnavailable,
@@ -57,6 +65,7 @@ func (h *RunsHandler) Preview(maxBody int64) http.HandlerFunc {
 
 		request := runqueue.RunRequest{
 			Mode:        body.Mode,
+			Scope:       body.Scope.value,
 			DSL:         body.DSL.value,
 			PreviewNode: body.NodeID,
 			Params:      body.Params.value,

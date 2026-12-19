@@ -2,10 +2,13 @@ package pipeline_test
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/base64"
 	"encoding/json"
 	"sync/atomic"
 	"testing"
 
+	static "prism/assets"
 	"prism/internal/collector"
 	"prism/internal/dsl"
 	"prism/internal/export/table"
@@ -94,6 +97,7 @@ func TestPreviewSQLUsesOnlyTargetAndAncestors(t *testing.T) {
 
 	payload, err := json.Marshal(got)
 	require.NoError(t, err)
+	require.NotContains(t, string(payload), "script_hashes")
 	require.NotContains(t, string(payload), "_params")
 	require.NotContains(t, string(payload), "unused-param-value")
 }
@@ -142,4 +146,51 @@ func TestPreviewReportRendersHTMLOnSampledRows(t *testing.T) {
 	require.Contains(t, got.HTML, "Предпросмотр")
 	require.Contains(t, got.HTML, "preview-row-99")
 	require.NotContains(t, got.HTML, "preview-row-100")
+	require.Empty(t, got.ScriptHashes)
+}
+
+func TestPreviewTrustsOnlyChartScripts(t *testing.T) {
+	t.Parallel()
+
+	report := sink("orders")
+
+	report.Properties = []byte(`{
+		"title":"<script>unexpected()</script>", "formats":["html"],
+		"layout":{"page":{"orientation":"portrait"},"rows":[
+			{"blocks":[{"id":"trend","type":"chart","w":12,"table":"orders",
+				"kind":"line","x":"day","series":[{"field":"amount"}],
+				"on_click":{"action":"url","url":"https://example.test/"}}]}
+		]}
+	}`)
+
+	snapshot := pipeline.Snapshot{DSL: dsl.Report{Nodes: []dsl.Node{
+		sqlNode(
+			"orders",
+			"",
+			"SELECT 'Monday' AS day, 3 AS amount, NULL::VARCHAR AS missing, '' AS blank",
+		),
+		report,
+	}}}
+
+	got, err := runner(
+		t,
+		pipeline.Config{},
+		nil,
+	).Preview(t.Context(), snapshot, "sink")
+	require.NoError(t, err)
+	require.NotContains(t, got.HTML, "<script>unexpected()</script>")
+
+	require.Nil(t, got.Tables[0].Rows[0][2])
+	require.Empty(t, got.Tables[0].Rows[0][3])
+	require.Len(t, got.ScriptHashes, 2)
+
+	for i, script := range []string{static.ECharts, static.ChartInit} {
+		digest := sha256.Sum256([]byte(script))
+
+		require.Equal(
+			t,
+			"sha256-"+base64.StdEncoding.EncodeToString(digest[:]),
+			got.ScriptHashes[i],
+		)
+	}
 }

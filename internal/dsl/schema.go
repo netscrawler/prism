@@ -50,7 +50,12 @@ const (
 
 var (
 	reportComponents = component.All()
-	reportSchema     = sync.OnceValues(compileReportSchema)
+	reportSchema     = sync.OnceValues(
+		func() ([]byte, *jsonschema.Schema) { return compileReportSchema(false) },
+	)
+	branchSchema = sync.OnceValues(
+		func() ([]byte, *jsonschema.Schema) { return compileReportSchema(true) },
+	)
 )
 
 // JSONSchema возвращает схему отчёта в формате JSON Schema 2020-12.
@@ -60,8 +65,8 @@ func JSONSchema() []byte {
 	return bytes.Clone(raw)
 }
 
-func compileReportSchema() ([]byte, *jsonschema.Schema) {
-	raw, err := json.Marshal(buildReportSchema())
+func compileReportSchema(branch bool) ([]byte, *jsonschema.Schema) {
+	raw, err := json.Marshal(buildReportSchema(branch))
 	if err != nil {
 		panic(fmt.Errorf("encode report schema: %w", err))
 	}
@@ -84,17 +89,33 @@ func compileReportSchema() ([]byte, *jsonschema.Schema) {
 	return raw, compiled
 }
 
-func buildReportSchema() schema {
+func buildReportSchema(branch bool) schema {
 	variants := make([]schema, 0, len(reportComponents))
 	for _, def := range reportComponents {
 		variants = append(variants, buildNodeSchema(def))
+	}
+
+	nodes := schema{
+		typeKey: arrayType, itemsKey: schema{oneOfKey: variants},
+	}
+	namePattern := `^[A-Za-z0-9_.-]{1,64}$`
+
+	if branch {
+		namePattern = `^[A-Za-z0-9_.-]{0,64}$`
+	} else {
+		nodes["contains"] = schema{
+			propertiesKey: schema{
+				componentKey: schema{constKey: reportOutput},
+			},
+			requiredKey: []string{componentKey},
+		}
 	}
 
 	root := objectSchema(schema{
 		"schema_version": schema{typeKey: integerType, constKey: Version},
 		"name": schema{
 			typeKey:    stringType,
-			patternKey: `^[A-Za-z0-9_.-]{1,64}$`,
+			patternKey: namePattern,
 		},
 		"title":       schema{typeKey: stringType, minLengthKey: 1},
 		"active":      schema{typeKey: booleanType, defaultKey: false},
@@ -130,15 +151,7 @@ func buildReportSchema() schema {
 			},
 		}),
 		"parameters": schema{typeKey: arrayType, itemsKey: parameterSchema()},
-		nodesKey: schema{
-			typeKey: arrayType, itemsKey: schema{oneOfKey: variants},
-			"contains": schema{
-				propertiesKey: schema{
-					componentKey: schema{constKey: reportOutput},
-				},
-				requiredKey: []string{componentKey},
-			},
-		},
+		nodesKey:     nodes,
 		"recipients": referencesSchema(resourceNameSchema()),
 		"crons":      referencesSchema(resourceNameSchema()),
 		"x-ui":       schema{typeKey: objectType},

@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"html/template"
+	"slices"
 
 	static "prism/assets"
 	"prism/internal/export/document"
@@ -38,6 +39,19 @@ var chartScripts = []inlineScript{
 }
 
 var clickScript = newInlineScript(static.DashboardClicks)
+
+// ChartScriptHashes оставляет только скрипты графиков, без действий дашборда.
+func ChartScriptHashes(hashes []string) []string {
+	var trusted []string
+
+	for _, script := range chartScripts {
+		if slices.Contains(hashes, script.hash) {
+			trusted = append(trusted, script.hash)
+		}
+	}
+
+	return trusted
+}
 
 func newInlineScript(source string) inlineScript {
 	digest := sha256.Sum256([]byte(source))

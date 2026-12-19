@@ -33,7 +33,18 @@ type reportLuaProperties struct {
 
 // ValidateReportDSL проверяет DSL и компилирует выражения и встроенные скрипты.
 func ValidateReportDSL(raw []byte) (dsl.Report, dsl.ValidationResult, error) {
-	report, result := dsl.Validate(raw, dsl.ValidationContext{})
+	return validateExpressions(dsl.Validate(raw, dsl.ValidationContext{}))
+}
+
+// ValidateBranchDSL проверяет уже выделенную ветку и компилирует её скрипты.
+func ValidateBranchDSL(raw []byte) (dsl.Report, dsl.ValidationResult, error) {
+	return validateExpressions(dsl.ValidateBranch(raw))
+}
+
+func validateExpressions(
+	report dsl.Report,
+	result dsl.ValidationResult,
+) (dsl.Report, dsl.ValidationResult, error) {
 	if !result.Valid {
 		return report, result, nil
 	}

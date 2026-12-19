@@ -398,6 +398,35 @@ export type RunPeriodTimestamp = string;
  */
 export type RunStatusUrl = string;
 
+/**
+ * Результат предпросмотра узла. Доступен автору в течение часа.
+ */
+export type PreviewArtifact = {
+    tables: Array<{
+        name: string;
+        columns: Array<{
+            name: string;
+            type: 'string' | 'integer' | 'number' | 'boolean' | 'date' | 'datetime' | 'duration';
+        }>;
+        /**
+         * Полное число строк до выборки
+         */
+        row_count: number;
+        /**
+         * Первые строки в порядке колонок. null отличается от пустой строки.
+         */
+        rows: Array<Array<unknown>>;
+    }>;
+    /**
+     * HTML для snk.report. Показывать в sandbox без same-origin, сети, форм и навигации.
+     */
+    html?: string;
+    /**
+     * Разрешённые CSP-хеши скриптов графиков от рендера. Не доверять скриптам из разметки. При отсутствии хешей запретить все скрипты.
+     */
+    script_hashes?: Array<string>;
+};
+
 export type ReportRunAccepted = {
     run_id: string;
     status_url: RunStatusUrl;
@@ -6929,6 +6958,7 @@ export type CreateRunResponse = CreateRunResponses[keyof CreateRunResponses];
 export type PreviewRunData = {
     body: {
         mode: 'preview';
+        scope?: 'branch';
         /**
          * DSL v2 со ссылками на общие сущности по имени. JSON Schema доступна по GET /api/v1/schema/report. При сохранении сервер также проверяет зависимости в базе данных.
          */
@@ -6978,7 +7008,7 @@ export type PreviewRunErrors = {
      */
     415: Error;
     /**
-     * Ошибки DSL, целевого узла, периода или параметров. Ошибки параметров перечисляются вместе в fields.
+     * Ошибки DSL, целевого узла, периода или параметров. Ошибки параметров перечисляются вместе в fields. В режиме branch некорректный ID (invalid_node_id) и повтор ID (duplicate_node_id) указывают на /dsl/nodes/{index}/id исходного документа, отсутствующая цель (unknown_node) указывает на /node_id.
      */
     422: Error;
     /**
@@ -7266,7 +7296,7 @@ export type GetRunArtifactError = GetRunArtifactErrors[keyof GetRunArtifactError
 
 export type GetRunArtifactResponses = {
     /**
-     * Файл с Content-Type сохранённого формата.
+     * Файл с Content-Type сохранённого формата. Для preview файл application/json соответствует схеме [PreviewArtifact](#/components/schemas/PreviewArtifact).
      */
     200: Blob | File;
 };

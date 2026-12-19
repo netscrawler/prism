@@ -36,17 +36,7 @@ const (
 )
 
 func TestPostgresPreviewAdmissionAndArtifact(t *testing.T) {
-	var snapshots store.RunSnapshots
-
-	fixture := newWebRunFixtureWithSnapshots(
-		t,
-		2,
-		func(pool *pgxpool.Pool) store.RunSnapshots {
-			snapshots = previewTestSnapshots(t, pool)
-
-			return snapshots
-		},
-	)
+	fixture, snapshots := newPreviewFixture(t)
 	_, owner := fixture.account(t, auth.RoleEditor)
 	_, other := fixture.account(t, auth.RoleAdmin)
 	_, viewer := fixture.account(t, auth.RoleViewer)
@@ -116,6 +106,58 @@ func TestPostgresPreviewAdmissionAndArtifact(t *testing.T) {
 	require.Equal(t, http.StatusConflict, busy.Code, busy.Body.String())
 	require.Contains(t, busy.Body.String(), "run_in_progress")
 
+	branch := strings.Replace(
+		body,
+		`"mode":"preview"`,
+		`"mode":"preview","scope":"branch"`,
+		1,
+	)
+	conflict := postTestPreview(fixture, owner, key, branch)
+	require.Equal(t, http.StatusConflict, conflict.Code, conflict.Body.String())
+	require.Contains(t, conflict.Body.String(), "idempotency_conflict")
+
+	preview := checkPreviewArtifact(
+		t,
+		fixture,
+		snapshots,
+		owner,
+		other,
+		accepted,
+	)
+	require.Len(t, preview.Tables, 3)
+	require.Contains(t, preview.Tables[2].Rows, []any{"explicit-value"})
+}
+
+func newPreviewFixture(t *testing.T) (*webRunFixture, store.RunSnapshots) {
+	t.Helper()
+
+	var snapshots store.RunSnapshots
+
+	fixture := newWebRunFixtureWithSnapshots(
+		t,
+		2,
+		func(pool *pgxpool.Pool) store.RunSnapshots {
+			snapshots = previewTestSnapshots(t, pool)
+
+			return snapshots
+		},
+	)
+
+	return fixture, snapshots
+}
+
+func checkPreviewArtifact(
+	t *testing.T,
+	fixture *webRunFixture,
+	snapshots store.RunSnapshots,
+	owner, other string,
+	accepted *httptest.ResponseRecorder,
+) pipeline.PreviewResult {
+	t.Helper()
+
+	runID := acceptedRunID(t, accepted)
+	url := accepted.Header().Get("Location")
+
 	var (
 		raw      []byte
 		noReport bool
@@ -152,8 +194,6 @@ func TestPostgresPreviewAdmissionAndArtifact(t *testing.T) {
 	var preview pipeline.PreviewResult
 
 	require.NoError(t, json.Unmarshal(result.Body.Bytes(), &preview))
-	require.Len(t, preview.Tables, 3)
-	require.Contains(t, result.Body.String(), "explicit-value")
 	require.Contains(t, result.Body.String(), "source-row")
 	require.NotContains(t, result.Body.String(), previewTestToken)
 	require.NotContains(t, result.Body.String(), previewTestDSN)
@@ -208,6 +248,8 @@ func TestPostgresPreviewAdmissionAndArtifact(t *testing.T) {
 		select (select count(*) from dedup_state) + (select count(*) from delivery_intents)
 	`).Scan(&sideEffects))
 	require.Zero(t, sideEffects)
+
+	return preview
 }
 
 func postTestPreview(
@@ -359,4 +401,186 @@ func (previewRecorder) LastSuccessHash(
 	string,
 ) (string, bool, error) {
 	panic("preview accessed dedup state")
+}
+
+func TestF18BranchPreview(t *testing.T) {
+	fixture, snapshots := newPreviewFixture(t)
+	_, owner := fixture.account(t, auth.RoleEditor)
+	_, other := fixture.account(t, auth.RoleAdmin)
+	_, viewer := fixture.account(t, auth.RoleViewer)
+
+	const (
+		key    = "branch-preview-key"
+		source = `{"id":"pg","component":"src.postgres","connection":"pg","properties":{"query":"SELECT 1"}}`
+		draft  = `{
+		"schema_version":2,"name":"","title":"",
+		"parameters":[
+			{"name":"amount","type":"integer","required":true,"minimum":1,
+			 "options_from":{"node":"unfinished","field":"amount"}},
+			{"name":"label","type":"string","default":"test",
+			 "options_from":{"node":"unfinished","field":"label"}}
+		],
+		"nodes":[
+			{"id":"unfinished","component":"src.http","properties":null},
+			` + source + `
+		]}`
+		body = `{"mode":"preview","scope":"branch","node_id":"pg","params":{"amount":2},"dsl":` + draft + `}`
+	)
+
+	strict := strings.Replace(body, `"scope":"branch",`, "", 1)
+
+	post := func(token, requestKey, input string, status int) *httptest.ResponseRecorder {
+		t.Helper()
+
+		response := postTestPreview(fixture, token, requestKey, input)
+		require.Equal(t, status, response.Code, response.Body.String())
+
+		return response
+	}
+
+	post(viewer, key, body, http.StatusForbidden)
+	post(
+		owner,
+		key,
+		body+strings.Repeat(" ", 4096),
+		http.StatusRequestEntityTooLarge,
+	)
+
+	for _, scope := range []string{`"full"`, `""`, `null`} {
+		post(
+			owner,
+			key,
+			strings.Replace(body, `"branch"`, scope, 1),
+			http.StatusBadRequest,
+		)
+	}
+
+	post(owner, key, strict, http.StatusUnprocessableEntity)
+
+	extra := strings.Replace(
+		body,
+		`"schema_version":2`,
+		`"schema_version":2,"node_id":"pg"`,
+		1,
+	)
+	invalidDSL := post(owner, key, extra, http.StatusUnprocessableEntity)
+	require.Contains(t, invalidDSL.Body.String(), `"path":"/dsl/node_id"`)
+
+	missing := strings.Replace(body, `"node_id":"pg"`, `"node_id":"absent"`, 1)
+	invalidTarget := post(owner, key, missing, http.StatusUnprocessableEntity)
+	require.Contains(t, invalidTarget.Body.String(), `"path":"/node_id"`)
+
+	writes := newReportWriteFixture(t)
+	for _, path := range []string{reportWritePath + "/validate", reportWritePath} {
+		writes.call(
+			t,
+			http.MethodPost,
+			path,
+			`{"dsl":`+draft+`}`,
+			"",
+			http.StatusUnprocessableEntity,
+		)
+	}
+
+	for _, value := range []string{`{}`, `{"amount":false}`, `{"amount":0}`} {
+		invalid := strings.Replace(body, `{"amount":2}`, value, 1)
+		bad := post(owner, key, invalid, http.StatusUnprocessableEntity)
+		require.Contains(t, bad.Body.String(), "/params/amount")
+	}
+
+	const target = `{"id":"target","component":"xf.sql","inputs":["pg"],"properties":{"sql":"SELECT * FROM pg"}}`
+
+	ancestor := strings.Replace(body, `"node_id":"pg"`, `"node_id":"target"`, 1)
+
+	ancestor = strings.Replace(ancestor, source, source+","+target, 1)
+
+	cycle := strings.Replace(
+		ancestor,
+		`"inputs":["pg"]`,
+		`"inputs":["target"]`,
+		1,
+	)
+	bad := post(owner, key, cycle, http.StatusUnprocessableEntity)
+	require.Contains(t, bad.Body.String(), "/dsl/nodes/2/inputs")
+	require.Contains(t, bad.Body.String(), `"code":"cycle"`)
+
+	duplicate := strings.Replace(body, `"id":"unfinished"`, `"id":"pg"`, 1)
+
+	bad = post(owner, key, duplicate, http.StatusUnprocessableEntity)
+	require.Contains(t, bad.Body.String(), "/dsl/nodes/1/id")
+
+	forbidden := strings.Replace(
+		ancestor,
+		`"connection":"pg"`,
+		`"connection":"web"`,
+		1,
+	)
+
+	bad = post(owner, key, forbidden, http.StatusUnprocessableEntity)
+	require.Contains(t, bad.Body.String(), "/dsl/nodes/1/connection")
+	require.Contains(t, bad.Body.String(), "connection_kind_mismatch")
+
+	accepted := post(owner, key, body, http.StatusAccepted)
+	runID := acceptedRunID(t, accepted)
+	replay := post(owner, key, body, http.StatusAccepted)
+	require.Equal(t, runID, acceptedRunID(t, replay))
+
+	changed := strings.Replace(body, `"properties":null`, `"properties":{}`, 1)
+	for _, input := range []string{strict, changed} {
+		conflict := post(owner, key, input, http.StatusConflict)
+		require.Contains(t, conflict.Body.String(), "idempotency_conflict")
+	}
+
+	const full = `{"mode":"preview","node_id":"pg","dsl":{
+		"schema_version":2,"name":"preview","title":"Preview","evaluation":"false",
+		"nodes":[` + source + `,
+			{"id":"out","component":"snk.report","inputs":["pg"],"properties":{
+				"title":"Preview","formats":["html"],"layout":{"page":{"orientation":"portrait"},
+				"rows":[{"blocks":[{"id":"sample","type":"table","w":12,"table":"pg"}]}]}}}
+		]}}`
+
+	self := strings.NewReplacer(
+		`"node_id":"pg"`,
+		`"node_id":"out","scope":"branch"`,
+		`"name":"preview"`,
+		`"name":"sales"`,
+		`"table":"pg"`,
+		`"table":"pg","on_click":{"action":"open_report","report":"sales","params":{"amount":"value"}}`,
+	).Replace(full)
+
+	bad = post(
+		owner,
+		"branch-preview-self-link",
+		self,
+		http.StatusUnprocessableEntity,
+	)
+	require.Contains(t, bad.Body.String(), "same_report")
+
+	busy := post(owner, "full-preview-while-busy", full, http.StatusConflict)
+	require.Contains(t, busy.Body.String(), "run_in_progress")
+
+	var snapshot runqueue.Snapshot
+
+	require.NoError(t, fixture.pool.QueryRow(t.Context(),
+		"select snapshot from runs where id=$1", runID,
+	).Scan(&snapshot))
+	require.NotContains(t, string(snapshot.DSL), "src.http")
+	require.Len(t, snapshot.Connections, 1)
+	require.Equal(t, "pg", snapshot.Connections[0].Name)
+	require.JSONEq(
+		t,
+		`{"values":{"amount":2,"label":"test"},"sources":{"amount":"request","label":"default"}}`,
+		string(snapshot.Params),
+	)
+
+	preview := checkPreviewArtifact(
+		t,
+		fixture,
+		snapshots,
+		owner,
+		other,
+		accepted,
+	)
+	require.Len(t, preview.Tables, 1)
+	require.Equal(t, "pg", preview.Tables[0].Name)
 }

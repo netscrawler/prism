@@ -180,6 +180,10 @@ func (r *execution) renderReport(
 		tables[name] = view
 	}
 
+	if r.preview {
+		reportName = cmp.Or(reportName, "preview")
+	}
+
 	if r.preview || htmlOnly {
 		props.Formats = []layout.Format{layout.FormatHTML}
 	}

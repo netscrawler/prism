@@ -55,7 +55,7 @@ func validateGraph(
 			g.checkComponent(index, node, ctx)
 		}
 
-		g.checkOptionSources(parameters)
+		g.checkOptionSources(parameters, ctx.branch)
 	}
 
 	if len(g.issues) == 0 {
@@ -65,7 +65,7 @@ func validateGraph(
 	return g.issues
 }
 
-func (g *graph) checkOptionSources(parameters []params.Decl) {
+func (g *graph) checkOptionSources(parameters []params.Decl, branch bool) {
 	for index, param := range parameters {
 		source := param.OptionsFrom
 		if source == nil {
@@ -76,6 +76,10 @@ func (g *graph) checkOptionSources(parameters []params.Decl) {
 			AppendToken(strconv.Itoa(index)).
 			AppendToken("options_from")
 		node, exists := g.indexes[source.Node]
+
+		if branch && !exists {
+			continue
+		}
 
 		if !exists || len(g.outputs[node]) == 0 {
 			g.issues = addIssue(g.issues, path.AppendToken("node"),

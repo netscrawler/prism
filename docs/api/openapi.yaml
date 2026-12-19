@@ -4419,6 +4419,12 @@ paths:
       summary: Создать предпросмотр узла
       description: |
         Доступно editor и admin. DSL можно передать до сохранения отчёта.
+        Без scope проверяется весь документ. С scope branch после общих проверок
+        версии, лимитов, уникальности ID и наличия цели проверяется только ветка
+        по inputs. Выход и реквизиты отчёта необязательны. Для внешнего options_from
+        можно передать значение вручную или использовать допустимое умолчание.
+        Ошибки ссылаются на исходные индексы. Смена scope или исходного DSL
+        при повторе с тем же ключом возвращает 409.
         Выполняются целевой узел и его предки. JSON с первыми 100 строками
         каждой таблицы и HTML для snk.report доступен автору в течение часа
         после завершения. Рассылки нет.
@@ -4438,6 +4444,7 @@ paths:
               required: [mode, dsl, node_id]
               properties:
                 mode: {const: preview}
+                scope: {type: string, const: branch}
                 dsl:
                   $ref: "#/components/schemas/ReportInput/properties/dsl"
                 node_id: {type: string, minLength: 1}
@@ -4475,7 +4482,12 @@ paths:
         "415":
           $ref: "#/components/responses/UnsupportedMediaType"
         "422":
-          description: Ошибки DSL, целевого узла, периода или параметров. Ошибки параметров перечисляются вместе в fields.
+          description: >-
+            Ошибки DSL, целевого узла, периода или параметров. Ошибки параметров
+            перечисляются вместе в fields. В режиме branch некорректный ID
+            (invalid_node_id) и повтор ID (duplicate_node_id) указывают на
+            /dsl/nodes/{index}/id исходного документа, отсутствующая цель
+            (unknown_node) указывает на /node_id.
           content:
             application/json:
               schema:
@@ -4694,7 +4706,11 @@ paths:
           schema: {type: string, format: uuid}
       responses:
         "200":
-          description: Файл с Content-Type сохранённого формата.
+          description: >-
+            Файл с Content-Type сохранённого формата. Для preview файл application/json
+            соответствует схеме [PreviewArtifact](#/components/schemas/PreviewArtifact).
+          x-preview-schema:
+            $ref: "#/components/schemas/PreviewArtifact"
           headers:
             Content-Disposition:
               schema: {type: string}
@@ -5457,6 +5473,43 @@ components:
       description: Относительный URL состояния запуска в журнале.
       pattern: '^/api/v1/runs/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
       example: /api/v1/runs/c743a43e-2406-4f2c-9189-5b88efd44859
+    PreviewArtifact:
+      type: object
+      description: Результат предпросмотра узла. Доступен автору в течение часа.
+      required: [tables]
+      properties:
+        tables:
+          type: array
+          items:
+            type: object
+            required: [name, columns, row_count, rows]
+            properties:
+              name: {type: string}
+              columns:
+                type: array
+                items:
+                  type: object
+                  required: [name, type]
+                  properties:
+                    name: {type: string}
+                    type: {type: string, enum: [string, integer, number, boolean, date, datetime, duration]}
+              row_count: {type: integer, minimum: 0, description: Полное число строк до выборки}
+              rows:
+                type: array
+                maxItems: 100
+                description: Первые строки в порядке колонок. null отличается от пустой строки.
+                items:
+                  type: array
+                  items: {}
+        html:
+          type: string
+          description: HTML для snk.report. Показывать в sandbox без same-origin, сети, форм и навигации.
+        script_hashes:
+          type: array
+          description: >-
+            Разрешённые CSP-хеши скриптов графиков от рендера. Не доверять скриптам
+            из разметки. При отсутствии хешей запретить все скрипты.
+          items: {type: string, pattern: '^sha256-[A-Za-z0-9+/]{43}=$'}
     ReportRunAccepted:
       type: object
       additionalProperties: false
