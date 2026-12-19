@@ -4,6 +4,7 @@ export {
   dirty,
   inspect,
   locate,
+  parseSource,
   newBase,
   reducer,
   type Draft,

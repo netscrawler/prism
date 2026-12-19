@@ -4,6 +4,7 @@ import {
   CircleAlert,
   FilePenLine,
   History,
+  Workflow,
   Redo2,
   RotateCcw,
   Settings2,
@@ -26,6 +27,7 @@ import { RequestId } from '../../../shared/ui/RequestId';
 import { validate } from '../api/validate';
 import styles from './Editor.module.css';
 
+const Graph = lazy(() => import('./Graph'));
 const Json = lazy(() => import('./Json'));
 type CheckResult = { snapshot: Draft; failure: Awaited<ReturnType<typeof validate>> };
 type Focus = { field: 'name' | 'title' } | { offset: number; length: number };
@@ -33,7 +35,8 @@ type Focus = { field: 'name' | 'title' } | { offset: number; length: number };
 export function Editor({ readOnly = false }: { readOnly?: boolean }) {
   const { clearFailure } = useSessionState();
   const { draft, dispatch } = useDraft();
-  const [json, setJson] = useState(draft?.text !== draft?.buffer);
+  const [view, setView] = useState(draft?.text !== draft?.buffer ? 'json' : 'properties');
+  const json = view === 'json';
   const [confirm, setConfirm] = useState<'buffer' | 'reset'>();
   const [problem, setProblem] = useState('');
   const [focus, setFocus] = useState<Focus>();
@@ -59,6 +62,8 @@ export function Editor({ readOnly = false }: { readOnly?: boolean }) {
     function shortcut(event: KeyboardEvent) {
       if (
         event.defaultPrevented ||
+        (event.target instanceof Element &&
+          event.target.closest('dialog, input[type=search], input[name=id]')) ||
         event.altKey ||
         !(event.ctrlKey || event.metaKey) ||
         pending ||
@@ -146,10 +151,10 @@ export function Editor({ readOnly = false }: { readOnly?: boolean }) {
   function reveal(path: string) {
     const field = path.replace(/^(?:\/dsl)?\//, '');
     if (field === 'name' || field === 'title') {
-      setJson(false);
+      setView('properties');
       setFocus({ field });
     } else {
-      setJson(true);
+      setView('json');
       setFocus(locate(text, path) ?? { offset: 0, length: 0 });
     }
   }
@@ -177,9 +182,19 @@ export function Editor({ readOnly = false }: { readOnly?: boolean }) {
         <div className={styles.toolbar}>
           <div className={styles.tabs}>
             <button
-              aria-pressed={!json}
+              aria-pressed={view === 'graph'}
               onClick={() => {
-                setJson(false);
+                setView('graph');
+                setFocus(undefined);
+              }}
+            >
+              <Workflow size={15} aria-hidden />
+              Схема
+            </button>
+            <button
+              aria-pressed={view === 'properties'}
+              onClick={() => {
+                setView('properties');
                 setFocus(undefined);
               }}
             >
@@ -189,7 +204,7 @@ export function Editor({ readOnly = false }: { readOnly?: boolean }) {
             <button
               aria-pressed={json}
               onClick={() => {
-                setJson(true);
+                setView('json');
                 setFocus(undefined);
               }}
             >
@@ -264,16 +279,20 @@ export function Editor({ readOnly = false }: { readOnly?: boolean }) {
             }}
           />
         </Suspense>
+      ) : view === 'graph' ? (
+        <Suspense fallback={<p role="status">Загружаем схему…</p>}>
+          <Graph
+            text={text}
+            readOnly={!!archived || pending}
+            onCommit={(text) => dispatch({ type: 'commit', text })}
+          />
+        </Suspense>
       ) : (
         <div className={styles.form} ref={form}>
           {property('name', 'Имя')}
           {property('title', 'Заголовок')}
           <p>{values.active ? 'Отчёт включён' : 'Отчёт выключен'}</p>
-          {!values.nodeCount && !archived && (
-            <p>
-              Добавьте источник данных в массив <code>nodes</code> в JSON.
-            </p>
-          )}
+          {!values.nodeCount && !archived && <p>Добавьте источник данных на вкладке «Схема».</p>}
         </div>
       )}
       {problem && pending && (

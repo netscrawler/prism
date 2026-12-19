@@ -1,0 +1,137 @@
+import { expect, it, vi } from 'vitest';
+import type { EditorComponent } from '../../../shared/api';
+import { graph } from './graph';
+vi.hoisted(() => vi.stubGlobal('location', new URL('https://cabinet.test/')));
+
+const catalog = ['src.http', 'xf.sql', 'xf.lua', 'snk.report'].map((name, i) => ({
+  name,
+  title: name,
+  kind: ['source', 'transform', 'transform', 'sink'][i],
+  inputs: { min: i ? 1 : 0, max: [0, -1, 1, -1][i] },
+  outputs: { count: [1, 1, -1, 0][i] },
+})) as EditorComponent[];
+const a = { id: 'a', component: 'src.http' };
+const sql = { id: 'sql', component: 'xf.sql', inputs: ['a'] };
+const sink = { id: 'out', component: 'snk.report', inputs: ['sql'] };
+const read = (nodes: unknown[], extra = {}) =>
+  graph(JSON.stringify({ schema_version: 2, nodes, ...extra }), catalog);
+
+it('проверяет только таблицы непосредственных входов', () => {
+  const lua = {
+    id: 'lua',
+    component: 'xf.lua',
+    inputs: ['a'],
+    properties: { outputs: [{ name: 'a' }, { name: 'b' }] },
+  };
+  const model = read([a, lua, sql, sink]);
+  expect(model.issues).toEqual([]);
+  expect(model.nodes[1]?.tables).toEqual(['a', 'b']);
+  expect(() => model.inputs('sql', ['a', 'lua'])).toThrow(/конфликт.*a.*lua/i);
+  expect(() => model.inputs('lua', ['a', 'sql'])).toThrow(/1/);
+  expect(() => model.inputs('a', ['sql'])).toThrow(/источник/i);
+  expect(() => model.inputs('sql', ['out'])).toThrow(/выход/i);
+  expect(() => model.inputs('sql', ['sql'])).toThrow(/сам/i);
+  expect(() => model.inputs('sql', ['a', 'a'])).toThrow(/повтор/i);
+  expect(() => model.inputs('sql', ['bad'])).toThrow(/bad/);
+});
+
+it('показывает ошибки загруженного графа и позволяет убирать входы по одному', () => {
+  const b = { ...sql, id: 'b', inputs: ['sql'] };
+  const model = read([a, sql, b]);
+  expect(() => model.inputs('sql', ['a', 'b'])).toThrow(/цикл/i);
+  const broken = read([a, { ...sql, inputs: ['a', 'b', 'missing'] }, b]);
+  expect(broken.issues.join()).toMatch(/цикл/i);
+  expect(broken.issues.join()).toContain('missing');
+  expect(graph(broken.inputs('sql', ['a', 'b']), catalog).nodes[1]?.inputs).toEqual(['a', 'b']);
+  expect(graph(model.inputs('sql', []), catalog).issues.join()).toMatch(/вход/i);
+  expect(model.issues.join()).toContain('snk.report');
+});
+
+it('блокирует неоднозначную правку', () => {
+  expect(() => read([a, a])).toThrow(/ID/);
+  expect(() => read([{ ...sql, inputs: [1] }])).toThrow(/inputs/);
+  expect(() => read([a], { 'x-ui': { graph: [] } })).toThrow(/graph/);
+  expect(() => read([a, sql]).rename('a', 'sql')).toThrow(/ID/);
+  expect(() => read([a]).rename('a', 'A')).toThrow(/ID/);
+});
+
+it('переносит привязки и удаляет ссылки без перезаписи чужого JSON', () => {
+  const raw =
+    '{"schema_version":2,"nodes":[{"id":"a","component":"src.http","n":1e999},{"id":"sql","component":"xf.sql","inputs":["a"],"properties":{"sql":"select * from a"}}],"parameters":[{"name":"p","options_from":{"node":"a","table":"a","field":"f"}}],"x-ui":{"graph":{"a":{"x":1,"y":2,"extra":9007199254740993}}}}';
+  const model = graph(raw, catalog);
+  expect(model.affected('a').join()).toContain('sql');
+  expect(model.affected('a').join()).toContain('options_from');
+  const renamed = model.rename('a', '__proto__');
+  expect(renamed).toContain('select * from a');
+  expect(renamed).toContain('9007199254740993');
+  expect(renamed).toContain('1e999');
+  expect(JSON.parse(renamed).parameters[0].options_from).toMatchObject({
+    node: '__proto__',
+    table: 'a',
+  });
+  const next = graph(renamed, catalog);
+  expect(next.nodes[0]).toMatchObject({ id: '__proto__', tables: ['a'], x: 1, y: 2 });
+  expect(next.nodes[1]?.inputs).toEqual(['__proto__']);
+  const removed = JSON.parse(next.remove('__proto__'));
+  expect(removed.parameters).toEqual([{ name: 'p' }]);
+  expect(removed.nodes).toMatchObject([{ id: 'sql', inputs: [] }]);
+  expect(removed['x-ui'].graph).toEqual({});
+  expect(model.duplicate('a').match(/1e999/g)).toHaveLength(2);
+});
+
+it('сохраняет порядок отдельно от размещения и не подключает копии', () => {
+  const model = read([sink, sql, a]);
+  expect(model.nodes[0]?.x).toBeGreaterThan(model.nodes[1]!.x);
+  const reordered = graph(model.reorder('a', -1), catalog);
+  expect(reordered.nodes.map((n) => n.id)).toEqual(['out', 'a', 'sql']);
+  expect(reordered.nodes[1]?.x).toBe(model.nodes[2]?.x);
+  const copy = graph(model.duplicate('a'), catalog);
+  expect(new Set(copy.nodes.map((n) => n.id)).size).toBe(4);
+  expect(copy.nodes[1]?.inputs).toEqual(['a']);
+  const second = copy.nodes[3]!.id;
+  expect(graph(copy.inputs('sql', [second, 'a']), catalog).nodes[1]?.inputs).toEqual([second, 'a']);
+  expect(graph(read([]).add('xf.sql'), catalog).nodes[0]?.inputs).toEqual([]);
+});
+
+it('считает байты всего x-ui и сохраняет незнакомые поля позиции', () => {
+  const source = (note: string) =>
+    read([{ ...a, id: 'constructor' }], {
+      'x-ui': { note, graph: { constructor: { x: 0, y: 0, other: 42 } } },
+    });
+  const place = (note: string) => source(note).place('constructor', 1, 2, true);
+  const size = place('').split('"x-ui":')[1]!.length - 1;
+  const note = 'я'.repeat(100) + 'z'.repeat(262144 - size - 200);
+  const placed = place(note);
+  expect(graph(placed, catalog).nodes[0]).toMatchObject({ x: 1, y: 2, collapsed: true });
+  expect(placed).toContain('"other":42');
+  expect(() => place(note + 'z')).toThrow(/256/);
+});
+
+it('не создаёт связи через совпадение ID с отсутствующим входом', () => {
+  const model = read([a, { ...sql, inputs: ['src_http', 'a_copy'] }]);
+  expect(() => model.rename('a', 'src_http')).toThrow(/ID/);
+  expect(graph(model.add('src.http'), catalog).nodes.at(-1)?.id).not.toBe('src_http');
+  expect(graph(model.duplicate('a'), catalog).nodes.at(-1)?.id).not.toBe('a_copy');
+});
+
+it('удаляет последний узел и все ссылки на него из форматированного документа', () => {
+  const raw = JSON.stringify({ schema_version: 2, nodes: [sql, sink, a] }, null, 2);
+  const result = graph(raw, catalog).remove('a');
+  expect(graph(result, catalog).nodes[0]?.inputs).toEqual([]);
+  expect(result).toContain('\n    {\n      "id": "out"');
+});
+
+it('показывает название узла или его ID, исключает неизвестный компонент', () => {
+  const model = read([
+    a,
+    { ...a, id: 'b', properties: { title: 'Заказы' } },
+    { ...a, id: 'c', properties: { title: 3 } },
+  ]);
+  expect(model.nodes.map((node) => node.title)).toEqual(['a', 'Заказы', 'c']);
+  expect(() => read([{ ...a, component: 'custom' }])).toThrow(/custom.*JSON/);
+});
+
+it('удаляет последний узел из компактного JSON', () => {
+  const next = read([sql, a]).remove('a');
+  expect(JSON.parse(next).nodes).toEqual([{ ...sql, inputs: [] }]);
+});

@@ -1,0 +1,494 @@
+import { useQuery } from '@tanstack/react-query';
+import { useMediaQuery } from '@mantine/hooks';
+import {
+  ArrowDown,
+  ArrowLeft,
+  ArrowRight,
+  ArrowUp,
+  Boxes,
+  ChevronDown,
+  ChevronUp,
+  PanelLeft,
+  PanelRight,
+  Plus,
+  Trash2,
+} from 'lucide-react';
+import { useMemo, useState, useRef } from 'react';
+import { useSessionState } from '../../../entities/session';
+import { getComponents, readError, type EditorComponent } from '../../../shared/api';
+import { Confirm } from '../../../shared/ui/Confirm';
+import { RequestId } from '../../../shared/ui/RequestId';
+import { graph } from '../model/graph';
+import Canvas from './Canvas';
+import styles from './Graph.module.css';
+
+type Props = { text: string; readOnly: boolean; onCommit: (text: string) => void };
+const categories = {
+  source: 'Источники',
+  transform: 'Обработка',
+  check: 'Проверки',
+  sink: 'Выходы',
+};
+
+export default function Graph(props: Props) {
+  const narrow = useMediaQuery('(max-width: 1279px)');
+  const { version, clearFailure } = useSessionState();
+  const { data, error, refetch } = useQuery({
+    queryKey: ['components', version],
+    gcTime: 0,
+    retry: false,
+    enabled: !narrow,
+    queryFn: async ({ signal }) => {
+      const result = await getComponents({ signal });
+      if (!result.data?.length)
+        throw result.data ? new Error('В каталоге нет компонентов.') : readError(result);
+      return result.data;
+    },
+  });
+  if (narrow)
+    return (
+      <p>
+        Для работы со схемой нужен экран шириной от 1280 пикселей. Вернитесь на вкладку «Свойства»
+        или «JSON». Черновик сохранён в этой вкладке браузера.
+      </p>
+    );
+  if (error)
+    return (
+      <div role="alert">
+        {error.message}{' '}
+        {'requestId' in error && typeof error.requestId === 'string' && (
+          <RequestId requestId={error.requestId} />
+        )}{' '}
+        <button
+          onClick={() => {
+            clearFailure('/api/v1/components');
+            void refetch();
+          }}
+        >
+          Повторить
+        </button>
+      </div>
+    );
+  if (!data) return <p role="status">Загружаем каталог компонентов…</p>;
+  return <Workspace {...props} catalog={data} />;
+}
+
+function Workspace({ text, catalog, readOnly, onCommit }: Props & { catalog: EditorComponent[] }) {
+  const model = useMemo(() => {
+    try {
+      return graph(text, catalog);
+    } catch (error) {
+      return error instanceof Error ? error : new Error('Проверьте структуру узлов в JSON.');
+    }
+  }, [text, catalog]);
+  const focusId = useRef(false);
+  const [selection, select] = useState('');
+  const [focus, setFocus] = useState<{ id: string }>();
+  const [filter, setFilter] = useState('');
+  const [adding, setAdding] = useState(false);
+  const [left, setLeft] = useState(true);
+  const [right, setRight] = useState(true);
+  const [bottom, setBottom] = useState('Результат');
+  const [failure, setFailure] = useState<{ text: string; message: string }>();
+  const [confirm, setConfirm] = useState<{ text: string; id: string; next?: string }>();
+  if (model instanceof Error)
+    return (
+      <p role="alert" className={styles.error}>
+        {model.message} Проверьте JSON.
+      </p>
+    );
+  const { nodes, issues } = model;
+  const node = nodes.find((n) => n.id === selection) ?? nodes[0];
+  const id = node?.id ?? '';
+  const query = filter.trim().toLowerCase();
+  const matches = (...values: (string | undefined)[]) =>
+    values.join(' ').toLowerCase().includes(query);
+  function choose(id: string) {
+    select(id);
+    setFocus({ id });
+    setRight(true);
+    setFailure(undefined);
+  }
+  function commit(change: () => string, newId?: string) {
+    if (readOnly) return;
+    try {
+      const next = change();
+      setFailure(undefined);
+      if (newId !== undefined) {
+        const target = newId || graph(next, catalog).nodes.at(-1)?.id;
+        if (target) {
+          focusId.current = true;
+          choose(target);
+        }
+        setFilter('');
+        setAdding(false);
+      }
+      onCommit(next);
+    } catch (error) {
+      setFailure({
+        text,
+        message: error instanceof Error ? error.message : 'Не удалось изменить схему.',
+      });
+    }
+  }
+  const connect = (source: string, target: string) => {
+    const receiver = nodes.find((n) => n.id === target);
+    if (receiver) commit(() => model.inputs(target, [...receiver.inputs, source]));
+  };
+  const inputs = node?.inputs ?? [];
+  const sources = inputs.map((input) => nodes.find((n) => n.id === input));
+  const details =
+    bottom === 'Поля'
+      ? sources.flatMap((n) => n?.tables.map((table) => n.id + ' → ' + table) ?? [])
+      : node?.tables;
+  const pending = confirm?.text === text && confirm.id === id && !readOnly ? confirm : undefined;
+  return (
+    <section className={styles.graph} aria-label="Схема отчёта">
+      <div className={styles.row}>
+        {left && (
+          <aside className={styles.tree}>
+            <header>
+              <Boxes size={15} /> Узлы отчёта{' '}
+              <button aria-expanded={adding} disabled={readOnly} onClick={() => setAdding(!adding)}>
+                <Plus size={14} />
+                {adding ? 'К узлам' : 'Добавить'}
+              </button>
+            </header>
+            <input
+              type="search"
+              aria-label="Найти узел или компонент"
+              placeholder="Поиск по имени и типу"
+              value={filter}
+              onChange={(e) => setFilter(e.target.value)}
+            />
+            <div className={styles.groups}>
+              {Object.entries(categories).map(([kind, label]) => {
+                const items = adding
+                  ? catalog.filter((c) => c.kind === kind && matches(c.title, c.name))
+                  : nodes.filter(
+                      (n) =>
+                        n.kind === kind &&
+                        matches(
+                          n.title,
+                          n.component,
+                          n.id,
+                          catalog.find((c) => c.name === n.component)?.title,
+                        ),
+                    );
+                if (!items.length) return null;
+                return (
+                  <details key={kind} open>
+                    <summary>
+                      {label}
+                      <span>{items.length}</span>
+                    </summary>
+                    {items.map((item) =>
+                      'name' in item ? (
+                        <button
+                          key={item.name}
+                          aria-label={'Добавить ' + item.name}
+                          disabled={readOnly}
+                          onClick={() => commit(() => model.add(item.name), '')}
+                        >
+                          {item.title}
+                          <code>{item.name}</code>
+                        </button>
+                      ) : (
+                        <button
+                          key={item.id}
+                          aria-label={'Выбрать ' + item.id}
+                          aria-pressed={item.id === id}
+                          onClick={() => choose(item.id)}
+                        >
+                          {item.id}
+                          <code>{item.component}</code>
+                        </button>
+                      ),
+                    )}
+                  </details>
+                );
+              })}
+            </div>
+          </aside>
+        )}
+        <div className={styles.center}>
+          <button
+            className={styles.left}
+            aria-label="Узлы отчёта"
+            aria-expanded={left}
+            onClick={() => setLeft(!left)}
+          >
+            <PanelLeft size={15} />
+          </button>
+          <button
+            className={styles.right}
+            aria-label="Свойства узла"
+            aria-expanded={right}
+            onClick={() => setRight(!right)}
+          >
+            <PanelRight size={15} />
+          </button>
+          {node ? (
+            <Canvas
+              nodes={nodes}
+              selected={id}
+              focus={focus}
+              readOnly={readOnly}
+              onSelect={(id) => {
+                select(id);
+                setRight(true);
+                setFailure(undefined);
+              }}
+              onMove={(id, x, y) =>
+                commit(() => model.place(id, x, y, !!nodes.find((n) => n.id === id)?.collapsed))
+              }
+              onConnect={connect}
+            />
+          ) : (
+            <div className={styles.empty}>
+              <p>В отчёте пока нет узлов.</p>
+              {!readOnly && (
+                <button
+                  onClick={() => {
+                    setLeft(true);
+                    setAdding(true);
+                    setFilter('');
+                  }}
+                >
+                  Выбрать компонент
+                </button>
+              )}
+            </div>
+          )}
+        </div>
+        {right && (
+          <aside className={styles.properties}>
+            {node ? (
+              <>
+                <header>
+                  {node.title} <code>{node.component}</code>
+                </header>
+                <fieldset disabled={readOnly}>
+                  <form
+                    key={id}
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      const next = String(new FormData(e.currentTarget).get('id'));
+                      if (next !== id) setConfirm({ text, id, next });
+                    }}
+                  >
+                    <label>
+                      ID узла
+                      <input
+                        name="id"
+                        required
+                        pattern="[a-z0-9_]{1,64}"
+                        defaultValue={id}
+                        ref={(input) => {
+                          if (input && focusId.current) {
+                            input.focus();
+                            focusId.current = false;
+                          }
+                        }}
+                      />
+                    </label>
+                    <button>Переименовать</button>
+                  </form>
+                  <div>
+                    Порядок узла · {nodes.indexOf(node) + 1} из {nodes.length}
+                    <Order
+                      index={nodes.indexOf(node)}
+                      length={nodes.length}
+                      label="узел"
+                      change={(delta) => commit(() => model.reorder(id, delta))}
+                    />
+                  </div>
+                  {(node.kind !== 'source' || inputs.length > 0) && (
+                    <>
+                      <h3>Входы по ID</h3>
+                      {inputs.map((input, i) => (
+                        <div key={i}>
+                          <code>{input}</code>
+                          <Order
+                            index={i}
+                            length={inputs.length}
+                            label={'вход ' + input}
+                            change={(delta) => {
+                              const next = inputs.slice();
+                              next.splice(i, 1);
+                              next.splice(i + delta, 0, input);
+                              commit(() => model.inputs(id, next));
+                            }}
+                          />
+                          <button
+                            aria-label={'Удалить вход ' + input}
+                            onClick={() =>
+                              commit(() =>
+                                model.inputs(
+                                  id,
+                                  inputs.filter((_, index) => index !== i),
+                                ),
+                              )
+                            }
+                          >
+                            <Trash2 size={14} />
+                          </button>
+                        </div>
+                      ))}
+                      {node.kind !== 'source' && (
+                        <select
+                          value=""
+                          aria-label="Добавить вход"
+                          onChange={(e) => connect(e.target.value, id)}
+                        >
+                          <option disabled value="">
+                            Добавить вход…
+                          </option>
+                          {nodes
+                            .filter(
+                              (n) => n.id !== id && n.kind !== 'sink' && !inputs.includes(n.id),
+                            )
+                            .map((n) => (
+                              <option key={n.id} value={n.id}>
+                                {n.id} · {n.tables.join(', ') || 'без таблиц'}
+                              </option>
+                            ))}
+                        </select>
+                      )}
+                      <h3>Входные таблицы</h3>
+                      <code>
+                        {sources.flatMap((n) => n?.tables ?? []).join(', ') || 'Нет таблиц'}
+                      </code>
+                    </>
+                  )}
+                  <div>
+                    Позиция
+                    <span className={styles.order}>
+                      {directions.map(([label, Icon, dx, dy]) => (
+                        <button
+                          key={label}
+                          aria-label={'Сдвинуть ' + label}
+                          onClick={() =>
+                            commit(() => model.place(id, node.x + dx, node.y + dy, node.collapsed))
+                          }
+                        >
+                          <Icon size={14} />
+                        </button>
+                      ))}
+                    </span>
+                  </div>
+                  <button
+                    onClick={() => commit(() => model.place(id, node.x, node.y, !node.collapsed))}
+                  >
+                    {node.collapsed ? 'Развернуть' : 'Свернуть'} узел
+                  </button>
+                  <div>
+                    <button onClick={() => commit(() => model.duplicate(id), '')}>
+                      Дублировать
+                    </button>
+                    <button className={styles.error} onClick={() => setConfirm({ text, id })}>
+                      Удалить узел
+                    </button>
+                  </div>
+                </fieldset>
+              </>
+            ) : (
+              <header>Свойства узла</header>
+            )}
+          </aside>
+        )}
+      </div>
+      {failure?.text === text && (
+        <p role="alert" className={styles.error}>
+          {failure.message}
+        </p>
+      )}
+      <footer>
+        <header>
+          {['Результат', 'Поля'].map((label) => (
+            <button
+              key={label}
+              aria-expanded={bottom === label}
+              onClick={() => setBottom(bottom === label ? '' : label)}
+            >
+              {label}
+            </button>
+          ))}
+          <span>{id}</span>
+          <button
+            aria-label={bottom ? 'Свернуть данные' : 'Развернуть данные'}
+            onClick={() => setBottom(bottom ? '' : 'Результат')}
+          >
+            {bottom ? <ChevronDown size={16} /> : <ChevronUp size={16} />}
+          </button>
+        </header>
+        {bottom && (
+          <div>
+            {bottom === 'Поля' ? 'Входы и таблицы' : 'Выходные таблицы'} ·{' '}
+            <code>{details?.join(', ') || 'Нет таблиц'}</code>
+            {issues.map((issue, i) => (
+              <p key={i} className={styles.error}>
+                {issue}
+              </p>
+            ))}
+          </div>
+        )}
+      </footer>
+      {pending && (
+        <Confirm
+          title={pending.next ? 'Переименовать узел «' + id + '»?' : 'Удалить узел «' + id + '»?'}
+          action={pending.next ? 'Переименовать' : 'Удалить'}
+          onCancel={() => setConfirm(undefined)}
+          onConfirm={() => {
+            setConfirm(undefined);
+            const next = pending.next;
+            if (next) commit(() => model.rename(id, next), next);
+            else commit(() => model.remove(id));
+          }}
+        >
+          {pending.next && (
+            <p>
+              Новый ID — {pending.next}. Проверьте SQL, Lua и CEL вручную. Код останется без
+              изменений.
+            </p>
+          )}
+          <p>Затронутые связи и ссылки</p>
+          <p>{model.affected(id).join(', ') || 'Нет связей'}</p>
+        </Confirm>
+      )}
+    </section>
+  );
+}
+
+const directions = [
+  ['влево', ArrowLeft, -16, 0],
+  ['вверх', ArrowUp, 0, -16],
+  ['вниз', ArrowDown, 0, 16],
+  ['вправо', ArrowRight, 16, 0],
+] as const;
+function Order({
+  index,
+  length,
+  label,
+  change,
+}: {
+  index: number;
+  length: number;
+  label: string;
+  change: (delta: number) => void;
+}) {
+  return (
+    <span className={styles.order}>
+      <button aria-label={'Поднять ' + label} disabled={!index} onClick={() => change(-1)}>
+        <ArrowUp size={14} />
+      </button>
+      <button
+        aria-label={'Опустить ' + label}
+        disabled={index === length - 1}
+        onClick={() => change(1)}
+      >
+        <ArrowDown size={14} />
+      </button>
+    </span>
+  );
+}

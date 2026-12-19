@@ -1,0 +1,232 @@
+.graph {
+  display: flex;
+  flex-direction: column;
+  height: max(490px, calc(100dvh - 186px));
+  border: 1px solid var(--line);
+  background: var(--bg1);
+  font-size: 12px;
+}
+.row {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+.center {
+  position: relative;
+  isolation: isolate;
+  flex: 1;
+  min-width: 0;
+  background: var(--bg0);
+}
+.left,
+.right {
+  position: absolute;
+  top: 8px;
+  z-index: 5;
+  padding: 0;
+  width: 30px;
+}
+.left {
+  left: 8px;
+}
+.right {
+  right: 8px;
+}
+.empty {
+  height: 100%;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 12px;
+}
+.tree,
+.properties {
+  overflow: auto;
+  resize: horizontal;
+  min-width: 204px;
+  max-width: 30%;
+}
+.tree {
+  width: 242px;
+  border-right: 1px solid var(--line);
+}
+.properties {
+  width: 310px;
+  min-width: 284px;
+  border-left: 1px solid var(--line);
+  direction: rtl;
+}
+.properties > * {
+  direction: ltr;
+}
+.graph header {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 38px;
+  padding: 4px 10px;
+  border-bottom: 1px solid var(--rule);
+  font-weight: 600;
+}
+.tree header svg,
+.tree [aria-pressed='true'] {
+  color: var(--orange);
+}
+.tree header button,
+.properties header code,
+.graph footer span,
+.groups summary span,
+.order {
+  margin-left: auto;
+}
+.graph :is(input, select) {
+  min-width: 0;
+  width: 100%;
+  padding: 5px 8px;
+  min-height: 30px;
+  border: 1px solid var(--field-edge);
+  border-radius: 6px;
+  color: var(--fg);
+  background: var(--bg2);
+  font: inherit;
+}
+.tree input {
+  margin: 10px;
+  width: calc(100% - 20px);
+}
+.groups {
+  padding: 0 5px;
+}
+.groups:empty:after {
+  content: 'Нет подходящих узлов';
+  display: block;
+  padding: 10px;
+  color: var(--second);
+}
+.groups summary {
+  cursor: pointer;
+  padding: 7px;
+  font-weight: 600;
+}
+.groups summary span {
+  float: right;
+  border-radius: 10px;
+  background: var(--bg2);
+  padding: 0 6px;
+}
+.groups button {
+  width: 100%;
+  background: transparent;
+  justify-content: space-between;
+  border: 0;
+  color: var(--second);
+  padding: 4px 8px 4px 24px;
+  text-align: left;
+  overflow-wrap: anywhere;
+  font-weight: 400;
+}
+.groups button:hover {
+  background: var(--bg3);
+}
+.groups button[aria-pressed='true'] {
+  background: color-mix(in srgb, var(--orange) 12%, transparent);
+}
+.graph code {
+  font: 11px/1.5 monospace;
+  overflow-wrap: anywhere;
+}
+.groups code,
+.properties header code,
+.graph footer {
+  color: var(--second);
+}
+.properties fieldset {
+  margin: 0;
+  padding: 12px;
+  border: 0;
+  min-width: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+}
+.properties form,
+.properties fieldset > div,
+.order {
+  display: flex;
+  gap: 5px;
+  align-items: center;
+}
+.properties form {
+  align-items: flex-end;
+}
+.properties label {
+  flex: 1;
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+.properties h3 {
+  margin-top: 4px;
+  font-size: 12px;
+}
+.properties fieldset > code {
+  background: var(--bg2);
+  padding: 7px;
+  border-radius: 6px;
+}
+.order button,
+.properties fieldset > div > code ~ button {
+  padding: 0;
+  width: 30px;
+}
+.error {
+  color: var(--bad);
+}
+.graph > p {
+  padding: 6px 12px;
+  border-top: 1px solid var(--line);
+  max-height: 68px;
+  overflow: auto;
+}
+.graph footer {
+  border-top: 1px solid var(--line);
+}
+.graph footer header {
+  padding: 0 8px;
+}
+.graph footer button {
+  background: transparent;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  min-height: 36px;
+  border-radius: 0;
+  color: var(--second);
+}
+.graph footer button:hover {
+  background: var(--bg2);
+}
+.graph footer button[aria-expanded='true'] {
+  border-color: var(--orange);
+  color: var(--fg);
+}
+.graph footer > div {
+  height: 76px;
+  max-height: 18dvh;
+  min-height: 40px;
+  padding: 8px 12px;
+  resize: vertical;
+  overflow: auto;
+}
+.properties button {
+  flex-shrink: 0;
+}
+.properties fieldset > div > code {
+  overflow: auto;
+}
+@media (min-width: 1280px) {
+  .graph {
+    margin: -12px calc(-1 * min(2.4vw, 36px)) 0;
+    border: 0;
+    height: max(490px, calc(100dvh - 146px));
+  }
+}
