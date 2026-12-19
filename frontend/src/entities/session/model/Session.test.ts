@@ -102,3 +102,29 @@ it('вычисляет полномочия редактора и админис
   expect(can({ ...editor, role: 'admin' }, 'publish_reports')).toBe(true);
   expect(can({ ...editor, role: 'admin', must_change_password: true }, 'publish_reports')).toBe(false);
 });
+
+it('обновляет Telegram без скрытия профиля, но изолирует новую учётку', async () => {
+  const queries = new QueryClient();
+  const session = createSession(queries);
+  session.replace(editor);
+  const version = session.getVersion();
+  const linked = { ...editor, telegram_linked: true };
+  network.mockResolvedValueOnce(Response.json(linked));
+  const refresh = session.refreshProfile();
+  expect(session.getState().status).toBe('authenticated');
+  expect((await refresh).ok).toBe(true);
+  expect(session.getState()).toEqual({ status: 'authenticated', me: linked });
+  expect(session.getVersion()).toBe(version);
+
+  queries.setQueryData(['profile'], ['private']);
+  network.mockResolvedValueOnce(Response.json({ ...editor, id: 'other' }));
+  expect((await session.refreshProfile()).ok).toBe(false);
+  expect(session.getVersion()).toBeGreaterThan(version);
+  expect(queries.getQueryData(['profile'])).toBeUndefined();
+
+  network.mockResolvedValueOnce(Response.json(linked));
+  const pending = session.refreshProfile();
+  session.replace(null);
+  expect((await pending).ok).toBe(false);
+  expect(session.getState().status).toBe('guest');
+});

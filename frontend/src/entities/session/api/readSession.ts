@@ -1,9 +1,18 @@
-import { getMe } from '../../../shared/api';
+import { apiError, getMe } from '../../../shared/api';
 import { isBrowserSession } from './sessionResponse';
 
+export class SessionReadError extends Error {
+  constructor(readonly requestId?: string | null) {
+    super('Проверка сессии не завершилась');
+  }
+}
+
 export async function readSession(signal: AbortSignal) {
-  const { data, response } = await getMe({ signal });
+  const result = await getMe({ signal });
+  const { data, response } = result;
   if (response?.status === 401) return null;
-  if (!isBrowserSession(data)) throw new Error('Проверка сессии не завершилась');
+  if (!isBrowserSession(data)) {
+    throw new SessionReadError(apiError(result).requestId);
+  }
   return data;
 }

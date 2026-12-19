@@ -1,0 +1,304 @@
+import { expect, test, type Page } from '@playwright/test';
+import type { Me } from '../src/shared/api';
+
+const me: Me = {
+  id: '00000000-0000-0000-0000-000000000001', login: 'viewer', display_name: '', email: '',
+  source: 'local', role: 'viewer', permissions: [], groups: [], must_change_password: false,
+  telegram_linked: false, csrf_token: 'csrf-profile', report_timezone: 'Europe/Moscow',
+};
+const tokens = '**/api/v1/auth/tokens';
+const telegram = '**/api/v1/auth/telegram-link';
+const token = {
+  id: '00000000-0000-0000-0000-000000000002', name: 'Интеграция', prefix: 'sbt_1234567',
+  created_at: '2026-12-19T10:00:00Z', expires_at: '2035-03-19T10:00:00Z', last_used_at: null,
+};
+const secret = token.prefix + 'secret-value-for-test';
+const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
+
+test.beforeEach(async ({ page }) => {
+  await page.route('**/api/v1/auth/me', route => route.fulfill({ json: me }));
+  await page.route('**/api/v1/auth/sessions', route => route.fulfill({ json: { items: [] } }));
+  await page.route(tokens, route => route.fulfill({ json: { items: [], total: 0 } }));
+});
+
+test('@F05 разовая выдача и отзыв по ID', async ({ page }) => {
+  let active = false;
+  await page.route(tokens, route => {
+    const request = route.request();
+    if (request.method() === 'GET') {
+      return route.fulfill({ json: { items: active ? [token] : [], total: Number(active) } });
+    }
+    expect(request.headers()['x-csrf-token']).toBe(me.csrf_token);
+    expect(request.postDataJSON()).toEqual({ name: token.name, ttl_days: 90 });
+    active = true;
+    return route.fulfill({ status: 201, json: { ...token, token: secret } });
+  });
+  await page.route(tokens + '/' + token.id, route => {
+    expect(route.request().method()).toBe('DELETE');
+    active = false;
+    return route.fulfill({ status: 204 });
+  });
+  await page.goto('/profile');
+  await button(page, 'Создать токен').click();
+  await page.getByLabel('Имя токена').fill(token.name);
+  await button(page, 'Выпустить').click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog).toContainText(secret);
+  await page.context().grantPermissions(['clipboard-write', 'clipboard-read']);
+  await button(page, 'Скопировать токен').click();
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(secret);
+  expect(await page.evaluate(() => JSON.stringify([location.href, localStorage, sessionStorage, history.state]))).not.toContain(secret);
+  await button(page, 'Закрыть').click();
+  await expect(page.locator('body')).not.toContainText(secret);
+  await page.reload();
+  await expect(page.getByText(token.prefix, { exact: true })).toBeVisible();
+  await expect(page.locator('body')).not.toContainText(secret);
+  await page.getByRole('button', { name: /Отозвать токен/ }).click();
+  await expect(button(page, 'Отмена')).toBeFocused();
+  await button(page, 'Отозвать').click();
+  await expect(page.getByText(token.prefix, { exact: true })).toHaveCount(0);
+});
+
+test('@F05 замена и истечение кода, проверка и отвязка', async ({ page }) => {
+  let linked = false;
+  let issued = 0;
+  await page.clock.install();
+  await page.route('**/api/v1/auth/me', route => route.fulfill({ json: { ...me, telegram_linked: linked } }));
+  await page.route(telegram, async route => {
+    expect(route.request().headers()['x-csrf-token']).toBe(me.csrf_token);
+    if (route.request().method() === 'DELETE') {
+      linked = false;
+      return route.fulfill({ status: 204 });
+    }
+    const now = await page.evaluate(() => Date.now());
+    return route.fulfill({ status: 201, json: { code: 'abcdefghijklmnopqrstu' + ++issued, expires_at: new Date(now + 600000).toISOString() } });
+  });
+  await page.goto('/profile');
+  await button(page, 'Получить код').click();
+  await expect(page.getByText('/link abcdefghijklmnopqrstu1')).toBeVisible();
+  await page.evaluate(() => Object.defineProperty(navigator, 'clipboard', { value: undefined }));
+  await button(page, 'Скопировать команду').click();
+  await expect(page.getByText(/вручную/)).toBeVisible();
+  await button(page, 'Новый код').click();
+  await expect(page.getByText('/link abcdefghijklmnopqrstu2')).toBeVisible();
+  await expect(page.getByText('/link abcdefghijklmnopqrstu1')).toHaveCount(0);
+  await page.clock.fastForward(601000);
+  await expect(page.getByText('/link abcdefghijklmnopqrstu2')).toHaveCount(0);
+  await button(page, 'Новый код').click();
+  linked = true;
+  await button(page, 'Проверить привязку').click();
+  await button(page, 'Отвязать Telegram').click();
+  await expect(page.getByRole('dialog')).toContainText(/достав/);
+  await expect(button(page, 'Отмена')).toBeFocused();
+  await button(page, 'Отвязать').click();
+  await expect(button(page, 'Получить код')).toBeVisible();
+});
+
+test('@F05 потеря ответа не повторяет выпуск даже при ошибке сверки', async ({ page }) => {
+  let posts = 0;
+  let reads = 0;
+  await page.route(tokens, route => {
+    if (route.request().method() === 'POST') {
+      posts++;
+      return route.abort();
+    }
+    if (posts && !reads++) return route.fulfill({ status: 500, json: { error: 'internal' } });
+    return route.fulfill({ json: { items: posts ? [token] : [], total: posts } });
+  });
+  await page.goto('/profile');
+  await button(page, 'Создать токен').click();
+  await page.getByLabel('Имя токена').fill(token.name);
+  await button(page, 'Выпустить').dblclick();
+  await expect(page.getByText(/отозвать|отзовите/i).first()).toBeVisible();
+  await button(page, 'Обновить список токенов').click();
+  await expect(page.getByText(token.prefix, { exact: true })).toBeVisible();
+  expect(posts).toBe(1);
+});
+
+test('@F05 проверка полей, лимит и серверная ошибка сохраняют ввод', async ({ page }) => {
+  let posts = 0;
+  await page.route(tokens, route => {
+    if (route.request().method() === 'GET') return route.fallback();
+    return ++posts === 1
+      ? route.fulfill({ status: 422, json: { error: 'validation_failed', fields: [{ field: 'name', code: 'length' }] } })
+      : route.fulfill({ status: 409, json: { error: 'credential_limit' } });
+  });
+  await page.goto('/profile');
+  await button(page, 'Создать токен').click();
+  const name = page.getByLabel('Имя токена');
+  const days = page.getByLabel('Срок действия, дней');
+  await expect(days).toHaveValue('90');
+  await button(page, 'Выпустить').click();
+  await expect(name).toHaveAttribute('aria-invalid', 'true');
+  await name.fill(token.name);
+  for (const value of ['0', '1.5', '366']) {
+    await days.fill(value);
+    await button(page, 'Выпустить').click();
+    await expect(days).toHaveAttribute('aria-invalid', 'true');
+  }
+  expect(posts).toBe(0);
+  await days.fill('1');
+  await button(page, 'Выпустить').click();
+  await expect(name).toHaveAttribute('aria-invalid', 'true');
+  await expect(name).toHaveValue(token.name);
+  await name.fill('Работа');
+  await days.fill('365');
+  await button(page, 'Выпустить').click();
+  await expect(page.getByText(/20 действующих токенов/)).toBeVisible();
+  expect(posts).toBe(2);
+});
+
+test('@F05 Telegram при обрыве, лимите и конфликте привязки', async ({ page }) => {
+  let issued = 0;
+  await page.clock.install();
+  await page.route(telegram, route => {
+    switch (++issued) {
+      case 1: return route.fulfill({ status: 201, json: { code: 'abcdefghijklmnopqrstuv', expires_at: new Date(Date.now() + 600000).toISOString() } });
+      case 2: return route.abort();
+      case 3: return route.fulfill({ status: 429, headers: { 'Retry-After': '60' }, json: { error: 'rate_limited' } });
+      default: return route.fulfill({ status: 409, json: { error: 'telegram_already_linked' } });
+    }
+  });
+  await page.goto('/profile');
+  await button(page, 'Получить код').click();
+  await expect(page.getByText('/link abcdefghijklmnopqrstuv')).toBeVisible();
+  const renew = page.getByRole('button', { name: /^(Новый код|Получить код)$/ });
+  await renew.click();
+  await expect(page.getByText(/Не удалось подтвердить выдачу/)).toBeVisible();
+  await expect(page.getByText('/link abcdefghijklmnopqrstuv')).toHaveCount(0);
+  await renew.click();
+  await expect(page.getByText(/5 кодов в час/)).toBeVisible();
+  await expect(renew).toBeDisabled();
+  await page.clock.fastForward(61000);
+  await page.route('**/api/v1/auth/me', route => route.fulfill({ json: { ...me, telegram_linked: true } }));
+  await renew.click();
+  await button(page, 'Отвязать Telegram').click();
+  await page.keyboard.press('Escape');
+  await expect(button(page, 'Отвязать Telegram')).toBeFocused();
+  expect(issued).toBe(4);
+});
+
+test('@F05 возврат из Telegram скрывает выдачу до сверки и очищает при смене сессии', async ({ page }) => {
+  const code = 'abcdefghijklmnopqrstuv';
+  await page.route(telegram, route => route.fulfill({ status: 201, json: {
+    code, expires_at: new Date(Date.now() + 600000).toISOString(),
+  } }));
+  await page.route(tokens, route => route.request().method() === 'GET' ? route.fallback()
+    : route.fulfill({ status: 201, json: { ...token, token: secret } }));
+  await page.goto('/profile');
+  await button(page, 'Получить код').click();
+  await expect(page.getByText('/link ' + code)).toBeVisible();
+  await button(page, 'Создать токен').click();
+  await page.getByLabel('Имя токена').fill(token.name);
+  await button(page, 'Выпустить').click();
+  await expect(page.getByRole('dialog')).toContainText(secret);
+  for (const csrf of [me.csrf_token, 'changed']) {
+    let release!: () => void;
+    const wait = new Promise<void>(resolve => { release = resolve; });
+    await page.route('**/api/v1/auth/me', async route => {
+      await wait;
+      await route.fulfill({ json: { ...me, csrf_token: csrf } });
+    });
+    await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+    await expect(page.getByText(/Проверяем сессию/)).toBeVisible();
+    await expect(page.locator('body')).not.toContainText(secret);
+    await expect(page.locator('body')).not.toContainText(code);
+    release();
+    await expect(button(page, 'Создать токен')).toBeVisible();
+    if (csrf === me.csrf_token) {
+      await expect(page.getByRole('dialog')).toContainText(secret);
+      await expect(page.locator('body')).toContainText(code);
+    } else {
+      await expect(page.locator('body')).not.toContainText(secret);
+      await expect(page.locator('body')).not.toContainText(code);
+    }
+  }
+});
+
+test('@F05 ручной повтор убирает отказ, повреждённый код скрыт, у ошибки me есть ID', async ({ page }) => {
+  let tries = 0;
+  await page.route(telegram, route => ++tries === 1
+    ? route.fulfill({ status: 403, json: { error: 'csrf_failed' } })
+    : route.fulfill({ status: 201, json: { code: 'short', expires_at: '2035-01-01T10:00:00Z' } }));
+  await page.goto('/profile');
+  await button(page, 'Получить код').click();
+  await expect(page.getByText(/Обновите профиль/)).toBeVisible();
+  await button(page, 'Получить код').click();
+  await expect(page.getByText(/Обновите профиль/)).toHaveCount(0);
+  await expect(page.getByText(/Не удалось подтвердить выдачу/)).toBeVisible();
+  await expect(page.getByText('/link short')).toHaveCount(0);
+  await page.route('**/api/v1/auth/me', route => route.fulfill({ status: 500, json: { request_id: 'check-123' } }));
+  await button(page, 'Проверить привязку').click();
+  await expect(page.getByText('check-123')).toBeVisible();
+});
+
+for (const outcome of [404, 'offline'] as const) {
+  test(`@F05 одноимённые токены, отмена и сверка отзыва при ${outcome}`, async ({ page }) => {
+    const other = { ...token, id: '00000000-0000-0000-0000-000000000003', prefix: 'api_12345678' };
+    let removed = false;
+    await page.route(tokens, route => {
+      const items = removed ? [other] : [other, token];
+      return route.fulfill({ json: { items, total: items.length } });
+    });
+    await page.route(tokens + '/' + token.id, route => {
+      removed = true;
+      return outcome === 'offline' ? route.abort() : route.fulfill({ status: outcome, json: { error: 'not_found' } });
+    });
+    await page.goto('/profile');
+    const row = page.getByRole('row').filter({ hasText: token.prefix });
+    await expect(row).toContainText('Не использовался');
+    await expect(row).toContainText(/GMT|UTC/);
+    const revoke = row.getByRole('button', { name: /Отозвать токен/ });
+    await revoke.click();
+    await expect(page.getByRole('dialog')).toContainText(token.prefix);
+    await button(page, 'Отмена').click();
+    await expect(revoke).toBeFocused();
+    expect(removed).toBe(false);
+    await revoke.click();
+    await button(page, 'Отозвать').click();
+    await expect(page.getByRole('alert')).toHaveText(outcome === 404 ? /недоступен/ : /подтвердить отзыв/);
+    await expect(row).toHaveCount(0);
+    await expect(page.getByText(other.prefix, { exact: true })).toBeVisible();
+  });
+}
+
+test('@F05 после обрыва отвязки перечитывает me', async ({ page }) => {
+  let linked = true;
+  await page.route('**/api/v1/auth/me', route => route.fulfill({ json: { ...me, telegram_linked: linked } }));
+  await page.route(telegram, route => {
+    linked = false;
+    return route.abort();
+  });
+  await page.goto('/profile');
+  await button(page, 'Отвязать Telegram').click();
+  await button(page, 'Отвязать').click();
+  await expect(page.getByText(/Не удалось подтвердить отвязку/)).toBeVisible();
+  await expect(button(page, 'Получить код')).toBeVisible();
+});
+
+for (const kind of ['токен', 'код']) {
+  test(`@F05 проверка сессии прервала выпуск — ${kind}`, async ({ page }) => {
+    const code = 'abcdefghijklmnopqrstuv';
+    await page.route(telegram, route => route.fulfill({ status: 201, json: {
+      code, expires_at: new Date(Date.now() + 600000).toISOString(),
+    } }));
+    await page.goto('/profile');
+    const endpoint = kind === 'код' ? telegram : tokens;
+    if (kind === 'код') {
+      await button(page, 'Получить код').click();
+      await expect(page.getByText('/link ' + code)).toBeVisible();
+    } else {
+      await button(page, 'Создать токен').click();
+      await page.getByLabel('Имя токена').fill(token.name);
+    }
+    const started = page.waitForRequest(request => request.method() === 'POST' && request.url().endsWith(endpoint.slice(2)));
+    await page.route(endpoint, route => {
+      if (route.request().method() === 'GET') return route.fallback();
+    });
+    await button(page, kind === 'код' ? 'Новый код' : 'Выпустить').click();
+    await started;
+    await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+    await expect(page.getByRole('alert')).toContainText(kind === 'код' ? /подтвердить выдачу/ : /отзовите/);
+    await expect(page.getByText('/link ' + code)).toHaveCount(0);
+  });
+}

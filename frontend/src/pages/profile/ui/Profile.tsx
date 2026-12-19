@@ -1,7 +1,10 @@
-import { CircleCheck, CircleMinus, KeyRound } from 'lucide-react';
+import { KeyRound } from 'lucide-react';
+import { useState } from 'react';
 import { Link } from 'react-router';
-import { useSession } from '../../../entities/session';
+import { useSessionState } from '../../../entities/session';
 import type { Me } from '../../../shared/api';
+import { Telegram, useTelegramCode } from './Telegram';
+import { Tokens, type TokenIssue } from './Tokens';
 import { Sessions } from './Sessions';
 import styles from './Profile.module.css';
 
@@ -26,7 +29,12 @@ export function Profile({ onSessionEnded, onSessionUncertain }: {
   onSessionEnded: () => void;
   onSessionUncertain: (requestId?: string | null) => void;
 }) {
-  const me = useSession();
+  const { state } = useSessionState();
+  const me = state.status === 'authenticated' ? state.me : undefined;
+  // Пока проверяем ту же сессию, выдача остаётся в памяти страницы, вне DOM.
+  const [issue, setIssue] = useState<TokenIssue>();
+  const telegram = useTelegramCode(me?.telegram_linked);
+  if (!me) return null;
   const isAD = me.source === 'ldap';
   const source = me.source === 'local' ? 'Локальная учётная запись' : isAD ? 'Active Directory' : me.source;
 
@@ -49,10 +57,7 @@ export function Profile({ onSessionEnded, onSessionUncertain }: {
             {me.email && <><dt>Почта</dt><dd>{me.email}</dd></>}
             <dt>Источник</dt><dd>{source}</dd>
             <dt>Telegram</dt>
-            <dd className={styles.telegram}>
-              {me.telegram_linked ? <><CircleCheck size={13} aria-hidden="true" />Привязан</>
-                : <><CircleMinus size={13} aria-hidden="true" />Не привязан</>}
-            </dd>
+            <Telegram {...telegram} />
           </dl>
           {isAD && <p>Пароль меняется в корпоративной учётной записи.</p>}
         </section>
@@ -68,6 +73,7 @@ export function Profile({ onSessionEnded, onSessionUncertain }: {
         </section>
       </div>
       <Sessions accountId={me.id} onSessionEnded={onSessionEnded} onSessionUncertain={onSessionUncertain} />
+      <Tokens issue={issue} setIssue={setIssue} />
     </div>
   );
 }

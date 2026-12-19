@@ -1,6 +1,10 @@
 import { expect, test } from '@playwright/test';
 import type { Me } from '../src/shared/api';
 
+test.beforeEach(async ({ context }) => {
+  await context.route('**/api/v1/auth/tokens', route => route.fulfill({ json: { items: [], total: 0 } }));
+});
+
 test('@F04 начальный администратор исправляет текущий пароль и получает новую сессию', async ({ page }) => {
   const admin: Me = {
     id: '00000000-0000-0000-0000-000000000003',

@@ -1,0 +1,21 @@
+.telegram {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 6px;
+}
+
+.row,
+.status {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.status svg {
+  color: var(--aqua);
+}
+
+.unlink {
+  color: var(--bad);
+}

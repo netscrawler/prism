@@ -2,7 +2,7 @@ import type { QueryClient } from '@tanstack/react-query';
 import { createContext, useContext, useSyncExternalStore } from 'react';
 import type { AccessFailure, Me } from '../../../shared/api';
 import { requestLogout } from '../api/endSession';
-import { readSession } from '../api/readSession';
+import { readSession, SessionReadError } from '../api/readSession';
 
 type ActiveSession = { status: 'restricted' | 'authenticated'; me: Me };
 type SessionFailure = { path: string; message: string; requestId?: string; localVersion?: number };
@@ -134,6 +134,23 @@ export function createSession(queries: QueryClient, notifyChange: () => void = (
     return true;
   }
 
+  async function refreshProfile(signal = new AbortController().signal): Promise<{ ok: boolean; requestId?: string | null }> {
+    const current = getMe();
+    if (!current) return { ok: false };
+    try {
+      const next = await readSession(signal);
+      if (signal.aborted || current !== getMe()) return { ok: false };
+      if (!next || !sameAccess(current, next)) {
+        replace(next);
+        return { ok: false };
+      }
+      apply(next);
+      return { ok: true };
+    } catch (error) {
+      return { ok: false, requestId: error instanceof SessionReadError ? error.requestId : undefined };
+    }
+  }
+
   function readCsrf() {
     return getMe()?.csrf_token ?? null;
   }
@@ -165,7 +182,7 @@ export function createSession(queries: QueryClient, notifyChange: () => void = (
     setState(state);
   }
 
-  return { check, clearFailure, getState, getVersion: () => version, logout, readCsrf, reject, replace, stop, subscribe, suspend };
+  return { check, clearFailure, getState, getVersion: () => version, logout, readCsrf, refreshProfile, reject, replace, stop, subscribe, suspend };
 }
 
 const SessionContext = createContext<ReturnType<typeof createSession> | null>(null);
@@ -177,7 +194,7 @@ export function useSessionState() {
   const state = useSyncExternalStore(session.subscribe, session.getState, session.getState);
   return {
     state, version: session.getVersion(), check: session.check, clearFailure: session.clearFailure,
-    logout: session.logout, replace: session.replace,
+    refreshProfile: session.refreshProfile, logout: session.logout, replace: session.replace,
   };
 }
 

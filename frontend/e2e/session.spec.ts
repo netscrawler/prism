@@ -21,6 +21,10 @@ const sessionsPath = /\/api\/v1\/auth\/sessions(?:\?.*)?$/;
 const reportsPath = /\/api\/v1\/reports(?:\?.*)?$/;
 const initialPassword = 'temporary-password';
 
+test.beforeEach(async ({ context }) => {
+  await context.route('**/api/v1/auth/tokens', route => route.fulfill({ json: { items: [], total: 0 } }));
+});
+
 test('@F04 прямая ссылка защищена до обязательной смены пароля', async ({ page }) => {
   const restricted: Me = { ...firstAccount, must_change_password: true };
   const changed: Me = { ...firstAccount, csrf_token: 'csrf-after-change' };

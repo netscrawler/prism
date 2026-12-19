@@ -132,8 +132,8 @@ function SessionPage({ themeButton }: { themeButton: ReactNode }) {
             />
           </div>
         )}
-        {page === 'profile' && (
-          <Profile
+        {(page === 'profile' || (pathname === '/profile' && page === 'checking')) && (
+          <Profile key={version}
             onSessionEnded={sessionEnded}
             onSessionUncertain={(requestId) => {
               setNotice({ version, message: 'Не удалось подтвердить завершение сеанса. Проверьте обновлённый список перед повтором.', requestId });

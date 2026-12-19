@@ -9,6 +9,10 @@ const local: Me = {
   telegram_linked: false, csrf_token: 'csrf-login', report_timezone: 'Europe/Moscow',
 };
 
+test.beforeEach(async ({ context }) => {
+  await context.route('**/api/v1/auth/tokens', route => route.fulfill({ json: { items: [], total: 0 } }));
+});
+
 test.beforeEach(async ({ page }) => {
   await page.route('**/api/v1/auth/me', (route) => route.fulfill({ status: 401, json: { error: 'unauthorized' } }));
 });

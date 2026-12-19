@@ -37,9 +37,14 @@ const revoke = 'Завершить сеанс';
 
 test.use({ viewport: { width: 360, height: 800 }, timezoneId: 'Europe/Moscow' });
 
+test.beforeEach(async ({ context }) => {
+  await context.route('**/api/v1/auth/tokens', route => route.fulfill({ json: { items: [], total: 0 } }));
+});
+
 test('@F04 профиль и завершение обоих собственных сеансов', async ({ browser, context, page, baseURL }) => {
   const active = new Set([first.id, second.id]);
   const own = await browser.newContext({ baseURL });
+  await own.route('**/api/v1/auth/tokens', route => route.fulfill({ json: { items: [], total: 0 } }));
   const bind = async (client: BrowserContext, current: SessionInfo) => {
     await client.route(mePath, (route) => active.has(current.id)
       ? route.fulfill({ json: me })

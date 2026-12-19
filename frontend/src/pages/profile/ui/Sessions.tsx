@@ -3,22 +3,16 @@ import { ChevronDown, CircleAlert, CircleCheck, LoaderCircle, Monitor, Power } f
 import { useEffect, useRef, useState } from 'react';
 import { useSessionState } from '../../../entities/session';
 import { apiError, listSessions, revokeSession, type SessionInfo } from '../../../shared/api';
+import { ProfileTime } from './ProfileTime';
 import { RequestId } from './RequestId';
 import styles from './Profile.module.css';
 
-const dateFormat = new Intl.DateTimeFormat('ru-RU', {
-  day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit', timeZoneName: 'shortOffset',
-});
 const uncertainMessage = 'Не удалось подтвердить завершение сеанса. Проверьте обновлённый список перед повтором.';
 
 class SessionListError extends Error {
   constructor(message: string, readonly requestId?: string | null, readonly status?: number) {
     super(message);
   }
-}
-
-function SessionTime({ value }: { value: string }) {
-  return <time dateTime={value}>{dateFormat.format(new Date(value))}</time>;
 }
 
 function SessionRow({ session, confirm, submitting }: {
@@ -40,8 +34,8 @@ function SessionRow({ session, confirm, submitting }: {
           {session.current && <span className={styles.current}>Текущий сеанс</span>}
         </td>
         <td className={styles.desktop}><code>{session.ip || '—'}</code></td>
-        <td className={styles.desktop}><SessionTime value={session.created_at} /></td>
-        <td><SessionTime value={session.last_request_at} /></td>
+        <td className={styles.desktop}><ProfileTime value={session.created_at} /></td>
+        <td><ProfileTime value={session.last_request_at} /></td>
         <td>
           <button
             type="button" className={styles.end}
@@ -56,7 +50,7 @@ function SessionRow({ session, confirm, submitting }: {
             <dl className={styles.facts}>
               <dt>Клиент</dt><dd>{client}</dd>
               {session.ip && <><dt className={styles.mobile}>IP</dt><dd className={styles.mobile}>{session.ip}</dd></>}
-              <dt className={styles.mobile}>Вход</dt><dd className={styles.mobile}><SessionTime value={session.created_at} /></dd>
+              <dt className={styles.mobile}>Вход</dt><dd className={styles.mobile}><ProfileTime value={session.created_at} /></dd>
             </dl>
           </td>
         </tr>
@@ -201,7 +195,7 @@ export function Sessions({ accountId, onSessionEnded, onSessionUncertain }: {
           : 'Чтобы продолжить работу на этом устройстве, потребуется войти заново.'}</p>
         {target && (
           <dl className={styles.facts}>
-            <dt>Вход</dt><dd><SessionTime value={target.created_at} /></dd>
+            <dt>Вход</dt><dd><ProfileTime value={target.created_at} /></dd>
             <dt>Клиент</dt><dd>{target.user_agent || 'Не указан'}</dd>
             {target.ip && <><dt>IP</dt><dd>{target.ip}</dd></>}
           </dl>
