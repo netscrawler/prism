@@ -1,16 +1,25 @@
-import { awaitView, optionValues, type ViewReply, requestOptions } from '../api/viewStatus';
+import {
+  awaitView,
+  optionValues,
+  liveResult,
+  type ViewReply,
+  type OnWait,
+  requestLive,
+  requestOptions,
+} from '../api/viewStatus';
 
 let tail = Promise.resolve();
 
-export function enqueueView<T>(
+function enqueueView<T>(
   id: string,
   signal: AbortSignal,
   parse: (data: unknown) => T,
-  start: () => Promise<ViewReply>,
+  start: () => Promise<ViewReply> | { wait: string },
+  onWait?: OnWait,
 ) {
   const task = tail.then(async () => {
     signal.throwIfAborted();
-    const data = await awaitView(id, signal, await start());
+    const data = await awaitView(id, signal, await start(), onWait);
     signal.throwIfAborted();
     return parse(data);
   });
@@ -23,4 +32,21 @@ export function enqueueView<T>(
 
 export function loadOptions(id: string, name: string, signal: AbortSignal) {
   return enqueueView(id, signal, optionValues, () => requestOptions(id, name, signal));
+}
+
+export function loadLive(
+  id: string,
+  node: string,
+  json: string,
+  signal: AbortSignal,
+  onWait: OnWait,
+  wait?: string,
+) {
+  return enqueueView(
+    id,
+    signal,
+    liveResult,
+    () => (wait === undefined ? requestLive(id, node, json, signal) : { wait }),
+    onWait,
+  );
 }

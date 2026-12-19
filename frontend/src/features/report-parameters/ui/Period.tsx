@@ -1,3 +1,5 @@
+import type { FieldError } from '../../../shared/api';
+import styles from './Parameters.module.css';
 import type { resolvePeriod, PeriodDraft } from '../model/period';
 
 const labels: Record<string, string> = {
@@ -8,11 +10,15 @@ const labels: Record<string, string> = {
 };
 
 export function Period({
+  id,
+  errors,
   draft,
   resolved,
   presets,
   onChange,
 }: {
+  id: string;
+  errors: FieldError[];
   draft: PeriodDraft;
   resolved: ReturnType<typeof resolvePeriod>;
   presets: string[];
@@ -54,9 +60,12 @@ export function Period({
   }
   return (
     <>
-      <label>
-        Период
+      <div className={styles.field}>
+        <label htmlFor={id}>Период</label>
         <select
+          id={id}
+          aria-invalid={Boolean(error || errors.length)}
+          aria-describedby={id + '-info'}
           value={draft.preset}
           onChange={(event) => onChange({ ...draft, preset: event.target.value })}
         >
@@ -67,7 +76,15 @@ export function Period({
           ))}
           <option value="custom">Произвольный интервал</option>
         </select>
-      </label>
+        <div id={id + '-info'}>
+          {error && <small role="alert">{error}</small>}
+          {errors.map((e, i) => (
+            <small key={i} role="alert">
+              {e.message || 'Проверьте период.'}
+            </small>
+          ))}
+        </div>
+      </div>
       {draft.preset === 'custom' && (
         <>
           {boundary('from', fromOffsets)}
@@ -79,7 +96,6 @@ export function Period({
           {Math.floor(minutes / 60)} ч{minutes % 60 ? ' ' + (minutes % 60) + ' мин' : ''}
         </small>
       )}
-      {error && <small role="alert">{error}</small>}
     </>
   );
 }

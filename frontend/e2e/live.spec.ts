@@ -1,0 +1,411 @@
+import { expect, test, type Page } from '@playwright/test';
+
+const me = {
+  id: 'viewer',
+  login: 'anna',
+  display_name: 'Анна Волкова',
+  email: '',
+  role: 'viewer',
+  source: 'local',
+  permissions: [],
+  groups: ['Север'],
+  must_change_password: false,
+  telegram_linked: false,
+  csrf_token: 'csrf',
+  report_timezone: 'Europe/Moscow',
+};
+const report = {
+  id: '1',
+  revision: 2,
+  name: 'sales',
+  title: 'Продажи',
+  uses_period: false,
+  live_enabled: true,
+  cache_ttl_minutes: 10,
+  parameters: [
+    { name: 'city', title: 'Город', type: 'string', required: true, has_options: false },
+    { name: 'code', title: 'Код', type: 'integer', required: true, has_options: false },
+  ],
+  outputs: [{ node_id: 'sales', title: 'Сводка', formats: ['html'], dashboard: true }],
+};
+const dashboard = '/reports/1/dashboards/sales';
+const api = '/api/v1' + dashboard;
+const live = '**' + api + '/live';
+const run = '00000000-0000-4000-8000-000000000001';
+const version = dashboard + '/versions/' + run;
+const previous = '/api/v1' + version;
+const current = api + '/live/00000000-0000-4000-8000-000000000002';
+const ready = { status: 'ready', result_url: current };
+const details = '**/api/v1/reports/1';
+const defaults = {
+  ...report,
+  parameters: report.parameters.map((field) => ({
+    ...field,
+    default: field.name === 'city' ? 'Казань' : 10,
+  })),
+};
+const pending = { status: 'refreshing', wait_id: 'private-key' };
+const empty = { status: 'ready', no_data: true };
+
+test.beforeEach(async ({ context }) => {
+  await context.route('**/api/v1/auth/me', (r) => r.fulfill({ json: me }));
+  await context.route(details, (r) => r.fulfill({ json: defaults }));
+  await context.route('**' + api + '/versions', (r) => r.fulfill({ json: [] }));
+  for (const url of [previous, current]) {
+    await context.route('**' + url, (r) =>
+      r.fulfill({
+        contentType: 'text/html; charset=utf-8',
+        headers: { 'Content-Security-Policy': "default-src 'none'" },
+        body: url === previous ? '<p>Старый макет</p>' : '<p>Новый макет</p>',
+      }),
+    );
+  }
+});
+
+async function visibility(page: Page, hidden: boolean) {
+  await page.evaluate((hidden) => {
+    Object.defineProperty(document, 'hidden', { configurable: true, value: hidden });
+    Object.defineProperty(document, 'visibilityState', {
+      configurable: true,
+      value: hidden ? 'hidden' : 'visible',
+    });
+    document.dispatchEvent(new Event('visibilitychange'));
+  }, hidden);
+}
+
+test('@F13 вытеснение в другой вкладке не запускает расчёт повторно', async ({ page, context }) => {
+  const starts: string[] = [];
+  await context.route(details, (r) => r.fulfill({ json: report }));
+  let replaced = false;
+  await page.route(live, (r) => {
+    expect(r.request().method()).toBe('POST');
+    expect(r.request().headers()['x-csrf-token']).toBe(me.csrf_token);
+    expect(r.request().headers()['idempotency-key']).toBeUndefined();
+    starts.push(r.request().postData() ?? '');
+    return r.fulfill({ status: 202, json: { ...pending, result_url: previous } });
+  });
+  await page.route('**/view-status', (r) => {
+    expect(r.request().headers()['x-view-wait']).toBe(pending.wait_id);
+    return replaced
+      ? r.fulfill({ status: 409, json: { error: 'view_superseded' } })
+      : r.fulfill({ status: 202, json: pending });
+  });
+
+  async function edit(tab: Page, city: string) {
+    await tab.goto(dashboard);
+    await expect(tab.getByText('Сейчас', { exact: true })).toBeVisible();
+    await tab.getByLabel('Город').fill(city);
+    await tab.getByLabel('Код').fill('9007199254740993');
+  }
+  await edit(page, 'Казань');
+  expect(starts).toHaveLength(0);
+  await page.getByRole('button', { name: 'Применить' }).click();
+  await expect(page.frameLocator('iframe').locator('body')).toHaveText('Старый макет');
+  await expect(page.locator('iframe')).toBeVisible();
+  await expect(page.getByText('Последняя версия')).toBeVisible();
+  await visibility(page, true);
+  const other = await context.newPage();
+  await other.route(live, (r) => {
+    replaced = true;
+    return r.fulfill({ json: empty });
+  });
+  await edit(other, 'Москва');
+  await other.getByRole('button', { name: 'Применить' }).click();
+  await expect(other.getByText('Нет данных')).toBeVisible();
+  await visibility(page, false);
+  await expect(page.getByText(/заменён|вытеснен/)).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Обновить' })).toBeEnabled();
+  await expect(page.locator('iframe')).toHaveCount(0);
+  expect(starts).toEqual(['{"params":{"city":"Казань","code":9007199254740993}}']);
+});
+
+test('@F13 обновление повторяет применённые значения, 422 сохраняет ввод', async ({ page }) => {
+  const starts: unknown[] = [];
+  await page.route(live, (r) => {
+    starts.push(r.request().postDataJSON());
+    if (starts.length === 1) return r.fulfill({ json: ready });
+    if (starts.length === 2) return r.fulfill({ json: empty });
+    return r.fulfill({
+      status: 422,
+      json: {
+        error: 'validation_failed',
+        fields: [{ path: '/params/city', code: 'invalid', message: 'Укажите другой город.' }],
+      },
+    });
+  });
+  await page.goto(dashboard);
+  await expect(page.frameLocator('iframe').locator('body')).toHaveText('Новый макет');
+  await expect(page.getByLabel('Период')).toHaveCount(0);
+  const city = page.getByLabel('Город');
+  await city.fill('Москва');
+  await page.getByRole('button', { name: 'Обновить' }).click();
+  await expect(page.getByText('Нет данных')).toBeVisible();
+  await expect(page.locator('iframe')).toHaveCount(0);
+  await expect(city).toHaveValue('Москва');
+  await page.getByRole('button', { name: 'Применить' }).click();
+  await expect(city).toHaveAccessibleDescription(/Укажите другой город/);
+  await page
+    .getByRole('group', { name: 'Ошибки формы' })
+    .getByRole('button', { name: 'Город' })
+    .click();
+  await expect(city).toBeFocused();
+  await expect(city).toHaveValue('Москва');
+  const applied = { params: { city: 'Казань', code: 10 } };
+  expect(starts).toEqual([applied, applied, { params: { city: 'Москва', code: 10 } }]);
+  await expect(page).toHaveURL(dashboard);
+});
+
+test('@F13 присоединение без run_id, повтор статуса после сбоя и замена фрейма', async ({
+  page,
+}) => {
+  await page.route(details, (r) => r.fulfill({ json: { ...report, parameters: [] } }));
+  let starts = 0;
+  let polls = 0;
+  await page.route(live, (r) => {
+    expect(r.request().postDataJSON()).toEqual({ params: {} });
+    return ++starts === 1
+      ? r.fulfill({ status: 202, json: pending })
+      : r.fulfill({ status: 202, json: { ...pending, result_url: current } });
+  });
+  await page.route('**/view-status', (r) => {
+    expect(r.request().method()).toBe('GET');
+    expect(r.request().headers()['x-view-wait']).toBe(pending.wait_id);
+    expect(r.request().url()).not.toContain(pending.wait_id);
+    if (++polls === 1) return r.abort();
+    if (polls === 2) return r.fulfill({ status: 202, json: pending });
+    return r.fulfill({ json: polls === 3 ? ready : empty });
+  });
+  await page.goto(dashboard);
+  const frame = page.locator('iframe');
+  await expect(page.getByText(/Обновляем данные/)).toBeVisible();
+  await expect(frame).toHaveCount(0);
+  await expect(page.frameLocator('iframe').locator('body')).toHaveText('Новый макет', {
+    timeout: 10000,
+  });
+  await expect(frame).toBeVisible();
+  await expect(frame).toHaveAttribute('sandbox', 'allow-scripts');
+  await expect(frame).toHaveAttribute('title', /\S/);
+  await expect(frame).toHaveAttribute('src', current);
+  await page.getByRole('button', { name: 'Обновить' }).click();
+  await expect(page.getByText('Прежний результат')).toBeVisible();
+  await expect(page.getByText('Нет данных')).toBeVisible();
+  await expect(frame).toHaveCount(0);
+  expect([starts, polls]).toEqual([2, 4]);
+});
+
+test('@F13 поздний ответ не подменяет историю, отключение live перечитывает отчёт', async ({
+  page,
+}) => {
+  let starts = 0;
+  await page.route(details, (r) =>
+    r.fulfill({
+      json:
+        starts < 2 ? defaults : { ...defaults, live_enabled: false, cache_ttl_minutes: undefined },
+    }),
+  );
+  await page.route('**' + api + '/versions', (r) =>
+    r.fulfill({
+      json: [{ run_id: run, created_at: '2026-12-18T10:00:00Z', period: null, params: {} }],
+    }),
+  );
+  let release!: () => void;
+  const delayed = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route(live, async (r) => {
+    if (++starts === 1) {
+      await delayed;
+      return r.fulfill({ json: ready });
+    }
+    return r.fulfill({ status: 409, json: { error: 'live_disabled' } });
+  });
+  await page.goto(dashboard);
+  await expect.poll(() => starts).toBe(1);
+  await page.getByRole('link', { name: 'История' }).click();
+  const body = page.frameLocator('iframe').locator('body');
+  await expect(body).toHaveText('Старый макет');
+  release();
+  await page.locator('summary').filter({ hasText: 'История' }).click();
+  await page.locator('a[href="' + version + '"]').click();
+  await expect(page.getByText('Сохранённая версия')).toBeVisible();
+  await expect(body).toHaveText('Старый макет');
+  expect(starts).toBe(1);
+  await page.getByRole('link', { name: 'Сейчас' }).click();
+  await expect(page.getByText('Последняя версия')).toBeVisible();
+  await expect(body).toHaveText('Старый макет');
+  await expect(page.getByText('Сейчас', { exact: true })).toHaveCount(0);
+  expect(starts).toBe(2);
+});
+
+test('@F13 таймер учитывает TTL, черновик, фон и Retry-After', async ({ page }) => {
+  await page.clock.install();
+  let starts = 0;
+  await page.route(live, (r) => {
+    if (++starts === 2)
+      return r.fulfill({
+        status: 429,
+        headers: { 'Retry-After': '60' },
+        json: { error: 'rate_limited' },
+      });
+    return r.fulfill({ json: empty });
+  });
+  await page.goto(dashboard);
+  await expect(page.getByText('Нет данных')).toBeVisible();
+  const interval = page.getByLabel('Автообновление');
+  await expect(interval.locator('option')).toHaveCount(6);
+  await expect(interval.locator('option:checked')).toHaveText(/выкл/i);
+  await expect(page.getByText(/кеш/i)).toBeVisible();
+  await interval.selectOption('1');
+  await page.clock.fastForward(9 * 60000);
+  expect(starts).toBe(1);
+  const city = page.getByLabel('Город');
+  await city.fill('Москва');
+  await page.clock.fastForward(20 * 60000);
+  expect(starts).toBe(1);
+  await visibility(page, true);
+  await city.fill('Казань');
+  await page.clock.fastForward(35 * 60000);
+  expect(starts).toBe(1);
+  await visibility(page, false);
+  await expect(page.getByText(/Слишком много запросов/)).toBeVisible();
+  const refresh = page.getByRole('button', { name: 'Обновить', exact: true });
+  await page.clock.fastForward(50000);
+  await expect(refresh).toBeDisabled();
+  await page.clock.fastForward(30 * 60000);
+  await expect(refresh).toBeEnabled();
+  expect(starts).toBe(2);
+  await refresh.click();
+  await expect.poll(() => starts).toBe(3);
+});
+
+for (const [status, error, message] of [
+  [409, 'view_revision_changed', /Отчёт изменился/],
+  [410, 'view_expired', /Срок ожидания/],
+  [202, 'missing_wait', /Не удалось прочитать/],
+] as const) {
+  test('@F13 остановка опроса при ' + error, async ({ page }) => {
+    let starts = 0;
+    let polls = 0;
+    await page.route(live, (r) => {
+      starts++;
+      return r.fulfill({ status: 202, json: pending });
+    });
+    await page.route('**/view-status', (r) => {
+      polls++;
+      return r.fulfill({ status, json: status === 202 ? { status: 'refreshing' } : { error } });
+    });
+    await page.goto(dashboard);
+    await expect(page.getByText(message)).toBeVisible();
+    await expect(page.getByRole('button', { name: /Обновить/ })).toBeEnabled();
+    expect([starts, polls]).toEqual([1, 1]);
+  });
+}
+
+test('@F13 при потере доступа к отчёту скрывает ранее показанный HTML и поля', async ({ page }) => {
+  let revoked = false;
+  const missing = { status: 404, json: { error: 'not_found' } };
+  await page.route(details, (r) => r.fulfill(revoked ? missing : { json: defaults }));
+  await page.route(live, (r) =>
+    r.fulfill({ status: 202, json: { ...pending, result_url: previous } }),
+  );
+  await page.route('**/view-status', (r) => {
+    if (!revoked) return r.fulfill({ status: 202, json: pending });
+    return r.fulfill(missing);
+  });
+  await page.goto(dashboard);
+  await expect(page.frameLocator('iframe').locator('body')).toHaveText('Старый макет');
+  await expect(page.locator('iframe')).toBeVisible();
+  revoked = true;
+  await expect(page.getByText(/Объект недоступен/)).toBeVisible();
+  await expect(page.locator('iframe')).toHaveCount(0);
+  await expect(page.getByLabel('Город')).toHaveCount(0);
+});
+
+test('@F13 готовый результат не может открыть сохранённую версию', async ({ page }) => {
+  let requests = 0;
+  await page.route('**' + previous, (r) => {
+    requests++;
+    return r.abort();
+  });
+  await page.route(live, (r) => r.fulfill({ json: { ...ready, result_url: previous } }));
+  await page.goto(dashboard);
+  await expect(page.getByRole('alert')).toContainText('Недопустимый адрес');
+  await expect(page.locator('iframe')).toHaveCount(0);
+  expect(requests).toBe(0);
+});
+
+test('@F13 исчезновение прежней версии не прерывает ожидание', async ({ page }) => {
+  await page.route(live, (r) =>
+    r.fulfill({ status: 202, json: { ...pending, result_url: previous } }),
+  );
+  await page.route('**' + previous, (r) =>
+    r.fulfill({ status: 404, json: { error: 'not_found' } }),
+  );
+  await page.route('**/view-status', (r) => r.fulfill({ json: ready }));
+  await page.goto(dashboard);
+  await expect(page.frameLocator('iframe').locator('body')).toHaveText('Новый макет');
+});
+
+test('@F13 переход через историю не отменяет Retry-After', async ({ page }) => {
+  let starts = 0;
+  await page.route(live, (r) => {
+    starts++;
+    return r.fulfill({
+      status: 429,
+      headers: { 'Retry-After': '60' },
+      json: { error: 'rate_limited' },
+    });
+  });
+  await page.goto(dashboard);
+  await expect(page.getByRole('alert')).toContainText('Слишком много');
+  await page.getByRole('link', { name: 'История' }).click();
+  await expect(page.getByText(/Нет сохранённых/)).toBeVisible();
+  await page.getByRole('link', { name: 'Сейчас' }).click();
+  await expect(page.getByRole('alert')).toContainText('Слишком много');
+  await expect(page.getByRole('button', { name: 'Обновить', exact: true })).toBeDisabled();
+  expect(starts).toBe(1);
+});
+
+test('@F13 смена ревизии требует явного повтора даже после проверки сессии', async ({ page }) => {
+  let starts = 0;
+  await page.route(live, (r) => {
+    starts++;
+    return r.fulfill({ status: 409, json: { error: 'view_revision_changed' } });
+  });
+  await page.goto(dashboard);
+  await expect(page.getByText(/Отчёт изменился/)).toBeVisible();
+  const verified = page.waitForResponse((r) => r.url().endsWith('/auth/me'));
+  await visibility(page, false);
+  await verified;
+  await expect(page.getByText(/Отчёт изменился/)).toBeVisible();
+  expect(starts).toBe(1);
+  await page.getByRole('button', { name: 'Обновить отчёт' }).click();
+  await expect.poll(() => starts).toBe(2);
+});
+
+test('@F13 возврат к старой записи учитывает новый Retry-After', async ({ page }) => {
+  let starts = 0;
+  await page.route('**/api/v1/reports?*', (r) =>
+    r.fulfill({ json: { total: 1, items: [report] } }),
+  );
+  await page.route(live, (r) =>
+    ++starts === 1
+      ? r.fulfill({ json: empty })
+      : r.fulfill({
+          status: 429,
+          headers: { 'Retry-After': '60' },
+          json: { error: 'rate_limited' },
+        }),
+  );
+  await page.goto(dashboard);
+  await expect(page.getByText('Нет данных')).toBeVisible();
+  await page.getByRole('link', { name: 'К каталогу' }).click();
+  const link = page.getByRole('link', { name: /Продажи/ });
+  await link.click();
+  await expect(page.getByRole('alert')).toContainText('Слишком много');
+  await page.goBack();
+  await expect(link).toBeVisible();
+  await page.goBack();
+  await expect(page.getByRole('button', { name: 'Обновить', exact: true })).toBeDisabled();
+  expect(starts).toBe(2);
+});

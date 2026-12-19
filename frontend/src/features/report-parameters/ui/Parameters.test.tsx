@@ -44,3 +44,39 @@ it('показывает фактические границы и разреша
   expect(html).toContain('[2026-03-01T00:00:00Z, 2026-03-02T00:00:00Z)');
   expect(html).toContain('type="submit">Применить');
 });
+it('показывает сводку и ошибки только у неизменённых полей, включая период и точное int64', () => {
+  const render = (value: string, preset: string) =>
+    renderToStaticMarkup(
+      <Parameters
+        zone="UTC"
+        presets={['today', 'yesterday']}
+        defaultPeriod={preset}
+        fields={[
+          { name: 'amount', type: 'integer', required: true, has_options: false },
+          ...fields,
+        ]}
+        initial={{
+          draft: { preset, from: '', to: '', fromOffset: '', toOffset: '' },
+          values: { amount: value, x: 'изменён', y: 'тот же' },
+        }}
+        errorsFor='{"period":{"preset":"today"},"params":{"amount":9007199254740993,"x":"старый","y":"тот же"}}'
+        errors={['/period', '/params/amount', '/params/x', '/params/y'].map((path) => ({
+          path,
+          code: 'invalid',
+          message: 'Ошибка ' + path,
+        }))}
+      />,
+    );
+  const html = render('9007199254740993', 'today');
+  expect(html).toContain('Ошибка /period');
+  expect(html).toContain('Ошибка /params/amount');
+  expect(html).toContain('Ошибка /params/y');
+  expect(html).not.toContain('Ошибка /params/x');
+  const controls = Array.from(html.matchAll(/aria-controls="([^"]+)"/g), (match) => match[1]);
+  expect(controls).toHaveLength(3);
+  for (const id of controls) expect(html).toContain('id="' + id + '"');
+  const changed = render('9007199254740992', 'yesterday');
+  expect(changed).not.toContain('Ошибка /period');
+  expect(changed).not.toContain('Ошибка /params/amount');
+  expect(changed).toContain('Ошибка /params/y');
+});

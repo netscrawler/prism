@@ -1,7 +1,6 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { setCsrfProvider } from '../../../shared/api';
-import { liveResult } from '../api/viewStatus';
-import { enqueueView, loadOptions } from './view';
+import { loadLive, loadOptions } from './view';
 
 vi.hoisted(() => vi.stubGlobal('location', new URL('https://cabinet.test/')));
 const signal = new AbortController().signal;
@@ -92,14 +91,90 @@ it('останавливается при сбое старта, потере wa
   expect(fetch).toHaveBeenCalledTimes(3);
 });
 
-it('завершает live без данных до запуска options', async () => {
+it.each([undefined, '/previous'])(
+  'ожидает live с прежним результатом %s до запуска options',
+  async (result_url) => {
+    vi.useFakeTimers();
+    setCsrfProvider(() => 'csrf');
+    const ready = { status: 'ready', no_data: true };
+    const fetch = vi
+      .fn<(request: Request) => Promise<Response>>()
+      .mockResolvedValueOnce(
+        Response.json({ status: 'refreshing', wait_id: 'key', result_url }, { status: 202 }),
+      )
+      .mockResolvedValueOnce(pending())
+      .mockResolvedValueOnce(Response.json(ready))
+      .mockResolvedValueOnce(values());
+    vi.stubGlobal('fetch', fetch);
+    const onWait = vi.fn();
+    const json = '{"params":{"id":9007199254740993,"share":0.0100}}';
+    const live = loadLive('42', 'sales', json, signal, onWait);
+    const options = loadOptions('42', 'a', signal);
+    await vi.advanceTimersByTimeAsync(999);
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(onWait).toHaveBeenCalledWith('key', result_url);
+    const request = fetch.mock.calls[0]?.[0];
+    if (!request) throw new Error('Нет POST');
+    expect(request.url).toBe('https://cabinet.test/api/v1/reports/42/dashboards/sales/live');
+    expect(request.method).toBe('POST');
+    expect(request.headers.get('X-CSRF-Token')).toBe('csrf');
+    expect(request.headers.has('Idempotency-Key')).toBe(false);
+    expect(await request.text()).toBe(json);
+    await vi.runAllTimersAsync();
+    expect(await live).toEqual(ready);
+    expect(await options).toEqual(expected);
+    expect(onWait).toHaveBeenCalledTimes(1);
+    expect(
+      fetch.mock.calls
+        .slice(1)
+        .map(([req]) => [req.method, new URL(req.url).pathname, req.headers.get('X-View-Wait')]),
+    ).toEqual([
+      ['GET', '/api/v1/reports/42/view-status', 'key'],
+      ['GET', '/api/v1/reports/42/view-status', 'key'],
+      ['GET', '/api/v1/reports/42/params/a/options', null],
+    ]);
+  },
+);
+
+it('отменяет ожидание и возобновляет только GET с паузой до вытеснения', async () => {
   vi.useFakeTimers();
-  const ready = { status: 'ready', no_data: true };
-  const fetch = vi.fn().mockResolvedValueOnce(Response.json(ready)).mockResolvedValueOnce(values());
+  const fetch = vi
+    .fn<(request: Request) => Promise<Response>>()
+    .mockResolvedValueOnce(pending())
+    .mockResolvedValueOnce(Response.json({ error: 'view_superseded' }, { status: 409 }));
   vi.stubGlobal('fetch', fetch);
-  const live = enqueueView('42', signal, liveResult, async () => ({ response: pending() }));
-  const options = loadOptions('42', 'a', signal);
+  const controller = new AbortController();
+  const onWait = vi.fn();
+  const cancelled = expect(
+    loadLive('42', 'sales', '{}', controller.signal, onWait),
+  ).rejects.toMatchObject({ name: 'AbortError' });
+  await vi.advanceTimersByTimeAsync(0);
+  controller.abort();
+  await cancelled;
+  const failure = expect(
+    loadLive('42', 'sales', '{}', signal, onWait, 'key'),
+  ).rejects.toMatchObject({ status: 409, code: 'view_superseded' });
+  await vi.advanceTimersByTimeAsync(999);
+  expect(fetch).toHaveBeenCalledTimes(1);
   await vi.runAllTimersAsync();
-  expect(await live).toEqual(ready);
-  expect(await options).toEqual(expected);
+  await failure;
+  expect(fetch.mock.calls.map(([r]) => [r.method, r.headers.get('X-View-Wait')])).toEqual([
+    ['POST', null],
+    ['GET', 'key'],
+  ]);
+});
+
+it('не перезапускает live при ошибках, сохраняет поля и Retry-After', async () => {
+  const fields = [{ field: 'id', code: 'required' }];
+  const fetch = vi
+    .fn()
+    .mockRejectedValueOnce(new TypeError())
+    .mockResolvedValueOnce(Response.json({ fields }, { status: 422 }))
+    .mockResolvedValueOnce(Response.json({}, { status: 429, headers: { 'Retry-After': '4' } }));
+  vi.stubGlobal('fetch', fetch);
+  const start = () => loadLive('42', 'sales', '{}', signal, vi.fn());
+  await expect(start()).rejects.toThrow();
+  await expect(start()).rejects.toMatchObject({ fields });
+  await expect(start()).rejects.toMatchObject({ retryAfter: '4' });
+  expect(fetch).toHaveBeenCalledTimes(3);
 });

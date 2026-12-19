@@ -1,4 +1,4 @@
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { skipToken, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   ArrowLeft,
   ChevronRight,
@@ -7,7 +7,7 @@ import {
   LoaderCircle,
   PauseCircle,
 } from 'lucide-react';
-import { useLayoutEffect, useRef, useState } from 'react';
+import { useLayoutEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { Link, useLocation, useNavigate } from 'react-router';
 import { readReport, selectOutput } from '../../../entities/report';
@@ -16,6 +16,7 @@ import { Parameters, type ParameterDraft } from '../../../features/report-parame
 import { can, useSession, useSessionState } from '../../../entities/session';
 import { linkTo } from '../../../shared/routes';
 import { RequestId } from '../../../shared/ui/RequestId';
+import { Live } from './Live';
 import { History } from './History';
 import styles from './Report.module.css';
 
@@ -37,9 +38,21 @@ export function Report({
   const full = can(me, 'edit_reports');
   const path = '/api/v1/reports/' + id;
   const failure = state.failure?.path;
-  const denied = failure === path || failure?.startsWith(path + '/dashboards/');
+  const denied =
+    failure === path ||
+    failure === path + '/view-status' ||
+    failure?.startsWith(path + '/dashboards/');
   const queries = useQueryClient();
-  const [unavailable, setUnavailable] = useState<Error & { requestId?: string }>();
+  const failureKey = ['report-unavailable', version, id, key];
+  type Unavailable = Error & { requestId?: string };
+  const { data: unavailable } = useQuery<Unavailable | null>({
+    queryKey: failureKey,
+    queryFn: skipToken,
+    initialData: null,
+  });
+  function setUnavailable(error?: Unavailable) {
+    queries.setQueryData(failureKey, error ?? null);
+  }
   const { data, error, refetch, isFetchedAfterMount } = useQuery({
     queryKey: ['report', version, id, key],
     queryFn: ({ signal }) => readReport(id, full, signal),
@@ -56,6 +69,7 @@ export function Report({
     if (!unavailable && !denied) return;
     queries.removeQueries({ queryKey: ['report-parameters', version, id] });
     queries.removeQueries({ queryKey: ['report', version, id] });
+    queries.removeQueries({ queryKey: ['dashboard-live', version, id] });
     queries.removeQueries({ queryKey: ['dashboard-history', version, id] });
     queries.removeQueries({ queryKey: ['dashboard-version', version, id] });
   }, [unavailable, denied, queries, version, id]);
@@ -66,20 +80,33 @@ export function Report({
     if (location?.focusOutput && isFetchedAfterMount)
       (selectedLink.current ?? missing.current)?.focus();
   }, [location, isFetchedAfterMount]);
+  const dashboard =
+    selected?.dashboard && data?.active && !data.archived && data.liveTtl
+      ? linkTo('/reports/:id/dashboards/:node', { id, node: selected.node_id })
+      : undefined;
+  const now = dashboard && !runId && !location?.historyOnly;
+  const form = data && {
+    initial: queries.getQueryData<ParameterDraft>(entry),
+    remember: (input: ParameterDraft) => {
+      queries.setQueryData(entry, input);
+    },
+    onUnavailable: setUnavailable,
+    reportId: id,
+    zone: me.report_timezone,
+    fields: data.parameters,
+    presets: data.presets,
+    defaultPeriod: data.defaultPeriod,
+  };
   const parameters =
-    selected && data?.active && !data.archived && (data.presets || data.parameters.length > 0) ? (
-      <Parameters
-        key={JSON.stringify([version, id, data.revision])}
-        initial={queries.getQueryData<ParameterDraft>(entry)}
-        remember={(input) => queries.setQueryData(entry, input)}
-        onUnavailable={setUnavailable}
-        reportId={id}
-        zone={me.report_timezone}
-        fields={data.parameters}
-        presets={data.presets}
-        defaultPeriod={data.defaultPeriod}
-      />
+    !now &&
+    form &&
+    selected &&
+    data?.active &&
+    !data.archived &&
+    (data.presets || data.parameters.length > 0) ? (
+      <Parameters key={JSON.stringify([version, id, data.revision])} {...form} />
     ) : null;
+  const historyState = { fromCatalog: location?.fromCatalog, historyOnly: true };
   const back = (
     <>
       <ArrowLeft size={15} aria-hidden />К каталогу
@@ -163,6 +190,7 @@ export function Report({
                   fromCatalog: location?.fromCatalog,
                   file: output.dashboard ? undefined : output.node_id,
                 }}
+                onClick={now && output === selected ? (event) => event.preventDefault() : undefined}
                 aria-current={output === selected ? 'page' : undefined}
               >
                 <span>
@@ -172,6 +200,27 @@ export function Report({
               </Link>
             ))}
           </nav>
+          {dashboard && (
+            <nav className={styles.modes} aria-label="Режим отчёта">
+              <Link
+                to={dashboard}
+                replace
+                state={{ fromCatalog: location?.fromCatalog }}
+                onClick={now ? (event) => event.preventDefault() : undefined}
+                aria-current={now ? 'page' : undefined}
+              >
+                Сейчас
+              </Link>
+              <Link
+                to={dashboard}
+                replace
+                state={historyState}
+                aria-current={!now ? 'page' : undefined}
+              >
+                История
+              </Link>
+            </nav>
+          )}
           {selected?.dashboard && parameters ? (
             <details className={styles.receipt}>
               <summary>Параметры нового получения</summary>
@@ -184,6 +233,16 @@ export function Report({
             <p role="alert" ref={missing} tabIndex={-1}>
               <CircleAlert size={15} aria-hidden /> Выбранный выход недоступен.
             </p>
+          ) : now && data.liveTtl && form ? (
+            <Live
+              key={data.revision}
+              form={form}
+              node={selected.node_id}
+              title={selected.title}
+              revision={data.revision}
+              ttl={data.liveTtl}
+              onDisabled={() => void navigate(dashboard, { replace: true, state: historyState })}
+            />
           ) : selected.dashboard ? (
             <History
               id={id}

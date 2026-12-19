@@ -122,3 +122,38 @@ it('скрывает текст повреждённого ответа', async 
     'Не удалось прочитать описание отчёта.',
   );
 });
+
+it.each([
+  [false, true, 1, 1],
+  [false, true, 1440, 1440],
+  [false, false, undefined, undefined],
+  [true, true, undefined, 10],
+  [true, true, 37, 37],
+  [true, false, 37, undefined],
+  [true, undefined, undefined, undefined],
+  [true, undefined, 37, undefined],
+] as const)(
+  'читает live для full=%s, enabled=%s и TTL=%s',
+  async (full, enabled, cache_ttl_minutes, ttl) => {
+    const data = full
+      ? {
+          archived: false,
+          dsl: { ...summary, active: true, nodes, live: { enabled, cache_ttl_minutes } },
+        }
+      : { ...summary, outputs, live_enabled: enabled, cache_ttl_minutes };
+    vi.stubGlobal('fetch', async () => Response.json({ id: '42', ...data }));
+    expect((await readReport('42', full, signal)).liveTtl).toBe(ttl);
+  },
+);
+
+it.each([undefined, 0, 1.1, 1441, true])(
+  'отклоняет ошибочный TTL viewer %s',
+  async (cache_ttl_minutes) => {
+    vi.stubGlobal('fetch', async () =>
+      Response.json({ id: '42', ...summary, outputs, live_enabled: true, cache_ttl_minutes }),
+    );
+    await expect(readReport('42', false, signal)).rejects.toThrow(
+      'Не удалось прочитать описание отчёта.',
+    );
+  },
+);

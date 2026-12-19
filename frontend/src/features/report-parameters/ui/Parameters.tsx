@@ -1,4 +1,4 @@
-import { useId, useState } from 'react';
+import { useId, useLayoutEffect, useState } from 'react';
 import { RotateCcw } from 'lucide-react';
 import type { FieldError, ReportParameterViewer as Field } from '../../../shared/api';
 import { initialPeriod, resolvePeriod, type PeriodDraft } from '../model/period';
@@ -19,7 +19,10 @@ type Props = {
   reportId?: string;
   changed?: ReadonlySet<string>;
   errors?: FieldError[];
+  errorsFor?: string;
   actual?: { from: string; to: string };
+  onSnapshot?: (json: string | null) => void;
+  locked?: boolean;
   onApply?: (json: string) => void;
 };
 
@@ -33,8 +36,11 @@ export function Parameters({
   defaultPeriod,
   reportId,
   changed,
-  errors,
+  errors = [],
+  errorsFor,
   actual,
+  onSnapshot,
+  locked,
   onApply,
 }: Props) {
   const prefix = useId();
@@ -50,13 +56,40 @@ export function Parameters({
   const { period } = resolved;
   const { params, errors: localErrors } = resolveValues(fields, values);
   const valid = params !== undefined && (!presets || !!period);
+  const json = valid ? snapshot(params, period) : null;
+  useLayoutEffect(() => onSnapshot?.(json), [json, onSnapshot]);
+  if (!presets && fields.length === 0) return null;
+  // Сравниваем с лексемой из снимка, чтобы соседние значения int64 оставались различимы.
+  const applied =
+    errors.length && errorsFor
+      ? JSON.parse(errorsFor, (_key, value: unknown, context?: { source?: string }) =>
+          typeof value === 'number' ? (context?.source ?? String(value)) : value,
+        )
+      : undefined;
+  const periodErrors =
+    presets && (!applied || JSON.stringify(applied.period) === JSON.stringify(period))
+      ? errors.filter((e) => e.path === '/period')
+      : [];
+  const invalid = new Map<string, string>();
+  if (periodErrors.length) invalid.set(prefix + '/period', 'Период');
+  const controls = fields.map((f) => {
+    const title = f.title || f.name;
+    const path = '/params/' + f.name;
+    const key = prefix + path;
+    const original =
+      applied && Object.hasOwn(applied.params, f.name) ? String(applied.params[f.name]) : '';
+    const messages =
+      !applied || original === (values[f.name] ?? '') ? errors.filter((e) => e.path === path) : [];
+    if (messages.length) invalid.set(key, title);
+    return { f, title, key, messages };
+  });
   return (
     <form
       aria-label="Параметры отчёта"
       className={styles.form}
       onSubmit={(event) => {
         event.preventDefault();
-        if (valid) onApply?.(snapshot(params, period));
+        if (json && !locked) onApply?.(json);
       }}
     >
       <div className={styles.heading}>
@@ -67,20 +100,34 @@ export function Parameters({
           </span>
         )}
       </div>
+      {invalid.size > 0 && (
+        <div className={styles.summary} role="group" aria-label="Ошибки формы">
+          Проверьте поля
+          {Array.from(invalid, ([id, title]) => (
+            <button
+              type="button"
+              key={id}
+              aria-controls={id}
+              onClick={() => document.getElementById(id)?.focus()}
+            >
+              {title}
+            </button>
+          ))}
+        </div>
+      )}
       <div className={styles.fields}>
         {presets && (
           <Period
+            id={prefix + '/period'}
+            errors={periodErrors}
             draft={draft}
             resolved={resolved}
             presets={presets}
             onChange={(draft) => update({ draft, values })}
           />
         )}
-        {fields.map((f) => {
-          const title = f.title || f.name;
-          const key = prefix + f.name;
+        {controls.map(({ f, title, key, messages }) => {
           const select = (v: string) => update({ draft, values: { ...values, [f.name]: v } });
-          const messages = errors?.filter((e) => e.path === '/params/' + f.name) ?? [];
           const error = localErrors[f.name];
           const input = {
             id: key,
@@ -155,7 +202,7 @@ export function Parameters({
             Сбросить
           </button>
           {onApply && (
-            <button type="submit" disabled={!valid}>
+            <button type="submit" disabled={!valid || locked}>
               Применить
             </button>
           )}

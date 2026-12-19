@@ -2,6 +2,7 @@ import {
   readError,
   getParameterOptions,
   getViewStatus,
+  startLiveDashboard,
   type DashboardLiveResponse,
   type ParameterOptionsResponse,
 } from '../../../shared/api';
@@ -9,6 +10,17 @@ import { readPrecise } from './precise';
 
 export function requestOptions(id: string, name: string, signal: AbortSignal) {
   return getParameterOptions({ path: { id, name }, signal, cache: 'no-store', parseAs: 'stream' });
+}
+
+export function requestLive(id: string, node: string, json: string, signal: AbortSignal) {
+  return startLiveDashboard({
+    path: { id, node_id: node },
+    body: {},
+    bodySerializer: () => json,
+    signal,
+    cache: 'no-store',
+    parseAs: 'stream',
+  });
 }
 
 function pause(signal: AbortSignal) {
@@ -58,8 +70,16 @@ export function liveResult(data: unknown): DashboardLiveResponse {
 
 export type ViewReply = { response?: Response; error?: unknown };
 
-export async function awaitView(id: string, signal: AbortSignal, reply: ViewReply) {
-  let wait: string | undefined;
+export type OnWait = (wait: string, url?: string) => void;
+
+export async function awaitView(
+  id: string,
+  signal: AbortSignal,
+  reply: ViewReply & { wait?: string },
+  onWait?: OnWait,
+) {
+  let { wait } = reply;
+  if (wait !== undefined && !/^[!-~]+$/.test(wait)) invalid();
   let retried = false;
   for (;;) {
     signal.throwIfAborted();
@@ -81,7 +101,9 @@ export async function awaitView(id: string, signal: AbortSignal, reply: ViewRepl
     }
     const { response, error } = reply;
     if (!response?.ok) throw readError({ response, error });
-    const body = await readPrecise(response).catch(invalid);
+    const body: unknown = await (
+      response.status === 200 && !onWait ? readPrecise(response) : response.json()
+    ).catch(invalid);
     signal.throwIfAborted();
     if (response.status === 200) return body;
     if (
@@ -96,6 +118,15 @@ export async function awaitView(id: string, signal: AbortSignal, reply: ViewRepl
       (wait && body.wait_id !== wait)
     )
       invalid();
+    if (!wait && onWait) {
+      const url = 'result_url' in body ? body.result_url : undefined;
+      if (
+        url !== undefined &&
+        (typeof url !== 'string' || !url || ('no_data' in body && body.no_data === true))
+      )
+        invalid();
+      onWait(body.wait_id, url);
+    }
     wait = body.wait_id;
     retried = false;
   }

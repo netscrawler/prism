@@ -27,6 +27,18 @@ function output(node_id: unknown, title: unknown, formats: unknown): ReportOutpu
   return { node_id, title, formats, dashboard: formats.includes('html') };
 }
 
+function liveMinutes(enabled: unknown, ttl: unknown) {
+  if (enabled === undefined || enabled === false) return undefined;
+  if (
+    enabled !== true ||
+    typeof ttl !== 'string' ||
+    !/^[1-9]\d{0,3}$/.test(ttl) ||
+    Number(ttl) > 1440
+  )
+    invalid();
+  return Number(ttl);
+}
+
 export async function readReport(id: string, full: boolean, signal: AbortSignal) {
   const { error, response } = await getReport({ path: { id }, signal, parseAs: 'stream' });
   if (!response?.ok) throw readError({ error, response });
@@ -79,7 +91,8 @@ export async function readReport(id: string, full: boolean, signal: AbortSignal)
   if (!hasDsl) {
     if (!Array.isArray(data.outputs)) invalid();
     const outputs = data.outputs.map((item) => output(item?.node_id, item?.title, item?.formats));
-    return { ...form, title, name, active: true, archived: false, outputs };
+    const liveTtl = liveMinutes(data.live_enabled, data.cache_ttl_minutes);
+    return { ...form, title, name, active: true, archived: false, outputs, liveTtl };
   }
   const { active = false, nodes } = data.dsl;
   if (typeof active !== 'boolean' || typeof data.archived !== 'boolean' || !Array.isArray(nodes))
@@ -91,7 +104,16 @@ export async function readReport(id: string, full: boolean, signal: AbortSignal)
       outputs.push(output(node.id, node.properties?.title || title, node.properties?.formats));
     }
   }
-  return { ...form, title, name, active, archived: data.archived, outputs };
+  let liveTtl: number | undefined;
+  const { live } = data.dsl;
+  if (active && !data.archived && live !== undefined) {
+    if (!live || typeof live !== 'object' || Array.isArray(live)) invalid();
+    liveTtl = liveMinutes(
+      'enabled' in live ? live.enabled : false,
+      'cache_ttl_minutes' in live ? live.cache_ttl_minutes : '10',
+    );
+  }
+  return { ...form, title, name, active, archived: data.archived, outputs, liveTtl };
 }
 
 export function selectOutput(outputs: ReportOutputViewer[], node?: string, file?: string) {

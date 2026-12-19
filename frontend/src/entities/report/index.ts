@@ -1,4 +1,4 @@
 export { readReport, selectOutput } from './api/report';
 export { readCatalog } from './api/list';
-export { loadOptions } from './model/view';
+export { loadLive, loadOptions } from './model/view';
 export { readPrecise } from './api/precise';

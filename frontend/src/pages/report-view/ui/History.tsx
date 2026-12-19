@@ -2,18 +2,17 @@ import { useQuery } from '@tanstack/react-query';
 import { CircleAlert, LoaderCircle, RefreshCw } from 'lucide-react';
 import { useLayoutEffect } from 'react';
 import { Link, useLocation } from 'react-router';
-import { readPrecise, readReport } from '../../../entities/report';
+import { readPrecise } from '../../../entities/report';
 import { runDate } from '../../../entities/run';
 import { can, useSession, useSessionState } from '../../../entities/session';
 import {
-  getDashboardVersion,
   listDashboardVersions,
   readError,
   type DashboardVersionMetadata,
 } from '../../../shared/api';
 import { linkTo } from '../../../shared/routes';
 import { RequestId } from '../../../shared/ui/RequestId';
-import { Frame, versionPath } from './Frame';
+import { Frame, checkFrame } from './Frame';
 import styles from './Report.module.css';
 
 type Props = {
@@ -80,30 +79,20 @@ export function History({ id, node, title, runId, onUnavailable }: Props) {
     ? rows?.find(({ item }) => item.run_id.toLowerCase() === runId.toLowerCase())
     : rows?.[0];
   const run_id = selected?.item.run_id;
-  // У sandbox нет доступа к статусу документа. Подтверждаем доступ после его загрузки.
   const check = useQuery({
     queryKey: ['dashboard-version', version, id, node, run_id, key, listQuery.dataUpdatedAt],
     gcTime: 0,
     retry: false,
     enabled: false,
     queryFn: async ({ signal }) => {
-      if (!run_id) return false;
-      const result = await getDashboardVersion({
-        path: { id, node_id: node, run_id },
+      if (!run_id || !selected) return false;
+      return checkFrame(
+        id,
+        node,
+        { kind: 'versions', resultId: run_id, src: '/api/v1' + selected.href },
+        full,
         signal,
-        parseAs: 'stream',
-      });
-      const { response } = result;
-      if (response?.status === 404) {
-        await readReport(id, full, signal);
-        return false;
-      }
-      if (!response?.ok) throw readError(result);
-      await response.body?.cancel();
-      if (response.headers.get('Content-Type')?.split(';')[0] !== 'text/html')
-        throw new Error('Не удалось открыть HTML версии.');
-      versionPath(response.url, location.origin, id, node, run_id);
-      return true;
+      );
     },
   });
   const error = listQuery.isFetching ? null : (listQuery.error ?? check.error);

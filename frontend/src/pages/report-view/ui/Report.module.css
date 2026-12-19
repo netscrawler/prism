@@ -16,6 +16,7 @@
   color: var(--bad);
 }
 .back,
+.modes a,
 .outputs a {
   display: inline-flex;
   gap: 7px;
@@ -31,15 +32,18 @@
   gap: 0 12px;
   border-bottom: 1px solid var(--rule);
 }
+.modes a,
 .outputs a {
   min-height: 40px;
   padding: 4px;
   color: var(--second);
 }
+.modes a:hover,
 .outputs a:hover,
 .back:hover {
   background: var(--bg2);
 }
+.modes [aria-current],
 .outputs [aria-current] {
   color: var(--fg);
   box-shadow: inset 0 -2px var(--orange);
@@ -127,4 +131,44 @@ a.caption[aria-current] {
   display: block;
   border: none;
   transform-origin: top left;
+}
+.report:has(.modes) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+}
+.report:has(.modes) header {
+  flex: 1 1 60%;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.report:has(.modes) .outputs {
+  flex: 1 1 48%;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.modes {
+  display: flex;
+  gap: 8px;
+  border-bottom: 1px solid var(--rule);
+}
+.history select {
+  font: inherit;
+  color: var(--fg);
+  background: var(--bg2);
+  padding-inline: 8px;
+  height: 30px;
+  border-radius: 6px;
+  border: 1px solid var(--field-edge);
+}
+.history .primary {
+  background: var(--cta);
+  color: var(--ink);
+}
+@media (max-width: 960px) {
+  .history select,
+  .history summary {
+    min-height: 44px;
+  }
 }

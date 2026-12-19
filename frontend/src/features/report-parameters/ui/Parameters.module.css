@@ -4,6 +4,7 @@
   border-bottom: 1px solid var(--rule);
   overflow-wrap: anywhere;
 }
+.summary,
 .heading,
 .fields,
 .actions {
@@ -77,4 +78,10 @@
 .form input::placeholder {
   color: var(--third);
   opacity: 1;
+}
+
+.summary {
+  align-items: center;
+  margin-bottom: 8px;
+  color: var(--bad);
 }
