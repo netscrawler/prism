@@ -13,7 +13,15 @@
             <hr class="report-divider">
         {{else with .Chart}}
             <div class="report-chart" data-chart>
-                <div class="chart-canvas chart-{{chartHeight .Height}}" data-chart-canvas></div>
+                <div class="chart-canvas chart-{{chartHeight .Height}}" data-chart-canvas aria-hidden="true"></div>
+                <details class="chart-values">
+                    <summary>Значения графика{{with $.Title}} «{{.}}»{{end}}</summary>
+                    <div role="group" aria-label="Легенда"></div>
+                    <table aria-label="Значения графика">
+                        <thead><tr><th scope="col">Точка и значение</th></tr></thead>
+                        <tbody></tbody>
+                    </table>
+                </details>
                 <script type="application/json">{{chartJSON .}}</script>
             </div>
         {{end}}

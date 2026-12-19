@@ -217,6 +217,93 @@
         }
     }
 
+    function chartValues(option, append) {
+        for (const series of option.series) {
+            const format = series.tooltip.valueFormatter;
+            const name = series.name;
+            const indices = series.row_indices;
+            if (series.type === 'radar') {
+                series.data[0].value.forEach((value, i) => {
+                    if (value != null) append(name, [option.radar.indicator[i].name, format(value)], indices?.[i]);
+                });
+            } else if (series.type === 'sankey') {
+                for (const edge of series.links) {
+                    append(name, [edge.source_name + ' → ' + edge.target_name, format(edge.value)], edge.row_index);
+                }
+            } else if (series.encode) {
+                const domain = series.encode.x === 0 ? option.xAxis : option.yAxis;
+                const heatmap = series.type === 'heatmap' || series.type === 'custom';
+                series.data.forEach((point, i) => {
+                    const [x, y, size] = point;
+                    if (y == null) return;
+                    const label = domain.data ? domain.data[x] : domain.axisLabel.formatter(x);
+                    if (heatmap) append(name, [label, option.yAxis.data[y], format(size)], indices?.[i]);
+                    else if (series.type === 'scatter') {
+                        const values = format(series.encode.tooltip.map(index => point[index]));
+                        append(name, domain.data ? [label, ...values] : values, indices?.[i]);
+                    } else append(name, [label, format(y)], indices?.[i]);
+                });
+            } else {
+                const slices = series.type === 'pie' || series.type === 'funnel';
+                const visit = (item, path) => {
+                    const labels = item.name ? [...path, item.name] : path;
+                    if (item.value != null) append(name, [...labels, format(item.value)], item.row_index, slices ? item.name : undefined);
+                    for (const child of item.children ?? []) visit(child, labels);
+                };
+                for (const item of series.data) visit(item, []);
+            }
+        }
+    }
+
+    function installValues(canvas, chart, option) {
+        const details = canvas.parentElement?.querySelector('details');
+        if (!details) return;
+        const legend = details.querySelector('[role="group"]');
+        const body = details.querySelector('tbody');
+        const clickable = window.parent !== window && canvas.closest('[data-clickable]');
+        const controls = new Map();
+
+        function refresh() {
+            if (!details.open) return;
+            const model = option.legend?.show && chart.getModel().getComponent('legend');
+            for (const [name, button] of controls) {
+                button.setAttribute('aria-pressed', model.isSelected(name));
+            }
+            body.replaceChildren();
+            chartValues(option, (series, values, index, key) => {
+                if (controls.has(series) && !model.isSelected(series)) return;
+                if (controls.has(key) && !model.isSelected(key)) return;
+                const row = body.insertRow();
+                const cell = row.insertCell();
+                const text = [series, ...values].filter(Boolean).join(' · ');
+                if (clickable && Number.isSafeInteger(index) && index >= 0) {
+                    row.dataset.rowIndex = index;
+                    const button = document.createElement('button');
+                    button.type = 'button';
+                    button.textContent = text;
+                    cell.append(button);
+                } else cell.textContent = text;
+            });
+        }
+
+        if (option.legend?.show) {
+            for (const item of chart.getModel().getComponent('legend').getData()) {
+                const name = item.get('name');
+                if (name == null || controls.has(name)) continue;
+                const button = document.createElement('button');
+                button.type = 'button';
+                button.textContent = name.trim() || 'Без названия';
+                button.addEventListener('click', () => chart.dispatchAction({ type: 'legendToggleSelect', name }));
+                controls.set(name, button);
+                legend.append(button);
+            }
+            chart.on('legendselectchanged', refresh);
+        }
+        legend.hidden = !controls.size;
+        details.addEventListener('toggle', refresh);
+        refresh();
+    }
+
     const charts = Array.from(document.querySelectorAll('[data-chart]'), (block) => ({
         canvas: block.querySelector('[data-chart-canvas]'),
         source: block.querySelector('script[type="application/json"]'),
@@ -253,6 +340,7 @@
                 updateReady();
             });
             item.chart.setOption(option);
+            installValues(canvas, item.chart, option);
         }
         updateReady();
     }

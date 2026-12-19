@@ -77,6 +77,8 @@ body {
     cursor: pointer;
 }
 
+.report-tab > label:empty::before { content: attr(data-name); }
+
 .report-tab > input:checked + label {
     color: #2e353b;
     border-bottom-color: #4c5773;
@@ -162,3 +164,46 @@ body {
 .report-text :last-child { margin-bottom: 0; }
 .report-heading { margin: 0; font-size: 20px; }
 .report-divider { margin: 0; border: 0; border-top: 1px solid #d9dee5; }
+
+@media screen {
+    .report-table td:has(> button) { text-decoration: underline dotted; }
+}
+
+.report-table td > button {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    border: 0;
+    background: transparent;
+    cursor: pointer;
+}
+
+.report-table button:focus-visible,
+.chart-values :focus-visible {
+    outline: 2px solid #1d4ed8;
+    outline-offset: -2px;
+    box-shadow: inset 0 0 0 4px #fff;
+}
+
+.chart-values { margin-top: 8px; }
+.chart-values table { width: 100%; text-align: left; }
+.chart-values summary, .chart-values button {
+    padding: 4px 6px;
+    color: #1d4ed8;
+    cursor: pointer;
+    font: inherit;
+    text-align: left;
+}
+
+.chart-values button {
+    background: #fff;
+    border: 1px solid #4c5773;
+    border-radius: 4px;
+}
+
+.chart-values button[aria-pressed="false"] { text-decoration: line-through; }
+.chart-values [role="group"]:not([hidden]) { display: flex; flex-wrap: wrap; gap: 4px; }
+.page .chart-values { display: none; }
+@media print {
+    .chart-values, .report-table td > button { display: none; }
+}

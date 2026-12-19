@@ -16,6 +16,7 @@ const (
         block => [block.dataset.blockId, block]));
     const charts = ids.map(id => blocks.get(id));
     if (ribbon && document.querySelector('[data-chart]')) {
+        for (const values of document.querySelectorAll('.chart-values')) values.hidden = true;
         for (const panel of document.querySelectorAll('.report-panel')) {
             panel.style.display = 'block';
         }

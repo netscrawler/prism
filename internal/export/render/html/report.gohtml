@@ -17,7 +17,7 @@
                     <div class="report-tab">
                         <input type="radio" name="report-tab" id="report-tab-{{$index}}"
                                aria-controls="report-panel-{{$index}}"{{if eq $index 0}} checked{{end}}>
-                        <label for="report-tab-{{$index}}" id="report-label-{{$index}}">{{$tab.Title}}</label>
+                        <label for="report-tab-{{$index}}" id="report-label-{{$index}}"{{if not $tab.Title}} data-name="{{or $tab.ID (printf "Вкладка %d" (increment $index))}}"{{end}}>{{$tab.Title}}</label>
                         <section class="report-panel" id="report-panel-{{$index}}"
                                  data-tab-id="{{$tab.ID}}" aria-labelledby="report-label-{{$index}}">
                             {{template "rows" $tab.Rows}}

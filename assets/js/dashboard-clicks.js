@@ -5,6 +5,16 @@
 
     const clickable = '[data-clickable][data-block-id]';
 
+    for (const row of document.querySelectorAll('.report-table tr[data-row-index]')) {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.setAttribute('aria-label', [
+            'Выбрать строку ' + (Number(row.dataset.rowIndex) + 1),
+            ...Array.from(row.cells, cell => cell.textContent.trim()).filter(Boolean),
+        ].join(', '));
+        row.cells[0].append(button);
+    }
+
     function sendClick(block, rowIndex) {
         if (Number.isSafeInteger(rowIndex) && rowIndex >= 0) {
             window.parent.postMessage({
