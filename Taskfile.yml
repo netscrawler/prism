@@ -21,6 +21,26 @@ vars:
     -X main.BuildTime={{.BUILD_TIME}}"
 
 tasks:
+  dev:
+    desc: Запустить Prism и Vite
+    cmds: [bash dev/dev.sh run]
+
+  dev:up:
+    desc: Поднять локальную БД и заглушки
+    cmds: [bash dev/dev.sh up]
+
+  dev:debug:
+    desc: Запустить Prism под Delve и Vite
+    cmds: [bash dev/dev.sh debug]
+
+  dev:down:
+    desc: Остановить dev-контейнеры с сохранением данных
+    cmds: [bash dev/dev.sh down]
+
+  dev:reset:
+    desc: Удалить и пересоздать только dev-базу с примерами
+    cmds: [bash dev/dev.sh reset]
+
   default:
     cmds:
       - task: build

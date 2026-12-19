@@ -1,0 +1,22 @@
+log:
+  level: debug
+database:
+  host: 127.0.0.1
+  port: 15432
+  user: prism
+  name: prism_dev
+  sslmode: disable
+telegram:
+  telegram_token: "1234567890:aaaabbbbaaaabbbbaaaabbbbaaaabbbbccc"
+  api_proxy: http://127.0.0.1:18081
+http:
+  host: 127.0.0.1
+  port: 8080
+web:
+  enabled: true
+  public_origin: http://127.0.0.1:5173
+storage:
+  path: ./artifacts
+metrics:
+  enabled: true
+  addr: 127.0.0.1:9090

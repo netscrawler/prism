@@ -1,0 +1,32 @@
+services:
+  db:
+    image: postgres:9.6
+    environment:
+      POSTGRES_USER: prism
+      POSTGRES_PASSWORD: ${PRISM_DATABASE_PASSWORD:?}
+      POSTGRES_DB: prism_dev
+    ports: ["127.0.0.1:15432:5432"]
+    volumes:
+      - data:/var/lib/postgresql/data
+      - ../migrations/init.sql:/schema:ro
+      - ./init.sh:/docker-entrypoint-initdb.d/init.sh:ro
+      - ./seed.sql:/docker-entrypoint-initdb.d/seed.sql:ro
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "prism", "-d", "prism_dev"]
+      interval: 1s
+      retries: 45
+
+  stub:
+    image: node:24-alpine
+    command: node /stub.mjs
+    user: node
+    ports: ["127.0.0.1:18081:8081"]
+    volumes:
+      - ./stub.mjs:/stub.mjs:ro
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8081/health').then(r=>process.exit(r.ok?0:1))"]
+      interval: 3s
+      retries: 10
+
+volumes:
+  data:

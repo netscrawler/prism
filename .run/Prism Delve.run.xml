@@ -1,0 +1,5 @@
+<component name="ProjectRunConfigurationManager">
+  <configuration default="false" name="Prism Delve" type="GoRemoteDebugConfigurationType" host="127.0.0.1" port="2345">
+    <method v="2" />
+  </configuration>
+</component>

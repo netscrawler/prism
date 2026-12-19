@@ -34,3 +34,5 @@ deploy/ansible/inventory.ini
 /internal/web/dist/*
 !/internal/web/dist/.keep
 .superpowers/brainstorm/
+
+/.prism-dev/
