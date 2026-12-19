@@ -2,14 +2,14 @@ package layout
 
 // PaletteColor связывает имя цвета с его значением sRGB.
 type PaletteColor struct {
-	Name string
-	Hex  string
+	Name string `json:"name"`
+	Hex  string `json:"hex"`
 }
 
 // StylePreset задаёт фон и цвет текста именами из палитры.
 type StylePreset struct {
-	BG string
-	FG string
+	BG string `json:"bg"`
+	FG string `json:"fg"`
 }
 
 // Palette содержит цвета в порядке назначения сериям.

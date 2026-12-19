@@ -212,12 +212,52 @@ export type Cron = {
     affected_reports?: Array<SharedEntityReport>;
 };
 
+export type ConnectionFieldSchema = {
+    type: 'object' | 'string' | 'integer' | 'boolean';
+    properties?: {
+        [key: string]: ConnectionFieldSchema;
+    };
+    additionalProperties?: ConnectionFieldSchema;
+    /**
+     * Значение записывается через secrets по пути поля с точками.
+     */
+    'x-secret'?: true;
+};
+
 export type EditorDictionaries = {
     connections: Array<{
         name: string;
         kind: string;
     }>;
     export_formats: Array<string>;
+    /**
+     * Поддерживаемые форматы экспорта по типу блока.
+     */
+    block_formats: {
+        [key: string]: Array<string>;
+    };
+    /**
+     * Цвета sRGB в порядке назначения сериям.
+     */
+    palette: Array<{
+        name: string;
+        hex: string;
+    }>;
+    /**
+     * Имена цветов фона и текста из palette по имени стиля.
+     */
+    style_presets: {
+        [key: string]: {
+            bg: string;
+            fg: string;
+        };
+    };
+    /**
+     * Только для admin. Определения всех видов подключений без настроенных значений.
+     */
+    connection_schemas?: {
+        [key in ConnectionKind]?: ConnectionFieldSchema;
+    };
     recipient_types: Array<string>;
     period_presets: Array<string>;
     recipients: Array<string>;
@@ -248,6 +288,20 @@ export type EditorComponent = {
          */
         max: number;
         ordered: boolean;
+    };
+    /**
+     * 0 — таблиц нет. 1 — имя из output, по умолчанию id узла. -1 — переменное число таблиц, имена из properties.outputs[].name.
+     *
+     */
+    outputs: {
+        count: 0;
+        declaration: 'none';
+    } | {
+        count: 1;
+        declaration: 'output';
+    } | {
+        count: -1;
+        declaration: 'properties.outputs';
     };
     connection: {
         required: boolean;

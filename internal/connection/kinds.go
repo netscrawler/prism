@@ -69,6 +69,16 @@ func (kind Kind) Schema() (Schema, bool) {
 	return typeSchema(configType), true
 }
 
+// Schemas возвращает определения полей всех видов без настроенных значений.
+func Schemas() map[Kind]Schema {
+	schemas := make(map[Kind]Schema, len(configTypes))
+	for kind := range configTypes {
+		schemas[kind], _ = kind.Schema()
+	}
+
+	return schemas
+}
+
 // Validate проверяет настройки вида и наличие Grafana при маршрутизации через неё.
 func (kind Kind) Validate(cfg any, hasGrafana func(string) bool) error {
 	configType := kind.ConfigType()

@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"sync"
 
+	"prism/internal/auth"
 	"prism/internal/component"
 	"prism/internal/connection"
 	"prism/internal/db/sqlcgen"
@@ -42,6 +43,11 @@ func NewEditorContractsHandler(
 	}
 }
 
+type outputRule struct {
+	Count       int    `json:"count"`
+	Declaration string `json:"declaration"`
+}
+
 type catalogComponent struct {
 	Name        string                   `json:"name"`
 	Kind        component.Kind           `json:"kind"`
@@ -49,6 +55,7 @@ type catalogComponent struct {
 	Description string                   `json:"description"`
 	Properties  map[string]any           `json:"properties_schema"`
 	Inputs      component.InputRule      `json:"inputs"`
+	Outputs     outputRule               `json:"outputs"`
 	Connection  component.ConnectionRule `json:"connection"`
 }
 
@@ -56,6 +63,11 @@ func buildComponentCatalog() []byte {
 	defs := component.All()
 	entries := make([]catalogComponent, 0, len(defs))
 
+	declarations := map[int]string{
+		-1: "properties.outputs",
+		0:  "none",
+		1:  "output",
+	}
 	for _, def := range defs {
 		if def.Connection.Kinds == nil {
 			def.Connection.Kinds = []connection.Kind{}
@@ -68,7 +80,11 @@ func buildComponentCatalog() []byte {
 			Description: def.Description,
 			Properties:  def.Schema(),
 			Inputs:      def.Inputs,
-			Connection:  def.Connection,
+			Outputs: outputRule{
+				Count:       def.Outputs,
+				Declaration: declarations[def.Outputs],
+			},
+			Connection: def.Connection,
 		})
 	}
 
@@ -114,15 +130,19 @@ func (h *EditorContractsHandler) writeContract(
 }
 
 type editorDictionaries struct {
-	Connections    []connection.Name      `json:"connections"`
-	ExportFormats  []string               `json:"export_formats"`
-	RecipientTypes []models.RecipientType `json:"recipient_types"`
-	PeriodPresets  []models.PeriodName    `json:"period_presets"`
-	Recipients     []string               `json:"recipients"`
-	Chats          []string               `json:"chats"`
-	Crons          []string               `json:"crons"`
-	Scripts        []string               `json:"scripts"`
-	Secrets        []string               `json:"secrets"`
+	BlockFormats      map[layout.BlockType][]layout.Format  `json:"block_formats"`
+	Palette           []layout.PaletteColor                 `json:"palette"`
+	StylePresets      map[string]layout.StylePreset         `json:"style_presets"`
+	ConnectionSchemas map[connection.Kind]connection.Schema `json:"connection_schemas,omitempty"`
+	Connections       []connection.Name                     `json:"connections"`
+	ExportFormats     []string                              `json:"export_formats"`
+	RecipientTypes    []models.RecipientType                `json:"recipient_types"`
+	PeriodPresets     []models.PeriodName                   `json:"period_presets"`
+	Recipients        []string                              `json:"recipients"`
+	Chats             []string                              `json:"chats"`
+	Crons             []string                              `json:"crons"`
+	Scripts           []string                              `json:"scripts"`
+	Secrets           []string                              `json:"secrets"`
 }
 
 // Dictionaries возвращает справочные данные редактора.
@@ -155,7 +175,11 @@ func (h *EditorContractsHandler) Dictionaries(
 	}
 
 	dictionaries := editorDictionaries{
-		Connections: connections, ExportFormats: layout.OutputFormats(),
+		BlockFormats:  layout.BlockFormats(),
+		Palette:       layout.Palette,
+		StylePresets:  layout.StylePresets,
+		Connections:   connections,
+		ExportFormats: layout.OutputFormats(),
 		RecipientTypes: []models.RecipientType{
 			models.EmailRecipient,
 			models.TelegramRecipient,
@@ -166,6 +190,12 @@ func (h *EditorContractsHandler) Dictionaries(
 		Recipients:    names.Recipients, Chats: names.Chats, Crons: names.Crons,
 		Scripts: names.Scripts, Secrets: names.Secrets,
 	}
+
+	principal, ok := auth.PrincipalFrom(r.Context())
+	if ok && principal.Role == auth.RoleAdmin {
+		dictionaries.ConnectionSchemas = connection.Schemas()
+	}
+
 	respondJSON(
 		w,
 		r,

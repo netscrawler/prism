@@ -55,11 +55,18 @@ func TestPostgresCreatesFirstConnection(t *testing.T) {
 	logger := slog.New(slog.DiscardHandler)
 	router := httplib.NewRouter()
 	svc := connection.NewService(source, pool, deps.NewConnectionUsageFinder)
+	routes := authmw.NewPermRouter(router)
 	registerConnectionRoutes(
-		authmw.NewPermRouter(router),
+		routes,
 		handlers.NewConnectionsHandler(
 			svc, auth.NewConnectionCheckLimiter(), 1<<20, logger,
 		),
+	)
+
+	routes.Get(
+		"/dictionaries",
+		auth.PermEditorContractsRead,
+		handlers.NewEditorContractsHandler(source, q, logger).Dictionaries,
 	)
 
 	adminID := uuid.New()
@@ -94,6 +101,14 @@ func TestPostgresCreatesFirstConnection(t *testing.T) {
 	)
 	require.NotEmpty(t, created.Header().Get("ETag"))
 	require.NotContains(t, created.Body.String(), token)
+
+	dictionaries := admin.call(
+		t, http.MethodGet, "/dictionaries", "", "", http.StatusOK,
+	)
+	validateOpenAPIResponse(t, "GET /api/v1/dictionaries", dictionaries)
+	require.Contains(t, dictionaries.Body.String(), "connection_schemas")
+	require.NotContains(t, dictionaries.Body.String(), "grafana.example")
+	require.NotContains(t, dictionaries.Body.String(), token)
 
 	var detail struct {
 		ID       uuid.UUID       `json:"id"`

@@ -3,6 +3,7 @@ package layout
 import (
 	"fmt"
 	"maps"
+	"slices"
 )
 
 const (
@@ -63,6 +64,25 @@ func RegisterChart(def ChartDef) {
 	}
 
 	chartDefs[def.Kind] = def
+}
+
+// BlockFormats перечисляет поддерживаемые форматы для каждого вида блока.
+func BlockFormats() map[BlockType][]Format {
+	formats := make(map[BlockType][]Format, len(blockDefs))
+	for kind, def := range blockDefs {
+		supported := make([]Format, 0, len(def.Formats))
+		for format, enabled := range def.Formats {
+			if enabled {
+				supported = append(supported, format)
+			}
+		}
+
+		slices.Sort(supported)
+
+		formats[kind] = supported
+	}
+
+	return formats
 }
 
 // BlockDefinition находит описание блока.

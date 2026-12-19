@@ -5,12 +5,15 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"testing"
 
 	"prism/internal/api/http/handlers"
 	"prism/internal/auth"
+	"prism/internal/component"
 	"prism/internal/connection"
 	"prism/internal/db/sqlcgen"
+	"prism/internal/export/layout"
 	"prism/internal/web"
 
 	"github.com/pashagolub/pgxmock/v4"
@@ -36,30 +39,147 @@ func TestEditorDictionaries(t *testing.T) {
 		pool,
 		handlers.NewEditorContractsHandler(source, queries, log),
 	)
-	lookupSessionRole(pool, auth.RoleEditor, false)
+	for _, role := range []string{auth.RoleAdmin, auth.RoleEditor} {
+		lookupSessionRole(pool, role, false)
 
-	pool.ExpectQuery("select name, kind from connections order by name, kind").
-		WillReturnRows(pgxmock.NewRows([]string{"name", "kind"}).
-			AddRow("inventory", "http").
-			AddRow("orders", "postgres"))
+		rows := pgxmock.NewRows([]string{"name", "kind"})
+		if role == auth.RoleEditor {
+			rows.AddRow("inventory", "http").AddRow("orders", "postgres")
+		}
 
-	pool.ExpectQuery("select array").
-		WillReturnRows(pgxmock.NewRows([]string{"recipients", "chats", "crons", "scripts", "secrets"}).
-			AddRow([]string{"finance"}, []string{"Operations"}, []string{"weekly"}, []string{"join"}, []string{"token"}),
-		)
+		pool.ExpectQuery("select name, kind from connections order by name, kind").
+			WillReturnRows(rows)
+		pool.ExpectQuery("select array").
+			WillReturnRows(pgxmock.NewRows([]string{"recipients", "chats", "crons", "scripts", "secrets"}).
+				AddRow([]string{"finance"}, []string{"Operations"}, []string{"weekly"}, []string{"join"}, []string{"token"}),
+			)
 
-	rec := call("/api/v1/dictionaries")
-	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
-	validateOpenAPIResponse(t, "GET /api/v1/dictionaries", rec)
-	require.JSONEq(t, `{
-		"connections": [{"name": "inventory", "kind": "http"}, {"name": "orders", "kind": "postgres"}],
-		"export_formats": ["csv", "html", "pdf", "png", "text", "xlsx"],
-		"recipient_types": ["email", "tg", "smb", "max"],
-		"period_presets": ["today", "yesterday", "week", "month"],
-		"recipients": ["finance"], "chats": ["Operations"], "crons": ["weekly"],
-		"scripts": ["join"], "secrets": ["token"]
-	}`, rec.Body.String())
+		rec := call("/api/v1/dictionaries")
+		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+		validateOpenAPIResponse(t, "GET /api/v1/dictionaries", rec)
+
+		var fields map[string]json.RawMessage
+
+		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &fields))
+		checkEditorLayout(t, fields)
+
+		if role == auth.RoleAdmin {
+			require.JSONEq(t, "[]", string(fields["connections"]))
+			checkConnectionSchemas(t, fields["connection_schemas"])
+		} else {
+			require.NotContains(t, fields, "connection_schemas")
+			require.JSONEq(
+				t,
+				`[{"name":"inventory","kind":"http"},{"name":"orders","kind":"postgres"}]`,
+				string(fields["connections"]),
+			)
+		}
+
+		for _, key := range []string{"connections", "connection_schemas", "block_formats", "palette", "style_presets"} {
+			delete(fields, key)
+		}
+
+		original, err := json.Marshal(fields)
+		require.NoError(t, err)
+		require.JSONEq(t, `{
+			"export_formats": ["csv", "html", "pdf", "png", "text", "xlsx"],
+			"recipient_types": ["email", "tg", "smb", "max"],
+			"period_presets": ["today", "yesterday", "week", "month"],
+			"recipients": ["finance"], "chats": ["Operations"], "crons": ["weekly"],
+			"scripts": ["join"], "secrets": ["token"]
+		}`, string(original))
+	}
+
+	lookupSessionRole(pool, auth.RoleViewer, false)
+	require.Equal(t, http.StatusForbidden, call("/api/v1/dictionaries").Code)
 	require.NoError(t, pool.ExpectationsWereMet())
+}
+
+func checkEditorLayout(t *testing.T, fields map[string]json.RawMessage) {
+	t.Helper()
+
+	var formats map[layout.BlockType][]layout.Format
+
+	require.NoError(t, json.Unmarshal(fields["block_formats"], &formats))
+	require.Len(t, formats, 6)
+
+	for kind, actual := range formats {
+		def, ok := layout.BlockDefinition(kind)
+		require.True(t, ok)
+
+		var expected []layout.Format
+
+		for format, supported := range def.Formats {
+			if supported {
+				expected = append(expected, format)
+			}
+		}
+
+		require.ElementsMatch(t, expected, actual, kind)
+		require.Equal(
+			t,
+			kind == "table",
+			slices.Contains(actual, layout.FormatCSV),
+		)
+		require.Equal(
+			t,
+			kind == "metric" || kind == "heading" || kind == "text",
+			slices.Contains(actual, layout.FormatText),
+		)
+	}
+
+	var palette []layout.PaletteColor
+
+	require.NoError(t, json.Unmarshal(fields["palette"], &palette))
+	require.Equal(t, layout.Palette, palette)
+
+	var presets map[string]layout.StylePreset
+
+	require.NoError(t, json.Unmarshal(fields["style_presets"], &presets))
+	require.Equal(t, layout.StylePresets, presets)
+}
+
+func checkConnectionSchemas(t *testing.T, raw json.RawMessage) {
+	t.Helper()
+
+	var schemas map[connection.Kind]json.RawMessage
+
+	require.NoError(t, json.Unmarshal(raw, &schemas))
+	require.Len(t, schemas, 8)
+
+	for kind, actual := range schemas {
+		schema, ok := kind.Schema()
+		require.True(t, ok)
+
+		expected, err := json.Marshal(schema)
+		require.NoError(t, err)
+		require.JSONEq(t, string(expected), string(actual), kind)
+	}
+
+	var postgres connection.Schema
+
+	require.NoError(t, json.Unmarshal(schemas[connection.Postgres], &postgres))
+	require.Equal(
+		t,
+		connection.Schema{Type: "string", Secret: true},
+		postgres.Properties["dsn"],
+	)
+	require.Equal(
+		t,
+		connection.Schema{Type: "boolean"},
+		postgres.Properties["read_only"],
+	)
+
+	var prometheus connection.Schema
+
+	require.NoError(
+		t,
+		json.Unmarshal(schemas[connection.Prometheus], &prometheus),
+	)
+	require.True(
+		t,
+		prometheus.Properties["basic_auth"].Properties["password"].Secret,
+	)
 }
 
 func TestEditorComponents(t *testing.T) {
@@ -84,13 +204,31 @@ func TestEditorComponents(t *testing.T) {
 		Name       string          `json:"name"`
 		Properties json.RawMessage `json:"properties_schema"`
 		Inputs     json.RawMessage `json:"inputs"`
+		Outputs    json.RawMessage `json:"outputs"`
 	}
 
 	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &catalog))
 
+	require.Len(t, catalog, len(component.All()))
+
+	rules := map[int]string{
+		-1: `{"count":-1,"declaration":"properties.outputs"}`,
+		0:  `{"count":0,"declaration":"none"}`,
+		1:  `{"count":1,"declaration":"output"}`,
+	}
 	names := make([]string, 0, len(catalog))
+
 	for _, entry := range catalog {
 		names = append(names, entry.Name)
+
+		def, ok := component.Lookup(entry.Name)
+		require.True(t, ok)
+		require.JSONEq(t, rules[def.Outputs], string(entry.Outputs), entry.Name)
+
+		if entry.Name == "xf.lua" {
+			require.JSONEq(t, rules[-1], string(entry.Outputs))
+		}
+
 		if entry.Name == "xf.sql" {
 			require.Contains(t, string(entry.Properties), `"sql"`)
 			require.JSONEq(
@@ -115,6 +253,8 @@ func TestEditorComponents(t *testing.T) {
 		"qa.assert",
 		"snk.report",
 	}, names)
+	lookupSessionRole(pool, auth.RoleViewer, false)
+	require.Equal(t, http.StatusForbidden, call("/api/v1/components").Code)
 	require.NoError(t, pool.ExpectationsWereMet())
 }
 

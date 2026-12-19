@@ -4767,7 +4767,7 @@ paths:
     get:
       operationId: getDictionaries
       summary: Получить справочники редактора
-      description: Доступно editor и admin.
+      description: Доступно editor и admin. Только admin получает connection_schemas.
       security:
         - cookieAuth: []
         - bearerAuth: []
@@ -5207,10 +5207,26 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/SharedEntityReport"
+    ConnectionFieldSchema:
+      type: object
+      additionalProperties: false
+      required: [type]
+      properties:
+        type: {type: string, enum: [object, string, integer, boolean]}
+        properties:
+          type: object
+          additionalProperties:
+            $ref: "#/components/schemas/ConnectionFieldSchema"
+        additionalProperties:
+          $ref: "#/components/schemas/ConnectionFieldSchema"
+        x-secret:
+          type: boolean
+          const: true
+          description: Значение записывается через secrets по пути поля с точками.
     EditorDictionaries:
       type: object
       additionalProperties: false
-      required: [connections, export_formats, recipient_types, period_presets, recipients, chats, crons, scripts, secrets]
+      required: [connections, export_formats, block_formats, palette, style_presets, recipient_types, period_presets, recipients, chats, crons, scripts, secrets]
       properties:
         connections:
           type: array
@@ -5222,6 +5238,37 @@ components:
               name: {type: string}
               kind: {type: string}
         export_formats: {type: array, items: {type: string}}
+        block_formats:
+          type: object
+          description: Поддерживаемые форматы экспорта по типу блока.
+          additionalProperties: {type: array, items: {type: string}, uniqueItems: true}
+        palette:
+          type: array
+          description: Цвета sRGB в порядке назначения сериям.
+          items:
+            type: object
+            additionalProperties: false
+            required: [name, hex]
+            properties:
+              name: {type: string}
+              hex: {type: string, pattern: '^#[0-9A-Fa-f]{6}$'}
+        style_presets:
+          type: object
+          description: Имена цветов фона и текста из palette по имени стиля.
+          additionalProperties:
+            type: object
+            additionalProperties: false
+            required: [bg, fg]
+            properties:
+              bg: {type: string}
+              fg: {type: string}
+        connection_schemas:
+          type: object
+          description: Только для admin. Определения всех видов подключений без настроенных значений.
+          propertyNames:
+            $ref: "#/components/schemas/ConnectionKind"
+          additionalProperties:
+            $ref: "#/components/schemas/ConnectionFieldSchema"
         recipient_types: {type: array, items: {type: string}}
         period_presets: {type: array, items: {type: string}}
         recipients: {type: array, items: {type: string}}
@@ -5235,7 +5282,7 @@ components:
     EditorComponent:
       type: object
       additionalProperties: false
-      required: [name, kind, title, description, properties_schema, inputs, connection]
+      required: [name, kind, title, description, properties_schema, inputs, outputs, connection]
       properties:
         name: {type: string}
         kind: {type: string}
@@ -5254,6 +5301,23 @@ components:
               minimum: -1
               description: Минус один обозначает отсутствие верхней границы
             ordered: {type: boolean}
+        outputs:
+          description: >
+            0 — таблиц нет. 1 — имя из output, по умолчанию id узла.
+            -1 — переменное число таблиц, имена из properties.outputs[].name.
+          oneOf:
+            - type: object
+              additionalProperties: false
+              required: [count, declaration]
+              properties: {count: {const: 0}, declaration: {const: none}}
+            - type: object
+              additionalProperties: false
+              required: [count, declaration]
+              properties: {count: {const: 1}, declaration: {const: output}}
+            - type: object
+              additionalProperties: false
+              required: [count, declaration]
+              properties: {count: {const: -1}, declaration: {const: properties.outputs}}
         connection:
           type: object
           required: [required, optional, kinds]

@@ -2076,7 +2076,7 @@ export const getReportSchema = <ThrowOnError extends boolean = false>(options?: 
 /**
  * Получить справочники редактора
  *
- * Доступно editor и admin.
+ * Доступно editor и admin. Только admin получает connection_schemas.
  */
 export const getDictionaries = <ThrowOnError extends boolean = false>(options?: Options<GetDictionariesData, ThrowOnError>): RequestResult<GetDictionariesResponses, GetDictionariesErrors, ThrowOnError> => (options?.client ?? client).get<GetDictionariesResponses, GetDictionariesErrors, ThrowOnError>({
     security: [{
