@@ -262,6 +262,49 @@ for (const [status, error, message] of [
   });
 }
 
+test('@F15 опрос учитывает Retry-After, увеличивает паузу и завершается', async ({ page }) => {
+  await page.clock.install();
+  let reads = 0;
+  await page.route(detail, (r) => {
+    const state = ['queued', 'running', 'succeeded'][reads++];
+    return r.fulfill({
+      headers: { 'Retry-After': state === 'queued' ? '6' : '1' },
+      json: { ...run, state, error: null },
+    });
+  });
+  await page.goto(path);
+  const status = page.locator('main header [role="status"]');
+  await expect(status).toHaveText('В очереди');
+  await page.clock.fastForward(4500);
+  await expect(status).toHaveText('В очереди');
+  expect(reads).toBe(1);
+  await page.clock.fastForward(2000);
+  await expect(status).toHaveText('Выполняется');
+  await page.clock.fastForward(2500);
+  await expect(status).toHaveText('Выполняется');
+  expect(reads).toBe(2);
+  await page.clock.fastForward(2000);
+  await expect(status).toHaveText('Успешно');
+  await page.clock.fastForward(60000);
+  expect(reads).toBe(3);
+});
+
+test('@F15 возврат в журнал прекращает опрос без отмены запуска', async ({ page }) => {
+  await page.clock.install();
+  let reads = 0;
+  await page.route(detail, (r) => {
+    reads++;
+    return r.fulfill({ json: { ...run, state: 'running', error: null } });
+  });
+  await page.route(list, (r) => r.fulfill({ json: { items: [], total: 0 } }));
+  await page.goto(path);
+  await expect(page.getByText('Выполняется')).toBeVisible();
+  await page.getByRole('link', { name: 'К журналу' }).click();
+  await expect(page.getByRole('heading', { name: 'Мои запуски' })).toBeVisible();
+  await page.clock.fastForward(60000);
+  expect(reads).toBe(1);
+});
+
 test('@F10 409 возвращает к наблюдению, отзыв прав скрывает данные', async ({ page }) => {
   let denied = false;
   await page.route(detail, (r) =>

@@ -1,0 +1,117 @@
+import { acceptedRun } from '../../../entities/run';
+import {
+  createRun,
+  previewRun,
+  readError,
+  type PreviewRunData,
+  type ReportRunAccepted,
+  type ReportRunInput,
+} from '../../../shared/api';
+
+type Input = { id?: string; json: string };
+
+function prepare({ id, json }: Input, signal: AbortSignal) {
+  let body: ReportRunInput | PreviewRunData['body'];
+  try {
+    body = JSON.parse(json);
+  } catch {
+    throw new Error('Проверьте JSON запуска.');
+  }
+  const options = {
+    signal,
+    headers: { 'Idempotency-Key': crypto.randomUUID() },
+    bodySerializer: () => json,
+  };
+  if (
+    body?.mode === 'preview' &&
+    id === undefined &&
+    !('report_revision' in body) &&
+    body.dsl?.schema_version === 2 &&
+    typeof body.node_id === 'string' &&
+    body.node_id
+  )
+    return () => previewRun({ ...options, body });
+  if (
+    body &&
+    body.mode !== 'preview' &&
+    ['file', 'telegram', 'test', 'manual'].includes(body.mode) &&
+    Number.isInteger(body.report_revision) &&
+    body.report_revision > 0 &&
+    id &&
+    /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(id)
+  )
+    return () => createRun({ ...options, path: { id }, body });
+  throw new Error('Проверьте отчёт и данные запуска.');
+}
+
+function failure(result: Parameters<typeof readError>[0]) {
+  const error = readError(result);
+  if (error.status === 409) {
+    switch (error.code) {
+      case 'version_conflict':
+        error.message = 'Отчёт изменился. Загрузите актуальную версию.';
+        break;
+      case 'idempotency_conflict':
+        error.message = 'Ключ уже использован для другого запроса. Проверьте журнал.';
+        break;
+      case 'run_in_progress':
+        error.message = 'Запуск уже выполняется. Проверьте журнал.';
+        break;
+      case 'production_run_in_progress':
+        error.message = 'Боевой запуск уже выполняется. Проверьте журнал.';
+    }
+  }
+  if (error.status === 429 && error.code === 'queue_full')
+    error.message = 'Очередь заполнена. ' + error.message;
+  return error;
+}
+
+// Владелец формы прерывает signal при смене сессии.
+export function createSubmission(signal: AbortSignal) {
+  let pending: Promise<ReportRunAccepted> | undefined;
+  let snapshot: ReturnType<typeof prepare> | undefined;
+  let expires = 0;
+
+  signal.addEventListener(
+    'abort',
+    () => {
+      snapshot = undefined;
+    },
+    { once: true },
+  );
+
+  async function send(input?: Input) {
+    signal.throwIfAborted();
+    const previous = snapshot;
+    snapshot = undefined;
+    const request = input ? prepare(input, signal) : previous;
+    if (input) expires = Date.now() + 24 * 60 * 60 * 1000;
+    if (!request || Date.now() >= expires) {
+      throw new Error('Повтор недоступен. Проверьте журнал перед новой отправкой.');
+    }
+    const result = await request();
+    signal.throwIfAborted();
+    // Обрыв возможен и после заголовков 202, пока SDK читает тело.
+    if (
+      !result.response ||
+      result.response.status >= 500 ||
+      (result.response.status === 202 && result.error)
+    ) {
+      snapshot = request;
+      const error = failure(result);
+      error.message = 'Результат отправки неизвестен. Проверьте журнал перед повтором.';
+      throw Object.assign(error, { canRetry: true });
+    }
+    if (!result.response.ok) throw failure(result);
+    return acceptedRun(result.response.status === 202 ? result.data : undefined);
+  }
+
+  function submit(input?: Input) {
+    pending ??= send(input).finally(() => {
+      pending = undefined;
+    });
+    return pending;
+  }
+
+  return { start: (input: Input) => submit(input), retry: () => submit() };
+}

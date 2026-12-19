@@ -39,14 +39,16 @@ export function Run({ id }: { id: string }) {
     retry: false,
     gcTime: 0,
     refetchInterval: ({ state }) => {
-      const status = state.data && 'state' in state.data ? state.data.state : undefined;
-      return !state.error && (status === 'queued' || status === 'running')
-        ? Math.min(30000, 1000 * 2 ** state.dataUpdateCount)
-        : false;
+      const { data } = state;
+      if (state.error || !data?.run) return false;
+      if (data.run.state !== 'queued' && data.run.state !== 'running') return false;
+      // При переполнении браузерный таймер сработает почти сразу.
+      if (data.retryAfterMs > 2_147_483_647) return false;
+      return Math.max(data.retryAfterMs, Math.min(30000, 1000 * 2 ** state.dataUpdateCount));
     },
   });
-  const run = data && 'state' in data ? data : undefined;
-  const error = data && 'unavailable' in data ? data.unavailable : queryError;
+  const run = data?.run;
+  const error = data?.unavailable ?? queryError;
   const back = (
     <>
       <ArrowLeft size={15} aria-hidden />К журналу

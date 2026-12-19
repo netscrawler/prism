@@ -2,3 +2,4 @@ export { readRuns, readRun } from './api/run';
 export { runReason, states, modes, kinds, runDate } from './model';
 export { RunStatus } from './ui/RunStatus';
 export { JournalLink } from './ui/JournalLink';
+export { acceptedRun } from './api/accepted';

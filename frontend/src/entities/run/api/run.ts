@@ -69,5 +69,7 @@ export async function readRun(id: string, full: boolean, signal: AbortSignal) {
   }
   checkRun(result.data, full);
   if (result.data.id.toLowerCase() !== id.toLowerCase()) invalid();
-  return result.data;
+  const seconds = result.response?.headers.get('Retry-After');
+  const retryAfterMs = seconds && /^\d+$/.test(seconds) ? Number(seconds) * 1000 : 0;
+  return { run: result.data, retryAfterMs };
 }
