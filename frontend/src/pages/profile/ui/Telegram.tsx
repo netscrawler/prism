@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useSession, useSessionState } from '../../../entities/session';
 import { apiError, createTelegramLink, deleteTelegramLink } from '../../../shared/api';
 import { Confirm } from './Confirm';
-import { RequestId } from './RequestId';
+import { RequestId } from '../../../shared/ui/RequestId';
 import { SecretCopy } from './SecretCopy';
 import styles from './Telegram.module.css';
 

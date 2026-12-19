@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useSessionState } from '../../../entities/session';
 import { apiError, listSessions, revokeSession, type SessionInfo } from '../../../shared/api';
 import { ProfileTime } from './ProfileTime';
-import { RequestId } from './RequestId';
+import { RequestId } from '../../../shared/ui/RequestId';
 import styles from './Profile.module.css';
 
 const uncertainMessage = 'Не удалось подтвердить завершение сеанса. Проверьте обновлённый список перед повтором.';

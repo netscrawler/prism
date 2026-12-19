@@ -1,0 +1,90 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { createMemoryRouter, RouterProvider, useLocation } from 'react-router';
+import { expect, it, vi } from 'vitest';
+import { createSession, useListReturn } from '../entities/session';
+import type { Me } from '../shared/api';
+import { NotFound, permittedPage } from './Router';
+
+vi.hoisted(() => vi.stubGlobal('location', new URL('https://cabinet.test/')));
+
+const editor: Me = {
+  id: 'editor', login: 'editor', display_name: '', email: '', source: 'local', role: 'editor',
+  permissions: [], groups: ['Аналитика'], must_change_password: false,
+  telegram_linked: false, csrf_token: 'csrf', report_timezone: 'Europe/Moscow',
+};
+
+const pages = [
+  { path: '/reports', label: 'Каталог', action: 'reports' },
+  { path: '/reports/:id/dashboards/:node', label: 'Дашборд', action: 'reports' },
+  { path: '/reports/:id/edit', label: 'Схема', action: 'edit_reports' },
+] as const;
+
+it('связывает положение списка с записью истории и сбрасывает при отзыве доступа', async () => {
+  const queries = new QueryClient();
+  const session = createSession(queries);
+  session.replace(editor);
+  const read = vi.fn();
+  let list!: ReturnType<typeof useListReturn<string>>;
+
+  function Fixture() {
+    const { pathname } = useLocation();
+    const state = session.getState();
+    list = useListReturn<string>(session.getVersion(), state.status === 'authenticated');
+    if (state.status !== 'authenticated') return null;
+    const page = permittedPage(pathname, state.me, pages);
+    if (!page) return <NotFound />;
+    if (page.path === '/reports') return page.label;
+    read(pathname);
+    return <iframe title={page.label} />;
+  }
+
+  const dashboard = '/reports/42/dashboards/sla';
+  const router = createMemoryRouter([{ path: '*', Component: Fixture }], { initialEntries: [dashboard] });
+  const render = () => renderToStaticMarkup(
+    <QueryClientProvider client={queries}><RouterProvider router={router} /></QueryClientProvider>,
+  );
+  expect(render()).toContain('Дашборд');
+  await router.navigate('/reports');
+  expect(render()).toContain('Каталог');
+  vi.stubGlobal('window', { scrollY: 235 });
+  list.remember('row-42', 'внутренний фильтр', 3);
+  expect(router.state.location.state).toBeNull();
+  await router.navigate('/reports/42/edit');
+  expect(render()).toContain('Схема');
+  expect(list.saved).toBeUndefined();
+  await router.navigate(-1);
+  render();
+  expect(list.saved).toEqual({ filters: 'внутренний фильтр', page: 3, scrollY: 235, focusId: 'row-42' });
+  await router.navigate(1);
+  expect(render()).toContain('iframe');
+  read.mockClear();
+  const old = session.getVersion();
+  session.suspend();
+  expect(render()).toBe('');
+  const viewer: Me = { ...editor, groups: [], role: 'viewer' };
+  session.replace(viewer);
+  const fetchMe = vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json(viewer));
+  try {
+    expect(session.replace(editor, old)).toBe(false);
+    await session.check();
+    expect(session.getState().status).toBe('authenticated');
+  } finally {
+    fetchMe.mockRestore();
+  }
+  const hidden = render();
+  expect(hidden).toContain('Страница не найдена');
+  expect(hidden).not.toContain('Схема');
+  expect(hidden).not.toContain('iframe');
+  await router.navigate(-1);
+  render();
+  expect(list.saved).toBeUndefined();
+  await router.navigate(1);
+  expect(render()).toBe(hidden);
+  await router.navigate('/reports/404');
+  expect(render()).toBe(hidden);
+  expect(read).not.toHaveBeenCalled();
+  router.dispose();
+  session.stop();
+  vi.unstubAllGlobals();
+});

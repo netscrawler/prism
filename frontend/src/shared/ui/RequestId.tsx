@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import styles from './Profile.module.css';
+import styles from './RequestId.module.css';
 
 export function RequestId({ requestId }: { requestId: string }) {
   const [status, setStatus] = useState('');

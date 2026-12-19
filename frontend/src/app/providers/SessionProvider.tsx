@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { useEffect, useRef, useState, type PropsWithChildren } from 'react';
+import { useLayoutEffect, useRef, useState, type PropsWithChildren } from 'react';
 import { flushSync } from 'react-dom';
 import { createSession, SessionScope } from '../../entities/session';
 import { setCsrfProvider, setSessionObserver } from '../../shared/api';
@@ -19,7 +19,7 @@ export function SessionProvider({ children }: PropsWithChildren) {
   const channel = useRef<BroadcastChannel>(null);
   const [session] = useState(() => createSession(queries, () => channel.current?.postMessage('changed')));
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     setCsrfProvider(session.readCsrf);
     setSessionObserver(session);
     void session.check();
@@ -31,11 +31,13 @@ export function SessionProvider({ children }: PropsWithChildren) {
     };
 
     function verify() { void session.check({ preserveGuest: true }); }
+    // Скрываем прежние данные до того, как BrowserRouter откроет запись истории.
+    function historyChange() { flushSync(verify); }
     function visibility() { if (document.visibilityState === 'visible') verify(); }
     function restore(event: PageTransitionEvent) { if (event.persisted) verify(); }
     function conceal(event: PageTransitionEvent) { if (event.persisted) flushSync(session.suspend); }
     window.addEventListener('focus', verify);
-    window.addEventListener('popstate', verify);
+    window.addEventListener('popstate', historyChange);
     window.addEventListener('pageshow', restore);
     window.addEventListener('pagehide', conceal);
     document.addEventListener('visibilitychange', visibility);
@@ -44,7 +46,7 @@ export function SessionProvider({ children }: PropsWithChildren) {
       document.removeEventListener('visibilitychange', visibility);
       window.removeEventListener('pagehide', conceal);
       window.removeEventListener('pageshow', restore);
-      window.removeEventListener('popstate', verify);
+      window.removeEventListener('popstate', historyChange);
       window.removeEventListener('focus', verify);
       channel.current = null;
       broadcast?.close();

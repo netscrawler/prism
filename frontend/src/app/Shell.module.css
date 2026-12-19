@@ -159,6 +159,8 @@ button {
 }
 
 .identity {
+  text-decoration: none;
+  color: var(--fg);
   max-width: 192px;
   height: 30px;
   padding: 0 9px;
@@ -277,26 +279,32 @@ button {
   .shell:has(> .sidebar) { grid-template-columns: clamp(155px, 20%, 240px) minmax(0, 1fr); }
 }
 
-@media (max-width: 960px) {
-  .shell:has(> .sidebar) { grid-template-rows: auto auto 1fr; }
-
-  .sidebar {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 5px;
-    padding: 4px 8px;
-    border-right: 0;
-    border-bottom: 1px solid var(--rule);
-  }
-
-  .sidebar :is(a, button) {
-    width: auto;
-    font-size: 12px;
-    padding: 0 7px;
-  }
-
-  .sidebar button { margin-left: auto; }
+.toggle {
+  padding: 0;
+  width: 30px;
+  color: var(--second);
+  background: transparent;
+  border: 0;
 }
+
+.drawer {
+  position: fixed;
+  inset: 0 auto 0 0;
+  width: min(292px, 90vw);
+  height: 100dvh;
+  max-height: 100dvh;
+  margin: 0;
+  padding: 48px 0 0;
+  border: 0;
+  border-right: 1px solid var(--line);
+  background: var(--bg1);
+  color: var(--fg);
+}
+
+.drawer::backdrop { background: rgb(0 0 0 / 48%); }
+.drawer .sidebar { border: 0; }
+.drawer > button { position: absolute; top: 4px; right: 8px; }
+body:has(.drawer[open]) { overflow: hidden; }
 
 @media (max-width: 767px) {
   :where(button, summary, a), .sidebar :is(a, button) {

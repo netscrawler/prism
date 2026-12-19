@@ -5,7 +5,7 @@ import { useSession, useSessionState } from '../../../entities/session';
 import { apiError, createToken, listTokens, revokeToken, type ApiToken } from '../../../shared/api';
 import { Confirm } from './Confirm';
 import { ProfileTime } from './ProfileTime';
-import { RequestId } from './RequestId';
+import { RequestId } from '../../../shared/ui/RequestId';
 import { SecretCopy } from './SecretCopy';
 import styles from './Profile.module.css';
 import css from './Tokens.module.css';

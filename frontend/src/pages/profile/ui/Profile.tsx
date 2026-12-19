@@ -1,8 +1,9 @@
 import { KeyRound } from 'lucide-react';
 import { useState } from 'react';
 import { Link } from 'react-router';
-import { useSessionState } from '../../../entities/session';
+import { can, useListReturn, useSessionState } from '../../../entities/session';
 import type { Me } from '../../../shared/api';
+import { Avatar } from '../../../shared/ui/Avatar';
 import { Telegram, useTelegramCode } from './Telegram';
 import { Tokens, type TokenIssue } from './Tokens';
 import { Sessions } from './Sessions';
@@ -19,17 +20,12 @@ const permissions: Record<Me['permissions'][number], string> = {
   publish_reports: 'Публикация отчётов',
 };
 
-export function Avatar({ me }: { me: Me }) {
-  const name = me.display_name.trim() || me.login;
-  const initials = name.split(/\s+/, 2).map((part) => Array.from(part)[0]).join('').toUpperCase();
-  return <span aria-hidden="true" className={styles.avatar}>{initials}</span>;
-}
-
 export function Profile({ onSessionEnded, onSessionUncertain }: {
   onSessionEnded: () => void;
   onSessionUncertain: (requestId?: string | null) => void;
 }) {
-  const { state } = useSessionState();
+  const { state, version } = useSessionState();
+  const { remember } = useListReturn(version, state.status === 'authenticated');
   const me = state.status === 'authenticated' ? state.me : undefined;
   // Пока проверяем ту же сессию, выдача остаётся в памяти страницы, вне DOM.
   const [issue, setIssue] = useState<TokenIssue>();
@@ -41,13 +37,15 @@ export function Profile({ onSessionEnded, onSessionUncertain }: {
   return (
     <div className={styles.profile}>
       <header className={styles.identity}>
-        <Avatar me={me} />
+        <Avatar name={me.display_name.trim() || me.login} large />
         <div>
           <h2><span className={styles.visuallyHidden}>Профиль </span>{me.display_name || me.login}</h2>
           {me.display_name && <p>{me.login}</p>}
         </div>
-        {me.source === 'local' && (
-          <Link to="/password"><KeyRound size={13} aria-hidden="true" />Сменить пароль</Link>
+        {can(me, 'password') && (
+          <Link to="/password" id="change-password" onClick={event => remember(event.currentTarget.id, null)}>
+            <KeyRound size={13} aria-hidden="true" />Сменить пароль
+          </Link>
         )}
       </header>
       <div className={styles.columns}>

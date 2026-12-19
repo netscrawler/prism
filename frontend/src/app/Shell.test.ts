@@ -1,6 +1,10 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { Me } from '../shared/api';
+import { paths, linkTo, routePattern } from '../shared/routes';
+import { permittedPage } from './Router';
 import { isShellPath, sessionPage, sessionReturnPath } from './sessionRoutes';
+
+vi.hoisted(() => vi.stubGlobal('location', new URL('https://cabinet.test/')));
 
 describe('маршруты оболочки F01', () => {
   it.each(['/', '/reports/42', '/reports/42/'])('открывает %s', (pathname) => {
@@ -38,12 +42,43 @@ it('пускает в локальную смену пароля только lo
 });
 
 it('принимает профиль как действующую цель возврата', () => {
-  expect(sessionReturnPath('/profile')).toBe('/profile');
+  expect(sessionReturnPath('/profile', local)).toBe('/profile');
 });
 
 it.each([
   undefined, '//outside.test/profile', 'https://cabinet.test/profile', '/\\outside.test',
   '/profile\n', '/profile?password=secret', '/profile#secret', '/login', '/reports/42',
 ])('отклоняет недопустимую цель %s', (path) => {
-  expect(sessionReturnPath(path)).toBeUndefined();
+  expect(sessionReturnPath(path, local)).toBeUndefined();
+});
+
+it('строит и распознаёт каждый путь UI-02 с приоритетом статических адресов', () => {
+  const params = { id: '00000000-0000-0000-0000-000000000001', node: 'sla_2', runId: '42', version: '3' };
+  for (const pattern of paths) {
+    expect(routePattern(linkTo(pattern, params))).toBe(pattern);
+  }
+  expect(routePattern('/reports/new')).toBe('/reports/new');
+  expect(routePattern('/connections/new')).toBe('/connections/new');
+  expect(routePattern('/reports/42/dashboards/sla_2/versions/15')).toBe('/reports/:id/dashboards/:node/versions/:runId');
+  expect(() => linkTo('/reports/:id', { id: 'new' })).toThrow();
+  expect(() => linkTo('/reports/:id', { id: '../login' })).toThrow();
+});
+
+it('сверяет прямой путь и возврат с актуальными правами и подключёнными страницами', () => {
+  expect(sessionReturnPath('/password', local)).toBe('/password');
+  expect(sessionReturnPath('/password', { ...local, source: 'ldap' })).toBeUndefined();
+  expect(sessionReturnPath('/profile', { ...local, must_change_password: true })).toBeUndefined();
+  expect(sessionReturnPath('/users', { ...local, role: 'admin' })).toBeUndefined();
+  const links = [{ path: '/reports/:id', label: 'Отчёт', action: 'reports' },
+    { path: '/reports/new', label: 'Создать', action: 'edit_reports' }] as const;
+  expect(permittedPage('/reports/new', local, links)).toBe(links[1]);
+  expect(permittedPage('/reports/new', { ...local, role: 'viewer' }, links)).toBeUndefined();
+});
+
+it.each([
+  '//example.org/profile', '/%2fprofile', '/reports/42%2Fedit', '/reports/42/../profile', '/profile//',
+  '/reports/42/dashboards/a-b', '/reports/42/versions/0', '/ldap-tombstones/42', '/users/42/extra',
+  '/reports?archived=true&token=x', '/reports/42/dashboards/%252f', '/reports/42/dashboards/name/versions/',
+])('исключает адрес вне карты %s', path => {
+  expect(routePattern(path)).toBeUndefined();
 });

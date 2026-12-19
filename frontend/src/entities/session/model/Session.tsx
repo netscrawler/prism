@@ -26,6 +26,7 @@ function sameAccess(previous: Me, current: Me): boolean {
 }
 
 export function createSession(queries: QueryClient, notifyChange: () => void = () => {}) {
+  queries.setQueryDefaults(['list-return'], { gcTime: Infinity });
   queries.setQueryDefaults(sessionKey, { gcTime: Infinity });
   let pending: { request: AbortController; result: Promise<SessionState['status'] | undefined> } | undefined;
   let previous: ActiveSession | undefined;
@@ -202,9 +203,4 @@ export function useSession(): Me {
   const { state } = useSessionState();
   if (state.status !== 'authenticated') throw new Error('Для этой страницы нужна полная сессия');
   return state.me;
-}
-
-export function can(me: Me, permission: Me['permissions'][number]): boolean {
-  return !me.must_change_password &&
-    (me.role === 'admin' || (me.role === 'editor' && me.permissions.includes(permission)));
 }

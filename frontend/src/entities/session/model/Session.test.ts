@@ -1,7 +1,7 @@
 import { QueryClient } from '@tanstack/react-query';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { logout, setCsrfProvider, type Me } from '../../../shared/api';
-import { can, createSession } from './Session';
+import { createSession } from './Session';
 
 vi.hoisted(() => vi.stubGlobal('location', new URL('https://cabinet.test/')));
 
@@ -93,14 +93,6 @@ it('сохраняет кеш при тех же правах и очищает 
   await session.check();
   expect(queries.getQueryData(profileKey)).toBeUndefined();
   expect(session.getState()).toEqual({ status: 'authenticated', me: viewer });
-});
-
-it('вычисляет полномочия редактора и администратора только в полной сессии', () => {
-  expect(can(editor, 'manage_delivery')).toBe(true);
-  expect(can(editor, 'publish_reports')).toBe(false);
-  expect(can({ ...editor, role: 'viewer' }, 'manage_delivery')).toBe(false);
-  expect(can({ ...editor, role: 'admin' }, 'publish_reports')).toBe(true);
-  expect(can({ ...editor, role: 'admin', must_change_password: true }, 'publish_reports')).toBe(false);
 });
 
 it('обновляет Telegram без скрытия профиля, но изолирует новую учётку', async () => {

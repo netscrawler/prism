@@ -11,6 +11,7 @@ const local: Me = {
 
 test.beforeEach(async ({ context }) => {
   await context.route('**/api/v1/auth/tokens', route => route.fulfill({ json: { items: [], total: 0 } }));
+  await context.route('**/api/v1/auth/sessions', route => route.fulfill({ json: { items: [], total: 0 } }));
 });
 
 test.beforeEach(async ({ page }) => {

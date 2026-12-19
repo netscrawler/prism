@@ -1,30 +1,10 @@
-.profile,
-.requestId {
+.profile {
   overflow-wrap: anywhere;
 }
 
 .visuallyHidden {
   position: absolute;
   clip-path: inset(50%);
-}
-
-.avatar {
-  display: inline-grid;
-  place-items: center;
-  width: 24px;
-  height: 24px;
-  flex: none;
-  border-radius: 50%;
-  font-size: 10px;
-  font-weight: 600;
-  color: var(--ink);
-  background: var(--cta);
-}
-
-.identity .avatar {
-  width: 42px;
-  height: 42px;
-  font-size: 16px;
 }
 
 .identity,
@@ -253,10 +233,6 @@
 .actions button:last-child {
   background: var(--danger);
   color: white;
-}
-
-.requestId {
-  margin-block-end: 12px;
 }
 
 @media (max-width: 767px) {

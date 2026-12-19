@@ -115,7 +115,7 @@ test('@F04 профиль и завершение обоих собственн�
     await expect(other.getByRole('button', { name: 'Войти', exact: true })).toBeVisible();
     await expect(other.getByText(me.email, { exact: true })).toHaveCount(0);
 
-    await page.locator('dialog').evaluate((dialog) => {
+    await page.locator('main dialog').evaluate((dialog) => {
       dialog.addEventListener('focusin', () => {
         dialog.dataset.initialTitle = dialog.querySelector('h3')?.textContent ?? '';
       }, { once: true });
