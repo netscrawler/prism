@@ -39,7 +39,7 @@ it.each([
   });
   vi.stubGlobal('fetch', fetch);
   const report = await readReport('42', full, signal);
-  expect(report).toEqual({ ...summary, active: true, archived: false, outputs });
+  expect(report).toMatchObject({ ...summary, active: true, archived: false, outputs });
   expect(selectOutput(report.outputs)?.node_id).toBe('z');
   expect(selectOutput(report.outputs, 'a')?.node_id).toBe('a');
   expect(selectOutput(report.outputs, 'gone')).toBeUndefined();
@@ -81,4 +81,44 @@ it('отображает паузу 429 по Retry-After', async () => {
     Response.json({ error: 'rate_limited' }, { status: 429, headers: { 'Retry-After': '5' } }),
   );
   await expect(readReport('42', false, signal)).rejects.toThrow('Повторите через 5 с.');
+});
+
+it.each([true, false])(
+  'не округляет параметры и не переносит источник в форму, полная проекция %s',
+  async (full) => {
+    const parameters = [
+      {
+        name: 'id',
+        type: 'integer',
+        default: 1,
+        ...(full ? { options_from: { node: 'private' } } : { has_options: true }),
+      },
+    ];
+    const data = full
+      ? { id: '42', archived: false, dsl: { ...summary, nodes, parameters } }
+      : { id: '42', ...summary, outputs, parameters, uses_period: true, period_presets: ['today'] };
+    vi.stubGlobal(
+      'fetch',
+      async () =>
+        new Response(JSON.stringify(data).replace('"default":1', '"default":9007199254740993')),
+    );
+    const result = await readReport('42', full, signal);
+    expect(result.presets).toEqual(full ? ['today', 'yesterday', 'week', 'month'] : ['today']);
+    expect(result.defaultPeriod).toBe('today');
+    expect(result.parameters).toEqual([
+      {
+        name: 'id',
+        type: 'integer',
+        default: '9007199254740993',
+        required: false,
+        has_options: true,
+      },
+    ]);
+  },
+);
+it('скрывает текст повреждённого ответа', async () => {
+  vi.stubGlobal('fetch', async () => new Response('private'));
+  await expect(readReport('42', true, signal)).rejects.toThrow(
+    'Не удалось прочитать описание отчёта.',
+  );
 });

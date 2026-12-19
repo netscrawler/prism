@@ -17,6 +17,10 @@ function explanation(status: number | undefined, error: string | undefined): str
     case 404:
       return 'Объект недоступен.';
     case 409:
+      if (error === 'view_superseded') return 'Этот расчёт заменён другим.';
+      if (error === 'view_failed') return 'Расчёт завершился ошибкой.';
+      if (error === 'view_revision_changed')
+        return 'Отчёт изменился. Обновите его перед выбором вариантов.';
       if (error === 'version_conflict')
         return 'Сравните изменения с актуальной версией и перенесите свои правки.';
       if (error === 'result_not_ready') return 'Результат ещё не готов. Продолжите ожидание.';
@@ -24,6 +28,7 @@ function explanation(status: number | undefined, error: string | undefined): str
         return 'Объект используется. Список доступных зависимостей может быть неполным.';
       break;
     case 410:
+      if (error === 'view_expired') return 'Срок ожидания расчёта истёк.';
       if (error === 'result_expired') return 'Срок хранения результата истёк.';
       if (error === 'result_unavailable') return 'Файл результата недоступен.';
       return 'Объект больше недоступен.';

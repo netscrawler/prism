@@ -1,2 +1,3 @@
 export { readReport, selectOutput } from './api/report';
 export { readCatalog } from './api/list';
+export { loadOptions } from './model/view';

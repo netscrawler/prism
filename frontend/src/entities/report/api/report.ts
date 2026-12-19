@@ -1,5 +1,11 @@
+import { readPrecise } from './precise';
 import { readError } from './readError';
-import { getReport, type ReportOutputViewer } from '../../../shared/api';
+import {
+  getReport,
+  type GetReportResponse,
+  type ReportParameterViewer,
+  type ReportOutputViewer,
+} from '../../../shared/api';
 
 function invalid(): never {
   throw new Error('Не удалось прочитать описание отчёта.');
@@ -22,18 +28,58 @@ function output(node_id: unknown, title: unknown, formats: unknown): ReportOutpu
 }
 
 export async function readReport(id: string, full: boolean, signal: AbortSignal) {
-  const { data, error, response } = await getReport({ path: { id }, signal });
-  if (!data) throw readError({ error, response });
-  if (typeof data.id !== 'string' || data.id.toLowerCase() !== id.toLowerCase()) invalid();
+  const { error, response } = await getReport({ path: { id }, signal, parseAs: 'stream' });
+  if (!response?.ok) throw readError({ error, response });
+  const data = (await readPrecise(response).catch(invalid)) as GetReportResponse;
+  if (typeof data?.id !== 'string' || data.id.toLowerCase() !== id.toLowerCase()) invalid();
   const hasDsl = 'dsl' in data;
   if (full !== hasDsl || (hasDsl && !data.dsl)) invalid();
 
-  const { title, name } = hasDsl ? data.dsl : data;
+  const source = hasDsl ? data.dsl : data;
+  const {
+    title,
+    name,
+    parameters = [],
+    uses_period = true,
+    default_period,
+    period_presets,
+  } = source;
+  if (!Array.isArray(parameters) || typeof uses_period !== 'boolean') invalid();
+  const presets = hasDsl ? ['today', 'yesterday', 'week', 'month'] : (period_presets ?? []);
+  if (!Array.isArray(presets)) invalid();
+  const form = {
+    revision: String(data.revision),
+    presets: uses_period ? presets : undefined,
+    defaultPeriod: typeof default_period === 'string' ? default_period : 'today',
+    parameters: parameters.map(
+      (p: ReportParameterViewer & { options_from?: unknown }): ReportParameterViewer => {
+        if (
+          !p ||
+          typeof p.name !== 'string' ||
+          !['string', 'integer', 'number', 'boolean', 'date', 'datetime'].includes(p.type)
+        )
+          invalid();
+        const { name, type, title, description, minimum, maximum } = p;
+        return {
+          name,
+          type,
+          title,
+          description,
+          minimum,
+          maximum,
+          default: p.default,
+          enum: p.enum,
+          required: p.required === true,
+          has_options: hasDsl ? !!p.options_from : p.has_options === true,
+        };
+      },
+    ),
+  };
   if (typeof title !== 'string' || typeof name !== 'string') invalid();
   if (!hasDsl) {
     if (!Array.isArray(data.outputs)) invalid();
     const outputs = data.outputs.map((item) => output(item?.node_id, item?.title, item?.formats));
-    return { title, name, active: true, archived: false, outputs };
+    return { ...form, title, name, active: true, archived: false, outputs };
   }
   const { active = false, nodes } = data.dsl;
   if (typeof active !== 'boolean' || typeof data.archived !== 'boolean' || !Array.isArray(nodes))
@@ -45,7 +91,7 @@ export async function readReport(id: string, full: boolean, signal: AbortSignal)
       outputs.push(output(node.id, node.properties?.title || title, node.properties?.formats));
     }
   }
-  return { title, name, active, archived: data.archived, outputs };
+  return { ...form, title, name, active, archived: data.archived, outputs };
 }
 
 export function selectOutput(outputs: ReportOutputViewer[], node?: string, file?: string) {

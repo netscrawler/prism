@@ -1,4 +1,4 @@
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   ArrowLeft,
   ChevronRight,
@@ -8,10 +8,11 @@ import {
   PanelsTopLeft,
   PauseCircle,
 } from 'lucide-react';
-import { useLayoutEffect, useRef } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Link, useLocation, useNavigate } from 'react-router';
 import { readReport, selectOutput } from '../../../entities/report';
+import { Parameters, type ParameterDraft } from '../../../features/report-parameters';
 import { can, useSession, useSessionState } from '../../../entities/session';
 import { linkTo } from '../../../shared/routes';
 import { RequestId } from '../../../shared/ui/RequestId';
@@ -29,16 +30,29 @@ export function Report({
   const { state: location, key } = useLocation();
   const navigate = useNavigate();
   const { state, version, clearFailure } = useSessionState();
-  const full = can(useSession(), 'edit_reports');
+  const me = useSession();
+  const full = can(me, 'edit_reports');
   const path = '/api/v1/reports/' + id;
   const denied = state.failure?.path === path;
+  const queries = useQueryClient();
+  const [unavailable, setUnavailable] = useState<Error & { requestId?: string }>();
   const { data, error, refetch, isFetchedAfterMount } = useQuery({
     queryKey: ['report', version, id, key],
     queryFn: ({ signal }) => readReport(id, full, signal),
     retry: false,
-    enabled: !denied,
+    enabled: !denied && !unavailable,
     gcTime: 0,
   });
+  const entry = ['report-parameters', version, id, key, data?.revision];
+  useLayoutEffect(() => {
+    if (error && 'status' in error && (error.status === 404 || error.status === 403))
+      setUnavailable(error);
+  }, [error]);
+  useLayoutEffect(() => {
+    if (!unavailable && !denied) return;
+    queries.removeQueries({ queryKey: ['report-parameters', version, id] });
+    queries.removeQueries({ queryKey: ['report', version, id] });
+  }, [unavailable, denied, queries, version, id]);
   const selected = data && selectOutput(data.outputs, node, location?.file);
   const selectedLink = useRef<HTMLAnchorElement>(null);
   const missing = useRef<HTMLParagraphElement>(null);
@@ -62,7 +76,15 @@ export function Report({
           {back}
         </Link>
       )}
-      {denied ? (
+      {unavailable ? (
+        <>
+          <p role="alert">{unavailable.message}</p>
+          {unavailable.requestId && <RequestId requestId={unavailable.requestId} />}
+          <button type="button" onClick={() => setUnavailable(undefined)}>
+            Обновить отчёт
+          </button>
+        </>
+      ) : denied ? (
         <button type="button" onClick={() => clearFailure(path)}>
           Повторить
         </button>
@@ -129,6 +151,22 @@ export function Report({
               </Link>
             ))}
           </nav>
+          {selected &&
+          data.active &&
+          !data.archived &&
+          (data.presets || data.parameters.length > 0) ? (
+            <Parameters
+              key={JSON.stringify([version, id, data.revision])}
+              initial={queries.getQueryData<ParameterDraft>(entry)}
+              remember={(input) => queries.setQueryData(entry, input)}
+              onUnavailable={setUnavailable}
+              reportId={id}
+              zone={me.report_timezone}
+              fields={data.parameters}
+              presets={data.presets}
+              defaultPeriod={data.defaultPeriod}
+            />
+          ) : null}
           {!selected ? (
             <p role="alert" ref={missing} tabIndex={-1}>
               <CircleAlert size={15} aria-hidden /> Выбранный выход недоступен.
