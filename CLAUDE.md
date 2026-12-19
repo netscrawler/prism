@@ -33,6 +33,7 @@
 
 ## Проект
 - Проверка: `go build ./... && go test ./... && go tool golangci-lint run` (линтер — go tool в go.mod, глобальный бинарник может быть собран старым Go).
+- В конце каждой задачи с изменениями фронтенда в каталоге `frontend/` выполнить `npm run lint:fix && npm run check`. Первая команда запускает ESLint с автоисправлением и Prettier, вторая проверяет API, типы, линт и форматирование. Проверить диф, исправить оставшиеся ошибки и повторить проверку перед сдачей или коммитом.
 - Нужен CGO (DuckDB): `CGO_ENABLED=1` и GCC. `task build` собирает статический linux/amd64 с GCC и библиотеками glibc.
 - Бинарник `prism` собирается из `cmd/prism`. Запуск: `task run` — читает `config/local.yaml` (в .gitignore; образец `config/config.example.yaml`, `config/example.env`).
 - Генерируемый код не править: `internal/db/sqlcgen/` — менять `internal/db/queries/*.sql`, затем `task generate` (sqlc); `*/mock/mocks.go` — менять интерфейс, затем `go tool mockery`.
