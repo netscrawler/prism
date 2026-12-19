@@ -63,7 +63,7 @@ test('@F06 сетевой адрес из истории не становитс
     history.replaceState({ usr: { returnTo: '//outside.test/password' } }, ''),
   );
   await page.goto('/login');
-  await expect(page).toHaveURL(new URL('/profile', baseURL).href);
+  await expect(page).toHaveURL(new URL('/reports', baseURL).href);
   expect(external).toEqual([]);
 });
 
@@ -145,7 +145,7 @@ test('@F06 разрешённая цель входа открывается т�
     route.fulfill({ json: { ...editor, source: 'ldap' } }),
   );
   await page.goto('/login');
-  await expect(page).toHaveURL(/\/profile$/);
+  await expect(page).toHaveURL(/\/reports$/);
   await expect(page.getByRole('link', { name: 'Пароль' })).toHaveCount(0);
 });
 

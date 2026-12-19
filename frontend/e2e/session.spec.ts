@@ -136,7 +136,7 @@ test('@F04 запоздалый профиль не меняет права и C
   });
 
   try {
-    expect((await page.goto('/'))?.status()).toBe(200);
+    expect((await page.goto('/profile'))?.status()).toBe(200);
     await expect
       .poll(() => oldMeStarted, { message: 'При открытии кабинета начинается проверка auth/me' })
       .toBe(true);

@@ -3,6 +3,7 @@ import { useMediaQuery } from '@mantine/hooks';
 import {
   CircleAlert,
   KeyRound,
+  Files,
   LoaderCircle,
   LogOut,
   Menu,
@@ -20,7 +21,16 @@ import { can, useSessionState } from '../entities/session';
 import type { Me } from '../shared/api';
 import { Avatar } from '../shared/ui/Avatar';
 import { RequestId } from '../shared/ui/RequestId';
-import { Login, navigation, NotFound, Password, Profile } from './Router';
+import {
+  Catalog,
+  Report,
+  Login,
+  navigation,
+  permittedPage,
+  NotFound,
+  Password,
+  Profile,
+} from './Router';
 import prism from './prism.svg?no-inline';
 import { sessionPage, sessionReturnPath } from './sessionRoutes';
 import { theme } from './theme';
@@ -49,12 +59,17 @@ class PageBoundary extends Component<{ children: ReactNode }> {
 }
 
 function SessionPage({ themeButton }: { themeButton: ReactNode }) {
-  const { pathname, state: location } = useLocation();
+  const { pathname, search, key, state: location } = useLocation();
+  const path =
+    pathname === '/reports' && new URLSearchParams(search).get('archived') === 'true'
+      ? '/reports?archived=true'
+      : pathname;
   const { state, version, check, logout, replace } = useSessionState();
   const navigate = useNavigate();
   const compact = useMediaQuery('(max-width: 960px)');
   const drawer = useRef<HTMLDialogElement>(null);
-  const [collapsed, setCollapsed] = useState(false);
+  const [trail, setTrail] = useState<HTMLSpanElement | null>(null);
+  const [menu, setMenu] = useState<{ key: string; collapsed: boolean }>();
   const ending = useRef<number | null>(null);
   const [leaving, setLeaving] = useState<number | null>(null);
   const [notice, setNotice] = useState<{
@@ -76,12 +91,14 @@ function SessionPage({ themeButton }: { themeButton: ReactNode }) {
   function passwordChanged(me: Me) {
     if (!replace(me, version)) return;
     setNotice(undefined);
-    const bookmark = pathname === '/password' ? undefined : pathname;
+    const bookmark = pathname === '/password' ? undefined : path;
     const target =
       state.status === 'restricted'
         ? sessionReturnPath(location?.returnTo ?? bookmark, me)
         : undefined;
-    void navigate(target ?? '/profile', { replace: true });
+    void navigate(target ?? (state.status === 'restricted' ? '/reports' : '/profile'), {
+      replace: true,
+    });
   }
 
   async function endSession() {
@@ -109,9 +126,11 @@ function SessionPage({ themeButton }: { themeButton: ReactNode }) {
     }
   }
 
-  const page = leaving === version ? 'leaving' : sessionPage(pathname, state);
-  const settings = page === 'profile' || page === 'password';
-  const me = settings && state.status === 'authenticated' ? state.me : undefined;
+  const page = leaving === version ? 'leaving' : sessionPage(path, state);
+  const [, , reportId, , outputId] = pathname.split('/');
+  const collapsed = menu?.key === key ? menu.collapsed : page === 'report';
+  const me = state.status === 'authenticated' && page !== 'leaving' ? state.me : undefined;
+  const title = me ? permittedPage(path, me)?.label : page === 'password' ? 'Пароль' : undefined;
   const preservedPassword =
     page !== 'not-found' &&
     'preservePassword' in state &&
@@ -127,7 +146,7 @@ function SessionPage({ themeButton }: { themeButton: ReactNode }) {
       {me &&
         navigation.map(({ path, label, action }) => {
           if (!can(me, action)) return null;
-          const Icon = action === 'profile' ? UserRound : KeyRound;
+          const Icon = { profile: UserRound, password: KeyRound, reports: Files }[action];
           return (
             <NavLink key={path} to={path} onClick={() => drawer.current?.close()}>
               <Icon aria-hidden size={15} />
@@ -145,7 +164,7 @@ function SessionPage({ themeButton }: { themeButton: ReactNode }) {
   return (
     <>
       <header className={page === 'login' ? styles.entryHeader : styles.header}>
-        {settings &&
+        {title &&
           (compact ? (
             <button
               type="button"
@@ -162,7 +181,7 @@ function SessionPage({ themeButton }: { themeButton: ReactNode }) {
               className={styles.toggle}
               aria-label={collapsed ? 'Развернуть меню' : 'Свернуть меню'}
               aria-expanded={!collapsed}
-              onClick={() => setCollapsed(!collapsed)}
+              onClick={() => setMenu({ key, collapsed: !collapsed })}
             >
               {collapsed ? (
                 <PanelLeftOpen size={17} aria-hidden />
@@ -172,11 +191,13 @@ function SessionPage({ themeButton }: { themeButton: ReactNode }) {
             </button>
           ))}
         {page !== 'login' && brand}
-        {settings && (
-          <span className={styles.trail}>{page === 'profile' ? 'Профиль' : 'Пароль'}</span>
+        {title && (
+          <span className={styles.trail}>
+            {page === 'report' ? <span ref={setTrail} /> : title}
+          </span>
         )}
         {themeButton}
-        {me && (
+        {title && me && (
           <NavLink className={styles.identity} to="/profile">
             <span className={styles.title}>Мой профиль</span>
             <Avatar name={me.display_name.trim() || me.login} />
@@ -184,8 +205,8 @@ function SessionPage({ themeButton }: { themeButton: ReactNode }) {
           </NavLink>
         )}
       </header>
-      {settings && !compact && !collapsed && links}
-      {settings && compact && (
+      {title && !compact && !collapsed && links}
+      {title && compact && (
         <dialog ref={drawer} className={styles.drawer} aria-label="Меню кабинета">
           {links}
           <button type="button" aria-label="Закрыть меню" onClick={() => drawer.current?.close()}>
@@ -193,7 +214,10 @@ function SessionPage({ themeButton }: { themeButton: ReactNode }) {
           </button>
         </dialog>
       )}
-      <main className={page === 'login' ? styles.entry : styles.main}>
+      <main
+        data-report={page === 'report' || undefined}
+        className={page === 'login' ? styles.entry : styles.main}
+      >
         <Suspense key={version} fallback={<p role="status">Загружаем страницу…</p>}>
           {page === 'not-found' ? <NotFound /> : <h1 className={styles.title}>Кабинет отчётов</h1>}
           {page === 'leaving' && (
@@ -201,7 +225,7 @@ function SessionPage({ themeButton }: { themeButton: ReactNode }) {
               <LoaderCircle aria-hidden size={15} /> Завершаем сессию…
             </p>
           )}
-          {settings && notice?.version === version && 'me' in state && (
+          {title && notice?.version === version && 'me' in state && (
             <>
               <p className={styles.alert} role="alert">
                 <CircleAlert aria-hidden size={15} />
@@ -210,7 +234,7 @@ function SessionPage({ themeButton }: { themeButton: ReactNode }) {
               {notice.requestId && <RequestId requestId={notice.requestId} />}
             </>
           )}
-          {settings && failure && (
+          {title && failure && (
             <>
               <p className={styles.alert} role="alert">
                 <CircleAlert aria-hidden size={15} />
@@ -234,6 +258,10 @@ function SessionPage({ themeButton }: { themeButton: ReactNode }) {
                 Повторить проверку
               </button>
             </>
+          )}
+          {page === 'catalog' && <Catalog key={key} archived={path === '/reports?archived=true'} />}
+          {page === 'report' && reportId && (
+            <Report key={key} id={reportId} node={outputId} trail={trail} />
           )}
           {page === 'login' && <Login brand={brand} />}
           {(page === 'password' || preservedPassword) && (
@@ -265,7 +293,7 @@ function SessionPage({ themeButton }: { themeButton: ReactNode }) {
             />
           )}
           {page === 'redirect' && state.status === 'authenticated' && (
-            <Navigate to={sessionReturnPath(location?.returnTo, state.me) ?? '/profile'} replace />
+            <Navigate to={sessionReturnPath(location?.returnTo, state.me) ?? '/reports'} replace />
           )}
         </Suspense>
       </main>

@@ -1,18 +1,11 @@
 import type { SessionState } from '../entities/session';
 import type { Me } from '../shared/api';
 import { routePattern } from '../shared/routes';
-import { navigation, permittedPage } from './Router';
+import { pages, permittedPage } from './Router';
 
 export function isShellPath(path: string): boolean {
   const pattern = routePattern(path);
-  // F01 сохраняет закладку на отчёт, включая завершающий слеш, до подключения каталога.
-  if (path.endsWith('/') && path !== '/') return routePattern(path.slice(0, -1)) === '/reports/:id';
-  return (
-    path === '/' ||
-    path === '/login' ||
-    pattern === '/reports/:id' ||
-    navigation.some((page) => page.path === pattern)
-  );
+  return path === '/' || path === '/login' || pages.some((page) => page.path === pattern);
 }
 
 export function sessionReturnPath(path: unknown, me: Me): string | undefined {
@@ -32,6 +25,8 @@ export function sessionPage(path: string, session: SessionState) {
       return 'password';
     case 'authenticated': {
       const page = permittedPage(path, session.me);
+      if (page?.path === '/reports' || page?.path === '/reports?archived=true') return 'catalog';
+      if (page?.action === 'reports') return 'report';
       if (page) return page.action;
       return 'redirect';
     }

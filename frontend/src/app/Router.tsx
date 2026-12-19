@@ -7,6 +7,13 @@ export const Login = lazy(async () => ({ default: (await import('../pages/auth')
 export const Password = lazy(async () => ({ default: (await import('../pages/auth')).Password }));
 export const Profile = lazy(async () => ({ default: (await import('../pages/profile')).Profile }));
 
+export const Catalog = lazy(async () => ({
+  default: (await import('../pages/report-catalog')).Catalog,
+}));
+export const Report = lazy(async () => ({
+  default: (await import('../pages/report-view')).Report,
+}));
+
 export function NotFound() {
   return (
     <>
@@ -22,10 +29,18 @@ type Page = { path: Path; label: string; action: Action };
 export const navigation = [
   { path: '/profile', label: 'Профиль', action: 'profile' },
   { path: '/password', label: 'Пароль', action: 'password' },
+  { path: '/reports', label: 'Отчёты', action: 'reports' },
 ] as const satisfies readonly Page[];
 
-export function permittedPage(path: unknown, me: Me, pages: readonly Page[] = navigation) {
+export const pages = [
+  ...navigation,
+  { path: '/reports?archived=true', label: 'Архив', action: 'edit_reports' },
+  { path: '/reports/:id', label: 'Отчёт', action: 'reports' },
+  { path: '/reports/:id/dashboards/:node', label: 'Отчёт', action: 'reports' },
+] as const satisfies readonly Page[];
+
+export function permittedPage(path: unknown, me: Me, available: readonly Page[] = pages) {
   if (me.must_change_password) return;
   const pattern = routePattern(path);
-  return pages.find((page) => page.path === pattern && can(me, page.action));
+  return available.find((page) => page.path === pattern && can(me, page.action));
 }

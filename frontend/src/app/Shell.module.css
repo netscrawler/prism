@@ -375,3 +375,14 @@ body:has(.drawer[open]) {
     display: none;
   }
 }
+.main[data-report] {
+  max-width: none;
+}
+.trail {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.header :is(.theme, .identity) {
+  flex-shrink: 0;
+}

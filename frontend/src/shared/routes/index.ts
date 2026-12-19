@@ -46,7 +46,7 @@ export function routePattern(path: unknown): Path | undefined {
   if (typeof path !== 'string') return;
   const fixed = paths.find((pattern) => pattern === path && !pattern.includes(':'));
   if (fixed) return fixed;
-  if (path.endsWith('/')) return;
+  if (path.endsWith('/') && !/^\/reports\/[^/]+\/$/.test(path)) return;
   for (const pattern of dynamic) {
     const match = matchPath({ path: pattern, caseSensitive: true }, path);
     if (!match) continue;

@@ -44,6 +44,9 @@ for (const source of ['local', 'ldap']) {
       expect(route.request().headers()).not.toHaveProperty('x-csrf-token');
       return route.fulfill({ json: { ...local, source } });
     });
+    await page.route('**/api/v1/reports/42', (r) =>
+      r.fulfill({ status: 404, json: { error: 'not_found' } }),
+    );
     expect((await page.goto('/reports/42'))?.status()).toBe(200);
     const login = page.getByLabel('Логин', { exact: true });
     const secret = page.getByLabel('Пароль', { exact: true });
@@ -73,8 +76,8 @@ for (const source of ['local', 'ldap']) {
       (input as HTMLInputElement).value = value;
     }, local.login);
     await secret.press('Enter');
-    await expect(page).toHaveURL(/\/profile$/);
-    await expect(page.getByRole('heading', { name: 'Профиль' })).toBeVisible();
+    await expect(page.getByText('Объект недоступен.')).toBeVisible();
+    await expect(page).toHaveURL(/\/reports\/42$/);
   });
 }
 
@@ -206,6 +209,6 @@ test('@F04 вход проверяет сессию после 5xx без пов
   await submit.click();
   await expect(submit).toBeDisabled();
   await page.getByRole('button', { name: 'Проверить сессию' }).click();
-  await expect(page).toHaveURL(/\/profile$/);
+  await expect(page).toHaveURL(/\/reports$/);
   expect(attempts).toBe(1);
 });

@@ -1,0 +1,293 @@
+import { useDebouncedValue, useMediaQuery } from '@mantine/hooks';
+import { useQuery } from '@tanstack/react-query';
+import {
+  Archive,
+  CircleAlert,
+  CircleCheck,
+  CirclePause,
+  ListFilter,
+  Files,
+  LoaderCircle,
+  RefreshCw,
+  Search,
+} from 'lucide-react';
+import { Fragment, useLayoutEffect, useState } from 'react';
+import { Link } from 'react-router';
+import { readCatalog } from '../../../entities/report';
+import { can, useListReturn, useSession, useSessionState } from '../../../entities/session';
+import { pageParams, type ReportListFull, type ReportListViewer } from '../../../shared/api';
+import { linkTo } from '../../../shared/routes';
+import { RequestId } from '../../../shared/ui/RequestId';
+import styles from './Catalog.module.css';
+
+const initial = { q: '', group: '', active: '' };
+const groupId = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
+const statuses: Record<string, string> = {
+  queued: 'В очереди',
+  running: 'Выполняется',
+  succeeded: 'Успешно',
+  skipped: 'Пропущен',
+  partial: 'Частично',
+  failed: 'Ошибка',
+  interrupted: 'Прерван',
+  cancelled: 'Отменён',
+};
+const date = new Intl.DateTimeFormat('ru-RU', {
+  day: '2-digit',
+  month: '2-digit',
+  year: 'numeric',
+  hour: '2-digit',
+  minute: '2-digit',
+  timeZoneName: 'shortOffset',
+});
+
+const columns = ['Состояние', 'Доступ', 'Изменён', 'Последний запуск'];
+
+function details(row: ReportListFull | ReportListViewer) {
+  if ('uses_period' in row) return [row.uses_period ? 'Используется' : 'Без периода'];
+  const Icon = row.archived ? Archive : row.active ? CircleCheck : CirclePause;
+  return [
+    <>
+      <Icon aria-hidden size={14} /> {row.active ? 'Активен' : 'Выключен'}
+      {row.archived ? ' · В архиве' : ''}
+    </>,
+    [row.all ? 'Для всех' : '', ...row.groups].filter(Boolean).join(', ') || 'Нет доступа',
+    <time dateTime={row.updated_at}>{date.format(new Date(row.updated_at))}</time>,
+    row.last_run_status ? (statuses[row.last_run_status] ?? 'Неизвестно') : '—',
+  ];
+}
+
+export function Catalog({ archived }: { archived: boolean }) {
+  const full = can(useSession(), 'edit_reports');
+  const { version, state, clearFailure } = useSessionState();
+  const { saved, remember, restore } = useListReturn<typeof initial>(version);
+  const [filters, setFilters] = useState(saved?.filters ?? initial);
+  const [page, setPage] = useState(saved?.page ?? 1);
+  const compact = useMediaQuery('(max-width: 960px)');
+  const [expanded, setExpanded] = useState(!!(filters.active || filters.group));
+  const headers = full ? columns : ['Период'];
+  const [search] = useDebouncedValue(filters.q, 300);
+  const invalid = !!filters.group && !groupId.test(filters.group);
+  const denied = state.failure?.path === '/api/v1/reports';
+  const { limit } = pageParams();
+  const offset = (page - 1) * limit;
+  const query = {
+    q: filters.q || undefined,
+    group_id: filters.group || undefined,
+    active: filters.active ? filters.active === 'true' : undefined,
+    archived,
+    offset,
+  };
+  const ready = !invalid && !denied && search === filters.q;
+  const result = useQuery({
+    queryKey: ['report-catalog', version, query],
+    queryFn: ({ signal }) => readCatalog(query, full, signal),
+    enabled: ready,
+    gcTime: 0,
+    retry: false,
+  });
+  const { error } = result;
+  const data = ready && !error && result.isFetchedAfterMount ? result.data : undefined;
+  useLayoutEffect(() => {
+    if (!data) return;
+    const last = pageParams({ offset }, data.total).offset;
+    if (offset > last) {
+      document.getElementById('report-search')?.focus();
+      change(filters, last / limit + 1);
+      return;
+    }
+    restore('report-search');
+  }, [data, filters, limit, offset, restore]);
+
+  function change(next: typeof initial, nextPage = 1) {
+    remember(document.activeElement?.id || 'report-search', next, nextPage);
+    setFilters(next);
+    setPage(nextPage);
+  }
+
+  const rows = data?.items.map((row) => {
+    const link = (
+      <Link
+        id={'report-' + row.id}
+        to={linkTo('/reports/:id', { id: row.id })}
+        state={{ fromCatalog: true }}
+        onClick={(event) => remember(event.currentTarget.id, filters, page)}
+      >
+        {row.title} <code>{row.name}</code>
+      </Link>
+    );
+    const fields = details(row);
+    if (compact)
+      return (
+        <li key={row.id}>
+          {link}
+          <details>
+            <summary>Подробности</summary>
+            <dl>
+              {headers.map((name, i) => (
+                <Fragment key={name}>
+                  <dt>{name}</dt>
+                  <dd>{fields[i]}</dd>
+                </Fragment>
+              ))}
+            </dl>
+          </details>
+        </li>
+      );
+    return (
+      <tr key={row.id}>
+        <td>{link}</td>
+        {headers.map((name, i) => (
+          <td key={name}>{fields[i]}</td>
+        ))}
+      </tr>
+    );
+  });
+
+  return (
+    <section className={styles.catalog}>
+      <header>
+        <h2>{archived ? 'Архив отчётов' : 'Отчёты'}</h2>
+        {full && (
+          <Link
+            to={archived ? '/reports' : '/reports?archived=true'}
+            onClick={(event) => remember(event.currentTarget.id, filters, page)}
+            id="archive-toggle"
+          >
+            {archived ? <Files size={15} aria-hidden /> : <Archive size={15} aria-hidden />}
+            {archived ? 'К отчётам' : 'Архив'}
+          </Link>
+        )}
+      </header>
+      <div className={styles.filters}>
+        <label>
+          Поиск
+          <span className={styles.search}>
+            <Search aria-hidden size={15} />
+            <input
+              id="report-search"
+              type="search"
+              placeholder="Заголовок или имя"
+              value={filters.q}
+              onChange={(event) =>
+                change({ ...filters, q: Array.from(event.target.value).slice(0, 200).join('') })
+              }
+            />
+          </span>
+        </label>
+        {compact && (
+          <button aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
+            <ListFilter aria-hidden size={15} />
+            Фильтры
+          </button>
+        )}
+        {(!compact || expanded) && (
+          <>
+            {full && (
+              <label>
+                Активность
+                <select
+                  id="report-active"
+                  value={filters.active}
+                  onChange={(event) => change({ ...filters, active: event.target.value })}
+                >
+                  <option value="">Все</option>
+                  <option value="true">Активные</option>
+                  <option value="false">Выключенные</option>
+                </select>
+              </label>
+            )}
+            <label>
+              ID группы
+              <input
+                id="report-group"
+                placeholder="UUID"
+                value={filters.group}
+                aria-invalid={invalid}
+                aria-describedby={invalid ? 'group-error' : undefined}
+                onChange={(event) => change({ ...filters, group: event.target.value.trim() })}
+              />
+            </label>
+          </>
+        )}
+        <button onClick={() => change(initial)}>Сбросить</button>
+        <button
+          aria-label="Обновить список"
+          title="Обновить список"
+          disabled={!ready || result.isFetching}
+          onClick={() => void result.refetch()}
+        >
+          <RefreshCw size={15} aria-hidden />
+        </button>
+      </div>
+      {invalid && (
+        <p id="group-error" role="alert">
+          <CircleAlert aria-hidden size={15} /> Введите ID группы в формате UUID.
+        </p>
+      )}
+      {denied ? (
+        <button onClick={() => clearFailure('/api/v1/reports')}>Повторить</button>
+      ) : (
+        ready &&
+        error && (
+          <>
+            <p role="alert">
+              <CircleAlert size={15} aria-hidden /> {error.message}
+            </p>
+            {'requestId' in error && typeof error.requestId === 'string' && (
+              <RequestId requestId={error.requestId} />
+            )}
+            <button onClick={() => void result.refetch()}>Повторить</button>
+          </>
+        )
+      )}
+      {ready && result.isFetching && (
+        <p role="status">
+          <LoaderCircle aria-hidden size={15} /> {data ? 'Обновляем список…' : 'Загружаем отчёты…'}
+        </p>
+      )}
+      {data && (
+        <>
+          <div className={styles.pages}>
+            <span role="status">Всего: {data.total.toLocaleString('ru-RU')}</span>
+            {data.total > limit && (
+              <>
+                <button disabled={page === 1} onClick={() => change(filters, page - 1)}>
+                  Назад
+                </button>
+                Страница {page} из {Math.ceil(data.total / limit)}
+                <button
+                  disabled={offset + limit >= data.total}
+                  onClick={() => change(filters, page + 1)}
+                >
+                  Далее
+                </button>
+              </>
+            )}
+          </div>
+          {!data.items.length ? (
+            <p>
+              {filters.q || filters.active || filters.group
+                ? 'Ничего не найдено. Сбросьте фильтры.'
+                : 'Нет доступных отчётов.'}
+            </p>
+          ) : compact ? (
+            <ul aria-label="Список отчётов">{rows}</ul>
+          ) : (
+            <table aria-label="Список отчётов">
+              <thead>
+                <tr>
+                  <th>Отчёт</th>
+                  {headers.map((name) => (
+                    <th key={name}>{name}</th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>{rows}</tbody>
+            </table>
+          )}
+        </>
+      )}
+    </section>
+  );
+}

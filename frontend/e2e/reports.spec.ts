@@ -1,0 +1,266 @@
+import { test, expect } from '@playwright/test';
+
+const me = {
+  id: 'viewer',
+  login: 'anna',
+  display_name: 'Анна Волкова',
+  email: '',
+  role: 'viewer',
+  source: 'local',
+  permissions: [],
+  groups: ['Север'],
+  must_change_password: false,
+  telegram_linked: false,
+  csrf_token: 'csrf',
+  report_timezone: 'Europe/Moscow',
+};
+const items = Array.from({ length: 90 }, (_, i) => ({
+  id: String(i + 1),
+  name: 'sales_' + (i + 1),
+  title: 'Продажи ' + (i + 1),
+  uses_period: true,
+}));
+const outputs = ['pdf', 'z', 'a'].map((node_id) => ({
+  node_id,
+  title: 'Сводка',
+  formats: [node_id === 'pdf' ? 'pdf' : 'html'],
+  dashboard: node_id !== 'pdf',
+}));
+test.beforeEach(async ({ page }) => {
+  await page.route('**/api/v1/auth/me', (r) => r.fulfill({ json: me }));
+});
+
+test('@F07 поиск, сброс, возврат к строке и выбор HTML', async ({ page }) => {
+  const reads: string[] = [];
+  await page.route('**/api/v1/reports**', (r) => {
+    const url = new URL(r.request().url());
+    expect(r.request().method()).toBe('GET');
+    if (url.pathname === '/api/v1/reports/85') {
+      reads.push(url.pathname);
+      return r.fulfill({ json: { ...items[84], outputs } });
+    }
+    const q = url.searchParams;
+    expect(q.get('limit')).toBe('50');
+    const offset = Number(q.get('offset'));
+    const rows = items.filter((row) => row.title.includes(q.get('q') ?? ''));
+    return r.fulfill({ json: { items: rows.slice(offset, offset + 50), total: rows.length } });
+  });
+  await page.goto('/');
+  const search = page.getByRole('searchbox');
+  await expect(search).toBeVisible();
+  const next = page.getByRole('button', { name: 'Далее' });
+  await next.click();
+  const link = page.getByRole('link', { name: /Продажи 85/ });
+  await expect(link).toBeVisible();
+  await search.fill('нет совпадений');
+  await expect(page.getByText(/Ничего не найдено/)).toBeVisible();
+  await page.getByRole('button', { name: 'Сбросить' }).click();
+  await expect(page.getByRole('link', { name: /Продажи 10/ })).toBeVisible();
+  await search.fill('Продажи');
+  await page.waitForResponse((r) => new URL(r.url()).searchParams.get('q') === 'Продажи');
+  await next.click();
+  await link.focus();
+  const y = await page.evaluate(() => scrollY);
+  expect(y).toBeGreaterThan(0);
+  expect(reads).toEqual([]);
+  await link.press('Enter');
+  await expect(page.locator('main [aria-current="page"]')).toContainText('z');
+  await expect(page.locator('header').first()).toContainText('Продажи 85');
+  await page.goBack();
+  await expect(link).toBeFocused();
+  await expect(search).toHaveValue('Продажи');
+  await expect.poll(() => page.evaluate(() => scrollY)).toBe(y);
+  expect(page.url()).toMatch(/\/reports$/);
+  await page.goForward();
+  await expect(page.locator('main [aria-current="page"]')).toContainText('z');
+  expect(reads).toHaveLength(2);
+});
+
+test('@F07 явный выход не заменяется соседним', async ({ page }) => {
+  let current = outputs;
+  await page.route('**/api/v1/reports/1', (r) =>
+    r.fulfill({ json: { ...items[0], outputs: current } }),
+  );
+  await page.goto('/reports/1');
+  await page.getByRole('link', { name: /Сводка a/ }).press('Enter');
+  await expect(page).toHaveURL(/\/reports\/1\/dashboards\/a$/);
+  await expect(page.locator('main [aria-current="page"]')).toBeFocused();
+  await expect(page.locator('main [aria-current="page"]')).toContainText('a');
+  current = outputs.slice(0, 2);
+  await page.reload();
+  await expect(page.getByText(/Выбранный выход недоступен/)).toBeVisible();
+  await expect(page.locator('main [aria-current="page"]')).toHaveCount(0);
+});
+
+test('@F07 зритель не запрашивает архив и не видит лишние поля', async ({ page }) => {
+  const requests: string[] = [];
+  await page.route('**/api/v1/reports**', (r) => {
+    const url = new URL(r.request().url());
+    requests.push(url.searchParams.get('archived') ?? 'false');
+    return r.fulfill({
+      json: {
+        total: 1,
+        items: [{ ...items[0], groups: ['Секретная группа'], last_run_status: 'failed' }],
+      },
+    });
+  });
+  await page.goto('/reports?archived=true');
+  await expect(page.getByRole('link', { name: /Продажи 1/ })).toBeVisible();
+  await expect(page).toHaveURL(/\/reports$/);
+  await expect(page.getByText(/Секретная группа|failed|Архив/)).toHaveCount(0);
+  expect(requests).toEqual(['false']);
+});
+
+for (const role of ['editor', 'admin']) {
+  test('@F07 ' + role + ' видит архив и порядок выходов DSL', async ({ page }) => {
+    await page.route('**/api/v1/auth/me', (r) => r.fulfill({ json: { ...me, role } }));
+    const row = {
+      id: '1',
+      title: 'Динамика',
+      name: 'sales',
+      active: false,
+      archived: true,
+      all: false,
+      groups: ['Север'],
+      updated_at: '2026-12-01T10:00:00Z',
+      last_run_status: 'partial',
+    };
+    await page.route('**/api/v1/reports**', (r) => {
+      const url = new URL(r.request().url());
+      expect(r.request().method()).toBe('GET');
+      if (url.pathname === '/api/v1/reports/1') {
+        const nodes = outputs.map(({ node_id, title, formats }) => ({
+          id: node_id,
+          component: 'snk.report',
+          properties: { title, formats },
+        }));
+        return r.fulfill({
+          json: {
+            id: '1',
+            archived: true,
+            dsl: { name: row.name, title: row.title, active: false, nodes },
+          },
+        });
+      }
+      expect(url.searchParams.get('archived')).toBe('true');
+      return r.fulfill({ json: { items: [row], total: 1 } });
+    });
+    await page.goto('/reports?archived=true');
+    await expect(page.getByText('Север', { exact: false })).toBeVisible();
+    await page.getByRole('link', { name: /Динамика/ }).click();
+    await expect(page.getByText(/Отчёт в архиве/)).toBeVisible();
+    await expect(page.locator('main [aria-current="page"]')).toContainText('z');
+  });
+}
+
+test('@F07 без HTML выбран режим получения, после отзыва доступа нет старых данных', async ({
+  page,
+}) => {
+  let count = 0;
+  await page.route('**/api/v1/reports/**', (r) => {
+    expect(r.request().method()).toBe('GET');
+    if (++count === 1) return r.fulfill({ json: { ...items[0], outputs: outputs.slice(0, 1) } });
+    return r.fulfill({ status: 404, json: { error: 'not_found', message: 'Продажи 1' } });
+  });
+  await page.goto('/reports/1');
+  await expect(page.getByText(/Получение/)).toBeVisible();
+  await page.getByRole('link', { name: 'Мой профиль', exact: false }).first().click();
+  await page.goBack();
+  await expect(page.getByText('Объект недоступен.')).toBeVisible();
+  await expect(page.getByText(/Продажи 1|Сводка/)).toHaveCount(0);
+  expect(count).toBe(2);
+});
+
+test('@F07 опустевшая страница возвращает к доступной, чужая группа даёт ноль', async ({
+  page,
+}) => {
+  const offsets: string[] = [];
+  const group = '00000000-0000-0000-0000-000000000001';
+  await page.route('**/api/v1/reports**', (r) => {
+    const q = new URL(r.request().url()).searchParams;
+    if (q.has('group_id')) {
+      expect(q.get('group_id')).toBe(group);
+      return r.fulfill({ json: { total: 0, items: [] } });
+    }
+    const offset = q.get('offset')!;
+    offsets.push(offset);
+    return r.fulfill({
+      json: {
+        total: offsets.length === 1 ? 51 : 1,
+        items: offset === '50' ? [] : items.slice(0, 1),
+      },
+    });
+  });
+  await page.goto('/reports');
+  await page.getByRole('button', { name: 'Далее' }).click();
+  await expect(page.getByText('Всего: 1', { exact: true })).toBeVisible();
+  expect(offsets).toEqual(['0', '50', '0']);
+  await expect(page.getByRole('searchbox')).toBeFocused();
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await expect.poll(() => offsets.slice(3)).toEqual(['0']);
+  await page.setViewportSize({ width: 360, height: 800 });
+  await page.getByText('Подробности').click();
+  await expect(page.getByText('Используется')).toBeVisible();
+  await page.getByRole('button', { name: 'Фильтры' }).click();
+  await page.getByLabel('ID группы').fill(group);
+  await expect(page.getByText('Всего: 0')).toBeVisible();
+  await expect(page.getByText(/Продажи/)).toHaveCount(0);
+  expect(page.url()).toMatch(/\/reports$/);
+});
+
+test('@F07 поздний ответ редактора после понижения не раскрывает название', async ({ page }) => {
+  let editor = true;
+  let release!: () => void;
+  const wait = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route('**/api/v1/auth/me', (r) =>
+    r.fulfill({ json: { ...me, role: editor ? 'editor' : 'viewer' } }),
+  );
+  let reads = 0;
+  await page.route('**/api/v1/reports/1', async (r) => {
+    if (++reads === 1) {
+      await wait;
+      return r.fulfill({
+        json: {
+          id: '1',
+          archived: false,
+          dsl: { name: 'hidden', title: 'Закрытый отчёт', nodes: [] },
+        },
+      });
+    }
+    return r.fulfill({ status: 404, json: { error: 'not_found' } });
+  });
+  await page.goto('/reports/1');
+  await expect.poll(() => reads).toBe(1);
+  editor = false;
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await expect(page.getByText('Объект недоступен.')).toBeVisible();
+  release();
+  await expect(page.getByText(/Закрытый отчёт/)).toHaveCount(0);
+  expect(reads).toBe(2);
+});
+
+test('@F07 перепроверка сессии сохраняет ввод до смены прав', async ({ page }) => {
+  let role = 'viewer';
+  await page.route('**/api/v1/auth/me', (r) => r.fulfill({ json: { ...me, role } }));
+  await page.route('**/api/v1/reports**', (r) => r.fulfill({ json: { items: [], total: 0 } }));
+  await page.goto('/reports');
+  const search = page.getByRole('searchbox');
+  const group = page.getByLabel('ID группы');
+  await search.fill('📊'.repeat(201));
+  await group.fill('123');
+  async function checkSession() {
+    const response = page.waitForResponse('**/api/v1/auth/me');
+    await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+    await response;
+  }
+  await checkSession();
+  await expect(search).toHaveValue('📊'.repeat(200));
+  await expect(group).toHaveValue('123');
+  role = 'editor';
+  await checkSession();
+  await expect(page.getByLabel('Активность')).toBeVisible();
+  await expect(search).toHaveValue('');
+  await expect(group).toHaveValue('');
+});

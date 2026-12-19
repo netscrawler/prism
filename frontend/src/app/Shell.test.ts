@@ -44,9 +44,9 @@ it('допускает загрузку содержимого профиля т
   expect(sessionPage('/profile', { status: 'authenticated', me: local })).toBe('profile');
 });
 
-it('показывает вход на закладке отчёта, а в полной сессии открывает профиль до появления отчётов', () => {
+it('показывает вход на закладке отчёта, а в полной сессии открывает отчёт', () => {
   expect(sessionPage('/reports/42', { status: 'guest' })).toBe('login');
-  expect(sessionPage('/reports/42', { status: 'authenticated', me: local })).toBe('redirect');
+  expect(sessionPage('/reports/42', { status: 'authenticated', me: local })).toBe('report');
   expect(sessionPage('/', { status: 'authenticated', me: local })).toBe('redirect');
 });
 
@@ -70,7 +70,7 @@ it.each([
   '/profile?password=secret',
   '/profile#secret',
   '/login',
-  '/reports/42',
+  '/reports/new',
 ])('отклоняет недопустимую цель %s', (path) => {
   expect(sessionReturnPath(path, local)).toBeUndefined();
 });
@@ -122,4 +122,15 @@ it.each([
   '/reports/42/dashboards/name/versions/',
 ])('исключает адрес вне карты %s', (path) => {
   expect(routePattern(path)).toBeUndefined();
+});
+
+it('сохраняет закладки и ограничивает архив по роли', () => {
+  const viewer = { ...local, role: 'viewer' } as const;
+  for (const path of ['/reports', '/reports/42', '/reports/42/', '/reports/42/dashboards/sla']) {
+    expect(sessionReturnPath(path, viewer)).toBe(path);
+  }
+  const archive = '/reports?archived=true';
+  expect(sessionReturnPath(archive, viewer)).toBeUndefined();
+  expect(sessionReturnPath(archive, local)).toBe(archive);
+  expect(sessionPage(archive, { status: 'authenticated', me: local })).toBe('catalog');
 });
