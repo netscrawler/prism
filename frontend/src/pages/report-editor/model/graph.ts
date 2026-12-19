@@ -261,6 +261,18 @@ export function graph(text: string, catalog: EditorComponent[]) {
   return {
     nodes,
     issues,
+    configure(id: string, changes: Record<string, unknown>) {
+      const index = nodes.indexOf(find(id));
+      let result = text;
+      for (const [field, value] of Object.entries(changes)) {
+        const path = ['nodes', index];
+        if (field !== 'connection' && field !== 'output') path.push('properties');
+        path.push(field);
+        if (value === undefined && !at(root, path)) continue;
+        result = set(result, path, value);
+      }
+      return result;
+    },
     affected(id: string) {
       const links = find(id).inputs.map((input) => `${input} → ${id}`);
       for (const node of nodes) if (node.inputs.includes(id)) links.push(`${id} → ${node.id}`);

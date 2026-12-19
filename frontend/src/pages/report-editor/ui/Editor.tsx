@@ -30,7 +30,10 @@ import styles from './Editor.module.css';
 const Graph = lazy(() => import('./Graph'));
 const Json = lazy(() => import('./Json'));
 type CheckResult = { snapshot: Draft; failure: Awaited<ReturnType<typeof validate>> };
-type Focus = { field: 'name' | 'title' } | { offset: number; length: number };
+type Focus =
+  | { id: string; param?: string; line: number; column: number }
+  | { field: 'name' | 'title' }
+  | { offset: number; length: number };
 
 export function Editor({ readOnly = false }: { readOnly?: boolean }) {
   const { clearFailure } = useSessionState();
@@ -63,7 +66,9 @@ export function Editor({ readOnly = false }: { readOnly?: boolean }) {
       if (
         event.defaultPrevented ||
         (event.target instanceof Element &&
-          event.target.closest('dialog, input[type=search], input[name=id]')) ||
+          event.target.closest(
+            'dialog, input[type=search], input[name=id], input[data-local-key], textarea[data-code]',
+          )) ||
         event.altKey ||
         !(event.ctrlKey || event.metaKey) ||
         pending ||
@@ -148,7 +153,27 @@ export function Editor({ readOnly = false }: { readOnly?: boolean }) {
     }
   }
 
-  function reveal(path: string) {
+  function reveal(path: string, message = '') {
+    const code = /^(?:\/dsl)?\/nodes\/(\d+)\/properties\/(sql|script|query|params\/([^/]+))$/.exec(
+      path,
+    );
+    const position = /(?:line|строка)\s+(\d+)(?:[:, ]+(?:column|столбец)?\s*(\d+))?/i.exec(message);
+    if (code && position && !pending && window.matchMedia('(min-width:1280px)').matches) {
+      const node = JSON.parse(text).nodes?.[Number(code[1])];
+      const param = code[3]?.replaceAll('~1', '/').replaceAll('~0', '~');
+      const value =
+        param === undefined ? node?.properties?.[code[2]!] : node?.properties?.params?.[param];
+      if (typeof value === 'string' && (code[2] !== 'query' || node.component === 'src.postgres')) {
+        setView('graph');
+        setFocus({
+          id: node.id,
+          param,
+          line: Number(position[1]),
+          column: Number(position[2] ?? 1),
+        });
+        return;
+      }
+    }
     const field = path.replace(/^(?:\/dsl)?\//, '');
     if (field === 'name' || field === 'title') {
       setView('properties');
@@ -284,7 +309,8 @@ export function Editor({ readOnly = false }: { readOnly?: boolean }) {
           <Graph
             text={text}
             readOnly={!!archived || pending}
-            onCommit={(text) => dispatch({ type: 'commit', text })}
+            target={current && focus && 'id' in focus ? focus : undefined}
+            onCommit={(text, group) => dispatch({ type: 'commit', text, group })}
           />
         </Suspense>
       ) : (
@@ -318,7 +344,7 @@ export function Editor({ readOnly = false }: { readOnly?: boolean }) {
         <ol className={styles.issues}>
           {failure.fields.map(({ field, path, code, message }, i) => (
             <li key={i}>
-              <button onClick={() => reveal(path ?? field ?? '')}>
+              <button onClick={() => reveal(path ?? field ?? '', message)}>
                 <code>{path || field || '/'}</code>
                 {message || code}
               </button>

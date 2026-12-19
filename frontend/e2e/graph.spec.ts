@@ -1,3 +1,4 @@
+import { contracts } from './contracts';
 import { expect, test, type Page } from '@playwright/test';
 
 const nodes = [
@@ -26,17 +27,7 @@ async function open(page: Page, extra = {}, archived = false) {
       },
     }),
   );
-  await page.route('**/api/v1/components', (r) =>
-    r.fulfill({
-      json: ['src.http', 'xf.sql', 'snk.report'].map((name, i) => ({
-        name,
-        title: name,
-        kind: ['source', 'transform', 'sink'][i],
-        inputs: { min: i ? 1 : 0, max: i ? -1 : 0, ordered: false },
-        outputs: { count: i === 2 ? 0 : 1, declaration: i === 2 ? 'none' : 'output' },
-      })),
-    }),
-  );
+  await contracts(page);
   await page.route('**/api/v1/reports/42', (r) =>
     r.fulfill({
       headers: { ETag: '"1"' },

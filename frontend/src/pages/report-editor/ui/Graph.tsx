@@ -15,14 +15,29 @@ import {
 } from 'lucide-react';
 import { useMemo, useState, useRef } from 'react';
 import { useSessionState } from '../../../entities/session';
-import { getComponents, readError, type EditorComponent } from '../../../shared/api';
+import {
+  getDictionaries,
+  getReportSchema,
+  type EditorDictionaries,
+  getComponents,
+  readError,
+  type EditorComponent,
+} from '../../../shared/api';
 import { Confirm } from '../../../shared/ui/Confirm';
 import { RequestId } from '../../../shared/ui/RequestId';
 import { graph } from '../model/graph';
+import { incompatible, type ReportValues } from '../model/components';
+import type { Schema } from '../model/schema';
+import { NodeForm } from './NodeForm';
 import Canvas from './Canvas';
 import styles from './Graph.module.css';
 
-type Props = { text: string; readOnly: boolean; onCommit: (text: string) => void };
+type Props = {
+  text: string;
+  readOnly: boolean;
+  onCommit: (text: string, group?: string) => void;
+  target?: { id: string; line: number; column: number };
+};
 const categories = {
   source: 'Источники',
   transform: 'Обработка',
@@ -34,15 +49,25 @@ export default function Graph(props: Props) {
   const narrow = useMediaQuery('(max-width: 1279px)');
   const { version, clearFailure } = useSessionState();
   const { data, error, refetch } = useQuery({
-    queryKey: ['components', version],
+    queryKey: ['graph-contracts', version],
     gcTime: 0,
     retry: false,
     enabled: !narrow,
     queryFn: async ({ signal }) => {
-      const result = await getComponents({ signal });
+      const [result, schema, dictionaries] = await Promise.all([
+        getComponents({ signal }),
+        getReportSchema({ signal, parseAs: 'json' }),
+        getDictionaries({ signal }),
+      ]);
       if (!result.data?.length)
         throw result.data ? new Error('В каталоге нет компонентов.') : readError(result);
-      return result.data;
+      if (!schema.data) throw readError(schema);
+      if (!dictionaries.data) throw readError(dictionaries);
+      return {
+        catalog: result.data,
+        schema: schema.data as Schema,
+        dictionaries: dictionaries.data,
+      };
     },
   });
   if (narrow)
@@ -61,7 +86,8 @@ export default function Graph(props: Props) {
         )}{' '}
         <button
           onClick={() => {
-            clearFailure('/api/v1/components');
+            for (const path of ['components', 'schema/report', 'dictionaries'])
+              clearFailure('/api/v1/' + path);
             void refetch();
           }}
         >
@@ -70,24 +96,42 @@ export default function Graph(props: Props) {
       </div>
     );
   if (!data) return <p role="status">Загружаем каталог компонентов…</p>;
-  return <Workspace {...props} catalog={data} />;
+  return <Workspace {...props} {...data} />;
 }
 
-function Workspace({ text, catalog, readOnly, onCommit }: Props & { catalog: EditorComponent[] }) {
+function Workspace({
+  text,
+  catalog,
+  readOnly: locked,
+  onCommit,
+  schema,
+  dictionaries,
+  target,
+}: Props & { catalog: EditorComponent[]; schema: Schema; dictionaries: EditorDictionaries }) {
   const model = useMemo(() => {
     try {
-      return graph(text, catalog);
+      const model = graph(text, catalog);
+      const report: ReportValues = JSON.parse(text);
+      return { ...model, report, warning: incompatible(report, schema, catalog) };
     } catch (error) {
       return error instanceof Error ? error : new Error('Проверьте структуру узлов в JSON.');
     }
-  }, [text, catalog]);
+  }, [text, catalog, schema]);
   const focusId = useRef(false);
-  const [selection, select] = useState('');
+  const [selection, select] = useState(target?.id ?? '');
+  const [right, setRight] = useState(true);
+  const [lastTarget, setLastTarget] = useState(target);
+  if (lastTarget !== target) {
+    setLastTarget(target);
+    if (target) {
+      select(target.id);
+      setRight(true);
+    }
+  }
   const [focus, setFocus] = useState<{ id: string }>();
   const [filter, setFilter] = useState('');
   const [adding, setAdding] = useState(false);
   const [left, setLeft] = useState(true);
-  const [right, setRight] = useState(true);
   const [bottom, setBottom] = useState('Результат');
   const [failure, setFailure] = useState<{ text: string; message: string }>();
   const [confirm, setConfirm] = useState<{ text: string; id: string; next?: string }>();
@@ -97,7 +141,8 @@ function Workspace({ text, catalog, readOnly, onCommit }: Props & { catalog: Edi
         {model.message} Проверьте JSON.
       </p>
     );
-  const { nodes, issues } = model;
+  const { nodes, issues, warning } = model;
+  const readOnly = locked || !!warning;
   const node = nodes.find((n) => n.id === selection) ?? nodes[0];
   const id = node?.id ?? '';
   const query = filter.trim().toLowerCase();
@@ -109,7 +154,7 @@ function Workspace({ text, catalog, readOnly, onCommit }: Props & { catalog: Edi
     setRight(true);
     setFailure(undefined);
   }
-  function commit(change: () => string, newId?: string) {
+  function commit(change: () => string, newId?: string, group?: string) {
     if (readOnly) return;
     try {
       const next = change();
@@ -123,7 +168,7 @@ function Workspace({ text, catalog, readOnly, onCommit }: Props & { catalog: Edi
         setFilter('');
         setAdding(false);
       }
-      onCommit(next);
+      onCommit(next, group);
     } catch (error) {
       setFailure({
         text,
@@ -144,6 +189,11 @@ function Workspace({ text, catalog, readOnly, onCommit }: Props & { catalog: Edi
   const pending = confirm?.text === text && confirm.id === id && !readOnly ? confirm : undefined;
   return (
     <section className={styles.graph} aria-label="Схема отчёта">
+      {warning && (
+        <p role="alert" className={styles.error}>
+          {warning} Схема доступна только для чтения. Исходный документ доступен на вкладке «JSON».
+        </p>
+      )}
       <div className={styles.row}>
         {left && (
           <aside className={styles.tree}>
@@ -268,9 +318,8 @@ function Workspace({ text, catalog, readOnly, onCommit }: Props & { catalog: Edi
                 <header>
                   {node.title} <code>{node.component}</code>
                 </header>
-                <fieldset disabled={readOnly}>
+                <fieldset key={id} disabled={readOnly}>
                   <form
-                    key={id}
                     onSubmit={(e) => {
                       e.preventDefault();
                       const next = String(new FormData(e.currentTarget).get('id'));
@@ -360,6 +409,20 @@ function Workspace({ text, catalog, readOnly, onCommit }: Props & { catalog: Edi
                         {sources.flatMap((n) => n?.tables ?? []).join(', ') || 'Нет таблиц'}
                       </code>
                     </>
+                  )}
+                  {!warning && (
+                    <NodeForm
+                      node={node}
+                      nodes={nodes}
+                      report={model.report}
+                      component={catalog.find((c) => c.name === node.component)!}
+                      dictionaries={dictionaries}
+                      readOnly={readOnly}
+                      error={target?.id === id ? target : undefined}
+                      onChange={(changes, group) =>
+                        commit(() => model.configure(id, changes), undefined, group)
+                      }
+                    />
                   )}
                   <div>
                     Позиция

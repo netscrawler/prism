@@ -1,0 +1,185 @@
+import { Maximize2 } from 'lucide-react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import styles from './Code.module.css';
+
+type Props = {
+  language: 'sql' | 'lua' | 'cel';
+  label: string;
+  value: string;
+  onChange: (value: string) => void;
+  hints: string[];
+  readOnly: boolean;
+  error?: { line: number; column: number };
+};
+
+export function Code(props: Props) {
+  const { label, value, onChange, readOnly, error } = props;
+  const dialog = useRef<HTMLDialogElement>(null);
+  const expand = useRef<HTMLButtonElement>(null);
+  const [open, setOpen] = useState(false);
+  const [tokens, setTokens] = useState<typeof import('./tokens')>();
+  const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    if (error) setOpen(true);
+  }, [error]);
+  useLayoutEffect(() => {
+    if (!open) return;
+    const element = dialog.current!;
+    element.showModal();
+    return () => element.close();
+  }, [open]);
+  useEffect(() => {
+    if (!open || tokens) return;
+    setFailed(false);
+    import('./tokens').then(setTokens, () => setFailed(true));
+  }, [open, tokens]);
+  return (
+    <section className={styles.code}>
+      <div className={styles.bar}>
+        <span>
+          {label}
+          {props.language !== 'cel' ? ' *' : ''}
+        </span>
+        <button
+          ref={expand}
+          type="button"
+          aria-label={'Развернуть ' + label}
+          onClick={() => setOpen(true)}
+        >
+          <Maximize2 size={14} />
+        </button>
+      </div>
+      <textarea
+        required={props.language !== 'cel'}
+        data-code=""
+        aria-label={label}
+        spellCheck={false}
+        rows={4}
+        readOnly={readOnly}
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+      />
+      {open && (
+        <dialog
+          className={styles.dialog}
+          aria-label={label}
+          ref={dialog}
+          onClose={() => {
+            setOpen(false);
+            expand.current?.focus();
+          }}
+        >
+          <div className={styles.bar}>
+            <h3>{label}</h3>
+            {!tokens && (
+              <span role="status">
+                {failed
+                  ? 'Подсветка недоступна. Закройте и снова откройте редактор для повтора.'
+                  : 'Загружаем подсветку…'}
+              </span>
+            )}
+            <button type="button" onClick={() => dialog.current?.close()}>
+              Свернуть
+            </button>
+          </div>
+          <Expanded {...props} tokenize={tokens?.tokenize} />
+        </dialog>
+      )}
+    </section>
+  );
+}
+
+function Expanded({
+  label,
+  language,
+  value,
+  onChange,
+  readOnly,
+  error,
+  hints,
+  tokenize,
+}: Props & { tokenize?: typeof import('./tokens').tokenize }) {
+  const input = useRef<HTMLTextAreaElement>(null);
+  const numbers = useRef<HTMLPreElement>(null);
+  const preview = useRef<HTMLPreElement>(null);
+  const lines = value.split(/\r\n|\r|\n/);
+  const tokens = tokenize?.(value, language);
+  function syncScroll() {
+    const field = input.current!;
+    numbers.current!.scrollTop = field.scrollTop;
+    preview.current?.scrollTo(field.scrollLeft, field.scrollTop);
+  }
+  useLayoutEffect(syncScroll, [tokenize]);
+  useEffect(() => {
+    const field = input.current!;
+    field.focus();
+    if (error) {
+      const rows = field.value.split('\n');
+      const line = Math.max(0, Math.min(error.line - 1, rows.length - 1));
+      const offset =
+        rows.slice(0, line).reduce((sum, row) => sum + row.length + 1, 0) +
+        Math.max(0, Math.min(error.column - 1, rows[line]!.length));
+      field.setSelectionRange(offset, offset);
+      field.scrollTop =
+        line * parseFloat(getComputedStyle(field).lineHeight) - field.clientHeight / 2;
+    }
+  }, [error]);
+  return (
+    <>
+      <div className={styles.editor}>
+        <pre aria-hidden ref={numbers} className={styles.numbers}>
+          {lines.map((_, i) => i + 1).join('\n')}
+        </pre>
+        {tokens && (
+          <pre aria-hidden ref={preview}>
+            {tokens.map((row, i) => (
+              <div key={i}>
+                {row.map(({ offset, type }, j) => (
+                  <span key={j} data-token={type.split('.')[0]}>
+                    {lines[i]!.slice(offset, row[j + 1]?.offset)}
+                  </span>
+                ))}
+                {'\n'}
+              </div>
+            ))}
+          </pre>
+        )}
+        <textarea
+          ref={input}
+          required={language !== 'cel'}
+          data-code=""
+          aria-label={label}
+          spellCheck={false}
+          wrap="off"
+          readOnly={readOnly}
+          value={value}
+          onChange={(e) => onChange(e.target.value)}
+          onScroll={syncScroll}
+        />
+      </div>
+      {!!hints.length && (
+        <div role="group" aria-label="Подсказки" className={styles.hints}>
+          {[...new Set(hints)].map((hint) => (
+            <button
+              type="button"
+              key={hint}
+              disabled={readOnly}
+              onClick={() => {
+                const field = input.current!;
+                field.focus();
+                // Браузер включает вставку в локальную историю ввода.
+                if (!document.execCommand('insertText', false, hint)) {
+                  field.setRangeText(hint, field.selectionStart, field.selectionEnd, 'end');
+                  onChange(field.value);
+                }
+              }}
+            >
+              {hint}
+            </button>
+          ))}
+        </div>
+      )}
+    </>
+  );
+}

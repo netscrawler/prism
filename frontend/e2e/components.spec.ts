@@ -1,0 +1,276 @@
+import { contracts, schema, catalog } from './contracts';
+import { expect, test, type Page } from '@playwright/test';
+const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
+const examples: Record<string, Record<string, unknown>> = {
+  'src.appmetrica': { card_uuid: 'period' },
+  'src.jira': { card_uuid: 'JQL' },
+  'src.metabase': { card_uuid: 'abc' },
+  'src.grafana_alerts': { query: 'rules' },
+  'src.postgres': { query: 'select 1' },
+  'src.prometheus': { query: 'up' },
+  'src.zabbix': { query: '{}' },
+  'src.http': { card_uuid: 'https://example.test/items', options: { format: 'csv' } },
+  'xf.sql': { sql: 'select 1' },
+  'xf.lua': { script: 'return {}', outputs: [{ name: 'first' }, { name: 'second' }] },
+  'qa.assert': { sql: 'select true ok', on_fail: 'warn' },
+  'snk.report': { title: 'Итоги', formats: ['pdf'] },
+};
+async function open(page: Page, nodes: unknown[]) {
+  await contracts(page);
+  await page.route('**/api/v1/secrets?*', (r) =>
+    r.fulfill({
+      json: {
+        total: 2,
+        items: [
+          { name: 'orders', host: 'example.test' },
+          { name: 'other', host: 'other.test' },
+        ],
+      },
+    }),
+  );
+  await page.route('**/api/v1/connections?*', (r) =>
+    r.fulfill({
+      json: {
+        total: 1,
+        items: [{ kind: 'http', name: 'api', properties: { base_url: 'https://other.test' } }],
+      },
+    }),
+  );
+
+  await page.route('**/api/v1/auth/me', (r) =>
+    r.fulfill({
+      json: {
+        id: 'editor',
+        login: 'anna',
+        display_name: 'Анна Волкова',
+        email: '',
+        role: 'editor',
+        source: 'local',
+        permissions: [],
+        groups: [],
+        must_change_password: false,
+        telegram_linked: false,
+        csrf_token: 'csrf',
+        report_timezone: 'Europe/Moscow',
+      },
+    }),
+  );
+
+  await page.route('**/api/v1/reports/42', (r) =>
+    r.fulfill({
+      headers: { ETag: '"1"' },
+      json: {
+        id: '42',
+        version: 1,
+        revision: 1,
+        archived: false,
+        dsl: { schema_version: 2, name: 'Sales', title: 'Продажи', nodes },
+      },
+    }),
+  );
+  await page.goto('/reports/42/edit');
+  await button(page, 'Схема').click();
+}
+test('@F21 свойства компонентов и возврат из JSON', async ({ page }) => {
+  const nodes = Object.entries(examples).map(([component, properties], i) => ({
+    id: 'n' + i,
+    component,
+    properties,
+  }));
+  nodes.push(
+    { id: 'library', component: 'xf.lua', properties: { script_name: 'daily' } },
+    { id: 'named', component: 'src.http', properties: {} },
+  );
+  await open(page, nodes);
+  for (const node of nodes) {
+    await button(page, 'Выбрать ' + node.id).click();
+    await expect(page.getByRole('region', { name: 'Свойства компонента' })).toBeVisible();
+  }
+  await button(page, 'JSON').click();
+  expect(JSON.parse(await page.getByLabel('JSON отчёта').inputValue()).nodes).toEqual(nodes);
+  await button(page, 'Схема').click();
+  await button(page, 'Выбрать n9').click();
+  await expect(page.locator('input[value=second]')).toBeVisible();
+});
+test('@F21 неизвестное свойство защищено', async ({ page }) => {
+  await open(page, [{ id: 'src', component: 'xf.sql', properties: { future: true } }]);
+  await expect(button(page, 'Удалить узел')).toBeDisabled();
+  await expect(page.getByText(/future/)).toBeVisible();
+});
+
+test('@F21 создание из каталога, доступность полей всех компонентов', async ({ page }) => {
+  await open(page, []);
+  const field = (name: string) => page.getByLabel(name, { exact: true });
+  const common = ['Подключение', 'Выходная таблица', 'Имя параметра'];
+  for (const component of catalog) {
+    await button(page, 'Добавить').click();
+    await button(page, 'Добавить ' + component.name).click();
+    const form = page.getByRole('region', { name: 'Свойства компонента' });
+    const expected: Record<string, string[]> = {
+      'src.http': [
+        'Способ подключения',
+        'Секрет',
+        'Запрос',
+        'Авторизация',
+        'Заголовок авторизации',
+        'Имя заголовка',
+        'Разделитель',
+        'Формат',
+        'Корневой элемент',
+        'Лист',
+        'Тайм-аут',
+      ],
+      'src.postgres': ['SQL'],
+      'xf.sql': ['SQL', 'Выходная таблица'],
+      'xf.lua': ['Режим Lua', 'Lua'],
+      'qa.assert': ['SQL', 'При нарушении'],
+      'snk.report': ['Заголовок', 'Имя файла', 'CSV', 'HTML', 'PDF', 'PNG', 'TEXT', 'XLSX'],
+    };
+    const labels = expected[component.name] ?? [
+      Object.hasOwn(examples[component.name]!, 'query') ? 'Запрос' : 'Идентификатор',
+    ];
+    for (const name of component.kind === 'source' ? [...common, ...labels] : labels)
+      await expect(form.getByLabel(name, { exact: true })).toBeVisible();
+    if (component.name === 'xf.lua') {
+      await button(page, 'Добавить таблицу').click();
+      await field('Имя таблицы').fill('sales');
+      await button(page, 'Добавить столбец').click();
+      await field('Имя столбца').fill('total');
+      await field('Тип').selectOption('integer');
+      await button(page, 'Добавить таблицу').click();
+      await field('Имя таблицы').last().fill('extra');
+      await button(page, 'Поднять таблицу 2').click();
+      await field('Lua').fill('return {}');
+      await field('Режим Lua').selectOption('script_name');
+      await button(page, 'Отмена').click();
+      await expect(field('Lua')).toHaveValue('return {}');
+      await field('Режим Lua').selectOption('script_name');
+      await button(page, 'Переключить').click();
+      await field('Скрипт библиотеки').selectOption('daily');
+    }
+  }
+  await button(page, 'JSON').click();
+  const nodes = JSON.parse(await field('JSON отчёта').inputValue()).nodes;
+  expect(nodes).toHaveLength(12);
+  expect(nodes.find((n: { component: string }) => n.component === 'xf.lua').properties).toEqual({
+    script_name: 'daily',
+    outputs: [{ name: 'extra' }, { name: 'sales', columns: [{ name: 'total', type: 'integer' }] }],
+  });
+});
+
+test('@F21 фильтр по хосту, смена режима, свободные ключи и неподходящий вид', async ({ page }) => {
+  await open(page, [
+    { id: 'db', component: 'src.postgres', connection: 'monitor' },
+    { id: 'a', component: 'src.http', properties: { card_uuid: 'https://example.test/items' } },
+  ]);
+  const field = (name: string) => page.getByLabel(name, { exact: true });
+  await expect(page.getByText(/неподходящий вид/)).toBeVisible();
+  await field('Подключение').selectOption('db');
+  await button(page, 'Выбрать a').click();
+  const secret = page.getByRole('combobox', { name: 'Секрет' });
+  await secret.selectOption('orders');
+  await expect(secret).not.toContainText('other.test');
+  await field('Имя параметра').fill('lang');
+  await button(page, 'Добавить параметр').click();
+  await field('Значение lang').fill('ru');
+  await field('Имя параметра').fill('lang');
+  await expect(page.getByText('Такое имя уже есть.')).toBeVisible();
+  const mode = page.getByRole('combobox', { name: 'Способ подключения' });
+  await mode.selectOption('named');
+  await button(page, 'Отмена').click();
+  await expect(field('Прямой URL')).toHaveValue('https://example.test/items');
+  await mode.selectOption('named');
+  await button(page, 'Переключить').click();
+  await button(page, 'Отменить').click();
+  await expect(field('Прямой URL')).toHaveValue('https://example.test/items');
+  await mode.selectOption('named');
+  await button(page, 'Переключить').click();
+  await field('Подключение').selectOption('api');
+  await secret.selectOption('other');
+  await button(page, 'JSON').click();
+  expect(JSON.parse(await field('JSON отчёта').inputValue()).nodes[1]).toEqual({
+    id: 'a',
+    component: 'src.http',
+    connection: 'api',
+    properties: { params: { lang: 'ru' }, secret: 'other' },
+  });
+});
+test('@F21 неизвестная версия схемы и повтор после ошибки', async ({ page }) => {
+  await open(page, [{ id: 'a', component: 'xf.sql' }]);
+  await page.route('**/api/v1/schema/report', (r) =>
+    r.fulfill({ json: { ...schema, $schema: 'future' } }),
+  );
+  await page.route(
+    '**/api/v1/dictionaries',
+    (r) => r.fulfill({ status: 500, json: { error: 'internal_error' } }),
+    { times: 1 },
+  );
+  await page.reload();
+  await button(page, 'Схема').click();
+  await page.getByRole('alert').getByRole('button', { name: 'Повторить' }).click();
+  await expect(page.getByText(/Неизвестная версия схемы/)).toBeVisible();
+  await expect(button(page, 'Удалить узел')).toBeDisabled();
+});
+
+test('@F21 подсветка по запросу, точка ошибки и локальная отмена', async ({ page }) => {
+  const requests: string[] = [];
+  page.on('request', (r) => requests.push(r.url()));
+  await page.route('**/api/v1/reports/42/validate', (r) =>
+    r.fulfill({
+      status: 422,
+      json: {
+        fields: [
+          { path: '/nodes/1/properties/sql', message: 'Ошибка line 2, column 2', code: 'invalid' },
+        ],
+      },
+    }),
+  );
+  await open(page, [
+    {
+      id: 'src',
+      component: 'xf.lua',
+      properties: {
+        script: 'return {}',
+        outputs: [{ name: 'data', columns: [{ name: 'total', type: 'integer' }] }],
+      },
+    },
+    { id: 'q', component: 'xf.sql', inputs: ['src'], properties: { sql: 'select\nfrom data' } },
+  ]);
+  await expect(button(page, 'Развернуть Lua')).toBeVisible();
+  expect(requests.some((url) => url.includes('/tokens-'))).toBe(false);
+  await button(page, 'Проверить').click();
+  await page.locator('ol li button').click();
+  const dialog = page.getByRole('dialog');
+  const code = dialog.getByLabel('SQL', { exact: true });
+  await expect(code).toBeFocused();
+  await expect(code).toHaveJSProperty('selectionStart', 8);
+  await expect(dialog.locator('[data-token=keyword]').first()).toBeVisible();
+  await expect(button(page, 'data.total')).toBeVisible();
+  await code.press('x');
+  await code.press('Control+z');
+  await expect(code).toHaveValue('select\nfrom data');
+  await code.press('Escape');
+  await expect(button(page, 'Развернуть SQL')).toBeFocused();
+  await button(page, 'Выбрать src').click();
+  await button(page, 'Развернуть Lua').click();
+  await expect(dialog.locator('[data-token=keyword]').first()).toBeVisible();
+  await dialog.getByLabel('Lua', { exact: true }).press('Tab');
+  await expect(dialog.getByLabel('Lua', { exact: true })).not.toBeFocused();
+  await page.keyboard.press('Escape');
+  expect(requests.every((url) => url.startsWith(new URL(page.url()).origin))).toBe(true);
+});
+test('@F21 CEL в параметрах источника сохраняется строкой без вычисления', async ({ page }) => {
+  await open(page, [
+    { id: 'src', component: 'src.jira', properties: { params: { when: '=true' } } },
+  ]);
+  await button(page, 'Развернуть Значение when').click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog.locator('[data-token=keyword]').first()).toBeVisible();
+  await expect(button(page, 'period_from')).toBeVisible();
+  await dialog.getByLabel('Значение when').fill('=false');
+  await button(page, 'Свернуть').click();
+  await button(page, 'JSON').click();
+  expect(
+    JSON.parse(await page.getByLabel('JSON отчёта').inputValue()).nodes[0].properties.params,
+  ).toEqual({ when: '=false' });
+});

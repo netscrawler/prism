@@ -1,0 +1,17 @@
+.form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+  border-block: 1px solid var(--rule);
+  padding-block: 10px;
+  overflow-wrap: anywhere;
+}
+.form :is(input, textarea, select) {
+  font-size: 13px;
+}
+.help {
+  color: var(--second);
+}
+.error {
+  color: var(--bad);
+}

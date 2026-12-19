@@ -135,3 +135,26 @@ it('удаляет последний узел из компактного JSON'
   const next = read([sql, a]).remove('a');
   expect(JSON.parse(next).nodes).toEqual([{ ...sql, inputs: [] }]);
 });
+
+it('меняет только свойства выбранного узла, сохраняет макет и большие числа', () => {
+  const layout = '{"size":1e200000}';
+  const text =
+    '{"schema_version":2,"nodes":[{"id":"out","component":"snk.report","properties":{"layout":' +
+    layout +
+    '}}],"x-ui":{"n":9007199254740993}}';
+  const next = graph(text, catalog).configure('out', { title: 'Сводка', formats: ['pdf'] });
+  expect(next).toContain(layout);
+  expect(next).toContain('9007199254740993');
+  expect(JSON.parse(next).nodes[0].properties.title).toBe('Сводка');
+});
+
+it('переключает HTTP одной правкой, в том числе в неполном узле', () => {
+  const first = read([a]).configure('a', { connection: 'api', card_uuid: undefined });
+  const next = graph(first, catalog).configure('a', {
+    connection: undefined,
+    card_uuid: 'https://example.org',
+  });
+  expect(JSON.parse(next).nodes).toEqual([
+    { ...a, properties: { card_uuid: 'https://example.org' } },
+  ]);
+});

@@ -1,0 +1,111 @@
+.code {
+  display: grid;
+  min-width: 0;
+  gap: 4px;
+}
+.bar,
+.hints {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+.bar button {
+  margin-left: auto;
+}
+.code textarea,
+.editor pre {
+  margin: 0;
+  padding: 8px;
+  border: 0;
+  border-radius: 6px;
+  color: var(--fg);
+  background: var(--bg2);
+  font: 13px/20px monospace;
+  tab-size: 4;
+  letter-spacing: normal;
+  resize: vertical;
+  min-width: 0;
+}
+.code > textarea {
+  border: 1px solid var(--field-edge);
+}
+.dialog {
+  width: min(1120px, 95vw);
+  height: 85dvh;
+  margin: auto;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--bg1);
+  color: var(--fg);
+  box-shadow: var(--shadow);
+}
+.dialog[open] {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.dialog::backdrop {
+  background: rgb(0 0 0/55%);
+}
+.editor {
+  display: grid;
+  overflow-wrap: normal;
+  grid-template-columns: max-content minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+  min-height: 0;
+  flex: 1;
+}
+.editor pre {
+  overflow: hidden;
+  white-space: pre;
+  pointer-events: none;
+}
+.editor .numbers {
+  text-align: right;
+  color: var(--third);
+  background: var(--bg1);
+}
+.editor textarea,
+.editor pre:not(.numbers) {
+  grid-area: 1/2;
+  resize: none;
+  white-space: pre;
+}
+.editor pre:not(.numbers) + textarea {
+  background: transparent;
+  color: transparent;
+  caret-color: var(--fg);
+}
+.editor textarea {
+  position: relative;
+}
+.editor textarea::selection {
+  color: var(--ink);
+  background: var(--cta);
+}
+.editor textarea:focus {
+  outline: 2px solid var(--orange);
+}
+.editor [data-token='keyword'] {
+  color: var(--orange);
+}
+.editor [data-token='predefined'],
+.editor [data-token='number'] {
+  color: var(--sky);
+}
+.editor [data-token='string'] {
+  color: var(--good);
+}
+.editor [data-token='comment'] {
+  color: var(--third);
+}
+.hints {
+  flex-wrap: wrap;
+  max-height: 18%;
+  overflow: auto;
+}
+.hints button {
+  font: 12px monospace;
+  overflow-wrap: anywhere;
+}

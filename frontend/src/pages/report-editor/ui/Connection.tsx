@@ -1,0 +1,234 @@
+import { useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
+import { useSessionState } from '../../../entities/session';
+import type { EditorComponent, EditorDictionaries } from '../../../shared/api';
+import { Confirm } from '../../../shared/ui/Confirm';
+import { RequestId } from '../../../shared/ui/RequestId';
+import { httpReferences, targetHost, matchesHost } from '../api/httpReferences';
+import styles from './Graph.module.css';
+
+type Props = {
+  component: EditorComponent;
+  dictionaries: EditorDictionaries;
+  connection?: string;
+  properties: Record<string, unknown>;
+  readOnly: boolean;
+  onChange: (changes: Record<string, string | undefined>) => void;
+};
+
+export function Connection({
+  component,
+  dictionaries,
+  connection,
+  properties,
+  readOnly,
+  onChange,
+}: Props) {
+  const [confirm, setConfirm] = useState<'named' | 'url'>();
+  const rule = component.connection;
+  const http = rule.inline_property === 'card_uuid';
+  const direct = http && typeof properties.card_uuid === 'string';
+  const address = direct ? String(properties.card_uuid) : '';
+  const conflict = direct && connection !== undefined;
+  const target = targetHost(address);
+  const choices = dictionaries.connections.filter((c) => rule.kinds.includes(c.kind));
+  const selected = connection ?? rule.default;
+  const unknown = !!selected && !choices.some((c) => c.name === selected);
+  const required = rule.required || http;
+  function switchMode(next: 'url' | 'named') {
+    setConfirm(undefined);
+    onChange(
+      next === 'named' ? { card_uuid: undefined } : { connection: undefined, card_uuid: address },
+    );
+  }
+  return (
+    <>
+      {http && (
+        <label>
+          Способ подключения
+          <select
+            aria-label="Способ подключения"
+            value={conflict ? '' : direct ? 'url' : 'named'}
+            onChange={(event) => {
+              const next = event.target.value === 'named' ? 'named' : 'url';
+              if (next === 'named' ? address : connection) setConfirm(next);
+              else switchMode(next);
+            }}
+          >
+            {conflict && (
+              <option disabled value="">
+                Выберите один способ
+              </option>
+            )}
+            <option value="named">Именованное подключение</option>
+            <option value="url">Прямой URL</option>
+          </select>
+        </label>
+      )}
+      {direct ? (
+        <>
+          <label>
+            Прямой URL
+            <input
+              type="url"
+              required
+              autoComplete="off"
+              spellCheck={false}
+              value={address}
+              aria-invalid={!target}
+              onChange={(e) => onChange({ card_uuid: e.target.value })}
+            />
+          </label>
+          {!target && (
+            <p className={styles.error}>Укажите URL HTTP или HTTPS без логина и пароля.</p>
+          )}
+          {conflict && (
+            <p className={styles.error}>Заданы два адреса. Выберите один способ подключения.</p>
+          )}
+        </>
+      ) : (
+        <>
+          <label>
+            Подключение{required ? ' *' : ''}
+            <select
+              aria-label="Подключение"
+              required={required}
+              value={connection ?? ''}
+              aria-invalid={unknown || (required && !connection)}
+              onChange={(e) => onChange({ connection: e.target.value || undefined })}
+            >
+              <option value="">
+                {rule.default ? 'По умолчанию · ' + rule.default : 'Выберите подключение'}
+              </option>
+              {unknown && connection && (
+                <option disabled value={connection}>
+                  {connection} · недоступно
+                </option>
+              )}
+              {choices.map(({ name, kind }) => (
+                <option key={name} value={name}>
+                  {name} · {kind}
+                </option>
+              ))}
+            </select>
+          </label>
+          {unknown && (
+            <p className={styles.error}>
+              Подключение «{selected}» недоступно или имеет неподходящий вид. Ожидается{' '}
+              {rule.kinds.join(', ')}.
+            </p>
+          )}
+        </>
+      )}
+      {http && (
+        <Secret
+          names={dictionaries.secrets}
+          connection={direct ? undefined : connection}
+          target={target}
+          secret={typeof properties.secret === 'string' ? properties.secret : ''}
+          onChange={onChange}
+        />
+      )}
+      {confirm && !readOnly && (
+        <Confirm
+          title="Сменить способ подключения?"
+          action="Переключить"
+          onCancel={() => setConfirm(undefined)}
+          onConfirm={() => switchMode(confirm)}
+        >
+          <p>
+            Будет удалено поле{' '}
+            {confirm === 'named'
+              ? 'прямого URL (card_uuid)'
+              : 'именованного подключения (connection)'}
+            . Проверьте соответствие секрета новому хосту.
+          </p>
+        </Confirm>
+      )}
+    </>
+  );
+}
+
+function Secret({
+  names,
+  connection,
+  target,
+  secret,
+  onChange,
+}: {
+  names: string[];
+  connection?: string;
+  target: ReturnType<typeof targetHost>;
+  secret: string;
+  onChange: Props['onChange'];
+}) {
+  const { version, clearFailure } = useSessionState();
+  const named = !!connection;
+  const { data, error, isLoading, refetch } = useQuery({
+    queryKey: ['http-references', version, named],
+    enabled: !!(names.length || secret) && !!(named || target),
+    queryFn: ({ signal }) => httpReferences(named, signal),
+    retry: false,
+    gcTime: 0,
+  });
+  const destination = named ? data?.hosts.get(connection) : target;
+  const allowed = new Set(names);
+  const choices = error
+    ? []
+    : (data?.secrets.filter((s) => allowed.has(s.name) && matchesHost(s.host, destination)) ?? []);
+  const missing = !!secret && !choices.some((s) => s.name === secret);
+  return (
+    <>
+      <label>
+        Секрет
+        <select
+          aria-label="Секрет"
+          value={secret}
+          disabled={!choices.length && !secret}
+          aria-invalid={missing && !isLoading}
+          onChange={(e) => onChange({ secret: e.target.value || undefined })}
+        >
+          <option value="">Без секрета</option>
+          {missing && (
+            <option disabled value={secret}>
+              {secret} · не проверен
+            </option>
+          )}
+          {choices.map(({ name, host }) => (
+            <option key={name} value={name}>
+              {name} · {host}
+            </option>
+          ))}
+        </select>
+      </label>
+      {isLoading ? (
+        <p role="status">Загружаем хосты секретов…</p>
+      ) : error ? (
+        <section role="alert">
+          <p>{error.message} Хост секрета не проверен.</p>
+          {'requestId' in error && typeof error.requestId === 'string' && (
+            <RequestId requestId={error.requestId} />
+          )}
+          <button
+            type="button"
+            onClick={() => {
+              clearFailure('/api/v1/connections');
+              clearFailure('/api/v1/secrets');
+              void refetch();
+            }}
+          >
+            Повторить
+          </button>
+        </section>
+      ) : named && data && !destination ? (
+        <p>Адрес подключения недоступен. Хост секрета не проверен.</p>
+      ) : missing ? (
+        <p className={styles.error}>
+          Секрет недоступен или не подходит для этого хоста. Выберите другой или снимите привязку.
+        </p>
+      ) : (
+        !choices.length && destination && <p>Нет секретов для этого хоста.</p>
+      )}
+    </>
+  );
+}
