@@ -11,11 +11,14 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// TestSessionPageRoutes проверяет раздачу оболочки на страницах сессии.
-func TestSessionPageRoutes(t *testing.T) {
+// TestShellPageRoutes проверяет раздачу оболочки по прямым ссылкам.
+func TestShellPageRoutes(t *testing.T) {
 	t.Parallel()
 
-	const shell = "<!doctype html><title>Кабинет</title>"
+	const (
+		shell = "<!doctype html><title>Кабинет</title>"
+		uuid  = "00000000-0000-0000-0000-00000000000A"
+	)
 
 	app := web.AppHandler(fstest.MapFS{"index.html": {Data: []byte(shell)}})
 
@@ -36,6 +39,14 @@ func TestSessionPageRoutes(t *testing.T) {
 		{http.MethodPost, "/profile", http.StatusNotFound, "404 page not found\n"},
 		{http.MethodGet, "/profile/unknown", http.StatusNotFound, shell},
 		{http.MethodHead, "/profile/unknown", http.StatusNotFound, ""},
+		{http.MethodGet, "/reports/42/dashboards/sla_2", http.StatusOK, shell},
+		{http.MethodGet, "/reports/" + uuid + "/dashboards/sla/versions/" + uuid, http.StatusOK, shell},
+		{http.MethodHead, "/reports/42/dashboards/sla/versions/15", http.StatusOK, ""},
+		{http.MethodGet, "/reports/abc/dashboards/sla", http.StatusNotFound, shell},
+		{http.MethodGet, "/reports/42/dashboards/a-b", http.StatusNotFound, shell},
+		{http.MethodGet, "/reports/42/dashboards/sla%2Fversions/15", http.StatusNotFound, shell},
+		{http.MethodGet, "/reports/42/dashboards/sla/versions/abc", http.StatusNotFound, shell},
+		{http.MethodGet, "/reports/42/dashboards/sla/versions/15/", http.StatusNotFound, shell},
 	} {
 		t.Run(tt.method+tt.path, func(t *testing.T) {
 			t.Parallel()
@@ -48,6 +59,14 @@ func TestSessionPageRoutes(t *testing.T) {
 
 			require.Equal(t, tt.status, resp.Code)
 			require.Equal(t, tt.body, resp.Body.String())
+
+			if tt.status == http.StatusOK {
+				require.Contains(
+					t,
+					resp.Header().Get("Content-Security-Policy"),
+					"frame-src 'self';",
+				)
+			}
 		})
 	}
 }

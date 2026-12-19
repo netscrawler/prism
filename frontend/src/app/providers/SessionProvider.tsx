@@ -44,7 +44,17 @@ export function SessionProvider({ children }: PropsWithChildren) {
     function historyChange() {
       flushSync(verify);
     }
+    // Переход внутрь отчёта сохраняет фокус вкладки.
+    let insideFrame = false;
+    function blur() {
+      insideFrame = document.hasFocus() && document.activeElement instanceof HTMLIFrameElement;
+    }
+    function focus() {
+      if (!insideFrame) verify();
+      insideFrame = false;
+    }
     function visibility() {
+      insideFrame = false;
       if (document.visibilityState === 'visible') verify();
     }
     function restore(event: PageTransitionEvent) {
@@ -53,7 +63,8 @@ export function SessionProvider({ children }: PropsWithChildren) {
     function conceal(event: PageTransitionEvent) {
       if (event.persisted) flushSync(session.suspend);
     }
-    window.addEventListener('focus', verify);
+    window.addEventListener('blur', blur);
+    window.addEventListener('focus', focus);
     window.addEventListener('popstate', historyChange);
     window.addEventListener('pageshow', restore);
     window.addEventListener('pagehide', conceal);
@@ -64,7 +75,8 @@ export function SessionProvider({ children }: PropsWithChildren) {
       window.removeEventListener('pagehide', conceal);
       window.removeEventListener('pageshow', restore);
       window.removeEventListener('popstate', historyChange);
-      window.removeEventListener('focus', verify);
+      window.removeEventListener('blur', blur);
+      window.removeEventListener('focus', focus);
       channel.current = null;
       broadcast?.close();
       session.stop();

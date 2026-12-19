@@ -16,15 +16,20 @@ import (
 var embeddedWeb embed.FS
 
 var (
-	reportPage  = regexp.MustCompile(`^/reports/[0-9A-Fa-f-]+/?$`)
+	reportPage    = regexp.MustCompile(`^/reports/[0-9A-Fa-f-]+/?$`)
+	dashboardPage = regexp.MustCompile(
+		`^/reports/` + routeID + `/dashboards/[a-z0-9_]{1,64}(/versions/` + routeID + `)?$`,
+	)
 	hashedAsset = regexp.MustCompile(
 		`^assets/[A-Za-z0-9_-]+-[A-Za-z0-9_-]+\.[A-Za-z0-9]+$`,
 	)
 )
 
 const (
+	routeID  = `(?i:[0-9]+|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})`
 	shellCSP = "default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; " +
-		"img-src 'self'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'"
+		"img-src 'self'; connect-src 'self'; frame-src 'self'; base-uri 'none'; " +
+		"frame-ancestors 'none'; form-action 'self'"
 )
 
 // EmbeddedApp раздаёт кабинет из сборки, вложенной в бинарник.
@@ -72,7 +77,8 @@ func AppHandler(bundle fs.FS) http.Handler {
 		case "/", "/login", "/password", "/profile":
 			known = true
 		default:
-			known = reportPage.MatchString(r.URL.Path)
+			known = reportPage.MatchString(r.URL.Path) ||
+				dashboardPage.MatchString(r.URL.EscapedPath())
 		}
 
 		if !known {

@@ -130,7 +130,7 @@ function SessionPage({ themeButton }: { themeButton: ReactNode }) {
   }
 
   const page = leaving === version ? 'leaving' : sessionPage(path, state);
-  const [, , objectId, , outputId] = pathname.split('/');
+  const [, , objectId, , outputId, , runId] = pathname.split('/');
   const collapsed = menu?.key === key ? menu.collapsed : page === 'report';
   const me = state.status === 'authenticated' && page !== 'leaving' ? state.me : undefined;
   const title = me ? permittedPage(path, me)?.label : page === 'password' ? 'Пароль' : undefined;
@@ -271,7 +271,7 @@ function SessionPage({ themeButton }: { themeButton: ReactNode }) {
             (objectId ? <Run key={key} id={objectId} /> : <Journal key={key} />)}
           {page === 'catalog' && <Catalog key={key} archived={path === '/reports?archived=true'} />}
           {page === 'report' && objectId && (
-            <Report key={key} id={objectId} node={outputId} trail={trail} />
+            <Report key={key} id={objectId} node={outputId} runId={runId} trail={trail} />
           )}
           {page === 'login' && <Login brand={brand} />}
           {(page === 'password' || preservedPassword) && (

@@ -35,6 +35,7 @@ test('@F07 поиск, сброс, возврат к строке и выбор 
   await page.route('**/api/v1/reports**', (r) => {
     const url = new URL(r.request().url());
     expect(r.request().method()).toBe('GET');
+    if (url.pathname === '/api/v1/reports/85/dashboards/z/versions') return r.fulfill({ json: [] });
     if (url.pathname === '/api/v1/reports/85') {
       reads.push(url.pathname);
       return r.fulfill({ json: { ...items[84], outputs } });
@@ -128,6 +129,8 @@ for (const role of ['editor', 'admin']) {
     await page.route('**/api/v1/reports**', (r) => {
       const url = new URL(r.request().url());
       expect(r.request().method()).toBe('GET');
+      if (url.pathname === '/api/v1/reports/1/dashboards/z/versions')
+        return r.fulfill({ json: [] });
       if (url.pathname === '/api/v1/reports/1') {
         const nodes = outputs.map(({ node_id, title, formats }) => ({
           id: node_id,

@@ -71,3 +71,60 @@
 .report header a {
   margin-left: auto;
 }
+
+.history {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.history details[open],
+.receipt {
+  width: 100%;
+}
+.receipt summary,
+.history summary {
+  cursor: pointer;
+  line-height: 30px;
+  padding-inline: 8px;
+  width: fit-content;
+}
+.caption {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  min-height: 36px;
+  color: var(--second);
+  overflow-wrap: anywhere;
+  font-size: 12px;
+}
+.caption strong,
+.caption time {
+  color: var(--fg);
+}
+a.caption {
+  text-decoration: none;
+  padding: 4px 8px;
+  border-top: 1px solid var(--rule);
+}
+.receipt summary:hover,
+.history summary:hover,
+a.caption:hover {
+  background: var(--bg2);
+}
+a.caption[aria-current] {
+  box-shadow: inset 2px 0 var(--orange);
+}
+.viewport {
+  width: 100%;
+  height: max(360px, 65dvh);
+  overflow-y: hidden;
+  border-radius: 4px;
+}
+.viewport iframe {
+  display: block;
+  border: none;
+  transform-origin: top left;
+}

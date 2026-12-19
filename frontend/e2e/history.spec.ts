@@ -1,0 +1,216 @@
+import { expect, test, type Page, type Route } from '@playwright/test';
+
+const me = {
+  id: 'viewer',
+  login: 'anna',
+  display_name: 'Анна Волкова',
+  email: '',
+  role: 'viewer',
+  source: 'local',
+  permissions: [],
+  groups: ['Север'],
+  must_change_password: false,
+  telegram_linked: false,
+  csrf_token: 'csrf',
+  report_timezone: 'Europe/Moscow',
+};
+const report = {
+  id: '1',
+  revision: 2,
+  name: 'sales',
+  title: 'Продажи',
+  uses_period: false,
+  live_enabled: false,
+  parameters: [
+    { name: 'city', title: 'Город', type: 'string', required: false, has_options: false },
+  ],
+  outputs: ['sales', 'other'].map((node_id) => ({
+    node_id,
+    title: 'Сводка',
+    formats: ['html'],
+    dashboard: true,
+  })),
+};
+const manual = {
+  run_id: '00000000-0000-4000-8000-000000000001',
+  created_at: '2026-12-16T02:00:00Z',
+  period: null,
+  params: {},
+};
+const cron = {
+  run_id: '00000000-0000-4000-8000-000000000002',
+  created_at: '2026-12-16T01:00:00Z',
+  period: { from: '2026-12-15T00:00:01.123Z', to: '2026-12-15T00:00:30Z', timezone: 'UTC' },
+  params: { city: 'Казань' },
+};
+const dashboard = '/reports/1/dashboards/sales';
+const versions = '**/api/v1' + dashboard + '/versions';
+const old = dashboard + '/versions/' + cron.run_id;
+const missing = { status: 404, json: { error: 'not_found', message: 'Продажи' } };
+
+async function intercept(page: Page, url: string) {
+  let capture!: (route: Route) => void;
+  const pending = new Promise<Route>((resolve) => {
+    capture = resolve;
+  });
+  await page.route(url, capture);
+  return () => pending;
+}
+
+test.beforeEach(async ({ page }) => {
+  await page.route('**/api/v1/auth/me', (r) => r.fulfill({ json: me }));
+  await page.route('**/api/v1/reports/1', (r) => r.fulfill({ json: report }));
+  await page.route(versions, (r) => r.fulfill({ json: [manual, cron] }));
+  await page.route(versions + '/*', (r) =>
+    r.fulfill({
+      contentType: 'text/html; charset=utf-8',
+      headers: { 'Content-Security-Policy': "default-src 'none'" },
+      body: r.request().url().endsWith(cron.run_id) ? '<p>Старый макет</p>' : '<p>Новый макет</p>',
+    }),
+  );
+  page.on('request', (request) => {
+    const path = new URL(request.url()).pathname;
+    if (!path.startsWith('/api/v1/')) return;
+    expect(request.method()).toBe('GET');
+    expect(path).not.toMatch(/^\/api\/v1\/runs|\/live$/);
+  });
+});
+
+test('@F12 чужой cron доступен без журнала, после отзыва группы «Назад» не показывает снимок', async ({
+  page,
+}) => {
+  await page.goto(dashboard);
+  const frame = page.locator('iframe');
+  await expect(page.frameLocator('iframe').locator('body')).toHaveText('Новый макет');
+  const first = await frame.elementHandle();
+  await page.frameLocator('iframe').getByText('Новый макет').click();
+  await page.locator('summary').filter({ hasText: 'История' }).click();
+  await page.locator('a[href="' + old + '"]').press('Enter');
+  await expect(page).toHaveURL(old);
+  await expect(page.frameLocator('iframe').locator('body')).toHaveText('Старый макет');
+  expect(await first.evaluate((el) => el.isConnected)).toBe(false);
+  await expect(frame).toHaveAttribute('sandbox', 'allow-scripts');
+  await expect(frame).toHaveAttribute('title', /\S/);
+  await expect(frame).toHaveAttribute('src', '/api/v1' + old);
+  await expect(page.locator('a[href="/runs/' + cron.run_id + '"]')).toHaveCount(0);
+  await expect(
+    page
+      .getByText(/00:00:01\.123.*00:00:30/)
+      .filter({ visible: true })
+      .first(),
+  ).toBeVisible();
+  await page.getByText('Параметры нового получения').click();
+  await page.getByRole('textbox', { name: 'Город' }).fill('Москва');
+  await expect(
+    page
+      .getByText(/Казань/)
+      .filter({ visible: true })
+      .first(),
+  ).toBeVisible();
+
+  await page.route('**/api/v1/reports?*', (r) => r.fulfill({ json: { items: [], total: 0 } }));
+  await page.getByRole('link', { name: 'К каталогу' }).click();
+  await expect(frame).toHaveCount(0);
+  await page.route('**/api/v1/auth/me', (r) => r.fulfill({ json: { ...me, groups: [] } }));
+  const check = await intercept(page, '**/api/v1/reports/1');
+  let attached = 0;
+  page.on('frameattached', () => attached++);
+  await page.goBack();
+  const request = await check();
+  await expect(page.getByText(/Продажи|Казань/)).toHaveCount(0);
+  expect(attached).toBe(0);
+  await request.fulfill(missing);
+  await expect(page.getByText('Объект недоступен.')).toBeVisible();
+  await expect(page.getByText(/Продажи|Казань/)).toHaveCount(0);
+  expect(attached).toBe(0);
+});
+
+test('@F12 исчезнувший файл не подменяется последним, пустую историю можно обновить', async ({
+  page,
+}) => {
+  let removed = false;
+  await page.route(versions + '/' + cron.run_id, (r) => {
+    if (r.request().isNavigationRequest()) removed = true;
+    return removed ? r.fulfill(missing) : r.fallback();
+  });
+  await page.goto(old);
+  await expect(page.getByText(/Версия недоступна/i)).toBeVisible();
+  await expect(page.locator('iframe')).toHaveCount(0);
+  await page.route(versions, (r) => r.fulfill({ json: [] }));
+  await page
+    .locator('a[href="' + dashboard + '"]')
+    .filter({ hasText: /текущ|последн/i })
+    .click();
+  await expect(page.getByText(/Нет сохранённых версий/i)).toBeVisible();
+  await page.route(versions, (r) => r.fulfill({ json: [manual] }));
+  await page.getByRole('button', { name: /Обновить/ }).click();
+  await expect(page.frameLocator('iframe').locator('body')).toHaveText('Новый макет');
+});
+
+test('@F12 смена выхода во время чтения истории не возвращает предыдущий результат', async ({
+  page,
+}) => {
+  const getVersions = await intercept(page, versions);
+  await page.route('**/api/v1/reports/1/dashboards/other/versions', (r) => r.fulfill({ json: [] }));
+  await page.goto(dashboard);
+  const request = await getVersions();
+  await page.getByRole('link', { name: /Сводка other/ }).click();
+  await expect(page.getByText(/Нет сохранённых версий/i)).toBeVisible();
+  await request.fulfill({ json: [manual] });
+  await expect(page.locator('iframe')).toHaveCount(0);
+});
+
+test('@F12 на телефоне исходный размер прокручивается внутри результата', async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 800 });
+  await page.goto(dashboard);
+  await expect(page.frameLocator('iframe').locator('body')).toHaveText('Новый макет');
+  const width = () => page.locator('iframe').evaluate((el) => el.getBoundingClientRect().width);
+  expect(await width()).toBeLessThanOrEqual(360);
+  await page.getByRole('button', { name: 'Исходный размер' }).click();
+  await expect.poll(width).toBeGreaterThan(360);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
+});
+
+test('@F12 повторная проверка версии скрывает снимок до ответа и снимает его при отказе', async ({
+  page,
+}) => {
+  await page.goto(old);
+  const frame = page.locator('iframe');
+  await expect(frame).toBeVisible();
+  const prior = await frame.elementHandle();
+  let confirm!: (route: Route) => void;
+  const pending = new Promise<Route>((resolve) => {
+    confirm = resolve;
+  });
+  await page.route(versions + '/' + cron.run_id, (route) => {
+    if (route.request().isNavigationRequest()) return route.fallback();
+    confirm(route);
+  });
+  await page.getByRole('button', { name: 'Обновить', exact: true }).click();
+  const request = await pending;
+  expect(await prior.evaluate((el) => el.isConnected)).toBe(false);
+  await expect(frame).toBeHidden();
+  await expect(page.getByText(/Казань/)).toHaveCount(0);
+  await page.route('**/api/v1/reports/1', (route) => route.fulfill(missing));
+  await request.fulfill(missing);
+  await expect(page.getByText('Объект недоступен.')).toBeVisible();
+  await expect(frame).toHaveCount(0);
+  await expect(page.getByText(/Продажи|Казань/)).toHaveCount(0);
+});
+
+test('@F12 повтор после ошибки показывает загрузку вместо старого сообщения', async ({ page }) => {
+  await page.goto(dashboard);
+  await expect(page.locator('iframe')).toBeVisible();
+  const refresh = page.getByRole('button', { name: 'Обновить', exact: true });
+  await page.route(versions, (r) => r.fulfill({ status: 500, json: { error: 'internal' } }));
+  await refresh.click();
+  const history = page.getByRole('region', { name: 'Версии отчёта' });
+  await expect(history.getByRole('alert')).toBeVisible();
+  const retry = await intercept(page, versions);
+  await refresh.click();
+  const request = await retry();
+  await expect(history.getByText('Загружаем версии…')).toBeVisible();
+  await expect(history.getByRole('alert')).toHaveCount(0);
+  await request.fulfill({ json: [] });
+  await expect(history.getByText(/Нет сохранённых версий/)).toBeVisible();
+});

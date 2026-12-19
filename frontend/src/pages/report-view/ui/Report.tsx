@@ -5,7 +5,6 @@ import {
   CircleAlert,
   FileDown,
   LoaderCircle,
-  PanelsTopLeft,
   PauseCircle,
 } from 'lucide-react';
 import { useLayoutEffect, useRef, useState } from 'react';
@@ -17,15 +16,18 @@ import { Parameters, type ParameterDraft } from '../../../features/report-parame
 import { can, useSession, useSessionState } from '../../../entities/session';
 import { linkTo } from '../../../shared/routes';
 import { RequestId } from '../../../shared/ui/RequestId';
+import { History } from './History';
 import styles from './Report.module.css';
 
 export function Report({
   id,
   node,
+  runId,
   trail,
 }: {
   id: string;
   node?: string;
+  runId?: string;
   trail: HTMLSpanElement | null;
 }) {
   const { state: location, key } = useLocation();
@@ -34,7 +36,8 @@ export function Report({
   const me = useSession();
   const full = can(me, 'edit_reports');
   const path = '/api/v1/reports/' + id;
-  const denied = state.failure?.path === path;
+  const failure = state.failure?.path;
+  const denied = failure === path || failure?.startsWith(path + '/dashboards/');
   const queries = useQueryClient();
   const [unavailable, setUnavailable] = useState<Error & { requestId?: string }>();
   const { data, error, refetch, isFetchedAfterMount } = useQuery({
@@ -53,6 +56,8 @@ export function Report({
     if (!unavailable && !denied) return;
     queries.removeQueries({ queryKey: ['report-parameters', version, id] });
     queries.removeQueries({ queryKey: ['report', version, id] });
+    queries.removeQueries({ queryKey: ['dashboard-history', version, id] });
+    queries.removeQueries({ queryKey: ['dashboard-version', version, id] });
   }, [unavailable, denied, queries, version, id]);
   const selected = data && selectOutput(data.outputs, node, location?.file);
   const selectedLink = useRef<HTMLAnchorElement>(null);
@@ -61,6 +66,20 @@ export function Report({
     if (location?.focusOutput && isFetchedAfterMount)
       (selectedLink.current ?? missing.current)?.focus();
   }, [location, isFetchedAfterMount]);
+  const parameters =
+    selected && data?.active && !data.archived && (data.presets || data.parameters.length > 0) ? (
+      <Parameters
+        key={JSON.stringify([version, id, data.revision])}
+        initial={queries.getQueryData<ParameterDraft>(entry)}
+        remember={(input) => queries.setQueryData(entry, input)}
+        onUnavailable={setUnavailable}
+        reportId={id}
+        zone={me.report_timezone}
+        fields={data.parameters}
+        presets={data.presets}
+        defaultPeriod={data.defaultPeriod}
+      />
+    ) : null;
   const back = (
     <>
       <ArrowLeft size={15} aria-hidden />К каталогу
@@ -86,7 +105,7 @@ export function Report({
           </button>
         </>
       ) : denied ? (
-        <button type="button" onClick={() => clearFailure(path)}>
+        <button type="button" onClick={() => clearFailure(failure ?? path)}>
           Повторить
         </button>
       ) : error ? (
@@ -153,40 +172,32 @@ export function Report({
               </Link>
             ))}
           </nav>
-          {selected &&
-          data.active &&
-          !data.archived &&
-          (data.presets || data.parameters.length > 0) ? (
-            <Parameters
-              key={JSON.stringify([version, id, data.revision])}
-              initial={queries.getQueryData<ParameterDraft>(entry)}
-              remember={(input) => queries.setQueryData(entry, input)}
-              onUnavailable={setUnavailable}
-              reportId={id}
-              zone={me.report_timezone}
-              fields={data.parameters}
-              presets={data.presets}
-              defaultPeriod={data.defaultPeriod}
-            />
-          ) : null}
+          {selected?.dashboard && parameters ? (
+            <details className={styles.receipt}>
+              <summary>Параметры нового получения</summary>
+              {parameters}
+            </details>
+          ) : (
+            parameters
+          )}
           {!selected ? (
             <p role="alert" ref={missing} tabIndex={-1}>
               <CircleAlert size={15} aria-hidden /> Выбранный выход недоступен.
             </p>
+          ) : selected.dashboard ? (
+            <History
+              id={id}
+              node={selected.node_id}
+              title={selected.title}
+              runId={runId}
+              onUnavailable={setUnavailable}
+            />
           ) : (
             data.active &&
             !data.archived && (
               <p role="status">
-                {selected.dashboard ? (
-                  <>
-                    <PanelsTopLeft size={15} aria-hidden /> Просмотр HTML
-                  </>
-                ) : (
-                  <>
-                    <FileDown size={15} aria-hidden /> Получение
-                  </>
-                )}{' '}
-                · {selected.title} · {selected.formats.join(', ').toUpperCase()}
+                <FileDown size={15} aria-hidden /> Получение · {selected.title} ·{' '}
+                {selected.formats.join(', ').toUpperCase()}
               </p>
             )
           )}

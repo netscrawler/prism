@@ -42,6 +42,7 @@ export const pages = [
   { path: '/reports?archived=true', label: 'Архив', action: 'edit_reports' },
   { path: '/reports/:id', label: 'Отчёт', action: 'reports' },
   { path: '/reports/:id/dashboards/:node', label: 'Отчёт', action: 'reports' },
+  { path: '/reports/:id/dashboards/:node/versions/:runId', label: 'Отчёт', action: 'reports' },
 ] as const satisfies readonly Page[];
 
 export function permittedPage(path: unknown, me: Me, available: readonly Page[] = pages) {
