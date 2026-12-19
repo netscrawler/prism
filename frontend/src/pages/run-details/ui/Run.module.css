@@ -1,0 +1,78 @@
+.run {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  justify-items: start;
+  gap: 14px;
+  overflow-wrap: anywhere;
+}
+.run > a,
+.run header,
+.file {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.run > a {
+  min-height: 30px;
+  text-decoration: none;
+}
+.run > a:hover {
+  text-decoration: underline;
+}
+.run h2 {
+  font-size: 18px;
+}
+.run header,
+.files {
+  width: 100%;
+}
+.run header button {
+  margin-left: auto;
+}
+.run dl {
+  display: grid;
+  grid-template-columns: minmax(0, auto) minmax(0, 1fr);
+  gap: 6px 16px;
+  font-variant-numeric: tabular-nums;
+}
+.run dt,
+.file p,
+.file span {
+  color: var(--second);
+  font-size: 12px;
+}
+.run [role='alert'] {
+  color: var(--bad);
+}
+.files ul {
+  list-style: none;
+  padding: 0;
+  margin: 6px 0;
+}
+.files li {
+  border-top: 1px solid var(--rule);
+  padding: 8px 0;
+}
+.file {
+  gap: 6px 16px;
+}
+.file > div {
+  flex: 1 1 220px;
+  min-width: 0;
+}
+.file strong {
+  font-weight: 550;
+}
+@media (max-width: 960px) {
+  .run :is(a, button) {
+    min-height: 44px;
+  }
+  .run dl {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 2px;
+  }
+  .run dd {
+    margin-bottom: 6px;
+  }
+}

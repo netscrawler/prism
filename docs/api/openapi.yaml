@@ -5450,7 +5450,7 @@ components:
         - $ref: "#/components/schemas/RunJournalCommon"
         - type: object
           properties:
-            mode: {type: string, enum: [file, telegram]}
+            mode: {type: string, enum: [file, telegram, view]}
       unevaluatedProperties: false
     RunJournalCommon:
       type: object

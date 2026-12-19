@@ -381,7 +381,7 @@ export type RunJournalEntry = RunFull | RunViewer;
 export type RunJournalDetail = RunFullDetail | RunViewer;
 
 export type RunViewer = RunJournalCommon & {
-    mode?: 'file' | 'telegram';
+    mode?: 'file' | 'telegram' | 'view';
 };
 
 export type RunJournalCommon = {

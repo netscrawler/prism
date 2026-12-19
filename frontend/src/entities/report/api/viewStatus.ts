@@ -1,11 +1,11 @@
 import {
+  readError,
   getParameterOptions,
   getViewStatus,
   type DashboardLiveResponse,
   type ParameterOptionsResponse,
 } from '../../../shared/api';
 import { readPrecise } from './precise';
-import { readError } from './readError';
 
 export function requestOptions(id: string, name: string, signal: AbortSignal) {
   return getParameterOptions({ path: { id, name }, signal, cache: 'no-store', parseAs: 'stream' });

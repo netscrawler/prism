@@ -1,0 +1,83 @@
+import type { RunKind, RunState, RunJournalCommon } from '../../shared/api';
+
+export const states: Record<RunState, string> = {
+  queued: 'В очереди',
+  running: 'Выполняется',
+  succeeded: 'Успешно',
+  skipped: 'Пропущен',
+  partial: 'Частично',
+  failed: 'Ошибка',
+  interrupted: 'Прерван',
+  cancelled: 'Отменён',
+};
+const common = {
+  cron: 'По расписанию',
+  manual: 'Ручной запуск',
+  test: 'Тест',
+  telegram: 'Telegram',
+  public: 'Публичная ссылка',
+  cleanup: 'Очистка',
+  preview: 'Предпросмотр',
+  view: 'Просмотр',
+};
+export const kinds: Record<RunKind, string> = { ...common, web: 'Кабинет' };
+export const modes: Record<RunJournalCommon['mode'], string> = { ...common, file: 'Файл' };
+
+const options: Intl.DateTimeFormatOptions = {
+  day: '2-digit',
+  month: '2-digit',
+  year: 'numeric',
+  hour: '2-digit',
+  minute: '2-digit',
+  timeZoneName: 'shortOffset',
+};
+const local = new Intl.DateTimeFormat('ru-RU', options);
+export function runDate(value: string, timeZone?: string) {
+  if (!Number.isFinite(Date.parse(value))) return '—';
+  try {
+    const date = timeZone ? new Intl.DateTimeFormat('ru-RU', { ...options, timeZone }) : local;
+    return date.format(new Date(value));
+  } catch {
+    return value;
+  }
+}
+
+const reasons: Record<string, string> = {
+  run_failed: 'Не удалось выполнить отчёт',
+  busy: 'Отчёт уже выполняется',
+  queue_full: 'Очередь заполнена',
+  duplicate: 'Повторный запуск',
+  evaluate: 'Условие отчёта не выполнено',
+  no_artifacts: 'Нет готовых файлов',
+  no_recipients: 'Нет получателей',
+  nothing_to_deliver: 'Нет результатов для доставки',
+  sql_failed: 'Ошибка преобразования SQL',
+  source_failed: 'Не удалось получить данные источника',
+  lua_failed: 'Ошибка преобразования Lua',
+  lua_outputs_mismatch: 'Выходы Lua не совпали с ожидаемыми',
+  assertion_failed: 'Проверка данных не пройдена',
+  evaluation_failed: 'Не удалось проверить условие отчёта',
+  dependency_changed: 'Зависимость отчёта изменилась до запуска',
+  run_timeout: 'Истекло время выполнения',
+  queue_timeout: 'Истекло время ожидания в очереди',
+  timeout: 'Истекло время операции',
+  process_restarted: 'Сервис перезапущен',
+  process_interrupted: 'Выполнение прервано',
+  account_disabled: 'Учётная запись отключена',
+  telegram_unlinked: 'Telegram отвязан',
+  report_archived: 'Отчёт в архиве',
+  report_unavailable: 'Отчёт недоступен',
+  cancelled: 'Операция отменена',
+  authorization_failed: 'Не удалось проверить доступ',
+  render_failed: 'Не удалось сформировать результат отчёта',
+  delivery_failed: 'Не удалось доставить отчёт',
+  delivery_unknown: 'Доставка не подтверждена',
+  cleanup_failed: 'Не удалось удалить сообщение',
+  result_too_large: 'Результат превышает допустимый размер',
+  storage_full: 'Хранилище файлов заполнено',
+  workspace_limit_exceeded: 'Превышен лимит рабочего пространства',
+};
+
+export function runReason(code: string) {
+  return Object.hasOwn(reasons, code) ? reasons[code] : 'Причина не уточнена';
+}

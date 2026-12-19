@@ -14,6 +14,9 @@ export const Report = lazy(async () => ({
   default: (await import('../pages/report-view')).Report,
 }));
 
+export const Journal = lazy(async () => ({ default: (await import('../pages/runs')).Journal }));
+export const Run = lazy(async () => ({ default: (await import('../pages/run-details')).Run }));
+
 export function NotFound() {
   return (
     <>
@@ -30,10 +33,12 @@ export const navigation = [
   { path: '/profile', label: 'Профиль', action: 'profile' },
   { path: '/password', label: 'Пароль', action: 'password' },
   { path: '/reports', label: 'Отчёты', action: 'reports' },
+  { path: '/runs', label: 'Запуски', action: 'own_runs' },
 ] as const satisfies readonly Page[];
 
 export const pages = [
   ...navigation,
+  { path: '/runs/:id', label: 'Запуск', action: 'own_runs' },
   { path: '/reports?archived=true', label: 'Архив', action: 'edit_reports' },
   { path: '/reports/:id', label: 'Отчёт', action: 'reports' },
   { path: '/reports/:id/dashboards/:node', label: 'Отчёт', action: 'reports' },

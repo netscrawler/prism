@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import { Fragment, useLayoutEffect, useState } from 'react';
 import { Link } from 'react-router';
+import { JournalLink, RunStatus, runDate } from '../../../entities/run';
 import { readCatalog } from '../../../entities/report';
 import { can, useListReturn, useSession, useSessionState } from '../../../entities/session';
 import { pageParams, type ReportListFull, type ReportListViewer } from '../../../shared/api';
@@ -22,25 +23,6 @@ import styles from './Catalog.module.css';
 
 const initial = { q: '', group: '', active: '' };
 const groupId = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
-const statuses: Record<string, string> = {
-  queued: 'В очереди',
-  running: 'Выполняется',
-  succeeded: 'Успешно',
-  skipped: 'Пропущен',
-  partial: 'Частично',
-  failed: 'Ошибка',
-  interrupted: 'Прерван',
-  cancelled: 'Отменён',
-};
-const date = new Intl.DateTimeFormat('ru-RU', {
-  day: '2-digit',
-  month: '2-digit',
-  year: 'numeric',
-  hour: '2-digit',
-  minute: '2-digit',
-  timeZoneName: 'shortOffset',
-});
-
 const columns = ['Состояние', 'Доступ', 'Изменён', 'Последний запуск'];
 
 function details(row: ReportListFull | ReportListViewer) {
@@ -52,8 +34,8 @@ function details(row: ReportListFull | ReportListViewer) {
       {row.archived ? ' · В архиве' : ''}
     </>,
     [row.all ? 'Для всех' : '', ...row.groups].filter(Boolean).join(', ') || 'Нет доступа',
-    <time dateTime={row.updated_at}>{date.format(new Date(row.updated_at))}</time>,
-    row.last_run_status ? (statuses[row.last_run_status] ?? 'Неизвестно') : '—',
+    <time dateTime={row.updated_at}>{runDate(row.updated_at)}</time>,
+    row.last_run_status ? <RunStatus state={row.last_run_status} /> : '—',
   ];
 }
 
@@ -116,11 +98,13 @@ export function Catalog({ archived }: { archived: boolean }) {
         {row.title} <code>{row.name}</code>
       </Link>
     );
+    const journal = <JournalLink reportId={row.id} onOpen={(id) => remember(id, filters, page)} />;
     const fields = details(row);
     if (compact)
       return (
         <li key={row.id}>
           {link}
+          {journal}
           <details>
             <summary>Подробности</summary>
             <dl>
@@ -140,6 +124,7 @@ export function Catalog({ archived }: { archived: boolean }) {
         {headers.map((name, i) => (
           <td key={name}>{fields[i]}</td>
         ))}
+        <td>{journal}</td>
       </tr>
     );
   });
@@ -281,6 +266,7 @@ export function Catalog({ archived }: { archived: boolean }) {
                   {headers.map((name) => (
                     <th key={name}>{name}</th>
                   ))}
+                  <th>Журнал</th>
                 </tr>
               </thead>
               <tbody>{rows}</tbody>

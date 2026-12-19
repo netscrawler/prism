@@ -9,7 +9,7 @@ import type { RequestResult } from './generated/client';
 // При отправке задайте body, чтобы SDK вызвал bodySerializer: () => snapshot.
 export { pageParams, setCsrfProvider, setSessionObserver, type AccessFailure } from './client';
 export * from './generated';
-export { apiError } from './errors';
+export { apiError, readError } from './errors';
 
 // Hey API выводит из двух форматов ответа только HTML. Вложения приходят как Blob.
 export type GetPublicReportResponses = {

@@ -12,6 +12,7 @@ import { useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Link, useLocation, useNavigate } from 'react-router';
 import { readReport, selectOutput } from '../../../entities/report';
+import { JournalLink } from '../../../entities/run';
 import { Parameters, type ParameterDraft } from '../../../features/report-parameters';
 import { can, useSession, useSessionState } from '../../../entities/session';
 import { linkTo } from '../../../shared/routes';
@@ -119,6 +120,7 @@ export function Report({
           <header>
             <h2>{data.title}</h2>
             <code>{data.name}</code>
+            <JournalLink className={styles.back} reportId={id} />
           </header>
           {(data.archived || !data.active) && (
             <p role="status">
