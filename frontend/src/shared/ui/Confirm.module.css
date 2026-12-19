@@ -1,0 +1,47 @@
+.dialog {
+  width: min(420px, 100% - 24px);
+  max-height: 95%;
+  margin: auto;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  box-shadow: var(--shadow);
+  background: var(--bg1);
+  color: var(--fg);
+}
+
+.dialog::backdrop {
+  background: rgb(0 0 0 / 55%);
+  backdrop-filter: blur(3px);
+}
+
+.dialog h3 {
+  margin: 0;
+  padding: 16px 20px;
+  font-size: 15px;
+  border-bottom: 1px solid var(--rule);
+}
+
+.dialog p {
+  margin: 16px 20px;
+  color: var(--second);
+}
+
+.dialog dl {
+  margin: 0 20px 16px;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 12px 20px;
+  border-top: 1px solid var(--rule);
+}
+
+.actions button:last-child {
+  background: var(--danger);
+  color: white;
+}

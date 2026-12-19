@@ -1,0 +1,332 @@
+import {
+  Braces,
+  Check,
+  CircleAlert,
+  FilePenLine,
+  History,
+  Redo2,
+  RotateCcw,
+  Settings2,
+  Undo2,
+} from 'lucide-react';
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
+import { Link } from 'react-router';
+import {
+  applyEdit,
+  dirty,
+  inspect,
+  locate,
+  useDraft,
+  type Draft,
+} from '../../../entities/report-draft';
+import { useSessionState } from '../../../entities/session';
+import { linkTo } from '../../../shared/routes';
+import { Confirm } from '../../../shared/ui/Confirm';
+import { RequestId } from '../../../shared/ui/RequestId';
+import { validate } from '../api/validate';
+import styles from './Editor.module.css';
+
+const Json = lazy(() => import('./Json'));
+type CheckResult = { snapshot: Draft; failure: Awaited<ReturnType<typeof validate>> };
+type Focus = { field: 'name' | 'title' } | { offset: number; length: number };
+
+export function Editor({ readOnly = false }: { readOnly?: boolean }) {
+  const { clearFailure } = useSessionState();
+  const { draft, dispatch } = useDraft();
+  const [json, setJson] = useState(draft?.text !== draft?.buffer);
+  const [confirm, setConfirm] = useState<'buffer' | 'reset'>();
+  const [problem, setProblem] = useState('');
+  const [focus, setFocus] = useState<Focus>();
+  const [result, setResult] = useState<CheckResult>();
+  const [checking, setChecking] = useState(false);
+  const request = useRef<AbortController | null>(null);
+  const group = useRef('');
+  const form = useRef<HTMLDivElement>(null);
+  const values = useMemo(() => draft && inspect(draft.text), [draft?.text]);
+  const pending = draft?.text !== draft?.buffer;
+  const archived = readOnly || draft?.base.archived;
+  const current = result?.snapshot === draft ? result : undefined;
+  const failure = current?.failure;
+  const canUndo = !pending && !archived && !!draft?.past.length;
+  const canRedo = !pending && !archived && !!draft?.future.length;
+
+  useEffect(() => () => request.current?.abort(), []);
+  useEffect(() => {
+    if (focus && 'field' in focus)
+      form.current?.querySelector<HTMLInputElement>(`[name="${focus.field}"]`)?.focus();
+  }, [focus]);
+  useEffect(() => {
+    function shortcut(event: KeyboardEvent) {
+      if (
+        event.defaultPrevented ||
+        event.altKey ||
+        !(event.ctrlKey || event.metaKey) ||
+        pending ||
+        confirm
+      )
+        return;
+      const redo = event.code === 'KeyY' || (event.code === 'KeyZ' && event.shiftKey);
+      if (!redo && event.code !== 'KeyZ') return;
+      event.preventDefault();
+      group.current = '';
+      if (redo ? canRedo : canUndo) dispatch({ type: redo ? 'redo' : 'undo' });
+    }
+    window.addEventListener('keydown', shortcut);
+    return () => window.removeEventListener('keydown', shortcut);
+  }, [dispatch, canUndo, canRedo, pending, confirm]);
+
+  if (!draft || !values) return null;
+  const { base, text, buffer, edit } = draft;
+  const title = values.title || values.name || 'Новый отчёт';
+  const property = (key: 'name' | 'title', label: string) => {
+    const issue = failure?.fields.find(
+      ({ path, field }) => path === '/' + key || path === '/dsl/' + key || field === key,
+    );
+    return (
+      <div>
+        <label>
+          {label}
+          <input
+            name={key}
+            required
+            readOnly={pending || archived || (key === 'name' && !!base.id)}
+            value={values[key]}
+            aria-invalid={!!issue}
+            aria-describedby={issue ? 'error-' + key : undefined}
+            onBlur={() => {
+              group.current = '';
+            }}
+            onChange={(event) => {
+              group.current ||= key + edit;
+              dispatch({
+                type: 'commit',
+                text: applyEdit(text, '/' + key, JSON.stringify(event.currentTarget.value)),
+                group: group.current,
+              });
+            }}
+          />
+        </label>
+        {issue && (
+          <p className={styles.error} id={'error-' + key}>
+            {issue.message || issue.code}
+          </p>
+        )}
+      </div>
+    );
+  };
+
+  function apply() {
+    try {
+      const next = inspect(buffer);
+      if (base.id && next.name !== inspect(base.text).name)
+        throw new Error('Имя созданного отчёта менять нельзя.');
+      dispatch({ type: 'commit', text: buffer });
+      setProblem('');
+    } catch (error) {
+      setProblem(error instanceof Error ? error.message : 'Не удалось применить JSON.');
+    }
+  }
+
+  async function check(snapshot: Draft) {
+    if (request.current) return;
+    clearFailure('/api/v1/reports' + (base.id ? '/' + base.id : '') + '/validate');
+    const controller = new AbortController();
+    request.current = controller;
+    setChecking(true);
+    setResult(undefined);
+    try {
+      const failure = await validate(base.id, text, controller.signal);
+      if (!controller.signal.aborted) setResult({ snapshot, failure });
+    } finally {
+      request.current = null;
+      if (!controller.signal.aborted) setChecking(false);
+    }
+  }
+
+  function reveal(path: string) {
+    const field = path.replace(/^(?:\/dsl)?\//, '');
+    if (field === 'name' || field === 'title') {
+      setJson(false);
+      setFocus({ field });
+    } else {
+      setJson(true);
+      setFocus(locate(text, path) ?? { offset: 0, length: 0 });
+    }
+  }
+
+  return (
+    <section className={styles.editor} aria-label="Редактор отчёта">
+      <header>
+        <div className={styles.status}>
+          <h2>{title}</h2>
+          <span>
+            {base.id
+              ? `Версия ${base.version} · Ревизия ${base.revision}`
+              : 'Не записан · Доступ закрыт'}
+          </span>
+          {archived && <span>Архив · Только чтение</span>}
+          {dirty(draft) ? (
+            <span className={styles.changed}>
+              <FilePenLine size={14} aria-hidden />{' '}
+              {pending ? 'JSON не применён' : 'Несохранённые изменения'}
+            </span>
+          ) : (
+            !archived && base.id && <span>Без изменений</span>
+          )}
+        </div>
+        <div className={styles.toolbar}>
+          <div className={styles.tabs}>
+            <button
+              aria-pressed={!json}
+              onClick={() => {
+                setJson(false);
+                setFocus(undefined);
+              }}
+            >
+              <Settings2 size={15} aria-hidden />
+              Свойства
+            </button>
+            <button
+              aria-pressed={json}
+              onClick={() => {
+                setJson(true);
+                setFocus(undefined);
+              }}
+            >
+              <Braces size={15} aria-hidden />
+              JSON
+            </button>
+            {base.id && (
+              <Link to={linkTo('/reports/:id', { id: base.id })}>Опубликованный отчёт</Link>
+            )}
+            <Link to="/runs">
+              <History size={15} aria-hidden />
+              Журнал
+            </Link>
+          </div>
+          {!archived && (
+            <div className={styles.actions}>
+              <button
+                aria-label="Отменить"
+                title="Отменить"
+                disabled={!canUndo}
+                onClick={() => dispatch({ type: 'undo' })}
+              >
+                <Undo2 size={15} aria-hidden />
+              </button>
+              <button
+                aria-label="Повторить"
+                title="Повторить"
+                disabled={!canRedo}
+                onClick={() => dispatch({ type: 'redo' })}
+              >
+                <Redo2 size={15} aria-hidden />
+              </button>
+              <button disabled={!dirty(draft)} onClick={() => setConfirm('reset')}>
+                <RotateCcw size={14} aria-hidden />
+                Сбросить
+              </button>
+              {pending && json && (
+                <>
+                  <button onClick={() => setConfirm('buffer')}>Отбросить ввод</button>
+                  <button className={styles.primary} onClick={apply}>
+                    Применить
+                  </button>
+                </>
+              )}
+              <button
+                className={pending ? undefined : styles.primary}
+                disabled={checking || pending}
+                onClick={() => void check(draft)}
+              >
+                <Check size={15} aria-hidden />
+                {checking ? 'Проверяем…' : 'Проверить'}
+              </button>
+            </div>
+          )}
+        </div>
+      </header>
+      {pending && !json && (
+        <p role="status">
+          Показаны последние применённые свойства. Неприменённый текст доступен в JSON.
+        </p>
+      )}
+      {json ? (
+        <Suspense fallback={<p role="status">Загружаем редактор…</p>}>
+          <Json
+            value={buffer}
+            readOnly={!!archived}
+            selection={focus && 'offset' in focus ? focus : undefined}
+            onChange={(value: string) => {
+              setProblem('');
+              setFocus(undefined);
+              dispatch({ type: 'buffer', text: value });
+            }}
+          />
+        </Suspense>
+      ) : (
+        <div className={styles.form} ref={form}>
+          {property('name', 'Имя')}
+          {property('title', 'Заголовок')}
+          <p>{values.active ? 'Отчёт включён' : 'Отчёт выключен'}</p>
+          {!values.nodeCount && !archived && (
+            <p>
+              Добавьте источник данных в массив <code>nodes</code> в JSON.
+            </p>
+          )}
+        </div>
+      )}
+      {problem && pending && (
+        <p className={styles.error} role="alert">
+          <CircleAlert size={15} aria-hidden /> {problem}
+        </p>
+      )}
+      <div role="status">
+        {current && !failure && (
+          <p className={styles.success}>
+            <Check size={15} aria-hidden /> Проверка пройдена
+          </p>
+        )}
+        {failure && (
+          <p className={styles.error}>
+            <CircleAlert size={15} aria-hidden /> {failure.message}{' '}
+            {failure.truncated && 'Показаны первые 100 ошибок. Исправьте их и повторите проверку.'}
+          </p>
+        )}
+      </div>
+      {failure?.requestId && <RequestId requestId={failure.requestId} />}
+      {!!failure?.fields.length && (
+        <ol className={styles.issues}>
+          {failure.fields.map(({ field, path, code, message }, i) => (
+            <li key={i}>
+              <button onClick={() => reveal(path ?? field ?? '')}>
+                <code>{path || field || '/'}</code>
+                {message || code}
+              </button>
+            </li>
+          ))}
+        </ol>
+      )}
+      {confirm && (
+        <Confirm
+          title={confirm === 'reset' ? 'Сбросить изменения отчёта?' : 'Отбросить ввод в JSON?'}
+          action={confirm === 'reset' ? 'Сбросить' : 'Отбросить'}
+          onCancel={() => setConfirm(undefined)}
+          onConfirm={() => {
+            dispatch(confirm === 'reset' ? { type: 'reset' } : { type: 'buffer', text });
+            setConfirm(undefined);
+            setProblem('');
+            setFocus(undefined);
+          }}
+        >
+          <p>
+            В отчёте «{title}»{' '}
+            {confirm === 'reset'
+              ? 'будут удалены все локальные правки и история.'
+              : 'останутся только применённые изменения.'}
+          </p>
+        </Confirm>
+      )}
+    </section>
+  );
+}

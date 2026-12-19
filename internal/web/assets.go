@@ -17,6 +17,7 @@ var embeddedWeb embed.FS
 
 var (
 	reportPage    = regexp.MustCompile(`^/reports/[0-9A-Fa-f-]+/?$`)
+	editorPage    = regexp.MustCompile(`^/reports/` + routeID + `/edit$`)
 	dashboardPage = regexp.MustCompile(
 		`^/reports/` + routeID + `/dashboards/[a-z0-9_]{1,64}(/versions/` + routeID + `)?$`,
 	)
@@ -74,10 +75,11 @@ func AppHandler(bundle fs.FS) http.Handler {
 		var known bool
 
 		switch r.URL.Path {
-		case "/", "/login", "/password", "/profile":
+		case "/", "/login", "/password", "/profile", "/reports/new":
 			known = true
 		default:
 			known = reportPage.MatchString(r.URL.Path) ||
+				editorPage.MatchString(r.URL.EscapedPath()) ||
 				dashboardPage.MatchString(r.URL.EscapedPath())
 		}
 

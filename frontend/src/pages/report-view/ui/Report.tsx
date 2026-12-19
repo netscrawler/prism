@@ -147,6 +147,11 @@ export function Report({
           {back}
         </Link>
       )}
+      {full && data && isFetchedAfterMount && !unavailable && !denied && !error && (
+        <Link className={styles.back} to={linkTo('/reports/:id/edit', { id })}>
+          {data.archived ? 'Открыть JSON' : 'Редактировать'}
+        </Link>
+      )}
       {unavailable ? (
         <>
           <p role="alert">{unavailable.message}</p>

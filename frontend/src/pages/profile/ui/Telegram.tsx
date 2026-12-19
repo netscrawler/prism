@@ -4,7 +4,7 @@ import { Link, useLocation } from 'react-router';
 import { isReportPath } from '../../../shared/routes';
 import { useSession, useSessionState } from '../../../entities/session';
 import { apiError, createTelegramLink, deleteTelegramLink } from '../../../shared/api';
-import { Confirm } from './Confirm';
+import { Confirm } from '../../../shared/ui/Confirm';
 import { RequestId } from '../../../shared/ui/RequestId';
 import { SecretCopy } from './SecretCopy';
 import styles from './Telegram.module.css';

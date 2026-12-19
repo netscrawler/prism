@@ -1,10 +1,14 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { useLayoutEffect, useRef, useState, type PropsWithChildren } from 'react';
+import type { createBrowserRouter } from 'react-router';
 import { flushSync } from 'react-dom';
 import { createSession, SessionScope } from '../../entities/session';
 import { setCsrfProvider, setSessionObserver } from '../../shared/api';
 
-export function SessionProvider({ children }: PropsWithChildren) {
+export function SessionProvider({
+  children,
+  router,
+}: PropsWithChildren<{ router: ReturnType<typeof createBrowserRouter> }>) {
   const [queries] = useState(
     () =>
       new QueryClient({
@@ -19,9 +23,10 @@ export function SessionProvider({ children }: PropsWithChildren) {
         },
       }),
   );
+  const [logoutEpoch, setLogoutEpoch] = useState(0);
   const channel = useRef<BroadcastChannel>(null);
   const [session] = useState(() =>
-    createSession(queries, () => channel.current?.postMessage('changed')),
+    createSession(queries, (event) => channel.current?.postMessage(event ?? 'changed')),
   );
 
   useLayoutEffect(() => {
@@ -34,16 +39,20 @@ export function SessionProvider({ children }: PropsWithChildren) {
     channel.current = broadcast;
     if (broadcast)
       broadcast.onmessage = ({ data }) => {
-        if (data === 'changed') void session.check({ foreign: true });
+        if (data === 'ended') setLogoutEpoch((n) => n + 1);
+        if (data === 'changed' || data === 'ended') void session.check({ foreign: true });
       };
 
     function verify() {
       void session.check({ preserveGuest: true });
     }
-    // Скрываем прежние данные до того, как BrowserRouter откроет запись истории.
-    function historyChange() {
-      flushSync(verify);
-    }
+    // Маршрутизатор обрабатывает историю раньше слушателей popstate в компонентах.
+    let key = router.state.location.key;
+    const unsubscribe = router.subscribe(({ historyAction, location }) => {
+      if (key === location.key) return;
+      key = location.key;
+      if (historyAction === 'POP') flushSync(verify);
+    });
     // Переход внутрь отчёта сохраняет фокус вкладки.
     let insideFrame = false;
     function blur() {
@@ -65,7 +74,6 @@ export function SessionProvider({ children }: PropsWithChildren) {
     }
     window.addEventListener('blur', blur);
     window.addEventListener('focus', focus);
-    window.addEventListener('popstate', historyChange);
     window.addEventListener('pageshow', restore);
     window.addEventListener('pagehide', conceal);
     document.addEventListener('visibilitychange', visibility);
@@ -74,7 +82,7 @@ export function SessionProvider({ children }: PropsWithChildren) {
       document.removeEventListener('visibilitychange', visibility);
       window.removeEventListener('pagehide', conceal);
       window.removeEventListener('pageshow', restore);
-      window.removeEventListener('popstate', historyChange);
+      unsubscribe();
       window.removeEventListener('blur', blur);
       window.removeEventListener('focus', focus);
       channel.current = null;
@@ -83,11 +91,13 @@ export function SessionProvider({ children }: PropsWithChildren) {
       setCsrfProvider(() => null);
       setSessionObserver();
     };
-  }, [session]);
+  }, [session, router]);
 
   return (
     <QueryClientProvider client={queries}>
-      <SessionScope value={session}>{children}</SessionScope>
+      <SessionScope key={logoutEpoch} value={session}>
+        {children}
+      </SessionScope>
     </QueryClientProvider>
   );
 }

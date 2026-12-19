@@ -19,6 +19,10 @@ import {
 import { Component, Suspense, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Navigate, NavLink, useLocation, useNavigate } from 'react-router';
 import { can, useSessionState } from '../entities/session';
+import { useDraft, dirty } from '../entities/report-draft';
+import { Confirm } from '../shared/ui/Confirm';
+import { DocumentPage } from './DocumentPage';
+import { linkTo } from '../shared/routes';
 import type { Me } from '../shared/api';
 import { Avatar } from '../shared/ui/Avatar';
 import { RequestId } from '../shared/ui/RequestId';
@@ -69,6 +73,8 @@ function SessionPage({ themeButton }: { themeButton: ReactNode }) {
       : pathname;
   const { state, version, check, logout, replace } = useSessionState();
   const navigate = useNavigate();
+  const { draft, dispatch } = useDraft();
+  const [confirmLogout, setConfirmLogout] = useState(false);
   const compact = useMediaQuery('(max-width: 960px)');
   const drawer = useRef<HTMLDialogElement>(null);
   const [trail, setTrail] = useState<HTMLSpanElement | null>(null);
@@ -111,7 +117,10 @@ function SessionPage({ themeButton }: { themeButton: ReactNode }) {
     setNotice(undefined);
     try {
       const result = await logout(version);
-      if (result.status === 'ended') showLogin();
+      if (result.status === 'ended') {
+        dispatch({ type: 'clear' });
+        showLogin();
+      }
       if (result.status === 'unconfirmed') {
         setNotice({
           version,
@@ -131,7 +140,8 @@ function SessionPage({ themeButton }: { themeButton: ReactNode }) {
 
   const page = leaving === version ? 'leaving' : sessionPage(path, state);
   const [, , objectId, , outputId, , runId] = pathname.split('/');
-  const collapsed = menu?.key === key ? menu.collapsed : page === 'report';
+  const collapsed =
+    menu?.key === key ? menu.collapsed : page === 'report' || page === 'edit_reports';
   const me = state.status === 'authenticated' && page !== 'leaving' ? state.me : undefined;
   const title = me ? permittedPage(path, me)?.label : page === 'password' ? 'Пароль' : undefined;
   const preservedPassword =
@@ -162,7 +172,14 @@ function SessionPage({ themeButton }: { themeButton: ReactNode }) {
             </NavLink>
           );
         })}
-      <button type="button" onClick={() => void endSession()}>
+      <button
+        type="button"
+        onClick={() => {
+          drawer.current?.close();
+          if (draft && dirty(draft)) setConfirmLogout(true);
+          else void endSession();
+        }}
+      >
         <LogOut aria-hidden size={15} />
         Выйти
       </button>
@@ -171,6 +188,19 @@ function SessionPage({ themeButton }: { themeButton: ReactNode }) {
 
   return (
     <>
+      {confirmLogout && draft && (
+        <Confirm
+          title="Выйти из кабинета?"
+          action="Выйти"
+          onCancel={() => setConfirmLogout(false)}
+          onConfirm={() => {
+            setConfirmLogout(false);
+            void endSession();
+          }}
+        >
+          <p>Несохранённые изменения отчёта будут потеряны.</p>
+        </Confirm>
+      )}
       <header className={page === 'login' ? styles.entryHeader : styles.header}>
         {title &&
           (compact ? (
@@ -223,7 +253,7 @@ function SessionPage({ themeButton }: { themeButton: ReactNode }) {
         </dialog>
       )}
       <main
-        data-report={page === 'report' || undefined}
+        data-report={page === 'report' || page === 'edit_reports' || undefined}
         className={page === 'login' ? styles.entry : styles.main}
       >
         <Suspense key={version} fallback={<p role="status">Загружаем страницу…</p>}>
@@ -266,6 +296,19 @@ function SessionPage({ themeButton }: { themeButton: ReactNode }) {
                 Повторить проверку
               </button>
             </>
+          )}
+          {page === 'edit_reports' && (
+            <DocumentPage key={key} id={objectId === 'new' ? undefined : objectId} />
+          )}
+          {page === 'own_runs' && draft && (
+            <NavLink
+              onClick={() => void check()}
+              to={
+                draft.base.id ? linkTo('/reports/:id/edit', { id: draft.base.id }) : '/reports/new'
+              }
+            >
+              Вернуться к черновику
+            </NavLink>
           )}
           {page === 'own_runs' &&
             (objectId ? <Run key={key} id={objectId} /> : <Journal key={key} />)}

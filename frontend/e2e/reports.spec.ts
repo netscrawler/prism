@@ -78,6 +78,7 @@ test('@F07 поиск, сброс, возврат к строке и выбор 
 });
 
 test('@F07 явный выход не заменяется соседним', async ({ page }) => {
+  await page.route('**/api/v1/reports/1/dashboards/*/versions', (r) => r.fulfill({ json: [] }));
   let current = outputs;
   await page.route('**/api/v1/reports/1', (r) =>
     r.fulfill({ json: { ...items[0], outputs: current } }),

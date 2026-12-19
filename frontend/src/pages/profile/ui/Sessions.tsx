@@ -5,6 +5,7 @@ import { useSessionState } from '../../../entities/session';
 import { apiError, listSessions, revokeSession, type SessionInfo } from '../../../shared/api';
 import { ProfileTime } from './ProfileTime';
 import { RequestId } from '../../../shared/ui/RequestId';
+import dialogStyles from '../../../shared/ui/Confirm.module.css';
 import styles from './Profile.module.css';
 
 const uncertainMessage =
@@ -287,7 +288,7 @@ export function Sessions({
       )}
       <dialog
         ref={dialog}
-        className={styles.dialog}
+        className={dialogStyles.dialog}
         aria-labelledby="revoke-title"
         aria-describedby="revoke-description"
         onClose={() => setTarget(undefined)}
@@ -314,7 +315,7 @@ export function Sessions({
             )}
           </dl>
         )}
-        <div className={styles.actions}>
+        <div className={dialogStyles.actions}>
           <button type="button" ref={cancel} onClick={() => dialog.current?.close()}>
             Отмена
           </button>

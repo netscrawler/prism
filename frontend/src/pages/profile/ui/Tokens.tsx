@@ -11,10 +11,11 @@ import {
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { useSession, useSessionState } from '../../../entities/session';
 import { apiError, createToken, listTokens, revokeToken, type ApiToken } from '../../../shared/api';
-import { Confirm } from './Confirm';
+import { Confirm } from '../../../shared/ui/Confirm';
 import { ProfileTime } from './ProfileTime';
 import { RequestId } from '../../../shared/ui/RequestId';
 import { SecretCopy } from './SecretCopy';
+import dialogStyles from '../../../shared/ui/Confirm.module.css';
 import styles from './Profile.module.css';
 import css from './Tokens.module.css';
 
@@ -232,7 +233,7 @@ function IssueDialog({
   return (
     <dialog
       ref={dialog}
-      className={styles.dialog}
+      className={dialogStyles.dialog}
       aria-labelledby="token-title"
       aria-describedby={secret ? 'token-warning' : undefined}
       onCancel={(event) => {
@@ -251,7 +252,7 @@ function IssueDialog({
           <div className={css.content}>
             <SecretCopy value={secret} label="Скопировать токен" />
           </div>
-          <div className={styles.actions}>
+          <div className={dialogStyles.actions}>
             <button type="button" className={css.primary} onClick={() => finish()}>
               Закрыть
             </button>
@@ -303,7 +304,7 @@ function IssueDialog({
             />
             {error?.ttl && <span id="ttl-error">{ttlHint}</span>}
           </div>
-          <div className={styles.actions}>
+          <div className={dialogStyles.actions}>
             <button type="button" disabled={busy} onClick={() => finish()}>
               Отмена
             </button>

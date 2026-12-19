@@ -1,0 +1,33 @@
+import { findNodeAtLocation } from 'jsonc-parser';
+import { getReport, readError } from '../../../shared/api';
+import { inspectNode, parseSource, type Base } from '../model/Document';
+
+export async function loadBase(id: string, signal: AbortSignal): Promise<Base> {
+  const { error, response } = await getReport({ path: { id }, signal, parseAs: 'stream' });
+  if (!response?.ok) throw readError({ error, response });
+  const raw = await response.text();
+  const root = parseSource(raw);
+  const etag = response.headers.get('ETag');
+  const reportId = findNodeAtLocation(root, ['id'])?.value;
+  const archived = findNodeAtLocation(root, ['archived'])?.value;
+  function fragment(key: string) {
+    const node = findNodeAtLocation(root, [key]);
+    return node ? raw.slice(node.offset, node.offset + node.length) : '';
+  }
+  const dsl = findNodeAtLocation(root, ['dsl']);
+  const version = fragment('version');
+  const revision = fragment('revision');
+  if (
+    !etag ||
+    typeof reportId !== 'string' ||
+    reportId.toLowerCase() !== id.toLowerCase() ||
+    typeof archived !== 'boolean' ||
+    !/^[1-9]\d*$/.test(version) ||
+    !/^[1-9]\d*$/.test(revision) ||
+    !dsl
+  )
+    throw new Error('Не удалось прочитать документ отчёта.');
+  inspectNode(dsl);
+  const text = raw.slice(dsl.offset, dsl.offset + dsl.length);
+  return { id, text, version, revision, etag, archived };
+}

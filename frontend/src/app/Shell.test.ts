@@ -11,7 +11,7 @@ describe('маршруты оболочки F01', () => {
     expect(isShellPath(pathname)).toBe(true);
   });
 
-  it.each(['/unknown', '/reports/foo.js', '/reports/42/edit'])(
+  it.each(['/unknown', '/reports/foo.js', '/reports/abc/edit'])(
     'показывает 404 для %s',
     (pathname) => {
       expect(isShellPath(pathname)).toBe(false);
@@ -50,6 +50,11 @@ it('показывает вход на закладке отчёта, а в по
   expect(sessionPage('/', { status: 'authenticated', me: local })).toBe('redirect');
 });
 
+it.each(['/reports/new', '/reports/42/edit'])('ограничивает редактор %s по роли', (path) => {
+  expect(sessionPage(path, { status: 'authenticated', me: local })).toBe('edit_reports');
+  expect(sessionReturnPath(path, local)).toBe(path);
+  expect(sessionReturnPath(path, { ...local, role: 'viewer' })).toBeUndefined();
+});
 it('пускает в локальную смену пароля только local', () => {
   expect(sessionPage('/password', { status: 'authenticated', me: local })).toBe('password');
   expect(
@@ -70,7 +75,6 @@ it.each([
   '/profile?password=secret',
   '/profile#secret',
   '/login',
-  '/reports/new',
 ])('отклоняет недопустимую цель %s', (path) => {
   expect(sessionReturnPath(path, local)).toBeUndefined();
 });

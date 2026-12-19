@@ -1,5 +1,5 @@
-import { useEffect, useId, useRef, type ReactNode } from 'react';
-import styles from './Profile.module.css';
+import { useLayoutEffect, useId, useRef, type ReactNode } from 'react';
+import styles from './Confirm.module.css';
 
 export function Confirm({
   title,
@@ -17,14 +17,11 @@ export function Confirm({
   const id = useId();
   const dialog = useRef<HTMLDialogElement>(null);
 
-  useEffect(() => {
-    dialog.current?.showModal();
+  useLayoutEffect(() => {
+    const element = dialog.current;
+    element?.showModal();
+    return () => element?.close();
   }, []);
-
-  function cancel() {
-    dialog.current?.close();
-    onCancel();
-  }
 
   return (
     <dialog
@@ -34,13 +31,13 @@ export function Confirm({
       aria-describedby={id + '-detail'}
       onCancel={(event) => {
         event.preventDefault();
-        cancel();
+        onCancel();
       }}
     >
       <h3 id={id}>{title}</h3>
       <div id={id + '-detail'}>{children}</div>
       <div className={styles.actions}>
-        <button type="button" onClick={cancel}>
+        <button type="button" onClick={onCancel}>
           Отмена
         </button>
         <button

@@ -1,14 +1,19 @@
 import '@fontsource-variable/inter';
 import '@mantine/core/styles.css';
 import { createRoot } from 'react-dom/client';
-import { BrowserRouter } from 'react-router';
+import { DraftProvider } from './app/providers/DraftProvider';
+import { createBrowserRouter, RouterProvider } from 'react-router';
 import { Shell } from './app/Shell';
 import { SessionProvider } from './app/providers/SessionProvider';
 
-createRoot(document.getElementById('root')!).render(
-  <BrowserRouter>
-    <SessionProvider>
-      <Shell />
+function App() {
+  return (
+    <SessionProvider router={router}>
+      <DraftProvider>
+        <Shell />
+      </DraftProvider>
     </SessionProvider>
-  </BrowserRouter>,
-);
+  );
+}
+const router = createBrowserRouter([{ path: '*', Component: App }]);
+createRoot(document.getElementById('root')!).render(<RouterProvider router={router} />);

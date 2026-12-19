@@ -2,6 +2,7 @@ import { useDebouncedValue, useMediaQuery } from '@mantine/hooks';
 import { useQuery } from '@tanstack/react-query';
 import {
   Archive,
+  Plus,
   CircleAlert,
   CircleCheck,
   CirclePause,
@@ -98,7 +99,20 @@ export function Catalog({ archived }: { archived: boolean }) {
         {row.title} <code>{row.name}</code>
       </Link>
     );
-    const journal = <JournalLink reportId={row.id} onOpen={(id) => remember(id, filters, page)} />;
+    const journal = (
+      <>
+        {full && (
+          <Link
+            to={linkTo('/reports/:id/edit', { id: row.id })}
+            id={'edit-' + row.id}
+            onClick={(event) => remember(event.currentTarget.id, filters, page)}
+          >
+            {archived ? 'Открыть JSON' : 'Редактировать'}
+          </Link>
+        )}
+        <JournalLink reportId={row.id} onOpen={(id) => remember(id, filters, page)} />
+      </>
+    );
     const fields = details(row);
     if (compact)
       return (
@@ -133,6 +147,12 @@ export function Catalog({ archived }: { archived: boolean }) {
     <section className={styles.catalog}>
       <header>
         <h2>{archived ? 'Архив отчётов' : 'Отчёты'}</h2>
+        {full && !archived && (
+          <Link to="/reports/new">
+            <Plus size={15} aria-hidden />
+            Создать отчёт
+          </Link>
+        )}
         {full && (
           <Link
             to={archived ? '/reports' : '/reports?archived=true'}

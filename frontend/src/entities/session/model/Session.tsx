@@ -28,7 +28,10 @@ function sameAccess(previous: Me, current: Me): boolean {
   );
 }
 
-export function createSession(queries: QueryClient, notifyChange: () => void = () => {}) {
+export function createSession(
+  queries: QueryClient,
+  notifyChange: (event?: 'ended') => void = () => {},
+) {
   queries.setQueryDefaults(['list-return'], { gcTime: Infinity });
   queries.setQueryDefaults(sessionKey, { gcTime: Infinity });
   let pending:
@@ -143,7 +146,7 @@ export function createSession(queries: QueryClient, notifyChange: () => void = (
     failure = undefined;
     queries.clear();
     apply(me);
-    notifyChange();
+    notifyChange(me ? undefined : 'ended');
     return true;
   }
 
