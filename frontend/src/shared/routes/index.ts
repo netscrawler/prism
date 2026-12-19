@@ -67,3 +67,12 @@ export function linkTo(pattern: Path, params: Record<string, string> = {}) {
   if (routePattern(path) !== pattern) throw new Error('Недопустимый адрес страницы');
   return path;
 }
+
+export function isReportPath(path: unknown): path is string {
+  const pattern = routePattern(path);
+  return (
+    pattern === '/reports/:id' ||
+    pattern === '/reports/:id/dashboards/:node' ||
+    pattern === '/reports/:id/dashboards/:node/versions/:runId'
+  );
+}

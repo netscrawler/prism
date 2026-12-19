@@ -1,5 +1,7 @@
 import { CircleAlert, CircleCheck, CircleMinus } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
+import { Link, useLocation } from 'react-router';
+import { isReportPath } from '../../../shared/routes';
 import { useSession, useSessionState } from '../../../entities/session';
 import { apiError, createTelegramLink, deleteTelegramLink } from '../../../shared/api';
 import { Confirm } from './Confirm';
@@ -46,6 +48,7 @@ export function Telegram({
   setRetryAt,
   setNow,
 }: ReturnType<typeof useTelegramCode>) {
+  const { state: origin } = useLocation();
   const linked = useSession().telegram_linked;
   const { refreshProfile, clearFailure, state } = useSessionState();
   const [confirm, setConfirm] = useState(false);
@@ -166,6 +169,15 @@ export function Telegram({
         <button type="button" disabled={!!busy} onClick={() => void run('check')}>
           Проверить привязку
         </button>
+        {isReportPath(origin?.reportPath) && (
+          <Link
+            to={origin.reportPath}
+            replace
+            state={{ file: origin.file, historyOnly: origin.historyOnly }}
+          >
+            Вернуться к отчёту
+          </Link>
+        )}
       </div>
       {!linked && (
         <>

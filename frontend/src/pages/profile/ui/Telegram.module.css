@@ -19,3 +19,14 @@
 .unlink {
   color: var(--bad);
 }
+
+.row a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 30px;
+}
+@media (max-width: 960px) {
+  .row a {
+    min-height: 44px;
+  }
+}

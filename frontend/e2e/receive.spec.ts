@@ -1,0 +1,366 @@
+import { expect, test, type Page, type Request } from '@playwright/test';
+
+const me = {
+  id: '00000000-0000-4000-8000-000000000010',
+  login: 'anna',
+  display_name: 'Анна Волкова',
+  email: '',
+  role: 'viewer',
+  source: 'local',
+  permissions: [],
+  groups: ['Север'],
+  must_change_password: false,
+  telegram_linked: true,
+  csrf_token: 'csrf',
+  report_timezone: 'Europe/Moscow',
+};
+const report = {
+  id: '00000000-0000-4000-8000-000000000002',
+  revision: 3,
+  name: 'sales',
+  title: 'Продажи',
+  uses_period: false,
+  live_enabled: false,
+  parameters: [],
+  outputs: [
+    { node_id: 'north', title: 'Сводка', formats: ['csv'] },
+    { node_id: 'south', title: 'Сводка', formats: ['pdf'] },
+    { node_id: 'total', title: 'Итоги', formats: ['xlsx'] },
+  ],
+};
+const path = '/reports/' + report.id;
+const runs = '**/api/v1' + path + '/runs';
+const runId = '00000000-0000-4000-8000-000000000001';
+const statusUrl = '/api/v1/runs/' + runId;
+
+async function receive(page: Page) {
+  const requests: Request[] = [];
+  await page.route(runs, (route) => {
+    requests.push(route.request());
+    return route.fulfill({ status: 202, json: { run_id: runId, status_url: statusUrl } });
+  });
+  await page.route('**' + statusUrl, (route) =>
+    route.fulfill({
+      json: {
+        id: runId,
+        report_id: report.id,
+        report_title: report.title,
+        created_at: '2026-12-01T10:00:00Z',
+        started_at: null,
+        finished_at: null,
+        period: null,
+        mode: requests[0]?.postDataJSON().mode,
+        state: 'queued',
+        skip_reason: null,
+        error: null,
+        artifacts: [],
+      },
+    }),
+  );
+  await page.goto(path);
+  return requests;
+}
+
+test.beforeEach(async ({ page }) => {
+  await page.route('**/api/v1/auth/me', (route) => route.fulfill({ json: me }));
+  await page.route('**/api/v1' + path, (route) => route.fulfill({ json: report }));
+});
+
+for (const mode of ['file', 'telegram']) {
+  for (const selection of ['один выход', 'несколько выходов', 'все выходы']) {
+    test(`@F16 ${mode} · ${selection}`, async ({ page }) => {
+      const requests = await receive(page);
+      await expect(page.getByRole('checkbox', { name: /north/ })).toBeChecked();
+      await expect(page.getByRole('radio', { name: 'Скачать' })).toBeChecked();
+      if (mode === 'telegram') await page.getByRole('radio', { name: 'В мой Telegram' }).check();
+      if (selection === 'несколько выходов')
+        await page.getByRole('checkbox', { name: /south/ }).check();
+      if (selection === 'все выходы')
+        await page.getByRole('checkbox', { name: 'Все выходы' }).check();
+      expect(requests).toHaveLength(0);
+      await page.getByRole('button', { name: 'Получить', exact: true }).click();
+      await expect(page).toHaveURL('/runs/' + runId);
+      await expect(page.getByText('В очереди', { exact: true })).toBeVisible();
+      expect(requests).toHaveLength(1);
+      const request = requests[0]!;
+      expect(request.method()).toBe('POST');
+      expect(request.headers()['x-csrf-token']).toBe(me.csrf_token);
+      expect(request.postDataJSON()).toEqual({
+        mode,
+        report_revision: report.revision,
+        params: {},
+        ...(selection === 'все выходы'
+          ? {}
+          : { export_nodes: selection === 'один выход' ? ['north'] : ['north', 'south'] }),
+      });
+    });
+  }
+}
+
+test('@F16 без привязки и без выбранного выхода', async ({ page }) => {
+  await page.route('**/api/v1/auth/me', (route) =>
+    route.fulfill({ json: { ...me, telegram_linked: false } }),
+  );
+  const requests = await receive(page);
+  const submit = page.getByRole('button', { name: 'Получить', exact: true });
+  await page.getByRole('checkbox', { name: /north/ }).uncheck();
+  await expect(submit).toBeDisabled();
+  await page.getByRole('checkbox', { name: /south/ }).check();
+  await expect(submit).toBeEnabled();
+  await page.getByRole('radio', { name: 'В мой Telegram' }).check();
+  await expect(submit).toBeDisabled();
+  await expect(page.locator('main a[href="/profile"]')).toBeVisible();
+  expect(requests).toHaveLength(0);
+});
+
+test('@F16 только HTML доступен для скачивания, но не для Telegram', async ({ page }) => {
+  await page.route('**/api/v1' + path, (route) =>
+    route.fulfill({
+      json: { ...report, outputs: [{ node_id: 'sales', title: 'Сводка', formats: ['html'] }] },
+    }),
+  );
+  await page.route('**/dashboards/sales/versions', (route) => route.fulfill({ json: [] }));
+  const requests = await receive(page);
+  await page.locator('summary').filter({ hasText: 'Получить' }).click();
+  const submit = page.getByRole('button', { name: 'Получить', exact: true });
+  await expect(submit).toBeEnabled();
+  await page.getByRole('radio', { name: 'В мой Telegram' }).check();
+  await expect(submit).toBeDisabled();
+  await expect(page.getByText(/HTML.*не отправ|не отправ.*HTML/i)).toBeVisible();
+  expect(requests).toHaveLength(0);
+});
+
+test('@F16 двойной клик, потеря ответа и повтор исходного ввода в живом режиме', async ({
+  page,
+}) => {
+  const data = {
+    ...report,
+    live_enabled: true,
+    cache_ttl_minutes: 10,
+    parameters: [{ name: 'count', title: 'Количество', type: 'integer', required: true }],
+    outputs: [{ node_id: 'sales', title: 'Сводка', formats: ['html', 'pdf'] }],
+  };
+  await page.route('**/api/v1' + path, (r) =>
+    r.fulfill({
+      contentType: 'application/json',
+      body: JSON.stringify(data).replace('"revision":3', '"revision":9007199254740993'),
+    }),
+  );
+  const requests = await receive(page);
+  const first: Request[] = [];
+  await page.route(
+    runs,
+    async (r) => {
+      first.push(r.request());
+      await r.abort();
+    },
+    { times: 1 },
+  );
+  await page.locator('summary').filter({ hasText: 'Получить' }).click();
+  const field = page.getByLabel(/Количество/);
+  const submit = page.getByRole('button', { name: 'Получить', exact: true });
+  await expect(submit).toBeDisabled();
+  await field.fill('9007199254740995');
+  await page.getByRole('radio', { name: 'В мой Telegram' }).check();
+  await submit.dblclick();
+  const retry = page.getByRole('button', { name: /Повторить исходный запрос/ });
+  await expect(retry).toBeVisible();
+  expect(requests).toHaveLength(0);
+  const rechecked = page.waitForResponse('**/api/v1' + path);
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await rechecked;
+  await expect(retry).toBeVisible();
+  await expect(page.getByRole('radio', { name: 'В мой Telegram' })).toBeChecked();
+  await field.fill('42');
+  await retry.click();
+  await expect(page).toHaveURL('/runs/' + runId);
+  expect(requests).toHaveLength(1);
+  const request = requests[0]!;
+  expect(request.postData()).toBe(first[0]!.postData());
+  expect(request.postData()).toContain('"report_revision":9007199254740993');
+  expect(request.postData()).toContain('"count":9007199254740995');
+  expect(request.headers()['idempotency-key']).toBe(first[0]!.headers()['idempotency-key']);
+});
+
+test('@F16 ошибки полей, занятая очередь и смена ревизии без автоповтора', async ({ page }) => {
+  const parameters = ['city', 'branch'].map((name) => ({ name, type: 'string', default: 'Север' }));
+  await page.route('**/api/v1' + path, (r) => r.fulfill({ json: { ...report, parameters } }));
+  const keys: string[] = [];
+  await page.route(runs, (r) => {
+    keys.push(r.request().headers()['idempotency-key']!);
+    if (keys.length === 1)
+      return r.fulfill({
+        status: 422,
+        json: {
+          error: 'validation_failed',
+          fields: parameters.map(({ name }) => ({
+            code: 'invalid',
+            path: '/params/' + name,
+            message: 'Ошибка ' + name,
+          })),
+        },
+      });
+    if (keys.length === 2)
+      return r.fulfill({
+        status: 429,
+        headers: { 'Retry-After': '2' },
+        json: { error: 'queue_full' },
+      });
+    return r.fulfill({ status: 409, json: { error: 'version_conflict' } });
+  });
+  await page.goto(path);
+  const submit = page.getByRole('button', { name: 'Получить', exact: true });
+  await submit.click();
+  for (const { name } of parameters) {
+    await expect(page.getByText('Ошибка ' + name)).toBeVisible();
+    await page.getByLabel(name).fill('Юг');
+  }
+  await submit.click();
+  await expect(page.getByText(/Очередь заполнена/)).toBeVisible();
+  await expect(submit).toBeDisabled();
+  await expect(submit).toBeEnabled();
+  await submit.click();
+  await page.getByRole('button', { name: 'Обновить отчёт' }).click();
+  await expect(page.getByLabel('city')).toBeVisible();
+  expect(keys).toHaveLength(3);
+  expect(new Set(keys).size).toBe(3);
+});
+
+test('@F16 сервер обнаружил отвязку, после проверки профиля перечитываем отчёт', async ({
+  page,
+}) => {
+  let reads = 0,
+    posts = 0;
+  await page.route('**/api/v1/auth/{sessions,tokens}', (r) =>
+    r.fulfill({ json: { items: [], total: 0 } }),
+  );
+  await page.route('**/api/v1' + path, (r) => {
+    reads++;
+    return r.fulfill({ json: report });
+  });
+  await page.route(runs, (r) => {
+    posts++;
+    return r.fulfill({ status: 409, json: { error: 'telegram_not_linked', request_id: 'tg-409' } });
+  });
+  await page.goto(path);
+  await page.getByRole('radio', { name: 'В мой Telegram' }).check();
+  await page.getByRole('button', { name: 'Получить', exact: true }).click();
+  await expect(page.getByText('tg-409')).toBeVisible();
+  await page.locator('main a[href="/profile"]').click();
+  await page.getByRole('button', { name: 'Проверить привязку' }).click();
+  await expect(page.getByText('Привязка проверена.')).toBeVisible();
+  await page.getByText(/к отчёту/i).click();
+  await expect(page).toHaveURL(path);
+  await expect(page.getByRole('radio', { name: 'Скачать' })).toBeVisible();
+  expect(reads).toBeGreaterThan(1);
+  expect(posts).toBe(1);
+});
+
+for (const archived of [false, true]) {
+  test('@F16 получение скрыто · ' + (archived ? 'архив' : 'выключен'), async ({ page }) => {
+    await page.route('**/api/v1/auth/me', (r) => r.fulfill({ json: { ...me, role: 'editor' } }));
+    const nodes = report.outputs.map(({ node_id, title, formats }) => ({
+      id: node_id,
+      component: 'snk.report',
+      properties: { title, formats },
+    }));
+    await page.route('**/api/v1' + path, (r) =>
+      r.fulfill({
+        json: {
+          id: report.id,
+          revision: 1,
+          archived,
+          dsl: { name: report.name, title: report.title, active: archived, nodes },
+        },
+      }),
+    );
+    await page.goto(path);
+    await expect(page.getByRole('link', { name: /north/ })).toBeVisible();
+    await expect(page.getByRole('radio', { name: 'Скачать' })).toHaveCount(0);
+  });
+}
+
+test('@F16 поздний ответ не открывает запуск после ухода', async ({ page }) => {
+  const requests = await receive(page);
+  let release!: () => void;
+  const wait = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route(runs, async (r) => {
+    await wait;
+    await r.fallback();
+  });
+  await page.route('**/api/v1/reports?*', (r) => r.fulfill({ json: { items: [], total: 0 } }));
+  const pending = page.waitForRequest(runs);
+  await page.getByRole('button', { name: 'Получить', exact: true }).click();
+  await pending;
+  await page.getByRole('link', { name: 'К каталогу' }).click();
+  await expect(page).toHaveURL('/reports');
+  release();
+  await expect.poll(() => requests.length).toBe(1);
+  await expect(page.getByRole('searchbox')).toBeVisible();
+  await expect(page).toHaveURL('/reports');
+});
+
+test('@F16 ошибки получения не скрывают последующую ошибку живого отчёта', async ({ page }) => {
+  const data = {
+    ...report,
+    live_enabled: true,
+    cache_ttl_minutes: 10,
+    parameters: [{ name: 'city', title: 'Город', type: 'string', required: true }],
+    outputs: [{ node_id: 'sales', title: 'Сводка', formats: ['html'] }],
+  };
+  await page.route('**/api/v1' + path, (r) => r.fulfill({ json: data }));
+  for (const [url, message] of [
+    [runs, 'Ошибка получения'],
+    ['**/dashboards/sales/live', 'Ошибка просмотра'],
+  ] as const) {
+    await page.route(url, (r) =>
+      r.fulfill({
+        status: 422,
+        json: {
+          error: 'validation_failed',
+          fields: [{ path: '/params/city', code: 'invalid', message }],
+        },
+      }),
+    );
+  }
+  await page.goto(path);
+  const city = page.getByLabel('Город');
+  await city.fill('Москва');
+  await page.locator('summary').filter({ hasText: 'Получить' }).click();
+  await page.getByRole('button', { name: 'Получить', exact: true }).click();
+  await expect(city).toHaveAccessibleDescription(/Ошибка получения/);
+  await city.fill('Казань');
+  await page.getByRole('button', { name: 'Применить' }).click();
+  await expect(city).toHaveAccessibleDescription(/Ошибка просмотра/);
+});
+
+test('@F16 отчёт выключен во время выбора выходов', async ({ page }) => {
+  await page.route(runs, (r) => r.fulfill({ status: 409, json: { error: 'report_inactive' } }));
+  await page.goto(path);
+  await page.getByRole('button', { name: 'Получить', exact: true }).click();
+  await expect(page.getByText(/Отчёт выключен/)).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Обновить отчёт' })).toBeVisible();
+  await expect(page.getByRole('radio', { name: 'Скачать' })).toHaveCount(0);
+});
+
+test('@F16 после отвязки нельзя повторить исходную отправку Telegram даже при выборе файла', async ({
+  page,
+}) => {
+  const requests = await receive(page);
+  await page.route(runs, (r) => r.abort(), { times: 1 });
+  await page.getByRole('radio', { name: 'В мой Telegram' }).check();
+  await page.getByRole('button', { name: 'Получить', exact: true }).click();
+  const retry = page.getByRole('button', { name: 'Повторить исходный запрос' });
+  await expect(retry).toBeEnabled();
+  await page.route('**/api/v1/auth/me', (r) =>
+    r.fulfill({ json: { ...me, telegram_linked: false } }),
+  );
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await expect(page.getByRole('link', { name: /Привязать Telegram/ })).toBeVisible();
+  await page.getByRole('radio', { name: 'Скачать' }).check();
+  await expect(retry).toBeDisabled();
+  await expect(page.getByRole('button', { name: 'Получить заново' })).toBeEnabled();
+  expect(requests).toHaveLength(0);
+});

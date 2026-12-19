@@ -4,22 +4,16 @@ import { useLayoutEffect, useRef, useState, type ComponentProps } from 'react';
 import { useLocation } from 'react-router';
 import { loadLive, readReport } from '../../../entities/report';
 import { can, useSession, useSessionState } from '../../../entities/session';
-import { Parameters, type ParameterDraft } from '../../../features/report-parameters';
+import type { ParameterDraft } from '../../../features/report-parameters';
 import type { readError } from '../../../shared/api';
 import { RequestId } from '../../../shared/ui/RequestId';
 import { liveContext, type ShowAction } from '../model/filters';
 import { intervals, schedule } from '../model/refresh';
 import { checkFrame, Frame, resultPath } from './Frame';
+import { Receive } from './Receive';
 import styles from './Report.module.css';
 
-type Props = {
-  form: ComponentProps<typeof Parameters> & {
-    reportId: string;
-    onUnavailable: (error: Error) => void;
-  };
-  node: string;
-  title: string;
-  revision: string;
+type Props = ComponentProps<typeof Receive> & {
   ttl: number;
   onDisabled: () => void;
   showAction: ShowAction;
@@ -43,14 +37,15 @@ type LiveState = {
 
 export function Live({
   form,
-  node,
-  title,
+  selected,
+  outputs,
   revision,
   ttl,
   onDisabled,
   showAction,
   initialInterval = 0,
 }: Props) {
+  const { node_id: node, title } = selected;
   const { reportId: id, onUnavailable } = form;
   const { version } = useSessionState();
   const full = can(useSession(), 'edit_reports');
@@ -216,15 +211,20 @@ export function Live({
   const editable = form.fields.length > 0 || form.presets;
   return (
     <section className={styles.history} aria-label="Живой отчёт">
-      <Parameters
-        {...form}
-        initial={state.input ?? form.initial}
-        remember={(input) => save({ input })}
-        errors={error?.fields}
-        errorsFor={applied}
-        onSnapshot={setDraft}
-        locked={!!until || (pending && draft === applied)}
-        onApply={(json) => void start(json)}
+      <Receive
+        selected={selected}
+        outputs={outputs}
+        revision={revision}
+        form={{
+          ...form,
+          initial: state.input ?? form.initial,
+          remember: (input) => save({ input }),
+          errors: error?.fields,
+          errorsFor: applied,
+          onSnapshot: setDraft,
+          locked: !!until || (pending && draft === applied),
+          onApply: (json) => void start(json),
+        }}
       />
       <button
         className={!editable ? styles.primary : undefined}

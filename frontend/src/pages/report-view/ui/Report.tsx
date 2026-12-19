@@ -1,26 +1,16 @@
 import { skipToken, useQuery, useQueryClient } from '@tanstack/react-query';
-import {
-  ArrowLeft,
-  ChevronRight,
-  CircleAlert,
-  FileDown,
-  LoaderCircle,
-  PauseCircle,
-} from 'lucide-react';
+import { ArrowLeft, ChevronRight, CircleAlert, LoaderCircle, PauseCircle } from 'lucide-react';
 import { useId, useLayoutEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { Link, useLocation, useNavigate } from 'react-router';
 import { readReport, selectOutput } from '../../../entities/report';
 import { JournalLink } from '../../../entities/run';
-import {
-  displayedPeriod,
-  Parameters,
-  type ParameterDraft,
-} from '../../../features/report-parameters';
+import { displayedPeriod, type ParameterDraft } from '../../../features/report-parameters';
 import { can, useSession, useSessionState } from '../../../entities/session';
 import { linkTo } from '../../../shared/routes';
 import { RequestId } from '../../../shared/ui/RequestId';
 import type { ShowAction } from '../model/filters';
+import { Receive } from './Receive';
 import { Live } from './Live';
 import { History } from './History';
 import styles from './Report.module.css';
@@ -48,6 +38,7 @@ export function Report({
   const denied =
     failure === path ||
     failure === path + '/view-status' ||
+    failure === path + '/runs' ||
     failure?.startsWith(path + '/dashboards/');
   const queries = useQueryClient();
   const failureKey = ['report-unavailable', version, id, key];
@@ -140,15 +131,6 @@ export function Report({
     presets: data.presets,
     defaultPeriod: data.defaultPeriod,
   };
-  const parameters =
-    !now &&
-    form &&
-    selected &&
-    data?.active &&
-    !data.archived &&
-    (data.presets || data.parameters.length > 0) ? (
-      <Parameters key={JSON.stringify([version, id, data.revision])} {...form} />
-    ) : null;
   const back = (
     <>
       <ArrowLeft size={15} aria-hidden />К каталогу
@@ -268,13 +250,14 @@ export function Report({
               <PauseCircle size={15} aria-hidden /> Живой режим выключен. Открыта история.
             </p>
           )}
-          {selected?.dashboard && parameters ? (
-            <details className={styles.receipt}>
-              <summary>Параметры нового получения</summary>
-              {parameters}
-            </details>
-          ) : (
-            parameters
+          {!now && form && selected && data.active && !data.archived && (
+            <Receive
+              key={data.revision}
+              form={form}
+              selected={selected}
+              outputs={data.outputs}
+              revision={data.revision}
+            />
           )}
           {!selected ? (
             <p role="alert" ref={missing} tabIndex={-1}>
@@ -284,8 +267,8 @@ export function Report({
             <Live
               key={data.revision}
               form={form}
-              node={selected.node_id}
-              title={selected.title}
+              selected={selected}
+              outputs={data.outputs}
               revision={data.revision}
               ttl={data.liveTtl}
               showAction={showAction}
@@ -301,15 +284,7 @@ export function Report({
               showAction={showAction}
               onUnavailable={setUnavailable}
             />
-          ) : (
-            data.active &&
-            !data.archived && (
-              <p role="status">
-                <FileDown size={15} aria-hidden /> Получение · {selected.title} ·{' '}
-                {selected.formats.join(', ').toUpperCase()}
-              </p>
-            )
-          )}
+          ) : null}
         </>
       )}
     </div>
