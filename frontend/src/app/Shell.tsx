@@ -2,6 +2,7 @@ import { MantineProvider } from '@mantine/core';
 import { useMediaQuery } from '@mantine/hooks';
 import {
   CircleAlert,
+  Cable,
   KeyRound,
   Files,
   History,
@@ -29,6 +30,7 @@ import { RequestId } from '../shared/ui/RequestId';
 import {
   Access,
   Catalog,
+  Connections,
   Journal,
   Run,
   Report,
@@ -180,6 +182,7 @@ function SessionPage({ themeButton }: { themeButton: ReactNode }) {
             password: KeyRound,
             reports: Files,
             own_runs: History,
+            read_resources: Cable,
           }[action];
           return (
             <NavLink key={path} to={path} onClick={() => drawer.current?.close()}>
@@ -327,7 +330,7 @@ function SessionPage({ themeButton }: { themeButton: ReactNode }) {
               node={new URLSearchParams(search).get('node_id') ?? undefined}
             />
           )}
-          {page === 'own_runs' && draft && (
+          {(page === 'own_runs' || page === 'connections') && draft && (
             <NavLink
               onClick={() => void check()}
               to={
@@ -339,6 +342,10 @@ function SessionPage({ themeButton }: { themeButton: ReactNode }) {
           )}
           {page === 'own_runs' &&
             (objectId ? <Run key={key} id={objectId} /> : <Journal key={key} />)}
+          {(page === 'connections' ||
+            (page === 'checking' && version > 0 && pathname.startsWith('/connections/'))) && (
+            <Connections key={key} id={objectId} />
+          )}
           {page === 'catalog' && (
             <Catalog key={key} copyDraft={copyDraft} archived={path === '/reports?archived=true'} />
           )}

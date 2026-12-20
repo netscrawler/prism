@@ -1,3 +1,4 @@
+import { MemoryRouter } from 'react-router';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { expect, it, vi } from 'vitest';
 import { httpReferences, matchesHost, targetHost } from '../api/httpReferences';
@@ -16,15 +17,18 @@ it('показывает умолчание и оставляет неподхо
   } as EditorDictionaries;
   const render = (connection?: string) =>
     renderToStaticMarkup(
-      <Connection
-        component={component}
-        dictionaries={dictionaries}
-        properties={{}}
-        connection={connection}
-        readOnly={false}
-        onChange={() => {}}
-      />,
+      <MemoryRouter>
+        <Connection
+          component={component}
+          dictionaries={dictionaries}
+          properties={{}}
+          connection={connection}
+          readOnly={false}
+          onChange={() => {}}
+        />
+      </MemoryRouter>,
     );
+  expect(render()).toContain('href="/connections"');
   expect(render()).toContain('По умолчанию · default');
   expect(render()).not.toContain('other');
   expect(render('other')).toContain('неподходящий вид');

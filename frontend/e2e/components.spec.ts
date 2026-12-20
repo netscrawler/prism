@@ -32,7 +32,9 @@ async function open(page: Page, nodes: unknown[]) {
     r.fulfill({
       json: {
         total: 1,
-        items: [{ kind: 'http', name: 'api', properties: { base_url: 'https://other.test' } }],
+        items: [
+          { id: '42', kind: 'http', name: 'api', properties: { base_url: 'https://other.test' } },
+        ],
       },
     }),
   );
@@ -251,4 +253,25 @@ test('@F21 CEL в параметрах источника сохраняется
   expect(
     JSON.parse(await page.getByLabel('JSON отчёта').inputValue()).nodes[0].properties.params,
   ).toEqual({ when: '=false' });
+});
+
+test('@F32 возврат из справочника обновляет варианты и сохраняет правку узла', async ({ page }) => {
+  await open(page, [
+    { id: 'db', component: 'src.postgres', connection: 'db', properties: { query: 'select 1' } },
+  ]);
+  await button(page, 'Выбрать db').click();
+  const output = page.getByLabel('Выходная таблица', { exact: true });
+  await output.fill('changed');
+  await output.blur();
+  await page.route('**/api/v1/dictionaries', (r) =>
+    r.fulfill({ json: { connections: [{ name: 'fresh', kind: 'postgres' }] } }),
+  );
+  await page.getByRole('link', { name: 'Справочник подключений' }).click();
+  await page.getByRole('link', { name: 'Вернуться к черновику' }).click();
+  await button(page, 'Схема').click();
+  await button(page, 'Выбрать db').click();
+  await expect(output).toHaveValue('changed');
+  await expect(
+    page.getByLabel('Подключение', { exact: true }).locator('option[value=fresh]'),
+  ).toHaveCount(1);
 });

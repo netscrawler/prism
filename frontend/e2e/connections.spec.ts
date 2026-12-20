@@ -1,0 +1,642 @@
+import { expect, test, type Page, type Request, type Route } from '@playwright/test';
+import { button } from './graph-fixture';
+
+const id = '00000000-0000-4000-8000-000000000002';
+const api = '/api/v1/connections';
+const card = '/connections/' + id;
+const reportID = '00000000-0000-4000-8000-000000000003';
+const runID = '00000000-0000-4000-8000-000000000004';
+const usage = {
+  report_id: reportID,
+  report_name: 'Продажи',
+  archived: true,
+  node_ids: ['sales_source'],
+};
+const field = (page: Page, name: string) => page.locator('form [name="' + name + '"]');
+const text = { type: 'string' };
+const secret = { ...text, 'x-secret': true };
+const integer = { type: 'integer' };
+const object = (properties: object) => ({ type: 'object', properties });
+const schemas = {
+  postgres: object({
+    dsn: secret,
+    max_conns: integer,
+    read_only: { type: 'boolean' },
+    statement_timeout: integer,
+  }),
+  grafana: object({ url: text, token: secret, timeout: integer }),
+  prometheus: object({
+    url: text,
+    bearer_token: secret,
+    basic_auth: object({ user: text, password: secret }),
+    grafana: text,
+    datasource_uid: text,
+    timeout: integer,
+  }),
+  zabbix: object({ url: text, token: secret, timeout: integer }),
+  http: object({
+    auth: text,
+    auth_header: text,
+    base_url: text,
+    headers: { type: 'object', additionalProperties: text },
+    password: secret,
+    timeout: integer,
+    token: secret,
+    user: text,
+  }),
+  metabase: object({ domain: text }),
+  jira: object({ JiraHost: text, AuthToken: secret, Timeout: integer }),
+  appmetrica: object({ OAuthToken: secret, Timeout: integer }),
+};
+
+async function session(page: Page, role = 'admin') {
+  await page.route('**/api/v1/dictionaries', (r) =>
+    r.fulfill({
+      json: {
+        connections: [{ name: 'graf', kind: 'grafana' }],
+        connection_schemas: role === 'admin' ? schemas : undefined,
+        export_formats: [],
+        block_formats: {},
+        palette: [],
+        style_presets: {},
+        recipient_types: [],
+        period_presets: [],
+        recipients: [],
+        chats: [],
+        crons: [],
+        scripts: [],
+        secrets: [],
+      },
+    }),
+  );
+  await page.route('**/api/v1/auth/me', (r) =>
+    r.fulfill({
+      json: {
+        id,
+        login: 'anna',
+        display_name: 'Анна Волкова',
+        email: '',
+        role,
+        source: 'local',
+        permissions: [],
+        groups: [],
+        must_change_password: false,
+        telegram_linked: false,
+        csrf_token: 'csrf',
+        report_timezone: 'Europe/Moscow',
+      },
+    }),
+  );
+}
+
+test('@F32 каталог подключений администратора', async ({ page }) => {
+  await session(page);
+  await page.route('**' + api + '*', (r) =>
+    r.fulfill({ json: { items: [], total: 0, limit: 50, offset: 0 } }),
+  );
+  await page.goto('/connections');
+  await expect(page.getByRole('link', { name: 'Создать подключение' })).toBeVisible();
+  await expect(page.getByText('Подключений пока нет.')).toBeVisible();
+  await page.getByLabel('Поиск', { exact: true }).fill('нет совпадений');
+  await expect(page.getByText('По заданным условиям ничего не найдено.')).toBeVisible();
+  await button(page, 'Сбросить').click();
+  await expect(page.getByLabel('Поиск', { exact: true })).toHaveValue('');
+});
+
+const existing = {
+  id,
+  kind: 'grafana',
+  name: 'monitor',
+  revision: 1,
+  source: 'db',
+  properties: { url: 'https://monitor.example' },
+  secrets: { token: true },
+  usages: [usage],
+  run_ids: [runID],
+};
+
+async function detail(page: Page, role = 'admin') {
+  await session(page, role);
+  await page.route('**' + api + '*', (r) => r.fulfill({ json: { items: [existing], total: 1 } }));
+  await page.route('**' + api + '/' + id, (r) =>
+    r.fulfill({ json: existing, headers: { ETag: '"original"' } }),
+  );
+}
+
+test('@F32 редактор возвращается к поиску без доступа к записи и проверкам', async ({ page }) => {
+  await detail(page, 'editor');
+  const writes: string[] = [];
+  page.on('request', (req) => {
+    if (req.method() !== 'GET') writes.push(req.url());
+  });
+  await page.goto('/connections');
+  await expect(page.getByRole('link', { name: 'monitor' })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Создать подключение' })).toHaveCount(0);
+  await page.getByLabel('Поиск', { exact: true }).fill('monitor');
+  const filtered = page.waitForRequest((req) => {
+    const url = new URL(req.url());
+    return (
+      url.pathname === api &&
+      url.searchParams.get('q') === 'monitor' &&
+      url.searchParams.get('kind') === 'grafana' &&
+      url.searchParams.get('offset') === '0'
+    );
+  });
+  await page.getByRole('combobox', { name: 'Вид', exact: true }).selectOption('grafana');
+  await filtered;
+  await page.getByRole('link', { name: 'monitor' }).click();
+  await expect(page).toHaveURL(card);
+  await expect(page.getByText('Задано', { exact: true })).toBeVisible();
+  await expect(page.locator('main')).toContainText('sales_source');
+  await expect(page.locator('a[href="/reports/' + reportID + '/edit"]')).toContainText('Продажи');
+  await expect(page.locator('a[href="/runs/' + runID + '"]')).toBeVisible();
+  await expect(page.getByRole('button', { name: /Сохранить|Проверить|Удалить/ })).toHaveCount(0);
+  await button(page, 'К списку подключений').click();
+  await expect(page.getByLabel('Поиск', { exact: true })).toHaveValue('monitor');
+  await expect(page.getByRole('combobox', { name: 'Вид', exact: true })).toHaveValue('grafana');
+  expect(page.url()).not.toContain('monitor');
+  expect(writes).toEqual([]);
+});
+
+test('@F32 зритель не запрашивает подключение по прямой ссылке', async ({ page }) => {
+  await session(page, 'viewer');
+  await page.route('**/api/v1/reports*', (r) => r.fulfill({ json: { items: [], total: 0 } }));
+  const requests: string[] = [];
+  page.on('request', (req) => {
+    if (req.url().includes(api)) requests.push(req.url());
+  });
+  await page.goto(card);
+  await expect(page).toHaveURL('/reports');
+  await expect(page.getByRole('link', { name: 'Подключения' })).toHaveCount(0);
+  expect(requests).toEqual([]);
+});
+
+async function remove(page: Page) {
+  await button(page, 'Удалить').click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog.getByRole('button', { name: 'Отмена' })).toBeFocused();
+  await dialog.getByRole('button', { name: /Удалить/ }).click();
+}
+
+const token = 'fixture-private-32';
+const host = 'https://source.example';
+const cases = [
+  ['postgres', 'max_conns', 4, 'dsn'],
+  ['grafana', 'url', host, 'token'],
+  ['prometheus', 'url', host, 'bearer_token'],
+  ['zabbix', 'url', host, 'token'],
+  ['http', 'base_url', host, 'token'],
+  ['metabase', 'domain', host, ''],
+  ['jira', 'JiraHost', host, 'AuthToken'],
+  ['appmetrica', 'Timeout', 1000000000, 'OAuthToken'],
+] as const;
+
+for (const [kind, property, value, key] of cases) {
+  test(
+    '@F32 ' + kind + ' · создание, две проверки, изменение и защита удаления',
+    async ({ page }) => {
+      await session(page);
+      const writes: Request[] = [];
+      const name = 'source-' + kind;
+      const record = {
+        id,
+        kind,
+        name,
+        source: 'db',
+        revision: 0,
+        properties: { [property]: value },
+        secrets: key ? { [key]: true } : {},
+        usages: [],
+      };
+      const headers = () => ({ ETag: '"connection:' + id + ':' + record.revision + '"' });
+      const draft = { kind, name, properties: { [property]: value } };
+      let inUse = true;
+      await page.route(/\/api\/v1\/connections(?:[/?]|$)/, (r) => {
+        const req = r.request();
+        const path = new URL(req.url()).pathname;
+        if (req.method() === 'GET') {
+          if (path === api + '/' + id) return r.fulfill({ json: record, headers: headers() });
+          const items = record.revision ? [record] : [];
+          return r.fulfill({ json: { items, total: items.length } });
+        }
+        writes.push(req);
+        expect(req.headers()['x-csrf-token']).toBe('csrf');
+        if (path === api + '/test') return r.fulfill({ json: { ok: true, latency_ms: 317 } });
+        if (path === api + '/' + id + '/test')
+          return r.fulfill({
+            json: { ok: false, latency_ms: 10000, error: { code: 'timeout', message: 'timeout' } },
+          });
+        if (req.method() === 'POST') {
+          expect(path).toBe(api);
+          record.revision++;
+          return r.fulfill({ status: 201, json: record, headers: headers() });
+        }
+        expect(path).toBe(api + '/' + id);
+        expect(req.headers()['if-match']).toBe(headers().ETag);
+        if (req.method() === 'PUT') {
+          record.revision++;
+          record.properties = req.postDataJSON().properties;
+          return r.fulfill({ json: { ...record, affected_reports: [usage] }, headers: headers() });
+        }
+        if (inUse)
+          return r.fulfill({
+            status: 409,
+            json: {
+              error: 'resource_in_use',
+              truncated: true,
+              dependencies: [{ type: 'run', id: runID }],
+            },
+          });
+        record.revision = 0;
+        return r.fulfill({ status: 204 });
+      });
+      await page.goto('/connections/new');
+      await page.getByRole('combobox', { name: 'Вид', exact: true }).selectOption(kind);
+      await page.getByLabel('Имя', { exact: true }).fill(name);
+      await field(page, property).fill(String(value));
+      if (key) await field(page, key).fill(token);
+      await button(page, 'Проверить введённое').click();
+      await expect(page.getByText(/Проверка пройдена/)).toBeVisible();
+      await expect(page.locator('main')).toContainText('317');
+      expect(record.revision).toBe(0);
+      await button(page, 'Сохранить').click();
+      await expect(page).toHaveURL(card);
+      await expect(field(page, property)).toHaveValue(String(value));
+      await expect(page.locator('main')).toContainText('Ревизия 1');
+      await expect(page.locator('main')).toContainText('dependency_changed');
+      expect(writes).toHaveLength(2);
+      for (const request of writes) {
+        const body = request.postDataJSON();
+        expect(body).toMatchObject(draft);
+        expect(body.secrets ?? {}).toEqual(key ? { [key]: token } : {});
+        expect(JSON.stringify(body.properties)).not.toContain(token);
+      }
+      expect(await page.content()).not.toContain(token);
+      await expect(page.locator('input[type="password"]')).toHaveCount(0);
+      await button(page, 'Проверить сохранённое').click();
+      await expect(page.getByText(/Превышено время ожидания/)).toBeVisible();
+      expect(writes[2]?.postData()).toBeNull();
+      expect(record.revision).toBe(1);
+      const next = typeof value === 'number' ? value + 1 : value + '/updated';
+      await field(page, property).fill(String(next));
+      await button(page, 'Сохранить').click();
+      await expect(page.locator('main')).toContainText('Ревизия 2');
+      await expect(page.locator('main')).toContainText('Продажи');
+      expect(record.properties[property]).toBe(next);
+      expect(writes[3]?.postDataJSON().secrets ?? {}).toEqual({});
+      await remove(page);
+      await expect(page.locator('a[href="/runs/' + runID + '"]')).toBeVisible();
+      await expect(page.getByText('Показаны не все зависимости.')).toBeVisible();
+      expect(record.revision).toBe(2);
+      inUse = false;
+      await remove(page);
+      await expect(page).toHaveURL('/connections');
+      expect(record.revision).toBe(0);
+      expect(writes.map((r) => r.method())).toEqual([
+        'POST',
+        'POST',
+        'POST',
+        'PUT',
+        'DELETE',
+        'DELETE',
+      ]);
+    },
+  );
+}
+
+test('@F32 проверка введённого требует секрет заново, очистка передаёт null', async ({ page }) => {
+  await detail(page);
+  const writes: Request[] = [];
+  page.on('request', (req) => {
+    if (req.method() !== 'GET') writes.push(req);
+  });
+  await page.route('**' + api + '/test', (r) => r.fulfill({ json: { ok: true, latency_ms: 17 } }));
+  const server = structuredClone(existing);
+  await page.route('**' + api + '/' + id, (r) => {
+    if (r.request().method() === 'PUT') {
+      const input = r.request().postDataJSON();
+      server.revision++;
+      server.properties = input.properties;
+      server.secrets.token = !!input.secrets.token;
+    }
+    return r.fulfill({ json: server, headers: { ETag: '"v' + server.revision + '"' } });
+  });
+  await page.goto(card);
+  await field(page, 'url').fill(host);
+  await button(page, 'Проверить введённое').click();
+  await expect(page.locator('main')).toContainText('введите секрет заново');
+  expect(writes).toHaveLength(0);
+  const action = field(page, 'action.token');
+  await action.selectOption('replace');
+  await field(page, 'token').fill(token);
+  await button(page, 'Проверить введённое').click();
+  await expect(page.getByText(/Проверка пройдена/)).toBeVisible();
+  expect(writes[0]?.postDataJSON()).toMatchObject({
+    properties: { url: host },
+    secrets: { token },
+  });
+  await button(page, 'Сохранить').click();
+  await expect(page.locator('main')).toContainText('Ревизия 2');
+  expect(writes[1]?.postDataJSON().secrets).toEqual({ token });
+  await action.selectOption('clear');
+  await button(page, 'Сохранить').click();
+  await expect(page.locator('main')).toContainText('Ревизия 3');
+  expect(writes[2]?.postDataJSON().secrets).toEqual({ token: null });
+  expect(server.secrets.token).toBe(false);
+});
+
+test('@F32 смена вида удаляет старый секрет, вложенная авторизация и Grafana', async ({ page }) => {
+  await session(page);
+  const drafts: object[] = [];
+  await page.route('**' + api + '/test', (r) => {
+    drafts.push(r.request().postDataJSON());
+    return r.fulfill({ json: { ok: true, latency_ms: 12 } });
+  });
+  await page.goto('/connections/new');
+  await page.getByRole('combobox', { name: 'Вид', exact: true }).selectOption('postgres');
+  await field(page, 'dsn').fill('discard-this');
+  await page.getByRole('combobox', { name: 'Вид', exact: true }).selectOption('prometheus');
+  await page.getByLabel('Имя', { exact: true }).fill('metrics');
+  await field(page, 'url').fill(host);
+  await field(page, 'basic_auth.user').fill('reader');
+  await field(page, 'basic_auth.password').fill(token);
+  await button(page, 'Проверить введённое').click();
+  await expect
+    .poll(() => drafts)
+    .toEqual([
+      {
+        kind: 'prometheus',
+        name: 'metrics',
+        properties: { url: host, basic_auth: { user: 'reader' } },
+        secrets: { 'basic_auth.password': token },
+      },
+    ]);
+  await field(page, 'url').clear();
+  await field(page, 'basic_auth.user').clear();
+  await field(page, 'basic_auth.password').clear();
+  await field(page, 'grafana').selectOption('graf');
+  await field(page, 'datasource_uid').fill('metrics_uid');
+  await button(page, 'Проверить введённое').click();
+  await expect
+    .poll(() => drafts[1])
+    .toMatchObject({ properties: { grafana: 'graf', datasource_uid: 'metrics_uid' }, secrets: {} });
+});
+
+test('@F32 общий лимит на две проверки и пауза Retry-After', async ({ page }) => {
+  await detail(page);
+  const checks: string[] = [];
+  await page.route(/\/api\/v1\/connections\/(?:[^/]+\/)?test$/, (r) => {
+    checks.push(new URL(r.request().url()).pathname);
+    if (checks.length === 11)
+      return r.fulfill({
+        status: 429,
+        headers: { 'Retry-After': '60' },
+        json: { error: 'rate_limited' },
+      });
+    return r.fulfill({ json: { ok: true, latency_ms: checks.length } });
+  });
+  await page.goto(card);
+  await field(page, 'action.token').selectOption('replace');
+  await field(page, 'token').fill(token);
+  const draft = button(page, 'Проверить введённое');
+  const saved = button(page, 'Проверить сохранённое');
+  for (let i = 0; i < 11; i++) {
+    const response = page.waitForResponse(/\/api\/v1\/connections\/(?:[^/]+\/)?test$/);
+    await (i % 2 ? draft : saved).click();
+    expect((await response).status()).toBe(i === 10 ? 429 : 200);
+  }
+  await expect(page.getByText(/Повторите через/)).toBeVisible();
+  await expect(saved).toBeDisabled();
+  await expect(draft).toBeDisabled();
+  expect(checks).toEqual(
+    Array.from({ length: 11 }, (_, i) => api + (i % 2 ? '' : '/' + id) + '/test'),
+  );
+});
+
+for (const [status, error] of [
+  [409, 'version_conflict'],
+  [428, 'if_match_required'],
+] as const) {
+  test('@F32 ручной перенос после ' + status, async ({ page }) => {
+    await session(page);
+    const matches: string[] = [];
+    let delayed: Route | undefined;
+    const server = structuredClone(existing);
+    await page.route('**' + api + '/' + id, (r) => {
+      const req = r.request();
+      if (status === 409 && req.method() === 'GET' && matches.length === 1 && !delayed) {
+        delayed = r;
+        return;
+      }
+      if (req.method() === 'GET')
+        return r.fulfill({ json: server, headers: { ETag: '"v' + server.revision + '"' } });
+      matches.push(req.headers()['if-match']!);
+      server.revision++;
+      if (matches.length === 1) {
+        server.properties.url = 'https://changed.example';
+        return r.fulfill({ status, json: { error } });
+      }
+      server.properties = req.postDataJSON().properties;
+      return r.fulfill({ json: { ...server, affected_reports: [] } });
+    });
+    await page.goto(card);
+    await field(page, 'url').fill(host);
+    await button(page, 'Сохранить').click();
+    if (status === 409) {
+      await expect.poll(() => !!delayed).toBe(true);
+      const verified = page.waitForResponse('**/api/v1/auth/me');
+      await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+      await verified;
+      await delayed!.abort();
+    }
+    await expect(page.getByText('На сервере · Ревизия 2')).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Сравните изменения' })).toBeVisible();
+    await expect(field(page, 'url')).toHaveValue(host);
+    await button(page, 'Применить к новой ревизии').click();
+    expect(matches).toEqual(['"v1"']);
+    await button(page, 'Сохранить').click();
+    await expect.poll(() => matches).toEqual(['"v1"', '"v2"']);
+    expect(server.properties.url).toBe(host);
+  });
+}
+
+test('@F32 после удаления последней строки открывается предыдущая страница', async ({ page }) => {
+  await detail(page);
+  let total = 51;
+  await page.route('**' + api + '*', (r) => {
+    const params = new URL(r.request().url()).searchParams;
+    expect(params.get('limit')).toBe('50');
+    const items =
+      params.get('offset') === '50'
+        ? total === 51
+          ? [existing]
+          : []
+        : [{ ...existing, id: reportID, name: 'first' }];
+    return r.fulfill({ json: { items, total } });
+  });
+  await page.route('**' + api + '/' + id, (r) => {
+    if (r.request().method() === 'GET')
+      return r.fulfill({
+        json: { ...existing, usages: [], run_ids: [] },
+        headers: { ETag: '"original"' },
+      });
+    expect(r.request().method()).toBe('DELETE');
+    total--;
+    return r.fulfill({ status: 204 });
+  });
+  await page.goto('/connections');
+  await button(page, 'Далее').click();
+  await page.getByRole('link', { name: 'monitor' }).click();
+  await remove(page);
+  await expect(page.getByText('Всего: 50')).toBeVisible();
+  await expect(page.getByRole('link', { name: 'first' })).toBeVisible();
+  expect(total).toBe(50);
+});
+
+test('@F32 после неопределённого POST сверяет имя и вид без повторной записи', async ({ page }) => {
+  await session(page);
+  const methods: string[] = [];
+  await page.route('**' + api + '*', (r) => {
+    const req = r.request();
+    methods.push(req.method());
+    if (req.method() === 'POST')
+      return r.fulfill({ status: 500, json: { error: 'internal_error' } });
+    const params = new URL(req.url()).searchParams;
+    expect(params.get('q')).toBe(existing.name);
+    expect(params.get('kind')).toBe(existing.kind);
+    return r.fulfill({ json: { total: 1, items: [existing] } });
+  });
+  await page.goto('/connections/new');
+  await page.getByRole('combobox', { name: 'Вид', exact: true }).selectOption(existing.kind);
+  await page.getByLabel('Имя', { exact: true }).fill(existing.name);
+  await field(page, 'url').fill(existing.properties.url);
+  await button(page, 'Сохранить').click();
+  await expect(page.getByRole('link', { name: 'Сверить настройки' })).toHaveAttribute('href', card);
+  expect(methods).toEqual(['POST', 'GET']);
+});
+
+test('@F32 поздний ответ проверки не меняет другой черновик', async ({ page }) => {
+  await detail(page);
+  let finish!: () => void;
+  const wait = new Promise<void>((resolve) => {
+    finish = resolve;
+  });
+  const path = '**' + api + '/' + id + '/test';
+  await page.route(path, async (r) => {
+    await wait;
+    await r.fulfill({ json: { ok: true, latency_ms: 317 } });
+  });
+  await page.goto(card);
+  const request = page.waitForRequest(path);
+  const saved = button(page, 'Проверить сохранённое');
+  await saved.click();
+  await request;
+  await expect(saved).toBeDisabled();
+  await button(page, 'К списку подключений').click();
+  await page.getByRole('link', { name: 'Создать подключение' }).click();
+  await page.getByLabel('Имя', { exact: true }).fill('other');
+  const response = page.waitForResponse(path);
+  finish();
+  await response;
+  await expect(page.getByLabel('Имя', { exact: true })).toHaveValue('other');
+  await expect(page.getByText(/Проверка пройдена/)).toHaveCount(0);
+});
+
+test('@F32 после сбоя чтения за успешной записью форма берёт свойства свежей ревизии', async ({
+  page,
+}) => {
+  await session(page);
+  let reads = 0;
+  const writes: Request[] = [];
+  const fresh = { url: 'https://new.example', timeout: 23 };
+  await page.route('**' + api + '/' + id, (r) => {
+    if (r.request().method() === 'PUT') {
+      writes.push(r.request());
+      return r.fulfill({ json: { ...existing, revision: 2 } });
+    }
+    reads++;
+    if (reads === 2) return r.fulfill({ status: 500, json: { error: 'internal_error' } });
+    return r.fulfill({
+      json: reads === 1 ? existing : { ...existing, revision: 3, properties: fresh },
+      headers: { ETag: '"v' + reads + '"' },
+    });
+  });
+  await page.goto(card);
+  await field(page, 'url').fill(host);
+  await button(page, 'Сохранить').click();
+  await button(page, 'Повторить загрузку').click();
+  await expect(field(page, 'url')).toHaveValue(fresh.url);
+  await button(page, 'Сохранить').click();
+  await expect.poll(() => writes.length).toBe(2);
+  expect(writes[1]?.headers()['if-match']).toBe('"v3"');
+  expect(writes[1]?.postDataJSON().properties).toEqual(fresh);
+});
+
+test('@F32 смена роли закрывает секрет и команды администратора', async ({ page }) => {
+  await detail(page);
+  await page.goto(card);
+  await field(page, 'action.token').selectOption('replace');
+  await field(page, 'token').fill(token);
+  await session(page, 'editor');
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await expect(page.getByText(/Только чтение/)).toBeVisible();
+  await expect(page.locator('input[type=password]')).toHaveCount(0);
+  await expect(button(page, 'Сохранить')).toHaveCount(0);
+  expect(
+    await page.evaluate(() =>
+      JSON.stringify([localStorage, sessionStorage, history.state, document.body.innerText]),
+    ),
+  ).not.toContain(token);
+});
+
+test('@F32 возврат из менеджера паролей сохраняет ввод в той же сессии', async ({ page }) => {
+  await detail(page);
+  await page.goto(card);
+  await field(page, 'url').fill(host);
+  await field(page, 'action.token').selectOption('replace');
+  await field(page, 'token').fill(token);
+  const verified = page.waitForResponse('**/api/v1/auth/me');
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await verified;
+  await expect(field(page, 'url')).toHaveValue(host);
+  await expect(field(page, 'token')).toHaveValue(token);
+});
+
+test('@F32 несовместимые свойства не раскрывают секрет', async ({ page }) => {
+  await session(page);
+  await page.route('**' + api + '/' + id, (r) =>
+    r.fulfill({ json: { ...existing, properties: { token } }, headers: { ETag: '"original"' } }),
+  );
+  await page.goto(card);
+  await expect(page.getByRole('alert')).toBeVisible();
+  await expect(page.locator('main')).not.toContainText(token);
+  await expect(button(page, 'Сохранить')).toHaveCount(0);
+});
+test('@F32 валидация URL и заголовка переводит фокус без показа ответа', async ({ page }) => {
+  await session(page);
+  await page.route('**' + api, (r) =>
+    r.fulfill({
+      status: 422,
+      json: {
+        error: 'validation_failed',
+        fields: ['/properties/base_url', '/properties/headers/test'].map((path) => ({
+          path,
+          code: 'invalid',
+          message: 'private-marker',
+        })),
+      },
+    }),
+  );
+  await page.goto('/connections/new');
+  await page.getByLabel('Вид', { exact: true }).selectOption('http');
+  await page.getByLabel('Имя', { exact: true }).fill('source');
+  await field(page, 'base_url').fill('https://example.test');
+  await button(page, 'Добавить заголовок').click();
+  await field(page, 'headerName').fill('test');
+  await button(page, 'Сохранить').click();
+  await expect(field(page, 'base_url')).toBeFocused();
+  await expect(page.getByText('Проверьте поле.', { exact: true })).toHaveCount(2);
+  await button(page, 'Открытые заголовки HTTP').click();
+  await expect(field(page, 'headerName')).toBeFocused();
+  await expect(page.locator('main')).not.toContainText('private-marker');
+});

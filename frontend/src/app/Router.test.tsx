@@ -107,3 +107,14 @@ it('связывает положение списка с записью ист�
   session.stop();
   vi.unstubAllGlobals();
 });
+
+it('открывает справочник подключений редактору, создание только администратору', () => {
+  for (const path of ['/connections', '/connections/42']) {
+    expect(permittedPage(path, editor)?.action).toBe('read_resources');
+    expect(permittedPage(path, { ...editor, role: 'viewer' })).toBeUndefined();
+  }
+  expect(permittedPage('/connections/new', editor)).toBeUndefined();
+  expect(permittedPage('/connections/new', { ...editor, role: 'admin' })?.action).toBe(
+    'manage_resources',
+  );
+});

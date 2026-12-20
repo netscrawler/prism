@@ -23,6 +23,9 @@ export const Access = lazy(async () => ({
 export const Versions = lazy(async () => ({
   default: (await import('../pages/report-versions')).Versions,
 }));
+export const Connections = lazy(async () => ({
+  default: (await import('../pages/connections')).Connections,
+}));
 export const Journal = lazy(async () => ({ default: (await import('../pages/runs')).Journal }));
 export const Run = lazy(async () => ({ default: (await import('../pages/run-details')).Run }));
 
@@ -42,11 +45,14 @@ export const navigation = [
   { path: '/profile', label: 'Профиль', action: 'profile' },
   { path: '/password', label: 'Пароль', action: 'password' },
   { path: '/reports', label: 'Отчёты', action: 'reports' },
+  { path: '/connections', label: 'Подключения', action: 'read_resources' },
   { path: '/runs', label: 'Запуски', action: 'own_runs' },
 ] as const satisfies readonly Page[];
 
 export const pages = [
   ...navigation,
+  { path: '/connections/new', label: 'Новое подключение', action: 'manage_resources' },
+  { path: '/connections/:id', label: 'Подключение', action: 'read_resources' },
   { path: '/reports/new', label: 'Новый отчёт', action: 'edit_reports' },
   { path: '/reports/:id/edit', label: 'Редактор отчёта', action: 'edit_reports' },
   { path: '/reports/:id/access', label: 'Доступ к отчёту', action: 'report_access' },

@@ -1,3 +1,4 @@
+import { Link } from 'react-router';
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useSessionState } from '../../../entities/session';
@@ -112,6 +113,7 @@ export function Connection({
               ))}
             </select>
           </label>
+          {!readOnly && <Link to="/connections">Справочник подключений</Link>}
           {unknown && (
             <p className={styles.error}>
               Подключение «{selected}» недоступно или имеет неподходящий вид. Ожидается{' '}

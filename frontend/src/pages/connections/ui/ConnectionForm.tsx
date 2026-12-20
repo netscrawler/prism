@@ -1,0 +1,320 @@
+import { useEffect, useRef, useState } from 'react';
+import type {
+  Connection,
+  ConnectionKind,
+  ConnectionInputWritable,
+  EditorDictionaries,
+  FieldError,
+} from '../../../shared/api';
+import { connectionFields, connectionInput, requiredField } from '../model/form';
+import { kindNames } from '../model/kinds';
+import { SecretField } from './SecretField';
+import styles from './ConnectionForm.module.css';
+
+type Props = {
+  connection?: Connection;
+  dictionaries: EditorDictionaries;
+  onSubmit: (body: ConnectionInputWritable, test: boolean) => void;
+  busy: boolean;
+  fields: FieldError[];
+  onChange?: () => void;
+  disableCheck?: boolean;
+  disableSave?: boolean;
+};
+
+const labels: Record<string, string> = {
+  name: 'Имя',
+  kind: 'Вид',
+  base_url: 'Базовый URL',
+  url: 'URL',
+  JiraHost: 'URL Jira',
+  domain: 'URL Metabase',
+  grafana: 'Подключение Grafana',
+  datasource_uid: 'UID источника Grafana',
+  auth: 'Авторизация',
+  auth_header: 'Заголовок авторизации',
+  user: 'Пользователь',
+  password: 'Пароль',
+  'basic_auth.user': 'Пользователь Basic',
+  'basic_auth.password': 'Пароль Basic',
+  bearer_token: 'Токен Bearer',
+  token: 'Токен',
+  AuthToken: 'Токен Jira',
+  OAuthToken: 'Токен OAuth',
+  dsn: 'Строка подключения (DSN)',
+  read_only: 'Только чтение',
+  max_conns: 'Соединения в пуле',
+  statement_timeout: 'Ожидание запроса, нс',
+  timeout: 'Таймаут, нс',
+  Timeout: 'Таймаут, нс',
+  headers: 'Открытые заголовки HTTP',
+};
+
+const fieldOrder = Object.keys(labels);
+
+const defaults: Record<string, string> = {
+  max_conns: 'По умолчанию 4',
+  statement_timeout: 'По умолчанию 30 с',
+  timeout: 'По умолчанию 30 с',
+  Timeout: '0 — без ограничения',
+};
+
+function Headers({ initial, onChange }: { initial: unknown; onChange: () => void }) {
+  const [rows, setRows] = useState(() =>
+    Object.entries((initial ?? {}) as Record<string, string>).map(([name, value], id) => ({
+      name,
+      value,
+      id,
+    })),
+  );
+  const next = useRef(rows.length);
+  return (
+    <div>
+      <h3>{labels.headers}</h3>
+      <p>Передавайте учётные данные через секретные поля.</p>
+      {rows.map(({ name, value, id }, i) => (
+        <div key={id} className={styles.row}>
+          <label>
+            Имя заголовка {i + 1}
+            <input name="headerName" required defaultValue={name} />
+          </label>
+          <label>
+            Значение заголовка {i + 1}
+            <input name="headerValue" defaultValue={value} />
+          </label>
+          <button
+            type="button"
+            aria-label={'Удалить заголовок ' + (i + 1)}
+            onClick={() => {
+              setRows(rows.filter((r) => r.id !== id));
+              onChange();
+            }}
+          >
+            Удалить
+          </button>
+        </div>
+      ))}
+      <button
+        type="button"
+        name="addHeader"
+        onClick={() => {
+          setRows([...rows, { name: '', value: '', id: next.current++ }]);
+          onChange();
+        }}
+      >
+        Добавить заголовок
+      </button>
+    </div>
+  );
+}
+
+export function ConnectionForm({
+  connection,
+  dictionaries,
+  onSubmit,
+  busy,
+  fields,
+  onChange,
+  disableCheck,
+  disableSave,
+}: Props) {
+  const [kind, setKind] = useState<ConnectionKind>(connection?.kind ?? 'postgres');
+  const [jiraHost, setJiraHost] = useState(String(connection?.properties.JiraHost ?? ''));
+  const [error, setError] = useState<{ path: string; message: string }>();
+  const controls = connectionFields(
+    dictionaries.connection_schemas?.[kind],
+    connection?.properties ?? {},
+    connection?.secrets,
+  );
+  controls?.sort((a, b) => fieldOrder.indexOf(a.path) - fieldOrder.indexOf(b.path));
+  const secrets: Record<string, boolean> = connection?.secrets ?? {};
+  const grafana = dictionaries.connections.filter((c) => c.kind === 'grafana').map((c) => c.name);
+  function changed() {
+    setError(undefined);
+    onChange?.();
+  }
+  const formRef = useRef<HTMLFormElement>(null);
+  const invalid = fields.map((f) =>
+    (f.path || f.field || '')
+      .replace(/^\//, '')
+      .replace(/^(properties|secrets)[./]/, '')
+      .replaceAll('/', '.'),
+  );
+  function focus(path: string) {
+    const form = formRef.current;
+    if (!form) return;
+    if (path === 'headers' || path.startsWith('headers.')) {
+      const inputs = Array.from(form.querySelectorAll<HTMLInputElement>('[name=headerName]'));
+      const key = path.slice('headers.'.length).replaceAll('~1', '/').replaceAll('~0', '~');
+      const target =
+        inputs.find((input) => input.value.trim() === key) ??
+        inputs[0] ??
+        form.elements.namedItem('addHeader');
+      if (target instanceof HTMLElement) target.focus();
+      return;
+    }
+    const target = form.elements.namedItem(path) ?? form.elements.namedItem('action.' + path);
+    if (target instanceof HTMLElement) target.focus();
+  }
+  useEffect(() => {
+    if (!busy && invalid[0]) focus(invalid[0]);
+  }, [fields, busy]);
+  function issue(path: string) {
+    if (error?.path === path) return <p role="alert">{error.message}</p>;
+    return (
+      invalid.some((key) => key === path || (path === 'headers' && key.startsWith('headers.'))) && (
+        <p role="alert">Проверьте поле.</p>
+      )
+    );
+  }
+  function control({ path, type, value, secret }: NonNullable<typeof controls>[number]) {
+    const required = requiredField(kind, path, jiraHost);
+    const label = labels[path] ?? path;
+    if (secret)
+      return (
+        <SecretField
+          path={path}
+          label={label}
+          required={required}
+          stored={connection ? !!secrets[path] : undefined}
+        />
+      );
+    if (type === 'object')
+      return <Headers initial={connection?.properties.headers} onChange={changed} />;
+    const props = { name: path, defaultValue: value, required };
+    let options: Record<string, string> | undefined;
+    if (type === 'boolean') options = { '': 'По умолчанию (да)', true: 'Да', false: 'Нет' };
+    if (path === 'auth')
+      options = { '': 'Без авторизации', basic: 'Basic', bearer: 'Bearer', header: 'Заголовок' };
+    if (path === 'grafana')
+      options = { '': 'Без Grafana', ...Object.fromEntries(grafana.map((name) => [name, name])) };
+    return (
+      <label>
+        {label}
+        {required ? ' *' : ''}
+        {options ? (
+          <select {...props}>
+            {value && !Object.hasOwn(options, value) && (
+              <option value={value}>{value} (недоступно)</option>
+            )}
+            {Object.entries(options).map(([id, title]) => (
+              <option key={id} value={id}>
+                {title}
+              </option>
+            ))}
+          </select>
+        ) : (
+          <input
+            {...props}
+            type={type === 'integer' ? 'number' : 'text'}
+            placeholder={defaults[path]}
+            onChange={path === 'JiraHost' ? (e) => setJiraHost(e.target.value) : undefined}
+          />
+        )}
+      </label>
+    );
+  }
+  return (
+    <form
+      ref={formRef}
+      className={styles.form}
+      method="post"
+      autoComplete="off"
+      onChange={changed}
+      onSubmit={(event) => {
+        event.preventDefault();
+        const test =
+          (event.nativeEvent as SubmitEvent).submitter?.getAttribute('value') === 'check';
+        if (!controls || busy || (test ? disableCheck : disableSave)) return;
+        const form = event.currentTarget;
+        const data = new FormData(form);
+        const result = connectionInput(
+          kind,
+          connection?.name ?? String(data.get('name') ?? ''),
+          controls,
+          data,
+          connection?.secrets,
+          test,
+        );
+        if (result.error) {
+          setError(result.error);
+          focus(result.error.path);
+          return;
+        }
+        onSubmit(result.body, test);
+      }}
+    >
+      <fieldset disabled={busy}>
+        {invalid.length > 0 && (
+          <div role="alert" className={styles.actions}>
+            Проверьте поля
+            {invalid.map((key, i) => {
+              const path = key.startsWith('headers.') ? 'headers' : key;
+              return Object.hasOwn(labels, path) ? (
+                <button key={i} type="button" onClick={() => focus(key)}>
+                  {labels[path]}
+                </button>
+              ) : (
+                <span key={i}>Ошибка в настройках подключения.</span>
+              );
+            })}
+          </div>
+        )}
+        <div className={styles.row}>
+          <div>
+            <label>
+              Имя
+              <input name="name" required readOnly={!!connection} defaultValue={connection?.name} />
+            </label>
+            {issue('name')}
+          </div>
+          <div>
+            <label>
+              Вид
+              <select
+                name="kind"
+                aria-label="Вид"
+                value={kind}
+                disabled={!!connection}
+                onChange={(e) => {
+                  setKind(e.target.value as ConnectionKind);
+                  setJiraHost('');
+                }}
+              >
+                {Object.entries(kindNames).map(([id, title]) => (
+                  <option key={id} value={id}>
+                    {title}
+                  </option>
+                ))}
+              </select>
+            </label>
+            {issue('kind')}
+          </div>
+        </div>
+        {!controls ? (
+          <p role="alert">Схема подключения недоступна или несовместима. Обновите страницу.</p>
+        ) : (
+          <div key={kind} className={styles.fields}>
+            {kind === 'prometheus' && (
+              <p>Укажите прямой URL или выберите Grafana и задайте UID источника.</p>
+            )}
+            {controls.map((field) => (
+              <div key={field.path}>
+                {control(field)}
+                {issue(field.path)}
+              </div>
+            ))}
+            <div className={styles.actions}>
+              <button type="submit" className={styles.save} disabled={disableSave}>
+                Сохранить
+              </button>
+              <button type="submit" value="check" disabled={disableCheck}>
+                Проверить введённое
+              </button>
+            </div>
+          </div>
+        )}
+      </fieldset>
+    </form>
+  );
+}
