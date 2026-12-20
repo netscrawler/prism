@@ -122,7 +122,7 @@ it.each(['/connections', '/secrets', '/scripts'])(
   },
 );
 
-it.each(['chats', 'recipients', 'crons'])(
+it.each(['chats', 'recipients', 'crons', 'alert-rules'])(
   'открывает %s редактору, создание требует права доставки',
   (section) => {
     expect(permittedPage(`/${section}`, editor)?.action).toBe('read_delivery');

@@ -55,6 +55,8 @@ it.each([
   ['/reports/42/access', 'report_access'],
   ['/crons', 'crons'],
   ['/crons/00000000-0000-4000-8000-000000000002', 'crons'],
+  ['/alert-rules', 'alert-rules'],
+  ['/alert-rules/00000000-0000-4000-8000-000000000002', 'alert-rules'],
   ['/reports/42/links', 'report_access'],
   ['/reports/42/edit', 'edit_reports'],
   ['/reports/42/versions', 'versions'],

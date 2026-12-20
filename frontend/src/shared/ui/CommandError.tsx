@@ -1,12 +1,13 @@
 import { CircleAlert } from 'lucide-react';
 import { Link } from 'react-router';
 import type { apiError } from '../api';
-import { linkTo } from '../routes';
+import { linkTo, routePattern } from '../routes';
 import { RequestId } from './RequestId';
 
 type Failure = ReturnType<typeof apiError>;
 
 const paths = {
+  alert_rule: ['Правило оповещений', '/alert-rules/:id'],
   report: ['Отчёт', '/reports/:id/edit'],
   connection: ['Подключение', '/connections/:id'],
   run: ['Запуск', '/runs/:id'],
@@ -25,7 +26,7 @@ export function CommandError({ failure }: { failure: Failure }) {
       {failure.status === 429 && wait > 0 && ' Повторите через ' + wait + ' с.'}
       {failure.dependencies.map(({ type, id }) => (
         <div key={type + id}>
-          {type === 'alert_rule' ? (
+          {type === 'alert_rule' && routePattern('/alert-rules/' + id) !== paths.alert_rule[1] ? (
             'Правило оповещений ' + id
           ) : (
             <Link to={linkTo(paths[type][1], { id })}>

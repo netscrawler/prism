@@ -368,7 +368,10 @@ test('@F36 правило блокирует удаление, после сня
     await dialog.getByRole('button', remove).click();
     if (attempt === 1) {
       const error = page.getByRole('alert').filter({ hasText: max.id });
-      await expect(error).toContainText(/правил/i);
+      await expect(error.getByRole('link', { name: /правил/i })).toHaveAttribute(
+        'href',
+        '/alert-rules/' + max.id,
+      );
       await expect(page.getByText('Показаны не все зависимости.')).toBeVisible();
     }
   }

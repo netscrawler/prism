@@ -1,0 +1,323 @@
+import { expect, test, type Page } from '@playwright/test';
+import { id, session } from './lua-fixture';
+
+const api = '**/api/v1/alert-rules';
+const recipient = id.replace(/2$/, '3');
+const report = id.replace(/2$/, '4');
+const group = id.replace(/2$/, '5');
+const body = {
+  name: 'Ночная смена',
+  enabled: true,
+  scope: { kind: 'all' },
+  events: ['failed', 'partial', 'interrupted', 'recovered'],
+  recipient,
+  cooldown_minutes: 1,
+};
+const rule = { ...body, id, revision: 1 };
+const headers = { ETag: '"rule-v1"' };
+
+async function directories(page: Page) {
+  await page.route('**/api/v1/recipients?*', (r) =>
+    r.fulfill({
+      json: {
+        total: 2,
+        items:
+          new URL(r.request().url()).searchParams.get('offset') === '1'
+            ? [{ id: recipient, name: 'Дежурный', type: 'email' }]
+            : [{ id: report, name: 'Архив', type: 'smb' }],
+      },
+    }),
+  );
+  await page.route('**/api/v1/reports?*', (r) =>
+    r.fulfill({
+      json: {
+        total: 1,
+        items: [{ id: report, name: 'Продажи', title: 'Продажи', archived: false }],
+      },
+    }),
+  );
+  await page.route('**/api/v1/groups', (r) =>
+    r.fulfill({ json: { total: 1, items: [{ id: group, name: 'Смена' }] } }),
+  );
+}
+
+test('@F38 создание, смена охвата, выключение и удаление', async ({ page }) => {
+  await session(page, 'admin');
+  await directories(page);
+  let current = rule;
+  let removed = false;
+  await page.route(api + '?*', (r) => r.fulfill({ json: { items: [], total: 0 } }));
+  await page.route(api, (r) => {
+    expect(r.request().postDataJSON()).toEqual(body);
+    return r.fulfill({ status: 201, headers, json: rule });
+  });
+  await page.route(api + '/' + id, (r) => {
+    if (r.request().method() === 'DELETE') {
+      removed = true;
+      return r.fulfill({ status: 204 });
+    }
+    if (r.request().method() === 'PUT') {
+      expect(r.request().headers()['if-match']).toBe(headers.ETag);
+      expect(r.request().postDataJSON()).toEqual({
+        ...body,
+        enabled: false,
+        cooldown_minutes: 1440,
+      });
+      current = { ...rule, enabled: false, cooldown_minutes: 1440, revision: 2 };
+    }
+    return r.fulfill({ headers, json: current });
+  });
+  await page.goto('/alert-rules/new');
+  await page.getByLabel(/^Имя/).fill(body.name, { timeout: 5000 });
+  await page.getByLabel('Включено').check();
+  const scope = page.getByLabel(/^Охват/);
+  await scope.selectOption('reports');
+  await page.getByLabel('Продажи').check();
+  await scope.selectOption('groups');
+  await expect(page.getByLabel('Смена', { exact: true })).not.toBeChecked();
+  await page.getByLabel('Смена', { exact: true }).check();
+  await scope.selectOption('all');
+  const target = page.getByLabel(/^Получатель/);
+  await target.selectOption(recipient);
+  await expect(target.locator('option')).not.toContainText(['Архив']);
+  for (const name of ['Ошибка', 'Частичный успех', 'Прерывание', 'Восстановление'])
+    await page.getByLabel(name, { exact: true }).check();
+  const pause = page.getByLabel(/^Пауза/);
+  await expect(pause).toHaveValue('15');
+  await pause.fill('1');
+  await page.getByRole('button', { name: 'Создать правило' }).click();
+  await expect(page).toHaveURL('/alert-rules/' + id);
+  await page.getByLabel('Включено').uncheck();
+  await pause.fill('1440');
+  await page.getByRole('button', { name: 'Сохранить' }).click();
+  await expect(page.getByText('Ревизия 2')).toBeVisible();
+  await page.getByRole('button', { name: 'Удалить правило' }).click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog.getByRole('button', { name: 'Отмена' })).toBeFocused();
+  expect(removed).toBe(false);
+  await dialog.getByRole('button', { name: 'Удалить правило' }).click();
+  await expect(page).toHaveURL('/alert-rules');
+  expect(removed).toBe(true);
+});
+
+test('@F38 редактор без manage_delivery только читает', async ({ page }) => {
+  await session(page);
+  await directories(page);
+  await page.route(api + '/' + id, (r) => r.fulfill({ headers, json: rule }));
+  await page.goto('/alert-rules/' + id);
+  await expect(page.getByLabel(/^Имя/)).toBeDisabled();
+  await expect(page.getByRole('button', { name: /Сохранить|Удалить правило/ })).toHaveCount(0);
+  await page.goto('/alert-rules/new');
+  await expect(page).toHaveURL('/reports');
+  await expect(page.getByRole('button', { name: 'Создать правило' })).toHaveCount(0);
+});
+
+test('@F38 поиск и активность, возврат к правилу и сброс', async ({ page }) => {
+  await session(page);
+  await directories(page);
+  await page.route(api + '/' + id, (r) =>
+    r.fulfill({ headers, json: { ...rule, enabled: false } }),
+  );
+  await page.route(api + '?*', (r) => {
+    const params = new URL(r.request().url()).searchParams;
+    const enabled = params.get('enabled');
+    const filtered = enabled === 'false' && params.get('q') === 'Ноч';
+    const items = filtered
+      ? [{ ...rule, enabled: false }]
+      : enabled === null
+        ? [{ ...rule, name: 'Первое' }]
+        : [];
+    return r.fulfill({ json: { total: enabled === null ? 51 : items.length, items } });
+  });
+  await page.goto('/alert-rules');
+  await page.getByRole('button', { name: 'Далее' }).click();
+  await page.getByLabel('Активность').selectOption('true');
+  await expect(page.getByText(/ничего не найдено/)).toBeVisible();
+  await page.getByRole('searchbox').fill('Ноч');
+  const filtered = page.waitForRequest(
+    (r) => r.url().includes('enabled=false') && r.url().includes('q='),
+  );
+  await page.getByLabel('Активность').selectOption('false');
+  expect(new URL((await filtered).url()).searchParams.get('offset')).toBe('0');
+  const link = page.getByRole('link', { name: body.name });
+  await link.click();
+  await page.getByRole('button', { name: 'К правилам' }).click();
+  await expect(link).toBeFocused();
+  await expect(page.getByRole('searchbox')).toHaveValue('Ноч');
+  await page.getByRole('button', { name: 'Сбросить' }).click();
+  await expect(page.getByRole('link', { name: 'Первое' })).toBeVisible();
+});
+
+test('@F38 зритель не запрашивает правила и варианты', async ({ page }) => {
+  await session(page, 'viewer');
+  const requests: string[] = [];
+  page.on('request', (r) => {
+    if (/api\/v1\/(alert-rules|recipients|groups)/.test(r.url())) requests.push(r.url());
+  });
+  await page.goto('/alert-rules/' + id);
+  await expect(page).toHaveURL('/reports');
+  await expect(page.getByRole('link', { name: 'Оповещения' })).toHaveCount(0);
+  expect(requests).toEqual([]);
+});
+
+for (const status of [409, 428])
+  test('@F38 перенос после ' + status + ' и ошибка поля', async ({ page }) => {
+    await session(page, 'admin');
+    await directories(page);
+    let writes = 0;
+    await page.route(api + '/' + id, (r) => {
+      if (r.request().method() === 'PUT') {
+        writes++;
+        if (writes === 1)
+          return r.fulfill({
+            status,
+            json: { error: status === 409 ? 'version_conflict' : 'precondition_required' },
+          });
+        expect(r.request().headers()['if-match']).toBe('"v2"');
+        expect(r.request().postDataJSON()).toEqual({ ...body, name: 'Смена', enabled: false });
+        return r.fulfill({
+          status: 422,
+          json: { error: 'validation_failed', fields: [{ path: '/name', code: 'invalid_name' }] },
+        });
+      }
+      return r.fulfill(
+        writes
+          ? { headers: { ETag: '"v2"' }, json: { ...rule, enabled: false, revision: 2 } }
+          : { headers, json: rule },
+      );
+    });
+    await page.goto('/alert-rules/' + id);
+    const name = page.getByLabel(/^Имя/);
+    await name.fill('Смена');
+    const save = page.getByRole('button', { name: 'Сохранить' });
+    await save.click();
+    await page.getByRole('button', { name: 'Перенести изменения' }).click();
+    await expect(page.getByLabel('Включено')).not.toBeChecked();
+    expect(writes).toBe(1);
+    await save.click();
+    await page.getByRole('button', { name: /^Имя/ }).click();
+    await expect(name).toBeFocused();
+    await expect(name).toHaveValue('Смена');
+    await page.getByRole('button', { name: 'К правилам' }).click();
+    await expect(page.getByRole('dialog')).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(name).toHaveValue('Смена');
+    expect(writes).toBe(2);
+  });
+
+test('@F38 успешное создание видно при ошибке чтения карточки', async ({ page }) => {
+  await session(page, 'admin');
+  await directories(page);
+  let writes = 0;
+  await page.route(api, (r) => {
+    writes++;
+    return r.fulfill({ status: 201, headers, json: { ...rule, ...r.request().postDataJSON() } });
+  });
+  await page.route(api + '/' + id, (r) =>
+    r.fulfill({ status: 500, json: { error: 'internal_error' } }),
+  );
+  await page.goto('/alert-rules/new');
+  await page.getByLabel(/^Имя/).fill(body.name);
+  await page.getByLabel('Ошибка', { exact: true }).check();
+  await page.getByLabel(/^Получатель/).selectOption(recipient);
+  await page.getByRole('button', { name: 'Создать правило' }).click();
+  await expect(page.getByRole('button', { name: 'Повторить загрузку' })).toBeVisible();
+  await expect(page.getByText('Правило создано.')).toBeVisible();
+  expect(writes).toBe(1);
+});
+
+async function manyGroups(page: Page) {
+  const items = Array.from({ length: 51 }, (_, i) => ({
+    id: id.slice(0, -2) + String(i + 1).padStart(2, '0'),
+    name: 'Группа ' + (i + 1),
+  }));
+  await page.route('**/api/v1/groups', (r) => r.fulfill({ json: { total: items.length, items } }));
+  return items;
+}
+
+test('@F38 редактор просматривает все выбранные группы без права изменять их', async ({ page }) => {
+  await session(page);
+  await directories(page);
+  const items = await manyGroups(page);
+  await page.route(api + '/' + id, (r) =>
+    r.fulfill({
+      headers,
+      json: { ...rule, scope: { kind: 'groups', ids: items.map((item) => item.id) } },
+    }),
+  );
+  await page.goto('/alert-rules/' + id);
+  await page.getByRole('button', { name: 'Далее' }).click();
+  await expect(page.getByLabel('Группа 51')).toBeDisabled();
+  await page.getByRole('searchbox').fill('Группа 11');
+  await expect(page.getByLabel('Группа 11')).toBeChecked();
+});
+
+test('@F38 удаление последней строки возвращает на предыдущую страницу', async ({ page }) => {
+  await session(page, 'admin');
+  await directories(page);
+  let removed = false;
+  await page.route(api + '?*', (r) => {
+    const second = new URL(r.request().url()).searchParams.get('offset') === '50';
+    const items = second ? (removed ? [] : [rule]) : [{ ...rule, id: group, name: 'Первое' }];
+    return r.fulfill({ json: { items, total: removed ? 50 : 51 } });
+  });
+  await page.route(api + '/' + id, (r) => {
+    if (r.request().method() === 'DELETE') {
+      removed = true;
+      return r.fulfill({ status: 204 });
+    }
+    return r.fulfill({ headers, json: rule });
+  });
+  await page.goto('/alert-rules');
+  await page.getByRole('button', { name: 'Далее' }).click();
+  await page.getByRole('link', { name: body.name }).click();
+  await page.getByRole('button', { name: 'Удалить правило' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Удалить правило' }).click();
+  await expect(page.getByRole('link', { name: 'Первое' })).toBeVisible();
+  expect(removed).toBe(true);
+});
+
+test('@F38 Enter в поиске групп не сохраняет правки', async ({ page }) => {
+  await session(page, 'admin');
+  await directories(page);
+  await manyGroups(page);
+  let writes = 0;
+  await page.route(api + '/' + id, (r) => {
+    if (r.request().method() === 'PUT') writes++;
+    return r.fulfill({ headers, json: { ...rule, scope: { kind: 'groups', ids: [id] } } });
+  });
+  await page.goto('/alert-rules/' + id);
+  await page.getByLabel(/^Имя/).fill('Проверка');
+  const search = page.getByRole('searchbox');
+  await search.fill('Группа 37');
+  await expect(page.getByRole('button', { name: 'Сохранить' })).toBeEnabled();
+  await search.press('Enter');
+  await page.getByLabel('Группа 37').check();
+  await expect(page.getByLabel(/^Имя/)).toHaveValue('Проверка');
+  expect(writes).toBe(0);
+});
+
+test('@F38 проверка сессии не отменяет обновление сохранённой ревизии', async ({ page }) => {
+  await session(page, 'admin');
+  await directories(page);
+  let saved = false;
+  let delay = true;
+  const updated = { ...rule, name: 'Новая смена', revision: 2 };
+  await page.route(api + '/' + id, async (r) => {
+    if (r.request().method() === 'PUT') saved = true;
+    else if (saved && delay) {
+      delay = false;
+      await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+      await r.abort();
+      return;
+    }
+    await r.fulfill({ headers, json: saved ? updated : rule });
+  });
+  await page.goto('/alert-rules/' + id);
+  await page.getByLabel(/^Имя/).fill(updated.name);
+  await page.getByRole('button', { name: 'Сохранить' }).click();
+  await expect(page.getByText('Ревизия 2')).toBeVisible();
+  await expect(page.getByLabel(/^Имя/)).toBeEnabled();
+  await expect(page.getByLabel(/^Имя/)).toHaveValue(updated.name);
+  expect(delay).toBe(false);
+});

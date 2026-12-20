@@ -6,11 +6,13 @@ import { Link } from 'react-router';
 import { useListReturn, useSessionState } from '../../../entities/session';
 import {
   pageParams,
+  type AlertRule,
   type Chat,
   type Cron,
   type Recipient,
   type ConnectionKind,
   type Connection,
+  type ListAlertRulesData,
   type ListConnectionsData,
   type ScriptListItem,
   type SecretMetadata,
@@ -58,6 +60,15 @@ const sections = {
     column: 'Событие и активность',
     origin: { fromCrons: true },
   },
+  'alert-rules': {
+    title: 'Оповещения',
+    create: 'Создать правило',
+    search: 'Имя правила',
+    loading: 'Загружаем правила…',
+    empty: 'Правил оповещений пока нет.',
+    column: 'Охват и активность',
+    origin: { fromAlerts: true },
+  },
   chats: {
     title: 'Чаты',
     create: 'Создать чат',
@@ -78,14 +89,14 @@ const sections = {
   },
 };
 
-type Resource = Recipient | Chat | Cron | Connection | SecretMetadata | ScriptListItem;
+type Resource = AlertRule | Recipient | Chat | Cron | Connection | SecretMetadata | ScriptListItem;
 
 type Props = {
   admin: boolean;
   section: keyof typeof sections;
   kindNames?: Record<ConnectionKind, string>;
   read: (
-    query: ListConnectionsData['query'],
+    query: ListConnectionsData['query'] & ListAlertRulesData['query'],
     signal: AbortSignal,
   ) => Promise<{
     total: number;
@@ -93,7 +104,7 @@ type Props = {
   }>;
 };
 
-type Filters = { q: string; kind: ConnectionKind | '' };
+type Filters = { q: string; kind: ConnectionKind | ''; enabled?: boolean };
 const empty: Filters = { q: '', kind: '' };
 
 export function ResourceList({ admin, section, kindNames, read }: Props) {
@@ -107,7 +118,14 @@ export function ResourceList({ admin, section, kindNames, read }: Props) {
   const [search] = useDebouncedValue(filters.q, 300);
   const { limit } = pageParams();
   const offset = (page - 1) * limit;
-  const query = { q: filters.q || undefined, kind: filters.kind || undefined, limit, offset };
+  const filtered = filters.q || filters.kind || filters.enabled !== undefined;
+  const query = {
+    q: filters.q || undefined,
+    kind: filters.kind || undefined,
+    enabled: filters.enabled,
+    limit,
+    offset,
+  };
   const ready = search === filters.q;
   const result = useQuery({
     queryKey: [section, version, query],
@@ -176,7 +194,24 @@ export function ResourceList({ admin, section, kindNames, read }: Props) {
             </select>
           </label>
         )}
-        {(filters.q || filters.kind) && <button onClick={() => change(empty)}>Сбросить</button>}
+        {section === 'alert-rules' && (
+          <label>
+            Активность
+            <select
+              aria-label="Активность"
+              value={String(filters.enabled ?? '')}
+              onChange={(e) => {
+                const value = e.target.value;
+                change({ ...filters, enabled: value === '' ? undefined : value === 'true' });
+              }}
+            >
+              <option value="">Все правила</option>
+              <option value="true">Включённые</option>
+              <option value="false">Выключенные</option>
+            </select>
+          </label>
+        )}
+        {filtered && <button onClick={() => change(empty)}>Сбросить</button>}
         <button
           disabled={!ready || result.isFetching}
           onClick={() => (denied ? clearFailure(path) : void result.refetch())}
@@ -197,9 +232,7 @@ export function ResourceList({ admin, section, kindNames, read }: Props) {
           <LoaderCircle size={15} aria-hidden /> {labels.loading}
         </p>
       ) : !data.items.length ? (
-        <p role="status">
-          {filters.q || filters.kind ? 'По заданным условиям ничего не найдено.' : labels.empty}
-        </p>
+        <p role="status">{filtered ? 'По заданным условиям ничего не найдено.' : labels.empty}</p>
       ) : (
         <>
           <div className={styles.row}>
@@ -262,14 +295,16 @@ export function ResourceList({ admin, section, kindNames, read }: Props) {
   );
 }
 
+const scopes = { all: 'Все отчёты', reports: 'Выбранные отчёты', groups: 'Группы доступа' };
+const cronEvents = ['Генерация отчёта', 'Удаление сообщений'];
+
 function description(row: Resource, kindNames: Props['kindNames']) {
-  if ('event_type' in row) {
+  if ('enabled' in row) {
     const Icon = row.enabled ? CircleCheck : CircleMinus;
+    const label = 'scope' in row ? scopes[row.scope.kind] : cronEvents[row.event_type];
     return (
       <>
-        <Icon size={15} aria-hidden />{' '}
-        {row.event_type === 0 ? 'Генерация отчёта' : 'Удаление сообщений'} ·{' '}
-        {row.enabled ? 'включено' : 'выключено'}
+        <Icon size={15} aria-hidden /> {label} · {row.enabled ? 'включено' : 'выключено'}
       </>
     );
   }

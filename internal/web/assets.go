@@ -19,7 +19,7 @@ var (
 	reportPage   = regexp.MustCompile(`^/reports/[0-9A-Fa-f-]+/?$`)
 	editorPage   = regexp.MustCompile(`^/reports/` + routeID + `/edit$`)
 	deliveryPage = regexp.MustCompile(
-		`^/(chats|recipients|crons)(/(new|` + routeUUID + `))?$`,
+		`^/(chats|recipients|crons|alert-rules)(/(new|` + routeUUID + `))?$`,
 	)
 	scriptPage    = regexp.MustCompile(`^/scripts(/(new|` + routeID + `))?$`)
 	dashboardPage = regexp.MustCompile(
