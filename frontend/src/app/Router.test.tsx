@@ -121,3 +121,17 @@ it.each(['/connections', '/secrets', '/scripts'])(
     );
   },
 );
+
+it('открывает чаты редактору, создание требует права доставки', () => {
+  expect(permittedPage('/chats', editor)?.action).toBe('read_delivery');
+  expect(permittedPage('/chats/123', editor)).toBeUndefined();
+  expect(permittedPage('/chats/00000000-0000-4000-8000-000000000002', editor)?.action).toBe(
+    'read_delivery',
+  );
+  expect(permittedPage('/chats', { ...editor, role: 'viewer' })).toBeUndefined();
+  expect(permittedPage('/chats/new', editor)).toBeUndefined();
+  expect(permittedPage('/chats/new', { ...editor, permissions: ['manage_delivery'] })?.action).toBe(
+    'manage_delivery',
+  );
+  expect(permittedPage('/chats/new', { ...editor, role: 'admin' })?.action).toBe('manage_delivery');
+});

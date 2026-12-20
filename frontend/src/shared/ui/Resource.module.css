@@ -175,6 +175,10 @@
     border-top: 1px solid var(--rule);
     padding: 14px 0 0;
   }
+  .list a code {
+    white-space: nowrap;
+    font-size: 11px;
+  }
   .list th,
   .list td {
     padding: 3px 4px;

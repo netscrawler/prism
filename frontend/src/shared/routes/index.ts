@@ -1,8 +1,8 @@
 import { createContext } from 'react';
 import { generatePath, matchPath } from 'react-router';
 
-export const UnsavedScriptContext = createContext<[boolean, (dirty: boolean) => void]>([
-  false,
+export const UnsavedResourceContext = createContext<[string, (resource: string) => void]>([
+  '',
   () => {},
 ]);
 
@@ -46,7 +46,10 @@ export const paths = [
 export type Path = (typeof paths)[number];
 
 const dynamic = paths.filter((path) => path.includes(':'));
-const id = /^(?:[0-9]+|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i;
+const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+function validId(value: string) {
+  return uuid.test(value) || /^[0-9]+$/.test(value);
+}
 
 export function routePattern(path: unknown): Path | undefined {
   if (typeof path !== 'string') return;
@@ -59,8 +62,8 @@ export function routePattern(path: unknown): Path | undefined {
     const { id: objectId, runId, node, version } = match.params;
     if (
       objectId &&
-      id.test(objectId) &&
-      (!runId || id.test(runId)) &&
+      (pattern === '/chats/:id' ? uuid.test(objectId) : validId(objectId)) &&
+      (!runId || validId(runId)) &&
       (!node || /^[a-z0-9_]{1,64}$/.test(node)) &&
       (!version || /^[1-9][0-9]*$/.test(version))
     )

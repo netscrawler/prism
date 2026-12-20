@@ -1,11 +1,12 @@
 import { useDebouncedValue } from '@mantine/hooks';
 import { useQuery } from '@tanstack/react-query';
-import { CircleAlert, LoaderCircle, Plus, RefreshCw } from 'lucide-react';
+import { CircleAlert, CircleCheck, CircleMinus, LoaderCircle, Plus, RefreshCw } from 'lucide-react';
 import { useLayoutEffect, useState } from 'react';
 import { Link } from 'react-router';
 import { useListReturn, useSessionState } from '../../../entities/session';
 import {
   pageParams,
+  type Chat,
   type ConnectionKind,
   type Connection,
   type ListConnectionsData,
@@ -36,6 +37,15 @@ const sections = {
     column: 'Хост',
     origin: { fromSecrets: true },
   },
+  chats: {
+    title: 'Чаты',
+    create: 'Создать чат',
+    search: 'Название или ID платформы',
+    loading: 'Загружаем чаты…',
+    empty: 'Чатов пока нет.',
+    column: 'Активность',
+    origin: { fromChats: true },
+  },
   scripts: {
     title: 'Скрипты Lua',
     create: 'Создать скрипт',
@@ -47,7 +57,7 @@ const sections = {
   },
 };
 
-type Resource = Connection | SecretMetadata | ScriptListItem;
+type Resource = Chat | Connection | SecretMetadata | ScriptListItem;
 
 type Props = {
   admin: boolean;
@@ -189,7 +199,7 @@ export function ResourceList({ admin, section, kindNames, read }: Props) {
           <table className={styles.list}>
             <thead>
               <tr>
-                <th>Имя</th>
+                <th>{section === 'chats' ? 'Чат и ID платформы' : 'Имя'}</th>
                 <th>{labels.column}</th>
                 <th>Ревизия</th>
               </tr>
@@ -204,7 +214,14 @@ export function ResourceList({ admin, section, kindNames, read }: Props) {
                       state={labels.origin}
                       onClick={(e) => remember(e.currentTarget.id, filters, page)}
                     >
-                      {row.name}
+                      {'chat_id' in row ? (
+                        <span>
+                          {row.title && row.title + ' · '}
+                          {row.channel === 'tg' ? 'Telegram' : 'Max'} <code>{row.chat_id}</code>
+                        </span>
+                      ) : (
+                        row.name
+                      )}
                     </Link>
                   </td>
                   <td>{description(row, kindNames)}</td>
@@ -220,6 +237,14 @@ export function ResourceList({ admin, section, kindNames, read }: Props) {
 }
 
 function description(row: Resource, kindNames: Props['kindNames']) {
+  if ('chat_id' in row) {
+    const Icon = row.active ? CircleCheck : CircleMinus;
+    return (
+      <>
+        <Icon size={15} aria-hidden /> {row.active ? 'Активен' : 'Отключён'}
+      </>
+    );
+  }
   if ('kind' in row) return kindNames?.[row.kind];
   if ('host' in row) return row.host;
   return <Reports reports={row.usage} />;

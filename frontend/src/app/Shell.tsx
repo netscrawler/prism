@@ -3,6 +3,7 @@ import { useMediaQuery } from '@mantine/hooks';
 import {
   CircleAlert,
   Cable,
+  MessageSquare,
   FileCode2,
   KeyRound,
   LockKeyhole,
@@ -33,7 +34,7 @@ import { can, useSessionState } from '../entities/session';
 import { useDraft, dirty } from '../entities/report-draft';
 import { Confirm } from '../shared/ui/Confirm';
 import { DocumentPage } from './DocumentPage';
-import { linkTo, UnsavedScriptContext } from '../shared/routes';
+import { linkTo, UnsavedResourceContext } from '../shared/routes';
 import type { Me } from '../shared/api';
 import { Avatar } from '../shared/ui/Avatar';
 import { RequestId } from '../shared/ui/RequestId';
@@ -42,6 +43,7 @@ import {
   Catalog,
   Connections,
   Secrets,
+  Chats,
   Scripts,
   Journal,
   Run,
@@ -90,7 +92,7 @@ function SessionPage({ themeButton }: { themeButton: ReactNode }) {
   const { state, version, check, logout, replace } = useSessionState();
   const navigate = useNavigate();
   const { draft, dispatch } = useDraft();
-  const [scriptDirty] = useContext(UnsavedScriptContext);
+  const [resourceDirty] = useContext(UnsavedResourceContext);
   const reportDirty = draft && dirty(draft);
   const [confirmLogout, setConfirmLogout] = useState(false);
   const compact = useMediaQuery('(max-width: 960px)');
@@ -199,6 +201,7 @@ function SessionPage({ themeButton }: { themeButton: ReactNode }) {
             '/connections': Cable,
             '/secrets': LockKeyhole,
             '/scripts': FileCode2,
+            '/chats': MessageSquare,
           }[path];
           return (
             <NavLink key={path} to={path} onClick={() => drawer.current?.close()}>
@@ -211,7 +214,7 @@ function SessionPage({ themeButton }: { themeButton: ReactNode }) {
         type="button"
         onClick={() => {
           drawer.current?.close();
-          if (reportDirty || scriptDirty) setConfirmLogout(true);
+          if (reportDirty || resourceDirty) setConfirmLogout(true);
           else void endSession();
         }}
       >
@@ -223,7 +226,7 @@ function SessionPage({ themeButton }: { themeButton: ReactNode }) {
 
   return (
     <>
-      {confirmLogout && (reportDirty || scriptDirty) && (
+      {confirmLogout && (reportDirty || resourceDirty) && (
         <Confirm
           title="Выйти из кабинета?"
           action="Выйти"
@@ -234,7 +237,7 @@ function SessionPage({ themeButton }: { themeButton: ReactNode }) {
           }}
         >
           {reportDirty && <p>Несохранённые изменения отчёта будут потеряны.</p>}
-          {scriptDirty && <p>Несохранённые изменения скрипта будут потеряны.</p>}
+          {resourceDirty && <p>Несохранённые изменения {resourceDirty} будут потеряны.</p>}
         </Confirm>
       )}
       <header className={page === 'login' ? styles.entryHeader : styles.header}>
@@ -350,6 +353,7 @@ function SessionPage({ themeButton }: { themeButton: ReactNode }) {
           {(page === 'own_runs' ||
             page === 'connections' ||
             page === 'secrets' ||
+            page === 'chats' ||
             page === 'scripts') &&
             draft && (
               <NavLink
@@ -373,6 +377,10 @@ function SessionPage({ themeButton }: { themeButton: ReactNode }) {
             (page === 'checking' && version > 0 && pathname.startsWith('/secrets/'))) && (
             <Secrets key={key} id={objectId} />
           )}
+          {(page === 'chats' ||
+            ((page === 'checking' || page === 'unavailable') &&
+              version > 0 &&
+              pathname.startsWith('/chats/'))) && <Chats key={key} id={objectId} />}
           {(page === 'scripts' ||
             ((page === 'checking' || page === 'unavailable') &&
               version > 0 &&

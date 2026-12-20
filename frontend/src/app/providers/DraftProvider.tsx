@@ -10,7 +10,7 @@ import {
 import { useBlocker, useNavigate, useLocation } from 'react-router';
 import { dirty, DraftContext, reducer } from '../../entities/report-draft';
 import { can, useSessionState } from '../../entities/session';
-import { routePattern, linkTo, UnsavedScriptContext } from '../../shared/routes';
+import { routePattern, linkTo, UnsavedResourceContext } from '../../shared/routes';
 import { Confirm } from '../../shared/ui/Confirm';
 
 export function DraftProvider({ children }: PropsWithChildren) {
@@ -39,11 +39,11 @@ export function DraftProvider({ children }: PropsWithChildren) {
   useLayoutEffect(() => {
     if (stored && revoked) dispatch({ type: 'clear' });
   }, [revoked, stored]);
-  const scriptState = useState(false);
-  const [scriptDirty] = scriptState;
-  const [discardScript, setDiscardScript] = useState(false);
+  const resourceState = useState('');
+  const [resourceDirty] = resourceState;
+  const [discardResource, setDiscardResource] = useState(false);
   const reportDirty = stored && dirty(stored);
-  const unsaved = scriptDirty || reportDirty;
+  const unsaved = resourceDirty || reportDirty;
   useEffect(() => {
     if (!unsaved) return;
     function warn(event: BeforeUnloadEvent) {
@@ -61,27 +61,31 @@ export function DraftProvider({ children }: PropsWithChildren) {
     if (
       next?.startsWith('/connections') ||
       next?.startsWith('/secrets') ||
-      next?.startsWith('/scripts')
+      next?.startsWith('/scripts') ||
+      next?.startsWith('/chats')
     )
       return false;
     if (next === '/runs' || next === '/runs/:id') return false;
     if (next === '/reports/:id/versions' || next === '/reports/:id/versions/:version') return false;
     return pathname !== (id ? linkTo('/reports/:id/edit', { id }) : '/reports/new');
   }
-  const askScript = scriptDirty && !discardScript;
+  const askResource = !!resourceDirty && !discardResource;
   const blocker = useBlocker(({ nextLocation, historyAction }) => {
     if (nextLocation.pathname === '/login') return false;
     const created =
-      historyAction === 'REPLACE' && pathname === '/scripts/new' && nextLocation.state?.created;
+      historyAction === 'REPLACE' &&
+      (pathname === '/scripts/new' || pathname === '/chats/new') &&
+      nextLocation.state?.created;
     return (
-      (askScript && !created) || leavesReport(nextLocation.pathname, current.current.draft?.base.id)
+      (askResource && !created) ||
+      leavesReport(nextLocation.pathname, current.current.draft?.base.id)
     );
   });
   const askReport = blocker.state === 'blocked' && leavesReport(blocker.location.pathname);
   useEffect(() => {
-    if (blocker.state !== 'blocked') setDiscardScript(false);
-    else if (!askScript && !askReport) blocker.proceed();
-  }, [blocker, askScript, askReport]);
+    if (blocker.state !== 'blocked') setDiscardResource(false);
+    else if (!askResource && !askReport) blocker.proceed();
+  }, [blocker, askResource, askReport]);
   return (
     <DraftContext.Provider
       value={{
@@ -112,18 +116,20 @@ export function DraftProvider({ children }: PropsWithChildren) {
         },
       }}
     >
-      <UnsavedScriptContext.Provider value={scriptState}>{children}</UnsavedScriptContext.Provider>
-      {askScript && blocker.state === 'blocked' && (
+      <UnsavedResourceContext.Provider value={resourceState}>
+        {children}
+      </UnsavedResourceContext.Provider>
+      {askResource && blocker.state === 'blocked' && (
         <Confirm
-          title="Отбросить изменения скрипта?"
+          title={'Отбросить изменения ' + resourceDirty + '?'}
           action="Отбросить"
-          onConfirm={() => setDiscardScript(true)}
+          onConfirm={() => setDiscardResource(true)}
           onCancel={blocker.reset}
         >
-          При переходе несохранённые изменения скрипта будут потеряны.
+          При переходе несохранённые изменения {resourceDirty} будут потеряны.
         </Confirm>
       )}
-      {!askScript && askReport && draft && blocker.state === 'blocked' && (
+      {!askResource && askReport && draft && blocker.state === 'blocked' && (
         <Confirm
           title="Отбросить изменения отчёта?"
           action="Отбросить"

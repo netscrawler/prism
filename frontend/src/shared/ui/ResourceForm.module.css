@@ -16,6 +16,7 @@
   margin-top: 6px;
 }
 .form input,
+.form textarea,
 .form select {
   width: 100%;
   min-width: 0;
@@ -27,6 +28,9 @@
   color: var(--fg);
   background: var(--bg2);
   font: inherit;
+}
+.form textarea {
+  resize: vertical;
 }
 .form input::placeholder {
   color: var(--third);
@@ -57,7 +61,7 @@
   background: var(--cta);
 }
 @media (max-width: 760px) {
-  .form :is(input, select, button) {
+  .form :is(input, textarea, select, button) {
     min-height: 44px;
   }
 }

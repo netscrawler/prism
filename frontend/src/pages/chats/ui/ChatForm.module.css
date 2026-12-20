@@ -1,0 +1,19 @@
+label.active {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  gap: 8px;
+  cursor: pointer;
+}
+.active input[type='checkbox'] {
+  width: 18px;
+  height: 18px;
+  min-width: 0;
+  min-height: 0;
+  accent-color: var(--cta);
+}
+.identity {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr));
+  gap: 8px;
+}

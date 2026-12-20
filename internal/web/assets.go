@@ -18,6 +18,7 @@ var embeddedWeb embed.FS
 var (
 	reportPage    = regexp.MustCompile(`^/reports/[0-9A-Fa-f-]+/?$`)
 	editorPage    = regexp.MustCompile(`^/reports/` + routeID + `/edit$`)
+	chatPage      = regexp.MustCompile(`^/chats(/(new|` + routeUUID + `))?$`)
 	scriptPage    = regexp.MustCompile(`^/scripts(/(new|` + routeID + `))?$`)
 	dashboardPage = regexp.MustCompile(
 		`^/reports/` + routeID + `/dashboards/[a-z0-9_]{1,64}(/versions/` + routeID + `)?$`,
@@ -28,8 +29,9 @@ var (
 )
 
 const (
-	routeID  = `(?i:[0-9]+|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})`
-	shellCSP = "default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; " +
+	routeID   = `([0-9]+|` + routeUUID + `)`
+	routeUUID = `(?i:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})`
+	shellCSP  = "default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; " +
 		"img-src 'self'; connect-src 'self'; frame-src 'self'; base-uri 'none'; " +
 		"frame-ancestors 'none'; form-action 'self'"
 )
@@ -80,6 +82,7 @@ func AppHandler(bundle fs.FS) http.Handler {
 			known = true
 		default:
 			known = reportPage.MatchString(r.URL.Path) ||
+				chatPage.MatchString(r.URL.EscapedPath()) ||
 				scriptPage.MatchString(r.URL.EscapedPath()) ||
 				editorPage.MatchString(r.URL.EscapedPath()) ||
 				dashboardPage.MatchString(r.URL.EscapedPath())

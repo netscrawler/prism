@@ -9,7 +9,7 @@ import { Reports } from '../../../shared/ui/Reports';
 import { RequestId } from '../../../shared/ui/RequestId';
 import styles from '../../../shared/ui/Resource.module.css';
 import { ResourceList } from '../../../widgets/resource-list';
-import { linkTo, UnsavedScriptContext } from '../../../shared/routes';
+import { linkTo, UnsavedResourceContext } from '../../../shared/routes';
 import { CommandError } from '../../../shared/ui/CommandError';
 import { Confirm } from '../../../shared/ui/Confirm';
 import form from '../../../shared/ui/ResourceForm.module.css';
@@ -96,11 +96,11 @@ function ScriptCard({ id, admin }: { id: string; admin: boolean }) {
   const base = before?.script ?? script;
   const code = input ?? base?.code ?? '';
   const dirty = !!name || !!comment || code !== (base?.code ?? '');
-  const [, setScriptDirty] = useContext(UnsavedScriptContext);
+  const [, setResource] = useContext(UnsavedResourceContext);
   useLayoutEffect(() => {
-    setScriptDirty(dirty);
-    return () => setScriptDirty(false);
-  }, [dirty, setScriptDirty]);
+    setResource(dirty ? 'скрипта' : '');
+    return () => setResource('');
+  }, [dirty, setResource]);
   const position = useMemo(() => compileError(failure), [failure]);
   const issues = (failure?.fields ?? []).map((field) => ({
     key: field.path?.slice(1) || field.field || '',
