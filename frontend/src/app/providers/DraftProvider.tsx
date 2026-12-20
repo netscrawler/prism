@@ -66,6 +66,7 @@ export function DraftProvider({ children }: PropsWithChildren) {
       next?.startsWith('/crons') ||
       next?.startsWith('/alert-rules') ||
       next?.startsWith('/users') ||
+      next?.startsWith('/groups') ||
       next?.startsWith('/chats')
     )
       return false;
@@ -82,6 +83,7 @@ export function DraftProvider({ children }: PropsWithChildren) {
         pathname === '/crons/new' ||
         pathname === '/alert-rules/new' ||
         pathname === '/users/new' ||
+        pathname === '/groups/new' ||
         pathname === '/chats/new' ||
         pathname === '/recipients/new') &&
       nextLocation.state?.created;

@@ -1,0 +1,325 @@
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { ArrowLeft, LoaderCircle, Trash2 } from 'lucide-react';
+import { useContext, useLayoutEffect, useRef, useState } from 'react';
+import { Link, useLocation, useNavigate, useNavigationType } from 'react-router';
+import { useSessionState } from '../../../entities/session';
+import type { apiError } from '../../../shared/api';
+import { linkTo, UnsavedResourceContext } from '../../../shared/routes';
+import { CommandError } from '../../../shared/ui/CommandError';
+import { Confirm } from '../../../shared/ui/Confirm';
+import { RequestId } from '../../../shared/ui/RequestId';
+import styles from '../../../shared/ui/Resource.module.css';
+import form from '../../../shared/ui/ResourceForm.module.css';
+import { findGroup, readGroup, removeGroup, writeGroup, type Target } from '../api/card';
+
+type Failure = ReturnType<typeof apiError>;
+
+export function GroupForm({ id }: { id: string }) {
+  const create = id === 'new';
+  const { state: session, version, clearFailure, check } = useSessionState();
+  const active = session.status === 'authenticated' && session.me.role === 'admin';
+  const { state } = useLocation();
+  const navigation = useNavigationType();
+  const navigate = useNavigate();
+  const client = useQueryClient();
+  const mounted = useRef<HTMLDivElement>(null);
+  const input = useRef<HTMLInputElement>(null);
+  const [draft, setDraft] = useState<{ base?: Target; value: string }>();
+  const [failure, setFailure] = useState<Failure>();
+  const [saved, setSaved] = useState(
+    navigation === 'REPLACE' && state?.created ? 'Группа создана.' : '',
+  );
+  const [unknown, setUnknown] = useState<string>();
+  const [busy, setBusy] = useState(false);
+  const [confirm, setConfirm] = useState(false);
+  const [validate, setValidate] = useState(false);
+  const path = '/api/v1/groups' + (create ? '' : '/' + id);
+  const denied = session.failure?.path === path && session.failure.code !== 'csrf_failed';
+  const options = { retry: false, gcTime: 0, staleTime: Infinity };
+  const detailKey = ['group', version, id];
+  const detail = useQuery({
+    ...options,
+    queryKey: detailKey,
+    queryFn: ({ signal }) => readGroup(id, signal),
+    enabled: active && !create && !denied,
+  });
+  const lookup = useQuery({
+    ...options,
+    queryKey: ['group-lookup', version, unknown],
+    queryFn: ({ signal }) => findGroup(unknown!, signal),
+    enabled: active && !!unknown && !denied,
+  });
+  const error = detail.error ?? lookup.error;
+  const pending = busy || detail.isFetching || lookup.isFetching;
+  const missing = detail.error && 'status' in detail.error && detail.error.status === 404;
+  const group = missing ? undefined : detail.data?.group;
+  const value = draft?.value ?? group?.name ?? '';
+  const name = value.trim();
+  const conflict =
+    draft?.base &&
+    (draft.base.etag !== detail.data?.etag ||
+      failure?.status === 428 ||
+      failure?.error === 'version_conflict' ||
+      (failure && (!failure.status || failure.status >= 500)));
+  const blocked = !active || pending || denied || !!error || !!conflict || !!lookup.data;
+  const invalid = !name || [...name].length > 128;
+  const issue =
+    validate && invalid
+      ? 'Введите от 1 до 128 символов без учёта пробелов по краям.'
+      : failure?.error === 'name_taken'
+        ? 'Группа с таким именем уже существует.'
+        : failure?.fields.map((field) => field.message || field.code).join(' ');
+  const [, setResource] = useContext(UnsavedResourceContext);
+  useLayoutEffect(() => {
+    setResource(draft ? 'группы доступа' : '');
+    return () => setResource('');
+  }, [draft, setResource]);
+
+  function back() {
+    if (state?.fromGroups) void navigate(-1);
+    else void navigate('/groups', { replace: true });
+  }
+  function change(next: string, base = draft?.base ?? detail.data) {
+    setDraft(next === (base?.group.name ?? '') ? undefined : { base, value: next });
+    setSaved('');
+    setFailure(undefined);
+    if (next.trim().toLowerCase() !== unknown) setUnknown(undefined);
+  }
+  function invalidate(remove: boolean) {
+    const keys = ['groups', 'access-groups'];
+    if (!create) keys.push('user', 'users');
+    if (remove) keys.push('report-access', 'draft-base', 'report', 'report-catalog');
+    for (const key of keys) void client.resetQueries({ queryKey: [key, version] });
+    if (remove) {
+      void client.resetQueries({ queryKey: ['version-base'] });
+      void client.resetQueries({ queryKey: ['report-action'] });
+    }
+  }
+  async function submit(remove: boolean) {
+    setConfirm(false);
+    if (blocked || (!create && !group) || (remove && (!group || draft))) return;
+    if (!remove && invalid) {
+      setValidate(true);
+      input.current?.focus();
+      return;
+    }
+    if (!remove && !create && (!draft?.base || name === group?.name)) return;
+    clearFailure(path);
+    setBusy(true);
+    setSaved('');
+    setFailure(undefined);
+    setUnknown(undefined);
+    try {
+      const result = remove ? await removeGroup(id) : await writeGroup(name, draft?.base);
+      invalidate(remove);
+      if (!mounted.current) return;
+      setDraft(undefined);
+      if (remove) {
+        back();
+        await check({ notifyIfChanged: true });
+      } else if (create && result) {
+        void navigate(linkTo('/groups/:id', { id: result }), {
+          replace: true,
+          state: { created: true, fromGroups: state?.fromGroups },
+        });
+      } else {
+        setSaved('Изменения сохранены.');
+        await client.invalidateQueries({ queryKey: detailKey, exact: true });
+        if (mounted.current) await check({ notifyIfChanged: true });
+      }
+    } catch (reason) {
+      const problem = reason as Failure;
+      const uncertain = !problem.status || problem.status >= 500;
+      const missing = problem.status === 404;
+      if (uncertain || missing) invalidate(remove || missing);
+      if (!mounted.current) return;
+      setFailure(problem);
+      if (create && uncertain) setUnknown(name.toLowerCase());
+      if (
+        !create &&
+        (uncertain || missing || problem.status === 428 || problem.error === 'version_conflict')
+      ) {
+        await client.invalidateQueries({ queryKey: detailKey, exact: true });
+        if (uncertain && mounted.current) await check({ notifyIfChanged: true });
+      }
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <div ref={mounted}>
+      <header className={styles.row}>
+        <button onClick={back} disabled={busy}>
+          <ArrowLeft size={15} aria-hidden />
+          Группы доступа
+        </button>
+        <h2>{create ? 'Новая группа доступа' : group?.name || 'Группа доступа'}</h2>
+        {group && <span>Ревизия {group.revision}</span>}
+      </header>
+      {pending && (
+        <p role="status">
+          <LoaderCircle size={15} aria-hidden /> {busy ? 'Выполняем запрос…' : 'Загружаем данные…'}
+        </p>
+      )}
+      {denied ? (
+        <button onClick={() => clearFailure(path)}>Повторить загрузку</button>
+      ) : (
+        error && (
+          <div role="alert">
+            {error.message}
+            {'requestId' in error && typeof error.requestId === 'string' && (
+              <RequestId requestId={error.requestId} />
+            )}{' '}
+            <button
+              disabled={pending}
+              onClick={() => void (lookup.error ? lookup : detail).refetch()}
+            >
+              Повторить загрузку
+            </button>
+          </div>
+        )
+      )}
+      {(create || group) && (
+        <div className={styles.columns}>
+          <section>
+            {saved && (
+              <p role="status" className={styles.success}>
+                {saved}
+              </p>
+            )}
+            {group && (
+              <dl className={styles.values}>
+                <dt>ID</dt>
+                <dd>
+                  <code>{group.id}</code>
+                </dd>
+                <dt>Создана</dt>
+                <dd>
+                  <time dateTime={group.created_at}>
+                    {new Date(group.created_at).toLocaleString('ru-RU', {
+                      dateStyle: 'short',
+                      timeStyle: 'long',
+                    })}
+                  </time>
+                </dd>
+              </dl>
+            )}
+            {failure && <CommandError failure={failure} />}
+            {unknown && lookup.data && (
+              <p>
+                Найдена группа «{name}».{' '}
+                <Link to={linkTo('/groups/:id', { id: lookup.data })}>Открыть группу</Link>
+              </p>
+            )}
+            {unknown && lookup.data === null && <p>Группа не найдена. Можно повторить создание.</p>}
+            {conflict && draft?.base && group && !pending && !error && (
+              <div className={styles.conflict}>
+                <h3>Сверьте изменения перед повторной записью</h3>
+                <dl className={styles.values}>
+                  <dt>Было</dt>
+                  <dd>{draft.base.group.name}</dd>
+                  <dt>В форме</dt>
+                  <dd>{name}</dd>
+                  <dt>На сервере</dt>
+                  <dd>{group.name}</dd>
+                </dl>
+                <div className={form.actions}>
+                  <button onClick={() => change(group.name, detail.data)}>
+                    Принять версию сервера
+                  </button>
+                  {name !== group.name && (
+                    <button onClick={() => change(value, detail.data)}>Перенести изменения</button>
+                  )}
+                </div>
+              </div>
+            )}
+            <form
+              className={form.form}
+              noValidate
+              onSubmit={(event) => {
+                event.preventDefault();
+                void submit(false);
+              }}
+            >
+              {issue && (
+                <button type="button" onClick={() => input.current?.focus()}>
+                  Проверить имя
+                </button>
+              )}
+              <fieldset disabled={pending || !!detail.error || !!conflict || denied}>
+                <label>
+                  Имя группы *
+                  <input
+                    required
+                    ref={input}
+                    value={value}
+                    aria-invalid={!!issue}
+                    aria-describedby={issue ? 'group-error' : 'group-hint'}
+                    onChange={(event) => change(event.target.value)}
+                  />
+                </label>
+                {issue ? (
+                  <p id="group-error" role="alert">
+                    {issue}
+                  </p>
+                ) : (
+                  <p id="group-hint">
+                    От 1 до 128 символов. Имя должно быть уникальным без учёта регистра.
+                  </p>
+                )}
+                <div className={form.actions}>
+                  <button className={form.save} disabled={blocked || name === group?.name}>
+                    {create ? 'Создать группу' : 'Сохранить'}
+                  </button>
+                  {group && draft && (
+                    <button type="button" onClick={() => change(group.name, detail.data)}>
+                      Отменить правки
+                    </button>
+                  )}
+                </div>
+              </fieldset>
+            </form>
+          </section>
+          {group && (
+            <aside>
+              <h3>Назначения</h3>
+              <Link to="/users">Учётные записи</Link>
+              <p>
+                Выберите группу в карточке локальной учётной записи. Для LDAP действуют
+                сопоставления.
+              </p>
+              <Link to="/reports">Отчёты</Link>
+              <p>
+                Откройте «Доступ» в нужном отчёте. При переименовании все назначения сохраняются.
+              </p>
+              <h3>Удаление</h3>
+              {draft && <p>Перед удалением сохраните или отмените правки.</p>}
+              <button
+                className={styles.delete}
+                disabled={blocked || !!draft}
+                onClick={() => setConfirm(true)}
+              >
+                <Trash2 size={15} aria-hidden />
+                Удалить группу
+              </button>
+            </aside>
+          )}
+        </div>
+      )}
+      {confirm && group && active && (
+        <Confirm
+          title={'Удалить группу «' + group.name + '»?'}
+          action="Удалить группу"
+          onCancel={() => setConfirm(false)}
+          onConfirm={() => void submit(true)}
+        >
+          <p>ID группы — {group.id}</p>
+          <p>
+            Группа исчезнет из учётных записей, отчётов и сопоставлений LDAP одновременно. Зрители
+            потеряют доступ к закрытым отчётам, если его не даёт другая группа.
+          </p>
+        </Confirm>
+      )}
+    </div>
+  );
+}

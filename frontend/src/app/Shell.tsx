@@ -22,6 +22,7 @@ import {
   TriangleAlert,
   UserRound,
   UsersRound,
+  ContactRound,
   X,
 } from 'lucide-react';
 import {
@@ -50,6 +51,7 @@ import {
   Chats,
   AlertRules,
   Users,
+  Groups,
   Crons,
   Recipients,
   Scripts,
@@ -214,6 +216,7 @@ function SessionPage({ themeButton }: { themeButton: ReactNode }) {
             '/alert-rules': Bell,
             '/recipients': Send,
             '/users': UsersRound,
+            '/groups': ContactRound,
           }[path];
           return (
             <NavLink key={path} to={path} onClick={() => drawer.current?.close()}>
@@ -370,6 +373,7 @@ function SessionPage({ themeButton }: { themeButton: ReactNode }) {
             page === 'alert-rules' ||
             page === 'chats' ||
             page === 'users' ||
+            page === 'groups' ||
             page === 'scripts') &&
             draft && (
               <NavLink
@@ -409,6 +413,10 @@ function SessionPage({ themeButton }: { themeButton: ReactNode }) {
             ((page === 'checking' || page === 'unavailable') &&
               version > 0 &&
               pathname.startsWith('/users/'))) && <Users key={key} id={objectId} />}
+          {(page === 'groups' ||
+            ((page === 'checking' || page === 'unavailable') &&
+              version > 0 &&
+              pathname.startsWith('/groups/'))) && <Groups key={key} id={objectId} />}
           {(page === 'chats' ||
             ((page === 'checking' || page === 'unavailable') &&
               version > 0 &&

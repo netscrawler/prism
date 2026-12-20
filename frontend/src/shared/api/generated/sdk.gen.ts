@@ -592,7 +592,7 @@ export const createGroup = <ThrowOnError extends boolean = false>(options: Optio
 /**
  * Удалить группу
  *
- * Требуется право users.manage (роль admin). Группа атомарно снимается со всех учёток (каскад), ревизии затронутых учёток растут; их число сохраняется в аудите. Связи с отчётами и сопоставления LDAP появятся позже. Группы нет или она уже удалена — 404.
+ * Требуется право users.manage (роль admin). Удаление атомарно снимает группу с учёток и отчётов и удаляет сопоставления LDAP с этой группой. Ревизии затронутых учёток и отчётов растут. Число затронутых учёток сохраняется в аудите. Группы нет или она уже удалена — 404.
  */
 export const deleteGroup = <ThrowOnError extends boolean = false>(options: Options<DeleteGroupData, ThrowOnError>): RequestResult<DeleteGroupResponses, DeleteGroupErrors, ThrowOnError> => (options.client ?? client).delete<DeleteGroupResponses, DeleteGroupErrors, ThrowOnError>({
     security: [

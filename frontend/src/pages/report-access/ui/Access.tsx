@@ -152,9 +152,10 @@ function ReportAccess({
     );
   if (!current.data || (!links && !groups.data)) return <p role="status">Загружаем доступ…</p>;
   const { base, access, title, reason } = current.data;
-  const { all, groups: ids } = choice?.access ?? access;
+  const { all, groups: selected } = choice?.access ?? access;
   const names = new Map(groups.data?.map((g) => [g.id, g.name]));
-  for (const key of [...access.groups, ...ids]) if (!names.has(key)) names.set(key, key);
+  for (const key of access.groups) if (!names.has(key)) names.set(key, key);
+  const ids = selected.filter((key) => names.has(key));
   const added = ids.filter((key) => !access.groups.includes(key));
   const removed = access.groups.filter((key) => !ids.includes(key));
   const changed = all !== access.all || !!added.length || !!removed.length;

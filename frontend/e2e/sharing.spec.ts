@@ -93,6 +93,32 @@ test('@F30 редактор меняет группы при all=true и отз�
   await expect.poll(() => writes).toEqual(['PUT ' + api + '/access', 'DELETE /api/v1/links/' + id]);
 });
 
+test('@F40 после возврата фокуса удалённая группа не попадает в сохранённый доступ', async ({
+  page,
+}) => {
+  const { report } = await setup(page);
+  await page.goto(path + '/access');
+  await page.getByLabel('Склад').uncheck();
+  await page.getByLabel('Бухгалтерия').check();
+
+  await page.route('**/api/v1/groups', (r) => r.fulfill({ json: { items: [groups[1]] } }));
+  const refreshed = page.waitForResponse('**/api/v1/groups');
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await refreshed;
+  await expect(page.getByLabel(groups[0]!.id)).toBeChecked();
+  await expect(page.getByLabel('Склад')).not.toBeChecked();
+  await expect(page.getByRole('main')).not.toContainText(groups[2]!.id);
+  await page.route('**' + api + '/access', (r) => {
+    expect(r.request().headers()['if-match']).toBe('"report:' + id + ':7"');
+    expect(r.request().postDataJSON()).toEqual({ all: true, groups: [groups[0]!.id] });
+    report.access = r.request().postDataJSON();
+    report.revision++;
+    return r.fulfill({ json: report, headers: { ETag: '"report:' + id + ':8"' } });
+  });
+  await page.getByRole('button', { name: 'Сохранить доступ' }).click();
+  await expect(page.getByText('Доступ сохранён.')).toBeVisible();
+});
+
 test('@F30 выпуск с подтверждением, однократное копирование и потеря ответа', async ({
   page,
   context,
