@@ -39,6 +39,8 @@ export function sessionPage(path: string, session: SessionState) {
       if (page?.path.startsWith('/groups')) return 'groups';
       if (page?.path.startsWith('/ldap-mappings')) return 'ldap-mappings';
       if (page?.path === '/ldap-tombstones') return 'ldap-tombstones';
+      if (page?.path === '/audit') return 'audit';
+      if (page?.path === '/system') return 'system';
       if (page?.action === 'reports') return 'report';
       if (page) return page.action;
       return 'redirect';

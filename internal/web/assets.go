@@ -85,7 +85,9 @@ func AppHandler(bundle fs.FS) http.Handler {
 			"/password",
 			"/profile",
 			"/reports/new",
-			"/ldap-tombstones":
+			"/ldap-tombstones",
+			"/audit",
+			"/system":
 			known = true
 		default:
 			known = reportPage.MatchString(r.URL.Path) ||

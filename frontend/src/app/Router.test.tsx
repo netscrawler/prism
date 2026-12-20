@@ -150,6 +150,8 @@ it.each([
   '/ldap-mappings/new',
   '/ldap-mappings/00000000-0000-4000-8000-000000000002',
   '/ldap-tombstones',
+  '/audit',
+  '/system',
   '/groups/new',
   '/groups/00000000-0000-4000-8000-000000000002',
 ])('открывает %s только с правом администрирования', (path) => {

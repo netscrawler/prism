@@ -35,6 +35,8 @@ export const Recipients = lazy(async () => ({
 export const AlertRules = lazy(async () => ({
   default: (await import('../pages/alert-rules')).AlertRules,
 }));
+export const Audit = lazy(async () => ({ default: (await import('../pages/audit')).Audit }));
+export const System = lazy(async () => ({ default: (await import('../pages/system')).System }));
 export const Users = lazy(async () => ({ default: (await import('../pages/users')).Users }));
 export const Mappings = lazy(async () => ({
   default: (await import('../pages/directory')).Mappings,
@@ -77,6 +79,8 @@ export const navigation = [
   { path: '/groups', label: 'Группы доступа', action: 'administration' },
   { path: '/ldap-mappings', label: 'Сопоставления AD', action: 'administration' },
   { path: '/ldap-tombstones', label: 'Запреты входа', action: 'administration' },
+  { path: '/audit', label: 'Аудит', action: 'administration' },
+  { path: '/system', label: 'Состояние системы', action: 'administration' },
 ] as const satisfies readonly Page[];
 
 export const pages = [

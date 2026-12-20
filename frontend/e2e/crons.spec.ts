@@ -57,6 +57,8 @@ test('@F37 тип события, переход времени и задерж�
   await page.getByRole('button', { name: 'Сохранить' }).click();
   await expect(page.getByText('Ожидаем применения')).toBeVisible();
   await expect(page.getByText(/применение задерживается/i)).toBeVisible({ timeout: 8500 });
+  await page.getByRole('link', { name: 'Диагностика планировщика' }).click();
+  await expect(page).toHaveURL(/\/system$/);
   expect(writes).toBe(1);
   expect(reads).toBeGreaterThan(2);
 });
@@ -274,4 +276,17 @@ test('@F37 отключение старого расписания без см�
   await page.getByLabel('Активность').selectOption('false');
   await page.getByRole('button', { name: 'Сохранить' }).click();
   await expect(page.getByText('Расписание сохранено.')).toBeVisible();
+});
+
+test('@F37 редактор не получает ссылку на диагностику при ошибке', async ({ page }) => {
+  await session(page);
+  await page.route(api + '/' + id, (r) =>
+    r.fulfill({
+      headers,
+      json: { ...cron, scheduler: { ...scheduler, state: 'error', applied_revision: 1 } },
+    }),
+  );
+  await page.goto('/crons/' + id);
+  await expect(page.getByText('Передайте администратору ревизии планировщика.')).toBeVisible();
+  await expect(page.locator('a[href="/system"]')).toHaveCount(0);
 });

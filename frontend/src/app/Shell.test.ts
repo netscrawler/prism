@@ -120,7 +120,6 @@ it('сверяет прямой путь и возврат с актуальны
   expect(sessionReturnPath('/password', local)).toBe('/password');
   expect(sessionReturnPath('/password', { ...local, source: 'ldap' })).toBeUndefined();
   expect(sessionReturnPath('/profile', { ...local, must_change_password: true })).toBeUndefined();
-  expect(sessionReturnPath('/audit', { ...local, role: 'admin' })).toBeUndefined();
   const links = [
     { path: '/reports/:id', label: 'Отчёт', action: 'reports' },
     { path: '/reports/new', label: 'Создать', action: 'edit_reports' },
@@ -169,6 +168,8 @@ it.each([
   '/ldap-mappings/new',
   '/ldap-mappings/00000000-0000-4000-8000-000000000002',
   '/ldap-tombstones',
+  '/audit',
+  '/system',
   '/groups/new',
   '/groups/00000000-0000-4000-8000-000000000002',
 ])('возвращает на %s только администратора', (path) => {

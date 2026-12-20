@@ -1,0 +1,93 @@
+import { ChevronDown, ChevronRight, CircleAlert, CircleCheck } from 'lucide-react';
+import { useRef, useState } from 'react';
+import type { AuditEvent } from '../../../shared/api';
+import { RequestId } from '../../../shared/ui/RequestId';
+import styles from '../../../shared/ui/Resource.module.css';
+import css from './Audit.module.css';
+
+const results = { success: 'Успех', denied: 'Отказ', conflict: 'Конфликт', failed: 'Ошибка' };
+
+export function Events({ events }: { events: AuditEvent[] }) {
+  return (
+    <table className={styles.list + ' ' + css.events}>
+      <thead>
+        <tr>
+          <th>Время, UTC</th>
+          <th>Исполнитель</th>
+          <th>Действие</th>
+          <th>Объект</th>
+          <th>Результат</th>
+          <th>Событие</th>
+        </tr>
+      </thead>
+      {events.map((event) => (
+        <EventRow key={event.id} event={event} />
+      ))}
+    </table>
+  );
+}
+
+function EventRow({ event }: { event: AuditEvent }) {
+  const [open, setOpen] = useState(false);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const Chevron = open ? ChevronDown : ChevronRight;
+  const Icon = event.result === 'success' ? CircleCheck : CircleAlert;
+  const system = event.method === 'system' || event.method === 'ctl';
+  return (
+    <tbody
+      onKeyDown={(e) => {
+        if (e.key === 'Escape' && open) {
+          setOpen(false);
+          trigger.current?.focus();
+        }
+      }}
+    >
+      <tr>
+        <td>
+          <time dateTime={event.created_at}>
+            {new Date(event.created_at).toLocaleString('ru-RU', { timeZone: 'UTC' })}
+          </time>
+        </td>
+        <td>{event.actor_login || (system ? 'Система' : 'Логин не указан')}</td>
+        <td>
+          <code>{event.action}</code>
+        </td>
+        <td>
+          {event.object_type} <code>{event.object_key}</code>
+        </td>
+        <td>
+          <Icon aria-hidden size={15} /> {results[event.result]}
+        </td>
+        <td>
+          <button ref={trigger} aria-expanded={open} onClick={() => setOpen(!open)}>
+            <Chevron size={15} aria-hidden />
+            Подробности
+          </button>
+        </td>
+      </tr>
+      {open && (
+        <tr>
+          <td colSpan={6} className={css.details}>
+            <dl className={styles.values}>
+              <dt>ID исполнителя</dt>
+              <dd>{event.actor_id ?? 'Нет данных'}</dd>
+              {event.actor_ip && (
+                <>
+                  <dt>IP</dt>
+                  <dd>{event.actor_ip}</dd>
+                </>
+              )}
+              <dt>Метод</dt>
+              <dd>{event.method}</dd>
+              <dt>Детали</dt>
+              <dd>
+                <code>{JSON.stringify(event.details, null, 2)}</code>
+              </dd>
+            </dl>
+            {event.request_id && <RequestId requestId={event.request_id} />}
+          </td>
+        </tr>
+      )}
+    </tbody>
+  );
+}

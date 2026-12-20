@@ -25,6 +25,8 @@ import {
   ContactRound,
   Network,
   Ban,
+  ScrollText,
+  Activity,
   X,
 } from 'lucide-react';
 import {
@@ -56,6 +58,8 @@ import {
   Groups,
   Mappings,
   Tombstones,
+  Audit,
+  System,
   Crons,
   Recipients,
   Scripts,
@@ -223,6 +227,8 @@ function SessionPage({ themeButton }: { themeButton: ReactNode }) {
             '/groups': ContactRound,
             '/ldap-mappings': Network,
             '/ldap-tombstones': Ban,
+            '/audit': ScrollText,
+            '/system': Activity,
           }[path];
           return (
             <NavLink key={path} to={path} onClick={() => drawer.current?.close()}>
@@ -382,6 +388,8 @@ function SessionPage({ themeButton }: { themeButton: ReactNode }) {
             page === 'groups' ||
             page === 'ldap-mappings' ||
             page === 'ldap-tombstones' ||
+            page === 'audit' ||
+            page === 'system' ||
             page === 'scripts') &&
             draft && (
               <NavLink
@@ -430,6 +438,8 @@ function SessionPage({ themeButton }: { themeButton: ReactNode }) {
               version > 0 &&
               pathname.startsWith('/ldap-mappings/'))) && <Mappings key={key} id={objectId} />}
           {page === 'ldap-tombstones' && <Tombstones key={key} />}
+          {page === 'audit' && <Audit key={key} />}
+          {page === 'system' && <System key={key} />}
           {(page === 'chats' ||
             ((page === 'checking' || page === 'unavailable') &&
               version > 0 &&

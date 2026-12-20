@@ -1,6 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { CircleAlert, CircleCheck, Clock } from 'lucide-react';
 import { useEffect, useState } from 'react';
+import { Link } from 'react-router';
 import { useSessionState } from '../../../entities/session';
 import type { SchedulerStatus } from '../../../shared/api';
 import { RequestId } from '../../../shared/ui/RequestId';
@@ -78,9 +79,11 @@ export function Application({ initial, id, target, reading }: Props) {
       {(warning || result.error) && (
         <>
           <p>
-            {state.status === 'authenticated' && state.me.role === 'admin'
-              ? 'Проверьте планировщик в GET /api/v1/system/status.'
-              : 'Передайте администратору ревизии планировщика.'}
+            {state.status === 'authenticated' && state.me.role === 'admin' ? (
+              <Link to="/system">Диагностика планировщика</Link>
+            ) : (
+              'Передайте администратору ревизии планировщика.'
+            )}
           </p>
           <button
             disabled={result.isFetching}
