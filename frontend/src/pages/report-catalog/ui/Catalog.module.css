@@ -21,6 +21,7 @@
   align-items: flex-end;
   margin: 14px 0;
 }
+.body label,
 .filters label {
   display: grid;
   min-width: 0;
@@ -37,6 +38,7 @@
   font-size: 12px;
   color: var(--second);
 }
+.body input,
 .filters input,
 .filters select {
   min-width: 0;
@@ -88,6 +90,7 @@
   border-bottom: 1px solid var(--rule);
 }
 .catalog th {
+  background: var(--bg2);
   font-weight: 500;
 }
 .catalog td {
@@ -153,4 +156,34 @@
   .catalog dd {
     margin: 0;
   }
+}
+.actions {
+  display: flex;
+  align-items: flex-start;
+  flex-wrap: wrap;
+  gap: 0 12px;
+}
+.commands summary {
+  cursor: pointer;
+  color: var(--second);
+  line-height: 30px;
+}
+.commands button {
+  display: flex;
+  margin-bottom: 4px;
+  max-width: 100%;
+}
+.body {
+  padding: 16px 20px;
+  display: grid;
+  gap: 12px;
+  overflow-wrap: anywhere;
+}
+.body p {
+  margin: 0;
+  display: block;
+}
+.catalog .primary:last-child {
+  background: var(--cta);
+  color: var(--ink);
 }

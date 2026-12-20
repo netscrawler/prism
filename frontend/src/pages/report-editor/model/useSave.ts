@@ -1,0 +1,109 @@
+import { useLayoutEffect, useRef, useState } from 'react';
+import { inspect, useDraft, type Draft } from '../../../entities/report-draft';
+import { useSessionState } from '../../../entities/session';
+import { validate } from '../api/validate';
+import { write } from '../api/write';
+import { checkCreatedName } from '../../../entities/report';
+import { apiError } from '../../../shared/api';
+
+type CheckResult = {
+  snapshot: Draft;
+  late: boolean;
+  failure: Awaited<ReturnType<typeof validate>>;
+};
+
+export function useSave(draft: Draft | null, version: number) {
+  const { clearFailure } = useSessionState();
+  const { saved, reload, comment, setComment } = useDraft();
+  const latest = useRef(draft);
+  useLayoutEffect(() => {
+    latest.current = draft;
+  }, [draft]);
+  const [result, setResult] = useState<CheckResult>();
+  const [operation, setOperation] = useState<'check' | 'save'>();
+  const checking = operation !== undefined;
+  const saving = operation === 'save';
+  const request = useRef<AbortController | null>(null);
+  useLayoutEffect(() => {
+    setOperation(undefined);
+    setResult(undefined);
+    return () => {
+      request.current?.abort();
+      request.current = null;
+    };
+  }, [draft?.base, version]);
+  async function check(snapshot: Draft, save = false) {
+    if (request.current) return;
+    const { base, text } = snapshot;
+    clearFailure('/api/v1/reports' + (base.id ? '/' + base.id : ''));
+    clearFailure('/api/v1/reports' + (base.id ? '/' + base.id : '') + '/validate');
+    const controller = new AbortController();
+    request.current = controller;
+    setOperation(save ? 'save' : 'check');
+    setResult(undefined);
+    try {
+      const failure = await validate(base.id, text, controller.signal);
+      if (controller.signal.aborted) return;
+      if (failure || !save) {
+        if (base.id && failure?.status === 404) reload();
+        setResult({ snapshot, failure, late: save && snapshot !== latest.current });
+        return;
+      }
+      if (snapshot !== latest.current) {
+        setResult({ snapshot, late: true, failure: null });
+        return;
+      }
+      const accepted = await write(snapshot, comment, controller.signal);
+      if (controller.signal.aborted) return;
+      setComment('');
+      saved(snapshot, accepted);
+    } catch (e) {
+      if (controller.signal.aborted) return;
+      const failure =
+        e && typeof e === 'object' && 'fields' in e
+          ? (e as ReturnType<typeof apiError>)
+          : apiError({ error: e });
+      let message = failure.message;
+      if (failure.status === 429 && Number(failure.retryAfter) > 0)
+        message = 'Слишком много запросов. Повторите через ' + failure.retryAfter + ' с.';
+      else if (failure.error === 'report_name_conflict')
+        message =
+          'Имя занято. Регистр не учитывается, имена архивных и удалённых отчётов остаются занятыми.';
+      else if (failure.status === 428 || failure.error === 'version_conflict') {
+        message = 'Сравните изменения с актуальной версией и перенесите свои правки.';
+        reload();
+      } else if (base.id && failure.status === 404) reload();
+      else if (!failure.status || failure.status >= 500) {
+        if (base.id) reload();
+        else
+          message += ' ' + (await checkCreatedName(inspect(snapshot.text).name, controller.signal));
+      }
+      if (!controller.signal.aborted)
+        setResult({
+          snapshot,
+          late: snapshot !== latest.current,
+          failure: {
+            ...failure,
+            message,
+            fields: failure.fields.slice(0, 100),
+            truncated: failure.truncated || failure.fields.length > 100,
+          },
+        });
+    } finally {
+      if (!controller.signal.aborted) {
+        request.current = null;
+        setOperation(undefined);
+      }
+    }
+  }
+
+  return {
+    comment,
+    setComment,
+    saving,
+    checking,
+    check,
+    current: result?.snapshot === draft ? result : undefined,
+    late: result?.late ? result : undefined,
+  };
+}

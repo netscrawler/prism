@@ -76,6 +76,19 @@ function SessionPage({ themeButton }: { themeButton: ReactNode }) {
   const { draft, dispatch } = useDraft();
   const [confirmLogout, setConfirmLogout] = useState(false);
   const compact = useMediaQuery('(max-width: 960px)');
+  const copyDraft = useRef<{ owner: string; id: string; name: string; comment: string } | null>(
+    null,
+  );
+  useEffect(() => {
+    if (state.status === 'checking') return;
+    if (
+      pathname !== '/reports' ||
+      state.status !== 'authenticated' ||
+      !can(state.me, 'edit_reports') ||
+      state.me.id !== copyDraft.current?.owner
+    )
+      copyDraft.current = null;
+  }, [state, pathname]);
   const drawer = useRef<HTMLDialogElement>(null);
   const [trail, setTrail] = useState<HTMLSpanElement | null>(null);
   const [menu, setMenu] = useState<{ key: string; collapsed: boolean }>();
@@ -312,7 +325,9 @@ function SessionPage({ themeButton }: { themeButton: ReactNode }) {
           )}
           {page === 'own_runs' &&
             (objectId ? <Run key={key} id={objectId} /> : <Journal key={key} />)}
-          {page === 'catalog' && <Catalog key={key} archived={path === '/reports?archived=true'} />}
+          {page === 'catalog' && (
+            <Catalog key={key} copyDraft={copyDraft} archived={path === '/reports?archived=true'} />
+          )}
           {page === 'report' && objectId && (
             <Report key={key} id={objectId} node={outputId} runId={runId} trail={trail} />
           )}

@@ -10,6 +10,7 @@ import {
   RotateCcw,
   Settings2,
   Undo2,
+  Save as SaveIcon,
 } from 'lucide-react';
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router';
@@ -25,22 +26,31 @@ import { useSessionState } from '../../../entities/session';
 import { linkTo } from '../../../shared/routes';
 import { Confirm } from '../../../shared/ui/Confirm';
 import { RequestId } from '../../../shared/ui/RequestId';
-import { validate } from '../api/validate';
+import { useSave } from '../model/useSave';
+import { Save } from './Save';
 import { usePreview } from '../model/usePreview';
 import styles from './Editor.module.css';
 
 const Settings = lazy(() => import('./Settings'));
 const Graph = lazy(() => import('./Graph'));
 const Json = lazy(() => import('./Json'));
-type CheckResult = { snapshot: Draft; failure: Awaited<ReturnType<typeof validate>> };
 type Focus =
   | { id: string; param?: string; line: number; column: number }
   | { field: string }
   | { offset: number; length: number };
 
-export function Editor({ readOnly = false }: { readOnly?: boolean }) {
-  const { clearFailure, version } = useSessionState();
-  const { draft, dispatch } = useDraft();
+export function Editor({
+  readOnly = false,
+  conflict = false,
+}: {
+  readOnly?: boolean;
+  conflict?: boolean;
+}) {
+  const { version } = useSessionState();
+  const { draft, dispatch, saveRequest, handledSaveRequest } = useDraft();
+  const [review, setReview] = useState<Draft>();
+  const { comment, setComment, saving, checking, check, current, late } = useSave(draft, version);
+
   const preview = usePreview(draft?.base, version);
   const [view, setView] = useState(draft?.text !== draft?.buffer ? 'json' : 'properties');
   const [selectedNode, selectNode] = useState('');
@@ -48,20 +58,22 @@ export function Editor({ readOnly = false }: { readOnly?: boolean }) {
   const [confirm, setConfirm] = useState<'buffer' | 'reset'>();
   const [problem, setProblem] = useState('');
   const [focus, setFocus] = useState<Focus>();
-  const [result, setResult] = useState<CheckResult>();
-  const [checking, setChecking] = useState(false);
-  const request = useRef<AbortController | null>(null);
   const group = useRef('');
   const form = useRef<HTMLDivElement>(null);
   const values = useMemo(() => draft && inspect(draft.text), [draft?.text]);
   const pending = draft?.text !== draft?.buffer;
   const archived = readOnly || draft?.base.archived;
-  const current = result?.snapshot === draft ? result : undefined;
   const failure = current?.failure;
-  const canUndo = !pending && !archived && !!draft?.past.length;
-  const canRedo = !pending && !archived && !!draft?.future.length;
+  const creating = saving && !draft?.base.id;
+  const canUndo = !creating && !pending && !archived && !!draft?.past.length;
+  const canRedo = !creating && !pending && !archived && !!draft?.future.length;
 
-  useEffect(() => () => request.current?.abort(), []);
+  const canSave = !!draft && !archived && !pending && !checking && !conflict && dirty(draft);
+  useEffect(() => {
+    if (!saveRequest) return;
+    handledSaveRequest();
+    if (canSave) setReview(draft);
+  }, [saveRequest, handledSaveRequest, canSave, draft]);
   useEffect(() => {
     if (focus && 'field' in focus && (focus.field === 'name' || focus.field === 'title'))
       form.current?.querySelector<HTMLInputElement>(`[name="${focus.field}"]`)?.focus();
@@ -104,7 +116,7 @@ export function Editor({ readOnly = false }: { readOnly?: boolean }) {
           <input
             name={key}
             required
-            readOnly={pending || archived || (key === 'name' && !!base.id)}
+            readOnly={pending || archived || (key === 'name' && (!!base.id || saving))}
             value={values[key]}
             aria-invalid={!!issue}
             aria-describedby={issue ? 'error-' + key : undefined}
@@ -139,22 +151,6 @@ export function Editor({ readOnly = false }: { readOnly?: boolean }) {
       setProblem('');
     } catch (error) {
       setProblem(error instanceof Error ? error.message : 'Не удалось применить JSON.');
-    }
-  }
-
-  async function check(snapshot: Draft) {
-    if (request.current) return;
-    clearFailure('/api/v1/reports' + (base.id ? '/' + base.id : '') + '/validate');
-    const controller = new AbortController();
-    request.current = controller;
-    setChecking(true);
-    setResult(undefined);
-    try {
-      const failure = await validate(base.id, text, controller.signal);
-      if (!controller.signal.aborted) setResult({ snapshot, failure });
-    } finally {
-      request.current = null;
-      if (!controller.signal.aborted) setChecking(false);
     }
   }
 
@@ -285,30 +281,88 @@ export function Editor({ readOnly = false }: { readOnly?: boolean }) {
               >
                 <Redo2 size={15} aria-hidden />
               </button>
-              <button disabled={!dirty(draft)} onClick={() => setConfirm('reset')}>
+              <button disabled={creating || !dirty(draft)} onClick={() => setConfirm('reset')}>
                 <RotateCcw size={14} aria-hidden />
                 Сбросить
               </button>
               {pending && json && (
                 <>
                   <button onClick={() => setConfirm('buffer')}>Отбросить ввод</button>
-                  <button className={styles.primary} onClick={apply}>
+                  <button className={styles.primary} disabled={creating} onClick={apply}>
                     Применить
                   </button>
                 </>
               )}
               <button
-                className={pending ? undefined : styles.primary}
+                className={pending || dirty(draft) ? undefined : styles.primary}
                 disabled={checking || pending}
                 onClick={() => void check(draft)}
               >
                 <Check size={15} aria-hidden />
-                {checking ? 'Проверяем…' : 'Проверить'}
+                {checking && !saving ? 'Проверяем…' : 'Проверить'}
+              </button>
+              <button
+                className={!pending && dirty(draft) ? styles.primary : undefined}
+                disabled={!canSave}
+                onClick={() => setReview(draft)}
+              >
+                <SaveIcon size={15} aria-hidden />
+                {saving ? 'Сохраняем…' : 'Сохранить'}
               </button>
             </div>
           )}
         </div>
       </header>
+      {review === draft && canSave && (
+        <Save
+          draft={draft}
+          comment={comment}
+          onComment={setComment}
+          onCancel={() => setReview(undefined)}
+          onSave={() => {
+            setReview(undefined);
+            void check(draft, true);
+          }}
+        />
+      )}
+      {late && (
+        <div role="alert">
+          {late.failure ? (
+            <>
+              Не удалось сохранить предыдущую правку. {late.failure.message}{' '}
+              {late.failure.requestId && <RequestId requestId={late.failure.requestId} />}
+            </>
+          ) : (
+            'За время проверки отчёт изменился. Подтвердите запись снова.'
+          )}
+        </div>
+      )}
+      <div role="status">
+        {current && !failure && (
+          <p className={styles.success}>
+            <Check size={15} aria-hidden /> Проверка пройдена
+          </p>
+        )}
+        {failure && (
+          <p className={styles.error}>
+            <CircleAlert size={15} aria-hidden /> {failure.message}{' '}
+            {failure.truncated && 'Показаны первые 100 ошибок. Исправьте их и повторите проверку.'}
+          </p>
+        )}
+      </div>
+      {failure?.requestId && <RequestId requestId={failure.requestId} />}
+      {!!failure?.fields.length && (
+        <ol className={styles.issues}>
+          {failure.fields.map(({ field, path, code, message }, i) => (
+            <li key={i}>
+              <button onClick={() => reveal(path ?? field ?? '', message)}>
+                <code>{path || field || '/'}</code>
+                <span id={'issue-' + i}>{message || code}</span>
+              </button>
+            </li>
+          ))}
+        </ol>
+      )}
       {pending && !json && (
         <p role="status">
           Показаны последние применённые свойства. Неприменённый текст доступен в JSON.
@@ -349,6 +403,7 @@ export function Editor({ readOnly = false }: { readOnly?: boolean }) {
           </div>
           <Suspense fallback={<p role="status">Загружаем свойства…</p>}>
             <Settings
+              creating={!base.id}
               issues={failure?.fields}
               edit={edit}
               text={text}
@@ -372,32 +427,6 @@ export function Editor({ readOnly = false }: { readOnly?: boolean }) {
         <p className={styles.error} role="alert">
           <CircleAlert size={15} aria-hidden /> {problem}
         </p>
-      )}
-      <div role="status">
-        {current && !failure && (
-          <p className={styles.success}>
-            <Check size={15} aria-hidden /> Проверка пройдена
-          </p>
-        )}
-        {failure && (
-          <p className={styles.error}>
-            <CircleAlert size={15} aria-hidden /> {failure.message}{' '}
-            {failure.truncated && 'Показаны первые 100 ошибок. Исправьте их и повторите проверку.'}
-          </p>
-        )}
-      </div>
-      {failure?.requestId && <RequestId requestId={failure.requestId} />}
-      {!!failure?.fields.length && (
-        <ol className={styles.issues}>
-          {failure.fields.map(({ field, path, code, message }, i) => (
-            <li key={i}>
-              <button onClick={() => reveal(path ?? field ?? '', message)}>
-                <code>{path || field || '/'}</code>
-                <span id={'issue-' + i}>{message || code}</span>
-              </button>
-            </li>
-          ))}
-        </ol>
       )}
       {confirm && (
         <Confirm

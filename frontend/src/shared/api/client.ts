@@ -10,6 +10,7 @@ export function setCsrfProvider(readToken: () => string | null): void {
 }
 
 export type AccessFailure = {
+  code?: string;
   path: string;
   message: string;
   requestId?: string;
@@ -90,6 +91,7 @@ client.interceptors.error.use((error, response, request) => {
       scope.observer.reject(scope.version, status, {
         path,
         message: detail.message,
+        ...(detail.error === 'csrf_failed' ? { code: detail.error } : {}),
         requestId: detail.requestId ?? undefined,
         handledLocally: password,
       });

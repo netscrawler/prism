@@ -1,4 +1,3 @@
-import { useQuery } from '@tanstack/react-query';
 import { useMediaQuery } from '@mantine/hooks';
 import {
   ArrowDown,
@@ -13,15 +12,10 @@ import {
 } from 'lucide-react';
 import { useMemo, useState, useRef } from 'react';
 import { useSessionState } from '../../../entities/session';
-import {
-  getDictionaries,
-  type EditorDictionaries,
-  readError,
-  type EditorComponent,
-} from '../../../shared/api';
+import { type EditorDictionaries, type EditorComponent } from '../../../shared/api';
 import { Confirm } from '../../../shared/ui/Confirm';
 import { RequestId } from '../../../shared/ui/RequestId';
-import { reportSchema } from '../api/reportSchema';
+import { useGraphContracts } from '../model/useGraphContracts';
 import { graph } from '../model/graph';
 import { context, incompatible, type ReportValues } from '../model/components';
 import type { Schema } from '../model/schema';
@@ -53,20 +47,7 @@ const categories = {
 export default function Graph(props: Props) {
   const narrow = useMediaQuery('(max-width: 1279px)');
   const { version, clearFailure } = useSessionState();
-  const { data, error, refetch } = useQuery({
-    queryKey: ['graph-contracts', version],
-    gcTime: 0,
-    retry: false,
-    enabled: !narrow,
-    queryFn: async ({ signal }) => {
-      const [contracts, dictionaries] = await Promise.all([
-        reportSchema(signal),
-        getDictionaries({ signal }),
-      ]);
-      if (!dictionaries.data) throw readError(dictionaries);
-      return { ...contracts, dictionaries: dictionaries.data };
-    },
-  });
+  const { data, error, refetch } = useGraphContracts(version, !narrow);
   if (narrow)
     return (
       <p>

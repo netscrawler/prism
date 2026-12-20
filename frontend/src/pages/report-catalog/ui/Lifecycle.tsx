@@ -1,0 +1,225 @@
+import { useQuery } from '@tanstack/react-query';
+import { useLayoutEffect, useRef, useState } from 'react';
+import { checkCreatedName } from '../../../entities/report';
+import { inspect, loadBase } from '../../../entities/report-draft';
+import {
+  apiError,
+  archiveReport,
+  copyReport,
+  deleteReport,
+  restoreReport,
+  type ReportListFull,
+} from '../../../shared/api';
+import { RequestId } from '../../../shared/ui/RequestId';
+import dialog from '../../../shared/ui/Confirm.module.css';
+import styles from './Catalog.module.css';
+
+const effects = {
+  Копировать:
+    'Копия будет выключена и закрыта для просмотра, без ссылок, запусков и прежних версий. Общие зависимости останутся общими.',
+  Архивировать:
+    'Отчёт будет скрыт от зрителей. Расписание выключится, ожидающие запуски отменятся, публичные ссылки отзовутся навсегда.',
+  Восстановить:
+    'После проверки зависимостей отчёт вернётся выключенным с прежними группами. Отозванные ссылки не восстановятся.',
+  'Удалить навсегда':
+    'Все версии будут удалены без возможности восстановления. Журнал запусков сохранится, имя останется занятым навсегда.',
+};
+
+export type Selection = { row: ReportListFull; action: keyof typeof effects };
+type Failure = ReturnType<typeof apiError>;
+
+function explanation(failure: Failure) {
+  if (failure.error === 'report_name_conflict')
+    return 'Имя занято. Регистр не учитывается, имена в архиве и после удаления остаются занятыми.';
+  if (failure.error === 'run_in_progress') return 'Дождитесь завершения запуска.';
+  if (failure.error === 'version_conflict' || failure.status === 428)
+    return 'Отчёт изменился. Проверьте новую ревизию и подтвердите действие ещё раз.';
+  if (failure.status === 422) return 'Проверьте поля и доступность зависимостей.';
+  if (failure.status === 429 && Number(failure.retryAfter) > 0)
+    return 'Повторите через ' + failure.retryAfter + ' с.';
+  return failure.message;
+}
+
+export function Lifecycle({
+  selection: { row, action },
+  initial,
+  rememberCopy,
+  close,
+}: {
+  selection: Selection;
+  initial?: { name: string; comment: string };
+  rememberCopy: (name: string, comment: string) => void;
+  close: (message?: string) => void;
+}) {
+  const cancel = useRef<HTMLButtonElement>(null);
+  const element = useRef<HTMLDialogElement>(null);
+  const [name, setName] = useState(initial?.name ?? '');
+  const [comment, setComment] = useState(initial?.comment ?? '');
+  const [failure, setFailure] = useState<Failure>();
+  const [pending, setPending] = useState(false);
+  const copy = action === 'Копировать';
+  const dangerous = action === 'Архивировать' || action === 'Удалить навсегда';
+  const { id } = row;
+  const source = useQuery({
+    queryKey: ['report-action', id],
+    queryFn: async ({ signal }) => {
+      const base = await loadBase(id, signal);
+      const report = inspect(base.text);
+      if (base.archived !== row.archived || report.name !== row.name || !base.etag)
+        throw new Error('Состояние отчёта изменилось. Обновите список.');
+      return {
+        etag: base.etag,
+        revision: base.revision,
+        title: report.title,
+        active: report.active,
+      };
+    },
+    retry: false,
+    gcTime: 0,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
+  });
+  const current = source.data;
+  useLayoutEffect(() => {
+    const node = element.current;
+    node?.showModal();
+    cancel.current?.focus();
+    return () => node?.close();
+  }, []);
+
+  async function submit() {
+    if (!current || pending || source.isFetching || source.error) return;
+    const options = { path: { id }, headers: { 'If-Match': current.etag } };
+    setPending(true);
+    const commands = {
+      Копировать: () => copyReport({ ...options, body: { name, comment: comment || undefined } }),
+      Архивировать: () => archiveReport({ ...options, body: {} }),
+      Восстановить: () => restoreReport({ ...options, body: {} }),
+      'Удалить навсегда': () => deleteReport({ ...options, body: { confirm: true } }),
+    };
+    const result = await commands[action]();
+    if (!element.current) return;
+    if (!result.response?.ok) {
+      const detail = apiError(result);
+      if (copy && (!detail.status || detail.status >= 500))
+        detail.message += ' ' + (await checkCreatedName(name));
+      if (!element.current) return;
+      setFailure(detail);
+      if (result.response?.status !== 401 && result.response?.status !== 403)
+        await source.refetch();
+      setPending(false);
+      return;
+    }
+    if (copy) close('Создана копия «' + name + '».');
+    else if (action === 'Архивировать') close('Отчёт «' + row.name + '» перенесён в архив.');
+    else if (action === 'Восстановить') close('Отчёт «' + row.name + '» восстановлен и выключен.');
+    else close('Отчёт «' + row.name + '» удалён. Имя остаётся занятым.');
+  }
+
+  return (
+    <dialog
+      ref={element}
+      className={dialog.dialog}
+      aria-labelledby="operation"
+      aria-describedby="effect"
+      onCancel={(event) => {
+        event.preventDefault();
+        if (!pending) close();
+      }}
+    >
+      <form
+        onSubmit={(event) => {
+          event.preventDefault();
+          void submit();
+        }}
+      >
+        <h3 id="operation">
+          {action} отчёт «{row.name}»?
+        </h3>
+        <div className={styles.body}>
+          {source.isFetching ? (
+            <p role="status">Проверяем ревизию…</p>
+          ) : source.error ? (
+            <>
+              <p role="alert">{source.error.message}</p>
+              {'requestId' in source.error && typeof source.error.requestId === 'string' && (
+                <RequestId requestId={source.error.requestId} />
+              )}
+              <button type="button" onClick={() => void source.refetch()}>
+                Повторить проверку
+              </button>
+            </>
+          ) : (
+            current && (
+              <p>
+                {current.title} · Ревизия {current.revision} ·{' '}
+                {row.archived ? 'В архиве' : current.active ? 'Активен' : 'Выключен'}
+              </p>
+            )
+          )}
+          <p id="effect">{effects[action]}</p>
+          {copy && (
+            <>
+              <label>
+                Имя копии
+                <input
+                  required
+                  pattern="[A-Za-z0-9_.\-]+"
+                  title="Латинские буквы, цифры, точка, дефис или подчёркивание"
+                  maxLength={64}
+                  value={name}
+                  onChange={(event) => {
+                    setName(event.target.value);
+                    rememberCopy(event.target.value, comment);
+                  }}
+                  readOnly={pending}
+                />
+              </label>
+              <label>
+                Комментарий
+                <input
+                  maxLength={1000}
+                  value={comment}
+                  onChange={(event) => {
+                    setComment(event.target.value);
+                    rememberCopy(name, event.target.value);
+                  }}
+                  readOnly={pending}
+                />
+              </label>
+            </>
+          )}
+          {failure && (
+            <div role="alert">
+              {explanation(failure)}
+              {failure.fields.map((field, i) => (
+                <p key={i}>
+                  {field.path || field.field} {field.message || field.code}
+                </p>
+              ))}
+              {failure.dependencies.map((item, i) => (
+                <p key={i}>
+                  {item.type} {item.id}
+                </p>
+              ))}
+              {failure.truncated && <p>Показаны не все ошибки.</p>}
+              {failure.requestId && <RequestId requestId={failure.requestId} />}
+            </div>
+          )}
+        </div>
+        <div className={dialog.actions}>
+          <button ref={cancel} type="button" disabled={pending} onClick={() => close()}>
+            Отмена
+          </button>
+          <button
+            type="submit"
+            className={dangerous ? undefined : styles.primary}
+            disabled={pending || source.isFetching || !current || !!source.error}
+          >
+            {pending ? 'Выполняем…' : action}
+          </button>
+        </div>
+      </form>
+    </dialog>
+  );
+}

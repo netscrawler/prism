@@ -168,6 +168,7 @@
   font-size: 12px;
   font-weight: 550;
 }
+.review input:not([type='checkbox']),
 .form input:not([type='checkbox']),
 .form select,
 .source {
@@ -248,4 +249,65 @@
   .editor > header {
     position: static;
   }
+}
+
+.save {
+  width: min(680px, 100% - 24px);
+  max-height: 92dvh;
+  margin: auto;
+  padding: 0;
+  background: var(--bg1);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  color: var(--fg);
+  box-shadow: var(--shadow);
+  overflow-wrap: anywhere;
+}
+.save[open] {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+}
+.save::backdrop {
+  background: rgb(0 0 0 / 55%);
+}
+.save h3 {
+  margin: 0;
+  font-size: 14px;
+}
+.save > h3,
+.save > .actions,
+.review {
+  padding: 12px 16px;
+}
+.save > h3 {
+  border-bottom: 1px solid var(--rule);
+}
+.save > .actions {
+  justify-content: flex-end;
+  border-top: 1px solid var(--rule);
+}
+.review {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+  overflow: auto;
+}
+.review table {
+  table-layout: fixed;
+  width: 100%;
+  font-size: 12px;
+  text-align: left;
+}
+.review th:first-child {
+  width: 20%;
+}
+.review th,
+.review td {
+  border-bottom: 1px solid var(--line);
+  vertical-align: top;
+  padding: 4px;
+}
+.review label:has(input:not([type='checkbox'])) {
+  display: grid;
+  gap: 4px;
 }

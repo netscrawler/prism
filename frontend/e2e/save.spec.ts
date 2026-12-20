@@ -1,0 +1,395 @@
+import { expect, test, type Page, type Route } from '@playwright/test';
+import { contracts } from './contracts';
+import { button } from './graph-fixture';
+
+const path = '**/api/v1/reports/42';
+const me = {
+  id: 'editor',
+  login: 'anna',
+  display_name: 'Анна Волкова',
+  email: '',
+  role: 'editor',
+  source: 'local',
+  permissions: [],
+  groups: [],
+  must_change_password: false,
+  telegram_linked: false,
+  csrf_token: 'csrf',
+  report_timezone: 'Europe/Moscow',
+};
+const source = {
+  id: 'src_postgres',
+  component: 'src.postgres',
+  connection: 'db',
+  output: 'orders',
+  properties: { query: 'select 1 as total' },
+};
+const output = {
+  id: 'snk_report',
+  component: 'snk.report',
+  inputs: [source.id],
+  properties: {
+    title: 'Итоги',
+    formats: ['html'],
+    layout: {
+      page: { orientation: 'portrait' },
+      rows: [{ blocks: [{ id: 'sales', type: 'table', table: 'orders', w: 12 }] }],
+    },
+  },
+};
+const report = {
+  schema_version: 2,
+  name: 'Sales',
+  title: 'Продажи',
+  active: false,
+  nodes: [source, output],
+};
+const field = (page: Page, name: string) => page.getByLabel(name, { exact: true });
+
+function respond(route: Route, dsl: object, revision = 1, version = revision) {
+  return route.fulfill({
+    status: route.request().method() === 'POST' ? 201 : 200,
+    headers: { ETag: '"report:42:' + revision + '"' },
+    json: { id: '42', version, revision, archived: false, dsl, access: { all: false, groups: [] } },
+  });
+}
+
+async function save(page: Page) {
+  await button(page, 'Сохранить').click();
+  await button(page, 'Сохранить версию').click();
+}
+
+test.beforeEach(async ({ page }) => {
+  await contracts(page);
+  await page.route('**/api/v1/auth/me', (r) => r.fulfill({ json: me }));
+  await page.route(path, (r) => respond(r, report));
+  await page.route('**/api/v1/reports/**/validate', (r) => r.fulfill({ json: { valid: true } }));
+});
+
+test('@F27 задержка PUT сохраняет новую правку и обновляет ETag', async ({ page }) => {
+  let finish!: () => void;
+  const wait = new Promise<void>((resolve) => {
+    finish = resolve;
+  });
+  const matches: string[] = [];
+  let server = report;
+  await page.route(path, async (r) => {
+    const req = r.request();
+    if (req.method() === 'PUT') {
+      matches.push(req.headers()['if-match']!);
+      expect(req.headers()['x-csrf-token']).toBe('csrf');
+      await wait;
+      server = req.postDataJSON().dsl;
+    }
+    await respond(r, server, matches.length + 1);
+  });
+  await page.goto('/reports/42/edit');
+  const title = field(page, 'Заголовок');
+  await title.fill('Отправлено');
+  await expect(button(page, 'Сохранить')).toBeEnabled();
+  await save(page);
+  await expect.poll(() => matches).toEqual(['"report:42:1"']);
+  await title.fill('Новая правка');
+  finish();
+  await expect(page.getByText('Версия 2 · Ревизия 2')).toBeVisible();
+  expect(server.title).toBe('Отправлено');
+  await expect(title).toHaveValue('Новая правка');
+  await expect(page.getByText('Несохранённые изменения')).toBeVisible();
+  expect(matches).toHaveLength(1);
+  await save(page);
+  await expect(page.getByText('Без изменений')).toBeVisible();
+  expect(matches).toEqual(['"report:42:1"', '"report:42:2"']);
+  expect(server.title).toBe('Новая правка');
+});
+
+test('@F27 создание без JSON, комментарий и повторное открытие', async ({ page }) => {
+  let checked: object | undefined;
+  let created: object | undefined;
+  await page.route('**/api/v1/reports/validate', (r) => {
+    checked = r.request().postDataJSON().dsl;
+    return r.fulfill({ json: { valid: true } });
+  });
+  await page.route('**/api/v1/reports', (r) => {
+    const request = r.request();
+    expect(request.method()).toBe('POST');
+    expect(request.headers()['if-match']).toBeUndefined();
+    expect(request.postDataJSON()).toEqual({ dsl: checked, comment: 'Первая версия' });
+    created = request.postDataJSON().dsl;
+    return respond(r, created!);
+  });
+  await page.route(path, (r) => respond(r, created!));
+  await page.goto('/reports/new');
+  await field(page, 'Имя').fill(report.name);
+  await field(page, 'Условие доставки (CEL)').fill('true');
+  await field(page, 'Заголовок').fill(report.title);
+  await button(page, 'Схема').click();
+  await button(page, 'Добавить').click();
+  await button(page, 'Добавить src.postgres').click();
+  await field(page, 'Подключение').selectOption(source.connection);
+  await field(page, 'Выходная таблица').fill(source.output);
+  await field(page, 'SQL').fill(source.properties.query);
+  await button(page, 'Добавить').click();
+  await button(page, 'Добавить snk.report').click();
+  await field(page, 'Добавить вход').selectOption(source.id);
+  await field(page, 'Заголовок').fill(output.properties.title);
+  await field(page, 'HTML').check();
+  await button(page, 'Макет').click();
+  await button(page, 'Добавить строку').click();
+  await field(page, 'Тип блока').selectOption('text');
+  await button(page, 'Добавить блок').click();
+  await field(page, 'Текст блока').fill('Всего заказов');
+  await button(page, 'Сохранить').click();
+  await field(page, 'Комментарий').fill('Первая версия');
+  await button(page, 'Сохранить версию').click();
+  await expect(page).toHaveURL(/\/reports\/42\/edit$/);
+  expect(created).toMatchObject({
+    ...report,
+    nodes: [
+      source,
+      {
+        ...output,
+        properties: {
+          ...output.properties,
+          layout: { rows: [{ blocks: [{ type: 'text', text: 'Всего заказов' }] }] },
+        },
+      },
+    ],
+  });
+  await page.reload();
+  await expect(page.getByText('Версия 1 · Ревизия 1')).toBeVisible();
+  await expect(field(page, 'Имя')).toHaveJSProperty('readOnly', true);
+  await expect(field(page, 'Активен')).toBeVisible();
+  await expect(field(page, 'Активен')).not.toBeChecked();
+  await button(page, 'Макет').click();
+  await page.getByRole('button', { name: /^Блок / }).click();
+  await expect(field(page, 'Текст блока')).toHaveValue('Всего заказов');
+});
+
+for (const [status, error] of [
+  [409, 'version_conflict'],
+  [428, 'if_match_required'],
+  [500, 'internal_error'],
+] as const)
+  test('@F27 свежая база и ручной перенос после ' + status, async ({ page }) => {
+    const matches: string[] = [];
+    let server: object = report;
+    await page.route(path, async (r) => {
+      const req = r.request();
+      if (req.method() === 'GET') return respond(r, server, matches.length + 1);
+      matches.push(req.headers()['if-match']!);
+      if (matches.length === 1) {
+        server = { ...report, title: 'На сервере', dedup: true };
+        return r.fulfill({ status, json: { error, revision: 2, etag: '"report:42:2"' } });
+      }
+      server = req.postDataJSON().dsl;
+      return respond(r, server, 3);
+    });
+    await page.goto('/reports/42/edit');
+    const title = field(page, 'Заголовок');
+    await title.fill('Моя правка');
+    await save(page);
+    await expect(page.getByText(/Отчёт на сервере изменился/)).toBeVisible();
+    await expect(title).toHaveValue('Моя правка');
+    await button(page, 'Перенести правки').click();
+    const merged = page.getByRole('textbox', { name: 'Новая редакция' });
+    await expect(merged).toHaveValue(/На сервере/);
+    await merged.fill((await merged.inputValue()).replace('На сервере', 'Моя правка'));
+    if (status === 409) {
+      const checked = page.waitForResponse('**/api/v1/auth/me');
+      await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+      await checked;
+      await expect(merged).toHaveValue(/Моя правка/);
+    }
+    await button(page, 'Применить перенос').click();
+    await expect(page.getByText('Версия 2 · Ревизия 2')).toBeVisible();
+    expect(matches).toEqual(['"report:42:1"']);
+    await save(page);
+    await expect(page.getByText('Версия 3 · Ревизия 3')).toBeVisible();
+    expect(matches).toEqual(['"report:42:1"', '"report:42:2"']);
+    expect(server).toMatchObject({ title: 'Моя правка', dedup: true });
+  });
+
+test('@F27 потеря подключения между проверкой и записью оставляет ввод', async ({ page }) => {
+  await page.goto('/reports/42/edit');
+  const title = field(page, 'Заголовок');
+  await title.fill('Заказы');
+  await page.route(path, (r) =>
+    r.fulfill({
+      status: 422,
+      json: {
+        error: 'validation_failed',
+        fields: [
+          { path: '/nodes/0/connection', code: 'not_found', message: 'Подключение db удалено' },
+        ],
+      },
+    }),
+  );
+  await page.getByRole('link', { name: 'Опубликованный отчёт' }).click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog.getByRole('button', { name: 'Отмена' })).toBeFocused();
+  await dialog.getByRole('button', { name: 'Сохранить' }).click();
+  await button(page, 'Сохранить версию').click();
+  await expect(page.getByText(/Подключение db удалено/).first()).toBeVisible();
+  await expect(page).toHaveURL(/\/reports\/42\/edit$/);
+  await expect(title).toHaveValue('Заказы');
+  await expect(page.getByText('Версия 1 · Ревизия 1')).toBeVisible();
+});
+
+test('@F27 включение и выключение с подтверждением до полной записи', async ({ page }) => {
+  const initial = { ...report, recipients: ['team'], crons: ['daily'] };
+  const writes: object[] = [];
+  await page.route(path, (r) => {
+    if (r.request().method() === 'PUT') writes.push(r.request().postDataJSON().dsl);
+    return respond(r, writes.at(-1) ?? initial, writes.length + 1);
+  });
+  await page.goto('/reports/42/edit');
+  for (const active of [true, false]) {
+    await field(page, 'Активен').setChecked(active);
+    await button(page, 'Сохранить').click();
+    const dialog = page.getByRole('dialog');
+    await expect(dialog.getByRole('table')).toContainText('active');
+    await expect(dialog).toContainText('team');
+    await expect(dialog).toContainText('daily');
+    await expect(dialog).toContainText(/снимок/);
+    await button(page, 'Отмена').click();
+    expect(writes).toHaveLength(active ? 0 : 1);
+    await save(page);
+    await expect(page.getByText('Без изменений')).toBeVisible();
+    expect(writes.at(-1)).toEqual({ ...initial, active });
+  }
+  expect(writes).toHaveLength(2);
+});
+
+test('@F27 неподдерживаемый формат не позволяет записать документ', async ({ page }) => {
+  await page.goto('/reports/42/edit');
+  await button(page, 'Макет').click();
+  await field(page, 'TEXT').check();
+  await button(page, 'Сохранить').click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog).toContainText(/TEXT — нет поддерживаемых блоков/);
+  await expect(button(page, 'Сохранить версию')).toBeDisabled();
+});
+
+test('@F27 занятое имя оставляет документ и комментарий после POST', async ({ page }) => {
+  await page.route('**/api/v1/reports/validate', (r) => r.fulfill({ json: { valid: true } }));
+  await page.route('**/api/v1/reports', (r) =>
+    r.fulfill({ status: 409, json: { error: 'report_name_conflict' } }),
+  );
+  await page.goto('/reports/new');
+  await button(page, 'JSON').click();
+  const raw = JSON.stringify(report);
+  await field(page, 'JSON отчёта').fill(raw);
+  await button(page, 'Применить').click();
+  await button(page, 'Сохранить').click();
+  await field(page, 'Комментарий').fill('Сохранить после переименования');
+  await button(page, 'Сохранить версию').click();
+  await expect(page.getByText(/Имя занято/)).toBeVisible();
+  await expect(field(page, 'JSON отчёта')).toHaveValue(raw);
+  await button(page, 'Сохранить').click();
+  await expect(field(page, 'Комментарий')).toHaveValue('Сохранить после переименования');
+});
+
+test('@F27 возврат владельца проверяет ревизию, при смене учётки ввод удаляется', async ({
+  page,
+}) => {
+  await page.goto('/reports/42/edit');
+  const title = field(page, 'Заголовок');
+  await title.fill('Не опубликовано');
+  let owner = '';
+  await page.route('**/api/v1/auth/me', (r) =>
+    owner ? r.fulfill({ json: { ...me, id: owner } }) : r.fulfill({ status: 401 }),
+  );
+  const focus = () => page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await focus();
+  await expect(button(page, 'Войти')).toBeVisible();
+  await expect(title).toHaveCount(0);
+  await page.route(path, (r) => respond(r, report, 2, 1));
+  owner = me.id;
+  await focus();
+  await expect(page.getByText(/Отчёт на сервере изменился/)).toBeVisible();
+  await expect(title).toHaveValue('Не опубликовано');
+  owner = 'other';
+  await focus();
+  await expect(title).toHaveValue(report.title);
+  await expect(button(page, 'Перенести правки')).toHaveCount(0);
+});
+
+test('@F27 ошибка старой записи не помечает новое значение поля', async ({ page }) => {
+  await page.goto('/reports/42/edit');
+  let intercept!: (request: Route) => void;
+  const pending = new Promise<Route>((resolve) => {
+    intercept = resolve;
+  });
+  const title = field(page, 'Заголовок');
+  await title.fill('Отправлено');
+  await page.route(path, intercept);
+  await save(page);
+  const request = await pending;
+  await title.fill('Исправлено');
+  await request.fulfill({
+    status: 422,
+    json: {
+      error: 'validation_failed',
+      fields: [{ path: '/title', code: 'invalid', message: 'Старая ошибка' }],
+    },
+  });
+  await expect(page.getByText('Не удалось сохранить предыдущую правку.')).toBeVisible();
+  await expect(page.getByText(/Старая ошибка/)).toHaveCount(0);
+  await expect(title).toHaveValue('Исправлено');
+});
+
+test('@F27 правка до ответа validate требует нового подтверждения', async ({ page }) => {
+  let finish!: () => void;
+  const gate = new Promise<void>((resolve) => {
+    finish = resolve;
+  });
+  await page.route('**/api/v1/reports/42/validate', async (route) => {
+    await gate;
+    await route.fulfill({ json: { valid: true } });
+  });
+  const methods: string[] = [];
+  page.on('request', (request) => methods.push(request.method()));
+  await page.goto('/reports/42/edit');
+  const title = field(page, 'Заголовок');
+  await title.fill('Первый');
+  const sent = page.waitForRequest('**/api/v1/reports/42/validate');
+  await save(page);
+  await sent;
+  await title.fill('Другой');
+  finish();
+  await expect(page.getByText(/Подтвердите запись снова/)).toBeVisible();
+  expect(methods).not.toContain('PUT');
+});
+
+test('@F27 после отказа CSRF автор повторяет запись вручную', async ({ page }) => {
+  await page.goto('/reports/42/edit');
+  const title = field(page, 'Заголовок');
+  await title.fill('Правка при смене CSRF');
+  await page.route('**/api/v1/auth/me', (r) => r.fulfill({ json: { ...me, csrf_token: 'next' } }));
+  let attempts = 0;
+  await page.route(path, (r) => {
+    const req = r.request();
+    if (req.method() !== 'PUT') return respond(r, report);
+    if (++attempts === 1) return r.fulfill({ status: 403, json: { error: 'csrf_failed' } });
+    expect(req.headers()['x-csrf-token']).toBe('next');
+    return respond(r, req.postDataJSON().dsl, 2);
+  });
+  await save(page);
+  await expect(page.getByText(/повторите действие вручную/).first()).toBeVisible();
+  await expect(title).toHaveValue('Правка при смене CSRF');
+  expect(attempts).toBe(1);
+  await save(page);
+  await expect(page.getByText('Без изменений')).toBeVisible();
+  expect(attempts).toBe(2);
+});
+
+test('@F27 подтверждённая потеря отчёта закрывает документ', async ({ page }) => {
+  await page.goto('/reports/42/edit');
+  const title = field(page, 'Заголовок');
+  await title.fill('Скрыть');
+  await page.route(path, (r) => r.fulfill({ status: 404, json: { error: 'not_found' } }));
+  const read = page.waitForRequest((r) => r.method() === 'GET' && r.url().endsWith('/reports/42'));
+  await save(page);
+  await read;
+  await expect(title).toHaveCount(0);
+});

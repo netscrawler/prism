@@ -17,8 +17,11 @@ export type Draft = {
   future: string[];
   owner: string;
   group?: string;
+  transfer?: { text: string; etag?: string };
 };
 export type Action =
+  | { type: 'transfer'; value?: Draft['transfer'] }
+  | { type: 'saved'; snapshot: Draft; base: Base }
   | { type: 'open'; base: Base; owner: string }
   | { type: 'clear' | 'undo' | 'redo' | 'reset' }
   | { type: 'buffer'; text: string }
@@ -49,6 +52,22 @@ export function reducer(state: Draft | null, action: Action): Draft | null {
   const { text, buffer, past, future, base } = state;
   const edit = state.edit + 1;
   switch (action.type) {
+    case 'transfer':
+      return { ...state, transfer: action.value };
+    case 'saved': {
+      if (action.snapshot.base !== base || action.snapshot.owner !== state.owner) return state;
+      const accepted = text === action.snapshot.text ? action.base.text : text;
+      return {
+        ...state,
+        base: action.base,
+        past: base.id ? past : accepted === action.base.text ? [] : [action.base.text],
+        future: base.id ? future : [],
+        text: accepted,
+        buffer: buffer === text ? accepted : buffer,
+        edit,
+        group: undefined,
+      };
+    }
     case 'buffer':
       return buffer === action.text
         ? state
@@ -162,7 +181,10 @@ export function applyEdit(text: string, pointer: string, replacement: string) {
   const root = parseSource(text);
   const node = atPointer(root, pointer);
   if (node) return text.slice(0, node.offset) + replacement + text.slice(node.offset + node.length);
-  if (root.type === 'object' && (pointer === '/name' || pointer === '/title')) {
+  if (
+    root.type === 'object' &&
+    (pointer === '/name' || pointer === '/title' || pointer === '/active')
+  ) {
     const end = root.offset + root.length - 1;
     return (
       text.slice(0, end) +
@@ -174,4 +196,21 @@ export function applyEdit(text: string, pointer: string, replacement: string) {
     );
   }
   throw new Error('Поле не найдено в документе.');
+}
+
+function fields(text: string) {
+  const result = new Map<string, string>();
+  for (const field of parseSource(text).children ?? []) {
+    const [key, value] = field.children!;
+    result.set(key!.value, text.slice(value!.offset, value!.offset + value!.length));
+  }
+  return result;
+}
+
+export function changes(base: string, text: string) {
+  const old = fields(base);
+  const next = fields(text);
+  return [...new Set([...old.keys(), ...next.keys()])]
+    .filter((key) => old.get(key) !== next.get(key))
+    .map((key) => ({ key, before: old.get(key), after: next.get(key) }));
 }

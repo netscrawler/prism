@@ -24,6 +24,7 @@ type SettingsValues = Omit<ReportValues, 'parameters'> & {
   crons?: string[];
 };
 type Props = {
+  creating: boolean;
   issues?: FieldError[];
   edit: number;
   text: string;
@@ -40,6 +41,7 @@ const periods: Record<string, string> = {
 };
 
 export default function Settings({
+  creating,
   issues,
   edit,
   text,
@@ -151,6 +153,7 @@ export default function Settings({
         <input
           type="checkbox"
           name={'/' + key}
+          disabled={key === 'active' && creating && !checked}
           checked={checked}
           onChange={(e) => change(key, e.target.checked)}
         />
@@ -203,7 +206,14 @@ export default function Settings({
       }}
     >
       <div className={styles.row}>
-        {toggle('active', 'Активен', report.active)}
+        {creating ? (
+          <div>
+            {toggle('active', 'Активен', report.active)}
+            <p>Включить можно после первой записи.</p>
+          </div>
+        ) : (
+          toggle('active', 'Активен', report.active)
+        )}
         {toggle('uses_period', 'Использовать период', uses_period)}
         <label>
           Период по умолчанию

@@ -11,7 +11,7 @@ import { routePattern } from '../../../shared/routes';
 export async function readCatalog(
   query: NonNullable<ListReportsData['query']>,
   full: boolean,
-  signal: AbortSignal,
+  signal?: AbortSignal,
 ) {
   if (!full && query.archived) throw new Error('Архив недоступен.');
   const result = await listReports({ query: { ...query, ...pageParams(query) }, signal });
@@ -49,4 +49,17 @@ export async function readCatalog(
       return row;
     }),
   };
+}
+
+export async function checkCreatedName(name: string, signal?: AbortSignal) {
+  try {
+    const { items, total } = await readCatalog({ q: name }, true, signal);
+    if (items.some((item) => item.name.toLowerCase() === name.toLowerCase()))
+      return 'В каталоге уже есть отчёт с таким именем.';
+    return total > items.length
+      ? 'Проверьте имя в каталоге.'
+      : 'Отчёт с таким именем в каталоге не найден.';
+  } catch {
+    return 'Не удалось проверить каталог.';
+  }
 }

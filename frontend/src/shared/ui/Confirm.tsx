@@ -5,12 +5,14 @@ export function Confirm({
   title,
   children,
   action,
+  secondary,
   onCancel,
   onConfirm,
 }: {
   title: string;
   children: ReactNode;
   action: string;
+  secondary?: ReactNode;
   onCancel: () => void;
   onConfirm: () => void;
 }) {
@@ -40,6 +42,7 @@ export function Confirm({
         <button type="button" onClick={onCancel}>
           Отмена
         </button>
+        {secondary}
         <button
           type="button"
           onClick={() => {

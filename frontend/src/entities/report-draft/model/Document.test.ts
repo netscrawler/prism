@@ -95,3 +95,29 @@ it('отменяет ввод за один фокус и защищает не�
   expect(archived.past).toEqual([]);
   expect(reducer(archived, { type: 'commit', text: source })).toBe(archived);
 });
+
+it('принимает только ответ своего документа и сохраняет поздний ввод до сброса', () => {
+  const snapshot = reducer(null, { type: 'open', base: newBase(), owner: 'a' })!;
+  const base = { id: '42', text: source, etag: '"2"' };
+  const action = { type: 'saved', snapshot, base } as const;
+  const newer = reducer(reducer(snapshot, { type: 'commit', text: '{}' }), {
+    type: 'buffer',
+    text: '{',
+  })!;
+  const saved = reducer(newer, action)!;
+  expect(saved).toMatchObject({ base, text: '{}', buffer: '{' });
+  expect(dirty(saved)).toBe(true);
+  expect(reducer(saved, { type: 'reset' })?.text).toBe(source);
+  expect(reducer(snapshot, action)?.buffer).toBe(source);
+  expect(reducer(saved, action)).toBe(saved);
+  const reopened = reducer(null, { type: 'open', base: newBase(), owner: 'a' });
+  expect(reducer(reopened, action)).toBe(reopened);
+  expect(reducer(null, action)).toBeNull();
+});
+
+it('отмена после создания не восстанавливает прежнее имя', () => {
+  const initial = reducer(null, { type: 'open', base: newBase(), owner: 'a' });
+  const snapshot = reducer(initial, { type: 'commit', text: source })!;
+  const saved = reducer(snapshot, { type: 'saved', snapshot, base: { id: '42', text: source } });
+  expect(reducer(saved, { type: 'undo' })).toBe(saved);
+});

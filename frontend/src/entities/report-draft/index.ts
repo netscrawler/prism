@@ -1,6 +1,7 @@
 export { DraftContext, useDraft } from './model/Context';
 export {
   applyEdit,
+  changes,
   dirty,
   inspect,
   locate,
@@ -11,4 +12,4 @@ export {
   type Base,
   type Action,
 } from './model/Document';
-export { loadBase } from './api/loadBase';
+export { loadBase, readBase } from './api/loadBase';

@@ -20,6 +20,7 @@ import { can, useListReturn, useSession, useSessionState } from '../../../entiti
 import { pageParams, type ReportListFull, type ReportListViewer } from '../../../shared/api';
 import { linkTo } from '../../../shared/routes';
 import { RequestId } from '../../../shared/ui/RequestId';
+import { Lifecycle, type Selection } from './Lifecycle';
 import styles from './Catalog.module.css';
 
 const initial = { q: '', group: '', active: '' };
@@ -40,8 +41,17 @@ function details(row: ReportListFull | ReportListViewer) {
   ];
 }
 
-export function Catalog({ archived }: { archived: boolean }) {
-  const full = can(useSession(), 'edit_reports');
+export function Catalog({
+  archived,
+  copyDraft,
+}: {
+  archived: boolean;
+  copyDraft: React.RefObject<{ owner: string; id: string; name: string; comment: string } | null>;
+}) {
+  const me = useSession();
+  const full = can(me, 'edit_reports');
+  const [selection, select] = useState<Selection>();
+  const [notice, setNotice] = useState('');
   const { version, state, clearFailure } = useSessionState();
   const { saved, remember, restore } = useListReturn<typeof initial>(version);
   const [filters, setFilters] = useState(saved?.filters ?? initial);
@@ -99,7 +109,7 @@ export function Catalog({ archived }: { archived: boolean }) {
         {row.title} <code>{row.name}</code>
       </Link>
     );
-    const journal = (
+    const actions = (
       <>
         {full && (
           <Link
@@ -111,6 +121,23 @@ export function Catalog({ archived }: { archived: boolean }) {
           </Link>
         )}
         <JournalLink reportId={row.id} onOpen={(id) => remember(id, filters, page)} />
+        {full && 'archived' in row && (
+          <details className={styles.commands}>
+            <summary>Действия</summary>
+            <button onClick={() => select({ row, action: 'Копировать' })}>Копировать</button>
+            {!row.archived && (
+              <button onClick={() => select({ row, action: 'Архивировать' })}>Архивировать</button>
+            )}
+            {row.archived && can(me, 'restore_reports') && (
+              <button onClick={() => select({ row, action: 'Восстановить' })}>Восстановить</button>
+            )}
+            {row.archived && can(me, 'delete_reports') && (
+              <button onClick={() => select({ row, action: 'Удалить навсегда' })}>
+                Удалить навсегда
+              </button>
+            )}
+          </details>
+        )}
       </>
     );
     const fields = details(row);
@@ -118,7 +145,7 @@ export function Catalog({ archived }: { archived: boolean }) {
       return (
         <li key={row.id}>
           {link}
-          {journal}
+          {actions}
           <details>
             <summary>Подробности</summary>
             <dl>
@@ -138,7 +165,9 @@ export function Catalog({ archived }: { archived: boolean }) {
         {headers.map((name, i) => (
           <td key={name}>{fields[i]}</td>
         ))}
-        <td>{journal}</td>
+        <td>
+          <div className={styles.actions}>{actions}</div>
+        </td>
       </tr>
     );
   });
@@ -164,6 +193,29 @@ export function Catalog({ archived }: { archived: boolean }) {
           </Link>
         )}
       </header>
+      {notice && <p role="status">{notice}</p>}
+      {selection && (
+        <Lifecycle
+          selection={selection}
+          initial={
+            copyDraft.current?.owner === me.id && copyDraft.current.id === selection.row.id
+              ? copyDraft.current
+              : undefined
+          }
+          rememberCopy={(name, comment) => {
+            copyDraft.current = { owner: me.id, id: selection.row.id, name, comment };
+          }}
+          close={(message) => {
+            copyDraft.current = null;
+            select(undefined);
+            if (message) {
+              setNotice(message);
+              document.getElementById('report-search')?.focus();
+              void result.refetch();
+            }
+          }}
+        />
+      )}
       <div className={styles.filters}>
         <label>
           Поиск
@@ -286,7 +338,7 @@ export function Catalog({ archived }: { archived: boolean }) {
                   {headers.map((name) => (
                     <th key={name}>{name}</th>
                   ))}
-                  <th>Журнал</th>
+                  <th>{full ? 'Управление' : 'Журнал'}</th>
                 </tr>
               </thead>
               <tbody>{rows}</tbody>
