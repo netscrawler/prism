@@ -129,6 +129,8 @@ test('@F22 свойства, подсказки CEL, история правок
   await expect(hints).toContainText(/params.*city/);
   await expect(hints).toContainText(/report.*cities/);
   await button(page, 'Свернуть').click();
+  await expect(page.locator('dialog')).toHaveCount(0);
+  await expect(button(page, 'Развернуть Условие доставки (CEL)')).toBeFocused();
   const evaluation = 'params.city == "Athens"';
   await field(page, 'Условие доставки (CEL)').fill(evaluation);
   await field(page, 'Хранить дней').fill('3650');

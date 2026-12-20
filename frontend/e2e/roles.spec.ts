@@ -1,0 +1,298 @@
+import { expect, test, type Page, type Route } from '@playwright/test';
+import type { Me } from '../src/shared/api';
+import { id, session } from './lua-fixture';
+
+const me: Me = {
+  id,
+  login: 'anna',
+  display_name: 'Анна',
+  email: '',
+  source: 'local',
+  role: 'editor',
+  permissions: [],
+  groups: [],
+  must_change_password: false,
+  telegram_linked: false,
+  csrf_token: 'csrf',
+  report_timezone: 'Europe/Moscow',
+};
+
+const roles: [Me['role'], Me['permissions']][] = [
+  ['viewer', []],
+  ['editor', []],
+  ['editor', ['manage_delivery']],
+  ['editor', ['publish_reports']],
+  ['editor', ['manage_delivery', 'publish_reports']],
+  ['admin', []],
+];
+
+for (const [role, permissions] of roles) {
+  test(`@F43 меню и прямые ссылки · ${[role, ...permissions].join(' ')}`, async ({ page }) => {
+    const admin = role === 'admin';
+    const edit = role !== 'viewer';
+    const delivery = admin || permissions.includes('manage_delivery');
+    const publish = admin || permissions.includes('publish_reports');
+    const requests: string[] = [];
+    await page.route('**/api/v1/**', (route) => {
+      const path = new URL(route.request().url()).pathname.slice('/api/v1'.length);
+      if (path === '/auth/me')
+        return route.fulfill({
+          json: { ...me, role, permissions },
+        });
+      if (path === '/reports') return route.fulfill({ json: { items: [], total: 0 } });
+      requests.push(path);
+      if (path === '/reports/' + id)
+        return route.fulfill({
+          headers: { ETag: '"v1"' },
+          json: {
+            id,
+            revision: 1,
+            version: 1,
+            archived: false,
+            access: { all: false, groups: [] },
+            dsl: { schema_version: 2, name: 'sla', title: 'SLA', active: true, nodes: [] },
+          },
+        });
+      return route.fulfill({ json: { items: [], total: 0 } });
+    });
+    const empty = page.getByText('Нет доступных отчётов.');
+    await page.goto('/reports');
+    await expect(empty).toBeVisible();
+    const menu = page.getByRole('navigation', { name: 'Навигация кабинета' });
+    await expect(menu.getByRole('link')).toHaveText([
+      'Профиль',
+      'Пароль',
+      'Отчёты',
+      ...(edit
+        ? [
+            'Подключения',
+            'HTTP-секреты',
+            'Получатели',
+            'Расписания',
+            'Оповещения',
+            'Чаты',
+            'Скрипты Lua',
+          ]
+        : []),
+      'Запуски',
+      ...(admin
+        ? [
+            'Учётные записи',
+            'Группы доступа',
+            'Сопоставления AD',
+            'Запреты входа',
+            'Аудит',
+            'Состояние системы',
+          ]
+        : []),
+    ]);
+    await expect(page.getByRole('link', { name: 'Создать отчёт' })).toHaveCount(edit ? 1 : 0);
+
+    await page.goto('/recipients/new');
+    if (delivery)
+      await expect(page.getByRole('button', { name: 'Создать получателя' })).toBeVisible();
+    else {
+      await expect(empty).toBeVisible();
+      expect(requests).toEqual([]);
+    }
+
+    await page.goto('/reports/' + id + '/links');
+    if (!edit) {
+      await expect(empty).toBeVisible();
+      expect(requests).toEqual([]);
+      return;
+    }
+    await expect(page.getByText('Публичных ссылок пока нет.')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Создать ссылку' })).toHaveCount(publish ? 1 : 0);
+    if (!publish) await expect(page.getByText(/нужно право публикации/)).toBeVisible();
+  });
+}
+
+test('@F43 конфликт двух вкладок, ручной перенос и отказ 413 сохраняют ввод', async ({
+  context,
+  page,
+}) => {
+  const other = await context.newPage();
+  const group = { id, name: 'Север', revision: 1, created_at: '2026-01-01T10:00:00Z' };
+  const writes: string[] = [];
+  await context.route('**/api/v1/groups/' + id, (route) => {
+    const request = route.request();
+    const etag = '"v' + group.revision + '"';
+    if (request.method() === 'GET') return route.fulfill({ headers: { ETag: etag }, json: group });
+    const version = request.headers()['if-match']!;
+    writes.push(version);
+    if (version !== etag)
+      return route.fulfill({ status: 409, json: { error: 'version_conflict' } });
+    if (writes.length === 3)
+      return route.fulfill({ status: 413, json: { error: 'body_too_large' } });
+    group.name = request.postDataJSON().name;
+    group.revision++;
+    return route.fulfill({ json: group });
+  });
+  const save = (tab: Page) => tab.getByRole('button', { name: 'Сохранить', exact: true });
+  for (const tab of [page, other]) {
+    await session(tab, 'admin');
+    await tab.goto('/groups/' + id);
+    await expect(tab.getByLabel('Имя группы')).toHaveValue('Север');
+  }
+  const input = other.getByLabel('Имя группы');
+  await input.fill('Восток');
+  await page.getByLabel('Имя группы').fill('Запад');
+  await save(page).click();
+  await expect(page.getByText('Изменения сохранены.')).toBeVisible();
+  await save(other).click();
+  await expect(other.getByRole('main')).toContainText('Запад');
+  await other.getByRole('button', { name: 'Перенести изменения' }).click();
+  expect(writes).toEqual(['"v1"', '"v1"']);
+  await save(other).click();
+  await expect(other.getByRole('alert')).toContainText('Размер запроса');
+  await expect(input).toHaveValue('Восток');
+  expect(group.name).toBe('Запад');
+  expect(writes).toEqual(['"v1"', '"v1"', '"v2"']);
+  await save(other).click();
+  await expect(other.getByText('Изменения сохранены.')).toBeVisible();
+  await other.reload();
+  await expect(input).toHaveValue('Восток');
+  expect(writes).toHaveLength(4);
+});
+
+test('@F43 понижение роли и снятие группы в другой вкладке закрывают открытый дашборд', async ({
+  context,
+  page,
+}) => {
+  const admin = await context.newPage();
+  const group = { id, name: 'Север' };
+  const user = {
+    id: id.slice(0, -1) + '3',
+    login: 'boris',
+    display_name: 'Борис',
+    email: '',
+    source: 'local',
+    role: 'editor',
+    permissions: [],
+    groups: [group],
+    disabled: false,
+    locked: false,
+    telegram_linked: false,
+    last_login_at: null,
+    created_at: '2026-01-01T10:00:00Z',
+    revision: 1,
+  };
+  await session(admin, 'admin');
+  await admin.route('**/api/v1/groups', (r) => r.fulfill({ json: { items: [group] } }));
+  await admin.route('**/api/v1/users/*/tokens', (r) =>
+    r.fulfill({ json: { items: [], total: 0 } }),
+  );
+  await admin.route('**/api/v1/users/' + user.id, (r) => {
+    if (r.request().method() === 'PUT') {
+      expect(r.request().postDataJSON()).toMatchObject({ role: 'viewer', groups: [] });
+      user.role = 'viewer';
+      user.groups = [];
+      user.revision++;
+    }
+    return r.fulfill({ headers: { ETag: '"v' + user.revision + '"' }, json: user });
+  });
+  const profile = () => ({ ...me, ...user, groups: user.groups.map((g) => g.name) });
+  let signedIn = false;
+  await page.route('**/api/v1/auth/me', (r) =>
+    r.fulfill(signedIn ? { json: profile() } : { status: 401, json: { error: 'unauthorized' } }),
+  );
+  await page.route('**/api/v1/auth/login', (r) => {
+    signedIn = true;
+    return r.fulfill({ json: profile() });
+  });
+  const title = 'Закрытый SLA';
+  const dsl = {
+    name: 'sla',
+    title,
+    active: true,
+    uses_period: false,
+    nodes: [{ id: 'out', component: 'snk.report', properties: { formats: ['html'] } }],
+  };
+  await page.route('**/api/v1/reports/*', (r) =>
+    r.fulfill(
+      user.role === 'editor'
+        ? { json: { id, archived: false, revision: 1, dsl } }
+        : {
+            status: 404,
+            json: {
+              error: 'not_found',
+              message: r.request().url().endsWith(id) ? title : 'Неизвестный отчёт',
+            },
+          },
+    ),
+  );
+  const dashboard = '/reports/' + id + '/dashboards/out';
+  const versions = '**/api/v1' + dashboard + '/versions';
+  await page.route(versions, (r) =>
+    r.fulfill({ json: [{ run_id: id, created_at: user.created_at, period: null, params: {} }] }),
+  );
+  await page.route(versions + '/' + id, (r) =>
+    r.fulfill({ contentType: 'text/html; charset=utf-8', body: '<p>Результат SLA</p>' }),
+  );
+  await page.goto(dashboard);
+  await page.getByLabel('Логин', { exact: true }).fill(user.login);
+  await page.getByLabel('Пароль', { exact: true }).fill('test-only');
+  await page.getByRole('button', { name: 'Войти', exact: true }).click();
+  await expect(page).toHaveURL(dashboard);
+  await expect(page.frameLocator('iframe').locator('body')).toHaveText('Результат SLA');
+
+  await admin.goto('/users/' + user.id);
+  await admin.getByLabel(/^Роль/).selectOption('viewer');
+  await admin.getByLabel(group.name).uncheck();
+  await admin.getByRole('button', { name: 'Сохранить', exact: true }).click();
+  await expect(admin.getByText('Ревизия 2')).toBeVisible();
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  const unavailable = page.getByText('Объект недоступен.');
+  await expect(unavailable).toBeVisible();
+  await expect(page.locator('iframe')).toHaveCount(0);
+  await expect(page.getByText(title)).toHaveCount(0);
+  await expect(page.getByRole('link', { name: 'Доступ', exact: true })).toHaveCount(0);
+  const closed = await page.getByRole('main').innerText();
+  await page.goto('/reports/' + user.id + '/dashboards/out');
+  await expect(unavailable).toBeVisible();
+  expect(await page.getByRole('main').innerText()).toBe(closed);
+});
+
+test('@F43 медленный поиск не подменяет свежую выдачу', async ({ page }) => {
+  await session(page, 'viewer');
+  // Доставляем ответ даже при отмене чтения, как при гонке с уже полученным ответом.
+  await page.addInitScript(() => {
+    const fetch = window.fetch.bind(window);
+    window.fetch = (input, init) => {
+      const url = new URL(input instanceof Request ? input.url : input, location.href);
+      return fetch(input, url.searchParams.get('q') === 'Север' ? { ...init, signal: null } : init);
+    };
+  });
+  let delayed: Route | undefined;
+  const row = (title: string) => ({
+    items: [{ id, name: 'sla', title, uses_period: false }],
+    total: 1,
+  });
+  await page.route('**/api/v1/reports?*', (route) => {
+    const term = new URL(route.request().url()).searchParams.get('q');
+    if (term === 'Север') delayed = route;
+    else return route.fulfill({ json: row(term || 'Все') });
+  });
+  await page.goto('/reports');
+  const search = page.getByRole('searchbox');
+  await search.fill('Север');
+  await expect.poll(() => !!delayed).toBe(true);
+  await search.fill('Юг');
+  const fresh = page.getByRole('link', { name: 'Юг' });
+  await expect(fresh).toBeVisible();
+  const finished = page.waitForEvent(
+    'requestfinished',
+    (request) => request === delayed!.request(),
+  );
+  await delayed!.fulfill({ json: row('Север') });
+  await finished;
+  await page.evaluate(
+    () =>
+      new Promise<void>((resolve) =>
+        requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+      ),
+  );
+  await expect(fresh).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Север' })).toHaveCount(0);
+});

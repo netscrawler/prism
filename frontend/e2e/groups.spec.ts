@@ -104,16 +104,6 @@ test('@F40 назначения переживают смену регистра
     }
     return r.fulfill({ headers: { ETag: '"report-' + report.revision + '"' }, json: report });
   });
-  const viewer = await context.newPage();
-  await session(viewer, 'viewer');
-  await viewer.route('**/api/v1/reports?*', (r) => {
-    const allowed =
-      report.access.all ||
-      report.access.groups.some((g) => user.groups.some((member) => member.id === g));
-    const rows = allowed ? [{ id, name: 'sales', title: 'Продажи', uses_period: false }] : [];
-    return r.fulfill({ json: { items: rows, total: rows.length } });
-  });
-
   await page.goto('/groups');
   await page.getByRole('link', { name: 'Создать группу' }).click({ timeout: 5000 });
   const input = page.getByLabel('Имя группы');
@@ -156,9 +146,19 @@ test('@F40 назначения переживают смену регистра
   await save.click();
   await expect(page.getByText(/Ревизия 2/)).toBeVisible();
   await expect(page).toHaveURL(path);
+  const viewer = await context.newPage();
+  await session(viewer, 'viewer');
+  await viewer.route('**/api/v1/reports?*', (r) => {
+    const allowed =
+      report.access.all ||
+      report.access.groups.some((g) => user.groups.some((member) => member.id === g));
+    const rows = allowed ? [{ id, name: 'sales', title: 'Продажи', uses_period: false }] : [];
+    return r.fulfill({ json: { items: rows, total: rows.length } });
+  });
   await viewer.goto('/reports');
   const sales = viewer.getByRole('link', { name: /Продажи/ });
   await expect(sales).toBeVisible();
+  await page.bringToFront();
 
   const renamed = page.getByLabel('СЕВЕР', { exact: true });
   await main.getByRole('link', { name: 'Учётные записи' }).click();

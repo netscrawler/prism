@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { test, expect } from '@playwright/test';
 
 const me = {
@@ -267,4 +268,83 @@ test('@F07 перепроверка сессии сохраняет ввод д�
   await expect(page.getByLabel('Активность')).toBeVisible();
   await expect(search).toHaveValue('');
   await expect(group).toHaveValue('');
+});
+
+test('@F43 зритель видит подпись как текст, после смены учётки данные исчезают', async ({
+  page,
+  baseURL,
+}) => {
+  const marker = 'private-f43';
+  const title = `<img src="/${marker}">`;
+  const events: string[] = [];
+  const api: string[] = [];
+  const scripts = new Set<string>();
+  page.on('console', (message) => events.push(message.text()));
+  page.on('pageerror', (error) => events.push(error.message));
+  page.on('request', (request) => {
+    const url = new URL(request.url());
+    events.push(url.href);
+    if (request.resourceType() === 'script') scripts.add(url.pathname.slice(1));
+    if (url.pathname.startsWith('/api/v1/')) api.push(url.pathname);
+  });
+  const external: string[] = [];
+  await page.route('**/*', (route) => {
+    const url = new URL(route.request().url());
+    if (url.origin === new URL(baseURL!).origin) return route.fallback();
+    external.push(url.origin);
+    return route.abort();
+  });
+  let switched = false;
+  await page.route('**/api/v1/reports?*', (route) =>
+    route.fulfill({
+      json: switched ? { items: [], total: 0 } : { items: [{ ...items[0], title }], total: 1 },
+    }),
+  );
+  await page.goto('/reports');
+  await expect(page.getByRole('link', { name: title })).toBeVisible();
+  expect(api).toEqual(['/api/v1/auth/me', '/api/v1/reports']);
+  switched = true;
+  await page.route('**/api/v1/auth/me', (route) =>
+    route.fulfill({
+      json: {
+        ...me,
+        id: 'second',
+        login: 'second',
+        display_name: 'Второй зритель',
+        csrf_token: 'next',
+      },
+    }),
+  );
+  const refreshed = page.waitForResponse('**/api/v1/reports?*');
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await refreshed;
+  await expect(page.getByText('Нет доступных отчётов.')).toBeVisible();
+  await expect(page.getByText(title)).toHaveCount(0);
+  expect(external).toEqual([]);
+  expect(events.join('\n')).not.toContain(marker);
+  expect(events.join('\n')).not.toMatch(
+    /\/(Graph-|Json-|Settings-|monaco-editor|report-editor\/)/i,
+  );
+  if ([...scripts].some((path) => path.startsWith('assets/'))) {
+    const manifest: Record<string, { file: string; dynamicImports?: string[] }> = JSON.parse(
+      readFileSync('../internal/web/dist/site/.vite/manifest.json', 'utf8'),
+    );
+    expect(scripts.has(manifest['index.html']!.file)).toBe(true);
+    const editor = Object.values(manifest).find((chunk) =>
+      chunk.dynamicImports?.includes('src/pages/report-editor/ui/Graph.tsx'),
+    );
+    expect(editor).toBeDefined();
+    expect(scripts.has(editor!.file)).toBe(false);
+  }
+  const stored = await page.evaluate(async () => ({
+    local: { ...localStorage },
+    session: { ...sessionStorage },
+    state: history.state,
+    url: location.href,
+    databases: await indexedDB.databases(),
+    caches: await caches.keys(),
+  }));
+  expect(stored.databases).toEqual([]);
+  expect(stored.caches).toEqual([]);
+  expect(JSON.stringify(stored)).not.toContain(marker);
 });

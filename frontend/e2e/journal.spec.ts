@@ -205,9 +205,23 @@ test('@F10 частичный результат, два файла и повт�
   const button = page.getByRole('button', { name: /Скачать.*south.csv/i });
   await button.click();
   await expect(main).toContainText(/не удалось получить ответ/i);
+  await page.evaluate(() => {
+    const revoke = URL.revokeObjectURL;
+    URL.revokeObjectURL = (url) => {
+      revoke(url);
+      performance.mark(url);
+    };
+  });
   const download = page.waitForEvent('download');
   await button.click();
-  expect((await download).suggestedFilename()).toBe(other.name);
+  const file = await download;
+  expect(file.suggestedFilename()).toBe(other.name);
+  expect(file.url()).toMatch(/^blob:/);
+  await expect
+    .poll(() =>
+      page.evaluate((url) => performance.getEntriesByName(url, 'mark').length, file.url()),
+    )
+    .toBe(1);
   expect(attempts).toBe(2);
 });
 

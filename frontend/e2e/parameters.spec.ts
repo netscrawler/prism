@@ -144,7 +144,9 @@ test('@F09 после утраты доступа скрывает карточ�
   allowed = false;
   await page.getByRole('button', { name: /Варианты/ }).click();
   const refresh = page.getByRole('button', { name: 'Обновить отчёт' });
+  const denied = page.waitForResponse('**/api/v1/reports/1');
   await refresh.click();
+  expect((await denied).status()).toBe(404);
   await expect(page.getByText('Объект недоступен.')).toBeVisible();
   await expect(page.getByText('Продажи', { exact: true })).toHaveCount(0);
   allowed = true;
