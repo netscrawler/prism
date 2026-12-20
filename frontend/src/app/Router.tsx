@@ -17,6 +17,9 @@ export const Report = lazy(async () => ({
 export const Editor = lazy(async () => ({
   default: (await import('../pages/report-editor')).Editor,
 }));
+export const Access = lazy(async () => ({
+  default: (await import('../pages/report-access')).Access,
+}));
 export const Versions = lazy(async () => ({
   default: (await import('../pages/report-versions')).Versions,
 }));
@@ -46,6 +49,8 @@ export const pages = [
   ...navigation,
   { path: '/reports/new', label: 'Новый отчёт', action: 'edit_reports' },
   { path: '/reports/:id/edit', label: 'Редактор отчёта', action: 'edit_reports' },
+  { path: '/reports/:id/access', label: 'Доступ к отчёту', action: 'report_access' },
+  { path: '/reports/:id/links', label: 'Публичные ссылки', action: 'report_access' },
   { path: '/reports/:id/versions', label: 'История версий', action: 'edit_reports' },
   { path: '/reports/:id/versions/:version', label: 'История версий', action: 'edit_reports' },
   { path: '/runs/:id', label: 'Запуск', action: 'own_runs' },

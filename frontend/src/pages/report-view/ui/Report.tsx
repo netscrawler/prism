@@ -138,29 +138,27 @@ export function Report({
   );
   return (
     <div className={styles.report}>
-      {location?.fromCatalog ? (
-        <button type="button" onClick={() => void navigate(-1)}>
-          {back}
-        </button>
-      ) : (
-        <Link className={styles.back} to="/reports">
-          {back}
-        </Link>
-      )}
-      {full && data && isFetchedAfterMount && !unavailable && !denied && !error && (
-        <>
-          <Link className={styles.back} to={linkTo('/reports/:id/edit', { id })}>
-            {data.archived ? 'Открыть JSON' : 'Редактировать'}
-          </Link>
-          <Link
-            className={styles.back}
-            state={{ reportPath: pathname }}
-            to={linkTo('/reports/:id/versions', { id })}
-          >
-            История версий
-          </Link>
-        </>
-      )}
+      <nav className={styles.actions} aria-label="Действия отчёта">
+        {location?.fromCatalog ? (
+          <button type="button" onClick={() => void navigate(-1)}>
+            {back}
+          </button>
+        ) : (
+          <Link to="/reports">{back}</Link>
+        )}
+        {full && data && isFetchedAfterMount && !unavailable && !denied && !error && (
+          <>
+            <Link to={linkTo('/reports/:id/edit', { id })}>
+              {data.archived ? 'Открыть JSON' : 'Редактировать'}
+            </Link>
+            <Link state={{ reportPath: pathname }} to={linkTo('/reports/:id/versions', { id })}>
+              История версий
+            </Link>
+            <Link to={linkTo('/reports/:id/access', { id })}>Доступ</Link>
+            <Link to={linkTo('/reports/:id/links', { id })}>Публичные ссылки</Link>
+          </>
+        )}
+      </nav>
       {unavailable ? (
         <>
           <p role="alert">{unavailable.message}</p>

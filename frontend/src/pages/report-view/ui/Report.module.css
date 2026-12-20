@@ -16,6 +16,7 @@
   color: var(--bad);
 }
 .back,
+.actions a,
 .modes a,
 .outputs a {
   display: inline-flex;
@@ -32,12 +33,14 @@
   gap: 0 12px;
   border-bottom: 1px solid var(--rule);
 }
+.actions a,
 .modes a,
 .outputs a {
   min-height: 40px;
   padding: 4px;
   color: var(--second);
 }
+.actions a:hover,
 .modes a:hover,
 .outputs a:hover,
 .back:hover {
@@ -147,6 +150,12 @@ a.caption[aria-current] {
   flex: 1 1 48%;
   min-width: 0;
   overflow-wrap: anywhere;
+}
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 8px;
 }
 .modes {
   display: flex;

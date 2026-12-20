@@ -1,0 +1,131 @@
+.links {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+}
+.links > p {
+  color: var(--second);
+  max-width: 80ch;
+}
+.links > [role='alert'] {
+  color: var(--bad);
+}
+.row,
+.row .check {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 8px;
+}
+.row label {
+  display: grid;
+  gap: 4px;
+  color: var(--second);
+  font-size: 12px;
+}
+.row .check {
+  min-height: 30px;
+  align-items: center;
+  cursor: pointer;
+  padding-inline: 4px;
+}
+.check input {
+  accent-color: var(--orange);
+  margin: 0;
+}
+.address {
+  flex: 1 1 320px;
+  min-width: 0;
+}
+.row input:not([type='checkbox']) {
+  min-width: 0;
+  min-height: 30px;
+  border: 1px solid var(--field-edge);
+  border-radius: 6px;
+  color: var(--fg);
+  background: var(--bg2);
+  padding: 0 8px;
+  font: inherit;
+}
+.row input:disabled {
+  opacity: 0.55;
+}
+.primary {
+  background: var(--cta);
+  color: var(--ink);
+}
+.table {
+  overflow: auto;
+}
+.table table {
+  width: 100%;
+  font-size: 12px;
+  border-collapse: collapse;
+  text-align: left;
+}
+.table :is(th, td) {
+  padding: 6px 9px;
+  border-bottom: 1px solid var(--rule);
+}
+.table th {
+  background: var(--bg2);
+  color: var(--second);
+  font-size: 11px;
+  font-weight: 500;
+}
+.table :is(th, td):not(:first-child) {
+  white-space: nowrap;
+}
+.table :is(th, td):first-child {
+  min-width: 100px;
+}
+.table :is(th, td):last-child {
+  text-align: right;
+}
+.table button {
+  color: var(--bad);
+}
+@media (max-width: 760px) {
+  .row .check,
+  .row input:not([type='checkbox']),
+  .links button {
+    min-height: 44px;
+  }
+  .table thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .table tbody tr {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    border-bottom: 1px solid var(--rule);
+    padding-block: 8px;
+  }
+  .table tbody td {
+    border: 0;
+    padding: 3px 0;
+  }
+  .table tbody td:nth-child(4) {
+    max-width: 175px;
+    white-space: normal;
+    grid-area: 1 / 2;
+    text-align: right;
+  }
+  .table tbody td[data-label] {
+    grid-column: 1/-1;
+    white-space: normal;
+    display: flex;
+    justify-content: space-between;
+    gap: 4px;
+  }
+  .table td[data-label]::before {
+    content: attr(data-label);
+    color: var(--second);
+  }
+  .table td:last-child {
+    grid-column: 2;
+  }
+}

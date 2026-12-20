@@ -27,6 +27,7 @@ import type { Me } from '../shared/api';
 import { Avatar } from '../shared/ui/Avatar';
 import { RequestId } from '../shared/ui/RequestId';
 import {
+  Access,
   Catalog,
   Journal,
   Run,
@@ -154,7 +155,8 @@ function SessionPage({ themeButton }: { themeButton: ReactNode }) {
 
   const page = leaving === version ? 'leaving' : sessionPage(path, state);
   const [, , objectId, , outputId, , runId] = pathname.split('/');
-  const reportPage = page === 'report' || page === 'edit_reports' || page === 'versions';
+  const reportPage =
+    page === 'report' || page === 'edit_reports' || page === 'versions' || page === 'report_access';
   const collapsed = menu?.key === key ? menu.collapsed : reportPage;
   const me = state.status === 'authenticated' && page !== 'leaving' ? state.me : undefined;
   const title = me ? permittedPage(path, me)?.label : page === 'password' ? 'Пароль' : undefined;
@@ -313,6 +315,9 @@ function SessionPage({ themeButton }: { themeButton: ReactNode }) {
           )}
           {page === 'edit_reports' && (
             <DocumentPage key={key} id={objectId === 'new' ? undefined : objectId} />
+          )}
+          {page === 'report_access' && objectId && (
+            <Access key={key} id={objectId} links={pathname.endsWith('/links')} />
           )}
           {page === 'versions' && objectId && (
             <Versions

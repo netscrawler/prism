@@ -1,0 +1,89 @@
+.page {
+  overflow-wrap: anywhere;
+}
+.page header,
+.page header nav {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0 16px;
+}
+.page header {
+  border-bottom: 1px solid var(--rule);
+  margin-bottom: 16px;
+}
+.page header h2 {
+  margin-right: auto;
+  font-size: 18px;
+}
+.page header a {
+  display: flex;
+  align-items: center;
+  min-height: 40px;
+  text-decoration: none;
+  color: var(--second);
+  border-bottom: 2px solid transparent;
+}
+.page header a[aria-current] {
+  color: var(--fg);
+  border-color: var(--orange);
+}
+.page header a:hover {
+  color: var(--orange);
+}
+.form {
+  max-width: 680px;
+}
+.form p {
+  margin: 4px 0;
+  color: var(--second);
+}
+.form .warning {
+  color: var(--warn);
+}
+.form [role='alert'] {
+  color: var(--bad);
+}
+.form fieldset {
+  border: none;
+  padding: 0;
+  margin: 8px 0;
+  min-width: 0;
+}
+.form h3 {
+  font-size: 14px;
+}
+.form fieldset h3 {
+  margin: 16px 0 4px;
+}
+.form label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 36px;
+  border-bottom: 1px solid var(--rule);
+}
+.form input {
+  margin: 0;
+  accent-color: var(--cta);
+  flex: none;
+  width: 15px;
+  height: 15px;
+}
+.form button {
+  margin: 8px 8px 0 0;
+}
+.save {
+  background: var(--cta);
+  color: var(--ink);
+}
+@media (max-width: 720px) {
+  .page header h2 {
+    width: 100%;
+  }
+  .form label,
+  .page header a,
+  .form button {
+    min-height: 44px;
+  }
+}

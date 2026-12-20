@@ -286,6 +286,7 @@ export function Editor({
               <>
                 <Link to={linkTo('/reports/:id', { id: base.id })}>Опубликованный отчёт</Link>
                 <Link to={linkTo('/reports/:id/versions', { id: base.id })}>История версий</Link>
+                <Link to={linkTo('/reports/:id/access', { id: base.id })}>Доступ</Link>
               </>
             )}
             <Link to="/runs">

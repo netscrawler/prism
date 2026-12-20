@@ -21,7 +21,7 @@ export function DraftProvider({ children }: PropsWithChildren) {
   const [saveRequest, requestSave] = useState(0);
   const [stored, dispatch] = useReducer(reducer, null);
   const [comment, setComment] = useState('');
-  useLayoutEffect(() => setComment(''), [stored?.base]);
+  useLayoutEffect(() => setComment(''), [stored?.owner, stored?.base.id, stored?.base.version]);
   const allowed =
     state.status === 'authenticated' &&
     can(state.me, 'edit_reports') &&
@@ -53,6 +53,7 @@ export function DraftProvider({ children }: PropsWithChildren) {
   const blocker = useBlocker(({ nextLocation: { pathname } }) => {
     if (!stored || !unsaved || revoked || pathname === '/login') return false;
     const next = routePattern(pathname);
+    if (next === '/reports/:id/access' || next === '/reports/:id/links') return false;
     if (next === '/runs' || next === '/runs/:id') return false;
     if (next === '/reports/:id/versions' || next === '/reports/:id/versions/:version') return false;
     const id = current.current.draft?.base.id;

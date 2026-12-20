@@ -21,6 +21,7 @@ export type Draft = {
 };
 export type Action =
   | { type: 'transfer'; value?: Draft['transfer'] }
+  | { type: 'access'; before: Base; after: Base; owner: string }
   | { type: 'saved'; snapshot: Draft; base: Base }
   | { type: 'open'; base: Base; owner: string }
   | { type: 'clear' | 'undo' | 'redo' | 'reset' }
@@ -54,6 +55,21 @@ export function reducer(state: Draft | null, action: Action): Draft | null {
   switch (action.type) {
     case 'transfer':
       return { ...state, transfer: action.value };
+    case 'access': {
+      const { before, after } = action;
+      if (
+        state.owner !== action.owner ||
+        !base.id ||
+        base.id !== before.id ||
+        base.id !== after.id ||
+        base.version !== before.version ||
+        base.version !== after.version ||
+        base.revision !== before.revision ||
+        base.etag !== before.etag
+      )
+        return state;
+      return { ...state, base: { ...base, revision: after.revision, etag: after.etag } };
+    }
     case 'saved': {
       if (action.snapshot.base !== base || action.snapshot.owner !== state.owner) return state;
       const accepted = text === action.snapshot.text ? action.base.text : text;

@@ -121,3 +121,18 @@ it('отмена после создания не восстанавливает
   const saved = reducer(snapshot, { type: 'saved', snapshot, base: { id: '42', text: source } });
   expect(reducer(saved, { type: 'undo' })).toBe(saved);
 });
+
+it('переносит смену доступа только на исходную ревизию, сохраняя ввод и историю', () => {
+  const before = { id: '42', text: source, version: '5', revision: '7', etag: '"report:42:7"' };
+  const after = { ...before, revision: '8', etag: '"report:42:8"' };
+  const initial = reducer(null, { type: 'open', base: before, owner: 'editor' });
+  const changed = reducer(initial, { type: 'commit', text: '{}' });
+  const draft = reducer(changed, { type: 'buffer', text: '{' })!;
+  const action = { type: 'access' as const, before, after, owner: 'editor' };
+  expect(reducer(draft, action)).toEqual({ ...draft, base: after });
+  for (const mismatch of [{ id: '13' }, { revision: '6' }, { version: '4' }, { etag: '"other"' }]) {
+    expect(reducer(draft, { ...action, before: { ...before, ...mismatch } })).toBe(draft);
+  }
+  expect(reducer(draft, { ...action, owner: 'other' })).toBe(draft);
+  expect(reducer(draft, { ...action, after: { ...after, version: '6' } })).toBe(draft);
+});
