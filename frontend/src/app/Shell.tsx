@@ -31,6 +31,7 @@ import {
   Journal,
   Run,
   Report,
+  Versions,
   Login,
   navigation,
   permittedPage,
@@ -153,8 +154,8 @@ function SessionPage({ themeButton }: { themeButton: ReactNode }) {
 
   const page = leaving === version ? 'leaving' : sessionPage(path, state);
   const [, , objectId, , outputId, , runId] = pathname.split('/');
-  const collapsed =
-    menu?.key === key ? menu.collapsed : page === 'report' || page === 'edit_reports';
+  const reportPage = page === 'report' || page === 'edit_reports' || page === 'versions';
+  const collapsed = menu?.key === key ? menu.collapsed : reportPage;
   const me = state.status === 'authenticated' && page !== 'leaving' ? state.me : undefined;
   const title = me ? permittedPage(path, me)?.label : page === 'password' ? 'Пароль' : undefined;
   const preservedPassword =
@@ -266,7 +267,7 @@ function SessionPage({ themeButton }: { themeButton: ReactNode }) {
         </dialog>
       )}
       <main
-        data-report={page === 'report' || page === 'edit_reports' || undefined}
+        data-report={reportPage || undefined}
         className={page === 'login' ? styles.entry : styles.main}
       >
         <Suspense key={version} fallback={<p role="status">Загружаем страницу…</p>}>
@@ -312,6 +313,14 @@ function SessionPage({ themeButton }: { themeButton: ReactNode }) {
           )}
           {page === 'edit_reports' && (
             <DocumentPage key={key} id={objectId === 'new' ? undefined : objectId} />
+          )}
+          {page === 'versions' && objectId && (
+            <Versions
+              key={objectId}
+              id={objectId}
+              version={outputId}
+              node={new URLSearchParams(search).get('node_id') ?? undefined}
+            />
           )}
           {page === 'own_runs' && draft && (
             <NavLink

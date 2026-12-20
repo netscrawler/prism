@@ -1,0 +1,315 @@
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { lazy, Suspense, useState } from 'react';
+import { Link, useLocation } from 'react-router';
+import { inspect, loadBase, type Base } from '../../../entities/report-draft';
+import { useSessionState } from '../../../entities/session';
+import { runDate } from '../../../entities/run';
+import { listReportVersions, readError, type ReportVersionMetadata } from '../../../shared/api';
+import { isReportPath, linkTo } from '../../../shared/routes';
+import { Confirm } from '../../../shared/ui/Confirm';
+import { rollback, snapshot } from '../api/history';
+import { Failure } from './Failure';
+import { Diff } from './Diff';
+import styles from './Versions.module.css';
+
+const Schema = lazy(() => import('./Schema'));
+const limit = 20;
+type Props = { id: string; version?: string; node?: string };
+
+export function Versions({ id, version, node }: Props) {
+  const { state, clearFailure } = useSessionState();
+  const failure = state.failure?.path;
+  const path = '/api/v1/reports/' + id;
+  const denied =
+    failure === path ||
+    failure?.startsWith(path + '/versions') ||
+    failure === path + '/diff' ||
+    failure === path + '/rollback' ||
+    failure === '/api/v1/components';
+  const current = useQuery({
+    enabled: !denied,
+    queryKey: ['version-base', id],
+    queryFn: ({ signal }) => loadBase(id, signal),
+    gcTime: 0,
+    retry: false,
+    refetchOnWindowFocus: false,
+  });
+  if (denied && failure) return <button onClick={() => clearFailure(failure)}>Повторить</button>;
+  if (current.error) return <Failure error={current.error} retry={current.refetch} />;
+  if (!current.data) return <p role="status">Загружаем отчёт…</p>;
+  if (version && !Number.isSafeInteger(Number(version)))
+    return <p role="alert">Неверный номер версии.</p>;
+  return (
+    <History
+      key={version + '-' + node}
+      id={id}
+      target={Number(version ?? current.data.version)}
+      node={node}
+      base={current.data}
+      refreshing={current.isFetching}
+      reload={current.refetch}
+    />
+  );
+}
+
+function History({
+  id,
+  target,
+  node,
+  base,
+  refreshing,
+  reload,
+}: {
+  id: string;
+  target: number;
+  node?: string;
+  base: Base;
+  refreshing: boolean;
+  reload: () => Promise<unknown>;
+}) {
+  const client = useQueryClient();
+  const { state } = useLocation();
+  const reportPath =
+    isReportPath(state?.reportPath) && state.reportPath.split('/')[2] === id
+      ? state.reportPath
+      : linkTo('/reports/:id', { id });
+  const current = Number(base.version);
+  const report = inspect(base.text);
+  const [offset, setOffset] = useState(Math.max(0, Math.floor((current - target) / limit) * limit));
+  const [schema, setSchema] = useState(!!node);
+  const [from, setFrom] = useState(String(target === current ? Math.max(1, current - 1) : current));
+  const [to, setTo] = useState(String(target));
+  const [pair, setPair] = useState<[number, number]>();
+  const [confirm, setConfirm] = useState<string>();
+  const list = useQuery({
+    queryKey: ['versions', id, offset],
+    gcTime: 0,
+    retry: false,
+    queryFn: async ({ signal }) => {
+      const result = await listReportVersions({ path: { id }, query: { offset, limit }, signal });
+      if (!result.data) throw readError(result);
+      const { total, items } = result.data;
+      const rows: ReportVersionMetadata[] = items;
+      if (
+        !Array.isArray(rows) ||
+        !Number.isSafeInteger(total) ||
+        rows.some(
+          (row) =>
+            !Number.isSafeInteger(row?.version) ||
+            row.version < 1 ||
+            typeof row.author?.login !== 'string',
+        )
+      )
+        throw new Error('Не удалось прочитать историю версий.');
+      return { total, items: rows };
+    },
+  });
+  const saved = useQuery({
+    queryKey: ['snapshot', id, target],
+    gcTime: 0,
+    retry: false,
+    queryFn: ({ signal }) => snapshot(id, target, signal),
+  });
+  const baseKey = ['version-base', id];
+  const mutation = useMutation({
+    gcTime: 0,
+    networkMode: 'always',
+    mutationFn: (etag: string) => rollback(id, target, etag),
+    retry: false,
+    onSuccess: async (data) => {
+      if (client.getQueryData(baseKey) !== base) return;
+      client.setQueryData(baseKey, data);
+      setOffset(0);
+      await Promise.all(
+        ['versions', 'report-catalog', 'report', 'draft-base'].map((key) =>
+          client.invalidateQueries({ queryKey: key === 'versions' ? [key, id] : [key] }),
+        ),
+      );
+    },
+    onError: async (error: Error & Partial<ReturnType<typeof readError>>) => {
+      if (client.getQueryData(baseKey) !== base) return;
+      if (error.status === 409 || error.status === 428) {
+        setPair(undefined);
+        await Promise.all([reload(), list.refetch()]);
+        const fresh = client.getQueryData<Base>(baseKey);
+        if (fresh?.version && !fresh.archived) {
+          setFrom(fresh.version);
+          setTo(String(target));
+          setPair([Number(fresh.version), target]);
+        }
+      }
+    },
+  });
+  const item = saved.data;
+  const busy = mutation.isPending || refreshing;
+  return (
+    <section className={styles.page}>
+      <header>
+        <h2>{report.title || report.name}</h2>
+        <Link to={reportPath}>Отчёт</Link>
+        <Link to={linkTo('/reports/:id/edit', { id })}>Редактор</Link>
+        <strong>История версий</strong>
+      </header>
+      <div className={styles.columns}>
+        <section>
+          <div className={styles.bar}>
+            <h3>Версии описания</h3>
+            {!!list.data?.total && (
+              <>
+                {' '}
+                <span>
+                  {offset + 1}–{offset + list.data.items.length} из {list.data.total}
+                </span>
+                <button disabled={!offset} onClick={() => setOffset(offset - limit)}>
+                  Назад
+                </button>
+                <button
+                  disabled={offset + limit >= list.data.total}
+                  onClick={() => setOffset(offset + limit)}
+                >
+                  Далее
+                </button>
+              </>
+            )}
+          </div>
+          {list.error ? (
+            <Failure error={list.error} retry={list.refetch} />
+          ) : !list.data ? (
+            <p role="status">Загружаем историю…</p>
+          ) : !list.data.items.length ? (
+            <p>Нет версий.</p>
+          ) : (
+            <table aria-label="История версий">
+              <thead>
+                <tr>
+                  <th>Версия</th>
+                  <th>Автор и время</th>
+                  <th>Комментарий</th>
+                </tr>
+              </thead>
+              <tbody>
+                {list.data.items.map((row) => (
+                  <tr key={row.version} aria-current={row.version === target ? 'true' : undefined}>
+                    <td>
+                      <Link
+                        state={{ reportPath }}
+                        to={linkTo('/reports/:id/versions/:version', {
+                          id,
+                          version: String(row.version),
+                        })}
+                      >
+                        Версия {row.version}
+                      </Link>
+                      {row.version === current && <small>Текущая</small>}
+                    </td>
+                    <td>
+                      {row.author.login}
+                      <small>{runDate(row.created_at)}</small>
+                    </td>
+                    <td>{row.comment || '—'}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+        </section>
+        <section>
+          <div className={styles.bar}>
+            <h3>Версия {target}</h3>
+            <button aria-pressed={!schema} onClick={() => setSchema(false)}>
+              JSON
+            </button>
+            <button aria-pressed={schema} onClick={() => setSchema(true)}>
+              Схема
+            </button>
+            {base.archived ? (
+              <span>Отчёт в архиве</span>
+            ) : (
+              item &&
+              target !== current && (
+                <button disabled={busy} onClick={() => setConfirm(base.etag)}>
+                  Откатить к версии {target}
+                </button>
+              )
+            )}
+          </div>
+          {mutation.isSuccess && <p role="status">Создана версия {mutation.data.version}.</p>}
+          {mutation.error && <Failure error={mutation.error} />}
+          {saved.error ? (
+            <Failure error={saved.error} retry={saved.refetch} />
+          ) : !item ? (
+            <p role="status">Загружаем снимок…</p>
+          ) : schema ? (
+            <Suspense fallback={<p>Загружаем схему…</p>}>
+              <Schema text={item.text} node={node} />
+            </Suspense>
+          ) : (
+            <pre tabIndex={0}>{item.text}</pre>
+          )}
+          <form
+            className={styles.bar}
+            onChange={() => setPair(undefined)}
+            onSubmit={(event) => {
+              event.preventDefault();
+              setPair([Number(from), Number(to)]);
+            }}
+          >
+            <label>
+              От версии{' '}
+              <input
+                required
+                type="number"
+                min={1}
+                max={current}
+                value={from}
+                onChange={(e) => setFrom(e.target.value)}
+              />
+            </label>
+            <label>
+              До версии{' '}
+              <input
+                required
+                type="number"
+                min={1}
+                max={current}
+                value={to}
+                onChange={(e) => setTo(e.target.value)}
+              />
+            </label>
+            <button disabled={busy}>Сравнить</button>
+          </form>
+          {pair && <Diff id={id} from={pair[0]} to={pair[1]} />}
+        </section>
+      </div>
+      {confirm && confirm === base.etag && item && !base.archived && (
+        <Confirm
+          title={`Откатить «${report.name}» с версии ${current} к версии ${target}?`}
+          action="Создать версию"
+          onCancel={() => setConfirm(undefined)}
+          onConfirm={() => {
+            setConfirm(undefined);
+            mutation.mutate(confirm);
+          }}
+        >
+          <p>
+            Будет создана новая версия. Активность — {report.active ? 'включена' : 'выключена'} →{' '}
+            {item.active ? 'включена' : 'выключена'}.{' '}
+            {item.active
+              ? 'Запуски по расписанию будут разрешены.'
+              : 'Запуски по расписанию будут отключены.'}
+          </p>
+          {item.references.length > 0 && (
+            <p>
+              Ссылки версии {target} — {item.references.join(', ')}.
+            </p>
+          )}
+          <p>
+            Права доступа сохранятся. Ссылки из версии {target} будут проверены по текущим
+            подключениям, расписаниям и получателям. Старые данные, значения секретов, шаблоны и
+            библиотечные скрипты не восстанавливаются.
+          </p>
+        </Confirm>
+      )}
+    </section>
+  );
+}

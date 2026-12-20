@@ -1,0 +1,298 @@
+import { expect, test, type Page, type Route } from '@playwright/test';
+import { button } from './graph-fixture';
+import { contracts } from './contracts';
+
+const link = (page: Page, name: string) => page.getByRole('link', { name, exact: true });
+const history = '/reports/42/versions';
+const path = '**/api/v1/reports/42';
+const me = {
+  id: 'editor',
+  login: 'anna',
+  display_name: 'Анна Волкова',
+  email: '',
+  role: 'editor',
+  source: 'local',
+  permissions: [],
+  groups: [],
+  must_change_password: false,
+  telegram_linked: false,
+  csrf_token: 'csrf',
+  report_timezone: 'Europe/Moscow',
+};
+const nodes = [
+  { id: 'source', component: 'src.http' },
+  {
+    id: 'src_postgres',
+    component: 'src.postgres',
+    connection: 'db',
+    properties: { query: 'select 1' },
+  },
+];
+function dsl(version: number) {
+  return {
+    schema_version: 2,
+    name: 'Sales',
+    title: 'Продажи ' + version,
+    active: version === 1,
+    nodes,
+  };
+}
+function metadata(version: number) {
+  return {
+    version,
+    author: { id: '17', login: 'irina' },
+    comment: 'Снимок ' + version,
+    created_at: '2026-12-19T13:15:00Z',
+  };
+}
+
+async function setup(page: Page, archived = false) {
+  const current = {
+    version: 3,
+    revision: 7,
+    archived,
+    dsl: dsl(3),
+    id: '42',
+    access: { all: false, groups: [] },
+  };
+  const reply = (route: Route) =>
+    route.fulfill({ headers: { ETag: '"report:42:' + current.revision + '"' }, json: current });
+  await contracts(page);
+  await page.route('**/api/v1/auth/me', (r) => r.fulfill({ json: me }));
+  await page.route(path, reply);
+  await page.route(path + '/versions?*', (r) => {
+    const params = new URL(r.request().url()).searchParams;
+    const offset = Number(params.get('offset'));
+    const limit = Number(params.get('limit'));
+    const items = Array.from({ length: current.version }, (_, i) => metadata(current.version - i));
+    return r.fulfill({ json: { total: items.length, items: items.slice(offset, offset + limit) } });
+  });
+  await page.route(path + '/versions/*', (r) => {
+    const version = Number(new URL(r.request().url()).pathname.split('/').at(-1));
+    return r.fulfill({
+      contentType: 'application/json',
+      body: JSON.stringify({
+        ...metadata(version),
+        dsl: { ...dsl(version), 'x-ui': { n: 'exact' } },
+      }).replace('"exact"', '9007199254740993'),
+    });
+  });
+  const comparisons: string[] = [];
+  await page.route(path + '/diff?*', (r) => {
+    const q = new URL(r.request().url()).searchParams;
+    comparisons.push(q.get('from') + '→' + q.get('to'));
+    return r.fulfill({ json: { changes: [] } });
+  });
+  const matches: string[] = [];
+  await page.route(path + '/rollback', (r) => {
+    const request = r.request();
+    expect(request.method()).toBe('POST');
+    expect(request.postDataJSON()).toEqual({ version: 1 });
+    expect(request.headers()['x-csrf-token']).toBe('csrf');
+    matches.push(request.headers()['if-match']!);
+    current.revision++;
+    current.version++;
+    current.dsl = dsl(1);
+    return reply(r);
+  });
+  return { current, matches, comparisons };
+}
+
+test('@F28 историческая схема сохраняет черновик', async ({ page }) => {
+  await setup(page);
+  await page.goto('/reports/42/edit');
+  const title = page.getByLabel('Заголовок', { exact: true });
+  await title.fill('Несохранённый заголовок');
+  await expect(link(page, 'История версий')).toBeVisible();
+  await link(page, 'История версий').click();
+  await link(page, 'Версия 1').click();
+  await expect(page).toHaveURL(new RegExp(history + '/1$'));
+  await expect(page.getByText(/9007199254740993/).first()).toBeVisible();
+  await button(page, 'Схема').click();
+  await expect(button(page, 'Узел source, src.http')).toBeVisible();
+  await link(page, 'Редактор').click();
+  await expect(title).toHaveValue('Несохранённый заголовок');
+  await button(page, 'Отменить').click();
+  await expect(title).toHaveValue('Продажи 3');
+});
+
+test('@F28 прямая ссылка выделяет исторический узел, архив доступен только для чтения', async ({
+  page,
+}) => {
+  const { matches } = await setup(page, true);
+  await page.goto(history + '/1?node_id=src_postgres');
+  await expect(button(page, 'Узел src_postgres, src.postgres')).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
+  await expect(page.locator('.react-flow__node.draggable')).toHaveCount(0);
+  await expect(button(page, 'Откатить к версии 1')).toHaveCount(0);
+  expect(matches).toEqual([]);
+});
+
+test('@F28 отсутствующий узел и недоступный снимок не заменяются текущими', async ({ page }) => {
+  await setup(page);
+  await page.goto(history + '/1?node_id=lost');
+  await expect(page.getByRole('alert')).toContainText(/lost/);
+  await page.route(path + '/versions/2', (r) =>
+    r.fulfill({ status: 404, json: { error: 'not_found' } }),
+  );
+  await link(page, 'Версия 2').click();
+  await expect(page.getByRole('alert')).toContainText(/недоступен/);
+  await expect(page.locator('pre')).toHaveCount(0);
+  await expect(button(page, 'Откатить к версии 2')).toHaveCount(0);
+});
+
+test('@F28 зритель не получает снимок по прямой ссылке', async ({ page }) => {
+  let reads = 0;
+  await page.route('**/api/v1/auth/me', (r) => r.fulfill({ json: { ...me, role: 'viewer' } }));
+  await page.route('**/api/v1/reports?*', (r) => r.fulfill({ json: { items: [], total: 0 } }));
+  await page.route(path + '**', (r) => {
+    reads++;
+    return r.abort();
+  });
+  await page.goto(history + '/1');
+  await expect(page).toHaveURL(/\/reports$/);
+  expect(reads).toBe(0);
+});
+
+test('@F28 страницы истории и направленное сравнение без потери точности', async ({ page }) => {
+  const { current } = await setup(page);
+  current.version = current.revision = 21;
+  await page.route(path + '/diff?*', (r) => {
+    const q = new URL(r.request().url()).searchParams;
+    if (q.get('from') !== '21' || q.get('to') !== '1') return r.fallback();
+    const changes = [
+      {
+        path: '/x-ui/new',
+        old_present: false,
+        new_present: true,
+        old_value: null,
+        new_value: null,
+      },
+      {
+        path: '/x-ui/order',
+        old_present: true,
+        new_present: true,
+        old_value: [3, 2],
+        new_value: [1, 'exact'],
+      },
+    ];
+    return r.fulfill({
+      contentType: 'application/json',
+      body: JSON.stringify({ changes }).replace('"exact"', '9007199254740993'),
+    });
+  });
+  await page.goto(history);
+  await expect(link(page, 'Версия 21')).toBeVisible();
+  await expect(page.getByRole('row').filter({ hasText: 'Снимок 21' })).toContainText(/irina.*2026/);
+  await expect(page.getByText('Снимок 21', { exact: true })).toBeVisible();
+  await expect(link(page, 'Версия 1')).toHaveCount(0);
+  const from = page.getByLabel('От версии', { exact: true });
+  const to = page.getByLabel('До версии', { exact: true });
+  await from.fill('21');
+  await button(page, 'Далее').click();
+  await expect(link(page, 'Версия 1')).toBeVisible();
+  await expect(from).toHaveValue('21');
+  await to.fill('1');
+  await button(page, 'Сравнить').click();
+  await expect(page.getByRole('row').filter({ hasText: '/x-ui/new' })).toContainText(
+    /Отсутствует\s*null/,
+  );
+  await expect(page.getByRole('row').filter({ hasText: '/x-ui/order' })).toContainText(
+    /\[\s*3,\s*2\s*\]\s*\[\s*1,\s*9007199254740993\s*\]/,
+  );
+  await from.fill('2');
+  await button(page, 'Сравнить').click();
+  await expect(page.getByText('Различий нет.')).toBeVisible();
+});
+
+async function rollback(page: Page) {
+  await button(page, 'Откатить к версии 1').click();
+  await button(page, 'Создать версию').click();
+}
+
+test('@F28 отмена и откат с версии 3 на 1 создаёт версию 4', async ({ page }) => {
+  const { matches } = await setup(page);
+  await page.goto('/reports/42/edit');
+  await page.getByLabel('Заголовок', { exact: true }).fill('Локальные правки');
+  await link(page, 'История версий').click();
+  await link(page, 'Версия 1').click();
+  await button(page, 'Откатить к версии 1').click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog).toContainText(/3.*1/);
+  await expect(dialog).toContainText(/выключена.*включена/);
+  await expect(dialog).toContainText(/прав|доступ/i);
+  await expect(dialog).toContainText(/секрет/i);
+  await expect(button(page, 'Отмена')).toBeFocused();
+  await button(page, 'Отмена').click();
+  expect(matches).toEqual([]);
+  await rollback(page);
+  await expect(page.getByText(/Создана версия 4/)).toBeVisible();
+  await expect(link(page, 'Версия 4')).toBeVisible();
+  await link(page, 'Редактор').click();
+  await button(page, 'Перенести правки').click();
+  await expect(page.getByLabel('Ваш черновик')).toHaveValue(/Локальные правки/);
+  await expect(page.getByLabel('Новая редакция')).toHaveValue(/Продажи 1/);
+  expect(matches).toEqual(['"report:42:7"']);
+});
+
+for (const version of [3, 4]) {
+  test('@F28 конфликт ревизии, актуальная версия ' + version + ', затем 422', async ({ page }) => {
+    const { comparisons, current } = await setup(page);
+    const matches: string[] = [];
+    await page.route(path + '/rollback', (r) => {
+      matches.push(r.request().headers()['if-match']!);
+      if (matches.length === 1) {
+        current.revision++;
+        current.version = version;
+        current.dsl = dsl(version);
+        return r.fulfill({ status: 409, json: { error: 'version_conflict' } });
+      }
+      return r.fulfill({
+        status: 422,
+        json: {
+          error: 'validation_failed',
+          fields: [
+            { path: '/nodes/1/connection', code: 'not_found', message: 'Подключение удалено' },
+          ],
+        },
+      });
+    });
+    await page.goto(history + '/1');
+    await rollback(page);
+    await expect.poll(() => comparisons.at(-1)).toBe(version + '→1');
+    await expect(page.getByText('Различий нет.')).toBeVisible();
+    expect(matches).toEqual(['"report:42:7"']);
+    await rollback(page);
+    await expect(page.getByText(/Подключение удалено/)).toBeVisible();
+    await expect(page.getByText(/\/nodes\/1\/connection/)).toBeVisible();
+    expect(matches).toEqual(['"report:42:7"', '"report:42:8"']);
+    expect(current.version).toBe(version);
+  });
+}
+
+test('@F28 после отказа в чтении снимка повтор выполняется вручную', async ({ page }) => {
+  await setup(page);
+  let reads = 0;
+  await page.route(path + '/versions/1', (route) => {
+    if (++reads === 1) return route.fulfill({ status: 403, json: { error: 'forbidden' } });
+    return route.fallback();
+  });
+  await page.goto(history + '/1');
+  await expect(page.getByText('Недостаточно прав для этого действия.').first()).toBeVisible();
+  expect(reads).toBe(1);
+  await button(page, 'Повторить').click();
+  await expect(page.locator('pre')).toContainText('Продажи 1');
+  expect(reads).toBe(2);
+});
+
+test('@F28 возврат из снимка к исходному HTML-результату', async ({ page }) => {
+  await setup(page);
+  const source = '/reports/42/dashboards/source/versions/15';
+  await page.goto(source);
+  await link(page, 'История версий').click();
+  await link(page, 'Версия 1').click();
+  await link(page, 'Отчёт').click();
+  await expect(page).toHaveURL(new RegExp(source + '$'));
+});

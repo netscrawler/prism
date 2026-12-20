@@ -28,7 +28,7 @@ export function Report({
   runId?: string;
   trail: HTMLSpanElement | null;
 }) {
-  const { state: location, key } = useLocation();
+  const { state: location, key, pathname } = useLocation();
   const navigate = useNavigate();
   const { state, version, clearFailure } = useSessionState();
   const me = useSession();
@@ -148,9 +148,18 @@ export function Report({
         </Link>
       )}
       {full && data && isFetchedAfterMount && !unavailable && !denied && !error && (
-        <Link className={styles.back} to={linkTo('/reports/:id/edit', { id })}>
-          {data.archived ? 'Открыть JSON' : 'Редактировать'}
-        </Link>
+        <>
+          <Link className={styles.back} to={linkTo('/reports/:id/edit', { id })}>
+            {data.archived ? 'Открыть JSON' : 'Редактировать'}
+          </Link>
+          <Link
+            className={styles.back}
+            state={{ reportPath: pathname }}
+            to={linkTo('/reports/:id/versions', { id })}
+          >
+            История версий
+          </Link>
+        </>
       )}
       {unavailable ? (
         <>

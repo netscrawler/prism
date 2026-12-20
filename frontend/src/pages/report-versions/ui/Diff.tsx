@@ -1,0 +1,38 @@
+import { useQuery } from '@tanstack/react-query';
+import { compare } from '../api/history';
+import { Failure } from './Failure';
+
+export function Diff({ id, from, to }: { id: string; from: number; to: number }) {
+  const { data, error, refetch } = useQuery({
+    queryKey: ['version-diff', id, from, to],
+    queryFn: ({ signal }) => compare(id, from, to, signal),
+    retry: false,
+    gcTime: 0,
+  });
+  if (error) return <Failure error={error} retry={refetch} />;
+  if (!data) return <p role="status">Сравниваем версии…</p>;
+  if (!data.length) return <p role="status">Различий нет.</p>;
+  return (
+    <table aria-label="Сравнение версий">
+      <thead>
+        <tr>
+          <th>Путь</th>
+          <th>Было · {from}</th>
+          <th>Стало · {to}</th>
+        </tr>
+      </thead>
+      <tbody>
+        {data.map(({ path, before, after }) => (
+          <tr key={path}>
+            <th scope="row">
+              <code>{path || 'Корень'}</code>
+            </th>
+            {[before, after].map((value, i) => (
+              <td key={i}>{value === undefined ? <em>Отсутствует</em> : <code>{value}</code>}</td>
+            ))}
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  );
+}

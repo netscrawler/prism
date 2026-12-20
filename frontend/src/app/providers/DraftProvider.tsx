@@ -54,6 +54,7 @@ export function DraftProvider({ children }: PropsWithChildren) {
     if (!stored || !unsaved || revoked || pathname === '/login') return false;
     const next = routePattern(pathname);
     if (next === '/runs' || next === '/runs/:id') return false;
+    if (next === '/reports/:id/versions' || next === '/reports/:id/versions/:version') return false;
     const id = current.current.draft?.base.id;
     return pathname !== (id ? linkTo('/reports/:id/edit', { id }) : '/reports/new');
   });

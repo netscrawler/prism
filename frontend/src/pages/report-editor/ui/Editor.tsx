@@ -256,7 +256,10 @@ export function Editor({
               JSON
             </button>
             {base.id && (
-              <Link to={linkTo('/reports/:id', { id: base.id })}>Опубликованный отчёт</Link>
+              <>
+                <Link to={linkTo('/reports/:id', { id: base.id })}>Опубликованный отчёт</Link>
+                <Link to={linkTo('/reports/:id/versions', { id: base.id })}>История версий</Link>
+              </>
             )}
             <Link to="/runs">
               <History size={15} aria-hidden />

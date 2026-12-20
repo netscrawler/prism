@@ -15,15 +15,15 @@ import '@xyflow/react/dist/base.css';
 import { Braces, Database, LayoutDashboard, ShieldCheck } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import type { GraphNode } from '../model/graph';
-import styles from './Canvas.module.css';
+import styles from './Graph.module.css';
 
 type Props = {
   nodes: GraphNode[];
   selected: string;
   readOnly: boolean;
   onSelect: (id: string) => void;
-  onConnect: (source: string, target: string) => void;
-  onMove: (id: string, x: number, y: number) => void;
+  onConnect?: (source: string, target: string) => void;
+  onMove?: (id: string, x: number, y: number) => void;
   focus?: { id: string };
 };
 
@@ -101,15 +101,7 @@ function Locate({ focus }: Pick<Props, 'focus'>) {
   return null;
 }
 
-export default function Canvas({
-  nodes,
-  selected,
-  readOnly,
-  onSelect,
-  onMove,
-  onConnect,
-  focus,
-}: Props) {
+export function Graph({ nodes, selected, readOnly, onSelect, onMove, onConnect, focus }: Props) {
   const [drag, setDrag] = useState<{ id: string; position: XYPosition }>();
   const [sizes, setSizes] = useState(new Map<string, Step['measured']>());
   const inputs = new Set(nodes.find((node) => node.id === selected)?.inputs);
@@ -147,8 +139,8 @@ export default function Canvas({
       fitView
       fitViewOptions={fit}
       minZoom={0.05}
-      nodesDraggable={!readOnly}
-      nodesConnectable={!readOnly}
+      nodesDraggable={!readOnly && !!onMove}
+      nodesConnectable={!readOnly && !!onConnect}
       elementsSelectable={false}
       nodesFocusable={false}
       edgesFocusable={false}
@@ -165,9 +157,11 @@ export default function Canvas({
       onNodeDrag={(_, { id, position }) => setDrag({ id, position })}
       onNodeDragStop={(_, { id, position }) => {
         setDrag(undefined);
-        if (!readOnly) onMove(id, Math.round(position.x), Math.round(position.y));
+        if (!readOnly) onMove?.(id, Math.round(position.x), Math.round(position.y));
       }}
-      onConnect={({ source, target }) => onConnect(source, target)}
+      onConnect={({ source, target }) => {
+        if (!readOnly) onConnect?.(source, target);
+      }}
       ariaLabelConfig={{
         'controls.ariaLabel': 'Масштаб схемы',
         'controls.zoomIn.ariaLabel': 'Увеличить',

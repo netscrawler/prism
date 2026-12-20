@@ -20,7 +20,7 @@ import { graph } from '../model/graph';
 import { context, incompatible, type ReportValues } from '../model/components';
 import type { Schema } from '../model/schema';
 import { NodeForm } from './NodeForm';
-import Canvas from './Canvas';
+import { Graph as Canvas } from '../../../widgets/report-graph';
 import Layout from './layout/Layout';
 import { Preview } from './Preview';
 import type { usePreview } from '../model/usePreview';

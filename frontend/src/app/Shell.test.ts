@@ -50,8 +50,20 @@ it('показывает вход на закладке отчёта, а в по
   expect(sessionPage('/', { status: 'authenticated', me: local })).toBe('redirect');
 });
 
-it.each(['/reports/new', '/reports/42/edit'])('ограничивает редактор %s по роли', (path) => {
-  expect(sessionPage(path, { status: 'authenticated', me: local })).toBe('edit_reports');
+it.each([
+  ['/reports/new', 'edit_reports'],
+  ['/reports/42/edit', 'edit_reports'],
+  ['/reports/42/versions', 'versions'],
+  ['/reports/42/versions/3', 'versions'],
+])('ограничивает %s по роли', (path, page) => {
+  expect(sessionPage(path, { status: 'guest' })).toBe('login');
+  expect(sessionPage(path, { status: 'authenticated', me: local })).toBe(page);
+  expect(sessionPage(path, { status: 'authenticated', me: { ...local, role: 'admin' } })).toBe(
+    page,
+  );
+  expect(sessionPage(path, { status: 'authenticated', me: { ...local, role: 'viewer' } })).toBe(
+    'redirect',
+  );
   expect(sessionReturnPath(path, local)).toBe(path);
   expect(sessionReturnPath(path, { ...local, role: 'viewer' })).toBeUndefined();
 });
