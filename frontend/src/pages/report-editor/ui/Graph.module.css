@@ -74,7 +74,7 @@
 }
 .tree header button,
 .properties header code,
-.graph footer span,
+.graph footer header span,
 .groups summary span,
 .order {
   margin-left: auto;
@@ -195,7 +195,7 @@
 .graph footer header {
   padding: 0 8px;
 }
-.graph footer button {
+.graph footer header button {
   background: transparent;
   border: 0;
   border-bottom: 2px solid transparent;
@@ -203,10 +203,10 @@
   border-radius: 0;
   color: var(--second);
 }
-.graph footer button:hover {
+.graph footer header button:hover {
   background: var(--bg2);
 }
-.graph footer button[aria-expanded='true'] {
+.graph footer header button[aria-expanded='true'] {
   border-color: var(--orange);
   color: var(--fg);
 }
@@ -239,4 +239,56 @@
 }
 .output select {
   max-width: 42ch;
+}
+.graph footer > div.expanded {
+  height: 32dvh;
+  max-height: 55dvh;
+}
+.graph footer header button.preview {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--fg);
+}
+.graph footer header button.preview:disabled {
+  color: var(--third);
+}
+.graph footer header code {
+  max-width: 16ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.graph footer header span {
+  overflow-wrap: anywhere;
+}
+.sample {
+  border-collapse: collapse;
+  min-width: 100%;
+  text-align: left;
+  font-variant-numeric: tabular-nums;
+}
+.sample caption {
+  text-align: left;
+  font-weight: 600;
+  padding: 6px 0;
+}
+.sample :is(td, th) {
+  border-bottom: 1px solid var(--rule);
+  padding: 5px 10px;
+  max-width: 48ch;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.sample th {
+  position: sticky;
+  top: -8px;
+  background: var(--bg2);
+}
+.sample :is(small, em) {
+  color: var(--second);
+  font-size: 12px;
+  font-weight: 400;
+}
+.sample :is([data-type='integer'], [data-type='number'], [data-type='duration']) {
+  text-align: right;
 }

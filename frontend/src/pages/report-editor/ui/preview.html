@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="utf-8" />
+    <title>Предпросмотр узла</title>
+    <style>
+      html,
+      body,
+      iframe {
+        display: block;
+        margin: 0;
+        border: 0;
+        width: 100%;
+        height: 100%;
+      }
+    </style>
+  </head>
+  <body>
+    <iframe title="Содержимое отчёта" sandbox="allow-scripts"></iframe>
+    <script>
+      window.addEventListener('message', (event) => {
+        if (parent === window || event.source !== parent || event.origin !== location.origin)
+          return;
+        const { html, hashes } = event.data;
+        const scripts = Array.isArray(hashes)
+          ? hashes.filter(
+              (hash) => typeof hash === 'string' && /^sha256-[A-Za-z0-9+/]{43}=$/.test(hash),
+            )
+          : [];
+        const policy = [
+          "default-src 'none'",
+          "base-uri 'none'",
+          "form-action 'none'",
+          "style-src 'unsafe-inline'",
+          'script-src ' + (scripts.map((hash) => "'" + hash + "'").join(' ') || "'none'"),
+        ].join('; ');
+
+        // sandbox допускает навигацию внутри самого фрейма. В template ресурсы не загружаются.
+        const report = document.createElement('template');
+        report.innerHTML = html;
+        for (const element of report.content.querySelectorAll(
+          'base, link, meta, svg, math, template, noscript, script[src]',
+        )) {
+          element.remove();
+        }
+        for (const node of report.content.querySelectorAll('[href], [data-clickable]')) {
+          node.removeAttribute('href');
+          node.removeAttribute('data-clickable');
+        }
+        document.querySelector('iframe').srcdoc =
+          '<!doctype html><html lang="ru"><head><meta http-equiv="Content-Security-Policy" content="' +
+          policy +
+          '"></head><body>' +
+          report.innerHTML +
+          '</body></html>';
+      });
+    </script>
+  </body>
+</html>

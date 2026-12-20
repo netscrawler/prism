@@ -26,6 +26,7 @@ import { linkTo } from '../../../shared/routes';
 import { Confirm } from '../../../shared/ui/Confirm';
 import { RequestId } from '../../../shared/ui/RequestId';
 import { validate } from '../api/validate';
+import { usePreview } from '../model/usePreview';
 import styles from './Editor.module.css';
 
 const Settings = lazy(() => import('./Settings'));
@@ -38,8 +39,9 @@ type Focus =
   | { offset: number; length: number };
 
 export function Editor({ readOnly = false }: { readOnly?: boolean }) {
-  const { clearFailure } = useSessionState();
+  const { clearFailure, version } = useSessionState();
   const { draft, dispatch } = useDraft();
+  const preview = usePreview(draft?.base, version);
   const [view, setView] = useState(draft?.text !== draft?.buffer ? 'json' : 'properties');
   const [selectedNode, selectNode] = useState('');
   const json = view === 'json';
@@ -70,7 +72,7 @@ export function Editor({ readOnly = false }: { readOnly?: boolean }) {
         event.defaultPrevented ||
         (event.target instanceof Element &&
           event.target.closest(
-            'dialog, input[type=search], input[name=id], input[data-local-key], textarea[data-code]',
+            'dialog, input[type=search], input[name=id], [data-local-key], textarea[data-code]',
           )) ||
         event.altKey ||
         !(event.ctrlKey || event.metaKey) ||
@@ -328,6 +330,8 @@ export function Editor({ readOnly = false }: { readOnly?: boolean }) {
       ) : view === 'graph' || view === 'layout' ? (
         <Suspense fallback={<p role="status">Загружаем схему…</p>}>
           <Graph
+            preview={preview}
+            edit={edit}
             showLayout={view === 'layout'}
             selection={selectedNode}
             select={selectNode}

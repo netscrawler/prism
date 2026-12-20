@@ -6,8 +6,6 @@ import {
   ArrowRight,
   ArrowUp,
   Boxes,
-  ChevronDown,
-  ChevronUp,
   PanelLeft,
   PanelRight,
   Plus,
@@ -30,9 +28,13 @@ import type { Schema } from '../model/schema';
 import { NodeForm } from './NodeForm';
 import Canvas from './Canvas';
 import Layout from './layout/Layout';
+import { Preview } from './Preview';
+import type { usePreview } from '../model/usePreview';
 import styles from './Graph.module.css';
 
 type Props = {
+  preview: ReturnType<typeof usePreview>;
+  edit: number;
   showLayout: boolean;
   selection: string;
   select: (id: string) => void;
@@ -96,6 +98,8 @@ export default function Graph(props: Props) {
 }
 
 function Workspace({
+  preview,
+  edit,
   showLayout,
   selection,
   select,
@@ -129,7 +133,6 @@ function Workspace({
   const [filter, setFilter] = useState('');
   const [adding, setAdding] = useState(false);
   const [left, setLeft] = useState(true);
-  const [bottom, setBottom] = useState('Результат');
   const [failure, setFailure] = useState<{ text: string; message: string }>();
   const [confirm, setConfirm] = useState<{ text: string; id: string; next?: string }>();
   if (model instanceof Error)
@@ -179,10 +182,6 @@ function Workspace({
   };
   const inputs = node?.inputs ?? [];
   const sources = inputs.map((input) => nodes.find((n) => n.id === input));
-  const details =
-    bottom === 'Поля'
-      ? sources.flatMap((n) => n?.tables.map((table) => n.id + ' → ' + table) ?? [])
-      : node?.tables;
   const pending = confirm?.text === text && confirm.id === id && !readOnly ? confirm : undefined;
   if (showLayout) {
     if (warning) return <p role="alert">{warning} Проверьте документ на вкладке «JSON».</p>;
@@ -518,37 +517,16 @@ function Workspace({
           {failure.message}
         </p>
       )}
-      <footer>
-        <header>
-          {['Результат', 'Поля'].map((label) => (
-            <button
-              key={label}
-              aria-expanded={bottom === label}
-              onClick={() => setBottom(bottom === label ? '' : label)}
-            >
-              {label}
-            </button>
-          ))}
-          <span>{id}</span>
-          <button
-            aria-label={bottom ? 'Свернуть данные' : 'Развернуть данные'}
-            onClick={() => setBottom(bottom ? '' : 'Результат')}
-          >
-            {bottom ? <ChevronDown size={16} /> : <ChevronUp size={16} />}
-          </button>
-        </header>
-        {bottom && (
-          <div>
-            {bottom === 'Поля' ? 'Входы и таблицы' : 'Выходные таблицы'} ·{' '}
-            <code>{details?.join(', ') || 'Нет таблиц'}</code>
-            {issues.map((issue, i) => (
-              <p key={i} className={styles.error}>
-                {issue}
-              </p>
-            ))}
-          </div>
-        )}
-      </footer>
+      <Preview
+        preview={preview}
+        edit={edit}
+        text={text}
+        node={id}
+        disabled={readOnly}
+        issues={issues}
+        tables={node?.tables ?? []}
+        inputs={sources.flatMap((n) => n?.tables.map((table) => n.id + ' → ' + table) ?? [])}
+      />
       {pending && (
         <Confirm
           title={pending.next ? 'Переименовать узел «' + id + '»?' : 'Удалить узел «' + id + '»?'}

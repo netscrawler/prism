@@ -1,49 +1,5 @@
-import { contracts } from './contracts';
-import { expect, test, type Page } from '@playwright/test';
-
-const nodes = [
-  { id: 'a', component: 'src.http', output: 'orders' },
-  { id: 'b', component: 'src.http', output: 'orders' },
-  { id: 'sql', component: 'xf.sql', inputs: ['a'] },
-  { id: 'end', component: 'xf.sql', inputs: ['sql'] },
-];
-const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
-async function open(page: Page, extra = {}, archived = false) {
-  await page.route('**/api/v1/auth/me', (r) =>
-    r.fulfill({
-      json: {
-        id: 'editor',
-        login: 'anna',
-        display_name: 'Анна Волкова',
-        email: '',
-        role: 'editor',
-        source: 'local',
-        permissions: [],
-        groups: [],
-        must_change_password: false,
-        telegram_linked: false,
-        csrf_token: 'csrf',
-        report_timezone: 'Europe/Moscow',
-      },
-    }),
-  );
-  await contracts(page);
-  await page.route('**/api/v1/reports/42', (r) =>
-    r.fulfill({
-      headers: { ETag: '"1"' },
-      json: {
-        id: '42',
-        version: 1,
-        revision: 1,
-        archived,
-        dsl: { schema_version: 2, name: 'Sales', title: 'Продажи', nodes, ...extra },
-      },
-    }),
-  );
-  await page.goto('/reports/42/edit');
-  await expect(button(page, 'JSON')).toBeVisible();
-  await button(page, 'Схема').click({ timeout: 3000 });
-}
+import { expect, test } from '@playwright/test';
+import { button, open } from './graph-fixture';
 test('@F20 независимые таблицы, общий вход, цикл и отмена с клавиатуры', async ({ page }) => {
   await open(page);
   await button(page, 'Выбрать sql').press('Enter');

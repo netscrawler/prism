@@ -162,11 +162,15 @@ export function parameters(text: string) {
     }
     if (options && enumerable) field.enum = options.map(display);
     const fallback = at(item, ['default']);
-    if (fallback) check(fallback, 'Умолчание');
+    if (fallback) field.default = check(fallback, 'Умолчание');
+    field.title = value(item, ['title']);
+    field.description = value(item, ['description']);
+    field.required = at(item, ['required'])?.value === true;
     return {
       name,
       type,
       options,
+      field,
       errors,
       ordered,
       enumerable,
@@ -177,6 +181,22 @@ export function parameters(text: string) {
 
   return {
     items,
+    previewInputs() {
+      const fields: ReportParameterViewer[] = [];
+      for (const item of items) {
+        const { field, errors } = declaration(item);
+        if (errors.length) return;
+        fields.push(field);
+      }
+      return {
+        fields,
+        presets:
+          at(root, ['uses_period'])?.value === false
+            ? undefined
+            : ['today', 'yesterday', 'week', 'month'],
+        defaultPeriod: value(root, ['default_period']) || 'today',
+      };
+    },
     set,
     scalar,
     move,
