@@ -1,0 +1,50 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { expect, it, vi } from 'vitest';
+import { pages } from '../api/pages';
+import { DeliverySettings } from './DeliverySettings';
+
+vi.hoisted(() => vi.stubGlobal('location', new URL('https://cabinet.test/')));
+vi.mock('../../../entities/session', () => ({ useSessionState: () => ({ version: 1 }) }));
+
+it('читает до total и отказывает при обрыве пагинации', async () => {
+  const page = vi.fn(async ({ offset }: { offset: number }) => ({
+    data: { items: [offset], total: 2 },
+  }));
+  expect(await pages(page)).toEqual([0, 1]);
+  expect(page).toHaveBeenLastCalledWith({ limit: 200, offset: 1 });
+  page.mockResolvedValueOnce({ data: { items: [], total: 2 } });
+  await expect(pages(page)).rejects.toThrow('страниц');
+});
+
+it('сохраняет исчезнувшее имя и разрешает снять конфликтующее расписание', () => {
+  const client = new QueryClient();
+  const render = (blocked: boolean) =>
+    renderToStaticMarkup(
+      <QueryClientProvider client={client}>
+        <DeliverySettings
+          recipients={['old']}
+          crons={['daily']}
+          blocked={blocked}
+          onChange={vi.fn()}
+        />
+      </QueryClientProvider>,
+    );
+  expect(render(true)).toContain('Загрузка');
+  client.setQueryData(['recipients', 1], []);
+  client.setQueryData(
+    ['crons', 1],
+    [
+      { name: 'daily', enabled: true, event_type: 0 },
+      { name: 'cleanup', enabled: false, event_type: 1 },
+    ],
+  );
+  const conflict = render(true);
+  expect(conflict).toContain('old');
+  expect(conflict).toContain('нет в списке');
+  expect(conflict).toContain('Конфликт');
+  expect(conflict).toContain('удаление сообщений');
+  expect(conflict.match(/<input[^>]*disabled[^>]*>/g)).toHaveLength(1);
+  expect(conflict.match(/<input[^>]*checked[^>]*>/g)).toHaveLength(2);
+  expect(render(false)).not.toMatch(/<input[^>]*disabled/);
+});

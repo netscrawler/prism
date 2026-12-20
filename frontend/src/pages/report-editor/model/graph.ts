@@ -1,3 +1,4 @@
+import { removeArrayItem } from './removeArrayItem';
 import {
   applyEdits,
   findNodeAtLocation as at,
@@ -218,11 +219,7 @@ export function graph(text: string, catalog: EditorComponent[]) {
     items.forEach((item, i) => {
       const node = nodes[i]!;
       if (node === target && !next) {
-        // jsonc-parser 3.3.1 оставляет лишнюю скобку при удалении последнего элемента.
-        const prev = items[i - 1];
-        const offset = prev ? prev.offset + prev.length : item.offset;
-        const end = !prev && items[1] ? items[1].offset : item.offset + item.length;
-        edits.push({ offset, length: end - offset, content: '' });
+        edits.push(removeArrayItem(items, i));
         return;
       }
       if (node !== target && !node.inputs.includes(id)) return;

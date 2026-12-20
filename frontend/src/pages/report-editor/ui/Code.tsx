@@ -3,6 +3,8 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import styles from './Code.module.css';
 
 type Props = {
+  required?: boolean;
+  name?: string;
   language: 'sql' | 'lua' | 'cel';
   label: string;
   value: string;
@@ -14,6 +16,7 @@ type Props = {
 
 export function Code(props: Props) {
   const { label, value, onChange, readOnly, error } = props;
+  const required = props.required ?? props.language !== 'cel';
   const dialog = useRef<HTMLDialogElement>(null);
   const expand = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
@@ -39,7 +42,7 @@ export function Code(props: Props) {
       <div className={styles.bar}>
         <span>
           {label}
-          {props.language !== 'cel' ? ' *' : ''}
+          {required ? ' *' : ''}
         </span>
         <button
           ref={expand}
@@ -51,7 +54,8 @@ export function Code(props: Props) {
         </button>
       </div>
       <textarea
-        required={props.language !== 'cel'}
+        required={required}
+        name={props.name}
         data-code=""
         aria-label={label}
         spellCheck={false}
@@ -83,7 +87,7 @@ export function Code(props: Props) {
               Свернуть
             </button>
           </div>
-          <Expanded {...props} tokenize={tokens?.tokenize} />
+          <Expanded {...props} required={required} tokenize={tokens?.tokenize} />
         </dialog>
       )}
     </section>
@@ -91,6 +95,7 @@ export function Code(props: Props) {
 }
 
 function Expanded({
+  required,
   label,
   language,
   value,
@@ -147,7 +152,7 @@ function Expanded({
         )}
         <textarea
           ref={input}
-          required={language !== 'cel'}
+          required={required}
           data-code=""
           aria-label={label}
           spellCheck={false}

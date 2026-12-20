@@ -162,6 +162,8 @@ test('@F20 ошибка каталога, повтор и пустая схем�
   const wait = new Promise<void>((resolve) => {
     resume = resolve;
   });
+  await page.reload();
+  await expect(button(page, 'Добавить параметр')).toBeVisible();
   await page.route(
     '**/api/v1/components',
     async (r) => {
@@ -170,7 +172,6 @@ test('@F20 ошибка каталога, повтор и пустая схем�
     },
     { times: 1 },
   );
-  await page.reload();
   await button(page, 'Схема').click();
   await expect(page.getByText('Загружаем каталог компонентов…')).toBeVisible();
   resume();

@@ -79,15 +79,53 @@ export const catalog = Object.entries(properties).map(([name, fields]) => {
     },
   };
 });
+const bound = { type: ['string', 'number'] };
+const references = { ...array({ ...string, minLength: 1, maxLength: 128 }), uniqueItems: true };
+const flag = { type: 'boolean', default: false };
 export const schema = {
   $schema: 'https://json-schema.org/draft/2020-12/schema',
   ...object({
     schema_version: { type: 'integer', const: 2 },
-    name: string,
-    title: string,
-    active: { type: 'boolean' },
-    uses_period: { type: 'boolean' },
-    parameters: array(object({ name: string, type: string })),
+    name: { ...string, pattern: '^[A-Za-z0-9_.-]{1,64}$' },
+    title: { ...string, minLength: 1 },
+    active: flag,
+    evaluation: { ...string, minLength: 1 },
+    dedup: flag,
+    uses_period: { type: 'boolean', default: true },
+    default_period: { ...string, enum: ['today', 'yesterday', 'week', 'month'], default: 'today' },
+    history: object({
+      days: { type: 'integer', minimum: 1, maximum: 3650, default: 90 },
+      max_versions: { type: 'integer', minimum: 1, maximum: 10000, default: 200 },
+    }),
+    live: object({
+      enabled: flag,
+      cache_ttl_minutes: { type: 'integer', minimum: 1, maximum: 1440, default: 10 },
+    }),
+    recipients: references,
+    crons: references,
+    parameters: array({
+      ...object({
+        name: { ...string, pattern: '^[a-z][a-z0-9_]{0,63}$' },
+        title: string,
+        description: string,
+        type: { ...string, enum: ['string', 'integer', 'number', 'boolean', 'date', 'datetime'] },
+        required: { type: 'boolean' },
+        default: { type: ['string', 'number', 'boolean'] },
+        enum: array({ type: ['string', 'integer'] }),
+        options_from: {
+          ...object({
+            node: string,
+            table: { ...string, minLength: 1 },
+            field: { ...string, minLength: 1 },
+          }),
+          required: ['node', 'field'],
+        },
+        minimum: bound,
+        maximum: bound,
+        pattern: string,
+      }),
+      required: ['name', 'type'],
+    }),
     'x-ui': {},
     nodes: array({
       oneOf: catalog.map((c) =>
@@ -105,6 +143,9 @@ export const schema = {
 };
 
 export async function contracts(page: Page) {
+  await page.route(/\/api\/v1\/(recipients|crons)\?/, (r) =>
+    r.fulfill({ json: { items: [], total: 0 } }),
+  );
   if (process.env.PRISM_E2E_EDITOR_CONTRACTS) {
     const response = await page.request.get('/api/v1/components');
     expect(response.ok()).toBe(true);

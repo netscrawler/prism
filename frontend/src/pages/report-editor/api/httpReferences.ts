@@ -1,10 +1,10 @@
 import {
   listConnections,
   listSecrets,
-  readError,
   type Connection,
   type SecretMetadata,
 } from '../../../shared/api';
+import { pages } from './pages';
 
 // URL нормализует стандартные порты, а сервер сравнивает их исходную запись.
 function ascii(host: string) {
@@ -29,23 +29,6 @@ export function matchesHost(host: string, target: ReturnType<typeof targetHost>)
       : undefined;
   const name = ascii(port ? host.slice(0, -port.length) : host);
   return !!name && (name + (port ?? '') === target.host || (!port && name === target.hostname));
-}
-
-async function pages<T>(
-  get: (query: {
-    limit: number;
-    offset: number;
-  }) => Promise<{ data?: { items: T[]; total: number }; response?: Response; error?: unknown }>,
-) {
-  const rows: T[] = [];
-  do {
-    const result = await get({ limit: 200, offset: rows.length });
-    if (!result.data) throw readError({ ...result, error: result.error });
-    const { items, total } = result.data;
-    rows.push(...items);
-    if (rows.length >= total) return rows;
-    if (!items.length) throw new Error('Не удалось получить все страницы справочника.');
-  } while (true);
 }
 
 export async function httpReferences(named: boolean, signal: AbortSignal) {

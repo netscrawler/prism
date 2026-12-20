@@ -1,3 +1,4 @@
+import { contracts } from './contracts';
 import { test, expect } from '@playwright/test';
 
 const me = {
@@ -17,6 +18,7 @@ const me = {
 const opaque = String.raw`"x-ui":{"huge":1e200000,"zero":"\u0000"}`;
 const dsl = `{"schema_version":2,"name":"Sales","title":"Продажи",${opaque},"nodes":[{"id":"a"},{"id":"b"}]}`;
 test.beforeEach(async ({ page }) => {
+  await contracts(page);
   await page.route('**/api/v1/auth/me', (r) => r.fulfill({ json: me }));
   await page.route('**/api/v1/reports/42', (r) =>
     r.fulfill({

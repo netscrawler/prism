@@ -27,12 +27,13 @@ import { RequestId } from '../../../shared/ui/RequestId';
 import { validate } from '../api/validate';
 import styles from './Editor.module.css';
 
+const Settings = lazy(() => import('./Settings'));
 const Graph = lazy(() => import('./Graph'));
 const Json = lazy(() => import('./Json'));
 type CheckResult = { snapshot: Draft; failure: Awaited<ReturnType<typeof validate>> };
 type Focus =
   | { id: string; param?: string; line: number; column: number }
-  | { field: 'name' | 'title' }
+  | { field: string }
   | { offset: number; length: number };
 
 export function Editor({ readOnly = false }: { readOnly?: boolean }) {
@@ -58,7 +59,7 @@ export function Editor({ readOnly = false }: { readOnly?: boolean }) {
 
   useEffect(() => () => request.current?.abort(), []);
   useEffect(() => {
-    if (focus && 'field' in focus)
+    if (focus && 'field' in focus && (focus.field === 'name' || focus.field === 'title'))
       form.current?.querySelector<HTMLInputElement>(`[name="${focus.field}"]`)?.focus();
   }, [focus]);
   useEffect(() => {
@@ -178,6 +179,13 @@ export function Editor({ readOnly = false }: { readOnly?: boolean }) {
     if (field === 'name' || field === 'title') {
       setView('properties');
       setFocus({ field });
+    } else if (
+      /^(active|evaluation|uses_period|default_period|dedup|parameters|live|history|recipients|crons)(\/|$)/.test(
+        field,
+      )
+    ) {
+      setView('properties');
+      setFocus({ field: '/' + field });
     } else {
       setView('json');
       setFocus(locate(text, path) ?? { offset: 0, length: 0 });
@@ -315,9 +323,28 @@ export function Editor({ readOnly = false }: { readOnly?: boolean }) {
         </Suspense>
       ) : (
         <div className={styles.form} ref={form}>
-          {property('name', 'Имя')}
-          {property('title', 'Заголовок')}
-          <p>{values.active ? 'Отчёт включён' : 'Отчёт выключен'}</p>
+          <div className={styles.row}>
+            {property('name', 'Имя')}
+            {property('title', 'Заголовок')}
+          </div>
+          <Suspense fallback={<p role="status">Загружаем свойства…</p>}>
+            <Settings
+              issues={failure?.fields}
+              edit={edit}
+              text={text}
+              readOnly={!!archived || pending}
+              target={
+                current && focus && 'field' in focus && focus.field.startsWith('/')
+                  ? focus
+                  : undefined
+              }
+              onMissing={(path) => {
+                setView('json');
+                setFocus(locate(text, path) ?? { offset: 0, length: 0 });
+              }}
+              onCommit={(text, group) => dispatch({ type: 'commit', text, group })}
+            />
+          </Suspense>
           {!values.nodeCount && !archived && <p>Добавьте источник данных на вкладке «Схема».</p>}
         </div>
       )}
@@ -346,7 +373,7 @@ export function Editor({ readOnly = false }: { readOnly?: boolean }) {
             <li key={i}>
               <button onClick={() => reveal(path ?? field ?? '', message)}>
                 <code>{path || field || '/'}</code>
-                {message || code}
+                <span id={'issue-' + i}>{message || code}</span>
               </button>
             </li>
           ))}

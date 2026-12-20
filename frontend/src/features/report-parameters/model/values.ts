@@ -28,7 +28,7 @@ export function instant(value: string) {
   return BigInt(Date.parse(value)) * 1000000n + BigInt(fraction.padEnd(9, '0').slice(3, 9));
 }
 
-function validate(f: Field, v: string | undefined) {
+export function validateParameter(f: Field, v: string | undefined) {
   if (v === undefined) return f.required ? 'Заполните поле.' : undefined;
   if (f.enum && !f.enum.some((item) => String(item) === v)) return 'Выберите значение из списка.';
   let compare: (bound: string | number) => number;
@@ -71,7 +71,7 @@ export function resolveValues(fields: Field[], draft: FieldValues) {
   const entries: string[] = [];
   for (const f of fields) {
     const v = draft[f.name];
-    const error = validate(f, v);
+    const error = validateParameter(f, v);
     if (error) errors[f.name] = error;
     else if (v !== undefined) {
       const raw = ['number', 'integer', 'boolean'].includes(f.type) ? v : JSON.stringify(v);

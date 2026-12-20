@@ -1,0 +1,341 @@
+import { expect, test, type Page } from '@playwright/test';
+import { contracts } from './contracts';
+
+const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
+const field = (page: Page, name: string) => page.getByLabel(name, { exact: true });
+const parameter = { name: 'city', type: 'string', required: true, pattern: '^A' };
+const report = {
+  schema_version: 2,
+  name: 'Sales',
+  title: 'Продажи',
+  evaluation: 'true',
+  parameters: [parameter],
+  nodes: [
+    {
+      id: 'raw',
+      component: 'src.postgres',
+      connection: 'db',
+      output: 'sales',
+      properties: { query: 'select 1' },
+    },
+    {
+      id: 'split',
+      component: 'xf.lua',
+      inputs: ['raw'],
+      properties: {
+        script: 'return {}',
+        outputs: [{ name: 'cities' }, { name: 'areas' }],
+      },
+    },
+    { id: 'result', component: 'snk.report', inputs: ['split'], properties: { formats: ['html'] } },
+  ],
+  'x-ui': { opaque: true },
+};
+
+async function open(page: Page, overrides = {}, archived = false) {
+  await contracts(page);
+  await page.route('**/api/v1/auth/me', (r) =>
+    r.fulfill({
+      json: {
+        id: 'editor',
+        login: 'anna',
+        display_name: 'Анна Волкова',
+        email: '',
+        role: 'editor',
+        source: 'local',
+        permissions: [],
+        groups: [],
+        must_change_password: false,
+        telegram_linked: false,
+        csrf_token: 'csrf',
+        report_timezone: 'Europe/Moscow',
+      },
+    }),
+  );
+  await page.route('**/api/v1/reports/42', (r) =>
+    r.fulfill({
+      headers: { ETag: '"1"' },
+      json: { id: '42', version: 1, revision: 1, archived, dsl: { ...report, ...overrides } },
+    }),
+  );
+  await page.route('**/api/v1/recipients?*', (r) =>
+    r.fulfill({
+      json: {
+        total: 2,
+        items: [
+          { name: 'team', type: 'tg' },
+          { name: 'mail', type: 'email' },
+        ],
+      },
+    }),
+  );
+  await page.route('**/api/v1/crons?*', (r) =>
+    r.fulfill({
+      json: {
+        total: 2,
+        items: [
+          { name: 'daily', cron: '0 10 * * *', enabled: true, event_type: 0 },
+          { name: 'weekly', cron: '0 10 * * 1', enabled: false, event_type: 0 },
+        ],
+      },
+    }),
+  );
+  await page.goto('/reports/42/edit');
+  await button(page, 'Свойства').click();
+}
+
+test('@F22 умолчания и границы TTL', async ({ page }) => {
+  await open(page);
+  const ttl = field(page, 'Срок кэша, мин');
+  await expect(ttl).toHaveValue('10');
+  await expect(field(page, 'Живой режим')).not.toBeChecked();
+  await expect(field(page, 'Хранить дней')).toHaveValue('90');
+  await expect(field(page, 'Максимум версий')).toHaveValue('200');
+  await button(page, 'JSON').click();
+  expect(JSON.parse(await field(page, 'JSON отчёта').inputValue())).toEqual(report);
+  await button(page, 'Свойства').click();
+  const errors: Error[] = [];
+  page.on('pageerror', (error) => errors.push(error));
+  await ttl.clear();
+  await expect(ttl).toHaveValue('');
+  await ttl.pressSequentially('123');
+  await expect(ttl).toHaveValue('123');
+  await field(page, 'Живой режим').check();
+  expect(errors).toEqual([]);
+  for (const value of ['0', '1.5', '1', '1441', '1440']) {
+    await ttl.fill(value);
+    await expect
+      .poll(() => ttl.evaluate((input: HTMLInputElement) => input.validity.valid))
+      .toBe(value === '1' || value === '1440');
+  }
+});
+
+const validate = '**/api/v1/reports/42/validate';
+
+test('@F22 свойства, подсказки CEL, история правок и проверка DSL', async ({ page }) => {
+  await page.route(validate, (r) => r.fulfill({ json: { valid: true } }));
+  await open(page);
+  await expect(field(page, 'Имя')).toHaveJSProperty('readOnly', true);
+  await field(page, 'Заголовок').fill('Отгрузки');
+  await field(page, 'Активен').check();
+  const period = page.getByRole('combobox', { name: 'Период по умолчанию', exact: true });
+  await expect(period).toHaveValue('today');
+  await period.selectOption('week');
+  const usePeriod = field(page, 'Использовать период');
+  await expect(usePeriod).toBeChecked();
+  await usePeriod.uncheck();
+  await button(page, 'Развернуть Условие доставки (CEL)').click();
+  const hints = page.getByRole('group', { name: 'Подсказки' });
+  await expect(hints).toContainText(/params.*city/);
+  await expect(hints).toContainText(/report.*cities/);
+  await button(page, 'Свернуть').click();
+  const evaluation = 'params.city == "Athens"';
+  await field(page, 'Условие доставки (CEL)').fill(evaluation);
+  await field(page, 'Хранить дней').fill('3650');
+  await field(page, 'Максимум версий').fill('10000');
+  const dedup = field(page, 'Пропускать повторную доставку');
+  await dedup.check();
+  await button(page, 'Отменить').click();
+  await expect(dedup).not.toBeChecked();
+  await button(page, 'Повторить').click();
+  await expect(dedup).toBeChecked();
+  const request = page.waitForRequest(validate);
+  await button(page, 'Проверить').click();
+  expect((await request).postDataJSON()).toEqual({
+    dsl: {
+      ...report,
+      title: 'Отгрузки',
+      active: true,
+      default_period: 'week',
+      uses_period: false,
+      evaluation,
+      history: { days: 3650, max_versions: 10000 },
+      dedup: true,
+    },
+  });
+});
+
+test('@F22 свойства архивного отчёта доступны только для чтения', async ({ page }) => {
+  await open(page, {}, true);
+  for (const name of ['Заголовок', 'Условие доставки (CEL)', 'Срок кэша, мин', 'Шаблон RE2']) {
+    await expect(field(page, name)).not.toBeEditable();
+  }
+  for (const name of [
+    'Активен',
+    'Использовать период',
+    'Живой режим',
+    'Пропускать повторную доставку',
+  ]) {
+    await expect(field(page, name)).toBeDisabled();
+  }
+});
+
+test('@F22 несколько выходов Lua требуют выбора таблицы', async ({ page }) => {
+  await open(page);
+  await page
+    .getByRole('combobox', { name: 'Источник вариантов', exact: true })
+    .selectOption('node');
+  await page.getByRole('combobox', { name: 'Узел', exact: true }).selectOption('split');
+  await expect(page.getByText('Выберите таблицу.', { exact: true })).toBeVisible();
+  await page.getByRole('combobox', { name: 'Таблица', exact: true }).selectOption('areas');
+  await field(page, 'Поле').fill('district');
+  await button(page, 'JSON').click();
+  expect(JSON.parse(await field(page, 'JSON отчёта').inputValue()).parameters).toEqual([
+    { ...parameter, options_from: { node: 'split', table: 'areas', field: 'district' } },
+  ]);
+});
+
+const failure = {
+  status: 422,
+  json: {
+    fields: [
+      { path: '/dsl/parameters/0/pattern', message: 'RE2 отклонил выражение', code: 'invalid' },
+    ],
+  },
+};
+
+test('@F22 серверный отказ RE2 ведёт к шаблону и допускает исправление', async ({ page }) => {
+  await page.route(validate, (r) => r.fulfill(failure));
+  await open(page);
+  const pattern = field(page, 'Шаблон RE2');
+  await pattern.fill('(?=A)');
+  await button(page, 'JSON').click();
+  await button(page, 'Проверить').click();
+  const issue = page.getByRole('button', { name: /RE2 отклонил/ });
+  await issue.focus();
+  await issue.press('Enter');
+  await expect(pattern).toBeFocused();
+  await expect(pattern).toHaveAccessibleDescription('RE2 отклонил выражение');
+  await expect(pattern).toHaveAttribute('aria-invalid', 'true');
+  await expect(pattern).toBeInViewport();
+  await expect(pattern).toHaveValue('(?=A)');
+  await pattern.fill('^B');
+  await expect(page.getByText(/RE2 отклонил/)).toHaveCount(0);
+  await expect(pattern).toHaveValue('^B');
+});
+
+test('@F22 запоздалая ошибка RE2 после перестановки не помечает другой параметр', async ({
+  page,
+}) => {
+  let finish!: () => void;
+  const wait = new Promise<void>((resolve) => {
+    finish = resolve;
+  });
+  await page.route(validate, async (r) => {
+    await wait;
+    await r.fulfill(failure);
+  });
+  const country = { name: 'country', type: 'string' };
+  await open(page, { parameters: [parameter, country] });
+  const request = page.waitForRequest(validate);
+  await button(page, 'Проверить').click();
+  await request;
+  await page
+    .getByRole('group', { name: 'Параметр 2' })
+    .getByRole('button', { name: 'Переместить вверх' })
+    .click();
+  finish();
+  await expect(button(page, 'Проверить')).toBeEnabled();
+  await expect(page.getByText(/RE2 отклонил/)).toHaveCount(0);
+  await button(page, 'JSON').click();
+  expect(JSON.parse(await field(page, 'JSON отчёта').inputValue()).parameters).toEqual([
+    country,
+    parameter,
+  ]);
+});
+
+test('@F22 обязательный параметр без умолчания конфликтует с расписанием', async ({ page }) => {
+  await open(page, { crons: ['daily'] });
+  await expect(page.getByText(/публичную ссылку.*Бот направит в кабинет/)).toBeVisible();
+  const daily = page.getByRole('checkbox', { name: /daily/ });
+  await expect(daily).toBeChecked();
+  await expect(daily).toHaveAccessibleName(/Конфликт/);
+  await expect(page.getByRole('checkbox', { name: /weekly/ })).toBeDisabled();
+  await daily.uncheck();
+  await expect(daily).toBeDisabled();
+  await expect(daily).not.toBeChecked();
+});
+
+test('@F22 обновление списков сохраняет отсутствующие имена и изменения редактора', async ({
+  page,
+}) => {
+  await open(page, { parameters: [{ ...parameter, default: 'Athens' }] });
+  await field(page, 'Заголовок').fill('Отгрузки');
+  for (const name of [/team.*Telegram/, /mail.*Email/, /daily.*включено/, /weekly.*выключено/]) {
+    await page.getByRole('checkbox', { name }).check();
+  }
+  await page.route('**/api/v1/recipients?*', (r) =>
+    r.fulfill({ json: { total: 1, items: [{ name: 'office', type: 'max' }] } }),
+  );
+  await button(page, 'Обновить списки').click();
+  await expect(page.getByRole('checkbox', { name: /office/ })).toBeVisible();
+  await expect(page.getByRole('checkbox', { name: /team.*нет в списке/ })).toBeChecked();
+  await button(page, 'JSON').click();
+  expect(JSON.parse(await field(page, 'JSON отчёта').inputValue())).toMatchObject({
+    title: 'Отгрузки',
+    recipients: ['team', 'mail'],
+    crons: ['daily', 'weekly'],
+  });
+});
+
+test('@F22 отдельные правки одного параметра отменяются по очереди', async ({ page }) => {
+  await open(page);
+  const name = field(page, 'Имя параметра');
+  await name.fill('area');
+  await name.blur();
+  await name.fill('town');
+  await button(page, 'Отменить').click();
+  await expect(name).toHaveValue('area');
+});
+
+test('@F22 false и 0 допускают расписание, сбой списка не теряет назначение', async ({ page }) => {
+  await open(page, {
+    parameters: [
+      { name: 'enabled', type: 'boolean', required: true, default: false },
+      { name: 'count', type: 'integer', required: true, default: 0 },
+    ],
+  });
+  const daily = page.getByRole('checkbox', { name: /daily/ });
+  await daily.check();
+  await page.route(
+    '**/api/v1/crons?*',
+    (r) => r.fulfill({ status: 500, json: { error: 'internal_error' } }),
+    { times: 1 },
+  );
+  await button(page, 'Обновить списки').click();
+  await expect(page.getByText(/Обновите списки/)).toBeVisible();
+  await expect(daily).toBeChecked();
+  await button(page, 'Обновить списки').click();
+  await expect(daily).toHaveAccessibleName(/включено/);
+  await expect(daily).toBeChecked();
+});
+
+test('@F22 неизвестный период из JSON можно заменить на сегодня', async ({ page }) => {
+  await open(page, { default_period: 'bogus' });
+  const period = page.getByRole('combobox', { name: 'Период по умолчанию' });
+  await expect(period).toHaveValue('bogus');
+  await period.selectOption('today');
+  await button(page, 'JSON').click();
+  expect(JSON.parse(await field(page, 'JSON отчёта').inputValue()).default_period).toBe('today');
+});
+
+test('@F22 исправление срока кэша сбрасывает серверную и локальную ошибки', async ({ page }) => {
+  await open(page);
+  await page.route(validate, (r) =>
+    r.fulfill({
+      status: 422,
+      json: {
+        fields: [
+          { path: '/live/cache_ttl_minutes', code: 'invalid', message: 'Недопустимый срок' },
+        ],
+      },
+    }),
+  );
+  const ttl = field(page, 'Срок кэша, мин');
+  await ttl.fill('0');
+  await button(page, 'Проверить').click();
+  await expect(ttl).toHaveAccessibleDescription('Недопустимый срок');
+  await ttl.fill('1');
+  await expect(ttl).toHaveAttribute('aria-invalid', 'false');
+  await expect(ttl).toHaveAccessibleDescription('');
+});

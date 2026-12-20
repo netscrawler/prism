@@ -9,6 +9,8 @@ export type Schema = {
   required?: string[];
   oneOf?: Schema[];
   items?: Schema;
+  minimum?: number;
+  maximum?: number;
   minItems?: number;
   maxItems?: number;
   uniqueItems?: boolean;

@@ -77,8 +77,89 @@
 .form {
   display: grid;
   gap: 14px;
-  max-width: 540px;
+  max-width: 960px;
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
   padding-top: 6px;
+}
+
+.row {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 190px), 1fr));
+  gap: 12px;
+  align-items: center;
+}
+.settings,
+.settings > section,
+.settings fieldset {
+  display: grid;
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+  padding: 0;
+  border: 0;
+  margin: 0;
+}
+.settings > section {
+  border-top: 1px solid var(--line);
+  padding: 14px 0 6px;
+}
+.settings h3,
+.settings legend {
+  font-size: 14px;
+  font-weight: 600;
+  margin: 0;
+  padding: 0;
+}
+.settings legend {
+  font-size: 13px;
+  margin-bottom: 6px;
+}
+.settings fieldset[name] {
+  max-height: 230px;
+  overflow: auto;
+  gap: 4px;
+}
+.settings > section > button {
+  justify-self: start;
+}
+.form label:has(> input[type='checkbox']) {
+  display: flex;
+  align-items: center;
+  min-height: 30px;
+  gap: 8px;
+  color: var(--fg);
+  overflow-wrap: anywhere;
+}
+.form input[type='checkbox'] {
+  width: 15px;
+  height: 15px;
+  min-width: 15px;
+  min-height: 15px;
+  accent-color: var(--orange);
+}
+.settings [data-error]::after {
+  content: attr(data-error);
+  color: var(--bad);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.settings p {
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.form :is(input, select, textarea, button) {
+  scroll-margin-block: 150px 24px;
+}
+.settings [role='alert'],
+.settings label:has(input[aria-invalid='true']) {
+  color: var(--bad);
+}
+@media (max-width: 960px) {
+  .form label:has(> input[type='checkbox']),
+  .form select {
+    min-height: 44px;
+  }
 }
 .form label {
   display: grid;
@@ -87,7 +168,8 @@
   font-size: 12px;
   font-weight: 550;
 }
-.form input,
+.form input:not([type='checkbox']),
+.form select,
 .source {
   display: block;
   min-width: 0;
@@ -101,7 +183,7 @@
     400 13px/1.5 'Inter Variable',
     sans-serif;
 }
-.form input:read-only {
+.form input[readonly] {
   background: var(--bg1);
   color: var(--second);
 }

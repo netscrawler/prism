@@ -52,6 +52,13 @@ function unsupported(value: unknown, schema: Schema, path: string): string | und
       if (issue) return issue;
     }
   } else {
+    // Дробное значение лимита исправляется в самой форме.
+    if (
+      schema.type === 'integer' &&
+      typeof value === 'number' &&
+      (path.startsWith('history/') || path === 'live/cache_ttl_minutes')
+    )
+      return;
     const types = Array.isArray(schema.type) ? schema.type : [schema.type ?? 'string'];
     if (
       !types.some((type) => (type === 'integer' ? Number.isInteger(value) : typeof value === type))

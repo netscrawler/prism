@@ -17,14 +17,13 @@ import { useMemo, useState, useRef } from 'react';
 import { useSessionState } from '../../../entities/session';
 import {
   getDictionaries,
-  getReportSchema,
   type EditorDictionaries,
-  getComponents,
   readError,
   type EditorComponent,
 } from '../../../shared/api';
 import { Confirm } from '../../../shared/ui/Confirm';
 import { RequestId } from '../../../shared/ui/RequestId';
+import { reportSchema } from '../api/reportSchema';
 import { graph } from '../model/graph';
 import { incompatible, type ReportValues } from '../model/components';
 import type { Schema } from '../model/schema';
@@ -54,20 +53,12 @@ export default function Graph(props: Props) {
     retry: false,
     enabled: !narrow,
     queryFn: async ({ signal }) => {
-      const [result, schema, dictionaries] = await Promise.all([
-        getComponents({ signal }),
-        getReportSchema({ signal, parseAs: 'json' }),
+      const [contracts, dictionaries] = await Promise.all([
+        reportSchema(signal),
         getDictionaries({ signal }),
       ]);
-      if (!result.data?.length)
-        throw result.data ? new Error('В каталоге нет компонентов.') : readError(result);
-      if (!schema.data) throw readError(schema);
       if (!dictionaries.data) throw readError(dictionaries);
-      return {
-        catalog: result.data,
-        schema: schema.data as Schema,
-        dictionaries: dictionaries.data,
-      };
+      return { ...contracts, dictionaries: dictionaries.data };
     },
   });
   if (narrow)
