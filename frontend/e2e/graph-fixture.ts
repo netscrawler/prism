@@ -65,6 +65,8 @@ export async function mock(page: Page, artifact: object, expires = Date.now() + 
       json: {
         id,
         type: 'preview',
+        nodes: [],
+        deliveries: [],
         mode: 'preview',
         state: 'succeeded',
         created_at: new Date(),

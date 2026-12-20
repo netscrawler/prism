@@ -32,6 +32,15 @@ const options: Intl.DateTimeFormatOptions = {
   timeZoneName: 'shortOffset',
 };
 const local = new Intl.DateTimeFormat('ru-RU', options);
+const precise = new Intl.DateTimeFormat('ru-RU', {
+  ...options,
+  second: '2-digit',
+  fractionalSecondDigits: 3,
+});
+export function runInstant(value: string) {
+  return precise.format(new Date(value));
+}
+
 export function runDate(value: string, timeZone?: string) {
   if (!Number.isFinite(Date.parse(value))) return '—';
   try {

@@ -5,6 +5,7 @@ import {
   readError,
   type ListRunsData,
   type RunJournalEntry,
+  type RunFullDetail,
 } from '../../../shared/api';
 import { routePattern } from '../../../shared/routes';
 import { kinds, modes, states } from '../model';
@@ -41,6 +42,66 @@ function checkRun(row: RunJournalEntry, full: boolean) {
     invalid();
 }
 
+function count(value: number) {
+  return Number.isSafeInteger(value) && value >= 0;
+}
+
+function strings(values: string[]) {
+  return Array.isArray(values) && values.every((value) => typeof value === 'string');
+}
+
+function checkDiagnostics(run: RunFullDetail) {
+  if (
+    !Array.isArray(run.nodes) ||
+    !Array.isArray(run.deliveries) ||
+    (run.cleanup_obligation_id != null && typeof run.cleanup_obligation_id !== 'string') ||
+    (run.report_id != null &&
+      (typeof run.report_id !== 'string' ||
+        routePattern('/reports/' + run.report_id + '/edit') !== '/reports/:id/edit')) ||
+    (run.report_version != null && !count(run.report_version))
+  )
+    invalid();
+
+  for (const node of run.nodes) {
+    if (
+      !node ||
+      typeof node.node_id !== 'string' ||
+      typeof node.component !== 'string' ||
+      !['succeeded', 'failed', 'warned', 'skipped', 'pruned', 'cancelled'].includes(node.state) ||
+      !count(node.duration_ms) ||
+      (node.started_at != null &&
+        (typeof node.started_at !== 'string' || !Number.isFinite(Date.parse(node.started_at)))) ||
+      (node.code != null && typeof node.code !== 'string') ||
+      (node.message != null && typeof node.message !== 'string') ||
+      (node.tables != null &&
+        (!Array.isArray(node.tables) ||
+          node.tables.some((t) => typeof t?.name !== 'string' || !count(t.rows)))) ||
+      (node.artifacts != null &&
+        (!Array.isArray(node.artifacts) ||
+          node.artifacts.some((a) => typeof a?.name !== 'string' || !count(a.size))))
+    )
+      invalid();
+  }
+
+  for (const item of run.deliveries) {
+    if (
+      !item ||
+      typeof item.id !== 'string' ||
+      !['sent', 'pending', 'failed', 'unknown'].includes(item.state) ||
+      !['email', 'tg', 'max', 'smb'].includes(item.target?.channel) ||
+      (item.target.addresses != null && !strings(item.target.addresses)) ||
+      (item.target.chat_id != null && typeof item.target.chat_id !== 'string') ||
+      (item.target.thread_id != null && !Number.isSafeInteger(item.target.thread_id)) ||
+      !strings(item.artifact_ids) ||
+      !Number.isFinite(Date.parse(item.created_at)) ||
+      !Number.isFinite(Date.parse(item.updated_at)) ||
+      (item.error_code != null &&
+        !['delivery_failed', 'delivery_unknown'].includes(item.error_code))
+    )
+      invalid();
+  }
+}
+
 export async function readRuns(
   query: NonNullable<ListRunsData['query']>,
   full: boolean,
@@ -68,6 +129,7 @@ export async function readRun(id: string, full: boolean, signal: AbortSignal) {
     throw error;
   }
   checkRun(result.data, full);
+  if ('type' in result.data) checkDiagnostics(result.data);
   if (result.data.id.toLowerCase() !== id.toLowerCase()) invalid();
   const seconds = result.response?.headers.get('Retry-After');
   const retryAfterMs = seconds && /^\d+$/.test(seconds) ? Number(seconds) * 1000 : 0;

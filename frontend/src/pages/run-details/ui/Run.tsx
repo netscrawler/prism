@@ -6,6 +6,8 @@ import { runReason, kinds, modes, readRun, runDate, RunStatus } from '../../../e
 import { can, useSession, useSessionState } from '../../../entities/session';
 import { RequestId } from '../../../shared/ui/RequestId';
 import { Artifacts } from './Artifacts';
+import { Deliveries } from './Deliveries';
+import { Timeline } from './Timeline';
 import styles from './Run.module.css';
 
 function field(label: string, value: ReactNode) {
@@ -101,12 +103,17 @@ export function Run({ id }: { id: string }) {
               Обновить
             </button>
           </header>
+          {details && details.nodes.length > 0 && <Timeline key={version} run={details} />}
           <dl>
             {field('ID запуска', <code>{run.id}</code>)}
             {field('Тип', details && kinds[details.type])}
             {field('ID автора', details?.actor_id && <code>{details.actor_id}</code>)}
             {field('Версия', details?.report_version)}
             {field('Ревизия', details?.report_revision)}
+            {field(
+              'Обязательство очистки',
+              details?.cleanup_obligation_id && <code>{details.cleanup_obligation_id}</code>,
+            )}
             {field('Режим', modes[run.mode])}
             {field(
               'Период',
@@ -132,6 +139,9 @@ export function Run({ id }: { id: string }) {
               </p>
               {run.error.request_id && <RequestId requestId={run.error.request_id} />}
             </>
+          )}
+          {details && details.deliveries.length > 0 && (
+            <Deliveries deliveries={details.deliveries} />
           )}
           {missing && <p role="alert">{missing.message}</p>}
           {missing?.requestId && <RequestId requestId={missing.requestId} />}

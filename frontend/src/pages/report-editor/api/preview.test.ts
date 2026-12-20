@@ -18,6 +18,8 @@ const file = {
 const run = {
   id,
   type: 'preview',
+  nodes: [],
+  deliveries: [],
   mode: 'preview',
   state: 'succeeded',
   created_at: new Date(),
