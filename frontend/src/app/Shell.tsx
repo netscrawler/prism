@@ -4,6 +4,7 @@ import {
   CircleAlert,
   Cable,
   KeyRound,
+  LockKeyhole,
   Files,
   History,
   LoaderCircle,
@@ -31,6 +32,7 @@ import {
   Access,
   Catalog,
   Connections,
+  Secrets,
   Journal,
   Run,
   Report,
@@ -178,12 +180,13 @@ function SessionPage({ themeButton }: { themeButton: ReactNode }) {
         navigation.map(({ path, label, action }) => {
           if (!can(me, action)) return null;
           const Icon = {
-            profile: UserRound,
-            password: KeyRound,
-            reports: Files,
-            own_runs: History,
-            read_resources: Cable,
-          }[action];
+            '/profile': UserRound,
+            '/password': KeyRound,
+            '/reports': Files,
+            '/runs': History,
+            '/connections': Cable,
+            '/secrets': LockKeyhole,
+          }[path];
           return (
             <NavLink key={path} to={path} onClick={() => drawer.current?.close()}>
               <Icon aria-hidden size={15} />
@@ -330,7 +333,7 @@ function SessionPage({ themeButton }: { themeButton: ReactNode }) {
               node={new URLSearchParams(search).get('node_id') ?? undefined}
             />
           )}
-          {(page === 'own_runs' || page === 'connections') && draft && (
+          {(page === 'own_runs' || page === 'connections' || page === 'secrets') && draft && (
             <NavLink
               onClick={() => void check()}
               to={
@@ -345,6 +348,10 @@ function SessionPage({ themeButton }: { themeButton: ReactNode }) {
           {(page === 'connections' ||
             (page === 'checking' && version > 0 && pathname.startsWith('/connections/'))) && (
             <Connections key={key} id={objectId} />
+          )}
+          {(page === 'secrets' ||
+            (page === 'checking' && version > 0 && pathname.startsWith('/secrets/'))) && (
+            <Secrets key={key} id={objectId} />
           )}
           {page === 'catalog' && (
             <Catalog key={key} copyDraft={copyDraft} archived={path === '/reports?archived=true'} />

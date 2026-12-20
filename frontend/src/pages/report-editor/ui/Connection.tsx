@@ -131,6 +131,7 @@ export function Connection({
           onChange={onChange}
         />
       )}
+      {http && !readOnly && <Link to="/secrets">Справочник HTTP-секретов</Link>}
       {confirm && !readOnly && (
         <Confirm
           title="Сменить способ подключения?"

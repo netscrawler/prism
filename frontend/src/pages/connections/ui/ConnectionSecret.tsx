@@ -1,8 +1,9 @@
 import { useState } from 'react';
+import { SecretField } from '../../../shared/ui/SecretField';
 
 type Props = { path: string; label: string; stored?: boolean; required: boolean };
 
-export function SecretField({ path, label, stored, required }: Props) {
+export function ConnectionSecret({ path, label, stored, required }: Props) {
   const [action, setAction] = useState('keep');
   const title = label + (required ? ' *' : '');
   return (
@@ -25,17 +26,12 @@ export function SecretField({ path, label, stored, required }: Props) {
         </label>
       )}
       {(stored === undefined || action === 'replace') && (
-        <label>
-          {stored === undefined ? title : 'Новое значение'}
-          <input
-            type="password"
-            name={path}
-            aria-label={stored === undefined ? title : 'Новое значение · ' + title}
-            autoComplete="new-password"
-            spellCheck={false}
-            required={required || action === 'replace'}
-          />
-        </label>
+        <SecretField
+          path={path}
+          label={stored === undefined ? title : 'Новое значение'}
+          ariaLabel={stored === undefined ? undefined : 'Новое значение · ' + title}
+          required={required || action === 'replace'}
+        />
       )}
     </div>
   );

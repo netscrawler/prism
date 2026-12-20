@@ -1,0 +1,25 @@
+import { Link } from 'react-router';
+import type { ConnectionUsage } from '../api';
+import { linkTo } from '../routes';
+
+export function Reports({ reports }: { reports?: ConnectionUsage[] }) {
+  if (!reports) return <p>Сведения об отчётах недоступны.</p>;
+  if (!reports.length) return <p>Нет связанных отчётов.</p>;
+  return (
+    <ul>
+      {reports.map((report) => (
+        <li key={report.report_id}>
+          <Link to={linkTo('/reports/:id/edit', { id: report.report_id })}>
+            {report.report_name}
+          </Link>
+          {report.archived && ' · В архиве'}
+          {report.node_ids.length > 0 && (
+            <div>
+              Узлы: <code>{report.node_ids.join(', ')}</code>
+            </div>
+          )}
+        </li>
+      ))}
+    </ul>
+  );
+}

@@ -29,6 +29,7 @@ export function sessionPage(path: string, session: SessionState) {
       if (page?.path === '/reports/:id/versions' || page?.path === '/reports/:id/versions/:version')
         return 'versions';
       if (page?.path.startsWith('/connections')) return 'connections';
+      if (page?.path.startsWith('/secrets')) return 'secrets';
       if (page?.action === 'reports') return 'report';
       if (page) return page.action;
       return 'redirect';

@@ -1,11 +1,7 @@
 import { CircleAlert, CircleCheck } from 'lucide-react';
 import { Fragment } from 'react';
-import { Link } from 'react-router';
-import type { Connection, ConnectionCheckResult, ConnectionUsage } from '../../../shared/api';
-import { linkTo } from '../../../shared/routes';
-import { RequestId } from '../../../shared/ui/RequestId';
-import type { Failure } from '../api/connections';
-import styles from './Connections.module.css';
+import type { Connection, ConnectionCheckResult } from '../../../shared/api';
+import styles from '../../../shared/ui/Resource.module.css';
 
 export function Properties({ connection }: { connection: Connection }) {
   // Карточку редактора сервер отдаёт без схемы, но с полным набором секретных путей.
@@ -40,60 +36,6 @@ export function Properties({ connection }: { connection: Connection }) {
         </Fragment>
       ))}
     </dl>
-  );
-}
-
-export function Reports({ reports }: { reports?: ConnectionUsage[] }) {
-  if (!reports) return <p>Сведения об отчётах недоступны.</p>;
-  if (!reports.length) return <p>Нет связанных отчётов.</p>;
-  return (
-    <ul>
-      {reports.map((report) => (
-        <li key={report.report_id}>
-          <Link to={linkTo('/reports/:id/edit', { id: report.report_id })}>
-            {report.report_name}
-          </Link>
-          {report.archived && ' · В архиве'}
-          {report.node_ids.length > 0 && (
-            <div>
-              Узлы: <code>{report.node_ids.join(', ')}</code>
-            </div>
-          )}
-        </li>
-      ))}
-    </ul>
-  );
-}
-
-const paths = {
-  report: '/reports/:id/edit',
-  connection: '/connections/:id',
-  run: '/runs/:id',
-} as const;
-
-export function CommandError({ failure }: { failure: Failure }) {
-  const wait = Number(failure.retryAfter);
-  return (
-    <div role="alert">
-      <CircleAlert aria-hidden size={15} />{' '}
-      {failure.error === 'connection_name_conflict'
-        ? 'Подключение с таким именем и видом уже существует.'
-        : failure.message}
-      {failure.status === 429 && wait > 0 && ' Повторите через ' + wait + ' с.'}
-      {failure.dependencies.map(({ type, id }) => (
-        <div key={type + id}>
-          {type === 'report' || type === 'connection' || type === 'run' ? (
-            <Link to={linkTo(paths[type], { id })}>
-              {type === 'report' ? 'Отчёт' : type === 'connection' ? 'Подключение' : 'Запуск'} {id}
-            </Link>
-          ) : (
-            id
-          )}
-        </div>
-      ))}
-      {failure.truncated && <p>Показаны не все зависимости.</p>}
-      {failure.requestId && <RequestId requestId={failure.requestId} />}
-    </div>
   );
 }
 

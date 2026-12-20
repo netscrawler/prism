@@ -9,7 +9,9 @@ import type {
   ConnectionInputWritable,
 } from '../../../shared/api';
 import { linkTo } from '../../../shared/routes';
+import { CommandError } from '../../../shared/ui/CommandError';
 import { Confirm } from '../../../shared/ui/Confirm';
+import { Reports } from '../../../shared/ui/Reports';
 import { RequestId } from '../../../shared/ui/RequestId';
 import {
   checkConnection,
@@ -21,9 +23,9 @@ import {
   type Failure,
 } from '../api/connections';
 import { kindNames } from '../model/kinds';
-import { CheckResult, CommandError, Properties, Reports } from './ConnectionDetails';
+import { CheckResult, Properties } from './ConnectionDetails';
 import { ConnectionForm } from './ConnectionForm';
-import styles from './Connections.module.css';
+import styles from '../../../shared/ui/Resource.module.css';
 
 type Target = Awaited<ReturnType<typeof readConnection>>;
 

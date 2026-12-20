@@ -8,8 +8,8 @@ import type {
 } from '../../../shared/api';
 import { connectionFields, connectionInput, requiredField } from '../model/form';
 import { kindNames } from '../model/kinds';
-import { SecretField } from './SecretField';
-import styles from './ConnectionForm.module.css';
+import { ConnectionSecret } from './ConnectionSecret';
+import styles from '../../../shared/ui/ResourceForm.module.css';
 
 type Props = {
   connection?: Connection;
@@ -172,7 +172,7 @@ export function ConnectionForm({
     const label = labels[path] ?? path;
     if (secret)
       return (
-        <SecretField
+        <ConnectionSecret
           path={path}
           label={label}
           required={required}
