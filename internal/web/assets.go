@@ -19,7 +19,7 @@ var (
 	reportPage = regexp.MustCompile(`^/reports/[0-9A-Fa-f-]+/?$`)
 	editorPage = regexp.MustCompile(`^/reports/` + routeID + `/edit$`)
 	uuidPage   = regexp.MustCompile(
-		`^/(chats|recipients|crons|alert-rules|users)(/(new|` + routeUUID + `))?$`,
+		`^/(chats|recipients|crons|alert-rules|users|ldap-mappings)(/(new|` + routeUUID + `))?$`,
 	)
 	scriptPage    = regexp.MustCompile(`^/scripts(/(new|` + routeID + `))?$`)
 	dashboardPage = regexp.MustCompile(
@@ -80,7 +80,12 @@ func AppHandler(bundle fs.FS) http.Handler {
 		var known bool
 
 		switch r.URL.Path {
-		case "/", "/login", "/password", "/profile", "/reports/new":
+		case "/",
+			"/login",
+			"/password",
+			"/profile",
+			"/reports/new",
+			"/ldap-tombstones":
 			known = true
 		default:
 			known = reportPage.MatchString(r.URL.Path) ||

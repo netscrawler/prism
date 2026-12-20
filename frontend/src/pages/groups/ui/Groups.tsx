@@ -3,11 +3,10 @@ import { CircleAlert, LoaderCircle, Plus, RefreshCw } from 'lucide-react';
 import { useLayoutEffect, useState } from 'react';
 import { Link } from 'react-router';
 import { can, useListReturn, useSessionState } from '../../../entities/session';
-import { pageParams } from '../../../shared/api';
+import { pageParams, readGroups } from '../../../shared/api';
 import { linkTo } from '../../../shared/routes';
 import { RequestId } from '../../../shared/ui/RequestId';
 import styles from '../../../shared/ui/Resource.module.css';
-import { readGroups } from '../api/card';
 import { GroupForm } from './GroupForm';
 
 export function Groups({ id }: { id?: string }) {

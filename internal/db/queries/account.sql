@@ -98,8 +98,8 @@ select count(*) from accounts where source = 'local' and role = 'admin' and not 
 -- LDAP identity and tombstones.
 
 -- name: LockLDAPGUID :exec
--- Serialize first logins for one GUID so both transactions cannot insert it.
-select pg_advisory_xact_lock(hashtextextended($1::uuid::text, 0));
+-- 0x4C444150 ("LDAP") separates first-login locks from other advisory locks.
+select pg_advisory_xact_lock(1279541584, hashtext($1::uuid::text));
 
 -- name: GetLDAPAccountByGUIDForUpdate :one
 select id, login, display_name, email, role, permissions, disabled, object_guid, dn, ad_groups, ad_checked_at,

@@ -36,6 +36,12 @@ export const AlertRules = lazy(async () => ({
   default: (await import('../pages/alert-rules')).AlertRules,
 }));
 export const Users = lazy(async () => ({ default: (await import('../pages/users')).Users }));
+export const Mappings = lazy(async () => ({
+  default: (await import('../pages/directory')).Mappings,
+}));
+export const Tombstones = lazy(async () => ({
+  default: (await import('../pages/directory')).Tombstones,
+}));
 export const Groups = lazy(async () => ({ default: (await import('../pages/groups')).Groups }));
 export const Crons = lazy(async () => ({ default: (await import('../pages/crons')).Crons }));
 export const Chats = lazy(async () => ({ default: (await import('../pages/chats')).Chats }));
@@ -69,6 +75,8 @@ export const navigation = [
   { path: '/runs', label: 'Запуски', action: 'own_runs' },
   { path: '/users', label: 'Учётные записи', action: 'administration' },
   { path: '/groups', label: 'Группы доступа', action: 'administration' },
+  { path: '/ldap-mappings', label: 'Сопоставления AD', action: 'administration' },
+  { path: '/ldap-tombstones', label: 'Запреты входа', action: 'administration' },
 ] as const satisfies readonly Page[];
 
 export const pages = [
@@ -76,6 +84,8 @@ export const pages = [
   { path: '/users/new', label: 'Новая учётная запись', action: 'administration' },
   { path: '/users/:id', label: 'Учётная запись', action: 'administration' },
   { path: '/groups/new', label: 'Новая группа', action: 'administration' },
+  { path: '/ldap-mappings/new', label: 'Новое сопоставление', action: 'administration' },
+  { path: '/ldap-mappings/:id', label: 'Сопоставление AD', action: 'administration' },
   { path: '/groups/:id', label: 'Группа доступа', action: 'administration' },
   { path: '/connections/new', label: 'Новое подключение', action: 'manage_resources' },
   { path: '/connections/:id', label: 'Подключение', action: 'read_resources' },

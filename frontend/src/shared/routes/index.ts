@@ -53,6 +53,7 @@ const uuidCards: Path[] = [
   '/recipients/:id',
   '/users/:id',
   '/groups/:id',
+  '/ldap-mappings/:id',
 ];
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 function validId(value: string) {

@@ -721,11 +721,11 @@ func (q *Queries) LockLDAPAccountForSync(ctx context.Context, id pgtype.UUID) (L
 
 const lockLDAPGUID = `-- name: LockLDAPGUID :exec
 
-select pg_advisory_xact_lock(hashtextextended($1::uuid::text, 0))
+select pg_advisory_xact_lock(1279541584, hashtext($1::uuid::text))
 `
 
 // LDAP identity and tombstones.
-// Serialize first logins for one GUID so both transactions cannot insert it.
+// 0x4C444150 ("LDAP") separates first-login locks from other advisory locks.
 func (q *Queries) LockLDAPGUID(ctx context.Context, dollar_1 pgtype.UUID) error {
 	_, err := q.db.Exec(ctx, lockLDAPGUID, dollar_1)
 	return err

@@ -3,11 +3,9 @@ import {
   createGroup,
   deleteGroup,
   getGroup,
-  listGroups,
+  readGroups,
   readError,
   saveGroup,
-  type Group,
-  type GroupListItem,
 } from '../../../shared/api';
 import { routePattern } from '../../../shared/routes';
 
@@ -20,20 +18,6 @@ export async function readGroup(id: string, signal: AbortSignal) {
   return { group: result.data, etag };
 }
 export type Target = Awaited<ReturnType<typeof readGroup>>;
-
-export async function readGroups(signal: AbortSignal) {
-  const result = await listGroups({ signal });
-  const items: (Group | GroupListItem)[] | undefined = result.data?.items;
-  if (!items) throw readError(result);
-  if (
-    !items.every(
-      (item): item is Group =>
-        'revision' in item && routePattern('/groups/' + item.id) === '/groups/:id',
-    )
-  )
-    throw new Error('Не удалось проверить список групп.');
-  return items;
-}
 
 export async function findGroup(name: string, signal: AbortSignal) {
   const groups = await readGroups(signal);

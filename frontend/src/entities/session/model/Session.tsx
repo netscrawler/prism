@@ -113,9 +113,15 @@ export function createSession(
     }
   }
 
-  async function check({ preserveGuest = false, foreign = false, notifyIfChanged = false } = {}) {
+  async function check({
+    preserveGuest = false,
+    foreign = false,
+    notifyIfChanged = false,
+    restart = false,
+  } = {}) {
     const checkedVersion = version;
-    const result = pending && !foreign ? pending.result : startCheck(preserveGuest, foreign);
+    const result =
+      pending && !foreign && !restart ? pending.result : startCheck(preserveGuest, foreign);
     const status = await result;
     if (notifyIfChanged && status && status !== 'unavailable' && version !== checkedVersion)
       notifyChange();
@@ -238,6 +244,7 @@ export function useSessionState() {
   return {
     state,
     version: session.getVersion(),
+    getVersion: session.getVersion,
     check: session.check,
     clearFailure: session.clearFailure,
     refreshProfile: session.refreshProfile,
