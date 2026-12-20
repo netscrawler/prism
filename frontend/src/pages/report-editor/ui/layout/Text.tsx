@@ -1,4 +1,4 @@
-import { Code } from '../Code';
+import { Code } from '../../../../shared/ui/code-editor/Code';
 import type { BlockProps } from './fields';
 
 export function Text({ block, hints, readOnly, set }: BlockProps) {

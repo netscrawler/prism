@@ -1,7 +1,7 @@
 import { ArrowDown, ArrowUp, Check, Plus, Trash2 } from 'lucide-react';
 import { useState } from 'react';
 import type { Schema } from '../model/schema';
-import { Code } from './Code';
+import { Code } from '../../../shared/ui/code-editor/Code';
 import styles from './SchemaFields.module.css';
 
 type Values = Record<string, unknown>;

@@ -1,4 +1,10 @@
+import { createContext } from 'react';
 import { generatePath, matchPath } from 'react-router';
+
+export const UnsavedScriptContext = createContext<[boolean, (dirty: boolean) => void]>([
+  false,
+  () => {},
+]);
 
 const sections = [
   'connections',

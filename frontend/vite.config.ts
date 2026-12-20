@@ -5,6 +5,11 @@ export default defineConfig({
     outDir: '../internal/web/dist/site',
     emptyOutDir: true,
     manifest: true,
+    rollupOptions: {
+      output: {
+        chunkFileNames: ({ name }) => `assets/${name.replaceAll('.', '-')}-[hash].js`,
+      },
+    },
   },
   server: {
     proxy: {

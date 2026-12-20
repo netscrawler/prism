@@ -11,6 +11,12 @@ if (!manifest['index.html']?.isEntry) {
 }
 
 function requireFile(name) {
+  if (
+    name !== 'index.html' &&
+    !/^assets\/[A-Za-z0-9_-]+-[A-Za-z0-9_-]+\.[A-Za-z0-9]+$/.test(name)
+  ) {
+    throw new Error(`Путь не поддерживается internal/web/assets.go: ${name}`);
+  }
   const file = resolve(root, name);
   if (!file.startsWith(root + sep) || !statSync(file).isFile()) {
     throw new Error(`Отсутствует файл сборки: ${name}`);

@@ -9,22 +9,56 @@ import {
   type ConnectionKind,
   type Connection,
   type ListConnectionsData,
+  type ScriptListItem,
   type SecretMetadata,
 } from '../../../shared/api';
 import { linkTo } from '../../../shared/routes';
+import { Reports } from '../../../shared/ui/Reports';
 import { RequestId } from '../../../shared/ui/RequestId';
 import styles from '../../../shared/ui/Resource.module.css';
 
+const sections = {
+  connections: {
+    title: 'Подключения',
+    create: 'Создать подключение',
+    search: 'Имя подключения',
+    loading: 'Загружаем подключения…',
+    empty: 'Подключений пока нет.',
+    column: 'Вид',
+    origin: { fromConnections: true },
+  },
+  secrets: {
+    title: 'HTTP-секреты',
+    create: 'Создать секрет',
+    search: 'Имя секрета',
+    loading: 'Загружаем секреты…',
+    empty: 'Секретов пока нет.',
+    column: 'Хост',
+    origin: { fromSecrets: true },
+  },
+  scripts: {
+    title: 'Скрипты Lua',
+    create: 'Создать скрипт',
+    search: 'Имя скрипта',
+    loading: 'Загружаем скрипты…',
+    empty: 'Скриптов пока нет.',
+    column: 'Связанные отчёты',
+    origin: { fromScripts: true },
+  },
+};
+
+type Resource = Connection | SecretMetadata | ScriptListItem;
+
 type Props = {
   admin: boolean;
-  section: 'secrets' | 'connections';
+  section: keyof typeof sections;
   kindNames?: Record<ConnectionKind, string>;
   read: (
     query: ListConnectionsData['query'],
     signal: AbortSignal,
   ) => Promise<{
     total: number;
-    items: (Connection | SecretMetadata)[];
+    items: Resource[];
   }>;
 };
 
@@ -32,8 +66,7 @@ type Filters = { q: string; kind: ConnectionKind | '' };
 const empty: Filters = { q: '', kind: '' };
 
 export function ResourceList({ admin, section, kindNames, read }: Props) {
-  const secrets = section === 'secrets';
-  const origin = secrets ? { fromSecrets: true } : { fromConnections: true };
+  const labels = sections[section];
   const { version } = useSessionState();
   const { saved, remember, restore } = useListReturn<Filters>(version);
   const [filters, setFilters] = useState(saved?.filters ?? empty);
@@ -69,16 +102,16 @@ export function ResourceList({ admin, section, kindNames, read }: Props) {
   return (
     <>
       <header className={styles.row}>
-        <h2>{secrets ? 'HTTP-секреты' : 'Подключения'}</h2>
+        <h2>{labels.title}</h2>
         {admin && (
           <Link
             className={styles.create}
             id="create-resource"
-            state={origin}
+            state={labels.origin}
             to={`/${section}/new`}
             onClick={() => remember('create-resource', filters, page)}
           >
-            <Plus size={15} aria-hidden /> {secrets ? 'Создать секрет' : 'Создать подключение'}
+            <Plus size={15} aria-hidden /> {labels.create}
           </Link>
         )}
       </header>
@@ -88,7 +121,7 @@ export function ResourceList({ admin, section, kindNames, read }: Props) {
           <input
             id="resource-search"
             type="search"
-            placeholder={secrets ? 'Имя секрета' : 'Имя подключения'}
+            placeholder={labels.search}
             value={filters.q}
             onChange={(e) => change({ ...filters, q: e.target.value })}
           />
@@ -125,16 +158,11 @@ export function ResourceList({ admin, section, kindNames, read }: Props) {
         </div>
       ) : !data ? (
         <p role="status">
-          <LoaderCircle size={15} aria-hidden />{' '}
-          {secrets ? 'Загружаем секреты…' : 'Загружаем подключения…'}
+          <LoaderCircle size={15} aria-hidden /> {labels.loading}
         </p>
       ) : !data.items.length ? (
         <p role="status">
-          {filters.q || filters.kind
-            ? 'По заданным условиям ничего не найдено.'
-            : secrets
-              ? 'Секретов пока нет.'
-              : 'Подключений пока нет.'}
+          {filters.q || filters.kind ? 'По заданным условиям ничего не найдено.' : labels.empty}
         </p>
       ) : (
         <>
@@ -162,7 +190,7 @@ export function ResourceList({ admin, section, kindNames, read }: Props) {
             <thead>
               <tr>
                 <th>Имя</th>
-                <th>{secrets ? 'Хост' : 'Вид'}</th>
+                <th>{labels.column}</th>
                 <th>Ревизия</th>
               </tr>
             </thead>
@@ -173,13 +201,13 @@ export function ResourceList({ admin, section, kindNames, read }: Props) {
                     <Link
                       id={'resource-' + row.id}
                       to={linkTo(`/${section}/:id`, { id: row.id })}
-                      state={origin}
+                      state={labels.origin}
                       onClick={(e) => remember(e.currentTarget.id, filters, page)}
                     >
                       {row.name}
                     </Link>
                   </td>
-                  <td>{'kind' in row ? kindNames?.[row.kind] : row.host}</td>
+                  <td>{description(row, kindNames)}</td>
                   <td>{row.revision ?? '—'}</td>
                 </tr>
               ))}
@@ -189,4 +217,10 @@ export function ResourceList({ admin, section, kindNames, read }: Props) {
       )}
     </>
   );
+}
+
+function description(row: Resource, kindNames: Props['kindNames']) {
+  if ('kind' in row) return kindNames?.[row.kind];
+  if ('host' in row) return row.host;
+  return <Reports reports={row.usage} />;
 }

@@ -11,7 +11,7 @@ import {
 import { useMemo, useRef, useState, type DragEvent } from 'react';
 import { Confirm } from '../../../../shared/ui/Confirm';
 import { blockTypes as types, free, layout, type Place } from '../../model/layout/rows';
-import { Code } from '../Code';
+import { Code } from '../../../../shared/ui/code-editor/Code';
 import { validFields, type BlockProps } from './fields';
 import { Chart } from './Chart';
 import { Click } from './Click';

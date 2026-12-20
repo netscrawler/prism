@@ -1,0 +1,406 @@
+import { expect, test } from '@playwright/test';
+import { button, open } from './graph-fixture';
+
+import { id, api, session } from './lua-fixture';
+
+const script = {
+  id,
+  name: 'daily',
+  revision: 1,
+  usage: [
+    { report_id: '00000000-0000-4000-8000-000000000003', report_name: 'Продажи', archived: true },
+  ],
+};
+const code = 'return {}';
+
+test.beforeEach(async ({ page }) => {
+  await page.route('**' + api + '*', (r) =>
+    r.fulfill({ json: { items: [script], total: 1, limit: 50, offset: 0 } }),
+  );
+  await page.route('**' + api + '/' + id, (r) =>
+    r.fulfill({ json: { ...script, code }, headers: { ETag: '"v1"' } }),
+  );
+});
+
+test('@F34 ошибка компиляции переводит курсор на строку и сохраняет ввод', async ({ page }) => {
+  await session(page, 'admin');
+  const draft = { name: 'weekly', code: '-- weekly\nreturn )', comment: 'Проба' };
+  const message = 'Строка 2: syntax error';
+  await page.route('**' + api, (r) => {
+    if (r.request().method() !== 'POST') return r.fallback();
+    if (r.request().postDataJSON().code === code)
+      return r.fulfill({ status: 201, json: { ...script, name: draft.name, code } });
+    expect(r.request().postDataJSON()).toEqual(draft);
+    return r.fulfill({
+      status: 422,
+      json: {
+        code: 422,
+        error: 'validation_failed',
+        message: 'Lua-скрипт не прошёл проверку.',
+        request_id: 'req-1',
+        fields: [{ path: '/code', code: 'lua_compile', message }],
+      },
+    });
+  });
+  await page.route('**' + api + '/' + id, (r) =>
+    r.fulfill({ headers: { ETag: '"1"' }, json: { ...script, name: draft.name, code } }),
+  );
+  await page.goto('/scripts');
+  await expect(page.getByRole('heading', { name: 'Скрипты Lua' })).toBeVisible();
+  await page.getByRole('link', { name: 'Создать скрипт' }).click();
+  const field = page.getByLabel('Код Lua', { exact: true });
+  await page.getByLabel('Имя').fill(draft.name);
+  await field.fill(draft.code);
+  await page.getByLabel('Комментарий').fill(draft.comment);
+  await button(page, 'Создать').click();
+  await expect(page.locator('main')).toContainText(message);
+  const expanded = page.getByRole('dialog').getByLabel('Код Lua', { exact: true });
+  await expect(expanded).toBeFocused();
+  await expect(expanded).toHaveJSProperty('selectionStart', draft.code.indexOf('return'));
+  await expect(expanded).toHaveValue(draft.code);
+  await expect(page.getByLabel('Комментарий')).toHaveValue(draft.comment);
+  await expanded.fill(code);
+  await button(page, 'Свернуть').click();
+  await button(page, 'Создать').click();
+  await expect(page.getByRole('heading', { name: draft.name })).toBeVisible();
+  await expect(field).toHaveValue(code);
+});
+
+test('@F34 редактор читает скрипт и выбирает его в узле без записи в библиотеку', async ({
+  page,
+}) => {
+  await open(page, {
+    nodes: [{ id: 'step', component: 'xf.lua', properties: { script_name: '' } }],
+  });
+  await button(page, 'Выбрать step').click();
+  await page
+    .getByRole('region', { name: 'Свойства компонента' })
+    .getByRole('link', { name: 'Библиотека Lua' })
+    .click();
+  await page.getByRole('link', { name: script.name, exact: true }).click();
+  const field = page.getByLabel('Код Lua', { exact: true });
+  await expect(field).toHaveValue(code);
+  await expect(field).not.toBeEditable();
+  const version = {
+    version: 1,
+    author: { id, login: 'anna' },
+    comment: null,
+    created_at: '2026-12-01T00:00:00Z',
+  };
+  await page.route('**' + api + '/' + id + '/versions?*', (r) =>
+    r.fulfill({ json: { items: [version], total: 1 } }),
+  );
+  await page.route('**' + api + '/' + id + '/versions/1', (r) =>
+    r.fulfill({ json: { ...version, code } }),
+  );
+  await button(page, 'История версий').click();
+  await button(page, 'Открыть версию 1').click();
+  await expect(page.getByLabel('Код версии 1', { exact: true })).toHaveValue(code);
+  await expect(page.getByRole('button', { name: /Сохранить|Удалить|Откатить/ })).toHaveCount(0);
+  await page.goBack();
+  await expect(page).toHaveURL('/scripts');
+  await page.goBack();
+  await button(page, 'Схема').click();
+  await button(page, 'Выбрать step').click();
+  await page.getByLabel('Скрипт библиотеки').selectOption(script.name);
+  await button(page, 'JSON').click();
+  expect(JSON.parse(await page.getByLabel('JSON отчёта').inputValue()).nodes[0].properties).toEqual(
+    { script_name: script.name },
+  );
+});
+
+test('@F34 ссылка архивного отчёта запрещает администратору удалять скрипт', async ({ page }) => {
+  await session(page, 'admin');
+  await page.goto('/scripts/' + id);
+  const main = page.locator('main');
+  await expect(main).toContainText('Продажи');
+  await expect(main).toContainText(/архив/i);
+  await expect(main.getByRole('button', { name: /Удалить/ })).toBeDisabled();
+});
+
+test('@F34 имя зарезервировано без учёта регистра, пустой код допустим', async ({ page }) => {
+  await session(page, 'admin');
+  let writes = 0;
+  await page.route('**' + api, (r) => {
+    writes++;
+    expect(r.request().postDataJSON()).toMatchObject({ name: 'DAILY', code: '' });
+    return r.fulfill({ status: 409, json: { error: 'script_name_conflict' } });
+  });
+  await page.goto('/scripts/new');
+  const name = page.getByLabel('Имя *');
+  await name.fill('не имя');
+  await button(page, 'Создать').click();
+  await expect(name).toHaveAttribute('aria-invalid', 'true');
+  await name.fill('DAILY');
+  await button(page, 'Создать').click();
+  await expect(page.locator('main')).toContainText('после удаления');
+  expect(writes).toBe(1);
+});
+
+for (const status of [409, 428, 503]) {
+  test('@F34 после ' + status + ' ввод переносится вручную на свежий ETag', async ({ page }) => {
+    await session(page, 'admin');
+    const tags: string[] = [];
+    const draft = { name: script.name, code: 'return 3', comment: 'Правка' };
+    await page.route('**' + api + '/' + id, (r) => {
+      if (r.request().method() === 'GET') {
+        const revision = tags.length + 1;
+        return r.fulfill({
+          json: { ...script, revision, code: [code, 'return 2', draft.code][tags.length] },
+          headers: { ETag: '"script:' + id + ':' + revision + '"' },
+        });
+      }
+      tags.push(r.request().headers()['if-match']!);
+      expect(r.request().postDataJSON()).toEqual(draft);
+      return tags.length === 1
+        ? r.fulfill({ status, json: { error: status === 409 ? 'version_conflict' : 'error' } })
+        : r.fulfill({ json: { ...script, ...draft, revision: 3 } });
+    });
+    await page.goto('/scripts/' + id);
+    const field = page.getByLabel('Код Lua', { exact: true });
+    await field.fill(draft.code);
+    await page.getByLabel('Комментарий').fill(draft.comment);
+    await button(page, 'Сохранить').click();
+    await expect(page.getByText('return 2', { exact: true })).toBeVisible();
+    await expect(field).toHaveValue(draft.code);
+    await expect(button(page, 'Сохранить')).toBeDisabled();
+    await button(page, 'Перенести изменения').click();
+    expect(tags).toEqual(['"script:' + id + ':1"']);
+    await button(page, 'Сохранить').click();
+    await expect(page.locator('main')).toContainText('Ревизия 3');
+    expect(tags).toEqual(['"script:' + id + ':1"', '"script:' + id + ':2"']);
+  });
+}
+
+test('@F34 история, сравнение в обе стороны и откат новой версией', async ({ page }) => {
+  await session(page, 'admin');
+  const path = '**' + api + '/' + id;
+  const versions = [code, 'return 2'];
+  const metadata = (version: number) => ({
+    version,
+    author: { id, login: 'anna' },
+    comment: 'Версия ' + version,
+    created_at: '2026-12-01T00:00:00Z',
+  });
+  await page.route(path, (r) =>
+    r.fulfill({
+      json: { ...script, revision: versions.length, code: versions.at(-1) },
+      headers: { ETag: '"v' + versions.length + '"' },
+    }),
+  );
+  await page.route(path + '/versions?*', (r) => {
+    const params = new URL(r.request().url()).searchParams;
+    expect(params.get('limit')).toBe('50');
+    expect(params.get('offset')).toBe('0');
+    return r.fulfill({
+      json: { total: versions.length, items: versions.map((_, i) => metadata(i + 1)).reverse() },
+    });
+  });
+  let release!: () => void;
+  const delayed = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route(path + '/versions/*', async (r) => {
+    const version = Number(r.request().url().split('/').pop());
+    if (version === 2) await delayed;
+    await r.fulfill({ json: { ...metadata(version), code: versions[version - 1] } });
+  });
+  const requests: string[] = [];
+  await page.route(path + '/diff?*', (r) => {
+    const params = new URL(r.request().url()).searchParams;
+    const from = Number(params.get('from')),
+      to = Number(params.get('to'));
+    requests.push(from + '→' + to);
+    const old_value = versions[from - 1],
+      new_value = versions[to - 1];
+    return r.fulfill({
+      json: {
+        changes:
+          old_value === new_value
+            ? []
+            : [{ path: '/code', old_value, new_value, old_present: true, new_present: true }],
+      },
+    });
+  });
+  await page.route(path + '/rollback', (r) => {
+    expect(r.request().headers()['if-match']).toBe('"v2"');
+    expect(r.request().postDataJSON()).toEqual({ version: 1 });
+    versions.push(code);
+    return r.fulfill({ json: { ...script, revision: 3, code } });
+  });
+  await page.goto('/scripts/' + id);
+  await button(page, 'История версий').click();
+  const started = page.waitForRequest(path + '/versions/2');
+  await button(page, 'Открыть версию 2').click();
+  await started;
+  await button(page, 'Открыть версию 1').click();
+  const historical = page.getByLabel('Код версии 1', { exact: true });
+  await expect(historical).toHaveValue(code);
+  release();
+  await page.getByLabel('Из версии 2', { exact: true }).check();
+  await page.getByLabel('В версию 1', { exact: true }).check();
+  await expect(page.getByText('return 2', { exact: true }).last()).toBeVisible();
+  expect(requests).toEqual(['2→1']);
+  await expect(historical).toHaveValue(code);
+  const comment = page.getByLabel('Комментарий');
+  await comment.fill('ещё не сохранено');
+  await expect(button(page, 'Откатить')).toBeDisabled();
+  await comment.fill('');
+  await button(page, 'Откатить').click();
+  await expect(button(page, 'Отмена')).toBeFocused();
+  await button(page, 'Откатить к версии 1').click();
+  await expect(page.getByLabel('Код Lua', { exact: true })).toHaveValue(code);
+  await page.getByLabel('Из версии 1', { exact: true }).check();
+  await page.getByLabel('В версию 3', { exact: true }).check();
+  await expect(page.locator('main')).toContainText('Код не изменился');
+  expect(requests).toEqual(['2→1', '1→3']);
+});
+
+test('@F34 создание и удаление обновляют список и варианты в графе, запуск блокирует удаление', async ({
+  page,
+}) => {
+  await open(page, {
+    nodes: [{ id: 'step', component: 'xf.lua', properties: { script_name: '' } }],
+  });
+  await session(page, 'admin');
+  let exists = false;
+  let deletes = 0;
+  const path = '**' + api + '/' + id;
+  const item = { ...script, usage: [] };
+  const link = page.getByRole('link', { name: script.name, exact: true });
+  await page.route('**/api/v1/dictionaries', (r) =>
+    r.fulfill({ json: { connections: [], scripts: exists ? [script.name] : [], secrets: [] } }),
+  );
+  await page.route('**' + api + '*', (r) => {
+    if (r.request().method() === 'POST') {
+      exists = true;
+      return r.fulfill({ status: 201, json: { ...item, code } });
+    }
+    return r.fulfill({ json: { total: Number(exists), items: exists ? [item] : [] } });
+  });
+  await page.route(path, (r) => {
+    if (r.request().method() === 'GET')
+      return r.fulfill({ json: { ...item, code }, headers: { ETag: '"script:1"' } });
+    expect(r.request().method()).toBe('DELETE');
+    expect(r.request().headers()['if-match']).toBe('"script:1"');
+    deletes++;
+    if (deletes === 1)
+      return r.fulfill({
+        status: 409,
+        json: { error: 'resource_in_use', dependencies: [{ type: 'run', id }], truncated: true },
+      });
+    exists = false;
+    return r.fulfill({ status: 204 });
+  });
+  async function graph() {
+    await button(page, 'Схема').click();
+    await button(page, 'Выбрать step').click();
+    await expect(
+      page.getByLabel('Скрипт библиотеки').getByRole('option', { name: script.name, exact: true }),
+    ).toHaveCount(Number(exists));
+  }
+  const library = page
+    .getByRole('region', { name: 'Свойства компонента' })
+    .getByRole('link', { name: 'Библиотека Lua' });
+  await page.reload();
+  await graph();
+  await library.click();
+  await page.getByRole('link', { name: 'Создать скрипт' }).click();
+  await page.getByLabel('Имя *').fill(script.name);
+  await page.getByLabel('Код Lua', { exact: true }).fill(code);
+  await button(page, 'Создать').click();
+  await expect(page.getByRole('heading', { name: script.name })).toBeVisible();
+  await button(page, 'К скриптам').click();
+  await expect(link).toBeVisible();
+  await page.goBack();
+  await graph();
+  await library.click();
+  await link.click();
+  await button(page, 'Удалить').click();
+  await expect(button(page, 'Отмена')).toBeFocused();
+  await button(page, 'Отмена').click();
+  expect(deletes).toBe(0);
+  await button(page, 'Удалить').click();
+  await button(page, 'Удалить скрипт').click();
+  await expect(page.getByRole('link', { name: 'Запуск ' + id })).toHaveAttribute(
+    'href',
+    '/runs/' + id,
+  );
+  await expect(page.locator('main')).toContainText('Показаны не все зависимости');
+  await button(page, 'Удалить').click();
+  await button(page, 'Удалить скрипт').click();
+  await expect(page.getByText('Скриптов пока нет.')).toBeVisible();
+  expect(deletes).toBe(2);
+  await page.goBack();
+  await graph();
+});
+
+test('@F34 переход назад и ссылка на другой отчёт защищают оба черновика', async ({ page }) => {
+  await open(page, {
+    nodes: [{ id: 'step', component: 'xf.lua', properties: { script_name: '' } }],
+  });
+  await session(page, 'admin');
+  await page.reload();
+  await button(page, 'Схема').click();
+  await button(page, 'Выбрать step').click();
+  await page.getByLabel('Скрипт библиотеки').selectOption(script.name);
+  await page
+    .getByRole('region', { name: 'Свойства компонента' })
+    .getByRole('link', { name: 'Библиотека Lua' })
+    .click();
+  await page.getByRole('link', { name: script.name, exact: true }).click();
+  const field = page.getByLabel('Код Lua', { exact: true });
+  await field.fill('return 42');
+  const dialog = page.getByRole('dialog');
+  await page.goBack();
+  await expect(dialog).toContainText('изменения скрипта');
+  await dialog.getByText('Отмена').click();
+  await page.getByRole('link', { name: 'Продажи', exact: true }).click();
+  await expect(dialog).toContainText('изменения скрипта');
+  await dialog.getByText('Отбросить', { exact: true }).click();
+  await expect(dialog).toContainText('изменения отчёта');
+  await dialog.getByText('Отмена').click();
+  await expect(field).toHaveValue('return 42');
+  await page.getByText('Вернуться к черновику').click();
+  await expect(dialog).toContainText('изменения скрипта');
+  await dialog.getByText('Отбросить', { exact: true }).click();
+  await button(page, 'Схема').click();
+  await button(page, 'Выбрать step').click();
+  await expect(page.getByLabel('Скрипт библиотеки')).toHaveValue(script.name);
+});
+
+test('@F34 конфликт удаления без локальных правок принимает свежий код и ETag', async ({
+  page,
+}) => {
+  await session(page, 'admin');
+  let reads = 0;
+  const tags: string[] = [];
+  await page.route('**' + api + '/' + id, (r) => {
+    if (r.request().method() === 'GET') {
+      reads++;
+      if (reads === 2) return r.fulfill({ status: 503, json: {} });
+      return r.fulfill({
+        json: { ...script, usage: [], revision: reads, code: 'return ' + reads },
+        headers: { ETag: '"v' + reads + '"' },
+      });
+    }
+    tags.push(r.request().headers()['if-match']!);
+    return tags.length === 1
+      ? r.fulfill({ status: 409, json: { error: 'version_conflict' } })
+      : r.fulfill({ status: 204 });
+  });
+  await page.goto('/scripts/' + id);
+  await button(page, 'Удалить').click();
+  await button(page, 'Удалить скрипт').click();
+  const retry = button(page, 'Повторить загрузку');
+  await expect(retry).toBeVisible();
+  await expect(button(page, 'Удалить')).toBeDisabled();
+  await retry.click();
+  await button(page, 'Принять актуальную версию').click();
+  await expect(page.getByLabel('Код Lua', { exact: true })).toHaveValue('return 3');
+  expect(tags).toEqual(['"v1"']);
+  await button(page, 'Удалить').click();
+  await button(page, 'Удалить скрипт').click();
+  await expect(page).toHaveURL('/scripts');
+  expect(tags).toEqual(['"v1"', '"v3"']);
+});

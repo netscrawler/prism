@@ -1,8 +1,8 @@
 import { Link } from 'react-router';
-import type { ConnectionUsage } from '../api';
+import type { ConnectionUsage, ScriptListItem } from '../api';
 import { linkTo } from '../routes';
 
-export function Reports({ reports }: { reports?: ConnectionUsage[] }) {
+export function Reports({ reports }: { reports?: ConnectionUsage[] | ScriptListItem['usage'] }) {
   if (!reports) return <p>Сведения об отчётах недоступны.</p>;
   if (!reports.length) return <p>Нет связанных отчётов.</p>;
   return (
@@ -13,7 +13,7 @@ export function Reports({ reports }: { reports?: ConnectionUsage[] }) {
             {report.report_name}
           </Link>
           {report.archived && ' · В архиве'}
-          {report.node_ids.length > 0 && (
+          {'node_ids' in report && report.node_ids.length > 0 && (
             <div>
               Узлы: <code>{report.node_ids.join(', ')}</code>
             </div>

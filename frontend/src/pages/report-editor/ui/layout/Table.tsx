@@ -2,7 +2,7 @@ import { Trash2 } from 'lucide-react';
 import { ItemActions } from './ItemActions';
 import { useState } from 'react';
 import { Confirm } from '../../../../shared/ui/Confirm';
-import { Code } from '../Code';
+import { Code } from '../../../../shared/ui/code-editor/Code';
 import { Format } from './Format';
 import type { BlockProps } from './fields';
 import styles from './Layout.module.css';

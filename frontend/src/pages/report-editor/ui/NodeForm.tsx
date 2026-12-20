@@ -1,10 +1,11 @@
+import { Link } from 'react-router';
 import { useRef, useState } from 'react';
 import type { EditorComponent, EditorDictionaries } from '../../../shared/api';
 import { Confirm } from '../../../shared/ui/Confirm';
 import { context, type ReportValues } from '../model/components';
 import type { GraphNode } from '../model/graph';
 import type { Schema } from '../model/schema';
-import { Code } from './Code';
+import { Code } from '../../../shared/ui/code-editor/Code';
 import { Connection } from './Connection';
 import { SchemaFields } from './SchemaFields';
 import styles from './NodeForm.module.css';
@@ -134,6 +135,7 @@ export function NodeForm({
               <option value="script_name">Из библиотеки</option>
             </select>
           </label>
+          <Link to="/scripts">Библиотека Lua</Link>
           {properties.script_name !== undefined && properties.script !== undefined && (
             <p className={styles.error}>
               Заданы оба варианта. Выберите встроенный скрипт или исправьте JSON.

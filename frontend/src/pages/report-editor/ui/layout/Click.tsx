@@ -5,7 +5,7 @@ import { useSessionState } from '../../../../entities/session';
 import { Confirm } from '../../../../shared/ui/Confirm';
 import { pages } from '../../api/pages';
 import { fieldIssue, validAddress } from '../../model/layout/click';
-import { Code } from '../Code';
+import { Code } from '../../../../shared/ui/code-editor/Code';
 import type { BlockProps } from './fields';
 import styles from './Layout.module.css';
 

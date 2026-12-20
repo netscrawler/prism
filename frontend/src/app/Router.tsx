@@ -29,6 +29,7 @@ export const Connections = lazy(async () => ({
 export const Secrets = lazy(async () => ({
   default: (await import('../pages/secrets')).Secrets,
 }));
+export const Scripts = lazy(async () => ({ default: (await import('../pages/scripts')).Scripts }));
 export const Journal = lazy(async () => ({ default: (await import('../pages/runs')).Journal }));
 export const Run = lazy(async () => ({ default: (await import('../pages/run-details')).Run }));
 
@@ -50,6 +51,7 @@ export const navigation = [
   { path: '/reports', label: 'Отчёты', action: 'reports' },
   { path: '/connections', label: 'Подключения', action: 'read_resources' },
   { path: '/secrets', label: 'HTTP-секреты', action: 'read_resources' },
+  { path: '/scripts', label: 'Скрипты Lua', action: 'read_resources' },
   { path: '/runs', label: 'Запуски', action: 'own_runs' },
 ] as const satisfies readonly Page[];
 
@@ -59,6 +61,8 @@ export const pages = [
   { path: '/connections/:id', label: 'Подключение', action: 'read_resources' },
   { path: '/secrets/new', label: 'Новый HTTP-секрет', action: 'manage_resources' },
   { path: '/secrets/:id', label: 'HTTP-секрет', action: 'read_resources' },
+  { path: '/scripts/new', label: 'Новый скрипт Lua', action: 'manage_resources' },
+  { path: '/scripts/:id', label: 'Скрипт Lua', action: 'read_resources' },
   { path: '/reports/new', label: 'Новый отчёт', action: 'edit_reports' },
   { path: '/reports/:id/edit', label: 'Редактор отчёта', action: 'edit_reports' },
   { path: '/reports/:id/access', label: 'Доступ к отчёту', action: 'report_access' },

@@ -1,0 +1,44 @@
+.toggle {
+  margin-top: 14px;
+}
+.versions {
+  width: 100%;
+  border-collapse: collapse;
+  text-align: left;
+  font-variant-numeric: tabular-nums;
+  margin-block: 8px;
+}
+.versions th,
+.versions td {
+  padding: 4px;
+  border-bottom: 1px solid var(--rule);
+}
+.versions th {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--second);
+  background: var(--bg2);
+}
+.versions tr > :first-child {
+  text-align: right;
+}
+.versions tr > :nth-last-child(-n + 2) {
+  text-align: center;
+}
+.versions label {
+  display: grid;
+  place-items: center;
+  min-height: 30px;
+  cursor: pointer;
+  accent-color: var(--orange);
+}
+.versions label input[type='radio'] {
+  min-width: 0;
+  min-height: 0;
+}
+@media (max-width: 960px) {
+  .versions label {
+    min-width: 44px;
+    min-height: 44px;
+  }
+}

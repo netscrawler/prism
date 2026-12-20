@@ -7,7 +7,7 @@ import { RequestId } from '../../../shared/ui/RequestId';
 import { reportSchema } from '../api/reportSchema';
 import { graph } from '../model/graph';
 import { incompatible, type ReportValues } from '../model/components';
-import { Code } from './Code';
+import { Code } from '../../../shared/ui/code-editor/Code';
 import { DeliverySettings } from './DeliverySettings';
 import { ParameterEditor } from './ParameterEditor';
 import styles from './Editor.module.css';

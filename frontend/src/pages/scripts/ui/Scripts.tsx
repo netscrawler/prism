@@ -1,0 +1,456 @@
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { ArrowLeft, CircleAlert, LoaderCircle, Trash2 } from 'lucide-react';
+import { useContext, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { Link, useLocation, useNavigate, useNavigationType } from 'react-router';
+import { can, useSessionState } from '../../../entities/session';
+import type { ScriptVersion } from '../../../shared/api';
+import { Code } from '../../../shared/ui/code-editor/Code';
+import { Reports } from '../../../shared/ui/Reports';
+import { RequestId } from '../../../shared/ui/RequestId';
+import styles from '../../../shared/ui/Resource.module.css';
+import { ResourceList } from '../../../widgets/resource-list';
+import { linkTo, UnsavedScriptContext } from '../../../shared/routes';
+import { CommandError } from '../../../shared/ui/CommandError';
+import { Confirm } from '../../../shared/ui/Confirm';
+import form from '../../../shared/ui/ResourceForm.module.css';
+import {
+  findScript,
+  removeScript,
+  readScript,
+  readScripts,
+  writeScript,
+  type Failure,
+  type Target,
+} from '../api/scripts';
+
+import history from './ScriptVersions.module.css';
+import { ScriptVersions } from './ScriptVersions';
+
+const fieldLabels = new Map([
+  ['name', 'Имя'],
+  ['code', 'Код Lua'],
+  ['comment', 'Комментарий'],
+]);
+
+export function Scripts({ id }: { id?: string }) {
+  const { state } = useSessionState();
+  const admin = state.status === 'authenticated' && can(state.me, 'manage_resources');
+  return (
+    <section className={styles.page} hidden={state.status !== 'authenticated'}>
+      {id ? (
+        <ScriptCard id={id} admin={admin} />
+      ) : (
+        <ResourceList section="scripts" admin={admin} read={readScripts} />
+      )}
+    </section>
+  );
+}
+
+function ScriptCard({ id, admin }: { id: string; admin: boolean }) {
+  const { version, state: session } = useSessionState();
+  const active = session.status === 'authenticated';
+  const { state } = useLocation();
+  const navigate = useNavigate();
+  const create = id === 'new';
+  const client = useQueryClient();
+  const mounted = useRef<HTMLDivElement>(null);
+  const navigation = useNavigationType();
+  const [success, setSuccess] = useState(
+    navigation === 'REPLACE' && state?.created ? 'Скрипт создан.' : '',
+  );
+  const [busy, setBusy] = useState(false);
+  const [conflict, setConflict] = useState<Target>();
+  const [editing, setEditing] = useState<Target>();
+  const [unknown, setUnknown] = useState('');
+  const [failure, setFailure] = useState<Failure>();
+  const [name, setName] = useState('');
+  const [input, setInput] = useState<string>();
+  const [comment, setComment] = useState('');
+  const [validate, setValidate] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const [historical, setHistorical] = useState<ScriptVersion>();
+  const detailKey = ['script', version, id];
+  const detail = useQuery({
+    queryKey: detailKey,
+    queryFn: ({ signal }) => readScript(id, signal),
+    enabled: active && !create,
+    retry: false,
+    gcTime: 0,
+    staleTime: Infinity,
+  });
+  // После сбоя проверки сессии кеш очищен, а ввод относится к прежнему ETag.
+  const before = conflict ?? (editing?.etag !== detail.data?.etag ? editing : undefined);
+  const script = detail.data?.script ?? before?.script;
+  const lookup = useQuery({
+    queryKey: ['script-lookup', version, unknown],
+    queryFn: ({ signal }) => findScript(unknown, signal),
+    enabled: active && !!unknown,
+    gcTime: 0,
+    retry: false,
+    staleTime: Infinity,
+  });
+  const error = detail.error ?? lookup.error;
+  const pending = busy || detail.isFetching || lookup.isFetching;
+  const blocked = !active || pending || !!before || !!error || !!lookup.data;
+  const base = before?.script ?? script;
+  const code = input ?? base?.code ?? '';
+  const dirty = !!name || !!comment || code !== (base?.code ?? '');
+  const [, setScriptDirty] = useContext(UnsavedScriptContext);
+  useLayoutEffect(() => {
+    setScriptDirty(dirty);
+    return () => setScriptDirty(false);
+  }, [dirty, setScriptDirty]);
+  const position = useMemo(() => compileError(failure), [failure]);
+  const issues = (failure?.fields ?? []).map((field) => ({
+    key: field.path?.slice(1) || field.field || '',
+    message: field.message ?? field.code,
+  }));
+  if (failure?.error === 'script_name_conflict')
+    issues.push({
+      key: 'name',
+      message: 'Имя занято без учёта регистра и остаётся занятым после удаления.',
+    });
+  const invalidName = create && !/^[A-Za-z0-9_.-]{1,64}$/.test(name);
+  const longComment = Array.from(comment).length > 1000;
+  if (validate && invalidName)
+    issues.push({
+      key: 'name',
+      message: 'Введите от 1 до 64 латинских букв, цифр или знаков _ . -',
+    });
+  if (validate && longComment) issues.push({ key: 'comment', message: 'Не более 1000 символов.' });
+  function messages(key: string) {
+    return issues
+      .filter((item) => item.key === key)
+      .map(({ message }, i) => (
+        <p role="alert" key={i}>
+          {message}
+        </p>
+      ));
+  }
+  function changed() {
+    if (!before) setFailure(undefined);
+    setHistorical(undefined);
+    setSuccess('');
+  }
+  function refresh() {
+    for (const key of ['scripts', 'graph-contracts'])
+      void client.invalidateQueries({ queryKey: [key] });
+  }
+  const canDelete = script?.usage?.length === 0 && !dirty && !blocked;
+  async function submit(action?: ScriptVersion | 'delete') {
+    if (action && dirty) return;
+    if (action === 'delete' && (!canDelete || !detail.data)) return;
+    const rollback = action === 'delete' ? undefined : action;
+    if (!admin || blocked || (!create && !detail.data)) return;
+    setValidate(true);
+    if (invalidName || longComment) return;
+    setBusy(true);
+    setUnknown('');
+    changed();
+    try {
+      if (action === 'delete' && detail.data) {
+        await removeScript(detail.data);
+        refresh();
+        if (mounted.current) void back();
+        return;
+      }
+      const updated = await writeScript(
+        { name: script?.name ?? name, code, comment: comment || undefined },
+        detail.data,
+        rollback?.version,
+      );
+      refresh();
+      if (!mounted.current) return;
+      if (create) {
+        void navigate(linkTo('/scripts/:id', { id: updated.id }), {
+          replace: true,
+          state: { fromScripts: state?.fromScripts, created: true },
+        });
+      } else {
+        setSuccess(rollback ? 'Откат сохранён новой версией.' : 'Скрипт сохранён.');
+        setInput(undefined);
+        setEditing(undefined);
+        setComment('');
+        await client.resetQueries({ queryKey: detailKey });
+      }
+    } catch (reason) {
+      const problem = reason as Failure;
+      const uncertain = !problem.status || problem.status >= 500;
+      if (uncertain) refresh();
+      if (!mounted.current) return;
+      setFailure(problem);
+      if (rollback && problem.status === 422) setHistorical(rollback);
+      if (uncertain && create) setUnknown(name);
+      if (
+        detail.data &&
+        (uncertain || problem.error === 'version_conflict' || problem.status === 428)
+      ) {
+        setConflict(detail.data);
+        await client.resetQueries({ queryKey: detailKey });
+      }
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const back = () => (state?.fromScripts ? navigate(-1) : navigate('/scripts', { replace: true }));
+  return (
+    <div ref={mounted}>
+      <header className={styles.row}>
+        <button disabled={busy} onClick={() => void back()}>
+          <ArrowLeft size={15} aria-hidden />К скриптам
+        </button>
+        <h2>{create ? 'Новый скрипт Lua' : script?.name}</h2>
+        {script && <span>Ревизия {script.revision}</span>}
+      </header>
+      {error && (
+        <div role="alert">
+          <CircleAlert aria-hidden size={15} /> {error.message}
+          {'requestId' in error && typeof error.requestId === 'string' && (
+            <RequestId requestId={error.requestId} />
+          )}
+          <button
+            disabled={pending}
+            onClick={() => void (lookup.error ? lookup : detail).refetch()}
+          >
+            Повторить загрузку
+          </button>
+        </div>
+      )}
+      {pending && (
+        <p role="status">
+          <LoaderCircle aria-hidden size={15} /> {busy ? 'Выполняем запрос…' : 'Загружаем данные…'}
+        </p>
+      )}
+      {success && <p role="status">{success}</p>}
+      {(create || script) && (
+        <div className={styles.columns}>
+          <section>
+            {failure && <CommandError failure={failure} />}
+            {lookup.data && (
+              <p role="status">
+                Имя занято.{' '}
+                <Link to={linkTo('/scripts/:id', { id: lookup.data.id })}>Открыть скрипт</Link>
+              </p>
+            )}
+            {lookup.data === null && (
+              <p role="status">Скрипт с таким именем не найден. Можно повторить создание.</p>
+            )}
+            {before && script && detail.data && !pending && !error && (
+              <div className={styles.conflict}>
+                <h3>Сравните изменения с вашим кодом</h3>
+                <dl className={styles.values}>
+                  <dt>Было · Ревизия {before.script.revision}</dt>
+                  <dd>
+                    <code>{before.script.code}</code>
+                  </dd>
+                  <dt>На сервере · Ревизия {script.revision}</dt>
+                  <dd>
+                    <code>{script.code}</code>
+                  </dd>
+                </dl>
+                <button
+                  onClick={() => {
+                    if (code === before.script.code) setInput(undefined);
+                    setConflict(undefined);
+                    setEditing(detail.data);
+                    setFailure(undefined);
+                  }}
+                >
+                  {dirty ? 'Перенести изменения' : 'Принять актуальную версию'}
+                </button>
+                <p>
+                  {dirty
+                    ? 'Проверьте код в форме. Для записи нажмите «Сохранить» отдельно.'
+                    : 'Повторите действие вручную после сверки.'}
+                </p>
+              </div>
+            )}
+            <form
+              autoComplete="off"
+              className={form.form}
+              noValidate
+              onChange={() => {
+                if (!editing) setEditing(detail.data);
+                changed();
+              }}
+              onSubmit={(e) => {
+                e.preventDefault();
+                void submit();
+              }}
+            >
+              <fieldset disabled={pending || !active}>
+                {!!issues.length && (
+                  <div role="alert">
+                    Исправьте поля{' '}
+                    {issues.map(({ key, message }, i) => {
+                      const label = fieldLabels.get(key);
+                      return label ? (
+                        <button
+                          key={i}
+                          type="button"
+                          onClick={(e) => {
+                            const el = e.currentTarget.form?.elements.namedItem(key);
+                            if (el instanceof HTMLElement) el.focus();
+                          }}
+                        >
+                          {label}
+                        </button>
+                      ) : (
+                        <p key={i}>
+                          {key} {message}
+                        </p>
+                      );
+                    })}
+                  </div>
+                )}
+                {create && (
+                  <div>
+                    <label>
+                      Имя *
+                      <input
+                        required
+                        name="name"
+                        value={name}
+                        onChange={(e) => {
+                          setName(e.target.value);
+                          setUnknown('');
+                        }}
+                        aria-invalid={issues.some((item) => item.key === 'name')}
+                      />
+                    </label>
+                    {messages('name')}
+                    <p>После создания изменить имя нельзя.</p>
+                  </div>
+                )}
+                <Code
+                  language="lua"
+                  label="Код Lua"
+                  name="code"
+                  value={code}
+                  hints={[]}
+                  required={false}
+                  readOnly={!admin || pending}
+                  onChange={setInput}
+                  error={historical ? undefined : position}
+                />
+                {historical && (
+                  <Code
+                    language="lua"
+                    label={'Код отката к версии ' + historical.version}
+                    value={historical.code}
+                    hints={[]}
+                    required={false}
+                    readOnly
+                    onChange={() => {}}
+                    error={position}
+                  />
+                )}
+                {messages('code')}
+                {admin ? (
+                  <>
+                    <div>
+                      <label>
+                        Комментарий
+                        <input
+                          name="comment"
+                          value={comment}
+                          onChange={(e) => setComment(e.target.value)}
+                          aria-invalid={issues.some((item) => item.key === 'comment')}
+                        />
+                      </label>
+                      {messages('comment')}
+                    </div>
+                    <div className={form.actions}>
+                      <button type="submit" className={form.save} disabled={blocked}>
+                        {create ? 'Создать' : 'Сохранить'}
+                      </button>
+                      <p>Проверка компилирует код без исполнения.</p>
+                    </div>
+                  </>
+                ) : (
+                  <p>Только чтение. Изменять и удалять скрипты может администратор.</p>
+                )}
+              </fieldset>
+            </form>
+          </section>
+          {script && (
+            <aside>
+              <h3>Связанные отчёты</h3>
+              <Reports reports={script.usage} />
+              {admin && (
+                <p className={styles.warning}>
+                  Следующие запуски всех связанных отчётов будут использовать новый код.
+                </p>
+              )}
+              {admin && (
+                <>
+                  <p>
+                    Удалению мешают ссылки из отчётов, включая архивные, и незавершённые запуски.
+                  </p>
+                  {dirty && (
+                    <p>
+                      Перед удалением или откатом сохраните изменения или верните исходный код и
+                      очистите комментарий.
+                    </p>
+                  )}
+                  <button
+                    className={styles.delete}
+                    disabled={!canDelete}
+                    onClick={() => setDeleting(true)}
+                  >
+                    <Trash2 size={15} aria-hidden />
+                    Удалить
+                  </button>
+                  {deleting && (
+                    <Confirm
+                      title={'Удалить скрипт «' + script.name + '»?'}
+                      action="Удалить скрипт"
+                      onCancel={() => setDeleting(false)}
+                      onConfirm={() => {
+                        setDeleting(false);
+                        void submit('delete');
+                      }}
+                    >
+                      Скрипт исчезнет из библиотеки и выбора в редакторе. Имя останется
+                      зарезервированным.
+                    </Confirm>
+                  )}
+                </>
+              )}
+            </aside>
+          )}
+        </div>
+      )}
+      {script && (
+        <>
+          <button
+            className={history.toggle}
+            aria-expanded={historyOpen}
+            onClick={() => setHistoryOpen(!historyOpen)}
+          >
+            История версий
+          </button>
+          {historyOpen && (
+            <ScriptVersions
+              key={script.revision}
+              script={script}
+              blocked={blocked || dirty}
+              onRollback={admin ? (item) => void submit(item) : undefined}
+            />
+          )}
+        </>
+      )}
+    </div>
+  );
+}
+
+function compileError(failure?: Failure) {
+  if (failure?.status !== 422) return;
+  const message = failure.fields.find(
+    (f) => f.path === '/code' && f.code === 'lua_compile',
+  )?.message;
+  const line = Number(message?.match(/^Строка (\d+):/)?.[1]);
+  if (Number.isSafeInteger(line) && line > 0) return { line, column: 1, message };
+}

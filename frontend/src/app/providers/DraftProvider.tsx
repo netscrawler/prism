@@ -10,7 +10,7 @@ import {
 import { useBlocker, useNavigate, useLocation } from 'react-router';
 import { dirty, DraftContext, reducer } from '../../entities/report-draft';
 import { can, useSessionState } from '../../entities/session';
-import { routePattern, linkTo } from '../../shared/routes';
+import { routePattern, linkTo, UnsavedScriptContext } from '../../shared/routes';
 import { Confirm } from '../../shared/ui/Confirm';
 
 export function DraftProvider({ children }: PropsWithChildren) {
@@ -39,7 +39,11 @@ export function DraftProvider({ children }: PropsWithChildren) {
   useLayoutEffect(() => {
     if (stored && revoked) dispatch({ type: 'clear' });
   }, [revoked, stored]);
-  const unsaved = stored && dirty(stored);
+  const scriptState = useState(false);
+  const [scriptDirty] = scriptState;
+  const [discardScript, setDiscardScript] = useState(false);
+  const reportDirty = stored && dirty(stored);
+  const unsaved = scriptDirty || reportDirty;
   useEffect(() => {
     if (!unsaved) return;
     function warn(event: BeforeUnloadEvent) {
@@ -50,19 +54,34 @@ export function DraftProvider({ children }: PropsWithChildren) {
     return () => window.removeEventListener('beforeunload', warn);
   }, [unsaved]);
 
-  const blocker = useBlocker(({ nextLocation: { pathname } }) => {
-    if (!stored || !unsaved || revoked || pathname === '/login') return false;
+  function leavesReport(pathname: string, id = stored?.base.id) {
+    if (!reportDirty || revoked) return false;
     const next = routePattern(pathname);
     if (next === '/reports/:id/access' || next === '/reports/:id/links') return false;
-    if (next?.startsWith('/connections') || next?.startsWith('/secrets')) return false;
+    if (
+      next?.startsWith('/connections') ||
+      next?.startsWith('/secrets') ||
+      next?.startsWith('/scripts')
+    )
+      return false;
     if (next === '/runs' || next === '/runs/:id') return false;
     if (next === '/reports/:id/versions' || next === '/reports/:id/versions/:version') return false;
-    const id = current.current.draft?.base.id;
     return pathname !== (id ? linkTo('/reports/:id/edit', { id }) : '/reports/new');
+  }
+  const askScript = scriptDirty && !discardScript;
+  const blocker = useBlocker(({ nextLocation, historyAction }) => {
+    if (nextLocation.pathname === '/login') return false;
+    const created =
+      historyAction === 'REPLACE' && pathname === '/scripts/new' && nextLocation.state?.created;
+    return (
+      (askScript && !created) || leavesReport(nextLocation.pathname, current.current.draft?.base.id)
+    );
   });
+  const askReport = blocker.state === 'blocked' && leavesReport(blocker.location.pathname);
   useEffect(() => {
-    if (!unsaved && blocker.state === 'blocked') blocker.proceed();
-  }, [unsaved, blocker]);
+    if (blocker.state !== 'blocked') setDiscardScript(false);
+    else if (!askScript && !askReport) blocker.proceed();
+  }, [blocker, askScript, askReport]);
   return (
     <DraftContext.Provider
       value={{
@@ -93,8 +112,18 @@ export function DraftProvider({ children }: PropsWithChildren) {
         },
       }}
     >
-      {children}
-      {draft && blocker.state === 'blocked' && (
+      <UnsavedScriptContext.Provider value={scriptState}>{children}</UnsavedScriptContext.Provider>
+      {askScript && blocker.state === 'blocked' && (
+        <Confirm
+          title="Отбросить изменения скрипта?"
+          action="Отбросить"
+          onConfirm={() => setDiscardScript(true)}
+          onCancel={blocker.reset}
+        >
+          При переходе несохранённые изменения скрипта будут потеряны.
+        </Confirm>
+      )}
+      {!askScript && askReport && draft && blocker.state === 'blocked' && (
         <Confirm
           title="Отбросить изменения отчёта?"
           action="Отбросить"

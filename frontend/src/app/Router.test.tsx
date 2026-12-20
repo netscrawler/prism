@@ -108,7 +108,7 @@ it('связывает положение списка с записью ист�
   vi.unstubAllGlobals();
 });
 
-it.each(['/connections', '/secrets'])(
+it.each(['/connections', '/secrets', '/scripts'])(
   'открывает %s редактору, создание только администратору',
   (section) => {
     for (const path of [section, section + '/42']) {

@@ -11,7 +11,7 @@ type Props = {
   onChange: (value: string) => void;
   hints: string[];
   readOnly: boolean;
-  error?: { line: number; column: number };
+  error?: { line: number; column: number; message?: string };
 };
 
 export function Code(props: Props) {
@@ -87,6 +87,7 @@ export function Code(props: Props) {
               Свернуть
             </button>
           </div>
+          {error?.message && <div role="alert">{error.message}</div>}
           <Expanded {...props} required={required} tokenize={tokens?.tokenize} />
         </dialog>
       )}
