@@ -4,6 +4,7 @@ import {
   CircleAlert,
   FilePenLine,
   History,
+  PanelsTopLeft,
   Workflow,
   Redo2,
   RotateCcw,
@@ -40,6 +41,7 @@ export function Editor({ readOnly = false }: { readOnly?: boolean }) {
   const { clearFailure } = useSessionState();
   const { draft, dispatch } = useDraft();
   const [view, setView] = useState(draft?.text !== draft?.buffer ? 'json' : 'properties');
+  const [selectedNode, selectNode] = useState('');
   const json = view === 'json';
   const [confirm, setConfirm] = useState<'buffer' | 'reset'>();
   const [problem, setProblem] = useState('');
@@ -166,6 +168,7 @@ export function Editor({ readOnly = false }: { readOnly?: boolean }) {
         param === undefined ? node?.properties?.[code[2]!] : node?.properties?.params?.[param];
       if (typeof value === 'string' && (code[2] !== 'query' || node.component === 'src.postgres')) {
         setView('graph');
+        selectNode(node.id);
         setFocus({
           id: node.id,
           param,
@@ -223,6 +226,16 @@ export function Editor({ readOnly = false }: { readOnly?: boolean }) {
             >
               <Workflow size={15} aria-hidden />
               Схема
+            </button>
+            <button
+              aria-pressed={view === 'layout'}
+              onClick={() => {
+                setView('layout');
+                setFocus(undefined);
+              }}
+            >
+              <PanelsTopLeft size={15} aria-hidden />
+              Макет
             </button>
             <button
               aria-pressed={view === 'properties'}
@@ -312,9 +325,12 @@ export function Editor({ readOnly = false }: { readOnly?: boolean }) {
             }}
           />
         </Suspense>
-      ) : view === 'graph' ? (
+      ) : view === 'graph' || view === 'layout' ? (
         <Suspense fallback={<p role="status">Загружаем схему…</p>}>
           <Graph
+            showLayout={view === 'layout'}
+            selection={selectedNode}
+            select={selectNode}
             text={text}
             readOnly={!!archived || pending}
             target={current && focus && 'id' in focus ? focus : undefined}

@@ -22,7 +22,7 @@ const labels: Record<string, string> = {
   auth_header: 'Заголовок авторизации',
   card_uuid: 'Идентификатор',
   delimiter: 'Разделитель',
-  file_name: 'Имя файла',
+  file_name: 'Имя файла без расширения',
   format: 'Формат',
   on_fail: 'При нарушении',
   query: 'Запрос',

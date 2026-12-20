@@ -1,0 +1,161 @@
+import { expect, test, type Page } from '@playwright/test';
+import { contracts, openEditor } from './contracts';
+
+const rows = [
+  { blocks: [{ id: 'sales', type: 'table', table: 'data', w: 7 }] },
+  { blocks: [{ id: 'note', type: 'text', text: 'Итого', w: 6 }] },
+];
+const output = {
+  id: 'result',
+  component: 'snk.report',
+  properties: {
+    title: 'Итоги',
+    formats: ['html'],
+    layout: { page: { orientation: 'portrait' }, rows },
+  },
+};
+const other = { ...output, id: 'second' };
+const button = (page: Page, name: string | RegExp) =>
+  page.getByRole('button', { name, exact: true });
+async function open(page: Page, archived = false) {
+  await contracts(page);
+  await openEditor(page, [output, other], archived);
+  await expect(button(page, 'Макет')).toBeVisible();
+  await button(page, 'Макет').click();
+}
+async function documentText(page: Page) {
+  await button(page, 'JSON').click();
+  const text = await page.getByLabel('JSON отчёта').inputValue();
+  await button(page, 'Макет').click();
+  return text;
+}
+
+test('@F23 перенос 7+6 отклоняется без правки, 7+5 разрешён', async ({ page }) => {
+  await open(page);
+  const before = await documentText(page);
+  await button(page, /^Блок note ·/).dragTo(button(page, 'Строка 1'));
+  await expect(page.getByRole('alert')).toContainText('5');
+  expect(await documentText(page)).toBe(before);
+  await button(page, /^Блок note ·/).press('Enter');
+  await page.getByLabel('Ширина блока').fill('5');
+  await page.getByLabel('Ширина блока').press('Tab');
+  await page.getByLabel('Перенести в строку').selectOption('0:0');
+  const moved = JSON.parse(await documentText(page)).nodes[0].properties.layout.rows;
+  expect(moved).toEqual([
+    { blocks: [rows[0]!.blocks[0], { ...rows[1]!.blocks[0], w: 5 }] },
+    { blocks: [] },
+  ]);
+});
+
+test('@F23 отдельная страница выхода и колонтитулы CEL', async ({ page }) => {
+  await open(page);
+  await page.getByLabel('Выход отчёта').selectOption('second');
+  await page.getByLabel('Ориентация A4').selectOption('landscape');
+  await page.getByLabel('Заголовок страницы').fill('Сводка');
+  await page.getByLabel('Верхний колонтитул', { exact: true }).fill('Отчёт ${report.title}');
+  await page.getByLabel('Нижний колонтитул', { exact: true }).fill('${run.time}');
+  const nodes = JSON.parse(await documentText(page)).nodes;
+  expect(nodes[0]).toEqual(output);
+  expect(nodes[1].properties.layout).toEqual({
+    rows,
+    page: {
+      orientation: 'landscape',
+      title: 'Сводка',
+      header: 'Отчёт ${report.title}',
+      footer: '${run.time}',
+    },
+  });
+  await expect(page.getByLabel('Выход отчёта')).toHaveValue('second');
+  await button(page, 'Схема').click();
+  await button(page, 'Выбрать result').click();
+  await button(page, 'Макет').click();
+  await expect(page.getByLabel('Ориентация A4')).toHaveValue('portrait');
+});
+
+test('@F23 заголовок и разделитель занимают отдельные строки', async ({ page }) => {
+  await open(page);
+  for (const type of ['heading', 'divider']) {
+    await button(page, 'Добавить строку').press('Enter');
+    await page.getByLabel('Тип блока').selectOption(type);
+    await button(page, 'Добавить блок').press('Enter');
+    await expect(page.getByLabel('Ширина блока')).toHaveValue('12');
+    await expect(page.getByLabel('Ширина блока')).not.toBeEditable();
+  }
+  const result = JSON.parse(await documentText(page)).nodes[0].properties.layout.rows;
+  expect(result.slice(2)).toMatchObject([
+    { blocks: [{ type: 'heading', w: 12 }] },
+    { blocks: [{ type: 'divider', w: 12 }] },
+  ]);
+});
+
+test('@F23 копия, отмена удаления вкладки, объединение и возврат', async ({ page }) => {
+  await open(page);
+  const press = (name: string | RegExp) => button(page, name).press('Enter');
+  await press(/^Блок note ·/);
+  await press('Дублировать блок');
+  await press('Разбить на вкладки');
+  await press('Добавить вкладку');
+  await page
+    .getByRole('button', { name: /^Вкладка / })
+    .first()
+    .click();
+  await press('Строка 2');
+  await page.getByLabel('Перенести на вкладку').selectOption('1');
+  const before = await documentText(page);
+  const original = JSON.parse(before).nodes[0].properties.layout;
+  expect(original.rows).toBeUndefined();
+  const [first, copy] = original.tabs[1].rows[0].blocks;
+  expect(copy).toEqual({ ...first, id: expect.any(String) });
+  expect(copy.id).not.toBe(first.id);
+  await press('Удалить вкладку');
+  await expect(button(page, 'Отмена')).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(button(page, 'Удалить вкладку')).toBeFocused();
+  expect(await documentText(page)).toBe(before);
+  await press('Удалить вкладку');
+  await press('Удалить');
+  await press('Отменить');
+  expect(await documentText(page)).toBe(before);
+  await press('Объединить в строки');
+  await press('Отмена');
+  expect(await documentText(page)).toBe(before);
+  await press('Объединить в строки');
+  await press('Объединить');
+  const merged = await documentText(page);
+  const layout = JSON.parse(merged).nodes[0].properties.layout;
+  expect(layout.tabs).toBeUndefined();
+  expect(layout.rows).toEqual([rows[0], { blocks: [first, copy] }]);
+  await press('Отменить');
+  expect(await documentText(page)).toBe(before);
+  await press('Повторить');
+  expect(await documentText(page)).toBe(merged);
+});
+
+test('@F23 просмотр архивного отчёта', async ({ page }) => {
+  await open(page, true);
+  await button(page, /^Блок sales ·/).click();
+  await expect(page.getByLabel('Ширина блока')).not.toBeEditable();
+  await expect(page.getByLabel('Ориентация A4')).toBeDisabled();
+  await expect(button(page, 'Добавить строку')).toHaveCount(0);
+});
+
+test('@F23 ошибка ширины и перенос между вкладками с одинаковым названием', async ({ page }) => {
+  await open(page);
+  await button(page, /^Блок sales ·/).click();
+  await page.getByLabel('Ширина блока').fill('13');
+  await button(page, 'Строка 1').click();
+  await expect(page.getByRole('alert')).toContainText('от 1 до 12');
+  await expect(button(page, 'Отменить')).toBeDisabled();
+  await button(page, 'Разбить на вкладки').click();
+  await button(page, 'Дублировать вкладку').click();
+  await button(page, /^Вкладка tab ·/).click();
+  await button(page, /^Блок note ·/).dragTo(button(page, /^Вкладка tab_2 ·/));
+  await expect(page.getByRole('alert')).toContainText('Перенести в строку');
+  const targets = page.getByLabel('Перенести в строку').getByRole('option');
+  await expect(targets.nth(0)).toContainText('tab ·');
+  await expect(targets.nth(2)).toContainText('tab_2 ·');
+  await page.getByLabel('Перенести в строку').selectOption('1:1');
+  await expect(button(page, /^Вкладка tab_2 ·/)).toHaveAttribute('aria-pressed', 'true');
+  await expect(button(page, /^Блок note ·/)).toBeVisible();
+  await expect(page.getByRole('alert')).toHaveCount(0);
+});

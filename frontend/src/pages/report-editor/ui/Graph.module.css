@@ -79,6 +79,7 @@
 .order {
   margin-left: auto;
 }
+.output select,
 .graph :is(input, select) {
   min-width: 0;
   width: 100%;
@@ -229,4 +230,13 @@
     border: 0;
     height: max(490px, calc(100dvh - 146px));
   }
+}
+.output {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--second);
+}
+.output select {
+  max-width: 42ch;
 }

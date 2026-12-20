@@ -29,9 +29,13 @@ import { incompatible, type ReportValues } from '../model/components';
 import type { Schema } from '../model/schema';
 import { NodeForm } from './NodeForm';
 import Canvas from './Canvas';
+import Layout from './layout/Layout';
 import styles from './Graph.module.css';
 
 type Props = {
+  showLayout: boolean;
+  selection: string;
+  select: (id: string) => void;
   text: string;
   readOnly: boolean;
   onCommit: (text: string, group?: string) => void;
@@ -64,8 +68,9 @@ export default function Graph(props: Props) {
   if (narrow)
     return (
       <p>
-        Для работы со схемой нужен экран шириной от 1280 пикселей. Вернитесь на вкладку «Свойства»
-        или «JSON». Черновик сохранён в этой вкладке браузера.
+        Для работы {props.showLayout ? 'с макетом' : 'со схемой'} нужен экран шириной от 1280
+        пикселей. Вернитесь на вкладку «Свойства» или «JSON». Черновик сохранён в этой вкладке
+        браузера.
       </p>
     );
   if (error)
@@ -91,6 +96,9 @@ export default function Graph(props: Props) {
 }
 
 function Workspace({
+  showLayout,
+  selection,
+  select,
   text,
   catalog,
   readOnly: locked,
@@ -109,13 +117,11 @@ function Workspace({
     }
   }, [text, catalog, schema]);
   const focusId = useRef(false);
-  const [selection, select] = useState(target?.id ?? '');
   const [right, setRight] = useState(true);
   const [lastTarget, setLastTarget] = useState(target);
   if (lastTarget !== target) {
     setLastTarget(target);
     if (target) {
-      select(target.id);
       setRight(true);
     }
   }
@@ -178,6 +184,38 @@ function Workspace({
       ? sources.flatMap((n) => n?.tables.map((table) => n.id + ' → ' + table) ?? [])
       : node?.tables;
   const pending = confirm?.text === text && confirm.id === id && !readOnly ? confirm : undefined;
+  if (showLayout) {
+    if (warning) return <p role="alert">{warning} Проверьте документ на вкладке «JSON».</p>;
+    const outputs = nodes.filter((n) => n.component === 'snk.report');
+    const active = outputs.find((n) => n.id === selection) ?? outputs[0];
+    if (!active) return <p>Добавьте выход snk.report на вкладке «Схема».</p>;
+    const hints = [
+      ...active.inputs.flatMap((input) => nodes.find((n) => n.id === input)?.tables ?? []),
+      ...(model.report.parameters ?? []).flatMap((p) => (p.name ? ['params.' + p.name] : [])),
+    ];
+    return (
+      <>
+        <label className={styles.output}>
+          Выход отчёта
+          <select value={active.id} onChange={(event) => choose(event.target.value)}>
+            {outputs.map((n) => (
+              <option key={n.id} value={n.id}>
+                {n.title === n.id ? n.id : n.title + ' · ' + n.id}
+              </option>
+            ))}
+          </select>
+        </label>
+        <Layout
+          key={active.id}
+          index={nodes.indexOf(active)}
+          text={text}
+          hints={hints}
+          readOnly={readOnly}
+          onCommit={onCommit}
+        />
+      </>
+    );
+  }
   return (
     <section className={styles.graph} aria-label="Схема отчёта">
       {warning && (

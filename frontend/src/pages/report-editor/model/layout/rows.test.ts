@@ -1,0 +1,103 @@
+import { expect, it, vi } from 'vitest';
+import { free, layout } from './rows';
+vi.hoisted(() => vi.stubGlobal('location', new URL('https://cabinet.test/')));
+
+const first = { tab: 0, row: 0, block: 0 };
+const second = { tab: 0, row: 1, block: 0 };
+const table = '{"id":"table","type":"table","w":7,"table":"data","limit":9007199254740993}';
+const other = '{"id":"metric","type":"metric","w":6,"scale":1e200000}';
+const report = (body: string) =>
+  '{"nodes":[{"component":"snk.report","properties":{"layout":{"page":{"orientation":"portrait"},' +
+  body +
+  '}}},{"component":"snk.report","properties":{"title":"B"}}]}';
+const original = report('"rows":[{"blocks":[' + table + ']},{"blocks":[' + other + ']}]');
+const read = (text: string) => layout(text, 0);
+
+it('проверяет вместимость до переноса и учитывает освобождённое место при перестановке', () => {
+  const model = read(original);
+  expect(() => model.move(second, first)).toThrow(/5/);
+  expect(model.rows![1]!.blocks[0]!.w).toBe(6);
+  const full = read(read(model.resize(second, 5)).move(second, first));
+  expect(free(full.rows![0]!)).toBe(0);
+  expect(full.rows![1]!.blocks).toHaveLength(0);
+  for (const w of [0, 6, 13, 1.2, NaN]) expect(() => full.resize(first, w)).toThrow();
+  expect(() => full.duplicate(first)).toThrow();
+  const next = full.move(first, { ...first, block: 1 });
+  expect(read(next).rows![0]!.blocks.map((b) => b.id)).toEqual(['table', 'metric']);
+  expect(next).toContain(table);
+  expect(next).toContain('1e200000');
+});
+it.each(['heading', 'divider'])('%s занимает всю строку', (type) => {
+  const source = '{"nodes":[{"component":"snk.report"}]}';
+  const empty = read(read(source).addRow(0));
+  const full = read(empty.addBlock({ tab: 0, row: 0 }, type));
+  expect(full.rows![0]!.blocks[0]!.w).toBe(12);
+  expect(() => full.resize(first, 11)).toThrow();
+  expect(() => full.addBlock(first, 'text')).toThrow();
+  expect(() => read(original).addBlock(first, type)).toThrow();
+});
+it('сохраняет порядок при объединении и выдаёт новые ID вложенным копиям', () => {
+  const tabs = read(read(original).convert());
+  expect(tabs.rows).toBeUndefined();
+  const two = read(tabs.addTab());
+  const moved = read(two.move({ tab: 0, row: 0 }, { tab: 1, row: 0 }));
+  const copied = read(
+    read(read(moved.duplicate({ tab: 1 })).duplicate({ tab: 2, row: 0 })).duplicate(first),
+  );
+  const ids = copied.tabs!.flatMap((t) => [
+    t.id,
+    ...t.rows.flatMap((r) => r.blocks.map((b) => b.id)),
+  ]);
+  expect(new Set(ids).size).toBe(ids.length);
+  expect(() => copied.setTab(0, 'id', copied.tabs![1]!.id)).toThrow();
+  const merged = copied.convert();
+  expect(merged.match(/1e200000/g)).toHaveLength(2);
+  expect(merged.match(/9007199254740993/g)).toHaveLength(3);
+  expect(read(merged).rows!.map((r) => r.blocks[0]!.type)).toEqual([
+    'metric',
+    'table',
+    'table',
+    'table',
+  ]);
+  expect(read(merged).tabs).toBeUndefined();
+  expect(read(tabs.remove({ tab: 0 })).rows).toEqual([]);
+});
+it('меняет только страницу выбранного выхода', () => {
+  const next = read(read(original).setPage('orientation', 'landscape')).setPage(
+    'footer',
+    '${period}',
+  );
+  expect(read(next).page).toEqual({ orientation: 'landscape', footer: '${period}' });
+  expect(next).toContain(table);
+  expect(next).toContain(other);
+  expect(next).toContain('"properties":{"title":"B"}');
+});
+it.each(['"tabs":[],"rows":[]', '"rows":[null]', '"rows":[{"blocks":[{}]}]', '"tabs":null'])(
+  'защищает некорректный макет %s',
+  (body) => {
+    expect(() => read(report(body))).toThrow(/JSON/);
+  },
+);
+it('допускает одинаковый ID вкладки и блока, но выделяет разные ID всем копиям', () => {
+  const id = 'Отдел'.repeat(64);
+  const tabs = [
+    { id, title: 'Отчёт', rows: [{ blocks: [{ id, type: 'text', w: 6, text: 'подпись' }] }] },
+  ];
+  const model = read(report('"tabs":' + JSON.stringify(tabs)));
+  const duplicate = model.duplicate({ tab: 0 });
+  expect(model.duplicate({ tab: 0 })).toBe(duplicate);
+  const copy = read(duplicate).tabs![1]!;
+  expect(new Set([id, copy.id, copy.rows[0]!.blocks[0]!.id]).size).toBe(3);
+});
+it('переносит блок между вкладками и позволяет удалить его независимо от строки', () => {
+  const tabs = read(read(original).convert());
+  const two = read(read(tabs.addTab()).addRow(1));
+  const target = { tab: 1, row: 0, block: 0 };
+  const next = two.move(first, target);
+  expect(next).toContain(table);
+  const moved = read(next);
+  expect(moved.tabs![0]!.rows[0]!.blocks).toHaveLength(0);
+  expect(moved.tabs![1]!.rows[0]!.blocks[0]!.id).toBe('table');
+  expect(read(moved.remove(target)).tabs![1]!.rows[0]!.blocks).toHaveLength(0);
+  expect(read(moved.remove({ tab: 1, row: 0 })).tabs![1]!.rows).toHaveLength(0);
+});

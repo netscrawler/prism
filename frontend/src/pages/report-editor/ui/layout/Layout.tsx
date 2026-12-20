@@ -1,0 +1,486 @@
+import {
+  ArrowDown,
+  ArrowLeft,
+  ArrowRight,
+  ArrowUp,
+  Copy,
+  GripVertical,
+  Plus,
+  Trash2,
+} from 'lucide-react';
+import { useMemo, useRef, useState, type DragEvent } from 'react';
+import { Confirm } from '../../../../shared/ui/Confirm';
+import { blockTypes as types, free, layout, type Place } from '../../model/layout/rows';
+import { Code } from '../Code';
+import styles from './Layout.module.css';
+
+type Props = {
+  text: string;
+  index: number;
+  readOnly: boolean;
+  onCommit: (text: string, group?: string) => void;
+  hints: string[];
+};
+
+function EditValue({
+  value,
+  readOnly,
+  save,
+}: {
+  value: string | number;
+  readOnly: boolean;
+  save: (value: string) => void;
+}) {
+  const numeric = typeof value === 'number';
+  const [draft, setDraft] = useState<string>();
+  return (
+    <input
+      type={numeric ? 'number' : 'text'}
+      min={numeric ? 1 : undefined}
+      max={numeric ? 12 : undefined}
+      data-local-key=""
+      value={draft ?? value}
+      onChange={(event) => setDraft(event.target.value)}
+      readOnly={readOnly}
+      onBlur={() => {
+        if (draft !== undefined && draft !== String(value)) save(draft);
+        setDraft(undefined);
+      }}
+      onKeyDown={(event) => {
+        if (event.key === 'Escape') setDraft(undefined);
+        if (event.key === 'Enter') event.currentTarget.blur();
+      }}
+    />
+  );
+}
+
+export default function Layout({ text, index, readOnly, onCommit, hints }: Props) {
+  const result = useMemo(() => {
+    try {
+      return layout(text, index);
+    } catch (error) {
+      return (
+        <p role="alert" className={styles.error}>
+          {(error as Error).message}
+        </p>
+      );
+    }
+  }, [text, index]);
+  const [selection, select] = useState<Place>({ tab: 0 });
+  const [kind, setKind] = useState('table');
+  const [failure, setFailure] = useState<{ text: string; message: string }>();
+  const [confirm, setConfirm] = useState<{ text: string; action: 'merge' | 'remove' }>();
+  const drag = useRef<{ text: string; from: Place }>(null);
+  const typing = useRef<string | undefined>(undefined);
+  if (!('page' in result)) return result;
+  const model = result;
+  const { tabs, page } = model;
+  const tab = tabs?.[selection.tab] ? selection.tab : 0;
+  const active = tabs?.[tab];
+  const rows = active?.rows ?? model.rows ?? [];
+  const row = selection.row === undefined ? undefined : rows[selection.row];
+  const block = selection.block === undefined ? undefined : row?.blocks[selection.block];
+  const at: Place = { tab, row: row && selection.row, block: block && selection.block };
+  const noun = block ? 'блок' : row ? 'строку' : 'вкладку';
+  const position = at.block ?? at.row ?? tab;
+  const count = block ? row!.blocks.length : row ? rows.length : (tabs?.length ?? 0);
+  const title = block
+    ? types[block.type] + ' · ' + block.id
+    : row
+      ? 'Строка ' + (at.row! + 1)
+      : 'Вкладка ' + active?.title;
+  function sibling(i: number) {
+    return block ? { ...at, block: i } : row ? { tab, row: i } : { tab: i };
+  }
+  function commit(change: () => string, next = at, group = false) {
+    if (readOnly) return;
+    try {
+      if (group) typing.current ??= crypto.randomUUID();
+      onCommit(change(), group ? typing.current : undefined);
+      select(next);
+      setFailure(undefined);
+    } catch (error) {
+      setFailure({ text, message: (error as Error).message });
+    }
+  }
+  function move(from: Place, to: Place) {
+    commit(() => model.move(from, to), to);
+  }
+  function drop(e: DragEvent, to: Place) {
+    e.preventDefault();
+    e.stopPropagation();
+    if (drag.current?.text !== text || readOnly) return;
+    const { from } = drag.current;
+    drag.current = null;
+    if (from.row === undefined) {
+      if (to.row === undefined) move(from, to);
+      else
+        setFailure({
+          text,
+          message: 'Перетащите вкладку на другую вкладку, чтобы поменять порядок.',
+        });
+    } else if (from.block === undefined) {
+      move(from, {
+        tab: to.tab,
+        row: to.row ?? tabs![to.tab]!.rows.length - Number(from.tab === to.tab),
+      });
+    } else if (to.row !== undefined) {
+      move(from, {
+        ...to,
+        block: to.block ?? rows[to.row]!.blocks.length - Number(from.row === to.row),
+      });
+    } else {
+      select(from);
+      setFailure({
+        text,
+        message:
+          'Выберите строку нужной вкладки в поле «Перенести в строку». Если строк ещё нет, сначала добавьте строку на вкладке.',
+      });
+    }
+  }
+  function draggable(place: Place) {
+    return {
+      draggable: !readOnly,
+      onDragStart: (e: DragEvent) => {
+        e.dataTransfer.effectAllowed = 'move';
+        e.dataTransfer.setData('text/plain', '');
+        drag.current = { text, from: place };
+      },
+      onDragEnd: () => {
+        drag.current = null;
+      },
+      onDragOver: (e: DragEvent) => {
+        if (drag.current) e.preventDefault();
+      },
+      onDrop: (e: DragEvent) => drop(e, place),
+      onClick: () => select(place),
+    };
+  }
+  function convert() {
+    commit(() => model.convert(), { tab: 0 });
+  }
+  const merging = confirm?.action === 'merge';
+  return (
+    <section
+      className={styles.layout}
+      aria-label="Структурный макет"
+      onBlur={() => {
+        typing.current = undefined;
+      }}
+    >
+      <div>
+        <div className={styles.toolbar}>
+          <h3>Структурный макет</h3>
+          <span>HTML на выборке формируется отдельно</span>
+          {!readOnly && (
+            <button
+              onClick={() =>
+                tabs && tabs.length > 1 ? setConfirm({ text, action: 'merge' }) : convert()
+              }
+            >
+              {tabs ? 'Объединить в строки' : 'Разбить на вкладки'}
+            </button>
+          )}
+        </div>
+        {tabs && (
+          <div className={styles.tabs}>
+            {tabs.map((item, i) => (
+              <button
+                key={i}
+                aria-label={'Вкладка ' + item.id + ' · ' + item.title}
+                aria-pressed={i === tab}
+                {...draggable({ tab: i })}
+              >
+                {item.title || item.id}
+              </button>
+            ))}
+            {!readOnly && (
+              <button onClick={() => commit(() => model.addTab(), { tab: tabs.length })}>
+                <Plus size={15} />
+                Добавить вкладку
+              </button>
+            )}
+          </div>
+        )}
+        {rows.map((item, i) => {
+          const place = { tab, row: i };
+          const remaining = free(item);
+          return (
+            <div
+              key={i}
+              className={styles.row}
+              onDragOver={(e) => e.preventDefault()}
+              onDrop={(e) => drop(e, place)}
+            >
+              <div className={styles.bar}>
+                <button {...draggable(place)} aria-pressed={at.row === i && !block}>
+                  {!readOnly && <GripVertical size={15} />}Строка {i + 1}
+                </button>
+                <span>Свободно {remaining} из 12</span>
+              </div>
+              <div className={styles.grid}>
+                {item.blocks.map((b, j) => (
+                  <button
+                    key={b.id}
+                    className={styles.block}
+                    {...draggable({ ...place, block: j })}
+                    aria-pressed={at.row === i && at.block === j}
+                    style={{ gridColumn: 'span ' + b.w }}
+                  >
+                    <span className={styles.srOnly}>Блок {b.id} · </span>
+                    <strong>{b.title || b.label || b.text?.slice(0, 100) || b.id}</strong>
+                    <span>
+                      {types[b.type]} · {b.w}/12
+                    </span>
+                    {b.table && <code>← {b.table}</code>}
+                  </button>
+                ))}
+                {remaining > 0 && (
+                  <button
+                    className={styles.space}
+                    style={{ gridColumn: 'span ' + remaining }}
+                    onClick={() => select(place)}
+                    aria-label={'Выбрать строку ' + (i + 1)}
+                  >
+                    {!item.blocks.length ? 'Пустая строка' : remaining}
+                  </button>
+                )}
+              </div>
+            </div>
+          );
+        })}
+        {!rows.length && (
+          <p className={styles.empty}>
+            {tabs && !active ? 'Пока нет вкладок.' : 'Пока нет строк.'}
+          </p>
+        )}
+        {!readOnly && (!tabs || active) && (
+          <button
+            className={styles.add}
+            onClick={() => commit(() => model.addRow(tab), { tab, row: rows.length })}
+          >
+            <Plus size={15} />
+            Добавить строку
+          </button>
+        )}
+      </div>
+      <aside className={styles.panel}>
+        {failure?.text === text && (
+          <p role="alert" className={styles.error}>
+            {failure.message}
+          </p>
+        )}
+        {(active || row) && (
+          <section>
+            <h3 aria-live="polite">
+              {row && !block ? 'Строка' : title + ' ·'} {position + 1} из {count}
+            </h3>
+            {active && !row && (
+              <>
+                <label>
+                  ID вкладки
+                  <EditValue
+                    value={active.id}
+                    readOnly={readOnly}
+                    save={(value) => commit(() => model.setTab(tab, 'id', value))}
+                  />
+                </label>
+                <label>
+                  Название вкладки
+                  <input
+                    value={active.title}
+                    readOnly={readOnly}
+                    onChange={(e) =>
+                      commit(() => model.setTab(tab, 'title', e.target.value), at, true)
+                    }
+                  />
+                </label>
+              </>
+            )}
+            {block && (
+              <>
+                {block.table && (
+                  <p>
+                    Входная таблица <code>{block.table}</code>
+                  </p>
+                )}
+                <label>
+                  Ширина блока
+                  <EditValue
+                    value={block.w}
+                    readOnly={readOnly || block.type === 'heading' || block.type === 'divider'}
+                    save={(value) => commit(() => model.resize(at, Number(value)))}
+                  />
+                </label>
+              </>
+            )}
+            {!readOnly && (
+              <>
+                <div className={styles.bar}>
+                  {[-1, 1].map((delta) => {
+                    const [earlier, later] =
+                      row && !block ? [ArrowUp, ArrowDown] : [ArrowLeft, ArrowRight];
+                    const Icon = delta < 0 ? earlier : later;
+                    const next = position + delta;
+                    return (
+                      <button
+                        key={delta}
+                        aria-label={'Переместить ' + noun + (delta < 0 ? ' раньше' : ' позже')}
+                        disabled={next < 0 || next >= count}
+                        onClick={() => move(at, sibling(next))}
+                      >
+                        <Icon size={15} />
+                      </button>
+                    );
+                  })}
+                  <button onClick={() => commit(() => model.duplicate(at), sibling(position + 1))}>
+                    <Copy size={15} />
+                    Дублировать {noun}
+                  </button>
+                  <button
+                    className={styles.error}
+                    aria-label={'Удалить ' + noun}
+                    onClick={() => setConfirm({ text, action: 'remove' })}
+                  >
+                    <Trash2 size={15} />
+                  </button>
+                </div>
+                {block ? (
+                  <label>
+                    Перенести в строку
+                    <select
+                      value={tab + ':' + at.row}
+                      onChange={(e) => {
+                        const [t, r] = e.target.value.split(':').map(Number);
+                        const destination = (tabs?.[t!]?.rows ?? rows)[r!]!;
+                        move(at, { tab: t!, row: r!, block: destination.blocks.length });
+                      }}
+                    >
+                      {(tabs ?? [{ id: '', title: '', rows }]).flatMap((t, i) =>
+                        t.rows.map((_, j) => (
+                          <option key={i + ':' + j} value={i + ':' + j}>
+                            {tabs && t.title + ' · ' + t.id + ' · '}Строка {j + 1}
+                          </option>
+                        )),
+                      )}
+                    </select>
+                  </label>
+                ) : (
+                  row &&
+                  tabs &&
+                  tabs.length > 1 && (
+                    <label>
+                      Перенести на вкладку
+                      <select
+                        value={tab}
+                        onChange={(e) => {
+                          const t = Number(e.target.value);
+                          move(at, { tab: t, row: tabs[t]!.rows.length });
+                        }}
+                      >
+                        {tabs.map((item, i) => (
+                          <option key={i} value={i}>
+                            {item.title} · {item.id}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  )
+                )}
+                {row && (
+                  <div className={styles.bar}>
+                    <select
+                      aria-label="Тип блока"
+                      value={kind}
+                      onChange={(e) => setKind(e.target.value)}
+                    >
+                      {Object.entries(types).map(([v, label]) => (
+                        <option key={v} value={v}>
+                          {label}
+                        </option>
+                      ))}
+                    </select>
+                    <button
+                      onClick={() =>
+                        commit(() => model.addBlock({ tab, row: at.row }, kind), {
+                          ...at,
+                          block: row.blocks.length,
+                        })
+                      }
+                    >
+                      <Plus size={15} />
+                      Добавить блок
+                    </button>
+                  </div>
+                )}
+              </>
+            )}
+          </section>
+        )}
+        <section>
+          <h3>Страница</h3>
+          <label>
+            Ориентация A4
+            <select
+              value={page.orientation}
+              disabled={readOnly}
+              onChange={(e) => commit(() => model.setPage('orientation', e.target.value))}
+            >
+              <option value="portrait">Книжная</option>
+              <option value="landscape">Альбомная</option>
+            </select>
+          </label>
+          <label>
+            Заголовок страницы
+            <input
+              value={page.title ?? ''}
+              readOnly={readOnly}
+              placeholder="По умолчанию — заголовок выхода"
+              onChange={(e) => commit(() => model.setPage('title', e.target.value), at, true)}
+            />
+          </label>
+          <p>
+            Подстановки CEL в колонтитулах, например <code>{'${report.title}'}</code>
+          </p>
+          {(['header', 'footer'] as const).map((key) => (
+            <Code
+              key={key}
+              label={key === 'header' ? 'Верхний колонтитул' : 'Нижний колонтитул'}
+              language="cel"
+              value={page[key] ?? ''}
+              hints={[...hints, 'params', 'period_from', 'period_to', 'report.title', 'run.time']}
+              readOnly={readOnly}
+              onChange={(value) => commit(() => model.setPage(key, value), at, true)}
+            />
+          ))}
+        </section>
+      </aside>
+      {confirm?.text === text && !readOnly && (
+        <Confirm
+          title={merging ? 'Объединить вкладки?' : 'Удалить ' + noun + '?'}
+          action={merging ? 'Объединить' : 'Удалить'}
+          onCancel={() => setConfirm(undefined)}
+          onConfirm={() => {
+            setConfirm(undefined);
+            if (merging) convert();
+            else
+              commit(
+                () => model.remove(at),
+                block ? { tab, row: at.row } : row ? { tab } : { tab: Math.max(0, tab - 1) },
+              );
+          }}
+        >
+          {merging
+            ? 'Все строки сохранятся в порядке вкладок. Названия и ID вкладок будут удалены.'
+            : title +
+              '. ' +
+              (block
+                ? 'Блок и его настройки будут удалены.'
+                : row
+                  ? 'Строка и все её блоки будут удалены.'
+                  : 'Все строки и блоки вкладки будут удалены.')}
+        </Confirm>
+      )}
+    </section>
+  );
+}

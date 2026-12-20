@@ -179,3 +179,38 @@ function fieldPaths(schema: { properties?: object; items?: object }, path: strin
     fieldPaths(value, path + '.' + name),
   );
 }
+
+export async function openEditor(page: Page, nodes: unknown[], archived = false) {
+  await page.route('**/api/v1/auth/me', (r) =>
+    r.fulfill({
+      json: {
+        id: 'editor',
+        login: 'anna',
+        display_name: 'Анна Волкова',
+        email: '',
+        role: 'editor',
+        source: 'local',
+        permissions: [],
+        groups: [],
+        must_change_password: false,
+        telegram_linked: false,
+        csrf_token: 'csrf',
+        report_timezone: 'Europe/Moscow',
+      },
+    }),
+  );
+
+  await page.route('**/api/v1/reports/42', (r) =>
+    r.fulfill({
+      headers: { ETag: '"1"' },
+      json: {
+        id: '42',
+        version: 1,
+        revision: 1,
+        archived,
+        dsl: { schema_version: 2, name: 'Sales', title: 'Продажи', nodes },
+      },
+    }),
+  );
+  await page.goto('/reports/42/edit');
+}

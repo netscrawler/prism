@@ -208,7 +208,9 @@ export function NodeForm({
         value={properties}
         onChange={change}
       />
-      {name === 'snk.report' && <p className={styles.help}>Макет доступен на вкладке «JSON».</p>}
+      {name === 'snk.report' && (
+        <p className={styles.help}>Расположение блоков меняется на вкладке «Макет».</p>
+      )}
     </section>
   );
 }

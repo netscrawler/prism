@@ -1,4 +1,4 @@
-import { contracts, schema, catalog } from './contracts';
+import { openEditor, contracts, schema, catalog } from './contracts';
 import { expect, test, type Page } from '@playwright/test';
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
 const examples: Record<string, Record<string, unknown>> = {
@@ -37,38 +37,7 @@ async function open(page: Page, nodes: unknown[]) {
     }),
   );
 
-  await page.route('**/api/v1/auth/me', (r) =>
-    r.fulfill({
-      json: {
-        id: 'editor',
-        login: 'anna',
-        display_name: 'Анна Волкова',
-        email: '',
-        role: 'editor',
-        source: 'local',
-        permissions: [],
-        groups: [],
-        must_change_password: false,
-        telegram_linked: false,
-        csrf_token: 'csrf',
-        report_timezone: 'Europe/Moscow',
-      },
-    }),
-  );
-
-  await page.route('**/api/v1/reports/42', (r) =>
-    r.fulfill({
-      headers: { ETag: '"1"' },
-      json: {
-        id: '42',
-        version: 1,
-        revision: 1,
-        archived: false,
-        dsl: { schema_version: 2, name: 'Sales', title: 'Продажи', nodes },
-      },
-    }),
-  );
-  await page.goto('/reports/42/edit');
+  await openEditor(page, nodes);
   await button(page, 'Схема').click();
 }
 test('@F21 свойства компонентов и возврат из JSON', async ({ page }) => {
@@ -124,7 +93,16 @@ test('@F21 создание из каталога, доступность пол
       'xf.sql': ['SQL', 'Выходная таблица'],
       'xf.lua': ['Режим Lua', 'Lua'],
       'qa.assert': ['SQL', 'При нарушении'],
-      'snk.report': ['Заголовок', 'Имя файла', 'CSV', 'HTML', 'PDF', 'PNG', 'TEXT', 'XLSX'],
+      'snk.report': [
+        'Заголовок',
+        'Имя файла без расширения',
+        'CSV',
+        'HTML',
+        'PDF',
+        'PNG',
+        'TEXT',
+        'XLSX',
+      ],
     };
     const labels = expected[component.name] ?? [
       Object.hasOwn(examples[component.name]!, 'query') ? 'Запрос' : 'Идентификатор',
