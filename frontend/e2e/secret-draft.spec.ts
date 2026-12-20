@@ -23,9 +23,8 @@ test('@F33 возврат из справочника сохраняет ссы�
   await page.route('**/api/v1/dictionaries', (r) =>
     r.fulfill({ json: { connections: [], secrets: ['fresh'] } }),
   );
-  await page.getByRole('link', { name: 'Вернуться к черновику' }).click();
-  await button(page, 'Схема').click();
-  await button(page, 'Выбрать http').click();
+  await page.goBack();
+  await expect(button(page, 'Выбрать http')).toHaveAttribute('aria-pressed', 'true');
   await expect(select.locator('option[value=fresh]')).toHaveCount(1);
   await expect(select).toHaveValue('orders');
   await expect(select).toHaveAttribute('aria-invalid', 'true');

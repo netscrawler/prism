@@ -11,6 +11,7 @@ import {
   Trash2,
 } from 'lucide-react';
 import { useMemo, useState, useRef } from 'react';
+import { useDraft } from '../../../entities/report-draft';
 import { useSessionState } from '../../../entities/session';
 import { type EditorDictionaries, type EditorComponent } from '../../../shared/api';
 import { Confirm } from '../../../shared/ui/Confirm';
@@ -30,8 +31,6 @@ type Props = {
   preview: ReturnType<typeof usePreview>;
   edit: number;
   showLayout: boolean;
-  selection: string;
-  select: (id: string) => void;
   text: string;
   readOnly: boolean;
   onCommit: (text: string, group?: string) => void;
@@ -82,8 +81,6 @@ function Workspace({
   preview,
   edit,
   showLayout,
-  selection,
-  select,
   text,
   catalog,
   readOnly: locked,
@@ -92,6 +89,7 @@ function Workspace({
   dictionaries,
   target,
 }: Props & { catalog: EditorComponent[]; schema: Schema; dictionaries: EditorDictionaries }) {
+  const { selectedNode: selection, selectNode: select, layoutSelection } = useDraft();
   const model = useMemo(() => {
     try {
       const model = graph(text, catalog);
@@ -167,7 +165,10 @@ function Workspace({
   if (showLayout) {
     if (warning) return <p role="alert">{warning} Проверьте документ на вкладке «JSON».</p>;
     const outputs = nodes.filter((n) => n.component === 'snk.report');
-    const active = outputs.find((n) => n.id === selection) ?? outputs[0];
+    const active =
+      outputs.find((n) => n.id === selection) ??
+      outputs.find((n) => n.id === layoutSelection.output) ??
+      outputs[0];
     if (!active) return <p>Добавьте выход snk.report на вкладке «Схема».</p>;
     const { tables, fieldsByTable, fieldTypes } = context(model.report, nodes, active);
     const schema = catalog.find((c) => c.name === active.component)?.properties_schema as Schema;
@@ -204,6 +205,7 @@ function Workspace({
         </label>
         <Layout
           key={active.id}
+          output={active.id}
           index={nodes.indexOf(active)}
           text={text}
           hints={hints}

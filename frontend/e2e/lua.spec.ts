@@ -361,11 +361,12 @@ test('@F34 переход назад и ссылка на другой отчё�
   await expect(dialog).toContainText('изменения отчёта');
   await dialog.getByText('Отмена').click();
   await expect(field).toHaveValue('return 42');
-  await page.getByText('Вернуться к черновику').click();
+  await page.goBack();
   await expect(dialog).toContainText('изменения скрипта');
   await dialog.getByText('Отбросить', { exact: true }).click();
-  await button(page, 'Схема').click();
-  await button(page, 'Выбрать step').click();
+  await expect(page).toHaveURL(/\/scripts$/);
+  await page.goBack();
+  await expect(button(page, 'Выбрать step')).toHaveAttribute('aria-pressed', 'true');
   await expect(page.getByLabel('Скрипт библиотеки')).toHaveValue(script.name);
 });
 

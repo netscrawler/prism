@@ -136,3 +136,14 @@ test('@F20 ошибка каталога, повтор и пустая схем�
   await button(page, 'Добавить src.http').click();
   await expect(page.locator('.react-flow__node')).toHaveCount(1);
 });
+
+test('@R01 выбранный узел сохраняется после повторного чтения', async ({ page }) => {
+  await open(page);
+  const selected = button(page, 'Выбрать sql');
+  await selected.click();
+  const read = page.waitForResponse('**/api/v1/reports/42');
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await read;
+  await expect(selected).toHaveAttribute('aria-pressed', 'true');
+  await expect(button(page, 'Отменить')).toBeDisabled();
+});

@@ -1,4 +1,4 @@
-export { DraftContext, useDraft } from './model/Context';
+export { DraftContext, useDraft, type LayoutSelection, type EditorView } from './model/Context';
 export {
   applyEdit,
   changes,

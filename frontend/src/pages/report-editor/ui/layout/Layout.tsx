@@ -8,7 +8,8 @@ import {
   Plus,
   Trash2,
 } from 'lucide-react';
-import { useMemo, useRef, useState, type DragEvent } from 'react';
+import { useLayoutEffect, useMemo, useRef, useState, type DragEvent } from 'react';
+import { useDraft } from '../../../../entities/report-draft';
 import { Confirm } from '../../../../shared/ui/Confirm';
 import { blockTypes as types, free, layout, type Place } from '../../model/layout/rows';
 import { Code } from '../../../../shared/ui/code-editor/Code';
@@ -26,6 +27,7 @@ type Props = Pick<
   'report' | 'fieldTypes' | 'tables' | 'fieldsByTable' | 'dictionaries' | 'defs'
 > & {
   text: string;
+  output: string;
   index: number;
   readOnly: boolean;
   onCommit: (text: string, group?: string) => void;
@@ -42,7 +44,11 @@ function EditValue({
   save: (value: string) => void;
 }) {
   const numeric = typeof value === 'number';
-  const [draft, setDraft] = useState<string>();
+  const { layoutSelection, selectLayout } = useDraft();
+  const draft = layoutSelection.input;
+  function setDraft(input?: string) {
+    selectLayout({ ...layoutSelection, input });
+  }
   return (
     <input
       type={numeric ? 'number' : 'text'}
@@ -64,7 +70,15 @@ function EditValue({
   );
 }
 
-export default function Layout({ text, index, readOnly, onCommit, hints, ...inputs }: Props) {
+export default function Layout({
+  text,
+  output,
+  index,
+  readOnly,
+  onCommit,
+  hints,
+  ...inputs
+}: Props) {
   const result = useMemo(() => {
     try {
       return layout(text, index);
@@ -76,21 +90,50 @@ export default function Layout({ text, index, readOnly, onCommit, hints, ...inpu
       );
     }
   }, [text, index]);
-  const [selection, select] = useState<Place>({ tab: 0 });
+  const { layoutSelection, selectLayout } = useDraft();
+  const [selection, select] = useState<Place>(() => {
+    if (!('page' in result) || layoutSelection.output !== output) return { tab: 0 };
+    const tabs = result.tabs ?? [{ id: undefined, rows: result.rows ?? [] }];
+    if (layoutSelection.block) {
+      for (const [tab, group] of tabs.entries()) {
+        for (const [row, line] of group.rows.entries()) {
+          const block = line.blocks.findIndex((b) => b.id === layoutSelection.block);
+          if (block >= 0) return { tab, row, block };
+        }
+      }
+      return { tab: 0 };
+    }
+    const tab = tabs.findIndex((t) => t.id === layoutSelection.tab);
+    return tab < 0 ? { tab: 0 } : { tab, row: layoutSelection.row };
+  });
   const [kind, setKind] = useState('table');
   const [failure, setFailure] = useState<{ text: string; message: string }>();
   const [confirm, setConfirm] = useState<{ text: string; action: 'merge' | 'remove' }>();
   const drag = useRef<{ text: string; from: Place }>(null);
   const typing = useRef<string | undefined>(undefined);
-  if (!('page' in result)) return result;
-  const model = result;
-  const { tabs, page } = model;
+  const parsed = 'page' in result ? result : undefined;
+  const tabs = parsed?.tabs;
   const tab = tabs?.[selection.tab] ? selection.tab : 0;
   const active = tabs?.[tab];
-  const rows = active?.rows ?? model.rows ?? [];
+  const rows = active?.rows ?? parsed?.rows ?? [];
   const row = selection.row === undefined ? undefined : rows[selection.row];
   const block = selection.block === undefined ? undefined : row?.blocks[selection.block];
   const at: Place = { tab, row: row && selection.row, block: block && selection.block };
+  const tabId = active?.id;
+  const blockId = block?.id;
+  const rowIndex = block ? undefined : at.row;
+  useLayoutEffect(() => {
+    if (
+      layoutSelection.output !== output ||
+      layoutSelection.tab !== tabId ||
+      layoutSelection.row !== rowIndex ||
+      layoutSelection.block !== blockId
+    )
+      selectLayout({ output, tab: tabId, row: rowIndex, block: blockId });
+  }, [layoutSelection, output, tabId, rowIndex, blockId, selectLayout]);
+  if (!('page' in result)) return result;
+  const model = result;
+  const { page } = model;
   const noun = block ? 'блок' : row ? 'строку' : 'вкладку';
   const position = at.block ?? at.row ?? tab;
   const count = block ? row!.blocks.length : row ? rows.length : (tabs?.length ?? 0);

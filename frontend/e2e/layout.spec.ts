@@ -107,6 +107,10 @@ test('@F23 копия, отмена удаления вкладки, объед�
   const [first, copy] = original.tabs[1].rows[0].blocks;
   expect(copy).toEqual({ ...first, id: expect.any(String) });
   expect(copy.id).not.toBe(first.id);
+  await page
+    .getByRole('button', { name: /^Вкладка / })
+    .first()
+    .click();
   await press('Удалить вкладку');
   await expect(button(page, 'Отмена')).toBeFocused();
   await page.keyboard.press('Escape');
@@ -158,4 +162,52 @@ test('@F23 ошибка ширины и перенос между вкладка
   await expect(button(page, /^Вкладка tab_2 ·/)).toHaveAttribute('aria-pressed', 'true');
   await expect(button(page, /^Блок note ·/)).toBeVisible();
   await expect(page.getByRole('alert')).toHaveCount(0);
+});
+
+test('@R01 возврат к блоку второго выхода не меняет документ', async ({ page }) => {
+  await open(page);
+  const output = page.getByLabel('Выход отчёта');
+  await output.selectOption('second');
+  const note = button(page, /^Блок note ·/);
+  await note.click();
+  const width = page.getByLabel('Ширина блока');
+  await width.fill('5');
+  const read = page.waitForResponse('**/api/v1/reports/42');
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await read;
+  await expect(output).toHaveValue('second');
+  await expect(width).toHaveValue('5');
+  await width.press('Escape');
+  await expect(width).toHaveValue('6');
+  await expect(note).toHaveAttribute('aria-pressed', 'true');
+  await expect(button(page, 'Отменить')).toBeDisabled();
+});
+
+test('@R01 после перестановки выходов и строк на сервере выбран тот же блок', async ({ page }) => {
+  await open(page);
+  const note = button(page, /^Блок note ·/);
+  await note.click();
+  const updated = {
+    ...output,
+    properties: {
+      ...output.properties,
+      layout: { ...output.properties.layout, rows: [...rows].reverse() },
+    },
+  };
+  await page.route('**/api/v1/reports/42', (r) =>
+    r.fulfill({
+      headers: { ETag: '"2"' },
+      json: {
+        id: '42',
+        version: 2,
+        revision: 2,
+        archived: false,
+        dsl: { schema_version: 2, name: 'Sales', title: 'Продажи', nodes: [other, updated] },
+      },
+    }),
+  );
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await expect(page.getByText('Версия 2 · Ревизия 2')).toBeVisible();
+  await expect(page.getByLabel('Выход отчёта')).toHaveValue('result');
+  await expect(note).toHaveAttribute('aria-pressed', 'true');
 });

@@ -51,15 +51,14 @@ test('@F37 возврат из расписания и получателя со
   await expect(page.getByLabel('Событие')).toHaveValue('0');
   await expect(button(page, 'Удалить расписание')).toHaveCount(0);
   enabled = false;
-  const back = page.getByRole('link', { name: 'Вернуться к черновику' });
-  await back.click();
+  await page.goBack();
   await settings.click();
   await expect(schedule).toHaveAccessibleName(/выключено/);
   await expect(schedule).toBeChecked();
   await page.getByRole('link', { name: 'Открыть получателя Склад' }).click();
   await expect(page.getByLabel('Путь SMB')).toHaveValue('/data');
   await page.route(api + '?*', (r) => r.fulfill({ json: { items: [], total: 0 } }));
-  await back.click();
+  await page.goBack();
   await settings.click();
   await expect(title).toHaveValue('Отгрузки');
   await expect(destination).toBeChecked();

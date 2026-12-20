@@ -1,7 +1,23 @@
 import { createContext, useContext, type Dispatch } from 'react';
 import type { Action, Base, Draft } from './Document';
+
+export type LayoutSelection = {
+  output: string;
+  tab?: string;
+  row?: number;
+  block?: string;
+  input?: string;
+};
+export type EditorView = 'properties' | 'graph' | 'layout' | 'json';
+
 export const DraftContext = createContext<{
   draft: Draft | null;
+  view: EditorView;
+  setView: (view: EditorView) => void;
+  selectedNode: string;
+  selectNode: (id: string) => void;
+  layoutSelection: LayoutSelection;
+  selectLayout: (place: LayoutSelection) => void;
   comment: string;
   setComment: (value: string) => void;
   saveRequest: number;

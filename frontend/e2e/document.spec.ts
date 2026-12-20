@@ -1,5 +1,5 @@
 import { contracts } from './contracts';
-import { test, expect } from '@playwright/test';
+import { test, expect, type Route } from '@playwright/test';
 
 const me = {
   id: 'editor',
@@ -119,14 +119,14 @@ test('@F19 журнал, новая ревизия, отмена ухода и �
       body: `{"id":"42","dsl":${dsl},"version":1,"revision":2,"archived":false}`,
     }),
   );
-  await page.getByText('Вернуться к черновику').click();
+  await page.goBack();
   await expect(page.getByText(/Отчёт на сервере изменился/)).toBeVisible();
   await expect(source).toHaveValue('{');
   await page.getByText('Свойства', { exact: true }).click();
   await expect(title).toHaveValue('Черновик');
   await page.getByText('JSON', { exact: true }).click();
   await expect(source).toHaveValue('{');
-  await page.locator('header a[href="/profile"]').click();
+  await page.getByText('Опубликованный отчёт', { exact: true }).click();
   const dialog = page.getByRole('dialog');
   await expect(dialog.getByText('Отмена')).toBeFocused();
   await page.keyboard.press('Escape');
@@ -148,7 +148,7 @@ test('@F19 истечение сессии, возврат владельца и
   await title.fill('Секрет');
   await page.getByRole('link', { name: 'Журнал' }).click();
   active = false;
-  await page.getByText('Вернуться к черновику').click();
+  await page.goBack();
   const login = page.getByRole('button', { name: 'Войти' });
   await expect(login).toBeVisible();
   await expect(title).toHaveCount(0);
@@ -252,7 +252,7 @@ test('@F19 отмена и повтор после смены ревизии в 
       body: `{"id":"42","dsl":${dsl},"version":1,"revision":2,"archived":false}`,
     }),
   );
-  await page.getByText('Вернуться к черновику').click();
+  await page.goBack();
   await expect(title).toHaveValue('Вернуть');
   await page.keyboard.press('Control+z');
   await expect(title).toHaveValue('Продажи');
@@ -260,25 +260,18 @@ test('@F19 отмена и повтор после смены ревизии в 
   await expect(title).toHaveValue('Вернуть');
 });
 
-test('@F19 повторный переход назад после отмены и отказ от правок', async ({ page }) => {
+test('@F19 возврат через каталог сохраняет новый отчёт', async ({ page }) => {
   await page.route(/\/api\/v1\/reports\?/, (r) => r.fulfill({ json: { items: [], total: 0 } }));
   await page.goto('/reports');
   await page.getByText('Создать отчёт').click();
   const title = page.getByLabel('Заголовок', { exact: true });
   await title.fill('Проверка');
   await page.goBack();
-  const dialog = page.getByRole('dialog');
-  await dialog.getByText('Отмена').click();
-  await expect(dialog).toHaveCount(0);
-  await expect(page).toHaveURL(/\/reports\/new$/);
-  await expect(title).toHaveValue('Проверка');
-  await page.evaluate(() => history.back());
-  await dialog.getByText('Отбросить', { exact: true }).click();
   await page.getByText('Создать отчёт').click();
-  await expect(title).toHaveValue('');
+  await expect(title).toHaveValue('Проверка');
 });
 
-test('@F19 истечение входа не снимает защиту перехода назад', async ({ page }) => {
+test('@F19 истечение входа скрывает ввод при возврате в каталог', async ({ page }) => {
   let active = true;
   await page.route('**/api/v1/auth/me', (r) =>
     active ? r.fulfill({ json: me }) : r.fulfill({ status: 401 }),
@@ -292,10 +285,91 @@ test('@F19 истечение входа не снимает защиту пер
   await page.evaluate(() => window.dispatchEvent(new Event('focus')));
   await expect(page.getByRole('button', { name: 'Войти' })).toBeVisible();
   await page.goBack();
-  await expect(page).toHaveURL(/\/reports\/new$/);
-  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(page).toHaveURL(/\/reports$/);
+  await expect(title).toHaveCount(0);
   active = true;
   await page.evaluate(() => window.dispatchEvent(new Event('focus')));
-  await page.getByRole('dialog').getByText('Отмена').click();
+  await page.getByText('Создать отчёт').click();
   await expect(title).toHaveValue('Вернуть владельцу');
+});
+
+for (const tab of ['Схема', 'Макет', 'JSON'])
+  test('@R01 возврат фокуса сохраняет вкладку ' + tab, async ({ page }) => {
+    await page.setViewportSize({ width: 1338, height: 1040 });
+    const writes: string[] = [];
+    page.on('request', (r) => {
+      if (r.method() !== 'GET') writes.push(r.method());
+    });
+    await page.goto('/reports/42/edit');
+    const title = page.getByLabel('Заголовок', { exact: true });
+    const active = page.getByRole('button', { name: tab, exact: true });
+    for (const value of ['Продажи', 'Черновик']) {
+      if (value !== 'Продажи') await title.fill(value);
+      await active.click();
+      let pending!: Route;
+      await page.route(
+        '**/api/v1/auth/me',
+        (r) => {
+          pending = r;
+        },
+        { times: 1 },
+      );
+      await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+      await expect(page.getByText('Проверяем сессию…')).toBeVisible();
+      await expect(active).toHaveCount(0);
+      await pending.fulfill({ json: me });
+      await expect(active).toHaveAttribute('aria-pressed', 'true');
+      await expect(page).toHaveURL(/\/reports\/42\/edit$/);
+      await page.getByText('Свойства', { exact: true }).click();
+      await expect(title).toHaveValue(value);
+    }
+    expect(writes).toEqual([]);
+  });
+
+test('@R01 каталог сохраняет текущий документ и защищает замену', async ({ page }) => {
+  const item = {
+    id: '42',
+    name: 'Sales',
+    title: 'Продажи',
+    active: true,
+    archived: false,
+    all: true,
+    groups: [],
+    updated_at: '2026-12-01T10:00:00Z',
+  };
+  await page.route('**/api/v1/reports?*', (r) => r.fulfill({ json: { items: [item], total: 1 } }));
+  await page.goto('/reports/42/edit');
+  await page.getByText('JSON', { exact: true }).click();
+  const source = page.getByLabel('JSON отчёта');
+  await source.fill('{');
+  await page.getByRole('button', { name: 'Развернуть меню' }).click();
+  await page.locator('nav a[href="/reports"]').click();
+  const edit = page.getByText('Редактировать', { exact: true });
+  await expect(edit).toBeVisible();
+  const check = page.waitForResponse('**/api/v1/auth/me');
+  await edit.click();
+  await check;
+  await expect(source).toHaveValue('{');
+  await page.goBack();
+  await page.getByText('Создать отчёт').click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByText('Отмена').click();
+  await page.getByText('Создать отчёт').click();
+  await dialog.getByText('Отбросить', { exact: true }).click();
+  await expect(page.getByLabel('Заголовок', { exact: true })).toHaveValue('');
+});
+
+test('@R01 сохранение при замене из каталога открывает проверку текущего отчёта', async ({
+  page,
+}) => {
+  await page.route(/\/api\/v1\/reports\?/, (r) => r.fulfill({ json: { items: [], total: 0 } }));
+  await page.goto('/reports/42/edit');
+  const title = page.getByLabel('Заголовок', { exact: true });
+  await title.fill('Проверка');
+  await page.getByRole('button', { name: 'Развернуть меню' }).click();
+  await page.locator('nav a[href="/reports"]').click();
+  await page.getByText('Создать отчёт').click();
+  await page.getByRole('dialog').getByText('Сохранить', { exact: true }).click();
+  await expect(title).toHaveValue('Проверка');
+  await expect(page.getByText('Сохранить версию', { exact: true })).toBeVisible();
 });

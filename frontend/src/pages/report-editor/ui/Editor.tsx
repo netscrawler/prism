@@ -48,7 +48,8 @@ export function Editor({
   conflict?: boolean;
 }) {
   const { version } = useSessionState();
-  const { draft, dispatch, saveRequest, handledSaveRequest } = useDraft();
+  const { draft, dispatch, saveRequest, handledSaveRequest, view, setView, selectNode } =
+    useDraft();
   const [run, setRun] = useState<{
     mode: 'manual' | 'test';
     base: Draft['base'];
@@ -59,8 +60,6 @@ export function Editor({
   const { comment, setComment, saving, checking, check, current, late } = useSave(draft, version);
 
   const preview = usePreview(draft?.base, version);
-  const [view, setView] = useState(draft?.text !== draft?.buffer ? 'json' : 'properties');
-  const [selectedNode, selectNode] = useState('');
   const json = view === 'json';
   const [confirm, setConfirm] = useState<'buffer' | 'reset'>();
   const [problem, setProblem] = useState('');
@@ -421,8 +420,6 @@ export function Editor({
             preview={preview}
             edit={edit}
             showLayout={view === 'layout'}
-            selection={selectedNode}
-            select={selectNode}
             text={text}
             readOnly={!!archived || pending}
             target={current && focus && 'id' in focus ? focus : undefined}

@@ -8,10 +8,18 @@ import {
   type PropsWithChildren,
 } from 'react';
 import { useBlocker, useNavigate, useLocation } from 'react-router';
-import { dirty, DraftContext, reducer } from '../../entities/report-draft';
+import {
+  dirty,
+  DraftContext,
+  reducer,
+  type EditorView,
+  type LayoutSelection,
+} from '../../entities/report-draft';
 import { can, useSessionState } from '../../entities/session';
-import { routePattern, linkTo, UnsavedResourceContext } from '../../shared/routes';
+import { isReportPath, routePattern, linkTo, UnsavedResourceContext } from '../../shared/routes';
 import { Confirm } from '../../shared/ui/Confirm';
+
+const initialLayout: LayoutSelection = { output: '' };
 
 export function DraftProvider({ children }: PropsWithChildren) {
   const { state, version } = useSessionState();
@@ -20,6 +28,14 @@ export function DraftProvider({ children }: PropsWithChildren) {
   const { pathname } = useLocation();
   const [saveRequest, requestSave] = useState(0);
   const [stored, dispatch] = useReducer(reducer, null);
+  const [view, setView] = useState<EditorView>('properties');
+  const [selectedNode, selectNode] = useState('');
+  const [layoutSelection, selectLayout] = useState(initialLayout);
+  useLayoutEffect(() => {
+    setView('properties');
+    selectNode('');
+    selectLayout(initialLayout);
+  }, [stored?.owner, stored?.base.id]);
   const [comment, setComment] = useState('');
   useLayoutEffect(() => setComment(''), [stored?.owner, stored?.base.id, stored?.base.version]);
   const allowed =
@@ -30,8 +46,8 @@ export function DraftProvider({ children }: PropsWithChildren) {
   const current = useRef({ draft, version });
   useLayoutEffect(() => {
     current.current = { draft, version };
-    if (!draft) requestSave(0);
-  }, [draft, version]);
+    if (!draft && state.status !== 'checking') requestSave(0);
+  }, [draft, version, state.status]);
   const editorPath = draft?.base.id
     ? linkTo('/reports/:id/edit', { id: draft.base.id })
     : '/reports/new';
@@ -56,23 +72,9 @@ export function DraftProvider({ children }: PropsWithChildren) {
 
   function leavesReport(pathname: string, id = stored?.base.id) {
     if (!reportDirty || revoked) return false;
+    if (isReportPath(pathname)) return true;
     const next = routePattern(pathname);
-    if (next === '/reports/:id/access' || next === '/reports/:id/links') return false;
-    if (
-      next?.startsWith('/connections') ||
-      next?.startsWith('/secrets') ||
-      next?.startsWith('/scripts') ||
-      next?.startsWith('/recipients') ||
-      next?.startsWith('/crons') ||
-      next?.startsWith('/alert-rules') ||
-      next?.startsWith('/users') ||
-      next?.startsWith('/groups') ||
-      next?.startsWith('/ldap-') ||
-      next?.startsWith('/chats')
-    )
-      return false;
-    if (next === '/runs' || next === '/runs/:id') return false;
-    if (next === '/reports/:id/versions' || next === '/reports/:id/versions/:version') return false;
+    if (next !== '/reports/new' && next !== '/reports/:id/edit') return false;
     return pathname !== (id ? linkTo('/reports/:id/edit', { id }) : '/reports/new');
   }
   const askResource = !!resourceDirty && !discardResource;
@@ -104,6 +106,12 @@ export function DraftProvider({ children }: PropsWithChildren) {
       value={{
         draft,
         dispatch,
+        view,
+        setView,
+        selectedNode,
+        selectNode,
+        layoutSelection,
+        selectLayout,
         comment,
         setComment,
         saveRequest,
@@ -158,10 +166,13 @@ export function DraftProvider({ children }: PropsWithChildren) {
               Сохранить
             </button>
           }
-          onCancel={blocker.reset}
+          onCancel={() => {
+            blocker.reset();
+            setDiscardResource(false);
+          }}
           onConfirm={() => dispatch({ type: 'clear' })}
         >
-          <p>При переходе на другую страницу несохранённые правки будут потеряны.</p>
+          <p>Если продолжить, несохранённые правки отчёта будут потеряны.</p>
         </Confirm>
       )}
     </DraftContext.Provider>

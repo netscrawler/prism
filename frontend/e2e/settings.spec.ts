@@ -367,7 +367,7 @@ test('@F36 возврат из карточки обновляет вариан�
   await page.route('**/api/v1/recipients?*', (r) =>
     r.fulfill({ json: { total: 1, items: [{ id, name: 'office', type: 'max' }] } }),
   );
-  await page.getByRole('link', { name: 'Вернуться к черновику' }).click();
+  await page.goBack();
   await button(page, 'Свойства').click();
   await expect(field(page, 'Заголовок')).toHaveValue('Отгрузки');
   await expect(page.getByRole('checkbox', { name: /team.*нет в списке/ })).toBeChecked();

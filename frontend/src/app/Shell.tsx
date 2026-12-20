@@ -43,7 +43,7 @@ import { can, useSessionState } from '../entities/session';
 import { useDraft, dirty } from '../entities/report-draft';
 import { Confirm } from '../shared/ui/Confirm';
 import { DocumentPage } from './DocumentPage';
-import { linkTo, UnsavedResourceContext } from '../shared/routes';
+import { UnsavedResourceContext } from '../shared/routes';
 import type { Me } from '../shared/api';
 import { Avatar } from '../shared/ui/Avatar';
 import { RequestId } from '../shared/ui/RequestId';
@@ -377,32 +377,6 @@ function SessionPage({ themeButton }: { themeButton: ReactNode }) {
               node={new URLSearchParams(search).get('node_id') ?? undefined}
             />
           )}
-          {(page === 'own_runs' ||
-            page === 'connections' ||
-            page === 'secrets' ||
-            page === 'recipients' ||
-            page === 'crons' ||
-            page === 'alert-rules' ||
-            page === 'chats' ||
-            page === 'users' ||
-            page === 'groups' ||
-            page === 'ldap-mappings' ||
-            page === 'ldap-tombstones' ||
-            page === 'audit' ||
-            page === 'system' ||
-            page === 'scripts') &&
-            draft && (
-              <NavLink
-                onClick={() => void check()}
-                to={
-                  draft.base.id
-                    ? linkTo('/reports/:id/edit', { id: draft.base.id })
-                    : '/reports/new'
-                }
-              >
-                Вернуться к черновику
-              </NavLink>
-            )}
           {page === 'own_runs' &&
             (objectId ? <Run key={key} id={objectId} /> : <Journal key={key} />)}
           {(page === 'connections' ||

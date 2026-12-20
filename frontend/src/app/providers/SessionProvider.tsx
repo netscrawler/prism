@@ -2,6 +2,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { useLayoutEffect, useRef, useState, type PropsWithChildren } from 'react';
 import type { createBrowserRouter } from 'react-router';
 import { flushSync } from 'react-dom';
+import { routePattern } from '../../shared/routes';
 import { createSession, SessionScope } from '../../entities/session';
 import { setCsrfProvider, setSessionObserver } from '../../shared/api';
 
@@ -51,7 +52,12 @@ export function SessionProvider({
     const unsubscribe = router.subscribe(({ historyAction, location }) => {
       if (key === location.key) return;
       key = location.key;
-      if (historyAction === 'POP') flushSync(verify);
+      const path = routePattern(location.pathname);
+      if (
+        historyAction === 'POP' ||
+        (historyAction === 'PUSH' && (path === '/reports/:id/edit' || path === '/reports/new'))
+      )
+        flushSync(verify);
     });
     // Переход внутрь отчёта сохраняет фокус вкладки.
     let insideFrame = false;

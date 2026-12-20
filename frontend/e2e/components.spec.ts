@@ -267,9 +267,8 @@ test('@F32 возврат из справочника обновляет вар�
     r.fulfill({ json: { connections: [{ name: 'fresh', kind: 'postgres' }] } }),
   );
   await page.getByRole('link', { name: 'Справочник подключений' }).click();
-  await page.getByRole('link', { name: 'Вернуться к черновику' }).click();
-  await button(page, 'Схема').click();
-  await button(page, 'Выбрать db').click();
+  await page.goBack();
+  await expect(button(page, 'Выбрать db')).toHaveAttribute('aria-pressed', 'true');
   await expect(output).toHaveValue('changed');
   await expect(
     page.getByLabel('Подключение', { exact: true }).locator('option[value=fresh]'),

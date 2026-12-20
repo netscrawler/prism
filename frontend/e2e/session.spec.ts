@@ -475,3 +475,40 @@ test('@F04 сообщение о неподтверждённом отзыве �
   await expect(notice).toHaveCount(0);
   await expect(requestId).toHaveCount(0);
 });
+
+test('@R01 сбой проверки скрывает буфер, смена владельца удаляет его', async ({ page }) => {
+  let current = firstAccount;
+  await page.route(mePath, (r) => r.fulfill({ json: current }));
+  await page.goto('/reports/new');
+  await page.getByText('JSON', { exact: true }).click();
+  const source = page.getByLabel('JSON отчёта');
+  await source.fill('private-draft');
+  await page.route(mePath, (r) => r.fulfill({ status: 503 }), { times: 1 });
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  const retry = page.getByText('Повторить проверку');
+  await expect(retry).toBeVisible();
+  await expect(source).toHaveCount(0);
+  await retry.click();
+  await expect(source).toHaveValue('private-draft');
+  current = { ...firstAccount, id: 'other' };
+  await page.route(
+    mePath,
+    async (route) => {
+      await page.evaluate(() => {
+        const check = () => {
+          if (document.querySelector('textarea')?.value === 'private-draft')
+            document.body.dataset.leaked = 'yes';
+          requestAnimationFrame(check);
+        };
+        requestAnimationFrame(check);
+      });
+      await route.fulfill({ json: current });
+    },
+    { times: 1 },
+  );
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await expect(page.getByLabel('Заголовок', { exact: true })).toHaveValue('');
+  await page.getByText('JSON', { exact: true }).click();
+  await expect(source).not.toHaveValue('private-draft');
+  expect(await page.locator('body').getAttribute('data-leaked')).toBeNull();
+});
