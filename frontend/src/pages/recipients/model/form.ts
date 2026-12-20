@@ -1,0 +1,89 @@
+import type { Recipient, RecipientInput } from '../../../shared/api';
+import type { Failure } from '../api/recipients';
+
+export function values(recipient?: Recipient) {
+  return {
+    name: recipient?.name ?? '',
+    type: recipient?.type ?? 'tg',
+    chat_id: recipient?.chat_id ?? '',
+    thread_id: String(recipient?.thread_id ?? ''),
+    need_delete_after_end_of_day: recipient?.need_delete_after_end_of_day ?? false,
+    dest: recipient?.email?.dest.join('\n') ?? '',
+    copy: recipient?.email?.copy?.join('\n') ?? '',
+    subject: recipient?.email?.subject ?? '',
+    body: recipient?.email?.body ?? '',
+    remote_path: recipient?.remote_path ?? '',
+  };
+}
+
+export type Values = ReturnType<typeof values>;
+
+function addresses(text: string) {
+  return text
+    .split('\n')
+    .map((line) => line.trim())
+    .filter(Boolean);
+}
+
+export function toInput(input: Values): RecipientInput {
+  const { name, type, chat_id, need_delete_after_end_of_day, thread_id, remote_path } = input;
+  if (type === 'smb') return { name, type, remote_path };
+  if (type === 'email') {
+    return {
+      name,
+      type,
+      email: {
+        dest: addresses(input.dest),
+        copy: addresses(input.copy),
+        subject: input.subject,
+        body: input.body || null,
+      },
+    };
+  }
+  return {
+    name,
+    type,
+    chat_id,
+    need_delete_after_end_of_day,
+    thread_id: type === 'tg' && thread_id ? Number(thread_id) : undefined,
+  };
+}
+
+export function issuesFor(input: Values, validate: boolean, failure?: Failure) {
+  const issues = (failure?.fields ?? []).map((field) => {
+    const key = (field.path || field.field || '').replace(/^\/?(email\/)?/, '');
+    let message = field.message ?? field.code;
+    if (key === 'chat_id') message = 'Выберите существующий чат выбранного канала.';
+    if (key === 'thread_id' && input.type === 'max') message = 'MAX не поддерживает темы.';
+    if (key === 'dest' || key === 'copy')
+      message = 'Укажите по одному адресу в строке без имени получателя.';
+    if (message === 'Invalid email template')
+      message = 'Ошибка шаблона. Проверьте синтаксис выражений.';
+    return { key, message };
+  });
+  if (failure?.error === 'entity_key_conflict')
+    issues.push({ key: 'name', message: 'Получатель с таким именем уже существует.' });
+  if (!validate) return issues;
+  const { name, type, thread_id } = input;
+  if (
+    !name ||
+    Array.from(name).length > 128 ||
+    /^\p{White_Space}|\p{White_Space}$|\p{Cc}/u.test(name)
+  )
+    issues.push({
+      key: 'name',
+      message: 'Введите от 1 до 128 символов без пробелов по краям и управляющих символов.',
+    });
+  if ((type === 'tg' || type === 'max') && !input.chat_id)
+    issues.push({ key: 'chat_id', message: 'Выберите чат.' });
+  if (type === 'tg' && thread_id && (!/^\d+$/.test(thread_id) || Number(thread_id) > 2147483647))
+    issues.push({ key: 'thread_id', message: 'Введите целое число от 0 до 2147483647.' });
+  if (type === 'email') {
+    if (!input.dest.trim())
+      issues.push({ key: 'dest', message: 'Укажите хотя бы одного адресата.' });
+    if (!input.subject.trim()) issues.push({ key: 'subject', message: 'Укажите тему письма.' });
+  }
+  if (type === 'smb' && (!input.remote_path.trim() || input.remote_path.includes('\0')))
+    issues.push({ key: 'remote_path', message: 'Укажите путь SMB без нулевого символа.' });
+  return issues;
+}

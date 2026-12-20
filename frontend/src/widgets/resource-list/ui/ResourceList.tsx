@@ -7,12 +7,14 @@ import { useListReturn, useSessionState } from '../../../entities/session';
 import {
   pageParams,
   type Chat,
+  type Recipient,
   type ConnectionKind,
   type Connection,
   type ListConnectionsData,
   type ScriptListItem,
   type SecretMetadata,
 } from '../../../shared/api';
+import { channels } from '../../../shared/recipients';
 import { linkTo } from '../../../shared/routes';
 import { Reports } from '../../../shared/ui/Reports';
 import { RequestId } from '../../../shared/ui/RequestId';
@@ -37,6 +39,15 @@ const sections = {
     column: 'Хост',
     origin: { fromSecrets: true },
   },
+  recipients: {
+    title: 'Получатели',
+    create: 'Создать получателя',
+    search: 'Имя получателя',
+    loading: 'Загружаем получателей…',
+    empty: 'Получателей пока нет.',
+    column: 'Канал',
+    origin: { fromRecipients: true },
+  },
   chats: {
     title: 'Чаты',
     create: 'Создать чат',
@@ -57,7 +68,7 @@ const sections = {
   },
 };
 
-type Resource = Chat | Connection | SecretMetadata | ScriptListItem;
+type Resource = Recipient | Chat | Connection | SecretMetadata | ScriptListItem;
 
 type Props = {
   admin: boolean;
@@ -77,7 +88,9 @@ const empty: Filters = { q: '', kind: '' };
 
 export function ResourceList({ admin, section, kindNames, read }: Props) {
   const labels = sections[section];
-  const { version } = useSessionState();
+  const { version, state, clearFailure } = useSessionState();
+  const path = '/api/v1/' + section;
+  const denied = state.failure?.path === path;
   const { saved, remember, restore } = useListReturn<Filters>(version);
   const [filters, setFilters] = useState(saved?.filters ?? empty);
   const [page, setPage] = useState(saved?.page ?? 1);
@@ -89,7 +102,7 @@ export function ResourceList({ admin, section, kindNames, read }: Props) {
   const result = useQuery({
     queryKey: [section, version, query],
     queryFn: ({ signal }) => read(query, signal),
-    enabled: ready,
+    enabled: ready && !denied,
     gcTime: 0,
     retry: false,
   });
@@ -154,12 +167,15 @@ export function ResourceList({ admin, section, kindNames, read }: Props) {
           </label>
         )}
         {(filters.q || filters.kind) && <button onClick={() => change(empty)}>Сбросить</button>}
-        <button disabled={!ready || result.isFetching} onClick={() => void result.refetch()}>
+        <button
+          disabled={!ready || result.isFetching}
+          onClick={() => (denied ? clearFailure(path) : void result.refetch())}
+        >
           <RefreshCw size={15} aria-hidden />
           Обновить
         </button>
       </div>
-      {error ? (
+      {denied ? null : error ? (
         <div role="alert">
           <CircleAlert size={15} aria-hidden /> {error.message}
           {'requestId' in error && typeof error.requestId === 'string' && (
@@ -214,7 +230,7 @@ export function ResourceList({ admin, section, kindNames, read }: Props) {
                       state={labels.origin}
                       onClick={(e) => remember(e.currentTarget.id, filters, page)}
                     >
-                      {'chat_id' in row ? (
+                      {'channel' in row ? (
                         <span>
                           {row.title && row.title + ' · '}
                           {row.channel === 'tg' ? 'Telegram' : 'Max'} <code>{row.chat_id}</code>
@@ -237,7 +253,7 @@ export function ResourceList({ admin, section, kindNames, read }: Props) {
 }
 
 function description(row: Resource, kindNames: Props['kindNames']) {
-  if ('chat_id' in row) {
+  if ('channel' in row) {
     const Icon = row.active ? CircleCheck : CircleMinus;
     return (
       <>
@@ -245,6 +261,7 @@ function description(row: Resource, kindNames: Props['kindNames']) {
       </>
     );
   }
+  if ('type' in row) return channels[row.type];
   if ('kind' in row) return kindNames?.[row.kind];
   if ('host' in row) return row.host;
   return <Reports reports={row.usage} />;

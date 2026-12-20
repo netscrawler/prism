@@ -4,6 +4,7 @@ import {
   CircleAlert,
   Cable,
   MessageSquare,
+  Send,
   FileCode2,
   KeyRound,
   LockKeyhole,
@@ -44,6 +45,7 @@ import {
   Connections,
   Secrets,
   Chats,
+  Recipients,
   Scripts,
   Journal,
   Run,
@@ -202,6 +204,7 @@ function SessionPage({ themeButton }: { themeButton: ReactNode }) {
             '/secrets': LockKeyhole,
             '/scripts': FileCode2,
             '/chats': MessageSquare,
+            '/recipients': Send,
           }[path];
           return (
             <NavLink key={path} to={path} onClick={() => drawer.current?.close()}>
@@ -353,6 +356,7 @@ function SessionPage({ themeButton }: { themeButton: ReactNode }) {
           {(page === 'own_runs' ||
             page === 'connections' ||
             page === 'secrets' ||
+            page === 'recipients' ||
             page === 'chats' ||
             page === 'scripts') &&
             draft && (
@@ -377,6 +381,10 @@ function SessionPage({ themeButton }: { themeButton: ReactNode }) {
             (page === 'checking' && version > 0 && pathname.startsWith('/secrets/'))) && (
             <Secrets key={key} id={objectId} />
           )}
+          {(page === 'recipients' ||
+            ((page === 'checking' || page === 'unavailable') &&
+              version > 0 &&
+              pathname.startsWith('/recipients/'))) && <Recipients key={key} id={objectId} />}
           {(page === 'chats' ||
             ((page === 'checking' || page === 'unavailable') &&
               version > 0 &&

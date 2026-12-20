@@ -223,7 +223,14 @@ test('@F35 при удалении новые связи появляются п
       usedNow = true;
       return r.fulfill({
         status: 409,
-        json: { error: 'resource_in_use', truncated: true, dependencies: [{ type: 'run', id }] },
+        json: {
+          error: 'resource_in_use',
+          truncated: true,
+          dependencies: [
+            { type: 'run', id },
+            { type: 'recipient', id },
+          ],
+        },
       });
     }
     return r.fulfill({ status: 204 });
@@ -235,7 +242,14 @@ test('@F35 при удалении новые связи появляются п
     await expect(dialog.getByRole('button', { name: 'Отмена' })).toBeFocused();
     await dialog.getByRole('button', { name: 'Удалить чат' }).click();
     if (attempt === 1) {
-      await expect(page.getByText('Диспетчеры')).toBeVisible();
+      await expect(page.getByRole('link', { name: 'Диспетчеры' })).toHaveAttribute(
+        'href',
+        '/recipients/' + id,
+      );
+      await expect(page.getByRole('link', { name: 'Получатель ' + id })).toHaveAttribute(
+        'href',
+        '/recipients/' + id,
+      );
       await expect(page.getByText('Дежурные')).toBeVisible();
       await expect(page.getByText('Показаны не все зависимости.')).toBeVisible();
       await expect(page.getByRole('link', { name: /Запуск 000/ })).toBeVisible();

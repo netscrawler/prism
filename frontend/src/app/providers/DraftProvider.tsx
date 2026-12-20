@@ -62,6 +62,7 @@ export function DraftProvider({ children }: PropsWithChildren) {
       next?.startsWith('/connections') ||
       next?.startsWith('/secrets') ||
       next?.startsWith('/scripts') ||
+      next?.startsWith('/recipients') ||
       next?.startsWith('/chats')
     )
       return false;
@@ -74,7 +75,9 @@ export function DraftProvider({ children }: PropsWithChildren) {
     if (nextLocation.pathname === '/login') return false;
     const created =
       historyAction === 'REPLACE' &&
-      (pathname === '/scripts/new' || pathname === '/chats/new') &&
+      (pathname === '/scripts/new' ||
+        pathname === '/chats/new' ||
+        pathname === '/recipients/new') &&
       nextLocation.state?.created;
     return (
       (askResource && !created) ||

@@ -7,9 +7,10 @@ import { RequestId } from './RequestId';
 type Failure = ReturnType<typeof apiError>;
 
 const paths = {
-  report: '/reports/:id/edit',
-  connection: '/connections/:id',
-  run: '/runs/:id',
+  report: ['Отчёт', '/reports/:id/edit'],
+  connection: ['Подключение', '/connections/:id'],
+  run: ['Запуск', '/runs/:id'],
+  recipient: ['Получатель', '/recipients/:id'],
 } as const;
 
 export function CommandError({ failure }: { failure: Failure }) {
@@ -24,12 +25,12 @@ export function CommandError({ failure }: { failure: Failure }) {
       {failure.status === 429 && wait > 0 && ' Повторите через ' + wait + ' с.'}
       {failure.dependencies.map(({ type, id }) => (
         <div key={type + id}>
-          {type === 'report' || type === 'connection' || type === 'run' ? (
-            <Link to={linkTo(paths[type], { id })}>
-              {type === 'report' ? 'Отчёт' : type === 'connection' ? 'Подключение' : 'Запуск'} {id}
-            </Link>
+          {type === 'alert_rule' ? (
+            'Правило оповещений ' + id
           ) : (
-            id
+            <Link to={linkTo(paths[type][1], { id })}>
+              {paths[type][0]} {id}
+            </Link>
           )}
         </div>
       ))}

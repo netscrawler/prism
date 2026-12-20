@@ -1,9 +1,12 @@
 import { useQuery } from '@tanstack/react-query';
 import { useSessionState } from '../../../entities/session';
-import { listCrons, type Cron } from '../../../shared/api';
+import { pages, listCrons, type Cron } from '../../../shared/api';
 import { RequestId } from '../../../shared/ui/RequestId';
-import { pages } from '../api/pages';
-import { channels, recipientsList } from '../api/recipientsList';
+import { Link } from 'react-router';
+import { linkTo } from '../../../shared/routes';
+import { channels } from '../../../shared/recipients';
+import styles from './Editor.module.css';
+import { recipientsList } from '../api/recipientsList';
 
 type Props = {
   recipients: string[];
@@ -13,10 +16,11 @@ type Props = {
 };
 
 export function DeliverySettings({ recipients, crons, blocked, onChange }: Props) {
-  const { version, clearFailure } = useSessionState();
+  const { version, state, clearFailure } = useSessionState();
   const options = { retry: false, gcTime: 0, refetchOnWindowFocus: true };
   const people = useQuery({
     ...options,
+    enabled: state.failure?.path !== '/api/v1/recipients',
     queryKey: ['recipients', version],
     queryFn: ({ signal }) => recipientsList(signal),
   });
@@ -33,17 +37,18 @@ export function DeliverySettings({ recipients, crons, blocked, onChange }: Props
     const cron = key === 'crons';
     const selected = cron ? crons : recipients;
     const { data, error, isFetching } = cron ? schedules : people;
-    const choices = new Map<string, string>();
+    const choices = new Map<string, { label: string; id?: string }>();
     if (!error)
       for (const row of data ?? []) {
-        choices.set(
-          row.name,
-          'type' in row
-            ? channels[row.type]
-            : (row.enabled ? 'включено' : 'выключено') +
+        choices.set(row.name, {
+          id: 'type' in row ? row.id : undefined,
+          label:
+            'type' in row
+              ? channels[row.type]
+              : (row.enabled ? 'включено' : 'выключено') +
                 ' · ' +
                 (row.event_type === 0 ? 'генерация отчёта' : 'удаление сообщений'),
-        );
+        });
       }
     const names = new Set([...choices.keys(), ...selected]);
     return (
@@ -71,24 +76,35 @@ export function DeliverySettings({ recipients, crons, blocked, onChange }: Props
           const checked = index !== -1;
           const conflict = cron && blocked && checked;
           const missing = !!data && !error && !choices.has(name);
+          const choice = choices.get(name);
           return (
-            <label key={name}>
-              <input
-                type="checkbox"
-                name={checked ? '/' + key + '/' + index : undefined}
-                checked={checked}
-                disabled={cron && blocked && !checked}
-                aria-invalid={conflict || missing}
-                onChange={() =>
-                  onChange(
-                    key,
-                    checked ? selected.filter((item) => item !== name) : [...selected, name],
-                  )
-                }
-              />
-              {name} · {choices.get(name) ?? (missing ? 'нет в списке' : 'не проверено')}
-              {conflict && ' · Конфликт. Снимите расписание или задайте значение по умолчанию.'}
-            </label>
+            <div key={name} className={styles.delivery}>
+              <label>
+                <input
+                  type="checkbox"
+                  name={checked ? '/' + key + '/' + index : undefined}
+                  checked={checked}
+                  disabled={cron && blocked && !checked}
+                  aria-invalid={conflict || missing}
+                  onChange={() =>
+                    onChange(
+                      key,
+                      checked ? selected.filter((item) => item !== name) : [...selected, name],
+                    )
+                  }
+                />
+                {name} · {choice?.label ?? (missing ? 'нет в списке' : 'не проверено')}
+                {conflict && ' · Конфликт. Снимите расписание или задайте значение по умолчанию.'}
+              </label>
+              {choice?.id && (
+                <Link
+                  to={linkTo('/recipients/:id', { id: choice.id })}
+                  aria-label={'Открыть получателя ' + name}
+                >
+                  Открыть
+                </Link>
+              )}
+            </div>
           );
         })}
       </fieldset>

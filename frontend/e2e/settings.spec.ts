@@ -63,7 +63,7 @@ async function open(page: Page, overrides = {}, archived = false) {
       json: {
         total: 2,
         items: [
-          { name: 'team', type: 'tg' },
+          { id: '00000000-0000-4000-8000-000000000002', name: 'team', type: 'tg' },
           { name: 'mail', type: 'email' },
         ],
       },
@@ -338,4 +338,36 @@ test('@F22 исправление срока кэша сбрасывает се�
   await ttl.fill('1');
   await expect(ttl).toHaveAttribute('aria-invalid', 'false');
   await expect(ttl).toHaveAccessibleDescription('');
+});
+
+test('@F36 возврат из карточки обновляет варианты, сохраняет заголовок и выбор', async ({
+  page,
+}) => {
+  const id = '00000000-0000-4000-8000-000000000002';
+  await open(page);
+  await field(page, 'Заголовок').fill('Отгрузки');
+  await page.getByRole('checkbox', { name: /team.*Telegram/ }).check();
+  await page.route('**/api/v1/recipients/' + id, (r) =>
+    r.fulfill({
+      headers: { ETag: '"1"' },
+      json: {
+        id,
+        name: 'team',
+        revision: 1,
+        type: 'smb',
+        remote_path: '/data',
+        usages: { reports: [] },
+      },
+    }),
+  );
+  await page.getByRole('link', { name: 'Открыть получателя team' }).click();
+  await expect(page.getByLabel('Путь SMB')).toHaveValue('/data');
+  await page.route('**/api/v1/recipients?*', (r) =>
+    r.fulfill({ json: { total: 1, items: [{ id, name: 'office', type: 'max' }] } }),
+  );
+  await page.getByRole('link', { name: 'Вернуться к черновику' }).click();
+  await button(page, 'Свойства').click();
+  await expect(field(page, 'Заголовок')).toHaveValue('Отгрузки');
+  await expect(page.getByRole('checkbox', { name: /team.*нет в списке/ })).toBeChecked();
+  await expect(page.getByRole('link', { name: 'Открыть получателя office' })).toBeVisible();
 });

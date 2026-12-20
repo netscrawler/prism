@@ -1,11 +1,14 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { expect, it, vi } from 'vitest';
-import { pages } from '../api/pages';
+import { pages } from '../../../shared/api';
+import { MemoryRouter } from 'react-router';
 import { DeliverySettings } from './DeliverySettings';
 
 vi.hoisted(() => vi.stubGlobal('location', new URL('https://cabinet.test/')));
-vi.mock('../../../entities/session', () => ({ useSessionState: () => ({ version: 1 }) }));
+vi.mock('../../../entities/session', () => ({
+  useSessionState: () => ({ version: 1, state: {} }),
+}));
 
 it('читает до total и отказывает при обрыве пагинации', async () => {
   const page = vi.fn(async ({ offset }: { offset: number }) => ({
@@ -22,16 +25,22 @@ it('сохраняет исчезнувшее имя и разрешает сн�
   const render = (blocked: boolean) =>
     renderToStaticMarkup(
       <QueryClientProvider client={client}>
-        <DeliverySettings
-          recipients={['old']}
-          crons={['daily']}
-          blocked={blocked}
-          onChange={vi.fn()}
-        />
+        <MemoryRouter>
+          <DeliverySettings
+            recipients={['old']}
+            crons={['daily']}
+            blocked={blocked}
+            onChange={vi.fn()}
+          />
+        </MemoryRouter>
       </QueryClientProvider>,
     );
   expect(render(true)).toContain('Загрузка');
+  const id = '00000000-0000-4000-8000-000000000002';
+  client.setQueryData(['recipients', 1], [{ id, name: 'old', type: 'tg' }]);
+  expect(render(true)).toContain('/recipients/' + id);
   client.setQueryData(['recipients', 1], []);
+  expect(render(true)).not.toContain('/recipients/' + id);
   client.setQueryData(
     ['crons', 1],
     [

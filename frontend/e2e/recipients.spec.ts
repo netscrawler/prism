@@ -1,0 +1,481 @@
+import { expect, test, type Page } from '@playwright/test';
+import { id, session } from './lua-fixture';
+
+const api = '**/api/v1/recipients';
+const name = 'Смена';
+const headers = { ETag: '"recipient-v1"' };
+const smb = { id, name, revision: 1, type: 'smb', remote_path: '/logs', usages: { reports: [] } };
+const tg = {
+  id,
+  channel: 'tg',
+  chat_id: '-123',
+  type: 'group',
+  title: 'Дежурные',
+  active: true,
+  revision: 1,
+};
+const max = { ...tg, id: '00000000-0000-4000-8000-000000000003', channel: 'max' };
+
+async function create(page: Page) {
+  await session(page, 'admin');
+  await page.route('**/api/v1/chats?*', (r) => r.fulfill({ json: { items: [tg, max], total: 2 } }));
+  await page.goto('/recipients/new');
+  await expect(page.getByLabel('Имя')).toBeVisible();
+  await page.getByLabel('Имя').fill(name);
+  return page.getByRole('button', { name: 'Создать получателя' });
+}
+
+test('@F36 ошибка шаблона, несовместимый чат, MAX без темы и скрытых полей', async ({ page }) => {
+  const submit = await create(page);
+  const channel = page.getByLabel('Канал');
+  const chat = page.getByRole('combobox', { name: /^Чат/ });
+  let maxAttempt = 0;
+  await page.route(api, (r) => {
+    const input = r.request().postDataJSON();
+    if (input.type === 'email')
+      return r.fulfill({
+        status: 422,
+        json: {
+          error: 'validation_failed',
+          fields: [{ path: '/email/body', code: 'invalid', message: 'Invalid email template' }],
+        },
+      });
+    expect(input).toEqual({
+      name,
+      type: 'max',
+      chat_id: max.id,
+      need_delete_after_end_of_day: false,
+    });
+    if (++maxAttempt <= 2)
+      return r.fulfill({
+        status: 422,
+        json: {
+          error: 'validation_failed',
+          fields: [{ path: maxAttempt === 1 ? '/chat_id' : '/thread_id', code: 'invalid' }],
+        },
+      });
+    return r.fulfill({ status: 201, json: { ...input, id, revision: 1 } });
+  });
+  await page.route(api + '/*', (r) =>
+    r.fulfill({
+      headers,
+      json: {
+        id,
+        name,
+        type: 'max',
+        chat_id: max.id,
+        revision: 1,
+        need_delete_after_end_of_day: false,
+        usages: { reports: [] },
+      },
+    }),
+  );
+  await channel.selectOption('email');
+  await page.getByLabel('Адресаты').fill('to@example.org');
+  await page.getByLabel('Тема письма').fill('Новости');
+  const body = page.getByLabel('Шаблон письма');
+  await body.fill('<img id="unsafe">{{');
+  await submit.click();
+  await page.getByRole('button', { name: /Ошибка шаблона/ }).click();
+  await expect(body).toBeFocused();
+  await expect(body).toHaveValue('<img id="unsafe">{{');
+  await expect(page.locator('#unsafe')).toHaveCount(0);
+  await channel.selectOption('tg');
+  await chat.selectOption(tg.id);
+  await page.getByLabel('ID темы').fill('42');
+  await channel.selectOption('max');
+  await chat.selectOption(max.id);
+  await expect(chat.locator('option[value="' + tg.id + '"]')).toHaveCount(0);
+  await expect(page.getByLabel('ID темы')).toHaveCount(0);
+  await submit.click();
+  await expect(chat).toHaveAttribute('aria-invalid', 'true');
+  await submit.click();
+  await expect(
+    page.getByRole('listitem').filter({ hasText: 'MAX не поддерживает темы.' }),
+  ).toBeVisible();
+  await submit.click();
+  await expect(page).toHaveURL('/recipients/' + id);
+});
+
+test('@F36 PUT показывает затронутые отчёты', async ({ page }) => {
+  const submit = await create(page);
+  await page.route(api, (r) => {
+    expect(r.request().postDataJSON()).toEqual({ name, type: 'smb', remote_path: '/logs' });
+    return r.fulfill({ status: 201, json: smb });
+  });
+  let current = smb;
+  await page.route(api + '/' + id, (r) => {
+    if (r.request().method() === 'GET') return r.fulfill({ headers, json: current });
+    expect(r.request().method()).toBe('PUT');
+    expect(r.request().headers()['if-match']).toBe(headers.ETag);
+    expect(r.request().postDataJSON()).toEqual({ name, type: 'smb', remote_path: '/new' });
+    current = { ...smb, revision: 2, remote_path: '/new' };
+    return r.fulfill({
+      json: { ...current, affected_reports: [{ id, name: 'Утро', archived: true }] },
+    });
+  });
+  await page.getByLabel('Канал').selectOption('smb');
+  await page.getByLabel('Путь SMB').fill('/logs');
+  await submit.click();
+  await expect(page).toHaveURL('/recipients/' + id);
+  await expect(page.getByLabel('Путь SMB')).toHaveValue('/logs');
+  await page.getByLabel('Путь SMB').fill('/new');
+  await page.getByRole('button', { name: 'Сохранить', exact: true }).click();
+  await expect(page.getByText('Затронутые отчёты')).toBeVisible();
+  await expect(page.getByText(/Утро/)).toBeVisible();
+});
+
+test('@F36 поиск, пустой список, возврат к строке и просмотр редактором', async ({ page }) => {
+  await session(page);
+  await page.route(api + '?*', (r) => {
+    const params = new URL(r.request().url()).searchParams;
+    expect(params.get('limit')).toBe('50');
+    const items =
+      params.get('q') === name ? [{ id, name, revision: 1, type: 'tg', chat_id: tg.id }] : [];
+    return r.fulfill({ json: { total: items.length, items } });
+  });
+  await page.route('**/api/v1/chats?*', (r) => r.fulfill({ json: { items: [tg], total: 1 } }));
+  await page.route(api + '/' + id, (r) =>
+    r.fulfill({
+      headers,
+      json: {
+        id,
+        name,
+        type: 'tg',
+        revision: 1,
+        chat_id: tg.id,
+        need_delete_after_end_of_day: true,
+        usages: { reports: [{ id, name: 'Утро', archived: true }], run_ids: [id] },
+      },
+    }),
+  );
+  await page.goto('/recipients');
+  await expect(page.getByText('Получателей пока нет.')).toBeVisible();
+  const search = page.getByRole('searchbox');
+  await search.fill(name);
+  const link = page.getByRole('link', { name, exact: true });
+  await link.click();
+  await expect(page.getByRole('combobox', { name: /^Чат/ })).toBeDisabled();
+  await page.setViewportSize({ width: 360, height: 800 });
+  await expect(page.getByText(tg.chat_id, { exact: true })).toBeVisible();
+  await expect(page.getByText(/В архиве/)).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Открыть чат' })).toHaveAttribute(
+    'href',
+    '/chats/' + tg.id,
+  );
+  await expect(page.getByRole('link', { name: /Запуск 000/ })).toHaveAttribute(
+    'href',
+    '/runs/' + id,
+  );
+  await expect(page.getByRole('button', { name: /Сохранить|Удалить получателя/ })).toHaveCount(0);
+  await page.getByRole('button', { name: 'К получателям' }).click();
+  await expect(search).toHaveValue(name);
+  await expect(link).toBeFocused();
+  await expect(page.getByRole('link', { name: 'Создать получателя' })).toHaveCount(0);
+});
+
+test('@F36 зритель не получает данные по прямой ссылке', async ({ page }) => {
+  await session(page, 'viewer');
+  let reads = 0;
+  await page.route(api + '**', (r) => {
+    reads++;
+    return r.abort();
+  });
+  await page.route('**/api/v1/reports?*', (r) => r.fulfill({ json: { total: 0, items: [] } }));
+  await page.goto('/recipients/' + id);
+  await expect(page).toHaveURL(/\/reports$/);
+  await expect(page.getByRole('link', { name: 'Получатели' })).toHaveCount(0);
+  expect(reads).toBe(0);
+});
+
+for (const type of ['tg', 'max', 'email']) {
+  test('@F36 создание и правка ' + type + ' с полным набором полей', async ({ page }) => {
+    const submit = await create(page);
+    const email = {
+      dest: ['to@example.org', 'other@example.org'],
+      copy: ['cc@example.org'],
+      subject: 'Утро',
+      body: 'Добрый день',
+    };
+    const input =
+      type === 'email'
+        ? { name, type, email }
+        : {
+            name,
+            type,
+            chat_id: type === 'tg' ? tg.id : max.id,
+            need_delete_after_end_of_day: true,
+            ...(type === 'tg' ? { thread_id: 2147483647 } : {}),
+          };
+    const updated =
+      type === 'email'
+        ? { name, type, email: { ...email, subject: 'Вечер' } }
+        : { ...input, need_delete_after_end_of_day: false };
+    let saved = false;
+    await page.route(api, (r) => {
+      expect(r.request().postDataJSON()).toEqual(input);
+      return r.fulfill({ status: 201, json: { ...input, id, revision: 1 } });
+    });
+    await page.route(api + '/' + id, (r) => {
+      if (r.request().method() === 'PUT') {
+        expect(r.request().headers()['if-match']).toBe(headers.ETag);
+        expect(r.request().postDataJSON()).toEqual(updated);
+        saved = true;
+      }
+      return r.fulfill({
+        headers,
+        json: {
+          ...(saved ? updated : input),
+          id,
+          revision: saved ? 2 : 1,
+          usages: { reports: [] },
+        },
+      });
+    });
+    await page.getByLabel('Канал').selectOption(type);
+    if (type === 'email') {
+      await page.getByLabel('Адресаты').fill(email.dest.join('\n'));
+      await page.getByLabel('Копии').fill(email.copy.join('\n'));
+      await page.getByLabel('Тема письма').fill(email.subject);
+      await page.getByLabel('Шаблон письма').fill(email.body);
+    } else {
+      await page
+        .getByRole('combobox', { name: /^Чат/ })
+        .selectOption(type === 'tg' ? tg.id : max.id);
+      await page.getByLabel('Удалять в конце дня').check();
+      if (type === 'tg') {
+        const thread = page.getByLabel('ID темы');
+        await thread.fill('2147483648');
+        await submit.click();
+        await expect(thread).toHaveAttribute('aria-invalid', 'true');
+        await thread.fill('2147483647');
+      }
+    }
+    await submit.click();
+    await expect(page).toHaveURL('/recipients/' + id);
+    await expect(page.getByLabel('Канал')).toBeDisabled();
+    await expect(page.getByLabel('Имя')).not.toBeEditable();
+    if (type === 'email') await page.getByLabel('Тема письма').fill('Вечер');
+    else await page.getByLabel('Удалять в конце дня').uncheck();
+    await page.getByRole('button', { name: 'Сохранить', exact: true }).click();
+    await expect(page.getByText('Ревизия 2')).toBeVisible();
+    expect(saved).toBe(true);
+  });
+}
+
+test('@F36 SMB после дубликата сверяет потерянный ответ по точному имени', async ({ page }) => {
+  const submit = await create(page);
+  let attempts = 0;
+  await page.route(api, (r) => {
+    expect(r.request().postDataJSON()).toEqual({ name, type: 'smb', remote_path: '/logs' });
+    if (++attempts === 1) return r.fulfill({ status: 409, json: { error: 'entity_key_conflict' } });
+    return r.abort();
+  });
+  await page.route(api + '?*', (r) =>
+    r.fulfill({ json: { items: [{ ...smb, id: max.id, name: 'Смена 2' }, smb], total: 2 } }),
+  );
+  await page.getByLabel('Канал').selectOption('smb');
+  await page.getByLabel('Путь SMB').fill('/logs');
+  await submit.click();
+  await expect(page.getByText(/уже существует/).first()).toBeVisible();
+  await expect(page.getByLabel('Путь SMB')).toHaveValue('/logs');
+  await submit.click();
+  await expect(page.getByRole('link', { name: /Открыть получателя/ })).toHaveAttribute(
+    'href',
+    '/recipients/' + id,
+  );
+  await expect(submit).toBeDisabled();
+  expect(attempts).toBe(2);
+});
+
+for (const status of [409, 428]) {
+  test('@F36 ' + status + ' требует явного переноса правок и нового If-Match', async ({ page }) => {
+    await session(page, 'admin');
+    let writes = 0;
+    await page.route(api + '/' + id, (r) => {
+      if (r.request().method() === 'GET')
+        return r.fulfill({
+          headers: writes ? { ETag: '"latest"' } : headers,
+          json: {
+            ...smb,
+            revision: writes + 1,
+            remote_path: ['/logs', '/server', '/mine'][writes],
+          },
+        });
+      if (++writes === 1)
+        return r.fulfill({
+          status,
+          json: { error: status === 409 ? 'version_conflict' : 'precondition_required' },
+        });
+      expect(r.request().headers()['if-match']).toBe('"latest"');
+      expect(r.request().postDataJSON()).toEqual({ name, type: 'smb', remote_path: '/mine' });
+      return r.fulfill({ json: { ...smb, revision: 3, remote_path: '/mine' } });
+    });
+    await page.goto('/recipients/' + id);
+    const path = page.getByLabel('Путь SMB');
+    await path.fill('/mine');
+    await page.getByRole('button', { name: 'К получателям' }).click();
+    await page.getByRole('dialog').getByRole('button', { name: 'Отмена' }).click();
+    const save = page.getByRole('button', { name: 'Сохранить', exact: true });
+    await save.click();
+    await expect(page.getByText(/\/server/).first()).toBeVisible();
+    await expect(path).toHaveValue('/mine');
+    await page.getByRole('button', { name: 'Перенести изменения' }).click();
+    expect(writes).toBe(1);
+    await save.click();
+    await expect(page.getByText('Получатель сохранён.')).toBeVisible();
+    expect(writes).toBe(2);
+  });
+}
+
+test('@F36 правило блокирует удаление, после снятия связи опустевшая страница закрывается', async ({
+  page,
+}) => {
+  await session(page, 'admin');
+  let deletes = 0;
+  const offsets: string[] = [];
+  await page.route(api + '?*', (r) => {
+    const offset = new URL(r.request().url()).searchParams.get('offset');
+    if (deletes === 2) offsets.push(offset ?? '0');
+    const items =
+      offset === '50' ? (deletes === 2 ? [] : [smb]) : [{ ...smb, id: max.id, name: 'Первый' }];
+    return r.fulfill({ json: { items, total: deletes === 2 ? 50 : 51 } });
+  });
+  await page.route(api + '/' + id, (r) => {
+    if (r.request().method() === 'GET') return r.fulfill({ headers, json: smb });
+    expect(r.request().method()).toBe('DELETE');
+    expect(r.request().headers()['if-match']).toBe(headers.ETag);
+    if (++deletes === 1)
+      return r.fulfill({
+        status: 409,
+        json: {
+          error: 'resource_in_use',
+          dependencies: [{ type: 'alert_rule', id: max.id }],
+          truncated: true,
+        },
+      });
+    return r.fulfill({ status: 204 });
+  });
+  await page.goto('/recipients');
+  await page.getByRole('button', { name: 'Далее' }).click();
+  await page.getByRole('link', { name, exact: true }).click();
+  const remove = { name: 'Удалить получателя' };
+  for (let attempt = 1; attempt <= 2; attempt++) {
+    await page.getByRole('button', remove).click();
+    const dialog = page.getByRole('dialog');
+    await expect(dialog).toContainText(name);
+    await expect(dialog.getByRole('button', { name: 'Отмена' })).toBeFocused();
+    await dialog.getByRole('button', remove).click();
+    if (attempt === 1) {
+      const error = page.getByRole('alert').filter({ hasText: max.id });
+      await expect(error).toContainText(/правил/i);
+      await expect(page.getByText('Показаны не все зависимости.')).toBeVisible();
+    }
+  }
+  await expect(page.getByRole('link', { name: 'Первый' })).toBeVisible();
+  expect(deletes).toBe(2);
+  expect(offsets).toEqual(['50', '0']);
+});
+
+test('@F36 без управления рассылками поля письма доступны только для чтения', async ({ page }) => {
+  await session(page);
+  await page.route(api + '/' + id, (r) =>
+    r.fulfill({
+      headers,
+      json: {
+        id,
+        name,
+        type: 'email',
+        revision: 1,
+        email: {
+          dest: ['to@example.org'],
+          copy: ['cc@example.org'],
+          subject: 'Утро',
+          body: 'Итоги дня',
+        },
+        usages: { reports: [] },
+      },
+    }),
+  );
+  await page.goto('/recipients/' + id);
+  await expect(page.getByLabel('Шаблон письма')).toHaveValue('Итоги дня');
+  for (const label of ['Адресаты', 'Копии', 'Тема письма', 'Шаблон письма'])
+    await expect(page.getByLabel(label)).not.toBeEditable();
+});
+
+test('@F36 после обновления CSRF только ручной повтор снимает ошибку записи', async ({ page }) => {
+  await session(page, 'admin');
+  const canonical = 'ab000000-0000-4000-8000-000000000002';
+  let current = { ...smb, id: canonical };
+  let writes = 0;
+  await page.route(api + '/*', (r) => {
+    if (r.request().method() === 'GET') return r.fulfill({ headers, json: current });
+    if (++writes === 1) return r.fulfill({ status: 403, json: { error: 'csrf_failed' } });
+    current = { ...current, remote_path: '/new', revision: 2 };
+    return r.fulfill({ json: current });
+  });
+  await page.goto('/recipients/' + canonical.toUpperCase());
+  await page.getByLabel('Путь SMB').fill('/new');
+  const save = page.getByRole('button', { name: 'Сохранить', exact: true });
+  await save.click();
+  const error = page.getByText(/Обновите профиль/);
+  await expect(error.first()).toBeVisible();
+  await expect(save).toBeEnabled();
+  expect(writes).toBe(1);
+  await save.click();
+  await expect(page.getByText('Получатель сохранён.')).toBeVisible();
+  await expect(error).toHaveCount(0);
+  expect(writes).toBe(2);
+});
+
+for (const [path, endpoint] of [
+  ['/recipients', api + '?*'],
+  ['/recipients/' + id, api + '/' + id],
+  ['/recipients/new', '**/api/v1/chats?*'],
+] as const) {
+  test('@F36 постоянный отказ чтения не повторяется сам ' + path, async ({ page }) => {
+    await session(page, 'admin');
+    let reads = 0;
+    await page.route(endpoint, (r) => {
+      reads++;
+      return r.fulfill({ status: 403, json: { error: 'forbidden' } });
+    });
+    const refreshed = page.waitForResponse((r) => reads > 0 && r.url().endsWith('/auth/me'));
+    await page.goto(path);
+    await refreshed;
+    await expect(page.getByText(/Недостаточно прав/).first()).toBeVisible();
+    await page.waitForTimeout(450);
+    expect(reads).toBe(1);
+    await page
+      .getByRole('button', { name: path === '/recipients' ? 'Обновить' : /Повторить загрузку/ })
+      .click();
+    await expect.poll(() => reads).toBe(2);
+  });
+}
+
+test('@F36 после PUT повтор чтения снимает отказ без второй записи', async ({ page }) => {
+  await session(page, 'admin');
+  let writes = 0,
+    deny = true;
+  await page.route(api + '/' + id, (r) => {
+    if (r.request().method() === 'PUT') writes++;
+    else if (writes && deny) {
+      deny = false;
+      return r.fulfill({ status: 403, json: { error: 'forbidden' } });
+    }
+    return r.fulfill({
+      headers,
+      json: writes ? { ...smb, remote_path: '/new', revision: 2 } : smb,
+    });
+  });
+  await page.goto('/recipients/' + id);
+  await page.getByLabel('Путь SMB').fill('/new');
+  await page.getByRole('button', { name: 'Сохранить', exact: true }).click();
+  await expect(page.getByText(/Недостаточно прав/).first()).toBeVisible();
+  const loaded = page.waitForResponse((r) => r.url().endsWith('/recipients/' + id) && r.ok());
+  await page.getByRole('button', { name: 'Повторить загрузку' }).click();
+  await loaded;
+  await expect(page.getByText(/Недостаточно прав/)).toHaveCount(0);
+  await expect(page.getByLabel('Путь SMB')).toHaveValue('/new');
+  expect(writes).toBe(1);
+});

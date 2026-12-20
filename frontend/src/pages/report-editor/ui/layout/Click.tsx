@@ -3,7 +3,7 @@ import { useState } from 'react';
 import { readCatalog, readReport } from '../../../../entities/report';
 import { useSessionState } from '../../../../entities/session';
 import { Confirm } from '../../../../shared/ui/Confirm';
-import { pages } from '../../api/pages';
+import { pages } from '../../../../shared/api';
 import { fieldIssue, validAddress } from '../../model/layout/click';
 import { Code } from '../../../../shared/ui/code-editor/Code';
 import type { BlockProps } from './fields';

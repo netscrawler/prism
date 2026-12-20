@@ -1,4 +1,4 @@
-import { readError } from '../../../shared/api';
+import { readError } from './errors';
 
 export async function pages<T>(
   get: (query: {

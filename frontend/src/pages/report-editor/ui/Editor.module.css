@@ -362,3 +362,20 @@
   background: var(--danger);
   color: white;
 }
+
+.delivery {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  justify-content: space-between;
+}
+.delivery a {
+  display: grid;
+  align-items: center;
+  min-height: 30px;
+}
+@media (max-width: 960px) {
+  .delivery a {
+    min-height: 44px;
+  }
+}

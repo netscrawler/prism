@@ -3,11 +3,11 @@ import { ArrowLeft, LoaderCircle, Trash2 } from 'lucide-react';
 import { useContext, useLayoutEffect, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useNavigationType } from 'react-router';
 import { can, useSessionState } from '../../../entities/session';
-import type { Chat, ChatInput, SharedEntityReport } from '../../../shared/api';
+import type { Chat, ChatInput } from '../../../shared/api';
 import { linkTo, UnsavedResourceContext } from '../../../shared/routes';
 import { CommandError } from '../../../shared/ui/CommandError';
 import { Confirm } from '../../../shared/ui/Confirm';
-import { Reports } from '../../../shared/ui/Reports';
+import { SharedEntityReports } from '../../../shared/ui/Reports';
 import { RequestId } from '../../../shared/ui/RequestId';
 import styles from '../../../shared/ui/Resource.module.css';
 import { ResourceList } from '../../../widgets/resource-list';
@@ -34,18 +34,6 @@ export function Chats({ id }: { id?: string }) {
         <ResourceList section="chats" admin={writable} read={readChats} />
       )}
     </section>
-  );
-}
-
-function Related({ reports }: { reports?: SharedEntityReport[] }) {
-  return (
-    <Reports
-      reports={reports?.map(({ id, name, archived }) => ({
-        report_id: id,
-        report_name: name,
-        archived,
-      }))}
-    />
   );
 }
 
@@ -274,14 +262,16 @@ function Card({ id, writable }: { id: string; writable: boolean }) {
                 ) : usage.recipients.length ? (
                   <ul>
                     {usage.recipients.map((r) => (
-                      <li key={r.id}>{r.name}</li>
+                      <li key={r.id}>
+                        <Link to={linkTo('/recipients/:id', { id: r.id })}>{r.name}</Link>
+                      </li>
                     ))}
                   </ul>
                 ) : (
                   <p>Нет связанных получателей.</p>
                 )}
                 <h3>Связанные отчёты</h3>
-                <Related reports={usage?.reports} />
+                <SharedEntityReports reports={usage?.reports} />
                 {usage?.run_ids?.map((run) => (
                   <Link key={run} to={linkTo('/runs/:id', { id: run })}>
                     Запуск {run}
@@ -290,7 +280,7 @@ function Card({ id, writable }: { id: string; writable: boolean }) {
                 {saved?.affected_reports && (
                   <>
                     <h3>Затронутые отчёты</h3>
-                    <Related reports={saved.affected_reports} />
+                    <SharedEntityReports reports={saved.affected_reports} />
                   </>
                 )}
                 {writable && (

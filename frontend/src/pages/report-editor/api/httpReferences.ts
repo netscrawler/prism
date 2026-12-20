@@ -1,10 +1,10 @@
 import {
+  pages,
   listConnections,
   listSecrets,
   type Connection,
   type SecretMetadata,
 } from '../../../shared/api';
-import { pages } from './pages';
 
 // URL нормализует стандартные порты, а сервер сравнивает их исходную запись.
 function ascii(host: string) {

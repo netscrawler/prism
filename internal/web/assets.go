@@ -16,9 +16,11 @@ import (
 var embeddedWeb embed.FS
 
 var (
-	reportPage    = regexp.MustCompile(`^/reports/[0-9A-Fa-f-]+/?$`)
-	editorPage    = regexp.MustCompile(`^/reports/` + routeID + `/edit$`)
-	chatPage      = regexp.MustCompile(`^/chats(/(new|` + routeUUID + `))?$`)
+	reportPage   = regexp.MustCompile(`^/reports/[0-9A-Fa-f-]+/?$`)
+	editorPage   = regexp.MustCompile(`^/reports/` + routeID + `/edit$`)
+	deliveryPage = regexp.MustCompile(
+		`^/(chats|recipients)(/(new|` + routeUUID + `))?$`,
+	)
 	scriptPage    = regexp.MustCompile(`^/scripts(/(new|` + routeID + `))?$`)
 	dashboardPage = regexp.MustCompile(
 		`^/reports/` + routeID + `/dashboards/[a-z0-9_]{1,64}(/versions/` + routeID + `)?$`,
@@ -82,7 +84,7 @@ func AppHandler(bundle fs.FS) http.Handler {
 			known = true
 		default:
 			known = reportPage.MatchString(r.URL.Path) ||
-				chatPage.MatchString(r.URL.EscapedPath()) ||
+				deliveryPage.MatchString(r.URL.EscapedPath()) ||
 				scriptPage.MatchString(r.URL.EscapedPath()) ||
 				editorPage.MatchString(r.URL.EscapedPath()) ||
 				dashboardPage.MatchString(r.URL.EscapedPath())

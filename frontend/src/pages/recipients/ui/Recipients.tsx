@@ -1,0 +1,313 @@
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { ArrowLeft, LoaderCircle, Trash2 } from 'lucide-react';
+import { useContext, useLayoutEffect, useRef, useState } from 'react';
+import { Link, useLocation, useNavigate, useNavigationType } from 'react-router';
+import { can, useSessionState } from '../../../entities/session';
+import type { Recipient } from '../../../shared/api';
+import { linkTo, UnsavedResourceContext } from '../../../shared/routes';
+import { CommandError } from '../../../shared/ui/CommandError';
+import { Confirm } from '../../../shared/ui/Confirm';
+import { SharedEntityReports } from '../../../shared/ui/Reports';
+import { RequestId } from '../../../shared/ui/RequestId';
+import styles from '../../../shared/ui/Resource.module.css';
+import { ResourceList } from '../../../widgets/resource-list';
+import {
+  findRecipient,
+  readRecipient,
+  readRecipients,
+  removeRecipient,
+  writeRecipient,
+  type Failure,
+  type Target,
+} from '../api/recipients';
+import { values, issuesFor, toInput, type Values } from '../model/form';
+import { RecipientForm, Differences } from './RecipientForm';
+
+export function Recipients({ id }: { id?: string }) {
+  const { state } = useSessionState();
+  const active = state.status === 'authenticated';
+  const writable = active && can(state.me, 'manage_delivery');
+  return (
+    <section className={styles.page} hidden={!active}>
+      {id ? (
+        <Card id={id} writable={writable} />
+      ) : (
+        <ResourceList section="recipients" admin={writable} read={readRecipients} />
+      )}
+    </section>
+  );
+}
+
+function Card({ id, writable }: { id: string; writable: boolean }) {
+  const create = id === 'new';
+  const { state: session, version, clearFailure } = useSessionState();
+  const active = session.status === 'authenticated';
+  const { state } = useLocation();
+  const navigation = useNavigationType();
+  const navigate = useNavigate();
+  const client = useQueryClient();
+  const mounted = useRef<HTMLDivElement>(null);
+  const [draft, setDraft] = useState<{ base?: Target; input: Values }>();
+  const [failure, setFailure] = useState<Failure>();
+  const [saved, setSaved] = useState<Recipient>();
+  const [checking, setChecking] = useState(false);
+  const [unknown, setUnknown] = useState<string>();
+  const [busy, setBusy] = useState(false);
+  const [confirm, setConfirm] = useState(false);
+  const [validate, setValidate] = useState(false);
+  const path = '/api/v1/recipients';
+  const readPath = create ? path : path + '/' + id;
+  const denied = session.failure?.path === readPath;
+  const options = { retry: false, gcTime: 0, staleTime: Infinity };
+  const detail = useQuery({
+    ...options,
+    queryKey: ['recipient', version, id],
+    queryFn: ({ signal }) => readRecipient(id, signal),
+    enabled: active && !create && !denied,
+  });
+  const lookup = useQuery({
+    ...options,
+    queryKey: ['recipient-lookup', version, unknown],
+    queryFn: ({ signal }) => findRecipient(unknown!, signal),
+    enabled: active && !!unknown && !denied,
+  });
+  const error = detail.error ?? lookup.error;
+  const pending = busy || detail.isFetching || lookup.isFetching;
+  const recipient = saved && (detail.isFetching || detail.error) ? saved : detail.data?.recipient;
+  const base = draft?.base?.recipient ?? recipient;
+  const input = draft?.input ?? values(recipient);
+  const conflict = checking || !!(draft?.base && draft.base.etag !== detail.data?.etag);
+  const blocked = pending || !!error || conflict || !!lookup.data || (!create && !recipient);
+  const usage = recipient?.usages;
+  const used = !!(usage?.reports.length || usage?.run_ids?.length);
+  const canDelete = !!usage && !used && !draft && !blocked;
+  const [, setResource] = useContext(UnsavedResourceContext);
+  useLayoutEffect(() => {
+    setResource(draft ? 'получателя' : '');
+    return () => setResource('');
+  }, [draft, setResource]);
+  const back = () =>
+    state?.fromRecipients ? navigate(-1) : navigate('/recipients', { replace: true });
+  const issues = issuesFor(input, validate, failure);
+  function change(next: Values, target = draft?.base ?? detail.data) {
+    const original = values(target?.recipient);
+    const dirty = (Object.keys(original) as (keyof Values)[]).some((k) => next[k] !== original[k]);
+    setDraft(dirty ? { base: target, input: next } : undefined);
+    setSaved(undefined);
+    if (next.name !== unknown) setUnknown(undefined);
+    setFailure(undefined);
+  }
+  function refresh() {
+    for (const key of ['recipients', 'chat', 'graph-contracts'])
+      void client.invalidateQueries({ queryKey: [key, version] });
+  }
+  async function submit(deleting = false) {
+    if (!writable || blocked || (deleting ? !canDelete : !create && !draft)) return;
+    if (!deleting) {
+      setValidate(true);
+      if (issuesFor(input, true).length) return;
+    }
+    clearFailure(detail.data ? path + '/' + detail.data.recipient.id : path);
+    setBusy(true);
+    setSaved(undefined);
+    setFailure(undefined);
+    setUnknown(undefined);
+    try {
+      if (deleting && detail.data) {
+        await removeRecipient(detail.data);
+        refresh();
+        if (mounted.current) void back();
+        return;
+      }
+      const result = await writeRecipient(toInput(input), detail.data);
+      refresh();
+      if (!mounted.current) return;
+      if (create) {
+        void navigate(linkTo('/recipients/:id', { id: result.id }), {
+          replace: true,
+          state: { created: true, fromRecipients: state?.fromRecipients },
+        });
+      } else {
+        setDraft(undefined);
+        setSaved(result);
+        await detail.refetch();
+      }
+    } catch (reason) {
+      const problem = reason as Failure;
+      const uncertain = !problem.status || problem.status >= 500;
+      if (uncertain) refresh();
+      if (!mounted.current) return;
+      setFailure(problem);
+      if (uncertain && create) setUnknown(input.name);
+      if (
+        !create &&
+        (uncertain ||
+          problem.error === 'version_conflict' ||
+          problem.status === 428 ||
+          problem.error === 'resource_in_use')
+      ) {
+        setChecking(problem.error !== 'resource_in_use');
+        await detail.refetch();
+      }
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <div ref={mounted}>
+      <header className={styles.row}>
+        <button onClick={() => void back()} disabled={busy}>
+          <ArrowLeft size={15} aria-hidden />К получателям
+        </button>
+        <h2>{create ? 'Новый получатель' : recipient?.name || 'Получатель'}</h2>
+        {recipient && <span>Ревизия {recipient.revision}</span>}
+      </header>
+      {pending && (
+        <p role="status">
+          <LoaderCircle size={15} aria-hidden /> {busy ? 'Выполняем запрос…' : 'Загружаем данные…'}
+        </p>
+      )}
+      {denied && (unknown || (!create && (!detail.data || detail.error))) ? (
+        <button onClick={() => clearFailure(readPath)}>Повторить загрузку</button>
+      ) : (
+        error && (
+          <div role="alert">
+            {error.message}
+            {'requestId' in error && typeof error.requestId === 'string' && (
+              <RequestId requestId={error.requestId} />
+            )}{' '}
+            <button
+              disabled={pending}
+              onClick={() => void (lookup.error ? lookup : detail).refetch()}
+            >
+              Повторить загрузку
+            </button>
+          </div>
+        )
+      )}
+      {(create || base) && (
+        <div className={styles.columns}>
+          <section>
+            {!writable && <p>Только просмотр. Для изменений нужно право управления рассылками.</p>}
+            {failure && <CommandError failure={failure} />}
+            {unknown && lookup.data && (
+              <p>
+                Получатель с таким именем уже существует.{' '}
+                <Link to={linkTo('/recipients/:id', { id: lookup.data })}>Открыть получателя</Link>
+              </p>
+            )}
+            {unknown && lookup.data === null && (
+              <p>Получатель не найден. Можно повторить создание.</p>
+            )}
+            {conflict && recipient && !pending && !error && (
+              <div className={styles.conflict}>
+                <Differences input={input} current={values(recipient)} />
+                <button
+                  onClick={() => {
+                    setChecking(false);
+                    setFailure(undefined);
+                    setDraft(undefined);
+                  }}
+                >
+                  Принять версию сервера
+                </button>
+                {draft && recipient.type === input.type && (
+                  <button
+                    onClick={() => {
+                      const before = values(base);
+                      const next = values(recipient);
+                      for (const key of Object.keys(next) as (keyof Values)[])
+                        if (input[key] !== before[key]) Object.assign(next, { [key]: input[key] });
+                      setChecking(false);
+                      change(next, detail.data);
+                    }}
+                  >
+                    Перенести изменения
+                  </button>
+                )}
+              </div>
+            )}
+            {saved ? (
+              <p role="status" className={styles.success}>
+                Получатель сохранён.
+              </p>
+            ) : (
+              navigation === 'REPLACE' &&
+              state?.created &&
+              !draft &&
+              !failure && <p role="status">Получатель создан.</p>
+            )}
+            <RecipientForm
+              input={input}
+              create={create}
+              issues={issues}
+              writable={writable}
+              pending={pending || !!detail.error}
+              blocked={blocked || (!create && !draft)}
+              onChange={change}
+              onSave={() => void submit()}
+            />
+          </section>
+          <aside>
+            {create ? (
+              <>
+                <h3>Настройки доставки</h3>
+                <p>
+                  После создания изменить имя и канал нельзя. В отчётах получателя выбирают по
+                  имени.
+                </p>
+              </>
+            ) : (
+              <>
+                <h3>Связанные отчёты</h3>
+                <SharedEntityReports reports={usage?.reports} />
+                {usage?.run_ids?.map((run) => (
+                  <Link key={run} to={linkTo('/runs/:id', { id: run })}>
+                    Запуск {run}
+                  </Link>
+                ))}
+                {saved?.affected_reports && (
+                  <>
+                    <h3>Затронутые отчёты</h3>
+                    <SharedEntityReports reports={saved.affected_reports} />
+                  </>
+                )}
+                {writable && (
+                  <>
+                    <p>
+                      {used
+                        ? 'Правки повлияют на будущие доставки. Пока есть связи, удалить получателя нельзя.'
+                        : 'Удаление недоступно, если получатель указан в правиле оповещений.'}
+                    </p>
+                    <button
+                      className={styles.delete}
+                      disabled={!canDelete}
+                      onClick={() => setConfirm(true)}
+                    >
+                      <Trash2 size={15} aria-hidden />
+                      Удалить получателя
+                    </button>
+                  </>
+                )}
+              </>
+            )}
+          </aside>
+        </div>
+      )}
+      {confirm && recipient && (
+        <Confirm
+          title="Удалить получателя?"
+          action="Удалить получателя"
+          onCancel={() => setConfirm(false)}
+          onConfirm={() => {
+            setConfirm(false);
+            void submit(true);
+          }}
+        >
+          Получатель «{recipient.name}» и его настройки будут удалены без возможности
+          восстановления.
+        </Confirm>
+      )}
+    </div>
+  );
+}

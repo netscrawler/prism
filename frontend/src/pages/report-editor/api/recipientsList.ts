@@ -1,11 +1,10 @@
-import { listRecipients, type Recipient } from '../../../shared/api';
-import { pages } from './pages';
+import { pages, listRecipients, type Recipient } from '../../../shared/api';
 
-export const channels = { tg: 'Telegram', max: 'MAX', email: 'Email', smb: 'SMB' };
+import { channels } from '../../../shared/recipients';
 
 export async function recipientsList(signal: AbortSignal) {
   const rows = await pages<Recipient>((query) => listRecipients({ query, signal }));
-  return rows.map(({ name, type }) => ({ name, type }));
+  return rows.map(({ id, name, type }) => ({ id, name, type }));
 }
 
 export async function deliveries(text: string, signal: AbortSignal) {

@@ -1,5 +1,5 @@
 import { Link } from 'react-router';
-import type { ConnectionUsage, ScriptListItem } from '../api';
+import type { ConnectionUsage, ScriptListItem, SharedEntityReport } from '../api';
 import { linkTo } from '../routes';
 
 export function Reports({ reports }: { reports?: ConnectionUsage[] | ScriptListItem['usage'] }) {
@@ -21,5 +21,17 @@ export function Reports({ reports }: { reports?: ConnectionUsage[] | ScriptListI
         </li>
       ))}
     </ul>
+  );
+}
+
+export function SharedEntityReports({ reports }: { reports?: SharedEntityReport[] }) {
+  return (
+    <Reports
+      reports={reports?.map(({ id, name, archived }) => ({
+        report_id: id,
+        report_name: name,
+        archived,
+      }))}
+    />
   );
 }
