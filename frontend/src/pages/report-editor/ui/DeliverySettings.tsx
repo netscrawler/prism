@@ -26,10 +26,11 @@ export function DeliverySettings({ recipients, crons, blocked, onChange }: Props
   });
   const schedules = useQuery({
     ...options,
+    enabled: state.failure?.path !== '/api/v1/crons',
     queryKey: ['crons', version],
     queryFn: async ({ signal }) => {
       const rows = await pages<Cron>((query) => listCrons({ query, signal }));
-      return rows.map(({ name, enabled, event_type }) => ({ name, enabled, event_type }));
+      return rows.map(({ id, name, enabled, event_type }) => ({ id, name, enabled, event_type }));
     },
   });
 
@@ -41,7 +42,7 @@ export function DeliverySettings({ recipients, crons, blocked, onChange }: Props
     if (!error)
       for (const row of data ?? []) {
         choices.set(row.name, {
-          id: 'type' in row ? row.id : undefined,
+          id: row.id,
           label:
             'type' in row
               ? channels[row.type]
@@ -98,8 +99,8 @@ export function DeliverySettings({ recipients, crons, blocked, onChange }: Props
               </label>
               {choice?.id && (
                 <Link
-                  to={linkTo('/recipients/:id', { id: choice.id })}
-                  aria-label={'Открыть получателя ' + name}
+                  to={linkTo(cron ? '/crons/:id' : '/recipients/:id', { id: choice.id })}
+                  aria-label={(cron ? 'Открыть расписание ' : 'Открыть получателя ') + name}
                 >
                   Открыть
                 </Link>

@@ -1,0 +1,277 @@
+import { expect, test } from '@playwright/test';
+import { id, session } from './lua-fixture';
+
+const api = '**/api/v1/crons';
+const input = {
+  name: 'Утро',
+  cron: '0 9 * * *',
+  enabled: true,
+  description: 'Смена',
+  event_type: 0,
+};
+const scheduler = { desired_revision: 2, applied_revision: 2, state: 'applied' };
+const cron = {
+  ...input,
+  id,
+  revision: 1,
+  scheduler,
+  usages: { reports: [] },
+  next_runs: [
+    '2026-03-28T23:30:00Z',
+    '2026-03-29T00:30:00Z',
+    '2026-03-29T01:30:00Z',
+    '2026-03-29T02:30:00Z',
+    '2026-03-29T03:30:00Z',
+  ],
+};
+const headers = { ETag: '"cron-v1"' };
+
+test('@F37 тип события, переход времени и задержка без повторного PUT', async ({ page }) => {
+  await session(page, 'admin', 'Europe/Berlin');
+  let writes = 0,
+    reads = 0;
+  await page.route(api + '/' + id, (r) => {
+    if (r.request().method() === 'PUT') {
+      expect(r.request().headers()['if-match']).toBe(headers.ETag);
+      expect(r.request().postDataJSON()).toEqual({ ...input, event_type: 1 });
+      writes++;
+    } else reads++;
+    return r.fulfill({
+      headers,
+      json: writes
+        ? {
+            ...cron,
+            event_type: 1,
+            scheduler: { ...scheduler, desired_revision: 3, state: 'pending' },
+          }
+        : cron,
+    });
+  });
+  await page.goto('/crons/' + id);
+  const event = page.getByLabel('Событие');
+  await expect(event).toHaveValue('0');
+  await expect(page.locator('time')).toHaveCount(5);
+  await expect(page.locator('time').nth(1)).toContainText('01:30');
+  await expect(page.locator('time').nth(2)).toContainText('03:30');
+  await event.selectOption('1');
+  await page.getByRole('button', { name: 'Сохранить' }).click();
+  await expect(page.getByText('Ожидаем применения')).toBeVisible();
+  await expect(page.getByText(/применение задерживается/i)).toBeVisible({ timeout: 8500 });
+  expect(writes).toBe(1);
+  expect(reads).toBeGreaterThan(2);
+});
+
+test('@F37 создание, серверная ошибка выражения и переключение активности', async ({ page }) => {
+  await session(page, 'admin');
+  let current = { ...cron, enabled: false };
+  await page.route(api, (r) => {
+    const body = r.request().postDataJSON();
+    if (body.cron === '60 9 * * *')
+      return r.fulfill({
+        status: 422,
+        json: { error: 'validation_failed', fields: [{ path: '/cron', code: 'invalid' }] },
+      });
+    expect(body).toEqual({ ...input, enabled: false });
+    return r.fulfill({ status: 201, json: current });
+  });
+  await page.route(api + '/' + id, (r) => {
+    if (r.request().method() === 'PUT') {
+      expect(r.request().postDataJSON()).toEqual({ ...input, enabled: !current.enabled });
+      current = { ...current, enabled: !current.enabled, revision: current.revision + 1 };
+    }
+    return r.fulfill({ headers, json: current });
+  });
+  await page.goto('/crons/new');
+  await page.getByLabel('Имя', { exact: true }).fill(input.name);
+  await page.getByLabel('Описание').fill(input.description);
+  const expression = page.getByLabel('Выражение cron');
+  await expression.fill('60 9 * * *');
+  const create = page.getByRole('button', { name: 'Создать расписание' });
+  await create.click();
+  await page.getByRole('button', { name: /Проверьте значения/ }).click();
+  await expect(expression).toBeFocused();
+  await expression.fill(input.cron);
+  await create.click();
+  await expect(page.getByLabel('Имя', { exact: true })).toHaveAttribute('readonly', '');
+  for (const enabled of [true, false]) {
+    await page.getByLabel('Активность').selectOption(String(enabled));
+    await page.getByRole('button', { name: 'Сохранить' }).click();
+    await expect(page.getByText('Ревизия ' + (enabled ? 2 : 3), { exact: true })).toBeVisible();
+  }
+});
+
+test('@F37 при конфликте ввод переносится вручную на свежую версию', async ({ page }) => {
+  await session(page, 'admin');
+  let writes = 0;
+  await page.route(api + '/' + id, (r) => {
+    if (r.request().method() === 'PUT') {
+      if (++writes === 1) return r.fulfill({ status: 409, json: { error: 'version_conflict' } });
+      expect(r.request().headers()['if-match']).toBe('"new"');
+      expect(r.request().postDataJSON()).toEqual({
+        ...input,
+        enabled: false,
+        description: 'Новое',
+      });
+    }
+    return r.fulfill({
+      headers: writes ? { ETag: '"new"' } : headers,
+      json: {
+        ...cron,
+        enabled: !writes,
+        description: writes === 2 ? 'Новое' : input.description,
+        affected_reports: writes === 2 ? [{ id, name: 'Итоги', archived: true }] : undefined,
+      },
+    });
+  });
+  await page.goto('/crons/' + id);
+  await page.getByLabel('Описание').fill('Новое');
+  const save = page.getByRole('button', { name: 'Сохранить' });
+  await save.click();
+  await page.getByRole('button', { name: 'Перенести изменения' }).click();
+  expect(writes).toBe(1);
+  await save.click();
+  await expect(page.getByRole('link', { name: 'Итоги' })).toBeVisible();
+  expect(writes).toBe(2);
+});
+
+test('@F37 проверка применения не изменяет новую правку и её ETag', async ({ page }) => {
+  await session(page, 'admin');
+  let reads = 0;
+  await page.route(api + '/' + id, (r) => {
+    if (r.request().method() === 'PUT') {
+      expect(r.request().headers()['if-match']).toBe(headers.ETag);
+      return r.fulfill({ json: { ...cron, revision: 2, description: 'Ввод' } });
+    }
+    reads++;
+    return r.fulfill({
+      headers: reads === 1 ? headers : { ETag: '"new"' },
+      json: {
+        ...cron,
+        description: reads === 1 ? 'Смена' : 'Другое',
+        scheduler: reads === 1 ? { ...scheduler, state: 'error', applied_revision: 1 } : scheduler,
+      },
+    });
+  });
+  await page.goto('/crons/' + id);
+  await page.getByLabel('Описание').fill('Ввод');
+  await page.getByRole('button', { name: 'Проверить применение' }).click();
+  await expect(page.getByText('Применено', { exact: true })).toBeVisible();
+  await expect(page.getByLabel('Описание')).toHaveValue('Ввод');
+  await page.getByRole('button', { name: 'Сохранить' }).click();
+  await expect(page.getByText('Расписание сохранено.')).toBeVisible();
+});
+
+test('@F37 удаление, проверка ревизий через оставшееся расписание', async ({ page }) => {
+  await session(page, 'admin');
+  let deletes = 0;
+  await page.route(api + '/' + id, (r) => {
+    if (r.request().method() === 'GET') return r.fulfill({ headers, json: cron });
+    expect(r.request().headers()['if-match']).toBe(headers.ETag);
+    deletes++;
+    return r.fulfill({
+      status: 204,
+      headers: { 'X-Scheduler-Desired-Revision': '4', 'X-Scheduler-Applied-Revision': '3' },
+    });
+  });
+  await page.route(api + '?*', (r) =>
+    r.fulfill({
+      json: {
+        items: [
+          {
+            ...cron,
+            name: 'Вечер',
+            scheduler: { ...scheduler, desired_revision: 4, applied_revision: 4 },
+          },
+        ],
+        total: 1,
+      },
+    }),
+  );
+  await page.goto('/crons/' + id);
+  await page.getByRole('button', { name: 'Удалить расписание' }).click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog.getByRole('button', { name: 'Отмена' })).toBeFocused();
+  await dialog.getByRole('button', { name: 'Удалить расписание' }).click();
+  await expect(page.getByText('Расписание удалено.')).toBeVisible();
+  await expect(page.getByText(/Применена 4/)).toBeVisible();
+  expect(deletes).toBe(1);
+});
+
+test('@F37 зритель не получает расписание по прямой ссылке', async ({ page }) => {
+  await session(page, 'viewer');
+  let reads = 0;
+  await page.route(api + '**', (r) => {
+    reads++;
+    return r.abort();
+  });
+  await page.route('**/api/v1/reports?*', (r) => r.fulfill({ json: { items: [], total: 0 } }));
+  await page.goto('/crons/' + id);
+  await expect(page).toHaveURL(/\/reports$/);
+  await expect(page.getByRole('link', { name: 'Расписания' })).toHaveCount(0);
+  expect(reads).toBe(0);
+});
+
+test('@F37 осенью местное время повторяется, UTC различается, удаление блокирует отчёт', async ({
+  page,
+}) => {
+  await session(page, 'admin', 'Europe/Berlin');
+  await page.route(api + '/' + id, (r) =>
+    r.request().method() === 'GET'
+      ? r.fulfill({
+          headers,
+          json: { ...cron, next_runs: ['2026-10-25T00:30:00Z', '2026-10-25T01:30:00Z'] },
+        })
+      : r.fulfill({
+          status: 409,
+          json: {
+            error: 'resource_in_use',
+            dependencies: [{ type: 'report', id }],
+            truncated: true,
+          },
+        }),
+  );
+  await page.goto('/crons/' + id);
+  await expect(page.locator('time')).toHaveText([/02:30.*UTC.*00:30/s, /02:30.*UTC.*01:30/s]);
+  await page.getByRole('button', { name: 'Удалить расписание' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Удалить расписание' }).click();
+  await expect(page.getByText('Показаны не все зависимости.')).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Отчёт ' + id })).toHaveAttribute(
+    'href',
+    '/reports/' + id + '/edit',
+  );
+});
+
+test('@F37 успешное создание видно при недоступном GET', async ({ page }) => {
+  await session(page, 'admin');
+  await page.route(api, (r) =>
+    r.fulfill({
+      status: 201,
+      json: { ...cron, scheduler: { ...scheduler, desired_revision: 3, state: 'pending' } },
+    }),
+  );
+  await page.route(api + '/' + id, (r) =>
+    r.fulfill({ status: 503, json: { error: 'internal_error' } }),
+  );
+  await page.goto('/crons/new');
+  await page.getByLabel('Имя', { exact: true }).fill(input.name);
+  await page.getByLabel('Выражение cron').fill(input.cron);
+  await page.getByRole('button', { name: 'Создать расписание' }).click();
+  await expect(page.getByText('Расписание создано.')).toBeVisible();
+  await expect(page.getByText('Ожидаем применения')).toBeVisible();
+  await expect(page.getByText('Применение задерживается')).toBeVisible({ timeout: 8000 });
+});
+
+test('@F37 отключение старого расписания без смены имени, пустой прогноз', async ({ page }) => {
+  await session(page, 'admin');
+  const old = { ...cron, name: ' Смена ', next_runs: [] };
+  await page.route(api + '/' + id, (r) => {
+    if (r.request().method() === 'PUT')
+      expect(r.request().postDataJSON()).toEqual({ ...input, name: old.name, enabled: false });
+    return r.fulfill({ headers, json: old });
+  });
+  await page.goto('/crons/' + id);
+  await expect(page.getByText('Нет ближайших срабатываний.')).toBeVisible();
+  await page.getByLabel('Активность').selectOption('false');
+  await page.getByRole('button', { name: 'Сохранить' }).click();
+  await expect(page.getByText('Расписание сохранено.')).toBeVisible();
+});

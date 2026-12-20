@@ -183,6 +183,9 @@
   .list td {
     padding: 3px 4px;
   }
+  .list th:last-child {
+    white-space: nowrap;
+  }
   .list td:first-child {
     width: 40%;
   }

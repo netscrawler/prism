@@ -53,6 +53,8 @@ it('показывает вход на закладке отчёта, а в по
 it.each([
   ['/reports/new', 'edit_reports'],
   ['/reports/42/access', 'report_access'],
+  ['/crons', 'crons'],
+  ['/crons/00000000-0000-4000-8000-000000000002', 'crons'],
   ['/reports/42/links', 'report_access'],
   ['/reports/42/edit', 'edit_reports'],
   ['/reports/42/versions', 'versions'],

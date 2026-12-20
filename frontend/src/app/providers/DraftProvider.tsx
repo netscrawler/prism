@@ -63,6 +63,7 @@ export function DraftProvider({ children }: PropsWithChildren) {
       next?.startsWith('/secrets') ||
       next?.startsWith('/scripts') ||
       next?.startsWith('/recipients') ||
+      next?.startsWith('/crons') ||
       next?.startsWith('/chats')
     )
       return false;
@@ -76,6 +77,7 @@ export function DraftProvider({ children }: PropsWithChildren) {
     const created =
       historyAction === 'REPLACE' &&
       (pathname === '/scripts/new' ||
+        pathname === '/crons/new' ||
         pathname === '/chats/new' ||
         pathname === '/recipients/new') &&
       nextLocation.state?.created;

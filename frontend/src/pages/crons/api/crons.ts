@@ -1,0 +1,73 @@
+import {
+  apiError,
+  createCron,
+  deleteCron,
+  getCron,
+  listCrons,
+  pages,
+  readError,
+  saveCron,
+  type Cron,
+  type SchedulerStatus,
+  type CronInput,
+  type ListCronsData,
+} from '../../../shared/api';
+import { routePattern } from '../../../shared/routes';
+
+export async function readCrons(
+  query: ListCronsData['query'],
+  signal: AbortSignal,
+): Promise<{ items: Cron[]; total: number }> {
+  const result = await listCrons({ query, signal });
+  if (!result.data) throw readError(result);
+  return result.data;
+}
+
+export async function readCron(id: string, signal: AbortSignal) {
+  const result = await getCron({ path: { id }, signal });
+  if (!result.data) throw readError(result);
+  const etag = result.response?.headers.get('ETag');
+  if (!etag || result.data.id.toLowerCase() !== id.toLowerCase())
+    throw new Error('Не удалось проверить версию расписания.');
+  return { cron: result.data, etag };
+}
+export type Target = Awaited<ReturnType<typeof readCron>>;
+export type Failure = ReturnType<typeof apiError>;
+
+export async function findCron(name: string, signal: AbortSignal) {
+  const rows = await pages<Cron>((query) => listCrons({ query: { ...query, q: name }, signal }));
+  return rows.find((item) => item.name === name)?.id ?? null;
+}
+
+function mutation({ cron, etag }: Target) {
+  return { path: { id: cron.id }, headers: { 'If-Match': etag } };
+}
+export async function writeCron(body: CronInput, target?: Target) {
+  const result = target
+    ? await saveCron({ ...mutation(target), body })
+    : await createCron({ body });
+  if (!result.response?.ok) throw apiError(result);
+  const updated = result.data;
+  if (
+    !updated ||
+    routePattern('/crons/' + updated.id) !== '/crons/:id' ||
+    (target && updated.id !== target.cron.id)
+  )
+    throw apiError({ error: undefined });
+  return updated;
+}
+export async function removeCron(target: Target): Promise<SchedulerStatus | null> {
+  const result = await deleteCron(mutation(target));
+  if (result.response?.status !== 204) throw apiError(result);
+
+  const headers = result.response.headers;
+  const desired_revision = Number(headers.get('X-Scheduler-Desired-Revision') ?? NaN);
+  const applied_revision = Number(headers.get('X-Scheduler-Applied-Revision') ?? NaN);
+  if (!Number.isSafeInteger(desired_revision) || !Number.isSafeInteger(applied_revision))
+    return null;
+  return {
+    desired_revision,
+    applied_revision,
+    state: applied_revision >= desired_revision ? 'applied' : 'pending',
+  };
+}

@@ -31,6 +31,7 @@ export function sessionPage(path: string, session: SessionState) {
       if (page?.path.startsWith('/connections')) return 'connections';
       if (page?.path.startsWith('/secrets')) return 'secrets';
       if (page?.path.startsWith('/recipients')) return 'recipients';
+      if (page?.path.startsWith('/crons')) return 'crons';
       if (page?.path.startsWith('/chats')) return 'chats';
       if (page?.path.startsWith('/scripts')) return 'scripts';
       if (page?.action === 'reports') return 'report';

@@ -44,11 +44,12 @@ it('сохраняет исчезнувшее имя и разрешает сн�
   client.setQueryData(
     ['crons', 1],
     [
-      { name: 'daily', enabled: true, event_type: 0 },
+      { id, name: 'daily', enabled: true, event_type: 0 },
       { name: 'cleanup', enabled: false, event_type: 1 },
     ],
   );
   const conflict = render(true);
+  expect(conflict).toContain('/crons/' + id);
   expect(conflict).toContain('old');
   expect(conflict).toContain('нет в списке');
   expect(conflict).toContain('Конфликт');

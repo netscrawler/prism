@@ -32,6 +32,7 @@ export const Secrets = lazy(async () => ({
 export const Recipients = lazy(async () => ({
   default: (await import('../pages/recipients')).Recipients,
 }));
+export const Crons = lazy(async () => ({ default: (await import('../pages/crons')).Crons }));
 export const Chats = lazy(async () => ({ default: (await import('../pages/chats')).Chats }));
 export const Scripts = lazy(async () => ({ default: (await import('../pages/scripts')).Scripts }));
 export const Journal = lazy(async () => ({ default: (await import('../pages/runs')).Journal }));
@@ -56,6 +57,7 @@ export const navigation = [
   { path: '/connections', label: 'Подключения', action: 'read_resources' },
   { path: '/secrets', label: 'HTTP-секреты', action: 'read_resources' },
   { path: '/recipients', label: 'Получатели', action: 'read_delivery' },
+  { path: '/crons', label: 'Расписания', action: 'read_delivery' },
   { path: '/chats', label: 'Чаты', action: 'read_delivery' },
   { path: '/scripts', label: 'Скрипты Lua', action: 'read_resources' },
   { path: '/runs', label: 'Запуски', action: 'own_runs' },
@@ -68,6 +70,8 @@ export const pages = [
   { path: '/secrets/new', label: 'Новый HTTP-секрет', action: 'manage_resources' },
   { path: '/secrets/:id', label: 'HTTP-секрет', action: 'read_resources' },
   { path: '/recipients/new', label: 'Новый получатель', action: 'manage_delivery' },
+  { path: '/crons/new', label: 'Новое расписание', action: 'manage_delivery' },
+  { path: '/crons/:id', label: 'Расписание', action: 'read_delivery' },
   { path: '/chats/new', label: 'Новый чат', action: 'manage_delivery' },
   { path: '/recipients/:id', label: 'Получатель', action: 'read_delivery' },
   { path: '/chats/:id', label: 'Чат', action: 'read_delivery' },

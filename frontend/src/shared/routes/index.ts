@@ -62,7 +62,7 @@ export function routePattern(path: unknown): Path | undefined {
     const { id: objectId, runId, node, version } = match.params;
     if (
       objectId &&
-      (pattern === '/chats/:id' || pattern === '/recipients/:id'
+      (pattern === '/crons/:id' || pattern === '/chats/:id' || pattern === '/recipients/:id'
         ? uuid.test(objectId)
         : validId(objectId)) &&
       (!runId || validId(runId)) &&

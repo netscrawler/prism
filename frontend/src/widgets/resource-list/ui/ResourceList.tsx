@@ -7,6 +7,7 @@ import { useListReturn, useSessionState } from '../../../entities/session';
 import {
   pageParams,
   type Chat,
+  type Cron,
   type Recipient,
   type ConnectionKind,
   type Connection,
@@ -48,6 +49,15 @@ const sections = {
     column: 'Канал',
     origin: { fromRecipients: true },
   },
+  crons: {
+    title: 'Расписания',
+    create: 'Создать расписание',
+    search: 'Имя расписания',
+    loading: 'Загружаем расписания…',
+    empty: 'Расписаний пока нет.',
+    column: 'Событие и активность',
+    origin: { fromCrons: true },
+  },
   chats: {
     title: 'Чаты',
     create: 'Создать чат',
@@ -68,7 +78,7 @@ const sections = {
   },
 };
 
-type Resource = Recipient | Chat | Connection | SecretMetadata | ScriptListItem;
+type Resource = Recipient | Chat | Cron | Connection | SecretMetadata | ScriptListItem;
 
 type Props = {
   admin: boolean;
@@ -253,6 +263,16 @@ export function ResourceList({ admin, section, kindNames, read }: Props) {
 }
 
 function description(row: Resource, kindNames: Props['kindNames']) {
+  if ('event_type' in row) {
+    const Icon = row.enabled ? CircleCheck : CircleMinus;
+    return (
+      <>
+        <Icon size={15} aria-hidden />{' '}
+        {row.event_type === 0 ? 'Генерация отчёта' : 'Удаление сообщений'} ·{' '}
+        {row.enabled ? 'включено' : 'выключено'}
+      </>
+    );
+  }
   if ('channel' in row) {
     const Icon = row.active ? CircleCheck : CircleMinus;
     return (

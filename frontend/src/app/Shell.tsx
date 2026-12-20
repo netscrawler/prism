@@ -3,6 +3,7 @@ import { useMediaQuery } from '@mantine/hooks';
 import {
   CircleAlert,
   Cable,
+  CalendarClock,
   MessageSquare,
   Send,
   FileCode2,
@@ -45,6 +46,7 @@ import {
   Connections,
   Secrets,
   Chats,
+  Crons,
   Recipients,
   Scripts,
   Journal,
@@ -204,6 +206,7 @@ function SessionPage({ themeButton }: { themeButton: ReactNode }) {
             '/secrets': LockKeyhole,
             '/scripts': FileCode2,
             '/chats': MessageSquare,
+            '/crons': CalendarClock,
             '/recipients': Send,
           }[path];
           return (
@@ -357,6 +360,7 @@ function SessionPage({ themeButton }: { themeButton: ReactNode }) {
             page === 'connections' ||
             page === 'secrets' ||
             page === 'recipients' ||
+            page === 'crons' ||
             page === 'chats' ||
             page === 'scripts') &&
             draft && (
@@ -385,6 +389,10 @@ function SessionPage({ themeButton }: { themeButton: ReactNode }) {
             ((page === 'checking' || page === 'unavailable') &&
               version > 0 &&
               pathname.startsWith('/recipients/'))) && <Recipients key={key} id={objectId} />}
+          {(page === 'crons' ||
+            ((page === 'checking' || page === 'unavailable') &&
+              version > 0 &&
+              pathname.startsWith('/crons/'))) && <Crons id={objectId} />}
           {(page === 'chats' ||
             ((page === 'checking' || page === 'unavailable') &&
               version > 0 &&
