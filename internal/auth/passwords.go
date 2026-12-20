@@ -163,7 +163,7 @@ func (s *Sessions) ChangePassword(
 }
 
 // ResetPassword задаёт local-учётке новый пароль в одной транзакции под её
-// блокировкой: отзывает все её сессии, API-токены и коды привязки, снимает
+// блокировкой. Отзывает сессии, API-токены, коды привязки и публичные ссылки, снимает
 // блокировку и ставит флаг обязательной смены пароля, пишет аудит от имени
 // актора из ctx (админ). Учётка не найдена или её источник не local —
 // models.ErrNotFound: локального пароля у неё нет.
@@ -216,15 +216,21 @@ func (s *Sessions) ResetPassword(
 			return err
 		}
 
+		links, err := q.RevokeAccountPublicLinks(ctx, accID)
+		if err != nil {
+			return fmt.Errorf("revoke account public links: %w", err)
+		}
+
 		return audit.Write(ctx, q, audit.Event{
 			Action:     "password.reset",
 			ObjectType: objAccount,
 			ObjectKey:  row.Login,
 			Result:     audit.ResultSuccess,
 			Details: map[string]any{
-				keySessions:  sessions,
-				keyAPITokens: tokens,
-				keyLinkCodes: codes,
+				keySessions:    sessions,
+				keyAPITokens:   tokens,
+				keyLinkCodes:   codes,
+				keyPublicLinks: links,
 			},
 		})
 	}); err != nil {

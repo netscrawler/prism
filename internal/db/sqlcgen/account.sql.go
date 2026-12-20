@@ -680,30 +680,15 @@ func (q *Queries) LockAccountForMutation(ctx context.Context, id pgtype.UUID) (L
 	return i, err
 }
 
-const lockEnabledLocalAdmins = `-- name: LockEnabledLocalAdmins :many
-select id from accounts where source = 'local' and role = 'admin' and not disabled order by id for update
+const lockEnabledLocalAdmins = `-- name: LockEnabledLocalAdmins :exec
+select pg_advisory_xact_lock(1381322323, 4)
 `
 
-// Порядок id делает захват блокировок детерминированным: встречные
-// понижения последних админов не порождают deadlock.
-func (q *Queries) LockEnabledLocalAdmins(ctx context.Context) ([]pgtype.UUID, error) {
-	rows, err := q.db.Query(ctx, lockEnabledLocalAdmins)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []pgtype.UUID
-	for rows.Next() {
-		var id pgtype.UUID
-		if err := rows.Scan(&id); err != nil {
-			return nil, err
-		}
-		items = append(items, id)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
+// Целевые строки уже заблокированы. Общая блокировка сериализует понижения
+// и удаления без встречного захвата строк других администраторов.
+func (q *Queries) LockEnabledLocalAdmins(ctx context.Context) error {
+	_, err := q.db.Exec(ctx, lockEnabledLocalAdmins)
+	return err
 }
 
 const lockLDAPAccountForSync = `-- name: LockLDAPAccountForSync :one
@@ -786,6 +771,16 @@ type ResetAccountPasswordParams struct {
 
 func (q *Queries) ResetAccountPassword(ctx context.Context, arg ResetAccountPasswordParams) error {
 	_, err := q.db.Exec(ctx, resetAccountPassword, arg.ID, arg.PasswordHash)
+	return err
+}
+
+const setAdminMutationIsolation = `-- name: SetAdminMutationIsolation :exec
+set transaction isolation level read committed
+`
+
+// После ожидания блокировки пересчёт должен видеть коммит предыдущего администратора.
+func (q *Queries) SetAdminMutationIsolation(ctx context.Context) error {
+	_, err := q.db.Exec(ctx, setAdminMutationIsolation)
 	return err
 }
 

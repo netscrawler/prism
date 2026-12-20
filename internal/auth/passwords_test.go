@@ -278,11 +278,20 @@ func TestResetPassword(t *testing.T) {
 	pool.ExpectExec(resetPwSQL).WithArgs(pgID(pwTarget), &hash).
 		WillReturnResult(pgxmock.NewResult("UPDATE", 1))
 	expectRevokeAll(pool, pwTarget, 1, 1, 0)
+	pool.ExpectExec("update public_links set revoked_at").
+		WithArgs(pgID(pwTarget)).
+		WillReturnResult(pgxmock.NewResult("UPDATE", 2))
 	pool.ExpectExec(auditSQL).WithArgs(
 		pgID(pwAdmin), "admin", &testIP, "session", "password.reset", "account",
 		"target", "success",
-		details{"api_tokens": 1, "link_codes": 0, "sessions": 1}, "",
-	).WillReturnResult(pgxmock.NewResult("INSERT", 1))
+		details{
+			"api_tokens":   1,
+			"link_codes":   0,
+			"sessions":     1,
+			"public_links": 2,
+		}, "",
+	).
+		WillReturnResult(pgxmock.NewResult("INSERT", 1))
 	pool.ExpectCommit()
 
 	ctx := audit.WithActor(t.Context(), audit.Actor{

@@ -206,12 +206,19 @@ func errCode(t *testing.T, rec *httptest.ResponseRecorder) string {
 	return b.Error
 }
 
+// expectUserMutation проверяет выбор изоляции до блокировки целевой учётки.
+func expectUserMutation(p pgxmock.PgxPoolIface) {
+	p.ExpectBegin()
+	p.ExpectExec("set transaction isolation level read committed").
+		WillReturnResult(pgxmock.NewResult("SET", 0))
+	p.ExpectQuery(lockAccQ).WithArgs(pg(usrID)).
+		WillReturnRows(pgxmock.NewRows([]string{"id"}).AddRow(pg(usrID)))
+}
+
 // TestUsersUpdate_LdapImmutable проверяет запрет изменения LDAP-полей пользователя через HTTP.
 func TestUsersUpdate_LdapImmutable(t *testing.T) {
 	rec := callUsers(t, func(p pgxmock.PgxPoolIface) {
-		p.ExpectBegin()
-		p.ExpectQuery(lockAccQ).WithArgs(pg(usrID)).
-			WillReturnRows(pgxmock.NewRows([]string{"id"}).AddRow(pg(usrID)))
+		expectUserMutation(p)
 		p.ExpectQuery(getAccUpdQ).WithArgs(pg(usrID)).WillReturnRows(
 			usrUpdRow(usrID, "aduser", "ldap", "editor"),
 		)
@@ -330,9 +337,7 @@ func TestUsersDelete_LoginInAudit(t *testing.T) {
 	var ev [10]tokArgs
 
 	rec := callUsers(t, func(p pgxmock.PgxPoolIface) {
-		p.ExpectBegin()
-		p.ExpectQuery(lockAccQ).WithArgs(pg(usrID)).
-			WillReturnRows(pgxmock.NewRows([]string{"id"}).AddRow(pg(usrID)))
+		expectUserMutation(p)
 		p.ExpectQuery(getAccUpdQ).WithArgs(pg(usrID)).WillReturnRows(
 			usrUpdRow(usrID, "petrov", "local", "viewer"),
 		)
@@ -391,9 +396,7 @@ func TestUsersUpdate_IfMatch(t *testing.T) {
 
 	// Чужая ревизия — 409 version_conflict с актуальным ETag.
 	rec = callUsers(t, func(p pgxmock.PgxPoolIface) {
-		p.ExpectBegin()
-		p.ExpectQuery(lockAccQ).WithArgs(pg(usrID)).
-			WillReturnRows(pgxmock.NewRows([]string{"id"}).AddRow(pg(usrID)))
+		expectUserMutation(p)
 		p.ExpectQuery(getAccUpdQ).WithArgs(pg(usrID)).WillReturnRows(
 			usrUpdRow(usrID, "petrov", "local", "editor"),
 		)
@@ -640,6 +643,88 @@ func TestUsersTokens_ForeignAccount(t *testing.T) {
 		"/api/v1/users/"+usrID.String()+"/tokens/"+tokID.String(), "")
 
 	if rec.Code != http.StatusNotFound {
+		t.Fatalf("status=%d body=%s", rec.Code, rec.Body)
+	}
+}
+
+// TestUsersUpdate_Incomplete проверяет отказ до записи даже для пустых значений.
+func TestUsersUpdate_Incomplete(t *testing.T) {
+	const fields = `"display_name":"","email":"","role":"viewer","permissions":[],"groups":[]`
+
+	for _, body := range []string{
+		`{}`, `{"disabled":null}`, `{"disabled":false,"email":null}`,
+		`{"disabled":true,"email":""}`, `{` + fields + `}`, `{` + fields + `,"disabled":null}`,
+		`{"display_name":"","email":"","role":"viewer","permissions":[],"disabled":true}`,
+	} {
+		rec := callUsers(t, func(pgxmock.PgxPoolIface) {},
+			http.MethodPut, "/api/v1/users/"+usrID.String(), body, ifMatch(7))
+		if rec.Code != http.StatusUnprocessableEntity ||
+			errCode(t, rec) != "validation_failed" {
+			t.Errorf("%s: status=%d body=%s", body, rec.Code, rec.Body)
+		}
+	}
+}
+
+// TestUsersUpdate_StatusOnly проверяет отказ без записи для local и при конфликте LDAP.
+func TestUsersUpdate_StatusOnly(t *testing.T) {
+	for _, tc := range []struct {
+		source   string
+		revision int64
+		status   int
+		kind     string
+	}{
+		{"local", 7, http.StatusUnprocessableEntity, "validation_failed"},
+		{"ldap", 6, http.StatusConflict, "version_conflict"},
+	} {
+		rec := callUsers(t, func(p pgxmock.PgxPoolIface) {
+			expectUserMutation(p)
+			p.ExpectQuery(getAccUpdQ).WithArgs(pg(usrID)).
+				WillReturnRows(usrUpdRow(usrID, "user", tc.source, "editor"))
+			p.ExpectQuery(revQ).WithArgs(pg(usrID)).WillReturnRows(
+				pgxmock.NewRows([]string{"revision"}).AddRow(int64(7)))
+			p.ExpectRollback()
+		}, http.MethodPut, "/api/v1/users/"+usrID.String(), `{"disabled":true}`, ifMatch(tc.revision))
+
+		if rec.Code != tc.status || errCode(t, rec) != tc.kind {
+			t.Errorf("%s: status=%d body=%s", tc.source, rec.Code, rec.Body)
+		}
+	}
+}
+
+// TestUsersUpdate_EnableLDAPWithoutRole проверяет включение без выдачи доступа.
+func TestUsersUpdate_EnableLDAPWithoutRole(t *testing.T) {
+	rec := callUsers(t, func(p pgxmock.PgxPoolIface) {
+		expectUserMutation(p)
+		p.ExpectQuery(getAccUpdQ).WithArgs(pg(usrID)).WillReturnRows(
+			pgxmock.NewRows(updCols).
+				AddRow(pg(usrID), "user", "Name", "i@x.io", "none", "ldap",
+					[]string{}, nil, false, 0, pgtype.Timestamptz{}, true, false),
+		)
+		p.ExpectQuery(revQ).WithArgs(pg(usrID)).WillReturnRows(
+			pgxmock.NewRows([]string{"revision"}).AddRow(int64(7)))
+		p.ExpectQuery(accGrpsQ).WithArgs(pg(usrID)).
+			WillReturnRows(pgxmock.NewRows([]string{"id", "name"}))
+		p.ExpectQuery("set display_name").
+			WithArgs(pg(usrID), "Name", "i@x.io", "none",
+				[]string{}, false, int64(7)).
+			WillReturnRows(
+				pgxmock.NewRows([]string{"revision"}).AddRow(int64(8)))
+		p.ExpectQuery("must_change_password, failed_logins").
+			WithArgs(pg(usrID)).
+			WillReturnRows(
+				pgxmock.NewRows(viewCols).
+					AddRow(pg(usrID), "user", "Name", "i@x.io", "ldap", "none",
+						[]string{}, false, false, 0, pgtype.Timestamptz{}, pgtype.Timestamptz{},
+						pgtype.Timestamptz{}, int64(8), false),
+			)
+		p.ExpectExec(auditQ).WithArgs(anyArgs(10)...).
+			WillReturnResult(pgxmock.NewResult("INSERT", 1))
+		p.ExpectCommit()
+	}, http.MethodPut, "/api/v1/users/"+usrID.String(), `{"disabled":false}`, ifMatch(7))
+	if rec.Code != http.StatusOK ||
+		rec.Header().Get("ETag") != `"user:`+usrID.String()+`:8"` ||
+		!strings.Contains(rec.Body.String(), `"role":"none"`) ||
+		!strings.Contains(rec.Body.String(), `"disabled":false`) {
 		t.Fatalf("status=%d body=%s", rec.Code, rec.Body)
 	}
 }

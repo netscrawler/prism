@@ -83,10 +83,14 @@ delete from accounts where id = $1;
 -- name: UnlockAccount :exec
 update accounts set failed_logins = 0, locked_until = null where id = $1;
 
--- name: LockEnabledLocalAdmins :many
--- Порядок id делает захват блокировок детерминированным: встречные
--- понижения последних админов не порождают deadlock.
-select id from accounts where source = 'local' and role = 'admin' and not disabled order by id for update;
+-- name: SetAdminMutationIsolation :exec
+-- После ожидания блокировки пересчёт должен видеть коммит предыдущего администратора.
+set transaction isolation level read committed;
+
+-- name: LockEnabledLocalAdmins :exec
+-- Целевые строки уже заблокированы. Общая блокировка сериализует понижения
+-- и удаления без встречного захвата строк других администраторов.
+select pg_advisory_xact_lock(1381322323, 4);
 
 -- name: CountEnabledLocalAdmins :one
 select count(*) from accounts where source = 'local' and role = 'admin' and not disabled;

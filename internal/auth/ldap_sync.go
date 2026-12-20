@@ -405,7 +405,7 @@ func (s *LDAPSync) revoke(
 		Result:     audit.ResultSuccess,
 		Details: map[string]any{
 			keyReason: reason, keySessions: sessions, keyAPITokens: tokens,
-			keyLinkCodes: codes, "public_links": links,
+			keyLinkCodes: codes, keyPublicLinks: links,
 		},
 	})
 }

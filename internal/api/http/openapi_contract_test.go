@@ -948,3 +948,32 @@ func TestOpenAPI_ViewStatus(t *testing.T) {
 		}
 	}
 }
+
+// TestOpenAPI_UserUpdate проверяет обе формы изменения учётки.
+func TestOpenAPI_UserUpdate(t *testing.T) {
+	schema := newOpenAPIContract(t).schema(t, openAPIPointer(
+		"paths", "/api/v1/users/{user_id}", "put", "requestBody",
+		"content", "application/json", "schema",
+	))
+	full := openAPIObject{
+		"display_name": "", "email": "", "role": "viewer",
+		"groups": []any{}, "permissions": []any{}, "disabled": false,
+	}
+	require.NoError(t, schema.Validate(full))
+	delete(full, "disabled")
+	require.Error(t, schema.Validate(full))
+
+	for _, disabled := range []bool{false, true} {
+		require.NoError(t, schema.Validate(openAPIObject{"disabled": disabled}))
+	}
+
+	for _, invalid := range []openAPIObject{
+		{},
+		{"disabled": nil},
+		{"disabled": "false"},
+		{"disabled": false, "email": ""},
+		{"disabled": true, "role": "none"},
+	} {
+		require.Error(t, schema.Validate(invalid))
+	}
+}

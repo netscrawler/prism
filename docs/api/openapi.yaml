@@ -487,8 +487,8 @@ paths:
         Задаёт новый пароль любой local-учётке, кроме своей (409
         self_modification_forbidden); текущий пароль не требуется. Только по
         сессии (по Bearer 403 session_required). Сброс отзывает все сессии,
-        API-токены и коды привязки учётки, снимает блокировку и ставит флаг
-        обязательной смены пароля при следующем входе. Учётка не найдена или её
+        API-токены, коды привязки и публичные ссылки учётки, снимает блокировку
+        и требует сменить пароль при следующем входе. Учётка не найдена или её
         источник не local — 404: локального пароля у неё нет.
       security:
         - cookieAuth: []
@@ -922,12 +922,13 @@ paths:
           $ref: "#/components/responses/Internal"
     put:
       operationId: saveUser
-      summary: Полная замена учётки
+      summary: Изменение учётки или статуса LDAP
       description: >-
         Требуется право users.manage (роль admin). Заголовок If-Match с ETag
         из GET обязателен (428 if_match_required; некорректный — 400
         invalid_if_match; чужая ревизия — 409 version_conflict с актуальными
-        revision и etag). У ldap-учётки меняется только disabled: попытка
+        revision и etag). Для local обязательна полная форма. Для LDAP достаточно
+        передать только disabled, даже если роль отсутствует. Попытка
         изменить остальные поля — 422 ldap_immutable. Понижение или отключение
         последнего включённого local-admin и собственная роль/отключение —
         409. Отключение учётки отзывает её сессии, API-токены и публичные
@@ -944,7 +945,14 @@ paths:
         content:
           application/json:
             schema:
-              $ref: "#/components/schemas/UserUpdate"
+              oneOf:
+                - $ref: "#/components/schemas/UserUpdate"
+                - type: object
+                  additionalProperties: false
+                  required: [disabled]
+                  properties:
+                    disabled:
+                      type: boolean
       responses:
         "200":
           description: Учётка изменена; новый ETag

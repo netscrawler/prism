@@ -56,6 +56,8 @@ const (
 	keyAPITokens = "api_tokens"
 	// keyLinkCodes — количество отозванных кодов привязки в деталях аудита.
 	keyLinkCodes = "link_codes"
+	// keyPublicLinks — количество отозванных публичных ссылок в деталях аудита.
+	keyPublicLinks = "public_links"
 
 	// keyReason — причина отзыва в деталях аудита.
 	keyReason = "reason"
@@ -122,9 +124,11 @@ type AdminListFilter struct {
 	Offset int32
 }
 
-// AdminUpdate — полная замена изменяемых полей учётки.
+// AdminUpdate — полная замена изменяемых полей учётки или смена статуса LDAP.
 // Login и source не изменяются; ExpectedRevision — ревизия для If-Match.
 type AdminUpdate struct {
+	// LDAPStatusOnly сохраняет поля и группы из заблокированной LDAP-учётки.
+	LDAPStatusOnly bool
 	// ExpectedRevision — версия, которую клиент ожидает изменить.
 	ExpectedRevision int64
 	// DisplayName — отображаемое имя пользователя.
@@ -201,8 +205,8 @@ func NewAdmin(pool SessionDB) *Admin {
 
 // Update меняет учётку в одной транзакции: If-Match по ревизии,
 // полный аудит изменений, полная замена групп (только local).
-// понижение или отключение включённого local-admin выполняется под блокировкой
-// всех включённых local-admin; если после изменения их ноль — ErrLastLocalAdmin
+// Понижение или отключение local-admin сериализуется с удалением.
+// Если после изменения нет включённых local-admin — ErrLastLocalAdmin
 // и откат. Админ не может менять роль/флаг disabled себе — ErrSelfModification.
 // У ldap-учётки меняется только disabled, остальное — ErrLdapImmutable.
 // Отключение учётки отзывает её сессии, API-токены, коды привязки и публичные
@@ -215,6 +219,10 @@ func (a *Admin) Update(
 	actorID, accountID uuid.UUID,
 	p AdminUpdate,
 ) (AdminAccount, error) {
+	if p.LDAPStatusOnly {
+		return a.updateTx(ctx, actorID, accountID, p, nil)
+	}
+
 	perms, err := validateAdminUpdate(p)
 	if err != nil {
 		return AdminAccount{}, err
@@ -244,6 +252,19 @@ func (a *Admin) updateTx(
 			return err
 		}
 
+		if p.LDAPStatusOnly {
+			if row.Source != sourceLDAP {
+				return invalidFieldErr(
+					keyRole,
+					"required",
+					"local accounts require a full update",
+				)
+			}
+
+			p.DisplayName, p.Email, p.Role = row.DisplayName, row.Email, row.Role
+			perms = nonEmpty(row.Permissions)
+		}
+
 		if selfModification(actorID, accountID, row, p) {
 			return ErrSelfModification
 		}
@@ -253,6 +274,13 @@ func (a *Admin) updateTx(
 		oldGroups, err := q.ListAccountGroups(ctx, accID)
 		if err != nil {
 			return fmt.Errorf("list account groups: %w", err)
+		}
+
+		if p.LDAPStatusOnly {
+			p.GroupIDs = make([]uuid.UUID, len(oldGroups))
+			for i, group := range oldGroups {
+				p.GroupIDs[i] = group.ID.Bytes
+			}
 		}
 
 		demotes, err := checkAccountImmutable(row, p, perms, oldGroups)
@@ -299,8 +327,8 @@ func (a *Admin) updateTx(
 // Delete удаляет учётку в одной транзакции: каскад БД чистит
 // сессии, токены и группы, публичные ссылки создателя отзываются перед
 // удалением строки. Себя удалить нельзя —
-// ErrSelfModification; удаление включённого local-admin — под блокировкой
-// всех включённых local-admin, если это последний — ErrLastLocalAdmin
+// ErrSelfModification. Удаление local-admin сериализуется с понижением.
+// Если это последний включённый local-admin — ErrLastLocalAdmin
 // и откат. Учётки нет — models.ErrNotFound.
 func (a *Admin) Delete(
 	ctx context.Context,
@@ -309,11 +337,7 @@ func (a *Admin) Delete(
 	return db.ExecTx(ctx, a.pool, func(q *sqlcgen.Queries) error {
 		accID := pgtype.UUID{Bytes: accountID, Valid: true}
 
-		if _, err := q.LockAccount(ctx, accID); err != nil {
-			return fmt.Errorf("lock account: %w", err)
-		}
-
-		row, err := accountForUpdate(ctx, q, accID)
+		row, err := lockAdminTarget(ctx, q, accID)
 		if err != nil {
 			return err
 		}
@@ -326,8 +350,7 @@ func (a *Admin) Delete(
 			!row.Disabled
 
 		if protected {
-			// Блокировка всех включённых local-admin сериализует удаления.
-			if _, err = q.LockEnabledLocalAdmins(ctx); err != nil {
+			if err = q.LockEnabledLocalAdmins(ctx); err != nil {
 				return fmt.Errorf("lock enabled local admins: %w", err)
 			}
 		}
@@ -744,6 +767,29 @@ func accountForUpdate(
 	return row, nil
 }
 
+// lockAdminTarget начинает изменение или удаление учётки с новым снимком для каждого запроса.
+func lockAdminTarget(
+	ctx context.Context,
+	q *sqlcgen.Queries,
+	accID pgtype.UUID,
+) (sqlcgen.GetAccountByIDForUpdateRow, error) {
+	if err := q.SetAdminMutationIsolation(ctx); err != nil {
+		return sqlcgen.GetAccountByIDForUpdateRow{}, fmt.Errorf(
+			"set admin mutation isolation: %w",
+			err,
+		)
+	}
+
+	if _, err := q.LockAccount(ctx, accID); err != nil {
+		return sqlcgen.GetAccountByIDForUpdateRow{}, fmt.Errorf(
+			"lock account: %w",
+			err,
+		)
+	}
+
+	return accountForUpdate(ctx, q, accID)
+}
+
 // readAccountForUpdate блокирует учётку, читает её состояние и проверяет
 // If-Match: ревизия не совпала — *models.VersionConflictError.
 func readAccountForUpdate(
@@ -752,12 +798,7 @@ func readAccountForUpdate(
 	accID pgtype.UUID,
 	expected int64,
 ) (sqlcgen.GetAccountByIDForUpdateRow, int64, error) {
-	if _, err := q.LockAccount(ctx, accID); err != nil {
-		return sqlcgen.GetAccountByIDForUpdateRow{}, 0,
-			fmt.Errorf("lock account: %w", err)
-	}
-
-	row, err := accountForUpdate(ctx, q, accID)
+	row, err := lockAdminTarget(ctx, q, accID)
 	if err != nil {
 		return sqlcgen.GetAccountByIDForUpdateRow{}, 0, err
 	}
@@ -835,9 +876,7 @@ func applyAdminUpdate(
 	oldGroups []sqlcgen.ListAccountGroupsRow,
 ) (groups []sqlcgen.ListAccountGroupsRow, err error) {
 	if demotes {
-		// Блокировка всех включённых local-admin сериализует конкурентные
-		// понижения (A06).
-		if _, err = q.LockEnabledLocalAdmins(ctx); err != nil {
+		if err = q.LockEnabledLocalAdmins(ctx); err != nil {
 			return nil, fmt.Errorf("lock enabled local admins: %w", err)
 		}
 	}
@@ -939,7 +978,7 @@ func finishDelete(
 		ObjectKey: row.Login, Result: audit.ResultSuccess,
 		Details: map[string]any{
 			"login": row.Login, "source": row.Source, keyRole: row.Role,
-			"public_links": publicLinks,
+			keyPublicLinks: publicLinks,
 		},
 	})
 }
@@ -1021,7 +1060,7 @@ func (a *Admin) revokeForUpdate(
 		return nil, fmt.Errorf("revoke public links: %w", err)
 	}
 
-	revoked["public_links"] = n
+	revoked[keyPublicLinks] = n
 
 	return revoked, nil
 }

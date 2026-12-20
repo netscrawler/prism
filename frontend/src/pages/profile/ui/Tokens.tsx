@@ -10,7 +10,14 @@ import {
 } from 'lucide-react';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { useSession, useSessionState } from '../../../entities/session';
-import { apiError, createToken, listTokens, revokeToken, type ApiToken } from '../../../shared/api';
+import {
+  apiError,
+  createToken,
+  isToken,
+  readTokens,
+  revokeToken,
+  type ApiToken,
+} from '../../../shared/api';
 import { Confirm } from '../../../shared/ui/Confirm';
 import { ProfileTime } from './ProfileTime';
 import { RequestId } from '../../../shared/ui/RequestId';
@@ -27,51 +34,6 @@ const lostToken =
   'Не удалось подтвердить выпуск. Проверьте список и отзовите потерянный токен, если он появился.';
 const nameHint = 'Имя токена должно содержать от 1 до 100 символов.';
 const ttlHint = 'Укажите целое число дней от 1 до 365.';
-
-function validTime(value: unknown) {
-  return typeof value === 'string' && Number.isFinite(Date.parse(value));
-}
-
-function isToken(value: unknown): value is ApiToken {
-  if (!value || typeof value !== 'object') return false;
-  const item = value as Partial<ApiToken>;
-  return (
-    typeof item.id === 'string' &&
-    /^[a-zA-Z0-9-]+$/.test(item.id) &&
-    typeof item.name === 'string' &&
-    typeof item.prefix === 'string' &&
-    item.prefix.length > 0 &&
-    item.prefix.length <= 12 &&
-    validTime(item.created_at) &&
-    validTime(item.expires_at) &&
-    (item.last_used_at === null || validTime(item.last_used_at))
-  );
-}
-
-async function readTokens(signal: AbortSignal): Promise<ApiToken[]> {
-  const result = await listTokens({ signal }).catch((error: unknown) => ({
-    error,
-    response: undefined,
-    data: undefined,
-  }));
-  const { status, message, requestId } = apiError(result);
-  const items: unknown = result.data?.items;
-  if (!Array.isArray(items) || !items.every(isToken) || result.data?.total !== items.length) {
-    throw Object.assign(new Error(result.data ? 'Ответ со списком токенов повреждён.' : message), {
-      requestId,
-      status,
-    });
-  }
-  // Даже при лишних полях ответа в кеш попадают только метаданные.
-  return items.map(({ id, name, prefix, created_at, expires_at, last_used_at }) => ({
-    id,
-    name,
-    prefix,
-    created_at,
-    expires_at,
-    last_used_at,
-  }));
-}
 
 function TokenRow({
   token,

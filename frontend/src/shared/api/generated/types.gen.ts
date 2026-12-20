@@ -2407,7 +2407,9 @@ export type GetUserResponses = {
 export type GetUserResponse = GetUserResponses[keyof GetUserResponses];
 
 export type SaveUserData = {
-    body: UserUpdate;
+    body: UserUpdate | {
+        disabled: boolean;
+    };
     headers: {
         /**
          * Сильный ETag ресурса из GET ("<type>:<id>:<revision>"). `*`, слабый ETag и список отклоняются (400 invalid_if_match).

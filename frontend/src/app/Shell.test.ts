@@ -120,7 +120,7 @@ it('сверяет прямой путь и возврат с актуальны
   expect(sessionReturnPath('/password', local)).toBe('/password');
   expect(sessionReturnPath('/password', { ...local, source: 'ldap' })).toBeUndefined();
   expect(sessionReturnPath('/profile', { ...local, must_change_password: true })).toBeUndefined();
-  expect(sessionReturnPath('/users', { ...local, role: 'admin' })).toBeUndefined();
+  expect(sessionReturnPath('/groups', { ...local, role: 'admin' })).toBeUndefined();
   const links = [
     { path: '/reports/:id', label: 'Отчёт', action: 'reports' },
     { path: '/reports/new', label: 'Создать', action: 'edit_reports' },
@@ -138,6 +138,7 @@ it.each([
   '/reports/42/dashboards/a-b',
   '/reports/42/versions/0',
   '/ldap-tombstones/42',
+  '/users/42',
   '/users/42/extra',
   '/reports?archived=true&token=x',
   '/reports/42/dashboards/%252f',
@@ -156,3 +157,18 @@ it('сохраняет закладки и ограничивает архив �
   expect(sessionReturnPath(archive, local)).toBe(archive);
   expect(sessionPage(archive, { status: 'authenticated', me: local })).toBe('catalog');
 });
+
+it.each(['/users', '/users/new', '/users/00000000-0000-4000-8000-000000000002'])(
+  'возвращает на %s только администратора',
+  (path) => {
+    const admin = { ...local, role: 'admin' } as const;
+    expect(sessionPage(path, { status: 'guest' })).toBe('login');
+    expect(sessionPage(path, { status: 'authenticated', me: admin })).toBe('users');
+    expect(sessionReturnPath(path, admin)).toBe(path);
+    for (const role of ['viewer', 'editor'] as const) {
+      const me = { ...local, role };
+      expect(sessionPage(path, { status: 'authenticated', me })).toBe('redirect');
+      expect(sessionReturnPath(path, me)).toBeUndefined();
+    }
+  },
+);

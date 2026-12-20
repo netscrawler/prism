@@ -89,7 +89,8 @@ for (const permissions of flags) {
       else await expect(rights).not.toContainText(label);
     }
     await page.goto('/users');
-    await expect(page.getByRole('heading', { name: 'Страница не найдена' })).toBeVisible();
+    await expect(page).toHaveURL(/\/reports$/);
+    await expect(page.locator('a[href="/users"]')).toHaveCount(0);
   });
 }
 

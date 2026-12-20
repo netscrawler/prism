@@ -205,7 +205,7 @@ export const changePassword = <ThrowOnError extends boolean = false>(options: Op
 /**
  * Административный сброс пароля
  *
- * Задаёт новый пароль любой local-учётке, кроме своей (409 self_modification_forbidden); текущий пароль не требуется. Только по сессии (по Bearer 403 session_required). Сброс отзывает все сессии, API-токены и коды привязки учётки, снимает блокировку и ставит флаг обязательной смены пароля при следующем входе. Учётка не найдена или её источник не local — 404: локального пароля у неё нет.
+ * Задаёт новый пароль любой local-учётке, кроме своей (409 self_modification_forbidden); текущий пароль не требуется. Только по сессии (по Bearer 403 session_required). Сброс отзывает все сессии, API-токены, коды привязки и публичные ссылки учётки, снимает блокировку и требует сменить пароль при следующем входе. Учётка не найдена или её источник не local — 404: локального пароля у неё нет.
  */
 export const resetUserPassword = <ThrowOnError extends boolean = false>(options: Options<ResetUserPasswordData, ThrowOnError>): RequestResult<ResetUserPasswordResponses, ResetUserPasswordErrors, ThrowOnError> => (options.client ?? client).post<ResetUserPasswordResponses, ResetUserPasswordErrors, ThrowOnError>({
     security: [{
@@ -446,9 +446,9 @@ export const getUser = <ThrowOnError extends boolean = false>(options: Options<G
 });
 
 /**
- * Полная замена учётки
+ * Изменение учётки или статуса LDAP
  *
- * Требуется право users.manage (роль admin). Заголовок If-Match с ETag из GET обязателен (428 if_match_required; некорректный — 400 invalid_if_match; чужая ревизия — 409 version_conflict с актуальными revision и etag). У ldap-учётки меняется только disabled: попытка изменить остальные поля — 422 ldap_immutable. Понижение или отключение последнего включённого local-admin и собственная роль/отключение — 409. Отключение учётки отзывает её сессии, API-токены и публичные ссылки.
+ * Требуется право users.manage (роль admin). Заголовок If-Match с ETag из GET обязателен (428 if_match_required; некорректный — 400 invalid_if_match; чужая ревизия — 409 version_conflict с актуальными revision и etag). Для local обязательна полная форма. Для LDAP достаточно передать только disabled, даже если роль отсутствует. Попытка изменить остальные поля — 422 ldap_immutable. Понижение или отключение последнего включённого local-admin и собственная роль/отключение — 409. Отключение учётки отзывает её сессии, API-токены и публичные ссылки.
  */
 export const saveUser = <ThrowOnError extends boolean = false>(options: Options<SaveUserData, ThrowOnError>): RequestResult<SaveUserResponses, SaveUserErrors, ThrowOnError> => (options.client ?? client).put<SaveUserResponses, SaveUserErrors, ThrowOnError>({
     security: [

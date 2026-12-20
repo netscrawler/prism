@@ -390,6 +390,9 @@ func TestResetPassword_Locked(t *testing.T) {
 			WillReturnResult(pgxmock.NewResult("UPDATE", 2))
 		p.ExpectExec("delete from telegram_link_codes").WithArgs(pg(otherID)).
 			WillReturnResult(pgxmock.NewResult("DELETE", 1))
+		p.ExpectExec("update public_links set revoked_at").
+			WithArgs(pg(otherID)).
+			WillReturnResult(pgxmock.NewResult("UPDATE", 1))
 		p.ExpectExec(auditQ).WithArgs(anyArgs(10)...).
 			WillReturnResult(pgxmock.NewResult("INSERT", 1))
 		p.ExpectCommit()

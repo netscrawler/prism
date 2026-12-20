@@ -1,0 +1,51 @@
+.accounts {
+  table-layout: fixed;
+}
+.accounts td {
+  vertical-align: top;
+}
+.accounts td:first-child {
+  width: auto;
+}
+.accounts td a {
+  min-height: 0;
+}
+.accounts td:nth-child(2),
+.accounts td:nth-child(3) {
+  font-size: 12px;
+}
+.accounts th:last-child {
+  width: 18%;
+}
+
+@media (max-width: 760px) {
+  .accounts thead {
+    position: absolute;
+    clip-path: inset(50%);
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+  }
+  .accounts tr {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    border-bottom: 1px solid var(--rule);
+    padding-block: 8px;
+  }
+  .accounts tr td {
+    border: 0;
+    width: auto;
+  }
+  .accounts td:first-child,
+  .accounts td:last-child {
+    grid-column: 1 / -1;
+    text-align: left;
+  }
+  .accounts td:last-child::before {
+    content: 'Последний вход · ';
+    color: var(--second);
+  }
+  .accounts td a {
+    min-height: 44px;
+  }
+}

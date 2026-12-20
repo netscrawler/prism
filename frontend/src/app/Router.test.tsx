@@ -140,3 +140,12 @@ it.each(['chats', 'recipients', 'crons', 'alert-rules'])(
     );
   },
 );
+
+it.each(['/users', '/users/new', '/users/00000000-0000-4000-8000-000000000002'])(
+  'открывает %s только с правом администрирования',
+  (path) => {
+    expect(permittedPage(path, { ...editor, role: 'admin' })?.action).toBe('administration');
+    expect(permittedPage(path, editor)).toBeUndefined();
+    expect(permittedPage(path, { ...editor, role: 'viewer' })).toBeUndefined();
+  },
+);

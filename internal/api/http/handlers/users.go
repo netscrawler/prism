@@ -264,7 +264,7 @@ func (h *UsersHandler) Get(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// Update полностью заменяет изменяемые поля учётки под If-Match.
+// Update меняет учётку или статус LDAP под If-Match.
 func (h *UsersHandler) Update(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 
@@ -287,22 +287,42 @@ func (h *UsersHandler) Update(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	groups, herr := parseGroupIDs(req.Groups)
-	if herr != nil {
-		herr.WriteCtx(w, r)
+	if req.Disabled == nil {
+		httplib.ValidationFailed("disabled must be a boolean", httplib.FieldError{
+			Field:   "disabled",
+			Code:    "required",
+			Message: "disabled is required",
+		}).
+			WriteCtx(w, r)
 
 		return
 	}
 
-	acc, err := h.admin.Update(ctx, actorID(ctx), id, auth.AdminUpdate{
-		ExpectedRevision: expected,
-		DisplayName:      req.DisplayName,
-		Email:            req.Email,
-		Role:             req.Role,
-		Permissions:      req.Permissions,
-		Disabled:         req.Disabled,
-		GroupIDs:         groups,
-	})
+	update := auth.AdminUpdate{
+		ExpectedRevision: expected, Disabled: *req.Disabled,
+		LDAPStatusOnly: req.UserUpdateFields == nil,
+	}
+	if !update.LDAPStatusOnly {
+		if req.DisplayName == nil || req.Email == nil || req.Role == nil ||
+			req.Permissions == nil || req.Groups == nil {
+			httplib.ValidationFailed("all user fields are required for replacement").
+				WriteCtx(w, r)
+
+			return
+		}
+
+		update.DisplayName, update.Email, update.Role = *req.DisplayName, *req.Email, *req.Role
+		update.Permissions = req.Permissions
+
+		update.GroupIDs, herr = parseGroupIDs(req.Groups)
+		if herr != nil {
+			herr.WriteCtx(w, r)
+
+			return
+		}
+	}
+
+	acc, err := h.admin.Update(ctx, actorID(ctx), id, update)
 	if err != nil {
 		h.writeAdminErr(w, r, "update user", id.String(), err)
 

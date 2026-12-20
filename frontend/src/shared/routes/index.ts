@@ -46,7 +46,13 @@ export const paths = [
 export type Path = (typeof paths)[number];
 
 const dynamic = paths.filter((path) => path.includes(':'));
-const deliveryCards: Path[] = ['/alert-rules/:id', '/crons/:id', '/chats/:id', '/recipients/:id'];
+const uuidCards: Path[] = [
+  '/alert-rules/:id',
+  '/crons/:id',
+  '/chats/:id',
+  '/recipients/:id',
+  '/users/:id',
+];
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 function validId(value: string) {
   return uuid.test(value) || /^[0-9]+$/.test(value);
@@ -63,7 +69,7 @@ export function routePattern(path: unknown): Path | undefined {
     const { id: objectId, runId, node, version } = match.params;
     if (
       objectId &&
-      (deliveryCards.includes(pattern) ? uuid.test(objectId) : validId(objectId)) &&
+      (uuidCards.includes(pattern) ? uuid.test(objectId) : validId(objectId)) &&
       (!runId || validId(runId)) &&
       (!node || /^[a-z0-9_]{1,64}$/.test(node)) &&
       (!version || /^[1-9][0-9]*$/.test(version))

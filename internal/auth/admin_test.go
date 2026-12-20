@@ -33,7 +33,7 @@ const (
 	// revSQL — фрагмент SQL-запроса, используемый тестовым ожиданием.
 	revSQL = "select revision from accounts"
 	// lockAdminsSQL — фрагмент SQL-запроса, используемый тестовым ожиданием.
-	lockAdminsSQL = "select id from accounts where source"
+	lockAdminsSQL = `select pg_advisory_xact_lock\(1381322323, 4\)`
 	// countAdminsSQL — фрагмент SQL-запроса, используемый тестовым ожиданием.
 	countAdminsSQL = `select count\(\*\) from accounts where source`
 	// updAccSQL — фрагмент SQL-запроса, используемый тестовым ожиданием.
@@ -184,6 +184,8 @@ func countRow(n int64) *pgxmock.Rows {
 // expectLockAcc ожидает Begin и блокировку учётки.
 func expectLockAcc(pool pgxmock.PgxPoolIface, id uuid.UUID) {
 	pool.ExpectBegin()
+	pool.ExpectExec("set transaction isolation level read committed").
+		WillReturnResult(pgxmock.NewResult("SET", 0))
 	pool.ExpectQuery(lockAccSQL).WithArgs(pgID(id)).
 		WillReturnRows(pgxmock.NewRows([]string{"id"}).AddRow(pgID(id)))
 }
@@ -200,8 +202,8 @@ func expectUpdateBase(
 		WillReturnRows(revRow(oldRev))
 	pool.ExpectQuery(accGrpsSQL).WithArgs(pgxmock.AnyArg()).
 		WillReturnRows(groupRows())
-	pool.ExpectQuery(lockAdminsSQL).
-		WillReturnRows(pgxmock.NewRows([]string{"id"}))
+	pool.ExpectExec(lockAdminsSQL).
+		WillReturnResult(pgxmock.NewResult("SELECT", 1))
 	pool.ExpectQuery(updAccSQL).WithArgs(
 		pgxmock.AnyArg(), pgxmock.AnyArg(), pgxmock.AnyArg(),
 		pgxmock.AnyArg(), pgxmock.AnyArg(), pgxmock.AnyArg(), oldRev,
@@ -325,11 +327,8 @@ func TestAdminUpdate_DemoteNotLast(t *testing.T) {
 		WillReturnRows(revRow(5))
 	pool.ExpectQuery(accGrpsSQL).WithArgs(pgxmock.AnyArg()).
 		WillReturnRows(groupRows(admG0))
-	pool.ExpectQuery(lockAdminsSQL).WillReturnRows(
-		pgxmock.NewRows([]string{"id"}).
-			AddRow(pgID(pwTarget)).
-			AddRow(pgID(pwAdmin)),
-	)
+	pool.ExpectExec(lockAdminsSQL).
+		WillReturnResult(pgxmock.NewResult("SELECT", 1))
 	pool.ExpectQuery(updAccSQL).WithArgs(
 		pgID(pwTarget), "Иванов И И", "i@x.io", "editor",
 		[]string{"publish_reports"}, false, int64(5),
@@ -409,9 +408,8 @@ func TestAdminDelete_LastAdmin(t *testing.T) {
 	pool.ExpectQuery(getByIDSQL).WithArgs(pgxmock.AnyArg()).WillReturnRows(
 		accRow(pwTarget, "target", "local", "admin", []string{}),
 	)
-	pool.ExpectQuery(lockAdminsSQL).WillReturnRows(
-		pgxmock.NewRows([]string{"id"}).AddRow(pgID(pwTarget)),
-	)
+	pool.ExpectExec(lockAdminsSQL).
+		WillReturnResult(pgxmock.NewResult("SELECT", 1))
 	pool.ExpectExec("update public_links set revoked_at").
 		WithArgs(pgID(pwTarget)).
 		WillReturnResult(pgxmock.NewResult("UPDATE", 0))
@@ -444,11 +442,8 @@ func TestAdminDelete_NotLast(t *testing.T) {
 	pool.ExpectQuery(getByIDSQL).WithArgs(pgxmock.AnyArg()).WillReturnRows(
 		accRow(pwTarget, "target", "local", "admin", []string{}),
 	)
-	pool.ExpectQuery(lockAdminsSQL).WillReturnRows(
-		pgxmock.NewRows([]string{"id"}).
-			AddRow(pgID(pwTarget)).
-			AddRow(pgID(pwAdmin)),
-	)
+	pool.ExpectExec(lockAdminsSQL).
+		WillReturnResult(pgxmock.NewResult("SELECT", 1))
 	pool.ExpectExec("update public_links set revoked_at").
 		WithArgs(pgID(pwTarget)).
 		WillReturnResult(pgxmock.NewResult("UPDATE", 0))
@@ -601,6 +596,33 @@ func TestAdminUpdate_Self(t *testing.T) {
 
 // TestAdminUpdate_LdapOnlyDisabled проверяет отключение LDAP-учётной записи без локального пароля.
 func TestAdminUpdate_LdapOnlyDisabled(t *testing.T) {
+	p := AdminUpdate{
+		ExpectedRevision: 7,
+		DisplayName:      "Иванов И И",
+		Email:            "i@x.io",
+		Role:             RoleEditor,
+		Permissions:      []string{"publish_reports"},
+		Disabled:         true,
+		GroupIDs:         []uuid.UUID{admG0},
+	}
+
+	t.Run("full", func(t *testing.T) { checkLDAPDisable(t, p) })
+	t.Run("status", func(t *testing.T) {
+		checkLDAPDisable(
+			t,
+			AdminUpdate{
+				ExpectedRevision: 7,
+				LDAPStatusOnly:   true,
+				Disabled:         true,
+			},
+		)
+	})
+}
+
+// checkLDAPDisable проверяет сохранение полей и групп, отзывы и диф аудита.
+func checkLDAPDisable(t *testing.T, p AdminUpdate) {
+	t.Helper()
+
 	a, pool := newAdmin(t)
 
 	expectLockAcc(pool, pwTarget)
@@ -617,7 +639,7 @@ func TestAdminUpdate_LdapOnlyDisabled(t *testing.T) {
 		WithArgs(pgxmock.AnyArg()).
 		WillReturnRows(revRow(7))
 	pool.ExpectQuery(accGrpsSQL).WithArgs(pgxmock.AnyArg()).
-		WillReturnRows(groupRows())
+		WillReturnRows(groupRows(admG0))
 	pool.ExpectQuery(updAccSQL).WithArgs(
 		pgID(pwTarget), "Иванов И И", "i@x.io", "editor",
 		[]string{"publish_reports"}, true, int64(7),
@@ -645,15 +667,6 @@ func TestAdminUpdate_LdapOnlyDisabled(t *testing.T) {
 	).WillReturnResult(pgxmock.NewResult("INSERT", 1))
 	pool.ExpectCommit()
 
-	p := AdminUpdate{
-		ExpectedRevision: 7,
-		DisplayName:      "Иванов И И",
-		Email:            "i@x.io",
-		Role:             RoleEditor,
-		Permissions:      []string{"publish_reports"},
-		Disabled:         true,
-	}
-
 	out, err := a.Update(adminCtx(), pwAdmin, pwTarget, p)
 	if err != nil {
 		t.Fatal(err)
@@ -664,7 +677,7 @@ func TestAdminUpdate_LdapOnlyDisabled(t *testing.T) {
 	}
 
 	if !out.Disabled || out.Source != "ldap" || out.Revision != 8 ||
-		len(out.Groups) != 0 {
+		len(out.Groups) != 1 || out.Groups[0].ID != admG0 {
 		t.Fatalf("out = %+v", out)
 	}
 }
@@ -862,12 +875,8 @@ func TestAdminUpdate_PermissionsValidation(t *testing.T) {
 	}
 }
 
-// TestAdminUpdate_ConcurrentDemotions воспроизводит исход конкурентных
-// понижений (A06): честную гонку на pgxmock не построить, поэтому два вызова
-// выполняются последовательно — второй после коммита первого видит счётчик
-// включённых local-admin 0 и откатывается, как если бы он ждал их блокировки.
-// Порядок «блокировка админов → обновление» в обоих вызовах задаётся
-// упорядоченными ожиданиями pgxmock.
+// TestAdminUpdate_ConcurrentDemotions проверяет порядок SQL и откат второго
+// понижения. Саму гонку воспроизводит [TestPostgresAdminConcurrentDemotions].
 func TestAdminUpdate_ConcurrentDemotions(t *testing.T) {
 	a, pool := newAdmin(t)
 

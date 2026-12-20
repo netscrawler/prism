@@ -35,6 +35,7 @@ export function sessionPage(path: string, session: SessionState) {
       if (page?.path.startsWith('/alert-rules')) return 'alert-rules';
       if (page?.path.startsWith('/chats')) return 'chats';
       if (page?.path.startsWith('/scripts')) return 'scripts';
+      if (page?.path.startsWith('/users')) return 'users';
       if (page?.action === 'reports') return 'report';
       if (page) return page.action;
       return 'redirect';

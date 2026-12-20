@@ -243,20 +243,27 @@ type UserCreateRequest struct {
 	Password string `json:"password"`
 }
 
-// UserUpdateRequest содержит данные для полной замены учётной записи.
+// UserUpdateRequest принимает статус LDAP или полную форму.
 type UserUpdateRequest struct {
+	// UserUpdateFields создаётся декодером при наличии хотя бы одного поля полной формы.
+	*UserUpdateFields
+
+	// Disabled обязателен в обеих формах.
+	Disabled *bool `json:"disabled"`
+}
+
+// UserUpdateFields содержит обязательные поля полной замены учётки.
+type UserUpdateFields struct {
 	// DisplayName отображаемое имя пользователя.
-	DisplayName string `json:"display_name"`
+	DisplayName *string `json:"display_name"`
 	// Email адрес электронной почты.
-	Email string `json:"email"`
+	Email *string `json:"email"`
 	// Role роль пользователя.
-	Role string `json:"role"`
+	Role *string `json:"role"`
 	// Permissions разрешения пользователя.
 	Permissions []string `json:"permissions"`
 	// Groups группы доступа пользователя.
 	Groups []string `json:"groups"`
-	// Disabled признак отключённой учётной записи.
-	Disabled bool `json:"disabled"`
 }
 
 // User представляет учётную запись в HTTP-ответе.
