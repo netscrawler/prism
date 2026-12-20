@@ -39,6 +39,7 @@ export function createSession(
   notifyChange: (event?: 'ended') => void = () => {},
 ) {
   queries.setQueryDefaults(['list-return'], { gcTime: Infinity });
+  queries.setQueryDefaults(['unconfirmed-run'], { gcTime: Infinity });
   queries.setQueryDefaults(sessionKey, { gcTime: Infinity });
   let pending:
     { request: AbortController; result: Promise<SessionState['status'] | undefined> } | undefined;

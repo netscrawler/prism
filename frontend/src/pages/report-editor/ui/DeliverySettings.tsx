@@ -1,8 +1,9 @@
 import { useQuery } from '@tanstack/react-query';
 import { useSessionState } from '../../../entities/session';
-import { listCrons, listRecipients, type Cron, type Recipient } from '../../../shared/api';
+import { listCrons, type Cron } from '../../../shared/api';
 import { RequestId } from '../../../shared/ui/RequestId';
 import { pages } from '../api/pages';
+import { channels, recipientsList } from '../api/recipientsList';
 
 type Props = {
   recipients: string[];
@@ -11,18 +12,13 @@ type Props = {
   onChange: (key: 'recipients' | 'crons', names: string[]) => void;
 };
 
-const channels = { tg: 'Telegram', max: 'MAX', email: 'Email', smb: 'SMB' };
-
 export function DeliverySettings({ recipients, crons, blocked, onChange }: Props) {
   const { version, clearFailure } = useSessionState();
   const options = { retry: false, gcTime: 0, refetchOnWindowFocus: true };
   const people = useQuery({
     ...options,
     queryKey: ['recipients', version],
-    queryFn: async ({ signal }) => {
-      const rows = await pages<Recipient>((query) => listRecipients({ query, signal }));
-      return rows.map(({ name, type }) => ({ name, type }));
-    },
+    queryFn: ({ signal }) => recipientsList(signal),
   });
   const schedules = useQuery({
     ...options,

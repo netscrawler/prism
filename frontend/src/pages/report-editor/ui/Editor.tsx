@@ -27,6 +27,7 @@ import { linkTo } from '../../../shared/routes';
 import { Confirm } from '../../../shared/ui/Confirm';
 import { RequestId } from '../../../shared/ui/RequestId';
 import { useSave } from '../model/useSave';
+import { SavedRun } from './SavedRun';
 import { Save } from './Save';
 import { usePreview } from '../model/usePreview';
 import styles from './Editor.module.css';
@@ -48,6 +49,12 @@ export function Editor({
 }) {
   const { version } = useSessionState();
   const { draft, dispatch, saveRequest, handledSaveRequest } = useDraft();
+  const [run, setRun] = useState<{
+    mode: 'manual' | 'test';
+    base: Draft['base'];
+    version: number;
+  }>();
+  const saved = useMemo(() => draft?.base.id && inspect(draft.base.text), [draft?.base]);
   const [review, setReview] = useState<Draft>();
   const { comment, setComment, saving, checking, check, current, late } = useSave(draft, version);
 
@@ -212,6 +219,26 @@ export function Editor({
           ) : (
             !archived && base.id && <span>Без изменений</span>
           )}
+          {saved && !archived && (
+            <div className={styles.runActions}>
+              {!saved.active && (
+                <span id="inactive-report">Отчёт выключен. Доступен только тест.</span>
+              )}
+              <button
+                disabled={conflict || saving}
+                onClick={() => setRun({ mode: 'test', base, version })}
+              >
+                Тестовый запуск
+              </button>
+              <button
+                aria-describedby={saved.active ? undefined : 'inactive-report'}
+                disabled={conflict || saving || !saved.active}
+                onClick={() => setRun({ mode: 'manual', base, version })}
+              >
+                Запустить с рассылкой
+              </button>
+            </div>
+          )}
         </div>
         <div className={styles.toolbar}>
           <div className={styles.tabs}>
@@ -316,6 +343,9 @@ export function Editor({
           )}
         </div>
       </header>
+      {run && run.base === base && run.version === version && base.id && !archived && !conflict && (
+        <SavedRun draft={draft} id={base.id} mode={run.mode} onCancel={() => setRun(undefined)} />
+      )}
       {review === draft && canSave && (
         <Save
           draft={draft}
