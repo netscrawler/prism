@@ -25,7 +25,7 @@ import { Confirm } from '../../../shared/ui/Confirm';
 import { RequestId } from '../../../shared/ui/RequestId';
 import { reportSchema } from '../api/reportSchema';
 import { graph } from '../model/graph';
-import { incompatible, type ReportValues } from '../model/components';
+import { context, incompatible, type ReportValues } from '../model/components';
 import type { Schema } from '../model/schema';
 import { NodeForm } from './NodeForm';
 import Canvas from './Canvas';
@@ -189,9 +189,26 @@ function Workspace({
     const outputs = nodes.filter((n) => n.component === 'snk.report');
     const active = outputs.find((n) => n.id === selection) ?? outputs[0];
     if (!active) return <p>Добавьте выход snk.report на вкладке «Схема».</p>;
+    const { tables, fieldsByTable } = context(model.report, nodes, active);
+    const schema = catalog.find((c) => c.name === active.component)?.properties_schema as Schema;
     const hints = [
-      ...active.inputs.flatMap((input) => nodes.find((n) => n.id === input)?.tables ?? []),
-      ...(model.report.parameters ?? []).flatMap((p) => (p.name ? ['params.' + p.name] : [])),
+      ...tables.flatMap((name) => {
+        const table = 'tables[' + JSON.stringify(name) + ']';
+        return [
+          table,
+          ...(fieldsByTable.get(name) ?? []).map(
+            (field) => table + '[0][' + JSON.stringify(field) + ']',
+          ),
+        ];
+      }),
+      'params',
+      'period_from',
+      'period_to',
+      'report.title',
+      'run.time',
+      ...(model.report.parameters ?? []).flatMap((p) =>
+        p.name ? ['params[' + JSON.stringify(p.name) + ']'] : [],
+      ),
     ];
     return (
       <>
@@ -210,6 +227,10 @@ function Workspace({
           index={nodes.indexOf(active)}
           text={text}
           hints={hints}
+          tables={tables}
+          fieldsByTable={fieldsByTable}
+          dictionaries={dictionaries}
+          defs={schema.$defs ?? {}}
           readOnly={readOnly}
           onCommit={onCommit}
         />

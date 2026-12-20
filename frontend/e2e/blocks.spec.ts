@@ -1,0 +1,227 @@
+import { expect, test, type Page } from '@playwright/test';
+import { contracts, openEditor } from './contracts';
+
+const button = (page: Page, name: string | RegExp) =>
+  page.getByRole('button', { name, exact: true });
+async function open(page: Page, archived = false, extra: object = {}) {
+  await contracts(page);
+  await openEditor(
+    page,
+    [
+      {
+        id: 'sales',
+        component: 'xf.lua',
+        inputs: ['trend'],
+        properties: {
+          script_name: 'daily',
+          outputs: [
+            { name: 'sales', columns: [{ name: 'rate', type: 'integer' }] },
+            { name: 'За  месяц', columns: [] },
+            { name: 'params', columns: [{ name: 'за месяц', type: 'integer' }] },
+          ],
+        },
+      },
+      {
+        id: 'trend',
+        component: 'src.http',
+        properties: { card_uuid: 'https://example.test/trend' },
+      },
+      {
+        id: 'result',
+        component: 'snk.report',
+        inputs: ['sales', 'trend'],
+        properties: {
+          title: 'Итоги',
+          formats: ['html'],
+          layout: {
+            page: { orientation: 'portrait' },
+            rows: [
+              {
+                blocks: [
+                  { id: 'value', type: 'metric', w: 6, table: 'sales', field: 'rate', ...extra },
+                  {
+                    id: 'data',
+                    type: 'table',
+                    w: 6,
+                    table: 'sales',
+                    on_click: { action: 'url', url: 'https://example.test' },
+                  },
+                ],
+              },
+              { blocks: [{ id: 'note', type: 'text', w: 12, text: 'Итог' }] },
+            ],
+          },
+        },
+      },
+    ],
+    archived,
+  );
+  await button(page, 'Макет').click();
+}
+async function blocks(page: Page) {
+  await button(page, 'JSON').click();
+  const value = JSON.parse(await page.getByLabel('JSON отчёта').inputValue());
+  await button(page, 'Макет').click();
+  return value.nodes
+    .at(-1)
+    .properties.layout.rows.flatMap((row: { blocks: unknown[] }) => row.blocks);
+}
+test('@F24 доля, пустые значения и число строк метрики', async ({ page }) => {
+  await open(page);
+  await button(page, /^Блок value ·/).click();
+  const format = page.getByRole('combobox', { name: 'Формат значения', exact: true });
+  await expect(format).toBeVisible();
+  const source = page.getByRole('combobox', { name: 'Входная таблица' });
+  await source.selectOption('За  месяц');
+  await expect(source).toHaveValue('За  месяц');
+  await source.selectOption('sales');
+  await format.selectOption('percent');
+  await expect(page.getByText(/0\.12.*12 %/)).toBeVisible();
+  await expect(page.getByText(/ровно одну строку/)).toBeVisible();
+  await page.getByLabel('Вместо пустого значения').fill('Нет данных');
+  await page.getByLabel('Знаков после запятой').fill('0');
+  await page.getByLabel('Поле сравнения').fill('prev');
+  await page.getByLabel('Хорошее направление').selectOption('up');
+  await page.getByLabel('Таблица мини-графика').selectOption('trend');
+  await page.getByLabel('Поле X').fill('day');
+  await page.getByLabel('Поле Y').fill('amount');
+  await page.getByLabel('Светлая тема').click();
+  await expect(format).toHaveValue('percent');
+  expect((await blocks(page))[0]).toMatchObject({
+    format: 'percent',
+    decimals: 0,
+    null_text: 'Нет данных',
+    compare: 'prev',
+    good: 'up',
+    spark: { table: 'trend', x: 'day', y: 'amount' },
+  });
+  await button(page, /^Блок value ·/).click();
+  await format.selectOption('date');
+  await button(page, 'Сменить').click();
+  await page.getByLabel('Стиль даты').selectOption('long');
+  const metric = (await blocks(page))[0];
+  expect(metric.date_style).toBe('long');
+  expect(metric).not.toHaveProperty('decimals');
+});
+test('@F24 приоритет ячейки и последнего совпадения', async ({ page }) => {
+  await open(page);
+  await button(page, /^Блок data ·/).click();
+  await expect(button(page, 'Добавить правило')).toBeVisible();
+  await expect(page.getByText(/ячейки.*строки.*последн/i)).toBeVisible();
+  for (const target of ['row', 'cell']) {
+    await button(page, 'Добавить правило').click();
+    await page.getByLabel('Область').last().selectOption(target);
+    await page
+      .getByLabel('Условие CEL', { exact: true })
+      .last()
+      .fill(target === 'row' ? 'row.rate > 0' : 'value > 0');
+    await page.getByLabel('Пресет').last().selectOption('good');
+  }
+  await button(page, 'Добавить поле').click();
+  await page.getByLabel('Поле ячейки').fill('rate');
+  await page.getByLabel('Жирный').last().selectOption('false');
+  await button(page, 'Правило 2 выше').click();
+  await button(page, 'Добавить шкалу').click();
+  await page.getByLabel('Поле шкалы').fill('rate');
+  await expect(page.getByLabel('Цвет 3')).toHaveCount(0);
+  await button(page, 'Добавить третий цвет').click();
+  await page.getByRole('spinbutton', { name: 'Минимум' }).fill('0');
+  expect((await blocks(page))[1].conditional).toEqual([
+    { target: 'cell', when: 'value > 0', columns: ['rate'], style: 'good', bold: false },
+    { target: 'row', when: 'row.rate > 0', style: 'good' },
+    { scale: { field: 'rate', stops: ['green', 'red', 'paper'], min: 0 } },
+  ]);
+  await button(page, /^Блок data ·/).click();
+  const target = page.getByLabel('Область').first();
+  await target.selectOption('row');
+  await button(page, 'Отмена').click();
+  await expect(page.getByLabel('Поле ячейки')).toHaveValue('rate');
+  await target.selectOption('row');
+  await button(page, 'Применить к строке').click();
+  const rule = (await blocks(page))[1].conditional[0];
+  expect(rule.target).toBe('row');
+  expect(rule).not.toHaveProperty('columns');
+});
+test('@F24 HTML остаётся текстом', async ({ page }) => {
+  await open(page);
+  await button(page, /^Блок note ·/).press('Enter');
+  const source = '<img id="unsafe" src=x onerror="document.body.id=1"> ${report.title}';
+  const input = page.getByLabel('Текст блока', { exact: true });
+  await expect(input).toBeVisible();
+  await input.fill(source);
+  await expect(button(page, /^Блок note ·/)).toContainText(source);
+  await expect(page.locator('#unsafe,body[id="1"]')).toHaveCount(0);
+  await button(page, 'Отменить').click();
+  await expect(input).toHaveValue('Итог');
+  await button(page, 'Повторить').click();
+  expect((await blocks(page))[2].text).toBe(source);
+});
+test('@F24 столбцы, группировка и итоги сохраняют действие', async ({ page }) => {
+  await open(page);
+  await button(page, /^Блок data ·/).click();
+  for (const field of ['region', 'amount']) {
+    await button(page, 'Добавить столбец').click();
+    await page.getByLabel('Поле столбца').last().fill(field);
+  }
+  await page.getByLabel('Формат значения').last().selectOption('money');
+  await page.getByLabel('Валюта').selectOption('EUR');
+  await page.getByLabel('Мини-бар').last().selectOption('green');
+  await button(page, 'Столбец 2 выше').click();
+  await button(page, 'Добавить сортировку').click();
+  await page.getByLabel('Поле сортировки').fill('amount');
+  await page.getByLabel('Направление').selectOption('desc');
+  await page.getByLabel('Группировать по').fill('region');
+  await page.getByLabel('Лимит строк').fill('10');
+  await page.getByLabel('Поле итога').fill('amount');
+  await page.getByLabel('Функция итога').selectOption('avg');
+  await button(page, 'Добавить итог').click();
+  expect((await blocks(page))[1]).toMatchObject({
+    columns: [
+      { field: 'amount', format: 'money', currency: 'EUR', bar: { color: 'green' } },
+      { field: 'region' },
+    ],
+    sort: [{ field: 'amount', desc: true }],
+    group_by: 'region',
+    limit: 10,
+    totals: { amount: 'avg' },
+    on_click: { action: 'url', url: 'https://example.test' },
+  });
+  await button(page, /^Блок data ·/).click();
+  await expect(page.getByLabel('Валюта')).toHaveValue('EUR');
+  await button(page, 'Показать все поля').click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Показать все поля' }).click();
+  expect((await blocks(page))[1]).not.toHaveProperty('columns');
+});
+test('@F24 отсутствующий вход и архив', async ({ page }) => {
+  await open(page, true, { table: 'lost' });
+  await button(page, /^Блок value ·/).click();
+  await expect(page.getByRole('alert').filter({ hasText: 'lost' })).toContainText('value');
+  await expect(page.getByLabel('Поле метрики')).toBeDisabled();
+});
+test('@F24 заголовок и разделитель на всю строку', async ({ page }) => {
+  await open(page);
+  for (const type of ['heading', 'divider']) {
+    await button(page, 'Добавить строку').press('Enter');
+    await page.getByLabel('Тип блока').selectOption(type);
+    await button(page, 'Добавить блок').press('Enter');
+    if (type === 'heading')
+      await page.getByLabel('Заголовок раздела', { exact: true }).fill('Итоги ${report.title}');
+    else await expect(page.getByText('Разделитель занимает всю строку.')).toBeVisible();
+  }
+  expect((await blocks(page)).slice(-2)).toEqual([
+    { type: 'heading', id: 'heading', w: 12, text: 'Итоги ${report.title}' },
+    { type: 'divider', id: 'divider', w: 12 },
+  ]);
+});
+test('@F24 CEL различает имя входа и переменную, предлагает поля Lua', async ({ page }) => {
+  await open(page);
+  await button(page, /^Блок note ·/).click();
+  await button(page, 'Развернуть Текст блока').click();
+  await expect(button(page, 'tables["params"][0]["за месяц"]')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await button(page, /^Блок data ·/).click();
+  await button(page, 'Добавить правило').click();
+  await button(page, 'Развернуть Условие CEL').click();
+  await button(page, 'row["rate"]').click();
+  await expect(page.getByRole('dialog').getByRole('textbox')).toHaveValue('row["rate"]');
+});

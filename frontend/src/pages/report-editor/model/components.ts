@@ -32,11 +32,26 @@ const supported = new Set([
 ]);
 const dialect = 'https://json-schema.org/draft/2020-12/schema';
 
-function unsupported(value: unknown, schema: Schema, path: string): string | undefined {
+export function unsupported(
+  value: unknown,
+  schema: Schema,
+  path: string,
+  defs?: Record<string, Schema>,
+): string | undefined {
+  if (defs && schema.$ref) {
+    const target = defs[schema.$ref.replace('#/$defs/', '')];
+    return target ? unsupported(value, target, path, defs) : path;
+  }
+  if (defs && schema.oneOf) {
+    return schema.oneOf.some((option) => !unsupported(value, option.then ?? option, path, defs))
+      ? undefined
+      : path;
+  }
+  if (defs && schema.const !== undefined) return value === schema.const ? undefined : path;
   if (schema.type === 'array' && schema.items) {
     if (!Array.isArray(value)) return path;
     for (const [index, item] of value.entries()) {
-      const issue = unsupported(item, schema.items, path + '/' + index);
+      const issue = unsupported(item, schema.items, path + '/' + index, defs);
       if (issue) return issue;
     }
   } else if (schema.type === 'object') {
@@ -48,7 +63,7 @@ function unsupported(value: unknown, schema: Schema, path: string): string | und
       const key = path + '/' + name;
       if (!child) return key;
       if (key === 'snk.report/properties/layout') continue;
-      const issue = unsupported(item, child, key);
+      const issue = unsupported(item, child, key, defs);
       if (issue) return issue;
     }
   } else {
@@ -56,7 +71,7 @@ function unsupported(value: unknown, schema: Schema, path: string): string | und
     if (
       schema.type === 'integer' &&
       typeof value === 'number' &&
-      (path.startsWith('history/') || path === 'live/cache_ttl_minutes')
+      (defs || path.startsWith('history/') || path === 'live/cache_ttl_minutes')
     )
       return;
     const types = Array.isArray(schema.type) ? schema.type : [schema.type ?? 'string'];
@@ -105,6 +120,7 @@ export function incompatible(report: ReportValues, schema: Schema, catalog: Edit
 export function context(report: ReportValues, nodes: GraphNode[], node: GraphNode) {
   const fields: string[] = [];
   const tables: string[] = [];
+  const fieldsByTable = new Map<string, string[]>();
   const lua = node.component === 'xf.lua';
   const ref = (key: string) =>
     /^[a-zA-Z_][a-zA-Z0-9_]*$/.test(key) ? '.' + key : '[' + JSON.stringify(key) + ']';
@@ -118,13 +134,17 @@ export function context(report: ReportValues, nodes: GraphNode[], node: GraphNod
       { name?: string; columns?: { name?: string }[] }[] | undefined;
     for (const output of outputs ?? []) {
       if (!output.name) continue;
+      const names: string[] = [];
+      fieldsByTable.set(output.name, names);
       for (const column of output.columns ?? [])
-        if (column.name)
+        if (column.name) {
+          names.push(column.name);
           fields.push(
             lua
               ? 'inputs' + ref(output.name) + '.records[1]' + ref(column.name)
               : output.name + '.' + column.name,
           );
+        }
     }
   }
   const params = (report.parameters ?? []).flatMap((p) => (p.name ? [p.name] : []));
@@ -137,5 +157,5 @@ export function context(report: ReportValues, nodes: GraphNode[], node: GraphNod
         ...params.map((p) => 'params' + ref(p)),
       ]
     : ['_params', ...tables, ...params.map((p) => '_params.' + p)];
-  return { fields, params, hints: [...hints, ...fields] };
+  return { tables, fieldsByTable, fields, params, hints: [...hints, ...fields] };
 }

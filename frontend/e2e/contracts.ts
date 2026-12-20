@@ -53,6 +53,90 @@ const properties: Record<string, object> = {
   },
 };
 
+const number = { type: 'number' };
+const boolean = { type: 'boolean' };
+const format = {
+  format: {
+    enum: ['number', 'integer', 'percent', 'money', 'date', 'datetime', 'duration', 'text'],
+  },
+  currency: { enum: ['RUB', 'USD', 'EUR'] },
+  date_style: { enum: ['short', 'long', 'month', 'time', 'datetime'] },
+  scale: { ...number, enum: [1, 0.001, 0.000001, 100] },
+  decimals: { ...number, minimum: 0, maximum: 254 },
+  null_text: string,
+  prefix: string,
+  suffix: string,
+};
+const block = (type: string, properties: object) => ({
+  then: object({ type: { const: type }, id: string, w: number, ...properties }),
+});
+const layoutDefinitions = {
+  column: object({
+    ...format,
+    field: string,
+    title: string,
+    width: number,
+    align: { enum: ['left', 'center', 'right'] },
+    bar: object({ color: string }),
+  }),
+  onClick: {
+    oneOf: ['filter', 'open_report', 'url'].map((action) => ({
+      then: object({
+        action: { const: action },
+        url: string,
+        param: string,
+        field: string,
+        report: string,
+        params: pairs,
+      }),
+    })),
+  },
+  block: {
+    oneOf: [
+      block('text', { text: string }),
+      block('heading', { text: string, w: { const: 12 } }),
+      block('metric', {
+        ...format,
+        table: string,
+        field: string,
+        label: string,
+        compare: string,
+        good: { enum: ['up', 'down'] },
+        spark: object({ table: string, x: string, y: string }),
+      }),
+      block('table', {
+        table: string,
+        title: string,
+        columns: array({ $ref: '#/$defs/column' }),
+        sort: array(object({ field: string, desc: boolean })),
+        group_by: string,
+        limit: number,
+        totals: {
+          type: 'object',
+          additionalProperties: { enum: ['sum', 'avg', 'min', 'max', 'count'] },
+        },
+        conditional: array({
+          oneOf: [
+            object({
+              scale: object({ field: string, stops: array(string), min: number, max: number }),
+            }),
+            object({
+              when: string,
+              target: string,
+              columns: array(string),
+              style: string,
+              bg: string,
+              fg: string,
+              bold: boolean,
+              italic: boolean,
+            }),
+          ],
+        }),
+        on_click: { $ref: '#/$defs/onClick' },
+      }),
+    ],
+  },
+};
 export const catalog = Object.entries(properties).map(([name, fields]) => {
   const source = name.startsWith('src.');
   const kind = source
@@ -68,7 +152,8 @@ export const catalog = Object.entries(properties).map(([name, fields]) => {
     name,
     title: name,
     kind,
-    properties_schema: object(fields),
+    properties_schema:
+      name === 'snk.report' ? { ...object(fields), $defs: layoutDefinitions } : object(fields),
     inputs: { min: source ? 0 : 1, max: source ? 0 : -1, ordered: false },
     outputs: { count: source || name === 'xf.sql' ? 1 : name === 'xf.lua' ? -1 : 0 },
     connection: {
@@ -165,6 +250,12 @@ export async function contracts(page: Page) {
           { name: 'monitor', kind: 'zabbix' },
           { name: 'api', kind: 'http' },
         ],
+        palette: [
+          { name: 'green', hex: '#136732' },
+          { name: 'red', hex: '#B42318' },
+          { name: 'paper', hex: '#FFFFFF' },
+        ],
+        style_presets: { good: { fg: 'green', bg: 'paper' }, bad: { fg: 'red', bg: 'paper' } },
         scripts: ['daily'],
         secrets: ['orders', 'other'],
       },

@@ -12,9 +12,13 @@ import { useMemo, useRef, useState, type DragEvent } from 'react';
 import { Confirm } from '../../../../shared/ui/Confirm';
 import { blockTypes as types, free, layout, type Place } from '../../model/layout/rows';
 import { Code } from '../Code';
+import { validFields, type BlockProps } from './fields';
+import { Table } from './Table';
+import { Metric } from './Metric';
+import { Text } from './Text';
 import styles from './Layout.module.css';
 
-type Props = {
+type Props = Pick<BlockProps, 'tables' | 'fieldsByTable' | 'dictionaries' | 'defs'> & {
   text: string;
   index: number;
   readOnly: boolean;
@@ -54,7 +58,7 @@ function EditValue({
   );
 }
 
-export default function Layout({ text, index, readOnly, onCommit, hints }: Props) {
+export default function Layout({ text, index, readOnly, onCommit, hints, ...inputs }: Props) {
   const result = useMemo(() => {
     try {
       return layout(text, index);
@@ -299,7 +303,7 @@ export default function Layout({ text, index, readOnly, onCommit, hints }: Props
             )}
             {block && (
               <>
-                {block.table && (
+                {block.type === 'chart' && block.table && (
                   <p>
                     Входная таблица <code>{block.table}</code>
                   </p>
@@ -417,6 +421,21 @@ export default function Layout({ text, index, readOnly, onCommit, hints }: Props
             )}
           </section>
         )}
+        {block && block.type !== 'chart' && (
+          <section key={block.id}>
+            <BlockFields
+              {...inputs}
+              block={block}
+              hints={hints}
+              readOnly={readOnly}
+              set={(key, value, typing) =>
+                commit(() => model.editBlock(at).set(key, value), at, typing)
+              }
+              patch={(key, changes) => commit(() => model.editBlock(at).patch(key, changes))}
+              move={(key, from, to) => commit(() => model.editBlock(at).move(key, from, to))}
+            />
+          </section>
+        )}
         <section>
           <h3>Страница</h3>
           <label>
@@ -448,7 +467,7 @@ export default function Layout({ text, index, readOnly, onCommit, hints }: Props
               label={key === 'header' ? 'Верхний колонтитул' : 'Нижний колонтитул'}
               language="cel"
               value={page[key] ?? ''}
-              hints={[...hints, 'params', 'period_from', 'period_to', 'report.title', 'run.time']}
+              hints={hints}
               readOnly={readOnly}
               onChange={(value) => commit(() => model.setPage(key, value), at, true)}
             />
@@ -482,5 +501,50 @@ export default function Layout({ text, index, readOnly, onCommit, hints }: Props
         </Confirm>
       )}
     </section>
+  );
+}
+
+function BlockFields(props: BlockProps) {
+  const { block, readOnly, tables, set } = props;
+  const table = String(block.table ?? '');
+  const fields = props.fieldsByTable.get(table) ?? [];
+  const missing = table && !tables.includes(table);
+  if (block.type === 'divider') return <p>Разделитель занимает всю строку.</p>;
+  if (!validFields(block, props.defs))
+    return <p role="alert">Проверьте поля блока «{String(block.id)}» в JSON.</p>;
+  if (block.type === 'heading' || block.type === 'text') return <Text {...props} />;
+  return (
+    <fieldset disabled={readOnly}>
+      <label>
+        Входная таблица
+        <select value={table} onChange={(e) => set(['table'], e.target.value)}>
+          <option disabled value="">
+            Выберите таблицу
+          </option>
+          {missing && (
+            <option disabled value={table}>
+              {table}
+            </option>
+          )}
+          {tables.map((t) => (
+            <option key={t} value={t}>
+              {t}
+            </option>
+          ))}
+        </select>
+      </label>
+      {missing && (
+        <p role="alert">
+          Блок «{String(block.id)}» ссылается на недоступную таблицу «{table}».
+        </p>
+      )}
+      {!tables.length && <p>Подключите вход на вкладке «Схема».</p>}
+      <datalist id="block-fields">
+        {fields.map((f) => (
+          <option key={f} value={f} />
+        ))}
+      </datalist>
+      {block.type === 'table' ? <Table {...props} /> : <Metric {...props} />}
+    </fieldset>
   );
 }

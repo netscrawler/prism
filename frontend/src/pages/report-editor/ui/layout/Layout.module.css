@@ -168,3 +168,26 @@
   position: absolute;
   clip-path: inset(50%);
 }
+.panel fieldset,
+.panel details[open] {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.panel details,
+.panel fieldset fieldset {
+  border-top: 1px solid var(--rule);
+  padding-top: 8px;
+}
+.panel summary {
+  cursor: pointer;
+  font-weight: 600;
+  padding: 4px 0;
+}
+.panel :is(button, select, input) {
+  max-width: 100%;
+}

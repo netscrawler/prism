@@ -1,5 +1,8 @@
 export type Schema = {
   $schema?: string;
+  $ref?: string;
+  $defs?: Record<string, Schema>;
+  then?: Schema;
   type?: string;
   const?: string | number;
   enum?: string[];

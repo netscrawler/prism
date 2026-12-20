@@ -3,7 +3,7 @@ import { parseSource } from '../../../../entities/report-draft';
 
 export type Place = { tab: number; row?: number; block?: number };
 export type Page = { orientation: string; title?: string; header?: string; footer?: string };
-export type Block = {
+export type Block = Record<string, unknown> & {
   id: string;
   type: string;
   w: number;
@@ -202,6 +202,39 @@ export function layout(text: string, index: number) {
         { ...p, block: row.blocks.length },
         JSON.stringify({ id: fresh(type), type, w, text }),
       );
+    },
+    editBlock(p: Place) {
+      const { list, i } = collection(p);
+      const block = list.children?.[i];
+      check(p.block !== undefined && block);
+      type Path = (string | number)[];
+      function changeList(key: Path, from: number, to?: number) {
+        const node = at(block!, key);
+        check(node?.type === 'array' && node.children);
+        const items = node.children.map(raw);
+        const [item] = items.splice(from, 1);
+        check(item);
+        if (to !== undefined) items.splice(to, 0, item);
+        return applyEdits(text, [replace(node, array(items))]);
+      }
+      const update = (content: string) => applyEdits(text, [replace(block, content)]);
+      return {
+        set(key: Path, value: unknown) {
+          const index = key.at(-1);
+          // jsonc-parser оставляет последний символ при удалении последнего элемента массива.
+          if (typeof index === 'number' && value === undefined)
+            return changeList(key.slice(0, -1), index);
+          const content = raw(block);
+          return update(applyEdits(content, modify(content, key, value, {})));
+        },
+        patch(key: Path, changes: Record<string, unknown>) {
+          let content = raw(block);
+          for (const [name, value] of Object.entries(changes))
+            content = applyEdits(content, modify(content, [...key, name], value, {}));
+          return update(content);
+        },
+        move: changeList,
+      };
     },
     resize(p: Place, w: number) {
       const row = rowAt(p);

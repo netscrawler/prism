@@ -101,3 +101,28 @@ it('переносит блок между вкладками и позволя�
   expect(read(moved.remove(target)).tabs![1]!.rows[0]!.blocks).toHaveLength(0);
   expect(read(moved.remove({ tab: 1, row: 0 })).tabs![1]!.rows).toHaveLength(0);
 });
+
+it.each([false, true])('меняет свойства и порядок без округления исходника, вкладки %s', (tabs) => {
+  const source = original
+    .replace('{"nodes"', '{"x-ui":{"number":1e200000},"nodes"')
+    .replace(
+      '"limit"',
+      '"conditional":[{"scale":{"min":9007199254740993}},{"when":"true"}],"limit"',
+    );
+  const before = tabs ? read(source).convert() : source;
+  const edit = read(before).editBlock(first);
+  const moved = edit.move(['conditional'], 1, 0);
+  expect(moved).toContain('"conditional":[{"when":"true"},{"scale":{"min":9007199254740993}}]');
+  const next = read(moved)
+    .editBlock(first)
+    .patch(['conditional', 0], { bold: false, italic: undefined });
+  const zero = read(next).editBlock(first).set(['limit'], 0);
+  expect(zero).toContain('"bold": false');
+  expect(zero).toContain('"limit":0');
+  expect(zero).not.toContain('italic');
+  expect(zero).toContain('"x-ui":{"number":1e200000}');
+  expect(zero).toContain('"properties":{"title":"B"}');
+  const removed = read(zero).editBlock(first).set(['conditional', 1], undefined);
+  expect(JSON.parse(removed)).toBeDefined();
+  expect(removed).not.toContain('"min"');
+});
