@@ -126,3 +126,11 @@ it.each([false, true])('меняет свойства и порядок без �
   expect(JSON.parse(removed)).toBeDefined();
   expect(removed).not.toContain('"min"');
 });
+
+it('меняет только форматы выбранного выхода и сохраняет числа в блоках', () => {
+  const next = read(original).setFormats(['html', 'csv']);
+  expect(read(next).formats).toEqual(['html', 'csv']);
+  expect(next).toContain(table);
+  expect(next).toContain(other);
+  expect(JSON.parse(next).nodes[1].properties).toEqual({ title: 'B' });
+});

@@ -189,7 +189,7 @@ function Workspace({
     const outputs = nodes.filter((n) => n.component === 'snk.report');
     const active = outputs.find((n) => n.id === selection) ?? outputs[0];
     if (!active) return <p>Добавьте выход snk.report на вкладке «Схема».</p>;
-    const { tables, fieldsByTable } = context(model.report, nodes, active);
+    const { tables, fieldsByTable, fieldTypes } = context(model.report, nodes, active);
     const schema = catalog.find((c) => c.name === active.component)?.properties_schema as Schema;
     const hints = [
       ...tables.flatMap((name) => {
@@ -229,6 +229,8 @@ function Workspace({
           hints={hints}
           tables={tables}
           fieldsByTable={fieldsByTable}
+          report={model.report}
+          fieldTypes={fieldTypes}
           dictionaries={dictionaries}
           defs={schema.$defs ?? {}}
           readOnly={readOnly}

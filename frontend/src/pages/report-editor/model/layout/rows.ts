@@ -61,6 +61,7 @@ export function layout(text: string, index: number) {
     );
     root = parseSource(text);
   }
+  const formats = props && at(props, ['formats']);
   const source = at(root, path)!;
   const raw = (n: Node) => text.slice(n.offset, n.offset + n.length);
   const value: { page: Page; tabs?: Tab[]; rows?: Row[] } = JSON.parse(raw(source));
@@ -164,6 +165,10 @@ export function layout(text: string, index: number) {
 
   return {
     page,
+    formats: formats ? (JSON.parse(raw(formats)) as string[]) : [],
+    setFormats(values: string[]) {
+      return applyEdits(text, modify(text, ['nodes', index, 'properties', 'formats'], values, {}));
+    },
     tabs,
     rows,
     convert() {

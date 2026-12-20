@@ -1,0 +1,200 @@
+import { expect, test, type Page } from '@playwright/test';
+import charts from '../../internal/export/layout/testdata/valid/charts.json' with { type: 'json' };
+import { contracts, openEditor } from './contracts';
+
+const button = (page: Page, name: string | RegExp) =>
+  page.getByRole('button', { name, exact: true });
+async function open(page: Page, properties: object = charts, archived = false) {
+  await contracts(page);
+  await openEditor(
+    page,
+    [
+      { id: 'data', component: 'src.http', properties: { card_uuid: 'https://example.test/data' } },
+      {
+        id: 'single',
+        component: 'src.http',
+        properties: { card_uuid: 'https://example.test/single' },
+      },
+      { id: 'output', component: 'snk.report', inputs: ['data', 'single'], properties },
+    ],
+    archived,
+  );
+  await button(page, 'Макет').click();
+}
+const bindings = {
+  x: 'Поле X',
+  y: 'Поле Y',
+  split_by: 'Группировать по',
+  value: 'Значение',
+  size: 'Размер пузырька',
+  label: 'Подпись категории',
+  parent: 'Родительская категория',
+  source: 'Источник',
+  target: 'Цель',
+  min: 'Минимум',
+  max: 'Максимум',
+  title: 'Заголовок графика',
+};
+
+test('@F25 собрать 14 видов по контрольному макету экспорта', async ({ page }) => {
+  test.setTimeout(120000);
+  const rows = charts.layout.rows.map(({ blocks }) => ({
+    blocks: blocks.map(({ id, type, w }) => ({ id, type, w })),
+  }));
+  await open(page, { ...charts, layout: { ...charts.layout, rows } });
+  for (const { blocks } of charts.layout.rows)
+    for (const chart of blocks) {
+      const choose = (label: string, value: string) =>
+        page.getByRole('combobox', { name: label, exact: true }).last().selectOption(value);
+      const fill = (label: string, value: string | number) =>
+        page.getByLabel(label, { exact: true }).last().fill(String(value));
+      await button(page, new RegExp('^Блок ' + chart.id + ' ·')).click();
+      await choose('Входная таблица', chart.table);
+      await choose('Вид графика', chart.kind);
+      if (chart.kind === 'area') await choose('Способ задания серий', 'split_by');
+      for (const [key, label] of Object.entries(bindings)) {
+        const value = chart[key as keyof typeof chart];
+        if (typeof value === 'string' || typeof value === 'number') await fill(label, value);
+      }
+      if ('series' in chart)
+        for (const item of chart.series ?? []) {
+          await button(page, 'Добавить серию').click();
+          await fill('Поле серии', item.field);
+          if ('as' in item) {
+            await choose('Вид серии', item.as);
+            await choose('Ось серии', item.axis);
+          }
+          if ('color' in item) await choose('Цвет серии', item.color);
+        }
+      if ('thresholds' in chart)
+        for (const t of chart.thresholds ?? []) {
+          await button(page, 'Добавить порог').click();
+          await fill('До значения', t.to);
+          await choose('Цвет порога', t.color);
+        }
+      if (chart.kind === 'line') {
+        await choose('Поле формата', 'revenue');
+        await button(page, 'Добавить формат').click();
+        await choose('Формат значения', 'percent');
+        await choose('Поле формата', 'revenue');
+        await expect(button(page, 'Добавить формат')).toBeDisabled();
+        await button(page, 'Светлая тема').click();
+        await expect(page.getByLabel('Цвет серии')).toHaveValue('blue');
+      }
+      if ('legend' in chart && chart.legend) await choose('Легенда', chart.legend);
+      if ('height' in chart && chart.height) await choose('Высота', chart.height);
+      if ('stacked' in chart && chart.stacked) await choose('Накопление', 'yes');
+      if ('horizontal' in chart && chart.horizontal)
+        await choose('Горизонтальная ориентация', 'yes');
+    }
+  await button(page, 'JSON').click();
+  const doc = JSON.parse(await page.getByLabel('JSON отчёта').inputValue());
+  expect(doc.nodes.at(-1).properties).toEqual(charts);
+});
+test('@F25 CSV без таблицы блокирует запись, HTML доступен', async ({ page }) => {
+  await open(page, { ...charts, formats: ['html', 'csv'] });
+  await expect(
+    page.getByRole('alert').filter({ hasText: /CSV.*нет поддерживаемых блоков/i }),
+  ).toBeVisible();
+  await expect(page.getByText('Интерактивная лента')).toBeVisible();
+});
+
+test('@F25 смена вида с потерей осей — отмена и повтор одной правкой', async ({ page }) => {
+  await open(page);
+  await button(page, /^Блок combo ·/).click();
+  const kind = page.getByRole('combobox', { name: 'Вид графика', exact: true });
+  const axes = page.getByRole('combobox', { name: 'Ось серии', exact: true });
+  await expect(axes.last()).toHaveValue('right');
+  await kind.selectOption('line');
+  await button(page, 'Отмена').click();
+  await expect(kind).toHaveValue('combo');
+  await kind.selectOption('line');
+  await button(page, 'Сменить').click();
+  await expect(kind).toHaveValue('line');
+  await button(page, 'Отменить').click();
+  await expect(axes.last()).toHaveValue('right');
+  await button(page, 'Повторить').click();
+  await expect(kind).toHaveValue('line');
+  await button(page, 'JSON').click();
+  const doc = JSON.parse(await page.getByLabel('JSON отчёта').inputValue());
+  expect(doc.nodes.at(-1).properties.layout.rows[1].blocks[1]).toEqual({
+    id: 'combo',
+    type: 'chart',
+    w: 6,
+    table: 'data',
+    kind: 'line',
+    x: 'day',
+    series: [{ field: 'revenue' }, { field: 'orders' }],
+    legend: 'none',
+  });
+  await button(page, 'Макет').click();
+  await button(page, /^Блок combo ·/).click();
+  await expect(kind).toHaveValue('line');
+});
+test('@F25 все вкладки влияют на совместимость вывода', async ({ page }) => {
+  const tab = (id: string, type: string) => ({
+    id,
+    title: id,
+    rows: [{ blocks: [{ id, type, ...(type === 'table' ? { table: 'data' } : {}), w: 12 }] }],
+  });
+  await open(page, {
+    ...charts,
+    formats: ['html', 'csv', 'text'],
+    layout: { page: charts.layout.page, tabs: [tab('one', 'table'), tab('two', 'divider')] },
+  });
+  const formats = page.getByRole('region', { name: 'Форматы выхода' });
+  await expect(formats.getByRole('alert')).toHaveText(/TEXT/);
+  await expect(formats.getByText('Пропущены two')).toBeVisible();
+  await formats.getByLabel('TEXT').uncheck();
+  await expect(formats.getByRole('alert')).toHaveCount(0);
+  await button(page, /^Вкладка one ·/).click();
+  await button(page, /^Блок one ·/).click();
+  await button(page, 'Удалить блок').click();
+  await page
+    .getByRole('dialog')
+    .getByRole('button', { name: /Удалить/ })
+    .click();
+  await expect(formats.getByRole('alert')).toHaveText(/CSV/);
+  await button(page, 'Отменить').click();
+  await expect(formats.getByRole('alert')).toHaveCount(0);
+});
+test('@F25 архив, неизвестные поля и недоступный вход', async ({ page }) => {
+  const line = charts.layout.rows[0]!.blocks[0]!;
+  await open(
+    page,
+    {
+      ...charts,
+      layout: {
+        ...charts.layout,
+        rows: [
+          {
+            blocks: [
+              { ...line, table: 'lost' },
+              { ...line, id: 'future', extra: true },
+            ],
+          },
+        ],
+      },
+    },
+    true,
+  );
+  await button(page, /^Блок line ·/).click();
+  await expect(page.getByRole('alert').filter({ hasText: 'lost' })).toContainText('line');
+  await expect(page.getByRole('combobox', { name: 'Вид графика', exact: true })).toBeDisabled();
+  await expect(page.getByLabel('CSV', { exact: true })).toBeDisabled();
+  await button(page, /^Блок future ·/).click();
+  await expect(page.getByRole('alert')).toContainText('future');
+});
+
+test('@F25 смена привязки не удаляет формат и показывает ошибку у блока', async ({ page }) => {
+  await open(page);
+  await button(page, /^Блок line ·/).click();
+  const series = page.getByLabel('Поле серии', { exact: true });
+  await series.fill('orders');
+  const alert = page.getByRole('alert').filter({ hasText: /line.*revenue/ });
+  await expect(alert).toBeVisible();
+  await expect(page.getByLabel('Поле формата').locator('option[value=revenue]')).toHaveCount(0);
+  await series.fill('revenue');
+  await expect(alert).toHaveCount(0);
+  await expect(page.getByLabel('Формат значения')).toHaveValue('percent');
+});

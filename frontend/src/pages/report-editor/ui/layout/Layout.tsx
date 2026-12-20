@@ -13,12 +13,18 @@ import { Confirm } from '../../../../shared/ui/Confirm';
 import { blockTypes as types, free, layout, type Place } from '../../model/layout/rows';
 import { Code } from '../Code';
 import { validFields, type BlockProps } from './fields';
+import { Chart } from './Chart';
+import { Click } from './Click';
+import { Formats } from './Formats';
 import { Table } from './Table';
 import { Metric } from './Metric';
 import { Text } from './Text';
 import styles from './Layout.module.css';
 
-type Props = Pick<BlockProps, 'tables' | 'fieldsByTable' | 'dictionaries' | 'defs'> & {
+type Props = Pick<
+  BlockProps,
+  'report' | 'fieldTypes' | 'tables' | 'fieldsByTable' | 'dictionaries' | 'defs'
+> & {
   text: string;
   index: number;
   readOnly: boolean;
@@ -267,6 +273,13 @@ export default function Layout({ text, index, readOnly, onCommit, hints, ...inpu
             Добавить строку
           </button>
         )}
+        <Formats
+          dictionaries={inputs.dictionaries}
+          rows={tabs?.flatMap((t) => t.rows) ?? rows}
+          selected={model.formats}
+          readOnly={readOnly}
+          onChange={(values) => commit(() => model.setFormats(values))}
+        />
       </div>
       <aside className={styles.panel}>
         {failure?.text === text && (
@@ -303,11 +316,6 @@ export default function Layout({ text, index, readOnly, onCommit, hints, ...inpu
             )}
             {block && (
               <>
-                {block.type === 'chart' && block.table && (
-                  <p>
-                    Входная таблица <code>{block.table}</code>
-                  </p>
-                )}
                 <label>
                   Ширина блока
                   <EditValue
@@ -421,7 +429,7 @@ export default function Layout({ text, index, readOnly, onCommit, hints, ...inpu
             )}
           </section>
         )}
-        {block && block.type !== 'chart' && (
+        {block && (
           <section key={block.id}>
             <BlockFields
               {...inputs}
@@ -544,7 +552,14 @@ function BlockFields(props: BlockProps) {
           <option key={f} value={f} />
         ))}
       </datalist>
-      {block.type === 'table' ? <Table {...props} /> : <Metric {...props} />}
+      {block.type === 'metric' ? (
+        <Metric {...props} />
+      ) : (
+        <>
+          {block.type === 'chart' ? <Chart {...props} /> : <Table {...props} />}
+          <Click {...props} />
+        </>
+      )}
     </fieldset>
   );
 }

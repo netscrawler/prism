@@ -1,4 +1,5 @@
-import { ArrowDown, ArrowUp, Trash2 } from 'lucide-react';
+import { Trash2 } from 'lucide-react';
+import { ItemActions } from './ItemActions';
 import { useState } from 'react';
 import { Confirm } from '../../../../shared/ui/Confirm';
 import { Code } from '../Code';
@@ -32,7 +33,6 @@ type TableOptions = {
   limit?: number;
   totals?: Record<string, string>;
   conditional?: Rule[];
-  on_click?: { action: string };
 };
 
 const names: Record<string, string> = {
@@ -44,13 +44,10 @@ const names: Record<string, string> = {
   min: 'Минимум',
   max: 'Максимум',
   count: 'Количество',
-  filter: 'Фильтр',
-  open_report: 'Открыть отчёт',
-  url: 'Открыть ссылку',
 };
 
 export function Table(props: BlockProps) {
-  const { block, set, move, defs, dictionaries, readOnly } = props;
+  const { block, set, defs, dictionaries, readOnly } = props;
   const {
     title,
     columns = [],
@@ -59,7 +56,6 @@ export function Table(props: BlockProps) {
     limit,
     totals = {},
     conditional = [],
-    on_click,
   } = block as TableOptions;
   const [rowRule, setRowRule] = useState<number>();
   const [clear, setClear] = useState(false);
@@ -70,39 +66,9 @@ export function Table(props: BlockProps) {
     ?.properties;
   const operations = table?.totals?.additionalProperties;
   const functions = (operations && operations.enum) || [];
-  const actions = defs.onClick?.oneOf?.map((v) => v.then?.properties?.action?.const);
   const lists = { columns, sort, conditional };
   function add(key: keyof typeof lists, value: object) {
     set([key, lists[key].length], value);
-  }
-  function controls(key: keyof typeof lists, index: number, name: string) {
-    const label = name + ' ' + (index + 1);
-    return (
-      <div className={styles.bar}>
-        <button
-          disabled={!index}
-          aria-label={label + ' выше'}
-          onClick={() => move([key], index, index - 1)}
-        >
-          <ArrowUp size={15} />
-        </button>
-        <button
-          disabled={index === lists[key].length - 1}
-          aria-label={label + ' ниже'}
-          onClick={() => move([key], index, index + 1)}
-        >
-          <ArrowDown size={15} />
-        </button>
-        <button
-          aria-label={
-            'Удалить ' + (key === 'sort' ? 'сортировку ' + (index + 1) : label.toLowerCase())
-          }
-          onClick={() => set([key, index], undefined)}
-        >
-          <Trash2 size={15} />
-        </button>
-      </div>
-    );
   }
   function fieldInput(label: string, path: (string | number)[], value: string) {
     return (
@@ -305,7 +271,7 @@ export function Table(props: BlockProps) {
             <summary>
               Столбец {i + 1} · {column.field || 'Выберите поле'}
             </summary>
-            {controls('columns', i, 'Столбец')}
+            <ItemActions editor={props} list="columns" index={i} />
             {fieldInput('Поле столбца', [...path, 'field'], column.field)}
             <label>
               Подпись столбца
@@ -362,7 +328,7 @@ export function Table(props: BlockProps) {
       {sort.map(({ field, desc }, i) => (
         <fieldset key={i}>
           <legend>Сортировка {i + 1}</legend>
-          {controls('sort', i, 'Сортировка')}
+          <ItemActions editor={props} list="sort" index={i} />
           {fieldInput('Поле сортировки', ['sort', i, 'field'], field)}
           <label>
             Направление
@@ -459,7 +425,7 @@ export function Table(props: BlockProps) {
             <summary>
               Правило {i + 1} · {scale ? 'Шкала' : rule.target === 'cell' ? 'Ячейка' : 'Строка'}
             </summary>
-            {controls('conditional', i, 'Правило')}
+            <ItemActions editor={props} list="conditional" index={i} />
             {scale ? scaleFields(scale, [...path, 'scale']) : ruleFields(rule, path)}
           </details>
         );
@@ -475,20 +441,6 @@ export function Table(props: BlockProps) {
           Добавить шкалу
         </button>
       </div>
-      <h3>Действие по клику</h3>
-      <p>
-        Сейчас — {on_click?.action ?? 'без действия'}. Можно назначить одно действие или оставить
-        таблицу без действия.
-      </p>
-      {actions?.map(
-        (id) =>
-          typeof id === 'string' && (
-            <span key={id}>
-              {Object.hasOwn(names, id) && names[id] + ' · '}
-              <code>{id}</code>
-            </span>
-          ),
-      )}
     </>
   );
 }

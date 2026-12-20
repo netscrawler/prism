@@ -93,6 +93,61 @@ const layoutDefinitions = {
   },
   block: {
     oneOf: [
+      {
+        then: {
+          properties: {
+            kind: {
+              enum: [
+                'area',
+                'bar',
+                'bubble',
+                'combo',
+                'doughnut',
+                'funnel',
+                'gauge',
+                'heatmap',
+                'line',
+                'pie',
+                'radar',
+                'sankey',
+                'scatter',
+                'treemap',
+              ],
+            },
+          },
+          oneOf: [
+            object({
+              type: { const: 'chart' },
+              id: string,
+              w: number,
+              table: string,
+              kind: string,
+              title: string,
+              height: { enum: ['s', 'm', 'l'] },
+              legend: { enum: ['none', 'top', 'bottom', 'right'] },
+              x: string,
+              y: string,
+              label: string,
+              size: string,
+              source: string,
+              target: string,
+              parent: string,
+              split_by: string,
+              value: string,
+              stacked: boolean,
+              horizontal: boolean,
+              min: number,
+              max: number,
+              thresholds: array(object({ to: number, color: string })),
+              series: array(
+                object({ field: string, title: string, color: string, as: string, axis: string }),
+              ),
+              formats: { type: 'object', additionalProperties: object(format) },
+              on_click: { $ref: '#/$defs/onClick' },
+            }),
+          ],
+        },
+      },
       block('text', { text: string }),
       block('heading', { text: string, w: { const: 12 } }),
       block('metric', {
@@ -227,6 +282,7 @@ export const schema = {
   }),
 };
 
+const full = ['html', 'pdf', 'png', 'xlsx'];
 export async function contracts(page: Page) {
   await page.route(/\/api\/v1\/(recipients|crons)\?/, (r) =>
     r.fulfill({ json: { items: [], total: 0 } }),
@@ -250,10 +306,21 @@ export async function contracts(page: Page) {
           { name: 'monitor', kind: 'zabbix' },
           { name: 'api', kind: 'http' },
         ],
+        export_formats: [...full, 'csv', 'text'],
+        block_formats: {
+          table: [...full, 'csv'],
+          chart: full,
+          divider: full,
+          text: [...full, 'text'],
+          heading: [...full, 'text'],
+          metric: [...full, 'text'],
+        },
         palette: [
           { name: 'green', hex: '#136732' },
           { name: 'red', hex: '#B42318' },
           { name: 'paper', hex: '#FFFFFF' },
+          { name: 'blue', hex: '#3366FF' },
+          { name: 'amber', hex: '#CC8800' },
         ],
         style_presets: { good: { fg: 'green', bg: 'paper' }, bad: { fg: 'red', bg: 'paper' } },
         scripts: ['daily'],
@@ -271,7 +338,12 @@ function fieldPaths(schema: { properties?: object; items?: object }, path: strin
   );
 }
 
-export async function openEditor(page: Page, nodes: unknown[], archived = false) {
+export async function openEditor(
+  page: Page,
+  nodes: unknown[],
+  archived = false,
+  extra: object = {},
+) {
   await page.route('**/api/v1/auth/me', (r) =>
     r.fulfill({
       json: {
@@ -299,7 +371,7 @@ export async function openEditor(page: Page, nodes: unknown[], archived = false)
         version: 1,
         revision: 1,
         archived,
-        dsl: { schema_version: 2, name: 'Sales', title: 'Продажи', nodes },
+        dsl: { schema_version: 2, name: 'Sales', title: 'Продажи', nodes, ...extra },
       },
     }),
   );

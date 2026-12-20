@@ -11,9 +11,10 @@ type NodeValues = {
 };
 
 export type ReportValues = {
+  name?: string;
   nodes?: NodeValues[];
   uses_period?: boolean;
-  parameters?: { name?: string; options_from?: unknown }[];
+  parameters?: { name?: string; type?: string; options_from?: unknown }[];
 };
 
 const supported = new Set([
@@ -121,6 +122,7 @@ export function context(report: ReportValues, nodes: GraphNode[], node: GraphNod
   const fields: string[] = [];
   const tables: string[] = [];
   const fieldsByTable = new Map<string, string[]>();
+  const fieldTypes = new Map<string, Map<string, string>>();
   const lua = node.component === 'xf.lua';
   const ref = (key: string) =>
     /^[a-zA-Z_][a-zA-Z0-9_]*$/.test(key) ? '.' + key : '[' + JSON.stringify(key) + ']';
@@ -131,13 +133,16 @@ export function context(report: ReportValues, nodes: GraphNode[], node: GraphNod
     tables.push(...source.tables);
     if (source.component !== 'xf.lua') continue;
     const outputs = report.nodes?.[index]?.properties?.outputs as
-      { name?: string; columns?: { name?: string }[] }[] | undefined;
+      { name?: string; columns?: { name?: string; type?: string }[] }[] | undefined;
     for (const output of outputs ?? []) {
       if (!output.name) continue;
       const names: string[] = [];
+      const types = new Map<string, string>();
+      fieldTypes.set(output.name, types);
       fieldsByTable.set(output.name, names);
       for (const column of output.columns ?? [])
         if (column.name) {
+          if (column.type) types.set(column.name, column.type);
           names.push(column.name);
           fields.push(
             lua
@@ -157,5 +162,5 @@ export function context(report: ReportValues, nodes: GraphNode[], node: GraphNod
         ...params.map((p) => 'params' + ref(p)),
       ]
     : ['_params', ...tables, ...params.map((p) => '_params.' + p)];
-  return { tables, fieldsByTable, fields, params, hints: [...hints, ...fields] };
+  return { tables, fieldsByTable, fieldTypes, fields, params, hints: [...hints, ...fields] };
 }
