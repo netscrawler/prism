@@ -6,7 +6,7 @@ export type LayoutSelection = {
   tab?: string;
   row?: number;
   block?: string;
-  input?: string;
+  input?: { name: string; value: string };
 };
 export type EditorView = 'properties' | 'graph' | 'layout' | 'json';
 

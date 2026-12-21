@@ -222,9 +222,16 @@ func checkKitchenChart(
 	canvases := kitchenNodes(chart, kitchenClass("chart-canvas"))
 	require.Len(t, canvases, 1)
 
-	for class, rows := range map[string]int{"chart-s": 11, "chart-m": 16, "chart-l": 21} {
-		if kitchenClass(class)(canvases[0]) {
-			assert.Equal(t, rows, drawing.To.Row-drawing.From.Row)
+	if style := kitchenAttr(canvases[0], "style"); style != "" {
+		var px int
+		_, err := fmt.Sscanf(style, "height: %dpx", &px)
+		require.NoError(t, err)
+		assert.Equal(t, int(math.Ceil(float64(px)/18)), drawing.To.Row-drawing.From.Row)
+	} else {
+		for class, rows := range map[string]int{"chart-s": 11, "chart-m": 16, "chart-l": 21} {
+			if kitchenClass(class)(canvases[0]) {
+				assert.Equal(t, rows, drawing.To.Row-drawing.From.Row)
+			}
 		}
 	}
 

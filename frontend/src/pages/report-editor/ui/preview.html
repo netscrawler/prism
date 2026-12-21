@@ -58,6 +58,8 @@
           const page = document.createElement('main');
           page.className = 'report-page';
           page.style.cssText = 'width:auto;padding:0;min-height:100vh';
+          const canvas = block?.querySelector('[data-chart-canvas]');
+          if (canvas) canvas.style.height = 'calc(100vh - 100px)';
           if (block) page.append(block);
           report.content.replaceChildren(
             ...report.content.querySelectorAll('style'),

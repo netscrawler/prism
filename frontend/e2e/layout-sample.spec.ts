@@ -31,7 +31,11 @@ function report(title: string, reversed = false, empty = false) {
       section(
         'sales',
         `<h2>${title}</h2><table><tr><th scope="col">Продажи</th></tr>${cells}</table>`,
-      ) + section('trend', '<h2>По регионам</h2>'),
+      ) +
+      section(
+        'trend',
+        '<h2>По регионам</h2><div data-chart><div data-chart-canvas style="height:320px"></div></div>',
+      ),
     script_hashes: [],
   };
 }
@@ -252,4 +256,72 @@ test('@R20 выборка не переходит в новый документ
   });
   await expect(button(page, 'Войти')).toBeVisible();
   await expect(frames).toHaveCount(0);
+});
+
+test('@R21 выборка меняет размер до отпускания, жест занимает один шаг', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 960 });
+  const requests = await open(page, { tabs: true });
+  await page.route(render, (r) => r.fulfill({ json: report(table.title) }));
+  const width = page.getByLabel('Ширина блока');
+  const height = page.getByLabel('Высота блока, пикс.');
+  async function drag(edge: string, dx: number, dy: number) {
+    const grip = page.getByTitle('Изменить ' + edge, { exact: true });
+    await grip.scrollIntoViewIfNeeded();
+    const box = (await grip.boundingBox())!;
+    const x = box.x + box.width / 2,
+      y = box.y + box.height / 2;
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x + dx, y + dy, { steps: 5 });
+  }
+  const sales = page.locator('iframe[title="Блок отчёта sales"]');
+  const full = (await sales.boundingBox())!.width;
+  await drag('ширину и высоту', -full / 2, 50);
+  await expect(sales).toHaveJSProperty('offsetHeight', 350);
+  await expect.poll(async () => (await sales.boundingBox())!.width).toBeLessThan(full * 0.55);
+  await expect(frame(page).getByRole('cell')).toHaveText(['Север', '125']);
+  await page.keyboard.press('Escape');
+  await page.mouse.up();
+  await expect(button(page, 'Отменить')).toBeDisabled();
+  await expect(width).toHaveValue('12');
+  await drag('ширину и высоту', -full / 2, 50);
+  await page.mouse.up();
+  await expect(width).toHaveValue('6');
+  await expect(height).toHaveValue('350');
+  await button(page, 'Отменить').click();
+  await expect(width).toHaveValue('12');
+  await expect(height).toHaveValue('');
+  await button(page, 'Повторить').click();
+  await expect(width).toHaveValue('6');
+  await expect(height).toHaveValue('350');
+  await page.getByRole('button', { name: /^Блок trend ·/ }).click();
+  const canvas = frame(page, 'trend').locator('[data-chart-canvas]');
+  await expect(canvas).toBeVisible();
+  await drag('ширину', full / 2, 0);
+  await expect.poll(async () => (await canvas.boundingBox())!.width).toBeGreaterThan(full * 0.9);
+  await page.mouse.up();
+  await expect(width).toHaveValue('12');
+  await expect(height).toHaveValue('');
+  await expect(canvas).toBeVisible();
+  const before = (await canvas.boundingBox())!.height;
+  await drag('высоту', 0, 40);
+  await expect.poll(async () => (await canvas.boundingBox())!.height).toBe(before + 40);
+  await page.mouse.up();
+  await expect(width).toHaveValue('12');
+  await expect(height).toHaveValue('360');
+  expect(requests.filter((url) => url.endsWith('/runs/preview'))).toHaveLength(1);
+});
+
+test('@R21 минимальная высота не скрывает содержимое выборки', async ({ page }) => {
+  await open(page);
+  await page.route(render, (r) => r.fulfill({ json: report('После изменения') }));
+  const height = page.getByLabel('Высота блока, пикс.');
+  await height.fill('24');
+  await height.press('Tab');
+  await expect(frame(page).getByRole('heading')).toHaveText('После изменения');
+  const cell = frame(page).getByRole('cell').first();
+  expect(await cell.evaluate((el) => el.getBoundingClientRect().bottom <= window.innerHeight)).toBe(
+    true,
+  );
+  await expect(height).toHaveValue('24');
 });

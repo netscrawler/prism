@@ -2,6 +2,7 @@ package layout
 
 import (
 	"encoding/json"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -72,4 +73,40 @@ func TestLayoutBlockJSON(t *testing.T) {
 	data, err := json.Marshal(report)
 	require.NoError(t, err)
 	require.JSONEq(t, input, string(data))
+}
+
+func TestBlockHeight(t *testing.T) {
+	t.Parallel()
+
+	for _, fields := range []string{
+		`"type":"table","table":"data"`,
+		`"type":"text","text":"Описание"`,
+		`"type":"metric","table":"data","field":"x"`,
+		`"type":"heading","text":"Заголовок"`,
+		`"type":"divider"`,
+		`"type":"chart","height":"s","table":"data","kind":"line","x":"x","series":[{"field":"y"}]`,
+	} {
+		report := func(height string) []byte {
+			return []byte(
+				`{"title":"X","formats":["html"],"layout":{"page":{"orientation":"portrait"},"rows":[{"blocks":[{"id":"a","w":6,` + fields + `,"height_px":` + height + `}]}]}}`,
+			)
+		}
+		minHeight, tooSmall := "24", "23"
+
+		if strings.Contains(fields, `"chart"`) {
+			minHeight, tooSmall = "160", "159"
+		}
+
+		for _, valid := range []string{minHeight, "480"} {
+			require.NoError(t, ValidateJSON(report(valid)))
+		}
+
+		for _, invalid := range []string{tooSmall, "481", "201.5", "null", `"320"`} {
+			require.ErrorContains(
+				t,
+				ValidateJSON(report(invalid)),
+				"/layout/rows/0/blocks/0/height_px",
+			)
+		}
+	}
 }

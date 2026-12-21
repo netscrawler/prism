@@ -14,6 +14,9 @@ import (
 )
 
 const (
+	// Excelize округляет стандартные 15 пунктов строки до 18 пикселей.
+	rowPixels = 18
+
 	reportSheet       = "Отчёт"
 	reportGrid        = 48
 	reportColumnSize  = 2.25
@@ -122,7 +125,7 @@ func (w *reportWriter) writeRows(
 				return fmt.Errorf("write xlsx block %q: %w", block.ID, err)
 			}
 
-			nextRow = max(nextRow, endRow)
+			nextRow = max(nextRow, endRow, firstRow+heightRows(block.HeightPX))
 
 			offset += block.Width
 		}
@@ -141,7 +144,7 @@ func (w *reportWriter) writeBlock(
 ) (int, error) {
 	if block.Chart != nil {
 		if def, ok := layout.ChartDefinition(block.Chart.Kind); ok {
-			endRow := row + chartRows(block.Chart.Height)
+			endRow := row + chartRows(block)
 			if !def.Native {
 				return endRow, w.writeChartPicture(block, row, span)
 			}
@@ -179,7 +182,7 @@ func (w *reportWriter) writeBlock(
 	case block.Metric != nil:
 		return row + reportMetricRows, w.writeMetric(block.Metric, row, span)
 	case block.Chart != nil:
-		return row + chartRows(block.Chart.Height), nil
+		return row + chartRows(block), nil
 	case block.Heading != nil:
 		key := cellStyle{decor: document.Decoration{Bold: true}, wrap: true}
 
@@ -206,8 +209,14 @@ func (w *reportWriter) writeBlock(
 	}
 }
 
-func chartRows(height string) int {
-	switch height {
+func heightRows(px int) int { return (px + rowPixels - 1) / rowPixels }
+
+func chartRows(block document.Block) int {
+	if block.HeightPX > 0 {
+		return heightRows(block.HeightPX)
+	}
+
+	switch block.Chart.Height {
 	case "s":
 		return reportChartSmall
 	case "l":

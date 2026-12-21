@@ -1,5 +1,5 @@
 {{define "block"}}
-    <section class="blk" data-block-id="{{.ID}}"{{if .Click}} data-clickable="true"{{end}} style="grid-column: span {{.Width}}">
+    <section class="blk" data-block-id="{{.ID}}"{{if .Click}} data-clickable="true"{{end}} style="grid-column: span {{.Width}}{{if and .HeightPX (not .Chart)}}; min-height: {{.HeightPX}}px{{end}}">
         {{with .Title}}<h2 class="blk-title">{{.}}</h2>{{end}}
         {{with .Table}}
             {{template "table" .}}
@@ -13,7 +13,7 @@
             <hr class="report-divider">
         {{else with .Chart}}
             <div class="report-chart" data-chart>
-                <div class="chart-canvas chart-{{chartHeight .Height}}" data-chart-canvas aria-hidden="true"></div>
+                <div class="chart-canvas chart-{{chartHeight .Height}}" data-chart-canvas{{if $.HeightPX}} style="height: {{$.HeightPX}}px"{{end}} aria-hidden="true"></div>
                 <details class="chart-values">
                     <summary>Значения графика{{with $.Title}} «{{.}}»{{end}}</summary>
                     <div role="group" aria-label="Легенда"></div>

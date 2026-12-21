@@ -26,7 +26,7 @@ func (w *reportWriter) writeChartPicture(
 		return fmt.Errorf("decode xlsx chart image size: %w", err)
 	}
 
-	anchor, size, err := chartPlacement(row, span, w.grid, block.Chart.Height)
+	anchor, size, err := chartPlacement(row, span, w.grid, block)
 	if err != nil {
 		return err
 	}

@@ -199,7 +199,7 @@ test('@F24 отсутствующий вход и архив', async ({ page }) 
   await expect(page.getByRole('alert').filter({ hasText: 'lost' })).toContainText('value');
   await expect(page.getByLabel('Поле метрики')).toBeDisabled();
 });
-test('@F24 заголовок и разделитель на всю строку', async ({ page }) => {
+test('@F24 заголовок и разделитель по умолчанию занимают пустую строку', async ({ page }) => {
   await open(page);
   for (const type of ['heading', 'divider']) {
     await button(page, 'Добавить строку').press('Enter');
@@ -207,7 +207,7 @@ test('@F24 заголовок и разделитель на всю строку
     await button(page, 'Добавить блок').press('Enter');
     if (type === 'heading')
       await page.getByLabel('Заголовок раздела', { exact: true }).fill('Итоги ${report.title}');
-    else await expect(page.getByText('Разделитель занимает всю строку.')).toBeVisible();
+    await expect(page.getByLabel('Ширина блока')).toBeEditable();
   }
   expect((await blocks(page)).slice(-2)).toEqual([
     { type: 'heading', id: 'heading', w: 12, text: 'Итоги ${report.title}' },

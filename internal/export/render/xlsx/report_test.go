@@ -18,7 +18,7 @@ func TestReportGrid(t *testing.T) {
 
 	doc := &document.Doc{Tabs: []document.Tab{{Rows: []document.Row{
 		{Blocks: []document.Block{
-			{Width: 4, Text: &document.TextView{Text: "Заметка"}},
+			{Width: 4, HeightPX: 73, Text: &document.TextView{Text: "Заметка"}},
 			{Width: 8, Table: &document.TableView{
 				Columns: []layout.Column{
 					{Title: "Левая", Width: 1},
@@ -43,7 +43,7 @@ func TestReportGrid(t *testing.T) {
 	requireCell(t, book, "Q1", "Левая")
 	requireCell(t, book, "AB1", "Правая")
 	requireCell(t, book, "A4", "")
-	requireCell(t, book, "A5", "Далее")
+	requireCell(t, book, "A7", "Далее")
 
 	merges, err := book.GetMergeCells(reportSheet)
 	require.NoError(t, err)

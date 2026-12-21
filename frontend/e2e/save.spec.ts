@@ -400,3 +400,55 @@ test('@F27 подтверждённая потеря отчёта закрыва
   await read;
   await expect(title).toHaveCount(0);
 });
+
+test('@R21 размеры всех типов сохраняются с клавиатуры и читаются после открытия', async ({
+  page,
+}) => {
+  const blocks = [
+    { type: 'table', table: 'orders' },
+    { type: 'metric', table: 'orders', field: 'total' },
+    { type: 'chart', table: 'orders', kind: 'gauge', value: 'total', height: 's' },
+    { type: 'text', text: 'Заказы' },
+    { type: 'heading', text: 'Итоги' },
+    { type: 'divider' },
+  ].map((block) => ({ ...block, id: block.type, w: 12 }));
+  const layout = {
+    page: output.properties.layout.page,
+    rows: blocks.map((block) => ({ blocks: [block] })),
+  };
+  const original = {
+    ...report,
+    nodes: [source, { ...output, properties: { ...output.properties, layout } }],
+  };
+  let saved: object | undefined;
+  await page.route(path, (r) => {
+    if (r.request().method() === 'PUT') saved = r.request().postDataJSON().dsl;
+    return respond(r, saved ?? original, saved ? 2 : 1);
+  });
+  await page.goto('/reports/42/edit');
+  await button(page, 'Макет').click();
+  await expect(button(page, 'Отменить')).toBeDisabled();
+  await expect(page.getByText('Без изменений')).toBeVisible();
+  const width = field(page, 'Ширина блока');
+  const height = field(page, 'Высота блока, пикс.');
+  const resized = blocks.map((b, i) => ({ ...b, w: i + 3, height_px: 200 + i * 20 }));
+  for (const block of resized) {
+    await page.getByRole('button', { name: new RegExp('^Блок ' + block.id + ' ·') }).press('Enter');
+    await width.fill(String(block.w));
+    await width.press('Tab');
+    await expect(height).toBeFocused();
+    await height.fill(String(block.height_px));
+    await height.press('Tab');
+  }
+  await save(page);
+  await expect(page.getByText('Версия 2 · Ревизия 2')).toBeVisible();
+  await page.reload();
+  await button(page, 'JSON').click();
+  const dsl = JSON.parse(await field(page, 'JSON отчёта').inputValue());
+  expect(dsl.nodes[1].properties.layout).toEqual({
+    ...layout,
+    rows: resized.map((block) => ({ blocks: [block] })),
+  });
+  await button(page, 'Макет').click();
+  await expect(button(page, 'Отменить')).toBeDisabled();
+});

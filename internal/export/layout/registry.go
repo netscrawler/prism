@@ -16,6 +16,7 @@ const (
 	schemaInteger = "integer"
 	schemaNumber  = "number"
 	schemaMinimum = "minimum"
+	schemaMaximum = "maximum"
 )
 
 // Schema описывает фрагмент JSON Schema.

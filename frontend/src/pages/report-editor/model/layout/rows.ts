@@ -14,6 +14,7 @@ export type Block = Record<string, unknown> & {
   id: string;
   type: string;
   w: number;
+  height_px?: number;
   table?: string;
   title?: string;
   text?: string;
@@ -30,14 +31,21 @@ export const blockTypes: Record<string, string> = {
   heading: 'Заголовок',
   divider: 'Разделитель',
 };
-const full = (type: string) => type === 'heading' || type === 'divider';
+export const maxHeight = 480;
+export const minHeight = (type: string) => (type === 'chart' ? 160 : 24);
+
+function checkHeight(type: string, value?: number) {
+  const min = minHeight(type);
+  if (value !== undefined && (!Number.isInteger(value) || value < min || value > maxHeight))
+    throw new Error(`Высота должна быть целым числом от ${min} до ${maxHeight} пикс.`);
+}
+
 export function free(row: Row) {
   return 12 - row.blocks.reduce((sum, b) => sum + b.w, 0);
 }
-function fits(type: string, w: number, available: number) {
+function fits(w: number, available: number) {
   if (!Number.isInteger(w) || w < 1 || w > 12)
     throw new Error('Ширина должна быть целым числом от 1 до 12.');
-  if (full(type) && w !== 12) throw new Error('Заголовок и разделитель занимают 12 колонок.');
   if (w > available)
     throw new Error('Недостаточно места в строке. Свободно колонок: ' + available + '.');
 }
@@ -130,7 +138,8 @@ export function layout(text: string, index: number) {
             ),
         );
         reserve(blockIDs, b.id);
-        fits(b.type, b.w, 12);
+        fits(b.w, 12);
+        checkHeight(b.type, b.height_px);
       }
       check(free(row) >= 0);
     }
@@ -239,8 +248,9 @@ export function layout(text: string, index: number) {
       check(Object.hasOwn(blockTypes, type));
       const row = rowAt(p);
       const space = free(row);
-      const w = full(type) ? 12 : Math.max(1, Math.min(6, space));
-      fits(type, w, space);
+      const initial = type === 'heading' || type === 'divider' ? 12 : 6;
+      const w = Math.max(1, Math.min(initial, space));
+      fits(w, space);
       const text = type === 'text' || type === 'heading' ? blockTypes[type] : undefined;
       return insert(
         { ...p, block: row.blocks.length },
@@ -280,13 +290,15 @@ export function layout(text: string, index: number) {
         move: changeList,
       };
     },
-    resize(p: Place, w: number) {
+    resize(p: Place, w: number, height?: number | null) {
       const row = rowAt(p);
       const b = row.blocks[p.block!];
       check(b);
-      fits(b.type, w, free(row) + b.w);
-      const { list, i } = collection(p);
-      return applyEdits(text, [replace(at(list, [i, 'w'])!, String(w))]);
+      fits(w, free(row) + b.w);
+      const height_px = height === undefined ? b.height_px : (height ?? undefined);
+      checkHeight(b.type, height_px);
+      if (w === b.w && height_px === b.height_px) return text;
+      return this.editBlock(p).patch([], { w, height_px });
     },
     move(from: Place, to: Place) {
       check(
@@ -301,7 +313,7 @@ export function layout(text: string, index: number) {
       if (same && a.i === Math.min(b.i, a.items.length)) return text;
       if (!same && from.block !== undefined) {
         const block = rowAt(from).blocks[from.block]!;
-        fits(block.type, block.w, free(rowAt(to)));
+        fits(block.w, free(rowAt(to)));
       }
       const target = same ? a.items : b.items;
       target.splice(b.i, 0, item);
@@ -316,7 +328,7 @@ export function layout(text: string, index: number) {
       if (p.block !== undefined) {
         const row = rowAt(p),
           b = row.blocks[i]!;
-        fits(b.type, b.w, free(row));
+        fits(b.w, free(row));
       }
       const edits = [];
       const copies = new Set<string>();

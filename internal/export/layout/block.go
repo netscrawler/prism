@@ -26,14 +26,15 @@ type Block struct {
 	ChartOptions
 	MetricOptions
 
-	ID      string    `json:"id"`
-	Type    BlockType `json:"type"`
-	Width   int       `json:"w"`
-	Table   string    `json:"table,omitempty"`
-	Title   string    `json:"title,omitempty"`
-	Label   string    `json:"label,omitempty"`
-	Text    string    `json:"text,omitempty"`
-	OnClick *OnClick  `json:"on_click,omitempty"`
+	ID       string    `json:"id"`
+	Type     BlockType `json:"type"`
+	Width    int       `json:"w"`
+	HeightPX int       `json:"height_px,omitempty"`
+	Table    string    `json:"table,omitempty"`
+	Title    string    `json:"title,omitempty"`
+	Label    string    `json:"label,omitempty"`
+	Text     string    `json:"text,omitempty"`
+	OnClick  *OnClick  `json:"on_click,omitempty"`
 }
 
 // TableOptions описывает выбор, порядок и оформление данных таблицы.

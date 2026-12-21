@@ -27,15 +27,44 @@ it('проверяет вместимость до переноса и учит�
   expect(next).toContain(table);
   expect(next).toContain('1e200000');
 });
-it.each(['heading', 'divider'])('%s занимает всю строку', (type) => {
+it.each(['heading', 'divider'])('%s можно сузить и поставить рядом с другим блоком', (type) => {
   const source = '{"nodes":[{"component":"snk.report"}]}';
   const empty = read(read(source).addRow(0));
   const full = read(empty.addBlock({ tab: 0, row: 0 }, type));
   expect(full.rows![0]!.blocks[0]!.w).toBe(12);
-  expect(() => full.resize(first, 11)).toThrow();
+  expect(read(full.resize(first, 11)).rows![0]!.blocks[0]!.w).toBe(11);
   expect(() => full.addBlock(first, 'text')).toThrow();
-  expect(() => read(original).addBlock(first, type)).toThrow();
+  const alongside = read(read(original).addBlock(first, type));
+  expect(alongside.rows![0]!.blocks.map((b) => b.w)).toEqual([7, 5]);
 });
+it.each(['table', 'chart', 'metric', 'text', 'heading', 'divider'])(
+  '%s меняет оба размера, сохраняя исходные поля, пресет и соседей',
+  (type) => {
+    const preset = type === 'chart' ? ',"height":"s"' : '';
+    const raw = report(
+      `"rows":[{"blocks":[{"id":"a","type":"${type}","w":7${preset}},${other.replace('"w":6', '"w":5')}] }]`,
+    );
+    function resized(text: string) {
+      const { rows, tabs } = read(text);
+      return (rows ?? tabs![0]!.rows)[0]!.blocks[0]!;
+    }
+    const min = type === 'chart' ? 160 : 24;
+    for (const model of [read(raw), read(read(raw).convert())]) {
+      const result = model.resize(first, 5, min);
+      expect(result).toContain('1e200000');
+      const changed = read(result);
+      expect(resized(result)).toMatchObject({ w: 5, height_px: min });
+      expect(resized(changed.resize(first, 6)).height_px).toBe(min);
+      expect(resized(changed.resize(first, 7, 480)).height_px).toBe(480);
+      const auto = changed.resize(first, 5, null);
+      expect(auto).not.toContain('height_px');
+      if (type === 'chart') expect(auto).toContain('"height":"s"');
+      for (const h of [min - 1, 481, 240.5, NaN])
+        expect(() => changed.resize(first, 5, h)).toThrow();
+      expect(() => changed.resize(first, 8, 320)).toThrow();
+    }
+  },
+);
 it('сохраняет порядок при объединении и выдаёт новые ID вложенным копиям', () => {
   const tabs = read(read(original).convert());
   expect(tabs.rows).toBeUndefined();
@@ -148,7 +177,9 @@ it('отделяет данные выборки от настроек выхо�
   const model = read(draft);
   expect(model.sample.layout).toContain(table);
   const key = model.sample.key;
-  expect(read(model.resize(first, 4)).sample.key).toBe(key);
+  const sized = model.resize(first, 4, 240);
+  expect(read(sized).sample.key).toBe(key);
+  expect(sized).toContain('9007199254740993');
   expect(read(model.convert()).sample.key).toBe(key);
   expect(read(draft.replace('{', '{"x-ui":{"graph":{}},')).sample.key).toBe(key);
   expect(read(draft.replace('src.http', 'src.jira')).sample.key).toBe(key);

@@ -67,8 +67,10 @@ const format = {
   prefix: string,
   suffix: string,
 };
+const width = { type: 'integer', minimum: 1, maximum: 12 };
+const height = { type: 'integer', minimum: 24, maximum: 480 };
 const block = (type: string, properties: object) => ({
-  then: object({ type: { const: type }, id: string, w: number, ...properties }),
+  then: object({ type: { const: type }, id: string, w: width, height_px: height, ...properties }),
 });
 const layoutDefinitions = {
   column: object({
@@ -119,7 +121,8 @@ const layoutDefinitions = {
             object({
               type: { const: 'chart' },
               id: string,
-              w: number,
+              w: width,
+              height_px: { ...height, minimum: 160 },
               table: string,
               kind: string,
               title: string,
@@ -149,7 +152,8 @@ const layoutDefinitions = {
         },
       },
       block('text', { text: string }),
-      block('heading', { text: string, w: { const: 12 } }),
+      block('heading', { text: string }),
+      block('divider', {}),
       block('metric', {
         ...format,
         table: string,

@@ -69,24 +69,76 @@
   column-gap: 8px;
   margin-top: 4px;
 }
-.cell,
-.space {
-  grid-row: span 2;
-}
 .cell {
+  position: relative;
   min-width: 0;
   display: grid;
-  grid-template-rows: subgrid;
+  align-self: start;
 }
 .cell > div {
   display: flex;
   flex-direction: column;
 }
 .cell iframe {
-  flex: 1 0 auto;
+  flex: none;
 }
 .cell:has([aria-pressed='true']) iframe {
-  border: 1px solid var(--orange);
+  outline: 1px solid var(--orange);
+  outline-offset: -1px;
+}
+.dimensions {
+  display: grid;
+  grid-template-columns: 1fr 1.2fr;
+  gap: 8px;
+}
+.side,
+.bottom,
+.corner {
+  position: absolute;
+  touch-action: none;
+  user-select: none;
+  display: grid;
+  place-items: center;
+  z-index: 1;
+}
+.side {
+  cursor: ew-resize;
+  width: 14px;
+  right: -7px;
+  inset-block: 0 14px;
+}
+.bottom {
+  cursor: ns-resize;
+  height: 14px;
+  bottom: -7px;
+  inset-inline: 0 14px;
+}
+.corner {
+  cursor: nwse-resize;
+  width: 20px;
+  height: 20px;
+  bottom: -6px;
+  right: -6px;
+}
+.side::after,
+.bottom::after,
+.corner::after {
+  content: '';
+  border-radius: 2px;
+  background: var(--orange);
+  outline: 1px solid var(--bg1);
+}
+.side::after {
+  width: 4px;
+  height: 24px;
+}
+.bottom::after {
+  width: min(24px, 85%);
+  height: 4px;
+}
+.corner::after {
+  width: 10px;
+  height: 10px;
 }
 .layout form,
 .layout > div > [role='alert'] {

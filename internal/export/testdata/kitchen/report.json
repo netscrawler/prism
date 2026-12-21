@@ -31,7 +31,7 @@
           {
             "blocks": [
               {
-                "id": "line", "type": "chart", "w": 5, "table": "regions",
+                "id": "line", "type": "chart", "w": 5, "height_px": 257, "table": "regions",
                 "kind": "line", "title": "Динамика", "height": "s", "legend": "bottom",
                 "x": "region", "series": [{"field": "revenue", "title": "Выручка", "color": "teal"}]
               },
@@ -111,7 +111,7 @@
           {
             "blocks": [
               {
-                "id": "funnel", "type": "chart", "w": 5, "table": "regions",
+                "id": "funnel", "type": "chart", "w": 5, "height_px": 284, "table": "regions",
                 "kind": "funnel", "title": "Заказы по регионам", "height": "s",
                 "label": "region", "value": "orders"
               },
@@ -149,7 +149,7 @@
           {
             "blocks": [
               {
-                "id": "details-table", "type": "table", "w": 12, "table": "orders",
+                "id": "details-table", "type": "table", "w": 12, "height_px": 480, "table": "orders",
                 "title": "Реестр заказов",
                 "columns": [
                   {"field": "order", "title": "Заказ", "width": 4},

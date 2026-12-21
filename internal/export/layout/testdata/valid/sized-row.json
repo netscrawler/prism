@@ -1,0 +1,5 @@
+{
+  "title": "Продажи",
+  "formats": ["html"],
+  "layout": {"page": {"orientation": "portrait"}, "rows": [{"blocks": [{"id": "heading", "type": "heading", "w": 5, "height_px": 24, "text": "Заголовок"}, {"id":"line", "type":"divider", "w":7, "height_px":480}]}]}
+}

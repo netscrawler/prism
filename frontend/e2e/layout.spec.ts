@@ -1,3 +1,4 @@
+import { accountAction } from './account-menu';
 import { expect, test, type Page } from '@playwright/test';
 import { contracts, openEditor } from './contracts';
 
@@ -72,19 +73,24 @@ test('@F23 отдельная страница выхода и колонтит�
   await expect(page.getByLabel('Ориентация A4')).toHaveValue('portrait');
 });
 
-test('@F23 заголовок и разделитель занимают отдельные строки', async ({ page }) => {
+test('@R21 заголовок и разделитель можно сузить', async ({ page }) => {
   await open(page);
-  for (const type of ['heading', 'divider']) {
-    await button(page, 'Добавить строку').press('Enter');
-    await page.getByLabel('Тип блока').selectOption(type);
-    await button(page, 'Добавить блок').press('Enter');
-    await expect(page.getByLabel('Ширина блока')).toHaveValue('12');
-    await expect(page.getByLabel('Ширина блока')).not.toBeEditable();
-  }
+  await button(page, 'Добавить строку').press('Enter');
+  const kind = page.getByLabel('Тип блока');
+  await kind.selectOption('heading');
+  await button(page, 'Добавить блок').press('Enter');
+  const width = page.getByLabel('Ширина блока');
+  await expect(width).toHaveValue('12');
+  await width.fill('5');
+  await width.press('Tab');
+  await kind.selectOption('divider');
+  await button(page, 'Добавить блок').press('Enter');
+  await expect(width).toHaveValue('7');
+  await expect(width).toBeEditable();
   const result = JSON.parse(await documentText(page)).nodes[0].properties.layout.rows;
-  expect(result.slice(2)).toMatchObject([
-    { blocks: [{ type: 'heading', w: 12 }] },
-    { blocks: [{ type: 'divider', w: 12 }] },
+  expect(result[2].blocks).toMatchObject([
+    { type: 'heading', w: 5 },
+    { type: 'divider', w: 7 },
   ]);
 });
 
@@ -139,6 +145,8 @@ test('@F23 просмотр архивного отчёта', async ({ page }) =
   await open(page, true);
   await button(page, /^Блок sales ·/).click();
   await expect(page.getByLabel('Ширина блока')).not.toBeEditable();
+  await expect(page.getByLabel('Высота блока, пикс.')).not.toBeEditable();
+  await expect(page.getByTitle(/^Изменить (ширину|высоту)/)).toHaveCount(0);
   await expect(page.getByLabel('Ориентация A4')).toBeDisabled();
   await expect(button(page, 'Получить выборку')).toHaveCount(0);
   await expect(button(page, 'Добавить строку')).toHaveCount(0);
@@ -268,4 +276,35 @@ test('@R20 ошибка исходной выборки не относится 
   await expect(start).toBeEnabled();
   await expect(page.getByText('Проверьте введённые данные.')).toHaveCount(0);
   await expect(page.getByLabel('Заголовок таблицы')).toHaveValue('Новый заголовок');
+});
+
+test('@R21 в полной строке граница не сдвигает соседа', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 960 });
+  await open(page);
+  await button(page, /^Блок sales ·/).press('Enter');
+  await page.getByLabel('Тип блока').selectOption('divider');
+  await button(page, 'Добавить блок').press('Enter');
+  const neighbor = button(page, /^Блок divider ·/);
+  const selected = button(page, /^Блок sales ·/);
+  await selected.press('Enter');
+  for (const theme of ['Тёмная', 'Светлая'] as const) {
+    await accountAction(page, theme);
+    const width = page.getByLabel('Ширина блока');
+    await width.focus();
+    await width.press('Tab');
+    const height = page.getByLabel('Высота блока, пикс.');
+    await expect(height).toBeFocused();
+    await expect(height).toHaveCSS('outline-style', 'solid');
+    const side = page.getByTitle('Изменить ширину', { exact: true });
+    await expect(side).toBeVisible();
+    const before = await neighbor.boundingBox();
+    await side.hover();
+    await page.mouse.down();
+    await page.mouse.move(before!.x + 100, before!.y + 10, { steps: 4 });
+    await page.mouse.up();
+    await expect(width).toHaveValue('7');
+    expect(await neighbor.boundingBox()).toEqual(before);
+  }
+  await button(page, 'Отменить').click();
+  await expect(neighbor).toHaveCount(0);
 });

@@ -123,6 +123,8 @@ func TestNativeChartWorkbook(t *testing.T) {
 		)
 	}
 
+	definition.Rows[0].Blocks[1].HeightPX = 257
+
 	tables := map[string]table.Table{sourceName: source}
 	doc, err := document.Resolve(
 		t.Context(),
@@ -311,5 +313,6 @@ func assertChartDrawing(t *testing.T, book *excelize.File) {
 	require.Equal(t, 16, drawing.Anchors[0].From.Col)
 	require.Zero(t, drawing.Anchors[0].From.Row)
 	require.Equal(t, 48, drawing.Anchors[0].To.Col)
-	require.Equal(t, 11, drawing.Anchors[0].To.Row)
+	require.Equal(t, 15, drawing.Anchors[0].To.Row)
+	require.Equal(t, 16, drawing.Anchors[1].From.Row)
 }

@@ -33,18 +33,16 @@ func chartPlacement(
 	row int,
 	span columnSpan,
 	grid int,
-	height string,
+	block document.Block,
 ) (string, excelize.ChartDimension, error) {
 	// Match excelize's drawing units for the report's uniform columns and default rows.
 	colPixels := uint(math.Round(reportGridColumnWidth(grid) * 8))
-	// Excelize rounds the worksheet's default 15 pt rows to 18 pixels.
-	const rowPixels = 18
 
 	cell, err := excelize.CoordinatesToCellName(span.first, row)
 
 	return cell, excelize.ChartDimension{
 		Width:  colPixels * uint(span.width),
-		Height: rowPixels * uint(chartRows(height)),
+		Height: rowPixels * uint(chartRows(block)),
 	}, err
 }
 
@@ -74,7 +72,7 @@ func writeNativeCharts(
 func (c nativeChart) write(book *excelize.File, index int) error {
 	view := c.block.Chart
 
-	anchor, size, err := chartPlacement(c.row, c.span, c.grid, view.Height)
+	anchor, size, err := chartPlacement(c.row, c.span, c.grid, c.block)
 	if err != nil {
 		return err
 	}

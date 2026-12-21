@@ -308,3 +308,43 @@ test('@R16 несколько переходов между вкладками �
   await button(page, /Ошибка 4/).press('Enter');
   await expect(page.getByLabel('JSON отчёта')).toBeFocused();
 });
+
+test('@R21 выбор пресета отменяет точную высоту одной правкой', async ({ page }) => {
+  await open(page);
+  await button(page, /^Блок line ·/).click();
+  const height = page.getByLabel('Высота блока, пикс.');
+  await height.fill('350');
+  await height.press('Tab');
+  const preset = page.getByRole('combobox', { name: 'Высота', exact: true });
+  await preset.selectOption('l');
+  await expect(height).toHaveValue('');
+  await expect(preset).toHaveValue('l');
+  await button(page, 'Отменить').click();
+  await expect(height).toHaveValue('350');
+});
+
+test('@R21 нижний край графика следует за указателем, неверный ввод сохраняет размер', async ({
+  page,
+}) => {
+  const line = charts.layout.rows[0]!.blocks[0]!;
+  await open(page, { ...charts, layout: { ...charts.layout, rows: [{ blocks: [line] }] } });
+  await button(page, /^Блок line ·/).click();
+  const grip = page.getByTitle('Изменить высоту', { exact: true });
+  await grip.scrollIntoViewIfNeeded();
+  const box = (await grip.boundingBox())!;
+  const x = box.x + box.width / 2,
+    y = box.y + box.height / 2;
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x, y + 20);
+  await expect.poll(async () => (await grip.boundingBox())!.y).toBeCloseTo(box.y + 20, 0);
+  await page.mouse.up();
+  const height = page.getByLabel('Высота блока, пикс.');
+  await expect(height).toHaveValue('240');
+  await height.selectText();
+  await height.press('-');
+  await height.press('Tab');
+  await expect(height).toHaveValue('240');
+  await button(page, 'Отменить').click();
+  await expect(height).toHaveValue('');
+});

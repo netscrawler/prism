@@ -33,6 +33,7 @@ const common = [
   'title',
   'legend',
   'height',
+  'height_px',
   'on_click',
   'formats',
 ];
@@ -276,13 +277,26 @@ export function Chart(props: BlockProps) {
           { none: 'Скрыть', top: 'Сверху', bottom: 'Снизу', right: 'Справа' },
           'По умолчанию',
         )}
-        {select(
-          'Высота',
-          ['height'],
-          block.height,
-          { s: 'Малая · S', m: 'Средняя · M', l: 'Большая · L' },
-          'По умолчанию',
-        )}
+        <label>
+          Высота
+          <select
+            name="height"
+            value={block.height_px === undefined ? String(block.height ?? '') : 'custom'}
+            onChange={(e) =>
+              patch([], { height: e.target.value || undefined, height_px: undefined })
+            }
+          >
+            {block.height_px !== undefined && (
+              <option value="custom" disabled>
+                {String(block.height_px)} пикс.
+              </option>
+            )}
+            <option value="">По умолчанию</option>
+            <option value="s">Малая · S</option>
+            <option value="m">Средняя · M</option>
+            <option value="l">Большая · L</option>
+          </select>
+        </label>
         {category &&
           ['stacked', 'horizontal'].map((key) => (
             <label key={key}>

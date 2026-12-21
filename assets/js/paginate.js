@@ -83,6 +83,7 @@
 
     function startTable(part, row) {
         const block = part.block.cloneNode(false);
+        if (part.next) block.style.removeProperty('min-height');
         const wrapper = part.table.parentElement.cloneNode(false);
         const table = part.table.cloneNode(false);
         const title = part.block.querySelector('.blk-title');

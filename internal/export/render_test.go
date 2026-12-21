@@ -185,8 +185,18 @@ func TestRenderTextAndCSV(t *testing.T) {
 			},
 		},
 		Layout: layout.Layout{Rows: []layout.Row{{Blocks: []layout.Block{
-			{Type: layout.BlockTypeTable, Table: "sales"},
-			{Type: layout.BlockTypeText, Text: "**Казань**"},
+			{
+				Type:     layout.BlockTypeTable,
+				Table:    "sales",
+				Width:    5,
+				HeightPX: 480,
+			},
+			{
+				Type:     layout.BlockTypeText,
+				Text:     "**Казань**",
+				Width:    4,
+				HeightPX: 24,
+			},
 			{
 				Type:    layout.BlockTypeTable,
 				Table:   "sales",

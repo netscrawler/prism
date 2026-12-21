@@ -213,11 +213,12 @@ func (r *resolver) resolveBlock(
 	path string,
 ) (Block, error) {
 	view := Block{
-		ID:     block.ID,
-		Type:   block.Type,
-		Width:  block.Width,
-		Title:  block.Title,
-		Source: block.Table,
+		ID:       block.ID,
+		Type:     block.Type,
+		Width:    block.Width,
+		HeightPX: block.HeightPX,
+		Title:    block.Title,
+		Source:   block.Table,
 	}
 	switch block.Type {
 	case layout.BlockTypeHeading:

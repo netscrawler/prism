@@ -37,7 +37,7 @@ func TestReportFixtureValidation(t *testing.T) {
 		"wrong-chart-field":     block + "/value",
 		"mixed-series":          block + "/split_by",
 		"wrong-series-field":    block + "/series/0/axis",
-		"non-full-heading":      block + "/w",
+		"height-overflow":       block + "/height_px",
 	}
 	invalidServer := map[string]string{
 		"row-too-wide":         "/layout/rows/0/blocks",

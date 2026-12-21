@@ -43,11 +43,12 @@ type Row struct {
 
 // Block содержит общие свойства блока и данные выбранного вида.
 type Block struct {
-	ID     string
-	Type   layout.BlockType
-	Width  int
-	Title  string
-	Source string
+	ID       string
+	Type     layout.BlockType
+	Width    int
+	HeightPX int
+	Title    string
+	Source   string
 
 	Table   *TableView
 	Metric  *MetricView

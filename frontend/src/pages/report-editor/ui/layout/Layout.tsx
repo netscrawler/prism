@@ -11,7 +11,14 @@ import {
 import { useLayoutEffect, useMemo, useRef, useState, type DragEvent } from 'react';
 import { useDraft } from '../../../../entities/report-draft';
 import { Confirm } from '../../../../shared/ui/Confirm';
-import { blockTypes as types, free, layout, type Place } from '../../model/layout/rows';
+import {
+  blockTypes as types,
+  free,
+  layout,
+  minHeight,
+  maxHeight,
+  type Place,
+} from '../../model/layout/rows';
 import { Code } from '../../../../shared/ui/code-editor/Code';
 import { useSample } from '../../model/layout/useSample';
 import type { useNodePreview } from '../../model/usePreview';
@@ -19,6 +26,7 @@ import { PreviewParameters, PreviewError } from '../Preview';
 import { PreviewFrame } from '../PreviewFrame';
 import { validFields, type BlockProps } from './fields';
 import { Chart } from './Chart';
+import { blockHeight, frameHeight, useResize } from './useResize';
 import { Click } from './Click';
 import { Formats } from './Formats';
 import { Table } from './Table';
@@ -56,12 +64,6 @@ function columnTitles(block: BlockProps['block'], fields: BlockProps['fieldsByTa
   return typeof block.table === 'string' ? fields.get(block.table)?.join(' · ') : undefined;
 }
 
-function frameHeight(block: BlockProps['block']) {
-  if (block.type === 'heading' || block.type === 'divider') return 80;
-  if (block.type === 'chart') return block.height === 's' ? 320 : block.height === 'l' ? 520 : 420;
-  return 300;
-}
-
 function layoutField(pointer: string, model: ReturnType<typeof layout>) {
   const path = pointer.replace(/^\/properties\/layout\//, '');
   if (path.startsWith('page/')) return { field: path, place: undefined };
@@ -83,36 +85,52 @@ function layoutField(pointer: string, model: ReturnType<typeof layout>) {
 }
 
 function EditValue({
+  name,
+  min,
+  max,
+  placeholder,
   value,
   readOnly,
   save,
 }: {
+  name: string;
+  min?: number;
+  max?: number;
+  placeholder?: string;
   value: string | number;
   readOnly: boolean;
-  save: (value: string) => void;
+  save: (value: string, badInput: boolean) => void;
 }) {
-  const numeric = typeof value === 'number';
   const { layoutSelection, selectLayout } = useDraft();
-  const draft = layoutSelection.input;
+  const draft = layoutSelection.input?.name === name ? layoutSelection.input.value : undefined;
   function setDraft(input?: string) {
-    selectLayout({ ...layoutSelection, input });
+    selectLayout({
+      ...layoutSelection,
+      input: input === undefined ? undefined : { name, value: input },
+    });
   }
   return (
     <input
-      type={numeric ? 'number' : 'text'}
-      min={numeric ? 1 : undefined}
-      max={numeric ? 12 : undefined}
-      name={numeric ? 'w' : 'id'}
+      type={min === undefined ? 'text' : 'number'}
+      min={min}
+      max={max}
+      placeholder={placeholder}
+      name={name}
       data-local-key=""
       value={draft ?? value}
       onChange={(event) => setDraft(event.target.value)}
       readOnly={readOnly}
-      onBlur={() => {
-        if (draft !== undefined && draft !== String(value)) save(draft);
+      onBlur={(event) => {
+        const { badInput } = event.currentTarget.validity;
+        if (badInput || (draft !== undefined && draft !== String(value)))
+          save(draft ?? '', badInput);
         setDraft(undefined);
       }}
       onKeyDown={(event) => {
-        if (event.key === 'Escape') setDraft(undefined);
+        if (event.key === 'Escape') {
+          event.currentTarget.value = String(value);
+          setDraft(undefined);
+        }
         if (event.key === 'Enter') event.currentTarget.blur();
       }}
     />
@@ -173,6 +191,13 @@ export default function Layout({
   const row = selection.row === undefined ? undefined : rows[selection.row];
   const block = selection.block === undefined ? undefined : row?.blocks[selection.block];
   const at: Place = { tab, row: row && selection.row, block: block && selection.block };
+  const sampled = !!sample.page?.html || !!sample.pending;
+  const resize = useResize(
+    readOnly ? undefined : block,
+    block && row ? free(row) + block.w : 0,
+    sampled,
+  );
+  const selected = resize.preview ?? block;
   const tabId = active?.id;
   const blockId = block?.id;
   const rowIndex = block ? undefined : at.row;
@@ -343,7 +368,11 @@ export default function Layout({
         )}
         {rows.map((item, i) => {
           const place = { tab, row: i };
-          const remaining = free(item);
+          const blocks =
+            selected && item === row
+              ? item.blocks.map((b) => (b === block ? selected : b))
+              : item.blocks;
+          const remaining = free({ blocks });
           return (
             <div
               key={i}
@@ -358,10 +387,11 @@ export default function Layout({
                 <span>Свободно {remaining} из 12</span>
               </div>
               <div className={styles.grid}>
-                {item.blocks.map((b, j) => (
+                {blocks.map((b, j) => (
                   <div key={b.id} className={styles.cell} style={{ gridColumn: 'span ' + b.w }}>
                     <button
                       className={styles.block}
+                      style={{ minHeight: sampled ? undefined : blockHeight(b) }}
                       {...draggable({ ...place, block: j })}
                       aria-pressed={at.row === i && at.block === j}
                     >
@@ -386,6 +416,10 @@ export default function Layout({
                         />
                       </div>
                     )}
+                    {b === selected &&
+                      resize.handles((size) =>
+                        commit(() => model.resize(at, size.w, size.height_px)),
+                      )}
                   </div>
                 ))}
                 {remaining > 0 && (
@@ -440,6 +474,7 @@ export default function Layout({
                 <label>
                   ID вкладки
                   <EditValue
+                    name="id"
                     value={active.id}
                     readOnly={readOnly}
                     save={(value) => commit(() => model.setTab(tab, 'id', value))}
@@ -458,16 +493,45 @@ export default function Layout({
                 </label>
               </>
             )}
-            {block && (
+            {selected && (
               <>
-                <label>
-                  Ширина блока
-                  <EditValue
-                    value={block.w}
-                    readOnly={readOnly || block.type === 'heading' || block.type === 'divider'}
-                    save={(value) => commit(() => model.resize(at, Number(value)))}
-                  />
-                </label>
+                <div className={styles.dimensions}>
+                  <label>
+                    Ширина блока
+                    <EditValue
+                      name="w"
+                      min={1}
+                      max={12}
+                      value={selected.w}
+                      readOnly={readOnly}
+                      save={(value) => commit(() => model.resize(at, Number(value)))}
+                    />
+                  </label>
+                  <label>
+                    Высота блока, пикс.
+                    <EditValue
+                      name="height_px"
+                      min={minHeight(selected.type)}
+                      max={maxHeight}
+                      value={selected.height_px ?? ''}
+                      readOnly={readOnly}
+                      placeholder="Авто"
+                      save={(value, badInput) => {
+                        const px = badInput ? NaN : value ? Number(value) : null;
+                        commit(() => model.resize(at, selected.w, px));
+                      }}
+                    />
+                  </label>
+                </div>
+                <p>
+                  {selected.type === 'chart' ? 'Высота области графика' : 'Минимальная высота'} от{' '}
+                  {minHeight(selected.type)} до {maxHeight} пикс.
+                  {sampled &&
+                    selected.height_px &&
+                    selected.type !== 'chart' &&
+                    selected.height_px < frameHeight(selected) &&
+                    ` Для просмотра доступно ${frameHeight(selected)} пикс. с прокруткой.`}
+                </p>
               </>
             )}
             {!readOnly && (
@@ -573,7 +637,7 @@ export default function Layout({
             )}
           </section>
         )}
-        {block && (
+        {block && block.type !== 'divider' && (
           <section key={block.id}>
             <BlockFields
               {...inputs}
@@ -664,7 +728,6 @@ function BlockFields(props: BlockProps) {
   const table = String(block.table ?? '');
   const fields = props.fieldsByTable.get(table) ?? [];
   const missing = table && !tables.includes(table);
-  if (block.type === 'divider') return <p>Разделитель занимает всю строку.</p>;
   if (!validFields(block, props.defs))
     return <p role="alert">Проверьте поля блока «{String(block.id)}» в JSON.</p>;
   if (block.type === 'heading' || block.type === 'text') return <Text {...props} />;

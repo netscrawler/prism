@@ -66,6 +66,7 @@ func TestRenderPaginatedReport(t *testing.T) {
 					},
 					{
 						ID:           "items",
+						HeightPX:     480,
 						Type:         layout.BlockTypeTable,
 						Width:        8,
 						Table:        "items",
@@ -88,6 +89,7 @@ func TestRenderPaginatedReport(t *testing.T) {
 					{Blocks: []layout.Block{
 						{
 							ID:           "trend",
+							HeightPX:     350,
 							Type:         layout.BlockTypeChart,
 							Width:        12,
 							Table:        "items",
@@ -119,7 +121,7 @@ func TestRenderPaginatedReport(t *testing.T) {
 	require.NoError(t, result.PNGError)
 	require.NoError(t, result.ChartError)
 	require.Len(t, result.ChartImages, 1)
-	assertChartSize(t, result.ChartImages["trend"], 178/25.4*96*2, 354*2)
+	assertChartSize(t, result.ChartImages["trend"], 178/25.4*96*2, 384*2)
 	require.Len(t, result.PNG, 3)
 	require.Len(
 		t,
@@ -142,6 +144,7 @@ func TestRenderPaginatedReport(t *testing.T) {
 		Heading  string   `json:"heading"`
 		Rows     []string `json:"rows"`
 		Thead    string   `json:"thead"`
+		Minimum  string   `json:"minimum"`
 		TableAbs float64  `json:"tableAbs"`
 		Chart    bool     `json:"chart"`
 	}
@@ -157,6 +160,7 @@ func TestRenderPaginatedReport(t *testing.T) {
 				heading: page.querySelector('.report-heading')?.textContent,
 				rows: Array.from(page.querySelectorAll('.table-row'), row => row.textContent.trim()),
 				thead: page.querySelector('thead')?.textContent.trim(),
+				minimum: table?.style.minHeight,
 				tableAbs: table && table.getBoundingClientRect().left - page.getBoundingClientRect().left,
 				chart: Boolean(page.querySelector('[data-chart-canvas] svg')),
 			};
@@ -171,6 +175,8 @@ func TestRenderPaginatedReport(t *testing.T) {
 
 	require.Equal(t, "Рядом с таблицей", pages[0].Heading)
 	require.Empty(t, pages[1].Heading)
+	require.Equal(t, "480px", pages[0].Minimum)
+	require.Empty(t, pages[1].Minimum)
 	require.Equal(t, "Примечания", pages[2].Heading)
 	require.Equal(t, "Позиции", pages[0].TabTitle)
 	require.Empty(t, pages[1].TabTitle)

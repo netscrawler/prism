@@ -35,13 +35,23 @@ func blockSchema(
 	fields map[string]Schema,
 	required ...string,
 ) Schema {
+	minHeight := 24
+	if kind == BlockTypeChart {
+		minHeight = 160
+	}
+
 	properties := map[string]Schema{
+		"height_px": {
+			schemaType:    schemaInteger,
+			schemaMinimum: minHeight,
+			schemaMaximum: 480,
+		},
 		idField:    fieldReference(),
 		schemaType: {schemaConst: kind},
 		"w": {
 			schemaType:    schemaInteger,
 			schemaMinimum: 1,
-			"maximum":     GridWidth,
+			schemaMaximum: GridWidth,
 		},
 	}
 	maps.Copy(properties, fields)
@@ -110,7 +120,7 @@ func formatProperties() map[string]Schema {
 		"decimals": {
 			schemaType:    schemaInteger,
 			schemaMinimum: 0,
-			"maximum":     format.MaxCodeLength,
+			schemaMaximum: format.MaxCodeLength,
 		},
 		"prefix": {schemaType: schemaString},
 		"suffix": {schemaType: schemaString},
@@ -156,13 +166,9 @@ func textSchema() Schema {
 func headingSchema() Schema {
 	return blockSchema(BlockTypeHeading, map[string]Schema{
 		"text": fieldReference(),
-		"w":    {schemaConst: GridWidth},
 	}, "text")
 }
 
 func dividerSchema() Schema {
-	return blockSchema(
-		BlockTypeDivider,
-		map[string]Schema{"w": {schemaConst: GridWidth}},
-	)
+	return blockSchema(BlockTypeDivider, nil)
 }
