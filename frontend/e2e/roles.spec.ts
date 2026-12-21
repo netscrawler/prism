@@ -27,6 +27,72 @@ const roles: [Me['role'], Me['permissions']][] = [
   ['admin', []],
 ];
 
+for (const role of ['viewer', 'editor', 'admin']) {
+  test('@R04 просмотр и рассылка без дополнительных прав · ' + role, async ({ page }) => {
+    await session(page, role);
+    const viewer = role === 'viewer';
+    const report = { name: 'sla', title: 'Контроль', uses_period: false };
+    const full = {
+      active: true,
+      archived: false,
+      groups: [],
+      all: true,
+      updated_at: '2026-12-01T10:00:00Z',
+    };
+    const row = viewer
+      ? { id, ...report }
+      : { id, name: report.name, title: report.title, ...full };
+    const requests: string[] = [];
+    await page.route('**/api/v1/**', (route) => {
+      const path = new URL(route.request().url()).pathname.slice('/api/v1'.length);
+      if (path === '/auth/me') return route.fallback();
+      requests.push(route.request().method() + ' ' + path);
+      if (path === '/reports') return route.fulfill({ json: { items: [row], total: 1 } });
+      if (path === '/reports/' + id) {
+        const output = { title: 'Итоги', formats: ['html'] };
+        return route.fulfill({
+          json: viewer
+            ? { id, ...report, outputs: [{ node_id: 'out', ...output, dashboard: true }] }
+            : {
+                id,
+                archived: false,
+                dsl: {
+                  ...report,
+                  active: true,
+                  nodes: [{ id: 'out', component: 'snk.report', properties: output }],
+                },
+              },
+        });
+      }
+      return route.fulfill({ json: [] });
+    });
+    await page.goto('/reports');
+    const list = page.getByLabel('Список отчётов');
+    await expect(list.getByRole('link', { name: 'Запуски' })).toHaveAttribute('href', '/runs');
+    const edit = list.getByRole('link', { name: 'Редактировать' });
+    const actions = list.getByRole('button', { name: 'Действия' });
+    if (viewer) {
+      await expect(edit).toHaveCount(0);
+      await expect(actions).toHaveCount(0);
+    } else {
+      await expect(edit).toHaveAttribute('href', '/reports/' + id + '/edit');
+      await actions.click();
+      await expect(page.getByRole('menuitem', { name: 'Запустить с рассылкой' })).toBeVisible();
+      await page.keyboard.press('Escape');
+    }
+    await list.getByRole('link', { name: /Контроль/ }).click();
+    await expect(page).toHaveURL('/reports/' + id);
+    await expect(page.locator('main [aria-current="page"]')).toContainText('out');
+    await expect
+      .poll(() => requests)
+      .toEqual([
+        'GET /reports',
+        'GET /reports/' + id,
+        'GET /reports/' + id + '/dashboards/out/versions',
+      ]);
+  });
+}
+
 for (const [role, permissions] of roles) {
   test(`@F43 @R02 @R03 меню и прямые ссылки · ${[role, ...permissions].join(' ')}`, async ({
     page,

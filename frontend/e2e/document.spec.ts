@@ -105,7 +105,7 @@ for (const status of [200, 422])
     await expect(source).toHaveValue(/\[\{"id":"b"/);
   });
 
-test('@F19 журнал, новая ревизия, отмена ухода и сброс', async ({ page }) => {
+test('@R04 @F19 журнал, новая ревизия, отмена ухода и сброс', async ({ page }) => {
   await page.route('**/api/v1/runs**', (r) => r.fulfill({ json: { items: [], total: 0 } }));
   await page.goto('/reports/42/edit');
   const title = page.getByLabel('Заголовок', { exact: true });
@@ -127,10 +127,15 @@ test('@F19 журнал, новая ревизия, отмена ухода и �
   await expect(title).toHaveValue('Черновик');
   await page.getByText('JSON', { exact: true }).click();
   await expect(source).toHaveValue('{');
-  await page.getByText('Опубликованный отчёт', { exact: true }).click();
+  await page.route('**/api/v1/reports?*', (r) => r.fulfill({ json: { items: [], total: 0 } }));
+  await page.getByRole('button', { name: 'Развернуть меню' }).click();
+  await page.locator('nav a[href="/reports"]').click();
+  await page.getByRole('link', { name: 'Создать отчёт' }).click();
   const dialog = page.getByRole('dialog');
   await expect(dialog.getByText('Отмена')).toBeFocused();
   await page.keyboard.press('Escape');
+  await expect(dialog).toHaveCount(0);
+  await page.goBack();
   await expect(source).toHaveValue('{');
   await page.getByRole('button', { name: 'Сбросить' }).click();
   await dialog.getByText('Сбросить', { exact: true }).click();

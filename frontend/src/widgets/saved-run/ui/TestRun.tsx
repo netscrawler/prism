@@ -1,5 +1,5 @@
 import type { ReportOutputViewer } from '../../../shared/api';
-import styles from './Editor.module.css';
+import styles from './SavedRun.module.css';
 
 export type Selection = { nodes: string[]; telegram: boolean };
 

@@ -1,3 +1,4 @@
+import { Menu } from '@mantine/core';
 import { useDebouncedValue, useMediaQuery } from '@mantine/hooks';
 import { useQuery } from '@tanstack/react-query';
 import {
@@ -8,6 +9,7 @@ import {
   CirclePause,
   ListFilter,
   Files,
+  Info,
   LoaderCircle,
   RefreshCw,
   Search,
@@ -20,6 +22,7 @@ import { can, useListReturn, useSession, useSessionState } from '../../../entiti
 import { pageParams, type ReportListFull, type ReportListViewer } from '../../../shared/api';
 import { linkTo } from '../../../shared/routes';
 import { RequestId } from '../../../shared/ui/RequestId';
+import { SavedRun } from '../../../widgets/saved-run';
 import { Lifecycle, type Selection } from './Lifecycle';
 import styles from './Catalog.module.css';
 
@@ -50,7 +53,7 @@ export function Catalog({
 }) {
   const me = useSession();
   const full = can(me, 'edit_reports');
-  const [selection, select] = useState<Selection>();
+  const [selection, select] = useState<Selection | { row: ReportListFull; action: 'manual' }>();
   const [notice, setNotice] = useState('');
   const { version, state, clearFailure } = useSessionState();
   const { saved, remember, restore } = useListReturn<typeof initial>(version);
@@ -122,21 +125,55 @@ export function Catalog({
         )}
         <JournalLink reportId={row.id} onOpen={(id) => remember(id, filters, page)} />
         {full && 'archived' in row && (
-          <details className={styles.commands}>
-            <summary>Действия</summary>
-            <button onClick={() => select({ row, action: 'Копировать' })}>Копировать</button>
-            {!row.archived && (
-              <button onClick={() => select({ row, action: 'Архивировать' })}>Архивировать</button>
-            )}
-            {row.archived && can(me, 'restore_reports') && (
-              <button onClick={() => select({ row, action: 'Восстановить' })}>Восстановить</button>
-            )}
-            {row.archived && can(me, 'delete_reports') && (
-              <button onClick={() => select({ row, action: 'Удалить навсегда' })}>
-                Удалить навсегда
+          <Menu
+            position="bottom-end"
+            middlewares={{ size: true }}
+            transitionProps={{ duration: 0 }}
+            withInitialFocusPlaceholder={false}
+          >
+            <Menu.Target>
+              <button className={styles.trigger} aria-label="Действия" title="Действия">
+                <Info size={15} aria-hidden />
               </button>
-            )}
-          </details>
+            </Menu.Target>
+            <Menu.Dropdown
+              className={styles.commands}
+              onClick={({ currentTarget }) => {
+                // Диалог вернёт фокус на кнопку строки после размонтирования меню.
+                const trigger = currentTarget.getAttribute('aria-labelledby');
+                if (trigger) document.getElementById(trigger)?.focus({ preventScroll: true });
+              }}
+            >
+              {!row.archived && row.active && (
+                <Menu.Item
+                  onClick={() => {
+                    remember('report-' + row.id, filters, page);
+                    select({ row, action: 'manual' });
+                  }}
+                >
+                  Запустить с рассылкой
+                </Menu.Item>
+              )}
+              <Menu.Item onClick={() => select({ row, action: 'Копировать' })}>
+                Копировать
+              </Menu.Item>
+              {!row.archived && (
+                <Menu.Item onClick={() => select({ row, action: 'Архивировать' })}>
+                  Архивировать
+                </Menu.Item>
+              )}
+              {row.archived && can(me, 'restore_reports') && (
+                <Menu.Item onClick={() => select({ row, action: 'Восстановить' })}>
+                  Восстановить
+                </Menu.Item>
+              )}
+              {row.archived && can(me, 'delete_reports') && (
+                <Menu.Item onClick={() => select({ row, action: 'Удалить навсегда' })}>
+                  Удалить навсегда
+                </Menu.Item>
+              )}
+            </Menu.Dropdown>
+          </Menu>
         )}
       </>
     );
@@ -145,7 +182,7 @@ export function Catalog({
       return (
         <li key={row.id}>
           {link}
-          {actions}
+          <div className={styles.actions}>{actions}</div>
           <details>
             <summary>Подробности</summary>
             <dl>
@@ -194,7 +231,10 @@ export function Catalog({
         )}
       </header>
       {notice && <p role="status">{notice}</p>}
-      {selection && (
+      {selection?.action === 'manual' && (
+        <SavedRun mode="manual" id={selection.row.id} onCancel={() => select(undefined)} />
+      )}
+      {selection && selection.action !== 'manual' && (
         <Lifecycle
           selection={selection}
           initial={

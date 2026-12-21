@@ -2,7 +2,7 @@
 .filters,
 .pages,
 .catalog header a,
-.catalog p {
+.catalog > p {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -73,7 +73,7 @@
 .pages span {
   margin-right: auto;
 }
-.catalog p {
+.catalog > p {
   margin: 12px 0;
 }
 .catalog [role='alert'] {
@@ -99,7 +99,8 @@
 .catalog tbody tr:hover {
   background: var(--bg2);
 }
-.catalog :is(td, li) a {
+.catalog td a,
+.catalog > ul > li a {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -117,22 +118,22 @@
 }
 
 @media (max-width: 960px) {
-  .catalog :is(a, button, input, select, summary),
+  .catalog > :not(dialog) :is(a, button, input, select, summary),
   .catalog header a,
-  .catalog li a {
+  .catalog > ul > li a {
     min-width: 44px;
     min-height: 44px;
   }
-  .catalog ul {
+  .catalog > ul {
     list-style: none;
     padding: 0;
     margin: 0;
   }
-  .catalog li {
+  .catalog > ul > li {
     border-bottom: 1px solid var(--rule);
     padding: 6px 0;
   }
-  .catalog li a {
+  .catalog > ul > li a {
     flex-direction: column;
     align-items: start;
     gap: 2px;
@@ -163,15 +164,41 @@
   flex-wrap: wrap;
   gap: 0 12px;
 }
-.commands summary {
-  cursor: pointer;
+.trigger {
+  min-width: 30px;
+  padding: 0;
   color: var(--second);
-  line-height: 30px;
+}
+.commands {
+  overflow: auto;
+  padding: 5px;
+  border-radius: 9px;
+  border: 1px solid var(--line);
+  background: var(--raised);
+  box-shadow: var(--shadow);
 }
 .commands button {
-  display: flex;
-  margin-bottom: 4px;
-  max-width: 100%;
+  min-height: 34px;
+  padding: 4px 9px;
+  border-radius: 5px;
+  color: var(--fg);
+  font:
+    500 12.5px/1.5 'Inter Variable',
+    system-ui,
+    sans-serif;
+}
+.commands button:hover,
+.commands button:focus-visible {
+  background: var(--bg3);
+}
+.commands button:focus-visible {
+  outline: 2px solid var(--orange);
+  outline-offset: -2px;
+}
+@media (max-width: 960px) {
+  .commands button {
+    min-height: 44px;
+  }
 }
 .body {
   padding: 16px 20px;

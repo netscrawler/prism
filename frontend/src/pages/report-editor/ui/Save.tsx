@@ -8,6 +8,7 @@ import { useGraphContracts } from '../model/useGraphContracts';
 import type { Schema } from '../model/schema';
 import { validFields } from './layout/fields';
 import { Formats } from './layout/Formats';
+import dialogStyles from '../../../shared/ui/ReportReview.module.css';
 import styles from './Editor.module.css';
 
 type Props = {
@@ -64,9 +65,14 @@ export function Save({ draft: { base, text }, comment, onComment, onCancel, onSa
   const ready = typeof model === 'object' ? model : undefined;
   const tooLong = Array.from(comment).length > 1000;
   return (
-    <dialog className={styles.save} ref={dialog} onCancel={onCancel} aria-labelledby="save-report">
+    <dialog
+      className={dialogStyles.save}
+      ref={dialog}
+      onCancel={onCancel}
+      aria-labelledby="save-report"
+    >
       <h3 id="save-report">Сохранить отчёт?</h3>
-      <div className={styles.review}>
+      <div className={dialogStyles.review + ' ' + styles.review}>
         {error ? (
           <div role="alert">
             {error.message}{' '}
@@ -155,12 +161,12 @@ export function Save({ draft: { base, text }, comment, onComment, onCancel, onSa
           </p>
         )}
       </div>
-      <div className={styles.actions}>
+      <div className={dialogStyles.actions}>
         <button ref={cancel} onClick={onCancel}>
           Отмена
         </button>
         <button
-          className={styles.primary}
+          className={dialogStyles.primary}
           disabled={!ready || !!error || ready.sinks.some((s) => s.blocked) || tooLong}
           onClick={onSave}
         >

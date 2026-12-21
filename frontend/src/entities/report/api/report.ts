@@ -42,6 +42,10 @@ function liveMinutes(enabled: unknown, ttl: unknown) {
 export async function readReport(id: string, full: boolean, signal: AbortSignal) {
   const { error, response } = await getReport({ path: { id }, signal, parseAs: 'stream' });
   if (!response?.ok) throw readError({ error, response });
+  return readReportResponse(response, id, full);
+}
+
+export async function readReportResponse(response: Response, id: string, full: boolean) {
   const data = (await readPrecise(response).catch(invalid)) as GetReportResponse;
   if (typeof data?.id !== 'string' || data.id.toLowerCase() !== id.toLowerCase()) invalid();
   const hasDsl = 'dsl' in data;

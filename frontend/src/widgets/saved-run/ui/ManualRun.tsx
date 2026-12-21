@@ -1,8 +1,12 @@
+import type { ReportOutputViewer } from '../../../shared/api';
+
 export function ManualRun({
+  outputs,
   people,
   html,
   text,
 }: {
+  outputs: ReportOutputViewer[];
   people: string[];
   html: boolean;
   text: string;
@@ -10,6 +14,16 @@ export function ManualRun({
   const { dedup, evaluation } = JSON.parse(text);
   return (
     <>
+      <div>
+        <strong>Выходы</strong>
+        <ul>
+          {outputs.map(({ node_id, title, formats }) => (
+            <li key={node_id}>
+              {title === node_id ? title : title + ' · ' + node_id} · {formats.join(', ')}
+            </li>
+          ))}
+        </ul>
+      </div>
       {people.length ? (
         <div>
           <strong>Получатели</strong>

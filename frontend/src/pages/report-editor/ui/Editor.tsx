@@ -27,9 +27,10 @@ import { linkTo } from '../../../shared/routes';
 import { Confirm } from '../../../shared/ui/Confirm';
 import { RequestId } from '../../../shared/ui/RequestId';
 import { useSave } from '../model/useSave';
-import { SavedRun } from './SavedRun';
+import { SavedRun } from '../../../widgets/saved-run';
 import { Save } from './Save';
 import { usePreview } from '../model/usePreview';
+import dialogStyles from '../../../shared/ui/ReportReview.module.css';
 import styles from './Editor.module.css';
 
 const Settings = lazy(() => import('./Settings'));
@@ -51,7 +52,6 @@ export function Editor({
   const { draft, dispatch, saveRequest, handledSaveRequest, view, setView, selectNode } =
     useDraft();
   const [run, setRun] = useState<{
-    mode: 'manual' | 'test';
     base: Draft['base'];
     version: number;
   }>();
@@ -211,7 +211,7 @@ export function Editor({
           </span>
           {archived && <span>Архив · Только чтение</span>}
           {dirty(draft) ? (
-            <span className={styles.changed}>
+            <span className={dialogStyles.changed}>
               <FilePenLine size={14} aria-hidden />{' '}
               {pending ? 'JSON не применён' : 'Несохранённые изменения'}
             </span>
@@ -220,21 +220,9 @@ export function Editor({
           )}
           {saved && !archived && (
             <div className={styles.runActions}>
-              {!saved.active && (
-                <span id="inactive-report">Отчёт выключен. Доступен только тест.</span>
-              )}
-              <button
-                disabled={conflict || saving}
-                onClick={() => setRun({ mode: 'test', base, version })}
-              >
+              {!saved.active && <span>Отчёт выключен. Доступен только тест.</span>}
+              <button disabled={conflict || saving} onClick={() => setRun({ base, version })}>
                 Тестовый запуск
-              </button>
-              <button
-                aria-describedby={saved.active ? undefined : 'inactive-report'}
-                disabled={conflict || saving || !saved.active}
-                onClick={() => setRun({ mode: 'manual', base, version })}
-              >
-                Запустить с рассылкой
               </button>
             </div>
           )}
@@ -283,7 +271,6 @@ export function Editor({
             </button>
             {base.id && (
               <>
-                <Link to={linkTo('/reports/:id', { id: base.id })}>Опубликованный отчёт</Link>
                 <Link to={linkTo('/reports/:id/versions', { id: base.id })}>История версий</Link>
                 <Link to={linkTo('/reports/:id/access', { id: base.id })}>Доступ</Link>
               </>
@@ -294,7 +281,7 @@ export function Editor({
             </Link>
           </div>
           {!archived && (
-            <div className={styles.actions}>
+            <div className={dialogStyles.actions}>
               <button
                 aria-label="Отменить"
                 title="Отменить"
@@ -318,13 +305,13 @@ export function Editor({
               {pending && json && (
                 <>
                   <button onClick={() => setConfirm('buffer')}>Отбросить ввод</button>
-                  <button className={styles.primary} disabled={creating} onClick={apply}>
+                  <button className={dialogStyles.primary} disabled={creating} onClick={apply}>
                     Применить
                   </button>
                 </>
               )}
               <button
-                className={pending || dirty(draft) ? undefined : styles.primary}
+                className={pending || dirty(draft) ? undefined : dialogStyles.primary}
                 disabled={checking || pending}
                 onClick={() => void check(draft)}
               >
@@ -332,7 +319,7 @@ export function Editor({
                 {checking && !saving ? 'Проверяем…' : 'Проверить'}
               </button>
               <button
-                className={!pending && dirty(draft) ? styles.primary : undefined}
+                className={!pending && dirty(draft) ? dialogStyles.primary : undefined}
                 disabled={!canSave}
                 onClick={() => setReview(draft)}
               >
@@ -344,7 +331,7 @@ export function Editor({
         </div>
       </header>
       {run && run.base === base && run.version === version && base.id && !archived && !conflict && (
-        <SavedRun draft={draft} id={base.id} mode={run.mode} onCancel={() => setRun(undefined)} />
+        <SavedRun base={base} id={base.id} mode="test" onCancel={() => setRun(undefined)} />
       )}
       {review === draft && canSave && (
         <Save

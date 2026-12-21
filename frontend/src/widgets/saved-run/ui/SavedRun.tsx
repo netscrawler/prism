@@ -1,21 +1,30 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useLayoutEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router';
-import { readReport } from '../../../entities/report';
-import { dirty, loadBase, useDraft, type Draft } from '../../../entities/report-draft';
+import { deliveries, readReportResponse } from '../../../entities/report';
+import {
+  dirty,
+  inspect,
+  loadBase,
+  readBase,
+  useDraft,
+  type Base,
+} from '../../../entities/report-draft';
 import { useSession, useSessionState } from '../../../entities/session';
-import { Parameters } from '../../../features/report-parameters';
+import { Parameters, type ParameterDraft } from '../../../features/report-parameters';
 import { createSubmission } from '../../../features/submit-run';
-import type { readError } from '../../../shared/api';
+import { getReport, readError } from '../../../shared/api';
 import { linkTo } from '../../../shared/routes';
 import { RequestId } from '../../../shared/ui/RequestId';
 import { JournalLink } from '../../../entities/run';
-import { deliveries } from '../api/recipientsList';
+import dialogStyles from '../../../shared/ui/ReportReview.module.css';
 import { ManualRun } from './ManualRun';
 import { TestRun, type Selection } from './TestRun';
-import styles from './Editor.module.css';
+import styles from './SavedRun.module.css';
 
-type Props = { draft: Draft; id: string; mode: 'manual' | 'test'; onCancel: () => void };
+type Props = { id: string; onCancel: () => void } & (
+  { mode: 'manual'; base?: never } | { mode: 'test'; base: Base }
+);
 type Failure = Error &
   Partial<Omit<ReturnType<typeof readError>, 'code'>> & {
     code?: string;
@@ -23,20 +32,20 @@ type Failure = Error &
     sent?: string;
   };
 
-export function SavedRun({ draft, id, mode, onCancel }: Props) {
+export function SavedRun({ base, id, mode, onCancel }: Props) {
   const manual = mode === 'manual';
-  const { base } = draft;
   const me = useSession();
   const { version } = useSessionState();
   const client = useQueryClient();
   const receipt = ['unconfirmed-run', version, id, mode];
   const [unknown] = useState(() => client.getQueryData<boolean>(receipt));
-  const { reload } = useDraft();
+  const { draft, reload } = useDraft();
   const navigate = useNavigate();
   const dialog = useRef<HTMLDialogElement>(null);
   const cancel = useRef<HTMLButtonElement>(null);
   const active = useRef<AbortController | null>(null);
   const [selection, setSelection] = useState<Selection>();
+  const [parameters, setParameters] = useState<{ revision: string; input: ParameterDraft }>();
   const [input, setInput] = useState<string | null>(null);
   const [failure, setFailure] = useState<Failure>();
   const [paused, setPaused] = useState(false);
@@ -61,18 +70,33 @@ export function SavedRun({ draft, id, mode, onCancel }: Props) {
     };
   }, []);
   const { data, error, refetch, isFetching } = useQuery({
-    queryKey: ['saved-run', version, id, base.revision, mode],
+    queryKey: ['saved-run', version, id, base?.revision, mode],
     gcTime: 0,
     retry: false,
     refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
     queryFn: async ({ signal }) => {
-      const report = await readReport(id, true, signal);
-      if (report.revision !== base.revision || report.archived || (manual && !report.active))
+      const { error, response } = await getReport({ path: { id }, signal, parseAs: 'stream' });
+      if (!response?.ok) throw readError({ error, response });
+      const saved = await readBase(response.clone(), id);
+      const report = await readReportResponse(response, id, true);
+      if (
+        report.archived ||
+        (manual
+          ? !report.active
+          : saved.revision !== base.revision || saved.version !== base.version)
+      )
         throw new Error('Отчёт изменился. Загрузите актуальную версию.');
       if (!report.outputs.length) throw new Error('Нет выходов отчёта.');
-      return { ...report, people: manual ? await deliveries(base.text, signal) : [] };
+      return { ...report, saved, people: manual ? await deliveries(saved.text, signal) : [] };
     },
   });
+  function refresh() {
+    cancel.current?.focus();
+    setFailure(undefined);
+    if (!manual) reload();
+    void refetch();
+  }
   const selected = selection ?? {
     nodes: data?.outputs.map((o) => o.node_id) ?? [],
     telegram: false,
@@ -100,7 +124,7 @@ export function SavedRun({ draft, id, mode, onCancel }: Props) {
     stale ||
     (!manual && invalidTest);
   async function send() {
-    if (busy || (!retry && (disabled || !input || !data))) return;
+    if (busy || !data || (!retry && (disabled || !input))) return;
     const controller = retry ? active.current! : new AbortController();
     active.current = controller;
     const { signal } = controller;
@@ -113,11 +137,16 @@ export function SavedRun({ draft, id, mode, onCancel }: Props) {
       if (retry) accepted = await retry.retry();
       else {
         const latest = await loadBase(id, signal);
-        if (latest.archived || latest.version !== base.version || latest.revision !== base.revision)
+        if (
+          latest.archived ||
+          latest.version !== data.saved.version ||
+          latest.revision !== data.saved.revision ||
+          (manual && !inspect(latest.text).active)
+        )
           throw new Error('Отчёт изменился. Загрузите актуальную версию.');
         if (manual) {
-          const current = await deliveries(base.text, signal);
-          if (current.some((p, i) => data?.people[i] !== p))
+          const current = await deliveries(latest.text, signal);
+          if (current.length !== data.people.length || current.some((p, i) => data.people[i] !== p))
             throw new Error('Изменились получатели. Откройте подтверждение заново.');
         }
         signal.throwIfAborted();
@@ -126,12 +155,12 @@ export function SavedRun({ draft, id, mode, onCancel }: Props) {
           : {
               mode: 'test',
               destination: telegram ? 'telegram' : 'file',
-              export_nodes: nodes.length === data?.outputs.length ? undefined : nodes,
+              export_nodes: nodes.length === data.outputs.length ? undefined : nodes,
             };
         const json =
           JSON.stringify(options).slice(0, -1) +
           ',"report_revision":' +
-          base.revision +
+          data.saved.revision +
           ',' +
           input!.slice(1);
         // Проверка сессии может размонтировать диалог, даже если сервер уже принял запуск.
@@ -169,7 +198,7 @@ export function SavedRun({ draft, id, mode, onCancel }: Props) {
   }
   return (
     <dialog
-      className={styles.save}
+      className={dialogStyles.save}
       ref={dialog}
       onCancel={(event) => {
         event.preventDefault();
@@ -178,9 +207,10 @@ export function SavedRun({ draft, id, mode, onCancel }: Props) {
       aria-labelledby="run-title"
     >
       <h3 id="run-title">
-        {manual ? 'Запустить с рассылкой?' : 'Тестовый запуск'} · Версия {base.version}
+        {manual ? 'Запустить с рассылкой?' : 'Тестовый запуск'}
+        {data && ' · Версия ' + data.saved.version}
       </h3>
-      <div className={styles.review}>
+      <div className={dialogStyles.review}>
         {unknown && (
           <div role="alert">
             Результат предыдущей отправки неизвестен. Перед новым запуском проверьте журнал.{' '}
@@ -191,32 +221,37 @@ export function SavedRun({ draft, id, mode, onCancel }: Props) {
         {error && (
           <div role="alert">
             {error.message}{' '}
-            <button
-              onClick={() => {
-                reload();
-                void refetch();
-              }}
-            >
-              Обновить данные
-            </button>
+            {'requestId' in error && typeof error.requestId === 'string' && (
+              <RequestId requestId={error.requestId} />
+            )}
+            <button onClick={refresh}>Обновить данные</button>
           </div>
         )}
-        {data && (
+        {data && !error && (
           <>
             <strong>
               {data.title} · {data.name}
             </strong>
-            {dirty(draft) && (
-              <p className={styles.changed}>
+            {draft?.base.id === id && dirty(draft) && (
+              <p className={dialogStyles.changed}>
                 Несохранённые изменения не войдут в запуск.{' '}
-                <button disabled={busy} onClick={onCancel}>
+                <button
+                  disabled={busy}
+                  onClick={() => {
+                    onCancel();
+                    if (manual) void navigate(linkTo('/reports/:id/edit', { id }));
+                  }}
+                >
                   Вернуться к сохранению
                 </button>
               </p>
             )}
             {!data.presets && <p>Без периода{!data.parameters.length && ' и параметров'}</p>}
-            <fieldset className={styles.runForm} disabled={busy || !!retry}>
+            <fieldset className={styles.runForm} disabled={busy || isFetching || !!retry}>
               <Parameters
+                key={data.saved.revision}
+                initial={parameters?.revision === data.revision ? parameters.input : undefined}
+                remember={(input) => setParameters({ revision: data.revision, input })}
                 reportId={id}
                 fields={data.parameters}
                 presets={data.presets}
@@ -227,7 +262,12 @@ export function SavedRun({ draft, id, mode, onCancel }: Props) {
                 errorsFor={failure?.sent}
               />
               {manual ? (
-                <ManualRun text={base.text} people={data.people} html={html} />
+                <ManualRun
+                  text={data.saved.text}
+                  outputs={data.outputs}
+                  people={data.people}
+                  html={html}
+                />
               ) : (
                 <TestRun
                   linked={linked}
@@ -243,26 +283,17 @@ export function SavedRun({ draft, id, mode, onCancel }: Props) {
         {failure && (
           <div role="alert">
             {failure.message} {failure.requestId && <RequestId requestId={failure.requestId} />}{' '}
-            {stale && (
-              <button
-                onClick={() => {
-                  onCancel();
-                  reload();
-                }}
-              >
-                Обновить данные
-              </button>
-            )}{' '}
+            {stale && <button onClick={refresh}>Обновить данные</button>}{' '}
             {!unknown && <JournalLink reportId={id} />}
           </div>
         )}
       </div>
-      <div className={styles.actions}>
+      <div className={dialogStyles.actions}>
         <button ref={cancel} disabled={busy} onClick={onCancel}>
           Отмена
         </button>
         <button
-          className={manual ? styles.danger : styles.primary}
+          className={manual ? styles.danger : dialogStyles.primary}
           disabled={retry ? busy || (telegram && !linked) : disabled}
           onClick={() => void send()}
         >

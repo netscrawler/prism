@@ -212,10 +212,18 @@ for (const [status, error] of [
     expect(server).toMatchObject({ title: 'Моя правка', dedup: true });
   });
 
-test('@F27 потеря подключения между проверкой и записью оставляет ввод', async ({ page }) => {
+test('@R04 @F27 потеря подключения между проверкой и записью оставляет ввод', async ({ page }) => {
   await page.goto('/reports/42/edit');
   const title = field(page, 'Заголовок');
   await title.fill('Заказы');
+  await page.route('**/api/v1/reports?*', (r) => r.fulfill({ json: { items: [], total: 0 } }));
+  await page.getByRole('button', { name: 'Развернуть меню' }).click();
+  await page.locator('nav a[href="/reports"]').click();
+  await page.getByRole('link', { name: 'Создать отчёт' }).click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog.getByRole('button', { name: 'Отмена' })).toBeFocused();
+  await dialog.getByRole('button', { name: 'Сохранить' }).click();
+  await expect(button(page, 'Сохранить версию')).toBeEnabled();
   await page.route(path, (r) =>
     r.fulfill({
       status: 422,
@@ -227,10 +235,6 @@ test('@F27 потеря подключения между проверкой и 
       },
     }),
   );
-  await page.getByRole('link', { name: 'Опубликованный отчёт' }).click();
-  const dialog = page.getByRole('dialog');
-  await expect(dialog.getByRole('button', { name: 'Отмена' })).toBeFocused();
-  await dialog.getByRole('button', { name: 'Сохранить' }).click();
   await button(page, 'Сохранить версию').click();
   await expect(page.getByText(/Подключение db удалено/).first()).toBeVisible();
   await expect(page).toHaveURL(/\/reports\/42\/edit$/);

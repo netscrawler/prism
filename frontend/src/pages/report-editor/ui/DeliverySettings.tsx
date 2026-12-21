@@ -6,7 +6,7 @@ import { Link } from 'react-router';
 import { linkTo } from '../../../shared/routes';
 import { channels } from '../../../shared/recipients';
 import styles from './Editor.module.css';
-import { recipientsList } from '../api/recipientsList';
+import { recipientsList } from '../../../entities/report';
 
 type Props = {
   recipients: string[];

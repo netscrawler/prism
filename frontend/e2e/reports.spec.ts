@@ -32,7 +32,7 @@ test.beforeEach(async ({ page }) => {
   await page.route('**/api/v1/auth/me', (r) => r.fulfill({ json: me }));
 });
 
-test('@F07 поиск, сброс, возврат к строке и выбор HTML', async ({ page }) => {
+test('@F07 @R04 поиск, сброс, возврат к строке и выбор HTML', async ({ page }) => {
   const reads: string[] = [];
   await page.route('**/api/v1/reports**', (r) => {
     const url = new URL(r.request().url());
@@ -67,6 +67,7 @@ test('@F07 поиск, сброс, возврат к строке и выбор 
   expect(y).toBeGreaterThan(0);
   expect(reads).toEqual([]);
   await link.press('Enter');
+  await expect(page).toHaveURL('/reports/85');
   await expect(page.locator('main [aria-current="page"]')).toContainText('z');
   await expect(page.locator('header').first()).toContainText('Продажи 85');
   await page.goBack();
@@ -159,7 +160,7 @@ for (const role of ['editor', 'admin']) {
   });
 }
 
-test('@F07 без HTML выбран режим получения, после отзыва доступа нет старых данных', async ({
+test('@F07 @R04 без HTML выбран режим получения, после отзыва доступа нет старых данных', async ({
   page,
 }) => {
   let count = 0;
@@ -168,7 +169,12 @@ test('@F07 без HTML выбран режим получения, после о
     if (++count === 1) return r.fulfill({ json: { ...items[0], outputs: outputs.slice(0, 1) } });
     return r.fulfill({ status: 404, json: { error: 'not_found', message: 'Продажи 1' } });
   });
-  await page.goto('/reports/1');
+  await page.route('**/api/v1/reports?*', (r) =>
+    r.fulfill({ json: { items: items.slice(0, 1), total: 1 } }),
+  );
+  await page.goto('/reports');
+  await page.getByRole('link', { name: /Продажи 1/ }).click();
+  await expect(page).toHaveURL('/reports/1');
   await expect(page.getByText(/Получение/)).toBeVisible();
   await accountLink(page, 'Профиль');
   await page.goBack();

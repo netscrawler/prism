@@ -68,14 +68,14 @@ async function catalog(page: Page, role: string, archived = true) {
 }
 
 async function action(page: Page, label: string) {
-  await page.getByText('Действия', { exact: true }).click();
-  await page.getByRole('button', { name: label, exact: true }).click();
+  await page.getByRole('button', { name: 'Действия' }).click();
+  await page.getByRole('menuitem', { name: label, exact: true }).click();
   const dialog = page.getByRole('dialog');
   await expect(dialog.getByRole('button', { name: 'Отмена' })).toBeFocused();
   return dialog.getByRole('button', { name: label, exact: true });
 }
 
-test('@F27 редактор копирует архив с ревизией оригинала, занятое имя сохраняется в форме', async ({
+test('@F27 @R04 редактор копирует архив с ревизией оригинала, занятое имя сохраняется в форме', async ({
   page,
 }) => {
   await catalog(page, 'editor');
@@ -92,7 +92,9 @@ test('@F27 редактор копирует архив с ревизией ор
       ? r.fulfill({ status: 201, json: { id: '43' } })
       : r.fulfill({ status: 409, json: { error: 'report_name_conflict' } });
   });
-  await expect(page.locator('details button')).toHaveText(['Копировать']);
+  await page.getByRole('button', { name: 'Действия' }).click();
+  await expect(page.getByRole('menuitem')).toHaveText(['Копировать']);
+  await page.keyboard.press('Escape');
   const submit = await action(page, 'Копировать');
   const name = page.getByLabel('Имя копии');
   await name.fill('Deleted');
@@ -106,7 +108,7 @@ test('@F27 редактор копирует архив с ревизией ор
   expect(copies).toBe(2);
 });
 
-test('@F27 восстановление показывает недостающие зависимости, после исправления обновляет архив', async ({
+test('@F27 @R04 восстановление показывает недостающие зависимости, после исправления обновляет архив', async ({
   page,
 }) => {
   const data = await catalog(page, 'admin');
@@ -135,7 +137,7 @@ test('@F27 восстановление показывает недостающ�
   await expect(page.getByText('Нет доступных отчётов.')).toBeVisible();
 });
 
-test('@F27 удаление требует подтверждения и завершения запуска', async ({ page }) => {
+test('@F27 @R04 удаление требует подтверждения и завершения запуска', async ({ page }) => {
   const data = await catalog(page, 'admin');
   let count = 0;
   await page.route('**/reports/42', (r) => {
@@ -156,7 +158,7 @@ test('@F27 удаление требует подтверждения и зав�
   await expect(page.getByText('Нет доступных отчётов.')).toBeVisible();
 });
 
-test('@F27 редактор подтверждает архив повторно при смене ревизии', async ({ page }) => {
+test('@F27 @R04 редактор подтверждает архив повторно при смене ревизии', async ({ page }) => {
   const data = await catalog(page, 'editor', false);
   let count = 0;
   await page.route('**/reports/42/archive', (r) => {
@@ -178,12 +180,12 @@ test('@F27 редактор подтверждает архив повторно
   await expect(page.getByText('Нет доступных отчётов.')).toBeVisible();
 });
 
-test('@F27 зрителю недоступны действия редактора', async ({ page }) => {
+test('@F27 @R04 зрителю недоступны действия редактора', async ({ page }) => {
   await catalog(page, 'viewer', false);
-  await expect(page.locator('summary').filter({ hasText: 'Действия' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Действия' })).toHaveCount(0);
 });
 
-test('@F27 неизвестный результат копирования проверяется по имени без повтора', async ({
+test('@F27 @R04 неизвестный результат копирования проверяется по имени без повтора', async ({
   page,
 }) => {
   await catalog(page, 'editor');
@@ -210,7 +212,7 @@ test('@F27 неизвестный результат копирования пр
   await expect(page.getByRole('dialog')).toContainText('через 12 с.');
 });
 
-test('@F27 при повторном открытии после CSRF не теряются поля копии', async ({ page }) => {
+test('@F27 @R04 при повторном открытии после CSRF не теряются поля копии', async ({ page }) => {
   await catalog(page, 'editor');
   await page.route('**/reports/42/copy', (r) =>
     r.fulfill({ status: 403, json: { error: 'csrf_failed' } }),
@@ -224,3 +226,61 @@ test('@F27 при повторном открытии после CSRF не те�
   await expect(page.getByLabel('Имя копии')).toHaveValue('KeepCopy');
   await expect(page.getByLabel('Комментарий')).toHaveValue('Для группы');
 });
+
+for (const width of [1280, 360]) {
+  test('@R04 меню крайних строк без сдвига соседей · ' + width, async ({ page }) => {
+    await page.setViewportSize({ width, height: 640 });
+    await catalog(page, 'editor', false);
+    const items = ['First', 'Middle', row.name].map((name, i) => ({
+      ...row,
+      name,
+      id: String(40 + i),
+      archived: false,
+      active: i !== 2,
+    }));
+    await page.route('**/api/v1/reports?*', (r) =>
+      r.fulfill({ json: { items, total: items.length } }),
+    );
+    await page.getByRole('button', { name: 'Обновить список' }).click();
+    const rows = page.getByLabel('Список отчётов').locator('tbody tr, li');
+    await expect(rows).toHaveCount(3);
+    const geometry = () =>
+      rows.evaluateAll((list) =>
+        list.map((r) => {
+          const { top, height } = r.getBoundingClientRect();
+          return [top + scrollY, height];
+        }),
+      );
+    const before = await geometry();
+    const actions = page.getByRole('button', { name: 'Действия' });
+    if (width === 360) {
+      await expect(actions.first()).toHaveCSS('min-width', '44px');
+      await expect(actions.first()).toHaveCSS('min-height', '44px');
+    }
+    await actions.first().click();
+    const menu = page.getByRole('menu');
+    await expect(menu).toBeInViewport({ ratio: 1 });
+    await expect(menu.getByRole('menuitem')).toHaveText([
+      'Запустить с рассылкой',
+      'Копировать',
+      'Архивировать',
+    ]);
+    expect(await geometry()).toEqual(before);
+    await page.getByRole('heading', { name: 'Отчёты', exact: true }).click();
+    await expect(menu).toBeHidden();
+    await actions.last().press('Enter');
+    await expect(menu).toBeInViewport({ ratio: 1 });
+    await expect(menu.getByRole('menuitem')).toHaveText(['Копировать', 'Архивировать']);
+    expect(await geometry()).toEqual(before);
+    await page.keyboard.press('Escape');
+    await expect(actions.last()).toBeFocused();
+    await actions.last().press('Enter');
+    await expect(menu.getByRole('menuitem').first()).toBeFocused();
+    await page.keyboard.press('ArrowDown');
+    await expect(menu.getByRole('menuitem', { name: 'Архивировать' })).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect(page.getByRole('dialog')).toContainText(row.name);
+    await page.getByRole('button', { name: 'Отмена' }).click();
+    await expect(actions.last()).toBeFocused();
+  });
+}

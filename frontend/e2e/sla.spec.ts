@@ -153,7 +153,14 @@ test('@F43 Контроль SLA от предпросмотра источник
   expect(dsl.name).toBe(report.name);
   expect(dsl.recipients ?? []).toEqual([]);
   expect(dsl.crons ?? []).toEqual([]);
-  await button(page, 'Запустить с рассылкой').click();
+  await page.goto('/reports');
+  await page.getByLabel('Поиск').fill(report.name);
+  await page
+    .getByRole('row')
+    .filter({ hasText: report.name })
+    .getByRole('button', { name: 'Действия' })
+    .click();
+  await page.getByRole('menuitem', { name: 'Запустить с рассылкой' }).click();
   await expect(page.getByRole('dialog')).toContainText(
     'Получателей нет. Внешней доставки не будет.',
   );
