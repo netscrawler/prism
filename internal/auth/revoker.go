@@ -16,7 +16,7 @@ import (
 // изменения учётки — q это запросы той же транзакции; accountID — uuid.UUID
 // учётки (реализации конвертируют его в pgtype.UUID для запросов sqlc).
 // Количества отозванного идут в детали события аудита под ключами "sessions",
-// "api_tokens", "link_codes" и "public_links" — как в password.change/reset.
+// "api_tokens", "link_codes" и "public_links" — как в password.reset.
 type Revoker interface {
 	// RevokeAccountCredentials отзывает сессии, API-токены и коды привязки, отменяет ожидающие запуски.
 	RevokeAccountCredentials(
@@ -84,7 +84,7 @@ func (r *CredentialRevoker) RevokePublicLinks(
 }
 
 // revokeAccountCredentials — общая логика отзыва сессий, API-токенов и кодов
-// привязки учётки: [Sessions] использует её при смене или сбросе пароля,
+// привязки учётки: [Sessions] использует её при сбросе пароля,
 // [CredentialRevoker] — при отключении учётки. Число отозванных данных возвращается для аудита.
 func revokeAccountCredentials(
 	ctx context.Context,

@@ -15,22 +15,92 @@ import (
 	"prism/internal/web"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
+
+// authClient хранит данные для запроса по сессии или API-токену.
+type authClient struct {
+	cookie *http.Cookie
+	csrf   string
+	bearer string
+}
+
+// newAuthCall отправляет запросы клиентов через общий HTTP-маршрутизатор с тестовой БД.
+func newAuthCall(
+	t *testing.T,
+	pool *pgxpool.Pool,
+) func(authClient, string, string, string, int) *httptest.ResponseRecorder {
+	t.Helper()
+
+	const (
+		authTestOrigin = "https://cabinet.example"
+		maxBody        = 1024
+	)
+
+	log := slog.New(slog.DiscardHandler)
+	deps := testWeb(log)
+
+	deps.Sessions = auth.NewSessions(pool)
+	deps.Auth = handlers.NewAuthHandler(
+		auth.NewLogin(pool),
+		deps.Sessions,
+		nil,
+		authTestOrigin,
+		"Europe/Moscow",
+		true,
+		maxBody,
+		log,
+	)
+
+	router := New(
+		&Config{MaxBodyBytes: maxBody},
+		&web.Config{Enabled: true, PublicOrigin: authTestOrigin},
+		handlers.NewHandler(notFoundProvider{}, log),
+		deps,
+		log,
+	).Router().Mux()
+
+	return func(c authClient, method, path, body string, status int) *httptest.ResponseRecorder {
+		t.Helper()
+
+		req := httptest.NewRequestWithContext(
+			t.Context(),
+			method,
+			"/api/v1/auth/"+path,
+			strings.NewReader(body),
+		)
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Origin", authTestOrigin)
+
+		if c.cookie != nil {
+			req.AddCookie(c.cookie)
+			req.Header.Set("X-Csrf-Token", c.csrf)
+		}
+
+		if c.bearer != "" {
+			req.Header.Set("Authorization", "Bearer "+c.bearer)
+		}
+
+		rec := httptest.NewRecorder()
+		router.ServeHTTP(rec, req)
+		require.Equal(t, status, rec.Code, path)
+
+		return rec
+	}
+}
 
 // TestPostgresSessionGroupNames сверяет членство и замену сессии во всех ответах Me.
 func TestPostgresSessionGroupNames(t *testing.T) {
 	t.Parallel()
 
 	const (
-		origin          = "https://cabinet.example"
-		loginPath       = "/api/v1/auth/login"
-		mePath          = "/api/v1/auth/me"
-		passwordPath    = "/api/v1/auth/password"
+		loginPath       = "login"
+		mePath          = "me"
+		passwordPath    = "password"
 		initialPassword = "initial-test-password"
 		newPassword     = "new-test-password"
-		maxBody         = 1024
 	)
 
 	ctx := t.Context()
@@ -61,60 +131,12 @@ func TestPostgresSessionGroupNames(t *testing.T) {
 		}
 	}
 
-	log := slog.New(slog.DiscardHandler)
-	deps := testWeb(log)
+	call := newAuthCall(t, pool)
 
-	deps.Sessions = auth.NewSessions(pool)
-	deps.Auth = handlers.NewAuthHandler(
-		auth.NewLogin(pool),
-		deps.Sessions,
-		nil,
-		origin,
-		"Europe/Moscow",
-		true,
-		maxBody,
-		log,
-	)
+	var client authClient
 
-	router := New(
-		&Config{MaxBodyBytes: maxBody},
-		&web.Config{Enabled: true, PublicOrigin: origin},
-		handlers.NewHandler(notFoundProvider{}, log),
-		deps,
-		log,
-	).Router().Mux()
-
-	var (
-		cookie *http.Cookie
-		csrf   string
-	)
-
-	call := func(method, path, body string) *httptest.ResponseRecorder {
+	readMe := func(rec *httptest.ResponseRecorder) dto.MeResponse {
 		t.Helper()
-
-		req := httptest.NewRequestWithContext(
-			ctx,
-			method,
-			path,
-			strings.NewReader(body),
-		)
-		req.Header.Set("Content-Type", "application/json")
-		req.Header.Set("Origin", origin)
-		req.Header.Set("X-Csrf-Token", csrf)
-
-		if cookie != nil {
-			req.AddCookie(cookie)
-		}
-
-		rec := httptest.NewRecorder()
-		router.ServeHTTP(rec, req)
-
-		return rec
-	}
-	readMe := func(rec *httptest.ResponseRecorder, path string) dto.MeResponse {
-		t.Helper()
-
-		require.Equal(t, http.StatusOK, rec.Code, path)
 
 		var me dto.MeResponse
 
@@ -127,45 +149,45 @@ func TestPostgresSessionGroupNames(t *testing.T) {
 
 	names := []string{"Alpha", "Zeta"}
 	rec := call(
+		client,
 		http.MethodPost,
 		loginPath,
 		`{"login":"initial-admin","password":"`+initialPassword+`"}`,
+		http.StatusOK,
 	)
-	me := readMe(rec, loginPath)
+	me := readMe(rec)
 	assert.Equal(t, names, me.Groups, loginPath)
 	require.Len(t, rec.Result().Cookies(), 1)
 
-	cookie, csrf = rec.Result().Cookies()[0], *me.CSRFToken
+	client.cookie, client.csrf = rec.Result().Cookies()[0], *me.CSRFToken
 
-	me = readMe(call(http.MethodGet, mePath, ""), mePath)
+	me = readMe(call(client, http.MethodGet, mePath, "", http.StatusOK))
 	assert.Equal(t, names, me.Groups, mePath)
 	assert.True(t, me.MustChangePassword)
 
 	rec = call(
+		client,
 		http.MethodPost,
 		passwordPath,
 		`{"current_password":"`+initialPassword+`","new_password":"`+newPassword+`"}`,
+		http.StatusOK,
 	)
-	me = readMe(rec, passwordPath)
+	me = readMe(rec)
 	assert.Equal(t, names, me.Groups, passwordPath)
 	assert.False(t, me.MustChangePassword)
-	assert.NotEqual(t, *me.CSRFToken, csrf, "CSRF должен обновиться")
+	assert.NotEqual(t, *me.CSRFToken, client.csrf, "CSRF должен обновиться")
 	require.Len(t, rec.Result().Cookies(), 1)
 
 	nextCookie := rec.Result().Cookies()[0]
 	assert.NotEqual(
 		t,
 		nextCookie.Value,
-		cookie.Value,
+		client.cookie.Value,
 		"Cookie должна обновиться",
 	)
-	require.Equal(
-		t,
-		http.StatusUnauthorized,
-		call(http.MethodGet, mePath, "").Code,
-	)
+	call(client, http.MethodGet, mePath, "", http.StatusUnauthorized)
 
-	cookie = nextCookie
+	client.cookie = nextCookie
 
 	_, err = pool.Exec(
 		ctx,
@@ -174,6 +196,6 @@ func TestPostgresSessionGroupNames(t *testing.T) {
 	)
 	require.NoError(t, err)
 
-	me = readMe(call(http.MethodGet, mePath, ""), mePath)
+	me = readMe(call(client, http.MethodGet, mePath, "", http.StatusOK))
 	assert.Equal(t, []string{}, me.Groups)
 }

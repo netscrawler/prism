@@ -75,9 +75,8 @@ test('@F04 @R02 начальный администратор исправляе
   await page.getByLabel('Логин', { exact: true }).fill(admin.login);
   await page.getByLabel('Пароль', { exact: true }).fill(initialPassword);
   await page.getByRole('button', { name: 'Войти', exact: true }).click();
-  await expect(
-    page.getByText('После смены пароля остальные сессии завершатся', { exact: false }),
-  ).toBeVisible();
+  const notice = page.getByText('После смены пароля остальные сеансы завершатся.', { exact: true });
+  await expect(notice).toBeVisible();
   await expect(page.getByText(admin.email, { exact: true })).toHaveCount(0);
 
   const current = page.getByLabel('Текущий пароль', { exact: true });
@@ -133,6 +132,8 @@ test('@F04 @R02 начальный администратор исправляе
   }, autofilledPassword);
   await expect(page).toHaveURL(/\/profile$/);
   await expect(page.getByText(admin.email, { exact: true })).toBeVisible();
+  await accountLink(page, 'Пароль');
+  await expect(notice).toBeVisible();
   await accountAction(page, 'Выйти');
   await expect(page.getByRole('button', { name: 'Войти', exact: true })).toBeVisible();
   expect(changes).toBe(2);

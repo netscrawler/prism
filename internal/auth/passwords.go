@@ -27,7 +27,7 @@ const (
 )
 
 // ChangePassword меняет пароль учётки в одной транзакции под её блокировкой:
-// завершает все её сессии, отзывает API-токены и коды привязки, пишет аудит
+// завершает прежние сессии, сохраняет API-токены и коды привязки, пишет аудит
 // и открывает новую сессию с новыми ID, токеном и CSRF. Неверный текущий
 // пароль или не-local источник — ErrInvalidCredentials, пароль не меняется.
 // Актор для аудита берётся из ctx. IP и UserAgent — для новой сессии.
@@ -104,14 +104,9 @@ func (s *Sessions) ChangePassword(
 			return fmt.Errorf("change account password: %w", err)
 		}
 
-		sessions, tokens, codes, err := revokeAccountCredentials(
-			ctx,
-			q,
-			accID,
-			s.now,
-		)
+		sessions, err := q.DeleteAccountSessions(ctx, accID)
 		if err != nil {
-			return err
+			return fmt.Errorf("delete account sessions: %w", err)
 		}
 
 		actx := audit.WithActor(ctx, audit.Actor{
@@ -128,8 +123,8 @@ func (s *Sessions) ChangePassword(
 			Result:     audit.ResultSuccess,
 			Details: map[string]any{
 				keySessions:  sessions,
-				keyAPITokens: tokens,
-				keyLinkCodes: codes,
+				keyAPITokens: 0,
+				keyLinkCodes: 0,
 			},
 		}); err != nil {
 			return err

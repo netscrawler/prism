@@ -186,7 +186,7 @@ export const revokeToken = <ThrowOnError extends boolean = false>(options: Optio
 /**
  * Смена своего пароля
  *
- * Только по сессии (по Bearer 403 session_required). Требует текущий пароль. Завершает все остальные сессии учётки, отзывает все API-токены и коды привязки и заменяет текущую сессию: клиент получает новую cookie и новый CSRF-токен. Неверный текущий пароль — 401 invalid_credentials, пароль не меняется.
+ * Только по сессии (по Bearer 403 session_required). Требует текущий пароль. Завершает остальные сеансы и заменяет текущий. Клиент получает новую cookie и новый CSRF-токен. Привязка Telegram сохраняется. API-токены и неиспользованный код привязки сохраняют исходные сроки действия. Для отзыва токена нужна отдельная операция. Неверный текущий пароль — 401 invalid_credentials, пароль не меняется.
  */
 export const changePassword = <ThrowOnError extends boolean = false>(options: Options<ChangePasswordData, ThrowOnError>): RequestResult<ChangePasswordResponses, ChangePasswordErrors, ThrowOnError> => (options.client ?? client).post<ChangePasswordResponses, ChangePasswordErrors, ThrowOnError>({
     security: [{

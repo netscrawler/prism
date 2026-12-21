@@ -127,8 +127,7 @@ export function Password({ mustChange, onChanged, onUncertain }: Props) {
       <h2 id={`${id}-heading`}>{mustChange ? 'Обязательная смена пароля' : 'Смена пароля'}</h2>
       <p className={authStyles.summary} id={`${id}-notice`}>
         <TriangleAlert size={15} aria-hidden="true" />
-        После смены пароля остальные сессии завершатся, а API-токены и коды привязки Telegram будут
-        отозваны.
+        После смены пароля остальные сеансы завершатся.
       </p>
       {(invalidFields.length > 0 || failure?.message || failure?.requestId) && (
         <div className={authStyles.summary} role="alert">

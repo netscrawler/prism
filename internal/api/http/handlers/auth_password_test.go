@@ -162,10 +162,6 @@ func TestChangePassword_Success(t *testing.T) {
 			WillReturnResult(pgxmock.NewResult("UPDATE", 1))
 		p.ExpectExec(delAccSessQ).WithArgs(pg(accID)).
 			WillReturnResult(pgxmock.NewResult("DELETE", 2))
-		p.ExpectExec(revokeAllQ).WithArgs(pg(accID), pgxmock.AnyArg()).
-			WillReturnResult(pgxmock.NewResult("UPDATE", 1))
-		p.ExpectExec("delete from telegram_link_codes").WithArgs(pg(accID)).
-			WillReturnResult(pgxmock.NewResult("DELETE", 1))
 		p.ExpectExec(auditQ).WithArgs(anyArgs(10)...).
 			WillReturnResult(pgxmock.NewResult("INSERT", 1))
 		p.ExpectExec("insert into sessions").WithArgs(anyArgs(8)...).

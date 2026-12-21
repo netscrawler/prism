@@ -122,11 +122,12 @@ func TestChangePassword(t *testing.T) {
 
 	pool.ExpectExec(chgPwSQL).WithArgs(pgID(pwID), &hash).
 		WillReturnResult(pgxmock.NewResult("UPDATE", 1))
-	expectRevokeAll(pool, pwID, 3, 2, 0)
+	pool.ExpectExec(delSessSQL).WithArgs(pgID(pwID)).
+		WillReturnResult(pgxmock.NewResult("DELETE", 3))
 	pool.ExpectExec(auditSQL).WithArgs(
 		pgID(pwID), "ivanov", &testIP, "session", "password.change", "account",
 		"ivanov", "success",
-		details{"api_tokens": 2, "link_codes": 0, "sessions": 3}, "",
+		details{"api_tokens": 0, "link_codes": 0, "sessions": 3}, "",
 	).WillReturnResult(pgxmock.NewResult("INSERT", 1))
 	pool.ExpectExec(insertSQL).WithArgs(
 		pgxmock.AnyArg(), pgID(pwID), pgxmock.AnyArg(), pgxmock.AnyArg(),
@@ -227,41 +228,6 @@ func TestChangePassword_InvalidNew(t *testing.T) {
 	}
 }
 
-// TestChangePassword_RevokesLinkCodes проверяет отзыв кодов привязки после смены пароля.
-func TestChangePassword_RevokesLinkCodes(t *testing.T) {
-	s, pool := newSessions(t)
-
-	expectPrelude(pool, pwID)
-	expectGetByID(
-		pool,
-		accByID(pwID, "ivanov", "local", &testHash, 0, pgtype.Timestamptz{}),
-	)
-
-	pool.ExpectExec(chgPwSQL).WithArgs(pgID(pwID), pgxmock.AnyArg()).
-		WillReturnResult(pgxmock.NewResult("UPDATE", 1))
-	expectRevokeAll(pool, pwID, 2, 0, 1)
-	pool.ExpectExec(auditSQL).WithArgs(
-		pgID(pwID), "ivanov", &testIP, "session", "password.change", "account",
-		"ivanov", "success",
-		details{"api_tokens": 0, "link_codes": 1, "sessions": 2}, "",
-	).WillReturnResult(pgxmock.NewResult("INSERT", 1))
-	pool.ExpectExec(insertSQL).WithArgs(
-		pgxmock.AnyArg(), pgID(pwID), pgxmock.AnyArg(), pgxmock.AnyArg(),
-		ts(0), ts(0), pgxmock.AnyArg(), pgxmock.AnyArg(),
-	).WillReturnResult(pgxmock.NewResult("INSERT", 1))
-	pool.ExpectCommit()
-
-	if _, _, _, err := s.ChangePassword(
-		t.Context(), pwID, testPW, newPW, testIP, "",
-	); err != nil {
-		t.Fatal(err)
-	}
-
-	if err := pool.ExpectationsWereMet(); err != nil {
-		t.Fatal(err)
-	}
-}
-
 // TestResetPassword проверяет сброс локального пароля администратором.
 func TestResetPassword(t *testing.T) {
 	s, pool := newSessions(t)
@@ -277,7 +243,7 @@ func TestResetPassword(t *testing.T) {
 
 	pool.ExpectExec(resetPwSQL).WithArgs(pgID(pwTarget), &hash).
 		WillReturnResult(pgxmock.NewResult("UPDATE", 1))
-	expectRevokeAll(pool, pwTarget, 1, 1, 0)
+	expectRevokeAll(pool, pwTarget, 1, 1, 1)
 	pool.ExpectExec("update public_links set revoked_at").
 		WithArgs(pgID(pwTarget)).
 		WillReturnResult(pgxmock.NewResult("UPDATE", 2))
@@ -286,7 +252,7 @@ func TestResetPassword(t *testing.T) {
 		"target", "success",
 		details{
 			"api_tokens":   1,
-			"link_codes":   0,
+			"link_codes":   1,
 			"sessions":     1,
 			"public_links": 2,
 		}, "",
