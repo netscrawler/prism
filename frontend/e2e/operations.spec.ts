@@ -1,4 +1,6 @@
 import { expect, test } from '@playwright/test';
+import { accountAction } from './account-menu';
+import { colors, expectIndicator } from './indicator';
 import { id, session } from './lua-fixture';
 
 const time = '2026-01-02T03:04:05.000Z';
@@ -123,35 +125,107 @@ const status = {
   },
   artifacts: { used_bytes: null, last_cleanup: null },
   connections: { source: 'db', count: null, error_code: 'timeout' },
-  cleanup: { runs: { finished_at: time, error_code: 'cleanup_failed' } },
+  cleanup: {
+    audit: { finished_at: time },
+    runs: { finished_at: time, error_code: 'cleanup_failed' },
+  },
   dsn: 'private-host',
 };
 
-test('@F42 диагностика различает сбой, отключение, задержку и устаревшие сведения', async ({
-  page,
-}) => {
-  await session(page, 'admin');
-  let offline = false;
-  await page.route('**/api/v1/system/status', (r) =>
-    offline ? r.abort() : r.fulfill({ json: status }),
+for (const [theme, color] of Object.entries(colors)) {
+  test(
+    '@F42 диагностика различает сбой, отключение, задержку и устаревшие сведения ' + theme,
+    async ({ page }) => {
+      await session(page, 'admin');
+      let offline = false;
+      let snapshot: unknown = status;
+      await page.route('**/api/v1/system/status', (r) =>
+        offline ? r.abort() : r.fulfill({ json: snapshot }),
+      );
+      await page.route(
+        '**/api/v1/system/status',
+        (r) => r.fulfill({ status: 503, json: { request_id: 'first-error' } }),
+        { times: 1 },
+      );
+      await page.goto('/system');
+      if (theme === 'light') await accountAction(page, 'Светлая');
+      const alert = page.getByRole('alert');
+      await expect(alert).toContainText('first-error');
+      await expect(alert.locator('svg.lucide-circle-alert')).toHaveCSS('color', color.bad);
+      const refresh = page.getByRole('button', { name: 'Обновить' });
+      await refresh.click();
+      const metrics = page.locator('dl');
+      await expectIndicator(metrics, 'Доступна', 'circle-check', color.good);
+      await expectIndicator(metrics, 'Отключён', 'circle-minus', color.second);
+      await expectIndicator(metrics, 'Превышено время ожидания', 'circle-alert', color.bad);
+      await expectIndicator(metrics, 'Нет измерения', 'circle-minus', color.second);
+      await expectIndicator(metrics, 'Нет данных', 'circle-minus', color.second);
+      await expectIndicator(metrics, 'Готов', 'circle-check', color.good);
+      await expectIndicator(metrics, 'Ожидание применения', 'clock', color.warn);
+      await expect(page.getByText('0', { exact: true })).toBeVisible();
+      await expect(page.getByText('12 с', { exact: true })).toBeVisible();
+      await expect(page.getByText(/private-host/)).toHaveCount(0);
+      const rows = page.locator('tbody tr');
+      await expect(rows).toHaveCount(10);
+      for (const row of await rows.all()) {
+        const name = await row.locator('td').first().innerText();
+        if (name === 'Аудит') await expectIndicator(row, 'Успешно', 'circle-check', color.good);
+        else if (name === 'Запуски')
+          await expectIndicator(row, 'Ошибка очистки', 'circle-alert', color.bad);
+        else await expectIndicator(row, 'Нет данных', 'circle-minus', color.second);
+      }
+      offline = true;
+      await page.context().setOffline(true);
+      await refresh.click();
+      await expect(alert).toContainText('Сведения устарели');
+      await expect(alert.locator('svg.lucide-triangle-alert')).toHaveCSS('color', color.warn);
+      await expect(page.getByText('test-build')).toBeVisible();
+      offline = false;
+      snapshot = {
+        ...status,
+        database: { available: false },
+        schema: { version: null, error_code: 'unavailable' },
+        ldap: { ...status.ldap, configured: true, last_error_code: 'directory' },
+        worker: { ready: false },
+        queue: { length: null, error_code: 'unavailable' },
+        scheduler: { ...status.scheduler, state: 'error' },
+        artifacts: { ...status.artifacts, error_code: 'unavailable' },
+      };
+      await page.context().setOffline(false);
+      await refresh.click();
+      await expect(alert).toHaveCount(0);
+      await expectIndicator(metrics, 'Недоступна', 'circle-alert', color.bad);
+      await expectIndicator(metrics, 'Ошибка каталога (directory)', 'circle-alert', color.bad);
+      await expectIndicator(metrics, 'Не готов', 'circle-alert', color.bad);
+      await expectIndicator(metrics, 'Ошибка применения', 'circle-alert', color.bad);
+      const unavailable = page.getByRole('definition').filter({ hasText: 'Недоступно' });
+      await expect(unavailable).toHaveCount(3);
+      for (const item of await unavailable.all())
+        await expect(item.locator('svg.lucide-circle-alert')).toHaveCSS('color', color.bad);
+      snapshot = {
+        ...status,
+        cleanup: { ...status.cleanup, runs: { finished_at: time } },
+        ldap: { ...status.ldap, configured: true },
+        scheduler: { ...status.scheduler, state: 'applied', applied_revision: 9, lag_seconds: 0 },
+      };
+      await refresh.click();
+      await expectIndicator(metrics, 'Настроен', 'circle-check', color.good);
+      await expectIndicator(
+        metrics.getByText(/Последний успех/),
+        'Нет данных',
+        'circle-minus',
+        color.second,
+      );
+      await expectIndicator(metrics, 'Применено', 'circle-check', color.good);
+      await expectIndicator(
+        rows.filter({ hasText: 'Запуски' }),
+        'Успешно',
+        'circle-check',
+        color.good,
+      );
+    },
   );
-  await page.goto('/system');
-  await expect(page.getByText('test-build')).toBeVisible();
-  await expect(page.getByText(/Отключён/)).toBeVisible();
-  await expect(page.getByText('12 с', { exact: true })).toBeVisible();
-  await expect(page.getByText(/Ошибка очистки/)).toBeVisible();
-  await expect(page.getByText(/private-host/)).toHaveCount(0);
-  const refresh = page.getByRole('button', { name: 'Обновить' });
-  offline = true;
-  await page.context().setOffline(true);
-  await refresh.click();
-  await expect(page.getByText(/Сведения устарели/)).toBeVisible();
-  await expect(page.getByText('test-build')).toBeVisible();
-  offline = false;
-  await page.context().setOffline(false);
-  await refresh.click();
-  await expect(page.getByText(/Сведения устарели/)).toHaveCount(0);
-});
+}
 
 for (const role of ['editor', 'viewer']) {
   test('@F42 нет доступа к аудиту и диагностике для ' + role, async ({ page }) => {

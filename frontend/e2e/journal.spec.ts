@@ -1,4 +1,6 @@
 import { expect, test } from '@playwright/test';
+import { accountAction } from './account-menu';
+import { colors, expectIndicator } from './indicator';
 
 const me = {
   id: '00000000-0000-4000-8000-000000000010',
@@ -96,15 +98,15 @@ test('@F10 зритель открывает свои запуски', async ({ 
 test('@F10 журнал редактора, все типы, состояния и удалённый отчёт', async ({ page }) => {
   await page.route('**/api/v1/auth/me', (r) => r.fulfill({ json: { ...me, role: 'editor' } }));
   const cases = [
-    ['cron', 'queued', 'В очереди'],
-    ['manual', 'running', 'Выполняется'],
-    ['test', 'succeeded', 'Успешно'],
-    ['web', 'skipped', 'Пропущен'],
-    ['telegram', 'partial', 'Частично'],
-    ['public', 'failed', 'Ошибка'],
-    ['cleanup', 'interrupted', 'Прерван'],
-    ['preview', 'cancelled', 'Отменён'],
-    ['view', 'succeeded', 'Успешно'],
+    ['cron', 'queued', 'В очереди', 'clock', 'second'],
+    ['manual', 'running', 'Выполняется', 'loader-circle', 'second'],
+    ['test', 'succeeded', 'Успешно', 'circle-check', 'good'],
+    ['web', 'skipped', 'Пропущен', 'skip-forward', 'second'],
+    ['telegram', 'partial', 'Частично', 'triangle-alert', 'warn'],
+    ['public', 'failed', 'Ошибка', 'circle-x', 'bad'],
+    ['cleanup', 'interrupted', 'Прерван', 'unplug', 'bad'],
+    ['preview', 'cancelled', 'Отменён', 'ban', 'second'],
+    ['view', 'succeeded', 'Успешно', 'circle-check', 'good'],
   ] as const;
   const items = cases.map(([type, state], i) => ({
     ...full,
@@ -124,12 +126,15 @@ test('@F10 журнал редактора, все типы, состояния 
   const main = page.locator('main');
   await expect(main).toContainText('Нет получателей');
   const typeFilter = page.getByRole('combobox', { name: 'Тип', exact: true });
-  for (const [i, [type, , label]] of cases.entries()) {
-    await expect(typeFilter.locator('option[value="' + type + '"]')).toHaveCount(1);
-    const row = main
-      .getByRole('row')
-      .filter({ has: page.locator('a[href="/runs/' + items[i]!.id + '"]') });
-    await expect(row).toContainText(label);
+  for (const theme of ['dark', 'light'] as const) {
+    if (theme === 'light') await accountAction(page, 'Светлая');
+    for (const [i, [type, , label, icon, tone]] of cases.entries()) {
+      await expect(typeFilter.locator('option[value="' + type + '"]')).toHaveCount(1);
+      const row = main
+        .getByRole('row')
+        .filter({ has: page.locator('a[href="/runs/' + items[i]!.id + '"]') });
+      await expectIndicator(row, label, icon, colors[theme][tone]);
+    }
   }
 });
 
@@ -306,12 +311,12 @@ test('@F15 опрос учитывает Retry-After, увеличивает п�
   await expect(status).toHaveText('В очереди');
   expect(reads).toBe(1);
   await page.clock.fastForward(2000);
-  await expect(status).toHaveText('Выполняется');
+  await expectIndicator(status, 'Выполняется', 'loader-circle', colors.dark.second);
   await page.clock.fastForward(2500);
   await expect(status).toHaveText('Выполняется');
   expect(reads).toBe(2);
   await page.clock.fastForward(2000);
-  await expect(status).toHaveText('Успешно');
+  await expectIndicator(status, 'Успешно', 'circle-check', colors.dark.good);
   await page.clock.fastForward(60000);
   expect(reads).toBe(3);
 });

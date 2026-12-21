@@ -6,6 +6,7 @@ import {
   Clock,
   LoaderCircle,
   RefreshCw,
+  TriangleAlert,
 } from 'lucide-react';
 import { useSessionState } from '../../../entities/session';
 import { getSystemStatus, readError, type SystemStatus } from '../../../shared/api';
@@ -29,31 +30,35 @@ const cleanupNames = {
 
 function time(value: string | number | null) {
   return value === null
-    ? 'Нет данных'
+    ? indicator('second', 'Нет данных')
     : new Date(value).toLocaleString('ru-RU', { timeZone: 'UTC' }) + ' UTC';
 }
 
 function measurement(value: number | null, unit = '') {
-  return value === null ? 'Нет измерения' : value.toLocaleString('ru-RU') + unit;
+  return value === null
+    ? indicator('second', 'Нет измерения')
+    : value.toLocaleString('ru-RU') + unit;
 }
 
-function indicator(Icon: typeof CircleCheck, label: string) {
+const icons = { good: CircleCheck, warn: Clock, bad: CircleAlert, second: CircleMinus };
+
+function indicator(tone: keyof typeof icons, label: string) {
+  const Icon = icons[tone];
   return (
-    <>
-      <Icon size={15} aria-hidden /> {label}
-    </>
+    <span>
+      <Icon size={15} aria-hidden style={{ color: `var(--${tone})` }} /> {label}
+    </span>
   );
 }
 
 function failure(code?: 'timeout' | 'unavailable') {
-  if (code)
-    return indicator(CircleAlert, code === 'timeout' ? 'Превышено время ожидания' : 'Недоступно');
+  if (code) return indicator('bad', code === 'timeout' ? 'Превышено время ожидания' : 'Недоступно');
 }
 
 const schedulerStates = {
-  error: indicator(CircleAlert, 'Ошибка применения'),
-  pending: indicator(Clock, 'Ожидание применения'),
-  applied: indicator(CircleCheck, 'Применено'),
+  error: indicator('bad', 'Ошибка применения'),
+  pending: indicator('warn', 'Ожидание применения'),
+  applied: indicator('good', 'Применено'),
 };
 
 const schedulerErrors = {
@@ -95,6 +100,7 @@ export function System() {
   const blocked =
     denied || (error && 'status' in error && (error.status === 401 || error.status === 403));
   const snapshot = !blocked && data;
+  const AlertIcon = snapshot ? TriangleAlert : CircleAlert;
   return (
     <section className={styles.page}>
       <header className={styles.row}>
@@ -116,8 +122,8 @@ export function System() {
         </button>
       </header>
       {!denied && error && (
-        <div role="alert">
-          <CircleAlert aria-hidden size={15} /> {snapshot && 'Сведения устарели. '}
+        <div role="alert" style={snapshot ? { color: 'var(--warn)' } : undefined}>
+          <AlertIcon aria-hidden size={15} /> {snapshot && 'Сведения устарели. '}
           {error.message}
           {'requestId' in error && typeof error.requestId === 'string' && (
             <RequestId requestId={error.requestId} />
@@ -146,25 +152,25 @@ function Snapshot({ data }: { data: SystemStatus }) {
             <dd>
               {failure(database.error_code) ??
                 (database.available
-                  ? indicator(CircleCheck, 'Доступна')
-                  : indicator(CircleAlert, 'Недоступна'))}
+                  ? indicator('good', 'Доступна')
+                  : indicator('bad', 'Недоступна'))}
             </dd>
             <dt>Версия схемы</dt>
             <dd>{failure(schema.error_code) ?? measurement(schema.version)}</dd>
             <dt>LDAP</dt>
             <dd>
               {!ldap.configured ? (
-                indicator(CircleMinus, 'Отключён')
+                indicator('second', 'Отключён')
               ) : (
                 <>
                   {ldap.last_error_code
                     ? indicator(
-                        CircleAlert,
+                        'bad',
                         ldap.last_error_code === 'database'
                           ? 'Ошибка базы данных (database)'
                           : 'Ошибка каталога (directory)',
                       )
-                    : indicator(CircleCheck, 'Настроен')}
+                    : indicator('good', 'Настроен')}
                   <div>Последний успех {time(ldap.last_success)}</div>
                 </>
               )}
@@ -181,16 +187,14 @@ function Snapshot({ data }: { data: SystemStatus }) {
           <h3>Исполнение и расписания</h3>
           <dl className={styles.values}>
             <dt>Исполнитель</dt>
-            <dd>
-              {worker.ready ? indicator(CircleCheck, 'Готов') : indicator(CircleAlert, 'Не готов')}
-            </dd>
+            <dd>{worker.ready ? indicator('good', 'Готов') : indicator('bad', 'Не готов')}</dd>
             <dt>Длина очереди</dt>
             <dd>{failure(queue.error_code) ?? measurement(queue.length)}</dd>
             <dt>Планировщик</dt>
             <dd>
               {failure(scheduler.error_code) ??
                 schedulerStates[scheduler.state] ??
-                indicator(CircleMinus, 'Нет измерения')}
+                indicator('second', 'Нет измерения')}
               {scheduler.last_error_code && <div>{schedulerErrors[scheduler.last_error_code]}</div>}
             </dd>
             <dt>Требуемая ревизия</dt>
@@ -220,10 +224,10 @@ function Snapshot({ data }: { data: SystemStatus }) {
                 <td>{item ? time(item.finished_at) : '—'}</td>
                 <td>
                   {!item
-                    ? indicator(CircleMinus, 'Нет данных')
+                    ? indicator('second', 'Нет данных')
                     : item.error_code
-                      ? indicator(CircleAlert, 'Ошибка очистки')
-                      : indicator(CircleCheck, 'Успешно')}
+                      ? indicator('bad', 'Ошибка очистки')
+                      : indicator('good', 'Успешно')}
                 </td>
               </tr>
             );
