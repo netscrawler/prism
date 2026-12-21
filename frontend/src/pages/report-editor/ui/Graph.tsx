@@ -10,7 +10,7 @@ import {
   Plus,
   Trash2,
 } from 'lucide-react';
-import { useMemo, useState, useRef } from 'react';
+import { useEffect, useMemo, useState, useRef } from 'react';
 import { useDraft } from '../../../entities/report-draft';
 import { useSessionState } from '../../../entities/session';
 import { type EditorDictionaries, type EditorComponent } from '../../../shared/api';
@@ -25,6 +25,7 @@ import { Graph as Canvas } from '../../../widgets/report-graph';
 import Layout from './layout/Layout';
 import { Preview } from './Preview';
 import type { usePreview } from '../model/usePreview';
+import { useRevealField, type NodeTarget } from './reveal';
 import styles from './Graph.module.css';
 
 type Props = {
@@ -34,7 +35,9 @@ type Props = {
   text: string;
   readOnly: boolean;
   onCommit: (text: string, group?: string) => void;
-  target?: { id: string; line: number; column: number };
+  target?: NodeTarget;
+  onMissing: () => void;
+  onDismiss: () => void;
 };
 const categories = {
   source: 'Подключения',
@@ -112,6 +115,8 @@ function Workspace({
   schema,
   dictionaries,
   target,
+  onMissing,
+  onDismiss,
 }: Props & { catalog: EditorComponent[]; schema: Schema; dictionaries: EditorDictionaries }) {
   const { selectedNode: selection, selectNode: select, layoutSelection } = useDraft();
   const model = useMemo(() => {
@@ -142,6 +147,16 @@ function Workspace({
   const [left, setLeft] = useState(true);
   const [failure, setFailure] = useState<{ text: string; message: string }>();
   const [confirm, setConfirm] = useState<{ text: string; id: string; next?: string }>();
+  const properties = useRef<HTMLFieldSetElement>(null);
+  const revealField = useRevealField(target);
+  const handled = useRef<NodeTarget>(undefined);
+  useEffect(() => {
+    if (!target || target === handled.current) return;
+    handled.current = target;
+    if (model instanceof Error || model.warning || !model.nodes.some((n) => n.id === target.id))
+      return onMissing();
+    if (!showLayout && !revealField(properties.current, target.field, target.message)) onMissing();
+  }, [model, target, showLayout, onMissing, revealField]);
   if (model instanceof Error)
     return (
       <p role="alert" className={styles.error}>
@@ -156,6 +171,7 @@ function Workspace({
   const matches = (...values: (string | undefined)[]) =>
     values.join(' ').toLowerCase().includes(query);
   function choose(id: string) {
+    onDismiss();
     select(id);
     setFocus({ id });
     setRight(true);
@@ -233,6 +249,9 @@ function Workspace({
         </label>
         <Layout
           key={active.id}
+          target={target}
+          onMissing={onMissing}
+          onDismiss={onDismiss}
           output={active.id}
           index={nodes.indexOf(active)}
           text={text}
@@ -353,7 +372,10 @@ function Workspace({
             className={styles.right}
             aria-label="Свойства узла"
             aria-expanded={right}
-            onClick={() => setRight(!right)}
+            onClick={() => {
+              onDismiss();
+              setRight(!right);
+            }}
           >
             <PanelRight size={15} />
           </button>
@@ -364,6 +386,7 @@ function Workspace({
               focus={focus}
               readOnly={readOnly}
               onSelect={(id) => {
+                onDismiss();
                 select(id);
                 setRight(true);
                 setFailure(undefined);
@@ -397,7 +420,7 @@ function Workspace({
                 <header>
                   {node.title} <code>{node.component}</code>
                 </header>
-                <fieldset key={id} disabled={readOnly}>
+                <fieldset ref={properties} key={id} disabled={readOnly}>
                   <form
                     onSubmit={(e) => {
                       e.preventDefault();
@@ -409,6 +432,7 @@ function Workspace({
                       ID узла
                       <input
                         name="id"
+                        data-field="/id"
                         required
                         pattern="[a-z0-9_]{1,64}"
                         defaultValue={id}
@@ -450,6 +474,7 @@ function Workspace({
                           />
                           <button
                             aria-label={'Удалить вход ' + input}
+                            data-field={'/inputs/' + i}
                             onClick={() =>
                               commit(() =>
                                 model.inputs(
@@ -467,6 +492,7 @@ function Workspace({
                         <select
                           value=""
                           aria-label="Добавить вход"
+                          data-field="/inputs"
                           onChange={(e) => connect(e.target.value, id)}
                         >
                           <option disabled value="">

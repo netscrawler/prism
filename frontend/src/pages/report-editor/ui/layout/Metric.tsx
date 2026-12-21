@@ -24,6 +24,7 @@ export function Metric(props: BlockProps) {
         <input
           required
           list="block-fields"
+          name="field"
           value={String(block.field ?? '')}
           onChange={(e) => set(['field'], e.target.value, true)}
         />
@@ -35,6 +36,7 @@ export function Metric(props: BlockProps) {
       <label>
         Подпись метрики
         <input
+          name="label"
           value={String(block.label ?? '')}
           onChange={(e) => set(['label'], e.target.value || undefined, true)}
         />
@@ -47,6 +49,7 @@ export function Metric(props: BlockProps) {
           <input
             list="block-fields"
             placeholder="Число из той же строки"
+            name="compare"
             value={String(block.compare ?? '')}
             onChange={(e) => set(['compare'], e.target.value || undefined, true)}
           />
@@ -54,6 +57,7 @@ export function Metric(props: BlockProps) {
         <label>
           Хорошее направление
           <select
+            name="good"
             value={String(block.good ?? '')}
             onChange={(e) => set(['good'], e.target.value || undefined)}
           >
@@ -70,7 +74,11 @@ export function Metric(props: BlockProps) {
         <legend>Мини-график</legend>
         <label>
           Таблица мини-графика
-          <select value={spark?.table ?? ''} onChange={(e) => choose(e.target.value)}>
+          <select
+            name="spark/table"
+            value={spark?.table ?? ''}
+            onChange={(e) => choose(e.target.value)}
+          >
             <option value="">Без мини-графика</option>
             {unavailable && (
               <option disabled value={spark.table}>
@@ -103,6 +111,7 @@ export function Metric(props: BlockProps) {
                 <input
                   required
                   list="spark-fields"
+                  name={'spark/' + axis}
                   value={spark[axis] ?? ''}
                   placeholder={axis === 'y' ? 'Числовое поле' : undefined}
                   onChange={(e) => set(['spark', axis], e.target.value, true)}

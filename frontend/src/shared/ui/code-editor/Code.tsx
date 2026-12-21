@@ -1,5 +1,6 @@
+import { positionCursor } from './positionCursor';
 import { Maximize2 } from 'lucide-react';
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useId, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import styles from './Code.module.css';
 
 type Props = {
@@ -87,7 +88,6 @@ export function Code(props: Props) {
               Свернуть
             </button>
           </div>
-          {error?.message && <div role="alert">{error.message}</div>}
           <Expanded {...props} required={required} tokenize={tokens?.tokenize} />
         </dialog>
       )}
@@ -106,6 +106,7 @@ function Expanded({
   hints,
   tokenize,
 }: Props & { tokenize?: typeof import('./tokens').tokenize }) {
+  const errorId = useId();
   const input = useRef<HTMLTextAreaElement>(null);
   const numbers = useRef<HTMLPreElement>(null);
   const preview = useRef<HTMLPreElement>(null);
@@ -120,19 +121,15 @@ function Expanded({
   useEffect(() => {
     const field = input.current!;
     field.focus();
-    if (error) {
-      const rows = field.value.split('\n');
-      const line = Math.max(0, Math.min(error.line - 1, rows.length - 1));
-      const offset =
-        rows.slice(0, line).reduce((sum, row) => sum + row.length + 1, 0) +
-        Math.max(0, Math.min(error.column - 1, rows[line]!.length));
-      field.setSelectionRange(offset, offset);
-      field.scrollTop =
-        line * parseFloat(getComputedStyle(field).lineHeight) - field.clientHeight / 2;
-    }
+    if (error) positionCursor(field, error);
   }, [error]);
   return (
     <>
+      {error?.message && (
+        <div role="alert" id={errorId}>
+          {error.message}
+        </div>
+      )}
       <div className={styles.editor}>
         <pre aria-hidden ref={numbers} className={styles.numbers}>
           {lines.map((_, i) => i + 1).join('\n')}
@@ -153,6 +150,8 @@ function Expanded({
         )}
         <textarea
           ref={input}
+          aria-invalid={error ? true : undefined}
+          aria-describedby={error?.message ? errorId : undefined}
           required={required}
           data-code=""
           aria-label={label}

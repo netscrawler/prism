@@ -2,14 +2,16 @@ import { ArrowDown, ArrowUp, Check, Plus, Trash2 } from 'lucide-react';
 import { useState } from 'react';
 import type { Schema } from '../model/schema';
 import { Code } from '../../../shared/ui/code-editor/Code';
+import { escapeSegment } from './reveal';
 import styles from './SchemaFields.module.css';
 
 type Values = Record<string, unknown>;
 type Props = {
+  base?: string;
   cel?: {
     hints: string[];
     readOnly: boolean;
-    error?: { param?: string; line: number; column: number };
+    error?: { field: string; line: number; column: number };
   };
   fields: Record<string, Schema>;
   required: string[];
@@ -39,8 +41,16 @@ function update(value: Values, key: string, next: unknown) {
   return copy;
 }
 
-export function SchemaFields({ fields, required, value, onChange, cel }: Props) {
+export function SchemaFields({
+  base = '/properties',
+  fields,
+  required,
+  value,
+  onChange,
+  cel,
+}: Props) {
   return Object.entries(fields).map(([key, schema]) => {
+    const path = base + '/' + escapeSegment(key);
     const current = value[key];
     const change = (next: unknown) => onChange(key, next);
     if (schema.type === 'object') {
@@ -48,6 +58,7 @@ export function SchemaFields({ fields, required, value, onChange, cel }: Props) 
       if (schema.additionalProperties)
         return (
           <Pairs
+            path={path}
             cel={key === 'params' ? cel : undefined}
             key={key}
             headers={key === 'headers'}
@@ -59,6 +70,7 @@ export function SchemaFields({ fields, required, value, onChange, cel }: Props) 
         <section key={key} className={styles.group}>
           <h3>Настройки запроса</h3>
           <SchemaFields
+            base={path}
             fields={schema.properties ?? {}}
             required={schema.required ?? []}
             value={object}
@@ -73,6 +85,7 @@ export function SchemaFields({ fields, required, value, onChange, cel }: Props) 
         return <Formats key={key} options={schema.items.enum} value={items} onChange={change} />;
       return (
         <List
+          path={path}
           key={key}
           columns={key === 'columns'}
           items={items}
@@ -95,6 +108,7 @@ export function SchemaFields({ fields, required, value, onChange, cel }: Props) 
           : '';
     const props = {
       'aria-label': label,
+      name: path,
       required: mandatory,
       value: text,
       onChange: (
@@ -162,10 +176,14 @@ function Formats({
     <section className={styles.group}>
       <h3>Форматы *</h3>
       <div className={styles.formats}>
-        {[...new Set([...options, ...value])].map((format) => (
+        {[...new Set([...options, ...value])].map((format, index) => (
           <label key={format}>
             <input
               type="checkbox"
+              data-field={index === 0 ? '/properties/formats' : undefined}
+              name={
+                value.includes(format) ? '/properties/formats/' + value.indexOf(format) : undefined
+              }
               checked={value.includes(format)}
               onChange={(e) =>
                 onChange(
@@ -189,11 +207,13 @@ function Formats({
 }
 
 function List({
+  path,
   columns,
   items,
   schema,
   onChange,
 }: {
+  path: string;
   columns: boolean;
   items: Values[];
   schema: Schema;
@@ -239,6 +259,7 @@ function List({
               </button>
             </div>
             <SchemaFields
+              base={path + '/' + index}
               fields={schema.items?.properties ?? {}}
               required={schema.items?.required ?? []}
               value={item}
@@ -250,6 +271,7 @@ function List({
         );
       })}
       <button
+        data-field={path}
         disabled={schema.maxItems !== undefined && items.length >= schema.maxItems}
         onClick={() => onChange([...items, {}])}
       >
@@ -261,6 +283,7 @@ function List({
 }
 
 type PairsProps = {
+  path: string;
   cel?: Props['cel'];
   headers: boolean;
   value: Values;
@@ -279,8 +302,9 @@ function Pairs(props: PairsProps) {
   );
 }
 
-function Pair({ headers, value, onChange, name, cel }: PairsProps & { name?: string }) {
+function Pair({ path, headers, value, onChange, name, cel }: PairsProps & { name?: string }) {
   const [key, setKey] = useState(name ?? '');
+  const pointer = name === undefined ? undefined : path + '/' + escapeSegment(name);
   const duplicate = key !== name && Object.hasOwn(value, key);
   const noun = headers ? 'заголовок' : 'параметр';
   const label = headers ? 'Имя заголовка' : 'Имя параметра';
@@ -300,6 +324,7 @@ function Pair({ headers, value, onChange, name, cel }: PairsProps & { name?: str
           {label}
           <input
             data-local-key
+            name={name === undefined ? path : undefined}
             aria-label={name === undefined ? label : label + ' ' + name}
             value={key}
             aria-invalid={duplicate}
@@ -310,6 +335,7 @@ function Pair({ headers, value, onChange, name, cel }: PairsProps & { name?: str
           <label>
             Значение
             <input
+              name={pointer}
               aria-label={'Значение ' + name}
               value={String(value[name])}
               onChange={(e) => onChange(update(value, name, e.target.value))}
@@ -346,13 +372,14 @@ function Pair({ headers, value, onChange, name, cel }: PairsProps & { name?: str
       </form>
       {cel && name !== undefined && (
         <Code
+          name={pointer}
           label={'Значение ' + name}
           language="cel"
           hints={cel.hints}
           readOnly={cel.readOnly}
           value={String(value[name])}
           onChange={(v) => onChange(update(value, name, v))}
-          error={cel.error?.param === name ? cel.error : undefined}
+          error={cel.error?.field === pointer ? cel.error : undefined}
         />
       )}
       {duplicate && (

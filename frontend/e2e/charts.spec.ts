@@ -199,3 +199,112 @@ test('@F25 смена привязки не удаляет формат и по�
   await expect(alert).toHaveCount(0);
   await expect(page.getByLabel('Формат значения')).toHaveValue('percent');
 });
+
+for (const bindings of [{}, { x: 'day', series: [{ field: 'orders' }] }])
+  test(
+    '@R16 ошибка из свойств ведёт к виду графика во второй строке ' +
+      ('x' in bindings ? 'с привязками' : 'без привязок'),
+    async ({ page }) => {
+      const path = '/nodes/1/properties/layout/rows/1/blocks/0/kind';
+      const chart = { id: 'chart', type: 'chart', w: 12, table: 'data', ...bindings };
+      const rows = [charts.layout.rows[0], { blocks: [chart] }];
+      await contracts(page);
+      await page.route('**/reports/42/validate', (r) => {
+        const checked = r.request().postDataJSON().dsl.nodes[1].properties.layout.rows[1].blocks[0];
+        expect(checked).toMatchObject(chart);
+        return checked.kind === 'line'
+          ? r.fulfill({ json: { valid: true } })
+          : r.fulfill({
+              status: 422,
+              json: {
+                fields: [{ path, code: 'required', message: 'Обязательное поле отсутствует' }],
+              },
+            });
+      });
+      await openEditor(page, [
+        {
+          id: 'data',
+          component: 'src.http',
+          properties: { card_uuid: 'https://example.test/data' },
+        },
+        {
+          id: 'output',
+          component: 'snk.report',
+          inputs: ['data'],
+          properties: { ...charts, layout: { ...charts.layout, rows } },
+        },
+      ]);
+      await button(page, 'Свойства').click();
+      await button(page, 'Проверить').click();
+      const issue = button(page, /Обязательное поле отсутствует/);
+      await issue.click();
+      const kind = page.getByRole('combobox', { name: 'Вид графика' });
+      await expect(kind).toBeFocused();
+      await expect(kind).toBeInViewport();
+      await expect(kind).toHaveAttribute('aria-invalid', 'true');
+      await expect(kind).toHaveAccessibleDescription('Выберите вид графика');
+      const hint = page.getByText('Выберите вид графика', { exact: true });
+      await expect(hint).toBeInViewport();
+      await expect(page.getByLabel('Выход отчёта')).toHaveValue('output');
+      await kind.selectOption('line');
+      await button(page, 'Проверить').click();
+      await expect(page.getByText('Проверка пройдена')).toBeVisible();
+      await expect(issue).toHaveCount(0);
+      await expect(hint).toHaveCount(0);
+    },
+  );
+
+test('@R16 несколько переходов между вкладками и выходами макета', async ({ page }) => {
+  const table = {
+    id: 'sales',
+    type: 'table',
+    w: 12,
+    table: 'data',
+    columns: [{ field: 'revenue' }],
+  };
+  const tabs = [
+    { id: 'first', title: 'Обзор', rows: [charts.layout.rows[0], { blocks: [table] }] },
+    { id: 'second', title: 'Детали', rows: [charts.layout.rows[1]] },
+  ];
+  const base = '/dsl/nodes/2/properties/layout/tabs/';
+  const fields = [
+    '1/rows/0/blocks/1/series/1/axis',
+    '0/rows/0/blocks/0/formats/revenue/format',
+    '1/title',
+    '0/rows/1/blocks/0/columns/0/title',
+    '0/rows/2/blocks/0/title',
+  ].map((suffix, i) => ({ path: base + suffix, code: 'invalid', message: 'Ошибка ' + i }));
+  await contracts(page);
+  await page.route('**/reports/42/validate', (r) => r.fulfill({ status: 422, json: { fields } }));
+  await openEditor(page, [
+    { id: 'data', component: 'src.http', properties: { card_uuid: 'https://example.test/data' } },
+    { id: 'other', component: 'snk.report', inputs: ['data'], properties: charts },
+    {
+      id: 'output',
+      component: 'snk.report',
+      inputs: ['data'],
+      properties: { ...charts, layout: { page: charts.layout.page, tabs } },
+    },
+  ]);
+  await button(page, 'Макет').click();
+  await expect(page.getByLabel('Выход отчёта')).toHaveValue('other');
+  await button(page, 'Проверить').click();
+  await button(page, /Ошибка 0/).press('Enter');
+  await expect(page.getByLabel('Ось серии').nth(1)).toBeFocused();
+  await expect(page.getByLabel('Выход отчёта')).toHaveValue('output');
+  await button(page, /Ошибка 1/).press('Enter');
+  await expect(page.getByLabel('Формат значения')).toBeFocused();
+  await button(page, /Ошибка 2/).press('Enter');
+  const label = page.getByLabel('Название вкладки');
+  await expect(label).toBeFocused();
+  await expect(label).toHaveValue('Детали');
+  await button(page, /Ошибка 3/).press('Enter');
+  const column = page.getByLabel('Подпись столбца');
+  await expect(column).toBeFocused();
+  await page.getByText('Столбец 1 · revenue').click();
+  await expect(column).toBeHidden();
+  await button(page, /Ошибка 3/).press('Enter');
+  await expect(column).toBeFocused();
+  await button(page, /Ошибка 4/).press('Enter');
+  await expect(page.getByLabel('JSON отчёта')).toBeFocused();
+});

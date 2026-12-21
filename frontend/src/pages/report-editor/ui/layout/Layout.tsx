@@ -21,11 +21,15 @@ import { Table } from './Table';
 import { Metric } from './Metric';
 import { Text } from './Text';
 import styles from './Layout.module.css';
+import { useRevealField, type NodeTarget } from '../reveal';
 
 type Props = Pick<
   BlockProps,
   'report' | 'fieldTypes' | 'tables' | 'fieldsByTable' | 'dictionaries' | 'defs'
 > & {
+  target?: NodeTarget;
+  onMissing: () => void;
+  onDismiss: () => void;
   text: string;
   output: string;
   index: number;
@@ -33,6 +37,26 @@ type Props = Pick<
   onCommit: (text: string, group?: string) => void;
   hints: string[];
 };
+
+function layoutField(pointer: string, model: ReturnType<typeof layout>) {
+  const path = pointer.replace(/^\/properties\/layout\//, '');
+  if (path.startsWith('page/')) return { field: path, place: undefined };
+  const match =
+    /^(?:tabs\/(0|[1-9]\d*)\/)?(?:rows\/(0|[1-9]\d*)\/blocks\/(0|[1-9]\d*)\/)?(.+)$/.exec(path);
+  if (!match) return;
+  const [, tabIndex, rowIndex, blockIndex, field] = match;
+  if (!!model.tabs !== (tabIndex !== undefined) || !field || field.startsWith('page/')) return;
+  const tab = Number(tabIndex ?? 0);
+  const rows = model.tabs?.[tab]?.rows ?? model.rows;
+  if (!rows) return;
+  if (rowIndex === undefined) {
+    if (model.tabs && (field === 'id' || field === 'title')) return { place: { tab }, field };
+    return;
+  }
+  const row = Number(rowIndex);
+  const block = Number(blockIndex);
+  if (rows[row]?.blocks[block]) return { place: { tab, row, block }, field };
+}
 
 function EditValue({
   value,
@@ -54,6 +78,7 @@ function EditValue({
       type={numeric ? 'number' : 'text'}
       min={numeric ? 1 : undefined}
       max={numeric ? 12 : undefined}
+      name={numeric ? 'w' : 'id'}
       data-local-key=""
       value={draft ?? value}
       onChange={(event) => setDraft(event.target.value)}
@@ -71,6 +96,9 @@ function EditValue({
 }
 
 export default function Layout({
+  target,
+  onMissing,
+  onDismiss,
   text,
   output,
   index,
@@ -91,7 +119,7 @@ export default function Layout({
     }
   }, [text, index]);
   const { layoutSelection, selectLayout } = useDraft();
-  const [selection, select] = useState<Place>(() => {
+  const [selection, setSelection] = useState<Place>(() => {
     if (!('page' in result) || layoutSelection.output !== output) return { tab: 0 };
     const tabs = result.tabs ?? [{ id: undefined, rows: result.rows ?? [] }];
     if (layoutSelection.block) {
@@ -131,7 +159,27 @@ export default function Layout({
     )
       selectLayout({ output, tab: tabId, row: rowIndex, block: blockId });
   }, [layoutSelection, output, tabId, rowIndex, blockId, selectLayout]);
+  const panel = useRef<HTMLElement>(null);
+  const revealField = useRevealField(target);
+  const handled = useRef<NodeTarget>(undefined);
+  useLayoutEffect(() => {
+    if (!target || target === handled.current) return;
+    const jump = parsed && layoutField(target.field, parsed);
+    if (!jump) return onMissing();
+    const { place, field } = jump;
+    if (place && (place.tab !== tab || place.row !== at.row || place.block !== at.block)) {
+      setSelection(place);
+      return;
+    }
+    handled.current = target;
+    const hint = field === 'kind' && !block?.kind ? 'Выберите вид графика' : target.message;
+    if (!revealField(panel.current, field, hint)) onMissing();
+  }, [target, parsed, tab, at.row, at.block, block, onMissing, revealField]);
   if (!('page' in result)) return result;
+  function select(next: Place) {
+    if (target) onDismiss();
+    setSelection(next);
+  }
   const model = result;
   const { page } = model;
   const noun = block ? 'блок' : row ? 'строку' : 'вкладку';
@@ -150,7 +198,7 @@ export default function Layout({
     try {
       if (group) typing.current ??= crypto.randomUUID();
       onCommit(change(), group ? typing.current : undefined);
-      select(next);
+      setSelection(next);
       setFailure(undefined);
     } catch (error) {
       setFailure({ text, message: (error as Error).message });
@@ -324,7 +372,7 @@ export default function Layout({
           onChange={(values) => commit(() => model.setFormats(values))}
         />
       </div>
-      <aside className={styles.panel}>
+      <aside ref={panel} className={styles.panel}>
         {failure?.text === text && (
           <p role="alert" className={styles.error}>
             {failure.message}
@@ -348,6 +396,7 @@ export default function Layout({
                 <label>
                   Название вкладки
                   <input
+                    name="title"
                     value={active.title}
                     readOnly={readOnly}
                     onChange={(e) =>
@@ -492,6 +541,7 @@ export default function Layout({
           <label>
             Ориентация A4
             <select
+              name="page/orientation"
               value={page.orientation}
               disabled={readOnly}
               onChange={(e) => commit(() => model.setPage('orientation', e.target.value))}
@@ -503,6 +553,7 @@ export default function Layout({
           <label>
             Заголовок страницы
             <input
+              name="page/title"
               value={page.title ?? ''}
               readOnly={readOnly}
               placeholder="По умолчанию — заголовок выхода"
@@ -517,6 +568,7 @@ export default function Layout({
               key={key}
               label={key === 'header' ? 'Верхний колонтитул' : 'Нижний колонтитул'}
               language="cel"
+              name={'page/' + key}
               value={page[key] ?? ''}
               hints={hints}
               readOnly={readOnly}
@@ -568,7 +620,7 @@ function BlockFields(props: BlockProps) {
     <fieldset disabled={readOnly}>
       <label>
         Входная таблица
-        <select value={table} onChange={(e) => set(['table'], e.target.value)}>
+        <select name="table" value={table} onChange={(e) => set(['table'], e.target.value)}>
           <option disabled value="">
             Выберите таблицу
           </option>

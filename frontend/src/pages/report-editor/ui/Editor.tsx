@@ -34,14 +34,12 @@ import { DraftTest } from './DraftTest';
 import { usePreview } from '../model/usePreview';
 import dialogStyles from '../../../shared/ui/ReportReview.module.css';
 import styles from './Editor.module.css';
+import { codePosition, type NodeTarget } from './reveal';
 
 const Settings = lazy(() => import('./Settings'));
 const Graph = lazy(() => import('./Graph'));
 const Json = lazy(() => import('./Json'));
-type Focus =
-  | { id: string; param?: string; line: number; column: number }
-  | { field: string }
-  | { offset: number; length: number };
+type Focus = NodeTarget | { field: string; message: string } | { offset: number; length: number };
 
 export function Editor({
   readOnly = false,
@@ -66,6 +64,7 @@ export function Editor({
   const [confirm, setConfirm] = useState<'buffer' | 'reset'>();
   const [problem, setProblem] = useState('');
   const [focus, setFocus] = useState<Focus>();
+  if (focus && !current) setFocus(undefined);
   const group = useRef('');
   const form = useRef<HTMLDivElement>(null);
   const values = useMemo(() => draft && inspect(draft.text), [draft?.text]);
@@ -83,8 +82,11 @@ export function Editor({
     if (canSave) setReview(draft);
   }, [saveRequest, handledSaveRequest, canSave, draft]);
   useEffect(() => {
-    if (focus && 'field' in focus && (focus.field === 'name' || focus.field === 'title'))
-      form.current?.querySelector<HTMLInputElement>(`[name="${focus.field}"]`)?.focus();
+    if (focus && 'field' in focus && (focus.field === 'name' || focus.field === 'title')) {
+      const input = form.current?.querySelector<HTMLInputElement>(`[name="${focus.field}"]`);
+      input?.focus();
+      input?.scrollIntoView({ block: 'center' });
+    }
   }, [focus]);
   useEffect(() => {
     function shortcut(event: KeyboardEvent) {
@@ -164,43 +166,49 @@ export function Editor({
     }
   }
 
-  function reveal(path: string, message = '') {
-    const code = /^(?:\/dsl)?\/nodes\/(\d+)\/properties\/(sql|script|query|params\/([^/]+))$/.exec(
-      path,
-    );
-    const position = /(?:line|строка)\s+(\d+)(?:[:, ]+(?:column|столбец)?\s*(\d+))?/i.exec(message);
-    if (code && position && !pending && window.matchMedia('(min-width:1280px)').matches) {
-      const node = JSON.parse(text).nodes?.[Number(code[1])];
-      const param = code[3]?.replaceAll('~1', '/').replaceAll('~0', '~');
-      const value =
-        param === undefined ? node?.properties?.[code[2]!] : node?.properties?.params?.[param];
-      if (typeof value === 'string' && (code[2] !== 'query' || node.component === 'src.postgres')) {
-        setView('graph');
+  function showJson(path: string) {
+    setView('json');
+    setFocus(locate(text, path) ?? { offset: 0, length: 0 });
+  }
+
+  function reveal(path: string, message: string) {
+    const field = path.replace(/^(?:\/dsl(?=\/|$))?\/?/, '/');
+    const match = /^\/nodes\/(0|[1-9]\d*)(\/.+)$/.exec(field);
+    if (match && window.matchMedia('(min-width:1280px)').matches) {
+      const nodes: { id?: string; component?: string }[] = JSON.parse(text).nodes;
+      const node = Array.isArray(nodes) && nodes[Number(match[1])];
+      const relative = match[2]!;
+      if (
+        node &&
+        typeof node.id === 'string' &&
+        node.id &&
+        nodes.filter((n) => n?.id === node.id).length === 1
+      ) {
+        const layout =
+          node.component === 'snk.report' && relative.startsWith('/properties/layout/');
+        setView(layout ? 'layout' : 'graph');
         selectNode(node.id);
         setFocus({
           id: node.id,
-          param,
-          line: Number(position[1]),
-          column: Number(position[2] ?? 1),
+          field: relative,
+          path: field,
+          message,
+          ...codePosition(message),
         });
         return;
       }
     }
-    const field = path.replace(/^(?:\/dsl)?\//, '');
-    if (field === 'name' || field === 'title') {
+    if (field === '/name' || field === '/title') {
       setView('properties');
-      setFocus({ field });
+      setFocus({ field: field.slice(1), message });
     } else if (
-      /^(active|evaluation|uses_period|default_period|dedup|parameters|live|history|recipients|crons)(\/|$)/.test(
+      /^\/(active|evaluation|uses_period|default_period|dedup|parameters|live|history|recipients|crons)(\/|$)/.test(
         field,
       )
     ) {
       setView('properties');
-      setFocus({ field: '/' + field });
-    } else {
-      setView('json');
-      setFocus(locate(text, path) ?? { offset: 0, length: 0 });
-    }
+      setFocus({ field, message });
+    } else showJson(path);
   }
 
   return (
@@ -364,32 +372,38 @@ export function Editor({
           )}
         </div>
       )}
-      <div role="status">
-        {current && !failure && (
-          <p className={styles.success}>
-            <Check size={15} aria-hidden /> Проверка пройдена
-          </p>
-        )}
-        {failure && (
-          <p className={styles.error}>
-            <CircleAlert size={15} aria-hidden /> {failure.message}{' '}
-            {failure.truncated && 'Показаны первые 100 ошибок. Исправьте их и повторите проверку.'}
-          </p>
+      <div>
+        <div role="status">
+          {current && !failure && (
+            <p className={styles.success}>
+              <Check size={15} aria-hidden /> Проверка пройдена
+            </p>
+          )}
+          {failure && (
+            <p className={styles.error}>
+              <CircleAlert size={15} aria-hidden /> {failure.message}{' '}
+              {failure.truncated &&
+                'Показаны первые 100 ошибок. Исправьте их и повторите проверку.'}
+            </p>
+          )}
+        </div>
+        {failure?.requestId &&
+          !((failure.status === 400 || failure.status === 422) && failure.fields.length) && (
+            <RequestId requestId={failure.requestId} />
+          )}
+        {!!failure?.fields.length && (
+          <ol className={styles.issues}>
+            {failure.fields.map(({ field, path, code, message }, i) => (
+              <li key={i}>
+                <button onClick={() => reveal(path ?? field ?? '', message || code)}>
+                  <code>{path || field || '/'}</code>
+                  <span id={'issue-' + i}>{message || code}</span>
+                </button>
+              </li>
+            ))}
+          </ol>
         )}
       </div>
-      {failure?.requestId && <RequestId requestId={failure.requestId} />}
-      {!!failure?.fields.length && (
-        <ol className={styles.issues}>
-          {failure.fields.map(({ field, path, code, message }, i) => (
-            <li key={i}>
-              <button onClick={() => reveal(path ?? field ?? '', message)}>
-                <code>{path || field || '/'}</code>
-                <span id={'issue-' + i}>{message || code}</span>
-              </button>
-            </li>
-          ))}
-        </ol>
-      )}
       {pending && !json && (
         <p role="status">
           Показаны последние применённые свойства. Неприменённый текст доступен в JSON.
@@ -418,6 +432,10 @@ export function Editor({
             text={text}
             readOnly={!!archived || pending}
             target={current && focus && 'id' in focus ? focus : undefined}
+            onDismiss={() => setFocus(undefined)}
+            onMissing={() => {
+              if (focus && 'id' in focus) showJson(focus.path);
+            }}
             onCommit={(text, group) => dispatch({ type: 'commit', text, group })}
           />
         </Suspense>
@@ -439,10 +457,7 @@ export function Editor({
                   ? focus
                   : undefined
               }
-              onMissing={(path) => {
-                setView('json');
-                setFocus(locate(text, path) ?? { offset: 0, length: 0 });
-              }}
+              onMissing={showJson}
               onCommit={(text, group) => dispatch({ type: 'commit', text, group })}
             />
           </Suspense>

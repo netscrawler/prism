@@ -279,3 +279,17 @@
     min-height: 44px;
   }
 }
+
+.editor [role='status'] > .error {
+  margin-bottom: 0;
+}
+.editor :global(#editor-field-error) {
+  display: block;
+  color: var(--bad);
+  overflow-wrap: anywhere;
+  font-size: 12px;
+}
+.editor [aria-describedby='editor-field-error'] {
+  outline: 2px solid var(--bad);
+  outline-offset: 2px;
+}

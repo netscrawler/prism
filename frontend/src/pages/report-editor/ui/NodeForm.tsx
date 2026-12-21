@@ -17,7 +17,7 @@ type Props = {
   component: EditorComponent;
   dictionaries: EditorDictionaries;
   readOnly: boolean;
-  error?: { param?: string; line: number; column: number };
+  error?: { field: string; line: number; column: number };
   onChange: (changes: Record<string, unknown>, group?: string) => void;
 };
 
@@ -91,6 +91,7 @@ export function NodeForm({
       <label>
         {single ? 'Выходная таблица' : 'Поле output (не создаёт таблицу)'}
         <input
+          name="/output"
           value={current.output ?? ''}
           placeholder={single ? node.id : undefined}
           onChange={(e) => change('output', e.target.value || undefined)}
@@ -147,6 +148,7 @@ export function NodeForm({
               <select
                 required
                 aria-label="Скрипт библиотеки"
+                name="/properties/script_name"
                 value={String(properties.script_name)}
                 onChange={(e) => change('script_name', e.target.value)}
               >
@@ -189,7 +191,8 @@ export function NodeForm({
           onChange={(value) => change(code, value)}
           hints={postgres ? [] : hints}
           readOnly={readOnly}
-          error={error?.param === undefined ? error : undefined}
+          name={'/properties/' + code}
+          error={error?.field === '/properties/' + code ? error : undefined}
         />
       )}
       {lua && (

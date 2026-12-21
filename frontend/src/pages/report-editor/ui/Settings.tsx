@@ -11,6 +11,8 @@ import { Code } from '../../../shared/ui/code-editor/Code';
 import { DeliverySettings } from './DeliverySettings';
 import { ParameterEditor } from './ParameterEditor';
 import styles from './Editor.module.css';
+import { codePosition } from './reveal';
+import { positionCursor } from '../../../shared/ui/code-editor/positionCursor';
 
 type SettingsValues = Omit<ReportValues, 'parameters'> & {
   active?: boolean;
@@ -29,7 +31,7 @@ type Props = {
   edit: number;
   text: string;
   readOnly: boolean;
-  target?: { field: string };
+  target?: { field: string; message: string };
   onMissing: (path: string) => void;
   onCommit: (text: string, group?: string) => void;
 };
@@ -102,6 +104,8 @@ export default function Settings({
     );
     if (!element || element.matches(':disabled')) return onMissing(target.field);
     element.focus();
+    if (element instanceof HTMLTextAreaElement)
+      positionCursor(element, codePosition(target.message));
     element.scrollIntoView({ block: 'center' });
   }, [target, data, error, onMissing]);
   if (error)

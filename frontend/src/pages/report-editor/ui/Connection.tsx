@@ -49,6 +49,7 @@ export function Connection({
           Способ подключения
           <select
             aria-label="Способ подключения"
+            name={conflict ? '/connection' : undefined}
             value={conflict ? '' : direct ? 'url' : 'named'}
             onChange={(event) => {
               const next = event.target.value === 'named' ? 'named' : 'url';
@@ -72,6 +73,7 @@ export function Connection({
             Прямой URL
             <input
               type="url"
+              name="/properties/card_uuid"
               required
               autoComplete="off"
               spellCheck={false}
@@ -93,6 +95,7 @@ export function Connection({
             Подключение{required ? ' *' : ''}
             <select
               aria-label="Подключение"
+              name="/connection"
               required={required}
               value={connection ?? ''}
               aria-invalid={unknown || (required && !connection)}
@@ -191,6 +194,7 @@ function Secret({
         Секрет
         <select
           aria-label="Секрет"
+          name="/properties/secret"
           value={secret}
           disabled={!choices.length && !secret}
           aria-invalid={missing && !isLoading}

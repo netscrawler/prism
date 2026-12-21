@@ -154,7 +154,7 @@ function Declaration({ model, item, index, nodes, onCommit }: RowProps) {
         <label>
           Источник вариантов
           <select
-            name={base + (options ? 'enum' : 'options_from')}
+            name={base + (options && !source ? 'enum' : 'options_from')}
             value={options && source ? 'conflict' : options ? 'enum' : source ? 'node' : 'none'}
             onChange={(e) => onCommit(model.changeSource(index, e.target.value, initial))}
           >

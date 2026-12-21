@@ -1,3 +1,4 @@
+import { escapeSegment } from '../reveal';
 import { useState } from 'react';
 import { Confirm } from '../../../../shared/ui/Confirm';
 import type { BlockProps } from './fields';
@@ -40,6 +41,7 @@ type Props = BlockProps & { value: Record<string, unknown>; path: (string | numb
 
 export function Format({ defs, value, path, set, patch }: Props) {
   const [pending, setPending] = useState<string>();
+  const prefix = path.map((key) => escapeSegment(String(key)) + '/').join('');
   const schema = defs.column?.properties;
   if (!schema?.format?.enum) return <p role="alert">Схема формата недоступна.</p>;
   const kind = String(value.format ?? '');
@@ -62,6 +64,7 @@ export function Format({ defs, value, path, set, patch }: Props) {
       <label>
         {label}
         <select
+          name={prefix + key}
           value={String(value[key] ?? '')}
           onChange={(event) => {
             const next = event.target.value;
@@ -109,6 +112,7 @@ export function Format({ defs, value, path, set, patch }: Props) {
         <label>
           Знаков после запятой
           <input
+            name={prefix + 'decimals'}
             type="number"
             min={schema.decimals?.minimum}
             max={schema.decimals?.maximum}
@@ -133,6 +137,7 @@ export function Format({ defs, value, path, set, patch }: Props) {
         <label key={key}>
           {label}
           <input
+            name={prefix + key}
             value={String(value[key] ?? '')}
             onChange={(e) => set([...path, key], e.target.value || undefined, true)}
           />

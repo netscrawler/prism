@@ -59,13 +59,15 @@ export function Chart(props: BlockProps) {
     [];
   const known = fieldsByTable.get(String(block.table));
   if (
-    (kind && !Object.hasOwn(chartNames, kind)) ||
-    Object.keys(block).some((key) => !common.includes(key) && !fields.includes(key)) ||
-    (!combo && series.some((s) => s.as !== undefined || s.axis !== undefined))
+    kind &&
+    (!Object.hasOwn(chartNames, kind) ||
+      Object.keys(block).some((key) => !common.includes(key) && !fields.includes(key)) ||
+      (!combo && series.some((s) => s.as !== undefined || s.axis !== undefined)))
   )
     return <p role="alert">Проверьте поля графика «{String(block.id)}» в JSON.</p>;
 
   function change(next: string, split?: boolean) {
+    if (!kind) return set(['kind'], next);
     const update = changeChart(block, next, split);
     if (update.losses.length) setPending(update);
     else patch([], update.changes);
@@ -82,6 +84,7 @@ export function Chart(props: BlockProps) {
       <label>
         {label}
         <select
+          name={path.join('/')}
           value={selected}
           required={!empty}
           onChange={(e) => set(path, e.target.value || undefined)}
@@ -110,6 +113,7 @@ export function Chart(props: BlockProps) {
         <label>
           {label}
           <input
+            name={path.join('/')}
             list="block-fields"
             required={!optional}
             placeholder={optional ? 'Необязательно' : undefined}
@@ -132,6 +136,7 @@ export function Chart(props: BlockProps) {
       <label>
         {label}
         <input
+          name={path.join('/')}
           type="number"
           step="any"
           required
@@ -147,7 +152,7 @@ export function Chart(props: BlockProps) {
     <>
       <label>
         Вид графика
-        <select required value={kind} onChange={(e) => change(e.target.value)}>
+        <select name="kind" required value={kind} onChange={(e) => change(e.target.value)}>
           <option value="" disabled>
             Выберите вид
           </option>
@@ -163,6 +168,7 @@ export function Chart(props: BlockProps) {
       <label>
         Заголовок графика
         <input
+          name="title"
           value={String(block.title ?? '')}
           onChange={(e) => set(['title'], e.target.value || undefined, true)}
         />
@@ -200,6 +206,7 @@ export function Chart(props: BlockProps) {
               <label>
                 Подпись серии
                 <input
+                  name={'series/' + i + '/title'}
                   value={item.title ?? ''}
                   onChange={(e) => set(['series', i, 'title'], e.target.value || undefined, true)}
                 />
@@ -227,6 +234,7 @@ export function Chart(props: BlockProps) {
             </fieldset>
           ))}
           <button
+            name="series"
             onClick={() =>
               set(
                 ['series', series.length],
@@ -254,7 +262,9 @@ export function Chart(props: BlockProps) {
               <ItemActions editor={props} list="thresholds" index={i} />
             </fieldset>
           ))}
-          <button onClick={() => set(['thresholds', thresholds.length], {})}>Добавить порог</button>
+          <button name="thresholds" onClick={() => set(['thresholds', thresholds.length], {})}>
+            Добавить порог
+          </button>
         </>
       )}
       <fieldset>
@@ -278,6 +288,7 @@ export function Chart(props: BlockProps) {
             <label key={key}>
               {names[key]}
               <select
+                name={key}
                 value={block[key] ? 'yes' : 'no'}
                 onChange={(e) => set([key], e.target.value === 'yes' || undefined)}
               >

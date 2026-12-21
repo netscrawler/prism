@@ -373,3 +373,42 @@ test('@F36 возврат из карточки обновляет вариан�
   await expect(page.getByRole('checkbox', { name: /team.*нет в списке/ })).toBeChecked();
   await expect(page.getByRole('link', { name: 'Открыть получателя office' })).toBeVisible();
 });
+
+test('@R16 клавиатурой к параметру и позиции в условии доставки', async ({ page }) => {
+  const fields = [
+    ...failure.json.fields,
+    { path: '/evaluation', code: 'invalid', message: 'Ошибка CEL, строка 2, столбец 2' },
+  ];
+  await page.route(validate, (r) => r.fulfill({ status: 422, json: { fields } }));
+  await open(page, { evaluation: 'true &&\nfalse' });
+  await button(page, 'Проверить').click();
+  const issues = page.locator('ol li button');
+  await issues.last().press('Enter');
+  const condition = field(page, 'Условие доставки (CEL)');
+  await expect(condition).toBeFocused();
+  await expect(condition).toHaveJSProperty('selectionStart', 9);
+  await expect(condition).toHaveAccessibleDescription(fields[1]!.message);
+  await issues.first().press('Enter');
+  await expect(field(page, 'Шаблон RE2')).toBeFocused();
+  await expect(condition).toHaveValue('true &&\nfalse');
+  await expect(button(page, 'Отменить')).toBeDisabled();
+});
+
+test('@R16 конфликт источников вариантов ведёт к выбору источника', async ({ page }) => {
+  const fields = [
+    {
+      path: '/parameters/0/options_from',
+      code: 'parameter_options_conflict',
+      message: 'Выберите один источник',
+    },
+  ];
+  await page.route(validate, (r) => r.fulfill({ status: 422, json: { fields } }));
+  await open(page, {
+    parameters: [{ ...parameter, enum: ['A'], options_from: { node: 'raw', field: 'city' } }],
+  });
+  await button(page, 'Проверить').click();
+  await page.getByRole('button', { name: /Выберите один источник/ }).click();
+  const select = page.getByRole('combobox', { name: 'Источник вариантов' });
+  await expect(select).toBeFocused();
+  await expect(select).toHaveAccessibleDescription('Выберите один источник');
+});

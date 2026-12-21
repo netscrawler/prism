@@ -132,7 +132,10 @@ test('@F19 правка заголовка сохраняет точные фр�
   await page.route('**/api/v1/reports/42/validate', (r) => {
     expect(r.request().headers()['x-csrf-token']).toBe('csrf');
     expect(r.request().postData()).toBe(`{"dsl":${dsl.replace('Продажи', 'Новый')}}`);
-    return r.fulfill({ status: 422, json: { fields, truncated: true } });
+    return r.fulfill({
+      status: 422,
+      json: { fields, truncated: true, request_id: 'truncated-id' },
+    });
   });
   await page.goto('/reports/42/edit');
   await expect(page.getByLabel('Имя', { exact: true })).toHaveJSProperty('readOnly', true);
@@ -143,6 +146,7 @@ test('@F19 правка заголовка сохраняет точные фр�
   await page.getByRole('button', { name: 'Проверить', exact: true }).click();
   await expect(page.getByText(/первые 100 ошибок/)).toBeVisible();
   await expect(page.locator('ol li')).toHaveCount(100);
+  await expect(page.getByText('truncated-id')).toHaveCount(0);
   await page.locator('ol li button').first().click();
   await expect(source).toBeFocused();
   expect(
@@ -503,4 +507,68 @@ test('@R02 отмена выхода сохраняет черновик, под
   await expect(page.getByRole('button', { name: 'Войти', exact: true })).toBeVisible();
   await expect(title).toHaveCount(0);
   expect(calls).toBe(1);
+});
+
+test('@R16 только сводка ошибок полей скрывает код запроса', async ({ page }) => {
+  await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+  const title = { field: 'title', code: 'required', message: 'Укажите заголовок' };
+  const path = '/dsl/nodes/0/unknown';
+  const unknown = { path, code: 'invalid', message: 'Неизвестный параметр' };
+  const check = page.getByRole('button', { name: 'Проверить', exact: true });
+  const copy = page.getByRole('button', { name: 'Скопировать код запроса' });
+  await page.goto('/reports/42/edit');
+  for (const [status, fields] of [
+    [400, [title]],
+    [422, [title, unknown]],
+    [422, []],
+    [503, []],
+  ] as const) {
+    const id = 'request-' + status + '-' + fields.length;
+    await page.route(
+      '**/reports/42/validate',
+      (r) => r.fulfill({ status, json: { fields, request_id: id } }),
+      { times: 1 },
+    );
+    await check.click();
+    if (!fields.length) {
+      await expect(page.getByText(id)).toBeVisible();
+      await copy.click();
+      await expect(page.getByText('Код запроса скопирован.')).toBeVisible();
+      expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(id);
+      continue;
+    }
+    const list = page.getByRole('list').filter({ hasText: title.message });
+    await expect(list.getByRole('button')).toHaveCount(fields.length);
+    await expect(copy).toHaveCount(0);
+    await expect(page.getByText(id)).toHaveCount(0);
+    await expect(page.getByText(/Код запроса/)).toHaveCount(0);
+    const warning = await page.getByText('Проверьте введённые данные.').boundingBox();
+    expect((await list.boundingBox())!.y - warning!.y - warning!.height).toBeLessThanOrEqual(1);
+    await list.getByRole('button').first().press('Enter');
+    await expect(page.getByLabel('Заголовок', { exact: true })).toBeFocused();
+    if (fields.length === 2) {
+      await list.getByRole('button').last().click();
+      await expect(page.getByLabel('JSON отчёта')).toBeFocused();
+    }
+  }
+});
+
+test('@R16 путь в JSON снимает только один префикс /dsl', async ({ page }) => {
+  const path = '/dsl/dsl/a~1b~0c';
+  await page.route('**/reports/42/validate', (r) =>
+    r.fulfill({ status: 422, json: { fields: [{ path, code: 'invalid' }] } }),
+  );
+  await page.goto('/reports/42/edit');
+  await page.getByText('JSON', { exact: true }).click();
+  const source = page.getByLabel('JSON отчёта');
+  await source.fill(dsl.replace('"Sales"', '"Sales","dsl":{"a/b~c":"nested"},"a/b~c":"root"'));
+  await page.getByText('Применить', { exact: true }).click();
+  await page.getByText('Проверить', { exact: true }).click();
+  await page.getByRole('button', { name: /a~1b~0c/ }).click();
+  await expect(source).toBeFocused();
+  expect(
+    await source.evaluate((el: HTMLTextAreaElement) =>
+      el.value.slice(el.selectionStart, el.selectionEnd),
+    ),
+  ).toBe('"nested"');
 });

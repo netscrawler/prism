@@ -1,3 +1,4 @@
+import { escapeSegment } from '../reveal';
 import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { readCatalog, readReport } from '../../../../entities/report';
@@ -114,6 +115,7 @@ export function Click({
           {filter ? 'Поле фильтра' : 'Поле для ' + key}
           <input
             list="block-fields"
+            name={filter ? 'on_click/field' : 'on_click/params/' + escapeSegment(key)}
             required={filter}
             value={value}
             aria-invalid={!!issue}
@@ -141,6 +143,8 @@ export function Click({
       <label>
         Действие
         <select
+          name="on_click/action"
+          data-field="on_click"
           value={action}
           onChange={(e) => (action ? change(e.target.value) : replace(e.target.value))}
         >
@@ -162,6 +166,7 @@ export function Click({
             Параметр фильтра
             <select
               required
+              name="on_click/param"
               value={param}
               onChange={(e) => set(['on_click', 'param'], e.target.value)}
             >
@@ -190,6 +195,7 @@ export function Click({
             Целевой отчёт
             <select
               required
+              name="on_click/report"
               value={name}
               onChange={(e) => set(['on_click', 'report'], e.target.value)}
             >
@@ -229,6 +235,7 @@ export function Click({
             language="cel"
             required
             readOnly={readOnly}
+            name="on_click/url"
             value={url}
             hints={[
               'row',

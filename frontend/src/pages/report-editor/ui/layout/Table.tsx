@@ -1,3 +1,4 @@
+import { escapeSegment } from '../reveal';
 import { Trash2 } from 'lucide-react';
 import { ItemActions } from './ItemActions';
 import { useState } from 'react';
@@ -75,6 +76,7 @@ export function Table(props: BlockProps) {
       <label>
         {label}
         <input
+          name={path.join('/')}
           required
           list="block-fields"
           value={value ?? ''}
@@ -106,7 +108,11 @@ export function Table(props: BlockProps) {
         {scale.stops.map((color, n) => (
           <label key={n}>
             Цвет {n + 1}
-            <select value={color} onChange={(e) => set([...path, 'stops', n], e.target.value)}>
+            <select
+              name={[...path, 'stops', n].join('/')}
+              value={color}
+              onChange={(e) => set([...path, 'stops', n], e.target.value)}
+            >
               {options(colors, color)}
             </select>
           </label>
@@ -133,6 +139,7 @@ export function Table(props: BlockProps) {
               type="number"
               step="any"
               placeholder="По столбцу"
+              name={[...path, key].join('/')}
               value={scale[key] ?? ''}
               onChange={(e) =>
                 set([...path, key], e.target.value ? e.target.valueAsNumber : undefined, true)
@@ -150,6 +157,7 @@ export function Table(props: BlockProps) {
         <label>
           Область
           <select
+            name={[...path, 'target'].join('/')}
             value={rule.target}
             onChange={(e) => {
               if (e.target.value === 'row' && targets.length) setRowRule(Number(path[1]));
@@ -174,7 +182,10 @@ export function Table(props: BlockProps) {
                 </button>
               </div>
             ))}
-            <button onClick={() => set([...path, 'columns', targets.length], '')}>
+            <button
+              name={[...path, 'columns'].join('/')}
+              onClick={() => set([...path, 'columns', targets.length], '')}
+            >
               Добавить поле
             </button>
           </>
@@ -192,12 +203,14 @@ export function Table(props: BlockProps) {
               (field) => 'row[' + JSON.stringify(field) + ']',
             ),
           ]}
+          name={[...path, 'when'].join('/')}
           value={rule.when ?? ''}
           onChange={(v) => set([...path, 'when'], v, true)}
         />
         <label>
           Пресет
           <select
+            name={[...path, 'style'].join('/')}
             value={rule.style ?? ''}
             onChange={(e) => set([...path, 'style'], e.target.value || undefined)}
           >
@@ -209,6 +222,7 @@ export function Table(props: BlockProps) {
           <label key={key}>
             {key === 'bg' ? 'Фон' : 'Цвет текста'}
             <select
+              name={[...path, key].join('/')}
               value={rule[key] ?? ''}
               onChange={(e) => set([...path, key], e.target.value || undefined)}
             >
@@ -221,6 +235,7 @@ export function Table(props: BlockProps) {
           <label key={key}>
             {key === 'bold' ? 'Жирный' : 'Курсив'}
             <select
+              name={[...path, key].join('/')}
               value={rule[key]?.toString() ?? ''}
               onChange={(e) =>
                 set([...path, key], e.target.value ? e.target.value === 'true' : undefined)
@@ -240,6 +255,7 @@ export function Table(props: BlockProps) {
       <label>
         Заголовок таблицы
         <input
+          name="title"
           value={title ?? ''}
           onChange={(e) => set(['title'], e.target.value || undefined, true)}
         />
@@ -276,6 +292,7 @@ export function Table(props: BlockProps) {
             <label>
               Подпись столбца
               <input
+                name={[...path, 'title'].join('/')}
                 value={column.title ?? ''}
                 onChange={(e) => set([...path, 'title'], e.target.value || undefined, true)}
               />
@@ -286,6 +303,7 @@ export function Table(props: BlockProps) {
                 type="number"
                 step="any"
                 min="0"
+                name={[...path, 'width'].join('/')}
                 value={column.width ?? ''}
                 onChange={(e) =>
                   set([...path, 'width'], e.target.value ? e.target.valueAsNumber : undefined, true)
@@ -298,6 +316,7 @@ export function Table(props: BlockProps) {
             <label>
               Выравнивание
               <select
+                name={[...path, 'align'].join('/')}
                 value={column.align ?? ''}
                 onChange={(e) => set([...path, 'align'], e.target.value || undefined)}
               >
@@ -308,6 +327,8 @@ export function Table(props: BlockProps) {
             <label>
               Мини-бар
               <select
+                name={[...path, 'bar', 'color'].join('/')}
+                data-field={[...path, 'bar'].join('/')}
                 value={bar}
                 onChange={(e) => {
                   const color = e.target.value;
@@ -323,7 +344,9 @@ export function Table(props: BlockProps) {
           </details>
         );
       })}
-      <button onClick={() => add('columns', { field: '' })}>Добавить столбец</button>
+      <button name="columns" onClick={() => add('columns', { field: '' })}>
+        Добавить столбец
+      </button>
       <h3>Строки и итоги</h3>
       {sort.map(({ field, desc }, i) => (
         <fieldset key={i}>
@@ -333,6 +356,7 @@ export function Table(props: BlockProps) {
           <label>
             Направление
             <select
+              name={'sort/' + i + '/desc'}
               value={desc ? 'desc' : 'asc'}
               onChange={(e) => set(['sort', i, 'desc'], e.target.value === 'desc')}
             >
@@ -342,12 +366,15 @@ export function Table(props: BlockProps) {
           </label>
         </fieldset>
       ))}
-      <button onClick={() => add('sort', { field: '' })}>Добавить сортировку</button>
+      <button name="sort" onClick={() => add('sort', { field: '' })}>
+        Добавить сортировку
+      </button>
       <label>
         Лимит строк
         <input
           type="number"
           min={0}
+          name="limit"
           value={limit ?? ''}
           onChange={(e) =>
             set(['limit'], e.target.value ? e.target.valueAsNumber : undefined, true)
@@ -358,6 +385,7 @@ export function Table(props: BlockProps) {
         Группировать по
         <input
           list="block-fields"
+          name="group_by"
           value={group_by ?? ''}
           onChange={(e) => set(['group_by'], e.target.value || undefined, true)}
         />
@@ -366,6 +394,7 @@ export function Table(props: BlockProps) {
         <div key={name} className={styles.bar}>
           <span>{name}</span>
           <select
+            name={'totals/' + escapeSegment(name)}
             aria-label={'Итог по ' + name}
             value={value}
             onChange={(e) => set(['totals', name], e.target.value)}
@@ -431,7 +460,7 @@ export function Table(props: BlockProps) {
         );
       })}
       <div className={styles.bar}>
-        <button onClick={() => add('conditional', { target: 'row', when: '' })}>
+        <button name="conditional" onClick={() => add('conditional', { target: 'row', when: '' })}>
           Добавить правило
         </button>
         <button

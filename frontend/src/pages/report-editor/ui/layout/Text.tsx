@@ -9,6 +9,7 @@ export function Text({ block, hints, readOnly, set }: BlockProps) {
         language="cel"
         required
         label={heading ? 'Заголовок раздела' : 'Текст блока'}
+        name="text"
         value={String(block.text ?? '')}
         readOnly={readOnly}
         hints={hints}

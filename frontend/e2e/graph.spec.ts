@@ -226,3 +226,119 @@ test('@R03 пустой список, прежняя ссылка и прямо�
     },
   ]);
 });
+
+test('@R16 ошибки схемы ведут к полю вложенного столбца, подключению и коду', async ({ page }) => {
+  await contracts(page);
+  const fields = [
+    { path: '/dsl/nodes/1/properties/outputs/0/columns/1/name', message: 'Укажите имя столбца' },
+    { path: '/nodes/0/connection', message: 'Выберите подключение' },
+    { path: '/nodes/0/properties/params/a~1b~0c', message: 'Ошибка CEL line 1, column 3' },
+    { path: '/nodes/1/properties/script', message: 'Проверьте Lua' },
+    { path: '/nodes/2/properties/formats', message: 'Укажите форматы' },
+    { path: '/nodes/2/properties/formats/0', message: 'Проверьте PDF' },
+    { path: '/nodes/1/properties/unknown', message: 'Неизвестный путь' },
+  ];
+  await page.route('**/api/v1/reports/42/validate', (r) =>
+    r.fulfill({ status: 422, json: { fields: fields.map((f) => ({ ...f, code: 'invalid' })) } }),
+  );
+  await openEditor(page, [
+    { id: 'src', component: 'src.jira', properties: { params: { 'a/b~c': '=true' } } },
+    {
+      id: 'calc',
+      component: 'xf.lua',
+      inputs: ['src'],
+      properties: {
+        script: 'return {}',
+        outputs: [{ name: 'data', columns: [{ name: 'id', type: 'integer' }, { type: 'string' }] }],
+      },
+    },
+    {
+      id: 'out',
+      component: 'snk.report',
+      inputs: ['calc'],
+      properties: { formats: ['pdf', 'csv'] },
+    },
+  ]);
+  await button(page, 'Проверить').click();
+  const issues = page.locator('ol li button');
+  await issues.nth(0).press('Enter');
+  const column = page.getByLabel('Имя столбца', { exact: true }).nth(1);
+  await expect(column).toBeFocused();
+  await expect(column).toHaveAccessibleDescription('Укажите имя столбца');
+  await expect(column).toBeInViewport();
+  await issues.nth(1).press('Enter');
+  await expect(page.getByLabel('Подключение', { exact: true })).toBeFocused();
+  await issues.nth(2).press('Enter');
+  const dialog = page.getByRole('dialog');
+  const code = dialog.getByLabel('Значение a/b~c', { exact: true });
+  await expect(code).toBeFocused();
+  await expect(code).toHaveJSProperty('selectionStart', 2);
+  await expect(code).toHaveAccessibleDescription('Ошибка CEL line 1, column 3');
+  await code.press('Escape');
+  await expect(
+    page
+      .getByRole('region', { name: 'Свойства компонента' })
+      .getByText('Ошибка CEL line 1, column 3'),
+  ).toHaveCount(1);
+  await button(page, 'Выбрать calc').click();
+  await button(page, 'Выбрать src').click();
+  await expect(dialog).toHaveCount(0);
+  await issues.nth(3).press('Enter');
+  await expect(dialog.getByLabel('Lua', { exact: true })).toBeFocused();
+  await page.keyboard.press('Escape');
+  await issues.nth(4).press('Enter');
+  await expect(page.getByRole('checkbox', { name: 'CSV' })).toBeFocused();
+  await issues.nth(5).press('Enter');
+  await expect(page.getByRole('checkbox', { name: 'PDF' })).toBeFocused();
+  await issues.nth(6).press('Enter');
+  await expect(page.getByLabel('JSON отчёта')).toBeFocused();
+  await expect(button(page, 'Отменить')).toBeDisabled();
+});
+
+test('@R16 конфликт адресов HTTP ведёт к способу подключения', async ({ page }) => {
+  await contracts(page);
+  const fields = [
+    {
+      path: '/nodes/0/connection',
+      code: 'connection_choice',
+      message: 'Выберите способ подключения',
+    },
+  ];
+  await page.route('**/reports/42/validate', (r) => r.fulfill({ status: 422, json: { fields } }));
+  await openEditor(page, [
+    {
+      id: 'orders',
+      component: 'src.http',
+      connection: 'data',
+      properties: { card_uuid: 'https://example.test/data' },
+    },
+  ]);
+  await button(page, 'Проверить').click();
+  await page.getByRole('button', { name: /Выберите способ подключения/ }).press('Enter');
+  const mode = page.getByLabel('Способ подключения', { exact: true });
+  await expect(mode).toBeFocused();
+  await expect(mode).toHaveAccessibleDescription('Выберите способ подключения');
+});
+
+test('@R16 исправление подключения снимает ошибку и локальную подсказку', async ({ page }) => {
+  await contracts(page);
+  const fields = [
+    { path: '/nodes/0/connection', code: 'required', message: 'Укажите подключение' },
+  ];
+  await page.route('**/reports/42/validate', (r) => r.fulfill({ status: 422, json: { fields } }));
+  await openEditor(page, [
+    { id: 'orders', component: 'src.postgres', properties: { query: 'select 1' } },
+  ]);
+  await button(page, 'Проверить').click();
+  await page.getByRole('button', { name: /Укажите подключение/ }).press('Enter');
+  const input = page.getByLabel('Подключение', { exact: true });
+  await expect(input).toHaveAttribute('aria-invalid', 'true');
+  await input.selectOption('db');
+  await expect(input).toHaveAttribute('aria-invalid', 'false');
+  await expect(input).not.toHaveAttribute('aria-describedby');
+  await button(page, 'Проверить').click();
+  await page.getByRole('button', { name: /Укажите подключение/ }).press('Enter');
+  await input.selectOption('');
+  await expect(input).toHaveAttribute('aria-invalid', 'true');
+  await expect(input).not.toHaveAttribute('aria-describedby');
+});
