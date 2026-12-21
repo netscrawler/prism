@@ -183,3 +183,79 @@ test('@R05 Тест нового документа скрывает чужие 
   await expect(page.locator('iframe')).toHaveCount(0);
   await expect(page.getByText('private.html')).toHaveCount(0);
 });
+
+test('@R17 верхняя граница панели меняет высоту без потери выборки и параметров', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 720 });
+  const requests = await mock(page, {
+    tables: [
+      {
+        name: 'orders',
+        columns: [{ name: 'id', type: 'integer' }],
+        rows: Array.from({ length: 50 }, (_, i) => [i]),
+        row_count: 50,
+      },
+    ],
+  });
+  await open(page, {
+    nodes: [
+      { id: 'b', component: 'src.http' },
+      { id: 'a', component: 'src.http' },
+    ],
+    uses_period: false,
+    parameters: [{ name: 'city', type: 'string', title: 'Город' }],
+  });
+  await button(page, 'Выбрать a').click();
+  await button(page, 'Параметры').click();
+  const city = page.getByLabel('Город');
+  await city.fill('Омск');
+  const start = button(page, 'Предпросмотр узла');
+  await start.click();
+  const cells = page.getByRole('cell');
+  await expect(cells).toHaveCount(50);
+  const handle = page.getByRole('separator', { name: 'Высота панели данных' });
+  await expect(handle).toHaveCSS('cursor', 'ns-resize');
+  const canvas = page.locator('.react-flow');
+  const canvasHeight = () => canvas.evaluate((el) => el.clientHeight);
+  const value = () => handle.getAttribute('aria-valuenow');
+  async function drag(y: number) {
+    await handle.hover();
+    await page.mouse.down();
+    await page.mouse.move(640, y, { steps: 5 });
+    await page.mouse.up();
+    expect(await canvas.evaluate((el) => el.getBoundingClientRect().bottom)).toBeLessThanOrEqual(
+      await handle.evaluate((el) => el.getBoundingClientRect().top),
+    );
+    await expect(start).toBeInViewport();
+  }
+  await expect(cells.nth(7)).not.toBeInViewport();
+  for (const tab of ['Результат', 'Поля', 'Параметры']) {
+    const current = button(page, tab);
+    if (tab !== 'Результат') await current.click();
+    await drag(0);
+    expect(await value()).toBe(await handle.getAttribute('aria-valuemax'));
+    if (tab === 'Результат') await expect(cells.nth(7)).toBeInViewport({ ratio: 1 });
+    const small = await canvasHeight();
+    expect(small).toBeGreaterThan(0);
+    await drag(719);
+    expect(await value()).toBe(await handle.getAttribute('aria-valuemin'));
+    const before = await canvasHeight();
+    expect(before).toBeGreaterThan(small);
+    await handle.press('ArrowUp');
+    await expect(handle).toHaveCSS('outline-style', 'solid');
+    expect(await canvasHeight()).toBeLessThan(before);
+    await handle.press('ArrowDown');
+    expect(await canvasHeight()).toBe(before);
+    await expect(current).toHaveAttribute('aria-expanded', 'true');
+    await expect(start).toBeEnabled();
+  }
+  await expect(city).toHaveValue('Омск');
+  await button(page, 'Свернуть данные').click();
+  await expect(handle).toHaveCount(0);
+  await button(page, 'Развернуть данные').click();
+  await expect(cells).toHaveCount(50);
+  await expect(button(page, 'Выбрать a')).toHaveAttribute('aria-pressed', 'true');
+  await expect(button(page, 'Отменить')).toBeDisabled();
+  expect(requests).toHaveLength(1);
+});

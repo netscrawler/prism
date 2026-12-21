@@ -110,6 +110,9 @@ test('@F28 историческая схема сохраняет чернови
   await expect(page.getByText(/9007199254740993/).first()).toBeVisible();
   await button(page, 'Схема').click();
   await expect(button(page, 'Узел source, src.http')).toBeVisible();
+  await expect(page.locator('.react-flow__attribution')).toHaveCount(0);
+  await button(page, 'Увеличить').click();
+  await button(page, 'Вписать граф').click();
   await link(page, 'Редактор').click();
   await expect(title).toHaveValue('Несохранённый заголовок');
   await button(page, 'Отменить').click();

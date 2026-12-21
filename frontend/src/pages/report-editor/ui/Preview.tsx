@@ -1,5 +1,6 @@
+import { useViewportSize } from '@mantine/hooks';
 import { ChevronDown, ChevronUp, Play } from 'lucide-react';
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { parameters } from '../model/parameters';
 import { useSession } from '../../../entities/session';
 import { Parameters } from '../../../features/report-parameters';
@@ -31,6 +32,14 @@ export function Preview({ preview, node, text, edit, disabled, tables, inputs, i
   const [input, setInput] = useState<string | null>(null);
   const [bottom, setBottom] = useState('Результат');
   const { result, error } = attempt ?? {};
+  const { height: viewport } = useViewportSize();
+  const [manualHeight, setManualHeight] = useState<number>();
+  const dragOrigin = useRef(0);
+  const min = 76;
+  const max = Math.max(min, Math.floor(viewport * 0.45));
+  const expanded = result || bottom === 'Параметры' || error;
+  const clampHeight = (px: number) => Math.max(min, Math.min(max, Math.round(px)));
+  const height = clampHeight(manualHeight ?? (expanded ? viewport * 0.32 : min));
   const stale =
     attempt && (attempt.edit !== edit || attempt.node !== node || attempt.input !== input);
   const busy = attempt?.pending;
@@ -41,6 +50,33 @@ export function Preview({ preview, node, text, edit, disabled, tables, inputs, i
   if (result?.artifact.html) tabs.push('HTML');
   return (
     <footer>
+      {bottom && (
+        <div
+          className={styles.divider}
+          role="separator"
+          tabIndex={0}
+          aria-label="Высота панели данных"
+          aria-orientation="horizontal"
+          aria-valuemin={min}
+          aria-valuemax={max}
+          aria-valuenow={height}
+          aria-valuetext={height + ' пикс.'}
+          onPointerDown={(event) => {
+            if (!event.isPrimary || event.button !== 0) return;
+            event.currentTarget.setPointerCapture(event.pointerId);
+            dragOrigin.current = event.clientY + height;
+          }}
+          onPointerMove={(event) => {
+            if (event.isPrimary && event.currentTarget.hasPointerCapture(event.pointerId))
+              setManualHeight(clampHeight(dragOrigin.current - event.clientY));
+          }}
+          onKeyDown={(event) => {
+            if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return;
+            event.preventDefault();
+            setManualHeight(clampHeight(height + (event.key === 'ArrowUp' ? 32 : -32)));
+          }}
+        />
+      )}
       <header>
         {tabs.map((label) => (
           <button
@@ -81,10 +117,7 @@ export function Preview({ preview, node, text, edit, disabled, tables, inputs, i
           {bottom ? <ChevronDown size={16} /> : <ChevronUp size={16} />}
         </button>
       </header>
-      <div
-        hidden={!bottom}
-        className={result || bottom === 'Параметры' || error ? styles.expanded : undefined}
-      >
+      <div hidden={!bottom} className={styles.data} style={{ height }}>
         {form && (
           <div data-local-key hidden={bottom !== 'Параметры'}>
             <Parameters

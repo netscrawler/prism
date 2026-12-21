@@ -144,6 +144,7 @@ function Workspace({
   const [focus, setFocus] = useState<{ id: string }>();
   const [filter, setFilter] = useState('');
   const [adding, setAdding] = useState(false);
+  const addLabel = adding ? 'К узлам' : 'Добавить';
   const [left, setLeft] = useState(true);
   const [failure, setFailure] = useState<{ text: string; message: string }>();
   const [confirm, setConfirm] = useState<{ text: string; id: string; next?: string }>();
@@ -280,9 +281,15 @@ function Workspace({
           <aside className={styles.tree}>
             <header>
               <Boxes size={15} /> Узлы отчёта{' '}
-              <button aria-expanded={adding} disabled={readOnly} onClick={() => setAdding(!adding)}>
+              <button
+                aria-label={addLabel}
+                title={addLabel}
+                aria-expanded={adding}
+                disabled={readOnly}
+                onClick={() => setAdding(!adding)}
+              >
                 <Plus size={14} />
-                {adding ? 'К узлам' : 'Добавить'}
+                <span>{addLabel}</span>
               </button>
             </header>
             <input

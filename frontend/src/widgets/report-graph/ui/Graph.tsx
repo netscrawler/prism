@@ -133,6 +133,7 @@ export function Graph({ nodes, selected, readOnly, onSelect, onMove, onConnect, 
     <ReactFlow
       className={styles.canvas}
       aria-label="Граф отчёта"
+      proOptions={{ hideAttribution: true }}
       nodeTypes={nodeTypes}
       nodes={steps}
       edges={edges}

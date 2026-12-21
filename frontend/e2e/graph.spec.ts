@@ -1,3 +1,4 @@
+import { accountAction } from './account-menu';
 import { contracts, openEditor } from './contracts';
 import { expect, test, type Page } from '@playwright/test';
 import { button, open } from './graph-fixture';
@@ -341,4 +342,65 @@ test('@R16 исправление подключения снимает ошиб
   await input.selectOption('');
   await expect(input).toHaveAttribute('aria-invalid', 'true');
   await expect(input).not.toHaveAttribute('aria-describedby');
+});
+
+test('@R17 заголовок дерева остаётся в одну строку до минимальной ширины', async ({ page }) => {
+  await open(page);
+  const add = button(page, 'Добавить');
+  const tree = page.locator('aside').filter({ has: add });
+  const plus = add.locator('svg');
+  await expect(add).toBeVisible();
+  await page.evaluate(() => document.fonts.ready);
+  const top = await plus.evaluate((icon) => icon.getBoundingClientRect().top);
+  for (const width of [242, 220, 195, 1, 195, 242, 1]) {
+    await tree.evaluate((el, width) => (el.style.width = width + 'px'), width);
+    const actual = await tree.evaluate((el) => el.getBoundingClientRect().width);
+    if (width === 1) expect(actual).toBeLessThan(195);
+    else expect(actual).toBe(width);
+    expect(await plus.evaluate((icon) => icon.getBoundingClientRect().top)).toBe(top);
+    await expect(add).toHaveJSProperty('offsetHeight', 30);
+    expect(await tree.locator('header').evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(
+      true,
+    );
+    if (width === 242) await expect(add.getByText('Добавить')).toBeVisible();
+    if (width <= 195) await expect(add.getByText('Добавить')).toBeHidden();
+  }
+  await expect(add).toHaveAttribute('title', 'Добавить');
+  await add.click();
+  const back = button(page, 'К узлам');
+  await expect(back).toHaveAttribute('title', 'К узлам');
+  await back.press('Enter');
+  await expect(add).toBeFocused();
+  await expect(add).toHaveCSS('outline-style', 'solid');
+  await add.press('Enter');
+  await button(page, 'Добавить snk.report').press('Enter');
+  await expect(page.getByLabel('ID узла', { exact: true })).toBeFocused();
+});
+
+test('@R17 полотно без подписи сохраняет масштабирование и вписывание', async ({ page }) => {
+  await open(page);
+  const node = button(page, 'Узел a, src.http');
+  const width = () => node.evaluate((el) => el.getBoundingClientRect().width);
+  const sides = page.getByRole('region', { name: 'Схема отчёта' }).locator('aside');
+  for (const theme of ['Тёмная', 'Светлая'] as const) {
+    await accountAction(page, theme);
+    await expect(node).toBeVisible();
+    await expect(sides).toHaveCount(2);
+    await expect(page.locator('.react-flow__attribution')).toHaveCount(0);
+    const size = theme === 'Тёмная' ? 350 : 290;
+    for (const side of await sides.all()) {
+      await side.evaluate((el, size) => (el.style.width = size + 'px'), size);
+      await expect(side).toHaveJSProperty('offsetWidth', size);
+    }
+    await button(page, 'Вписать граф').click();
+    const fit = await width();
+    await button(page, 'Увеличить').click();
+    await expect.poll(width).toBeGreaterThan(fit);
+    await button(page, 'Вписать граф').click();
+    await expect.poll(width).toBeCloseTo(fit);
+    await button(page, 'Уменьшить').click();
+    await expect.poll(width).toBeLessThan(fit);
+    await expect(page.locator('.react-flow__attribution')).toHaveCount(0);
+    await expect(button(page, 'Отменить')).toBeDisabled();
+  }
 });

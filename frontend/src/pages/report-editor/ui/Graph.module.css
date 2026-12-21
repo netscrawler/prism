@@ -43,12 +43,25 @@
 .properties {
   overflow: auto;
   resize: horizontal;
-  min-width: 204px;
   max-width: 30%;
 }
 .tree {
+  container-type: inline-size;
+  min-width: 180px;
   width: 242px;
   border-right: 1px solid var(--line);
+}
+.tree header {
+  white-space: nowrap;
+}
+@container (width < 226px) {
+  .tree header button {
+    width: 30px;
+    padding: 0;
+  }
+  .tree header button span {
+    display: none;
+  }
 }
 .properties {
   width: 310px;
@@ -189,8 +202,20 @@
   max-height: 68px;
   overflow: auto;
 }
-.graph footer {
+.graph footer header:first-child {
   border-top: 1px solid var(--line);
+}
+.divider {
+  height: 9px;
+  padding: 4px 0;
+  background: var(--line) content-box;
+  cursor: ns-resize;
+  touch-action: none;
+  user-select: none;
+  outline-offset: -2px;
+}
+.divider:is(:hover, :focus-visible, :active) {
+  background-color: var(--orange);
 }
 .graph footer header {
   padding: 0 8px;
@@ -210,12 +235,8 @@
   border-color: var(--orange);
   color: var(--fg);
 }
-.graph footer > div {
-  height: 76px;
-  max-height: 18dvh;
-  min-height: 40px;
+.data {
   padding: 8px 12px;
-  resize: vertical;
   overflow: auto;
 }
 .properties button {
@@ -239,10 +260,6 @@
 }
 .output select {
   max-width: 42ch;
-}
-.graph footer > div.expanded {
-  height: 32dvh;
-  max-height: 55dvh;
 }
 .graph footer header button.preview {
   display: inline-flex;
