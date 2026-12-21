@@ -24,6 +24,8 @@ require('node:fs').writeFileSync(process.argv[2], settings.join('\n') + '\n', { 
 JS
 fi
 project=prism-dev-$(printf '%s' "$root" | sha256sum | cut -c1-16)
+STUB_HASH=$(sha256sum dev/stub.mjs | cut -d" " -f1)
+export STUB_HASH
 compose=(docker compose --env-file "$state/.env" -p "$project" -f dev/compose.yaml)
 case "$1" in
   down) exec "${compose[@]}" down ;;
@@ -33,6 +35,8 @@ case "$1" in
   *) exit 2 ;;
 esac
 "${compose[@]}" up -d --wait
+psql=("${compose[@]}" exec -T db psql -X -qAt -v ON_ERROR_STOP=1 -U prism -d prism_dev)
+examples=$("${psql[@]}" < dev/seed.sql)
 echo 'Первый вход: admin, PRISM_BOOTSTRAP_ADMIN_PASSWORD из .prism-dev/.env'
 [[ $1 == run || $1 == debug ]] || exit 0
 
@@ -69,6 +73,12 @@ for ((attempt=0; attempt<60; attempt++)); do
   sleep 0.5
 done
 ((attempt < 60)) || { echo 'Prism не готов, проверьте журнал запуска' >&2; exit 1; }
+
+cd "$root"
+if [[ -n $examples ]]; then
+  node dev/demo.mjs "${psql[@]}" <<< "$examples" || echo "Не все примеры готовы. Проверьте журнал и перезапустите task dev." >&2
+fi
+[[ ! -f $state/demo-password ]] || echo "Демонстрационные файлы: demo, пароль в .prism-dev/demo-password"
 
 cd "$root/frontend"
 PRISM_DEV_URL=http://127.0.0.1:8080 ./node_modules/.bin/vite --host 127.0.0.1 --port 5173 --strictPort &
