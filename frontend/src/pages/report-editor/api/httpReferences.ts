@@ -1,10 +1,4 @@
-import {
-  pages,
-  listConnections,
-  listSecrets,
-  type Connection,
-  type SecretMetadata,
-} from '../../../shared/api';
+import { pages, listSecrets, type SecretMetadata } from '../../../shared/api';
 
 // URL нормализует стандартные порты, а сервер сравнивает их исходную запись.
 function ascii(host: string) {
@@ -31,22 +25,7 @@ export function matchesHost(host: string, target: ReturnType<typeof targetHost>)
   return !!name && (name + (port ?? '') === target.host || (!port && name === target.hostname));
 }
 
-export async function httpReferences(named: boolean, signal: AbortSignal) {
-  const [secrets, connections] = await Promise.all([
-    pages<SecretMetadata>((query) => listSecrets({ query, signal })),
-    named
-      ? pages<Connection>((query) => listConnections({ query: { ...query, kind: 'http' }, signal }))
-      : [],
-  ]);
-  return {
-    secrets: secrets.map(({ name, host }) => ({ name, host })),
-    hosts: new Map(
-      connections
-        .filter((c) => c.kind === 'http')
-        .map(({ name, properties }) => [
-          name,
-          typeof properties.base_url === 'string' ? targetHost(properties.base_url) : undefined,
-        ]),
-    ),
-  };
+export async function httpReferences(signal: AbortSignal) {
+  const secrets = await pages<SecretMetadata>((query) => listSecrets({ query, signal }));
+  return secrets.map(({ name, host }) => ({ name, host }));
 }

@@ -64,6 +64,7 @@ where kind = 'prometheus' and properties->>'grafana' = sqlc.arg(grafana_name)::t
 order by id;
 
 -- name: ListConnectionNames :many
-select name, kind
+select name, kind,
+       case when kind = 'http' then coalesce(properties->>'base_url', '') else '' end::text as base_url
 from connections
 order by name, kind;

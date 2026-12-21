@@ -15,15 +15,17 @@ select
     array(select distinct title::text from chats where btrim(title) <> '' order by title::text)::text[] as chats,
     array(select name from crons order by name)::text[] as crons,
     array(select name from lua_scripts order by name)::text[] as scripts,
-    array(select name from secrets order by name)::text[] as secrets
+    array(select name from secrets order by name)::text[] as secrets,
+    array(select host from secrets order by name)::text[] as secret_hosts
 `
 
 type GetEditorDictionaryNamesRow struct {
-	Recipients []string
-	Chats      []string
-	Crons      []string
-	Scripts    []string
-	Secrets    []string
+	Recipients  []string
+	Chats       []string
+	Crons       []string
+	Scripts     []string
+	Secrets     []string
+	SecretHosts []string
 }
 
 func (q *Queries) GetEditorDictionaryNames(ctx context.Context) (GetEditorDictionaryNamesRow, error) {
@@ -35,6 +37,7 @@ func (q *Queries) GetEditorDictionaryNames(ctx context.Context) (GetEditorDictio
 		&i.Crons,
 		&i.Scripts,
 		&i.Secrets,
+		&i.SecretHosts,
 	)
 	return i, err
 }

@@ -30,7 +30,7 @@ func TestEditorReportContracts(t *testing.T) {
 	log := slog.New(slog.DiscardHandler)
 	call := editorContractClient(
 		pool,
-		handlers.NewEditorContractsHandler(nil, nil, log),
+		handlers.NewEditorContractsHandler(nil, log),
 	)
 
 	lookupSessionRole(pool, auth.RoleEditor, false)

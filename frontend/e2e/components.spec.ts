@@ -1,3 +1,4 @@
+import { accountLink } from './account-menu';
 import { openEditor, contracts, schema, catalog } from './contracts';
 import { expect, test, type Page } from '@playwright/test';
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
@@ -15,7 +16,7 @@ const examples: Record<string, Record<string, unknown>> = {
   'qa.assert': { sql: 'select true ok', on_fail: 'warn' },
   'snk.report': { title: 'Итоги', formats: ['pdf'] },
 };
-async function open(page: Page, nodes: unknown[]) {
+async function open(page: Page, nodes: unknown[], role = 'editor') {
   await contracts(page);
   await page.route('**/api/v1/secrets?*', (r) =>
     r.fulfill({
@@ -28,18 +29,7 @@ async function open(page: Page, nodes: unknown[]) {
       },
     }),
   );
-  await page.route('**/api/v1/connections?*', (r) =>
-    r.fulfill({
-      json: {
-        total: 1,
-        items: [
-          { id: '42', kind: 'http', name: 'api', properties: { base_url: 'https://other.test' } },
-        ],
-      },
-    }),
-  );
-
-  await openEditor(page, nodes);
+  await openEditor(page, nodes, false, {}, role);
   await button(page, 'Схема').click();
 }
 test('@F21 свойства компонентов и возврат из JSON', async ({ page }) => {
@@ -69,13 +59,32 @@ test('@F21 неизвестное свойство защищено', async ({ p
   await expect(page.getByText(/future/)).toBeVisible();
 });
 
-test('@F21 создание из каталога, доступность полей всех компонентов', async ({ page }) => {
-  await open(page, []);
+test('@F21 @R03 создание из каталога, доступность полей всех компонентов', async ({ page }) => {
+  await contracts(page);
+  const connections = catalog.flatMap((c) =>
+    c.connection.kinds.map((kind) => ({ kind, name: 'test-' + kind })),
+  );
+  await page.route('**/api/v1/dictionaries', (r) =>
+    r.fulfill({
+      json: {
+        connections,
+        http_secrets: {},
+        secrets: [],
+        scripts: ['daily'],
+        export_formats: ['text', 'csv', 'html', 'png', 'pdf', 'xlsx'],
+      },
+    }),
+  );
+  await openEditor(page, []);
+  await button(page, 'Схема').click();
   const field = (name: string) => page.getByLabel(name, { exact: true });
   const common = ['Подключение', 'Выходная таблица', 'Имя параметра'];
   for (const component of catalog) {
     await button(page, 'Добавить').click();
-    await button(page, 'Добавить ' + component.name).click();
+    const choice =
+      component.kind === 'source' ? 'test-' + component.connection.kinds[0] : component.name;
+    await button(page, 'Добавить ' + choice).click();
+    if (component.kind === 'source') await expect(field('Подключение')).toHaveValue(choice);
     const form = page.getByRole('region', { name: 'Свойства компонента' });
     const expected: Record<string, string[]> = {
       'src.http': [
@@ -131,11 +140,30 @@ test('@F21 создание из каталога, доступность пол
   }
   await button(page, 'JSON').click();
   const nodes = JSON.parse(await field('JSON отчёта').inputValue()).nodes;
-  expect(nodes).toHaveLength(12);
+  expect(nodes.map((n: { component: string }) => n.component)).toEqual(catalog.map((c) => c.name));
   expect(nodes.find((n: { component: string }) => n.component === 'xf.lua').properties).toEqual({
     script_name: 'daily',
     outputs: [{ name: 'extra' }, { name: 'sales', columns: [{ name: 'total', type: 'integer' }] }],
   });
+});
+
+test('@R03 именованный HTTP использует только разрешённые имена без чтения настроек', async ({
+  page,
+}) => {
+  const requests: string[] = [];
+  page.on('request', (r) => {
+    if (/\/api\/v1\/(connections|secrets)\b/.test(r.url())) requests.push(r.url());
+  });
+  await open(page, [
+    { id: 'http', component: 'src.http', connection: 'api', properties: { secret: 'orders' } },
+  ]);
+  const secret = page.getByRole('combobox', { name: 'Секрет' });
+  await expect(secret).toHaveValue('orders');
+  await expect(secret.locator('option[value=orders]')).toBeDisabled();
+  await expect(secret.locator('option[value=other]')).toBeEnabled();
+  await secret.selectOption('other');
+  await expect(page.locator('a[href="/connections"]')).toHaveCount(0);
+  expect(requests).toEqual([]);
 });
 
 test('@F21 фильтр по хосту, смена режима, свободные ключи и неподходящий вид', async ({ page }) => {
@@ -255,10 +283,14 @@ test('@F21 CEL в параметрах источника сохраняется
   ).toEqual({ when: '=false' });
 });
 
-test('@F32 возврат из справочника обновляет варианты и сохраняет правку узла', async ({ page }) => {
-  await open(page, [
-    { id: 'db', component: 'src.postgres', connection: 'db', properties: { query: 'select 1' } },
-  ]);
+test('@R03 @F32 возврат из справочника обновляет варианты и сохраняет правку узла', async ({
+  page,
+}) => {
+  await open(
+    page,
+    [{ id: 'db', component: 'src.postgres', connection: 'db', properties: { query: 'select 1' } }],
+    'admin',
+  );
   await button(page, 'Выбрать db').click();
   const output = page.getByLabel('Выходная таблица', { exact: true });
   await output.fill('changed');
@@ -266,11 +298,60 @@ test('@F32 возврат из справочника обновляет вар�
   await page.route('**/api/v1/dictionaries', (r) =>
     r.fulfill({ json: { connections: [{ name: 'fresh', kind: 'postgres' }] } }),
   );
-  await page.getByRole('link', { name: 'Справочник подключений' }).click();
+  await page.route('**/api/v1/connections?*', (r) => r.fulfill({ json: { total: 0, items: [] } }));
+  await accountLink(page, 'Подключения');
+  await expect(page.getByText('Подключений пока нет.')).toBeVisible();
   await page.goBack();
   await expect(button(page, 'Выбрать db')).toHaveAttribute('aria-pressed', 'true');
   await expect(output).toHaveValue('changed');
   await expect(
     page.getByLabel('Подключение', { exact: true }).locator('option[value=fresh]'),
   ).toHaveCount(1);
+});
+
+test('@R03 прямой URL сохраняет ввод при ошибке метаданных и повторе', async ({ page }) => {
+  await open(page, [
+    { id: 'http', component: 'src.http', properties: { card_uuid: '', secret: 'orders' } },
+  ]);
+  await page.route(
+    '**/api/v1/secrets?*',
+    (r) => r.fulfill({ status: 500, json: { error: 'internal_error' } }),
+    { times: 1 },
+  );
+  const address = page.getByLabel('Прямой URL', { exact: true });
+  await address.fill('https://example.test/items');
+  await address.blur();
+  await page.getByRole('alert').getByRole('button', { name: 'Повторить' }).click();
+  const secret = page.getByRole('combobox', { name: 'Секрет' });
+  await expect(secret.locator('option[value=orders]')).toBeEnabled();
+  await expect(address).toHaveValue('https://example.test/items');
+  await address.fill('https://other.test/items');
+  await address.blur();
+  await expect(secret.locator('option[value=orders]')).toBeDisabled();
+  await expect(secret).toHaveValue('orders');
+});
+
+test('@R03 повторное чтение совместимости для имени __proto__', async ({ page }) => {
+  await contracts(page);
+  let name = 'first';
+  await page.route('**/api/v1/dictionaries', (r) =>
+    r.fulfill({
+      json: {
+        connections: [{ name: '__proto__', kind: 'http' }],
+        secrets: ['first', 'second'],
+        http_secrets: { ['__proto__']: [name] },
+      },
+    }),
+  );
+  await openEditor(page, [{ id: 'http', component: 'src.http', connection: '__proto__' }]);
+  await button(page, 'Схема').click();
+  const secret = page.getByRole('combobox', { name: 'Секрет' });
+  await secret.selectOption('first');
+  name = 'second';
+  const refresh = page.waitForResponse('**/api/v1/dictionaries');
+  await button(page, 'Сохранить').click();
+  await refresh;
+  await page.getByRole('dialog').getByRole('button', { name: 'Отмена' }).click();
+  await expect(secret.locator('option[value=second]')).toBeEnabled();
+  await expect(secret.locator('option[value=first]')).toBeDisabled();
 });

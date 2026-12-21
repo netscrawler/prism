@@ -28,7 +28,7 @@ it('показывает умолчание и оставляет неподхо
         />
       </MemoryRouter>,
     );
-  expect(render()).toContain('href="/connections"');
+  expect(render()).not.toContain('href="/connections"');
   expect(render()).toContain('По умолчанию · default');
   expect(render()).not.toContain('other');
   expect(render('other')).toContain('неподходящий вид');
@@ -52,39 +52,28 @@ it.each([
   expect(matchesHost(host, targetHost(url))).toBe(result);
 });
 
-it('читает страницы метаданных без запросов к источнику и исключает скрытые адреса', async () => {
+it('читает страницы метаданных без запросов к источнику и настройкам подключений', async () => {
   const urls: string[] = [];
   const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
     const url = new URL((input as Request).url);
     urls.push(url.pathname + url.search);
-    if (url.pathname === '/api/v1/connections')
-      return Response.json({
-        total: 2,
-        items: [
-          { kind: 'http', name: 'hidden', properties: {} },
-          { kind: 'http', name: 'shown', properties: { base_url: 'https://demo.test' } },
-        ],
-      });
     return Response.json({
       total: 2,
       items: [{ name: 's' + url.searchParams.get('offset'), host: 'demo.test', usages: [] }],
     });
   });
   try {
-    const metadata = await httpReferences(true, new AbortController().signal);
-    expect(metadata.hosts.get('hidden')).toBeUndefined();
-    expect(metadata.hosts.get('shown')?.hostname).toBe('demo.test');
-    expect(metadata.secrets).toEqual([
+    const metadata = await httpReferences(new AbortController().signal);
+    expect(metadata).toEqual([
       { name: 's0', host: 'demo.test' },
       { name: 's1', host: 'demo.test' },
     ]);
     expect(urls).toEqual([
       '/api/v1/secrets?limit=200&offset=0',
-      '/api/v1/connections?limit=200&offset=0&kind=http',
       '/api/v1/secrets?limit=200&offset=1',
     ]);
     fetch.mockResolvedValue(Response.json({ error: 'internal_error' }, { status: 500 }));
-    await expect(httpReferences(false, new AbortController().signal)).rejects.toThrow();
+    await expect(httpReferences(new AbortController().signal)).rejects.toThrow();
   } finally {
     fetch.mockRestore();
   }

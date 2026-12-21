@@ -28,7 +28,9 @@ const roles: [Me['role'], Me['permissions']][] = [
 ];
 
 for (const [role, permissions] of roles) {
-  test(`@F43 @R02 меню и прямые ссылки · ${[role, ...permissions].join(' ')}`, async ({ page }) => {
+  test(`@F43 @R02 @R03 меню и прямые ссылки · ${[role, ...permissions].join(' ')}`, async ({
+    page,
+  }) => {
     const admin = role === 'admin';
     const edit = role !== 'viewer';
     const delivery = admin || permissions.includes('manage_delivery');
@@ -63,15 +65,7 @@ for (const [role, permissions] of roles) {
     await expect(menu.getByRole('link')).toHaveText([
       'Отчёты',
       ...(edit
-        ? [
-            'Подключения',
-            'HTTP-секреты',
-            'Получатели',
-            'Расписания',
-            'Оповещения',
-            'Чаты',
-            'Скрипты Lua',
-          ]
+        ? ['HTTP-секреты', 'Получатели', 'Расписания', 'Оповещения', 'Чаты', 'Скрипты Lua']
         : []),
       'Запуски',
     ]);
@@ -92,6 +86,7 @@ for (const [role, permissions] of roles) {
       ['Учётные записи', '/users'],
       ['Группы доступа', '/groups'],
       ['Сопоставления AD', '/ldap-mappings'],
+      ['Подключения', '/connections'],
       ['Аудит', '/audit'],
       ['Состояние системы', '/system'],
     ] as const) {
@@ -108,6 +103,18 @@ for (const [role, permissions] of roles) {
     await expect(page.getByRole('button', { name: 'Выйти', exact: true })).toBeVisible();
     await page.keyboard.press('Escape');
     await expect(page.getByRole('link', { name: 'Создать отчёт' })).toHaveCount(edit ? 1 : 0);
+
+    if (!admin) {
+      for (const path of ['/connections', '/connections/new', '/connections/' + id]) {
+        await page.goto(path);
+        await expect(page).toHaveURL('/reports');
+        await expect(empty).toBeVisible();
+        await expect(page.getByRole('alert')).toContainText(
+          'Управлять подключениями может только администратор.',
+        );
+      }
+      expect(requests).toEqual([]);
+    }
 
     await page.goto('/recipients/new');
     if (delivery)

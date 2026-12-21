@@ -59,3 +59,15 @@ func collectConnectionSecretKeys(
 		collectConnectionSecretKeys(keys, child, append(path, name))
 	}
 }
+
+func TestOpenAPIEditorConnections(t *testing.T) {
+	t.Parallel()
+
+	schema := openAPIObjectAt(
+		newOpenAPIContract(t).document,
+		"components",
+		"schemas",
+		"EditorDictionaries",
+	)
+	require.Contains(t, schema["required"], "http_secrets")
+}

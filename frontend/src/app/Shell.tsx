@@ -2,7 +2,6 @@ import { MantineProvider } from '@mantine/core';
 import { useMediaQuery, useColorScheme } from '@mantine/hooks';
 import {
   CircleAlert,
-  Cable,
   Bell,
   CalendarClock,
   MessageSquare,
@@ -213,7 +212,6 @@ function SessionPage({
           const Icon = {
             '/reports': Files,
             '/runs': History,
-            '/connections': Cable,
             '/secrets': LockKeyhole,
             '/scripts': FileCode2,
             '/chats': MessageSquare,
@@ -325,6 +323,15 @@ function SessionPage({
               {notice.requestId && <RequestId requestId={notice.requestId} />}
             </>
           )}
+          {page === 'catalog' &&
+            me &&
+            !can(me, 'administration') &&
+            location?.connectionsDenied && (
+              <p className={styles.alert} role="alert">
+                <CircleAlert aria-hidden size={15} />
+                Управлять подключениями может только администратор.
+              </p>
+            )}
           {title && failure && (
             <>
               <p className={styles.alert} role="alert">
@@ -451,7 +458,11 @@ function SessionPage({
             />
           )}
           {page === 'redirect' && state.status === 'authenticated' && (
-            <Navigate to={sessionReturnPath(location?.returnTo, state.me) ?? '/reports'} replace />
+            <Navigate
+              to={sessionReturnPath(location?.returnTo, state.me) ?? '/reports'}
+              state={pathname.startsWith('/connections') ? { connectionsDenied: true } : undefined}
+              replace
+            />
           )}
         </Suspense>
       </main>

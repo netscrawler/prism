@@ -649,7 +649,7 @@ export const saveGroup = <ThrowOnError extends boolean = false>(options: Options
 /**
  * Список подключений
  *
- * Доступен editor и admin. Порядок по имени и ID.
+ * Требуется роль admin. Порядок по имени и ID.
  */
 export const listConnections = <ThrowOnError extends boolean = false>(options?: Options<ListConnectionsData, ThrowOnError>): RequestResult<ListConnectionsResponses, ListConnectionsErrors, ThrowOnError> => (options?.client ?? client).get<ListConnectionsResponses, ListConnectionsErrors, ThrowOnError>({
     security: [{
@@ -706,7 +706,7 @@ export const deleteConnection = <ThrowOnError extends boolean = false>(options: 
 /**
  * Подключение и места его использования
  *
- * Доступно editor и admin. Возвращается ETag.
+ * Требуется роль admin. Возвращается ETag.
  */
 export const getConnection = <ThrowOnError extends boolean = false>(options: Options<GetConnectionData, ThrowOnError>): RequestResult<GetConnectionResponses, GetConnectionErrors, ThrowOnError> => (options.client ?? client).get<GetConnectionResponses, GetConnectionErrors, ThrowOnError>({
     security: [{

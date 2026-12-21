@@ -7,18 +7,13 @@ import { ConnectionCard } from './ConnectionCard';
 
 export function Connections({ id }: { id?: string }) {
   const { state } = useSessionState();
-  const admin = state.status === 'authenticated' && can(state.me, 'manage_resources');
+  if (state.status === 'authenticated' && !can(state.me, 'administration')) return null;
   return (
     <section className={styles.page} hidden={state.status !== 'authenticated'}>
       {id ? (
-        <ConnectionCard id={id} admin={admin} />
+        <ConnectionCard id={id} />
       ) : (
-        <ResourceList
-          section="connections"
-          admin={admin}
-          kindNames={kindNames}
-          read={readConnections}
-        />
+        <ResourceList section="connections" admin kindNames={kindNames} read={readConnections} />
       )}
     </section>
   );

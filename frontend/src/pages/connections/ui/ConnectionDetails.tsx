@@ -4,7 +4,7 @@ import type { Connection, ConnectionCheckResult } from '../../../shared/api';
 import styles from '../../../shared/ui/Resource.module.css';
 
 export function Properties({ connection }: { connection: Connection }) {
-  // Карточку редактора сервер отдаёт без схемы, но с полным набором секретных путей.
+  // При недоступной схеме проверяем секретные пути из самой карточки.
   for (const path of Object.keys(connection.secrets)) {
     const value = path
       .split('.')

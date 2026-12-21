@@ -108,7 +108,7 @@ it('связывает положение списка с записью ист�
   vi.unstubAllGlobals();
 });
 
-it.each(['/connections', '/secrets', '/scripts'])(
+it.each(['/secrets', '/scripts'])(
   'открывает %s редактору, создание только администратору',
   (section) => {
     for (const path of [section, section + '/42']) {
@@ -148,6 +148,9 @@ it.each([
   '/groups',
   '/ldap-mappings',
   '/ldap-mappings/new',
+  '/connections',
+  '/connections/new',
+  '/connections/00000000-0000-4000-8000-000000000002',
   '/ldap-mappings/00000000-0000-4000-8000-000000000002',
   '/audit',
   '/system',
@@ -166,7 +169,6 @@ it('исключает страницу запретов даже для адм�
 it('в боковой панели остаются только рабочие разделы', () => {
   expect(navigation.map(({ path }) => path)).toEqual([
     '/reports',
-    '/connections',
     '/secrets',
     '/recipients',
     '/crons',

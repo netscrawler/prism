@@ -1355,7 +1355,7 @@ paths:
     get:
       operationId: listConnections
       summary: Список подключений
-      description: Доступен editor и admin. Порядок по имени и ID.
+      description: Требуется роль admin. Порядок по имени и ID.
       security:
         - cookieAuth: []
         - bearerAuth: []
@@ -1438,7 +1438,7 @@ paths:
     get:
       operationId: getConnection
       summary: Подключение и места его использования
-      description: Доступно editor и admin. Возвращается ETag.
+      description: Требуется роль admin. Возвращается ETag.
       security:
         - cookieAuth: []
         - bearerAuth: []
@@ -5250,7 +5250,7 @@ components:
     EditorDictionaries:
       type: object
       additionalProperties: false
-      required: [connections, export_formats, block_formats, palette, style_presets, recipient_types, period_presets, recipients, chats, crons, scripts, secrets]
+      required: [connections, http_secrets, export_formats, block_formats, palette, style_presets, recipient_types, period_presets, recipients, chats, crons, scripts, secrets]
       properties:
         connections:
           type: array
@@ -5261,6 +5261,10 @@ components:
             properties:
               name: {type: string}
               kind: {type: string}
+        http_secrets:
+          type: object
+          description: Имена совместимых секретов по имени HTTP-подключения. Для подключения без совпадений возвращается пустой массив.
+          additionalProperties: {type: array, items: {type: string}, uniqueItems: true}
         export_formats: {type: array, items: {type: string}}
         block_formats:
           type: object

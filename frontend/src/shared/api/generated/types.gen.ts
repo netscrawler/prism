@@ -229,6 +229,12 @@ export type EditorDictionaries = {
         name: string;
         kind: string;
     }>;
+    /**
+     * Имена совместимых секретов по имени HTTP-подключения. Для подключения без совпадений возвращается пустой массив.
+     */
+    http_secrets: {
+        [key: string]: Array<string>;
+    };
     export_formats: Array<string>;
     /**
      * Поддерживаемые форматы экспорта по типу блока.

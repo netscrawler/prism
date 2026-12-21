@@ -67,7 +67,6 @@ export const personal = [
 
 export const navigation = [
   { path: '/reports', label: 'Отчёты', action: 'reports' },
-  { path: '/connections', label: 'Подключения', action: 'read_resources' },
   { path: '/secrets', label: 'HTTP-секреты', action: 'read_resources' },
   { path: '/recipients', label: 'Получатели', action: 'read_delivery' },
   { path: '/crons', label: 'Расписания', action: 'read_delivery' },
@@ -81,6 +80,7 @@ export const administration = [
   { path: '/users', label: 'Учётные записи', action: 'administration' },
   { path: '/groups', label: 'Группы доступа', action: 'administration' },
   { path: '/ldap-mappings', label: 'Сопоставления AD', action: 'administration' },
+  { path: '/connections', label: 'Подключения', action: 'administration' },
   { path: '/audit', label: 'Аудит', action: 'administration' },
   { path: '/system', label: 'Состояние системы', action: 'administration' },
 ] as const satisfies readonly Page[];
@@ -95,8 +95,8 @@ export const pages = [
   { path: '/ldap-mappings/new', label: 'Новое сопоставление', action: 'administration' },
   { path: '/ldap-mappings/:id', label: 'Сопоставление AD', action: 'administration' },
   { path: '/groups/:id', label: 'Группа доступа', action: 'administration' },
-  { path: '/connections/new', label: 'Новое подключение', action: 'manage_resources' },
-  { path: '/connections/:id', label: 'Подключение', action: 'read_resources' },
+  { path: '/connections/new', label: 'Новое подключение', action: 'administration' },
+  { path: '/connections/:id', label: 'Подключение', action: 'administration' },
   { path: '/secrets/new', label: 'Новый HTTP-секрет', action: 'manage_resources' },
   { path: '/secrets/:id', label: 'HTTP-секрет', action: 'read_resources' },
   { path: '/recipients/new', label: 'Новый получатель', action: 'manage_delivery' },

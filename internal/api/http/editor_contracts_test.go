@@ -27,31 +27,41 @@ func TestEditorDictionaries(t *testing.T) {
 	require.NoError(t, err)
 	t.Cleanup(pool.Close)
 
-	pool.ExpectQuery("select count").
-		WillReturnRows(pgxmock.NewRows([]string{"total", "has_secrets"}).AddRow(int64(2), false))
-
 	log := slog.New(slog.DiscardHandler)
 	queries := sqlcgen.New(pool)
-	source, err := connection.NewProvider(t.Context(), queries, nil)
-	require.NoError(t, err)
 
 	call := editorContractClient(
 		pool,
-		handlers.NewEditorContractsHandler(source, queries, log),
+		handlers.NewEditorContractsHandler(queries, log),
 	)
 	for _, role := range []string{auth.RoleAdmin, auth.RoleEditor} {
 		lookupSessionRole(pool, role, false)
 
-		rows := pgxmock.NewRows([]string{"name", "kind"})
-		if role == auth.RoleEditor {
-			rows.AddRow("inventory", "http").AddRow("orders", "postgres")
-		}
+		rows := pgxmock.NewRows([]string{"name", "kind", "base_url"}).
+			AddRow("inventory", "http", "https://service.test:8443/path").
+			AddRow("orders", "postgres", "").
+			AddRow("unmatched", "http", "https://other.test")
 
-		pool.ExpectQuery("select name, kind from connections order by name, kind").
-			WillReturnRows(rows)
+		pool.ExpectQuery("select name, kind,").WillReturnRows(rows)
 		pool.ExpectQuery("select array").
-			WillReturnRows(pgxmock.NewRows([]string{"recipients", "chats", "crons", "scripts", "secrets"}).
-				AddRow([]string{"finance"}, []string{"Operations"}, []string{"weekly"}, []string{"join"}, []string{"token"}),
+			WillReturnRows(pgxmock.NewRows([]string{
+				"recipients",
+				"chats",
+				"crons",
+				"scripts",
+				"secrets",
+				"secret_hosts",
+			}).AddRow(
+				[]string{
+					"finance",
+				}, []string{"Operations"}, []string{"weekly"}, []string{"join"},
+				[]string{"all", "port", "wrong"},
+				[]string{
+					"SERVICE.test",
+					"service.test:8443",
+					"service.test:443",
+				},
+			),
 			)
 
 		rec := call("/api/v1/dictionaries")
@@ -63,16 +73,18 @@ func TestEditorDictionaries(t *testing.T) {
 		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &fields))
 		checkEditorLayout(t, fields)
 
+		require.NotContains(t, rec.Body.String(), "service.test")
+		require.NotContains(t, rec.Body.String(), "other.test")
+		require.JSONEq(t, `[
+			{"name":"inventory","kind":"http"},
+			{"name":"orders","kind":"postgres"},
+			{"name":"unmatched","kind":"http"}
+		]`, string(fields["connections"]))
+
 		if role == auth.RoleAdmin {
-			require.JSONEq(t, "[]", string(fields["connections"]))
 			checkConnectionSchemas(t, fields["connection_schemas"])
 		} else {
 			require.NotContains(t, fields, "connection_schemas")
-			require.JSONEq(
-				t,
-				`[{"name":"inventory","kind":"http"},{"name":"orders","kind":"postgres"}]`,
-				string(fields["connections"]),
-			)
 		}
 
 		for _, key := range []string{"connections", "connection_schemas", "block_formats", "palette", "style_presets"} {
@@ -86,7 +98,8 @@ func TestEditorDictionaries(t *testing.T) {
 			"recipient_types": ["email", "tg", "smb", "max"],
 			"period_presets": ["today", "yesterday", "week", "month"],
 			"recipients": ["finance"], "chats": ["Operations"], "crons": ["weekly"],
-			"scripts": ["join"], "secrets": ["token"]
+			"scripts": ["join"], "secrets": ["all", "port", "wrong"],
+			"http_secrets": {"inventory": ["all", "port"], "unmatched": []}
 		}`, string(original))
 	}
 
@@ -192,7 +205,7 @@ func TestEditorComponents(t *testing.T) {
 	log := slog.New(slog.DiscardHandler)
 	call := editorContractClient(
 		pool,
-		handlers.NewEditorContractsHandler(nil, nil, log),
+		handlers.NewEditorContractsHandler(nil, log),
 	)
 	lookupSessionRole(pool, auth.RoleEditor, false)
 

@@ -1,4 +1,5 @@
 import { expect, test, type Page, type Request, type Route } from '@playwright/test';
+import { accountLink } from './account-menu';
 import { button } from './graph-fixture';
 
 const id = '00000000-0000-4000-8000-000000000002';
@@ -115,23 +116,26 @@ const existing = {
   run_ids: [runID],
 };
 
-async function detail(page: Page, role = 'admin') {
-  await session(page, role);
+async function detail(page: Page) {
+  await session(page);
   await page.route('**' + api + '*', (r) => r.fulfill({ json: { items: [existing], total: 1 } }));
   await page.route('**' + api + '/' + id, (r) =>
     r.fulfill({ json: existing, headers: { ETag: '"original"' } }),
   );
 }
 
-test('@F32 редактор возвращается к поиску без доступа к записи и проверкам', async ({ page }) => {
-  await detail(page, 'editor');
+test('@F32 @R03 администратор открывает подключения из меню и возвращается к поиску', async ({
+  page,
+}) => {
+  await detail(page);
   const writes: string[] = [];
   page.on('request', (req) => {
     if (req.method() !== 'GET') writes.push(req.url());
   });
-  await page.goto('/connections');
+  await page.goto('/password');
+  await accountLink(page, 'Подключения');
   await expect(page.getByRole('link', { name: 'monitor' })).toBeVisible();
-  await expect(page.getByRole('link', { name: 'Создать подключение' })).toHaveCount(0);
+  await expect(page.getByRole('link', { name: 'Создать подключение' })).toBeVisible();
   await page.getByLabel('Поиск', { exact: true }).fill('monitor');
   const filtered = page.waitForRequest((req) => {
     const url = new URL(req.url());
@@ -150,7 +154,7 @@ test('@F32 редактор возвращается к поиску без до
   await expect(page.locator('main')).toContainText('sales_source');
   await expect(page.locator('a[href="/reports/' + reportID + '/edit"]')).toContainText('Продажи');
   await expect(page.locator('a[href="/runs/' + runID + '"]')).toBeVisible();
-  await expect(page.getByRole('button', { name: /Сохранить|Проверить|Удалить/ })).toHaveCount(0);
+  await expect(button(page, 'Проверить сохранённое')).toBeVisible();
   await button(page, 'К списку подключений').click();
   await expect(page.getByLabel('Поиск', { exact: true })).toHaveValue('monitor');
   await expect(page.getByRole('combobox', { name: 'Вид', exact: true })).toHaveValue('grafana');
@@ -158,16 +162,31 @@ test('@F32 редактор возвращается к поиску без до
   expect(writes).toEqual([]);
 });
 
-test('@F32 зритель не запрашивает подключение по прямой ссылке', async ({ page }) => {
-  await session(page, 'viewer');
+test('@R03 поздний ответ карточки после понижения роли не открывает данные даже через историю', async ({
+  page,
+}) => {
+  await detail(page);
   await page.route('**/api/v1/reports*', (r) => r.fulfill({ json: { items: [], total: 0 } }));
+  let delayed: Route | undefined;
+  await page.route('**' + api + '/' + id, (r) => {
+    delayed = r;
+  });
+  await page.goto('/connections');
+  await page.getByRole('link', { name: 'monitor' }).click();
+  await expect.poll(() => delayed).toBeTruthy();
+  await session(page, 'editor');
   const requests: string[] = [];
   page.on('request', (req) => {
     if (req.url().includes(api)) requests.push(req.url());
   });
-  await page.goto(card);
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
   await expect(page).toHaveURL('/reports');
-  await expect(page.getByRole('link', { name: 'Подключения' })).toHaveCount(0);
+  await delayed!.fulfill({ json: existing, headers: { ETag: '"original"' } });
+  await expect(page.getByText('Нет доступных отчётов.')).toBeVisible();
+  await expect(page.getByText('sales_source')).toHaveCount(0);
+  await page.goBack();
+  await expect(page).toHaveURL('/reports');
+  await expect(page.getByRole('link', { name: 'monitor' })).toHaveCount(0);
   expect(requests).toEqual([]);
 });
 
@@ -572,14 +591,17 @@ test('@F32 после сбоя чтения за успешной записью
   expect(writes[1]?.postDataJSON().properties).toEqual(fresh);
 });
 
-test('@F32 смена роли закрывает секрет и команды администратора', async ({ page }) => {
+test('@F32 @R03 смена роли закрывает карточку и секрет администратора', async ({ page }) => {
+  await page.route('**/api/v1/reports*', (r) => r.fulfill({ json: { items: [], total: 0 } }));
   await detail(page);
   await page.goto(card);
   await field(page, 'action.token').selectOption('replace');
   await field(page, 'token').fill(token);
   await session(page, 'editor');
   await page.evaluate(() => window.dispatchEvent(new Event('focus')));
-  await expect(page.getByText(/Только чтение/)).toBeVisible();
+  await expect(page).toHaveURL('/reports');
+  await expect(page.getByText('Нет доступных отчётов.')).toBeVisible();
+  await expect(page.getByText('sales_source')).toHaveCount(0);
   await expect(page.locator('input[type=password]')).toHaveCount(0);
   await expect(button(page, 'Сохранить')).toHaveCount(0);
   expect(

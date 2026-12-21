@@ -158,3 +158,12 @@ it('переключает HTTP одной правкой, в том числе 
     { ...a, properties: { card_uuid: 'https://example.org' } },
   ]);
 });
+
+it('добавляет источник с выбранным подключением, не заменяя прежнюю ссылку', () => {
+  const prior = { ...a, connection: 'old' };
+  const next = read([prior]).add('src.http', 'api');
+  expect(JSON.parse(next).nodes).toEqual([
+    prior,
+    { id: 'src_http', component: 'src.http', connection: 'api', properties: {} },
+  ]);
+});

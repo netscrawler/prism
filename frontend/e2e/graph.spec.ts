@@ -1,4 +1,5 @@
-import { expect, test } from '@playwright/test';
+import { contracts, openEditor } from './contracts';
+import { expect, test, type Page } from '@playwright/test';
 import { button, open } from './graph-fixture';
 test('@F20 независимые таблицы, общий вход, цикл и отмена с клавиатуры', async ({ page }) => {
   await open(page);
@@ -106,6 +107,7 @@ test('@F20 каталог, поиск, переименование и защи�
 
 test('@F20 в архиве доступны просмотр и поиск без изменения графа', async ({ page }) => {
   await open(page, {}, true);
+  await expect(button(page, 'Добавить')).toBeDisabled();
   await button(page, 'Выбрать sql').click();
   await expect(button(page, 'Удалить узел')).toBeDisabled();
   await expect(page.getByLabel('Добавить вход', { exact: true })).toBeDisabled();
@@ -133,7 +135,7 @@ test('@F20 ошибка каталога, повтор и пустая схем�
   resume();
   await page.getByRole('alert').getByRole('button', { name: 'Повторить' }).click();
   await button(page, 'Выбрать компонент').click();
-  await button(page, 'Добавить src.http').click();
+  await button(page, 'Добавить api').click();
   await expect(page.locator('.react-flow__node')).toHaveCount(1);
 });
 
@@ -146,4 +148,81 @@ test('@R01 выбранный узел сохраняется после пов�
   await read;
   await expect(selected).toHaveAttribute('aria-pressed', 'true');
   await expect(button(page, 'Отменить')).toBeDisabled();
+});
+
+async function picker(
+  page: Page,
+  connections: { name: string; kind: string }[],
+  nodes: unknown[] = [],
+) {
+  await contracts(page);
+  await page.route('**/api/v1/dictionaries', (r) =>
+    r.fulfill({ json: { connections, secrets: [], http_secrets: {} } }),
+  );
+  await openEditor(page, nodes);
+  await button(page, 'Схема').click();
+  await button(page, 'Добавить').click();
+}
+
+test('@R03 поиск по имени и добавление выбранного PostgreSQL за один шаг', async ({ page }) => {
+  await picker(page, [
+    { name: 'Заказы', kind: 'postgres' },
+    { name: 'Продажи', kind: 'postgres' },
+  ]);
+  const group = page.locator('details').filter({ hasText: 'Подключения' });
+  await expect(group.locator('summary')).toHaveText('Подключения2');
+  await expect(group.getByRole('button')).toHaveText(['Заказы', 'Продажи']);
+  const search = page.getByLabel('Найти узел или компонент');
+  await search.fill('postgres');
+  await expect(page.getByRole('button', { name: /^Добавить / })).toHaveCount(0);
+  await search.fill('прод');
+  await expect(group.getByRole('button')).toHaveText(['Продажи']);
+  await button(page, 'Добавить Продажи').press('Enter');
+  await expect(page.getByLabel('ID узла', { exact: true })).toBeFocused();
+  await expect(page.getByLabel('Подключение', { exact: true })).toHaveValue('Продажи');
+  await button(page, 'Отменить').click();
+  await expect(button(page, 'Выбрать компонент')).toBeVisible();
+  await button(page, 'Повторить').click();
+  await button(page, 'JSON').click();
+  expect(JSON.parse(await page.getByLabel('JSON отчёта').inputValue()).nodes).toEqual([
+    { id: 'src_postgres', component: 'src.postgres', connection: 'Продажи', properties: {} },
+  ]);
+});
+
+test('@R03 различает одноимённые подключения разных видов', async ({ page }) => {
+  await picker(page, [
+    { name: 'main', kind: 'postgres' },
+    { name: 'main', kind: 'grafana' },
+    { name: 'main · grafana', kind: 'postgres' },
+  ]);
+  await expect(button(page, 'Добавить main · grafana · postgres')).toBeVisible();
+  await expect(button(page, 'Добавить main · postgres')).toBeVisible();
+  await button(page, 'Добавить main · grafana').click();
+  await expect(page.getByLabel('Подключение', { exact: true })).toHaveValue('main');
+  await expect(button(page, 'Выбрать src_grafana_alerts')).toBeVisible();
+});
+
+test('@R03 пустой список, прежняя ссылка и прямой URL', async ({ page }) => {
+  const prior = { id: 'old', component: 'src.postgres', connection: 'gone' };
+  await picker(page, [], [prior]);
+  await expect(page.getByText('Нет доступных подключений')).toBeVisible();
+  await expect(page.getByRole('button', { name: /^Добавить src\./ })).toHaveCount(0);
+  for (const name of ['xf.sql', 'qa.assert', 'snk.report'])
+    await expect(button(page, 'Добавить ' + name)).toBeVisible();
+  await button(page, 'К узлам').click();
+  await button(page, 'Выбрать old').click();
+  await expect(page.getByLabel('Подключение', { exact: true })).toHaveValue('gone');
+  await expect(page.getByText(/неподходящий вид/)).toBeVisible();
+  await button(page, 'Добавить').click();
+  await button(page, 'Указать прямой URL').click();
+  await page.getByLabel('Прямой URL', { exact: true }).fill('https://example.test/items');
+  await button(page, 'JSON').click();
+  expect(JSON.parse(await page.getByLabel('JSON отчёта').inputValue()).nodes).toEqual([
+    prior,
+    {
+      id: 'src_http',
+      component: 'src.http',
+      properties: { card_uuid: 'https://example.test/items' },
+    },
+  ]);
 });

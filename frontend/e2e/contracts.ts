@@ -301,6 +301,7 @@ export async function contracts(page: Page) {
   await page.route('**/api/v1/dictionaries', (r) =>
     r.fulfill({
       json: {
+        http_secrets: { api: ['other'] },
         connections: [
           { name: 'db', kind: 'postgres' },
           { name: 'monitor', kind: 'zabbix' },
@@ -343,6 +344,7 @@ export async function openEditor(
   nodes: unknown[],
   archived = false,
   extra: object = {},
+  role = 'editor',
 ) {
   await page.route('**/api/v1/auth/me', (r) =>
     r.fulfill({
@@ -351,7 +353,7 @@ export async function openEditor(
         login: 'anna',
         display_name: 'Анна Волкова',
         email: '',
-        role: 'editor',
+        role,
         source: 'local',
         permissions: [],
         groups: [],

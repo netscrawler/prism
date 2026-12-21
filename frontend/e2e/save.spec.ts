@@ -102,7 +102,7 @@ test('@F27 задержка PUT сохраняет новую правку и о
   expect(server.title).toBe('Новая правка');
 });
 
-test('@F27 создание без JSON, комментарий и повторное открытие', async ({ page }) => {
+test('@F27 @R03 создание без JSON, комментарий и повторное открытие', async ({ page }) => {
   let checked: object | undefined;
   let created: object | undefined;
   await page.route('**/api/v1/reports/validate', (r) => {
@@ -124,8 +124,8 @@ test('@F27 создание без JSON, комментарий и повтор�
   await field(page, 'Заголовок').fill(report.title);
   await button(page, 'Схема').click();
   await button(page, 'Добавить').click();
-  await button(page, 'Добавить src.postgres').click();
-  await field(page, 'Подключение').selectOption(source.connection);
+  await button(page, 'Добавить db').click();
+  await expect(field(page, 'Подключение')).toHaveValue(source.connection);
   await field(page, 'Выходная таблица').fill(source.output);
   await field(page, 'SQL').fill(source.properties.query);
   await button(page, 'Добавить').click();
@@ -160,6 +160,9 @@ test('@F27 создание без JSON, комментарий и повтор�
   await expect(field(page, 'Имя')).toHaveJSProperty('readOnly', true);
   await expect(field(page, 'Активен')).toBeVisible();
   await expect(field(page, 'Активен')).not.toBeChecked();
+  await button(page, 'Схема').click();
+  await button(page, 'Выбрать ' + source.id).click();
+  await expect(field(page, 'Подключение')).toHaveValue(source.connection);
   await button(page, 'Макет').click();
   await page.getByRole('button', { name: /^Блок / }).click();
   await expect(field(page, 'Текст блока')).toHaveValue('Всего заказов');

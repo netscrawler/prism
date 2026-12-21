@@ -113,7 +113,6 @@ export function Connection({
               ))}
             </select>
           </label>
-          {!readOnly && <Link to="/connections">Справочник подключений</Link>}
           {unknown && (
             <p className={styles.error}>
               Подключение «{selected}» недоступно или имеет неподходящий вид. Ожидается{' '}
@@ -125,7 +124,14 @@ export function Connection({
       {http && (
         <Secret
           names={dictionaries.secrets}
-          connection={direct ? undefined : connection}
+          compatible={
+            !direct &&
+            connection &&
+            !unknown &&
+            Object.hasOwn(dictionaries.http_secrets ?? {}, connection)
+              ? dictionaries.http_secrets[connection]
+              : undefined
+          }
           target={target}
           secret={typeof properties.secret === 'string' ? properties.secret : ''}
           onChange={onChange}
@@ -154,31 +160,30 @@ export function Connection({
 
 function Secret({
   names,
-  connection,
+  compatible,
   target,
   secret,
   onChange,
 }: {
   names: string[];
-  connection?: string;
+  compatible?: string[];
   target: ReturnType<typeof targetHost>;
   secret: string;
   onChange: Props['onChange'];
 }) {
   const { version, clearFailure } = useSessionState();
-  const named = !!connection;
   const { data, error, isLoading, refetch } = useQuery({
-    queryKey: ['http-references', version, named],
-    enabled: !!(names.length || secret) && !!(named || target),
-    queryFn: ({ signal }) => httpReferences(named, signal),
+    queryKey: ['http-references', version],
+    enabled: !!(names.length || secret) && !!target,
+    queryFn: ({ signal }) => httpReferences(signal),
     retry: false,
     gcTime: 0,
   });
-  const destination = named ? data?.hosts.get(connection) : target;
   const allowed = new Set(names);
-  const choices = error
-    ? []
-    : (data?.secrets.filter((s) => allowed.has(s.name) && matchesHost(s.host, destination)) ?? []);
+  const metadata = error ? [] : (data ?? []);
+  const choices: { name: string; host?: string }[] = target
+    ? metadata.filter((s) => allowed.has(s.name) && matchesHost(s.host, target))
+    : (compatible ?? []).filter((name) => allowed.has(name)).map((name) => ({ name }));
   const missing = !!secret && !choices.some((s) => s.name === secret);
   return (
     <>
@@ -199,14 +204,15 @@ function Secret({
           )}
           {choices.map(({ name, host }) => (
             <option key={name} value={name}>
-              {name} · {host}
+              {name}
+              {host && ' · ' + host}
             </option>
           ))}
         </select>
       </label>
-      {isLoading ? (
+      {target && isLoading ? (
         <p role="status">Загружаем хосты секретов…</p>
-      ) : error ? (
+      ) : target && error ? (
         <section role="alert">
           <p>{error.message} Хост секрета не проверен.</p>
           {'requestId' in error && typeof error.requestId === 'string' && (
@@ -215,7 +221,6 @@ function Secret({
           <button
             type="button"
             onClick={() => {
-              clearFailure('/api/v1/connections');
               clearFailure('/api/v1/secrets');
               void refetch();
             }}
@@ -223,14 +228,12 @@ function Secret({
             Повторить
           </button>
         </section>
-      ) : named && data && !destination ? (
-        <p>Адрес подключения недоступен. Хост секрета не проверен.</p>
       ) : missing ? (
         <p className={styles.error}>
           Секрет недоступен или не подходит для этого хоста. Выберите другой или снимите привязку.
         </p>
       ) : (
-        !choices.length && destination && <p>Нет секретов для этого хоста.</p>
+        !choices.length && (target || compatible) && <p>Нет секретов для этого хоста.</p>
       )}
     </>
   );

@@ -173,9 +173,9 @@ task build
 | Дашборд и сохранённый результат | `/reports/:id/dashboards/:node` и его продолжение `/versions/:runId` |
 | Редактор | `/reports/new`, `/reports/:id/edit`, у карточки также есть `/versions`, `/versions/:version`, `/access`, `/links` |
 | Журнал и запуск | `/runs`, `/runs/:id` |
-| Источники и обработка | `/connections`, `/secrets`, `/scripts` |
+| Источники и обработка | `/secrets`, `/scripts` |
 | Доставка | `/chats`, `/recipients`, `/crons`, `/alert-rules` |
-| Администрирование | `/users`, `/groups`, `/ldap-mappings`, `/audit`, `/system` |
+| Администрирование | `/users`, `/groups`, `/ldap-mappings`, `/connections`, `/audit`, `/system` |
 
 У справочников есть адреса создания `/new` и карточки `/:id`. Перед добавлением маршрута сверьте [клиентские пути и права](frontend/src/app/Router.tsx), [раздачу оболочки](internal/web/assets.go) и [матрицу API](docs/ui/api.md). Сервер проверяет права при каждом обращении.
 
@@ -214,7 +214,8 @@ task build
 |---|---|
 | Вход, смена пароля | `POST /auth/login`, `POST /auth/password` |
 | Пользователи и доступ | `/users`, `/groups` |
-| Подключения, скрипты, секреты | `/connections`, `/scripts`, `/secrets` |
+| Подключения (только администратор) | `/connections` |
+| Скрипты и секреты | `/scripts`, `/secrets` |
 | Чаты, получатели, расписания | `/chats`, `/recipients`, `/crons` |
 | Проверка и создание отчёта | `POST /reports/validate`, `POST /reports` |
 | Чтение и изменение отчёта | `GET /reports/{id}`, `PUT /reports/{id}` |

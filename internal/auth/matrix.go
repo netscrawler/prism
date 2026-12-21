@@ -80,7 +80,7 @@ var permRoles = map[Perm][]string{ //nolint:exhaustive // полномочия �
 	PermAuditRead:           {RoleAdmin},
 	PermSystemStatusRead:    {RoleAdmin},
 	PermGroupsRead:          {RoleAdmin, RoleEditor},
-	PermConnectionsRead:     {RoleAdmin, RoleEditor},
+	PermConnectionsRead:     {RoleAdmin},
 	PermConnectionsManage:   {RoleAdmin},
 	PermSecretsRead:         {RoleAdmin, RoleEditor},
 	PermSecretsManage:       {RoleAdmin},

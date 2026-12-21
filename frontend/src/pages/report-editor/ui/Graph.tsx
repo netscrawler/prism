@@ -37,11 +37,35 @@ type Props = {
   target?: { id: string; line: number; column: number };
 };
 const categories = {
-  source: 'Источники',
+  source: 'Подключения',
   transform: 'Обработка',
   check: 'Проверки',
   sink: 'Выходы',
 };
+
+function addChoices(catalog: EditorComponent[], connections: EditorDictionaries['connections']) {
+  const sources = catalog.filter((c) => c.kind === 'source');
+  const counts = new Map<string, number>();
+  const choices = connections.flatMap(({ name, kind }) => {
+    const source = sources.find((c) => c.connection.kinds.includes(kind));
+    if (!source) return [];
+    // Имя может совпасть с подписью другого подключения, например «main · grafana».
+    const qualified = name + ' · ' + kind;
+    for (const label of [name, qualified]) counts.set(label, (counts.get(label) ?? 0) + 1);
+    return [{ name, qualified, component: source.name }];
+  });
+  return [
+    ...choices.map(({ name, qualified, component }) => ({
+      kind: 'source',
+      name: component,
+      connection: name,
+      title: counts.get(name) === 1 ? name : qualified,
+    })),
+    ...catalog
+      .filter((c) => c.kind !== 'source')
+      .map(({ kind, name, title }) => ({ kind, name, title, connection: undefined })),
+  ];
+}
 
 export default function Graph(props: Props) {
   const narrow = useMediaQuery('(max-width: 1279px)');
@@ -99,6 +123,10 @@ function Workspace({
       return error instanceof Error ? error : new Error('Проверьте структуру узлов в JSON.');
     }
   }, [text, catalog, schema]);
+  const choices = useMemo(
+    () => addChoices(catalog, dictionaries.connections),
+    [catalog, dictionaries.connections],
+  );
   const focusId = useRef(false);
   const [right, setRight] = useState(true);
   const [lastTarget, setLastTarget] = useState(target);
@@ -241,14 +269,18 @@ function Workspace({
             <input
               type="search"
               aria-label="Найти узел или компонент"
-              placeholder="Поиск по имени и типу"
+              placeholder={adding ? 'Подключение или компонент' : 'Поиск по имени и типу'}
               value={filter}
               onChange={(e) => setFilter(e.target.value)}
             />
             <div className={styles.groups}>
               {Object.entries(categories).map(([kind, label]) => {
                 const items = adding
-                  ? catalog.filter((c) => c.kind === kind && matches(c.title, c.name))
+                  ? choices.filter(
+                      (c) =>
+                        c.kind === kind &&
+                        (c.connection ? matches(c.connection) : matches(c.title, c.name)),
+                    )
                   : nodes.filter(
                       (n) =>
                         n.kind === kind &&
@@ -259,23 +291,24 @@ function Workspace({
                           catalog.find((c) => c.name === n.component)?.title,
                         ),
                     );
-                if (!items.length) return null;
+                if (!items.length && !(adding && kind === 'source' && !query)) return null;
                 return (
                   <details key={kind} open>
                     <summary>
                       {label}
                       <span>{items.length}</span>
                     </summary>
+                    {!items.length && <p>Нет доступных подключений</p>}
                     {items.map((item) =>
                       'name' in item ? (
                         <button
-                          key={item.name}
-                          aria-label={'Добавить ' + item.name}
+                          key={item.name + ':' + (item.connection ?? '')}
+                          aria-label={'Добавить ' + (item.connection ? item.title : item.name)}
                           disabled={readOnly}
-                          onClick={() => commit(() => model.add(item.name), '')}
+                          onClick={() => commit(() => model.add(item.name, item.connection), '')}
                         >
                           {item.title}
-                          <code>{item.name}</code>
+                          {!item.connection && <code>{item.name}</code>}
                         </button>
                       ) : (
                         <button
@@ -292,6 +325,18 @@ function Workspace({
                   </details>
                 );
               })}
+              {adding &&
+                !query &&
+                catalog.some(
+                  (c) => c.name === 'src.http' && c.connection.inline_property === 'card_uuid',
+                ) && (
+                  <button
+                    disabled={readOnly}
+                    onClick={() => commit(() => model.add('src.http'), '')}
+                  >
+                    Указать прямой URL
+                  </button>
+                )}
             </div>
           </aside>
         )}

@@ -66,7 +66,7 @@ func TestPostgresCreatesFirstConnection(t *testing.T) {
 	routes.Get(
 		"/dictionaries",
 		auth.PermEditorContractsRead,
-		handlers.NewEditorContractsHandler(source, q, logger).Dictionaries,
+		handlers.NewEditorContractsHandler(q, logger).Dictionaries,
 	)
 
 	adminID := uuid.New()
@@ -89,6 +89,12 @@ func TestPostgresCreatesFirstConnection(t *testing.T) {
 	}
 	empty := admin.call(t, http.MethodGet, path, "", "", http.StatusOK)
 	require.JSONEq(t, `{"items":[],"total":0}`, empty.Body.String())
+
+	noSources := admin.call(
+		t, http.MethodGet, "/dictionaries", "", "", http.StatusOK,
+	)
+	require.Contains(t, noSources.Body.String(), `"connections":[]`)
+	require.Contains(t, noSources.Body.String(), `"http_secrets":{}`)
 
 	body := `{"name":"ops","kind":"grafana","properties":{"url":"https://grafana.example"},"secrets":{"token":"` + token + `"}}`
 	created := admin.call(
@@ -171,4 +177,58 @@ func TestPostgresCreatesFirstConnection(t *testing.T) {
 		connection.Status{Source: connection.DBMode, Count: 1},
 		status,
 	)
+
+	editor := admin
+
+	editor.actor.Role = auth.RoleEditor
+	editor.actor.Permissions = auth.EffectivePermissions(
+		auth.RoleEditor, []string{"manage_delivery", "publish_reports"},
+	)
+
+	card := path + "/" + detail.ID.String()
+
+	for _, op := range []struct{ method, route string }{
+		{http.MethodGet, path},
+		{http.MethodGet, card},
+		{http.MethodPost, path},
+		{http.MethodPut, card},
+		{http.MethodDelete, card},
+		{http.MethodPost, path + "/test"},
+		{http.MethodPost, card + "/test"},
+	} {
+		editor.call(t, op.method, op.route, "", "", http.StatusForbidden)
+	}
+
+	_, err = pool.Exec(ctx, `
+		insert into connections(id, name, kind, properties, updated_by_login)
+		values ($1, 'api', 'http', '{"base_url":"https://service.test:8443/path"}', 'admin')
+	`, uuid.New())
+	require.NoError(t, err)
+
+	_, err = pool.Exec(ctx, `
+		insert into secrets(id, name, host, value) values
+		($1, 'wrong', 'service.test:443', 'secret-value'),
+		($2, 'allowed', 'service.test:8443', 'secret-value')
+	`, uuid.New(), uuid.New())
+	require.NoError(t, err)
+
+	rec := editor.call(
+		t,
+		http.MethodGet,
+		"/dictionaries",
+		"",
+		"",
+		http.StatusOK,
+	)
+	require.NotContains(t, rec.Body.String(), "service.test")
+	require.NotContains(t, rec.Body.String(), "secret-value")
+	require.NotContains(t, rec.Body.String(), token)
+	require.NotContains(t, rec.Body.String(), "connection_schemas")
+
+	var dict struct {
+		HTTPSecrets map[string][]string `json:"http_secrets"`
+	}
+
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &dict))
+	require.Equal(t, map[string][]string{"api": {"allowed"}}, dict.HTTPSecrets)
 }

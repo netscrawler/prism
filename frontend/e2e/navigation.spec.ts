@@ -178,6 +178,7 @@ test('@F06 модуль профиля не нужен для ввода пар�
 });
 
 test('@R01 возврат фокуса и клики вне команд сохраняют раздел', async ({ page }) => {
+  await page.route('**/api/v1/auth/me', (r) => r.fulfill({ json: { ...editor, role: 'admin' } }));
   await page.setViewportSize({ width: 1338, height: 1040 });
   const id = '00000000-0000-4000-8000-000000000002';
   const connection = { id, name: 'monitor', kind: 'grafana', revision: 1, source: 'db' };
@@ -206,9 +207,13 @@ test('@R01 возврат фокуса и клики вне команд сох�
       ['connections', 'monitor'],
       ['runs', 'Продажи'],
     ] as const) {
-      const expand = page.getByRole('button', { name: 'Развернуть меню' });
-      if (await expand.isVisible()) await expand.click();
-      await page.locator('nav a[href="/' + path + '"]').click();
+      if (path === 'connections') {
+        await accountLink(page, 'Подключения');
+      } else {
+        const expand = page.getByRole('button', { name: 'Развернуть меню' });
+        if (await expand.isVisible()) await expand.click();
+        await page.locator('nav a[href="/runs"]').click();
+      }
       const row = page.getByText(text, { exact: true }).first();
       await expect(row).toBeVisible();
       const check = page.waitForResponse('**/api/v1/auth/me');
@@ -277,7 +282,7 @@ test('@R02 аватар раскрывает меню без перехода, E
   await expect(page.getByLabel('Текущий пароль', { exact: true })).toBeVisible();
 });
 
-test('@R02 после снижения роли открытое меню не даёт перейти к администрированию', async ({
+test('@R02 @R03 после снижения роли открытое меню не даёт перейти к администрированию', async ({
   page,
 }) => {
   await page.route('**/api/v1/auth/me', (r) => r.fulfill({ json: { ...editor, role: 'admin' } }), {
@@ -286,17 +291,20 @@ test('@R02 после снижения роли открытое меню не �
   await page.route('**/api/v1/reports?*', (r) => r.fulfill({ json: { items: [], total: 0 } }));
   const requests: string[] = [];
   page.on('request', (req) => {
-    if (req.url().includes('/api/v1/users')) requests.push(req.url());
+    if (/\/api\/v1\/(users|connections)/.test(req.url())) requests.push(req.url());
   });
   await page.goto('/profile');
   await avatar(page).click();
   const users = page.getByRole('link', { name: 'Учётные записи' });
+  const connections = page.getByRole('link', { name: 'Подключения' });
+  await expect(connections).toBeVisible();
   await expect(users).toBeVisible();
   await page.evaluate(() => window.dispatchEvent(new Event('focus')));
   await expect(page.getByText('Редактор', { exact: true })).toBeVisible();
   await expect(avatar(page)).toHaveAttribute('aria-expanded', 'false');
   await avatar(page).click();
   await expect(users).toHaveCount(0);
+  await expect(connections).toHaveCount(0);
   await page.goto('/users');
   await expect(page).toHaveURL('/reports');
   expect(requests).toEqual([]);

@@ -29,7 +29,7 @@ import styles from '../../../shared/ui/Resource.module.css';
 
 type Target = Awaited<ReturnType<typeof readConnection>>;
 
-export function ConnectionCard({ id, admin }: { id: string; admin: boolean }) {
+export function ConnectionCard({ id }: { id: string }) {
   const { version, state: session } = useSessionState();
   const active = session.status === 'authenticated';
   const { state } = useLocation();
@@ -74,7 +74,7 @@ export function ConnectionCard({ id, admin }: { id: string; admin: boolean }) {
   const dictionaries = useQuery({
     queryKey: ['connection-dictionaries', version],
     queryFn: ({ signal }) => readDictionaries(signal),
-    enabled: admin,
+    enabled: active,
     retry: false,
     gcTime: 0,
     staleTime: Infinity,
@@ -88,7 +88,7 @@ export function ConnectionCard({ id, admin }: { id: string; admin: boolean }) {
     state?.fromConnections ? navigate(-1) : navigate('/connections', { replace: true });
 
   async function submit(action: 'check' | 'save' | 'delete', body?: ConnectionInputWritable) {
-    if (!admin || pending || (action === 'check' ? until : blocked)) return;
+    if (!active || pending || (action === 'check' ? until : blocked)) return;
     setBusy(true);
     setUnknown(undefined);
     setFailure(undefined);
@@ -186,8 +186,7 @@ export function ConnectionCard({ id, admin }: { id: string; admin: boolean }) {
       {(create || connection) && (
         <div className={styles.columns}>
           <section>
-            {!admin && <p>Только чтение. Изменять и проверять подключения может администратор.</p>}
-            {connection && (!admin || dictionaries.error) && <Properties connection={connection} />}
+            {connection && dictionaries.error && <Properties connection={connection} />}
             {before && connection && !detail.error && !detail.isFetching && (
               <div className={styles.conflict}>
                 <h3>Сравните изменения</h3>
@@ -209,7 +208,7 @@ export function ConnectionCard({ id, admin }: { id: string; admin: boolean }) {
                 </button>
               </div>
             )}
-            {(admin || !active) && dictionaries.data && (
+            {dictionaries.data && (
               <ConnectionForm
                 connection={connection}
                 dictionaries={dictionaries.data}
@@ -256,17 +255,13 @@ export function ConnectionCard({ id, admin }: { id: string; admin: boolean }) {
             )}
           </section>
           <aside>
-            {admin && (
-              <>
-                <h3>Проверка подключения</h3>
-                <p>Без сохранения. Таймаут 10 секунд, до 10 проверок в минуту на учётную запись.</p>
-                {!!until && <p>Обе проверки временно недоступны.</p>}
-                {connection && (
-                  <button disabled={pending || !!until} onClick={() => void submit('check')}>
-                    Проверить сохранённое
-                  </button>
-                )}
-              </>
+            <h3>Проверка подключения</h3>
+            <p>Без сохранения. Таймаут 10 секунд, до 10 проверок в минуту на учётную запись.</p>
+            {!!until && <p>Обе проверки временно недоступны.</p>}
+            {connection && (
+              <button disabled={pending || !!until} onClick={() => void submit('check')}>
+                Проверить сохранённое
+              </button>
             )}
             {connection && (
               <>
@@ -282,23 +277,19 @@ export function ConnectionCard({ id, admin }: { id: string; admin: boolean }) {
                     ))}
                   </>
                 )}
-                {admin && (
-                  <>
-                    <p className={styles.warning}>
-                      После изменения подключения запуски с прежней ревизией могут завершиться
-                      ошибкой <code>dependency_changed</code>.
-                    </p>
-                    <button
-                      disabled={pending || blocked}
-                      className={styles.delete}
-                      onClick={() => setConfirm(true)}
-                    >
-                      <Trash2 size={15} aria-hidden />
-                      Удалить
-                    </button>
-                  </>
-                )}
-                {admin && confirm && (
+                <p className={styles.warning}>
+                  После изменения подключения запуски с прежней ревизией могут завершиться ошибкой{' '}
+                  <code>dependency_changed</code>.
+                </p>
+                <button
+                  disabled={pending || blocked}
+                  className={styles.delete}
+                  onClick={() => setConfirm(true)}
+                >
+                  <Trash2 size={15} aria-hidden />
+                  Удалить
+                </button>
+                {active && confirm && (
                   <Confirm
                     title={'Удалить подключение «' + connection.name + '»?'}
                     action="Удалить подключение"

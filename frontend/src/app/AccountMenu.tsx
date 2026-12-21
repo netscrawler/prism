@@ -1,5 +1,6 @@
 import {
   Activity,
+  Cable,
   Check,
   ChevronDown,
   ContactRound,
@@ -72,6 +73,7 @@ export function AccountMenu({
       '/users': UsersRound,
       '/groups': ContactRound,
       '/ldap-mappings': Network,
+      '/connections': Cable,
       '/audit': ScrollText,
       '/system': Activity,
     }[path];

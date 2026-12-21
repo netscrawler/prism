@@ -5,6 +5,8 @@ import { reportSchema } from '../api/reportSchema';
 export function useGraphContracts(version: number, enabled = true) {
   return useQuery({
     queryKey: ['graph-contracts', version],
+    // При слиянии объектов теряется допустимое имя подключения «__proto__» в http_secrets.
+    structuralSharing: false,
     gcTime: 0,
     retry: false,
     enabled,

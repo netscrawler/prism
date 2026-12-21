@@ -170,14 +170,10 @@ func newWebDeps(
 		AlertRules: apihandlers.NewAlertRulesHandler(
 			alert.NewRuleStore(pool, log), maxBody, log,
 		),
-		EditorContracts: apihandlers.NewEditorContractsHandler(
-			sources,
-			queries,
-			log,
-		),
-		Sessions: sessions,
-		Limiter:  rl,
-		Trusted:  trusted,
+		EditorContracts: apihandlers.NewEditorContractsHandler(queries, log),
+		Sessions:        sessions,
+		Limiter:         rl,
+		Trusted:         trusted,
 	}, sessions, ldapSync, nil
 }
 

@@ -148,14 +148,16 @@ func (q *Queries) InsertConnection(ctx context.Context, arg InsertConnectionPara
 }
 
 const listConnectionNames = `-- name: ListConnectionNames :many
-select name, kind
+select name, kind,
+       case when kind = 'http' then coalesce(properties->>'base_url', '') else '' end::text as base_url
 from connections
 order by name, kind
 `
 
 type ListConnectionNamesRow struct {
-	Name string
-	Kind string
+	Name    string
+	Kind    string
+	BaseUrl string
 }
 
 func (q *Queries) ListConnectionNames(ctx context.Context) ([]ListConnectionNamesRow, error) {
@@ -167,7 +169,7 @@ func (q *Queries) ListConnectionNames(ctx context.Context) ([]ListConnectionName
 	var items []ListConnectionNamesRow
 	for rows.Next() {
 		var i ListConnectionNamesRow
-		if err := rows.Scan(&i.Name, &i.Kind); err != nil {
+		if err := rows.Scan(&i.Name, &i.Kind, &i.BaseUrl); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

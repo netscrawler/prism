@@ -126,10 +126,12 @@ export function graph(text: string, catalog: EditorComponent[]) {
         if (option.id === id) links.push(`Параметр ${option.name} (options_from)`);
       return links;
     },
-    add(component: string) {
+    add(component: string, connection?: string) {
       if (!definitions.has(component)) throw new Error('Неизвестный компонент.');
       const id = fresh(component.replace(/[^a-z0-9_]/g, '_'));
-      const item = { id, component, properties: {} };
+      const properties =
+        component === 'src.http' && connection === undefined ? { card_uuid: '' } : {};
+      const item = { id, component, connection, properties };
       return list ? set(text, ['nodes', -1], item) : set(text, ['nodes'], [item]);
     },
     duplicate(id: string) {

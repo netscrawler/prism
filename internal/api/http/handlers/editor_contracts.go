@@ -15,11 +15,11 @@ import (
 	"prism/internal/export/layout"
 	"prism/internal/models"
 	"prism/internal/pkg/httplib"
+	"prism/internal/pkg/secret"
 )
 
 // EditorContractsHandler публикует схему отчёта, каталог и справочники редактора.
 type EditorContractsHandler struct {
-	source     *connection.Source
 	queries    *sqlcgen.Queries
 	log        *slog.Logger
 	schema     []byte
@@ -33,12 +33,11 @@ var (
 
 // NewEditorContractsHandler подготавливает неизменяемые контракты при запуске.
 func NewEditorContractsHandler(
-	source *connection.Source,
 	queries *sqlcgen.Queries,
 	log *slog.Logger,
 ) *EditorContractsHandler {
 	return &EditorContractsHandler{
-		source: source, queries: queries, log: log,
+		queries: queries, log: log,
 		schema: reportSchema(), components: componentCatalog(),
 	}
 }
@@ -129,12 +128,18 @@ func (h *EditorContractsHandler) writeContract(
 	}
 }
 
+type editorConnection struct {
+	Name string `json:"name"`
+	Kind string `json:"kind"`
+}
+
 type editorDictionaries struct {
+	HTTPSecrets       map[string][]string                   `json:"http_secrets"`
 	BlockFormats      map[layout.BlockType][]layout.Format  `json:"block_formats"`
 	Palette           []layout.PaletteColor                 `json:"palette"`
 	StylePresets      map[string]layout.StylePreset         `json:"style_presets"`
 	ConnectionSchemas map[connection.Kind]connection.Schema `json:"connection_schemas,omitempty"`
-	Connections       []connection.Name                     `json:"connections"`
+	Connections       []editorConnection                    `json:"connections"`
 	ExportFormats     []string                              `json:"export_formats"`
 	RecipientTypes    []models.RecipientType                `json:"recipient_types"`
 	PeriodPresets     []models.PeriodName                   `json:"period_presets"`
@@ -150,7 +155,7 @@ func (h *EditorContractsHandler) Dictionaries(
 	w http.ResponseWriter,
 	r *http.Request,
 ) {
-	connections, err := h.source.ListNames(r.Context())
+	connections, err := h.queries.ListConnectionNames(r.Context())
 	if err != nil {
 		h.log.ErrorContext(
 			r.Context(),
@@ -178,7 +183,8 @@ func (h *EditorContractsHandler) Dictionaries(
 		BlockFormats:  layout.BlockFormats(),
 		Palette:       layout.Palette,
 		StylePresets:  layout.StylePresets,
-		Connections:   connections,
+		Connections:   make([]editorConnection, 0, len(connections)),
+		HTTPSecrets:   make(map[string][]string),
 		ExportFormats: layout.OutputFormats(),
 		RecipientTypes: []models.RecipientType{
 			models.EmailRecipient,
@@ -189,6 +195,19 @@ func (h *EditorContractsHandler) Dictionaries(
 		PeriodPresets: models.PeriodPresets(),
 		Recipients:    names.Recipients, Chats: names.Chats, Crons: names.Crons,
 		Scripts: names.Scripts, Secrets: names.Secrets,
+	}
+
+	for _, c := range connections {
+		dictionaries.Connections = append(
+			dictionaries.Connections,
+			editorConnection{Name: c.Name, Kind: c.Kind},
+		)
+		if c.Kind == string(connection.HTTP) {
+			dictionaries.HTTPSecrets[c.Name] = compatibleHTTPSecrets(
+				c.BaseUrl,
+				names,
+			)
+		}
 	}
 
 	principal, ok := auth.PrincipalFrom(r.Context())
@@ -204,4 +223,24 @@ func (h *EditorContractsHandler) Dictionaries(
 		dictionaries,
 		"write editor dictionaries",
 	)
+}
+
+func compatibleHTTPSecrets(
+	address string,
+	names sqlcgen.GetEditorDictionaryNamesRow,
+) []string {
+	allowed := []string{}
+	u, err := connection.ParseHTTPURL(address)
+
+	if err != nil || u.Hostname() == "" || u.User != nil {
+		return allowed
+	}
+
+	for i, host := range names.SecretHosts {
+		if secret.HostMatches(host, u) {
+			allowed = append(allowed, names.Secrets[i])
+		}
+	}
+
+	return allowed
 }

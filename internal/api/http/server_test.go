@@ -210,7 +210,7 @@ func testWeb(log *slog.Logger) WebDeps {
 		),
 		Reports:         handlers.NewReportsHandler(nil, nil, nil, log),
 		Runs:            handlers.NewRunsHandler(nil, nil, nil, log),
-		EditorContracts: handlers.NewEditorContractsHandler(nil, nil, log),
+		EditorContracts: handlers.NewEditorContractsHandler(nil, log),
 		Secrets:         handlers.NewSecretsHandler(nil, nil, 1024, log),
 		Scripts:         handlers.NewScriptsHandler(nil, 1024, log),
 		AlertRules:      handlers.NewAlertRulesHandler(nil, 1024, log),

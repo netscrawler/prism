@@ -49,9 +49,9 @@
 | `GET /groups/{group_id}` | А | Группы и AD · Группа по ID | UI-37 | U37 |
 | `PUT /groups/{group_id}` | А | Группы и AD · Переименовать группу | UI-37 | U37 |
 | `DELETE /groups/{group_id}` | А | Группы и AD · Удалить группу | UI-37 | U37 |
-| `GET /connections` | Р+ | Подключения · Список подключений | UI-29 | U29 |
+| `GET /connections` | А | Подключения · Список подключений | UI-29 | U29 |
 | `POST /connections` | А | Подключения · Создать подключение | UI-29 | U29 |
-| `GET /connections/{connection_id}` | Р+ | Подключения · Подключение и места его использования | UI-29 | U29 |
+| `GET /connections/{connection_id}` | А | Подключения · Подключение и места его использования | UI-29 | U29 |
 | `PUT /connections/{connection_id}` | А | Подключения · Изменить подключение | UI-29 | U29 |
 | `DELETE /connections/{connection_id}` | А | Подключения · Удалить подключение | UI-29 | U29 |
 | `POST /connections/test` | А | Подключения · Проверить несохранённое подключение | UI-29 | U29 |
