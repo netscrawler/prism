@@ -94,6 +94,7 @@ export async function readPreview(
     if (run.state !== 'succeeded' && run.state !== 'partial')
       throw Object.assign(new Error(run.error ? runReason(run.error.code) : states[run.state]), {
         requestId: run.error?.request_id,
+        canRetry: false,
       });
     const [file] = run.artifacts;
     if (!file) throw new Error('Результат предпросмотра недоступен.');

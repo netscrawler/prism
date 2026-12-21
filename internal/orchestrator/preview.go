@@ -3,8 +3,10 @@ package orchestrator
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"time"
 
+	"prism/internal/collector"
 	"prism/internal/delivery/guard"
 	"prism/internal/models"
 	"prism/internal/pipeline"
@@ -30,6 +32,9 @@ func (o *Orchestrator) preview(
 	if err != nil {
 		if isRunLimit(err) {
 			failArtifactPublication(run, err)
+		} else if node, ok := errors.AsType[*pipeline.NodeError](err); ok &&
+			node.NodeID == prepared.PreviewNode && errors.Is(node, collector.ErrPostgresSyntax) {
+			run.ErrorCode, run.Error = "postgres_syntax_error", "Синтаксическая ошибка запроса PostgreSQL."
 		}
 
 		return

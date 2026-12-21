@@ -23,8 +23,8 @@ import type { Schema } from '../model/schema';
 import { NodeForm } from './NodeForm';
 import { Graph as Canvas } from '../../../widgets/report-graph';
 import Layout from './layout/Layout';
-import { Preview } from './Preview';
-import type { usePreview } from '../model/usePreview';
+import { Preview, queryPreview } from './Preview';
+import { useNodePreview, type usePreview } from '../model/usePreview';
 import { useRevealField, type NodeTarget } from './reveal';
 import styles from './Graph.module.css';
 
@@ -158,16 +158,18 @@ function Workspace({
       return onMissing();
     if (!showLayout && !revealField(properties.current, target.field, target.message)) onMissing();
   }, [model, target, showLayout, onMissing, revealField]);
+  const nodes = model instanceof Error ? [] : model.nodes;
+  const node = nodes.find((n) => n.id === selection) ?? nodes[0];
+  const id = node?.id ?? '';
+  const readOnly = locked || model instanceof Error || !!model.warning;
+  const nodePreview = useNodePreview(preview, id, text, edit, readOnly);
   if (model instanceof Error)
     return (
       <p role="alert" className={styles.error}>
         {model.message} Проверьте JSON.
       </p>
     );
-  const { nodes, issues, warning } = model;
-  const readOnly = locked || !!warning;
-  const node = nodes.find((n) => n.id === selection) ?? nodes[0];
-  const id = node?.id ?? '';
+  const { issues, warning } = model;
   const query = filter.trim().toLowerCase();
   const matches = (...values: (string | undefined)[]) =>
     values.join(' ').toLowerCase().includes(query);
@@ -524,6 +526,11 @@ function Workspace({
                   )}
                   {!warning && (
                     <NodeForm
+                      queryPreview={
+                        node.component === 'src.postgres' && !readOnly
+                          ? queryPreview(nodePreview)
+                          : undefined
+                      }
                       node={node}
                       nodes={nodes}
                       report={model.report}
@@ -579,11 +586,7 @@ function Workspace({
         </p>
       )}
       <Preview
-        preview={preview}
-        edit={edit}
-        text={text}
-        node={id}
-        disabled={readOnly}
+        preview={nodePreview}
         issues={issues}
         tables={node?.tables ?? []}
         inputs={sources.flatMap((n) => n?.tables.map((table) => n.id + ' → ' + table) ?? [])}

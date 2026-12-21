@@ -1,4 +1,5 @@
-import { accountLink } from './account-menu';
+import { accountAction, accountLink } from './account-menu';
+import { mock } from './graph-fixture';
 import { openEditor, contracts, schema, catalog } from './contracts';
 import { expect, test, type Page } from '@playwright/test';
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
@@ -262,6 +263,7 @@ test('@F21 подсветка по запросу, точка ошибки и л
   await button(page, 'Выбрать src').click();
   await button(page, 'Развернуть Lua').click();
   await expect(dialog.locator('[data-token=keyword]').first()).toBeVisible();
+  await checkCodeWindow(page);
   await dialog.getByLabel('Lua', { exact: true }).press('Tab');
   await expect(dialog.getByLabel('Lua', { exact: true })).not.toBeFocused();
   await page.keyboard.press('Escape');
@@ -275,6 +277,7 @@ test('@F21 CEL в параметрах источника сохраняется
   const dialog = page.getByRole('dialog');
   await expect(dialog.locator('[data-token=keyword]').first()).toBeVisible();
   await expect(button(page, 'period_from')).toBeVisible();
+  await checkCodeWindow(page);
   await dialog.getByLabel('Значение when').fill('=false');
   await button(page, 'Свернуть').click();
   await button(page, 'JSON').click();
@@ -355,3 +358,65 @@ test('@R03 повторное чтение совместимости для и�
   await expect(secret.locator('option[value=second]')).toBeEnabled();
   await expect(secret.locator('option[value=first]')).toBeDisabled();
 });
+
+async function checkCodeWindow(page: Page) {
+  const dialog = page.getByRole('dialog');
+  for (const focused of [true, false]) {
+    const collapse = button(page, 'Свернуть');
+    await (focused ? dialog.locator('textarea') : collapse).focus();
+    const box = await collapse.evaluate((button) => {
+      const dialog = button.closest('dialog')!;
+      const editor = dialog.querySelector('textarea')!.parentElement!;
+      const title = dialog.querySelector('h3')!.getBoundingClientRect();
+      const action = button.getBoundingClientRect();
+      const frame = dialog.getBoundingClientRect();
+      const field = editor.getBoundingClientRect();
+      const top = button.parentElement!.getBoundingClientRect().bottom;
+      const bottom = dialog.lastElementChild!.getBoundingClientRect().bottom;
+      return {
+        centers: title.y + title.height / 2 - action.y - action.height / 2,
+        edges: [title.left - field.left, action.right - field.right],
+        sides: field.left - frame.left - (frame.right - field.right),
+        vertical: field.top - top - (frame.bottom - dialog.clientTop - bottom),
+        outline: getComputedStyle(editor).outlineWidth,
+      };
+    });
+    expect(box).toEqual({
+      centers: expect.closeTo(0, 1),
+      edges: [0, 0],
+      sides: 0,
+      vertical: 0,
+      outline: focused ? '2px' : '0px',
+    });
+  }
+}
+
+for (const theme of ['Тёмная', 'Светлая'] as const) {
+  test('@R18 окно SQL · ' + theme, async ({ page }) => {
+    await page.setViewportSize({ width: 1338, height: 1040 });
+    await mock(page, {
+      tables: [
+        { name: 'a', columns: [{ name: 'value', type: 'integer' }], rows: [[1]], row_count: 1 },
+      ],
+    });
+    await open(page, [
+      {
+        id: 'a',
+        component: 'src.postgres',
+        connection: 'db',
+        properties: { query: 'SELECT 1 AS value' },
+      },
+    ]);
+    await accountAction(page, theme);
+    await button(page, 'Развернуть SQL').click();
+    await expect(page.getByRole('dialog').locator('[data-token=keyword]').first()).toBeVisible();
+    await checkCodeWindow(page);
+    await page.setViewportSize({ width: 1280, height: 720 });
+    await checkCodeWindow(page);
+    await button(page, 'Выполнить запрос').click();
+    await expect(page.getByRole('dialog').getByRole('cell')).toHaveText('1');
+    await checkCodeWindow(page);
+    await page.setViewportSize({ width: 1338, height: 1040 });
+    await checkCodeWindow(page);
+  });
+}

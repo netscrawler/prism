@@ -1,8 +1,9 @@
-import { useLayoutEffect, useRef, useState } from 'react';
+import { useMemo, useLayoutEffect, useRef, useState } from 'react';
 import type { Base } from '../../../entities/report-draft';
 import type { ParameterDraft } from '../../../features/report-parameters';
 import { createSubmission } from '../../../features/submit-run';
 import type { readError } from '../../../shared/api';
+import { parameters } from './parameters';
 import { readPreview } from '../api/preview';
 
 type Snapshot = { node: string; edit: number; input: string; time: string };
@@ -86,4 +87,31 @@ export function usePreview(base: Base | undefined, version: number) {
     }
   }
   return { attempt, run, values, remember };
+}
+
+export function useNodePreview(
+  preview: ReturnType<typeof usePreview>,
+  node: string,
+  text: string,
+  edit: number,
+  disabled: boolean,
+) {
+  const { attempt, run } = preview;
+  const form = useMemo(() => {
+    if (disabled) return;
+    const inputs = parameters(text).previewInputs();
+    if (inputs) return { ...inputs, key: JSON.stringify(inputs) };
+  }, [text, disabled]);
+  const [input, setInput] = useState<string | null>(null);
+  const stale =
+    attempt && (attempt.edit !== edit || attempt.node !== node || attempt.input !== input);
+  const start =
+    node && form && input && !attempt?.pending && (stale || !attempt?.error?.canRetry)
+      ? () => run({ node, text, edit, input, time: new Date().toLocaleTimeString('ru-RU') })
+      : undefined;
+  const hint =
+    !disabled && node && (!form || !input)
+      ? 'Проверьте параметры отчёта' + (form ? ' на вкладке «Параметры».' : ' в свойствах.')
+      : undefined;
+  return { ...preview, node, disabled, form, setInput, stale, start, hint };
 }

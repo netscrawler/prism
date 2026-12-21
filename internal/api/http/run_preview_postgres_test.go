@@ -7,12 +7,14 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"testing"
 	"time"
 
 	"prism/internal/auth"
 	"prism/internal/collector"
+	"prism/internal/collector/postgres"
 	"prism/internal/connection"
 	"prism/internal/db/sqlcgen"
 	"prism/internal/export/table"
@@ -131,13 +133,22 @@ func TestPostgresPreviewAdmissionAndArtifact(t *testing.T) {
 func newPreviewFixture(t *testing.T) (*webRunFixture, store.RunSnapshots) {
 	t.Helper()
 
+	return newPreviewWithDSN(t, previewTestDSN)
+}
+
+func newPreviewWithDSN(
+	t *testing.T,
+	dsn secret.String,
+) (*webRunFixture, store.RunSnapshots) {
+	t.Helper()
+
 	var snapshots store.RunSnapshots
 
 	fixture := newWebRunFixtureWithSnapshots(
 		t,
 		2,
 		func(pool *pgxpool.Pool) store.RunSnapshots {
-			snapshots = previewTestSnapshots(t, pool)
+			snapshots = previewTestSnapshots(t, pool, dsn)
 
 			return snapshots
 		},
@@ -284,7 +295,11 @@ func readTestPreview(
 	return w
 }
 
-func previewTestSnapshots(t *testing.T, pool *pgxpool.Pool) store.RunSnapshots {
+func previewTestSnapshots(
+	t *testing.T,
+	pool *pgxpool.Pool,
+	dsn secret.String,
+) store.RunSnapshots {
 	t.Helper()
 
 	ctx := t.Context()
@@ -301,7 +316,7 @@ func previewTestSnapshots(t *testing.T, pool *pgxpool.Pool) store.RunSnapshots {
 		ctx,
 		connection.Postgres,
 		"pg",
-		connection.PostgresConfig{DSN: previewTestDSN},
+		connection.PostgresConfig{DSN: dsn},
 		actor,
 	)
 	require.NoError(t, err)
@@ -332,15 +347,28 @@ func startTestPreviewExecutor(
 ) {
 	t.Helper()
 
+	startPreviewWithSource(
+		t,
+		f,
+		snapshots,
+		previewSource{value: previewTestDSN, extra: "fixture-password"},
+	)
+}
+
+func startPreviewWithSource(
+	t *testing.T,
+	f *webRunFixture,
+	snapshots store.RunSnapshots,
+	pg collector.SourceFetcher,
+) {
+	t.Helper()
+
 	log := slog.New(slog.DiscardHandler)
 	graph, err := pipeline.New(
 		pipeline.Config{Workdir: t.TempDir(), Log: log},
 		map[string]collector.SourceFetcher{
-			"src.postgres": previewSource{
-				value: previewTestDSN,
-				extra: "fixture-password",
-			},
-			"src.http": previewSource{value: previewTestToken},
+			"src.postgres": pg,
+			"src.http":     previewSource{value: previewTestToken},
 		},
 	)
 	require.NoError(t, err)
@@ -583,4 +611,100 @@ func TestF18BranchPreview(t *testing.T) {
 	)
 	require.Len(t, preview.Tables, 1)
 	require.Equal(t, "pg", preview.Tables[0].Name)
+}
+
+// TestPostgresQueryPreview проверяет запрос черновика на настоящем PostgreSQL.
+func TestPostgresQueryPreview(t *testing.T) {
+	dsn := secret.String(os.Getenv("PRISM_TEST_DATABASE_URL"))
+	f, snapshots := newPreviewWithDSN(t, dsn)
+	_, owner := f.account(t, auth.RoleEditor)
+	_, other := f.account(t, auth.RoleAdmin)
+	pg := postgres.New()
+	t.Cleanup(pg.Close)
+	startPreviewWithSource(t, f, snapshots, pg)
+
+	const body = `{"mode":"preview","scope":"branch","node_id":"pg","dsl":{"schema_version":2,"nodes":[
+        {"id":"pg","component":"src.postgres","connection":"pg","properties":{"query":"QUERY"}},
+        {"id":"unused","component":"src.postgres","connection":"pg","properties":{"query":"SELECT 1/0"}}
+    ]}}`
+
+	for _, tc := range []struct {
+		key, query string
+		rows       [][]any
+		code       string
+	}{
+		{"query-preview-one", "SELECT 1 AS value", [][]any{{float64(1)}}, ""},
+		{"query-preview-two", "SELECT 2 AS value", [][]any{{float64(2)}}, ""},
+		{"query-preview-empty", "SELECT 1 AS value WHERE false", [][]any{}, ""},
+		{"query-preview-syntax", "BROKEN_TOKEN 'private-param'", nil, "postgres_syntax_error"},
+		{"query-preview-invalid", "SELECT 'private-param'::int", nil, "run_failed"},
+	} {
+		t.Run(tc.key, func(t *testing.T) {
+			input := strings.Replace(body, "QUERY", tc.query, 1)
+			reply := postTestPreview(f, owner, tc.key, input)
+			require.Equal(
+				t,
+				http.StatusAccepted,
+				reply.Code,
+				reply.Body.String(),
+			)
+
+			id := acceptedRunID(t, reply)
+			url := reply.Header().Get("Location")
+
+			var journal string
+
+			require.Eventually(t, func() bool {
+				journal = readTestPreview(f, owner, url).Body.String()
+
+				return strings.Contains(journal, `"state":"succeeded"`) ||
+					strings.Contains(journal, `"state":"failed"`)
+			}, 8*time.Second, 25*time.Millisecond)
+
+			foreign := readTestPreview(f, other, url)
+			require.Equal(t, http.StatusNotFound, foreign.Code)
+			require.NotContains(t, journal, "BROKEN_TOKEN")
+			require.NotContains(t, journal, "private-param")
+			require.NotContains(t, journal, "SQLSTATE")
+
+			if tc.code != "" {
+				require.Contains(t, journal, `"code":"`+tc.code+`"`)
+				require.Contains(t, journal, `"artifacts":[]`)
+
+				if tc.code == "postgres_syntax_error" {
+					require.Contains(
+						t,
+						journal,
+						`"message":"PostgreSQL syntax error"`,
+					)
+				}
+
+				return
+			}
+
+			download := url + "/artifacts/" + id.String()
+			result := readArtifact(t, f, owner, download, http.StatusOK, "")
+
+			var preview pipeline.PreviewResult
+
+			require.NoError(t, json.Unmarshal(result.Body.Bytes(), &preview))
+			require.Equal(t, []pipeline.TablePreview{
+				{
+					Name: "pg",
+					Columns: []table.Column{
+						{Name: "value", Type: table.Integer},
+					},
+					Rows:     tc.rows,
+					RowCount: len(tc.rows),
+				},
+			}, preview.Tables)
+		})
+	}
+
+	var effects int
+
+	require.NoError(t, f.pool.QueryRow(t.Context(), `
+   select (select count(*) from report_versions) + (select count(*) from delivery_intents)
+  `).Scan(&effects))
+	require.Zero(t, effects)
 }

@@ -28,6 +28,11 @@ func (c *Collector) FetchSource(
 	defer release()
 
 	result, err := t.query(ctx, req.Query, req.Params)
+	pgErr, ok := errors.AsType[*pgconn.PgError](err)
+
+	if ok && pgErr.Code == "42601" {
+		return nil, collector.ErrPostgresSyntax
+	}
 
 	return result, secret.RedactError(err, t.secrets...)
 }

@@ -443,6 +443,8 @@ func safeRunJournalError(code string) (string, string) {
 	switch code {
 	case "sql_failed":
 		return code, "SQL transformation failed"
+	case "postgres_syntax_error":
+		return code, "PostgreSQL syntax error"
 	case "source_failed":
 		return code, "Failed to fetch source data"
 	case "lua_failed", "lua_outputs_mismatch":

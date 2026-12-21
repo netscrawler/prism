@@ -1,35 +1,26 @@
 import { useViewportSize } from '@mantine/hooks';
 import { ChevronDown, ChevronUp, Play } from 'lucide-react';
-import { useMemo, useRef, useState } from 'react';
-import { parameters } from '../model/parameters';
+import { useRef, useState } from 'react';
+import dialogStyles from '../../../shared/ui/ReportReview.module.css';
 import { useSession } from '../../../entities/session';
 import { Parameters } from '../../../features/report-parameters';
 import type { PreviewArtifact } from '../../../shared/api';
 import { RequestId } from '../../../shared/ui/RequestId';
-import type { usePreview } from '../model/usePreview';
+import type { useNodePreview } from '../model/usePreview';
 import { PreviewFrame } from './PreviewFrame';
 import styles from './Graph.module.css';
 
+type NodePreview = ReturnType<typeof useNodePreview>;
 type Props = {
-  preview: ReturnType<typeof usePreview>;
-  node: string;
-  text: string;
-  edit: number;
-  disabled: boolean;
+  preview: NodePreview;
   tables: string[];
   inputs: string[];
   issues: string[];
 };
 
-export function Preview({ preview, node, text, edit, disabled, tables, inputs, issues }: Props) {
-  const { attempt, run, values, remember } = preview;
+export function Preview({ preview, tables, inputs, issues }: Props) {
+  const { attempt, values, remember, node, disabled, form, setInput, stale, start, hint } = preview;
   const me = useSession();
-  const form = useMemo(() => {
-    if (disabled) return;
-    const inputs = parameters(text).previewInputs();
-    if (inputs) return { ...inputs, key: JSON.stringify(inputs) };
-  }, [text, disabled]);
-  const [input, setInput] = useState<string | null>(null);
   const [bottom, setBottom] = useState('Результат');
   const { result, error } = attempt ?? {};
   const { height: viewport } = useViewportSize();
@@ -40,9 +31,6 @@ export function Preview({ preview, node, text, edit, disabled, tables, inputs, i
   const expanded = result || bottom === 'Параметры' || error;
   const clampHeight = (px: number) => Math.max(min, Math.min(max, Math.round(px)));
   const height = clampHeight(manualHeight ?? (expanded ? viewport * 0.32 : min));
-  const stale =
-    attempt && (attempt.edit !== edit || attempt.node !== node || attempt.input !== input);
-  const busy = attempt?.pending;
   const fields = bottom === 'Поля';
   const controls = form && (form.presets || form.fields.length > 0);
   const tabs = ['Результат', 'Поля'];
@@ -98,11 +86,10 @@ export function Preview({ preview, node, text, edit, disabled, tables, inputs, i
         {node && !disabled && (
           <button
             className={styles.preview}
-            disabled={!form || !input || busy}
+            disabled={!start}
             onClick={() => {
-              if (!input) return;
               setBottom('Результат');
-              void run({ node, text, edit, input, time: new Date().toLocaleTimeString('ru-RU') });
+              void start?.();
             }}
           >
             <Play size={13} aria-hidden />
@@ -132,24 +119,8 @@ export function Preview({ preview, node, text, edit, disabled, tables, inputs, i
             />
           </div>
         )}
-        {!disabled && node && (!form || !input) && bottom !== 'Параметры' && (
-          <p>Проверьте параметры отчёта{form ? ' на вкладке «Параметры»' : ' в свойствах'}.</p>
-        )}
-        {error && (
-          <div role="alert" className={styles.error}>
-            {error.message} {error.requestId && <RequestId requestId={error.requestId} />}
-            {error.fields?.map((e, i) => (
-              <p key={i}>
-                {e.path ?? e.field} · {e.message ?? e.code}
-              </p>
-            ))}
-            {(error.canRetry || (attempt?.id && ![403, 404, 410].includes(error.status ?? 0))) && (
-              <button disabled={disabled} onClick={() => void run()}>
-                {attempt?.id ? 'Повторить чтение' : 'Повторить отправку'}
-              </button>
-            )}
-          </div>
-        )}
+        {hint && bottom !== 'Параметры' && <p>{hint}</p>}
+        {error && <PreviewError preview={preview} />}
         {bottom === 'HTML' && result?.artifact.html ? (
           <PreviewFrame html={result.artifact.html} hashes={result.artifact.script_hashes} />
         ) : (
@@ -208,4 +179,45 @@ function Tables({ artifact, fields }: { artifact: PreviewArtifact; fields: boole
       )}
     </table>
   ));
+}
+
+function PreviewError({ preview }: { preview: NodePreview }) {
+  const { attempt, disabled, run } = preview;
+  const error = attempt?.error;
+  if (!error) return null;
+  return (
+    <div role="alert" className={styles.error}>
+      {error.message} {error.requestId && <RequestId requestId={error.requestId} />}
+      {error.fields?.map((e, i) => (
+        <p key={i}>
+          {e.path ?? e.field} · {e.message ?? e.code}
+        </p>
+      ))}
+      {(error.canRetry ?? (attempt?.id && ![403, 404, 410].includes(error.status ?? 0))) && (
+        <button type="button" disabled={disabled} onClick={() => void run()}>
+          {attempt?.id ? 'Повторить чтение' : 'Повторить отправку'}
+        </button>
+      )}
+    </div>
+  );
+}
+
+export function queryPreview(preview: NodePreview) {
+  const { start, hint, attempt, stale } = preview;
+  const current = stale ? undefined : attempt;
+  const status = hint ?? (attempt?.pending ? attempt.status : current?.status);
+  return {
+    action: (
+      <button type="button" className={dialogStyles.primary} disabled={!start} onClick={start}>
+        Выполнить запрос
+      </button>
+    ),
+    result: status && (
+      <div className={styles.queryResult}>
+        <div role="status">{status}</div>
+        {current?.error && <PreviewError preview={preview} />}
+        {current?.result && <Tables artifact={current.result.artifact} fields={false} />}
+      </div>
+    ),
+  };
 }

@@ -5,12 +5,13 @@ import { Confirm } from '../../../shared/ui/Confirm';
 import { context, type ReportValues } from '../model/components';
 import type { GraphNode } from '../model/graph';
 import type { Schema } from '../model/schema';
-import { Code } from '../../../shared/ui/code-editor/Code';
+import { Code, type CodeExtras } from '../../../shared/ui/code-editor/Code';
 import { Connection } from './Connection';
 import { SchemaFields } from './SchemaFields';
 import styles from './NodeForm.module.css';
 
 type Props = {
+  queryPreview?: CodeExtras;
   node: GraphNode;
   nodes: GraphNode[];
   report: ReportValues;
@@ -22,6 +23,7 @@ type Props = {
 };
 
 export function NodeForm({
+  queryPreview,
   node,
   nodes,
   report,
@@ -185,6 +187,7 @@ export function NodeForm({
       )}
       {(sql || postgres || (lua && !library)) && (
         <Code
+          extras={queryPreview}
           language={lua ? 'lua' : 'sql'}
           label={lua ? 'Lua' : 'SQL'}
           value={String(properties[code] ?? '')}

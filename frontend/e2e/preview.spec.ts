@@ -59,6 +59,7 @@ test('@F26 ручной параметр, повтор исходного сни
   await button(page, 'Параметры').click();
   await page.getByLabel('Цена').fill('9007199254740993');
   await start.click();
+  await expect(start).toBeDisabled();
   await button(page, 'Повторить отправку').click();
   await expect(start).toBeDisabled();
   await button(page, 'Опустить узел').click();
@@ -258,4 +259,145 @@ test('@R17 верхняя граница панели меняет высоту 
   await expect(button(page, 'Выбрать a')).toHaveAttribute('aria-pressed', 'true');
   await expect(button(page, 'Отменить')).toBeDisabled();
   expect(requests).toHaveLength(1);
+});
+
+const postgres = {
+  id: 'a',
+  component: 'src.postgres',
+  connection: 'db',
+  properties: { query: 'SELECT 1 AS value' },
+};
+
+test('@R18 выполнение текущего SQL с параметрами без сохранения', async ({ page }) => {
+  const table = {
+    name: 'a',
+    columns: [{ name: 'value', type: 'integer' }],
+    rows: [[1]],
+    row_count: 1,
+  };
+  const requests = await mock(page, { tables: [table] });
+  const writes: string[] = [];
+  page.on('request', (r) => {
+    if (['PUT', 'PATCH'].includes(r.method())) writes.push(r.url());
+  });
+  await open(page, {
+    nodes: [postgres, { id: 'unfinished', component: 'src.http' }],
+    default_period: 'yesterday',
+    parameters: [{ name: 'price', title: 'Цена', required: true, type: 'integer' }],
+  });
+  const dialog = page.getByRole('dialog', { name: 'SQL' });
+  const run = dialog.getByRole('button', { name: 'Выполнить запрос' });
+  await button(page, 'Развернуть SQL').click();
+  await expect(run).toBeDisabled();
+  await expect(dialog.getByText(/параметр/i)).toBeVisible();
+  await button(page, 'Свернуть').click();
+  await button(page, 'Параметры').click();
+  await page.getByLabel('Цена').fill('42');
+  await button(page, 'Развернуть SQL').click();
+  const sql = dialog.getByRole('textbox');
+  for (const value of [1, 2, 0]) {
+    const query = value ? 'SELECT ' + value + ' AS value' : 'SELECT 1 AS value WHERE false';
+    await sql.fill(query);
+    await expect(dialog.getByRole('table')).toHaveCount(0);
+    table.rows = value ? [[value]] : [];
+    table.row_count = table.rows.length;
+    const sent = page.waitForRequest('**/api/v1/runs/preview');
+    await run.click();
+    expect((await sent).postDataJSON()).toMatchObject({
+      scope: 'branch',
+      mode: 'preview',
+      node_id: 'a',
+      period: { preset: 'yesterday' },
+      params: { price: 42 },
+      dsl: { nodes: [{ ...postgres, properties: { query } }, { id: 'unfinished' }] },
+    });
+    await expect(dialog.getByRole('columnheader')).toContainText('value');
+    if (value) await expect(dialog.getByRole('cell')).toHaveText(String(value));
+    else await expect(dialog.getByText(/Нет строк · 0/)).toBeVisible();
+  }
+  await page.route(/\/api\/v1\/runs\/[0-9a-f-]+$/, (r) =>
+    r.fulfill({
+      json: {
+        id: r.request().url().split('/').pop(),
+        mode: 'preview',
+        type: 'preview',
+        state: 'failed',
+        created_at: new Date(),
+        nodes: [],
+        deliveries: [],
+        artifacts: [],
+        error: { code: 'postgres_syntax_error' },
+      },
+    }),
+  );
+  await sql.fill('SELEC 2 AS value');
+  await run.click();
+  await expect(dialog.getByRole('alert')).toContainText(
+    'Синтаксическая ошибка в запросе PostgreSQL',
+  );
+  await expect(dialog.getByRole('table')).toHaveCount(0);
+  await expect(dialog.getByText('Повторить чтение')).toHaveCount(0);
+  await expect(sql).toHaveValue('SELEC 2 AS value');
+  await expect(sql).toBeEditable();
+  expect(writes).toEqual([]);
+  expect(requests).toEqual(Array(4).fill(expect.stringMatching(/runs\/preview$/)));
+});
+
+test('@R18 правка во время запроса, смена подключения и выход', async ({ page }) => {
+  const requests = await mock(page, {
+    tables: [
+      {
+        name: 'a',
+        columns: [{ name: 'value', type: 'string' }],
+        row_count: 150,
+        rows: Array.from({ length: 150 }, (_, i) => [
+          i === 0 ? null : i === 1 ? '' : 'private_value',
+        ]),
+      },
+    ],
+  });
+  let release!: () => void;
+  const wait = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route(
+    '**/api/v1/runs/preview',
+    async (r) => {
+      await wait;
+      await r.fallback();
+    },
+    { times: 1 },
+  );
+  await open(page, { nodes: [postgres], uses_period: false });
+  const dialog = page.getByRole('dialog', { name: 'SQL' });
+  const run = dialog.getByRole('button', { name: 'Выполнить запрос' });
+  const expand = button(page, 'Развернуть SQL');
+  await expand.click();
+  await run.click();
+  await expect(run).toBeDisabled();
+  await dialog.getByRole('textbox').fill('SELECT value FROM orders');
+  release();
+  await expect(run).toBeEnabled();
+  await expect(dialog.getByRole('table')).toHaveCount(0);
+  await run.click();
+  const cells = dialog.getByRole('cell');
+  await expect(cells).toHaveCount(100);
+  await expect(dialog.getByText(/100 из 150/)).toBeVisible();
+  await expect(cells.first()).toHaveText('null');
+  await expect(cells.nth(1)).toHaveText('""');
+  await button(page, 'Свернуть').click();
+  const connection = page.getByLabel('Подключение', { exact: true });
+  await connection.selectOption('');
+  await expand.click();
+  await expect(dialog.getByRole('table')).toHaveCount(0);
+  await button(page, 'Свернуть').click();
+  await connection.selectOption('db');
+  await expand.click();
+  await run.click();
+  await expect(cells).toHaveCount(100);
+  expect(requests).toHaveLength(3);
+  await page.route('**/api/v1/auth/me', (r) => r.fulfill({ status: 401 }));
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await expect(button(page, 'Войти')).toBeVisible();
+  await expect(page.getByText('private_value')).toHaveCount(0);
 });

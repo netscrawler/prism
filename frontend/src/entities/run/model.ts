@@ -61,6 +61,7 @@ const reasons: Record<string, string> = {
   no_recipients: 'Нет получателей',
   nothing_to_deliver: 'Нет результатов для доставки',
   sql_failed: 'Ошибка преобразования SQL',
+  postgres_syntax_error: 'Синтаксическая ошибка в запросе PostgreSQL',
   source_failed: 'Не удалось получить данные источника',
   lua_failed: 'Ошибка преобразования Lua',
   lua_outputs_mismatch: 'Выходы Lua не совпали с ожидаемыми',

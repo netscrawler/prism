@@ -1,9 +1,12 @@
 import { positionCursor } from './positionCursor';
 import { Maximize2 } from 'lucide-react';
-import { useId, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { type ReactNode, useId, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import styles from './Code.module.css';
 
+export type CodeExtras = { action: ReactNode; result: ReactNode };
+
 type Props = {
+  extras?: CodeExtras;
   required?: boolean;
   name?: string;
   language: 'sql' | 'lua' | 'cel';
@@ -84,11 +87,13 @@ export function Code(props: Props) {
                   : 'Загружаем подсветку…'}
               </span>
             )}
+            {props.extras?.action}
             <button type="button" onClick={() => dialog.current?.close()}>
               Свернуть
             </button>
           </div>
           <Expanded {...props} required={required} tokenize={tokens?.tokenize} />
+          {props.extras?.result}
         </dialog>
       )}
     </section>

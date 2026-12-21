@@ -14,6 +14,9 @@ import (
 // ErrSourceSecretUnavailable означает, что запрошенный секрет источника недоступен.
 var ErrSourceSecretUnavailable = errors.New("source secret is unavailable")
 
+// ErrPostgresSyntax обозначает SQLSTATE 42601 без текста запроса и данных драйвера.
+var ErrPostgresSyntax = errors.New("PostgreSQL syntax error")
+
 // SourceRequest содержит принятый снимок подключения и параметры запроса узла.
 type SourceRequest struct {
 	Connection  connection.Entry
