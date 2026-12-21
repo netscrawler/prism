@@ -71,9 +71,9 @@ test('@F36 ошибка шаблона, несовместимый чат, MAX �
     }),
   );
   await channel.selectOption('email');
-  await page.getByLabel('Адресаты').fill('to@example.org');
-  await page.getByLabel('Тема письма').fill('Новости');
-  const body = page.getByLabel('Шаблон письма');
+  await page.getByLabel('Получатели *').fill('to@example.org');
+  await page.getByLabel('Тема *').fill('Новости');
+  const body = page.getByLabel('Тело письма');
   await body.fill('<img id="unsafe">{{');
   await submit.click();
   await page.getByRole('button', { name: /Ошибка шаблона/ }).click();
@@ -118,6 +118,7 @@ test('@F36 PUT показывает затронутые отчёты', async ({
   await page.getByLabel('Путь SMB').fill('/logs');
   await submit.click();
   await expect(page).toHaveURL('/recipients/' + id);
+  await expect(page.getByText('Ревизия 1')).toBeVisible();
   await expect(page.getByLabel('Путь SMB')).toHaveValue('/logs');
   await page.getByLabel('Путь SMB').fill('/new');
   await page.getByRole('button', { name: 'Сохранить', exact: true }).click();
@@ -188,14 +189,81 @@ test('@F36 зритель не получает данные по прямой �
   expect(reads).toBe(0);
 });
 
+test('@R22 пояснение над полями всех каналов, письмо в одну колонку', async ({ page }) => {
+  await create(page);
+  const hint = page.getByText('* Обязательные поля', { exact: true });
+  for (const width of [1280, 360]) {
+    await page.setViewportSize({ width, height: 800 });
+    for (const channel of ['tg', 'max', 'smb', 'email']) {
+      await page.getByLabel('Канал').selectOption(channel);
+      await expect(hint).toHaveCount(1);
+      expect((await hint.boundingBox())!.y).toBeLessThan(
+        (await page.getByLabel('Имя *').boundingBox())!.y,
+      );
+    }
+    const fields = page.locator('form').getByRole('textbox');
+    await expect(fields).toHaveCount(5);
+    const boxes = await fields.evaluateAll((nodes) =>
+      nodes.slice(1).map((node) => node.parentElement!.getBoundingClientRect()),
+    );
+    for (const [i, box] of boxes.entries()) {
+      if (i) expect(box.y).toBeGreaterThan(boxes[i - 1]!.bottom);
+      expect(box.width).toBeCloseTo(boxes[0]!.width, 0);
+    }
+    const address = 'a'.repeat(60) + '@example.org';
+    const dest = page.getByLabel('Получатели *');
+    await dest.fill(address);
+    await dest.press('Enter');
+    await expect(page.getByText(address, { exact: true })).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+      width,
+    );
+  }
+});
+
+test('@R22 обязательные поля, ошибки адресов и переход к полям без потери ввода', async ({
+  page,
+}) => {
+  const submit = await create(page);
+  await page.getByLabel('Канал').selectOption('email');
+  await submit.click();
+  const dest = page.getByLabel('Получатели *');
+  const copy = page.getByLabel('Копия');
+  const subject = page.getByLabel('Тема *');
+  await expect(dest).toHaveAttribute('aria-invalid', 'true');
+  await expect(subject).toHaveAttribute('aria-invalid', 'true');
+  await page.route(api, (r) =>
+    r.fulfill({
+      status: 422,
+      json: {
+        error: 'validation_failed',
+        fields: ['dest', 'copy'].map((key) => ({ path: '/email/' + key, code: 'invalid' })),
+      },
+    }),
+  );
+  await dest.fill('bad-dest');
+  await subject.fill('Отчёт');
+  await copy.fill('bad-copy');
+  await submit.click();
+  for (const field of [dest, copy]) {
+    await expect(field).toHaveAttribute('aria-invalid', 'true');
+    await page.getByRole('button', { name: field === dest ? /^Получатели ·/ : /^Копия ·/ }).click();
+    await expect(field).toBeFocused();
+  }
+  await expect(subject).toHaveValue('Отчёт');
+  await expect(page.getByText('bad-dest', { exact: true })).toBeVisible();
+  await expect(page.getByText('bad-copy', { exact: true })).toBeVisible();
+});
+
 for (const type of ['tg', 'max', 'email']) {
   test('@F36 создание и правка ' + type + ' с полным набором полей', async ({ page }) => {
     const submit = await create(page);
+    const cleanup = page.getByLabel(type === 'tg' ? 'Очищать в конце дня' : 'Удалять в конце дня');
     const email = {
       dest: ['to@example.org', 'other@example.org'],
-      copy: ['cc@example.org'],
+      copy: ['cc@example.org', 'another.long.cc2@example.org'],
       subject: 'Утро',
-      body: 'Добрый день',
+      body: 'Добрый день!\n\n{{.Name}}',
     };
     const input =
       type === 'email'
@@ -234,15 +302,41 @@ for (const type of ['tg', 'max', 'email']) {
     });
     await page.getByLabel('Канал').selectOption(type);
     if (type === 'email') {
-      await page.getByLabel('Адресаты').fill(email.dest.join('\n'));
-      await page.getByLabel('Копии').fill(email.copy.join('\n'));
-      await page.getByLabel('Тема письма').fill(email.subject);
-      await page.getByLabel('Шаблон письма').fill(email.body);
+      const dest = page.getByLabel('Получатели *');
+      for (const address of [...email.dest, email.dest[0]!]) {
+        await dest.fill(address);
+        await dest.press('Enter');
+      }
+      const remove = page.getByRole('button', { name: /Удалить.*to@example.org/ });
+      await expect(remove).toHaveCount(2);
+      await remove.last().press('Enter');
+      await expect(dest).toBeFocused();
+      const copy = page.getByLabel('Копия');
+      await copy.evaluate((field, addresses) => {
+        const clipboardData = new DataTransfer();
+        clipboardData.setData('text/plain', addresses.join('\r\n'));
+        field.dispatchEvent(
+          new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }),
+        );
+      }, email.copy);
+      await page.getByLabel('Тема *').fill(email.subject);
+      await page.getByLabel('Тело письма').fill(email.body);
+      await page.setViewportSize({ width: 360, height: 800 });
+      const extra = 'b'.repeat(50) + '@example.org';
+      await dest.fill(extra);
+      await page
+        .getByRole('button', { name: /Удалить.*another.long.cc2@example.org/ })
+        .click({ delay: 140 });
+      await expect(copy).toBeFocused();
+      await expect(page.getByText(extra, { exact: true })).toBeVisible();
+      await page.getByRole('button', { name: 'Удалить ' + extra }).click();
+      await expect(dest).toBeFocused();
+      await copy.fill(email.copy[1]!);
     } else {
       await page
         .getByRole('combobox', { name: /^Чат/ })
         .selectOption(type === 'tg' ? tg.id : max.id);
-      await page.getByLabel('Удалять в конце дня').check();
+      await cleanup.check();
       if (type === 'tg') {
         const thread = page.getByLabel('ID темы');
         await thread.fill('2147483648');
@@ -255,11 +349,19 @@ for (const type of ['tg', 'max', 'email']) {
     await expect(page).toHaveURL('/recipients/' + id);
     await expect(page.getByLabel('Канал')).toBeDisabled();
     await expect(page.getByLabel('Имя')).not.toBeEditable();
-    if (type === 'email') await page.getByLabel('Тема письма').fill('Вечер');
-    else await page.getByLabel('Удалять в конце дня').uncheck();
+    if (type === 'email') {
+      for (const address of [...email.dest, ...email.copy])
+        await expect(page.getByText(address, { exact: true })).toBeVisible();
+      await expect(page.getByLabel('Тело письма')).toHaveValue(email.body);
+      await page.getByLabel('Тема *').fill('Вечер');
+    } else {
+      await expect(cleanup).toBeChecked();
+      await cleanup.uncheck();
+    }
     await page.getByRole('button', { name: 'Сохранить', exact: true }).click();
     await expect(page.getByText('Ревизия 2')).toBeVisible();
     expect(saved).toBe(true);
+    if (type !== 'email') await expect(cleanup).not.toBeChecked();
   });
 }
 
@@ -401,8 +503,10 @@ test('@F36 без управления рассылками поля письм�
     }),
   );
   await page.goto('/recipients/' + id);
-  await expect(page.getByLabel('Шаблон письма')).toHaveValue('Итоги дня');
-  for (const label of ['Адресаты', 'Копии', 'Тема письма', 'Шаблон письма'])
+  await expect(page.getByLabel('Тело письма')).toHaveValue('Итоги дня');
+  await expect(page.getByText('to@example.org', { exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: /Удалить.*@/ })).toHaveCount(0);
+  for (const label of ['Получатели *', 'Копия', 'Тема *', 'Тело письма'])
     await expect(page.getByLabel(label)).not.toBeEditable();
 });
 

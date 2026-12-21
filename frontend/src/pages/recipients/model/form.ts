@@ -1,6 +1,11 @@
 import type { Recipient, RecipientInput } from '../../../shared/api';
 import type { Failure } from '../api/recipients';
 
+// Последняя строка хранит незавершённый ввод, предыдущие показаны плашками.
+export function addressLines(items: string[], draft = '') {
+  return [...items, draft].join('\n');
+}
+
 export function values(recipient?: Recipient) {
   return {
     name: recipient?.name ?? '',
@@ -8,8 +13,8 @@ export function values(recipient?: Recipient) {
     chat_id: recipient?.chat_id ?? '',
     thread_id: String(recipient?.thread_id ?? ''),
     need_delete_after_end_of_day: recipient?.need_delete_after_end_of_day ?? false,
-    dest: recipient?.email?.dest.join('\n') ?? '',
-    copy: recipient?.email?.copy?.join('\n') ?? '',
+    dest: addressLines(recipient?.email?.dest ?? []),
+    copy: addressLines(recipient?.email?.copy ?? []),
     subject: recipient?.email?.subject ?? '',
     body: recipient?.email?.body ?? '',
     remote_path: recipient?.remote_path ?? '',
@@ -18,7 +23,7 @@ export function values(recipient?: Recipient) {
 
 export type Values = ReturnType<typeof values>;
 
-function addresses(text: string) {
+export function addresses(text: string) {
   return text
     .split('\n')
     .map((line) => line.trim())
@@ -56,7 +61,7 @@ export function issuesFor(input: Values, validate: boolean, failure?: Failure) {
     if (key === 'chat_id') message = 'Выберите существующий чат выбранного канала.';
     if (key === 'thread_id' && input.type === 'max') message = 'MAX не поддерживает темы.';
     if (key === 'dest' || key === 'copy')
-      message = 'Укажите по одному адресу в строке без имени получателя.';
+      message = 'Проверьте адреса электронной почты. Укажите их без имён.';
     if (message === 'Invalid email template')
       message = 'Ошибка шаблона. Проверьте синтаксис выражений.';
     return { key, message };

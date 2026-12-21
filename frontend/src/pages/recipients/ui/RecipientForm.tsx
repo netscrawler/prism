@@ -1,4 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
+import { X } from 'lucide-react';
 import { Fragment } from 'react';
 import { Link } from 'react-router';
 import { useSessionState } from '../../../entities/session';
@@ -8,23 +9,31 @@ import { linkTo } from '../../../shared/routes';
 import { RequestId } from '../../../shared/ui/RequestId';
 import form from '../../../shared/ui/ResourceForm.module.css';
 import styles from '../../../shared/ui/Resource.module.css';
-import { values, type issuesFor, type Values } from '../model/form';
+import { addressLines, addresses, values, type issuesFor, type Values } from '../model/form';
 import css from './RecipientForm.module.css';
 
-const labels = {
-  name: 'Имя',
-  type: 'Канал',
-  chat_id: 'Чат',
-  thread_id: 'ID темы',
-  need_delete_after_end_of_day: 'Удалять в конце дня',
-  dest: 'Адресаты',
-  copy: 'Копии',
-  subject: 'Тема письма',
-  body: 'Шаблон письма',
-  remote_path: 'Путь SMB',
-};
+// Иначе при потере фокуса новая плашка может сдвинуть кнопку до отпускания мыши.
+function keepAddressFocus(event: React.MouseEvent<HTMLButtonElement>) {
+  if (document.activeElement?.matches('input[inputmode="email"]')) event.preventDefault();
+}
+
+function labelsFor(type: Values['type']) {
+  return {
+    name: 'Имя',
+    type: 'Канал',
+    chat_id: 'Чат',
+    thread_id: 'ID темы',
+    need_delete_after_end_of_day: type === 'tg' ? 'Очищать в конце дня' : 'Удалять в конце дня',
+    dest: 'Получатели',
+    copy: 'Копия',
+    subject: 'Тема',
+    body: 'Тело письма',
+    remote_path: 'Путь SMB',
+  };
+}
 
 export function Differences({ input, current }: { input: Values; current: Values }) {
+  const labels = labelsFor(input.type);
   const keys = (Object.keys(labels) as (keyof Values)[]).filter(
     (key) => input[key] !== current[key],
   );
@@ -75,6 +84,7 @@ export function RecipientForm({
   onChange,
   onSave,
 }: Props) {
+  const labels = labelsFor(input.type);
   const { version, state, clearFailure } = useSessionState();
   const chatPath = '/api/v1/chats';
   const denied = state.failure?.path === chatPath;
@@ -110,14 +120,83 @@ export function RecipientForm({
       )
     );
   }
-  function text(
-    key: Exclude<keyof Values, 'type' | 'chat_id' | 'need_delete_after_end_of_day'>,
-    rows?: number,
-  ) {
+  function addressField(key: 'dest' | 'copy') {
+    const props = field(key);
+    const items = input[key].split('\n');
+    const draft = items.pop()!;
+    function update(value: string) {
+      onChange({ ...input, [key]: value });
+    }
+    function commit() {
+      if (draft) update(addressLines(addresses(input[key])));
+    }
+    return (
+      <div>
+        <label htmlFor={props.id}>
+          {labels[key]}
+          {key === 'dest' && ' *'}
+        </label>
+        <div className={css.addresses}>
+          {items.map((address, index) => (
+            <span className={css.address} key={index}>
+              <span>{address}</span>
+              {writable && (
+                <button
+                  type="button"
+                  aria-label={'Удалить ' + address}
+                  onMouseDown={keepAddressFocus}
+                  onClick={() => {
+                    document.getElementById(props.id)?.focus();
+                    const other = key === 'dest' ? 'copy' : 'dest';
+                    onChange({
+                      ...input,
+                      [other]: addressLines(addresses(input[other])),
+                      [key]: addressLines(
+                        items.filter((_, i) => i !== index),
+                        draft,
+                      ),
+                    });
+                  }}
+                >
+                  <X size={15} aria-hidden />
+                </button>
+              )}
+            </span>
+          ))}
+          <input
+            {...props}
+            inputMode="email"
+            readOnly={!writable}
+            aria-required={key === 'dest'}
+            value={draft}
+            placeholder={writable ? 'Введите адрес и нажмите Enter' : undefined}
+            onChange={(event) => update(addressLines(items, event.target.value))}
+            onKeyDown={(event) => {
+              if (event.key === 'Enter' && !event.nativeEvent.isComposing) {
+                event.preventDefault();
+                commit();
+              }
+            }}
+            onBlur={commit}
+            onPaste={(event) => {
+              const text = event.clipboardData.getData('text');
+              if (!writable || !/[\r\n]/.test(text)) return;
+              event.preventDefault();
+              const { selectionStart, selectionEnd } = event.currentTarget;
+              const pasted = draft.slice(0, selectionStart!) + text + draft.slice(selectionEnd!);
+              update(addressLines([...items, ...addresses(pasted)]));
+            }}
+          />
+        </div>
+        {message(key)}
+      </div>
+    );
+  }
+  function text(key: 'name' | 'thread_id' | 'subject' | 'body' | 'remote_path', rows?: number) {
     const props = {
       ...field(key),
       readOnly: !writable || (key === 'name' && !create),
-      required: ['name', 'dest', 'subject', 'remote_path'].includes(key),
+      required: ['name', 'subject', 'remote_path'].includes(key),
       value: input[key],
       onChange: (event: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) =>
         onChange({ ...input, [key]: event.target.value }),
@@ -147,6 +226,7 @@ export function RecipientForm({
         if (writable && !blocked && !pending && !invalidChat) onSave();
       }}
     >
+      {writable && <p>* Обязательные поля</p>}
       {issues.length > 0 && (
         <ul>
           {issues.map(({ key, message }, index) => (
@@ -266,7 +346,7 @@ export function RecipientForm({
                     onChange({ ...input, need_delete_after_end_of_day: event.target.checked })
                   }
                 />
-                Удалять в конце дня
+                {labels.need_delete_after_end_of_day}
               </label>
               {message('need_delete_after_end_of_day')}
             </div>
@@ -274,11 +354,8 @@ export function RecipientForm({
         )}
         {input.type === 'email' && (
           <>
-            <p>Укажите по одному адресу в строке, без имени получателя.</p>
-            <div className={form.row}>
-              {text('dest', 3)}
-              {text('copy', 3)}
-            </div>
+            {addressField('dest')}
+            {addressField('copy')}
             {text('subject')}
             {text('body', 7)}
           </>
@@ -286,10 +363,15 @@ export function RecipientForm({
         {input.type === 'smb' && text('remote_path')}
         {writable && (
           <div className={form.actions}>
-            <button type="submit" className={form.save} disabled={blocked || invalidChat}>
+            <button
+              type="submit"
+              className={form.save}
+              disabled={blocked || invalidChat}
+              onMouseDown={keepAddressFocus}
+              onClick={(event) => event.currentTarget.focus()}
+            >
               {create ? 'Создать получателя' : 'Сохранить'}
             </button>
-            <p>* Обязательные поля</p>
           </div>
         )}
       </fieldset>
