@@ -6,7 +6,7 @@ import {
   CalendarClock,
   MessageSquare,
   Send,
-  FileCode2,
+  ChevronRight,
   LockKeyhole,
   Files,
   History,
@@ -204,6 +204,8 @@ function SessionPage({
       ? state.failure
       : undefined;
 
+  const library = 'Библиотека элементов';
+  const trailTitle = page === 'scripts' ? library + ' / Lua' : title;
   const links = (
     <nav className={styles.sidebar} aria-label="Навигация кабинета">
       {me &&
@@ -213,17 +215,27 @@ function SessionPage({
             '/reports': Files,
             '/runs': History,
             '/secrets': LockKeyhole,
-            '/scripts': FileCode2,
+            '/scripts': ChevronRight,
             '/chats': MessageSquare,
             '/crons': CalendarClock,
             '/alert-rules': Bell,
             '/recipients': Send,
           }[path];
-          return (
+          const link = (
             <NavLink key={path} to={path} onClick={() => drawer.current?.close()}>
-              <Icon aria-hidden size={15} />
+              {path !== '/scripts' && <Icon aria-hidden size={15} />}
               {label}
             </NavLink>
+          );
+          if (path !== '/scripts') return link;
+          return (
+            <details key={path} open={page === 'scripts'}>
+              <summary>
+                <Icon aria-hidden size={15} />
+                {library}
+              </summary>
+              {link}
+            </details>
           );
         })}
     </nav>
@@ -275,8 +287,8 @@ function SessionPage({
           ))}
         {page !== 'login' && brand}
         {title && (
-          <span className={styles.trail}>
-            {page === 'report' ? <span ref={setTrail} /> : title}
+          <span className={styles.trail} data-library={page === 'scripts' || undefined}>
+            {page === 'report' ? <span ref={setTrail} /> : trailTitle}
           </span>
         )}
         {account ? (

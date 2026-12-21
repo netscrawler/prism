@@ -271,7 +271,7 @@ button {
   border-right: 1px solid var(--rule);
 }
 
-.sidebar a,
+.sidebar :is(a, summary),
 .account :is(a, button) {
   display: flex;
   align-items: center;
@@ -298,7 +298,16 @@ button {
   background: var(--bg3);
 }
 
-.sidebar a:hover {
+.sidebar summary {
+  cursor: pointer;
+}
+.sidebar details[open] summary svg {
+  transform: rotate(90deg);
+}
+.sidebar details a {
+  padding-left: 35px;
+}
+.sidebar :is(a, summary):hover {
   background: var(--bg2);
 }
 .sidebar a[aria-current],
@@ -407,7 +416,7 @@ body:has(.drawer[open]) {
 
 @media (max-width: 767px) {
   :where(button, summary, a),
-  .sidebar a,
+  .sidebar :is(a, summary),
   .account :is(a, button) {
     min-height: 44px;
     min-width: 44px;
@@ -441,6 +450,9 @@ body:has(.drawer[open]) {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+.trail[data-library] {
+  white-space: normal;
 }
 .header :is(.theme, .identity) {
   flex-shrink: 0;

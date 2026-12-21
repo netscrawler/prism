@@ -79,7 +79,7 @@ const sections = {
     origin: { fromChats: true },
   },
   scripts: {
-    title: 'Скрипты Lua',
+    title: 'Lua',
     create: 'Создать скрипт',
     search: 'Имя скрипта',
     loading: 'Загружаем скрипты…',

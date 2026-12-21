@@ -72,7 +72,7 @@ export const navigation = [
   { path: '/crons', label: 'Расписания', action: 'read_delivery' },
   { path: '/alert-rules', label: 'Оповещения', action: 'read_delivery' },
   { path: '/chats', label: 'Чаты', action: 'read_delivery' },
-  { path: '/scripts', label: 'Скрипты Lua', action: 'read_resources' },
+  { path: '/scripts', label: 'Lua', action: 'read_resources' },
   { path: '/runs', label: 'Запуски', action: 'own_runs' },
 ] as const satisfies readonly Page[];
 

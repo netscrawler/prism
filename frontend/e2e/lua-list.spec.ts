@@ -11,7 +11,7 @@ const script = {
   usage: [{ report_id: '42', report_name: 'Продажи', archived: true }],
 };
 
-test('@F34 поиск и возврат из карточки на страницу каталога', async ({ page }) => {
+test('@F34 @R26 поиск и возврат из карточки на страницу каталога', async ({ page }) => {
   await session(page);
   await page.route('**' + api + '*', (r) => {
     const params = new URL(r.request().url()).searchParams;
@@ -38,7 +38,17 @@ test('@F34 поиск и возврат из карточки на страни�
   await expect(row.getByRole('cell').last()).toHaveText('3');
   await link.click();
   await expect(page.getByRole('heading', { name: script.name })).toBeVisible();
-  await button(page, 'К скриптам').click();
+  await page.route('**' + api + '/' + id + '/versions?*', (r) =>
+    r.fulfill({ json: { items: [], total: 0 } }),
+  );
+  await button(page, 'История версий').click();
+  await expect(page.getByText('История пуста.')).toBeVisible();
+  await expect(page.getByRole('banner')).toContainText('Библиотека элементов / Lua');
+  await expect(page.getByRole('link', { name: 'Lua', exact: true })).toHaveAttribute(
+    'aria-current',
+    'page',
+  );
+  await button(page, 'К списку Lua').click();
   await expect(search).toHaveValue('day');
   await expect(link).toBeFocused();
   await expect(button(page, 'Далее')).toBeDisabled();
@@ -58,22 +68,23 @@ test('@F34 повтор после ошибки каталога', async ({ page
   await expect(page.getByText('Скриптов пока нет.')).toBeVisible();
 });
 
-test('@F34 зритель не получает данные списка и карточки', async ({ page }) => {
+test('@F34 @R26 зритель не получает данные списка и карточки', async ({ page }) => {
   await session(page, 'viewer');
   await page.route('**/api/v1/reports*', (r) => r.fulfill({ json: { items: [], total: 0 } }));
   const requests: string[] = [];
   page.on('request', (request) => {
     if (request.url().includes(api)) requests.push(request.url());
   });
-  for (const path of ['/scripts', '/scripts/' + id]) {
+  for (const path of ['/scripts', '/scripts/new', '/scripts/' + id]) {
     await page.goto(path);
     await expect(page).toHaveURL('/reports');
+    await expect(page.getByText('Библиотека элементов')).toHaveCount(0);
     await expect(page.locator('a[href="/scripts"]')).toHaveCount(0);
   }
   expect(requests).toEqual([]);
 });
 
-test('@F34 потеря доступа закрывает код и несохранённый ввод', async ({ page }) => {
+test('@F34 @R26 потеря доступа закрывает код и несохранённый ввод', async ({ page }) => {
   await session(page, 'admin');
   const code = '-- private-library-code';
   await page.route('**' + api + '/' + id, (r) =>
@@ -86,6 +97,7 @@ test('@F34 потеря доступа закрывает код и несохр
   await session(page, 'viewer');
   await page.evaluate(() => window.dispatchEvent(new Event('focus')));
   await expect(page).toHaveURL('/reports');
+  await expect(page.getByText('Библиотека элементов')).toHaveCount(0);
   await expect(field).toHaveCount(0);
   await expect(page.getByRole('dialog')).toHaveCount(0);
   expect(

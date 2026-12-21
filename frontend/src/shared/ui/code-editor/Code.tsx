@@ -13,6 +13,7 @@ type Props = {
   name?: string;
   language: 'sql' | 'lua' | 'cel';
   label: string;
+  description?: string;
   value: string;
   onChange: (value: string) => void;
   hints: string[];
@@ -22,6 +23,7 @@ type Props = {
 
 export function Code(props: Props) {
   const { label, value, onChange, readOnly, error } = props;
+  const descriptionId = useId();
   const required = props.required ?? props.language !== 'cel';
   const dialog = useRef<HTMLDialogElement>(null);
   const expand = useRef<HTMLButtonElement>(null);
@@ -45,31 +47,31 @@ export function Code(props: Props) {
   }, [open, tokens]);
   return (
     <section className={styles.code}>
-      <div className={styles.bar}>
-        <span>
-          {label}
-          {required ? ' *' : ''}
-        </span>
-        <button
-          ref={expand}
-          type="button"
-          aria-label={'Развернуть ' + label}
-          onClick={() => setOpen(true)}
-        >
-          <Maximize2 size={14} />
-        </button>
-      </div>
+      <span>
+        {label}
+        {required ? ' *' : ''}
+      </span>
+      {props.description && <p id={descriptionId}>{props.description}</p>}
       <textarea
         required={required}
         name={props.name}
         data-code=""
         aria-label={label}
+        aria-describedby={props.description ? descriptionId : undefined}
         spellCheck={false}
         rows={4}
         readOnly={readOnly}
         value={value}
         onChange={(e) => onChange(e.target.value)}
       />
+      <button
+        ref={expand}
+        type="button"
+        aria-label={'Развернуть ' + label}
+        onClick={() => setOpen(true)}
+      >
+        <Maximize2 size={14} />
+      </button>
       {open && (
         <dialog
           className={styles.dialog}

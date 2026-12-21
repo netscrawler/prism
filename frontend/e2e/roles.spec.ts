@@ -128,11 +128,10 @@ for (const [role, permissions] of roles) {
     await page.goto('/reports');
     await expect(empty).toBeVisible();
     const menu = page.getByRole('navigation', { name: 'Навигация кабинета' });
+    await expect(menu.getByText('Библиотека элементов')).toHaveCount(edit ? 1 : 0);
     await expect(menu.getByRole('link')).toHaveText([
       'Отчёты',
-      ...(edit
-        ? ['HTTP-секреты', 'Получатели', 'Расписания', 'Оповещения', 'Чаты', 'Скрипты Lua']
-        : []),
+      ...(edit ? ['HTTP-секреты', 'Получатели', 'Расписания', 'Оповещения', 'Чаты'] : []),
       'Запуски',
     ]);
     await expect(menu.getByRole('button', { name: 'Выйти' })).toHaveCount(0);

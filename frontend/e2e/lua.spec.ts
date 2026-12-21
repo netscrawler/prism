@@ -46,7 +46,7 @@ test('@F34 ошибка компиляции переводит курсор н�
     r.fulfill({ headers: { ETag: '"1"' }, json: { ...script, name: draft.name, code } }),
   );
   await page.goto('/scripts');
-  await expect(page.getByRole('heading', { name: 'Скрипты Lua' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Lua', exact: true })).toBeVisible();
   await page.getByRole('link', { name: 'Создать скрипт' }).click();
   const field = page.getByLabel('Код Lua', { exact: true });
   await page.getByLabel('Имя').fill(draft.name);
@@ -310,7 +310,7 @@ test('@F34 создание и удаление обновляют список 
   await page.getByLabel('Код Lua', { exact: true }).fill(code);
   await button(page, 'Создать').click();
   await expect(page.getByRole('heading', { name: script.name })).toBeVisible();
-  await button(page, 'К скриптам').click();
+  await button(page, 'К списку Lua').click();
   await expect(link).toBeVisible();
   await page.goBack();
   await graph();
@@ -405,3 +405,56 @@ test('@F34 конфликт удаления без локальных прав�
   await expect(page).toHaveURL('/scripts');
   expect(tags).toEqual(['"v1"', '"v3"']);
 });
+
+test('@R26 создание и возврат к списку Lua', async ({ page }) => {
+  await session(page, 'admin');
+  await page.goto('/scripts');
+  const create = page.getByRole('link', { name: 'Создать скрипт' });
+  await create.click();
+  await expect(page).toHaveURL('/scripts/new');
+  await expect(page.getByRole('banner')).toContainText('Библиотека элементов / Lua');
+  await expect(page.getByRole('heading', { name: 'Новый скрипт Lua' })).toBeVisible();
+  await button(page, 'К списку Lua').click();
+  await expect(create).toBeFocused();
+});
+
+for (const [path, width] of [
+  ['new', 360],
+  [id, 1280],
+] as const) {
+  test('@R26 порядок полей и подсказка Lua при ширине ' + width, async ({ page }) => {
+    await session(page, 'admin');
+    await page.setViewportSize({ width, height: 800 });
+    await page.goto('/scripts/' + path);
+    const comment = page.getByLabel('Комментарий');
+    if (path === 'new') {
+      await expect(page.getByText('После создания изменить имя нельзя.')).toBeVisible();
+      await page.getByLabel('Имя *').press('Tab');
+      await expect(comment).toBeFocused();
+    } else {
+      await expect(page.getByRole('heading', { name: script.name })).toBeVisible();
+      await expect(page.getByLabel('Имя *')).toHaveCount(0);
+    }
+    const field = page.getByLabel('Код Lua', { exact: true });
+    const note = 'Проверка компилирует код без исполнения.';
+    const hint = page.getByText(note, { exact: true });
+    await expect(hint).toHaveCount(1);
+    const label = page.getByText('Код Lua', { exact: true });
+    const bounds = await hint.boundingBox();
+    expect((await label.boundingBox())!.y).toBeGreaterThan((await comment.boundingBox())!.y);
+    expect(bounds!.y).toBeGreaterThan((await label.boundingBox())!.y);
+    expect(bounds!.y + bounds!.height).toBeLessThanOrEqual((await field.boundingBox())!.y);
+    await expect(field).toHaveAccessibleDescription(note);
+    await comment.press('Tab');
+    await expect(field).toBeFocused();
+    await page.keyboard.press('Tab');
+    const expand = button(page, 'Развернуть Код Lua');
+    await expect(expand).toBeFocused();
+    await expand.press('Enter');
+    await expect(page.getByRole('dialog')).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(expand).toBeFocused();
+    await button(page, 'К списку Lua').click();
+    await expect(page).toHaveURL('/scripts');
+  });
+}

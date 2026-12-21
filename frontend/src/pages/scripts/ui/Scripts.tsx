@@ -199,7 +199,7 @@ function ScriptCard({ id, admin }: { id: string; admin: boolean }) {
     <div ref={mounted}>
       <header className={styles.row}>
         <button disabled={busy} onClick={() => void back()}>
-          <ArrowLeft size={15} aria-hidden />К скриптам
+          <ArrowLeft size={15} aria-hidden />К списку Lua
         </button>
         <h2>{create ? 'Новый скрипт Lua' : script?.name}</h2>
         {script && <span>Ревизия {script.revision}</span>}
@@ -324,9 +324,24 @@ function ScriptCard({ id, admin }: { id: string; admin: boolean }) {
                     <p>После создания изменить имя нельзя.</p>
                   </div>
                 )}
+                {admin && (
+                  <div>
+                    <label>
+                      Комментарий
+                      <input
+                        name="comment"
+                        value={comment}
+                        onChange={(e) => setComment(e.target.value)}
+                        aria-invalid={issues.some((item) => item.key === 'comment')}
+                      />
+                    </label>
+                    {messages('comment')}
+                  </div>
+                )}
                 <Code
                   language="lua"
                   label="Код Lua"
+                  description={admin ? 'Проверка компилирует код без исполнения.' : undefined}
                   name="code"
                   value={code}
                   hints={[]}
@@ -349,26 +364,11 @@ function ScriptCard({ id, admin }: { id: string; admin: boolean }) {
                 )}
                 {messages('code')}
                 {admin ? (
-                  <>
-                    <div>
-                      <label>
-                        Комментарий
-                        <input
-                          name="comment"
-                          value={comment}
-                          onChange={(e) => setComment(e.target.value)}
-                          aria-invalid={issues.some((item) => item.key === 'comment')}
-                        />
-                      </label>
-                      {messages('comment')}
-                    </div>
-                    <div className={form.actions}>
-                      <button type="submit" className={form.save} disabled={blocked}>
-                        {create ? 'Создать' : 'Сохранить'}
-                      </button>
-                      <p>Проверка компилирует код без исполнения.</p>
-                    </div>
-                  </>
+                  <div className={form.actions}>
+                    <button type="submit" className={form.save} disabled={blocked}>
+                      {create ? 'Создать' : 'Сохранить'}
+                    </button>
+                  </div>
                 ) : (
                   <p>Только чтение. Изменять и удалять скрипты может администратор.</p>
                 )}

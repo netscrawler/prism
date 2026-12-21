@@ -340,3 +340,28 @@ for (const role of ['viewer', 'editor', 'admin']) {
     },
   );
 }
+
+test('@R26 путь к Lua через меню с клавиатуры', async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 800 });
+  await page.route('**/api/v1/scripts?*', (r) => r.fulfill({ json: { items: [], total: 0 } }));
+  await page.goto('/password');
+  await page.getByRole('button', { name: 'Открыть меню' }).click();
+  const menu = page.getByRole('navigation', { name: 'Навигация кабинета' });
+  await expect(menu.getByText('Скрипты Lua')).toHaveCount(0);
+  await menu.getByText('Библиотека элементов').press('Enter');
+  await page.keyboard.press('Tab');
+  const lua = menu.getByRole('link', { name: 'Lua', exact: true });
+  await expect(lua).toBeFocused();
+  await lua.press('Enter');
+  await expect(page).toHaveURL('/scripts');
+  await expect(page.getByRole('heading', { name: 'Lua', exact: true })).toBeVisible();
+  const trail = page.getByText('Библиотека элементов / Lua', { exact: true });
+  await expect(trail).toBeVisible();
+  expect(
+    await trail.evaluate(
+      (el) => el.scrollWidth <= el.clientWidth && el.scrollHeight <= el.clientHeight,
+    ),
+  ).toBe(true);
+  expect((await page.getByRole('banner').boundingBox())!.height).toBeLessThanOrEqual(50);
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+});
