@@ -7510,6 +7510,83 @@ export type GetRunResponses = {
 
 export type GetRunResponse = GetRunResponses[keyof GetRunResponses];
 
+export type RenderPreviewLayoutData = {
+    body: {
+        node_id: string;
+        title?: string;
+        /**
+         * Текущее значение properties.layout выхода snk.report по схеме DSL v2.
+         */
+        layout: {
+            [key: string]: unknown;
+        };
+    };
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/api/v1/runs/{id}/preview/render';
+};
+
+export type RenderPreviewLayoutErrors = {
+    /**
+     * Некорректный запрос
+     */
+    400: Error;
+    /**
+     * Нет действующей аутентификации (unauthorized: нет, истекла или завершена сессия) или неверные учётные данные при входе (invalid_credentials: ответ одинаков для неизвестного логина, неверного пароля, блокировки и отключённой учётки).
+     */
+    401: Error;
+    /**
+     * Запрещено (permission_denied — недостаточно прав; csrf_failed — чужой Origin или неверный CSRF-токен; session_required — операция недоступна API-токену)
+     */
+    403: Error;
+    /**
+     * Не найдено
+     */
+    404: Error;
+    /**
+     * Срок выборки истёк или файл недоступен.
+     */
+    410: Error;
+    /**
+     * Тело запроса слишком большое (body_too_large)
+     */
+    413: Error;
+    /**
+     * Неподдерживаемый Content-Type (unsupported_media_type)
+     */
+    415: Error;
+    /**
+     * Настройки выхода не прошли проверку или макет невозможно отрисовать.
+     */
+    422: Error;
+    /**
+     * Внутренняя ошибка
+     */
+    500: Error;
+};
+
+export type RenderPreviewLayoutError = RenderPreviewLayoutErrors[keyof RenderPreviewLayoutErrors];
+
+export type RenderPreviewLayoutResponses = {
+    /**
+     * HTML на исходной выборке для изолированного показа.
+     */
+    200: {
+        /**
+         * HTML для snk.report. Показывать в sandbox без same-origin, сети, форм и навигации.
+         */
+        html: string;
+        /**
+         * Разрешённые CSP-хеши скриптов графиков от рендера. Не доверять скриптам из разметки. При отсутствии хешей запретить все скрипты.
+         */
+        script_hashes: Array<string>;
+    };
+};
+
+export type RenderPreviewLayoutResponse = RenderPreviewLayoutResponses[keyof RenderPreviewLayoutResponses];
+
 export type GetRunArtifactData = {
     body?: never;
     path: {

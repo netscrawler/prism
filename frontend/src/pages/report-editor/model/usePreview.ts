@@ -1,12 +1,14 @@
-import { useMemo, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useMemo, useLayoutEffect, useRef, useState } from 'react';
 import type { Base } from '../../../entities/report-draft';
 import type { ParameterDraft } from '../../../features/report-parameters';
 import { createSubmission } from '../../../features/submit-run';
 import type { readError } from '../../../shared/api';
 import { parameters } from './parameters';
 import { readPreview } from '../api/preview';
+import type { layout } from './layout/rows';
 
-type Snapshot = { node: string; edit: number; input: string; time: string };
+type Sample = ReturnType<typeof layout>['sample'];
+type Snapshot = { node: string; edit: number; input: string; time: string; sample?: Sample };
 type Result = Awaited<ReturnType<typeof readPreview>>;
 type Attempt = Snapshot & {
   status: string;
@@ -51,6 +53,10 @@ export function usePreview(base: Base | undefined, version: number) {
     };
   }, [attempt?.result?.expires]);
 
+  const discard = useCallback((id: string, status: string) => {
+    set((old) => (old?.id === id ? { ...old, result: undefined, status } : old));
+  }, []);
+
   async function run(start?: Snapshot & { text: string }) {
     if (start) {
       request.current?.controller.abort();
@@ -63,10 +69,11 @@ export function usePreview(base: Base | undefined, version: number) {
       controller: { signal },
       submission,
     } = request.current;
-    const { node, edit, input, time } = snapshot;
+    const { node, edit, input, time, sample } = snapshot;
+    const target = { node, edit, input, time, sample };
     let id = start ? undefined : attempt?.id;
     function update(status: string) {
-      if (!signal.aborted) set({ node, edit, input, time, id, status, pending: true });
+      if (!signal.aborted) set({ ...target, id, status, pending: true });
     }
     update(id ? 'Читаем результат…' : 'Отправляем…');
     try {
@@ -80,13 +87,13 @@ export function usePreview(base: Base | undefined, version: number) {
         id = accepted.run_id;
       }
       const result = await readPreview(id, node, signal, update);
-      if (!signal.aborted) set({ node, edit, input, time, id, status: 'Готово', result });
+      if (!signal.aborted) set({ ...target, id, status: 'Готово', result });
     } catch (error) {
       if (!signal.aborted)
-        set({ node, edit, input, time, id, status: 'Ошибка', error: error as Attempt['error'] });
+        set({ ...target, id, status: 'Ошибка', error: error as Attempt['error'] });
     }
   }
-  return { attempt, run, values, remember };
+  return { attempt, run, values, remember, discard };
 }
 
 export function useNodePreview(
@@ -107,11 +114,12 @@ export function useNodePreview(
     attempt && (attempt.edit !== edit || attempt.node !== node || attempt.input !== input);
   const start =
     node && form && input && !attempt?.pending && (stale || !attempt?.error?.canRetry)
-      ? () => run({ node, text, edit, input, time: new Date().toLocaleTimeString('ru-RU') })
+      ? (sample?: Sample) =>
+          run({ node, text, edit, input, sample, time: new Date().toLocaleTimeString('ru-RU') })
       : undefined;
   const hint =
     !disabled && node && (!form || !input)
       ? 'Проверьте параметры отчёта' + (form ? ' на вкладке «Параметры».' : ' в свойствах.')
       : undefined;
-  return { ...preview, node, disabled, form, setInput, stale, start, hint };
+  return { ...preview, node, disabled, form, input, setInput, stale, start, hint };
 }

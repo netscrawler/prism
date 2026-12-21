@@ -1,0 +1,255 @@
+import { expect, test, type Page } from '@playwright/test';
+import { contracts, openEditor } from './contracts';
+import { button, mock } from './graph-fixture';
+
+const render = '**/api/v1/runs/11111111-1111-4111-8111-111111111111/preview/render';
+const table = {
+  id: 'sales',
+  type: 'table',
+  w: 12,
+  table: 'data',
+  title: 'Итоги',
+  columns: [{ field: 'region' }, { field: 'amount' }],
+};
+const chart = {
+  id: 'trend',
+  type: 'chart',
+  w: 6,
+  table: 'data',
+  kind: 'bar',
+  x: 'region',
+  series: [{ field: 'amount' }],
+};
+const rows = [{ blocks: [table] }, { blocks: [chart] }];
+const section = (id: string, content: string) =>
+  `<section class="blk" data-block-id="${id}">${content}</section>`;
+function report(title: string, reversed = false, empty = false) {
+  const values = reversed ? ['125', 'Север'] : ['Север', '125'];
+  const cells = empty ? '' : '<tr><td>' + values.join('</td><td>') + '</td></tr>';
+  return {
+    html:
+      section(
+        'sales',
+        `<h2>${title}</h2><table><tr><th scope="col">Продажи</th></tr>${cells}</table>`,
+      ) + section('trend', '<h2>По регионам</h2>'),
+    script_hashes: [],
+  };
+}
+const frame = (page: Page, id = 'sales') =>
+  page.frameLocator(`iframe[title="Блок отчёта ${id}"]`).frameLocator('iframe');
+
+async function open(page: Page, { tabs = false, empty = false, parameters = false } = {}) {
+  const requests = await mock(page, {
+    tables: [
+      {
+        name: 'data',
+        columns: [
+          { name: 'region', type: 'string' },
+          { name: 'amount', type: 'integer' },
+        ],
+        row_count: empty ? 0 : 1,
+        rows: empty ? [] : [['Север', 125]],
+      },
+    ],
+    ...report(table.title, false, empty),
+  });
+  const title = 'Продажи по регионам';
+  const layout = {
+    page: { orientation: 'portrait' },
+    ...(tabs ? { tabs: [{ id: 'sales', title, rows }] } : { rows }),
+  };
+  await contracts(page);
+  await openEditor(
+    page,
+    [
+      { id: 'data', component: 'src.http', properties: { card_uuid: 'https://example.test/data' } },
+      {
+        id: 'a',
+        component: 'snk.report',
+        inputs: ['data'],
+        properties: { title, formats: ['html'], layout },
+      },
+    ],
+    false,
+    {
+      title,
+      uses_period: false,
+      parameters: parameters
+        ? [{ name: 'city', title: 'Город', type: 'string', required: true }]
+        : [],
+    },
+  );
+  await button(page, 'Макет').click();
+  const start = button(page, 'Получить выборку');
+  if (parameters) {
+    await expect(start).toBeDisabled();
+    await page.getByLabel('Город').fill('Москва');
+  }
+  await expect(page.getByRole('button', { name: /^Блок sales ·/ })).toContainText(
+    'region · amount',
+  );
+  const sent = page.waitForRequest('**/api/v1/runs/preview');
+  await start.click();
+  expect((await sent).postDataJSON()).toMatchObject({
+    node_id: 'a',
+    ...(parameters && { params: { city: 'Москва' } }),
+  });
+  await expect(frame(page).getByRole('heading')).toHaveText('Итоги');
+  await page.getByRole('button', { name: /^Блок sales ·/ }).press('Enter');
+  return requests;
+}
+
+for (const tabs of [false, true]) {
+  test(
+    '@R20 одна выборка для таблицы и соседнего графика · ' + (tabs ? 'tabs' : 'rows'),
+    async ({ page }) => {
+      const rendered: unknown[] = [];
+      await page.route(render, (route) => {
+        const body = route.request().postDataJSON();
+        const lines = tabs ? body.layout.tabs[0].rows : body.layout.rows;
+        rendered.push(lines);
+        expect(body).toEqual({
+          node_id: 'a',
+          title: 'Продажи по регионам',
+          layout: expect.any(Object),
+        });
+        const current = lines[0].blocks[0];
+        return route.fulfill({
+          json: report(current.title, current.columns[0].field === 'amount'),
+        });
+      });
+      const requests = await open(page, { tabs });
+      const sales = frame(page);
+      await expect(sales.getByRole('cell')).toHaveText(['Север', '125']);
+      await expect(sales.locator('[data-block-id="trend"]')).toHaveCount(0);
+      const title = page.getByLabel('Заголовок таблицы');
+      await title.fill('Выручка');
+      await expect(sales.getByRole('heading')).toHaveText('Выручка');
+      await expect(title).toBeFocused();
+      await button(page, 'Столбец 2 выше').click();
+      await expect(sales.getByRole('cell')).toHaveText(['125', 'Север']);
+      const width = page.getByLabel('Ширина блока');
+      await width.fill('6');
+      await width.press('Tab');
+      const changed = { ...table, title: 'Выручка', columns: [...table.columns].reverse(), w: 6 };
+      await expect
+        .poll(() => rendered.at(-1))
+        .toEqual([{ blocks: [changed] }, { blocks: [chart] }]);
+      await page.getByRole('button', { name: /^Блок trend ·/ }).click();
+      await page.getByLabel('Перенести в строку').selectOption('0:0');
+      await expect
+        .poll(() => rendered.at(-1))
+        .toEqual([{ blocks: [changed, chart] }, { blocks: [] }]);
+      await expect(frame(page, 'trend').getByRole('heading')).toHaveText('По регионам');
+      await expect(sales.getByRole('cell')).toHaveText(['125', 'Север']);
+      await button(page, 'Отменить').click();
+      await expect
+        .poll(() => rendered.at(-1))
+        .toEqual([{ blocks: [changed] }, { blocks: [chart] }]);
+      expect(requests.filter((url) => !url.endsWith('/preview/render'))).toEqual([
+        expect.stringMatching(/runs\/preview$/),
+      ]);
+    },
+  );
+}
+
+test('@R20 пустая выборка, ошибка, исправление и отзыв прав', async ({ page }) => {
+  const requests = await open(page, { empty: true });
+  await expect(page.getByText(/Нет строк/).first()).toBeVisible();
+  await expect(frame(page).getByRole('columnheader')).toHaveText('Продажи');
+  const title = page.getByLabel('Заголовок таблицы');
+  await page.route(render, (route) => {
+    const name = route.request().postDataJSON().layout.rows[0].blocks[0].title;
+    if (name === 'Исправлено') return route.fulfill({ json: report(name, false, true) });
+    return route.fulfill({
+      status: name === 'Отзыв' ? 403 : 422,
+      json: { error: name === 'Отзыв' ? 'forbidden' : 'render_failed', message: 'private' },
+    });
+  });
+  await title.fill('Ошибка');
+  await expect(page.getByText(/Не удалось отобразить макет/)).toBeVisible();
+  await expect(page.locator('iframe[title^="Блок отчёта"]')).toHaveCount(0);
+  await title.fill('Исправлено');
+  await expect(frame(page).getByRole('heading')).toHaveText('Исправлено');
+  await title.fill('Отзыв');
+  await expect(page.getByRole('alert').filter({ hasText: 'Недостаточно прав' })).toBeVisible();
+  await expect(page.locator('iframe[title^="Блок отчёта"]')).toHaveCount(0);
+  await expect(title).toHaveValue('Отзыв');
+  expect(requests.filter((url) => url.endsWith('/runs/preview'))).toHaveLength(1);
+});
+
+test('@R20 запоздалый ответ и смена параметров', async ({ page }) => {
+  const requests = await open(page, { parameters: true });
+  let release!: () => void;
+  const wait = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route(render, async (route) => {
+    const name = route.request().postDataJSON().layout.rows[0].blocks[0].title;
+    if (name === 'Старое') await wait;
+    await route.fulfill({ json: report(name) });
+  });
+  const first = page.waitForRequest(render);
+  const title = page.getByLabel('Заголовок таблицы');
+  await title.fill('Старое');
+  await first;
+  await expect(page.getByText('Обновляем макет…')).toBeVisible();
+  await title.fill('Новое');
+  await expect(frame(page).getByRole('heading')).toHaveText('Новое');
+  release();
+  await expect(frame(page).getByRole('heading')).toHaveText('Новое');
+  await page.getByLabel('Город').fill('Казань');
+  await expect(page.getByText(/Выборка устарела/)).toBeVisible();
+  await expect(page.locator('iframe[title^="Блок отчёта"]')).toHaveCount(0);
+  expect(requests.filter((url) => url.endsWith('/runs/preview'))).toHaveLength(1);
+});
+
+test('@R20 срок выборки не продлевается при отрисовке', async ({ page }) => {
+  await page.clock.install();
+  await open(page);
+  await page.route(render, (r) => r.fulfill({ json: report('После правки') }));
+  await page.clock.fastForward(1800000);
+  await page.getByLabel('Заголовок таблицы').fill('После правки');
+  await expect(frame(page).getByRole('heading')).toHaveText('После правки');
+  await page.clock.fastForward(1801000);
+  await expect(page.getByText(/Срок.*истёк/)).toBeVisible();
+  await expect(page.locator('iframe[title^="Блок отчёта"]')).toHaveCount(0);
+});
+
+test('@R20 смена источника в JSON оставляет выборку устаревшей', async ({ page }) => {
+  const requests = await open(page);
+  await button(page, 'JSON').click();
+  const input = page.getByLabel('JSON отчёта');
+  await input.fill((await input.inputValue()).replace('example.test/data', 'example.test/other'));
+  await button(page, 'Применить').click();
+  await button(page, 'Макет').click();
+  await expect(page.getByText('Выборка устарела')).toBeVisible();
+  await expect(page.locator('iframe[title^="Блок отчёта"]')).toHaveCount(0);
+  expect(requests).toEqual([expect.stringMatching(/runs\/preview$/)]);
+});
+
+test('@R20 выборка не переходит в новый документ и удаляется при выходе', async ({ page }) => {
+  await open(page);
+  const frames = page.locator('iframe[title^="Блок отчёта"]');
+  await page.route('**/api/v1/reports?*', (r) => r.fulfill({ json: { items: [], total: 0 } }));
+  await button(page, 'Развернуть меню').click();
+  await page.locator('nav a[href="/reports"]').click();
+  await page.getByText('Создать отчёт').click();
+  await expect(page.getByLabel('Заголовок', { exact: true })).toHaveValue('');
+  await expect(frames).toHaveCount(0);
+  await page.goBack();
+  await page.goBack();
+  await button(page, 'Макет').click();
+  await expect(button(page, 'Получить выборку')).toBeEnabled();
+  await expect(frames).toHaveCount(0);
+  await button(page, 'Получить выборку').click();
+  await expect(frame(page).getByRole('heading')).toHaveText('Итоги');
+  await page.route('**/api/v1/auth/me', (r) => r.fulfill({ status: 401 }));
+  await page.evaluate(() => {
+    const channel = new BroadcastChannel('prism-session');
+    channel.postMessage('ended');
+    channel.close();
+  });
+  await expect(button(page, 'Войти')).toBeVisible();
+  await expect(frames).toHaveCount(0);
+});

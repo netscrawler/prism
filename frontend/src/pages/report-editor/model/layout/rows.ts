@@ -1,4 +1,11 @@
-import { applyEdits, findNodeAtLocation as at, modify, type Node } from 'jsonc-parser';
+import {
+  createScanner,
+  SyntaxKind,
+  applyEdits,
+  findNodeAtLocation as at,
+  modify,
+  type Node,
+} from 'jsonc-parser';
 import { parseSource } from '../../../../entities/report-draft';
 
 export type Place = { tab: number; row?: number; block?: number };
@@ -44,6 +51,33 @@ function fields(item: object, keys: string[]) {
     !Array.isArray(item) &&
     Object.keys(item).every((k) => keys.includes(k))
   );
+}
+
+// Ключ повторяет входы ветки. Пробелы вне строк и оформление не влияют на данные.
+function sampleKey(root: Node, text: string, index: number) {
+  const nodes = at(root, ['nodes'])!.children!;
+  const output = nodes[index]!;
+  const inputs = at(output, ['inputs']);
+  const branch = new Set(inputs?.children?.map((n) => n.value));
+  const sources = new Map(nodes.map((n) => [at(n, ['id'])?.value, n]));
+  for (const id of branch) {
+    const source = sources.get(id);
+    if (!source) continue;
+    for (const input of at(source, ['inputs'])?.children ?? []) branch.add(input.value);
+  }
+  const settings = ['schema_version', 'uses_period', 'default_period', 'parameters'];
+  const parts = [
+    ...settings.map((name) => at(root, [name])),
+    inputs,
+    ...nodes.filter((n) => branch.has(at(n, ['id'])?.value)),
+  ];
+  const raw = (n: Node) => text.slice(n.offset, n.offset + n.length);
+  const data = '[' + parts.map((n) => n && raw(n)).join(',') + ']';
+  const scanner = createScanner(data, true);
+  let key = '';
+  while (scanner.scan() !== SyntaxKind.EOF)
+    key += data.slice(scanner.getTokenOffset(), scanner.getPosition());
+  return key;
 }
 
 export function layout(text: string, index: number) {
@@ -164,6 +198,11 @@ export function layout(text: string, index: number) {
   }
 
   return {
+    sample: {
+      key: sampleKey(root, text, index),
+      layout: raw(source),
+      title: (props && at(props, ['title'])?.value) || at(root, ['title'])?.value || 'Предпросмотр',
+    },
     page,
     formats: formats ? (JSON.parse(raw(formats)) as string[]) : [],
     setFormats(values: string[]) {

@@ -13,6 +13,10 @@ import { useDraft } from '../../../../entities/report-draft';
 import { Confirm } from '../../../../shared/ui/Confirm';
 import { blockTypes as types, free, layout, type Place } from '../../model/layout/rows';
 import { Code } from '../../../../shared/ui/code-editor/Code';
+import { useSample } from '../../model/layout/useSample';
+import type { useNodePreview } from '../../model/usePreview';
+import { PreviewParameters, PreviewError } from '../Preview';
+import { PreviewFrame } from '../PreviewFrame';
 import { validFields, type BlockProps } from './fields';
 import { Chart } from './Chart';
 import { Click } from './Click';
@@ -27,6 +31,7 @@ type Props = Pick<
   BlockProps,
   'report' | 'fieldTypes' | 'tables' | 'fieldsByTable' | 'dictionaries' | 'defs'
 > & {
+  preview: ReturnType<typeof useNodePreview>;
   target?: NodeTarget;
   onMissing: () => void;
   onDismiss: () => void;
@@ -37,6 +42,25 @@ type Props = Pick<
   onCommit: (text: string, group?: string) => void;
   hints: string[];
 };
+
+function columnTitles(block: BlockProps['block'], fields: BlockProps['fieldsByTable']) {
+  if (Array.isArray(block.columns) && block.columns.length) {
+    return block.columns
+      .map(
+        (column) =>
+          (typeof column?.title === 'string' && column.title) ||
+          (typeof column?.field === 'string' ? column.field : ''),
+      )
+      .join(' · ');
+  }
+  return typeof block.table === 'string' ? fields.get(block.table)?.join(' · ') : undefined;
+}
+
+function frameHeight(block: BlockProps['block']) {
+  if (block.type === 'heading' || block.type === 'divider') return 80;
+  if (block.type === 'chart') return block.height === 's' ? 320 : block.height === 'l' ? 520 : 420;
+  return 300;
+}
 
 function layoutField(pointer: string, model: ReturnType<typeof layout>) {
   const path = pointer.replace(/^\/properties\/layout\//, '');
@@ -96,6 +120,7 @@ function EditValue({
 }
 
 export default function Layout({
+  preview,
   target,
   onMissing,
   onDismiss,
@@ -140,6 +165,7 @@ export default function Layout({
   const drag = useRef<{ text: string; from: Place }>(null);
   const typing = useRef<string | undefined>(undefined);
   const parsed = 'page' in result ? result : undefined;
+  const sample = useSample(preview, parsed?.sample);
   const tabs = parsed?.tabs;
   const tab = tabs?.[selection.tab] ? selection.tab : 0;
   const active = tabs?.[tab];
@@ -272,7 +298,12 @@ export default function Layout({
       <div>
         <div className={styles.toolbar}>
           <h3>Структурный макет</h3>
-          <span>HTML на выборке формируется отдельно</span>
+          {!readOnly && (
+            <button disabled={!preview.start} onClick={() => void preview.start?.(model.sample)}>
+              Получить выборку
+            </button>
+          )}
+          <span role="status">{sample.status ?? preview.hint}</span>
           {!readOnly && (
             <button
               onClick={() =>
@@ -283,6 +314,13 @@ export default function Layout({
             </button>
           )}
         </div>
+        <PreviewParameters preview={preview} />
+        {sample.error && <PreviewError preview={preview} />}
+        {sample.failure && (
+          <p className={styles.error} role="alert">
+            {sample.failure}
+          </p>
+        )}
         {tabs && (
           <div className={styles.tabs}>
             {tabs.map((item, i) => (
@@ -321,20 +359,34 @@ export default function Layout({
               </div>
               <div className={styles.grid}>
                 {item.blocks.map((b, j) => (
-                  <button
-                    key={b.id}
-                    className={styles.block}
-                    {...draggable({ ...place, block: j })}
-                    aria-pressed={at.row === i && at.block === j}
-                    style={{ gridColumn: 'span ' + b.w }}
-                  >
-                    <span className={styles.srOnly}>Блок {b.id} · </span>
-                    <strong>{b.title || b.label || b.text?.slice(0, 100) || b.id}</strong>
-                    <span>
-                      {types[b.type]} · {b.w}/12
-                    </span>
-                    {b.table && <code>← {b.table}</code>}
-                  </button>
+                  <div key={b.id} className={styles.cell} style={{ gridColumn: 'span ' + b.w }}>
+                    <button
+                      className={styles.block}
+                      {...draggable({ ...place, block: j })}
+                      aria-pressed={at.row === i && at.block === j}
+                    >
+                      <span className={styles.srOnly}>Блок {b.id} · </span>
+                      <strong>{b.title || b.label || b.text?.slice(0, 100) || b.id}</strong>
+                      <span>
+                        {types[b.type]} · {b.w}/12
+                      </span>
+                      {b.table && <code>← {b.table}</code>}
+                      {!sample.page && !sample.pending && b.type === 'table' && (
+                        <span>{columnTitles(b, inputs.fieldsByTable)}</span>
+                      )}
+                    </button>
+                    {sample.pending && <div aria-hidden style={{ height: frameHeight(b) }} />}
+                    {sample.page?.html && (
+                      <div>
+                        <PreviewFrame
+                          html={sample.page.html}
+                          hashes={sample.page.script_hashes}
+                          blockId={b.id}
+                          height={frameHeight(b)}
+                        />
+                      </div>
+                    )}
+                  </div>
                 ))}
                 {remaining > 0 && (
                   <button

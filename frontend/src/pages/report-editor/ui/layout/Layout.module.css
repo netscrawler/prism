@@ -20,7 +20,7 @@
   padding: 4px 12px;
   border-bottom: 1px solid var(--rule);
 }
-.toolbar button {
+.toolbar button:last-child {
   margin-left: auto;
 }
 .layout h3 {
@@ -66,8 +66,31 @@
 .grid {
   display: grid;
   grid-template-columns: repeat(12, minmax(0, 1fr));
-  gap: 8px;
+  column-gap: 8px;
   margin-top: 4px;
+}
+.cell,
+.space {
+  grid-row: span 2;
+}
+.cell {
+  min-width: 0;
+  display: grid;
+  grid-template-rows: subgrid;
+}
+.cell > div {
+  display: flex;
+  flex-direction: column;
+}
+.cell iframe {
+  flex: 1 0 auto;
+}
+.cell:has([aria-pressed='true']) iframe {
+  border: 1px solid var(--orange);
+}
+.layout form,
+.layout > div > [role='alert'] {
+  padding: 8px 12px;
 }
 .block,
 .space {

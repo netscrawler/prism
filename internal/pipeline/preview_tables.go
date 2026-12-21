@@ -1,0 +1,90 @@
+package pipeline
+
+import (
+	"encoding/json"
+	"errors"
+	"io"
+	"time"
+
+	"prism/internal/export/table"
+	"prism/internal/params"
+)
+
+var errPreviewTable = errors.New("invalid preview table")
+
+// ReadPreviewTables восстанавливает типы ячеек артефакта до вычисления CEL и форматирования.
+func ReadPreviewTables(file io.Reader) (map[string]table.Table, error) {
+	var sample struct {
+		Tables []struct {
+			Name    string              `json:"name"`
+			Columns []table.Column      `json:"columns"`
+			Rows    [][]json.RawMessage `json:"rows"`
+		} `json:"tables"`
+	}
+
+	if err := json.NewDecoder(file).Decode(&sample); err != nil {
+		return nil, err
+	}
+
+	tables := make(map[string]table.Table, len(sample.Tables))
+	for _, data := range sample.Tables {
+		if len(data.Rows) > previewRowLimit ||
+			params.IsSQLTableName(data.Name) {
+			return nil, errPreviewTable
+		}
+
+		rows := make([][]any, len(data.Rows))
+		for i, raw := range data.Rows {
+			if len(raw) != len(data.Columns) {
+				return nil, errPreviewTable
+			}
+
+			row := make([]any, len(raw))
+			for j, cell := range raw {
+				if string(cell) == "null" {
+					continue
+				}
+
+				value, err := previewCell(data.Columns[j].Type, cell)
+				if err != nil {
+					return nil, err
+				}
+
+				row[j] = value
+			}
+
+			rows[i] = row
+		}
+
+		tables[data.Name] = table.Table{Columns: data.Columns, Rows: rows}
+	}
+
+	return tables, nil
+}
+
+func previewCell(kind table.Type, raw json.RawMessage) (any, error) {
+	switch kind {
+	case table.String:
+		return decodeCell[string](raw)
+	case table.Boolean:
+		return decodeCell[bool](raw)
+	case table.Integer:
+		return decodeCell[int64](raw)
+	case table.Number:
+		return decodeCell[float64](raw)
+	case table.Date, table.DateTime:
+		return decodeCell[time.Time](raw)
+	case table.Duration:
+		return decodeCell[time.Duration](raw)
+	default:
+		return nil, errPreviewTable
+	}
+}
+
+func decodeCell[T any](raw json.RawMessage) (any, error) {
+	var v T
+
+	err := json.Unmarshal(raw, &v)
+
+	return v, err
+}

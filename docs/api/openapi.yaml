@@ -4966,6 +4966,81 @@ paths:
           $ref: "#/components/responses/Internal"
         "503":
           $ref: "#/components/responses/LDAPUnavailable"
+  /api/v1/runs/{id}/preview/render:
+    post:
+      operationId: renderPreviewLayout
+      summary: Отрисовать макет на выборке выхода
+      description: |
+        Доступно автору завершённого предпросмотра snk.report с ролью editor или admin.
+        Используются первые 100 строк каждой таблицы и контекст исходного запуска.
+        Не обращается к источникам, не создаёт запуск и не продлевает срок хранения.
+      security:
+        - cookieAuth: []
+          csrfToken: []
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: {type: string, format: uuid}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [node_id, layout]
+              properties:
+                node_id: {type: string, minLength: 1}
+                title: {type: string}
+                layout:
+                  type: object
+                  description: Текущее значение properties.layout выхода snk.report по схеме DSL v2.
+                  additionalProperties: true
+      responses:
+        "200":
+          description: HTML на исходной выборке для изолированного показа.
+          headers:
+            Cache-Control:
+              schema: {type: string, const: no-store}
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [html, script_hashes]
+                properties:
+                  html:
+                    $ref: "#/components/schemas/PreviewArtifact/properties/html"
+                  script_hashes:
+                    $ref: "#/components/schemas/PreviewArtifact/properties/script_hashes"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "410":
+          description: Срок выборки истёк или файл недоступен.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "422":
+          description: Настройки выхода не прошли проверку или макет невозможно отрисовать.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "500":
+          $ref: "#/components/responses/Internal"
   /api/v1/runs/{id}/artifacts/{artifact_id}:
     get:
       operationId: getRunArtifact

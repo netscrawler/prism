@@ -31,6 +31,49 @@ func (q *Queries) DeleteArtifact(ctx context.Context, id pgtype.UUID) error {
 	return err
 }
 
+const getPreviewForRender = `-- name: GetPreviewForRender :one
+select r.snapshot, coalesce(a.size_bytes, 0)::bigint as size_bytes, a.expires_at,
+       (r.finished_at + interval '1 hour' <= statement_timestamp())::boolean as expired
+from runs r
+left join artifacts a on a.run_id = r.id and a.id = r.id
+    and a.format = 'json' and a.export_node = $1::text
+where r.id = $2::uuid and r.kind = 'preview' and r.state = 'succeeded'
+    and r.author_id = $3::uuid
+    and r.snapshot->>'preview_node' = $1::text
+    and r.finished_at >= $4::timestamptz
+`
+
+type GetPreviewForRenderParams struct {
+	NodeID          string
+	RunID           pgtype.UUID
+	AccountID       pgtype.UUID
+	RetentionCutoff pgtype.Timestamptz
+}
+
+type GetPreviewForRenderRow struct {
+	Snapshot  []byte
+	SizeBytes int64
+	ExpiresAt pgtype.Timestamptz
+	Expired   bool
+}
+
+func (q *Queries) GetPreviewForRender(ctx context.Context, arg GetPreviewForRenderParams) (GetPreviewForRenderRow, error) {
+	row := q.db.QueryRow(ctx, getPreviewForRender,
+		arg.NodeID,
+		arg.RunID,
+		arg.AccountID,
+		arg.RetentionCutoff,
+	)
+	var i GetPreviewForRenderRow
+	err := row.Scan(
+		&i.Snapshot,
+		&i.SizeBytes,
+		&i.ExpiresAt,
+		&i.Expired,
+	)
+	return i, err
+}
+
 const getRunArtifact = `-- name: GetRunArtifact :one
 select id, run_id, export_node, format, name, content_type, size_bytes, expires_at from artifacts where run_id = $1 and id = $2
 `

@@ -202,3 +202,22 @@ func (s *RunStore) readJournalNodes(
 
 	return nil
 }
+
+// PreviewForRender читает снимок завершённого предпросмотра указанного узла только для его автора.
+func (s *RunStore) PreviewForRender(
+	ctx context.Context,
+	runID, accountID uuid.UUID,
+	nodeID string,
+) (sqlcgen.GetPreviewForRenderRow, error) {
+	row, err := s.q.GetPreviewForRender(ctx, sqlcgen.GetPreviewForRenderParams{
+		RunID: pgtype.UUID{
+			Bytes: runID,
+			Valid: true,
+		},
+		AccountID:       pgtype.UUID{Bytes: accountID, Valid: true},
+		NodeID:          nodeID,
+		RetentionCutoff: s.journalCutoff(),
+	})
+
+	return row, translateNoRows(err)
+}

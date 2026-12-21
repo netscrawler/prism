@@ -140,6 +140,7 @@ test('@F23 просмотр архивного отчёта', async ({ page }) =
   await button(page, /^Блок sales ·/).click();
   await expect(page.getByLabel('Ширина блока')).not.toBeEditable();
   await expect(page.getByLabel('Ориентация A4')).toBeDisabled();
+  await expect(button(page, 'Получить выборку')).toHaveCount(0);
   await expect(button(page, 'Добавить строку')).toHaveCount(0);
 });
 
@@ -210,4 +211,61 @@ test('@R01 после перестановки выходов и строк на
   await expect(page.getByText('Версия 2 · Ревизия 2')).toBeVisible();
   await expect(page.getByLabel('Выход отчёта')).toHaveValue('result');
   await expect(note).toHaveAttribute('aria-pressed', 'true');
+});
+
+test('@R20 макет открывается без запроса к источнику', async ({ page }) => {
+  const starts: string[] = [];
+  page.on('request', (request) => {
+    if (request.method() === 'POST' && request.url().includes('/api/v1/runs'))
+      starts.push(request.url());
+  });
+  await open(page);
+  await expect(button(page, /Блок sales/)).toBeVisible();
+  expect(starts).toEqual([]);
+  await expect(button(page, 'Получить выборку')).toBeVisible();
+});
+
+test('@R20 при потере ответа повтор выборки требует явной команды', async ({ page }) => {
+  const sent: { body: string | null; key: string | undefined }[] = [];
+  await page.route('**/api/v1/runs/preview', async (route) => {
+    const request = route.request();
+    sent.push({ body: request.postData(), key: request.headers()['idempotency-key'] });
+    await route.abort();
+  });
+  await open(page);
+  await page.getByLabel('Выход отчёта').selectOption('second');
+  const start = button(page, 'Получить выборку');
+  await start.click();
+  const retry = button(page, 'Повторить отправку');
+  await expect(retry).toBeVisible();
+  await expect(start).toBeDisabled();
+  expect(sent).toHaveLength(1);
+  expect(sent[0]!.key).toBeTruthy();
+  expect(JSON.parse(sent[0]!.body!).node_id).toBe('second');
+  await retry.click();
+  await expect.poll(() => sent).toEqual([sent[0], sent[0]]);
+  await page.getByLabel('Выход отчёта').selectOption('result');
+  await expect(retry).toHaveCount(0);
+  await expect(start).toBeEnabled();
+});
+
+test('@R20 ошибка исходной выборки не относится к исправленному макету', async ({ page }) => {
+  let resolve!: () => void;
+  const promise = new Promise<void>((done) => {
+    resolve = done;
+  });
+  await page.route('**/api/v1/runs/preview', async (route) => {
+    await promise;
+    await route.fulfill({ status: 422, json: { error: 'invalid_dsl', message: 'invalid' } });
+  });
+  await open(page);
+  await button(page, /^Блок sales ·/).click();
+  const start = button(page, 'Получить выборку');
+  await start.click();
+  await expect(start).toBeDisabled();
+  await page.getByLabel('Заголовок таблицы').fill('Новый заголовок');
+  resolve();
+  await expect(start).toBeEnabled();
+  await expect(page.getByText('Проверьте введённые данные.')).toHaveCount(0);
+  await expect(page.getByLabel('Заголовок таблицы')).toHaveValue('Новый заголовок');
 });

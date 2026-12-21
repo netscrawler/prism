@@ -104,22 +104,35 @@ func (h *RunsHandler) DownloadArtifact(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-func (h *RunsHandler) streamArtifact(
+func (h *RunsHandler) openArtifact(
 	w http.ResponseWriter,
 	r *http.Request,
 	metadata sqlcgen.Artifact,
-) {
+) io.ReadCloser {
 	file, err := h.artifacts.Open(metadata, time.Now())
 	if errors.Is(err, artifact.ErrExpired) {
 		writeArtifactExpired(w, r)
 
-		return
+		return nil
 	}
 
 	if err != nil {
 		httplib.NewHTTPError(http.StatusGone, "result_unavailable", "Artifact file is unavailable").
 			WriteCtx(w, r)
 
+		return nil
+	}
+
+	return file
+}
+
+func (h *RunsHandler) streamArtifact(
+	w http.ResponseWriter,
+	r *http.Request,
+	metadata sqlcgen.Artifact,
+) {
+	file := h.openArtifact(w, r, metadata)
+	if file == nil {
 		return
 	}
 

@@ -19,8 +19,7 @@ type Props = {
 };
 
 export function Preview({ preview, tables, inputs, issues }: Props) {
-  const { attempt, values, remember, node, disabled, form, setInput, stale, start, hint } = preview;
-  const me = useSession();
+  const { attempt, node, disabled, form, stale, start, hint } = preview;
   const [bottom, setBottom] = useState('Результат');
   const { result, error } = attempt ?? {};
   const { height: viewport } = useViewportSize();
@@ -105,20 +104,7 @@ export function Preview({ preview, tables, inputs, issues }: Props) {
         </button>
       </header>
       <div hidden={!bottom} className={styles.data} style={{ height }}>
-        {form && (
-          <div data-local-key hidden={bottom !== 'Параметры'}>
-            <Parameters
-              key={form.key}
-              zone={me.report_timezone}
-              fields={form.fields}
-              presets={form.presets}
-              defaultPeriod={form.defaultPeriod}
-              initial={values?.key === form.key ? values.draft : undefined}
-              remember={(draft) => remember({ key: form.key, draft })}
-              onSnapshot={setInput}
-            />
-          </div>
-        )}
+        <PreviewParameters preview={preview} hidden={bottom !== 'Параметры'} />
         {hint && bottom !== 'Параметры' && <p>{hint}</p>}
         {error && <PreviewError preview={preview} />}
         {bottom === 'HTML' && result?.artifact.html ? (
@@ -181,7 +167,28 @@ function Tables({ artifact, fields }: { artifact: PreviewArtifact; fields: boole
   ));
 }
 
-function PreviewError({ preview }: { preview: NodePreview }) {
+export function PreviewParameters({ preview, hidden }: { preview: NodePreview; hidden?: boolean }) {
+  const { values, remember, form, setInput } = preview;
+  const me = useSession();
+  return (
+    form && (
+      <div data-local-key hidden={hidden}>
+        <Parameters
+          key={form.key}
+          zone={me.report_timezone}
+          fields={form.fields}
+          presets={form.presets}
+          defaultPeriod={form.defaultPeriod}
+          initial={values?.key === form.key ? values.draft : undefined}
+          remember={(draft) => remember({ key: form.key, draft })}
+          onSnapshot={setInput}
+        />
+      </div>
+    )
+  );
+}
+
+export function PreviewError({ preview }: { preview: NodePreview }) {
   const { attempt, disabled, run } = preview;
   const error = attempt?.error;
   if (!error) return null;
@@ -208,7 +215,12 @@ export function queryPreview(preview: NodePreview) {
   const status = hint ?? (attempt?.pending ? attempt.status : current?.status);
   return {
     action: (
-      <button type="button" className={dialogStyles.primary} disabled={!start} onClick={start}>
+      <button
+        type="button"
+        className={dialogStyles.primary}
+        disabled={!start}
+        onClick={() => start?.()}
+      >
         Выполнить запрос
       </button>
     ),

@@ -1,6 +1,11 @@
 import { readPrecise } from '../../../entities/report';
 import { readRun, runReason, states } from '../../../entities/run';
-import { getRunArtifact, readError, type PreviewArtifact } from '../../../shared/api';
+import {
+  getRunArtifact,
+  renderPreviewLayout,
+  readError,
+  type PreviewArtifact,
+} from '../../../shared/api';
 
 function invalid(): never {
   throw new Error('Не удалось прочитать данные предпросмотра.');
@@ -126,4 +131,34 @@ export async function readPreview(
     checkExpiry(expires);
     return { artifact, expires };
   }
+}
+
+export async function renderSample(
+  id: string,
+  node: string,
+  layout: string,
+  title: string | undefined,
+  signal: AbortSignal,
+) {
+  const target = { node_id: node, title };
+  const result = await renderPreviewLayout({
+    path: { id },
+    body: { ...target, layout: {} },
+    signal,
+    cache: 'no-store',
+    redirect: 'error',
+    // Сохраняем точность чисел в исходном JSON макета.
+    bodySerializer: () => `{"layout":${layout},${JSON.stringify(target).slice(1)}`,
+  });
+  signal.throwIfAborted();
+  const data = result.data;
+  if (!data) throw readError(result);
+  if (
+    !data.html ||
+    typeof data.html !== 'string' ||
+    !Array.isArray(data.script_hashes) ||
+    data.script_hashes.some((hash) => typeof hash !== 'string')
+  )
+    invalid();
+  return data;
 }

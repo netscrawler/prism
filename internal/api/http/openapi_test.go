@@ -181,10 +181,11 @@ func TestOpenAPI_OperationIDs(t *testing.T) {
 	}
 
 	for route, want := range map[string]string{
-		"GET /api/v1/reports/{id}":  "getReport",
-		"PUT /api/v1/reports/{id}":  "saveReport",
-		"POST /api/v1/runs/preview": "previewRun",
-		"POST /api/v1/runs/test":    "testDraftRun",
+		"GET /api/v1/reports/{id}":              "getReport",
+		"PUT /api/v1/reports/{id}":              "saveReport",
+		"POST /api/v1/runs/preview":             "previewRun",
+		"POST /api/v1/runs/{id}/preview/render": "renderPreviewLayout",
+		"POST /api/v1/runs/test":                "testDraftRun",
 	} {
 		if got := operations[route]; got != want {
 			t.Errorf("%s: operationId = %q, want %q", route, got, want)

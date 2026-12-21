@@ -214,6 +214,11 @@ func New(
 				webDeps.Runs.Preview(cfg.MaxBodyBytes),
 			)
 			r.Post(
+				"/runs/{id}/preview/render",
+				auth.PermReportsWrite,
+				webDeps.Runs.RenderPreview(cfg.MaxBodyBytes),
+			)
+			r.Post(
 				"/runs/test",
 				auth.PermReportsWrite,
 				webDeps.Runs.TestDraft(cfg.MaxBodyBytes),

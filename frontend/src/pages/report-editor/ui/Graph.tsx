@@ -162,7 +162,18 @@ function Workspace({
   const node = nodes.find((n) => n.id === selection) ?? nodes[0];
   const id = node?.id ?? '';
   const readOnly = locked || model instanceof Error || !!model.warning;
-  const nodePreview = useNodePreview(preview, id, text, edit, readOnly);
+  const outputs = nodes.filter((n) => n.component === 'snk.report');
+  const active =
+    outputs.find((n) => n.id === selection) ??
+    outputs.find((n) => n.id === layoutSelection.output) ??
+    outputs[0];
+  const nodePreview = useNodePreview(
+    preview,
+    showLayout ? (active?.id ?? '') : id,
+    text,
+    edit,
+    readOnly,
+  );
   if (model instanceof Error)
     return (
       <p role="alert" className={styles.error}>
@@ -211,11 +222,6 @@ function Workspace({
   const pending = confirm?.text === text && confirm.id === id && !readOnly ? confirm : undefined;
   if (showLayout) {
     if (warning) return <p role="alert">{warning} Проверьте документ на вкладке «JSON».</p>;
-    const outputs = nodes.filter((n) => n.component === 'snk.report');
-    const active =
-      outputs.find((n) => n.id === selection) ??
-      outputs.find((n) => n.id === layoutSelection.output) ??
-      outputs[0];
     if (!active) return <p>Добавьте выход snk.report на вкладке «Схема».</p>;
     const { tables, fieldsByTable, fieldTypes } = context(model.report, nodes, active);
     const schema = catalog.find((c) => c.name === active.component)?.properties_schema as Schema;
@@ -252,6 +258,7 @@ function Workspace({
         </label>
         <Layout
           key={active.id}
+          preview={nodePreview}
           target={target}
           onMissing={onMissing}
           onDismiss={onDismiss}

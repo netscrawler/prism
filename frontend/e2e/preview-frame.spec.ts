@@ -4,6 +4,10 @@ import { expect, test } from '@playwright/test';
 import charts from '../../internal/export/render/html/testdata/chart-options.json' with { type: 'json' };
 import { button, mock, open } from './graph-fixture';
 
+const css = readFileSync(
+  new URL('../../internal/export/render/html/report.css', import.meta.url),
+  'utf8',
+);
 const scripts = ['echarts.min.js', 'init.js'].map((file) =>
   readFileSync(new URL('../../assets/js/' + file, import.meta.url), 'utf8'),
 );
@@ -13,15 +17,17 @@ const hashes = scripts.map(
 const html = `<!doctype html><html lang="ru"><head>
   <meta http-equiv="refresh" content="0;url=/blocked">
   </head><body>
-  <div data-chart data-clickable="true" data-block-id="sales">
+  <section class="blk" data-block-id="trend" data-clickable="true">
+  <div data-chart>
     <div data-chart-canvas style="height:180px"></div>
     <script type="application/json">${JSON.stringify(charts.line)}</script>
   </div>
-  ${scripts.map((script) => '<script>' + script + '</script>').join('')}
   <script>document.body.dataset.untrusted = 'yes'</script>
   <img src="/blocked" onerror="document.body.dataset.untrusted = 'yes'">
   <form action="/blocked"><button>Отправить</button></form>
   <a href="/blocked">Ссылка</a>
+  </section>
+  ${scripts.map((script) => '<script>' + script + '</script>').join('')}
   </body></html>`;
 
 for (const trusted of [true, false]) {
@@ -60,3 +66,72 @@ for (const trusted of [true, false]) {
     expect(requests).toEqual([expect.stringMatching(/runs\/preview$/)]);
   });
 }
+
+test('@R20 макет изолирует график и показывает результат остальных блоков', async ({ page }) => {
+  const leaks: string[] = [];
+  await page.route('**/blocked*', (route) => {
+    leaks.push(route.request().url());
+    return route.abort();
+  });
+  const blocks = [
+    { id: 'heading', type: 'heading', text: 'Отделы', w: 12 },
+    { id: 'metric', type: 'metric', table: 'data', field: 'amount', w: 6 },
+    { id: 'text', type: 'text', text: '${report.title}', w: 6 },
+    { id: 'divider', type: 'divider', w: 12 },
+    {
+      id: 'trend',
+      type: 'chart',
+      w: 12,
+      table: 'data',
+      kind: 'line',
+      x: 'day',
+      series: [{ field: 'revenue' }],
+    },
+  ];
+  const layout = {
+    page: { orientation: 'portrait' },
+    tabs: [
+      { id: 'one', title: 'Сводка', rows: [] },
+      { id: 'two', title: 'Подробности', rows: blocks.map((block) => ({ blocks: [block] })) },
+    ],
+  };
+  const rendered = ['<h2>Отделы</h2>', '<b>1 203 ₽</b>', '<p>Продажи</p>', '<hr>'];
+  const sections = rendered
+    .map((value, i) => `<section class="blk" data-block-id="${blocks[i]!.id}">${value}</section>`)
+    .join('');
+  await mock(page, {
+    tables: [],
+    script_hashes: hashes,
+    html: html.replace('<body>', '<style>' + css + '</style><body>' + sections),
+  });
+  await open(page, {
+    uses_period: false,
+    nodes: [
+      { id: 'data', component: 'src.http', properties: { card_uuid: 'https://example.test/data' } },
+      {
+        id: 'a',
+        component: 'snk.report',
+        inputs: ['data'],
+        properties: { formats: ['html'], layout },
+      },
+    ],
+  });
+  await button(page, 'Макет').click();
+  await button(page, 'Вкладка two · Подробности').click();
+  await button(page, 'Получить выборку').click();
+  const shell = (id: string) => page.locator(`iframe[title="Блок отчёта ${id}"]`);
+  const inner = (id: string) => shell(id).contentFrame().locator('iframe');
+  await expect(shell('trend')).toHaveAttribute('sandbox', 'allow-scripts');
+  await expect(inner('trend')).toHaveAttribute('sandbox', 'allow-scripts');
+  const graph = inner('trend').contentFrame();
+  await expect(graph.locator('[data-chart-canvas] svg')).toBeVisible();
+  await expect(graph.getByText('Ссылка')).toBeVisible();
+  await expect(graph.locator('[data-clickable], a[href], [data-untrusted]')).toHaveCount(0);
+  await expect(inner('heading').contentFrame().getByRole('heading')).toHaveText('Отделы');
+  await expect(inner('metric').contentFrame().getByText('1 203 ₽')).toBeVisible();
+  const text = inner('text').contentFrame().getByText('Продажи');
+  await expect(text).toBeVisible();
+  await expect(text).toHaveCSS('overflow-wrap', 'anywhere');
+  await expect(inner('divider').contentFrame().getByRole('separator')).toBeVisible();
+  expect(leaks).toEqual([]);
+});

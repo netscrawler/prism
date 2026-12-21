@@ -25,9 +25,19 @@ var (
 // Validate проверяет исходный JSON свойств snk.report и ссылки на таблицы входов.
 // Исходные свойства сохраняют неизвестные поля для проверки схемой.
 func Validate(properties []byte, inputTables []string) []FieldError {
+	_, issues := ParseReport(properties, inputTables)
+
+	return issues
+}
+
+// ParseReport возвращает свойства выхода после проверки схемы, привязок и выражений.
+func ParseReport(
+	properties []byte,
+	inputTables []string,
+) (Report, []FieldError) {
 	report, err := decodeReport(properties)
 	if err != nil {
-		return sortFieldErrors(schemaErrors(nil, err))
+		return Report{}, sortFieldErrors(schemaErrors(nil, err))
 	}
 
 	v := layoutValidator{
@@ -53,7 +63,7 @@ func Validate(properties []byte, inputTables []string) []FieldError {
 		}
 	}
 
-	return sortFieldErrors(v.issues)
+	return report, sortFieldErrors(v.issues)
 }
 
 type layoutValidator struct {

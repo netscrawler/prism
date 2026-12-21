@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { readPreview } from './preview';
+import { readPreview, renderSample } from './preview';
 
 vi.hoisted(() => vi.stubGlobal('location', new URL('https://cabinet.test/')));
 afterEach(() => vi.useRealTimers());
@@ -126,4 +126,27 @@ it('при result_not_ready возобновляет наблюдение без
   await vi.advanceTimersByTimeAsync(1000);
   await expect(result).resolves.toMatchObject({ artifact: { tables: [] } });
   expect(fetch).toHaveBeenCalledTimes(4);
+});
+
+it('передаёт только представление и сохраняет точные числа макета', async () => {
+  const result = { html: '<main></main>', script_hashes: [] };
+  const fetch = vi.fn(async (request: Request) => {
+    expect(request.url).toBe(location.origin + path + '/preview/render');
+    expect(request.method).toBe('POST');
+    expect(request.cache).toBe('no-store');
+    const text = await request.text();
+    expect(text).toContain('9223372036854775807');
+    expect(JSON.parse(text)).toEqual({
+      node_id: 'a',
+      title: 'Итоги',
+      layout: { max: 1e2, min: Number('9223372036854775807') },
+    });
+    return Response.json(result);
+  });
+  vi.stubGlobal('fetch', fetch);
+  const raw = '{"max":1e2,"min":9223372036854775807}';
+  await expect(renderSample(id, 'a', raw, 'Итоги', new AbortController().signal)).resolves.toEqual(
+    result,
+  );
+  expect(fetch).toHaveBeenCalledOnce();
 });

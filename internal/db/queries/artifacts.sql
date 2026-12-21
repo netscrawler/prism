@@ -70,3 +70,14 @@ select id, run_id from artifacts;
 
 -- name: ListActiveArtifactWorkdirs :many
 select id from runs where state in ('queued', 'running');
+
+-- name: GetPreviewForRender :one
+select r.snapshot, coalesce(a.size_bytes, 0)::bigint as size_bytes, a.expires_at,
+       (r.finished_at + interval '1 hour' <= statement_timestamp())::boolean as expired
+from runs r
+left join artifacts a on a.run_id = r.id and a.id = r.id
+    and a.format = 'json' and a.export_node = sqlc.arg(node_id)::text
+where r.id = sqlc.arg(run_id)::uuid and r.kind = 'preview' and r.state = 'succeeded'
+    and r.author_id = sqlc.arg(account_id)::uuid
+    and r.snapshot->>'preview_node' = sqlc.arg(node_id)::text
+    and r.finished_at >= sqlc.arg(retention_cutoff)::timestamptz;

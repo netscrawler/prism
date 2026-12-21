@@ -134,3 +134,37 @@ it('меняет только форматы выбранного выхода �
   expect(next).toContain(other);
   expect(JSON.parse(next).nodes[1].properties).toEqual({ title: 'B' });
 });
+
+it('отделяет данные выборки от настроек выхода без округления чисел', () => {
+  const draft = original
+    .replace('"nodes":', '"parameters":[{"default":9007199254740993}],"nodes":')
+    .replace('"component":"snk.report"', '"inputs":["data"],"component":"snk.report"')
+    .replace(
+      '"component":"snk.report","properties":{"title":"B"}',
+      '"id":"data","component":"xf.sql","inputs":["source"]},' +
+        '{"id":"other","component":"src.http"},' +
+        '{"id":"source","component":"src.postgres","connection":"db","properties":{"query":"select 1"}',
+    );
+  const model = read(draft);
+  expect(model.sample.layout).toContain(table);
+  const key = model.sample.key;
+  expect(read(model.resize(first, 4)).sample.key).toBe(key);
+  expect(read(model.convert()).sample.key).toBe(key);
+  expect(read(draft.replace('{', '{"x-ui":{"graph":{}},')).sample.key).toBe(key);
+  expect(read(draft.replace('src.http', 'src.jira')).sample.key).toBe(key);
+  expect(read(draft.replace('"query":', ' "query": ')).sample.key).toBe(key);
+  expect(read(draft.replace('select 1', 'select  1')).sample.key).not.toBe(key);
+  expect(read(draft.replace('select 1', 'select 2')).sample.key).not.toBe(key);
+  expect(read(draft.replace('"db"', '"db2"')).sample.key).not.toBe(key);
+  expect(read(draft.replace('9007199254740993', '9007199254740992')).sample.key).not.toBe(key);
+  expect(read(draft.replace('["data"]', '[]')).sample.key).not.toBe(key);
+});
+
+it('при переименовании отчёта сохраняет выборку и учитывает заголовок выхода', () => {
+  const renamed = original.replace('{', '{"name":"Sales","title":"Продажи",');
+  const ownTitle = renamed.replace('"layout":', '"title":"Регионы","layout":');
+  const { key } = read(original).sample;
+  expect(read(renamed).sample).toMatchObject({ key, title: 'Продажи' });
+  expect(read(ownTitle).sample).toMatchObject({ key, title: 'Регионы' });
+  expect(read(original).sample.title).toBe('Предпросмотр');
+});

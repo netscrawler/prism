@@ -21,7 +21,7 @@
       window.addEventListener('message', (event) => {
         if (parent === window || event.source !== parent || event.origin !== location.origin)
           return;
-        const { html, hashes } = event.data;
+        const { html, hashes, blockId } = event.data;
         const scripts = Array.isArray(hashes)
           ? hashes.filter(
               (hash) => typeof hash === 'string' && /^sha256-[A-Za-z0-9+/]{43}=$/.test(hash),
@@ -46,6 +46,24 @@
         for (const node of report.content.querySelectorAll('[href], [data-clickable]')) {
           node.removeAttribute('href');
           node.removeAttribute('data-clickable');
+        }
+        if (blockId !== undefined) {
+          const block = Array.from(report.content.querySelectorAll('[data-block-id]')).find(
+            (element) => element.dataset.blockId === blockId,
+          );
+          // Ширину задаёт сетка редактора. Скрипты графика нужны только его фрейму.
+          const scripts = block?.querySelector('[data-chart]')
+            ? report.content.querySelectorAll('script:not([type])')
+            : [];
+          const page = document.createElement('main');
+          page.className = 'report-page';
+          page.style.cssText = 'width:auto;padding:0;min-height:100vh';
+          if (block) page.append(block);
+          report.content.replaceChildren(
+            ...report.content.querySelectorAll('style'),
+            page,
+            ...scripts,
+          );
         }
         document.querySelector('iframe').srcdoc =
           '<!doctype html><html lang="ru"><head><meta http-equiv="Content-Security-Policy" content="' +
