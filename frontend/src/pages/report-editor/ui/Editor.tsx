@@ -17,6 +17,7 @@ import { Link } from 'react-router';
 import {
   applyEdit,
   dirty,
+  formatJson,
   inspect,
   locate,
   useDraft,
@@ -151,10 +152,12 @@ export function Editor({
 
   function apply() {
     try {
-      const next = inspect(buffer);
+      const visible = formatJson(buffer).text;
+      const next = inspect(visible);
       if (base.id && next.name !== inspect(base.text).name)
         throw new Error('Имя созданного отчёта менять нельзя.');
-      dispatch({ type: 'commit', text: buffer });
+      const original = visible === formatJson(base.text).text;
+      dispatch({ type: 'commit', text: original ? base.text : buffer });
       setProblem('');
     } catch (error) {
       setProblem(error instanceof Error ? error.message : 'Не удалось применить JSON.');
@@ -396,6 +399,7 @@ export function Editor({
         <Suspense fallback={<p role="status">Загружаем редактор…</p>}>
           <Json
             value={buffer}
+            applied={text}
             readOnly={!!archived}
             selection={focus && 'offset' in focus ? focus : undefined}
             onChange={(value: string) => {

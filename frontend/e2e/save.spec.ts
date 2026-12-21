@@ -291,7 +291,7 @@ test('@F27 занятое имя оставляет документ и комм
   await field(page, 'Комментарий').fill('Сохранить после переименования');
   await button(page, 'Сохранить версию').click();
   await expect(page.getByText(/Имя занято/)).toBeVisible();
-  await expect(field(page, 'JSON отчёта')).toHaveValue(raw);
+  await expect(field(page, 'JSON отчёта')).toHaveValue(JSON.stringify(report, null, 2));
   await button(page, 'Сохранить').click();
   await expect(field(page, 'Комментарий')).toHaveValue('Сохранить после переименования');
 });

@@ -422,13 +422,14 @@ for (const fresh of [true, false]) {
       const url = fresh ? '/reports/new' : path + '/edit';
       await page.goto(url);
       await button(page, 'JSON').click();
-      const text = JSON.stringify({
+      const draft = {
         ...report.dsl,
         nodes: report.dsl.nodes.slice(0, 1),
         title: 'Новый заголовок',
         recipients: [],
         'x-ui': { n: 1 },
-      }).replace('"n":1', '"n":9007199254740995');
+      };
+      const text = JSON.stringify(draft).replace('"n":1', '"n":9007199254740995');
       const json = page.getByLabel('JSON отчёта');
       await json.fill('{');
       const launch = button(page, 'Тестовый запуск');
@@ -451,7 +452,9 @@ for (const fresh of [true, false]) {
       }
       await page.keyboard.press('Escape');
       await expect(launch).toBeFocused();
-      await expect(json).toHaveValue(text);
+      await expect(json).toHaveValue(
+        JSON.stringify(draft, null, 2).replace('"n": 1', '"n": 9007199254740995'),
+      );
       await expect(page).toHaveURL(url);
       expect(requests).toHaveLength(0);
     },

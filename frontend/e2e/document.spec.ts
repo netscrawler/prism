@@ -28,6 +28,97 @@ test.beforeEach(async ({ page }) => {
     }),
   );
 });
+test('@R15 просмотр компактного JSON не меняет документ и историю', async ({ page }) => {
+  const writes: string[] = [];
+  page.on('request', (request) => {
+    if (request.method() !== 'GET') writes.push(request.url());
+  });
+  await page.goto('/reports/42/edit');
+  await page.getByText('JSON', { exact: true }).click();
+  await expect(page.getByLabel('JSON отчёта')).toHaveValue(/\n  "x-ui": \{\n    "huge": 1e200000,/);
+  await expect(page.getByText('Без изменений', { exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Отменить', exact: true })).toBeDisabled();
+  await page.getByText('Свойства', { exact: true }).click();
+  await expect(page.getByLabel('Заголовок', { exact: true })).toHaveValue('Продажи');
+  expect(writes).toEqual([]);
+});
+
+test('@R15 возврат исходного значения в JSON снимает признак изменений', async ({ page }) => {
+  await page.goto('/reports/42/edit');
+  await page.getByText('JSON', { exact: true }).click();
+  const source = page.getByLabel('JSON отчёта');
+  const initial = await source.inputValue();
+  const apply = page.getByRole('button', { name: 'Применить', exact: true });
+  await source.fill(initial.replace('Продажи', 'Январь'));
+  await apply.click();
+  await source.fill(initial);
+  await apply.click();
+  await expect(page.getByText('Без изменений', { exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Сохранить', exact: true })).toBeDisabled();
+});
+
+test('@R15 вставка и завершение ввода сохраняют курсор и обе истории', async ({ page }) => {
+  await page.goto('/reports/42/edit');
+  await page.getByText('JSON', { exact: true }).click();
+  const source = page.getByLabel('JSON отчёта');
+  const initial = await source.inputValue();
+  await source.selectText();
+  await page.keyboard.insertText(dsl.replace('Продажи', 'Январь'));
+  const changed = initial.replace('Продажи', 'Январь');
+  await expect(source).toHaveValue(changed);
+  await source.press('Control+z');
+  await expect(source).toHaveValue(initial);
+  await expect(page.getByText('Без изменений', { exact: true })).toBeVisible();
+  await source.press('Control+Shift+z');
+  await expect(source).toHaveValue(changed);
+  await page.getByText('Применить', { exact: true }).click();
+  await page.getByText('Свойства', { exact: true }).click();
+  await expect(page.getByLabel('Заголовок', { exact: true })).toHaveValue('Январь');
+  await page.getByText('JSON', { exact: true }).click();
+  await source.press('Control+z');
+  await expect(source).toHaveValue(initial);
+  await source.press('Control+y');
+  await expect(source).toHaveValue(changed);
+
+  await source.press('Control+End');
+  await source.press('x');
+  await source.press('Backspace');
+  await expect(source).toHaveValue(changed);
+  await source.press('Control+z');
+  await expect(source).toHaveValue(changed + 'x');
+  await source.press('Control+y');
+  await expect(source).toHaveValue(changed);
+
+  const incomplete = '{"name":"Sales","x-ui":{"n":-0';
+  await source.fill(incomplete + ',"nodes":[]}');
+  await source.evaluate(
+    (el: HTMLTextAreaElement, offset) => el.setSelectionRange(offset, offset),
+    incomplete.length,
+  );
+  await source.press('0');
+  await source.press('Backspace');
+  await expect(source).toHaveValue(incomplete + ',"nodes":[]}');
+  await expect(source).toHaveJSProperty('selectionStart', incomplete.length);
+  await page.keyboard.insertText('}');
+  const nested = '{\n  "name": "Sales",\n  "x-ui": {\n    "n": -0\n  },\n  "nodes": []\n}';
+  await expect(source).toHaveValue(nested);
+  await expect(source).toHaveJSProperty('selectionStart', nested.indexOf('},') + 1);
+  await source.press('Control+z');
+  await expect(source).toHaveValue(incomplete + ',"nodes":[]}');
+  await source.press('Control+y');
+  await expect(source).toHaveValue(nested);
+
+  await source.fill('{"x":}');
+  await source.press('ArrowLeft');
+  await source.press('1');
+  await source.press('2');
+  await expect(source).toHaveValue('{\n  "x": 12\n}');
+  await expect(source).toHaveJSProperty('selectionStart', '{\n  "x": 12'.length);
+  await source.fill('{"x":1,"x":2}');
+  await page.getByText('Применить', { exact: true }).click();
+  await expect(page.getByText(/Повтор ключа.*Строка 3, столбец 3/)).toBeVisible();
+});
+
 test('@F19 правка заголовка сохраняет точные фрагменты, 422 ведёт к полю', async ({ page }) => {
   const requests: string[] = [];
   page.on('request', (req) => {
@@ -48,7 +139,7 @@ test('@F19 правка заголовка сохраняет точные фр�
   await page.getByLabel('Заголовок', { exact: true }).fill('Новый');
   await page.getByText('JSON', { exact: true }).click();
   const source = page.getByLabel('JSON отчёта');
-  await expect(source).toHaveValue(dsl.replace('Продажи', 'Новый'));
+  await expect(source).toHaveValue(/"title": "Новый",\n  "x-ui": \{\n    "huge": 1e200000,/);
   await page.getByRole('button', { name: 'Проверить', exact: true }).click();
   await expect(page.getByText(/первые 100 ошибок/)).toBeVisible();
   await expect(page.locator('ol li')).toHaveCount(100);
@@ -90,6 +181,7 @@ for (const status of [200, 422])
     await apply.click();
     await expect(page.getByText(/Строка 2, столбец/)).toBeVisible();
     await source.fill(dsl);
+    const formatted = await source.inputValue();
     await apply.click();
     const started = page.waitForRequest('**/reports/validate');
     await page.getByText('Проверить', { exact: true }).click();
@@ -100,9 +192,9 @@ for (const status of [200, 422])
     await expect(page.getByText('Проверить', { exact: true })).toBeEnabled();
     await expect(page.getByText(/Старая ошибка|Проверка пройдена/)).toHaveCount(0);
     await page.getByRole('button', { name: 'Отменить', exact: true }).click();
-    await expect(source).toHaveValue(dsl);
+    await expect(source).toHaveValue(formatted);
     await page.getByRole('button', { name: 'Повторить', exact: true }).click();
-    await expect(source).toHaveValue(/\[\{"id":"b"/);
+    await expect(source).toHaveValue(/\[\s*\{\s*"id": "b"/);
   });
 
 test('@R04 @F19 журнал, новая ревизия, отмена ухода и сброс', async ({ page }) => {
@@ -220,16 +312,17 @@ test('@F19 повтор команды после локальной отмен�
   await page.getByText('JSON', { exact: true }).click();
   const source = page.getByLabel('JSON отчёта');
   const initial = await source.inputValue();
-  await source.fill(initial + ' ');
+  const changed = initial.replace('"title": ""', '"title": "Январь"');
+  await source.fill(changed);
   await page.getByText('Применить', { exact: true }).click();
   await source.press('Control+End');
   await source.press('a');
   await source.press('Control+z');
-  await expect(source).toHaveValue(initial + ' ');
+  await expect(source).toHaveValue(changed);
   await source.press('Control+z');
   await expect(source).toHaveValue(initial);
   await source.press('Control+y');
-  await expect(source).toHaveValue(initial + ' ');
+  await expect(source).toHaveValue(changed);
 });
 
 test('@F19 архив доступен только для чтения', async ({ page }) => {

@@ -1,5 +1,38 @@
 import { expect, it } from 'vitest';
-import { applyEdit, dirty, inspect, locate, newBase, reducer } from './Document';
+import { applyEdit, dirty, formatJson, inspect, locate, newBase, reducer } from './Document';
+
+it('показывает вложенность без пересериализации чисел и строк', () => {
+  const raw = String.raw`{"x-ui":{"x":[1e200000,9007199254740993,-0,"  \u0000  "]}}`;
+  const view = formatJson(raw);
+  expect(view.text).toBe(String.raw`{
+  "x-ui": {
+    "x": [
+      1e200000,
+      9007199254740993,
+      -0,
+      "  \u0000  "
+    ]
+  }
+}`);
+  expect(formatJson(view.text).text).toBe(view.text);
+  expect(view.position(raw.indexOf('9007') + 2)).toBe(view.text.indexOf('9007') + 2);
+});
+
+it('переносит обе границы выделения без соседних отступов и учитывает CRLF', () => {
+  const raw = '{\r\n"x":123}';
+  const view = formatJson(raw);
+  expect(
+    view.text.slice(view.position(raw.indexOf('1')), view.position(raw.indexOf('}'), true)),
+  ).toBe('123');
+});
+
+it('оставляет незаконченный ввод и курсор на месте', () => {
+  for (const raw of ['{"a":{"b":1}', '{"a":1,}', '{"a":/* x */1}', '['.repeat(10000)]) {
+    const view = formatJson(raw);
+    expect(view.text).toBe(raw);
+    expect(view.position(4)).toBe(4);
+  }
+});
 
 const source = String.raw`{"schema_version":2, "title" : "до","nodes":[{"id":"002","properties":{"a/b~": "  x\n"}},{"id":"1"}],"x-ui":{"huge":1e200000,"zero":"\u0000","exact":9007199254740993,"vals":[null,false,0]}}`;
 

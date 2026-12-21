@@ -3,6 +3,7 @@ export {
   applyEdit,
   changes,
   dirty,
+  formatJson,
   inspect,
   locate,
   parseSource,

@@ -1,4 +1,43 @@
-import { findNodeAtLocation, parseTree, type Node, type ParseError } from 'jsonc-parser';
+import {
+  findNodeAtLocation,
+  format,
+  parseTree,
+  visit,
+  type Node,
+  type ParseError,
+} from 'jsonc-parser';
+
+export function formatJson(source: string) {
+  let valid = true;
+  function invalid() {
+    valid = false;
+  }
+  try {
+    visit(source, { onError: invalid }, { disallowComments: true });
+  } catch (error) {
+    // У глубоко вложенного ввода может закончиться стек обхода.
+    if (!(error instanceof RangeError)) throw error;
+    valid = false;
+  }
+  const edits = valid ? format(source, undefined, { insertSpaces: true, tabSize: 2 }) : [];
+  let text = '';
+  let start = 0;
+  for (const edit of edits) {
+    text += source.slice(start, edit.offset) + edit.content;
+    start = edit.offset + edit.length;
+  }
+  text += source.slice(start);
+  function position(offset: number, end = false) {
+    let result = offset;
+    for (const edit of edits) {
+      if (edit.offset > offset || (end && edit.offset === offset)) break;
+      result += edit.content.length - Math.min(edit.length, offset - edit.offset);
+    }
+    // textarea считает CRLF одним символом.
+    return text.slice(0, result).replace(/\r\n/g, '\n').length;
+  }
+  return { text: text.replace(/\r\n?/g, '\n'), position };
+}
 
 export type Base = {
   id?: string;
