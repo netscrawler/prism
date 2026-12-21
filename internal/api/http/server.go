@@ -454,7 +454,15 @@ func registerSharedEntityRoutes(
 		detail := resource.path + "/{id}"
 		r.Get(resource.path, auth.PermSharedEntitiesRead, h.List(resource.kind))
 		r.Get(detail, auth.PermSharedEntitiesRead, h.Get(resource.kind))
-		r.Post(resource.path, auth.PermManageDelivery, h.Create(resource.kind))
+
+		if resource.kind != shareddelivery.Chat {
+			r.Post(
+				resource.path,
+				auth.PermManageDelivery,
+				h.Create(resource.kind),
+			)
+		}
+
 		r.Put(detail, auth.PermManageDelivery, h.Update(resource.kind))
 		r.Delete(detail, auth.PermManageDelivery, h.Delete(resource.kind))
 	}

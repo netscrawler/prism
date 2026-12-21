@@ -1,6 +1,5 @@
 import {
   apiError,
-  createChat,
   deleteChat,
   getChat,
   listChats,
@@ -32,32 +31,17 @@ export async function readChat(id: string, signal: AbortSignal) {
 export type Target = Awaited<ReturnType<typeof readChat>>;
 export type Failure = ReturnType<typeof apiError>;
 
-export async function findChat({ chat_id, channel }: ChatInput, signal: AbortSignal) {
-  const q = BigInt(chat_id).toString();
-  let offset = 0;
-  while (true) {
-    const { items, total } = await readChats({ q, limit: 200, offset }, signal);
-    const found = items.find((c) => c.channel === channel && c.chat_id === q);
-    if (found) return found;
-    offset += items.length;
-    if (offset >= total) return null;
-    if (!items.length) throw new Error('Не удалось проверить создание чата.');
-  }
-}
-
 function mutation({ chat, etag }: Target) {
   return { path: { id: chat.id }, headers: { 'If-Match': etag } };
 }
-export async function writeChat(body: ChatInput, target?: Target) {
-  const result = target
-    ? await saveChat({ ...mutation(target), body })
-    : await createChat({ body });
+export async function writeChat(body: ChatInput, target: Target) {
+  const result = await saveChat({ ...mutation(target), body });
   if (!result.response?.ok) throw apiError(result);
   const updated = result.data;
   if (
     !updated ||
     routePattern('/chats/' + updated.id) !== '/chats/:id' ||
-    (target && updated.id !== target.chat.id)
+    updated.id !== target.chat.id
   )
     throw apiError({ error: undefined });
   return updated;

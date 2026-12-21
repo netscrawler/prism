@@ -12,9 +12,15 @@ const tg = {
   type: 'group',
   title: 'Дежурные',
   active: true,
+  membership: 'member',
   revision: 1,
 };
-const max = { ...tg, id: '00000000-0000-4000-8000-000000000003', channel: 'max' };
+const max = {
+  ...tg,
+  id: '00000000-0000-4000-8000-000000000003',
+  channel: 'max',
+  membership: 'left',
+};
 
 async function create(page: Page) {
   await session(page, 'admin');
@@ -24,6 +30,35 @@ async function create(page: Page) {
   await page.getByLabel('Имя').fill(name);
   return page.getByRole('button', { name: 'Создать получателя' });
 }
+
+test('@R24 выход бота сохраняет выбранный чат получателя', async ({ page }) => {
+  await session(page, 'admin');
+  const other = { ...max, id, chat_id: '-456', membership: 'member' };
+  let items = [{ ...max, membership: 'member' }, other];
+  await page.route('**/api/v1/chats?*', (r) => r.fulfill({ json: { items, total: items.length } }));
+  await page.route(api + '/' + id, (r) =>
+    r.fulfill({
+      headers,
+      json: {
+        id,
+        name,
+        type: 'max',
+        chat_id: max.id,
+        revision: 1,
+        need_delete_after_end_of_day: false,
+        usages: { reports: [] },
+      },
+    }),
+  );
+  await page.goto('/recipients/' + id);
+  const chat = page.getByRole('combobox', { name: /^Чат/ });
+  await expect(chat).toHaveValue(max.id);
+  await expect(page.locator('p').filter({ hasText: 'Бот в чате' })).toBeVisible();
+  items = [other, max];
+  await page.reload();
+  await expect(page.getByText(/Бот вышел.*Отправка приостановлена/)).toBeVisible();
+  await expect(chat).toHaveValue(max.id);
+});
 
 test('@F36 ошибка шаблона, несовместимый чат, MAX без темы и скрытых полей', async ({ page }) => {
   const submit = await create(page);
@@ -85,6 +120,8 @@ test('@F36 ошибка шаблона, несовместимый чат, MAX �
   await page.getByLabel('ID темы').fill('42');
   await channel.selectOption('max');
   await chat.selectOption(max.id);
+  await expect(chat).toHaveValue(max.id);
+  await expect(page.getByText(/Бот вышел. Отправка приостановлена/)).toBeVisible();
   await expect(chat.locator('option[value="' + tg.id + '"]')).toHaveCount(0);
   await expect(page.getByLabel('ID темы')).toHaveCount(0);
   await submit.click();

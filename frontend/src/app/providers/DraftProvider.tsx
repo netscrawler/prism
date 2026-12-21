@@ -91,7 +91,6 @@ export function DraftProvider({ children }: PropsWithChildren) {
         pathname === '/users/new' ||
         pathname === '/groups/new' ||
         pathname === '/ldap-mappings/new' ||
-        pathname === '/chats/new' ||
         pathname === '/recipients/new') &&
       nextLocation.state?.created;
     return (

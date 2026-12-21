@@ -646,7 +646,7 @@ func (o *Orchestrator) generateAndDeliver(
 		if slices.ContainsFunc(result.Files, func(file models.Data) bool {
 			return file.Format != layout.FormatHTML
 		}) {
-			delivered, deliveryErr := o.deliver(ctx, report, result)
+			delivered, deliveryErr := o.deliver(ctx, report, result, chatID)
 
 			effects.deliveryConfirmed = delivered > 0 ||
 				intent.Confirmed(ctx) > 0
@@ -783,6 +783,7 @@ func (o *Orchestrator) deliver(
 	ctx context.Context,
 	report models.Report,
 	result generator.Result,
+	authorChatID *int64,
 ) (int, error) {
 	l := o.log
 
@@ -799,6 +800,8 @@ func (o *Orchestrator) deliver(
 		result.Files,
 		meta,
 		report.Recipients...)
+
+	msg.AuthorChatID = authorChatID
 
 	_, delivered, sendErr := o.snd.Send(ctx, msg)
 	if sendErr != nil {

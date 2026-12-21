@@ -2601,7 +2601,7 @@ paths:
     get:
       operationId: listChats
       summary: Чаты
-      description: Доступно editor и admin. Поиск по ID чата или заголовку.
+      description: Доступно editor и admin. Поиск по ID чата или заголовку. Чаты регистрируются автоматически по событиям Telegram и MAX.
       security:
         - cookieAuth: []
         - bearerAuth: []
@@ -2628,51 +2628,6 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "403":
           $ref: "#/components/responses/Forbidden"
-        "500":
-          $ref: "#/components/responses/Internal"
-        "503":
-          $ref: "#/components/responses/LDAPUnavailable"
-    post:
-      operationId: createChat
-      summary: Создать чат
-      description: Доступно admin и editor с manage_delivery.
-      security:
-        - cookieAuth: []
-          csrfToken: []
-        - bearerAuth: []
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: "#/components/schemas/ChatInput"
-            example: {chat_id: '-1001234567890', channel: tg, type: supergroup, title: Reports, active: true}
-      responses:
-        "201":
-          description: Объект создан
-          headers:
-            Location:
-              schema: {type: string}
-            ETag:
-              $ref: "#/components/headers/ETag"
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Chat"
-        "400":
-          $ref: "#/components/responses/BadRequest"
-        "401":
-          $ref: "#/components/responses/Unauthorized"
-        "403":
-          $ref: "#/components/responses/Forbidden"
-        "409":
-          $ref: "#/components/responses/SharedEntityConflict"
-        "413":
-          $ref: "#/components/responses/PayloadTooLarge"
-        "415":
-          $ref: "#/components/responses/UnsupportedMediaType"
-        "422":
-          $ref: "#/components/responses/UnprocessableEntity"
         "500":
           $ref: "#/components/responses/Internal"
         "503":
@@ -5563,7 +5518,7 @@ components:
         type: {type: string, minLength: 1, maxLength: 50}
         title: {type: [string, "null"], maxLength: 255}
         description: {type: [string, "null"]}
-        active: {type: boolean}
+        active: {type: boolean, description: Разрешение рассылки. Не изменяет участие бота.}
     CronInput:
       type: object
       additionalProperties: false
@@ -5603,14 +5558,19 @@ components:
             $ref: "#/components/schemas/SharedEntityReport"
     Chat:
       type: object
-      required: [id, revision, chat_id, channel, type, active]
+      required: [id, revision, chat_id, channel, type, active, membership]
       properties:
         chat_id: {type: string, pattern: '^-?[0-9]+$'}
         channel: {type: string, enum: [tg, max]}
         type: {type: string, minLength: 1, maxLength: 50}
         title: {type: [string, "null"], maxLength: 255}
         description: {type: [string, "null"]}
-        active: {type: boolean}
+        active: {type: boolean, description: Разрешение рассылки. Для отправки также требуется подтверждение участия бота.}
+        membership:
+          type: string
+          enum: [member, left, unknown]
+          readOnly: true
+          description: Участие бота в чате. Отправка возможна только при member и active=true.
         id: {type: string, format: uuid}
         revision: {type: integer, minimum: 1}
         usages:

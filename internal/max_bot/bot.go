@@ -5,6 +5,8 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"net/http"
+	"time"
 
 	maxcli "github.com/max-messenger/max-bot-api-client-go/v2"
 )
@@ -15,7 +17,11 @@ func New(
 	cfg Config,
 	log *slog.Logger,
 ) (*maxcli.Api, error) {
-	var opts []maxcli.Opt
+	// В SDK таймаут HTTP совпадает с периодом long polling и обрывает пустые ответы.
+	opts := []maxcli.Opt{maxcli.WithHTTPClient(&http.Client{
+		Timeout:       max(30*time.Second, cfg.BotPoll) + 10*time.Second,
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+	})}
 
 	l := log.WithGroup("max")
 

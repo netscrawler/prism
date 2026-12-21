@@ -47,10 +47,26 @@ select id from email_templates where id = $1 for update;
 delete from email_templates e
 where e.id = $1 and not exists (select 1 from recipients where email_id = e.id);
 
--- name: CreateChat :one
-insert into chats(chat_id, title, type, description, is_active, ch_type, public_id)
-values ($1, $2, $3, $4, $5, $6, $7)
-returning id;
+-- name: InsertDiscoveredChat :one
+insert into chats (public_id, ch_type, chat_id, title, type, is_active, membership, event_time_ms, event_id, event_membership)
+values (sqlc.arg(public_id), sqlc.arg(ch_type), sqlc.arg(chat_id), sqlc.narg(title), sqlc.arg(type), false,
+        sqlc.arg(membership), sqlc.arg(event_time_ms), sqlc.arg(event_id), sqlc.arg(event_membership))
+on conflict (chat_id, ch_type) do nothing
+returning *;
+
+-- name: LockDiscoveredChat :one
+select * from chats where ch_type = $1 and chat_id = $2 for update;
+
+-- name: ChatsForSync :many
+select * from chats where ch_type = $1 order by id for update;
+
+-- name: SaveChatMembership :exec
+update chats set title = $2, type = $3, membership = $4, event_time_ms = $5, event_id = $6,
+    event_membership = $7, membership_epoch = membership_epoch + 1, revision = $8
+where id = $1;
+
+-- name: CanDeliverToChat :one
+select exists(select 1 from chats where ch_type = $1 and chat_id = $2 and is_active and membership = 'member');
 
 -- name: GetChat :one
 select * from chats where public_id = $1;

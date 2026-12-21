@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strings"
 
+	"prism/internal/delivery/guard"
 	"prism/internal/delivery/intent"
 	"prism/internal/delivery/outcome"
 	"prism/internal/delivery/smtp"
@@ -92,6 +93,7 @@ type MaxSender interface {
 
 // Dispatcher отправляет подготовленный отчёт всем указанным получателям.
 type Dispatcher struct {
+	checkChat func(context.Context, string, int64) error
 	// tg отправляет сообщения в Telegram.
 	tg TgSender
 	// smb загружает файлы в папки SMB.
@@ -104,12 +106,13 @@ type Dispatcher struct {
 
 // NewDispatcher создаёт диспетчер с отправителями для каждого канала.
 func NewDispatcher(
+	checkChat func(context.Context, string, int64) error,
 	tg TgSender,
 	smb SmbSender,
 	smtpSender SMTPSender,
 	maxSender MaxSender,
 ) *Dispatcher {
-	return &Dispatcher{tg, smb, smtpSender, maxSender}
+	return &Dispatcher{checkChat, tg, smb, smtpSender, maxSender}
 }
 
 // TgText отправляет служебный текст в Telegram-чат.
@@ -145,12 +148,12 @@ func (d *Dispatcher) SendAlert(
 		})
 
 	case models.TelegramRecipient:
-		_, err := sendTg(ctx, alertMessage(alert), d.tg, recipient)
+		_, err := d.sendTg(ctx, alertMessage(alert), recipient)
 
 		return err
 
 	case models.MaxRecipient:
-		_, err := sendMax(ctx, alertMessage(alert), d.max, recipient)
+		_, err := d.sendMax(ctx, alertMessage(alert), recipient)
 
 		return err
 
@@ -177,7 +180,7 @@ func (d *Dispatcher) Send(ctx context.Context, m *models.Message) (
 
 			var msg []models.SentMessage
 
-			msg, err = sendTg(ctxRecipient, m, d.tg, r)
+			msg, err = d.sendTg(ctxRecipient, m, r)
 			if r.NeedDeleteAfterEndOfDay {
 				sentMsg = append(sentMsg, msg...)
 			}
@@ -195,7 +198,7 @@ func (d *Dispatcher) Send(ctx context.Context, m *models.Message) (
 
 			var msg []models.SentMessage
 
-			msg, err = sendMax(ctxRecipient, m, d.max, r)
+			msg, err = d.sendMax(ctxRecipient, m, r)
 			// частично отправленное сообщение нужно удалить в конце дня даже при ошибке
 			if r.NeedDeleteAfterEndOfDay {
 				sentMsg = append(sentMsg, msg...)
@@ -231,11 +234,28 @@ func (d *Dispatcher) Send(ctx context.Context, m *models.Message) (
 	return sentMsg, delivered, sendErr
 }
 
+// chatContext проверяет адрес из снимка и повторяет проверку перед сетевыми попытками.
+func (d *Dispatcher) chatContext(
+	ctx context.Context,
+	chat *models.Chat,
+	m *models.Message,
+) (context.Context, error) {
+	check := func(ctx context.Context) error { return d.checkChat(ctx, chat.ChType, chat.ChatID) }
+	if err := check(ctx); err != nil {
+		return ctx, intent.Track(
+			ctx,
+			slices.Concat(m.Text, m.Files, m.Images),
+			func(context.Context) ([]string, error) { return nil, err },
+		)
+	}
+
+	return guard.WithChatCheck(ctx, check), nil
+}
+
 // sendTg отправляет текст и вложения Telegram-получателю после проверки типа чата.
-func sendTg(
+func (d *Dispatcher) sendTg(
 	ctx context.Context,
 	m *models.Message,
-	sender TgSender,
 	r models.Recipient,
 ) ([]models.SentMessage, error) {
 	if r.Chat == nil {
@@ -251,6 +271,15 @@ func sendTg(
 		)
 	}
 
+	if m.AuthorChatID == nil || *m.AuthorChatID != r.Chat.ChatID {
+		var err error
+
+		ctx, err = d.chatContext(ctx, r.Chat, m)
+		if err != nil {
+			return nil, err
+		}
+	}
+
 	rcpt := models.TgChat{ChatID: r.Chat.ChatID, ThreadID: deRef(r.ThreadID, 0)}
 
 	var sendErr error
@@ -263,7 +292,7 @@ func sendTg(
 				ctx,
 				[]models.Data{data},
 				func(ctx context.Context) (*models.SentMessage, error) {
-					return sender.SendText(ctx, rcpt, data.Data.String())
+					return d.tg.SendText(ctx, rcpt, data.Data.String())
 				},
 			)
 			if err != nil {
@@ -286,7 +315,7 @@ func sendTg(
 			ctx,
 			files,
 			func(ctx context.Context) ([]models.SentMessage, error) {
-				return sender.SendDocument(ctx, rcpt, files)
+				return d.tg.SendDocument(ctx, rcpt, files)
 			},
 		)
 		if err != nil {
@@ -308,7 +337,7 @@ func sendTg(
 			ctx,
 			images,
 			func(ctx context.Context) ([]models.SentMessage, error) {
-				return sender.SendMedia(ctx, rcpt, images)
+				return d.tg.SendMedia(ctx, rcpt, images)
 			},
 		)
 		if err != nil {
@@ -330,10 +359,9 @@ func alertMessage(alert string) *models.Message {
 }
 
 // sendMax отправляет текст и вложения получателю Max, сохраняя идентификаторы частично доставленных сообщений.
-func sendMax(
+func (d *Dispatcher) sendMax(
 	ctx context.Context,
 	m *models.Message,
-	sender MaxSender,
 	r models.Recipient,
 ) ([]models.SentMessage, error) {
 	if r.Chat == nil {
@@ -349,6 +377,11 @@ func sendMax(
 		)
 	}
 
+	ctx, err := d.chatContext(ctx, r.Chat, m)
+	if err != nil {
+		return nil, err
+	}
+
 	rcpt := models.MaxChat{ChatID: r.Chat.ChatID}
 
 	var sendErr error
@@ -361,7 +394,7 @@ func sendMax(
 				ctx,
 				[]models.Data{data},
 				func(ctx context.Context) (*models.SentMessage, error) {
-					return sender.SendText(ctx, rcpt, data.Data.String())
+					return d.max.SendText(ctx, rcpt, data.Data.String())
 				},
 			)
 			if err != nil {
@@ -378,7 +411,7 @@ func sendMax(
 	}
 
 	if m.Files != nil {
-		msg, err := sender.SendDocument(ctx, rcpt, m.Files)
+		msg, err := d.max.SendDocument(ctx, rcpt, m.Files)
 		if err != nil {
 			sendErr = errors.Join(
 				sendErr,
@@ -392,7 +425,7 @@ func sendMax(
 	}
 
 	for album := range slices.Chunk(m.Images, maxAlbumSize) {
-		msg, err := sender.SendMedia(ctx, rcpt, album)
+		msg, err := d.max.SendMedia(ctx, rcpt, album)
 		if err != nil {
 			sendErr = errors.Join(sendErr, fmt.Errorf("sending media: %w", err))
 		}

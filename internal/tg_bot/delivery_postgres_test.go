@@ -3,7 +3,6 @@ package tgbot
 import (
 	"context"
 	"encoding/json"
-	"log/slog"
 	"path"
 	"testing"
 	"time"
@@ -75,7 +74,6 @@ func newDeliveryBotTest(t *testing.T) deliveryBotTest {
 	sessions := auth.NewSessions(pool)
 	delivery := service.NewDelivery(
 		shareddelivery.NewStore(pool),
-		service.NewNotify(nil, sessions, slog.Default()),
 		sessions.TelegramPrincipal,
 	)
 	admin := handlers.NewAdminHandler(bot, delivery, nil)
@@ -212,30 +210,31 @@ func TestPostgresDeliveryChatCallback(t *testing.T) {
 	b := newDeliveryBotTest(t)
 	ctx := t.Context()
 
-	addChat := func(id int64) {
-		t.Helper()
+	b.send(telego.Update{Message: &telego.Message{
+		From: &telego.User{ID: deliveryTelegramID},
+		Chat: telego.Chat{
+			ID:    -321,
+			Type:  telego.ChatTypeGroup,
+			Title: "Warehouse",
+		},
+		Text: "/add",
+	}})
+	b.auditCount(t, "chat.create", 0)
 
-		b.send(telego.Update{Message: &telego.Message{
-			From: &telego.User{ID: deliveryTelegramID},
-			Chat: telego.Chat{
-				ID:    id,
-				Type:  telego.ChatTypeGroup,
-				Title: "Warehouse",
-			},
-			Text: "/add",
-		}})
-	}
-	addChat(-321)
-	addChat(-322)
-
-	b.auditCount(t, "chat.create", 2)
+	_, err := b.pool.Exec(ctx, `
+		insert into chats (public_id, chat_id, title, type, is_active, ch_type) values
+		  ($1, -321, 'Warehouse', 'group', false, 'tg'),
+		  ($2, -322, 'Warehouse', 'group', false, 'tg')`, uuid.New(), uuid.New())
+	require.NoError(t, err)
 	b.callback("manage_chats")
 	b.callback(b.button(t, "💬 Warehouse"))
+	require.Contains(t, b.screen.Text, "Участие бота: не подтверждено")
+	require.Contains(t, b.screen.Text, "Рассылка: выключена")
 	b.callback(b.button(t, "Удалить чат"))
 
 	stale := b.button(t, "Да")
 
-	_, err := b.pool.Exec(
+	_, err = b.pool.Exec(
 		ctx,
 		"update chats set title = 'Updated', revision = revision + 1",
 	)

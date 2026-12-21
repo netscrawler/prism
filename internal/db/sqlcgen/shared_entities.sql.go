@@ -11,6 +11,61 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const canDeliverToChat = `-- name: CanDeliverToChat :one
+select exists(select 1 from chats where ch_type = $1 and chat_id = $2 and is_active and membership = 'member')
+`
+
+type CanDeliverToChatParams struct {
+	ChType string
+	ChatID int64
+}
+
+func (q *Queries) CanDeliverToChat(ctx context.Context, arg CanDeliverToChatParams) (bool, error) {
+	row := q.db.QueryRow(ctx, canDeliverToChat, arg.ChType, arg.ChatID)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
+const chatsForSync = `-- name: ChatsForSync :many
+select id, chat_id, title, type, description, is_active, ch_type, revision, public_id, membership, event_time_ms, event_id, event_membership, membership_epoch from chats where ch_type = $1 order by id for update
+`
+
+func (q *Queries) ChatsForSync(ctx context.Context, chType string) ([]Chat, error) {
+	rows, err := q.db.Query(ctx, chatsForSync, chType)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []Chat
+	for rows.Next() {
+		var i Chat
+		if err := rows.Scan(
+			&i.ID,
+			&i.ChatID,
+			&i.Title,
+			&i.Type,
+			&i.Description,
+			&i.IsActive,
+			&i.ChType,
+			&i.Revision,
+			&i.PublicID,
+			&i.Membership,
+			&i.EventTimeMs,
+			&i.EventID,
+			&i.EventMembership,
+			&i.MembershipEpoch,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const countChats = `-- name: CountChats :one
 select count(*) from chats
 where $1::text = '' or strpos(chat_id::text, $1::text) > 0
@@ -44,37 +99,6 @@ func (q *Queries) CountRecipients(ctx context.Context, dollar_1 string) (int64, 
 	var count int64
 	err := row.Scan(&count)
 	return count, err
-}
-
-const createChat = `-- name: CreateChat :one
-insert into chats(chat_id, title, type, description, is_active, ch_type, public_id)
-values ($1, $2, $3, $4, $5, $6, $7)
-returning id
-`
-
-type CreateChatParams struct {
-	ChatID      int64
-	Title       *string
-	Type        string
-	Description *string
-	IsActive    bool
-	ChType      string
-	PublicID    pgtype.UUID
-}
-
-func (q *Queries) CreateChat(ctx context.Context, arg CreateChatParams) (int32, error) {
-	row := q.db.QueryRow(ctx, createChat,
-		arg.ChatID,
-		arg.Title,
-		arg.Type,
-		arg.Description,
-		arg.IsActive,
-		arg.ChType,
-		arg.PublicID,
-	)
-	var id int32
-	err := row.Scan(&id)
-	return id, err
 }
 
 const createCron = `-- name: CreateCron :one
@@ -214,7 +238,7 @@ func (q *Queries) FindChatForRecipient(ctx context.Context, publicID pgtype.UUID
 }
 
 const getChat = `-- name: GetChat :one
-select id, chat_id, title, type, description, is_active, ch_type, revision, public_id from chats where public_id = $1
+select id, chat_id, title, type, description, is_active, ch_type, revision, public_id, membership, event_time_ms, event_id, event_membership, membership_epoch from chats where public_id = $1
 `
 
 func (q *Queries) GetChat(ctx context.Context, publicID pgtype.UUID) (Chat, error) {
@@ -230,6 +254,11 @@ func (q *Queries) GetChat(ctx context.Context, publicID pgtype.UUID) (Chat, erro
 		&i.ChType,
 		&i.Revision,
 		&i.PublicID,
+		&i.Membership,
+		&i.EventTimeMs,
+		&i.EventID,
+		&i.EventMembership,
+		&i.MembershipEpoch,
 	)
 	return i, err
 }
@@ -302,6 +331,58 @@ func (q *Queries) GetRecipient(ctx context.Context, publicID pgtype.UUID) (GetRe
 	return i, err
 }
 
+const insertDiscoveredChat = `-- name: InsertDiscoveredChat :one
+insert into chats (public_id, ch_type, chat_id, title, type, is_active, membership, event_time_ms, event_id, event_membership)
+values ($1, $2, $3, $4, $5, false,
+        $6, $7, $8, $9)
+on conflict (chat_id, ch_type) do nothing
+returning id, chat_id, title, type, description, is_active, ch_type, revision, public_id, membership, event_time_ms, event_id, event_membership, membership_epoch
+`
+
+type InsertDiscoveredChatParams struct {
+	PublicID        pgtype.UUID
+	ChType          string
+	ChatID          int64
+	Title           *string
+	Type            string
+	Membership      string
+	EventTimeMs     int64
+	EventID         int64
+	EventMembership string
+}
+
+func (q *Queries) InsertDiscoveredChat(ctx context.Context, arg InsertDiscoveredChatParams) (Chat, error) {
+	row := q.db.QueryRow(ctx, insertDiscoveredChat,
+		arg.PublicID,
+		arg.ChType,
+		arg.ChatID,
+		arg.Title,
+		arg.Type,
+		arg.Membership,
+		arg.EventTimeMs,
+		arg.EventID,
+		arg.EventMembership,
+	)
+	var i Chat
+	err := row.Scan(
+		&i.ID,
+		&i.ChatID,
+		&i.Title,
+		&i.Type,
+		&i.Description,
+		&i.IsActive,
+		&i.ChType,
+		&i.Revision,
+		&i.PublicID,
+		&i.Membership,
+		&i.EventTimeMs,
+		&i.EventID,
+		&i.EventMembership,
+		&i.MembershipEpoch,
+	)
+	return i, err
+}
+
 const listCrons = `-- name: ListCrons :many
 select id, cron, name, description, is_active, event_type, revision, public_id from crons
 where strpos(lower(name), lower($1::text)) > 0
@@ -345,7 +426,7 @@ func (q *Queries) ListCrons(ctx context.Context, arg ListCronsParams) ([]Cron, e
 }
 
 const listManagedChats = `-- name: ListManagedChats :many
-select id, chat_id, title, type, description, is_active, ch_type, revision, public_id from chats
+select id, chat_id, title, type, description, is_active, ch_type, revision, public_id, membership, event_time_ms, event_id, event_membership, membership_epoch from chats
 where $1::text = '' or strpos(chat_id::text, $1::text) > 0
       or strpos(lower(title), lower($1::text)) > 0
 order by chat_id, ch_type
@@ -377,6 +458,11 @@ func (q *Queries) ListManagedChats(ctx context.Context, arg ListManagedChatsPara
 			&i.ChType,
 			&i.Revision,
 			&i.PublicID,
+			&i.Membership,
+			&i.EventTimeMs,
+			&i.EventID,
+			&i.EventMembership,
+			&i.MembershipEpoch,
 		); err != nil {
 			return nil, err
 		}
@@ -479,6 +565,37 @@ func (q *Queries) LockCron(ctx context.Context, publicID pgtype.UUID) (int64, er
 	return revision, err
 }
 
+const lockDiscoveredChat = `-- name: LockDiscoveredChat :one
+select id, chat_id, title, type, description, is_active, ch_type, revision, public_id, membership, event_time_ms, event_id, event_membership, membership_epoch from chats where ch_type = $1 and chat_id = $2 for update
+`
+
+type LockDiscoveredChatParams struct {
+	ChType string
+	ChatID int64
+}
+
+func (q *Queries) LockDiscoveredChat(ctx context.Context, arg LockDiscoveredChatParams) (Chat, error) {
+	row := q.db.QueryRow(ctx, lockDiscoveredChat, arg.ChType, arg.ChatID)
+	var i Chat
+	err := row.Scan(
+		&i.ID,
+		&i.ChatID,
+		&i.Title,
+		&i.Type,
+		&i.Description,
+		&i.IsActive,
+		&i.ChType,
+		&i.Revision,
+		&i.PublicID,
+		&i.Membership,
+		&i.EventTimeMs,
+		&i.EventID,
+		&i.EventMembership,
+		&i.MembershipEpoch,
+	)
+	return i, err
+}
+
 const lockEmailTemplate = `-- name: LockEmailTemplate :one
 select id from email_templates where id = $1 for update
 `
@@ -499,6 +616,37 @@ func (q *Queries) LockRecipient(ctx context.Context, publicID pgtype.UUID) (int6
 	var revision int64
 	err := row.Scan(&revision)
 	return revision, err
+}
+
+const saveChatMembership = `-- name: SaveChatMembership :exec
+update chats set title = $2, type = $3, membership = $4, event_time_ms = $5, event_id = $6,
+    event_membership = $7, membership_epoch = membership_epoch + 1, revision = $8
+where id = $1
+`
+
+type SaveChatMembershipParams struct {
+	ID              int32
+	Title           *string
+	Type            string
+	Membership      string
+	EventTimeMs     int64
+	EventID         int64
+	EventMembership string
+	Revision        int64
+}
+
+func (q *Queries) SaveChatMembership(ctx context.Context, arg SaveChatMembershipParams) error {
+	_, err := q.db.Exec(ctx, saveChatMembership,
+		arg.ID,
+		arg.Title,
+		arg.Type,
+		arg.Membership,
+		arg.EventTimeMs,
+		arg.EventID,
+		arg.EventMembership,
+		arg.Revision,
+	)
+	return err
 }
 
 const updateChat = `-- name: UpdateChat :exec

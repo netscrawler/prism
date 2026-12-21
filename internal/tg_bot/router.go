@@ -16,7 +16,7 @@ import (
 // Longer entries go before their prefixes (updateLabels takes the first match).
 var (
 	// botCommands перечисляет известные команды для меток метрик без высокой кардинальности.
-	botCommands = []string{"start", "help", "admin", "add", "link"}
+	botCommands = []string{"start", "help", "admin", "link"}
 	// botCallbacks перечисляет известные callback-значения для меток метрик без высокой кардинальности.
 	botCallbacks = []string{
 		handlers.UserReports,
@@ -173,11 +173,6 @@ func NewRouter(
 		th.CallbackDataEqual(handlers.AdminBack),
 	)
 
-	base.HandleMessage(
-		adminH.AddChat,
-		th.CommandEqual("add"),
-		middlewares.DeliveryFilter,
-	)
 	base.HandleCallbackQuery(usersManagedOnWeb, middlewares.ViewerFilter, th.Or(
 		th.CallbackDataEqual("manage_users"),
 		th.CallbackDataEqual("list_user"),

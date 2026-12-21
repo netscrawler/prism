@@ -328,32 +328,62 @@ func TestPostgresSharedEntitiesProtectChatsAndArchivedReports(t *testing.T) {
 	)
 
 	f := newSharedEntityFixture(t)
-	invalid := f.call(
+	f.call(
 		t,
 		http.MethodPost,
 		"/chats",
-		`{"chat_id":"100","channel":"tg","type":"a\u0000b","active":true}`,
+		chatTG,
 		"",
+		http.StatusMethodNotAllowed,
+	)
+
+	chatPublicID, maxID := uuid.NewString(), uuid.NewString()
+	_, err := f.pool.Exec(t.Context(), `
+		insert into chats (public_id, chat_id, ch_type, type, is_active)
+		values ($1, 100, 'tg', 'group', true), ($2, 100, 'max', 'group', true)
+	`, chatPublicID, maxID)
+	require.NoError(t, err)
+
+	chatPath := "/chats/" + chatPublicID
+	maxPath := "/chats/" + maxID
+	maxChat := f.call(t, http.MethodGet, maxPath, "", "", http.StatusOK)
+	tg := f.call(t, http.MethodGet, chatPath, "", "", http.StatusOK)
+	etag := tg.Header().Get("ETag")
+	require.Contains(t, tg.Body.String(), `"membership":"unknown"`)
+	require.Contains(t, tg.Body.String(), `"active":true`)
+
+	list := f.call(t, http.MethodGet, "/chats", "", "", http.StatusOK)
+	require.Equal(
+		t,
+		2,
+		strings.Count(list.Body.String(), `"membership":"unknown"`),
+	)
+	f.call(
+		t,
+		http.MethodPut,
+		chatPath,
+		chatTG,
+		"",
+		http.StatusPreconditionRequired,
+	)
+	f.call(
+		t,
+		http.MethodPut,
+		chatPath,
+		strings.Replace(chatTG, "}", `,"membership":"member"}`, 1),
+		etag,
+		http.StatusBadRequest,
+	)
+
+	invalid := f.call(
+		t,
+		http.MethodPut,
+		chatPath,
+		strings.Replace(chatTG, "group", `a\u0000b`, 1),
+		etag,
 		http.StatusUnprocessableEntity,
 	)
 	require.Contains(t, invalid.Body.String(), `"path":"/type"`)
-
-	tg := f.call(t, http.MethodPost, "/chats", chatTG, "", http.StatusCreated)
-	maxChat := f.call(
-		t,
-		http.MethodPost,
-		"/chats",
-		chatMax,
-		"",
-		http.StatusCreated,
-	)
-	f.call(t, http.MethodPost, "/chats", chatTG, "", http.StatusConflict)
-
-	chatPath := tg.Header().Get("Location")
-	require.NotEqual(t, maxChat.Header().Get("Location"), chatPath)
-
-	chatPublicID := strings.TrimPrefix(chatPath, "/chats/")
-	etag := tg.Header().Get("ETag")
 
 	for _, tc := range []struct{ field, body string }{
 		{"/chat_id", `{"name":"wrong-channel","type":"max","chat_id":"` + chatPublicID +
@@ -374,7 +404,8 @@ func TestPostgresSharedEntitiesProtectChatsAndArchivedReports(t *testing.T) {
 
 	// Multiple recipients link directly to the chat and share one archived report.
 	archived := uuid.New()
-	_, err := f.pool.Exec(t.Context(), `
+
+	_, err = f.pool.Exec(t.Context(), `
 		insert into reports (id, name, dsl, archived) values ($1, 'archived', '{}', true)
 	`, archived)
 	require.NoError(t, err)
@@ -449,15 +480,28 @@ func TestPostgresSharedEntitiesProtectChatsAndArchivedReports(t *testing.T) {
 	require.Contains(t, blocked.Body.String(), archived.String())
 
 	read = f.call(t, http.MethodGet, chatPath, "", "", http.StatusOK)
-	require.JSONEq(t, tg.Body.String(), removeUsage(t, read))
+	require.JSONEq(t, removeUsage(t, tg), removeUsage(t, read))
 	require.Equal(t, etag, read.Header().Get("ETag"))
+
+	maxETag := maxChat.Header().Get("ETag")
+	updated := f.call(
+		t,
+		http.MethodPut,
+		maxPath,
+		strings.Replace(chatMax, "true", "false", 1),
+		maxETag,
+		http.StatusOK,
+	)
+	require.Contains(t, updated.Body.String(), `"membership":"unknown"`)
+	require.NotEqual(t, maxETag, updated.Header().Get("ETag"))
+	f.call(t, http.MethodPut, maxPath, chatMax, maxETag, http.StatusConflict)
 
 	f.call(
 		t,
 		http.MethodDelete,
-		maxChat.Header().Get("Location"),
+		maxPath,
 		"",
-		maxChat.Header().Get("ETag"),
+		updated.Header().Get("ETag"),
 		http.StatusNoContent,
 	)
 }

@@ -4,7 +4,7 @@ import { Fragment } from 'react';
 import { Link } from 'react-router';
 import { useSessionState } from '../../../entities/session';
 import { listChats, pages, type Chat } from '../../../shared/api';
-import { channels } from '../../../shared/recipients';
+import { channels, membershipState } from '../../../shared/recipients';
 import { linkTo } from '../../../shared/routes';
 import { RequestId } from '../../../shared/ui/RequestId';
 import form from '../../../shared/ui/ResourceForm.module.css';
@@ -99,6 +99,7 @@ export function RecipientForm({
   const options =
     denied || chats.isError ? undefined : chats.data?.filter((chat) => chat.channel === input.type);
   const selected = options?.find((chat) => chat.id === input.chat_id);
+  const paused = selected && (!selected.active || selected.membership !== 'member');
   const invalidChat =
     messenger && (denied || chats.isPending || chats.isError || (!!input.chat_id && !selected));
 
@@ -294,7 +295,8 @@ export function RecipientForm({
                   {options?.map((chat) => (
                     <option key={chat.id} value={chat.id}>
                       {chat.title || chat.type} · {chat.chat_id} ·{' '}
-                      {chat.active ? 'активен' : 'отключён'}
+                      {membershipState(chat.membership).label} ·{' '}
+                      {chat.active ? 'рассылка разрешена' : 'рассылка запрещена'}
                     </option>
                   ))}
                 </select>
@@ -322,10 +324,11 @@ export function RecipientForm({
                 <p role="alert">Чат недоступен или относится к другому каналу.</p>
               )}
               {selected && (
-                <p className={!selected.active ? styles.warning : undefined}>
+                <p className={paused ? styles.warning : undefined}>
                   <Link to={linkTo('/chats/:id', { id: selected.id })}>Открыть чат</Link>
                   {' · '}
-                  <code>{selected.chat_id}</code> · {selected.active ? 'активен' : 'отключён'}
+                  <code>{selected.chat_id}</code> · {membershipState(selected.membership).label}
+                  {paused && '. Отправка приостановлена.'}
                 </p>
               )}
               {options?.length === 0 && (

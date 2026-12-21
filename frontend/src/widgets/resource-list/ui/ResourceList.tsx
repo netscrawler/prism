@@ -17,7 +17,7 @@ import {
   type ScriptListItem,
   type SecretMetadata,
 } from '../../../shared/api';
-import { channels } from '../../../shared/recipients';
+import { channels, membershipState } from '../../../shared/recipients';
 import { linkTo } from '../../../shared/routes';
 import { Reports } from '../../../shared/ui/Reports';
 import { RequestId } from '../../../shared/ui/RequestId';
@@ -71,11 +71,11 @@ const sections = {
   },
   chats: {
     title: 'Чаты',
-    create: 'Создать чат',
+    create: null,
     search: 'Название или ID платформы',
     loading: 'Загружаем чаты…',
     empty: 'Чатов пока нет.',
-    column: 'Активность',
+    column: 'Участие бота и рассылка',
     origin: { fromChats: true },
   },
   scripts: {
@@ -154,7 +154,7 @@ export function ResourceList({ admin, section, kindNames, read }: Props) {
     <>
       <header className={styles.row}>
         <h2>{labels.title}</h2>
-        {admin && (
+        {admin && labels.create && (
           <Link
             className={styles.create}
             id="create-resource"
@@ -276,7 +276,8 @@ export function ResourceList({ admin, section, kindNames, read }: Props) {
                       {'channel' in row ? (
                         <span>
                           {row.title && row.title + ' · '}
-                          {row.channel === 'tg' ? 'Telegram' : 'Max'} <code>{row.chat_id}</code>
+                          {row.channel === 'tg' ? 'Telegram' : 'Max'} · {row.type}{' '}
+                          <code>{row.chat_id}</code>
                         </span>
                       ) : (
                         row.name
@@ -309,10 +310,15 @@ function description(row: Resource, kindNames: Props['kindNames']) {
     );
   }
   if ('channel' in row) {
-    const Icon = row.active ? CircleCheck : CircleMinus;
+    const { Icon: MembershipIcon, label } = membershipState(row.membership);
+    const PermissionIcon = row.active ? CircleCheck : CircleMinus;
     return (
       <>
-        <Icon size={15} aria-hidden /> {row.active ? 'Активен' : 'Отключён'}
+        <MembershipIcon size={15} aria-hidden /> {label}
+        <br />
+        <PermissionIcon size={15} aria-hidden />{' '}
+        {row.active ? 'Рассылка разрешена' : 'Рассылка запрещена'}
+        {row.active && row.membership !== 'member' && '. Отправка приостановлена.'}
       </>
     );
   }

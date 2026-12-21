@@ -3,27 +3,18 @@ package service
 
 import (
 	"context"
-	"errors"
-	"fmt"
 	"math"
 	"slices"
-	"strconv"
 
 	"prism/internal/auth"
 	"prism/internal/models"
 	"prism/internal/shareddelivery"
 
 	"github.com/google/uuid"
-	"github.com/mymmrac/telego"
 )
 
 // DeliveryProvider выполняет общие с ЛК операции настройки доставки.
 type DeliveryProvider interface {
-	Create(
-		context.Context,
-		shareddelivery.Kind,
-		shareddelivery.WriteInput,
-	) (shareddelivery.Entity, error)
 	Get(
 		context.Context,
 		shareddelivery.Kind,
@@ -54,61 +45,15 @@ type DeliveryProvider interface {
 // Delivery управляет чатами и расписаниями бота.
 type Delivery struct {
 	repo   DeliveryProvider
-	notify *Notify
 	lookup auth.TelegramPrincipalLookup
 }
 
 // NewDelivery создаёт сервис управления доставкой бота.
 func NewDelivery(
 	repo DeliveryProvider,
-	notify *Notify,
 	lookup auth.TelegramPrincipalLookup,
 ) *Delivery {
-	return &Delivery{repo: repo, notify: notify, lookup: lookup}
-}
-
-// AddChat регистрирует новый Telegram-чат и уведомляет администраторов.
-func (d *Delivery) AddChat(
-	ctx context.Context,
-	telegramID int64,
-	chat telego.Chat,
-) error {
-	if err := authorizeDelivery(ctx, d.lookup, telegramID); err != nil {
-		return err
-	}
-
-	_, err := d.repo.Create(ctx, shareddelivery.Chat, shareddelivery.WriteInput{
-		Chat: shareddelivery.ChatInput{
-			ChatID:      strconv.FormatInt(chat.ID, 10),
-			Channel:     models.ChatTypeTg,
-			Type:        chat.Type,
-			Title:       &chat.Title,
-			Description: &chat.Username,
-			Active:      new(false),
-		},
-	})
-	if errors.Is(err, shareddelivery.ErrKeyConflict) {
-		err = models.ErrAlreadyExist
-	} else if err != nil && !errors.Is(err, auth.ErrPermissionDenied) {
-		err = fmt.Errorf("%w: create chat: %w", models.ErrInternal, err)
-	}
-
-	d.notify.SendAdminNotify(ctx, addChatNotification(chat, err))
-
-	return err
-}
-
-func addChatNotification(chat telego.Chat, err error) string {
-	details := fmt.Sprintf("Чат: \n\tID: %d\n\tTitle: %s", chat.ID, chat.Title)
-	if err != nil {
-		return fmt.Sprintf(
-			"Ошибка добавления нового чата:\n%s\nОшибка: %s",
-			details,
-			err,
-		)
-	}
-
-	return "Добавлен новый чат в рассылку: " + details
+	return &Delivery{repo: repo, lookup: lookup}
 }
 
 // RemoveChat удаляет Telegram-чат по ревизии из кнопки подтверждения.
@@ -141,7 +86,8 @@ func (d *Delivery) ListChats(
 	}
 
 	return slices.DeleteFunc(chats, func(chat shareddelivery.Entity) bool {
-		return *chat.Channel != models.ChatTypeTg || *chat.Active
+		return *chat.Channel != models.ChatTypeTg ||
+			(*chat.Active && *chat.Membership == "member")
 	}), nil
 }
 

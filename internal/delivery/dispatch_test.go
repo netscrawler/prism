@@ -95,7 +95,13 @@ func TestDispatcherSendDelivered(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			m := models.NewMessage("r", text, nil, tt.rcpts...)
-			d := NewDispatcher(fakeTg{}, nil, fakeSMTP{err: tt.smtpErr}, nil)
+			d := NewDispatcher(
+				allowChat,
+				fakeTg{},
+				nil,
+				fakeSMTP{err: tt.smtpErr},
+				nil,
+			)
 
 			sent, delivered, err := d.Send(context.Background(), m)
 			if delivered != tt.delivered || (err != nil) != tt.wantErr ||
@@ -145,7 +151,7 @@ func TestDispatcherSendMaxPartial(t *testing.T) {
 	file := models.NewArtifactData(layout.FormatCSV, "a.csv", []byte("x"))
 
 	m := models.NewMessage("r", []models.Data{file}, nil, rcpt)
-	d := NewDispatcher(nil, nil, nil, fakeMaxSender{
+	d := NewDispatcher(allowChat, nil, nil, nil, fakeMaxSender{
 		msg: &models.SentMessage{MessageID: 7},
 		err: errors.New("upload a.csv"),
 	})
@@ -258,7 +264,7 @@ func (s *recordedSMTP) Send(_ context.Context, mail smtp.Mail) error {
 
 func TestSendAlertUsesTextForSupportedChannels(t *testing.T) {
 	tg, maxChat, mail := &recordedTelegram{}, &recordedMax{}, &recordedSMTP{}
-	d := NewDispatcher(tg, nil, mail, maxChat)
+	d := NewDispatcher(allowChat, tg, nil, mail, maxChat)
 
 	const text = "Отчёт <заказы>\nКод ошибки: run_failed"
 
@@ -366,7 +372,7 @@ func TestDispatcherV2Artifacts(t *testing.T) {
 			},
 		},
 	)
-	dispatcher := NewDispatcher(telegram, smb, email, maxChat)
+	dispatcher := NewDispatcher(allowChat, telegram, smb, email, maxChat)
 	_, delivered, err := dispatcher.Send(t.Context(), message)
 
 	require.NoError(t, err)
@@ -430,6 +436,7 @@ func TestDispatcherKeepsSuccessfulTelegramAlbumAfterErrors(t *testing.T) {
 		NeedDeleteAfterEndOfDay: true,
 	})
 	sent, delivered, err := NewDispatcher(
+		allowChat,
 		telegram,
 		nil,
 		nil,
@@ -500,7 +507,13 @@ func TestDispatcherSendRecipientMetrics(t *testing.T) {
 			before := testutil.ToFloat64(c)
 
 			m := models.NewMessage("r", nil, nil, tt.rcpt)
-			d := NewDispatcher(fakeTg{}, nil, fakeSMTP{err: tt.smtpErr}, nil)
+			d := NewDispatcher(
+				allowChat,
+				fakeTg{},
+				nil,
+				fakeSMTP{err: tt.smtpErr},
+				nil,
+			)
 
 			_, _, _ = d.Send(context.Background(), m)
 
@@ -509,4 +522,69 @@ func TestDispatcherSendRecipientMetrics(t *testing.T) {
 			}
 		})
 	}
+}
+
+func allowChat(context.Context, string, int64) error { return nil }
+
+func TestDispatchChecksOriginalChatForReportsAndAlerts(t *testing.T) {
+	const id int64 = -1009007199254740993
+
+	denied := errors.New("bot left")
+	tg, maxChat := &recordedTelegram{}, &recordedMax{}
+	platform := models.ChatTypeTg
+	check := func(_ context.Context, channel string, chatID int64) error {
+		require.Equal(t, id, chatID)
+
+		if channel == platform {
+			return denied
+		}
+
+		return nil
+	}
+	d := NewDispatcher(check, tg, nil, nil, maxChat)
+	msg := alertMessage("report")
+
+	msg.Recipients = []models.Recipient{
+		{
+			Type: models.TelegramRecipient,
+			Chat: &models.Chat{
+				ChatID:   id,
+				ChType:   models.ChatTypeTg,
+				IsActive: true,
+				Type:     "private",
+			},
+		},
+		{
+			Type: models.MaxRecipient,
+			Chat: &models.Chat{
+				ChatID:   id,
+				ChType:   models.ChatTypeMax,
+				IsActive: true,
+			},
+		},
+	}
+
+	for i, r := range msg.Recipients {
+		platform = r.Chat.ChType
+
+		_, delivered, err := d.Send(t.Context(), msg)
+		require.ErrorIs(t, err, denied)
+		require.Equal(t, 1, delivered)
+		require.ErrorIs(
+			t,
+			d.SendAlert(t.Context(), msg.Recipients[i], "alert"),
+			denied,
+		)
+	}
+
+	require.Equal(t, []string{"report"}, tg.texts)
+	require.Equal(t, []string{"report"}, maxChat.texts)
+
+	msg.Recipients = msg.Recipients[:1]
+	msg.Recipients[0].Chat.ChatID = 42
+	msg.AuthorChatID = new(int64(42))
+
+	_, delivered, err := d.Send(t.Context(), msg)
+	require.NoError(t, err)
+	require.Equal(t, 1, delivered)
 }

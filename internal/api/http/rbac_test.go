@@ -255,7 +255,6 @@ var routeRoles = map[string]map[string]bool{
 		auth.RoleAdmin:  true,
 		auth.RoleEditor: true,
 	},
-	"POST /api/v1/chats":        deliveryWriteRoles,
 	"PUT /api/v1/chats/{id}":    deliveryWriteRoles,
 	"DELETE /api/v1/chats/{id}": deliveryWriteRoles,
 	"GET /api/v1/crons": {

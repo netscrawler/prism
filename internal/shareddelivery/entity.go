@@ -72,6 +72,7 @@ type Entity struct {
 	Channel                 *string                 `json:"channel,omitzero"`
 	Title                   *string                 `json:"title,omitzero"`
 	Description             *string                 `json:"description,omitzero"`
+	Membership              *string                 `json:"membership,omitzero"`
 	Active                  *bool                   `json:"active,omitzero"`
 	Cron                    *string                 `json:"cron,omitzero"`
 	Enabled                 *bool                   `json:"enabled,omitzero"`

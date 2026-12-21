@@ -4,6 +4,8 @@ import "prism/internal/export/layout"
 
 // Message объединяет содержимое отчёта и адресатов доставки.
 type Message struct {
+	// AuthorChatID задан только для личной выдачи автору запуска через Telegram.
+	AuthorChatID *int64
 	// ReportName — системное имя отчёта.
 	ReportName string
 

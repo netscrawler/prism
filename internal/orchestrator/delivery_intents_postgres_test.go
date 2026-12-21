@@ -18,6 +18,7 @@ import (
 	"prism/internal/models"
 	"prism/internal/pipeline"
 	"prism/internal/runqueue"
+	"prism/internal/shareddelivery"
 	"prism/internal/testpostgres"
 
 	"github.com/google/uuid"
@@ -72,6 +73,12 @@ func TestPostgresRunDeliveryIntents(t *testing.T) {
 			name: "one failed recipient", kind: models.RunKindTelegram,
 			wantState: models.RunStatusPartial, wantCode: "delivery_failed", wantRows: 6,
 			wantAddresses: []string{"first", "first", "fails", "fails", "last", "last"},
+			wantFailed:    2, wantFailedID: 12,
+		},
+		{
+			name: "chat left after snapshot", kind: models.RunKindTelegram, stop: "left",
+			wantState: models.RunStatusPartial, wantCode: "delivery_failed", wantRows: 6,
+			wantAddresses: []string{"first", "first", "last", "last"},
 			wantFailed:    2, wantFailedID: 12,
 		},
 		{name: "file", kind: models.RunKindWeb, fileOnly: true, wantState: models.RunStatusSuccess},
@@ -157,6 +164,7 @@ func TestPostgresRunDeliveryIntents(t *testing.T) {
 					Pipeline: &pipeline.Result{Artifacts: outputs},
 				}},
 				snd: delivery.NewDispatcher(
+					shareddelivery.NewStore(pool).CheckChat,
 					telegram.NewChatAdaptor(bot, nil, log),
 					smb,
 					nil,
@@ -180,6 +188,21 @@ func TestPostgresRunDeliveryIntents(t *testing.T) {
 
 					return nil
 				})
+
+			case "left":
+				report.Recipients[1] = models.Recipient{
+					Type: models.TelegramRecipient,
+					Chat: &models.Chat{
+						ChatID:   -42,
+						ChType:   models.ChatTypeTg,
+						IsActive: true,
+					},
+				}
+				_, err = pool.Exec(ctx, `
+					insert into chats (public_id, chat_id, ch_type, type, is_active, membership)
+					values ($1, -42, 'tg', 'group', true, 'left'), ($2, -42, 'max', 'group', true, 'member')
+				`, uuid.New(), uuid.New())
+				require.NoError(t, err)
 
 			case "database":
 				report.Recipients[0] = smbRcpt("lost result")
@@ -273,7 +296,7 @@ func TestPostgresRunDeliveryIntents(t *testing.T) {
 				}
 			}
 
-			if tt.fileOnly {
+			if tt.fileOnly || tt.stop == "left" {
 				require.Empty(t, api.calls)
 			}
 		})

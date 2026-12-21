@@ -400,7 +400,7 @@ func newRunOrch(
 
 	return &Orchestrator{
 		gen:  newTestGenerator(t, source),
-		snd:  delivery.NewDispatcher(&fakeTg{}, fakeSmb{}, nil, nil),
+		snd:  delivery.NewDispatcher(allowChat, &fakeTg{}, fakeSmb{}, nil, nil),
 		runs: rec,
 		log:  slog.New(slog.DiscardHandler),
 	}, rec
@@ -745,6 +745,7 @@ func TestQueuedRunStopsTelegramAfterConfirmedDelivery(t *testing.T) {
 	require.NoError(t, err)
 
 	o.snd = delivery.NewDispatcher(
+		allowChat,
 		telegram.NewChatAdaptor(bot, nil, o.log),
 		nil,
 		nil,
@@ -850,7 +851,7 @@ func TestOrchestrator_GenerateAndDeliver_TestKind(t *testing.T) {
 			o, rec := newRunOrch(t, tt.sourceErr)
 			tg := &fakeTg{}
 
-			o.snd = delivery.NewDispatcher(tg, fakeSmb{}, nil, nil)
+			o.snd = delivery.NewDispatcher(allowChat, tg, fakeSmb{}, nil, nil)
 
 			report := reportFixture("false", layout.FormatCSV, smbRcpt("ok"))
 
@@ -899,7 +900,7 @@ func TestOrchestrator_TestKind_RedactsSecretInError(t *testing.T) {
 	)
 	tg := &fakeTg{}
 
-	o.snd = delivery.NewDispatcher(tg, fakeSmb{}, nil, nil)
+	o.snd = delivery.NewDispatcher(allowChat, tg, fakeSmb{}, nil, nil)
 	o.recordGenerated(
 		context.Background(),
 		goodReport(smbRcpt("ok")),
@@ -984,3 +985,5 @@ func TestOrchestratorQueuedRunPeriod(t *testing.T) {
 		})
 	}
 }
+
+func allowChat(context.Context, string, int64) error { return nil }

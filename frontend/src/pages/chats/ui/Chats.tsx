@@ -1,9 +1,10 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowLeft, LoaderCircle, Trash2 } from 'lucide-react';
 import { useContext, useLayoutEffect, useRef, useState } from 'react';
-import { Link, useLocation, useNavigate, useNavigationType } from 'react-router';
+import { Link, useLocation, useNavigate } from 'react-router';
 import { can, useSessionState } from '../../../entities/session';
 import type { Chat, ChatInput } from '../../../shared/api';
+import { membershipState } from '../../../shared/recipients';
 import { linkTo, UnsavedResourceContext } from '../../../shared/routes';
 import { CommandError } from '../../../shared/ui/CommandError';
 import { Confirm } from '../../../shared/ui/Confirm';
@@ -12,7 +13,6 @@ import { RequestId } from '../../../shared/ui/RequestId';
 import styles from '../../../shared/ui/Resource.module.css';
 import { ResourceList } from '../../../widgets/resource-list';
 import {
-  findChat,
   readChat,
   readChats,
   removeChat,
@@ -20,7 +20,7 @@ import {
   type Failure,
   type Target,
 } from '../api/chats';
-import { ChatForm, values, issuesFor, Differences } from './ChatForm';
+import { ChatForm, editableFields, values, issuesFor, Differences } from './ChatForm';
 
 export function Chats({ id }: { id?: string }) {
   const { state } = useSessionState();
@@ -38,11 +38,9 @@ export function Chats({ id }: { id?: string }) {
 }
 
 function Card({ id, writable }: { id: string; writable: boolean }) {
-  const create = id === 'new';
   const { state: session, version } = useSessionState();
   const active = session.status === 'authenticated';
   const { state } = useLocation();
-  const navigation = useNavigationType();
   const navigate = useNavigate();
   const client = useQueryClient();
   const mounted = useRef<HTMLDivElement>(null);
@@ -50,33 +48,26 @@ function Card({ id, writable }: { id: string; writable: boolean }) {
   const [failure, setFailure] = useState<Failure>();
   const [saved, setSaved] = useState<Chat>();
   const [checking, setChecking] = useState(false);
-  const [unknown, setUnknown] = useState<ChatInput>();
   const [busy, setBusy] = useState(false);
   const [confirm, setConfirm] = useState(false);
   const [validate, setValidate] = useState(false);
   const detail = useQuery({
     queryKey: ['chat', version, id],
     queryFn: ({ signal }) => readChat(id, signal),
-    enabled: active && !create,
+    enabled: active,
     retry: false,
     gcTime: 0,
     staleTime: Infinity,
   });
-  const lookup = useQuery({
-    queryKey: ['chat-lookup', version, unknown?.channel, unknown?.chat_id],
-    queryFn: ({ signal }) => findChat(unknown!, signal),
-    enabled: active && !!unknown,
-    retry: false,
-    gcTime: 0,
-    staleTime: Infinity,
-  });
-  const error = detail.error ?? lookup.error;
-  const pending = busy || detail.isFetching || lookup.isFetching;
+  const error = detail.error;
+  const pending = busy || detail.isFetching;
   const chat = saved && (detail.isFetching || detail.error) ? saved : detail.data?.chat;
   const base = draft?.base?.chat ?? chat;
+  const membership = chat?.membership ?? 'unknown';
+  const { Icon: MembershipIcon, label } = membershipState(membership);
   const input = draft?.input ?? values(chat);
   const conflict = checking || !!(draft?.base && draft.base.etag !== detail.data?.etag);
-  const blocked = pending || !!error || conflict || !!lookup.data || (!create && !chat);
+  const blocked = pending || !!error || conflict || !chat;
   const usage = chat?.usages;
   const used = !!(usage?.recipients.length || usage?.reports.length || usage?.run_ids?.length);
   const canDelete = !!usage && !used && !draft && !blocked;
@@ -89,12 +80,9 @@ function Card({ id, writable }: { id: string; writable: boolean }) {
   const issues = issuesFor(input, validate, failure);
   function change(next: ChatInput) {
     const original = values(base);
-    const dirty = (Object.keys(original) as (keyof ChatInput)[]).some(
-      (k) => next[k] !== original[k],
-    );
+    const dirty = editableFields.some((k) => next[k] !== original[k]);
     setDraft(dirty ? { base: draft?.base ?? detail.data, input: next } : undefined);
     setSaved(undefined);
-    setUnknown(undefined);
     setFailure(undefined);
   }
   function refresh() {
@@ -102,7 +90,7 @@ function Card({ id, writable }: { id: string; writable: boolean }) {
       void client.invalidateQueries({ queryKey: [key] });
   }
   async function submit(deleting = false) {
-    if (!writable || blocked || (deleting ? !canDelete : !create && !draft)) return;
+    if (!writable || !detail.data || blocked || (deleting ? !canDelete : !draft)) return;
     if (!deleting) {
       setValidate(true);
       if (issuesFor(input, true).length) return;
@@ -110,9 +98,8 @@ function Card({ id, writable }: { id: string; writable: boolean }) {
     setBusy(true);
     setSaved(undefined);
     setFailure(undefined);
-    setUnknown(undefined);
     try {
-      if (deleting && detail.data) {
+      if (deleting) {
         await removeChat(detail.data);
         refresh();
         if (mounted.current) void back();
@@ -121,29 +108,20 @@ function Card({ id, writable }: { id: string; writable: boolean }) {
       const result = await writeChat(input, detail.data);
       refresh();
       if (!mounted.current) return;
-      if (create) {
-        void navigate(linkTo('/chats/:id', { id: result.id }), {
-          replace: true,
-          state: { created: true, fromChats: state?.fromChats },
-        });
-      } else {
-        setDraft(undefined);
-        setSaved(result);
-        await detail.refetch();
-      }
+      setDraft(undefined);
+      setSaved(result);
+      await detail.refetch();
     } catch (reason) {
       const problem = reason as Failure;
       const uncertain = !problem.status || problem.status >= 500;
       if (uncertain) refresh();
       if (!mounted.current) return;
       setFailure(problem);
-      if (uncertain && create) setUnknown(input);
       if (
-        !create &&
-        (uncertain ||
-          problem.error === 'version_conflict' ||
-          problem.status === 428 ||
-          problem.error === 'resource_in_use')
+        uncertain ||
+        problem.error === 'version_conflict' ||
+        problem.status === 428 ||
+        problem.error === 'resource_in_use'
       ) {
         setChecking(problem.error !== 'resource_in_use');
         await detail.refetch();
@@ -158,7 +136,7 @@ function Card({ id, writable }: { id: string; writable: boolean }) {
         <button onClick={() => void back()} disabled={busy}>
           <ArrowLeft size={15} aria-hidden />К чатам
         </button>
-        <h2>{create ? 'Новый чат' : chat?.title || 'Чат'}</h2>
+        <h2>{chat?.title || 'Чат'}</h2>
         {chat && <span>Ревизия {chat.revision}</span>}
       </header>
       {pending && (
@@ -172,26 +150,20 @@ function Card({ id, writable }: { id: string; writable: boolean }) {
           {'requestId' in error && typeof error.requestId === 'string' && (
             <RequestId requestId={error.requestId} />
           )}{' '}
-          <button
-            disabled={pending}
-            onClick={() => void (lookup.error ? lookup : detail).refetch()}
-          >
+          <button disabled={pending} onClick={() => void detail.refetch()}>
             Повторить загрузку
           </button>
         </div>
       )}
-      {(create || base) && (
+      {base && (
         <div className={styles.columns}>
           <section>
             {!writable && <p>Только просмотр. Для изменений нужно право управления рассылками.</p>}
             {failure && <CommandError failure={failure} />}
-            {unknown && lookup.data && (
-              <p>
-                Чат с этой парой уже существует.{' '}
-                <Link to={linkTo('/chats/:id', { id: lookup.data.id })}>Открыть чат</Link>
-              </p>
-            )}
-            {unknown && lookup.data === null && <p>Чат не найден. Можно повторить создание.</p>}
+            <p className={membership !== 'member' ? styles.warning : undefined}>
+              <MembershipIcon size={15} aria-hidden /> {label}
+              {membership !== 'member' && '. Отправка приостановлена.'}
+            </p>
             {conflict && chat && !pending && !error && (
               <div className={styles.conflict}>
                 <Differences input={input} current={values(chat)} />
@@ -209,7 +181,7 @@ function Card({ id, writable }: { id: string; writable: boolean }) {
                     onClick={() => {
                       const before = values(base);
                       const next = values(chat);
-                      for (const key of ['type', 'title', 'description', 'active'] as const)
+                      for (const key of editableFields)
                         if (input[key] !== before[key]) Object.assign(next, { [key]: input[key] });
                       setChecking(false);
                       setFailure(undefined);
@@ -221,85 +193,65 @@ function Card({ id, writable }: { id: string; writable: boolean }) {
                 )}
               </div>
             )}
-            {saved ? (
+            {saved && (
               <p role="status" className={styles.success}>
                 Чат сохранён.
               </p>
-            ) : (
-              navigation === 'REPLACE' &&
-              state?.created &&
-              !draft &&
-              !failure && <p role="status">Чат создан.</p>
             )}
             <ChatForm
               input={input}
-              create={create}
               issues={issues}
               writable={writable}
               pending={pending || !!detail.error}
-              blocked={blocked || (!create && !draft)}
+              blocked={blocked || !draft}
               warning={used && !!chat?.active && !input.active}
               onChange={change}
               onSave={() => void submit()}
             />
           </section>
           <aside>
-            {create ? (
-              <>
-                <h3>Как указать чат</h3>
-                <p>
-                  Введите ID из Telegram или Max со знаком. После создания канал и ID изменить
-                  нельзя.
-                </p>
-              </>
-            ) : (
-              <>
-                <h3>UUID чата в Prism</h3>
-                <code>{base?.id}</code>
-                <h3>Получатели</h3>
-                {!usage ? (
-                  <p>Сведения о связях недоступны.</p>
-                ) : usage.recipients.length ? (
-                  <ul>
-                    {usage.recipients.map((r) => (
-                      <li key={r.id}>
-                        <Link to={linkTo('/recipients/:id', { id: r.id })}>{r.name}</Link>
-                      </li>
-                    ))}
-                  </ul>
-                ) : (
-                  <p>Нет связанных получателей.</p>
-                )}
-                <h3>Связанные отчёты</h3>
-                <SharedEntityReports reports={usage?.reports} />
-                {usage?.run_ids?.map((run) => (
-                  <Link key={run} to={linkTo('/runs/:id', { id: run })}>
-                    Запуск {run}
-                  </Link>
+            <h3>UUID чата в Prism</h3>
+            <code>{base.id}</code>
+            <h3>Получатели</h3>
+            {!usage ? (
+              <p>Сведения о связях недоступны.</p>
+            ) : usage.recipients.length ? (
+              <ul>
+                {usage.recipients.map((r) => (
+                  <li key={r.id}>
+                    <Link to={linkTo('/recipients/:id', { id: r.id })}>{r.name}</Link>
+                  </li>
                 ))}
-                {saved?.affected_reports && (
-                  <>
-                    <h3>Затронутые отчёты</h3>
-                    <SharedEntityReports reports={saved.affected_reports} />
-                  </>
+              </ul>
+            ) : (
+              <p>Нет связанных получателей.</p>
+            )}
+            <h3>Связанные отчёты</h3>
+            <SharedEntityReports reports={usage?.reports} />
+            {usage?.run_ids?.map((run) => (
+              <Link key={run} to={linkTo('/runs/:id', { id: run })}>
+                Запуск {run}
+              </Link>
+            ))}
+            {saved?.affected_reports && (
+              <>
+                <h3>Затронутые отчёты</h3>
+                <SharedEntityReports reports={saved.affected_reports} />
+              </>
+            )}
+            {writable && (
+              <>
+                {used && (
+                  <p>Правки повлияют на будущие доставки. Пока есть связи, удалить чат нельзя.</p>
                 )}
-                {writable && (
-                  <>
-                    {used && (
-                      <p>
-                        Правки повлияют на будущие доставки. Пока есть связи, удалить чат нельзя.
-                      </p>
-                    )}
-                    <button
-                      className={styles.delete}
-                      disabled={!canDelete}
-                      onClick={() => setConfirm(true)}
-                    >
-                      <Trash2 size={15} aria-hidden />
-                      Удалить чат
-                    </button>
-                  </>
-                )}
+                <button
+                  className={styles.delete}
+                  disabled={!canDelete}
+                  onClick={() => setConfirm(true)}
+                >
+                  <Trash2 size={15} aria-hidden />
+                  Удалить чат
+                </button>
               </>
             )}
           </aside>

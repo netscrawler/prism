@@ -3,12 +3,14 @@ package app
 import (
 	"context"
 	"log/slog"
+	"sync"
 	"time"
 
 	"prism/internal/auth"
 	"prism/internal/config"
 	"prism/internal/delivery/telegram"
 	maxbot "prism/internal/max_bot"
+	"prism/internal/models"
 	"prism/internal/postgres"
 	reportsvc "prism/internal/service"
 	"prism/internal/shareddelivery"
@@ -40,12 +42,12 @@ var telegramModule = fx.Module(
 	),
 )
 
-// newTelegramBot создаёт Telegram-бота и обработчик его обновлений.
+// newTelegramBot создаёт Telegram-бота и возвращает его имя для привязки учёток.
 func newTelegramBot(
 	ctx context.Context,
 	cfg *config.Config,
 	log *slog.Logger,
-) (*telego.Bot, *th.BotHandler, tgbot.Username, error) {
+) (*telego.Bot, tgbot.Username, error) {
 	return tgbot.NewTelegramBot(ctx, cfg.TgBot, log)
 }
 
@@ -55,12 +57,11 @@ func newMaxBot(
 	cfg *config.Config,
 	log *slog.Logger,
 ) (*maxcli.Api, error) {
-	maxBot, err := maxbot.New(ctx, cfg.MaxBot, log)
-	if err != nil && cfg.MaxBot.Enabled {
-		return nil, err
+	if !cfg.MaxBot.Enabled {
+		return nil, nil //nolint:nilnil // Отключённый MAX не должен обращаться к API.
 	}
 
-	return maxBot, nil
+	return maxbot.New(ctx, cfg.MaxBot, log)
 }
 
 // newNotify создаёт сервис уведомлений пользователей.
@@ -75,12 +76,10 @@ func newNotify(
 // newDeliveryService создаёт сервис настроек доставки бота поверх хранилища ЛК.
 func newDeliveryService(
 	rdb *postgres.DB,
-	notify *service.Notify,
 	sessions *auth.Sessions,
 ) *service.Delivery {
 	return service.NewDelivery(
 		shareddelivery.NewStore(rdb.GetConn()),
-		notify,
 		sessions.TelegramPrincipal,
 	)
 }
@@ -110,13 +109,23 @@ func newMw(sessions *auth.Sessions) *middlewares.Mw {
 // newRouter собирает маршруты Telegram-бота и регистрирует его запуск и остановку.
 func newRouter(
 	appCtx context.Context,
-	tHandler *th.BotHandler,
+	tg *telego.Bot,
+	maxBot *maxcli.Api,
+	rdb *postgres.DB,
+	log *slog.Logger,
 	adminHandler *handlers.AdminHandler,
 	userHandler *handlers.UserHandler,
 	mw *middlewares.Mw,
 	sessions *auth.Sessions,
 	lc fx.Lifecycle,
-) *tgbot.Router {
+) (*tgbot.Router, error) {
+	commands := make(chan telego.Update, 100)
+
+	tHandler, err := th.NewBotHandler(tg, commands)
+	if err != nil {
+		return nil, err
+	}
+
 	linkLimiter := auth.NewTelegramLinkLimiter()
 	router := tgbot.NewRouter(
 		tHandler,
@@ -127,18 +136,50 @@ func newRouter(
 		linkLimiter,
 	)
 
+	store := shareddelivery.NewStore(rdb.GetConn())
+	telegramChats := chatDiscovery{
+		channel: models.ChatTypeTg,
+		store:   store,
+		log:     log,
+		source:  &tgbot.Updates{Bot: tg, Commands: commands},
+	}
+	maxChats := chatDiscovery{
+		channel: models.ChatTypeMax,
+		store:   store,
+		log:     log,
+	}
+
+	if maxBot != nil {
+		maxChats.source = &maxbot.Updates{Bot: maxBot}
+	}
+
+	var workers sync.WaitGroup
+
+	ctx, cancel := context.WithCancel(appCtx)
 	lc.Append(fx.Hook{
-		OnStart: func(context.Context) error {
-			go linkLimiter.Run(appCtx)
+		OnStart: func(startCtx context.Context) error {
+			for _, discovery := range []chatDiscovery{telegramChats, maxChats} {
+				if err := discovery.start(startCtx, ctx, &workers); err != nil {
+					cancel()
+					workers.Wait()
+
+					return err
+				}
+			}
+
+			go linkLimiter.Run(ctx)
 
 			router.Start()
 
 			return nil
 		},
 		OnStop: func(ctx context.Context) error {
+			cancel()
+			workers.Wait()
+
 			return router.Stop(ctx)
 		},
 	})
 
-	return router
+	return router, nil
 }

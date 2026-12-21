@@ -123,8 +123,9 @@ it.each(['/secrets', '/scripts'])(
 );
 
 it.each(['chats', 'recipients', 'crons', 'alert-rules'])(
-  'открывает %s редактору, создание требует права доставки',
+  'проверяет доступ к просмотру и созданию в %s',
   (section) => {
+    const action = section === 'chats' ? undefined : 'manage_delivery';
     expect(permittedPage(`/${section}`, editor)?.action).toBe('read_delivery');
     expect(permittedPage(`/${section}/123`, editor)).toBeUndefined();
     expect(permittedPage(`/${section}/00000000-0000-4000-8000-000000000002`, editor)?.action).toBe(
@@ -134,10 +135,8 @@ it.each(['chats', 'recipients', 'crons', 'alert-rules'])(
     expect(permittedPage(`/${section}/new`, editor)).toBeUndefined();
     expect(
       permittedPage(`/${section}/new`, { ...editor, permissions: ['manage_delivery'] })?.action,
-    ).toBe('manage_delivery');
-    expect(permittedPage(`/${section}/new`, { ...editor, role: 'admin' })?.action).toBe(
-      'manage_delivery',
-    );
+    ).toBe(action);
+    expect(permittedPage(`/${section}/new`, { ...editor, role: 'admin' })?.action).toBe(action);
   },
 );
 

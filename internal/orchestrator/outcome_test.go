@@ -134,7 +134,7 @@ func TestOrchestratorRunDeliveryOutcomeKeepsSingleAttempt(t *testing.T) {
 				},
 			)
 
-			o.snd = delivery.NewDispatcher(nil, sender, nil, nil)
+			o.snd = delivery.NewDispatcher(allowChat, nil, sender, nil, nil)
 
 			run := o.generateAndDeliver(
 				t.Context(),

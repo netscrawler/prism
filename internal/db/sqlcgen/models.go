@@ -106,15 +106,20 @@ type AuditEvent struct {
 }
 
 type Chat struct {
-	ID          int32
-	ChatID      int64
-	Title       *string
-	Type        string
-	Description *string
-	IsActive    bool
-	ChType      string
-	Revision    int64
-	PublicID    pgtype.UUID
+	ID              int32
+	ChatID          int64
+	Title           *string
+	Type            string
+	Description     *string
+	IsActive        bool
+	ChType          string
+	Revision        int64
+	PublicID        pgtype.UUID
+	Membership      string
+	EventTimeMs     int64
+	EventID         int64
+	EventMembership string
+	MembershipEpoch int64
 }
 
 type Connection struct {

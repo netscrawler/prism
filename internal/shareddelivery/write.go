@@ -45,17 +45,7 @@ func writeChat(
 	}
 
 	if before == nil {
-		_, err := q.CreateChat(ctx, sqlcgen.CreateChatParams{
-			PublicID:    id,
-			ChatID:      chatID,
-			ChType:      input.Channel,
-			Type:        input.Type,
-			Title:       input.Title,
-			Description: input.Description,
-			IsActive:    *input.Active,
-		})
-
-		return err
+		return immutableKey("/chat_id")
 	}
 
 	if input.Channel != *before.Channel {

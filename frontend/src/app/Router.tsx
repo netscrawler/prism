@@ -104,7 +104,6 @@ export const pages = [
   { path: '/crons/:id', label: 'Расписание', action: 'read_delivery' },
   { path: '/alert-rules/new', label: 'Новое правило', action: 'manage_delivery' },
   { path: '/alert-rules/:id', label: 'Правило оповещений', action: 'read_delivery' },
-  { path: '/chats/new', label: 'Новый чат', action: 'manage_delivery' },
   { path: '/recipients/:id', label: 'Получатель', action: 'read_delivery' },
   { path: '/chats/:id', label: 'Чат', action: 'read_delivery' },
   { path: '/scripts/new', label: 'Новый скрипт Lua', action: 'manage_resources' },

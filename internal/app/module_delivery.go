@@ -10,6 +10,8 @@ import (
 	"prism/internal/delivery/smb"
 	"prism/internal/delivery/smtp"
 	"prism/internal/delivery/telegram"
+	"prism/internal/postgres"
+	"prism/internal/shareddelivery"
 
 	maxcli "github.com/max-messenger/max-bot-api-client-go/v2"
 	"github.com/mymmrac/telego"
@@ -81,10 +83,17 @@ func newSMB(
 
 // newDispatcher объединяет адаптеры доставки и настройку повторных попыток.
 func newDispatcher(
+	db *postgres.DB,
 	tg *telegram.ChatAdaptor,
 	smbS *smb.SMB,
 	smtpS *smtp.Sender,
 	maxAdp *maxadp.Adaptor,
 ) *delivery.Dispatcher {
-	return delivery.NewDispatcher(tg, smbS, smtpS, maxAdp)
+	return delivery.NewDispatcher(
+		shareddelivery.NewStore(db.GetConn()).CheckChat,
+		tg,
+		smbS,
+		smtpS,
+		maxAdp,
+	)
 }

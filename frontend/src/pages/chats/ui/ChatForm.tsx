@@ -12,8 +12,10 @@ const labels = {
   type: 'Тип чата',
   title: 'Название',
   description: 'Описание',
-  active: 'Активность',
+  active: 'Рассылка',
 };
+export const editableFields = ['type', 'title', 'description', 'active'] as const;
+
 export function values(chat?: ChatInput): ChatInput {
   return {
     channel: chat?.channel ?? 'tg',
@@ -21,7 +23,7 @@ export function values(chat?: ChatInput): ChatInput {
     type: chat?.type ?? '',
     title: chat?.title ?? null,
     description: chat?.description ?? null,
-    active: chat?.active ?? true,
+    active: chat?.active ?? false,
   };
 }
 export function issuesFor(input: ChatInput, validate: boolean, failure?: Failure) {
@@ -29,18 +31,7 @@ export function issuesFor(input: ChatInput, validate: boolean, failure?: Failure
     key: field.path?.slice(1) || field.field || '',
     message: field.message ?? field.code,
   }));
-  if (failure?.error === 'entity_key_conflict')
-    issues.push({ key: 'chat_id', message: 'Чат с таким ID в выбранном канале уже существует.' });
   if (validate) {
-    if (
-      !/^-?[0-9]+$/.test(input.chat_id) ||
-      BigInt(input.chat_id) < -9223372036854775808n ||
-      BigInt(input.chat_id) > 9223372036854775807n
-    )
-      issues.push({
-        key: 'chat_id',
-        message: 'Введите целое число от -9223372036854775808 до 9223372036854775807.',
-      });
     if (!input.type.trim() || Array.from(input.type).length > 50)
       issues.push({ key: 'type', message: 'Укажите тип от 1 до 50 символов.' });
     if (Array.from(input.title ?? '').length > 255)
@@ -51,11 +42,9 @@ export function issuesFor(input: ChatInput, validate: boolean, failure?: Failure
 
 export function Differences({ input, current }: { input: ChatInput; current: ChatInput }) {
   function show(value: unknown) {
-    return typeof value === 'boolean' ? (value ? 'Активен' : 'Отключён') : String(value ?? '—');
+    return typeof value === 'boolean' ? (value ? 'Разрешена' : 'Запрещена') : String(value ?? '—');
   }
-  const fields = (['type', 'title', 'description', 'active'] as const).filter(
-    (k) => current[k] !== input[k],
-  );
+  const fields = editableFields.filter((k) => current[k] !== input[k]);
   return (
     <>
       <h3>Сверьте изменения перед повторной записью</h3>
@@ -80,7 +69,6 @@ export function Differences({ input, current }: { input: ChatInput; current: Cha
 }
 type Props = {
   input: ChatInput;
-  create: boolean;
   issues: ReturnType<typeof issuesFor>;
   writable: boolean;
   pending: boolean;
@@ -92,7 +80,6 @@ type Props = {
 
 export function ChatForm({
   input,
-  create,
   issues,
   writable,
   pending,
@@ -146,30 +133,18 @@ export function ChatForm({
           <div>
             <label>
               Канал
-              <select
+              <input
                 {...field('channel')}
-                value={input.channel}
-                disabled={!create}
-                onChange={(e) =>
-                  onChange({ ...input, channel: e.target.value === 'tg' ? 'tg' : 'max' })
-                }
-              >
-                <option value="tg">Telegram</option>
-                <option value="max">Max</option>
-              </select>
+                value={input.channel === 'tg' ? 'Telegram' : 'Max'}
+                readOnly
+              />
             </label>
             {messages('channel')}
           </div>
           <div>
             <label>
-              ID платформы *
-              <input
-                {...field('chat_id')}
-                required
-                readOnly={!create}
-                value={input.chat_id}
-                onChange={(e) => onChange({ ...input, chat_id: e.target.value })}
-              />
+              ID платформы
+              <input {...field('chat_id')} readOnly value={input.chat_id} />
             </label>
             {messages('chat_id')}
           </div>
@@ -218,7 +193,7 @@ export function ChatForm({
               checked={input.active}
               onChange={(e) => onChange({ ...input, active: e.target.checked })}
             />
-            Чат активен
+            Разрешить рассылку
           </label>
           {messages('active')}
         </div>
@@ -231,7 +206,7 @@ export function ChatForm({
         {writable && (
           <div className={form.actions}>
             <button type="submit" className={form.save} disabled={blocked}>
-              {create ? 'Создать чат' : 'Сохранить'}
+              Сохранить
             </button>
             <p>* Обязательные поля</p>
           </div>

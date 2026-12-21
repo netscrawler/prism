@@ -212,33 +212,6 @@ func (h *AdminHandler) GenerateSelectedReport(
 	return launchReport(ctx, query, h.report, models.RunKindTest)
 }
 
-// AddChat переводит диалог в режим добавления чата.
-func (h *AdminHandler) AddChat(ctx *th.Context, message telego.Message) error {
-	if message.Chat.Type != telego.ChatTypePrivate &&
-		message.Chat.Type != telego.ChatTypeGroup {
-		_, err := ctx.Bot().SendMessage(ctx, &telego.SendMessageParams{
-			ChatID: telego.ChatID{ID: message.Chat.ID},
-			Text:   "Добавление чата возможно только группе.",
-		})
-
-		return err
-	}
-
-	tctx, cancel := context.WithTimeout(ctx, 15*time.Second)
-	defer cancel()
-
-	err := h.delivery.AddChat(tctx, message.From.ID, message.Chat)
-	if isDeniedDelivery(err) {
-		return middlewares.Reply(
-			ctx,
-			message,
-			"Права изменились. Проверьте права в личном кабинете.",
-		)
-	}
-
-	return err
-}
-
 // ListChats показывает список зарегистрированных чатов.
 func (h *AdminHandler) ListChats(
 	ctx *th.Context,
@@ -367,12 +340,25 @@ func (h *AdminHandler) ShowChat(
 		)
 	}
 
+	participation := "не подтверждено"
+	switch *chat.Membership {
+	case "member":
+		participation = "в чате"
+	case "left":
+		participation = "вышел"
+	}
+
+	permission := "выключена"
+	if *chat.Active {
+		permission = "разрешена"
+	}
+
 	text := fmt.Sprintf(
-		"Чат: %s\nID: %s\nТип: %s\nАктивен: %t",
+		"Чат: %s\nID: %s\nТип: %s\nУчастие бота: %s\nРассылка: %s",
 		html.EscapeString(chatTitle(chat)),
 		*chat.ChatID,
 		html.EscapeString(*chat.Type),
-		*chat.Active,
+		participation, permission,
 	)
 	mark := tu.InlineKeyboard([]telego.InlineKeyboardButton{
 		backButton,

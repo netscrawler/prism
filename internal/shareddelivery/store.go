@@ -20,6 +20,7 @@ import (
 )
 
 type Pool interface {
+	sqlcgen.DBTX
 	db.TxBeginner
 	BeginTx(context.Context, pgx.TxOptions) (pgx.Tx, error)
 }
@@ -678,6 +679,7 @@ func fromChat(row sqlcgen.Chat) storedEntity {
 		Title:       row.Title,
 		Description: row.Description,
 		Active:      &row.IsActive,
+		Membership:  &row.Membership,
 	}
 }
 

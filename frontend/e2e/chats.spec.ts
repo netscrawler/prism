@@ -12,6 +12,7 @@ const chat = {
   title: 'Смена',
   description: null,
   active: true,
+  membership: 'member',
 };
 const empty = { reports: [], recipients: [] };
 const used = {
@@ -23,39 +24,36 @@ const used = {
 };
 const headers = { ETag: '"chat-v1"' };
 
-test('@F35 две платформы принимают длинный ID, повтор пары сохраняет ввод', async ({ page }) => {
+test('@R24 обнаруженные чаты разделяют участие бота и разрешение рассылки', async ({ page }) => {
   await session(page, 'admin');
-  const created = new Map<string, typeof chat>();
-  await page.route(api, (r) => {
-    const body = r.request().postDataJSON();
-    expect(body.chat_id).toBe(external);
-    if ([...created.values()].some((c) => c.channel === body.channel))
-      return r.fulfill({ status: 409, json: { error: 'entity_key_conflict' } });
-    const uuid = id.slice(0, -1) + created.size;
-    const item = { ...body, id: uuid, revision: 1 };
-    created.set(uuid, item);
-    return r.fulfill({ status: 201, json: item });
+  const items = [
+    { ...chat, active: false },
+    { ...chat, id: id.slice(0, -1) + '3', channel: 'max', membership: 'left' },
+  ];
+  await page.route(api + '?*', (r) => r.fulfill({ json: { total: 2, items } }));
+  await page.goto('/chats');
+  const rows = page.getByRole('row').filter({ hasText: external });
+  await expect(rows).toHaveCount(2);
+  await expect(page.getByRole('link', { name: 'Создать чат' })).toHaveCount(0);
+  await expect(rows.filter({ hasText: 'Telegram' })).toContainText('Бот в чате');
+  await expect(rows.filter({ hasText: 'Telegram' })).toContainText('Рассылка запрещена');
+  await expect(rows.filter({ hasText: 'Max' })).toContainText('Бот вышел');
+  await expect(rows.filter({ hasText: 'Max' })).toContainText('Рассылка разрешена');
+  await expect(rows.filter({ hasText: 'Max' })).toContainText('Отправка приостановлена');
+  await expect(rows.first()).toContainText('group');
+});
+
+test('@R24 адрес создания чата недоступен', async ({ page }) => {
+  await session(page, 'admin');
+  let requests = 0;
+  await page.route(api + '**', (r) => {
+    requests++;
+    return r.abort();
   });
-  await page.route(api + '/*', (r) =>
-    r.fulfill({
-      headers,
-      json: { ...created.get(r.request().url().split('/').pop()!), usages: empty },
-    }),
-  );
-  for (const channel of ['tg', 'max', 'tg']) {
-    await page.goto('/chats/new');
-    await expect(page.getByLabel('Канал')).toBeVisible();
-    await page.getByLabel('Канал').selectOption(channel);
-    await page.getByLabel('ID платформы').fill(external);
-    await page.getByLabel('Тип чата').fill('group');
-    await page.getByRole('button', { name: 'Создать чат' }).click();
-    if (created.size === 2 && channel === 'tg') break;
-    await expect(page.getByText('Чат создан.')).toBeVisible();
-    await expect(page.getByLabel('ID платформы')).toHaveValue(external);
-  }
-  await expect(page.getByText(/уже существует/).first()).toBeVisible();
-  await expect(page.getByLabel('ID платформы')).toHaveValue(external);
-  expect([...created.values()].map((c) => c.channel)).toEqual(['tg', 'max']);
+  await page.goto('/chats/new');
+  await expect(page.getByText('Страница не найдена')).toBeVisible();
+  await expect(page.getByLabel('ID платформы')).toHaveCount(0);
+  expect(requests).toBe(0);
 });
 
 test('@F35 удаление блокируют оба получателя, виден архивный отчёт', async ({ page }) => {
@@ -103,12 +101,13 @@ test('@F35 сбой чтения после PUT оставляет сохран�
   await page.route(api + '/' + id, (r) => {
     if (r.request().method() === 'PUT') {
       expect(r.request().headers()['if-match']).toBe(headers.ETag);
-      const { id: uuid, revision, ...input } = chat;
+      const { id: uuid, revision, membership, ...input } = chat;
       expect(r.request().postDataJSON()).toEqual({ ...input, active: false });
       saved = true;
       return r.fulfill({
         json: {
-          ...chat,
+          ...input,
+          membership,
           id: uuid,
           revision: revision + 1,
           active: false,
@@ -121,11 +120,11 @@ test('@F35 сбой чтения после PUT оставляет сохран�
       : r.fulfill({ headers, json: { ...chat, usages: used } });
   });
   await page.goto('/chats/' + id);
-  await page.getByLabel('Чат активен').uncheck();
+  await page.getByLabel('Разрешить рассылку').uncheck();
   await expect(page.getByText(/После отключения/)).toBeVisible();
   await page.getByRole('button', { name: 'Сохранить' }).click();
   await expect(page.getByRole('button', { name: 'Повторить загрузку' })).toBeVisible();
-  await expect(page.getByLabel('Чат активен')).not.toBeChecked();
+  await expect(page.getByLabel('Разрешить рассылку')).not.toBeChecked();
   await expect(page.getByText('Ревизия 2')).toBeVisible();
   await expect(page.getByText('Затронутые отчёты')).toBeVisible();
 });
@@ -174,38 +173,20 @@ for (const status of [409, 428]) {
   });
 }
 
-test('@F35 потеря ответа создания проверяет точную пару, ошибка ID остаётся у поля', async ({
+test('@R24 неизвестное участие приостанавливает отправку без сброса разрешения', async ({
   page,
 }) => {
   await session(page, 'admin');
-  let posts = 0;
-  await page.route(api, (r) => {
-    posts++;
-    return r.abort();
-  });
-  await page.route(api + '?*', (r) =>
-    r.fulfill({
-      json: {
-        items: [{ ...chat, channel: 'max', id: '00000000-0000-4000-8000-000000000003' }, chat],
-        total: 2,
-      },
-    }),
+  await page.route(api + '/' + id, (r) =>
+    r.fulfill({ headers, json: { ...chat, membership: 'unknown', usages: empty } }),
   );
-  await page.goto('/chats/new');
-  const field = page.getByLabel('ID платформы');
-  await field.fill('9223372036854775808');
-  await page.getByLabel('Тип чата').fill('group');
-  const create = page.getByRole('button', { name: 'Создать чат' });
-  await create.click();
-  await expect(field).toHaveAttribute('aria-invalid', 'true');
-  await field.fill(external);
-  await create.click();
-  await expect(page.getByRole('link', { name: 'Открыть чат' })).toHaveAttribute(
-    'href',
-    '/chats/' + id,
-  );
-  await expect(create).toBeDisabled();
-  expect(posts).toBe(1);
+  await page.goto('/chats/' + id);
+  await expect(
+    page.getByText('Участие бота не подтверждено. Отправка приостановлена.'),
+  ).toBeVisible();
+  await expect(page.getByLabel('Разрешить рассылку')).toBeChecked();
+  await expect(page.getByLabel('ID платформы')).not.toBeEditable();
+  await expect(page.getByLabel('Канал')).not.toBeEditable();
 });
 
 test('@F35 при удалении новые связи появляются после 409, свободный чат удаляется по ETag', async ({
@@ -275,7 +256,7 @@ test('@F35 потерянный ответ правки без описания 
     });
   });
   await page.goto('/chats/' + id);
-  await page.getByLabel('Чат активен').uncheck();
+  await page.getByLabel('Разрешить рассылку').uncheck();
   await page.getByRole('button', { name: 'Сохранить' }).click();
   await expect(page.getByText('Значения совпадают.')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Сохранить' })).toBeDisabled();
@@ -298,23 +279,24 @@ test('@F35 зритель не получает данные по прямой �
 test('@F35 полный ID помещается на телефоне, ошибка поля возвращает фокус', async ({ page }) => {
   await session(page, 'admin');
   await page.setViewportSize({ width: 360, height: 800 });
-  await page.route(api, (r) =>
-    r.fulfill({
-      status: 422,
-      json: {
-        error: 'validation_failed',
-        request_id: 'req-chat',
-        fields: [{ path: '/type', code: 'invalid', message: 'Проверьте тип чата' }],
-      },
-    }),
+  await page.route(api + '/' + id, (r) =>
+    r.request().method() === 'GET'
+      ? r.fulfill({ headers, json: { ...chat, chat_id: '-9223372036854775808', usages: empty } })
+      : r.fulfill({
+          status: 422,
+          json: {
+            error: 'validation_failed',
+            request_id: 'req-chat',
+            fields: [{ path: '/type', code: 'invalid', message: 'Проверьте тип чата' }],
+          },
+        }),
   );
-  await page.goto('/chats/new');
+  await page.goto('/chats/' + id);
   const field = page.getByLabel('ID платформы');
-  await field.fill('-9223372036854775808');
   const type = page.getByLabel('Тип чата');
-  await type.fill('group');
+  await type.fill('channel');
   await expect.poll(() => field.evaluate((e) => e.scrollWidth <= e.clientWidth)).toBe(true);
-  await page.getByRole('button', { name: 'Создать чат' }).click();
+  await page.getByRole('button', { name: 'Сохранить' }).click();
   await page.getByRole('button', { name: /Проверьте тип чата/ }).click();
   await expect(type).toBeFocused();
   await expect(field).toHaveValue('-9223372036854775808');

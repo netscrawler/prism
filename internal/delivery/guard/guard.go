@@ -7,7 +7,18 @@ import (
 	"prism/internal/pkg/retry"
 )
 
-type contextKey struct{}
+type (
+	contextKey struct{}
+	chatKey    struct{}
+)
+
+// WithChatCheck ограничивает проверку одним адресатом, не отменяя весь запуск.
+func WithChatCheck(
+	ctx context.Context,
+	check func(context.Context) error,
+) context.Context {
+	return context.WithValue(ctx, chatKey{}, check)
+}
 
 // state хранит итог проверок и факт подтверждённой доставки в рамках запуска.
 // Оркестратор отправляет сообщения последовательно.
@@ -56,6 +67,12 @@ func Attempt(
 ) error {
 	if err := Check(ctx); err != nil {
 		return retry.Permanent(err)
+	}
+
+	if check, ok := ctx.Value(chatKey{}).(func(context.Context) error); ok {
+		if err := check(ctx); err != nil {
+			return retry.Permanent(err)
+		}
 	}
 
 	err := send(ctx)
