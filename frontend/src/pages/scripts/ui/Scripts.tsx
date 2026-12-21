@@ -269,7 +269,7 @@ function ScriptCard({ id, admin }: { id: string; admin: boolean }) {
             )}
             <form
               autoComplete="off"
-              className={form.form}
+              className={form.form + ' ' + history.script}
               noValidate
               onChange={() => {
                 if (!editing) setEditing(detail.data);

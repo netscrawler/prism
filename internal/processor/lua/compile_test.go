@@ -24,6 +24,18 @@ func TestCompileReportsLineAndMessage(t *testing.T) {
 			"at EOF",
 		},
 		{"compilation", "local x = 1\nbreak", 2, "break"},
+		{
+			"missing_label_first",
+			"goto missing\nreturn 1",
+			1,
+			"no visible label for goto",
+		},
+		{
+			"missing_label_second",
+			"local x = 1\ngoto missing",
+			2,
+			"no visible label for goto",
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

@@ -6,25 +6,35 @@ import {
   useRef,
   useState,
 } from 'react';
+import { analyzeLua, type AnalyzeLuaResponse } from '../../api';
 import styles from './Code.module.css';
 
-type Suggestions = { from: number; to: number; items: { label: string; insert: string }[] };
+type Suggestions = Pick<AnalyzeLuaResponse, 'from' | 'to' | 'items'>;
 export type Complete = (
   query: string,
   cursor: number,
   signal: AbortSignal,
 ) => Promise<Suggestions | undefined>;
 
+async function lua(code: string, cursor: number | undefined, signal: AbortSignal) {
+  return (await analyzeLua({ body: { code, cursor }, signal })).data;
+}
+
 export function useCompletion(
   input: RefObject<HTMLTextAreaElement | null>,
   value: string,
-  complete: Complete | undefined,
+  complete: Complete | 'lua' | undefined,
   insert: (text: string) => void,
 ) {
+  const [diagnostic, setDiagnostic] = useState<AnalyzeLuaResponse['diagnostic']>();
   const id = useId();
   const marker = useRef<HTMLSpanElement>(null);
   const list = useRef<HTMLDivElement>(null);
-  const [caret, setCaret] = useState<{ query: string; cursor: number; complete: Complete }>();
+  const [caret, setCaret] = useState<{
+    query: string;
+    cursor: number;
+    complete: Complete | 'lua';
+  }>();
   const [menu, setMenu] = useState<Suggestions>();
   const [active, setActive] = useState(0);
 
@@ -47,19 +57,28 @@ export function useCompletion(
     );
   }
   useLayoutEffect(() => {
-    if (!caret) return;
-    if (complete !== caret.complete || value !== caret.query) {
+    setDiagnostic(undefined);
+    if (caret && (complete !== caret.complete || value !== caret.query)) {
       dismiss();
       return;
     }
+    if (!complete || (!caret && (complete !== 'lua' || !value))) return;
     const field = input.current!;
     const controller = new AbortController();
     const timer = setTimeout(async () => {
-      if (!matches(field)) return;
-      const data = await complete(caret.query, caret.cursor, controller.signal).catch(
-        () => undefined,
-      );
-      if (!controller.signal.aborted && matches(field) && data?.items.length) {
+      const { signal } = controller;
+      if (caret && !matches(field)) {
+        dismiss();
+        return;
+      }
+      const data: AnalyzeLuaResponse | undefined = await (
+        complete === 'lua'
+          ? lua(field.value, caret?.cursor, signal)
+          : complete(value, caret!.cursor, signal)
+      ).catch(() => undefined);
+      if (signal.aborted || !data) return;
+      setDiagnostic(data.diagnostic);
+      if (caret && matches(field) && data.items.length) {
         setActive(0);
         setMenu(data);
       }
@@ -127,6 +146,7 @@ export function useCompletion(
     event.stopPropagation();
   }
   return {
+    diagnostic,
     changed,
     props: complete
       ? {
@@ -152,7 +172,7 @@ export function useCompletion(
           ref={list}
           id={id}
           role="listbox"
-          aria-label="Подсказки SQL"
+          aria-label={complete === 'lua' ? 'Подсказки Lua' : 'Подсказки SQL'}
           className={styles.completions}
           onMouseDown={(e) => e.preventDefault()}
         >

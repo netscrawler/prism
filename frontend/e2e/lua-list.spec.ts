@@ -2,7 +2,9 @@ import { accountAction, avatar } from './account-menu';
 import { expect, test } from '@playwright/test';
 import { button } from './graph-fixture';
 
-import { id, api, session } from './lua-fixture';
+import { id, api, session, mockLuaAnalysis } from './lua-fixture';
+
+test.beforeEach(mockLuaAnalysis);
 
 const script = {
   id,

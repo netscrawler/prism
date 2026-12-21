@@ -2,6 +2,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { expect, it, vi } from 'vitest';
 import type { Schema } from '../model/schema';
 import { SchemaFields } from './SchemaFields';
+vi.hoisted(() => vi.stubGlobal('location', new URL('https://cabinet.test/')));
 
 function render(fields: Record<string, Schema>, value: Record<string, unknown>) {
   return renderToStaticMarkup(

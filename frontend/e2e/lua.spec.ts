@@ -1,7 +1,10 @@
-import { expect, test } from '@playwright/test';
+import { accountAction } from './account-menu';
+import { expect, test, type Route, type Page } from '@playwright/test';
 import { button, open } from './graph-fixture';
 
-import { id, api, session } from './lua-fixture';
+import { id, api, session, editLua, analysis, mockLuaAnalysis } from './lua-fixture';
+
+test.beforeEach(mockLuaAnalysis);
 
 const script = {
   id,
@@ -458,3 +461,112 @@ for (const [path, width] of [
     await expect(page).toHaveURL('/scripts');
   });
 }
+
+for (const path of ['new', id]) {
+  test('@R27 двенадцать строк и форматирование в форме ' + path, async ({ page }) => {
+    await session(page, 'admin');
+    await page.setViewportSize({ width: 1338, height: 1040 });
+    await page.goto('/scripts/' + path);
+    const field = page.getByLabel('Код Lua', { exact: true });
+    if (path === id) await accountAction(page, 'Светлая');
+    await field.fill(Array(12).fill('-- строка').join('\n'));
+    const height = await field.evaluate((el) => [el.clientHeight, el.scrollHeight]);
+    expect.soft(height[0]).toBe(height[1]);
+    await expect(button(page, 'Форматировать')).toBeInViewport();
+    const save = button(page, path === 'new' ? 'Создать' : 'Сохранить');
+    await expect(save).toBeInViewport();
+    await page.setViewportSize({ width: 360, height: 640 });
+    await expect.poll(() => field.evaluate((el) => el.clientHeight)).toBeLessThan(height[0]!);
+    await save.scrollIntoViewIfNeeded();
+    await expect(save).toBeInViewport();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(360);
+  });
+}
+
+for (const theme of ['Тёмная', 'Светлая'] as const) {
+  test('@R27 правка Lua в обоих размерах · ' + theme, async ({ page }) => {
+    await session(page, 'admin');
+    await page.setViewportSize({ width: 1338, height: 1040 });
+    await page.goto('/scripts/new');
+    await accountAction(page, theme);
+    await editLua(page, 'Код Lua');
+  });
+}
+
+async function holdFormat(page: Page) {
+  let hold!: (r: Route) => void;
+  const delayed = new Promise<Route>((resolve) => {
+    hold = resolve;
+  });
+  await page.route(analysis, (r) =>
+    r.request().postDataJSON().format
+      ? hold(r)
+      : r.fulfill({ json: { from: 0, to: 0, items: [] } }),
+  );
+  await button(page, 'Форматировать').click();
+  return delayed;
+}
+
+test('@R27 запоздалое форматирование и отказ не заменяют ввод', async ({ page }) => {
+  await session(page, 'admin');
+  await page.goto('/scripts/new');
+  const field = page.getByLabel('Код Lua', { exact: true });
+  await field.fill('return 1');
+  const route = await holdFormat(page);
+  await field.fill('return 2');
+  await route.fulfill({ json: { from: 0, to: 0, items: [], formatted: 'return 1' } });
+  await page.route(analysis, (r) => r.fulfill({ status: 503 }));
+  await button(page, 'Форматировать').click();
+  await expect(page.getByText('Форматирование недоступно.')).toBeVisible();
+  await field.press('3');
+  await expect(field).toHaveValue('return 23');
+});
+
+test('@R27 отзыв прав во время форматирования оставляет только чтение', async ({ page }) => {
+  await session(page, 'admin');
+  await page.goto('/scripts/' + id);
+  const route = await holdFormat(page);
+  await session(page, 'editor');
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  const field = page.getByLabel('Код Lua', { exact: true });
+  await expect(field).not.toBeEditable();
+  await route.fulfill({ json: { from: 0, to: 0, items: [], formatted: 'return 123' } });
+  const requests: string[] = [];
+  page.on('request', (r) => {
+    if (r.url().endsWith('/editor/lua')) requests.push(r.url());
+  });
+  await button(page, 'Развернуть Код Lua').click();
+  await expect(button(page, 'Форматировать')).toHaveCount(0);
+  await expect(page.getByRole('dialog').getByRole('textbox')).toHaveValue(code);
+  await button(page, 'Свернуть').click();
+  await expect(page.locator('dialog')).toHaveCount(0);
+  await expect(field).toHaveValue(code);
+  expect(requests).toEqual([]);
+});
+
+test('@R27 форматирование при 413 показывает лимит и код запроса, сохраняет ввод', async ({
+  page,
+}) => {
+  await session(page, 'admin');
+  await page.goto('/scripts/new');
+  const field = page.getByLabel('Код Lua', { exact: true });
+  await field.fill(code);
+  const route = await holdFormat(page);
+  await route.fulfill({
+    status: 413,
+    json: {
+      code: 413,
+      error: 'body_too_large',
+      message: 'private-script',
+      request_id: 'req-lua-size',
+    },
+  });
+  const alert = page.getByRole('alert');
+  await expect(alert).toContainText('256 КиБ');
+  await expect(alert).toContainText('req-lua-size');
+  await expect(alert).not.toContainText('private-script');
+  await expect(button(page, 'Скопировать код запроса')).toBeVisible();
+  await expect(field).toHaveValue(code);
+  await field.press('Space');
+  await expect(alert).toHaveCount(0);
+});

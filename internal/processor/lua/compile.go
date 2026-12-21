@@ -3,6 +3,7 @@ package lua
 import (
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
 	"unicode"
 
@@ -53,8 +54,19 @@ func Compile(source string) error {
 
 	_, err = lua.Compile(chunk, name)
 	if compile, ok := errors.AsType[*lua.CompileError](err); ok {
+		line := max(compile.Line, 1)
+		// gopher-lua 1.1.2 указывает конец блока в Line, а строку goto — в сообщении.
+		if _, number, found := strings.Cut(
+			compile.Message,
+			" for <goto> at line ",
+		); found {
+			if n, parseErr := strconv.Atoi(number); parseErr == nil && n > 0 {
+				line = n
+			}
+		}
+
 		return &CompileError{
-			Line:    max(compile.Line, 1),
+			Line:    line,
 			Message: safeCompileMessage(compile.Message),
 		}
 	}

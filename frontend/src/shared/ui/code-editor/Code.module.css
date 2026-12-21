@@ -22,6 +22,7 @@
   margin-left: auto;
 }
 .code textarea,
+.code .editor textarea,
 .editor pre {
   margin: 0;
   padding: 8px;
@@ -81,13 +82,13 @@
   text-align: right;
   color: var(--third);
 }
-.editor textarea,
+.code .editor textarea,
 .editor pre:not(.numbers) {
   grid-area: 1/2;
   resize: none;
   white-space: pre;
 }
-.editor pre:not(.numbers) + textarea {
+.code .editor pre:not(.numbers) + textarea {
   background: transparent;
   color: transparent;
   caret-color: var(--fg);
@@ -162,4 +163,25 @@
   .completions [role='option'] {
     min-height: 44px;
   }
+}
+.code > .bar {
+  grid-area: 1 / 2;
+  gap: 4px;
+}
+.code > :is(.editor, [role='alert'], [role='status']) {
+  grid-column: 1 / -1;
+}
+.code > .editor {
+  height: var(--code-height, 160px);
+  border: 1px solid var(--field-edge);
+  resize: vertical;
+  min-height: 120px;
+  overflow: hidden;
+}
+.numbers [data-error] {
+  color: var(--bad);
+  text-decoration: underline wavy;
+}
+.code [role='alert'] {
+  color: var(--bad);
 }

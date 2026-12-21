@@ -7777,6 +7777,75 @@ export type GetReportSchemaResponses = {
 
 export type GetReportSchemaResponse = GetReportSchemaResponses[keyof GetReportSchemaResponses];
 
+export type AnalyzeLuaData = {
+    body: {
+        code: string;
+        cursor?: number;
+        format?: boolean;
+    };
+    path?: never;
+    query?: never;
+    url: '/api/v1/editor/lua';
+};
+
+export type AnalyzeLuaErrors = {
+    /**
+     * Некорректный запрос
+     */
+    400: Error;
+    /**
+     * Нет действующей аутентификации (unauthorized: нет, истекла или завершена сессия) или неверные учётные данные при входе (invalid_credentials: ответ одинаков для неизвестного логина, неверного пароля, блокировки и отключённой учётки).
+     */
+    401: Error;
+    /**
+     * Запрещено (permission_denied — недостаточно прав; csrf_failed — чужой Origin или неверный CSRF-токен; session_required — операция недоступна API-токену)
+     */
+    403: Error;
+    /**
+     * Тело запроса слишком большое (body_too_large)
+     */
+    413: Error;
+    /**
+     * Неподдерживаемый Content-Type (unsupported_media_type)
+     */
+    415: Error;
+    /**
+     * Ошибка валидации (validation_failed, поля в fields)
+     */
+    422: Error;
+    /**
+     * Внутренняя ошибка
+     */
+    500: Error;
+    /**
+     * LDAP недоступен (ldap_unavailable)
+     */
+    503: Error;
+};
+
+export type AnalyzeLuaError = AnalyzeLuaErrors[keyof AnalyzeLuaErrors];
+
+export type AnalyzeLuaResponses = {
+    /**
+     * Результат проверки с запрошенными дополнениями или форматированием
+     */
+    200: {
+        from: number;
+        to: number;
+        items: Array<{
+            label: string;
+            insert: string;
+        }>;
+        diagnostic?: {
+            line: number;
+            message: string;
+        };
+        formatted?: string;
+    };
+};
+
+export type AnalyzeLuaResponse = AnalyzeLuaResponses[keyof AnalyzeLuaResponses];
+
 export type CompletePostgresData = {
     body: {
         connection: string;

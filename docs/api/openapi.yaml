@@ -5184,6 +5184,78 @@ paths:
           $ref: "#/components/responses/Internal"
         "503":
           $ref: "#/components/responses/LDAPUnavailable"
+  /api/v1/editor/lua:
+    post:
+      operationId: analyzeLua
+      summary: Проверить, дополнить или отформатировать Lua без выполнения
+      description: |
+        Для editor и admin. Тело запроса ограничено 256 КиБ и общим лимитом HTTP.
+        Для дополнения передайте cursor. Позиции cursor, from и to отсчитываются
+        от нуля в единицах UTF-16. Выбор заменяет диапазон [from, to) текстом insert.
+        При format=true результат содержит formatted только для корректного кода.
+      security:
+        - cookieAuth: []
+          csrfToken: []
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [code]
+              properties:
+                code: {type: string}
+                cursor: {type: integer, minimum: 0}
+                format: {type: boolean}
+            example: {code: "return string.up", cursor: 16}
+      responses:
+        "200":
+          description: Результат проверки с запрошенными дополнениями или форматированием
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [from, to, items]
+                properties:
+                  from: {type: integer, minimum: 0}
+                  to: {type: integer, minimum: 0}
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      additionalProperties: false
+                      required: [label, insert]
+                      properties:
+                        label: {type: string}
+                        insert: {type: string}
+                  diagnostic:
+                    type: object
+                    additionalProperties: false
+                    required: [line, message]
+                    properties:
+                      line: {type: integer, minimum: 1}
+                      message: {type: string}
+                  formatted: {type: string}
+              example: {from: 14, to: 16, items: [{label: upper, insert: upper}]}
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "422":
+          $ref: "#/components/responses/UnprocessableEntity"
+        "500":
+          $ref: "#/components/responses/Internal"
+        "503":
+          $ref: "#/components/responses/LDAPUnavailable"
   /api/v1/editor/postgres/completions:
     post:
       operationId: completePostgres

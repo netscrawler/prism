@@ -369,6 +369,11 @@ func registerEditorRoutes(
 	r *authmw.PermRouter, webDeps WebDeps, maxBody int64, log *slog.Logger,
 ) {
 	r.Post(
+		"/editor/lua",
+		auth.PermEditorContractsRead,
+		handlers.AnalyzeLua(maxBody, log),
+	)
+	r.Post(
 		"/editor/postgres/completions",
 		auth.PermEditorContractsRead,
 		handlers.CompletePostgres(

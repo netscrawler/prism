@@ -42,3 +42,6 @@
     min-height: 44px;
   }
 }
+.script {
+  --code-height: max(180px, 100dvh - 460px);
+}

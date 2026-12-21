@@ -2,6 +2,8 @@ import { useCompletion, type Complete } from './useCompletion';
 import { positionCursor } from './positionCursor';
 import { Maximize2 } from 'lucide-react';
 import { type ReactNode, useId, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { analyzeLua, apiError } from '../../api';
+import { CommandError } from '../CommandError';
 import styles from './Code.module.css';
 
 export type CodeExtras = { action: ReactNode; result: ReactNode };
@@ -45,6 +47,16 @@ export function Code(props: Props) {
     setFailed(false);
     import('./tokens').then(setTokens, () => setFailed(true));
   }, [open, tokens]);
+  const expandButton = (
+    <button
+      ref={expand}
+      type="button"
+      aria-label={'Развернуть ' + label}
+      onClick={() => setOpen(true)}
+    >
+      <Maximize2 size={14} />
+    </button>
+  );
   return (
     <section className={styles.code}>
       <span>
@@ -52,26 +64,33 @@ export function Code(props: Props) {
         {required ? ' *' : ''}
       </span>
       {props.description && <p id={descriptionId}>{props.description}</p>}
-      <textarea
-        required={required}
-        name={props.name}
-        data-code=""
-        aria-label={label}
-        aria-describedby={props.description ? descriptionId : undefined}
-        spellCheck={false}
-        rows={4}
-        readOnly={readOnly}
-        value={value}
-        onChange={(e) => onChange(e.target.value)}
-      />
-      <button
-        ref={expand}
-        type="button"
-        aria-label={'Развернуть ' + label}
-        onClick={() => setOpen(true)}
-      >
-        <Maximize2 size={14} />
-      </button>
+      {props.language === 'lua' ? (
+        <Editor
+          {...props}
+          required={required}
+          compact
+          descriptionId={props.description ? descriptionId : undefined}
+          readOnly={open || readOnly}
+        >
+          {expandButton}
+        </Editor>
+      ) : (
+        <>
+          <textarea
+            required={required}
+            name={props.name}
+            data-code=""
+            aria-label={label}
+            aria-describedby={props.description ? descriptionId : undefined}
+            spellCheck={false}
+            rows={4}
+            readOnly={readOnly}
+            value={value}
+            onChange={(e) => onChange(e.target.value)}
+          />
+          {expandButton}
+        </>
+      )}
       {open && (
         <dialog
           className={styles.dialog}
@@ -82,7 +101,7 @@ export function Code(props: Props) {
             expand.current?.focus();
           }}
         >
-          <div className={styles.bar}>
+          <Editor {...props} required={required} tokenize={tokens?.tokenize}>
             <h3>{label}</h3>
             {!tokens && (
               <span role="status">
@@ -92,11 +111,7 @@ export function Code(props: Props) {
               </span>
             )}
             {props.extras?.action}
-            <button type="button" onClick={() => dialog.current?.close()}>
-              Свернуть
-            </button>
-          </div>
-          <Expanded {...props} required={required} tokenize={tokens?.tokenize} />
+          </Editor>
           {props.extras?.result}
         </dialog>
       )}
@@ -104,7 +119,11 @@ export function Code(props: Props) {
   );
 }
 
-function Expanded({
+function Editor({
+  children,
+  compact,
+  descriptionId,
+  name,
   required,
   label,
   language,
@@ -115,7 +134,12 @@ function Expanded({
   hints,
   complete,
   tokenize,
-}: Props & { tokenize?: typeof import('./tokens').tokenize }) {
+}: Props & {
+  children: ReactNode;
+  compact?: boolean;
+  descriptionId?: string;
+  tokenize?: typeof import('./tokens').tokenize;
+}) {
   const errorId = useId();
   const input = useRef<HTMLTextAreaElement>(null);
   function insert(text: string) {
@@ -127,7 +151,66 @@ function Expanded({
       onChange(field.value);
     }
   }
-  const completion = useCompletion(input, value, readOnly ? undefined : complete, insert);
+  const lua = language === 'lua' && !readOnly;
+  const completion = useCompletion(
+    input,
+    value,
+    lua ? 'lua' : readOnly ? undefined : complete,
+    insert,
+  );
+  const formatRequest = useRef<AbortController | null>(null);
+  const [failure, setFailure] = useState<ReturnType<typeof apiError>>();
+  useLayoutEffect(() => {
+    setFailure(undefined);
+    return () => formatRequest.current?.abort();
+  }, [value, lua]);
+  async function format() {
+    formatRequest.current?.abort();
+    const controller = new AbortController();
+    formatRequest.current = controller;
+    const field = input.current!;
+    const code = field.value;
+    const result = await analyzeLua({
+      body: { code, format: true },
+      signal: controller.signal,
+    }).catch(() => undefined);
+    if (controller.signal.aborted || field.value !== code) return;
+    if (!result?.data) {
+      const problem = apiError(result ?? { error: undefined });
+      if (problem.status === 413)
+        problem.message =
+          'Слишком большой запрос. Уменьшите код. Лимит тела запроса — не более 256 КиБ с учётом настроек HTTP.';
+      else if (!problem.status || problem.status >= 500)
+        problem.message = 'Форматирование недоступно. Проверьте код и повторите попытку.';
+      setFailure(problem);
+      return;
+    }
+    setFailure(undefined);
+    const formatted = result.data.formatted;
+    if (formatted !== undefined && formatted !== code) {
+      field.select();
+      insert(formatted);
+    }
+  }
+  const diagnostic = completion.diagnostic;
+  const message =
+    (!compact ? error?.message : undefined) ??
+    (diagnostic && `Строка ${diagnostic.line}: ${diagnostic.message}`);
+  const bar = (
+    <div className={styles.bar}>
+      {children}
+      {lua && (
+        <button type="button" onClick={format}>
+          Форматировать
+        </button>
+      )}
+      {!compact && (
+        <button type="button" onClick={(e) => e.currentTarget.closest('dialog')?.close()}>
+          Свернуть
+        </button>
+      )}
+    </div>
+  );
   const numbers = useRef<HTMLPreElement>(null);
   const preview = useRef<HTMLPreElement>(null);
   const lines = value.split(/\r\n|\r|\n/);
@@ -139,20 +222,30 @@ function Expanded({
   }
   useLayoutEffect(syncScroll, [tokenize]);
   useEffect(() => {
+    if (compact) return;
     const field = input.current!;
     field.focus();
     if (error) positionCursor(field, error);
-  }, [error]);
+  }, [compact, error]);
   return (
     <>
-      {error?.message && (
+      {!compact && bar}
+      {failure && <CommandError failure={failure} />}
+      {message && (
         <div role="alert" id={errorId}>
-          {error.message}
+          {message}
         </div>
       )}
       <div className={styles.editor}>
         <pre aria-hidden ref={numbers} className={styles.numbers}>
-          {lines.map((_, i) => i + 1).join('\n')}
+          {diagnostic
+            ? lines.map((_, i) => (
+                <span key={i} data-error={diagnostic.line === i + 1 || undefined}>
+                  {i + 1}
+                  {'\n'}
+                </span>
+              ))
+            : lines.map((_, i) => i + 1).join('\n')}
         </pre>
         {tokens && (
           <pre aria-hidden ref={preview}>
@@ -170,8 +263,9 @@ function Expanded({
         )}
         <textarea
           ref={input}
-          aria-invalid={error ? true : undefined}
-          aria-describedby={error?.message ? errorId : undefined}
+          name={compact ? name : undefined}
+          aria-invalid={error || diagnostic ? true : undefined}
+          aria-describedby={message ? errorId : descriptionId}
           required={required}
           data-code=""
           aria-label={label}
@@ -188,7 +282,8 @@ function Expanded({
         />
         {completion.list}
       </div>
-      {!!hints.length && (
+      {compact && bar}
+      {!compact && !!hints.length && (
         <div role="group" aria-label="Подсказки" className={styles.hints}>
           {[...new Set(hints)].map((hint) => (
             <button type="button" key={hint} disabled={readOnly} onClick={() => insert(hint)}>

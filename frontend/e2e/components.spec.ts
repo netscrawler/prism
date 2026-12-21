@@ -1,7 +1,11 @@
+import { analysis, editLua, mockLuaAnalysis } from './lua-fixture';
 import { accountAction, accountLink } from './account-menu';
 import { mock } from './graph-fixture';
 import { openEditor, contracts, schema, catalog } from './contracts';
 import { expect, test, type Page } from '@playwright/test';
+
+test.beforeEach(mockLuaAnalysis);
+
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
 const examples: Record<string, Record<string, unknown>> = {
   'src.appmetrica': { card_uuid: 'period' },
@@ -529,4 +533,45 @@ test('@R19 позиция курсора, правка в середине SQL �
   await expect(sql).toHaveValue('SELECT 2');
   await button(page, 'Выполнить запрос').click();
   await expect.poll(() => calls.length).toBe(1);
+});
+
+for (const theme of ['Тёмная', 'Светлая'] as const)
+  test('@R27 правка встроенного Lua в обоих размерах · ' + theme, async ({ page }) => {
+    await page.setViewportSize({ width: 1338, height: 1040 });
+    await open(page, [{ id: 'src', component: 'xf.lua', properties: examples['xf.lua'] }]);
+    await accountAction(page, theme);
+    await editLua(page, 'Lua');
+  });
+
+test('@R27 смена узла отменяет дополнение даже при одинаковом коде', async ({ page }) => {
+  const properties = { script: 'return string.up' };
+  const calls: string[] = [];
+  await page.route(analysis, async (route) => {
+    const { cursor, code } = route.request().postDataJSON();
+    calls.push(code);
+    if (cursor) await expect(page.getByLabel('Lua', { exact: true })).not.toBeFocused();
+    await route.fulfill({
+      json: { from: 14, to: 16, items: [{ label: 'upper', insert: 'upper' }] },
+    });
+  });
+  await open(page, [
+    { id: 'a', component: 'xf.lua', properties: { script: 'return {}' } },
+    { id: 'b', component: 'xf.lua', properties },
+    { id: 'c', component: 'xf.sql', properties: { sql: 'select 1' } },
+    { id: 'd', component: 'src.jira', properties: { params: { when: '=true' } } },
+  ]);
+  const field = page.getByLabel('Lua', { exact: true });
+  await field.fill(properties.script);
+  await expect.poll(() => calls).toContain(properties.script);
+  await button(page, 'Выбрать b').click();
+  await expect(field).toHaveValue(properties.script);
+  await expect.poll(() => calls.filter((code) => code === properties.script)).toHaveLength(2);
+  await expect(page.getByRole('listbox', { name: 'Подсказки Lua' })).toHaveCount(0);
+  await button(page, 'Выбрать c').click();
+  await page.getByLabel('SQL', { exact: true }).fill('select 2');
+  await button(page, 'Выбрать d').click();
+  await button(page, 'Развернуть Значение when').click();
+  await page.getByRole('dialog').getByRole('textbox').fill('=false');
+  await expect(page.getByRole('dialog').locator('[data-token=keyword]').first()).toBeVisible();
+  expect(calls.every((code) => code.startsWith('return'))).toBe(true);
 });
