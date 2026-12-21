@@ -347,6 +347,8 @@ export type ReportInput = {
     comment?: string;
 };
 
+export type PublicDownloadFormat = 'text' | 'html' | 'png' | 'pdf' | 'csv' | 'xlsx';
+
 export type ReportPublicLink = {
     id: string;
     author_id: string | null;
@@ -1228,13 +1230,22 @@ export type GetPublicReportData = {
     path: {
         token: string;
     };
-    query?: never;
+    query?: {
+        /**
+         * HTML отчёта для изолированного просмотра без панели скачивания.
+         */
+        content?: 'html';
+        /**
+         * Прямое скачивание разрешённого при выдаче формата с того же выхода. Несколько CSV или PNG выдаются одним ZIP. Подмена другим форматом запрещена.
+         */
+        download?: PublicDownloadFormat;
+    };
     url: '/api/v1/public/report/{token}';
 };
 
 export type GetPublicReportErrors = {
     /**
-     * Ссылка не найдена (not_found) или нет доступной версии дашборда по умолчанию (no_version).
+     * Ссылка, вариант или результат недоступны (not_found), либо для прежней ссылки нет версии на умолчаниях (no_version).
      */
     404: Error;
     /**
@@ -1267,7 +1278,7 @@ export type GetPublicReportError = GetPublicReportErrors[keyof GetPublicReportEr
 
 export type GetPublicReportResponses = {
     /**
-     * Сохранённый HTML дашборда или сформированный файл отчёта.
+     * Страница просмотра, HTML отчёта или вложение.
      */
     200: string;
 };
@@ -5812,7 +5823,17 @@ export type CreateReportLinkResponses = {
      */
     201: {
         id: string;
+        /**
+         * Адрес просмотра
+         */
         url: string;
+        downloads: Array<{
+            format: PublicDownloadFormat;
+            /**
+             * Адрес скачивания
+             */
+            url: string;
+        }>;
     };
 };
 

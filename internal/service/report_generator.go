@@ -13,6 +13,7 @@ import (
 	"prism/internal/auth"
 	"prism/internal/db"
 	"prism/internal/db/sqlcgen"
+	"prism/internal/export/layout"
 	"prism/internal/models"
 	"prism/internal/runqueue"
 
@@ -64,32 +65,50 @@ func NewReport(
 func (r *Report) GenerateReport(
 	ctx context.Context,
 	hash [32]byte,
+	req PublicRequest,
 	allow func() error,
 ) (PublicReport, error) {
 	link, report, err := r.lookupPublicReport(ctx, hash)
-	if err != nil && !errors.Is(err, models.ErrNotFound) {
+	if err != nil {
+		if errors.Is(err, models.ErrNotFound) && allow != nil {
+			if limitErr := allow(); limitErr != nil {
+				return PublicReport{}, limitErr
+			}
+		}
+
 		return PublicReport{}, err
 	}
 
-	if err == nil {
-		nodeID, dashboardErr := firstDashboardNode(report.DSL)
-		if dashboardErr != nil {
-			return PublicReport{}, dashboardErr
-		}
+	downloads, err := selectPublicOutput(link, &report, req)
+	if err != nil {
+		return PublicReport{}, err
+	}
 
-		if nodeID != "" {
-			return r.openPublicDashboard(ctx, link, report.Revision, nodeID)
+	if len(downloads) > 0 {
+		return PublicReport{Downloads: downloads}, nil
+	}
+
+	output := &report.PublicOutputs[0]
+	if output.Format == layout.FormatHTML {
+		saved, openErr := r.openPublicDashboard(
+			ctx,
+			link,
+			report.Revision,
+			output.NodeID,
+		)
+		if link.Legacy || !errors.Is(openErr, ErrNoDashboardVersion) {
+			return saved, openErr
 		}
+	}
+
+	if req.Content {
+		output.Format = layout.FormatHTML
 	}
 
 	if allow != nil {
-		if limitErr := allow(); limitErr != nil {
-			return PublicReport{}, limitErr
+		if err := allow(); err != nil {
+			return PublicReport{}, err
 		}
-	}
-
-	if err != nil {
-		return PublicReport{}, err
 	}
 
 	return r.generateLimited(ctx, link, report)
@@ -131,31 +150,19 @@ func (r *Report) generateLimited(
 		return PublicReport{}, &PublicLinkRateLimitError{RetryAfter: retry}
 	}
 
-	data, err := r.generatePublic(ctx, link, report)
-	if errors.Is(err, runqueue.ErrPublicReportChanged) {
-		report, err = r.publicReport(ctx, link)
-		if err != nil {
-			return PublicReport{}, err
-		}
+	data, generateErr := r.generatePublic(ctx, link, report)
 
-		nodeID, dashboardErr := firstDashboardNode(report.DSL)
-		if dashboardErr != nil {
-			return PublicReport{}, dashboardErr
-		}
-
-		if nodeID != "" {
-			return r.openPublicDashboard(ctx, link, report.Revision, nodeID)
-		}
-
-		data, err = r.generatePublic(ctx, link, report)
-	}
-
+	current, err := r.publicReport(ctx, link)
 	if err != nil {
 		return PublicReport{}, err
 	}
 
-	if _, err := r.publicReport(ctx, link); err != nil {
-		return PublicReport{}, err
+	if generateErr != nil {
+		return PublicReport{}, generateErr
+	}
+
+	if current.Revision != report.Revision {
+		return PublicReport{}, runqueue.ErrPublicReportChanged
 	}
 
 	return PublicReport{Data: data}, nil
@@ -207,7 +214,7 @@ func (r *Report) publicReport(
 			Name:     current.Name,
 			DSL:      current.Dsl,
 			Revision: current.Revision,
-			Active:   true,
+			Active:   current.Active,
 		}
 
 		return err

@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/base64"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"time"
@@ -14,6 +15,7 @@ import (
 	"prism/internal/db"
 	"prism/internal/db/sqlcgen"
 	"prism/internal/dsl"
+	"prism/internal/export/layout"
 	"prism/internal/models"
 	"prism/internal/params"
 
@@ -33,18 +35,27 @@ var (
 	)
 )
 
+// IssuedLink содержит однократно возвращаемые данные публикации.
+type IssuedLink struct {
+	ID      uuid.UUID
+	Token   string
+	Outputs []models.PublicOutput
+}
+
 // CreatePublicLink создаёт ссылку и единственный раз возвращает исходный токен.
 func (w *ReportWriter) CreatePublicLink(
 	ctx context.Context,
 	id uuid.UUID,
 	expires *time.Time,
-) (uuid.UUID, string, error) {
+) (IssuedLink, error) {
+	var outputs []models.PublicOutput
+
 	linkID := uuid.New()
 
 	var token [32]byte
 
 	if _, err := rand.Read(token[:]); err != nil {
-		return uuid.Nil, "", fmt.Errorf("generate public link token: %w", err)
+		return IssuedLink{}, fmt.Errorf("generate public link token: %w", err)
 	}
 
 	digest := sha256.Sum256(token[:])
@@ -94,6 +105,23 @@ func (w *ReportWriter) CreatePublicLink(
 			expiry = pgtype.Timestamptz{Time: *expires, Valid: true}
 		}
 
+		seen := make(map[layout.Format]bool)
+		for _, output := range publicOutputs(definition.Nodes) {
+			if !seen[output.Format] {
+				outputs = append(outputs, output)
+				seen[output.Format] = true
+			}
+		}
+
+		if len(outputs) == 0 {
+			return models.ErrNotFound
+		}
+
+		raw, err := json.Marshal(outputs)
+		if err != nil {
+			return err
+		}
+
 		if err := q.InsertManagedPublicLink(
 			ctx,
 			sqlcgen.InsertManagedPublicLinkParams{
@@ -103,6 +131,7 @@ func (w *ReportWriter) CreatePublicLink(
 				},
 				ReportID:    report.ID,
 				TokenHash:   digest[:],
+				Outputs:     raw,
 				AuthorID:    pgtype.UUID{Bytes: author.AccountID, Valid: true},
 				AuthorLogin: &author.Login,
 				ExpiresAt:   expiry,
@@ -120,10 +149,14 @@ func (w *ReportWriter) CreatePublicLink(
 		})
 	})
 	if err != nil {
-		return uuid.Nil, "", err
+		return IssuedLink{}, err
 	}
 
-	return linkID, base64.RawURLEncoding.EncodeToString(token[:]), nil
+	return IssuedLink{
+		ID:      linkID,
+		Token:   base64.RawURLEncoding.EncodeToString(token[:]),
+		Outputs: outputs,
+	}, nil
 }
 
 // ListPublicLinks возвращает метаданные ссылок без токенов и хешей.

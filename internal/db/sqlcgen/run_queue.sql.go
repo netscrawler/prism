@@ -435,19 +435,25 @@ func (q *Queries) ListExpiredQueuedRuns(ctx context.Context, queuedBefore pgtype
 }
 
 const lockPublicRunReport = `-- name: LockPublicRunReport :one
-select name, revision, dsl from reports where id = $1 and active and not archived for share
+select name, revision, dsl, active from reports where id = $1 and not archived for share
 `
 
 type LockPublicRunReportRow struct {
 	Name     string
 	Revision int64
 	Dsl      []byte
+	Active   bool
 }
 
 func (q *Queries) LockPublicRunReport(ctx context.Context, id pgtype.UUID) (LockPublicRunReportRow, error) {
 	row := q.db.QueryRow(ctx, lockPublicRunReport, id)
 	var i LockPublicRunReportRow
-	err := row.Scan(&i.Name, &i.Revision, &i.Dsl)
+	err := row.Scan(
+		&i.Name,
+		&i.Revision,
+		&i.Dsl,
+		&i.Active,
+	)
 	return i, err
 }
 

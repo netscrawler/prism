@@ -38,7 +38,7 @@ func TestPostgresPublicReportAccessAndLimits(t *testing.T) {
 	require.NoError(t, err)
 
 	_, err = pool.Exec(ctx, `insert into reports(id, name, dsl, active)
-		values ($1, 'sensitive-title', '{"schema_version":2}', true)`, report)
+		values ($1, 'sensitive-title', '{"schema_version":2,"nodes":[{"id":"out","component":"snk.report","properties":{"formats":["csv"]}}]}', true)`, report)
 	require.NoError(t, err)
 
 	var token [32]byte
@@ -51,8 +51,8 @@ func TestPostgresPublicReportAccessAndLimits(t *testing.T) {
 
 	_, err = pool.Exec(
 		ctx,
-		`insert into public_links(id, report_id, token_hash, author_id, author_login)
-		values ($1, $2, $3, $4, null), ($5, $2, $6, null, 'system:operator')`,
+		`insert into public_links(id, report_id, token_hash, author_id, author_login,legacy,outputs)
+		values ($1, $2, $3, $4, null,false,'[{"node_id":"out","format":"csv"}]'), ($5, $2, $6, null, 'system:operator',true,'[{"node_id":"out","format":"csv"}]')`,
 		link,
 		report,
 		hash[:],
@@ -123,26 +123,38 @@ func TestPostgresPublicReportAccessAndLimits(t *testing.T) {
 		`update accounts set ad_checked_at = now() - interval '25 hours' where id = $1`,
 		author,
 	)
-	call(encoded, http.StatusServiceUnavailable)
+	call(encoded+"?download=csv", http.StatusServiceUnavailable)
 	update(`update accounts set ad_checked_at = now() where id = $1`, author)
 	update(`update reports set active = false where id = $1`, report)
-	call(encoded, http.StatusGone)
+
+	view := call(encoded, http.StatusOK)
+	require.Contains(t, view.Body.String(), `href="?download=csv"`)
+	require.Contains(t, view.Body.String(), `src="?content=html"`)
+	require.NotContains(t, view.Body.String(), encoded)
+	require.Equal(t, "no-referrer", view.Header().Get("Referrer-Policy"))
+	call(encoded+"?download=csv&download=pdf", http.StatusNotFound)
+	call(encoded+"?download=html", http.StatusNotFound)
+	call(encoded+"?download=csv", http.StatusOK)
 	update(`update reports set active = true where id = $1`, report)
 	update(
 		`update public_links set expires_at = now() - interval '1 minute' where id = $1`,
 		link,
 	)
-	call(encoded, http.StatusGone)
+	call(encoded+"?download=csv", http.StatusGone)
 	update(`update public_links set expires_at = null where id = $1`, link)
-	require.Zero(t, generated)
+	require.Equal(t, 1, generated)
 
-	for range 9 {
-		require.Equal(t, "output", call(encoded, http.StatusOK).Body.String())
+	for range 8 {
+		require.Equal(
+			t,
+			"output",
+			call(encoded+"?download=csv", http.StatusOK).Body.String(),
+		)
 	}
 
 	beforeResponse = func() { update(`update reports set active = false where id = $1`, report) }
 
-	call(encoded, http.StatusGone)
+	call(encoded+"?download=csv", http.StatusOK)
 	require.Equal(t, 10, generated)
 
 	beforeResponse = nil
@@ -150,20 +162,31 @@ func TestPostgresPublicReportAccessAndLimits(t *testing.T) {
 	update(`update reports set active = true where id = $1`, report)
 	require.NotEmpty(
 		t,
-		call(encoded, http.StatusTooManyRequests).Header().Get("Retry-After"),
+		call(
+			encoded+"?download=csv",
+			http.StatusTooManyRequests,
+		).Header().
+			Get("Retry-After"),
 	)
 
 	update(`update accounts set disabled = true where id = $1`, author)
-	call(encoded, http.StatusGone)
+	call(encoded+"?download=csv", http.StatusGone)
 	update(`update accounts set disabled = false where id = $1`, author)
-	call(encoded, http.StatusGone)
+	call(encoded+"?download=csv", http.StatusGone)
 
 	// Ранее выданные ссылки системного автора не привязаны к учётной записи.
 	legacy := base64.RawURLEncoding.EncodeToString(legacyToken[:])
 	require.Equal(t, "output", call(legacy, http.StatusOK).Body.String())
 
+	update(`update reports set dsl = '{"schema_version":2,"nodes":[
+ {"id":"out","component":"snk.report","properties":{"formats":["pdf","csv"]}}
+ ]}',revision=revision+1 where id=$1`, report)
+	call(legacy+"?download=pdf", http.StatusNotFound)
+	call(legacy+"?content=html", http.StatusNotFound)
+	require.Equal(t, "output", call(legacy, http.StatusOK).Body.String())
+
 	update(`delete from reports where id = $1`, report)
-	call(encoded, http.StatusGone)
+	call(encoded+"?download=csv", http.StatusGone)
 	call(legacy, http.StatusGone)
 
 	var reason string

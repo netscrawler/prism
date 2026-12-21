@@ -1,3 +1,4 @@
+import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { expect, test, type Page } from '@playwright/test';
 import { contracts } from './contracts';
@@ -5,6 +6,10 @@ import { contracts } from './contracts';
 const id = '00000000-0000-4000-8000-000000000002';
 const path = '/reports/' + id;
 const api = '/api/v1' + path;
+const token = 'A'.repeat(43);
+const url = '/api/v1/public/report/' + token;
+const downloads = ['pdf', 'csv'].map((format) => ({ format, url: url + '?download=' + format }));
+const publication = { id, url, downloads };
 const groups = ['Продажи', 'Склад', 'Бухгалтерия'].map((name, i) => ({
   name,
   id: id.slice(0, -1) + (i + 1),
@@ -124,8 +129,6 @@ test('@F30 выпуск с подтверждением, однократное 
   context,
 }) => {
   const { writes } = await setup(page, true);
-  const token = 'A'.repeat(43);
-  const url = '/api/v1/public/report/' + token;
   const requests: string[] = [];
   page.on('request', (req) => requests.push(req.url()));
   await context.grantPermissions(['clipboard-write', 'clipboard-read']);
@@ -142,7 +145,7 @@ test('@F30 выпуск с подтверждением, однократное 
       return r.fulfill({ json: { items: bodies.length ? [link] : [] } });
     }
     bodies.push(r.request().postDataJSON());
-    return bodies.length === 1 ? r.fulfill({ status: 201, json: { id, url } }) : r.abort();
+    return bodies.length === 1 ? r.fulfill({ status: 201, json: publication }) : r.abort();
   });
   await page.goto(path + '/links');
   const create = page.getByRole('button', { name: 'Создать ссылку' });
@@ -156,14 +159,20 @@ test('@F30 выпуск с подтверждением, однократное 
   expect(writes).toEqual([]);
   await create.click();
   await confirm.click();
-  const address = page.getByLabel('Публичный адрес');
-  const expected = new URL(url, page.url()).href;
-  await expect(address).toHaveValue(expected);
+  const address = page.getByLabel('Просмотр', { exact: true });
   await expect(address).toBeFocused();
-  await page.getByRole('button', { name: 'Копировать' }).click();
-  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(expected);
+  for (const [label, path] of [
+    ['Просмотр', url],
+    ['Скачать PDF', downloads[0]!.url],
+    ['Скачать CSV', downloads[1]!.url],
+  ] as const) {
+    const expected = new URL(path, page.url()).href;
+    await expect(page.getByLabel(label, { exact: true })).toHaveValue(expected);
+    await page.getByRole('button', { name: 'Копировать адрес «' + label + '»' }).click();
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(expected);
+  }
   await page.getByRole('button', { name: 'Скрыть' }).click();
-  await expect(address).toHaveCount(0);
+  await expect(page.getByRole('textbox', { name: /Просмотр|Скачать/ })).toHaveCount(0);
   finish();
   await expect(create).toBeFocused();
   await page.reload();
@@ -188,6 +197,33 @@ test('@F30 выпуск с подтверждением, однократное 
   expect(requests.some((r) => r.includes(token))).toBe(false);
 });
 
+test('@R06 не показывает адрес скачивания с чужим токеном и не повторяет выпуск', async ({
+  page,
+}) => {
+  const { writes } = await setup(page, true);
+  await page.route('**' + api + '/links', (route) =>
+    route.request().method() === 'GET'
+      ? route.fulfill({ json: { items: [link] } })
+      : route.fulfill({
+          status: 201,
+          json: {
+            id,
+            url,
+            downloads: [
+              { format: 'csv', url: '/api/v1/public/report/' + 'B'.repeat(43) + '?download=csv' },
+            ],
+          },
+        }),
+  );
+  await page.goto(path + '/links');
+  await page.getByLabel('Бессрочно').check();
+  await page.getByRole('button', { name: 'Создать ссылку' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Создать' }).click();
+  await expect(page.getByText(/Ответ не получен/)).toBeVisible();
+  await expect(page.getByRole('textbox', { name: /Просмотр|Скачать/ })).toHaveCount(0);
+  expect(writes).toEqual(['POST ' + api + '/links']);
+});
+
 test('@F30 выключенный, архивный и требующий ввода отчёт не публикуются', async ({ page }) => {
   const { report } = await setup(page, true);
   for (const [archived, active] of [
@@ -201,6 +237,10 @@ test('@F30 выключенный, архивный и требующий вво
       parameters: active && !archived ? [{ name: 'q', type: 'string', required: true }] : [],
     });
     await page.goto(path + '/links');
+    if (!active)
+      await expect(
+        page.getByText(/После выключения отчёта просмотр и скачивание остаются доступны/),
+      ).toBeVisible();
     await expect(page.getByRole('button', { name: 'Отозвать' })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Создать ссылку' })).toHaveCount(0);
   }
@@ -289,7 +329,7 @@ test('@F30 возврат фокуса во время выпуска блоки
       return r.fulfill({ json: { items: created ? [link] : [] } });
     await wait;
     created = true;
-    return r.fulfill({ status: 201, json: { id, url: '/api/v1/public/report/' + 'A'.repeat(43) } });
+    return r.fulfill({ status: 201, json: publication });
   });
   await page.goto(path + '/links');
   const create = page.getByRole('button', { name: 'Создать ссылку' });
@@ -304,7 +344,7 @@ test('@F30 возврат фокуса во время выпуска блоки
   finish();
   await expect(page.getByRole('button', { name: 'Отозвать' })).toBeEnabled();
   await expect(page.getByText(/Проверьте список/)).toBeVisible();
-  await expect(page.getByLabel('Публичный адрес')).toHaveCount(0);
+  await expect(page.getByLabel('Просмотр', { exact: true })).toHaveCount(0);
   expect(writes.length).toBe(1);
 });
 
@@ -318,7 +358,7 @@ test('@F30 при исчезновении отчёта после выпуск�
       missing = true;
       return r.fulfill({
         status: 201,
-        json: { id, url: '/api/v1/public/report/' + 'A'.repeat(43) },
+        json: publication,
       });
     }
     return missing
@@ -331,17 +371,37 @@ test('@F30 при исчезновении отчёта после выпуск�
   await page.getByRole('dialog').getByRole('button', { name: 'Создать' }).click();
   await expect(page.getByRole('alert')).toBeVisible();
   await expect(page.getByText('Продажи', { exact: true })).toHaveCount(0);
-  await expect(page.getByLabel('Публичный адрес')).toHaveCount(0);
+  await expect(page.getByLabel('Просмотр', { exact: true })).toHaveCount(0);
 });
 
-// На изолированном стенде файл содержит пути к HTML, CSV и отозванной ссылке.
+// Пути стенда по порядку — прежние HTML и CSV, отзыв, просмотр PDF + CSV до и после выключения (два отчёта).
 // fetch вне трассировки Playwright, чтобы токены не попали в отчёт.
 const fixtures = process.env.PRISM_E2E_PUBLIC_LINKS;
 if (fixtures) {
+  async function download(view: Response, query: string, format: string) {
+    const file = await fetch(new URL(query, view.url), { redirect: 'error' });
+    expect(file.status).toBe(200);
+    expect(file.headers.get('content-type')).toContain(
+      format === 'pdf' ? 'application/pdf' : 'text/csv',
+    );
+    const disposition = file.headers.get('content-disposition') ?? '';
+    expect(/^attachment;.*filename\*?=.+/.test(disposition)).toBe(true);
+    let data = Buffer.from(await file.arrayBuffer());
+    if (format === 'pdf') {
+      expect(data.subarray(0, 5).toString() === '%PDF-').toBe(true);
+      // Временные метки двух расчётов PDF могут различаться.
+      const text = spawnSync('pdftotext', ['-', '-'], { input: data });
+      expect(text.status).toBe(0);
+      data = text.stdout;
+    }
+    expect(data.includes('msk')).toBe(true);
+    return { disposition, data };
+  }
+
   test('@F30 публичная выдача HTML, файла и 410 без сессии', async ({ baseURL }) => {
     const paths: string[] = JSON.parse(readFileSync(fixtures, 'utf8'));
-    expect(paths.length).toBe(3);
-    const [html, csv, gone] = await Promise.all(
+    expect(paths.length).toBe(5);
+    const [html, csv, gone, active, inactive] = await Promise.all(
       paths.map(async (path) => {
         if (!/^\/api\/v1\/public\/report\/[A-Za-z0-9_-]{43}$/.test(path))
           throw Error('Неверный путь публичной ссылки');
@@ -355,5 +415,26 @@ if (fixtures) {
     expect(csv?.headers.get('content-type')).toContain('text/csv');
     expect((await csv!.text()).length).toBeGreaterThan(0);
     expect(gone?.status).toBe(410);
+    for (const view of [active!, inactive!]) {
+      expect(view.status).toBe(200);
+      expect(view.headers.get('referrer-policy')).toBe('no-referrer');
+      const body = await view.text();
+      expect(body.includes('Скачать')).toBe(true);
+      expect(body.includes('src="?content=html"')).toBe(true);
+      const content = await fetch(new URL('?content=html', view.url), { redirect: 'error' });
+      expect(content.status).toBe(200);
+      expect(content.headers.get('content-type')).toContain('text/html');
+      expect((await content.text()).includes('/live')).toBe(false);
+      const links = [...body.matchAll(/<a [^>]*href="([^"]+)"[^>]*>([^<]+)<\/a>/g)];
+      for (const format of ['csv', 'pdf']) {
+        const query = '?download=' + format;
+        const href = links.find(([, , label]) => label === format.toUpperCase())?.[1];
+        if (href !== query) throw Error('Неверный адрес скачивания ' + format);
+        const direct = await download(view, query, format);
+        const fromView = await download(view, href, format);
+        expect(fromView.disposition === direct.disposition).toBe(true);
+        expect(fromView.data.equals(direct.data)).toBe(true);
+      }
+    }
   });
 }

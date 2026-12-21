@@ -23,7 +23,8 @@ func TestPostgresPublicLinkManagement(t *testing.T) {
 	report, required, inactive, archived := uuid.New(), uuid.New(), uuid.New(), uuid.New()
 	_, err := f.pool.Exec(ctx, `
 		insert into reports (id, name, dsl, active, archived) values
-		($1, 'ready', '{"schema_version":2}', true, false),
+		($1, 'ready', '{"schema_version":2,"nodes":[{"id":"out","component":"snk.report","properties":{"formats":["pdf","csv"]}},
+           {"id":"other","component":"snk.report","properties":{"formats":["pdf"]}}]}', true, false),
 		($2, 'required', '{"schema_version":2,"parameters":[{"name":"region","type":"string","required":true}]}', true, false),
 		($3, 'inactive', '{"schema_version":2}', false, false),
 		($4, 'archived', '{"schema_version":2}', false, true)
@@ -119,6 +120,8 @@ func TestPostgresPublicLinkManagement(t *testing.T) {
 
 	require.NoError(t, json.Unmarshal(created.Body.Bytes(), &result))
 	require.NotEqual(t, uuid.Nil, result.ID)
+	require.Contains(t, created.Body.String(), result.URL+"?download=pdf")
+	require.Contains(t, created.Body.String(), result.URL+"?download=csv")
 
 	encoded, found := strings.CutPrefix(result.URL, "/api/v1/public/report/")
 	require.True(t, found)
@@ -130,17 +133,23 @@ func TestPostgresPublicLinkManagement(t *testing.T) {
 	digest := sha256.Sum256(token)
 
 	var (
-		storedHash   []byte
-		authorID     uuid.UUID
-		storedExpiry time.Time
+		storedHash    []byte
+		storedOutputs []byte
+		authorID      uuid.UUID
+		storedExpiry  time.Time
 	)
 
 	require.NoError(
 		t,
-		f.pool.QueryRow(ctx, `select token_hash, author_id, expires_at from public_links where id = $1`, result.ID).
-			Scan(&storedHash, &authorID, &storedExpiry),
+		f.pool.QueryRow(ctx, `select token_hash, author_id, expires_at, outputs from public_links where id = $1`, result.ID).
+			Scan(&storedHash, &authorID, &storedExpiry, &storedOutputs),
 	)
 	require.Equal(t, digest[:], storedHash)
+	require.JSONEq(
+		t,
+		`[{"node_id":"out","format":"pdf"},{"node_id":"out","format":"csv"}]`,
+		string(storedOutputs),
+	)
 	require.Equal(t, f.actor.AccountID, authorID)
 	require.True(t, expires.Equal(storedExpiry))
 

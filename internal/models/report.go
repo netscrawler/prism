@@ -7,8 +7,16 @@ import (
 	"html"
 	"text/template"
 
+	"prism/internal/export/layout"
+
 	"github.com/google/uuid"
 )
+
+// PublicOutput определяет разрешённый выход одного публичного запроса.
+type PublicOutput struct {
+	NodeID string        `json:"node_id"`
+	Format layout.Format `json:"format"`
+}
 
 // Report содержит настройки сбора, обработки, экспорта и доставки отчёта.
 type Report struct {
@@ -20,6 +28,11 @@ type Report struct {
 	DSL json.RawMessage `json:"-"`
 	// DSLUsesPeriod задаёт признак периода для определения v2.
 	DSLUsesPeriod bool `json:"-"`
+
+	// PublicOutputs ограничивает экспорт выбранными парами узла и формата.
+	PublicOutputs []PublicOutput `json:"-"`
+	// PublicLegacy сохраняет выдачу первого файла для старой ссылки.
+	PublicLegacy bool `json:"-"`
 
 	// Name — системное имя отчёта.
 	Name string `json:"name"`

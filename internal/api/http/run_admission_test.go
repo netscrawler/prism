@@ -24,6 +24,7 @@ type unavailableReportProvider struct{}
 func (unavailableReportProvider) GenerateReport(
 	context.Context,
 	[32]byte,
+	service.PublicRequest,
 	func() error,
 ) (service.PublicReport, error) {
 	return service.PublicReport{}, runqueue.ErrExecutorUnavailable

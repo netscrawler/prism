@@ -11,6 +11,7 @@ import (
 	"prism/internal/connection"
 	"prism/internal/dsl"
 	"prism/internal/export/format"
+	"prism/internal/export/layout"
 	"prism/internal/models"
 	"prism/internal/params"
 	"prism/internal/pipeline"
@@ -70,6 +71,16 @@ func (g *Generator) Execute(
 		}
 
 		snapshot.DSL = definition
+		if report.PublicOutputs != nil {
+			snapshot.PublicFormats = make(map[string][]layout.Format)
+			for _, output := range report.PublicOutputs {
+				snapshot.PublicFormats[output.NodeID] = append(
+					snapshot.PublicFormats[output.NodeID],
+					output.Format,
+				)
+			}
+		}
+
 		snapshot.Location = format.ReportLocation(nil)
 		snapshot.RunTime = time.Now().In(snapshot.Location)
 	}
@@ -110,6 +121,11 @@ func (g *Generator) Execute(
 
 		file.RunID = artifact.RunID
 		file.ArtifactID = artifact.ID
+
+		if artifact.HTML != nil {
+			file.ScriptHashes = artifact.HTML.ScriptHashes
+		}
+
 		result.Files = append(result.Files, file)
 	}
 

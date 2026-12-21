@@ -42,15 +42,15 @@ update public_links set revoked_at = now(), revoke_reason = 'author_access_revok
 where author_id = $1 and revoked_at is null;
 
 -- name: InsertManagedPublicLink :exec
-insert into public_links (id, report_id, token_hash, author_id, author_login, expires_at)
-values ($1, $2, $3, $4, $5, $6);
+insert into public_links (id, report_id, token_hash, author_id, author_login, expires_at, outputs)
+values ($1, $2, $3, $4, $5, $6, $7);
 
 -- name: ListManagedPublicLinks :many
 select p.id, p.author_id, p.author_login, p.created_at, p.expires_at, p.revoked_at,
        (case
            when p.revoked_at is not null then 'revoked'
            when p.expires_at <= now() then 'expired'
-           when r.id is null or not r.active or r.archived then 'inactive'
+           when r.id is null or r.archived then 'inactive'
            else 'active'
        end)::text as status
 from public_links p left join reports r on r.id = p.report_id

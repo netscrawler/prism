@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"prism/internal/db/sqlcgen"
 	"prism/internal/models"
 	"prism/internal/runqueue"
 	"prism/internal/testpostgres"
@@ -40,7 +41,7 @@ func TestGenerateReport_NotFoundFromDB(t *testing.T) {
 
 	_, err := r.GenerateReport(
 		t.Context(),
-		sha256.Sum256([]byte("missing")),
+		sha256.Sum256([]byte("missing")), PublicRequest{},
 		nil,
 	)
 	if !errors.Is(err, models.ErrNotFound) {
@@ -57,7 +58,7 @@ func TestGenerateReport_NotFoundFromGenerator(t *testing.T) {
 		fakeReportGenerator{err: models.ErrNotFound},
 	)
 
-	_, err := r.GenerateReport(t.Context(), hash, nil)
+	_, err := r.GenerateReport(t.Context(), hash, PublicRequest{}, nil)
 	if !errors.Is(err, models.ErrNotFound) {
 		t.Fatalf("GenerateReport() error = %v, want models.ErrNotFound", err)
 	}
@@ -69,7 +70,7 @@ func TestGenerateReport_ReturnsGeneratedData(t *testing.T) {
 	want := models.Data{FileName: "out.csv"}
 	r, hash := newPublicReportFixture(t, fakeReportGenerator{data: want})
 
-	got, err := r.GenerateReport(t.Context(), hash, nil)
+	got, err := r.GenerateReport(t.Context(), hash, PublicRequest{}, nil)
 	if err != nil {
 		t.Fatalf("GenerateReport() error = %v", err)
 	}
@@ -94,7 +95,7 @@ func TestPostgresPublicLinkRejectsParallelGeneration(t *testing.T) {
 	}
 
 	go func() {
-		_, err := r.GenerateReport(ctx, hash, nil)
+		_, err := r.GenerateReport(ctx, hash, PublicRequest{}, nil)
 		finished <- err
 	}()
 
@@ -106,7 +107,7 @@ func TestPostgresPublicLinkRejectsParallelGeneration(t *testing.T) {
 		t.Fatal("generation did not start")
 	}
 
-	_, err := r.GenerateReport(t.Context(), hash, nil)
+	_, err := r.GenerateReport(t.Context(), hash, PublicRequest{}, nil)
 
 	var limit *PublicLinkRateLimitError
 
@@ -128,14 +129,14 @@ func newPublicReportFixture(
 	hash := sha256.Sum256([]byte("public token"))
 	_, err := pool.Exec(
 		t.Context(),
-		`insert into reports (id, name, dsl, active) values ($1, 'public', '{"schema_version":2}', true)`,
+		`insert into reports (id, name, dsl, active) values ($1, 'public', '{"schema_version":2,"nodes":[{"id":"out","component":"snk.report","properties":{"formats":["csv"]}}]}', true)`,
 		report,
 	)
 	require.NoError(t, err)
 
 	_, err = pool.Exec(
 		t.Context(),
-		`insert into public_links (id, report_id, token_hash) values ($1, $2, $3)`,
+		`insert into public_links (id, report_id, token_hash,legacy,outputs) values ($1, $2, $3,true,'[{"node_id":"out","format":"csv"}]')`,
 		link,
 		report,
 		hash[:],
@@ -143,4 +144,64 @@ func newPublicReportFixture(
 	require.NoError(t, err)
 
 	return NewReport(pool, nil, gen.Generate), hash
+}
+
+func TestPublicViewDoesNotSwitchOutputs(t *testing.T) {
+	t.Parallel()
+
+	for _, format := range []string{"html", "pdf"} {
+		link := sqlcgen.PublicLink{
+			Outputs: []byte(
+				`[{"node_id":"first","format":"` + format + `"},{"node_id":"second","format":"csv"}]`,
+			),
+		}
+		report := models.Report{DSL: []byte(`{"schema_version":2,"nodes":[
+  {"id":"second","component":"snk.report","properties":{"formats":["csv","pdf","html"]}}
+  ]}`)}
+
+		for _, request := range []PublicRequest{{}, {Content: true}, {Download: "pdf"}, {Download: "html"}} {
+			_, err := selectPublicOutput(link, &report, request)
+			require.ErrorIs(t, err, models.ErrNotFound)
+		}
+
+		_, err := selectPublicOutput(
+			link,
+			&report,
+			PublicRequest{Download: "csv"},
+		)
+		require.NoError(t, err)
+		require.Equal(
+			t,
+			[]models.PublicOutput{{NodeID: "second", Format: "csv"}},
+			report.PublicOutputs,
+		)
+	}
+}
+
+func TestPublicViewKeepsNodeWhenOneFormatIsRemoved(t *testing.T) {
+	t.Parallel()
+
+	link := sqlcgen.PublicLink{
+		Outputs: []byte(
+			`[{"node_id":"out","format":"pdf"},{"node_id":"out","format":"csv"}]`,
+		),
+	}
+	report := models.Report{DSL: []byte(`{"schema_version":2,"nodes":[
+ {"id":"out","component":"snk.report","properties":{"formats":["csv"]}}
+ ]}`)}
+	formats, err := selectPublicOutput(link, &report, PublicRequest{})
+	require.NoError(t, err)
+	require.Len(t, formats, 1)
+	require.Equal(t, "csv", string(formats[0]))
+
+	_, err = selectPublicOutput(link, &report, PublicRequest{Download: "pdf"})
+	require.ErrorIs(t, err, models.ErrNotFound)
+
+	_, err = selectPublicOutput(link, &report, PublicRequest{Content: true})
+	require.NoError(t, err)
+	require.Equal(
+		t,
+		[]models.PublicOutput{{NodeID: "out", Format: "csv"}},
+		report.PublicOutputs,
+	)
 }

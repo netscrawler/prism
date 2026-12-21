@@ -72,11 +72,19 @@ func TestPostgresPublicDashboardVersions(t *testing.T) {
 
 	token := base64.RawURLEncoding.EncodeToString(secret[:])
 	digest := sha256.Sum256(secret[:])
-	exec(`insert into public_links(id, report_id, token_hash, author_id)
-		values ($1, $2, $3, $4)`, uuid.New(), report, digest[:], author)
+	exec(
+		`insert into public_links(id, report_id, token_hash, author_id,legacy,outputs)
+  values ($1, $2, $3, $4,true,'[{"node_id":"main","format":"html"}]')`,
+		uuid.New(),
+		report,
+		digest[:],
+		author,
+	)
 
 	generated := 0
-	changeToDashboard := false
+
+	var exportErr error
+
 	setDSL := func(raw string) {
 		t.Helper()
 
@@ -90,23 +98,42 @@ func TestPostgresPublicDashboardVersions(t *testing.T) {
 	svc := service.NewReport(
 		pool,
 		files,
-		func(ctx context.Context, _ models.Report, admit runqueue.PublicAdmission) (models.Data, error) {
+		func(ctx context.Context, selected models.Report, admit runqueue.PublicAdmission) (models.Data, error) {
 			generated++
 
-			require.True(
-				t,
-				changeToDashboard,
-				"генерация допустима только до смены ревизии",
-			)
-			setDSL(chartDSL)
+			require.Len(t, selected.PublicOutputs, 1)
 
-			return models.Data{}, db.ExecTx(
+			output := selected.PublicOutputs[0]
+			if output.Format == "csv" {
+				require.Equal(t, "csv", output.NodeID)
+			} else {
+				require.Equal(t, "main", output.NodeID)
+				require.Equal(t, "html", string(output.Format))
+			}
+
+			err := db.ExecTx(
 				ctx,
 				pool,
 				func(q *sqlcgen.Queries) error {
 					return admit(ctx, q)
 				},
 			)
+			if err != nil {
+				return models.Data{}, err
+			}
+
+			if output.Format == "csv" {
+				exec(
+					`update public_links set revoked_at=now() where report_id=$1 and not legacy`,
+					report,
+				)
+			}
+
+			return models.NewArtifactData(
+				output.Format,
+				"report."+string(output.Format),
+				[]byte("calculated"),
+			), exportErr
 		},
 	)
 	log := slog.New(slog.DiscardHandler)
@@ -160,6 +187,11 @@ func TestPostgresPublicDashboardVersions(t *testing.T) {
 		return run
 	}
 
+	newSecret := [32]byte{94}
+	newToken := base64.RawURLEncoding.EncodeToString(newSecret[:])
+	newHash := sha256.Sum256(newSecret[:])
+	exec(`insert into public_links(id,report_id,token_hash,author_id,outputs)
+ values ($1,$2,$3,$4,'[{"node_id":"main","format":"html"},{"node_id":"csv","format":"csv"}]')`, uuid.New(), report, newHash[:], author)
 	publish("other", "<h1>Второй узел</h1>", "{}", true)
 	require.Contains(
 		t,
@@ -191,12 +223,9 @@ func TestPostgresPublicDashboardVersions(t *testing.T) {
 
 	setDSL(csvDSL)
 
-	changeToDashboard = true
+	get(token, http.StatusNotFound)
+	require.Zero(t, generated)
 
-	require.Equal(t, wantHTML, get(token, http.StatusOK).Body.String())
-	require.Equal(t, 1, generated)
-
-	changeToDashboard = false
 	client = "198.51.100.11:12345"
 
 	for range 20 {
@@ -207,16 +236,32 @@ func TestPostgresPublicDashboardVersions(t *testing.T) {
 		"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
 		http.StatusTooManyRequests,
 	)
-	setDSL(csvDSL)
 	require.NotEmpty(
 		t,
-		get(token, http.StatusTooManyRequests).Header().Get("Retry-After"),
+		get(
+			newToken+"?download=csv",
+			http.StatusTooManyRequests,
+		).Header().
+			Get("Retry-After"),
 	)
 	setDSL(chartDSL)
 	require.Equal(t, wantHTML, get(token, http.StatusOK).Body.String())
 
 	exec(`update reports set active = false where id = $1`, report)
-	get(token, http.StatusGone)
+	require.Equal(t, wantHTML, get(token, http.StatusOK).Body.String())
+	require.Equal(
+		t,
+		wantHTML,
+		get(newToken+"?content=html", http.StatusOK).Body.String(),
+	)
+
+	attachment := get(newToken+"?download=html", http.StatusOK)
+	require.Equal(t, wantHTML, attachment.Body.String())
+	require.Contains(
+		t,
+		attachment.Header().Get("Content-Disposition"),
+		"attachment",
+	)
 	exec(`update reports set active = true where id = $1`, report)
 	exec(
 		`update accounts set ad_checked_at = now() - interval '25 hours' where id = $1`,
@@ -243,7 +288,27 @@ func TestPostgresPublicDashboardVersions(t *testing.T) {
 		`"error":"no_version"`,
 	)
 
+	client = "198.51.100.12:12345"
+
+	require.Equal(
+		t,
+		"calculated",
+		get(newToken+"?content=html", http.StatusOK).Body.String(),
+	)
+
+	denied := get(newToken+"?download=csv", http.StatusGone)
+	require.NotContains(t, denied.Body.String(), "calculated")
+	get(newToken, http.StatusGone)
+	get(newToken+"?content=html", http.StatusGone)
+	exec(
+		`update public_links set revoked_at=null where report_id=$1 and not legacy`,
+		report,
+	)
+
+	exportErr = models.ErrNotFound
+
+	get(newToken+"?download=csv", http.StatusGone)
 	exec(`update accounts set disabled = true where id = $1`, author)
 	get(token, http.StatusGone)
-	require.Equal(t, 1, generated)
+	require.Equal(t, 3, generated)
 }

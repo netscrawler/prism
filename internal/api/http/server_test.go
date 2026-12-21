@@ -24,6 +24,7 @@ type notFoundProvider struct{}
 func (notFoundProvider) GenerateReport(
 	context.Context,
 	[32]byte,
+	service.PublicRequest,
 	func() error,
 ) (service.PublicReport, error) {
 	return service.PublicReport{}, models.ErrNotFound

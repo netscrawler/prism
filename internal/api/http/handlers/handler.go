@@ -13,6 +13,7 @@ type ReportProvider interface {
 	GenerateReport(
 		ctx context.Context,
 		hash [32]byte,
+		req service.PublicRequest,
 		allow func() error,
 	) (service.PublicReport, error)
 }

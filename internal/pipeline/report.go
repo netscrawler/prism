@@ -87,6 +87,7 @@ func (r *execution) renderSinks(
 		}
 
 		if result.Skipped ||
+			(snap.PublicFormats != nil && len(snap.PublicFormats[node.node.ID]) == 0) ||
 			(snap.ViewNode != "" && node.node.ID != snap.ViewNode) {
 			node.result.Status = Skipped
 			node.telemetry.State = string(Skipped)
@@ -123,6 +124,7 @@ func (r *execution) renderSinks(
 	}
 
 	if !r.preview && !snap.Draft && snap.ViewNode == "" &&
+		snap.PublicFormats == nil &&
 		slices.ContainsFunc(result.Artifacts, func(file Artifact) bool {
 			return file.HTML != nil
 		}) {
@@ -183,9 +185,12 @@ func (r *execution) renderReport(
 		reportName = cmp.Or(reportName, "preview")
 	}
 
-	if r.preview || snap.ViewNode != "" {
+	switch {
+	case snap.PublicFormats != nil:
+		props.Formats = snap.PublicFormats[node.node.ID]
+	case r.preview || snap.ViewNode != "":
 		props.Formats = []layout.Format{layout.FormatHTML}
-	} else if snap.Draft && !slices.Contains(props.Formats, layout.FormatHTML) {
+	case snap.Draft && !slices.Contains(props.Formats, layout.FormatHTML):
 		props.Formats = append(props.Formats, layout.FormatHTML)
 	}
 

@@ -113,7 +113,7 @@ func (q *Queries) GetBotReportForPeriod(ctx context.Context, arg GetBotReportFor
 }
 
 const getPublicLinkByHash = `-- name: GetPublicLinkByHash :one
-select id, report_id, token_hash, author_id, author_login, created_at, expires_at, revoked_at, revoke_reason from public_links where token_hash = $1
+select id, report_id, token_hash, author_id, author_login, created_at, expires_at, revoked_at, revoke_reason, legacy, outputs from public_links where token_hash = $1
 `
 
 func (q *Queries) GetPublicLinkByHash(ctx context.Context, tokenHash []byte) (PublicLink, error) {
@@ -129,6 +129,8 @@ func (q *Queries) GetPublicLinkByHash(ctx context.Context, tokenHash []byte) (Pu
 		&i.ExpiresAt,
 		&i.RevokedAt,
 		&i.RevokeReason,
+		&i.Legacy,
+		&i.Outputs,
 	)
 	return i, err
 }
@@ -156,8 +158,8 @@ func (q *Queries) GetReportRowByID(ctx context.Context, id pgtype.UUID) (Report,
 }
 
 const insertManagedPublicLink = `-- name: InsertManagedPublicLink :exec
-insert into public_links (id, report_id, token_hash, author_id, author_login, expires_at)
-values ($1, $2, $3, $4, $5, $6)
+insert into public_links (id, report_id, token_hash, author_id, author_login, expires_at, outputs)
+values ($1, $2, $3, $4, $5, $6, $7)
 `
 
 type InsertManagedPublicLinkParams struct {
@@ -167,6 +169,7 @@ type InsertManagedPublicLinkParams struct {
 	AuthorID    pgtype.UUID
 	AuthorLogin *string
 	ExpiresAt   pgtype.Timestamptz
+	Outputs     []byte
 }
 
 func (q *Queries) InsertManagedPublicLink(ctx context.Context, arg InsertManagedPublicLinkParams) error {
@@ -177,6 +180,7 @@ func (q *Queries) InsertManagedPublicLink(ctx context.Context, arg InsertManaged
 		arg.AuthorID,
 		arg.AuthorLogin,
 		arg.ExpiresAt,
+		arg.Outputs,
 	)
 	return err
 }
@@ -277,7 +281,7 @@ select p.id, p.author_id, p.author_login, p.created_at, p.expires_at, p.revoked_
        (case
            when p.revoked_at is not null then 'revoked'
            when p.expires_at <= now() then 'expired'
-           when r.id is null or not r.active or r.archived then 'inactive'
+           when r.id is null or r.archived then 'inactive'
            else 'active'
        end)::text as status
 from public_links p left join reports r on r.id = p.report_id

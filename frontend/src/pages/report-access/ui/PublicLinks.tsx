@@ -7,6 +7,7 @@ import {
   listReportLinks,
   readError,
   revokeReportLink,
+  type CreateReportLinkResponse,
   type ReportPublicLink,
 } from '../../../shared/api';
 import { Confirm } from '../../../shared/ui/Confirm';
@@ -19,6 +20,28 @@ const statuses = {
   expired: 'Срок истёк',
   revoked: 'Отозвана',
 };
+
+function readPublication({ id, url, downloads }: CreateReportLinkResponse) {
+  if (
+    !/^[a-f0-9-]{36}$/i.test(id) ||
+    !/^\/api\/v1\/public\/report\/[A-Za-z0-9_-]{43}$/.test(url) ||
+    !Array.isArray(downloads) ||
+    !downloads.length
+  )
+    throw new Error(uncertain);
+
+  const addresses = [{ label: 'Просмотр', url: location.origin + url }];
+  for (const { format, url: path } of downloads) {
+    if (
+      !['text', 'html', 'png', 'pdf', 'csv', 'xlsx'].includes(format) ||
+      path !== url + '?download=' + format ||
+      addresses.some((item) => item.url === location.origin + path)
+    )
+      throw new Error(uncertain);
+    addresses.push({ label: 'Скачать ' + format.toUpperCase(), url: location.origin + path });
+  }
+  return { id, addresses };
+}
 
 function created(value: string) {
   return new Date(value).toLocaleString('ru-RU', { dateStyle: 'short', timeStyle: 'long' });
@@ -115,7 +138,7 @@ export function PublicLinks({
         }
       : undefined,
   );
-  const [issued, setIssued] = useState<{ id: string; url: string }>();
+  const [issued, setIssued] = useState<ReturnType<typeof readPublication>>();
   const [revoked, setRevoked] = useState(false);
   const address = useRef<HTMLInputElement>(null);
   const create = useRef<HTMLButtonElement>(null);
@@ -158,12 +181,8 @@ export function PublicLinks({
           body: { confirm: true, expires_at: forever ? null : new Date(until).toISOString() },
         });
         const { data, response } = result;
-        if (
-          response?.status === 201 &&
-          data &&
-          /^\/api\/v1\/public\/report\/[A-Za-z0-9_-]{43}$/.test(data.url)
-        ) {
-          setIssued({ id: data.id, url: location.origin + data.url });
+        if (response?.status === 201 && data) {
+          setIssued(readPublication(data));
           setCopyStatus('');
         } else {
           const failure = readError(result);
@@ -189,10 +208,10 @@ export function PublicLinks({
     await client.resetQueries({ queryKey, type: 'active' });
   }
 
-  async function copy(url: string) {
+  async function copy(url: string, label: string) {
     try {
       await navigator.clipboard.writeText(url);
-      setCopyStatus('Адрес скопирован.');
+      setCopyStatus('Адрес «' + label + '» скопирован.');
     } catch {
       setCopyStatus('Выделите адрес и скопируйте его вручную.');
     }
@@ -202,8 +221,8 @@ export function PublicLinks({
     <section className={styles.links}>
       <h3>Публичные ссылки</h3>
       <p>
-        Любой, у кого есть ссылка, может открыть отчёт без входа. Группы и «Для всех» на это не
-        влияют.
+        Любой обладатель ссылки может просматривать и скачивать отчёт без входа. Группы и «Для всех»
+        на это не влияют.
       </p>
       {!allowed ? (
         <p>Для создания ссылок нужно право публикации. Вы можете отзывать существующие ссылки.</p>
@@ -211,24 +230,31 @@ export function PublicLinks({
         <p>{reason}</p>
       ) : issued ? (
         <>
-          <p role="status">Скопируйте адрес сейчас. Посмотреть его повторно нельзя.</p>
+          <p role="status">Скопируйте нужные адреса сейчас. Повторно посмотреть их нельзя.</p>
+          {issued.addresses.map(({ label, url }, index) => (
+            <div className={styles.row} key={label}>
+              <label className={styles.address}>
+                {label}
+                <input
+                  ref={index === 0 ? address : undefined}
+                  readOnly
+                  autoComplete="off"
+                  value={url}
+                  onFocus={(event) => event.target.select()}
+                />
+              </label>
+              <button
+                aria-label={'Копировать адрес «' + label + '»'}
+                onClick={() => void copy(url, label)}
+              >
+                Копировать
+              </button>
+            </div>
+          ))}
           <div className={styles.row}>
-            <label className={styles.address}>
-              Публичный адрес
-              <input
-                ref={address}
-                readOnly
-                autoComplete="off"
-                value={issued.url}
-                onFocus={(event) => event.target.select()}
-              />
-            </label>
-            <button className={styles.primary} onClick={() => void copy(issued.url)}>
-              Копировать
-            </button>
-            <button onClick={() => setIssued(undefined)}>Скрыть</button>
+            <button onClick={() => setIssued(undefined)}>Скрыть адреса</button>
+            <span role="status">{copyStatus}</span>
           </div>
-          {copyStatus && <p role="status">{copyStatus}</p>}
         </>
       ) : (
         <>
@@ -280,8 +306,9 @@ export function PublicLinks({
       )}
       {links.isRefetching && <p role="status">Обновляем список…</p>}
       <p>
-        Выключение отчёта временно блокирует ссылки. Архивирование, отзыв, истечение срока или
-        потеря автором права публикации отключают их навсегда.
+        После выключения отчёта просмотр и скачивание остаются доступны. Чтобы закрыть доступ,
+        отзовите ссылку. Все её адреса также перестанут работать при архивировании отчёта, истечении
+        срока или потере автором права публикации.
       </p>
       {links.isError ? (
         <div role="alert">
@@ -338,7 +365,7 @@ export function PublicLinks({
           onConfirm={submit}
         >
           <p>
-            Любой обладатель ссылки сможет открыть отчёт «{title}» без входа{' '}
+            Любой обладатель ссылки сможет просматривать и скачивать отчёт «{title}» без входа{' '}
             {forever ? 'бессрочно' : 'до ' + runDate(until)}.
           </p>
         </Confirm>
@@ -351,9 +378,9 @@ export function PublicLinks({
           onConfirm={submit}
         >
           <p>
-            Ссылка на отчёт «{title}» от {created(confirm.created_at)} (
-            {confirm.author_login ?? 'автор неизвестен'}) перестанет работать для всех. Восстановить
-            её нельзя.
+            Все адреса для просмотра и скачивания отчёта «{title}» от {created(confirm.created_at)}{' '}
+            ({confirm.author_login ?? 'автор неизвестен'}) перестанут работать для всех.
+            Восстановить их нельзя.
           </p>
         </Confirm>
       )}

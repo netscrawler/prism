@@ -267,6 +267,8 @@ type PublicLink struct {
 	ExpiresAt    pgtype.Timestamptz
 	RevokedAt    pgtype.Timestamptz
 	RevokeReason *string
+	Legacy       bool
+	Outputs      []byte
 }
 
 type Recipient struct {

@@ -126,7 +126,7 @@ func (h *ReportsHandler) CreatePublicLink(
 		return
 	}
 
-	linkID, token, err := h.writer.CreatePublicLink(r.Context(), id, expires)
+	issued, err := h.writer.CreatePublicLink(r.Context(), id, expires)
 	switch {
 	case errors.Is(err, service.ErrPublicLinkInactiveReport):
 		httplib.NewHTTPError(http.StatusUnprocessableEntity, "report_inactive", "Report is inactive").
@@ -143,10 +143,28 @@ func (h *ReportsHandler) CreatePublicLink(
 	case err != nil:
 		h.writeReportError(w, r, id, err)
 	default:
+		type download struct {
+			Format string `json:"format"`
+			URL    string `json:"url"`
+		}
+
+		path := "/api/v1/public/report/" + issued.Token
+		downloads := make([]download, 0, len(issued.Outputs))
+
+		for _, output := range issued.Outputs {
+			format := string(output.Format)
+
+			downloads = append(
+				downloads,
+				download{Format: format, URL: path + "?download=" + format},
+			)
+		}
+
 		respondJSON(w, r, h.log, http.StatusCreated, struct {
-			ID  uuid.UUID `json:"id"`
-			URL string    `json:"url"`
-		}{ID: linkID, URL: "/api/v1/public/report/" + token}, "write created public link")
+			ID        uuid.UUID  `json:"id"`
+			URL       string     `json:"url"`
+			Downloads []download `json:"downloads"`
+		}{ID: issued.ID, URL: path, Downloads: downloads}, "write created public link")
 	}
 }
 

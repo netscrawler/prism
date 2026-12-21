@@ -24,6 +24,7 @@ type fakeProvider struct {
 func (f fakeProvider) GenerateReport(
 	context.Context,
 	[32]byte,
+	service.PublicRequest,
 	func() error,
 ) (service.PublicReport, error) {
 	return service.PublicReport{}, f.err

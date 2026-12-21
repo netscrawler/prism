@@ -39,6 +39,8 @@ type Snapshot struct {
 	DSL   dsl.Report
 	// Draft добавляет HTML для просмотра без публикации.
 	Draft bool
+	// PublicFormats ограничивает рендеринг публичного запроса после общей проверки графа.
+	PublicFormats map[string][]layout.Format
 	// ViewNode выбирает единственный HTML-выход при живом запросе.
 	ViewNode string
 	// OptionsParam выбирает параметр, для которого граф вычислит варианты.

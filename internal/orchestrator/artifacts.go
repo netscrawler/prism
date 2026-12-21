@@ -1,11 +1,14 @@
 package orchestrator
 
 import (
+	"archive/zip"
+	"bytes"
 	"context"
 	"errors"
 	"time"
 
 	"prism/internal/artifact"
+	"prism/internal/export/layout"
 	"prism/internal/generator"
 	"prism/internal/models"
 	"prism/internal/pipeline"
@@ -131,4 +134,47 @@ func (o *Orchestrator) retainStopped(
 	if err != nil {
 		o.log.WarnContext(ctx, "persist interrupted run artifacts failed")
 	}
+}
+
+// publicArchive объединяет таблицы CSV или страницы PNG одного выхода в порядке экспорта.
+func (o *Orchestrator) publicArchive(
+	ctx context.Context,
+	report string,
+	files []models.Data,
+) (models.Data, error) {
+	var data bytes.Buffer
+
+	archive := zip.NewWriter(&data)
+
+	for _, file := range files {
+		if err := ctx.Err(); err != nil {
+			return models.Data{}, err
+		}
+
+		// Экспорт уже присвоил уникальные имена без каталогов.
+		entry, err := archive.CreateHeader(
+			&zip.FileHeader{Name: file.FileName, Method: zip.Store},
+		)
+		if err != nil {
+			return models.Data{}, err
+		}
+
+		if _, err := entry.Write(file.Data.Bytes()); err != nil {
+			return models.Data{}, err
+		}
+	}
+
+	if err := archive.Close(); err != nil {
+		return models.Data{}, err
+	}
+
+	if o.maxResultBytes > 0 && int64(data.Len()) > o.maxResultBytes {
+		return models.Data{}, errResultTooLarge
+	}
+
+	format := files[0].Format
+	base := layout.CleanFileName(report, "report")
+	name := base + "_" + string(format) + ".zip"
+
+	return models.NewArtifactData(format, name, data.Bytes()), nil
 }

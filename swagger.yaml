@@ -1,14 +1,21 @@
 openapi: 3.0.3
 info:
   title: Prism API
-  description: Публичный HTTP API для скачивания сгенерированных отчётов по публичной ссылке.
+  description: Просмотр и скачивание отчётов по публичной ссылке без входа.
   version: "1.0"
 servers:
   - url: /api/v1/public
 paths:
   /report/{token}:
     get:
-      summary: Получить сгенерированный отчёт по публичному токену
+      summary: Открыть отчёт или скачать разрешённый формат
+      description: >-
+        Базовый адрес новой публикации открывает просмотр с выбором скачивания.
+        Параметры content и download взаимоисключающие. Для просмотра используется
+        подходящая опубликованная версия или расчёт на умолчаниях. При новом расчёте
+        данные файла могут отличаться от снимка. Выключение отчёта сохраняет доступ.
+        Адреса до миграции 027 принимаются без параметров и возвращают прежний HTML
+        или первый успешный разрешённый файл.
       operationId: getGeneratedReportByToken
       parameters:
         - name: token
@@ -18,28 +25,65 @@ paths:
           schema:
             type: string
             pattern: '^[A-Za-z0-9_-]{43}$'
+        - name: content
+          in: query
+          description: HTML для изолированного просмотра без панели скачивания
+          schema:
+            type: string
+            enum: [html]
+        - name: download
+          in: query
+          description: >-
+            Формат, разрешённый при выпуске и доступный на том же выходе.
+            Несколько таблиц CSV или страниц PNG выдаются одним ZIP.
+          schema:
+            type: string
+            enum: [text, html, png, pdf, csv, xlsx]
       responses:
         "200":
-          description: Файл сгенерированного отчёта
+          description: Страница просмотра, HTML отчёта или вложение
+          headers:
+            Content-Disposition:
+              description: inline для содержимого просмотра, attachment с именем файла для скачивания
+              schema: {type: string}
+            Cache-Control:
+              schema: {type: string, enum: [no-store]}
+            Referrer-Policy:
+              schema: {type: string, enum: [no-referrer]}
           content:
+            text/html:
+              schema:
+                type: string
+            text/plain:
+              schema: {type: string, format: binary}
+            text/csv:
+              schema: {type: string, format: binary}
+            application/pdf:
+              schema: {type: string, format: binary}
+            image/png:
+              schema: {type: string, format: binary}
+            application/vnd.openxmlformats-officedocument.spreadsheetml.sheet:
+              schema: {type: string, format: binary}
+            application/zip:
+              schema: {type: string, format: binary}
             application/octet-stream:
               schema:
                 type: string
                 format: binary
         "404":
-          description: Токен неизвестен или отчёт не сформирован
+          description: Неизвестный токен, недоступный вариант, нет результата или версии по прежнему адресу (no_version)
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/Error"
         "409":
-          description: Отчёт изменился во время подготовки запуска (report_changed)
+          description: Отчёт изменился во время подготовки ответа (report_changed)
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/Error"
         "410":
-          description: Ссылка истекла, отозвана или недоступна из-за состояния отчёта
+          description: Срок истёк, публикация отозвана, отчёт архивирован или автор утратил право публикации
           content:
             application/json:
               schema:

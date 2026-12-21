@@ -25,10 +25,13 @@ paths:
       operationId: getPublicReport
       summary: Открыть отчёт по публичной ссылке
       description: >-
-        Публичная ссылка доступна без входа. Для отчёта с дашбордом возвращается
-        последняя сохранённая версия первого HTML-узла на параметрах и периоде по
-        умолчанию. Сохранённая версия отдаётся без запуска и лимитов генерации.
-        Отчёт без дашборда генерируется в общем слоте без очереди.
+        Без входа, в том числе после выключения отчёта. Новый адрес открывает страницу
+        просмотра с выбором скачивания. content и download взаимоисключающие.
+        При наличии подходящей версии на умолчаниях просмотр использует её без запуска.
+        Иначе сервер рассчитывает HTML из макета. Новый расчёт на умолчаниях выполняется
+        в общем слоте без очереди и может отличаться от показанного снимка.
+        Прежние ссылки работают без параметров и возвращают только сохранённый HTML
+        или первый успешный файл из разрешённых для прежнего адреса вариантов.
       security: []
       parameters:
         - name: token
@@ -37,9 +40,19 @@ paths:
           schema:
             type: string
             pattern: '^[A-Za-z0-9_-]{43}$'
+        - name: content
+          in: query
+          description: HTML отчёта для изолированного просмотра без панели скачивания.
+          schema: {type: string, enum: [html]}
+        - name: download
+          in: query
+          description: >-
+            Прямое скачивание разрешённого при выдаче формата с того же выхода.
+            Несколько CSV или PNG выдаются одним ZIP. Подмена другим форматом запрещена.
+          schema: {$ref: "#/components/schemas/PublicDownloadFormat"}
       responses:
         "200":
-          description: Сохранённый HTML дашборда или сформированный файл отчёта.
+          description: Страница просмотра, HTML отчёта или вложение.
           headers:
             Content-Disposition:
               description: >-
@@ -47,7 +60,7 @@ paths:
               schema:
                 type: string
             Content-Security-Policy:
-              description: Песочница и SHA-256-хеши разрешённых скриптов сохранённого HTML.
+              description: Политика страницы просмотра или песочница с хешами скриптов HTML отчёта.
               schema: {type: string}
             Referrer-Policy:
               description: Защищает URL публичной ссылки при переходах из сохранённого HTML.
@@ -62,12 +75,24 @@ paths:
           content:
             text/html:
               schema: {type: string}
+            text/plain:
+              schema: {type: string, format: binary}
+            text/csv:
+              schema: {type: string, format: binary}
+            application/pdf:
+              schema: {type: string, format: binary}
+            image/png:
+              schema: {type: string, format: binary}
+            application/vnd.openxmlformats-officedocument.spreadsheetml.sheet:
+              schema: {type: string, format: binary}
+            application/zip:
+              schema: {type: string, format: binary}
             application/octet-stream:
               schema:
                 type: string
                 format: binary
         "404":
-          description: Ссылка не найдена (not_found) или нет доступной версии дашборда по умолчанию (no_version).
+          description: Ссылка, вариант или результат недоступны (not_found), либо для прежней ссылки нет версии на умолчаниях (no_version).
           headers:
             X-Request-ID:
               $ref: "#/components/headers/XRequestID"
@@ -3289,7 +3314,8 @@ paths:
       summary: Создать публичную ссылку отчёта
       description: >-
         Доступно admin и editor с полномочием publish_reports для активного неархивного отчёта.
-        Путь с токеном возвращается один раз. При потере ответа клиент не повторяет POST
+        Пути с общим токеном, сроком и отзывом возвращаются один раз. Для каждого формата
+        закрепляется первый объявивший его выход. При потере ответа клиент не повторяет POST
         автоматически, а сначала читает метаданные ссылок.
       security:
         - cookieAuth: []
@@ -3313,10 +3339,19 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [id, url]
+                required: [id, url, downloads]
                 properties:
                   id: {type: string, format: uuid}
-                  url: {type: string, format: uri-reference}
+                  url: {type: string, format: uri-reference, description: Адрес просмотра}
+                  downloads:
+                    type: array
+                    minItems: 1
+                    items:
+                      type: object
+                      required: [format, url]
+                      properties:
+                        format: {$ref: "#/components/schemas/PublicDownloadFormat"}
+                        url: {type: string, format: uri-reference, description: Адрес скачивания}
         "400": {$ref: "#/components/responses/BadRequest"}
         "401": {$ref: "#/components/responses/Unauthorized"}
         "403": {$ref: "#/components/responses/Forbidden"}
@@ -5491,6 +5526,9 @@ components:
           properties:
             schema_version: {const: 2}
         comment: {type: string, maxLength: 1000}
+    PublicDownloadFormat:
+      type: string
+      enum: [text, html, png, pdf, csv, xlsx]
     ReportPublicLink:
       type: object
       required: [id, author_id, author_login, created_at, expires_at, revoked_at, status]

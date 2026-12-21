@@ -4,14 +4,18 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"errors"
+	"io"
 	"net/http"
 	"net/netip"
+	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	"prism/internal/api/http/authmw"
 	httperrors "prism/internal/api/http/errors"
 	"prism/internal/auth"
+	"prism/internal/export/layout"
 	"prism/internal/models"
 	"prism/internal/pkg/httplib"
 	"prism/internal/runqueue"
@@ -40,7 +44,25 @@ func (h *Handler) getGeneratedReportByToken(
 	r *http.Request,
 	allow func() error,
 ) {
+	w.Header().Set("Referrer-Policy", "no-referrer")
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+
 	hash, valid := publicTokenHash(r.PathValue("token"))
+
+	var request service.PublicRequest
+
+	switch query := r.URL.RawQuery; query {
+	case "":
+	case "content=html":
+		request.Content = true
+	default:
+		format, ok := strings.CutPrefix(query, "download=")
+
+		valid = valid && ok && slices.Contains(layout.OutputFormats(), format)
+		request.Download = layout.Format(format)
+	}
+
 	if !valid {
 		if err := allow(); err != nil {
 			h.writePublicReportError(w, r, err)
@@ -53,7 +75,7 @@ func (h *Handler) getGeneratedReportByToken(
 		return
 	}
 
-	report, err := h.rp.GenerateReport(r.Context(), hash, allow)
+	report, err := h.rp.GenerateReport(r.Context(), hash, request, allow)
 	if report.Dashboard != nil {
 		defer report.Dashboard.Close()
 	}
@@ -68,12 +90,24 @@ func (h *Handler) getGeneratedReportByToken(
 		return
 	}
 
-	if report.Dashboard != nil {
-		w.Header().Set("Referrer-Policy", "no-referrer")
+	if len(report.Downloads) > 0 {
+		if err := writePublicView(w, report.Downloads); err != nil {
+			h.log.WarnContext(r.Context(), "write public view failed")
+		}
 
+		return
+	}
+
+	var data io.Reader = report.Data
+
+	if report.Dashboard != nil {
+		data = report.Dashboard
+	}
+
+	if request.Content || report.Dashboard != nil && request.Download == "" {
 		if err := httplib.WriteDashboard(
 			w,
-			report.Dashboard,
+			data,
 			report.ScriptHashes,
 		); err != nil &&
 			r.Context().Err() == nil {
@@ -83,7 +117,7 @@ func (h *Handler) getGeneratedReportByToken(
 		return
 	}
 
-	httplib.File(w, report.FileName, report.Data)
+	httplib.File(w, report.FileName, data)
 }
 
 func publicTokenHash(encoded string) ([32]byte, bool) {

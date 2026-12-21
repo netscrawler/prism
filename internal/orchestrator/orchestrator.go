@@ -189,6 +189,18 @@ func (o *Orchestrator) generateFile(
 		run.ErrorCode, run.Error = reportRunError(effects.outputErr)
 	}
 
+	if kind == models.RunKindPublic && !report.PublicLegacy &&
+		len(result.Files) > 1 {
+		data, err := o.publicArchive(ctx, report.Name, result.Files)
+		if err != nil {
+			failArtifactPublication(&run, err)
+
+			return models.Data{}, run, err
+		}
+
+		return data, run, nil
+	}
+
 	return result.Files[0], run, nil
 }
 
@@ -204,6 +216,11 @@ func (o *Orchestrator) GeneratePublic(
 	report models.Report,
 	admit runqueue.PublicAdmission,
 ) (models.Data, error) {
+	if len(report.PublicOutputs) == 0 ||
+		!report.PublicLegacy && len(report.PublicOutputs) != 1 {
+		return models.Data{}, models.ErrNotFound
+	}
+
 	var (
 		data        models.Data
 		generateErr error

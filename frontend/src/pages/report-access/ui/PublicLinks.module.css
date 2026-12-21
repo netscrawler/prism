@@ -33,8 +33,10 @@
   accent-color: var(--orange);
   margin: 0;
 }
-.address {
-  flex: 1 1 320px;
+.row .address {
+  flex: 1 1 0;
+  grid-template-columns: 102px minmax(0, 1fr);
+  align-items: center;
   min-width: 0;
 }
 .row input:not([type='checkbox']) {
@@ -86,6 +88,9 @@
   color: var(--bad);
 }
 @media (max-width: 760px) {
+  .row .address {
+    grid-template-columns: minmax(0, 1fr);
+  }
   .row .check,
   .row input:not([type='checkbox']),
   .links button {

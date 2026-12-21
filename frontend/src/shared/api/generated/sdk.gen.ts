@@ -26,7 +26,7 @@ export const getOpenApi = <ThrowOnError extends boolean = false>(options?: Optio
 /**
  * Открыть отчёт по публичной ссылке
  *
- * Публичная ссылка доступна без входа. Для отчёта с дашбордом возвращается последняя сохранённая версия первого HTML-узла на параметрах и периоде по умолчанию. Сохранённая версия отдаётся без запуска и лимитов генерации. Отчёт без дашборда генерируется в общем слоте без очереди.
+ * Без входа, в том числе после выключения отчёта. Новый адрес открывает страницу просмотра с выбором скачивания. content и download взаимоисключающие. При наличии подходящей версии на умолчаниях просмотр использует её без запуска. Иначе сервер рассчитывает HTML из макета. Новый расчёт на умолчаниях выполняется в общем слоте без очереди и может отличаться от показанного снимка. Прежние ссылки работают без параметров и возвращают только сохранённый HTML или первый успешный файл из разрешённых для прежнего адреса вариантов.
  */
 export const getPublicReport = <ThrowOnError extends boolean = false>(options: Options<GetPublicReportData, ThrowOnError>): RequestResult<GetPublicReportResponses, GetPublicReportErrors, ThrowOnError> => (options.client ?? client).get<GetPublicReportResponses, GetPublicReportErrors, ThrowOnError>({ url: '/api/v1/public/report/{token}', ...options });
 
@@ -1561,7 +1561,7 @@ export const listReportLinks = <ThrowOnError extends boolean = false>(options: O
 /**
  * Создать публичную ссылку отчёта
  *
- * Доступно admin и editor с полномочием publish_reports для активного неархивного отчёта. Путь с токеном возвращается один раз. При потере ответа клиент не повторяет POST автоматически, а сначала читает метаданные ссылок.
+ * Доступно admin и editor с полномочием publish_reports для активного неархивного отчёта. Пути с общим токеном, сроком и отзывом возвращаются один раз. Для каждого формата закрепляется первый объявивший его выход. При потере ответа клиент не повторяет POST автоматически, а сначала читает метаданные ссылок.
  */
 export const createReportLink = <ThrowOnError extends boolean = false>(options: Options<CreateReportLinkData, ThrowOnError>): RequestResult<CreateReportLinkResponses, CreateReportLinkErrors, ThrowOnError> => (options.client ?? client).post<CreateReportLinkResponses, CreateReportLinkErrors, ThrowOnError>({
     security: [

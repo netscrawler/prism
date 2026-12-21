@@ -145,7 +145,7 @@ select exists (
 );
 
 -- name: LockPublicRunReport :one
-select name, revision, dsl from reports where id = $1 and active and not archived for share;
+select name, revision, dsl, active from reports where id = $1 and not archived for share;
 
 -- name: StartPublicRun :one
 insert into runs(id, kind, state, report_id, report_name, report_revision, started_at, deadline_at)

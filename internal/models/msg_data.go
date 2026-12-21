@@ -32,6 +32,8 @@ type Data struct {
 	Type sendKind
 	// Format — формат артефакта.
 	Format layout.Format
+	// ScriptHashes разрешает встроенные скрипты при просмотре HTML.
+	ScriptHashes []string `json:"-"`
 	// RunID связывает артефакт графа с записью в журнале.
 	RunID uuid.UUID `json:"-"`
 	// ArtifactID identifies the published result used for delivery.
