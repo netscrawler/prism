@@ -19,6 +19,10 @@
   overflow: auto;
   overflow-wrap: anywhere;
 }
+.commands [role='option'],
+.selected button {
+  white-space: pre-wrap;
+}
 .commands [role='option'] {
   min-height: 34px;
   padding: 4px 9px;

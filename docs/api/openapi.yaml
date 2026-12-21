@@ -4681,12 +4681,67 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "503":
           $ref: "#/components/responses/LDAPUnavailable"
+  /api/v1/audit/filter-options:
+    get:
+      operationId: getAuditFilterOptions
+      summary: Получить варианты фильтров журнала аудита
+      description: >-
+        Только admin. Варианты из всего журнала за срок хранения, без деталей событий.
+        Если текущее имя недоступно, name пусто. Для исполнителя без ID важны метод и логин.
+      security:
+        - cookieAuth: []
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Варианты для поиска по имени.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [actors, actions, object_types, objects]
+                properties:
+                  actors:
+                    type: array
+                    items:
+                      type: object
+                      required: [id, login, name, method]
+                      properties:
+                        id: {type: [string, "null"], format: uuid}
+                        login: {type: string}
+                        name: {type: string}
+                        method: {type: string}
+                  actions:
+                    type: array
+                    items: {type: string}
+                  object_types:
+                    type: array
+                    items: {type: string}
+                  objects:
+                    type: array
+                    items:
+                      type: object
+                      required: [type, key, name]
+                      properties:
+                        type: {type: string}
+                        key: {type: string}
+                        name: {type: string}
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "500":
+          $ref: "#/components/responses/Internal"
+        "503":
+          $ref: "#/components/responses/LDAPUnavailable"
   /api/v1/audit:
     get:
       operationId: listAuditEvents
       summary: Получить журнал аудита
       description: >-
         Доступен только admin. Записи отсортированы по created_at и id по убыванию.
+        Внутри списка достаточно одного совпадения, разные условия применяются вместе.
         Неизвестные фильтры отклоняются.
       security:
         - cookieAuth: []
@@ -4696,13 +4751,44 @@ paths:
         - $ref: "#/components/parameters/Offset"
         - name: actor_id
           in: query
-          schema: {type: string, format: uuid}
+          description: UUID исполнителя.
+          style: form
+          explode: true
+          schema:
+            type: array
+            items: {type: string, format: uuid}
+        - name: actor_ref
+          in: query
+          description: Кодированная в JSON пара строк [метод, логин] для событий без ID. Объединяется с actor_id по ИЛИ.
+          style: form
+          explode: true
+          schema:
+            type: array
+            items: {type: string, minLength: 1}
         - name: action
           in: query
-          schema: {type: string, minLength: 1}
+          description: Точный код действия.
+          style: form
+          explode: true
+          schema:
+            type: array
+            items: {type: string, minLength: 1}
         - name: object_type
           in: query
-          schema: {type: string, minLength: 1}
+          description: Точный тип объекта.
+          style: form
+          explode: true
+          schema:
+            type: array
+            items: {type: string, minLength: 1}
+        - name: object_ref
+          in: query
+          description: Кодированная в JSON пара строк [тип, ключ]. Ключ учитывается без обрезки пробелов.
+          style: form
+          explode: true
+          schema:
+            type: array
+            items: {type: string, minLength: 1}
         - name: object_id
           in: query
           description: Точное значение ключа объекта из поля object_key.

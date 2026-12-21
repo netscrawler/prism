@@ -123,13 +123,13 @@ func TestPostgresAudit(t *testing.T) {
 		deps,
 		log,
 	)
-	get := func(token, query string, status int) *httptest.ResponseRecorder {
+	read := func(token, target string, status int) *httptest.ResponseRecorder {
 		t.Helper()
 
 		req := httptest.NewRequestWithContext(
 			ctx,
 			http.MethodGet,
-			path+"?"+query,
+			path+target,
 			http.NoBody,
 		)
 		if token != "" {
@@ -142,6 +142,12 @@ func TestPostgresAudit(t *testing.T) {
 		require.Equal(t, "no-store", rec.Header().Get("Cache-Control"))
 
 		return rec
+	}
+
+	get := func(token, query string, status int) *httptest.ResponseRecorder {
+		t.Helper()
+
+		return read(token, "?"+query, status)
 	}
 
 	expired := get(adminToken, "object_id=expired-audit", http.StatusOK)
@@ -196,6 +202,206 @@ func TestPostgresAudit(t *testing.T) {
 		`{"items":[],"total":0}`,
 		get(adminToken, "object_id=missing", http.StatusOK).Body.String(),
 	)
+
+	// Две пары с одинаковыми названиями и их перекрёстные комбинации.
+	active, reportID, cronID := uuid.New(), uuid.New(), uuid.New()
+	_, err := pool.Exec(
+		ctx,
+		`insert into accounts(id,login,display_name,source,role)
+		values ($1,'anna','Анна','local','viewer')`,
+		active,
+	)
+	require.NoError(t, err)
+
+	_, err = pool.Exec(
+		ctx,
+		`insert into reports(id,name,dsl) values ($1,'sales','{"title":"Продажи"}')`,
+		reportID,
+	)
+	require.NoError(t, err)
+
+	_, err = pool.Exec(
+		ctx,
+		`insert into crons(public_id,name,cron) values ($1,'Продажи','* * * * *')`,
+		cronID,
+	)
+	require.NoError(t, err)
+
+	end := time.Date(start.Year(), start.Month()-1, 1, 0, 0, 1, 0, time.UTC)
+	begin := end.Add(-2 * time.Second)
+	insert(
+		begin.Add(-time.Microsecond),
+		&actor,
+		"report.update",
+		"report",
+		reportID.String(),
+	)
+
+	first := insert(begin, &actor, "report.update", "report", reportID.String())
+	last := insert(
+		end.Add(-time.Microsecond),
+		&active,
+		"cron.update",
+		"cron",
+		cronID.String(),
+	)
+	insert(end, &active, "cron.update", "cron", cronID.String())
+	insert(begin, &active, "report.update", "report", cronID.String())
+	insert(begin, &actor, "cron.update", "cron", reportID.String())
+
+	_, err = pool.Exec(
+		ctx,
+		`insert into audit_events(created_at,actor_login,method,action,object_type,object_key,result)
+		values ($1,'','system','cron.update','cron',$2,'success')`,
+		begin,
+		cronID.String(),
+	)
+	require.NoError(t, err)
+
+	const optionsPath = "/filter-options"
+
+	options := read(adminToken, optionsPath, http.StatusOK)
+	validateOpenAPIResponse(t, "GET "+path+optionsPath, options)
+	require.NotContains(t, options.Body.String(), "expired-audit")
+	require.NotContains(t, options.Body.String(), detail)
+
+	type actorOption struct {
+		ID     string `json:"id"`
+		Login  string `json:"login"`
+		Name   string `json:"name"`
+		Method string `json:"method"`
+	}
+
+	type objectOption struct {
+		Type string `json:"type"`
+		Key  string `json:"key"`
+		Name string `json:"name"`
+	}
+
+	var choices struct {
+		Actors  []actorOption  `json:"actors"`
+		Objects []objectOption `json:"objects"`
+		Actions []string       `json:"actions"`
+		Types   []string       `json:"object_types"`
+	}
+
+	require.NoError(t, json.Unmarshal(options.Body.Bytes(), &choices))
+	require.ElementsMatch(
+		t,
+		[]string{"report.update", "report.create", "cron.update"},
+		choices.Actions,
+	)
+	require.ElementsMatch(
+		t,
+		[]string{"report", "script", "cron"},
+		choices.Types,
+	)
+	require.Len(t, choices.Actors, 4)
+	require.Contains(
+		t,
+		choices.Actors,
+		actorOption{active.String(), "anna", "Анна", "session"},
+	)
+	require.Contains(
+		t,
+		choices.Actors,
+		actorOption{actor.String(), "test", "", "session"},
+	)
+	require.Contains(t, choices.Actors, actorOption{"", "", "", "system"})
+	require.Contains(
+		t,
+		choices.Objects,
+		objectOption{"report", reportID.String(), "Продажи"},
+	)
+	require.Contains(
+		t,
+		choices.Objects,
+		objectOption{"cron", cronID.String(), "Продажи"},
+	)
+	require.Contains(t, choices.Objects, objectOption{"script", report, ""})
+	// Для Telegram ключ — ID, а при входе тот же текст может быть чужим логином.
+	insert(start, &actor, "telegram_link.issue", "account", active.String())
+
+	options = read(adminToken, optionsPath, http.StatusOK)
+	require.NoError(t, json.Unmarshal(options.Body.Bytes(), &choices))
+	require.Contains(
+		t,
+		choices.Objects,
+		objectOption{"account", active.String(), "Анна"},
+	)
+
+	insert(start, &actor, "auth.login", "account", active.String())
+
+	options = read(adminToken, optionsPath, http.StatusOK)
+	require.NoError(t, json.Unmarshal(options.Body.Bytes(), &choices))
+	require.Contains(
+		t,
+		choices.Objects,
+		objectOption{"account", active.String(), ""},
+	)
+	require.NotContains(
+		t,
+		choices.Objects,
+		objectOption{"account", active.String(), "Анна"},
+	)
+
+	read(editorToken, optionsPath, http.StatusForbidden)
+	read("", optionsPath, http.StatusUnauthorized)
+	read(adminToken, optionsPath+"?q=x", http.StatusBadRequest)
+
+	period := url.Values{
+		"from": {begin.Format(time.RFC3339)},
+		"to":   {end.Format(time.RFC3339)},
+	}
+	multi := url.Values{
+		"actor_id":    {active.String(), actor.String()},
+		"action":      {"report.update", "cron.update", "report.update"},
+		"object_type": {"report", "cron"},
+		"object_ref": {
+			`["report","` + reportID.String() + `"]`,
+			`["cron","` + cronID.String() + `"]`,
+		},
+	}
+	check := func(extra url.Values, total int, ids ...int64) {
+		t.Helper()
+
+		response := get(
+			adminToken,
+			period.Encode()+"&"+extra.Encode(),
+			http.StatusOK,
+		)
+		require.NoError(t, json.Unmarshal(response.Body.Bytes(), &page))
+		require.Equal(t, total, page.Total)
+
+		if len(ids) > 0 {
+			require.Len(t, page.Items, len(ids))
+
+			for i, id := range ids {
+				require.Equal(t, id, page.Items[i].ID)
+			}
+		}
+	}
+	check(url.Values{"actor_id": multi["actor_id"]}, 4)
+	check(url.Values{"action": multi["action"]}, 5)
+	check(url.Values{"object_type": multi["object_type"]}, 5)
+	check(url.Values{"object_ref": multi["object_ref"]}, 3)
+	check(url.Values{"actor_ref": {`["system",""]`}}, 1)
+	check(
+		url.Values{
+			"actor_id":  {actor.String()},
+			"actor_ref": {`["system",""]`},
+		},
+		3,
+	)
+	check(multi, 2, last, first)
+	multi.Set("offset", "1")
+	multi.Set("limit", "1")
+	check(multi, 2, first)
+	multi.Del("offset")
+
+	multi["object_ref"] = multi["object_ref"][:1]
+	check(multi, 1, first)
+
 	get(editorToken, filters, http.StatusForbidden)
 	get("", filters, http.StatusUnauthorized)
 	require.NotContains(t, logOutput.String(), report)

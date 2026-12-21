@@ -12,6 +12,64 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const auditFilterOptions = `-- name: AuditFilterOptions :one
+with events as (
+    select actor_id, actor_login, method, action, object_type, object_key, created_at, id
+    from audit_events where created_at >= $1::timestamptz
+), actors as (
+    -- Для учётки нужна одна строка независимо от способа входа.
+    select distinct on (actor_id, case when actor_id is null then method end,
+                        case when actor_id is null then actor_login end)
+           actor_id, actor_login, method
+    from events
+    order by actor_id, case when actor_id is null then method end,
+             case when actor_id is null then actor_login end, created_at desc, id desc
+), objects as (
+    -- Ключ account бывает логином, в том числе похожим на UUID другой учётки.
+    select object_type, object_key,
+           case when object_key ~ '^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$'
+                     and (object_type <> 'account' or bool_and(action in (
+                         'ldap.sync.revoke', 'telegram_link.issue', 'telegram_link.apply', 'telegram_link.unlink')))
+                then object_key::uuid end as object_id
+    from events group by object_type, object_key
+), named as (
+    select object_type, object_key, coalesce(case object_type
+        when 'report' then (select coalesce(nullif(report_dsl_for_queries(dsl)->>'title', ''), name)
+                            from reports where id = object_id)
+        when 'run' then (select report_name from runs where id = object_id)
+        when 'connection' then (select name from connections where id = object_id)
+        when 'secret' then (select name from secrets where id = object_id)
+        when 'alert_rule' then (select name from alert_rules where id = object_id)
+        when 'account' then (select coalesce(nullif(display_name, ''), login) from accounts where id = object_id)
+        when 'api_token' then (select name from api_tokens where id = object_id)
+        when 'ldap_mapping' then (select ad_group_dn from ldap_mappings where id = object_id)
+        when 'chat' then (select title from chats where public_id = object_id)
+        when 'recipient' then (select name from recipients where public_id = object_id)
+        when 'cron' then (select name from crons where public_id = object_id)
+        when 'public_link' then (select r.name from public_links l join reports r on r.id = l.report_id
+                                 where l.id = object_id)
+    end, '') as name from objects
+)
+select jsonb_build_object(
+    'actors', coalesce((select jsonb_agg(jsonb_build_object(
+        'id', actor_id, 'login', coalesce(a.login, actor_login), 'method', method,
+        'name', coalesce(a.display_name, '')) order by a.display_name, actor_login, actor_id, method)
+        from actors left join accounts a on a.id = actor_id), '[]'::jsonb),
+    'actions', coalesce((select jsonb_agg(distinct action order by action) from events), '[]'::jsonb),
+    'object_types', coalesce((select jsonb_agg(distinct object_type order by object_type) from events), '[]'::jsonb),
+    'objects', coalesce((select jsonb_agg(jsonb_build_object(
+        'type', object_type, 'key', object_key, 'name', name) order by name, object_type, object_key)
+        from named), '[]'::jsonb)
+)::jsonb as options
+`
+
+func (q *Queries) AuditFilterOptions(ctx context.Context, retentionCutoff pgtype.Timestamptz) ([]byte, error) {
+	row := q.db.QueryRow(ctx, auditFilterOptions, retentionCutoff)
+	var options []byte
+	err := row.Scan(&options)
+	return options, err
+}
+
 const deleteExpiredAuditEvents = `-- name: DeleteExpiredAuditEvents :execrows
 delete from audit_events where created_at < $1::timestamptz
 `
@@ -63,36 +121,46 @@ with page as (
     select id, created_at, actor_id, actor_login, host(actor_ip) as actor_ip,
            method, action, object_type, object_key, result, details, request_id
     from audit_events
-    where ($1::uuid is null or actor_id = $1::uuid)
-      and created_at >= $2::timestamptz
-      and ($3::text is null or action = $3::text)
-      and ($4::text is null or object_type = $4::text)
-      and ($5::text is null or object_key = $5::text)
-      and ($6::timestamptz is null or created_at >= $6::timestamptz)
-      and ($7::timestamptz is null or created_at < $7::timestamptz)
+    where created_at >= $1::timestamptz
+      and (($2::uuid[] is null and $3::jsonb[] is null)
+           or actor_id = any($2::uuid[])
+           or (actor_id is null and jsonb_build_array(method, actor_login) = any($3::jsonb[])))
+      and ($4::text[] is null or action = any($4::text[]))
+      and ($5::text[] is null or object_type = any($5::text[]))
+      and ($6::jsonb[] is null
+           or jsonb_build_array(object_type, object_key) = any($6::jsonb[]))
+      and ($7::text is null or object_key = $7::text)
+      and ($8::timestamptz is null or created_at >= $8::timestamptz)
+      and ($9::timestamptz is null or created_at < $9::timestamptz)
     order by created_at desc, id desc
-    limit $9::bigint offset $8::bigint
+    limit $11::bigint offset $10::bigint
 )
 select (
     select count(*)
     from audit_events
-    where ($1::uuid is null or actor_id = $1::uuid)
-      and created_at >= $2::timestamptz
-      and ($3::text is null or action = $3::text)
-      and ($4::text is null or object_type = $4::text)
-      and ($5::text is null or object_key = $5::text)
-      and ($6::timestamptz is null or created_at >= $6::timestamptz)
-      and ($7::timestamptz is null or created_at < $7::timestamptz)
+    where created_at >= $1::timestamptz
+      and (($2::uuid[] is null and $3::jsonb[] is null)
+           or actor_id = any($2::uuid[])
+           or (actor_id is null and jsonb_build_array(method, actor_login) = any($3::jsonb[])))
+      and ($4::text[] is null or action = any($4::text[]))
+      and ($5::text[] is null or object_type = any($5::text[]))
+      and ($6::jsonb[] is null
+           or jsonb_build_array(object_type, object_key) = any($6::jsonb[]))
+      and ($7::text is null or object_key = $7::text)
+      and ($8::timestamptz is null or created_at >= $8::timestamptz)
+      and ($9::timestamptz is null or created_at < $9::timestamptz)
 )::bigint as total,
        coalesce(jsonb_agg(page order by page.created_at desc, page.id desc), '[]'::jsonb)::jsonb as items
 from page
 `
 
 type ListAuditEventsParams struct {
-	ActorID         pgtype.UUID
 	RetentionCutoff pgtype.Timestamptz
-	Action          *string
-	ObjectType      *string
+	ActorIds        []pgtype.UUID
+	ActorRefs       [][]byte
+	Actions         []string
+	ObjectTypes     []string
+	ObjectRefs      [][]byte
 	ObjectKey       *string
 	CreatedFrom     pgtype.Timestamptz
 	CreatedTo       pgtype.Timestamptz
@@ -109,10 +177,12 @@ type ListAuditEventsRow struct {
 // created_at/id index without sorting a materialized copy of all matching rows.
 func (q *Queries) ListAuditEvents(ctx context.Context, arg ListAuditEventsParams) (ListAuditEventsRow, error) {
 	row := q.db.QueryRow(ctx, listAuditEvents,
-		arg.ActorID,
 		arg.RetentionCutoff,
-		arg.Action,
-		arg.ObjectType,
+		arg.ActorIds,
+		arg.ActorRefs,
+		arg.Actions,
+		arg.ObjectTypes,
+		arg.ObjectRefs,
 		arg.ObjectKey,
 		arg.CreatedFrom,
 		arg.CreatedTo,

@@ -3,6 +3,7 @@ import { useRef, useState } from 'react';
 import type { AuditEvent } from '../../../shared/api';
 import { RequestId } from '../../../shared/ui/RequestId';
 import styles from '../../../shared/ui/Resource.module.css';
+import { actionName, objectType } from '../model/options';
 import css from './Audit.module.css';
 
 const results = { success: 'Успех', denied: 'Отказ', conflict: 'Конфликт', failed: 'Ошибка' };
@@ -49,11 +50,9 @@ function EventRow({ event }: { event: AuditEvent }) {
           </time>
         </td>
         <td>{event.actor_login || (system ? 'Система' : 'Логин не указан')}</td>
+        <td>{actionName(event.action)}</td>
         <td>
-          <code>{event.action}</code>
-        </td>
-        <td>
-          {event.object_type} <code>{event.object_key}</code>
+          {objectType(event.object_type)} <code>{event.object_key}</code>
         </td>
         <td>
           <Icon aria-hidden size={15} /> {results[event.result]}
@@ -77,6 +76,14 @@ function EventRow({ event }: { event: AuditEvent }) {
                   <dd>{event.actor_ip}</dd>
                 </>
               )}
+              <dt>Код действия</dt>
+              <dd>
+                <code>{event.action}</code>
+              </dd>
+              <dt>Тип объекта</dt>
+              <dd>
+                <code>{event.object_type}</code>
+              </dd>
               <dt>Метод</dt>
               <dd>{event.method}</dd>
               <dt>Детали</dt>

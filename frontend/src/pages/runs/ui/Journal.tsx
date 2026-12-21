@@ -18,7 +18,7 @@ import { pageParams, type RunKind, type RunState } from '../../../shared/api';
 import { linkTo } from '../../../shared/routes';
 import { RequestId } from '../../../shared/ui/RequestId';
 import { RunNames } from './RunNames';
-import { CreatedPeriod } from './CreatedPeriod';
+import { CreatedPeriod } from '../../../shared/ui/CreatedPeriod';
 import styles from './Journal.module.css';
 
 const empty = {
@@ -211,6 +211,9 @@ export function Journal() {
             </select>
           </label>
           <CreatedPeriod
+            id="runs-period"
+            label="Период создания"
+            zone={Intl.DateTimeFormat().resolvedOptions().timeZone}
             from={draft.from}
             to={draft.to}
             invalid={!!rangeError}
@@ -243,7 +246,7 @@ export function Journal() {
             Сбросить
           </button>
           {rangeError && (
-            <p role="alert" id="runs-range-error">
+            <p role="alert" id="runs-period-error">
               {rangeError}
             </p>
           )}

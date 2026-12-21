@@ -17,10 +17,37 @@ const event = {
   request_id: 'trace-42',
 };
 
-test('@F42 журнал сохраняет точные фильтры, границы UTC и страницу при раскрытии', async ({
+const options = {
+  actors: [
+    { id, login: 'anna', name: 'Анна Волкова', method: 'session' },
+    { id: null, login: '', name: '', method: 'system' },
+    {
+      id: '00000000-0000-4000-8000-000000000003',
+      login: 'anya',
+      name: 'Анна Волкова',
+      method: 'token',
+    },
+    { id: null, login: 'old-login', name: '', method: 'session' },
+  ],
+  actions: ['cron.apply', 'report.update'],
+  object_types: ['cron', 'report'],
+  objects: [
+    { type: 'cron', key: 'x+y', name: 'Продажи' },
+    { type: 'report', key: '  x+y  ', name: 'Продажи' },
+    { type: 'report', key: 'historical-report', name: '' },
+    { type: 'report', key: ' historical-report ', name: '' },
+    { type: 'report', key: '', name: '' },
+  ],
+};
+
+test.use({ timezoneId: 'Europe/Moscow' });
+
+test('@F42 @R13 журнал сохраняет точные фильтры, границы UTC и страницу при раскрытии', async ({
   page,
 }) => {
   await session(page, 'admin');
+  await page.clock.setFixedTime(new Date(time));
+  await page.route('**/api/v1/audit/filter-options', (r) => r.fulfill({ json: options }));
   const queries: Record<string, string>[] = [];
   await page.route('**/api/v1/audit?*', (r) => {
     const params = Object.fromEntries(new URL(r.request().url()).searchParams);
@@ -39,19 +66,33 @@ test('@F42 журнал сохраняет точные фильтры, гран
   await expect(page.getByText(/revision.*42/)).toBeVisible();
   await page.getByRole('button', { name: 'Далее' }).click();
   await expect.poll(() => queries.at(-1)?.offset).toBe('50');
-  await page.getByLabel('ID исполнителя').fill(id);
-  await page.getByLabel('Действие', { exact: true }).fill('cron.apply');
-  await page.getByLabel('Тип объекта').fill('cron');
-  await page.getByLabel('Ключ объекта').fill('x+y');
-  await page.getByLabel(/От включительно/).fill('2026-01-02T03:04:05');
-  await page.getByLabel(/До исключительно/).fill('2026-01-02T03:04:06');
+  for (const [label, search] of [
+    ['Исполнители', 'anna'],
+    ['Действия', 'применение'],
+    ['Типы объектов', 'расписание'],
+    ['Объекты', 'расписание'],
+  ] as const) {
+    const field = page.getByLabel(label, { exact: true });
+    await field.fill(search);
+    await expect(page.getByRole('option')).toHaveCount(1);
+    await field.press('ArrowDown');
+    await field.press('Enter');
+  }
+  const period = page.getByRole('button', { name: 'Период, UTC' });
+  await period.click();
+  await page.getByRole('button', { name: '2 января 2026', exact: true }).click();
+  await page.getByRole('button', { name: '2 января 2026', exact: true }).click();
+  await page.getByLabel('Время начала').fill('03:04:05');
+  await page.getByLabel('Время окончания').fill('03:04:06');
+  await page.getByRole('button', { name: 'Готово' }).click();
+  await expect(period).toBeFocused();
   await page.getByRole('button', { name: 'Применить' }).click();
   await expect(page.getByText('old-login').first()).toBeVisible();
   expect(queries.at(-1)).toEqual({
     actor_id: id,
     action: 'cron.apply',
     object_type: 'cron',
-    object_id: 'x+y',
+    object_ref: '["cron","x+y"]',
     from: time,
     to: '2026-01-02T03:04:06.000Z',
     limit: '50',
@@ -59,7 +100,9 @@ test('@F42 журнал сохраняет точные фильтры, гран
   });
   await details.click();
   await expect(page.getByText(id)).toBeVisible();
-  await expect(page.getByLabel('Ключ объекта')).toHaveValue('x+y');
+  await expect(page.getByRole('button', { name: /Убрать Продажи/ })).toBeVisible();
+  await details.press('Escape');
+  await expect(details).toBeFocused();
   expect(page.url()).toMatch(/\/audit$/);
 });
 
@@ -127,13 +170,13 @@ for (const role of ['editor', 'viewer']) {
   });
 }
 
-test('@F42 фильтры проверяют UUID и интервал, пустой поиск можно сбросить', async ({ page }) => {
+test('@F42 @R13 фильтры проверяют интервал, пустой поиск можно сбросить', async ({ page }) => {
   await session(page, 'admin');
+  await page.clock.setFixedTime(new Date(time));
+  await page.route('**/api/v1/audit/filter-options', (r) => r.fulfill({ json: options }));
   let reads = 0;
   await page.route('**/api/v1/audit?*', (r) => {
     reads++;
-    const key = new URL(r.request().url()).searchParams.get('object_id');
-    if (key) expect(key).toBe('  x+y  ');
     return r.fulfill({ json: { items: [], total: 0 } });
   });
   await page.goto('/audit');
@@ -141,32 +184,31 @@ test('@F42 фильтры проверяют UUID и интервал, пуст�
   await page.setViewportSize({ width: 360, height: 800 });
   const toggle = page.getByRole('button', { name: 'Фильтры' });
   await toggle.click();
-  const actor = page.getByLabel('ID исполнителя');
-  const key = page.getByLabel('Ключ объекта');
+  const actor = page.getByLabel('Исполнители', { exact: true });
+  const period = page.getByRole('button', { name: 'Период, UTC' });
   const submit = page.getByRole('button', { name: 'Применить' });
   await actor.fill('oops');
   await toggle.click();
   await expect(actor).toBeHidden();
   await toggle.click();
   await expect(actor).toHaveValue('oops');
-  await key.fill('  x+y  ');
-  await submit.click();
-  await expect(page.getByRole('alert')).toContainText('UUID');
-  await expect(actor).toBeFocused();
-  await actor.fill('');
-  await page.getByLabel(/От включительно/).fill('2026-01-02T03:04:05');
-  const until = page.getByLabel(/До исключительно/);
-  await until.fill('2026-01-02T03:04:05');
+  await period.click();
+  await page.getByRole('button', { name: '2 января 2026', exact: true }).click();
+  await page.getByRole('button', { name: '2 января 2026', exact: true }).click();
+  await page.getByRole('button', { name: 'Готово' }).click();
   await submit.click();
   await expect(page.getByRole('alert')).toContainText('Конец интервала');
-  await expect(until).toBeFocused();
+  await expect(period).toBeFocused();
   expect(reads).toBe(1);
-  await until.fill('');
+  await period.click();
+  await page.getByRole('button', { name: 'Убрать конец' }).click();
+  await page.getByRole('button', { name: 'Готово' }).click();
   await submit.click();
   await expect(page.getByText(/Совпадений нет/)).toBeVisible();
   await page.getByRole('button', { name: 'Сбросить' }).click();
   await expect(page.getByText('Событий пока нет.')).toBeVisible();
-  await expect(key).toHaveValue('');
+  await expect(actor).toHaveValue('');
+  await expect(period).toContainText('За всё время');
 });
 
 test('@F42 первичный сбой и отказ в доступе не показывают снимок системы', async ({ page }) => {
@@ -218,4 +260,153 @@ test('@F42 поздний ответ аудита не возвращает да
   await expect(page.getByText('Нет доступных отчётов.')).toBeVisible();
   await pending!.fulfill({ json: { items: [event], total: 1 } });
   await expect(page.getByText(/cron.apply|Журнал аудита/)).toHaveCount(0);
+});
+
+test('@R13 по два значения, граница месяца в UTC и снятие на второй странице', async ({ page }) => {
+  await session(page, 'admin');
+  await page.clock.setFixedTime(new Date(time));
+  await page.route('**/api/v1/audit/filter-options', (r) => r.fulfill({ json: options }));
+  const list = '**/api/v1/audit?*';
+  await page.route(list, (r) => {
+    const params = new URL(r.request().url()).searchParams;
+    return r.fulfill({
+      json: { items: [event], total: params.getAll('action').length === 1 ? 1 : 51 },
+    });
+  });
+  await page.goto('/audit');
+  const actors = page.getByLabel('Исполнители', { exact: true });
+  await actors.fill('волк');
+  const choices = page.getByRole('option');
+  await expect(choices).toHaveCount(2);
+  expect(new Set(await choices.allTextContents()).size).toBe(2);
+  await actors.fill('old-login');
+  await expect(choices).toHaveCount(1);
+  await actors.fill('anna');
+  await choices.click();
+  await actors.click();
+  await choices.filter({ hasText: /Систем/i }).click();
+  const objects = page.getByLabel('Объекты', { exact: true });
+  await objects.fill('historical');
+  await expect(choices).toHaveCount(2);
+  expect(await choices.allInnerTexts()).toEqual([
+    'Отчёт · "historical-report"',
+    'Отчёт · " historical-report "',
+  ]);
+  await objects.fill('""');
+  await expect(choices).toHaveText('Отчёт · ""');
+  await objects.press('Escape');
+  for (const label of ['Действия', 'Типы объектов', 'Объекты']) {
+    const field = page.getByLabel(label, { exact: true });
+    const search = label === 'Объекты' ? 'продаж' : '';
+    await field.click();
+    await field.fill(search);
+    await expect(choices).toHaveCount(2);
+    expect(new Set(await choices.allTextContents()).size).toBe(2);
+    await choices.first().click();
+    await field.click();
+    await field.fill(search);
+    await choices.click();
+  }
+  const period = page.getByRole('button', { name: 'Период, UTC' });
+  await period.click();
+  for (const name of ['31 января 2026', 'Следующий месяц', '1 февраля 2026'])
+    await page.getByRole('button', { name, exact: true }).click();
+  await page.getByLabel('Время начала').fill('23:59:58');
+  await page.getByLabel('Время окончания').fill('00:00:02');
+  const done = page.getByRole('button', { name: 'Готово' });
+  await done.click();
+  await expect(period).toContainText('23:59:58');
+  await period.click();
+  await expect(page.getByLabel('Время окончания')).toHaveValue('00:00:02');
+  await done.click();
+  const send = async (name: string) => {
+    const request = page.waitForRequest(list);
+    await page.getByRole('button', { name, exact: true }).click();
+    return new URL((await request).url()).searchParams;
+  };
+  const query = await send('Применить');
+  expect(query.get('actor_id')).toBe(id);
+  expect(query.get('actor_ref')).toBe('["system",""]');
+  expect(query.getAll('action').sort()).toEqual([...options.actions].sort());
+  expect(query.getAll('object_type').sort()).toEqual([...options.object_types].sort());
+  expect(query.getAll('object_ref').sort()).toEqual(
+    options.objects
+      .slice(0, 2)
+      .map((o) => JSON.stringify([o.type, o.key]))
+      .sort(),
+  );
+  expect(query.get('from')).toBe('2026-01-31T23:59:58.000Z');
+  expect(query.get('to')).toBe('2026-02-01T00:00:02.000Z');
+  expect((await send('Далее')).get('offset')).toBe('50');
+  await page.getByRole('button', { name: /Убрать .*изменение/i }).click();
+  const reduced = await send('Применить');
+  expect(reduced.get('offset')).toBe('0');
+  expect(reduced.getAll('action')).toEqual(['cron.apply']);
+  await expect(page.getByText('Всего: 1', { exact: true })).toBeVisible();
+  expect(Object.fromEntries(await send('Сбросить'))).toEqual({ limit: '50', offset: '0' });
+  await expect(period).toContainText('За всё время');
+  await expect(page.getByRole('button', { name: /^Убрать / })).toHaveCount(0);
+  expect(page.url()).toMatch(/\/audit$/);
+});
+
+test('@R13 после отказа в вариантах скрыты и фильтры, и события', async ({ page }) => {
+  await session(page, 'admin');
+  await page.route('**/api/v1/audit?*', (r) => r.fulfill({ json: { items: [event], total: 1 } }));
+  let pending: import('@playwright/test').Route | undefined;
+  await page.route('**/api/v1/audit/filter-options', (r) => {
+    pending = r;
+  });
+  await page.goto('/audit');
+  const actors = page.getByLabel('Исполнители', { exact: true });
+  const details = page.getByRole('button', { name: 'Подробности' });
+  await expect(details).toBeVisible();
+  await actors.click();
+  await expect(page.getByRole('status').filter({ hasText: 'Загрузка…' })).toBeVisible();
+  await expect.poll(() => !!pending).toBe(true);
+  await pending!.fulfill({ status: 500, json: { request_id: 'options-error' } });
+  await expect(page.getByText('options-error')).toBeVisible();
+  await page.route('**/api/v1/audit/filter-options', (r) => r.fulfill({ json: options }));
+  await page.getByRole('button', { name: 'Повторить загрузку фильтров' }).click();
+  await actors.fill('anna');
+  await page.getByRole('option').click();
+  await page.getByRole('button', { name: 'Применить' }).click();
+  await expect(details).toBeVisible();
+  await page.route('**/api/v1/audit/filter-options', (r) =>
+    r.fulfill({ status: 403, json: { request_id: 'options-denied' } }),
+  );
+  await actors.click();
+  await expect(page.getByText('options-denied').first()).toBeVisible();
+  await expect(details).toHaveCount(0);
+  await expect(actors).toHaveCount(0);
+  await expect(page.getByRole('button', { name: /Убрать Анна/ })).toHaveCount(0);
+});
+
+test('@R13 большой список объектов загружается порциями и ищет по всем ключам', async ({
+  page,
+}) => {
+  await session(page, 'admin');
+  const objects = Array.from({ length: 10000 }, (_, i) => ({
+    type: 'run',
+    name: 'Продажи',
+    key: String(i),
+  }));
+  await page.route('**/api/v1/audit/filter-options', (r) =>
+    r.fulfill({ json: { ...options, objects } }),
+  );
+  await page.route('**/api/v1/audit?*', (r) => r.fulfill({ json: { items: [], total: 0 } }));
+  await page.goto('/audit');
+  const actors = page.getByLabel('Исполнители', { exact: true });
+  await actors.click();
+  await expect(page.getByRole('option')).toHaveCount(options.actors.length);
+  await expect(page.locator('[role="option"]')).toHaveCount(options.actors.length);
+  const field = page.getByLabel('Объекты', { exact: true });
+  await field.click();
+  await expect(page.getByRole('option')).toHaveCount(101);
+  await page.getByRole('option', { name: 'Показать ещё' }).click();
+  await expect(page.getByRole('option')).toHaveCount(201);
+  await field.fill('9999');
+  await expect(page.getByRole('option')).toHaveCount(1);
+  await field.press('ArrowDown');
+  await field.press('Enter');
+  await expect(page.getByRole('button', { name: /Убрать .*9999/ })).toBeVisible();
 });

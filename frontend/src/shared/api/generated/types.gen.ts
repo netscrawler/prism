@@ -7216,6 +7216,61 @@ export type GetSystemStatusResponses = {
 
 export type GetSystemStatusResponse = GetSystemStatusResponses[keyof GetSystemStatusResponses];
 
+export type GetAuditFilterOptionsData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/v1/audit/filter-options';
+};
+
+export type GetAuditFilterOptionsErrors = {
+    /**
+     * Некорректный запрос
+     */
+    400: Error;
+    /**
+     * Нет действующей аутентификации (unauthorized: нет, истекла или завершена сессия) или неверные учётные данные при входе (invalid_credentials: ответ одинаков для неизвестного логина, неверного пароля, блокировки и отключённой учётки).
+     */
+    401: Error;
+    /**
+     * Запрещено (permission_denied — недостаточно прав; csrf_failed — чужой Origin или неверный CSRF-токен; session_required — операция недоступна API-токену)
+     */
+    403: Error;
+    /**
+     * Внутренняя ошибка
+     */
+    500: Error;
+    /**
+     * LDAP недоступен (ldap_unavailable)
+     */
+    503: Error;
+};
+
+export type GetAuditFilterOptionsError = GetAuditFilterOptionsErrors[keyof GetAuditFilterOptionsErrors];
+
+export type GetAuditFilterOptionsResponses = {
+    /**
+     * Варианты для поиска по имени.
+     */
+    200: {
+        actors: Array<{
+            id: string | null;
+            login: string;
+            name: string;
+            method: string;
+        }>;
+        actions: Array<string>;
+        object_types: Array<string>;
+        objects: Array<{
+            type: string;
+            key: string;
+            name: string;
+        }>;
+    };
+};
+
+export type GetAuditFilterOptionsResponse = GetAuditFilterOptionsResponses[keyof GetAuditFilterOptionsResponses];
+
 export type ListAuditEventsData = {
     body?: never;
     path?: never;
@@ -7228,9 +7283,26 @@ export type ListAuditEventsData = {
          * Смещение
          */
         offset?: number;
-        actor_id?: string;
-        action?: string;
-        object_type?: string;
+        /**
+         * UUID исполнителя.
+         */
+        actor_id?: Array<string>;
+        /**
+         * Кодированная в JSON пара строк [метод, логин] для событий без ID. Объединяется с actor_id по ИЛИ.
+         */
+        actor_ref?: Array<string>;
+        /**
+         * Точный код действия.
+         */
+        action?: Array<string>;
+        /**
+         * Точный тип объекта.
+         */
+        object_type?: Array<string>;
+        /**
+         * Кодированная в JSON пара строк [тип, ключ]. Ключ учитывается без обрезки пробелов.
+         */
+        object_ref?: Array<string>;
         /**
          * Точное значение ключа объекта из поля object_key.
          */

@@ -7,6 +7,10 @@ import { useState } from 'react';
 import styles from './CreatedPeriod.module.css';
 
 type Props = {
+  id: string;
+  label: string;
+  zone: string;
+  seconds?: boolean;
   from: string;
   to: string;
   onChange: (from: string, to: string) => void;
@@ -21,11 +25,10 @@ function withTime(day: string | null, time: string) {
   return day ? day + 'T' + (time || '00:00') : '';
 }
 
-export function CreatedPeriod({ from, to, onChange, invalid }: Props) {
+export function CreatedPeriod({ id, label, zone, seconds, from, to, onChange, invalid }: Props) {
   const [opened, setOpened] = useState(false);
   const start = from.slice(0, 10) || null;
   const end = to.slice(0, 10) || null;
-  const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
   const summary = [
     from && 'с ' + date(from) + ' ' + from.slice(11),
     to && 'до ' + date(to) + ' ' + to.slice(11),
@@ -44,6 +47,7 @@ export function CreatedPeriod({ from, to, onChange, invalid }: Props) {
         </span>
         <input
           type="time"
+          step={seconds ? 1 : 60}
           aria-label={first ? 'Время начала' : 'Время окончания'}
           disabled={!value}
           value={value.slice(11)}
@@ -63,28 +67,26 @@ export function CreatedPeriod({ from, to, onChange, invalid }: Props) {
 
   return (
     <div className={styles.period}>
-      <span>Период создания</span>
+      <span>{label}</span>
       <Popover
-        id="runs-period"
+        id={id}
         opened={opened}
         onChange={setOpened}
         trapFocus
         returnFocus
         transitionProps={{ duration: 0 }}
-        middlewares={{ size: true }}
+        middlewares={{ size: true, shift: { crossAxis: true } }}
       >
         <Popover.Target>
           <button
             type="button"
-            aria-label="Период создания"
+            aria-label={label}
             aria-invalid={invalid}
-            aria-describedby={
-              invalid ? 'runs-period-summary runs-range-error' : 'runs-period-summary'
-            }
+            aria-describedby={invalid ? id + '-summary ' + id + '-error' : id + '-summary'}
             onClick={() => setOpened(!opened)}
           >
             <CalendarDays size={15} aria-hidden />
-            <span id="runs-period-summary">{from || to ? summary : 'За всё время'}</span>
+            <span id={id + '-summary'}>{from || to ? summary : 'За всё время'}</span>
           </button>
         </Popover.Target>
         <Popover.Dropdown className={styles.panel}>

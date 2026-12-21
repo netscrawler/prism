@@ -199,7 +199,7 @@ func New(
 				)
 			})
 			r.Use(session...)
-			r.Get("/audit", auth.PermAuditRead, webDeps.Audit.List)
+			registerAuditRoutes(r, webDeps.Audit)
 			r.Get(
 				"/system/status",
 				auth.PermSystemStatusRead,
@@ -354,6 +354,11 @@ func serveOpenAPI(log *slog.Logger) http.HandlerFunc {
 			log.Warn("write openapi spec", slog.Any("error", err))
 		}
 	}
+}
+
+func registerAuditRoutes(r *authmw.PermRouter, h *handlers.AuditHandler) {
+	r.Get("/audit", auth.PermAuditRead, h.List)
+	r.Get("/audit/filter-options", auth.PermAuditRead, h.FilterOptions)
 }
 
 // registerLDAPMappingRoutes ограничивает операции с сопоставлениями правом users.manage.

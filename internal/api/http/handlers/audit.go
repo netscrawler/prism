@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"encoding/json"
+	jsonv2 "encoding/json/v2"
 	"log/slog"
 	"net/http"
 	"net/url"
@@ -45,10 +46,7 @@ func (h *AuditHandler) List(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	filter.RetentionCutoff = pgtype.Timestamptz{
-		Time:  audit.RetentionCutoff(time.Now(), h.retention),
-		Valid: true,
-	}
+	filter.RetentionCutoff = h.cutoff()
 
 	row, err := h.queries.ListAuditEvents(r.Context(), filter)
 	if err != nil {
@@ -66,6 +64,40 @@ func (h *AuditHandler) List(w http.ResponseWriter, r *http.Request) {
 	if err := httplib.RespondJSON(w, http.StatusOK, body); err != nil {
 		h.log.WarnContext(r.Context(), "write audit journal")
 	}
+}
+
+func (h *AuditHandler) cutoff() pgtype.Timestamptz {
+	return pgtype.Timestamptz{
+		Time:  audit.RetentionCutoff(time.Now(), h.retention),
+		Valid: true,
+	}
+}
+
+// FilterOptions возвращает варианты фильтров за весь срок хранения журнала.
+func (h *AuditHandler) FilterOptions(w http.ResponseWriter, r *http.Request) {
+	if r.URL.RawQuery != "" {
+		httplib.NewHTTPError(http.StatusBadRequest, "unknown_filter", "This route does not accept query parameters").
+			WriteCtx(w, r)
+
+		return
+	}
+
+	options, err := h.queries.AuditFilterOptions(r.Context(), h.cutoff())
+	if err != nil {
+		h.log.ErrorContext(r.Context(), "read audit filters")
+		httplib.ErrInternal.WriteCtx(w, r)
+
+		return
+	}
+
+	respondJSON(
+		w,
+		r,
+		h.log,
+		http.StatusOK,
+		json.RawMessage(options),
+		"write audit filters",
+	)
 }
 
 func parseAuditFilters(
@@ -92,47 +124,74 @@ func parseAuditFilters(
 		)
 	}
 
-	names := []string{
+	page, herr := httplib.ParsePage(
+		r,
 		actorIDParam,
+		"actor_ref",
 		"action",
 		"object_type",
+		"object_ref",
 		"object_id",
 		fromParam,
 		toParam,
-	}
-
-	page, herr := httplib.ParsePage(r, names...)
+	)
 	if herr != nil {
 		return filter, herr
 	}
 
-	for _, name := range names {
-		if values, exists := query[name]; exists &&
-			(len(values) != 1 || values[0] == "") {
-			return filter, invalidAuditFilter(
-				"Expected one non-empty value for " + name,
-			)
+	for _, name := range []string{"object_id", fromParam, toParam} {
+		if len(query[name]) > 1 {
+			return filter, invalidAuditFilter("Expected one value for " + name)
 		}
 	}
 
-	if raw := query.Get(actorIDParam); raw != "" {
+	for _, raw := range query[actorIDParam] {
 		id, err := uuid.Parse(raw)
 		if err != nil {
 			return filter, invalidAuditFilter("Expected UUID for actor_id")
 		}
 
-		filter.ActorID = pgtype.UUID{Bytes: id, Valid: true}
+		filter.ActorIds = append(
+			filter.ActorIds,
+			pgtype.UUID{Bytes: id, Valid: true},
+		)
 	}
 
-	for name, target := range map[string]**string{
-		"action": &filter.Action, "object_type": &filter.ObjectType, "object_id": &filter.ObjectKey,
-	} {
-		if raw := query.Get(name); raw != "" {
-			if strings.ContainsRune(raw, 0) || !utf8.ValidString(raw) {
+	for _, name := range []string{"action", "object_type", "object_id", fromParam, toParam} {
+		for _, raw := range query[name] {
+			if raw == "" || strings.ContainsRune(raw, 0) ||
+				!utf8.ValidString(raw) {
 				return filter, invalidAuditFilter("Invalid text for " + name)
 			}
+		}
+	}
 
-			*target = &raw
+	filter.Actions = query["action"]
+	filter.ObjectTypes = query["object_type"]
+
+	if raw := query.Get("object_id"); raw != "" {
+		filter.ObjectKey = &raw
+	}
+
+	for name, target := range map[string]*[][]byte{
+		"actor_ref":  &filter.ActorRefs,
+		"object_ref": &filter.ObjectRefs,
+	} {
+		for _, raw := range query[name] {
+			var pair [2]*string
+
+			data := []byte(raw)
+			if jsonv2.Unmarshal(data, &pair) != nil || pair[0] == nil ||
+				pair[1] == nil ||
+				*pair[0] == "" ||
+				strings.ContainsRune(*pair[0], 0) ||
+				strings.ContainsRune(*pair[1], 0) {
+				return filter, invalidAuditFilter(
+					"Expected a pair of strings for " + name,
+				)
+			}
+
+			*target = append(*target, data)
 		}
 	}
 

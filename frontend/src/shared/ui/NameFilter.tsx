@@ -1,6 +1,9 @@
 import { Combobox, useCombobox } from '@mantine/core';
 import { X } from 'lucide-react';
+import { useState } from 'react';
 import styles from './NameFilter.module.css';
+
+const batch = 100;
 
 type Props = {
   label: string;
@@ -25,21 +28,32 @@ export function NameFilter({
   onSearch,
   onChange,
 }: Props) {
+  const [limit, setLimit] = useState(batch);
   const box = useCombobox({
     onDropdownOpen: onOpen,
-    onDropdownClose: () => box.resetSelectedOption(),
+    onDropdownClose: () => {
+      setLimit(batch);
+      box.resetSelectedOption();
+    },
   });
   const needle = search.trim().toLowerCase();
-  const options = available?.filter(
-    ({ id, name }) => !selected.includes(id) && name.toLowerCase().includes(needle),
-  );
+  const options = box.dropdownOpened
+    ? available?.filter(
+        ({ id, name }) => !selected.includes(id) && name.toLowerCase().includes(needle),
+      )
+    : undefined;
 
   return (
     <>
       <Combobox
         store={box}
+        keepMounted={false}
         middlewares={{ size: true }}
         onOptionSubmit={(id) => {
+          if (!id) {
+            setLimit(limit + batch);
+            return;
+          }
           onChange([...selected, id]);
           box.closeDropdown();
         }}
@@ -58,6 +72,7 @@ export function NameFilter({
               onBlur={() => box.closeDropdown()}
               onChange={(event) => {
                 onSearch(event.target.value);
+                setLimit(batch);
                 box.resetSelectedOption();
                 box.openDropdown();
               }}
@@ -66,11 +81,14 @@ export function NameFilter({
         </label>
         <Combobox.Dropdown className={styles.commands}>
           <Combobox.Options aria-label={'Варианты · ' + label.toLowerCase()}>
-            {options?.map(({ id, name }) => (
+            {options?.slice(0, limit).map(({ id, name }) => (
               <Combobox.Option key={id} value={id}>
                 {name}
               </Combobox.Option>
             ))}
+            {options && options.length > limit && (
+              <Combobox.Option value="">Показать ещё</Combobox.Option>
+            )}
           </Combobox.Options>
           {!options?.length && (
             <Combobox.Empty role="status">
