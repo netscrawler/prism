@@ -420,3 +420,113 @@ for (const theme of ['Тёмная', 'Светлая'] as const) {
     await checkCodeWindow(page);
   });
 }
+
+const completion = '**/api/v1/editor/postgres/completions';
+const source = { id: 'a', component: 'src.postgres', connection: 'db', properties: { query: '' } };
+
+for (const theme of ['Тёмная', 'Светлая'] as const) {
+  test('@R19 автодополнение PostgreSQL · ' + theme, async ({ page }) => {
+    const runs = await mock(page, {});
+    await page.route(completion, (route) => {
+      const request = route.request();
+      const { connection, query, cursor } = request.postDataJSON();
+      expect(request.method()).toBe('POST');
+      expect(request.headers()['x-csrf-token']).toBe('csrf');
+      expect(connection).toBe('db');
+      expect(cursor).toBe(query.length);
+      const labels =
+        new Map([
+          ['SEL', ['SELECT']],
+          ['SELECT * FROM ', ['sales', 'customers']],
+          ['SELECT * FROM sales.', ['orders']],
+          ['SELECT * FROM sales.orders AS o WHERE o.', ['id', 'total']],
+        ]).get(query) ?? [];
+      const items = labels.map((label) => ({ label, insert: label }));
+      return route.fulfill({ json: { from: query === 'SEL' ? 0 : cursor, to: cursor, items } });
+    });
+    await open(page, [source]);
+    await accountAction(page, theme);
+    await button(page, 'Развернуть SQL').click();
+    const dialog = page.getByRole('dialog');
+    const sql = dialog.getByRole('textbox');
+    const options = dialog.getByRole('option');
+    const empty = page.waitForResponse(completion);
+    await sql.fill('SELECT');
+    await empty;
+    await expect(options).toHaveCount(0);
+    await sql.press('Enter');
+    await expect(sql).toHaveValue('SELECT\n');
+    await sql.fill('');
+    const box = await sql.boundingBox();
+    await sql.pressSequentially('SEL');
+    await expect(options).toHaveText(['SELECT']);
+    expect(await sql.boundingBox()).toEqual(box);
+    const list = await dialog.getByRole('listbox').boundingBox();
+    expect(list!.y - box!.y).toBeCloseTo(28, 0);
+    await sql.press('Enter');
+    await expect(sql).toHaveValue('SELECT');
+    await sql.pressSequentially(' * FROM ');
+    await expect(options).toHaveText(['sales', 'customers']);
+    await sql.press('Escape');
+    await expect(options).toHaveCount(0);
+    await expect(sql).toBeFocused();
+    await sql.pressSequentially('sales.');
+    await dialog.getByRole('option', { name: 'orders' }).click();
+    await expect(sql).toBeFocused();
+    await expect(sql).toHaveValue('SELECT * FROM sales.orders');
+    await sql.pressSequentially(' AS o WHERE o.');
+    await expect(options).toHaveText(['id', 'total']);
+    await sql.press('ArrowDown');
+    await expect(dialog.getByRole('option', { selected: true })).toHaveText('total');
+    await sql.press('Enter');
+    await expect(sql).toHaveValue('SELECT * FROM sales.orders AS o WHERE o.total');
+    await sql.press('Control+z');
+    await expect(sql).toHaveValue('SELECT * FROM sales.orders AS o WHERE o.');
+    await expect(options).toHaveText(['id', 'total']);
+    await sql.press('Tab');
+    await expect(sql).not.toBeFocused();
+    await expect(options).toHaveCount(0);
+    expect(runs).toEqual([]);
+  });
+}
+
+test('@R19 позиция курсора, правка в середине SQL и недоступность сервера', async ({ page }) => {
+  const calls = await mock(page, { tables: [] });
+  await open(page, [source]);
+  await button(page, 'Развернуть SQL').click();
+  const dialog = page.getByRole('dialog');
+  const sql = dialog.getByRole('textbox');
+  const options = dialog.getByRole('option');
+  const prefix = '/* 🛒 заказ */ ';
+  await page.route(completion, (r) => {
+    const { cursor } = r.request().postDataJSON();
+    return r.fulfill({
+      json: { from: prefix.length, to: cursor, items: [{ label: 'SELECT', insert: 'SELECT' }] },
+    });
+  });
+  await sql.fill(prefix + 'SEL');
+  await expect(options).toHaveText(['SELECT']);
+  await sql.press('ArrowLeft');
+  await expect(options).toHaveCount(0);
+  await sql.fill(prefix + 'SE 1');
+  await sql.press('ArrowLeft');
+  await sql.press('ArrowLeft');
+  await sql.press('L');
+  await expect(options).toHaveText(['SELECT']);
+  await sql.press('Enter');
+  await expect(sql).toHaveValue(prefix + 'SELECT 1');
+  await sql.fill('-- комментарий\n'.repeat(90) + 'SEL');
+  await expect(options).toHaveText(['SELECT']);
+  const list = await dialog.getByRole('listbox').boundingBox();
+  const box = await sql.boundingBox();
+  expect(list!.y).toBeGreaterThan(box!.y);
+  expect(list!.y + list!.height).toBeLessThan(box!.y + box!.height);
+  await page.route(completion, (r) => r.fulfill({ status: 503 }));
+  const failed = page.waitForResponse((response) => response.status() === 503);
+  await sql.fill('SELECT 2');
+  await failed;
+  await expect(options).toHaveCount(0);
+  await expect(sql).toHaveValue('SELECT 2');
+  await button(page, 'Выполнить запрос').click();
+  await expect.poll(() => calls.length).toBe(1);
+});

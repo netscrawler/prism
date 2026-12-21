@@ -50,7 +50,8 @@ const url = status + '/artifacts/' + id;
 export async function mock(page: Page, artifact: object, expires = Date.now() + 3600000) {
   const requests: string[] = [];
   page.on('request', (r) => {
-    if (r.method() === 'POST') requests.push(r.url());
+    if (r.method() === 'POST' && !r.url().endsWith('/editor/postgres/completions'))
+      requests.push(r.url());
   });
   await page.route('**/api/v1/runs/preview', async (r) => {
     expect(r.request().postDataJSON()).toMatchObject({

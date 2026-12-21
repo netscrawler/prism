@@ -138,6 +138,7 @@ func newWebDeps(
 		Groups: apihandlers.NewGroupsHandler(
 			auth.NewGroups(pool), maxBody, log,
 		),
+		Sources: sources,
 		Connections: apihandlers.NewConnectionsHandler(
 			connection.NewService(
 				sources,

@@ -1,3 +1,4 @@
+import { contracts, openEditor } from './contracts';
 import { expect, test, type Page, type Request, type Route } from '@playwright/test';
 import { accountLink } from './account-menu';
 import { button } from './graph-fixture';
@@ -661,4 +662,74 @@ test('@F32 валидация URL и заголовка переводит фо�
   await button(page, 'Открытые заголовки HTTP').click();
   await expect(field(page, 'headerName')).toBeFocused();
   await expect(page.locator('main')).not.toContainText('private-marker');
+});
+
+test('@R19 смена подключения и узла, закрытие редактора и отзыв доступа', async ({ page }) => {
+  await contracts(page);
+  await page.route('**/api/v1/dictionaries', (r) =>
+    r.fulfill({
+      json: {
+        connections: ['first', 'second'].map((name) => ({ name, kind: 'postgres' })),
+      },
+    }),
+  );
+  const path = '**/api/v1/editor/postgres/completions';
+  let release!: () => void;
+  const wait = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const names: string[] = [];
+  await page.route(path, async (r) => {
+    const { connection, cursor } = r.request().postDataJSON();
+    names.push(connection);
+    if (connection === 'first') await wait;
+    await r.fulfill({
+      json: { from: cursor, to: cursor, items: [{ label: connection, insert: connection }] },
+    });
+  });
+  const me = page.waitForResponse('**/api/v1/auth/me');
+  await openEditor(
+    page,
+    ['a', 'b'].map((id) => ({
+      id,
+      component: 'src.postgres',
+      connection: 'first',
+      properties: { query: '' },
+    })),
+  );
+  await button(page, 'Схема').click();
+  const expand = button(page, 'Развернуть SQL');
+  const dialog = page.getByRole('dialog');
+  const sql = dialog.getByRole('textbox');
+  await expand.click();
+  await sql.fill('SELECT * FROM ');
+  await expect.poll(() => names).toEqual(['first']);
+  await button(page, 'Свернуть').click();
+  await button(page, 'Выбрать b').click();
+  await page.getByLabel('Подключение', { exact: true }).selectOption('second');
+  await expand.click();
+  await sql.fill('SELECT * FROM ');
+  const options = dialog.getByRole('option');
+  await expect(options).toHaveText(['second']);
+  release();
+  let hold!: (route: Route) => void;
+  const pending = new Promise<Route>((resolve) => {
+    hold = resolve;
+  });
+  await page.route(path, hold, { times: 1 });
+  const viewer = { ...(await (await me).json()), role: 'viewer' };
+  await page.route('**/api/v1/auth/me', (r) => r.fulfill({ json: viewer }));
+  await page.route('**/api/v1/reports?*', (r) => r.fulfill({ json: { items: [], total: 0 } }));
+  await sql.press('s');
+  const late = await pending;
+  await expect(options).toHaveCount(0);
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await expect(page).toHaveURL('/reports');
+  const { cursor } = late.request().postDataJSON();
+  await late.fulfill({
+    json: { from: cursor, to: cursor, items: [{ label: 'hidden_table', insert: 'hidden_table' }] },
+  });
+  await expect(page.getByText('Нет доступных отчётов.')).toBeVisible();
+  await expect(dialog).toHaveCount(0);
+  await expect(page.getByText('hidden_table')).toHaveCount(0);
 });

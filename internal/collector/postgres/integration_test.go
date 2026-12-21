@@ -3,6 +3,7 @@ package postgres
 import (
 	"context"
 	"os"
+	"strings"
 	"testing"
 	"time"
 
@@ -116,4 +117,102 @@ func testIntegratedSource(t *testing.T, c *Collector, entry connection.Entry) {
 		},
 		got.Rows,
 	)
+}
+
+func TestIntegrationCompletion(t *testing.T) {
+	dsn := os.Getenv("PRISM_PG_COLLECTOR_TEST_DSN")
+	if dsn == "" {
+		t.Skip("PRISM_PG_COLLECTOR_TEST_DSN is not set")
+	}
+
+	ctx := t.Context()
+	admin, err := pgx.Connect(ctx, dsn)
+	require.NoError(t, err)
+
+	defer admin.Close(ctx)
+
+	exec := func(sql string) {
+		t.Helper()
+
+		_, err := admin.Exec(ctx, sql)
+		require.NoError(t, err)
+	}
+	exec(`CREATE ROLE pgcoll_reader; CREATE SCHEMA pgcoll_sales;
+ CREATE TABLE pgcoll_sales.orders(id int, hidden text);
+ CREATE TABLE pgcoll_sales.private(id int);
+ GRANT SELECT(id) ON pgcoll_sales.orders TO pgcoll_reader;`)
+
+	defer exec("DROP SCHEMA pgcoll_sales CASCADE; DROP ROLE pgcoll_reader")
+
+	options := " options='-c role=pgcoll_reader'"
+	if strings.HasPrefix(dsn, "postgres://") ||
+		strings.HasPrefix(dsn, "postgresql://") {
+		sep := "?"
+		if strings.Contains(dsn, "?") {
+			sep = "&"
+		}
+
+		options = sep + "options=-c%20role%3Dpgcoll_reader"
+	}
+
+	reader := connection.Entry{
+		Kind:   connection.Postgres,
+		Name:   "reader",
+		Config: Config{DSN: secret.String(dsn + options)},
+	}
+	owner := connection.Entry{
+		Kind:   connection.Postgres,
+		Name:   "owner",
+		Config: Config{DSN: secret.String(dsn)},
+	}
+	labels := func(t *testing.T, entry connection.Entry, sql string) []string {
+		t.Helper()
+
+		got, err := Complete(ctx, entry, sql, len(sql))
+		require.NoError(t, err)
+		require.NotNil(t, got.Items)
+
+		names := make([]string, 0, len(got.Items))
+		for _, item := range got.Items {
+			names = append(names, item.Label)
+		}
+
+		return names
+	}
+
+	const (
+		from    = "SELECT * FROM pgcoll_sales."
+		columns = from + "orders AS o WHERE o."
+	)
+
+	require.Empty(t, labels(t, reader, columns))
+	exec("GRANT USAGE ON SCHEMA pgcoll_sales TO pgcoll_reader")
+	require.ElementsMatch(
+		t,
+		[]string{"pgcoll_sales", "pgcoll_sales.orders"},
+		labels(t, reader, "SELECT * FROM pgcoll_"),
+	)
+	require.Equal(t, []string{"orders"}, labels(t, reader, from))
+	t.Run("separate connections", func(t *testing.T) {
+		t.Run("reader", func(t *testing.T) {
+			t.Parallel()
+			require.Equal(t, []string{"id"}, labels(t, reader, columns))
+		})
+		t.Run("owner", func(t *testing.T) {
+			t.Parallel()
+			require.ElementsMatch(
+				t,
+				[]string{"hidden", "id"},
+				labels(t, owner, columns),
+			)
+		})
+	})
+	require.Equal(
+		t,
+		[]string{"id"},
+		labels(t, reader, "SELECT pg_sleep(10); "+columns),
+	)
+	exec("REVOKE SELECT(id) ON pgcoll_sales.orders FROM pgcoll_reader")
+	require.Empty(t, labels(t, reader, columns))
+	require.Empty(t, labels(t, reader, from))
 }

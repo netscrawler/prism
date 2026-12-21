@@ -5064,6 +5064,74 @@ paths:
           $ref: "#/components/responses/Internal"
         "503":
           $ref: "#/components/responses/LDAPUnavailable"
+  /api/v1/editor/postgres/completions:
+    post:
+      operationId: completePostgres
+      summary: Получить подсказки PostgreSQL в позиции курсора
+      description: |
+        Для editor и admin. SQL не выполняется. Имя подключения относится только к PostgreSQL.
+        cursor, from и to отсчитываются от нуля в кодовых единицах UTF-16.
+        Выбор заменяет диапазон [from, to) текстом insert.
+        Тело запроса ограничено 256 КиБ и общим лимитом HTTP. До 50 вариантов.
+      security:
+        - cookieAuth: []
+          csrfToken: []
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [connection, query, cursor]
+              properties:
+                connection: {type: string, minLength: 1}
+                query: {type: string}
+                cursor: {type: integer, minimum: 0}
+            example: {connection: sales, query: SEL, cursor: 3}
+      responses:
+        "200":
+          description: Варианты вставки или пустой список
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [from, to, items]
+                properties:
+                  from: {type: integer, minimum: 0}
+                  to: {type: integer, minimum: 0}
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      additionalProperties: false
+                      required: [label, insert]
+                      properties:
+                        label: {type: string}
+                        insert: {type: string}
+              example: {from: 0, to: 3, items: [{label: SELECT, insert: SELECT}]}
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "422":
+          $ref: "#/components/responses/UnprocessableEntity"
+        "503":
+          description: Подсказки или проверка AD временно недоступны
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
   /api/v1/dictionaries:
     get:
       operationId: getDictionaries

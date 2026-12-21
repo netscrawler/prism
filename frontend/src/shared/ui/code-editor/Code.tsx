@@ -1,3 +1,4 @@
+import { useCompletion, type Complete } from './useCompletion';
 import { positionCursor } from './positionCursor';
 import { Maximize2 } from 'lucide-react';
 import { type ReactNode, useId, useEffect, useLayoutEffect, useRef, useState } from 'react';
@@ -6,6 +7,7 @@ import styles from './Code.module.css';
 export type CodeExtras = { action: ReactNode; result: ReactNode };
 
 type Props = {
+  complete?: Complete;
   extras?: CodeExtras;
   required?: boolean;
   name?: string;
@@ -109,10 +111,21 @@ function Expanded({
   readOnly,
   error,
   hints,
+  complete,
   tokenize,
 }: Props & { tokenize?: typeof import('./tokens').tokenize }) {
   const errorId = useId();
   const input = useRef<HTMLTextAreaElement>(null);
+  function insert(text: string) {
+    const field = input.current!;
+    field.focus();
+    // Браузер включает вставку в локальную историю ввода.
+    if (!document.execCommand('insertText', false, text)) {
+      field.setRangeText(text, field.selectionStart, field.selectionEnd, 'end');
+      onChange(field.value);
+    }
+  }
+  const completion = useCompletion(input, value, readOnly ? undefined : complete, insert);
   const numbers = useRef<HTMLPreElement>(null);
   const preview = useRef<HTMLPreElement>(null);
   const lines = value.split(/\r\n|\r|\n/);
@@ -164,27 +177,19 @@ function Expanded({
           wrap="off"
           readOnly={readOnly}
           value={value}
-          onChange={(e) => onChange(e.target.value)}
+          {...completion.props}
+          onChange={(e) => {
+            completion.changed(e.currentTarget);
+            onChange(e.target.value);
+          }}
           onScroll={syncScroll}
         />
+        {completion.list}
       </div>
       {!!hints.length && (
         <div role="group" aria-label="Подсказки" className={styles.hints}>
           {[...new Set(hints)].map((hint) => (
-            <button
-              type="button"
-              key={hint}
-              disabled={readOnly}
-              onClick={() => {
-                const field = input.current!;
-                field.focus();
-                // Браузер включает вставку в локальную историю ввода.
-                if (!document.execCommand('insertText', false, hint)) {
-                  field.setRangeText(hint, field.selectionStart, field.selectionEnd, 'end');
-                  onChange(field.value);
-                }
-              }}
-            >
+            <button type="button" key={hint} disabled={readOnly} onClick={() => insert(hint)}>
               {hint}
             </button>
           ))}

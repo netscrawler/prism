@@ -12,6 +12,7 @@ import (
 	"prism/internal/api/http/handlers"
 	"prism/internal/api/http/middlewares"
 	"prism/internal/auth"
+	"prism/internal/connection"
 	"prism/internal/pkg/httplib"
 	"prism/internal/shareddelivery"
 	"prism/internal/web"
@@ -44,6 +45,8 @@ type WebDeps struct {
 	SystemStatus http.HandlerFunc
 	// Groups группы доступа пользователя.
 	Groups *handlers.GroupsHandler
+	// Sources разрешает имена подключений редактора.
+	Sources connection.Provider
 	// Connections обслуживает подключения источников.
 	Connections *handlers.ConnectionsHandler
 	// Secrets обслуживает метаданные и запись секретов HTTP-источников.
@@ -310,21 +313,7 @@ func New(
 				cfg.MaxBodyBytes,
 				webCfg.PublicOrigin,
 			)
-			r.Get(
-				"/schema/report",
-				auth.PermEditorContractsRead,
-				webDeps.EditorContracts.ReportSchema,
-			)
-			r.Get(
-				"/dictionaries",
-				auth.PermEditorContractsRead,
-				webDeps.EditorContracts.Dictionaries,
-			)
-			r.Get(
-				"/components",
-				auth.PermEditorContractsRead,
-				webDeps.EditorContracts.Components,
-			)
+			registerEditorRoutes(r, webDeps, cfg.MaxBodyBytes, log)
 		})
 	}
 
@@ -369,6 +358,35 @@ func registerLDAPMappingRoutes(r *authmw.PermRouter, h *handlers.UsersHandler) {
 	r.Put("/ldap-mappings/{id}", auth.PermUsersManage, h.UpdateLDAPMapping)
 	r.Delete("/ldap-mappings/{id}", auth.PermUsersManage, h.DeleteLDAPMapping)
 	r.Post("/ldap-mappings/preview", auth.PermUsersManage, h.PreviewLDAPMapping)
+}
+
+func registerEditorRoutes(
+	r *authmw.PermRouter, webDeps WebDeps, maxBody int64, log *slog.Logger,
+) {
+	r.Post(
+		"/editor/postgres/completions",
+		auth.PermEditorContractsRead,
+		handlers.CompletePostgres(
+			webDeps.Sources,
+			maxBody,
+			log,
+		),
+	)
+	r.Get(
+		"/schema/report",
+		auth.PermEditorContractsRead,
+		webDeps.EditorContracts.ReportSchema,
+	)
+	r.Get(
+		"/dictionaries",
+		auth.PermEditorContractsRead,
+		webDeps.EditorContracts.Dictionaries,
+	)
+	r.Get(
+		"/components",
+		auth.PermEditorContractsRead,
+		webDeps.EditorContracts.Components,
+	)
 }
 
 func registerConnectionRoutes(

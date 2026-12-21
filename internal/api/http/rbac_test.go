@@ -57,6 +57,10 @@ var routeRoles = map[string]map[string]bool{
 		auth.RoleAdmin:  true,
 		auth.RoleEditor: true,
 	},
+	"POST /api/v1/editor/postgres/completions": {
+		auth.RoleAdmin:  true,
+		auth.RoleEditor: true,
+	},
 	"GET /api/v1/dictionaries": {
 		auth.RoleAdmin:  true,
 		auth.RoleEditor: true,

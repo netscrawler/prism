@@ -7605,6 +7605,70 @@ export type GetReportSchemaResponses = {
 
 export type GetReportSchemaResponse = GetReportSchemaResponses[keyof GetReportSchemaResponses];
 
+export type CompletePostgresData = {
+    body: {
+        connection: string;
+        query: string;
+        cursor: number;
+    };
+    path?: never;
+    query?: never;
+    url: '/api/v1/editor/postgres/completions';
+};
+
+export type CompletePostgresErrors = {
+    /**
+     * Некорректный запрос
+     */
+    400: Error;
+    /**
+     * Нет действующей аутентификации (unauthorized: нет, истекла или завершена сессия) или неверные учётные данные при входе (invalid_credentials: ответ одинаков для неизвестного логина, неверного пароля, блокировки и отключённой учётки).
+     */
+    401: Error;
+    /**
+     * Запрещено (permission_denied — недостаточно прав; csrf_failed — чужой Origin или неверный CSRF-токен; session_required — операция недоступна API-токену)
+     */
+    403: Error;
+    /**
+     * Не найдено
+     */
+    404: Error;
+    /**
+     * Тело запроса слишком большое (body_too_large)
+     */
+    413: Error;
+    /**
+     * Неподдерживаемый Content-Type (unsupported_media_type)
+     */
+    415: Error;
+    /**
+     * Ошибка валидации (validation_failed, поля в fields)
+     */
+    422: Error;
+    /**
+     * Подсказки или проверка AD временно недоступны
+     */
+    503: Error;
+};
+
+export type CompletePostgresError = CompletePostgresErrors[keyof CompletePostgresErrors];
+
+export type CompletePostgresResponses = {
+    /**
+     * Варианты вставки или пустой список
+     */
+    200: {
+        from: number;
+        to: number;
+        items: Array<{
+            label: string;
+            insert: string;
+        }>;
+    };
+};
+
+export type CompletePostgresResponse = CompletePostgresResponses[keyof CompletePostgresResponses];
+
 export type GetDictionariesData = {
     body?: never;
     path?: never;

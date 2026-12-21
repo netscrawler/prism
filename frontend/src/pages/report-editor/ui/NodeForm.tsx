@@ -1,6 +1,10 @@
 import { Link } from 'react-router';
-import { useRef, useState } from 'react';
-import type { EditorComponent, EditorDictionaries } from '../../../shared/api';
+import { useMemo, useRef, useState } from 'react';
+import {
+  completePostgres,
+  type EditorComponent,
+  type EditorDictionaries,
+} from '../../../shared/api';
 import { Confirm } from '../../../shared/ui/Confirm';
 import { context, type ReportValues } from '../model/components';
 import type { GraphNode } from '../model/graph';
@@ -45,6 +49,16 @@ export function NodeForm({
   const library = lua && properties.script_name !== undefined;
   const sql = name === 'xf.sql' || check;
   const postgres = name === 'src.postgres';
+  const connection = postgres ? (current.connection ?? component.connection.default) : undefined;
+  const complete = useMemo(() => {
+    if (
+      !connection ||
+      !dictionaries.connections.some((c) => c.kind === 'postgres' && c.name === connection)
+    )
+      return;
+    return async (query: string, cursor: number, signal: AbortSignal) =>
+      (await completePostgres({ body: { query, cursor, connection }, signal })).data;
+  }, [connection, dictionaries.connections]);
   const { fields: columns, params, hints } = context(report, nodes, node);
   const single = component.outputs.count === 1;
   const code = postgres ? 'query' : lua ? 'script' : 'sql';
@@ -187,6 +201,7 @@ export function NodeForm({
       )}
       {(sql || postgres || (lua && !library)) && (
         <Code
+          complete={complete}
           extras={queryPreview}
           language={lua ? 'lua' : 'sql'}
           label={lua ? 'Lua' : 'SQL'}

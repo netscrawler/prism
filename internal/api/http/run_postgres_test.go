@@ -735,13 +735,16 @@ func newWebRunFixtureWithSnapshots(
 
 	fixture.queue = runqueue.New(pool, 2, queueSize, time.Minute, time.Minute)
 
+	snapshot := snapshots(pool)
+
+	deps.Sources = snapshot.Connections
 	fixture.admission = service.NewRunAdmission(
 		pool,
 		fixture.queue,
 		func() bool {
 			return fixture.ready
 		},
-		snapshots(pool),
+		snapshot,
 		log,
 	)
 	deps.Runs = handlers.NewRunsHandler(
