@@ -28,9 +28,6 @@
   gap: 4px;
   flex: 1 1 155px;
 }
-.journal label:has([type='datetime-local']) {
-  flex-basis: 200px;
-}
 .journal input,
 .journal select {
   min-width: 0;
@@ -103,4 +100,14 @@
     line-height: 44px;
     cursor: pointer;
   }
+}
+.journal .size {
+  flex: 0 1 173px;
+}
+.journal .apply {
+  color: var(--ink);
+  background: var(--cta);
+}
+.journal input::placeholder {
+  color: var(--third);
 }

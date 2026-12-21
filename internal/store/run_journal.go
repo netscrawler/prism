@@ -79,6 +79,51 @@ func (s *RunStore) ArtifactForDownload(
 	return row, translateNoRows(err)
 }
 
+// RunJournalOptions содержит только подписи, доступные в текущем журнале.
+type RunJournalOptions struct {
+	Reports []runJournalOption `json:"reports"`
+	Actors  []runJournalOption `json:"actors"`
+}
+
+type runJournalOption struct {
+	ID   uuid.UUID `json:"id"`
+	Name string    `json:"name"`
+}
+
+// JournalOptions читает варианты фильтров без загрузки телеметрии запусков.
+func (s *RunStore) JournalOptions(
+	ctx context.Context,
+	account uuid.UUID,
+	privileged bool,
+) (RunJournalOptions, error) {
+	rows, err := s.q.ListRunJournalOptions(
+		ctx,
+		sqlcgen.ListRunJournalOptionsParams{
+			RetentionCutoff: s.journalCutoff(),
+			AccountID:       pgtype.UUID{Bytes: account, Valid: true},
+			Privileged:      privileged,
+		},
+	)
+	if err != nil {
+		return RunJournalOptions{}, err
+	}
+
+	options := RunJournalOptions{
+		Reports: []runJournalOption{},
+		Actors:  []runJournalOption{},
+	}
+	for _, row := range rows {
+		item := runJournalOption{ID: uuid.UUID(row.ID.Bytes), Name: row.Name}
+		if row.Actor {
+			options.Actors = append(options.Actors, item)
+		} else {
+			options.Reports = append(options.Reports, item)
+		}
+	}
+
+	return options, nil
+}
+
 // Journal applies the same visibility predicate to the page and its total.
 func (s *RunStore) Journal(
 	ctx context.Context,

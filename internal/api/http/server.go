@@ -216,6 +216,11 @@ func New(
 				webDeps.Runs.TestDraft(cfg.MaxBodyBytes),
 			)
 			r.Get("/runs", auth.PermReportsRead, webDeps.Runs.List)
+			r.Get(
+				"/runs/filter-options",
+				auth.PermReportsRead,
+				webDeps.Runs.FilterOptions,
+			)
 			r.Get("/runs/{id}", auth.PermReportsRead, webDeps.Runs.Get)
 			r.Get(
 				"/runs/{id}/artifacts/{artifact_id}",

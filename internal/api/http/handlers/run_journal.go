@@ -73,6 +73,42 @@ func (h *RunsHandler) List(w http.ResponseWriter, r *http.Request) {
 	h.readJournal(w, r, filter)
 }
 
+// FilterOptions возвращает имена отчётов и авторов из доступной части журнала.
+func (h *RunsHandler) FilterOptions(w http.ResponseWriter, r *http.Request) {
+	if r.URL.RawQuery != "" {
+		httplib.NewHTTPError(http.StatusBadRequest, "unknown_filter", "This route does not accept query parameters").
+			WriteCtx(w, r)
+
+		return
+	}
+
+	p, ok := principal(w, r)
+	if !ok {
+		return
+	}
+
+	options, err := h.store.JournalOptions(
+		r.Context(),
+		p.AccountID,
+		auth.IsEditorOrAdmin(p),
+	)
+	if err != nil {
+		h.log.ErrorContext(r.Context(), "read run journal filters failed")
+		httplib.ErrInternal.WriteCtx(w, r)
+
+		return
+	}
+
+	respondJSON(
+		w,
+		r,
+		h.log,
+		http.StatusOK,
+		options,
+		"write run journal filters",
+	)
+}
+
 // Get returns the role-specific projection for a single visible run.
 func (h *RunsHandler) Get(w http.ResponseWriter, r *http.Request) {
 	id, ok := pathUUID(w, r, "id")
@@ -173,9 +209,11 @@ func parseRunJournalFilters(
 		)
 	}
 
-	names := []string{"report_id", "actor_id", "type", "state", "from", "to"}
+	names := []string{"type", "state", "from", "to"}
 
-	page, herr := httplib.ParsePage(r, names...)
+	page, herr := httplib.ParsePage(
+		r,
+		append(names, "report_id", "actor_id")...)
 	if herr != nil {
 		return filter, herr
 	}
@@ -189,8 +227,11 @@ func parseRunJournalFilters(
 		}
 	}
 
-	for name, target := range map[string]*pgtype.UUID{"report_id": &filter.ReportID, "actor_id": &filter.ActorID} {
-		if raw := query.Get(name); raw != "" {
+	for name, target := range map[string]*[]pgtype.UUID{
+		"report_id": &filter.ReportIds,
+		"actor_id":  &filter.ActorIds,
+	} {
+		for _, raw := range query[name] {
 			id, err := uuid.Parse(raw)
 			if err != nil {
 				return filter, invalidRunJournalFilter(
@@ -198,7 +239,7 @@ func parseRunJournalFilters(
 				)
 			}
 
-			*target = pgtype.UUID{Bytes: id, Valid: true}
+			*target = append(*target, pgtype.UUID{Bytes: id, Valid: true})
 		}
 	}
 

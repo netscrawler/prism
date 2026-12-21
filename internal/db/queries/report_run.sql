@@ -41,8 +41,8 @@ with visible as (
     where (sqlc.narg(run_id)::uuid is null or j.id = sqlc.narg(run_id)::uuid)
       and (j.state in ('queued', 'running') or j.finished_at is null
            or j.finished_at >= sqlc.arg(retention_cutoff)::timestamptz)
-      and (sqlc.narg(report_id)::uuid is null or j.report_id = sqlc.narg(report_id)::uuid)
-      and (sqlc.narg(actor_id)::uuid is null or j.author_id = sqlc.narg(actor_id)::uuid)
+      and (coalesce(cardinality(sqlc.arg(report_ids)::uuid[]), 0) = 0 or j.report_id = any(sqlc.arg(report_ids)::uuid[]))
+      and (coalesce(cardinality(sqlc.arg(actor_ids)::uuid[]), 0) = 0 or j.author_id = any(sqlc.arg(actor_ids)::uuid[]))
       and (sqlc.narg(kind)::text is null or j.kind = sqlc.narg(kind)::text)
       and (sqlc.narg(state)::text is null or j.state = sqlc.narg(state)::text)
       and (sqlc.narg(created_from)::timestamptz is null or j.created_at >= sqlc.narg(created_from)::timestamptz)
@@ -112,3 +112,36 @@ with visible as (
 select (select count(*) from visible)::bigint as total,
        coalesce(jsonb_agg(projected order by projected.created_at desc, projected.id desc), '[]'::jsonb)::jsonb as items
 from projected;
+
+-- name: ListRunJournalOptions :many
+-- Та же видимость, что у ListRunJournal, до отбора и пагинации.
+with visible as (
+    select j.id, j.created_at, j.report_id, j.author_id
+    from runs j
+    left join reports r on r.id = j.report_id
+    where (j.state in ('queued', 'running') or j.finished_at is null
+           or j.finished_at >= sqlc.arg(retention_cutoff)::timestamptz)
+      and case when sqlc.arg(privileged)::boolean then j.kind <> 'preview' or j.author_id = sqlc.arg(account_id)::uuid
+               else j.author_id = sqlc.arg(account_id)::uuid and j.kind in ('web', 'telegram', 'view')
+                   and report_visible_to(r.id, r.active, r.archived, r.all_access, sqlc.arg(account_id)::uuid)
+          end
+), last_report as (
+    select distinct on (report_id) report_id, id from visible
+    where report_id is not null order by report_id, created_at desc, id desc
+), last_actor as (
+    select distinct on (author_id) author_id, id from visible
+    where sqlc.arg(privileged)::boolean and author_id is not null order by author_id, created_at desc, id desc
+)
+select false::boolean as actor, v.report_id as id,
+       coalesce(nullif(report_dsl_for_queries(r.dsl) ->> 'title', ''), r.name,
+                nullif(j.snapshot #>> '{dsl,title}', ''), nullif(j.report_name, ''), 'Удалённый отчёт')::text as name
+from last_report v
+join runs j on j.id = v.id
+left join reports r on r.id = v.report_id
+union all
+select true::boolean, v.author_id,
+       coalesce(nullif(a.display_name, ''), a.login, nullif(j.author_login, ''), 'Удалённая учётная запись')::text
+from last_actor v
+join runs j on j.id = v.id
+left join accounts a on a.id = v.author_id
+order by name, id;

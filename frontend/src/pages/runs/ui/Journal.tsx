@@ -1,5 +1,6 @@
 import { useMediaQuery } from '@mantine/hooks';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import dayjs from 'dayjs';
 import { CircleAlert, LoaderCircle, RefreshCw } from 'lucide-react';
 import { useLayoutEffect, useState } from 'react';
 import { Link, useLocation } from 'react-router';
@@ -16,31 +17,53 @@ import { can, useListReturn, useSession, useSessionState } from '../../../entiti
 import { pageParams, type RunKind, type RunState } from '../../../shared/api';
 import { linkTo } from '../../../shared/routes';
 import { RequestId } from '../../../shared/ui/RequestId';
+import { RunNames } from './RunNames';
+import { CreatedPeriod } from './CreatedPeriod';
 import styles from './Journal.module.css';
 
-const uuid = '[a-fA-F0-9]{8}(?:-[a-fA-F0-9]{4}){3}-[a-fA-F0-9]{12}';
-const empty = { report_id: '', actor_id: '', type: '', state: '', from: '', to: '' };
+const empty = {
+  reports: [] as string[],
+  actors: [] as string[],
+  type: '',
+  state: '',
+  from: '',
+  to: '',
+  limit: 50,
+};
+
+function periodError(from: string, to: string) {
+  if ([from, to].some((value) => value && dayjs(value).format('YYYY-MM-DDTHH:mm') !== value))
+    return 'Выбранное время не существует в этой часовой зоне.';
+  if (from && to && Date.parse(from) >= Date.parse(to))
+    return 'Конец интервала должен быть позже начала.';
+}
 
 export function Journal() {
   const full = can(useSession(), 'full_journal');
   const { version, state, clearFailure } = useSessionState();
   const { state: origin } = useLocation();
-  const { saved, remember, restore } = useListReturn<typeof empty>(version);
+  const { saved, remember, restore } = useListReturn<typeof empty & { expanded?: boolean }>(
+    version,
+  );
   const queries = useQueryClient();
-  const report_id =
+  const reportId =
     queries.getQueryData<string>(['list-return', 'runs-filter', origin?.filterKey]) ?? '';
-  const [filters, setFilters] = useState(saved?.filters ?? { ...empty, report_id });
+  const [filters, setFilters] = useState(
+    saved?.filters ?? { ...empty, reports: reportId ? [reportId] : [] },
+  );
   const [draft, setDraft] = useState(filters);
-  const invalidRange = !!draft.from && !!draft.to && Date.parse(draft.from) >= Date.parse(draft.to);
+  const rangeError = periodError(draft.from, draft.to);
   const [page, setPage] = useState(saved?.page ?? 1);
   const compact = useMediaQuery('(max-width: 960px)');
-  const [expanded, setExpanded] = useState(!!filters.report_id);
-  const { limit } = pageParams();
+  const [expanded, setExpanded] = useState(saved?.filters.expanded ?? filters.reports.length > 0);
+  const { limit } = filters;
+  const [reset, setReset] = useState(0);
   const offset = (page - 1) * limit;
-  const denied = state.failure?.path === '/api/v1/runs';
+  const failure = state.failure?.path;
+  const denied = failure === '/api/v1/runs' || failure === '/api/v1/runs/filter-options';
   const query = {
-    report_id: filters.report_id || undefined,
-    actor_id: filters.actor_id || undefined,
+    report_id: filters.reports.length ? filters.reports : undefined,
+    actor_id: full && filters.actors.length ? filters.actors : undefined,
     type: (filters.type || undefined) as RunKind | undefined,
     state: (filters.state || undefined) as RunState | undefined,
     from: filters.from ? new Date(filters.from).toISOString() : undefined,
@@ -59,7 +82,7 @@ export function Journal() {
   const data = !denied && !error && result.isFetchedAfterMount ? result.data : undefined;
   useLayoutEffect(() => {
     if (!data) return;
-    const last = pageParams({ offset }, data.total).offset;
+    const last = pageParams({ limit, offset }, data.total).offset;
     if (offset > last) {
       change(filters, last / limit + 1);
       document.getElementById('refresh-runs')?.focus();
@@ -67,14 +90,14 @@ export function Journal() {
   }, [data, filters, limit, offset, restore]);
 
   function change(next: typeof empty, nextPage = 1) {
-    remember(document.activeElement?.id || 'refresh-runs', next, nextPage);
+    remember(document.activeElement?.id || 'refresh-runs', { ...next, expanded }, nextPage);
     setFilters(next);
     setPage(nextPage);
   }
-  function field(key: keyof typeof empty) {
+  function field(key: 'type' | 'state') {
     return {
       value: draft[key],
-      onChange: (event: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) =>
+      onChange: (event: React.ChangeEvent<HTMLSelectElement>) =>
         setDraft({ ...draft, [key]: event.target.value }),
     };
   }
@@ -85,7 +108,7 @@ export function Journal() {
         id={'run-' + row.id}
         to={linkTo('/runs/:id', { id: row.id })}
         state={{ fromJournal: true }}
-        onClick={(event) => remember(event.currentTarget.id, filters, page)}
+        onClick={(event) => remember(event.currentTarget.id, { ...filters, expanded }, page)}
       >
         {row.report_title || 'Запуск ' + row.id}
       </Link>
@@ -138,7 +161,10 @@ export function Journal() {
           aria-label="Обновить список"
           title="Обновить список"
           disabled={denied || result.isFetching}
-          onClick={() => void result.refetch()}
+          onClick={() => {
+            void queries.resetQueries({ queryKey: ['run-filter-options', version] });
+            void result.refetch();
+          }}
         >
           <RefreshCw size={15} aria-hidden />
         </button>
@@ -147,37 +173,31 @@ export function Journal() {
         <form
           onSubmit={(event) => {
             event.preventDefault();
-            if (!invalidRange) change(draft);
-            else document.getElementById('runs-to')?.focus();
+            if (!rangeError) change(draft);
+            else document.getElementById('runs-period-target')?.focus();
           }}
         >
-          <label>
-            ID отчёта
-            <input {...field('report_id')} pattern={uuid} title="UUID отчёта" placeholder="UUID" />
-          </label>
+          {!denied && (
+            <RunNames
+              key={reset}
+              full={full}
+              reports={draft.reports}
+              actors={draft.actors}
+              onChange={(selection) => setDraft({ ...draft, ...selection })}
+            />
+          )}
           {full && (
-            <>
-              <label>
-                ID автора
-                <input
-                  {...field('actor_id')}
-                  pattern={uuid}
-                  title="UUID автора"
-                  placeholder="UUID"
-                />
-              </label>
-              <label>
-                Тип
-                <select {...field('type')}>
-                  <option value="">Все</option>
-                  {Object.entries(kinds).map(([key, title]) => (
-                    <option key={key} value={key}>
-                      {title}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            </>
+            <label>
+              Тип
+              <select {...field('type')}>
+                <option value="">Все</option>
+                {Object.entries(kinds).map(([key, title]) => (
+                  <option key={key} value={key}>
+                    {title}
+                  </option>
+                ))}
+              </select>
+            </label>
           )}
           <label>
             Состояние
@@ -190,40 +210,47 @@ export function Journal() {
               ))}
             </select>
           </label>
-          <label>
-            Создан от
-            <input {...field('from')} type="datetime-local" max="9999-12-31T23:59" />
+          <CreatedPeriod
+            from={draft.from}
+            to={draft.to}
+            invalid={!!rangeError}
+            onChange={(from, to) => setDraft({ ...draft, from, to })}
+          />
+          <label className={styles.size}>
+            Результатов на странице
+            <select
+              value={limit}
+              onChange={(event) => {
+                const size = Number(event.target.value);
+                setDraft({ ...draft, limit: size });
+                change({ ...filters, limit: size });
+              }}
+            >
+              {[25, 50, 100, 200].map((size) => (
+                <option key={size}>{size}</option>
+              ))}
+            </select>
           </label>
-          <label>
-            Создан до (исключая)
-            <input
-              {...field('to')}
-              type="datetime-local"
-              id="runs-to"
-              aria-invalid={invalidRange}
-              aria-describedby={invalidRange ? 'runs-range-error' : undefined}
-              max="9999-12-31T23:59"
-            />
-          </label>
-          <button>Применить</button>
+          <button className={styles.apply}>Применить</button>
           <button
             type="button"
             onClick={() => {
-              setDraft(empty);
-              change(empty);
+              setReset(reset + 1);
+              setDraft({ ...empty, limit });
+              change({ ...empty, limit });
             }}
           >
             Сбросить
           </button>
-          {invalidRange && (
+          {rangeError && (
             <p role="alert" id="runs-range-error">
-              Конец интервала должен быть позже начала.
+              {rangeError}
             </p>
           )}
         </form>
       )}
       {denied ? (
-        <button onClick={() => clearFailure('/api/v1/runs')}>Повторить</button>
+        <button onClick={() => clearFailure(failure)}>Повторить</button>
       ) : (
         error && (
           <>
@@ -263,7 +290,12 @@ export function Journal() {
           </div>
           {!rows?.length ? (
             <p>
-              {Object.values(filters).some(Boolean)
+              {filters.reports.length ||
+              filters.actors.length ||
+              filters.type ||
+              filters.state ||
+              filters.from ||
+              filters.to
                 ? 'Ничего не найдено. Сбросьте фильтры.'
                 : 'Нет доступных запусков.'}
             </p>

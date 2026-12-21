@@ -4746,7 +4746,9 @@ paths:
       description: >-
         Editor и admin видят все запуски, кроме чужих preview. Viewer видит
         только свои web, telegram и view по доступным ему сейчас отчётам. Фильтры и total
-        применяются в пределах этой видимости. Записи отсортированы от новых к старым.
+        применяются в пределах этой видимости. Повторяйте report_id и actor_id для
+        множественного выбора. Внутри поля достаточно одного совпадения,
+        разные поля должны совпасть одновременно. Записи отсортированы от новых к старым.
       security:
         - cookieAuth: []
         - bearerAuth: []
@@ -4755,10 +4757,18 @@ paths:
         - $ref: "#/components/parameters/Offset"
         - name: report_id
           in: query
-          schema: {type: string, format: uuid}
+          style: form
+          explode: true
+          schema:
+            type: array
+            items: {type: string, format: uuid}
         - name: actor_id
           in: query
-          schema: {type: string, format: uuid}
+          style: form
+          explode: true
+          schema:
+            type: array
+            items: {type: string, format: uuid}
         - name: type
           in: query
           schema:
@@ -4789,6 +4799,43 @@ paths:
                         type: array
                         items:
                           $ref: "#/components/schemas/RunJournalEntry"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "500":
+          $ref: "#/components/responses/Internal"
+        "503":
+          $ref: "#/components/responses/LDAPUnavailable"
+  /api/v1/runs/filter-options:
+    get:
+      operationId: getRunFilterOptions
+      summary: Получить варианты фильтров журнала запусков
+      description: >-
+        Только уникальные отчёты и авторы видимых запусков за срок хранения,
+        независимо от страницы. У зрителя список авторов пуст.
+      security:
+        - cookieAuth: []
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Варианты для поиска по имени.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [reports, actors]
+                properties:
+                  reports:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/RunFilterOption"
+                  actors:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/RunFilterOption"
         "400":
           $ref: "#/components/responses/BadRequest"
         "401":
@@ -5677,6 +5724,12 @@ components:
         run_id: {type: string, format: uuid}
         status_url:
           $ref: "#/components/schemas/RunStatusURL"
+    RunFilterOption:
+      type: object
+      required: [id, name]
+      properties:
+        id: {type: string, format: uuid}
+        name: {type: string, minLength: 1}
     RunKind:
       type: string
       enum: [cron, manual, test, web, telegram, public, cleanup, preview, view]

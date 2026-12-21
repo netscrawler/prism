@@ -60,6 +60,9 @@ const other = file('south.csv', '00000000-0000-4000-8000-000000000004');
 test.use({ timezoneId: 'UTC' });
 test.beforeEach(async ({ page }) => {
   await page.route('**/api/v1/auth/me', (r) => r.fulfill({ json: me }));
+  await page.route('**/api/v1/runs/filter-options', (r) =>
+    r.fulfill({ json: { reports: [{ id: run.report_id, name: run.report_title }], actors: [] } }),
+  );
   page.on('request', (r) => {
     const url = new URL(r.url());
     if (!url.pathname.startsWith('/api/v1/')) return;
@@ -82,7 +85,7 @@ test('@F10 зритель открывает свои запуски', async ({ 
   await page.goto('/runs');
   await expect(page.getByRole('heading', { level: 2, name: 'Мои запуски' })).toBeVisible();
   await expect(page.getByRole('link', { name: /Динамика продаж/ })).toBeVisible();
-  await expect(page.getByLabel('ID автора')).toHaveCount(0);
+  await expect(page.getByRole('combobox', { name: 'Авторы', exact: true })).toHaveCount(0);
   await expect(page.locator('a[href="/runs/' + me.id + '"]')).toBeVisible();
   await page.route(detail, (r) => r.fulfill({ status: 404, json: { error: 'not_found' } }));
   await page.getByRole('link', { name: /Динамика продаж/ }).click();
@@ -132,6 +135,15 @@ test('@F10 журнал редактора, все типы, состояния 
 
 test('@F10 переход из каталога, серверные фильтры, страница и возврат', async ({ page }) => {
   await page.route('**/api/v1/auth/me', (r) => r.fulfill({ json: { ...me, role: 'editor' } }));
+  await page.clock.setFixedTime(new Date('2026-12-10T12:00:00Z'));
+  await page.route('**/api/v1/runs/filter-options', (r) =>
+    r.fulfill({
+      json: {
+        reports: [{ id: run.report_id, name: run.report_title }],
+        actors: [{ id: me.id, name: me.display_name }],
+      },
+    }),
+  );
   const report = {
     id: run.report_id,
     title: run.report_title,
@@ -169,12 +181,13 @@ test('@F10 переход из каталога, серверные фильтр
     .locator('main')
     .getByRole('link', { name: /Запуски|Журнал/i })
     .click();
-  await expect(page.getByLabel('ID отчёта')).toHaveValue(run.report_id);
-  await page.getByLabel('ID автора').fill(me.id);
+  await expect(page.getByRole('button', { name: 'Убрать ' + run.report_title })).toBeVisible();
+  await page.getByRole('combobox', { name: 'Авторы', exact: true }).fill('волк');
+  await page.getByRole('option', { name: me.display_name }).click();
   await page.getByRole('combobox', { name: 'Тип', exact: true }).selectOption('web');
   await page.getByRole('combobox', { name: 'Состояние', exact: true }).selectOption('partial');
-  await page.getByLabel('Создан от').fill('2026-12-01T00:00');
-  await page.getByLabel('Создан до').fill('2026-12-02T00:00');
+  for (const name of ['Период создания', '1 декабря 2026', '2 декабря 2026', 'Готово'])
+    await page.getByRole('button', { name, exact: true }).click();
   await page.getByRole('button', { name: 'Применить' }).click();
   await page.getByRole('button', { name: 'Далее' }).click();
   const link = page.getByRole('link', { name: /Динамика продаж/ });
@@ -184,7 +197,7 @@ test('@F10 переход из каталога, серверные фильтр
   await page.goBack();
   await expect(page).toHaveURL(/\/runs$/);
   await expect(link).toBeFocused();
-  await expect(page.getByLabel('ID автора')).toHaveValue(me.id);
+  await expect(page.getByRole('button', { name: 'Убрать ' + me.display_name })).toBeVisible();
 });
 
 test('@F10 частичный результат, два файла и повтор после сбоя сети', async ({ page }) => {
@@ -355,12 +368,206 @@ test('@F10 фильтр из отчёта не переходит другой �
   await page.route(list, (r) => r.fulfill({ json: { items: [], total: 0 } }));
   await page.goto('/reports/' + run.report_id);
   await page.locator('main').getByRole('link', { name: 'Запуски' }).click();
-  await expect(page.getByLabel('ID отчёта')).toHaveValue(run.report_id);
+  await expect(page.getByRole('button', { name: 'Убрать ' + run.report_title })).toBeVisible();
   await page.route('**/api/v1/auth/me', (r) =>
     r.fulfill({ json: { ...me, id: other.id, login: 'other' } }),
   );
   const request = page.waitForRequest(list);
   await page.reload();
   expect(new URL((await request).url()).searchParams.has('report_id')).toBe(false);
-  await expect(page.getByLabel('ID отчёта')).toHaveValue('');
+  await expect(page.getByRole('button', { name: 'Убрать ' + run.report_title })).toHaveCount(0);
+});
+
+test('@R12 фильтры журнала редактора', async ({ page }) => {
+  await page.route('**/api/v1/auth/me', (r) => r.fulfill({ json: { ...me, role: 'editor' } }));
+  await page.route(list, (r) => r.fulfill({ json: { items: [], total: 0 } }));
+  await page.goto('/runs');
+  await expect.soft(page.getByLabel('Отчёты', { exact: true })).toBeVisible();
+  await expect.soft(page.getByLabel('Авторы', { exact: true })).toBeVisible();
+  await expect.soft(page.getByRole('button', { name: /Период создания/ })).toBeVisible();
+  await expect(page.getByLabel('Результатов на странице')).toHaveValue('50');
+});
+
+test('@R12 сочетание, снятие и сброс именных фильтров', async ({ page }) => {
+  const reports = [
+    { id: run.report_id, name: run.report_title },
+    { id: other.id, name: 'Продажи по регионам' },
+  ];
+  const actors = [me.id, csv.id].map((id) => ({ id, name: me.display_name }));
+  await page.route('**/api/v1/auth/me', (r) => r.fulfill({ json: { ...me, role: 'editor' } }));
+  await page.route('**/api/v1/runs/filter-options', (r) =>
+    r.fulfill({ json: { reports, actors } }),
+  );
+  await page.route(list, (r) => {
+    const params = new URL(r.request().url()).searchParams;
+    const total = params.getAll('report_id').length === 1 ? 1 : 2;
+    return r.fulfill({
+      json: {
+        items: [full, { ...full, id: other.id, report_title: reports[1]!.name }].slice(0, total),
+        total,
+      },
+    });
+  });
+  await page.goto('/runs');
+  const apply = async (action = 'Применить') => {
+    const request = page.waitForRequest(list);
+    await page.getByRole('button', { name: action, exact: true }).click();
+    const params = new URL((await request).url()).searchParams;
+    return [params.getAll('report_id'), params.getAll('actor_id')];
+  };
+  const pair = async (label: string, search: string) => {
+    const field = page.getByLabel(label, { exact: true });
+    await field.fill(search);
+    const matches = page.getByRole('option').filter({ hasText: new RegExp(search, 'i') });
+    await expect(matches).toHaveCount(2);
+    expect(new Set(await matches.allTextContents()).size).toBe(2);
+    await field.press('ArrowDown');
+    await field.press('Enter');
+    await field.fill(search);
+    await expect(matches).toHaveCount(1);
+    await matches.click();
+  };
+  await pair('Отчёты', 'продаж');
+  const ids = reports.map((r) => r.id);
+  const authors = actors.map((a) => a.id);
+  expect(await apply()).toEqual([ids, []]);
+  await pair('Авторы', 'волк');
+  expect(await apply()).toEqual([ids, authors]);
+  await page.getByRole('button', { name: 'Убрать ' + reports[1]!.name }).click();
+  expect(await apply()).toEqual([[run.report_id], authors]);
+  await expect(page.getByText('Всего: 1')).toBeVisible();
+  await expect(page.locator('tbody tr')).toHaveCount(1);
+  await page.getByRole('button', { name: 'Убрать ' + run.report_title }).click();
+  expect(await apply()).toEqual([[], authors]);
+  expect(await apply('Сбросить')).toEqual([[], []]);
+  await expect(page.getByRole('button', { name: /Убрать/ })).toHaveCount(0);
+  await expect(page).toHaveURL(/\/runs$/);
+});
+
+test('@R12 размер страницы сохраняет применённый отбор и сохраняется при возврате', async ({
+  page,
+}) => {
+  const rows = Array.from({ length: 103 }, (_, i) => ({
+    ...run,
+    id: run.id.slice(0, -4) + String(i + 1).padStart(4, '0'),
+  }));
+  await page.route(list, (r) => {
+    const params = new URL(r.request().url()).searchParams;
+    const start = Number(params.get('offset'));
+    const limit = Number(params.get('limit'));
+    if (limit !== 50) expect(params.get('state')).toBe('partial');
+    return r.fulfill({ json: { items: rows.slice(start, start + limit), total: rows.length } });
+  });
+  await page.route('**/api/v1/runs/*', (r) => r.fulfill({ json: { ...rows[100] } }));
+  await page.goto('/runs');
+  const size = page.getByLabel('Результатов на странице');
+  const state = page.getByRole('combobox', { name: 'Состояние', exact: true });
+  const body = page.locator('tbody tr');
+  await expect(body).toHaveCount(50);
+  await state.selectOption('partial');
+  await page.getByRole('button', { name: 'Применить' }).click();
+  await page.getByRole('button', { name: 'Далее' }).click();
+  await expect(page.getByText(/Страница 2 из 3/)).toBeVisible();
+  await state.selectOption('failed');
+  await size.selectOption('100');
+  await expect(body).toHaveCount(100);
+  await expect(state).toHaveValue('failed');
+  await expect(page.getByText('Всего: 103')).toBeVisible();
+  await page.getByRole('button', { name: 'Далее' }).click();
+  await expect(body).toHaveCount(3);
+  const link = body.first().getByRole('link');
+  await link.click();
+  await expect(page).toHaveURL(new RegExp('/runs/' + rows[100]!.id + '$'));
+  await page.goBack();
+  await expect(link).toBeFocused();
+  await expect(size).toHaveValue('100');
+  await expect(state).toHaveValue('partial');
+  await expect(body).toHaveCount(3);
+  await size.selectOption('200');
+  await expect(body).toHaveCount(103);
+  await expect(page.getByText('Всего: 103')).toBeVisible();
+});
+
+test('@R12 загрузка, ошибка вариантов и отзыв доступа', async ({ page }) => {
+  await page.route(list, (r) => r.fulfill({ json: { items: [run], total: 1 } }));
+  let release!: () => void;
+  const wait = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  let attempts = 0;
+  await page.route('**/api/v1/runs/filter-options', async (r) => {
+    if (++attempts === 1) {
+      await wait;
+      return r.fulfill({
+        status: 500,
+        headers: { 'X-Request-ID': 'filters-500' },
+        json: { error: 'internal' },
+      });
+    }
+    return r.fulfill({ status: 403, json: { error: 'forbidden' } });
+  });
+  await page.goto('/runs');
+  await page.getByRole('combobox', { name: 'Отчёты' }).click();
+  await expect(page.getByText('Загрузка…', { exact: true })).toBeVisible();
+  release();
+  await expect(page.getByText('filters-500')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: 'Повторить загрузку фильтров' }).click();
+  await expect(page.getByRole('button', { name: 'Повторить', exact: true })).toBeVisible();
+  await expect(page.locator('main')).not.toContainText(run.report_title);
+  await expect(page.getByRole('combobox', { name: 'Отчёты' })).toHaveCount(0);
+});
+
+test('@R12 обновление удаляет недоступное название даже при ответе 200', async ({ page }) => {
+  let visible = true;
+  await page.route(list, (r) =>
+    r.fulfill({ json: visible ? { items: [run], total: 1 } : { items: [], total: 0 } }),
+  );
+  await page.route('**/api/v1/runs/filter-options', (r) =>
+    r.fulfill({
+      json: { reports: visible ? [{ id: run.report_id, name: run.report_title }] : [], actors: [] },
+    }),
+  );
+  await page.goto('/runs');
+  const reports = page.getByRole('combobox', { name: 'Отчёты' });
+  await reports.click();
+  await page.getByRole('option', { name: run.report_title }).click();
+  visible = false;
+  await page.getByRole('button', { name: 'Обновить список' }).click();
+  await expect(page.getByText('Всего: 0')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Убрать Недоступно' })).toBeVisible();
+  visible = true;
+  await reports.click();
+  await expect(page.getByRole('button', { name: 'Убрать ' + run.report_title })).toBeVisible();
+  await reports.press('Escape');
+  visible = false;
+  await reports.click();
+  await expect(page.getByRole('button', { name: 'Убрать Недоступно' })).toBeVisible();
+  await expect(page.locator('body')).not.toContainText(run.report_title);
+});
+
+test('@R12 возврат на телефоне сохраняет панель, прокрутку и видимый фокус', async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 800 });
+  const items = Array.from({ length: 20 }, (_, i) => ({
+    ...run,
+    id: run.id.slice(0, -2) + String(i + 1).padStart(2, '0'),
+  }));
+  const target = items[12]!;
+  await page.route(list, (r) => r.fulfill({ json: { items, total: items.length } }));
+  await page.route('**/api/v1/runs/' + target.id, (r) => r.fulfill({ json: target }));
+  await page.goto('/runs');
+  const toggle = page.getByRole('button', { name: 'Фильтры' });
+  await toggle.click();
+  await page.getByRole('combobox', { name: 'Состояние' }).selectOption('partial');
+  await page.getByRole('button', { name: 'Применить' }).click();
+  const link = page.locator('a[href="/runs/' + target.id + '"]');
+  await link.evaluate((el) => window.scrollBy(0, el.getBoundingClientRect().top - 90));
+  const scrollY = await page.evaluate(() => window.scrollY);
+  await link.click();
+  await expect(page).toHaveURL(new RegExp('/runs/' + target.id + '$'));
+  await page.goBack();
+  await expect(link).toBeFocused();
+  await expect(link).toBeInViewport();
+  await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+  expect(await page.evaluate(() => window.scrollY)).toBe(scrollY);
 });

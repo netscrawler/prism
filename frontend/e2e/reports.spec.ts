@@ -410,6 +410,7 @@ test('@R11 сбой справочника и повторное чтение', 
   await page.route('**/api/v1/auth/me', (r) => r.fulfill({ json: { ...me, role: 'editor' } }));
   await page.route('**/api/v1/reports**', (r) => r.fulfill({ json: { items: [], total: 0 } }));
   let attempts = 0;
+  let removed = false;
   await page.route('**/api/v1/groups', (r) =>
     ++attempts === 1
       ? r.fulfill({
@@ -417,7 +418,7 @@ test('@R11 сбой справочника и повторное чтение', 
           headers: { 'X-Request-ID': 'groups-500' },
           json: { error: 'internal_error' },
         })
-      : r.fulfill({ json: { items: me.group_details } }),
+      : r.fulfill({ json: { items: removed ? [] : me.group_details } }),
   );
   await page.goto('/reports');
   const field = page.getByLabel('Группы', { exact: true });
@@ -431,4 +432,9 @@ test('@R11 сбой справочника и повторное чтение', 
   await expect(retry).toHaveCount(0);
   await field.click();
   await expect(page.getByRole('option', { name: 'Север' })).toBeVisible();
+  await field.press('Escape');
+  removed = true;
+  await field.click();
+  await expect(page.getByText('Нет совпадений.')).toBeVisible();
+  await expect(page.getByRole('option', { name: 'Север' })).toHaveCount(0);
 });

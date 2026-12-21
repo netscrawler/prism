@@ -440,6 +440,11 @@ export type ReportRunAccepted = {
     status_url: RunStatusUrl;
 };
 
+export type RunFilterOption = {
+    id: string;
+    name: string;
+};
+
 export type RunKind = 'cron' | 'manual' | 'test' | 'web' | 'telegram' | 'public' | 'cleanup' | 'preview' | 'view';
 
 export type RunState = 'queued' | 'running' | 'succeeded' | 'skipped' | 'partial' | 'failed' | 'interrupted' | 'cancelled';
@@ -7290,8 +7295,8 @@ export type ListRunsData = {
          * Смещение
          */
         offset?: number;
-        report_id?: string;
-        actor_id?: string;
+        report_id?: Array<string>;
+        actor_id?: Array<string>;
         type?: RunKind;
         state?: RunState;
         /**
@@ -7341,6 +7346,50 @@ export type ListRunsResponses = {
 };
 
 export type ListRunsResponse = ListRunsResponses[keyof ListRunsResponses];
+
+export type GetRunFilterOptionsData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/v1/runs/filter-options';
+};
+
+export type GetRunFilterOptionsErrors = {
+    /**
+     * Некорректный запрос
+     */
+    400: Error;
+    /**
+     * Нет действующей аутентификации (unauthorized: нет, истекла или завершена сессия) или неверные учётные данные при входе (invalid_credentials: ответ одинаков для неизвестного логина, неверного пароля, блокировки и отключённой учётки).
+     */
+    401: Error;
+    /**
+     * Запрещено (permission_denied — недостаточно прав; csrf_failed — чужой Origin или неверный CSRF-токен; session_required — операция недоступна API-токену)
+     */
+    403: Error;
+    /**
+     * Внутренняя ошибка
+     */
+    500: Error;
+    /**
+     * LDAP недоступен (ldap_unavailable)
+     */
+    503: Error;
+};
+
+export type GetRunFilterOptionsError = GetRunFilterOptionsErrors[keyof GetRunFilterOptionsErrors];
+
+export type GetRunFilterOptionsResponses = {
+    /**
+     * Варианты для поиска по имени.
+     */
+    200: {
+        reports: Array<RunFilterOption>;
+        actors: Array<RunFilterOption>;
+    };
+};
+
+export type GetRunFilterOptionsResponse = GetRunFilterOptionsResponses[keyof GetRunFilterOptionsResponses];
 
 export type GetRunData = {
     body?: never;

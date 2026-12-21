@@ -1,0 +1,52 @@
+.commands {
+  overflow: auto;
+  padding: 5px;
+  border-radius: 9px;
+  border: 1px solid var(--line);
+  background: var(--raised);
+  box-shadow: var(--shadow);
+}
+.selected {
+  display: flex;
+  flex-wrap: wrap;
+  order: 1;
+  flex-basis: 100%;
+  gap: 6px;
+  overflow-wrap: anywhere;
+}
+.commands [role='listbox'] {
+  max-height: 240px;
+  overflow: auto;
+  overflow-wrap: anywhere;
+}
+.commands [role='option'] {
+  min-height: 34px;
+  padding: 4px 9px;
+  border-radius: 5px;
+  color: var(--fg);
+  font:
+    500 12.5px/1.5 'Inter Variable',
+    system-ui,
+    sans-serif;
+}
+.commands [role='option']:hover,
+.commands [data-combobox-selected] {
+  background: var(--bg3);
+}
+.commands [data-combobox-selected] {
+  outline: 2px solid var(--orange);
+  outline-offset: -2px;
+}
+@media (max-width: 960px) {
+  .commands [role='option'] {
+    min-height: 44px;
+  }
+}
+
+.selected button {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+.selected svg {
+  flex-shrink: 0;
+}

@@ -159,8 +159,8 @@ with visible as (
     where ($1::uuid is null or j.id = $1::uuid)
       and (j.state in ('queued', 'running') or j.finished_at is null
            or j.finished_at >= $2::timestamptz)
-      and ($3::uuid is null or j.report_id = $3::uuid)
-      and ($4::uuid is null or j.author_id = $4::uuid)
+      and (coalesce(cardinality($3::uuid[]), 0) = 0 or j.report_id = any($3::uuid[]))
+      and (coalesce(cardinality($4::uuid[]), 0) = 0 or j.author_id = any($4::uuid[]))
       and ($5::text is null or j.kind = $5::text)
       and ($6::text is null or j.state = $6::text)
       and ($7::timestamptz is null or j.created_at >= $7::timestamptz)
@@ -235,8 +235,8 @@ from projected
 type ListRunJournalParams struct {
 	RunID           pgtype.UUID
 	RetentionCutoff pgtype.Timestamptz
-	ReportID        pgtype.UUID
-	ActorID         pgtype.UUID
+	ReportIds       []pgtype.UUID
+	ActorIds        []pgtype.UUID
 	Kind            *string
 	State           *string
 	CreatedFrom     pgtype.Timestamptz
@@ -256,8 +256,8 @@ func (q *Queries) ListRunJournal(ctx context.Context, arg ListRunJournalParams) 
 	row := q.db.QueryRow(ctx, listRunJournal,
 		arg.RunID,
 		arg.RetentionCutoff,
-		arg.ReportID,
-		arg.ActorID,
+		arg.ReportIds,
+		arg.ActorIds,
 		arg.Kind,
 		arg.State,
 		arg.CreatedFrom,
@@ -270,4 +270,70 @@ func (q *Queries) ListRunJournal(ctx context.Context, arg ListRunJournalParams) 
 	var i ListRunJournalRow
 	err := row.Scan(&i.Total, &i.Items)
 	return i, err
+}
+
+const listRunJournalOptions = `-- name: ListRunJournalOptions :many
+with visible as (
+    select j.id, j.created_at, j.report_id, j.author_id
+    from runs j
+    left join reports r on r.id = j.report_id
+    where (j.state in ('queued', 'running') or j.finished_at is null
+           or j.finished_at >= $1::timestamptz)
+      and case when $2::boolean then j.kind <> 'preview' or j.author_id = $3::uuid
+               else j.author_id = $3::uuid and j.kind in ('web', 'telegram', 'view')
+                   and report_visible_to(r.id, r.active, r.archived, r.all_access, $3::uuid)
+          end
+), last_report as (
+    select distinct on (report_id) report_id, id from visible
+    where report_id is not null order by report_id, created_at desc, id desc
+), last_actor as (
+    select distinct on (author_id) author_id, id from visible
+    where $2::boolean and author_id is not null order by author_id, created_at desc, id desc
+)
+select false::boolean as actor, v.report_id as id,
+       coalesce(nullif(report_dsl_for_queries(r.dsl) ->> 'title', ''), r.name,
+                nullif(j.snapshot #>> '{dsl,title}', ''), nullif(j.report_name, ''), 'Удалённый отчёт')::text as name
+from last_report v
+join runs j on j.id = v.id
+left join reports r on r.id = v.report_id
+union all
+select true::boolean, v.author_id,
+       coalesce(nullif(a.display_name, ''), a.login, nullif(j.author_login, ''), 'Удалённая учётная запись')::text
+from last_actor v
+join runs j on j.id = v.id
+left join accounts a on a.id = v.author_id
+order by name, id
+`
+
+type ListRunJournalOptionsParams struct {
+	RetentionCutoff pgtype.Timestamptz
+	Privileged      bool
+	AccountID       pgtype.UUID
+}
+
+type ListRunJournalOptionsRow struct {
+	Actor bool
+	ID    pgtype.UUID
+	Name  string
+}
+
+// Та же видимость, что у ListRunJournal, до отбора и пагинации.
+func (q *Queries) ListRunJournalOptions(ctx context.Context, arg ListRunJournalOptionsParams) ([]ListRunJournalOptionsRow, error) {
+	rows, err := q.db.Query(ctx, listRunJournalOptions, arg.RetentionCutoff, arg.Privileged, arg.AccountID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListRunJournalOptionsRow
+	for rows.Next() {
+		var i ListRunJournalOptionsRow
+		if err := rows.Scan(&i.Actor, &i.ID, &i.Name); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }

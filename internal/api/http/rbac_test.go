@@ -107,6 +107,9 @@ var routeRoles = map[string]map[string]bool{
 	"DELETE /api/v1/links/{id}": {
 		auth.RoleAdmin: true, auth.RoleEditor: true,
 	},
+	"GET /api/v1/runs/filter-options": {
+		auth.RoleAdmin: true, auth.RoleEditor: true, auth.RoleViewer: true,
+	},
 	"GET /api/v1/runs": {
 		auth.RoleAdmin: true, auth.RoleEditor: true, auth.RoleViewer: true,
 	},

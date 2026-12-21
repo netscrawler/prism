@@ -413,3 +413,172 @@ func TestPostgresRunJournalVisibility(t *testing.T) {
 	read(viewerToken, "/"+presetOnly.String(), http.StatusNotFound)
 	count(viewerToken, "", 0, 0)
 }
+
+func TestPostgresRunJournalFilters(t *testing.T) {
+	f := newWebRunFixture(t, 10)
+	viewer, personal := f.account(t, auth.RoleViewer)
+	editor, full := f.account(t, auth.RoleEditor)
+	hidden, _ := f.account(t, auth.RoleEditor)
+	first := f.report(t, "csv", true, false)
+	second := f.report(t, "csv", true, false)
+	third := f.report(t, "csv", true, false)
+	private := f.report(t, "csv", true, false)
+
+	insert := func(author, report *uuid.UUID, kind string, hour int) uuid.UUID {
+		t.Helper()
+
+		id := uuid.New()
+		_, err := f.pool.Exec(t.Context(), `
+			insert into runs (id,kind,state,author_id,report_id,created_at,finished_at)
+			values ($1,$2,'failed',$3,$4,$5,now())
+		`, id, kind, author, report, time.Date(2026, 12, 1, hour, 0, 0, 0, time.UTC))
+		require.NoError(t, err)
+
+		return id
+	}
+
+	start := insert(&viewer, &first, "web", 0)
+	insert(&editor, &second, "web", 1)
+	insert(&viewer, &second, "web", 2)
+	insert(&editor, &third, "web", 1)
+	insert(&hidden, &private, "preview", 1)
+	insert(nil, nil, "cleanup", 1)
+	insert(nil, &first, "cron", 1)
+
+	expired := insert(&hidden, &private, "web", 1)
+	_, err := f.pool.Exec(
+		t.Context(),
+		"update runs set finished_at=now()-interval '2 years' where id=$1",
+		expired,
+	)
+	require.NoError(t, err)
+
+	get := func(t *testing.T, token, suffix string, status int) *httptest.ResponseRecorder {
+		t.Helper()
+
+		req := httptest.NewRequestWithContext(
+			t.Context(),
+			http.MethodGet,
+			"/api/v1/runs"+suffix,
+			nil,
+		)
+		req.Header.Set("Authorization", "Bearer "+token)
+
+		rec := httptest.NewRecorder()
+		f.mux.ServeHTTP(rec, req)
+		require.Equal(t, status, rec.Code, rec.Body.String())
+
+		return rec
+	}
+
+	t.Run("multiple", func(t *testing.T) {
+		reports := fmt.Sprintf(
+			"?report_id=%s&report_id=%s&report_id=%s",
+			first,
+			second,
+			first,
+		)
+		actors := fmt.Sprintf("actor_id=%s&actor_id=%s", viewer, editor)
+		query := reports + "&" + actors + "&from=2026-12-01T00:00:00Z&to=2026-12-01T02:00:00Z"
+
+		for _, test := range []struct {
+			token, query string
+			total, items int
+		}{
+			{full, "", 6, 6},
+			{full, reports, 4, 4},
+			{full, "?" + actors, 4, 4},
+			{full, reports + "&" + actors, 3, 3},
+			{full, query + "&limit=200", 2, 2},
+			{full, query + "&limit=1&offset=1", 2, 1},
+			{personal, query, 1, 1},
+			{personal, "?report_id=" + third.String() + "&report_id=" + private.String(), 0, 0},
+		} {
+			var page struct {
+				Total int               `json:"total"`
+				Items []json.RawMessage `json:"items"`
+			}
+
+			rec := get(t, test.token, test.query, http.StatusOK)
+			require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &page))
+			require.Equal(t, test.total, page.Total, test.query)
+			require.Len(t, page.Items, test.items, test.query)
+		}
+
+		last := get(t, full, query+"&limit=1&offset=1", http.StatusOK)
+		require.Contains(t, last.Body.String(), start.String())
+		get(t, full, reports+"&report_id=", http.StatusBadRequest)
+		get(t, full, reports+"&"+actors+"&actor_id=bad", http.StatusBadRequest)
+	})
+
+	t.Run("options", func(t *testing.T) {
+		const path = "/filter-options"
+
+		get(t, full, path+"?q=test", http.StatusBadRequest)
+
+		type option struct {
+			ID   uuid.UUID `json:"id"`
+			Name string    `json:"name"`
+		}
+
+		options := func(token string, reports, actors []option) {
+			t.Helper()
+
+			rec := get(t, token, path, http.StatusOK)
+			validateOpenAPIResponse(t, "GET /api/v1/runs/filter-options", rec)
+
+			var body struct {
+				Reports []option `json:"reports"`
+				Actors  []option `json:"actors"`
+			}
+
+			require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &body))
+			require.NotNil(t, body.Reports)
+			require.NotNil(t, body.Actors)
+			require.ElementsMatch(t, reports, body.Reports)
+			require.ElementsMatch(t, actors, body.Actors)
+		}
+		visible := []option{
+			{first, "Report"},
+			{second, "Report"},
+			{third, "Report"},
+		}
+		authors := []option{{viewer, "test"}, {editor, "test"}}
+		options(full, visible, authors)
+		options(personal, visible[:2], nil)
+
+		_, err := f.pool.Exec(
+			t.Context(),
+			"update reports set all_access=false where id=$1",
+			first,
+		)
+		require.NoError(t, err)
+		options(personal, visible[1:2], nil)
+
+		_, err = f.pool.Exec(
+			t.Context(),
+			"update runs set report_name='Удалённый' where report_id=$1",
+			second,
+		)
+		require.NoError(t, err)
+
+		_, err = f.pool.Exec(
+			t.Context(),
+			"delete from reports where id=$1",
+			second,
+		)
+		require.NoError(t, err)
+
+		visible[1].Name = "Удалённый"
+		options(full, visible, authors)
+		options(personal, nil, nil)
+
+		_, err = f.pool.Exec(
+			t.Context(),
+			"update accounts set role='viewer' where id=$1",
+			editor,
+		)
+		require.NoError(t, err)
+		options(full, visible[2:], nil)
+	})
+}

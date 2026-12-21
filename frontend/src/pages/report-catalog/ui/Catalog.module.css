@@ -185,12 +185,6 @@
   gap: 6px;
   overflow-wrap: anywhere;
 }
-.commands [role='listbox'] {
-  max-height: 240px;
-  overflow: auto;
-  overflow-wrap: anywhere;
-}
-.commands [role='option'],
 .commands button {
   min-height: 34px;
   padding: 4px 9px;
@@ -201,19 +195,15 @@
     system-ui,
     sans-serif;
 }
-.commands [role='option']:hover,
-.commands [data-combobox-selected],
 .commands button:hover,
 .commands button:focus-visible {
   background: var(--bg3);
 }
-.commands [data-combobox-selected],
 .commands button:focus-visible {
   outline: 2px solid var(--orange);
   outline-offset: -2px;
 }
 @media (max-width: 960px) {
-  .commands [role='option'],
   .commands button {
     min-height: 44px;
   }
