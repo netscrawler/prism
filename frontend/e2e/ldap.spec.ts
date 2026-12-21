@@ -1,3 +1,4 @@
+import { avatar } from './account-menu';
 import { expect, test } from '@playwright/test';
 import { id, session } from './lua-fixture';
 
@@ -55,37 +56,23 @@ test('@F41 проверка действующих правил не меняе�
   expect(page.url()).not.toContain('ivan');
 });
 
-test('@F41 снятие запрета не восстанавливает прежнюю учётку', async ({ page }) => {
+test('@F41 @R02 старая закладка запретов недоступна даже администратору', async ({ page }) => {
   await session(page, 'admin');
-  const writes: string[] = [];
-  await page.route('**/api/v1/ldap-tombstones?*', (r) => {
-    const items = writes.length
-      ? []
-      : [{ id, object_guid: guid, login: 'ivan', deleted_at: group.created_at, deleted_by: null }];
-    return r.fulfill({ json: { items, total: items.length } });
-  });
+  const requests: string[] = [];
   page.on('request', (req) => {
-    if (req.method() !== 'GET') writes.push(req.method() + ' ' + new URL(req.url()).pathname);
+    if (req.url().includes('/api/v1/ldap-tombstones')) requests.push(req.url());
   });
-  await page.route('**/api/v1/ldap-tombstones/' + id, (r) => {
-    expect(r.request().headers()['x-csrf-token']).toBe('csrf');
-    return r.fulfill({ status: 204 });
-  });
-  await page.goto('/ldap-tombstones');
-  const remove = page.getByRole('button', { name: /Снять запрет/ });
-  await expect(remove).toBeVisible({ timeout: 2500 });
-  await remove.click();
-  const dialog = page.getByRole('dialog');
-  await expect(dialog).toContainText(guid);
-  await expect(dialog).toContainText(/ID/);
-  await expect(dialog.getByText('Отмена')).toBeFocused();
-  await page.keyboard.press('Escape');
-  expect(writes).toEqual([]);
-  await remove.click();
-  await dialog.getByText('Снять запрет', { exact: true }).click();
-  await expect(page.getByText('ivan', { exact: true })).toHaveCount(0);
-  await expect(page.getByText(/Запретов нет/)).toBeVisible();
-  expect(writes).toEqual(['DELETE /api/v1/ldap-tombstones/' + id]);
+  await page.route('**/api/v1/reports?*', (r) => r.fulfill({ json: { items: [], total: 0 } }));
+  await page.addInitScript(() =>
+    history.replaceState({ usr: { returnTo: '/ldap-tombstones' } }, ''),
+  );
+  await page.goto('/login');
+  await expect(page).toHaveURL('/reports');
+  await avatar(page).click();
+  await expect(page.locator('a[href="/ldap-tombstones"]')).toHaveCount(0);
+  expect((await page.goto('/ldap-tombstones'))?.status()).toBe(404);
+  await expect(page.getByRole('heading', { name: 'Страница не найдена' })).toBeVisible();
+  expect(requests).toEqual([]);
 });
 
 for (const role of ['editor', 'viewer']) {
@@ -96,12 +83,7 @@ for (const role of ['editor', 'viewer']) {
       if (req.url().includes('/api/v1/ldap-')) reads.push(req.url());
     });
     await page.route('**/api/v1/reports?*', (r) => r.fulfill({ json: { items: [], total: 0 } }));
-    for (const path of [
-      '/ldap-mappings',
-      '/ldap-mappings/new',
-      '/ldap-mappings/' + id,
-      '/ldap-tombstones',
-    ]) {
+    for (const path of ['/ldap-mappings', '/ldap-mappings/new', '/ldap-mappings/' + id]) {
       await page.goto(path);
       await expect(page.getByText('Нет доступных отчётов.')).toBeVisible();
       await expect(page.getByRole('link', { name: /Сопоставления AD|Запреты входа/ })).toHaveCount(
@@ -148,40 +130,6 @@ test('@F41 возврат к строке, переименование и уд�
   await page.getByRole('button', { name: 'Обновить' }).click();
   await expect(page.getByText('CN=First')).toBeVisible();
   await expect(row).toHaveCount(0);
-});
-
-test('@F41 снятие последнего запрета страницы после ошибки и повтора', async ({ page }) => {
-  await session(page, 'admin');
-  let removed = false;
-  const item = {
-    id,
-    object_guid: guid,
-    login: 'ivan',
-    deleted_at: group.created_at,
-    deleted_by: guid,
-  };
-  await page.route('**/api/v1/ldap-tombstones?*', (r) => {
-    const second = new URL(r.request().url()).searchParams.get('offset') === '50';
-    const items = second ? (removed ? [] : [item]) : [{ ...item, login: 'anna-first' }];
-    return r.fulfill({ json: { items, total: removed ? 50 : 51 } });
-  });
-  await page.route('**/api/v1/ldap-tombstones/' + id, (r) => {
-    removed = true;
-    return r.fulfill({ status: 204 });
-  });
-  await page.route(
-    '**/api/v1/ldap-tombstones?*',
-    (r) => r.fulfill({ status: 500, json: { error: 'internal', request_id: 'list-error' } }),
-    { times: 1 },
-  );
-  await page.goto('/ldap-tombstones');
-  await expect(page.getByRole('alert')).toContainText('list-error');
-  await page.getByRole('button', { name: 'Обновить' }).click();
-  await page.getByRole('button', { name: 'Далее' }).click();
-  await expect(page.getByRole('table')).toContainText('ivan');
-  await page.getByText('Снять запрет').click();
-  await page.getByRole('dialog').getByText('Снять запрет', { exact: true }).click();
-  await expect(page.getByRole('table')).toContainText('anna-first');
 });
 
 test('@F41 поздняя проверка не видна после потери прав', async ({ page }) => {

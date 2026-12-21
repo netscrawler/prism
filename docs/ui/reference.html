@@ -109,7 +109,7 @@ body { margin: 0 }
 #prism-demo :is(button,input,select) { font: inherit; letter-spacing: inherit; font-feature-settings: inherit; min-width: 0; color: inherit; margin: 0 }
 #prism-demo button { appearance: none; background: none; border: 0; padding: 0; user-select: none }
 #prism-demo button:disabled { opacity: .48; cursor: default }
-#prism-demo :is(button,select,input):focus-visible { outline: 2px solid var(--orange); outline-offset: -2px }
+#prism-demo :is(button,a,select,input):focus-visible { outline: 2px solid var(--orange); outline-offset: -2px }
 #prism-demo :is(button,select,input) { accent-color: var(--orange) }
 #prism-demo :is(button,select,summary):not(:disabled) { cursor:pointer; touch-action: manipulation }
 #prism-demo .ic { width: 15px; height: 15px; flex-shrink: 0; vertical-align: middle; display: inline-block; stroke-width: 1.85 }
@@ -150,10 +150,16 @@ body { margin: 0 }
 #prism-demo .action:hover:not(:disabled) { filter:brightness(1.07) }
 #prism-demo .action.dangerous { background:var(--danger); color:#fff }
 #prism-demo .menuAnchor { position:relative }
-#prism-demo .menu { position:absolute; top:calc(100% + 6px); right:0; z-index:8; width:212px; border-radius:9px; border:1px solid var(--line); background:var(--raised); padding:5px; box-shadow:var(--shadow); font-size:12.5px }
-#prism-demo .menu button { display:flex; width:100%; align-items:center; gap:10px; border-radius:5px; min-height:34px; padding:4px 9px; text-align:left }
-#prism-demo .menu button:hover { background:var(--bg3) }
-#prism-demo .menu hr { height:1px; border:0; background:var(--rule); margin:4px 0 }
+#prism-demo .menu { position:absolute; top:calc(100% + 6px); right:0; z-index:8; width:230px; max-height:calc(100dvh - 60px); overflow:auto; overscroll-behavior:contain; border-radius:9px; border:1px solid var(--line); background:var(--raised); padding:5px; box-shadow:var(--shadow); font-size:12.5px }
+#prism-demo .menu :is(a,button) { color:inherit; font-weight:500; text-decoration:none; display:flex; width:100%; align-items:center; gap:9px; border-radius:5px; min-height:34px; padding:4px 9px; text-align:left }
+#prism-demo .menu :is(a,button):hover { background:var(--bg3) }
+#prism-demo .menu a[aria-current] { background:var(--hot); font-weight:600; box-shadow:inset 2px 0 var(--orange) }
+#prism-demo .menu a[aria-current] svg, #prism-demo .menu [aria-pressed=true] { color:var(--orange) }
+#prism-demo .menu [aria-pressed=true]:hover { color:var(--fg) }
+#prism-demo .menu [aria-pressed=true] svg { color:var(--orange) }
+#prism-demo .menu [aria-pressed=true]::after { content:""; width:6px; height:11px; border:solid var(--orange); border-width:0 2px 2px 0; transform:rotate(45deg); margin:0 4px 3px auto }
+#prism-demo .menu hr, #prism-demo .menu strong:not(:first-child) { border:0; border-top:1px solid var(--rule); margin:4px 0 0 }
+#prism-demo .menu hr { margin-bottom:4px }
 #prism-demo .menu strong { display:block; font-size:12px; padding:7px 9px; font-weight:600; color:var(--second) }
 #prism-demo .subbar { display:flex; background:var(--bg1); border-bottom:1px solid var(--rule); padding:0 10px 0 6px; gap:8px; align-items:center; min-height:42px; flex-wrap:wrap }
 #prism-demo .rail { display:flex; align-self:stretch; min-height:36px }
@@ -307,7 +313,6 @@ body { margin: 0 }
 #prism-demo .sidebar button[aria-current=page] { background:var(--hot); color:var(--fg); font-weight:600; box-shadow:inset 2px 0 var(--orange) }
 #prism-demo .sidebar button[aria-current=page] svg { color:var(--orange) }
 #prism-demo .sidebar button:hover { background:var(--bg2) }
-#prism-demo .sidebar hr { margin:9px 5px; border:0; height:1px; background:var(--rule) }
 #prism-demo .profileBody { min-width:0; padding:22px clamp(15px,2.4vw,36px) 25px; width:100%; max-width:1180px }
 #prism-demo .profileName { gap:12px; padding-bottom:18px; border-bottom:1px solid var(--rule); flex-wrap:wrap }
 #prism-demo .profileName .avatar { height:42px; width:42px; font-size:16px }
@@ -397,8 +402,6 @@ body { margin: 0 }
   #prism-demo .profile { grid-template-columns:minmax(0,1fr) }
   #prism-demo .sidebar { display:flex; gap:5px; padding:4px 8px; border-right:0; border-bottom:1px solid var(--rule) }
   #prism-demo .sidebar button { width:auto; font-size:12px }
-  #prism-demo .sidebar hr { align-self:center; width:1px; height:18px; margin:0 6px }
-  #prism-demo .sidebar [data-go=logout] { margin-left:auto }
   #prism-demo .summary td, #prism-demo .summary th { padding-inline:8px }
   #prism-demo .board { grid-template-columns:minmax(0,1.9fr) minmax(238px,1fr); gap:8px; padding:8px }
   #prism-demo .subbar { justify-content:space-between }
@@ -477,7 +480,7 @@ body { margin: 0 }
   #prism-demo .runs .ticks { padding-inline:0; font-size:10px; gap:1px }
 }
 @container (max-width:550px) {
-  #prism-demo .brand>span, #prism-demo .hideSmall, #prism-demo .sidebar hr, #prism-demo .status .extra, #prism-demo .status .sep { display:none }
+  #prism-demo .brand>span, #prism-demo .hideSmall, #prism-demo .status .extra, #prism-demo .status .sep { display:none }
   #prism-demo .entryBox .brand>span { display:inline }
   #prism-demo .board .summary .trendCol, #prism-demo .board:not([data-focus]) .trendCol { display:none }
   #prism-demo .summary td, #prism-demo .summary th { padding-inline:6px; font-size:11.5px }
@@ -505,8 +508,6 @@ body { margin: 0 }
   #prism-demo .sidebar button.hideSmall { display:none }
   #prism-demo .sidebar button { padding-inline:9px; gap:6px; font-size:12px }
   #prism-demo .sidebar .ic { width:14px }
-  #prism-demo .sidebar [data-go=logout] span { display:none }
-  #prism-demo .sidebar [data-go=logout] { justify-content:center }
   #prism-demo .sessions :is(th,td) { padding-inline:6px }
   #prism-demo .sessions .created { display:none }
   #prism-demo .sessions .client { text-align:left; font-size:12px }
@@ -517,8 +518,6 @@ body { margin: 0 }
   #prism-demo .sessions time { font-size:11px; white-space:normal }
   #prism-demo .sessions td:last-child { padding-inline:2px }
   #prism-demo .profileBody { padding:14px 12px 20px }
-  #prism-demo .profileName .push { margin-left:0 }
-  #prism-demo .profileName .control { margin-left:auto }
   #prism-demo .network { grid-template-columns:1fr 1fr; gap:30px 26px; padding:20px 6% }
   #prism-demo .node[data-node=sql], #prism-demo .node[data-node=report] { grid-column:1/3; grid-row:auto; width:62% }
   #prism-demo .nodeLabel { padding:6px 7px; gap:1px }
@@ -547,7 +546,7 @@ body { margin: 0 }
 }
 @container (max-width:415px) {
   #prism-demo .trail>span:first-child, #prism-demo .trail .parent, #prism-demo .trail .parentIcon, #prism-demo .wideOnly { display:none }
-  #prism-demo .select.date .ic:first-child, #prism-demo .sidebar [data-go=password] .ic { display:none }
+  #prism-demo .select.date .ic:first-child { display:none }
   #prism-demo .date select { padding-left:7px }
   #prism-demo .summary .metCol { display:none }
   #prism-demo .history .headingInfo { font-size:11px }
@@ -559,8 +558,11 @@ body { margin: 0 }
   #prism-demo .profileFacts .facts { column-gap:8px }
   #prism-demo .sessions .client { font-size:11.5px }
 }
+@media (max-width:767px) {
+  #prism-demo .menu :is(a,button), #prism-demo .menuAnchor .chip { min-width:44px; min-height:44px }
+}
 @media (pointer:coarse) {
-  #prism-demo :is(.square,.control,.chip,.action,.rail button,.sidebar button,.menu button,.select select,.form input,.tree button,.tree summary,.legend button,.summary td button,.client,.summary th button,.trail button) { min-height:44px }
+  #prism-demo :is(.square,.control,.chip,.action,.rail button,.sidebar button,.select select,.form input,.tree button,.tree summary,.legend button,.summary td button,.client,.summary th button,.trail button) { min-height:44px }
   #prism-demo :is(.square,.chip,.miniAct,.legend button) { min-width:44px }
   #prism-demo .panelHead .square { width:44px }
   #prism-demo .form .secret input { padding-right:54px }
@@ -764,21 +766,30 @@ SOFTWARE.
     <span class="parent">Отчёты</span><svg aria-hidden="true" class="ic sm muted parentIcon"><use href="#sbi-chevron-right"></use></svg><strong>Контроль SLA</strong>
   </div>
   <div class="push row">
-    <button class="square" id="sb-skin" aria-label="Светлая тема" title="Светлая тема">
+    <button class="square" id="sb-skin" hidden aria-label="Светлая тема" title="Светлая тема">
       <svg aria-hidden="true" class="ic"><use href="#sbi-sun"></use></svg>
     </button>
     <div class="menuAnchor" id="sb-anchor">
-      <button class="chip" id="sb-user" type="button" aria-expanded="false" aria-controls="sb-menu" aria-label="Профиль Анны Волковой">
+      <button class="chip" id="sb-user" type="button" aria-expanded="false" aria-controls="sb-menu" aria-label="Меню пользователя">
         <span class="avatar">АВ</span><span>Анна Волкова</span><svg aria-hidden="true" class="ic sm muted"><use href="#sbi-chevron-down"></use></svg>
       </button>
-      <div id="sb-menu" class="menu" hidden>
+      <nav id="sb-menu" class="menu" aria-label="Меню пользователя" hidden>
         <strong>Анна Волкова</strong>
-        <hr>
-        <button data-go="profile"><svg aria-hidden="true" class="ic"><use href="#sbi-user-round"></use></svg>Профиль и сеансы</button>
-        <button data-go="password"><svg aria-hidden="true" class="ic"><use href="#sbi-key-round"></use></svg>Сменить пароль</button>
+        <a href="#sb-profile" data-go="profile"><svg aria-hidden="true" class="ic"><use href="#sbi-user-round"></use></svg>Профиль</a>
+        <a href="#sb-password" data-go="password"><svg aria-hidden="true" class="ic"><use href="#sbi-key-round"></use></svg>Пароль</a>
+        <strong>Администрирование</strong>
+        <a href="#sb-users" data-go="users"><svg aria-hidden="true" class="ic"><use href="#sbi-user-round"></use></svg>Учётные записи</a>
+        <a href="#sb-groups" data-go="groups"><svg aria-hidden="true" class="ic"><use href="#sbi-lock"></use></svg>Группы доступа</a>
+        <a href="#sb-mappings" data-go="mappings"><svg aria-hidden="true" class="ic"><use href="#sbi-workflow"></use></svg>Сопоставления AD</a>
+        <a href="#sb-audit" data-go="audit"><svg aria-hidden="true" class="ic"><use href="#sbi-history"></use></svg>Аудит</a>
+        <a href="#sb-system" data-go="system"><svg aria-hidden="true" class="ic"><use href="#sbi-monitor"></use></svg>Состояние системы</a>
+        <strong>Тема</strong>
+        <button data-theme="light"><svg aria-hidden="true" class="ic"><use href="#sbi-sun"></use></svg>Светлая</button>
+        <button data-theme="dark"><svg aria-hidden="true" class="ic"><use href="#sbi-moon"></use></svg>Тёмная</button>
+        <button data-theme="system"><svg aria-hidden="true" class="ic"><use href="#sbi-monitor"></use></svg>Системная</button>
         <hr>
         <button data-go="logout"><svg aria-hidden="true" class="ic"><use href="#sbi-log-out"></use></svg>Выйти</button>
-      </div>
+      </nav>
     </div>
   </div>
 </header>
@@ -935,23 +946,23 @@ SOFTWARE.
     </dl>
   </main>
 </div>
-<main id="sb-settings" class="profile" hidden aria-label="Профиль и безопасность">
+<main id="sb-settings" class="profile" hidden aria-label="Настройки кабинета">
   <nav class="sidebar" aria-label="Навигация кабинета">
     <button data-go="report" aria-label="К отчёту"><svg aria-hidden="true" class="ic"><use href="#sbi-layout-dashboard"></use></svg>Отчёт</button>
     <button data-go="graph" class="hideSmall"><svg aria-hidden="true" class="ic"><use href="#sbi-workflow"></use></svg>Схема</button>
     <button data-go="run" class="hideSmall"><svg aria-hidden="true" class="ic"><use href="#sbi-history"></use></svg>Запуск</button>
-    <hr>
-    <button data-go="profile"><svg aria-hidden="true" class="ic"><use href="#sbi-user-round"></use></svg>Профиль</button>
-    <button data-go="password"><svg aria-hidden="true" class="ic"><use href="#sbi-key-round"></use></svg>Пароль</button>
-    <button data-go="logout" aria-label="Выйти"><svg aria-hidden="true" class="ic"><use href="#sbi-log-out"></use></svg><span>Выйти</span></button>
   </nav>
   <div class="profileBody">
     <p id="sb-flash" class="flash" role="status" hidden></p>
+    <section id="sb-users" hidden><h1>Учётные записи</h1><p>Анна Волкова · Администратор</p></section>
+    <section id="sb-groups" hidden><h1>Группы доступа</h1><p>Поддержка</p><p>Аналитика</p></section>
+    <section id="sb-mappings" hidden><h1>Сопоставления AD</h1><p>Нет сопоставлений</p></section>
+    <section id="sb-audit" hidden><h1>Аудит</h1><p>19 декабря 2026, 09:00 МСК · Вход в кабинет · Анна Волкова</p></section>
+    <section id="sb-system" hidden><h1>Состояние системы</h1><p>База данных доступна</p><p>LDAP отключён</p></section>
     <section id="sb-profile">
       <header class="row profileName">
         <span class="avatar" aria-hidden="true">АВ</span>
         <div><h1>Анна Волкова</h1><p>anna.volkova</p></div>
-        <button class="control push" data-go="password"><svg aria-hidden="true" class="ic sm"><use href="#sbi-key-round"></use></svg>Сменить пароль</button>
       </header>
       <div class="profileFacts">
         <section>
@@ -965,8 +976,8 @@ SOFTWARE.
         <section>
           <h2>Доступ</h2>
           <dl class="facts">
-            <dt>Роль</dt><dd>Редактор</dd>
-            <dt>Полномочия</dt><dd>Публикация отчётов</dd>
+            <dt>Роль</dt><dd>Администратор</dd>
+            <dt>Полномочия</dt><dd>Все</dd>
             <dt>Группы</dt><dd>Поддержка, Аналитика</dd>
           </dl>
         </section>
@@ -1031,7 +1042,7 @@ SOFTWARE.
   let busyTimer;
   const show = (name, yes) => { get(name).hidden = !yes };
   const announce = msg => { get('live').textContent = msg };
-  const nameOf = key => ({report:'Отчёт',graph:'Схема',run:'Запуск',profile:'Профиль',password:'Смена пароля',login:'Вход'})[key];
+  const nameOf = key => ({report:'Отчёт',graph:'Схема',run:'Запуск',profile:'Профиль',login:'Вход'})[key] ?? get(key).querySelector('h1').textContent;
   const arrays = (len, getValue) => Array.from({length:len}, (_,i) => getValue(i));
   const totalOf = (arr,key) => arr.reduce((sum,row) => sum + row[key],0);
   const zip = (rows, label) => {
@@ -1353,10 +1364,14 @@ const sessions = [
   function toggleMenu(visible){
     show('menu',visible);
     get('user').setAttribute('aria-expanded',String(visible));
+    if(visible) get('menu').querySelector('a').focus();
   }
-  function setTheme(theme) {
-    root.dataset.skin=theme;
-    const dark=theme==='dark';
+  const lightOS=matchMedia('(prefers-color-scheme: light)');
+  function setTheme(mode) {
+    lightOS.onchange=mode==='system'?()=>setTheme('system'):null;
+    const dark=mode==='system'?!lightOS.matches:mode==='dark';
+    root.dataset.skin=dark?'dark':'light';
+    all('[data-theme]').forEach(button=>button.setAttribute('aria-pressed',String(button.dataset.theme===mode)));
     get('skin').innerHTML=icon(dark?'sun':'moon');
     const label=dark?'Светлая тема':'Тёмная тема';
     get('skin').setAttribute('aria-label',label);
@@ -1368,7 +1383,7 @@ const sessions = [
       graph:'4 узла, 3 связи',run:'4 из 4 узлов выполнены',
       profile:'Сеансов: '+(sessions.length-closedSessions.length),password:'Локальная учётная запись',login:''
     }[page];
-    get('state').textContent=msg;
+    get('state').textContent=msg??'Администрирование';
   }
   function noun(value){
     const t=value%10;
@@ -1386,16 +1401,18 @@ const sessions = [
     toggleMenu(false);
     clearTimeout(busyTimer);
     get('apply').disabled=false;
-    const settings=page==='profile'||page==='password';
+    const settings=get('settings').contains(get(page));
     const logged=page!=='login';
     for (const id of ['brand','sep','path','anchor','status']) show(id,logged);
+    show('skin',!logged);
     show('work',logged&&!settings);
     show('settings',settings);
     show('login',!logged);
     show('filters',page==='report');
     show('graph-tools',page==='graph');
     show('run-tools',page==='run');
-    for (const id of ['profile','password','report','graph','run']) show(id,id===page);
+    all('.profileBody > section').forEach(section=>section.hidden=section!==get(page));
+    for (const id of ['report','graph','run']) show(id,id===page);
     get('bar').classList.toggle('authBar',!logged);
     get('path').innerHTML=settings
       ? '<button data-go="report" class="parent">'+icon('arrow-left','sm')+'К отчёту</button><span class="sep parentIcon"></span><strong>'+nameOf(page)+'</strong>'
@@ -1472,10 +1489,15 @@ const sessions = [
   document.addEventListener('pointerdown',e=>{ if(!get('anchor').contains(e.target))toggleMenu(false) });
   get('anchor').addEventListener('focusout',e=>{ if(e.relatedTarget&&!get('anchor').contains(e.relatedTarget))toggleMenu(false) });
   root.addEventListener('click',e=>{
-    const button=e.target.closest('button');
+    const button=e.target.closest('button,a[data-go]');
     if(!button)return;
     const d=button.dataset;
-    if(d.go) {
+    if(d.theme) {
+      setTheme(d.theme);
+      toggleMenu(false);
+      get('user').focus();
+    } else if(d.go) {
+      e.preventDefault();
       navigate(d.go);
       if(!button.getClientRects().length){
         if(page==='login')get('login').querySelector('button[data-go="enter"]').focus({preventScroll:true});

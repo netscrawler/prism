@@ -1,3 +1,4 @@
+import { avatar } from './account-menu';
 import { expect, test, type Page, type Route } from '@playwright/test';
 import type { Me } from '../src/shared/api';
 import { id, session } from './lua-fixture';
@@ -27,7 +28,7 @@ const roles: [Me['role'], Me['permissions']][] = [
 ];
 
 for (const [role, permissions] of roles) {
-  test(`@F43 меню и прямые ссылки · ${[role, ...permissions].join(' ')}`, async ({ page }) => {
+  test(`@F43 @R02 меню и прямые ссылки · ${[role, ...permissions].join(' ')}`, async ({ page }) => {
     const admin = role === 'admin';
     const edit = role !== 'viewer';
     const delivery = admin || permissions.includes('manage_delivery');
@@ -60,8 +61,6 @@ for (const [role, permissions] of roles) {
     await expect(empty).toBeVisible();
     const menu = page.getByRole('navigation', { name: 'Навигация кабинета' });
     await expect(menu.getByRole('link')).toHaveText([
-      'Профиль',
-      'Пароль',
       'Отчёты',
       ...(edit
         ? [
@@ -75,17 +74,39 @@ for (const [role, permissions] of roles) {
           ]
         : []),
       'Запуски',
-      ...(admin
-        ? [
-            'Учётные записи',
-            'Группы доступа',
-            'Сопоставления AD',
-            'Запреты входа',
-            'Аудит',
-            'Состояние системы',
-          ]
-        : []),
     ]);
+    await expect(menu.getByRole('button', { name: 'Выйти' })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: /тема$/i })).toHaveCount(0);
+    await avatar(page).click();
+    await expect(page.getByText('Администрирование', { exact: true })).toHaveCount(admin ? 1 : 0);
+    for (const [label, path] of [
+      ['Профиль', '/profile'],
+      ['Пароль', '/password'],
+    ] as const) {
+      await expect(page.getByRole('link', { name: label, exact: true })).toHaveAttribute(
+        'href',
+        path,
+      );
+    }
+    for (const [label, path] of [
+      ['Учётные записи', '/users'],
+      ['Группы доступа', '/groups'],
+      ['Сопоставления AD', '/ldap-mappings'],
+      ['Аудит', '/audit'],
+      ['Состояние системы', '/system'],
+    ] as const) {
+      const link = page.getByRole('link', { name: label, exact: true });
+      if (admin) await expect(link).toHaveAttribute('href', path);
+      else await expect(link).toHaveCount(0);
+    }
+    for (const name of ['Тёмная', 'Светлая', 'Системная']) {
+      await expect(page.getByRole('button', { name, exact: true })).toHaveAttribute(
+        'aria-pressed',
+        String(name === 'Тёмная'),
+      );
+    }
+    await expect(page.getByRole('button', { name: 'Выйти', exact: true })).toBeVisible();
+    await page.keyboard.press('Escape');
     await expect(page.getByRole('link', { name: 'Создать отчёт' })).toHaveCount(edit ? 1 : 0);
 
     await page.goto('/recipients/new');

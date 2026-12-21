@@ -1,4 +1,6 @@
 import { expect, test } from '@playwright/test';
+import { contracts } from './contracts';
+import { accountAction, accountLink, avatar } from './account-menu';
 import type { Me } from '../src/shared/api';
 
 const editor: Me = {
@@ -32,24 +34,24 @@ test('@F06 клавиатура и меню поверх формы на тел�
   await expect(menu).toBeVisible();
   await menu.focus();
   await page.keyboard.press('Enter');
-  const profile = page.getByRole('link', { name: 'Профиль', exact: true });
-  await expect(profile).toBeFocused();
-  await expect(profile).toHaveCSS('outline-width', '2px');
-  expect((await profile.boundingBox())!.height).toBeGreaterThanOrEqual(44);
-  await expect(page.getByRole('link', { name: 'Пароль' })).toHaveAttribute('aria-current', 'page');
+  const reports = page.getByRole('link', { name: 'Отчёты', exact: true });
+  await expect(reports).toBeFocused();
+  await expect(reports).toHaveCSS('outline-width', '2px');
+  expect((await reports.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+  await expect(page.getByRole('link', { name: 'Пароль' })).toHaveCount(0);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(360);
   await page.keyboard.press('Escape');
   await expect(menu).toBeFocused();
-  await page.getByRole('button', { name: 'Светлая тема' }).click();
+  await accountAction(page, 'Светлая');
   await page.setViewportSize({ width: 1280, height: 720 });
-  await expect(profile).toBeVisible();
+  await expect(reports).toBeVisible();
   await page.getByRole('button', { name: 'Свернуть меню' }).click();
-  await expect(profile).toBeHidden();
+  await expect(reports).toBeHidden();
   await expect(current).toHaveValue('черновик');
   await page.setViewportSize({ width: 360, height: 800 });
   await menu.press('Space');
   await page.keyboard.press('Enter');
-  await expect(page).toHaveURL(/\/profile$/);
+  await expect(page).toHaveURL(/\/reports$/);
   await expect(page.getByRole('dialog')).toBeHidden();
 });
 
@@ -99,14 +101,18 @@ test('@F06 назад восстанавливает фокус, смена до
 }) => {
   await page.setViewportSize({ width: 360, height: 480 });
   await page.goto('/profile');
-  const change = page.getByRole('link', { name: 'Сменить пароль' });
-  await change.focus();
+  await expect(page.getByText('Аналитика')).toBeVisible();
+  const change = avatar(page);
+  await change.click();
+  const password = page.getByRole('link', { name: 'Пароль', exact: true });
+  await password.focus();
   await page.evaluate(() => window.scrollTo(0, 35));
-  await change.press('Enter');
+  await password.press('Enter');
   await expect(page.getByRole('heading', { name: 'Смена пароля' })).toBeVisible();
   await page.goBack();
   await expect(change).toBeFocused();
   await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(35);
+
   await page.goForward();
   await expect(page.getByRole('heading', { name: 'Смена пароля' })).toBeVisible();
   let release!: () => void;
@@ -138,7 +144,7 @@ test('@F06 назад восстанавливает фокус, смена до
   await expect(change).not.toBeFocused();
 });
 
-test('@F06 разрешённая цель входа открывается только с актуальными правами', async ({ page }) => {
+test('@F06 @R02 закладка пароля учитывает источник учётки', async ({ page }) => {
   await page.addInitScript(() => history.replaceState({ usr: { returnTo: '/password' } }, ''));
   await page.goto('/login');
   await expect(page.getByRole('heading', { name: 'Смена пароля' })).toBeVisible();
@@ -146,8 +152,9 @@ test('@F06 разрешённая цель входа открывается т�
     route.fulfill({ json: { ...editor, source: 'ldap' } }),
   );
   await page.goto('/login');
-  await expect(page).toHaveURL(/\/reports$/);
-  await expect(page.getByRole('link', { name: 'Пароль' })).toHaveCount(0);
+  await expect(page).toHaveURL('/password');
+  await expect(page.getByText(/корпоративн/i)).toBeVisible();
+  await expect(page.locator('input[type=password]')).toHaveCount(0);
 });
 
 test('@F06 при потере модуля страницы остаётся доступно обновление', async ({ page }) => {
@@ -165,7 +172,7 @@ test('@F06 модуль профиля не нужен для ввода пар�
   await page.goto('/password');
   const current = page.getByLabel('Текущий пароль', { exact: true });
   await current.fill('черновик');
-  await page.getByRole('button', { name: 'Светлая тема' }).click();
+  await accountAction(page, 'Светлая');
   await expect(current).toHaveValue('черновик');
   expect(profileRequests).toEqual([]);
 });
@@ -188,6 +195,7 @@ test('@R01 возврат фокуса и клики вне команд сох�
     await page.route('**/api/v1/' + path + '*', (r) =>
       r.fulfill({ json: { items: [item], total: 1, limit: 50, offset: 0 } }),
     );
+  await contracts(page);
   await page.goto('/reports/new');
   const json = page.getByRole('button', { name: 'JSON', exact: true });
   await json.click();
@@ -211,7 +219,7 @@ test('@R01 возврат фокуса и клики вне команд сох�
       await page.mouse.click(850, 760);
       await page.mouse.dblclick(850, 760);
       if (dirty) {
-        await page.getByRole('button', { name: 'Выйти', exact: true }).click();
+        await accountAction(page, 'Выйти');
         await page.getByRole('button', { name: 'Отмена', exact: true }).dblclick();
         await expect(page.getByRole('dialog')).toHaveCount(0);
       }
@@ -222,3 +230,105 @@ test('@R01 возврат фокуса и клики вне команд сох�
     }
   }
 });
+
+test('@R02 аватар раскрывает меню без перехода, Escape возвращает фокус', async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 800 });
+  await page.goto('/password');
+  const menu = avatar(page);
+  await menu.press('Enter');
+  await expect(page).toHaveURL('/password');
+  await expect(menu).toHaveAttribute('aria-expanded', 'true');
+  const profile = page.getByRole('link', { name: 'Профиль', exact: true });
+  await expect(profile).toBeFocused();
+  await expect(profile).toHaveCSS('outline-width', '2px');
+  await page.keyboard.press('Tab');
+  const password = page.getByRole('link', { name: 'Пароль', exact: true });
+  await expect(password).toBeFocused();
+  await expect(password).toHaveAttribute('aria-current', 'page');
+  for (const item of [
+    menu,
+    profile,
+    password,
+    page.getByRole('button', { name: 'Системная' }),
+    page.getByRole('button', { name: 'Выйти' }),
+  ]) {
+    const box = await item.boundingBox();
+    expect(box!.height).toBeGreaterThanOrEqual(44);
+    expect(box!.width).toBeGreaterThanOrEqual(44);
+  }
+  await page.keyboard.press('Escape');
+  await expect(menu).toBeFocused();
+  await expect(menu).toHaveAttribute('aria-expanded', 'false');
+  await menu.press('Enter');
+  await expect(profile).toBeFocused();
+  await profile.press('Shift+Tab');
+  await expect(menu).toBeFocused();
+  await page.keyboard.press('Shift+Tab');
+  await expect(menu).toHaveAttribute('aria-expanded', 'false');
+  await menu.press('Enter');
+  await expect(profile).toBeFocused();
+  await page.getByRole('button', { name: 'Выйти' }).press('Tab');
+  await expect(menu).toHaveAttribute('aria-expanded', 'false');
+  await expect(page.getByLabel('Текущий пароль', { exact: true })).toBeFocused();
+  await accountLink(page, 'Профиль');
+  await expect(page).toHaveURL('/profile');
+  await expect(page.getByRole('link', { name: 'Сменить пароль' })).toHaveCount(0);
+  await accountLink(page, 'Пароль');
+  await expect(page.getByLabel('Текущий пароль', { exact: true })).toBeVisible();
+});
+
+test('@R02 после снижения роли открытое меню не даёт перейти к администрированию', async ({
+  page,
+}) => {
+  await page.route('**/api/v1/auth/me', (r) => r.fulfill({ json: { ...editor, role: 'admin' } }), {
+    times: 1,
+  });
+  await page.route('**/api/v1/reports?*', (r) => r.fulfill({ json: { items: [], total: 0 } }));
+  const requests: string[] = [];
+  page.on('request', (req) => {
+    if (req.url().includes('/api/v1/users')) requests.push(req.url());
+  });
+  await page.goto('/profile');
+  await avatar(page).click();
+  const users = page.getByRole('link', { name: 'Учётные записи' });
+  await expect(users).toBeVisible();
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await expect(page.getByText('Редактор', { exact: true })).toBeVisible();
+  await expect(avatar(page)).toHaveAttribute('aria-expanded', 'false');
+  await avatar(page).click();
+  await expect(users).toHaveCount(0);
+  await page.goto('/users');
+  await expect(page).toHaveURL('/reports');
+  expect(requests).toEqual([]);
+});
+
+for (const role of ['viewer', 'editor', 'admin']) {
+  test(
+    '@R02 только системный режим следует теме ОС, ввод сохраняется · ' + role,
+    async ({ page }) => {
+      await page.route('**/api/v1/auth/me', (r) => r.fulfill({ json: { ...editor, role } }));
+      await page.emulateMedia({ colorScheme: 'light' });
+      await page.goto('/password');
+      const current = page.getByLabel('Текущий пароль', { exact: true });
+      await current.fill('черновик');
+      const scheme = (value: string) =>
+        expect(page.locator('html')).toHaveAttribute('data-mantine-color-scheme', value);
+      await scheme('dark');
+      await accountAction(page, 'Системная');
+      await scheme('light');
+      await page.emulateMedia({ colorScheme: 'dark' });
+      await scheme('dark');
+      await page.emulateMedia({ colorScheme: 'light' });
+      await scheme('light');
+      await accountAction(page, 'Тёмная');
+      await scheme('dark');
+      await page.emulateMedia({ colorScheme: 'dark' });
+      await page.emulateMedia({ colorScheme: 'light' });
+      await scheme('dark');
+      await accountAction(page, 'Светлая');
+      await page.emulateMedia({ colorScheme: 'dark' });
+      await scheme('light');
+      await expect(current).toHaveValue('черновик');
+    },
+  );
+}

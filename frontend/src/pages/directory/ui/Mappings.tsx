@@ -1,7 +1,6 @@
 import { Plus } from 'lucide-react';
 import { Link } from 'react-router';
 import { can, useSessionState } from '../../../entities/session';
-import { listLdapMappings, type LdapMapping } from '../../../shared/api';
 import { linkTo } from '../../../shared/routes';
 import { RequestId } from '../../../shared/ui/RequestId';
 import styles from '../../../shared/ui/Resource.module.css';
@@ -38,9 +37,7 @@ function MappingList() {
               )}
             </div>
           )}
-          <DirectoryList<LdapMapping>
-            resource="ldap-mappings"
-            load={listLdapMappings}
+          <DirectoryList
             action={(remember) => (
               <Link
                 id="create-mapping"
@@ -53,7 +50,6 @@ function MappingList() {
                 Создать сопоставление
               </Link>
             )}
-            empty="Сопоставлений пока нет."
             onRefresh={() => void groups.refetch()}
           >
             {(rows, remember) => (

@@ -38,7 +38,6 @@ export const paths = [
   '/runs',
   '/runs/:id',
   ...sections.flatMap((section) => [`/${section}`, `/${section}/new`, `/${section}/:id`] as const),
-  '/ldap-tombstones',
   '/audit',
   '/system',
 ] as const;

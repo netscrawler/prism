@@ -18,7 +18,7 @@ const access = {
 export type Action = keyof typeof access | 'password' | Me['permissions'][number];
 
 export function can(me: Me, action: Action): boolean {
-  if (action === 'password') return me.source === 'local';
+  if (action === 'password') return me.source === 'local' || me.source === 'ldap';
   if (me.must_change_password) return false;
   if (me.role === 'admin') return true;
   if (action === 'manage_delivery' || action === 'publish_reports') {

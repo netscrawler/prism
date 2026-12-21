@@ -1,3 +1,5 @@
+import { contracts } from './contracts';
+import { accountAction, accountLink } from './account-menu';
 import { expect, test, type Route } from '@playwright/test';
 import type { Me } from '../src/shared/api';
 
@@ -158,7 +160,7 @@ test('@F04 запоздалый профиль не меняет права и C
     await expect(page.getByText(firstAccount.email, { exact: true })).toHaveCount(0);
     await expect(page.getByText('Управление доставкой', { exact: true })).toBeVisible();
     await expect(page.getByText('Публикация отчётов', { exact: true })).toHaveCount(0);
-    await page.getByRole('button', { name: 'Выйти', exact: true }).click();
+    await accountAction(page, 'Выйти');
     await expect(page.getByRole('button', { name: 'Войти', exact: true })).toBeVisible();
     await expect(secondProfile).toHaveCount(0);
   } finally {
@@ -370,7 +372,7 @@ test('@F04 csrf_failed обновляет профиль и ждёт ручно�
   expect(attempts).toBe(2);
 });
 
-test('@F04 при ошибке выхода скрывает данные до проверки, ждёт ручного выхода и проверяет историю', async ({
+test('@F04 @R02 при ошибке выхода скрывает данные до проверки, ждёт ручного выхода и проверяет историю', async ({
   page,
 }) => {
   let active = true;
@@ -397,13 +399,12 @@ test('@F04 при ошибке выхода скрывает данные до �
     return route.fulfill({ status: 204 });
   });
   await page.goto('/profile');
-  const quit = page.getByRole('button', { name: 'Выйти', exact: true });
   const email = page.getByText(firstAccount.email, { exact: true });
-  await page.getByRole('link', { name: 'Сменить пароль' }).click();
+  await accountLink(page, 'Пароль');
   await page.goBack();
   await expect(email).toBeVisible();
 
-  await quit.click();
+  await accountAction(page, 'Выйти');
   await expect(email).toHaveCount(0);
   await expect.poll(() => Boolean(checkAfterError)).toBe(true);
   expect(attempts).toBe(1);
@@ -411,7 +412,7 @@ test('@F04 при ошибке выхода скрывает данные до �
   await expect(page.getByRole('alert')).toContainText('Не удалось подтвердить выход.');
   await expect(page.getByText('uncertain-logout', { exact: true })).toBeVisible();
   await expect(email).toBeVisible();
-  await quit.click();
+  await accountAction(page, 'Выйти');
   await expect(page).toHaveURL(/\/login$/);
   await page.goForward();
   await expect(page).toHaveURL(/\/password$/);
@@ -477,6 +478,7 @@ test('@F04 сообщение о неподтверждённом отзыве �
 });
 
 test('@R01 сбой проверки скрывает буфер, смена владельца удаляет его', async ({ page }) => {
+  await contracts(page);
   let current = firstAccount;
   await page.route(mePath, (r) => r.fulfill({ json: current }));
   await page.goto('/reports/new');
@@ -511,4 +513,15 @@ test('@R01 сбой проверки скрывает буфер, смена в�
   await page.getByText('JSON', { exact: true }).click();
   await expect(source).not.toHaveValue('private-draft');
   expect(await page.locator('body').getAttribute('data-leaked')).toBeNull();
+});
+
+test('@R02 ошибка выхода видна и на неизвестной странице', async ({ page }) => {
+  await page.route(mePath, (r) =>
+    r.fulfill({ json: { ...firstAccount, must_change_password: true } }),
+  );
+  await page.route('**/api/v1/auth/logout', (r) => r.fulfill({ status: 503 }));
+  await page.goto('/ldap-tombstones');
+  await expect(page.getByRole('heading', { name: 'Страница не найдена' })).toBeVisible();
+  await accountAction(page, 'Выйти');
+  await expect(page.getByRole('alert')).toContainText('Не удалось подтвердить выход.');
 });

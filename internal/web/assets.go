@@ -85,7 +85,6 @@ func AppHandler(bundle fs.FS) http.Handler {
 			"/password",
 			"/profile",
 			"/reports/new",
-			"/ldap-tombstones",
 			"/audit",
 			"/system":
 			known = true

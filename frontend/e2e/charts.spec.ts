@@ -1,3 +1,4 @@
+import { accountAction } from './account-menu';
 import { expect, test, type Page } from '@playwright/test';
 import charts from '../../internal/export/layout/testdata/valid/charts.json' with { type: 'json' };
 import { contracts, openEditor } from './contracts';
@@ -78,7 +79,7 @@ test('@F25 собрать 14 видов по контрольному макет
         await choose('Формат значения', 'percent');
         await choose('Поле формата', 'revenue');
         await expect(button(page, 'Добавить формат')).toBeDisabled();
-        await button(page, 'Светлая тема').click();
+        await accountAction(page, 'Светлая');
         await expect(page.getByLabel('Цвет серии')).toHaveValue('blue');
       }
       if ('legend' in chart && chart.legend) await choose('Легенда', chart.legend);

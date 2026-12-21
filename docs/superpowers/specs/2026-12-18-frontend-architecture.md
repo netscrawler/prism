@@ -83,7 +83,7 @@ frontend/
 | `/reports/:id/versions` и снимки DSL | `report-versions` |
 | `/reports/:id/access`, `/reports/:id/links` | `report-access` |
 | `/runs` и `/runs/:id` | `runs` и `run-details` соответственно |
-| `/ldap-mappings`, `/ldap-tombstones` | `directory` |
+| `/ldap-mappings` | `directory` |
 
 У остальных разделов имя слайса совпадает с первым сегментом адреса. Так, `/connections`, `/connections/new` и `/connections/:id` обслуживает `pages/connections`. Из журнала к историческому узлу ведёт ссылка с ID отчёта, номером версии и ID узла. Журналу не требуется импортировать редактор.
 

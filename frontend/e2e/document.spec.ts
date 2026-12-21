@@ -1,3 +1,4 @@
+import { accountAction, avatar } from './account-menu';
 import { contracts } from './contracts';
 import { test, expect, type Route } from '@playwright/test';
 
@@ -372,4 +373,36 @@ test('@R01 сохранение при замене из каталога отк
   await page.getByRole('dialog').getByText('Сохранить', { exact: true }).click();
   await expect(title).toHaveValue('Проверка');
   await expect(page.getByText('Сохранить версию', { exact: true })).toBeVisible();
+});
+
+test('@R02 отмена выхода сохраняет черновик, подтверждение завершает сеанс один раз', async ({
+  page,
+}) => {
+  let calls = 0;
+  await page.route('**/api/v1/auth/logout', (r) => {
+    calls++;
+    return r.fulfill({ status: 204 });
+  });
+  await page.route('**/api/v1/auth/me', (r) =>
+    r.fulfill(calls ? { status: 401, json: { error: 'unauthorized' } } : { json: me }),
+  );
+  await page.goto('/reports/new');
+  const title = page.getByLabel('Заголовок', { exact: true });
+  await title.fill('Проверка');
+  await accountAction(page, 'Выйти');
+  const dialog = page.getByRole('dialog');
+  await expect(dialog).toContainText('изменения отчёта');
+  const cancel = dialog.getByRole('button', { name: 'Отмена' });
+  await expect(cancel).toBeFocused();
+  await cancel.click();
+  await expect(avatar(page)).toBeFocused();
+  expect(calls).toBe(0);
+  await expect(title).toHaveValue('Проверка');
+  await accountAction(page, 'Выйти');
+  await dialog.getByRole('button', { name: 'Выйти', exact: true }).click();
+  await expect(page).toHaveURL('/login');
+  await page.goto('/reports/new');
+  await expect(page.getByRole('button', { name: 'Войти', exact: true })).toBeVisible();
+  await expect(title).toHaveCount(0);
+  expect(calls).toBe(1);
 });

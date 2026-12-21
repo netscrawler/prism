@@ -1,3 +1,4 @@
+import { accountAction } from './account-menu';
 import { expect, test, type Page } from '@playwright/test';
 import { contracts, openEditor } from './contracts';
 
@@ -85,7 +86,7 @@ test('@F24 доля, пустые значения и число строк ме
   await page.getByLabel('Таблица мини-графика').selectOption('trend');
   await page.getByLabel('Поле X').fill('day');
   await page.getByLabel('Поле Y').fill('amount');
-  await page.getByLabel('Светлая тема').click();
+  await accountAction(page, 'Светлая');
   await expect(format).toHaveValue('percent');
   expect((await blocks(page))[0]).toMatchObject({
     format: 'percent',

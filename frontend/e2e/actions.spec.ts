@@ -1,3 +1,4 @@
+import { accountAction } from './account-menu';
 import { expect, test, type Page, type Route } from '@playwright/test';
 
 const me = {
@@ -323,4 +324,20 @@ test('@F14 опасная схема отклонена, при блокиров
   await expect(link).toHaveAttribute('target', '_blank');
   await expect(link).toHaveAttribute('rel', /noreferrer/);
   expect(await attempts.jsonValue()).toEqual([url]);
+});
+
+test('@R02 смена темы кабинета сохраняет палитру готового HTML', async ({ page }) => {
+  await page.route('**/api/v1' + version, (r) =>
+    r.fulfill({
+      contentType: 'text/html; charset=utf-8',
+      body: '<body style="background:#123456;color:#fff">Снимок</body>',
+    }),
+  );
+  await page.goto(version);
+  const body = page.frameLocator('iframe').locator('body');
+  await expect(body).toHaveCSS('background-color', 'rgb(18, 52, 86)');
+  await accountAction(page, 'Светлая');
+  await expect(page.locator('html')).toHaveAttribute('data-mantine-color-scheme', 'light');
+  await expect(body).toHaveCSS('background-color', 'rgb(18, 52, 86)');
+  await expect(body).toHaveCSS('color', 'rgb(255, 255, 255)');
 });

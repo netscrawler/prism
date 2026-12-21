@@ -183,7 +183,7 @@ button {
 }
 
 .identity {
-  text-decoration: none;
+  margin-left: auto;
   color: var(--fg);
   max-width: 192px;
   height: 30px;
@@ -195,10 +195,51 @@ button {
   font-weight: 600;
 }
 
-.identity > :last-child {
+.identity > :nth-child(2) {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.account {
+  position: fixed;
+  inset: 45px 14px auto auto;
+  margin: 0;
+  box-sizing: border-box;
+  width: min(230px, 100vw - 28px);
+  max-height: calc(100dvh - 56px);
+  overflow: auto;
+  overscroll-behavior: contain;
+  border-radius: 9px;
+  border: 1px solid var(--line);
+  padding: 5px;
+  color: var(--fg);
+  background: var(--raised);
+  box-shadow: var(--shadow);
+}
+
+.account strong {
+  display: block;
+  font-size: 12px;
+  color: var(--second);
+  padding: 7px 9px;
+  overflow-wrap: anywhere;
+  font-weight: 600;
+}
+
+.account strong:not(:first-child),
+.account hr {
+  margin: 4px 0 0;
+  border: 0;
+  border-top: 1px solid var(--rule);
+}
+
+.account hr {
+  margin-bottom: 4px;
+}
+
+.account [aria-pressed] svg:last-child:not(:first-child) {
+  margin-left: auto;
 }
 
 .entryHeader {
@@ -230,7 +271,8 @@ button {
   border-right: 1px solid var(--rule);
 }
 
-.sidebar :is(a, button) {
+.sidebar a,
+.account :is(a, button) {
   display: flex;
   align-items: center;
   justify-content: flex-start;
@@ -247,17 +289,30 @@ button {
   font-weight: 500;
 }
 
-.sidebar :is(a, button):hover {
+.account :is(a, button) {
+  color: var(--fg);
+  box-sizing: border-box;
+  padding: 4px 9px;
+}
+.account :is(a, button):hover {
+  background: var(--bg3);
+}
+
+.sidebar a:hover {
   background: var(--bg2);
 }
-.sidebar a[aria-current] {
+.sidebar a[aria-current],
+.account a[aria-current] {
   background: color-mix(in srgb, var(--orange) 13%, transparent);
   color: var(--fg);
   font-weight: 600;
   box-shadow: inset 2px 0 var(--orange);
 }
 
-.sidebar a[aria-current] svg {
+.sidebar a[aria-current] svg,
+.account a[aria-current] svg,
+.account [aria-pressed='true']:not(:hover),
+.account [aria-pressed='true'] svg {
   color: var(--orange);
 }
 
@@ -352,7 +407,8 @@ body:has(.drawer[open]) {
 
 @media (max-width: 767px) {
   :where(button, summary, a),
-  .sidebar :is(a, button) {
+  .sidebar a,
+  .account :is(a, button) {
     min-height: 44px;
     min-width: 44px;
   }
@@ -367,11 +423,14 @@ body:has(.drawer[open]) {
   .header {
     padding: 0 10px;
   }
+  .account {
+    inset: 50px 10px auto auto;
+  }
   .identity {
     padding: 0 2px;
     border-radius: 50%;
   }
-  .identity > :last-child {
+  .identity > :not(:first-child) {
     display: none;
   }
 }

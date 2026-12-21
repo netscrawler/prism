@@ -4,7 +4,7 @@ import { createMemoryRouter, RouterProvider, useLocation } from 'react-router';
 import { expect, it, vi } from 'vitest';
 import { createSession, useListReturn } from '../entities/session';
 import type { Me } from '../shared/api';
-import { NotFound, permittedPage } from './Router';
+import { navigation, NotFound, permittedPage } from './Router';
 
 vi.hoisted(() => vi.stubGlobal('location', new URL('https://cabinet.test/')));
 
@@ -149,7 +149,6 @@ it.each([
   '/ldap-mappings',
   '/ldap-mappings/new',
   '/ldap-mappings/00000000-0000-4000-8000-000000000002',
-  '/ldap-tombstones',
   '/audit',
   '/system',
   '/groups/new',
@@ -158,4 +157,22 @@ it.each([
   expect(permittedPage(path, { ...editor, role: 'admin' })?.action).toBe('administration');
   expect(permittedPage(path, editor)).toBeUndefined();
   expect(permittedPage(path, { ...editor, role: 'viewer' })).toBeUndefined();
+});
+
+it('исключает страницу запретов даже для администратора', () => {
+  expect(permittedPage('/ldap-tombstones', { ...editor, role: 'admin' })).toBeUndefined();
+});
+
+it('в боковой панели остаются только рабочие разделы', () => {
+  expect(navigation.map(({ path }) => path)).toEqual([
+    '/reports',
+    '/connections',
+    '/secrets',
+    '/recipients',
+    '/crons',
+    '/alert-rules',
+    '/chats',
+    '/scripts',
+    '/runs',
+  ]);
 });

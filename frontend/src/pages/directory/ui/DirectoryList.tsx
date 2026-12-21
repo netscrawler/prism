@@ -2,43 +2,28 @@ import { useQuery } from '@tanstack/react-query';
 import { CircleAlert, LoaderCircle, RefreshCw } from 'lucide-react';
 import { useLayoutEffect, useState, type ReactNode } from 'react';
 import { useListReturn, useSessionState } from '../../../entities/session';
-import { pageParams, readError } from '../../../shared/api';
+import { listLdapMappings, pageParams, readError, type LdapMapping } from '../../../shared/api';
 import { RequestId } from '../../../shared/ui/RequestId';
 import styles from '../../../shared/ui/Resource.module.css';
 
-type ListProps<T> = {
-  resource: 'ldap-mappings' | 'ldap-tombstones';
-  load: (options: {
-    query: ReturnType<typeof pageParams>;
-    signal: AbortSignal;
-  }) => Promise<{ data?: { items: T[]; total: number }; response?: Response; error?: unknown }>;
-  empty: string;
-  busy?: boolean;
-  action?: (remember: (id: string) => void) => ReactNode;
-  onRefresh?: () => void;
-  children: (rows: T[], remember: (id: string) => void) => ReactNode;
+type ListProps = {
+  action: (remember: (id: string) => void) => ReactNode;
+  onRefresh: () => void;
+  children: (rows: LdapMapping[], remember: (id: string) => void) => ReactNode;
 };
 
-export function DirectoryList<T>({
-  resource,
-  load,
-  empty,
-  busy,
-  action,
-  onRefresh,
-  children,
-}: ListProps<T>) {
+export function DirectoryList({ action, onRefresh, children }: ListProps) {
   const { version, state, clearFailure } = useSessionState();
-  const path = '/api/v1/' + resource;
+  const path = '/api/v1/ldap-mappings';
   const denied = state.failure?.path === path;
   const { saved, remember, restore } = useListReturn<null>(version);
   const [page, setPage] = useState(saved?.page ?? 1);
   const { limit } = pageParams();
   const offset = (page - 1) * limit;
   const { data, error, isFetching, refetch } = useQuery({
-    queryKey: [resource, version, page],
+    queryKey: ['ldap-mappings', version, page],
     queryFn: async ({ signal }) => {
-      const result = await load({ signal, query: { offset, limit } });
+      const result = await listLdapMappings({ signal, query: { offset, limit } });
       if (!result.data?.items) throw readError({ ...result, error: result.error });
       return result.data;
     },
@@ -74,20 +59,20 @@ export function DirectoryList<T>({
         </span>
         {!denied && !error && count > 1 && (
           <>
-            <button disabled={busy || page === 1} onClick={() => setPage(page - 1)}>
+            <button disabled={page === 1} onClick={() => setPage(page - 1)}>
               Назад
             </button>
             {page} из {count}
-            <button disabled={busy || page >= count} onClick={() => setPage(page + 1)}>
+            <button disabled={page >= count} onClick={() => setPage(page + 1)}>
               Далее
             </button>
           </>
         )}
         <button
           id="refresh-list"
-          disabled={busy || isFetching}
+          disabled={isFetching}
           onClick={() => {
-            onRefresh?.();
+            onRefresh();
             if (denied) clearFailure(path);
             else void refetch();
           }}
@@ -95,7 +80,7 @@ export function DirectoryList<T>({
           <RefreshCw size={15} aria-hidden />
           Обновить
         </button>
-        {action?.(rememberRow)}
+        {action(rememberRow)}
       </div>
       {!denied && error && (
         <div role="alert">
@@ -109,7 +94,11 @@ export function DirectoryList<T>({
         !error &&
         data &&
         page <= count &&
-        (data.items.length ? children(data.items, rememberRow) : <p role="status">{empty}</p>)}
+        (data.items.length ? (
+          children(data.items, rememberRow)
+        ) : (
+          <p role="status">Сопоставлений пока нет.</p>
+        ))}
     </>
   );
 }

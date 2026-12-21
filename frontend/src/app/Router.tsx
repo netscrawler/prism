@@ -41,9 +41,6 @@ export const Users = lazy(async () => ({ default: (await import('../pages/users'
 export const Mappings = lazy(async () => ({
   default: (await import('../pages/directory')).Mappings,
 }));
-export const Tombstones = lazy(async () => ({
-  default: (await import('../pages/directory')).Tombstones,
-}));
 export const Groups = lazy(async () => ({ default: (await import('../pages/groups')).Groups }));
 export const Crons = lazy(async () => ({ default: (await import('../pages/crons')).Crons }));
 export const Chats = lazy(async () => ({ default: (await import('../pages/chats')).Chats }));
@@ -63,9 +60,12 @@ export function NotFound() {
 
 type Page = { path: Path; label: string; action: Action };
 
-export const navigation = [
+export const personal = [
   { path: '/profile', label: 'Профиль', action: 'profile' },
   { path: '/password', label: 'Пароль', action: 'password' },
+] as const satisfies readonly Page[];
+
+export const navigation = [
   { path: '/reports', label: 'Отчёты', action: 'reports' },
   { path: '/connections', label: 'Подключения', action: 'read_resources' },
   { path: '/secrets', label: 'HTTP-секреты', action: 'read_resources' },
@@ -75,16 +75,20 @@ export const navigation = [
   { path: '/chats', label: 'Чаты', action: 'read_delivery' },
   { path: '/scripts', label: 'Скрипты Lua', action: 'read_resources' },
   { path: '/runs', label: 'Запуски', action: 'own_runs' },
+] as const satisfies readonly Page[];
+
+export const administration = [
   { path: '/users', label: 'Учётные записи', action: 'administration' },
   { path: '/groups', label: 'Группы доступа', action: 'administration' },
   { path: '/ldap-mappings', label: 'Сопоставления AD', action: 'administration' },
-  { path: '/ldap-tombstones', label: 'Запреты входа', action: 'administration' },
   { path: '/audit', label: 'Аудит', action: 'administration' },
   { path: '/system', label: 'Состояние системы', action: 'administration' },
 ] as const satisfies readonly Page[];
 
 export const pages = [
   ...navigation,
+  ...personal,
+  ...administration,
   { path: '/users/new', label: 'Новая учётная запись', action: 'administration' },
   { path: '/users/:id', label: 'Учётная запись', action: 'administration' },
   { path: '/groups/new', label: 'Новая группа', action: 'administration' },

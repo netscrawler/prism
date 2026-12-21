@@ -39,7 +39,8 @@ test('@F39 самозащита администратора', async ({ page }) 
     r.fulfill({ headers, json: { ...admin, id, login: 'anna', display_name: 'Анна Волкова' } }),
   );
   await page.goto('/users/' + id);
-  await expect(page.getByText('Сменить пароль', { exact: true })).toBeVisible();
+  await expect(page.getByText(/меню пользователя.*Пароль/)).toBeVisible();
+  await expect(page.getByRole('main').locator('a[href="/password"]')).toHaveCount(0);
   await expect(
     page.getByRole('button', { name: /^(Сбросить пароль|Отключить|Удалить)$/ }),
   ).toHaveCount(0);

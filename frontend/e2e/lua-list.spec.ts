@@ -1,3 +1,4 @@
+import { accountAction, avatar } from './account-menu';
 import { expect, test } from '@playwright/test';
 import { button } from './graph-fixture';
 
@@ -100,7 +101,7 @@ test('@F34 потеря доступа закрывает код и несохр
   ).not.toContain(code);
 });
 
-test('@F34 потерянный ответ создания проверяется по имени без повтора', async ({ page }) => {
+test('@F34 @R02 потерянный ответ создания проверяется по имени без повтора', async ({ page }) => {
   await session(page, 'admin');
   let writes = 0;
   await page.route('**' + api + '*', (route) => {
@@ -113,6 +114,7 @@ test('@F34 потерянный ответ создания проверяетс
   });
   await page.goto('/scripts/new');
   await page.getByLabel('Имя *').fill(script.name);
+  await expect(button(page, 'Выйти')).toHaveCount(0);
   await button(page, 'Создать').click();
   await expect(page.getByRole('link', { name: 'Открыть скрипт' })).toHaveAttribute(
     'href',
@@ -122,7 +124,7 @@ test('@F34 потерянный ответ создания проверяетс
   expect(writes).toBe(1);
 });
 
-test('@F34 отказ проверки сессии и отмена выхода сохраняют код с исходной ревизией', async ({
+test('@F34 @R02 отказ проверки сессии и отмена выхода сохраняют код с исходной ревизией', async ({
   page,
 }) => {
   await session(page, 'admin');
@@ -144,8 +146,10 @@ test('@F34 отказ проверки сессии и отмена выхода
   await expect(input).toHaveValue('return 42');
   await expect(button(page, 'Сохранить')).toBeDisabled();
   await expect(page.getByText('return 2', { exact: true })).toBeVisible();
-  await button(page, 'Выйти').click();
+  await accountAction(page, 'Выйти');
   await expect(page.getByRole('dialog')).toContainText('скрипта');
+  await expect(button(page, 'Отмена')).toBeFocused();
   await button(page, 'Отмена').click();
+  await expect(avatar(page)).toBeFocused();
   await expect(input).toHaveValue('return 42');
 });

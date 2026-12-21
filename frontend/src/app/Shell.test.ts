@@ -73,11 +73,11 @@ it.each([
   expect(sessionReturnPath(path, local)).toBe(path);
   expect(sessionReturnPath(path, { ...local, role: 'viewer' })).toBeUndefined();
 });
-it('пускает в локальную смену пароля только local', () => {
+it('открывает страницу пароля для local и AD', () => {
   expect(sessionPage('/password', { status: 'authenticated', me: local })).toBe('password');
   expect(
     sessionPage('/password', { status: 'authenticated', me: { ...local, source: 'ldap' } }),
-  ).toBe('redirect');
+  ).toBe('password');
 });
 
 it('принимает профиль как действующую цель возврата', () => {
@@ -118,7 +118,7 @@ it('строит и распознаёт каждый путь UI-02 с прио
 
 it('сверяет прямой путь и возврат с актуальными правами и подключёнными страницами', () => {
   expect(sessionReturnPath('/password', local)).toBe('/password');
-  expect(sessionReturnPath('/password', { ...local, source: 'ldap' })).toBeUndefined();
+  expect(sessionReturnPath('/password', { ...local, source: 'ldap' })).toBe('/password');
   expect(sessionReturnPath('/profile', { ...local, must_change_password: true })).toBeUndefined();
   const links = [
     { path: '/reports/:id', label: 'Отчёт', action: 'reports' },
@@ -136,6 +136,7 @@ it.each([
   '/profile//',
   '/reports/42/dashboards/a-b',
   '/reports/42/versions/0',
+  '/ldap-tombstones',
   '/ldap-tombstones/42',
   '/ldap-mappings/42',
   '/groups/42',
@@ -167,7 +168,6 @@ it.each([
   '/ldap-mappings',
   '/ldap-mappings/new',
   '/ldap-mappings/00000000-0000-4000-8000-000000000002',
-  '/ldap-tombstones',
   '/audit',
   '/system',
   '/groups/new',

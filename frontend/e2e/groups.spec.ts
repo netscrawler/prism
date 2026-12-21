@@ -1,3 +1,4 @@
+import { accountLink } from './account-menu';
 import { expect, test, type Page, type Route } from '@playwright/test';
 import { id, session } from './lua-fixture';
 
@@ -131,7 +132,6 @@ test('@F40 назначения переживают смену регистра
     await page.getByRole('link', { name: 'Создать правило' }).click();
     await page.getByLabel(/^Охват/).selectOption('groups');
   }
-  const groups = nav.getByRole('link', { name: 'Группы доступа' });
   await access();
   await page.getByLabel('Север').check();
   await page.getByRole('button', { name: 'Сохранить доступ' }).click();
@@ -140,7 +140,7 @@ test('@F40 назначения переживают смену регистра
   await alerts();
   await expect(page.getByLabel('Север', { exact: true })).toBeVisible();
   await page.getByLabel(/^Охват/).selectOption('all');
-  await groups.click();
+  await accountLink(page, 'Группы доступа');
   await page.getByRole('link', { name: 'Север', exact: true }).click();
   await input.fill('СЕВЕР');
   await save.click();
@@ -169,7 +169,7 @@ test('@F40 назначения переживают смену регистра
   await alerts();
   await expect(renamed).toBeVisible();
   await page.getByLabel(/^Охват/).selectOption('all');
-  await groups.click();
+  await accountLink(page, 'Группы доступа');
   await page.getByRole('link', { name: 'СЕВЕР', exact: true }).click();
   const remove = page.getByRole('button', { name: 'Удалить группу' });
   await remove.click();
@@ -184,7 +184,7 @@ test('@F40 назначения переживают смену регистра
   await expect(page).toHaveURL('/groups');
   await expect(page.getByText('Групп пока нет.')).toBeVisible();
   expect(deletes).toBe(1);
-  await nav.getByRole('link', { name: 'Учётные записи' }).click();
+  await accountLink(page, 'Учётные записи');
   await page.getByRole('link', { name: 'boris' }).click();
   await expect(page.getByText('Ревизия 3')).toBeVisible();
   await expect(page.getByText('Нет доступных групп.')).toBeVisible();

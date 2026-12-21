@@ -1,3 +1,4 @@
+import { accountAction, accountLink, avatar } from './account-menu';
 import { expect, test } from '@playwright/test';
 import type { Me } from '../src/shared/api';
 
@@ -7,7 +8,7 @@ test.beforeEach(async ({ context }) => {
   );
 });
 
-test('@F04 начальный администратор исправляет текущий пароль и получает новую сессию', async ({
+test('@F04 @R02 начальный администратор исправляет текущий пароль и получает новую сессию', async ({
   page,
 }) => {
   const admin: Me = {
@@ -87,7 +88,11 @@ test('@F04 начальный администратор исправляет т
   await next.fill(newPassword);
   await confirmation.fill(newPassword.trim());
   await page.getByRole('button', { name: 'Показать новый пароль' }).click();
-  await page.getByRole('button', { name: 'Светлая тема' }).click();
+  await avatar(page).click();
+  await expect(page.getByRole('link')).toHaveCount(0);
+  await expect(page.getByText('Администрирование')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Выйти', exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Светлая', exact: true }).click();
   await expect(next).toHaveValue(newPassword);
   await expect(next).toHaveAttribute('type', 'text');
   await expect(current).toHaveAttribute('type', 'password');
@@ -113,7 +118,7 @@ test('@F04 начальный администратор исправляет т
     (input as HTMLInputElement).value = value;
   }, autofilledPassword);
   await page.getByRole('button', { name: 'Показать новый пароль' }).click();
-  await page.getByRole('button', { name: 'Тёмная тема' }).click();
+  await accountAction(page, 'Тёмная');
   await expect(next).toHaveValue(autofilledPassword);
   await current.press('Enter');
   await expect(confirmation).toBeFocused();
@@ -128,7 +133,45 @@ test('@F04 начальный администратор исправляет т
   }, autofilledPassword);
   await expect(page).toHaveURL(/\/profile$/);
   await expect(page.getByText(admin.email, { exact: true })).toBeVisible();
-  await page.getByRole('button', { name: 'Выйти', exact: true }).click();
+  await accountAction(page, 'Выйти');
   await expect(page.getByRole('button', { name: 'Войти', exact: true })).toBeVisible();
   expect(changes).toBe(2);
+});
+
+test('@R02 AD открывает пояснение без формы и запроса на смену пароля', async ({ page }) => {
+  let changes = 0;
+  let restricted = false;
+  await page.route('**/api/v1/auth/me', (r) =>
+    r.fulfill({
+      json: {
+        id: '1',
+        login: 'anna',
+        display_name: 'Анна',
+        source: 'ldap',
+        role: 'viewer',
+        email: '',
+        groups: [],
+        permissions: [],
+        csrf_token: 'csrf',
+        telegram_linked: false,
+        must_change_password: restricted,
+        report_timezone: 'UTC',
+      },
+    }),
+  );
+  await page.route('**/api/v1/auth/password', (r) => {
+    changes++;
+    return r.fulfill({ status: 403 });
+  });
+  await page.route('**/api/v1/reports?*', (r) => r.fulfill({ json: { items: [], total: 0 } }));
+  await page.goto('/reports');
+  await accountLink(page, 'Пароль');
+  await expect(page).toHaveURL('/password');
+  await expect(page.getByText(/корпоративн/i)).toBeVisible();
+  await expect(page.locator('form')).toHaveCount(0);
+  restricted = true;
+  await page.reload();
+  await expect(page.getByText(/корпоративн/i)).toBeVisible();
+  await expect(page.locator('form')).toHaveCount(0);
+  expect(changes).toBe(0);
 });

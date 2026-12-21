@@ -31,28 +31,10 @@
   color: var(--second);
 }
 
-.identity a,
 .profile p[role] {
   display: flex;
   align-items: center;
   gap: 8px;
-}
-
-.identity a {
-  margin-left: auto;
-  padding: 0 10px;
-  min-height: 30px;
-  background: var(--bg2);
-  border: 1px solid var(--rule);
-  border-radius: 7px;
-  color: var(--fg);
-  font-size: 12px;
-  font-weight: 500;
-  text-decoration: none;
-}
-
-.identity a:hover {
-  background: var(--bg3);
 }
 
 .columns {
@@ -190,7 +172,6 @@
 }
 
 @media (max-width: 767px) {
-  .identity a,
   .sessions button {
     min-height: 44px;
     min-width: 44px;

@@ -51,10 +51,10 @@ for (const permissions of combinations) {
   });
 }
 
-it('администратор имеет оба флага неявно, но пароль AD в кабинете не меняет', () => {
+it('администратору доступны оба флага и страница пароля независимо от источника', () => {
   const admin = { ...editor, role: 'admin' } as const;
   expect(all.filter((action) => can(admin, action))).toEqual(all);
-  expect(can({ ...admin, source: 'ldap' }, 'password')).toBe(false);
+  expect(can({ ...admin, source: 'ldap' }, 'password')).toBe(true);
   expect(all.filter((action) => can({ ...admin, must_change_password: true }, action))).toEqual([
     'password',
   ]);

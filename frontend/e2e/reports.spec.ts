@@ -1,3 +1,4 @@
+import { accountLink } from './account-menu';
 import { readFileSync } from 'node:fs';
 import { test, expect } from '@playwright/test';
 
@@ -169,7 +170,7 @@ test('@F07 без HTML выбран режим получения, после о
   });
   await page.goto('/reports/1');
   await expect(page.getByText(/Получение/)).toBeVisible();
-  await page.getByRole('link', { name: 'Мой профиль', exact: false }).first().click();
+  await accountLink(page, 'Профиль');
   await page.goBack();
   await expect(page.getByText('Объект недоступен.')).toBeVisible();
   await expect(page.getByText(/Продажи 1|Сводка/)).toHaveCount(0);

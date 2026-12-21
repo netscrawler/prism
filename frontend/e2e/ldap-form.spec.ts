@@ -1,3 +1,4 @@
+import { accountLink } from './account-menu';
 import { expect, test } from '@playwright/test';
 import { id, session } from './lua-fixture';
 
@@ -313,10 +314,7 @@ test('@F41 повторно открытая карточка обновляет
   await select.selectOption('editor');
   await page.getByRole('button', { name: 'Сохранить', exact: true }).click();
   await expect.poll(() => !!pending).toBe(true);
-  await page
-    .getByRole('navigation', { name: 'Навигация кабинета' })
-    .getByRole('link', { name: 'Сопоставления AD' })
-    .click();
+  await accountLink(page, 'Сопоставления AD');
   await page.getByRole('dialog').getByRole('button', { name: 'Отбросить' }).click();
   await row.click();
   await expect(select).toHaveValue('viewer');

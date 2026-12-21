@@ -1,5 +1,5 @@
 import { MantineProvider } from '@mantine/core';
-import { useMediaQuery } from '@mantine/hooks';
+import { useMediaQuery, useColorScheme } from '@mantine/hooks';
 import {
   CircleAlert,
   Cable,
@@ -8,25 +8,16 @@ import {
   MessageSquare,
   Send,
   FileCode2,
-  KeyRound,
   LockKeyhole,
   Files,
   History,
   LoaderCircle,
-  LogOut,
   Menu,
   Moon,
   PanelLeftClose,
   PanelLeftOpen,
   Sun,
   TriangleAlert,
-  UserRound,
-  UsersRound,
-  ContactRound,
-  Network,
-  Ban,
-  ScrollText,
-  Activity,
   X,
 } from 'lucide-react';
 import {
@@ -45,7 +36,7 @@ import { Confirm } from '../shared/ui/Confirm';
 import { DocumentPage } from './DocumentPage';
 import { UnsavedResourceContext } from '../shared/routes';
 import type { Me } from '../shared/api';
-import { Avatar } from '../shared/ui/Avatar';
+import { AccountMenu, type ThemeMode } from './AccountMenu';
 import { RequestId } from '../shared/ui/RequestId';
 import {
   Access,
@@ -57,7 +48,6 @@ import {
   Users,
   Groups,
   Mappings,
-  Tombstones,
   Audit,
   System,
   Crons,
@@ -101,7 +91,15 @@ class PageBoundary extends Component<{ children: ReactNode }> {
   }
 }
 
-function SessionPage({ themeButton }: { themeButton: ReactNode }) {
+function SessionPage({
+  mode,
+  setMode,
+  themeButton,
+}: {
+  mode: ThemeMode;
+  setMode: (mode: ThemeMode) => void;
+  themeButton: ReactNode;
+}) {
   const { pathname, search, key, state: location } = useLocation();
   const path =
     pathname === '/reports' && new URLSearchParams(search).get('archived') === 'true'
@@ -195,6 +193,7 @@ function SessionPage({ themeButton }: { themeButton: ReactNode }) {
     page === 'report' || page === 'edit_reports' || page === 'versions' || page === 'report_access';
   const collapsed = menu?.key === key ? menu.collapsed : reportPage;
   const me = state.status === 'authenticated' && page !== 'leaving' ? state.me : undefined;
+  const account = state.status === 'restricted' && page !== 'leaving' ? state.me : me;
   const title = me ? permittedPage(path, me)?.label : page === 'password' ? 'Пароль' : undefined;
   const preservedPassword =
     page !== 'not-found' &&
@@ -212,8 +211,6 @@ function SessionPage({ themeButton }: { themeButton: ReactNode }) {
         navigation.map(({ path, label, action }) => {
           if (!can(me, action)) return null;
           const Icon = {
-            '/profile': UserRound,
-            '/password': KeyRound,
             '/reports': Files,
             '/runs': History,
             '/connections': Cable,
@@ -223,12 +220,6 @@ function SessionPage({ themeButton }: { themeButton: ReactNode }) {
             '/crons': CalendarClock,
             '/alert-rules': Bell,
             '/recipients': Send,
-            '/users': UsersRound,
-            '/groups': ContactRound,
-            '/ldap-mappings': Network,
-            '/ldap-tombstones': Ban,
-            '/audit': ScrollText,
-            '/system': Activity,
           }[path];
           return (
             <NavLink key={path} to={path} onClick={() => drawer.current?.close()}>
@@ -237,17 +228,6 @@ function SessionPage({ themeButton }: { themeButton: ReactNode }) {
             </NavLink>
           );
         })}
-      <button
-        type="button"
-        onClick={() => {
-          drawer.current?.close();
-          if (reportDirty || resourceDirty) setConfirmLogout(true);
-          else void endSession();
-        }}
-      >
-        <LogOut aria-hidden size={15} />
-        Выйти
-      </button>
     </nav>
   );
 
@@ -269,6 +249,7 @@ function SessionPage({ themeButton }: { themeButton: ReactNode }) {
       )}
       <header className={page === 'login' ? styles.entryHeader : styles.header}>
         {title &&
+          me &&
           (compact ? (
             <button
               type="button"
@@ -300,17 +281,23 @@ function SessionPage({ themeButton }: { themeButton: ReactNode }) {
             {page === 'report' ? <span ref={setTrail} /> : title}
           </span>
         )}
-        {themeButton}
-        {title && me && (
-          <NavLink className={styles.identity} to="/profile">
-            <span className={styles.title}>Мой профиль</span>
-            <Avatar name={me.display_name.trim() || me.login} />
-            <span>{me.display_name || me.login}</span>
-          </NavLink>
+        {account ? (
+          <AccountMenu
+            key={version}
+            me={account}
+            mode={mode}
+            setMode={setMode}
+            onLogout={() => {
+              if (reportDirty || resourceDirty) setConfirmLogout(true);
+              else void endSession();
+            }}
+          />
+        ) : (
+          themeButton
         )}
       </header>
-      {title && !compact && !collapsed && links}
-      {title && compact && (
+      {title && me && !compact && !collapsed && links}
+      {title && me && compact && (
         <dialog ref={drawer} className={styles.drawer} aria-label="Меню кабинета">
           {links}
           <button type="button" aria-label="Закрыть меню" onClick={() => drawer.current?.close()}>
@@ -329,7 +316,7 @@ function SessionPage({ themeButton }: { themeButton: ReactNode }) {
               <LoaderCircle aria-hidden size={15} /> Завершаем сессию…
             </p>
           )}
-          {title && notice?.version === version && 'me' in state && (
+          {account && notice?.version === version && (
             <>
               <p className={styles.alert} role="alert">
                 <CircleAlert aria-hidden size={15} />
@@ -411,7 +398,6 @@ function SessionPage({ themeButton }: { themeButton: ReactNode }) {
             ((page === 'checking' || page === 'unavailable') &&
               version > 0 &&
               pathname.startsWith('/ldap-mappings/'))) && <Mappings key={key} id={objectId} />}
-          {page === 'ldap-tombstones' && <Tombstones key={key} />}
           {page === 'audit' && <Audit key={key} />}
           {page === 'system' && <System key={key} />}
           {(page === 'chats' ||
@@ -431,16 +417,23 @@ function SessionPage({ themeButton }: { themeButton: ReactNode }) {
           {page === 'login' && <Login brand={brand} />}
           {(page === 'password' || preservedPassword) && (
             <div hidden={page !== 'password'}>
-              <Password
-                mustChange={
-                  state.status === 'restricted' ||
-                  ('preservePassword' in state && state.preservePassword === 'mandatory')
-                }
-                onChanged={passwordChanged}
-                onUncertain={async () => {
-                  await check({ notifyIfChanged: true });
-                }}
-              />
+              {account?.source === 'ldap' ? (
+                <>
+                  <h2>Пароль</h2>
+                  <p>Смените пароль в корпоративной системе Active Directory.</p>
+                </>
+              ) : (
+                <Password
+                  mustChange={
+                    state.status === 'restricted' ||
+                    ('preservePassword' in state && state.preservePassword === 'mandatory')
+                  }
+                  onChanged={passwordChanged}
+                  onUncertain={async () => {
+                    await check({ notifyIfChanged: true });
+                  }}
+                />
+              )}
             </div>
           )}
           {(page === 'profile' || (pathname === '/profile' && page === 'checking')) && (
@@ -467,7 +460,9 @@ function SessionPage({ themeButton }: { themeButton: ReactNode }) {
 }
 
 export function Shell() {
-  const [scheme, setScheme] = useState<'dark' | 'light'>('dark');
+  const [mode, setMode] = useState<ThemeMode>('dark');
+  const system = useColorScheme();
+  const scheme = mode === 'auto' ? system : mode;
   const [updateAvailable, setUpdateAvailable] = useState(false);
   const deferButton = useRef<HTMLButtonElement>(null);
   const returnFocus = useRef<HTMLElement | null>(null);
@@ -506,13 +501,15 @@ export function Shell() {
       <div className={styles.shell}>
         <PageBoundary>
           <SessionPage
+            mode={mode}
+            setMode={setMode}
             themeButton={
               <button
                 type="button"
                 className={styles.theme}
                 aria-label={themeLabel}
                 title={themeLabel}
-                onClick={() => setScheme(scheme === 'dark' ? 'light' : 'dark')}
+                onClick={() => setMode(scheme === 'dark' ? 'light' : 'dark')}
               >
                 <ThemeIcon size={15} aria-hidden />
               </button>

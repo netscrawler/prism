@@ -1,7 +1,5 @@
-import { KeyRound } from 'lucide-react';
 import { useState } from 'react';
-import { Link } from 'react-router';
-import { can, useListReturn, useSessionState } from '../../../entities/session';
+import { useListReturn, useSessionState } from '../../../entities/session';
 import type { Me } from '../../../shared/api';
 import { Avatar } from '../../../shared/ui/Avatar';
 import { Telegram, useTelegramCode } from './Telegram';
@@ -28,7 +26,7 @@ export function Profile({
   onSessionUncertain: (requestId?: string | null) => void;
 }) {
   const { state, version } = useSessionState();
-  const { remember } = useListReturn(version, state.status === 'authenticated');
+  useListReturn(version, state.status === 'authenticated');
   const me = state.status === 'authenticated' ? state.me : undefined;
   // Пока проверяем ту же сессию, выдача остаётся в памяти страницы, вне DOM.
   const [issue, setIssue] = useState<TokenIssue>();
@@ -49,16 +47,6 @@ export function Profile({
           </h2>
           {me.display_name && <p>{me.login}</p>}
         </div>
-        {can(me, 'password') && (
-          <Link
-            to="/password"
-            id="change-password"
-            onClick={(event) => remember(event.currentTarget.id, null)}
-          >
-            <KeyRound size={13} aria-hidden="true" />
-            Сменить пароль
-          </Link>
-        )}
       </header>
       <div className={styles.columns}>
         <section>

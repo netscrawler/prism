@@ -1,3 +1,4 @@
+import { accountAction } from './account-menu';
 import { expect, test, type BrowserContext } from '@playwright/test';
 import type { Me, SessionInfo } from '../src/shared/api';
 
@@ -93,10 +94,7 @@ test('@F04 профиль и завершение обоих собственн�
     await expect(page.getByText('Публикация отчётов', { exact: true })).toBeVisible();
     await expect(page.getByText('Отчётность', { exact: true })).toBeVisible();
     await expect(page.getByText('Привязан', { exact: true })).toBeVisible();
-    await expect(page.getByRole('link', { name: 'Сменить пароль' })).toHaveAttribute(
-      'href',
-      '/password',
-    );
+    await expect(page.getByRole('main').locator('a[href="/password"]')).toHaveCount(0);
     await expect(page.getByText('Текущий сеанс', { exact: true })).toHaveCount(1);
     await expect(page.locator('time[datetime="2026-12-11T09:30:00Z"]').first()).toHaveText(
       /11\.12\.2026.*12:30.*GMT\+3/,
@@ -110,7 +108,7 @@ test('@F04 профиль и завершение обоих собственн�
     await expect(details.getByText(second.user_agent, { exact: true })).toBeVisible();
     await expect(details.getByText(second.ip!, { exact: true })).toBeVisible();
     await expect(details.locator('time')).toHaveText(/11\.12\.2026.*12:30.*GMT\+3/);
-    await page.getByRole('button', { name: 'Светлая тема' }).click();
+    await accountAction(page, 'Светлая');
     await expect(details).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(360);
 

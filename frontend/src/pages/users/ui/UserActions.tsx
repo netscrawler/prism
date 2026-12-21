@@ -1,6 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
 import { useRef, useState } from 'react';
-import { Link } from 'react-router';
 import { useSessionState } from '../../../entities/session';
 import { apiError, readTokens, type ApiToken, type User } from '../../../shared/api';
 import { CommandError } from '../../../shared/ui/CommandError';
@@ -190,7 +189,7 @@ export function UserActions({ user, etag, self, blocked, onBusy, onRefresh, onDe
       )}
       {user.source === 'local' &&
         (self ? (
-          <Link to="/password">Сменить пароль</Link>
+          <p>Чтобы сменить свой пароль, откройте меню пользователя и выберите «Пароль».</p>
         ) : (
           <form
             className={form.form}
