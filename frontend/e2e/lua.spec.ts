@@ -570,3 +570,118 @@ test('@R27 форматирование при 413 показывает лими
   await field.press('Space');
   await expect(alert).toHaveCount(0);
 });
+
+for (const role of ['admin', 'editor']) {
+  test('@R28 два примера и ошибка без записи Lua · ' + role, async ({ page }) => {
+    await session(page, role);
+    if (role === 'admin') await page.setViewportSize({ width: 360, height: 800 });
+    const writes: string[] = [];
+    const requests: unknown[] = [];
+    page.on('request', (req) => {
+      if (req.method() !== 'GET' && !req.url().includes('/editor/lua')) writes.push(req.url());
+    });
+    await page.route('**/api/v1/editor/lua/trial', (route) => {
+      const body = route.request().postDataJSON();
+      requests.push(body);
+      return route.fulfill({
+        json:
+          body.params.k === 0
+            ? { diagnostic: { line: 2, message: 'Ошибка исполнения' } }
+            : {
+                outputs: {
+                  total: {
+                    columns: [{ name: 'sum', type: 'integer' }],
+                    rows: [[body.params.k * 2]],
+                  },
+                },
+              },
+      });
+    });
+    await page.goto('/scripts/' + id);
+    await button(page, 'Развернуть Код Lua').click();
+    const dialog = page.getByRole('dialog');
+    await button(page, role === 'editor' ? 'Пробная копия' : 'Данные для пробы').click();
+    const field = dialog.getByLabel('Код Lua', { exact: true });
+    await button(page, 'Добавить входную таблицу').click();
+    const name = dialog.getByLabel('Имя таблицы 1');
+    await name.fill('sales');
+    await name.press('Enter');
+    const trial = '-- проба\nreturn {total={{sum=params.k*2}}}';
+    await field.fill(trial);
+    const params = dialog.getByLabel('Параметры (JSON)');
+    for (const k of [3, 5, 0]) {
+      const json = JSON.stringify({ k });
+      await params.fill(json);
+      await button(page, 'Выполнить скрипт').click();
+      if (k) {
+        await expect(dialog.getByRole('cell')).toHaveText(String(k * 2));
+        await expect(dialog.getByRole('cell')).toBeInViewport();
+      } else await expect(dialog.getByRole('alert')).toHaveText('Строка 2: Ошибка исполнения');
+      await expect(params).toHaveValue(json);
+      await expect(field).toHaveValue(trial);
+    }
+    await button(page, 'Свернуть').click();
+    await expect(page.getByLabel('Код Lua', { exact: true })).toHaveValue(
+      role === 'admin' ? trial : code,
+    );
+    expect(requests).toEqual(
+      [3, 5, 0].map((k) => ({ code: trial, inputs: { sales: [] }, params: { k } })),
+    );
+    expect(writes).toEqual([]);
+  });
+}
+
+test('@R28 правка и отзыв доступа исключают поздний результат', async ({ page }) => {
+  await session(page, 'editor');
+  const held: Route[] = [];
+  await page.route('**/api/v1/editor/lua/trial', (route) => {
+    held.push(route);
+  });
+  await page.goto('/scripts/' + id);
+  await button(page, 'Развернуть Код Lua').click();
+  await button(page, 'Пробная копия').click();
+  await button(page, 'Выполнить скрипт').click();
+  await expect.poll(() => held.length).toBe(1);
+  await page.getByRole('dialog').getByLabel('Код Lua', { exact: true }).fill('return { }');
+  const late = { json: { diagnostic: { message: 'Задержанный ответ' } } };
+  await held[0]!.fulfill(late);
+  await button(page, 'Выполнить скрипт').click();
+  await expect.poll(() => held.length).toBe(2);
+  await session(page, 'viewer');
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await expect(page.locator('dialog')).toHaveCount(0);
+  await held[1]!.fulfill(late);
+  await expect(page.getByText('Задержанный ответ')).toHaveCount(0);
+  await expect(page.getByLabel('Код Lua', { exact: true })).toHaveCount(0);
+  await page.reload();
+  await expect(button(page, 'Развернуть Код Lua')).toHaveCount(0);
+});
+
+test('@R28 лимиты пробы сохраняют ввод и код запроса', async ({ page }) => {
+  await session(page, 'admin');
+  await page.goto('/scripts/new');
+  await button(page, 'Развернуть Код Lua').click();
+  await button(page, 'Данные для пробы').click();
+  const dialog = page.getByRole('dialog');
+  const params = dialog.getByLabel('Параметры (JSON)');
+  await params.fill('{"k":7}');
+  for (const status of [422, 413]) {
+    await page.route('**/api/v1/editor/lua/trial', (route) =>
+      route.fulfill({
+        status,
+        json: {
+          code: status,
+          error: status === 422 ? 'validation_failed' : 'body_too_large',
+          message: 'private-script',
+          request_id: 'req-' + status,
+        },
+      }),
+    );
+    await button(page, 'Выполнить скрипт').click();
+    const alert = dialog.getByRole('alert');
+    await expect(alert).toContainText('req-' + status);
+    await expect(alert).toContainText(status === 422 ? '10 000 ячеек' : '256 КиБ');
+    await expect(alert).not.toContainText('private-script');
+    await expect(params).toHaveValue('{"k":7}');
+  }
+});

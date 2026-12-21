@@ -575,3 +575,58 @@ test('@R27 смена узла отменяет дополнение даже п
   await expect(page.getByRole('dialog').locator('[data-token=keyword]').first()).toBeVisible();
   expect(calls.every((code) => code.startsWith('return'))).toBe(true);
 });
+
+test('@R28 встроенный Lua выполняется только по команде с отдельными входами', async ({ page }) => {
+  const calls: unknown[] = [];
+  let raw = '';
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route('**/api/v1/editor/lua/trial', async (route) => {
+    calls.push(route.request().postDataJSON());
+    raw = route.request().postData()!;
+    if (calls.length === 1) await gate;
+    await route.fulfill({ json: { outputs: {} } });
+  });
+  await open(page, [{ id: 'src', component: 'xf.lua', properties: examples['xf.lua'] }]);
+  await button(page, 'Развернуть Lua').click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByLabel('Lua', { exact: true }).fill('return { }');
+  await button(page, 'Данные для пробы').click();
+  const run = button(page, 'Выполнить скрипт');
+  for (const n of [1, 2]) {
+    await button(page, 'Добавить входную таблицу').click();
+    await dialog.getByLabel('Имя таблицы ' + n).fill('a');
+    await dialog.getByLabel('Записи ' + n).fill('[{"n":' + n + '}]');
+  }
+  await run.click();
+  await expect(dialog.getByRole('alert')).toContainText('повторяется');
+  await dialog.getByLabel('Имя таблицы 2').fill('b');
+  const params = dialog.getByLabel('Параметры (JSON)');
+  await params.fill('{');
+  await run.click();
+  await expect(dialog.getByRole('alert')).toContainText('Параметры');
+  await params.fill('{"k":2}');
+  expect(calls).toEqual([]);
+  await run.click();
+  await expect
+    .poll(() => calls)
+    .toEqual([{ code: 'return { }', inputs: { a: [{ n: 1 }], b: [{ n: 2 }] }, params: { k: 2 } }]);
+  await button(page, 'Отменить выполнение').click();
+  release();
+  await expect(params).toHaveValue('{"k":2}');
+  await expect(dialog.getByText('Нет выходных таблиц.')).toHaveCount(0);
+  await params.fill('{"k":9007199254740993}');
+  await dialog.getByLabel('Записи 2').fill('[{"n":9007199254740995}]');
+  await run.click();
+  await expect(dialog.getByText('Нет выходных таблиц.')).toBeVisible();
+  expect(raw).toContain('9007199254740993');
+  expect(raw).toContain('9007199254740995');
+  await page.keyboard.press('Escape');
+  await expect(button(page, 'Развернуть Lua')).toBeFocused();
+  await button(page, 'JSON').click();
+  expect(JSON.parse(await page.getByLabel('JSON отчёта').inputValue()).nodes[0].properties).toEqual(
+    { ...examples['xf.lua'], script: 'return { }' },
+  );
+});

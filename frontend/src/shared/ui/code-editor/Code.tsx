@@ -4,6 +4,7 @@ import { Maximize2 } from 'lucide-react';
 import { type ReactNode, useId, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { analyzeLua, apiError } from '../../api';
 import { CommandError } from '../CommandError';
+import { LuaTrial } from './LuaTrial';
 import styles from './Code.module.css';
 
 export type CodeExtras = { action: ReactNode; result: ReactNode };
@@ -11,6 +12,7 @@ export type CodeExtras = { action: ReactNode; result: ReactNode };
 type Props = {
   complete?: Complete;
   extras?: CodeExtras;
+  trial?: 'draft' | 'copy';
   required?: boolean;
   name?: string;
   language: 'sql' | 'lua' | 'cel';
@@ -31,6 +33,10 @@ export function Code(props: Props) {
   const expand = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
   const [tokens, setTokens] = useState<typeof import('./tokens')>();
+  const [trial, setTrial] = useState(false);
+  const [copy, setCopy] = useState<string>();
+  const local = props.trial === 'copy' && trial;
+  const text = local ? (copy ?? value) : value;
   const [failed, setFailed] = useState(false);
 
   useEffect(() => {
@@ -96,12 +102,22 @@ export function Code(props: Props) {
           className={styles.dialog}
           aria-label={label}
           ref={dialog}
+          onChange={local ? (e) => e.stopPropagation() : undefined}
           onClose={() => {
             setOpen(false);
+            setTrial(false);
+            setCopy(undefined);
             expand.current?.focus();
           }}
         >
-          <Editor {...props} required={required} tokenize={tokens?.tokenize}>
+          <Editor
+            {...props}
+            required={required}
+            tokenize={tokens?.tokenize}
+            readOnly={readOnly && !local}
+            value={text}
+            onChange={local ? setCopy : onChange}
+          >
             <h3>{label}</h3>
             {!tokens && (
               <span role="status">
@@ -111,8 +127,15 @@ export function Code(props: Props) {
               </span>
             )}
             {props.extras?.action}
+            {props.trial && (
+              <button type="button" aria-expanded={trial} onClick={() => setTrial(!trial)}>
+                {props.trial === 'copy' ? 'Пробная копия' : 'Данные для пробы'}
+              </button>
+            )}
           </Editor>
           {props.extras?.result}
+          {local && <span>Изменения копии исчезнут при закрытии редактора.</span>}
+          {props.trial && trial && <LuaTrial code={text} />}
         </dialog>
       )}
     </section>

@@ -203,6 +203,7 @@ export function NodeForm({
         <Code
           complete={complete}
           extras={queryPreview}
+          trial={lua && !readOnly ? 'draft' : undefined}
           language={lua ? 'lua' : 'sql'}
           label={lua ? 'Lua' : 'SQL'}
           value={String(properties[code] ?? '')}

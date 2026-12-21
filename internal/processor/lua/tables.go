@@ -17,6 +17,56 @@ func RunTables(
 	inputs map[string]*table.Table,
 	parameters *table.Table,
 ) (map[string]*table.Table, error) {
+	return runTables(ctx, script, inputs, parameters, nil)
+}
+
+const (
+	// TrialMaxCells ограничивает число ячеек входа и выхода пробы по отдельности.
+	TrialMaxCells = 10_000
+	// TrialMaxBytes ограничивает размер запроса и ответа пробы.
+	TrialMaxBytes = 256 << 10
+)
+
+var (
+	// ErrTrialOutputLimit означает превышение размера выходных таблиц пробы.
+	ErrTrialOutputLimit = errors.New("lua trial output too large")
+	// ErrProcess означает, что process вернула ошибку вторым значением.
+	ErrProcess = errors.New("process returned an error")
+)
+
+// RunTrial выполняет код в той же песочнице, ограничивая преобразование результата.
+// Вызывающая сторона ограничивает вход, время через ctx и размер итогового JSON.
+func RunTrial(
+	ctx context.Context,
+	script string,
+	inputs map[string]*table.Table,
+	parameters *table.Table,
+) (map[string]*table.Table, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+
+	limits := &trialBudget{
+		done:  ctx.Done(),
+		cells: TrialMaxCells,
+		bytes: TrialMaxBytes,
+	}
+	outputs, err := runTables(ctx, script, inputs, parameters, limits)
+
+	if ctx.Err() != nil {
+		return nil, ctx.Err()
+	}
+
+	return outputs, err
+}
+
+func runTables(
+	ctx context.Context,
+	script string,
+	inputs map[string]*table.Table,
+	parameters *table.Table,
+	limits *trialBudget,
+) (map[string]*table.Table, error) {
 	runtime, err := NewLuaRuntime(nil)
 	if err != nil {
 		return nil, err
@@ -57,11 +107,11 @@ func RunTables(
 		}
 
 		if vm.Get(-1) != lua.LNil {
-			return nil, errors.New("process returned an error")
+			return nil, ErrProcess
 		}
 
 		value = vm.Get(-2)
 	}
 
-	return tablesFromLua(value)
+	return tablesFromLua(value, limits)
 }

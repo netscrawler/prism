@@ -93,8 +93,45 @@ func tableCellToLua(
 	return goValueToLua(ls, value)
 }
 
+// У графа нет ограничений пробы, поэтому для него бюджет nil.
+type trialBudget struct {
+	done  <-chan struct{}
+	cells int
+	bytes int
+}
+
+// Проверяем растущий прямоугольник до выделения строк. Списываем его один раз за таблицу.
+func (b *trialBudget) fits(rows, columns int) bool {
+	if b == nil {
+		return true
+	}
+
+	select {
+	case <-b.done:
+		return false
+	default:
+		return max(rows, 1)*max(columns, 1) <= b.cells
+	}
+}
+
+// Повторные ссылки Lua на одну строку станут отдельными копиями в JSON.
+func (b *trialBudget) takeString(value luaEngine.LValue) bool {
+	if b == nil {
+		return true
+	}
+
+	if text, ok := value.(luaEngine.LString); ok {
+		b.bytes -= len(text)
+	}
+
+	return b.bytes >= 0
+}
+
 // tablesFromLua читает именованные таблицы с явными колонками или массивы записей.
-func tablesFromLua(value luaEngine.LValue) (map[string]*table.Table, error) {
+func tablesFromLua(
+	value luaEngine.LValue,
+	limits *trialBudget,
+) (map[string]*table.Table, error) {
 	outputs, ok := value.(*luaEngine.LTable)
 	if !ok {
 		return nil, errors.New("expected a table of named outputs")
@@ -112,6 +149,10 @@ func tablesFromLua(value luaEngine.LValue) (map[string]*table.Table, error) {
 			)
 		}
 
+		if !limits.fits(0, 0) || !limits.takeString(name) {
+			return nil, ErrTrialOutputLimit
+		}
+
 		var (
 			data *table.Table
 			err  error
@@ -119,13 +160,17 @@ func tablesFromLua(value luaEngine.LValue) (map[string]*table.Table, error) {
 
 		if entry.RawGetString(columnsField) != luaEngine.LNil ||
 			entry.RawGetString(rowsField) != luaEngine.LNil {
-			data, err = typedTable(entry)
+			data, err = typedTable(entry, limits)
 		} else {
-			data, err = recordTable(entry)
+			data, err = recordTable(entry, limits)
 		}
 
 		if err != nil {
 			return nil, fmt.Errorf("output %q: %w", name, err)
+		}
+
+		if limits != nil {
+			limits.cells -= max(len(data.Rows), 1) * max(len(data.Columns), 1)
 		}
 
 		result[string(name)] = data
@@ -134,7 +179,10 @@ func tablesFromLua(value luaEngine.LValue) (map[string]*table.Table, error) {
 	return result, nil
 }
 
-func typedTable(entry *luaEngine.LTable) (*table.Table, error) {
+func typedTable(
+	entry *luaEngine.LTable,
+	limits *trialBudget,
+) (*table.Table, error) {
 	defs, ok := entry.RawGetString(columnsField).(*luaEngine.LTable)
 	if !ok {
 		return nil, errors.New("expected a columns array")
@@ -145,7 +193,7 @@ func typedTable(entry *luaEngine.LTable) (*table.Table, error) {
 		return nil, errors.New("expected a rows array")
 	}
 
-	columns, err := typedColumns(defs)
+	columns, err := typedColumns(defs, limits)
 	if err != nil {
 		return nil, err
 	}
@@ -158,7 +206,11 @@ func typedTable(entry *luaEngine.LTable) (*table.Table, error) {
 			return nil, errors.New("expected a dense array of rows")
 		}
 
-		cells, err := typedRow(row, columns)
+		if !limits.fits(len(result.Rows)+1, len(columns)) {
+			return nil, ErrTrialOutputLimit
+		}
+
+		cells, err := typedRow(row, columns, limits)
 		if err != nil {
 			return nil, fmt.Errorf("row %d: %w", len(result.Rows)+1, err)
 		}
@@ -169,7 +221,10 @@ func typedTable(entry *luaEngine.LTable) (*table.Table, error) {
 	return result, nil
 }
 
-func typedColumns(defs *luaEngine.LTable) ([]table.Column, error) {
+func typedColumns(
+	defs *luaEngine.LTable,
+	limits *trialBudget,
+) ([]table.Column, error) {
 	var columns []table.Column
 
 	seen := make(map[string]bool)
@@ -185,6 +240,10 @@ func typedColumns(defs *luaEngine.LTable) ([]table.Column, error) {
 		name, ok := def.RawGetString(nameField).(luaEngine.LString)
 		if !ok || name == "" || seen[string(name)] {
 			return nil, errors.New("expected unique non-empty column names")
+		}
+
+		if !limits.fits(0, len(columns)+1) || !limits.takeString(name) {
+			return nil, ErrTrialOutputLimit
 		}
 
 		typeName, ok := def.RawGetString(typeField).(luaEngine.LString)
@@ -204,13 +263,21 @@ func typedColumns(defs *luaEngine.LTable) ([]table.Column, error) {
 	return columns, nil
 }
 
-func typedRow(row *luaEngine.LTable, columns []table.Column) ([]any, error) {
+func typedRow(
+	row *luaEngine.LTable,
+	columns []table.Column,
+	limits *trialBudget,
+) ([]any, error) {
 	cells := make([]any, len(columns))
 	for key, value := row.Next(luaEngine.LNil); key != luaEngine.LNil; key, value = row.Next(key) {
 		index, ok := key.(luaEngine.LNumber)
 		if !ok || index < 1 || index > luaEngine.LNumber(len(columns)) ||
 			math.Trunc(float64(index)) != float64(index) {
 			return nil, errors.New("cell outside the declared columns")
+		}
+
+		if !limits.takeString(value) {
+			return nil, ErrTrialOutputLimit
 		}
 
 		column := columns[int(index)-1]
@@ -299,7 +366,10 @@ func parseTime(
 	return parsed, textual && err == nil
 }
 
-func recordTable(entry *luaEngine.LTable) (*table.Table, error) {
+func recordTable(
+	entry *luaEngine.LTable,
+	limits *trialBudget,
+) (*table.Table, error) {
 	var (
 		rows  []map[string]any
 		order []string
@@ -313,12 +383,20 @@ func recordTable(entry *luaEngine.LTable) (*table.Table, error) {
 			return nil, errors.New("expected a dense array of records")
 		}
 
+		if !limits.fits(len(rows)+1, len(order)) {
+			return nil, ErrTrialOutputLimit
+		}
+
 		row := make(map[string]any)
 
 		for key, value := record.Next(luaEngine.LNil); key != luaEngine.LNil; key, value = record.Next(key) {
 			name, ok := key.(luaEngine.LString)
 			if !ok || name == "" {
 				return nil, errors.New("expected non-empty record field names")
+			}
+
+			if !limits.takeString(value) {
+				return nil, ErrTrialOutputLimit
 			}
 
 			cell, err := scalarRecordCell(value)
@@ -328,6 +406,11 @@ func recordTable(entry *luaEngine.LTable) (*table.Table, error) {
 
 			row[string(name)] = cell
 			if !seen[string(name)] {
+				if !limits.fits(len(rows)+1, len(order)+1) ||
+					!limits.takeString(name) {
+					return nil, ErrTrialOutputLimit
+				}
+
 				order = append(order, string(name))
 				seen[string(name)] = true
 			}

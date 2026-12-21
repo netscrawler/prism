@@ -4,6 +4,12 @@ export type ClientOptions = {
     baseUrl: `${string}://${string}` | (string & {});
 };
 
+export type LuaScalar = string | number | boolean | null;
+
+export type LuaRecord = {
+    [key: string]: LuaScalar;
+};
+
 export type SystemStatus = {
     build_version: string;
     time: string;
@@ -1185,6 +1191,10 @@ export type UserUpdate = {
     permissions: Array<'manage_delivery' | 'publish_reports'>;
     groups: Array<string>;
     disabled: boolean;
+};
+
+export type LuaRecordWritable = {
+    [key: string]: LuaScalar;
 };
 
 export type ChatWritable = {
@@ -7845,6 +7855,80 @@ export type AnalyzeLuaResponses = {
 };
 
 export type AnalyzeLuaResponse = AnalyzeLuaResponses[keyof AnalyzeLuaResponses];
+
+export type TrialLuaData = {
+    body: {
+        code: string;
+        inputs: {
+            [key: string]: Array<LuaRecordWritable>;
+        };
+        params: LuaRecordWritable;
+    };
+    path?: never;
+    query?: never;
+    url: '/api/v1/editor/lua/trial';
+};
+
+export type TrialLuaErrors = {
+    /**
+     * Некорректный запрос
+     */
+    400: Error;
+    /**
+     * Нет действующей аутентификации (unauthorized: нет, истекла или завершена сессия) или неверные учётные данные при входе (invalid_credentials: ответ одинаков для неизвестного логина, неверного пароля, блокировки и отключённой учётки).
+     */
+    401: Error;
+    /**
+     * Запрещено (permission_denied — недостаточно прав; csrf_failed — чужой Origin или неверный CSRF-токен; session_required — операция недоступна API-токену)
+     */
+    403: Error;
+    /**
+     * Тело запроса слишком большое (body_too_large)
+     */
+    413: Error;
+    /**
+     * Неподдерживаемый Content-Type (unsupported_media_type)
+     */
+    415: Error;
+    /**
+     * Ошибка валидации (validation_failed, поля в fields)
+     */
+    422: Error;
+    /**
+     * Внутренняя ошибка
+     */
+    500: Error;
+    /**
+     * LDAP недоступен (ldap_unavailable)
+     */
+    503: Error;
+};
+
+export type TrialLuaError = TrialLuaErrors[keyof TrialLuaErrors];
+
+export type TrialLuaResponses = {
+    /**
+     * Все выходные таблицы или ошибка компиляции, исполнения, формата или размера результата
+     */
+    200: {
+        outputs: {
+            [key: string]: {
+                columns: Array<{
+                    name: string;
+                    type: string;
+                }>;
+                rows: Array<Array<LuaScalar>>;
+            };
+        };
+    } | {
+        diagnostic: {
+            line?: number;
+            message: string;
+        };
+    };
+};
+
+export type TrialLuaResponse = TrialLuaResponses[keyof TrialLuaResponses];
 
 export type CompletePostgresData = {
     body: {

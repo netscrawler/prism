@@ -185,3 +185,67 @@
 .code [role='alert'] {
   color: var(--bad);
 }
+.dialog .bar {
+  flex-wrap: wrap;
+}
+.trial {
+  display: grid;
+  grid-auto-rows: max-content;
+  gap: 8px;
+  grid-template-columns: minmax(0, 1fr);
+  overflow: auto;
+  max-height: 55%;
+  padding: 8px 3px 3px;
+  border-top: 1px solid var(--rule);
+}
+.trialRow {
+  display: grid;
+  grid-template-columns: 200px minmax(0, 1fr) 175px;
+  gap: 8px;
+  align-items: end;
+}
+.trial .trialRow label {
+  display: grid;
+  min-width: 0;
+  gap: 4px;
+  color: var(--second);
+  margin: 0;
+}
+.trialRow :is(input, textarea) {
+  min-width: 0;
+  border: 1px solid var(--field-edge);
+  resize: vertical;
+  font: 13px/20px monospace;
+}
+.trialRow .execute {
+  color: var(--ink);
+  background: var(--cta);
+}
+.output {
+  overflow: auto;
+  max-height: 24dvh;
+}
+.trial table {
+  width: 100%;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+}
+.trial :is(caption, th, td) {
+  padding: 4px 8px;
+  border-bottom: 1px solid var(--rule);
+  text-align: left;
+  white-space: pre;
+}
+.trial th {
+  font-weight: 500;
+  color: var(--second);
+  background: var(--bg2);
+}
+@media (max-width: 767px) {
+  .trialRow {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .dialog :is(button, input) {
+    min-height: 44px;
+  }
+}

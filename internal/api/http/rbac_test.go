@@ -57,7 +57,14 @@ var routeRoles = map[string]map[string]bool{
 		auth.RoleAdmin:  true,
 		auth.RoleEditor: true,
 	},
-	"POST /api/v1/editor/lua": {auth.RoleAdmin: true, auth.RoleEditor: true},
+	"POST /api/v1/editor/lua": {
+		auth.RoleAdmin:  true,
+		auth.RoleEditor: true,
+	},
+	"POST /api/v1/editor/lua/trial": {
+		auth.RoleAdmin:  true,
+		auth.RoleEditor: true,
+	},
 	"POST /api/v1/editor/postgres/completions": {
 		auth.RoleAdmin:  true,
 		auth.RoleEditor: true,

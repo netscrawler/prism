@@ -45,7 +45,7 @@ func TestReportTablesRoundTrip(t *testing.T) {
 		assert(inputs.example.records[2].z == 42)
 	`))
 
-	decoded, err := tablesFromLua(encoded)
+	decoded, err := tablesFromLua(encoded, nil)
 	require.NoError(t, err)
 	require.Equal(t, input, decoded["example"])
 }
@@ -63,7 +63,7 @@ func TestReportTablesInferTypesAndOrder(t *testing.T) {
 		}, rest = {{ title = "test" }} }
 	`))
 
-	outputs, err := tablesFromLua(state.Get(-1))
+	outputs, err := tablesFromLua(state.Get(-1), nil)
 	require.NoError(t, err)
 	require.Equal(t, &table.Table{
 		Columns: []table.Column{
@@ -97,7 +97,7 @@ func TestReportTablesRejectInvalidOutput(t *testing.T) {
 
 			require.NoError(t, state.DoString(script))
 
-			_, err := tablesFromLua(state.Get(-1))
+			_, err := tablesFromLua(state.Get(-1), nil)
 			require.Error(t, err)
 		})
 	}

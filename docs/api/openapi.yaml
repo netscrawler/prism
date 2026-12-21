@@ -5256,6 +5256,101 @@ paths:
           $ref: "#/components/responses/Internal"
         "503":
           $ref: "#/components/responses/LDAPUnavailable"
+  /api/v1/editor/lua/trial:
+    post:
+      operationId: trialLua
+      summary: Выполнить текущий код Lua на примере без сохранения
+      description: |
+        Для editor и admin. До 2 секунд, по 256 КиБ на запрос и ответ, с учётом
+        общего лимита HTTP на запрос. На вход и выход отводится по 10 000 ячеек.
+        Для каждой таблицы считаются все строки и все различные поля, минимум
+        одна строка и одна колонка. Каждый параметр занимает одну ячейку.
+        Входные таблицы доступны через inputs, параметры через неизменяемый params.
+        В выходных строках date передаётся как YYYY-MM-DD, datetime как RFC 3339
+        с дробными секундами при необходимости, duration как строка вида 1h2m3s.
+        Целые вне диапазона ±9007199254740991 передаются десятичными строками.
+        Пустые ячейки передаются как null.
+      security:
+        - cookieAuth: []
+          csrfToken: []
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [code, inputs, params]
+              properties:
+                code: {type: string}
+                inputs:
+                  type: object
+                  additionalProperties:
+                    type: array
+                    items: {$ref: "#/components/schemas/LuaRecord"}
+                params: {$ref: "#/components/schemas/LuaRecord"}
+            example:
+              code: "return {result={{total=inputs.sales.records[1].amount * params.factor}}}"
+              inputs: {sales: [{amount: 7}]}
+              params: {factor: 3}
+      responses:
+        "200":
+          description: Все выходные таблицы или ошибка компиляции, исполнения, формата или размера результата
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - type: object
+                    additionalProperties: false
+                    required: [outputs]
+                    properties:
+                      outputs:
+                        type: object
+                        additionalProperties:
+                          type: object
+                          required: [columns, rows]
+                          properties:
+                            columns:
+                              type: array
+                              items:
+                                type: object
+                                required: [name, type]
+                                properties:
+                                  name: {type: string}
+                                  type: {type: string}
+                            rows:
+                              type: array
+                              items:
+                                type: array
+                                items: {$ref: "#/components/schemas/LuaScalar"}
+                  - type: object
+                    additionalProperties: false
+                    required: [diagnostic]
+                    properties:
+                      diagnostic:
+                        type: object
+                        required: [message]
+                        properties:
+                          line: {type: integer, minimum: 1}
+                          message: {type: string}
+              example: {outputs: {result: {columns: [{name: total, type: integer}], rows: [[21]]}}}
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "422":
+          $ref: "#/components/responses/UnprocessableEntity"
+        "500":
+          $ref: "#/components/responses/Internal"
+        "503":
+          $ref: "#/components/responses/LDAPUnavailable"
   /api/v1/editor/postgres/completions:
     post:
       operationId: completePostgres
@@ -5477,6 +5572,11 @@ components:
           schema:
             $ref: "#/components/schemas/LDAPMappingInput"
   schemas:
+    LuaScalar:
+      type: [string, number, boolean, "null"]
+    LuaRecord:
+      type: object
+      additionalProperties: {$ref: "#/components/schemas/LuaScalar"}
     SystemStatus:
       type: object
       additionalProperties: false

@@ -94,20 +94,25 @@ func TestLuaEditorCSRF(t *testing.T) {
 	)
 	require.NoError(t, err)
 
-	for token, status := range map[string]int{"": http.StatusForbidden, csrf: http.StatusOK} {
-		req := httptest.NewRequest(
-			http.MethodPost,
-			luaEditorPath,
-			strings.NewReader(`{"code":""}`),
-		)
-		req.AddCookie(&http.Cookie{Name: auth.CookieName, Value: session})
-		req.Header.Set("Content-Type", "application/json")
-		req.Header.Set("Origin", scriptOrigin)
-		req.Header.Set("X-Csrf-Token", token)
+	for path, body := range map[string]string{
+		luaEditorPath: `{"code":""}`,
+		luaTrialPath:  `{"code":"return {}","inputs":{},"params":{}}`,
+	} {
+		for token, status := range map[string]int{"": http.StatusForbidden, csrf: http.StatusOK} {
+			req := httptest.NewRequest(
+				http.MethodPost,
+				path,
+				strings.NewReader(body),
+			)
+			req.AddCookie(&http.Cookie{Name: auth.CookieName, Value: session})
+			req.Header.Set("Content-Type", "application/json")
+			req.Header.Set("Origin", scriptOrigin)
+			req.Header.Set("X-Csrf-Token", token)
 
-		rec := httptest.NewRecorder()
-		f.mux.ServeHTTP(rec, req)
-		require.Equal(t, status, rec.Code, rec.Body.String())
+			rec := httptest.NewRecorder()
+			f.mux.ServeHTTP(rec, req)
+			require.Equal(t, status, rec.Code, rec.Body.String())
+		}
 	}
 }
 

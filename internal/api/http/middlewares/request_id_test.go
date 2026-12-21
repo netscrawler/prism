@@ -91,7 +91,7 @@ func TestMW_LogRequest_SkipsBodyOnAuthPaths(t *testing.T) {
 	// body задаёт тестовое тело ответа HTTP.
 	const body = `{"password":"hunter2"}`
 
-	for _, path := range []string{"/api/v1/auth/login", "/api/v1/reports", "/api/v1/editor/lua"} {
+	for _, path := range []string{"/api/v1/auth/login", "/api/v1/reports", "/api/v1/editor/lua", "/api/v1/editor/lua/trial"} {
 		logBuf.Reset()
 
 		req := httptest.NewRequest(

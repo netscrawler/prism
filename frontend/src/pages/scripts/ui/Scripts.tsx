@@ -341,6 +341,7 @@ function ScriptCard({ id, admin }: { id: string; admin: boolean }) {
                 <Code
                   language="lua"
                   label="Код Lua"
+                  trial={pending ? undefined : admin ? 'draft' : 'copy'}
                   description={admin ? 'Проверка компилирует код без исполнения.' : undefined}
                   name="code"
                   value={code}
