@@ -17,8 +17,8 @@ from reports r
 where ($1::boolean or report_visible_to(r.id, r.active, r.archived, r.all_access, $2::uuid))
   and r.archived = $3::boolean
   and ($4::boolean is null or r.active = $4::boolean)
-  and ($5::uuid is null or exists (
-      select 1 from report_access_groups rg where rg.report_id = r.id and rg.group_id = $5::uuid
+  and (coalesce(cardinality($5::uuid[]), 0) = 0 or exists (
+      select 1 from report_access_groups rg where rg.report_id = r.id and rg.group_id = any($5::uuid[])
         and ($1::boolean or exists (
             select 1 from account_groups ag where ag.account_id = $2::uuid and ag.group_id = rg.group_id
         ))
@@ -32,7 +32,7 @@ type CountReportsParams struct {
 	AccountID  pgtype.UUID
 	Archived   bool
 	Active     *bool
-	GroupID    pgtype.UUID
+	GroupIds   []pgtype.UUID
 	Q          string
 }
 
@@ -42,7 +42,7 @@ func (q *Queries) CountReports(ctx context.Context, arg CountReportsParams) (int
 		arg.AccountID,
 		arg.Archived,
 		arg.Active,
-		arg.GroupID,
+		arg.GroupIds,
 		arg.Q,
 	)
 	var count int64
@@ -126,8 +126,8 @@ from reports r
 where ($1::boolean or report_visible_to(r.id, r.active, r.archived, r.all_access, $2::uuid))
   and r.archived = $3::boolean
   and ($4::boolean is null or r.active = $4::boolean)
-  and ($5::uuid is null or exists (
-      select 1 from report_access_groups rg where rg.report_id = r.id and rg.group_id = $5::uuid
+  and (coalesce(cardinality($5::uuid[]), 0) = 0 or exists (
+      select 1 from report_access_groups rg where rg.report_id = r.id and rg.group_id = any($5::uuid[])
         and ($1::boolean or exists (
             select 1 from account_groups ag where ag.account_id = $2::uuid and ag.group_id = rg.group_id
         ))
@@ -143,7 +143,7 @@ type ListReportsParams struct {
 	AccountID  pgtype.UUID
 	Archived   bool
 	Active     *bool
-	GroupID    pgtype.UUID
+	GroupIds   []pgtype.UUID
 	Q          string
 	Offset     int64
 	Limit      int32
@@ -168,7 +168,7 @@ func (q *Queries) ListReports(ctx context.Context, arg ListReportsParams) ([]Lis
 		arg.AccountID,
 		arg.Archived,
 		arg.Active,
-		arg.GroupID,
+		arg.GroupIds,
 		arg.Q,
 		arg.Offset,
 		arg.Limit,

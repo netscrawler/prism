@@ -25,13 +25,15 @@ it('применяет фильтры и смещение на сервере и
     q: 'Продажи',
     active: true,
     archived: false,
-    group_id: '52889678-db45-4eda-b892-3d3cc08a85ef',
+    group_id: ['52889678-db45-4eda-b892-3d3cc08a85ef', '52889678-db45-4eda-b892-3d3cc08a85ea'],
     offset: 50,
   };
   await expect(readCatalog(query, true, signal)).resolves.toEqual({ items, total: 51 });
   const url = new URL(fetch.mock.calls[0]![0].url);
+  expect(url.searchParams.getAll('group_id')).toEqual(query.group_id);
   expect(Object.fromEntries(url.searchParams)).toEqual({
     ...query,
+    group_id: query.group_id[1],
     offset: '50',
     active: 'true',
     archived: 'false',

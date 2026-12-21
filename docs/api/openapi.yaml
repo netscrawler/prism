@@ -3027,9 +3027,14 @@ paths:
         - name: group_id
           in: query
           description: >-
-            Для viewer фильтр доступен по группам, в которых он состоит.
-            Чужая или отсутствующая группа даёт пустой результат и total=0.
-          schema: {type: string, format: uuid}
+            Повторите group_id для каждой группы. Отчёт хотя бы одной выбранной группы
+            входит в список и total один раз. Для viewer учитываются только собственные
+            группы. Если среди переданных групп нет своих, список пуст и total=0.
+          style: form
+          explode: true
+          schema:
+            type: array
+            items: {type: string, format: uuid}
       responses:
         "200":
           description: Страница отчётов

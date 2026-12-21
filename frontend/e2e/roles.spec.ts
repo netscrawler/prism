@@ -390,3 +390,57 @@ test('@F43 медленный поиск не подменяет свежую в
   await expect(fresh).toBeVisible();
   await expect(page.getByRole('link', { name: 'Север' })).toHaveCount(0);
 });
+
+for (const role of ['admin', 'editor', 'viewer'] as const) {
+  test('@R11 доступные группы вне страницы отчётов · ' + role, async ({ page }) => {
+    const own = { id, name: 'Север', description: '' };
+    const other = { id: '00000000-0000-0000-0000-000000000002', name: 'Южный' };
+    let reads = 0;
+    await page.route('**/api/v1/auth/me', (r) =>
+      r.fulfill({ json: { ...me, role, groups: [own.name], group_details: [own] } }),
+    );
+    await page.route('**/api/v1/groups', (r) => {
+      reads++;
+      return r.fulfill({ json: { items: [own, other] } });
+    });
+    await page.route('**/api/v1/reports**', (r) => r.fulfill({ json: { items: [], total: 0 } }));
+    await page.goto('/reports');
+    const field = page.getByLabel('Группы', { exact: true });
+    await field.click();
+    await expect(page.getByRole('option', { name: own.name })).toBeVisible();
+    const foreign = page.getByRole('option', { name: other.name });
+    await expect(foreign).toHaveCount(role === 'viewer' ? 0 : 1);
+    await field.fill(other.name);
+    await expect(foreign).toHaveCount(role === 'viewer' ? 0 : 1);
+    expect(reads).toBe(role === 'viewer' ? 0 : 1);
+  });
+}
+
+test('@R11 поздний справочник редактора после потери прав', async ({ page }) => {
+  let role = 'editor';
+  const own = { id, name: 'Север', description: '' };
+  await page.route('**/api/v1/auth/me', (r) =>
+    r.fulfill({ json: { ...me, role, groups: [own.name], group_details: [own] } }),
+  );
+  await page.route('**/api/v1/reports**', (r) => r.fulfill({ json: { items: [], total: 0 } }));
+  let release!: () => void;
+  const wait = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route('**/api/v1/groups', async (r) => {
+    await wait;
+    await r.fulfill({ json: { items: [{ id, name: 'Недоступная' }] } });
+  });
+  await page.goto('/reports');
+  const field = page.getByLabel('Группы', { exact: true });
+  const pending = page.waitForRequest('**/api/v1/groups');
+  await field.click();
+  await pending;
+  role = 'viewer';
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await expect(page.getByLabel('Активность')).toHaveCount(0);
+  release();
+  await field.click();
+  await expect(page.getByRole('option', { name: own.name })).toBeVisible();
+  await expect(page.getByText('Недоступная')).toHaveCount(0);
+});

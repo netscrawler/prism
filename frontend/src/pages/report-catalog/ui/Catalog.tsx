@@ -23,11 +23,11 @@ import { pageParams, type ReportListFull, type ReportListViewer } from '../../..
 import { linkTo } from '../../../shared/routes';
 import { RequestId } from '../../../shared/ui/RequestId';
 import { SavedRun } from '../../../widgets/saved-run';
+import { GroupFilter } from './GroupFilter';
 import { Lifecycle, type Selection } from './Lifecycle';
 import styles from './Catalog.module.css';
 
-const initial = { q: '', group: '', active: '' };
-const groupId = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
+const initial = { q: '', groups: [] as string[], groupSearch: '', active: '' };
 const columns = ['Состояние', 'Доступ', 'Изменён', 'Последний запуск'];
 
 function details(row: ReportListFull | ReportListViewer) {
@@ -60,21 +60,23 @@ export function Catalog({
   const [filters, setFilters] = useState(saved?.filters ?? initial);
   const [page, setPage] = useState(saved?.page ?? 1);
   const compact = useMediaQuery('(max-width: 960px)');
-  const [expanded, setExpanded] = useState(!!(filters.active || filters.group));
+  const [expanded, setExpanded] = useState(
+    !!(filters.active || filters.groups.length || filters.groupSearch),
+  );
   const headers = full ? columns : ['Период'];
   const [search] = useDebouncedValue(filters.q, 300);
-  const invalid = !!filters.group && !groupId.test(filters.group);
-  const denied = state.failure?.path === '/api/v1/reports';
+  const failure = state.failure?.path;
+  const denied = failure === '/api/v1/reports' || (full && failure === '/api/v1/groups');
   const { limit } = pageParams();
   const offset = (page - 1) * limit;
   const query = {
     q: filters.q || undefined,
-    group_id: filters.group || undefined,
+    group_id: filters.groups.length ? filters.groups : undefined,
     active: filters.active ? filters.active === 'true' : undefined,
     archived,
     offset,
   };
-  const ready = !invalid && !denied && search === filters.q;
+  const ready = !denied && search === filters.q;
   const result = useQuery({
     queryKey: ['report-catalog', version, query],
     queryFn: ({ signal }) => readCatalog(query, full, signal),
@@ -294,17 +296,14 @@ export function Catalog({
                 </select>
               </label>
             )}
-            <label>
-              ID группы
-              <input
-                id="report-group"
-                placeholder="UUID"
-                value={filters.group}
-                aria-invalid={invalid}
-                aria-describedby={invalid ? 'group-error' : undefined}
-                onChange={(event) => change({ ...filters, group: event.target.value.trim() })}
+            {!denied && (
+              <GroupFilter
+                selected={filters.groups}
+                search={filters.groupSearch}
+                onSearch={(groupSearch) => change({ ...filters, groupSearch }, page)}
+                onChange={(groups) => change({ ...filters, groups, groupSearch: '' })}
               />
-            </label>
+            )}
           </>
         )}
         <button onClick={() => change(initial)}>Сбросить</button>
@@ -317,13 +316,8 @@ export function Catalog({
           <RefreshCw size={15} aria-hidden />
         </button>
       </div>
-      {invalid && (
-        <p id="group-error" role="alert">
-          <CircleAlert aria-hidden size={15} /> Введите ID группы в формате UUID.
-        </p>
-      )}
       {denied ? (
-        <button onClick={() => clearFailure('/api/v1/reports')}>Повторить</button>
+        <button onClick={() => clearFailure(failure)}>Повторить</button>
       ) : (
         ready &&
         error && (
@@ -364,7 +358,7 @@ export function Catalog({
           </div>
           {!data.items.length ? (
             <p>
-              {filters.q || filters.active || filters.group
+              {filters.q || filters.active || filters.groups.length
                 ? 'Ничего не найдено. Сбросьте фильтры.'
                 : 'Нет доступных отчётов.'}
             </p>

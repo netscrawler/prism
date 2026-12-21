@@ -189,21 +189,15 @@ func reportListFilter(
 		Offset:   int64(page.Offset),
 	}
 
-	if values, ok := query["group_id"]; ok {
-		if len(values) != 1 {
-			return service.ReportListFilter{}, invalidReportFilter(
-				"group_id must occur once",
-			)
-		}
-
-		id, parseErr := uuid.Parse(values[0])
+	for _, value := range query["group_id"] {
+		id, parseErr := uuid.Parse(value)
 		if parseErr != nil {
 			return service.ReportListFilter{}, invalidReportFilter(
 				"group_id must be a UUID",
 			)
 		}
 
-		filter.GroupID = &id
+		filter.GroupIDs = append(filter.GroupIDs, id)
 	}
 
 	return filter, nil

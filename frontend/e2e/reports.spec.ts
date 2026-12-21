@@ -11,6 +11,7 @@ const me = {
   source: 'local',
   permissions: [],
   groups: ['Север'],
+  group_details: [{ id: '00000000-0000-0000-0000-000000000001', name: 'Север', description: '' }],
   must_change_password: false,
   telegram_linked: false,
   csrf_token: 'csrf',
@@ -78,6 +79,55 @@ test('@F07 @R04 поиск, сброс, возврат к строке и выб
   await page.goForward();
   await expect(page.locator('main [aria-current="page"]')).toContainText('z');
   expect(reads).toHaveLength(2);
+});
+
+test('@R11 выбор групп, возврат к строке, снятие и сброс', async ({ page }) => {
+  const north = me.group_details[0]!;
+  const south = { ...north, id: '00000000-0000-0000-0000-000000000002', name: 'Южный' };
+  const groups = [north, south];
+  await page.route('**/api/v1/auth/me', (r) =>
+    r.fulfill({ json: { ...me, groups: groups.map((g) => g.name), group_details: groups } }),
+  );
+  await page.route('**/api/v1/reports**', (r) => {
+    const url = new URL(r.request().url());
+    if (url.pathname === '/api/v1/reports/1')
+      return r.fulfill({ json: { ...items[0], outputs: [] } });
+    const ids = url.searchParams.getAll('group_id');
+    const total = ids.length ? ids.length + 1 : 4;
+    return r.fulfill({ json: { items: items.slice(0, total), total } });
+  });
+  await page.goto('/reports');
+  const field = page.getByLabel('Группы', { exact: true });
+  await field.fill('ЕВЕ');
+  await expect(page.getByRole('option', { name: south.name })).toHaveCount(0);
+  await field.press('ArrowDown');
+  await field.press('Enter');
+  await expect(page.getByText('Всего: 2')).toBeVisible();
+  await field.fill('жн');
+  const request = page.waitForRequest(
+    (r) => new URL(r.url()).searchParams.getAll('group_id').length === 2,
+  );
+  await page.getByRole('option', { name: south.name }).click();
+  expect(new URL((await request).url()).searchParams.getAll('group_id')).toEqual([
+    north.id,
+    south.id,
+  ]);
+  await field.press('Escape');
+  await expect(page.getByText('Всего: 3')).toBeVisible();
+  const link = page.getByRole('link', { name: /Продажи 1/ });
+  await link.click();
+  await expect(page).toHaveURL('/reports/1');
+  await page.goBack();
+  await expect(link).toBeFocused();
+  await expect(page.getByText('Всего: 3')).toBeVisible();
+  await page.getByRole('button', { name: 'Убрать Север' }).click();
+  await expect(page.getByRole('button', { name: 'Убрать Южный' })).toBeVisible();
+  await expect(page.getByText('Всего: 2')).toBeVisible();
+  await field.fill('ещё');
+  await page.getByRole('button', { name: 'Сбросить' }).click();
+  await expect(field).toHaveValue('');
+  await expect(page.getByRole('button', { name: 'Убрать Южный' })).toHaveCount(0);
+  await expect(page.getByText('Всего: 4')).toBeVisible();
 });
 
 test('@F07 явный выход не заменяется соседним', async ({ page }) => {
@@ -183,9 +233,7 @@ test('@F07 @R04 без HTML выбран режим получения, посл
   expect(count).toBe(2);
 });
 
-test('@F07 опустевшая страница возвращает к доступной, чужая группа даёт ноль', async ({
-  page,
-}) => {
+test('@F07 @R11 опустевшая страница и фильтр без совпадений на телефоне', async ({ page }) => {
   const offsets: string[] = [];
   const group = '00000000-0000-0000-0000-000000000001';
   await page.route('**/api/v1/reports**', (r) => {
@@ -214,7 +262,9 @@ test('@F07 опустевшая страница возвращает к дос�
   await page.getByText('Подробности').click();
   await expect(page.getByText('Используется')).toBeVisible();
   await page.getByRole('button', { name: 'Фильтры' }).click();
-  await page.getByLabel('ID группы').fill(group);
+  const field = page.getByLabel('Группы', { exact: true });
+  await field.fill('еве');
+  await page.getByRole('option', { name: 'Север' }).click();
   await expect(page.getByText('Всего: 0')).toBeVisible();
   await expect(page.getByText(/Продажи/)).toHaveCount(0);
   expect(page.url()).toMatch(/\/reports$/);
@@ -259,7 +309,7 @@ test('@F07 перепроверка сессии сохраняет ввод д�
   await page.route('**/api/v1/reports**', (r) => r.fulfill({ json: { items: [], total: 0 } }));
   await page.goto('/reports');
   const search = page.getByRole('searchbox');
-  const group = page.getByLabel('ID группы');
+  const group = page.getByLabel('Группы', { exact: true });
   await search.fill('📊'.repeat(201));
   await group.fill('123');
   async function checkSession() {
@@ -354,4 +404,31 @@ test('@F43 зритель видит подпись как текст, посл�
   expect(stored.databases).toEqual([]);
   expect(stored.caches).toEqual([]);
   expect(JSON.stringify(stored)).not.toContain(marker);
+});
+
+test('@R11 сбой справочника и повторное чтение', async ({ page }) => {
+  await page.route('**/api/v1/auth/me', (r) => r.fulfill({ json: { ...me, role: 'editor' } }));
+  await page.route('**/api/v1/reports**', (r) => r.fulfill({ json: { items: [], total: 0 } }));
+  let attempts = 0;
+  await page.route('**/api/v1/groups', (r) =>
+    ++attempts === 1
+      ? r.fulfill({
+          status: 500,
+          headers: { 'X-Request-ID': 'groups-500' },
+          json: { error: 'internal_error' },
+        })
+      : r.fulfill({ json: { items: me.group_details } }),
+  );
+  await page.goto('/reports');
+  const field = page.getByLabel('Группы', { exact: true });
+  await field.click();
+  const retry = page.getByRole('button', { name: 'Повторить загрузку групп' });
+  await expect(retry).toBeVisible();
+  await expect(page.getByText('groups-500')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Скопировать код запроса' })).toBeVisible();
+  await field.press('Escape');
+  await retry.click();
+  await expect(retry).toHaveCount(0);
+  await field.click();
+  await expect(page.getByRole('option', { name: 'Север' })).toBeVisible();
 });

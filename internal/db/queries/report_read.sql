@@ -14,8 +14,8 @@ from reports r
 where (sqlc.arg('privileged')::boolean or report_visible_to(r.id, r.active, r.archived, r.all_access, sqlc.arg('account_id')::uuid))
   and r.archived = sqlc.arg('archived')::boolean
   and (sqlc.narg('active')::boolean is null or r.active = sqlc.narg('active')::boolean)
-  and (sqlc.narg('group_id')::uuid is null or exists (
-      select 1 from report_access_groups rg where rg.report_id = r.id and rg.group_id = sqlc.narg('group_id')::uuid
+  and (coalesce(cardinality(sqlc.arg('group_ids')::uuid[]), 0) = 0 or exists (
+      select 1 from report_access_groups rg where rg.report_id = r.id and rg.group_id = any(sqlc.arg('group_ids')::uuid[])
         and (sqlc.arg('privileged')::boolean or exists (
             select 1 from account_groups ag where ag.account_id = sqlc.arg('account_id')::uuid and ag.group_id = rg.group_id
         ))
@@ -31,8 +31,8 @@ from reports r
 where (sqlc.arg('privileged')::boolean or report_visible_to(r.id, r.active, r.archived, r.all_access, sqlc.arg('account_id')::uuid))
   and r.archived = sqlc.arg('archived')::boolean
   and (sqlc.narg('active')::boolean is null or r.active = sqlc.narg('active')::boolean)
-  and (sqlc.narg('group_id')::uuid is null or exists (
-      select 1 from report_access_groups rg where rg.report_id = r.id and rg.group_id = sqlc.narg('group_id')::uuid
+  and (coalesce(cardinality(sqlc.arg('group_ids')::uuid[]), 0) = 0 or exists (
+      select 1 from report_access_groups rg where rg.report_id = r.id and rg.group_id = any(sqlc.arg('group_ids')::uuid[])
         and (sqlc.arg('privileged')::boolean or exists (
             select 1 from account_groups ag where ag.account_id = sqlc.arg('account_id')::uuid and ag.group_id = rg.group_id
         ))

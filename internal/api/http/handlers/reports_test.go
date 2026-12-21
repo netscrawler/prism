@@ -157,6 +157,9 @@ func TestReportDetail(t *testing.T) {
 func TestReportsList(t *testing.T) {
 	t.Parallel()
 
+	first, second := uuid.New(), uuid.New()
+	groups := []pgtype.UUID{pg(first), pg(second)}
+
 	reportID, accountID := uuid.New(), uuid.New()
 	now := time.Date(2026, 12, 15, 0, 0, 0, 0, time.UTC)
 
@@ -176,10 +179,10 @@ func TestReportsList(t *testing.T) {
 
 			h, pool := testReportsHandler(t)
 			pool.ExpectQuery("CountReports").
-				WithArgs(tt.privileged, pg(accountID), false, (*bool)(nil), pgtype.UUID{}, "usage").
+				WithArgs(tt.privileged, pg(accountID), false, (*bool)(nil), groups, "usage").
 				WillReturnRows(pgxmock.NewRows([]string{"count"}).AddRow(int64(3)))
 			pool.ExpectQuery("ListReports").
-				WithArgs(tt.privileged, pg(accountID), false, (*bool)(nil), pgtype.UUID{}, "usage", int64(2), int32(1)).
+				WithArgs(tt.privileged, pg(accountID), false, (*bool)(nil), groups, "usage", int64(2), int32(1)).
 				WillReturnRows(pgxmock.NewRows([]string{
 					"id",
 					"name",
@@ -201,7 +204,7 @@ func TestReportsList(t *testing.T) {
 				)
 
 			req := testReportsRequest(
-				reportsURL+"?limit=1&offset=2&q=usage",
+				reportsURL+"?limit=1&offset=2&q=usage&group_id="+first.String()+"&group_id="+second.String(),
 				accountID,
 				tt.role,
 			)
@@ -234,10 +237,12 @@ func TestReportListFilter(t *testing.T) {
 	require.NotNil(t, filter.Active)
 	require.False(t, *filter.Active)
 	require.True(t, filter.Archived)
-	require.Equal(t, &groupID, filter.GroupID)
+	require.Equal(t, []uuid.UUID{groupID}, filter.GroupIDs)
 	require.EqualValues(t, 2147483648, filter.Offset)
 
 	for _, query := range []string{
+		"group_id=" + groupID.String() + "&group_id=",
+		"group_id=bad&group_id=" + groupID.String(),
 		"active=true&active=false", "archived=yes", "group_id=", "q=%00", "q=%ff", "q=%",
 	} {
 		req := httptest.NewRequest(

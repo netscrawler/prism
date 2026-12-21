@@ -29,7 +29,7 @@ type ReportListFilter struct {
 	Q        string
 	Active   *bool
 	Archived bool
-	GroupID  *uuid.UUID
+	GroupIDs []uuid.UUID
 	Limit    int32
 	Offset   int64
 }
@@ -45,10 +45,11 @@ func (r *ReportReader) List(
 		AccountID:  pgtype.UUID{Bytes: p.AccountID, Valid: true},
 		Archived:   filter.Archived,
 		Active:     filter.Active,
+		GroupIds:   make([]pgtype.UUID, len(filter.GroupIDs)),
 		Q:          filter.Q,
 	}
-	if filter.GroupID != nil {
-		query.GroupID = pgtype.UUID{Bytes: *filter.GroupID, Valid: true}
+	for i, id := range filter.GroupIDs {
+		query.GroupIds[i] = pgtype.UUID{Bytes: id, Valid: true}
 	}
 
 	total, err := r.q.CountReports(ctx, query)
@@ -61,7 +62,7 @@ func (r *ReportReader) List(
 		AccountID:  query.AccountID,
 		Archived:   query.Archived,
 		Active:     query.Active,
-		GroupID:    query.GroupID,
+		GroupIds:   query.GroupIds,
 		Q:          query.Q,
 		Limit:      filter.Limit,
 		Offset:     filter.Offset,

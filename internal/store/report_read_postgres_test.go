@@ -64,7 +64,8 @@ func TestPostgresReportAccess(t *testing.T) {
 		archivedID,
 	)
 	exec(`insert into report_access_groups(report_id, group_id) values
-	    ($1, $3), ($1, $2), ($4, $3)`, memberID, member, foreign, foreignID)
+	    ($1, $3), ($1, $2), ($4, $3), ($5, $3), ($6, $2)`,
+		memberID, member, foreign, foreignID, publicID, inactiveID)
 	exec(
 		`insert into runs(id, report_id, report_name, kind, state, created_at, started_at, finished_at) values
 	    ($1, $3, 'a-public', 'cron', 'failed', now() - interval '1 minute', now(), now()),
@@ -95,21 +96,24 @@ func TestPostgresReportAccess(t *testing.T) {
 	require.EqualValues(t, 2, count)
 
 	for _, filter := range []struct {
-		groupID    pgtype.UUID
+		groupIDs   []pgtype.UUID
 		privileged bool
 		want       int
 	}{
-		{groupID: foreign},
-		{groupID: pgtype.UUID{Bytes: uuid.New(), Valid: true}},
-		{groupID: member, want: 1},
-		{groupID: foreign, privileged: true, want: 2},
+		{groupIDs: []pgtype.UUID{foreign}},
+		{groupIDs: []pgtype.UUID{{Bytes: uuid.New(), Valid: true}}},
+		{groupIDs: []pgtype.UUID{member}, want: 1},
+		{groupIDs: []pgtype.UUID{member, foreign}, want: 1},
+		{groupIDs: []pgtype.UUID{foreign}, privileged: true, want: 3},
+		{groupIDs: []pgtype.UUID{member, member}, privileged: true, want: 2},
+		{groupIDs: []pgtype.UUID{member, foreign}, privileged: true, want: 4},
 	} {
 		filteredCount, countErr := q.CountReports(
 			ctx,
 			sqlcgen.CountReportsParams{
 				Privileged: filter.privileged,
 				AccountID:  account,
-				GroupID:    filter.groupID,
+				GroupIds:   filter.groupIDs,
 			},
 		)
 		require.NoError(t, countErr)
@@ -118,7 +122,7 @@ func TestPostgresReportAccess(t *testing.T) {
 			filter.want,
 			filteredCount,
 			"group %v",
-			filter.groupID,
+			filter.groupIDs,
 		)
 
 		filteredRows, listErr := q.ListReports(
@@ -126,12 +130,12 @@ func TestPostgresReportAccess(t *testing.T) {
 			sqlcgen.ListReportsParams{
 				Privileged: filter.privileged,
 				AccountID:  account,
-				GroupID:    filter.groupID,
+				GroupIds:   filter.groupIDs,
 				Limit:      5,
 			},
 		)
 		require.NoError(t, listErr)
-		require.Len(t, filteredRows, filter.want, "group %v", filter.groupID)
+		require.Len(t, filteredRows, filter.want, "group %v", filter.groupIDs)
 	}
 
 	rows, err = q.ListReports(
@@ -146,9 +150,19 @@ func TestPostgresReportAccess(t *testing.T) {
 
 	rows, err = q.ListReports(ctx, sqlcgen.ListReportsParams{
 		Privileged: true,
+		GroupIds:   []pgtype.UUID{member, foreign},
+		Offset:     2,
+		Limit:      1,
+	})
+	require.NoError(t, err)
+	require.Len(t, rows, 1)
+	require.Equal(t, "c-foreign", rows[0].Name)
+
+	rows, err = q.ListReports(ctx, sqlcgen.ListReportsParams{
+		Privileged: true,
 		Limit:      5,
 		Q:          "RATE 100%",
-		GroupID:    member,
+		GroupIds:   []pgtype.UUID{member, foreign},
 		Active:     new(true),
 	})
 	require.NoError(t, err)
