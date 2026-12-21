@@ -2,11 +2,14 @@ package shareddelivery
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strconv"
 
 	"prism/internal/db/sqlcgen"
 
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
@@ -125,6 +128,27 @@ func writeRecipient(
 		return err
 	}
 
+	if input.ThreadID != nil && *input.ThreadID > 0 &&
+		!sameTopic(before, input) {
+		_, err = q.LockOpenTelegramTopic(
+			ctx,
+			sqlcgen.LockOpenTelegramTopicParams{
+				ChatID: *chatID, ThreadID: *input.ThreadID,
+			},
+		)
+		if errors.Is(err, pgx.ErrNoRows) {
+			var invalid ValidationError
+
+			invalid.add("/thread_id", "Choose an open topic of this chat")
+
+			return &invalid
+		}
+
+		if err != nil {
+			return err
+		}
+	}
+
 	var emailID *int32
 
 	if input.Email != nil {
@@ -181,6 +205,18 @@ func writeRecipient(
 	}
 
 	return nil
+}
+
+// Старая пара допустима даже при неполном списке тем.
+func sameTopic(before *storedEntity, input RecipientInput) bool {
+	if before == nil || before.ChatID == nil || before.ThreadID == nil ||
+		*before.ThreadID != *input.ThreadID {
+		return false
+	}
+
+	id, err := uuid.Parse(*input.ChatID)
+
+	return err == nil && id.String() == *before.ChatID
 }
 
 func deleteEntity(

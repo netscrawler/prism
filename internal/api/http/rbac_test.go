@@ -255,8 +255,13 @@ var routeRoles = map[string]map[string]bool{
 		auth.RoleAdmin:  true,
 		auth.RoleEditor: true,
 	},
-	"PUT /api/v1/chats/{id}":    deliveryWriteRoles,
-	"DELETE /api/v1/chats/{id}": deliveryWriteRoles,
+	"GET /api/v1/chats/{id}/topics": {
+		auth.RoleAdmin:  true,
+		auth.RoleEditor: true,
+	},
+	"POST /api/v1/chats/{id}/topics": deliveryWriteRoles,
+	"PUT /api/v1/chats/{id}":         deliveryWriteRoles,
+	"DELETE /api/v1/chats/{id}":      deliveryWriteRoles,
 	"GET /api/v1/crons": {
 		auth.RoleAdmin:  true,
 		auth.RoleEditor: true,
@@ -557,7 +562,7 @@ func TestSharedEntityCreateRequiresManageDelivery(t *testing.T) {
 	registerSharedEntityRoutes(
 		authmw.NewPermRouter(mux),
 		handlers.NewSharedEntitiesHandler(
-			nil, 1024, slog.New(slog.DiscardHandler), time.UTC,
+			nil, 1024, slog.New(slog.DiscardHandler), time.UTC, nil,
 		),
 	)
 

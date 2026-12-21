@@ -16,7 +16,7 @@ import (
 // Longer entries go before their prefixes (updateLabels takes the first match).
 var (
 	// botCommands перечисляет известные команды для меток метрик без высокой кардинальности.
-	botCommands = []string{"start", "help", "admin", "link"}
+	botCommands = []string{"start", "help", "admin", "link", "topic"}
 	// botCallbacks перечисляет известные callback-значения для меток метрик без высокой кардинальности.
 	botCallbacks = []string{
 		handlers.UserReports,
@@ -63,6 +63,7 @@ func NewRouter(
 	mw *middlewares.Mw,
 	sessions *auth.Sessions,
 	linkLimiter *auth.TelegramLinkLimiter,
+	topics applyTopic,
 ) *Router {
 	base := tHandler.BaseGroup()
 	base.Use(th.PanicRecovery(), metricsMiddleware)
@@ -81,6 +82,12 @@ func NewRouter(
 	}, th.CommandEqual("link"))
 
 	base.Handle(mw.Authenticate, th.Or(th.AnyCommand(), th.AnyCallbackQuery()))
+
+	base.HandleMessage(
+		topics.register,
+		th.CommandEqual("topic"),
+		middlewares.DeliveryFilter,
+	)
 
 	private := base.Group(middlewares.PrivateChatFilter)
 	user := private.Group(middlewares.ViewerFilter)

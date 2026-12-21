@@ -1021,3 +1021,21 @@ func TestOpenAPI_GroupDescription(t *testing.T) {
 	group["members"] = []any{}
 	require.Error(t, schema.Validate([]any{group}))
 }
+
+func TestOpenAPI_TelegramTopic(t *testing.T) {
+	contract := newOpenAPIContract(t)
+	input := contract.schema(
+		t,
+		openAPIPointer("components", "schemas", "TelegramTopicInput"),
+	)
+	require.NoError(t, input.Validate(openAPIObject{"name": "Ночная смена"}))
+
+	for _, name := range []string{"", strings.Repeat("я", 129)} {
+		require.Error(t, input.Validate(openAPIObject{"name": name}))
+	}
+
+	require.Error(
+		t,
+		input.Validate(openAPIObject{"name": "Смена", "thread_id": 8}),
+	)
+}

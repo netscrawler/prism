@@ -59,7 +59,11 @@ export function issuesFor(input: Values, validate: boolean, failure?: Failure) {
     const key = (field.path || field.field || '').replace(/^\/?(email\/)?/, '');
     let message = field.message ?? field.code;
     if (key === 'chat_id') message = 'Выберите существующий чат выбранного канала.';
-    if (key === 'thread_id' && input.type === 'max') message = 'MAX не поддерживает темы.';
+    if (key === 'thread_id')
+      message =
+        input.type === 'max'
+          ? 'MAX не поддерживает темы.'
+          : 'Тема недоступна. Обновите список и выберите другую тему.';
     if (key === 'dest' || key === 'copy')
       message = 'Проверьте адреса электронной почты. Укажите их без имён.';
     if (message === 'Invalid email template')
@@ -69,7 +73,7 @@ export function issuesFor(input: Values, validate: boolean, failure?: Failure) {
   if (failure?.error === 'entity_key_conflict')
     issues.push({ key: 'name', message: 'Получатель с таким именем уже существует.' });
   if (!validate) return issues;
-  const { name, type, thread_id } = input;
+  const { name, type } = input;
   if (
     !name ||
     Array.from(name).length > 128 ||
@@ -81,8 +85,6 @@ export function issuesFor(input: Values, validate: boolean, failure?: Failure) {
     });
   if ((type === 'tg' || type === 'max') && !input.chat_id)
     issues.push({ key: 'chat_id', message: 'Выберите чат.' });
-  if (type === 'tg' && thread_id && (!/^\d+$/.test(thread_id) || Number(thread_id) > 2147483647))
-    issues.push({ key: 'thread_id', message: 'Введите целое число от 0 до 2147483647.' });
   if (type === 'email') {
     if (!input.dest.trim())
       issues.push({ key: 'dest', message: 'Укажите хотя бы одного адресата.' });

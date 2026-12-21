@@ -126,6 +126,7 @@ func newRouter(
 		return nil, err
 	}
 
+	store := shareddelivery.NewStore(rdb.GetConn())
 	linkLimiter := auth.NewTelegramLinkLimiter()
 	router := tgbot.NewRouter(
 		tHandler,
@@ -134,14 +135,18 @@ func newRouter(
 		mw,
 		sessions,
 		linkLimiter,
+		store.ApplyTopic,
 	)
 
-	store := shareddelivery.NewStore(rdb.GetConn())
 	telegramChats := chatDiscovery{
 		channel: models.ChatTypeTg,
 		store:   store,
 		log:     log,
-		source:  &tgbot.Updates{Bot: tg, Commands: commands},
+		source: &tgbot.Updates{
+			Bot:        tg,
+			Commands:   commands,
+			ApplyTopic: store.ApplyTopic,
+		},
 	}
 	maxChats := chatDiscovery{
 		channel: models.ChatTypeMax,

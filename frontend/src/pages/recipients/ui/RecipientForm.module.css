@@ -45,6 +45,9 @@ label.cleanup {
   border-color: transparent;
 }
 @media (max-width: 760px) {
+  div.topicRow > label {
+    flex-basis: 100%;
+  }
   .addresses input,
   .address button {
     min-width: 44px;

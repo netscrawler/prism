@@ -24,6 +24,7 @@ const actions = new Map([
   ['account.unlock', 'Разблокировка учётной записи'],
   ['auth.login', 'Вход в кабинет'],
   ['auth.logout', 'Выход из кабинета'],
+  ['chat.topic_create', 'Создание темы Telegram'],
   ['connection.test', 'Проверка подключения'],
   ['cron.apply', 'Применение расписания'],
   ['ldap.sync.revoke', 'Отзыв доступа при синхронизации AD'],

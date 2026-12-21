@@ -442,3 +442,21 @@ type TelegramLinkIssue struct {
 	AccountID pgtype.UUID
 	IssuedAt  pgtype.Timestamptz
 }
+
+type TelegramTopic struct {
+	ChatID     int32
+	ThreadID   int32
+	Name       string
+	Closed     bool
+	NameOrder  []int64
+	StateOrder []int64
+}
+
+type TelegramTopicRequest struct {
+	ActorID      pgtype.UUID
+	RequestKey   string
+	ChatPublicID pgtype.UUID
+	Name         string
+	ThreadID     *int32
+	Rejected     bool
+}

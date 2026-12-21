@@ -14,6 +14,7 @@ import (
 	"prism/internal/api/http/handlers"
 	"prism/internal/audit"
 	"prism/internal/auth"
+	"prism/internal/db/sqlcgen"
 	"prism/internal/pkg/httplib"
 	"prism/internal/runqueue"
 	"prism/internal/service"
@@ -23,6 +24,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/stretchr/testify/require"
 )
@@ -31,6 +33,7 @@ type sharedEntityFixture struct {
 	pool  *pgxpool.Pool
 	mux   *http.ServeMux
 	actor auth.Principal
+	bot   *forumStub
 }
 
 func newSharedEntityFixture(t *testing.T) sharedEntityFixture {
@@ -48,6 +51,7 @@ func newSharedEntityFixture(t *testing.T) sharedEntityFixture {
 	loc, err := time.LoadLocation("Europe/Moscow")
 	require.NoError(t, err)
 
+	bot := &forumStub{}
 	registerSharedEntityRoutes(
 		authmw.NewPermRouter(mux),
 		handlers.NewSharedEntitiesHandler(
@@ -56,7 +60,7 @@ func newSharedEntityFixture(t *testing.T) sharedEntityFixture {
 			),
 			4096,
 			slog.New(slog.DiscardHandler),
-			loc,
+			loc, bot,
 		),
 	)
 
@@ -73,6 +77,7 @@ func newSharedEntityFixture(t *testing.T) sharedEntityFixture {
 				[]string{string(auth.PermManageDelivery)},
 			),
 		},
+		bot,
 	}
 }
 
@@ -120,7 +125,9 @@ func (f sharedEntityFixture) request(
 	)
 	req.Header.Set("Content-Type", "application/json")
 
-	if etag != "" {
+	if strings.HasSuffix(path, "/topics") && etag != "" {
+		req.Header.Set("Idempotency-Key", etag)
+	} else if etag != "" {
 		req.Header.Set("If-Match", etag)
 	}
 
@@ -402,6 +409,14 @@ func TestPostgresSharedEntitiesProtectChatsAndArchivedReports(t *testing.T) {
 		require.Contains(t, rec.Body.String(), `"path":"`+tc.field+`"`)
 	}
 
+	_, err = f.pool.Exec(
+		t.Context(),
+		`insert into telegram_topics(chat_id,thread_id,name)
+        select id,8,'Смена' from chats where public_id=$1`,
+		chatPublicID,
+	)
+	require.NoError(t, err)
+
 	// Multiple recipients link directly to the chat and share one archived report.
 	archived := uuid.New()
 
@@ -426,7 +441,7 @@ func TestPostgresSharedEntitiesProtectChatsAndArchivedReports(t *testing.T) {
 			"/recipients/",
 		)
 
-		_, err := f.pool.Exec(t.Context(), `
+		_, err = f.pool.Exec(t.Context(), `
 			insert into report_recipients (report_id, recipient_id)
 			select $1, id from recipients where public_id = $2
 		`, archived, recipientID)
@@ -440,6 +455,16 @@ func TestPostgresSharedEntitiesProtectChatsAndArchivedReports(t *testing.T) {
 			recipient.Header().Get("ETag"),
 			http.StatusConflict,
 		)
+	}
+
+	targets, err := sqlcgen.New(f.pool).
+		ListRecipientsByReportID(t.Context(), pgtype.UUID{Bytes: archived, Valid: true})
+	require.NoError(t, err)
+	require.Len(t, targets, 2)
+
+	for _, target := range targets {
+		require.Equal(t, new(int64(100)), target.ChatID)
+		require.Equal(t, new(int32(8)), target.ThreadID)
 	}
 
 	read := f.call(t, http.MethodGet, chatPath, "", "", http.StatusOK)

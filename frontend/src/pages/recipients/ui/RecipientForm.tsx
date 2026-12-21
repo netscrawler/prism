@@ -1,4 +1,4 @@
-import { useQuery } from '@tanstack/react-query';
+import { useIsMutating, useQuery } from '@tanstack/react-query';
 import { X } from 'lucide-react';
 import { Fragment } from 'react';
 import { Link } from 'react-router';
@@ -10,6 +10,7 @@ import { RequestId } from '../../../shared/ui/RequestId';
 import form from '../../../shared/ui/ResourceForm.module.css';
 import styles from '../../../shared/ui/Resource.module.css';
 import { addressLines, addresses, values, type issuesFor, type Values } from '../model/form';
+import { TopicField } from './TopicField';
 import css from './RecipientForm.module.css';
 
 // Иначе при потере фокуса новая плашка может сдвинуть кнопку до отпускания мыши.
@@ -22,7 +23,7 @@ function labelsFor(type: Values['type']) {
     name: 'Имя',
     type: 'Канал',
     chat_id: 'Чат',
-    thread_id: 'ID темы',
+    thread_id: 'Тема',
     need_delete_after_end_of_day: type === 'tg' ? 'Очищать в конце дня' : 'Удалять в конце дня',
     dest: 'Получатели',
     copy: 'Копия',
@@ -99,9 +100,12 @@ export function RecipientForm({
   const options =
     denied || chats.isError ? undefined : chats.data?.filter((chat) => chat.channel === input.type);
   const selected = options?.find((chat) => chat.id === input.chat_id);
+  const creatingTopic =
+    useIsMutating({ mutationKey: ['create-topic', version, input.chat_id] }) > 0;
   const paused = selected && (!selected.active || selected.membership !== 'member');
   const invalidChat =
-    messenger && (denied || chats.isPending || chats.isError || (!!input.chat_id && !selected));
+    messenger &&
+    (creatingTopic || denied || chats.isPending || chats.isError || (!!input.chat_id && !selected));
 
   function field(key: keyof Values) {
     const invalid = issues.some((issue) => issue.key === key);
@@ -193,7 +197,7 @@ export function RecipientForm({
       </div>
     );
   }
-  function text(key: 'name' | 'thread_id' | 'subject' | 'body' | 'remote_path', rows?: number) {
+  function text(key: 'name' | 'subject' | 'body' | 'remote_path', rows?: number) {
     const props = {
       ...field(key),
       readOnly: !writable || (key === 'name' && !create),
@@ -207,11 +211,7 @@ export function RecipientForm({
         <label>
           {labels[key]}
           {props.required && ' *'}
-          {rows ? (
-            <textarea {...props} rows={rows} />
-          ) : (
-            <input {...props} inputMode={key === 'thread_id' ? 'numeric' : undefined} />
-          )}
+          {rows ? <textarea {...props} rows={rows} /> : <input {...props} />}
         </label>
         {message(key)}
       </div>
@@ -256,13 +256,16 @@ export function RecipientForm({
                 {...field('type')}
                 disabled={!create || !writable}
                 value={input.type}
-                onChange={(event) =>
+                onChange={(event) => {
+                  const type = event.target.value as Values['type'];
                   onChange({
                     ...values(),
                     name: input.name,
-                    type: event.target.value as Values['type'],
-                  })
-                }
+                    type,
+                    need_delete_after_end_of_day:
+                      (type === 'tg' || type === 'max') && input.need_delete_after_end_of_day,
+                  });
+                }}
               >
                 {Object.entries(channels).map(([type, name]) => (
                   <option key={type} value={type}>
@@ -284,7 +287,9 @@ export function RecipientForm({
                   required
                   value={input.chat_id}
                   disabled={!writable || !options?.length}
-                  onChange={(event) => onChange({ ...input, chat_id: event.target.value })}
+                  onChange={(event) =>
+                    onChange({ ...input, chat_id: event.target.value, thread_id: '' })
+                  }
                 >
                   <option value="">Выберите чат</option>
                   {input.chat_id && !selected && (
@@ -337,7 +342,24 @@ export function RecipientForm({
                 </p>
               )}
             </div>
-            {input.type === 'tg' ? text('thread_id') : <p>MAX не поддерживает темы.</p>}
+            {input.type === 'tg' ? (
+              selected && (
+                <div>
+                  <TopicField
+                    key={version + ':' + selected.id}
+                    chat={selected}
+                    field={field('thread_id')}
+                    value={input.thread_id}
+                    writable={writable}
+                    busy={creatingTopic}
+                    onSelect={(thread_id) => onChange({ ...input, thread_id })}
+                  />
+                  {message('thread_id')}
+                </div>
+              )
+            ) : (
+              <p>MAX не поддерживает темы.</p>
+            )}
             <div>
               <label className={css.cleanup}>
                 <input

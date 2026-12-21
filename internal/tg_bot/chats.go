@@ -11,12 +11,13 @@ import (
 	"github.com/mymmrac/telego"
 )
 
-// Updates подтверждает события участия только после записи, остальные передаёт маршрутизатору.
+// Updates подтверждает события участия и тем только после записи, остальные передаёт маршрутизатору.
 type Updates struct {
-	Bot      *telego.Bot
-	Commands chan<- telego.Update
-	offset   int
-	expected int
+	Bot        *telego.Bot
+	Commands   chan<- telego.Update
+	ApplyTopic applyTopic
+	offset     int
+	expected   int
 }
 
 // Poll получает очередную порцию обновлений Telegram.
@@ -57,13 +58,23 @@ func (u *Updates) Poll(
 			return errors.New("gap in telegram updates")
 		}
 
-		if update.MyChatMember != nil {
+		topic, isTopic := serviceTopic(update)
+		switch {
+		case update.MyChatMember != nil:
 			if event, ok := chatEvent(u.Bot.ID(), update); ok {
 				if err := save(event); err != nil {
 					return err
 				}
 			}
-		} else {
+
+		case isTopic:
+			topicErr := u.ApplyTopic(ctx, topic)
+			if topicErr != nil &&
+				!errors.Is(topicErr, shareddelivery.ErrNotFound) {
+				return topicErr
+			}
+
+		default:
 			select {
 			case <-ctx.Done():
 				return ctx.Err()

@@ -73,6 +73,11 @@ func (mw *Mw) Authenticate(ctx *th.Context, update telego.Update) error {
 			return DenyCallback(ctx, *update.CallbackQuery)
 		}
 
+		// В общей теме нельзя раскрывать состояние учётки отправителя.
+		if th.CommandEqual("topic")(ctx, update) {
+			return nil
+		}
+
 		return Reply(ctx, *update.Message, refusal)
 	}
 

@@ -32,6 +32,7 @@ sql:
       - "migrations/init.sql/027_public_outputs.sql"
       - "migrations/init.sql/028_group_description.sql"
       - "migrations/init.sql/029_chat_membership.sql"
+      - "migrations/init.sql/030_telegram_topics.sql"
     gen:
       go:
         package: "sqlcgen"

@@ -63,7 +63,7 @@ func TestWebDeps(t *testing.T) {
 				slog.Default(),
 				fxtest.NewLifecycle(t),
 				time.UTC,
-				"Prism_test_bot",
+				"Prism_test_bot", nil,
 			)
 			require.NoError(t, err)
 			require.NotNil(t, sessions)

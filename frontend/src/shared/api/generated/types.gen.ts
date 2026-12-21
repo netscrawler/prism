@@ -118,7 +118,7 @@ export type RecipientInput = {
     type: 'tg' | 'max' | 'email' | 'smb';
     chat_id?: string | null;
     /**
-     * Для max допустимы только 0 и null.
+     * Для max допустимы только 0 и null. Новая ненулевая тема должна быть известна и открыта в выбранном чате Telegram.
      */
     thread_id?: number | null;
     need_delete_after_end_of_day?: boolean | null;
@@ -129,6 +129,16 @@ export type RecipientInput = {
         subject: string;
         body?: string | null;
     } | null;
+};
+
+export type TelegramTopicInput = {
+    name: string;
+};
+
+export type TelegramTopic = {
+    thread_id: number;
+    name: string;
+    closed: boolean;
 };
 
 export type ChatInput = {
@@ -162,7 +172,7 @@ export type Recipient = {
     type: 'tg' | 'max' | 'email' | 'smb';
     chat_id?: string | null;
     /**
-     * Для max допустимы только 0 и null.
+     * Для max допустимы только 0 и null. Новая ненулевая тема должна быть известна и открыта в выбранном чате Telegram.
      */
     thread_id?: number | null;
     need_delete_after_end_of_day?: boolean | null;
@@ -904,7 +914,7 @@ export type LdapMappingPreview = {
 /**
  * Стабильный машинный код ошибки. Значения не меняются; клиент показывает текст по ним, а не по message.
  */
-export type ErrorCode = 'bad_request' | 'unauthorized' | 'forbidden' | 'permission_denied' | 'not_found' | 'conflict' | 'link_expired' | 'internal' | 'invalid_path_param' | 'invalid_json' | 'body_too_large' | 'unsupported_media_type' | 'unknown_field' | 'invalid_pagination' | 'invalid_query' | 'unknown_filter' | 'if_match_required' | 'invalid_if_match' | 'version_conflict' | 'invalid_credentials' | 'no_role' | 'ldap_unavailable' | 'executor_unavailable' | 'queue_full' | 'run_timeout' | 'view_failed' | 'view_superseded' | 'view_revision_changed' | 'view_expired' | 'result_unavailable' | 'report_changed' | 'rate_limited' | 'csrf_failed' | 'unsupported_auth_method' | 'session_required' | 'credential_limit' | 'telegram_already_linked' | 'validation_failed' | 'self_modification_forbidden' | 'password_change_required' | 'last_local_admin' | 'login_taken' | 'name_taken' | 'ldap_immutable' | 'invalid_kind' | 'resource_in_use' | 'entity_key_conflict' | 'connection_name_conflict' | 'secret_name_conflict' | 'script_name_conflict' | 'report_name_conflict' | 'report_archived' | 'confirmation_required' | 'idempotency_conflict' | 'run_in_progress' | 'production_run_in_progress' | 'telegram_not_linked' | 'nothing_to_deliver' | 'secrets_key_unavailable';
+export type ErrorCode = 'bad_request' | 'unauthorized' | 'forbidden' | 'permission_denied' | 'not_found' | 'conflict' | 'link_expired' | 'internal' | 'invalid_path_param' | 'invalid_json' | 'body_too_large' | 'unsupported_media_type' | 'unknown_field' | 'invalid_pagination' | 'invalid_query' | 'unknown_filter' | 'if_match_required' | 'invalid_if_match' | 'version_conflict' | 'invalid_credentials' | 'no_role' | 'ldap_unavailable' | 'executor_unavailable' | 'queue_full' | 'run_timeout' | 'view_failed' | 'view_superseded' | 'view_revision_changed' | 'view_expired' | 'result_unavailable' | 'report_changed' | 'rate_limited' | 'csrf_failed' | 'unsupported_auth_method' | 'session_required' | 'credential_limit' | 'telegram_already_linked' | 'validation_failed' | 'self_modification_forbidden' | 'password_change_required' | 'last_local_admin' | 'login_taken' | 'name_taken' | 'ldap_immutable' | 'invalid_kind' | 'resource_in_use' | 'entity_key_conflict' | 'connection_name_conflict' | 'secret_name_conflict' | 'script_name_conflict' | 'report_name_conflict' | 'report_archived' | 'confirmation_required' | 'idempotency_conflict' | 'not_forum' | 'bot_forbidden' | 'not_member' | 'telegram_unavailable' | 'topic_pending' | 'topic_rejected' | 'run_in_progress' | 'production_run_in_progress' | 'telegram_not_linked' | 'nothing_to_deliver' | 'secrets_key_unavailable';
 
 export type Me = {
     id: string;
@@ -5045,6 +5055,122 @@ export type SaveChatResponses = {
 };
 
 export type SaveChatResponse = SaveChatResponses[keyof SaveChatResponses];
+
+export type ListChatTopicsData = {
+    body?: never;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/api/v1/chats/{id}/topics';
+};
+
+export type ListChatTopicsErrors = {
+    /**
+     * Некорректный запрос
+     */
+    400: Error;
+    /**
+     * Нет действующей аутентификации (unauthorized: нет, истекла или завершена сессия) или неверные учётные данные при входе (invalid_credentials: ответ одинаков для неизвестного логина, неверного пароля, блокировки и отключённой учётки).
+     */
+    401: Error;
+    /**
+     * Запрещено (permission_denied — недостаточно прав; csrf_failed — чужой Origin или неверный CSRF-токен; session_required — операция недоступна API-токену)
+     */
+    403: Error;
+    /**
+     * Не найдено
+     */
+    404: Error;
+    /**
+     * Внутренняя ошибка
+     */
+    500: Error;
+    /**
+     * LDAP недоступен (ldap_unavailable)
+     */
+    503: Error;
+};
+
+export type ListChatTopicsError = ListChatTopicsErrors[keyof ListChatTopicsErrors];
+
+export type ListChatTopicsResponses = {
+    /**
+     * Неполный список тем и возможность создания
+     */
+    200: {
+        items: Array<TelegramTopic>;
+        complete: false;
+        creation: 'allowed' | 'not_forum' | 'bot_forbidden' | 'unavailable' | 'not_member' | 'forbidden';
+    };
+};
+
+export type ListChatTopicsResponse = ListChatTopicsResponses[keyof ListChatTopicsResponses];
+
+export type CreateChatTopicData = {
+    body: TelegramTopicInput;
+    headers: {
+        /**
+         * Один ключ на операцию в пределах учётки без автоматического истечения.
+         */
+        'Idempotency-Key': string;
+    };
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/api/v1/chats/{id}/topics';
+};
+
+export type CreateChatTopicErrors = {
+    /**
+     * Некорректный запрос
+     */
+    400: Error;
+    /**
+     * Нет действующей аутентификации (unauthorized: нет, истекла или завершена сессия) или неверные учётные данные при входе (invalid_credentials: ответ одинаков для неизвестного логина, неверного пароля, блокировки и отключённой учётки).
+     */
+    401: Error;
+    /**
+     * Запрещено (permission_denied — недостаточно прав; csrf_failed — чужой Origin или неверный CSRF-токен; session_required — операция недоступна API-токену)
+     */
+    403: Error;
+    /**
+     * Не найдено
+     */
+    404: Error;
+    /**
+     * topic_pending или idempotency_conflict
+     */
+    409: Error;
+    /**
+     * validation_failed, not_forum, bot_forbidden, not_member или topic_rejected
+     */
+    422: Error;
+    /**
+     * Внутренняя ошибка
+     */
+    500: Error;
+    /**
+     * telegram_unavailable при проверке или topic_pending при неопределённом исходе
+     */
+    502: Error;
+    /**
+     * LDAP недоступен (ldap_unavailable)
+     */
+    503: Error;
+};
+
+export type CreateChatTopicError = CreateChatTopicErrors[keyof CreateChatTopicErrors];
+
+export type CreateChatTopicResponses = {
+    /**
+     * Созданная тема или результат повтора
+     */
+    201: TelegramTopic;
+};
+
+export type CreateChatTopicResponse = CreateChatTopicResponses[keyof CreateChatTopicResponses];
 
 export type ListCronsData = {
     body?: never;

@@ -1,5 +1,7 @@
 import {
   apiError,
+  createChatTopic,
+  listChatTopics,
   createRecipient,
   deleteRecipient,
   getRecipient,
@@ -60,4 +62,20 @@ export async function writeRecipient(body: RecipientInput, target?: Target) {
 export async function removeRecipient(target: Target) {
   const result = await deleteRecipient(mutation(target));
   if (result.response?.status !== 204) throw apiError(result);
+}
+
+export async function readTopics(id: string, signal: AbortSignal) {
+  const result = await listChatTopics({ path: { id }, signal });
+  if (!result.data) throw readError(result);
+  return result.data;
+}
+
+export async function createTopic(id: string, name: string) {
+  const result = await createChatTopic({
+    path: { id },
+    headers: { 'Idempotency-Key': crypto.randomUUID() },
+    body: { name },
+  });
+  if (!result.data) throw readError(result);
+  return result.data;
 }

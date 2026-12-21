@@ -18,6 +18,7 @@ import (
 
 // SharedEntitiesHandler обслуживает справочники доставки и расписания ЛК.
 type SharedEntitiesHandler struct {
+	forum    TopicForum
 	store    *shareddelivery.Store
 	maxBody  int64
 	log      *slog.Logger
@@ -35,8 +36,10 @@ func NewSharedEntitiesHandler(
 	maxBody int64,
 	log *slog.Logger,
 	location *time.Location,
+	forum TopicForum,
 ) *SharedEntitiesHandler {
 	return &SharedEntitiesHandler{
+		forum:    forum,
 		store:    store,
 		maxBody:  maxBody,
 		log:      log,

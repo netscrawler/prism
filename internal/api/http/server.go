@@ -443,6 +443,11 @@ func registerSharedEntityRoutes(
 	r *authmw.PermRouter,
 	h *handlers.SharedEntitiesHandler,
 ) {
+	const topics = "/chats/{id}/topics"
+
+	r.Get(topics, auth.PermSharedEntitiesRead, h.ListTopics)
+	r.Post(topics, auth.PermManageDelivery, h.CreateTopic)
+
 	for _, resource := range []struct {
 		path string
 		kind shareddelivery.Kind

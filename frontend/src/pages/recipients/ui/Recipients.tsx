@@ -218,6 +218,13 @@ function Card({ id, writable }: { id: string; writable: boolean }) {
                       const next = values(recipient);
                       for (const key of Object.keys(next) as (keyof Values)[])
                         if (input[key] !== before[key]) Object.assign(next, { [key]: input[key] });
+                      if (
+                        input.chat_id !== before.chat_id ||
+                        input.thread_id !== before.thread_id
+                      ) {
+                        next.chat_id = input.chat_id;
+                        next.thread_id = input.thread_id;
+                      }
                       setChecking(false);
                       change(next, detail.data);
                     }}

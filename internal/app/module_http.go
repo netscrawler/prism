@@ -28,6 +28,7 @@ import (
 	"prism/internal/store"
 	tgbot "prism/internal/tg_bot"
 
+	"github.com/mymmrac/telego"
 	"go.uber.org/fx"
 )
 
@@ -64,6 +65,7 @@ func newWebDeps(
 	lc fx.Lifecycle,
 	location *time.Location,
 	botUsername tgbot.Username,
+	bot *telego.Bot,
 ) (apihttp.WebDeps, *auth.Sessions, *auth.LDAPSync, error) {
 	trusted, err := auth.ParseTrusted(cfg.Web.TrustedProxies)
 	if err != nil {
@@ -169,6 +171,7 @@ func newWebDeps(
 			maxBody,
 			log,
 			location,
+			tgbot.TopicBot{Bot: bot},
 		),
 		AlertRules: apihandlers.NewAlertRulesHandler(
 			alert.NewRuleStore(pool, log), maxBody, log,

@@ -85,6 +85,7 @@ func newDeliveryBotTest(t *testing.T) deliveryBotTest {
 		middlewares.NewMw(sessions.TelegramPrincipal),
 		sessions,
 		nil,
+		shareddelivery.NewStore(pool).ApplyTopic,
 	)
 
 	send := func(update telego.Update) {

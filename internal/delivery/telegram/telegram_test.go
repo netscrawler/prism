@@ -18,14 +18,18 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-type photoAPI struct{ method string }
+type messageAPI struct {
+	method string
+	body   []byte
+}
 
-func (a *photoAPI) Call(
+func (a *messageAPI) Call(
 	_ context.Context,
 	url string,
 	data *telegoapi.RequestData,
 ) (*telegoapi.Response, error) {
 	a.method = path.Base(url)
+	a.body = data.BodyRaw
 
 	if data.BodyStream != nil {
 		if _, err := io.Copy(io.Discard, data.BodyStream); err != nil {
@@ -39,10 +43,36 @@ func (a *photoAPI) Call(
 	}, nil
 }
 
+func TestSendTextUsesSelectedTelegramTopic(t *testing.T) {
+	t.Parallel()
+
+	api := &messageAPI{}
+	bot, err := telego.NewBot(
+		"1:"+strings.Repeat("a", 35),
+		telego.WithAPICaller(api),
+	)
+	require.NoError(t, err)
+
+	adapter := NewChatAdaptor(bot, nil, slog.New(slog.DiscardHandler))
+
+	_, err = adapter.SendText(
+		t.Context(),
+		models.TgChat{ChatID: -123, ThreadID: 42},
+		"Смена",
+	)
+	require.NoError(t, err)
+	require.Equal(t, "sendMessage", api.method)
+	require.JSONEq(
+		t,
+		`{"chat_id":-123,"message_thread_id":42,"text":"Смена","parse_mode":"HTML"}`,
+		string(api.body),
+	)
+}
+
 func TestSendMediaUsesPhotoForSingleImage(t *testing.T) {
 	t.Parallel()
 
-	api := &photoAPI{}
+	api := &messageAPI{}
 	bot, err := telego.NewBot(
 		"1:"+strings.Repeat("a", 35),
 		telego.WithAPICaller(api),
