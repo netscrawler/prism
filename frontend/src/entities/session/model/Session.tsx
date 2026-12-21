@@ -185,17 +185,32 @@ export function createSession(
 
   async function refreshProfile(
     signal = new AbortController().signal,
+    addedGroupId?: string,
   ): Promise<{ ok: boolean; requestId?: string | null }> {
     const current = getMe();
     if (!current) return { ok: false };
     try {
       const next = await readSession(signal);
       if (signal.aborted || current !== getMe()) return { ok: false };
-      if (!next || !sameAccess(current, next)) {
+      // Собственное назначение администратора не должно сбрасывать форму группы.
+      const added =
+        current.role === 'admin' &&
+        addedGroupId &&
+        next?.group_details?.some((group) => group.id === addedGroupId) &&
+        !current.group_details?.some((group) => group.id === addedGroupId);
+      const comparable =
+        next && added
+          ? {
+              ...next,
+              group_details: next.group_details?.filter((group) => group.id !== addedGroupId),
+            }
+          : next;
+      if (!comparable || !sameAccess(current, comparable)) {
         replace(next);
         return { ok: false };
       }
       apply(next);
+      if (added) notifyChange();
       return { ok: true };
     } catch (error) {
       return {

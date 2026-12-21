@@ -1,0 +1,30 @@
+.members {
+  margin-top: 20px;
+  border-top: 1px solid var(--rule);
+  padding-top: 12px;
+}
+.members h4,
+.members > button {
+  margin-top: 10px;
+}
+.members li,
+.members > label {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  min-height: 36px;
+  border-bottom: 1px solid var(--rule);
+}
+.members > label {
+  cursor: pointer;
+}
+.members input[type='checkbox'] {
+  min-width: 16px;
+  min-height: 16px;
+  accent-color: var(--cta);
+}
+@media (max-width: 960px) {
+  .members > label {
+    min-height: 44px;
+  }
+}

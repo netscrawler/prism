@@ -10,6 +10,7 @@ import { Confirm } from '../../../shared/ui/Confirm';
 import { RequestId } from '../../../shared/ui/RequestId';
 import styles from '../../../shared/ui/Resource.module.css';
 import form from '../../../shared/ui/ResourceForm.module.css';
+import { Members } from './Members';
 import { findGroup, readGroup, removeGroup, writeGroup, type Target } from '../api/card';
 
 type Failure = ReturnType<typeof apiError>;
@@ -311,13 +312,14 @@ export function GroupForm({ id }: { id: string }) {
                 </div>
               </fieldset>
             </form>
+            {group && <Members key={version} groupId={group.id} disabled={blocked || confirm} />}
           </section>
           {group && (
             <aside>
               <h3>Назначения</h3>
               <Link to="/users">Учётные записи</Link>
               <p>
-                Выберите группу в карточке локальной учётной записи. Для LDAP действуют
+                Снять назначение можно в карточке локальной учётной записи. Для AD действуют
                 сопоставления.
               </p>
               <Link to="/reports">Отчёты</Link>

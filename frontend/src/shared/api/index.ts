@@ -22,3 +22,4 @@ export const getPublicReport: <Throw extends boolean = false>(
 ) => RequestResult<GetPublicReportResponses, GetPublicReportErrors, Throw> = sdkPublicReport;
 export { isToken, readTokens } from './tokens';
 export { readGroups } from './groups';
+export { readUser, readUsers } from './users';

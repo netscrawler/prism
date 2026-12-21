@@ -2,6 +2,10 @@ import { accountLink } from './account-menu';
 import { expect, test, type Page, type Route } from '@playwright/test';
 import { id, session } from './lua-fixture';
 
+test.beforeEach(async ({ page }) => {
+  await page.route('**/api/v1/users?*', (r) => r.fulfill({ json: { items: [], total: 0 } }));
+});
+
 const api = '**/api/v1/groups';
 const group = {
   id,
@@ -548,4 +552,169 @@ test('@R08 правка одного описания переносится н�
   await page.reload();
   await expect(field).toHaveValue('Мой текст');
   expect(writes).toBe(2);
+});
+
+test('@R09 состав, выбор на разных страницах и добавление с актуальной ревизией', async ({
+  page,
+}) => {
+  await session(page, 'admin');
+  const other = { id: id.slice(0, -1) + '9', name: 'Юг' };
+  const users = ['ivan', 'pavel', 'olga'].map((login, index) => ({
+    id: id.slice(0, -1) + (index + 3),
+    login,
+    display_name: ['Иван', 'Павел', 'Ольга'][index],
+    email: login + '@example.com',
+    source: index === 2 ? 'ldap' : 'local',
+    role: 'editor',
+    permissions: ['publish_reports'],
+    disabled: false,
+    groups: index === 2 ? [group] : [other],
+  }));
+  await page.route(api + '/' + id, (r) => r.fulfill({ headers, json: group }));
+  await page.route('**/api/v1/users?*', (r) => {
+    const offset = Number(new URL(r.request().url()).searchParams.get('offset'));
+    return r.fulfill({ json: { items: users.slice(offset, offset + 1), total: users.length } });
+  });
+  const writes: string[] = [];
+  await page.route('**/api/v1/users/*', (r) => {
+    const req = r.request();
+    const u = users.find((user) => req.url().endsWith('/' + user.id))!;
+    const etag = '"' + u.login + '"';
+    if (req.method() === 'PUT') {
+      expect(req.headers()['if-match']).toBe(etag);
+      expect(req.postDataJSON()).toEqual({
+        display_name: u.display_name,
+        email: u.email,
+        role: u.role,
+        permissions: u.permissions,
+        disabled: false,
+        groups: [other.id, id],
+      });
+      writes.push(u.login);
+      u.groups.push(group);
+    }
+    return r.fulfill({ headers: { ETag: etag }, json: u });
+  });
+  await page.goto(path);
+  const search = page.getByLabel('Имя или логин');
+  await expect(page.getByText('Ольга (olga)')).toBeVisible();
+  await page.getByLabel('Описание').fill('Черновик');
+  await search.fill('ИВА');
+  await page.getByLabel('Иван (ivan)').check();
+  await search.fill('pav');
+  await page.getByLabel('Павел (pavel)').check();
+  await page.getByRole('button', { name: /Добавить выбранных/ }).click();
+  await expect(page.getByText('Иван (ivan)')).toBeVisible();
+  await expect(page.getByText('Павел (pavel)')).toBeVisible();
+  await expect(page.getByLabel('Описание')).toHaveValue('Черновик');
+  await search.clear();
+  await expect(page.getByRole('checkbox')).toHaveCount(0);
+  expect(writes).toEqual(['ivan', 'pavel']);
+});
+
+test('@R09 частичный результат, конфликт, повтор и потеря ответа', async ({ page }) => {
+  const users = ['anna', 'boris', 'vera', 'ivan', 'oleg'].map((login, index) => ({
+    id: id.slice(0, -1) + (index + 2),
+    login,
+    display_name: login,
+    email: '',
+    source: 'local',
+    role: index === 0 ? 'admin' : 'viewer',
+    permissions: [],
+    groups: [] as (typeof group)[],
+    disabled: false,
+  }));
+  let checks = 0;
+  await page.route('**/api/v1/auth/me', (r) => {
+    checks++;
+    const me = users[0]!;
+    return r.fulfill({
+      json: {
+        ...me,
+        groups: me.groups.map((g) => g.name),
+        group_details: me.groups,
+        csrf_token: 'csrf',
+        must_change_password: false,
+        telegram_linked: false,
+        report_timezone: 'Europe/Moscow',
+      },
+    });
+  });
+  await page.route(api + '/' + id, (r) => r.fulfill({ headers, json: group }));
+  await page.route('**/api/v1/users?*', (r) =>
+    r.fulfill({ json: { items: users, total: users.length } }),
+  );
+  await page.route('**/api/v1/users?*', (r) => r.fulfill({ status: 500, json: {} }), { times: 1 });
+  const writes: string[] = [];
+  await page.route('**/api/v1/users/*', (r) => {
+    const u = users.find((user) =>
+      r
+        .request()
+        .url()
+        .endsWith('/' + user.id),
+    )!;
+    if (u.login === 'boris') return r.fulfill({ status: 404, json: { error: 'not_found' } });
+    if (u.login === 'vera') u.groups = [group];
+    if (r.request().method() === 'PUT') {
+      writes.push(u.login);
+      if (u.login === 'ivan' && u.role === 'viewer') {
+        u.role = 'editor';
+        return r.fulfill({ status: 409, json: { error: 'version_conflict' } });
+      }
+      u.groups = [group];
+      if (u.login === 'oleg') return r.abort();
+    }
+    return r.fulfill({ json: u, headers: { ETag: '"account"' } });
+  });
+  await page.goto(path);
+  await expect(page.getByRole('alert')).toContainText('Не удалось получить ответ');
+  await page.getByLabel('Описание').fill('Новая сводка');
+  await page.getByText('Обновить состав').click();
+  await expect(page.getByRole('checkbox')).toHaveCount(5);
+  for (const box of await page.getByRole('checkbox').all()) await box.check();
+  await page.getByText(/Добавить выбранных/).click();
+  for (const text of [
+    'anna — Добавлен',
+    'boris — Объект недоступен',
+    'vera — Уже в группе',
+    'ivan — Конфликт версий',
+    'oleg — Уже в группе',
+  ])
+    await expect(page.getByText(text)).toBeVisible();
+  await expect(page.getByText(/Было «viewer».*«editor»/)).toBeVisible();
+  await expect.poll(() => checks).toBeGreaterThan(1);
+  await expect(page.getByText('Добавить выбранных (0)')).toBeVisible();
+  await expect(page.getByLabel('Описание')).toHaveValue('Новая сводка');
+  expect(writes).toEqual(['anna', 'ivan', 'oleg']);
+  await page.getByLabel('ivan (ivan)').check();
+  await page.getByText('Добавить выбранных (1)').press('Enter');
+  await expect(page.getByText('ivan — Добавлен в группу.')).toBeVisible();
+  expect(writes).toEqual(['anna', 'ivan', 'oleg', 'ivan']);
+});
+
+test('@R09 отзыв доступа останавливает добавление', async ({ page }) => {
+  await session(page, 'admin');
+  const users = ['anna', 'boris'].map((login, index) => ({
+    id: id.slice(0, -1) + (index + 3),
+    login,
+    display_name: login,
+    source: 'local',
+    role: 'viewer',
+    groups: [],
+  }));
+  await page.route(api + '/' + id, (r) => r.fulfill({ headers, json: group }));
+  await page.route('**/api/v1/users?*', (r) => r.fulfill({ json: { items: users, total: 2 } }));
+  const reads: string[] = [];
+  await page.route('**/api/v1/users/*', async (r) => {
+    reads.push(r.request().url());
+    await session(page, 'viewer');
+    await r.fulfill({ status: 403, json: { error: 'forbidden' } });
+  });
+  await page.goto(path);
+  await page.getByLabel('anna (anna)').check();
+  await page.getByLabel('boris (boris)').check();
+  await page.getByText(/Добавить выбранных/).click();
+  await expect(page.getByText('Имя или логин')).toBeHidden();
+  await expect(page.getByText('boris (boris)')).toBeHidden();
+  expect(reads).toHaveLength(1);
 });

@@ -1,36 +1,10 @@
-import {
-  apiError,
-  createUser,
-  getUser,
-  listUsers,
-  pages,
-  readError,
-  saveUser,
-  type User,
-} from '../../../shared/api';
+import { apiError, createUser, readUser, readUsers, saveUser } from '../../../shared/api';
 import { routePattern } from '../../../shared/routes';
 import { update, type Values } from '../model/form';
 
-export async function readUser(id: string, signal: AbortSignal) {
-  const result = await getUser({ path: { user_id: id }, signal });
-  if (!result.data) throw readError(result);
-  const user = result.data;
-  const etag = result.response?.headers.get('ETag');
-  if (
-    !etag ||
-    user.id.toLowerCase() !== id.toLowerCase() ||
-    (user.source === 'local' && user.role === 'none')
-  )
-    throw new Error('Не удалось проверить версию учётной записи.');
-  return { user, etag };
-}
 export type Target = Awaited<ReturnType<typeof readUser>>;
 export async function findUser(login: string, signal: AbortSignal) {
-  const users = await pages<User>(async (query) => {
-    const result = await listUsers({ query: { ...query, q: login }, signal });
-    if (!result.data?.items) throw readError(result);
-    return { data: { items: result.data.items, total: result.data.total } };
-  });
+  const users = await readUsers(signal, login);
   return users.find((user) => user.login.toLowerCase() === login)?.id ?? null;
 }
 export async function writeUser(input: Values, target?: Target, password?: string) {

@@ -153,3 +153,22 @@ it('отличает смену описания от замены группы 
   await session.check();
   expect(session.getVersion()).toBeGreaterThan(version);
 });
+
+it('сохраняет форму при собственном назначении admin, но сбрасывает при другой смене доступа', async () => {
+  const session = createSession(new QueryClient());
+  const admin: Me = { ...editor, role: 'admin', group_details: [] };
+  session.replace(admin);
+  const version = session.getVersion();
+  const updated = {
+    ...admin,
+    groups: ['Север'],
+    group_details: [{ id: 'north', name: 'Север', description: '' }],
+  };
+  network.mockResolvedValueOnce(Response.json(updated));
+  expect((await session.refreshProfile(undefined, 'north')).ok).toBe(true);
+  expect(session.getVersion()).toBe(version);
+  expect(session.getState()).toEqual({ status: 'authenticated', me: updated });
+  network.mockResolvedValueOnce(Response.json({ ...updated, role: 'viewer' }));
+  expect((await session.refreshProfile(undefined, 'north')).ok).toBe(false);
+  expect(session.getVersion()).toBeGreaterThan(version);
+});
