@@ -6963,6 +6963,101 @@ export type CreateRunResponses = {
 
 export type CreateRunResponse = CreateRunResponses[keyof CreateRunResponses];
 
+export type TestDraftRunData = {
+    body: {
+        mode: 'test';
+        /**
+         * DSL v2 со ссылками на общие сущности по имени. JSON Schema доступна по GET /api/v1/schema/report. При сохранении сервер также проверяет зависимости в базе данных.
+         */
+        dsl: {
+            schema_version: 2;
+        };
+        report_id?: string;
+        /**
+         * Revision отчёта, которую прочитал клиент.
+         */
+        report_revision?: number;
+        period?: ReportRunPeriod;
+        /**
+         * Значения по именам объявленных параметров отчёта. Допустимые типы и ограничения задаёт DSL. Даты и время передаются строками. Сервер применяет заданные в отчёте значения по умолчанию к пропущенным параметрам. Ошибки возвращаются в fields с путём /params/<имя>.
+         */
+        params?: {
+            [key: string]: string | number | boolean;
+        };
+        /**
+         * ID узлов snk.report отчёта. При отсутствии используются все выходы.
+         */
+        export_nodes?: Array<string>;
+    };
+    headers: {
+        /**
+         * Непрозрачный ASCII-ключ в пределах учётки и операции создания запуска. Действует 24 часа от первого принятия. Повторы срок не продлевают. После проверки текущих прав сервер ищет ключ до проверки актуальной ревизии отчёта и лимитов очереди. Повтор с тем же отчётом и тем же нормализованным запросом возвращает прежний запуск после изменения отчёта, пока режим запуска доступен вызывающему. Порядок export_nodes при сравнении не учитывается. Период при повторе не пересчитывается.
+         */
+        'Idempotency-Key': string;
+    };
+    path?: never;
+    query?: never;
+    url: '/api/v1/runs/test';
+};
+
+export type TestDraftRunErrors = {
+    /**
+     * Некорректный запрос
+     */
+    400: Error;
+    /**
+     * Нет действующей аутентификации (unauthorized: нет, истекла или завершена сессия) или неверные учётные данные при входе (invalid_credentials: ответ одинаков для неизвестного логина, неверного пароля, блокировки и отключённой учётки).
+     */
+    401: Error;
+    /**
+     * Запрещено (permission_denied — недостаточно прав; csrf_failed — чужой Origin или неверный CSRF-токен; session_required — операция недоступна API-токену)
+     */
+    403: Error;
+    /**
+     * Не найдено
+     */
+    404: Error;
+    /**
+     * Конфликт ключа, ревизии, архива или незавершённого запуска.
+     */
+    409: Error;
+    /**
+     * Тело запроса слишком большое (body_too_large)
+     */
+    413: Error;
+    /**
+     * Неподдерживаемый Content-Type (unsupported_media_type)
+     */
+    415: Error;
+    /**
+     * Ошибки DSL, зависимостей, периода, параметров или выбора выходов.
+     */
+    422: Error;
+    /**
+     * Очередь заполнена.
+     */
+    429: Error;
+    /**
+     * Внутренняя ошибка
+     */
+    500: Error;
+    /**
+     * Исполнитель, хранилище результатов или проверка LDAP недоступны.
+     */
+    503: Error;
+};
+
+export type TestDraftRunError = TestDraftRunErrors[keyof TestDraftRunErrors];
+
+export type TestDraftRunResponses = {
+    /**
+     * Тест принят. Повтор с тем же ключом и запросом возвращает тот же запуск.
+     */
+    202: ReportRunAccepted;
+};
+
+export type TestDraftRunResponse = TestDraftRunResponses[keyof TestDraftRunResponses];
+
 export type PreviewRunData = {
     body: {
         mode: 'preview';

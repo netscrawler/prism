@@ -140,7 +140,7 @@ select exists (
     select 1 from runs where author_id = sqlc.arg(author_id)::uuid
       and state in ('queued', 'running')
       and case when sqlc.arg(preview)::boolean then kind = 'preview'
-               else report_id = sqlc.narg(report_id)::uuid and kind in ('web', 'test', 'manual', 'telegram')
+               else report_id is not distinct from sqlc.narg(report_id)::uuid and kind in ('web', 'test', 'manual', 'telegram')
           end
 );
 

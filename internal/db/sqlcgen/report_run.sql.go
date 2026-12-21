@@ -175,7 +175,8 @@ with visible as (
     limit $12::bigint offset $11::bigint
 ), projected as (
     select j.id, j.report_id,
-           coalesce(nullif(j.snapshot #>> '{dsl,title}', ''),
+           coalesce(nullif(report_dsl_for_queries((j.snapshot ->> 'draft_dsl')::json) ->> 'title', ''),
+                    nullif(j.snapshot #>> '{dsl,title}', ''),
                     nullif(report_dsl_for_queries(r.dsl) ->> 'title', ''), j.report_name) as report_title,
            j.kind, j.state, j.author_id, j.report_revision,
            nullif(j.snapshot ->> 'report_version', '0')::integer as report_version,
@@ -191,6 +192,7 @@ with visible as (
                    and j.kind <> 'view'
                    and j.state not in ('queued', 'running', 'skipped')
                    and case when j.kind = 'preview' then $9::boolean and j.state = 'succeeded'
+                            when j.kind = 'test' and j.report_id is null then $9::boolean
                             else r.id is not null and not r.archived and ($9::boolean or
                                  (j.kind in ('web', 'telegram') and report_visible_to(r.id, r.active, r.archived, r.all_access, $10::uuid)))
                        end

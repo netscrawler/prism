@@ -56,16 +56,17 @@ type ConnectionStamp struct {
 
 // Snapshot содержит зафиксированные параметры запуска. Автор хранится в строке runs.
 type Snapshot struct {
-	ReportID      uuid.UUID                  `json:"report_id"`
+	ReportID      uuid.UUID                  `json:"report_id,omitzero"`
 	ReportName    string                     `json:"report_name"`
-	ReportVersion int32                      `json:"report_version"`
-	Revision      int64                      `json:"report_revision"`
-	DSL           json.RawMessage            `json:"dsl"`
+	ReportVersion int32                      `json:"report_version,omitzero"`
+	Revision      int64                      `json:"report_revision,omitzero"`
+	DSL           json.RawMessage            `json:"dsl,omitempty"`
 	Scripts       map[string]string          `json:"scripts"`
 	Recipients    []models.Recipient         `json:"recipients"`
 	RecipientIDs  []int32                    `json:"recipient_ids,omitempty"`
 	ChatIDs       []int32                    `json:"chat_ids,omitempty"`
 	TelegramChat  *int64                     `json:"telegram_chat_id,omitempty"`
+	DraftDSL      string                     `json:"draft_dsl,omitempty"`
 	FileOnly      bool                       `json:"file_only,omitempty"`
 	ExportNodes   []string                   `json:"export_nodes"`
 	PreviewNode   string                     `json:"preview_node,omitempty"`

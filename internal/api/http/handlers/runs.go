@@ -89,6 +89,18 @@ func (v *runValue[T]) UnmarshalJSON(raw []byte) error {
 	return jsonv2.Unmarshal(raw, &v.value, jsonv2.RejectUnknownMembers(true))
 }
 
+func runKey(w http.ResponseWriter, r *http.Request) (string, bool) {
+	keys := r.Header.Values("Idempotency-Key")
+	if len(keys) != 1 || runqueue.ValidateIdempotencyKey(keys[0]) != nil {
+		httplib.NewHTTPError(http.StatusBadRequest, "bad_request", "Expected one valid Idempotency-Key").
+			WriteCtx(w, r)
+
+		return "", false
+	}
+
+	return keys[0], true
+}
+
 // DecodeRunInput проверяет синтаксис тела, идентификатор и ключ до аутентификации.
 func DecodeRunInput(maxBody int64) httplib.Middleware {
 	return func(next http.Handler) http.Handler {
@@ -105,12 +117,8 @@ func DecodeRunInput(maxBody int64) httplib.Middleware {
 				return
 			}
 
-			keys := r.Header.Values("Idempotency-Key")
-			if len(keys) != 1 ||
-				runqueue.ValidateIdempotencyKey(keys[0]) != nil {
-				httplib.NewHTTPError(http.StatusBadRequest, "bad_request", "Expected one valid Idempotency-Key").
-					WriteCtx(w, r)
-
+			key, ok := runKey(w, r)
+			if !ok {
 				return
 			}
 
@@ -137,7 +145,7 @@ func DecodeRunInput(maxBody int64) httplib.Middleware {
 			ctx := context.WithValue(
 				r.Context(),
 				runInputKey{},
-				runInput{key: keys[0], request: request},
+				runInput{key: key, request: request},
 			)
 			next.ServeHTTP(w, r.WithContext(ctx))
 		})
@@ -162,9 +170,18 @@ func (h *RunsHandler) Create(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	id, err := h.admission.EnqueueWeb(r.Context(), input.key, input.request)
+	h.enqueueWeb(w, r, input.key, input.request)
+}
+
+func (h *RunsHandler) enqueueWeb(
+	w http.ResponseWriter,
+	r *http.Request,
+	key string,
+	request runqueue.RunRequest,
+) {
+	id, err := h.admission.EnqueueWeb(r.Context(), key, request)
 	if err != nil {
-		response := runAdmissionError(err, input.request.ReportID)
+		response := runAdmissionError(err, request.ReportID)
 		switch response.Code {
 		case http.StatusTooManyRequests:
 			w.Header().Set("Retry-After", "5")

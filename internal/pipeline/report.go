@@ -101,8 +101,7 @@ func (r *execution) renderSinks(
 		r.renderReport(
 			r.nodeContext(ctx, node.node.ID),
 			node,
-			snap.DSL.Name,
-			snap.ViewNode != "",
+			snap,
 			page,
 			result,
 		)
@@ -123,7 +122,7 @@ func (r *execution) renderSinks(
 		return result.OutputError()
 	}
 
-	if !r.preview && snap.ViewNode == "" &&
+	if !r.preview && !snap.Draft && snap.ViewNode == "" &&
 		slices.ContainsFunc(result.Artifacts, func(file Artifact) bool {
 			return file.HTML != nil
 		}) {
@@ -146,8 +145,7 @@ func (r *Result) OutputError() error {
 func (r *execution) renderReport(
 	ctx context.Context,
 	node graphNode,
-	reportName string,
-	htmlOnly bool,
+	snap Snapshot,
 	page document.PageContext,
 	result *Result,
 ) {
@@ -180,12 +178,15 @@ func (r *execution) renderReport(
 		tables[name] = view
 	}
 
+	reportName := snap.DSL.Name
 	if r.preview {
 		reportName = cmp.Or(reportName, "preview")
 	}
 
-	if r.preview || htmlOnly {
+	if r.preview || snap.ViewNode != "" {
 		props.Formats = []layout.Format{layout.FormatHTML}
+	} else if snap.Draft && !slices.Contains(props.Formats, layout.FormatHTML) {
+		props.Formats = append(props.Formats, layout.FormatHTML)
 	}
 
 	page.Title = cmp.Or(props.Title, page.Title)

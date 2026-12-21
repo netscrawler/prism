@@ -28,6 +28,9 @@ export function DraftProvider({ children }: PropsWithChildren) {
   const { pathname } = useLocation();
   const [saveRequest, requestSave] = useState(0);
   const [stored, dispatch] = useReducer(reducer, null);
+  useLayoutEffect(() => {
+    if (!stored?.base) client.removeQueries({ queryKey: ['draft-test'] });
+  }, [client, stored?.base]);
   const [view, setView] = useState<EditorView>('properties');
   const [selectedNode, selectNode] = useState('');
   const [layoutSelection, selectLayout] = useState(initialLayout);

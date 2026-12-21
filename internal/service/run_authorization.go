@@ -22,7 +22,8 @@ func AuthorizeRun(
 		return err
 	}
 
-	if run.Kind == string(models.RunKindPreview) {
+	if run.Kind == string(models.RunKindPreview) ||
+		run.Kind == string(models.RunKindTest) && !run.ReportID.Valid {
 		return nil
 	}
 

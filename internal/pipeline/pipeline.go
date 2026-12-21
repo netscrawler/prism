@@ -37,6 +37,8 @@ type Period struct {
 type Snapshot struct {
 	RunID uuid.UUID
 	DSL   dsl.Report
+	// Draft добавляет HTML для просмотра без публикации.
+	Draft bool
 	// ViewNode выбирает единственный HTML-выход при живом запросе.
 	ViewNode string
 	// OptionsParam выбирает параметр, для которого граф вычислит варианты.

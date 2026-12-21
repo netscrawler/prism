@@ -45,15 +45,16 @@ func (a *RunAdmission) acceptPreview(
 	ctx context.Context, q *sqlcgen.Queries, request runqueue.RunRequest,
 	accountID uuid.UUID, login string,
 ) (uuid.UUID, error) {
-	raw, err := validatePreview(ctx, q, request)
-	if err != nil {
+	var row sqlcgen.Report
+
+	if err := validateRunDSL(ctx, q, request, &row); err != nil {
 		return uuid.Nil, err
 	}
 
 	snapshot, err := a.snapshots.Build(
 		ctx,
 		q,
-		sqlcgen.Report{Dsl: raw},
+		row,
 		store.RunSnapshotOptions{
 			Channel:     runChannelWeb,
 			Base:        time.Now(),
@@ -91,11 +92,12 @@ func (a *RunAdmission) acceptPreview(
 	})
 }
 
-func validatePreview(
+func validateRunDSL(
 	ctx context.Context,
 	q *sqlcgen.Queries,
 	request runqueue.RunRequest,
-) ([]byte, error) {
+	row *sqlcgen.Report,
+) error {
 	validate := store.ValidateReportDSL
 
 	var indexes []int
@@ -109,7 +111,7 @@ func validatePreview(
 		)
 
 		if !selection.Valid {
-			return nil, previewValidationError(selection, nil)
+			return runDSLValidationError(selection, nil)
 		}
 
 		validate = store.ValidateBranchDSL
@@ -117,24 +119,27 @@ func validatePreview(
 
 	report, validation, err := validate(request.DSL)
 	if err != nil {
-		return nil, err
+		return err
 	}
 
 	if validation.Valid {
 		_, validation, err = store.ValidateReportReferences(ctx, q, report)
 		if err != nil {
-			return nil, err
+			return err
 		}
 	}
 
 	if !validation.Valid {
-		return nil, previewValidationError(validation, indexes)
+		return runDSLValidationError(validation, indexes)
 	}
 
-	return request.DSL, nil
+	row.Dsl = request.DSL
+	row.Name = report.Name
+
+	return nil
 }
 
-func previewValidationError(
+func runDSLValidationError(
 	validation dsl.ValidationResult,
 	indexes []int,
 ) error {

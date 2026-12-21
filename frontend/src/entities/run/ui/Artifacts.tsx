@@ -1,6 +1,6 @@
 import { Download } from 'lucide-react';
 import { useLayoutEffect, useRef, useState } from 'react';
-import { runDate } from '../../../entities/run';
+import { runDate } from '../model';
 import {
   apiError,
   getRunArtifact,
@@ -8,11 +8,19 @@ import {
   type RunJournalDetail,
 } from '../../../shared/api';
 import { RequestId } from '../../../shared/ui/RequestId';
-import styles from './Run.module.css';
+import styles from './Artifacts.module.css';
 
-type Refresh = (issue: ReturnType<typeof apiError>) => void;
+type Refresh = (issue: ReturnType<typeof apiError>, file: RunArtifact) => void;
 
 const uuid = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
+
+export function validArtifact(id: string, file: RunArtifact) {
+  return (
+    uuid.test(id) &&
+    uuid.test(file.id) &&
+    file.download_url === '/api/v1/runs/' + id + '/artifacts/' + file.id
+  );
+}
 
 export function Artifacts({ run, refresh }: { run: RunJournalDetail; refresh: Refresh }) {
   return (
@@ -33,10 +41,7 @@ function Artifact({ id, file, refresh }: { id: string; file: RunArtifact; refres
   const [error, setError] = useState<ReturnType<typeof apiError>>();
   const expires = Date.parse(file.expires_at);
   const [expired, setExpired] = useState(() => Date.now() >= expires);
-  const valid =
-    uuid.test(id) &&
-    uuid.test(file.id) &&
-    file.download_url === '/api/v1/runs/' + id + '/artifacts/' + file.id;
+  const valid = validArtifact(id, file);
   useLayoutEffect(() => {
     const timer = setTimeout(() => setExpired(true), expires - Date.now());
     return () => {
@@ -62,7 +67,7 @@ function Artifact({ id, file, refresh }: { id: string; file: RunArtifact; refres
       if (!(result.data instanceof Blob)) {
         const issue = apiError(result);
         setError(issue);
-        if (issue.status === 409 || issue.status === 404) refresh(issue);
+        if ([403, 404, 409, 410].includes(issue.status ?? 0)) refresh(issue, file);
         return;
       }
       const link = document.createElement('a');

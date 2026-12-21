@@ -1,0 +1,32 @@
+.files {
+  width: 100%;
+}
+.file {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.file p,
+.file span {
+  color: var(--second);
+  font-size: 12px;
+}
+.files ul {
+  list-style: none;
+  padding: 0;
+  margin: 6px 0;
+}
+.files li {
+  border-top: 1px solid var(--rule);
+  padding: 8px 0;
+}
+.file {
+  gap: 6px 16px;
+}
+.file > div {
+  flex: 1 1 220px;
+  min-width: 0;
+}
+.file strong {
+  font-weight: 550;
+}

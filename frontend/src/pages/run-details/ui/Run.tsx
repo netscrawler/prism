@@ -1,11 +1,17 @@
-import { useQuery } from '@tanstack/react-query';
 import { ArrowLeft, CircleAlert, LoaderCircle, RefreshCw } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router';
-import { runReason, kinds, modes, readRun, runDate, RunStatus } from '../../../entities/run';
+import {
+  runReason,
+  kinds,
+  modes,
+  useRun,
+  Artifacts,
+  runDate,
+  RunStatus,
+} from '../../../entities/run';
 import { can, useSession, useSessionState } from '../../../entities/session';
 import { RequestId } from '../../../shared/ui/RequestId';
-import { Artifacts } from './Artifacts';
 import { Deliveries } from './Deliveries';
 import { Timeline } from './Timeline';
 import styles from './Run.module.css';
@@ -34,21 +40,7 @@ export function Run({ id }: { id: string }) {
     refetch,
     isFetchedAfterMount,
     isFetching,
-  } = useQuery({
-    queryKey: ['run', version, id, key],
-    queryFn: ({ signal }) => readRun(id, full, signal),
-    enabled: !denied,
-    retry: false,
-    gcTime: 0,
-    refetchInterval: ({ state }) => {
-      const { data } = state;
-      if (state.error || !data?.run) return false;
-      if (data.run.state !== 'queued' && data.run.state !== 'running') return false;
-      // При переполнении браузерный таймер сработает почти сразу.
-      if (data.retryAfterMs > 2_147_483_647) return false;
-      return Math.max(data.retryAfterMs, Math.min(30000, 1000 * 2 ** state.dataUpdateCount));
-    },
-  });
+  } = useRun(id, full, version, key, !denied);
   const run = data?.run;
   const error = data?.unavailable ?? queryError;
   const back = (
@@ -149,6 +141,7 @@ export function Run({ id }: { id: string }) {
             <Artifacts
               run={run}
               refresh={(issue) => {
+                if (issue.status === 410) return;
                 setMissing(issue.status === 404 ? issue : undefined);
                 void refetch();
               }}

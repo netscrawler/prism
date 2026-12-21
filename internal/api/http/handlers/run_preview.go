@@ -31,11 +31,8 @@ func (h *RunsHandler) Preview(maxBody int64) http.HandlerFunc {
 			return
 		}
 
-		keys := r.Header.Values("Idempotency-Key")
-		if len(keys) != 1 || runqueue.ValidateIdempotencyKey(keys[0]) != nil {
-			httplib.NewHTTPError(http.StatusBadRequest, "bad_request", "Expected one valid Idempotency-Key").
-				WriteCtx(w, r)
-
+		key, ok := runKey(w, r)
+		if !ok {
 			return
 		}
 
@@ -74,7 +71,7 @@ func (h *RunsHandler) Preview(maxBody int64) http.HandlerFunc {
 			request.Period = body.Period.value.request()
 		}
 
-		id, err := h.admission.EnqueuePreview(r.Context(), keys[0], request)
+		id, err := h.admission.EnqueuePreview(r.Context(), key, request)
 		if err == nil {
 			h.writeRunAccepted(w, r, id)
 

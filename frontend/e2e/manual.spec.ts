@@ -12,7 +12,7 @@ const people = [
 ];
 const manual = 'Запустить с рассылкой';
 const confirm = 'Подтвердить рассылку';
-const personal = 'Тестовый запуск';
+const personal = 'Тест сохранённой версии';
 
 async function open(page: Page, active = true, recipients = ['Отдел', 'Склад'], archived = false) {
   const requests: Request[] = [];
@@ -207,13 +207,16 @@ test('@R04 @F29 неизвестный получатель блокирует �
   expect(requests).toHaveLength(0);
 });
 
-test('@R04 @F29 архив и новый документ не запускаются', async ({ page }) => {
+test('@R04 @F29 архив и новый документ не допускают запуска сохранённой версии', async ({
+  page,
+}) => {
   await open(page, true, [], true);
   for (const url of [path + '/edit', '/reports/new']) {
     await page.goto(url);
     await expect(button(page, 'JSON')).toBeVisible();
     await expect(button(page, manual)).toHaveCount(0);
     await expect(button(page, personal)).toHaveCount(0);
+    if (url !== '/reports/new') await expect(button(page, 'Тестовый запуск')).toHaveCount(0);
   }
 });
 
@@ -404,4 +407,222 @@ test('@R04 ошибка чтения настроек показывает ко�
   await expect(period).toHaveValue('yesterday');
   await expect(region).toHaveValue('Север');
   expect(requests).toHaveLength(0);
+});
+
+for (const fresh of [true, false]) {
+  test(
+    '@R05 Тестовый запуск берёт применённый черновик · ' + (fresh ? 'новый' : 'выключенный'),
+    async ({ page }) => {
+      const { report, requests } = await open(page, false);
+      const tests: Request[] = [];
+      await page.route('**/api/v1/runs/test', (r) => {
+        tests.push(r.request());
+        return r.fulfill({ status: 422, json: { error: 'validation_failed' } });
+      });
+      const url = fresh ? '/reports/new' : path + '/edit';
+      await page.goto(url);
+      await button(page, 'JSON').click();
+      const text = JSON.stringify({
+        ...report.dsl,
+        nodes: report.dsl.nodes.slice(0, 1),
+        title: 'Новый заголовок',
+        recipients: [],
+        'x-ui': { n: 1 },
+      }).replace('"n":1', '"n":9007199254740995');
+      const json = page.getByLabel('JSON отчёта');
+      await json.fill('{');
+      const launch = button(page, 'Тестовый запуск');
+      await expect(launch).toBeDisabled({ timeout: 2000 });
+      await json.fill(text);
+      await expect(launch).toBeDisabled();
+      await button(page, 'Применить').click();
+      await launch.click();
+      await expect(page.getByRole('dialog')).toContainText('Проверьте введённые данные.');
+      expect(tests).toHaveLength(1);
+      expect(tests[0]!.postData()).toContain('"dsl":' + text);
+      const body = tests[0]!.postDataJSON();
+      expect(body.mode).toBe('test');
+      if (fresh) {
+        expect(body).not.toHaveProperty('report_id');
+        expect(body).not.toHaveProperty('report_revision');
+      } else {
+        expect(body.report_id).toBe(id);
+        expect(tests[0]!.postData()).toContain('"report_revision":' + report.revision);
+      }
+      await page.keyboard.press('Escape');
+      await expect(launch).toBeFocused();
+      await expect(json).toHaveValue(text);
+      await expect(page).toHaveURL(url);
+      expect(requests).toHaveLength(0);
+    },
+  );
+}
+
+test('@R05 Параметры, подмножество выходов и точный повтор после потери 202', async ({ page }) => {
+  const { report } = await open(page, false);
+  Object.assign(report.dsl, {
+    uses_period: true,
+    parameters: [{ name: 'count', type: 'integer', title: 'Количество', required: true }],
+  });
+  const tests: Request[] = [];
+  await page.route('**/api/v1/runs/test', (r) => {
+    tests.push(r.request());
+    return tests.length === 1
+      ? r.abort()
+      : r.fulfill({ status: 202, json: { run_id: runId, status_url: statusUrl } });
+  });
+  await page.goto(path + '/edit');
+  await button(page, 'Тестовый запуск').click();
+  const dialog = page.getByRole('dialog');
+  await expect(button(page, 'Запустить тест')).toBeDisabled();
+  await dialog.getByLabel('Период').selectOption('yesterday');
+  await dialog.getByLabel('Количество').fill('9007199254740995');
+  await dialog.getByLabel('south').uncheck();
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await expect(dialog.getByLabel('Количество')).toHaveValue('9007199254740995');
+  await expect(dialog.getByLabel('Период')).toHaveValue('yesterday');
+  await expect(dialog.getByLabel('south')).not.toBeChecked();
+  expect(tests).toHaveLength(0);
+  await button(page, 'Запустить тест').click();
+  await expect(button(page, 'Повторить исходный запрос')).toBeVisible();
+  expect(tests).toHaveLength(1);
+  await button(page, 'Повторить исходный запрос').click();
+  await expect(dialog).toContainText('Объект недоступен.');
+  expect(tests).toHaveLength(2);
+  expect(tests[1]!.headers()['idempotency-key']).toBe(tests[0]!.headers()['idempotency-key']);
+  expect(tests[1]!.postData()).toBe(tests[0]!.postData());
+  expect(tests[0]!.postData()).toContain('"count":9007199254740995');
+  expect(tests[0]!.postDataJSON()).toMatchObject({
+    export_nodes: ['north'],
+    period: { preset: 'yesterday' },
+  });
+});
+
+test('@R05 Выходы, скачивание, недоступный HTML и следующий тест из того же редактора', async ({
+  page,
+}) => {
+  const { requests } = await open(page, false);
+  let count = 0;
+  let state = 'partial';
+  const nextId = '00000000-0000-4000-8000-000000000003';
+  await page.route('**/api/v1/runs/test', (r) => {
+    const run_id = count++ === 0 ? runId : nextId;
+    return r.fulfill({ status: 202, json: { run_id, status_url: '/api/v1/runs/' + run_id } });
+  });
+  const files = ['north', 'south'].map((node, i) => ({
+    id: i ? id : runId,
+    export_node: node,
+    name: node + '.html',
+    format: 'html',
+    size_bytes: 55,
+    expires_at: new Date(Date.now() + 3600000).toISOString(),
+    download_url: statusUrl + '/artifacts/' + (i ? id : runId),
+  }));
+  const detail = {
+    id: runId,
+    actor_id: 'editor',
+    report_id: id,
+    type: 'test',
+    mode: 'test',
+    nodes: [
+      {
+        node_id: 'bad',
+        state: 'failed',
+        duration_ms: 3,
+        component: 'snk.report',
+        code: 'render_failed',
+      },
+    ],
+    deliveries: [],
+    created_at: new Date().toISOString(),
+  };
+  await page.route('**' + statusUrl, (r) =>
+    r.fulfill({ json: { ...detail, state, artifacts: files } }),
+  );
+  await page.route('**/api/v1/runs/' + nextId, (r) =>
+    r.fulfill({ json: { ...detail, id: nextId, state, artifacts: [] } }),
+  );
+  let missing = '';
+  for (const file of files)
+    await page.route('**' + file.download_url, (r) =>
+      missing === file.export_node
+        ? r.fulfill({ status: 410, json: { error: 'result_unavailable' } })
+        : r.fulfill({ contentType: 'text/html', body: '<p>' + file.export_node + '</p>' }),
+    );
+  await page.goto(path + '/edit');
+  const title = page.getByLabel('Заголовок', { exact: true });
+  await title.fill('Несохранённый');
+  await button(page, 'Тестовый запуск').click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByLabel('south').uncheck();
+  await dialog.getByLabel('north').uncheck();
+  await expect(button(page, 'Запустить тест')).toBeDisabled();
+  await dialog.getByLabel('north').check();
+  await dialog.getByLabel('south').check();
+  await button(page, 'Запустить тест').click();
+  const frame = dialog.frameLocator('iframe').frameLocator('iframe');
+  await expect(dialog).toContainText('Частично');
+  await expect(dialog).toContainText('bad · Ошибка');
+  await expect(frame.getByText('north')).toBeVisible();
+  await dialog.getByLabel('Выход').selectOption(id);
+  await expect(frame.getByText('south')).toBeVisible();
+  await button(page, 'Скачать').click();
+  const download = page.waitForEvent('download');
+  await button(page, 'Скачать north.html').click();
+  expect((await download).suggestedFilename()).toBe('north.html');
+  expect(count).toBe(1);
+  missing = 'north';
+  await dialog.getByLabel('Выход').selectOption(runId);
+  await expect(dialog).toContainText('Файл результата недоступен.');
+  await expect(frame.getByText('south')).toBeVisible();
+  await expect(button(page, 'Скачать north.html')).toHaveCount(0);
+  await page.route(
+    '**' + files[1]!.download_url,
+    (route) => route.fulfill({ status: 409, json: { error: 'result_not_ready' } }),
+    { times: 1 },
+  );
+  const refresh = page.waitForRequest('**' + statusUrl);
+  await button(page, 'Скачать south.html').click();
+  expect((await refresh).method()).toBe('GET');
+  missing = 'south';
+  await button(page, 'Скачать south.html').click();
+  await expect(dialog.locator('iframe')).toHaveCount(0);
+  await expect(button(page, 'Скачать south.html')).toHaveCount(0);
+  expect(count).toBe(1);
+  await button(page, 'К редактору').click();
+  await expect(title).toHaveValue('Несохранённый');
+  state = 'running';
+  await button(page, 'Тестовый запуск').click();
+  await button(page, 'Запустить тест').click();
+  await expect(dialog).toContainText('Выполняется');
+  const reread = page.waitForRequest('**/api/v1/runs/' + nextId, { timeout: 5000 });
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  expect((await reread).method()).toBe('GET');
+  await expect(dialog).toContainText('Выполняется');
+  await expect(dialog.locator('iframe')).toHaveCount(0);
+  await expect(button(page, 'Скачать')).toHaveCount(0);
+  state = 'failed';
+  await expect(dialog.getByRole('status')).toHaveText('Ошибка');
+  expect(count).toBe(2);
+  expect(requests).toHaveLength(0);
+});
+
+test('@R05 После потери ключа проверка журнала предшествует новому намерению', async ({ page }) => {
+  await page.clock.install();
+  const { report } = await open(page, false);
+  report.dsl.nodes.pop();
+  let requests = 0;
+  await page.route('**/api/v1/runs/test', (route) => {
+    requests++;
+    return route.abort();
+  });
+  await page.goto(path + '/edit');
+  await button(page, 'Тестовый запуск').click();
+  await expect(button(page, 'Повторить исходный запрос')).toBeVisible();
+  await button(page, 'К редактору').click();
+  await page.clock.fastForward(6 * 60 * 1000);
+  await button(page, 'Тестовый запуск').click();
+  await expect(page.getByRole('dialog')).toContainText('Сначала проверьте журнал');
+  await expect(button(page, 'Запустить тест')).toBeEnabled();
+  expect(requests).toBe(1);
 });

@@ -110,3 +110,76 @@ test('@F26 локальная отмена в параметрах и очист
   await expect(button(page, 'Войти')).toBeVisible();
   await expect(page.getByText(/private_data/)).toHaveCount(0);
 });
+
+test('@R05 Тест нового документа скрывает чужие файлы и очищает просмотр при выходе', async ({
+  page,
+}) => {
+  await open(page);
+  await page.goto('/reports/new');
+  await button(page, 'JSON').click();
+  await page.getByLabel('JSON отчёта').fill(
+    JSON.stringify({
+      schema_version: 2,
+      name: 'SLA',
+      title: 'Приватный расчёт',
+      uses_period: false,
+      nodes: [{ id: 'a', component: 'snk.report', properties: { formats: ['csv'] } }],
+    }),
+  );
+  await button(page, 'Применить').click();
+  const id = '00000000-0000-4000-8000-000000000001';
+  const path = '/api/v1/runs/' + id;
+  const url = path + '/artifacts/' + id;
+  let owner = 'other';
+  let reads = 0;
+  await page.route('**/api/v1/runs/test', (route) =>
+    route.fulfill({ status: 202, json: { run_id: id, status_url: path } }),
+  );
+  await page.route('**' + path, (route) =>
+    route.fulfill({
+      json: {
+        id,
+        actor_id: owner,
+        report_id: null,
+        type: 'test',
+        mode: 'test',
+        state: 'succeeded',
+        created_at: new Date(),
+        nodes: [],
+        deliveries: [],
+        artifacts: [
+          {
+            id,
+            export_node: 'a',
+            format: 'html',
+            name: 'private.html',
+            size_bytes: 64,
+            expires_at: new Date(Date.now() + 3600000),
+            download_url: url,
+          },
+        ],
+      },
+    }),
+  );
+  await page.route('**' + url, (route) => {
+    reads++;
+    return route.fulfill({ contentType: 'text/html', body: '<p>Приватный расчёт</p>' });
+  });
+  await button(page, 'Тестовый запуск').click();
+  await expect(page.getByRole('dialog')).toContainText('Результат недоступен.');
+  await expect(button(page, 'Скачать')).toHaveCount(0);
+  expect(reads).toBe(0);
+  await button(page, 'К редактору').click();
+  owner = 'editor';
+  await button(page, 'Тестовый запуск').click();
+  await expect(
+    page.frameLocator('iframe').frameLocator('iframe').getByText('Приватный расчёт'),
+  ).toBeVisible();
+  await button(page, 'Скачать').click();
+  await expect(button(page, 'Скачать private.html')).toBeVisible();
+  await page.route('**/api/v1/auth/me', (r) => r.fulfill({ status: 401 }));
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await expect(button(page, 'Войти')).toBeVisible();
+  await expect(page.locator('iframe')).toHaveCount(0);
+  await expect(page.getByText('private.html')).toHaveCount(0);
+});

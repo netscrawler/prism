@@ -23,10 +23,23 @@ async function save(page: Page) {
 }
 
 async function runFile(page: Page, expected: string) {
+  const path = page.url();
+  const accepted = page.waitForResponse('**/api/v1/runs/test');
   await button(page, 'Тестовый запуск').click();
-  await expect(page.getByRole('radio', { name: 'Файл' })).toBeChecked();
-  await button(page, 'Запустить тест').click();
-  await expect(page.locator('header [role="status"]')).toHaveText(expected, { timeout: 30000 });
+  if (expected === 'Частично') await button(page, 'Запустить тест').click();
+  const response = await accepted;
+  expect(response.status()).toBe(202);
+  const { run_id } = await response.json();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog.getByRole('status').first()).toHaveText(expected, { timeout: 30000 });
+  await expect(page).toHaveURL(path);
+  if (expected !== 'Ошибка') {
+    const result = dialog.frameLocator('iframe').frameLocator('iframe');
+    await expect(result.getByRole('cell', { name: '50,00', exact: true })).toBeVisible();
+    await expect(result.locator('[data-chart-canvas] :is(canvas, svg)').first()).toBeVisible();
+    await button(page, 'Скачать').click();
+  }
+  return run_id;
 }
 
 test('@F43 Контроль SLA от предпросмотра источника до истории запуска', async ({
@@ -121,19 +134,23 @@ test('@F43 Контроль SLA от предпросмотра источник
     },
   ];
   await apply(page, { ...report, nodes });
-  await save(page);
-  await expect(page).toHaveURL(/\/reports\/.+\/edit$/);
-  const path = new URL(page.url()).pathname.replace('/edit', '');
-  await runFile(page, 'Успешно');
+  const draftRun = await runFile(page, 'Успешно');
   for (const format of ['HTML', 'PDF', 'CSV']) {
     const file = page.getByRole('listitem').filter({ hasText: format });
     const download = page.waitForEvent('download');
+    const fileRequest = page.waitForRequest('**/api/v1/runs/' + draftRun + '/artifacts/*');
     await file.getByRole('button', { name: /Скачать/ }).click();
-    const data = await readFile(await (await download).path());
+    expect((await fileRequest).method()).toBe('GET');
+    const downloaded = await download;
+    const data = await readFile(await downloaded.path());
     if (format === 'HTML') expect(data.toString()).toContain('>50,00</td>');
     if (format === 'PDF') expect(data.subarray(0, 5).toString()).toBe('%PDF-');
     if (format === 'CSV') expect(data.toString().trim()).toBe('queue;sla\nsupport;50,00');
   }
+  await button(page, 'К редактору').click();
+  await save(page);
+  await expect(page).toHaveURL(/\/reports\/.+\/edit$/);
+  const path = new URL(page.url()).pathname.replace('/edit', '');
   await page.goto(path + '/access');
   await page.getByLabel('sla_trial').check();
   await button(page, 'Сохранить доступ').click();
@@ -231,16 +248,18 @@ test('@F43 Контроль SLA от предпросмотра источник
   };
   await page.goto(path + '/edit');
   await apply(page, { ...report, nodes: [...nodes, broken] });
-  await save(page);
   await runFile(page, 'Частично');
-  await expect(page.getByRole('button', { name: /bad/ })).toContainText('Ошибка');
+  await expect(
+    page.getByRole('dialog').getByRole('alert').filter({ hasText: 'bad' }),
+  ).toContainText('Ошибка');
   await expect(page.getByRole('listitem').filter({ hasText: 'CSV' })).toBeVisible();
-  await page.goto(path + '/edit');
+  await button(page, 'К редактору').click();
   await apply(page, {
     ...report,
     nodes: [{ ...tickets, properties: { query: 'SELECT 1 / 0 AS bad' } }, ...nodes.slice(1)],
   });
-  await save(page);
   await runFile(page, 'Ошибка');
-  await expect(page.getByRole('button', { name: /tickets/ })).toContainText('Ошибка');
+  await expect(
+    page.getByRole('dialog').getByRole('alert').filter({ hasText: 'tickets' }),
+  ).toContainText('Ошибка');
 });

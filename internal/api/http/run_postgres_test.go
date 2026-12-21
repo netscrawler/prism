@@ -811,7 +811,22 @@ func (f *webRunFixture) request(
 ) *httptest.ResponseRecorder {
 	t.Helper()
 
-	path := "/api/v1/reports/" + id.String() + "/runs"
+	return f.postRun(
+		t,
+		"/api/v1/reports/"+id.String()+"/runs",
+		token,
+		key,
+		body,
+		status,
+		code,
+	)
+}
+
+func (f *webRunFixture) postRun(
+	t *testing.T, path, token, key, body string, status int, code string,
+) *httptest.ResponseRecorder {
+	t.Helper()
+
 	req := httptest.NewRequestWithContext(
 		t.Context(),
 		http.MethodPost,

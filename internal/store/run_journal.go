@@ -98,7 +98,11 @@ func (s *RunStore) Journal(
 	}
 
 	if filter.Privileged && len(entries) != 0 {
-		if err := s.readJournalNodes(ctx, entries); err != nil {
+		if err := s.readJournalNodes(
+			ctx,
+			entries,
+			filter.AccountID,
+		); err != nil {
 			return nil, 0, err
 		}
 	}
@@ -109,6 +113,7 @@ func (s *RunStore) Journal(
 func (s *RunStore) readJournalNodes(
 	ctx context.Context,
 	entries []RunJournalEntry,
+	account pgtype.UUID,
 ) error {
 	ids := make([]pgtype.UUID, 0, len(entries))
 	indexes := make(map[pgtype.UUID]int, len(entries))
@@ -141,6 +146,11 @@ func (s *RunStore) readJournalNodes(
 		}
 
 		entry := &entries[indexes[row.RunID]]
+
+		if entry.Kind == string(models.RunKindTest) &&
+			(entry.ActorID == nil || *entry.ActorID != uuid.UUID(account.Bytes)) {
+			node.Artifacts = nil
+		}
 
 		entry.Nodes = append(entry.Nodes, node)
 	}

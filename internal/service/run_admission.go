@@ -231,15 +231,19 @@ func (a *RunAdmission) enqueue(
 		return uuid.Nil, runqueue.ErrExecutorUnavailable
 	}
 
-	id, err := a.queue.Enqueue(ctx, q, sqlcgen.Run{
-		Kind:           string(kind),
-		ReportID:       report.ID,
-		ReportName:     &report.Name,
-		ReportRevision: &report.Revision,
-		AuthorID:       author,
-		AuthorLogin:    &login,
-		Snapshot:       snapshot,
-	})
+	run := sqlcgen.Run{
+		Kind:        string(kind),
+		ReportID:    report.ID,
+		ReportName:  &report.Name,
+		AuthorID:    author,
+		AuthorLogin: &login,
+		Snapshot:    snapshot,
+	}
+	if report.ID.Valid {
+		run.ReportRevision = &report.Revision
+	}
+
+	id, err := a.queue.Enqueue(ctx, q, run)
 	if err != nil {
 		return uuid.Nil, err
 	}

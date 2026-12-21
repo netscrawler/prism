@@ -71,7 +71,7 @@ it('новое намерение использует новый ключ да�
   }
 });
 
-it('preview повторяет точный снимок DSL по своему адресу', async () => {
+it.each(['preview', 'test'])('%s повторяет точный снимок DSL по своему адресу', async (mode) => {
   const fetch = vi
     .fn<(request: Request) => Promise<Response>>()
     .mockRejectedValueOnce(new TypeError())
@@ -79,12 +79,13 @@ it('preview повторяет точный снимок DSL по своему �
   vi.stubGlobal('fetch', fetch);
   const form = submission();
   const json =
-    '{"mode":"preview","node_id":"source","dsl":{"schema_version":2,"x-ui":{"x":1e200000}}}';
+    JSON.stringify({ mode, node_id: mode === 'preview' ? 'source' : undefined }).slice(0, -1) +
+    ',"dsl":{"schema_version":2,"x-ui":{"x":1e200000}}}';
   await expect(form.start({ json })).rejects.toMatchObject({ canRetry: true });
   await expect(form.retry()).resolves.toEqual(accepted);
   const keys = new Set();
   for (const [request] of fetch.mock.calls) {
-    expect(request.url).toBe(location.origin + '/api/v1/runs/preview');
+    expect(request.url).toBe(location.origin + '/api/v1/runs/' + mode);
     expect(await request.text()).toBe(json);
     keys.add(request.headers.get('Idempotency-Key'));
   }

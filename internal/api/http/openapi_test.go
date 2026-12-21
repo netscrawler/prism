@@ -184,6 +184,7 @@ func TestOpenAPI_OperationIDs(t *testing.T) {
 		"GET /api/v1/reports/{id}":  "getReport",
 		"PUT /api/v1/reports/{id}":  "saveReport",
 		"POST /api/v1/runs/preview": "previewRun",
+		"POST /api/v1/runs/test":    "testDraftRun",
 	} {
 		if got := operations[route]; got != want {
 			t.Errorf("%s: operationId = %q, want %q", route, got, want)

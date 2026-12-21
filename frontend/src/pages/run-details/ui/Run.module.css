@@ -6,8 +6,7 @@
   overflow-wrap: anywhere;
 }
 .run > a,
-.run header,
-.file {
+.run header {
   display: flex;
   gap: 8px;
   align-items: center;
@@ -23,8 +22,7 @@
 .run h2 {
   font-size: 18px;
 }
-.run header,
-.files {
+.run header {
   width: 100%;
 }
 .run header button {
@@ -36,33 +34,12 @@
   gap: 6px 16px;
   font-variant-numeric: tabular-nums;
 }
-.run dt,
-.file p,
-.file span {
+.run dt {
   color: var(--second);
   font-size: 12px;
 }
 .run [role='alert'] {
   color: var(--bad);
-}
-.files ul {
-  list-style: none;
-  padding: 0;
-  margin: 6px 0;
-}
-.files li {
-  border-top: 1px solid var(--rule);
-  padding: 8px 0;
-}
-.file {
-  gap: 6px 16px;
-}
-.file > div {
-  flex: 1 1 220px;
-  min-width: 0;
-}
-.file strong {
-  font-weight: 550;
 }
 @media (max-width: 960px) {
   .run :is(a, button) {

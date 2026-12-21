@@ -210,6 +210,11 @@ func New(
 				auth.PermReportsWrite,
 				webDeps.Runs.Preview(cfg.MaxBodyBytes),
 			)
+			r.Post(
+				"/runs/test",
+				auth.PermReportsWrite,
+				webDeps.Runs.TestDraft(cfg.MaxBodyBytes),
+			)
 			r.Get("/runs", auth.PermReportsRead, webDeps.Runs.List)
 			r.Get("/runs/{id}", auth.PermReportsRead, webDeps.Runs.Get)
 			r.Get(

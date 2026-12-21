@@ -39,6 +39,7 @@ type RunSnapshotOptions struct {
 	ExportNodes   []string
 	Params        map[string]json.RawMessage
 	Base          time.Time
+	Draft         bool
 	FileOnly      bool
 	RequireTarget bool
 	PreviewNode   string
@@ -158,6 +159,12 @@ func (s RunSnapshots) Build(
 		OptionsParam: options.OptionsParam,
 	}
 
+	if options.Draft {
+		// JSONB не сохраняет произвольные числа и экранированный ноль в x-ui.
+		snapshot.DraftDSL = string(row.Dsl)
+		snapshot.DSL = nil
+	}
+
 	if options.PreviewNode != "" {
 		snapshot.ExportNodes = nil
 
@@ -195,12 +202,12 @@ func (s RunSnapshots) Build(
 		return nil, depErr
 	}
 
-	version, err := q.CurrentRunReportVersion(ctx, row.ID)
-	if err != nil {
-		return nil, err
+	if row.ID.Valid {
+		snapshot.ReportVersion, err = q.CurrentRunReportVersion(ctx, row.ID)
+		if err != nil {
+			return nil, err
+		}
 	}
-
-	snapshot.ReportVersion = version
 
 	if options.OptionsParam != "" {
 		snapshot.ExportNodes = nil
@@ -438,6 +445,7 @@ func (s RunSnapshots) restore(
 
 	graph := &pipeline.Snapshot{
 		DSL:          definition,
+		Draft:        snapshot.DraftDSL != "",
 		ViewNode:     snapshot.ViewNode,
 		OptionsParam: snapshot.OptionsParam,
 		RunTime:      snapshot.RunTime.In(location),
@@ -554,6 +562,20 @@ func (s RunSnapshots) Load(
 		}
 
 		return s.restore(ctx, q, snapshot)
+	}
+
+	if snapshot.DraftDSL != "" {
+		snapshot.DSL = []byte(snapshot.DraftDSL)
+
+		if decodeErr != nil || run.Kind != string(models.RunKindTest) ||
+			!snapshot.FileOnly || snapshot.TelegramChat != nil ||
+			uuid.UUID(run.ReportID.Bytes) != snapshot.ReportID {
+			return runqueue.PreparedRun{}, runqueue.ErrInvalidSnapshot
+		}
+
+		if !run.ReportID.Valid {
+			return s.restore(ctx, q, snapshot)
+		}
 	}
 
 	if run.Kind == string(models.RunKindView) &&

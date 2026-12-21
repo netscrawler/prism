@@ -57,6 +57,15 @@ func (a *RunAdmission) EnqueueWeb(
 		key,
 		request,
 		func(ctx context.Context, q *sqlcgen.Queries) error {
+			if request.Mode == runModeTest && request.ReportID == uuid.Nil &&
+				len(request.DSL) > 0 {
+				return auth.CheckMutationPermission(
+					ctx,
+					q,
+					auth.PermReportsWrite,
+				)
+			}
+
 			account, visible, err := lockRunAccountAndReport(
 				ctx, q, author, request.ReportID,
 			)
@@ -124,7 +133,20 @@ func (a *RunAdmission) acceptWeb(
 		return uuid.Nil, err
 	}
 
+	draft := len(request.DSL) > 0
+	if draft {
+		if kind != models.RunKindTest || needsRunTelegram(request) ||
+			request.Scope != "" {
+			return uuid.Nil, models.ErrNotFound
+		}
+
+		if err := validateRunDSL(ctx, q, request, &row); err != nil {
+			return uuid.Nil, err
+		}
+	}
+
 	return a.enqueue(ctx, q, row, kind, author, login, store.RunSnapshotOptions{
+		Draft:        draft,
 		Channel:      runChannelWeb,
 		Base:         time.Now(),
 		Period:       request.Period,

@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -379,4 +380,107 @@ func execArtifactSQL(
 
 	_, err := f.pool.Exec(t.Context(), query, args...)
 	require.NoError(t, err)
+}
+
+func TestPostgresDraftArtifactsWithoutReport(t *testing.T) {
+	f := newWebRunFixture(t, 1)
+	author, owner := f.account(t, auth.RoleEditor)
+	_, other := f.account(t, auth.RoleAdmin)
+	id := uuid.New()
+	execArtifactSQL(
+		t,
+		f,
+		"insert into runs(id,kind,state,author_id) values ($1,'test','partial',$2)",
+		id,
+		author,
+	)
+
+	file := publishTestArtifact(t, f, id)
+	run := "/api/v1/runs/" + id.String()
+	url := run + "/artifacts/" + file.String()
+	checkJournalArtifacts(t, f, owner, run, url)
+	checkJournalArtifacts(t, f, other, run, "")
+	readArtifact(t, f, other, url, http.StatusNotFound, "not_found")
+	readArtifact(t, f, owner, url, http.StatusOK, "")
+	execArtifactSQL(
+		t,
+		f,
+		"update artifacts set expires_at = now() where id = $1",
+		file,
+	)
+	readArtifact(t, f, owner, url, http.StatusGone, "result_expired")
+	execArtifactSQL(
+		t,
+		f,
+		"update accounts set role = 'viewer' where id = $1",
+		author,
+	)
+	readArtifact(t, f, owner, url, http.StatusNotFound, "not_found")
+	readArtifact(t, f, owner, run, http.StatusNotFound, "not_found")
+}
+
+func TestPostgresDraftExecution(t *testing.T) {
+	f, snapshots := newPreviewFixture(t)
+	_, owner := f.account(t, auth.RoleEditor)
+	_, other := f.account(t, auth.RoleAdmin)
+	accepted := f.draft(
+		t,
+		owner,
+		uuid.NewString(),
+		`{"mode":"test","dsl":`+testDraftDSL+`}`,
+		http.StatusAccepted,
+		"",
+	)
+	run := accepted.Header().Get("Location")
+
+	startTestPreviewExecutor(t, f, snapshots)
+	require.Eventually(t, func() bool {
+		body := readTestPreview(f, owner, run).Body.String()
+
+		return !strings.Contains(body, `"state":"queued"`) &&
+			!strings.Contains(body, `"state":"running"`)
+	}, 8*time.Second, 25*time.Millisecond)
+
+	body := readArtifact(t, f, owner, run, http.StatusOK, "").Body
+	require.Contains(t, body.String(), `"state":"succeeded"`)
+
+	var result struct {
+		Artifacts []struct {
+			Format string `json:"format"`
+			URL    string `json:"download_url"`
+			Name   string `json:"name"`
+		} `json:"artifacts"`
+	}
+
+	require.NoError(t, json.Unmarshal(body.Bytes(), &result))
+	require.Len(t, result.Artifacts, 2)
+
+	foreign := readArtifact(t, f, other, run, http.StatusOK, "").Body.String()
+	formats := make([]string, 0, len(result.Artifacts))
+
+	for _, file := range result.Artifacts {
+		require.NotContains(t, foreign, file.Name)
+
+		formats = append(formats, file.Format)
+
+		response := readArtifact(t, f, owner, file.URL, http.StatusOK, "")
+
+		if file.Format == "html" {
+			require.Len(
+				t,
+				strings.Fields(response.Header().Get("X-Prism-Chart-Hashes")),
+				2,
+			)
+		}
+	}
+
+	require.ElementsMatch(t, []string{"csv", "html"}, formats)
+
+	var isolated bool
+
+	require.NoError(t, f.pool.QueryRow(t.Context(), `
+		select (select count(*) from runs) = 1 and not exists(select from reports)
+		and not exists(select from dashboard_versions) and not exists(select from delivery_intents)
+		and not exists(select from dedup_state)`).Scan(&isolated))
+	require.True(t, isolated)
 }

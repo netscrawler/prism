@@ -144,7 +144,7 @@ test('@F43 U40 отправка запуска до ответа сервера'
     }),
   );
   let requests = 0;
-  await page.route('**/api/v1' + path + '/runs', async (route) => {
+  await page.route('**/api/v1/runs/test', async (route) => {
     expect(route.request().method()).toBe('POST');
     requests++;
     await page.waitForFunction(() => performance.getEntriesByName('reaction').length);
@@ -154,9 +154,9 @@ test('@F43 U40 отправка запуска до ответа сервера'
   await page.goto(path + '/edit');
   const times: number[] = [];
   for (let i = 0; i < repeats; i++) {
-    await button(page, 'Тестовый запуск').click();
-    times.push(await measure(page, 'Запустить тест', 'dialog button:disabled:last-child'));
-    await button(page, 'Отмена').click();
+    times.push(await measure(page, 'Тестовый запуск', 'dialog button:disabled:last-child'));
+    await expect(page.getByRole('dialog')).toContainText('Проверьте введённые данные.');
+    await button(page, 'К редактору').click();
     expect(requests).toBe(i + 1);
   }
   budget('Запуск', times, 200);

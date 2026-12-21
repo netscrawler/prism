@@ -6,11 +6,13 @@ import (
 	"mime"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 
 	"prism/internal/artifact"
 	"prism/internal/auth"
 	"prism/internal/db/sqlcgen"
+	"prism/internal/export/render/html"
 	"prism/internal/models"
 	"prism/internal/pkg/httplib"
 
@@ -133,6 +135,14 @@ func (h *RunsHandler) streamArtifact(
 		map[string]string{"filename": metadata.Name},
 	)
 	header := w.Header()
+
+	if contentType == "text/html" {
+		header.Set(
+			"X-Prism-Chart-Hashes",
+			strings.Join(html.TrustedChartHashes(), " "),
+		)
+	}
+
 	header.Set("Content-Disposition", disposition)
 	header.Set("Content-Type", mime.FormatMediaType(contentType, params))
 	header.Set("Content-Length", strconv.FormatInt(metadata.SizeBytes, 10))

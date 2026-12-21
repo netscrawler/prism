@@ -40,6 +40,17 @@ var chartScripts = []inlineScript{
 
 var clickScript = newInlineScript(static.DashboardClicks)
 
+// TrustedChartHashes возвращает хеши встроенных скриптов графиков этой сборки.
+func TrustedChartHashes() []string {
+	hashes := make([]string, 0, len(chartScripts))
+
+	for _, script := range chartScripts {
+		hashes = append(hashes, script.hash)
+	}
+
+	return hashes
+}
+
 // ChartScriptHashes оставляет только скрипты графиков, без действий дашборда.
 func ChartScriptHashes(hashes []string) []string {
 	var trusted []string

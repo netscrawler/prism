@@ -3,3 +3,5 @@ export { runReason, states, modes, kinds, runDate, runInstant } from './model';
 export { RunStatus } from './ui/RunStatus';
 export { JournalLink } from './ui/JournalLink';
 export { acceptedRun } from './api/accepted';
+export { Artifacts, validArtifact } from './ui/Artifacts';
+export { useRun } from './api/useRun';

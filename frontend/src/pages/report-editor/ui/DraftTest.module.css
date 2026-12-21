@@ -1,0 +1,45 @@
+dialog.test {
+  width: min(1120px, 100% - 24px);
+  font-size: 13px;
+}
+.test [role='alert'] {
+  color: var(--bad);
+}
+.test iframe {
+  height: clamp(240px, 58dvh, 800px);
+}
+.outputs,
+.tools,
+.outputs label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+.outputs {
+  margin: 12px 0 0;
+  border: 1px solid var(--rule);
+}
+.tools select {
+  max-width: 100%;
+}
+.tools button {
+  margin-left: auto;
+}
+.test .outputs input {
+  min-height: 0;
+  min-width: 0;
+  width: 15px;
+  height: 15px;
+  accent-color: var(--orange);
+}
+.outputs label {
+  min-height: 30px;
+}
+@media (max-width: 960px) {
+  .outputs label,
+  .tools select {
+    min-height: 44px;
+  }
+}

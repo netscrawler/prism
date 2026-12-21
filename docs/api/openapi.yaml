@@ -4421,6 +4421,99 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Error"
+  /api/v1/runs/test:
+    post:
+      operationId: testDraftRun
+      summary: Выполнить тест текущего черновика
+      description: |
+        Editor и admin передают полный DSL. Для существующего отчёта обязательны
+        его ID и исходная ревизия, до первой записи оба поля отсутствуют.
+        Сервер проверяет весь документ и выполняет снимок без сохранения,
+        доставки, evaluation, дедупликации и публикации. Для каждого выбранного
+        выхода формируется также HTML из этого же расчёта.
+      security:
+        - cookieAuth: []
+          csrfToken: []
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [mode, dsl]
+              dependentRequired:
+                report_id: [report_revision]
+                report_revision: [report_id]
+              properties:
+                mode: {type: string, const: test}
+                dsl:
+                  $ref: "#/components/schemas/ReportInput/properties/dsl"
+                report_id: {type: string, format: uuid}
+                report_revision:
+                  $ref: "#/components/schemas/ReportRunInput/properties/report_revision"
+                period:
+                  $ref: "#/components/schemas/ReportRunInput/properties/period"
+                params:
+                  $ref: "#/components/schemas/ReportRunInput/properties/params"
+                export_nodes:
+                  $ref: "#/components/schemas/ReportRunInput/properties/export_nodes"
+      responses:
+        "202":
+          description: Тест принят. Повтор с тем же ключом и запросом возвращает тот же запуск.
+          headers:
+            Location:
+              required: true
+              schema:
+                $ref: "#/components/schemas/RunStatusURL"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ReportRunAccepted"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          description: Конфликт ключа, ревизии, архива или незавершённого запуска.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "422":
+          description: Ошибки DSL, зависимостей, периода, параметров или выбора выходов.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: Очередь заполнена.
+          headers:
+            Retry-After:
+              schema: {type: integer, const: 5}
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "500":
+          $ref: "#/components/responses/Internal"
+        "503":
+          description: Исполнитель, хранилище результатов или проверка LDAP недоступны.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
   /api/v1/runs/preview:
     post:
       operationId: previewRun
@@ -4698,7 +4791,7 @@ paths:
       summary: Скачать артефакт запуска
       description: >-
         Для отчёта скачивание доступно автору с текущим доступом к отчёту.
-        JSON предпросмотра доступен только его автору с ролью editor или admin.
+        Тест без ID отчёта и JSON предпросмотра доступны только его автору с ролью editor или admin.
         Скачивание читает готовый файл.
       security:
         - cookieAuth: []
@@ -4720,6 +4813,9 @@ paths:
           x-preview-schema:
             $ref: "#/components/schemas/PreviewArtifact"
           headers:
+            X-Prism-Chart-Hashes:
+              description: Разделённые пробелом хеши разрешённых скриптов графиков для изолированного просмотра HTML.
+              schema: {type: string}
             Content-Disposition:
               schema: {type: string}
               example: attachment; filename=report.pdf

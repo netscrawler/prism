@@ -2,6 +2,8 @@ import { acceptedRun } from '../../../entities/run';
 import {
   createRun,
   previewRun,
+  testDraftRun,
+  type TestDraftRunData,
   readError,
   type PreviewRunData,
   type ReportRunAccepted,
@@ -11,7 +13,7 @@ import {
 type Input = { id?: string; json: string };
 
 function prepare({ id, json }: Input, signal: AbortSignal) {
-  let body: ReportRunInput | PreviewRunData['body'];
+  let body: TestDraftRunData['body'] | ReportRunInput | PreviewRunData['body'];
   try {
     body = JSON.parse(json);
   } catch {
@@ -31,6 +33,19 @@ function prepare({ id, json }: Input, signal: AbortSignal) {
     body.node_id
   )
     return () => previewRun({ ...options, body });
+  const uuid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
+  if (body?.mode === 'test' && 'dsl' in body) {
+    if (
+      id === undefined &&
+      body.dsl?.schema_version === 2 &&
+      ((!('report_id' in body) && !('report_revision' in body)) ||
+        (uuid.test(body.report_id ?? '') &&
+          Number.isInteger(body.report_revision) &&
+          (body.report_revision ?? 0) > 0))
+    )
+      return () => testDraftRun({ ...options, body });
+    throw new Error('Проверьте черновик и ревизию отчёта.');
+  }
   if (
     body &&
     body.mode !== 'preview' &&
@@ -38,7 +53,7 @@ function prepare({ id, json }: Input, signal: AbortSignal) {
     Number.isInteger(body.report_revision) &&
     body.report_revision > 0 &&
     id &&
-    /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(id)
+    uuid.test(id)
   )
     return () => createRun({ ...options, path: { id }, body });
   throw new Error('Проверьте отчёт и данные запуска.');

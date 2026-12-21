@@ -352,7 +352,7 @@ select exists (
     select 1 from runs where author_id = $1::uuid
       and state in ('queued', 'running')
       and case when $2::boolean then kind = 'preview'
-               else report_id = $3::uuid and kind in ('web', 'test', 'manual', 'telegram')
+               else report_id is not distinct from $3::uuid and kind in ('web', 'test', 'manual', 'telegram')
           end
 )
 `

@@ -29,6 +29,7 @@ import { RequestId } from '../../../shared/ui/RequestId';
 import { useSave } from '../model/useSave';
 import { SavedRun } from '../../../widgets/saved-run';
 import { Save } from './Save';
+import { DraftTest } from './DraftTest';
 import { usePreview } from '../model/usePreview';
 import dialogStyles from '../../../shared/ui/ReportReview.module.css';
 import styles from './Editor.module.css';
@@ -218,12 +219,15 @@ export function Editor({
           ) : (
             !archived && base.id && <span>Без изменений</span>
           )}
-          {saved && !archived && (
+          {!archived && (
             <div className={styles.runActions}>
-              {!saved.active && <span>Отчёт выключен. Доступен только тест.</span>}
-              <button disabled={conflict || saving} onClick={() => setRun({ base, version })}>
-                Тестовый запуск
-              </button>
+              {saved && !saved.active && <span>Отчёт выключен. Доступен только тест.</span>}
+              {saved && (
+                <button disabled={conflict || saving} onClick={() => setRun({ base, version })}>
+                  Тест сохранённой версии
+                </button>
+              )}
+              <DraftTest key={version} draft={draft} disabled={conflict || saving || pending} />
             </div>
           )}
         </div>
