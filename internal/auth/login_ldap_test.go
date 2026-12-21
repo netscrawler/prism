@@ -176,8 +176,8 @@ func TestLDAPLoginRenameKeepsIdentityAndAssignsRights(t *testing.T) {
 			RoleEditor, []string{permission}, false, true, pgID(id)).
 		WillReturnResult(pgxmock.NewResult("UPDATE", 1))
 	pool.ExpectQuery("from access_groups where id").WithArgs(accessGroup).
-		WillReturnRows(pgxmock.NewRows([]string{"id", "name", "name_norm", "created_at", "revision"}).
-			AddRow(accessGroup, "Editors", "editors", ts(0), int64(1)))
+		WillReturnRows(pgxmock.NewRows([]string{"id", "name", "name_norm", "created_at", "revision", "description"}).
+			AddRow(accessGroup, "Editors", "editors", ts(0), int64(1), ""))
 	pool.ExpectExec("delete from account_groups").WithArgs(pgID(id)).
 		WillReturnResult(pgxmock.NewResult("DELETE", 0))
 	pool.ExpectExec("insert into account_groups").

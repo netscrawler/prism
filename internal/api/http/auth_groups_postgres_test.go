@@ -25,6 +25,7 @@ type authClient struct {
 	cookie *http.Cookie
 	csrf   string
 	bearer string
+	etag   string
 }
 
 // newAuthCall отправляет запросы клиентов через общий HTTP-маршрутизатор с тестовой БД.
@@ -42,6 +43,7 @@ func newAuthCall(
 	log := slog.New(slog.DiscardHandler)
 	deps := testWeb(log)
 
+	deps.Groups = handlers.NewGroupsHandler(auth.NewGroups(pool), maxBody, log)
 	deps.Sessions = auth.NewSessions(pool)
 	deps.Auth = handlers.NewAuthHandler(
 		auth.NewLogin(pool),
@@ -65,10 +67,14 @@ func newAuthCall(
 	return func(c authClient, method, path, body string, status int) *httptest.ResponseRecorder {
 		t.Helper()
 
+		if !strings.HasPrefix(path, "/") {
+			path = "/api/v1/auth/" + path
+		}
+
 		req := httptest.NewRequestWithContext(
 			t.Context(),
 			method,
-			"/api/v1/auth/"+path,
+			path,
 			strings.NewReader(body),
 		)
 		req.Header.Set("Content-Type", "application/json")
@@ -77,6 +83,10 @@ func newAuthCall(
 		if c.cookie != nil {
 			req.AddCookie(c.cookie)
 			req.Header.Set("X-Csrf-Token", c.csrf)
+		}
+
+		if c.etag != "" && method == http.MethodPut {
+			req.Header.Set("If-Match", c.etag)
 		}
 
 		if c.bearer != "" {
@@ -115,7 +125,8 @@ func TestPostgresSessionGroupNames(t *testing.T) {
 	`, id, hash)
 	require.NoError(t, err)
 
-	for _, name := range []string{"Zeta", "Alpha", "Чужая группа"} {
+	details := []dto.SessionGroup{}
+	for _, name := range []string{"Alpha", "Zeta", "Чужая группа"} {
 		groupID := uuid.New()
 
 		_, err = pool.Exec(ctx, `
@@ -124,6 +135,9 @@ func TestPostgresSessionGroupNames(t *testing.T) {
 		require.NoError(t, err)
 
 		if name != "Чужая группа" {
+			details = append(details, dto.SessionGroup{
+				ID: groupID.String(), Name: name,
+			})
 			_, err = pool.Exec(ctx, `
 				insert into account_groups (account_id, group_id) values ($1, $2)
 			`, id, groupID)
@@ -141,6 +155,8 @@ func TestPostgresSessionGroupNames(t *testing.T) {
 		var me dto.MeResponse
 
 		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &me))
+
+		assert.Equal(t, details, me.GroupDetails)
 		require.NotNil(t, me.CSRFToken)
 		assert.NotEmpty(t, *me.CSRFToken)
 
@@ -188,6 +204,7 @@ func TestPostgresSessionGroupNames(t *testing.T) {
 	call(client, http.MethodGet, mePath, "", http.StatusUnauthorized)
 
 	client.cookie = nextCookie
+	details = details[:0]
 
 	_, err = pool.Exec(
 		ctx,
@@ -198,4 +215,188 @@ func TestPostgresSessionGroupNames(t *testing.T) {
 
 	me = readMe(call(client, http.MethodGet, mePath, "", http.StatusOK))
 	assert.Equal(t, []string{}, me.Groups)
+}
+
+// TestPostgresGroupDescription проверяет запись описания и доступ к нему по ролям.
+func TestPostgresGroupDescription(t *testing.T) {
+	t.Parallel()
+
+	const path = "/api/v1/groups"
+
+	ctx := t.Context()
+	pool := testpostgres.NewPool(t, "../../../migrations/init.sql")
+	call := newAuthCall(t, pool)
+	id := uuid.New()
+	hash, err := auth.HashPassword("test-admin-password")
+	require.NoError(t, err)
+
+	_, err = pool.Exec(
+		ctx,
+		`insert into accounts(id,login,source,role,password_hash)
+		values ($1,'admin','local','admin',$2)`,
+		id,
+		hash,
+	)
+	require.NoError(t, err)
+
+	rec := call(
+		authClient{},
+		http.MethodPost,
+		"login",
+		`{"login":"admin","password":"test-admin-password"}`,
+		http.StatusOK,
+	)
+
+	var me dto.MeResponse
+
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &me))
+
+	client := authClient{cookie: rec.Result().Cookies()[0], csrf: *me.CSRFToken}
+
+	for _, body := range []string{
+		`{"name":"Other","description":null}`,
+		`{"name":"Other","description":"\u0000"}`,
+	} {
+		call(client, http.MethodPost, path, body, http.StatusBadRequest)
+	}
+
+	rec = call(
+		client,
+		http.MethodPost,
+		path,
+		`{"name":"Sales","description":"weekly"}`,
+		http.StatusCreated,
+	)
+
+	var group dto.Group
+
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &group))
+
+	card := path + "/" + group.ID
+
+	_, err = pool.Exec(
+		ctx,
+		`insert into account_groups(account_id,group_id) values ($1,$2)`,
+		id,
+		group.ID,
+	)
+	require.NoError(t, err)
+
+	rec = call(client, http.MethodGet, card, "", http.StatusOK)
+	require.Contains(t, rec.Body.String(), `"description":"weekly"`)
+
+	client.etag = rec.Header().Get("ETag")
+	call(
+		client,
+		http.MethodPut,
+		card,
+		`{"name":"Sales","description":null}`,
+		http.StatusBadRequest,
+	)
+
+	rec = call(
+		client,
+		http.MethodPut,
+		card,
+		`{"name":"Sales","description":"daily"}`,
+		http.StatusOK,
+	)
+
+	var updated dto.Group
+
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &updated))
+	require.Equal(t, "weekly", group.Description)
+	require.Equal(t, "daily", updated.Description)
+	require.Equal(t, group.Revision+1, updated.Revision)
+	require.Equal(t, group.CreatedAt, updated.CreatedAt)
+	require.Equal(t, group.Name, updated.Name)
+	require.Equal(t, group.ID, updated.ID)
+	call(
+		client,
+		http.MethodPut,
+		card,
+		`{"name":"Sales","description":"stale"}`,
+		http.StatusConflict,
+	)
+
+	client.etag = rec.Header().Get("ETag")
+	rec = call(
+		client,
+		http.MethodPut,
+		card,
+		`{"name":"Renamed"}`,
+		http.StatusOK,
+	)
+	require.Contains(t, rec.Body.String(), `"description":"daily"`)
+
+	var audit string
+
+	require.NoError(
+		t,
+		pool.QueryRow(ctx, `
+			select details::text from audit_events
+			where action='group.update' and object_key='Sales'
+		`).Scan(&audit),
+	)
+	require.JSONEq(t, `{"description_changed":true}`, audit)
+
+	client.etag = rec.Header().Get("ETag")
+
+	var token dto.CreatedToken
+
+	rec = call(
+		client,
+		http.MethodPost,
+		"tokens",
+		`{"name":"test"}`,
+		http.StatusCreated,
+	)
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &token))
+
+	api := authClient{bearer: token.Value}
+	for _, role := range []string{"editor", "viewer"} {
+		_, err = pool.Exec(
+			ctx,
+			"update accounts set role=$1 where id=$2",
+			role,
+			id,
+		)
+		require.NoError(t, err)
+
+		rec = call(api, http.MethodGet, "me", "", http.StatusOK)
+
+		var body map[string]json.RawMessage
+
+		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &body))
+		require.JSONEq(
+			t,
+			`[{"id":"`+group.ID+`","name":"Renamed","description":"daily"}]`,
+			string(body["group_details"]),
+		)
+		call(api, http.MethodGet, card, "", http.StatusForbidden)
+
+		if role == "editor" {
+			rec = call(api, http.MethodGet, path, "", http.StatusOK)
+			require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &body))
+			require.JSONEq(
+				t,
+				`[{"id":"`+group.ID+`","name":"Renamed"}]`,
+				string(body["items"]),
+			)
+		} else {
+			call(api, http.MethodGet, path, "", http.StatusForbidden)
+		}
+	}
+
+	_, err = pool.Exec(ctx, "update accounts set role='admin' where id=$1", id)
+	require.NoError(t, err)
+
+	rec = call(
+		client,
+		http.MethodPut,
+		card,
+		`{"name":"Renamed","description":""}`,
+		http.StatusOK,
+	)
+	require.Contains(t, rec.Body.String(), `"description":""`)
 }

@@ -47,7 +47,7 @@ func pg(id uuid.UUID) pgtype.UUID { return pgtype.UUID{Bytes: id, Valid: true} }
 // expectNoAccountGroups настраивает чтение учётки без назначенных групп.
 func expectNoAccountGroups(pool pgxmock.PgxPoolIface, id uuid.UUID) {
 	pool.ExpectQuery(accountGroupsQ).WithArgs(pg(id)).
-		WillReturnRows(pgxmock.NewRows([]string{"id", "name"}))
+		WillReturnRows(pgxmock.NewRows([]string{"id", "name", "description"}))
 }
 
 // expectLookup настраивает ожидания SQL-запроса для lookup.

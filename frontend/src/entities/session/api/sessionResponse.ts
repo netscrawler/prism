@@ -19,6 +19,16 @@ export function isBrowserSession(value: unknown): value is Me & { csrf_token: st
     ) &&
     Array.isArray(me.groups) &&
     me.groups.every((group) => typeof group === 'string') &&
+    (me.group_details === undefined ||
+      (Array.isArray(me.group_details) &&
+        me.group_details.length === me.groups.length &&
+        me.group_details.every(
+          (group, index) =>
+            typeof group?.id === 'string' &&
+            group.id.length > 0 &&
+            group.name === me.groups?.[index] &&
+            typeof group.description === 'string',
+        ))) &&
     typeof me.telegram_linked === 'boolean' &&
     typeof me.csrf_token === 'string' &&
     me.csrf_token.trim().length > 0 &&

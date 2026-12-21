@@ -107,7 +107,7 @@ func (h *AuthHandler) Login(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	groups, ok := h.accountGroupNames(w, r, acc.ID)
+	groups, ok := h.accountGroups(w, r, acc.ID)
 	if !ok {
 		return
 	}

@@ -2,24 +2,25 @@
 -- Access groups and account-group membership (users admin).
 
 -- name: CreateAccessGroup :one
-insert into access_groups (id, name, name_norm)
-values ($1, $2, $3)
-returning id, name, name_norm, created_at, revision;
+insert into access_groups (id, name, name_norm, description)
+values ($1, $2, $3, $4)
+returning id, name, name_norm, created_at, revision, description;
 
 -- name: GetAccessGroupByID :one
-select id, name, name_norm, created_at, revision
+select id, name, name_norm, created_at, revision, description
 from access_groups where id = $1;
 
 -- name: GetAccessGroupIDByNameNorm :one
 select id from access_groups where name_norm = $1;
 
--- name: RenameAccessGroup :one
+-- name: UpdateAccessGroup :one
 update access_groups
 set name      = $2,
     name_norm = $3,
+    description = $5,
     revision  = revision + 1
 where id = $1 and revision = $4
-returning id, name, name_norm, created_at, revision;
+returning id, name, name_norm, created_at, revision, description;
 
 -- name: DeleteAccessGroup :execrows
 delete from access_groups where id = $1;
@@ -31,9 +32,16 @@ select id from access_groups where id = $1 for update;
 select id from access_groups where id = any(sqlc.arg(ids)::uuid[]) for key share;
 
 -- name: ListAccessGroups :many
-select id, name, revision, created_at
+select id, name, name_norm, created_at, revision, description
 from access_groups
 order by name_norm;
+
+-- name: ListSessionGroups :many
+select g.id, g.name, g.description
+from account_groups ag
+join access_groups g on g.id = ag.group_id
+where ag.account_id = $1
+order by g.name_norm;
 
 -- name: ListAccountGroups :many
 select g.id, g.name

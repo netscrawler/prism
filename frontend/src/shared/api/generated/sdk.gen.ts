@@ -624,7 +624,7 @@ export const getGroup = <ThrowOnError extends boolean = false>(options: Options<
 });
 
 /**
- * Переименовать группу
+ * Изменить имя или описание группы
  *
  * Требуется право users.manage (роль admin). Заголовок If-Match с ETag из GET обязателен (428 if_match_required; некорректный — 400 invalid_if_match; чужая ревизия — 409 version_conflict с актуальными revision и etag). ID и назначения учёток не меняются. Имя уникально без учёта регистра: чужой дубль — 409 name_taken; переименование в собственное имя (в любом регистре) ошибкой не считается, ревизия растёт.
  */

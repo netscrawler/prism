@@ -1299,7 +1299,7 @@ paths:
           $ref: "#/components/responses/Internal"
     put:
       operationId: saveGroup
-      summary: Переименовать группу
+      summary: Изменить имя или описание группы
       description: >-
         Требуется право users.manage (роль admin). Заголовок If-Match с ETag
         из GET обязателен (428 if_match_required; некорректный — 400
@@ -6461,6 +6461,21 @@ components:
           type: array
           items:
             type: string
+        group_details:
+          type: array
+          description: Свои группы в порядке groups. В ответах старых версий поле отсутствует.
+          items:
+            type: object
+            additionalProperties: false
+            required: [id, name, description]
+            properties:
+              id:
+                type: string
+                format: uuid
+              name:
+                type: string
+              description:
+                type: string
         telegram_linked:
           type: boolean
         csrf_token:
@@ -6481,6 +6496,7 @@ components:
         role: viewer
         permissions: []
         groups: []
+        group_details: []
         telegram_linked: false
         csrf_token: null
         must_change_password: false
@@ -6660,17 +6676,19 @@ components:
     Group:
       type: object
       description: Группа доступа; имя уникально без учёта регистра.
-      required: [id, name, revision, created_at]
+      required: [id, name, description, revision, created_at]
       properties:
         id:
           type: string
           format: uuid
         name:
           type: string
+        description:
+          type: string
         revision:
           type: integer
           minimum: 0
-          description: Ревизия для If-Match; растёт при переименовании.
+          description: Ревизия для If-Match; растёт при изменении имени или описания.
         created_at:
           type: string
           format: date-time
@@ -6697,11 +6715,15 @@ components:
           maxLength: 128
           description: >-
             Обрезается от пробелов по краям; уникально без учёта регистра.
+        description:
+          type: string
+          pattern: '^[^\x00]*$'
+          default: ""
     GroupUpdate:
       type: object
       additionalProperties: false
       description: >-
-        Переименование группы; ID и назначения учёток не меняются.
+        Изменение имени или описания группы; ID и назначения учёток не меняются.
       required: [name]
       properties:
         name:
@@ -6711,6 +6733,10 @@ components:
           description: >-
             Обрезается от пробелов по краям; уникально без учёта регистра,
             собственное имя в другом регистре ошибкой не считается.
+        description:
+          type: string
+          pattern: '^[^\x00]*$'
+          description: Без этого поля сохраняется прежний текст. Пустая строка очищает описание.
     LDAPTombstone:
       type: object
       required: [id, object_guid, login, deleted_at, deleted_by]

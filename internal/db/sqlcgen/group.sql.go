@@ -52,21 +52,27 @@ func (q *Queries) BumpReportsRevisionForGroup(ctx context.Context, groupID pgtyp
 
 const createAccessGroup = `-- name: CreateAccessGroup :one
 
-insert into access_groups (id, name, name_norm)
-values ($1, $2, $3)
-returning id, name, name_norm, created_at, revision
+insert into access_groups (id, name, name_norm, description)
+values ($1, $2, $3, $4)
+returning id, name, name_norm, created_at, revision, description
 `
 
 type CreateAccessGroupParams struct {
-	ID       pgtype.UUID
-	Name     string
-	NameNorm string
+	ID          pgtype.UUID
+	Name        string
+	NameNorm    string
+	Description string
 }
 
 // group.sql
 // Access groups and account-group membership (users admin).
 func (q *Queries) CreateAccessGroup(ctx context.Context, arg CreateAccessGroupParams) (AccessGroup, error) {
-	row := q.db.QueryRow(ctx, createAccessGroup, arg.ID, arg.Name, arg.NameNorm)
+	row := q.db.QueryRow(ctx, createAccessGroup,
+		arg.ID,
+		arg.Name,
+		arg.NameNorm,
+		arg.Description,
+	)
 	var i AccessGroup
 	err := row.Scan(
 		&i.ID,
@@ -74,6 +80,7 @@ func (q *Queries) CreateAccessGroup(ctx context.Context, arg CreateAccessGroupPa
 		&i.NameNorm,
 		&i.CreatedAt,
 		&i.Revision,
+		&i.Description,
 	)
 	return i, err
 }
@@ -100,7 +107,7 @@ func (q *Queries) DeleteAccountGroups(ctx context.Context, accountID pgtype.UUID
 }
 
 const getAccessGroupByID = `-- name: GetAccessGroupByID :one
-select id, name, name_norm, created_at, revision
+select id, name, name_norm, created_at, revision, description
 from access_groups where id = $1
 `
 
@@ -113,6 +120,7 @@ func (q *Queries) GetAccessGroupByID(ctx context.Context, id pgtype.UUID) (Acces
 		&i.NameNorm,
 		&i.CreatedAt,
 		&i.Revision,
+		&i.Description,
 	)
 	return i, err
 }
@@ -129,32 +137,27 @@ func (q *Queries) GetAccessGroupIDByNameNorm(ctx context.Context, nameNorm strin
 }
 
 const listAccessGroups = `-- name: ListAccessGroups :many
-select id, name, revision, created_at
+select id, name, name_norm, created_at, revision, description
 from access_groups
 order by name_norm
 `
 
-type ListAccessGroupsRow struct {
-	ID        pgtype.UUID
-	Name      string
-	Revision  int64
-	CreatedAt pgtype.Timestamptz
-}
-
-func (q *Queries) ListAccessGroups(ctx context.Context) ([]ListAccessGroupsRow, error) {
+func (q *Queries) ListAccessGroups(ctx context.Context) ([]AccessGroup, error) {
 	rows, err := q.db.Query(ctx, listAccessGroups)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var items []ListAccessGroupsRow
+	var items []AccessGroup
 	for rows.Next() {
-		var i ListAccessGroupsRow
+		var i AccessGroup
 		if err := rows.Scan(
 			&i.ID,
 			&i.Name,
-			&i.Revision,
+			&i.NameNorm,
 			&i.CreatedAt,
+			&i.Revision,
+			&i.Description,
 		); err != nil {
 			return nil, err
 		}
@@ -257,6 +260,40 @@ func (q *Queries) ListGroupAccountIDs(ctx context.Context, groupID pgtype.UUID) 
 	return items, nil
 }
 
+const listSessionGroups = `-- name: ListSessionGroups :many
+select g.id, g.name, g.description
+from account_groups ag
+join access_groups g on g.id = ag.group_id
+where ag.account_id = $1
+order by g.name_norm
+`
+
+type ListSessionGroupsRow struct {
+	ID          pgtype.UUID
+	Name        string
+	Description string
+}
+
+func (q *Queries) ListSessionGroups(ctx context.Context, accountID pgtype.UUID) ([]ListSessionGroupsRow, error) {
+	rows, err := q.db.Query(ctx, listSessionGroups, accountID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListSessionGroupsRow
+	for rows.Next() {
+		var i ListSessionGroupsRow
+		if err := rows.Scan(&i.ID, &i.Name, &i.Description); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const lockAccessGroupForDelete = `-- name: LockAccessGroupForDelete :exec
 select id from access_groups where id = $1 for update
 `
@@ -290,28 +327,31 @@ func (q *Queries) LockAccessGroupIDs(ctx context.Context, ids []pgtype.UUID) ([]
 	return items, nil
 }
 
-const renameAccessGroup = `-- name: RenameAccessGroup :one
+const updateAccessGroup = `-- name: UpdateAccessGroup :one
 update access_groups
 set name      = $2,
     name_norm = $3,
+    description = $5,
     revision  = revision + 1
 where id = $1 and revision = $4
-returning id, name, name_norm, created_at, revision
+returning id, name, name_norm, created_at, revision, description
 `
 
-type RenameAccessGroupParams struct {
-	ID       pgtype.UUID
-	Name     string
-	NameNorm string
-	Revision int64
+type UpdateAccessGroupParams struct {
+	ID          pgtype.UUID
+	Name        string
+	NameNorm    string
+	Revision    int64
+	Description string
 }
 
-func (q *Queries) RenameAccessGroup(ctx context.Context, arg RenameAccessGroupParams) (AccessGroup, error) {
-	row := q.db.QueryRow(ctx, renameAccessGroup,
+func (q *Queries) UpdateAccessGroup(ctx context.Context, arg UpdateAccessGroupParams) (AccessGroup, error) {
+	row := q.db.QueryRow(ctx, updateAccessGroup,
 		arg.ID,
 		arg.Name,
 		arg.NameNorm,
 		arg.Revision,
+		arg.Description,
 	)
 	var i AccessGroup
 	err := row.Scan(
@@ -320,6 +360,7 @@ func (q *Queries) RenameAccessGroup(ctx context.Context, arg RenameAccessGroupPa
 		&i.NameNorm,
 		&i.CreatedAt,
 		&i.Revision,
+		&i.Description,
 	)
 	return i, err
 }

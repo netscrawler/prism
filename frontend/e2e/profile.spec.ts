@@ -381,3 +381,85 @@ for (const kind of ['токен', 'код']) {
     await expect(page.getByText('/link ' + code)).toHaveCount(0);
   });
 }
+
+const support = { id: me.id, name: 'Поддержка', description: 'Сводки обращений' };
+const analytics = { id: token.id, name: 'Аналитика', description: '' };
+
+test('@R08 доступ занимает всю ширину, сведения своих групп открываются мышью и клавиатурой', async ({
+  page,
+}) => {
+  const requests: string[] = [];
+  page.on('request', (request) => {
+    if (request.url().includes('/api/v1/groups')) requests.push(request.url());
+  });
+  const account = {
+    ...me,
+    role: 'editor',
+    permissions: ['publish_reports'],
+    groups: [support.name, analytics.name],
+    group_details: [support, analytics],
+  };
+  await page.route('**/api/v1/auth/me', (r) => r.fulfill({ json: account }));
+  await page.goto('/profile');
+  const access = page
+    .locator('section')
+    .filter({ has: page.getByRole('heading', { name: 'Доступ', exact: true }) });
+  await expect(access).toContainText('Редактор');
+  await expect(access).toContainText('Публикация отчётов');
+  expect(await access.evaluate((el) => el.clientWidth)).toBe(
+    await page
+      .locator('header')
+      .filter({ has: page.getByRole('heading', { name: /Профиль/ }) })
+      .evaluate((el) => el.clientWidth),
+  );
+  const first = button(page, support.name);
+  const second = button(page, analytics.name);
+  await first.hover();
+  await expect(first).toHaveAccessibleDescription(support.description);
+  await expect(access).toContainText(support.description);
+  await second.hover();
+  await expect(access).not.toContainText(support.description);
+  await expect(second).toHaveAccessibleDescription('Нет описания');
+  await first.focus();
+  await expect(first).toHaveAccessibleDescription(support.description);
+  await page.keyboard.press('Tab');
+  await expect(second).toBeFocused();
+  await expect(second).toHaveAccessibleDescription('Нет описания');
+  await page.keyboard.press('Escape');
+  await expect(second).toBeFocused();
+  await page.getByText('Роль', { exact: true }).hover();
+  await expect(access).not.toContainText('Нет описания');
+  await page.keyboard.press('Enter');
+  await expect(access).toContainText('Нет описания');
+  expect(requests).toEqual([]);
+});
+
+test('@R08 пустой профиль и прежний ответ с именами групп', async ({ page }) => {
+  await page.goto('/profile');
+  await expect(page.getByText('Нет групп')).toBeVisible();
+  await page.route('**/api/v1/auth/me', (r) =>
+    r.fulfill({ json: { ...me, groups: [support.name] } }),
+  );
+  await page.reload();
+  await expect(page.getByText(support.name)).toBeVisible();
+  await expect(page.getByText('Нет групп')).toHaveCount(0);
+});
+
+test.describe('Профиль на телефоне', () => {
+  test.use({ hasTouch: true, viewport: { width: 360, height: 800 } });
+  test('@R08 касание раскрывает свою группу, текст переносится, касание вне плашки закрывает', async ({
+    page,
+  }) => {
+    const group = { ...support, name: 'Я'.repeat(128), description: 'д'.repeat(240) };
+    await page.route('**/api/v1/auth/me', (r) =>
+      r.fulfill({ json: { ...me, groups: [group.name], group_details: [group] } }),
+    );
+    await page.goto('/profile');
+    const chip = button(page, group.name);
+    await chip.tap();
+    await expect(page.getByText(group.description)).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(360);
+    await page.getByText('Роль', { exact: true }).tap();
+    await expect(page.getByText(group.description)).toHaveCount(0);
+  });
+});

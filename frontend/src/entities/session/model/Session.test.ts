@@ -133,3 +133,23 @@ it('обновляет Telegram без скрытия профиля, но из�
   expect((await pending).ok).toBe(false);
   expect(session.getState().status).toBe('guest');
 });
+
+it('отличает смену описания от замены группы с тем же именем', async () => {
+  const session = createSession(new QueryClient());
+  const profile = (id: string, description: string) => ({
+    ...editor,
+    groups: ['Отдел'],
+    group_details: [{ id, name: 'Отдел', description }],
+  });
+  const first = '00000000-0000-0000-0000-000000000001';
+  session.replace(profile(first, ''));
+  const version = session.getVersion();
+  network.mockResolvedValueOnce(Response.json(profile(first, 'Сводки')));
+  await session.check();
+  expect(session.getVersion()).toBe(version);
+  network.mockResolvedValueOnce(
+    Response.json(profile('00000000-0000-0000-0000-000000000002', 'Сводки')),
+  );
+  await session.check();
+  expect(session.getVersion()).toBeGreaterThan(version);
+});

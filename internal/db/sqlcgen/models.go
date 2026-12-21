@@ -11,11 +11,12 @@ import (
 )
 
 type AccessGroup struct {
-	ID        pgtype.UUID
-	Name      string
-	NameNorm  string
-	CreatedAt pgtype.Timestamptz
-	Revision  int64
+	ID          pgtype.UUID
+	Name        string
+	NameNorm    string
+	CreatedAt   pgtype.Timestamptz
+	Revision    int64
+	Description string
 }
 
 type Account struct {

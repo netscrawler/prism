@@ -906,6 +906,14 @@ export type Me = {
      */
     permissions: Array<'manage_delivery' | 'publish_reports'>;
     groups: Array<string>;
+    /**
+     * Свои группы в порядке groups. В ответах старых версий поле отсутствует.
+     */
+    group_details?: Array<{
+        id: string;
+        name: string;
+        description: string;
+    }>;
     telegram_linked: boolean;
     /**
      * CSRF-токен сессии; null для аутентификации не по сессии
@@ -1033,8 +1041,9 @@ export type UserGroup = {
 export type Group = {
     id: string;
     name: string;
+    description: string;
     /**
-     * Ревизия для If-Match; растёт при переименовании.
+     * Ревизия для If-Match; растёт при изменении имени или описания.
      */
     revision: number;
     created_at: string;
@@ -1053,16 +1062,21 @@ export type GroupCreate = {
      * Обрезается от пробелов по краям; уникально без учёта регистра.
      */
     name: string;
+    description?: string;
 };
 
 /**
- * Переименование группы; ID и назначения учёток не меняются.
+ * Изменение имени или описания группы; ID и назначения учёток не меняются.
  */
 export type GroupUpdate = {
     /**
      * Обрезается от пробелов по краям; уникально без учёта регистра, собственное имя в другом регистре ошибкой не считается.
      */
     name: string;
+    /**
+     * Без этого поля сохраняется прежний текст. Пустая строка очищает описание.
+     */
+    description?: string;
 };
 
 export type LdapTombstone = {

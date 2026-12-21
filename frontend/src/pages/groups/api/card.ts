@@ -24,8 +24,8 @@ export async function findGroup(name: string, signal: AbortSignal) {
   return groups.find((item) => item.name.toLowerCase() === name)?.id ?? null;
 }
 
-export async function writeGroup(name: string, target?: Target) {
-  const body = { name };
+export async function writeGroup(name: string, description: string, target?: Target) {
+  const body = description === (target?.group.description ?? '') ? { name } : { name, description };
   const result = target
     ? await saveGroup({
         path: { group_id: target.group.id },

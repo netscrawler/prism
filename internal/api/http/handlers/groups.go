@@ -10,7 +10,7 @@ import (
 )
 
 // GroupsHandler — ведение групп доступа (access groups): список,
-// создание, чтение, переименование и удаление. Чтение списка — право
+// создание, чтение, изменение и удаление. Чтение списка — право
 // groups.read, остальное — users.manage; права назначаются при регистрации
 // маршрутов, не здесь.
 type GroupsHandler struct {
@@ -102,7 +102,13 @@ func (h *GroupsHandler) Create(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	g, err := h.groups.Create(ctx, req.Name)
+	var description string
+
+	if req.Description.Value != nil {
+		description = *req.Description.Value
+	}
+
+	g, err := h.groups.Create(ctx, req.Name, description)
 	if err != nil {
 		h.writeGroupErr(w, r, "create group", "", err)
 
@@ -141,7 +147,7 @@ func (h *GroupsHandler) Get(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// Update переименовывает группу под If-Match; ID и назначения не меняются.
+// Update меняет имя и описание группы под If-Match; ID и назначения не меняются.
 func (h *GroupsHandler) Update(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 
@@ -164,7 +170,13 @@ func (h *GroupsHandler) Update(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	g, err := h.groups.Rename(ctx, id, expected, req.Name)
+	g, err := h.groups.Update(
+		ctx,
+		id,
+		expected,
+		req.Name,
+		req.Description.Value,
+	)
 	if err != nil {
 		h.writeGroupErr(w, r, "update group", id.String(), err)
 

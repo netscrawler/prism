@@ -2,6 +2,10 @@
 package dto
 
 import (
+	"encoding/json/v2"
+	"errors"
+	"strings"
+
 	"prism/internal/audit"
 	"prism/internal/auth"
 	"prism/internal/db/sqlcgen"
@@ -55,6 +59,8 @@ type MeResponse struct {
 	Permissions []string `json:"permissions"`
 	// Groups группы доступа пользователя.
 	Groups []string `json:"groups"`
+	// GroupDetails содержит сведения о тех же группах в порядке Groups.
+	GroupDetails []SessionGroup `json:"group_details"`
 	// TelegramLinked признак привязанной учётной записи Telegram.
 	TelegramLinked bool `json:"telegram_linked"`
 	// CSRFToken токен защиты запросов с сессионной авторизацией.
@@ -66,17 +72,33 @@ type MeResponse struct {
 }
 
 // Me создаёт ответ с данными текущей учётной записи.
-func Me(p auth.Principal, groups []string, reportTimezone string) MeResponse {
+func Me(
+	p auth.Principal,
+	groups []sqlcgen.ListSessionGroupsRow,
+	reportTimezone string,
+) MeResponse {
 	var csrf *string
 
 	if p.Method != audit.MethodToken {
 		csrf = &p.CSRFToken
 	}
 
+	names := make([]string, len(groups))
+	details := make([]SessionGroup, len(groups))
+
+	for i, g := range groups {
+		names[i] = g.Name
+		details[i] = SessionGroup{
+			ID:          uuid.UUID(g.ID.Bytes).String(),
+			Name:        g.Name,
+			Description: g.Description,
+		}
+	}
+
 	return MeResponse{
 		ID: p.AccountID.String(), Login: p.Login, DisplayName: p.DisplayName,
 		Email: p.Email, Source: p.Source, Role: p.Role,
-		Permissions: p.Permissions, Groups: groups,
+		Permissions: p.Permissions, Groups: names, GroupDetails: details,
 		CSRFToken: csrf, MustChangePassword: p.MustChangePassword,
 		TelegramLinked: p.TelegramLinked, ReportTimezone: reportTimezone,
 	}
@@ -199,8 +221,20 @@ func GroupRefFrom(g auth.Group) GroupRef {
 	return GroupRef{ID: g.ID.String(), Name: g.Name}
 }
 
+// SessionGroup описывает собственную группу без административных сведений.
+type SessionGroup struct {
+	// ID сохраняется при переименовании.
+	ID string `json:"id"`
+	// Name — отображаемое имя.
+	Name string `json:"name"`
+	// Description поясняет назначение группы.
+	Description string `json:"description"`
+}
+
 // Group представляет группу доступа в HTTP-ответе.
 type Group struct {
+	// Description поясняет назначение группы.
+	Description string `json:"description"`
 	// ID идентификатор ресурса в строковом представлении.
 	ID string `json:"id"`
 	// Name имя ресурса.
@@ -214,13 +248,37 @@ type Group struct {
 // GroupFrom создаёт ответ с данными группы доступа.
 func GroupFrom(g auth.Group) Group {
 	return Group{
-		ID: g.ID.String(), Name: g.Name, Revision: g.Revision,
-		CreatedAt: g.CreatedAt.UTC().Format(TimeLayout),
+		ID:          g.ID.String(),
+		Name:        g.Name,
+		Description: g.Description,
+		Revision:    g.Revision,
+		CreatedAt:   g.CreatedAt.UTC().Format(TimeLayout),
 	}
 }
 
-// GroupRequest содержит имя создаваемой или обновляемой группы.
+// GroupDescription отличает пропуск описания при изменении от недопустимого null.
+type GroupDescription struct {
+	// Value равен nil только при отсутствии поля.
+	Value *string
+}
+
+// UnmarshalJSON принимает строки, представимые в PostgreSQL text.
+func (d *GroupDescription) UnmarshalJSON(raw []byte) error {
+	if err := json.Unmarshal(raw, &d.Value); err != nil {
+		return err
+	}
+
+	if d.Value == nil || strings.ContainsRune(*d.Value, 0) {
+		return errors.New("description must be a string without NUL")
+	}
+
+	return nil
+}
+
+// GroupRequest содержит данные создаваемой или обновляемой группы.
 type GroupRequest struct {
+	// Description при отсутствии в PUT оставляет прежнее описание.
+	Description GroupDescription `json:"description"`
 	// Name имя ресурса.
 	Name string `json:"name"`
 }

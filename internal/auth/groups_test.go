@@ -63,13 +63,20 @@ func newGroups(t *testing.T) (*Groups, pgxmock.PgxPoolIface) {
 }
 
 // grpCols — колонки CreateAccessGroup, GetAccessGroupByID и
-// RenameAccessGroup (порядок как в Scan).
-var grpCols = []string{"id", "name", "name_norm", "created_at", "revision"}
+// UpdateAccessGroup (порядок как в Scan).
+var grpCols = []string{
+	"id",
+	"name",
+	"name_norm",
+	"created_at",
+	"revision",
+	"description",
+}
 
 // grpRow — строка чтения группы: name_norm согласован с именем.
 func grpRow(id uuid.UUID, name string, rev int64) *pgxmock.Rows {
 	return pgxmock.NewRows(grpCols).
-		AddRow(pgID(id), name, strings.ToLower(name), ts(0), rev)
+		AddRow(pgID(id), name, strings.ToLower(name), ts(0), rev, "")
 }
 
 // bumpArgs запоминает аргументы BumpAccountsRevision.
@@ -110,14 +117,14 @@ func TestGroupsCreate_NormalizesName(t *testing.T) {
 
 	pool.ExpectBegin()
 	pool.ExpectQuery(insGrpSQL).WithArgs(
-		pgxmock.AnyArg(), "Sales", "sales",
+		pgxmock.AnyArg(), "Sales", "sales", "",
 	).WillReturnRows(grpRow(grpID, "Sales", 0))
 	// Диф с одним "new" — старого значения нет, как у account.create.
 	expectGrpAudit(pool, "group.create", "Sales",
 		details{"name": map[string]any{"new": "Sales"}})
 	pool.ExpectCommit()
 
-	out, err := g.Create(adminCtx(), "  Sales  ")
+	out, err := g.Create(adminCtx(), "  Sales  ", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -142,11 +149,11 @@ func TestGroupsCreate_NameTaken(t *testing.T) {
 	// Есть "Sales", создаётся "sales": нарушение уникальности name_norm.
 	pool.ExpectBegin()
 	pool.ExpectQuery(insGrpSQL).WithArgs(
-		pgxmock.AnyArg(), "sales", "sales",
+		pgxmock.AnyArg(), "sales", "sales", "",
 	).WillReturnError(&pgconn.PgError{Code: "23505"})
 	pool.ExpectRollback()
 
-	if _, err := g.Create(adminCtx(), "sales"); !errors.Is(
+	if _, err := g.Create(adminCtx(), "sales", ""); !errors.Is(
 		err, ErrGroupNameTaken,
 	) {
 		t.Fatalf("err = %v", err)
@@ -158,7 +165,7 @@ func TestGroupsCreate_InvalidName(t *testing.T) {
 	g, _ := newGroups(t) // до БД дело не доходит
 
 	for _, name := range []string{"", "   ", strings.Repeat("а", 129)} {
-		_, err := g.Create(adminCtx(), name)
+		_, err := g.Create(adminCtx(), name, "")
 
 		var verr *ValidationError
 
@@ -173,9 +180,8 @@ func TestGroupsList(t *testing.T) {
 	g, pool := newGroups(t)
 
 	pool.ExpectQuery(listGrpSQL).WillReturnRows(
-		pgxmock.NewRows([]string{"id", "name", "revision", "created_at"}).
-			AddRow(pgID(grpID), "Sales", int64(3), ts(0)).
-			AddRow(pgID(grpID2), "Support", int64(0), ts(0)),
+		grpRow(grpID, "Sales", 3).
+			AddRow(pgID(grpID2), "Support", "support", ts(0), int64(0), ""),
 	)
 
 	items, err := g.List(adminCtx())
@@ -219,13 +225,13 @@ func TestGroupsRename(t *testing.T) {
 		pool.ExpectQuery(getGrpSQL).WithArgs(pgID(grpID)).
 			WillReturnRows(grpRow(grpID, "Sales", 4))
 		pool.ExpectQuery(updGrpSQL).WithArgs(
-			pgID(grpID), "Support", "support", int64(4),
+			pgID(grpID), "Support", "support", int64(4), "",
 		).WillReturnRows(grpRow(grpID, "Support", 5))
 		expectGrpAudit(pool, "group.update", "Support",
 			details{"name": map[string]any{"new": "Support", "old": "Sales"}})
 		pool.ExpectCommit()
 
-		out, err := g.Rename(adminCtx(), grpID, 4, " Support ")
+		out, err := g.Update(adminCtx(), grpID, 4, " Support ", nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -250,13 +256,13 @@ func TestGroupsRename(t *testing.T) {
 		pool.ExpectQuery(getGrpSQL).WithArgs(pgID(grpID)).
 			WillReturnRows(grpRow(grpID, "Sales", 4))
 		pool.ExpectQuery(updGrpSQL).WithArgs(
-			pgID(grpID), "Sales", "sales", int64(4),
+			pgID(grpID), "Sales", "sales", int64(4), "",
 		).WillReturnRows(grpRow(grpID, "Sales", 5))
 		expectGrpAudit(pool, "group.update", "Sales",
 			details{})
 		pool.ExpectCommit()
 
-		out, err := g.Rename(adminCtx(), grpID, 4, " Sales ")
+		out, err := g.Update(adminCtx(), grpID, 4, " Sales ", nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -278,7 +284,7 @@ func TestGroupsRename(t *testing.T) {
 			WillReturnRows(pgxmock.NewRows([]string{"id"}).AddRow(pgID(grpID2)))
 		pool.ExpectRollback()
 
-		if _, err := g.Rename(adminCtx(), grpID, 4, "sales"); !errors.Is(
+		if _, err := g.Update(adminCtx(), grpID, 4, "sales", nil); !errors.Is(
 			err, ErrGroupNameTaken,
 		) {
 			t.Fatalf("err = %v, want ErrGroupNameTaken", err)
@@ -295,7 +301,7 @@ func TestGroupsRename(t *testing.T) {
 			WillReturnRows(grpRow(grpID, "Sales", 5))
 		pool.ExpectRollback()
 
-		_, err := g.Rename(adminCtx(), grpID, 4, "support")
+		_, err := g.Update(adminCtx(), grpID, 4, "support", nil)
 
 		var vc *models.VersionConflictError
 
@@ -314,11 +320,11 @@ func TestGroupsRename(t *testing.T) {
 		pool.ExpectQuery(getGrpSQL).WithArgs(pgID(grpID)).
 			WillReturnRows(grpRow(grpID, "Sales", 4))
 		pool.ExpectQuery(updGrpSQL).WithArgs(
-			pgID(grpID), "support", "support", int64(4),
+			pgID(grpID), "support", "support", int64(4), "",
 		).WillReturnError(pgx.ErrNoRows)
 		pool.ExpectRollback()
 
-		_, err := g.Rename(adminCtx(), grpID, 4, "support")
+		_, err := g.Update(adminCtx(), grpID, 4, "support", nil)
 
 		var vc *models.VersionConflictError
 
@@ -337,11 +343,11 @@ func TestGroupsRename(t *testing.T) {
 		pool.ExpectQuery(getGrpSQL).WithArgs(pgID(grpID)).
 			WillReturnRows(grpRow(grpID, "Other", 4))
 		pool.ExpectQuery(updGrpSQL).WithArgs(
-			pgID(grpID), "sales", "sales", int64(4),
+			pgID(grpID), "sales", "sales", int64(4), "",
 		).WillReturnError(&pgconn.PgError{Code: "23505"})
 		pool.ExpectRollback()
 
-		if _, err := g.Rename(adminCtx(), grpID, 4, "sales"); !errors.Is(
+		if _, err := g.Update(adminCtx(), grpID, 4, "sales", nil); !errors.Is(
 			err, ErrGroupNameTaken,
 		) {
 			t.Fatalf("err = %v, want ErrGroupNameTaken", err)
@@ -358,11 +364,11 @@ func TestGroupsRename(t *testing.T) {
 		pool.ExpectQuery(getGrpSQL).WithArgs(pgID(grpID)).
 			WillReturnRows(grpRow(grpID, "Sales", 4))
 		pool.ExpectQuery(updGrpSQL).WithArgs(
-			pgID(grpID), "support", "support", int64(4),
+			pgID(grpID), "support", "support", int64(4), "",
 		).WillReturnError(updateErr)
 		pool.ExpectRollback()
 
-		_, err := g.Rename(adminCtx(), grpID, 4, "support")
+		_, err := g.Update(adminCtx(), grpID, 4, "support", nil)
 		if !errors.Is(err, updateErr) {
 			t.Fatalf("err = %v, want %v", err, updateErr)
 		}
@@ -375,7 +381,7 @@ func TestGroupsRename(t *testing.T) {
 	t.Run("invalid name is 422 before tx", func(t *testing.T) {
 		g, _ := newGroups(t) // до БД дело не доходит
 
-		_, err := g.Rename(adminCtx(), grpID, 4, " ")
+		_, err := g.Update(adminCtx(), grpID, 4, " ", nil)
 
 		var verr *ValidationError
 

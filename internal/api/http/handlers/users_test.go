@@ -313,10 +313,7 @@ func TestUsersCreate_UnknownGroup(t *testing.T) {
 		p.ExpectBegin()
 		// Пустой результат: QueryRow.Scan отдаёт pgx.ErrNoRows.
 		p.ExpectQuery(getGrpQ).WithArgs(pg(usrGroup)).WillReturnRows(
-			pgxmock.NewRows([]string{
-				"id", "name", "name_norm",
-				"created_at", "revision",
-			}),
+			pgxmock.NewRows(grpCols),
 		)
 		p.ExpectRollback()
 	}, http.MethodPost, "/api/v1/users",

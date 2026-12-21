@@ -1,4 +1,5 @@
-import { useState } from 'react';
+import { useClickOutside, useWindowEvent } from '@mantine/hooks';
+import { useId, useState } from 'react';
 import { useListReturn, useSessionState } from '../../../entities/session';
 import type { Me } from '../../../shared/api';
 import { Avatar } from '../../../shared/ui/Avatar';
@@ -17,6 +18,49 @@ const permissions: Record<Me['permissions'][number], string> = {
   manage_delivery: 'Управление доставкой',
   publish_reports: 'Публикация отчётов',
 };
+
+function GroupBadges({ groups }: { groups: NonNullable<Me['group_details']> }) {
+  const descriptionId = useId();
+  const [hovered, setHovered] = useState<string>();
+  const [focused, setFocused] = useState<string>();
+  const current = groups.find((group) => group.id === (hovered ?? focused));
+
+  function select(id?: string) {
+    setHovered(undefined);
+    setFocused(id);
+  }
+
+  const ref = useClickOutside<HTMLDivElement>(() => select());
+  useWindowEvent('keydown', (event) => {
+    if (event.key === 'Escape') select();
+  });
+
+  return (
+    <div ref={ref} onMouseLeave={() => setHovered(undefined)}>
+      <div className={styles.groups}>
+        {groups.map(({ id, name }) => (
+          <button
+            key={id}
+            aria-expanded={id === current?.id}
+            aria-describedby={id === current?.id ? descriptionId : undefined}
+            onMouseEnter={() => setHovered(id)}
+            onFocus={() => select(id)}
+            onClick={() => select(id)}
+            onBlur={() => select()}
+          >
+            {name}
+          </button>
+        ))}
+      </div>
+      {current && (
+        <div className={styles.description}>
+          <strong>{current.name}</strong>
+          <p id={descriptionId}>{current.description || 'Нет описания'}</p>
+        </div>
+      )}
+    </div>
+  );
+}
 
 export function Profile({
   onSessionEnded,
@@ -48,7 +92,7 @@ export function Profile({
           {me.display_name && <p>{me.login}</p>}
         </div>
       </header>
-      <div className={styles.columns}>
+      <div className={styles.sections}>
         <section>
           <h3>Учётная запись</h3>
           <dl className={styles.facts}>
@@ -78,7 +122,13 @@ export function Profile({
                   'Дополнительных полномочий нет'}
             </dd>
             <dt>Группы</dt>
-            <dd>{me.groups.join(', ') || 'Нет групп'}</dd>
+            <dd>
+              {me.group_details?.length ? (
+                <GroupBadges groups={me.group_details} />
+              ) : (
+                me.groups.join(', ') || 'Нет групп'
+              )}
+            </dd>
           </dl>
         </section>
       </div>

@@ -24,7 +24,7 @@ export function GroupForm({ id }: { id: string }) {
   const client = useQueryClient();
   const mounted = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLInputElement>(null);
-  const [draft, setDraft] = useState<{ base?: Target; value: string }>();
+  const [draft, setDraft] = useState<{ base?: Target; value: string; description: string }>();
   const [failure, setFailure] = useState<Failure>();
   const [saved, setSaved] = useState(
     navigation === 'REPLACE' && state?.created ? 'Группа создана.' : '',
@@ -55,6 +55,9 @@ export function GroupForm({ id }: { id: string }) {
   const group = missing ? undefined : detail.data?.group;
   const value = draft?.value ?? group?.name ?? '';
   const name = value.trim();
+  const serverDescription = group?.description ?? '';
+  const description = draft?.description ?? serverDescription;
+  const unchanged = name === group?.name && description === serverDescription;
   const conflict =
     draft?.base &&
     (draft.base.etag !== detail.data?.etag ||
@@ -79,11 +82,24 @@ export function GroupForm({ id }: { id: string }) {
     if (state?.fromGroups) void navigate(-1);
     else void navigate('/groups', { replace: true });
   }
-  function change(next: string, base = draft?.base ?? detail.data) {
-    setDraft(next === (base?.group.name ?? '') ? undefined : { base, value: next });
+  function change(next: string, text: string, base = draft?.base ?? detail.data) {
+    setDraft(
+      next === (base?.group.name ?? '') && text === (base?.group.description ?? '')
+        ? undefined
+        : { base, value: next, description: text },
+    );
     setSaved('');
     setFailure(undefined);
     if (next.trim().toLowerCase() !== unknown) setUnknown(undefined);
+  }
+  function transferChanges() {
+    const original = draft?.base?.group;
+    if (!original || !group) return;
+    change(
+      name === original.name ? group.name : value,
+      description === original.description ? serverDescription : description,
+      detail.data,
+    );
   }
   function invalidate(remove: boolean) {
     const keys = ['groups', 'access-groups'];
@@ -103,14 +119,16 @@ export function GroupForm({ id }: { id: string }) {
       input.current?.focus();
       return;
     }
-    if (!remove && !create && (!draft?.base || name === group?.name)) return;
+    if (!remove && !create && (!draft?.base || unchanged)) return;
     clearFailure(path);
     setBusy(true);
     setSaved('');
     setFailure(undefined);
     setUnknown(undefined);
     try {
-      const result = remove ? await removeGroup(id) : await writeGroup(name, draft?.base);
+      const result = remove
+        ? await removeGroup(id)
+        : await writeGroup(name, description, draft?.base);
       invalidate(remove);
       if (!mounted.current) return;
       setDraft(undefined);
@@ -189,10 +207,6 @@ export function GroupForm({ id }: { id: string }) {
             )}
             {group && (
               <dl className={styles.values}>
-                <dt>ID</dt>
-                <dd>
-                  <code>{group.id}</code>
-                </dd>
                 <dt>Создана</dt>
                 <dd>
                   <time dateTime={group.created_at}>
@@ -217,19 +231,26 @@ export function GroupForm({ id }: { id: string }) {
                 <h3>Сверьте изменения перед повторной записью</h3>
                 <dl className={styles.values}>
                   <dt>Было</dt>
-                  <dd>{draft.base.group.name}</dd>
+                  <dd>
+                    {draft.base.group.name}
+                    <div>{draft.base.group.description || 'Нет описания'}</div>
+                  </dd>
                   <dt>В форме</dt>
-                  <dd>{name}</dd>
+                  <dd>
+                    {name}
+                    <div>{description || 'Нет описания'}</div>
+                  </dd>
                   <dt>На сервере</dt>
-                  <dd>{group.name}</dd>
+                  <dd>
+                    {group.name}
+                    <div>{group.description || 'Нет описания'}</div>
+                  </dd>
                 </dl>
                 <div className={form.actions}>
-                  <button onClick={() => change(group.name, detail.data)}>
+                  <button onClick={() => change(group.name, serverDescription, detail.data)}>
                     Принять версию сервера
                   </button>
-                  {name !== group.name && (
-                    <button onClick={() => change(value, detail.data)}>Перенести изменения</button>
-                  )}
+                  {!unchanged && <button onClick={transferChanges}>Перенести изменения</button>}
                 </div>
               </div>
             )}
@@ -255,7 +276,7 @@ export function GroupForm({ id }: { id: string }) {
                     value={value}
                     aria-invalid={!!issue}
                     aria-describedby={issue ? 'group-error' : 'group-hint'}
-                    onChange={(event) => change(event.target.value)}
+                    onChange={(event) => change(event.target.value, description)}
                   />
                 </label>
                 {issue ? (
@@ -267,12 +288,23 @@ export function GroupForm({ id }: { id: string }) {
                     От 1 до 128 символов. Имя должно быть уникальным без учёта регистра.
                   </p>
                 )}
+                <label>
+                  Описание
+                  <textarea
+                    rows={3}
+                    value={description}
+                    onChange={(event) => change(value, event.target.value)}
+                  />
+                </label>
                 <div className={form.actions}>
-                  <button className={form.save} disabled={blocked || name === group?.name}>
+                  <button className={form.save} disabled={blocked || unchanged}>
                     {create ? 'Создать группу' : 'Сохранить'}
                   </button>
                   {group && draft && (
-                    <button type="button" onClick={() => change(group.name, detail.data)}>
+                    <button
+                      type="button"
+                      onClick={() => change(group.name, serverDescription, detail.data)}
+                    >
                       Отменить правки
                     </button>
                   )}
@@ -313,7 +345,6 @@ export function GroupForm({ id }: { id: string }) {
           onCancel={() => setConfirm(false)}
           onConfirm={() => void submit(true)}
         >
-          <p>ID группы — {group.id}</p>
           <p>
             Группа исчезнет из учётных записей, отчётов и сопоставлений LDAP одновременно. Зрители
             потеряют доступ к закрытым отчётам, если его не даёт другая группа.

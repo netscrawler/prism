@@ -36,7 +36,7 @@ func (h *AuthHandler) ChangePassword(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	groups, ok := h.accountGroupNames(w, r, p.AccountID)
+	groups, ok := h.accountGroups(w, r, p.AccountID)
 	if !ok {
 		return
 	}

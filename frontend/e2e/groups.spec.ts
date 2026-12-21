@@ -3,7 +3,13 @@ import { expect, test, type Page, type Route } from '@playwright/test';
 import { id, session } from './lua-fixture';
 
 const api = '**/api/v1/groups';
-const group = { id, name: 'Север', revision: 1, created_at: '2026-01-01T10:00:00Z' };
+const group = {
+  id,
+  name: 'Север',
+  description: '',
+  revision: 1,
+  created_at: '2026-01-01T10:00:00Z',
+};
 const path = '/groups/' + id;
 const headers = { ETag: '"group-original"' };
 
@@ -469,4 +475,77 @@ test('@F40 возврат фокуса во время GET после сохра
   await expect(input).toBeEnabled();
   expect(interrupted).toBe(true);
   expect(writes).toBe(1);
+});
+
+test('@R08 создание и прямой адрес сохраняют описание без строки ID', async ({ page }) => {
+  await session(page, 'admin');
+  const description = 'Отчёты отдела\nВторая строка';
+  await page.route(api, (route) => {
+    expect(route.request().postDataJSON()).toEqual({ name: group.name, description });
+    return route.fulfill({ status: 201, json: { ...group, description } });
+  });
+  await page.route(api + '/' + id, (route) =>
+    route.fulfill({ headers, json: { ...group, description } }),
+  );
+  await page.goto('/groups/new');
+  const name = page.getByLabel('Имя группы');
+  await name.fill(group.name);
+  await name.press('Tab');
+  const field = page.getByLabel('Описание');
+  await expect(field).toBeFocused();
+  await field.fill(description);
+  await page.getByRole('button', { name: 'Создать группу' }).click();
+  await expect(page).toHaveURL(path);
+  async function checkCard() {
+    await expect(name).toHaveValue(group.name);
+    await expect(field).toHaveValue(description);
+    await expect(page.locator('time')).toHaveAttribute('datetime', group.created_at);
+    await expect(page.locator('time')).toHaveText(/GMT|UTC/);
+    await expect(page.getByText('ID', { exact: true })).toHaveCount(0);
+    await expect(page.getByRole('main')).not.toContainText(id);
+  }
+  await checkCard();
+  await page.reload();
+  await checkCard();
+});
+
+test('@R08 правка одного описания переносится на новую ревизию без отмены переименования', async ({
+  page,
+}) => {
+  await session(page, 'admin');
+  let current = { ...group, description: '' };
+  let writes = 0;
+  await page.route(api + '/' + id, (route) => {
+    const request = route.request();
+    if (request.method() === 'PUT') {
+      expect(request.headers()['if-match']).toBe('"v' + current.revision + '"');
+      expect(request.postDataJSON()).toEqual({ name: current.name, description: 'Мой текст' });
+      if (++writes === 1) {
+        current = { ...group, name: 'Запад', description: 'Другой текст', revision: 2 };
+        return route.fulfill({ status: 409, json: { error: 'version_conflict' } });
+      }
+      current = { ...current, description: 'Мой текст', revision: 3 };
+    }
+    return route.fulfill({ headers: { ETag: '"v' + current.revision + '"' }, json: current });
+  });
+  await page.goto(path);
+  const field = page.getByLabel('Описание');
+  const save = page.getByRole('button', { name: 'Сохранить', exact: true });
+  await expect(page.getByLabel('Имя группы')).toHaveValue(group.name);
+  await expect(page.getByRole('main')).not.toContainText(id);
+  await expect(field).toHaveValue('');
+  await field.fill('Мой текст');
+  await save.click();
+  await expect(page.getByText('Другой текст', { exact: true })).toBeVisible();
+  await expect(field).toHaveValue('Мой текст');
+  await expect(save).toBeDisabled();
+  await page.getByRole('button', { name: 'Перенести изменения' }).click();
+  expect(writes).toBe(1);
+  await expect(page.getByLabel('Имя группы')).toHaveValue('Запад');
+  await expect(field).toHaveValue('Мой текст');
+  await save.click();
+  await expect(page.getByText('Ревизия 3')).toBeVisible();
+  await page.reload();
+  await expect(field).toHaveValue('Мой текст');
+  expect(writes).toBe(2);
 });

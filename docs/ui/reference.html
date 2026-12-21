@@ -109,7 +109,7 @@ body { margin: 0 }
 #prism-demo :is(button,input,select) { font: inherit; letter-spacing: inherit; font-feature-settings: inherit; min-width: 0; color: inherit; margin: 0 }
 #prism-demo button { appearance: none; background: none; border: 0; padding: 0; user-select: none }
 #prism-demo button:disabled { opacity: .48; cursor: default }
-#prism-demo :is(button,a,select,input):focus-visible { outline: 2px solid var(--orange); outline-offset: -2px }
+#prism-demo :is(button,a,select,input,textarea):focus-visible { outline: 2px solid var(--orange); outline-offset: -2px }
 #prism-demo :is(button,select,input) { accent-color: var(--orange) }
 #prism-demo :is(button,select,summary):not(:disabled) { cursor:pointer; touch-action: manipulation }
 #prism-demo .ic { width: 15px; height: 15px; flex-shrink: 0; vertical-align: middle; display: inline-block; stroke-width: 1.85 }
@@ -317,7 +317,9 @@ body { margin: 0 }
 #prism-demo .profileName { gap:12px; padding-bottom:18px; border-bottom:1px solid var(--rule); flex-wrap:wrap }
 #prism-demo .profileName .avatar { height:42px; width:42px; font-size:16px }
 #prism-demo .profileName p { color:var(--second); font-size:12px }
-#prism-demo .profileFacts { padding:20px 0 25px; display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:22px }
+#prism-demo .profileFacts { padding:20px 0 25px; display:grid; grid-template-columns:minmax(0,1fr); gap:22px }
+#prism-demo .profileFacts .chip { background:var(--bg2); border:1px solid var(--line); max-width:100%; white-space:normal; overflow-wrap:anywhere; height:auto; padding:5px 9px }
+#prism-demo #sb-groupInfo { margin-top:8px; color:var(--second) }
 #prism-demo .profileFacts h2 { margin-bottom:14px; font-size:14px }
 #prism-demo .profileFacts .facts { row-gap:10px; column-gap:16px; font-size:12px }
 #prism-demo .profileFacts .facts dt { min-width:68px }
@@ -344,7 +346,7 @@ body { margin: 0 }
 #prism-demo .form .warnBox { background:color-mix(in srgb,var(--warn) 8%, var(--bg1)); border-radius:6px; padding:10px; align-items:flex-start }
 #prism-demo .warnBox svg { color:var(--warn); margin-top:2px }
 #prism-demo .form label { display:grid; gap:6px; font-weight:550; color:var(--second) }
-#prism-demo .form input { background:var(--bg2); border:1px solid var(--field-edge); border-radius:6px; color:var(--fg); font-size:14px; padding:9px 11px; line-height:1.4; font-weight:400; width:100% }
+#prism-demo .form :is(input,textarea) { font-family:inherit; background:var(--bg2); border:1px solid var(--field-edge); border-radius:6px; color:var(--fg); font-size:14px; padding:9px 11px; line-height:1.4; font-weight:400; width:100% }
 #prism-demo .secret { position:relative; display:block }
 #prism-demo .secret .square { position:absolute; top:50%; right:5px; transform:translateY(-50%) }
 #prism-demo .secret input { padding-right:42px }
@@ -415,7 +417,6 @@ body { margin: 0 }
   #prism-demo .subbar { padding-right:7px }
   #prism-demo .detailHead { padding:10px }
   #prism-demo .menuAnchor .chip { font-size:11px }
-  #prism-demo .profileFacts { gap:14px }
   #prism-demo .reading strong { font-size:32px }
   #prism-demo .miniAct span { display:none }
   #prism-demo .miniAct { width:30px; padding:0 }
@@ -458,7 +459,6 @@ body { margin: 0 }
   #prism-demo .detailHead h2 { font-size:14px }
   #prism-demo .detail dl { display:grid; grid-template-columns:auto minmax(0,1fr); column-gap:16px }
   #prism-demo .detail dt { padding-top:6px }
-  #prism-demo .profileFacts { grid-template-columns:1fr }
   #prism-demo .profileFacts .facts { grid-template-columns:minmax(100px,32%) 1fr; row-gap:7px }
   #prism-demo .profileFacts h2 { margin-bottom:8px }
   #prism-demo .profileFacts .facts dt { min-width:0 }
@@ -559,7 +559,7 @@ body { margin: 0 }
   #prism-demo .sessions .client { font-size:11.5px }
 }
 @media (max-width:767px) {
-  #prism-demo .menu :is(a,button), #prism-demo .menuAnchor .chip { min-width:44px; min-height:44px }
+  #prism-demo .menu :is(a,button), #prism-demo .menuAnchor .chip, #prism-demo .profileFacts .chip { min-width:44px; min-height:44px }
 }
 @media (pointer:coarse) {
   #prism-demo :is(.square,.control,.chip,.action,.rail button,.sidebar button,.select select,.form input,.tree button,.tree summary,.legend button,.summary td button,.client,.summary th button,.trail button) { min-height:44px }
@@ -956,7 +956,16 @@ SOFTWARE.
   <div class="profileBody">
     <p id="sb-flash" class="flash" role="status" hidden></p>
     <section id="sb-users" hidden><h1>Учётные записи</h1><p>Анна Волкова · Администратор</p></section>
-    <section id="sb-groups" hidden><h1>Группы доступа</h1><p>Поддержка</p><p>Аналитика</p></section>
+    <section id="sb-groups" hidden>
+      <h1>Группы доступа</h1>
+      <div class="form">
+        <h2>Поддержка</h2>
+        <p>Ревизия 1</p>
+        <p>Создана 19.12.2026, 09:00 МСК</p>
+        <label>Имя группы *<input value="Поддержка" required></label>
+        <label>Описание<textarea rows="3">Ежедневные сводки обращений</textarea></label>
+      </div>
+    </section>
     <section id="sb-mappings" hidden><h1>Сопоставления AD</h1><p>Нет сопоставлений</p></section>
     <section id="sb-connections" hidden><h1>Подключения</h1><p>Заявки · PostgreSQL</p><p>Очереди · PostgreSQL</p></section>
     <section id="sb-audit" hidden><h1>Аудит</h1><p>19 декабря 2026, 09:00 МСК · Вход в кабинет · Анна Волкова</p></section>
@@ -980,7 +989,14 @@ SOFTWARE.
           <dl class="facts">
             <dt>Роль</dt><dd>Администратор</dd>
             <dt>Полномочия</dt><dd>Все</dd>
-            <dt>Группы</dt><dd>Поддержка, Аналитика</dd>
+            <dt>Группы</dt>
+            <dd>
+              <div class="row wrap" style="gap:6px">
+                <button class="chip" data-description="Ежедневные сводки обращений">Поддержка</button>
+                <button class="chip" data-description="Отчёты отдела аналитики">Аналитика</button>
+              </div>
+              <p id="sb-groupInfo" hidden></p>
+            </dd>
           </dl>
         </section>
       </div>
@@ -1032,6 +1048,19 @@ SOFTWARE.
   const root = document.getElementById('prism-demo');
   const get = name => root.querySelector('#sb-' + name);
   const all = selector => Array.from(root.querySelectorAll(selector));
+  const groupInfo = get('groupInfo');
+  for (const chip of all('[data-description]')) {
+    const show = () => {
+      const name = document.createElement('strong');
+      name.textContent = chip.textContent;
+      groupInfo.replaceChildren(name, document.createElement('br'), chip.dataset.description);
+      groupInfo.hidden = false;
+    };
+    chip.onfocus = chip.onmouseenter = chip.onclick = show;
+    chip.onblur = () => { groupInfo.hidden = true };
+    chip.onmouseleave = () => { if (!chip.matches(':focus')) groupInfo.hidden = true };
+    chip.onkeydown = event => { if (event.key === 'Escape') groupInfo.hidden = true };
+  }
   const icon = (name, more = '') => '<svg class="ic ' + more + '" aria-hidden="true"><use href="#sbi-' + name + '"></use></svg>';
   const labels = ['Первая линия', 'Оплата', 'Доставка', 'Возвраты', 'Интеграции'];
   const periods = { '18': '18 декабря', '17': '17 декабря', week: '12–18 декабря' };

@@ -30,6 +30,7 @@ sql:
       - "migrations/init.sql/025_script_versions.sql"
       - "migrations/init.sql/026_telegram_run_kind.sql"
       - "migrations/init.sql/027_public_outputs.sql"
+      - "migrations/init.sql/028_group_description.sql"
     gen:
       go:
         package: "sqlcgen"

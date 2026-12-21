@@ -977,3 +977,47 @@ func TestOpenAPI_UserUpdate(t *testing.T) {
 		require.Error(t, schema.Validate(invalid))
 	}
 }
+
+// TestOpenAPI_GroupDescription проверяет запись описания и состав сведений для участника.
+func TestOpenAPI_GroupDescription(t *testing.T) {
+	contract := newOpenAPIContract(t)
+	for _, name := range []string{"GroupCreate", "GroupUpdate"} {
+		schema := contract.schema(
+			t,
+			openAPIPointer("components", "schemas", name),
+		)
+		require.NoError(
+			t,
+			schema.Validate(
+				openAPIObject{"name": "Отдел", "description": "Сводки"},
+			),
+		)
+		require.NoError(t, schema.Validate(openAPIObject{"name": "Отдел"}))
+		require.Error(t, schema.Validate(openAPIObject{"description": ""}))
+
+		for _, invalid := range []any{nil, "a\x00b"} {
+			body := openAPIObject{"name": "Отдел", "description": invalid}
+			require.Error(t, schema.Validate(body))
+		}
+	}
+
+	schema := contract.schema(
+		t,
+		openAPIPointer(
+			"components",
+			"schemas",
+			"Me",
+			"properties",
+			"group_details",
+		),
+	)
+	group := openAPIObject{
+		"id":          uuid.NewString(),
+		"name":        "Отдел",
+		"description": "",
+	}
+	require.NoError(t, schema.Validate([]any{group}))
+
+	group["members"] = []any{}
+	require.Error(t, schema.Validate([]any{group}))
+}

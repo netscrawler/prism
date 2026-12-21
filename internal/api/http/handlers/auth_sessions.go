@@ -8,6 +8,7 @@ import (
 	"prism/internal/api/http/dto"
 	"prism/internal/api/http/errors"
 	"prism/internal/auth"
+	"prism/internal/db/sqlcgen"
 	"prism/internal/pkg/httplib"
 
 	"github.com/google/uuid"
@@ -82,7 +83,7 @@ func (h *AuthHandler) Me(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	groups, ok := h.accountGroupNames(w, r, p.AccountID)
+	groups, ok := h.accountGroups(w, r, p.AccountID)
 	if !ok {
 		return
 	}
@@ -97,15 +98,15 @@ func (h *AuthHandler) Me(w http.ResponseWriter, r *http.Request) {
 	)
 }
 
-// accountGroupNames пишет ошибку HTTP при сбое чтения групп для профиля.
-func (h *AuthHandler) accountGroupNames(
+// accountGroups пишет ошибку HTTP при сбое чтения групп для профиля.
+func (h *AuthHandler) accountGroups(
 	w http.ResponseWriter,
 	r *http.Request,
 	accountID uuid.UUID,
-) ([]string, bool) {
+) ([]sqlcgen.ListSessionGroupsRow, bool) {
 	ctx := r.Context()
 
-	names, err := h.sessions.GroupNames(ctx, accountID)
+	groups, err := h.sessions.AccountGroups(ctx, accountID)
 	if err != nil {
 		h.log.ErrorContext(ctx, "list account groups", slog.Any("error", err))
 		httplib.ErrInternal.WriteCtx(w, r)
@@ -113,7 +114,7 @@ func (h *AuthHandler) accountGroupNames(
 		return nil, false
 	}
 
-	return names, true
+	return groups, true
 }
 
 // ListSessions возвращает сессии текущей учётки.

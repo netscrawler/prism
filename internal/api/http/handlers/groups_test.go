@@ -45,14 +45,21 @@ const (
 var grpID = uuid.MustParse("00000000-0000-0000-0000-00000000f101")
 
 // grpCols — колонки CreateAccessGroup, GetAccessGroupByID и
-// RenameAccessGroup (порядок как в Scan).
-var grpCols = []string{"id", "name", "name_norm", "created_at", "revision"}
+// UpdateAccessGroup (порядок как в Scan).
+var grpCols = []string{
+	"id",
+	"name",
+	"name_norm",
+	"created_at",
+	"revision",
+	"description",
+}
 
 // grpRow — строка чтения группы.
 func grpRow(name string, rev int64) *pgxmock.Rows {
 	return pgxmock.NewRows(grpCols).AddRow(
 		pg(grpID), name, strings.ToLower(name),
-		pgtype.Timestamptz{Time: time.Unix(0, 0).UTC(), Valid: true}, rev,
+		pgtype.Timestamptz{Time: time.Unix(0, 0).UTC(), Valid: true}, rev, "",
 	)
 }
 
@@ -144,9 +151,7 @@ func editorRole(
 func TestGroupsList_Projection(t *testing.T) {
 	setup := func(p pgxmock.PgxPoolIface) {
 		p.ExpectQuery(listGrpQ).WillReturnRows(
-			pgxmock.NewRows([]string{"id", "name", "revision", "created_at"}).
-				AddRow(pg(grpID), "Sales", int64(3),
-					time.Unix(0, 0).UTC()),
+			grpRow("Sales", 3),
 		)
 	}
 
@@ -199,7 +204,7 @@ func TestGroupsCreate_NameTaken(t *testing.T) {
 	// Есть "Sales", создаётся "sales": 23505 → 409 name_taken.
 	rec := callGroups(t, func(p pgxmock.PgxPoolIface) {
 		p.ExpectBegin()
-		p.ExpectQuery(insGrpQ).WithArgs(pgxmock.AnyArg(), "sales", "sales").
+		p.ExpectQuery(insGrpQ).WithArgs(pgxmock.AnyArg(), "sales", "sales", "").
 			WillReturnError(&pgconn.PgError{Code: "23505"})
 		p.ExpectRollback()
 	}, http.MethodPost, "/api/v1/groups", `{"name":"sales"}`)
@@ -298,7 +303,7 @@ func TestGroupsUpdate_IfMatch(t *testing.T) {
 			grpRow("Sales", 4),
 		)
 		p.ExpectQuery(updGrpQ).WithArgs(
-			pg(grpID), "Support", "support", int64(4),
+			pg(grpID), "Support", "support", int64(4), "",
 		).WillReturnRows(grpRow("Support", 5))
 		p.ExpectExec(auditQ).WithArgs(anyArgs(10)...).
 			WillReturnResult(pgxmock.NewResult("INSERT", 1))
@@ -321,7 +326,7 @@ func TestGroupsUpdate_IfMatch(t *testing.T) {
 			grpRow("Sales", 4),
 		)
 		p.ExpectQuery(updGrpQ).WithArgs(
-			pg(grpID), "Sales", "sales", int64(4),
+			pg(grpID), "Sales", "sales", int64(4), "",
 		).WillReturnRows(grpRow("Sales", 5))
 		p.ExpectExec(auditQ).WithArgs(anyArgs(10)...).
 			WillReturnResult(pgxmock.NewResult("INSERT", 1))

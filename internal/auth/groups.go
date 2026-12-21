@@ -43,6 +43,8 @@ type Group struct {
 	ID uuid.UUID
 	// Name — отображаемое имя.
 	Name string
+	// Description поясняет участникам назначение группы.
+	Description string
 	// Revision — версия записи для проверки конкурентного изменения.
 	Revision int64
 	// CreatedAt — время создания записи.
@@ -50,7 +52,7 @@ type Group struct {
 }
 
 // Groups — ведение групп доступа (access groups): список, создание,
-// чтение, переименование, удаление. Каждое изменение — одна транзакция
+// чтение, изменение, удаление. Каждое изменение — одна транзакция
 // с аудитом; актор берётся из ctx (audit.WithActor).
 type Groups struct {
 	// pool — доступ к базе данных.
@@ -73,10 +75,7 @@ func (g *Groups) List(ctx context.Context) ([]Group, error) {
 	out := make([]Group, 0, len(rows))
 
 	for _, r := range rows {
-		out = append(out, Group{
-			ID: uuid.UUID(r.ID.Bytes), Name: r.Name, Revision: r.Revision,
-			CreatedAt: r.CreatedAt.Time,
-		})
+		out = append(out, toGroup(r))
 	}
 
 	return out, nil
@@ -95,7 +94,7 @@ func (g *Groups) Get(ctx context.Context, id uuid.UUID) (Group, error) {
 		return Group{}, fmt.Errorf("get access group: %w", err)
 	}
 
-	return toGroup(row.ID, row.Name, row.Revision, row.CreatedAt), nil
+	return toGroup(row), nil
 }
 
 // Create создаёт группу в одной транзакции: имя обрезается и проверяется
@@ -103,7 +102,10 @@ func (g *Groups) Get(ctx context.Context, id uuid.UUID) (Group, error) {
 // name), name_norm — имя в нижнем регистре. Дубль без учёта регистра —
 // ErrGroupNameTaken: нарушением уникальности name_norm ловится и гонка
 // с параллельным созданием, поэтому pre-check не нужен.
-func (g *Groups) Create(ctx context.Context, name string) (Group, error) {
+func (g *Groups) Create(
+	ctx context.Context,
+	name, description string,
+) (Group, error) {
 	name = strings.TrimSpace(name)
 
 	if err := validateGroupName(name); err != nil {
@@ -114,21 +116,22 @@ func (g *Groups) Create(ctx context.Context, name string) (Group, error) {
 
 	if err := db.ExecTx(ctx, g.pool, func(q *sqlcgen.Queries) error {
 		row, err := q.CreateAccessGroup(ctx, sqlcgen.CreateAccessGroupParams{
-			ID:       pgtype.UUID{Bytes: uuid.New(), Valid: true},
-			Name:     name,
-			NameNorm: strings.ToLower(name),
+			ID:          pgtype.UUID{Bytes: uuid.New(), Valid: true},
+			Name:        name,
+			NameNorm:    strings.ToLower(name),
+			Description: description,
 		})
 		if err != nil {
 			return groupTaken(err, "create access group")
 		}
 
 		if err := writeGroupAudit(ctx, q, "group.create", name,
-			nil, grpDiff{Name: name}, nil,
+			nil, grpDiff{Name: name}, descriptionAudit("", description),
 		); err != nil {
 			return err
 		}
 
-		out = toGroup(row.ID, row.Name, row.Revision, row.CreatedAt)
+		out = toGroup(row)
 
 		return nil
 	}); err != nil {
@@ -138,16 +141,17 @@ func (g *Groups) Create(ctx context.Context, name string) (Group, error) {
 	return out, nil
 }
 
-// Rename переименовывает группу в одной транзакции: If-Match по ревизии
+// Update меняет имя и описание группы в одной транзакции: If-Match по ревизии
 // (чужая — *models.VersionConflictError). ID и назначения учёток не меняются.
 // Имя уникально без учёта регистра: чужое имя — ErrGroupNameTaken,
 // собственное (в любом регистре) — не ошибка, ревизия растёт. Группы нет —
 // models.ErrNotFound.
-func (g *Groups) Rename(
+func (g *Groups) Update(
 	ctx context.Context,
 	id uuid.UUID,
 	expectedRevision int64,
 	name string,
+	description *string,
 ) (Group, error) {
 	name = strings.TrimSpace(name)
 
@@ -188,8 +192,16 @@ func (g *Groups) Rename(
 			return &models.VersionConflictError{Current: cur.Revision}
 		}
 
-		row, err := q.RenameAccessGroup(ctx, sqlcgen.RenameAccessGroupParams{
-			ID: gid, Name: name, NameNorm: norm, Revision: cur.Revision,
+		if description == nil {
+			description = &cur.Description
+		}
+
+		row, err := q.UpdateAccessGroup(ctx, sqlcgen.UpdateAccessGroupParams{
+			Description: *description,
+			ID:          gid,
+			Name:        name,
+			NameNorm:    norm,
+			Revision:    cur.Revision,
 		})
 		if err != nil {
 			// Ревизию под этим запросом успел сменить другой: ErrNoRows.
@@ -198,16 +210,22 @@ func (g *Groups) Rename(
 			}
 
 			// Гонка с параллельным созданием такого же имени.
-			return groupTaken(err, "rename access group")
+			return groupTaken(err, "update access group")
 		}
 
-		if err := writeGroupAudit(ctx, q, "group.update", name,
-			grpDiff{Name: cur.Name}, grpDiff{Name: name}, nil,
+		if err := writeGroupAudit(
+			ctx,
+			q,
+			"group.update",
+			name,
+			grpDiff{Name: cur.Name},
+			grpDiff{Name: name},
+			descriptionAudit(cur.Description, row.Description),
 		); err != nil {
 			return err
 		}
 
-		out = toGroup(row.ID, row.Name, row.Revision, row.CreatedAt)
+		out = toGroup(row)
 
 		return nil
 	}); err != nil {
@@ -273,15 +291,13 @@ func (g *Groups) Delete(ctx context.Context, id uuid.UUID) error {
 }
 
 // toGroup — строка чтения группы в снимок ответа.
-func toGroup(
-	id pgtype.UUID,
-	name string,
-	rev int64,
-	created pgtype.Timestamptz,
-) Group {
+func toGroup(row sqlcgen.AccessGroup) Group {
 	return Group{
-		ID: uuid.UUID(id.Bytes), Name: name, Revision: rev,
-		CreatedAt: created.Time,
+		ID:          uuid.UUID(row.ID.Bytes),
+		Name:        row.Name,
+		Description: row.Description,
+		Revision:    row.Revision,
+		CreatedAt:   row.CreatedAt.Time,
 	}
 }
 
@@ -289,6 +305,15 @@ func toGroup(
 type grpDiff struct {
 	// Name — отображаемое имя.
 	Name string `json:"name"`
+}
+
+// descriptionAudit отмечает изменение, не сохраняя пользовательский текст в аудите.
+func descriptionAudit(before, after string) map[string]any {
+	if before == after {
+		return nil
+	}
+
+	return map[string]any{"description_changed": true}
 }
 
 // writeGroupAudit пишет событие аудита группы: диф имени (create — старое

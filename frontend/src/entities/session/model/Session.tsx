@@ -21,6 +21,26 @@ export type SessionState = (
 const sessionKey = ['session', 'me'] as const;
 const initialState: SessionState = { status: 'checking' };
 
+function sameGroups(previous: Me, current: Me): boolean {
+  const before = previous.group_details;
+  const after = current.group_details;
+  if (before && after) {
+    return (
+      before.length === after.length &&
+      before.every((group, index) => {
+        const next = after[index];
+        return group.id === next?.id && group.name === next.name;
+      })
+    );
+  }
+  return (
+    !before &&
+    !after &&
+    previous.groups.length === current.groups.length &&
+    previous.groups.every((name) => current.groups.includes(name))
+  );
+}
+
 function sameAccess(previous: Me, current: Me): boolean {
   return (
     previous.id === current.id &&
@@ -29,8 +49,7 @@ function sameAccess(previous: Me, current: Me): boolean {
     previous.must_change_password === current.must_change_password &&
     previous.permissions.length === current.permissions.length &&
     previous.permissions.every((permission) => current.permissions.includes(permission)) &&
-    previous.groups.length === current.groups.length &&
-    previous.groups.every((group) => current.groups.includes(group))
+    sameGroups(previous, current)
   );
 }
 
