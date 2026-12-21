@@ -26,6 +26,119 @@ const cron = {
 };
 const headers = { ETag: '"cron-v1"' };
 
+test('@R23 запуск по будням и ручная правка времени', async ({ page }) => {
+  await session(page, 'admin');
+  let current = { ...cron, description: null, enabled: false, cron: '30 9 * * 1-5' };
+  await page.route(api, (route) => {
+    expect(route.request().postDataJSON()).toEqual({
+      ...input,
+      description: null,
+      enabled: false,
+      cron: current.cron,
+    });
+    return route.fulfill({ status: 201, json: current });
+  });
+  await page.route(api + '/' + id, (route) => {
+    if (route.request().method() === 'PUT') {
+      expect(route.request().postDataJSON().cron).toBe('0 0 * * 0,3');
+      current = { ...current, cron: '0 0 * * 0,3', revision: 2 };
+    }
+    return route.fulfill({ headers, json: current });
+  });
+  await page.goto('/crons/new');
+  await page.getByLabel('Имя', { exact: true }).fill(input.name);
+  const frequency = page.getByLabel('Периодичность');
+  const time = page.getByLabel('Время запуска');
+  const expression = page.getByLabel('Выражение cron');
+  await expect(frequency).toBeVisible();
+  await frequency.selectOption({ label: 'По будням' });
+  await expect(expression).toHaveValue('');
+  await time.fill('09:00');
+  await expect(expression).toHaveValue('0 9 * * 1-5');
+  await expression.fill('30 9 * * 1-5');
+  await expect(time).toHaveValue('09:30');
+  await page.getByRole('button', { name: 'Создать расписание' }).click();
+  await expect(page).toHaveURL('/crons/' + id);
+  await page.reload();
+  await expect(frequency).toHaveValue('1-5');
+  await expect(time).toHaveValue('09:30');
+
+  await expression.fill('0 0 * * *');
+  await expect(time).toHaveValue('00:00');
+  await frequency.selectOption({ label: 'По дням недели' });
+  const save = page.getByRole('button', { name: 'Сохранить' });
+  await expect(save).toBeDisabled();
+  const sunday = page.getByRole('button', { name: 'Воскресенье' });
+  const wednesday = page.getByRole('button', { name: 'Среда' });
+  await wednesday.click();
+  await sunday.click();
+  await expect(expression).toHaveValue('0 0 * * 0,3');
+  await time.fill('');
+  await expect(save).toBeDisabled();
+  await page.getByRole('button', { name: 'Отменить выбор' }).click();
+  await save.click();
+  await expect(page.getByText('Ревизия 2', { exact: true })).toBeVisible();
+  await page.reload();
+  await expect(sunday).toHaveAttribute('aria-pressed', 'true');
+  await expect(wednesday).toHaveAttribute('aria-pressed', 'true');
+});
+
+test('@R23 сложное выражение сохраняется дословно, ошибку можно исправить вручную', async ({
+  page,
+}) => {
+  await session(page, 'admin');
+  let current = { ...cron, cron: '*/15  8-18 * * 1-5' };
+  await page.route(api + '/' + id, (route) => {
+    if (route.request().method() === 'PUT') {
+      expect(route.request().postDataJSON()).toEqual({
+        ...input,
+        cron: current.cron,
+        description: 'Новое',
+      });
+      current = { ...current, revision: 2, description: 'Новое' };
+    }
+    return route.fulfill({ headers, json: current });
+  });
+  await page.goto('/crons/' + id);
+  const time = page.getByLabel('Время запуска');
+  const expression = page.getByLabel('Выражение cron');
+  await expect(time).toHaveValue('');
+  await page.getByLabel('Описание').fill('Новое');
+  await time.focus();
+  await page.keyboard.press('1');
+  await page.keyboard.press('2');
+  await time.press('Tab');
+  await expect(page.getByRole('button', { name: 'Сохранить' })).toBeDisabled();
+  await expression.fill('*/20 8-18 * * 1-5');
+  await expect(time).toHaveJSProperty('validationMessage', '');
+  await expression.fill(current.cron);
+  await page.getByLabel('Периодичность').selectOption({ label: 'По будням' });
+  await expect(expression).toHaveValue(current.cron);
+  await page.getByRole('button', { name: 'Отменить выбор' }).click();
+  await page.getByRole('button', { name: 'Сохранить' }).click();
+  await expect(page.getByText('Ревизия 2', { exact: true })).toBeVisible();
+  await expression.fill('0 9 * * *');
+  await expect(time).toHaveValue('09:00');
+  await expression.fill('0 9 * *');
+  await expect(time).toHaveValue('');
+  await page.getByRole('button', { name: 'Сохранить' }).click();
+  await expect(expression).toHaveValue('0 9 * *');
+  await expression.fill('5 9 * * *');
+  await expect(time).toHaveValue('09:05');
+});
+
+test('@R23 редактор без права управления видит дни и время только для чтения', async ({ page }) => {
+  await session(page);
+  await page.route(api + '/' + id, (route) =>
+    route.fulfill({ headers, json: { ...cron, cron: '0 9 * * 0' } }),
+  );
+  await page.goto('/crons/' + id);
+  await expect(page.getByLabel('Периодичность')).toBeDisabled();
+  await expect(page.getByLabel('Время запуска')).toBeDisabled();
+  await expect(page.getByRole('button', { name: 'Воскресенье' })).toBeDisabled();
+  await expect(page.getByLabel('Выражение cron')).toHaveAttribute('readonly', '');
+});
+
 test('@F37 тип события, переход времени и задержка без повторного PUT', async ({ page }) => {
   await session(page, 'admin', 'Europe/Berlin');
   let writes = 0,

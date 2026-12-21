@@ -1,5 +1,32 @@
 import { expect, it } from 'vitest';
-import { issuesFor, values } from './form';
+import { cronExpression, issuesFor, scheduleFor, values } from './form';
+
+it.each([
+  ['0 0 * * *', '00:00', '*'],
+  ['30 9 * * 1-5', '09:30', '1-5'],
+  ['59 23 * * 0,3', '23:59', ['0', '3']],
+  ['1 8 * * 0', '08:01', ['0']],
+] as const)('восстанавливает время и дни из %s', (cron, time, days) => {
+  const schedule = scheduleFor(cron);
+  expect(schedule).toEqual({ time, days });
+  expect(cronExpression(schedule!)).toBe(cron);
+});
+
+it.each([
+  '*/15 8-18 * * 1-5',
+  '0 9 1 * *',
+  '0 9 * *',
+  '60 9 * * *',
+  '0 24 * * *',
+  '0 9 * * 7',
+  '0 9 * * 1,',
+])('оставляет %s для ручного ввода', (cron) => expect(scheduleFor(cron)).toBeUndefined());
+
+it('не подставляет время или дни, пока выбор не закончен', () => {
+  expect(cronExpression({ time: '', days: '*' })).toBe('');
+  expect(cronExpression({ time: '09:00', days: [] })).toBe('');
+  expect(cronExpression({ time: '09:00', days: '' })).toBe('');
+});
 
 const input = {
   name: 'Утро',

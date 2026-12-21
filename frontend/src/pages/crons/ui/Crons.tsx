@@ -21,7 +21,7 @@ import {
   type Failure,
   type Target,
 } from '../api/crons';
-import { values, issuesFor, type Values } from '../model/form';
+import { values, issuesFor, type Schedule, type Values } from '../model/form';
 import { CronForm, Differences, NextRuns } from './CronForm';
 
 export function Crons({ id }: { id?: string }) {
@@ -69,7 +69,7 @@ function Card({
   const navigate = useNavigate();
   const client = useQueryClient();
   const mounted = useRef<HTMLDivElement>(null);
-  const [draft, setDraft] = useState<{ base?: Target; input: Values }>();
+  const [draft, setDraft] = useState<{ base?: Target; input: Values; partial: Schedule | null }>();
   const [failure, setFailure] = useState<Failure>();
   const [saved, setSaved] = useState<Cron>();
   const [checking, setChecking] = useState(false);
@@ -102,7 +102,8 @@ function Card({
   const base = draft?.base?.cron ?? cron;
   const input = draft?.input ?? values(cron);
   const conflict = checking || !!(draft?.base && draft.base.etag !== detail.data?.etag);
-  const blocked = pending || !!error || conflict || !!lookup.data || (!create && !cron);
+  const blocked =
+    pending || !!error || conflict || !!lookup.data || !!draft?.partial || (!create && !cron);
   const usage = cron?.usages;
   const used = !!(usage?.reports.length || usage?.run_ids?.length);
   const canDelete = !!usage && !used && !draft && !blocked;
@@ -113,10 +114,14 @@ function Card({
   }, [draft, setResource]);
   const back = () => (state?.fromCrons ? navigate(-1) : navigate('/crons', { replace: true }));
   const issues = issuesFor(input, validate, create, failure);
-  function change(next: Values, target = draft?.base ?? detail.data) {
+  function change(
+    next: Values,
+    partial = draft?.partial ?? null,
+    target = draft?.base ?? detail.data,
+  ) {
     const original = values(target?.cron);
     const dirty = (Object.keys(original) as (keyof Values)[]).some((k) => next[k] !== original[k]);
-    setDraft(dirty ? { base: target, input: next } : undefined);
+    setDraft(dirty || partial ? { base: target, input: next, partial } : undefined);
     if (next.name !== unknown) setUnknown(undefined);
     setFailure(undefined);
   }
@@ -258,7 +263,7 @@ function Card({
                       for (const key of Object.keys(next) as (keyof Values)[])
                         if (input[key] !== before[key]) Object.assign(next, { [key]: input[key] });
                       setChecking(false);
-                      change(next, detail.data);
+                      change(next, draft.partial, detail.data);
                     }}
                   >
                     Перенести изменения
@@ -269,6 +274,7 @@ function Card({
             {(create || base) && (
               <CronForm
                 input={input}
+                partial={draft?.partial}
                 create={create}
                 issues={issues}
                 writable={writable}

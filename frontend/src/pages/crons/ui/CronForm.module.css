@@ -1,0 +1,6 @@
+.day[aria-pressed='true'] {
+  border-color: var(--orange);
+  color: var(--orange);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}

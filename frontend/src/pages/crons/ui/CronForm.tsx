@@ -1,10 +1,17 @@
-import { Fragment } from 'react';
+import { Fragment, useRef } from 'react';
 import { runDate } from '../../../entities/run';
 import { useSessionState } from '../../../entities/session';
 import type { Cron } from '../../../shared/api';
 import styles from '../../../shared/ui/Resource.module.css';
 import form from '../../../shared/ui/ResourceForm.module.css';
-import type { issuesFor, Values } from '../model/form';
+import {
+  cronExpression,
+  scheduleFor,
+  type issuesFor,
+  type Schedule,
+  type Values,
+} from '../model/form';
+import css from './CronForm.module.css';
 
 const labels = {
   name: 'Имя',
@@ -14,6 +21,15 @@ const labels = {
   enabled: 'Активность',
 };
 const events = ['Генерация отчёта', 'Удаление отправленных сообщений'];
+const weekdays = [
+  ['1', 'Пн', 'Понедельник'],
+  ['2', 'Вт', 'Вторник'],
+  ['3', 'Ср', 'Среда'],
+  ['4', 'Чт', 'Четверг'],
+  ['5', 'Пт', 'Пятница'],
+  ['6', 'Сб', 'Суббота'],
+  ['0', 'Вс', 'Воскресенье'],
+] as const;
 
 function show(value: Values[keyof Values]) {
   if (typeof value === 'number') return events[value];
@@ -50,17 +66,19 @@ export function Differences({ input, current }: { input: Values; current: Values
 
 type Props = {
   input: Values;
+  partial?: Schedule | null;
   create: boolean;
   issues: ReturnType<typeof issuesFor>;
   writable: boolean;
   pending: boolean;
   blocked: boolean;
-  onChange: (value: Values) => void;
+  onChange: (value: Values, partial?: Schedule | null) => void;
   onSave: () => void;
 };
 
 export function CronForm({
   input,
+  partial,
   create,
   issues,
   writable,
@@ -70,7 +88,22 @@ export function CronForm({
   onSave,
 }: Props) {
   const { state } = useSessionState();
+  const timeField = useRef<HTMLInputElement>(null);
   if (state.status !== 'authenticated') return null;
+  const { time, days }: Schedule = partial ?? scheduleFor(input.cron) ?? { time: '', days: '' };
+  function choose(schedule: Schedule) {
+    const cron = cronExpression(schedule);
+    if (cron) onChange({ ...input, cron }, null);
+    else onChange(input, schedule);
+  }
+  function checkTime() {
+    if (!partial && timeField.current?.validity.badInput) choose({ days, time: '' });
+  }
+  function manual(cron: string) {
+    // Набранные без минут часы остаются на экране даже при пустом value.
+    if (timeField.current?.validity.badInput) timeField.current.value = '';
+    onChange({ ...input, cron }, null);
+  }
   function message(key: keyof Values) {
     const issue = issues.find((item) => item.key === key);
     return (
@@ -96,7 +129,7 @@ export function CronForm({
       noValidate
       onSubmit={(event) => {
         event.preventDefault();
-        if (writable && !blocked && !pending) onSave();
+        if (writable && !blocked && !pending && timeField.current?.reportValidity()) onSave();
       }}
     >
       {!!issues.length && (
@@ -178,6 +211,73 @@ export function CronForm({
           </label>
           {message('enabled')}
         </div>
+        <div className={form.row}>
+          <label>
+            Периодичность
+            <select
+              disabled={!writable}
+              value={Array.isArray(days) ? 'custom' : days}
+              onChange={(event) => {
+                const value = event.target.value;
+                choose({ time, days: value === '*' || value === '1-5' ? value : [] });
+              }}
+            >
+              <option value="" disabled>
+                {input.cron ? 'Вручную' : 'Выберите периодичность'}
+              </option>
+              <option value="*">Ежедневно</option>
+              <option value="1-5">По будням</option>
+              <option value="custom">По дням недели</option>
+            </select>
+          </label>
+          <label>
+            Время запуска · {state.me.report_timezone}
+            <input
+              ref={timeField}
+              type="time"
+              onKeyUp={checkTime}
+              onBlur={checkTime}
+              disabled={!writable}
+              value={time}
+              onChange={(event) => choose({ days, time: event.target.value })}
+            />
+          </label>
+        </div>
+        {Array.isArray(days) && (
+          <div className={styles.row} role="group" aria-label="Дни недели">
+            {weekdays.map(([day, short, name]) => {
+              const selected = days.includes(day);
+              return (
+                <button
+                  type="button"
+                  className={css.day}
+                  key={day}
+                  disabled={!writable}
+                  aria-label={name}
+                  aria-pressed={selected}
+                  onClick={() =>
+                    choose({
+                      time,
+                      days: selected ? days.filter((d) => d !== day) : [...days, day].sort(),
+                    })
+                  }
+                >
+                  {short}
+                </button>
+              );
+            })}
+          </div>
+        )}
+        {partial && (
+          <div className={styles.row}>
+            <p role="status">Завершите выбор дней и времени или измените выражение вручную.</p>
+            {writable && (
+              <button type="button" onClick={() => manual(input.cron)}>
+                Отменить выбор
+              </button>
+            )}
+          </div>
+        )}
         <label>
           Выражение cron
           <input
@@ -186,7 +286,7 @@ export function CronForm({
             value={input.cron}
             readOnly={!writable}
             placeholder="0 9 * * 1-5"
-            onChange={(event) => onChange({ ...input, cron: event.target.value })}
+            onChange={(event) => manual(event.target.value)}
           />
         </label>
         {message('cron')}
