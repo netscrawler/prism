@@ -13,12 +13,15 @@ import (
 	th "github.com/mymmrac/telego/telegohandler"
 )
 
+// Username — публичное имя настроенного бота из GetMe.
+type Username string
+
 // NewTelegramBot создаёт Telegram-клиент и обработчик входящих обновлений с заданной конфигурацией.
 func NewTelegramBot(
 	ctx context.Context,
 	cfg Config,
 	log *slog.Logger,
-) (*telego.Bot, *th.BotHandler, error) {
+) (*telego.Bot, *th.BotHandler, Username, error) {
 	opts := []telego.BotOption{}
 
 	if cfg.Proxy != "" {
@@ -30,7 +33,7 @@ func NewTelegramBot(
 
 	client, err := buildHTTPClient(cfg.Proxy)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, "", err
 	}
 
 	client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
@@ -50,12 +53,12 @@ func NewTelegramBot(
 
 	tgBot, err := telego.NewBot(cfg.TelegramToken.Value(), opts...)
 	if err != nil {
-		return nil, nil, fmt.Errorf("create telegram bot: %w", err)
+		return nil, nil, "", fmt.Errorf("create telegram bot: %w", err)
 	}
 
 	botUser, err := tgBot.GetMe(ctx)
 	if err != nil {
-		return tgBot, nil, fmt.Errorf("get bot user: %w", err)
+		return tgBot, nil, "", fmt.Errorf("get bot user: %w", err)
 	}
 
 	log.InfoContext(
@@ -66,13 +69,19 @@ func NewTelegramBot(
 
 	updates, err := tgBot.UpdatesViaLongPolling(ctx, nil)
 	if err != nil {
-		return tgBot, nil, fmt.Errorf("long polling: %w", err)
+		return tgBot, nil, "", fmt.Errorf("long polling: %w", err)
 	}
 
 	bh, err := th.NewBotHandler(tgBot, updates)
 	if err != nil {
-		return tgBot, nil, fmt.Errorf("bot handler: %w", err)
+		return tgBot, nil, "", fmt.Errorf("bot handler: %w", err)
 	}
 
-	return tgBot, bh, nil
+	var username Username
+
+	if botUser != nil && botUser.IsBot {
+		username = Username(botUser.Username)
+	}
+
+	return tgBot, bh, username, nil
 }

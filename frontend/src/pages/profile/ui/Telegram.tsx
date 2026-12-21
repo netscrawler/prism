@@ -6,10 +6,10 @@ import { useSession, useSessionState } from '../../../entities/session';
 import { apiError, createTelegramLink, deleteTelegramLink } from '../../../shared/api';
 import { Confirm } from '../../../shared/ui/Confirm';
 import { RequestId } from '../../../shared/ui/RequestId';
-import { SecretCopy } from './SecretCopy';
+import { copySecret, SecretCopy } from './SecretCopy';
 import styles from './Telegram.module.css';
 
-type Command = { value: string; expires: number };
+type Command = { value: string; expires: number; chat?: string; notice?: string };
 type Failure = { message: string; requestId?: string | null };
 const unknownIssue =
   'Не удалось подтвердить выдачу кода. Проверьте привязку или запросите новый код.';
@@ -99,7 +99,28 @@ export function Telegram({
             typeof data.expires_at === 'string' &&
             Number.isFinite(Date.parse(data.expires_at))
           ) {
-            setCommand({ value: '/link ' + data.code, expires: Date.parse(data.expires_at) });
+            const expires = Date.parse(data.expires_at);
+            if (expires <= time) {
+              setCommand('expired');
+              return;
+            }
+            const bot = data.bot_username;
+            const chat =
+              typeof bot === 'string' && /^[A-Za-z][A-Za-z0-9_]{4,31}$/.test(bot)
+                ? 'https://t.me/' + bot
+                : undefined;
+            const issued = { value: '/link ' + data.code, expires, chat };
+            setCommand(issued);
+            if (!chat) return;
+
+            void copySecret(issued.value).then((notice) => {
+              setCommand((current) => (current === issued ? { ...issued, notice } : current));
+            });
+            try {
+              window.open(chat, '_blank', 'noopener,noreferrer');
+            } catch {
+              // При запрете всплывающих окон остаётся обычная ссылка.
+            }
             return;
           }
           if (status !== 409 || detail.error !== 'telegram_already_linked') {
@@ -133,8 +154,9 @@ export function Telegram({
   }
 
   return (
-    <dd className={styles.telegram}>
+    <div className={styles.telegram}>
       <div className={styles.row}>
+        <strong>Telegram</strong>
         <span className={styles.status} role="status">
           {linked ? (
             <>
@@ -161,9 +183,11 @@ export function Telegram({
           <button
             type="button"
             disabled={!!busy || retrySeconds > 0}
-            onClick={() => void run('issue')}
+            onClick={(event) => {
+              if (event.detail < 2) void run('issue');
+            }}
           >
-            {command && command !== 'pending' ? 'Новый код' : 'Получить код'}
+            {command && command !== 'pending' ? 'Новый код' : 'Привязать Telegram'}
           </button>
         )}
         <button type="button" disabled={!!busy} onClick={() => void run('check')}>
@@ -182,8 +206,8 @@ export function Telegram({
       {!linked && (
         <>
           <p>
-            Отправьте команду в личный чат с ботом. Код действует 10 минут. Новый код отменяет
-            предыдущий.
+            Вставьте и отправьте команду в личном чате с ботом. Код действует 10 минут. Новый код
+            отменяет предыдущий.
           </p>
           {busy !== 'issue' &&
             (command === 'expired' ? (
@@ -191,7 +215,20 @@ export function Telegram({
             ) : (
               typeof command === 'object' && (
                 <>
-                  <SecretCopy value={command.value} label="Скопировать команду" />
+                  <SecretCopy
+                    value={command.value}
+                    label="Скопировать команду"
+                    autoNotice={command.notice}
+                  />
+                  {command.chat ? (
+                    <a href={command.chat} target="_blank" rel="noopener noreferrer">
+                      Открыть чат
+                    </a>
+                  ) : (
+                    <p role="status">
+                      Имя бота неизвестно. Уточните его у администратора перед отправкой команды.
+                    </p>
+                  )}
                   <p>
                     Осталось {Math.floor(seconds / 60)}:{String(seconds % 60).padStart(2, '0')}
                   </p>
@@ -226,6 +263,6 @@ export function Telegram({
           </p>
         </Confirm>
       )}
-    </dd>
+    </div>
   );
 }

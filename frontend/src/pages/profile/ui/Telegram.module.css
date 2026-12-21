@@ -4,29 +4,42 @@
   gap: 6px;
 }
 
-.row,
-.status {
+.row {
   display: flex;
   flex-wrap: wrap;
-  align-items: center;
+  align-items: baseline;
   gap: 8px;
+  border-block: 1px solid var(--rule);
+  padding: 8px 9px;
+  font-size: 12px;
+}
+
+.row strong {
+  font-weight: 500;
+}
+
+.status {
+  margin-right: auto;
 }
 
 .status svg {
   color: var(--aqua);
+  margin-right: 6px;
+  vertical-align: -2px;
 }
 
 .unlink {
   color: var(--bad);
 }
 
-.row a {
+.telegram a {
   display: inline-flex;
   align-items: center;
+  justify-self: start;
   min-height: 30px;
 }
 @media (max-width: 960px) {
-  .row a {
+  .telegram a {
     min-height: 44px;
   }
 }

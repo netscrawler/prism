@@ -1654,6 +1654,10 @@ export type CreateTelegramLinkResponses = {
      * Код выдан
      */
     201: {
+        /**
+         * Публичное имя бота из getMe без @. Отсутствует, если имя неизвестно или некорректно.
+         */
+        bot_username?: string;
         code: string;
         expires_at: string;
     };

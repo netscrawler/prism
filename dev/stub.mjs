@@ -19,7 +19,7 @@ createServer(async (req, res) => {
   const path = req.url.split('?')[0];
   let result = data.get(path);
   if (path.endsWith('/getMe')) {
-    result = { ok: true, result: { id: 1234567890, is_bot: true, first_name: 'Prism', username: 'prism_dev_bot' } };
+    result = { ok: true, result: { id: 1234567890, is_bot: true, first_name: 'Prism' } };
   } else if (path.endsWith('/getUpdates')) {
     await sleep(2000);
     result = { ok: true, result: [] };

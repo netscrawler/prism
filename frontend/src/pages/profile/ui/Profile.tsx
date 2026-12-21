@@ -104,8 +104,6 @@ export function Profile({
             )}
             <dt>Источник</dt>
             <dd>{source}</dd>
-            <dt>Telegram</dt>
-            <Telegram {...telegram} />
           </dl>
           {isAD && <p>Пароль меняется в корпоративной учётной записи.</p>}
         </section>
@@ -130,6 +128,10 @@ export function Profile({
               )}
             </dd>
           </dl>
+        </section>
+        <section aria-labelledby="accounts-title">
+          <h3 id="accounts-title">Привязанные аккаунты</h3>
+          <Telegram {...telegram} />
         </section>
       </div>
       <Sessions

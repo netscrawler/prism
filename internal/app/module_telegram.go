@@ -45,7 +45,7 @@ func newTelegramBot(
 	ctx context.Context,
 	cfg *config.Config,
 	log *slog.Logger,
-) (*telego.Bot, *th.BotHandler, error) {
+) (*telego.Bot, *th.BotHandler, tgbot.Username, error) {
 	return tgbot.NewTelegramBot(ctx, cfg.TgBot, log)
 }
 

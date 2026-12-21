@@ -99,7 +99,7 @@ test('@F05 замена и истечение кода, проверка и от
     });
   });
   await page.goto('/profile');
-  await button(page, 'Получить код').click();
+  await button(page, 'Привязать Telegram').click();
   await expect(page.getByText('/link abcdefghijklmnopqrstu1')).toBeVisible();
   await page.evaluate(() => Object.defineProperty(navigator, 'clipboard', { value: undefined }));
   await button(page, 'Скопировать команду').click();
@@ -116,7 +116,7 @@ test('@F05 замена и истечение кода, проверка и от
   await expect(page.getByRole('dialog')).toContainText(/достав/);
   await expect(button(page, 'Отмена')).toBeFocused();
   await button(page, 'Отвязать').click();
-  await expect(button(page, 'Получить код')).toBeVisible();
+  await expect(button(page, 'Привязать Telegram')).toBeVisible();
 });
 
 test('@F05 потеря ответа не повторяет выпуск даже при ошибке сверки', async ({ page }) => {
@@ -202,9 +202,9 @@ test('@F05 Telegram при обрыве, лимите и конфликте пр
     }
   });
   await page.goto('/profile');
-  await button(page, 'Получить код').click();
+  await button(page, 'Привязать Telegram').click();
   await expect(page.getByText('/link abcdefghijklmnopqrstuv')).toBeVisible();
-  const renew = page.getByRole('button', { name: /^(Новый код|Получить код)$/ });
+  const renew = page.getByRole('button', { name: /^(Новый код|Привязать Telegram)$/ });
   await renew.click();
   await expect(page.getByText(/Не удалось подтвердить выдачу/)).toBeVisible();
   await expect(page.getByText('/link abcdefghijklmnopqrstuv')).toHaveCount(0);
@@ -241,7 +241,7 @@ test('@F05 возврат из Telegram скрывает выдачу до св�
       : route.fulfill({ status: 201, json: { ...token, token: secret } }),
   );
   await page.goto('/profile');
-  await button(page, 'Получить код').click();
+  await button(page, 'Привязать Telegram').click();
   await expect(page.getByText('/link ' + code)).toBeVisible();
   await button(page, 'Создать токен').click();
   await page.getByLabel('Имя токена').fill(token.name);
@@ -282,9 +282,9 @@ test('@F05 ручной повтор убирает отказ, повреждё
       : route.fulfill({ status: 201, json: { code: 'short', expires_at: '2035-01-01T10:00:00Z' } }),
   );
   await page.goto('/profile');
-  await button(page, 'Получить код').click();
+  await button(page, 'Привязать Telegram').click();
   await expect(page.getByText(/Обновите профиль/)).toBeVisible();
-  await button(page, 'Получить код').click();
+  await button(page, 'Привязать Telegram').click();
   await expect(page.getByText(/Обновите профиль/)).toHaveCount(0);
   await expect(page.getByText(/Не удалось подтвердить выдачу/)).toBeVisible();
   await expect(page.getByText('/link short')).toHaveCount(0);
@@ -342,7 +342,7 @@ test('@F05 после обрыва отвязки перечитывает me', 
   await button(page, 'Отвязать Telegram').click();
   await button(page, 'Отвязать').click();
   await expect(page.getByText(/Не удалось подтвердить отвязку/)).toBeVisible();
-  await expect(button(page, 'Получить код')).toBeVisible();
+  await expect(button(page, 'Привязать Telegram')).toBeVisible();
 });
 
 for (const kind of ['токен', 'код']) {
@@ -360,7 +360,7 @@ for (const kind of ['токен', 'код']) {
     await page.goto('/profile');
     const endpoint = kind === 'код' ? telegram : tokens;
     if (kind === 'код') {
-      await button(page, 'Получить код').click();
+      await button(page, 'Привязать Telegram').click();
       await expect(page.getByText('/link ' + code)).toBeVisible();
     } else {
       await button(page, 'Создать токен').click();
@@ -462,4 +462,104 @@ test.describe('Профиль на телефоне', () => {
     await page.getByText('Роль', { exact: true }).tap();
     await expect(page.getByText(group.description)).toHaveCount(0);
   });
+});
+
+test('@R10 Telegram занимает отдельную строку между доступом и сеансами', async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 800 });
+  await page.route('**/api/v1/auth/me', (route) =>
+    route.fulfill({ json: { ...me, email: 'a'.repeat(65) + '@example.org' } }),
+  );
+  await page.goto('/profile');
+  const accounts = page.getByRole('region', { name: 'Привязанные аккаунты' });
+  await expect(accounts).toBeVisible();
+  await expect(accounts.getByRole('button', { name: 'Привязать Telegram' })).toBeVisible();
+  await expect(accounts).toContainText('Не привязан');
+  const facts = page.locator('dl').first();
+  await expect(facts).not.toContainText('Telegram');
+  expect(await accounts.evaluate((node) => node.clientWidth)).toBe(
+    await facts.evaluate((node) => node.clientWidth),
+  );
+  for (const [label, value] of [
+    [facts.locator('dt').first(), facts.locator('dd').first()],
+    [accounts.getByText('Telegram', { exact: true }), accounts.getByText('Не привязан')],
+  ] as const) {
+    const top = await label.evaluate((node) => node.getBoundingClientRect().top);
+    expect(await value.evaluate((node) => node.getBoundingClientRect().top)).toBeCloseTo(top, 0);
+  }
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(360);
+});
+
+for (const clipboard of [true, false]) {
+  for (const popup of [true, false]) {
+    test(`@R10 одна выдача, буфер ${clipboard}, окно ${popup}`, async ({ page, context }) => {
+      const code = 'abcdefghijklmnopqrstuv';
+      const chat = 'https://t.me/Prism_test_bot';
+      let posts = 0;
+      const urls: string[] = [];
+      await context.route('https://t.me/**', (route) => {
+        urls.push(route.request().url());
+        return route.fulfill({ body: 'Чат' });
+      });
+      await page.route(telegram, (route) => {
+        expect(route.request().method()).toBe('POST');
+        posts++;
+        return route.fulfill({
+          status: 201,
+          json: {
+            code,
+            bot_username: 'Prism_test_bot',
+            expires_at: new Date(Date.now() + 600000).toISOString(),
+          },
+        });
+      });
+      await page.goto('/profile');
+      await page.evaluate(
+        ({ clipboard, popup }) => {
+          if (!popup) window.open = () => null;
+          Object.defineProperty(navigator, 'clipboard', {
+            value: {
+              writeText: async (value: string) => {
+                if (!clipboard) throw new Error('denied');
+                document.body.dataset.copied = value;
+              },
+            },
+          });
+        },
+        { clipboard, popup },
+      );
+      await button(page, 'Привязать Telegram').dblclick();
+      const link = page.getByRole('link', { name: 'Открыть чат' });
+      await expect(link).toHaveAttribute('href', chat);
+      await expect(page.getByText('/link ' + code)).toBeVisible();
+      if (clipboard)
+        await expect(page.locator('body')).toHaveAttribute('data-copied', '/link ' + code);
+      else await expect(page.getByText(/вручную/)).toBeVisible();
+      if (!popup) await link.click();
+      await expect.poll(() => urls).toEqual([chat]);
+      expect(posts).toBe(1);
+      expect(
+        await page.evaluate(() =>
+          JSON.stringify([location.href, history.state, localStorage, sessionStorage]),
+        ),
+      ).not.toContain(code);
+    });
+  }
+}
+
+test('@R10 некорректное имя бота не создаёт ссылку', async ({ page }) => {
+  await page.route(telegram, (route) =>
+    route.fulfill({
+      status: 201,
+      json: {
+        code: 'abcdefghijklmnopqrstuv',
+        bot_username: 'bot?start=bad',
+        expires_at: new Date(Date.now() + 600000).toISOString(),
+      },
+    }),
+  );
+  await page.goto('/profile');
+  await button(page, 'Привязать Telegram').press('Enter');
+  await expect(button(page, 'Скопировать команду')).toBeVisible();
+  await expect(page.getByText(/Имя бота неизвестно/)).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Открыть чат' })).toHaveCount(0);
 });

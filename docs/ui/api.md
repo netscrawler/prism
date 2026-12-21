@@ -21,7 +21,7 @@
 | `DELETE /auth/sessions/{session_id}` | Все | Сессия и профиль · Завершить сессию | UI-06 | U06 |
 | `GET /auth/tokens` | Все | Профиль · Действующие API-токены текущей учётки | UI-07 | U07 |
 | `POST /auth/tokens` | Все | Профиль · Выпустить API-токен | UI-07 | U07 |
-| `POST /auth/telegram-link` | Все | Профиль · Выдать одноразовый код привязки Telegram | UI-07 | U07 |
+| `POST /auth/telegram-link` | Все | Профиль · Выдать одноразовый код привязки Telegram и имя бота `bot_username`, если оно известно | UI-07 | U07 |
 | `DELETE /auth/telegram-link` | Все | Профиль · Отвязать Telegram от текущей учётки | UI-07 | U07 |
 | `DELETE /auth/tokens/{token_id}` | Все | Профиль · Отозвать API-токен | UI-07 | U07 |
 | `POST /auth/password` | Все local | Вход и пароль · Смена своего пароля | UI-05, UI-41 | U05, U41 |

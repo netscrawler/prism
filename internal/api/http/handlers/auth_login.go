@@ -26,6 +26,8 @@ type AuthHandler struct {
 	origin string
 	// reportTimezone содержит настроенную IANA-зону отчётов.
 	reportTimezone string
+	// botUsername — публичное имя для личного чата с ботом.
+	botUsername string
 	// cookieSecure хранит значение cookie secure.
 	cookieSecure bool
 	// maxBody максимальный размер тела запроса в байтах.

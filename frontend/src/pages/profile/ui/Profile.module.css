@@ -52,6 +52,7 @@
 
 .facts {
   display: grid;
+  align-items: baseline;
   grid-template-columns: minmax(68px, auto) minmax(0, 1fr);
   gap: 10px 16px;
   margin: 0;

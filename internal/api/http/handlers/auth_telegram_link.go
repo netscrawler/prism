@@ -3,11 +3,23 @@ package handlers
 import (
 	"log/slog"
 	"net/http"
+	"regexp"
 
 	"prism/internal/api/http/dto"
 	"prism/internal/api/http/errors"
 	"prism/internal/pkg/httplib"
 )
+
+var telegramUsername = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_]{4,31}$`)
+
+// WithTelegramBotUsername задаёт имя бота из GetMe при сборке обработчика.
+func (h *AuthHandler) WithTelegramBotUsername(name string) *AuthHandler {
+	if telegramUsername.MatchString(name) {
+		h.botUsername = name
+	}
+
+	return h
+}
 
 // IssueTelegramLinkCode возвращает одноразовый код в ответе на запрос из сессии.
 func (h *AuthHandler) IssueTelegramLinkCode(
@@ -44,7 +56,8 @@ func (h *AuthHandler) IssueTelegramLinkCode(
 	}
 
 	respondJSON(w, r, h.log, http.StatusCreated, dto.TelegramLinkCode{
-		Code: code, ExpiresAt: expires.UTC().Format(dto.TimeLayout),
+		BotUsername: h.botUsername,
+		Code:        code, ExpiresAt: expires.UTC().Format(dto.TimeLayout),
 	}, "write telegram link code response")
 }
 

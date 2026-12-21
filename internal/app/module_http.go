@@ -26,6 +26,7 @@ import (
 	"prism/internal/sheduler"
 	"prism/internal/status"
 	"prism/internal/store"
+	tgbot "prism/internal/tg_bot"
 
 	"go.uber.org/fx"
 )
@@ -62,6 +63,7 @@ func newWebDeps(
 	log *slog.Logger,
 	lc fx.Lifecycle,
 	location *time.Location,
+	botUsername tgbot.Username,
 ) (apihttp.WebDeps, *auth.Sessions, *auth.LDAPSync, error) {
 	trusted, err := auth.ParseTrusted(cfg.Web.TrustedProxies)
 	if err != nil {
@@ -128,7 +130,7 @@ func newWebDeps(
 			cfg.Web.CookieSecure,
 			maxBody,
 			log,
-		),
+		).WithTelegramBotUsername(string(botUsername)),
 		Users: apihandlers.NewUsersHandler(
 			admin, sessions, maxBody, log,
 		),

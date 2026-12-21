@@ -54,8 +54,16 @@ func TestWebDeps(t *testing.T) {
 			}}
 
 			deps, sessions, syncer, err := newWebDeps(
-				cfg, &postgres.DB{}, nil, nil, nil, nil,
-				slog.Default(), fxtest.NewLifecycle(t), time.UTC,
+				cfg,
+				&postgres.DB{},
+				nil,
+				nil,
+				nil,
+				nil,
+				slog.Default(),
+				fxtest.NewLifecycle(t),
+				time.UTC,
+				"Prism_test_bot",
 			)
 			require.NoError(t, err)
 			require.NotNil(t, sessions)
