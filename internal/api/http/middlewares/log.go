@@ -8,6 +8,8 @@ import (
 	"net/http"
 	"strings"
 	"time"
+
+	"prism/internal/pkg/httplib"
 )
 
 const (
@@ -78,7 +80,7 @@ func (r *responseRecorder) Write(b []byte) (int, error) {
 
 func (r *responseRecorder) markFileStart() {
 	if r.trackFile && r.fileStarted.IsZero() &&
-		r.Header().Get("Content-Disposition") != "" {
+		r.Header().Get(httplib.ContentDisposition) != "" {
 		r.fileStarted = time.Now()
 	}
 }

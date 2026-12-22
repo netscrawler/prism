@@ -21,7 +21,7 @@ func invalidIfMatch(msg string) *HTTPError {
 // the resource typ/id. Comparing it with the current revision is up to the
 // atomic UPDATE in the database.
 func ParseIfMatch(r *http.Request, typ, id string) (int64, *HTTPError) {
-	vals := r.Header.Values("If-Match")
+	vals := r.Header.Values(IfMatch)
 	if len(vals) == 0 || (len(vals) == 1 && strings.TrimSpace(vals[0]) == "") {
 		return 0, NewHTTPError(
 			http.StatusPreconditionRequired,

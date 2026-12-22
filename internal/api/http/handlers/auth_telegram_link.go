@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"regexp"
 
+	"prism/internal/api/http/common"
 	"prism/internal/api/http/dto"
 	"prism/internal/api/http/errors"
 	"prism/internal/pkg/httplib"
@@ -96,7 +97,7 @@ func (h *UsersHandler) UnlinkTelegram(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	id, ok := pathUUID(w, r, "user_id")
+	id, ok := common.PathUUID(w, r, common.PathUserID)
 	if !ok {
 		return
 	}

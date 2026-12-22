@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"prism/internal/connection"
+	"prism/internal/pkg/httplib"
 	"prism/internal/pkg/secret"
 )
 
@@ -48,7 +49,7 @@ func buildSource(c Config, g GrafanaConfig) source {
 		switch {
 		case c.BearerToken != "":
 			s.credentials = []secret.String{c.BearerToken}
-			s.auth = func(r *http.Request) { r.Header.Set("Authorization", "Bearer "+c.BearerToken.Value()) }
+			s.auth = func(r *http.Request) { r.Header.Set(httplib.Authorization, "Bearer "+c.BearerToken.Value()) }
 
 		case c.BasicAuth != nil:
 			s.credentials = []secret.String{
@@ -69,7 +70,7 @@ func buildSource(c Config, g GrafanaConfig) source {
 			g.URL,
 			"/",
 		) + "/api/datasources/proxy/uid/" + c.DatasourceUID,
-		auth:        func(r *http.Request) { r.Header.Set("Authorization", "Bearer "+g.Token.Value()) },
+		auth:        func(r *http.Request) { r.Header.Set(httplib.Authorization, "Bearer "+g.Token.Value()) },
 		credentials: []secret.String{g.Token},
 		timeout:     cmp.Or(c.Timeout, g.Timeout, defaultTimeout),
 	}

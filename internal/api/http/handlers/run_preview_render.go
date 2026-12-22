@@ -1,11 +1,12 @@
 package handlers
 
 import (
-	"encoding/json"
 	"errors"
 	"net/http"
 	"time"
 
+	"prism/internal/api/http/common"
+	"prism/internal/api/http/dto"
 	"prism/internal/db/sqlcgen"
 	"prism/internal/export/render/html"
 	"prism/internal/models"
@@ -15,18 +16,12 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
-type previewLayoutBody struct {
-	NodeID string           `json:"node_id"`
-	Title  runValue[string] `json:"title"`
-	Layout json.RawMessage  `json:"layout"`
-}
-
 // RenderPreview возвращает изолируемый HTML по доступному автору артефакту.
 func (h *RunsHandler) RenderPreview(maxBody int64) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Cache-Control", "no-store")
+		w.Header().Set(httplib.CacheControl, "no-store")
 
-		id, ok := pathUUID(w, r, "id")
+		id, ok := common.PathUUID(w, r, common.PathID)
 		if !ok {
 			return
 		}
@@ -36,7 +31,7 @@ func (h *RunsHandler) RenderPreview(maxBody int64) http.HandlerFunc {
 			return
 		}
 
-		body, failure := httplib.Decode[previewLayoutBody](r, maxBody)
+		body, failure := httplib.Decode[dto.RunPreviewLayoutRequest](r, maxBody)
 		if failure != nil {
 			failure.WriteCtx(w, r)
 
@@ -103,7 +98,7 @@ func (h *RunsHandler) RenderPreview(maxBody int64) http.HandlerFunc {
 			r.Context(),
 			row.Snapshot,
 			file,
-			body.Title.value,
+			body.Title.Value(),
 			body.Layout,
 		)
 		switch {

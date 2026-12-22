@@ -14,6 +14,7 @@ import (
 	"prism/internal/collector"
 	"prism/internal/connection"
 	"prism/internal/export/table"
+	"prism/internal/pkg/httplib"
 	"prism/internal/pkg/secret"
 
 	"github.com/stretchr/testify/assert"
@@ -107,9 +108,13 @@ func TestBuildSources(t *testing.T) {
 	}
 
 	require.Equal(t, "http://p", srcs["plain"].baseURL)
-	require.Empty(t, req("plain").Header.Get("Authorization"))
+	require.Empty(t, req("plain").Header.Get(httplib.Authorization))
 	require.Equal(t, defaultTimeout, srcs["plain"].timeout)
-	require.Equal(t, "Bearer bt", req("bearer").Header.Get("Authorization"))
+	require.Equal(
+		t,
+		"Bearer bt",
+		req("bearer").Header.Get(httplib.Authorization),
+	)
 	require.Equal(t, time.Second, srcs["bearer"].timeout)
 
 	u, p, ok := req("basic").BasicAuth()
@@ -122,7 +127,11 @@ func TestBuildSources(t *testing.T) {
 		"https://g.example/api/datasources/proxy/uid/abc",
 		srcs["proxy"].baseURL,
 	)
-	require.Equal(t, "Bearer gt", req("proxy").Header.Get("Authorization"))
+	require.Equal(
+		t,
+		"Bearer gt",
+		req("proxy").Header.Get(httplib.Authorization),
+	)
 	require.Equal(t, 5*time.Second, srcs["proxy"].timeout)
 	require.Equal(t, time.Minute, srcs["proxy2"].timeout)
 	require.Equal(t, defaultTimeout, srcs["proxy0"].timeout)
@@ -143,7 +152,7 @@ func TestFetchSourceReloadsGrafanaProxy(t *testing.T) {
 				r.URL.Path,
 			)
 
-			auth := r.Header.Get("Authorization")
+			auth := r.Header.Get(httplib.Authorization)
 			auths <- auth
 
 			body := `{"status":"success","warnings":["receiver showed ` + auth + `"],` +
@@ -189,7 +198,11 @@ func TestFetchSourceRedactsBasicAuthBeforeLoggingAndTruncation(t *testing.T) {
 
 	srv := httptest.NewServer(
 		http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			assert.Equal(t, "Basic "+credential, r.Header.Get("Authorization"))
+			assert.Equal(
+				t,
+				"Basic "+credential,
+				r.Header.Get(httplib.Authorization),
+			)
 
 			if r.URL.Query().Get("query") == "warn" {
 				respond(
@@ -302,7 +315,7 @@ func newTestSource(t *testing.T, h http.HandlerFunc) collector.SourceRequest {
 // respond отправляет тестовый ответ Prometheus API.
 func respond(body string) http.HandlerFunc {
 	return func(w http.ResponseWriter, _ *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
+		w.Header().Set(httplib.ContentType, "application/json")
 
 		_, _ = io.WriteString(w, body)
 	}
@@ -461,7 +474,7 @@ func TestFetchSourceAuth(t *testing.T) {
 		"/api/datasources/proxy/uid/abc/api/v1/query",
 		got.URL.Path,
 	)
-	require.Equal(t, "Bearer gt", got.Header.Get("Authorization"))
+	require.Equal(t, "Bearer gt", got.Header.Get(httplib.Authorization))
 
 	req.Connection.Config = Config{
 		URL:       srv.URL,
@@ -487,7 +500,7 @@ func TestFetchSourceSnapshotProxy(t *testing.T) {
 			assert.Equal(
 				t,
 				"Bearer snapshot-token",
-				r.Header.Get("Authorization"),
+				r.Header.Get(httplib.Authorization),
 			)
 			assert.Equal(t, "up", r.URL.Query().Get("query"))
 

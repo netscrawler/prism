@@ -34,7 +34,7 @@ func Decode[T any](r *http.Request, maxBytes int64) (T, *HTTPError) {
 		return v, invalidJSON("request body is required")
 	}
 
-	if !isJSONContentType(r.Header.Get("Content-Type")) {
+	if !isJSONContentType(r.Header.Get(ContentType)) {
 		return v, NewHTTPError(
 			http.StatusUnsupportedMediaType,
 			"unsupported_media_type",

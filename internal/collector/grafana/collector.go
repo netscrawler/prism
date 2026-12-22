@@ -18,6 +18,7 @@ import (
 	"prism/internal/collector"
 	"prism/internal/connection"
 	"prism/internal/export/table"
+	"prism/internal/pkg/httplib"
 	"prism/internal/pkg/retry"
 	"prism/internal/pkg/secret"
 )
@@ -326,8 +327,8 @@ func (c *Collector) get(
 		return nil, 0, err
 	}
 
-	req.Header.Set("Accept", "application/json")
-	req.Header.Set("Authorization", "Bearer "+src.token.Value())
+	req.Header.Set(httplib.Accept, "application/json")
+	req.Header.Set(httplib.Authorization, "Bearer "+src.token.Value())
 
 	resp, err := c.client.Do(req)
 	if err != nil {

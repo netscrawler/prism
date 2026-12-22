@@ -1,0 +1,29 @@
+package dto
+
+import (
+	"prism/internal/connection"
+	"prism/internal/export/layout"
+	"prism/internal/models"
+)
+
+type EditorConnection struct {
+	Name string `json:"name"`
+	Kind string `json:"kind"`
+}
+
+type EditorDictionaries struct {
+	HTTPSecrets       map[string][]string                   `json:"http_secrets"`
+	BlockFormats      map[layout.BlockType][]layout.Format  `json:"block_formats"`
+	Palette           []layout.PaletteColor                 `json:"palette"`
+	StylePresets      map[string]layout.StylePreset         `json:"style_presets"`
+	ConnectionSchemas map[connection.Kind]connection.Schema `json:"connection_schemas,omitempty"`
+	Connections       []EditorConnection                    `json:"connections"`
+	ExportFormats     []string                              `json:"export_formats"`
+	RecipientTypes    []models.RecipientType                `json:"recipient_types"`
+	PeriodPresets     []models.PeriodName                   `json:"period_presets"`
+	Recipients        []string                              `json:"recipients"`
+	Chats             []string                              `json:"chats"`
+	Crons             []string                              `json:"crons"`
+	Scripts           []string                              `json:"scripts"`
+	Secrets           []string                              `json:"secrets"`
+}

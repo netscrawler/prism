@@ -6,6 +6,7 @@ import (
 
 	"prism/internal/connection"
 	"prism/internal/db/sqlcgen"
+	"prism/internal/pkg/httplib"
 	"prism/internal/pkg/secret"
 
 	"github.com/google/uuid"
@@ -66,7 +67,7 @@ func TestStoreRejectsCredentialsInPublicProperties(t *testing.T) {
 		{"custom auth header", connection.HTTP, connection.HTTPConfig{
 			BaseURL:    "https://example.test",
 			Auth:       "header",
-			AuthHeader: "X-Source-Secret",
+			AuthHeader: httplib.XSourceSecret,
 			Headers:    map[string]string{"x-source-secret": exposed},
 		}},
 	}

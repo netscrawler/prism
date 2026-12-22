@@ -5,7 +5,7 @@ import (
 	"log/slog"
 	"net/http"
 
-	"prism/internal/api/http/authmw"
+	"prism/internal/api/http/common"
 	"prism/internal/api/http/dto"
 	"prism/internal/api/http/errors"
 	"prism/internal/audit"
@@ -24,7 +24,7 @@ func (h *AuthHandler) ChangePassword(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if p.Method != audit.MethodSession {
-		authmw.ErrSessionRequired.WriteCtx(w, r)
+		common.ErrSessionRequired.WriteCtx(w, r)
 
 		return
 	}
@@ -46,7 +46,7 @@ func (h *AuthHandler) ChangePassword(w http.ResponseWriter, r *http.Request) {
 		p.AccountID,
 		req.CurrentPassword,
 		req.NewPassword,
-		authmw.ClientIP(r, h.trusted),
+		httplib.ClientIP(r, h.trusted),
 		r.UserAgent(),
 	)
 	switch {
@@ -68,7 +68,7 @@ func (h *AuthHandler) ChangePassword(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	http.SetCookie(w, authmw.SessionCookie(token, h.cookieSecure))
+	http.SetCookie(w, common.SessionCookie(token, h.cookieSecure))
 
 	if err := httplib.RespondJSON(
 		w,
@@ -107,7 +107,7 @@ func (h *AuthHandler) ResetPassword(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	id, ok := pathUUID(w, r, "user_id")
+	id, ok := common.PathUUID(w, r, common.PathUserID)
 	if !ok {
 		return
 	}

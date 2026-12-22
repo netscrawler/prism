@@ -8,6 +8,7 @@ import (
 	collectorpkg "prism/internal/collector"
 	"prism/internal/connection"
 	"prism/internal/export/table"
+	"prism/internal/pkg/httplib"
 	"prism/internal/pkg/secret"
 
 	"github.com/stretchr/testify/assert"
@@ -20,7 +21,7 @@ func TestFetchSourceSendsRealToken(t *testing.T) {
 
 	srv := httptest.NewServer(
 		http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			got = r.Header.Get("Authorization")
+			got = r.Header.Get(httplib.Authorization)
 			_, _ = w.Write([]byte(`{}`))
 		}),
 	)
@@ -43,7 +44,7 @@ func TestFetchSourceUsesEachSnapshot(t *testing.T) {
 	auth := make(chan string, 2)
 	srv := httptest.NewServer(
 		http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			auth <- r.Header.Get("Authorization")
+			auth <- r.Header.Get(httplib.Authorization)
 
 			assert.Equal(t, "project = support", r.URL.Query().Get("jql"))
 
@@ -75,7 +76,7 @@ func TestFetchSourceTablesIssuesInResponseOrder(t *testing.T) {
 			assert.Equal(
 				t,
 				"Bearer snapshot-token",
-				r.Header.Get("Authorization"),
+				r.Header.Get(httplib.Authorization),
 			)
 
 			_, _ = w.Write([]byte(`{"total":2,"issues":[

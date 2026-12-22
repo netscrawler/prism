@@ -45,12 +45,12 @@ func TestMW_RequestID(t *testing.T) {
 
 			req := httptest.NewRequest(http.MethodGet, "/", http.NoBody)
 
-			req.Header.Set(RequestIDHeader, tt.in)
+			req.Header.Set(httplib.XRequestID, tt.in)
 
 			rec := httptest.NewRecorder()
 			h.ServeHTTP(rec, req)
 
-			got := rec.Header().Get(RequestIDHeader)
+			got := rec.Header().Get(httplib.XRequestID)
 			if got == "" || got != ctxID {
 				t.Fatalf(
 					"header %q, ctx %q: must be equal and non-empty",
@@ -158,7 +158,7 @@ func TestMW_RecoverMiddleware_WritesJSONInternal(t *testing.T) {
 	}
 
 	if out.Error != "internal" ||
-		out.RequestID != rec.Header().Get(RequestIDHeader) ||
+		out.RequestID != rec.Header().Get(httplib.XRequestID) ||
 		out.RequestID == "" {
 		t.Fatalf("unexpected body: %s", rec.Body.String())
 	}
@@ -172,7 +172,7 @@ func TestMW_NoStore(t *testing.T) {
 	mw.NoStore(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {})).
 		ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/", http.NoBody))
 
-	if got := rec.Header().Get("Cache-Control"); got != "no-store" {
+	if got := rec.Header().Get(httplib.CacheControl); got != "no-store" {
 		t.Fatalf("Cache-Control = %q", got)
 	}
 }

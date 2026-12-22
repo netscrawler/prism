@@ -8,16 +8,11 @@ import (
 	"strings"
 	"time"
 
+	"prism/internal/api/http/dto"
 	"prism/internal/collector/postgres"
 	"prism/internal/connection"
 	"prism/internal/pkg/httplib"
 )
-
-type completionRequest struct {
-	Connection string  `json:"connection"`
-	Query      *string `json:"query"`
-	Cursor     *int    `json:"cursor"`
-}
 
 // CompletePostgres дополняет SQL в редакторе без запуска отчёта.
 func CompletePostgres(
@@ -29,7 +24,7 @@ func CompletePostgres(
 	maxBody = min(maxBody, 256<<10)
 
 	return func(w http.ResponseWriter, r *http.Request) {
-		input, herr := httplib.Decode[completionRequest](r, maxBody)
+		input, herr := httplib.Decode[dto.PostgresCompletionRequest](r, maxBody)
 		if herr != nil {
 			// Декодер может включить фрагмент SQL в текст ошибки.
 			if herr.Code == http.StatusBadRequest {

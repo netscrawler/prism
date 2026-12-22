@@ -4,22 +4,17 @@ import (
 	"log/slog"
 	"net/http"
 
+	"prism/internal/api/http/dto"
 	"prism/internal/lualang"
 	"prism/internal/pkg/httplib"
 )
-
-type luaEditorRequest struct {
-	Code   *string `json:"code"`
-	Cursor *int    `json:"cursor"`
-	Format bool    `json:"format"`
-}
 
 // AnalyzeLua проверяет текст редактора без запуска и сохранения скрипта.
 func AnalyzeLua(maxBody int64, log *slog.Logger) http.HandlerFunc {
 	maxBody = min(maxBody, 256<<10)
 
 	return func(w http.ResponseWriter, r *http.Request) {
-		input, herr := httplib.Decode[luaEditorRequest](r, maxBody)
+		input, herr := httplib.Decode[dto.LuaEditorRequest](r, maxBody)
 		if herr != nil {
 			// Ошибка разбора JSON может содержать фрагмент кода.
 			if herr.Code == http.StatusBadRequest {

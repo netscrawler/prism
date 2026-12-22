@@ -6,6 +6,8 @@ import (
 	"slices"
 	"time"
 
+	"prism/internal/api/http/common"
+	"prism/internal/api/http/dto"
 	"prism/internal/auth"
 	"prism/internal/db/sqlcgen"
 	"prism/internal/models"
@@ -19,47 +21,6 @@ import (
 const (
 	runFailedCode = "run_failed"
 )
-
-type runViewer struct {
-	ID          uuid.UUID              `json:"id"`
-	ReportID    *uuid.UUID             `json:"report_id"`
-	ReportTitle *string                `json:"report_title"`
-	Mode        string                 `json:"mode"`
-	State       models.RunStatus       `json:"state"`
-	CreatedAt   time.Time              `json:"created_at"`
-	StartedAt   *time.Time             `json:"started_at"`
-	FinishedAt  *time.Time             `json:"finished_at"`
-	Period      *models.ResolvedPeriod `json:"period"`
-	Artifacts   []runArtifact          `json:"artifacts"`
-	Error       *runJournalError       `json:"error"`
-	SkipReason  *string                `json:"skip_reason"`
-}
-
-type runFull struct {
-	runViewer
-
-	Kind                string                     `json:"type"`
-	ActorID             *uuid.UUID                 `json:"actor_id"`
-	ReportRevision      *int64                     `json:"report_revision"`
-	ReportVersion       *int32                     `json:"report_version"`
-	ScheduledAt         *time.Time                 `json:"scheduled_at"`
-	DeadlineAt          *time.Time                 `json:"deadline_at"`
-	CleanupObligationID *uuid.UUID                 `json:"cleanup_obligation_id,omitempty"`
-	Nodes               []models.RunNodeTelemetry  `json:"nodes"`
-	Deliveries          []store.RunJournalDelivery `json:"deliveries,omitzero"`
-}
-
-type runArtifact struct {
-	store.RunJournalArtifact
-
-	DownloadURL string `json:"download_url"`
-}
-
-type runJournalError struct {
-	Code      string `json:"code"`
-	Message   string `json:"message"`
-	RequestID string `json:"request_id"`
-}
 
 // List returns a page of runs visible to the authenticated account.
 func (h *RunsHandler) List(w http.ResponseWriter, r *http.Request) {
@@ -111,7 +72,7 @@ func (h *RunsHandler) FilterOptions(w http.ResponseWriter, r *http.Request) {
 
 // Get returns the role-specific projection for a single visible run.
 func (h *RunsHandler) Get(w http.ResponseWriter, r *http.Request) {
-	id, ok := pathUUID(w, r, "id")
+	id, ok := common.PathUUID(w, r, common.PathID)
 	if !ok {
 		return
 	}
@@ -329,7 +290,7 @@ func projectRun(
 	privileged bool,
 	requestID string,
 ) any {
-	view := runViewer{
+	view := dto.RunViewer{
 		ID:          entry.ID,
 		ReportID:    entry.ReportID,
 		ReportTitle: entry.ReportTitle,
@@ -341,12 +302,12 @@ func projectRun(
 		),
 		FinishedAt: utcRunTime(entry.FinishedAt),
 		Period:     entry.Period,
-		Artifacts:  make([]runArtifact, 0, len(entry.Artifacts)),
+		Artifacts:  make([]dto.RunArtifact, 0, len(entry.Artifacts)),
 	}
 
 	for _, file := range entry.Artifacts {
 		file.ExpiresAt = file.ExpiresAt.UTC()
-		view.Artifacts = append(view.Artifacts, runArtifact{
+		view.Artifacts = append(view.Artifacts, dto.RunArtifact{
 			RunJournalArtifact: file,
 			DownloadURL: runStatusURL(
 				entry.ID,
@@ -369,7 +330,7 @@ func projectRun(
 
 		code, message := safeRunJournalError(code)
 
-		view.Error = &runJournalError{
+		view.Error = &dto.RunJournalError{
 			Code:      code,
 			Message:   message,
 			RequestID: requestID,
@@ -414,8 +375,8 @@ func projectRun(
 		delivery.UpdatedAt = delivery.UpdatedAt.UTC()
 	}
 
-	return runFull{
-		runViewer:      view,
+	return dto.RunFull{
+		RunViewer:      view,
 		Kind:           entry.Kind,
 		ActorID:        entry.ActorID,
 		ReportRevision: entry.ReportRevision,

@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"prism/internal/export/layout"
+	"prism/internal/pkg/httplib"
 )
 
 var publicView = template.Must(template.New("public").Funcs(template.FuncMap{
@@ -32,9 +33,9 @@ iframe{border:0;width:100%;flex:1;min-height:0}
 <iframe title="Отчёт" sandbox="allow-scripts" referrerpolicy="no-referrer" src="?content=html"></iframe></body></html>`))
 
 func writePublicView(w http.ResponseWriter, formats []layout.Format) error {
-	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.Header().Set(httplib.ContentType, "text/html; charset=utf-8")
 	w.Header().
-		Set("Content-Security-Policy", "default-src 'none'; frame-src 'self'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'")
+		Set(httplib.ContentSecurityPolicy, "default-src 'none'; frame-src 'self'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'")
 
 	return publicView.Execute(w, formats)
 }

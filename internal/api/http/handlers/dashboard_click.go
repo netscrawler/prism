@@ -4,19 +4,12 @@ import (
 	"errors"
 	"net/http"
 
+	"prism/internal/api/http/common"
+	"prism/internal/api/http/dto"
 	"prism/internal/pkg/httplib"
 	"prism/internal/service"
 	"prism/internal/store"
-
-	"github.com/google/uuid"
 )
-
-type dashboardClickInput struct {
-	RunID    runValue[uuid.UUID] `json:"run_id"`
-	ResultID runValue[uuid.UUID] `json:"result_id"`
-	BlockID  string              `json:"block_id"`
-	RowIndex runValue[int32]     `json:"row_index"`
-}
 
 // DashboardClick возвращает серверное действие для показанной строки дашборда.
 func (h *ReportsHandler) DashboardClick(maxBodyBytes int64) http.HandlerFunc {
@@ -26,20 +19,23 @@ func (h *ReportsHandler) DashboardClick(maxBodyBytes int64) http.HandlerFunc {
 			return
 		}
 
-		reportID, ok := pathUUID(w, r, "id")
+		reportID, ok := common.PathUUID(w, r, common.PathID)
 		if !ok {
 			return
 		}
 
-		body, failure := httplib.Decode[dashboardClickInput](r, maxBodyBytes)
+		body, failure := httplib.Decode[dto.DashboardClickRequest](
+			r,
+			maxBodyBytes,
+		)
 		if failure != nil {
 			failure.WriteCtx(w, r)
 
 			return
 		}
 
-		if body.RunID.set == body.ResultID.set ||
-			body.BlockID == "" || !body.RowIndex.set || body.RowIndex.value < 0 {
+		if body.RunID.IsSet() == body.ResultID.IsSet() ||
+			body.BlockID == "" || !body.RowIndex.IsSet() || body.RowIndex.Value() < 0 {
 			httplib.NewHTTPError(
 				http.StatusBadRequest,
 				"bad_request",
@@ -53,12 +49,12 @@ func (h *ReportsHandler) DashboardClick(maxBodyBytes int64) http.HandlerFunc {
 			r.Context(),
 			p,
 			reportID,
-			r.PathValue("node_id"),
+			r.PathValue(common.PathNodeID),
 			service.DashboardClickID{
-				RunID:    body.RunID.value,
-				ResultID: body.ResultID.value,
+				RunID:    body.RunID.Value(),
+				ResultID: body.ResultID.Value(),
 				BlockID:  body.BlockID,
-				RowIndex: body.RowIndex.value,
+				RowIndex: body.RowIndex.Value(),
 			},
 		)
 		if err != nil {

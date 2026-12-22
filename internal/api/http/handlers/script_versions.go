@@ -1,21 +1,16 @@
 package handlers
 
 import (
-	"encoding/json/jsontext"
 	"net/http"
 
+	"prism/internal/api/http/common"
+	"prism/internal/api/http/dto"
 	"prism/internal/pkg/httplib"
 )
 
-type scriptVersion struct {
-	reportVersionMetadata
-
-	Code string `json:"code"`
-}
-
 // ListVersions читает страницу метаданных версий Lua-скрипта.
 func (h *ScriptsHandler) ListVersions(w http.ResponseWriter, r *http.Request) {
-	id, ok := pathUUID(w, r, "id")
+	id, ok := common.PathUUID(w, r, common.PathID)
 	if !ok {
 		return
 	}
@@ -40,11 +35,11 @@ func (h *ScriptsHandler) ListVersions(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	items := make([]reportVersionMetadata, 0, len(rows))
+	items := make([]dto.ReportVersionMetadata, 0, len(rows))
 	for _, row := range rows {
 		items = append(
 			items,
-			versionMetadata(
+			dto.VersionMetadata(
 				row.Version,
 				row.AuthorID,
 				row.AuthorLogin,
@@ -66,15 +61,13 @@ func (h *ScriptsHandler) ListVersions(w http.ResponseWriter, r *http.Request) {
 
 // GetVersion читает исходный код исторической версии.
 func (h *ScriptsHandler) GetVersion(w http.ResponseWriter, r *http.Request) {
-	id, ok := pathUUID(w, r, "id")
+	id, ok := common.PathUUID(w, r, common.PathID)
 	if !ok {
 		return
 	}
 
-	version, ok := parseReportVersion(r.PathValue("version"))
+	version, ok := common.ReadPathVersion(w, r)
 	if !ok {
-		invalidReportVersion().WriteCtx(w, r)
-
 		return
 	}
 
@@ -85,8 +78,8 @@ func (h *ScriptsHandler) GetVersion(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	respondJSON(w, r, h.log, http.StatusOK, scriptVersion{
-		reportVersionMetadata: versionMetadata(
+	respondJSON(w, r, h.log, http.StatusOK, dto.ScriptVersion{
+		ReportVersionMetadata: dto.VersionMetadata(
 			row.Version,
 			row.AuthorID,
 			row.AuthorLogin,
@@ -99,7 +92,7 @@ func (h *ScriptsHandler) GetVersion(w http.ResponseWriter, r *http.Request) {
 
 // DiffVersions возвращает изменение кода между двумя версиями.
 func (h *ScriptsHandler) DiffVersions(w http.ResponseWriter, r *http.Request) {
-	id, ok := pathUUID(w, r, "id")
+	id, ok := common.PathUUID(w, r, common.PathID)
 	if !ok {
 		return
 	}
@@ -128,23 +121,18 @@ func (h *ScriptsHandler) DiffVersions(w http.ResponseWriter, r *http.Request) {
 
 // Rollback сохраняет исторический код как новую версию.
 func (h *ScriptsHandler) Rollback(w http.ResponseWriter, r *http.Request) {
-	type payload struct {
-		Version int32          `json:"version"`
-		Comment jsontext.Value `json:"comment"`
-	}
-
 	id, revision, ok := scriptMutationTarget(w, r)
 	if !ok {
 		return
 	}
 
-	body, ok := decodeScriptBody[payload](w, r, h.maxBody)
+	body, ok := decodeScriptBody[dto.ScriptRollbackRequest](w, r, h.maxBody)
 	if !ok {
 		return
 	}
 
 	if body.Version < 1 {
-		invalidReportVersion().WriteCtx(w, r)
+		common.InvalidVersion().WriteCtx(w, r)
 
 		return
 	}

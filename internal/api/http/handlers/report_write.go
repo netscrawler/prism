@@ -8,6 +8,8 @@ import (
 	"net/http"
 	"strings"
 
+	"prism/internal/api/http/common"
+	"prism/internal/api/http/dto"
 	httperrors "prism/internal/api/http/errors"
 	"prism/internal/auth"
 	"prism/internal/db/sqlcgen"
@@ -26,16 +28,11 @@ const (
 
 type reportWriteKey struct{}
 
-type reportWriteBody struct {
-	DSL     jsontext.Value `json:"dsl"`
-	Comment jsontext.Value `json:"comment"`
-}
-
 // DecodeReportWrite проверяет синтаксис тела и его размер до аутентификации.
 func DecodeReportWrite(maxBody int64) httplib.Middleware {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			body, failure := httplib.Decode[reportWriteBody](r, maxBody)
+			body, failure := httplib.Decode[dto.ReportWriteRequest](r, maxBody)
 			if failure != nil {
 				failure.WriteCtx(w, r)
 
@@ -100,7 +97,7 @@ func (h *ReportsHandler) CheckReportWriteAccess(
 
 		denied := h.writer.AuditDenied(r.Context(), action)
 
-		if r.PathValue("id") != "" && !h.checkReportVisible(w, r, p) {
+		if r.PathValue(common.PathID) != "" && !h.checkReportVisible(w, r, p) {
 			return
 		}
 
@@ -159,14 +156,15 @@ func (h *ReportsHandler) writeCreatedReport(
 	row sqlcgen.GetReportRow,
 ) {
 	id := uuid.UUID(row.ID.Bytes).String()
-	w.Header().Set("Location", reportListPath+"/"+id)
-	w.Header().Set("ETag", httplib.ETag(reportObjectType, id, row.Revision))
+	w.Header().Set(httplib.Location, reportListPath+"/"+id)
+	w.Header().
+		Set(httplib.HeaderETag, httplib.ETag(reportObjectType, id, row.Revision))
 	respondJSON(
 		w,
 		r,
 		h.log,
 		http.StatusCreated,
-		reportFullFrom(row),
+		dto.ReportFullFrom(row),
 		"write created report",
 	)
 }
@@ -186,7 +184,7 @@ func reportWriteTarget(
 	w http.ResponseWriter,
 	r *http.Request,
 ) (uuid.UUID, int64, bool) {
-	id, ok := pathUUID(w, r, "id")
+	id, ok := common.PathUUID(w, r, common.PathID)
 	if !ok {
 		return uuid.Nil, 0, false
 	}
@@ -215,13 +213,13 @@ func (h *ReportsHandler) writeUpdatedReport(
 	}
 
 	w.Header().
-		Set("ETag", httplib.ETag(reportObjectType, id.String(), row.Revision))
+		Set(httplib.HeaderETag, httplib.ETag(reportObjectType, id.String(), row.Revision))
 	respondJSON(
 		w,
 		r,
 		h.log,
 		http.StatusOK,
-		reportFullFrom(row),
+		dto.ReportFullFrom(row),
 		"write updated report",
 	)
 }
@@ -232,10 +230,10 @@ func (h *ReportsHandler) Validate(w http.ResponseWriter, r *http.Request) {
 
 	var err error
 
-	if r.PathValue("id") == "" {
+	if r.PathValue(common.PathID) == "" {
 		err = h.writer.ValidateCreate(r.Context(), input)
 	} else {
-		id, ok := pathUUID(w, r, "id")
+		id, ok := common.PathUUID(w, r, common.PathID)
 		if !ok {
 			return
 		}

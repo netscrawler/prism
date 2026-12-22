@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"prism/internal/api/http/dto"
 	"prism/internal/export/table"
 	"prism/internal/lualang"
 	"prism/internal/pkg/httplib"
@@ -21,16 +22,10 @@ import (
 	engine "github.com/yuin/gopher-lua"
 )
 
-type luaTrialRequest struct {
-	Code   *string        `json:"code"`
-	Inputs jsontext.Value `json:"inputs"`
-	Params jsontext.Value `json:"params"`
-}
-
 // TrialLua исполняет пример автора без обращения к библиотеке и данным отчёта.
 func TrialLua(maxBody int64, log *slog.Logger) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		input, herr := httplib.Decode[luaTrialRequest](
+		input, herr := httplib.Decode[dto.LuaTrialRequest](
 			r,
 			min(maxBody, lua.TrialMaxBytes),
 		)
@@ -44,7 +39,7 @@ func TrialLua(maxBody int64, log *slog.Logger) http.HandlerFunc {
 			return
 		}
 
-		inputs, params, ok := input.tables()
+		inputs, params, ok := trialTables(input)
 		if !ok {
 			httplib.ValidationFailed("Проверьте код, имена, скалярные значения и лимит в 10 000 ячеек.").
 				WriteCtx(w, r)
@@ -69,7 +64,7 @@ func TrialLua(maxBody int64, log *slog.Logger) http.HandlerFunc {
 			case len(body) > lua.TrialMaxBytes:
 				err = lua.ErrTrialOutputLimit
 			default:
-				w.Header().Set("Content-Type", "application/json")
+				w.Header().Set(httplib.ContentType, "application/json")
 
 				if _, writeErr := w.Write(body); writeErr != nil {
 					log.WarnContext(r.Context(), "write Lua trial response")
@@ -123,7 +118,9 @@ func decodeTrialData(raw jsontext.Value, value any) bool {
 	return d.Decode(value) == nil
 }
 
-func (in luaTrialRequest) tables() (map[string]*table.Table, *table.Table, bool) {
+func trialTables(
+	in dto.LuaTrialRequest,
+) (map[string]*table.Table, *table.Table, bool) {
 	var (
 		data   map[string][]map[string]any
 		params map[string]any
@@ -196,26 +193,27 @@ func trialTable(rows []map[string]any, remaining *int) *table.Table {
 	return result
 }
 
-type luaTrialDiagnostic struct {
-	Line    int    `json:"line,omitempty"`
-	Message string `json:"message"`
-}
-
-func trialDiagnostic(code string, err error) luaTrialDiagnostic {
+func trialDiagnostic(code string, err error) dto.LuaTrialDiagnostic {
 	switch {
 	case errors.Is(err, context.DeadlineExceeded):
-		return luaTrialDiagnostic{Message: "Превышено время выполнения (2 с)."}
+		return dto.LuaTrialDiagnostic{
+			Message: "Превышено время выполнения (2 с).",
+		}
+
 	case errors.Is(err, lua.ErrProcess):
-		return luaTrialDiagnostic{Message: "Функция process вернула ошибку."}
+		return dto.LuaTrialDiagnostic{
+			Message: "Функция process вернула ошибку.",
+		}
+
 	case errors.Is(err, lua.ErrTrialOutputLimit):
-		return luaTrialDiagnostic{
+		return dto.LuaTrialDiagnostic{
 			Message: "Результат превышает 10 000 ячеек или 256 КиБ.",
 		}
 	}
 
 	failure, ok := errors.AsType[*engine.ApiError](err)
 	if !ok {
-		return luaTrialDiagnostic{
+		return dto.LuaTrialDiagnostic{
 			Message: "Верните именованные таблицы со строками и скалярными значениями.",
 		}
 	}
@@ -223,12 +221,12 @@ func trialDiagnostic(code string, err error) luaTrialDiagnostic {
 	if failure.Type == engine.ApiErrorSyntax {
 		result, analyzeErr := lualang.Analyze(code, nil, false)
 		if analyzeErr == nil && result.Diagnostic != nil {
-			return luaTrialDiagnostic(*result.Diagnostic)
+			return dto.LuaTrialDiagnostic(*result.Diagnostic)
 		}
 	}
 
 	// Исключение и стек могут содержать произвольные данные автора.
-	diagnostic := luaTrialDiagnostic{Message: "Ошибка выполнения Lua."}
+	diagnostic := dto.LuaTrialDiagnostic{Message: "Ошибка выполнения Lua."}
 	location, found := strings.CutPrefix(failure.Object.String(), "xf.lua:")
 
 	if !found {

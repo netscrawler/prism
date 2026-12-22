@@ -6,6 +6,8 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+
+	"prism/internal/pkg/httplib"
 )
 
 func checkGET(
@@ -93,7 +95,7 @@ func newCheckRequest(
 		return nil, ErrCheckBadResponse
 	}
 
-	req.Header.Set("Accept", "application/json")
+	req.Header.Set(httplib.Accept, "application/json")
 
 	return req, nil
 }
@@ -197,7 +199,7 @@ func checkZabbixRPC(
 		return err
 	}
 
-	req.Header.Set("Content-Type", "application/json-rpc")
+	req.Header.Set(httplib.ContentType, "application/json-rpc")
 
 	resp, err := client.Do(req)
 	if err != nil {

@@ -13,6 +13,8 @@ import (
 	"regexp"
 	"strings"
 	"time"
+
+	"prism/internal/pkg/httplib"
 )
 
 const (
@@ -151,20 +153,20 @@ func (c client) do(
 	}
 
 	if body != nil {
-		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set(httplib.ContentType, "application/json")
 	}
 
 	if auth.cookie != nil {
 		req.AddCookie(auth.cookie)
-		req.Header.Set("X-Csrf-Token", auth.csrf)
+		req.Header.Set(httplib.XCSRFToken, auth.csrf)
 	}
 
 	if call.etag != "" {
-		req.Header.Set("If-Match", call.etag)
+		req.Header.Set(httplib.IfMatch, call.etag)
 	}
 
 	if call.idempotencyKey != "" {
-		req.Header.Set("Idempotency-Key", call.idempotencyKey)
+		req.Header.Set(httplib.IdempotencyKey, call.idempotencyKey)
 	}
 
 	started := time.Now()
@@ -233,7 +235,10 @@ func (c client) do(
 
 	stats.record(started, call, ret.StatusCode, false)
 
-	return response{etag: ret.Header.Get("ETag"), cookies: ret.Cookies()}, nil
+	return response{
+		etag:    ret.Header.Get(httplib.HeaderETag),
+		cookies: ret.Cookies(),
+	}, nil
 }
 
 func (c client) login(

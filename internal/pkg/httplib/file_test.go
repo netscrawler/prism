@@ -13,7 +13,7 @@ func TestFile_SetsContentTypeFromExtension(t *testing.T) {
 	File(rec, "report.csv", strings.NewReader("a,b,c"))
 
 	if ct := rec.Header().
-		Get("Content-Type"); !strings.HasPrefix(
+		Get(ContentType); !strings.HasPrefix(
 		ct,
 		"text/csv",
 	) {
@@ -32,7 +32,7 @@ func TestFile_UnknownExtension_FallsBackToOctetStream(t *testing.T) {
 	File(rec, "report.unknownext", strings.NewReader("data"))
 
 	if ct := rec.Header().
-		Get("Content-Type"); ct != "application/octet-stream" {
+		Get(ContentType); ct != "application/octet-stream" {
 		t.Fatalf("got Content-Type %q, want application/octet-stream", ct)
 	}
 }
@@ -43,7 +43,7 @@ func TestFile_SetsAttachmentDisposition(t *testing.T) {
 
 	File(rec, "report.pdf", strings.NewReader("data"))
 
-	cd := rec.Header().Get("Content-Disposition")
+	cd := rec.Header().Get(ContentDisposition)
 	if !strings.HasPrefix(cd, "attachment") ||
 		!strings.Contains(cd, `filename=report.pdf`) {
 		t.Fatalf(
@@ -65,7 +65,7 @@ func TestFile_WithContentType_OverridesDetectedType(t *testing.T) {
 	)
 
 	if ct := rec.Header().
-		Get("Content-Type"); ct != "text/csv; charset=windows-1251" {
+		Get(ContentType); ct != "text/csv; charset=windows-1251" {
 		t.Fatalf("got Content-Type %q, want text/csv; charset=windows-1251", ct)
 	}
 }
@@ -76,7 +76,7 @@ func TestCSV_PrependsUTF8BOMAndSetsCharset(t *testing.T) {
 
 	CSV(rec, "report.csv", strings.NewReader("a,b,c"))
 
-	if ct := rec.Header().Get("Content-Type"); ct != "text/csv; charset=utf-8" {
+	if ct := rec.Header().Get(ContentType); ct != "text/csv; charset=utf-8" {
 		t.Fatalf("got Content-Type %q, want text/csv; charset=utf-8", ct)
 	}
 

@@ -1,0 +1,450 @@
+package tests
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+
+	"prism/internal/alert"
+	http2 "prism/internal/api/http"
+	"prism/internal/api/http/common"
+	"prism/internal/api/http/handlers"
+	"prism/internal/auth"
+	"prism/internal/pkg/httplib"
+
+	"github.com/google/uuid"
+	"github.com/stretchr/testify/require"
+)
+
+const (
+	alertRulesPath = "/alert-rules"
+)
+
+func TestPostgresAlertRulesLifecycle(t *testing.T) {
+	t.Parallel()
+
+	f := newAlertRulesFixture(t)
+	recipient, recipientPath, recipientETag := alertTestRecipient(t, f)
+	input := alert.RuleInput{
+		Name:      "Ops failure",
+		Enabled:   new(true),
+		Scope:     alert.Scope{Kind: "all"},
+		Recipient: recipient,
+		Events:    []string{"failed", "recovered"},
+	}
+	body := alertInputJSON(t, input)
+	reader := f
+
+	reader.actor.Permissions = auth.EffectivePermissions(auth.RoleEditor, nil)
+	reader.call(t, http.MethodGet, alertRulesPath, "", "", http.StatusOK)
+	reader.call(
+		t,
+		http.MethodPost,
+		alertRulesPath,
+		body,
+		"",
+		http.StatusForbidden,
+	)
+
+	created := f.call(
+		t,
+		http.MethodPost,
+		alertRulesPath,
+		body,
+		"",
+		http.StatusCreated,
+	)
+	path, etag := created.Header().
+		Get(httplib.Location),
+		created.Header().
+			Get(httplib.HeaderETag)
+
+	var rule alert.Rule
+
+	require.NoError(t, json.Unmarshal(created.Body.Bytes(), &rule))
+	require.Equal(t, alertRulesPath+"/"+rule.ID.String(), path)
+	require.EqualValues(t, 1, rule.Revision)
+	require.EqualValues(t, 15, rule.CooldownMinutes)
+	require.Equal(t, recipient, rule.Recipient)
+	require.Equal(t, alert.Scope{Kind: "all", IDs: []uuid.UUID{}}, rule.Scope)
+
+	detail := reader.call(t, http.MethodGet, path, "", "", http.StatusOK)
+	require.Equal(t, etag, detail.Header().Get(httplib.HeaderETag))
+	require.JSONEq(t, created.Body.String(), detail.Body.String())
+	f.call(t, http.MethodPost, alertRulesPath, body, "", http.StatusConflict)
+
+	group := uuid.New()
+	_, err := f.pool.Exec(t.Context(), `
+		insert into access_groups (id, name, name_norm) values ($1, 'Ops', 'ops')
+	`, group)
+	require.NoError(t, err)
+
+	input.Name, input.Scope = "Ops group", alert.Scope{
+		Kind: "groups",
+		IDs:  []uuid.UUID{group},
+	}
+	input.Enabled, input.CooldownMinutes = new(false), new(int32(1440))
+	input.Events = []string{"interrupted"}
+	body = alertInputJSON(t, input)
+	f.call(t, http.MethodPut, path, body, "", http.StatusPreconditionRequired)
+
+	updated := f.call(t, http.MethodPut, path, body, etag, http.StatusOK)
+	nextETag := updated.Header().Get(httplib.HeaderETag)
+	require.NotEqual(t, etag, nextETag)
+	require.NoError(t, json.Unmarshal(updated.Body.Bytes(), &rule))
+	require.EqualValues(t, 2, rule.Revision)
+	require.False(t, rule.Enabled)
+	require.EqualValues(t, 1440, rule.CooldownMinutes)
+	require.Equal(t, input.Scope, rule.Scope)
+
+	stale := f.call(t, http.MethodPut, path, body, etag, http.StatusConflict)
+	require.Equal(t, nextETag, stale.Header().Get(httplib.HeaderETag))
+	require.Contains(t, stale.Body.String(), `"error":"version_conflict"`)
+
+	list := reader.call(
+		t,
+		http.MethodGet,
+		alertRulesPath+"?q=OPS&enabled=false&limit=1",
+		"",
+		"",
+		http.StatusOK,
+	)
+
+	var page httplib.List[alert.Rule]
+
+	require.NoError(t, json.Unmarshal(list.Body.Bytes(), &page))
+	require.Equal(
+		t,
+		httplib.List[alert.Rule]{Items: []alert.Rule{rule}, Total: 1},
+		page,
+	)
+
+	empty := f.call(
+		t,
+		http.MethodGet,
+		alertRulesPath+"?enabled=false&offset=1",
+		"",
+		"",
+		http.StatusOK,
+	)
+	require.JSONEq(t, `{"items":[],"total":1}`, empty.Body.String())
+
+	deletion := f.call(
+		t,
+		http.MethodDelete,
+		recipientPath,
+		"",
+		recipientETag,
+		http.StatusConflict,
+	)
+	smb := `{"name":"inbox","type":"smb","remote_path":"alerts"}`
+	change := f.call(
+		t,
+		http.MethodPut,
+		recipientPath,
+		smb,
+		recipientETag,
+		http.StatusConflict,
+	)
+
+	for _, response := range []*httptest.ResponseRecorder{deletion, change} {
+		var conflict httplib.HTTPError
+
+		require.NoError(t, json.Unmarshal(response.Body.Bytes(), &conflict))
+		require.Equal(t, "resource_in_use", conflict.Kind)
+		require.Equal(
+			t,
+			[]httplib.Dependency{{Type: "alert_rule", ID: rule.ID}},
+			conflict.Dependencies,
+		)
+	}
+
+	f.call(t, http.MethodDelete, path, "", "", http.StatusNoContent)
+	f.call(t, http.MethodDelete, path, "", "", http.StatusNotFound)
+	f.call(
+		t,
+		http.MethodDelete,
+		recipientPath,
+		"",
+		recipientETag,
+		http.StatusNoContent,
+	)
+
+	var actions []string
+
+	err = f.pool.QueryRow(t.Context(), `
+		select array_agg(action order by id)
+		from audit_events where object_key = $1 and result = 'success'
+	`, rule.ID.String()).Scan(&actions)
+	require.NoError(t, err)
+	require.Equal(
+		t,
+		[]string{"alert_rule.create", "alert_rule.update", "alert_rule.delete"},
+		actions,
+	)
+
+	var details string
+
+	err = f.pool.QueryRow(t.Context(), `
+		select details::text from audit_events where object_key = $1
+		  and action = 'alert_rule.update' and result = 'success'
+	`, rule.ID.String()).Scan(&details)
+	require.NoError(t, err)
+	require.Contains(t, details, "Ops failure")
+	require.Contains(t, details, "Ops group")
+	require.NotContains(t, details, "ops@example.test")
+}
+
+func TestPostgresAlertRuleValidationAndMutationRecheck(t *testing.T) {
+	t.Parallel()
+
+	f := newAlertRulesFixture(t)
+	recipient, _, _ := alertTestRecipient(t, f)
+	smbID := uuid.New()
+	_, err := f.pool.Exec(t.Context(), `
+		insert into recipients (public_id, name, type) values ($1, 'smb', 'smb')
+	`, smbID)
+	require.NoError(t, err)
+
+	for _, query := range []string{"enabled=", "enabled=True", "enabled=false&enabled=true", "kind=all", "q=%00"} {
+		f.call(
+			t,
+			http.MethodGet,
+			alertRulesPath+"?"+query,
+			"",
+			"",
+			http.StatusBadRequest,
+		)
+	}
+
+	for _, tc := range []struct {
+		path   string
+		change func(*alert.RuleInput)
+	}{
+		{"/recipient", func(in *alert.RuleInput) { in.Recipient = uuid.Nil }},
+		{"/recipient", func(in *alert.RuleInput) { in.Recipient = smbID }},
+		{"/recipient", func(in *alert.RuleInput) { in.Recipient = uuid.New() }},
+		{"/scope/kind", func(in *alert.RuleInput) { in.Scope.Kind = "teams" }},
+		{"/scope/ids", func(in *alert.RuleInput) { in.Scope.IDs = []uuid.UUID{uuid.New()} }},
+		{"/scope/ids", func(in *alert.RuleInput) { in.Scope = alert.Scope{Kind: "reports"} }},
+		{"/scope/ids", func(in *alert.RuleInput) {
+			in.Scope = alert.Scope{Kind: "groups", IDs: []uuid.UUID{uuid.New()}}
+		}},
+		{"/scope/ids", func(in *alert.RuleInput) {
+			in.Scope = alert.Scope{Kind: "reports", IDs: []uuid.UUID{recipient, recipient}}
+		}},
+		{"/events", func(in *alert.RuleInput) { in.Events = nil }},
+		{"/events", func(in *alert.RuleInput) { in.Events = []string{"failed", "failed"} }},
+		{"/events", func(in *alert.RuleInput) { in.Events = []string{"success"} }},
+		{"/cooldown_minutes", func(in *alert.RuleInput) { in.CooldownMinutes = new(int32(1441)) }},
+		{"/enabled", func(in *alert.RuleInput) { in.Enabled = nil }},
+	} {
+		input := alert.RuleInput{
+			Name:      "Invalid",
+			Enabled:   new(true),
+			Scope:     alert.Scope{Kind: "all"},
+			Events:    []string{"failed"},
+			Recipient: recipient,
+		}
+		tc.change(&input)
+
+		rejected := f.call(
+			t,
+			http.MethodPost,
+			alertRulesPath,
+			alertInputJSON(t, input),
+			"",
+			http.StatusUnprocessableEntity,
+		)
+		require.Contains(
+			t,
+			rejected.Body.String(),
+			fmt.Sprintf(`"path":%q`, tc.path),
+		)
+	}
+
+	report := uuid.New()
+
+	_, err = f.pool.Exec(
+		t.Context(),
+		"insert into reports (id, name, dsl) values ($1, 'report', '{}')",
+		report,
+	)
+	require.NoError(t, err)
+
+	input := alert.RuleInput{
+		Name:    "Report",
+		Enabled: new(true),
+		Scope:   alert.Scope{Kind: "reports", IDs: []uuid.UUID{report}},
+		Events: []string{
+			"partial",
+		},
+		Recipient:       recipient,
+		CooldownMinutes: new(int32(1)),
+	}
+	body := alertInputJSON(t, input)
+	created := f.call(
+		t,
+		http.MethodPost,
+		alertRulesPath,
+		body,
+		"",
+		http.StatusCreated,
+	)
+	path, etag := created.Header().
+		Get(httplib.Location),
+		created.Header().
+			Get(httplib.HeaderETag)
+
+	_, err = f.pool.Exec(t.Context(), `
+		alter table audit_events add constraint test_reject_rule_update
+			check (action <> 'alert_rule.update')
+	`)
+	require.NoError(t, err)
+
+	input.Name = "Audit unavailable"
+	f.call(
+		t,
+		http.MethodPut,
+		path,
+		alertInputJSON(t, input),
+		etag,
+		http.StatusInternalServerError,
+	)
+
+	unchanged := f.call(t, http.MethodGet, path, "", "", http.StatusOK)
+	require.Equal(t, etag, unchanged.Header().Get(httplib.HeaderETag))
+	require.JSONEq(t, created.Body.String(), unchanged.Body.String())
+
+	_, err = f.pool.Exec(t.Context(), `
+		update accounts set permissions = '{}' where id = $1
+	`, f.actor.AccountID)
+	require.NoError(t, err)
+
+	input.Name = "Stale editor"
+	f.call(
+		t,
+		http.MethodPost,
+		alertRulesPath,
+		alertInputJSON(t, input),
+		"",
+		http.StatusForbidden,
+	)
+
+	var denied int
+
+	err = f.pool.QueryRow(t.Context(), `
+		select count(*) from audit_events where action = 'alert_rule.create' and result = 'denied'
+	`).Scan(&denied)
+	require.NoError(t, err)
+	require.Equal(t, 1, denied)
+}
+
+func TestPostgresAlertRuleReadsRecipientTypeUnderLock(t *testing.T) {
+	t.Parallel()
+
+	f := newAlertRulesFixture(t)
+	recipient, _, _ := alertTestRecipient(t, f)
+	body := alertInputJSON(t, alert.RuleInput{
+		Name:      "Concurrent rule",
+		Enabled:   new(true),
+		Scope:     alert.Scope{Kind: "all"},
+		Recipient: recipient,
+		Events:    []string{"failed"},
+	})
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+
+	defer cancel()
+
+	update, err := f.pool.Begin(ctx)
+	require.NoError(t, err)
+
+	defer func() { _ = update.Rollback(ctx) }()
+
+	_, err = update.Exec(
+		ctx,
+		"update recipients set type = 'smb' where public_id = $1",
+		recipient,
+	)
+	require.NoError(t, err)
+
+	done := make(chan *httptest.ResponseRecorder, 1)
+
+	go func() { done <- f.request(ctx, http.MethodPost, alertRulesPath, body, "") }()
+
+	require.Eventually(t, func() bool {
+		var blocked bool
+
+		err := f.pool.QueryRow(ctx, `select exists (
+			select 1 from pg_stat_activity
+			where application_name = current_setting('application_name')
+				and wait_event_type = 'Lock' and query like '-- name: LockRecipient%'
+		)`).Scan(&blocked)
+
+		return err == nil && blocked
+	}, 2*time.Second, 10*time.Millisecond)
+	require.NoError(t, update.Commit(ctx))
+
+	rejected := <-done
+	require.Equal(
+		t,
+		http.StatusUnprocessableEntity,
+		rejected.Code,
+		rejected.Body.String(),
+	)
+	require.Contains(t, rejected.Body.String(), `"path":"/recipient"`)
+}
+
+func newAlertRulesFixture(t *testing.T) sharedEntityFixture {
+	t.Helper()
+
+	f := newSharedEntityFixture(t)
+	log := slog.New(slog.DiscardHandler)
+	http2.RegisterAlertRuleRoutes(
+		common.NewPermRouter(httplib.NewRouterWithMux(f.mux)),
+		handlers.NewAlertRulesHandler(
+			alert.NewRuleStore(f.pool, log),
+			4096,
+			log,
+		),
+	)
+
+	return f
+}
+
+func alertTestRecipient(
+	t *testing.T,
+	f sharedEntityFixture,
+) (uuid.UUID, string, string) {
+	t.Helper()
+
+	response := f.call(
+		t,
+		http.MethodPost,
+		"/recipients",
+		`{"name":"inbox","type":"email","email":{"dest":["ops@example.test"],"subject":"Alert"}}`,
+		"",
+		http.StatusCreated,
+	)
+
+	path := response.Header().Get(httplib.Location)
+	id, err := uuid.Parse(strings.TrimPrefix(path, "/recipients/"))
+	require.NoError(t, err)
+
+	return id, path, response.Header().Get(httplib.HeaderETag)
+}
+
+func alertInputJSON(t *testing.T, input alert.RuleInput) string {
+	t.Helper()
+
+	data, err := json.Marshal(input)
+	require.NoError(t, err)
+
+	return string(data)
+}

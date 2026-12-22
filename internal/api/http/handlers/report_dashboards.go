@@ -1,21 +1,14 @@
 package handlers
 
 import (
-	"encoding/json"
 	"net/http"
-	"time"
 
+	"prism/internal/api/http/common"
+	"prism/internal/api/http/dto"
 	"prism/internal/pkg/httplib"
 
 	"github.com/google/uuid"
 )
-
-type dashboardVersionMetadata struct {
-	RunID     uuid.UUID       `json:"run_id"`
-	CreatedAt time.Time       `json:"created_at"`
-	Period    json.RawMessage `json:"period"`
-	Params    json.RawMessage `json:"params"`
-}
 
 // ListDashboardVersions возвращает время, период и параметры версий дашборда.
 func (h *ReportsHandler) ListDashboardVersions(
@@ -27,7 +20,7 @@ func (h *ReportsHandler) ListDashboardVersions(
 		return
 	}
 
-	reportID, ok := pathUUID(w, r, "id")
+	reportID, ok := common.PathUUID(w, r, common.PathID)
 	if !ok {
 		return
 	}
@@ -36,7 +29,7 @@ func (h *ReportsHandler) ListDashboardVersions(
 		r.Context(),
 		p,
 		reportID,
-		r.PathValue("node_id"),
+		r.PathValue(common.PathNodeID),
 	)
 	if err != nil {
 		h.writeReadError(w, r, err)
@@ -44,9 +37,9 @@ func (h *ReportsHandler) ListDashboardVersions(
 		return
 	}
 
-	items := make([]dashboardVersionMetadata, 0, len(rows))
+	items := make([]dto.DashboardVersionMetadata, 0, len(rows))
 	for _, row := range rows {
-		items = append(items, dashboardVersionMetadata{
+		items = append(items, dto.DashboardVersionMetadata{
 			RunID:     uuid.UUID(row.RunID.Bytes),
 			CreatedAt: row.CreatedAt.Time.UTC(),
 			Period:    row.Period,
@@ -74,12 +67,12 @@ func (h *ReportsHandler) GetDashboardVersion(
 		return
 	}
 
-	reportID, ok := pathUUID(w, r, "id")
+	reportID, ok := common.PathUUID(w, r, common.PathID)
 	if !ok {
 		return
 	}
 
-	runID, ok := pathUUID(w, r, "run_id")
+	runID, ok := common.PathUUID(w, r, common.PathRunID)
 	if !ok {
 		return
 	}
@@ -88,7 +81,7 @@ func (h *ReportsHandler) GetDashboardVersion(
 		r.Context(),
 		p,
 		reportID,
-		r.PathValue("node_id"),
+		r.PathValue(common.PathNodeID),
 		runID,
 	)
 	if err != nil {

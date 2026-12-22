@@ -14,6 +14,7 @@ import (
 	"prism/internal/collector"
 	"prism/internal/connection"
 	"prism/internal/export/table"
+	"prism/internal/pkg/httplib"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -65,11 +66,15 @@ func TestRequestShape(t *testing.T) {
 		t,
 		func(w http.ResponseWriter, r *http.Request) {
 			assert.Equal(t, "/api_jsonrpc.php", r.URL.Path)
-			assert.Equal(t, "Bearer secret", r.Header.Get("Authorization"))
+			assert.Equal(
+				t,
+				"Bearer secret",
+				r.Header.Get(httplib.Authorization),
+			)
 			assert.Equal(
 				t,
 				"application/json-rpc",
-				r.Header.Get("Content-Type"),
+				r.Header.Get(httplib.ContentType),
 			)
 
 			b, _ := io.ReadAll(r.Body)
@@ -98,7 +103,11 @@ func TestFetchSourceRedactsSnapshotToken(t *testing.T) {
 		http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			assert.Equal(t, "/api_jsonrpc.php", r.URL.Path)
 			calls.Add(1)
-			assert.Equal(t, "Bearer "+token, r.Header.Get("Authorization"))
+			assert.Equal(
+				t,
+				"Bearer "+token,
+				r.Header.Get(httplib.Authorization),
+			)
 			w.WriteHeader(http.StatusBadRequest)
 
 			prefix := "receiver showed " + token + " "
@@ -345,7 +354,7 @@ func TestFetchSourceSnapshot(t *testing.T) {
 			assert.Equal(
 				t,
 				"Bearer snapshot-token",
-				r.Header.Get("Authorization"),
+				r.Header.Get(httplib.Authorization),
 			)
 
 			_, _ = io.WriteString(w, `{"jsonrpc":"2.0","id":1,"result":[

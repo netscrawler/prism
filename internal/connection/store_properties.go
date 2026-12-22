@@ -6,6 +6,8 @@ import (
 	"maps"
 	"net/http"
 	"strings"
+
+	"prism/internal/pkg/httplib"
 )
 
 // ErrUnsafeProperties помечает безопасную для показа ошибку открытых полей.
@@ -65,7 +67,7 @@ func publicURL(cfg any) (field, rawURL string) {
 func validatePublicHeader(header, authHeader string) error {
 	header = strings.TrimSpace(header)
 	switch http.CanonicalHeaderKey(header) {
-	case "Authorization", "Proxy-Authorization", "Cookie":
+	case httplib.Authorization, httplib.ProxyAuthorization, httplib.Cookie:
 		return fmt.Errorf(
 			"%w: use HTTP secret fields for credentials",
 			ErrUnsafeProperties,

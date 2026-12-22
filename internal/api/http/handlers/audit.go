@@ -10,6 +10,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"prism/internal/api/http/dto"
 	"prism/internal/audit"
 	"prism/internal/db/sqlcgen"
 	"prism/internal/pkg/httplib"
@@ -56,10 +57,7 @@ func (h *AuditHandler) List(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	body := struct {
-		Items json.RawMessage `json:"items"`
-		Total int64           `json:"total"`
-	}{Items: row.Items, Total: row.Total}
+	body := dto.AuditList{Items: row.Items, Total: row.Total}
 
 	if err := httplib.RespondJSON(w, http.StatusOK, body); err != nil {
 		h.log.WarnContext(r.Context(), "write audit journal")

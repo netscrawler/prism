@@ -10,6 +10,8 @@ import (
 	"regexp"
 	"strings"
 	"time"
+
+	"prism/internal/pkg/httplib"
 )
 
 //go:embed all:dist
@@ -70,9 +72,9 @@ func AppHandler(bundle fs.FS) http.Handler {
 				return
 			}
 
-			w.Header().Set("X-Content-Type-Options", "nosniff")
+			w.Header().Set(httplib.XContentTypeOptions, "nosniff")
 			w.Header().
-				Set("Cache-Control", "public, max-age=31536000, immutable")
+				Set(httplib.CacheControl, "public, max-age=31536000, immutable")
 			http.ServeContent(w, r, name, time.Time{}, bytes.NewReader(file))
 
 			return
@@ -99,7 +101,7 @@ func AppHandler(bundle fs.FS) http.Handler {
 		}
 
 		if !known {
-			w.Header().Set("Vary", "Accept")
+			w.Header().Set(httplib.Vary, httplib.Accept)
 
 			if !isUnknownPage(r, name) {
 				http.NotFound(w, r)
@@ -108,10 +110,10 @@ func AppHandler(bundle fs.FS) http.Handler {
 			}
 		}
 
-		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		w.Header().Set("X-Content-Type-Options", "nosniff")
-		w.Header().Set("Content-Security-Policy", shellCSP)
-		w.Header().Set("Cache-Control", "no-cache")
+		w.Header().Set(httplib.ContentType, "text/html; charset=utf-8")
+		w.Header().Set(httplib.XContentTypeOptions, "nosniff")
+		w.Header().Set(httplib.ContentSecurityPolicy, shellCSP)
+		w.Header().Set(httplib.CacheControl, "no-cache")
 
 		if !known {
 			w.WriteHeader(http.StatusNotFound)
@@ -137,5 +139,5 @@ func isUnknownPage(r *http.Request, name string) bool {
 	}
 
 	return path.Ext(strings.TrimSuffix(name, "/")) == "" &&
-		strings.Contains(r.Header.Get("Accept"), "text/html")
+		strings.Contains(r.Header.Get(httplib.Accept), "text/html")
 }

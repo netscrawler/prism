@@ -90,7 +90,7 @@ func TestHTTPError_WriteCtx_SetsStatusAndJSONBody(t *testing.T) {
 		t.Fatalf("got status %d, want 404", rec.Code)
 	}
 
-	if ct := rec.Header().Get("Content-Type"); ct != "application/json" {
+	if ct := rec.Header().Get(ContentType); ct != "application/json" {
 		t.Fatalf("got Content-Type %q, want application/json", ct)
 	}
 

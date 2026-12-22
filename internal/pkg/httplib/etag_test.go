@@ -115,7 +115,7 @@ func TestParseIfMatch(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			r := httptest.NewRequest(http.MethodPut, "/", http.NoBody)
 			for _, h := range tt.headers {
-				r.Header.Add("If-Match", h)
+				r.Header.Add(IfMatch, h)
 			}
 
 			rev, herr := ParseIfMatch(r, tt.typ, tt.id)
@@ -159,7 +159,7 @@ func TestVersionConflict_WriteCtx(t *testing.T) {
 		t.Fatalf("unexpected body %v", body)
 	}
 
-	if h := rec.Header().Get("ETag"); h != body["etag"] {
+	if h := rec.Header().Get(HeaderETag); h != body["etag"] {
 		t.Fatalf("header ETag %q != body etag %v", h, body["etag"])
 	}
 }

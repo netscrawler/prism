@@ -160,7 +160,7 @@ func TestDashboardSandbox(t *testing.T) {
 		assert.NoError(t, httplib.WriteDashboard(w, bytes.NewReader(html), rendered.ScriptHashes))
 	})
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "text/html")
+		w.Header().Set(httplib.ContentType, "text/html")
 
 		_, err := fmt.Fprintf(w, `<!doctype html>
 			<script>
@@ -281,5 +281,9 @@ func TestStoredDashboardHTML(t *testing.T) {
 	w := httptest.NewRecorder()
 	require.NoError(t, httplib.WriteDashboard(w, bytes.NewReader(body), nil))
 	require.Equal(t, body, w.Body.Bytes())
-	require.Contains(t, w.Header().Get("Content-Security-Policy"), "script-src 'none';")
+	require.Contains(
+		t,
+		w.Header().Get(httplib.ContentSecurityPolicy),
+		"script-src 'none';",
+	)
 }

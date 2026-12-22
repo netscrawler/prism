@@ -29,7 +29,7 @@ func RespondJSON(
 	v any,
 	opts ...JSONOption,
 ) error {
-	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set(ContentType, "application/json")
 	w.WriteHeader(code)
 
 	enc := json.NewEncoder(w)

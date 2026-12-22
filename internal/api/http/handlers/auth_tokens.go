@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"unicode/utf8"
 
+	"prism/internal/api/http/common"
 	"prism/internal/api/http/dto"
 	"prism/internal/api/http/errors"
 	"prism/internal/pkg/httplib"
@@ -118,7 +119,7 @@ func (h *AuthHandler) RevokeToken(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	id, ok := pathUUID(w, r, "token_id")
+	id, ok := common.PathUUID(w, r, common.PathTokenID)
 	if !ok {
 		return
 	}

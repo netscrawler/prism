@@ -1,11 +1,11 @@
 package handlers
 
 import (
-	"encoding/json"
 	"errors"
 	"log/slog"
 	"net/http"
 
+	"prism/internal/api/http/common"
 	"prism/internal/api/http/dto"
 	"prism/internal/auth"
 	"prism/internal/connection"
@@ -16,7 +16,6 @@ import (
 
 const (
 	connectionResource = "connection"
-	connectionIDPath   = "connection_id"
 )
 
 // ConnectionsHandler обслуживает просмотр и изменение подключений.
@@ -40,31 +39,6 @@ func NewConnectionsHandler(
 		maxBody:      maxBody,
 		log:          log,
 	}
-}
-
-type connectionRequest struct {
-	Name       string                     `json:"name"`
-	Kind       connection.Kind            `json:"kind"`
-	Properties map[string]json.RawMessage `json:"properties"`
-	Secrets    map[string]json.RawMessage `json:"secrets"`
-}
-
-type connectionResponse struct {
-	ID         uuid.UUID       `json:"id"`
-	Name       string          `json:"name"`
-	Kind       connection.Kind `json:"kind"`
-	Source     connection.Mode `json:"source"`
-	Revision   int64           `json:"revision,omitempty"`
-	UpdatedAt  string          `json:"updated_at,omitempty"`
-	Properties map[string]any  `json:"properties"`
-	Secrets    map[string]bool `json:"secrets"`
-}
-
-type connectionUsage struct {
-	ID       uuid.UUID `json:"report_id"`
-	Name     string    `json:"report_name"`
-	Archived bool      `json:"archived"`
-	NodeIDs  []string  `json:"node_ids"`
 }
 
 // List возвращает страницу подключений.
@@ -98,9 +72,9 @@ func (h *ConnectionsHandler) List(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	items := make([]connectionResponse, 0, len(details))
+	items := make([]dto.ConnectionResponse, 0, len(details))
 	for _, detail := range details {
-		items = append(items, connectionDTO(detail))
+		items = append(items, dto.ConnectionFrom(detail))
 	}
 
 	respondJSON(
@@ -115,7 +89,7 @@ func (h *ConnectionsHandler) List(w http.ResponseWriter, r *http.Request) {
 
 // Get возвращает подключение и связанные отчёты.
 func (h *ConnectionsHandler) Get(w http.ResponseWriter, r *http.Request) {
-	id, ok := pathUUID(w, r, connectionIDPath)
+	id, ok := common.PathUUID(w, r, common.PathConnectionID)
 	if !ok {
 		return
 	}
@@ -127,12 +101,11 @@ func (h *ConnectionsHandler) Get(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	h.writeDetail(w, r, http.StatusOK, detail, struct {
-		connectionResponse
-
-		Usages []connectionUsage `json:"usages"`
-		RunIDs []uuid.UUID       `json:"run_ids,omitempty"`
-	}{connectionDTO(detail), connectionUsages(detail.Usage), detail.RunIDs})
+	h.writeDetail(w, r, http.StatusOK, detail, dto.ConnectionDetail{
+		ConnectionResponse: dto.ConnectionFrom(detail),
+		Usages:             dto.ConnectionUsages(detail.Usage),
+		RunIDs:             detail.RunIDs,
+	})
 }
 
 // Create создаёт подключение из переданных настроек.
@@ -149,8 +122,8 @@ func (h *ConnectionsHandler) Create(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	w.Header().Set("Location", "/api/v1/connections/"+detail.ID.String())
-	h.writeDetail(w, r, http.StatusCreated, detail, connectionDTO(detail))
+	w.Header().Set(httplib.Location, "/api/v1/connections/"+detail.ID.String())
+	h.writeDetail(w, r, http.StatusCreated, detail, dto.ConnectionFrom(detail))
 }
 
 // Update заменяет открытые настройки и применяет изменения секретов.
@@ -172,11 +145,10 @@ func (h *ConnectionsHandler) Update(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	h.writeDetail(w, r, http.StatusOK, detail, struct {
-		connectionResponse
-
-		Affected []connectionUsage `json:"affected_reports"`
-	}{connectionDTO(detail), connectionUsages(detail.Usage)})
+	h.writeDetail(w, r, http.StatusOK, detail, dto.UpdatedConnection{
+		ConnectionResponse: dto.ConnectionFrom(detail),
+		Affected:           dto.ConnectionUsages(detail.Usage),
+	})
 }
 
 // Delete удаляет подключение без зависимостей.
@@ -199,7 +171,7 @@ func connectionMutationTarget(
 	w http.ResponseWriter,
 	r *http.Request,
 ) (uuid.UUID, int64, bool) {
-	id, ok := pathUUID(w, r, connectionIDPath)
+	id, ok := common.PathUUID(w, r, common.PathConnectionID)
 	if !ok {
 		return uuid.Nil, 0, false
 	}
@@ -218,7 +190,7 @@ func (h *ConnectionsHandler) decodeInput(
 	w http.ResponseWriter,
 	r *http.Request,
 ) (connection.WriteInput, bool) {
-	input, herr := httplib.Decode[connectionRequest](r, h.maxBody)
+	input, herr := httplib.Decode[dto.ConnectionRequest](r, h.maxBody)
 	if herr != nil {
 		// Ошибки декодирования включают имена полей и фрагменты запроса.
 		if herr.Code == http.StatusBadRequest {
@@ -245,46 +217,9 @@ func (h *ConnectionsHandler) writeDetail(
 	payload any,
 ) {
 	w.Header().
-		Set("ETag", httplib.ETag(connectionResource, detail.ID.String(), detail.Revision))
+		Set(httplib.HeaderETag, httplib.ETag(connectionResource, detail.ID.String(), detail.Revision))
 
 	respondJSON(w, r, h.log, status, payload, "write connection response")
-}
-
-func connectionDTO(detail connection.Detail) connectionResponse {
-	item := connectionResponse{
-		ID:         detail.ID,
-		Name:       detail.Name,
-		Kind:       detail.Kind,
-		Source:     detail.Source,
-		Revision:   detail.Revision,
-		Properties: detail.Properties,
-		Secrets:    detail.Secrets,
-	}
-
-	if detail.UpdatedAt.Valid {
-		item.UpdatedAt = detail.UpdatedAt.Time.UTC().Format(dto.TimeLayout)
-	}
-
-	return item
-}
-
-func connectionUsages(usages []connection.Usage) []connectionUsage {
-	items := make([]connectionUsage, 0, len(usages))
-	for _, usage := range usages {
-		nodes := usage.NodeIDs
-		if nodes == nil {
-			nodes = []string{}
-		}
-
-		items = append(items, connectionUsage{
-			ID:       usage.ReportID,
-			Name:     usage.ReportName,
-			Archived: usage.Archived,
-			NodeIDs:  nodes,
-		})
-	}
-
-	return items
 }
 
 func connectionError(

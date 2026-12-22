@@ -6,6 +6,8 @@ import (
 	"net/http"
 	"time"
 
+	"prism/internal/api/http/common"
+	"prism/internal/api/http/dto"
 	"prism/internal/auth"
 	"prism/internal/keys"
 	"prism/internal/pkg/httplib"
@@ -55,7 +57,7 @@ func (h *SharedEntitiesHandler) ListTopics(
 	w http.ResponseWriter,
 	r *http.Request,
 ) {
-	id, ok := pathUUID(w, r, "id")
+	id, ok := common.PathUUID(w, r, common.PathID)
 	if !ok {
 		return
 	}
@@ -76,11 +78,11 @@ func (h *SharedEntitiesHandler) ListTopics(
 		return
 	}
 
-	respondJSON(w, r, h.log, http.StatusOK, struct {
-		Items    []shareddelivery.Topic `json:"items"`
-		Complete bool                   `json:"complete"`
-		Creation string                 `json:"creation"`
-	}{topics, false, h.topicAccess(ctx, chat, member)}, "write telegram topics")
+	respondJSON(w, r, h.log, http.StatusOK, dto.TopicList{
+		Items:    topics,
+		Complete: false,
+		Creation: h.topicAccess(ctx, chat, member),
+	}, "write telegram topics")
 }
 
 // CreateTopic обрабатывает подтверждённое создание и повтор с тем же ключом.
@@ -88,7 +90,7 @@ func (h *SharedEntitiesHandler) CreateTopic(
 	w http.ResponseWriter,
 	r *http.Request,
 ) {
-	id, ok := pathUUID(w, r, "id")
+	id, ok := common.PathUUID(w, r, common.PathID)
 	if !ok {
 		return
 	}
@@ -98,9 +100,7 @@ func (h *SharedEntitiesHandler) CreateTopic(
 		return
 	}
 
-	input, failure := httplib.Decode[struct {
-		Name string `json:"name"`
-	}](r, h.maxBody)
+	input, failure := httplib.Decode[dto.CreateTopicRequest](r, h.maxBody)
 	if failure != nil {
 		failure.WriteCtx(w, r)
 

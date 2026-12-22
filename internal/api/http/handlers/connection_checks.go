@@ -4,22 +4,14 @@ import (
 	"net/http"
 	"strconv"
 
+	"prism/internal/api/http/common"
+	"prism/internal/api/http/dto"
 	httperrors "prism/internal/api/http/errors"
 	"prism/internal/connection"
+	"prism/internal/pkg/httplib"
 
 	"github.com/google/uuid"
 )
-
-type connectionCheckResponse struct {
-	OK        bool                  `json:"ok"`
-	LatencyMS int64                 `json:"latency_ms"`
-	Error     *connectionCheckError `json:"error,omitempty"`
-}
-
-type connectionCheckError struct {
-	Code    connection.CheckError `json:"code"`
-	Message string                `json:"message"`
-}
 
 // TestSaved проверяет сохранённое подключение.
 func (h *ConnectionsHandler) TestSaved(w http.ResponseWriter, r *http.Request) {
@@ -27,7 +19,7 @@ func (h *ConnectionsHandler) TestSaved(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	id, ok := pathUUID(w, r, connectionIDPath)
+	id, ok := common.PathUUID(w, r, common.PathConnectionID)
 	if !ok {
 		return
 	}
@@ -77,7 +69,7 @@ func (h *ConnectionsHandler) allowCheck(
 
 	allowed, retry := h.checkLimiter.Allow(p.AccountID)
 	if !allowed {
-		w.Header().Set("Retry-After", strconv.Itoa(int(retry.Seconds())))
+		w.Header().Set(httplib.RetryAfter, strconv.Itoa(int(retry.Seconds())))
 		httperrors.RateLimited().WriteCtx(w, r)
 	}
 
@@ -89,12 +81,12 @@ func (h *ConnectionsHandler) writeCheckResult(
 	r *http.Request,
 	result connection.CheckResult,
 ) {
-	body := connectionCheckResponse{
+	body := dto.ConnectionCheckResponse{
 		OK:        result.Code == "",
 		LatencyMS: result.LatencyMS,
 	}
 	if result.Code != "" {
-		body.Error = &connectionCheckError{
+		body.Error = &dto.ConnectionCheckError{
 			Code:    result.Code,
 			Message: result.Code.Error(),
 		}

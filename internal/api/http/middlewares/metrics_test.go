@@ -59,7 +59,7 @@ func TestMetricsDownload(t *testing.T) {
 	router.Use(mw.Metrics)
 	router.Get(route, func(w http.ResponseWriter, _ *http.Request) {
 		time.Sleep(time.Second)
-		w.Header().Set("Content-Disposition", "attachment")
+		w.Header().Set(httplib.ContentDisposition, "attachment")
 		w.WriteHeader(http.StatusOK)
 		time.Sleep(10 * time.Second)
 
@@ -109,10 +109,11 @@ func TestMetricsParameterOptions(t *testing.T) {
 			mw := NewMiddleware(slog.New(slog.DiscardHandler), 0)
 			handler := http.HandlerFunc(
 				func(w http.ResponseWriter, _ *http.Request) {
-					w.Header().Set("Content-Type", "application/json")
+					w.Header().Set(httplib.ContentType, "application/json")
 
 					if tc.disposition != "" {
-						w.Header().Set("Content-Disposition", tc.disposition)
+						w.Header().
+							Set(httplib.ContentDisposition, tc.disposition)
 					}
 
 					time.Sleep(time.Second)

@@ -20,3 +20,5 @@ storage:
 metrics:
   enabled: true
   addr: 127.0.0.1:9090
+export:
+  chromium_path: /usr/lib64/chromium-browser/headless_shell

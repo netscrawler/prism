@@ -155,7 +155,7 @@ func TestDecode(t *testing.T) {
 				strings.NewReader(tt.body),
 			)
 			if tt.ct != "" {
-				req.Header.Set("Content-Type", tt.ct)
+				req.Header.Set(ContentType, tt.ct)
 			}
 
 			_, herr := Decode[decodeTarget](req, tt.max)

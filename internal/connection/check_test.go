@@ -10,6 +10,8 @@ import (
 	"testing/synctest"
 	"time"
 
+	"prism/internal/pkg/httplib"
+
 	"github.com/stretchr/testify/require"
 )
 
@@ -23,7 +25,7 @@ func TestConnectionCheckHTTPRequest(t *testing.T) {
 			calls.Add(1)
 
 			if r.URL.Path != "/prefix" ||
-				r.Header.Get("X-Test-Token") != "fixture-token" {
+				r.Header.Get(httplib.XTestToken) != "fixture-token" {
 				w.WriteHeader(http.StatusUnauthorized)
 
 				return
@@ -43,7 +45,7 @@ func TestConnectionCheckHTTPRequest(t *testing.T) {
 	cfg := HTTPConfig{
 		BaseURL:    srv.URL + "/prefix",
 		Auth:       "header",
-		AuthHeader: "X-Test-Token",
+		AuthHeader: httplib.XTestToken,
 		Token:      "fixture-token",
 	}
 	require.NoError(t, HTTP.Test(t.Context(), cfg, nil))
@@ -202,7 +204,7 @@ func TestConnectionCheckKindPaths(t *testing.T) {
 			auth, known := expected[r.URL.Path]
 
 			if !known || r.Method != http.MethodGet ||
-				r.Header.Get("Authorization") != auth {
+				r.Header.Get(httplib.Authorization) != auth {
 				w.WriteHeader(http.StatusBadRequest)
 			}
 		}),
@@ -271,5 +273,9 @@ func TestConnectionCheckAppMetricaAuth(t *testing.T) {
 		},
 		request.URL,
 	)
-	require.Equal(t, "OAuth fixture-oauth", request.Header.Get("Authorization"))
+	require.Equal(
+		t,
+		"OAuth fixture-oauth",
+		request.Header.Get(httplib.Authorization),
+	)
 }

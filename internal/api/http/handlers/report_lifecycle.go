@@ -2,11 +2,11 @@ package handlers
 
 import (
 	"context"
-	"encoding/json/jsontext"
 	"net/http"
 	"path"
 	"strconv"
 
+	"prism/internal/api/http/dto"
 	"prism/internal/pkg/httplib"
 
 	"github.com/google/uuid"
@@ -20,20 +20,6 @@ type reportLifecycleInput struct {
 	all     bool
 	groups  []uuid.UUID
 	confirm bool
-}
-
-type reportCopyBody struct {
-	Name    *string        `json:"name"`
-	Comment jsontext.Value `json:"comment"`
-}
-
-type reportAccessBody struct {
-	All    *bool        `json:"all"`
-	Groups []*uuid.UUID `json:"groups"`
-}
-
-type reportDeleteBody struct {
-	Confirm bool `json:"confirm"`
 }
 
 // DecodeReportLifecycle проверяет тело операции и ограничивает его размер.
@@ -60,7 +46,7 @@ func decodeReportLifecycle(
 
 	switch reportWriteAction(r) {
 	case "report.copy":
-		body := decodeReportActionBody[reportCopyBody](w, r, maxBody)
+		body := decodeReportActionBody[dto.ReportCopyRequest](w, r, maxBody)
 		if body == nil {
 			return in, false
 		}
@@ -78,7 +64,7 @@ func decodeReportLifecycle(
 		return in, ok
 
 	case "report.access":
-		body := decodeReportActionBody[reportAccessBody](w, r, maxBody)
+		body := decodeReportActionBody[dto.ReportAccessRequest](w, r, maxBody)
 		if body == nil {
 			return in, false
 		}
@@ -103,7 +89,7 @@ func decodeReportLifecycle(
 		}
 
 	case reportDeleteAction:
-		body := decodeReportActionBody[reportDeleteBody](w, r, maxBody)
+		body := decodeReportActionBody[dto.ReportDeleteRequest](w, r, maxBody)
 		if body == nil {
 			return in, false
 		}
@@ -185,9 +171,9 @@ func (h *ReportsHandler) Delete(w http.ResponseWriter, r *http.Request) {
 	}
 
 	w.Header().
-		Set("X-Scheduler-Desired-Revision", strconv.FormatInt(status.DesiredRevision, 10))
+		Set(httplib.XSchedulerDesiredRevision, strconv.FormatInt(status.DesiredRevision, 10))
 	w.Header().
-		Set("X-Scheduler-Applied-Revision", strconv.FormatInt(status.AppliedRevision, 10))
+		Set(httplib.XSchedulerAppliedRevision, strconv.FormatInt(status.AppliedRevision, 10))
 	w.WriteHeader(http.StatusNoContent)
 }
 

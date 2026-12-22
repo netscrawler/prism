@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"prism/internal/delivery/outcome"
+	"prism/internal/pkg/httplib"
 	"prism/internal/pkg/retry"
 
 	maxcli "github.com/max-messenger/max-bot-api-client-go/v2"
@@ -53,8 +54,8 @@ func (ca *Adaptor) sendMessage(
 		)
 	}
 
-	req.Header.Set(maxcli.AuthorizationHeader, ca.token.Value())
-	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set(httplib.Authorization, ca.token.Value())
+	req.Header.Set(httplib.ContentType, "application/json")
 
 	resp, err := outcome.Request(ca.http, req)
 	if outcome.Of(err) == outcome.Unknown {
@@ -100,7 +101,7 @@ func classifyResponse(resp *http.Response) error {
 	if resp.StatusCode == http.StatusTooManyRequests {
 		const maxRetrySeconds = 60
 
-		seconds, err := strconv.Atoi(resp.Header.Get("Retry-After"))
+		seconds, err := strconv.Atoi(resp.Header.Get(httplib.RetryAfter))
 		if err != nil {
 			return statusErr
 		}
@@ -152,7 +153,7 @@ func (ca *Adaptor) deleteMessage(ctx context.Context, messageID string) error {
 		return retry.Permanent(err)
 	}
 
-	req.Header.Set(maxcli.AuthorizationHeader, ca.token.Value())
+	req.Header.Set(httplib.Authorization, ca.token.Value())
 
 	resp, err := outcome.Request(ca.http, req)
 

@@ -6,6 +6,7 @@ import (
 	"testing"
 	"testing/fstest"
 
+	"prism/internal/pkg/httplib"
 	"prism/internal/web"
 
 	"github.com/stretchr/testify/require"
@@ -97,7 +98,7 @@ func TestShellPageRoutes(t *testing.T) {
 			t.Parallel()
 
 			req := httptest.NewRequest(tt.method, tt.path, http.NoBody)
-			req.Header.Set("Accept", "text/html")
+			req.Header.Set(httplib.Accept, "text/html")
 
 			resp := httptest.NewRecorder()
 			app.ServeHTTP(resp, req)
@@ -108,7 +109,7 @@ func TestShellPageRoutes(t *testing.T) {
 			if tt.status == http.StatusOK {
 				require.Contains(
 					t,
-					resp.Header().Get("Content-Security-Policy"),
+					resp.Header().Get(httplib.ContentSecurityPolicy),
 					"frame-src 'self';",
 				)
 			}

@@ -8,7 +8,7 @@ import (
 	"net/netip"
 
 	openapi "prism/api"
-	"prism/internal/api/http/authmw"
+	"prism/internal/api/http/common"
 	"prism/internal/api/http/handlers"
 	"prism/internal/api/http/middlewares"
 	"prism/internal/auth"
@@ -25,7 +25,7 @@ type Server struct {
 	// router маршрутизатор HTTP-запросов.
 	router *httplib.Router
 	// perms маршрутизатор с проверкой разрешений.
-	perms *authmw.PermRouter
+	perms *common.PermRouter
 
 	// cfg конфигурация HTTP-сервера.
 	cfg *Config
@@ -118,209 +118,207 @@ func New(
 
 	// Все маршруты входа и ресурсов, кроме login/logout, регистрируются только через
 	// обёртку: право — обязательный аргумент, реестр — основа тестов матрицы.
-	perms := authmw.NewPermRouter(router)
+	perms := common.NewPermRouter(router)
 
-	if webCfg.Enabled {
-		// Кабинет и неизвестные адреса не передают URL и тело в журнал API.
-		router.Mux().Handle("/", web.EmbeddedApp())
+	// Кабинет и неизвестные адреса не передают URL и тело в журнал API.
+	router.Mux().Handle("/", web.EmbeddedApp())
 
-		// login и logout — до/вне аутентификации: Principal ещё нет,
-		// право им не назначается.
-		router.Group("/api/v1/auth", func(r *httplib.Router) {
-			r.Use(mw.NoStore)
+	// login и logout — до/вне аутентификации: Principal ещё нет,
+	// право им не назначается.
+	router.Group("/api/v1/auth", func(r *httplib.Router) {
+		r.Use(mw.NoStore)
 
-			r.Group("", func(r *httplib.Router) {
-				// Лимитер стоит до разбора тела.
-				r.Use(
-					authmw.Middleware(webDeps.Limiter, webDeps.Trusted),
-					authmw.CheckOrigin(webCfg.PublicOrigin),
-				)
-				r.Post("/login", webDeps.Auth.Login)
-			})
-
-			// Logout сам разбирает cookie: просроченная сессия не даёт 401.
-			r.Post("/logout", webDeps.Auth.Logout)
+		r.Group("", func(r *httplib.Router) {
+			// Лимитер стоит до разбора тела.
+			r.Use(
+				middlewares.AuthMiddleware(webDeps.Limiter, webDeps.Trusted),
+				middlewares.CheckOrigin(webCfg.PublicOrigin),
+			)
+			r.Post("/login", webDeps.Auth.Login)
 		})
 
-		session := []httplib.Middleware{
-			authmw.Authenticate(webDeps.Sessions, webDeps.Trusted, log),
-			authmw.RequirePasswordChange,
-			authmw.RequireSession,
-			authmw.CSRF(webCfg.PublicOrigin),
-		}
+		// Logout сам разбирает cookie: просроченная сессия не даёт 401.
+		r.Post("/logout", webDeps.Auth.Logout)
+	})
 
-		perms.Group("/api/v1/auth", func(r *authmw.PermRouter) {
-			r.Use(mw.NoStore)
-			r.Use(session...)
-			r.Get("/me", auth.PermSelfManage, webDeps.Auth.Me)
-			r.Get(
-				"/sessions", auth.PermSelfManage, webDeps.Auth.ListSessions,
-			)
-			r.Delete(
-				"/sessions/{session_id}",
-				auth.PermSelfManage,
-				webDeps.Auth.DeleteSession,
-			)
-			r.Get("/tokens", auth.PermSelfManage, webDeps.Auth.ListTokens)
-			r.Post("/tokens", auth.PermSelfManage, webDeps.Auth.CreateToken)
-			r.Post(
-				"/telegram-link",
-				auth.PermSelfManage,
-				webDeps.Auth.IssueTelegramLinkCode,
-			)
-			r.Delete(
-				"/telegram-link",
-				auth.PermSelfManage,
-				webDeps.Auth.UnlinkTelegram,
-			)
-			r.Delete(
-				"/tokens/{token_id}",
-				auth.PermSelfManage,
-				webDeps.Auth.RevokeToken,
-			)
-			r.Post(
-				"/password", auth.PermSelfManage, webDeps.Auth.ChangePassword,
-			)
-		})
-
-		// Группа ресурсов: та же цепочка аутентификации, что у auth, каждый
-		// маршрут — со своим правом.
-		perms.Group("/api/v1", func(r *authmw.PermRouter) {
-			r.Use(mw.NoStore)
-			registerReportWriteRoutes(
-				r,
-				webDeps.Reports,
-				cfg.MaxBodyBytes,
-				session...)
-			r.Group("", func(r *authmw.PermRouter) {
-				r.Use(handlers.DecodeRunInput(cfg.MaxBodyBytes))
-				r.Use(session...)
-				r.Post(
-					"/reports/{id}/runs",
-					auth.PermReportsRead,
-					webDeps.Runs.Create,
-				)
-			})
-			r.Use(session...)
-			registerAuditRoutes(r, webDeps.Audit)
-			r.Get(
-				"/system/status",
-				auth.PermSystemStatusRead,
-				webDeps.SystemStatus,
-			)
-			r.Post(
-				"/runs/preview",
-				auth.PermReportsWrite,
-				webDeps.Runs.Preview(cfg.MaxBodyBytes),
-			)
-			r.Post(
-				"/runs/{id}/preview/render",
-				auth.PermReportsWrite,
-				webDeps.Runs.RenderPreview(cfg.MaxBodyBytes),
-			)
-			r.Post(
-				"/runs/test",
-				auth.PermReportsWrite,
-				webDeps.Runs.TestDraft(cfg.MaxBodyBytes),
-			)
-			r.Get("/runs", auth.PermReportsRead, webDeps.Runs.List)
-			r.Get(
-				"/runs/filter-options",
-				auth.PermReportsRead,
-				webDeps.Runs.FilterOptions,
-			)
-			r.Get("/runs/{id}", auth.PermReportsRead, webDeps.Runs.Get)
-			r.Get(
-				"/runs/{id}/artifacts/{artifact_id}",
-				auth.PermReportsRead,
-				webDeps.Runs.DownloadArtifact,
-			)
-			r.Post(
-				"/users/{user_id}/reset-password",
-				auth.PermUsersManage,
-				webDeps.Auth.ResetPassword,
-			)
-			r.Delete(
-				"/users/{user_id}/telegram-link",
-				auth.PermUsersManage,
-				webDeps.Users.UnlinkTelegram,
-			)
-			r.Get(
-				"/ldap-tombstones",
-				auth.PermUsersManage,
-				webDeps.Users.ListLDAPTombstones,
-			)
-			r.Delete(
-				"/ldap-tombstones/{id}",
-				auth.PermUsersManage,
-				webDeps.Users.DeleteLDAPTombstone,
-			)
-			registerLDAPMappingRoutes(r, webDeps.Users)
-			r.Get("/users", auth.PermUsersManage, webDeps.Users.List)
-			r.Post("/users", auth.PermUsersManage, webDeps.Users.Create)
-			r.Get(
-				"/users/{user_id}",
-				auth.PermUsersManage,
-				webDeps.Users.Get,
-			)
-			r.Put(
-				"/users/{user_id}",
-				auth.PermUsersManage,
-				webDeps.Users.Update,
-			)
-			r.Delete(
-				"/users/{user_id}",
-				auth.PermUsersManage,
-				webDeps.Users.Delete,
-			)
-			r.Post(
-				"/users/{user_id}/unlock",
-				auth.PermUsersManage,
-				webDeps.Users.Unlock,
-			)
-			r.Delete(
-				"/users/{user_id}/sessions",
-				auth.PermUsersManage,
-				webDeps.Users.EvictSessions,
-			)
-			r.Get(
-				"/users/{user_id}/tokens",
-				auth.PermUsersManage,
-				webDeps.Users.ListUserTokens,
-			)
-			r.Delete(
-				"/users/{user_id}/tokens/{token_id}",
-				auth.PermUsersManage,
-				webDeps.Users.RevokeUserToken,
-			)
-			// Список групп доступен и editor'у (только ID и имя,
-			// API-ROLE-05), ведение групп — admin.
-			r.Get("/groups", auth.PermGroupsRead, webDeps.Groups.List)
-			r.Post("/groups", auth.PermUsersManage, webDeps.Groups.Create)
-			r.Get(
-				"/groups/{group_id}",
-				auth.PermUsersManage,
-				webDeps.Groups.Get,
-			)
-			r.Put(
-				"/groups/{group_id}",
-				auth.PermUsersManage,
-				webDeps.Groups.Update,
-			)
-			r.Delete(
-				"/groups/{group_id}",
-				auth.PermUsersManage,
-				webDeps.Groups.Delete,
-			)
-			registerResourceRoutes(
-				r,
-				webDeps,
-				cfg.MaxBodyBytes,
-				webCfg.PublicOrigin,
-			)
-			registerEditorRoutes(r, webDeps, cfg.MaxBodyBytes, log)
-		})
+	session := []httplib.Middleware{
+		middlewares.Authenticate(webDeps.Sessions, webDeps.Trusted, log),
+		middlewares.RequirePasswordChange,
+		middlewares.RequireSession,
+		middlewares.CSRF(webCfg.PublicOrigin),
 	}
+
+	perms.Group("/api/v1/auth", func(r *common.PermRouter) {
+		r.Use(mw.NoStore)
+		r.Use(session...)
+		r.Get("/me", auth.PermSelfManage, webDeps.Auth.Me)
+		r.Get(
+			"/sessions", auth.PermSelfManage, webDeps.Auth.ListSessions,
+		)
+		r.Delete(
+			"/sessions/{session_id}",
+			auth.PermSelfManage,
+			webDeps.Auth.DeleteSession,
+		)
+		r.Get("/tokens", auth.PermSelfManage, webDeps.Auth.ListTokens)
+		r.Post("/tokens", auth.PermSelfManage, webDeps.Auth.CreateToken)
+		r.Post(
+			"/telegram-link",
+			auth.PermSelfManage,
+			webDeps.Auth.IssueTelegramLinkCode,
+		)
+		r.Delete(
+			"/telegram-link",
+			auth.PermSelfManage,
+			webDeps.Auth.UnlinkTelegram,
+		)
+		r.Delete(
+			"/tokens/{token_id}",
+			auth.PermSelfManage,
+			webDeps.Auth.RevokeToken,
+		)
+		r.Post(
+			"/password", auth.PermSelfManage, webDeps.Auth.ChangePassword,
+		)
+	})
+
+	// Группа ресурсов: та же цепочка аутентификации, что у auth, каждый
+	// маршрут — со своим правом.
+	perms.Group("/api/v1", func(r *common.PermRouter) {
+		r.Use(mw.NoStore)
+		registerReportWriteRoutes(
+			r,
+			webDeps.Reports,
+			cfg.MaxBodyBytes,
+			session...)
+		r.Group("", func(r *common.PermRouter) {
+			r.Use(handlers.DecodeRunInput(cfg.MaxBodyBytes))
+			r.Use(session...)
+			r.Post(
+				"/reports/{id}/runs",
+				auth.PermReportsRead,
+				webDeps.Runs.Create,
+			)
+		})
+		r.Use(session...)
+		registerAuditRoutes(r, webDeps.Audit)
+		r.Get(
+			"/system/status",
+			auth.PermSystemStatusRead,
+			webDeps.SystemStatus,
+		)
+		r.Post(
+			"/runs/preview",
+			auth.PermReportsWrite,
+			webDeps.Runs.Preview(cfg.MaxBodyBytes),
+		)
+		r.Post(
+			"/runs/{id}/preview/render",
+			auth.PermReportsWrite,
+			webDeps.Runs.RenderPreview(cfg.MaxBodyBytes),
+		)
+		r.Post(
+			"/runs/test",
+			auth.PermReportsWrite,
+			webDeps.Runs.TestDraft(cfg.MaxBodyBytes),
+		)
+		r.Get("/runs", auth.PermReportsRead, webDeps.Runs.List)
+		r.Get(
+			"/runs/filter-options",
+			auth.PermReportsRead,
+			webDeps.Runs.FilterOptions,
+		)
+		r.Get("/runs/{id}", auth.PermReportsRead, webDeps.Runs.Get)
+		r.Get(
+			"/runs/{id}/artifacts/{artifact_id}",
+			auth.PermReportsRead,
+			webDeps.Runs.DownloadArtifact,
+		)
+		r.Post(
+			"/users/{user_id}/reset-password",
+			auth.PermUsersManage,
+			webDeps.Auth.ResetPassword,
+		)
+		r.Delete(
+			"/users/{user_id}/telegram-link",
+			auth.PermUsersManage,
+			webDeps.Users.UnlinkTelegram,
+		)
+		r.Get(
+			"/ldap-tombstones",
+			auth.PermUsersManage,
+			webDeps.Users.ListLDAPTombstones,
+		)
+		r.Delete(
+			"/ldap-tombstones/{id}",
+			auth.PermUsersManage,
+			webDeps.Users.DeleteLDAPTombstone,
+		)
+		registerLDAPMappingRoutes(r, webDeps.Users)
+		r.Get("/users", auth.PermUsersManage, webDeps.Users.List)
+		r.Post("/users", auth.PermUsersManage, webDeps.Users.Create)
+		r.Get(
+			"/users/{user_id}",
+			auth.PermUsersManage,
+			webDeps.Users.Get,
+		)
+		r.Put(
+			"/users/{user_id}",
+			auth.PermUsersManage,
+			webDeps.Users.Update,
+		)
+		r.Delete(
+			"/users/{user_id}",
+			auth.PermUsersManage,
+			webDeps.Users.Delete,
+		)
+		r.Post(
+			"/users/{user_id}/unlock",
+			auth.PermUsersManage,
+			webDeps.Users.Unlock,
+		)
+		r.Delete(
+			"/users/{user_id}/sessions",
+			auth.PermUsersManage,
+			webDeps.Users.EvictSessions,
+		)
+		r.Get(
+			"/users/{user_id}/tokens",
+			auth.PermUsersManage,
+			webDeps.Users.ListUserTokens,
+		)
+		r.Delete(
+			"/users/{user_id}/tokens/{token_id}",
+			auth.PermUsersManage,
+			webDeps.Users.RevokeUserToken,
+		)
+		// Список групп доступен и editor'у (только ID и имя,
+		// API-ROLE-05), ведение групп — admin.
+		r.Get("/groups", auth.PermGroupsRead, webDeps.Groups.List)
+		r.Post("/groups", auth.PermUsersManage, webDeps.Groups.Create)
+		r.Get(
+			"/groups/{group_id}",
+			auth.PermUsersManage,
+			webDeps.Groups.Get,
+		)
+		r.Put(
+			"/groups/{group_id}",
+			auth.PermUsersManage,
+			webDeps.Groups.Update,
+		)
+		r.Delete(
+			"/groups/{group_id}",
+			auth.PermUsersManage,
+			webDeps.Groups.Delete,
+		)
+		registerResourceRoutes(
+			r,
+			webDeps,
+			cfg.MaxBodyBytes,
+			webCfg.PublicOrigin,
+		)
+		registerEditorRoutes(r, webDeps, cfg.MaxBodyBytes, log)
+	})
 
 	return &Server{
 		srv: &http.Server{
@@ -342,7 +340,7 @@ func New(
 
 func serveOpenAPI(log *slog.Logger) http.HandlerFunc {
 	return func(w http.ResponseWriter, _ *http.Request) {
-		w.Header().Set("Content-Type", "application/yaml")
+		w.Header().Set(httplib.ContentType, "application/yaml")
 
 		if _, err := w.Write(openapi.Spec); err != nil {
 			log.Warn("write openapi spec", slog.Any("error", err))
@@ -350,13 +348,13 @@ func serveOpenAPI(log *slog.Logger) http.HandlerFunc {
 	}
 }
 
-func registerAuditRoutes(r *authmw.PermRouter, h *handlers.AuditHandler) {
+func registerAuditRoutes(r *common.PermRouter, h *handlers.AuditHandler) {
 	r.Get("/audit", auth.PermAuditRead, h.List)
 	r.Get("/audit/filter-options", auth.PermAuditRead, h.FilterOptions)
 }
 
 // registerLDAPMappingRoutes ограничивает операции с сопоставлениями правом users.manage.
-func registerLDAPMappingRoutes(r *authmw.PermRouter, h *handlers.UsersHandler) {
+func registerLDAPMappingRoutes(r *common.PermRouter, h *handlers.UsersHandler) {
 	r.Get("/ldap-mappings", auth.PermUsersManage, h.ListLDAPMappings)
 	r.Post("/ldap-mappings", auth.PermUsersManage, h.CreateLDAPMapping)
 	r.Get("/ldap-mappings/{id}", auth.PermUsersManage, h.GetLDAPMapping)
@@ -366,7 +364,7 @@ func registerLDAPMappingRoutes(r *authmw.PermRouter, h *handlers.UsersHandler) {
 }
 
 func registerEditorRoutes(
-	r *authmw.PermRouter, webDeps WebDeps, maxBody int64, log *slog.Logger,
+	r *common.PermRouter, webDeps WebDeps, maxBody int64, log *slog.Logger,
 ) {
 	r.Post(
 		"/editor/lua",
@@ -405,7 +403,7 @@ func registerEditorRoutes(
 }
 
 func registerConnectionRoutes(
-	r *authmw.PermRouter,
+	r *common.PermRouter,
 	h *handlers.ConnectionsHandler,
 ) {
 	const (
@@ -422,7 +420,7 @@ func registerConnectionRoutes(
 	r.Delete(detail, auth.PermConnectionsManage, h.Delete)
 }
 
-func registerSecretRoutes(r *authmw.PermRouter, h *handlers.SecretsHandler) {
+func registerSecretRoutes(r *common.PermRouter, h *handlers.SecretsHandler) {
 	const list, detail = "/secrets", "/secrets/{id}"
 
 	r.Get(list, auth.PermSecretsRead, h.List)
@@ -432,10 +430,10 @@ func registerSecretRoutes(r *authmw.PermRouter, h *handlers.SecretsHandler) {
 	r.Delete(detail, auth.PermSecretsManage, h.Delete)
 }
 
-func registerScriptRoutes(r *authmw.PermRouter, h *handlers.ScriptsHandler) {
+func registerScriptRoutes(r *common.PermRouter, h *handlers.ScriptsHandler) {
 	const list, detail = "/scripts", "/scripts/{id}"
 
-	r.Group("", func(r *authmw.PermRouter) {
+	r.Group("", func(r *common.PermRouter) {
 		r.Use(h.AuditDenied)
 		r.Get(list, auth.PermScriptsRead, h.List)
 		r.Get(detail, auth.PermScriptsRead, h.Get)
@@ -450,7 +448,7 @@ func registerScriptRoutes(r *authmw.PermRouter, h *handlers.ScriptsHandler) {
 }
 
 func registerSharedEntityRoutes(
-	r *authmw.PermRouter,
+	r *common.PermRouter,
 	h *handlers.SharedEntitiesHandler,
 ) {
 	const topics = "/chats/{id}/topics"
@@ -483,8 +481,8 @@ func registerSharedEntityRoutes(
 	}
 }
 
-func registerAlertRuleRoutes(
-	r *authmw.PermRouter,
+func RegisterAlertRuleRoutes(
+	r *common.PermRouter,
 	h *handlers.AlertRulesHandler,
 ) {
 	const list, detail = "/alert-rules", "/alert-rules/{id}"
@@ -509,7 +507,7 @@ func (s *Server) Router() *httplib.Router {
 
 // PermRoutes returns the registry of routes registered with a permission,
 // used by the role matrix tests.
-func (s *Server) PermRoutes() []authmw.PermRoute {
+func (s *Server) PermRoutes() []common.PermRoute {
 	return s.perms.Routes()
 }
 

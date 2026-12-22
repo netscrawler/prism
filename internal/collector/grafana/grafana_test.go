@@ -13,6 +13,7 @@ import (
 	"prism/internal/collector"
 	"prism/internal/connection"
 	"prism/internal/export/table"
+	"prism/internal/pkg/httplib"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -74,8 +75,8 @@ func TestPathAndBearer(t *testing.T) {
 	c := New(slog.Default())
 	req, _ := newTestSource(t, func(w http.ResponseWriter, r *http.Request) {
 		assert.Equal(t, "/api/prometheus/grafana/api/v1/rules", r.URL.Path)
-		assert.Equal(t, "Bearer secret", r.Header.Get("Authorization"))
-		assert.Equal(t, "application/json", r.Header.Get("Accept"))
+		assert.Equal(t, "Bearer secret", r.Header.Get(httplib.Authorization))
+		assert.Equal(t, "application/json", r.Header.Get(httplib.Accept))
 		rulesHandler(w, r)
 	})
 
@@ -94,7 +95,11 @@ func TestFetchSourceRedactsSnapshotToken(t *testing.T) {
 		http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			assert.Equal(t, "/api/prometheus/grafana/api/v1/rules", r.URL.Path)
 			calls.Add(1)
-			assert.Equal(t, "Bearer "+token, r.Header.Get("Authorization"))
+			assert.Equal(
+				t,
+				"Bearer "+token,
+				r.Header.Get(httplib.Authorization),
+			)
 			w.WriteHeader(http.StatusBadRequest)
 
 			prefix := "receiver showed " + token + " "
@@ -384,7 +389,7 @@ func TestFetchSourceModes(t *testing.T) {
 			assert.Equal(
 				t,
 				"Bearer snapshot-token",
-				r.Header.Get("Authorization"),
+				r.Header.Get(httplib.Authorization),
 			)
 
 			if r.URL.Path == "/api/annotations" {

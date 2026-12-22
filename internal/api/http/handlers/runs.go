@@ -1,14 +1,13 @@
 package handlers
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
-	jsonv2 "encoding/json/v2"
 	"errors"
 	"log/slog"
 	"net/http"
 
+	"prism/internal/api/http/common"
+	"prism/internal/api/http/dto"
 	httperrors "prism/internal/api/http/errors"
 	"prism/internal/artifact"
 	"prism/internal/models"
@@ -50,47 +49,8 @@ type runInput struct {
 	request runqueue.RunRequest
 }
 
-type runInputBody struct {
-	Mode           string                               `json:"mode"`
-	ReportRevision int64                                `json:"report_revision"`
-	Period         runValue[runPeriodBody]              `json:"period"`
-	Params         runValue[map[string]json.RawMessage] `json:"params"`
-	ExportNodes    runValue[[]string]                   `json:"export_nodes"`
-	Destination    runValue[*string]                    `json:"destination"`
-	Confirm        runValue[bool]                       `json:"confirm"`
-}
-
-type runPeriodBody struct {
-	Preset runValue[*string] `json:"preset"`
-	From   runValue[*string] `json:"from"`
-	To     runValue[*string] `json:"to"`
-}
-
-func (period runPeriodBody) request() *models.PeriodRequest {
-	return &models.PeriodRequest{
-		Preset: period.Preset.value,
-		From:   period.From.value,
-		To:     period.To.value,
-	}
-}
-
-type runValue[T any] struct {
-	value T
-	set   bool
-}
-
-func (v *runValue[T]) UnmarshalJSON(raw []byte) error {
-	if bytes.Equal(raw, []byte("null")) {
-		return errors.New("null is not allowed in a run request")
-	}
-
-	v.set = true
-
-	return jsonv2.Unmarshal(raw, &v.value, jsonv2.RejectUnknownMembers(true))
-}
-
 func runKey(w http.ResponseWriter, r *http.Request) (string, bool) {
-	keys := r.Header.Values("Idempotency-Key")
+	keys := r.Header.Values(httplib.IdempotencyKey)
 	if len(keys) != 1 || runqueue.ValidateIdempotencyKey(keys[0]) != nil {
 		httplib.NewHTTPError(http.StatusBadRequest, "bad_request", "Expected one valid Idempotency-Key").
 			WriteCtx(w, r)
@@ -105,12 +65,12 @@ func runKey(w http.ResponseWriter, r *http.Request) (string, bool) {
 func DecodeRunInput(maxBody int64) httplib.Middleware {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			id, ok := pathUUID(w, r, "id")
+			id, ok := common.PathUUID(w, r, common.PathID)
 			if !ok {
 				return
 			}
 
-			body, failure := httplib.Decode[runInputBody](r, maxBody)
+			body, failure := httplib.Decode[dto.RunRequest](r, maxBody)
 			if failure != nil {
 				failure.WriteCtx(w, r)
 
@@ -133,13 +93,13 @@ func DecodeRunInput(maxBody int64) httplib.Middleware {
 				ReportID:       id,
 				Mode:           body.Mode,
 				ReportRevision: body.ReportRevision,
-				Params:         body.Params.value,
-				ExportNodes:    body.ExportNodes.value,
-				Destination:    body.Destination.value,
-				Confirm:        body.Confirm.value,
+				Params:         body.Params.Value(),
+				ExportNodes:    body.ExportNodes.Value(),
+				Destination:    body.Destination.Value(),
+				Confirm:        body.Confirm.Value(),
 			}
-			if body.Period.set {
-				request.Period = body.Period.value.request()
+			if body.Period.IsSet() {
+				request.Period = body.Period.Value().Request()
 			}
 
 			ctx := context.WithValue(
@@ -184,7 +144,7 @@ func (h *RunsHandler) enqueueWeb(
 		response := runAdmissionError(err, request.ReportID)
 		switch response.Code {
 		case http.StatusTooManyRequests:
-			w.Header().Set("Retry-After", "5")
+			w.Header().Set(httplib.RetryAfter, "5")
 		case http.StatusInternalServerError:
 			h.log.ErrorContext(r.Context(), "accept report run failed")
 		}
@@ -203,11 +163,15 @@ func (h *RunsHandler) writeRunAccepted(
 	id uuid.UUID,
 ) {
 	statusURL := runStatusURL(id)
-	w.Header().Set("Location", statusURL)
-	respondJSON(w, r, h.log, http.StatusAccepted, struct {
-		RunID     uuid.UUID `json:"run_id"`
-		StatusURL string    `json:"status_url"`
-	}{RunID: id, StatusURL: statusURL}, "write accepted run")
+	w.Header().Set(httplib.Location, statusURL)
+	respondJSON(
+		w,
+		r,
+		h.log,
+		http.StatusAccepted,
+		dto.AcceptedRun{RunID: id, StatusURL: statusURL},
+		"write accepted run",
+	)
 }
 
 func runAdmissionError(err error, reportID uuid.UUID) *httplib.HTTPError {

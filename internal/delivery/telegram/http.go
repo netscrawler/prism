@@ -9,6 +9,7 @@ import (
 	"net/http"
 
 	"prism/internal/delivery/outcome"
+	"prism/internal/pkg/httplib"
 
 	"github.com/mymmrac/telego/telegoapi"
 )
@@ -32,7 +33,7 @@ func (h HTTPCaller) Call(
 		return nil, errors.New("invalid Telegram API request")
 	}
 
-	req.Header.Set(telegoapi.ContentTypeHeader, data.ContentType)
+	req.Header.Set(httplib.ContentType, data.ContentType)
 
 	resp, err := outcome.Request(h.Client, req)
 	if err != nil {

@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"sync"
 
+	"prism/internal/api/http/dto"
 	"prism/internal/auth"
 	"prism/internal/component"
 	"prism/internal/connection"
@@ -42,25 +43,9 @@ func NewEditorContractsHandler(
 	}
 }
 
-type outputRule struct {
-	Count       int    `json:"count"`
-	Declaration string `json:"declaration"`
-}
-
-type catalogComponent struct {
-	Name        string                   `json:"name"`
-	Kind        component.Kind           `json:"kind"`
-	Title       string                   `json:"title"`
-	Description string                   `json:"description"`
-	Properties  map[string]any           `json:"properties_schema"`
-	Inputs      component.InputRule      `json:"inputs"`
-	Outputs     outputRule               `json:"outputs"`
-	Connection  component.ConnectionRule `json:"connection"`
-}
-
 func buildComponentCatalog() []byte {
 	defs := component.All()
-	entries := make([]catalogComponent, 0, len(defs))
+	entries := make([]dto.CatalogComponent, 0, len(defs))
 
 	declarations := map[int]string{
 		-1: "properties.outputs",
@@ -72,14 +57,14 @@ func buildComponentCatalog() []byte {
 			def.Connection.Kinds = []connection.Kind{}
 		}
 
-		entries = append(entries, catalogComponent{
+		entries = append(entries, dto.CatalogComponent{
 			Name:        def.Name,
 			Kind:        def.Kind,
 			Title:       def.Title,
 			Description: def.Description,
 			Properties:  def.Schema(),
 			Inputs:      def.Inputs,
-			Outputs: outputRule{
+			Outputs: dto.ComponentOutputRule{
 				Count:       def.Outputs,
 				Declaration: declarations[def.Outputs],
 			},
@@ -117,7 +102,7 @@ func (h *EditorContractsHandler) writeContract(
 	contentType string,
 	data []byte,
 ) {
-	w.Header().Set("Content-Type", contentType)
+	w.Header().Set(httplib.ContentType, contentType)
 
 	if _, err := w.Write(data); err != nil {
 		h.log.WarnContext(
@@ -126,28 +111,6 @@ func (h *EditorContractsHandler) writeContract(
 			slog.Any("error", err),
 		)
 	}
-}
-
-type editorConnection struct {
-	Name string `json:"name"`
-	Kind string `json:"kind"`
-}
-
-type editorDictionaries struct {
-	HTTPSecrets       map[string][]string                   `json:"http_secrets"`
-	BlockFormats      map[layout.BlockType][]layout.Format  `json:"block_formats"`
-	Palette           []layout.PaletteColor                 `json:"palette"`
-	StylePresets      map[string]layout.StylePreset         `json:"style_presets"`
-	ConnectionSchemas map[connection.Kind]connection.Schema `json:"connection_schemas,omitempty"`
-	Connections       []editorConnection                    `json:"connections"`
-	ExportFormats     []string                              `json:"export_formats"`
-	RecipientTypes    []models.RecipientType                `json:"recipient_types"`
-	PeriodPresets     []models.PeriodName                   `json:"period_presets"`
-	Recipients        []string                              `json:"recipients"`
-	Chats             []string                              `json:"chats"`
-	Crons             []string                              `json:"crons"`
-	Scripts           []string                              `json:"scripts"`
-	Secrets           []string                              `json:"secrets"`
 }
 
 // Dictionaries возвращает справочные данные редактора.
@@ -179,11 +142,11 @@ func (h *EditorContractsHandler) Dictionaries(
 		return
 	}
 
-	dictionaries := editorDictionaries{
+	dictionaries := dto.EditorDictionaries{
 		BlockFormats:  layout.BlockFormats(),
 		Palette:       layout.Palette,
 		StylePresets:  layout.StylePresets,
-		Connections:   make([]editorConnection, 0, len(connections)),
+		Connections:   make([]dto.EditorConnection, 0, len(connections)),
 		HTTPSecrets:   make(map[string][]string),
 		ExportFormats: layout.OutputFormats(),
 		RecipientTypes: []models.RecipientType{
@@ -200,7 +163,7 @@ func (h *EditorContractsHandler) Dictionaries(
 	for _, c := range connections {
 		dictionaries.Connections = append(
 			dictionaries.Connections,
-			editorConnection{Name: c.Name, Kind: c.Kind},
+			dto.EditorConnection{Name: c.Name, Kind: c.Kind},
 		)
 		if c.Kind == string(connection.HTTP) {
 			dictionaries.HTTPSecrets[c.Name] = compatibleHTTPSecrets(

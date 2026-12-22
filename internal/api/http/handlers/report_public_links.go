@@ -2,41 +2,24 @@ package handlers
 
 import (
 	"context"
-	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"errors"
 	"net/http"
 	"time"
 
+	"prism/internal/api/http/common"
+	"prism/internal/api/http/dto"
 	"prism/internal/pkg/httplib"
 	"prism/internal/service"
-
-	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5/pgtype"
 )
 
 type publicLinkInputKey struct{}
-
-type publicLinkInput struct {
-	Confirm   bool           `json:"confirm"`
-	ExpiresAt jsontext.Value `json:"expires_at"`
-}
-
-type publicLinkItem struct {
-	ID          pgtype.UUID        `json:"id"`
-	AuthorID    pgtype.UUID        `json:"author_id"`
-	AuthorLogin *string            `json:"author_login"`
-	CreatedAt   pgtype.Timestamptz `json:"created_at"`
-	ExpiresAt   pgtype.Timestamptz `json:"expires_at"`
-	RevokedAt   pgtype.Timestamptz `json:"revoked_at"`
-	Status      string             `json:"status"`
-}
 
 // DecodePublicLinkInput проверяет тело запроса создания ссылки до аутентификации.
 func DecodePublicLinkInput(maxBody int64) httplib.Middleware {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			body := decodeReportActionBody[publicLinkInput](w, r, maxBody)
+			body := decodeReportActionBody[dto.PublicLinkRequest](w, r, maxBody)
 			if body == nil {
 				return
 			}
@@ -74,7 +57,7 @@ func (h *ReportsHandler) ListPublicLinks(
 	w http.ResponseWriter,
 	r *http.Request,
 ) {
-	id, ok := pathUUID(w, r, "id")
+	id, ok := common.PathUUID(w, r, common.PathID)
 	if !ok {
 		return
 	}
@@ -91,9 +74,9 @@ func (h *ReportsHandler) ListPublicLinks(
 		return
 	}
 
-	items := make([]publicLinkItem, 0, len(rows))
+	items := make([]dto.PublicLinkItem, 0, len(rows))
 	for _, row := range rows {
-		items = append(items, publicLinkItem{
+		items = append(items, dto.PublicLinkItem{
 			ID:          row.ID,
 			AuthorID:    row.AuthorID,
 			AuthorLogin: row.AuthorLogin,
@@ -104,9 +87,14 @@ func (h *ReportsHandler) ListPublicLinks(
 		})
 	}
 
-	respondJSON(w, r, h.log, http.StatusOK, struct {
-		Items []publicLinkItem `json:"items"`
-	}{Items: items}, "write public links list")
+	respondJSON(
+		w,
+		r,
+		h.log,
+		http.StatusOK,
+		dto.PublicLinkList{Items: items},
+		"write public links list",
+	)
 }
 
 // CreatePublicLink возвращает путь с токеном в ответе на создание ссылки.
@@ -114,7 +102,7 @@ func (h *ReportsHandler) CreatePublicLink(
 	w http.ResponseWriter,
 	r *http.Request,
 ) {
-	id, ok := pathUUID(w, r, "id")
+	id, ok := common.PathUUID(w, r, common.PathID)
 	if !ok {
 		return
 	}
@@ -143,28 +131,33 @@ func (h *ReportsHandler) CreatePublicLink(
 	case err != nil:
 		h.writeReportError(w, r, id, err)
 	default:
-		type download struct {
-			Format string `json:"format"`
-			URL    string `json:"url"`
-		}
-
 		path := "/api/v1/public/report/" + issued.Token
-		downloads := make([]download, 0, len(issued.Outputs))
+		downloads := make([]dto.PublicLinkDownload, 0, len(issued.Outputs))
 
 		for _, output := range issued.Outputs {
 			format := string(output.Format)
 
 			downloads = append(
 				downloads,
-				download{Format: format, URL: path + "?download=" + format},
+				dto.PublicLinkDownload{
+					Format: format,
+					URL:    path + "?download=" + format,
+				},
 			)
 		}
 
-		respondJSON(w, r, h.log, http.StatusCreated, struct {
-			ID        uuid.UUID  `json:"id"`
-			URL       string     `json:"url"`
-			Downloads []download `json:"downloads"`
-		}{ID: issued.ID, URL: path, Downloads: downloads}, "write created public link")
+		respondJSON(
+			w,
+			r,
+			h.log,
+			http.StatusCreated,
+			dto.CreatedPublicLink{
+				ID:        issued.ID,
+				URL:       path,
+				Downloads: downloads,
+			},
+			"write created public link",
+		)
 	}
 }
 
@@ -173,7 +166,7 @@ func (h *ReportsHandler) RevokePublicLink(
 	w http.ResponseWriter,
 	r *http.Request,
 ) {
-	id, ok := pathUUID(w, r, "id")
+	id, ok := common.PathUUID(w, r, common.PathID)
 	if !ok {
 		return
 	}

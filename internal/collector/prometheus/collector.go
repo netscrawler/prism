@@ -15,6 +15,7 @@ import (
 	"prism/internal/collector"
 	"prism/internal/connection"
 	"prism/internal/export/table"
+	"prism/internal/pkg/httplib"
 	"prism/internal/pkg/retry"
 	"prism/internal/pkg/secret"
 )
@@ -154,7 +155,7 @@ func (c *Collector) fetch(
 		return nil, fmt.Errorf("prometheus %s: %w", target, err)
 	}
 
-	req.Header.Set("Accept", "application/json")
+	req.Header.Set(httplib.Accept, "application/json")
 
 	if src.auth != nil {
 		src.auth(req)

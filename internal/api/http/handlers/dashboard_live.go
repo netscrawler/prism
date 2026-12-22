@@ -1,12 +1,13 @@
 package handlers
 
 import (
-	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
 	"time"
 
+	"prism/internal/api/http/common"
+	"prism/internal/api/http/dto"
 	"prism/internal/pkg/httplib"
 	"prism/internal/runqueue"
 	"prism/internal/service"
@@ -14,28 +15,18 @@ import (
 	"github.com/google/uuid"
 )
 
-type dashboardLiveInput struct {
-	Period runValue[runPeriodBody]              `json:"period"`
-	Params runValue[map[string]json.RawMessage] `json:"params"`
-}
-
-type dashboardLiveResponse struct {
-	Status    string    `json:"status"`
-	WaitID    string    `json:"wait_id,omitempty"`
-	ResultURL string    `json:"result_url,omitempty"`
-	NoData    bool      `json:"no_data,omitempty"`
-	RunID     uuid.UUID `json:"run_id,omitzero"`
-}
-
 // RefreshDashboard возвращает кешированный результат или ставит живой запрос в очередь.
 func (h *RunsHandler) RefreshDashboard(maxBodyBytes int64) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		reportID, ok := pathUUID(w, r, "id")
+		reportID, ok := common.PathUUID(w, r, common.PathID)
 		if !ok {
 			return
 		}
 
-		body, failure := httplib.Decode[dashboardLiveInput](r, maxBodyBytes)
+		body, failure := httplib.Decode[dto.DashboardLiveRequest](
+			r,
+			maxBodyBytes,
+		)
 		if failure != nil {
 			failure.WriteCtx(w, r)
 
@@ -44,13 +35,13 @@ func (h *RunsHandler) RefreshDashboard(maxBodyBytes int64) http.HandlerFunc {
 
 		request := runqueue.RunRequest{
 			ReportID: reportID,
-			Params:   body.Params.value,
+			Params:   body.Params.Value(),
 		}
-		if body.Period.set {
-			request.Period = body.Period.value.request()
+		if body.Period.IsSet() {
+			request.Period = body.Period.Value().Request()
 		}
 
-		nodeID := r.PathValue("node_id")
+		nodeID := r.PathValue(common.PathNodeID)
 
 		result, err := h.admission.EnqueueLive(r.Context(), request, nodeID)
 		if err != nil {
@@ -71,7 +62,7 @@ func (h *RunsHandler) writeLive(
 	result service.DashboardLiveAdmission,
 ) {
 	code := http.StatusOK
-	reply := dashboardLiveResponse{
+	reply := dto.DashboardLiveResponse{
 		Status: "ready", NoData: result.NoData, RunID: result.RunID,
 	}
 
@@ -114,7 +105,7 @@ func (h *RunsHandler) writeDashboardLiveError(
 	response := runAdmissionError(err, reportID)
 	switch response.Code {
 	case http.StatusTooManyRequests:
-		w.Header().Set("Retry-After", "5")
+		w.Header().Set(httplib.RetryAfter, "5")
 	case http.StatusInternalServerError:
 		h.log.ErrorContext(r.Context(), "accept dashboard live request failed")
 	}
@@ -132,12 +123,12 @@ func (h *ReportsHandler) GetLiveDashboard(
 		return
 	}
 
-	reportID, ok := pathUUID(w, r, "id")
+	reportID, ok := common.PathUUID(w, r, common.PathID)
 	if !ok {
 		return
 	}
 
-	resultID, ok := pathUUID(w, r, "result_id")
+	resultID, ok := common.PathUUID(w, r, common.PathResultID)
 	if !ok {
 		return
 	}
@@ -146,7 +137,7 @@ func (h *ReportsHandler) GetLiveDashboard(
 		r.Context(),
 		p,
 		reportID,
-		r.PathValue("node_id"),
+		r.PathValue(common.PathNodeID),
 		resultID,
 	)
 	if err != nil {

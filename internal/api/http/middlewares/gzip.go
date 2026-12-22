@@ -5,6 +5,8 @@ import (
 	"compress/gzip"
 	"net/http"
 	"strings"
+
+	"prism/internal/pkg/httplib"
 )
 
 // gzipResponseWriter сжимает тело HTTP-ответа через gzip.
@@ -23,7 +25,7 @@ func (w *gzipResponseWriter) Write(b []byte) (int, error) {
 
 // WriteHeader записывает HTTP-статус и сохраняет его для журнала.
 func (w *gzipResponseWriter) WriteHeader(status int) {
-	w.Header().Del("Content-Length")
+	w.Header().Del(httplib.ContentLength)
 	w.ResponseWriter.WriteHeader(status)
 }
 
@@ -31,14 +33,14 @@ func (w *gzipResponseWriter) WriteHeader(status int) {
 // Accept-Encoding: gzip.
 func (mw *MW) Gzip(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if !strings.Contains(r.Header.Get("Accept-Encoding"), "gzip") {
+		if !strings.Contains(r.Header.Get(httplib.AcceptEncoding), "gzip") {
 			next.ServeHTTP(w, r)
 
 			return
 		}
 
-		w.Header().Set("Content-Encoding", "gzip")
-		w.Header().Add("Vary", "Accept-Encoding")
+		w.Header().Set(httplib.ContentEncoding, "gzip")
+		w.Header().Add(httplib.Vary, httplib.AcceptEncoding)
 
 		gw := gzip.NewWriter(w)
 		defer gw.Close()

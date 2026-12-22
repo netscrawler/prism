@@ -43,18 +43,18 @@ func TestWriteDashboard(t *testing.T) {
 				WriteDashboard(rec, strings.NewReader(html), tt.hashes),
 			)
 
-			require.Equal(t, "text/html", rec.Header().Get("Content-Type"))
-			require.Equal(t, "inline", rec.Header().Get("Content-Disposition"))
+			require.Equal(t, "text/html", rec.Header().Get(ContentType))
+			require.Equal(t, "inline", rec.Header().Get(ContentDisposition))
 			require.Equal(
 				t,
 				"nosniff",
-				rec.Header().Get("X-Content-Type-Options"),
+				rec.Header().Get(XContentTypeOptions),
 			)
-			require.Equal(t, "no-store", rec.Header().Get("Cache-Control"))
+			require.Equal(t, "no-store", rec.Header().Get(CacheControl))
 			require.Equal(
 				t,
 				fmt.Sprintf(csp, tt.source),
-				rec.Header().Get("Content-Security-Policy"),
+				rec.Header().Get(ContentSecurityPolicy),
 			)
 			require.Equal(t, html, rec.Body.String())
 		})

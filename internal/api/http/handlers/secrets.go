@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"strings"
 
+	"prism/internal/api/http/common"
 	"prism/internal/api/http/dto"
 	httperrors "prism/internal/api/http/errors"
 	"prism/internal/deps"
@@ -45,28 +46,6 @@ func NewSecretsHandler(
 	}
 }
 
-type secretCreateRequest struct {
-	Name  string `json:"name"`
-	Host  string `json:"host"`
-	Value string `json:"value"`
-}
-
-type secretReplaceRequest struct {
-	Host  string `json:"host"`
-	Value string `json:"value"`
-}
-
-type secretResponse struct {
-	ID        uuid.UUID         `json:"id"`
-	Name      string            `json:"name"`
-	Host      string            `json:"host"`
-	Revision  int64             `json:"revision"`
-	UpdatedAt string            `json:"updated_at"`
-	UpdatedBy updateActor       `json:"updated_by"`
-	Usages    []connectionUsage `json:"usages"`
-	RunIDs    []uuid.UUID       `json:"run_ids,omitempty"`
-}
-
 // List возвращает страницу метаданных и места использования секретов.
 func (h *SecretsHandler) List(w http.ResponseWriter, r *http.Request) {
 	page, herr := httplib.ParsePage(r)
@@ -95,7 +74,7 @@ func (h *SecretsHandler) List(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	items := make([]secretResponse, len(details))
+	items := make([]dto.SecretResponse, len(details))
 	for i, detail := range details {
 		items[i] = secretDTO(detail)
 	}
@@ -112,7 +91,7 @@ func (h *SecretsHandler) List(w http.ResponseWriter, r *http.Request) {
 
 // Get возвращает метаданные одного секрета.
 func (h *SecretsHandler) Get(w http.ResponseWriter, r *http.Request) {
-	id, ok := pathUUID(w, r, "id")
+	id, ok := common.PathUUID(w, r, common.PathID)
 	if !ok {
 		return
 	}
@@ -129,7 +108,7 @@ func (h *SecretsHandler) Get(w http.ResponseWriter, r *http.Request) {
 
 // Create создаёт секрет с заданным именем, хостом и значением.
 func (h *SecretsHandler) Create(w http.ResponseWriter, r *http.Request) {
-	input, ok := decodeSecretRequest[secretCreateRequest](w, r, h.maxBody)
+	input, ok := decodeSecretRequest[dto.SecretCreateRequest](w, r, h.maxBody)
 	if !ok {
 		return
 	}
@@ -147,13 +126,13 @@ func (h *SecretsHandler) Create(w http.ResponseWriter, r *http.Request) {
 	}
 
 	w.Header().
-		Set("Location", r.URL.Path+"/"+uuid.UUID(detail.ID.Bytes).String())
+		Set(httplib.Location, r.URL.Path+"/"+uuid.UUID(detail.ID.Bytes).String())
 	h.writeDetail(w, r, http.StatusCreated, detail)
 }
 
 // Update заменяет хост и значение секрета.
 func (h *SecretsHandler) Update(w http.ResponseWriter, r *http.Request) {
-	input, ok := decodeSecretRequest[secretReplaceRequest](w, r, h.maxBody)
+	input, ok := decodeSecretRequest[dto.SecretReplaceRequest](w, r, h.maxBody)
 	if !ok {
 		return
 	}
@@ -195,7 +174,7 @@ func secretMutationTarget(
 	w http.ResponseWriter,
 	r *http.Request,
 ) (uuid.UUID, int64, bool) {
-	id, ok := pathUUID(w, r, "id")
+	id, ok := common.PathUUID(w, r, common.PathID)
 	if !ok {
 		return uuid.Nil, 0, false
 	}
@@ -242,25 +221,28 @@ func (h *SecretsHandler) writeDetail(
 ) {
 	item := secretDTO(detail)
 	w.Header().
-		Set("ETag", httplib.ETag(secretResource, item.ID.String(), item.Revision))
+		Set(httplib.HeaderETag, httplib.ETag(secretResource, item.ID.String(), item.Revision))
 	respondJSON(w, r, h.log, status, item, "write secret response")
 }
 
-func secretDTO(detail store.SecretDetails) secretResponse {
-	return secretResponse{
+func secretDTO(detail store.SecretDetails) dto.SecretResponse {
+	return dto.SecretResponse{
 		ID:        uuid.UUID(detail.ID.Bytes),
 		Name:      detail.Name,
 		Host:      detail.Host,
 		Revision:  detail.Revision,
 		UpdatedAt: detail.UpdatedAt.Time.UTC().Format(dto.TimeLayout),
-		UpdatedBy: updateActorFrom(detail.UpdatedByID, detail.UpdatedByLogin),
-		Usages:    secretReportUsages(detail.Usage),
-		RunIDs:    detail.RunIDs,
+		UpdatedBy: dto.UpdateActorFrom(
+			detail.UpdatedByID,
+			detail.UpdatedByLogin,
+		),
+		Usages: secretReportUsages(detail.Usage),
+		RunIDs: detail.RunIDs,
 	}
 }
 
-func secretReportUsages(usages []deps.SecretUsage) []connectionUsage {
-	items := make([]connectionUsage, 0)
+func secretReportUsages(usages []deps.SecretUsage) []dto.ConnectionUsage {
+	items := make([]dto.ConnectionUsage, 0)
 	index := make(map[uuid.UUID]int)
 
 	for _, usage := range usages {
@@ -268,7 +250,7 @@ func secretReportUsages(usages []deps.SecretUsage) []connectionUsage {
 		if !exists {
 			i = len(items)
 			index[usage.ReportID] = i
-			items = append(items, connectionUsage{
+			items = append(items, dto.ConnectionUsage{
 				ID:       usage.ReportID,
 				Name:     usage.ReportName,
 				Archived: usage.Archived,

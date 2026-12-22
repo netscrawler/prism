@@ -69,7 +69,7 @@ func newServer(
 // jsonReply создаёт обработчик с заданным JSON-ответом.
 func jsonReply(body string) http.HandlerFunc {
 	return func(w http.ResponseWriter, _ *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
+		w.Header().Set(httplib.ContentType, "application/json")
 
 		_, _ = w.Write([]byte(body))
 	}
@@ -106,12 +106,19 @@ func TestHeadersOverride(t *testing.T) {
 	var accept, extra string
 
 	srv, _ := newServer(t, func(w http.ResponseWriter, r *http.Request) {
-		accept, extra = r.Header.Get("Accept"), r.Header.Get("X-Extra")
+		accept, extra = r.Header.Get(
+			httplib.Accept,
+		), r.Header.Get(
+			httplib.XExtra,
+		)
 		jsonReply(`[]`)(w, r)
 	})
 	cfg := Config{
 		BaseURL: srv.URL,
-		Headers: map[string]string{"Accept": "text/csv", "X-Extra": "1"},
+		Headers: map[string]string{
+			httplib.Accept: "text/csv",
+			httplib.XExtra: "1",
+		},
 	}
 	c := New(nil)
 
@@ -174,7 +181,11 @@ func TestAuthFromConfig(t *testing.T) {
 			Config{Auth: "bearer", Token: "t0ken"},
 			func(t *testing.T, r *http.Request) {
 				t.Helper()
-				assert.Equal(t, "Bearer t0ken", r.Header.Get("Authorization"))
+				assert.Equal(
+					t,
+					"Bearer t0ken",
+					r.Header.Get(httplib.Authorization),
+				)
 			},
 		},
 		{
@@ -191,11 +202,11 @@ func TestAuthFromConfig(t *testing.T) {
 		},
 		{
 			"header",
-			Config{Auth: "header", AuthHeader: "X-Api-Key", Token: "k3y!"},
+			Config{Auth: "header", AuthHeader: httplib.XAPIKey, Token: "k3y!"},
 			func(t *testing.T, r *http.Request) {
 				t.Helper()
-				assert.Equal(t, "k3y!", r.Header.Get("X-Api-Key"))
-				assert.Empty(t, r.Header.Get("Authorization"))
+				assert.Equal(t, "k3y!", r.Header.Get(httplib.XAPIKey))
+				assert.Empty(t, r.Header.Get(httplib.Authorization))
 			},
 		},
 	}
@@ -241,7 +252,7 @@ func TestAuthFromSecret(t *testing.T) {
 	}{
 		{"default bearer", ``, "t0k", func(t *testing.T, r *http.Request) {
 			t.Helper()
-			assert.Equal(t, "Bearer t0k", r.Header.Get("Authorization"))
+			assert.Equal(t, "Bearer t0k", r.Header.Get(httplib.Authorization))
 		}},
 		{
 			"basic",
@@ -261,8 +272,8 @@ func TestAuthFromSecret(t *testing.T) {
 			"k3y",
 			func(t *testing.T, r *http.Request) {
 				t.Helper()
-				assert.Equal(t, "k3y", r.Header.Get("X-Api-Key"))
-				assert.Empty(t, r.Header.Get("Authorization"))
+				assert.Equal(t, "k3y", r.Header.Get(httplib.XAPIKey))
+				assert.Empty(t, r.Header.Get(httplib.Authorization))
 			},
 		},
 	}
@@ -365,7 +376,11 @@ func TestBasicAuthRedactedBeforeErrorTruncation(t *testing.T) {
 	const credential = "dTp6IQ==" // Строка Basic для тестовых учётных данных.
 
 	srv, _ := newServer(t, func(w http.ResponseWriter, r *http.Request) {
-		assert.Equal(t, "Basic "+credential, r.Header.Get("Authorization"))
+		assert.Equal(
+			t,
+			"Basic "+credential,
+			r.Header.Get(httplib.Authorization),
+		)
 		w.WriteHeader(http.StatusUnauthorized)
 
 		prefix := "receiver showed " + credential + " and z! "
@@ -432,7 +447,7 @@ func TestUnknownContentType(t *testing.T) {
 	t.Parallel()
 
 	srv, _ := newServer(t, func(w http.ResponseWriter, _ *http.Request) {
-		w.Header().Set("Content-Type", "text/html")
+		w.Header().Set(httplib.ContentType, "text/html")
 
 		_, _ = w.Write([]byte("<html>"))
 	})
@@ -610,9 +625,9 @@ func TestFetchSourceNamedSnapshot(t *testing.T) {
 		assert.Equal(
 			t,
 			"Bearer connection-token",
-			r.Header.Get("Authorization"),
+			r.Header.Get(httplib.Authorization),
 		)
-		assert.Equal(t, "application/json", r.Header.Get("Accept"))
+		assert.Equal(t, "application/json", r.Header.Get(httplib.Accept))
 
 		jsonReply(`[{"z":{"b":1,"a":null},"a":true}]`)(w, r)
 	})
@@ -624,7 +639,7 @@ func TestFetchSourceNamedSnapshot(t *testing.T) {
 				BaseURL: srv.URL + "/base",
 				Auth:    "bearer",
 				Token:   "connection-token",
-				Headers: map[string]string{"Accept": "text/csv"},
+				Headers: map[string]string{httplib.Accept: "text/csv"},
 			},
 		},
 		Query:   "/api/items",
@@ -658,7 +673,11 @@ func TestFetchSourceSecret(t *testing.T) {
 
 	_, err := c.FetchSource(t.Context(), req)
 	require.NoError(t, err)
-	require.Equal(t, "Bearer reader:password", (<-headers).Get("Authorization"))
+	require.Equal(
+		t,
+		"Bearer reader:password",
+		(<-headers).Get(httplib.Authorization),
+	)
 
 	req.Options = []byte(`{"auth":"basic"}`)
 	_, err = c.FetchSource(t.Context(), req)
@@ -666,7 +685,7 @@ func TestFetchSourceSecret(t *testing.T) {
 	require.Equal(
 		t,
 		"Basic cmVhZGVyOnBhc3N3b3Jk",
-		(<-headers).Get("Authorization"),
+		(<-headers).Get(httplib.Authorization),
 	)
 
 	req.CardUUID = ""
@@ -676,11 +695,11 @@ func TestFetchSourceSecret(t *testing.T) {
 		Config: Config{
 			BaseURL:    srv.URL,
 			Auth:       "header",
-			AuthHeader: "X-Legacy-Key",
+			AuthHeader: httplib.XLegacyKey,
 			Token:      "legacy-token",
 			Headers: map[string]string{
-				"Authorization": "old-token",
-				"X-Legacy-Key":  "old-token",
+				httplib.Authorization: "old-token",
+				httplib.XLegacyKey:    "old-token",
 			},
 		},
 	}
@@ -690,9 +709,9 @@ func TestFetchSourceSecret(t *testing.T) {
 	require.NoError(t, err)
 
 	got := <-headers
-	require.Equal(t, "reader:password", got.Get("X-Api-Key"))
-	require.Empty(t, got.Get("Authorization"))
-	require.Empty(t, got.Get("X-Legacy-Key"))
+	require.Equal(t, "reader:password", got.Get(httplib.XAPIKey))
+	require.Empty(t, got.Get(httplib.Authorization))
+	require.Empty(t, got.Get(httplib.XLegacyKey))
 
 	req.BoundSecret = &collectorpkg.SourceSecret{
 		Value: "queued-token",
@@ -700,7 +719,7 @@ func TestFetchSourceSecret(t *testing.T) {
 	}
 	_, err = c.FetchSource(t.Context(), req)
 	require.NoError(t, err)
-	require.Equal(t, "queued-token", (<-headers).Get("X-Api-Key"))
+	require.Equal(t, "queued-token", (<-headers).Get(httplib.XAPIKey))
 
 	req.BoundSecret = nil
 	req.Secret = "missing"

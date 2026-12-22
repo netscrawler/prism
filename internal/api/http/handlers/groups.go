@@ -4,6 +4,7 @@ import (
 	"log/slog"
 	"net/http"
 
+	"prism/internal/api/http/common"
 	"prism/internal/api/http/dto"
 	"prism/internal/auth"
 	"prism/internal/pkg/httplib"
@@ -126,7 +127,7 @@ func (h *GroupsHandler) Create(w http.ResponseWriter, r *http.Request) {
 func (h *GroupsHandler) Get(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 
-	id, ok := pathUUID(w, r, "group_id")
+	id, ok := common.PathUUID(w, r, common.PathGroupID)
 	if !ok {
 		return
 	}
@@ -138,7 +139,8 @@ func (h *GroupsHandler) Get(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	w.Header().Set("ETag", httplib.ETag("group", id.String(), g.Revision))
+	w.Header().
+		Set(httplib.HeaderETag, httplib.ETag("group", id.String(), g.Revision))
 
 	if err := httplib.RespondJSON(
 		w, http.StatusOK, dto.GroupFrom(g),
@@ -151,7 +153,7 @@ func (h *GroupsHandler) Get(w http.ResponseWriter, r *http.Request) {
 func (h *GroupsHandler) Update(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 
-	id, ok := pathUUID(w, r, "group_id")
+	id, ok := common.PathUUID(w, r, common.PathGroupID)
 	if !ok {
 		return
 	}
@@ -183,7 +185,8 @@ func (h *GroupsHandler) Update(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	w.Header().Set("ETag", httplib.ETag("group", id.String(), g.Revision))
+	w.Header().
+		Set(httplib.HeaderETag, httplib.ETag("group", id.String(), g.Revision))
 
 	if err := httplib.RespondJSON(
 		w, http.StatusOK, dto.GroupFrom(g),
@@ -196,7 +199,7 @@ func (h *GroupsHandler) Update(w http.ResponseWriter, r *http.Request) {
 func (h *GroupsHandler) Delete(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 
-	id, ok := pathUUID(w, r, "group_id")
+	id, ok := common.PathUUID(w, r, common.PathGroupID)
 	if !ok {
 		return
 	}

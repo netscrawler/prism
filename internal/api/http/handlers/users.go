@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"net/http"
 
+	"prism/internal/api/http/common"
 	"prism/internal/api/http/dto"
 	"prism/internal/api/http/errors"
 	"prism/internal/auth"
@@ -243,7 +244,7 @@ func parseGroupIDs(ids []string) ([]uuid.UUID, *httplib.HTTPError) {
 func (h *UsersHandler) Get(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 
-	id, ok := pathUUID(w, r, "user_id")
+	id, ok := common.PathUUID(w, r, common.PathUserID)
 	if !ok {
 		return
 	}
@@ -255,7 +256,8 @@ func (h *UsersHandler) Get(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	w.Header().Set("ETag", httplib.ETag("user", id.String(), acc.Revision))
+	w.Header().
+		Set(httplib.HeaderETag, httplib.ETag("user", id.String(), acc.Revision))
 
 	if err := httplib.RespondJSON(
 		w, http.StatusOK, dto.UserFrom(acc),
@@ -268,7 +270,7 @@ func (h *UsersHandler) Get(w http.ResponseWriter, r *http.Request) {
 func (h *UsersHandler) Update(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 
-	id, ok := pathUUID(w, r, "user_id")
+	id, ok := common.PathUUID(w, r, common.PathUserID)
 	if !ok {
 		return
 	}
@@ -329,7 +331,8 @@ func (h *UsersHandler) Update(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	w.Header().Set("ETag", httplib.ETag("user", id.String(), acc.Revision))
+	w.Header().
+		Set(httplib.HeaderETag, httplib.ETag("user", id.String(), acc.Revision))
 
 	if err := httplib.RespondJSON(
 		w, http.StatusOK, dto.UserFrom(acc),
@@ -342,7 +345,7 @@ func (h *UsersHandler) Update(w http.ResponseWriter, r *http.Request) {
 func (h *UsersHandler) Delete(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 
-	id, ok := pathUUID(w, r, "user_id")
+	id, ok := common.PathUUID(w, r, common.PathUserID)
 	if !ok {
 		return
 	}
@@ -360,7 +363,7 @@ func (h *UsersHandler) Delete(w http.ResponseWriter, r *http.Request) {
 func (h *UsersHandler) Unlock(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 
-	id, ok := pathUUID(w, r, "user_id")
+	id, ok := common.PathUUID(w, r, common.PathUserID)
 	if !ok {
 		return
 	}
@@ -378,7 +381,7 @@ func (h *UsersHandler) Unlock(w http.ResponseWriter, r *http.Request) {
 func (h *UsersHandler) EvictSessions(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 
-	id, ok := pathUUID(w, r, "user_id")
+	id, ok := common.PathUUID(w, r, common.PathUserID)
 	if !ok {
 		return
 	}
@@ -396,7 +399,7 @@ func (h *UsersHandler) EvictSessions(w http.ResponseWriter, r *http.Request) {
 func (h *UsersHandler) ListUserTokens(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 
-	id, ok := pathUUID(w, r, "user_id")
+	id, ok := common.PathUUID(w, r, common.PathUserID)
 	if !ok {
 		return
 	}
@@ -431,12 +434,12 @@ func (h *UsersHandler) ListUserTokens(w http.ResponseWriter, r *http.Request) {
 func (h *UsersHandler) RevokeUserToken(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 
-	id, ok := pathUUID(w, r, "user_id")
+	id, ok := common.PathUUID(w, r, common.PathUserID)
 	if !ok {
 		return
 	}
 
-	tokID, ok := pathUUID(w, r, "token_id")
+	tokID, ok := common.PathUUID(w, r, common.PathTokenID)
 	if !ok {
 		return
 	}

@@ -12,7 +12,7 @@ import (
 	"strings"
 	"time"
 
-	"prism/internal/api/http/authmw"
+	"prism/internal/api/http/common"
 	httperrors "prism/internal/api/http/errors"
 	"prism/internal/auth"
 	"prism/internal/export/layout"
@@ -30,7 +30,7 @@ func (h *Handler) GetGeneratedReportByToken(
 
 	return func(w http.ResponseWriter, r *http.Request) {
 		h.getGeneratedReportByToken(w, r, func() error {
-			if ok, retry := limiter.Allow(authmw.ClientIP(r, trusted)); !ok {
+			if ok, retry := limiter.Allow(httplib.ClientIP(r, trusted)); !ok {
 				return &service.PublicLinkRateLimitError{RetryAfter: retry}
 			}
 
@@ -44,11 +44,11 @@ func (h *Handler) getGeneratedReportByToken(
 	r *http.Request,
 	allow func() error,
 ) {
-	w.Header().Set("Referrer-Policy", "no-referrer")
-	w.Header().Set("Cache-Control", "no-store")
-	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.Header().Set(httplib.ReferrerPolicy, "no-referrer")
+	w.Header().Set(httplib.CacheControl, "no-store")
+	w.Header().Set(httplib.XContentTypeOptions, "nosniff")
 
-	hash, valid := publicTokenHash(r.PathValue("token"))
+	hash, valid := publicTokenHash(r.PathValue(common.PathToken))
 
 	var request service.PublicRequest
 
@@ -144,7 +144,7 @@ func (h *Handler) writePublicReportError(
 			WriteCtx(w, r)
 
 	case errors.Is(err, runqueue.ErrQueueFull):
-		w.Header().Set("Retry-After", "5")
+		w.Header().Set(httplib.RetryAfter, "5")
 		httplib.NewHTTPError(http.StatusTooManyRequests, "queue_full", "run queue is full").
 			WriteCtx(w, r)
 
@@ -175,7 +175,7 @@ func (h *Handler) writePublicReportError(
 			err,
 		); ok {
 			w.Header().
-				Set("Retry-After", strconv.Itoa(int(limit.RetryAfter/time.Second)))
+				Set(httplib.RetryAfter, strconv.Itoa(int(limit.RetryAfter/time.Second)))
 			httperrors.RateLimited().WriteCtx(w, r)
 
 			return

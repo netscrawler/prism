@@ -577,19 +577,19 @@ from data
 <tbody>
 <tr>
 <td><a href="../internal/api/http/" title="../internal/api/http/"><code>internal/api/http</code></a></td>
-<td><a href="../internal/api/http/server.go" title="../internal/api/http/server.go"><code>server.go</code></a> создаёт сервер, регистрирует общие и защищённые маршруты. <a href="../internal/api/http/report_write_routes.go" title="../internal/api/http/report_write_routes.go"><code>report_write_routes.go</code></a> связывает чтение, изменения, историю, публикации и дашборды.</td>
+<td><a href="../internal/api/http/server.go" title="../internal/api/http/server.go"><code>server.go</code></a> создаёт сервер, регистрирует общие и защищённые маршруты. <a href="../internal/api/http/report_routes.go" title="../internal/api/http/report_routes.go"><code>report_routes.go</code></a> связывает чтение, изменения, историю, публикации и дашборды.</td>
 </tr>
 <tr>
 <td><a href="../internal/pkg/httplib/" title="../internal/pkg/httplib/"><code>pkg/httplib</code></a></td>
-<td>Маршрутизатор, строгий разбор JSON, лимиты, страницы выборок, ETag, выдача файлов, HTML и HTTP-ошибок.</td>
+<td>Маршрутизатор, IP клиента за доверенными прокси, строгий разбор JSON, лимиты, страницы выборок, ETag, выдача файлов, HTML и HTTP-ошибок.</td>
 </tr>
 <tr>
 <td><a href="../internal/api/http/middlewares/" title="../internal/api/http/middlewares/"><code>api/http/middlewares</code></a></td>
-<td>Идентификатор запроса, перехват паник, метрики, трассировка, gzip, журналирование и <code>no-store</code> для групп маршрутов.</td>
+<td>Аутентификация, проверка сессии, обязательной смены пароля и CSRF. Идентификатор запроса, перехват паник, метрики, трассировка, gzip, журналирование и <code>no-store</code>.</td>
 </tr>
 <tr>
-<td><a href="../internal/api/http/authmw/" title="../internal/api/http/authmw/"><code>api/http/authmw</code></a></td>
-<td>Аутентификация, проверка обязательной смены пароля, ограничений на способ входа, CSRF и права маршрута. <code>PermRouter</code> хранит соответствие метода, пути и разрешения.</td>
+<td><a href="../internal/api/http/common/" title="../internal/api/http/common/"><code>api/http/common</code></a></td>
+<td>Общие проверки и данные HTTP-запроса, сессионные cookie и параметры пути. <code>PermRouter</code> связывает метод и путь с требуемым разрешением.</td>
 </tr>
 <tr>
 <td><a href="../internal/api/http/handlers/" title="../internal/api/http/handlers/"><code>api/http/handlers</code></a>, <a href="../internal/api/http/dto/" title="../internal/api/http/dto/"><code>dto</code></a>, <a href="../internal/api/http/errors/" title="../internal/api/http/errors/"><code>errors</code></a></td>
@@ -613,7 +613,7 @@ from data
 <p><a href="../frontend/src/shared/api/client.ts" title="../frontend/src/shared/api/client.ts">Клиент кабинета</a> принимает только свой origin и пути <code>/api/v1/</code>, отклоняет перенаправления, убирает <code>Authorization</code> и использует cookie. На изменяющие операции сессии добавляет <code>X-CSRF-Token</code>. Особый случай — <code>GET</code> вариантов параметра, который может поставить вычисление в очередь. Артефакты скачиваются как <code>Blob</code>, даже когда содержат HTML или CSV.</p>
 <p><a href="../internal/auth/" title="../internal/auth/"><code>internal/auth</code></a> проверяет локальные пароли, блокировки, сессии, API-токены, привязку Telegram и права. <a href="../internal/auth/ldap/" title="../internal/auth/ldap/"><code>auth/ldap</code></a> обращается к Active Directory и вычисляет роль, группы и полномочия по соответствиям GUID. <a href="../internal/auth/ldap_sync.go" title="../internal/auth/ldap_sync.go"><code>LDAPSync</code></a> обновляет права и отзывает устаревший доступ. Для удалённых учёток AD хранятся запреты повторного создания при входе.</p>
 <ol>
-<li><code>POST /auth/login</code> проходит ограничение частоты и проверку переданного <code>Origin</code>. <code>/auth/logout</code> сам разбирает cookie. Для остальных защищённых маршрутов <a href="../internal/api/http/authmw/authmw.go" title="../internal/api/http/authmw/authmw.go"><code>Authenticate</code></a> принимает cookie <strong>или</strong> Bearer-токен. При наличии обоих запрос отклоняется. У ряда действий, например выпуска токена, обязательна браузерная сессия.</li>
+<li><code>POST /auth/login</code> проходит ограничение частоты и проверку переданного <code>Origin</code>. <code>/auth/logout</code> сам разбирает cookie. Для остальных защищённых маршрутов <a href="../internal/api/http/middlewares/auth.go" title="../internal/api/http/middlewares/auth.go"><code>Authenticate</code></a> принимает cookie <strong>или</strong> Bearer-токен. При наличии обоих запрос отклоняется. У ряда действий, например выпуска токена, обязательна браузерная сессия.</li>
 <li>Проверяются состояние учётки и <a href="../internal/auth/matrix.go" title="../internal/auth/matrix.go">матрица прав</a>. <code>viewer</code> читает доступные отчёты, <code>editor</code> составляет отчёты и видит дополнительные данные, <code>admin</code> управляет учётками, подключениями и системой. Дополнительные права <code>manage_delivery</code> и <code>publish_reports</code> выдаются редактору по отдельности. У администратора есть оба.</li>
 <li>Для зрителя <a href="../migrations/init.sql/010_report_access.sql" title="../migrations/init.sql/010_report_access.sql"><code>report_visible_to</code></a> требует активный отчёт вне архива и либо <code>all_access</code>, либо пересечение групп отчёта и пользователя. В <a href="../internal/db/queries/report_read.sql" title="../internal/db/queries/report_read.sql">чтении каталога</a> у редактора и администратора отдельная ветка. У журнала, загрузки файла и публичной ссылки свои условия доступа.</li>
 <li><a href="../internal/auth/mutation_permission.go" title="../internal/auth/mutation_permission.go"><code>CheckMutationPermission</code></a> повторно читает права под блокировкой учётки в транзакции изменения. <a href="../internal/audit/" title="../internal/audit/"><code>internal/audit</code></a> связывает действие, объект, результат и исполнителя с идентификатором запроса. Для записи отчёта успешный аудит входит в ту же транзакцию, а отказ можно записать отдельно после отката.</li>

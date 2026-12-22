@@ -10,6 +10,7 @@ import (
 
 	"prism/internal/audit"
 	"prism/internal/db/sqlcgen"
+	"prism/internal/pkg/httplib"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgtype"
@@ -27,7 +28,9 @@ func TestUnsavedCheckAuditsCanceledRequestWithoutSecrets(t *testing.T) {
 
 	probe := httptest.NewServer(
 		http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
-			if got := r.Header.Get("Authorization"); got != "Bearer "+token {
+			if got := r.Header.Get(
+				httplib.Authorization,
+			); got != "Bearer "+token {
 				t.Errorf("unexpected authorization header")
 			}
 

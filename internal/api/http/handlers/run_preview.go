@@ -1,10 +1,10 @@
 package handlers
 
 import (
-	"encoding/json"
 	"errors"
 	"net/http"
 
+	"prism/internal/api/http/dto"
 	"prism/internal/models"
 	"prism/internal/pkg/httplib"
 	"prism/internal/runqueue"
@@ -12,19 +12,10 @@ import (
 	"github.com/google/uuid"
 )
 
-type previewInputBody struct {
-	Scope  runValue[string]                     `json:"scope"`
-	Mode   string                               `json:"mode"`
-	DSL    runValue[json.RawMessage]            `json:"dsl"`
-	NodeID string                               `json:"node_id"`
-	Period runValue[runPeriodBody]              `json:"period"`
-	Params runValue[map[string]json.RawMessage] `json:"params"`
-}
-
 // Preview принимает задание на предпросмотр узла.
 func (h *RunsHandler) Preview(maxBody int64) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		body, failure := httplib.Decode[previewInputBody](r, maxBody)
+		body, failure := httplib.Decode[dto.RunPreviewRequest](r, maxBody)
 		if failure != nil {
 			failure.WriteCtx(w, r)
 
@@ -36,7 +27,7 @@ func (h *RunsHandler) Preview(maxBody int64) http.HandlerFunc {
 			return
 		}
 
-		if body.Mode != string(models.RunKindPreview) || !body.DSL.set ||
+		if body.Mode != string(models.RunKindPreview) || !body.DSL.IsSet() ||
 			body.NodeID == "" {
 			httplib.NewHTTPError(http.StatusBadRequest, "bad_request", "Expected mode preview, DSL and node_id").
 				WriteCtx(w, r)
@@ -44,7 +35,7 @@ func (h *RunsHandler) Preview(maxBody int64) http.HandlerFunc {
 			return
 		}
 
-		if body.Scope.set && body.Scope.value != "branch" {
+		if body.Scope.IsSet() && body.Scope.Value() != "branch" {
 			httplib.NewHTTPError(http.StatusBadRequest, "bad_request", "Expected scope branch").
 				WriteCtx(w, r)
 
@@ -62,13 +53,13 @@ func (h *RunsHandler) Preview(maxBody int64) http.HandlerFunc {
 
 		request := runqueue.RunRequest{
 			Mode:        body.Mode,
-			Scope:       body.Scope.value,
-			DSL:         body.DSL.value,
+			Scope:       body.Scope.Value(),
+			DSL:         body.DSL.Value(),
 			PreviewNode: body.NodeID,
-			Params:      body.Params.value,
+			Params:      body.Params.Value(),
 		}
-		if body.Period.set {
-			request.Period = body.Period.value.request()
+		if body.Period.IsSet() {
+			request.Period = body.Period.Value().Request()
 		}
 
 		id, err := h.admission.EnqueuePreview(r.Context(), key, request)
@@ -88,7 +79,7 @@ func (h *RunsHandler) Preview(maxBody int64) http.HandlerFunc {
 			)
 
 		case response.Code == http.StatusTooManyRequests:
-			w.Header().Set("Retry-After", "5")
+			w.Header().Set(httplib.RetryAfter, "5")
 		case response.Code == http.StatusInternalServerError:
 			h.log.ErrorContext(r.Context(), "accept node preview failed")
 		}

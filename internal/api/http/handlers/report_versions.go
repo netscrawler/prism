@@ -2,12 +2,10 @@ package handlers
 
 import (
 	"context"
-	"encoding/json"
-	"encoding/json/jsontext"
 	"net/http"
 	"net/url"
-	"strconv"
 
+	"prism/internal/api/http/common"
 	"prism/internal/api/http/dto"
 	"prism/internal/auth"
 	"prism/internal/db/sqlcgen"
@@ -15,36 +13,7 @@ import (
 	"prism/internal/pkg/httplib"
 
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5/pgtype"
 )
-
-type reportVersionMetadata struct {
-	Version   int32       `json:"version"`
-	Author    updateActor `json:"author"`
-	CreatedAt string      `json:"created_at"`
-	Comment   *string     `json:"comment"`
-}
-
-func versionMetadata(
-	version int32,
-	authorID pgtype.UUID,
-	authorLogin string,
-	createdAt pgtype.Timestamptz,
-	comment *string,
-) reportVersionMetadata {
-	return reportVersionMetadata{
-		Version:   version,
-		Author:    updateActorFrom(authorID, authorLogin),
-		CreatedAt: createdAt.Time.UTC().Format(dto.TimeLayout),
-		Comment:   comment,
-	}
-}
-
-type reportVersion struct {
-	reportVersionMetadata
-
-	DSL json.RawMessage `json:"dsl"`
-}
 
 type reportRollbackInput struct {
 	version int32
@@ -55,14 +24,12 @@ type reportRollbackKey struct{}
 
 // DecodeReportRollback проверяет тело запроса отката до аутентификации.
 func DecodeReportRollback(maxBody int64) httplib.Middleware {
-	type payload struct {
-		Version int32          `json:"version"`
-		Comment jsontext.Value `json:"comment"`
-	}
-
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			body, failure := httplib.Decode[payload](r, maxBody)
+			body, failure := httplib.Decode[dto.ReportRollbackRequest](
+				r,
+				maxBody,
+			)
 			if failure != nil {
 				failure.WriteCtx(w, r)
 
@@ -70,7 +37,7 @@ func DecodeReportRollback(maxBody int64) httplib.Middleware {
 			}
 
 			if body.Version < 1 {
-				invalidReportVersion().WriteCtx(w, r)
+				common.InvalidVersion().WriteCtx(w, r)
 
 				return
 			}
@@ -112,7 +79,7 @@ func (h *ReportsHandler) checkReportVisible(
 	r *http.Request,
 	p auth.Principal,
 ) bool {
-	id, ok := pathUUID(w, r, "id")
+	id, ok := common.PathUUID(w, r, common.PathID)
 	if !ok {
 		return false
 	}
@@ -128,7 +95,7 @@ func (h *ReportsHandler) checkReportVisible(
 
 // ListVersions возвращает страницу метаданных версий отчёта.
 func (h *ReportsHandler) ListVersions(w http.ResponseWriter, r *http.Request) {
-	id, ok := pathUUID(w, r, "id")
+	id, ok := common.PathUUID(w, r, common.PathID)
 	if !ok {
 		return
 	}
@@ -170,11 +137,11 @@ func (h *ReportsHandler) ListVersions(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	items := make([]reportVersionMetadata, 0, len(rows))
+	items := make([]dto.ReportVersionMetadata, 0, len(rows))
 	for _, row := range rows {
 		items = append(
 			items,
-			versionMetadata(
+			dto.VersionMetadata(
 				row.Version,
 				row.AuthorID,
 				row.AuthorLogin,
@@ -196,15 +163,13 @@ func (h *ReportsHandler) ListVersions(w http.ResponseWriter, r *http.Request) {
 
 // GetVersion возвращает снимок запрошенной версии отчёта.
 func (h *ReportsHandler) GetVersion(w http.ResponseWriter, r *http.Request) {
-	id, ok := pathUUID(w, r, "id")
+	id, ok := common.PathUUID(w, r, common.PathID)
 	if !ok {
 		return
 	}
 
-	version, ok := parseReportVersion(r.PathValue("version"))
+	version, ok := common.ReadPathVersion(w, r)
 	if !ok {
-		invalidReportVersion().WriteCtx(w, r)
-
 		return
 	}
 
@@ -213,8 +178,8 @@ func (h *ReportsHandler) GetVersion(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	snapshot := reportVersion{
-		reportVersionMetadata: versionMetadata(
+	snapshot := dto.ReportVersion{
+		ReportVersionMetadata: dto.VersionMetadata(
 			row.Version,
 			row.AuthorID,
 			row.AuthorLogin,
@@ -228,7 +193,7 @@ func (h *ReportsHandler) GetVersion(w http.ResponseWriter, r *http.Request) {
 
 // DiffVersions возвращает изменения DSL между двумя версиями отчёта.
 func (h *ReportsHandler) DiffVersions(w http.ResponseWriter, r *http.Request) {
-	id, ok := pathUUID(w, r, "id")
+	id, ok := common.PathUUID(w, r, common.PathID)
 	if !ok {
 		return
 	}
@@ -306,8 +271,8 @@ func (h *ReportsHandler) Rollback(w http.ResponseWriter, r *http.Request) {
 // versionRange читает ровно по одному номеру каждой из сравниваемых версий.
 func versionRange(w http.ResponseWriter, r *http.Request) (int32, int32, bool) {
 	query, err := url.ParseQuery(r.URL.RawQuery)
-	from, fromOK := parseReportVersion(query.Get("from"))
-	to, toOK := parseReportVersion(query.Get("to"))
+	from, fromOK := common.ParseVersion(query.Get("from"))
+	to, toOK := common.ParseVersion(query.Get("to"))
 
 	if err != nil || len(query) != 2 || len(query["from"]) != 1 ||
 		len(query["to"]) != 1 ||
@@ -321,18 +286,4 @@ func versionRange(w http.ResponseWriter, r *http.Request) (int32, int32, bool) {
 	}
 
 	return from, to, true
-}
-
-func parseReportVersion(s string) (int32, bool) {
-	number, err := strconv.ParseInt(s, 10, 32)
-
-	return int32(number), err == nil && number > 0
-}
-
-func invalidReportVersion() *httplib.HTTPError {
-	return httplib.NewHTTPError(
-		http.StatusBadRequest,
-		"invalid_version",
-		"version must be a positive 32-bit integer",
-	)
 }

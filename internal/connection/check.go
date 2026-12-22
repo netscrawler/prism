@@ -113,7 +113,10 @@ func (kind Kind) test(
 			AppMetricaApplicationsURL,
 			"",
 			func(req *http.Request) {
-				req.Header.Set("Authorization", "OAuth "+c.OAuthToken.Value())
+				req.Header.Set(
+					httplib.Authorization,
+					"OAuth "+c.OAuthToken.Value(),
+				)
 			},
 		)
 
@@ -190,7 +193,7 @@ func checkPrometheus(
 }
 
 func bearerCheckAuth(token secret.String) func(*http.Request) {
-	return func(req *http.Request) { req.Header.Set("Authorization", "Bearer "+token.Value()) }
+	return func(req *http.Request) { req.Header.Set(httplib.Authorization, "Bearer "+token.Value()) }
 }
 
 func checkTransportError(err error) error {

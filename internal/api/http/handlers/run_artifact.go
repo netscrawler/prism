@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"prism/internal/api/http/common"
 	"prism/internal/artifact"
 	"prism/internal/auth"
 	"prism/internal/db/sqlcgen"
@@ -26,12 +27,12 @@ func runStatusURL(id uuid.UUID) string {
 
 // DownloadArtifact streams a stored result after checking current access.
 func (h *RunsHandler) DownloadArtifact(w http.ResponseWriter, r *http.Request) {
-	runID, ok := pathUUID(w, r, "id")
+	runID, ok := common.PathUUID(w, r, common.PathID)
 	if !ok {
 		return
 	}
 
-	artifactID, ok := pathUUID(w, r, "artifact_id")
+	artifactID, ok := common.PathUUID(w, r, common.PathArtifactID)
 	if !ok {
 		return
 	}
@@ -151,15 +152,15 @@ func (h *RunsHandler) streamArtifact(
 
 	if contentType == "text/html" {
 		header.Set(
-			"X-Prism-Chart-Hashes",
+			httplib.XPrismChartHashes,
 			strings.Join(html.TrustedChartHashes(), " "),
 		)
 	}
 
-	header.Set("Content-Disposition", disposition)
-	header.Set("Content-Type", mime.FormatMediaType(contentType, params))
-	header.Set("Content-Length", strconv.FormatInt(metadata.SizeBytes, 10))
-	header.Set("X-Content-Type-Options", "nosniff")
+	header.Set(httplib.ContentDisposition, disposition)
+	header.Set(httplib.ContentType, mime.FormatMediaType(contentType, params))
+	header.Set(httplib.ContentLength, strconv.FormatInt(metadata.SizeBytes, 10))
+	header.Set(httplib.XContentTypeOptions, "nosniff")
 	w.WriteHeader(http.StatusOK)
 
 	if r.Method == http.MethodHead {

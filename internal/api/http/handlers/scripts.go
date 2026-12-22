@@ -1,7 +1,6 @@
 package handlers
 
 import (
-	"encoding/json/jsontext"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -10,6 +9,8 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"prism/internal/api/http/common"
+	"prism/internal/api/http/dto"
 	httperrors "prism/internal/api/http/errors"
 	"prism/internal/auth"
 	"prism/internal/models"
@@ -72,56 +73,6 @@ func scriptRouteAccess(r *http.Request) (auth.Perm, string) {
 	}
 }
 
-type scriptMetadata struct {
-	ID       uuid.UUID `json:"id"`
-	Name     string    `json:"name"`
-	Revision int64     `json:"revision"`
-}
-
-type scriptUsage struct {
-	ReportID   uuid.UUID `json:"report_id"`
-	ReportName string    `json:"report_name"`
-	Archived   bool      `json:"archived"`
-}
-
-type scriptListItem struct {
-	scriptMetadata
-
-	Usage []scriptUsage `json:"usage"`
-}
-
-type scriptWithCode struct {
-	scriptMetadata
-
-	Code string `json:"code"`
-}
-
-type scriptDetail struct {
-	scriptListItem
-
-	Code string `json:"code"`
-}
-
-func scriptMetadataFrom(item service.Script) scriptMetadata {
-	return scriptMetadata{ID: item.ID, Name: item.Name, Revision: item.Revision}
-}
-
-func scriptListItemFrom(item service.Script) scriptListItem {
-	usages := make([]scriptUsage, 0, len(item.Usage))
-	for _, row := range item.Usage {
-		usages = append(usages, scriptUsage{
-			ReportID:   row.ReportID,
-			ReportName: row.ReportName,
-			Archived:   row.Archived,
-		})
-	}
-
-	return scriptListItem{
-		scriptMetadata: scriptMetadataFrom(item),
-		Usage:          usages,
-	}
-}
-
 // List возвращает страницу Lua-скриптов с местами использования.
 func (h *ScriptsHandler) List(w http.ResponseWriter, r *http.Request) {
 	page, ok := scriptPage(w, r, true)
@@ -150,9 +101,9 @@ func (h *ScriptsHandler) List(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	items := make([]scriptListItem, 0, len(rows))
+	items := make([]dto.ScriptListItem, 0, len(rows))
 	for _, row := range rows {
-		items = append(items, scriptListItemFrom(row))
+		items = append(items, dto.ScriptListItemFrom(row))
 	}
 
 	respondJSON(
@@ -167,7 +118,7 @@ func (h *ScriptsHandler) List(w http.ResponseWriter, r *http.Request) {
 
 // Get возвращает исходный код Lua-скрипта, места использования и ETag.
 func (h *ScriptsHandler) Get(w http.ResponseWriter, r *http.Request) {
-	id, ok := pathUUID(w, r, "id")
+	id, ok := common.PathUUID(w, r, common.PathID)
 	if !ok {
 		return
 	}
@@ -180,9 +131,9 @@ func (h *ScriptsHandler) Get(w http.ResponseWriter, r *http.Request) {
 	}
 
 	w.Header().
-		Set("ETag", httplib.ETag(scriptResource, id.String(), item.Revision))
-	respondJSON(w, r, h.log, http.StatusOK, scriptDetail{
-		scriptListItem: scriptListItemFrom(item), Code: item.Code,
+		Set(httplib.HeaderETag, httplib.ETag(scriptResource, id.String(), item.Revision))
+	respondJSON(w, r, h.log, http.StatusOK, dto.ScriptDetail{
+		ScriptListItem: dto.ScriptListItemFrom(item), Code: item.Code,
 	}, "write script")
 }
 
@@ -200,7 +151,7 @@ func (h *ScriptsHandler) Create(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	w.Header().Set("Location", r.URL.Path+"/"+item.ID.String())
+	w.Header().Set(httplib.Location, r.URL.Path+"/"+item.ID.String())
 	h.writeScript(w, r, http.StatusCreated, item)
 }
 
@@ -249,9 +200,9 @@ func (h *ScriptsHandler) writeScript(
 	item service.Script,
 ) {
 	w.Header().
-		Set("ETag", httplib.ETag(scriptResource, item.ID.String(), item.Revision))
-	respondJSON(w, r, h.log, status, scriptWithCode{
-		scriptMetadata: scriptMetadataFrom(item), Code: item.Code,
+		Set(httplib.HeaderETag, httplib.ETag(scriptResource, item.ID.String(), item.Revision))
+	respondJSON(w, r, h.log, status, dto.ScriptWithCode{
+		ScriptMetadata: dto.ScriptMetadataFrom(item), Code: item.Code,
 	}, "write script")
 }
 
@@ -259,13 +210,7 @@ func (h *ScriptsHandler) decodeInput(
 	w http.ResponseWriter,
 	r *http.Request,
 ) (service.ScriptInput, bool) {
-	type payload struct {
-		Name    string         `json:"name"`
-		Code    *string        `json:"code"`
-		Comment jsontext.Value `json:"comment"`
-	}
-
-	body, ok := decodeScriptBody[payload](w, r, h.maxBody)
+	body, ok := decodeScriptBody[dto.ScriptWriteRequest](w, r, h.maxBody)
 	if !ok {
 		return service.ScriptInput{}, false
 	}
@@ -320,7 +265,7 @@ func scriptMutationTarget(
 	w http.ResponseWriter,
 	r *http.Request,
 ) (uuid.UUID, int64, bool) {
-	id, ok := pathUUID(w, r, "id")
+	id, ok := common.PathUUID(w, r, common.PathID)
 	if !ok {
 		return uuid.Nil, 0, false
 	}

@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"prism/internal/db/sqlcgen"
+	"prism/internal/pkg/httplib"
 	"prism/internal/pkg/secret"
 
 	"github.com/google/uuid"
@@ -164,9 +165,9 @@ func TestServiceGetRejectsCredentialsInPublicProperties(t *testing.T) {
 
 	key := connectionKey{kind: HTTP, name: "legacy"}
 	headers := map[string]string{
-		"Accept":        "application/json",
-		"Authorization": password,
-		"x-token":       password,
+		httplib.Accept:        "application/json",
+		httplib.Authorization: password,
+		"x-token":             password,
 	}
 	id := uuid.New()
 	entry := Entry{
@@ -175,7 +176,7 @@ func TestServiceGetRejectsCredentialsInPublicProperties(t *testing.T) {
 		Name: key.name,
 		Config: HTTPConfig{
 			BaseURL:    "https://user:" + password + "@example.test",
-			AuthHeader: "X-Token",
+			AuthHeader: httplib.XToken,
 			Headers:    headers,
 		},
 	}

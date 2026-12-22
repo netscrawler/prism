@@ -50,8 +50,8 @@ func File(
 		disposition = "attachment"
 	}
 
-	w.Header().Set("Content-Type", cfg.contentType)
-	w.Header().Set("Content-Disposition", disposition)
+	w.Header().Set(ContentType, cfg.contentType)
+	w.Header().Set(ContentDisposition, disposition)
 
 	if _, err := io.Copy(w, r); err != nil {
 		slog.Error("write download", slog.Any("error", err))

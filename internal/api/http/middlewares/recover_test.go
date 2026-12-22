@@ -7,6 +7,8 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"prism/internal/pkg/httplib"
 )
 
 // TestMW_RecoverMiddleware_ReturnsInternalServerErrorAndDoesNotLogHeaders проверяет ответ 500 и отсутствие заголовков в журнале после паники.
@@ -26,7 +28,7 @@ func TestMW_RecoverMiddleware_ReturnsInternalServerErrorAndDoesNotLogHeaders(
 	)
 
 	req := httptest.NewRequest(http.MethodGet, "/report", http.NoBody)
-	req.Header.Set("Authorization", "Bearer secret-token")
+	req.Header.Set(httplib.Authorization, "Bearer secret-token")
 
 	rec := httptest.NewRecorder()
 

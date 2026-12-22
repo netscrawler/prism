@@ -123,10 +123,10 @@ func (e *HTTPError) WriteCtx(w http.ResponseWriter, r *http.Request) {
 
 	out.RequestID = RequestIDFrom(r.Context())
 
-	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set(ContentType, "application/json")
 
 	if out.ETag != "" {
-		w.Header().Set("ETag", out.ETag)
+		w.Header().Set(HeaderETag, out.ETag)
 	}
 
 	w.WriteHeader(out.Code)

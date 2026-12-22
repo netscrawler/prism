@@ -4,7 +4,7 @@ import (
 	"log/slog"
 	"net/http"
 
-	"prism/internal/api/http/authmw"
+	"prism/internal/api/http/common"
 	"prism/internal/api/http/dto"
 	"prism/internal/api/http/errors"
 	"prism/internal/auth"
@@ -45,14 +45,14 @@ func (h *AuthHandler) Logout(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if !authmw.CheckCSRF(r, p, h.origin) {
-		authmw.ErrCSRF.WriteCtx(w, r)
+	if !common.CheckCSRF(r, p, h.origin) {
+		common.ErrCSRF.WriteCtx(w, r)
 
 		return
 	}
 
 	if _, err := h.sessions.Delete(
-		authmw.WithSession(
+		common.WithSession(
 			r,
 			p,
 			h.trusted,
@@ -72,7 +72,7 @@ func (h *AuthHandler) Logout(w http.ResponseWriter, r *http.Request) {
 
 // noContent записывает успешный ответ без тела.
 func (h *AuthHandler) noContent(w http.ResponseWriter) {
-	http.SetCookie(w, authmw.ClearSessionCookie(h.cookieSecure))
+	http.SetCookie(w, common.ClearSessionCookie(h.cookieSecure))
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -159,7 +159,7 @@ func (h *AuthHandler) DeleteSession(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	id, ok := pathUUID(w, r, "session_id")
+	id, ok := common.PathUUID(w, r, common.PathSessionID)
 	if !ok {
 		return
 	}
@@ -179,7 +179,7 @@ func (h *AuthHandler) DeleteSession(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if id == p.SessionID {
-		http.SetCookie(w, authmw.ClearSessionCookie(h.cookieSecure))
+		http.SetCookie(w, common.ClearSessionCookie(h.cookieSecure))
 	}
 
 	w.WriteHeader(http.StatusNoContent)

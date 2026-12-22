@@ -6,7 +6,8 @@ import (
 	"net/http"
 	"time"
 
-	"prism/internal/api/http/authmw"
+	"prism/internal/api/http/common"
+	"prism/internal/api/http/dto"
 	"prism/internal/db/sqlcgen"
 	"prism/internal/pkg/httplib"
 	"prism/internal/service"
@@ -22,13 +23,13 @@ func (h *RunsHandler) ParameterOptions(publicOrigin string) http.HandlerFunc {
 			return
 		}
 
-		if !authmw.CheckCSRF(r, p, publicOrigin) {
-			authmw.ErrCSRF.WriteCtx(w, r)
+		if !common.CheckCSRF(r, p, publicOrigin) {
+			common.ErrCSRF.WriteCtx(w, r)
 
 			return
 		}
 
-		reportID, ok := pathUUID(w, r, "id")
+		reportID, ok := common.PathUUID(w, r, common.PathID)
 		if !ok {
 			return
 		}
@@ -43,7 +44,7 @@ func (h *RunsHandler) ParameterOptions(publicOrigin string) http.HandlerFunc {
 		result, err := h.admission.ParameterOptions(
 			ctx,
 			reportID,
-			r.PathValue("name"),
+			r.PathValue(common.PathName),
 		)
 		if err != nil {
 			if ctx.Err() == nil {
@@ -54,11 +55,18 @@ func (h *RunsHandler) ParameterOptions(publicOrigin string) http.HandlerFunc {
 		}
 
 		if result.WaitID != "" {
-			respondJSON(w, r, h.log, http.StatusAccepted, dashboardLiveResponse{
-				Status: "refreshing",
-				WaitID: result.WaitID,
-				RunID:  result.RunID,
-			}, "write options response")
+			respondJSON(
+				w,
+				r,
+				h.log,
+				http.StatusAccepted,
+				dto.DashboardLiveResponse{
+					Status: "refreshing",
+					WaitID: result.WaitID,
+					RunID:  result.RunID,
+				},
+				"write options response",
+			)
 
 			return
 		}
@@ -83,9 +91,9 @@ func (h *RunsHandler) writeOptions(
 
 	defer file.Close()
 
-	w.Header().Set("Content-Type", "application/json")
-	w.Header().Set("Content-Disposition", "inline")
-	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.Header().Set(httplib.ContentType, "application/json")
+	w.Header().Set(httplib.ContentDisposition, "inline")
+	w.Header().Set(httplib.XContentTypeOptions, "nosniff")
 
 	if _, err := io.Copy(w, file); err != nil && ctx.Err() == nil {
 		h.log.WarnContext(ctx, "stream parameter options failed")

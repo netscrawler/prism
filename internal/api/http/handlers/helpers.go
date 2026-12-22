@@ -6,26 +6,7 @@ import (
 
 	"prism/internal/auth"
 	"prism/internal/pkg/httplib"
-
-	"github.com/google/uuid"
 )
-
-// pathUUID reads a UUID path value. Invalid IDs deliberately look like absent
-// resources, so callers do not disclose whether a resource exists.
-func pathUUID(
-	w http.ResponseWriter,
-	r *http.Request,
-	name string,
-) (uuid.UUID, bool) {
-	id, err := uuid.Parse(r.PathValue(name))
-	if err != nil {
-		httplib.ErrNotFound.WriteCtx(w, r)
-
-		return uuid.Nil, false
-	}
-
-	return id, true
-}
 
 // principal получает авторизованного пользователя из запроса.
 func principal(w http.ResponseWriter, r *http.Request) (auth.Principal, bool) {

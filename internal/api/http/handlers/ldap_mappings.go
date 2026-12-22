@@ -4,6 +4,8 @@ import (
 	"log/slog"
 	"net/http"
 
+	"prism/internal/api/http/common"
+	"prism/internal/api/http/dto"
 	"prism/internal/auth"
 	"prism/internal/pkg/httplib"
 )
@@ -62,7 +64,7 @@ func (h *UsersHandler) ListLDAPMappings(
 
 // GetLDAPMapping возвращает правило и ETag.
 func (h *UsersHandler) GetLDAPMapping(w http.ResponseWriter, r *http.Request) {
-	id, ok := pathUUID(w, r, "id")
+	id, ok := common.PathUUID(w, r, common.PathID)
 	if !ok {
 		return
 	}
@@ -120,7 +122,7 @@ func (h *UsersHandler) UpdateLDAPMapping(
 	w http.ResponseWriter,
 	r *http.Request,
 ) {
-	id, ok := pathUUID(w, r, "id")
+	id, ok := common.PathUUID(w, r, common.PathID)
 	if !ok {
 		return
 	}
@@ -162,7 +164,7 @@ func (h *UsersHandler) DeleteLDAPMapping(
 	w http.ResponseWriter,
 	r *http.Request,
 ) {
-	id, ok := pathUUID(w, r, "id")
+	id, ok := common.PathUUID(w, r, common.PathID)
 	if !ok {
 		return
 	}
@@ -196,9 +198,7 @@ func (h *UsersHandler) PreviewLDAPMapping(
 	w http.ResponseWriter,
 	r *http.Request,
 ) {
-	input, herr := httplib.Decode[struct {
-		Login string `json:"login"`
-	}](r, h.maxBody)
+	input, herr := httplib.Decode[dto.LDAPResolveRequest](r, h.maxBody)
 	if herr != nil {
 		herr.WriteCtx(w, r)
 
@@ -231,7 +231,7 @@ func (h *UsersHandler) writeLDAPMapping(
 	mapping auth.LDAPMapping,
 ) {
 	w.Header().
-		Set("ETag", httplib.ETag(ldapMappingResource, mapping.ID.String(), mapping.Revision))
+		Set(httplib.HeaderETag, httplib.ETag(ldapMappingResource, mapping.ID.String(), mapping.Revision))
 	h.writeLDAPMappingJSON(w, r, status, mapping)
 }
 

@@ -8,6 +8,8 @@ import (
 	"strings"
 	"time"
 
+	"prism/internal/api/http/common"
+	"prism/internal/api/http/dto"
 	httperrors "prism/internal/api/http/errors"
 	"prism/internal/models"
 	"prism/internal/pkg/httplib"
@@ -23,12 +25,6 @@ type SharedEntitiesHandler struct {
 	maxBody  int64
 	log      *slog.Logger
 	location *time.Location
-}
-
-type sharedEntityResponse struct {
-	shareddelivery.Entity
-
-	NextRuns []time.Time `json:"next_runs,omitzero"`
 }
 
 func NewSharedEntitiesHandler(
@@ -50,8 +46,8 @@ func NewSharedEntitiesHandler(
 func (h *SharedEntitiesHandler) responseEntity(
 	entity shareddelivery.Entity,
 	now time.Time,
-) sharedEntityResponse {
-	response := sharedEntityResponse{Entity: entity}
+) dto.SharedEntityResponse {
+	response := dto.SharedEntityResponse{Entity: entity}
 	if entity.Cron == nil {
 		return response
 	}
@@ -110,7 +106,7 @@ func (h *SharedEntitiesHandler) List(
 		}
 
 		now := time.Now()
-		responses := make([]sharedEntityResponse, 0, len(items))
+		responses := make([]dto.SharedEntityResponse, 0, len(items))
 
 		for _, entity := range items {
 			responses = append(responses, h.responseEntity(entity, now))
@@ -129,7 +125,7 @@ func (h *SharedEntitiesHandler) List(
 
 func (h *SharedEntitiesHandler) Get(kind shareddelivery.Kind) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		id, ok := pathUUID(w, r, "id")
+		id, ok := common.PathUUID(w, r, common.PathID)
 		if !ok {
 			return
 		}
@@ -142,11 +138,10 @@ func (h *SharedEntitiesHandler) Get(kind shareddelivery.Kind) http.HandlerFunc {
 		}
 
 		setSharedETag(w, kind, entity)
-		respondJSON(w, r, h.log, http.StatusOK, struct {
-			sharedEntityResponse
-
-			Usage shareddelivery.Usage `json:"usages"`
-		}{h.responseEntity(entity, time.Now()), usage}, "write shared entity detail")
+		respondJSON(w, r, h.log, http.StatusOK, dto.SharedEntityDetail{
+			SharedEntityResponse: h.responseEntity(entity, time.Now()),
+			Usage:                usage,
+		}, "write shared entity detail")
 	}
 }
 
@@ -168,7 +163,7 @@ func (h *SharedEntitiesHandler) Create(
 			return
 		}
 
-		w.Header().Set("Location", r.URL.Path+"/"+entity.ID.String())
+		w.Header().Set(httplib.Location, r.URL.Path+"/"+entity.ID.String())
 		setSharedETag(w, kind, entity)
 		respondJSON(
 			w,
@@ -211,11 +206,10 @@ func (h *SharedEntitiesHandler) Update(
 		}
 
 		setSharedETag(w, kind, entity)
-		respondJSON(w, r, h.log, http.StatusOK, struct {
-			sharedEntityResponse
-
-			Reports []shareddelivery.Report `json:"affected_reports"`
-		}{h.responseEntity(entity, time.Now()), reports}, "write updated shared entity")
+		respondJSON(w, r, h.log, http.StatusOK, dto.UpdatedSharedEntity{
+			SharedEntityResponse: h.responseEntity(entity, time.Now()),
+			Reports:              reports,
+		}, "write updated shared entity")
 	}
 }
 
@@ -237,9 +231,9 @@ func (h *SharedEntitiesHandler) Delete(
 
 		if status != nil {
 			w.Header().
-				Set("X-Scheduler-Desired-Revision", strconv.FormatInt(status.DesiredRevision, 10))
+				Set(httplib.XSchedulerDesiredRevision, strconv.FormatInt(status.DesiredRevision, 10))
 			w.Header().
-				Set("X-Scheduler-Applied-Revision", strconv.FormatInt(status.AppliedRevision, 10))
+				Set(httplib.XSchedulerAppliedRevision, strconv.FormatInt(status.AppliedRevision, 10))
 		}
 
 		w.WriteHeader(http.StatusNoContent)
@@ -286,7 +280,7 @@ func sharedMutationTarget(
 	r *http.Request,
 	kind shareddelivery.Kind,
 ) (uuid.UUID, int64, bool) {
-	id, ok := pathUUID(w, r, "id")
+	id, ok := common.PathUUID(w, r, common.PathID)
 	if !ok {
 		return uuid.Nil, 0, false
 	}
@@ -307,7 +301,7 @@ func setSharedETag(
 	entity shareddelivery.Entity,
 ) {
 	w.Header().
-		Set("ETag", httplib.ETag(string(kind), entity.ID.String(), entity.Revision))
+		Set(httplib.HeaderETag, httplib.ETag(string(kind), entity.ID.String(), entity.Revision))
 }
 
 func (h *SharedEntitiesHandler) writeError(

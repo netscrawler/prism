@@ -9,6 +9,7 @@ import (
 	"unicode/utf8"
 
 	"prism/internal/alert"
+	"prism/internal/api/http/common"
 	httperrors "prism/internal/api/http/errors"
 	"prism/internal/models"
 	"prism/internal/pkg/httplib"
@@ -83,7 +84,7 @@ func (h *AlertRulesHandler) List(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *AlertRulesHandler) Get(w http.ResponseWriter, r *http.Request) {
-	id, ok := pathUUID(w, r, "id")
+	id, ok := common.PathUUID(w, r, common.PathID)
 	if !ok {
 		return
 	}
@@ -113,12 +114,12 @@ func (h *AlertRulesHandler) Create(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	w.Header().Set("Location", r.URL.Path+"/"+rule.ID.String())
+	w.Header().Set(httplib.Location, r.URL.Path+"/"+rule.ID.String())
 	h.respondRule(w, r, http.StatusCreated, rule)
 }
 
 func (h *AlertRulesHandler) Update(w http.ResponseWriter, r *http.Request) {
-	id, ok := pathUUID(w, r, "id")
+	id, ok := common.PathUUID(w, r, common.PathID)
 	if !ok {
 		return
 	}
@@ -148,7 +149,7 @@ func (h *AlertRulesHandler) Update(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *AlertRulesHandler) Delete(w http.ResponseWriter, r *http.Request) {
-	id, ok := pathUUID(w, r, "id")
+	id, ok := common.PathUUID(w, r, common.PathID)
 	if !ok {
 		return
 	}
@@ -169,7 +170,7 @@ func (h *AlertRulesHandler) respondRule(
 	rule alert.Rule,
 ) {
 	w.Header().
-		Set("ETag", httplib.ETag(alert.RuleObjectType, rule.ID.String(), rule.Revision))
+		Set(httplib.HeaderETag, httplib.ETag(alert.RuleObjectType, rule.ID.String(), rule.Revision))
 	respondJSON(w, r, h.log, status, rule, "write alert rule")
 }
 

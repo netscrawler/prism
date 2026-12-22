@@ -7,6 +7,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+
+	"prism/internal/pkg/httplib"
 )
 
 // TestMW_Gzip_CompressesWhenAccepted проверяет сжатие ответа при поддержке gzip клиентом.
@@ -20,13 +22,13 @@ func TestMW_Gzip_CompressesWhenAccepted(t *testing.T) {
 	)
 
 	req := httptest.NewRequest(http.MethodGet, "/", http.NoBody)
-	req.Header.Set("Accept-Encoding", "gzip")
+	req.Header.Set(httplib.AcceptEncoding, "gzip")
 
 	rec := httptest.NewRecorder()
 
 	handler.ServeHTTP(rec, req)
 
-	if ce := rec.Header().Get("Content-Encoding"); ce != "gzip" {
+	if ce := rec.Header().Get(httplib.ContentEncoding); ce != "gzip" {
 		t.Fatalf("got Content-Encoding %q, want gzip", ce)
 	}
 
@@ -61,7 +63,7 @@ func TestMW_Gzip_PassesThroughWhenNotAccepted(t *testing.T) {
 
 	handler.ServeHTTP(rec, req)
 
-	if ce := rec.Header().Get("Content-Encoding"); ce != "" {
+	if ce := rec.Header().Get(httplib.ContentEncoding); ce != "" {
 		t.Fatalf("got Content-Encoding %q, want empty", ce)
 	}
 

@@ -12,6 +12,7 @@ import (
 	"prism/internal/collector"
 	"prism/internal/connection"
 	"prism/internal/export/table"
+	"prism/internal/pkg/httplib"
 	"prism/internal/pkg/retry"
 	"prism/internal/pkg/secret"
 )
@@ -116,8 +117,8 @@ func (c *Collector) search(
 
 // do авторизует запрос и проверяет успешный HTTP-статус.
 func (c *Collector) do(req *http.Request, cfg Config) (*http.Response, error) {
-	req.Header.Set("Authorization", "Bearer "+cfg.AuthToken.Value())
-	req.Header.Set("Accept", "application/json")
+	req.Header.Set(httplib.Authorization, "Bearer "+cfg.AuthToken.Value())
+	req.Header.Set(httplib.Accept, "application/json")
 
 	client := *c.client
 

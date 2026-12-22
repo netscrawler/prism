@@ -4,24 +4,10 @@ import (
 	"log/slog"
 	"net/http"
 
+	"prism/internal/api/http/common"
+	"prism/internal/api/http/dto"
 	"prism/internal/pkg/httplib"
-
-	"github.com/google/uuid"
 )
-
-// ldapTombstoneResponse задаёт публичные поля записи tombstone.
-type ldapTombstoneResponse struct {
-	// ID идентификатор ресурса в строковом представлении.
-	ID uuid.UUID `json:"id"`
-	// ObjectGUID идентификатор объекта в каталоге LDAP.
-	ObjectGUID uuid.UUID `json:"object_guid"`
-	// Login логин учётной записи.
-	Login string `json:"login"`
-	// DeletedAt время удаления в формате ответа API.
-	DeletedAt string `json:"deleted_at"`
-	// DeletedBy идентификатор удалившего пользователя, если известен.
-	DeletedBy *uuid.UUID `json:"deleted_by"`
-}
 
 // ListLDAPTombstones отдаёт страницу запретов для маршрута с users.manage.
 func (h *UsersHandler) ListLDAPTombstones(
@@ -52,9 +38,9 @@ func (h *UsersHandler) ListLDAPTombstones(
 		return
 	}
 
-	out := make([]ldapTombstoneResponse, 0, len(items))
+	out := make([]dto.LDAPTombstoneResponse, 0, len(items))
 	for _, item := range items {
-		out = append(out, ldapTombstoneResponse{
+		out = append(out, dto.LDAPTombstoneResponse{
 			ID:         item.ID,
 			ObjectGUID: item.ObjectGUID,
 			Login:      item.Login,
@@ -82,7 +68,7 @@ func (h *UsersHandler) DeleteLDAPTombstone(
 	w http.ResponseWriter,
 	r *http.Request,
 ) {
-	id, ok := pathUUID(w, r, "id")
+	id, ok := common.PathUUID(w, r, common.PathID)
 	if !ok {
 		return
 	}

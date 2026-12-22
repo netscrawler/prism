@@ -17,7 +17,7 @@ func TestJSON_WritesStatusAndEncodesMap(t *testing.T) {
 		t.Fatalf("got status %d, want 201", rec.Code)
 	}
 
-	if ct := rec.Header().Get("Content-Type"); ct != "application/json" {
+	if ct := rec.Header().Get(ContentType); ct != "application/json" {
 		t.Fatalf("got Content-Type %q, want application/json", ct)
 	}
 

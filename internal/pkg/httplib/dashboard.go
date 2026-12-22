@@ -34,10 +34,10 @@ func WriteDashboard(
 	}
 
 	headers := w.Header()
-	headers.Set("Content-Type", "text/html")
-	headers.Set("Content-Disposition", "inline")
-	headers.Set("X-Content-Type-Options", "nosniff")
-	headers.Set("Cache-Control", "no-store")
+	headers.Set(ContentType, "text/html")
+	headers.Set(ContentDisposition, "inline")
+	headers.Set(XContentTypeOptions, "nosniff")
+	headers.Set(CacheControl, "no-store")
 
 	policy := "sandbox allow-scripts; default-src 'none'; script-src " +
 		strings.Join(
@@ -45,7 +45,7 @@ func WriteDashboard(
 			" ",
 		) + "; style-src 'unsafe-inline'; img-src data:; " +
 		"font-src data:; frame-ancestors 'self'"
-	headers.Set("Content-Security-Policy", policy)
+	headers.Set(ContentSecurityPolicy, policy)
 
 	_, err := io.Copy(w, html)
 

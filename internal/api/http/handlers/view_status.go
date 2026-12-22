@@ -4,6 +4,7 @@ import (
 	"errors"
 	"net/http"
 
+	"prism/internal/api/http/common"
 	"prism/internal/artifact"
 	"prism/internal/pkg/httplib"
 	"prism/internal/service"
@@ -15,12 +16,12 @@ var errViewExpired = httplib.NewHTTPError(
 
 // ViewStatus проверяет ожидание наблюдателя и отдаёт ответ исходной операции.
 func (h *RunsHandler) ViewStatus(w http.ResponseWriter, r *http.Request) {
-	reportID, ok := pathUUID(w, r, "id")
+	reportID, ok := common.PathUUID(w, r, common.PathID)
 	if !ok {
 		return
 	}
 
-	headers := r.Header.Values("X-View-Wait")
+	headers := r.Header.Values(httplib.XViewWait)
 	if len(headers) != 1 {
 		httplib.ErrNotFound.WriteCtx(w, r)
 

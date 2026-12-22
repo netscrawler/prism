@@ -7,7 +7,7 @@ import (
 	"net/http"
 	"net/netip"
 
-	"prism/internal/api/http/authmw"
+	"prism/internal/api/http/common"
 	"prism/internal/api/http/dto"
 	"prism/internal/api/http/errors"
 	"prism/internal/auth"
@@ -60,7 +60,7 @@ func NewAuthHandler(
 
 // Login проверяет учётные данные и открывает сессию (cookie + CSRF-токен в теле).
 func (h *AuthHandler) Login(w http.ResponseWriter, r *http.Request) {
-	if r.Header.Get("Authorization") != "" {
+	if r.Header.Get(httplib.Authorization) != "" {
 		httplib.NewHTTPError(
 			http.StatusBadRequest, "unsupported_auth_method",
 			"login does not accept Authorization header",
@@ -77,7 +77,7 @@ func (h *AuthHandler) Login(w http.ResponseWriter, r *http.Request) {
 	}
 
 	ctx := r.Context()
-	ip := authmw.ClientIP(r, h.trusted)
+	ip := httplib.ClientIP(r, h.trusted)
 
 	acc, err := h.login.Check(ctx, req.Login, req.Password, ip)
 	if errors.Is(err, auth.ErrInvalidCredentials) {
@@ -140,7 +140,7 @@ func (h *AuthHandler) Login(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	http.SetCookie(w, authmw.SessionCookie(token, h.cookieSecure))
+	http.SetCookie(w, common.SessionCookie(token, h.cookieSecure))
 
 	if err := httplib.RespondJSON(
 		w,

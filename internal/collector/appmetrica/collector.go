@@ -18,6 +18,7 @@ import (
 	"prism/internal/collector"
 	"prism/internal/connection"
 	"prism/internal/export/table"
+	"prism/internal/pkg/httplib"
 	"prism/internal/pkg/retry"
 	"prism/internal/pkg/secret"
 )
@@ -107,7 +108,9 @@ func (c *Collector) fetch(
 
 	c.log.DebugContext(ctx, "parsing response", "status", raw.StatusCode)
 
-	mediaType, _, err := mime.ParseMediaType(raw.Header.Get("Content-Type"))
+	mediaType, _, err := mime.ParseMediaType(
+		raw.Header.Get(httplib.ContentType),
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -183,7 +186,7 @@ func (c *Collector) getApplications(
 
 // do добавляет OAuth-токен и принимает только успешный ответ API.
 func (c *Collector) do(req *http.Request, cfg Config) (*http.Response, error) {
-	req.Header.Set("Authorization", "OAuth "+cfg.OAuthToken.Value())
+	req.Header.Set(httplib.Authorization, "OAuth "+cfg.OAuthToken.Value())
 
 	client := *c.client
 

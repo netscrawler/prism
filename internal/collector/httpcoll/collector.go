@@ -239,7 +239,7 @@ func (c *Collector) download(
 	}
 
 	if secretName != "" {
-		req.Header.Del("Authorization")
+		req.Header.Del(httplib.Authorization)
 
 		if cfg.Auth == authHeader {
 			req.Header.Del(cfg.AuthHeader)
@@ -304,7 +304,7 @@ func (c *Collector) download(
 		return nil, "", errors.New("response body exceeds 50 MB")
 	}
 
-	return body, resp.Header.Get("Content-Type"), nil
+	return body, resp.Header.Get(httplib.ContentType), nil
 }
 
 func namedURL(cfg Config, name, query string) (*url.URL, error) {
@@ -360,7 +360,7 @@ func (c *Collector) authorize(
 
 	switch mode {
 	case authBearer:
-		req.Header.Set("Authorization", "Bearer "+value)
+		req.Header.Set(httplib.Authorization, "Bearer "+value)
 	case authBasic:
 		if secretName != "" { // секрет basic — "user:password"
 			var ok bool

@@ -18,6 +18,7 @@ import (
 	"prism/internal/collector"
 	"prism/internal/connection"
 	"prism/internal/export/table"
+	"prism/internal/pkg/httplib"
 	"prism/internal/pkg/secret"
 )
 
@@ -291,8 +292,8 @@ func (c *Collector) call(
 		return nil, err
 	}
 
-	req.Header.Set("Content-Type", "application/json-rpc")
-	req.Header.Set("Authorization", "Bearer "+src.token.Value())
+	req.Header.Set(httplib.ContentType, "application/json-rpc")
+	req.Header.Set(httplib.Authorization, "Bearer "+src.token.Value())
 
 	resp, err := c.client.Do(req)
 	if err != nil {

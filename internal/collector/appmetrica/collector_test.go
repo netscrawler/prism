@@ -12,6 +12,7 @@ import (
 	collectorpkg "prism/internal/collector"
 	"prism/internal/connection"
 	"prism/internal/export/table"
+	"prism/internal/pkg/httplib"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -23,8 +24,8 @@ func TestFetchSourceSendsRealToken(t *testing.T) {
 
 	srv := httptest.NewServer(
 		http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			got = r.Header.Get("Authorization")
-			w.Header().Set("Content-Type", "application/json")
+			got = r.Header.Get(httplib.Authorization)
+			w.Header().Set(httplib.ContentType, "application/json")
 
 			_, _ = w.Write([]byte(`{}`))
 		}),
@@ -74,7 +75,7 @@ func TestReportUsesSnapshotAndApplicationsUseProvider(t *testing.T) {
 
 	collector.client.Transport = testTransport(
 		func(req *http.Request) (*http.Response, error) {
-			auth = append(auth, req.Header.Get("Authorization"))
+			auth = append(auth, req.Header.Get(httplib.Authorization))
 
 			body := `{}`
 
@@ -85,8 +86,10 @@ func TestReportUsesSnapshotAndApplicationsUseProvider(t *testing.T) {
 			return &http.Response{
 				StatusCode: http.StatusOK,
 				Status:     "200 report-token",
-				Header:     http.Header{"Content-Type": {"application/json"}},
-				Body:       io.NopCloser(strings.NewReader(body)),
+				Header: http.Header{
+					httplib.ContentType: {"application/json"},
+				},
+				Body: io.NopCloser(strings.NewReader(body)),
 			}, nil
 		},
 	)
@@ -117,19 +120,19 @@ func TestFetchSourceRetainsDimensionsAndMetricsOrder(t *testing.T) {
 			assert.Equal(
 				t,
 				"OAuth snapshot-token",
-				r.Header.Get("Authorization"),
+				r.Header.Get(httplib.Authorization),
 			)
 			assert.Equal(t, "private-date", r.URL.Query().Get("date1"))
 
 			if r.URL.Path == "/csv" {
-				w.Header().Set("Content-Type", "text/csv")
+				w.Header().Set(httplib.ContentType, "text/csv")
 
 				_, _ = io.WriteString(w, "\xEF\xBB\xBFz,a\n")
 
 				return
 			}
 
-			w.Header().Set("Content-Type", "application/json")
+			w.Header().Set(httplib.ContentType, "application/json")
 
 			_, _ = io.WriteString(
 				w,

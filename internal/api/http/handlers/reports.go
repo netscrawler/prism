@@ -7,6 +7,8 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"prism/internal/api/http/common"
+	"prism/internal/api/http/dto"
 	httperrors "prism/internal/api/http/errors"
 	"prism/internal/artifact"
 	"prism/internal/auth"
@@ -65,9 +67,9 @@ func (h *ReportsHandler) List(w http.ResponseWriter, r *http.Request) {
 
 	for _, row := range rows {
 		if privileged {
-			items = append(items, reportListFullFrom(row))
+			items = append(items, dto.ReportListFullFrom(row))
 		} else {
-			items = append(items, reportListViewer{
+			items = append(items, dto.ReportListViewer{
 				ID: uuid.UUID(
 					row.ID.Bytes,
 				),
@@ -95,7 +97,7 @@ func (h *ReportsHandler) Get(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	id, ok := pathUUID(w, r, "id")
+	id, ok := common.PathUUID(w, r, common.PathID)
 	if !ok {
 		return
 	}
@@ -109,20 +111,20 @@ func (h *ReportsHandler) Get(w http.ResponseWriter, r *http.Request) {
 
 	if auth.IsEditorOrAdmin(p) {
 		w.Header().
-			Set("ETag", httplib.ETag("report", id.String(), row.Revision))
+			Set(httplib.HeaderETag, httplib.ETag("report", id.String(), row.Revision))
 		respondJSON(
 			w,
 			r,
 			h.log,
 			http.StatusOK,
-			reportFullFrom(row),
+			dto.ReportFullFrom(row),
 			"write report",
 		)
 
 		return
 	}
 
-	detail, err := reportViewerFrom(row)
+	detail, err := dto.ReportViewerFrom(row)
 	if err != nil {
 		h.log.ErrorContext(r.Context(), "invalid stored report DSL")
 		httplib.ErrInternal.WriteCtx(w, r)
