@@ -5,12 +5,9 @@
 !assets/**
 !cmd/
 !cmd/**
-!docs/
-docs/**
-!docs/api/
-docs/api/**
-!docs/api/openapi.go
-!docs/api/openapi.yaml
+!api/
+api/**
+!api/openapi.go
 !internal/
 !internal/**
 !frontend/
@@ -33,7 +30,7 @@ bin/**
 **/*.yml
 **/*.yaml
 internal/web/dist/site
-!docs/api/openapi.yaml
+!api/openapi.yaml
 !frontend/package.json
 !frontend/package-lock.json
 !frontend/tsconfig.json

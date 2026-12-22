@@ -6,7 +6,7 @@
 
 **Архитектура** — [FSD Pages First](../specs/2026-12-18-frontend-architecture.md), один черновик в памяти вкладки, права и расчёты на сервере. Использовать текущие модули запуска, экспорта и доставки. Общие элементы выделять при появлении второго потребителя.
 
-**Стек** — React, TypeScript, Mantine, React Router, TanStack Query, React Flow, Monaco, Go с CGO, PostgreSQL 9.6, DuckDB. Контракт клиента генерируется из [OpenAPI](../../api/openapi.yaml).
+**Стек** — React, TypeScript, Mantine, React Router, TanStack Query, React Flow, Monaco, Go с CGO, PostgreSQL 9.6, DuckDB. Контракт клиента генерируется из [OpenAPI](../../../api/openapi.yaml).
 
 **Основание** — локальный журнал `.scratch/ui-acceptance/feedback.md` от 20.12.2026, № 001–051, и уточнения пользователя того же дня. Ниже приведены условия и проверки для каждого номера. Исходная точка — `c268879f`, [план F01–F43](2026-12-18-ui.md), [ТЗ](../../ui/requirements.md), [приёмка U01–U45](../../ui/acceptance.md) и [матрица API](../../ui/api.md).
 

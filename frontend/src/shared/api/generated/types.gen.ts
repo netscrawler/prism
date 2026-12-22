@@ -1293,6 +1293,9 @@ export type GetOpenApiResponse = GetOpenApiResponses[keyof GetOpenApiResponses];
 export type GetPublicReportData = {
     body?: never;
     path: {
+        /**
+         * Токен публичной ссылки в base64url без заполнения.
+         */
         token: string;
     };
     query?: {
@@ -1318,7 +1321,7 @@ export type GetPublicReportErrors = {
      */
     409: Error;
     /**
-     * Ссылка истекла (link_expired)
+     * Срок ссылки истёк, публикация отозвана, отчёт архивирован или автор утратил право публикации (link_expired).
      */
     410: Error;
     /**

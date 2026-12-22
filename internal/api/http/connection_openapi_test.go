@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	openapi "prism/docs/api"
+	openapi "prism/api"
 	"prism/internal/connection"
 
 	"github.com/stretchr/testify/require"

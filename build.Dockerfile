@@ -28,7 +28,7 @@ RUN go mod download
 # Теперь исходники
 COPY assets/ ./assets/
 COPY cmd/ ./cmd/
-COPY docs/api/ ./docs/api/
+COPY api/ ./api/
 COPY internal/ ./internal/
 COPY --from=frontend /src/internal/web/dist/site ./internal/web/dist/site
 

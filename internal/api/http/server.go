@@ -7,7 +7,7 @@ import (
 	"net/http"
 	"net/netip"
 
-	openapi "prism/docs/api"
+	openapi "prism/api"
 	"prism/internal/api/http/authmw"
 	"prism/internal/api/http/handlers"
 	"prism/internal/api/http/middlewares"

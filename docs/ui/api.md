@@ -1,6 +1,6 @@
 # Покрытие интерфейсом HTTP API
 
-[ТЗ](requirements.md) · [Сценарии](acceptance.md) · [Контракт](../api/openapi.yaml)
+[ТЗ](requirements.md) · [Сценарии](acceptance.md) · [Контракт](../../api/openapi.yaml)
 
 Сверено 21.12.2026. В таблице 121 пара метод + путь, 85 путей. Префикс `/api/v1` опущен. Для каждой строки с экраном проверяется действие в кабинете, обработка успешного ответа, типовой отказ по UI-04 и запрет для младшей роли по UI-03. Значения operationId уникальны для каждой операции. R28 добавил `POST /editor/lua/trial`. R27 добавил `POST /editor/lua`. R25 добавил чтение и создание тем Telegram. R24 удалил `POST /chats`. R20 добавил `POST /runs/{id}/preview/render`. R19 добавил `POST /editor/postgres/completions`. R13 добавил `GET /audit/filter-options`. R12 добавил `GET /runs/filter-options`. R05 добавил `POST /runs/test`. К первоначальным 112 операциям F08 добавил `GET /reports/{id}/view-status`. Результаты испытаний на стенде учитываются отдельно по [правилам приёмки](acceptance.md). Сверка множеств выполняется при каждом изменении API, включая новые методы существующего пути.
 

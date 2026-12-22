@@ -7,7 +7,7 @@ Prism — платформа автоматизации отчётности и 
 
 - `cmd/prism` — основной бинарник `prism`.
 - `internal/`: `collector` (сбор), `processor` (обработка; `processor/lua` — Lua-песочница, граница безопасности), `generator` (генерация отчётов), `delivery` (доставка), `sheduler` (планировщик — именно `sheduler`, с опечаткой), `orchestrator`, `tg_bot` (Telegram-бот), `cli` (команды CLI), `api`/`web`/`auth`/`store` (веб-ЛК и HTTP API), `db` (sqlc).
-- `docs/api/` — требования и OpenAPI веб-ЛК; `swagger.yaml` — публичный HTTP API отчётов.
+- `docs/api/requirements.md` — требования HTTP API. Единая спецификация кабинета и публичной выдачи — `api/openapi.yaml`.
 - `CLAUDE.md` в корне — те же правила для другого агента; правки правил вносить синхронно в оба файла.
 
 ## Модели

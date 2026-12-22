@@ -1,6 +1,7 @@
 package http
 
 import (
+	"bytes"
 	"fmt"
 	"log/slog"
 	"maps"
@@ -9,7 +10,7 @@ import (
 	"strings"
 	"testing"
 
-	openapi "prism/docs/api"
+	openapi "prism/api"
 	"prism/internal/api/http/authmw"
 	"prism/internal/api/http/handlers"
 	"prism/internal/web"
@@ -181,6 +182,7 @@ func TestOpenAPI_OperationIDs(t *testing.T) {
 	}
 
 	for route, want := range map[string]string{
+		"GET /api/v1/public/report/{token}":     "getPublicReport",
 		"GET /api/v1/reports/{id}":              "getReport",
 		"PUT /api/v1/reports/{id}":              "saveReport",
 		"POST /api/v1/runs/preview":             "previewRun",
@@ -216,8 +218,12 @@ func TestOpenAPI_Served(t *testing.T) {
 		t.Fatalf("content-type = %q", ct)
 	}
 
-	if !strings.HasPrefix(rec.Body.String(), "openapi: 3.1") {
-		t.Fatalf("body = %q", rec.Body.String()[:20])
+	if !bytes.HasPrefix(rec.Body.Bytes(), []byte("openapi: 3.1")) {
+		t.Fatal("expected an OpenAPI 3.1 document")
+	}
+
+	if !bytes.Equal(rec.Body.Bytes(), openapi.Spec) {
+		t.Fatal("response differs from api/openapi.yaml")
 	}
 }
 
