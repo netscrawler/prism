@@ -199,31 +199,16 @@ export function ConnectionCard({ id }: { id: string }) {
         <div className={styles.columns}>
           <section>
             {connection && dictionaries.error && <Properties connection={connection} />}
-            {before && connection && !detail.error && !detail.isFetching && (
-              <div className={styles.conflict}>
-                <h3>Сравните изменения</h3>
-                <p>Было · Ревизия {before.connection.revision}</p>
-                <Properties connection={before.connection} />
-                <p>На сервере · Ревизия {connection.revision}</p>
-                <Properties connection={connection} />
-                <p>
-                  Перенесите нужные значения в форму. При сохранении все открытые свойства
-                  заменятся.
-                </p>
-                <button
-                  onClick={() => {
-                    setConflict(undefined);
-                    setEditing(target);
-                    setFailure(undefined);
-                  }}
-                >
-                  Применить к новой ревизии
-                </button>
-              </div>
-            )}
             {formSchema && (
               <ConnectionForm
-                connection={connection}
+                connection={before?.connection ?? connection}
+                review={before && target && !error && !pending && active ? target : undefined}
+                onTransfer={() => {
+                  setConflict(undefined);
+                  setEditing(target);
+                  setFailure(undefined);
+                  setChecked(undefined);
+                }}
                 dictionaries={formSchema}
                 busy={!active || pending}
                 fields={failure?.fields ?? []}

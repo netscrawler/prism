@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type {
   Connection,
   ConnectionKind,
@@ -6,6 +6,8 @@ import type {
   EditorDictionaries,
   FieldError,
 } from '../../../shared/api';
+import { RevisionReview, type RevisionField } from '../../../shared/ui/RevisionReview';
+import resource from '../../../shared/ui/Resource.module.css';
 import { useUnsavedForm } from '../../../shared/routes';
 import {
   connectionFields,
@@ -20,6 +22,8 @@ import styles from '../../../shared/ui/ResourceForm.module.css';
 
 type Props = {
   connection?: Connection;
+  review?: { connection: Connection; etag: string };
+  onTransfer: () => void;
   dictionaries: EditorDictionaries;
   onSubmit: (body: ConnectionInputWritable, test: boolean) => void;
   busy: boolean;
@@ -132,6 +136,8 @@ function Headers({ initial, onChange }: { initial: unknown; onChange: (path: str
 
 export function ConnectionForm({
   connection,
+  review,
+  onTransfer,
   dictionaries,
   onSubmit,
   busy,
@@ -140,6 +146,9 @@ export function ConnectionForm({
   disableCheck,
   disableSave,
 }: Props) {
+  const [generations, setGenerations] = useState<Record<string, number>>({});
+  const [differences, setDifferences] = useState<RevisionField[]>();
+  const [edit, setEdit] = useState(0);
   const [kind, setKind] = useState<ConnectionKind>(connection?.kind ?? 'postgres');
   const [jiraHost, setJiraHost] = useState(String(connection?.properties.JiraHost ?? ''));
   const [error, setError] = useState<{ path: string; message: string }>();
@@ -152,30 +161,93 @@ export function ConnectionForm({
   const secrets: Record<string, boolean> = connection?.secrets ?? {};
   const grafana = dictionaries.connections.filter((c) => c.kind === 'grafana').map((c) => c.name);
   const formRef = useRef<HTMLFormElement>(null);
-  const refresh = useUnsavedForm(formRef, 'подключения', (form) => {
+  function values(
+    form: HTMLFormElement,
+    { path, type, secret, value }: NonNullable<typeof controls>[number],
+  ) {
+    if (type === 'object') {
+      const names = form.querySelectorAll<HTMLInputElement>('[name=headerName]');
+      const values = form.querySelectorAll<HTMLInputElement>('[name=headerValue]');
+      return {
+        before: JSON.stringify(Object.entries(connection?.properties.headers ?? {})),
+        local: JSON.stringify(Array.from(names, (name, i) => [name.value, values[i]?.value])),
+      };
+    }
+    const action = secret && connection;
+    const input = form.elements.namedItem(action ? 'action.' + path : path);
+    if (!(input instanceof HTMLInputElement || input instanceof HTMLSelectElement))
+      return { before: value, local: value };
+    if (action) {
+      const before = secrets[path] ? 'Задано' : 'Не задано';
+      return {
+        before,
+        clear: input.value === 'clear',
+        local:
+          input.value === 'replace' ? 'Заменить' : input.value === 'clear' ? 'Очистить' : before,
+      };
+    }
+    return { before: value, local: input.validity.badInput ? 'Незавершённое число' : input.value };
+  }
+  const refreshDirty = useUnsavedForm(formRef, 'подключения', (form) => {
     if (kind !== (connection?.kind ?? 'postgres')) return true;
     if (!connection && form.querySelector<HTMLInputElement>('[name=name]')?.value) return true;
     return (
-      controls?.some(({ path, type, secret, value }) => {
-        if (type === 'object') {
-          const headers = Object.entries(connection?.properties.headers ?? {});
-          const names = form.querySelectorAll<HTMLInputElement>('[name=headerName]');
-          const values = form.querySelectorAll<HTMLInputElement>('[name=headerValue]');
-          return (
-            headers.length !== names.length ||
-            headers.some(([name, text], i) => names[i]?.value !== name || values[i]?.value !== text)
-          );
-        }
-        const secretAction = secret && !!connection;
-        const field = form.elements.namedItem(secretAction ? 'action.' + path : path);
-        if (field instanceof HTMLInputElement && field.validity.badInput) return true;
-        return (
-          (field instanceof HTMLInputElement || field instanceof HTMLSelectElement) &&
-          field.value !== (secretAction ? 'keep' : value)
-        );
+      controls?.some((field) => {
+        const { before, local } = values(form, field);
+        return before !== local;
       }) ?? false
     );
   });
+  useLayoutEffect(() => {
+    const form = formRef.current;
+    if (!connection || !review || !form || !controls) {
+      setDifferences(undefined);
+      return;
+    }
+    const fresh = review.connection;
+    const latest = connectionFields(
+      dictionaries.connection_schemas?.[kind],
+      fresh.properties,
+      fresh.secrets,
+    );
+    if (!latest || fresh.kind !== kind) {
+      setDifferences(undefined);
+      return;
+    }
+    const rows: RevisionField[] = [];
+    const stored: Record<string, boolean> = fresh.secrets;
+    for (const field of controls) {
+      const { path, type, secret } = field;
+      const { before, local, clear } = values(form, field);
+      let server = latest.find((candidate) => candidate.path === path)!.value;
+      if (secret) server = stored[path] ? 'Задано' : 'Не задано';
+      if (type === 'object')
+        server = JSON.stringify(Object.entries(fresh.properties.headers ?? {}));
+      if (before !== local || before !== server)
+        rows.push({
+          key: path,
+          label: labels[path] ?? path,
+          before,
+          local,
+          server,
+          requireChoice: secret,
+          sameAsServer: clear && !stored[path],
+        });
+    }
+    setDifferences(rows);
+  }, [review, connection, dictionaries, edit, kind]);
+
+  function transfer(selected: Set<string>) {
+    if (!review || !controls) return;
+    // Оставляем выбранные поля в DOM, включая ввод секретов. Остальные открываем заново.
+    const next = { ...generations };
+    for (const { path } of controls) if (!selected.has(path)) next[path] = (next[path] ?? 0) + 1;
+    setGenerations(next);
+    if (!selected.has('JiraHost')) setJiraHost(String(review.connection.properties.JiraHost ?? ''));
+    setError(undefined);
+    onTransfer();
+  }
+
   const invalid = fields.map((f) =>
     (f.path || f.field || '')
       .replace(/^\//, '')
@@ -184,6 +256,10 @@ export function ConnectionForm({
       .replaceAll('~1', '/')
       .replaceAll('~0', '~'),
   );
+  function refresh() {
+    refreshDirty();
+    if (review) setEdit((n) => n + 1);
+  }
   function changed(path: string) {
     refresh();
     function affected(key?: string) {
@@ -276,7 +352,7 @@ export function ConnectionForm({
       </label>
     );
   }
-  return (
+  const form = (
     <form
       ref={formRef}
       className={styles.form}
@@ -365,7 +441,7 @@ export function ConnectionForm({
               <p>Укажите прямой URL или выберите Grafana и задайте UID источника.</p>
             )}
             {controls.map((field) => (
-              <div key={field.path}>
+              <div key={field.path + ':' + (generations[field.path] ?? 0)}>
                 {control(field)}
                 {issue(field.path)}
               </div>
@@ -382,5 +458,31 @@ export function ConnectionForm({
         )}
       </fieldset>
     </form>
+  );
+  return (
+    <>
+      {review && connection && (
+        <div className={resource.conflict}>
+          <h3>Сравните изменения</h3>
+          <p>Было · Ревизия {connection.revision}</p>
+          <p>На сервере · Ревизия {review.connection.revision}</p>
+          {!differences ? (
+            <p role="alert">Схема подключения недоступна или несовместима. Обновите страницу.</p>
+          ) : differences.some((f) => f.before !== f.local) ? (
+            <RevisionReview
+              key={review.etag + ':' + edit}
+              fields={differences}
+              onApply={transfer}
+              onDiscard={() => transfer(new Set())}
+            />
+          ) : (
+            <button type="button" onClick={() => transfer(new Set())}>
+              Принять актуальную версию
+            </button>
+          )}
+        </div>
+      )}
+      {form}
+    </>
   );
 }

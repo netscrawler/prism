@@ -62,7 +62,7 @@ export function DocumentPage({ id }: { id?: string }) {
           ) : (
             <button
               onClick={() =>
-                dispatch({ type: 'transfer', value: { text: base.text, etag: base.etag } })
+                dispatch({ type: 'transfer', value: { etag: base.etag, choices: new Map() } })
               }
             >
               Перенести правки
@@ -73,6 +73,7 @@ export function DocumentPage({ id }: { id?: string }) {
       {changed && draft.transfer && !base.archived && (
         <Transfer
           key={base.etag}
+          pending={isFetching}
           draft={draft}
           base={base}
           onClose={() => dispatch({ type: 'transfer' })}

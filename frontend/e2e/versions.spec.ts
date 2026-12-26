@@ -235,8 +235,8 @@ test('@F28 отмена и откат с версии 3 на 1 создаёт в
   await expect(link(page, 'Версия 4')).toBeVisible();
   await link(page, 'Редактор').click();
   await button(page, 'Перенести правки').click();
-  await expect(page.getByLabel('Ваш черновик')).toHaveValue(/Локальные правки/);
-  await expect(page.getByLabel('Новая редакция')).toHaveValue(/Продажи 1/);
+  await expect(page.getByRole('dialog')).toContainText('Локальные правки');
+  await expect(page.getByRole('dialog')).toContainText('Продажи 1');
   expect(matches).toEqual(['"report:42:7"']);
 });
 

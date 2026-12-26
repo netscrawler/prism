@@ -173,7 +173,7 @@ for (const [status, error] of [
   [428, 'if_match_required'],
   [500, 'internal_error'],
 ] as const)
-  test('@F27 свежая база и ручной перенос после ' + status, async ({ page }) => {
+  test('@G03 № 148 № 162 @F27 свежая база и ручной перенос после ' + status, async ({ page }) => {
     const matches: string[] = [];
     let server: object = report;
     await page.route(path, async (r) => {
@@ -194,14 +194,14 @@ for (const [status, error] of [
     await expect(page.getByText(/Отчёт на сервере изменился/)).toBeVisible();
     await expect(title).toHaveValue('Моя правка');
     await button(page, 'Перенести правки').click();
-    const merged = page.getByRole('textbox', { name: 'Новая редакция' });
-    await expect(merged).toHaveValue(/На сервере/);
-    await merged.fill((await merged.inputValue()).replace('На сервере', 'Моя правка'));
+    const merged = field(page, 'Вариант · title');
+    await expect(button(page, 'Применить перенос')).toBeDisabled();
+    await merged.selectOption('local');
     if (status === 409) {
       const checked = page.waitForResponse('**/api/v1/auth/me');
       await page.evaluate(() => window.dispatchEvent(new Event('focus')));
       await checked;
-      await expect(merged).toHaveValue(/Моя правка/);
+      await expect(merged).toHaveValue('local');
     }
     await button(page, 'Применить перенос').click();
     await expect(page.getByText('Версия 2 · Ревизия 2')).toBeVisible();
@@ -221,7 +221,7 @@ test('@R04 @F27 потеря подключения между проверко�
   await page.locator('nav a[href="/reports"]').click();
   await page.getByRole('link', { name: 'Создать отчёт' }).click();
   const dialog = page.getByRole('dialog');
-  await expect(dialog.getByRole('button', { name: 'Отмена' })).toBeFocused();
+  await expect(dialog.getByRole('button', { name: 'Остаться' })).toBeFocused();
   await dialog.getByRole('button', { name: 'Сохранить' }).click();
   await expect(button(page, 'Сохранить версию')).toBeEnabled();
   await page.route(path, (r) =>
@@ -451,4 +451,63 @@ test('@R21 размеры всех типов сохраняются с клав
   });
   await button(page, 'Макет').click();
   await expect(button(page, 'Отменить')).toBeDisabled();
+});
+
+test('@G03 № 143 ширина блока Orders видна без раскрытия nodes', async ({ page }) => {
+  const orders = { ...report, name: 'Orders', active: true };
+  await page.route(path, (r) => respond(r, orders));
+  await page.goto('/reports/42/edit');
+  await button(page, 'Макет').click();
+  await page.getByRole('button', { name: /^Блок sales ·/ }).click();
+  await field(page, 'Ширина блока').fill('8');
+  await field(page, 'Ширина блока').press('Tab');
+  await button(page, 'Сохранить').click();
+  const dialog = page.getByRole('dialog');
+  const row = dialog.getByRole('row').filter({ hasText: 'snk_report' });
+  await expect(row).toContainText(/sales.*w/);
+  await expect(row.getByRole('cell')).toHaveText(['12', '8']);
+  await expect(dialog.getByText(/select 1 as total/).first()).toBeHidden();
+  await dialog.getByText('Полный JSON').click();
+  await expect(dialog.getByText(/select 1 as total/).first()).toBeVisible();
+});
+
+test('@G03 № 148 активность и заголовок, пустой выбор, отмена и повторный конфликт', async ({
+  page,
+}) => {
+  let writes = 0;
+  await page.route(path, (r) => {
+    if (r.request().method() === 'GET')
+      return respond(r, { ...report, active: writes === 1 }, writes + 1);
+    writes++;
+    return r.fulfill({ status: 409, json: { error: 'version_conflict' } });
+  });
+  await page.goto('/reports/42/edit');
+  const title = field(page, 'Заголовок');
+  await title.fill('Мой заголовок');
+  await save(page);
+  await button(page, 'Перенести правки').click();
+  const pick = field(page, 'Вариант · title');
+  const apply = button(page, 'Применить перенос');
+  await expect(apply).toBeDisabled();
+  await pick.selectOption('local');
+  await expect(apply).toBeEnabled();
+  await pick.selectOption('server');
+  await expect(apply).toBeDisabled();
+  await button(page, 'Отмена').click();
+  await expect(title).toHaveValue('Мой заголовок');
+  await expect(button(page, 'Отменить')).toBeEnabled();
+  await button(page, 'Перенести правки').click();
+  await pick.selectOption('local');
+  await apply.click();
+  await expect(field(page, 'Активен')).toBeChecked();
+  await expect(title).toHaveValue('Мой заголовок');
+  expect(writes).toBe(1);
+  await save(page);
+  await button(page, 'Перенести правки').click();
+  await expect(page.getByRole('dialog')).toContainText('Мой заголовок');
+  await button(page, 'Отказаться от своих правок').click();
+  await expect(button(page, 'Отмена')).toBeFocused();
+  await button(page, 'Подтвердить отказ').click();
+  await expect(title).toHaveValue(report.title);
+  expect(writes).toBe(2);
 });

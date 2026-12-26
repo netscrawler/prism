@@ -203,7 +203,9 @@ for (const status of [200, 422])
     await expect(source).toHaveValue(/\[\s*\{\s*"id": "b"/);
   });
 
-test('@R04 @F19 @G02 № 042 журнал, новая ревизия, отмена ухода и сброс', async ({ page }) => {
+test('@G03 № 148 @R04 @F19 @G02 № 042 журнал, новая ревизия, отмена ухода и сброс', async ({
+  page,
+}) => {
   await page.route('**/api/v1/runs**', (r) => r.fulfill({ json: { items: [], total: 0 } }));
   await page.goto('/reports/42/edit');
   const title = page.getByLabel('Заголовок', { exact: true });
@@ -220,6 +222,10 @@ test('@R04 @F19 @G02 № 042 журнал, новая ревизия, отмен
   );
   await page.goBack();
   await expect(page.getByText(/Отчёт на сервере изменился/)).toBeVisible();
+  await page.getByRole('button', { name: 'Перенести правки' }).click();
+  await expect(page.getByRole('dialog')).toContainText('Примените или сбросьте изменения JSON');
+  await expect(page.getByRole('button', { name: 'Применить перенос' })).toHaveCount(0);
+  await page.keyboard.press('Escape');
   await expect(source).toHaveValue('{');
   await page.getByText('Свойства', { exact: true }).click();
   await expect(title).toHaveValue('Черновик');

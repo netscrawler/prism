@@ -1,5 +1,5 @@
 import { useLayoutEffect, useMemo, useRef } from 'react';
-import { changes, inspect, type Draft } from '../../../entities/report-draft';
+import { reviewReport, inspect, type Draft } from '../../../entities/report-draft';
 import { useSessionState } from '../../../entities/session';
 import { incompatible, type ReportValues } from '../model/components';
 import { outputs } from '../model/save';
@@ -8,6 +8,7 @@ import type { Schema } from '../model/schema';
 import { validFields } from './layout/fields';
 import { Formats } from './layout/Formats';
 import dialogStyles from '../../../shared/ui/ReportReview.module.css';
+import { Changes } from '../../../shared/ui/RevisionReview';
 import styles from './Editor.module.css';
 
 type Props = {
@@ -55,7 +56,7 @@ export function Save({ draft: { base, text }, comment, onComment, onCancel, onSa
         report,
         sinks,
         active,
-        diff: active || report.active ? changes(base.text, text) : [],
+        diff: reviewReport(base.text, text).fields,
       };
     } catch (e) {
       return e instanceof Error ? e.message : 'Проверьте макет в JSON.';
@@ -90,6 +91,14 @@ export function Save({ draft: { base, text }, comment, onComment, onCancel, onSa
                   ? 'Будет включён'
                   : 'Будет выключен'}
             </p>
+            <Changes fields={ready.diff} />
+            <details>
+              <summary>Полный JSON</summary>
+              <h4>Было · Версия {base.version}</h4>
+              <pre>{base.text}</pre>
+              <h4>Станет</h4>
+              <pre>{text}</pre>
+            </details>
             {(ready.active || ready.report.active) && (
               <>
                 <p>
@@ -101,29 +110,6 @@ export function Save({ draft: { base, text }, comment, onComment, onCancel, onSa
                   <br />
                   Расписания — {ready.report.crons?.join(', ') || 'нет'}
                 </p>
-                <table>
-                  <caption>Изменения относительно версии {base.version}</caption>
-                  <thead>
-                    <tr>
-                      <th>Поле</th>
-                      <th>Было</th>
-                      <th>Станет</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {ready.diff.map(({ key, before, after }) => (
-                      <tr key={key}>
-                        <th>{key}</th>
-                        <td>
-                          <code>{before ?? 'Нет поля'}</code>
-                        </td>
-                        <td>
-                          <code>{after ?? 'Нет поля'}</code>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
               </>
             )}
             {ready.sinks.map(({ id, formats, rows }, i) => (

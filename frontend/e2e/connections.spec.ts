@@ -443,7 +443,7 @@ for (const [status, error] of [
   [409, 'version_conflict'],
   [428, 'if_match_required'],
 ] as const) {
-  test('@G02 № 087 @F32 ручной перенос после ' + status, async ({ page }) => {
+  test('@G03 № 162 @G02 № 087 @F32 ручной перенос после ' + status, async ({ page }) => {
     await session(page);
     const matches: string[] = [];
     let delayed: Route | undefined;
@@ -478,7 +478,17 @@ for (const [status, error] of [
     await expect(page.getByText('На сервере · Ревизия 2')).toBeVisible();
     await expect(page.getByRole('heading', { name: 'Сравните изменения' })).toBeVisible();
     await expect(field(page, 'url')).toHaveValue(host);
-    await button(page, 'Применить к новой ревизии').click();
+    const apply = button(page, 'Применить перенос');
+    const variant = page.getByLabel('Вариант · URL', { exact: true });
+    await expect(apply).toBeDisabled();
+    await variant.selectOption('local');
+    await button(page, 'Отмена').click();
+    await expect(apply).toBeDisabled();
+    await expect(field(page, 'url')).toHaveValue(host);
+    await variant.selectOption('server');
+    await expect(apply).toBeDisabled();
+    await variant.selectOption('local');
+    await apply.click();
     await button(page, 'К списку подключений').click();
     await button(page, 'Остаться').click();
     await expect(field(page, 'url')).toHaveValue(host);
@@ -491,6 +501,99 @@ for (const [status, error] of [
     await expect(page).toHaveURL('/connections');
   });
 }
+
+test('@G03 № 162 очистка уже удалённого токена не даёт применить пустой перенос', async ({
+  page,
+}) => {
+  await session(page);
+  let writes = 0;
+  await page.route('**' + api + '/' + id, (r) => {
+    if (r.request().method() === 'GET')
+      return r.fulfill({
+        json: { ...existing, revision: writes + 1, secrets: { token: !writes } },
+        headers: { ETag: '"v' + (writes + 1) + '"' },
+      });
+    writes++;
+    return r.fulfill({ status: 409, json: { error: 'version_conflict' } });
+  });
+  await page.goto(card);
+  const action = field(page, 'action.token');
+  await action.selectOption('clear');
+  await button(page, 'Сохранить').click();
+  await expect(page.getByText('На сервере · Ревизия 2')).toBeVisible();
+  await expect(page.getByLabel('Вариант · Токен', { exact: true })).toHaveCount(0);
+  await expect(button(page, 'Применить перенос')).toBeDisabled();
+  await button(page, 'К списку подключений').click();
+  await button(page, 'Остаться').click();
+  await expect(action).toHaveValue('clear');
+  expect(writes).toBe(1);
+});
+
+test('@G03 № 162 перенос вложенного секрета и свежего таймаута при повторном конфликте', async ({
+  page,
+}) => {
+  await session(page);
+  const writes: Request[] = [];
+  await page.route('**' + api + '/' + id, (r) => {
+    const req = r.request();
+    if (req.method() === 'GET') {
+      const revision = writes.length + 1;
+      return r.fulfill({
+        json: {
+          ...existing,
+          revision,
+          kind: 'prometheus',
+          properties: { ...existing.properties, timeout: revision, basic_auth: { user: 'reader' } },
+          secrets: { 'basic_auth.password': true },
+        },
+        headers: { ETag: '"v' + revision + '"' },
+      });
+    }
+    writes.push(req);
+    return r.fulfill({ status: 409, json: { error: 'version_conflict' } });
+  });
+  await page.goto(card);
+  await field(page, 'url').fill(host);
+  await field(page, 'action.basic_auth.password').selectOption('replace');
+  await field(page, 'basic_auth.password').fill(token);
+  const save = button(page, 'Сохранить');
+  const apply = button(page, 'Применить перенос');
+  const password = page.getByLabel('Вариант · Пароль Basic', { exact: true });
+  await save.click();
+  await expect(apply).toBeDisabled();
+  const url = page.getByLabel('Вариант · URL', { exact: true });
+  await url.selectOption('local');
+  await expect(apply).toBeDisabled();
+  await password.selectOption('local');
+  await expect(page.locator('main')).not.toContainText(token);
+  await apply.click();
+  expect(writes).toHaveLength(1);
+  await expect(field(page, 'timeout')).toHaveValue('2');
+  await expect(field(page, 'basic_auth.password')).toHaveValue(token);
+  await save.click();
+  await expect(apply).toBeDisabled();
+  expect(writes[1]?.headers()['if-match']).toBe('"v2"');
+  expect(writes[1]?.postDataJSON()).toMatchObject({
+    properties: { url: host, timeout: 2 },
+    secrets: { 'basic_auth.password': token },
+  });
+  await url.selectOption('local');
+  await password.selectOption('server');
+  await apply.click();
+  await expect(field(page, 'timeout')).toHaveValue('3');
+  await expect(field(page, 'action.basic_auth.password')).toHaveValue('keep');
+  await save.click();
+  await expect(apply).toBeVisible();
+  expect(writes[2]?.headers()['if-match']).toBe('"v3"');
+  expect(writes[2]?.postDataJSON().secrets ?? {}).toEqual({});
+  await button(page, 'Отказаться от своих правок').click();
+  await button(page, 'Подтвердить отказ').click();
+  await expect(field(page, 'url')).toHaveValue(existing.properties.url);
+  await expect(field(page, 'timeout')).toHaveValue('4');
+  await button(page, 'К списку подключений').click();
+  await expect(page).toHaveURL('/connections');
+  expect(writes).toHaveLength(3);
+});
 
 test('@G02 № 087 @F32 после удаления последней строки открывается предыдущая страница', async ({
   page,
@@ -857,7 +960,7 @@ for (const path of ['/connections/new', card]) {
     if (path === card) await button(page, 'Повторить загрузку').click();
     await expect(input).toHaveValue(value);
     if (path === card) {
-      await expect(button(page, 'Применить к новой ревизии')).toBeVisible();
+      await expect(button(page, 'Применить перенос')).toBeVisible();
       await expect(button(page, 'Сохранить')).toBeDisabled();
     }
   });

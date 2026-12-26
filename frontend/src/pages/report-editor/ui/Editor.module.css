@@ -239,21 +239,6 @@
   }
 }
 
-.review table {
-  table-layout: fixed;
-  width: 100%;
-  font-size: 12px;
-  text-align: left;
-}
-.review th:first-child {
-  width: 20%;
-}
-.review th,
-.review td {
-  border-bottom: 1px solid var(--line);
-  vertical-align: top;
-  padding: 4px;
-}
 .review > label:has(input:not([type='checkbox'])) {
   display: grid;
   gap: 4px;

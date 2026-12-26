@@ -57,3 +57,61 @@
   gap: 10px;
   overflow: auto;
 }
+.changes {
+  width: 100%;
+  table-layout: fixed;
+  text-align: left;
+  font-size: 12px;
+}
+.changes th,
+.changes td {
+  border-bottom: 1px solid var(--rule);
+  vertical-align: top;
+  padding: 6px;
+}
+.field {
+  padding: 8px 0;
+  border-top: 1px solid var(--rule);
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+.field dl {
+  margin: 6px 0;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 4px 12px;
+}
+.field dd {
+  margin: 0;
+}
+.field dt:last-of-type {
+  font-weight: 600;
+}
+.field code,
+.changes code,
+.review pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.field select {
+  height: 30px;
+  padding: 0 9px;
+  background: var(--bg2);
+  color: var(--fg);
+  border: 1px solid var(--field-edge);
+  border-radius: 6px;
+  font: inherit;
+  max-width: 100%;
+}
+@media (max-width: 600px) {
+  .field dl {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .field dt {
+    font-weight: 600;
+  }
+  .field select,
+  .actions button {
+    min-height: 44px;
+  }
+}

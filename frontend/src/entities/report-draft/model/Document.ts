@@ -56,7 +56,7 @@ export type Draft = {
   future: string[];
   owner: string;
   group?: string;
-  transfer?: { text: string; etag?: string };
+  transfer?: { etag?: string; choices: Map<string, string> };
 };
 export type Action =
   | { type: 'transfer'; value?: Draft['transfer'] }
@@ -251,21 +251,4 @@ export function applyEdit(text: string, pointer: string, replacement: string) {
     );
   }
   throw new Error('Поле не найдено в документе.');
-}
-
-function fields(text: string) {
-  const result = new Map<string, string>();
-  for (const field of parseSource(text).children ?? []) {
-    const [key, value] = field.children!;
-    result.set(key!.value, text.slice(value!.offset, value!.offset + value!.length));
-  }
-  return result;
-}
-
-export function changes(base: string, text: string) {
-  const old = fields(base);
-  const next = fields(text);
-  return [...new Set([...old.keys(), ...next.keys()])]
-    .filter((key) => old.get(key) !== next.get(key))
-    .map((key) => ({ key, before: old.get(key), after: next.get(key) }));
 }

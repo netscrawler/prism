@@ -2,7 +2,6 @@ export { DraftContext, useDraft, type LayoutSelection, type EditorView } from '.
 export {
   applyEdit,
   atPointer,
-  changes,
   dirty,
   formatJson,
   inspect,
@@ -15,3 +14,4 @@ export {
   type Action,
 } from './model/Document';
 export { loadBase, readBase } from './api/loadBase';
+export { reviewReport } from './model/review';

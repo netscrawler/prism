@@ -6,6 +6,7 @@ import { Link, useLocation, useNavigate, useNavigationType } from 'react-router'
 import { can, useSessionState } from '../../../entities/session';
 import { fieldLabel, type ScriptVersion } from '../../../shared/api';
 import { Code } from '../../../shared/ui/code-editor/Code';
+import { RevisionReview, type RevisionField } from '../../../shared/ui/RevisionReview';
 import { Reports } from '../../../shared/ui/Reports';
 import styles from '../../../shared/ui/Resource.module.css';
 import { ResourceList } from '../../../widgets/resource-list';
@@ -61,6 +62,7 @@ function ScriptCard({ id, admin }: { id: string; admin: boolean }) {
   const [busy, setBusy] = useState(false);
   const [conflict, setConflict] = useState<Target>();
   const [editing, setEditing] = useState<Target>();
+  const [edit, setEdit] = useState(0);
   const [unknown, setUnknown] = useState('');
   const [failure, setFailure] = useState<Failure>();
   const [name, setName] = useState('');
@@ -129,6 +131,8 @@ function ScriptCard({ id, admin }: { id: string; admin: boolean }) {
       ));
   }
   function changed(key?: string) {
+    if (key && !editing) setEditing(detail.data);
+    if (before) setEdit((value) => value + 1);
     if (!before) {
       const fields = key && failure?.fields.filter((f) => (f.path?.slice(1) || f.field) !== key);
       setFailure(failure && fields && fields.length ? { ...failure, fields } : undefined);
@@ -197,6 +201,31 @@ function ScriptCard({ id, admin }: { id: string; admin: boolean }) {
     }
   }
 
+  function applyRevision(selected?: Set<string>) {
+    setInput(selected?.has('code') ? code : undefined);
+    if (!selected?.has('comment')) setComment('');
+    setConflict(undefined);
+    setEditing(detail.data);
+    setFailure(undefined);
+  }
+  const fields: RevisionField[] = [];
+  if (before && script && (code !== before.script.code || code !== script.code))
+    fields.push({
+      key: 'code',
+      label: 'Код Lua',
+      before: before.script.code,
+      local: code,
+      server: script.code,
+    });
+  if (before && comment)
+    fields.push({
+      key: 'comment',
+      label: 'Комментарий',
+      before: undefined,
+      local: comment,
+      server: undefined,
+    });
+
   const back = () => (state?.fromScripts ? navigate(-1) : navigate('/scripts', { replace: true }));
   return (
     <div ref={mounted}>
@@ -239,42 +268,30 @@ function ScriptCard({ id, admin }: { id: string; admin: boolean }) {
             )}
             {before && script && detail.data && !pending && !error && (
               <div className={styles.conflict}>
-                <h3>Сравните изменения с вашим кодом</h3>
-                <dl className={styles.values}>
-                  <dt>Было · Ревизия {before.script.revision}</dt>
-                  <dd>
-                    <code>{before.script.code}</code>
-                  </dd>
-                  <dt>На сервере · Ревизия {script.revision}</dt>
-                  <dd>
-                    <code>{script.code}</code>
-                  </dd>
-                </dl>
-                <button
-                  onClick={() => {
-                    if (code === before.script.code) setInput(undefined);
-                    setConflict(undefined);
-                    setEditing(detail.data);
-                    setFailure(undefined);
-                  }}
-                >
-                  {dirty ? 'Перенести изменения' : 'Принять актуальную версию'}
-                </button>
+                <h3>Сравните изменения скрипта</h3>
                 <p>
-                  {dirty
-                    ? 'Проверьте код в форме. Для записи нажмите «Сохранить» отдельно.'
-                    : 'Повторите действие вручную после сверки.'}
+                  Было · Ревизия {before.script.revision}. На сервере · Ревизия {script.revision}.
                 </p>
+                {dirty ? (
+                  <RevisionReview
+                    key={detail.data.etag + ':' + edit}
+                    fields={fields}
+                    onApply={applyRevision}
+                    onDiscard={() => applyRevision()}
+                  />
+                ) : (
+                  <>
+                    {script.code !== before.script.code && <code>{script.code}</code>}
+                    <button onClick={() => applyRevision()}>Принять актуальную версию</button>
+                    <p>Повторите действие вручную после сверки.</p>
+                  </>
+                )}
               </div>
             )}
             <form
               autoComplete="off"
               className={form.form + ' ' + history.script}
               noValidate
-              onChange={(event) => {
-                if (!editing) setEditing(detail.data);
-                changed(event.target instanceof HTMLInputElement ? event.target.name : 'code');
-              }}
               onSubmit={(e) => {
                 e.preventDefault();
                 void submit();
@@ -314,6 +331,7 @@ function ScriptCard({ id, admin }: { id: string; admin: boolean }) {
                         name="name"
                         value={name}
                         onChange={(e) => {
+                          changed('name');
                           setName(e.target.value);
                           setUnknown('');
                         }}
@@ -331,7 +349,10 @@ function ScriptCard({ id, admin }: { id: string; admin: boolean }) {
                       <input
                         name="comment"
                         value={comment}
-                        onChange={(e) => setComment(e.target.value)}
+                        onChange={(e) => {
+                          changed('comment');
+                          setComment(e.target.value);
+                        }}
                         aria-invalid={issues.some((item) => item.key === 'comment')}
                       />
                     </label>
@@ -348,7 +369,10 @@ function ScriptCard({ id, admin }: { id: string; admin: boolean }) {
                   hints={[]}
                   required={false}
                   readOnly={!admin || pending}
-                  onChange={setInput}
+                  onChange={(value) => {
+                    changed('code');
+                    setInput(value);
+                  }}
                   error={historical ? undefined : position}
                 />
                 {historical && (

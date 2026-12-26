@@ -1,16 +1,7 @@
 import { expect, it, vi } from 'vitest';
-import { changes } from '../../../entities/report-draft';
 import { outputs } from './save';
 
 vi.hoisted(() => vi.stubGlobal('location', new URL('https://cabinet.test/')));
-it('показывает точную разницу, включая отсутствие поля и null', () => {
-  expect(
-    changes('{"x-ui":9007199254740993,"a":null,"b":true}', '{"x-ui":9007199254740992,"b":true}'),
-  ).toEqual([
-    { key: 'x-ui', before: '9007199254740993', after: '9007199254740992' },
-    { key: 'a', before: 'null', after: undefined },
-  ]);
-});
 
 it('проверяет форматы каждого выхода по всем вкладкам', () => {
   const page = { orientation: 'portrait' };

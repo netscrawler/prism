@@ -143,39 +143,108 @@ test('@F34 имя зарезервировано без учёта регист�
 });
 
 for (const status of [409, 428, 503]) {
-  test('@F34 после ' + status + ' ввод переносится вручную на свежий ETag', async ({ page }) => {
-    await session(page, 'admin');
-    const tags: string[] = [];
-    const draft = { name: script.name, code: 'return 3', comment: 'Правка' };
-    await page.route('**' + api + '/' + id, (r) => {
-      if (r.request().method() === 'GET') {
-        const revision = tags.length + 1;
-        return r.fulfill({
-          json: { ...script, revision, code: [code, 'return 2', draft.code][tags.length] },
-          headers: { ETag: '"script:' + id + ':' + revision + '"' },
-        });
+  test(
+    '@G03 № 162 @F34 после ' + status + ' перенос требует выбора кода и отдельной записи',
+    async ({ page }) => {
+      await session(page, 'admin');
+      const tags: string[] = [];
+      const draft = { name: script.name, code: 'return 3', comment: 'Правка' };
+      const revisions = status === 409 ? [code, 'return 2', 'return 4'] : [code, 'return 2'];
+      const tag = (revision: number) => '"script:' + id + ':' + revision + '"';
+      await page.route('**' + api + '/' + id, (r) => {
+        if (r.request().method() === 'GET') {
+          const revision = tags.length + 1;
+          return r.fulfill({
+            json: {
+              ...script,
+              revision,
+              code: revisions[tags.length] ?? draft.code,
+            },
+            headers: { ETag: tag(revision) },
+          });
+        }
+        tags.push(r.request().headers()['if-match']!);
+        expect(r.request().postDataJSON()).toEqual(draft);
+        return tags.length < revisions.length
+          ? r.fulfill({ status, json: { error: status === 409 ? 'version_conflict' : 'error' } })
+          : r.fulfill({ json: { ...script, ...draft, revision: tags.length + 1 } });
+      });
+      await page.goto('/scripts/' + id);
+      const field = page.getByLabel('Код Lua', { exact: true });
+      const comment = page.getByLabel('Комментарий', { exact: true });
+      await field.fill(draft.code);
+      await comment.fill(draft.comment);
+      const apply = button(page, 'Применить перенос');
+      const choice = page.getByLabel('Вариант · Код Lua');
+      const note = page.getByLabel('Вариант · Комментарий');
+      for (let i = 1; i < revisions.length; i++) {
+        await button(page, 'Сохранить').click();
+        await expect(apply).toBeDisabled();
+        await expect(page.getByText(revisions[i]!, { exact: true }).first()).toBeVisible();
+        await note.selectOption('local');
+        await expect(apply).toBeDisabled();
+        await expect(field).toHaveValue(draft.code);
+        await expect(comment).toHaveValue(draft.comment);
+        await expect(button(page, 'Сохранить')).toBeDisabled();
+        await choice.selectOption('local');
+        await expect(apply).toBeEnabled();
+        await expect(page.locator('dd').getByText(draft.code, { exact: true })).toHaveCount(2);
+        await button(page, 'Отмена').click();
+        await expect(apply).toBeDisabled();
+        await expect(field).toHaveValue(draft.code);
+        await choice.selectOption('server');
+        await note.selectOption('server');
+        await expect(apply).toBeDisabled();
+        await choice.selectOption('local');
+        await note.selectOption('local');
+        await apply.click();
+        await expect(apply).toHaveCount(0);
+        expect(tags).toHaveLength(i);
+        await button(page, 'К списку Lua').click();
+        await button(page, 'Остаться').click();
       }
-      tags.push(r.request().headers()['if-match']!);
-      expect(r.request().postDataJSON()).toEqual(draft);
-      return tags.length === 1
-        ? r.fulfill({ status, json: { error: status === 409 ? 'version_conflict' : 'error' } })
-        : r.fulfill({ json: { ...script, ...draft, revision: 3 } });
-    });
-    await page.goto('/scripts/' + id);
-    const field = page.getByLabel('Код Lua', { exact: true });
-    await field.fill(draft.code);
-    await page.getByLabel('Комментарий').fill(draft.comment);
-    await button(page, 'Сохранить').click();
-    await expect(page.getByText('return 2', { exact: true })).toBeVisible();
-    await expect(field).toHaveValue(draft.code);
-    await expect(button(page, 'Сохранить')).toBeDisabled();
-    await button(page, 'Перенести изменения').click();
-    expect(tags).toEqual(['"script:' + id + ':1"']);
-    await button(page, 'Сохранить').click();
-    await expect(page.locator('main')).toContainText('Ревизия 3');
-    expect(tags).toEqual(['"script:' + id + ':1"', '"script:' + id + ':2"']);
-  });
+      await button(page, 'Сохранить').click();
+      await expect(page.getByText('Скрипт сохранён.')).toBeVisible();
+      expect(tags).toEqual(revisions.map((_, i) => tag(i + 1)));
+    },
+  );
 }
+
+test('@G03 № 162 отказ от кода и комментария требует подтверждения и не пишет на сервер', async ({
+  page,
+}) => {
+  await session(page, 'admin');
+  let writes = 0;
+  await page.route('**' + api + '/' + id, (r) => {
+    if (r.request().method() === 'GET')
+      return r.fulfill({
+        json: { ...script, revision: writes + 1, code: writes ? 'return 2' : code },
+        headers: { ETag: writes ? '"v2"' : '"v1"' },
+      });
+    writes++;
+    return r.fulfill({ status: 409, json: { error: 'version_conflict' } });
+  });
+  await page.goto('/scripts/' + id);
+  const field = page.getByLabel('Код Lua', { exact: true });
+  const comment = page.getByLabel('Комментарий', { exact: true });
+  await field.fill('return 3');
+  await comment.fill('Исправление');
+  await button(page, 'Сохранить').click();
+  await page.getByLabel('Вариант · Код Lua').selectOption('local');
+  await field.fill('return 5');
+  await expect(button(page, 'Применить перенос')).toBeDisabled();
+  await button(page, 'Отказаться от своих правок').click();
+  await button(page, 'Отмена').click();
+  await expect(field).toHaveValue('return 5');
+  await expect(comment).toHaveValue('Исправление');
+  await button(page, 'Отказаться от своих правок').click();
+  await button(page, 'Подтвердить отказ').click();
+  await expect(field).toHaveValue('return 2');
+  await expect(comment).toHaveValue('');
+  await button(page, 'К списку Lua').click();
+  await expect(page).toHaveURL('/scripts');
+  expect(writes).toBe(1);
+});
 
 test('@F34 история, сравнение в обе стороны и откат новой версией', async ({ page }) => {
   await session(page, 'admin');
