@@ -17,7 +17,7 @@ import { can, useListReturn, useSession, useSessionState } from '../../../entiti
 import { pageParams, type RunKind, type RunState } from '../../../shared/api';
 import { linkTo } from '../../../shared/routes';
 import { RunNames } from './RunNames';
-import { CreatedPeriod } from '../../../shared/ui/CreatedPeriod';
+import { CreatedPeriod, emptyPeriod } from '../../../shared/ui/CreatedPeriod';
 import styles from './Journal.module.css';
 
 const empty = {
@@ -25,8 +25,7 @@ const empty = {
   actors: [] as string[],
   type: '',
   state: '',
-  from: '',
-  to: '',
+  ...emptyPeriod,
   limit: 50,
 };
 
@@ -215,8 +214,10 @@ export function Journal() {
             zone={Intl.DateTimeFormat().resolvedOptions().timeZone}
             from={draft.from}
             to={draft.to}
-            invalid={!!rangeError}
-            onChange={(from, to) => setDraft({ ...draft, from, to })}
+            manualEndTime={draft.manualEndTime}
+            suggestedEnd={draft.suggestedEnd}
+            error={rangeError}
+            onChange={(period) => setDraft({ ...draft, ...period })}
           />
           <label className={styles.size}>
             Результатов на странице
@@ -244,11 +245,6 @@ export function Journal() {
           >
             Сбросить
           </button>
-          {rangeError && (
-            <p role="alert" id="runs-period-error">
-              {rangeError}
-            </p>
-          )}
         </form>
       )}
       {denied ? (

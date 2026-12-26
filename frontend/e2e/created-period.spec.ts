@@ -25,7 +25,7 @@ async function apply(page: Page, action = 'Применить') {
   return new URL((await request).url()).searchParams;
 }
 
-test('@R12 один день, время обеих границ и неверный порядок', async ({ page }) => {
+test('@G06 № 072 @R12 один день, время обеих границ и неверный порядок', async ({ page }) => {
   const period = button(page, 'Период создания');
   await period.press('Enter');
   const day = button(page, '8 декабря 2026');
@@ -33,6 +33,10 @@ test('@R12 один день, время обеих границ и неверн
   await day.click();
   await page.getByLabel('Время начала').fill('09:30');
   await page.getByLabel('Время окончания').fill('09:30');
+  const error = 'Конец интервала должен быть позже начала.';
+  await expect(page.getByRole('dialog').getByRole('alert')).toHaveText(error);
+  await expect(page.getByLabel('Время окончания')).toHaveAccessibleDescription(error);
+  await expect(button(page, 'Готово')).toBeDisabled();
   await page.keyboard.press('Escape');
   await expect(period).toBeFocused();
   let requests = 0;
@@ -52,6 +56,12 @@ test('@R12 один день, время обеих границ и неверн
   const query = await apply(page);
   expect(query.get('from')).toBe('2026-12-08T06:30:00.000Z');
   expect(query.get('to')).toBe('2026-12-08T16:45:00.000Z');
+  await period.click();
+  const next = button(page, '9 декабря 2026');
+  await next.click();
+  await next.click();
+  await button(page, 'Готово').click();
+  await expect(period).toHaveText(/09\.12\.2026 09:30.*09\.12\.2026 19:45/);
   const reset = await apply(page, 'Сбросить');
   expect(reset.has('from') || reset.has('to')).toBe(false);
   await expect(period).toHaveText('За всё время');
@@ -105,12 +115,29 @@ test('@R12 на телефоне календарь помещается по ш
 
 test.describe('Перевод часов', () => {
   test.use({ timezoneId: 'Europe/Berlin' });
+  for (const [day, months, from, to] of [
+    ['29 марта 2026', 9, '2026-03-28T23:00:00.000Z', '2026-03-29T22:00:00.000Z'],
+    ['25 октября 2026', 2, '2026-10-24T22:00:00.000Z', '2026-10-25T23:00:00.000Z'],
+  ] as const) {
+    test(`@G06 № 072 календарные сутки ${day}`, async ({ page }) => {
+      await button(page, 'Период создания').click();
+      for (let i = 0; i < months; i++) await button(page, 'Предыдущий месяц').click();
+      await button(page, day).click();
+      await button(page, day).click();
+      await button(page, 'Готово').click();
+      const query = await apply(page);
+      expect(query.get('from')).toBe(from);
+      expect(query.get('to')).toBe(to);
+    });
+  }
+
   test('@R12 несуществующее время не сдвигается на час', async ({ page }) => {
     await button(page, 'Период создания').click();
     for (let i = 0; i < 9; i++) await button(page, 'Предыдущий месяц').click();
     await button(page, '29 марта 2026').click();
     await page.getByLabel('Время начала').fill('02:30');
-    await button(page, 'Готово').click();
+    await expect(button(page, 'Готово')).toBeDisabled();
+    await page.keyboard.press('Escape');
     await button(page, 'Применить').click();
     await expect(page.getByRole('alert')).toContainText('не существует');
     await expect(button(page, 'Период создания')).toBeFocused();

@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { useSessionState } from '../../../entities/session';
 import type { ListAuditEventsData } from '../../../shared/api';
-import { CreatedPeriod } from '../../../shared/ui/CreatedPeriod';
+import { CreatedPeriod, emptyPeriod } from '../../../shared/ui/CreatedPeriod';
 import { NameFilter } from '../../../shared/ui/NameFilter';
 import styles from '../../../shared/ui/Resource.module.css';
 import { readOptions } from '../model/options';
@@ -16,7 +16,7 @@ const fields = [
 type Field = (typeof fields)[number][0];
 const empty: Record<Field, string[]> = { actors: [], actions: [], object_types: [], objects: [] };
 const blank = { actors: '', actions: '', object_types: '', objects: '' };
-export const initialDraft = { selected: empty, search: blank, period: { from: '', to: '' } };
+export const initialDraft = { selected: empty, search: blank, period: emptyPeriod };
 type Props = {
   draft: typeof initialDraft;
   change: (draft: typeof initialDraft) => void;
@@ -98,8 +98,8 @@ export function Filters({ hidden, loading, apply, draft, change }: Props) {
         zone="UTC"
         seconds
         {...period}
-        invalid={invalid}
-        onChange={(from, to) => change({ ...draft, period: { from, to } })}
+        error={invalid ? 'Конец интервала должен быть позже начала.' : undefined}
+        onChange={(period) => change({ ...draft, period })}
       />
       <div className={styles.row}>
         <button type="submit" className={styles.create} disabled={loading}>
@@ -107,11 +107,6 @@ export function Filters({ hidden, loading, apply, draft, change }: Props) {
         </button>
         <button type="reset">Сбросить</button>
       </div>
-      {invalid && (
-        <p role="alert" id="audit-period-error">
-          Конец интервала должен быть позже начала.
-        </p>
-      )}
       {error && (
         <div role="alert">
           {error.message}

@@ -3,18 +3,18 @@ import { DatePicker } from '@mantine/dates';
 import '@mantine/dates/styles.css';
 import 'dayjs/locale/ru';
 import { CalendarDays, X } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import styles from './CreatedPeriod.module.css';
 
-type Props = {
+export const emptyPeriod = { from: '', to: '', manualEndTime: '', suggestedEnd: false };
+
+type Props = typeof emptyPeriod & {
   id: string;
   label: string;
   zone: string;
   seconds?: boolean;
-  from: string;
-  to: string;
-  onChange: (from: string, to: string) => void;
-  invalid: boolean;
+  onChange: (period: typeof emptyPeriod) => void;
+  error: string | undefined;
 };
 
 function date(value: string) {
@@ -25,10 +25,42 @@ function withTime(day: string | null, time: string) {
   return day ? day + 'T' + (time || '00:00') : '';
 }
 
-export function CreatedPeriod({ id, label, zone, seconds, from, to, onChange, invalid }: Props) {
+function nextDay(day: string) {
+  const date = new Date(day);
+  date.setUTCDate(date.getUTCDate() + 1);
+  return date.toISOString().slice(0, 10);
+}
+
+export function CreatedPeriod({
+  id,
+  label,
+  zone,
+  seconds,
+  from,
+  to,
+  suggestedEnd,
+  manualEndTime,
+  onChange,
+  error,
+}: Props) {
   const [opened, setOpened] = useState(false);
+  const trigger = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (!opened || !trigger.current) return;
+    const observer = new IntersectionObserver(([entry]) => {
+      if (entry && !entry.isIntersecting) setOpened(false);
+    });
+    observer.observe(trigger.current);
+    return () => observer.disconnect();
+  }, [opened]);
+
   const start = from.slice(0, 10) || null;
   const end = to.slice(0, 10) || null;
+  const message = error && (
+    <div role="alert" id={id + '-error'} className={styles.error}>
+      {error}
+    </div>
+  );
   const summary = [
     from && 'с ' + date(from) + ' ' + from.slice(11),
     to && 'до ' + date(to) + ' ' + to.slice(11),
@@ -39,7 +71,13 @@ export function CreatedPeriod({ id, label, zone, seconds, from, to, onChange, in
 
   function boundary(first: boolean) {
     const value = first ? from : to;
-    const change = (next: string) => (first ? onChange(next, to) : onChange(from, next));
+    const day = first || suggestedEnd ? start : end;
+    function change(next: string) {
+      if (first && !next && !to) onChange(emptyPeriod);
+      else if (first)
+        onChange({ from: next, to, manualEndTime, suggestedEnd: !!next && suggestedEnd });
+      else onChange({ from, to: next, manualEndTime: next.slice(11), suggestedEnd: false });
+    }
     return (
       <div className={styles.boundary}>
         <span>
@@ -49,9 +87,11 @@ export function CreatedPeriod({ id, label, zone, seconds, from, to, onChange, in
           type="time"
           step={seconds ? 1 : 60}
           aria-label={first ? 'Время начала' : 'Время окончания'}
+          aria-invalid={!!error}
+          aria-describedby={error ? id + '-error' : undefined}
           disabled={!value}
           value={value.slice(11)}
-          onChange={(event) => change(withTime(value.slice(0, 10), event.target.value))}
+          onChange={(event) => change(withTime(day, event.target.value))}
         />
         <button
           type="button"
@@ -79,10 +119,11 @@ export function CreatedPeriod({ id, label, zone, seconds, from, to, onChange, in
       >
         <Popover.Target>
           <button
+            ref={trigger}
             type="button"
             aria-label={label}
-            aria-invalid={invalid}
-            aria-describedby={invalid ? id + '-summary ' + id + '-error' : id + '-summary'}
+            aria-invalid={!!error}
+            aria-describedby={error ? id + '-summary ' + id + '-error' : id + '-summary'}
             onClick={() => setOpened(!opened)}
           >
             <CalendarDays size={15} aria-hidden />
@@ -99,9 +140,16 @@ export function CreatedPeriod({ id, label, zone, seconds, from, to, onChange, in
             classNames={{ calendarHeader: styles.header }}
             defaultDate={start ?? end ?? undefined}
             value={[start, end]}
-            onChange={([a, b]) =>
-              onChange(withTime(a, from.slice(11)), withTime(start ? b : end, to.slice(11)))
-            }
+            onChange={([a, b]) => {
+              const lastDay = start ? b : end;
+              const suggest = !!a && a === b && !manualEndTime;
+              onChange({
+                from: withTime(a, from.slice(11)),
+                to: withTime(suggest ? nextDay(a) : lastDay, manualEndTime),
+                manualEndTime,
+                suggestedEnd: suggest,
+              });
+            }}
             getDayProps={(day) => ({ 'aria-pressed': day === start || day === end })}
             ariaLabels={{
               nextMonth: 'Следующий месяц',
@@ -114,18 +162,20 @@ export function CreatedPeriod({ id, label, zone, seconds, from, to, onChange, in
           />
           {boundary(true)}
           {boundary(false)}
+          {message}
           <div className={styles.footer}>
             <span>
               {zone}
               <br />
               Конец не включается
             </span>
-            <button type="button" onClick={() => setOpened(false)}>
+            <button type="button" disabled={!!error} onClick={() => setOpened(false)}>
               Готово
             </button>
           </div>
         </Popover.Dropdown>
       </Popover>
+      {!opened && message}
     </div>
   );
 }

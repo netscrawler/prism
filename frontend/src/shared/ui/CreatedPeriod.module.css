@@ -80,3 +80,7 @@
     min-height: 44px;
   }
 }
+.error {
+  color: var(--bad);
+  max-width: 32ch;
+}

@@ -245,7 +245,89 @@ for (const role of ['editor', 'viewer']) {
   });
 }
 
-test('@F42 @R13 фильтры проверяют интервал, пустой поиск можно сбросить', async ({ page }) => {
+test('@G06 № 090 календарь аудита закрывается при уходе поля за экран', async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 800 });
+  await session(page, 'admin');
+  await page.route('**/api/v1/audit/filter-options', (r) => r.fulfill({ json: options }));
+  const items = Array.from({ length: 25 }, (_, i) => ({ ...event, id: i + 1 }));
+  await page.route('**/api/v1/audit?*', (r) => r.fulfill({ json: { items, total: items.length } }));
+  await page.goto('/audit');
+  await expect(page.getByRole('button', { name: /Подробности/ })).toHaveCount(items.length);
+  await page.getByRole('button', { name: 'Фильтры' }).click();
+  const period = page.getByRole('button', { name: 'Период, UTC' });
+  const panel = page.getByRole('dialog');
+  const done = panel.getByRole('button', { name: 'Готово' });
+  await period.click();
+  await expect(period).toHaveAttribute('aria-expanded', 'true');
+  await page.setViewportSize({ width: 360, height: 400 });
+  await panel.hover();
+  await page.mouse.wheel(0, 500);
+  await expect.poll(() => panel.evaluate((e) => e.scrollTop)).toBeGreaterThan(0);
+  await expect(done).toBeInViewport({ ratio: 1 });
+  await page.setViewportSize({ width: 360, height: 800 });
+  await page.evaluate(() => window.scrollBy(0, 900));
+  await expect(period).not.toBeInViewport();
+  await expect(period).toHaveAttribute('aria-expanded', 'false');
+  await expect(panel).toBeHidden();
+  await expect(period).toBeFocused();
+  await expect(period).not.toBeInViewport();
+  await period.scrollIntoViewIfNeeded();
+  await expect(period).toHaveAttribute('aria-expanded', 'false');
+  await expect(panel).toBeHidden();
+  await period.press('Enter');
+  await expect(panel).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(panel).toBeHidden();
+  await expect(period).toBeFocused();
+});
+
+test('@G06 № 072 сутки аудита и ручное время на том же дне', async ({ page }) => {
+  await session(page, 'admin');
+  await page.clock.setFixedTime(new Date('2026-12-22T12:00Z'));
+  await page.route('**/api/v1/audit/filter-options', (r) => r.fulfill({ json: options }));
+  const queries: Record<string, string>[] = [];
+  await page.route('**/api/v1/audit?*', (r) => {
+    queries.push(Object.fromEntries(new URL(r.request().url()).searchParams));
+    return r.fulfill({ json: { items: [], total: 0 } });
+  });
+  await page.goto('/audit');
+  await expect(page.getByText('Событий пока нет.')).toBeVisible();
+  const period = page.getByRole('button', { name: 'Период, UTC' });
+  const day = page.getByRole('button', { name: '22 декабря 2026', exact: true });
+  const done = page.getByRole('button', { name: 'Готово' });
+  const apply = page.getByRole('button', { name: 'Применить' });
+  await period.click();
+  await day.click();
+  await day.click();
+  await done.click();
+  expect(queries).toHaveLength(1);
+  await apply.click();
+  await expect
+    .poll(() => queries.at(-1))
+    .toMatchObject({
+      from: '2026-12-22T00:00:00.000Z',
+      to: '2026-12-23T00:00:00.000Z',
+    });
+  await period.click();
+  await page.getByLabel('Время начала').fill('12:00:01');
+  await page.getByLabel('Время окончания').fill('12:00:00');
+  await expect(done).toBeDisabled();
+  await expect(page.getByRole('dialog').getByRole('alert')).toContainText('Конец интервала');
+  await page.getByLabel('Время окончания').fill('12:00:02');
+  await done.click();
+  expect(queries).toHaveLength(2);
+  await apply.click();
+  await expect
+    .poll(() => queries.at(-1))
+    .toMatchObject({
+      from: '2026-12-22T12:00:01.000Z',
+      to: '2026-12-22T12:00:02.000Z',
+    });
+});
+
+test('@G06 № 072 @F42 @R13 фильтры проверяют интервал, пустой поиск можно сбросить', async ({
+  page,
+}) => {
   await session(page, 'admin');
   await page.clock.setFixedTime(new Date(time));
   await page.route('**/api/v1/audit/filter-options', (r) => r.fulfill({ json: options }));
@@ -270,7 +352,10 @@ test('@F42 @R13 фильтры проверяют интервал, пустой
   await period.click();
   await page.getByRole('button', { name: '2 января 2026', exact: true }).click();
   await page.getByRole('button', { name: '2 января 2026', exact: true }).click();
-  await page.getByRole('button', { name: 'Готово' }).click();
+  await page.getByLabel('Время окончания').fill('01:00');
+  await page.getByLabel('Время окончания').fill('00:00');
+  await expect(page.getByRole('button', { name: 'Готово' })).toBeDisabled();
+  await page.keyboard.press('Escape');
   await submit.click();
   await expect(page.getByRole('alert')).toContainText('Конец интервала');
   await expect(period).toBeFocused();
