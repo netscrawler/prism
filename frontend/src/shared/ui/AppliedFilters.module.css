@@ -1,0 +1,17 @@
+.actions {
+  display: flex;
+  gap: 8px;
+}
+.summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  margin-block: 10px;
+  color: var(--second);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.summary strong {
+  color: var(--orange);
+  font-weight: 500;
+}

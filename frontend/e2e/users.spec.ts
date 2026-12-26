@@ -108,7 +108,9 @@ test('@F39 завершение всех сеансов выбранной уч�
   expect(requests).toEqual(['DELETE /api/v1/users/' + admin.id + '/sessions']);
 });
 
-test('@F39 фильтры, возврат к строке и отсутствие запросов на каждую учётку', async ({ page }) => {
+test('@G07 № 019 @F39 фильтры, возврат к строке и отсутствие запросов на каждую учётку', async ({
+  page,
+}) => {
   const user = { ...admin, id, login: 'anna' };
   let details = 0;
   await page.route('**/api/v1/users/' + id, (r) => {
@@ -144,6 +146,14 @@ test('@F39 фильтры, возврат к строке и отсутстви�
   await page.goBack();
   await expect(search).toHaveValue('ann');
   await expect(row).toBeFocused();
+  await expect(page.getByLabel('Состояние')).toHaveValue('false');
+  await page.getByLabel('Роль').selectOption('');
+  await expect
+    .poll(() => params)
+    .toEqual({ q: 'ann', source: 'local', disabled: 'false', offset: '0', limit: '50' });
+  await page.getByRole('button', { name: 'Сбросить' }).click();
+  await expect.poll(() => params).toEqual({ offset: '0', limit: '50' });
+  await expect(search).toHaveValue('');
 });
 
 test('@F39 создание local очищает флаги при смене роли и открывает карточку', async ({ page }) => {

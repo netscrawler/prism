@@ -42,6 +42,16 @@ const full = {
   deadline_at: null,
   nodes: [],
 };
+const report = {
+  id: run.report_id,
+  title: run.report_title,
+  name: 'sales',
+  active: true,
+  archived: false,
+  all: true,
+  groups: [],
+  updated_at: run.created_at,
+};
 const path = '/runs/' + run.id;
 const detail = '**/api/v1' + path;
 function file(name: string, id: string) {
@@ -149,16 +159,6 @@ test('@F10 переход из каталога, серверные фильтр
       },
     }),
   );
-  const report = {
-    id: run.report_id,
-    title: run.report_title,
-    name: 'sales',
-    active: true,
-    archived: false,
-    all: true,
-    groups: [],
-    updated_at: run.created_at,
-  };
   await page.route('**/api/v1/reports**', (r) =>
     r.fulfill({ json: { items: [report], total: 1 } }),
   );
@@ -486,6 +486,7 @@ test('@R12 размер страницы сохраняет применённы
   const link = body.first().getByRole('link');
   await link.click();
   await expect(page).toHaveURL(new RegExp('/runs/' + rows[100]!.id + '$'));
+  await expect(page.locator('main')).toContainText('Europe/Berlin');
   await page.goBack();
   await expect(link).toBeFocused();
   await expect(size).toHaveValue('100');
@@ -527,7 +528,9 @@ test('@R12 загрузка, ошибка вариантов и отзыв до�
   await expect(page.getByRole('combobox', { name: 'Отчёты' })).toHaveCount(0);
 });
 
-test('@R12 обновление удаляет недоступное название даже при ответе 200', async ({ page }) => {
+test('@G07 № 073 @R12 обновление удаляет недоступное название даже при ответе 200', async ({
+  page,
+}) => {
   let visible = true;
   await page.route(list, (r) =>
     r.fulfill({ json: visible ? { items: [run], total: 1 } : { items: [], total: 0 } }),
@@ -541,7 +544,24 @@ test('@R12 обновление удаляет недоступное назва
   const reports = page.getByRole('combobox', { name: 'Отчёты' });
   await reports.click();
   await page.getByRole('option', { name: run.report_title }).click();
+  let delayed: import('@playwright/test').Route | undefined;
+  await page.route(
+    list,
+    (route) => {
+      delayed = route;
+    },
+    { times: 1 },
+  );
+  await page.getByRole('button', { name: 'Применить' }).click();
+  await expect.poll(() => !!delayed).toBe(true);
   visible = false;
+  await reports.click();
+  await expect(page.getByRole('button', { name: 'Убрать Недоступно' })).toBeVisible();
+  await expect(page.locator('main')).not.toContainText(run.report_title);
+  await delayed!.fulfill({ json: { items: [run], total: 1 } });
+  await expect(page.getByRole('button', { name: 'Обновить список' })).toBeEnabled();
+  await expect(page.locator('main')).not.toContainText(run.report_title);
+  await reports.press('Escape');
   await page.getByRole('button', { name: 'Обновить список' }).click();
   await expect(page.getByText('Всего: 0')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Убрать Недоступно' })).toBeVisible();
@@ -579,4 +599,134 @@ test('@R12 возврат на телефоне сохраняет панель,
   await expect(link).toBeInViewport();
   await expect(toggle).toHaveAttribute('aria-expanded', 'true');
   expect(await page.evaluate(() => window.scrollY)).toBe(scrollY);
+});
+
+test('@G07 № 073 автор в форме не меняет обновляемую выдачу до успешного применения', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 360, height: 800 });
+  await page.route('**/api/v1/auth/me', (r) => r.fulfill({ json: { ...me, role: 'editor' } }));
+  await page.route('**/api/v1/reports?*', (r) =>
+    r.fulfill({ json: { items: [report], total: 1 } }),
+  );
+  await page.route('**/api/v1/runs/filter-options', (r) =>
+    r.fulfill({
+      json: {
+        reports: [{ id: report.id, name: report.title }],
+        actors: [{ id: other.id, name: 'admin' }],
+      },
+    }),
+  );
+  let fail = true;
+  await page.route(list, (r) => {
+    const params = new URL(r.request().url()).searchParams;
+    expect(params.get('report_id')).toBe(report.id);
+    if (!params.has('actor_id')) return r.fulfill({ json: { items: [full], total: 1 } });
+    expect(params.get('actor_id')).toBe(other.id);
+    expect(params.get('offset')).toBe('0');
+    if (fail) return r.fulfill({ status: 500, json: { error: 'internal' } });
+    return r.fulfill({ json: { items: [], total: 0 } });
+  });
+  await page.goto('/reports');
+  await page.locator('main').getByRole('link', { name: 'Запуски' }).click();
+  await page.getByLabel('Авторы', { exact: true }).fill('admin');
+  await page.getByRole('option', { name: 'admin' }).click();
+  const toggle = page.getByRole('button', { name: /Фильтры/ });
+  await toggle.click();
+  const applied = page.getByRole('status', { name: 'Применённые фильтры' });
+  const dirty = page.getByText('Есть неприменённые изменения');
+  await expect(dirty).toBeVisible();
+  await expect(toggle).toHaveText(/Фильтры \(1\)/);
+  const rechecked = page.waitForResponse(list);
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await rechecked;
+  await expect(dirty).toBeVisible();
+  const refresh = page.waitForRequest(list);
+  await page.getByRole('button', { name: 'Обновить список' }).click();
+  expect(new URL((await refresh).url()).searchParams.has('actor_id')).toBe(false);
+  await expect(applied).toContainText(report.title);
+  await expect(applied).not.toContainText('admin');
+  await toggle.click();
+  await page.getByRole('button', { name: 'Применить' }).click();
+  await expect(page.getByRole('alert')).toBeVisible();
+  await expect(page.getByRole('link', { name: report.title })).toBeVisible();
+  await expect(page.getByText('Всего: 1')).toBeVisible();
+  await expect(dirty).toBeVisible();
+  await expect(applied).not.toContainText('admin');
+  fail = false;
+  await page.getByRole('button', { name: 'Повторить', exact: true }).click();
+  await expect(page.getByText('Всего: 0')).toBeVisible();
+  await expect(applied).toContainText('admin');
+  await expect(dirty).toBeHidden();
+  await expect(toggle).toHaveText(/Фильтры \(2\)/);
+  await expect(page).toHaveURL(/\/runs$/);
+});
+
+test('@G07 № 073 поздний ответ не подменяет новый отбор и итог', async ({ page }) => {
+  let pending: import('@playwright/test').Route | undefined;
+  await page.route(list, (r) => {
+    const params = new URL(r.request().url()).searchParams;
+    const state = params.get('state');
+    if (state) expect(params.get('offset')).toBe('0');
+    if (state === 'failed') {
+      pending = r;
+      return;
+    }
+    return r.fulfill({ json: state ? { items: [], total: 0 } : { items: [run], total: 51 } });
+  });
+  await page.goto('/runs');
+  await page.getByRole('button', { name: 'Далее' }).click();
+  await expect(page.getByText(/Страница 2 из 2/)).toBeVisible();
+  const field = page.getByRole('combobox', { name: 'Состояние', exact: true });
+  const apply = page.getByRole('button', { name: 'Применить' });
+  await field.selectOption('failed');
+  await apply.click();
+  await expect.poll(() => !!pending).toBe(true);
+  await expect(page.getByText('Обновляем список…')).toBeVisible();
+  await expect(page.getByText('Всего: 51')).toBeVisible();
+  await expect(page.getByText(/Страница 2 из 2/)).toBeVisible();
+  await field.selectOption('queued');
+  await apply.click();
+  await expect(page.getByText('Всего: 0')).toBeVisible();
+  await pending!.fulfill({ json: { items: [{ ...run, state: 'failed' }], total: 1 } });
+  await expect(page.getByRole('status', { name: 'Применённые фильтры' })).toContainText(
+    'В очереди',
+  );
+  await expect(page.getByText('Всего: 0')).toBeVisible();
+});
+
+test('@G07 № 073 сбой обновления сохраняет подпись только до отзыва доступа', async ({ page }) => {
+  let status = 200;
+  let visible = true;
+  await page.route(list, (r) =>
+    r.fulfill({
+      status,
+      json: status === 200 ? { items: [run], total: 1 } : { error: 'unavailable' },
+    }),
+  );
+  await page.route('**/api/v1/runs/filter-options', (r) =>
+    r.fulfill({
+      status: visible ? status : 200,
+      json: { reports: visible ? [{ id: run.report_id, name: run.report_title }] : [], actors: [] },
+    }),
+  );
+  await page.goto('/runs');
+  await page.getByLabel('Отчёты', { exact: true }).click();
+  await page.getByRole('option', { name: run.report_title }).click();
+  const response = page.waitForResponse((r) => r.url().includes('report_id='));
+  await page.getByRole('button', { name: 'Применить' }).click();
+  await response;
+  const summary = page.getByRole('status', { name: 'Применённые фильтры' });
+  await expect(summary).toContainText(run.report_title);
+  status = 503;
+  const refresh = page.getByRole('button', { name: 'Обновить список' });
+  await refresh.click();
+  await expect(page.getByRole('alert')).toHaveCount(2);
+  await expect(summary).toContainText(run.report_title);
+  await expect(page.getByRole('link', { name: run.report_title })).toBeVisible();
+  visible = false;
+  await refresh.click();
+  await expect(page.getByRole('button', { name: 'Убрать Недоступно' })).toBeVisible();
+  await expect(page.locator('main')).not.toContainText(run.report_title);
+  await expect(page.getByText('Всего: 1')).toHaveCount(0);
 });

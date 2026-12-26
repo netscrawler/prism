@@ -1,7 +1,13 @@
 import { useQuery } from '@tanstack/react-query';
 import { useSessionState } from '../../../entities/session';
-import type { ListAuditEventsData } from '../../../shared/api';
-import { CreatedPeriod, emptyPeriod } from '../../../shared/ui/CreatedPeriod';
+import {
+  AppliedFilters,
+  FilterOptionsError,
+  sameSelection,
+  selectedNames,
+} from '../../../shared/ui/AppliedFilters';
+import appliedStyles from '../../../shared/ui/AppliedFilters.module.css';
+import { CreatedPeriod, emptyPeriod, periodSummary } from '../../../shared/ui/CreatedPeriod';
 import { NameFilter } from '../../../shared/ui/NameFilter';
 import styles from '../../../shared/ui/Resource.module.css';
 import { readOptions } from '../model/options';
@@ -16,29 +22,25 @@ const fields = [
 type Field = (typeof fields)[number][0];
 const empty: Record<Field, string[]> = { actors: [], actions: [], object_types: [], objects: [] };
 const blank = { actors: '', actions: '', object_types: '', objects: '' };
+export const initialFilters = { selected: empty, from: '', to: '' };
 export const initialDraft = { selected: empty, search: blank, period: emptyPeriod };
 type Props = {
   draft: typeof initialDraft;
   change: (draft: typeof initialDraft) => void;
   hidden: boolean;
-  loading: boolean;
-  apply: (next: NonNullable<ListAuditEventsData['query']>) => void;
+  applied: typeof initialFilters | undefined;
+  apply: (next: typeof initialFilters) => void;
 };
 
-function values(ids: string[]) {
-  return ids.length ? ids : undefined;
-}
-
-export function Filters({ hidden, loading, apply, draft, change }: Props) {
+export function Filters({ hidden, applied, apply, draft, change }: Props) {
   const { version } = useSessionState();
   const { selected, search, period } = draft;
-  const from = period.from ? new Date(period.from + 'Z').toISOString() : undefined;
-  const to = period.to ? new Date(period.to + 'Z').toISOString() : undefined;
-  const invalid = !!from && !!to && from >= to;
+  const { from, to } = period;
+  const invalid = !!from && !!to && Date.parse(from + 'Z') >= Date.parse(to + 'Z');
   const options = useQuery({
     queryKey: ['audit-filter-options', version],
     queryFn: readOptions,
-    enabled: fields.some(([key]) => selected[key].length > 0),
+    enabled: fields.some(([key]) => selected[key].length || applied?.selected[key].length),
     staleTime: Infinity,
     networkMode: 'always',
     retry: false,
@@ -46,75 +48,76 @@ export function Filters({ hidden, loading, apply, draft, change }: Props) {
   });
   const { error, isFetching } = options;
 
+  const conditions = applied
+    ? fields.flatMap(([key, label]) =>
+        selectedNames(label, applied.selected[key], options.data?.[key]),
+      )
+    : [];
+  if (applied && (applied.from || applied.to))
+    conditions.push(periodSummary(applied.from, applied.to, 'UTC'));
+  const dirty =
+    applied &&
+    (applied.from !== from ||
+      applied.to !== to ||
+      fields.some(([key]) => !sameSelection(applied.selected[key], selected[key])));
+
   return (
-    <form
-      hidden={hidden}
-      className={styles.filters + ' ' + css.filters}
-      autoComplete="off"
-      onReset={() => {
-        change(initialDraft);
-        apply({});
-      }}
-      onSubmit={(event) => {
-        event.preventDefault();
-        if (invalid) {
-          document.getElementById('audit-period-target')?.focus();
-          return;
-        }
-        apply({
-          actor_id: values(selected.actors.filter((id) => !id.startsWith('['))),
-          actor_ref: values(selected.actors.filter((id) => id.startsWith('['))),
-          action: values(selected.actions),
-          object_type: values(selected.object_types),
-          object_ref: values(selected.objects),
-          from,
-          to,
-        });
-      }}
-    >
-      {fields.map(([key, label]) => (
-        <NameFilter
-          key={key}
-          id={'audit-' + key}
-          label={label}
-          loading={isFetching}
-          onOpen={() => void options.refetch()}
-          available={error || isFetching ? undefined : options.data?.[key]}
-          selected={selected[key]}
-          search={search[key]}
-          onSearch={(text) => change({ ...draft, search: { ...search, [key]: text } })}
-          onChange={(ids) => {
-            change({
-              ...draft,
-              search: { ...search, [key]: '' },
-              selected: { ...selected, [key]: ids },
-            });
-          }}
+    <>
+      <form
+        hidden={hidden}
+        className={styles.filters + ' ' + css.filters}
+        autoComplete="off"
+        onReset={() => {
+          change(initialDraft);
+          apply(initialFilters);
+        }}
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (invalid) {
+            document.getElementById('audit-period-target')?.focus();
+            return;
+          }
+          apply({ selected, from, to });
+        }}
+      >
+        {fields.map(([key, label]) => (
+          <NameFilter
+            key={key}
+            id={'audit-' + key}
+            label={label}
+            loading={isFetching}
+            onOpen={() => void options.refetch()}
+            available={error || isFetching ? undefined : options.data?.[key]}
+            selected={selected[key]}
+            search={search[key]}
+            onSearch={(text) => change({ ...draft, search: { ...search, [key]: text } })}
+            onChange={(ids) => {
+              change({
+                ...draft,
+                search: { ...search, [key]: '' },
+                selected: { ...selected, [key]: ids },
+              });
+            }}
+          />
+        ))}
+        <CreatedPeriod
+          id="audit-period"
+          label="Период, UTC"
+          zone="UTC"
+          seconds
+          {...period}
+          error={invalid ? 'Конец интервала должен быть позже начала.' : undefined}
+          onChange={(period) => change({ ...draft, period })}
         />
-      ))}
-      <CreatedPeriod
-        id="audit-period"
-        label="Период, UTC"
-        zone="UTC"
-        seconds
-        {...period}
-        error={invalid ? 'Конец интервала должен быть позже начала.' : undefined}
-        onChange={(period) => change({ ...draft, period })}
-      />
-      <div className={styles.row}>
-        <button type="submit" className={styles.create} disabled={loading}>
-          Применить
-        </button>
-        <button type="reset">Сбросить</button>
-      </div>
-      {error && (
-        <div role="alert">
-          {error.message}
-          <button type="button" onClick={() => void options.refetch()}>
-            Повторить загрузку фильтров
+        <div className={appliedStyles.actions}>
+          <button type="submit" className={styles.create}>
+            Применить
           </button>
+          <button type="reset">Сбросить</button>
         </div>
-      )}
-    </form>
+      </form>
+      <FilterOptionsError error={error} refetch={options.refetch} />
+      {applied && <AppliedFilters conditions={conditions} dirty={!!dirty} />}
+    </>
   );
 }

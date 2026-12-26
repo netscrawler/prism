@@ -6,12 +6,13 @@ import styles from './Catalog.module.css';
 
 type Props = {
   selected: string[];
+  collapsed: boolean;
   search: string;
   onSearch: (text: string) => void;
   onChange: (ids: string[]) => void;
 };
 
-export function GroupFilter({ selected, search, onSearch, onChange }: Props) {
+export function GroupFilter({ collapsed, selected, search, onSearch, onChange }: Props) {
   const me = useSession();
   const { version } = useSessionState();
   const full = can(me, 'edit_reports');
@@ -51,6 +52,7 @@ export function GroupFilter({ selected, search, onSearch, onChange }: Props) {
         onOpen={() => {
           if (full) void groups.refetch();
         }}
+        collapsed={collapsed}
         selected={selected}
         search={search}
         onSearch={onSearch}

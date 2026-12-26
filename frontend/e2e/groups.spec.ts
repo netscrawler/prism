@@ -231,7 +231,7 @@ for (const role of ['editor', 'viewer']) {
   });
 }
 
-test('@F40 ошибка чтения, повтор, поиск и возврат к строке без построчных запросов', async ({
+test('@G07 № 019 @F40 ошибка чтения, повтор, поиск и возврат к строке без построчных запросов', async ({
   page,
 }) => {
   await session(page, 'admin');
@@ -268,6 +268,11 @@ test('@F40 ошибка чтения, повтор, поиск и возврат
   await page.goBack();
   await expect(row).toBeFocused();
   await expect(search).toHaveValue('сев');
+  const south = page.getByRole('link', { name: 'Юг', exact: true });
+  await expect(south).toHaveCount(0);
+  await page.getByRole('button', { name: 'Сбросить' }).click();
+  await expect(south).toBeVisible();
+  await expect(search).toHaveValue('');
 });
 
 test('@F40 имя из 128 символов Unicode, дубль и сверка создания после потери ответа', async ({

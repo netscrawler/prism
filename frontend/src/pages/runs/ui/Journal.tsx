@@ -1,5 +1,5 @@
 import { useMediaQuery } from '@mantine/hooks';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQueryClient } from '@tanstack/react-query';
 import dayjs from 'dayjs';
 import { CircleAlert, LoaderCircle, RefreshCw } from 'lucide-react';
 import { useLayoutEffect, useState } from 'react';
@@ -13,11 +13,25 @@ import {
   RunStatus,
   states,
 } from '../../../entities/run';
-import { can, useListReturn, useSession, useSessionState } from '../../../entities/session';
+import {
+  can,
+  useBeforeSessionCheck,
+  useListReturn,
+  useSession,
+  useSessionState,
+} from '../../../entities/session';
 import { pageParams, type RunKind, type RunState } from '../../../shared/api';
 import { linkTo } from '../../../shared/routes';
-import { RunNames } from './RunNames';
-import { CreatedPeriod, emptyPeriod } from '../../../shared/ui/CreatedPeriod';
+import {
+  AppliedFilters,
+  FilterOptionsError,
+  sameSelection,
+  selectedNames,
+} from '../../../shared/ui/AppliedFilters';
+import filterStyles from '../../../shared/ui/AppliedFilters.module.css';
+import { useJournalPage } from '../../../shared/ui/useJournalPage';
+import { RunNames, useRunOptions } from './RunNames';
+import { CreatedPeriod, emptyPeriod, periodSummary } from '../../../shared/ui/CreatedPeriod';
 import styles from './Journal.module.css';
 
 const empty = {
@@ -40,58 +54,103 @@ export function Journal() {
   const full = can(useSession(), 'full_journal');
   const { version, state, clearFailure } = useSessionState();
   const { state: origin } = useLocation();
-  const { saved, remember, restore } = useListReturn<typeof empty & { expanded?: boolean }>(
-    version,
-  );
+  const { saved, remember, restore } = useListReturn<{
+    applied: typeof empty;
+    draft?: typeof empty;
+    expanded: boolean;
+  }>(version);
   const queries = useQueryClient();
   const reportId =
     queries.getQueryData<string>(['list-return', 'runs-filter', origin?.filterKey]) ?? '';
-  const [filters, setFilters] = useState(
-    saved?.filters ?? { ...empty, reports: reportId ? [reportId] : [] },
-  );
-  const [draft, setDraft] = useState(filters);
+  const failure = state.failure?.path;
+  const denied = failure === '/api/v1/runs' || failure === '/api/v1/runs/filter-options';
+  const {
+    filters,
+    page,
+    data: result,
+    startedAt,
+    error,
+    isFetching,
+    load,
+    refresh,
+    retry,
+  } = useJournalPage({
+    key: 'runs',
+    version,
+    denied,
+    initial: {
+      filters: saved?.filters.applied ?? { ...empty, reports: reportId ? [reportId] : [] },
+      page: saved?.page ?? 1,
+    },
+    read: (next, nextPage, signal) =>
+      readRuns(
+        {
+          report_id: next.reports.length ? next.reports : undefined,
+          actor_id: full && next.actors.length ? next.actors : undefined,
+          type: (next.type || undefined) as RunKind | undefined,
+          state: (next.state || undefined) as RunState | undefined,
+          from: next.from ? new Date(next.from).toISOString() : undefined,
+          to: next.to ? new Date(next.to).toISOString() : undefined,
+          limit: next.limit,
+          offset: (nextPage - 1) * next.limit,
+        },
+        full,
+        signal,
+      ),
+  });
+  const [draft, setDraft] = useState(saved?.filters.draft ?? filters);
   const rangeError = periodError(draft.from, draft.to);
-  const [page, setPage] = useState(saved?.page ?? 1);
   const compact = useMediaQuery('(max-width: 960px)');
   const [expanded, setExpanded] = useState(saved?.filters.expanded ?? filters.reports.length > 0);
   const { limit } = filters;
   const [reset, setReset] = useState(0);
   const offset = (page - 1) * limit;
-  const failure = state.failure?.path;
-  const denied = failure === '/api/v1/runs' || failure === '/api/v1/runs/filter-options';
-  const query = {
-    report_id: filters.reports.length ? filters.reports : undefined,
-    actor_id: full && filters.actors.length ? filters.actors : undefined,
-    type: (filters.type || undefined) as RunKind | undefined,
-    state: (filters.state || undefined) as RunState | undefined,
-    from: filters.from ? new Date(filters.from).toISOString() : undefined,
-    to: filters.to ? new Date(filters.to).toISOString() : undefined,
-    limit,
-    offset,
-  };
-  const result = useQuery({
-    queryKey: ['runs', version, query],
-    queryFn: ({ signal }) => readRuns(query, full, signal),
-    enabled: !denied,
-    retry: false,
-    gcTime: 0,
+  const options = useRunOptions(
+    !denied && [filters, draft].some((value) => value.reports.length || value.actors.length),
+  );
+  // Свежий справочник может подтвердить отзыв доступа раньше обновления списка.
+  const reports = options.data?.reports;
+  const revoked =
+    !full &&
+    options.dataUpdatedAt >= startedAt &&
+    reports &&
+    result?.items.some(
+      (row) => row.report_id && !reports.some((report) => report.id === row.report_id),
+    );
+  const data = revoked ? undefined : result;
+  useBeforeSessionCheck(() => {
+    if (!denied && data)
+      remember(
+        document.activeElement?.id || 'refresh-runs',
+        { applied: filters, draft, expanded },
+        page,
+      );
   });
-  const { error } = result;
-  const data = !denied && !error && result.isFetchedAfterMount ? result.data : undefined;
+  const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const names = options.error && !error ? undefined : options.data;
+  const conditions = [
+    ...selectedNames('Отчёт', filters.reports, names?.reports),
+    ...selectedNames('Автор', filters.actors, names?.actors),
+  ];
+  if (filters.type) conditions.push('Тип: ' + kinds[filters.type as RunKind]);
+  if (filters.state) conditions.push('Состояние: ' + states[filters.state as RunState]);
+  if (filters.from || filters.to) conditions.push(periodSummary(filters.from, filters.to, zone));
+  const dirty =
+    !sameSelection(draft.reports, filters.reports) ||
+    !sameSelection(draft.actors, filters.actors) ||
+    draft.type !== filters.type ||
+    draft.state !== filters.state ||
+    draft.from !== filters.from ||
+    draft.to !== filters.to;
   useLayoutEffect(() => {
-    if (!data) return;
+    if (!data || isFetching || error) return;
     const last = pageParams({ limit, offset }, data.total).offset;
     if (offset > last) {
-      change(filters, last / limit + 1);
+      load(filters, last / limit + 1);
       document.getElementById('refresh-runs')?.focus();
     } else restore('refresh-runs');
-  }, [data, filters, limit, offset, restore]);
+  }, [data, filters, limit, offset, restore, isFetching, error, load]);
 
-  function change(next: typeof empty, nextPage = 1) {
-    remember(document.activeElement?.id || 'refresh-runs', { ...next, expanded }, nextPage);
-    setFilters(next);
-    setPage(nextPage);
-  }
   function field(key: 'type' | 'state') {
     return {
       value: draft[key],
@@ -106,7 +165,7 @@ export function Journal() {
         id={'run-' + row.id}
         to={linkTo('/runs/:id', { id: row.id })}
         state={{ fromJournal: true }}
-        onClick={(event) => remember(event.currentTarget.id, { ...filters, expanded }, page)}
+        onClick={(event) => remember(event.currentTarget.id, { applied: filters, expanded }, page)}
       >
         {row.report_title || 'Запуск ' + row.id}
       </Link>
@@ -149,41 +208,40 @@ export function Journal() {
     <section className={styles.journal}>
       <header>
         <h2>{full ? 'Журнал запусков' : 'Мои запуски'}</h2>
-        {compact && (
+        {compact && !denied && (
           <button aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
-            Фильтры
+            Фильтры{data && conditions.length > 0 ? ' (' + conditions.length + ')' : ''}
           </button>
         )}
         <button
           id="refresh-runs"
           aria-label="Обновить список"
           title="Обновить список"
-          disabled={denied || result.isFetching}
+          disabled={denied || isFetching}
           onClick={() => {
-            void queries.resetQueries({ queryKey: ['run-filter-options', version] });
-            void result.refetch();
+            void queries.refetchQueries({ queryKey: ['run-filter-options', version] });
+            refresh();
           }}
         >
           <RefreshCw size={15} aria-hidden />
         </button>
       </header>
-      {(!compact || expanded) && (
+      {!denied && (!compact || expanded) && (
         <form
           onSubmit={(event) => {
             event.preventDefault();
-            if (!rangeError) change(draft);
+            if (!rangeError) load({ ...draft, limit }, 1);
             else document.getElementById('runs-period-target')?.focus();
           }}
         >
-          {!denied && (
-            <RunNames
-              key={reset}
-              full={full}
-              reports={draft.reports}
-              actors={draft.actors}
-              onChange={(selection) => setDraft({ ...draft, ...selection })}
-            />
-          )}
+          <RunNames
+            options={options}
+            key={reset}
+            full={full}
+            reports={draft.reports}
+            actors={draft.actors}
+            onChange={(selection) => setDraft({ ...draft, ...selection })}
+          />
           {full && (
             <label>
               Тип
@@ -211,7 +269,7 @@ export function Journal() {
           <CreatedPeriod
             id="runs-period"
             label="Период создания"
-            zone={Intl.DateTimeFormat().resolvedOptions().timeZone}
+            zone={zone}
             from={draft.from}
             to={draft.to}
             manualEndTime={draft.manualEndTime}
@@ -225,8 +283,7 @@ export function Journal() {
               value={limit}
               onChange={(event) => {
                 const size = Number(event.target.value);
-                setDraft({ ...draft, limit: size });
-                change({ ...filters, limit: size });
+                load({ ...filters, limit: size }, 1);
               }}
             >
               {[25, 50, 100, 200].map((size) => (
@@ -234,19 +291,23 @@ export function Journal() {
               ))}
             </select>
           </label>
-          <button className={styles.apply}>Применить</button>
-          <button
-            type="button"
-            onClick={() => {
-              setReset(reset + 1);
-              setDraft({ ...empty, limit });
-              change({ ...empty, limit });
-            }}
-          >
-            Сбросить
-          </button>
+          <div className={filterStyles.actions}>
+            <button className={styles.apply}>Применить</button>
+            <button
+              type="button"
+              onClick={() => {
+                setReset(reset + 1);
+                setDraft({ ...empty, limit });
+                load({ ...empty, limit }, 1);
+              }}
+            >
+              Сбросить
+            </button>
+          </div>
         </form>
       )}
+      {!denied && <FilterOptionsError error={options.error} refetch={options.refetch} />}
+      {data && <AppliedFilters conditions={conditions} dirty={dirty} />}
       {denied ? (
         <button onClick={() => clearFailure(failure)}>Повторить</button>
       ) : (
@@ -255,11 +316,14 @@ export function Journal() {
             <p role="alert">
               <CircleAlert aria-hidden size={15} /> {error.message}
             </p>
-            <button onClick={() => void result.refetch()}>Повторить</button>
+            <button onClick={retry}>Повторить</button>
           </>
         )
       )}
-      {result.isFetching && (
+      {revoked && !error && !isFetching && (
+        <p role="status">Доступные отчёты изменились. Обновите список.</p>
+      )}
+      {isFetching && (
         <p role="status">
           <LoaderCircle aria-hidden size={15} /> {data ? 'Обновляем список…' : 'Загружаем запуски…'}
         </p>
@@ -270,13 +334,13 @@ export function Journal() {
             <span role="status">Всего: {data.total.toLocaleString('ru-RU')}</span>
             {data.total > limit && (
               <>
-                <button disabled={page === 1} onClick={() => change(filters, page - 1)}>
+                <button disabled={isFetching || page === 1} onClick={() => load(filters, page - 1)}>
                   Назад
                 </button>
                 Страница {page} из {Math.ceil(data.total / limit)}
                 <button
-                  disabled={offset + limit >= data.total}
-                  onClick={() => change(filters, page + 1)}
+                  disabled={isFetching || offset + limit >= data.total}
+                  onClick={() => load(filters, page + 1)}
                 >
                   Далее
                 </button>
@@ -285,12 +349,7 @@ export function Journal() {
           </div>
           {!rows?.length ? (
             <p>
-              {filters.reports.length ||
-              filters.actors.length ||
-              filters.type ||
-              filters.state ||
-              filters.from ||
-              filters.to
+              {conditions.length
                 ? 'Ничего не найдено. Сбросьте фильтры.'
                 : 'Нет доступных запусков.'}
             </p>

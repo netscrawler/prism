@@ -13,6 +13,7 @@ import {
   LoaderCircle,
   RefreshCw,
   Search,
+  X,
 } from 'lucide-react';
 import { Fragment, useLayoutEffect, useState } from 'react';
 import { Link, useLocation } from 'react-router';
@@ -101,6 +102,9 @@ export function Catalog({
   });
   const { error } = result;
   const data = ready && !error && result.isFetchedAfterMount ? result.data : undefined;
+  const collapsed = compact && !expanded;
+  const activeLabel = filters.active === 'true' ? 'Активные' : 'Выключенные';
+  const filterCount = filters.groups.length + Number(!!filters.active) + Number(!!filters.q);
   useLayoutEffect(() => {
     if (!data) return;
     const last = pageParams({ offset }, data.total).offset;
@@ -117,6 +121,11 @@ export function Catalog({
     setOpened([]);
     setFilters(next);
     setPage(nextPage);
+  }
+
+  function changeSelection(next: typeof initial) {
+    if (collapsed) document.getElementById('report-filters')?.focus();
+    change(next);
   }
 
   const rows = data?.items.map((row) => {
@@ -300,36 +309,45 @@ export function Catalog({
           </span>
         </label>
         {compact && (
-          <button aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
+          <button
+            id="report-filters"
+            aria-expanded={expanded}
+            onClick={() => setExpanded(!expanded)}
+          >
             <ListFilter aria-hidden size={15} />
-            Фильтры
+            Фильтры{data && filterCount > 0 && ` (${filterCount})`}
           </button>
         )}
-        {(!compact || expanded) && (
-          <>
-            {full && (
-              <label>
-                Активность
-                <select
-                  id="report-active"
-                  value={filters.active}
-                  onChange={(event) => change({ ...filters, active: event.target.value })}
-                >
-                  <option value="">Все</option>
-                  <option value="true">Активные</option>
-                  <option value="false">Выключенные</option>
-                </select>
-              </label>
-            )}
-            {!denied && (
-              <GroupFilter
-                selected={filters.groups}
-                search={filters.groupSearch}
-                onSearch={(groupSearch) => change({ ...filters, groupSearch }, page)}
-                onChange={(groups) => change({ ...filters, groups, groupSearch: '' })}
-              />
-            )}
-          </>
+        {full && !collapsed && (
+          <label>
+            Активность
+            <select
+              id="report-active"
+              value={filters.active}
+              onChange={(event) => change({ ...filters, active: event.target.value })}
+            >
+              <option value="">Все</option>
+              <option value="true">Активные</option>
+              <option value="false">Выключенные</option>
+            </select>
+          </label>
+        )}
+        {full && collapsed && filters.active && !denied && (
+          <button
+            aria-label={'Убрать ' + activeLabel}
+            onClick={() => changeSelection({ ...filters, active: '' })}
+          >
+            {activeLabel} <X size={13} aria-hidden />
+          </button>
+        )}
+        {!denied && (
+          <GroupFilter
+            collapsed={collapsed}
+            selected={filters.groups}
+            search={filters.groupSearch}
+            onSearch={(groupSearch) => change({ ...filters, groupSearch }, page)}
+            onChange={(groups) => changeSelection({ ...filters, groups, groupSearch: '' })}
+          />
         )}
         <button onClick={() => change(initial)}>Сбросить</button>
         <button
@@ -379,11 +397,7 @@ export function Catalog({
             )}
           </div>
           {!data.items.length ? (
-            <p>
-              {filters.q || filters.active || filters.groups.length
-                ? 'Ничего не найдено. Сбросьте фильтры.'
-                : 'Нет доступных отчётов.'}
-            </p>
+            <p>{filterCount ? 'Ничего не найдено. Сбросьте фильтры.' : 'Нет доступных отчётов.'}</p>
           ) : compact ? (
             <ul aria-label="Список отчётов">{rows}</ul>
           ) : (

@@ -10,6 +10,7 @@ type Props = {
   id: string;
   available: { id: string; name: string }[] | undefined;
   loading: boolean;
+  collapsed?: boolean;
   onOpen: () => void;
   selected: string[];
   search: string;
@@ -22,6 +23,7 @@ export function NameFilter({
   id,
   available,
   loading,
+  collapsed,
   onOpen,
   selected,
   search,
@@ -36,6 +38,29 @@ export function NameFilter({
       box.resetSelectedOption();
     },
   });
+  const choices = selected.length > 0 && (
+    <div className={styles.selected} data-collapsed={collapsed || undefined}>
+      {selected.map((id) => {
+        const name =
+          available?.find((item) => item.id === id)?.name ?? (loading ? 'Загрузка…' : 'Недоступно');
+        return (
+          <button
+            key={id}
+            type="button"
+            aria-label={'Убрать ' + name}
+            onClick={() => {
+              onChange(selected.filter((value) => value !== id));
+              if (!collapsed) box.focusTarget();
+            }}
+          >
+            {name} <X size={13} aria-hidden />
+          </button>
+        );
+      })}
+    </div>
+  );
+  if (collapsed) return choices;
+
   const needle = search.trim().toLowerCase();
   const options = box.dropdownOpened
     ? available?.filter(
@@ -97,28 +122,7 @@ export function NameFilter({
           )}
         </Combobox.Dropdown>
       </Combobox>
-      {selected.length > 0 && (
-        <div className={styles.selected}>
-          {selected.map((id) => {
-            const name =
-              available?.find((item) => item.id === id)?.name ??
-              (loading ? 'Загрузка…' : 'Недоступно');
-            return (
-              <button
-                key={id}
-                type="button"
-                aria-label={'Убрать ' + name}
-                onClick={() => {
-                  onChange(selected.filter((value) => value !== id));
-                  box.focusTarget();
-                }}
-              >
-                {name} <X size={13} aria-hidden />
-              </button>
-            );
-          })}
-        </div>
-      )}
+      {choices}
     </>
   );
 }

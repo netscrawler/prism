@@ -21,6 +21,16 @@ function date(value: string) {
   return value.slice(0, 10).split('-').reverse().join('.');
 }
 
+export function periodSummary(from: string, to: string, zone: string) {
+  return [
+    from && 'с ' + date(from) + ' ' + from.slice(11),
+    to && 'до ' + date(to) + ' ' + to.slice(11),
+    zone,
+  ]
+    .filter(Boolean)
+    .join(' ');
+}
+
 function withTime(day: string | null, time: string) {
   return day ? day + 'T' + (time || '00:00') : '';
 }
@@ -61,13 +71,7 @@ export function CreatedPeriod({
       {error}
     </div>
   );
-  const summary = [
-    from && 'с ' + date(from) + ' ' + from.slice(11),
-    to && 'до ' + date(to) + ' ' + to.slice(11),
-    zone,
-  ]
-    .filter(Boolean)
-    .join(' ');
+  const summary = periodSummary(from, to, zone);
 
   function boundary(first: boolean) {
     const value = first ? from : to;
@@ -120,6 +124,7 @@ export function CreatedPeriod({
         <Popover.Target>
           <button
             ref={trigger}
+            title={from || to ? summary : undefined}
             type="button"
             aria-label={label}
             aria-invalid={!!error}

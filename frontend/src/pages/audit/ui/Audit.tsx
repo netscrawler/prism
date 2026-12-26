@@ -1,20 +1,46 @@
 import { useMediaQuery } from '@mantine/hooks';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQueryClient } from '@tanstack/react-query';
 import { CircleAlert, LoaderCircle, RefreshCw } from 'lucide-react';
 import { useEffect, useLayoutEffect, useState } from 'react';
 import { useBeforeSessionCheck, useListReturn, useSessionState } from '../../../entities/session';
-import {
-  listAuditEvents,
-  pageParams,
-  readError,
-  type ListAuditEventsData,
-} from '../../../shared/api';
+import { listAuditEvents, pageParams, readError } from '../../../shared/api';
+import { useJournalPage } from '../../../shared/ui/useJournalPage';
 import styles from '../../../shared/ui/Resource.module.css';
-import { Filters, initialDraft } from './Filters';
+import { Filters, initialDraft, initialFilters } from './Filters';
 import { Events } from './Events';
 
 const path = '/api/v1/audit';
-type Query = NonNullable<ListAuditEventsData['query']>;
+function values(ids: string[]) {
+  return ids.length ? ids : undefined;
+}
+
+async function read(
+  { selected, from, to }: typeof initialFilters,
+  offset: number,
+  signal: AbortSignal,
+) {
+  const result = await listAuditEvents({
+    signal,
+    query: {
+      actor_id: values(selected.actors.filter((id) => !id.startsWith('['))),
+      actor_ref: values(selected.actors.filter((id) => id.startsWith('['))),
+      action: values(selected.actions),
+      object_type: values(selected.object_types),
+      object_ref: values(selected.objects),
+      from: from ? new Date(from + 'Z').toISOString() : undefined,
+      to: to ? new Date(to + 'Z').toISOString() : undefined,
+      limit: pageParams().limit,
+      offset,
+    },
+  });
+  if (
+    !Array.isArray(result.data?.items) ||
+    !Number.isSafeInteger(result.data.total) ||
+    result.data.total < 0
+  )
+    throw readError(result);
+  return result.data;
+}
 
 export function Audit() {
   const { version, state, clearFailure } = useSessionState();
@@ -24,15 +50,31 @@ export function Audit() {
   const compact = useMediaQuery('(max-width: 960px)');
   const { saved, remember, restore, forget } = useListReturn<{
     expanded: boolean;
-    applied: Query;
+    applied: typeof initialFilters;
     draft: typeof initialDraft;
     opened: number[];
   }>(version);
   const [expanded, setExpanded] = useState(saved?.filters.expanded ?? false);
-  const [filters, setFilters] = useState<Query>(saved?.filters.applied ?? {});
   const [draft, setDraft] = useState(saved?.filters.draft ?? initialDraft);
   const [opened, setOpened] = useState(saved?.filters.opened ?? []);
-  const [offset, setOffset] = useState(saved?.page ?? 0);
+  const {
+    filters,
+    page: offset,
+    data,
+    error,
+    isFetching,
+    load,
+    refresh,
+  } = useJournalPage({
+    key: 'audit',
+    version,
+    denied,
+    initial: { filters: saved?.filters.applied ?? initialFilters, page: saved?.page ?? 0 },
+    read,
+  });
+  const count = data
+    ? Object.values(filters.selected).flat().length + Number(!!(filters.from || filters.to))
+    : 0;
   useBeforeSessionCheck(() => {
     if (!denied)
       remember(
@@ -42,23 +84,6 @@ export function Audit() {
       );
   });
   const { limit } = pageParams();
-  const { data, error, isFetching, refetch } = useQuery({
-    queryKey: ['audit', version, filters, offset],
-    queryFn: async ({ signal }) => {
-      const result = await listAuditEvents({ signal, query: { ...filters, limit, offset } });
-      if (
-        !Array.isArray(result.data?.items) ||
-        !Number.isSafeInteger(result.data.total) ||
-        result.data.total < 0
-      )
-        throw readError(result);
-      return result.data;
-    },
-    enabled: !denied,
-    networkMode: 'always',
-    retry: false,
-    gcTime: 0,
-  });
   useLayoutEffect(() => {
     if (saved && (data || denied || error)) {
       if (data && !denied) restore();
@@ -66,12 +91,13 @@ export function Audit() {
     }
   }, [data, denied, error, saved, restore, forget]);
   useEffect(() => {
-    if (data && offset >= data.total) setOffset(pageParams({ offset }, data.total).offset);
-  }, [data, offset]);
+    if (data && offset && offset >= data.total && !isFetching && !error)
+      load(filters, pageParams({ offset }, data.total).offset);
+  }, [data, offset, error, isFetching, filters, load]);
 
-  function changePage(next: number) {
+  function changePage(next: number, selection = filters) {
     setOpened([]);
-    setOffset(next);
+    load(selection, next);
   }
 
   return (
@@ -80,7 +106,7 @@ export function Audit() {
         <h2>Журнал аудита</h2>
         {compact && !denied && (
           <button aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
-            Фильтры
+            Фильтры{count > 0 && ` (${count})`}
           </button>
         )}
         <button
@@ -88,13 +114,12 @@ export function Audit() {
           onClick={() => {
             if (denied) {
               setDraft(initialDraft);
-              setFilters({});
-              changePage(0);
+              changePage(0, initialFilters);
               void queries.resetQueries({ queryKey: ['audit', version] });
               clearFailure(failure);
             } else {
-              void queries.resetQueries({ queryKey: ['audit-filter-options', version] });
-              void refetch();
+              void queries.refetchQueries({ queryKey: ['audit-filter-options', version] });
+              refresh();
             }
           }}
         >
@@ -107,11 +132,8 @@ export function Audit() {
           draft={draft}
           change={setDraft}
           hidden={compact && !expanded}
-          loading={isFetching}
-          apply={(next) => {
-            setFilters(next);
-            changePage(0);
-          }}
+          applied={data ? filters : undefined}
+          apply={(next) => changePage(0, next)}
         />
       )}
       {!denied && error && (
@@ -119,7 +141,7 @@ export function Audit() {
           <CircleAlert aria-hidden size={15} /> {error.message}
         </div>
       )}
-      {!denied && !error && (
+      {!denied && (
         <>
           <div className={styles.row}>
             <span role="status">
@@ -158,7 +180,7 @@ export function Audit() {
               />
             ) : (
               <p role="status">
-                {Object.values(filters).some(Boolean)
+                {count
                   ? 'Совпадений нет. Сбросьте фильтры или измените условия.'
                   : 'Событий пока нет.'}
               </p>

@@ -36,26 +36,33 @@ async function readOptions({ signal }: { signal: AbortSignal }) {
 
 type Selection = { reports: string[]; actors: string[] };
 
-export function RunNames({
-  full,
-  reports,
-  actors,
-  onChange,
-}: Selection & { full: boolean; onChange: (selection: Selection) => void }) {
+export function useRunOptions(enabled: boolean) {
   const { version } = useSessionState();
-  const [reportSearch, setReportSearch] = useState('');
-  const [actorSearch, setActorSearch] = useState('');
-  const options = useQuery({
+  return useQuery({
     queryKey: ['run-filter-options', version],
     queryFn: readOptions,
-    enabled: reports.length > 0 || actors.length > 0,
+    enabled,
     staleTime: Infinity,
     retry: false,
     gcTime: 0,
   });
+}
+
+export function RunNames({
+  options,
+  full,
+  reports,
+  actors,
+  onChange,
+}: Selection & {
+  options: ReturnType<typeof useRunOptions>;
+  full: boolean;
+  onChange: (selection: Selection) => void;
+}) {
+  const [reportSearch, setReportSearch] = useState('');
+  const [actorSearch, setActorSearch] = useState('');
   const available = options.error || options.isFetching ? undefined : options.data;
   const shared = { loading: options.isFetching, onOpen: () => void options.refetch() };
-  const error = options.error;
   return (
     <>
       <NameFilter
@@ -85,14 +92,6 @@ export function RunNames({
             onChange({ reports, actors: ids });
           }}
         />
-      )}
-      {error && (
-        <div role="alert">
-          {error.message}
-          <button type="button" onClick={() => void options.refetch()}>
-            Повторить загрузку фильтров
-          </button>
-        </div>
       )}
     </>
   );

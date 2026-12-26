@@ -9,10 +9,13 @@
 .selected {
   display: flex;
   flex-wrap: wrap;
-  order: 1;
-  flex-basis: 100%;
+  min-width: 0;
   gap: 6px;
   overflow-wrap: anywhere;
+}
+.selected:not([data-collapsed]) {
+  order: 1;
+  flex-basis: 100%;
 }
 .commands [role='listbox'] {
   max-height: 240px;

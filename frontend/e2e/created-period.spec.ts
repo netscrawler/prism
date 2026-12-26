@@ -143,3 +143,26 @@ test.describe('Перевод часов', () => {
     await expect(button(page, 'Период создания')).toBeFocused();
   });
 });
+
+test('@G07 № 015, 019 длинный период не меняет высоту поля, действия остаются вместе', async ({
+  page,
+}) => {
+  const period = button(page, 'Период создания');
+  const before = await period.boundingBox();
+  await period.press('Enter');
+  await button(page, '1 декабря 2026').click();
+  await button(page, '31 декабря 2026').click();
+  await button(page, 'Готово').click();
+  await expect(period).toHaveAccessibleDescription(/01.12.2026.*31.12.2026.*Europe\/Moscow/);
+  expect((await period.boundingBox())?.height).toBe(before?.height);
+  for (const width of [1280, 360]) {
+    await page.setViewportSize({ width, height: 800 });
+    if (width === 360) await button(page, 'Фильтры').click();
+    const apply = await button(page, 'Применить').boundingBox();
+    const reset = await button(page, 'Сбросить').boundingBox();
+    expect(apply!.y).toBe(reset!.y);
+    await period.press('Enter');
+    await expect(page.getByRole('dialog')).toContainText('До 31.12.2026');
+    await page.keyboard.press('Escape');
+  }
+});

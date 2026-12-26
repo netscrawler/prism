@@ -11,7 +11,15 @@
   text-align: left;
   border-color: var(--field-edge);
   font-weight: 400;
-  overflow-wrap: anywhere;
+  min-width: 0;
+}
+.period button span {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.period button svg {
+  flex-shrink: 0;
 }
 .panel {
   display: grid;

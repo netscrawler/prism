@@ -91,7 +91,7 @@ async function session(page: Page, role = 'admin') {
   );
 }
 
-test('@F32 каталог подключений администратора', async ({ page }) => {
+test('@G07 № 019 @F32 каталог подключений администратора', async ({ page }) => {
   await session(page);
   await page.route('**' + api + '*', (r) =>
     r.fulfill({ json: { items: [], total: 0, limit: 50, offset: 0 } }),
@@ -101,8 +101,14 @@ test('@F32 каталог подключений администратора', 
   await expect(page.getByText('Подключений пока нет.')).toBeVisible();
   await page.getByLabel('Поиск', { exact: true }).fill('нет совпадений');
   await expect(page.getByText('По заданным условиям ничего не найдено.')).toBeVisible();
+  const kind = page.getByLabel('Вид', { exact: true });
+  await kind.selectOption('grafana');
+  await expect(kind).toHaveValue('grafana');
+  await kind.selectOption('');
+  await expect(page.getByLabel('Поиск', { exact: true })).toHaveValue('нет совпадений');
   await button(page, 'Сбросить').click();
   await expect(page.getByLabel('Поиск', { exact: true })).toHaveValue('');
+  await expect(page.getByText('Подключений пока нет.')).toBeVisible();
 });
 
 const existing = {

@@ -93,7 +93,57 @@ test('@G05 № 009 @F07 @R04 поиск, сброс, возврат к стро�
   await expect.poll(() => page.evaluate(() => scrollY)).toBe(y);
 });
 
-test('@R11 выбор групп, возврат к строке, снятие и сброс', async ({ page }) => {
+test('@G07 № 067 свёрнутый отбор и возврат из выключенного отчёта', async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 800 });
+  await page.route('**/api/v1/auth/me', (r) => r.fulfill({ json: { ...me, role: 'editor' } }));
+  const rows = items.slice(0, 8).map(({ id, name, title }) => ({
+    id,
+    name,
+    title,
+    active: id !== '1',
+    archived: false,
+    all: true,
+    groups: [],
+    updated_at: '2026-12-01T10:00:00Z',
+  }));
+  await page.route('**/api/v1/reports**', (r) => {
+    const url = new URL(r.request().url());
+    if (url.pathname === '/api/v1/reports/1')
+      return r.fulfill({ json: { id: '1', archived: false, dsl: { ...rows[0], nodes: [] } } });
+    const active = url.searchParams.get('active');
+    const filtered = rows.filter((row) => !active || String(row.active) === active);
+    return r.fulfill({ json: { items: filtered, total: filtered.length } });
+  });
+  await page.goto('/reports');
+  const toggle = page.getByRole('button', { name: /Фильтры/ });
+  const reports = page.getByRole('list', { name: 'Список отчётов' }).getByRole('listitem');
+  await expect(reports).toHaveCount(8);
+  await toggle.click();
+  await page.getByLabel('Активность').selectOption('false');
+  await expect(reports).toHaveCount(1);
+  await toggle.click();
+  await expect(toggle).toHaveAccessibleName('Фильтры (1)');
+  const link = page.getByRole('link', { name: /Продажи 1/ });
+  await link.click();
+  await page.getByRole('link', { name: 'К каталогу' }).click();
+  await expect(link).toBeFocused();
+  await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+  await expect(toggle).toHaveAccessibleName('Фильтры (1)');
+  await expect(page.getByText('Всего: 1')).toBeVisible();
+  await expect(page).toHaveURL('/reports');
+  await page.getByRole('button', { name: 'Убрать Выключенные' }).press('Enter');
+  await expect(reports).toHaveCount(8);
+  await expect(toggle).toBeFocused();
+  await toggle.click();
+  await page.getByLabel('Активность').selectOption('false');
+  await expect(reports).toHaveCount(1);
+  await toggle.click();
+  await page.getByRole('button', { name: 'Сбросить' }).press('Enter');
+  await expect(reports).toHaveCount(8);
+  await expect(toggle).toHaveAccessibleName('Фильтры');
+});
+
+test('@G07 № 019 @R11 выбор групп, возврат к строке, снятие и сброс', async ({ page }) => {
   const north = me.group_details[0]!;
   const south = { ...north, id: '00000000-0000-0000-0000-000000000002', name: 'Южный' };
   const groups = [north, south];
@@ -245,7 +295,9 @@ test('@F07 @R04 без HTML выбран режим получения, посл
   expect(count).toBe(2);
 });
 
-test('@F07 @R11 опустевшая страница и фильтр без совпадений на телефоне', async ({ page }) => {
+test('@G07 № 019 @F07 @R11 опустевшая страница и фильтр без совпадений на телефоне', async ({
+  page,
+}) => {
   const offsets: string[] = [];
   const group = '00000000-0000-0000-0000-000000000001';
   await page.route('**/api/v1/reports**', (r) => {
@@ -276,9 +328,21 @@ test('@F07 @R11 опустевшая страница и фильтр без с�
   await page.getByRole('button', { name: 'Фильтры' }).click();
   const field = page.getByLabel('Группы', { exact: true });
   await field.fill('еве');
+  const toggle = page.getByRole('button', { name: /Фильтры/ });
+  await expect(toggle).toHaveAccessibleName('Фильтры');
   await page.getByRole('option', { name: 'Север' }).click();
   await expect(page.getByText('Всего: 0')).toBeVisible();
   await expect(page.getByText(/Продажи/)).toHaveCount(0);
+  await page.getByRole('searchbox').fill('Продажи');
+  await expect(toggle).toHaveAccessibleName('Фильтры (2)');
+  await toggle.click();
+  await expect(toggle).toHaveAccessibleName('Фильтры (2)');
+  await expect(field).toBeHidden();
+  await page.getByRole('button', { name: 'Убрать Север' }).click();
+  await expect(toggle).toBeFocused();
+  await expect(toggle).toHaveAccessibleName('Фильтры (1)');
+  await expect(page.getByRole('searchbox')).toHaveValue('Продажи');
+  await expect(page.getByText('Всего: 1')).toBeVisible();
   expect(page.url()).toMatch(/\/reports$/);
 });
 

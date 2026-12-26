@@ -35,6 +35,7 @@ table.events td:first-child {
 .filters[hidden] {
   display: none;
 }
+form.filters label,
 form.filters label:first-child {
-  flex: 1 1 155px;
+  flex: 1 1 132px;
 }

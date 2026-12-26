@@ -511,7 +511,7 @@ test('@R13 по два значения, граница месяца в UTC и �
   expect(page.url()).toMatch(/\/audit$/);
 });
 
-test('@R13 после отказа в вариантах скрыты и фильтры, и события', async ({ page }) => {
+test('@G07 № 089 @R13 после отказа в вариантах скрыты и фильтры, и события', async ({ page }) => {
   await session(page, 'admin');
   await page.route('**/api/v1/audit?*', (r) => r.fulfill({ json: { items: [event], total: 1 } }));
   let pending: import('@playwright/test').Route | undefined;
@@ -542,6 +542,7 @@ test('@R13 после отказа в вариантах скрыты и фил�
   await expect(page.getByText('options-denied')).toHaveCount(0);
   await expect(details).toHaveCount(0);
   await expect(actors).toHaveCount(0);
+  await expect(page.getByRole('status', { name: 'Применённые фильтры' })).toHaveCount(0);
   await expect(page.getByRole('button', { name: /Убрать Анна/ })).toHaveCount(0);
 });
 
@@ -673,4 +674,99 @@ test('@G04 016 длинный список действий наследует �
   }
   await page.emulateMedia({ forcedColors: 'active' });
   await expect(root).toHaveCSS('scrollbar-color', 'auto');
+});
+
+test('@G07 № 089 снятие исполнителя, ошибка применения и обновление принятой выдачи', async ({
+  page,
+}) => {
+  await session(page, 'admin');
+  await page.route('**/api/v1/audit/filter-options', (r) => r.fulfill({ json: options }));
+  const items = Array.from({ length: 49 }, (_, i) =>
+    i ? { ...event, id: i + 1, actor_id: id, actor_login: 'anna', method: 'session' } : event,
+  );
+  const list = '**/api/v1/audit?*';
+  await page.route(list, (r) => {
+    const params = new URL(r.request().url()).searchParams;
+    const rows = params.get('actor_ref') === '["system",""]' ? [event] : items;
+    return r.fulfill({ json: { items: rows, total: rows.length } });
+  });
+  await page.goto('/audit');
+  const summary = page.getByRole('status', { name: 'Применённые фильтры' });
+  const dirty = page.getByText('Есть неприменённые изменения');
+  const apply = page.getByRole('button', { name: 'Применить' });
+  const refresh = page.getByRole('button', { name: 'Обновить' });
+  await page.getByLabel('Исполнители', { exact: true }).fill('систем');
+  await page.getByRole('option', { name: /Система/ }).click();
+  await apply.click();
+  await expect(page.getByText('Всего: 1', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: /Убрать Система/ }).click();
+  await expect(dirty).toBeVisible();
+  await page.route(list, (r) => r.fulfill({ status: 503, json: { error: 'unavailable' } }), {
+    times: 1,
+  });
+  await apply.click();
+  await expect(page.getByRole('alert')).toBeVisible();
+  await expect(summary).toContainText('Система');
+  await expect(page.locator('tbody')).toHaveCount(1);
+  await page.route(
+    '**/api/v1/audit/filter-options',
+    (r) => r.fulfill({ status: 503, json: { error: 'unavailable' } }),
+    { times: 1 },
+  );
+  await page.setViewportSize({ width: 360, height: 800 });
+  const request = page.waitForRequest(list);
+  await refresh.click();
+  const retry = page.getByRole('button', { name: 'Повторить загрузку фильтров' });
+  await expect(retry).toBeVisible();
+  await expect(summary).toContainText('Система');
+  await retry.click();
+  await expect(retry).toBeHidden();
+  await page.getByRole('button', { name: 'Фильтры (1)' }).click();
+  expect(new URL((await request).url()).searchParams.get('actor_ref')).toBe('["system",""]');
+  await expect(page.getByText('Всего: 1', { exact: true })).toBeVisible();
+  await expect(summary).toContainText('Система');
+  await expect(dirty).toBeVisible();
+  await apply.click();
+  await expect(page.getByText('Всего: 49')).toBeVisible();
+  await expect(page.locator('tbody')).toHaveCount(49);
+  await expect(summary).not.toContainText('Система');
+  await expect(dirty).toHaveCount(0);
+  await expect(page).toHaveURL('/audit');
+});
+
+test('@G07 № 015, 019, 089 период и изменения видны при свёрнутых фильтрах', async ({ page }) => {
+  await session(page, 'admin');
+  await page.clock.setFixedTime(new Date(time));
+  await page.route('**/api/v1/audit?*', (r) => {
+    const total = new URL(r.request().url()).searchParams.has('from') ? 27 : 49;
+    return r.fulfill({
+      json: { items: Array.from({ length: total }, (_, i) => ({ ...event, id: i + 1 })), total },
+    });
+  });
+  await page.goto('/audit');
+  const button = (name: string) => page.getByRole('button', { name });
+  const apply = button('Применить');
+  const period = button('Период, UTC');
+  await expect(page.getByText('Всего: 49')).toBeVisible();
+  expect((await apply.boundingBox())!.y).toBe((await period.boundingBox())!.y);
+  await page.setViewportSize({ width: 360, height: 800 });
+  const toggle = button('Фильтры');
+  await toggle.click();
+  expect((await apply.boundingBox())!.y).toBe((await button('Сбросить').boundingBox())!.y);
+  await period.click();
+  await page.getByRole('button', { name: '2 января 2026', exact: true }).click();
+  await button('31 января 2026').click();
+  await page.getByLabel('Время окончания').fill('23:59:58');
+  await button('Готово').click();
+  await toggle.click();
+  await expect(page.getByText('Есть неприменённые изменения')).toBeVisible();
+  await toggle.click();
+  await apply.click();
+  await expect(page.getByText('Всего: 27')).toBeVisible();
+  await toggle.click();
+  await expect(toggle).toHaveAccessibleName('Фильтры (1)');
+  await expect(page.getByRole('status', { name: 'Применённые фильтры' })).toContainText(
+    /02\.01\.2026.*31\.01\.2026 23:59:58 UTC/,
+  );
+  await expect(page.getByText('Есть неприменённые изменения')).toHaveCount(0);
 });
