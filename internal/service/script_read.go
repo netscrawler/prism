@@ -24,19 +24,27 @@ type Script struct {
 	Code     string
 	Revision int64
 	Usage    []deps.ScriptUsage
+	Actions  auth.ScriptActions
 }
 
-func scriptView(row sqlcgen.LuaScript) Script {
+func scriptView(row sqlcgen.LuaScript, actions auth.ScriptActions) Script {
 	return Script{
 		ID:       uuid.UUID(row.PublicID.Bytes),
 		Name:     row.Name,
 		Code:     row.Script,
 		Revision: row.Revision,
+		Actions:  actions,
 	}
 }
 
 func scriptUUID(id uuid.UUID) pgtype.UUID {
 	return pgtype.UUID{Bytes: id, Valid: true}
+}
+
+func scriptActor(ctx context.Context) pgtype.UUID {
+	principal, _ := auth.PrincipalFrom(ctx)
+
+	return scriptUUID(principal.AccountID)
 }
 
 func checkScriptRead(ctx context.Context) error {
@@ -63,14 +71,22 @@ func (m *ScriptManager) List(
 		return nil, 0, err
 	}
 
-	total, err := m.q.CountScripts(ctx, query)
+	total, err := m.q.CountScripts(
+		ctx,
+		sqlcgen.CountScriptsParams{Q: query, Actor: scriptActor(ctx)},
+	)
 	if err != nil {
 		return nil, 0, fmt.Errorf("count scripts: %w", err)
 	}
 
 	rows, err := m.q.ListScripts(
 		ctx,
-		sqlcgen.ListScriptsParams{Q: query, Limit: limit, Offset: offset},
+		sqlcgen.ListScriptsParams{
+			Actor:  scriptActor(ctx),
+			Q:      query,
+			Limit:  limit,
+			Offset: offset,
+		},
 	)
 	if err != nil {
 		return nil, 0, fmt.Errorf("list scripts: %w", err)
@@ -99,6 +115,7 @@ func (m *ScriptManager) List(
 			Name:     row.Name,
 			Revision: row.Revision,
 			Usage:    usages[row.Name],
+			Actions:  auth.NewScriptActions(row.Mask, row.IsOwner),
 		})
 	}
 
@@ -111,7 +128,13 @@ func (m *ScriptManager) Get(ctx context.Context, id uuid.UUID) (Script, error) {
 		return Script{}, err
 	}
 
-	row, err := m.q.GetScript(ctx, scriptUUID(id))
+	row, err := m.q.GetScript(
+		ctx,
+		sqlcgen.GetScriptParams{
+			PublicID: scriptUUID(id),
+			Actor:    scriptActor(ctx),
+		},
+	)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Script{}, models.ErrNotFound
 	}
@@ -120,14 +143,21 @@ func (m *ScriptManager) Get(ctx context.Context, id uuid.UUID) (Script, error) {
 		return Script{}, fmt.Errorf("get script: %w", err)
 	}
 
-	usages, err := deps.ReportsUsingScript(ctx, m.q, []string{row.Name})
+	usages, err := deps.ReportsUsingScript(
+		ctx,
+		m.q,
+		[]string{row.LuaScript.Name},
+	)
 	if err != nil {
 		return Script{}, err
 	}
 
-	result := scriptView(row)
+	result := scriptView(
+		row.LuaScript,
+		auth.NewScriptActions(row.Mask, row.IsOwner),
+	)
 
-	result.Usage = usages[row.Name]
+	result.Usage = usages[result.Name]
 
 	return result, nil
 }
@@ -142,7 +172,13 @@ func (m *ScriptManager) ListVersions(
 
 	scriptID := scriptUUID(id)
 
-	total, err := m.q.CountScriptVersions(ctx, scriptID)
+	total, err := m.q.CountScriptVersions(
+		ctx,
+		sqlcgen.CountScriptVersionsParams{
+			PublicID: scriptID,
+			Actor:    scriptActor(ctx),
+		},
+	)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, 0, models.ErrNotFound
 	}
@@ -152,7 +188,10 @@ func (m *ScriptManager) ListVersions(
 	}
 
 	rows, err := m.q.ListScriptVersions(ctx, sqlcgen.ListScriptVersionsParams{
-		PublicID: scriptID, Limit: limit, Offset: offset,
+		PublicID: scriptID,
+		Actor:    scriptActor(ctx),
+		Limit:    limit,
+		Offset:   offset,
 	})
 	if err != nil {
 		return nil, 0, fmt.Errorf("list script versions: %w", err)
@@ -182,6 +221,7 @@ func readScriptVersion(
 		sqlcgen.GetScriptVersionParams{
 			PublicID: scriptUUID(id),
 			Version:  version,
+			Actor:    scriptActor(ctx),
 		},
 	)
 	if errors.Is(err, pgx.ErrNoRows) {

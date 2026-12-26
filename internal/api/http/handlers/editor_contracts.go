@@ -17,6 +17,8 @@ import (
 	"prism/internal/models"
 	"prism/internal/pkg/httplib"
 	"prism/internal/pkg/secret"
+
+	"github.com/jackc/pgx/v5/pgtype"
 )
 
 // EditorContractsHandler публикует схему отчёта, каталог и справочники редактора.
@@ -142,6 +144,23 @@ func (h *EditorContractsHandler) Dictionaries(
 		return
 	}
 
+	principal, ok := auth.PrincipalFrom(r.Context())
+
+	scripts, err := h.queries.ListEditorScripts(
+		r.Context(),
+		pgtype.UUID{Bytes: principal.AccountID, Valid: ok},
+	)
+	if err != nil {
+		h.log.ErrorContext(
+			r.Context(),
+			"read editor scripts",
+			slog.Any("error", err),
+		)
+		httplib.ErrInternal.WriteCtx(w, r)
+
+		return
+	}
+
 	dictionaries := dto.EditorDictionaries{
 		BlockFormats:  layout.BlockFormats(),
 		Palette:       layout.Palette,
@@ -157,7 +176,17 @@ func (h *EditorContractsHandler) Dictionaries(
 		},
 		PeriodPresets: models.PeriodPresets(),
 		Recipients:    names.Recipients, Chats: names.Chats, Crons: names.Crons,
-		Scripts: names.Scripts, Secrets: names.Secrets,
+		Scripts:       make([]string, 0, len(scripts)),
+		ScriptActions: make(map[string]auth.ScriptActions, len(scripts)),
+		Secrets:       names.Secrets,
+	}
+
+	for _, s := range scripts {
+		dictionaries.Scripts = append(dictionaries.Scripts, s.Name)
+		dictionaries.ScriptActions[s.Name] = auth.NewScriptActions(
+			s.Mask,
+			s.IsOwner,
+		)
 	}
 
 	for _, c := range connections {
@@ -173,7 +202,6 @@ func (h *EditorContractsHandler) Dictionaries(
 		}
 	}
 
-	principal, ok := auth.PrincipalFrom(r.Context())
 	if ok && principal.Role == auth.RoleAdmin {
 		dictionaries.ConnectionSchemas = connection.Schemas()
 	}

@@ -78,6 +78,7 @@ test('@F21 @R03 создание из каталога, доступность �
         http_secrets: {},
         secrets: [],
         scripts: ['daily'],
+        script_actions: { daily: { view: true, use: true, edit: false, manage: false } },
         export_formats: ['text', 'csv', 'html', 'png', 'pdf', 'xlsx'],
       },
     }),

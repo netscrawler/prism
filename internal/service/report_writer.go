@@ -353,11 +353,14 @@ func (w *ReportWriter) checkInput(
 		return report, store.ReportReferences{}, validationErr
 	}
 
+	principal, _ := auth.PrincipalFrom(ctx)
 	refs, result, err := store.ValidateReportReferences(
 		ctx,
 		q,
 		report,
+		principal.AccountID,
 	)
+
 	if err == nil && !result.Valid {
 		err = &ReportValidationError{Result: result}
 	}

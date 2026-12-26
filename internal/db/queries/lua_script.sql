@@ -5,20 +5,28 @@ select script from lua_scripts where name = $1;
 select script from lua_scripts where name = $1 for share;
 
 -- name: ListScripts :many
-select public_id, name, revision from lua_scripts
+select s.public_id, s.name, s.revision, script_permissions(s.id,sqlc.arg(actor)::uuid)::int as mask,
+       (a.owner_id=sqlc.arg(actor)::uuid)::boolean as is_owner
+from lua_scripts s join script_access a on a.script_id=s.id
 where strpos(lower(name collate "C"), lower(sqlc.arg('q')::text collate "C")) > 0
+  and (script_permissions(s.id,sqlc.arg(actor)::uuid) & 1) <> 0
 order by name collate "C"
 limit sqlc.arg('limit')::int offset sqlc.arg('offset')::bigint;
 
 -- name: CountScripts :one
-select count(*) from lua_scripts
-where strpos(lower(name collate "C"), lower($1::text collate "C")) > 0;
+select count(*) from lua_scripts s
+where strpos(lower(name collate "C"), lower(sqlc.arg('q')::text collate "C")) > 0
+  and (script_permissions(s.id,sqlc.arg(actor)::uuid) & 1) <> 0;
 
 -- name: GetScript :one
-select * from lua_scripts where public_id = $1;
+select sqlc.embed(s), script_permissions(s.id,sqlc.arg(actor)::uuid)::int as mask,
+       (a.owner_id=sqlc.arg(actor)::uuid)::boolean as is_owner
+from lua_scripts s join script_access a on a.script_id=s.id
+where s.public_id=sqlc.arg(public_id) and (script_permissions(s.id,sqlc.arg(actor)::uuid) & 1) <> 0;
 
 -- name: LockScript :one
-select * from lua_scripts where public_id = $1 for update;
+select s.* from lua_scripts s join script_access a on a.script_id=s.id
+where s.public_id=$1 for update of s,a;
 
 -- name: ReserveScriptName :execrows
 insert into script_names (name_norm) values ($1) on conflict do nothing;
@@ -44,19 +52,19 @@ from lua_scripts where id = sqlc.arg(script_id);
 -- name: ListScriptVersions :many
 select v.version, v.author_id, v.author_login, v.created_at, v.comment
 from lua_scripts s join script_versions v on v.script_id = s.id
-where s.public_id = $1
+where s.public_id = sqlc.arg(public_id) and (script_permissions(s.id,sqlc.arg(actor)::uuid) & 1) <> 0
 order by v.version desc
 limit sqlc.arg('limit')::int offset sqlc.arg('offset')::bigint;
 
 -- name: CountScriptVersions :one
 select count(v.version) from lua_scripts s left join script_versions v on v.script_id = s.id
-where s.public_id = $1
+where s.public_id = sqlc.arg(public_id) and (script_permissions(s.id,sqlc.arg(actor)::uuid) & 1) <> 0
 group by s.id;
 
 -- name: GetScriptVersion :one
 select v.version, v.code, v.author_id, v.author_login, v.created_at, v.comment
 from lua_scripts s join script_versions v on v.script_id = s.id
-where s.public_id = $1 and v.version = $2;
+where s.public_id = sqlc.arg(public_id) and (script_permissions(s.id,sqlc.arg(actor)::uuid) & 1) <> 0 and v.version = sqlc.arg(version);
 
 -- name: ListScriptUsage :many
 select distinct r.id, r.name, r.archived,

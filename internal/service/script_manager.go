@@ -18,7 +18,6 @@ import (
 	"prism/internal/processor/lua"
 
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
@@ -26,8 +25,9 @@ import (
 var scriptNamePattern = regexp.MustCompile(`^[A-Za-z0-9_.-]{1,64}$`)
 
 const (
-	scriptNameField = "name"
-	scriptCodeField = "code"
+	scriptObjectType = "script"
+	scriptNameField  = "name"
+	scriptCodeField  = "code"
 )
 
 // ScriptInput содержит изменяемый код, неизменяемое имя и комментарий версии.
@@ -94,13 +94,23 @@ func (m *ScriptManager) Create(
 			return fmt.Errorf("insert script: %w", err)
 		}
 
+		if err := q.CreateScriptAccess(
+			ctx,
+			sqlcgen.CreateScriptAccessParams{
+				ScriptID: row.ID,
+				Actor:    scriptActor(ctx),
+			},
+		); err != nil {
+			return fmt.Errorf("create script access: %w", err)
+		}
+
 		return appendScriptVersion(ctx, q, row, action, input.Comment)
 	})
 	if err != nil {
 		return Script{}, err
 	}
 
-	return scriptView(row), nil
+	return scriptView(row, auth.NewScriptActions(7, true)), nil
 }
 
 // Update сохраняет новый код как следующую версию при совпадении ревизии.
@@ -137,18 +147,24 @@ func (m *ScriptManager) saveRevision(
 	input ScriptInput,
 	version *int32,
 ) (Script, error) {
-	var row sqlcgen.LuaScript
+	var (
+		row     sqlcgen.LuaScript
+		actions auth.ScriptActions
+	)
 
 	action := "script.update"
+
 	if version != nil {
 		action = "script.rollback"
 	}
 
 	err := m.write(ctx, action, func(q *sqlcgen.Queries) error {
-		before, err := lockScriptRevision(ctx, q, id, revision)
+		before, allowed, err := lockScriptRevision(ctx, q, id, revision, false)
 		if err != nil {
 			return err
 		}
+
+		actions = allowed
 
 		if version != nil {
 			old, readErr := readScriptVersion(ctx, q, id, *version)
@@ -186,7 +202,7 @@ func (m *ScriptManager) saveRevision(
 		return Script{}, err
 	}
 
-	return scriptView(row), nil
+	return scriptView(row, actions), nil
 }
 
 // Delete удаляет скрипт и его версии, сохраняя занятое имя.
@@ -198,7 +214,7 @@ func (m *ScriptManager) Delete(
 	const action = "script.delete"
 
 	return m.write(ctx, action, func(q *sqlcgen.Queries) error {
-		before, err := lockScriptRevision(ctx, q, id, revision)
+		before, _, err := lockScriptRevision(ctx, q, id, revision, true)
 		if err != nil {
 			return err
 		}
@@ -266,7 +282,7 @@ func (m *ScriptManager) auditFailure(
 		return nil
 	}
 
-	event := audit.Event{Action: action, ObjectType: "script"}
+	event := audit.Event{Action: action, ObjectType: scriptObjectType}
 	switch {
 	case errors.Is(cause, auth.ErrPermissionDenied),
 		errors.Is(cause, auth.ErrInvalidCredentials),
@@ -291,24 +307,29 @@ func (m *ScriptManager) auditFailure(
 }
 
 func lockScriptRevision(
-	ctx context.Context, q *sqlcgen.Queries, id uuid.UUID, revision int64,
-) (sqlcgen.LuaScript, error) {
-	row, err := q.LockScript(ctx, scriptUUID(id))
-	if errors.Is(err, pgx.ErrNoRows) {
-		return sqlcgen.LuaScript{}, models.ErrNotFound
+	ctx context.Context,
+	q *sqlcgen.Queries,
+	id uuid.UUID,
+	revision int64,
+	deleting bool,
+) (sqlcgen.LuaScript, auth.ScriptActions, error) {
+	row, policy, err := lockScriptAccess(ctx, q, id)
+	if err != nil {
+		return sqlcgen.LuaScript{}, auth.ScriptActions{}, err
 	}
 
-	if err != nil {
-		return sqlcgen.LuaScript{}, fmt.Errorf("lock script: %w", err)
+	actions := scriptActions(ctx, policy)
+	if !actions.Edit || deleting && !actions.Manage {
+		return sqlcgen.LuaScript{}, auth.ScriptActions{}, auth.ErrPermissionDenied
 	}
 
 	if row.Revision != revision {
-		return sqlcgen.LuaScript{}, &models.VersionConflictError{
+		return sqlcgen.LuaScript{}, auth.ScriptActions{}, &models.VersionConflictError{
 			Current: row.Revision,
 		}
 	}
 
-	return row, nil
+	return row, actions, nil
 }
 
 func invalidScriptName() *auth.ValidationError {
@@ -368,7 +389,7 @@ func auditScript(
 ) error {
 	return audit.Write(ctx, q, audit.Event{
 		Action:     action,
-		ObjectType: "script",
+		ObjectType: scriptObjectType,
 		ObjectKey:  row.Name,
 		Result:     audit.ResultSuccess,
 	})

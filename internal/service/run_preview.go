@@ -123,7 +123,14 @@ func validateRunDSL(
 	}
 
 	if validation.Valid {
-		_, validation, err = store.ValidateReportReferences(ctx, q, report)
+		principal, _ := auth.PrincipalFrom(ctx)
+
+		_, validation, err = store.ValidateReportReferences(
+			ctx,
+			q,
+			report,
+			principal.AccountID,
+		)
 		if err != nil {
 			return err
 		}

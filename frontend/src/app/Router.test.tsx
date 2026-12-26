@@ -108,19 +108,18 @@ it('связывает положение списка с записью ист�
   vi.unstubAllGlobals();
 });
 
-it.each(['/secrets', '/scripts'])(
-  'открывает %s редактору, создание только администратору',
-  (section) => {
-    for (const path of [section, section + '/42']) {
-      expect(permittedPage(path, editor)?.action).toBe('read_resources');
-      expect(permittedPage(path, { ...editor, role: 'viewer' })).toBeUndefined();
-    }
-    expect(permittedPage(section + '/new', editor)).toBeUndefined();
-    expect(permittedPage(section + '/new', { ...editor, role: 'admin' })?.action).toBe(
-      'manage_resources',
-    );
-  },
-);
+it.each(['/secrets', '/scripts'])('проверяет доступ к чтению и созданию в %s', (section) => {
+  for (const path of [section, section + '/42']) {
+    expect(permittedPage(path, editor)?.action).toBe('read_resources');
+    expect(permittedPage(path, { ...editor, role: 'viewer' })).toBeUndefined();
+  }
+  const creation = section === '/scripts' ? 'read_resources' : 'manage_resources';
+  expect(permittedPage(section + '/new', editor)?.action).toBe(
+    section === '/scripts' ? creation : undefined,
+  );
+  expect(permittedPage(section + '/new', { ...editor, role: 'admin' })?.action).toBe(creation);
+  expect(permittedPage(section + '/new', { ...editor, role: 'viewer' })).toBeUndefined();
+});
 
 it.each(['chats', 'recipients', 'crons', 'alert-rules'])(
   'проверяет доступ к просмотру и созданию в %s',

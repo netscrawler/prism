@@ -50,10 +50,30 @@ var routeRoles = map[string]map[string]bool{
 	"GET /api/v1/scripts/{id}/diff": {
 		auth.RoleAdmin: true, auth.RoleEditor: true,
 	},
-	"POST /api/v1/scripts":               {auth.RoleAdmin: true},
-	"PUT /api/v1/scripts/{id}":           {auth.RoleAdmin: true},
-	"DELETE /api/v1/scripts/{id}":        {auth.RoleAdmin: true},
-	"POST /api/v1/scripts/{id}/rollback": {auth.RoleAdmin: true},
+	"POST /api/v1/scripts": {
+		auth.RoleAdmin:  true,
+		auth.RoleEditor: true,
+	},
+	"PUT /api/v1/scripts/{id}": {
+		auth.RoleAdmin:  true,
+		auth.RoleEditor: true,
+	},
+	"DELETE /api/v1/scripts/{id}": {
+		auth.RoleAdmin:  true,
+		auth.RoleEditor: true,
+	},
+	"POST /api/v1/scripts/{id}/rollback": {
+		auth.RoleAdmin:  true,
+		auth.RoleEditor: true,
+	},
+	"GET /api/v1/scripts/{id}/access": {
+		auth.RoleAdmin:  true,
+		auth.RoleEditor: true,
+	},
+	"PUT /api/v1/scripts/{id}/access": {
+		auth.RoleAdmin:  true,
+		auth.RoleEditor: true,
+	},
 	"GET /api/v1/schema/report": {
 		auth.RoleAdmin:  true,
 		auth.RoleEditor: true,

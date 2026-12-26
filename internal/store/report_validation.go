@@ -16,7 +16,9 @@ import (
 	"prism/internal/models"
 	"prism/internal/processor/lua"
 
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
 )
 
 const (
@@ -119,6 +121,7 @@ func ValidateReportReferences(
 	ctx context.Context,
 	q *sqlcgen.Queries,
 	report dsl.Report,
+	actorID uuid.UUID,
 ) (ReportReferences, dsl.ValidationResult, error) {
 	refs := ReportReferences{
 		RecipientIDs: make([]int32, len(report.Recipients)),
@@ -161,7 +164,13 @@ func ValidateReportReferences(
 			return ReportReferences{}, dsl.ValidationResult{}, queryErr
 		}
 
-		err = checkReportNodeReference(ctx, q, node, path+"/properties")
+		err = checkReportNodeReference(
+			ctx,
+			q,
+			node,
+			path+"/properties",
+			actorID,
+		)
 		if queryErr := appendReportField(&fields, err); queryErr != nil {
 			return ReportReferences{}, dsl.ValidationResult{}, queryErr
 		}
@@ -327,6 +336,7 @@ func checkReportNodeReference(
 	q *sqlcgen.Queries,
 	node dsl.Node,
 	path string,
+	actorID uuid.UUID,
 ) error {
 	switch node.Component {
 	case reportLuaComponent:
@@ -342,6 +352,7 @@ func checkReportNodeReference(
 				q,
 				properties.ScriptName,
 				path+"/script_name",
+				actorID,
 			)
 		}
 
@@ -366,6 +377,7 @@ func checkReportLibraryScript(
 	ctx context.Context,
 	q *sqlcgen.Queries,
 	name, path string,
+	actorID uuid.UUID,
 ) error {
 	if strings.ContainsRune(name, 0) {
 		return dsl.FieldError{
@@ -375,7 +387,19 @@ func checkReportLibraryScript(
 		}
 	}
 
-	script, err := q.LockReportScript(ctx, name)
+	var script string
+
+	id, err := q.LockReportScript(ctx, name)
+	if err == nil {
+		script, err = q.GetReportScriptForUse(
+			ctx,
+			sqlcgen.GetReportScriptForUseParams{
+				ID:    id,
+				Actor: pgtype.UUID{Bytes: actorID, Valid: actorID != uuid.Nil},
+			},
+		)
+	}
+
 	if errors.Is(err, pgx.ErrNoRows) {
 		return dsl.FieldError{
 			Path:    path,

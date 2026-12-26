@@ -3,7 +3,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowLeft, CircleAlert, LoaderCircle, Trash2 } from 'lucide-react';
 import { useContext, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useNavigationType } from 'react-router';
-import { can, useSessionState } from '../../../entities/session';
+import { useSessionState } from '../../../entities/session';
 import { fieldLabel, type ScriptVersion } from '../../../shared/api';
 import { Code } from '../../../shared/ui/code-editor/Code';
 import { RevisionReview, type RevisionField } from '../../../shared/ui/RevisionReview';
@@ -26,6 +26,7 @@ import {
 } from '../api/scripts';
 
 import history from './ScriptVersions.module.css';
+import { ScriptAccess } from './ScriptAccess';
 import { ScriptVersions } from './ScriptVersions';
 
 const fieldLabels = new Map([
@@ -36,19 +37,30 @@ const fieldLabels = new Map([
 
 export function Scripts({ id }: { id?: string }) {
   const { state } = useSessionState();
-  const admin = state.status === 'authenticated' && can(state.me, 'manage_resources');
+  const [unavailable, setUnavailable] = useState(false);
+  usePageError(false, unavailable);
   return (
     <section className={styles.page} hidden={state.status !== 'authenticated'}>
-      {id ? (
-        <ScriptCard id={id} admin={admin} />
+      {unavailable ? (
+        <>
+          <ActionBar>
+            <Link to="/scripts">
+              <ArrowLeft size={15} aria-hidden />К списку Lua
+            </Link>
+          </ActionBar>
+          <p role="alert">Объект недоступен.</p>
+          <button onClick={() => setUnavailable(false)}>Повторить загрузку</button>
+        </>
+      ) : id ? (
+        <ScriptCard id={id} unavailable={setUnavailable} />
       ) : (
-        <ResourceList section="scripts" admin={admin} read={readScripts} />
+        <ResourceList section="scripts" admin read={readScripts} />
       )}
     </section>
   );
 }
 
-function ScriptCard({ id, admin }: { id: string; admin: boolean }) {
+function ScriptCard({ id, unavailable }: { id: string; unavailable: (value: boolean) => void }) {
   const { version, state: session } = useSessionState();
   const active = session.status === 'authenticated';
   const { state } = useLocation();
@@ -71,6 +83,8 @@ function ScriptCard({ id, admin }: { id: string; admin: boolean }) {
   const [comment, setComment] = useState('');
   const [validate, setValidate] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  const [accessOpen, setAccessOpen] = useState(false);
+  const [accessDirty, setAccessDirty] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [historical, setHistorical] = useState<ScriptVersion>();
   const detailKey = ['script', version, id];
@@ -80,11 +94,33 @@ function ScriptCard({ id, admin }: { id: string; admin: boolean }) {
     enabled: active && !create,
     retry: false,
     gcTime: 0,
-    staleTime: Infinity,
   });
+  const denied =
+    detail.error &&
+    'status' in detail.error &&
+    (detail.error.status === 404 || detail.error.status === 403);
+  useLayoutEffect(() => {
+    if (denied) unavailable(true);
+  }, [denied, unavailable]);
   // После сбоя проверки сессии кеш очищен, а ввод относится к прежнему ETag.
   const before = conflict ?? (editing?.etag !== detail.data?.etag ? editing : undefined);
   const script = detail.data?.script ?? before?.script;
+  const editable = create || !!script?.actions.edit;
+  const manage = !!script?.actions.manage;
+  useLayoutEffect(() => {
+    if (!detail.data) return;
+    if (!manage) {
+      setAccessOpen(false);
+      setDeleting(false);
+    }
+    if (!editable) {
+      setInput(undefined);
+      setComment('');
+      setConflict(undefined);
+      setEditing(undefined);
+      setHistorical(undefined);
+    }
+  }, [detail.data, manage, editable]);
   const lookup = useQuery({
     queryKey: ['script-lookup', version, unknown],
     queryFn: ({ signal }) => findScript(unknown, signal),
@@ -98,13 +134,13 @@ function ScriptCard({ id, admin }: { id: string; admin: boolean }) {
   const pending = busy || detail.isFetching || lookup.isFetching;
   const blocked = !active || pending || !!before || !!error || !!lookup.data;
   const base = before?.script ?? script;
-  const code = input ?? base?.code ?? '';
-  const dirty = !!name || !!comment || code !== (base?.code ?? '');
+  const code = editable ? (input ?? base?.code ?? '') : (script?.code ?? '');
+  const dirty = editable && (!!name || !!comment || code !== (base?.code ?? ''));
   const [, setResource] = useContext(UnsavedResourceContext);
   useLayoutEffect(() => {
-    setResource(dirty ? 'скрипта' : '');
+    setResource(accessDirty ? 'доступа к скрипту' : dirty ? 'скрипта' : '');
     return () => setResource('');
-  }, [dirty, setResource]);
+  }, [dirty, accessDirty, setResource]);
   const position = useMemo(() => compileError(failure), [failure]);
   const issues = (failure?.fields ?? []).map((field) => ({
     key: field.path?.slice(1) || field.field || '',
@@ -146,12 +182,12 @@ function ScriptCard({ id, admin }: { id: string; admin: boolean }) {
     for (const key of ['scripts', 'graph-contracts'])
       void client.invalidateQueries({ queryKey: [key] });
   }
-  const canDelete = script?.usage?.length === 0 && !dirty && !blocked;
+  const canDelete = manage && !accessOpen && script?.usage?.length === 0 && !dirty && !blocked;
   async function submit(action?: ScriptVersion | 'delete') {
     if (action && dirty) return;
     if (action === 'delete' && (!canDelete || !detail.data)) return;
     const rollback = action === 'delete' ? undefined : action;
-    if (!admin || blocked || (!create && !detail.data)) return;
+    if (!editable || blocked || (!create && !detail.data)) return;
     setValidate(true);
     if (invalidName || longComment) return;
     setBusy(true);
@@ -188,6 +224,13 @@ function ScriptCard({ id, admin }: { id: string; admin: boolean }) {
       const uncertain = !problem.status || problem.status >= 500;
       if (uncertain) refresh();
       if (!mounted.current) return;
+      if (problem.status === 403 && !create && problem.error !== 'csrf_failed') {
+        void client.invalidateQueries({ queryKey: detailKey });
+      }
+      if (problem.status === 404 && !create) {
+        unavailable(true);
+        return;
+      }
       setFailure(problem);
       if (rollback && problem.status === 422) setHistorical(rollback);
       if (uncertain && create) setUnknown(name);
@@ -229,17 +272,31 @@ function ScriptCard({ id, admin }: { id: string; admin: boolean }) {
     });
 
   const back = () => (state?.fromScripts ? navigate(-1) : navigate('/scripts', { replace: true }));
+  if (denied) return null;
+  const concealed = detail.isFetching || (!!detail.error && !conflict);
   return (
     <div ref={mounted}>
       <ActionBar>
         <button disabled={busy} onClick={() => void back()}>
           <ArrowLeft size={15} aria-hidden />К списку Lua
         </button>
+        {manage && !concealed && (
+          <button
+            type="button"
+            aria-expanded={accessOpen}
+            disabled={pending || dirty || accessDirty}
+            onClick={() => setAccessOpen(!accessOpen)}
+          >
+            Доступ
+          </button>
+        )}
       </ActionBar>
-      <header className={styles.row}>
-        <h2>{create ? 'Новый скрипт Lua' : script?.name}</h2>
-        {script && <span>Ревизия {script.revision}</span>}
-      </header>
+      {!concealed && (
+        <header className={styles.row}>
+          <h2>{create ? 'Новый скрипт Lua' : script?.name}</h2>
+          {script && <span>Ревизия {script.revision}</span>}
+        </header>
+      )}
       {error && (
         <div role="alert">
           <CircleAlert aria-hidden size={15} /> {error.message}
@@ -256,8 +313,26 @@ function ScriptCard({ id, admin }: { id: string; admin: boolean }) {
           <LoaderCircle aria-hidden size={15} /> {busy ? 'Выполняем запрос…' : 'Загружаем данные…'}
         </p>
       )}
-      {success && <p role="status">{success}</p>}
-      {(create || script) && (
+
+      {success && !concealed && <p role="status">{success}</p>}
+      {accessOpen && (manage || !detail.data) && (
+        <div hidden={concealed}>
+          <ScriptAccess
+            name={script?.name ?? ''}
+            id={id}
+            active={active}
+            onDirty={setAccessDirty}
+            onUnavailable={unavailable}
+            onClose={(saved) => {
+              setAccessOpen(false);
+              setSuccess(saved ? 'Доступ сохранён.' : '');
+              refresh();
+              void client.invalidateQueries({ queryKey: detailKey });
+            }}
+          />
+        </div>
+      )}
+      {!concealed && !accessOpen && (create || script) && (
         <div className={styles.columns}>
           <section>
             {failure && <CommandError failure={failure} />}
@@ -270,7 +345,7 @@ function ScriptCard({ id, admin }: { id: string; admin: boolean }) {
             {lookup.data === null && (
               <p role="status">Скрипт с таким именем не найден. Можно повторить создание.</p>
             )}
-            {before && script && detail.data && !pending && !error && (
+            {editable && before && script && detail.data && !pending && !error && (
               <div className={styles.conflict}>
                 <h3>Сравните изменения скрипта</h3>
                 <p>
@@ -346,7 +421,7 @@ function ScriptCard({ id, admin }: { id: string; admin: boolean }) {
                     <p>После создания изменить имя нельзя.</p>
                   </div>
                 )}
-                {admin && (
+                {editable && (
                   <div>
                     <label>
                       Комментарий
@@ -366,13 +441,13 @@ function ScriptCard({ id, admin }: { id: string; admin: boolean }) {
                 <Code
                   language="lua"
                   label="Код Lua"
-                  trial={pending ? undefined : admin ? 'draft' : 'copy'}
-                  description={admin ? 'Проверка компилирует код без исполнения.' : undefined}
+                  trial={pending ? undefined : editable ? 'draft' : 'copy'}
+                  description={editable ? 'Проверка компилирует код без исполнения.' : undefined}
                   name="code"
                   value={code}
                   hints={[]}
                   required={false}
-                  readOnly={!admin || pending}
+                  readOnly={!editable || pending}
                   onChange={(value) => {
                     changed('code');
                     setInput(value);
@@ -392,14 +467,14 @@ function ScriptCard({ id, admin }: { id: string; admin: boolean }) {
                   />
                 )}
                 {messages('code')}
-                {admin ? (
+                {editable ? (
                   <div className={form.actions}>
                     <button type="submit" className={form.save} disabled={blocked}>
                       {create ? 'Создать' : 'Сохранить'}
                     </button>
                   </div>
                 ) : (
-                  <p>Только чтение. Изменять и удалять скрипты может администратор.</p>
+                  <p>Только чтение. Для правки нужен доступ на изменение скрипта.</p>
                 )}
               </fieldset>
             </form>
@@ -408,12 +483,12 @@ function ScriptCard({ id, admin }: { id: string; admin: boolean }) {
             <aside>
               <h3>Связанные отчёты</h3>
               <Reports reports={script.usage} />
-              {admin && (
+              {editable && (
                 <p className={styles.warning}>
                   Следующие запуски всех связанных отчётов будут использовать новый код.
                 </p>
               )}
-              {admin && (
+              {manage && (
                 <>
                   <p>
                     Удалению мешают ссылки из отчётов, включая архивные, и незавершённые запуски.
@@ -452,7 +527,7 @@ function ScriptCard({ id, admin }: { id: string; admin: boolean }) {
           )}
         </div>
       )}
-      {script && (
+      {script && !concealed && !accessOpen && (
         <>
           <button
             className={history.toggle}
@@ -466,7 +541,8 @@ function ScriptCard({ id, admin }: { id: string; admin: boolean }) {
               key={script.revision}
               script={script}
               blocked={blocked || dirty}
-              onRollback={admin ? (item) => void submit(item) : undefined}
+              onUnavailable={unavailable}
+              onRollback={editable ? (item) => void submit(item) : undefined}
             />
           )}
         </>

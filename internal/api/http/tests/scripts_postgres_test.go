@@ -60,7 +60,7 @@ func TestPostgresScriptVersions(t *testing.T) {
 	)
 	fixture.call(
 		t,
-		editor,
+		viewer,
 		http.MethodPost,
 		scriptListPath,
 		scriptInitial,
@@ -99,11 +99,17 @@ func TestPostgresScriptVersions(t *testing.T) {
 	require.JSONEq(
 		t,
 		fmt.Sprintf(
-			`{"id":%q,"name":"Library.lua","revision":1,"code":"os.exit(42)"}`,
+			`{"id":%q,"name":"Library.lua","revision":1,"code":"os.exit(42)","actions":{"view":true,"edit":true,"use":true,"manage":true}}`,
 			id,
 		),
 		created.Body.String(),
 	)
+
+	_, err = fixture.pool.Exec(
+		t.Context(),
+		"update script_access set everyone_mask=1",
+	)
+	require.NoError(t, err)
 
 	detail := fixture.call(
 		t,
@@ -118,7 +124,7 @@ func TestPostgresScriptVersions(t *testing.T) {
 	require.JSONEq(
 		t,
 		fmt.Sprintf(
-			`{"id":%q,"name":"Library.lua","revision":1,"code":"os.exit(42)","usage":[]}`,
+			`{"id":%q,"name":"Library.lua","revision":1,"code":"os.exit(42)","usage":[],"actions":{"view":true,"edit":false,"use":false,"manage":false}}`,
 			id,
 		),
 		detail.Body.String(),
@@ -136,7 +142,7 @@ func TestPostgresScriptVersions(t *testing.T) {
 	require.JSONEq(
 		t,
 		fmt.Sprintf(
-			`{"items":[{"id":%q,"name":"Library.lua","revision":1,"usage":[]}],"total":1}`,
+			`{"items":[{"id":%q,"name":"Library.lua","revision":1,"usage":[],"actions":{"view":true,"edit":false,"use":false,"manage":false}}],"total":1}`,
 			id,
 		),
 		list.Body.String(),
@@ -583,9 +589,10 @@ func TestPostgresScriptSessionCSRF(t *testing.T) {
 }
 
 type scriptHTTPFixture struct {
-	pool     *pgxpool.Pool
-	sessions *auth.Sessions
-	mux      http.Handler
+	csrfBySession map[string]string
+	pool          *pgxpool.Pool
+	sessions      *auth.Sessions
+	mux           http.Handler
 }
 
 func newScriptHTTPFixture(t *testing.T) scriptHTTPFixture {
@@ -633,6 +640,21 @@ func (f scriptHTTPFixture) account(
 	`, id, login, role)
 	require.NoError(t, err)
 
+	if f.csrfBySession != nil {
+		session, csrf, sessionErr := f.sessions.Create(
+			t.Context(),
+			auth.Account{ID: id},
+			"",
+			netip.Addr{},
+			"",
+		)
+		require.NoError(t, sessionErr)
+
+		f.csrfBySession[session] = csrf
+
+		return id, session
+	}
+
 	ctx := audit.WithActor(
 		t.Context(),
 		audit.Actor{ID: id, Login: login, Method: audit.MethodSession},
@@ -656,7 +678,11 @@ func (f scriptHTTPFixture) call(
 	)
 	req.Header.Set(httplib.ContentType, "application/json")
 
-	if token != "" {
+	if csrf, ok := f.csrfBySession[token]; ok {
+		req.AddCookie(&http.Cookie{Name: auth.CookieName, Value: token})
+		req.Header.Set(httplib.Origin, scriptOrigin)
+		req.Header.Set(httplib.XCSRFToken, csrf)
+	} else if token != "" {
 		req.Header.Set(httplib.Authorization, "Bearer "+token)
 	}
 
@@ -690,4 +716,248 @@ func requireScriptCompilationError(
 	require.Contains(t, rec.Body.String(), `"code":"lua_compile"`)
 	require.Contains(t, rec.Body.String(), "Строка 7:")
 	require.Contains(t, rec.Body.String(), "EOF")
+}
+
+func TestPostgresScriptAccess(t *testing.T) {
+	t.Parallel()
+	t.Run("token", func(t *testing.T) {
+		t.Parallel()
+		checkScriptAccess(t, newScriptHTTPFixture(t))
+	})
+	t.Run("session", func(t *testing.T) {
+		t.Parallel()
+
+		f := newScriptHTTPFixture(t)
+
+		f.csrfBySession = make(map[string]string)
+		checkScriptAccess(t, f)
+	})
+}
+
+func checkScriptAccess(t *testing.T, f scriptHTTPFixture) {
+	t.Helper()
+
+	owner, token := f.account(t, auth.RoleEditor)
+	admin, other := f.account(t, auth.RoleAdmin)
+	second, secondToken := f.account(t, auth.RoleAdmin)
+	viewer, viewerToken := f.account(t, auth.RoleViewer)
+	created := f.call(
+		t,
+		token,
+		http.MethodPost,
+		scriptListPath,
+		scriptInitial,
+		"",
+		http.StatusCreated,
+	)
+	path := created.Header().Get(httplib.Location)
+	tag := created.Header().Get(httplib.HeaderETag)
+	access := path + "/access"
+	read := func(who string) *httptest.ResponseRecorder {
+		return f.call(t, who, http.MethodGet, access, "", "", http.StatusOK)
+	}
+	require.Contains(t, read(token).Body.String(), `"available_groups":[]`)
+
+	group := uuid.New()
+	_, err := f.pool.Exec(
+		t.Context(),
+		"insert into access_groups (id,name,name_norm) values ($1,'Test','test')",
+		group,
+	)
+	require.NoError(t, err)
+
+	_, err = f.pool.Exec(
+		t.Context(),
+		"insert into account_groups values ($1,$2)",
+		admin,
+		group,
+	)
+	require.NoError(t, err)
+
+	initial := read(token)
+	aclTag := initial.Header().Get(httplib.HeaderETag)
+	require.Equal(
+		t,
+		httplib.ETag(
+			"script_access",
+			strings.TrimPrefix(path, scriptListPath+"/"),
+			1,
+		),
+		aclTag,
+	)
+	require.NotContains(t, initial.Body.String(), viewer.String())
+	require.Contains(t, initial.Body.String(), group.String())
+	require.Contains(t, initial.Body.String(), second.String())
+	require.Contains(t, initial.Body.String(), `"group_ids":[]`)
+	f.call(t, viewerToken, http.MethodGet, access, "", "", http.StatusForbidden)
+
+	for _, who := range []string{other, secondToken} {
+		for _, suffix := range []string{"", "/access", "/versions", "/versions/1", "/diff?from=1&to=1"} {
+			hidden := f.call(
+				t,
+				who,
+				http.MethodGet,
+				path+suffix,
+				"",
+				"",
+				http.StatusNotFound,
+			)
+			missing := f.call(
+				t,
+				who,
+				http.MethodGet,
+				scriptListPath+"/"+uuid.NewString()+suffix,
+				"",
+				"",
+				http.StatusNotFound,
+			)
+			require.Empty(t, hidden.Header().Get(httplib.HeaderETag))
+
+			var missingErr, hiddenErr httplib.HTTPError
+
+			require.NoError(
+				t,
+				json.Unmarshal(missing.Body.Bytes(), &missingErr),
+			)
+			require.NoError(t, json.Unmarshal(hidden.Body.Bytes(), &hiddenErr))
+
+			missingErr.RequestID = ""
+			hiddenErr.RequestID = ""
+			require.Equal(t, missingErr, hiddenErr)
+		}
+
+		list := f.call(
+			t,
+			who,
+			http.MethodGet,
+			scriptListPath+"?q=Library",
+			"",
+			"",
+			http.StatusOK,
+		)
+		require.JSONEq(t, `{"items":[],"total":0}`, list.Body.String())
+	}
+
+	input := func(id uuid.UUID, groups string) string {
+		return fmt.Sprintf(
+			`{"owner_id":%q,
+ "owner":{"view":true,"use":true,"edit":true},
+ "groups":{"view":true,"use":false,"edit":true},
+ "everyone":{"view":false,"use":true,"edit":false},
+ "group_ids":[%s]}`,
+			id,
+			groups,
+		)
+	}
+	body := input(owner, fmt.Sprintf("%q", group))
+	put := func(who, body, revision string, status int) *httptest.ResponseRecorder {
+		return f.call(t, who, http.MethodPut, access, body, revision, status)
+	}
+	put(token, body, "", http.StatusPreconditionRequired)
+	put(token, body, tag, http.StatusBadRequest)
+
+	for _, invalid := range []string{
+		input(viewer, ""),
+		input(owner, fmt.Sprintf("%q,%q", group, group)),
+		input(owner, fmt.Sprintf("%q", uuid.New())),
+		strings.Replace(body, `"view":true`, `"view":false`, 1),
+		strings.Replace(body, `"edit":true`, `"edit":false`, 1),
+		strings.Replace(body, `"use":true,`, "", 1),
+		strings.Replace(input(owner, ""), `"group_ids":[]`, `"group_ids":null`, 1),
+	} {
+		put(token, invalid, aclTag, http.StatusUnprocessableEntity)
+	}
+
+	put(token, body, aclTag, http.StatusNoContent)
+
+	next := read(token).Header().Get(httplib.HeaderETag)
+	require.NotEqual(t, aclTag, next)
+
+	stale := put(token, body, aclTag, http.StatusConflict)
+	require.Equal(t, next, stale.Header().Get(httplib.HeaderETag))
+	put(other, body, next, http.StatusForbidden)
+	f.call(t, other, http.MethodDelete, path, "", tag, http.StatusForbidden)
+
+	updated := f.call(
+		t,
+		other,
+		http.MethodPut,
+		path,
+		scriptUpdated,
+		tag,
+		http.StatusOK,
+	)
+	require.Contains(t, updated.Body.String(), `"manage":false`)
+
+	secondTag := updated.Header().Get(httplib.HeaderETag)
+
+	put(token, input(second, ""), next, http.StatusNoContent)
+
+	lost := put(token, body, next, http.StatusNotFound)
+	require.Empty(t, lost.Header().Get(httplib.HeaderETag))
+
+	lost = f.call(
+		t,
+		other,
+		http.MethodPut,
+		path,
+		scriptUpdated,
+		tag,
+		http.StatusNotFound,
+	)
+	require.Empty(t, lost.Header().Get(httplib.HeaderETag))
+	f.call(
+		t,
+		other,
+		http.MethodPost,
+		path+"/rollback",
+		`{"version":1}`,
+		secondTag,
+		http.StatusNotFound,
+	)
+	f.call(
+		t,
+		other,
+		http.MethodDelete,
+		path,
+		"",
+		secondTag,
+		http.StatusNotFound,
+	)
+
+	transferred := read(secondToken)
+	require.Contains(
+		t,
+		transferred.Body.String(),
+		fmt.Sprintf(`"creator_id":%q`, owner),
+	)
+	require.Contains(
+		t,
+		transferred.Body.String(),
+		fmt.Sprintf(`"owner_id":%q`, second),
+	)
+
+	var count int
+
+	require.NoError(
+		t,
+		f.pool.QueryRow(t.Context(), "select count(*) from script_versions").
+			Scan(&count),
+	)
+	require.Equal(t, 2, count)
+
+	err = f.pool.QueryRow(t.Context(), `
+ select count(*) from audit_events where action='script.access' and result='success'
+ and actor_id=$1 and details->>'owner_id'=$2`, owner, second.String()).Scan(&count)
+	require.NoError(t, err)
+	require.Equal(t, 1, count)
+	f.call(
+		t,
+		secondToken,
+		http.MethodDelete,
+		path,
+		"",
+		secondTag,
+		http.StatusNoContent,
+	)
 }

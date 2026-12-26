@@ -389,6 +389,21 @@ type SchemaInfo struct {
 	Version int32
 }
 
+type ScriptAccess struct {
+	ScriptID     int32
+	CreatorID    pgtype.UUID
+	OwnerID      pgtype.UUID
+	OwnerMask    int32
+	GroupMask    int32
+	EveryoneMask int32
+	Revision     int64
+}
+
+type ScriptAccessGroup struct {
+	ScriptID int32
+	GroupID  pgtype.UUID
+}
+
 type ScriptName struct {
 	NameNorm  string
 	CreatedAt pgtype.Timestamptz

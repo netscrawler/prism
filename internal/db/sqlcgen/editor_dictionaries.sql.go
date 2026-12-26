@@ -7,6 +7,8 @@ package sqlcgen
 
 import (
 	"context"
+
+	"github.com/jackc/pgx/v5/pgtype"
 )
 
 const getEditorDictionaryNames = `-- name: GetEditorDictionaryNames :one
@@ -14,7 +16,6 @@ select
     array(select name from recipients order by name)::text[] as recipients,
     array(select distinct title::text from chats where btrim(title) <> '' order by title::text)::text[] as chats,
     array(select name from crons order by name)::text[] as crons,
-    array(select name from lua_scripts order by name)::text[] as scripts,
     array(select name from secrets order by name)::text[] as secrets,
     array(select host from secrets order by name)::text[] as secret_hosts
 `
@@ -23,7 +24,6 @@ type GetEditorDictionaryNamesRow struct {
 	Recipients  []string
 	Chats       []string
 	Crons       []string
-	Scripts     []string
 	Secrets     []string
 	SecretHosts []string
 }
@@ -35,9 +35,42 @@ func (q *Queries) GetEditorDictionaryNames(ctx context.Context) (GetEditorDictio
 		&i.Recipients,
 		&i.Chats,
 		&i.Crons,
-		&i.Scripts,
 		&i.Secrets,
 		&i.SecretHosts,
 	)
 	return i, err
+}
+
+const listEditorScripts = `-- name: ListEditorScripts :many
+select s.name, script_permissions(s.id,$1::uuid)::int as mask,
+       (a.owner_id=$1::uuid)::boolean as is_owner
+from lua_scripts s join script_access a on a.script_id=s.id
+where (script_permissions(s.id,$1::uuid) & 2) <> 0
+order by s.name
+`
+
+type ListEditorScriptsRow struct {
+	Name    string
+	Mask    int32
+	IsOwner bool
+}
+
+func (q *Queries) ListEditorScripts(ctx context.Context, actor pgtype.UUID) ([]ListEditorScriptsRow, error) {
+	rows, err := q.db.Query(ctx, listEditorScripts, actor)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListEditorScriptsRow
+	for rows.Next() {
+		var i ListEditorScriptsRow
+		if err := rows.Scan(&i.Name, &i.Mask, &i.IsOwner); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }

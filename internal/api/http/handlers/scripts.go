@@ -22,7 +22,8 @@ import (
 )
 
 const (
-	scriptResource = "script"
+	scriptResource       = "script"
+	scriptAccessResource = "script_access"
 )
 
 // ScriptsHandler обслуживает Lua-скрипты и их версии.
@@ -62,6 +63,8 @@ func scriptRouteAccess(r *http.Request) (auth.Perm, string) {
 	switch {
 	case r.Method == http.MethodGet || r.Method == http.MethodHead:
 		return auth.PermScriptsRead, "script.read"
+	case r.Method == http.MethodPut && strings.HasSuffix(r.Pattern, "/access"):
+		return auth.PermScriptsManage, "script.access"
 	case r.Method == http.MethodPut:
 		return auth.PermScriptsManage, "script.update"
 	case r.Method == http.MethodDelete:
@@ -337,8 +340,13 @@ func (h *ScriptsHandler) scriptError(
 	}
 
 	if conflict, ok := errors.AsType[*models.VersionConflictError](err); ok {
+		resource := scriptResource
+		if strings.HasSuffix(r.Pattern, "/access") {
+			resource = scriptAccessResource
+		}
+
 		return httplib.VersionConflict(
-			scriptResource,
+			resource,
 			id.String(),
 			conflict.Current,
 		)

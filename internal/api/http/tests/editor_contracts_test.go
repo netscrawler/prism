@@ -49,13 +49,12 @@ func TestEditorDictionaries(t *testing.T) {
 				"recipients",
 				"chats",
 				"crons",
-				"scripts",
 				"secrets",
 				"secret_hosts",
 			}).AddRow(
 				[]string{
 					"finance",
-				}, []string{"Operations"}, []string{"weekly"}, []string{"join"},
+				}, []string{"Operations"}, []string{"weekly"},
 				[]string{"all", "port", "wrong"},
 				[]string{
 					"SERVICE.test",
@@ -63,6 +62,13 @@ func TestEditorDictionaries(t *testing.T) {
 					"service.test:443",
 				},
 			),
+			)
+
+		pool.ExpectQuery("ListEditorScripts").
+			WithArgs(pgxmock.AnyArg()).
+			WillReturnRows(
+				pgxmock.NewRows([]string{"name", "mask", "is_owner"}).
+					AddRow("join", int32(2), false),
 			)
 
 		rec := call("/api/v1/dictionaries")
@@ -100,6 +106,7 @@ func TestEditorDictionaries(t *testing.T) {
 			"period_presets": ["today", "yesterday", "week", "month"],
 			"recipients": ["finance"], "chats": ["Operations"], "crons": ["weekly"],
 			"scripts": ["join"], "secrets": ["all", "port", "wrong"],
+			"script_actions": {"join":{"view":false,"use":true,"edit":false,"manage":false}},
 			"http_secrets": {"inventory": ["all", "port"], "unmatched": []}
 		}`, string(original))
 	}

@@ -12,6 +12,7 @@ import (
 	"prism/internal/db/sqlcgen"
 	"prism/internal/store"
 
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/pashagolub/pgxmock/v4"
 	"github.com/stretchr/testify/require"
@@ -188,6 +189,8 @@ func TestReportWriteValidationReferences(t *testing.T) {
 			path:  "/nodes/1/properties/script_name", code: "lua_compile",
 			expect: func(pool pgxmock.PgxPoolIface) {
 				pool.ExpectQuery("LockReportScript.*for share").WithArgs("library").
+					WillReturnRows(pgxmock.NewRows([]string{"id"}).AddRow(int32(12)))
+				pool.ExpectQuery("GetReportScriptForUse").WithArgs(int32(12), pgxmock.AnyArg()).
 					WillReturnRows(pgxmock.NewRows([]string{"script"}).AddRow("local private_marker =\n)"))
 			},
 		},
@@ -228,6 +231,7 @@ func TestReportWriteValidationReferences(t *testing.T) {
 						t.Context(),
 						q,
 						report,
+						uuid.New(),
 					)
 
 					return err
@@ -308,6 +312,7 @@ func TestReportWriteValidationDoesNotExecute(t *testing.T) {
 				t.Context(),
 				q,
 				report,
+				uuid.New(),
 			)
 
 			return err

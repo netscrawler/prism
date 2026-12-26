@@ -3,6 +3,7 @@ package dto
 import (
 	"encoding/json/jsontext"
 
+	"prism/internal/auth"
 	"prism/internal/service"
 
 	"github.com/google/uuid"
@@ -20,9 +21,10 @@ type ScriptRollbackRequest struct {
 }
 
 type ScriptMetadata struct {
-	ID       uuid.UUID `json:"id"`
-	Name     string    `json:"name"`
-	Revision int64     `json:"revision"`
+	ID       uuid.UUID          `json:"id"`
+	Name     string             `json:"name"`
+	Revision int64              `json:"revision"`
+	Actions  auth.ScriptActions `json:"actions"`
 }
 
 type ScriptUsage struct {
@@ -56,7 +58,12 @@ type ScriptVersion struct {
 }
 
 func ScriptMetadataFrom(item service.Script) ScriptMetadata {
-	return ScriptMetadata{ID: item.ID, Name: item.Name, Revision: item.Revision}
+	return ScriptMetadata{
+		ID:       item.ID,
+		Name:     item.Name,
+		Revision: item.Revision,
+		Actions:  item.Actions,
+	}
 }
 
 func ScriptListItemFrom(item service.Script) ScriptListItem {

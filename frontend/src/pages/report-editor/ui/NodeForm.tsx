@@ -47,6 +47,10 @@ export function NodeForm({
   const lua = name === 'xf.lua';
   const check = name === 'qa.assert';
   const library = lua && properties.script_name !== undefined;
+  const scripts = library
+    ? dictionaries.scripts.filter((name) => dictionaries.script_actions[name]?.use)
+    : [];
+  const selected = String(properties.script_name);
   const sql = name === 'xf.sql' || check;
   const postgres = name === 'src.postgres';
   const connection = postgres ? (current.connection ?? component.connection.default) : undefined;
@@ -165,22 +169,26 @@ export function NodeForm({
                 required
                 aria-label="Скрипт библиотеки"
                 name="/properties/script_name"
-                value={String(properties.script_name)}
+                value={selected}
                 onChange={(e) => change('script_name', e.target.value)}
               >
                 <option value="">Выберите скрипт…</option>
-                {!!properties.script_name &&
-                  !dictionaries.scripts.includes(String(properties.script_name)) && (
-                    <option disabled value={String(properties.script_name)}>
-                      Недоступен · {String(properties.script_name)}
-                    </option>
-                  )}
-                {dictionaries.scripts.map((script) => (
+                {!!properties.script_name && !scripts.includes(selected) && (
+                  <option disabled value={selected}>
+                    Недоступен · {selected}
+                  </option>
+                )}
+                {scripts.map((script) => (
                   <option key={script}>{script}</option>
                 ))}
               </select>
             </label>
           )}
+          {library &&
+            scripts.includes(selected) &&
+            !dictionaries.script_actions[selected]?.view && (
+              <p>Можно использовать без просмотра кода.</p>
+            )}
           {switchTo && (
             <Confirm
               title="Переключить режим Lua?"

@@ -41,6 +41,8 @@ const actions = new Map([
   ['report.rollback', 'Откат отчёта'],
   ['report.validate', 'Проверка отчёта'],
   ['run.create', 'Запуск отчёта'],
+  ['script.access', 'Изменение доступа к скрипту'],
+  ['script.recover', 'Восстановление владельца скрипта'],
   ['script.rollback', 'Откат скрипта'],
   ['session.evict', 'Завершение сеанса'],
   ['telegram_link.apply', 'Привязка Telegram'],

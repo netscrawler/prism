@@ -1649,7 +1649,7 @@ paths:
     get:
       operationId: listScripts
       summary: Список Lua-скриптов
-      description: Доступен editor и admin. Показывает отчёты, включая архивные, которые ссылаются на скрипт.
+      description: Доступен editor и admin с просмотром скрипта. Показывает отчёты, включая архивные, которые ссылаются на скрипт.
       security:
         - cookieAuth: []
         - bearerAuth: []
@@ -1683,7 +1683,7 @@ paths:
     post:
       operationId: createScript
       summary: Создать Lua-скрипт
-      description: Доступно admin. Код компилируется без исполнения, имя резервируется без учёта регистра навсегда.
+      description: Личный скрипт editor или admin. Код компилируется без исполнения, имя резервируется без учёта регистра навсегда.
       security:
         - cookieAuth: []
           csrfToken: []
@@ -1733,7 +1733,7 @@ paths:
     get:
       operationId: getScript
       summary: Прочитать Lua-скрипт
-      description: Доступно editor и admin.
+      description: Доступно editor и admin с просмотром скрипта.
       security:
         - cookieAuth: []
         - bearerAuth: []
@@ -1762,7 +1762,7 @@ paths:
     put:
       operationId: saveScript
       summary: Сохранить новую версию Lua-скрипта
-      description: Доступно admin. Имя неизменяемо, код компилируется без исполнения.
+      description: Для editor и admin с просмотром и изменением. Имя неизменяемо, код компилируется без исполнения.
       security:
         - cookieAuth: []
           csrfToken: []
@@ -1811,7 +1811,7 @@ paths:
       operationId: deleteScript
       summary: Удалить Lua-скрипт
       description: >-
-        Доступно admin. Нельзя удалить скрипт, используемый отчётом, в том числе
+        Только владельцу с просмотром и изменением. Нельзя удалить скрипт, используемый отчётом, в том числе
         архивным, или снимком незавершённого запуска. Имя остаётся занятым.
       security:
         - cookieAuth: []
@@ -1847,7 +1847,7 @@ paths:
     get:
       operationId: listScriptVersions
       summary: Список версий Lua-скрипта
-      description: Доступен editor и admin. Порядок по убыванию номера версии.
+      description: Доступен editor и admin с просмотром скрипта. Порядок по убыванию номера версии.
       security:
         - cookieAuth: []
         - bearerAuth: []
@@ -1888,7 +1888,7 @@ paths:
     get:
       operationId: getScriptVersion
       summary: Прочитать версию Lua-скрипта
-      description: Доступно editor и admin.
+      description: Доступно editor и admin с просмотром скрипта.
       security:
         - cookieAuth: []
         - bearerAuth: []
@@ -1926,7 +1926,7 @@ paths:
     get:
       operationId: diffScriptVersions
       summary: Сравнить две версии Lua-скрипта
-      description: Доступно editor и admin. Изменения кода относятся к JSON Pointer /code.
+      description: Доступно editor и admin с просмотром скрипта. Изменения кода относятся к JSON Pointer /code.
       security:
         - cookieAuth: []
         - bearerAuth: []
@@ -1976,7 +1976,7 @@ paths:
     post:
       operationId: rollbackScript
       summary: Откатить Lua-скрипт к версии
-      description: Доступно admin. Исторический код компилируется без исполнения и сохраняется новой версией.
+      description: Для editor и admin с просмотром и изменением. Исторический код компилируется без исполнения и сохраняется новой версией.
       security:
         - cookieAuth: []
           csrfToken: []
@@ -2005,6 +2005,82 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ScriptWithCode"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/ScriptConflict"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "422":
+          $ref: "#/components/responses/ScriptValidation"
+        "428":
+          $ref: "#/components/responses/PreconditionRequired"
+        "500":
+          $ref: "#/components/responses/Internal"
+        "503":
+          $ref: "#/components/responses/LDAPUnavailable"
+  /api/v1/scripts/{id}/access:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema: {type: string, format: uuid}
+    get:
+      operationId: getScriptAccess
+      summary: Прочитать права на Lua-скрипт
+      description: Только владельцу. Ревизия прав не зависит от версии кода.
+      security:
+        - cookieAuth: []
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Права и кандидаты для назначения
+          headers:
+            ETag:
+              $ref: "#/components/headers/ETag"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ScriptAccess"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/Internal"
+        "503":
+          $ref: "#/components/responses/LDAPUnavailable"
+    put:
+      operationId: setScriptAccess
+      summary: Назначить права или передать Lua-скрипт
+      description: Только владельцу. Требуется If-Match прав. Передача сохраняет авторство.
+      security:
+        - cookieAuth: []
+          csrfToken: []
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/IfMatch"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ScriptAccessWrite"
+      responses:
+        "204":
+          description: Назначения сохранены
         "400":
           $ref: "#/components/responses/BadRequest"
         "401":
@@ -5908,7 +5984,7 @@ components:
     EditorDictionaries:
       type: object
       additionalProperties: false
-      required: [connections, http_secrets, export_formats, block_formats, palette, style_presets, recipient_types, period_presets, recipients, chats, crons, scripts, secrets]
+      required: [connections, http_secrets, export_formats, block_formats, palette, style_presets, recipient_types, period_presets, recipients, chats, crons, scripts, script_actions, secrets]
       properties:
         connections:
           type: array
@@ -5963,7 +6039,12 @@ components:
           description: Уникальные непустые названия чатов
           items: {type: string}
         crons: {type: array, items: {type: string}}
-        scripts: {type: array, items: {type: string}}
+        scripts: {type: array, items: {type: string}, description: Только доступные для использования скрипты}
+        script_actions:
+          type: object
+          description: Действия по именам из scripts
+          additionalProperties:
+            $ref: "#/components/schemas/ScriptActions"
         secrets: {type: array, items: {type: string}}
     EditorComponent:
       type: object
@@ -6695,10 +6776,76 @@ components:
             name:
               type: string
               pattern: '^[A-Za-z0-9_.-]{1,64}$'
+    ObjectRights:
+      type: object
+      additionalProperties: false
+      required: [view, use, edit]
+      properties:
+        view: {type: boolean}
+        use: {type: boolean}
+        edit: {type: boolean}
+    ScriptActions:
+      type: object
+      additionalProperties: false
+      required: [view, use, edit, manage]
+      properties:
+        view: {type: boolean}
+        use: {type: boolean}
+        edit: {type: boolean, description: Есть просмотр и изменение}
+        manage: {type: boolean, description: Владелец с просмотром и изменением}
+    AccessOption:
+      type: object
+      required: [id, name]
+      properties:
+        id: {type: string, format: uuid}
+        name: {type: string}
+    ScriptAccessWrite:
+      type: object
+      additionalProperties: false
+      required: [owner_id, owner, groups, everyone, group_ids]
+      properties:
+        owner_id: {type: string, format: uuid}
+        owner:
+          $ref: "#/components/schemas/ObjectRights"
+        groups:
+          $ref: "#/components/schemas/ObjectRights"
+        everyone:
+          $ref: "#/components/schemas/ObjectRights"
+        group_ids:
+          type: array
+          uniqueItems: true
+          items: {type: string, format: uuid}
+    ScriptAccess:
+      type: object
+      required: [owner_id, owner, groups, everyone, group_ids, revision, creator_id, available_groups, available_owners]
+      properties:
+        owner_id: {type: string, format: uuid}
+        owner:
+          $ref: "#/components/schemas/ObjectRights"
+        groups:
+          $ref: "#/components/schemas/ObjectRights"
+        everyone:
+          $ref: "#/components/schemas/ObjectRights"
+        group_ids:
+          type: array
+          uniqueItems: true
+          items: {type: string, format: uuid}
+        revision: {type: integer, minimum: 1}
+        creator_id: {type: [string, "null"], format: uuid}
+        available_groups:
+          type: array
+          items:
+            $ref: "#/components/schemas/AccessOption"
+        available_owners:
+          type: array
+          items:
+            $ref: "#/components/schemas/AccessOption"
     ScriptMetadata:
       type: object
-      required: [id, name, revision]
+      required: [id, name, revision, actions]
       properties:
+        actions:
+          $ref: "#/components/schemas/ScriptActions"
         id: {type: string, format: uuid}
         name: {type: string}
         revision: {type: integer, minimum: 1}
@@ -6980,7 +7127,10 @@ components:
           type: string
           enum: [admin, editor, viewer]
           description: >-
-            admin — полное управление учётками, группами и правами.
+            admin — управление учётками, группами и полномочиями. Для Lua admin и editor
+            создают личные скрипты и действуют в пределах прав конкретного объекта.
+            Использование скрипта в черновике не даёт просмотра кода. Запуск
+            сохранённого отчёта определяется правами отчёта.
             editor — доверенная роль: через DSL отчёта исполняет код на
             сервере — встроенный Lua в узле `xf.lua` (`script`) и произвольный
             SQL в DuckDB с доступом к файлам сервера; выдаётся только тем,

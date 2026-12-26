@@ -7,7 +7,27 @@ package sqlcgen
 
 import (
 	"context"
+
+	"github.com/jackc/pgx/v5/pgtype"
 )
+
+const getReportScriptForUse = `-- name: GetReportScriptForUse :one
+select script from lua_scripts
+where id=$1 and (script_permissions(id,$2::uuid) & 2) <> 0
+`
+
+type GetReportScriptForUseParams struct {
+	ID    int32
+	Actor pgtype.UUID
+}
+
+// Отдельный снимок после блокировки учитывает завершившийся параллельный отзыв прав.
+func (q *Queries) GetReportScriptForUse(ctx context.Context, arg GetReportScriptForUseParams) (string, error) {
+	row := q.db.QueryRow(ctx, getReportScriptForUse, arg.ID, arg.Actor)
+	var script string
+	err := row.Scan(&script)
+	return script, err
+}
 
 const lockReportChatChannel = `-- name: LockReportChatChannel :one
 select ch_type from chats where id = $1 for share
@@ -73,14 +93,15 @@ func (q *Queries) LockReportRecipient(ctx context.Context, name string) (LockRep
 }
 
 const lockReportScript = `-- name: LockReportScript :one
-select script from lua_scripts where name = $1 for share
+select s.id from lua_scripts s join script_access a on a.script_id=s.id
+where s.name = $1 for share of s,a
 `
 
-func (q *Queries) LockReportScript(ctx context.Context, name string) (string, error) {
+func (q *Queries) LockReportScript(ctx context.Context, name string) (int32, error) {
 	row := q.db.QueryRow(ctx, lockReportScript, name)
-	var script string
-	err := row.Scan(&script)
-	return script, err
+	var id int32
+	err := row.Scan(&id)
+	return id, err
 }
 
 const lockReportSecret = `-- name: LockReportSecret :one

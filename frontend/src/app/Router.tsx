@@ -153,7 +153,7 @@ export const pages = [
   { path: '/alert-rules/:id', label: 'Правило оповещений', action: 'read_delivery' },
   { path: '/recipients/:id', label: 'Получатель', action: 'read_delivery' },
   { path: '/chats/:id', label: 'Чат', action: 'read_delivery' },
-  { path: '/scripts/new', label: 'Новый скрипт Lua', action: 'manage_resources' },
+  { path: '/scripts/new', label: 'Новый скрипт Lua', action: 'read_resources' },
   { path: '/scripts/:id', label: 'Скрипт Lua', action: 'read_resources' },
   { path: '/reports/new', label: 'Новый отчёт', action: 'edit_reports' },
   { path: '/reports/:id/edit', label: 'Редактор отчёта', action: 'edit_reports' },

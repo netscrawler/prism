@@ -7,6 +7,7 @@ import { id, api, session, editLua, analysis, mockLuaAnalysis } from './lua-fixt
 test.beforeEach(mockLuaAnalysis);
 
 const script = {
+  actions: { view: true, use: true, edit: true, manage: true },
   id,
   name: 'daily',
   revision: 1,
@@ -15,6 +16,15 @@ const script = {
   ],
 };
 const code = 'return {}';
+
+async function readonlyScript(page: Page) {
+  await page.route('**' + api + '/' + id, (r) =>
+    r.fulfill({
+      json: { ...script, actions: { view: true, use: true, edit: false, manage: false }, code },
+      headers: { ETag: '"v1"' },
+    }),
+  );
+}
 
 test.beforeEach(async ({ page }) => {
   await page.route('**' + api + '*', (r) =>
@@ -74,6 +84,7 @@ test('@F34 ошибка компиляции переводит курсор н�
 test('@F34 редактор читает скрипт и выбирает его в узле без записи в библиотеку', async ({
   page,
 }) => {
+  await readonlyScript(page);
   await open(page, {
     nodes: [{ id: 'step', component: 'xf.lua', properties: { script_name: '' } }],
   });
@@ -343,7 +354,14 @@ test('@F34 создание и удаление обновляют список 
   const item = { ...script, usage: [] };
   const link = page.getByRole('link', { name: script.name, exact: true });
   await page.route('**/api/v1/dictionaries', (r) =>
-    r.fulfill({ json: { connections: [], scripts: exists ? [script.name] : [], secrets: [] } }),
+    r.fulfill({
+      json: {
+        connections: [],
+        scripts: exists ? [script.name] : [],
+        script_actions: exists ? { daily: script.actions } : {},
+        secrets: [],
+      },
+    }),
   );
   await page.route('**' + api + '*', (r) => {
     if (r.request().method() === 'POST') {
@@ -617,6 +635,7 @@ test('@R27 отзыв прав во время форматирования ос
   await session(page, 'admin');
   await page.goto('/scripts/' + id);
   const route = await holdFormat(page);
+  await readonlyScript(page);
   await session(page, 'editor');
   await page.evaluate(() => window.dispatchEvent(new Event('focus')));
   const field = page.getByLabel('Код Lua', { exact: true });
@@ -662,6 +681,7 @@ test('@R27 форматирование при 413 показывает лими
 
 for (const role of ['admin', 'editor']) {
   test('@R28 два примера и ошибка без записи Lua · ' + role, async ({ page }) => {
+    if (role === 'editor') await readonlyScript(page);
     await session(page, role);
     if (role === 'admin') await page.setViewportSize({ width: 360, height: 800 });
     const writes: string[] = [];
@@ -710,6 +730,7 @@ for (const role of ['admin', 'editor']) {
       await expect(field).toHaveValue(trial);
     }
     await button(page, 'Свернуть').click();
+    await expect(dialog).toHaveCount(0);
     await expect(page.getByLabel('Код Lua', { exact: true })).toHaveValue(
       role === 'admin' ? trial : code,
     );
@@ -721,6 +742,7 @@ for (const role of ['admin', 'editor']) {
 }
 
 test('@R28 правка и отзыв доступа исключают поздний результат', async ({ page }) => {
+  await readonlyScript(page);
   await session(page, 'editor');
   const held: Route[] = [];
   await page.route('**/api/v1/editor/lua/trial', (route) => {
@@ -773,4 +795,38 @@ test('@R28 лимиты пробы сохраняют ввод', async ({ page }
     await expect(alert).not.toContainText('private-script');
     await expect(params).toHaveValue('{"k":7}');
   }
+});
+
+test('@G09 использование в узле без просмотра кода, отзыв при том же профиле', async ({ page }) => {
+  await open(page, {
+    nodes: [{ id: 'step', component: 'xf.lua', properties: { script_name: '' } }],
+  });
+  await button(page, 'Выбрать step').click();
+  let granted = true;
+  const requests: string[] = [];
+  page.on('request', (req) => {
+    if (req.url().includes(api)) requests.push(req.url());
+  });
+  await page.route('**/api/v1/dictionaries', (r) =>
+    r.fulfill({
+      json: {
+        connections: [],
+        secrets: [],
+        scripts: granted ? ['only.lua'] : [],
+        script_actions: granted
+          ? { 'only.lua': { view: false, use: true, edit: false, manage: false } }
+          : {},
+      },
+    }),
+  );
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  const select = page.getByLabel('Скрипт библиотеки');
+  await select.selectOption('only.lua');
+  await expect(page.getByText('Можно использовать без просмотра кода.')).toBeVisible();
+  await expect(page.getByLabel('Код Lua', { exact: true })).toHaveCount(0);
+  granted = false;
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await expect(select.getByRole('option', { name: 'Недоступен · only.lua' })).toBeDisabled();
+  await expect(page.getByText('Можно использовать без просмотра кода.')).toHaveCount(0);
+  expect(requests).toEqual([]);
 });

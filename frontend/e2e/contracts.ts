@@ -329,6 +329,7 @@ export async function contracts(page: Page) {
         ],
         style_presets: { good: { fg: 'green', bg: 'paper' }, bad: { fg: 'red', bg: 'paper' } },
         scripts: ['daily'],
+        script_actions: { daily: { view: true, use: true, edit: false, manage: false } },
         secrets: ['orders', 'other'],
       },
     }),

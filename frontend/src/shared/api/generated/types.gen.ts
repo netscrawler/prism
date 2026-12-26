@@ -298,7 +298,16 @@ export type EditorDictionaries = {
      */
     chats: Array<string>;
     crons: Array<string>;
+    /**
+     * Только доступные для использования скрипты
+     */
     scripts: Array<string>;
+    /**
+     * Действия по именам из scripts
+     */
+    script_actions: {
+        [key: string]: ScriptActions;
+    };
     secrets: Array<string>;
 };
 
@@ -817,7 +826,52 @@ export type ScriptCreate = ScriptWrite & {
     name?: string;
 };
 
+export type ObjectRights = {
+    view: boolean;
+    use: boolean;
+    edit: boolean;
+};
+
+export type ScriptActions = {
+    view: boolean;
+    use: boolean;
+    /**
+     * Есть просмотр и изменение
+     */
+    edit: boolean;
+    /**
+     * Владелец с просмотром и изменением
+     */
+    manage: boolean;
+};
+
+export type AccessOption = {
+    id: string;
+    name: string;
+};
+
+export type ScriptAccessWrite = {
+    owner_id: string;
+    owner: ObjectRights;
+    groups: ObjectRights;
+    everyone: ObjectRights;
+    group_ids: Array<string>;
+};
+
+export type ScriptAccess = {
+    owner_id: string;
+    owner: ObjectRights;
+    groups: ObjectRights;
+    everyone: ObjectRights;
+    group_ids: Array<string>;
+    revision: number;
+    creator_id: string | null;
+    available_groups: Array<AccessOption>;
+    available_owners: Array<AccessOption>;
+};
+
 export type ScriptMetadata = {
+    actions: ScriptActions;
     id: string;
     name: string;
     revision: number;
@@ -932,7 +986,7 @@ export type Me = {
     email: string;
     source: string;
     /**
-     * admin — полное управление учётками, группами и правами. editor — доверенная роль: через DSL отчёта исполняет код на сервере — встроенный Lua в узле `xf.lua` (`script`) и произвольный SQL в DuckDB с доступом к файлам сервера; выдаётся только тем, кому доверили бы доступ к серверу. viewer — просмотр отчётов. Полномочия (`permissions`) ограничивают административные операции предметной области, а не исполнение кода доверенным editor.
+     * admin — управление учётками, группами и полномочиями. Для Lua admin и editor создают личные скрипты и действуют в пределах прав конкретного объекта. Использование скрипта в черновике не даёт просмотра кода. Запуск сохранённого отчёта определяется правами отчёта. editor — доверенная роль: через DSL отчёта исполняет код на сервере — встроенный Lua в узле `xf.lua` (`script`) и произвольный SQL в DuckDB с доступом к файлам сервера; выдаётся только тем, кому доверили бы доступ к серверу. viewer — просмотр отчётов. Полномочия (`permissions`) ограничивают административные операции предметной области, а не исполнение кода доверенным editor.
      */
     role: 'admin' | 'editor' | 'viewer';
     /**
@@ -3977,6 +4031,126 @@ export type RollbackScriptResponses = {
 };
 
 export type RollbackScriptResponse = RollbackScriptResponses[keyof RollbackScriptResponses];
+
+export type GetScriptAccessData = {
+    body?: never;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/api/v1/scripts/{id}/access';
+};
+
+export type GetScriptAccessErrors = {
+    /**
+     * Некорректный запрос
+     */
+    400: Error;
+    /**
+     * Нет действующей аутентификации (unauthorized: нет, истекла или завершена сессия) или неверные учётные данные при входе (invalid_credentials: ответ одинаков для неизвестного логина, неверного пароля, блокировки и отключённой учётки).
+     */
+    401: Error;
+    /**
+     * Запрещено (permission_denied — недостаточно прав; csrf_failed — чужой Origin или неверный CSRF-токен; session_required — операция недоступна API-токену)
+     */
+    403: Error;
+    /**
+     * Не найдено
+     */
+    404: Error;
+    /**
+     * Внутренняя ошибка
+     */
+    500: Error;
+    /**
+     * LDAP недоступен (ldap_unavailable)
+     */
+    503: Error;
+};
+
+export type GetScriptAccessError = GetScriptAccessErrors[keyof GetScriptAccessErrors];
+
+export type GetScriptAccessResponses = {
+    /**
+     * Права и кандидаты для назначения
+     */
+    200: ScriptAccess;
+};
+
+export type GetScriptAccessResponse = GetScriptAccessResponses[keyof GetScriptAccessResponses];
+
+export type SetScriptAccessData = {
+    body: ScriptAccessWrite;
+    headers: {
+        /**
+         * Сильный ETag ресурса из GET ("<type>:<id>:<revision>"). `*`, слабый ETag и список отклоняются (400 invalid_if_match).
+         */
+        'If-Match': string;
+    };
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/api/v1/scripts/{id}/access';
+};
+
+export type SetScriptAccessErrors = {
+    /**
+     * Некорректный запрос
+     */
+    400: Error;
+    /**
+     * Нет действующей аутентификации (unauthorized: нет, истекла или завершена сессия) или неверные учётные данные при входе (invalid_credentials: ответ одинаков для неизвестного логина, неверного пароля, блокировки и отключённой учётки).
+     */
+    401: Error;
+    /**
+     * Запрещено (permission_denied — недостаточно прав; csrf_failed — чужой Origin или неверный CSRF-токен; session_required — операция недоступна API-токену)
+     */
+    403: Error;
+    /**
+     * Не найдено
+     */
+    404: Error;
+    /**
+     * resource_in_use — отчёты или незавершённые запуски используют скрипт, script_name_conflict — имя занято, version_conflict — устарела ревизия.
+     */
+    409: Error;
+    /**
+     * Тело запроса слишком большое (body_too_large)
+     */
+    413: Error;
+    /**
+     * Неподдерживаемый Content-Type (unsupported_media_type)
+     */
+    415: Error;
+    /**
+     * Код или другие поля не прошли проверку. Для ошибки Lua поле /code содержит код lua_compile и сообщение с номером строки.
+     */
+    422: Error;
+    /**
+     * Нет заголовка If-Match (if_match_required)
+     */
+    428: Error;
+    /**
+     * Внутренняя ошибка
+     */
+    500: Error;
+    /**
+     * LDAP недоступен (ldap_unavailable)
+     */
+    503: Error;
+};
+
+export type SetScriptAccessError = SetScriptAccessErrors[keyof SetScriptAccessErrors];
+
+export type SetScriptAccessResponses = {
+    /**
+     * Назначения сохранены
+     */
+    204: void;
+};
+
+export type SetScriptAccessResponse = SetScriptAccessResponses[keyof SetScriptAccessResponses];
 
 export type ListSecretsData = {
     body?: never;

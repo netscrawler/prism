@@ -1,0 +1,41 @@
+.permissions {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+  max-width: 680px;
+}
+.permissions legend {
+  margin-bottom: 4px;
+  font-weight: 600;
+}
+.permissions > fieldset {
+  border-bottom: 1px solid var(--rule);
+  padding-bottom: 6px;
+  gap: 4px;
+}
+.permissions .options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+}
+.permissions .options label {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  min-height: 30px;
+  margin: 0;
+  color: var(--fg);
+  cursor: pointer;
+}
+.permissions .options input {
+  width: 16px;
+  min-width: 16px;
+  min-height: 16px;
+  margin: 0;
+  accent-color: var(--orange);
+}
+@media (max-width: 960px) {
+  .permissions .options label {
+    min-height: 44px;
+  }
+}

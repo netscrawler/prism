@@ -5,6 +5,7 @@ import (
 	"log/slog"
 	"strings"
 	"testing"
+	"time"
 
 	"prism/internal/audit"
 	"prism/internal/auth"
@@ -32,24 +33,22 @@ func TestPostgresScriptPermissions(t *testing.T) {
 	script, err := manager.Create(admin, input)
 	require.NoError(t, err)
 
-	for _, caller := range []context.Context{editor, viewer} {
-		_, err = manager.Create(
-			caller,
-			ScriptInput{Name: "other", Code: input.Code},
-		)
-		require.ErrorIs(t, err, auth.ErrPermissionDenied)
+	_, err = manager.Create(
+		viewer,
+		ScriptInput{Name: "other", Code: input.Code},
+	)
+	require.ErrorIs(t, err, auth.ErrPermissionDenied)
 
-		_, err = manager.Update(caller, script.ID, script.Revision, input)
-		require.ErrorIs(t, err, auth.ErrPermissionDenied)
+	_, err = manager.Update(viewer, script.ID, script.Revision, input)
+	require.ErrorIs(t, err, auth.ErrPermissionDenied)
 
-		_, err = manager.Rollback(caller, script.ID, script.Revision, 1, nil)
-		require.ErrorIs(t, err, auth.ErrPermissionDenied)
-		require.ErrorIs(
-			t,
-			manager.Delete(caller, script.ID, script.Revision),
-			auth.ErrPermissionDenied,
-		)
-	}
+	_, err = manager.Rollback(viewer, script.ID, script.Revision, 1, nil)
+	require.ErrorIs(t, err, auth.ErrPermissionDenied)
+	require.ErrorIs(
+		t,
+		manager.Delete(viewer, script.ID, script.Revision),
+		auth.ErrPermissionDenied,
+	)
 
 	_, _, err = manager.List(viewer, "", 25, 0)
 	require.ErrorIs(t, err, auth.ErrPermissionDenied)
@@ -57,15 +56,23 @@ func TestPostgresScriptPermissions(t *testing.T) {
 	_, err = manager.Get(viewer, script.ID)
 	require.ErrorIs(t, err, auth.ErrPermissionDenied)
 
-	read, err := manager.Get(editor, script.ID)
+	_, err = manager.Get(editor, script.ID)
+	require.ErrorIs(t, err, models.ErrNotFound)
+
+	_, err = manager.Create(editor, ScriptInput{Name: "mine", Code: input.Code})
 	require.NoError(t, err)
-	require.Equal(t, script, read)
+
+	rows, total, err := manager.List(editor, "", 1, 0)
+	require.NoError(t, err)
+	require.Equal(t, 1, total)
+	require.Len(t, rows, 1)
+	require.Equal(t, "mine", rows[0].Name)
 
 	principal, _ := auth.PrincipalFrom(admin)
 
 	_, err = pool.Exec(
 		t.Context(),
-		"update accounts set role = 'editor' where id = $1",
+		"update accounts set role = 'viewer' where id = $1",
 		principal.AccountID,
 	)
 	require.NoError(t, err)
@@ -83,8 +90,117 @@ func TestPostgresScriptPermissions(t *testing.T) {
 		where object_type = 'script' and result = 'denied'
 	`).Scan(&denied, &redacted)
 	require.NoError(t, err)
-	require.Equal(t, 9, denied)
+	require.Equal(t, 5, denied)
 	require.True(t, redacted)
+}
+
+func TestPostgresScriptRevokedWhileWaiting(t *testing.T) {
+	t.Parallel()
+
+	pool := testpostgres.NewPool(t, "../../migrations/init.sql")
+	manager := NewScriptManager(pool, slog.New(slog.DiscardHandler))
+	owner := localAccountContext(t, pool, auth.RoleEditor)
+	admin := localAccountContext(t, pool, auth.RoleAdmin)
+	input := ScriptInput{Name: "shared", Code: "return 1"}
+	script, err := manager.Create(owner, input)
+	require.NoError(t, err)
+
+	_, err = pool.Exec(owner, "update script_access set everyone_mask=5")
+	require.NoError(t, err)
+
+	tx, err := pool.Begin(owner)
+	require.NoError(t, err)
+
+	defer func() { _ = tx.Rollback(owner) }()
+
+	_, err = tx.Exec(
+		owner,
+		"update script_access set everyone_mask=0, revision=revision+1",
+	)
+	require.NoError(t, err)
+
+	done := make(chan error, 1)
+
+	go func() {
+		_, updateErr := manager.Update(admin, script.ID, script.Revision, input)
+		done <- updateErr
+	}()
+
+	blocker := tx.Conn().PgConn().PID()
+	require.Eventually(t, func() bool {
+		var blocked bool
+
+		queryErr := pool.QueryRow(owner, `select exists (
+    select 1 from pg_stat_activity
+    where application_name = current_setting('application_name')
+    and $1 = any(pg_blocking_pids(pid))
+  )`, blocker).Scan(&blocked)
+
+		return queryErr == nil && blocked
+	}, 5*time.Second, 10*time.Millisecond)
+	require.NoError(t, tx.Commit(owner))
+	require.ErrorIs(t, <-done, models.ErrNotFound)
+
+	unchanged, err := manager.Get(owner, script.ID)
+	require.NoError(t, err)
+	require.Equal(t, script.Revision, unchanged.Revision)
+}
+
+func TestPostgresScriptTransferBusyOwner(t *testing.T) {
+	t.Parallel()
+
+	pool := testpostgres.NewPool(t, "../../migrations/init.sql")
+	manager := NewScriptManager(pool, slog.New(slog.DiscardHandler))
+	owner := localAccountContext(t, pool, auth.RoleEditor)
+	next, _ := auth.PrincipalFrom(localAccountContext(t, pool, auth.RoleEditor))
+	script, err := manager.Create(
+		owner,
+		ScriptInput{Name: "transfer", Code: "return 1"},
+	)
+	require.NoError(t, err)
+
+	access, err := manager.GetAccess(owner, script.ID)
+	require.NoError(t, err)
+
+	tx, err := pool.Begin(owner)
+	require.NoError(t, err)
+
+	defer func() { _ = tx.Rollback(owner) }()
+
+	// Удаление группы сначала повышает ревизию учётки, затем блокирует группу.
+	_, err = tx.Exec(
+		owner,
+		"update accounts set revision=revision+1 where id=$1",
+		next.AccountID,
+	)
+	require.NoError(t, err)
+
+	access.OwnerID = next.AccountID
+
+	ctx, cancel := context.WithTimeout(owner, 3*time.Second)
+	defer cancel()
+
+	err = manager.SetAccess(
+		ctx,
+		script.ID,
+		access.Revision,
+		access.ScriptAssignments,
+	)
+
+	var invalid *auth.ValidationError
+
+	require.ErrorAs(t, err, &invalid)
+	require.Equal(t, "owner_id", invalid.Field)
+	require.NoError(t, tx.Commit(owner))
+	require.NoError(
+		t,
+		manager.SetAccess(
+			owner,
+			script.ID,
+			access.Revision,
+			access.ScriptAssignments,
+		),
+	)
 }
 
 func TestPostgresScriptVersions(t *testing.T) {
@@ -287,6 +403,7 @@ func TestPostgresScriptDependencies(t *testing.T) {
 				ID:       script.ID,
 				Name:     input.Name,
 				Revision: script.Revision,
+				Actions:  script.Actions,
 				Usage:    usage,
 			},
 		},

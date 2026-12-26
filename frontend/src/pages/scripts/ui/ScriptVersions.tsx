@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
-import { useState } from 'react';
+import { useLayoutEffect, useState } from 'react';
 import { useSessionState } from '../../../entities/session';
 import {
   listScriptVersions,
@@ -19,10 +19,11 @@ import history from './ScriptVersions.module.css';
 type Props = {
   script: ScriptDetail;
   blocked: boolean;
+  onUnavailable: (value: boolean) => void;
   onRollback?: (target: ScriptVersion) => void;
 };
 
-export function ScriptVersions({ script, blocked, onRollback }: Props) {
+export function ScriptVersions({ script, blocked, onRollback, onUnavailable }: Props) {
   const { version, state } = useSessionState();
   const [offset, setOffset] = useState(0);
   const [selected, setSelected] = useState<number>();
@@ -67,6 +68,12 @@ export function ScriptVersions({ script, blocked, onRollback }: Props) {
   });
   const item = detail.data;
   const queries = [list, detail, diff];
+  const denied = queries.some(
+    ({ error }) => error && 'status' in error && (error.status === 404 || error.status === 403),
+  );
+  useLayoutEffect(() => {
+    if (denied) onUnavailable(true);
+  }, [denied, onUnavailable]);
   return (
     <section aria-label="История версий">
       {queries.some((query) => query.isFetching) && <p role="status">Загружаем версии…</p>}

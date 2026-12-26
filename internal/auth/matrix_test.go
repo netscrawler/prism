@@ -34,7 +34,7 @@ func TestAllowed(t *testing.T) {
 		{RoleEditor, PermScriptsRead, true},
 		{RoleViewer, PermScriptsRead, false},
 		{RoleAdmin, PermScriptsManage, true},
-		{RoleEditor, PermScriptsManage, false},
+		{RoleEditor, PermScriptsManage, true},
 		{RoleViewer, PermScriptsManage, false},
 		{"root", PermSelfManage, false}, // неизвестная роль
 		{RoleAdmin, "unknown", false},   // неизвестное право

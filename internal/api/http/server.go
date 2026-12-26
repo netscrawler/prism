@@ -437,6 +437,8 @@ func registerScriptRoutes(r *common.PermRouter, h *handlers.ScriptsHandler) {
 		r.Use(h.AuditDenied)
 		r.Get(list, auth.PermScriptsRead, h.List)
 		r.Get(detail, auth.PermScriptsRead, h.Get)
+		r.Get(detail+"/access", auth.PermScriptsManage, h.GetAccess)
+		r.Put(detail+"/access", auth.PermScriptsManage, h.SetAccess)
 		r.Get(detail+"/versions", auth.PermScriptsRead, h.ListVersions)
 		r.Get(detail+"/versions/{version}", auth.PermScriptsRead, h.GetVersion)
 		r.Get(detail+"/diff", auth.PermScriptsRead, h.DiffVersions)

@@ -36,24 +36,35 @@ func (q *Queries) AppendScriptVersion(ctx context.Context, arg AppendScriptVersi
 
 const countScriptVersions = `-- name: CountScriptVersions :one
 select count(v.version) from lua_scripts s left join script_versions v on v.script_id = s.id
-where s.public_id = $1
+where s.public_id = $1 and (script_permissions(s.id,$2::uuid) & 1) <> 0
 group by s.id
 `
 
-func (q *Queries) CountScriptVersions(ctx context.Context, publicID pgtype.UUID) (int64, error) {
-	row := q.db.QueryRow(ctx, countScriptVersions, publicID)
+type CountScriptVersionsParams struct {
+	PublicID pgtype.UUID
+	Actor    pgtype.UUID
+}
+
+func (q *Queries) CountScriptVersions(ctx context.Context, arg CountScriptVersionsParams) (int64, error) {
+	row := q.db.QueryRow(ctx, countScriptVersions, arg.PublicID, arg.Actor)
 	var count int64
 	err := row.Scan(&count)
 	return count, err
 }
 
 const countScripts = `-- name: CountScripts :one
-select count(*) from lua_scripts
+select count(*) from lua_scripts s
 where strpos(lower(name collate "C"), lower($1::text collate "C")) > 0
+  and (script_permissions(s.id,$2::uuid) & 1) <> 0
 `
 
-func (q *Queries) CountScripts(ctx context.Context, dollar_1 string) (int64, error) {
-	row := q.db.QueryRow(ctx, countScripts, dollar_1)
+type CountScriptsParams struct {
+	Q     string
+	Actor pgtype.UUID
+}
+
+func (q *Queries) CountScripts(ctx context.Context, arg CountScriptsParams) (int64, error) {
+	row := q.db.QueryRow(ctx, countScripts, arg.Q, arg.Actor)
 	var count int64
 	err := row.Scan(&count)
 	return count, err
@@ -69,18 +80,34 @@ func (q *Queries) DeleteScript(ctx context.Context, id int32) error {
 }
 
 const getScript = `-- name: GetScript :one
-select id, name, script, revision, public_id from lua_scripts where public_id = $1
+select s.id, s.name, s.script, s.revision, s.public_id, script_permissions(s.id,$1::uuid)::int as mask,
+       (a.owner_id=$1::uuid)::boolean as is_owner
+from lua_scripts s join script_access a on a.script_id=s.id
+where s.public_id=$2 and (script_permissions(s.id,$1::uuid) & 1) <> 0
 `
 
-func (q *Queries) GetScript(ctx context.Context, publicID pgtype.UUID) (LuaScript, error) {
-	row := q.db.QueryRow(ctx, getScript, publicID)
-	var i LuaScript
+type GetScriptParams struct {
+	Actor    pgtype.UUID
+	PublicID pgtype.UUID
+}
+
+type GetScriptRow struct {
+	LuaScript LuaScript
+	Mask      int32
+	IsOwner   bool
+}
+
+func (q *Queries) GetScript(ctx context.Context, arg GetScriptParams) (GetScriptRow, error) {
+	row := q.db.QueryRow(ctx, getScript, arg.Actor, arg.PublicID)
+	var i GetScriptRow
 	err := row.Scan(
-		&i.ID,
-		&i.Name,
-		&i.Script,
-		&i.Revision,
-		&i.PublicID,
+		&i.LuaScript.ID,
+		&i.LuaScript.Name,
+		&i.LuaScript.Script,
+		&i.LuaScript.Revision,
+		&i.LuaScript.PublicID,
+		&i.Mask,
+		&i.IsOwner,
 	)
 	return i, err
 }
@@ -99,11 +126,12 @@ func (q *Queries) GetScriptByName(ctx context.Context, name string) (string, err
 const getScriptVersion = `-- name: GetScriptVersion :one
 select v.version, v.code, v.author_id, v.author_login, v.created_at, v.comment
 from lua_scripts s join script_versions v on v.script_id = s.id
-where s.public_id = $1 and v.version = $2
+where s.public_id = $1 and (script_permissions(s.id,$2::uuid) & 1) <> 0 and v.version = $3
 `
 
 type GetScriptVersionParams struct {
 	PublicID pgtype.UUID
+	Actor    pgtype.UUID
 	Version  int32
 }
 
@@ -117,7 +145,7 @@ type GetScriptVersionRow struct {
 }
 
 func (q *Queries) GetScriptVersion(ctx context.Context, arg GetScriptVersionParams) (GetScriptVersionRow, error) {
-	row := q.db.QueryRow(ctx, getScriptVersion, arg.PublicID, arg.Version)
+	row := q.db.QueryRow(ctx, getScriptVersion, arg.PublicID, arg.Actor, arg.Version)
 	var i GetScriptVersionRow
 	err := row.Scan(
 		&i.Version,
@@ -199,13 +227,14 @@ func (q *Queries) ListScriptUsage(ctx context.Context, scriptNames []string) ([]
 const listScriptVersions = `-- name: ListScriptVersions :many
 select v.version, v.author_id, v.author_login, v.created_at, v.comment
 from lua_scripts s join script_versions v on v.script_id = s.id
-where s.public_id = $1
+where s.public_id = $1 and (script_permissions(s.id,$2::uuid) & 1) <> 0
 order by v.version desc
-limit $3::int offset $2::bigint
+limit $4::int offset $3::bigint
 `
 
 type ListScriptVersionsParams struct {
 	PublicID pgtype.UUID
+	Actor    pgtype.UUID
 	Offset   int64
 	Limit    int32
 }
@@ -219,7 +248,12 @@ type ListScriptVersionsRow struct {
 }
 
 func (q *Queries) ListScriptVersions(ctx context.Context, arg ListScriptVersionsParams) ([]ListScriptVersionsRow, error) {
-	rows, err := q.db.Query(ctx, listScriptVersions, arg.PublicID, arg.Offset, arg.Limit)
+	rows, err := q.db.Query(ctx, listScriptVersions,
+		arg.PublicID,
+		arg.Actor,
+		arg.Offset,
+		arg.Limit,
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -245,13 +279,17 @@ func (q *Queries) ListScriptVersions(ctx context.Context, arg ListScriptVersions
 }
 
 const listScripts = `-- name: ListScripts :many
-select public_id, name, revision from lua_scripts
-where strpos(lower(name collate "C"), lower($1::text collate "C")) > 0
+select s.public_id, s.name, s.revision, script_permissions(s.id,$1::uuid)::int as mask,
+       (a.owner_id=$1::uuid)::boolean as is_owner
+from lua_scripts s join script_access a on a.script_id=s.id
+where strpos(lower(name collate "C"), lower($2::text collate "C")) > 0
+  and (script_permissions(s.id,$1::uuid) & 1) <> 0
 order by name collate "C"
-limit $3::int offset $2::bigint
+limit $4::int offset $3::bigint
 `
 
 type ListScriptsParams struct {
+	Actor  pgtype.UUID
 	Q      string
 	Offset int64
 	Limit  int32
@@ -261,10 +299,17 @@ type ListScriptsRow struct {
 	PublicID pgtype.UUID
 	Name     string
 	Revision int64
+	Mask     int32
+	IsOwner  bool
 }
 
 func (q *Queries) ListScripts(ctx context.Context, arg ListScriptsParams) ([]ListScriptsRow, error) {
-	rows, err := q.db.Query(ctx, listScripts, arg.Q, arg.Offset, arg.Limit)
+	rows, err := q.db.Query(ctx, listScripts,
+		arg.Actor,
+		arg.Q,
+		arg.Offset,
+		arg.Limit,
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -272,7 +317,13 @@ func (q *Queries) ListScripts(ctx context.Context, arg ListScriptsParams) ([]Lis
 	var items []ListScriptsRow
 	for rows.Next() {
 		var i ListScriptsRow
-		if err := rows.Scan(&i.PublicID, &i.Name, &i.Revision); err != nil {
+		if err := rows.Scan(
+			&i.PublicID,
+			&i.Name,
+			&i.Revision,
+			&i.Mask,
+			&i.IsOwner,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -295,7 +346,8 @@ func (q *Queries) LockRunScript(ctx context.Context, name string) (string, error
 }
 
 const lockScript = `-- name: LockScript :one
-select id, name, script, revision, public_id from lua_scripts where public_id = $1 for update
+select s.id, s.name, s.script, s.revision, s.public_id from lua_scripts s join script_access a on a.script_id=s.id
+where s.public_id=$1 for update of s,a
 `
 
 func (q *Queries) LockScript(ctx context.Context, publicID pgtype.UUID) (LuaScript, error) {

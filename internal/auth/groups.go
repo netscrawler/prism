@@ -276,6 +276,10 @@ func (g *Groups) Delete(ctx context.Context, id uuid.UUID) error {
 			return fmt.Errorf("bump reports revision: %w", bumpErr)
 		}
 
+		if bumpErr := q.BumpScriptAccessForGroup(ctx, gid); bumpErr != nil {
+			return fmt.Errorf("bump script access revisions: %w", bumpErr)
+		}
+
 		n, err := q.DeleteAccessGroup(ctx, gid)
 		if err != nil {
 			return fmt.Errorf("delete access group: %w", err)

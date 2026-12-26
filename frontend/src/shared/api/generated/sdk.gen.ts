@@ -2,7 +2,7 @@
 
 import type { Client, ClientMeta, Options as Options2, RequestResult, TDataShape } from './client';
 import { client } from './client.gen';
-import type { AnalyzeLuaData, AnalyzeLuaErrors, AnalyzeLuaResponses, ArchiveReportData, ArchiveReportErrors, ArchiveReportResponses, ChangePasswordData, ChangePasswordErrors, ChangePasswordResponses, CompletePostgresData, CompletePostgresErrors, CompletePostgresResponses, CopyReportData, CopyReportErrors, CopyReportResponses, CreateAlertRuleData, CreateAlertRuleErrors, CreateAlertRuleResponses, CreateChatTopicData, CreateChatTopicErrors, CreateChatTopicResponses, CreateConnectionData, CreateConnectionErrors, CreateConnectionResponses, CreateCronData, CreateCronErrors, CreateCronResponses, CreateGroupData, CreateGroupErrors, CreateGroupResponses, CreateLdapMappingData, CreateLdapMappingErrors, CreateLdapMappingResponses, CreateRecipientData, CreateRecipientErrors, CreateRecipientResponses, CreateReportData, CreateReportErrors, CreateReportLinkData, CreateReportLinkErrors, CreateReportLinkResponses, CreateReportResponses, CreateRunData, CreateRunErrors, CreateRunResponses, CreateScriptData, CreateScriptErrors, CreateScriptResponses, CreateSecretData, CreateSecretErrors, CreateSecretResponses, CreateTelegramLinkData, CreateTelegramLinkErrors, CreateTelegramLinkResponses, CreateTokenData, CreateTokenErrors, CreateTokenResponses, CreateUserData, CreateUserErrors, CreateUserResponses, DeleteAlertRuleData, DeleteAlertRuleErrors, DeleteAlertRuleResponses, DeleteChatData, DeleteChatErrors, DeleteChatResponses, DeleteConnectionData, DeleteConnectionErrors, DeleteConnectionResponses, DeleteCronData, DeleteCronErrors, DeleteCronResponses, DeleteGroupData, DeleteGroupErrors, DeleteGroupResponses, DeleteLdapMappingData, DeleteLdapMappingErrors, DeleteLdapMappingResponses, DeleteLdapTombstoneData, DeleteLdapTombstoneErrors, DeleteLdapTombstoneResponses, DeleteRecipientData, DeleteRecipientErrors, DeleteRecipientResponses, DeleteReportData, DeleteReportErrors, DeleteReportResponses, DeleteScriptData, DeleteScriptErrors, DeleteScriptResponses, DeleteSecretData, DeleteSecretErrors, DeleteSecretResponses, DeleteTelegramLinkData, DeleteTelegramLinkErrors, DeleteTelegramLinkResponses, DeleteUserData, DeleteUserErrors, DeleteUserResponses, DeleteUserTelegramLinkData, DeleteUserTelegramLinkErrors, DeleteUserTelegramLinkResponses, DiffReportVersionsData, DiffReportVersionsErrors, DiffReportVersionsResponses, DiffScriptVersionsData, DiffScriptVersionsErrors, DiffScriptVersionsResponses, GetAlertRuleData, GetAlertRuleErrors, GetAlertRuleResponses, GetAuditFilterOptionsData, GetAuditFilterOptionsErrors, GetAuditFilterOptionsResponses, GetChatData, GetChatErrors, GetChatResponses, GetComponentsData, GetComponentsErrors, GetComponentsResponses, GetConnectionData, GetConnectionErrors, GetConnectionResponses, GetCronData, GetCronErrors, GetCronResponses, GetDashboardVersionData, GetDashboardVersionErrors, GetDashboardVersionResponses, GetDictionariesData, GetDictionariesErrors, GetDictionariesResponses, GetGroupData, GetGroupErrors, GetGroupResponses, GetLdapMappingData, GetLdapMappingErrors, GetLdapMappingResponses, GetLiveDashboardData, GetLiveDashboardErrors, GetLiveDashboardResponses, GetMeData, GetMeErrors, GetMeResponses, GetOpenApiData, GetOpenApiResponses, GetParameterOptionsData, GetParameterOptionsErrors, GetParameterOptionsResponses, GetPublicReportData, GetPublicReportErrors, GetPublicReportResponses, GetRecipientData, GetRecipientErrors, GetRecipientResponses, GetReportData, GetReportErrors, GetReportResponses, GetReportSchemaData, GetReportSchemaErrors, GetReportSchemaResponses, GetReportVersionData, GetReportVersionErrors, GetReportVersionResponses, GetRunArtifactData, GetRunArtifactErrors, GetRunArtifactResponses, GetRunData, GetRunErrors, GetRunFilterOptionsData, GetRunFilterOptionsErrors, GetRunFilterOptionsResponses, GetRunResponses, GetScriptData, GetScriptErrors, GetScriptResponses, GetScriptVersionData, GetScriptVersionErrors, GetScriptVersionResponses, GetSecretData, GetSecretErrors, GetSecretResponses, GetSystemStatusData, GetSystemStatusErrors, GetSystemStatusResponses, GetUserData, GetUserErrors, GetUserResponses, GetViewStatusData, GetViewStatusErrors, GetViewStatusResponses, ListAlertRulesData, ListAlertRulesErrors, ListAlertRulesResponses, ListAuditEventsData, ListAuditEventsErrors, ListAuditEventsResponses, ListChatsData, ListChatsErrors, ListChatsResponses, ListChatTopicsData, ListChatTopicsErrors, ListChatTopicsResponses, ListConnectionsData, ListConnectionsErrors, ListConnectionsResponses, ListCronsData, ListCronsErrors, ListCronsResponses, ListDashboardVersionsData, ListDashboardVersionsErrors, ListDashboardVersionsResponses, ListGroupsData, ListGroupsErrors, ListGroupsResponses, ListLdapMappingsData, ListLdapMappingsErrors, ListLdapMappingsResponses, ListLdapTombstonesData, ListLdapTombstonesErrors, ListLdapTombstonesResponses, ListRecipientsData, ListRecipientsErrors, ListRecipientsResponses, ListReportLinksData, ListReportLinksErrors, ListReportLinksResponses, ListReportsData, ListReportsErrors, ListReportsResponses, ListReportVersionsData, ListReportVersionsErrors, ListReportVersionsResponses, ListRunsData, ListRunsErrors, ListRunsResponses, ListScriptsData, ListScriptsErrors, ListScriptsResponses, ListScriptVersionsData, ListScriptVersionsErrors, ListScriptVersionsResponses, ListSecretsData, ListSecretsErrors, ListSecretsResponses, ListSessionsData, ListSessionsErrors, ListSessionsResponses, ListTokensData, ListTokensErrors, ListTokensResponses, ListUsersData, ListUsersErrors, ListUsersResponses, ListUserTokensData, ListUserTokensErrors, ListUserTokensResponses, LoginData, LoginErrors, LoginResponses, LogoutData, LogoutErrors, LogoutResponses, PreviewLdapMappingsData, PreviewLdapMappingsErrors, PreviewLdapMappingsResponses, PreviewRunData, PreviewRunErrors, PreviewRunResponses, RenderPreviewLayoutData, RenderPreviewLayoutErrors, RenderPreviewLayoutResponses, ResetUserPasswordData, ResetUserPasswordErrors, ResetUserPasswordResponses, ResolveDashboardClickData, ResolveDashboardClickErrors, ResolveDashboardClickResponses, RestoreReportData, RestoreReportErrors, RestoreReportResponses, RevokeReportLinkData, RevokeReportLinkErrors, RevokeReportLinkResponses, RevokeSessionData, RevokeSessionErrors, RevokeSessionResponses, RevokeTokenData, RevokeTokenErrors, RevokeTokenResponses, RevokeUserSessionsData, RevokeUserSessionsErrors, RevokeUserSessionsResponses, RevokeUserTokenData, RevokeUserTokenErrors, RevokeUserTokenResponses, RollbackReportData, RollbackReportErrors, RollbackReportResponses, RollbackScriptData, RollbackScriptErrors, RollbackScriptResponses, SaveAlertRuleData, SaveAlertRuleErrors, SaveAlertRuleResponses, SaveChatData, SaveChatErrors, SaveChatResponses, SaveConnectionData, SaveConnectionErrors, SaveConnectionResponses, SaveCronData, SaveCronErrors, SaveCronResponses, SaveGroupData, SaveGroupErrors, SaveGroupResponses, SaveLdapMappingData, SaveLdapMappingErrors, SaveLdapMappingResponses, SaveRecipientData, SaveRecipientErrors, SaveRecipientResponses, SaveReportAccessData, SaveReportAccessErrors, SaveReportAccessResponses, SaveReportData, SaveReportErrors, SaveReportResponses, SaveScriptData, SaveScriptErrors, SaveScriptResponses, SaveSecretData, SaveSecretErrors, SaveSecretResponses, SaveUserData, SaveUserErrors, SaveUserResponses, StartLiveDashboardData, StartLiveDashboardErrors, StartLiveDashboardResponses, TestConnectionData, TestConnectionDraftData, TestConnectionDraftErrors, TestConnectionDraftResponses, TestConnectionErrors, TestConnectionResponses, TestDraftRunData, TestDraftRunErrors, TestDraftRunResponses, TrialLuaData, TrialLuaErrors, TrialLuaResponses, UnlockUserData, UnlockUserErrors, UnlockUserResponses, ValidateNewReportData, ValidateNewReportErrors, ValidateNewReportResponses, ValidateReportData, ValidateReportErrors, ValidateReportResponses } from './types.gen';
+import type { AnalyzeLuaData, AnalyzeLuaErrors, AnalyzeLuaResponses, ArchiveReportData, ArchiveReportErrors, ArchiveReportResponses, ChangePasswordData, ChangePasswordErrors, ChangePasswordResponses, CompletePostgresData, CompletePostgresErrors, CompletePostgresResponses, CopyReportData, CopyReportErrors, CopyReportResponses, CreateAlertRuleData, CreateAlertRuleErrors, CreateAlertRuleResponses, CreateChatTopicData, CreateChatTopicErrors, CreateChatTopicResponses, CreateConnectionData, CreateConnectionErrors, CreateConnectionResponses, CreateCronData, CreateCronErrors, CreateCronResponses, CreateGroupData, CreateGroupErrors, CreateGroupResponses, CreateLdapMappingData, CreateLdapMappingErrors, CreateLdapMappingResponses, CreateRecipientData, CreateRecipientErrors, CreateRecipientResponses, CreateReportData, CreateReportErrors, CreateReportLinkData, CreateReportLinkErrors, CreateReportLinkResponses, CreateReportResponses, CreateRunData, CreateRunErrors, CreateRunResponses, CreateScriptData, CreateScriptErrors, CreateScriptResponses, CreateSecretData, CreateSecretErrors, CreateSecretResponses, CreateTelegramLinkData, CreateTelegramLinkErrors, CreateTelegramLinkResponses, CreateTokenData, CreateTokenErrors, CreateTokenResponses, CreateUserData, CreateUserErrors, CreateUserResponses, DeleteAlertRuleData, DeleteAlertRuleErrors, DeleteAlertRuleResponses, DeleteChatData, DeleteChatErrors, DeleteChatResponses, DeleteConnectionData, DeleteConnectionErrors, DeleteConnectionResponses, DeleteCronData, DeleteCronErrors, DeleteCronResponses, DeleteGroupData, DeleteGroupErrors, DeleteGroupResponses, DeleteLdapMappingData, DeleteLdapMappingErrors, DeleteLdapMappingResponses, DeleteLdapTombstoneData, DeleteLdapTombstoneErrors, DeleteLdapTombstoneResponses, DeleteRecipientData, DeleteRecipientErrors, DeleteRecipientResponses, DeleteReportData, DeleteReportErrors, DeleteReportResponses, DeleteScriptData, DeleteScriptErrors, DeleteScriptResponses, DeleteSecretData, DeleteSecretErrors, DeleteSecretResponses, DeleteTelegramLinkData, DeleteTelegramLinkErrors, DeleteTelegramLinkResponses, DeleteUserData, DeleteUserErrors, DeleteUserResponses, DeleteUserTelegramLinkData, DeleteUserTelegramLinkErrors, DeleteUserTelegramLinkResponses, DiffReportVersionsData, DiffReportVersionsErrors, DiffReportVersionsResponses, DiffScriptVersionsData, DiffScriptVersionsErrors, DiffScriptVersionsResponses, GetAlertRuleData, GetAlertRuleErrors, GetAlertRuleResponses, GetAuditFilterOptionsData, GetAuditFilterOptionsErrors, GetAuditFilterOptionsResponses, GetChatData, GetChatErrors, GetChatResponses, GetComponentsData, GetComponentsErrors, GetComponentsResponses, GetConnectionData, GetConnectionErrors, GetConnectionResponses, GetCronData, GetCronErrors, GetCronResponses, GetDashboardVersionData, GetDashboardVersionErrors, GetDashboardVersionResponses, GetDictionariesData, GetDictionariesErrors, GetDictionariesResponses, GetGroupData, GetGroupErrors, GetGroupResponses, GetLdapMappingData, GetLdapMappingErrors, GetLdapMappingResponses, GetLiveDashboardData, GetLiveDashboardErrors, GetLiveDashboardResponses, GetMeData, GetMeErrors, GetMeResponses, GetOpenApiData, GetOpenApiResponses, GetParameterOptionsData, GetParameterOptionsErrors, GetParameterOptionsResponses, GetPublicReportData, GetPublicReportErrors, GetPublicReportResponses, GetRecipientData, GetRecipientErrors, GetRecipientResponses, GetReportData, GetReportErrors, GetReportResponses, GetReportSchemaData, GetReportSchemaErrors, GetReportSchemaResponses, GetReportVersionData, GetReportVersionErrors, GetReportVersionResponses, GetRunArtifactData, GetRunArtifactErrors, GetRunArtifactResponses, GetRunData, GetRunErrors, GetRunFilterOptionsData, GetRunFilterOptionsErrors, GetRunFilterOptionsResponses, GetRunResponses, GetScriptAccessData, GetScriptAccessErrors, GetScriptAccessResponses, GetScriptData, GetScriptErrors, GetScriptResponses, GetScriptVersionData, GetScriptVersionErrors, GetScriptVersionResponses, GetSecretData, GetSecretErrors, GetSecretResponses, GetSystemStatusData, GetSystemStatusErrors, GetSystemStatusResponses, GetUserData, GetUserErrors, GetUserResponses, GetViewStatusData, GetViewStatusErrors, GetViewStatusResponses, ListAlertRulesData, ListAlertRulesErrors, ListAlertRulesResponses, ListAuditEventsData, ListAuditEventsErrors, ListAuditEventsResponses, ListChatsData, ListChatsErrors, ListChatsResponses, ListChatTopicsData, ListChatTopicsErrors, ListChatTopicsResponses, ListConnectionsData, ListConnectionsErrors, ListConnectionsResponses, ListCronsData, ListCronsErrors, ListCronsResponses, ListDashboardVersionsData, ListDashboardVersionsErrors, ListDashboardVersionsResponses, ListGroupsData, ListGroupsErrors, ListGroupsResponses, ListLdapMappingsData, ListLdapMappingsErrors, ListLdapMappingsResponses, ListLdapTombstonesData, ListLdapTombstonesErrors, ListLdapTombstonesResponses, ListRecipientsData, ListRecipientsErrors, ListRecipientsResponses, ListReportLinksData, ListReportLinksErrors, ListReportLinksResponses, ListReportsData, ListReportsErrors, ListReportsResponses, ListReportVersionsData, ListReportVersionsErrors, ListReportVersionsResponses, ListRunsData, ListRunsErrors, ListRunsResponses, ListScriptsData, ListScriptsErrors, ListScriptsResponses, ListScriptVersionsData, ListScriptVersionsErrors, ListScriptVersionsResponses, ListSecretsData, ListSecretsErrors, ListSecretsResponses, ListSessionsData, ListSessionsErrors, ListSessionsResponses, ListTokensData, ListTokensErrors, ListTokensResponses, ListUsersData, ListUsersErrors, ListUsersResponses, ListUserTokensData, ListUserTokensErrors, ListUserTokensResponses, LoginData, LoginErrors, LoginResponses, LogoutData, LogoutErrors, LogoutResponses, PreviewLdapMappingsData, PreviewLdapMappingsErrors, PreviewLdapMappingsResponses, PreviewRunData, PreviewRunErrors, PreviewRunResponses, RenderPreviewLayoutData, RenderPreviewLayoutErrors, RenderPreviewLayoutResponses, ResetUserPasswordData, ResetUserPasswordErrors, ResetUserPasswordResponses, ResolveDashboardClickData, ResolveDashboardClickErrors, ResolveDashboardClickResponses, RestoreReportData, RestoreReportErrors, RestoreReportResponses, RevokeReportLinkData, RevokeReportLinkErrors, RevokeReportLinkResponses, RevokeSessionData, RevokeSessionErrors, RevokeSessionResponses, RevokeTokenData, RevokeTokenErrors, RevokeTokenResponses, RevokeUserSessionsData, RevokeUserSessionsErrors, RevokeUserSessionsResponses, RevokeUserTokenData, RevokeUserTokenErrors, RevokeUserTokenResponses, RollbackReportData, RollbackReportErrors, RollbackReportResponses, RollbackScriptData, RollbackScriptErrors, RollbackScriptResponses, SaveAlertRuleData, SaveAlertRuleErrors, SaveAlertRuleResponses, SaveChatData, SaveChatErrors, SaveChatResponses, SaveConnectionData, SaveConnectionErrors, SaveConnectionResponses, SaveCronData, SaveCronErrors, SaveCronResponses, SaveGroupData, SaveGroupErrors, SaveGroupResponses, SaveLdapMappingData, SaveLdapMappingErrors, SaveLdapMappingResponses, SaveRecipientData, SaveRecipientErrors, SaveRecipientResponses, SaveReportAccessData, SaveReportAccessErrors, SaveReportAccessResponses, SaveReportData, SaveReportErrors, SaveReportResponses, SaveScriptData, SaveScriptErrors, SaveScriptResponses, SaveSecretData, SaveSecretErrors, SaveSecretResponses, SaveUserData, SaveUserErrors, SaveUserResponses, SetScriptAccessData, SetScriptAccessErrors, SetScriptAccessResponses, StartLiveDashboardData, StartLiveDashboardErrors, StartLiveDashboardResponses, TestConnectionData, TestConnectionDraftData, TestConnectionDraftErrors, TestConnectionDraftResponses, TestConnectionErrors, TestConnectionResponses, TestDraftRunData, TestDraftRunErrors, TestDraftRunResponses, TrialLuaData, TrialLuaErrors, TrialLuaResponses, UnlockUserData, UnlockUserErrors, UnlockUserResponses, ValidateNewReportData, ValidateNewReportErrors, ValidateNewReportResponses, ValidateReportData, ValidateReportErrors, ValidateReportResponses } from './types.gen';
 
 export type Options<TData extends TDataShape = TDataShape, ThrowOnError extends boolean = boolean, TResponse = unknown> = Options2<TData, ThrowOnError, TResponse> & {
     /**
@@ -786,7 +786,7 @@ export const testConnection = <ThrowOnError extends boolean = false>(options: Op
 /**
  * Список Lua-скриптов
  *
- * Доступен editor и admin. Показывает отчёты, включая архивные, которые ссылаются на скрипт.
+ * Доступен editor и admin с просмотром скрипта. Показывает отчёты, включая архивные, которые ссылаются на скрипт.
  */
 export const listScripts = <ThrowOnError extends boolean = false>(options?: Options<ListScriptsData, ThrowOnError>): RequestResult<ListScriptsResponses, ListScriptsErrors, ThrowOnError> => (options?.client ?? client).get<ListScriptsResponses, ListScriptsErrors, ThrowOnError>({
     security: [{
@@ -801,7 +801,7 @@ export const listScripts = <ThrowOnError extends boolean = false>(options?: Opti
 /**
  * Создать Lua-скрипт
  *
- * Доступно admin. Код компилируется без исполнения, имя резервируется без учёта регистра навсегда.
+ * Личный скрипт editor или admin. Код компилируется без исполнения, имя резервируется без учёта регистра навсегда.
  */
 export const createScript = <ThrowOnError extends boolean = false>(options: Options<CreateScriptData, ThrowOnError>): RequestResult<CreateScriptResponses, CreateScriptErrors, ThrowOnError> => (options.client ?? client).post<CreateScriptResponses, CreateScriptErrors, ThrowOnError>({
     security: [
@@ -824,7 +824,7 @@ export const createScript = <ThrowOnError extends boolean = false>(options: Opti
 /**
  * Удалить Lua-скрипт
  *
- * Доступно admin. Нельзя удалить скрипт, используемый отчётом, в том числе архивным, или снимком незавершённого запуска. Имя остаётся занятым.
+ * Только владельцу с просмотром и изменением. Нельзя удалить скрипт, используемый отчётом, в том числе архивным, или снимком незавершённого запуска. Имя остаётся занятым.
  */
 export const deleteScript = <ThrowOnError extends boolean = false>(options: Options<DeleteScriptData, ThrowOnError>): RequestResult<DeleteScriptResponses, DeleteScriptErrors, ThrowOnError> => (options.client ?? client).delete<DeleteScriptResponses, DeleteScriptErrors, ThrowOnError>({
     security: [
@@ -843,7 +843,7 @@ export const deleteScript = <ThrowOnError extends boolean = false>(options: Opti
 /**
  * Прочитать Lua-скрипт
  *
- * Доступно editor и admin.
+ * Доступно editor и admin с просмотром скрипта.
  */
 export const getScript = <ThrowOnError extends boolean = false>(options: Options<GetScriptData, ThrowOnError>): RequestResult<GetScriptResponses, GetScriptErrors, ThrowOnError> => (options.client ?? client).get<GetScriptResponses, GetScriptErrors, ThrowOnError>({
     security: [{
@@ -858,7 +858,7 @@ export const getScript = <ThrowOnError extends boolean = false>(options: Options
 /**
  * Сохранить новую версию Lua-скрипта
  *
- * Доступно admin. Имя неизменяемо, код компилируется без исполнения.
+ * Для editor и admin с просмотром и изменением. Имя неизменяемо, код компилируется без исполнения.
  */
 export const saveScript = <ThrowOnError extends boolean = false>(options: Options<SaveScriptData, ThrowOnError>): RequestResult<SaveScriptResponses, SaveScriptErrors, ThrowOnError> => (options.client ?? client).put<SaveScriptResponses, SaveScriptErrors, ThrowOnError>({
     security: [
@@ -881,7 +881,7 @@ export const saveScript = <ThrowOnError extends boolean = false>(options: Option
 /**
  * Список версий Lua-скрипта
  *
- * Доступен editor и admin. Порядок по убыванию номера версии.
+ * Доступен editor и admin с просмотром скрипта. Порядок по убыванию номера версии.
  */
 export const listScriptVersions = <ThrowOnError extends boolean = false>(options: Options<ListScriptVersionsData, ThrowOnError>): RequestResult<ListScriptVersionsResponses, ListScriptVersionsErrors, ThrowOnError> => (options.client ?? client).get<ListScriptVersionsResponses, ListScriptVersionsErrors, ThrowOnError>({
     security: [{
@@ -896,7 +896,7 @@ export const listScriptVersions = <ThrowOnError extends boolean = false>(options
 /**
  * Прочитать версию Lua-скрипта
  *
- * Доступно editor и admin.
+ * Доступно editor и admin с просмотром скрипта.
  */
 export const getScriptVersion = <ThrowOnError extends boolean = false>(options: Options<GetScriptVersionData, ThrowOnError>): RequestResult<GetScriptVersionResponses, GetScriptVersionErrors, ThrowOnError> => (options.client ?? client).get<GetScriptVersionResponses, GetScriptVersionErrors, ThrowOnError>({
     security: [{
@@ -911,7 +911,7 @@ export const getScriptVersion = <ThrowOnError extends boolean = false>(options: 
 /**
  * Сравнить две версии Lua-скрипта
  *
- * Доступно editor и admin. Изменения кода относятся к JSON Pointer /code.
+ * Доступно editor и admin с просмотром скрипта. Изменения кода относятся к JSON Pointer /code.
  */
 export const diffScriptVersions = <ThrowOnError extends boolean = false>(options: Options<DiffScriptVersionsData, ThrowOnError>): RequestResult<DiffScriptVersionsResponses, DiffScriptVersionsErrors, ThrowOnError> => (options.client ?? client).get<DiffScriptVersionsResponses, DiffScriptVersionsErrors, ThrowOnError>({
     security: [{
@@ -926,7 +926,7 @@ export const diffScriptVersions = <ThrowOnError extends boolean = false>(options
 /**
  * Откатить Lua-скрипт к версии
  *
- * Доступно admin. Исторический код компилируется без исполнения и сохраняется новой версией.
+ * Для editor и admin с просмотром и изменением. Исторический код компилируется без исполнения и сохраняется новой версией.
  */
 export const rollbackScript = <ThrowOnError extends boolean = false>(options: Options<RollbackScriptData, ThrowOnError>): RequestResult<RollbackScriptResponses, RollbackScriptErrors, ThrowOnError> => (options.client ?? client).post<RollbackScriptResponses, RollbackScriptErrors, ThrowOnError>({
     security: [
@@ -939,6 +939,44 @@ export const rollbackScript = <ThrowOnError extends boolean = false>(options: Op
         { scheme: 'bearer', type: 'http' }
     ],
     url: '/api/v1/scripts/{id}/rollback',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Прочитать права на Lua-скрипт
+ *
+ * Только владельцу. Ревизия прав не зависит от версии кода.
+ */
+export const getScriptAccess = <ThrowOnError extends boolean = false>(options: Options<GetScriptAccessData, ThrowOnError>): RequestResult<GetScriptAccessResponses, GetScriptAccessErrors, ThrowOnError> => (options.client ?? client).get<GetScriptAccessResponses, GetScriptAccessErrors, ThrowOnError>({
+    security: [{
+            in: 'cookie',
+            name: 'prism_session',
+            type: 'apiKey'
+        }, { scheme: 'bearer', type: 'http' }],
+    url: '/api/v1/scripts/{id}/access',
+    ...options
+});
+
+/**
+ * Назначить права или передать Lua-скрипт
+ *
+ * Только владельцу. Требуется If-Match прав. Передача сохраняет авторство.
+ */
+export const setScriptAccess = <ThrowOnError extends boolean = false>(options: Options<SetScriptAccessData, ThrowOnError>): RequestResult<SetScriptAccessResponses, SetScriptAccessErrors, ThrowOnError> => (options.client ?? client).put<SetScriptAccessResponses, SetScriptAccessErrors, ThrowOnError>({
+    security: [
+        {
+            in: 'cookie',
+            name: 'prism_session',
+            type: 'apiKey'
+        },
+        { name: 'X-CSRF-Token', type: 'apiKey' },
+        { scheme: 'bearer', type: 'http' }
+    ],
+    url: '/api/v1/scripts/{id}/access',
     ...options,
     headers: {
         'Content-Type': 'application/json',

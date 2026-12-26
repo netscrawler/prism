@@ -14,4 +14,10 @@ select id, cron from crons where name = $1 for share;
 select name from secrets where name = $1 for share;
 
 -- name: LockReportScript :one
-select script from lua_scripts where name = $1 for share;
+select s.id from lua_scripts s join script_access a on a.script_id=s.id
+where s.name = $1 for share of s,a;
+
+-- name: GetReportScriptForUse :one
+-- Отдельный снимок после блокировки учитывает завершившийся параллельный отзыв прав.
+select script from lua_scripts
+where id=sqlc.arg(id) and (script_permissions(id,sqlc.arg(actor)::uuid) & 2) <> 0;

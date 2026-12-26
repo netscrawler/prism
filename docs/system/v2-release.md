@@ -117,3 +117,4 @@ psql "$V2_DB_URL" -X -v ON_ERROR_STOP=1 -f migrations/init.sql/028_group_descrip
 
 1. [029_chat_membership.sql](../../migrations/init.sql/029_chat_membership.sql) добавляет учёт участия ботов в чатах. После обновления [проверьте разрешения на рассылку](../delivery.md#регистрация-чатов-telegram-и-max).
 2. [030_telegram_topics.sql](../../migrations/init.sql/030_telegram_topics.sql) добавляет темы Telegram. Порядок обновления и отката описан в [регламенте выпуска](../release-v2.md#обновление-после-миграции-029).
+3. [031_script_access.sql](../../migrations/init.sql/031_script_access.sql) вводит личные скрипты и отдельные права. Сначала [сверьте владельцев на копии БД](../operations.md#переход-на-права-lua).
