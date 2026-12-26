@@ -2,7 +2,7 @@
 
 import type { Client, ClientMeta, Options as Options2, RequestResult, TDataShape } from './client';
 import { client } from './client.gen';
-import type { AnalyzeLuaData, AnalyzeLuaErrors, AnalyzeLuaResponses, ArchiveReportData, ArchiveReportErrors, ArchiveReportResponses, ChangePasswordData, ChangePasswordErrors, ChangePasswordResponses, CompletePostgresData, CompletePostgresErrors, CompletePostgresResponses, CopyReportData, CopyReportErrors, CopyReportResponses, CreateAlertRuleData, CreateAlertRuleErrors, CreateAlertRuleResponses, CreateChatTopicData, CreateChatTopicErrors, CreateChatTopicResponses, CreateConnectionData, CreateConnectionErrors, CreateConnectionResponses, CreateCronData, CreateCronErrors, CreateCronResponses, CreateGroupData, CreateGroupErrors, CreateGroupResponses, CreateLdapMappingData, CreateLdapMappingErrors, CreateLdapMappingResponses, CreateRecipientData, CreateRecipientErrors, CreateRecipientResponses, CreateReportData, CreateReportErrors, CreateReportLinkData, CreateReportLinkErrors, CreateReportLinkResponses, CreateReportResponses, CreateRunData, CreateRunErrors, CreateRunResponses, CreateScriptData, CreateScriptErrors, CreateScriptResponses, CreateSecretData, CreateSecretErrors, CreateSecretResponses, CreateTelegramLinkData, CreateTelegramLinkErrors, CreateTelegramLinkResponses, CreateTokenData, CreateTokenErrors, CreateTokenResponses, CreateUserData, CreateUserErrors, CreateUserResponses, DeleteAlertRuleData, DeleteAlertRuleErrors, DeleteAlertRuleResponses, DeleteChatData, DeleteChatErrors, DeleteChatResponses, DeleteConnectionData, DeleteConnectionErrors, DeleteConnectionResponses, DeleteCronData, DeleteCronErrors, DeleteCronResponses, DeleteGroupData, DeleteGroupErrors, DeleteGroupResponses, DeleteLdapMappingData, DeleteLdapMappingErrors, DeleteLdapMappingResponses, DeleteLdapTombstoneData, DeleteLdapTombstoneErrors, DeleteLdapTombstoneResponses, DeleteRecipientData, DeleteRecipientErrors, DeleteRecipientResponses, DeleteReportData, DeleteReportErrors, DeleteReportResponses, DeleteScriptData, DeleteScriptErrors, DeleteScriptResponses, DeleteSecretData, DeleteSecretErrors, DeleteSecretResponses, DeleteTelegramLinkData, DeleteTelegramLinkErrors, DeleteTelegramLinkResponses, DeleteUserData, DeleteUserErrors, DeleteUserResponses, DeleteUserTelegramLinkData, DeleteUserTelegramLinkErrors, DeleteUserTelegramLinkResponses, DiffReportVersionsData, DiffReportVersionsErrors, DiffReportVersionsResponses, DiffScriptVersionsData, DiffScriptVersionsErrors, DiffScriptVersionsResponses, GetAlertRuleData, GetAlertRuleErrors, GetAlertRuleResponses, GetAuditFilterOptionsData, GetAuditFilterOptionsErrors, GetAuditFilterOptionsResponses, GetChatData, GetChatErrors, GetChatResponses, GetComponentsData, GetComponentsErrors, GetComponentsResponses, GetConnectionAccessData, GetConnectionAccessErrors, GetConnectionAccessResponses, GetConnectionData, GetConnectionErrors, GetConnectionResponses, GetCronData, GetCronErrors, GetCronResponses, GetDashboardVersionData, GetDashboardVersionErrors, GetDashboardVersionResponses, GetDictionariesData, GetDictionariesErrors, GetDictionariesResponses, GetGroupData, GetGroupErrors, GetGroupResponses, GetLdapMappingData, GetLdapMappingErrors, GetLdapMappingResponses, GetLiveDashboardData, GetLiveDashboardErrors, GetLiveDashboardResponses, GetMeData, GetMeErrors, GetMeResponses, GetOpenApiData, GetOpenApiResponses, GetParameterOptionsData, GetParameterOptionsErrors, GetParameterOptionsResponses, GetPublicReportData, GetPublicReportErrors, GetPublicReportResponses, GetRecipientData, GetRecipientErrors, GetRecipientResponses, GetReportAccessData, GetReportAccessErrors, GetReportAccessResponses, GetReportData, GetReportErrors, GetReportResponses, GetReportSchemaData, GetReportSchemaErrors, GetReportSchemaResponses, GetReportVersionData, GetReportVersionErrors, GetReportVersionResponses, GetRunArtifactData, GetRunArtifactErrors, GetRunArtifactResponses, GetRunData, GetRunErrors, GetRunFilterOptionsData, GetRunFilterOptionsErrors, GetRunFilterOptionsResponses, GetRunResponses, GetScriptAccessData, GetScriptAccessErrors, GetScriptAccessResponses, GetScriptData, GetScriptErrors, GetScriptResponses, GetScriptVersionData, GetScriptVersionErrors, GetScriptVersionResponses, GetSecretAccessData, GetSecretAccessErrors, GetSecretAccessResponses, GetSecretData, GetSecretErrors, GetSecretResponses, GetSystemStatusData, GetSystemStatusErrors, GetSystemStatusResponses, GetUserData, GetUserErrors, GetUserResponses, GetViewStatusData, GetViewStatusErrors, GetViewStatusResponses, ListAlertRulesData, ListAlertRulesErrors, ListAlertRulesResponses, ListAuditEventsData, ListAuditEventsErrors, ListAuditEventsResponses, ListChatsData, ListChatsErrors, ListChatsResponses, ListChatTopicsData, ListChatTopicsErrors, ListChatTopicsResponses, ListConnectionsData, ListConnectionsErrors, ListConnectionsResponses, ListCronsData, ListCronsErrors, ListCronsResponses, ListDashboardVersionsData, ListDashboardVersionsErrors, ListDashboardVersionsResponses, ListGroupsData, ListGroupsErrors, ListGroupsResponses, ListLdapMappingsData, ListLdapMappingsErrors, ListLdapMappingsResponses, ListLdapTombstonesData, ListLdapTombstonesErrors, ListLdapTombstonesResponses, ListRecipientsData, ListRecipientsErrors, ListRecipientsResponses, ListReportLinksData, ListReportLinksErrors, ListReportLinksResponses, ListReportsData, ListReportsErrors, ListReportsResponses, ListReportVersionsData, ListReportVersionsErrors, ListReportVersionsResponses, ListRunsData, ListRunsErrors, ListRunsResponses, ListScriptsData, ListScriptsErrors, ListScriptsResponses, ListScriptVersionsData, ListScriptVersionsErrors, ListScriptVersionsResponses, ListSecretsData, ListSecretsErrors, ListSecretsResponses, ListSessionsData, ListSessionsErrors, ListSessionsResponses, ListTokensData, ListTokensErrors, ListTokensResponses, ListUsersData, ListUsersErrors, ListUsersResponses, ListUserTokensData, ListUserTokensErrors, ListUserTokensResponses, LoginData, LoginErrors, LoginResponses, LogoutData, LogoutErrors, LogoutResponses, PreviewLdapMappingsData, PreviewLdapMappingsErrors, PreviewLdapMappingsResponses, PreviewRunData, PreviewRunErrors, PreviewRunResponses, RenderPreviewLayoutData, RenderPreviewLayoutErrors, RenderPreviewLayoutResponses, ResetUserPasswordData, ResetUserPasswordErrors, ResetUserPasswordResponses, ResolveDashboardClickData, ResolveDashboardClickErrors, ResolveDashboardClickResponses, RestoreReportData, RestoreReportErrors, RestoreReportResponses, RevokeReportLinkData, RevokeReportLinkErrors, RevokeReportLinkResponses, RevokeSessionData, RevokeSessionErrors, RevokeSessionResponses, RevokeTokenData, RevokeTokenErrors, RevokeTokenResponses, RevokeUserSessionsData, RevokeUserSessionsErrors, RevokeUserSessionsResponses, RevokeUserTokenData, RevokeUserTokenErrors, RevokeUserTokenResponses, RollbackReportData, RollbackReportErrors, RollbackReportResponses, RollbackScriptData, RollbackScriptErrors, RollbackScriptResponses, SaveAlertRuleData, SaveAlertRuleErrors, SaveAlertRuleResponses, SaveChatData, SaveChatErrors, SaveChatResponses, SaveConnectionData, SaveConnectionErrors, SaveConnectionResponses, SaveCronData, SaveCronErrors, SaveCronResponses, SaveGroupData, SaveGroupErrors, SaveGroupResponses, SaveLdapMappingData, SaveLdapMappingErrors, SaveLdapMappingResponses, SaveRecipientData, SaveRecipientErrors, SaveRecipientResponses, SaveReportAccessData, SaveReportAccessErrors, SaveReportAccessResponses, SaveReportData, SaveReportErrors, SaveReportResponses, SaveScriptData, SaveScriptErrors, SaveScriptResponses, SaveSecretData, SaveSecretErrors, SaveSecretResponses, SaveUserData, SaveUserErrors, SaveUserResponses, SetConnectionAccessData, SetConnectionAccessErrors, SetConnectionAccessResponses, SetScriptAccessData, SetScriptAccessErrors, SetScriptAccessResponses, SetSecretAccessData, SetSecretAccessErrors, SetSecretAccessResponses, StartLiveDashboardData, StartLiveDashboardErrors, StartLiveDashboardResponses, TestConnectionData, TestConnectionDraftData, TestConnectionDraftErrors, TestConnectionDraftResponses, TestConnectionErrors, TestConnectionResponses, TestDraftRunData, TestDraftRunErrors, TestDraftRunResponses, TrialLuaData, TrialLuaErrors, TrialLuaResponses, UnlockUserData, UnlockUserErrors, UnlockUserResponses, ValidateNewReportData, ValidateNewReportErrors, ValidateNewReportResponses, ValidateReportData, ValidateReportErrors, ValidateReportResponses } from './types.gen';
+import type { AnalyzeLuaData, AnalyzeLuaErrors, AnalyzeLuaResponses, ArchiveReportData, ArchiveReportErrors, ArchiveReportResponses, ChangePasswordData, ChangePasswordErrors, ChangePasswordResponses, CompletePostgresData, CompletePostgresErrors, CompletePostgresResponses, CopyReportData, CopyReportErrors, CopyReportResponses, CreateAlertRuleData, CreateAlertRuleErrors, CreateAlertRuleResponses, CreateChatTopicData, CreateChatTopicErrors, CreateChatTopicResponses, CreateConnectionData, CreateConnectionErrors, CreateConnectionResponses, CreateCronData, CreateCronErrors, CreateCronResponses, CreateGroupData, CreateGroupErrors, CreateGroupResponses, CreateLdapMappingData, CreateLdapMappingErrors, CreateLdapMappingResponses, CreateRecipientData, CreateRecipientErrors, CreateRecipientResponses, CreateReportData, CreateReportErrors, CreateReportLinkData, CreateReportLinkErrors, CreateReportLinkResponses, CreateReportResponses, CreateRunData, CreateRunErrors, CreateRunResponses, CreateScriptData, CreateScriptErrors, CreateScriptResponses, CreateSecretData, CreateSecretErrors, CreateSecretResponses, CreateTelegramLinkData, CreateTelegramLinkErrors, CreateTelegramLinkResponses, CreateTokenData, CreateTokenErrors, CreateTokenResponses, CreateUserData, CreateUserErrors, CreateUserResponses, DeleteAlertRuleData, DeleteAlertRuleErrors, DeleteAlertRuleResponses, DeleteChatData, DeleteChatErrors, DeleteChatResponses, DeleteConnectionData, DeleteConnectionErrors, DeleteConnectionResponses, DeleteCronData, DeleteCronErrors, DeleteCronResponses, DeleteGroupData, DeleteGroupErrors, DeleteGroupResponses, DeleteLdapMappingData, DeleteLdapMappingErrors, DeleteLdapMappingResponses, DeleteLdapTombstoneData, DeleteLdapTombstoneErrors, DeleteLdapTombstoneResponses, DeleteRecipientData, DeleteRecipientErrors, DeleteRecipientResponses, DeleteReportData, DeleteReportErrors, DeleteReportResponses, DeleteScriptData, DeleteScriptErrors, DeleteScriptResponses, DeleteSecretData, DeleteSecretErrors, DeleteSecretResponses, DeleteTelegramLinkData, DeleteTelegramLinkErrors, DeleteTelegramLinkResponses, DeleteUserData, DeleteUserErrors, DeleteUserResponses, DeleteUserTelegramLinkData, DeleteUserTelegramLinkErrors, DeleteUserTelegramLinkResponses, DiffReportVersionsData, DiffReportVersionsErrors, DiffReportVersionsResponses, DiffScriptVersionsData, DiffScriptVersionsErrors, DiffScriptVersionsResponses, GetAlertRuleAccessData, GetAlertRuleAccessErrors, GetAlertRuleAccessResponses, GetAlertRuleData, GetAlertRuleErrors, GetAlertRuleResponses, GetAuditFilterOptionsData, GetAuditFilterOptionsErrors, GetAuditFilterOptionsResponses, GetChatAccessData, GetChatAccessErrors, GetChatAccessResponses, GetChatData, GetChatErrors, GetChatResponses, GetComponentsData, GetComponentsErrors, GetComponentsResponses, GetConnectionAccessData, GetConnectionAccessErrors, GetConnectionAccessResponses, GetConnectionData, GetConnectionErrors, GetConnectionResponses, GetCronAccessData, GetCronAccessErrors, GetCronAccessResponses, GetCronData, GetCronErrors, GetCronResponses, GetDashboardVersionData, GetDashboardVersionErrors, GetDashboardVersionResponses, GetDeliveryVersionData, GetDeliveryVersionErrors, GetDeliveryVersionResponses, GetDictionariesData, GetDictionariesErrors, GetDictionariesResponses, GetGroupData, GetGroupErrors, GetGroupResponses, GetLdapMappingData, GetLdapMappingErrors, GetLdapMappingResponses, GetLiveDashboardData, GetLiveDashboardErrors, GetLiveDashboardResponses, GetMeData, GetMeErrors, GetMeResponses, GetOpenApiData, GetOpenApiResponses, GetParameterOptionsData, GetParameterOptionsErrors, GetParameterOptionsResponses, GetPublicReportData, GetPublicReportErrors, GetPublicReportResponses, GetRecipientAccessData, GetRecipientAccessErrors, GetRecipientAccessResponses, GetRecipientData, GetRecipientErrors, GetRecipientResponses, GetReportAccessData, GetReportAccessErrors, GetReportAccessResponses, GetReportData, GetReportErrors, GetReportResponses, GetReportSchemaData, GetReportSchemaErrors, GetReportSchemaResponses, GetReportVersionData, GetReportVersionErrors, GetReportVersionResponses, GetRunArtifactData, GetRunArtifactErrors, GetRunArtifactResponses, GetRunData, GetRunErrors, GetRunFilterOptionsData, GetRunFilterOptionsErrors, GetRunFilterOptionsResponses, GetRunResponses, GetScriptAccessData, GetScriptAccessErrors, GetScriptAccessResponses, GetScriptData, GetScriptErrors, GetScriptResponses, GetScriptVersionData, GetScriptVersionErrors, GetScriptVersionResponses, GetSecretAccessData, GetSecretAccessErrors, GetSecretAccessResponses, GetSecretData, GetSecretErrors, GetSecretResponses, GetSystemStatusData, GetSystemStatusErrors, GetSystemStatusResponses, GetUserData, GetUserErrors, GetUserResponses, GetViewStatusData, GetViewStatusErrors, GetViewStatusResponses, ListAlertRulesData, ListAlertRulesErrors, ListAlertRulesResponses, ListAuditEventsData, ListAuditEventsErrors, ListAuditEventsResponses, ListChatsData, ListChatsErrors, ListChatsResponses, ListChatTopicsData, ListChatTopicsErrors, ListChatTopicsResponses, ListConnectionsData, ListConnectionsErrors, ListConnectionsResponses, ListCronsData, ListCronsErrors, ListCronsResponses, ListDashboardVersionsData, ListDashboardVersionsErrors, ListDashboardVersionsResponses, ListGroupsData, ListGroupsErrors, ListGroupsResponses, ListLdapMappingsData, ListLdapMappingsErrors, ListLdapMappingsResponses, ListLdapTombstonesData, ListLdapTombstonesErrors, ListLdapTombstonesResponses, ListRecipientsData, ListRecipientsErrors, ListRecipientsResponses, ListReportLinksData, ListReportLinksErrors, ListReportLinksResponses, ListReportsData, ListReportsErrors, ListReportsResponses, ListReportVersionsData, ListReportVersionsErrors, ListReportVersionsResponses, ListRunsData, ListRunsErrors, ListRunsResponses, ListScriptsData, ListScriptsErrors, ListScriptsResponses, ListScriptVersionsData, ListScriptVersionsErrors, ListScriptVersionsResponses, ListSecretsData, ListSecretsErrors, ListSecretsResponses, ListSessionsData, ListSessionsErrors, ListSessionsResponses, ListTokensData, ListTokensErrors, ListTokensResponses, ListUsersData, ListUsersErrors, ListUsersResponses, ListUserTokensData, ListUserTokensErrors, ListUserTokensResponses, LoginData, LoginErrors, LoginResponses, LogoutData, LogoutErrors, LogoutResponses, PreviewLdapMappingsData, PreviewLdapMappingsErrors, PreviewLdapMappingsResponses, PreviewRunData, PreviewRunErrors, PreviewRunResponses, RenderPreviewLayoutData, RenderPreviewLayoutErrors, RenderPreviewLayoutResponses, ResetUserPasswordData, ResetUserPasswordErrors, ResetUserPasswordResponses, ResolveDashboardClickData, ResolveDashboardClickErrors, ResolveDashboardClickResponses, RestoreReportData, RestoreReportErrors, RestoreReportResponses, RevokeReportLinkData, RevokeReportLinkErrors, RevokeReportLinkResponses, RevokeSessionData, RevokeSessionErrors, RevokeSessionResponses, RevokeTokenData, RevokeTokenErrors, RevokeTokenResponses, RevokeUserSessionsData, RevokeUserSessionsErrors, RevokeUserSessionsResponses, RevokeUserTokenData, RevokeUserTokenErrors, RevokeUserTokenResponses, RollbackReportData, RollbackReportErrors, RollbackReportResponses, RollbackScriptData, RollbackScriptErrors, RollbackScriptResponses, SaveAlertRuleData, SaveAlertRuleErrors, SaveAlertRuleResponses, SaveChatData, SaveChatErrors, SaveChatResponses, SaveConnectionData, SaveConnectionErrors, SaveConnectionResponses, SaveCronData, SaveCronErrors, SaveCronResponses, SaveGroupData, SaveGroupErrors, SaveGroupResponses, SaveLdapMappingData, SaveLdapMappingErrors, SaveLdapMappingResponses, SaveRecipientData, SaveRecipientErrors, SaveRecipientResponses, SaveReportAccessData, SaveReportAccessErrors, SaveReportAccessResponses, SaveReportData, SaveReportErrors, SaveReportResponses, SaveScriptData, SaveScriptErrors, SaveScriptResponses, SaveSecretData, SaveSecretErrors, SaveSecretResponses, SaveUserData, SaveUserErrors, SaveUserResponses, SetAlertRuleAccessData, SetAlertRuleAccessErrors, SetAlertRuleAccessResponses, SetChatAccessData, SetChatAccessErrors, SetChatAccessResponses, SetConnectionAccessData, SetConnectionAccessErrors, SetConnectionAccessResponses, SetCronAccessData, SetCronAccessErrors, SetCronAccessResponses, SetRecipientAccessData, SetRecipientAccessErrors, SetRecipientAccessResponses, SetScriptAccessData, SetScriptAccessErrors, SetScriptAccessResponses, SetSecretAccessData, SetSecretAccessErrors, SetSecretAccessResponses, StartLiveDashboardData, StartLiveDashboardErrors, StartLiveDashboardResponses, TestConnectionData, TestConnectionDraftData, TestConnectionDraftErrors, TestConnectionDraftResponses, TestConnectionErrors, TestConnectionResponses, TestDraftRunData, TestDraftRunErrors, TestDraftRunResponses, TrialLuaData, TrialLuaErrors, TrialLuaResponses, UnlockUserData, UnlockUserErrors, UnlockUserResponses, ValidateNewReportData, ValidateNewReportErrors, ValidateNewReportResponses, ValidateReportData, ValidateReportErrors, ValidateReportResponses } from './types.gen';
 
 export type Options<TData extends TDataShape = TDataShape, ThrowOnError extends boolean = boolean, TResponse = unknown> = Options2<TData, ThrowOnError, TResponse> & {
     /**
@@ -1156,6 +1156,44 @@ export const setSecretAccess = <ThrowOnError extends boolean = false>(options: O
 });
 
 /**
+ * Прочитать права на правило оповещений
+ *
+ * Владельцу с manage_delivery или администратору. Ревизия прав не зависит от ревизии объекта.
+ */
+export const getAlertRuleAccess = <ThrowOnError extends boolean = false>(options: Options<GetAlertRuleAccessData, ThrowOnError>): RequestResult<GetAlertRuleAccessResponses, GetAlertRuleAccessErrors, ThrowOnError> => (options.client ?? client).get<GetAlertRuleAccessResponses, GetAlertRuleAccessErrors, ThrowOnError>({
+    security: [{
+            in: 'cookie',
+            name: 'prism_session',
+            type: 'apiKey'
+        }, { scheme: 'bearer', type: 'http' }],
+    url: '/api/v1/alert-rules/{id}/access',
+    ...options
+});
+
+/**
+ * Назначить права или передать правило оповещений
+ *
+ * Владельцу с manage_delivery или администратору. Требуется If-Match прав. Передача сохраняет авторство.
+ */
+export const setAlertRuleAccess = <ThrowOnError extends boolean = false>(options: Options<SetAlertRuleAccessData, ThrowOnError>): RequestResult<SetAlertRuleAccessResponses, SetAlertRuleAccessErrors, ThrowOnError> => (options.client ?? client).put<SetAlertRuleAccessResponses, SetAlertRuleAccessErrors, ThrowOnError>({
+    security: [
+        {
+            in: 'cookie',
+            name: 'prism_session',
+            type: 'apiKey'
+        },
+        { name: 'X-CSRF-Token', type: 'apiKey' },
+        { scheme: 'bearer', type: 'http' }
+    ],
+    url: '/api/v1/alert-rules/{id}/access',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
  * Список правил алертов
  *
  * Доступно editor и admin. Поиск по имени без учёта регистра.
@@ -1196,7 +1234,7 @@ export const createAlertRule = <ThrowOnError extends boolean = false>(options: O
 /**
  * Удалить правило алерта
  *
- * Доступно admin и editor с manage_delivery.
+ * Администратору или владельцу с manage_delivery, просмотром и изменением объекта.
  */
 export const deleteAlertRule = <ThrowOnError extends boolean = false>(options: Options<DeleteAlertRuleData, ThrowOnError>): RequestResult<DeleteAlertRuleResponses, DeleteAlertRuleErrors, ThrowOnError> => (options.client ?? client).delete<DeleteAlertRuleResponses, DeleteAlertRuleErrors, ThrowOnError>({
     security: [
@@ -1215,7 +1253,7 @@ export const deleteAlertRule = <ThrowOnError extends boolean = false>(options: O
 /**
  * Получить правило алерта
  *
- * Доступно editor и admin.
+ * Администратору или редактору с просмотром объекта.
  */
 export const getAlertRule = <ThrowOnError extends boolean = false>(options: Options<GetAlertRuleData, ThrowOnError>): RequestResult<GetAlertRuleResponses, GetAlertRuleErrors, ThrowOnError> => (options.client ?? client).get<GetAlertRuleResponses, GetAlertRuleErrors, ThrowOnError>({
     security: [{
@@ -1230,7 +1268,7 @@ export const getAlertRule = <ThrowOnError extends boolean = false>(options: Opti
 /**
  * Изменить правило алерта
  *
- * Доступно admin и editor с manage_delivery. Настройки заменяются полностью.
+ * Администратору или редактору с manage_delivery, просмотром и изменением объекта. Настройки заменяются полностью.
  */
 export const saveAlertRule = <ThrowOnError extends boolean = false>(options: Options<SaveAlertRuleData, ThrowOnError>): RequestResult<SaveAlertRuleResponses, SaveAlertRuleErrors, ThrowOnError> => (options.client ?? client).put<SaveAlertRuleResponses, SaveAlertRuleErrors, ThrowOnError>({
     security: [
@@ -1243,6 +1281,44 @@ export const saveAlertRule = <ThrowOnError extends boolean = false>(options: Opt
         { scheme: 'bearer', type: 'http' }
     ],
     url: '/api/v1/alert-rules/{id}',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Прочитать права на получателя
+ *
+ * Владельцу с manage_delivery или администратору. Ревизия прав не зависит от ревизии объекта.
+ */
+export const getRecipientAccess = <ThrowOnError extends boolean = false>(options: Options<GetRecipientAccessData, ThrowOnError>): RequestResult<GetRecipientAccessResponses, GetRecipientAccessErrors, ThrowOnError> => (options.client ?? client).get<GetRecipientAccessResponses, GetRecipientAccessErrors, ThrowOnError>({
+    security: [{
+            in: 'cookie',
+            name: 'prism_session',
+            type: 'apiKey'
+        }, { scheme: 'bearer', type: 'http' }],
+    url: '/api/v1/recipients/{id}/access',
+    ...options
+});
+
+/**
+ * Назначить права или передать получателя
+ *
+ * Владельцу с manage_delivery или администратору. Требуется If-Match прав. Передача сохраняет авторство.
+ */
+export const setRecipientAccess = <ThrowOnError extends boolean = false>(options: Options<SetRecipientAccessData, ThrowOnError>): RequestResult<SetRecipientAccessResponses, SetRecipientAccessErrors, ThrowOnError> => (options.client ?? client).put<SetRecipientAccessResponses, SetRecipientAccessErrors, ThrowOnError>({
+    security: [
+        {
+            in: 'cookie',
+            name: 'prism_session',
+            type: 'apiKey'
+        },
+        { name: 'X-CSRF-Token', type: 'apiKey' },
+        { scheme: 'bearer', type: 'http' }
+    ],
+    url: '/api/v1/recipients/{id}/access',
     ...options,
     headers: {
         'Content-Type': 'application/json',
@@ -1291,7 +1367,7 @@ export const createRecipient = <ThrowOnError extends boolean = false>(options: O
 /**
  * Удалить получателя
  *
- * Доступно admin и editor с manage_delivery. Объект с текущими зависимостями защищён от удаления.
+ * Администратору или владельцу с manage_delivery, просмотром и изменением объекта. Объект с текущими зависимостями защищён от удаления.
  */
 export const deleteRecipient = <ThrowOnError extends boolean = false>(options: Options<DeleteRecipientData, ThrowOnError>): RequestResult<DeleteRecipientResponses, DeleteRecipientErrors, ThrowOnError> => (options.client ?? client).delete<DeleteRecipientResponses, DeleteRecipientErrors, ThrowOnError>({
     security: [
@@ -1310,7 +1386,7 @@ export const deleteRecipient = <ThrowOnError extends boolean = false>(options: O
 /**
  * Объект и места использования
  *
- * Доступно editor и admin, включает архивные отчёты.
+ * Администратору или редактору с просмотром объекта. Возвращает только видимые связи, включая архивные отчёты.
  */
 export const getRecipient = <ThrowOnError extends boolean = false>(options: Options<GetRecipientData, ThrowOnError>): RequestResult<GetRecipientResponses, GetRecipientErrors, ThrowOnError> => (options.client ?? client).get<GetRecipientResponses, GetRecipientErrors, ThrowOnError>({
     security: [{
@@ -1325,7 +1401,7 @@ export const getRecipient = <ThrowOnError extends boolean = false>(options: Opti
 /**
  * Изменить получателя
  *
- * Доступно admin и editor с manage_delivery. Редактируемые поля заменяются полностью. Бизнес-ключ неизменяем. Правило алерта блокирует смену типа получателя на smb.
+ * Администратору или редактору с manage_delivery, просмотром и изменением объекта. Редактируемые поля заменяются полностью. Бизнес-ключ неизменяем. Правило алерта блокирует смену типа получателя на smb.
  */
 export const saveRecipient = <ThrowOnError extends boolean = false>(options: Options<SaveRecipientData, ThrowOnError>): RequestResult<SaveRecipientResponses, SaveRecipientErrors, ThrowOnError> => (options.client ?? client).put<SaveRecipientResponses, SaveRecipientErrors, ThrowOnError>({
     security: [
@@ -1338,6 +1414,44 @@ export const saveRecipient = <ThrowOnError extends boolean = false>(options: Opt
         { scheme: 'bearer', type: 'http' }
     ],
     url: '/api/v1/recipients/{id}',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Прочитать права на чат
+ *
+ * Владельцу с manage_delivery или администратору. Ревизия прав не зависит от ревизии объекта.
+ */
+export const getChatAccess = <ThrowOnError extends boolean = false>(options: Options<GetChatAccessData, ThrowOnError>): RequestResult<GetChatAccessResponses, GetChatAccessErrors, ThrowOnError> => (options.client ?? client).get<GetChatAccessResponses, GetChatAccessErrors, ThrowOnError>({
+    security: [{
+            in: 'cookie',
+            name: 'prism_session',
+            type: 'apiKey'
+        }, { scheme: 'bearer', type: 'http' }],
+    url: '/api/v1/chats/{id}/access',
+    ...options
+});
+
+/**
+ * Назначить права или передать чат
+ *
+ * Владельцу с manage_delivery или администратору. Требуется If-Match прав. Передача сохраняет авторство.
+ */
+export const setChatAccess = <ThrowOnError extends boolean = false>(options: Options<SetChatAccessData, ThrowOnError>): RequestResult<SetChatAccessResponses, SetChatAccessErrors, ThrowOnError> => (options.client ?? client).put<SetChatAccessResponses, SetChatAccessErrors, ThrowOnError>({
+    security: [
+        {
+            in: 'cookie',
+            name: 'prism_session',
+            type: 'apiKey'
+        },
+        { name: 'X-CSRF-Token', type: 'apiKey' },
+        { scheme: 'bearer', type: 'http' }
+    ],
+    url: '/api/v1/chats/{id}/access',
     ...options,
     headers: {
         'Content-Type': 'application/json',
@@ -1363,7 +1477,7 @@ export const listChats = <ThrowOnError extends boolean = false>(options?: Option
 /**
  * Удалить чат
  *
- * Доступно admin и editor с manage_delivery. Объект с текущими зависимостями защищён от удаления.
+ * Администратору или владельцу с manage_delivery, просмотром и изменением объекта. Объект с текущими зависимостями защищён от удаления.
  */
 export const deleteChat = <ThrowOnError extends boolean = false>(options: Options<DeleteChatData, ThrowOnError>): RequestResult<DeleteChatResponses, DeleteChatErrors, ThrowOnError> => (options.client ?? client).delete<DeleteChatResponses, DeleteChatErrors, ThrowOnError>({
     security: [
@@ -1382,7 +1496,7 @@ export const deleteChat = <ThrowOnError extends boolean = false>(options: Option
 /**
  * Объект и места использования
  *
- * Доступно editor и admin, включает архивные отчёты.
+ * Администратору или редактору с просмотром объекта. Возвращает только видимые связи, включая архивные отчёты.
  */
 export const getChat = <ThrowOnError extends boolean = false>(options: Options<GetChatData, ThrowOnError>): RequestResult<GetChatResponses, GetChatErrors, ThrowOnError> => (options.client ?? client).get<GetChatResponses, GetChatErrors, ThrowOnError>({
     security: [{
@@ -1397,7 +1511,7 @@ export const getChat = <ThrowOnError extends boolean = false>(options: Options<G
 /**
  * Изменить чат
  *
- * Доступно admin и editor с manage_delivery. Редактируемые поля заменяются полностью. Бизнес-ключ неизменяем.
+ * Администратору или редактору с manage_delivery, просмотром и изменением объекта. Редактируемые поля заменяются полностью. Бизнес-ключ неизменяем.
  */
 export const saveChat = <ThrowOnError extends boolean = false>(options: Options<SaveChatData, ThrowOnError>): RequestResult<SaveChatResponses, SaveChatErrors, ThrowOnError> => (options.client ?? client).put<SaveChatResponses, SaveChatErrors, ThrowOnError>({
     security: [
@@ -1418,7 +1532,7 @@ export const saveChat = <ThrowOnError extends boolean = false>(options: Options<
 });
 
 /**
- * Известные темы Telegram для editor и admin
+ * Известные темы Telegram для администратора или редактора с просмотром чата
  */
 export const listChatTopics = <ThrowOnError extends boolean = false>(options: Options<ListChatTopicsData, ThrowOnError>): RequestResult<ListChatTopicsResponses, ListChatTopicsErrors, ThrowOnError> => (options.client ?? client).get<ListChatTopicsResponses, ListChatTopicsErrors, ThrowOnError>({
     security: [{
@@ -1431,7 +1545,7 @@ export const listChatTopics = <ThrowOnError extends boolean = false>(options: Op
 });
 
 /**
- * Создать тему Telegram для admin или editor с manage_delivery
+ * Создать тему Telegram для администратора или редактора с manage_delivery, просмотром и изменением чата
  */
 export const createChatTopic = <ThrowOnError extends boolean = false>(options: Options<CreateChatTopicData, ThrowOnError>): RequestResult<CreateChatTopicResponses, CreateChatTopicErrors, ThrowOnError> => (options.client ?? client).post<CreateChatTopicResponses, CreateChatTopicErrors, ThrowOnError>({
     security: [
@@ -1444,6 +1558,44 @@ export const createChatTopic = <ThrowOnError extends boolean = false>(options: O
         { scheme: 'bearer', type: 'http' }
     ],
     url: '/api/v1/chats/{id}/topics',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Прочитать права на расписание
+ *
+ * Владельцу с manage_delivery или администратору. Ревизия прав не зависит от ревизии объекта.
+ */
+export const getCronAccess = <ThrowOnError extends boolean = false>(options: Options<GetCronAccessData, ThrowOnError>): RequestResult<GetCronAccessResponses, GetCronAccessErrors, ThrowOnError> => (options.client ?? client).get<GetCronAccessResponses, GetCronAccessErrors, ThrowOnError>({
+    security: [{
+            in: 'cookie',
+            name: 'prism_session',
+            type: 'apiKey'
+        }, { scheme: 'bearer', type: 'http' }],
+    url: '/api/v1/crons/{id}/access',
+    ...options
+});
+
+/**
+ * Назначить права или передать расписание
+ *
+ * Владельцу с manage_delivery или администратору. Требуется If-Match прав. Передача сохраняет авторство.
+ */
+export const setCronAccess = <ThrowOnError extends boolean = false>(options: Options<SetCronAccessData, ThrowOnError>): RequestResult<SetCronAccessResponses, SetCronAccessErrors, ThrowOnError> => (options.client ?? client).put<SetCronAccessResponses, SetCronAccessErrors, ThrowOnError>({
+    security: [
+        {
+            in: 'cookie',
+            name: 'prism_session',
+            type: 'apiKey'
+        },
+        { name: 'X-CSRF-Token', type: 'apiKey' },
+        { scheme: 'bearer', type: 'http' }
+    ],
+    url: '/api/v1/crons/{id}/access',
     ...options,
     headers: {
         'Content-Type': 'application/json',
@@ -1492,7 +1644,7 @@ export const createCron = <ThrowOnError extends boolean = false>(options: Option
 /**
  * Удалить крон
  *
- * Доступно admin и editor с manage_delivery. Объект с текущими зависимостями защищён от удаления.
+ * Администратору или владельцу с manage_delivery, просмотром и изменением объекта. Объект с текущими зависимостями защищён от удаления.
  */
 export const deleteCron = <ThrowOnError extends boolean = false>(options: Options<DeleteCronData, ThrowOnError>): RequestResult<DeleteCronResponses, DeleteCronErrors, ThrowOnError> => (options.client ?? client).delete<DeleteCronResponses, DeleteCronErrors, ThrowOnError>({
     security: [
@@ -1511,7 +1663,7 @@ export const deleteCron = <ThrowOnError extends boolean = false>(options: Option
 /**
  * Объект и места использования
  *
- * Доступно editor и admin, включает архивные отчёты.
+ * Администратору или редактору с просмотром объекта. Возвращает только видимые связи, включая архивные отчёты.
  */
 export const getCron = <ThrowOnError extends boolean = false>(options: Options<GetCronData, ThrowOnError>): RequestResult<GetCronResponses, GetCronErrors, ThrowOnError> => (options.client ?? client).get<GetCronResponses, GetCronErrors, ThrowOnError>({
     security: [{
@@ -1526,7 +1678,7 @@ export const getCron = <ThrowOnError extends boolean = false>(options: Options<G
 /**
  * Изменить крон
  *
- * Доступно admin и editor с manage_delivery. Редактируемые поля заменяются полностью. Бизнес-ключ неизменяем.
+ * Администратору или редактору с manage_delivery, просмотром и изменением объекта. Редактируемые поля заменяются полностью. Бизнес-ключ неизменяем.
  */
 export const saveCron = <ThrowOnError extends boolean = false>(options: Options<SaveCronData, ThrowOnError>): RequestResult<SaveCronResponses, SaveCronErrors, ThrowOnError> => (options.client ?? client).put<SaveCronResponses, SaveCronErrors, ThrowOnError>({
     security: [
@@ -1792,6 +1944,21 @@ export const copyReport = <ThrowOnError extends boolean = false>(options: Option
         'Content-Type': 'application/json',
         ...options.headers
     }
+});
+
+/**
+ * Получить состав и версию назначений для ручной рассылки
+ *
+ * Для активного отчёта с разрешением на ручной запуск. Включает пустой состав. Изменение назначения меняет версию.
+ */
+export const getDeliveryVersion = <ThrowOnError extends boolean = false>(options: Options<GetDeliveryVersionData, ThrowOnError>): RequestResult<GetDeliveryVersionResponses, GetDeliveryVersionErrors, ThrowOnError> => (options.client ?? client).get<GetDeliveryVersionResponses, GetDeliveryVersionErrors, ThrowOnError>({
+    security: [{
+            in: 'cookie',
+            name: 'prism_session',
+            type: 'apiKey'
+        }, { scheme: 'bearer', type: 'http' }],
+    url: '/api/v1/reports/{id}/delivery-version',
+    ...options
 });
 
 /**

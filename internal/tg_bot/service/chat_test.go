@@ -29,6 +29,17 @@ func TestPostgresDeliveryListsOnlyInactiveTelegramChats(t *testing.T) {
 	require.NoError(t, err)
 
 	delivery := NewDelivery(shareddelivery.NewStore(pool), nil)
+	admin := uuid.New()
+	_, adminErr := pool.Exec(
+		ctx,
+		`insert into accounts(id,login,display_name,source,role,password_hash)
+ values ($1,'admin','Admin','local','admin','unused')`,
+		admin,
+	)
+	require.NoError(t, adminErr)
+
+	ctx = auth.WithPrincipal(ctx, auth.Principal{AccountID: admin})
+
 	chats, err := delivery.ListChats(ctx)
 	require.NoError(t, err)
 	require.Len(t, chats, 3)
@@ -80,4 +91,84 @@ func TestDeliveryRejectsRevokedPermission(t *testing.T) {
 		delivery.RemoveChat(ctx, telegramID, uuid.New(), 1),
 		auth.ErrInvalidCredentials,
 	)
+}
+
+func TestPostgresDeliveryListsRespectRevocation(t *testing.T) {
+	t.Parallel()
+
+	actor := auth.Principal{
+		AccountID:   uuid.New(),
+		Role:        auth.RoleEditor,
+		Permissions: []string{"manage_delivery"},
+	}
+	ctx := auth.WithPrincipal(t.Context(), actor)
+	pool := testpostgres.NewPool(t, "../../../migrations/init.sql")
+	owner, cron := uuid.New(), uuid.New()
+	_, err := pool.Exec(
+		ctx,
+		`insert into accounts(id,login,display_name,source,role,permissions,password_hash) values
+ ($1,'editor','Editor','local','editor',array['manage_delivery'],'unused'),
+ ($2,'owner','Owner','local','editor',array['manage_delivery'],'unused')`,
+		actor.AccountID,
+		owner,
+	)
+	require.NoError(t, err)
+
+	_, err = pool.Exec(
+		ctx,
+		`insert into crons(public_id,name,cron,is_active,event_type)
+ values($1,'daily','0 9 * * *',false,0)`,
+		cron,
+	)
+	require.NoError(t, err)
+
+	delivery := NewDelivery(
+		shareddelivery.NewStore(pool),
+		func(context.Context, int64) (auth.Principal, error) { return actor, nil },
+	)
+
+	_, err = pool.Exec(
+		ctx,
+		"update delivery_access set owner_id=$1,everyone_mask=5 where id=$2",
+		owner,
+		cron,
+	)
+	require.NoError(t, err)
+
+	items, total, err := delivery.ListCrons(ctx, 10, 0)
+	require.NoError(t, err)
+	require.EqualValues(t, 1, total)
+	require.True(t, items[0].Actions.Edit)
+
+	_, err = pool.Exec(
+		ctx,
+		"update delivery_access set everyone_mask=1 where id=$1",
+		cron,
+	)
+	require.NoError(t, err)
+	require.ErrorIs(
+		t,
+		delivery.ToggleCron(ctx, 123, cron, items[0].Revision),
+		auth.ErrPermissionDenied,
+	)
+
+	var enabled bool
+
+	require.NoError(
+		t,
+		pool.QueryRow(ctx, "select is_active from crons where public_id=$1", cron).
+			Scan(&enabled),
+	)
+	require.False(t, enabled)
+
+	_, err = pool.Exec(
+		ctx,
+		"update delivery_access set everyone_mask=0 where id=$1",
+		cron,
+	)
+	require.NoError(t, err)
+
+	_, total, err = delivery.ListCrons(ctx, 10, 0)
+	require.NoError(t, err)
+	require.Zero(t, total)
 }

@@ -3,7 +3,7 @@ import { X } from 'lucide-react';
 import { Fragment } from 'react';
 import { Link } from 'react-router';
 import { useSessionState } from '../../../entities/session';
-import { listChats, pages, type Chat } from '../../../shared/api';
+import { listChats, pages, type ChatChoice } from '../../../shared/api';
 import { channels, membershipState } from '../../../shared/recipients';
 import { linkTo } from '../../../shared/routes';
 import form from '../../../shared/ui/ResourceForm.module.css';
@@ -92,16 +92,20 @@ export function RecipientForm({
   const chats = useQuery({
     queryKey: ['chats', version, 'all'],
     enabled: messenger && !denied && state.status === 'authenticated',
-    queryFn: ({ signal }) => pages<Chat>((query) => listChats({ query, signal })),
+    queryFn: ({ signal }) =>
+      pages<ChatChoice>((query) => listChats({ query: { ...query, purpose: 'use' }, signal })),
     retry: false,
     gcTime: 0,
   });
   const options =
-    denied || chats.isError ? undefined : chats.data?.filter((chat) => chat.channel === input.type);
+    denied || chats.isError
+      ? undefined
+      : chats.data?.filter((chat) => chat.actions?.use && chat.channel === input.type);
   const selected = options?.find((chat) => chat.id === input.chat_id);
   const creatingTopic =
     useIsMutating({ mutationKey: ['create-topic', version, input.chat_id] }) > 0;
-  const paused = selected && (!selected.active || selected.membership !== 'member');
+  const paused =
+    selected && (!selected.active || (selected.actions?.view && selected.membership !== 'member'));
   const invalidChat =
     messenger &&
     (creatingTopic || denied || chats.isPending || chats.isError || (!!input.chat_id && !selected));
@@ -293,14 +297,18 @@ export function RecipientForm({
                   <option value="">Выберите чат</option>
                   {input.chat_id && !selected && (
                     <option value={input.chat_id} disabled>
-                      {input.chat_id}
+                      Недоступный чат
                     </option>
                   )}
                   {options?.map((chat) => (
                     <option key={chat.id} value={chat.id}>
-                      {chat.title || chat.type} · {chat.chat_id} ·{' '}
-                      {membershipState(chat.membership).label} ·{' '}
-                      {chat.active ? 'рассылка разрешена' : 'рассылка запрещена'}
+                      {chat.title || chat.id} ·{' '}
+                      {chat.actions?.view
+                        ? membershipState(chat.membership ?? 'unknown').label +
+                          (chat.active ? ' · рассылка разрешена' : ' · рассылка запрещена')
+                        : chat.active
+                          ? 'отправка доступна'
+                          : 'отправка приостановлена'}
                     </option>
                   ))}
                 </select>
@@ -326,9 +334,16 @@ export function RecipientForm({
               )}
               {selected && (
                 <p className={paused ? styles.warning : undefined}>
-                  <Link to={linkTo('/chats/:id', { id: selected.id })}>Открыть чат</Link>
-                  {' · '}
-                  <code>{selected.chat_id}</code> · {membershipState(selected.membership).label}
+                  {selected.actions?.view ? (
+                    <>
+                      <Link to={linkTo('/chats/:id', { id: selected.id })}>Открыть чат</Link>
+                      {' · '}
+                      <code>{selected.id}</code> ·{' '}
+                      {membershipState(selected.membership ?? 'unknown').label}
+                    </>
+                  ) : (
+                    'Чат доступен только для назначения'
+                  )}
                   {paused && '. Отправка приостановлена.'}
                 </p>
               )}
@@ -339,7 +354,7 @@ export function RecipientForm({
               )}
             </div>
             {input.type === 'tg' ? (
-              selected && (
+              selected?.actions?.view && (
                 <div>
                   <TopicField
                     key={version + ':' + selected.id}

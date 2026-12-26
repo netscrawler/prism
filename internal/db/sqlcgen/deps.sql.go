@@ -12,7 +12,8 @@ import (
 )
 
 const listAlertRulesUsingRecipient = `-- name: ListAlertRulesUsingRecipient :many
-select id, alert_scope_visible(scope_kind,scope_ids,$1::uuid)::boolean as visible
+select id, (delivery_permissions(id,$1::uuid) & 1 <> 0
+            and delivery_scope_visible(scope_kind,scope_ids,$1::uuid))::boolean as visible
 from alert_rules
 where recipient_id = $2
 order by id
@@ -49,21 +50,27 @@ func (q *Queries) ListAlertRulesUsingRecipient(ctx context.Context, arg ListAler
 }
 
 const listRecipientsUsingChat = `-- name: ListRecipientsUsingChat :many
-select id, public_id, name, type
+select id, public_id, name, type, (delivery_permissions(public_id,$1::uuid) & 1 <> 0)::boolean as visible
 from recipients
-where chat_id = $1
+where chat_id = $2
 order by id
 `
+
+type ListRecipientsUsingChatParams struct {
+	Actor  pgtype.UUID
+	ChatID *int32
+}
 
 type ListRecipientsUsingChatRow struct {
 	ID       int32
 	PublicID pgtype.UUID
 	Name     string
 	Type     *string
+	Visible  bool
 }
 
-func (q *Queries) ListRecipientsUsingChat(ctx context.Context, chatID *int32) ([]ListRecipientsUsingChatRow, error) {
-	rows, err := q.db.Query(ctx, listRecipientsUsingChat, chatID)
+func (q *Queries) ListRecipientsUsingChat(ctx context.Context, arg ListRecipientsUsingChatParams) ([]ListRecipientsUsingChatRow, error) {
+	rows, err := q.db.Query(ctx, listRecipientsUsingChat, arg.Actor, arg.ChatID)
 	if err != nil {
 		return nil, err
 	}
@@ -76,6 +83,7 @@ func (q *Queries) ListRecipientsUsingChat(ctx context.Context, chatID *int32) ([
 			&i.PublicID,
 			&i.Name,
 			&i.Type,
+			&i.Visible,
 		); err != nil {
 			return nil, err
 		}

@@ -121,6 +121,30 @@ func knownRunMode(mode string) bool {
 	}
 }
 
+// DeliveryVersion возвращает имена и версию назначений разрешённого ручного запуска.
+func (h *RunsHandler) DeliveryVersion(w http.ResponseWriter, r *http.Request) {
+	id, ok := common.PathUUID(w, r, common.PathID)
+	if !ok {
+		return
+	}
+
+	version, err := h.admission.DeliveryVersion(r.Context(), id)
+	if err != nil {
+		runAdmissionError(err, id).WriteCtx(w, r)
+
+		return
+	}
+
+	respondJSON(
+		w,
+		r,
+		h.log,
+		http.StatusOK,
+		version,
+		"write delivery version",
+	)
+}
+
 // Create возвращает идентификатор принятого запуска и URL его состояния.
 func (h *RunsHandler) Create(w http.ResponseWriter, r *http.Request) {
 	input, ok := r.Context().Value(runInputKey{}).(runInput)

@@ -20,6 +20,7 @@ import (
 	"prism/internal/connection"
 	"prism/internal/db/sqlcgen"
 	"prism/internal/delivery"
+	"prism/internal/delivery/intent"
 	maxadp "prism/internal/delivery/max"
 	"prism/internal/delivery/telegram"
 	"prism/internal/export/browser"
@@ -118,11 +119,16 @@ func newCronStore(
 }
 
 func newRunSnapshots(
+	cfg *config.Config,
 	connections *connection.Source,
 	secrets *reportstore.SecretStore,
 	location *time.Location,
 ) reportstore.RunSnapshots {
 	return reportstore.RunSnapshots{
+		Bots: intent.BotBindings{
+			Telegram: cfg.TgBot.TelegramToken,
+			Max:      cfg.MaxBot.Token,
+		},
 		Connections: connections,
 		Secrets:     secrets,
 		Location:    location,

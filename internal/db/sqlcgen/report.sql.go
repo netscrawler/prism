@@ -365,13 +365,20 @@ select
     c.type as chat_type,
     c.description as chat_description,
     c.is_active as chat_is_active,
-    c.ch_type as chat_ch_type
+    c.ch_type as chat_ch_type,
+    ($1::uuid is not null and (delivery_permissions(rc.public_id,$1::uuid)&1)=0)::boolean as hide_recipient,
+    ($1::uuid is not null and (delivery_permissions(c.public_id,$1::uuid)&1)=0)::boolean as hide_chat
 from report_recipients rr
 join recipients rc on rc.id = rr.recipient_id
 left join chats c on c.id = rc.chat_id
 left join email_templates e on e.id = rc.email_id
-where rr.report_id = $1
+where rr.report_id = $2
 `
+
+type ListRecipientsByReportIDParams struct {
+	BotActor pgtype.UUID
+	ReportID pgtype.UUID
+}
 
 type ListRecipientsByReportIDRow struct {
 	RecipientID             int32
@@ -393,10 +400,12 @@ type ListRecipientsByReportIDRow struct {
 	ChatDescription         *string
 	ChatIsActive            *bool
 	ChatChType              *string
+	HideRecipient           bool
+	HideChat                bool
 }
 
-func (q *Queries) ListRecipientsByReportID(ctx context.Context, reportID pgtype.UUID) ([]ListRecipientsByReportIDRow, error) {
-	rows, err := q.db.Query(ctx, listRecipientsByReportID, reportID)
+func (q *Queries) ListRecipientsByReportID(ctx context.Context, arg ListRecipientsByReportIDParams) ([]ListRecipientsByReportIDRow, error) {
+	rows, err := q.db.Query(ctx, listRecipientsByReportID, arg.BotActor, arg.ReportID)
 	if err != nil {
 		return nil, err
 	}
@@ -424,6 +433,8 @@ func (q *Queries) ListRecipientsByReportID(ctx context.Context, reportID pgtype.
 			&i.ChatDescription,
 			&i.ChatIsActive,
 			&i.ChatChType,
+			&i.HideRecipient,
+			&i.HideChat,
 		); err != nil {
 			return nil, err
 		}
@@ -436,20 +447,28 @@ func (q *Queries) ListRecipientsByReportID(ctx context.Context, reportID pgtype.
 }
 
 const listReportLinkedCrons = `-- name: ListReportLinkedCrons :many
-select c.cron as cron, c.name as name
+select c.cron as cron, c.name as name,
+       ((delivery_permissions(c.public_id,$1::uuid)&1)<>0)::boolean as visible
 from report_crons rc
 left join crons c on c.id = rc.cron_id
 left join reports r on rc.report_id = r.id
-where c.is_active = true and r.name = $1 and not r.archived
+where c.is_active = true and r.name = $2 and not r.archived
+  and (report_permissions(r.id,$1::uuid)&7)=7
 `
 
-type ListReportLinkedCronsRow struct {
-	Cron *string
-	Name *string
+type ListReportLinkedCronsParams struct {
+	Actor pgtype.UUID
+	Name  string
 }
 
-func (q *Queries) ListReportLinkedCrons(ctx context.Context, name string) ([]ListReportLinkedCronsRow, error) {
-	rows, err := q.db.Query(ctx, listReportLinkedCrons, name)
+type ListReportLinkedCronsRow struct {
+	Cron    *string
+	Name    *string
+	Visible bool
+}
+
+func (q *Queries) ListReportLinkedCrons(ctx context.Context, arg ListReportLinkedCronsParams) ([]ListReportLinkedCronsRow, error) {
+	rows, err := q.db.Query(ctx, listReportLinkedCrons, arg.Actor, arg.Name)
 	if err != nil {
 		return nil, err
 	}
@@ -457,7 +476,7 @@ func (q *Queries) ListReportLinkedCrons(ctx context.Context, name string) ([]Lis
 	var items []ListReportLinkedCronsRow
 	for rows.Next() {
 		var i ListReportLinkedCronsRow
-		if err := rows.Scan(&i.Cron, &i.Name); err != nil {
+		if err := rows.Scan(&i.Cron, &i.Name, &i.Visible); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

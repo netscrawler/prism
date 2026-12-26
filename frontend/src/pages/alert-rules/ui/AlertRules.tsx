@@ -1,13 +1,13 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowLeft, LoaderCircle, Trash2 } from 'lucide-react';
-import { useContext, useLayoutEffect, useRef, useState } from 'react';
+import { LoaderCircle, Trash2 } from 'lucide-react';
+import { useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useNavigationType } from 'react-router';
 import { can, useSessionState } from '../../../entities/session';
 import { remainingFailure, type AlertRule } from '../../../shared/api';
-import { linkTo, UnsavedResourceContext, usePageError } from '../../../shared/routes';
+import { linkTo, usePageError } from '../../../shared/routes';
 import { CommandError } from '../../../shared/ui/CommandError';
 import { Confirm } from '../../../shared/ui/Confirm';
-import { ActionBar } from '../../../shared/ui/ActionBar';
+import { SourceSettings, useSourceQuery, useDeliveryCard } from '../../../widgets/resource-access';
 import styles from '../../../shared/ui/Resource.module.css';
 import { ResourceList } from '../../../widgets/resource-list';
 import {
@@ -29,7 +29,7 @@ export function AlertRules({ id }: { id?: string }) {
   return (
     <section className={styles.page} hidden={!active}>
       {id ? (
-        <Card id={id} writable={writable} />
+        <Card key={id} id={id} writable={writable} />
       ) : (
         <ResourceList section="alert-rules" admin={writable} read={readAlertRules} />
       )}
@@ -37,7 +37,7 @@ export function AlertRules({ id }: { id?: string }) {
   );
 }
 
-function Card({ id, writable }: { id: string; writable: boolean }) {
+function Card({ id, writable: allowed }: { id: string; writable: boolean }) {
   const create = id === 'new';
   const { state: session, version, clearFailure } = useSessionState();
   const active = session.status === 'authenticated';
@@ -45,26 +45,18 @@ function Card({ id, writable }: { id: string; writable: boolean }) {
   const navigation = useNavigationType();
   const navigate = useNavigate();
   const client = useQueryClient();
-  const mounted = useRef<HTMLDivElement>(null);
-  const [draft, setDraft] = useState<{ base?: Target; input: Values }>();
-  const [failure, setFailure] = useState<Failure>();
-  const [saved, setSaved] = useState<AlertRule>();
-  const [checking, setChecking] = useState(false);
+  const mounted = useRef<HTMLElement>(null);
   const [unknown, setUnknown] = useState<string>();
   const [busy, setBusy] = useState(false);
-  const [confirm, setConfirm] = useState(false);
   const [validate, setValidate] = useState(false);
   const path = '/api/v1/alert-rules';
   const readPath = create ? path : path + '/' + id;
   const denied = session.failure?.path === readPath;
   const options = { retry: false, gcTime: 0, staleTime: Infinity };
   const detailKey = ['alert-rule', version, id];
-  const detail = useQuery({
-    ...options,
-    queryKey: detailKey,
-    queryFn: ({ signal }) => readAlertRule(id, signal),
-    enabled: active && !create && !denied,
-  });
+  const detail = useSourceQuery(detailKey, active && !create && !denied, (signal) =>
+    readAlertRule(id, signal),
+  );
   const lookup = useQuery({
     ...options,
     queryKey: ['rule-lookup', version, unknown],
@@ -73,25 +65,46 @@ function Card({ id, writable }: { id: string; writable: boolean }) {
   });
   const error = detail.error ?? lookup.error;
   const pending = busy || detail.isFetching || lookup.isFetching;
-  const rule = saved && (detail.isFetching || detail.error) ? saved : detail.data?.rule;
+  const {
+    item: rule,
+    writable,
+    readOnlyReason,
+    manage,
+    resetDetail,
+    deniedWrite,
+    draft,
+    setDraft,
+    failure,
+    setFailure,
+    saved,
+    setSaved,
+    checking,
+    setChecking,
+    confirm,
+    setConfirm,
+  } = useDeliveryCard<AlertRule, { base?: Target; input: Values }>(
+    'правила',
+    detailKey,
+    detail,
+    detail.data?.rule,
+    allowed,
+    create,
+  );
   const created = navigation === 'REPLACE' && state?.created && !saved;
   const savedCurrent = saved && saved.revision === rule?.revision;
-  const base = draft?.base?.rule ?? rule;
+  const base = rule && (draft?.base?.rule ?? rule);
   usePageError(!base && detail.error, !create && !base && denied);
-  const input = draft?.input ?? values(rule);
+  const admin = active && session.me.role === 'admin';
+  const input = draft?.input ?? values(rule, admin);
   const conflict = checking || !!(draft?.base && draft.base.etag !== detail.data?.etag);
   const blocked = pending || !!error || conflict || !!lookup.data || (!create && !rule);
-  const canDelete = !create && !draft && !blocked;
-  const [, setResource] = useContext(UnsavedResourceContext);
-  useLayoutEffect(() => {
-    setResource(draft ? 'правила' : '');
-    return () => setResource('');
-  }, [draft, setResource]);
+  const canDelete = manage && !create && !draft && !blocked;
+
   const back = () =>
     state?.fromAlerts ? navigate(-1) : navigate('/alert-rules', { replace: true });
   const issues = issuesFor(input, validate, failure);
   function change(next: Values, target = draft?.base ?? detail.data) {
-    setDraft(equal(next, values(target?.rule)) ? undefined : { base: target, input: next });
+    setDraft(equal(next, values(target?.rule, admin)) ? undefined : { base: target, input: next });
     setSaved(undefined);
     if (next.name !== unknown) setUnknown(undefined);
     setFailure(remainingFailure(failure, input, next));
@@ -135,6 +148,7 @@ function Card({ id, writable }: { id: string; writable: boolean }) {
       const uncertain = !problem.status || problem.status >= 500;
       if (uncertain) refresh();
       if (!mounted.current) return;
+      if (deniedWrite(problem)) return;
       setFailure(problem);
       if (uncertain && create) setUnknown(input.name);
       if (
@@ -149,23 +163,35 @@ function Card({ id, writable }: { id: string; writable: boolean }) {
     }
   }
   return (
-    <div ref={mounted}>
-      <ActionBar>
-        <button onClick={() => void back()} disabled={busy}>
-          <ArrowLeft size={15} aria-hidden />К правилам
-        </button>
-      </ActionBar>
-      <header className={styles.row}>
-        <h2>{create ? 'Новое правило' : rule?.name || 'Правило'}</h2>
-        {rule && <span>Ревизия {rule.revision}</span>}
-      </header>
+    <SourceSettings
+      resource="alert-rule"
+      onReset={resetDetail}
+      item={rule}
+      allowManage={allowed}
+      busy={pending || !!error}
+      backDisabled={busy}
+      back={() => void back()}
+      heading={
+        <header ref={mounted} className={styles.row}>
+          <h2>{create ? 'Новое правило' : rule?.name || 'Правило'}</h2>
+          {rule && <span>Ревизия {rule.revision}</span>}
+        </header>
+      }
+    >
       {pending && (
         <p role="status">
           <LoaderCircle size={15} aria-hidden /> {busy ? 'Выполняем запрос…' : 'Загружаем данные…'}
         </p>
       )}
       {denied && (unknown || (!create && (!detail.data || detail.error))) ? (
-        <button onClick={() => clearFailure(readPath)}>Повторить загрузку</button>
+        <button
+          onClick={() => {
+            clearFailure(readPath);
+            if (!create) void detail.refetch();
+          }}
+        >
+          Повторить загрузку
+        </button>
       ) : (
         error && (
           <div role="alert">
@@ -187,7 +213,7 @@ function Card({ id, writable }: { id: string; writable: boolean }) {
       {(create || base) && (
         <div className={styles.columns}>
           <section>
-            {!writable && <p>Только просмотр. Для изменений нужно право управления рассылками.</p>}
+            {!writable && <p>{readOnlyReason}</p>}
             {failure && <CommandError failure={failure} />}
             {unknown && lookup.data && (
               <p>
@@ -235,14 +261,19 @@ function Card({ id, writable }: { id: string; writable: boolean }) {
             />
           </section>
           <aside>
+            {rule?.owner_missing && (
+              <p role="status">
+                Оповещения приостановлены. Администратору нужно назначить владельца.
+              </p>
+            )}
             <h3>Когда придёт оповещение</h3>
             <p>
               Правило действует для боевых запусков вручную и по расписанию. Тест отчёта оповещений
               не отправляет.
             </p>
             <p>Изменения повлияют на следующие запуски отчётов в выбранном охвате.</p>
-            {writable && !create && draft && <p>Перед удалением сохраните или отмените правки.</p>}
-            {writable && !create && (
+            {manage && draft && <p>Перед удалением сохраните или отмените правки.</p>}
+            {manage && (
               <button
                 className={styles.delete}
                 disabled={!canDelete}
@@ -255,7 +286,7 @@ function Card({ id, writable }: { id: string; writable: boolean }) {
           </aside>
         </div>
       )}
-      {confirm && rule && (
+      {confirm && manage && rule && (
         <Confirm
           title="Удалить правило?"
           action="Удалить правило"
@@ -268,6 +299,6 @@ function Card({ id, writable }: { id: string; writable: boolean }) {
           Правило «{rule.name}» будет удалено. Оповещения по нему прекратятся.
         </Confirm>
       )}
-    </div>
+    </SourceSettings>
   );
 }

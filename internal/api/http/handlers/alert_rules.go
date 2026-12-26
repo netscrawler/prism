@@ -11,6 +11,7 @@ import (
 	"prism/internal/alert"
 	"prism/internal/api/http/common"
 	httperrors "prism/internal/api/http/errors"
+	"prism/internal/auth"
 	"prism/internal/models"
 	"prism/internal/pkg/httplib"
 
@@ -121,6 +122,17 @@ func (h *AlertRulesHandler) Create(w http.ResponseWriter, r *http.Request) {
 func (h *AlertRulesHandler) Update(w http.ResponseWriter, r *http.Request) {
 	id, ok := common.PathUUID(w, r, common.PathID)
 	if !ok {
+		return
+	}
+
+	current, err := h.store.Get(r.Context(), id)
+	if err == nil && !current.Actions.Edit {
+		err = auth.ErrPermissionDenied
+	}
+
+	if err != nil {
+		h.ruleError(r, id, err).WriteCtx(w, r)
+
 		return
 	}
 

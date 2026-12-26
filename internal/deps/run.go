@@ -10,7 +10,7 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
-// RunsUsingDeliveryResource возвращает незавершённые запуски с получателем, чатом или кроном.
+// RunsUsingDeliveryResource возвращает видимые незавершённые запуски и признак скрытых ссылок.
 func RunsUsingDeliveryResource(
 	ctx context.Context,
 	q *sqlcgen.Queries,
@@ -35,7 +35,7 @@ func RunsUsingDeliveryResource(
 		}
 	}
 
-	return ids, len(rows) > 0, nil
+	return ids, len(rows) > len(ids), nil
 }
 
 // RunsUsingSecrets группирует использующие секреты незавершённые запуски по имени секрета.

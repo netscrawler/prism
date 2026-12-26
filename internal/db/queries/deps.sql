@@ -1,7 +1,7 @@
 -- name: ListRecipientsUsingChat :many
-select id, public_id, name, type
+select id, public_id, name, type, (delivery_permissions(public_id,sqlc.arg(actor)::uuid) & 1 <> 0)::boolean as visible
 from recipients
-where chat_id = $1
+where chat_id = sqlc.arg(chat_id)
 order by id;
 
 -- name: ListReportsUsingChat :many
@@ -20,7 +20,8 @@ where rr.recipient_id = sqlc.arg(recipient_id)
 order by r.name;
 
 -- name: ListAlertRulesUsingRecipient :many
-select id, alert_scope_visible(scope_kind,scope_ids,sqlc.arg(actor)::uuid)::boolean as visible
+select id, (delivery_permissions(id,sqlc.arg(actor)::uuid) & 1 <> 0
+            and delivery_scope_visible(scope_kind,scope_ids,sqlc.arg(actor)::uuid))::boolean as visible
 from alert_rules
 where recipient_id = sqlc.arg(recipient_id)
 order by id;

@@ -135,7 +135,7 @@ func newRouter(
 		mw,
 		sessions,
 		linkLimiter,
-		store.ApplyTopic,
+		store.RegisterTopic,
 	)
 
 	telegramChats := chatDiscovery{

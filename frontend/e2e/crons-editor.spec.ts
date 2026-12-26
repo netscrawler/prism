@@ -8,6 +8,7 @@ const headers = { ETag: '"1"' };
 const cron = {
   id,
   name: 'Смена',
+  actions: { view: true, use: true, edit: true, manage: true },
   revision: 1,
   cron: '0 8 * * *',
   event_type: 0,
@@ -24,6 +25,8 @@ test('@F37 возврат из расписания и получателя со
   const recipient = {
     id,
     name: 'Склад',
+    available: true,
+    actions: { view: true, use: true, edit: true, manage: true },
     revision: 1,
     type: 'smb',
     remote_path: '/data',

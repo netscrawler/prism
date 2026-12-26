@@ -64,6 +64,13 @@ func TestPostgresReportVersions(t *testing.T) {
 	`, uuid.New())
 	require.NoError(t, err)
 
+	_, err = f.pool.Exec(
+		t.Context(),
+		"update delivery_access set owner_id=$1 where resource in ('recipient','cron')",
+		f.actor.AccountID,
+	)
+	require.NoError(t, err)
+
 	created := f.call(
 		t,
 		http.MethodPost,

@@ -72,8 +72,14 @@ async function open(page: Page, overrides = {}, archived = false) {
       json: {
         total: 2,
         items: [
-          { id: '00000000-0000-4000-8000-000000000002', name: 'team', type: 'tg' },
-          { name: 'mail', type: 'email' },
+          {
+            id: '00000000-0000-4000-8000-000000000002',
+            name: 'team',
+            type: 'tg',
+            actions: { view: true, use: true },
+            available: true,
+          },
+          { name: 'mail', type: 'email', actions: { view: true, use: true }, available: true },
         ],
       },
     }),
@@ -83,8 +89,20 @@ async function open(page: Page, overrides = {}, archived = false) {
       json: {
         total: 2,
         items: [
-          { name: 'daily', cron: '0 10 * * *', enabled: true, event_type: 0 },
-          { name: 'weekly', cron: '0 10 * * 1', enabled: false, event_type: 0 },
+          {
+            name: 'daily',
+            actions: { view: false, use: true },
+            cron: '0 10 * * *',
+            enabled: true,
+            event_type: 0,
+          },
+          {
+            name: 'weekly',
+            actions: { view: false, use: true },
+            cron: '0 10 * * 1',
+            enabled: false,
+            event_type: 0,
+          },
         ],
       },
     }),
@@ -278,7 +296,14 @@ test('@F22 обновление списков сохраняет отсутст
     await page.getByRole('checkbox', { name }).check();
   }
   await page.route('**/api/v1/recipients?*', (r) =>
-    r.fulfill({ json: { total: 1, items: [{ name: 'office', type: 'max' }] } }),
+    r.fulfill({
+      json: {
+        total: 1,
+        items: [
+          { name: 'office', type: 'max', actions: { view: true, use: true }, available: true },
+        ],
+      },
+    }),
   );
   await button(page, 'Обновить списки').click();
   await expect(page.getByRole('checkbox', { name: /office/ })).toBeVisible();
@@ -367,6 +392,7 @@ test('@F36 возврат из карточки обновляет вариан�
         id,
         name: 'team',
         revision: 1,
+        actions: { view: true, use: true, edit: false, manage: false },
         type: 'smb',
         remote_path: '/data',
         usages: { reports: [] },
@@ -376,7 +402,14 @@ test('@F36 возврат из карточки обновляет вариан�
   await page.getByRole('link', { name: 'Открыть получателя team' }).click();
   await expect(page.getByLabel('Путь SMB')).toHaveValue('/data');
   await page.route('**/api/v1/recipients?*', (r) =>
-    r.fulfill({ json: { total: 1, items: [{ id, name: 'office', type: 'max' }] } }),
+    r.fulfill({
+      json: {
+        total: 1,
+        items: [
+          { id, name: 'office', type: 'max', actions: { view: true, use: true }, available: true },
+        ],
+      },
+    }),
   );
   await page.goBack();
   await button(page, 'Свойства').click();

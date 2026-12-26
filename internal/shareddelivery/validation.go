@@ -232,6 +232,25 @@ func (in RecipientInput) validateMessenger(
 		ctx,
 		pgtype.UUID{Bytes: id, Valid: true},
 	)
+	if err == nil {
+		rights, checkErr := q.CheckSharedActions(
+			ctx,
+			sqlcgen.CheckSharedActionsParams{
+				Actor:    actorID(ctx),
+				ID:       publicID(id),
+				Resource: string(Chat),
+			},
+		)
+		if checkErr != nil {
+			return row, checkErr
+		}
+
+		if rights.Mask&2 == 0 ||
+			(in.ThreadID != nil && *in.ThreadID > 0 && rights.Mask&1 == 0) {
+			err = pgx.ErrNoRows
+		}
+	}
+
 	if errors.Is(err, pgx.ErrNoRows) || (err == nil && row.ChType != in.Type) {
 		invalid.add(
 			"/chat_id",

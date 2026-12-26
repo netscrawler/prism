@@ -311,6 +311,13 @@ const cronEvents = ['Генерация отчёта', 'Удаление соо�
 
 function description(row: Resource, kindNames: Props['kindNames']) {
   if ('enabled' in row) {
+    if ('scope' in row && row.owner_missing)
+      return (
+        <>
+          <CircleMinus size={15} aria-hidden /> {scopes[row.scope.kind]} · приостановлено до
+          назначения владельца
+        </>
+      );
     const Icon = row.enabled ? CircleCheck : CircleMinus;
     const label = 'scope' in row ? scopes[row.scope.kind] : cronEvents[row.event_type];
     return (

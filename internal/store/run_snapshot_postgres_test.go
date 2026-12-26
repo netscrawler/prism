@@ -164,12 +164,32 @@ func TestPostgresCaptureLocksPendingSnapshotDependencies(t *testing.T) {
 func TestPostgresQueuedRunSnapshotAcrossMidnight(t *testing.T) {
 	pool, queue, snapshots, reportID := queuedReport(t)
 	ctx := t.Context()
+
+	snapshots.Bots.Telegram = "sensitive-bot-token"
+
 	queued := enqueueSnapshotCron(t, pool, queue, snapshots)
+	require.NotContains(t, string(queued), "sensitive-bot-token")
 
 	var saved runqueue.Snapshot
 
 	require.NoError(t, json.Unmarshal(queued, &saved))
 	require.Equal(t, reportID, saved.ReportID)
+	require.Len(t, saved.DestinationStamps, 1)
+
+	report := sqlcgen.Report{ID: pgtype.UUID{Bytes: reportID, Valid: true}}
+	summary, err := snapshots.DeliveryVersion(ctx, sqlcgen.New(pool), report)
+	require.NoError(t, err)
+
+	other := store.RunSnapshots{Bots: snapshots.Bots}
+	same, err := other.DeliveryVersion(ctx, sqlcgen.New(pool), report)
+	require.NoError(t, err)
+	require.Equal(t, summary, same)
+
+	other.Bots.Telegram = "rotated"
+
+	changed, err := other.DeliveryVersion(ctx, sqlcgen.New(pool), report)
+	require.NoError(t, err)
+	require.NotEqual(t, summary.Version, changed.Version)
 	require.Equal(t, int32(1), saved.ReportVersion)
 	require.Equal(t, []string{"output"}, saved.ExportNodes)
 	require.Equal(t, "Europe/Moscow", saved.Period.TZ)
@@ -177,7 +197,7 @@ func TestPostgresQueuedRunSnapshotAcrossMidnight(t *testing.T) {
 	require.NotContains(t, string(queued), "private-token")
 	require.NotContains(t, string(queued), "embedded-legacy-password")
 
-	_, err := pool.Exec(ctx, `
+	_, err = pool.Exec(ctx, `
 		update reports set dsl = '{"schema_version":2,"title":"Edited"}', revision = revision + 1;
 		update lua_scripts set script = 'return "edited"';
 		update chats set chat_id = 456;

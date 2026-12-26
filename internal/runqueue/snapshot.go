@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"prism/internal/connection"
+	"prism/internal/delivery/intent"
 	"prism/internal/models"
 	"prism/internal/pipeline"
 
@@ -22,6 +23,7 @@ type PreparedRun struct {
 	Report       *models.Report
 	Graph        *pipeline.Snapshot
 	RecipientIDs []int32
+	Destinations *intent.Destinations
 	TelegramChat *int64
 	FileOnly     bool
 	PreviewNode  string
@@ -56,29 +58,30 @@ type ConnectionStamp struct {
 
 // Snapshot содержит зафиксированные параметры запуска. Автор хранится в строке runs.
 type Snapshot struct {
-	ReportID      uuid.UUID                  `json:"report_id,omitzero"`
-	ReportName    string                     `json:"report_name"`
-	ReportVersion int32                      `json:"report_version,omitzero"`
-	Revision      int64                      `json:"report_revision,omitzero"`
-	DSL           json.RawMessage            `json:"dsl,omitempty"`
-	Scripts       map[string]string          `json:"scripts"`
-	Recipients    []models.Recipient         `json:"recipients"`
-	RecipientIDs  []int32                    `json:"recipient_ids,omitempty"`
-	ChatIDs       []int32                    `json:"chat_ids,omitempty"`
-	TelegramChat  *int64                     `json:"telegram_chat_id,omitempty"`
-	DraftDSL      string                     `json:"draft_dsl,omitempty"`
-	FileOnly      bool                       `json:"file_only,omitempty"`
-	ExportNodes   []string                   `json:"export_nodes"`
-	PreviewNode   string                     `json:"preview_node,omitempty"`
-	ViewNode      string                     `json:"view_node,omitempty"`
-	OptionsParam  string                     `json:"options_param,omitempty"`
-	Channel       string                     `json:"channel"`
-	RunTime       time.Time                  `json:"run_time"`
-	Timezone      string                     `json:"timezone"`
-	Period        *models.ResolvedPeriod     `json:"period,omitempty"`
-	Params        json.RawMessage            `json:"params"`
-	Connections   []ConnectionStamp          `json:"connections"`
-	Secrets       map[string]DependencyStamp `json:"secrets"`
+	ReportID          uuid.UUID                  `json:"report_id,omitzero"`
+	ReportName        string                     `json:"report_name"`
+	ReportVersion     int32                      `json:"report_version,omitzero"`
+	Revision          int64                      `json:"report_revision,omitzero"`
+	DSL               json.RawMessage            `json:"dsl,omitempty"`
+	Scripts           map[string]string          `json:"scripts"`
+	Recipients        []models.Recipient         `json:"recipients"`
+	RecipientIDs      []int32                    `json:"recipient_ids,omitempty"`
+	DestinationStamps map[int32]string           `json:"destination_stamps,omitempty"`
+	ChatIDs           []int32                    `json:"chat_ids,omitempty"`
+	TelegramChat      *int64                     `json:"telegram_chat_id,omitempty"`
+	DraftDSL          string                     `json:"draft_dsl,omitempty"`
+	FileOnly          bool                       `json:"file_only,omitempty"`
+	ExportNodes       []string                   `json:"export_nodes"`
+	PreviewNode       string                     `json:"preview_node,omitempty"`
+	ViewNode          string                     `json:"view_node,omitempty"`
+	OptionsParam      string                     `json:"options_param,omitempty"`
+	Channel           string                     `json:"channel"`
+	RunTime           time.Time                  `json:"run_time"`
+	Timezone          string                     `json:"timezone"`
+	Period            *models.ResolvedPeriod     `json:"period,omitempty"`
+	Params            json.RawMessage            `json:"params"`
+	Connections       []ConnectionStamp          `json:"connections"`
+	Secrets           map[string]DependencyStamp `json:"secrets"`
 }
 
 // TelegramRecipient формирует получателя для личного чата автора запуска.

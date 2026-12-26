@@ -85,7 +85,7 @@ func newDeliveryBotTest(t *testing.T) deliveryBotTest {
 		middlewares.NewMw(sessions.TelegramPrincipal),
 		sessions,
 		nil,
-		shareddelivery.NewStore(pool).ApplyTopic,
+		shareddelivery.NewStore(pool).RegisterTopic,
 	)
 
 	send := func(update telego.Update) {
@@ -163,6 +163,36 @@ func TestPostgresDeliveryCronCallback(t *testing.T) {
 	`, uuid.New(), uuid.New())
 	require.NoError(t, err)
 
+	_, err = b.pool.Exec(
+		ctx,
+		"update delivery_access set owner_id=$1 where resource='cron'",
+		b.actorID,
+	)
+	require.NoError(t, err)
+
+	// Первые 15 по алфавиту доступны только для просмотра.
+	_, err = b.pool.Exec(
+		ctx,
+		`insert into crons(public_id,name,cron,is_active,event_type)
+ select md5(i::text)::uuid,'a'||i,'0 7 * * *',true,0 from generate_series(1,15) i`,
+	)
+	require.NoError(t, err)
+
+	owner := uuid.New()
+
+	_, err = b.pool.Exec(
+		ctx,
+		"insert into accounts(id,login,source,role) values ($1,'owner','local','admin')",
+		owner,
+	)
+	require.NoError(t, err)
+
+	_, err = b.pool.Exec(
+		ctx,
+		"update delivery_access set owner_id=$1,everyone_mask=1 where resource='cron' and owner_id is null",
+		owner,
+	)
+	require.NoError(t, err)
 	b.callback("manage_cron")
 
 	button := b.button(t, "Выключить · daily")
@@ -227,6 +257,13 @@ func TestPostgresDeliveryChatCallback(t *testing.T) {
 		  ($1, -321, 'Warehouse', 'group', false, 'tg'),
 		  ($2, -322, 'Warehouse', 'group', false, 'tg')`, uuid.New(), uuid.New())
 	require.NoError(t, err)
+
+	_, err = b.pool.Exec(
+		ctx,
+		"update delivery_access set owner_id=$1 where resource='chat'",
+		b.actorID,
+	)
+	require.NoError(t, err)
 	b.callback("manage_chats")
 	b.callback(b.button(t, "💬 Warehouse"))
 	require.Contains(t, b.screen.Text, "Участие бота: не подтверждено")
@@ -256,4 +293,71 @@ func TestPostgresDeliveryChatCallback(t *testing.T) {
 	err = b.pool.QueryRow(ctx, "select count(*) from chats").Scan(&remaining)
 	require.NoError(t, err)
 	require.Equal(t, 1, remaining)
+}
+
+func TestPostgresDeliveryTopicRegistration(t *testing.T) {
+	t.Parallel()
+
+	b := newDeliveryBotTest(t)
+	ctx := t.Context()
+	chat := uuid.New()
+	_, err := b.pool.Exec(
+		ctx,
+		"insert into chats(public_id,chat_id,type,ch_type) values ($1,-321,'supergroup','tg')",
+		chat,
+	)
+	require.NoError(t, err)
+
+	register := func(name string, ts int64) {
+		b.send(telego.Update{Message: &telego.Message{
+			From: &telego.User{ID: deliveryTelegramID},
+			Chat: telego.Chat{
+				ID:      -321,
+				Type:    telego.ChatTypeSupergroup,
+				IsForum: true,
+			},
+			Date:            ts,
+			MessageThreadID: 42,
+			IsTopicMessage:  true,
+			Text:            "/topic " + name,
+		}})
+	}
+	register("Hidden", 100)
+	b.auditCount(t, "chat.topic_register", 0)
+
+	var count int
+
+	require.NoError(
+		t,
+		b.pool.QueryRow(ctx, "select count(*) from telegram_topics").
+			Scan(&count),
+	)
+	require.Zero(t, count)
+
+	_, err = b.pool.Exec(
+		ctx,
+		"update delivery_access set owner_id=$1 where id=$2",
+		b.actorID,
+		chat,
+	)
+	require.NoError(t, err)
+	register("Team", 101)
+
+	_, err = b.pool.Exec(
+		ctx,
+		"update delivery_access set owner_id=null where id=$1",
+		chat,
+	)
+	require.NoError(t, err)
+	register("Revoked", 102)
+	b.auditCount(t, "chat.topic_register", 1)
+
+	var name string
+
+	require.NoError(
+		t,
+		b.pool.QueryRow(ctx, "select name from telegram_topics where thread_id=42").
+			Scan(&name),
+	)
+	require.Equal(t, "Team", name)
 }

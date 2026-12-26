@@ -53,7 +53,12 @@ func (h *GroupsHandler) writeGroupErr(
 func (h *GroupsHandler) List(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 
-	items, err := h.groups.List(ctx)
+	list := h.groups.List
+	if r.URL.Query().Get("purpose") == "alert" {
+		list = h.groups.AlertGroups
+	}
+
+	items, err := list(ctx)
 	if err != nil {
 		h.writeGroupErr(w, r, "list groups", "", err)
 

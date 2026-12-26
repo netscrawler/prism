@@ -13,6 +13,10 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const (
+	ownerIDField = "owner_id"
+)
+
 func accessUUID(id uuid.UUID) pgtype.UUID {
 	return pgtype.UUID{Bytes: id, Valid: true}
 }
@@ -144,7 +148,7 @@ func (input ObjectAssignments) auditDetails(
 ) map[string]any {
 	return map[string]any{
 		"previous_owner_id": uuid.UUID(previous.Bytes),
-		"owner_id":          input.OwnerID,
+		ownerIDField:        input.OwnerID,
 		"revision":          revision,
 		"owner":             input.Owner,
 		"groups":            input.Groups,
@@ -198,7 +202,7 @@ func (input ObjectAssignments) masks(
 	_, err = q.LockObjectOwner(ctx, params.OwnerID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return params, &auth.ValidationError{
-			Field:   "owner_id",
+			Field:   ownerIDField,
 			Code:    "invalid_owner",
 			Message: "Учётная запись недоступна или меняется. Повторите попытку или выберите другого владельца.",
 		}

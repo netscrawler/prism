@@ -78,7 +78,7 @@ func (h *SharedEntitiesHandler) List(
 	kind shareddelivery.Kind,
 ) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		page, herr := httplib.ParsePage(r)
+		page, herr := httplib.ParsePage(r, "purpose")
 		if herr != nil {
 			herr.WriteCtx(w, r)
 
@@ -92,12 +92,20 @@ func (h *SharedEntitiesHandler) List(
 			return
 		}
 
-		items, total, err := h.store.List(
+		purpose := r.URL.Query()["purpose"]
+		if len(purpose) > 1 || (len(purpose) == 1 && purpose[0] != "use") {
+			httplib.NewHTTPError(http.StatusBadRequest, "invalid_query", "Expected purpose=use").
+				WriteCtx(w, r)
+
+			return
+		}
+
+		items, total, err := h.store.ListForPurpose(
 			r.Context(),
 			kind,
 			page.Q,
 			int64(page.Limit),
-			int64(page.Offset),
+			int64(page.Offset), len(purpose) == 1,
 		)
 		if err != nil {
 			h.writeError(w, r, kind, uuid.Nil, err)
@@ -180,7 +188,7 @@ func (h *SharedEntitiesHandler) Update(
 	kind shareddelivery.Kind,
 ) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		id, revision, ok := sharedMutationTarget(w, r, kind)
+		id, revision, ok := h.sharedMutationTarget(w, r, kind)
 		if !ok {
 			return
 		}
@@ -217,7 +225,7 @@ func (h *SharedEntitiesHandler) Delete(
 	kind shareddelivery.Kind,
 ) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		id, revision, ok := sharedMutationTarget(w, r, kind)
+		id, revision, ok := h.sharedMutationTarget(w, r, kind)
 		if !ok {
 			return
 		}
@@ -275,13 +283,24 @@ func (h *SharedEntitiesHandler) decode(
 	return in, err
 }
 
-func sharedMutationTarget(
+func (h *SharedEntitiesHandler) sharedMutationTarget(
 	w http.ResponseWriter,
 	r *http.Request,
 	kind shareddelivery.Kind,
 ) (uuid.UUID, int64, bool) {
 	id, ok := common.PathUUID(w, r, common.PathID)
 	if !ok {
+		return uuid.Nil, 0, false
+	}
+
+	if err := h.store.CheckWrite(
+		r.Context(),
+		kind,
+		id,
+		r.Method == http.MethodDelete,
+	); err != nil {
+		h.writeError(w, r, kind, id, err)
+
 		return uuid.Nil, 0, false
 	}
 
@@ -362,7 +381,7 @@ func (h *SharedEntitiesHandler) writeError(
 			}
 		}
 
-		for _, ruleID := range inUse.AlertRuleIDs {
+		for _, ruleID := range inUse.Usage.AlertRuleIDs {
 			conflict.Dependencies = append(
 				conflict.Dependencies,
 				httplib.Dependency{Type: "alert_rule", ID: ruleID},

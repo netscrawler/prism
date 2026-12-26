@@ -31,14 +31,16 @@ type (
 
 	// Rule содержит настройки и актуальную ревизию правила.
 	Rule struct {
-		ID              uuid.UUID `json:"id"`
-		Name            string    `json:"name"`
-		Enabled         bool      `json:"enabled"`
-		Scope           Scope     `json:"scope"`
-		Events          []string  `json:"events"`
-		Recipient       uuid.UUID `json:"recipient"`
-		CooldownMinutes int32     `json:"cooldown_minutes"`
-		Revision        int64     `json:"revision"`
+		ID              uuid.UUID          `json:"id"`
+		Name            string             `json:"name"`
+		Enabled         bool               `json:"enabled"`
+		Scope           Scope              `json:"scope"`
+		Events          []string           `json:"events"`
+		Recipient       uuid.UUID          `json:"recipient,omitzero"`
+		CooldownMinutes int32              `json:"cooldown_minutes"`
+		Actions         auth.ObjectActions `json:"actions"`
+		OwnerMissing    bool               `json:"owner_missing"`
+		Revision        int64              `json:"revision"`
 	}
 
 	// RuleInput — изменяемые поля правила.
@@ -71,6 +73,8 @@ func (e *RuleValidationError) Error() string { return e.Message }
 func NewRuleStore(pool *pgxpool.Pool, log *slog.Logger) *RuleStore {
 	return &RuleStore{pool: pool, log: log}
 }
+
+func (s *RuleStore) Pool() *pgxpool.Pool { return s.pool }
 
 func (s *RuleStore) List(
 	ctx context.Context,
@@ -107,7 +111,13 @@ func (s *RuleStore) List(
 			for _, row := range rows {
 				items = append(
 					items,
-					mapRule(row.AlertRule, row.RecipientPublicID),
+					mapRule(
+						row.AlertRule,
+						row.RecipientPublicID,
+						row.Mask,
+						row.CanManage,
+						row.OwnerMissing,
+					),
 				)
 			}
 
@@ -132,7 +142,13 @@ func (s *RuleStore) Get(ctx context.Context, id uuid.UUID) (Rule, error) {
 		return Rule{}, ruleReadError(err)
 	}
 
-	return mapRule(row.AlertRule, row.RecipientPublicID), nil
+	return mapRule(
+		row.AlertRule,
+		row.RecipientPublicID,
+		row.Mask,
+		row.CanManage,
+		row.OwnerMissing,
+	), nil
 }
 
 func (s *RuleStore) Create(ctx context.Context, in RuleInput) (Rule, error) {
@@ -159,13 +175,23 @@ func (s *RuleStore) Delete(ctx context.Context, id uuid.UUID) error {
 				return ruleReadError(err)
 			}
 
+			if !row.CanManage {
+				return auth.ErrPermissionDenied
+			}
+
 			if err := q.DeleteAlertRule(ctx, row.AlertRule.ID); err != nil {
 				return fmt.Errorf("delete alert rule: %w", err)
 			}
 
 			event.Details = map[string]any{
-				"before": mapRule(row.AlertRule, row.RecipientPublicID),
-				"after":  nil,
+				"before": mapRule(
+					row.AlertRule,
+					row.RecipientPublicID,
+					row.Mask,
+					row.CanManage,
+					row.OwnerMissing,
+				),
+				"after": nil,
 			}
 
 			return nil
@@ -205,7 +231,15 @@ func (s *RuleStore) save(
 					}
 				}
 
-				before = new(mapRule(row.AlertRule, row.RecipientPublicID))
+				before = new(
+					mapRule(
+						row.AlertRule,
+						row.RecipientPublicID,
+						row.Mask,
+						row.CanManage,
+						row.OwnerMissing,
+					),
+				)
 			}
 
 			params, err := prepareRule(ctx, q, id, in)
@@ -213,12 +247,19 @@ func (s *RuleStore) save(
 				return err
 			}
 
-			var currentRevision int64
-
 			if revision == nil {
-				currentRevision, err = q.CreateAlertRule(ctx, params)
+				_, err = q.CreateAlertRule(ctx, params)
+				if err == nil {
+					err = q.SetDeliveryCreator(
+						ctx,
+						sqlcgen.SetDeliveryCreatorParams{
+							ID:    params.ID,
+							Actor: ruleActor(ctx),
+						},
+					)
+				}
 			} else {
-				currentRevision, err = q.UpdateAlertRule(
+				_, err = q.UpdateAlertRule(
 					ctx,
 					sqlcgen.UpdateAlertRuleParams(params),
 				)
@@ -228,19 +269,24 @@ func (s *RuleStore) save(
 				return fmt.Errorf("save alert rule: %w", err)
 			}
 
-			result = Rule{
-				ID:      id,
-				Name:    params.Name,
-				Enabled: params.Enabled,
-				Scope: mapScope(
-					params.ScopeKind,
-					params.ScopeIds,
-				),
-				Events:          params.Events,
-				Recipient:       in.Recipient,
-				CooldownMinutes: params.CooldownMinutes,
-				Revision:        currentRevision,
+			row, err := q.GetAlertRule(
+				ctx,
+				sqlcgen.GetAlertRuleParams{
+					ID:    params.ID,
+					Actor: ruleActor(ctx),
+				},
+			)
+			if err != nil {
+				return ruleReadError(err)
 			}
+
+			result = mapRule(
+				row.AlertRule,
+				row.RecipientPublicID,
+				row.Mask,
+				row.CanManage,
+				row.OwnerMissing,
+			)
 			event.Details = map[string]any{"before": before, "after": result}
 
 			return nil
@@ -302,13 +348,22 @@ func (s *RuleStore) mutate(
 	return audit.WriteStandalone(ctx, s.pool, s.log, event, err)
 }
 
-func mapRule(row sqlcgen.AlertRule, recipient pgtype.UUID) Rule {
+func mapRule(
+	row sqlcgen.AlertRule,
+	recipient pgtype.UUID,
+	mask int32,
+	manage, missing bool,
+) Rule {
 	return Rule{
-		ID:      uuid.UUID(row.ID.Bytes),
-		Name:    row.Name,
-		Enabled: row.Enabled,
-		Scope:   mapScope(row.ScopeKind, row.ScopeIds),
-		Events:  row.Events,
+		ID: uuid.UUID(
+			row.ID.Bytes,
+		),
+		Actions:      auth.NewObjectActions(mask, manage),
+		OwnerMissing: missing,
+		Name:         row.Name,
+		Enabled:      row.Enabled,
+		Scope:        mapScope(row.ScopeKind, row.ScopeIds),
+		Events:       row.Events,
 		Recipient: uuid.UUID(
 			recipient.Bytes,
 		),
@@ -348,27 +403,22 @@ func lockVisibleRule(
 	ctx context.Context,
 	q *sqlcgen.Queries,
 	id uuid.UUID,
-) (sqlcgen.LockAlertRuleRow, error) {
-	row, err := q.LockAlertRule(ctx, dbRuleID(id))
-	if err != nil || row.AlertRule.ScopeKind != reportScope {
-		return row, err
+) (sqlcgen.GetAlertRuleRow, error) {
+	locked, err := q.LockAlertRule(ctx, dbRuleID(id))
+	if err == nil && locked.AlertRule.ScopeKind == reportScope {
+		_, err = q.LockAlertScopeReports(ctx, locked.AlertRule.ScopeIds)
 	}
 
-	_, err = q.LockAlertScopeReports(ctx, row.AlertRule.ScopeIds)
 	if err != nil {
-		return row, err
+		return sqlcgen.GetAlertRuleRow{}, err
 	}
 
-	// Для администратора сохраняем возможность удалить правило с исчезнувшим отчётом.
-	visible, err := q.AlertReportsVisible(
+	row, err := q.GetAlertRule(
 		ctx,
-		sqlcgen.AlertReportsVisibleParams{
-			Actor: ruleActor(ctx),
-			Ids:   row.AlertRule.ScopeIds,
-		},
+		sqlcgen.GetAlertRuleParams{ID: dbRuleID(id), Actor: ruleActor(ctx)},
 	)
-	if err == nil && !visible {
-		return row, pgx.ErrNoRows
+	if err == nil && row.Mask&4 == 0 {
+		err = auth.ErrPermissionDenied
 	}
 
 	return row, err

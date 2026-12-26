@@ -206,6 +206,11 @@ func selectAlerts(
 		matched:    len(rows) != 0,
 	}
 	for _, row := range rows {
+		// Приостановленное правило по-прежнему исключает резервную отправку.
+		if !row.Allowed {
+			continue
+		}
+
 		if event != recovered {
 			// UPSERT блокирует запись cooldown и при первом событии.
 			n, err := q.ReserveAlertCooldown(

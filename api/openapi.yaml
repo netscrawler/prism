@@ -1196,6 +1196,11 @@ paths:
   /api/v1/groups:
     get:
       operationId: listGroups
+      parameters:
+        - name: purpose
+          in: query
+          description: Только группы, все отчёты которых доступны для назначения оповещений.
+          schema: {type: string, enum: [alert]}
       summary: Список групп доступа
       description: >-
         Требуется право groups.read (роли admin и editor). Пагинации нет —
@@ -2465,6 +2470,82 @@ paths:
           $ref: "#/components/responses/Internal"
         "503":
           $ref: "#/components/responses/LDAPUnavailable"
+  /api/v1/alert-rules/{id}/access:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema: {type: string, format: uuid}
+    get:
+      operationId: getAlertRuleAccess
+      summary: Прочитать права на правило оповещений
+      description: Владельцу с manage_delivery или администратору. Ревизия прав не зависит от ревизии объекта.
+      security:
+        - cookieAuth: []
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Права и кандидаты для назначения
+          headers:
+            ETag:
+              $ref: "#/components/headers/ETag"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ObjectAccess"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/Internal"
+        "503":
+          $ref: "#/components/responses/LDAPUnavailable"
+    put:
+      operationId: setAlertRuleAccess
+      summary: Назначить права или передать правило оповещений
+      description: Владельцу с manage_delivery или администратору. Требуется If-Match прав. Передача сохраняет авторство.
+      security:
+        - cookieAuth: []
+          csrfToken: []
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/IfMatch"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ObjectAccessWrite"
+      responses:
+        "204":
+          description: Назначения сохранены
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/SharedEntityConflict"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "422":
+          $ref: "#/components/responses/UnprocessableEntity"
+        "428":
+          $ref: "#/components/responses/PreconditionRequired"
+        "500":
+          $ref: "#/components/responses/Internal"
+        "503":
+          $ref: "#/components/responses/LDAPUnavailable"
   /api/v1/alert-rules:
     get:
       operationId: listAlertRules
@@ -2556,7 +2637,7 @@ paths:
     get:
       operationId: getAlertRule
       summary: Получить правило алерта
-      description: Доступно editor и admin.
+      description: Администратору или редактору с просмотром объекта.
       security:
         - cookieAuth: []
         - bearerAuth: []
@@ -2578,7 +2659,7 @@ paths:
     put:
       operationId: saveAlertRule
       summary: Изменить правило алерта
-      description: Доступно admin и editor с manage_delivery. Настройки заменяются полностью.
+      description: Администратору или редактору с manage_delivery, просмотром и изменением объекта. Настройки заменяются полностью.
       security:
         - cookieAuth: []
           csrfToken: []
@@ -2619,7 +2700,7 @@ paths:
     delete:
       operationId: deleteAlertRule
       summary: Удалить правило алерта
-      description: Доступно admin и editor с manage_delivery.
+      description: Администратору или владельцу с manage_delivery, просмотром и изменением объекта.
       security:
         - cookieAuth: []
           csrfToken: []
@@ -2639,6 +2720,82 @@ paths:
           $ref: "#/components/responses/Internal"
         "503":
           $ref: "#/components/responses/LDAPUnavailable"
+  /api/v1/recipients/{id}/access:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema: {type: string, format: uuid}
+    get:
+      operationId: getRecipientAccess
+      summary: Прочитать права на получателя
+      description: Владельцу с manage_delivery или администратору. Ревизия прав не зависит от ревизии объекта.
+      security:
+        - cookieAuth: []
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Права и кандидаты для назначения
+          headers:
+            ETag:
+              $ref: "#/components/headers/ETag"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ObjectAccess"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/Internal"
+        "503":
+          $ref: "#/components/responses/LDAPUnavailable"
+    put:
+      operationId: setRecipientAccess
+      summary: Назначить права или передать получателя
+      description: Владельцу с manage_delivery или администратору. Требуется If-Match прав. Передача сохраняет авторство.
+      security:
+        - cookieAuth: []
+          csrfToken: []
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/IfMatch"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ObjectAccessWrite"
+      responses:
+        "204":
+          description: Назначения сохранены
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/SharedEntityConflict"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "422":
+          $ref: "#/components/responses/UnprocessableEntity"
+        "428":
+          $ref: "#/components/responses/PreconditionRequired"
+        "500":
+          $ref: "#/components/responses/Internal"
+        "503":
+          $ref: "#/components/responses/LDAPUnavailable"
   /api/v1/recipients:
     get:
       operationId: listRecipients
@@ -2648,6 +2805,10 @@ paths:
         - cookieAuth: []
         - bearerAuth: []
       parameters:
+        - name: purpose
+          in: query
+          description: Для выбора возвращаются только доступные для использования объекты без реквизитов.
+          schema: {type: string, enum: [use]}
         - $ref: "#/components/parameters/Limit"
         - $ref: "#/components/parameters/Offset"
         - $ref: "#/components/parameters/Q"
@@ -2663,7 +2824,9 @@ paths:
                       items:
                         type: array
                         items:
-                          $ref: "#/components/schemas/Recipient"
+                          oneOf:
+                            - $ref: "#/components/schemas/Recipient"
+                            - $ref: "#/components/schemas/RecipientChoice"
         "400":
           $ref: "#/components/responses/BadRequest"
         "401":
@@ -2728,7 +2891,7 @@ paths:
     get:
       operationId: getRecipient
       summary: Объект и места использования
-      description: Доступно editor и admin, включает архивные отчёты.
+      description: Администратору или редактору с просмотром объекта. Возвращает только видимые связи, включая архивные отчёты.
       security:
         - cookieAuth: []
         - bearerAuth: []
@@ -2759,7 +2922,7 @@ paths:
     put:
       operationId: saveRecipient
       summary: Изменить получателя
-      description: Доступно admin и editor с manage_delivery. Редактируемые поля заменяются полностью. Бизнес-ключ неизменяем. Правило алерта блокирует смену типа получателя на smb.
+      description: Администратору или редактору с manage_delivery, просмотром и изменением объекта. Редактируемые поля заменяются полностью. Бизнес-ключ неизменяем. Правило алерта блокирует смену типа получателя на smb.
       security:
         - cookieAuth: []
           csrfToken: []
@@ -2810,7 +2973,7 @@ paths:
     delete:
       operationId: deleteRecipient
       summary: Удалить получателя
-      description: Доступно admin и editor с manage_delivery. Объект с текущими зависимостями защищён от удаления.
+      description: Администратору или владельцу с manage_delivery, просмотром и изменением объекта. Объект с текущими зависимостями защищён от удаления.
       security:
         - cookieAuth: []
           csrfToken: []
@@ -2836,6 +2999,82 @@ paths:
           $ref: "#/components/responses/Internal"
         "503":
           $ref: "#/components/responses/LDAPUnavailable"
+  /api/v1/chats/{id}/access:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema: {type: string, format: uuid}
+    get:
+      operationId: getChatAccess
+      summary: Прочитать права на чат
+      description: Владельцу с manage_delivery или администратору. Ревизия прав не зависит от ревизии объекта.
+      security:
+        - cookieAuth: []
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Права и кандидаты для назначения
+          headers:
+            ETag:
+              $ref: "#/components/headers/ETag"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ObjectAccess"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/Internal"
+        "503":
+          $ref: "#/components/responses/LDAPUnavailable"
+    put:
+      operationId: setChatAccess
+      summary: Назначить права или передать чат
+      description: Владельцу с manage_delivery или администратору. Требуется If-Match прав. Передача сохраняет авторство.
+      security:
+        - cookieAuth: []
+          csrfToken: []
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/IfMatch"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ObjectAccessWrite"
+      responses:
+        "204":
+          description: Назначения сохранены
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/SharedEntityConflict"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "422":
+          $ref: "#/components/responses/UnprocessableEntity"
+        "428":
+          $ref: "#/components/responses/PreconditionRequired"
+        "500":
+          $ref: "#/components/responses/Internal"
+        "503":
+          $ref: "#/components/responses/LDAPUnavailable"
   /api/v1/chats:
     get:
       operationId: listChats
@@ -2845,6 +3084,10 @@ paths:
         - cookieAuth: []
         - bearerAuth: []
       parameters:
+        - name: purpose
+          in: query
+          description: Для выбора возвращаются только доступные для использования объекты без реквизитов.
+          schema: {type: string, enum: [use]}
         - $ref: "#/components/parameters/Limit"
         - $ref: "#/components/parameters/Offset"
         - $ref: "#/components/parameters/Q"
@@ -2860,7 +3103,9 @@ paths:
                       items:
                         type: array
                         items:
-                          $ref: "#/components/schemas/Chat"
+                          oneOf:
+                            - $ref: "#/components/schemas/Chat"
+                            - $ref: "#/components/schemas/ChatChoice"
         "400":
           $ref: "#/components/responses/BadRequest"
         "401":
@@ -2880,7 +3125,7 @@ paths:
     get:
       operationId: getChat
       summary: Объект и места использования
-      description: Доступно editor и admin, включает архивные отчёты.
+      description: Администратору или редактору с просмотром объекта. Возвращает только видимые связи, включая архивные отчёты.
       security:
         - cookieAuth: []
         - bearerAuth: []
@@ -2911,7 +3156,7 @@ paths:
     put:
       operationId: saveChat
       summary: Изменить чат
-      description: Доступно admin и editor с manage_delivery. Редактируемые поля заменяются полностью. Бизнес-ключ неизменяем.
+      description: Администратору или редактору с manage_delivery, просмотром и изменением объекта. Редактируемые поля заменяются полностью. Бизнес-ключ неизменяем.
       security:
         - cookieAuth: []
           csrfToken: []
@@ -2962,7 +3207,7 @@ paths:
     delete:
       operationId: deleteChat
       summary: Удалить чат
-      description: Доступно admin и editor с manage_delivery. Объект с текущими зависимостями защищён от удаления.
+      description: Администратору или владельцу с manage_delivery, просмотром и изменением объекта. Объект с текущими зависимостями защищён от удаления.
       security:
         - cookieAuth: []
           csrfToken: []
@@ -2996,7 +3241,7 @@ paths:
         schema: {type: string, format: uuid}
     get:
       operationId: listChatTopics
-      summary: Известные темы Telegram для editor и admin
+      summary: Известные темы Telegram для администратора или редактора с просмотром чата
       security:
         - cookieAuth: []
         - bearerAuth: []
@@ -3028,7 +3273,7 @@ paths:
           $ref: "#/components/responses/LDAPUnavailable"
     post:
       operationId: createChatTopic
-      summary: Создать тему Telegram для admin или editor с manage_delivery
+      summary: Создать тему Telegram для администратора или редактора с manage_delivery, просмотром и изменением чата
       security:
         - cookieAuth: []
           csrfToken: []
@@ -3078,6 +3323,82 @@ paths:
           $ref: "#/components/responses/Internal"
         "503":
           $ref: "#/components/responses/LDAPUnavailable"
+  /api/v1/crons/{id}/access:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema: {type: string, format: uuid}
+    get:
+      operationId: getCronAccess
+      summary: Прочитать права на расписание
+      description: Владельцу с manage_delivery или администратору. Ревизия прав не зависит от ревизии объекта.
+      security:
+        - cookieAuth: []
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Права и кандидаты для назначения
+          headers:
+            ETag:
+              $ref: "#/components/headers/ETag"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ObjectAccess"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/Internal"
+        "503":
+          $ref: "#/components/responses/LDAPUnavailable"
+    put:
+      operationId: setCronAccess
+      summary: Назначить права или передать расписание
+      description: Владельцу с manage_delivery или администратору. Требуется If-Match прав. Передача сохраняет авторство.
+      security:
+        - cookieAuth: []
+          csrfToken: []
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/IfMatch"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ObjectAccessWrite"
+      responses:
+        "204":
+          description: Назначения сохранены
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/SharedEntityConflict"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "422":
+          $ref: "#/components/responses/UnprocessableEntity"
+        "428":
+          $ref: "#/components/responses/PreconditionRequired"
+        "500":
+          $ref: "#/components/responses/Internal"
+        "503":
+          $ref: "#/components/responses/LDAPUnavailable"
   /api/v1/crons:
     get:
       operationId: listCrons
@@ -3087,6 +3408,10 @@ paths:
         - cookieAuth: []
         - bearerAuth: []
       parameters:
+        - name: purpose
+          in: query
+          description: Для выбора возвращаются только доступные для использования объекты без реквизитов.
+          schema: {type: string, enum: [use]}
         - $ref: "#/components/parameters/Limit"
         - $ref: "#/components/parameters/Offset"
         - $ref: "#/components/parameters/Q"
@@ -3102,7 +3427,9 @@ paths:
                       items:
                         type: array
                         items:
-                          $ref: "#/components/schemas/Cron"
+                          oneOf:
+                            - $ref: "#/components/schemas/Cron"
+                            - $ref: "#/components/schemas/CronChoice"
         "400":
           $ref: "#/components/responses/BadRequest"
         "401":
@@ -3167,7 +3494,7 @@ paths:
     get:
       operationId: getCron
       summary: Объект и места использования
-      description: Доступно editor и admin, включает архивные отчёты.
+      description: Администратору или редактору с просмотром объекта. Возвращает только видимые связи, включая архивные отчёты.
       security:
         - cookieAuth: []
         - bearerAuth: []
@@ -3198,7 +3525,7 @@ paths:
     put:
       operationId: saveCron
       summary: Изменить крон
-      description: Доступно admin и editor с manage_delivery. Редактируемые поля заменяются полностью. Бизнес-ключ неизменяем.
+      description: Администратору или редактору с manage_delivery, просмотром и изменением объекта. Редактируемые поля заменяются полностью. Бизнес-ключ неизменяем.
       security:
         - cookieAuth: []
           csrfToken: []
@@ -3249,7 +3576,7 @@ paths:
     delete:
       operationId: deleteCron
       summary: Удалить крон
-      description: Доступно admin и editor с manage_delivery. Объект с текущими зависимостями защищён от удаления.
+      description: Администратору или владельцу с manage_delivery, просмотром и изменением объекта. Объект с текущими зависимостями защищён от удаления.
       security:
         - cookieAuth: []
           csrfToken: []
@@ -3843,6 +4170,54 @@ paths:
           $ref: "#/components/responses/UnprocessableEntity"
         "428":
           $ref: "#/components/responses/PreconditionRequired"
+        "500":
+          $ref: "#/components/responses/Internal"
+        "503":
+          $ref: "#/components/responses/LDAPUnavailable"
+  /api/v1/reports/{id}/delivery-version:
+    get:
+      operationId: getDeliveryVersion
+      summary: Получить состав и версию назначений для ручной рассылки
+      description: Для активного отчёта с разрешением на ручной запуск. Включает пустой состав. Изменение назначения меняет версию.
+      security:
+        - cookieAuth: []
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: {type: string, format: uuid}
+      responses:
+        "200":
+          description: Безопасный состав адресатов
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [delivery_version, report_revision, recipients]
+                properties:
+                  delivery_version: {type: string, pattern: '^[a-f0-9]{64}$'}
+                  report_revision: {type: integer, minimum: 1}
+                  recipients:
+                    type: array
+                    items:
+                      type: object
+                      additionalProperties: false
+                      required: [name, type]
+                      properties:
+                        name: {type: string}
+                        type: {type: string, enum: [tg, max, email, smb]}
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/SharedEntityConflict"
         "500":
           $ref: "#/components/responses/Internal"
         "503":
@@ -5949,7 +6324,7 @@ components:
           ids: {minItems: 1}
     AlertRuleSettings:
       type: object
-      required: [name, enabled, scope, events, recipient]
+      required: [name, enabled, scope, events]
       properties:
         name: {type: string, minLength: 1, maxLength: 128}
         enabled: {type: boolean}
@@ -5968,16 +6343,54 @@ components:
     AlertRuleInput:
       allOf:
         - $ref: "#/components/schemas/AlertRuleSettings"
+        - type: object
+          required: [recipient]
+          properties:
+            recipient: {type: string, format: uuid}
       unevaluatedProperties: false
     AlertRule:
       allOf:
         - $ref: "#/components/schemas/AlertRuleSettings"
         - type: object
-          required: [id, revision, cooldown_minutes]
+          required: [id, revision, cooldown_minutes, actions, owner_missing]
           properties:
+            actions:
+              $ref: "#/components/schemas/ObjectActions"
+            owner_missing: {type: boolean, description: До назначения владельца оповещения приостановлены.}
             id: {type: string, format: uuid}
             revision: {type: integer, minimum: 1}
       unevaluatedProperties: false
+    RecipientChoice:
+      type: object
+      additionalProperties: false
+      required: [id, actions, name, type, available]
+      properties:
+        id: {type: string, format: uuid}
+        actions: {$ref: "#/components/schemas/ObjectActions"}
+        name: {type: string}
+        type: {type: string, enum: [tg, max, email, smb]}
+        available: {type: boolean}
+    ChatChoice:
+      type: object
+      additionalProperties: false
+      required: [id, actions, channel, active]
+      properties:
+        id: {type: string, format: uuid}
+        actions: {$ref: "#/components/schemas/ObjectActions"}
+        title: {type: [string, "null"]}
+        channel: {type: string, enum: [tg, max]}
+        active: {type: boolean}
+        membership: {type: string, enum: [member, left, unknown]}
+    CronChoice:
+      type: object
+      additionalProperties: false
+      required: [id, actions, name, enabled, event_type]
+      properties:
+        id: {type: string, format: uuid}
+        actions: {$ref: "#/components/schemas/ObjectActions"}
+        name: {type: string}
+        enabled: {type: boolean}
+        event_type: {type: integer, enum: [0, 1]}
     SharedEntityReport:
       type: object
       required: [id, name, archived]
@@ -5989,6 +6402,8 @@ components:
       type: object
       required: [reports]
       properties:
+        incomplete: {type: boolean}
+        alert_rule_ids: {type: array, items: {type: string, format: uuid}}
         reports:
           type: array
           items:
@@ -6068,8 +6483,10 @@ components:
         event_type: {type: integer, enum: [0, 1]}
     Recipient:
       type: object
-      required: [id, revision, name, type]
+      required: [actions, id, revision, name, type]
       properties:
+        actions:
+          $ref: "#/components/schemas/ObjectActions"
         name: {type: string}
         type: {type: string, enum: [tg, max, email, smb]}
         chat_id: {type: [string, "null"], format: uuid}
@@ -6095,8 +6512,10 @@ components:
             $ref: "#/components/schemas/SharedEntityReport"
     Chat:
       type: object
-      required: [id, revision, chat_id, channel, type, active, membership]
+      required: [actions, id, revision, chat_id, channel, type, active, membership]
       properties:
+        actions:
+          $ref: "#/components/schemas/ObjectActions"
         chat_id: {type: string, pattern: '^-?[0-9]+$'}
         channel: {type: string, enum: [tg, max]}
         type: {type: string, minLength: 1, maxLength: 50}
@@ -6126,8 +6545,10 @@ components:
         state: {type: string, enum: [pending, applied, error]}
     Cron:
       type: object
-      required: [id, revision, name, cron, enabled, event_type, next_runs, scheduler]
+      required: [actions, id, revision, name, cron, enabled, event_type, next_runs, scheduler]
       properties:
+        actions:
+          $ref: "#/components/schemas/ObjectActions"
         name: {type: string}
         cron: {type: string}
         description: {type: [string, "null"]}

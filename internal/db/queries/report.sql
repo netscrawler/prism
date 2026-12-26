@@ -99,12 +99,14 @@ select
     c.type as chat_type,
     c.description as chat_description,
     c.is_active as chat_is_active,
-    c.ch_type as chat_ch_type
+    c.ch_type as chat_ch_type,
+    (sqlc.narg(bot_actor)::uuid is not null and (delivery_permissions(rc.public_id,sqlc.narg(bot_actor)::uuid)&1)=0)::boolean as hide_recipient,
+    (sqlc.narg(bot_actor)::uuid is not null and (delivery_permissions(c.public_id,sqlc.narg(bot_actor)::uuid)&1)=0)::boolean as hide_chat
 from report_recipients rr
 join recipients rc on rc.id = rr.recipient_id
 left join chats c on c.id = rc.chat_id
 left join email_templates e on e.id = rc.email_id
-where rr.report_id = $1;
+where rr.report_id = sqlc.arg(report_id);
 
 -- name: LockRunRecipientsAndChats :many
 select coalesce(c.id, 0)::int as chat_id
@@ -119,8 +121,10 @@ left join lateral (select id from chats where id = rc.chat_id for share) c on tr
 order by rc.id;
 
 -- name: ListReportLinkedCrons :many
-select c.cron as cron, c.name as name
+select c.cron as cron, c.name as name,
+       ((delivery_permissions(c.public_id,sqlc.arg(actor)::uuid)&1)<>0)::boolean as visible
 from report_crons rc
 left join crons c on c.id = rc.cron_id
 left join reports r on rc.report_id = r.id
-where c.is_active = true and r.name = $1 and not r.archived;
+where c.is_active = true and r.name = sqlc.arg(name) and not r.archived
+  and (report_permissions(r.id,sqlc.arg(actor)::uuid)&7)=7;

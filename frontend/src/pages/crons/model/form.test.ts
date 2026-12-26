@@ -44,6 +44,7 @@ it.each([0, 1] as const)(
       ...original,
       id: '1',
       revision: 2,
+      actions: { view: true, edit: true, use: true, manage: true },
       next_runs: [],
       scheduler: { state: 'applied', desired_revision: 3, applied_revision: 3 },
     });

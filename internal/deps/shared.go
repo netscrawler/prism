@@ -17,7 +17,10 @@ func RecipientsUsingChat(
 	q *sqlcgen.Queries,
 	id int32,
 ) ([]sqlcgen.ListRecipientsUsingChatRow, error) {
-	rows, err := q.ListRecipientsUsingChat(ctx, &id)
+	rows, err := q.ListRecipientsUsingChat(
+		ctx,
+		sqlcgen.ListRecipientsUsingChatParams{Actor: actor(ctx), ChatID: &id},
+	)
 	if err != nil {
 		return nil, fmt.Errorf("list recipients using chat: %w", err)
 	}
@@ -62,7 +65,7 @@ func ReportsUsingRecipient(
 	return rows, nil
 }
 
-// AlertRulesUsingRecipient возвращает ID правил алертов, включая отключённые.
+// AlertRulesUsingRecipient возвращает видимые ID правил и признак скрытых ссылок.
 func AlertRulesUsingRecipient(
 	ctx context.Context,
 	q *sqlcgen.Queries,
@@ -90,7 +93,7 @@ func AlertRulesUsingRecipient(
 		}
 	}
 
-	return ids, len(rows) > 0, nil
+	return ids, len(rows) > len(ids), nil
 }
 
 // ReportsUsingCron возвращает отчёты, включая архивные, со ссылкой на крон.

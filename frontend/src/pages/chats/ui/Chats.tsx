@@ -1,15 +1,15 @@
-import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowLeft, LoaderCircle, Trash2 } from 'lucide-react';
-import { useContext, useLayoutEffect, useRef, useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
+import { LoaderCircle, Trash2 } from 'lucide-react';
+import { useRef, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router';
 import { can, useSessionState } from '../../../entities/session';
 import { remainingFailure, type Chat, type ChatInput } from '../../../shared/api';
 import { membershipState } from '../../../shared/recipients';
-import { linkTo, UnsavedResourceContext, usePageError } from '../../../shared/routes';
+import { linkTo, usePageError } from '../../../shared/routes';
 import { CommandError } from '../../../shared/ui/CommandError';
 import { Confirm } from '../../../shared/ui/Confirm';
 import { SharedEntityReports } from '../../../shared/ui/Reports';
-import { ActionBar } from '../../../shared/ui/ActionBar';
+import { SourceSettings, useSourceQuery, useDeliveryCard } from '../../../widgets/resource-access';
 import styles from '../../../shared/ui/Resource.module.css';
 import { ResourceList } from '../../../widgets/resource-list';
 import {
@@ -29,7 +29,7 @@ export function Chats({ id }: { id?: string }) {
   return (
     <section className={styles.page} hidden={!active}>
       {id ? (
-        <Card id={id} writable={writable} />
+        <Card key={id} id={id} writable={writable} />
       ) : (
         <ResourceList section="chats" admin={writable} read={readChats} />
       )}
@@ -37,32 +37,44 @@ export function Chats({ id }: { id?: string }) {
   );
 }
 
-function Card({ id, writable }: { id: string; writable: boolean }) {
+function Card({ id, writable: allowed }: { id: string; writable: boolean }) {
   const { state: session, version } = useSessionState();
   const active = session.status === 'authenticated';
   const { state } = useLocation();
   const navigate = useNavigate();
   const client = useQueryClient();
-  const mounted = useRef<HTMLDivElement>(null);
-  const [draft, setDraft] = useState<{ base?: Target; input: ChatInput }>();
-  const [failure, setFailure] = useState<Failure>();
-  const [saved, setSaved] = useState<Chat>();
-  const [checking, setChecking] = useState(false);
+  const mounted = useRef<HTMLElement>(null);
   const [busy, setBusy] = useState(false);
-  const [confirm, setConfirm] = useState(false);
   const [validate, setValidate] = useState(false);
-  const detail = useQuery({
-    queryKey: ['chat', version, id],
-    queryFn: ({ signal }) => readChat(id, signal),
-    enabled: active,
-    retry: false,
-    gcTime: 0,
-    staleTime: Infinity,
-  });
+  const detailKey = ['chat', version, id];
+  const detail = useSourceQuery(detailKey, active, (signal) => readChat(id, signal));
   const error = detail.error;
   const pending = busy || detail.isFetching;
-  const chat = saved && (detail.isFetching || detail.error) ? saved : detail.data?.chat;
-  const base = draft?.base?.chat ?? chat;
+  const {
+    item: chat,
+    writable,
+    readOnlyReason,
+    manage,
+    resetDetail,
+    deniedWrite,
+    draft,
+    setDraft,
+    failure,
+    setFailure,
+    saved,
+    setSaved,
+    checking,
+    setChecking,
+    confirm,
+    setConfirm,
+  } = useDeliveryCard<Chat, { base?: Target; input: ChatInput }>(
+    'чата',
+    detailKey,
+    detail,
+    detail.data?.chat,
+    allowed,
+  );
+  const base = chat && (draft?.base?.chat ?? chat);
   usePageError(!base && detail.error);
   const membership = chat?.membership ?? 'unknown';
   const { Icon: MembershipIcon, label } = membershipState(membership);
@@ -70,13 +82,14 @@ function Card({ id, writable }: { id: string; writable: boolean }) {
   const conflict = checking || !!(draft?.base && draft.base.etag !== detail.data?.etag);
   const blocked = pending || !!error || conflict || !chat;
   const usage = chat?.usages;
-  const used = !!(usage?.recipients.length || usage?.reports.length || usage?.run_ids?.length);
-  const canDelete = !!usage && !used && !draft && !blocked;
-  const [, setResource] = useContext(UnsavedResourceContext);
-  useLayoutEffect(() => {
-    setResource(draft ? 'чата' : '');
-    return () => setResource('');
-  }, [draft, setResource]);
+  const used = !!(
+    usage?.incomplete ||
+    usage?.recipients.length ||
+    usage?.reports.length ||
+    usage?.run_ids?.length
+  );
+  const canDelete = manage && !!usage && !used && !draft && !blocked;
+
   const back = () => (state?.fromChats ? navigate(-1) : navigate('/chats', { replace: true }));
   const issues = issuesFor(input, validate, failure);
   function change(next: ChatInput) {
@@ -117,6 +130,7 @@ function Card({ id, writable }: { id: string; writable: boolean }) {
       const uncertain = !problem.status || problem.status >= 500;
       if (uncertain) refresh();
       if (!mounted.current) return;
+      if (deniedWrite(problem)) return;
       setFailure(problem);
       if (
         uncertain ||
@@ -132,16 +146,21 @@ function Card({ id, writable }: { id: string; writable: boolean }) {
     }
   }
   return (
-    <div ref={mounted}>
-      <ActionBar>
-        <button onClick={() => void back()} disabled={busy}>
-          <ArrowLeft size={15} aria-hidden />К чатам
-        </button>
-      </ActionBar>
-      <header className={styles.row}>
-        <h2>{chat?.title || 'Чат'}</h2>
-        {chat && <span>Ревизия {chat.revision}</span>}
-      </header>
+    <SourceSettings
+      resource="chat"
+      onReset={resetDetail}
+      item={chat}
+      allowManage={allowed}
+      busy={pending || !!error}
+      backDisabled={busy}
+      back={() => void back()}
+      heading={
+        <header ref={mounted} className={styles.row}>
+          <h2>{chat?.title || 'Чат'}</h2>
+          {chat && <span>Ревизия {chat.revision}</span>}
+        </header>
+      }
+    >
       {pending && (
         <p role="status">
           <LoaderCircle size={15} aria-hidden /> {busy ? 'Выполняем запрос…' : 'Загружаем данные…'}
@@ -158,7 +177,7 @@ function Card({ id, writable }: { id: string; writable: boolean }) {
       {base && (
         <div className={styles.columns}>
           <section>
-            {!writable && <p>Только просмотр. Для изменений нужно право управления рассылками.</p>}
+            {!writable && <p>{readOnlyReason}</p>}
             {failure && <CommandError failure={failure} />}
             <p className={membership !== 'member' ? styles.warning : undefined}>
               <MembershipIcon size={15} aria-hidden /> {label}
@@ -224,22 +243,12 @@ function Card({ id, writable }: { id: string; writable: boolean }) {
                 ))}
               </ul>
             ) : (
-              <p>Нет связанных получателей.</p>
+              <p>
+                {usage.incomplete ? 'Нет доступных получателей.' : 'Нет связанных получателей.'}
+              </p>
             )}
-            <h3>Связанные отчёты</h3>
-            <SharedEntityReports reports={usage?.reports} />
-            {usage?.run_ids?.map((run) => (
-              <Link key={run} to={linkTo('/runs/:id', { id: run })}>
-                Запуск {run}
-              </Link>
-            ))}
-            {saved?.affected_reports && (
-              <>
-                <h3>Затронутые отчёты</h3>
-                <SharedEntityReports reports={saved.affected_reports} />
-              </>
-            )}
-            {writable && (
+            <SharedEntityReports item={chat} saved={saved} />
+            {manage && (
               <>
                 {used && (
                   <p>Правки повлияют на будущие доставки. Пока есть связи, удалить чат нельзя.</p>
@@ -257,7 +266,7 @@ function Card({ id, writable }: { id: string; writable: boolean }) {
           </aside>
         </div>
       )}
-      {confirm && chat && (
+      {confirm && manage && chat && (
         <Confirm
           title="Удалить чат?"
           action="Удалить чат"
@@ -271,6 +280,6 @@ function Card({ id, writable }: { id: string; writable: boolean }) {
           восстановления.
         </Confirm>
       )}
-    </div>
+    </SourceSettings>
   );
 }

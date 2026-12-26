@@ -128,6 +128,10 @@ var routeRoles = map[string]map[string]bool{
 	"POST /api/v1/reports": {
 		auth.RoleAdmin: true, auth.RoleEditor: true,
 	},
+	"GET /api/v1/reports/{id}/delivery-version": {
+		auth.RoleAdmin:  true,
+		auth.RoleEditor: true,
+	},
 	"POST /api/v1/reports/{id}/runs": {
 		auth.RoleAdmin: true, auth.RoleEditor: true, auth.RoleViewer: true,
 	},
@@ -310,6 +314,14 @@ var routeRoles = map[string]map[string]bool{
 		auth.RoleAdmin:  true,
 		auth.RoleEditor: true,
 	},
+	"GET /api/v1/recipients/{id}/access":  deliveryWriteRoles,
+	"PUT /api/v1/recipients/{id}/access":  deliveryWriteRoles,
+	"GET /api/v1/chats/{id}/access":       deliveryWriteRoles,
+	"PUT /api/v1/chats/{id}/access":       deliveryWriteRoles,
+	"GET /api/v1/crons/{id}/access":       deliveryWriteRoles,
+	"PUT /api/v1/crons/{id}/access":       deliveryWriteRoles,
+	"GET /api/v1/alert-rules/{id}/access": deliveryWriteRoles,
+	"PUT /api/v1/alert-rules/{id}/access": deliveryWriteRoles,
 	"GET /api/v1/recipients/{id}": {
 		auth.RoleAdmin:  true,
 		auth.RoleEditor: true,

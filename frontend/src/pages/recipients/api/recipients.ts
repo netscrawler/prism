@@ -10,6 +10,7 @@ import {
   readError,
   saveRecipient,
   type Recipient,
+  type RecipientChoice,
   type RecipientInput,
   type ListRecipientsData,
 } from '../../../shared/api';
@@ -21,7 +22,9 @@ export async function readRecipients(
 ): Promise<{ items: Recipient[]; total: number }> {
   const result = await listRecipients({ query, signal });
   if (!result.data) throw readError(result);
-  return result.data;
+  const rows: (Recipient | RecipientChoice)[] = result.data.items;
+  const items = rows.filter((item): item is Recipient => 'revision' in item && item.actions?.view);
+  return { items, total: result.data.total };
 }
 
 export async function readRecipient(id: string, signal: AbortSignal) {
@@ -36,10 +39,10 @@ export type Target = Awaited<ReturnType<typeof readRecipient>>;
 export type Failure = ReturnType<typeof apiError>;
 
 export async function findRecipient(name: string, signal: AbortSignal) {
-  const rows = await pages<Recipient>((query) =>
+  const rows = await pages<Pick<Recipient, 'id' | 'name' | 'actions'>>((query) =>
     listRecipients({ query: { ...query, q: name }, signal }),
   );
-  return rows.find((item) => item.name === name)?.id ?? null;
+  return rows.find((item) => item.actions?.view && item.name === name)?.id ?? null;
 }
 
 function mutation({ recipient, etag }: Target) {

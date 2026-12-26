@@ -12,7 +12,8 @@ on conflict (chat_id, thread_id) do update set
 -- name: ListTelegramTopics :many
 select t.thread_id, t.name, t.closed
 from telegram_topics t join chats c on c.id = t.chat_id
-where c.public_id = $1 and c.ch_type = 'tg' and t.name <> ''
+where c.public_id = sqlc.arg(public_id) and c.ch_type = 'tg' and t.name <> ''
+  and delivery_permissions(c.public_id,sqlc.arg(actor)::uuid) & 1 <> 0
 order by t.name, t.thread_id;
 
 -- name: LockOpenTelegramTopic :one

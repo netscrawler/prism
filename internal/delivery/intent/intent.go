@@ -32,6 +32,7 @@ type run struct {
 	q            *sqlcgen.Queries
 	id           uuid.UUID
 	recipientIDs []int32
+	destinations *Destinations
 	location     *time.Location
 	err          error
 	confirmed    int
@@ -57,6 +58,7 @@ func WithRun(
 	q *sqlcgen.Queries,
 	id uuid.UUID,
 	recipientIDs []int32,
+	destinations *Destinations,
 	location *time.Location,
 ) context.Context {
 	return context.WithValue(
@@ -66,6 +68,7 @@ func WithRun(
 			q:            q,
 			id:           id,
 			recipientIDs: recipientIDs,
+			destinations: destinations,
 			location:     format.ReportLocation(location),
 		},
 	)
@@ -106,6 +109,19 @@ func WithRecipient(
 		if r.RemotePath != nil {
 			d.target.Addresses = []string{*r.RemotePath}
 		}
+	}
+
+	if journal.destinations != nil {
+		ctx = guard.WithDestinationCheck(ctx, func(ctx context.Context) error {
+			err := journal.destinations.check(ctx, journal.q, d.id, r)
+			if err != nil && !errors.Is(err, errChanged) {
+				journal.err = fmt.Errorf("%w: %w", ErrJournal, err)
+
+				return journal.err
+			}
+
+			return err
+		})
 	}
 
 	return context.WithValue(ctx, recipientKey{}, d)
@@ -169,6 +185,9 @@ func track(
 	}
 
 	err := guard.Check(ctx)
+	if err == nil {
+		err = guard.CheckDestination(ctx)
+	}
 
 	var externalIDs []string
 

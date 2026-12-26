@@ -30,7 +30,7 @@ func TestPostgresConfirmedMessagesPersistCleanupWithDelivery(t *testing.T) {
 	location, err := time.LoadLocation("Europe/Moscow")
 	require.NoError(t, err)
 
-	ctx = WithRun(ctx, sqlcgen.New(pool), id, nil, location)
+	ctx = WithRun(ctx, sqlcgen.New(pool), id, nil, nil, location)
 
 	sentAt := time.Date(2026, 12, 16, 20, 59, 0, 0, time.UTC)
 

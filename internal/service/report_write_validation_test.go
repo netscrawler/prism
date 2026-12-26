@@ -182,7 +182,8 @@ func TestReportWriteValidationReferences(t *testing.T) {
 			path: "/crons/0", code: "invalid_cron",
 			expect: func(pool pgxmock.PgxPoolIface) {
 				pool.ExpectQuery("LockReportCron.*for share").WithArgs("daily").
-					WillReturnRows(pgxmock.NewRows([]string{"id", "cron"}).AddRow(int32(1), "not cron"))
+					WillReturnRows(pgxmock.NewRows([]string{"id", "cron", "public_id"}).AddRow(int32(1), "not cron", pgtype.UUID{}))
+				pool.ExpectQuery("CheckDeliveryUse").WithArgs(pgxmock.AnyArg(), pgxmock.AnyArg()).WillReturnRows(pgxmock.NewRows([]string{"allowed"}).AddRow(true))
 			},
 		},
 		{
@@ -203,7 +204,8 @@ func TestReportWriteValidationReferences(t *testing.T) {
 				pool.ExpectQuery("LockReportChatChannel.*for share").WithArgs(int32(12)).
 					WillReturnRows(pgxmock.NewRows([]string{"ch_type"}).AddRow("tg"))
 				pool.ExpectQuery("LockReportCron.*for share").WithArgs("daily").
-					WillReturnRows(pgxmock.NewRows([]string{"id", "cron"}).AddRow(int32(31), "0 9 * * *"))
+					WillReturnRows(pgxmock.NewRows([]string{"id", "cron", "public_id"}).AddRow(int32(31), "0 9 * * *", pgtype.UUID{}))
+				pool.ExpectQuery("CheckDeliveryUse").WithArgs(pgxmock.AnyArg(), pgxmock.AnyArg()).WillReturnRows(pgxmock.NewRows([]string{"allowed"}).AddRow(true))
 			},
 			refs: store.ReportReferences{RecipientIDs: []int32{11}, CronIDs: []int32{31}},
 		},
@@ -327,7 +329,10 @@ func TestReportWriteValidationDoesNotExecute(t *testing.T) {
 
 func expectReportRecipient(pool pgxmock.PgxPoolIface) {
 	pool.ExpectQuery("LockReportRecipient.*for share").WithArgs("ops").
-		WillReturnRows(pgxmock.NewRows([]string{"id", "type", "chat_id", "email_id", "remote_path"}).
-			AddRow(int32(11), new("tg"), new(int32(12)), (*int32)(nil), (*string)(nil)),
+		WillReturnRows(pgxmock.NewRows([]string{"id", "type", "chat_id", "email_id", "remote_path", "public_id"}).
+			AddRow(int32(11), new("tg"), new(int32(12)), (*int32)(nil), (*string)(nil), pgtype.UUID{}),
 		)
+	pool.ExpectQuery("CheckDeliveryUse").
+		WithArgs(pgxmock.AnyArg(), pgxmock.AnyArg()).
+		WillReturnRows(pgxmock.NewRows([]string{"allowed"}).AddRow(true))
 }

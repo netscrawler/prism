@@ -128,6 +128,10 @@ func (d *Delivery) ToggleCron(
 		return err
 	}
 
+	if !cron.Actions.Edit {
+		return auth.ErrPermissionDenied
+	}
+
 	if cron.Revision != revision {
 		return &shareddelivery.RevisionConflictError{Current: cron.Revision}
 	}

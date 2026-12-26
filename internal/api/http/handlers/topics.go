@@ -25,10 +25,10 @@ type TopicForum interface {
 func (h *SharedEntitiesHandler) topicAccess(
 	ctx context.Context,
 	chat int64,
-	member bool,
+	member, edit bool,
 ) string {
 	p, _ := auth.PrincipalFrom(ctx)
-	if !auth.HasPerm(p, auth.PermManageDelivery) {
+	if !edit || !auth.HasPerm(p, auth.PermManageDelivery) {
 		return "forbidden"
 	}
 
@@ -64,7 +64,7 @@ func (h *SharedEntitiesHandler) ListTopics(
 
 	ctx := r.Context()
 
-	chat, member, err := h.store.TopicChat(ctx, id)
+	chat, member, edit, err := h.store.TopicChat(ctx, id)
 	if err != nil {
 		h.writeError(w, r, shareddelivery.Chat, id, err)
 
@@ -81,7 +81,7 @@ func (h *SharedEntitiesHandler) ListTopics(
 	respondJSON(w, r, h.log, http.StatusOK, dto.TopicList{
 		Items:    topics,
 		Complete: false,
-		Creation: h.topicAccess(ctx, chat, member),
+		Creation: h.topicAccess(ctx, chat, member, edit),
 	}, "write telegram topics")
 }
 
@@ -92,6 +92,17 @@ func (h *SharedEntitiesHandler) CreateTopic(
 ) {
 	id, ok := common.PathUUID(w, r, common.PathID)
 	if !ok {
+		return
+	}
+
+	if err := h.store.CheckWrite(
+		r.Context(),
+		shareddelivery.Chat,
+		id,
+		false,
+	); err != nil {
+		h.writeError(w, r, shareddelivery.Chat, id, err)
+
 		return
 	}
 
@@ -164,12 +175,12 @@ func (h *SharedEntitiesHandler) createTopic(
 		return result, err
 	}
 
-	chat, member, err := h.store.TopicChat(ctx, id)
+	chat, member, edit, err := h.store.TopicChat(ctx, id)
 	if err != nil {
 		return nil, err
 	}
 
-	switch reason := h.topicAccess(ctx, chat, member); reason {
+	switch reason := h.topicAccess(ctx, chat, member, edit); reason {
 	case "allowed":
 	case "unavailable":
 		return nil, httplib.NewHTTPError(

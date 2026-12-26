@@ -52,7 +52,8 @@ func writeChat(
 	}
 
 	if input.Channel != *before.Channel {
-		if usage.Recipients != nil && len(*usage.Recipients) != 0 {
+		if usage.Incomplete ||
+			(usage.Recipients != nil && len(*usage.Recipients) != 0) {
 			return &ValidationError{Fields: []FieldError{
 				{
 					Path:    "/channel",
@@ -149,6 +150,13 @@ func writeRecipient(
 		}
 	}
 
+	// При правке без просмотра чата не сбрасываем скрытую тему.
+	if sameChat(before, input) &&
+		before.ThreadID == nil &&
+		input.ThreadID == nil {
+		input.ThreadID = before.hiddenThread
+	}
+
 	var emailID *int32
 
 	if input.Email != nil {
@@ -209,8 +217,12 @@ func writeRecipient(
 
 // Старая пара допустима даже при неполном списке тем.
 func sameTopic(before *storedEntity, input RecipientInput) bool {
-	if before == nil || before.ChatID == nil || before.ThreadID == nil ||
-		*before.ThreadID != *input.ThreadID {
+	return sameChat(before, input) && before.ThreadID != nil &&
+		*before.ThreadID == *input.ThreadID
+}
+
+func sameChat(before *storedEntity, input RecipientInput) bool {
+	if before == nil || before.ChatID == nil || input.ChatID == nil {
 		return false
 	}
 

@@ -6,6 +6,7 @@ import {
   readError,
   saveChat,
   type Chat,
+  type ChatChoice,
   type ChatInput,
   type ListChatsData,
 } from '../../../shared/api';
@@ -17,7 +18,9 @@ export async function readChats(
 ): Promise<{ items: Chat[]; total: number }> {
   const result = await listChats({ query, signal });
   if (!result.data) throw readError(result);
-  return result.data;
+  const rows: (Chat | ChatChoice)[] = result.data.items;
+  const items = rows.filter((item): item is Chat => 'revision' in item && item.actions?.view);
+  return { items, total: result.data.total };
 }
 
 export async function readChat(id: string, signal: AbortSignal) {

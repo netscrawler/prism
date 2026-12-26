@@ -49,6 +49,13 @@ func TestPostgresReportWrite(t *testing.T) {
 	`, uuid.New())
 	require.NoError(t, err)
 
+	_, err = f.pool.Exec(
+		t.Context(),
+		"update delivery_access set owner_id=$1 where resource in ('recipient','cron')",
+		f.actor.AccountID,
+	)
+	require.NoError(t, err)
+
 	withLinks := strings.Replace(
 		reportWriteBody,
 		`"nodes":[`,

@@ -2,6 +2,7 @@
 package shareddelivery
 
 import (
+	"prism/internal/auth"
 	"prism/internal/models"
 
 	"github.com/google/uuid"
@@ -60,8 +61,10 @@ type WriteInput struct {
 
 // Entity содержит данные справочника и публичное состояние расписания для ЛК.
 type Entity struct {
+	Actions                 auth.ObjectActions      `json:"actions"`
+	Available               *bool                   `json:"available,omitempty"`
 	ID                      uuid.UUID               `json:"id"`
-	Revision                int64                   `json:"revision"`
+	Revision                int64                   `json:"revision,omitzero"`
 	Name                    *string                 `json:"name,omitzero"`
 	Type                    *string                 `json:"type,omitzero"`
 	ChatID                  *string                 `json:"chat_id,omitzero"`
@@ -95,8 +98,10 @@ type RecipientRef struct {
 
 // Usage содержит прямые и транзитивные ссылки на общую сущность.
 type Usage struct {
-	hiddenReports bool
-	Reports       []Report        `json:"reports"`
-	Recipients    *[]RecipientRef `json:"recipients,omitzero"`
-	RunIDs        []uuid.UUID     `json:"run_ids,omitempty"`
+	hiddenRules  bool
+	AlertRuleIDs []uuid.UUID     `json:"alert_rule_ids,omitempty"`
+	Incomplete   bool            `json:"incomplete"`
+	Reports      []Report        `json:"reports"`
+	Recipients   *[]RecipientRef `json:"recipients,omitzero"`
+	RunIDs       []uuid.UUID     `json:"run_ids,omitempty"`
 }

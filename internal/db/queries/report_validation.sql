@@ -1,5 +1,5 @@
 -- name: LockReportRecipient :one
-select id, type, chat_id, email_id, remote_path from recipients where name = $1 for share;
+select id, type, chat_id, email_id, remote_path, public_id from recipients where name = $1 for share;
 
 -- name: LockReportChatChannel :one
 select ch_type from chats where id = $1 for share;
@@ -8,7 +8,7 @@ select ch_type from chats where id = $1 for share;
 select dest from email_templates where id = $1 for share;
 
 -- name: LockReportCron :one
-select id, cron from crons where name = $1 for share;
+select id, cron, public_id from crons where name = $1 for share;
 
 -- name: LockReportSecret :one
 select s.id, s.host, coalesce(c.properties->>'base_url','')::text as base_url

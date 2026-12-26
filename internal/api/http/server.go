@@ -203,6 +203,11 @@ func New(
 		r.Use(session...)
 		registerAuditRoutes(r, webDeps.Audit)
 		r.Get(
+			"/reports/{id}/delivery-version",
+			auth.PermReportsWrite,
+			webDeps.Runs.DeliveryVersion,
+		)
+		r.Get(
 			"/system/status",
 			auth.PermSystemStatusRead,
 			webDeps.SystemStatus,
@@ -473,6 +478,16 @@ func registerSharedEntityRoutes(
 		detail := resource.path + "/{id}"
 		r.Get(resource.path, auth.PermSharedEntitiesRead, h.List(resource.kind))
 		r.Get(detail, auth.PermSharedEntitiesRead, h.Get(resource.kind))
+		r.Get(
+			detail+"/access",
+			auth.PermManageDelivery,
+			h.Access(resource.kind),
+		)
+		r.Put(
+			detail+"/access",
+			auth.PermManageDelivery,
+			h.Access(resource.kind),
+		)
 
 		if resource.kind != shareddelivery.Chat {
 			r.Post(
@@ -495,6 +510,8 @@ func RegisterAlertRuleRoutes(
 
 	r.Get(list, auth.PermSharedEntitiesRead, h.List)
 	r.Get(detail, auth.PermSharedEntitiesRead, h.Get)
+	r.Get(detail+"/access", auth.PermManageDelivery, h.Access)
+	r.Put(detail+"/access", auth.PermManageDelivery, h.Access)
 	r.Post(list, auth.PermManageDelivery, h.Create)
 	r.Put(detail, auth.PermManageDelivery, h.Update)
 	r.Delete(detail, auth.PermManageDelivery, h.Delete)

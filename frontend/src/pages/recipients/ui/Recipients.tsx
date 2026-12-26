@@ -1,14 +1,14 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowLeft, LoaderCircle, Trash2 } from 'lucide-react';
-import { useContext, useLayoutEffect, useRef, useState } from 'react';
+import { LoaderCircle, Trash2 } from 'lucide-react';
+import { useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useNavigationType } from 'react-router';
 import { can, useSessionState } from '../../../entities/session';
 import { remainingFailure, type Recipient } from '../../../shared/api';
-import { linkTo, UnsavedResourceContext, usePageError } from '../../../shared/routes';
+import { linkTo, usePageError } from '../../../shared/routes';
 import { CommandError } from '../../../shared/ui/CommandError';
 import { Confirm } from '../../../shared/ui/Confirm';
 import { SharedEntityReports } from '../../../shared/ui/Reports';
-import { ActionBar } from '../../../shared/ui/ActionBar';
+import { SourceSettings, useSourceQuery, useDeliveryCard } from '../../../widgets/resource-access';
 import styles from '../../../shared/ui/Resource.module.css';
 import { ResourceList } from '../../../widgets/resource-list';
 import {
@@ -30,7 +30,7 @@ export function Recipients({ id }: { id?: string }) {
   return (
     <section className={styles.page} hidden={!active}>
       {id ? (
-        <Card id={id} writable={writable} />
+        <Card key={id} id={id} writable={writable} />
       ) : (
         <ResourceList section="recipients" admin={writable} read={readRecipients} />
       )}
@@ -38,7 +38,7 @@ export function Recipients({ id }: { id?: string }) {
   );
 }
 
-function Card({ id, writable }: { id: string; writable: boolean }) {
+function Card({ id, writable: allowed }: { id: string; writable: boolean }) {
   const create = id === 'new';
   const { state: session, version, clearFailure } = useSessionState();
   const active = session.status === 'authenticated';
@@ -46,25 +46,18 @@ function Card({ id, writable }: { id: string; writable: boolean }) {
   const navigation = useNavigationType();
   const navigate = useNavigate();
   const client = useQueryClient();
-  const mounted = useRef<HTMLDivElement>(null);
-  const [draft, setDraft] = useState<{ base?: Target; input: Values }>();
-  const [failure, setFailure] = useState<Failure>();
-  const [saved, setSaved] = useState<Recipient>();
-  const [checking, setChecking] = useState(false);
+  const mounted = useRef<HTMLElement>(null);
   const [unknown, setUnknown] = useState<string>();
   const [busy, setBusy] = useState(false);
-  const [confirm, setConfirm] = useState(false);
   const [validate, setValidate] = useState(false);
   const path = '/api/v1/recipients';
   const readPath = create ? path : path + '/' + id;
   const denied = session.failure?.path === readPath;
   const options = { retry: false, gcTime: 0, staleTime: Infinity };
-  const detail = useQuery({
-    ...options,
-    queryKey: ['recipient', version, id],
-    queryFn: ({ signal }) => readRecipient(id, signal),
-    enabled: active && !create && !denied,
-  });
+  const detailKey = ['recipient', version, id];
+  const detail = useSourceQuery(detailKey, active && !create && !denied, (signal) =>
+    readRecipient(id, signal),
+  );
   const lookup = useQuery({
     ...options,
     queryKey: ['recipient-lookup', version, unknown],
@@ -73,20 +66,45 @@ function Card({ id, writable }: { id: string; writable: boolean }) {
   });
   const error = detail.error ?? lookup.error;
   const pending = busy || detail.isFetching || lookup.isFetching;
-  const recipient = saved && (detail.isFetching || detail.error) ? saved : detail.data?.recipient;
-  const base = draft?.base?.recipient ?? recipient;
+  const {
+    item: recipient,
+    writable,
+    readOnlyReason,
+    manage,
+    resetDetail,
+    deniedWrite,
+    draft,
+    setDraft,
+    failure,
+    setFailure,
+    saved,
+    setSaved,
+    checking,
+    setChecking,
+    confirm,
+    setConfirm,
+  } = useDeliveryCard<Recipient, { base?: Target; input: Values }>(
+    'получателя',
+    detailKey,
+    detail,
+    detail.data?.recipient,
+    allowed,
+    create,
+  );
+  const base = recipient && (draft?.base?.recipient ?? recipient);
   usePageError(!base && detail.error, !create && !base && denied);
   const input = draft?.input ?? values(recipient);
   const conflict = checking || !!(draft?.base && draft.base.etag !== detail.data?.etag);
   const blocked = pending || !!error || conflict || !!lookup.data || (!create && !recipient);
   const usage = recipient?.usages;
-  const used = !!(usage?.reports.length || usage?.run_ids?.length);
-  const canDelete = !!usage && !used && !draft && !blocked;
-  const [, setResource] = useContext(UnsavedResourceContext);
-  useLayoutEffect(() => {
-    setResource(draft ? 'получателя' : '');
-    return () => setResource('');
-  }, [draft, setResource]);
+  const used = !!(
+    usage?.incomplete ||
+    usage?.alert_rule_ids?.length ||
+    usage?.reports.length ||
+    usage?.run_ids?.length
+  );
+  const canDelete = manage && !!usage && !used && !draft && !blocked;
+
   const back = () =>
     state?.fromRecipients ? navigate(-1) : navigate('/recipients', { replace: true });
   const issues = issuesFor(input, validate, failure);
@@ -138,6 +156,7 @@ function Card({ id, writable }: { id: string; writable: boolean }) {
       const uncertain = !problem.status || problem.status >= 500;
       if (uncertain) refresh();
       if (!mounted.current) return;
+      if (deniedWrite(problem)) return;
       setFailure(problem);
       if (uncertain && create) setUnknown(input.name);
       if (
@@ -155,23 +174,35 @@ function Card({ id, writable }: { id: string; writable: boolean }) {
     }
   }
   return (
-    <div ref={mounted}>
-      <ActionBar>
-        <button onClick={() => void back()} disabled={busy}>
-          <ArrowLeft size={15} aria-hidden />К получателям
-        </button>
-      </ActionBar>
-      <header className={styles.row}>
-        <h2>{create ? 'Новый получатель' : recipient?.name || 'Получатель'}</h2>
-        {recipient && <span>Ревизия {recipient.revision}</span>}
-      </header>
+    <SourceSettings
+      resource="recipient"
+      onReset={resetDetail}
+      item={recipient}
+      allowManage={allowed}
+      busy={pending || !!error}
+      backDisabled={busy}
+      back={() => void back()}
+      heading={
+        <header ref={mounted} className={styles.row}>
+          <h2>{create ? 'Новый получатель' : recipient?.name || 'Получатель'}</h2>
+          {recipient && <span>Ревизия {recipient.revision}</span>}
+        </header>
+      }
+    >
       {pending && (
         <p role="status">
           <LoaderCircle size={15} aria-hidden /> {busy ? 'Выполняем запрос…' : 'Загружаем данные…'}
         </p>
       )}
       {denied && (unknown || (!create && (!detail.data || detail.error))) ? (
-        <button onClick={() => clearFailure(readPath)}>Повторить загрузку</button>
+        <button
+          onClick={() => {
+            clearFailure(readPath);
+            if (!create) void detail.refetch();
+          }}
+        >
+          Повторить загрузку
+        </button>
       ) : (
         error && (
           <div role="alert">
@@ -188,7 +219,7 @@ function Card({ id, writable }: { id: string; writable: boolean }) {
       {(create || base) && (
         <div className={styles.columns}>
           <section>
-            {!writable && <p>Только просмотр. Для изменений нужно право управления рассылками.</p>}
+            {!writable && <p>{readOnlyReason}</p>}
             {failure && <CommandError failure={failure} />}
             {unknown && lookup.data && (
               <p>
@@ -266,20 +297,8 @@ function Card({ id, writable }: { id: string; writable: boolean }) {
               </>
             ) : (
               <>
-                <h3>Связанные отчёты</h3>
-                <SharedEntityReports reports={usage?.reports} />
-                {usage?.run_ids?.map((run) => (
-                  <Link key={run} to={linkTo('/runs/:id', { id: run })}>
-                    Запуск {run}
-                  </Link>
-                ))}
-                {saved?.affected_reports && (
-                  <>
-                    <h3>Затронутые отчёты</h3>
-                    <SharedEntityReports reports={saved.affected_reports} />
-                  </>
-                )}
-                {writable && (
+                <SharedEntityReports item={recipient} saved={saved} />
+                {manage && (
                   <>
                     <p>
                       {used
@@ -301,7 +320,7 @@ function Card({ id, writable }: { id: string; writable: boolean }) {
           </aside>
         </div>
       )}
-      {confirm && recipient && (
+      {confirm && manage && recipient && (
         <Confirm
           title="Удалить получателя?"
           action="Удалить получателя"
@@ -315,6 +334,6 @@ function Card({ id, writable }: { id: string; writable: boolean }) {
           восстановления.
         </Confirm>
       )}
-    </div>
+    </SourceSettings>
   );
 }

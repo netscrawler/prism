@@ -8,11 +8,11 @@ export const events = {
   recovered: 'Восстановление',
 };
 
-export function values(rule?: AlertRule): Values {
+export function values(rule?: AlertRule, admin = true): Values {
   return {
     name: rule?.name ?? '',
     enabled: rule?.enabled ?? false,
-    scope: rule && rule.scope.kind !== 'all' ? rule.scope : { kind: 'all' },
+    scope: rule?.scope ?? { kind: admin ? 'all' : 'reports' },
     events: rule?.events ?? [],
     recipient: rule?.recipient ?? '',
     cooldown_minutes: String(rule?.cooldown_minutes ?? 15),

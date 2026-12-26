@@ -1,5 +1,5 @@
 import { Link } from 'react-router';
-import type { ConnectionUsage, ScriptListItem, SharedEntityReport } from '../api';
+import type { ConnectionUsage, ScriptListItem, SharedEntityReport, Recipient } from '../api';
 import { linkTo } from '../routes';
 
 export function Reports({ reports }: { reports?: ConnectionUsage[] | ScriptListItem['usage'] }) {
@@ -24,7 +24,7 @@ export function Reports({ reports }: { reports?: ConnectionUsage[] | ScriptListI
   );
 }
 
-export function SharedEntityReports({ reports }: { reports?: SharedEntityReport[] }) {
+function ReportLinks({ reports }: { reports?: SharedEntityReport[] }) {
   return (
     <Reports
       reports={reports?.map(({ id, name, archived }) => ({
@@ -33,5 +33,43 @@ export function SharedEntityReports({ reports }: { reports?: SharedEntityReport[
         archived,
       }))}
     />
+  );
+}
+
+type Delivery = Pick<Recipient, 'revision' | 'usages' | 'affected_reports'>;
+export function SharedEntityReports({ item, saved }: { item?: Delivery; saved?: Delivery }) {
+  const usage = item?.usages;
+  const affected = saved?.revision === item?.revision ? saved?.affected_reports : undefined;
+  const ids = new Set(affected?.map((report) => report.id));
+  const changed = usage
+    ? usage.reports.filter((report) => ids.has(report.id))
+    : item?.affected_reports;
+  const other = usage?.reports.filter((report) => !ids.has(report.id));
+  return (
+    <>
+      {usage?.incomplete && <p>Часть связей недоступна для просмотра.</p>}
+      {!!changed?.length && (
+        <>
+          <h3>Затронутые отчёты</h3>
+          <ReportLinks reports={changed} />
+        </>
+      )}
+      {other?.length || (!changed?.length && !usage?.incomplete) ? (
+        <>
+          <h3>Связанные отчёты</h3>
+          <ReportLinks reports={other} />
+        </>
+      ) : null}
+      {usage?.alert_rule_ids?.map((rule) => (
+        <Link key={rule} to={linkTo('/alert-rules/:id', { id: rule })}>
+          Правило {rule}
+        </Link>
+      ))}
+      {usage?.run_ids?.map((run) => (
+        <Link key={run} to={linkTo('/runs/:id', { id: run })}>
+          Запуск {run}
+        </Link>
+      ))}
+    </>
   );
 }

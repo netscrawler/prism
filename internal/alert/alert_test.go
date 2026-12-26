@@ -49,6 +49,7 @@ func TestPostgresAlertRulesScopeAndCooldown(t *testing.T) {
 		       ($6, 'all', 'all', array[]::uuid[], array['partial'], $3)
 	`, uuid.New(), groupID, recipientID, uuid.New(), reportID, uuid.New())
 	require.NoError(t, err)
+	assignTestRules(t, pool)
 
 	_, err = pool.Exec(
 		ctx,
@@ -255,6 +256,7 @@ func TestPostgresAlertRulesSerializeConcurrentTransitions(t *testing.T) {
 		values ($1, 'global', 'all', array['failed', 'recovered'], $2)
 	`, uuid.New(), recipientID)
 	require.NoError(t, err)
+	assignTestRules(t, pool)
 
 	events := make(chan string, 4)
 	p := New(
@@ -404,4 +406,70 @@ func alertFixture(t *testing.T) (*pgxpool.Pool, uuid.UUID, int32) {
 	require.NoError(t, err)
 
 	return pool, reportID, recipientID
+}
+
+func assignTestRules(t *testing.T, pool *pgxpool.Pool) {
+	t.Helper()
+
+	_, err := pool.Exec(t.Context(), `with owner as (
+ insert into accounts(id,login,role,source) values ($1,'rules','admin','local') returning id)
+ update delivery_access set owner_id=(select id from owner) where resource='alert_rule'`, uuid.New())
+	require.NoError(t, err)
+}
+
+func TestG12AlertGroupOwner(t *testing.T) {
+	pool, report, recipient := alertFixture(t)
+	ctx := t.Context()
+	owner, group := uuid.New(), uuid.New()
+	exec := func(query string, args ...any) {
+		t.Helper()
+
+		_, err := pool.Exec(ctx, query, args...)
+		require.NoError(t, err)
+	}
+	exec(
+		"insert into accounts(id,login,role,source,permissions) values ($1,'rules','editor','local',array['manage_delivery'])",
+		owner,
+	)
+	exec(
+		"insert into access_groups(id,name,name_norm) values ($1,'Ops','ops')",
+		group,
+	)
+	exec("insert into report_alert_groups values ($1,$2)", report, group)
+	exec(
+		"insert into alert_rules(id,name,scope_kind,scope_ids,events,recipient_id) values ($1,'group','groups',array[$2::uuid],array['failed'],$3)",
+		uuid.New(),
+		group,
+		recipient,
+	)
+
+	p := New(pool, nil, slog.New(slog.DiscardHandler))
+	check := func(count int) {
+		t.Helper()
+
+		plan, err := p.prepare(
+			ctx,
+			models.Run{
+				ReportID:   report,
+				ReportName: "orders",
+				Kind:       models.RunKindCron,
+				Status:     models.RunStatusFailed,
+				FinishedAt: time.Now(),
+			},
+		)
+		require.NoError(t, err)
+		require.True(t, plan.matched)
+		require.Len(t, plan.recipients, count)
+	}
+	check(0)
+	exec("update delivery_access set owner_id=$1", owner)
+	check(0)
+	exec("update reports set everyone_mask=5 where id=$1", report)
+	exec(
+		"update accounts set source='ldap',ad_checked_at=now()-interval '24 hours 1 minute' where id=$1",
+		owner,
+	)
+	check(0)
+	exec("update accounts set ad_checked_at=now() where id=$1", owner)
+	check(1)
 }

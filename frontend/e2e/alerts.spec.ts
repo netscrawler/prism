@@ -13,7 +13,12 @@ const body = {
   recipient,
   cooldown_minutes: 1,
 };
-const rule = { ...body, id, revision: 1 };
+const rule = {
+  ...body,
+  id,
+  actions: { view: true, use: true, edit: true, manage: true },
+  revision: 1,
+};
 const headers = { ETag: '"rule-v1"' };
 
 async function directories(page: Page) {
@@ -23,8 +28,24 @@ async function directories(page: Page) {
         total: 2,
         items:
           new URL(r.request().url()).searchParams.get('offset') === '1'
-            ? [{ id: recipient, name: 'Дежурный', type: 'email' }]
-            : [{ id: report, name: 'Архив', type: 'smb' }],
+            ? [
+                {
+                  id: recipient,
+                  name: 'Дежурный',
+                  type: 'email',
+                  actions: { view: true, use: true },
+                  available: true,
+                },
+              ]
+            : [
+                {
+                  id: report,
+                  name: 'Архив',
+                  type: 'smb',
+                  actions: { view: true, use: true },
+                  available: true,
+                },
+              ],
       },
     }),
   );
@@ -36,7 +57,7 @@ async function directories(page: Page) {
       },
     }),
   );
-  await page.route('**/api/v1/groups', (r) =>
+  await page.route('**/api/v1/groups?purpose=alert', (r) =>
     r.fulfill({ json: { total: 1, items: [{ id: group, name: 'Смена' }] } }),
   );
 }
@@ -231,7 +252,9 @@ async function manyGroups(page: Page) {
     id: id.slice(0, -2) + String(i + 1).padStart(2, '0'),
     name: 'Группа ' + (i + 1),
   }));
-  await page.route('**/api/v1/groups', (r) => r.fulfill({ json: { total: items.length, items } }));
+  await page.route('**/api/v1/groups?purpose=alert', (r) =>
+    r.fulfill({ json: { total: items.length, items } }),
+  );
   return items;
 }
 

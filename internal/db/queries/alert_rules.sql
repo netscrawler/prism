@@ -14,9 +14,16 @@ values ($1, $2)
 on conflict (report_id) do update set outcome = excluded.outcome;
 
 -- name: ListMatchingAlertRules :many
-select ar.id, ar.cooldown_minutes, rc.type, rc.thread_id, rc.email_id,
+select (delivery_manager(ar.id, da.owner_id)
+        and exists(select from accounts u where u.id=da.owner_id and not u.must_change_password
+            and (u.source='local' or u.ad_checked_at >= now()-interval '24 hours')
+            and (ar.scope_kind <> 'all' or u.role='admin'))
+        and alert_scope_visible('reports',array[sqlc.arg(report_id)::uuid],da.owner_id)
+        and (delivery_permissions(rc.public_id,da.owner_id)&2)<>0)::boolean as allowed,
+       ar.id, ar.cooldown_minutes, rc.type, rc.thread_id, rc.email_id,
        e.dest, e.copy, c.chat_id, c.ch_type
 from alert_rules ar
+join delivery_access da on da.id=ar.id
 join recipients rc on rc.id = ar.recipient_id
 left join chats c on c.id = rc.chat_id
 left join email_templates e on e.id = rc.email_id
@@ -38,12 +45,15 @@ on conflict (rule_id, report_id, event) do update set last_sent_at = excluded.la
 where alert_state.last_sent_at <= excluded.last_sent_at - make_interval(mins => sqlc.arg(cooldown_minutes)::int);
 
 -- name: ListAlertRules :many
-select sqlc.embed(ar), rc.public_id as recipient_public_id
-from alert_rules ar
+select sqlc.embed(ar), case when (delivery_permissions(rc.public_id,sqlc.arg(actor)::uuid)&3)<>0 then rc.public_id end::uuid as recipient_public_id,
+       delivery_permissions(ar.id,sqlc.arg(actor)::uuid)::int as mask,
+       delivery_manager(ar.id,sqlc.arg(actor)::uuid)::boolean as can_manage,
+       (da.owner_id is null)::boolean as owner_missing
+from alert_rules ar join delivery_access da on da.id=ar.id
 join recipients rc on rc.id = ar.recipient_id
 where strpos(lower(ar.name), lower(sqlc.arg('q')::text)) > 0
   and (sqlc.narg('enabled')::boolean is null or ar.enabled = sqlc.narg('enabled')::boolean)
-  and alert_scope_visible(ar.scope_kind,ar.scope_ids,sqlc.arg(actor)::uuid)
+  and (delivery_permissions(ar.id,sqlc.arg(actor)::uuid)&1)<>0 and delivery_scope_visible(ar.scope_kind,ar.scope_ids,sqlc.arg(actor)::uuid)
 order by ar.name
 limit sqlc.arg('limit')::bigint offset sqlc.arg('offset')::bigint;
 
@@ -52,20 +62,24 @@ select count(*)
 from alert_rules
 where strpos(lower(name), lower(sqlc.arg('q')::text)) > 0
   and (sqlc.narg('enabled')::boolean is null or enabled = sqlc.narg('enabled')::boolean)
-  and alert_scope_visible(scope_kind,scope_ids,sqlc.arg(actor)::uuid);
+  and (delivery_permissions(id,sqlc.arg(actor)::uuid)&1)<>0 and delivery_scope_visible(scope_kind,scope_ids,sqlc.arg(actor)::uuid);
 
 -- name: GetAlertRule :one
-select sqlc.embed(ar), rc.public_id as recipient_public_id
-from alert_rules ar
+select sqlc.embed(ar), case when (delivery_permissions(rc.public_id,sqlc.arg(actor)::uuid)&3)<>0 then rc.public_id end::uuid as recipient_public_id,
+       delivery_permissions(ar.id,sqlc.arg(actor)::uuid)::int as mask,
+       delivery_manager(ar.id,sqlc.arg(actor)::uuid)::boolean as can_manage,
+       (da.owner_id is null)::boolean as owner_missing
+from alert_rules ar join delivery_access da on da.id=ar.id
 join recipients rc on rc.id = ar.recipient_id
-where ar.id = sqlc.arg(id) and alert_scope_visible(ar.scope_kind,ar.scope_ids,sqlc.arg(actor)::uuid);
+where ar.id = sqlc.arg(id) and (delivery_permissions(ar.id,sqlc.arg(actor)::uuid)&1)<>0 and delivery_scope_visible(ar.scope_kind,ar.scope_ids,sqlc.arg(actor)::uuid);
 
 -- name: LockAlertRule :one
 select sqlc.embed(ar), rc.public_id as recipient_public_id
 from alert_rules ar
 join recipients rc on rc.id = ar.recipient_id
+join delivery_access da on da.id=ar.id
 where ar.id = $1
-for no key update of ar;
+for update of ar,da;
 
 -- name: CreateAlertRule :one
 insert into alert_rules (id, name, enabled, scope_kind, scope_ids, events, recipient_id, cooldown_minutes)
@@ -89,4 +103,4 @@ select id, type from recipients where public_id = $1;
 select id from reports where id = any($1::uuid[]) order by id for share;
 
 -- name: AlertReportsVisible :one
-select alert_scope_visible('reports',sqlc.arg(ids)::uuid[],sqlc.arg(actor)::uuid)::boolean;
+select delivery_scope_visible(sqlc.arg(kind)::text,sqlc.arg(ids)::uuid[],sqlc.arg(actor)::uuid)::boolean;

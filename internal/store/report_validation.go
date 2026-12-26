@@ -139,7 +139,7 @@ func ValidateReportReferences(
 			ctx,
 			q,
 			name,
-			"/recipients/"+strconv.Itoa(i),
+			"/recipients/"+strconv.Itoa(i), actorID,
 		)
 		if queryErr := appendReportField(&fields, err); queryErr != nil {
 			return ReportReferences{}, dsl.ValidationResult{}, queryErr
@@ -149,7 +149,13 @@ func ValidateReportReferences(
 	}
 
 	for i, name := range report.Crons {
-		id, err := checkReportCron(ctx, q, name, "/crons/"+strconv.Itoa(i))
+		id, err := checkReportCron(
+			ctx,
+			q,
+			name,
+			"/crons/"+strconv.Itoa(i),
+			actorID,
+		)
 		if queryErr := appendReportField(&fields, err); queryErr != nil {
 			return ReportReferences{}, dsl.ValidationResult{}, queryErr
 		}
@@ -201,9 +207,13 @@ func reportNodePath(index int) string {
 func checkReportRecipient(
 	ctx context.Context,
 	q *sqlcgen.Queries,
-	name, path string,
+	name, path string, actorID uuid.UUID,
 ) (int32, error) {
 	row, err := q.LockReportRecipient(ctx, name)
+	if err == nil {
+		err = checkDeliveryUse(ctx, q, row.PublicID, actorID)
+	}
+
 	if errors.Is(err, pgx.ErrNoRows) {
 		return 0, dsl.FieldError{
 			Path:    path,
@@ -278,9 +288,13 @@ func checkReportRecipientChannel(
 func checkReportCron(
 	ctx context.Context,
 	q *sqlcgen.Queries,
-	name, path string,
+	name, path string, actorID uuid.UUID,
 ) (int32, error) {
 	row, err := q.LockReportCron(ctx, name)
+	if err == nil {
+		err = checkDeliveryUse(ctx, q, row.PublicID, actorID)
+	}
+
 	if errors.Is(err, pgx.ErrNoRows) {
 		return 0, dsl.FieldError{
 			Path:    path,
@@ -489,4 +503,24 @@ func checkReportSecret(
 	}
 
 	return nil
+}
+
+func checkDeliveryUse(
+	ctx context.Context,
+	q *sqlcgen.Queries,
+	id pgtype.UUID,
+	actor uuid.UUID,
+) error {
+	allowed, err := q.CheckDeliveryUse(
+		ctx,
+		sqlcgen.CheckDeliveryUseParams{
+			ID:    id,
+			Actor: pgtype.UUID{Bytes: actor, Valid: actor != uuid.Nil},
+		},
+	)
+	if err == nil && !allowed {
+		return pgx.ErrNoRows
+	}
+
+	return err
 }

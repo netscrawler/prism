@@ -20,6 +20,7 @@ import (
 	"prism/internal/runqueue"
 	"prism/internal/service"
 	"prism/internal/shareddelivery"
+	"prism/internal/store"
 	"prism/internal/testpostgres"
 
 	"github.com/google/uuid"
@@ -70,6 +71,11 @@ func TestPostgresRunDeliveryIntents(t *testing.T) {
 		wantPending   int
 		stop          string
 	}{
+		{
+			name: "destination changed", kind: models.RunKindManual, stop: "changed",
+			wantState: models.RunStatusPartial, wantCode: "delivery_failed", wantRows: 6,
+			wantAddresses: []string{"first", "first", "last", "last"}, wantFailed: 2, wantFailedID: 12,
+		},
 		{
 			name: "one failed recipient", kind: models.RunKindTelegram,
 			wantState: models.RunStatusPartial, wantCode: "delivery_failed", wantRows: 6,
@@ -242,6 +248,66 @@ func TestPostgresRunDeliveryIntents(t *testing.T) {
 				FileOnly:     tt.fileOnly,
 				Graph:        &pipeline.Snapshot{},
 				RecipientIDs: []int32{11, 12, 13},
+			}
+
+			if tt.stop == "changed" {
+				q := sqlcgen.New(pool)
+				key := pgtype.UUID{Bytes: id, Valid: true}
+
+				_, err = pool.Exec(
+					ctx,
+					`insert into accounts(id,login,role,source) values ($1,'manual','editor','local')`,
+					id,
+				)
+				require.NoError(t, err)
+
+				_, err = pool.Exec(
+					ctx,
+					`insert into reports(id,name,dsl,active,everyone_mask)
+ values ($1,'frozen','{"schema_version":2,"title":"Report","nodes":[
+ {"id":"out","component":"snk.report","properties":{"formats":["csv"]}}]}',true,2)`,
+					id,
+				)
+				require.NoError(t, err)
+
+				_, err = pool.Exec(ctx, `
+ with r as (
+ insert into recipients(id,public_id,name,type,remote_path) values
+ (11,$2,'A','smb','first'), (12,$3,'B','smb','fails'),(13,$4,'C','smb','last')
+ returning id)
+ insert into report_recipients(report_id,recipient_id) select $1,id from r`, id, uuid.New(), uuid.New(), uuid.New())
+				require.NoError(t, err)
+
+				row, readErr := q.GetReportRowByID(ctx, key)
+				require.NoError(t, readErr)
+
+				snapshots := store.RunSnapshots{}
+				raw, buildErr := snapshots.Build(
+					ctx,
+					q,
+					row,
+					store.RunSnapshotOptions{Channel: "web", Base: time.Now()},
+				)
+				require.NoError(t, buildErr)
+
+				_, err = pool.Exec(ctx, `
+                    delete from report_recipients;
+                    update reports set revision=revision+1;
+                    update recipients set remote_path='replaced' where id=12;`)
+				require.NoError(t, err)
+
+				prepared, err = snapshots.Load(
+					ctx,
+					q,
+					sqlcgen.Run{
+						ReportID: key,
+						Snapshot: raw,
+						Kind:     string(tt.kind),
+						AuthorID: key,
+					},
+					service.AuthorizeRunAuthor,
+				)
+				require.NoError(t, err)
 			}
 
 			if !tt.fileOnly && tt.kind == models.RunKindTest {

@@ -66,36 +66,83 @@ func (q *Queries) ChatsForSync(ctx context.Context, chType string) ([]Chat, erro
 	return items, nil
 }
 
-const countChats = `-- name: CountChats :one
-select count(*) from chats
-where $1::text = '' or strpos(chat_id::text, $1::text) > 0
-      or strpos(lower(title), lower($1::text)) > 0
+const checkSharedActions = `-- name: CheckSharedActions :one
+select delivery_permissions(id,$1::uuid)::int as mask,
+       delivery_manager(id,$1::uuid)::boolean as can_manage
+from delivery_access where id=$2 and resource=$3
 `
 
-func (q *Queries) CountChats(ctx context.Context, dollar_1 string) (int64, error) {
-	row := q.db.QueryRow(ctx, countChats, dollar_1)
+type CheckSharedActionsParams struct {
+	Actor    pgtype.UUID
+	ID       pgtype.UUID
+	Resource string
+}
+
+type CheckSharedActionsRow struct {
+	Mask      int32
+	CanManage bool
+}
+
+func (q *Queries) CheckSharedActions(ctx context.Context, arg CheckSharedActionsParams) (CheckSharedActionsRow, error) {
+	row := q.db.QueryRow(ctx, checkSharedActions, arg.Actor, arg.ID, arg.Resource)
+	var i CheckSharedActionsRow
+	err := row.Scan(&i.Mask, &i.CanManage)
+	return i, err
+}
+
+const countChats = `-- name: CountChats :one
+select count(*) from chats
+where ($1::text = '' or ($2::int = 1 and strpos(chat_id::text, $1::text) > 0)
+      or strpos(lower(title), lower($1::text)) > 0)
+  and delivery_permissions(public_id,$3::uuid) & $2::int = $2::int
+`
+
+type CountChatsParams struct {
+	Q            string
+	RequiredMask int32
+	Actor        pgtype.UUID
+}
+
+func (q *Queries) CountChats(ctx context.Context, arg CountChatsParams) (int64, error) {
+	row := q.db.QueryRow(ctx, countChats, arg.Q, arg.RequiredMask, arg.Actor)
 	var count int64
 	err := row.Scan(&count)
 	return count, err
 }
 
 const countCrons = `-- name: CountCrons :one
-select count(*) from crons where strpos(lower(name), lower($1::text)) > 0
+select count(*) from crons
+where strpos(lower(name), lower($1::text)) > 0
+  and delivery_permissions(public_id,$2::uuid) & $3::int = $3::int
 `
 
-func (q *Queries) CountCrons(ctx context.Context, dollar_1 string) (int64, error) {
-	row := q.db.QueryRow(ctx, countCrons, dollar_1)
+type CountCronsParams struct {
+	Q            string
+	Actor        pgtype.UUID
+	RequiredMask int32
+}
+
+func (q *Queries) CountCrons(ctx context.Context, arg CountCronsParams) (int64, error) {
+	row := q.db.QueryRow(ctx, countCrons, arg.Q, arg.Actor, arg.RequiredMask)
 	var count int64
 	err := row.Scan(&count)
 	return count, err
 }
 
 const countRecipients = `-- name: CountRecipients :one
-select count(*) from recipients where strpos(lower(name), lower($1::text)) > 0
+select count(*) from recipients r
+where strpos(lower(r.name), lower($1::text)) > 0
+  and delivery_permissions(r.public_id,$2::uuid) & $3::int = $3::int
 `
 
-func (q *Queries) CountRecipients(ctx context.Context, dollar_1 string) (int64, error) {
-	row := q.db.QueryRow(ctx, countRecipients, dollar_1)
+type CountRecipientsParams struct {
+	Q            string
+	Actor        pgtype.UUID
+	RequiredMask int32
+}
+
+func (q *Queries) CountRecipients(ctx context.Context, arg CountRecipientsParams) (int64, error) {
+	row := q.db.QueryRow(ctx, countRecipients, arg.Q, arg.Actor, arg.RequiredMask)
 	var count int64
 	err := row.Scan(&count)
 	return count, err
@@ -222,7 +269,8 @@ func (q *Queries) DeleteUnusedEmailTemplate(ctx context.Context, id int32) error
 }
 
 const findChatForRecipient = `-- name: FindChatForRecipient :one
-select id, ch_type from chats where public_id = $1 for key share
+select c.id, c.ch_type from chats c join delivery_access a on a.id=c.public_id
+where c.public_id = $1 for key share of c for share of a
 `
 
 type FindChatForRecipientRow struct {
@@ -285,12 +333,21 @@ func (q *Queries) GetCron(ctx context.Context, publicID pgtype.UUID) (Cron, erro
 
 const getRecipient = `-- name: GetRecipient :one
 select r.id, r.public_id, r.revision, r.name, r.type, c.public_id as chat_public_id, r.thread_id,
-       r.need_delete_after_end_of_day, r.remote_path, r.email_id, e.dest, e.copy, e.subject, e.body
+       r.need_delete_after_end_of_day, r.remote_path, r.email_id, e.dest, e.copy, e.subject, e.body,
+       delivery_permissions(r.public_id,$1::uuid)::int as mask,
+       delivery_manager(r.public_id,$1::uuid)::boolean as can_manage,
+       coalesce(delivery_permissions(c.public_id,$1::uuid),0)::int as chat_mask,
+       (r.chat_id is null or (c.is_active and c.membership='member'))::boolean as available
 from recipients r
 left join chats c on c.id = r.chat_id
 left join email_templates e on e.id = r.email_id
-where r.public_id = $1
+where r.public_id = $2
 `
+
+type GetRecipientParams struct {
+	Actor    pgtype.UUID
+	PublicID pgtype.UUID
+}
 
 type GetRecipientRow struct {
 	ID                      int32
@@ -307,10 +364,14 @@ type GetRecipientRow struct {
 	Copy                    []string
 	Subject                 *string
 	Body                    *string
+	Mask                    int32
+	CanManage               bool
+	ChatMask                int32
+	Available               bool
 }
 
-func (q *Queries) GetRecipient(ctx context.Context, publicID pgtype.UUID) (GetRecipientRow, error) {
-	row := q.db.QueryRow(ctx, getRecipient, publicID)
+func (q *Queries) GetRecipient(ctx context.Context, arg GetRecipientParams) (GetRecipientRow, error) {
+	row := q.db.QueryRow(ctx, getRecipient, arg.Actor, arg.PublicID)
 	var i GetRecipientRow
 	err := row.Scan(
 		&i.ID,
@@ -327,6 +388,10 @@ func (q *Queries) GetRecipient(ctx context.Context, publicID pgtype.UUID) (GetRe
 		&i.Copy,
 		&i.Subject,
 		&i.Body,
+		&i.Mask,
+		&i.CanManage,
+		&i.ChatMask,
+		&i.Available,
 	)
 	return i, err
 }
@@ -384,36 +449,55 @@ func (q *Queries) InsertDiscoveredChat(ctx context.Context, arg InsertDiscovered
 }
 
 const listCrons = `-- name: ListCrons :many
-select id, cron, name, description, is_active, event_type, revision, public_id from crons
-where strpos(lower(name), lower($1::text)) > 0
+select crons.id, crons.cron, crons.name, crons.description, crons.is_active, crons.event_type, crons.revision, crons.public_id, delivery_permissions(public_id,$1::uuid)::int as mask,
+       delivery_manager(public_id,$1::uuid)::boolean as can_manage
+from crons
+where strpos(lower(name), lower($2::text)) > 0
+  and delivery_permissions(public_id,$1::uuid) & $3::int = $3::int
 order by name
-limit $3::bigint offset $2::bigint
+limit $5::bigint offset $4::bigint
 `
 
 type ListCronsParams struct {
-	Q      string
-	Offset int64
-	Limit  int64
+	Actor        pgtype.UUID
+	Q            string
+	RequiredMask int32
+	Offset       int64
+	Limit        int64
 }
 
-func (q *Queries) ListCrons(ctx context.Context, arg ListCronsParams) ([]Cron, error) {
-	rows, err := q.db.Query(ctx, listCrons, arg.Q, arg.Offset, arg.Limit)
+type ListCronsRow struct {
+	Cron      Cron
+	Mask      int32
+	CanManage bool
+}
+
+func (q *Queries) ListCrons(ctx context.Context, arg ListCronsParams) ([]ListCronsRow, error) {
+	rows, err := q.db.Query(ctx, listCrons,
+		arg.Actor,
+		arg.Q,
+		arg.RequiredMask,
+		arg.Offset,
+		arg.Limit,
+	)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var items []Cron
+	var items []ListCronsRow
 	for rows.Next() {
-		var i Cron
+		var i ListCronsRow
 		if err := rows.Scan(
-			&i.ID,
-			&i.Cron,
-			&i.Name,
-			&i.Description,
-			&i.IsActive,
-			&i.EventType,
-			&i.Revision,
-			&i.PublicID,
+			&i.Cron.ID,
+			&i.Cron.Cron,
+			&i.Cron.Name,
+			&i.Cron.Description,
+			&i.Cron.IsActive,
+			&i.Cron.EventType,
+			&i.Cron.Revision,
+			&i.Cron.PublicID,
+			&i.Mask,
+			&i.CanManage,
 		); err != nil {
 			return nil, err
 		}
@@ -426,43 +510,62 @@ func (q *Queries) ListCrons(ctx context.Context, arg ListCronsParams) ([]Cron, e
 }
 
 const listManagedChats = `-- name: ListManagedChats :many
-select id, chat_id, title, type, description, is_active, ch_type, revision, public_id, membership, event_time_ms, event_id, event_membership, membership_epoch from chats
-where $1::text = '' or strpos(chat_id::text, $1::text) > 0
-      or strpos(lower(title), lower($1::text)) > 0
-order by chat_id, ch_type
-limit $3::bigint offset $2::bigint
+select chats.id, chats.chat_id, chats.title, chats.type, chats.description, chats.is_active, chats.ch_type, chats.revision, chats.public_id, chats.membership, chats.event_time_ms, chats.event_id, chats.event_membership, chats.membership_epoch, delivery_permissions(public_id,$1::uuid)::int as mask,
+       delivery_manager(public_id,$1::uuid)::boolean as can_manage
+from chats
+where ($2::text = '' or ($3::int = 1 and strpos(chat_id::text, $2::text) > 0)
+      or strpos(lower(title), lower($2::text)) > 0)
+  and delivery_permissions(public_id,$1::uuid) & $3::int = $3::int
+order by case when $3::int = 1 then chat_id end, title, public_id
+limit $5::bigint offset $4::bigint
 `
 
 type ListManagedChatsParams struct {
-	Q      string
-	Offset int64
-	Limit  int64
+	Actor        pgtype.UUID
+	Q            string
+	RequiredMask int32
+	Offset       int64
+	Limit        int64
 }
 
-func (q *Queries) ListManagedChats(ctx context.Context, arg ListManagedChatsParams) ([]Chat, error) {
-	rows, err := q.db.Query(ctx, listManagedChats, arg.Q, arg.Offset, arg.Limit)
+type ListManagedChatsRow struct {
+	Chat      Chat
+	Mask      int32
+	CanManage bool
+}
+
+func (q *Queries) ListManagedChats(ctx context.Context, arg ListManagedChatsParams) ([]ListManagedChatsRow, error) {
+	rows, err := q.db.Query(ctx, listManagedChats,
+		arg.Actor,
+		arg.Q,
+		arg.RequiredMask,
+		arg.Offset,
+		arg.Limit,
+	)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var items []Chat
+	var items []ListManagedChatsRow
 	for rows.Next() {
-		var i Chat
+		var i ListManagedChatsRow
 		if err := rows.Scan(
-			&i.ID,
-			&i.ChatID,
-			&i.Title,
-			&i.Type,
-			&i.Description,
-			&i.IsActive,
-			&i.ChType,
-			&i.Revision,
-			&i.PublicID,
-			&i.Membership,
-			&i.EventTimeMs,
-			&i.EventID,
-			&i.EventMembership,
-			&i.MembershipEpoch,
+			&i.Chat.ID,
+			&i.Chat.ChatID,
+			&i.Chat.Title,
+			&i.Chat.Type,
+			&i.Chat.Description,
+			&i.Chat.IsActive,
+			&i.Chat.ChType,
+			&i.Chat.Revision,
+			&i.Chat.PublicID,
+			&i.Chat.Membership,
+			&i.Chat.EventTimeMs,
+			&i.Chat.EventID,
+			&i.Chat.EventMembership,
+			&i.Chat.MembershipEpoch,
+			&i.Mask,
+			&i.CanManage,
 		); err != nil {
 			return nil, err
 		}
@@ -476,19 +579,26 @@ func (q *Queries) ListManagedChats(ctx context.Context, arg ListManagedChatsPara
 
 const listRecipients = `-- name: ListRecipients :many
 select r.id, r.public_id, r.revision, r.name, r.type, c.public_id as chat_public_id, r.thread_id,
-       r.need_delete_after_end_of_day, r.remote_path, r.email_id, e.dest, e.copy, e.subject, e.body
+       r.need_delete_after_end_of_day, r.remote_path, r.email_id, e.dest, e.copy, e.subject, e.body,
+       delivery_permissions(r.public_id,$1::uuid)::int as mask,
+       delivery_manager(r.public_id,$1::uuid)::boolean as can_manage,
+       coalesce(delivery_permissions(c.public_id,$1::uuid),0)::int as chat_mask,
+       (r.chat_id is null or (c.is_active and c.membership='member'))::boolean as available
 from recipients r
 left join chats c on c.id = r.chat_id
 left join email_templates e on e.id = r.email_id
-where strpos(lower(r.name), lower($1::text)) > 0
+where strpos(lower(r.name), lower($2::text)) > 0
+  and delivery_permissions(r.public_id,$1::uuid) & $3::int = $3::int
 order by r.name
-limit $3::bigint offset $2::bigint
+limit $5::bigint offset $4::bigint
 `
 
 type ListRecipientsParams struct {
-	Q      string
-	Offset int64
-	Limit  int64
+	Actor        pgtype.UUID
+	Q            string
+	RequiredMask int32
+	Offset       int64
+	Limit        int64
 }
 
 type ListRecipientsRow struct {
@@ -506,10 +616,20 @@ type ListRecipientsRow struct {
 	Copy                    []string
 	Subject                 *string
 	Body                    *string
+	Mask                    int32
+	CanManage               bool
+	ChatMask                int32
+	Available               bool
 }
 
 func (q *Queries) ListRecipients(ctx context.Context, arg ListRecipientsParams) ([]ListRecipientsRow, error) {
-	rows, err := q.db.Query(ctx, listRecipients, arg.Q, arg.Offset, arg.Limit)
+	rows, err := q.db.Query(ctx, listRecipients,
+		arg.Actor,
+		arg.Q,
+		arg.RequiredMask,
+		arg.Offset,
+		arg.Limit,
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -532,6 +652,10 @@ func (q *Queries) ListRecipients(ctx context.Context, arg ListRecipientsParams) 
 			&i.Copy,
 			&i.Subject,
 			&i.Body,
+			&i.Mask,
+			&i.CanManage,
+			&i.ChatMask,
+			&i.Available,
 		); err != nil {
 			return nil, err
 		}
@@ -544,7 +668,7 @@ func (q *Queries) ListRecipients(ctx context.Context, arg ListRecipientsParams) 
 }
 
 const lockChat = `-- name: LockChat :one
-select revision from chats where public_id = $1 for update
+select t.revision from chats t join delivery_access a on a.id=t.public_id where t.public_id = $1 for update of t,a
 `
 
 func (q *Queries) LockChat(ctx context.Context, publicID pgtype.UUID) (int64, error) {
@@ -555,7 +679,7 @@ func (q *Queries) LockChat(ctx context.Context, publicID pgtype.UUID) (int64, er
 }
 
 const lockCron = `-- name: LockCron :one
-select revision from crons where public_id = $1 for update
+select t.revision from crons t join delivery_access a on a.id=t.public_id where t.public_id = $1 for update of t,a
 `
 
 func (q *Queries) LockCron(ctx context.Context, publicID pgtype.UUID) (int64, error) {
@@ -608,7 +732,7 @@ func (q *Queries) LockEmailTemplate(ctx context.Context, id int32) (int32, error
 }
 
 const lockRecipient = `-- name: LockRecipient :one
-select revision from recipients where public_id = $1 for update
+select t.revision from recipients t join delivery_access a on a.id=t.public_id where t.public_id = $1 for update of t,a
 `
 
 func (q *Queries) LockRecipient(ctx context.Context, publicID pgtype.UUID) (int64, error) {
@@ -646,6 +770,21 @@ func (q *Queries) SaveChatMembership(ctx context.Context, arg SaveChatMembership
 		arg.EventMembership,
 		arg.Revision,
 	)
+	return err
+}
+
+const setDeliveryCreator = `-- name: SetDeliveryCreator :exec
+update delivery_access set creator_id=$1::uuid, owner_id=$1::uuid
+where id=$2
+`
+
+type SetDeliveryCreatorParams struct {
+	Actor pgtype.UUID
+	ID    pgtype.UUID
+}
+
+func (q *Queries) SetDeliveryCreator(ctx context.Context, arg SetDeliveryCreatorParams) error {
+	_, err := q.db.Exec(ctx, setDeliveryCreator, arg.Actor, arg.ID)
 	return err
 }
 

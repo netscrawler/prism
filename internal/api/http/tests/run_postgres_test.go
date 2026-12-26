@@ -958,3 +958,182 @@ func checkQueuedRun(
 		require.Equal(t, *chatID, snapshot.Recipients[0].Chat.ChatID)
 	}
 }
+
+func TestPostgresManualDeliveryVersion(t *testing.T) {
+	f := newWebRunFixture(t, 1)
+	_, editor := f.account(t, auth.RoleEditor)
+	_, viewer := f.account(t, auth.RoleViewer)
+	id := f.report(t, "html", true, false)
+	want := make([]store.RecipientSummary, 0, 1)
+	get := func(token string, status int) string {
+		t.Helper()
+
+		req := httptest.NewRequestWithContext(
+			t.Context(),
+			http.MethodGet,
+			"/api/v1/reports/"+id.String()+"/delivery-version",
+			nil,
+		)
+		req.Header.Set(httplib.Authorization, "Bearer "+token)
+
+		rec := httptest.NewRecorder()
+		f.mux.ServeHTTP(rec, req)
+		require.Equal(t, status, rec.Code, rec.Body.String())
+		require.Equal(t, "no-store", rec.Header().Get(httplib.CacheControl))
+
+		if status != http.StatusOK {
+			require.NotContains(t, rec.Body.String(), "delivery_version")
+
+			return ""
+		}
+
+		validateOpenAPIResponse(
+			t,
+			"GET /api/v1/reports/{id}/delivery-version",
+			rec,
+		)
+
+		var result store.DeliverySummary
+
+		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &result))
+		require.Regexp(t, "^[0-9a-f]{64}$", result.Version)
+
+		expected, err := json.Marshal(
+			store.DeliverySummary{
+				Version:    result.Version,
+				Revision:   1,
+				Recipients: want,
+			},
+		)
+		require.NoError(t, err)
+		require.JSONEq(t, string(expected), rec.Body.String())
+
+		return result.Version
+	}
+	get(viewer, http.StatusForbidden)
+
+	empty := get(editor, http.StatusOK)
+	require.Equal(t, empty, get(editor, http.StatusOK))
+
+	_, err := f.pool.Exec(t.Context(), `
+ with added as (
+ insert into recipients(public_id,name,type,remote_path) values ($1,'hidden','smb','private-path') returning id)
+ insert into report_recipients(report_id,recipient_id) select $2,id from added`, uuid.New(), id)
+	require.NoError(t, err)
+
+	want = append(
+		want,
+		store.RecipientSummary{Name: "hidden", Type: models.SambaRecipient},
+	)
+
+	initial := get(editor, http.StatusOK)
+	require.NotEqual(t, empty, initial)
+
+	_, err = f.pool.Exec(
+		t.Context(),
+		"update recipients set remote_path='elsewhere'",
+	)
+	require.NoError(t, err)
+	require.NotEqual(t, initial, get(editor, http.StatusOK))
+
+	for mask, status := range map[int]int{0: 404, 1: 403, 2: 200} {
+		_, err = f.pool.Exec(
+			t.Context(),
+			"update reports set everyone_mask=$1",
+			mask,
+		)
+		require.NoError(t, err)
+		get(editor, status)
+	}
+}
+
+func TestPostgresBotReportDeliveryVisibility(t *testing.T) {
+	t.Parallel()
+
+	f := newWebRunFixture(t, 1)
+	editor, _ := f.account(t, auth.RoleEditor)
+	id := f.report(t, "csv", true, false)
+	ctx := auth.WithPrincipal(
+		t.Context(),
+		auth.Principal{AccountID: editor, Role: auth.RoleEditor},
+	)
+	exec := func(query string, args ...any) {
+		t.Helper()
+
+		_, err := f.pool.Exec(ctx, query, args...)
+		require.NoError(t, err)
+	}
+	exec(
+		`insert into chats(public_id,chat_id,ch_type,type,title) values ($1,-876543,'tg','group','Warehouse')`,
+		uuid.New(),
+	)
+	exec(
+		`insert into email_templates(dest,copy,subject) values (array['hidden@example.test'],array['cc@example.test'],'Private')`,
+	)
+	exec(
+		`insert into recipients(public_id,name,type,email_id) select $1,'inbox','email',id from email_templates`,
+		uuid.New(),
+	)
+	exec(
+		`insert into recipients(public_id,name,type,chat_id,thread_id) select $1,'team','tg',id,1789 from chats`,
+		uuid.New(),
+	)
+	exec(
+		`insert into recipients(public_id,name,type,remote_path) values ($1,'share','smb','/private-directory')`,
+		uuid.New(),
+	)
+	exec(
+		`insert into report_recipients(report_id,recipient_id) select $1,id from recipients`,
+		id,
+	)
+	exec(
+		`insert into crons(public_id,name,cron,is_active,event_type) values ($1,'daily','15 8 * * *',true,0)`,
+		uuid.New(),
+	)
+	exec(
+		`insert into report_crons(report_id,cron_id) select $1,id from crons`,
+		id,
+	)
+
+	svc := botservice.NewReportService(
+		f.admission,
+		store.NewReportStore(f.pool),
+		store.NewRunStore(f.pool, 0),
+		slog.New(slog.DiscardHandler),
+		time.UTC,
+	)
+	info, err := svc.GetReportInfo(ctx, id)
+	require.NoError(t, err)
+	require.False(t, info.Restricted)
+	require.Empty(t, info.NextCron)
+
+	for _, key := range []string{"inbox (email)", "team (tg)", "share (smb)", "daily"} {
+		require.Contains(t, info.String(), key)
+	}
+
+	for _, field := range []string{"hidden@example.test", "cc@example.test", "Private", "/private-directory", "Warehouse", "-876543", "1789", "15 8 * * *"} {
+		require.NotContains(t, info.String(), field)
+	}
+
+	exec(
+		"update delivery_access set owner_id=$1 where resource='recipient'",
+		editor,
+	)
+
+	info, err = svc.GetReportInfo(ctx, id)
+	require.NoError(t, err)
+	require.Contains(t, info.String(), "hidden@example.test")
+	require.NotContains(t, info.String(), "Warehouse")
+	require.NotContains(t, info.String(), "-876543")
+	require.NotContains(t, info.String(), "1789")
+	exec(
+		"update delivery_access set owner_id=$1 where resource in ('cron','chat')",
+		editor,
+	)
+
+	info, err = svc.GetReportInfo(ctx, id)
+	require.NoError(t, err)
+	require.Contains(t, info.String(), "Warehouse")
+	require.Contains(t, info.String(), "15 8 * * *")
+	require.NotEmpty(t, info.NextCron)
+}

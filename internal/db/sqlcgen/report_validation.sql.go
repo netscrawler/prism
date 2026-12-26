@@ -41,18 +41,19 @@ func (q *Queries) LockReportChatChannel(ctx context.Context, id int32) (string, 
 }
 
 const lockReportCron = `-- name: LockReportCron :one
-select id, cron from crons where name = $1 for share
+select id, cron, public_id from crons where name = $1 for share
 `
 
 type LockReportCronRow struct {
-	ID   int32
-	Cron string
+	ID       int32
+	Cron     string
+	PublicID pgtype.UUID
 }
 
 func (q *Queries) LockReportCron(ctx context.Context, name string) (LockReportCronRow, error) {
 	row := q.db.QueryRow(ctx, lockReportCron, name)
 	var i LockReportCronRow
-	err := row.Scan(&i.ID, &i.Cron)
+	err := row.Scan(&i.ID, &i.Cron, &i.PublicID)
 	return i, err
 }
 
@@ -68,7 +69,7 @@ func (q *Queries) LockReportEmailTemplate(ctx context.Context, id int32) ([]stri
 }
 
 const lockReportRecipient = `-- name: LockReportRecipient :one
-select id, type, chat_id, email_id, remote_path from recipients where name = $1 for share
+select id, type, chat_id, email_id, remote_path, public_id from recipients where name = $1 for share
 `
 
 type LockReportRecipientRow struct {
@@ -77,6 +78,7 @@ type LockReportRecipientRow struct {
 	ChatID     *int32
 	EmailID    *int32
 	RemotePath *string
+	PublicID   pgtype.UUID
 }
 
 func (q *Queries) LockReportRecipient(ctx context.Context, name string) (LockReportRecipientRow, error) {
@@ -88,6 +90,7 @@ func (q *Queries) LockReportRecipient(ctx context.Context, name string) (LockRep
 		&i.ChatID,
 		&i.EmailID,
 		&i.RemotePath,
+		&i.PublicID,
 	)
 	return i, err
 }

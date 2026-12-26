@@ -202,11 +202,8 @@ func TestPostgresSharedEntitiesProtectRecipientOfConcurrentAlertRule(
 
 	require.NoError(t, json.Unmarshal(blocked.Body.Bytes(), &conflict))
 	require.Equal(t, "resource_in_use", conflict.Kind)
-	require.Equal(
-		t,
-		[]httplib.Dependency{{Type: "alert_rule", ID: ruleID}},
-		conflict.Dependencies,
-	)
+	require.Empty(t, conflict.Dependencies)
+	require.NotContains(t, blocked.Body.String(), ruleID.String())
 
 	_, err = f.pool.Exec(
 		ctx,
@@ -356,6 +353,8 @@ func TestPostgresSharedEntitiesProtectChatsAndArchivedReports(t *testing.T) {
 	`, chatPublicID, maxID)
 	require.NoError(t, err)
 
+	f.assignChats(t)
+
 	chatPath := "/chats/" + chatPublicID
 	maxPath := "/chats/" + maxID
 	maxChat := f.call(t, http.MethodGet, maxPath, "", "", http.StatusOK)
@@ -463,7 +462,7 @@ func TestPostgresSharedEntitiesProtectChatsAndArchivedReports(t *testing.T) {
 	}
 
 	targets, err := sqlcgen.New(f.pool).
-		ListRecipientsByReportID(t.Context(), pgtype.UUID{Bytes: archived, Valid: true})
+		ListRecipientsByReportID(t.Context(), sqlcgen.ListRecipientsByReportIDParams{ReportID: pgtype.UUID{Bytes: archived, Valid: true}})
 	require.NoError(t, err)
 	require.Len(t, targets, 2)
 
@@ -826,4 +825,238 @@ func assertCronNextRuns(t *testing.T, runs []time.Time, hour int) {
 			require.Equal(t, runs[i-1].AddDate(0, 0, 1), run)
 		}
 	}
+}
+
+func (f sharedEntityFixture) assignChats(t *testing.T) {
+	t.Helper()
+
+	_, err := f.pool.Exec(
+		t.Context(),
+		"update delivery_access set owner_id=$1 where resource='chat'",
+		f.actor.AccountID,
+	)
+	require.NoError(t, err)
+}
+
+func TestPostgresSharedObjectPermissions(t *testing.T) {
+	t.Parallel()
+
+	owner := newSharedEntityFixture(t)
+	ctx := t.Context()
+	other := owner
+
+	other.actor.AccountID = uuid.New()
+
+	_, err := owner.pool.Exec(
+		ctx,
+		`insert into accounts(id,login,display_name,source,role,permissions,password_hash)
+ values ($1,'other','Other','local','editor',array['manage_delivery'],'unused')`,
+		other.actor.AccountID,
+	)
+	require.NoError(t, err)
+
+	grant := func(id string, mask int) {
+		t.Helper()
+
+		_, updateErr := owner.pool.Exec(
+			ctx,
+			"update delivery_access set everyone_mask=$2 where id=$1",
+			id,
+			mask,
+		)
+		require.NoError(t, updateErr)
+	}
+
+	const email = `{"name":"inbox","type":"email","email":{"dest":["ops@example.test"],"subject":"Alert"}}`
+
+	created := owner.call(t, http.MethodPost, "/recipients", email, "", 201)
+	path, tag := created.Header().
+		Get(httplib.Location),
+		created.Header().
+			Get(httplib.HeaderETag)
+	id := strings.TrimPrefix(path, "/recipients/")
+
+	var creator, assigned uuid.UUID
+
+	require.NoError(
+		t,
+		owner.pool.QueryRow(ctx, "select creator_id,owner_id from delivery_access where id=$1", id).
+			Scan(&creator, &assigned),
+	)
+	require.Equal(t, owner.actor.AccountID, creator)
+	require.Equal(t, creator, assigned)
+	grant(id, 2)
+
+	for _, method := range []audit.Method{audit.MethodSession, audit.MethodToken} {
+		other.actor.Method = method
+		for _, verb := range []string{http.MethodGet, http.MethodPut, http.MethodDelete} {
+			blocked := other.call(t, verb, path, "", "", 404)
+			require.Empty(t, blocked.Header().Get(httplib.HeaderETag))
+		}
+	}
+
+	require.JSONEq(
+		t,
+		`{"items":[],"total":0}`,
+		other.call(
+			t,
+			http.MethodGet,
+			"/recipients?limit=1",
+			"",
+			"",
+			200,
+		).Body.String(),
+	)
+	require.JSONEq(
+		t,
+		`{"items":[{"name":"inbox","type":"email","available":true,"id":"`+id+`","actions":{"view":false,"edit":false,"use":true,"manage":false}}],"total":1}`,
+		other.call(
+			t,
+			http.MethodGet,
+			"/recipients?purpose=use",
+			"",
+			"",
+			200,
+		).Body.String(),
+	)
+	grant(id, 5)
+	other.call(t, http.MethodDelete, path, "", tag, 403)
+	require.JSONEq(
+		t,
+		`{"items":[],"total":0}`,
+		other.call(
+			t,
+			http.MethodGet,
+			"/recipients?purpose=use",
+			"",
+			"",
+			200,
+		).Body.String(),
+	)
+
+	updated := other.call(t, http.MethodPut, path, email, tag, 200)
+
+	grant(id, 1)
+	other.call(t, http.MethodPut, path, email, tag, 403)
+	require.Equal(
+		t,
+		updated.Header().Get(httplib.HeaderETag),
+		owner.call(t, http.MethodGet, path, "", "", 200).
+			Header().
+			Get(httplib.HeaderETag),
+	)
+
+	chat := uuid.NewString()
+
+	_, err = owner.pool.Exec(
+		ctx,
+		`insert into chats(public_id,chat_id,ch_type,type,title,membership,is_active)
+ values ($1,-123456,'tg','group','Team','member',true)`,
+		chat,
+	)
+	require.NoError(t, err)
+
+	chatPath := "/chats/" + chat
+	owner.call(t, http.MethodGet, chatPath, "", "", 404)
+	owner.assignChats(t)
+	grant(chat, 2)
+
+	choice := other.call(t, http.MethodGet, "/chats?purpose=use", "", "", 200)
+	require.Contains(t, choice.Body.String(), chat)
+	require.NotContains(t, choice.Body.String(), "123456")
+	require.JSONEq(
+		t,
+		`{"items":[],"total":0}`,
+		other.call(
+			t,
+			http.MethodGet,
+			"/chats?purpose=use&q=123456",
+			"",
+			"",
+			200,
+		).Body.String(),
+	)
+	other.call(t, http.MethodGet, chatPath+"/topics", "", "", 404)
+	other.call(
+		t,
+		http.MethodPost,
+		chatPath+"/topics",
+		`{"name":"X"}`,
+		uuid.NewString(),
+		404,
+	)
+
+	const prefix = `{"name":"private","type":"tg","need_delete_after_end_of_day":false,"chat_id":"`
+
+	recipient := other.call(
+		t,
+		http.MethodPost,
+		"/recipients",
+		prefix+chat+`"}`,
+		"",
+		201,
+	)
+	ref := recipient.Header().Get(httplib.Location)
+	details := owner.call(t, http.MethodGet, chatPath, "", "", 200)
+	require.Contains(t, details.Body.String(), `"incomplete":true`)
+	require.NotContains(t, details.Body.String(), "private")
+
+	blocked := owner.call(
+		t,
+		http.MethodDelete,
+		chatPath,
+		"",
+		details.Header().Get(httplib.HeaderETag),
+		409,
+	)
+	require.NotContains(
+		t,
+		blocked.Body.String(),
+		strings.TrimPrefix(ref, "/recipients/"),
+	)
+
+	_, err = owner.pool.Exec(
+		ctx,
+		"update recipients set thread_id=42 where name='private'",
+	)
+	require.NoError(t, err)
+
+	saved := other.call(
+		t,
+		http.MethodPut,
+		ref,
+		prefix+chat+`"}`,
+		recipient.Header().Get(httplib.HeaderETag),
+		200,
+	)
+	require.NotContains(t, saved.Body.String(), "thread_id")
+	grant(chat, 1)
+	require.Contains(
+		t,
+		other.call(t, http.MethodGet, ref, "", "", 200).Body.String(),
+		`"thread_id":42`,
+	)
+	other.call(
+		t,
+		http.MethodPost,
+		chatPath+"/topics",
+		`{"name":"X"}`,
+		uuid.NewString(),
+		403,
+	)
+	require.Zero(t, owner.bot.calls)
+	other.call(
+		t,
+		http.MethodPut,
+		ref,
+		prefix+chat+`"}`,
+		saved.Header().Get(httplib.HeaderETag),
+		422,
+	)
+	grant(chat, 0)
+	require.NotContains(
+		t,
+		other.call(t, http.MethodGet, ref, "", "", 200).Body.String(),
+		chat,
+	)
 }

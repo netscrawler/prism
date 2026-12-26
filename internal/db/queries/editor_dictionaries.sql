@@ -3,9 +3,9 @@ with allowed_secrets as (
     select id,name,host from secrets where (source_permissions(id,sqlc.arg(actor)::uuid) & 2) <> 0
 )
 select
-    array(select name from recipients order by name)::text[] as recipients,
-    array(select distinct title::text from chats where btrim(title) <> '' order by title::text)::text[] as chats,
-    array(select name from crons order by name)::text[] as crons,
+    array(select name from recipients where (delivery_permissions(public_id,sqlc.arg(actor)::uuid)&2)<>0 order by name)::text[] as recipients,
+    array(select distinct title::text from chats where (delivery_permissions(public_id,sqlc.arg(actor)::uuid)&2)<>0 and btrim(title) <> '' order by title::text)::text[] as chats,
+    array(select name from crons where (delivery_permissions(public_id,sqlc.arg(actor)::uuid)&2)<>0 order by name)::text[] as crons,
     array(select name from allowed_secrets order by name)::text[] as secrets,
     array(select host from allowed_secrets order by name)::text[] as secret_hosts,
     array(select id from allowed_secrets order by name)::uuid[] as secret_ids;

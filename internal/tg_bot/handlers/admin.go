@@ -268,6 +268,10 @@ func (h *AdminHandler) DeleteChat(
 		)
 	}
 
+	if !chat.Actions.Manage {
+		return middlewares.DenyCallback(ctx, query)
+	}
+
 	mark := tu.InlineKeyboard([]telego.InlineKeyboardButton{
 		{
 			Text:         "Да",
@@ -360,6 +364,10 @@ func (h *AdminHandler) ShowChat(
 		html.EscapeString(*chat.Type),
 		participation, permission,
 	)
+	if !chat.Actions.Manage {
+		return editOrSend(ctx, query, text, backMarkup)
+	}
+
 	mark := tu.InlineKeyboard([]telego.InlineKeyboardButton{
 		backButton,
 		{

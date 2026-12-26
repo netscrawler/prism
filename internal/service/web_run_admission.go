@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"prism/internal/auth"
+	"prism/internal/db"
 	"prism/internal/db/sqlcgen"
 	"prism/internal/dsl"
 	"prism/internal/models"
@@ -32,6 +33,48 @@ var (
 	// ErrRunTelegramNotLinked означает, что у автора нет личной привязки Telegram.
 	ErrRunTelegramNotLinked = errors.New("telegram is not linked")
 )
+
+func checkWebRunMode(access runAccess, mode string) error {
+	if (mode == runModeManual || mode == runModeTest) &&
+		!auth.HasPerm(access.account, auth.PermReportsWrite) {
+		return auth.ErrPermissionDenied
+	}
+
+	if access.report.Archived {
+		return ErrReportArchived
+	}
+
+	if !access.report.Active && mode != runModeTest {
+		return ErrRunReportInactive
+	}
+
+	return nil
+}
+
+// DeliveryVersion повторяет проверку прав ручного запуска под блокировкой отчёта.
+func (a *RunAdmission) DeliveryVersion(
+	ctx context.Context,
+	id uuid.UUID,
+) (store.DeliverySummary, error) {
+	var version store.DeliverySummary
+
+	err := db.ExecTx(ctx, a.pool, func(q *sqlcgen.Queries) error {
+		access, err := lockRunAccountAndReport(ctx, q, id)
+		if err != nil {
+			return err
+		}
+
+		if modeErr := checkWebRunMode(access, runModeManual); modeErr != nil {
+			return modeErr
+		}
+
+		version, err = a.snapshots.DeliveryVersion(ctx, q, access.report)
+
+		return err
+	})
+
+	return version, err
+}
 
 // EnqueueWeb проверяет права повторного запроса и атомарно принимает новый запуск ЛК.
 func (a *RunAdmission) EnqueueWeb(
@@ -77,17 +120,11 @@ func (a *RunAdmission) EnqueueWeb(
 
 			row = access.report
 
-			if (request.Mode == runModeManual || request.Mode == runModeTest) &&
-				!auth.HasPerm(access.account, auth.PermReportsWrite) {
-				return auth.ErrPermissionDenied
-			}
-
-			if row.Archived {
-				return ErrReportArchived
-			}
-
-			if !row.Active && request.Mode != runModeTest {
-				return ErrRunReportInactive
+			if modeErr := checkWebRunMode(
+				access,
+				request.Mode,
+			); modeErr != nil {
+				return modeErr
 			}
 
 			if needsRunTelegram(request) {

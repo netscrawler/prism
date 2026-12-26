@@ -61,6 +61,8 @@ func TestPostgresTelegramTopics(t *testing.T) {
 	)
 	require.NoError(t, err)
 
+	f.assignChats(t)
+
 	path := "/chats/" + id + "/topics"
 
 	const body = `{"name":"Ночная смена"}`

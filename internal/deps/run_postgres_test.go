@@ -47,7 +47,7 @@ func TestPostgresFindPendingRunDependencies(t *testing.T) {
 	}{
 		{"recipient", 10}, {"chat", 20}, {"cron", 30},
 	} {
-		hits, inUse, lookupErr := RunsUsingDeliveryResource(
+		hits, hidden, lookupErr := RunsUsingDeliveryResource(
 			ctx,
 			q,
 			resource.kind,
@@ -56,9 +56,9 @@ func TestPostgresFindPendingRunDependencies(t *testing.T) {
 		require.NoError(t, lookupErr)
 		require.Equal(t, []uuid.UUID{runID}, hits)
 
-		require.True(t, inUse)
+		require.False(t, hidden)
 
-		hits, inUse, lookupErr = RunsUsingDeliveryResource(
+		hits, hidden, lookupErr = RunsUsingDeliveryResource(
 			ctx,
 			q,
 			resource.kind,
@@ -66,7 +66,7 @@ func TestPostgresFindPendingRunDependencies(t *testing.T) {
 		)
 		require.NoError(t, lookupErr)
 		require.Empty(t, hits)
-		require.False(t, inUse)
+		require.False(t, hidden)
 	}
 
 	hits, err := q.ListRunsUsingConnection(

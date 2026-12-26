@@ -461,3 +461,99 @@ test('@R11 поздний справочник редактора после п�
   await expect(page.getByRole('option', { name: own.name })).toBeVisible();
   await expect(page.getByText('Недоступная')).toHaveCount(0);
 });
+
+for (const [role, permissions] of roles) {
+  if (role !== 'editor') continue;
+  test(
+    '@G12 один получатель · ' + (permissions.join(' ') || 'без полномочий'),
+    async ({ page }) => {
+      const allowed = permissions.includes('manage_delivery');
+      await page.route('**/api/v1/auth/me', (r) =>
+        r.fulfill({ json: { ...me, role, permissions } }),
+      );
+      const record = {
+        id,
+        name: 'Контроль',
+        revision: 1,
+        type: 'smb',
+        remote_path: '/team',
+        usages: { reports: [], incomplete: true },
+        actions: { view: true, use: false, edit: true, manage: false },
+      };
+      const api = '**/api/v1/recipients';
+      await page.route(api + '?*', (r) => r.fulfill({ json: { items: [record], total: 1 } }));
+      const writes: string[] = [];
+      await page.route(api + '/' + id, (r) => {
+        if (r.request().method() !== 'GET') writes.push(r.request().method());
+        return r.fulfill({ headers: { ETag: '"1"' }, json: record });
+      });
+      await page.goto('/recipients');
+      await expect(page.getByText('Всего: 1')).toBeVisible();
+      await expect(page.getByRole('link', { name: 'Создать получателя' })).toHaveCount(
+        allowed ? 1 : 0,
+      );
+      await page.getByRole('link', { name: record.name, exact: true }).click();
+      const field = page.getByLabel('Путь SMB');
+      await expect(field).toHaveValue('/team');
+      await expect(field).toHaveJSProperty('readOnly', !allowed);
+      await expect(page.getByText('Часть связей недоступна для просмотра.')).toBeVisible();
+      await expect(page.getByRole('button', { name: /^Доступ$|Удалить получателя/ })).toHaveCount(
+        0,
+      );
+      record.actions.edit = false;
+      await page.reload();
+      await expect(field).toHaveJSProperty('readOnly', true);
+      record.actions.view = false;
+      await page.route(api + '/' + id, (r) =>
+        r.fulfill({ status: 404, json: { error: 'not_found' } }),
+      );
+      await page.goto('/recipients/' + id);
+      await expect(page.getByRole('button', { name: 'Повторить загрузку' })).toBeVisible();
+      await expect(field).toHaveCount(0);
+      expect(writes).toEqual([]);
+    },
+  );
+}
+
+test('@G12 редактор выбирает доступный охват и не видит скрытого адресата', async ({ page }) => {
+  await page.route('**/api/v1/auth/me', (r) =>
+    r.fulfill({ json: { ...me, permissions: ['manage_delivery'] } }),
+  );
+  await page.route('**/api/v1/recipients?*', (r) => r.fulfill({ json: { items: [], total: 0 } }));
+  await page.route('**/api/v1/reports?*', (r) =>
+    r.fulfill({
+      json: { items: [{ ...readerRights, id, name: 'Заявки', active: true }], total: 1 },
+    }),
+  );
+  await page.route('**/api/v1/groups?purpose=alert', (r) =>
+    r.fulfill({ json: { items: [{ id, name: 'Поддержка' }], total: 1 } }),
+  );
+  await page.goto('/alert-rules/new');
+  const scope = page.getByLabel(/^Охват/);
+  await expect(scope).toHaveValue('reports');
+  await expect(scope.locator('option[value=all]')).toHaveCount(0);
+  await page.getByLabel('Заявки').check();
+  await scope.selectOption('groups');
+  await page.getByLabel('Поддержка').check();
+  await page.route('**/api/v1/alert-rules/' + id, (r) =>
+    r.fulfill({
+      headers: { ETag: '"1"' },
+      json: {
+        ...readerRights,
+        id,
+        revision: 1,
+        owner_missing: true,
+        name: 'Контроль',
+        enabled: true,
+        scope: { kind: 'groups', ids: [id] },
+        events: ['failed'],
+      },
+    }),
+  );
+  await page.goto('/alert-rules/' + id);
+  await expect(page.getByLabel(/^Получатель/).locator('option:checked')).toHaveText(
+    'Недоступный получатель',
+  );
+  await expect(page.getByText(/нужно назначить владельца/)).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Открыть получателя' })).toHaveCount(0);
+});

@@ -1,7 +1,9 @@
 package store
 
 import (
+	"cmp"
 	"context"
+	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -12,6 +14,7 @@ import (
 	"prism/internal/collector"
 	"prism/internal/connection"
 	"prism/internal/db/sqlcgen"
+	"prism/internal/delivery/intent"
 	"prism/internal/dsl"
 	"prism/internal/export/format"
 	"prism/internal/export/layout"
@@ -27,6 +30,7 @@ import (
 
 // RunSnapshots создаёт снимки запуска и загружает их зависимости в транзакции.
 type RunSnapshots struct {
+	Bots        intent.BotBindings
 	Connections *connection.Source
 	Secrets     *SecretStore
 	Location    *time.Location
@@ -181,7 +185,7 @@ func (s RunSnapshots) Build(
 		return marshalRunSnapshot(ctx, q, snapshot, graph)
 	}
 
-	if recipientErr := loadRunRecipients(
+	if _, recipientErr := s.loadRunRecipients(
 		ctx,
 		q,
 		row,
@@ -319,49 +323,131 @@ func (s runScriptLoader) GetByName(
 	return script, translateNoRows(err)
 }
 
-func loadRunRecipients(
+// DeliverySummary содержит только данные для подтверждения ручного запуска.
+type DeliverySummary struct {
+	Version    string             `json:"delivery_version"`
+	Revision   int64              `json:"report_revision"`
+	Recipients []RecipientSummary `json:"recipients"`
+}
+
+// RecipientSummary не раскрывает адрес или настройки доставки.
+type RecipientSummary struct {
+	Name string               `json:"name"`
+	Type models.RecipientType `json:"type"`
+}
+
+// DeliveryVersion рассчитывает версию тем же способом, что и при постановке.
+func (s RunSnapshots) DeliveryVersion(
+	ctx context.Context,
+	q *sqlcgen.Queries,
+	row sqlcgen.Report,
+) (DeliverySummary, error) {
+	var snapshot runqueue.Snapshot
+
+	key, err := s.loadRunRecipients(ctx, q, row, &snapshot)
+	if err != nil {
+		return DeliverySummary{}, err
+	}
+
+	version, err := intent.Version(key, snapshot.DestinationStamps)
+	if err != nil {
+		return DeliverySummary{}, err
+	}
+
+	recipients := make([]RecipientSummary, 0, len(snapshot.Recipients))
+	for _, r := range snapshot.Recipients {
+		recipients = append(
+			recipients,
+			RecipientSummary{Name: r.Name, Type: r.Type},
+		)
+	}
+
+	slices.SortFunc(
+		recipients,
+		func(a, b RecipientSummary) int { return cmp.Compare(a.Name, b.Name) },
+	)
+
+	return DeliverySummary{
+		Version:    version,
+		Revision:   row.Revision,
+		Recipients: recipients,
+	}, nil
+}
+
+func (s RunSnapshots) loadRunRecipients(
 	ctx context.Context,
 	q *sqlcgen.Queries,
 	row sqlcgen.Report,
 	snapshot *runqueue.Snapshot,
-) error {
+) ([]byte, error) {
 	switch {
 	case snapshot.FileOnly:
-		return nil
+		return nil, nil
 	case snapshot.TelegramChat != nil:
 		snapshot.Recipients = []models.Recipient{
 			runqueue.TelegramRecipient(*snapshot.TelegramChat),
 		}
 
-	default:
-		if _, err := q.LockRunRecipientsAndChats(ctx, row.ID); err != nil {
-			return err
+		return nil, nil
+	}
+
+	if _, err := q.LockRunRecipientsAndChats(ctx, row.ID); err != nil {
+		return nil, err
+	}
+
+	rows, err := q.ListRecipientsByReportID(
+		ctx,
+		sqlcgen.ListRecipientsByReportIDParams{ReportID: row.ID},
+	)
+	if err != nil {
+		return nil, err
+	}
+
+	key, err := q.DeliveryVersionKey(ctx)
+	if errors.Is(err, pgx.ErrNoRows) {
+		key = make([]byte, 32)
+		if _, err = rand.Read(key); err != nil {
+			return nil, err
 		}
 
-		rows, err := q.ListRecipientsByReportID(ctx, row.ID)
+		key, err = q.InitDeliveryVersionKey(ctx, key)
+	}
+
+	if err != nil {
+		return nil, err
+	}
+
+	snapshot.DestinationStamps = make(map[int32]string, len(rows))
+
+	snapshot.Recipients = mapRecipientRows(rows)
+	for i, recipient := range rows {
+		// Старое поле config не участвует в доставке и может содержать учётные данные.
+		snapshot.Recipients[i].Config = nil
+
+		stamp, err := s.Bots.Stamp(
+			key,
+			recipient.RecipientID,
+			snapshot.Recipients[i],
+		)
 		if err != nil {
-			return err
+			return nil, err
 		}
 
-		snapshot.Recipients = mapRecipientRows(rows)
-		for i, recipient := range rows {
-			// Старое поле config не участвует в доставке и может содержать учётные данные.
-			snapshot.Recipients[i].Config = nil
-			snapshot.RecipientIDs = append(
-				snapshot.RecipientIDs,
-				recipient.RecipientID,
-			)
+		snapshot.DestinationStamps[recipient.RecipientID] = stamp
+		snapshot.RecipientIDs = append(
+			snapshot.RecipientIDs,
+			recipient.RecipientID,
+		)
 
-			if recipient.ChatEntityID != nil {
-				snapshot.ChatIDs = append(
-					snapshot.ChatIDs,
-					*recipient.ChatEntityID,
-				)
-			}
+		if recipient.ChatEntityID != nil {
+			snapshot.ChatIDs = append(
+				snapshot.ChatIDs,
+				*recipient.ChatEntityID,
+			)
 		}
 	}
 
-	return nil
+	return key, nil
 }
 
 func runExportIssues(nodes []dsl.Node, exports []string) []dsl.FieldError {
@@ -628,6 +714,12 @@ func (s RunSnapshots) Load(
 		}
 
 		prepared.Report.Active = active
+		if prepared.TelegramChat == nil && !prepared.FileOnly {
+			prepared.Destinations = &intent.Destinations{
+				Stamps: snapshot.DestinationStamps,
+				Bots:   s.Bots,
+			}
+		}
 
 		return prepared, nil
 	}
@@ -639,10 +731,11 @@ func (s RunSnapshots) Load(
 
 	tx := &ReportStore{q: q}
 
-	report, err := tx.assemble(ctx, row)
+	report, err := tx.assemble(ctx, row, pgtype.UUID{})
 
 	return runqueue.PreparedRun{
 		Report:       report,
+		Destinations: &intent.Destinations{},
 		TelegramChat: snapshot.TelegramChat,
 	}, err
 }

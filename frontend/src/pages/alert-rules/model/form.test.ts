@@ -7,6 +7,8 @@ const recipient = '00000000-0000-4000-8000-000000000002';
 const rule: AlertRule = {
   id,
   revision: 2,
+  owner_missing: false,
+  actions: { view: true, edit: true, use: true, manage: true },
   name: 'Сбой',
   enabled: true,
   recipient,

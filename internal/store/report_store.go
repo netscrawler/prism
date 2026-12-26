@@ -52,7 +52,11 @@ func (s *ReportStore) GetByID(
 	}
 
 	if row.FullAccess {
-		return s.assemble(ctx, row.Report)
+		return s.assemble(
+			ctx,
+			row.Report,
+			pgtype.UUID{Bytes: actor.AccountID, Valid: true},
+		)
 	}
 
 	def, err := dsl.Parse(row.Report.Dsl)
@@ -140,13 +144,28 @@ func (s *ReportStore) GetLinkedCrons(
 	ctx context.Context,
 	reportName string,
 ) ([]models.SheduleUnit, error) {
-	rows, err := s.q.ListReportLinkedCrons(ctx, reportName)
+	actor, ok := auth.PrincipalFrom(ctx)
+	if !ok {
+		return nil, auth.ErrInvalidCredentials
+	}
+
+	rows, err := s.q.ListReportLinkedCrons(
+		ctx,
+		sqlcgen.ListReportLinkedCronsParams{
+			Actor: pgtype.UUID{Bytes: actor.AccountID, Valid: true},
+			Name:  reportName,
+		},
+	)
 	if err != nil {
 		return nil, fmt.Errorf("list linked crons: %w", err)
 	}
 
 	crons := make([]models.SheduleUnit, 0, len(rows))
 	for _, row := range rows {
+		if !row.Visible {
+			row.Cron = nil
+		}
+
 		crons = append(
 			crons,
 			models.SheduleUnit{
@@ -163,13 +182,20 @@ func (s *ReportStore) GetLinkedCrons(
 func (s *ReportStore) assemble(
 	ctx context.Context,
 	row sqlcgen.Report,
+	botActor pgtype.UUID,
 ) (*models.Report, error) {
 	def, err := dsl.Parse(row.Dsl)
 	if err != nil {
 		return nil, fmt.Errorf("read report DSL: %w", err)
 	}
 
-	recipients, err := s.q.ListRecipientsByReportID(ctx, row.ID)
+	recipients, err := s.q.ListRecipientsByReportID(
+		ctx,
+		sqlcgen.ListRecipientsByReportIDParams{
+			ReportID: row.ID,
+			BotActor: botActor,
+		},
+	)
 	if err != nil {
 		return nil, fmt.Errorf("load recipients: %w", err)
 	}
@@ -196,6 +222,18 @@ func mapRecipientRows(
 	recipients := make([]models.Recipient, 0, len(rows))
 
 	for _, row := range rows {
+		if row.HideRecipient || (row.ChatEntityID != nil && row.HideChat) {
+			recipients = append(
+				recipients,
+				models.Recipient{
+					Name: row.Name,
+					Type: models.RecipientType(derefStr(row.Type)),
+				},
+			)
+
+			continue
+		}
+
 		var chat *models.Chat
 
 		if row.ChatID != nil {

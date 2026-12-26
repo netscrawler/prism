@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"context"
 	"errors"
 	"log/slog"
 	"net/http"
@@ -10,6 +11,9 @@ import (
 	"prism/internal/models"
 	"prism/internal/pkg/httplib"
 	"prism/internal/service"
+	"prism/internal/shareddelivery"
+
+	"github.com/google/uuid"
 )
 
 func sourceMine(w http.ResponseWriter, r *http.Request) (bool, bool) {
@@ -24,7 +28,7 @@ func sourceMine(w http.ResponseWriter, r *http.Request) (bool, bool) {
 }
 
 func (h *ConnectionsHandler) Access(w http.ResponseWriter, r *http.Request) {
-	sourceAccess(
+	objectAccess(
 		w,
 		r,
 		service.ConnectionAccess(h.service.Pool()),
@@ -36,7 +40,7 @@ func (h *ConnectionsHandler) Access(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *SecretsHandler) Access(w http.ResponseWriter, r *http.Request) {
-	sourceAccess(
+	objectAccess(
 		w,
 		r,
 		h.writer.Access(),
@@ -47,10 +51,13 @@ func (h *SecretsHandler) Access(w http.ResponseWriter, r *http.Request) {
 	)
 }
 
-func sourceAccess(
+func objectAccess(
 	w http.ResponseWriter,
 	r *http.Request,
-	manager service.SourceAccess,
+	manager interface {
+		Get(context.Context, uuid.UUID) (service.ObjectAccess, error)
+		Set(context.Context, uuid.UUID, int64, service.ObjectAssignments) error
+	},
 	path, resource string,
 	limit int64,
 	log *slog.Logger,
@@ -77,14 +84,19 @@ func sourceAccess(
 
 	case http.MethodPut:
 		revision, failure := httplib.ParseIfMatch(r, resource, id.String())
-		if failure != nil {
-			failure.WriteCtx(w, r)
 
-			return
+		var input service.ObjectAssignments
+
+		if failure == nil {
+			input, failure = httplib.Decode[service.ObjectAssignments](r, limit)
 		}
 
-		input, failure := httplib.Decode[service.ObjectAssignments](r, limit)
 		if failure != nil {
+			// Для скрытого объекта ошибка доступа важнее формата запроса.
+			if _, err = manager.Get(r.Context(), id); err != nil {
+				break
+			}
+
 			failure.WriteCtx(w, r)
 
 			return
@@ -107,4 +119,32 @@ func sourceAccess(
 		log.ErrorContext(r.Context(), "source access failed")
 		httplib.ErrInternal.WriteCtx(w, r)
 	}
+}
+
+func (h *SharedEntitiesHandler) Access(
+	kind shareddelivery.Kind,
+) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		objectAccess(
+			w,
+			r,
+			service.NewDeliveryAccess(h.store.Pool(), string(kind)),
+			common.PathID,
+			string(kind)+"_access",
+			h.maxBody,
+			h.log,
+		)
+	}
+}
+
+func (h *AlertRulesHandler) Access(w http.ResponseWriter, r *http.Request) {
+	objectAccess(
+		w,
+		r,
+		service.NewDeliveryAccess(h.store.Pool(), "alert_rule"),
+		common.PathID,
+		"alert_rule_access",
+		h.maxBody,
+		h.log,
+	)
 }

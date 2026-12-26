@@ -1,17 +1,17 @@
 import {
   listGroups,
-  listRecipients,
   listReports,
   pages,
   readError,
   type GroupListItem,
-  type Recipient,
   type ReportListFull,
   type ReportListViewer,
 } from '../../../shared/api';
 
+import { recipientsList } from '../../../entities/report';
+
 export async function recipients(signal: AbortSignal) {
-  const rows = await pages<Recipient>((query) => listRecipients({ query, signal }));
+  const rows = await recipientsList(signal);
   return rows.filter((row) => row.type === 'tg' || row.type === 'max' || row.type === 'email');
 }
 
@@ -21,7 +21,7 @@ export async function scopeOptions(
 ): Promise<GroupListItem[]> {
   if (kind === 'all') return [];
   if (kind === 'groups') {
-    const result = await listGroups({ signal });
+    const result = await listGroups({ query: { purpose: 'alert' }, signal });
     if (!result.data) throw readError(result);
     return result.data.items;
   }
@@ -31,7 +31,7 @@ export async function scopeOptions(
         listReports({ query: { ...query, archived }, signal }),
       );
       return rows
-        .filter((row) => 'archived' in row && row.archived === archived)
+        .filter((row) => ('archived' in row ? row.archived : false) === archived)
         .map((row) => ({ id: row.id, name: row.name + (archived ? ' · в архиве' : '') }));
     }),
   );

@@ -180,7 +180,8 @@ func parseRevisionCallback(data string) (uuid.UUID, int64, bool) {
 func isStaleDelivery(err error) bool {
 	var conflict *shareddelivery.RevisionConflictError
 
-	return errors.As(err, &conflict) || errors.Is(err, models.ErrNotFound)
+	return errors.As(err, &conflict) || errors.Is(err, models.ErrNotFound) ||
+		errors.Is(err, shareddelivery.ErrNotFound)
 }
 
 func isDeniedDelivery(err error) bool {

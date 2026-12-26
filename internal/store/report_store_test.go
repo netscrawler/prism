@@ -66,31 +66,35 @@ func TestReportStoreReadsDSLAndLinkedEntities(t *testing.T) {
 			"everyone_mask", "full_access",
 		}).AddRow(id, "orders", []byte(testReportDSL), false, false, int64(1), pgtype.Timestamptz{}, pgtype.UUID{}, "ctl", pgtype.UUID{}, pgtype.UUID{}, int32(7), int32(0), int32(0), true),
 	)
-	pool.ExpectQuery("ListRecipientsByReportID").WithArgs(id).WillReturnRows(
-		pgxmock.NewRows([]string{
-			"name",
-			"config",
-			"remote_path",
-			"thread_id",
-			"email_id",
-			"type",
-			"need_delete_after_end_of_day",
-			"dest",
-			"copy",
-			"subject",
-			"body",
-			"chat_id",
-			"chat_title",
-			"chat_type",
-			"chat_description",
-			"chat_is_active",
-			"chat_ch_type",
-		}),
-	)
-	pool.ExpectQuery("ListReportLinkedCrons").WithArgs("orders").WillReturnRows(
-		pgxmock.NewRows([]string{"cron", "name"}).
-			AddRow(new("0 9 * * *"), new("morning")),
-	)
+	pool.ExpectQuery("ListRecipientsByReportID").
+		WithArgs(id, id).
+		WillReturnRows(
+			pgxmock.NewRows([]string{
+				"name",
+				"config",
+				"remote_path",
+				"thread_id",
+				"email_id",
+				"type",
+				"need_delete_after_end_of_day",
+				"dest",
+				"copy",
+				"subject",
+				"body",
+				"chat_id",
+				"chat_title",
+				"chat_type",
+				"chat_description",
+				"chat_is_active",
+				"chat_ch_type",
+			}),
+		)
+	pool.ExpectQuery("ListReportLinkedCrons").
+		WithArgs(id, "orders").
+		WillReturnRows(
+			pgxmock.NewRows([]string{"cron", "name", "visible"}).
+				AddRow(new("0 9 * * *"), new("morning"), true),
+		)
 
 	report, err := reports.GetByID(
 		auth.WithPrincipal(t.Context(), auth.Principal{AccountID: id.Bytes}),
@@ -102,7 +106,10 @@ func TestReportStoreReadsDSLAndLinkedEntities(t *testing.T) {
 	require.False(t, report.UsesPeriod())
 	require.Equal(t, models.PeriodToday, report.DefaultPeriod)
 
-	crons, err := reports.GetLinkedCrons(t.Context(), report.Name)
+	crons, err := reports.GetLinkedCrons(
+		auth.WithPrincipal(t.Context(), auth.Principal{AccountID: id.Bytes}),
+		report.Name,
+	)
 	require.NoError(t, err)
 	require.Equal(t, []models.SheduleUnit{
 		{Name: "morning", Crontab: "0 9 * * *"},

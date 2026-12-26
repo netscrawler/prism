@@ -81,15 +81,47 @@ export type AlertRuleSettings = {
     /**
      * Публичный ID существующего получателя типа tg, max или email.
      */
-    recipient: string;
+    recipient?: string;
     cooldown_minutes?: number;
 };
 
-export type AlertRuleInput = AlertRuleSettings;
+export type AlertRuleInput = AlertRuleSettings & {
+    recipient: string;
+};
 
 export type AlertRule = AlertRuleSettings & {
+    actions: ObjectActions;
+    /**
+     * До назначения владельца оповещения приостановлены.
+     */
+    owner_missing: boolean;
     id: string;
     revision: number;
+};
+
+export type RecipientChoice = {
+    id: string;
+    actions: ObjectActions;
+    name: string;
+    type: 'tg' | 'max' | 'email' | 'smb';
+    available: boolean;
+};
+
+export type ChatChoice = {
+    id: string;
+    actions: ObjectActions;
+    title?: string | null;
+    channel: 'tg' | 'max';
+    active: boolean;
+    membership?: 'member' | 'left' | 'unknown';
+};
+
+export type CronChoice = {
+    id: string;
+    actions: ObjectActions;
+    name: string;
+    enabled: boolean;
+    event_type: 0 | 1;
 };
 
 export type SharedEntityReport = {
@@ -99,6 +131,8 @@ export type SharedEntityReport = {
 };
 
 export type SharedEntityUsage = {
+    incomplete?: boolean;
+    alert_rule_ids?: Array<string>;
     reports: Array<SharedEntityReport>;
     /**
      * ID незавершённых запусков, в снимках которых есть ресурс.
@@ -174,6 +208,7 @@ export type CronInput = {
 };
 
 export type Recipient = {
+    actions: ObjectActions;
     name: string;
     type: 'tg' | 'max' | 'email' | 'smb';
     chat_id?: string | null;
@@ -196,6 +231,7 @@ export type Recipient = {
 };
 
 export type Chat = {
+    actions: ObjectActions;
     chat_id: string;
     channel: 'tg' | 'max';
     type: string;
@@ -222,6 +258,7 @@ export type SchedulerStatus = {
 };
 
 export type Cron = {
+    actions: ObjectActions;
     name: string;
     cron: string;
     description?: string | null;
@@ -1276,6 +1313,7 @@ export type LuaRecordWritable = {
 };
 
 export type ChatWritable = {
+    actions: ObjectActions;
     chat_id: string;
     channel: 'tg' | 'max';
     type: string;
@@ -2885,7 +2923,12 @@ export type RevokeUserTokenResponse = RevokeUserTokenResponses[keyof RevokeUserT
 export type ListGroupsData = {
     body?: never;
     path?: never;
-    query?: never;
+    query?: {
+        /**
+         * Только группы, все отчёты которых доступны для назначения оповещений.
+         */
+        purpose?: 'alert';
+    };
     url: '/api/v1/groups';
 };
 
@@ -4703,6 +4746,126 @@ export type SetSecretAccessResponses = {
 
 export type SetSecretAccessResponse = SetSecretAccessResponses[keyof SetSecretAccessResponses];
 
+export type GetAlertRuleAccessData = {
+    body?: never;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/api/v1/alert-rules/{id}/access';
+};
+
+export type GetAlertRuleAccessErrors = {
+    /**
+     * Некорректный запрос
+     */
+    400: Error;
+    /**
+     * Нет действующей аутентификации (unauthorized: нет, истекла или завершена сессия) или неверные учётные данные при входе (invalid_credentials: ответ одинаков для неизвестного логина, неверного пароля, блокировки и отключённой учётки).
+     */
+    401: Error;
+    /**
+     * Запрещено (permission_denied — недостаточно прав; csrf_failed — чужой Origin или неверный CSRF-токен; session_required — операция недоступна API-токену)
+     */
+    403: Error;
+    /**
+     * Не найдено
+     */
+    404: Error;
+    /**
+     * Внутренняя ошибка
+     */
+    500: Error;
+    /**
+     * LDAP недоступен (ldap_unavailable)
+     */
+    503: Error;
+};
+
+export type GetAlertRuleAccessError = GetAlertRuleAccessErrors[keyof GetAlertRuleAccessErrors];
+
+export type GetAlertRuleAccessResponses = {
+    /**
+     * Права и кандидаты для назначения
+     */
+    200: ObjectAccess;
+};
+
+export type GetAlertRuleAccessResponse = GetAlertRuleAccessResponses[keyof GetAlertRuleAccessResponses];
+
+export type SetAlertRuleAccessData = {
+    body: ObjectAccessWrite;
+    headers: {
+        /**
+         * Сильный ETag ресурса из GET ("<type>:<id>:<revision>"). `*`, слабый ETag и список отклоняются (400 invalid_if_match).
+         */
+        'If-Match': string;
+    };
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/api/v1/alert-rules/{id}/access';
+};
+
+export type SetAlertRuleAccessErrors = {
+    /**
+     * Некорректный запрос
+     */
+    400: Error;
+    /**
+     * Нет действующей аутентификации (unauthorized: нет, истекла или завершена сессия) или неверные учётные данные при входе (invalid_credentials: ответ одинаков для неизвестного логина, неверного пароля, блокировки и отключённой учётки).
+     */
+    401: Error;
+    /**
+     * Запрещено (permission_denied — недостаточно прав; csrf_failed — чужой Origin или неверный CSRF-токен; session_required — операция недоступна API-токену)
+     */
+    403: Error;
+    /**
+     * Не найдено
+     */
+    404: Error;
+    /**
+     * resource_in_use — есть зависимости, version_conflict — устаревшая ревизия, entity_key_conflict — ключ занят.
+     */
+    409: Error;
+    /**
+     * Тело запроса слишком большое (body_too_large)
+     */
+    413: Error;
+    /**
+     * Неподдерживаемый Content-Type (unsupported_media_type)
+     */
+    415: Error;
+    /**
+     * Ошибка валидации (validation_failed, поля в fields)
+     */
+    422: Error;
+    /**
+     * Нет заголовка If-Match (if_match_required)
+     */
+    428: Error;
+    /**
+     * Внутренняя ошибка
+     */
+    500: Error;
+    /**
+     * LDAP недоступен (ldap_unavailable)
+     */
+    503: Error;
+};
+
+export type SetAlertRuleAccessError = SetAlertRuleAccessErrors[keyof SetAlertRuleAccessErrors];
+
+export type SetAlertRuleAccessResponses = {
+    /**
+     * Назначения сохранены
+     */
+    204: void;
+};
+
+export type SetAlertRuleAccessResponse = SetAlertRuleAccessResponses[keyof SetAlertRuleAccessResponses];
+
 export type ListAlertRulesData = {
     body?: never;
     path?: never;
@@ -4984,10 +5147,134 @@ export type SaveAlertRuleResponses = {
 
 export type SaveAlertRuleResponse = SaveAlertRuleResponses[keyof SaveAlertRuleResponses];
 
+export type GetRecipientAccessData = {
+    body?: never;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/api/v1/recipients/{id}/access';
+};
+
+export type GetRecipientAccessErrors = {
+    /**
+     * Некорректный запрос
+     */
+    400: Error;
+    /**
+     * Нет действующей аутентификации (unauthorized: нет, истекла или завершена сессия) или неверные учётные данные при входе (invalid_credentials: ответ одинаков для неизвестного логина, неверного пароля, блокировки и отключённой учётки).
+     */
+    401: Error;
+    /**
+     * Запрещено (permission_denied — недостаточно прав; csrf_failed — чужой Origin или неверный CSRF-токен; session_required — операция недоступна API-токену)
+     */
+    403: Error;
+    /**
+     * Не найдено
+     */
+    404: Error;
+    /**
+     * Внутренняя ошибка
+     */
+    500: Error;
+    /**
+     * LDAP недоступен (ldap_unavailable)
+     */
+    503: Error;
+};
+
+export type GetRecipientAccessError = GetRecipientAccessErrors[keyof GetRecipientAccessErrors];
+
+export type GetRecipientAccessResponses = {
+    /**
+     * Права и кандидаты для назначения
+     */
+    200: ObjectAccess;
+};
+
+export type GetRecipientAccessResponse = GetRecipientAccessResponses[keyof GetRecipientAccessResponses];
+
+export type SetRecipientAccessData = {
+    body: ObjectAccessWrite;
+    headers: {
+        /**
+         * Сильный ETag ресурса из GET ("<type>:<id>:<revision>"). `*`, слабый ETag и список отклоняются (400 invalid_if_match).
+         */
+        'If-Match': string;
+    };
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/api/v1/recipients/{id}/access';
+};
+
+export type SetRecipientAccessErrors = {
+    /**
+     * Некорректный запрос
+     */
+    400: Error;
+    /**
+     * Нет действующей аутентификации (unauthorized: нет, истекла или завершена сессия) или неверные учётные данные при входе (invalid_credentials: ответ одинаков для неизвестного логина, неверного пароля, блокировки и отключённой учётки).
+     */
+    401: Error;
+    /**
+     * Запрещено (permission_denied — недостаточно прав; csrf_failed — чужой Origin или неверный CSRF-токен; session_required — операция недоступна API-токену)
+     */
+    403: Error;
+    /**
+     * Не найдено
+     */
+    404: Error;
+    /**
+     * resource_in_use — есть зависимости, version_conflict — устаревшая ревизия, entity_key_conflict — ключ занят.
+     */
+    409: Error;
+    /**
+     * Тело запроса слишком большое (body_too_large)
+     */
+    413: Error;
+    /**
+     * Неподдерживаемый Content-Type (unsupported_media_type)
+     */
+    415: Error;
+    /**
+     * Ошибка валидации (validation_failed, поля в fields)
+     */
+    422: Error;
+    /**
+     * Нет заголовка If-Match (if_match_required)
+     */
+    428: Error;
+    /**
+     * Внутренняя ошибка
+     */
+    500: Error;
+    /**
+     * LDAP недоступен (ldap_unavailable)
+     */
+    503: Error;
+};
+
+export type SetRecipientAccessError = SetRecipientAccessErrors[keyof SetRecipientAccessErrors];
+
+export type SetRecipientAccessResponses = {
+    /**
+     * Назначения сохранены
+     */
+    204: void;
+};
+
+export type SetRecipientAccessResponse = SetRecipientAccessResponses[keyof SetRecipientAccessResponses];
+
 export type ListRecipientsData = {
     body?: never;
     path?: never;
     query?: {
+        /**
+         * Для выбора возвращаются только доступные для использования объекты без реквизитов.
+         */
+        purpose?: 'use';
         /**
          * Размер страницы
          */
@@ -5034,7 +5321,7 @@ export type ListRecipientsResponses = {
      * Страница справочника
      */
     200: PageEnvelope & {
-        items?: Array<Recipient>;
+        items?: Array<Recipient | RecipientChoice>;
     };
 };
 
@@ -5278,10 +5565,134 @@ export type SaveRecipientResponses = {
 
 export type SaveRecipientResponse = SaveRecipientResponses[keyof SaveRecipientResponses];
 
+export type GetChatAccessData = {
+    body?: never;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/api/v1/chats/{id}/access';
+};
+
+export type GetChatAccessErrors = {
+    /**
+     * Некорректный запрос
+     */
+    400: Error;
+    /**
+     * Нет действующей аутентификации (unauthorized: нет, истекла или завершена сессия) или неверные учётные данные при входе (invalid_credentials: ответ одинаков для неизвестного логина, неверного пароля, блокировки и отключённой учётки).
+     */
+    401: Error;
+    /**
+     * Запрещено (permission_denied — недостаточно прав; csrf_failed — чужой Origin или неверный CSRF-токен; session_required — операция недоступна API-токену)
+     */
+    403: Error;
+    /**
+     * Не найдено
+     */
+    404: Error;
+    /**
+     * Внутренняя ошибка
+     */
+    500: Error;
+    /**
+     * LDAP недоступен (ldap_unavailable)
+     */
+    503: Error;
+};
+
+export type GetChatAccessError = GetChatAccessErrors[keyof GetChatAccessErrors];
+
+export type GetChatAccessResponses = {
+    /**
+     * Права и кандидаты для назначения
+     */
+    200: ObjectAccess;
+};
+
+export type GetChatAccessResponse = GetChatAccessResponses[keyof GetChatAccessResponses];
+
+export type SetChatAccessData = {
+    body: ObjectAccessWrite;
+    headers: {
+        /**
+         * Сильный ETag ресурса из GET ("<type>:<id>:<revision>"). `*`, слабый ETag и список отклоняются (400 invalid_if_match).
+         */
+        'If-Match': string;
+    };
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/api/v1/chats/{id}/access';
+};
+
+export type SetChatAccessErrors = {
+    /**
+     * Некорректный запрос
+     */
+    400: Error;
+    /**
+     * Нет действующей аутентификации (unauthorized: нет, истекла или завершена сессия) или неверные учётные данные при входе (invalid_credentials: ответ одинаков для неизвестного логина, неверного пароля, блокировки и отключённой учётки).
+     */
+    401: Error;
+    /**
+     * Запрещено (permission_denied — недостаточно прав; csrf_failed — чужой Origin или неверный CSRF-токен; session_required — операция недоступна API-токену)
+     */
+    403: Error;
+    /**
+     * Не найдено
+     */
+    404: Error;
+    /**
+     * resource_in_use — есть зависимости, version_conflict — устаревшая ревизия, entity_key_conflict — ключ занят.
+     */
+    409: Error;
+    /**
+     * Тело запроса слишком большое (body_too_large)
+     */
+    413: Error;
+    /**
+     * Неподдерживаемый Content-Type (unsupported_media_type)
+     */
+    415: Error;
+    /**
+     * Ошибка валидации (validation_failed, поля в fields)
+     */
+    422: Error;
+    /**
+     * Нет заголовка If-Match (if_match_required)
+     */
+    428: Error;
+    /**
+     * Внутренняя ошибка
+     */
+    500: Error;
+    /**
+     * LDAP недоступен (ldap_unavailable)
+     */
+    503: Error;
+};
+
+export type SetChatAccessError = SetChatAccessErrors[keyof SetChatAccessErrors];
+
+export type SetChatAccessResponses = {
+    /**
+     * Назначения сохранены
+     */
+    204: void;
+};
+
+export type SetChatAccessResponse = SetChatAccessResponses[keyof SetChatAccessResponses];
+
 export type ListChatsData = {
     body?: never;
     path?: never;
     query?: {
+        /**
+         * Для выбора возвращаются только доступные для использования объекты без реквизитов.
+         */
+        purpose?: 'use';
         /**
          * Размер страницы
          */
@@ -5328,7 +5739,7 @@ export type ListChatsResponses = {
      * Страница справочника
      */
     200: PageEnvelope & {
-        items?: Array<Chat>;
+        items?: Array<Chat | ChatChoice>;
     };
 };
 
@@ -5631,10 +6042,134 @@ export type CreateChatTopicResponses = {
 
 export type CreateChatTopicResponse = CreateChatTopicResponses[keyof CreateChatTopicResponses];
 
+export type GetCronAccessData = {
+    body?: never;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/api/v1/crons/{id}/access';
+};
+
+export type GetCronAccessErrors = {
+    /**
+     * Некорректный запрос
+     */
+    400: Error;
+    /**
+     * Нет действующей аутентификации (unauthorized: нет, истекла или завершена сессия) или неверные учётные данные при входе (invalid_credentials: ответ одинаков для неизвестного логина, неверного пароля, блокировки и отключённой учётки).
+     */
+    401: Error;
+    /**
+     * Запрещено (permission_denied — недостаточно прав; csrf_failed — чужой Origin или неверный CSRF-токен; session_required — операция недоступна API-токену)
+     */
+    403: Error;
+    /**
+     * Не найдено
+     */
+    404: Error;
+    /**
+     * Внутренняя ошибка
+     */
+    500: Error;
+    /**
+     * LDAP недоступен (ldap_unavailable)
+     */
+    503: Error;
+};
+
+export type GetCronAccessError = GetCronAccessErrors[keyof GetCronAccessErrors];
+
+export type GetCronAccessResponses = {
+    /**
+     * Права и кандидаты для назначения
+     */
+    200: ObjectAccess;
+};
+
+export type GetCronAccessResponse = GetCronAccessResponses[keyof GetCronAccessResponses];
+
+export type SetCronAccessData = {
+    body: ObjectAccessWrite;
+    headers: {
+        /**
+         * Сильный ETag ресурса из GET ("<type>:<id>:<revision>"). `*`, слабый ETag и список отклоняются (400 invalid_if_match).
+         */
+        'If-Match': string;
+    };
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/api/v1/crons/{id}/access';
+};
+
+export type SetCronAccessErrors = {
+    /**
+     * Некорректный запрос
+     */
+    400: Error;
+    /**
+     * Нет действующей аутентификации (unauthorized: нет, истекла или завершена сессия) или неверные учётные данные при входе (invalid_credentials: ответ одинаков для неизвестного логина, неверного пароля, блокировки и отключённой учётки).
+     */
+    401: Error;
+    /**
+     * Запрещено (permission_denied — недостаточно прав; csrf_failed — чужой Origin или неверный CSRF-токен; session_required — операция недоступна API-токену)
+     */
+    403: Error;
+    /**
+     * Не найдено
+     */
+    404: Error;
+    /**
+     * resource_in_use — есть зависимости, version_conflict — устаревшая ревизия, entity_key_conflict — ключ занят.
+     */
+    409: Error;
+    /**
+     * Тело запроса слишком большое (body_too_large)
+     */
+    413: Error;
+    /**
+     * Неподдерживаемый Content-Type (unsupported_media_type)
+     */
+    415: Error;
+    /**
+     * Ошибка валидации (validation_failed, поля в fields)
+     */
+    422: Error;
+    /**
+     * Нет заголовка If-Match (if_match_required)
+     */
+    428: Error;
+    /**
+     * Внутренняя ошибка
+     */
+    500: Error;
+    /**
+     * LDAP недоступен (ldap_unavailable)
+     */
+    503: Error;
+};
+
+export type SetCronAccessError = SetCronAccessErrors[keyof SetCronAccessErrors];
+
+export type SetCronAccessResponses = {
+    /**
+     * Назначения сохранены
+     */
+    204: void;
+};
+
+export type SetCronAccessResponse = SetCronAccessResponses[keyof SetCronAccessResponses];
+
 export type ListCronsData = {
     body?: never;
     path?: never;
     query?: {
+        /**
+         * Для выбора возвращаются только доступные для использования объекты без реквизитов.
+         */
+        purpose?: 'use';
         /**
          * Размер страницы
          */
@@ -5681,7 +6216,7 @@ export type ListCronsResponses = {
      * Страница справочника
      */
     200: PageEnvelope & {
-        items?: Array<Cron>;
+        items?: Array<Cron | CronChoice>;
     };
 };
 
@@ -6688,6 +7223,64 @@ export type CopyReportResponses = {
 };
 
 export type CopyReportResponse = CopyReportResponses[keyof CopyReportResponses];
+
+export type GetDeliveryVersionData = {
+    body?: never;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/api/v1/reports/{id}/delivery-version';
+};
+
+export type GetDeliveryVersionErrors = {
+    /**
+     * Некорректный запрос
+     */
+    400: Error;
+    /**
+     * Нет действующей аутентификации (unauthorized: нет, истекла или завершена сессия) или неверные учётные данные при входе (invalid_credentials: ответ одинаков для неизвестного логина, неверного пароля, блокировки и отключённой учётки).
+     */
+    401: Error;
+    /**
+     * Запрещено (permission_denied — недостаточно прав; csrf_failed — чужой Origin или неверный CSRF-токен; session_required — операция недоступна API-токену)
+     */
+    403: Error;
+    /**
+     * Не найдено
+     */
+    404: Error;
+    /**
+     * resource_in_use — есть зависимости, version_conflict — устаревшая ревизия, entity_key_conflict — ключ занят.
+     */
+    409: Error;
+    /**
+     * Внутренняя ошибка
+     */
+    500: Error;
+    /**
+     * LDAP недоступен (ldap_unavailable)
+     */
+    503: Error;
+};
+
+export type GetDeliveryVersionError = GetDeliveryVersionErrors[keyof GetDeliveryVersionErrors];
+
+export type GetDeliveryVersionResponses = {
+    /**
+     * Безопасный состав адресатов
+     */
+    200: {
+        delivery_version: string;
+        report_revision: number;
+        recipients: Array<{
+            name: string;
+            type: 'tg' | 'max' | 'email' | 'smb';
+        }>;
+    };
+};
+
+export type GetDeliveryVersionResponse = GetDeliveryVersionResponses[keyof GetDeliveryVersionResponses];
 
 export type GetReportAccessData = {
     body?: never;

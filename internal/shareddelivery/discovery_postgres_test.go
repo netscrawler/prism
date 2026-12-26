@@ -3,6 +3,7 @@ package shareddelivery
 import (
 	"testing"
 
+	"prism/internal/auth"
 	"prism/internal/testpostgres"
 
 	"github.com/google/uuid"
@@ -38,6 +39,17 @@ func TestPostgresChatDiscovery(t *testing.T) {
 
 		require.Error(t, store.CheckChat(ctx, channel, id))
 	}
+
+	admin := uuid.New()
+	_, adminErr := pool.Exec(
+		ctx,
+		`insert into accounts(id,login,display_name,source,role,password_hash)
+ values ($1,'admin','Admin','local','admin','unused')`,
+		admin,
+	)
+	require.NoError(t, adminErr)
+
+	ctx = auth.WithPrincipal(ctx, auth.Principal{AccountID: admin})
 
 	chats, total, err := store.List(ctx, Chat, "", 10, 0)
 	require.NoError(t, err)

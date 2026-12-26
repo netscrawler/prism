@@ -38,8 +38,9 @@ type ChatSync struct {
 	epoch        int64
 }
 
-// Сверка не получает порядковый номер события от платформы.
 const (
+	membershipMember = "member"
+	// Сверка не получает порядковый номер события от платформы.
 	syncEventID = -1
 )
 
@@ -78,7 +79,7 @@ func (s *Store) ApplyChatEvent(ctx context.Context, event ChatEvent) error {
 
 	eventMembership := event.Membership
 	if event.Added {
-		eventMembership = "member"
+		eventMembership = membershipMember
 	}
 
 	ambiguous := false

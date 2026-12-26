@@ -5,7 +5,16 @@ import { id, session } from './lua-fixture';
 const api = '**/api/v1/recipients';
 const name = 'Смена';
 const headers = { ETag: '"recipient-v1"' };
-const smb = { id, name, revision: 1, type: 'smb', remote_path: '/logs', usages: { reports: [] } };
+const actions = { view: true, use: true, edit: true, manage: true };
+const smb = {
+  id,
+  name,
+  actions,
+  revision: 1,
+  type: 'smb',
+  remote_path: '/logs',
+  usages: { reports: [] },
+};
 const tg = {
   id,
   channel: 'tg',
@@ -14,6 +23,7 @@ const tg = {
   title: 'Дежурные',
   active: true,
   membership: 'member',
+  actions,
   revision: 1,
 };
 const max = {
@@ -54,7 +64,7 @@ async function confirmTopic(page: Page) {
   await title.fill('Проверки');
   await title.press('Enter');
   const dialog = page.getByRole('dialog');
-  await expect(dialog).toContainText(/Дежурные.*-123.*Проверки.*останется в Telegram/);
+  await expect(dialog).toContainText(/Дежурные.*Проверки.*останется в Telegram/);
   await expect(dialog.getByRole('button', { name: 'Отмена' })).toBeFocused();
   await dialog.getByRole('button', { name: 'Создать тему' }).click();
 }
@@ -69,7 +79,7 @@ test('@R25 создание, выбор и сохранение темы в то
     thread_id: 17,
     need_delete_after_end_of_day: true,
   };
-  const saved = { ...expected, id, revision: 1, usages: { reports: [] } };
+  const saved = { ...expected, id, actions, revision: 1, usages: { reports: [] } };
   let posts = 0;
   await page.route(topics, (route) => {
     const req = route.request();
@@ -202,6 +212,7 @@ test('@R25 прежнее назначение сохраняется при н�
   const recipient = {
     id,
     name,
+    actions,
     revision: 1,
     type: 'tg',
     chat_id: tg.id,
@@ -288,6 +299,7 @@ test('@R24 выход бота сохраняет выбранный чат по
         name,
         type: 'max',
         chat_id: max.id,
+        actions,
         revision: 1,
         need_delete_after_end_of_day: false,
         usages: { reports: [] },
@@ -343,6 +355,7 @@ test('@F36 ошибка шаблона, несовместимый чат, MAX �
         name,
         type: 'max',
         chat_id: max.id,
+        actions,
         revision: 1,
         need_delete_after_end_of_day: false,
         usages: { reports: [] },
@@ -388,21 +401,27 @@ test('@F36 ошибка шаблона, несовместимый чат, MAX �
   await expect(page).toHaveURL('/recipients/' + id);
 });
 
-test('@F36 PUT показывает затронутые отчёты', async ({ page }) => {
+test('@G12 @F36 PUT показывает затронутые отчёты до отзыва доступа', async ({ page }) => {
   const submit = await create(page);
   await page.route(api, (r) => {
     expect(r.request().postDataJSON()).toEqual({ name, type: 'smb', remote_path: '/logs' });
     return r.fulfill({ status: 201, json: smb });
   });
   let current = smb;
+  let visible = true;
+  const reports = [{ id, name: 'Утро', archived: true }];
   await page.route(api + '/' + id, (r) => {
-    if (r.request().method() === 'GET') return r.fulfill({ headers, json: current });
+    if (r.request().method() === 'GET')
+      return r.fulfill({
+        headers,
+        json: { ...current, usages: { reports: visible ? reports : [], incomplete: !visible } },
+      });
     expect(r.request().method()).toBe('PUT');
     expect(r.request().headers()['if-match']).toBe(headers.ETag);
     expect(r.request().postDataJSON()).toEqual({ name, type: 'smb', remote_path: '/new' });
     current = { ...smb, revision: 2, remote_path: '/new' };
     return r.fulfill({
-      json: { ...current, affected_reports: [{ id, name: 'Утро', archived: true }] },
+      json: { ...current, affected_reports: reports },
     });
   });
   await page.getByLabel('Канал').selectOption('smb');
@@ -415,6 +434,11 @@ test('@F36 PUT показывает затронутые отчёты', async ({
   await page.getByRole('button', { name: 'Сохранить', exact: true }).click();
   await expect(page.getByText('Затронутые отчёты')).toBeVisible();
   await expect(page.getByText(/Утро/)).toBeVisible();
+  visible = false;
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await expect(page.getByText('Часть связей недоступна для просмотра.')).toBeVisible();
+  await expect(page.getByText(/Утро/)).toHaveCount(0);
+  await expect(page.getByLabel('Путь SMB')).toHaveValue('/new');
 });
 
 test('@F36 поиск, пустой список, возврат к строке и просмотр редактором', async ({ page }) => {
@@ -424,7 +448,9 @@ test('@F36 поиск, пустой список, возврат к строке
     const params = new URL(r.request().url()).searchParams;
     expect(params.get('limit')).toBe('50');
     const items =
-      params.get('q') === name ? [{ id, name, revision: 1, type: 'tg', chat_id: tg.id }] : [];
+      params.get('q') === name
+        ? [{ id, name, actions, revision: 1, type: 'tg', chat_id: tg.id }]
+        : [];
     return r.fulfill({ json: { total: items.length, items } });
   });
   await page.route('**/api/v1/chats?*', (r) => r.fulfill({ json: { items: [tg], total: 1 } }));
@@ -435,6 +461,7 @@ test('@F36 поиск, пустой список, возврат к строке
         id,
         name,
         type: 'tg',
+        actions,
         revision: 1,
         chat_id: tg.id,
         need_delete_after_end_of_day: true,
@@ -453,7 +480,7 @@ test('@F36 поиск, пустой список, возврат к строке
   await expect(page.getByRole('combobox', { name: 'Тема' })).toBeDisabled();
   await expect(page.getByRole('button', { name: 'Создать тему' })).toHaveCount(0);
   await page.setViewportSize({ width: 360, height: 800 });
-  await expect(page.getByText(tg.chat_id, { exact: true })).toBeVisible();
+  await expect(page.getByText(tg.id, { exact: true })).toBeVisible();
   await expect(page.getByText(/В архиве/)).toBeVisible();
   await expect(page.getByRole('link', { name: 'Открыть чат' })).toHaveAttribute(
     'href',
@@ -594,6 +621,7 @@ for (const type of ['tg', 'max', 'email']) {
         json: {
           ...(saved ? updated : input),
           id,
+          actions,
           revision: saved ? 2 : 1,
           usages: { reports: [] },
         },
@@ -786,6 +814,7 @@ test('@F36 без управления рассылками поля письм�
         id,
         name,
         type: 'email',
+        actions,
         revision: 1,
         email: {
           dest: ['to@example.org'],

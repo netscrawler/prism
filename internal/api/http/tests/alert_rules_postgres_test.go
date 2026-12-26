@@ -30,6 +30,8 @@ func TestPostgresAlertRulesLifecycle(t *testing.T) {
 	t.Parallel()
 
 	f := newAlertRulesFixture(t)
+	makeRuleAdmin(t, &f)
+
 	recipient, recipientPath, recipientETag := alertTestRecipient(t, f)
 	input := alert.RuleInput{
 		Name:      "Ops failure",
@@ -41,6 +43,7 @@ func TestPostgresAlertRulesLifecycle(t *testing.T) {
 	body := alertInputJSON(t, input)
 	reader := f
 
+	reader.actor.Role = auth.RoleEditor
 	reader.actor.Permissions = auth.EffectivePermissions(auth.RoleEditor, nil)
 	reader.call(t, http.MethodGet, alertRulesPath, "", "", http.StatusOK)
 	reader.call(
@@ -205,6 +208,8 @@ func TestPostgresAlertRuleValidationAndMutationRecheck(t *testing.T) {
 	t.Parallel()
 
 	f := newAlertRulesFixture(t)
+	makeRuleAdmin(t, &f)
+
 	recipient, _, _ := alertTestRecipient(t, f)
 	smbID := uuid.New()
 	_, err := f.pool.Exec(t.Context(), `
@@ -323,7 +328,7 @@ func TestPostgresAlertRuleValidationAndMutationRecheck(t *testing.T) {
 	require.JSONEq(t, created.Body.String(), unchanged.Body.String())
 
 	_, err = f.pool.Exec(t.Context(), `
-		update accounts set permissions = '{}' where id = $1
+		update accounts set role='editor', permissions = '{}' where id = $1
 	`, f.actor.AccountID)
 	require.NoError(t, err)
 
@@ -350,6 +355,8 @@ func TestPostgresAlertRuleReadsRecipientTypeUnderLock(t *testing.T) {
 	t.Parallel()
 
 	f := newAlertRulesFixture(t)
+	makeRuleAdmin(t, &f)
+
 	recipient, _, _ := alertTestRecipient(t, f)
 	body := alertInputJSON(t, alert.RuleInput{
 		Name:      "Concurrent rule",
@@ -549,4 +556,18 @@ func TestPostgresAlertRuleHiddenReport(t *testing.T) {
 	detail := f.call(t, http.MethodGet, path, "", "", http.StatusOK)
 	require.JSONEq(t, created.Body.String(), detail.Body.String())
 	f.call(t, http.MethodDelete, path, "", "", http.StatusNoContent)
+}
+
+func makeRuleAdmin(t *testing.T, f *sharedEntityFixture) {
+	t.Helper()
+
+	_, err := f.pool.Exec(
+		t.Context(),
+		"update accounts set role='admin' where id=$1",
+		f.actor.AccountID,
+	)
+	require.NoError(t, err)
+
+	f.actor.Role = auth.RoleAdmin
+	f.actor.Permissions = auth.EffectivePermissions(auth.RoleAdmin, nil)
 }

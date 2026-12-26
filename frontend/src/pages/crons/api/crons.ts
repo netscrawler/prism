@@ -8,6 +8,7 @@ import {
   readError,
   saveCron,
   type Cron,
+  type CronChoice,
   type SchedulerStatus,
   type CronInput,
   type ListCronsData,
@@ -20,7 +21,9 @@ export async function readCrons(
 ): Promise<{ items: Cron[]; total: number }> {
   const result = await listCrons({ query, signal });
   if (!result.data) throw readError(result);
-  return result.data;
+  const rows: (Cron | CronChoice)[] = result.data.items;
+  const items = rows.filter((item): item is Cron => 'revision' in item && item.actions?.view);
+  return { items, total: result.data.total };
 }
 
 export async function readCron(id: string, signal: AbortSignal) {
@@ -35,8 +38,10 @@ export type Target = Awaited<ReturnType<typeof readCron>>;
 export type Failure = ReturnType<typeof apiError>;
 
 export async function findCron(name: string, signal: AbortSignal) {
-  const rows = await pages<Cron>((query) => listCrons({ query: { ...query, q: name }, signal }));
-  return rows.find((item) => item.name === name)?.id ?? null;
+  const rows = await pages<Pick<Cron, 'id' | 'name' | 'actions'>>((query) =>
+    listCrons({ query: { ...query, q: name }, signal }),
+  );
+  return rows.find((item) => item.actions?.view && item.name === name)?.id ?? null;
 }
 
 function mutation({ cron, etag }: Target) {

@@ -37,15 +37,16 @@ it('сохраняет исчезнувшее имя и разрешает сн�
     );
   expect(render(true)).toContain('Загрузка');
   const id = '00000000-0000-4000-8000-000000000002';
-  client.setQueryData(['recipients', 1], [{ id, name: 'old', type: 'tg' }]);
+  const actions = { view: true, use: true };
+  client.setQueryData(['recipients', 1], [{ id, actions, name: 'old', type: 'tg' }]);
   expect(render(true)).toContain('/recipients/' + id);
   client.setQueryData(['recipients', 1], []);
   expect(render(true)).not.toContain('/recipients/' + id);
   client.setQueryData(
     ['crons', 1],
     [
-      { id, name: 'daily', enabled: true, event_type: 0 },
-      { name: 'cleanup', enabled: false, event_type: 1 },
+      { id, actions, name: 'daily', enabled: true, event_type: 0 },
+      { actions, name: 'cleanup', enabled: false, event_type: 1 },
     ],
   );
   const conflict = render(true);

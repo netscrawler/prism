@@ -114,8 +114,14 @@ const listTelegramTopics = `-- name: ListTelegramTopics :many
 select t.thread_id, t.name, t.closed
 from telegram_topics t join chats c on c.id = t.chat_id
 where c.public_id = $1 and c.ch_type = 'tg' and t.name <> ''
+  and delivery_permissions(c.public_id,$2::uuid) & 1 <> 0
 order by t.name, t.thread_id
 `
+
+type ListTelegramTopicsParams struct {
+	PublicID pgtype.UUID
+	Actor    pgtype.UUID
+}
 
 type ListTelegramTopicsRow struct {
 	ThreadID int32
@@ -123,8 +129,8 @@ type ListTelegramTopicsRow struct {
 	Closed   bool
 }
 
-func (q *Queries) ListTelegramTopics(ctx context.Context, publicID pgtype.UUID) ([]ListTelegramTopicsRow, error) {
-	rows, err := q.db.Query(ctx, listTelegramTopics, publicID)
+func (q *Queries) ListTelegramTopics(ctx context.Context, arg ListTelegramTopicsParams) ([]ListTelegramTopicsRow, error) {
+	rows, err := q.db.Query(ctx, listTelegramTopics, arg.PublicID, arg.Actor)
 	if err != nil {
 		return nil, err
 	}

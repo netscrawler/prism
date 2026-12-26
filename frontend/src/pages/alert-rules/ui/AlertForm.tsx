@@ -160,6 +160,7 @@ export function AlertForm({
   const { kind, ids = [] } = input.scope;
   const denied = state.failure?.path;
   const active = state.status === 'authenticated';
+  const admin = active && state.me.role === 'admin';
   const recipientPath = '/api/v1/recipients';
   const scopePath = '/api/v1/' + kind;
   const options = { gcTime: 0, retry: false };
@@ -186,6 +187,7 @@ export function AlertForm({
     pending ||
     !writable ||
     !available ||
+    (kind === 'all' && !admin) ||
     !!(input.recipient && !chosen) ||
     (kind !== 'all' && (!choices || !!missing.length));
   function field(key: keyof Values) {
@@ -289,13 +291,20 @@ export function AlertForm({
             value={kind}
             onChange={(e) => onChange({ ...input, scope: { kind: e.target.value as typeof kind } })}
           >
-            {Object.entries(scopes).map(([key, label]) => (
-              <option key={key} value={key}>
-                {label}
-              </option>
-            ))}
+            {Object.entries(scopes)
+              .filter(([key]) => key !== 'all' || admin || kind === 'all')
+              .map(([key, label]) => (
+                <option key={key} value={key} disabled={key === 'all' && !admin}>
+                  {label}
+                </option>
+              ))}
           </select>
         </label>
+        {kind === 'all' && !admin && writable && (
+          <p role="alert">
+            Только администратор может выбрать все отчёты. Укажите доступные отчёты или группы.
+          </p>
+        )}
         {kind !== 'all' && (
           <>
             {status(scope, scopePath)}
@@ -310,7 +319,7 @@ export function AlertForm({
             )}
             {missing.map((id) => (
               <p key={id} role="alert">
-                Недоступный объект {id}{' '}
+                Недоступный объект{' '}
                 {writable && (
                   <button type="button" onClick={() => setIds(toggle(ids, id))}>
                     Убрать
@@ -348,15 +357,16 @@ export function AlertForm({
               value={input.recipient}
               onChange={(e) => onChange({ ...input, recipient: e.target.value })}
             >
-              <option value="">Выберите получателя</option>
+              <option value="">{create ? 'Выберите получателя' : 'Недоступный получатель'}</option>
               {input.recipient && !chosen && (
                 <option disabled value={input.recipient}>
-                  {input.recipient}
+                  Недоступный получатель
                 </option>
               )}
               {available?.map((row) => (
                 <option key={row.id} value={row.id}>
                   {row.name} · {channels[row.type]}
+                  {row.available === false && ' · отправка недоступна'}
                 </option>
               ))}
             </select>
@@ -379,7 +389,7 @@ export function AlertForm({
         {message('recipient')}
         {message('cooldown_minutes')}
         {status(targets, recipientPath)}
-        {input.recipient && available && !chosen && (
+        {(!create || input.recipient) && available && !chosen && (
           <p role="alert">Получатель недоступен. Выберите другого.</p>
         )}
         {available?.length === 0 && (
@@ -388,7 +398,7 @@ export function AlertForm({
           </p>
         )}
         <p>
-          {chosen && (
+          {chosen?.actions?.view && (
             <>
               <Link to={linkTo('/recipients/:id', { id: chosen.id })}>Открыть получателя</Link>
               {' · '}

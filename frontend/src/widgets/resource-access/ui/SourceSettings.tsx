@@ -4,8 +4,17 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useCallback, useContext, useLayoutEffect, useState, type ReactNode } from 'react';
 import { useSessionState } from '../../../entities/session';
 import { UnsavedResourceContext } from '../../../shared/routes';
-import type { Connection, SecretMetadata } from '../../../shared/api';
+import type { ObjectActions } from '../../../shared/api';
 import { ResourceAccess } from './ResourceAccess';
+
+const backLabels = {
+  connection: 'К списку подключений',
+  secret: 'К секретам',
+  recipient: 'К получателям',
+  cron: 'К расписаниям',
+  chat: 'К чатам',
+  'alert-rule': 'К правилам',
+};
 
 export function SourceSettings({
   resource,
@@ -13,14 +22,18 @@ export function SourceSettings({
   busy,
   onReset,
   back,
+  backDisabled,
+  allowManage = true,
   heading,
   children,
 }: {
-  resource: 'connection' | 'secret';
-  item: Connection | SecretMetadata | undefined;
+  resource: keyof typeof backLabels;
+  item: { id: string; actions: ObjectActions; name?: string; title?: string | null } | undefined;
   busy: boolean;
   onReset: () => void;
   back: () => void;
+  backDisabled?: boolean;
+  allowManage?: boolean;
   heading: ReactNode;
   children: ReactNode;
 }) {
@@ -30,7 +43,8 @@ export function SourceSettings({
   const [dirty, setDirty] = useContext(UnsavedResourceContext);
   const onDirty = useCallback((value: boolean) => setDirty(value ? 'доступа' : ''), [setDirty]);
   const [saved, setSaved] = useState(false);
-  const manage = item?.actions.manage;
+  // Пока профиль перепроверяется, карточка скрыта. Сохраняем ввод до ответа.
+  const manage = item?.actions?.manage && (allowManage || state.status === 'checking');
   useLayoutEffect(() => {
     if (!manage) setOpen(false);
   }, [manage]);
@@ -49,9 +63,9 @@ export function SourceSettings({
   return (
     <>
       <ActionBar>
-        <button onClick={back}>
+        <button onClick={back} disabled={backDisabled}>
           <ArrowLeft size={15} aria-hidden />
-          {resource === 'secret' ? 'К секретам' : 'К списку подключений'}
+          {backLabels[resource]}
         </button>
         {manage && (
           <button
@@ -71,7 +85,7 @@ export function SourceSettings({
       {open && manage && item ? (
         <ResourceAccess
           resource={resource}
-          name={item.name}
+          name={item.name ?? (item.title || 'Чат')}
           id={item.id}
           active={state.status === 'authenticated'}
           onDirty={onDirty}

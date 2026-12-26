@@ -67,7 +67,34 @@ func NewGroups(pool SessionDB) *Groups {
 // List возвращает все группы, отсортированные по имени (access groups).
 // Пагинации нет: список групп мал, клиент получает его целиком.
 func (g *Groups) List(ctx context.Context) ([]Group, error) {
-	rows, err := sqlcgen.New(g.pool).ListAccessGroups(ctx)
+	return g.list(ctx, false)
+}
+
+func (g *Groups) AlertGroups(
+	ctx context.Context,
+) ([]Group, error) {
+	return g.list(ctx, true)
+}
+
+func (g *Groups) list(ctx context.Context, alerts bool) ([]Group, error) {
+	q := sqlcgen.New(g.pool)
+
+	var (
+		rows []sqlcgen.AccessGroup
+		err  error
+	)
+
+	if alerts {
+		principal, _ := PrincipalFrom(ctx)
+
+		rows, err = q.ListAlertGroups(
+			ctx,
+			pgtype.UUID{Bytes: principal.AccountID, Valid: true},
+		)
+	} else {
+		rows, err = q.ListAccessGroups(ctx)
+	}
+
 	if err != nil {
 		return nil, fmt.Errorf("list access groups: %w", err)
 	}
@@ -274,6 +301,10 @@ func (g *Groups) Delete(ctx context.Context, id uuid.UUID) error {
 
 		if bumpErr := q.BumpReportsRevisionForGroup(ctx, gid); bumpErr != nil {
 			return fmt.Errorf("bump reports revision: %w", bumpErr)
+		}
+
+		if bumpErr := q.BumpDeliveryAccessForGroup(ctx, gid); bumpErr != nil {
+			return fmt.Errorf("bump delivery access revisions: %w", bumpErr)
 		}
 
 		if bumpErr := q.BumpSourceAccessForGroup(ctx, gid); bumpErr != nil {

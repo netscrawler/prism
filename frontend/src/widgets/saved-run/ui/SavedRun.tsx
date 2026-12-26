@@ -34,7 +34,8 @@ async function readSettings(id: string, manual: boolean, signal: AbortSignal) {
   if (manual && !report.active) throw new Error('Отчёт выключен.');
   if (!/^[1-9]\d*$/.test(report.revision)) throw new Error('Не удалось определить ревизию отчёта.');
   const saved = report.actions.edit ? await readBase(response, id) : undefined;
-  const people = manual && saved ? await deliveries(saved.text, signal) : undefined;
+  const people =
+    manual && saved ? await deliveries(id, report.revision, saved.text, signal) : undefined;
   return { ...report, saved, people };
 }
 

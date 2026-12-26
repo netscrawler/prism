@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 import { useSessionState } from '../../../entities/session';
-import { pages, listCrons, type Cron } from '../../../shared/api';
+import { pages, listCrons, type CronChoice } from '../../../shared/api';
 import { Link } from 'react-router';
 import { linkTo } from '../../../shared/routes';
 import { channels } from '../../../shared/recipients';
@@ -27,10 +27,8 @@ export function DeliverySettings({ recipients, crons, blocked, onChange }: Props
     ...options,
     enabled: state.failure?.path !== '/api/v1/crons',
     queryKey: ['crons', version],
-    queryFn: async ({ signal }) => {
-      const rows = await pages<Cron>((query) => listCrons({ query, signal }));
-      return rows.map(({ id, name, enabled, event_type }) => ({ id, name, enabled, event_type }));
-    },
+    queryFn: ({ signal }) =>
+      pages<CronChoice>((query) => listCrons({ query: { ...query, purpose: 'use' }, signal })),
   });
 
   function list(key: 'recipients' | 'crons') {
@@ -40,11 +38,12 @@ export function DeliverySettings({ recipients, crons, blocked, onChange }: Props
     const choices = new Map<string, { label: string; id?: string }>();
     if (!error)
       for (const row of data ?? []) {
+        if (!row.actions?.use) continue;
         choices.set(row.name, {
-          id: row.id,
+          id: row.actions?.view ? row.id : undefined,
           label:
             'type' in row
-              ? channels[row.type]
+              ? channels[row.type] + (row.available === false ? ' · отправка недоступна' : '')
               : (row.enabled ? 'включено' : 'выключено') +
                 ' · ' +
                 (row.event_type === 0 ? 'генерация отчёта' : 'удаление сообщений'),

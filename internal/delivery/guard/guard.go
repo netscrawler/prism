@@ -8,9 +8,27 @@ import (
 )
 
 type (
-	contextKey struct{}
-	chatKey    struct{}
+	contextKey     struct{}
+	chatKey        struct{}
+	destinationKey struct{}
 )
+
+// WithDestinationCheck проверяет адрес при каждой попытке, включая загрузку вложений.
+func WithDestinationCheck(
+	ctx context.Context,
+	check func(context.Context) error,
+) context.Context {
+	return context.WithValue(ctx, destinationKey{}, check)
+}
+
+// CheckDestination не отзывает доступ ко всему отчёту при смене одного адреса.
+func CheckDestination(ctx context.Context) error {
+	if check, ok := ctx.Value(destinationKey{}).(func(context.Context) error); ok {
+		return check(ctx)
+	}
+
+	return nil
+}
 
 // WithChatCheck ограничивает проверку одним адресатом, не отменяя весь запуск.
 func WithChatCheck(
@@ -66,6 +84,10 @@ func Attempt(
 	send func(context.Context) error,
 ) error {
 	if err := Check(ctx); err != nil {
+		return retry.Permanent(err)
+	}
+
+	if err := CheckDestination(ctx); err != nil {
 		return retry.Permanent(err)
 	}
 

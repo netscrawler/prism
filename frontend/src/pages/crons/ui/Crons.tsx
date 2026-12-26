@@ -1,15 +1,15 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowLeft, LoaderCircle, Trash2 } from 'lucide-react';
-import { useContext, useLayoutEffect, useRef, useState } from 'react';
+import { LoaderCircle, Trash2 } from 'lucide-react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useNavigationType } from 'react-router';
 import { can, useSessionState } from '../../../entities/session';
 import { Application } from './Application';
 import { remainingFailure, type Cron, type SchedulerStatus } from '../../../shared/api';
-import { linkTo, UnsavedResourceContext, usePageError } from '../../../shared/routes';
+import { linkTo, usePageError } from '../../../shared/routes';
 import { CommandError } from '../../../shared/ui/CommandError';
 import { Confirm } from '../../../shared/ui/Confirm';
 import { SharedEntityReports } from '../../../shared/ui/Reports';
-import { ActionBar } from '../../../shared/ui/ActionBar';
+import { SourceSettings, useSourceQuery, useDeliveryCard } from '../../../widgets/resource-access';
 import styles from '../../../shared/ui/Resource.module.css';
 import { ResourceList } from '../../../widgets/resource-list';
 import {
@@ -54,7 +54,7 @@ export function Crons({ id }: { id?: string }) {
 
 function Card({
   id,
-  writable,
+  writable: allowed,
   onDeleted,
 }: {
   onDeleted: (status: SchedulerStatus | null) => void;
@@ -68,25 +68,18 @@ function Card({
   const navigation = useNavigationType();
   const navigate = useNavigate();
   const client = useQueryClient();
-  const mounted = useRef<HTMLDivElement>(null);
-  const [draft, setDraft] = useState<{ base?: Target; input: Values; partial: Schedule | null }>();
-  const [failure, setFailure] = useState<Failure>();
-  const [saved, setSaved] = useState<Cron>();
-  const [checking, setChecking] = useState(false);
+  const mounted = useRef<HTMLElement>(null);
   const [unknown, setUnknown] = useState<string>();
   const [busy, setBusy] = useState(false);
-  const [confirm, setConfirm] = useState(false);
   const [validate, setValidate] = useState(false);
   const path = '/api/v1/crons';
   const readPath = create ? path : path + '/' + id;
   const denied = session.failure?.path === readPath;
   const options = { retry: false, gcTime: 0, staleTime: Infinity };
-  const detail = useQuery({
-    ...options,
-    queryKey: ['cron', version, id],
-    queryFn: ({ signal }) => readCron(id, signal),
-    enabled: active && !create && !denied,
-  });
+  const detailKey = ['cron', version, id];
+  const detail = useSourceQuery(detailKey, active && !create && !denied, (signal) =>
+    readCron(id, signal),
+  );
   const lookup = useQuery({
     ...options,
     queryKey: ['cron-lookup', version, unknown],
@@ -95,24 +88,44 @@ function Card({
   });
   const error = detail.error ?? lookup.error;
   const pending = busy || detail.isFetching || lookup.isFetching;
-  const cron = saved && (detail.isFetching || detail.error) ? saved : detail.data?.cron;
+  const {
+    item: cron,
+    writable,
+    readOnlyReason,
+    manage,
+    resetDetail,
+    deniedWrite,
+    draft,
+    setDraft,
+    failure,
+    setFailure,
+    saved,
+    setSaved,
+    checking,
+    setChecking,
+    confirm,
+    setConfirm,
+  } = useDeliveryCard<Cron, { base?: Target; input: Values; partial: Schedule | null }>(
+    'расписания',
+    detailKey,
+    detail,
+    detail.data?.cron,
+    allowed,
+    create,
+  );
   const created = navigation === 'REPLACE' && state?.created && !saved;
   const scheduler = cron?.scheduler ?? (created ? state.scheduler : undefined);
   const savedCurrent = saved && saved.revision === cron?.revision;
-  const base = draft?.base?.cron ?? cron;
+  const base = cron && (draft?.base?.cron ?? cron);
   usePageError(!base && detail.error, !create && !base && denied);
   const input = draft?.input ?? values(cron);
   const conflict = checking || !!(draft?.base && draft.base.etag !== detail.data?.etag);
   const blocked =
     pending || !!error || conflict || !!lookup.data || !!draft?.partial || (!create && !cron);
   const usage = cron?.usages;
-  const used = !!(usage?.reports.length || usage?.run_ids?.length);
-  const canDelete = !!usage && !used && !draft && !blocked;
-  const [, setResource] = useContext(UnsavedResourceContext);
-  useLayoutEffect(() => {
-    setResource(draft ? 'расписания' : '');
-    return () => setResource('');
-  }, [draft, setResource]);
+  const used = !!(usage?.incomplete || usage?.reports.length || usage?.run_ids?.length);
+  const canDelete = manage && !!usage && !used && !draft && !blocked;
+
   const back = () => (state?.fromCrons ? navigate(-1) : navigate('/crons', { replace: true }));
   const issues = issuesFor(input, validate, create, failure);
   function change(
@@ -168,6 +181,7 @@ function Card({
       const uncertain = !problem.status || problem.status >= 500;
       if (uncertain) refresh();
       if (!mounted.current) return;
+      if (deniedWrite(problem)) return;
       setFailure(problem);
       if (uncertain && create) setUnknown(input.name);
       if (
@@ -185,23 +199,35 @@ function Card({
     }
   }
   return (
-    <div ref={mounted}>
-      <ActionBar>
-        <button onClick={() => void back()} disabled={busy}>
-          <ArrowLeft size={15} aria-hidden />К расписаниям
-        </button>
-      </ActionBar>
-      <header className={styles.row}>
-        <h2>{create ? 'Новое расписание' : cron?.name || 'Расписание'}</h2>
-        {cron && <span>Ревизия {cron.revision}</span>}
-      </header>
+    <SourceSettings
+      resource="cron"
+      onReset={resetDetail}
+      item={cron}
+      allowManage={allowed}
+      busy={pending || !!error}
+      backDisabled={busy}
+      back={() => void back()}
+      heading={
+        <header ref={mounted} className={styles.row}>
+          <h2>{create ? 'Новое расписание' : cron?.name || 'Расписание'}</h2>
+          {cron && <span>Ревизия {cron.revision}</span>}
+        </header>
+      }
+    >
       {pending && (
         <p role="status">
           <LoaderCircle size={15} aria-hidden /> {busy ? 'Выполняем запрос…' : 'Загружаем данные…'}
         </p>
       )}
       {denied && (unknown || (!create && (!detail.data || detail.error))) ? (
-        <button onClick={() => clearFailure(readPath)}>Повторить загрузку</button>
+        <button
+          onClick={() => {
+            clearFailure(readPath);
+            if (!create) void detail.refetch();
+          }}
+        >
+          Повторить загрузку
+        </button>
       ) : (
         error && (
           <div role="alert">
@@ -232,7 +258,7 @@ function Card({
                 reading={detail.isFetching || !!detail.error}
               />
             )}
-            {!writable && <p>Только просмотр. Для изменений нужно право управления рассылками.</p>}
+            {!writable && <p>{readOnlyReason}</p>}
             {failure && <CommandError failure={failure} />}
             {unknown && lookup.data && (
               <p>
@@ -298,20 +324,8 @@ function Card({
               ) : (
                 <>
                   {cron && active && <NextRuns cron={cron} zone={session.me.report_timezone} />}
-                  <h3>Связанные отчёты</h3>
-                  <SharedEntityReports reports={usage?.reports} />
-                  {usage?.run_ids?.map((run) => (
-                    <Link key={run} to={linkTo('/runs/:id', { id: run })}>
-                      Запуск {run}
-                    </Link>
-                  ))}
-                  {savedCurrent && saved.affected_reports && (
-                    <>
-                      <h3>Затронутые отчёты</h3>
-                      <SharedEntityReports reports={saved.affected_reports} />
-                    </>
-                  )}
-                  {writable && (
+                  <SharedEntityReports item={cron} saved={saved} />
+                  {manage && (
                     <>
                       <p>
                         {used
@@ -334,7 +348,7 @@ function Card({
           )}
         </div>
       )}
-      {confirm && cron && (
+      {confirm && manage && cron && (
         <Confirm
           title="Удалить расписание?"
           action="Удалить расписание"
@@ -347,6 +361,6 @@ function Card({
           Расписание «{cron.name}» будет удалено без возможности восстановления.
         </Confirm>
       )}
-    </div>
+    </SourceSettings>
   );
 }

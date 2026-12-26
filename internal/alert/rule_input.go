@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 
+	"prism/internal/auth"
 	"prism/internal/db/sqlcgen"
 	"prism/internal/keys"
 	"prism/internal/models"
@@ -15,6 +16,7 @@ import (
 )
 
 const (
+	ruleNotFound      = "not_found"
 	requiredRuleField = "required"
 	reportScope       = "reports"
 	eventsPath        = "/events"
@@ -130,6 +132,22 @@ func validateScope(
 			}
 		}
 
+		allowed, err := q.AlertReportsVisible(
+			ctx,
+			sqlcgen.AlertReportsVisibleParams{
+				Actor: ruleActor(ctx),
+				Kind:  scope.Kind,
+				Ids:   []pgtype.UUID{},
+			},
+		)
+		if err != nil {
+			return nil, err
+		}
+
+		if !allowed {
+			return nil, auth.ErrPermissionDenied
+		}
+
 		return []pgtype.UUID{}, nil
 
 	case reportScope:
@@ -173,10 +191,14 @@ func validateScope(
 		return nil, fmt.Errorf("resolve alert scope: %w", err)
 	}
 
-	if scope.Kind == reportScope {
+	if len(found) == len(ids) {
 		visible, err := q.AlertReportsVisible(
 			ctx,
-			sqlcgen.AlertReportsVisibleParams{Actor: ruleActor(ctx), Ids: ids},
+			sqlcgen.AlertReportsVisibleParams{
+				Actor: ruleActor(ctx),
+				Kind:  scope.Kind,
+				Ids:   ids,
+			},
 		)
 		if err != nil {
 			return nil, fmt.Errorf("check alert scope: %w", err)
@@ -190,7 +212,7 @@ func validateScope(
 	if len(found) != len(ids) {
 		return nil, &RuleValidationError{
 			scopeIDsPath,
-			"not_found",
+			ruleNotFound,
 			"some scope IDs do not exist",
 		}
 	}
@@ -218,12 +240,28 @@ func validateRecipient(
 		if errors.Is(err, pgx.ErrNoRows) {
 			return 0, &RuleValidationError{
 				ruleRecipientPath,
-				"not_found",
+				ruleNotFound,
 				"recipient does not exist",
 			}
 		}
 
 		return 0, fmt.Errorf("lock alert recipient: %w", err)
+	}
+
+	allowed, err := q.CheckDeliveryUse(
+		ctx,
+		sqlcgen.CheckDeliveryUseParams{ID: publicID, Actor: ruleActor(ctx)},
+	)
+	if err != nil {
+		return 0, err
+	}
+
+	if !allowed {
+		return 0, &RuleValidationError{
+			ruleRecipientPath,
+			ruleNotFound,
+			"recipient does not exist",
+		}
 	}
 
 	recipient, err := q.FindAlertRecipient(ctx, publicID)

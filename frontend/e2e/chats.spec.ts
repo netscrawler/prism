@@ -5,6 +5,7 @@ const api = '**/api/v1/chats';
 const external = '-1009007199254740993';
 const chat = {
   id,
+  actions: { view: true, use: true, edit: true, manage: true },
   revision: 1,
   chat_id: external,
   channel: 'tg',
@@ -101,13 +102,14 @@ test('@F35 сбой чтения после PUT оставляет сохран�
   await page.route(api + '/' + id, (r) => {
     if (r.request().method() === 'PUT') {
       expect(r.request().headers()['if-match']).toBe(headers.ETag);
-      const { id: uuid, revision, membership, ...input } = chat;
+      const { id: uuid, revision, membership, actions, ...input } = chat;
       expect(r.request().postDataJSON()).toEqual({ ...input, active: false });
       saved = true;
       return r.fulfill({
         json: {
           ...input,
           membership,
+          actions,
           id: uuid,
           revision: revision + 1,
           active: false,

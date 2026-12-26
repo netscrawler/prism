@@ -187,6 +187,22 @@ type DeleteObligation struct {
 	SourceRunID   pgtype.UUID
 }
 
+type DeliveryAccess struct {
+	ID           pgtype.UUID
+	Resource     string
+	CreatorID    pgtype.UUID
+	OwnerID      pgtype.UUID
+	OwnerMask    int32
+	GroupMask    int32
+	EveryoneMask int32
+	Revision     int64
+}
+
+type DeliveryAccessGroup struct {
+	DeliveryID pgtype.UUID
+	GroupID    pgtype.UUID
+}
+
 type DeliveryIntent struct {
 	ID          pgtype.UUID
 	RunID       pgtype.UUID
@@ -198,6 +214,11 @@ type DeliveryIntent struct {
 	ErrorCode   *string
 	CreatedAt   pgtype.Timestamptz
 	UpdatedAt   pgtype.Timestamptz
+}
+
+type DeliveryVersionKey struct {
+	Singleton bool
+	Secret    []byte
 }
 
 type EmailTemplate struct {

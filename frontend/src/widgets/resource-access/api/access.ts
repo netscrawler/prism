@@ -1,7 +1,15 @@
 import {
   apiError,
   readError,
+  getRecipientAccess,
+  getCronAccess,
+  getChatAccess,
+  getAlertRuleAccess,
   getScriptAccess,
+  setRecipientAccess,
+  setCronAccess,
+  setChatAccess,
+  setAlertRuleAccess,
   setScriptAccess,
   getConnectionAccess,
   setConnectionAccess,
@@ -10,16 +18,30 @@ import {
   type ObjectAccessWrite,
 } from '../../../shared/api';
 
-export type Resource = 'script' | 'secret' | 'connection';
+const getters = {
+  script: getScriptAccess,
+  secret: getSecretAccess,
+  recipient: getRecipientAccess,
+  chat: getChatAccess,
+  cron: getCronAccess,
+  'alert-rule': getAlertRuleAccess,
+};
+const setters = {
+  script: setScriptAccess,
+  secret: setSecretAccess,
+  recipient: setRecipientAccess,
+  chat: setChatAccess,
+  cron: setCronAccess,
+  'alert-rule': setAlertRuleAccess,
+};
+export type Resource = keyof typeof getters | 'connection';
 export type Failure = ReturnType<typeof apiError>;
 
 export async function readAccess(resource: Resource, id: string, signal: AbortSignal) {
   const result =
     resource === 'connection'
       ? await getConnectionAccess({ path: { connection_id: id }, signal })
-      : resource === 'secret'
-        ? await getSecretAccess({ path: { id }, signal })
-        : await getScriptAccess({ path: { id }, signal });
+      : await getters[resource]({ path: { id }, signal });
   if (!result.data) throw readError(result);
   const etag = result.response?.headers.get('ETag');
   if (!etag) throw new Error('Сервер не вернул версию доступа.');
@@ -43,8 +65,6 @@ export async function saveAccess(
   const result =
     resource === 'connection'
       ? await setConnectionAccess({ path: { connection_id: id }, headers, body })
-      : resource === 'secret'
-        ? await setSecretAccess({ path: { id }, headers, body })
-        : await setScriptAccess({ path: { id }, headers, body });
+      : await setters[resource]({ path: { id }, headers, body });
   if (result.response?.status !== 204) throw apiError({ ...result, error: result.error });
 }

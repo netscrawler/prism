@@ -13,6 +13,7 @@ const scheduler = { desired_revision: 2, applied_revision: 2, state: 'applied' }
 const cron = {
   ...input,
   id,
+  actions: { view: true, use: true, edit: true, manage: true },
   revision: 1,
   scheduler,
   usages: { reports: [] },
@@ -234,6 +235,7 @@ test('@F37 при конфликте ввод переносится вручн�
         ...cron,
         enabled: !writes,
         description: writes === 2 ? 'Новое' : input.description,
+        usages: { reports: [{ id, name: 'Итоги', archived: true }] },
         affected_reports: writes === 2 ? [{ id, name: 'Итоги', archived: true }] : undefined,
       },
     });

@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useLayoutEffect, useRef, useState } from 'react';
 import { useSessionState } from '../../../entities/session';
-import type { Chat, ListChatTopicsResponse, readError } from '../../../shared/api';
+import type { ChatChoice, ListChatTopicsResponse, readError } from '../../../shared/api';
 import { Confirm } from '../../../shared/ui/Confirm';
 import form from '../../../shared/ui/ResourceForm.module.css';
 import { createTopic, readTopics } from '../api/recipients';
@@ -17,7 +17,7 @@ const reasons = {
 };
 
 type Props = {
-  chat: Chat;
+  chat: ChatChoice;
   field: React.ComponentProps<'select'>;
   value: string;
   writable: boolean;
@@ -37,7 +37,6 @@ export function TopicField({ chat, value, field, writable, busy, onSelect }: Pro
     enabled: !denied && state.status === 'authenticated',
     retry: false,
     gcTime: 0,
-    staleTime: Infinity,
   });
   const list = denied || topics.error ? undefined : topics.data;
   const counts = new Map<string, number>();
@@ -94,7 +93,7 @@ export function TopicField({ chat, value, field, writable, busy, onSelect }: Pro
   const missing = value && value !== '0' && !current;
   const unavailable = list && list.creation !== 'allowed' && reasons[list.creation];
   const tooLong = Array.from(title).length > 128;
-  const canCreate = writable && list?.creation === 'allowed';
+  const canCreate = writable && chat.actions?.edit && list?.creation === 'allowed';
   const canConfirm =
     canCreate &&
     !busy &&
@@ -155,7 +154,7 @@ export function TopicField({ chat, value, field, writable, busy, onSelect }: Pro
         <p>
           {!list.items.length && 'Пока нет известных тем. '}
           Список тем может быть неполным.{' '}
-          {writable && (
+          {writable && chat.actions?.edit && (
             <>
               Чтобы добавить существующую тему, отправьте боту <code>/topic Название</code> в этой
               теме и обновите список.
@@ -163,7 +162,7 @@ export function TopicField({ chat, value, field, writable, busy, onSelect }: Pro
           )}
         </p>
       )}
-      {editing && writable && (
+      {editing && canCreate && (
         <div className={form.row + ' ' + css.topicRow}>
           <label>
             Название темы *
@@ -218,8 +217,8 @@ export function TopicField({ chat, value, field, writable, busy, onSelect }: Pro
           }}
         >
           <p>
-            В чате «{chat.title || chat.type}» ({chat.chat_id}) появится тема «{title}». Если
-            отменить создание или правку получателя, тема останется в Telegram.
+            В чате «{chat.title || 'Telegram'}» ({chat.id}) появится тема «{title}». Если отменить
+            создание или правку получателя, тема останется в Telegram.
           </p>
         </Confirm>
       )}

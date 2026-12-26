@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"html"
 	"log/slog"
 	"time"
 
@@ -255,19 +256,37 @@ func (r *Report) GetReportInfo(
 		}
 	}
 
+	var visible []models.SheduleUnit
+
 	for _, cron := range crons {
+		if cron.Crontab == "" {
+			cronString = append(cronString, html.EscapeString(cron.Name))
+
+			continue
+		}
+
+		visible = append(visible, cron)
 		cronString = append(cronString, cron.String())
 	}
 
 	for _, rcpt := range rpt.Recipients {
+		if rcpt.Chat == nil && rcpt.Email == nil && rcpt.RemotePath == nil {
+			recipientString = append(
+				recipientString,
+				html.EscapeString(fmt.Sprintf("%s (%s)", rcpt.Name, rcpt.Type)),
+			)
+
+			continue
+		}
+
 		recipientString = append(recipientString, rcpt.String())
 	}
 
 	nextCronStr := ""
 
-	if len(cronString) > 0 {
+	if len(visible) > 0 {
 		nextCron, err := calculateNearestCronActivation(
-			crons,
+			visible,
 			time.Now().In(r.location),
 		)
 		if err != nil {

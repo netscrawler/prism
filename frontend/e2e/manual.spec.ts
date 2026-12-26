@@ -67,8 +67,14 @@ async function open(page: Page, active = true, recipients = ['Отдел', 'Ск
     report_timezone: 'Europe/Moscow',
   };
   await page.route('**/api/v1/auth/me', (r) => r.fulfill({ json: me }));
-  await page.route('**/api/v1/recipients?*', (r) =>
-    r.fulfill({ json: { items: people, total: 2 } }),
+  await page.route('**/api/v1' + path + '/delivery-version', (r) =>
+    r.fulfill({
+      body: JSON.stringify({
+        delivery_version: 'v1',
+        report_revision: report.revision,
+        recipients: people.filter((p) => report.dsl.recipients.includes(p.name)),
+      }).replace(JSON.stringify(report.revision), report.revision),
+    }),
   );
   await page.route('**/api/v1' + path, (r) =>
     r.fulfill({

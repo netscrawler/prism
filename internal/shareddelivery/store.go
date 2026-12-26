@@ -33,6 +33,14 @@ func NewStore(pool Pool) *Store {
 	return &Store{pool: pool}
 }
 
+func (s *Store) Pool() Pool { return s.pool }
+
+func actorID(ctx context.Context) pgtype.UUID {
+	p, ok := auth.PrincipalFrom(ctx)
+
+	return pgtype.UUID{Bytes: p.AccountID, Valid: ok}
+}
+
 var (
 	ErrNotFound    = errors.New("shared entity not found")
 	ErrKeyConflict = errors.New("shared entity key already exists")
@@ -45,8 +53,7 @@ type RevisionConflictError struct {
 func (e *RevisionConflictError) Error() string { return "shared entity revision conflict" }
 
 type InUseError struct {
-	Usage        Usage
-	AlertRuleIDs []uuid.UUID
+	Usage Usage
 }
 
 func (e *InUseError) Error() string { return "shared entity is in use" }
@@ -54,8 +61,9 @@ func (e *InUseError) Error() string { return "shared entity is in use" }
 type storedEntity struct {
 	Entity
 
-	rowID   int32
-	emailID *int32
+	rowID        int32
+	emailID      *int32
+	hiddenThread *int32
 }
 
 func (s *Store) List(
@@ -65,6 +73,28 @@ func (s *Store) List(
 	limit int64,
 	offset int64,
 ) ([]Entity, int64, error) {
+	return s.ListForPurpose(ctx, kind, q, limit, offset, false)
+}
+
+func (s *Store) ListForPurpose(
+	ctx context.Context,
+	kind Kind,
+	q string,
+	limit, offset int64,
+	use bool,
+) ([]Entity, int64, error) {
+	actor := actorID(ctx)
+	mask := int32(1)
+
+	principal, _ := auth.PrincipalFrom(ctx)
+	switch {
+	case use:
+		mask = 2
+	case kind == Cron && principal.Method == audit.MethodBot:
+		// В меню Telegram каждая строка — кнопка переключения расписания.
+		mask = 5
+	}
+
 	var (
 		items []Entity
 		total int64
@@ -76,6 +106,7 @@ func (s *Store) List(
 			rows, err := queries.ListRecipients(
 				ctx,
 				sqlcgen.ListRecipientsParams{
+					Actor: actor, RequiredMask: mask,
 					Q:      q,
 					Limit:  limit,
 					Offset: offset,
@@ -86,13 +117,28 @@ func (s *Store) List(
 			}
 
 			for _, row := range rows {
-				items = append(
-					items,
-					fromRecipient(sqlcgen.GetRecipientRow(row)).Entity,
-				)
+				e := fromRecipient(sqlcgen.GetRecipientRow(row)).Entity
+				if use {
+					e = Entity{
+						ID:        e.ID,
+						Name:      e.Name,
+						Type:      e.Type,
+						Available: &row.Available,
+						Actions:   e.Actions,
+					}
+				}
+
+				items = append(items, e)
 			}
 
-			total, err = queries.CountRecipients(ctx, q)
+			total, err = queries.CountRecipients(
+				ctx,
+				sqlcgen.CountRecipientsParams{
+					Actor:        actor,
+					RequiredMask: mask,
+					Q:            q,
+				},
+			)
 
 			return err
 
@@ -100,6 +146,7 @@ func (s *Store) List(
 			rows, err := queries.ListManagedChats(
 				ctx,
 				sqlcgen.ListManagedChatsParams{
+					Actor: actor, RequiredMask: mask,
 					Q:      q,
 					Limit:  limit,
 					Offset: offset,
@@ -110,37 +157,93 @@ func (s *Store) List(
 			}
 
 			for _, row := range rows {
-				items = append(items, fromChat(row).Entity)
+				e := fromChat(row.Chat).Entity
+
+				e.Actions = auth.NewObjectActions(row.Mask, row.CanManage)
+
+				if use {
+					e = Entity{
+						ID:      e.ID,
+						Title:   e.Title,
+						Channel: e.Channel,
+						Active:  e.Active,
+						Actions: e.Actions,
+					}
+					if e.Actions.View {
+						e.Membership = &row.Chat.Membership
+					} else {
+						e.Active = new(
+							row.Chat.IsActive &&
+								row.Chat.Membership == membershipMember,
+						)
+					}
+				}
+
+				items = append(items, e)
 			}
 
-			total, err = queries.CountChats(ctx, q)
+			total, err = queries.CountChats(
+				ctx,
+				sqlcgen.CountChatsParams{
+					Actor:        actor,
+					RequiredMask: mask,
+					Q:            q,
+				},
+			)
 
 			return err
 
 		case Cron:
 			rows, err := queries.ListCrons(
 				ctx,
-				sqlcgen.ListCronsParams{Q: q, Limit: limit, Offset: offset},
+				sqlcgen.ListCronsParams{
+					Actor:        actor,
+					RequiredMask: mask,
+					Q:            q,
+					Limit:        limit,
+					Offset:       offset,
+				},
 			)
 			if err != nil {
 				return err
 			}
 
-			if len(rows) > 0 {
-				status, statusErr := readSchedulerStatus(ctx, queries)
-				if statusErr != nil {
-					return statusErr
-				}
+			var status *models.SchedulerStatus
 
-				for _, row := range rows {
-					entity := fromCron(row).Entity
-
-					entity.Scheduler = status
-					items = append(items, entity)
+			if len(rows) > 0 && !use {
+				status, err = readSchedulerStatus(ctx, queries)
+				if err != nil {
+					return err
 				}
 			}
 
-			total, err = queries.CountCrons(ctx, q)
+			for _, row := range rows {
+				e := fromCron(row.Cron).Entity
+
+				e.Actions = auth.NewObjectActions(row.Mask, row.CanManage)
+				e.Scheduler = status
+
+				if use {
+					e = Entity{
+						ID:        e.ID,
+						Name:      e.Name,
+						Enabled:   e.Enabled,
+						EventType: e.EventType,
+						Actions:   e.Actions,
+					}
+				}
+
+				items = append(items, e)
+			}
+
+			total, err = queries.CountCrons(
+				ctx,
+				sqlcgen.CountCronsParams{
+					Actor:        actor,
+					RequiredMask: mask,
+					Q:            q,
+				},
+			)
 
 			return err
 
@@ -165,7 +268,14 @@ func (s *Store) Get(
 	err := s.read(ctx, func(q *sqlcgen.Queries) error {
 		var err error
 
+		actions, err := sharedActions(ctx, q, kind, id)
+		if err != nil {
+			return err
+		}
+
 		entity, err = getEntity(ctx, q, kind, publicID(id))
+		entity.Actions = actions
+
 		if err != nil {
 			return err
 		}
@@ -175,7 +285,9 @@ func (s *Store) Get(
 			return err
 		}
 
-		usage.RunIDs, _, err = deps.RunsUsingDeliveryResource(
+		var hidden bool
+
+		usage.RunIDs, hidden, err = deps.RunsUsingDeliveryResource(
 			ctx,
 			q,
 			string(kind),
@@ -184,6 +296,8 @@ func (s *Store) Get(
 		if err != nil {
 			return err
 		}
+
+		usage.Incomplete = usage.Incomplete || hidden
 
 		if kind == Cron {
 			entity.Scheduler, err = readSchedulerStatus(ctx, q)
@@ -274,7 +388,17 @@ func createEntity(
 		return storedEntity{}, err
 	}
 
+	if err := q.SetDeliveryCreator(
+		ctx,
+		sqlcgen.SetDeliveryCreatorParams{Actor: actorID(ctx), ID: id},
+	); err != nil {
+		return storedEntity{}, err
+	}
+
 	created, err := getEntity(ctx, q, kind, id)
+
+	created.Actions = auth.NewObjectActions(7, true)
+
 	if err != nil {
 		return storedEntity{}, err
 	}
@@ -312,21 +436,13 @@ func (s *Store) Update(
 		ctx,
 		kind,
 		id,
-		revision,
+		revision, false,
 		func(q *sqlcgen.Queries, before storedEntity, usage Usage) error {
 			if kind == Recipient &&
-				input.Recipient.Type == models.SambaRecipient {
-				ruleIDs, inUse, err := deps.AlertRulesUsingRecipient(
-					ctx,
-					q,
-					before.rowID,
-				)
-				if err != nil {
-					return err
-				}
-
-				if inUse {
-					return &InUseError{AlertRuleIDs: ruleIDs}
+				input.Recipient.Type == models.SambaRecipient &&
+				(len(usage.AlertRuleIDs) > 0 || usage.hiddenRules) {
+				return &InUseError{
+					Usage: Usage{AlertRuleIDs: usage.AlertRuleIDs},
 				}
 			}
 
@@ -345,6 +461,8 @@ func (s *Store) Update(
 			var err error
 
 			updated, err = getEntity(ctx, q, kind, publicID(id))
+			updated.Actions = before.Actions
+
 			if err != nil {
 				return err
 			}
@@ -377,31 +495,13 @@ func (s *Store) Delete(
 		ctx,
 		kind,
 		id,
-		revision,
+		revision, true,
 		func(q *sqlcgen.Queries, before storedEntity, usage Usage) error {
-			var ruleIDs []uuid.UUID
-
-			var ruleInUse bool
-
-			if kind == Recipient {
-				var err error
-
-				// Блокировка получателя в mutate сериализует удаление со вставкой ссылок по FK.
-				ruleIDs, ruleInUse, err = deps.AlertRulesUsingRecipient(
-					ctx,
-					q,
-					before.rowID,
-				)
-				if err != nil {
-					return err
-				}
-			}
-
 			var err error
 
-			var runInUse bool
+			var hiddenRuns bool
 
-			usage.RunIDs, runInUse, err = deps.RunsUsingDeliveryResource(
+			usage.RunIDs, hiddenRuns, err = deps.RunsUsingDeliveryResource(
 				ctx,
 				q,
 				string(kind),
@@ -411,11 +511,11 @@ func (s *Store) Delete(
 				return err
 			}
 
-			if usage.hiddenReports || len(usage.Reports) != 0 ||
-				ruleInUse ||
-				runInUse ||
+			if usage.Incomplete || len(usage.Reports) != 0 ||
+				len(usage.AlertRuleIDs) > 0 || len(usage.RunIDs) > 0 ||
+				hiddenRuns ||
 				(usage.Recipients != nil && len(*usage.Recipients) != 0) {
-				return &InUseError{Usage: usage, AlertRuleIDs: ruleIDs}
+				return &InUseError{Usage: usage}
 			}
 
 			if err := deleteEntity(
@@ -448,7 +548,7 @@ func (s *Store) mutate(
 	ctx context.Context,
 	kind Kind,
 	id uuid.UUID,
-	revision int64,
+	revision int64, manage bool,
 	fn func(*sqlcgen.Queries, storedEntity, Usage) error,
 ) (Usage, *models.SchedulerStatus, error) {
 	var (
@@ -470,11 +570,19 @@ func (s *Store) mutate(
 			return err
 		}
 
+		actions, err := checkWrite(ctx, q, kind, id, manage)
+		if err != nil {
+			return err
+		}
+
 		if revision != lock {
 			return &RevisionConflictError{Current: lock}
 		}
 
 		before, err := getEntity(ctx, q, kind, publicID(id))
+
+		before.Actions = actions
+
 		if err != nil {
 			return err
 		}
@@ -512,6 +620,19 @@ func findUsage(
 
 	switch kind {
 	case Recipient:
+		var err error
+
+		usage.AlertRuleIDs, usage.hiddenRules, err = deps.AlertRulesUsingRecipient(
+			ctx,
+			q,
+			id,
+		)
+		if err != nil {
+			return Usage{}, err
+		}
+
+		usage.Incomplete = usage.hiddenRules
+
 		rows, err := deps.ReportsUsingRecipient(ctx, q, id)
 		if err != nil {
 			return Usage{}, err
@@ -519,7 +640,7 @@ func findUsage(
 
 		for _, row := range rows {
 			if !row.Visible {
-				usage.hiddenReports = true
+				usage.Incomplete = true
 
 				continue
 			}
@@ -538,7 +659,7 @@ func findUsage(
 
 		for _, row := range rows {
 			if !row.Visible {
-				usage.hiddenReports = true
+				usage.Incomplete = true
 
 				continue
 			}
@@ -556,6 +677,12 @@ func findUsage(
 
 		refs := make([]RecipientRef, 0, len(recipients))
 		for _, row := range recipients {
+			if !row.Visible {
+				usage.Incomplete = true
+
+				continue
+			}
+
 			refs = append(
 				refs,
 				RecipientRef{uuid.UUID(row.PublicID.Bytes), row.Name},
@@ -572,7 +699,7 @@ func findUsage(
 
 		for _, row := range rows {
 			if !row.Visible {
-				usage.hiddenReports = true
+				usage.Incomplete = true
 
 				continue
 			}
@@ -598,7 +725,10 @@ func getEntity(
 ) (storedEntity, error) {
 	switch kind {
 	case Recipient:
-		row, err := q.GetRecipient(ctx, id)
+		row, err := q.GetRecipient(
+			ctx,
+			sqlcgen.GetRecipientParams{PublicID: id, Actor: actorID(ctx)},
+		)
 
 		return fromRecipient(row), notFound(err)
 
@@ -664,11 +794,14 @@ func fromRecipient(row sqlcgen.GetRecipientRow) storedEntity {
 	if row.Type != nil {
 		switch *row.Type {
 		case "tg", "max":
-			if row.ChatPublicID.Valid {
+			if row.ChatPublicID.Valid && row.ChatMask&3 != 0 {
 				entity.ChatID = new(uuid.UUID(row.ChatPublicID.Bytes).String())
 			}
 
-			entity.ThreadID = row.ThreadID
+			if row.ChatMask&1 != 0 {
+				entity.ThreadID = row.ThreadID
+			}
+
 			entity.NeedDeleteAfterEndOfDay = row.NeedDeleteAfterEndOfDay
 
 		case "email":
@@ -686,7 +819,14 @@ func fromRecipient(row sqlcgen.GetRecipientRow) storedEntity {
 		}
 	}
 
-	return storedEntity{Entity: entity, rowID: row.ID, emailID: row.EmailID}
+	entity.Actions = auth.NewObjectActions(row.Mask, row.CanManage)
+
+	return storedEntity{
+		Entity:       entity,
+		rowID:        row.ID,
+		emailID:      row.EmailID,
+		hiddenThread: row.ThreadID,
+	}
 }
 
 func fromChat(row sqlcgen.Chat) storedEntity {
@@ -741,4 +881,56 @@ func writeAudit(
 			"affected_reports": reports,
 		},
 	})
+}
+
+func (s *Store) CheckWrite(
+	ctx context.Context,
+	kind Kind,
+	id uuid.UUID,
+	manage bool,
+) error {
+	_, err := checkWrite(ctx, sqlcgen.New(s.pool), kind, id, manage)
+
+	return err
+}
+
+func checkWrite(
+	ctx context.Context,
+	q *sqlcgen.Queries,
+	kind Kind,
+	id uuid.UUID,
+	manage bool,
+) (auth.ObjectActions, error) {
+	actions, err := sharedActions(ctx, q, kind, id)
+	if err == nil && (!actions.Edit || (manage && !actions.Manage)) {
+		return actions, auth.ErrPermissionDenied
+	}
+
+	return actions, err
+}
+
+func sharedActions(
+	ctx context.Context,
+	q *sqlcgen.Queries,
+	kind Kind,
+	id uuid.UUID,
+) (auth.ObjectActions, error) {
+	row, err := q.CheckSharedActions(
+		ctx,
+		sqlcgen.CheckSharedActionsParams{
+			Actor:    actorID(ctx),
+			ID:       publicID(id),
+			Resource: string(kind),
+		},
+	)
+	if err != nil {
+		return auth.ObjectActions{}, notFound(err)
+	}
+
+	actions := auth.NewObjectActions(row.Mask, row.CanManage)
+	if !actions.View {
+		return actions, ErrNotFound
+	}
+
+	return actions, nil
 }

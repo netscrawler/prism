@@ -12,16 +12,17 @@ import (
 )
 
 const alertReportsVisible = `-- name: AlertReportsVisible :one
-select alert_scope_visible('reports',$1::uuid[],$2::uuid)::boolean
+select delivery_scope_visible($1::text,$2::uuid[],$3::uuid)::boolean
 `
 
 type AlertReportsVisibleParams struct {
+	Kind  string
 	Ids   []pgtype.UUID
 	Actor pgtype.UUID
 }
 
 func (q *Queries) AlertReportsVisible(ctx context.Context, arg AlertReportsVisibleParams) (bool, error) {
-	row := q.db.QueryRow(ctx, alertReportsVisible, arg.Ids, arg.Actor)
+	row := q.db.QueryRow(ctx, alertReportsVisible, arg.Kind, arg.Ids, arg.Actor)
 	var column_1 bool
 	err := row.Scan(&column_1)
 	return column_1, err
@@ -32,7 +33,7 @@ select count(*)
 from alert_rules
 where strpos(lower(name), lower($1::text)) > 0
   and ($2::boolean is null or enabled = $2::boolean)
-  and alert_scope_visible(scope_kind,scope_ids,$3::uuid)
+  and (delivery_permissions(id,$3::uuid)&1)<>0 and delivery_scope_visible(scope_kind,scope_ids,$3::uuid)
 `
 
 type CountAlertRulesParams struct {
@@ -118,24 +119,30 @@ func (q *Queries) GetAlertPreviousOutcome(ctx context.Context, reportID pgtype.U
 }
 
 const getAlertRule = `-- name: GetAlertRule :one
-select ar.id, ar.name, ar.enabled, ar.scope_kind, ar.scope_ids, ar.events, ar.recipient_id, ar.cooldown_minutes, ar.revision, rc.public_id as recipient_public_id
-from alert_rules ar
+select ar.id, ar.name, ar.enabled, ar.scope_kind, ar.scope_ids, ar.events, ar.recipient_id, ar.cooldown_minutes, ar.revision, case when (delivery_permissions(rc.public_id,$1::uuid)&3)<>0 then rc.public_id end::uuid as recipient_public_id,
+       delivery_permissions(ar.id,$1::uuid)::int as mask,
+       delivery_manager(ar.id,$1::uuid)::boolean as can_manage,
+       (da.owner_id is null)::boolean as owner_missing
+from alert_rules ar join delivery_access da on da.id=ar.id
 join recipients rc on rc.id = ar.recipient_id
-where ar.id = $1 and alert_scope_visible(ar.scope_kind,ar.scope_ids,$2::uuid)
+where ar.id = $2 and (delivery_permissions(ar.id,$1::uuid)&1)<>0 and delivery_scope_visible(ar.scope_kind,ar.scope_ids,$1::uuid)
 `
 
 type GetAlertRuleParams struct {
-	ID    pgtype.UUID
 	Actor pgtype.UUID
+	ID    pgtype.UUID
 }
 
 type GetAlertRuleRow struct {
 	AlertRule         AlertRule
 	RecipientPublicID pgtype.UUID
+	Mask              int32
+	CanManage         bool
+	OwnerMissing      bool
 }
 
 func (q *Queries) GetAlertRule(ctx context.Context, arg GetAlertRuleParams) (GetAlertRuleRow, error) {
-	row := q.db.QueryRow(ctx, getAlertRule, arg.ID, arg.Actor)
+	row := q.db.QueryRow(ctx, getAlertRule, arg.Actor, arg.ID)
 	var i GetAlertRuleRow
 	err := row.Scan(
 		&i.AlertRule.ID,
@@ -148,25 +155,31 @@ func (q *Queries) GetAlertRule(ctx context.Context, arg GetAlertRuleParams) (Get
 		&i.AlertRule.CooldownMinutes,
 		&i.AlertRule.Revision,
 		&i.RecipientPublicID,
+		&i.Mask,
+		&i.CanManage,
+		&i.OwnerMissing,
 	)
 	return i, err
 }
 
 const listAlertRules = `-- name: ListAlertRules :many
-select ar.id, ar.name, ar.enabled, ar.scope_kind, ar.scope_ids, ar.events, ar.recipient_id, ar.cooldown_minutes, ar.revision, rc.public_id as recipient_public_id
-from alert_rules ar
+select ar.id, ar.name, ar.enabled, ar.scope_kind, ar.scope_ids, ar.events, ar.recipient_id, ar.cooldown_minutes, ar.revision, case when (delivery_permissions(rc.public_id,$1::uuid)&3)<>0 then rc.public_id end::uuid as recipient_public_id,
+       delivery_permissions(ar.id,$1::uuid)::int as mask,
+       delivery_manager(ar.id,$1::uuid)::boolean as can_manage,
+       (da.owner_id is null)::boolean as owner_missing
+from alert_rules ar join delivery_access da on da.id=ar.id
 join recipients rc on rc.id = ar.recipient_id
-where strpos(lower(ar.name), lower($1::text)) > 0
-  and ($2::boolean is null or ar.enabled = $2::boolean)
-  and alert_scope_visible(ar.scope_kind,ar.scope_ids,$3::uuid)
+where strpos(lower(ar.name), lower($2::text)) > 0
+  and ($3::boolean is null or ar.enabled = $3::boolean)
+  and (delivery_permissions(ar.id,$1::uuid)&1)<>0 and delivery_scope_visible(ar.scope_kind,ar.scope_ids,$1::uuid)
 order by ar.name
 limit $5::bigint offset $4::bigint
 `
 
 type ListAlertRulesParams struct {
+	Actor   pgtype.UUID
 	Q       string
 	Enabled *bool
-	Actor   pgtype.UUID
 	Offset  int64
 	Limit   int64
 }
@@ -174,13 +187,16 @@ type ListAlertRulesParams struct {
 type ListAlertRulesRow struct {
 	AlertRule         AlertRule
 	RecipientPublicID pgtype.UUID
+	Mask              int32
+	CanManage         bool
+	OwnerMissing      bool
 }
 
 func (q *Queries) ListAlertRules(ctx context.Context, arg ListAlertRulesParams) ([]ListAlertRulesRow, error) {
 	rows, err := q.db.Query(ctx, listAlertRules,
+		arg.Actor,
 		arg.Q,
 		arg.Enabled,
-		arg.Actor,
 		arg.Offset,
 		arg.Limit,
 	)
@@ -202,6 +218,9 @@ func (q *Queries) ListAlertRules(ctx context.Context, arg ListAlertRulesParams) 
 			&i.AlertRule.CooldownMinutes,
 			&i.AlertRule.Revision,
 			&i.RecipientPublicID,
+			&i.Mask,
+			&i.CanManage,
+			&i.OwnerMissing,
 		); err != nil {
 			return nil, err
 		}
@@ -214,30 +233,38 @@ func (q *Queries) ListAlertRules(ctx context.Context, arg ListAlertRulesParams) 
 }
 
 const listMatchingAlertRules = `-- name: ListMatchingAlertRules :many
-select ar.id, ar.cooldown_minutes, rc.type, rc.thread_id, rc.email_id,
+select (delivery_manager(ar.id, da.owner_id)
+        and exists(select from accounts u where u.id=da.owner_id and not u.must_change_password
+            and (u.source='local' or u.ad_checked_at >= now()-interval '24 hours')
+            and (ar.scope_kind <> 'all' or u.role='admin'))
+        and alert_scope_visible('reports',array[$1::uuid],da.owner_id)
+        and (delivery_permissions(rc.public_id,da.owner_id)&2)<>0)::boolean as allowed,
+       ar.id, ar.cooldown_minutes, rc.type, rc.thread_id, rc.email_id,
        e.dest, e.copy, c.chat_id, c.ch_type
 from alert_rules ar
+join delivery_access da on da.id=ar.id
 join recipients rc on rc.id = ar.recipient_id
 left join chats c on c.id = rc.chat_id
 left join email_templates e on e.id = rc.email_id
-where ar.enabled and $1::text = any (ar.events)
+where ar.enabled and $2::text = any (ar.events)
   and (
     ar.scope_kind = 'all'
-    or (ar.scope_kind = 'reports' and $2::uuid = any (ar.scope_ids))
+    or (ar.scope_kind = 'reports' and $1::uuid = any (ar.scope_ids))
     or (ar.scope_kind = 'groups' and exists (
         select 1 from report_alert_groups rg
-        where rg.report_id = $2::uuid and rg.group_id = any (ar.scope_ids)
+        where rg.report_id = $1::uuid and rg.group_id = any (ar.scope_ids)
     ))
   )
 for key share of ar
 `
 
 type ListMatchingAlertRulesParams struct {
-	Event    string
 	ReportID pgtype.UUID
+	Event    string
 }
 
 type ListMatchingAlertRulesRow struct {
+	Allowed         bool
 	ID              pgtype.UUID
 	CooldownMinutes int32
 	Type            *string
@@ -250,7 +277,7 @@ type ListMatchingAlertRulesRow struct {
 }
 
 func (q *Queries) ListMatchingAlertRules(ctx context.Context, arg ListMatchingAlertRulesParams) ([]ListMatchingAlertRulesRow, error) {
-	rows, err := q.db.Query(ctx, listMatchingAlertRules, arg.Event, arg.ReportID)
+	rows, err := q.db.Query(ctx, listMatchingAlertRules, arg.ReportID, arg.Event)
 	if err != nil {
 		return nil, err
 	}
@@ -259,6 +286,7 @@ func (q *Queries) ListMatchingAlertRules(ctx context.Context, arg ListMatchingAl
 	for rows.Next() {
 		var i ListMatchingAlertRulesRow
 		if err := rows.Scan(
+			&i.Allowed,
 			&i.ID,
 			&i.CooldownMinutes,
 			&i.Type,
@@ -308,8 +336,9 @@ const lockAlertRule = `-- name: LockAlertRule :one
 select ar.id, ar.name, ar.enabled, ar.scope_kind, ar.scope_ids, ar.events, ar.recipient_id, ar.cooldown_minutes, ar.revision, rc.public_id as recipient_public_id
 from alert_rules ar
 join recipients rc on rc.id = ar.recipient_id
+join delivery_access da on da.id=ar.id
 where ar.id = $1
-for no key update of ar
+for update of ar,da
 `
 
 type LockAlertRuleRow struct {

@@ -8,6 +8,7 @@ import (
 	"prism/internal/auth"
 	"prism/internal/db"
 	"prism/internal/db/sqlcgen"
+	"prism/internal/models"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -33,8 +34,65 @@ type TopicEvent struct {
 // ErrTopicPending запрещает повторять создание, исход которого ещё не известен.
 var ErrTopicPending = errors.New("telegram topic creation pending")
 
-// ApplyTopic применяет служебное сообщение либо регистрацию из самой темы.
+// ApplyTopic применяет служебное сообщение Telegram.
 func (s *Store) ApplyTopic(ctx context.Context, event TopicEvent) error {
+	return applyTopic(ctx, sqlcgen.New(s.pool), event)
+}
+
+// RegisterTopic регистрирует тему по ручной команде /topic.
+func (s *Store) RegisterTopic(ctx context.Context, event TopicEvent) error {
+	return db.ExecTx(ctx, s.pool, func(q *sqlcgen.Queries) error {
+		if err := auth.CheckMutationPermission(
+			ctx,
+			q,
+			auth.PermManageDelivery,
+		); err != nil {
+			return err
+		}
+
+		chat, err := q.LockDiscoveredChat(
+			ctx,
+			sqlcgen.LockDiscoveredChatParams{
+				ChType: string(models.TelegramRecipient),
+				ChatID: event.ChatID,
+			},
+		)
+		if err != nil {
+			return notFound(err)
+		}
+
+		id := uuid.UUID(chat.PublicID.Bytes)
+		if _, err = q.LockChat(ctx, chat.PublicID); err != nil {
+			return notFound(err)
+		}
+
+		if _, err = checkWrite(ctx, q, Chat, id, false); err != nil {
+			return err
+		}
+
+		if err := applyTopic(ctx, q, event); err != nil {
+			return err
+		}
+
+		return audit.Write(
+			ctx,
+			q,
+			audit.Event{
+				Action:     "chat.topic_register",
+				ObjectType: "chat",
+				ObjectKey:  id.String(),
+				Result:     audit.ResultSuccess,
+				Details:    map[string]any{"thread_id": event.ThreadID},
+			},
+		)
+	})
+}
+
+func applyTopic(
+	ctx context.Context,
+	q *sqlcgen.Queries,
+	event TopicEvent,
+) error {
 	if event.ChatID == 0 || event.ThreadID <= 0 || event.Timestamp <= 0 ||
 		event.UpdateID < 0 ||
 		(event.Name == "" && event.Closed == nil) {
@@ -56,7 +114,7 @@ func (s *Store) ApplyTopic(ctx context.Context, event TopicEvent) error {
 		params.StateOrder = order
 	}
 
-	n, err := sqlcgen.New(s.pool).ApplyTelegramTopic(ctx, params)
+	n, err := q.ApplyTelegramTopic(ctx, params)
 	if err == nil && n == 0 {
 		return ErrNotFound
 	}
@@ -66,7 +124,8 @@ func (s *Store) ApplyTopic(ctx context.Context, event TopicEvent) error {
 
 // ListTopics возвращает только темы с известным именем.
 func (s *Store) ListTopics(ctx context.Context, id uuid.UUID) ([]Topic, error) {
-	rows, err := sqlcgen.New(s.pool).ListTelegramTopics(ctx, publicID(id))
+	rows, err := sqlcgen.New(s.pool).
+		ListTelegramTopics(ctx, sqlcgen.ListTelegramTopicsParams{Actor: actorID(ctx), PublicID: publicID(id)})
 	if err != nil {
 		return nil, err
 	}
@@ -124,6 +183,14 @@ func (s *Store) ReserveTopic(
 			q,
 			auth.PermManageDelivery,
 		); err != nil {
+			return err
+		}
+
+		if _, err := q.LockChat(ctx, publicID(id)); err != nil {
+			return notFound(err)
+		}
+
+		if _, err := checkWrite(ctx, q, Chat, id, false); err != nil {
 			return err
 		}
 
@@ -206,15 +273,22 @@ func (s *Store) FinishTopic(
 func (s *Store) TopicChat(
 	ctx context.Context,
 	id uuid.UUID,
-) (int64, bool, error) {
-	row, err := sqlcgen.New(s.pool).GetChat(ctx, publicID(id))
+) (int64, bool, bool, error) {
+	q := sqlcgen.New(s.pool)
+
+	actions, err := sharedActions(ctx, q, Chat, id)
 	if err != nil {
-		return 0, false, notFound(err)
+		return 0, false, false, err
 	}
 
-	if row.ChType != "tg" {
-		return 0, false, ErrNotFound
+	row, err := q.GetChat(ctx, publicID(id))
+	if err != nil {
+		return 0, false, false, notFound(err)
 	}
 
-	return row.ChatID, row.Membership == "member", nil
+	if row.ChType != string(models.TelegramRecipient) {
+		return 0, false, false, ErrNotFound
+	}
+
+	return row.ChatID, row.Membership == membershipMember, actions.Edit, nil
 }

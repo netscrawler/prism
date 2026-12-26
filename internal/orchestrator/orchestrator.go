@@ -383,6 +383,10 @@ func (o *Orchestrator) handlePreparedRun(
 		}
 	}
 
+	if chatID != nil {
+		prepared.Destinations = nil
+	}
+
 	if prepared.FileOnly {
 		//nolint:errcheck,gosec // generateFile уже записывает ошибку в итог запуска.
 		_, run, _ = o.generateFile(ctx, *report, run.Kind, prepared.Graph)
@@ -399,6 +403,7 @@ func (o *Orchestrator) handlePreparedRun(
 				o.deliveryJournal,
 				run.ID,
 				prepared.RecipientIDs,
+				prepared.Destinations,
 				location,
 			)
 		}
