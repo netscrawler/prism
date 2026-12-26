@@ -27,6 +27,9 @@ export function useListReturn<T>(version: number, ready = false) {
   return {
     saved,
     restore,
+    forget() {
+      queries.removeQueries({ queryKey: entry, exact: true });
+    },
     remember(focusId: string, filters: T, page = 1) {
       restored.current = key;
       queries.setQueryData<Position<T>>(entry, { focusId, filters, page, scrollY: window.scrollY });

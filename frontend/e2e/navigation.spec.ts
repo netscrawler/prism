@@ -256,7 +256,7 @@ test('@R02 аватар раскрывает меню без перехода, E
     menu,
     profile,
     password,
-    page.getByRole('button', { name: 'Системная' }),
+    page.getByRole('button', { name: 'Тема Тёмная' }),
     page.getByRole('button', { name: 'Выйти' }),
   ]) {
     const box = await item.boundingBox();
@@ -366,4 +366,42 @@ test('@R26 путь к Lua через меню с клавиатуры', async (
   ).toBe(true);
   expect((await page.getByRole('banner').boundingBox())!.height).toBeLessThanOrEqual(50);
   await expect(page.getByRole('dialog')).toHaveCount(0);
+});
+
+test('@G04 003 выбор темы с клавиатуры в меню аватара', async ({ page }) => {
+  await page.goto('/password');
+  const menu = avatar(page);
+  const theme = page.getByRole('button', { name: /^Тема / });
+  const light = page.getByRole('button', { name: 'Светлая', exact: true });
+  await menu.press('Enter');
+  await expect(theme).toHaveAccessibleName('Тема Тёмная');
+  await expect(light).toBeHidden();
+  await theme.press('Space');
+  await expect(theme).toHaveAttribute('aria-expanded', 'true');
+  await page.keyboard.press('Tab');
+  await expect(light).toBeFocused();
+  await light.press('Escape');
+  await expect(menu).toBeFocused();
+  await menu.press('Enter');
+  await expect(theme).toHaveAttribute('aria-expanded', 'false');
+  await theme.press('Enter');
+  await light.press('Space');
+  await expect(menu).toBeFocused();
+  await menu.press('Enter');
+  await expect(theme).toHaveAccessibleName('Тема Светлая');
+});
+
+test('@G04 003 быстрое раскрытие темы не сбрасывается событием открытия меню', async ({ page }) => {
+  await page.goto('/password');
+  const menu = avatar(page);
+  await menu.evaluate((trigger: HTMLButtonElement) => {
+    trigger.click();
+    const button = trigger.popoverTargetElement!.querySelector('button')!;
+    button.focus();
+    button.click();
+  });
+  await expect(menu).toHaveAttribute('aria-expanded', 'true');
+  const theme = page.getByRole('button', { name: 'Тема Тёмная' });
+  await expect(theme).toHaveAttribute('aria-expanded', 'true');
+  await expect(theme).toBeFocused();
 });

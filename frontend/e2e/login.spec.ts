@@ -25,10 +25,7 @@ test.beforeEach(async ({ context }) => {
   await context.route('**/api/v1/auth/sessions', (route) =>
     route.fulfill({ json: { items: [], total: 0 } }),
   );
-});
-
-test.beforeEach(async ({ page }) => {
-  await page.route('**/api/v1/auth/me', (route) =>
+  await context.route('**/api/v1/auth/me', (route) =>
     route.fulfill({ status: 401, json: { error: 'unauthorized' } }),
   );
 });
@@ -52,7 +49,7 @@ for (const source of ['local', 'ldap']) {
     const secret = page.getByLabel('Пароль', { exact: true });
     await expect(login).toHaveAttribute('autocomplete', 'username');
     await expect(secret).toHaveAttribute('autocomplete', 'current-password');
-    await page.getByRole('button', { name: 'Светлая тема' }).focus();
+    await page.getByRole('button', { name: 'Тема Тёмная' }).focus();
     await page.keyboard.press('Tab');
     await expect(login).toBeFocused();
     await page.keyboard.type(`${local.login}-draft`);
@@ -69,7 +66,8 @@ for (const source of ['local', 'ldap']) {
     await expect(page.getByRole('button', { name: 'Скрыть пароль' })).toBeFocused();
     await page.keyboard.press('Enter');
     await expect(secret).toHaveAttribute('type', 'password');
-    await page.getByRole('button', { name: 'Светлая тема' }).click();
+    await page.getByRole('button', { name: 'Тема Тёмная' }).click();
+    await page.getByRole('button', { name: 'Светлая', exact: true }).click();
     await expect(login).toHaveValue(`${local.login}-draft`);
     await expect(secret).toHaveValue(password);
     await login.evaluate((input, value) => {
@@ -254,4 +252,89 @@ test('@F04 вход проверяет сессию после 5xx без пов
   await page.getByRole('button', { name: 'Проверить сессию' }).click();
   await expect(page).toHaveURL(/\/reports$/);
   expect(attempts).toBe(1);
+});
+
+test('@G04 003 до входа доступны три режима и возврат фокуса', async ({ page }) => {
+  await page.goto('/');
+  const theme = page.getByRole('button', { name: /^Тема / });
+  await expect(theme).toHaveAccessibleName('Тема Тёмная');
+  await theme.press('Enter');
+  const system = page.getByRole('button', { name: 'Системная', exact: true });
+  await system.press('Escape');
+  await expect(theme).toBeFocused();
+  await expect(system).toBeHidden();
+  await theme.press('Space');
+  await system.press('Enter');
+  await expect(theme).toBeFocused();
+  await expect(theme).toHaveAccessibleName('Тема Системная');
+});
+
+test('@G04 168 вход сохраняет ввод и фокус при смене режима в другой вкладке', async ({
+  page,
+  context,
+}) => {
+  const other = await context.newPage();
+  await page.goto('/');
+  await other.goto('/');
+  const secret = page.getByLabel('Пароль', { exact: true });
+  await secret.fill(password);
+  await other.getByRole('button', { name: 'Тема Тёмная' }).click();
+  await other.getByRole('button', { name: 'Светлая', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Тема Светлая' })).toBeVisible();
+  await expect(secret).toBeFocused();
+  await expect(secret).toHaveValue(password);
+  expect(await page.evaluate(() => ({ ...localStorage }))).toEqual({ 'prism.theme': 'light' });
+  await page.reload();
+  await expect(page.getByRole('button', { name: 'Тема Светлая' })).toBeVisible();
+});
+
+test('@G04 168 неизвестный режим и отказ записи не мешают выбору', async ({ page }) => {
+  await page.addInitScript(() => {
+    localStorage.setItem('prism.theme', 'unknown');
+    Storage.prototype.setItem = () => {
+      throw new DOMException('Denied');
+    };
+  });
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Тема Тёмная' }).click();
+  await page.getByRole('button', { name: 'Светлая', exact: true }).click();
+  await expect(page.locator('html')).toHaveAttribute('data-mantine-color-scheme', 'light');
+});
+
+test('@G04 003 ответ проверки сессии сохраняет открытый список до входа', async ({ page }) => {
+  let release!: () => void;
+  const pending = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route('**/api/v1/auth/me', async (route) => {
+    await pending;
+    await route.fulfill({ status: 401, json: { error: 'unauthorized' } });
+  });
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Тема Тёмная' }).press('Enter');
+  const light = page.getByRole('button', { name: 'Светлая', exact: true });
+  await expect(light).toBeFocused();
+  release();
+  await expect(page.getByLabel('Логин', { exact: true })).toBeVisible();
+  await expect(light).toBeFocused();
+});
+
+test('@G04 168 сохранённый системный режим сразу применяет тёмную палитру ОС', async ({ page }) => {
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await page.addInitScript(() => {
+    localStorage.setItem('prism.theme', 'auto');
+    const observer = new MutationObserver((records) => {
+      if (records.some((r) => r.oldValue === 'light'))
+        document.documentElement.dataset.wasLight = 'true';
+    });
+    observer.observe(document, {
+      subtree: true,
+      attributeFilter: ['data-mantine-color-scheme'],
+      attributeOldValue: true,
+    });
+  });
+  await page.goto('/');
+  await expect(page.getByRole('button', { name: 'Тема Системная' })).toBeVisible();
+  await expect(page.locator('html')).toHaveAttribute('data-mantine-color-scheme', 'dark');
+  await expect(page.locator('html')).not.toHaveAttribute('data-was-light', 'true');
 });

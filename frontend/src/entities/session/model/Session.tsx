@@ -1,5 +1,11 @@
 import type { QueryClient } from '@tanstack/react-query';
-import { createContext, useContext, useSyncExternalStore } from 'react';
+import {
+  createContext,
+  useContext,
+  useEffectEvent,
+  useLayoutEffect,
+  useSyncExternalStore,
+} from 'react';
 import type { AccessFailure, Me } from '../../../shared/api';
 import { requestLogout } from '../api/endSession';
 import { readSession, SessionReadError } from '../api/readSession';
@@ -61,6 +67,7 @@ export function createSession(
   queries.setQueryDefaults(['unconfirmed-run'], { gcTime: Infinity });
   queries.setQueryDefaults(['draft-test'], { gcTime: Infinity });
   queries.setQueryDefaults(sessionKey, { gcTime: Infinity });
+  const beforeCheck = new Set<() => void>();
   let pending:
     { request: AbortController; result: Promise<SessionState['status'] | undefined> } | undefined;
   let previous: ActiveSession | undefined;
@@ -105,7 +112,10 @@ export function createSession(
   function suspend() {
     stop();
     const state = getState();
-    if ('me' in state) previous = state;
+    if ('me' in state) {
+      previous = state;
+      for (const remember of beforeCheck) remember();
+    }
     void queries.cancelQueries();
     setState(concealed('checking'));
   }
@@ -254,6 +264,7 @@ export function createSession(
   }
 
   return {
+    beforeCheck,
     check,
     clearFailure,
     getState,
@@ -292,4 +303,17 @@ export function useSession(): Me {
   const { state } = useSessionState();
   if (state.status !== 'authenticated') throw new Error('Для этой страницы нужна полная сессия');
   return state.me;
+}
+
+// Запоминаем положение до того, как проверка сессии уберёт список со страницы.
+export function useBeforeSessionCheck(save: () => void) {
+  const session = useContext(SessionContext);
+  const remember = useEffectEvent(save);
+  useLayoutEffect(() => {
+    const listener = () => remember();
+    session?.beforeCheck.add(listener);
+    return () => {
+      session?.beforeCheck.delete(listener);
+    };
+  }, [session]);
 }

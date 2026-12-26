@@ -1,3 +1,11 @@
+@media (forced-colors: none) and (prefers-contrast: no-preference) {
+  :global(:root) {
+    --scroll-thumb: var(--third);
+    --scroll-track: var(--bg2);
+    scrollbar-color: var(--scroll-thumb) var(--scroll-track);
+  }
+}
+
 :global(:root) {
   color-scheme: dark;
   --bg0: #07090f;
@@ -177,9 +185,11 @@ button {
 
 .theme {
   margin-left: auto;
-  width: 30px;
-  padding: 0;
   color: var(--second);
+}
+
+.theme[aria-expanded='true'] svg:last-child {
+  transform: rotate(180deg);
 }
 
 .identity {
@@ -238,6 +248,7 @@ button {
   margin-bottom: 4px;
 }
 
+.account .theme svg:last-child,
 .account [aria-pressed] svg:last-child:not(:first-child) {
   margin-left: auto;
 }

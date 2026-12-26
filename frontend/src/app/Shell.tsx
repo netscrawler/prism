@@ -12,10 +12,8 @@ import {
   History,
   LoaderCircle,
   Menu,
-  Moon,
   PanelLeftClose,
   PanelLeftOpen,
-  Sun,
   TriangleAlert,
   X,
 } from 'lucide-react';
@@ -64,7 +62,7 @@ import {
 } from './Router';
 import prism from './prism.svg?no-inline';
 import { sessionPage, sessionReturnPath } from './sessionRoutes';
-import { theme } from './theme';
+import { theme, themeMode } from './theme';
 import styles from './Shell.module.css';
 
 const brand = (
@@ -89,15 +87,7 @@ class PageBoundary extends Component<{ children: ReactNode }> {
   }
 }
 
-function SessionPage({
-  mode,
-  setMode,
-  themeButton,
-}: {
-  mode: ThemeMode;
-  setMode: (mode: ThemeMode) => void;
-  themeButton: ReactNode;
-}) {
+function SessionPage({ mode, setMode }: { mode: ThemeMode; setMode: (mode: ThemeMode) => void }) {
   const { pathname, search, key, state: location } = useLocation();
   const path =
     pathname === '/reports' && new URLSearchParams(search).get('archived') === 'true'
@@ -299,20 +289,16 @@ function SessionPage({
             {page === 'report' ? <span ref={setTrail} /> : trailTitle}
           </span>
         )}
-        {account ? (
-          <AccountMenu
-            key={version}
-            me={account}
-            mode={mode}
-            setMode={setMode}
-            onLogout={() => {
-              if (unsaved) setConfirmLogout(version);
-              else void endSession();
-            }}
-          />
-        ) : (
-          themeButton
-        )}
+        <AccountMenu
+          key={account ? version : 'guest'}
+          me={account}
+          mode={mode}
+          setMode={setMode}
+          onLogout={() => {
+            if (unsaved) setConfirmLogout(version);
+            else void endSession();
+          }}
+        />
       </header>
       {title && me && !compact && !collapsed && links}
       {title && me && compact && (
@@ -480,14 +466,22 @@ function SessionPage({
 }
 
 export function Shell() {
-  const [mode, setMode] = useState<ThemeMode>('dark');
-  const system = useColorScheme();
+  const [mode, setMode] = useState(() => themeMode.get('dark'));
+  const system = useColorScheme(undefined, { getInitialValueInEffect: false });
   const scheme = mode === 'auto' ? system : mode;
   const [updateAvailable, setUpdateAvailable] = useState(false);
   const deferButton = useRef<HTMLButtonElement>(null);
   const returnFocus = useRef<HTMLElement | null>(null);
-  const themeLabel = scheme === 'dark' ? 'Светлая тема' : 'Тёмная тема';
-  const ThemeIcon = scheme === 'dark' ? Sun : Moon;
+
+  useEffect(() => {
+    themeMode.subscribe(() => setMode(themeMode.get('dark')));
+    return themeMode.unsubscribe;
+  }, []);
+
+  function chooseMode(value: ThemeMode) {
+    setMode(value);
+    themeMode.set(value);
+  }
 
   useEffect(() => {
     function showUpdate(event: Event) {
@@ -514,27 +508,14 @@ export function Shell() {
   return (
     <MantineProvider
       theme={theme}
+      defaultColorScheme={scheme}
       forceColorScheme={scheme}
       withCssVariables={false}
       withGlobalClasses={false}
     >
       <div className={styles.shell}>
         <PageBoundary>
-          <SessionPage
-            mode={mode}
-            setMode={setMode}
-            themeButton={
-              <button
-                type="button"
-                className={styles.theme}
-                aria-label={themeLabel}
-                title={themeLabel}
-                onClick={() => setMode(scheme === 'dark' ? 'light' : 'dark')}
-              >
-                <ThemeIcon size={15} aria-hidden />
-              </button>
-            }
-          />
+          <SessionPage mode={mode} setMode={chooseMode} />
         </PageBoundary>
         {updateAvailable && (
           <section

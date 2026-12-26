@@ -1,5 +1,5 @@
 import { ChevronDown, ChevronRight, CircleAlert, CircleCheck } from 'lucide-react';
-import { useRef, useState } from 'react';
+import { useRef } from 'react';
 import type { AuditEvent } from '../../../shared/api';
 import styles from '../../../shared/ui/Resource.module.css';
 import { actionName, objectType } from '../model/options';
@@ -7,7 +7,15 @@ import css from './Audit.module.css';
 
 const results = { success: 'Успех', denied: 'Отказ', conflict: 'Конфликт', failed: 'Ошибка' };
 
-export function Events({ events }: { events: AuditEvent[] }) {
+export function Events({
+  events,
+  opened,
+  toggle,
+}: {
+  events: AuditEvent[];
+  opened: number[];
+  toggle: (id: number) => void;
+}) {
   return (
     <table className={styles.list + ' ' + css.events}>
       <thead>
@@ -21,14 +29,26 @@ export function Events({ events }: { events: AuditEvent[] }) {
         </tr>
       </thead>
       {events.map((event) => (
-        <EventRow key={event.id} event={event} />
+        <EventRow
+          key={event.id}
+          event={event}
+          open={opened.includes(event.id)}
+          toggle={() => toggle(event.id)}
+        />
       ))}
     </table>
   );
 }
 
-function EventRow({ event }: { event: AuditEvent }) {
-  const [open, setOpen] = useState(false);
+function EventRow({
+  event,
+  open,
+  toggle,
+}: {
+  event: AuditEvent;
+  open: boolean;
+  toggle: () => void;
+}) {
   const trigger = useRef<HTMLButtonElement>(null);
   const Chevron = open ? ChevronDown : ChevronRight;
   const Icon = event.result === 'success' ? CircleCheck : CircleAlert;
@@ -37,7 +57,7 @@ function EventRow({ event }: { event: AuditEvent }) {
     <tbody
       onKeyDown={(e) => {
         if (e.key === 'Escape' && open) {
-          setOpen(false);
+          toggle();
           trigger.current?.focus();
         }
       }}
@@ -57,7 +77,7 @@ function EventRow({ event }: { event: AuditEvent }) {
           <Icon aria-hidden size={15} /> {results[event.result]}
         </td>
         <td>
-          <button ref={trigger} aria-expanded={open} onClick={() => setOpen(!open)}>
+          <button ref={trigger} aria-expanded={open} onClick={toggle}>
             <Chevron size={15} aria-hidden />
             Подробности
           </button>

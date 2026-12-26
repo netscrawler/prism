@@ -14,5 +14,6 @@ export async function accountAction(
   name: 'Выйти' | 'Тёмная' | 'Светлая' | 'Системная',
 ) {
   await avatar(page).click();
+  if (name !== 'Выйти') await page.getByRole('button', { name: /^Тема / }).click();
   await page.getByRole('button', { name, exact: true }).click();
 }

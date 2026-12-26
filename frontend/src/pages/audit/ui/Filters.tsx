@@ -1,5 +1,4 @@
 import { useQuery } from '@tanstack/react-query';
-import { useState } from 'react';
 import { useSessionState } from '../../../entities/session';
 import type { ListAuditEventsData } from '../../../shared/api';
 import { CreatedPeriod } from '../../../shared/ui/CreatedPeriod';
@@ -17,7 +16,10 @@ const fields = [
 type Field = (typeof fields)[number][0];
 const empty: Record<Field, string[]> = { actors: [], actions: [], object_types: [], objects: [] };
 const blank = { actors: '', actions: '', object_types: '', objects: '' };
+export const initialDraft = { selected: empty, search: blank, period: { from: '', to: '' } };
 type Props = {
+  draft: typeof initialDraft;
+  change: (draft: typeof initialDraft) => void;
   hidden: boolean;
   loading: boolean;
   apply: (next: NonNullable<ListAuditEventsData['query']>) => void;
@@ -27,11 +29,9 @@ function values(ids: string[]) {
   return ids.length ? ids : undefined;
 }
 
-export function Filters({ hidden, loading, apply }: Props) {
+export function Filters({ hidden, loading, apply, draft, change }: Props) {
   const { version } = useSessionState();
-  const [selected, setSelected] = useState(empty);
-  const [search, setSearch] = useState(blank);
-  const [period, setPeriod] = useState({ from: '', to: '' });
+  const { selected, search, period } = draft;
   const from = period.from ? new Date(period.from + 'Z').toISOString() : undefined;
   const to = period.to ? new Date(period.to + 'Z').toISOString() : undefined;
   const invalid = !!from && !!to && from >= to;
@@ -52,9 +52,7 @@ export function Filters({ hidden, loading, apply }: Props) {
       className={styles.filters + ' ' + css.filters}
       autoComplete="off"
       onReset={() => {
-        setSelected(empty);
-        setSearch(blank);
-        setPeriod({ from: '', to: '' });
+        change(initialDraft);
         apply({});
       }}
       onSubmit={(event) => {
@@ -84,10 +82,13 @@ export function Filters({ hidden, loading, apply }: Props) {
           available={error || isFetching ? undefined : options.data?.[key]}
           selected={selected[key]}
           search={search[key]}
-          onSearch={(text) => setSearch({ ...search, [key]: text })}
+          onSearch={(text) => change({ ...draft, search: { ...search, [key]: text } })}
           onChange={(ids) => {
-            setSearch({ ...search, [key]: '' });
-            setSelected({ ...selected, [key]: ids });
+            change({
+              ...draft,
+              search: { ...search, [key]: '' },
+              selected: { ...selected, [key]: ids },
+            });
           }}
         />
       ))}
@@ -98,7 +99,7 @@ export function Filters({ hidden, loading, apply }: Props) {
         seconds
         {...period}
         invalid={invalid}
-        onChange={(from, to) => setPeriod({ from, to })}
+        onChange={(from, to) => change({ ...draft, period: { from, to } })}
       />
       <div className={styles.row}>
         <button type="submit" className={styles.create} disabled={loading}>

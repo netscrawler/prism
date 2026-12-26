@@ -438,3 +438,22 @@ test('@R11 сбой справочника и повторное чтение', 
   await expect(page.getByText('Нет совпадений.')).toBeVisible();
   await expect(page.getByRole('option', { name: 'Север' })).toHaveCount(0);
 });
+
+test('@G04 168 каталог сохраняет положение и подробности при возврате во вкладку', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 360, height: 800 });
+  await page.route('**/api/v1/reports?*', (r) =>
+    r.fulfill({ json: { items: items.slice(0, 30), total: 30 } }),
+  );
+  await page.goto('/reports');
+  const details = page.getByText('Подробности').last();
+  await details.click();
+  const position = await page.evaluate(() => scrollY);
+  expect(position).toBeGreaterThan(0);
+  const refreshed = page.waitForResponse('**/api/v1/reports?*');
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await refreshed;
+  await expect(page.locator('details[open] summary', { hasText: 'Подробности' })).toHaveCount(1);
+  expect(await page.evaluate(() => scrollY)).toBe(position);
+});

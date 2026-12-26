@@ -1,8 +1,8 @@
 import { useMediaQuery } from '@mantine/hooks';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { CircleAlert, LoaderCircle, RefreshCw } from 'lucide-react';
-import { useEffect, useState } from 'react';
-import { useSessionState } from '../../../entities/session';
+import { useEffect, useLayoutEffect, useState } from 'react';
+import { useBeforeSessionCheck, useListReturn, useSessionState } from '../../../entities/session';
 import {
   listAuditEvents,
   pageParams,
@@ -10,7 +10,7 @@ import {
   type ListAuditEventsData,
 } from '../../../shared/api';
 import styles from '../../../shared/ui/Resource.module.css';
-import { Filters } from './Filters';
+import { Filters, initialDraft } from './Filters';
 import { Events } from './Events';
 
 const path = '/api/v1/audit';
@@ -22,9 +22,25 @@ export function Audit() {
   const denied = failure === path || failure === '/api/v1/audit/filter-options';
   const queries = useQueryClient();
   const compact = useMediaQuery('(max-width: 960px)');
-  const [expanded, setExpanded] = useState(false);
-  const [filters, setFilters] = useState<Query>({});
-  const [offset, setOffset] = useState(0);
+  const { saved, remember, restore, forget } = useListReturn<{
+    expanded: boolean;
+    applied: Query;
+    draft: typeof initialDraft;
+    opened: number[];
+  }>(version);
+  const [expanded, setExpanded] = useState(saved?.filters.expanded ?? false);
+  const [filters, setFilters] = useState<Query>(saved?.filters.applied ?? {});
+  const [draft, setDraft] = useState(saved?.filters.draft ?? initialDraft);
+  const [opened, setOpened] = useState(saved?.filters.opened ?? []);
+  const [offset, setOffset] = useState(saved?.page ?? 0);
+  useBeforeSessionCheck(() => {
+    if (!denied)
+      remember(
+        document.activeElement?.id ?? '',
+        { expanded, applied: filters, draft, opened },
+        offset,
+      );
+  });
   const { limit } = pageParams();
   const { data, error, isFetching, refetch } = useQuery({
     queryKey: ['audit', version, filters, offset],
@@ -43,9 +59,20 @@ export function Audit() {
     retry: false,
     gcTime: 0,
   });
+  useLayoutEffect(() => {
+    if (saved && (data || denied || error)) {
+      if (data && !denied) restore();
+      forget();
+    }
+  }, [data, denied, error, saved, restore, forget]);
   useEffect(() => {
     if (data && offset >= data.total) setOffset(pageParams({ offset }, data.total).offset);
   }, [data, offset]);
+
+  function changePage(next: number) {
+    setOpened([]);
+    setOffset(next);
+  }
 
   return (
     <section className={styles.page}>
@@ -60,8 +87,9 @@ export function Audit() {
           disabled={isFetching}
           onClick={() => {
             if (denied) {
+              setDraft(initialDraft);
               setFilters({});
-              setOffset(0);
+              changePage(0);
               void queries.resetQueries({ queryKey: ['audit', version] });
               clearFailure(failure);
             } else {
@@ -76,11 +104,13 @@ export function Audit() {
       </header>
       {!denied && (
         <Filters
+          draft={draft}
+          change={setDraft}
           hidden={compact && !expanded}
           loading={isFetching}
           apply={(next) => {
             setFilters(next);
-            setOffset(0);
+            changePage(0);
           }}
         />
       )}
@@ -102,13 +132,13 @@ export function Audit() {
             </span>
             {data && data.total > limit && (
               <>
-                <button disabled={!offset} onClick={() => setOffset(offset - limit)}>
+                <button disabled={!offset} onClick={() => changePage(offset - limit)}>
                   Назад
                 </button>
                 {offset / limit + 1} из {Math.ceil(data.total / limit)}
                 <button
                   disabled={offset + limit >= data.total}
-                  onClick={() => setOffset(offset + limit)}
+                  onClick={() => changePage(offset + limit)}
                 >
                   Далее
                 </button>
@@ -117,7 +147,15 @@ export function Audit() {
           </div>
           {data &&
             (data.items.length ? (
-              <Events events={data.items} />
+              <Events
+                events={data.items}
+                opened={opened}
+                toggle={(id) =>
+                  setOpened((ids) =>
+                    ids.includes(id) ? ids.filter((item) => item !== id) : [...ids, id],
+                  )
+                }
+              />
             ) : (
               <p role="status">
                 {Object.values(filters).some(Boolean)

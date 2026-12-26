@@ -326,7 +326,7 @@ test('@F14 опасная схема отклонена, при блокиров
   expect(await attempts.jsonValue()).toEqual([url]);
 });
 
-test('@R02 смена темы кабинета сохраняет палитру готового HTML', async ({ page }) => {
+test('@G04 168 @R02 смена темы кабинета сохраняет палитру готового HTML', async ({ page }) => {
   await page.route('**/api/v1' + version, (r) =>
     r.fulfill({
       contentType: 'text/html; charset=utf-8',

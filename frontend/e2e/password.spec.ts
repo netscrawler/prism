@@ -91,6 +91,7 @@ test('@F04 @R02 начальный администратор исправляе
   await expect(page.getByRole('link')).toHaveCount(0);
   await expect(page.getByText('Администрирование')).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Выйти', exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Тема Тёмная' }).click();
   await page.getByRole('button', { name: 'Светлая', exact: true }).click();
   await expect(next).toHaveValue(newPassword);
   await expect(next).toHaveAttribute('type', 'text');

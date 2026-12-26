@@ -18,7 +18,13 @@ import { Fragment, useLayoutEffect, useState } from 'react';
 import { Link } from 'react-router';
 import { JournalLink, RunStatus, runDate } from '../../../entities/run';
 import { readCatalog } from '../../../entities/report';
-import { can, useListReturn, useSession, useSessionState } from '../../../entities/session';
+import {
+  can,
+  useBeforeSessionCheck,
+  useListReturn,
+  useSession,
+  useSessionState,
+} from '../../../entities/session';
 import { pageParams, type ReportListFull, type ReportListViewer } from '../../../shared/api';
 import { linkTo } from '../../../shared/routes';
 import { SavedRun } from '../../../widgets/saved-run';
@@ -55,13 +61,24 @@ export function Catalog({
   const [selection, select] = useState<Selection | { row: ReportListFull; action: 'manual' }>();
   const [notice, setNotice] = useState('');
   const { version, state, clearFailure } = useSessionState();
-  const { saved, remember, restore } = useListReturn<typeof initial>(version);
-  const [filters, setFilters] = useState(saved?.filters ?? initial);
+  const { saved, remember, restore } = useListReturn<
+    typeof initial & { expanded?: boolean; details?: string[] }
+  >(version);
+  const { expanded: savedExpanded, details: savedDetails, ...savedFilters } = saved?.filters ?? {};
+  const [filters, setFilters] = useState({ ...initial, ...savedFilters });
   const [page, setPage] = useState(saved?.page ?? 1);
   const compact = useMediaQuery('(max-width: 960px)');
   const [expanded, setExpanded] = useState(
-    !!(filters.active || filters.groups.length || filters.groupSearch),
+    savedExpanded ?? !!(filters.active || filters.groups.length || filters.groupSearch),
   );
+  const [opened, setOpened] = useState(savedDetails ?? []);
+  useBeforeSessionCheck(() => {
+    remember(
+      document.activeElement?.id || 'report-search',
+      { ...filters, expanded, details: opened },
+      page,
+    );
+  });
   const headers = full ? columns : ['Период'];
   const [search] = useDebouncedValue(filters.q, 300);
   const failure = state.failure?.path;
@@ -98,6 +115,7 @@ export function Catalog({
 
   function change(next: typeof initial, nextPage = 1) {
     remember(document.activeElement?.id || 'report-search', next, nextPage);
+    setOpened([]);
     setFilters(next);
     setPage(nextPage);
   }
@@ -184,7 +202,16 @@ export function Catalog({
         <li key={row.id}>
           {link}
           <div className={styles.actions}>{actions}</div>
-          <details>
+          <details
+            open={opened.includes(row.id)}
+            onToggle={(e) => {
+              const open = e.currentTarget.open;
+              setOpened((ids) => {
+                if (open === ids.includes(row.id)) return ids;
+                return open ? [...ids, row.id] : ids.filter((id) => id !== row.id);
+              });
+            }}
+          >
             <summary>Подробности</summary>
             <dl>
               {headers.map((name, i) => (

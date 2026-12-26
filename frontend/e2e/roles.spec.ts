@@ -135,7 +135,7 @@ for (const [role, permissions] of roles) {
       'Запуски',
     ]);
     await expect(menu.getByRole('button', { name: 'Выйти' })).toHaveCount(0);
-    await expect(page.getByRole('button', { name: /тема$/i })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: /^Тема / })).toHaveCount(0);
     await avatar(page).click();
     await expect(page.getByText('Администрирование', { exact: true })).toHaveCount(admin ? 1 : 0);
     for (const [label, path] of [
@@ -159,6 +159,7 @@ for (const [role, permissions] of roles) {
       if (admin) await expect(link).toHaveAttribute('href', path);
       else await expect(link).toHaveCount(0);
     }
+    await page.getByRole('button', { name: 'Тема Тёмная' }).click();
     for (const name of ['Тёмная', 'Светлая', 'Системная']) {
       await expect(page.getByRole('button', { name, exact: true })).toHaveAttribute(
         'aria-pressed',

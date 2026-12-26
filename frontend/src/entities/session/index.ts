@@ -2,6 +2,7 @@ export { isBrowserSession } from './api/sessionResponse';
 export {
   createSession,
   SessionScope,
+  useBeforeSessionCheck,
   useSession,
   useSessionState,
   type SessionState,

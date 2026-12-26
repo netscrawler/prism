@@ -36,7 +36,7 @@ export function AccountMenu({
   setMode,
   onLogout,
 }: {
-  me: Me;
+  me: Me | undefined;
   mode: ThemeMode;
   setMode: (mode: ThemeMode) => void;
   onLogout: () => void;
@@ -49,7 +49,16 @@ export function AccountMenu({
   const popover = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
-  const name = me.display_name.trim() || me.login;
+  const [expanded, setExpanded] = useState(false);
+  const name = me?.display_name.trim() || me?.login || '';
+  const [, label, Icon] = themes.find(([value]) => value === mode)!;
+  const themeLabel = (
+    <>
+      <Icon size={15} aria-hidden />
+      Тема {label}
+      <ChevronDown size={13} aria-hidden />
+    </>
+  );
 
   function closeOnBlur({ relatedTarget }: FocusEvent) {
     if (
@@ -66,7 +75,7 @@ export function AccountMenu({
   }
 
   function link({ path, label, action }: (typeof personal | typeof administration)[number]) {
-    if (!can(me, action)) return null;
+    if (!me || !can(me, action)) return null;
     const Icon = {
       '/profile': UserRound,
       '/password': KeyRound,
@@ -96,17 +105,23 @@ export function AccountMenu({
   return (
     <>
       <button
-        id="account-menu-trigger"
+        id={me ? 'account-menu-trigger' : undefined}
         ref={trigger}
-        className={styles.identity}
-        aria-label="Меню пользователя"
+        className={me ? styles.identity : styles.theme}
+        aria-label={me ? 'Меню пользователя' : undefined}
         aria-expanded={open}
         popoverTarget={id}
         onBlur={closeOnBlur}
       >
-        <Avatar name={name} />
-        <span>{name}</span>
-        <ChevronDown size={13} aria-hidden />
+        {me ? (
+          <>
+            <Avatar name={name} />
+            <span>{name}</span>
+            <ChevronDown size={13} aria-hidden />
+          </>
+        ) : (
+          themeLabel
+        )}
       </button>
       <div
         id={id}
@@ -114,44 +129,64 @@ export function AccountMenu({
         className={styles.account}
         popover="auto"
         onBlur={closeOnBlur}
+        onBeforeToggle={({ newState }) => {
+          if (newState === 'open') setExpanded(false);
+        }}
         onToggle={({ currentTarget, newState }) => {
           setOpen(newState === 'open');
-          if (newState === 'open') currentTarget.querySelector<HTMLElement>('a, button')?.focus();
+          if (newState === 'open' && !currentTarget.contains(document.activeElement))
+            currentTarget.querySelector<HTMLElement>('a, button')?.focus();
         }}
       >
-        <strong>{name}</strong>
-        {!me.must_change_password && personal.map(link)}
-        {can(me, 'administration') && (
+        {me && (
           <>
-            <strong>Администрирование</strong>
-            {administration.map(link)}
+            <strong>{name}</strong>
+            {!me.must_change_password && personal.map(link)}
+            {can(me, 'administration') && (
+              <>
+                <strong>Администрирование</strong>
+                {administration.map(link)}
+              </>
+            )}
+            <hr />
+            <button
+              className={styles.theme}
+              aria-expanded={expanded}
+              onClick={() => setExpanded((value) => !value)}
+            >
+              {themeLabel}
+            </button>
           </>
         )}
-        <strong>Тема</strong>
-        {themes.map(([value, label, Icon]) => (
-          <button
-            key={value}
-            aria-pressed={mode === value}
-            onClick={() => {
-              close();
-              setMode(value);
-            }}
-          >
-            <Icon aria-hidden size={15} />
-            {label}
-            {mode === value && <Check size={15} aria-hidden />}
-          </button>
-        ))}
-        <hr />
-        <button
-          onClick={() => {
-            close();
-            onLogout();
-          }}
-        >
-          <LogOut aria-hidden size={15} />
-          Выйти
-        </button>
+        {(!me || expanded) &&
+          themes.map(([value, label, Icon]) => (
+            <button
+              key={value}
+              aria-pressed={mode === value}
+              onClick={() => {
+                close();
+                setMode(value);
+              }}
+            >
+              <Icon aria-hidden size={15} />
+              {label}
+              {mode === value && <Check size={15} aria-hidden />}
+            </button>
+          ))}
+        {me && (
+          <>
+            <hr />
+            <button
+              onClick={() => {
+                close();
+                onLogout();
+              }}
+            >
+              <LogOut aria-hidden size={15} />
+              Выйти
+            </button>
+          </>
+        )}
       </div>
     </>
   );

@@ -1,4 +1,6 @@
-import { createTheme } from '@mantine/core';
+import { createTheme, localStorageColorSchemeManager } from '@mantine/core';
+
+export const themeMode = localStorageColorSchemeManager({ key: 'prism.theme' });
 
 export const theme = createTheme({
   fontFamily: 'Inter Variable, system-ui, sans-serif',

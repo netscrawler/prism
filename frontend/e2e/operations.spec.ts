@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { accountAction } from './account-menu';
+import { accountAction, accountLink } from './account-menu';
 import { colors, expectIndicator } from './indicator';
 import { id, session } from './lua-fixture';
 
@@ -488,4 +488,104 @@ test('@R13 большой список объектов загружается �
   await field.press('ArrowDown');
   await field.press('Enter');
   await expect(page.getByRole('button', { name: /Убрать .*9999/ })).toBeVisible();
+});
+
+test('@G04 168 каталог и аудит сохраняют состояние при обмене режимом', async ({
+  page,
+  context,
+}) => {
+  const catalog = await context.newPage();
+  await session(catalog, 'admin');
+  await session(page, 'admin');
+  await catalog.route('**/api/v1/reports?*', (r) => r.fulfill({ json: { items: [], total: 0 } }));
+  await page.route('**/api/v1/audit?*', (r) =>
+    r.fulfill({
+      json: { items: Array.from({ length: 40 }, (_, id) => ({ ...event, id: id + 1 })), total: 40 },
+    }),
+  );
+  await page.route('**/api/v1/audit/filter-options', (r) => r.fulfill({ json: options }));
+  await catalog.goto('/reports');
+  await page.goto('/audit');
+  const action = page.getByLabel('Действия', { exact: true });
+  await action.fill('применение');
+  await action.press('Escape');
+  const search = catalog.getByRole('searchbox');
+  await search.fill('Продажи');
+  await page
+    .getByRole('button', { name: /Подробности/ })
+    .last()
+    .click();
+  const position = await page.evaluate(() => scrollY);
+  expect(position).toBeGreaterThan(0);
+  await accountAction(catalog, 'Светлая');
+  const scheme = (value: string) =>
+    Promise.all(
+      [page, catalog].map((tab) =>
+        expect(tab.locator('html')).toHaveAttribute('data-mantine-color-scheme', value),
+      ),
+    );
+  await scheme('light');
+  let release!: () => void;
+  const delayed = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route(
+    '**/api/v1/auth/me',
+    async (route) => {
+      await delayed;
+      await route.fallback();
+    },
+    { times: 1 },
+  );
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await expect(page.getByText('Проверяем сессию…')).toBeVisible();
+  await expect(page.getByText(/revision.*42/)).toHaveCount(0);
+  release();
+  await expect(action).toHaveValue('применение');
+  await expect(page.getByText(/revision.*42/)).toBeVisible();
+  expect(await page.evaluate(() => scrollY)).toBe(position);
+  await accountAction(page, 'Системная');
+  for (const tab of [page, catalog]) await tab.emulateMedia({ colorScheme: 'dark' });
+  await scheme('dark');
+  const checked = catalog.waitForResponse('**/api/v1/auth/me');
+  await catalog.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await checked;
+  await expect(search).toHaveValue('Продажи');
+  await expect(page.getByText(/revision.*42/)).toBeVisible();
+  await page.getByRole('button', { name: 'Сбросить' }).click();
+  await accountLink(page, 'Пароль');
+  await expect(page.getByLabel('Текущий пароль', { exact: true })).toBeVisible();
+  await page.goBack();
+  await expect(action).toHaveValue('');
+  await expect(page.getByText(/revision.*42/)).toHaveCount(0);
+});
+
+test('@G04 016 длинный список действий наследует прокрутку кабинета', async ({ page }) => {
+  await session(page, 'admin');
+  const actions = Array.from({ length: 80 }, (_, i) => 'action.' + i);
+  await page.route('**/api/v1/audit/filter-options', (r) =>
+    r.fulfill({ json: { ...options, actions } }),
+  );
+  await page.route('**/api/v1/audit?*', (r) => r.fulfill({ json: { items: [], total: 0 } }));
+  await page.goto('/audit');
+  const root = page.locator('html');
+  const input = page.getByLabel('Действия', { exact: true });
+  const list = page.getByRole('listbox', { name: /действия/i });
+  for (const [i, color] of [
+    'rgb(146, 157, 178) rgb(19, 24, 37)',
+    'rgb(85, 95, 112) rgb(233, 236, 242)',
+  ].entries()) {
+    if (i) await accountAction(page, 'Светлая');
+    await input.click();
+    await expect(list.getByRole('option')).toHaveCount(actions.length);
+    await expect(list).toHaveCSS('scrollbar-color', color);
+    await expect(root).toHaveCSS('scrollbar-color', color);
+    await list.hover();
+    await page.mouse.wheel(0, 200);
+    await expect.poll(() => list.evaluate((e) => e.scrollTop)).toBeGreaterThan(0);
+    await expect(input).toHaveValue('');
+    await input.press('Escape');
+  }
+  await page.emulateMedia({ forcedColors: 'active' });
+  await expect(root).toHaveCSS('scrollbar-color', 'auto');
 });

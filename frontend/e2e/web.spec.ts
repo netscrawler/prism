@@ -45,7 +45,7 @@ test('@F01 отсутствующий файл и API сохраняют соб�
 test('@F01 клавиатура и отказ от обновления сохраняют ввод', async ({ page }) => {
   await page.setViewportSize({ width: 360, height: 720 });
   await page.goto('/');
-  const theme = page.getByRole('button', { name: 'Светлая тема' });
+  const theme = page.getByRole('button', { name: 'Тема Тёмная' });
   await expect(theme).toBeVisible();
   await page.keyboard.press('Tab');
   await expect(theme).toBeFocused();
@@ -53,6 +53,7 @@ test('@F01 клавиатура и отказ от обновления сохр
   await expect(page.locator('body')).toHaveCSS('background-color', 'rgb(7, 9, 15)');
   await expect(page.locator('body')).toHaveCSS('font-size', '13px');
   await page.keyboard.press('Space');
+  await page.getByRole('button', { name: 'Светлая', exact: true }).press('Enter');
   await expect(page.locator('html')).toHaveAttribute('data-mantine-color-scheme', 'light');
   await expect(page.locator('body')).toHaveCSS('background-color', 'rgb(250, 251, 253)');
 
