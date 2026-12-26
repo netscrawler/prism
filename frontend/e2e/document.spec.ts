@@ -24,7 +24,7 @@ test.beforeEach(async ({ page }) => {
   await page.route('**/api/v1/reports/42', (r) =>
     r.fulfill({
       headers: { ETag: '"1"' },
-      body: `{"id":"42","dsl":${dsl},"version":1,"revision":1,"archived":false}`,
+      body: `{"id":"42","dsl":${dsl},"version":1,"revision":1,"active":false,"archived":false}`,
     }),
   );
 });
@@ -217,7 +217,7 @@ test('@G03 № 148 @R04 @F19 @G02 № 042 журнал, новая ревизи�
   await page.route('**/api/v1/reports/42', (r) =>
     r.fulfill({
       headers: { ETag: '"2"' },
-      body: `{"id":"42","dsl":${dsl},"version":1,"revision":2,"archived":false}`,
+      body: `{"id":"42","dsl":${dsl},"version":1,"revision":2,"active":false,"archived":false}`,
     }),
   );
   await page.goBack();
@@ -353,7 +353,7 @@ test('@F19 архив доступен только для чтения', async 
   await page.route('**/api/v1/reports/42', (r) =>
     r.fulfill({
       headers: { ETag: '"1"' },
-      body: `{"id":"42","dsl":${dsl},"version":1,"revision":1,"archived":true}`,
+      body: `{"id":"42","dsl":${dsl},"version":1,"revision":1,"active":false,"archived":true}`,
     }),
   );
   await page.goto('/reports/42/edit');
@@ -372,7 +372,7 @@ test('@F19 отмена и повтор после смены ревизии в 
   await page.route('**/api/v1/reports/42', (r) =>
     r.fulfill({
       headers: { ETag: '"2"' },
-      body: `{"id":"42","dsl":${dsl},"version":1,"revision":2,"archived":false}`,
+      body: `{"id":"42","dsl":${dsl},"version":1,"revision":2,"active":false,"archived":false}`,
     }),
   );
   await page.goBack();

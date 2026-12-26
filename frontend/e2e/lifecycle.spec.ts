@@ -50,6 +50,7 @@ async function catalog(page: Page, role: string, archived = true) {
         id: row.id,
         version: 1,
         revision,
+        active: row.active,
         archived,
         dsl: { name: row.name, title: row.title, schema_version: 2, nodes: [] },
       },

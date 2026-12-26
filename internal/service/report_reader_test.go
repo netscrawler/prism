@@ -79,6 +79,7 @@ func TestReportReaderGet(t *testing.T) {
 					"id",
 					"name",
 					"dsl",
+					"active",
 					"archived",
 					"revision",
 					"updated_at",
@@ -92,7 +93,7 @@ func TestReportReaderGet(t *testing.T) {
 					"scheduler_state",
 					"version",
 				}).AddRow(
-					id, "quarterly", []byte(`{}`), tt.archived, int64(4), pgtype.Timestamptz{},
+					id, "quarterly", []byte(`{}`), tt.visible, tt.archived, int64(4), pgtype.Timestamptz{},
 					pgtype.UUID{}, "ctl", tt.allAccess, tt.visible, []pgtype.UUID{}, int64(4), int64(3), "pending", int32(1),
 				),
 				)

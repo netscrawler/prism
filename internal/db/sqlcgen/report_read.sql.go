@@ -51,7 +51,7 @@ func (q *Queries) CountReports(ctx context.Context, arg CountReportsParams) (int
 }
 
 const getReport = `-- name: GetReport :one
-select r.id, r.name, r.dsl, r.archived, r.revision, r.updated_at, r.updated_by_id, r.updated_by_login, r.all_access,
+select r.id, r.name, r.dsl, r.active, r.archived, r.revision, r.updated_at, r.updated_by_id, r.updated_by_login, r.all_access,
        report_visible_to(r.id, r.active, r.archived, r.all_access, $1::uuid)::boolean as viewer_visible,
        case when $2::boolean then
            array(select rg.group_id from report_access_groups rg where rg.report_id = r.id order by rg.group_id)
@@ -73,6 +73,7 @@ type GetReportRow struct {
 	ID              pgtype.UUID
 	Name            string
 	Dsl             []byte
+	Active          bool
 	Archived        bool
 	Revision        int64
 	UpdatedAt       pgtype.Timestamptz
@@ -94,6 +95,7 @@ func (q *Queries) GetReport(ctx context.Context, arg GetReportParams) (GetReport
 		&i.ID,
 		&i.Name,
 		&i.Dsl,
+		&i.Active,
 		&i.Archived,
 		&i.Revision,
 		&i.UpdatedAt,

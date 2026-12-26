@@ -76,6 +76,7 @@ func (h *ReportsHandler) List(w http.ResponseWriter, r *http.Request) {
 				Name:       row.Name,
 				Title:      row.Title,
 				UsesPeriod: row.UsesPeriod,
+				Active:     row.Active,
 			})
 		}
 	}

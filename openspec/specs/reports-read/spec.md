@@ -17,14 +17,14 @@ Admin и editor SHALL видеть все отчёты. Viewer SHALL видет�
 - **THEN** ответ 404
 
 ### Requirement: Отчёт для editor и admin
-Ответ отчёта для editor и admin SHALL иметь вид `{id, dsl, version, revision, updated_at, updated_by, archived, access:{all, groups}}` и заголовок `ETag`. Общие сущности в `dsl` указываются по имени: `recipients` и `crons` — массивы имён, библиотечный скрипт — `script_name`, подключение — `connection`.
+Ответ отчёта для editor и admin SHALL иметь вид `{id, active, dsl, version, revision, updated_at, updated_by, archived, scheduler, access:{all, groups}}` и заголовок `ETag`. Общие сущности в `dsl` указываются по имени: `recipients` и `crons` — массивы имён, библиотечный скрипт — `script_name`, подключение — `connection`.
 
 #### Scenario: Чтение отчёта
 - **WHEN** editor читает отчёт
 - **THEN** ответ содержит DSL v2 со ссылками по имени, `version`, `revision` и `ETag`
 
 ### Requirement: Список отчётов
-Список SHALL поддерживать фильтры `q` (имя или заголовок), `active`, `archived` (по умолчанию `false`) и повторяемый `group_id`, а также пагинацию. Для editor и admin элемент содержит имя, заголовок, активность, `all`, группы, архивность, время изменения и статус последнего запуска; для viewer — только ID, имя, заголовок и `uses_period`. `total` MUST считаться после применения видимости.
+Список SHALL поддерживать фильтры `q` (имя или заголовок), `active`, `archived` (по умолчанию `false`) и повторяемый `group_id`, а также пагинацию. Для editor и admin элемент содержит имя, заголовок, активность, `all`, группы, архивность, время изменения и статус последнего запуска; для viewer — только ID, имя, заголовок, `active` и `uses_period`. `total` MUST считаться после применения видимости.
 
 #### Scenario: Total для viewer
 - **WHEN** в системе 10 отчётов, а viewer видит 3
@@ -52,7 +52,7 @@ Admin и editor SHALL видеть все отчёты. Viewer SHALL видет�
 - **THEN** сервер отвечает 400
 
 ### Requirement: Безопасная проекция для viewer
-Viewer SHALL получать по отчёту ID, имя, заголовок, `revision`, `uses_period`, `default_period`, разрешённые preset периода, объявления параметров без внутренних деталей и список выходов `{node_id, title, formats, dashboard}` в порядке узлов `snk.report` в `nodes`, где `dashboard` — есть ли `html`. DSL, layout, доступ, внутренние пути, `x-ui`, `options_from`, SQL, названия внутренних таблиц и `pattern` MUST NOT возвращаться.
+Viewer SHALL получать по отчёту ID, имя, заголовок, `active`, `revision`, `uses_period`, `default_period`, разрешённые preset периода, объявления параметров без внутренних деталей и список выходов `{node_id, title, formats, dashboard}` в порядке узлов `snk.report` в `nodes`, где `dashboard` — есть ли `html`. DSL, layout, доступ, внутренние пути, `x-ui`, `options_from`, SQL, названия внутренних таблиц и `pattern` MUST NOT возвращаться.
 
 #### Scenario: Проекция
 - **WHEN** viewer читает доступный отчёт
@@ -83,8 +83,19 @@ Viewer SHALL получать по отчёту ID, имя, заголовок, 
 
 #### Scenario: Полная проекция
 - **WHEN** editor или admin читает ту же ревизию
-- **THEN** он получает прежний `ReportFull` с `ETag` и исходным DSL, из которого с учётом серверных умолчаний получаются те же признаки и порядок выходов без дублирования полей viewer
+- **THEN** он получает `ReportFull` с `active`, `ETag` и текущим DSL, из которого с учётом серверных умолчаний получаются те же признаки и порядок выходов без дублирования полей viewer
 
 #### Scenario: Нет доступа по ID
 - **WHEN** viewer читает неизвестный или скрытый отчёт по ID
 - **THEN** сервер одинаково отвечает 404 без признаков, заголовка отчёта и ETag
+
+### Requirement: Активность текущей ревизии
+Строки списка и обе проекции деталей SHALL возвращать обязательное булево `active` из `reports.active`. Рабочий DSL полной карточки SHALL отражать это же состояние. Чтение MUST NOT изменять данные и историю.
+
+#### Scenario: Старый отчёт
+- **WHEN** у доступного активного отчёта в DSL нет ключа активности
+- **THEN** список и детали всех трёх ролей содержат `active=true`, рабочий DSL редактора и администратора согласован с этим значением
+
+#### Scenario: Выключен при старом флаге в DSL
+- **WHEN** колонка содержит false, а старый DSL содержит true
+- **THEN** список, полная карточка и её рабочий DSL показывают false, зритель не видит строку и получает 404 по ID

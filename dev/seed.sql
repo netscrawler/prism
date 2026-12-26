@@ -1,12 +1,12 @@
 begin;
 
--- Сохраняем исходный JSON Sales и Tickets для побайтовой проверки перед запуском.
+-- Сохраняем форматирование JSON для побайтовой проверки перед запуском.
 create temp table demo_reports on commit drop as
 select ('00000000-0000-4000-8000-00000000000' || num)::uuid as id, name,
        case when formats::jsonb ? 'html' then 'manual' else 'file' end as mode,
        format($dsl$
 {
-  "schema_version": 2, "name": "%1$s", "title": "%2$s", "evaluation": "true",
+  "schema_version": 2, "active": true, "name": "%1$s", "title": "%2$s", "evaluation": "true",
   "nodes": [
     {"id": "data", "component": "src.http",
      "properties": {"card_uuid": "http://127.0.0.1:18081/%3$s"}},%4$s
@@ -88,6 +88,19 @@ from (values
      {"blocks":[{"id":"note","type":"text","w":12,"text":"До 10:00 проверить очередь платежей после обновления."}]}
    ]')
 ) as demo(num, name, title, formats, summary, rows);
+
+-- В старом шаблоне не было active. Проверяем оба исходных текста, меняем только рабочий.
+update reports r set dsl = d.dsl
+from demo_reports d join report_versions v on v.report_id = d.id and v.version = 1
+where r.id = d.id and r.name = d.name and r.revision = 1
+  and r.active and r.all_access and not r.archived
+  and r.updated_by_login = 'dev' and r.updated_by_id is null
+  and v.author_login = 'dev' and v.author_id is null
+  and v.dsl::text = replace(d.dsl::text, '"active": true, ', '')
+  and r.dsl::text = v.dsl::text
+  and not exists (select 1 from report_recipients where report_id = r.id)
+  and not exists (select 1 from report_crons where report_id = r.id)
+  and not exists (select 1 from report_access_groups where report_id = r.id);
 
 with added as (
     insert into reports (id, name, active, all_access, updated_by_login, dsl)

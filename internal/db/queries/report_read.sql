@@ -41,7 +41,7 @@ where (sqlc.arg('privileged')::boolean or report_visible_to(r.id, r.active, r.ar
       or strpos(lower(report_dsl_for_queries(r.dsl)->>'title'), lower(sqlc.arg('q')::text)) > 0);
 
 -- name: GetReport :one
-select r.id, r.name, r.dsl, r.archived, r.revision, r.updated_at, r.updated_by_id, r.updated_by_login, r.all_access,
+select r.id, r.name, r.dsl, r.active, r.archived, r.revision, r.updated_at, r.updated_by_id, r.updated_by_login, r.all_access,
        report_visible_to(r.id, r.active, r.archived, r.all_access, sqlc.arg('account_id')::uuid)::boolean as viewer_visible,
        case when sqlc.arg('privileged')::boolean then
            array(select rg.group_id from report_access_groups rg where rg.report_id = r.id order by rg.group_id)

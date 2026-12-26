@@ -21,6 +21,7 @@ const items = Array.from({ length: 90 }, (_, i) => ({
   id: String(i + 1),
   name: 'sales_' + (i + 1),
   title: 'Продажи ' + (i + 1),
+  active: true,
   uses_period: true,
 }));
 const outputs = ['pdf', 'z', 'a'].map((node_id) => ({
@@ -109,7 +110,9 @@ test('@G07 № 067 свёрнутый отбор и возврат из выкл
   await page.route('**/api/v1/reports**', (r) => {
     const url = new URL(r.request().url());
     if (url.pathname === '/api/v1/reports/1')
-      return r.fulfill({ json: { id: '1', archived: false, dsl: { ...rows[0], nodes: [] } } });
+      return r.fulfill({
+        json: { id: '1', active: false, archived: false, dsl: { ...rows[0], nodes: [] } },
+      });
     const active = url.searchParams.get('active');
     const filtered = rows.filter((row) => !active || String(row.active) === active);
     return r.fulfill({ json: { items: filtered, total: filtered.length } });
@@ -256,6 +259,7 @@ for (const role of ['editor', 'admin']) {
         return r.fulfill({
           json: {
             id: '1',
+            active: false,
             archived: true,
             dsl: { name: row.name, title: row.title, active: false, nodes },
           },
@@ -362,6 +366,7 @@ test('@F07 поздний ответ редактора после пониже�
       return r.fulfill({
         json: {
           id: '1',
+          active: false,
           archived: false,
           dsl: { name: 'hidden', title: 'Закрытый отчёт', nodes: [] },
         },

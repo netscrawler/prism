@@ -56,7 +56,10 @@ async function setup(page: Page, archived = false) {
     access: { all: false, groups: [] },
   };
   const reply = (route: Route) =>
-    route.fulfill({ headers: { ETag: '"report:42:' + current.revision + '"' }, json: current });
+    route.fulfill({
+      headers: { ETag: '"report:42:' + current.revision + '"' },
+      json: { ...current, active: current.dsl.active },
+    });
   await contracts(page);
   await page.route('**/api/v1/auth/me', (r) => r.fulfill({ json: me }));
   await page.route(path, reply);

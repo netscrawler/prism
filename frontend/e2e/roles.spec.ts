@@ -31,7 +31,7 @@ for (const role of ['viewer', 'editor', 'admin']) {
   test('@R04 просмотр и рассылка без дополнительных прав · ' + role, async ({ page }) => {
     await session(page, role);
     const viewer = role === 'viewer';
-    const report = { name: 'sla', title: 'Контроль', uses_period: false };
+    const report = { name: 'sla', title: 'Контроль', active: true, uses_period: false };
     const full = {
       active: true,
       archived: false,
@@ -55,6 +55,7 @@ for (const role of ['viewer', 'editor', 'admin']) {
             ? { id, ...report, outputs: [{ node_id: 'out', ...output, dashboard: true }] }
             : {
                 id,
+                active: true,
                 archived: false,
                 dsl: {
                   ...report,
@@ -117,6 +118,7 @@ for (const [role, permissions] of roles) {
             id,
             revision: 1,
             version: 1,
+            active: true,
             archived: false,
             access: { all: false, groups: [] },
             dsl: { schema_version: 2, name: 'sla', title: 'SLA', active: true, nodes: [] },
@@ -311,7 +313,7 @@ test('@F43 понижение роли и снятие группы в друг�
   await page.route('**/api/v1/reports/*', (r) =>
     r.fulfill(
       user.role === 'editor'
-        ? { json: { id, archived: false, revision: 1, dsl } }
+        ? { json: { id, active: true, archived: false, revision: 1, dsl } }
         : {
             status: 404,
             json: {
@@ -365,7 +367,7 @@ test('@F43 медленный поиск не подменяет свежую в
   });
   let delayed: Route | undefined;
   const row = (title: string) => ({
-    items: [{ id, name: 'sla', title, uses_period: false }],
+    items: [{ id, name: 'sla', title, active: true, uses_period: false }],
     total: 1,
   });
   await page.route('**/api/v1/reports?*', (route) => {

@@ -13,6 +13,7 @@ export async function readBase(response: Response, id?: string): Promise<Base> {
   const root = parseSource(raw);
   const etag = response.headers.get('ETag');
   const reportId = findNodeAtLocation(root, ['id'])?.value;
+  const active = findNodeAtLocation(root, ['active'])?.value;
   const archived = findNodeAtLocation(root, ['archived'])?.value;
   function fragment(key: string) {
     const node = findNodeAtLocation(root, [key]);
@@ -29,10 +30,10 @@ export async function readBase(response: Response, id?: string): Promise<Base> {
     typeof archived !== 'boolean' ||
     !/^[1-9]\d*$/.test(version) ||
     !/^[1-9]\d*$/.test(revision) ||
-    !dsl
+    !dsl ||
+    inspectNode(dsl).active !== active
   )
     throw new Error('Не удалось прочитать документ отчёта.');
-  inspectNode(dsl);
   const text = raw.slice(dsl.offset, dsl.offset + dsl.length);
-  return { id: id ?? reportId, text, version, revision, etag, archived };
+  return { id: id ?? reportId, text, version, revision, etag, active, archived };
 }

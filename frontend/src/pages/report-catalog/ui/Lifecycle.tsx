@@ -71,7 +71,7 @@ export function Lifecycle({
         etag: base.etag,
         revision: base.revision,
         title: report.title,
-        active: report.active,
+        active: base.active,
       };
     },
     retry: false,

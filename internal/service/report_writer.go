@@ -472,11 +472,16 @@ func finishReportMutation(
 
 	principal, _ := auth.PrincipalFrom(ctx)
 
-	return q.GetReport(ctx, sqlcgen.GetReportParams{
+	row, err := q.GetReport(ctx, sqlcgen.GetReportParams{
 		ID:         id,
 		Privileged: true,
 		AccountID:  pgtype.UUID{Bytes: principal.AccountID, Valid: true},
 	})
+	if err != nil {
+		return sqlcgen.GetReportRow{}, err
+	}
+
+	return currentReport(row)
 }
 
 func auditReportMutation(

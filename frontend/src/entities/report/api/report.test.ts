@@ -18,11 +18,12 @@ const nodes = outputs.map(({ node_id, formats }) => ({
 const signal = new AbortController().signal;
 
 it.each([
-  { full: false, body: { id: '42', ...summary, outputs } },
+  { full: false, body: { id: '42', active: true, ...summary, outputs } },
   {
     full: true,
     body: {
       id: '42',
+      active: true,
       archived: false,
       dsl: {
         ...summary,
@@ -50,14 +51,14 @@ it.each([
 
 it('по умолчанию DSL выключен, архив не теряется', async () => {
   vi.stubGlobal('fetch', async () =>
-    Response.json({ id: '42', archived: true, dsl: { ...summary, nodes } }),
+    Response.json({ id: '42', active: false, archived: true, dsl: { ...summary, nodes } }),
   );
   expect(await readReport('42', true, signal)).toMatchObject({ active: false, archived: true });
 });
 
 it('скрывает несовместимую проекцию и данные другой карточки', async () => {
   vi.stubGlobal('fetch', async () =>
-    Response.json({ id: '42', archived: false, dsl: { ...summary, nodes } }),
+    Response.json({ id: '42', active: false, archived: false, dsl: { ...summary, nodes } }),
   );
   await expect(readReport('42', false, signal)).rejects.toThrow();
   await expect(readReport('43', true, signal)).rejects.toThrow();
@@ -95,8 +96,16 @@ it.each([true, false])(
       },
     ];
     const data = full
-      ? { id: '42', archived: false, dsl: { ...summary, nodes, parameters } }
-      : { id: '42', ...summary, outputs, parameters, uses_period: true, period_presets: ['today'] };
+      ? { id: '42', active: false, archived: false, dsl: { ...summary, nodes, parameters } }
+      : {
+          id: '42',
+          active: true,
+          ...summary,
+          outputs,
+          parameters,
+          uses_period: true,
+          period_presets: ['today'],
+        };
     vi.stubGlobal(
       'fetch',
       async () =>
@@ -141,7 +150,7 @@ it.each([
           dsl: { ...summary, active: true, nodes, live: { enabled, cache_ttl_minutes } },
         }
       : { ...summary, outputs, live_enabled: enabled, cache_ttl_minutes };
-    vi.stubGlobal('fetch', async () => Response.json({ id: '42', ...data }));
+    vi.stubGlobal('fetch', async () => Response.json({ id: '42', active: true, ...data }));
     expect((await readReport('42', full, signal)).liveTtl).toBe(ttl);
   },
 );
@@ -150,10 +159,44 @@ it.each([undefined, 0, 1.1, 1441, true])(
   'отклоняет ошибочный TTL viewer %s',
   async (cache_ttl_minutes) => {
     vi.stubGlobal('fetch', async () =>
-      Response.json({ id: '42', ...summary, outputs, live_enabled: true, cache_ttl_minutes }),
+      Response.json({
+        id: '42',
+        active: true,
+        ...summary,
+        outputs,
+        live_enabled: true,
+        cache_ttl_minutes,
+      }),
     );
     await expect(readReport('42', false, signal)).rejects.toThrow(
       'Не удалось прочитать описание отчёта.',
     );
   },
 );
+
+it.each([undefined, null, 'false', 1])(
+  'отклоняет неподтверждённую активность %s',
+  async (active) => {
+    vi.stubGlobal('fetch', async () => Response.json({ id: '42', ...summary, outputs, active }));
+    await expect(readReport('42', false, signal)).rejects.toThrow();
+  },
+);
+
+it('не подменяет активность зрителя фактом видимости', async () => {
+  vi.stubGlobal('fetch', async () =>
+    Response.json({ id: '42', ...summary, outputs, active: false }),
+  );
+  expect((await readReport('42', false, signal)).active).toBe(false);
+});
+
+it('отклоняет расхождение активности с рабочим DSL', async () => {
+  vi.stubGlobal('fetch', async () =>
+    Response.json({
+      id: '42',
+      active: false,
+      archived: false,
+      dsl: { ...summary, active: true, nodes },
+    }),
+  );
+  await expect(readReport('42', true, signal)).rejects.toThrow();
+});

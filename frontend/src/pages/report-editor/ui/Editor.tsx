@@ -57,7 +57,6 @@ export function Editor({
     base: Draft['base'];
     version: number;
   }>();
-  const saved = useMemo(() => draft?.base.id && inspect(draft.base.text), [draft?.base]);
   const [review, setReview] = useState<Draft>();
   const { comment, setComment, saving, checking, check, current, late } = useSave(draft, version);
 
@@ -261,8 +260,8 @@ export function Editor({
           )}
           {!archived && (
             <div className={styles.runActions}>
-              {saved && !saved.active && <span>Отчёт выключен. Доступен только тест.</span>}
-              {saved && (
+              {base.id && !base.active && <span>Отчёт выключен. Доступен только тест.</span>}
+              {base.id && (
                 <button disabled={conflict || saving} onClick={() => setRun({ base, version })}>
                   Тест сохранённой версии
                 </button>

@@ -346,6 +346,7 @@ export type EditorComponent = {
 
 export type ReportListViewer = {
     id: string;
+    active: boolean;
     name: string;
     title: string;
     uses_period: boolean;
@@ -693,6 +694,7 @@ export type ReportValidationSuccess = {
 
 export type ReportFull = {
     id: string;
+    active: boolean;
     /**
      * DSL v2 со ссылками на общие сущности по имени.
      */
@@ -713,6 +715,7 @@ export type ReportFull = {
 
 export type ReportViewer = {
     id: string;
+    active: boolean;
     name: string;
     title: string;
     revision: number;

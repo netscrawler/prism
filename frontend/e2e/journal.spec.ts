@@ -368,6 +368,7 @@ test('@F10 фильтр из отчёта не переходит другой �
         name: 'sales',
         title: run.report_title,
         revision: 1,
+        active: true,
         uses_period: false,
         outputs: [],
       },

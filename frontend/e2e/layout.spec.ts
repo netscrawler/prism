@@ -210,6 +210,7 @@ test('@R01 после перестановки выходов и строк на
         id: '42',
         version: 2,
         revision: 2,
+        active: false,
         archived: false,
         dsl: { schema_version: 2, name: 'Sales', title: 'Продажи', nodes: [other, updated] },
       },

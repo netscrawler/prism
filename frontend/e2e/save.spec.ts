@@ -50,7 +50,15 @@ function respond(route: Route, dsl: object, revision = 1, version = revision) {
   return route.fulfill({
     status: route.request().method() === 'POST' ? 201 : 200,
     headers: { ETag: '"report:42:' + revision + '"' },
-    json: { id: '42', version, revision, archived: false, dsl, access: { all: false, groups: [] } },
+    json: {
+      id: '42',
+      version,
+      revision,
+      active: 'active' in dsl && dsl.active,
+      archived: false,
+      dsl,
+      access: { all: false, groups: [] },
+    },
   });
 }
 

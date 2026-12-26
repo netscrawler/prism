@@ -19,6 +19,7 @@ const report = {
   revision: 2,
   name: 'sales',
   title: 'Продажи',
+  active: true,
   uses_period: false,
   live_enabled: false,
   parameters: [

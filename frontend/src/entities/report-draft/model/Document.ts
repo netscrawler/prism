@@ -45,6 +45,7 @@ export type Base = {
   version?: string;
   revision?: string;
   etag?: string;
+  active?: boolean;
   archived?: boolean;
 };
 export type Draft = {

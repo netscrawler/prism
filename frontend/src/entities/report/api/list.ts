@@ -28,17 +28,17 @@ export async function readCatalog(
         typeof row.id !== 'string' ||
         routePattern('/reports/' + row.id) !== '/reports/:id' ||
         typeof row.name !== 'string' ||
-        typeof row.title !== 'string'
+        typeof row.title !== 'string' ||
+        typeof row.active !== 'boolean'
       )
         throw invalid;
       if (!full) {
         if (!('uses_period' in row) || typeof row.uses_period !== 'boolean') throw invalid;
-        const { id, name, title, uses_period } = row;
-        return { id, name, title, uses_period };
+        const { id, name, title, active, uses_period } = row;
+        return { id, name, title, active, uses_period };
       }
       if (
-        !('active' in row) ||
-        typeof row.active !== 'boolean' ||
+        !('archived' in row) ||
         typeof row.archived !== 'boolean' ||
         typeof row.all !== 'boolean' ||
         !Array.isArray(row.groups) ||

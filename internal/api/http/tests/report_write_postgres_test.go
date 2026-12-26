@@ -289,6 +289,8 @@ func newReportWriteFixture(t *testing.T) sharedEntityFixture {
 	)
 	router := httplib.NewRouter()
 	routes := common.NewPermRouter(router)
+	routes.Get("/reports", auth.PermReportsRead, reports.List)
+	routes.Get("/reports/{id}", auth.PermReportsRead, reports.Get)
 	http2.RegisterReportEditingRoutes(
 		routes,
 		reports,
@@ -539,4 +541,173 @@ func TestPostgresReportWriteConflicts(t *testing.T) {
 		first.Body.String(),
 		last.Body.String(),
 	)
+}
+
+func TestPostgresReportActive(t *testing.T) {
+	t.Parallel()
+
+	f := newReportWriteFixture(t)
+	created := f.call(
+		t,
+		http.MethodPost,
+		reportWritePath,
+		reportWriteBody,
+		"",
+		http.StatusCreated,
+	)
+	path := created.Header().Get(httplib.Location)
+	etag := created.Header().Get(httplib.HeaderETag)
+
+	type detail struct {
+		Active *bool           `json:"active"`
+		DSL    json.RawMessage `json:"dsl"`
+	}
+
+	check := func(rec *httptest.ResponseRecorder, want bool) string {
+		t.Helper()
+
+		var body detail
+
+		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &body))
+		require.Equal(t, &want, body.Active)
+
+		var dsl struct {
+			Active bool `json:"active"`
+		}
+
+		require.NoError(t, json.Unmarshal(body.DSL, &dsl))
+		require.Equal(t, want, dsl.Active)
+		require.Contains(
+			t,
+			string(body.DSL),
+			`"x-ui":{"note":"\u0000","number":1e200000}`,
+		)
+
+		return string(body.DSL)
+	}
+	original := check(created, false)
+	stale := strings.Replace(
+		original,
+		`"name":"Sales"`,
+		`"name":"Sales","active":true`,
+		1,
+	)
+
+	var enabled string
+
+	for _, active := range []bool{false, true} {
+		raw := original
+		if !active {
+			raw = stale
+		}
+
+		_, err := f.pool.Exec(
+			t.Context(),
+			`update reports set active=$1,dsl=$2,all_access=true`,
+			active,
+			raw,
+		)
+		require.NoError(t, err)
+
+		for _, role := range []string{auth.RoleViewer, auth.RoleEditor, auth.RoleAdmin} {
+			caller := f
+
+			caller.actor.Role = role
+
+			list := caller.call(
+				t,
+				http.MethodGet,
+				reportWritePath,
+				"",
+				"",
+				http.StatusOK,
+			)
+
+			var rows struct {
+				Items []detail `json:"items"`
+			}
+
+			require.NoError(t, json.Unmarshal(list.Body.Bytes(), &rows))
+
+			if role == auth.RoleViewer && !active {
+				require.Empty(t, rows.Items)
+				caller.call(
+					t,
+					http.MethodGet,
+					path,
+					"",
+					"",
+					http.StatusNotFound,
+				)
+
+				continue
+			}
+
+			require.Len(t, rows.Items, 1)
+			require.Equal(t, &active, rows.Items[0].Active)
+
+			rec := caller.call(t, http.MethodGet, path, "", "", http.StatusOK)
+			if role == auth.RoleViewer {
+				require.Contains(t, rec.Body.String(), `"active":true`)
+				require.NotContains(t, rec.Body.String(), `"dsl"`)
+
+				continue
+			}
+
+			require.Equal(t, etag, rec.Header().Get(httplib.HeaderETag))
+
+			if dsl := check(rec, active); active {
+				enabled = dsl
+			}
+		}
+
+		var stored string
+
+		require.NoError(
+			t,
+			f.pool.QueryRow(t.Context(), "select dsl from reports").
+				Scan(&stored),
+		)
+		require.Equal(t, raw, stored)
+	}
+
+	save := func(method, suffix, body string, want bool) {
+		t.Helper()
+
+		rec := f.call(t, method, path+suffix, body, etag, http.StatusOK)
+		check(rec, want)
+
+		var active, stored bool
+
+		require.NoError(t, f.pool.QueryRow(t.Context(), `
+			select active, coalesce((report_dsl_for_queries(dsl)->>'active')::boolean, false)
+			from reports
+		`).Scan(&active, &stored))
+		require.Equal(t, want, active)
+		require.Equal(t, want, stored)
+
+		etag = rec.Header().Get(httplib.HeaderETag)
+	}
+	edited := strings.Replace(enabled, `"title":"Sales"`, `"title":"New"`, 1)
+	save(http.MethodPut, "", `{"dsl":`+edited+`}`, true)
+
+	disabled := strings.Replace(enabled, `"active":true`, `"active":false`, 1)
+	save(http.MethodPut, "", `{"dsl":`+disabled+`}`, false)
+	save(http.MethodPut, "", `{"dsl":`+enabled+`}`, true)
+	save(http.MethodPut, "", reportWriteBody, false)
+	save(http.MethodPost, "/rollback", `{"version":2}`, true)
+	save(http.MethodPost, "/rollback", `{"version":1}`, false)
+
+	var history string
+
+	require.NoError(
+		t,
+		f.pool.QueryRow(t.Context(), "select dsl from report_versions where version=1").
+			Scan(&history),
+	)
+	require.NotContains(t, history, `"active"`)
+
+	_, err := f.pool.Exec(t.Context(), "update reports set active=true")
+	require.NoError(t, err)
+	save(http.MethodPost, "/archive", `{}`, false)
 }

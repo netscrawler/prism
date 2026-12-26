@@ -425,6 +425,10 @@ func TestOpenAPI_F02Schemas(t *testing.T) {
 		require.NoError(t, schema.Validate(live))
 		require.NoError(t, schema.Validate(disabled))
 
+		withoutActive := maps.Clone(live)
+		delete(withoutActive, "active")
+		require.Error(t, schema.Validate(withoutActive), "missing active")
+
 		withoutLive := maps.Clone(disabled)
 		delete(withoutLive, "live_enabled")
 		require.Error(t, schema.Validate(withoutLive), "missing live_enabled")
@@ -645,6 +649,7 @@ func TestOpenAPI_F02ReportMetadata(t *testing.T) {
 			"id":          mode.id.String(),
 			"name":        mode.name,
 			"title":       "Metadata",
+			"active":      true,
 			"uses_period": true,
 		})
 	}

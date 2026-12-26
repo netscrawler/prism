@@ -2,14 +2,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useLayoutEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router';
 import { deliveries, readReportResponse } from '../../../entities/report';
-import {
-  dirty,
-  inspect,
-  loadBase,
-  readBase,
-  useDraft,
-  type Base,
-} from '../../../entities/report-draft';
+import { dirty, loadBase, readBase, useDraft, type Base } from '../../../entities/report-draft';
 import { useSession, useSessionState } from '../../../entities/session';
 import { Parameters, type ParameterDraft } from '../../../features/report-parameters';
 import { createSubmission } from '../../../features/submit-run';
@@ -30,6 +23,11 @@ type Failure = Error &
     canRetry?: boolean;
     sent?: string;
   };
+
+function checkState(report: Base, manual: boolean) {
+  if (report.archived) throw new Error('Отчёт в архиве.');
+  if (manual && !report.active) throw new Error('Отчёт выключен.');
+}
 
 export function SavedRun({ base, id, mode, onCancel }: Props) {
   const manual = mode === 'manual';
@@ -79,12 +77,8 @@ export function SavedRun({ base, id, mode, onCancel }: Props) {
       if (!response?.ok) throw readError({ error, response });
       const saved = await readBase(response.clone(), id);
       const report = await readReportResponse(response, id, true);
-      if (
-        report.archived ||
-        (manual
-          ? !report.active
-          : saved.revision !== base.revision || saved.version !== base.version)
-      )
+      checkState(saved, manual);
+      if (!manual && (saved.revision !== base.revision || saved.version !== base.version))
         throw new Error('Отчёт изменился. Загрузите актуальную версию.');
       if (!report.outputs.length) throw new Error('Нет выходов отчёта.');
       return { ...report, saved, people: manual ? await deliveries(saved.text, signal) : [] };
@@ -136,12 +130,8 @@ export function SavedRun({ base, id, mode, onCancel }: Props) {
       if (retry) accepted = await retry.retry();
       else {
         const latest = await loadBase(id, signal);
-        if (
-          latest.archived ||
-          latest.version !== data.saved.version ||
-          latest.revision !== data.saved.revision ||
-          (manual && !inspect(latest.text).active)
-        )
+        checkState(latest, manual);
+        if (latest.version !== data.saved.version || latest.revision !== data.saved.revision)
           throw new Error('Отчёт изменился. Загрузите актуальную версию.');
         if (manual) {
           const current = await deliveries(latest.text, signal);

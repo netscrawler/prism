@@ -51,11 +51,10 @@ export function Save({ draft: { base, text }, comment, onComment, onCancel, onSa
           .find((block) => !validFields(block, schema.$defs ?? {}));
         if (invalid) return 'Проверьте поля блока «' + invalid.id + '» в выходе «' + sink.id + '».';
       }
-      const active = inspect(base.text).active;
       return {
         report,
         sinks,
-        active,
+        active: base.active,
         diff: reviewReport(base.text, text).fields,
       };
     } catch (e) {

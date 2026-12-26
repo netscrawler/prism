@@ -3,7 +3,7 @@ import { loadBase } from './loadBase';
 
 vi.hoisted(() => vi.stubGlobal('location', new URL('https://cabinet.test/')));
 const dsl = String.raw`{"schema_version":2, "nodes":[], "x-ui":{"number":1e200000,"note":"\u0000"}}`;
-const body = `{"dsl": ${dsl}, "revision":9007199254740993,"id":"42","version":2,"archived":false}`;
+const body = `{"dsl": ${dsl}, "revision":9007199254740993,"id":"42","version":2,"active":false,"archived":false}`;
 const signal = new AbortController().signal;
 it('извлекает текст DSL и точную ревизию из полной проекции', async () => {
   vi.stubGlobal(
@@ -15,12 +15,15 @@ it('извлекает текст DSL и точную ревизию из пол
     text: dsl,
     revision: '9007199254740993',
     version: '2',
+    active: false,
     archived: false,
     etag: '"report-42-9007199254740993"',
   });
   await expect(loadBase('43', signal)).rejects.toThrow();
 });
 it.each([
+  body.replace('"active":false,', ''),
+  body.replace('"active":false', '"active":true'),
   body.replace(dsl, '[]'),
   body.replace('revision', 'bad'),
   body.replace('dsl', 'viewer'),

@@ -29,7 +29,7 @@ async function open(page: Page, active = true, recipients = ['Отдел', 'Ск
       properties: { title: id, formats: ['csv', 'html'] },
     })),
   };
-  const report = { id, dsl, version: 3, revision: '9007199254740993', archived };
+  const report = { id, active, dsl, version: 3, revision: '9007199254740993', archived };
   await contracts(page);
   const row = {
     id,
@@ -136,6 +136,7 @@ test('@R04 @F29 отмена сохраняет черновик, рассылк
   });
   expect(requests[0]!.postData()).toContain('"report_revision":9007199254740993');
   expect(requests[0]!.headers()['x-csrf-token']).toBe('csrf');
+  await expect(page.locator('main')).toContainText(/недоступен|не найден/i);
   await page.goBack();
   await expect(page.getByRole('link', { name: /Продажи Sales/ })).toBeFocused();
   await page.getByRole('link', { name: 'Редактировать' }).click();
@@ -175,7 +176,7 @@ test('@R04 @F29 личный тест выключенного отчёта вы
   });
 });
 
-test('@R04 @F29 HTML без получателей, ревизия изменилась перед подтверждением', async ({
+test('@G08 @R04 @F29 HTML без получателей, ревизия изменилась перед подтверждением', async ({
   page,
 }) => {
   const { report, requests } = await open(page, true, []);
@@ -631,4 +632,26 @@ test('@R05 После потери ключа проверка журнала п
   await expect(page.getByRole('dialog')).toContainText('Сначала проверьте журнал');
   await expect(button(page, 'Запустить тест')).toBeEnabled();
   expect(requests).toBe(1);
+});
+
+test('@G08 нет подтверждения активности перед рассылкой', async ({ page }) => {
+  const { report, requests } = await open(page);
+  await launch(page);
+  await expect(button(page, confirm)).toBeEnabled();
+  Reflect.deleteProperty(report, 'active');
+  await button(page, confirm).click();
+  await expect(page.getByRole('dialog')).toContainText('Не удалось прочитать документ отчёта.');
+  await expect(button(page, confirm)).toBeDisabled();
+  expect(requests).toHaveLength(0);
+});
+
+test('@G08 отключение перед рассылкой', async ({ page }) => {
+  const { report, requests } = await open(page);
+  await launch(page);
+  await expect(button(page, confirm)).toBeEnabled();
+  report.active = report.dsl.active = false;
+  await button(page, confirm).click();
+  await expect(page.getByRole('dialog')).toContainText('Отчёт выключен.');
+  await expect(button(page, confirm)).toBeDisabled();
+  expect(requests).toHaveLength(0);
 });

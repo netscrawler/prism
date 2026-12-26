@@ -31,7 +31,7 @@ async function snapshot(id: string, { response, error }: { response?: Response; 
     throw new Error('Не удалось прочитать права доступа.');
   let reason;
   if (base.archived) reason = 'Отчёт в архиве.';
-  else if (!dsl.active) reason = 'Отчёт выключен.';
+  else if (!base.active) reason = 'Отчёт выключен.';
   else if (
     Array.isArray(dsl.parameters) &&
     dsl.parameters.some((p) => p.required && p.default == null)

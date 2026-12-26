@@ -29,6 +29,7 @@ async function setup(page: Page, publish = false) {
   const report = {
     id,
     dsl: { schema_version: 2, name: 'Sales', title: 'Продажи', active: true, nodes: [] },
+    active: true,
     archived: false,
     version: 3,
     revision: 7,
@@ -231,6 +232,7 @@ test('@F30 выключенный, архивный и требующий вво
     [false, false],
     [false, true],
   ] as const) {
+    report.active = active;
     report.archived = archived;
     Object.assign(report.dsl, {
       active,

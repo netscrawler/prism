@@ -377,6 +377,7 @@ export async function openEditor(
         version: 1,
         revision: 1,
         archived,
+        active: 'active' in extra && extra.active,
         dsl: { schema_version: 2, name: 'Sales', title: 'Продажи', nodes, ...extra },
       },
     }),

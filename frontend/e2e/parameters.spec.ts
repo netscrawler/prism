@@ -19,6 +19,7 @@ const report = {
   revision: 1,
   name: 'sales',
   title: 'Продажи',
+  active: true,
   uses_period: true,
   default_period: 'today',
   period_presets: ['today', 'week'],

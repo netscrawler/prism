@@ -79,6 +79,7 @@ func TestReportDetail(t *testing.T) {
 					"id",
 					"name",
 					"dsl",
+					"active",
 					"archived",
 					"revision",
 					"updated_at",
@@ -94,7 +95,7 @@ func TestReportDetail(t *testing.T) {
 				}).AddRow(
 					pg(
 						reportID,
-					), "usage", []byte(dsl), privileged, int64(7),
+					), "usage", []byte(dsl), !privileged, privileged, int64(7),
 					pgtype.Timestamptz{
 						Time:  now,
 						Valid: true,
@@ -121,7 +122,7 @@ func TestReportDetail(t *testing.T) {
 					rec.Header().Get(httplib.HeaderETag),
 				)
 				require.JSONEq(t, fmt.Sprintf(`{
-					"id":%q,"dsl":%s,"version":1,"revision":7,"archived":true,
+					"id":%q,"active":false,"dsl":%s,"version":1,"revision":7,"archived":true,
 					"updated_at":"2026-12-15T00:00:00Z","updated_by":{"id":null,"login":"ctl"},
 					"access":{"all":false,"groups":[]},
 					"scheduler":{"desired_revision":4,"applied_revision":3,"state":"pending"}
@@ -140,7 +141,7 @@ func TestReportDetail(t *testing.T) {
 			}
 
 			require.JSONEq(t, fmt.Sprintf(`{
-				"id":%q,"name":"usage","title":"Usage","revision":7,"uses_period":true,
+				"id":%q,"name":"usage","title":"Usage","active":true,"revision":7,"uses_period":true,
 				"default_period":"today","period_presets":["today","yesterday","week","month"],
 				%s
 				"parameters":[
@@ -171,7 +172,7 @@ func TestReportsList(t *testing.T) {
 		privileged bool
 		want       string
 	}{
-		{auth.RoleViewer, false, `{"id":%q,"name":"usage","title":"Usage","uses_period":false}`},
+		{auth.RoleViewer, false, `{"id":%q,"name":"usage","title":"Usage","active":true,"uses_period":false}`},
 		{auth.RoleAdmin, true, `{
 			"id":%q,"name":"usage","title":"Usage","active":true,"archived":false,
 			"all":true,"groups":[],"updated_at":"2026-12-15T00:00:00Z","last_run_status":null

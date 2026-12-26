@@ -46,6 +46,7 @@ test('@F40 назначения переживают смену регистра
   const report = {
     id,
     dsl: { schema_version: 2, name: 'sales', title: 'Продажи', active: true, nodes: [] },
+    active: true,
     archived: false,
     version: 3,
     revision: 7,
@@ -163,7 +164,9 @@ test('@F40 назначения переживают смену регистра
     const allowed =
       report.access.all ||
       report.access.groups.some((g) => user.groups.some((member) => member.id === g));
-    const rows = allowed ? [{ id, name: 'sales', title: 'Продажи', uses_period: false }] : [];
+    const rows = allowed
+      ? [{ id, name: 'sales', title: 'Продажи', active: true, uses_period: false }]
+      : [];
     return r.fulfill({ json: { items: rows, total: rows.length } });
   });
   await viewer.goto('/reports');

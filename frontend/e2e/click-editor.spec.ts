@@ -96,6 +96,7 @@ test('@F25 фильтр учитывает типы, переход хранит
       json: {
         id: '43',
         revision: 1,
+        active: false,
         archived: false,
         dsl: {
           name: 'Detail',

@@ -6016,9 +6016,10 @@ components:
     ReportListViewer:
       type: object
       additionalProperties: false
-      required: [id, name, title, uses_period]
+      required: [id, active, name, title, uses_period]
       properties:
         id: {type: string, format: uuid}
+        active: {type: boolean}
         name: {type: string}
         title: {type: string}
         uses_period: {type: boolean}
@@ -6494,9 +6495,10 @@ components:
     ReportFull:
       type: object
       additionalProperties: false
-      required: [id, dsl, version, revision, updated_at, updated_by, archived, access, scheduler]
+      required: [id, active, dsl, version, revision, updated_at, updated_by, archived, access, scheduler]
       properties:
         id: {type: string, format: uuid}
+        active: {type: boolean}
         dsl:
           type: object
           description: DSL v2 со ссылками на общие сущности по имени.
@@ -6520,9 +6522,10 @@ components:
     ReportViewer:
       type: object
       additionalProperties: false
-      required: [id, name, title, revision, uses_period, default_period, period_presets, live_enabled, parameters, outputs]
+      required: [id, active, name, title, revision, uses_period, default_period, period_presets, live_enabled, parameters, outputs]
       properties:
         id: {type: string, format: uuid}
+        active: {type: boolean}
         name: {type: string}
         title: {type: string}
         revision: {type: integer, minimum: 1}
@@ -6561,6 +6564,7 @@ components:
           name: regions
           title: Отчёт по регионам
           revision: 1
+          active: true
           uses_period: true
           default_period: today
           period_presets: [today, yesterday, week, month]
@@ -6575,6 +6579,7 @@ components:
           name: inventory
           title: Остатки
           revision: 1
+          active: true
           uses_period: false
           default_period: null
           period_presets: []

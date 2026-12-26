@@ -19,6 +19,7 @@ import (
 )
 
 type ReportListViewer struct {
+	Active     bool      `json:"active"`
 	ID         uuid.UUID `json:"id"`
 	Name       string    `json:"name"`
 	Title      string    `json:"title"`
@@ -56,6 +57,7 @@ func ReportListFullFrom(row sqlcgen.ListReportsRow) ReportListFull {
 }
 
 type ReportFull struct {
+	Active    bool                   `json:"active"`
 	ID        uuid.UUID              `json:"id"`
 	DSL       json.RawMessage        `json:"dsl"`
 	Version   int                    `json:"version"`
@@ -74,6 +76,7 @@ type ReportAccess struct {
 
 func ReportFullFrom(row sqlcgen.GetReportRow) ReportFull {
 	return ReportFull{
+		Active:    row.Active,
 		ID:        uuid.UUID(row.ID.Bytes),
 		DSL:       row.Dsl,
 		Version:   int(row.Version),
@@ -103,6 +106,7 @@ func reportGroupIDs(groups []pgtype.UUID) []uuid.UUID {
 }
 
 type ReportViewer struct {
+	Active          bool                    `json:"active"`
 	ID              uuid.UUID               `json:"id"`
 	Name            string                  `json:"name"`
 	Title           string                  `json:"title"`
@@ -143,6 +147,7 @@ func ReportViewerFrom(row sqlcgen.GetReportRow) (ReportViewer, error) {
 	}
 
 	result := ReportViewer{
+		Active:        row.Active,
 		ID:            uuid.UUID(row.ID.Bytes),
 		Name:          row.Name,
 		Title:         report.Title,

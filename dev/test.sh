@@ -16,6 +16,14 @@ trap 'if [[ -n ${api:-} ]]; then kill "$api" 2>/dev/null || true; wait; fi; "${c
 sql() {
   "${compose[@]}" exec -T db psql -U prism -d prism_dev -Atc "$1"
 }
+check_active() {
+  [[ $(sql "select count(*) from reports where active and (dsl->'active')::text = 'true'") == 8 ]]
+}
+check_no_runs() {
+  local pending
+  pending=$("${psql[@]}" < dev/seed.sql)
+  [[ -z $pending ]]
+}
 
 echo PRISM_DATABASE_HOST=invalid.invalid > .env
 export COMPOSE_PROJECT_NAME=unrelated
@@ -23,7 +31,7 @@ PRISM_DATABASE_PASSWORD=ignored bash dev/dev.sh up
 [[ $("${compose[@]}" port db 5432) == 127.0.0.1:15432 ]]
 [[ $("${compose[@]}" port stub 8081) == 127.0.0.1:18081 ]]
 curl --noproxy '*' -fsSI http://127.0.0.1:18081/ >/dev/null
-[[ $(sql 'select count(*) from reports') == 8 ]]
+check_active
 sql "delete from recipients where name = 'Склад · Демо'"
 sql "update reports set dsl = jsonb_set(dsl::jsonb, '{title}', to_jsonb('Мой отчёт'::text)) where name = 'Sales';
      delete from reports where name not in ('Sales', 'Tickets');
@@ -51,7 +59,25 @@ for ((attempt=0; attempt<60; attempt++)); do
 done
 kill -0 "$api" && ((attempt < 60)) || { tail api.log; exit 1; }
 "${psql[@]}" < dev/seed.sql | node dev/demo.mjs "${psql[@]}"
-[[ -z $("${psql[@]}" < dev/seed.sql) ]]
+# Воспроизводим старый стенд после восьми успешных запусков.
+sql "update reports set dsl = replace(dsl::text, '\"active\": true, ', '')::json;
+     update report_versions set dsl = replace(dsl::text, '\"active\": true, ', '')::json"
+history=$(sql 'select dsl::text from report_versions order by report_id')
+[[ $(sql "select count(*) from reports where dsl->'active' is null") == 8 ]]
+check_no_runs
+check_active
+[[ $(sql 'select dsl::text from report_versions order by report_id') == "$history" ]]
+check_no_runs
+sql "update reports r set dsl = (' ' || v.dsl::text)::json from report_versions v
+     where v.report_id = r.id and r.name = 'Budget';
+     update reports r set dsl = v.dsl, revision = 2 from report_versions v
+     where v.report_id = r.id and r.name = 'Shift';
+     update reports r set dsl = v.dsl from report_versions v
+     where v.report_id = r.id and r.name = 'Funnel';
+     insert into report_crons (report_id, cron_id)
+     select r.id, c.id from reports r cross join crons c where r.name = 'Funnel' limit 1"
+check_no_runs
+[[ $(sql "select count(*) from reports where dsl->'active' is null") == 3 ]]
 [[ $(sql "select count(*) from runs where state = 'succeeded'") == 8 ]]
 [[ $(sql 'select count(*) from dashboard_versions where size_bytes > 0') -ge 2 ]]
 [[ $(sql "select string_agg(distinct format, ',' order by format) from artifacts where size_bytes > 0") == csv,html,pdf,png,text,xlsx ]]

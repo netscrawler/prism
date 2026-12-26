@@ -95,9 +95,24 @@ func (r *ReportReader) Get(
 		return sqlcgen.GetReportRow{}, fmt.Errorf("get report: %w", err)
 	}
 
-	if privileged || p.Role == auth.RoleViewer && row.ViewerVisible {
+	if privileged {
+		return currentReport(row)
+	}
+
+	if p.Role == auth.RoleViewer && row.ViewerVisible {
 		return row, nil
 	}
 
 	return sqlcgen.GetReportRow{}, models.ErrNotFound
+}
+
+func currentReport(row sqlcgen.GetReportRow) (sqlcgen.GetReportRow, error) {
+	raw, err := setReportField(row.Dsl, "active", row.Active)
+	if err != nil {
+		return sqlcgen.GetReportRow{}, err
+	}
+
+	row.Dsl = raw
+
+	return row, nil
 }

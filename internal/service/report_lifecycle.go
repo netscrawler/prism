@@ -1,11 +1,13 @@
 package service
 
 import (
+	"bytes"
 	"context"
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"errors"
 	"fmt"
+	"slices"
 
 	"prism/internal/audit"
 	"prism/internal/auth"
@@ -66,19 +68,11 @@ func (w *ReportWriter) Archive(
 			return ErrReportArchived
 		}
 
-		raw := current.Dsl
-		if current.Active {
-			raw, err = inactiveReportDSL(raw, nil)
-			if err != nil {
-				return err
-			}
-		}
-
 		if saveErr := setReportArchived(
 			ctx,
 			q,
 			reportID,
-			raw,
+			current.Dsl,
 			true,
 		); saveErr != nil {
 			return saveErr
@@ -299,7 +293,12 @@ func (w *ReportWriter) Copy(
 			return err
 		}
 
-		raw, err := inactiveReportDSL(current.Dsl, &name)
+		raw, err := setReportField(current.Dsl, "active", false)
+		if err != nil {
+			return err
+		}
+
+		raw, err = setReportField(raw, "name", name)
 		if err != nil {
 			return err
 		}
@@ -371,6 +370,11 @@ func setReportArchived(
 	raw []byte,
 	archived bool,
 ) error {
+	raw, err := setReportField(raw, "active", false)
+	if err != nil {
+		return err
+	}
+
 	actor, _ := audit.ActorFrom(ctx)
 	if err := q.SetReportArchived(ctx, sqlcgen.SetReportArchivedParams{
 		ID:       id,
@@ -388,29 +392,56 @@ func setReportArchived(
 	return nil
 }
 
-func inactiveReportDSL(raw []byte, name *string) ([]byte, error) {
-	var fields map[string]jsontext.Value
-
-	if err := json.Unmarshal(raw, &fields); err != nil {
-		return nil, fmt.Errorf("decode report fields: %w", err)
+// Меняем только верхний уровень, сохраняя исходные байты x-ui и точность чисел.
+func setReportField(raw []byte, key string, fieldValue any) ([]byte, error) {
+	value, err := json.Marshal(fieldValue)
+	if err != nil {
+		return nil, fmt.Errorf("encode report field: %w", err)
 	}
 
-	if fields == nil {
+	dec := jsontext.NewDecoder(bytes.NewReader(raw))
+	if token, err := dec.ReadToken(); err != nil || token.Kind() != '{' {
 		return nil, errors.New("report DSL must be a JSON object")
 	}
 
-	fields["active"] = jsontext.Value("false")
-
-	if name != nil {
-		encoded, err := json.Marshal(*name)
+	for dec.PeekKind() != '}' {
+		name, err := dec.ReadToken()
 		if err != nil {
-			return nil, fmt.Errorf("encode report name: %w", err)
+			return nil, fmt.Errorf("read report key: %w", err)
 		}
 
-		fields["name"] = encoded
+		match := name.String() == key
+
+		field, err := dec.ReadValue()
+		if err != nil {
+			return nil, fmt.Errorf("read report field: %w", err)
+		}
+
+		if match {
+			if bytes.Equal(field, value) {
+				return raw, nil
+			}
+
+			end := int(dec.InputOffset())
+
+			return slices.Concat(raw[:end-len(field)], value, raw[end:]), nil
+		}
 	}
 
-	return json.Marshal(fields, json.Deterministic(true))
+	if key == "active" && fieldValue == false {
+		return raw, nil
+	}
+
+	end := int(dec.InputOffset())
+	prefix := ","
+
+	if _, n := dec.StackIndex(1); n == 0 {
+		prefix = ""
+	}
+
+	field := fmt.Appendf(nil, "%s%q:%s", prefix, key, value)
+
+	return slices.Concat(raw[:end], field, raw[end:]), nil
 }
 
 type queueReportLifecycle struct{}

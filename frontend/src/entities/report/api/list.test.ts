@@ -42,7 +42,7 @@ it('применяет фильтры и смещение на сервере и
 });
 
 it('не отдаёт зрителю расширенные данные или архив', async () => {
-  const viewer = { ...row, uses_period: true };
+  const viewer = { ...row, active: true, uses_period: true };
   const fetch = vi
     .fn()
     .mockResolvedValueOnce(Response.json({ items: [{ ...viewer, ...full }], total: 1 }))
@@ -75,4 +75,11 @@ it('для каталога показывает одну подсказку о 
   await expect(readCatalog({}, false, signal)).rejects.toThrow(
     'Слишком много запросов. Повторите через 5 с.',
   );
+});
+
+it('требует активность в сокращённом ответе', async () => {
+  vi.stubGlobal('fetch', async () =>
+    Response.json({ items: [{ ...row, uses_period: true }], total: 1 }),
+  );
+  await expect(readCatalog({}, false, signal)).rejects.toThrow();
 });

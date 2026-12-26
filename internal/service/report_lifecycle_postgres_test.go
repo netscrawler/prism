@@ -90,7 +90,7 @@ func TestPostgresReportLifecycle(t *testing.T) {
 	active, err := writer.Update(ctx, id, created.Revision, ReportInput{
 		DSL: writeValidationDSL(
 			httpReportSource,
-			`"active":true,"crons":["daily"],"x-ui":{"number":9007199254740993,"nul":"\u0000"},`,
+			`"active":true,"crons":["daily"],"x-ui":{"number": 9007199254740993, "nul":"\u0000"},`,
 		),
 	})
 	require.NoError(t, err)
@@ -147,6 +147,7 @@ func TestPostgresReportLifecycle(t *testing.T) {
 
 	copied, err := writer.Copy(ctx, id, active.Revision, "copy", nil)
 	require.NoError(t, err)
+	require.False(t, copied.Active)
 	require.False(t, copied.Archived)
 	require.False(t, copied.AllAccess)
 	require.Empty(t, copied.Groups)
@@ -156,12 +157,13 @@ func TestPostgresReportLifecycle(t *testing.T) {
 	require.NoError(t, err)
 	require.False(t, copyDef.Active)
 	require.Equal(t, "copy", copyDef.Name)
-	require.Contains(t, string(copyDef.XUI), "9007199254740993")
+	require.Contains(t, string(copied.Dsl), `"number": 9007199254740993, "nul"`)
 	require.Contains(t, string(copyDef.XUI), `\u0000`)
 	require.Equal(t, []string{"daily"}, copyDef.Crons)
 
 	archived, err := writer.Archive(ctx, id, active.Revision)
 	require.NoError(t, err)
+	require.False(t, archived.Active)
 	require.True(t, archived.Archived)
 	require.Equal(t, id, uuid.UUID(runs.canceled.Bytes))
 	require.Equal(t, active.Revision+1, archived.Revision)
@@ -196,10 +198,38 @@ func TestPostgresReportLifecycle(t *testing.T) {
 
 	insertCron()
 
+	// В прежних данных выключенный отчёт мог хранить active=true в DSL.
+	injectStaleDSL := func() {
+		t.Helper()
+
+		_, updateErr := pool.Exec(
+			ctx,
+			"update reports set dsl=$2 where id=$1",
+			id,
+			active.Dsl,
+		)
+		require.NoError(t, updateErr)
+	}
+	assertInactive := func() {
+		t.Helper()
+
+		var raw []byte
+
+		require.NoError(
+			t,
+			pool.QueryRow(ctx, "select dsl from reports where id=$1", id).
+				Scan(&raw),
+		)
+		require.Equal(t, archived.Dsl, raw)
+	}
+
+	injectStaleDSL()
+
 	restored, err := writer.Restore(ctx, id, archived.Revision)
 	require.NoError(t, err)
 	require.Equal(t, archived.Revision+1, restored.Revision)
 	require.Equal(t, archived.Version, restored.Version)
+	require.False(t, restored.Active)
 	require.False(t, restored.Archived)
 	require.False(t, restored.ViewerVisible)
 	require.True(t, restored.AllAccess)
@@ -208,9 +238,13 @@ func TestPostgresReportLifecycle(t *testing.T) {
 
 	require.Equal(t, revokedAt, assertLinkRevoked())
 
+	assertInactive()
+	injectStaleDSL()
+
 	archivedAgain, err := writer.Archive(ctx, id, restored.Revision)
 	require.NoError(t, err)
 	require.Equal(t, restored.Version, archivedAgain.Version)
+	assertInactive()
 
 	runs.unfinished = true
 
@@ -224,7 +258,7 @@ func TestPostgresReportLifecycle(t *testing.T) {
 
 	require.Equal(t, revokedAt, assertLinkRevoked())
 
-	reusedName, err := inactiveReportDSL(created.Dsl, new("REPORT"))
+	reusedName, err := setReportField(created.Dsl, "name", "REPORT")
 	require.NoError(t, err)
 
 	_, err = writer.Create(ctx, ReportInput{DSL: reusedName})

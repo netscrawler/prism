@@ -33,6 +33,7 @@ test('@F43 U40 холодное открытие каталога', async ({ pag
     id: String(i + 1),
     name: 'sales_' + i,
     title: 'Продажи ' + i,
+    active: true,
     uses_period: true,
   }));
   await page.route('**/api/v1/reports?*', (route) =>
@@ -138,6 +139,7 @@ test('@F43 U40 отправка запуска до ответа сервера'
         id,
         revision: 1,
         version: 1,
+        active: false,
         archived: false,
         dsl: { name: 'Sales', title: 'Продажи', schema_version: 2, uses_period: false, nodes },
       },

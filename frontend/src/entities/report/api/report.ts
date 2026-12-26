@@ -48,6 +48,8 @@ export async function readReport(id: string, full: boolean, signal: AbortSignal)
 export async function readReportResponse(response: Response, id: string, full: boolean) {
   const data = (await readPrecise(response).catch(invalid)) as GetReportResponse;
   if (typeof data?.id !== 'string' || data.id.toLowerCase() !== id.toLowerCase()) invalid();
+  const { active } = data;
+  if (typeof active !== 'boolean') invalid();
   const hasDsl = 'dsl' in data;
   if (full !== hasDsl || (hasDsl && !data.dsl)) invalid();
 
@@ -96,10 +98,10 @@ export async function readReportResponse(response: Response, id: string, full: b
     if (!Array.isArray(data.outputs)) invalid();
     const outputs = data.outputs.map((item) => output(item?.node_id, item?.title, item?.formats));
     const liveTtl = liveMinutes(data.live_enabled, data.cache_ttl_minutes);
-    return { ...form, title, name, active: true, archived: false, outputs, liveTtl };
+    return { ...form, title, name, active, archived: false, outputs, liveTtl };
   }
-  const { active = false, nodes } = data.dsl;
-  if (typeof active !== 'boolean' || typeof data.archived !== 'boolean' || !Array.isArray(nodes))
+  const { active: dslActive = false, nodes } = data.dsl;
+  if (dslActive !== active || typeof data.archived !== 'boolean' || !Array.isArray(nodes))
     invalid();
   const outputs: ReportOutputViewer[] = [];
   for (const node of nodes) {

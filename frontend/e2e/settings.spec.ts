@@ -55,7 +55,14 @@ async function open(page: Page, overrides = {}, archived = false) {
   await page.route('**/api/v1/reports/42', (r) =>
     r.fulfill({
       headers: { ETag: '"1"' },
-      json: { id: '42', version: 1, revision: 1, archived, dsl: { ...report, ...overrides } },
+      json: {
+        id: '42',
+        version: 1,
+        revision: 1,
+        active: 'active' in overrides && overrides.active,
+        archived,
+        dsl: { ...report, ...overrides },
+      },
     }),
   );
   await page.route('**/api/v1/recipients?*', (r) =>
@@ -415,4 +422,13 @@ test('@R16 конфликт источников вариантов ведёт �
   const select = page.getByRole('combobox', { name: 'Источник вариантов' });
   await expect(select).toBeFocused();
   await expect(select).toHaveAccessibleDescription('Выберите один источник');
+});
+
+test('@G08 активный отчёт открывается без несохранённой правки', async ({ page }) => {
+  await open(page, { active: true });
+  const active = field(page, 'Активен');
+  await expect(active).toBeChecked();
+  await expect(button(page, 'Сохранить')).toBeDisabled();
+  await active.uncheck();
+  await expect(button(page, 'Сохранить')).toBeEnabled();
 });

@@ -216,6 +216,7 @@ test('@F31 переименованный узел открывается в и�
         id: '42',
         version: 2,
         revision: 4,
+        active: true,
         archived: false,
         access: { all: false, groups: [] },
         dsl: dsl('renamed'),
