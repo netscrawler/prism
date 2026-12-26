@@ -67,7 +67,7 @@ for (const [target, body] of [
     await expect(select).toHaveValue(target);
     await select.selectOption('manage_delivery');
     await page.getByRole('button', { name: 'Сопоставления AD' }).click();
-    await page.getByRole('dialog').getByText('Отмена').click();
+    await page.getByRole('dialog').getByText('Остаться').click();
     await expect(select).toHaveValue('manage_delivery');
     await page.getByRole('button', { name: 'Сохранить', exact: true }).click();
     await expect(page.getByText('Ревизия 2')).toBeVisible();
@@ -315,7 +315,7 @@ test('@F41 повторно открытая карточка обновляет
   await page.getByRole('button', { name: 'Сохранить', exact: true }).click();
   await expect.poll(() => !!pending).toBe(true);
   await accountLink(page, 'Сопоставления AD');
-  await page.getByRole('dialog').getByRole('button', { name: 'Отбросить' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Уйти без сохранения' }).click();
   await row.click();
   await expect(select).toHaveValue('viewer');
   saved = true;

@@ -10,7 +10,7 @@ import type { RequestResult } from './generated/client';
 export { pageParams, setCsrfProvider, setSessionObserver, type AccessFailure } from './client';
 export * from './generated';
 export { pages } from './pages';
-export { apiError, readError, remainingFailure } from './errors';
+export { apiError, isTemporaryReadError, readError, remainingFailure } from './errors';
 export { fieldLabel, fieldSummary } from './fields';
 
 // Hey API выводит из двух форматов ответа только HTML. Вложения приходят как Blob.

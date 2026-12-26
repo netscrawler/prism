@@ -315,11 +315,11 @@ export function Editor({
               </button>
               <button disabled={creating || !dirty(draft)} onClick={() => setConfirm('reset')}>
                 <RotateCcw size={14} aria-hidden />
-                Сбросить
+                Сбросить изменения отчёта
               </button>
               {pending && json && (
                 <>
-                  <button onClick={() => setConfirm('buffer')}>Отбросить ввод</button>
+                  <button onClick={() => setConfirm('buffer')}>Сбросить изменения JSON</button>
                   <button className={dialogStyles.primary} disabled={creating} onClick={apply}>
                     Применить
                   </button>
@@ -464,8 +464,8 @@ export function Editor({
       )}
       {confirm && (
         <Confirm
-          title={confirm === 'reset' ? 'Сбросить изменения отчёта?' : 'Отбросить ввод в JSON?'}
-          action={confirm === 'reset' ? 'Сбросить' : 'Отбросить'}
+          title={confirm === 'reset' ? 'Сбросить изменения отчёта?' : 'Сбросить изменения JSON?'}
+          action="Сбросить изменения"
           onCancel={() => setConfirm(undefined)}
           onConfirm={() => {
             dispatch(confirm === 'reset' ? { type: 'reset' } : { type: 'buffer', text });

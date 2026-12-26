@@ -93,6 +93,17 @@ export function apiError({ error, response }: { error: unknown; response?: Respo
   };
 }
 
+export function isTemporaryReadError(error: Error) {
+  if (!('status' in error)) return false;
+  const { status } = error;
+  return (
+    status === undefined ||
+    status === 408 ||
+    status === 429 ||
+    (typeof status === 'number' && status >= 500)
+  );
+}
+
 export function readError(result: Parameters<typeof apiError>[0]) {
   const {
     message,

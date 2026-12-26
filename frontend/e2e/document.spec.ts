@@ -203,7 +203,7 @@ for (const status of [200, 422])
     await expect(source).toHaveValue(/\[\s*\{\s*"id": "b"/);
   });
 
-test('@R04 @F19 журнал, новая ревизия, отмена ухода и сброс', async ({ page }) => {
+test('@R04 @F19 @G02 № 042 журнал, новая ревизия, отмена ухода и сброс', async ({ page }) => {
   await page.route('**/api/v1/runs**', (r) => r.fulfill({ json: { items: [], total: 0 } }));
   await page.goto('/reports/42/edit');
   const title = page.getByLabel('Заголовок', { exact: true });
@@ -230,13 +230,22 @@ test('@R04 @F19 журнал, новая ревизия, отмена ухода
   await page.locator('nav a[href="/reports"]').click();
   await page.getByRole('link', { name: 'Создать отчёт' }).click();
   const dialog = page.getByRole('dialog');
-  await expect(dialog.getByText('Отмена')).toBeFocused();
+  await expect(dialog.getByText('Остаться')).toBeFocused();
   await page.keyboard.press('Escape');
   await expect(dialog).toHaveCount(0);
   await page.goBack();
   await expect(source).toHaveValue('{');
-  await page.getByRole('button', { name: 'Сбросить' }).click();
-  await dialog.getByText('Сбросить', { exact: true }).click();
+  const resetJson = page.getByRole('button', { name: 'Сбросить изменения JSON' });
+  await resetJson.click();
+  await expect(dialog).toHaveAccessibleName('Сбросить изменения JSON?');
+  await page.keyboard.press('Escape');
+  await expect(source).toHaveValue('{');
+  await resetJson.click();
+  await dialog.getByText('Сбросить изменения', { exact: true }).click();
+  await expect(source).toHaveValue(/Черновик/);
+  await page.getByRole('button', { name: 'Сбросить изменения отчёта' }).click();
+  await expect(dialog).toHaveAccessibleName('Сбросить изменения отчёта?');
+  await dialog.getByText('Сбросить изменения', { exact: true }).click();
   await page.getByText('Свойства', { exact: true }).click();
   await expect(title).toHaveValue('Продажи');
 });
@@ -458,9 +467,9 @@ test('@R01 каталог сохраняет текущий документ и 
   await page.goBack();
   await page.getByText('Создать отчёт').click();
   const dialog = page.getByRole('dialog');
-  await dialog.getByText('Отмена').click();
+  await dialog.getByText('Остаться').click();
   await page.getByText('Создать отчёт').click();
-  await dialog.getByText('Отбросить', { exact: true }).click();
+  await dialog.getByText('Уйти без сохранения', { exact: true }).click();
   await expect(page.getByLabel('Заголовок', { exact: true })).toHaveValue('');
 });
 
@@ -479,7 +488,7 @@ test('@R01 сохранение при замене из каталога отк
   await expect(page.getByText('Сохранить версию', { exact: true })).toBeVisible();
 });
 
-test('@R02 отмена выхода сохраняет черновик, подтверждение завершает сеанс один раз', async ({
+test('@R02 @G02 № 042 отмена выхода сохраняет черновик, подтверждение завершает сеанс один раз', async ({
   page,
 }) => {
   let calls = 0;
@@ -495,15 +504,15 @@ test('@R02 отмена выхода сохраняет черновик, под
   await title.fill('Проверка');
   await accountAction(page, 'Выйти');
   const dialog = page.getByRole('dialog');
-  await expect(dialog).toContainText('изменения отчёта');
-  const cancel = dialog.getByRole('button', { name: 'Отмена' });
+  await expect(dialog).toHaveAccessibleName('Уйти без сохранения?');
+  const cancel = dialog.getByRole('button', { name: 'Остаться' });
   await expect(cancel).toBeFocused();
   await cancel.click();
   await expect(avatar(page)).toBeFocused();
   expect(calls).toBe(0);
   await expect(title).toHaveValue('Проверка');
   await accountAction(page, 'Выйти');
-  await dialog.getByRole('button', { name: 'Выйти', exact: true }).click();
+  await dialog.getByRole('button', { name: 'Уйти без сохранения', exact: true }).click();
   await expect(page).toHaveURL('/login');
   await page.goto('/reports/new');
   await expect(page.getByRole('button', { name: 'Войти', exact: true })).toBeVisible();

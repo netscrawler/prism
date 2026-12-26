@@ -1,12 +1,14 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowLeft, CircleAlert, LoaderCircle, Trash2 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import { Link, useLocation, useNavigate } from 'react-router';
 import { useSessionState } from '../../../entities/session';
-import type {
-  Connection,
-  ConnectionCheckResult,
-  ConnectionInputWritable,
+import {
+  isTemporaryReadError,
+  type Connection,
+  type ConnectionCheckResult,
+  type ConnectionInputWritable,
 } from '../../../shared/api';
 import { linkTo } from '../../../shared/routes';
 import { CommandError } from '../../../shared/ui/CommandError';
@@ -36,6 +38,7 @@ export function ConnectionCard({ id }: { id: string }) {
   const client = useQueryClient();
   const create = id === 'new';
   const mounted = useRef<HTMLDivElement>(null);
+  const [deleted, setDeleted] = useState(false);
   const [confirm, setConfirm] = useState(false);
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<Failure>();
@@ -53,7 +56,9 @@ export function ConnectionCard({ id }: { id: string }) {
   const detailKey = ['connection', version, id];
   const [created, setCreated] = useState(!!state?.created);
   const [saved, setSaved] = useState<Connection>();
-  const [before, setBefore] = useState<Target>();
+  const [conflict, setConflict] = useState<Target>();
+  const [editing, setEditing] = useState<Target>();
+  const [schema, setSchema] = useState<Awaited<ReturnType<typeof readDictionaries>>>();
   const pauseKey = ['connection-check-pause', version];
   const [until, setUntil] = useState(() => client.getQueryData<number>(pauseKey) ?? 0);
   useEffect(() => {
@@ -65,7 +70,7 @@ export function ConnectionCard({ id }: { id: string }) {
   const detail = useQuery({
     queryKey: detailKey,
     queryFn: ({ signal }) => readConnection(id, signal),
-    enabled: active && !create,
+    enabled: (query) => active && !create && !query.state.error,
     retry: false,
     gcTime: 0,
     staleTime: Infinity,
@@ -73,13 +78,19 @@ export function ConnectionCard({ id }: { id: string }) {
   const dictionaries = useQuery({
     queryKey: ['connection-dictionaries', version],
     queryFn: ({ signal }) => readDictionaries(signal),
-    enabled: active,
+    enabled: (query) => active && !query.state.error,
     retry: false,
     gcTime: 0,
     staleTime: Infinity,
   });
+  // При сбое проверки сессии кеш очищается, а ввод относится к прежней ревизии.
   const target = detail.data;
-  const connection = target?.connection;
+  const before = conflict ?? (editing?.etag !== target?.etag ? editing : undefined);
+  const connection =
+    detail.error && !isTemporaryReadError(detail.error)
+      ? undefined
+      : (target ?? editing)?.connection;
+  const formSchema = dictionaries.data ?? schema;
   const error = detail.error ?? dictionaries.error ?? lookup.error;
   const pending = busy || detail.isFetching || dictionaries.isFetching || lookup.isFetching;
   const blocked = !!before || !!error;
@@ -106,14 +117,18 @@ export function ConnectionCard({ id }: { id: string }) {
       if (!mounted.current) return;
       void client.invalidateQueries({ queryKey: ['graph-contracts'] });
       void client.invalidateQueries({ queryKey: ['connections'] });
-      if (!updated) void back();
-      else if (create)
+      if (!updated) {
+        // Снять защиту удалённой формы до перехода по истории.
+        flushSync(() => setDeleted(true));
+        void back();
+      } else if (create)
         void navigate(linkTo('/connections/:id', { id: updated.id }), {
           replace: true,
           state: { fromConnections: state?.fromConnections, created: true },
         });
       else {
         setSaved(updated);
+        setEditing(undefined);
         // После PUT форма должна открыться только на заново прочитанной ревизии.
         await client.resetQueries({ queryKey: detailKey });
       }
@@ -137,7 +152,7 @@ export function ConnectionCard({ id }: { id: string }) {
           !problem.status ||
           problem.status >= 500)
       ) {
-        setBefore(target);
+        setConflict(target);
         await client.invalidateQueries({ queryKey: detailKey });
       }
     } finally {
@@ -145,6 +160,7 @@ export function ConnectionCard({ id }: { id: string }) {
     }
   }
 
+  if (deleted) return null;
   return (
     <div ref={mounted}>
       <header className={styles.row}>
@@ -196,7 +212,8 @@ export function ConnectionCard({ id }: { id: string }) {
                 </p>
                 <button
                   onClick={() => {
-                    setBefore(undefined);
+                    setConflict(undefined);
+                    setEditing(target);
                     setFailure(undefined);
                   }}
                 >
@@ -204,15 +221,17 @@ export function ConnectionCard({ id }: { id: string }) {
                 </button>
               </div>
             )}
-            {dictionaries.data && (
+            {formSchema && (
               <ConnectionForm
                 connection={connection}
-                dictionaries={dictionaries.data}
+                dictionaries={formSchema}
                 busy={!active || pending}
                 fields={failure?.fields ?? []}
                 disableCheck={!!until}
                 disableSave={blocked}
                 onChange={(fields) => {
+                  setSchema(formSchema);
+                  if (!before) setEditing(target);
                   if (failure?.fields.length)
                     setFailure(fields.length ? { ...failure, fields } : undefined);
                   setChecked(undefined);

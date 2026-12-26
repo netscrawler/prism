@@ -162,9 +162,9 @@ test('@F34 @R02 отказ проверки сессии и отмена вых�
   await expect(button(page, 'Сохранить')).toBeDisabled();
   await expect(page.getByText('return 2', { exact: true })).toBeVisible();
   await accountAction(page, 'Выйти');
-  await expect(page.getByRole('dialog')).toContainText('скрипта');
-  await expect(button(page, 'Отмена')).toBeFocused();
-  await button(page, 'Отмена').click();
+  await expect(page.getByRole('dialog')).toHaveAccessibleName('Уйти без сохранения?');
+  await expect(button(page, 'Остаться')).toBeFocused();
+  await button(page, 'Остаться').click();
   await expect(avatar(page)).toBeFocused();
   await expect(input).toHaveValue('return 42');
 });

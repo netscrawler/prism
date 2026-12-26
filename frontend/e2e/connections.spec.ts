@@ -324,7 +324,9 @@ for (const [kind, property, value, key] of cases) {
   );
 }
 
-test('@F32 проверка введённого требует секрет заново, очистка передаёт null', async ({ page }) => {
+test('@G02 № 087 @F32 проверка введённого требует секрет заново, очистка передаёт null', async ({
+  page,
+}) => {
   await detail(page);
   const writes: Request[] = [];
   page.on('request', (req) => {
@@ -351,6 +353,10 @@ test('@F32 проверка введённого требует секрет з�
   await field(page, 'token').fill(token);
   await button(page, 'Проверить введённое').click();
   await expect(page.getByText(/Проверка пройдена/)).toBeVisible();
+  await button(page, 'К списку подключений').click();
+  await button(page, 'Остаться').click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(field(page, 'token')).toHaveValue(token);
   expect(writes[0]?.postDataJSON()).toMatchObject({
     properties: { url: host },
     secrets: { token },
@@ -437,7 +443,7 @@ for (const [status, error] of [
   [409, 'version_conflict'],
   [428, 'if_match_required'],
 ] as const) {
-  test('@F32 ручной перенос после ' + status, async ({ page }) => {
+  test('@G02 № 087 @F32 ручной перенос после ' + status, async ({ page }) => {
     await session(page);
     const matches: string[] = [];
     let delayed: Route | undefined;
@@ -473,14 +479,22 @@ for (const [status, error] of [
     await expect(page.getByRole('heading', { name: 'Сравните изменения' })).toBeVisible();
     await expect(field(page, 'url')).toHaveValue(host);
     await button(page, 'Применить к новой ревизии').click();
+    await button(page, 'К списку подключений').click();
+    await button(page, 'Остаться').click();
+    await expect(field(page, 'url')).toHaveValue(host);
     expect(matches).toEqual(['"v1"']);
     await button(page, 'Сохранить').click();
     await expect.poll(() => matches).toEqual(['"v1"', '"v2"']);
     expect(server.properties.url).toBe(host);
+    await expect(page.getByText('Ревизия 3', { exact: false }).first()).toBeVisible();
+    await button(page, 'К списку подключений').click();
+    await expect(page).toHaveURL('/connections');
   });
 }
 
-test('@F32 после удаления последней строки открывается предыдущая страница', async ({ page }) => {
+test('@G02 № 087 @F32 после удаления последней строки открывается предыдущая страница', async ({
+  page,
+}) => {
   await detail(page);
   let total = 51;
   await page.route('**' + api + '*', (r) => {
@@ -507,6 +521,7 @@ test('@F32 после удаления последней строки откр�
   await page.goto('/connections');
   await button(page, 'Далее').click();
   await page.getByRole('link', { name: 'monitor' }).click();
+  await field(page, 'url').fill(host);
   await remove(page);
   await expect(page.getByText('Всего: 50')).toBeVisible();
   await expect(page.getByRole('link', { name: 'first' })).toBeVisible();
@@ -744,3 +759,106 @@ test('@R19 смена подключения и узла, закрытие ре�
   await expect(dialog).toHaveCount(0);
   await expect(page.getByText('hidden_table')).toHaveCount(0);
 });
+
+test('@G02 № 087 DemoHTTP защищает URL, заголовки и режим секрета до возврата к базе', async ({
+  page,
+}) => {
+  await detail(page);
+  await page.route('**' + api + '/' + id, (r) =>
+    r.fulfill({
+      json: { ...existing, name: 'DemoHTTP', kind: 'http', properties: { base_url: host } },
+      headers: { ETag: '"v1"' },
+    }),
+  );
+  await page.goto(card);
+  const back = button(page, 'К списку подключений');
+  const url = field(page, 'base_url');
+  await url.fill(host + '/new');
+  await back.click();
+  await button(page, 'Остаться').click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(url).toHaveValue(host + '/new');
+  await url.fill(host);
+  await expect(url).toHaveValue(host);
+  await button(page, 'Добавить заголовок').click();
+  await back.click();
+  await button(page, 'Остаться').click();
+  await button(page, 'Удалить заголовок 1').click();
+  const action = field(page, 'action.token');
+  await action.selectOption('clear');
+  await back.click();
+  await button(page, 'Остаться').click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await action.selectOption('keep');
+  await back.click();
+  await expect(page).toHaveURL('/connections');
+});
+
+test('@G02 № 087 имя нового подключения переживает отмену перехода и перезагрузки', async ({
+  page,
+}) => {
+  await detail(page);
+  await page.goto('/connections');
+  await page.getByRole('link', { name: 'Создать подключение' }).click();
+  const name = field(page, 'name');
+  await name.fill('DemoHTTP');
+  await accountLink(page, 'Пароль');
+  await button(page, 'Остаться').click();
+  const warning = page.waitForEvent('dialog');
+  await page.evaluate(() => setTimeout(() => location.reload(), 0));
+  const dialog = await warning;
+  expect(dialog.type()).toBe('beforeunload');
+  await dialog.dismiss();
+  await expect(name).toHaveValue('DemoHTTP');
+  await page.goBack();
+  await button(page, 'Уйти без сохранения').click();
+  await expect(page).toHaveURL('/connections');
+});
+
+test('@G02 № 087 незавершённое число защищено до очистки поля', async ({ page }) => {
+  await detail(page);
+  await page.goto('/connections/new');
+  const limit = field(page, 'max_conns');
+  const back = button(page, 'К списку подключений');
+  await limit.press('-');
+  await back.click();
+  await button(page, 'Остаться').click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await limit.press('End');
+  await limit.press('5');
+  await expect(limit).toHaveValue('-5');
+  await limit.press('Backspace');
+  await limit.press('Backspace');
+  await back.click();
+  await expect(page).toHaveURL('/connections');
+});
+
+for (const path of ['/connections/new', card]) {
+  test('@G02 № 087 повтор проверки сохраняет поля ' + path, async ({ page }) => {
+    await detail(page);
+    await page.goto(path);
+    const input = field(page, path === card ? 'url' : 'name');
+    const value = path === card ? host : 'DemoHTTP';
+    await input.fill(value);
+    await page.route('**/api/v1/auth/me', (r) => r.fulfill({ status: 503, json: {} }), {
+      times: 1,
+    });
+    await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+    await expect(input).toBeHidden();
+    if (path === card)
+      await page.route('**' + api + '/' + id, (r) =>
+        r.fulfill({ json: { ...existing, revision: 2 }, headers: { ETag: '"v2"' } }),
+      );
+    if (path === card)
+      await page.route('**' + api + '/' + id, (r) => r.fulfill({ status: 503, json: {} }), {
+        times: 1,
+      });
+    await button(page, 'Повторить проверку').click();
+    if (path === card) await button(page, 'Повторить загрузку').click();
+    await expect(input).toHaveValue(value);
+    if (path === card) {
+      await expect(button(page, 'Применить к новой ревизии')).toBeVisible();
+      await expect(button(page, 'Сохранить')).toBeDisabled();
+    }
+  });
+}

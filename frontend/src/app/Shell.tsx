@@ -31,7 +31,7 @@ import {
 import { Navigate, NavLink, useLocation, useNavigate } from 'react-router';
 import { can, useSessionState } from '../entities/session';
 import { useDraft, dirty } from '../entities/report-draft';
-import { Confirm } from '../shared/ui/Confirm';
+import { LeaveConfirm } from '../shared/ui/Confirm';
 import { DocumentPage } from './DocumentPage';
 import { UnsavedResourceContext } from '../shared/routes';
 import type { Me } from '../shared/api';
@@ -108,7 +108,19 @@ function SessionPage({
   const { draft, dispatch } = useDraft();
   const [resourceDirty] = useContext(UnsavedResourceContext);
   const reportDirty = draft && dirty(draft);
-  const [confirmLogout, setConfirmLogout] = useState(false);
+  const unsaved = !!(reportDirty || resourceDirty);
+  const [confirmLogout, setConfirmLogout] = useState<number>();
+  useEffect(() => {
+    if (confirmLogout !== version) return;
+    if (!unsaved && state.status === 'authenticated') {
+      setConfirmLogout(undefined);
+      return;
+    }
+    // При переходе по истории решение об уходе принимает DraftProvider.
+    const cancelLogout = () => setConfirmLogout(undefined);
+    window.addEventListener('popstate', cancelLogout);
+    return () => window.removeEventListener('popstate', cancelLogout);
+  }, [confirmLogout, version, unsaved, state.status]);
   const compact = useMediaQuery('(max-width: 960px)');
   const copyDraft = useRef<{ owner: string; id: string; name: string; comment: string } | null>(
     null,
@@ -186,6 +198,7 @@ function SessionPage({
   }
 
   const page = leaving === version ? 'leaving' : sessionPage(path, state);
+  const preserveForm = (page === 'checking' || page === 'unavailable') && version > 0;
   const [, , objectId, , outputId, , runId] = pathname.split('/');
   const reportPage =
     page === 'report' || page === 'edit_reports' || page === 'versions' || page === 'report_access';
@@ -242,19 +255,15 @@ function SessionPage({
 
   return (
     <>
-      {confirmLogout && (reportDirty || resourceDirty) && (
-        <Confirm
-          title="Выйти из кабинета?"
-          action="Выйти"
-          onCancel={() => setConfirmLogout(false)}
+      {confirmLogout === version && unsaved && (
+        <LeaveConfirm
+          resourceWithReport={reportDirty ? resourceDirty : undefined}
+          onCancel={() => setConfirmLogout(undefined)}
           onConfirm={() => {
-            setConfirmLogout(false);
+            setConfirmLogout(undefined);
             void endSession();
           }}
-        >
-          {reportDirty && <p>Несохранённые изменения отчёта будут потеряны.</p>}
-          {resourceDirty && <p>Несохранённые изменения {resourceDirty} будут потеряны.</p>}
-        </Confirm>
+        />
       )}
       <header className={page === 'login' ? styles.entryHeader : styles.header}>
         {title &&
@@ -297,7 +306,7 @@ function SessionPage({
             mode={mode}
             setMode={setMode}
             onLogout={() => {
-              if (reportDirty || resourceDirty) setConfirmLogout(true);
+              if (unsaved) setConfirmLogout(version);
               else void endSession();
             }}
           />
@@ -382,48 +391,39 @@ function SessionPage({
           )}
           {page === 'own_runs' &&
             (objectId ? <Run key={key} id={objectId} /> : <Journal key={key} />)}
-          {(page === 'connections' ||
-            (page === 'checking' && version > 0 && pathname.startsWith('/connections/'))) && (
+          {(page === 'connections' || (preserveForm && pathname.startsWith('/connections/'))) && (
             <Connections key={key} id={objectId} />
           )}
-          {(page === 'secrets' ||
-            (page === 'checking' && version > 0 && pathname.startsWith('/secrets/'))) && (
+          {(page === 'secrets' || (preserveForm && pathname.startsWith('/secrets/'))) && (
             <Secrets key={key} id={objectId} />
           )}
-          {(page === 'recipients' ||
-            ((page === 'checking' || page === 'unavailable') &&
-              version > 0 &&
-              pathname.startsWith('/recipients/'))) && <Recipients key={key} id={objectId} />}
-          {(page === 'crons' ||
-            ((page === 'checking' || page === 'unavailable') &&
-              version > 0 &&
-              pathname.startsWith('/crons/'))) && <Crons id={objectId} />}
-          {(page === 'alert-rules' ||
-            ((page === 'checking' || page === 'unavailable') &&
-              version > 0 &&
-              pathname.startsWith('/alert-rules/'))) && <AlertRules key={key} id={objectId} />}
-          {(page === 'users' ||
-            ((page === 'checking' || page === 'unavailable') &&
-              version > 0 &&
-              pathname.startsWith('/users/'))) && <Users key={key} id={objectId} />}
-          {(page === 'groups' ||
-            ((page === 'checking' || page === 'unavailable') &&
-              version > 0 &&
-              pathname.startsWith('/groups/'))) && <Groups key={key} id={objectId} />}
+          {(page === 'recipients' || (preserveForm && pathname.startsWith('/recipients/'))) && (
+            <Recipients key={key} id={objectId} />
+          )}
+          {(page === 'crons' || (preserveForm && pathname.startsWith('/crons/'))) && (
+            <Crons id={objectId} />
+          )}
+          {(page === 'alert-rules' || (preserveForm && pathname.startsWith('/alert-rules/'))) && (
+            <AlertRules key={key} id={objectId} />
+          )}
+          {(page === 'users' || (preserveForm && pathname.startsWith('/users/'))) && (
+            <Users key={key} id={objectId} />
+          )}
+          {(page === 'groups' || (preserveForm && pathname.startsWith('/groups/'))) && (
+            <Groups key={key} id={objectId} />
+          )}
           {(page === 'ldap-mappings' ||
-            ((page === 'checking' || page === 'unavailable') &&
-              version > 0 &&
-              pathname.startsWith('/ldap-mappings/'))) && <Mappings key={key} id={objectId} />}
+            (preserveForm && pathname.startsWith('/ldap-mappings/'))) && (
+            <Mappings key={key} id={objectId} />
+          )}
           {page === 'audit' && <Audit key={key} />}
           {page === 'system' && <System key={key} />}
-          {(page === 'chats' ||
-            ((page === 'checking' || page === 'unavailable') &&
-              version > 0 &&
-              pathname.startsWith('/chats/'))) && <Chats key={key} id={objectId} />}
-          {(page === 'scripts' ||
-            ((page === 'checking' || page === 'unavailable') &&
-              version > 0 &&
-              pathname.startsWith('/scripts/'))) && <Scripts key={key} id={objectId} />}
+          {(page === 'chats' || (preserveForm && pathname.startsWith('/chats/'))) && (
+            <Chats key={key} id={objectId} />
+          )}
+          {(page === 'scripts' || (preserveForm && pathname.startsWith('/scripts/'))) && (
+            <Scripts key={key} id={objectId} />
+          )}
           {page === 'catalog' && (
             <Catalog key={key} copyDraft={copyDraft} archived={path === '/reports?archived=true'} />
           )}
@@ -466,7 +466,7 @@ function SessionPage({
               }}
             />
           )}
-          {page === 'redirect' && state.status === 'authenticated' && (
+          {page === 'redirect' && !resourceDirty && state.status === 'authenticated' && (
             <Navigate
               to={sessionReturnPath(location?.returnTo, state.me) ?? '/reports'}
               state={pathname.startsWith('/connections') ? { connectionsDenied: true } : undefined}

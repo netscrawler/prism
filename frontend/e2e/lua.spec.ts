@@ -340,40 +340,60 @@ test('@F34 создание и удаление обновляют список 
   await graph();
 });
 
-test('@F34 переход назад и ссылка на другой отчёт защищают оба черновика', async ({ page }) => {
-  await open(page, {
-    nodes: [{ id: 'step', component: 'xf.lua', properties: { script_name: '' } }],
+for (const choice of ['назад', 'сохранить', 'уйти']) {
+  test('@F34 @G02 № 042 одно предупреждение для скрипта и отчёта · ' + choice, async ({ page }) => {
+    await open(page, {
+      nodes: [{ id: 'step', component: 'xf.lua', properties: { script_name: '' } }],
+    });
+    await session(page, 'admin');
+    await page.reload();
+    await button(page, 'Схема').click();
+    await button(page, 'Выбрать step').click();
+    await page.getByLabel('Скрипт библиотеки').selectOption(script.name);
+    await page
+      .getByRole('region', { name: 'Свойства компонента' })
+      .getByRole('link', { name: 'Библиотека Lua' })
+      .click();
+    await page.getByRole('link', { name: script.name, exact: true }).click();
+    const field = page.getByLabel('Код Lua', { exact: true });
+    await field.fill('return 42');
+    const dialog = page.getByRole('dialog');
+    await page.goBack();
+    await dialog.getByText('Остаться').click();
+    const losses = 'Вы потеряете правки скрипта и черновик отчёта.';
+    if (choice === 'назад') {
+      await accountAction(page, 'Выйти');
+      await expect(dialog).toContainText(losses);
+      await dialog.getByText('Остаться').click();
+    }
+    const report = page.getByRole('link', { name: 'Продажи', exact: true });
+    await report.click();
+    await expect(dialog).toContainText(losses);
+    const save = dialog.getByRole('button', { name: /без сохранения .*к сохранению отчёта/i });
+    await expect(save).toBeVisible();
+    if (choice === 'сохранить') {
+      await save.click();
+      await expect(page.getByText('Сохранить версию', { exact: true })).toBeVisible();
+      return;
+    }
+    if (choice === 'уйти') {
+      await dialog.getByText('Уйти без сохранения', { exact: true }).click();
+      await expect(page).toHaveURL(new RegExp('/reports/' + script.usage[0]!.report_id));
+      await expect(dialog).toHaveCount(0);
+      return;
+    }
+    await dialog.getByText('Остаться').click();
+    await expect(report).toBeFocused();
+    await expect(field).toHaveValue('return 42');
+    await page.goBack();
+    await expect(save).toHaveCount(0);
+    await dialog.getByText('Уйти без сохранения', { exact: true }).click();
+    await expect(page).toHaveURL(/\/scripts$/);
+    await page.goBack();
+    await expect(button(page, 'Выбрать step')).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.getByLabel('Скрипт библиотеки')).toHaveValue(script.name);
   });
-  await session(page, 'admin');
-  await page.reload();
-  await button(page, 'Схема').click();
-  await button(page, 'Выбрать step').click();
-  await page.getByLabel('Скрипт библиотеки').selectOption(script.name);
-  await page
-    .getByRole('region', { name: 'Свойства компонента' })
-    .getByRole('link', { name: 'Библиотека Lua' })
-    .click();
-  await page.getByRole('link', { name: script.name, exact: true }).click();
-  const field = page.getByLabel('Код Lua', { exact: true });
-  await field.fill('return 42');
-  const dialog = page.getByRole('dialog');
-  await page.goBack();
-  await expect(dialog).toContainText('изменения скрипта');
-  await dialog.getByText('Отмена').click();
-  await page.getByRole('link', { name: 'Продажи', exact: true }).click();
-  await expect(dialog).toContainText('изменения скрипта');
-  await dialog.getByText('Отбросить', { exact: true }).click();
-  await expect(dialog).toContainText('изменения отчёта');
-  await dialog.getByText('Отмена').click();
-  await expect(field).toHaveValue('return 42');
-  await page.goBack();
-  await expect(dialog).toContainText('изменения скрипта');
-  await dialog.getByText('Отбросить', { exact: true }).click();
-  await expect(page).toHaveURL(/\/scripts$/);
-  await page.goBack();
-  await expect(button(page, 'Выбрать step')).toHaveAttribute('aria-pressed', 'true');
-  await expect(page.getByLabel('Скрипт библиотеки')).toHaveValue(script.name);
-});
+}
 
 test('@F34 конфликт удаления без локальных правок принимает свежий код и ETag', async ({
   page,

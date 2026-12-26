@@ -1,20 +1,37 @@
 import { useLayoutEffect, useId, useRef, type ReactNode } from 'react';
 import styles from './Confirm.module.css';
 
+type Actions = {
+  secondary?: ReactNode;
+  onCancel: () => void;
+  onConfirm: () => void;
+};
+
+export function LeaveConfirm({
+  resourceWithReport,
+  ...props
+}: Actions & { resourceWithReport?: string }) {
+  return (
+    <Confirm title="Уйти без сохранения?" action="Уйти без сохранения" cancel="Остаться" {...props}>
+      <p>Несохранённые изменения будут потеряны.</p>
+      {resourceWithReport && <p>Вы потеряете правки {resourceWithReport} и черновик отчёта.</p>}
+    </Confirm>
+  );
+}
+
 export function Confirm({
   title,
   children,
   action,
+  cancel = 'Отмена',
   secondary,
   onCancel,
   onConfirm,
-}: {
+}: Actions & {
   title: string;
   children: ReactNode;
   action: string;
-  secondary?: ReactNode;
-  onCancel: () => void;
-  onConfirm: () => void;
+  cancel?: string;
 }) {
   const id = useId();
   const dialog = useRef<HTMLDialogElement>(null);
@@ -40,7 +57,7 @@ export function Confirm({
       <div id={id + '-detail'}>{children}</div>
       <div className={styles.actions}>
         <button type="button" onClick={onCancel}>
-          Отмена
+          {cancel}
         </button>
         {secondary}
         <button

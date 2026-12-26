@@ -1,4 +1,5 @@
 import { useRef, useState } from 'react';
+import { useUnsavedForm } from '../../../shared/routes';
 import { SecretField } from '../../../shared/ui/SecretField';
 import styles from '../../../shared/ui/ResourceForm.module.css';
 import type { Failure } from '../api/secrets';
@@ -30,6 +31,11 @@ function serverErrors(failure?: Failure) {
 
 export function SecretForm({ host, busy, blocked, failure, onChange, onSubmit }: Props) {
   const form = useRef<HTMLFormElement>(null);
+  const refresh = useUnsavedForm(form, 'секрета', (element) =>
+    Array.from(element.querySelectorAll('input')).some(
+      (input) => input.value !== (input.name === 'host' ? (host ?? '') : ''),
+    ),
+  );
   const [local, setLocal] = useState<Issues>({});
   const errors = { ...local, ...serverErrors(failure) };
   const create = host === undefined;
@@ -41,6 +47,7 @@ export function SecretForm({ host, busy, blocked, failure, onChange, onSubmit }:
       noValidate
       onChange={(event) => {
         if (!(event.target instanceof HTMLInputElement)) return;
+        refresh();
         const key = event.target.name as keyof Issues;
         if (local[key]) {
           const remaining = { ...local };

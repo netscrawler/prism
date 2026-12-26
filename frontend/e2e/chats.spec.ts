@@ -158,7 +158,7 @@ for (const status of [409, 428]) {
     await page.goto('/chats/' + id);
     await page.getByLabel('Название').fill('Новое');
     await page.getByRole('button', { name: 'К чатам' }).click();
-    await page.getByRole('button', { name: 'Отмена' }).click();
+    await page.getByRole('button', { name: 'Остаться' }).click();
     const save = page.getByRole('button', { name: 'Сохранить' });
     await save.click();
     await page.getByRole('button', { name: 'Перенести изменения' }).click();

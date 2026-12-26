@@ -1,8 +1,10 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowLeft, CircleAlert, LoaderCircle, Trash2 } from 'lucide-react';
 import { useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import { Link, useLocation, useNavigate, useNavigationType } from 'react-router';
 import { useSessionState } from '../../../entities/session';
+import { isTemporaryReadError } from '../../../shared/api';
 import { linkTo } from '../../../shared/routes';
 import { CommandError } from '../../../shared/ui/CommandError';
 import { Confirm } from '../../../shared/ui/Confirm';
@@ -28,10 +30,12 @@ export function SecretCard({ id, admin }: { id: string; admin: boolean }) {
   const client = useQueryClient();
   const mounted = useRef<HTMLDivElement>(null);
   const create = id === 'new';
+  const [deleted, setDeleted] = useState(false);
   const [confirm, setConfirm] = useState(false);
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<Failure>();
-  const [before, setBefore] = useState<Target>();
+  const [conflict, setConflict] = useState<Target>();
+  const [editing, setEditing] = useState<Target>();
   const [unknown, setUnknown] = useState('');
   const [success, setSuccess] = useState(
     navigation === 'REPLACE' && state?.created ? 'Секрет создан.' : '',
@@ -40,7 +44,7 @@ export function SecretCard({ id, admin }: { id: string; admin: boolean }) {
   const detail = useQuery({
     queryKey: detailKey,
     queryFn: ({ signal }) => readSecret(id, signal),
-    enabled: active && !create,
+    enabled: (query) => active && !create && !query.state.error,
     retry: false,
     gcTime: 0,
     staleTime: Infinity,
@@ -53,8 +57,11 @@ export function SecretCard({ id, admin }: { id: string; admin: boolean }) {
     gcTime: 0,
     staleTime: Infinity,
   });
+  // При сбое проверки сессии кеш очищается, а ввод относится к прежней ревизии.
   const target = detail.data;
-  const secret = target?.secret;
+  const before = conflict ?? (editing?.etag !== target?.etag ? editing : undefined);
+  const secret =
+    detail.error && !isTemporaryReadError(detail.error) ? undefined : (target ?? editing)?.secret;
   const error = detail.error ?? lookup.error;
   const pending = busy || detail.isFetching || lookup.isFetching;
   const blocked = !!before || !!error;
@@ -75,14 +82,18 @@ export function SecretCard({ id, admin }: { id: string; admin: boolean }) {
       const updated = input ? await writeSecret(input, target) : await removeSecret(target!);
       refreshReferences();
       if (!mounted.current) return;
-      if (!updated) void back();
-      else if (create)
+      if (!updated) {
+        // Снять защиту удалённой формы до перехода по истории.
+        flushSync(() => setDeleted(true));
+        void back();
+      } else if (create)
         void navigate(linkTo('/secrets/:id', { id: updated.id }), {
           replace: true,
           state: { fromSecrets: state?.fromSecrets, created: true },
         });
       else {
         setSuccess('Секрет заменён.');
+        setEditing(undefined);
         await client.resetQueries({ queryKey: detailKey });
       }
     } catch (reason) {
@@ -93,7 +104,7 @@ export function SecretCard({ id, admin }: { id: string; admin: boolean }) {
       setFailure(problem);
       if (uncertain && input && 'name' in input) setUnknown(input.name);
       if (target && (uncertain || problem.error === 'version_conflict' || problem.status === 428)) {
-        setBefore(target);
+        setConflict(target);
         await client.invalidateQueries({ queryKey: detailKey });
       }
     } finally {
@@ -101,6 +112,7 @@ export function SecretCard({ id, admin }: { id: string; admin: boolean }) {
     }
   }
 
+  if (deleted) return null;
   return (
     <div ref={mounted}>
       <header className={styles.row}>
@@ -166,7 +178,8 @@ export function SecretCard({ id, admin }: { id: string; admin: boolean }) {
                 <p>Сверьте хост в форме. Перенос сохранит ваш ввод без отправки на сервер.</p>
                 <button
                   onClick={() => {
-                    setBefore(undefined);
+                    setConflict(undefined);
+                    setEditing(target);
                     setFailure(undefined);
                   }}
                 >
@@ -181,6 +194,7 @@ export function SecretCard({ id, admin }: { id: string; admin: boolean }) {
                 blocked={blocked}
                 failure={failure}
                 onChange={(field) => {
+                  if (!before) setEditing(target);
                   if (field === 'name') setUnknown('');
                   setSuccess('');
                   if (before || !failure) return;

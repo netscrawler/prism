@@ -6,6 +6,7 @@ import type {
   EditorDictionaries,
   FieldError,
 } from '../../../shared/api';
+import { useUnsavedForm } from '../../../shared/routes';
 import {
   connectionFields,
   connectionInput,
@@ -151,6 +152,30 @@ export function ConnectionForm({
   const secrets: Record<string, boolean> = connection?.secrets ?? {};
   const grafana = dictionaries.connections.filter((c) => c.kind === 'grafana').map((c) => c.name);
   const formRef = useRef<HTMLFormElement>(null);
+  const refresh = useUnsavedForm(formRef, 'подключения', (form) => {
+    if (kind !== (connection?.kind ?? 'postgres')) return true;
+    if (!connection && form.querySelector<HTMLInputElement>('[name=name]')?.value) return true;
+    return (
+      controls?.some(({ path, type, secret, value }) => {
+        if (type === 'object') {
+          const headers = Object.entries(connection?.properties.headers ?? {});
+          const names = form.querySelectorAll<HTMLInputElement>('[name=headerName]');
+          const values = form.querySelectorAll<HTMLInputElement>('[name=headerValue]');
+          return (
+            headers.length !== names.length ||
+            headers.some(([name, text], i) => names[i]?.value !== name || values[i]?.value !== text)
+          );
+        }
+        const secretAction = secret && !!connection;
+        const field = form.elements.namedItem(secretAction ? 'action.' + path : path);
+        if (field instanceof HTMLInputElement && field.validity.badInput) return true;
+        return (
+          (field instanceof HTMLInputElement || field instanceof HTMLSelectElement) &&
+          field.value !== (secretAction ? 'keep' : value)
+        );
+      }) ?? false
+    );
+  });
   const invalid = fields.map((f) =>
     (f.path || f.field || '')
       .replace(/^\//, '')
@@ -160,6 +185,7 @@ export function ConnectionForm({
       .replaceAll('~0', '~'),
   );
   function changed(path: string) {
+    refresh();
     function affected(key?: string) {
       if (path === 'kind') return key !== 'name';
       return key === path || (key === 'headers' && path.startsWith('headers.'));
@@ -242,6 +268,8 @@ export function ConnectionForm({
             {...props}
             type={type === 'integer' ? 'number' : 'text'}
             placeholder={defaults[path]}
+            // Для одного минуса value остаётся пустым, и React не вызывает onChange.
+            onInput={type === 'integer' ? refresh : undefined}
             onChange={path === 'JiraHost' ? (e) => setJiraHost(e.target.value) : undefined}
           />
         )}

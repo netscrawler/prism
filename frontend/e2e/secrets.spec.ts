@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { accountAction } from './account-menu';
 import { button } from './graph-fixture';
 
 const id = '00000000-0000-4000-8000-000000000002';
@@ -241,7 +242,7 @@ for (const [status, error] of [
   [428, 'if_match_required'],
 ] as const) {
   test(
-    '@F33 перенос на новую ревизию после ' + status + ' требует повторной команды',
+    '@G02 № 087 @F33 перенос на новую ревизию после ' + status + ' требует повторной команды',
     async ({ page }) => {
       await session(page);
       const matches: string[] = [];
@@ -268,6 +269,9 @@ for (const [status, error] of [
       await expect(field(page, 'host')).toHaveValue('new.example');
       await expect(field(page, 'value')).toHaveValue(marker);
       await button(page, 'Перенести изменения').click();
+      await button(page, 'К секретам').click();
+      await button(page, 'Остаться').click();
+      await expect(field(page, 'value')).toHaveValue(marker);
       expect(matches).toEqual(['"v1"']);
       await button(page, 'Заменить').click();
       await expect(field(page, 'value')).toHaveValue('');
@@ -276,7 +280,7 @@ for (const [status, error] of [
   );
 }
 
-test('@F33 удаление после снятия зависимостей возвращает на предыдущую страницу', async ({
+test('@G02 № 087 @F33 удаление после снятия зависимостей возвращает на предыдущую страницу', async ({
   page,
 }) => {
   await session(page);
@@ -324,18 +328,22 @@ test('@F33 удаление после снятия зависимостей в�
     await expect(dialog.getByRole('button', { name: 'Отмена' })).toBeFocused();
     await button(page, 'Удалить секрет').click();
   }
+  await field(page, 'value').fill(marker);
   await remove();
   await expect(page.locator('a[href="/reports/' + report + '/edit"]')).toBeVisible();
   await expect(page.locator('a[href="/runs/' + run + '"]')).toBeVisible();
   await expect(page.locator('main')).toContainText(/не все|неполный/);
   expect(deletes).toBe(1);
+  await expect(field(page, 'value')).toHaveValue(marker);
   await remove();
   await expect(page).toHaveURL('/secrets');
   await expect(page.getByRole('link', { name: 'first' })).toBeVisible();
   expect(deletes).toBe(2);
 });
 
-test('@F33 возврат по истории и отзыв роли не восстанавливают секрет', async ({ page }) => {
+test('@G02 № 087 @F33 возврат по истории и отзыв роли не восстанавливают секрет', async ({
+  page,
+}) => {
   await session(page);
   await page.route('**' + api + '*', (r) => r.fulfill({ json: { items: [secret], total: 1 } }));
   await page.route('**' + api + '/' + id, (r) =>
@@ -352,14 +360,18 @@ test('@F33 возврат по истории и отзыв роли не вос
   await expect(field(page, 'value')).toHaveValue('');
   await field(page, 'value').fill(marker);
   await page.goBack();
+  await button(page, 'Уйти без сохранения').click();
   await expect(page.getByRole('searchbox')).toBeVisible();
   await checkClosed(page);
   await page.goForward();
   await expect(field(page, 'value')).toHaveValue('');
   await field(page, 'value').fill(marker);
+  await button(page, 'К секретам').click();
+  await expect(button(page, 'Остаться')).toBeFocused();
   await session(page, 'editor');
   await page.evaluate(() => window.dispatchEvent(new Event('focus')));
   await expect(page.locator('input[type=password]')).toHaveCount(0);
+  await expect(page.getByRole('dialog')).toHaveCount(0);
   await expect(page.locator('main')).toContainText('sales_http');
   await checkClosed(page);
 });
@@ -417,3 +429,113 @@ for (const status of [201, 503]) {
     expect(writes).toBe(1);
   });
 }
+
+test('@G02 № 087 уход из новой формы секрета с частичным вводом', async ({ page }) => {
+  await session(page);
+  await page.route('**' + api + '?*', (r) => r.fulfill({ json: { items: [], total: 0 } }));
+  await page.goto('/secrets/new');
+  await field(page, 'name').fill(secret.name);
+  await field(page, 'host').fill(secret.host);
+  await button(page, 'К секретам').click();
+  await button(page, 'Остаться').click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(field(page, 'name')).toHaveValue(secret.name);
+  await expect(field(page, 'host')).toHaveValue(secret.host);
+  await field(page, 'name').fill('');
+  await field(page, 'host').fill('');
+  await field(page, 'value').fill(marker);
+  await button(page, 'К секретам').click();
+  await expect(page.getByRole('dialog')).toBeVisible();
+  await expect(page.getByRole('dialog')).not.toContainText(marker);
+  await button(page, 'Уйти без сохранения').click();
+  await expect(page).toHaveURL('/secrets');
+  await expect(page.getByRole('searchbox')).toBeVisible();
+  await checkClosed(page);
+});
+
+test('@G02 № 042 переход назад заменяет запрос выхода и не завершает сеанс', async ({ page }) => {
+  await session(page);
+  await page.route('**' + api + '?*', (r) => r.fulfill({ json: { items: [], total: 0 } }));
+  await page.goto('/secrets');
+  await page.getByRole('link', { name: 'Создать секрет' }).click();
+  await field(page, 'name').fill(secret.name);
+  await accountAction(page, 'Выйти');
+  await expect(button(page, 'Остаться')).toBeFocused();
+  await page.goBack();
+  await page.keyboard.press('Escape');
+  await expect(page.locator('dialog[open]')).toHaveCount(0);
+  await expect(field(page, 'name')).toHaveValue(secret.name);
+});
+
+test('@G02 № 087 сбой проверки сессии скрывает форму и сохраняет ввод при повторе', async ({
+  page,
+}) => {
+  await session(page);
+  await page.goto('/secrets/new');
+  const name = field(page, 'name');
+  await name.fill(secret.name);
+  await page.route('**/api/v1/auth/me', (r) => r.fulfill({ status: 503, json: {} }), { times: 1 });
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await expect(name).toBeHidden();
+  await button(page, 'Повторить проверку').click();
+  await expect(name).toHaveValue(secret.name);
+  await button(page, 'К секретам').click();
+  await expect(button(page, 'Остаться')).toBeFocused();
+});
+
+test('@G02 № 087 повтор проверки сохраняет замену, запись отменяет запрос выхода', async ({
+  page,
+}) => {
+  await session(page);
+  let release!: () => void;
+  const wait = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route('**' + api + '/' + id, async (r) => {
+    if (r.request().method() === 'PUT') await wait;
+    await r.fulfill({ json: secret, headers: { ETag: '"v1"' } });
+  });
+  await page.goto(card);
+  const input = field(page, 'value');
+  await input.fill(marker);
+  await page.route('**/api/v1/auth/me', (r) => r.fulfill({ status: 503, json: {} }), { times: 1 });
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await page.route('**' + api + '/' + id, (r) => r.fulfill({ status: 503, json: {} }), {
+    times: 1,
+  });
+  await button(page, 'Повторить проверку').click();
+  await button(page, 'Повторить загрузку').click();
+  await expect(input).toHaveValue(marker);
+  await button(page, 'Заменить').click();
+  await accountAction(page, 'Выйти');
+  await expect(button(page, 'Остаться')).toBeFocused();
+  release();
+  await expect(input).toHaveValue('');
+  await input.fill('next');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await button(page, 'К секретам').click();
+  await button(page, 'Остаться').click();
+  await expect(input).toHaveValue('next');
+});
+
+test('@G02 № 087 отказ чтения не повторяется после проверки прежней роли', async ({ page }) => {
+  await session(page);
+  let reads = 0;
+  await page.route('**' + api + '/' + id, (r) => {
+    reads++;
+    if (reads === 2) return r.fulfill({ status: 403, json: { error: 'forbidden' } });
+    return r.fulfill({ json: secret, headers: { ETag: '"v1"' } });
+  });
+  await page.goto(card);
+  await field(page, 'value').fill(marker);
+  await page.route('**/api/v1/auth/me', (r) => r.fulfill({ status: 503, json: {} }), { times: 1 });
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await button(page, 'Повторить проверку').click();
+  await expect(
+    page.getByText('Недостаточно прав для этого действия.', { exact: true }).first(),
+  ).toBeVisible();
+  await expect(field(page, 'value')).toHaveCount(0);
+  await button(page, 'Повторить загрузку').click();
+  await expect(field(page, 'value')).toHaveValue('');
+  expect(reads).toBe(3);
+});

@@ -1,10 +1,25 @@
-import { createContext } from 'react';
+import { createContext, useContext, useLayoutEffect, useReducer, type RefObject } from 'react';
 import { generatePath, matchPath } from 'react-router';
 
 export const UnsavedResourceContext = createContext<[string, (resource: string) => void]>([
   '',
   () => {},
 ]);
+
+// В неконтролируемых формах сверяем поля после отрисовки, включая добавленные и удалённые строки.
+export function useUnsavedForm(
+  form: RefObject<HTMLFormElement | null>,
+  resource: string,
+  changed: (form: HTMLFormElement) => boolean,
+) {
+  const [, setResource] = useContext(UnsavedResourceContext);
+  const [, refresh] = useReducer((n: number) => n + 1, 0);
+  useLayoutEffect(() => {
+    setResource(form.current && changed(form.current) ? resource : '');
+  });
+  useLayoutEffect(() => () => setResource(''), [setResource]);
+  return refresh;
+}
 
 const sections = [
   'connections',

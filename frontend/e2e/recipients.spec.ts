@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { accountAction } from './account-menu';
 import { id, session } from './lua-fixture';
 
 const api = '**/api/v1/recipients';
@@ -711,7 +712,7 @@ for (const status of [409, 428]) {
     const path = page.getByLabel('Путь SMB');
     await path.fill('/mine');
     await page.getByRole('button', { name: 'К получателям' }).click();
-    await page.getByRole('dialog').getByRole('button', { name: 'Отмена' }).click();
+    await page.getByRole('dialog').getByRole('button', { name: 'Остаться' }).click();
     const save = page.getByRole('button', { name: 'Сохранить', exact: true });
     await save.click();
     await expect(page.getByText(/\/server/).first()).toBeVisible();
@@ -879,4 +880,43 @@ test('@F36 после PUT повтор чтения снимает отказ б
   await expect(page.getByText(/Недостаточно прав/)).toHaveCount(0);
   await expect(page.getByLabel('Путь SMB')).toHaveValue('/new');
   expect(writes).toBe(1);
+});
+
+test('@G02 № 041 уход с формы получателя в обеих темах', async ({ page }) => {
+  await create(page);
+  const input = page.getByLabel('Имя');
+  const longName = name.repeat(20);
+  await input.fill(longName);
+  const back = page.getByRole('button', { name: 'К получателям' });
+  const dialog = page.getByRole('dialog');
+  for (const theme of ['Тёмная', 'Светлая'] as const) {
+    await page.setViewportSize({ width: 1280, height: 720 });
+    await accountAction(page, theme);
+    await page.setViewportSize({ width: 360, height: 800 });
+    await back.press('Enter');
+    await expect(dialog).toBeVisible();
+    const layout = await dialog.evaluate((el) => {
+      const heading = el.querySelector('h3')!;
+      const detail = heading.nextElementSibling!;
+      const actions = detail.nextElementSibling!;
+      const body = detail.firstElementChild ?? detail;
+      const title = heading.getBoundingClientRect();
+      const text = body.getBoundingClientRect();
+      return {
+        aligned:
+          title.left + parseFloat(getComputedStyle(heading).paddingLeft) === text.left &&
+          text.left ===
+            actions.getBoundingClientRect().left +
+              parseFloat(getComputedStyle(actions).paddingLeft),
+        spaced: title.bottom < text.top && text.bottom < actions.getBoundingClientRect().top,
+        fits: el.scrollWidth <= el.clientWidth,
+      };
+    });
+    expect(layout).toEqual({ aligned: true, spaced: true, fits: true });
+    await expect(dialog).toHaveAccessibleName('Уйти без сохранения?');
+    await expect(dialog.getByRole('button', { name: 'Остаться' })).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(back).toBeFocused();
+    await expect(input).toHaveValue(longName);
+  }
 });

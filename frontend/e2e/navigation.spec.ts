@@ -177,7 +177,7 @@ test('@F06 модуль профиля не нужен для ввода пар�
   expect(profileRequests).toEqual([]);
 });
 
-test('@R01 возврат фокуса и клики вне команд сохраняют раздел', async ({ page }) => {
+test('@R01 @G02 № 042 возврат фокуса и клики вне команд сохраняют раздел', async ({ page }) => {
   await page.route('**/api/v1/auth/me', (r) => r.fulfill({ json: { ...editor, role: 'admin' } }));
   await page.setViewportSize({ width: 1338, height: 1040 });
   const id = '00000000-0000-4000-8000-000000000002';
@@ -225,7 +225,9 @@ test('@R01 возврат фокуса и клики вне команд сох�
       await page.mouse.dblclick(850, 760);
       if (dirty) {
         await accountAction(page, 'Выйти');
-        await page.getByRole('button', { name: 'Отмена', exact: true }).dblclick();
+        const dialog = page.getByRole('dialog', { name: 'Уйти без сохранения?' });
+        await expect(dialog).toHaveAccessibleDescription('Несохранённые изменения будут потеряны.');
+        await dialog.getByRole('button', { name: 'Остаться' }).dblclick();
         await expect(page.getByRole('dialog')).toHaveCount(0);
       }
       await expect(page).toHaveURL(new RegExp('/' + path + '$'));

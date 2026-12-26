@@ -17,7 +17,7 @@ import {
 } from '../../entities/report-draft';
 import { can, useSessionState } from '../../entities/session';
 import { isReportPath, routePattern, linkTo, UnsavedResourceContext } from '../../shared/routes';
-import { Confirm } from '../../shared/ui/Confirm';
+import { LeaveConfirm } from '../../shared/ui/Confirm';
 
 const initialLayout: LayoutSelection = { output: '' };
 
@@ -46,11 +46,7 @@ export function DraftProvider({ children }: PropsWithChildren) {
     can(state.me, 'edit_reports') &&
     state.me.id === stored?.owner;
   const draft = allowed ? stored : null;
-  const current = useRef({ draft, version });
-  useLayoutEffect(() => {
-    current.current = { draft, version };
-    if (!draft && state.status !== 'checking') requestSave(0);
-  }, [draft, version, state.status]);
+  const current = useRef({ draft, version, resourceDirty: '' });
   const editorPath = draft?.base.id
     ? linkTo('/reports/:id/edit', { id: draft.base.id })
     : '/reports/new';
@@ -60,7 +56,7 @@ export function DraftProvider({ children }: PropsWithChildren) {
   }, [revoked, stored]);
   const resourceState = useState('');
   const [resourceDirty] = resourceState;
-  const [discardResource, setDiscardResource] = useState(false);
+  const openingSave = useRef(false);
   const reportDirty = stored && dirty(stored);
   const unsaved = resourceDirty || reportDirty;
   useEffect(() => {
@@ -80,9 +76,8 @@ export function DraftProvider({ children }: PropsWithChildren) {
     if (next !== '/reports/new' && next !== '/reports/:id/edit') return false;
     return pathname !== (id ? linkTo('/reports/:id/edit', { id }) : '/reports/new');
   }
-  const askResource = !!resourceDirty && !discardResource;
   const blocker = useBlocker(({ nextLocation, historyAction }) => {
-    if (nextLocation.pathname === '/login') return false;
+    if (nextLocation.pathname === '/login' || openingSave.current) return false;
     const created =
       historyAction === 'REPLACE' &&
       (pathname === '/scripts/new' ||
@@ -91,18 +86,25 @@ export function DraftProvider({ children }: PropsWithChildren) {
         pathname === '/users/new' ||
         pathname === '/groups/new' ||
         pathname === '/ldap-mappings/new' ||
+        pathname === '/connections/new' ||
+        pathname === '/secrets/new' ||
         pathname === '/recipients/new') &&
       nextLocation.state?.created;
     return (
-      (askResource && !created) ||
+      (!!current.current.resourceDirty && !created) ||
       leavesReport(nextLocation.pathname, current.current.draft?.base.id)
     );
   });
   const askReport = blocker.state === 'blocked' && leavesReport(blocker.location.pathname);
-  useEffect(() => {
-    if (blocker.state !== 'blocked') setDiscardResource(false);
-    else if (!askResource && !askReport) blocker.proceed();
-  }, [blocker, askResource, askReport]);
+  useLayoutEffect(() => {
+    if (
+      blocker.state === 'blocked' &&
+      (current.current.version !== version || (!resourceDirty && !askReport))
+    )
+      blocker.reset();
+    current.current = { draft, version, resourceDirty };
+    if (!draft && state.status !== 'checking') requestSave(0);
+  }, [blocker, resourceDirty, askReport, draft, version, state.status]);
   return (
     <DraftContext.Provider
       value={{
@@ -142,40 +144,36 @@ export function DraftProvider({ children }: PropsWithChildren) {
       <UnsavedResourceContext.Provider value={resourceState}>
         {children}
       </UnsavedResourceContext.Provider>
-      {askResource && blocker.state === 'blocked' && (
-        <Confirm
-          title={'Отбросить изменения ' + resourceDirty + '?'}
-          action="Отбросить"
-          onConfirm={() => setDiscardResource(true)}
-          onCancel={blocker.reset}
-        >
-          При переходе несохранённые изменения {resourceDirty} будут потеряны.
-        </Confirm>
-      )}
-      {!askResource && askReport && draft && blocker.state === 'blocked' && (
-        <Confirm
-          title="Отбросить изменения отчёта?"
-          action="Отбросить"
+      {blocker.state === 'blocked' && (resourceDirty || (askReport && draft)) && (
+        <LeaveConfirm
+          resourceWithReport={askReport ? resourceDirty : undefined}
           secondary={
-            <button
-              type="button"
-              onClick={() => {
-                blocker.reset();
-                requestSave(1);
-                if (pathname !== editorPath) void navigate(editorPath);
-              }}
-            >
-              Сохранить
-            </button>
+            askReport &&
+            draft && (
+              <button
+                type="button"
+                onClick={() => {
+                  blocker.reset();
+                  requestSave(1);
+                  if (pathname !== editorPath) {
+                    openingSave.current = true;
+                    void navigate(editorPath);
+                    openingSave.current = false;
+                  }
+                }}
+              >
+                {resourceDirty
+                  ? 'Уйти без сохранения ' + resourceDirty + ' и перейти к сохранению отчёта'
+                  : 'Сохранить'}
+              </button>
+            )
           }
-          onCancel={() => {
-            blocker.reset();
-            setDiscardResource(false);
+          onCancel={blocker.reset}
+          onConfirm={() => {
+            if (askReport) dispatch({ type: 'clear' });
+            blocker.proceed();
           }}
-          onConfirm={() => dispatch({ type: 'clear' })}
-        >
-          <p>Если продолжить, несохранённые правки отчёта будут потеряны.</p>
-        </Confirm>
+        />
       )}
     </DraftContext.Provider>
   );
