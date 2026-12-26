@@ -226,6 +226,7 @@ test('@F43 конфликт двух вкладок, ручной перенос
   const other = await context.newPage();
   const group = { id, name: 'Север', revision: 1, created_at: '2026-01-01T10:00:00Z' };
   const writes: string[] = [];
+  await context.route('**/api/v1/users?*', (r) => r.fulfill({ json: { items: [], total: 0 } }));
   await context.route('**/api/v1/groups/' + id, (route) => {
     const request = route.request();
     const etag = '"v' + group.revision + '"';

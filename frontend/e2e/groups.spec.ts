@@ -23,7 +23,7 @@ async function confirmDelete(page: Page) {
   await page.getByRole('dialog').getByRole('button', { name: 'Удалить группу' }).click();
 }
 
-test('@F40 назначения переживают смену регистра, удаление отзывает последний доступ', async ({
+test('@G13 № 064 @F40 назначения переживают смену регистра, удаление отзывает последний доступ', async ({
   page,
   context,
 }) => {
@@ -56,6 +56,7 @@ test('@F40 назначения переживают смену регистра
   };
   let items: (typeof group)[] = [];
   let deletes = 0;
+  await page.route(api + '?purpose=alert', (r) => r.fulfill({ json: { items } }));
   await page.route(api, (r) => {
     if (r.request().method() === 'GET') return r.fulfill({ json: { items } });
     expect(r.request().method()).toBe('POST');

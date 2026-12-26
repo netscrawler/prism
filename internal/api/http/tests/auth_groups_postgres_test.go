@@ -11,6 +11,7 @@ import (
 	http2 "prism/internal/api/http"
 	"prism/internal/api/http/dto"
 	"prism/internal/api/http/handlers"
+	"prism/internal/audit"
 	"prism/internal/auth"
 	"prism/internal/pkg/httplib"
 	"prism/internal/testpostgres"
@@ -47,6 +48,12 @@ func newAuthCall(
 
 	deps.Groups = handlers.NewGroupsHandler(auth.NewGroups(pool), maxBody, log)
 	deps.Sessions = auth.NewSessions(pool)
+	deps.Users = handlers.NewUsersHandler(
+		auth.NewAdmin(pool),
+		deps.Sessions,
+		maxBody,
+		log,
+	)
 	deps.Auth = handlers.NewAuthHandler(
 		auth.NewLogin(pool),
 		deps.Sessions,
@@ -331,16 +338,16 @@ func TestPostgresGroupDescription(t *testing.T) {
 	)
 	require.Contains(t, rec.Body.String(), `"description":"daily"`)
 
-	var audit string
+	var auditDetails string
 
 	require.NoError(
 		t,
 		pool.QueryRow(ctx, `
 			select details::text from audit_events
 			where action='group.update' and object_key='Sales'
-		`).Scan(&audit),
+		`).Scan(&auditDetails),
 	)
-	require.JSONEq(t, `{"description_changed":true}`, audit)
+	require.JSONEq(t, `{"description_changed":true}`, auditDetails)
 
 	client.etag = rec.Header().Get(httplib.HeaderETag)
 
@@ -401,4 +408,114 @@ func TestPostgresGroupDescription(t *testing.T) {
 		http.StatusOK,
 	)
 	require.Contains(t, rec.Body.String(), `"description":""`)
+
+	t.Run("G13ObjectOwnerCannotPromoteSelf", func(t *testing.T) {
+		t.Parallel()
+
+		call := newAuthCall(t, pool)
+		_, err := pool.Exec(t.Context(), `
+			with owned as (
+				insert into reports (id, name, dsl, owner_id, group_mask)
+				values ($1, 'sales', '{}', $2, 7) returning id
+			)
+			insert into report_access_groups (report_id, group_id) select id, $3 from owned
+		`, uuid.New(), id, group.ID)
+		require.NoError(t, err)
+
+		_, err = pool.Exec(t.Context(), `
+			update accounts set role='editor', permissions='{manage_delivery,publish_reports}' where id=$1
+		`, id)
+		require.NoError(t, err)
+
+		for _, c := range []authClient{client, api} {
+			call(c, http.MethodGet, "me", "", http.StatusOK)
+
+			for _, endpoint := range []string{
+				card, "/api/v1/users", "/api/v1/ldap-mappings", "/api/v1/audit", "/api/v1/system/status",
+			} {
+				call(c, http.MethodGet, endpoint, "", http.StatusForbidden)
+			}
+
+			c.etag = httplib.ETag("user", id.String(), 1)
+			call(
+				c,
+				http.MethodPut,
+				"/api/v1/users/"+id.String(),
+				`{"role":"admin","display_name":"","email":"","disabled":false,"permissions":[],"groups":[]}`,
+				http.StatusForbidden,
+			)
+		}
+
+		_, err = pool.Exec(
+			t.Context(),
+			"update accounts set disabled=true where id=$1",
+			id,
+		)
+		require.NoError(t, err)
+		call(client, http.MethodGet, "me", "", http.StatusUnauthorized)
+		call(api, http.MethodGet, "me", "", http.StatusUnauthorized)
+	})
+}
+
+// TestPostgresG13PersonalTokens отделяет личный отзыв от управления чужими токенами.
+func TestPostgresG13PersonalTokens(t *testing.T) {
+	t.Parallel()
+
+	pool := testpostgres.NewPool(t, testMigrations)
+	call := newAuthCall(t, pool)
+	sessions := auth.NewSessions(pool)
+	issue := func(role string) (string, auth.CreatedToken) {
+		t.Helper()
+
+		id := uuid.New()
+		ctx := audit.WithActor(
+			t.Context(),
+			audit.Actor{ID: id, Login: role, Method: audit.MethodSession},
+		)
+		_, err := pool.Exec(
+			ctx,
+			"insert into accounts(id,login,source,role) values ($1,$2,'local',$2)",
+			id,
+			role,
+		)
+		require.NoError(t, err)
+
+		token, err := sessions.CreateToken(ctx, id, "test", 1)
+		require.NoError(t, err)
+
+		return id.String(), token
+	}
+	_, own := issue(auth.RoleAdmin)
+	id, other := issue(auth.RoleViewer)
+	admin := authClient{bearer: own.Token}
+	user := authClient{bearer: other.Token}
+	path := "/api/v1/users/" + id + "/tokens"
+	key := "/" + other.ID.String()
+
+	personal := call(
+		admin,
+		http.MethodGet,
+		"tokens",
+		"",
+		http.StatusOK,
+	).Body.String()
+	require.Contains(t, personal, own.ID.String())
+	require.NotContains(t, personal, other.ID.String())
+	require.NotContains(t, personal, own.Token)
+	call(admin, http.MethodDelete, "tokens"+key, "", http.StatusNotFound)
+	call(user, http.MethodGet, "me", "", http.StatusOK)
+
+	managed := call(
+		admin,
+		http.MethodGet,
+		path,
+		"",
+		http.StatusOK,
+	).Body.String()
+	require.Contains(t, managed, other.ID.String())
+	require.NotContains(t, managed, own.ID.String())
+	require.NotContains(t, managed, other.Token)
+	call(admin, http.MethodDelete, path+key, "", http.StatusNoContent)
+	call(user, http.MethodGet, "me", "", http.StatusUnauthorized)
+	call(admin, http.MethodGet, "me", "", http.StatusOK)
 }
