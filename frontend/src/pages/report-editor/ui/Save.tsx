@@ -1,7 +1,6 @@
 import { useLayoutEffect, useMemo, useRef } from 'react';
 import { changes, inspect, type Draft } from '../../../entities/report-draft';
 import { useSessionState } from '../../../entities/session';
-import { RequestId } from '../../../shared/ui/RequestId';
 import { incompatible, type ReportValues } from '../model/components';
 import { outputs } from '../model/save';
 import { useGraphContracts } from '../model/useGraphContracts';
@@ -75,11 +74,7 @@ export function Save({ draft: { base, text }, comment, onComment, onCancel, onSa
       <div className={dialogStyles.review + ' ' + styles.review}>
         {error ? (
           <div role="alert">
-            {error.message}{' '}
-            {'requestId' in error && typeof error.requestId === 'string' && (
-              <RequestId requestId={error.requestId} />
-            )}{' '}
-            <button onClick={() => void refetch()}>Повторить</button>
+            {error.message} <button onClick={() => void refetch()}>Повторить</button>
           </div>
         ) : typeof model === 'string' ? (
           <p className={styles.error} role="alert">

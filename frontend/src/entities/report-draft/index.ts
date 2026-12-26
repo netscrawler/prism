@@ -1,6 +1,7 @@
 export { DraftContext, useDraft, type LayoutSelection, type EditorView } from './model/Context';
 export {
   applyEdit,
+  atPointer,
   changes,
   dirty,
   formatJson,

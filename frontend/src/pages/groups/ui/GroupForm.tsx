@@ -3,11 +3,10 @@ import { ArrowLeft, LoaderCircle, Trash2 } from 'lucide-react';
 import { useContext, useLayoutEffect, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useNavigationType } from 'react-router';
 import { useSessionState } from '../../../entities/session';
-import type { apiError } from '../../../shared/api';
+import { remainingFailure, fieldSummary, type apiError } from '../../../shared/api';
 import { linkTo, UnsavedResourceContext } from '../../../shared/routes';
 import { CommandError } from '../../../shared/ui/CommandError';
 import { Confirm } from '../../../shared/ui/Confirm';
-import { RequestId } from '../../../shared/ui/RequestId';
 import styles from '../../../shared/ui/Resource.module.css';
 import form from '../../../shared/ui/ResourceForm.module.css';
 import { Members } from './Members';
@@ -72,7 +71,7 @@ export function GroupForm({ id }: { id: string }) {
       ? 'Введите от 1 до 128 символов без учёта пробелов по краям.'
       : failure?.error === 'name_taken'
         ? 'Группа с таким именем уже существует.'
-        : failure?.fields.map((field) => field.message || field.code).join(' ');
+        : failure?.fields.map(fieldSummary).join(' ');
   const [, setResource] = useContext(UnsavedResourceContext);
   useLayoutEffect(() => {
     setResource(draft ? 'группы доступа' : '');
@@ -90,7 +89,9 @@ export function GroupForm({ id }: { id: string }) {
         : { base, value: next, description: text },
     );
     setSaved('');
-    setFailure(undefined);
+    setFailure(
+      remainingFailure(failure, { name: value, description }, { name: next, description: text }),
+    );
     if (next.trim().toLowerCase() !== unknown) setUnknown(undefined);
   }
   function transferChanges() {
@@ -186,9 +187,6 @@ export function GroupForm({ id }: { id: string }) {
         error && (
           <div role="alert">
             {error.message}
-            {'requestId' in error && typeof error.requestId === 'string' && (
-              <RequestId requestId={error.requestId} />
-            )}{' '}
             <button
               disabled={pending}
               onClick={() => void (lookup.error ? lookup : detail).refetch()}

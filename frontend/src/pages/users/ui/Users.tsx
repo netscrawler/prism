@@ -12,7 +12,6 @@ import {
   type ListUsersData,
 } from '../../../shared/api';
 import { linkTo } from '../../../shared/routes';
-import { RequestId } from '../../../shared/ui/RequestId';
 import styles from '../../../shared/ui/Resource.module.css';
 import { UserForm } from './UserForm';
 import { Access, Status, LastLogin, roles } from './UserInfo';
@@ -153,9 +152,6 @@ function UserList() {
       {denied ? null : error ? (
         <div role="alert">
           <CircleAlert size={15} aria-hidden /> {error.message}
-          {'requestId' in error && typeof error.requestId === 'string' && (
-            <RequestId requestId={error.requestId} />
-          )}
         </div>
       ) : !data ? (
         <p role="status">

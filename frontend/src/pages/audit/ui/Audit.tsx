@@ -9,7 +9,6 @@ import {
   readError,
   type ListAuditEventsData,
 } from '../../../shared/api';
-import { RequestId } from '../../../shared/ui/RequestId';
 import styles from '../../../shared/ui/Resource.module.css';
 import { Filters } from './Filters';
 import { Events } from './Events';
@@ -88,9 +87,6 @@ export function Audit() {
       {!denied && error && (
         <div role="alert">
           <CircleAlert aria-hidden size={15} /> {error.message}
-          {'requestId' in error && typeof error.requestId === 'string' && (
-            <RequestId requestId={error.requestId} />
-          )}
         </div>
       )}
       {!denied && !error && (

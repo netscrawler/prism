@@ -4,7 +4,6 @@ import { useEffect, useState } from 'react';
 import { Link } from 'react-router';
 import { useSessionState } from '../../../entities/session';
 import type { SchedulerStatus } from '../../../shared/api';
-import { RequestId } from '../../../shared/ui/RequestId';
 import { readCron, readCrons } from '../api/crons';
 
 type Props = { initial: SchedulerStatus | null; id?: string; reading?: boolean; target?: number };
@@ -68,14 +67,7 @@ export function Application({ initial, id, target, reading }: Props) {
       ) : (
         <p>Применение не подтверждено.</p>
       )}
-      {result.error && (
-        <p role="alert">
-          {result.error.message}{' '}
-          {'requestId' in result.error && typeof result.error.requestId === 'string' && (
-            <RequestId requestId={result.error.requestId} />
-          )}
-        </p>
-      )}
+      {result.error && <p role="alert">{result.error.message} </p>}
       {(warning || result.error) && (
         <>
           <p>

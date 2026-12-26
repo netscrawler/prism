@@ -16,7 +16,6 @@ import {
 import { can, useListReturn, useSession, useSessionState } from '../../../entities/session';
 import { pageParams, type RunKind, type RunState } from '../../../shared/api';
 import { linkTo } from '../../../shared/routes';
-import { RequestId } from '../../../shared/ui/RequestId';
 import { RunNames } from './RunNames';
 import { CreatedPeriod } from '../../../shared/ui/CreatedPeriod';
 import styles from './Journal.module.css';
@@ -260,9 +259,6 @@ export function Journal() {
             <p role="alert">
               <CircleAlert aria-hidden size={15} /> {error.message}
             </p>
-            {'requestId' in error && typeof error.requestId === 'string' && (
-              <RequestId requestId={error.requestId} />
-            )}
             <button onClick={() => void result.refetch()}>Повторить</button>
           </>
         )

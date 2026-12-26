@@ -2,12 +2,12 @@ import { CircleAlert, LoaderCircle } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { useSessionState } from '../../../entities/session';
 import {
+  fieldSummary,
   previewLdapMappings,
   readError,
   type Group,
   type LdapMappingPreview,
 } from '../../../shared/api';
-import { RequestId } from '../../../shared/ui/RequestId';
 import styles from '../../../shared/ui/Resource.module.css';
 import { permissions, roles } from '../model';
 
@@ -16,7 +16,7 @@ export function DirectoryPreview({ groups }: { groups: Group[] }) {
   const [login, setLogin] = useState('');
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<LdapMappingPreview>();
-  const [failure, setFailure] = useState<{ message: string; requestId?: string | null }>();
+  const [failure, setFailure] = useState<string>();
   const input = useRef<HTMLInputElement>(null);
   const pending = useRef<AbortController | null>(null);
   useEffect(() => () => pending.current?.abort(), []);
@@ -34,7 +34,7 @@ export function DirectoryPreview({ groups }: { groups: Group[] }) {
     if (pending.current) return;
     const value = login.trim();
     if (!value || [...value].length > 256) {
-      setFailure({ message: 'Введите логин длиной от 1 до 256 символов.' });
+      setFailure('Введите логин длиной от 1 до 256 символов.');
       input.current?.focus();
       return;
     }
@@ -59,9 +59,8 @@ export function DirectoryPreview({ groups }: { groups: Group[] }) {
     if (error.status === 404) message = 'Логин не найден в AD.';
     else if (error.code === 'ldap_unavailable')
       message = 'Каталог AD отключён или недоступен. Повторите проверку позже.';
-    else if (error.fields.length)
-      message = error.fields.map((field) => field.message || field.code).join(' ');
-    setFailure({ message, requestId: error.requestId });
+    else if (error.fields.length) message = error.fields.map(fieldSummary).join(' ');
+    setFailure(message);
     if (error.status === 404 || error.fields.length) input.current?.focus();
   }
 
@@ -101,8 +100,7 @@ export function DirectoryPreview({ groups }: { groups: Group[] }) {
       )}
       {failure && (
         <div role="alert" id="preview-error">
-          <CircleAlert size={15} aria-hidden /> {failure.message}
-          {failure.requestId && <RequestId requestId={failure.requestId} />}
+          <CircleAlert size={15} aria-hidden /> {failure}
         </div>
       )}
       <div aria-live="polite">

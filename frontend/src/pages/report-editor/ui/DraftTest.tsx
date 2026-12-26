@@ -6,8 +6,8 @@ import { useSession, useSessionState } from '../../../entities/session';
 import { Parameters, type ParameterDraft } from '../../../features/report-parameters';
 import { createSubmission } from '../../../features/submit-run';
 import type { readError } from '../../../shared/api';
-import { RequestId } from '../../../shared/ui/RequestId';
 import dialogStyles from '../../../shared/ui/ReportReview.module.css';
+import { RunIssues } from './RunIssues';
 import { parameters } from '../model/parameters';
 import { TestResult } from './TestResult';
 import styles from './DraftTest.module.css';
@@ -58,6 +58,7 @@ export function DraftTest({ draft, disabled }: { draft: Draft; disabled: boolean
   const [test, setTest] = useState(restored?.test);
   const [values, remember] = useState(restored?.values);
   const [input, setInput] = useState<string | null>(null);
+  const [sent, setSent] = useState<string>();
   const [selected, select] = useState(restored?.selected ?? []);
   const [id, setId] = useState(restored?.id ?? '');
   const [error, setError] = useState<Failure>();
@@ -90,6 +91,7 @@ export function DraftTest({ draft, disabled }: { draft: Draft; disabled: boolean
 
   async function send(start?: Snapshot, values = '{"params":{}}', nodes?: string[]) {
     if (start) {
+      setSent(values);
       const controller = new AbortController();
       request.current = { controller, submission: createSubmission(controller.signal) };
     }
@@ -188,6 +190,7 @@ export function DraftTest({ draft, disabled }: { draft: Draft; disabled: boolean
                   initial={values}
                   remember={remember}
                   errors={error?.fields}
+                  errorsFor={sent}
                 />
                 {test.outputs.length > 1 && (
                   <fieldset className={styles.outputs}>
@@ -215,12 +218,7 @@ export function DraftTest({ draft, disabled }: { draft: Draft; disabled: boolean
             {busy && <p role="status">Отправляем черновик…</p>}
             {error && (
               <div role="alert">
-                {error.message} {error.requestId && <RequestId requestId={error.requestId} />}
-                {error.fields?.map((field, i) => (
-                  <p key={i}>
-                    {field.path ?? field.field} · {field.message ?? field.code}
-                  </p>
-                ))}
+                <RunIssues form={form} text={test.text} error={error} />
                 {(error.canRetry || error.status === 409) && <Link to="/runs">Открыть журнал</Link>}
               </div>
             )}

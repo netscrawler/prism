@@ -56,7 +56,9 @@ test('@F34 ошибка компиляции переводит курсор н�
   await field.fill(draft.code);
   await page.getByLabel('Комментарий').fill(draft.comment);
   await button(page, 'Создать').click();
-  await expect(page.locator('main')).toContainText(message);
+  await expect(page.locator('main')).toContainText(
+    'Ошибка синтаксиса Lua, строка 2. Проверьте код.',
+  );
   const expanded = page.getByRole('dialog').getByLabel('Код Lua', { exact: true });
   await expect(expanded).toBeFocused();
   await expect(expanded).toHaveJSProperty('selectionStart', draft.code.indexOf('return'));
@@ -544,9 +546,7 @@ test('@R27 отзыв прав во время форматирования ос
   expect(requests).toEqual([]);
 });
 
-test('@R27 форматирование при 413 показывает лимит и код запроса, сохраняет ввод', async ({
-  page,
-}) => {
+test('@R27 форматирование при 413 показывает лимит, сохраняет ввод', async ({ page }) => {
   await session(page, 'admin');
   await page.goto('/scripts/new');
   const field = page.getByLabel('Код Lua', { exact: true });
@@ -563,9 +563,9 @@ test('@R27 форматирование при 413 показывает лими
   });
   const alert = page.getByRole('alert');
   await expect(alert).toContainText('256 КиБ');
-  await expect(alert).toContainText('req-lua-size');
+  await expect(alert).not.toContainText('req-lua-size');
   await expect(alert).not.toContainText('private-script');
-  await expect(button(page, 'Скопировать код запроса')).toBeVisible();
+  await expect(button(page, 'Скопировать код запроса')).toHaveCount(0);
   await expect(field).toHaveValue(code);
   await field.press('Space');
   await expect(alert).toHaveCount(0);
@@ -657,7 +657,7 @@ test('@R28 правка и отзыв доступа исключают позд
   await expect(button(page, 'Развернуть Код Lua')).toHaveCount(0);
 });
 
-test('@R28 лимиты пробы сохраняют ввод и код запроса', async ({ page }) => {
+test('@R28 лимиты пробы сохраняют ввод', async ({ page }) => {
   await session(page, 'admin');
   await page.goto('/scripts/new');
   await button(page, 'Развернуть Код Lua').click();
@@ -679,7 +679,7 @@ test('@R28 лимиты пробы сохраняют ввод и код зап�
     );
     await button(page, 'Выполнить скрипт').click();
     const alert = dialog.getByRole('alert');
-    await expect(alert).toContainText('req-' + status);
+    await expect(alert).not.toContainText('req-' + status);
     await expect(alert).toContainText(status === 422 ? '10 000 ячеек' : '256 КиБ');
     await expect(alert).not.toContainText('private-script');
     await expect(params).toHaveValue('{"k":7}');

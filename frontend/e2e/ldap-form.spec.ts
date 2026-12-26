@@ -131,7 +131,7 @@ test('@F41 ошибка поля и сверка списка при потер�
   await page.getByLabel('Назначение').selectOption('viewer');
   const save = page.getByRole('button', { name: 'Создать сопоставление' });
   await save.click();
-  await expect(field).toHaveAccessibleDescription('Проверьте GUID');
+  await expect(field).toHaveAccessibleDescription('Проверьте GUID группы AD.');
   await field.fill(guid);
   await save.click();
   await expect(page.getByRole('link', { name: id })).toHaveAttribute('href', path);

@@ -172,13 +172,15 @@ test('@R25 ошибка чтения и ошибка названия темы',
     return r.fulfill({ status: 503, json: { request_id: 'r25-get', error: 'unavailable' } });
   });
   await page.getByRole('combobox', { name: /^Чат/ }).selectOption(tg.id);
-  await expect(page.getByRole('alert')).toContainText('r25-get');
-  await expect(page.getByRole('button', { name: 'Скопировать код запроса' })).toBeVisible();
+  await expect(page.getByRole('alert')).toContainText('Не удалось получить ответ');
+  await expect(page.locator('body')).not.toContainText('r25-get');
+  await expect(page.getByRole('button', { name: 'Скопировать код запроса' })).toHaveCount(0);
   await page.getByRole('button', { name: 'Обновить темы' }).click();
   await confirmTopic(page);
   const title = page.getByLabel('Название темы');
   await expect(title).toHaveAttribute('aria-invalid', 'true');
-  await expect(title).toHaveAccessibleDescription(/Название темы.*128.*r25-post/);
+  await expect(title).toHaveAccessibleDescription(/Название темы.*128/);
+  await expect(title).not.toHaveAccessibleDescription(/r25-post/);
   await title.fill('Проверки 2');
   await expect(title).toHaveAttribute('aria-invalid', 'false');
 });
@@ -513,7 +515,7 @@ test('@R22 пояснение над полями всех каналов, пи�
   }
 });
 
-test('@R22 обязательные поля, ошибки адресов и переход к полям без потери ввода', async ({
+test('@G01 № 053 @R22 обязательные поля, ошибки адресов и переход к полям без потери ввода', async ({
   page,
 }) => {
   const submit = await create(page);
@@ -545,6 +547,10 @@ test('@R22 обязательные поля, ошибки адресов и п�
   await expect(subject).toHaveValue('Отчёт');
   await expect(page.getByText('bad-dest', { exact: true })).toBeVisible();
   await expect(page.getByText('bad-copy', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Удалить bad-dest' }).click();
+  await dest.fill('user@example.test');
+  await expect(dest).not.toHaveAttribute('aria-invalid', 'true');
+  await expect(copy).toHaveAttribute('aria-invalid', 'true');
 });
 
 for (const type of ['tg', 'max', 'email']) {

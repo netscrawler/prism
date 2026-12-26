@@ -3,7 +3,6 @@ import { applyEdits, modify } from 'jsonc-parser';
 import { useLayoutEffect, useEffect, useMemo, useRef, useState } from 'react';
 import { useSession, useSessionState } from '../../../entities/session';
 import type { FieldError } from '../../../shared/api';
-import { RequestId } from '../../../shared/ui/RequestId';
 import { reportSchema } from '../api/reportSchema';
 import { graph } from '../model/graph';
 import { incompatible, type ReportValues } from '../model/components';
@@ -85,7 +84,7 @@ export default function Settings({
       const container = control?.closest<HTMLElement>('label,section,fieldset');
       if (!control || !container || container.hasAttribute('data-error')) continue;
       const localValidation = control.hasAttribute('aria-invalid');
-      container.dataset.error = issue.message || issue.code;
+      container.dataset.error = issue.message ?? 'Проверьте значение.';
       if (!localValidation) control.setAttribute('aria-invalid', 'true');
       control.setAttribute('aria-describedby', 'issue-' + index);
       cleanup.push(() => {
@@ -112,9 +111,6 @@ export default function Settings({
     return (
       <div role="alert">
         {error.message}{' '}
-        {'requestId' in error && typeof error.requestId === 'string' && (
-          <RequestId requestId={error.requestId} />
-        )}{' '}
         <button
           onClick={() => {
             clearFailure('/api/v1/schema/report');

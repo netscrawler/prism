@@ -214,7 +214,7 @@ export function inspectNode(root: Node) {
   };
 }
 
-function atPointer(root: Node, pointer: string) {
+export function atPointer(root: Node, pointer: string) {
   if (pointer === '') return root;
   if (!pointer.startsWith('/') || /~(?![01])/.test(pointer)) return;
   let node: Node | undefined = root;

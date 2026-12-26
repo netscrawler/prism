@@ -7,7 +7,6 @@ import { linkTo } from '../../../shared/routes';
 import { CommandError } from '../../../shared/ui/CommandError';
 import { Confirm } from '../../../shared/ui/Confirm';
 import { Reports } from '../../../shared/ui/Reports';
-import { RequestId } from '../../../shared/ui/RequestId';
 import styles from '../../../shared/ui/Resource.module.css';
 import {
   findSecret,
@@ -114,9 +113,6 @@ export function SecretCard({ id, admin }: { id: string; admin: boolean }) {
       {error && (
         <div role="alert">
           <CircleAlert aria-hidden size={15} /> {error.message}
-          {'requestId' in error && typeof error.requestId === 'string' && (
-            <RequestId requestId={error.requestId} />
-          )}
           <button
             disabled={pending}
             onClick={() => void (lookup.error ? lookup : detail).refetch()}
@@ -187,7 +183,12 @@ export function SecretCard({ id, admin }: { id: string; admin: boolean }) {
                 onChange={(field) => {
                   if (field === 'name') setUnknown('');
                   setSuccess('');
-                  if (!before) setFailure(undefined);
+                  if (before || !failure) return;
+                  if (failure.error === 'secret_name_conflict' && field !== 'name') return;
+                  const fields = failure.fields.filter(
+                    (issue) => (issue.field || issue.path?.slice(1)) !== field,
+                  );
+                  setFailure(fields.length ? { ...failure, fields } : undefined);
                 }}
                 onSubmit={(body) => void submit(body)}
               />

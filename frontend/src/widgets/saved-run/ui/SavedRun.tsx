@@ -15,7 +15,6 @@ import { Parameters, type ParameterDraft } from '../../../features/report-parame
 import { createSubmission } from '../../../features/submit-run';
 import { getReport, readError } from '../../../shared/api';
 import { linkTo } from '../../../shared/routes';
-import { RequestId } from '../../../shared/ui/RequestId';
 import { JournalLink } from '../../../entities/run';
 import dialogStyles from '../../../shared/ui/ReportReview.module.css';
 import { ManualRun } from './ManualRun';
@@ -220,11 +219,7 @@ export function SavedRun({ base, id, mode, onCancel }: Props) {
         {isFetching && <p role="status">Загружаем настройки…</p>}
         {error && (
           <div role="alert">
-            {error.message}{' '}
-            {'requestId' in error && typeof error.requestId === 'string' && (
-              <RequestId requestId={error.requestId} />
-            )}
-            <button onClick={refresh}>Обновить данные</button>
+            {error.message} <button onClick={refresh}>Обновить данные</button>
           </div>
         )}
         {data && !error && (
@@ -282,8 +277,7 @@ export function SavedRun({ base, id, mode, onCancel }: Props) {
         )}
         {failure && (
           <div role="alert">
-            {failure.message} {failure.requestId && <RequestId requestId={failure.requestId} />}{' '}
-            {stale && <button onClick={refresh}>Обновить данные</button>}{' '}
+            {failure.message} {stale && <button onClick={refresh}>Обновить данные</button>}{' '}
             {!unknown && <JournalLink reportId={id} />}
           </div>
         )}

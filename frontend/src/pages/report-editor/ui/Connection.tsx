@@ -4,7 +4,6 @@ import { useQuery } from '@tanstack/react-query';
 import { useSessionState } from '../../../entities/session';
 import type { EditorComponent, EditorDictionaries } from '../../../shared/api';
 import { Confirm } from '../../../shared/ui/Confirm';
-import { RequestId } from '../../../shared/ui/RequestId';
 import { httpReferences, targetHost, matchesHost } from '../api/httpReferences';
 import styles from './Graph.module.css';
 
@@ -219,9 +218,6 @@ function Secret({
       ) : target && error ? (
         <section role="alert">
           <p>{error.message} Хост секрета не проверен.</p>
-          {'requestId' in error && typeof error.requestId === 'string' && (
-            <RequestId requestId={error.requestId} />
-          )}
           <button
             type="button"
             onClick={() => {

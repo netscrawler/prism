@@ -272,7 +272,7 @@ test('@F05 возврат из Telegram скрывает выдачу до св�
   }
 });
 
-test('@F05 ручной повтор убирает отказ, повреждённый код скрыт, у ошибки me есть ID', async ({
+test('@F05 ручной повтор убирает отказ, повреждённый код скрыт, ошибка me не выдаёт ID', async ({
   page,
 }) => {
   let tries = 0;
@@ -292,7 +292,8 @@ test('@F05 ручной повтор убирает отказ, повреждё
     route.fulfill({ status: 500, json: { request_id: 'check-123' } }),
   );
   await button(page, 'Проверить привязку').click();
-  await expect(page.getByText('check-123')).toBeVisible();
+  await expect(page.getByText(/Не удалось проверить привязку/)).toBeVisible();
+  await expect(page.getByText('check-123')).toHaveCount(0);
 });
 
 for (const outcome of [404, 'offline'] as const) {

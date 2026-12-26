@@ -155,7 +155,7 @@ test('@F41 поздняя проверка не видна после потер
   await expect(page.getByText(/CN=Hidden|CN=North|Сопоставления AD/)).toHaveCount(0);
 });
 
-test('@F41 недоступные имена групп не скрывают назначения и код запроса', async ({ page }) => {
+test('@F41 недоступные имена групп не скрывают назначения', async ({ page }) => {
   await session(page, 'admin');
   await page.route('**/api/v1/groups', (r) =>
     r.fulfill({
@@ -170,7 +170,7 @@ test('@F41 недоступные имена групп не скрывают н
     }),
   );
   await page.goto('/ldap-mappings');
-  await expect(page.getByRole('alert')).toContainText('groups-41');
+  await expect(page.getByRole('alert')).not.toContainText('groups-41');
   await expect(page.getByRole('alert')).toContainText('18 с.');
   await expect(page.getByRole('table')).toContainText(id);
 });

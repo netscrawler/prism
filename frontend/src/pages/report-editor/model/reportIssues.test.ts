@@ -1,0 +1,35 @@
+import { expect, it, vi } from 'vitest';
+import { unchangedIssues } from './reportIssues';
+
+vi.hoisted(() => vi.stubGlobal('location', new URL('https://cabinet.test/')));
+
+it('@G01 № 053 при замене блока и исправлении источника сохраняется только независимая ошибка', () => {
+  const text = (type: string, options: object) =>
+    JSON.stringify({
+      nodes: [
+        { id: 'out', properties: { layout: { rows: [{ blocks: [{ id: 'main', type }] }] } } },
+      ],
+      parameters: [{ name: 'a', options_from: { node: 'out' }, ...options }],
+    });
+  const title = { path: '/title', code: 'required' };
+  const issues = [
+    title,
+    { path: '/dsl/nodes/0/properties/layout/rows/0/blocks/0/kind', code: 'required' },
+    { path: '/parameters/0/options_from', code: 'parameter_options_conflict' },
+  ];
+  expect(unchangedIssues(text('chart', { enum: ['a'] }), text('table', {}), issues)).toEqual([
+    title,
+  ]);
+});
+
+it('@G01 подпись параметра не снимает ошибки ограничений', () => {
+  const snapshot = (title: string, pattern: string) =>
+    JSON.stringify({ parameters: [{ name: 'a', title, pattern, default: 'abc' }] });
+  const errors = [
+    { path: '/parameters/0/default', code: 'param_pattern' },
+    { path: '/parameters/0/options_from', code: 'parameter_options_conflict' },
+  ];
+  const original = snapshot('A', '^x');
+  expect(unchangedIssues(original, snapshot('Б', '^x'), errors)).toEqual(errors);
+  expect(unchangedIssues(original, snapshot('Б', '^a'), errors)).toEqual([errors[1]]);
+});

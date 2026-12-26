@@ -3,11 +3,10 @@ import { ArrowLeft, LoaderCircle, Trash2 } from 'lucide-react';
 import { useContext, useLayoutEffect, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useNavigationType } from 'react-router';
 import { useSessionState } from '../../../entities/session';
-import type { apiError, LdapMappingInput } from '../../../shared/api';
+import { remainingFailure, type apiError, type LdapMappingInput } from '../../../shared/api';
 import { linkTo, routePattern, UnsavedResourceContext } from '../../../shared/routes';
 import { CommandError } from '../../../shared/ui/CommandError';
 import { Confirm } from '../../../shared/ui/Confirm';
-import { RequestId } from '../../../shared/ui/RequestId';
 import styles from '../../../shared/ui/Resource.module.css';
 import form from '../../../shared/ui/ResourceForm.module.css';
 import {
@@ -99,7 +98,7 @@ export function MappingForm({ id }: { id: string }) {
         const name = (field ?? path)?.replace(/^\//, '');
         if (code === 'unknown' && name === 'ad_group_guid') return 'Группа AD не найдена.';
         if (code === 'unknown' && name === 'access_group_id') return 'Группа доступа не найдена.';
-        return message || code;
+        return message || 'Проверьте значение.';
       })
       .join(' ');
   }
@@ -124,7 +123,13 @@ export function MappingForm({ id }: { id: string }) {
     setDeleteBase(undefined);
     setDraft(clean ? undefined : { base, guid: nextGuid, target: nextTarget });
     setSaved('');
-    setFailure(undefined);
+    setFailure(
+      remainingFailure(
+        failure,
+        { ad_group_guid: guid, access_group_id: target },
+        { ad_group_guid: nextGuid, access_group_id: nextTarget },
+      ),
+    );
     setUnknown(undefined);
   }
   function invalidate() {
@@ -236,9 +241,6 @@ export function MappingForm({ id }: { id: string }) {
       {!denied && error && (
         <div role="alert">
           {error.message}
-          {'requestId' in error && typeof error.requestId === 'string' && (
-            <RequestId requestId={error.requestId} />
-          )}
           <button
             disabled={pending}
             onClick={() => void (detail.error ? detail : lookup.error ? lookup : groups).refetch()}

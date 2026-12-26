@@ -215,7 +215,7 @@ test('@F10 частичный результат, два файла и повт�
   const main = page.locator('main');
   await expect(main).toContainText('Частично');
   await expect(main).toContainText('Не удалось сформировать результат отчёта');
-  await expect(main).toContainText(run.error.request_id);
+  await expect(main).not.toContainText(run.error.request_id);
   await expect(main).toContainText(
     /25.10.2026, 00:00 GMT\+2.*26.10.2026, 00:00 GMT\+1.*Europe\/Berlin/,
   );
@@ -515,7 +515,8 @@ test('@R12 загрузка, ошибка вариантов и отзыв до�
   await page.getByRole('combobox', { name: 'Отчёты' }).click();
   await expect(page.getByText('Загрузка…', { exact: true })).toBeVisible();
   release();
-  await expect(page.getByText('filters-500')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Повторить загрузку фильтров' })).toBeVisible();
+  await expect(page.getByText('filters-500')).toHaveCount(0);
   await page.keyboard.press('Escape');
   await page.getByRole('button', { name: 'Повторить загрузку фильтров' }).click();
   await expect(page.getByRole('button', { name: 'Повторить', exact: true })).toBeVisible();

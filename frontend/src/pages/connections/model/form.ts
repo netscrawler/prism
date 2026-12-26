@@ -77,6 +77,9 @@ export function requiredField(kind: ConnectionKind, path: string, jiraHost: stri
   );
 }
 
+export const urlFields = ['url', 'base_url', 'JiraHost', 'domain'];
+export const urlHint = 'Укажите абсолютный URL HTTP или HTTPS без логина и пароля.';
+
 export function connectionInput(
   kind: ConnectionKind,
   name: string,
@@ -135,10 +138,10 @@ export function connectionInput(
       if (required) return error(path, 'Заполните обязательное поле.');
       continue;
     }
-    if (['url', 'base_url', 'JiraHost', 'domain'].includes(path)) {
+    if (urlFields.includes(path)) {
       const url = URL.parse(value);
       if (!url || !['https:', 'http:'].includes(url.protocol) || url.username || url.password)
-        return error(path, 'Укажите абсолютный URL HTTP или HTTPS без логина и пароля.');
+        return error(path, urlHint);
     }
     if (type === 'integer' && !Number.isSafeInteger(Number(value)))
       return error(path, 'Укажите целое число в безопасном диапазоне.');

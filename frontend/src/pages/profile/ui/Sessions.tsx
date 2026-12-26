@@ -4,7 +4,6 @@ import { useEffect, useRef, useState } from 'react';
 import { useSessionState } from '../../../entities/session';
 import { apiError, listSessions, revokeSession, type SessionInfo } from '../../../shared/api';
 import { ProfileTime } from './ProfileTime';
-import { RequestId } from '../../../shared/ui/RequestId';
 import dialogStyles from '../../../shared/ui/Confirm.module.css';
 import styles from './Profile.module.css';
 
@@ -223,7 +222,6 @@ export function Sessions({
           {notice.message}
         </p>
       )}
-      {notice?.requestId && <RequestId key={notice.requestId} requestId={notice.requestId} />}
       {submitting && (
         <p role="status">
           <LoaderCircle size={15} aria-hidden />
@@ -242,9 +240,6 @@ export function Sessions({
               <CircleAlert size={15} aria-hidden="true" />
               {sessions.error.message}
             </p>
-          )}
-          {sessions.error.requestId && (
-            <RequestId key={sessions.error.requestId} requestId={sessions.error.requestId} />
           )}
           <button
             type="button"

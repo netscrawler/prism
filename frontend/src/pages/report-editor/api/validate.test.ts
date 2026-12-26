@@ -28,7 +28,9 @@ it('ограничивает список ошибок и сохраняет и�
     Response.json({ fields: Array(101).fill(field), request_id: 'request' }, { status: 422 }),
   );
   const failure = await validate('42', '{}', new AbortController().signal);
-  expect(failure?.fields).toEqual(Array(100).fill(field));
+  expect(failure?.fields).toHaveLength(100);
+  expect(failure?.fields).toMatchObject(Array(100).fill({ path: field.path, code: field.code }));
+  expect(failure?.fields[0]?.message).not.toBe(field.message);
   expect(failure?.truncated).toBe(true);
   expect(failure?.requestId).toBe('request');
 });

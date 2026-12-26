@@ -2,7 +2,6 @@ import { useQuery } from '@tanstack/react-query';
 import { NameFilter } from '../../../shared/ui/NameFilter';
 import { can, useSession, useSessionState } from '../../../entities/session';
 import { listGroups, readError, type GroupListItem } from '../../../shared/api';
-import { RequestId } from '../../../shared/ui/RequestId';
 import styles from './Catalog.module.css';
 
 type Props = {
@@ -60,9 +59,6 @@ export function GroupFilter({ selected, search, onSearch, onChange }: Props) {
       {groups.error && (
         <div className={styles.selectedGroups} role="alert">
           {groups.error.message}
-          {'requestId' in groups.error && typeof groups.error.requestId === 'string' && (
-            <RequestId requestId={groups.error.requestId} />
-          )}
           <button onClick={() => void groups.refetch()}>Повторить загрузку групп</button>
         </div>
       )}

@@ -36,7 +36,6 @@ import { DocumentPage } from './DocumentPage';
 import { UnsavedResourceContext } from '../shared/routes';
 import type { Me } from '../shared/api';
 import { AccountMenu, type ThemeMode } from './AccountMenu';
-import { RequestId } from '../shared/ui/RequestId';
 import {
   Access,
   Catalog,
@@ -332,7 +331,6 @@ function SessionPage({
                 <CircleAlert aria-hidden size={15} />
                 {notice.message}
               </p>
-              {notice.requestId && <RequestId requestId={notice.requestId} />}
             </>
           )}
           {page === 'catalog' &&
@@ -350,7 +348,6 @@ function SessionPage({
                 <CircleAlert aria-hidden size={15} />
                 {failure.message}
               </p>
-              {failure.requestId && <RequestId requestId={failure.requestId} />}
             </>
           )}
           {page === 'checking' && (

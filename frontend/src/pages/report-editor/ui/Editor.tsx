@@ -26,7 +26,7 @@ import {
 import { useSessionState } from '../../../entities/session';
 import { linkTo } from '../../../shared/routes';
 import { Confirm } from '../../../shared/ui/Confirm';
-import { RequestId } from '../../../shared/ui/RequestId';
+import { reportIssues } from '../model/reportIssues';
 import { useSave } from '../model/useSave';
 import { SavedRun } from '../../../widgets/saved-run';
 import { Save } from './Save';
@@ -145,7 +145,7 @@ export function Editor({
         </label>
         {issue && (
           <p className={styles.error} id={'error-' + key}>
-            {issue.message || issue.code}
+            {issue.message ?? 'Проверьте значение.'}
           </p>
         )}
       </div>
@@ -363,10 +363,7 @@ export function Editor({
       {late && (
         <div role="alert">
           {late.failure ? (
-            <>
-              Не удалось сохранить предыдущую правку. {late.failure.message}{' '}
-              {late.failure.requestId && <RequestId requestId={late.failure.requestId} />}
-            </>
+            <>Не удалось сохранить предыдущую правку. {late.failure.message}</>
           ) : (
             'За время проверки отчёт изменился. Подтвердите запись снова.'
           )}
@@ -387,17 +384,13 @@ export function Editor({
             </p>
           )}
         </div>
-        {failure?.requestId &&
-          !((failure.status === 400 || failure.status === 422) && failure.fields.length) && (
-            <RequestId requestId={failure.requestId} />
-          )}
         {!!failure?.fields.length && (
           <ol className={styles.issues}>
-            {failure.fields.map(({ field, path, code, message }, i) => (
+            {reportIssues(text, failure.fields).map(({ path, label, message }, i) => (
               <li key={i}>
-                <button onClick={() => reveal(path ?? field ?? '', message || code)}>
-                  <code>{path || field || '/'}</code>
-                  <span id={'issue-' + i}>{message || code}</span>
+                <button onClick={() => reveal(path, message)}>
+                  <span>{label}</span>
+                  <span id={'issue-' + i}>{message}</span>
                 </button>
               </li>
             ))}

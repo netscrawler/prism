@@ -4,7 +4,6 @@ import { useSessionState } from '../../../entities/session';
 import type { ListAuditEventsData } from '../../../shared/api';
 import { CreatedPeriod } from '../../../shared/ui/CreatedPeriod';
 import { NameFilter } from '../../../shared/ui/NameFilter';
-import { RequestId } from '../../../shared/ui/RequestId';
 import styles from '../../../shared/ui/Resource.module.css';
 import { readOptions } from '../model/options';
 import css from './Audit.module.css';
@@ -115,9 +114,6 @@ export function Filters({ hidden, loading, apply }: Props) {
       {error && (
         <div role="alert">
           {error.message}
-          {'requestId' in error && typeof error.requestId === 'string' && (
-            <RequestId requestId={error.requestId} />
-          )}
           <button type="button" onClick={() => void options.refetch()}>
             Повторить загрузку фильтров
           </button>

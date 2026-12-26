@@ -105,7 +105,7 @@ test('@F04 @R02 начальный администратор исправляе
   await confirmation.fill(newPassword);
   await submit.click();
   await expect(page.getByText('Текущий пароль неверен.', { exact: true })).toBeVisible();
-  await expect(page.getByText('password-test', { exact: true })).toBeVisible();
+  await expect(page.getByText('password-test', { exact: true })).toHaveCount(0);
   await expect(current).toBeFocused();
   await expect(next).toHaveValue(newPassword);
   await expect(confirmation).toHaveValue(newPassword);

@@ -6,7 +6,6 @@ import { useSession, useSessionState } from '../../../entities/session';
 import { Parameters } from '../../../features/report-parameters';
 import { createSubmission } from '../../../features/submit-run';
 import { linkTo } from '../../../shared/routes';
-import { RequestId } from '../../../shared/ui/RequestId';
 import type { readError, ReportOutputViewer } from '../../../shared/api';
 import styles from './Report.module.css';
 
@@ -253,7 +252,6 @@ export function Receive({ form, selected, outputs, revision }: Props) {
               ? 'Нет форматов для Telegram. Измените выбор выходов или скачайте файл.'
               : failure.message}
           </p>
-          {failure.requestId && <RequestId requestId={failure.requestId} />}
           {receipt.retry && (
             <button
               type="button"

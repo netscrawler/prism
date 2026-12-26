@@ -216,7 +216,7 @@ test('@F04 сохраняет ввод после перепроверки пр�
   await page.getByLabel('Подтверждение пароля', { exact: true }).fill(' неисправленный пароль ');
   await page.getByRole('button', { name: 'Сменить пароль', exact: true }).click();
   await expect(page.getByRole('alert')).toContainText('Не удалось подтвердить смену пароля.');
-  await expect(page.getByText('uncertain-password-change', { exact: true })).toBeVisible();
+  await expect(page.getByText('uncertain-password-change', { exact: true })).toHaveCount(0);
   await expect(field).toHaveValue(' неисправленный пароль ');
 
   active = {
@@ -305,7 +305,7 @@ for (const { status, cached } of [
     const requestId = page.getByText('sessions-denied', { exact: true });
     await expect(retry).toBeVisible();
     await expect(page.getByRole('alert')).toHaveCount(1);
-    await expect(requestId).toBeVisible();
+    await expect(requestId).toHaveCount(0);
     expect(reads).toBe(deniedRead);
 
     manual = true;
@@ -410,7 +410,7 @@ test('@F04 @R02 при ошибке выхода скрывает данные �
   expect(attempts).toBe(1);
   await checkAfterError!.fulfill({ json: firstAccount });
   await expect(page.getByRole('alert')).toContainText('Не удалось подтвердить выход.');
-  await expect(page.getByText('uncertain-logout', { exact: true })).toBeVisible();
+  await expect(page.getByText('uncertain-logout', { exact: true })).toHaveCount(0);
   await expect(email).toBeVisible();
   await accountAction(page, 'Выйти');
   await expect(page).toHaveURL(/\/login$/);
@@ -459,7 +459,7 @@ test('@F04 сообщение о неподтверждённом отзыве �
     .filter({ hasText: 'Не удалось подтвердить завершение сеанса.' });
   const requestId = page.getByText('uncertain-current-revoke', { exact: true });
   await expect(notice).toBeVisible();
-  await expect(requestId).toBeVisible();
+  await expect(requestId).toHaveCount(0);
 
   active = {
     ...firstAccount,

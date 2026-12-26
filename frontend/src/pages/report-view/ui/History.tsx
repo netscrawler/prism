@@ -6,7 +6,6 @@ import { runDate } from '../../../entities/run';
 import { can, useSession, useSessionState } from '../../../entities/session';
 import type { DashboardVersionMetadata } from '../../../shared/api';
 import { linkTo } from '../../../shared/routes';
-import { RequestId } from '../../../shared/ui/RequestId';
 import { readVersions, type ShowAction } from '../model/filters';
 import { Frame, checkFrame } from './Frame';
 import styles from './Report.module.css';
@@ -99,9 +98,6 @@ export function History({ id, node, title, runId, onUnavailable, showAction }: P
       {error && (
         <p role="alert">
           <CircleAlert size={15} aria-hidden /> {error.message}
-          {'requestId' in error && typeof error.requestId === 'string' && (
-            <RequestId requestId={error.requestId} />
-          )}
         </p>
       )}
       {!error && pending && (

@@ -3,11 +3,10 @@ import { ArrowLeft, LoaderCircle, Trash2 } from 'lucide-react';
 import { useContext, useLayoutEffect, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useNavigationType } from 'react-router';
 import { can, useSessionState } from '../../../entities/session';
-import type { AlertRule } from '../../../shared/api';
+import { remainingFailure, type AlertRule } from '../../../shared/api';
 import { linkTo, UnsavedResourceContext } from '../../../shared/routes';
 import { CommandError } from '../../../shared/ui/CommandError';
 import { Confirm } from '../../../shared/ui/Confirm';
-import { RequestId } from '../../../shared/ui/RequestId';
 import styles from '../../../shared/ui/Resource.module.css';
 import { ResourceList } from '../../../widgets/resource-list';
 import {
@@ -93,7 +92,7 @@ function Card({ id, writable }: { id: string; writable: boolean }) {
     setDraft(equal(next, values(target?.rule)) ? undefined : { base: target, input: next });
     setSaved(undefined);
     if (next.name !== unknown) setUnknown(undefined);
-    setFailure(undefined);
+    setFailure(remainingFailure(failure, input, next));
   }
   function refresh() {
     void client.invalidateQueries({ queryKey: ['alert-rules', version] });
@@ -167,9 +166,6 @@ function Card({ id, writable }: { id: string; writable: boolean }) {
         error && (
           <div role="alert">
             {error.message}
-            {'requestId' in error && typeof error.requestId === 'string' && (
-              <RequestId requestId={error.requestId} />
-            )}{' '}
             <button
               disabled={pending}
               onClick={() => void (lookup.error ? lookup : detail).refetch()}

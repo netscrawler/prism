@@ -15,7 +15,7 @@ const event = {
   object_type: 'cron',
   object_key: 'x+y',
   result: 'success',
-  details: { revision: 42 },
+  details: { revision: 42, nested: [{ request_id: 'trace-nested' }] },
   request_id: 'trace-42',
 };
 
@@ -44,7 +44,7 @@ const options = {
 
 test.use({ timezoneId: 'Europe/Moscow' });
 
-test('@F42 @R13 журнал сохраняет точные фильтры, границы UTC и страницу при раскрытии', async ({
+test('@G01 № 002 @F42 @R13 журнал сохраняет точные фильтры, границы UTC и страницу при раскрытии', async ({
   page,
 }) => {
   await session(page, 'admin');
@@ -63,9 +63,9 @@ test('@F42 @R13 журнал сохраняет точные фильтры, г�
   const details = page.getByRole('button', { name: /Подробности/ });
   await expect(details).toBeVisible();
   await details.press('Enter');
-  await expect(page.getByText('trace-42')).toBeVisible();
   await expect(page.getByText('Система', { exact: true }).first()).toBeVisible();
   await expect(page.getByText(/revision.*42/)).toBeVisible();
+  await expect(page.locator('body')).not.toContainText(/trace-42|trace-nested|request_id/);
   await page.getByRole('button', { name: 'Далее' }).click();
   await expect.poll(() => queries.at(-1)?.offset).toBe('50');
   for (const [label, search] of [
@@ -150,7 +150,8 @@ for (const [theme, color] of Object.entries(colors)) {
       await page.goto('/system');
       if (theme === 'light') await accountAction(page, 'Светлая');
       const alert = page.getByRole('alert');
-      await expect(alert).toContainText('first-error');
+      await expect(alert).toContainText('Не удалось получить ответ');
+      await expect(page.locator('body')).not.toContainText('first-error');
       await expect(alert.locator('svg.lucide-circle-alert')).toHaveCSS('color', color.bad);
       const refresh = page.getByRole('button', { name: 'Обновить' });
       await refresh.click();
@@ -297,7 +298,8 @@ test('@F42 первичный сбой и отказ в доступе не по
         }),
   );
   await page.goto('/system');
-  await expect(page.getByText('diagnostic-503')).toBeVisible();
+  await expect(page.getByRole('alert')).toBeVisible();
+  await expect(page.getByText('diagnostic-503')).toHaveCount(0);
   await expect(
     page.getByText(/private-host|Последнее успешное чтение|Сведения устарели/),
   ).toHaveCount(0);
@@ -314,7 +316,8 @@ test('@F42 первичный сбой и отказ в доступе не по
   await expect(page.getByText('test-build')).toBeVisible();
   code = 403;
   await refresh.click();
-  await expect(page.getByText('diagnostic-403').first()).toBeVisible();
+  await expect(page.getByRole('alert').first()).toBeVisible();
+  await expect(page.getByText('diagnostic-403')).toHaveCount(0);
   await expect(
     page.getByText(/test-build|Последнее успешное чтение|Сведения устарели/),
   ).toHaveCount(0);
@@ -438,7 +441,8 @@ test('@R13 после отказа в вариантах скрыты и фил�
   await expect(page.getByRole('status').filter({ hasText: 'Загрузка…' })).toBeVisible();
   await expect.poll(() => !!pending).toBe(true);
   await pending!.fulfill({ status: 500, json: { request_id: 'options-error' } });
-  await expect(page.getByText('options-error')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Повторить загрузку фильтров' })).toBeVisible();
+  await expect(page.getByText('options-error')).toHaveCount(0);
   await page.route('**/api/v1/audit/filter-options', (r) => r.fulfill({ json: options }));
   await page.getByRole('button', { name: 'Повторить загрузку фильтров' }).click();
   await actors.fill('anna');
@@ -449,7 +453,8 @@ test('@R13 после отказа в вариантах скрыты и фил�
     r.fulfill({ status: 403, json: { request_id: 'options-denied' } }),
   );
   await actors.click();
-  await expect(page.getByText('options-denied').first()).toBeVisible();
+  await expect(page.getByRole('alert').first()).toBeVisible();
+  await expect(page.getByText('options-denied')).toHaveCount(0);
   await expect(details).toHaveCount(0);
   await expect(actors).toHaveCount(0);
   await expect(page.getByRole('button', { name: /Убрать Анна/ })).toHaveCount(0);

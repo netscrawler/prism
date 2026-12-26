@@ -1,3 +1,4 @@
+import { fieldLabel } from '../../../shared/api/fields';
 import type { EditorComponent } from '../../../shared/api';
 import type { Schema } from './schema';
 import type { GraphNode } from './graph';
@@ -96,9 +97,13 @@ export function incompatible(report: ReportValues, schema: Schema, catalog: Edit
     const field = schema.properties?.[key];
     const issue =
       field && Object.hasOwn(schema.properties, key) ? unsupported(value, field, key) : key;
-    if (issue) return 'Неизвестное поле или тип «' + issue + '».';
+    if (issue)
+      return (
+        fieldLabel({ path: '/' + issue }, report.nodes, report.parameters) +
+        ' · Неизвестное поле или тип значения.'
+      );
   }
-  for (const node of report.nodes ?? []) {
+  for (const [index, node] of (report.nodes ?? []).entries()) {
     const name = node.component;
     const def = catalog.find((c) => c.name === name);
     const variant = variants.find((v) => v.properties?.component?.const === name);
@@ -114,7 +119,11 @@ export function incompatible(report: ReportValues, schema: Schema, catalog: Edit
     const issue =
       unsupported(node, variant, name) ||
       unsupported(node.properties ?? {}, props, name + '/properties');
-    if (issue) return 'Неизвестное поле или тип «' + issue + '».';
+    if (issue)
+      return (
+        fieldLabel({ path: '/nodes/' + index + issue.slice(name.length) }, report.nodes) +
+        ' · Неизвестное поле или тип значения.'
+      );
   }
 }
 

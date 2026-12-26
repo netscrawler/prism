@@ -203,16 +203,18 @@ test('@F22 серверный отказ RE2 ведёт к шаблону и д�
   await pattern.fill('(?=A)');
   await button(page, 'JSON').click();
   await button(page, 'Проверить').click();
-  const issue = page.getByRole('button', { name: /RE2 отклонил/ });
+  const issue = page.getByRole('button', { name: /Параметр city.*Шаблон RE2/ });
   await issue.focus();
   await issue.press('Enter');
   await expect(pattern).toBeFocused();
-  await expect(pattern).toHaveAccessibleDescription('RE2 отклонил выражение');
+  await expect(pattern).toHaveAccessibleDescription(
+    'Проверьте синтаксис регулярного выражения RE2.',
+  );
   await expect(pattern).toHaveAttribute('aria-invalid', 'true');
   await expect(pattern).toBeInViewport();
   await expect(pattern).toHaveValue('(?=A)');
   await pattern.fill('^B');
-  await expect(page.getByText(/RE2 отклонил/)).toHaveCount(0);
+  await expect(page.locator('ol button').filter({ hasText: 'RE2' })).toHaveCount(0);
   await expect(pattern).toHaveValue('^B');
 });
 
@@ -238,7 +240,7 @@ test('@F22 запоздалая ошибка RE2 после перестанов
     .click();
   finish();
   await expect(button(page, 'Проверить')).toBeEnabled();
-  await expect(page.getByText(/RE2 отклонил/)).toHaveCount(0);
+  await expect(page.locator('ol button').filter({ hasText: 'RE2' })).toHaveCount(0);
   await button(page, 'JSON').click();
   expect(JSON.parse(await field(page, 'JSON отчёта').inputValue()).parameters).toEqual([
     country,
@@ -336,7 +338,7 @@ test('@F22 исправление срока кэша сбрасывает се�
   const ttl = field(page, 'Срок кэша, мин');
   await ttl.fill('0');
   await button(page, 'Проверить').click();
-  await expect(ttl).toHaveAccessibleDescription('Недопустимый срок');
+  await expect(ttl).toHaveAccessibleDescription('Введите от 1 до 1 440 минут.');
   await ttl.fill('1');
   await expect(ttl).toHaveAttribute('aria-invalid', 'false');
   await expect(ttl).toHaveAccessibleDescription('');
@@ -387,7 +389,9 @@ test('@R16 клавиатурой к параметру и позиции в у�
   const condition = field(page, 'Условие доставки (CEL)');
   await expect(condition).toBeFocused();
   await expect(condition).toHaveJSProperty('selectionStart', 9);
-  await expect(condition).toHaveAccessibleDescription(fields[1]!.message);
+  await expect(condition).toHaveAccessibleDescription(
+    'Ошибка синтаксиса CEL, строка 2, столбец 2. Проверьте код.',
+  );
   await issues.first().press('Enter');
   await expect(field(page, 'Шаблон RE2')).toBeFocused();
   await expect(condition).toHaveValue('true &&\nfalse');

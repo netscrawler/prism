@@ -1,3 +1,4 @@
+import { fieldReason } from './fields';
 import type { Error as ApiError, FieldError } from './generated';
 
 function explanation(status: number | undefined, error: string | undefined): string {
@@ -39,7 +40,7 @@ function explanation(status: number | undefined, error: string | undefined): str
     case 429:
       return 'Слишком много запросов. Повторите позже.';
   }
-  return 'Не удалось выполнить действие.';
+  return 'Не удалось выполнить действие. Проверьте состояние перед повтором.';
 }
 
 type Dependency = NonNullable<ApiError['dependencies']>[number];
@@ -58,8 +59,8 @@ export function apiError({ error, response }: { error: unknown; response?: Respo
       const item: FieldError = { code: field.code };
       if (typeof field.field === 'string') item.field = field.field;
       if (typeof field.path === 'string') item.path = field.path;
-      if ((status === 400 || status === 422) && typeof field.message === 'string') {
-        item.message = field.message;
+      if (status === 400 || status === 422) {
+        item.message = fieldReason(item, field.message);
       }
       if (item.field !== undefined || item.path !== undefined) fields.push(item);
     }
@@ -93,11 +94,35 @@ export function apiError({ error, response }: { error: unknown; response?: Respo
 }
 
 export function readError(result: Parameters<typeof apiError>[0]) {
-  const { message, status, retryAfter, requestId, fields, error: code } = apiError(result);
+  const {
+    message,
+    status,
+    retryAfter,
+    requestId,
+    fields,
+    truncated,
+    error: code,
+  } = apiError(result);
   const pause = Number(retryAfter);
   const text =
     status === 429 && Number.isSafeInteger(pause) && pause > 0
       ? 'Слишком много запросов. Повторите через ' + pause + ' с.'
       : message;
-  return Object.assign(new Error(text), { status, requestId, code, fields, retryAfter });
+  return Object.assign(new Error(text), { status, requestId, code, fields, truncated, retryAfter });
+}
+
+// Формы редактируют плоские значения, адреса получателя приходят внутри email.
+export function remainingFailure<T extends object>(
+  failure: ReturnType<typeof apiError> | undefined,
+  previous: T,
+  next: T,
+) {
+  if (!failure?.fields.length || (failure.status !== 400 && failure.status !== 422)) return;
+  const fields = failure.fields.filter((field) => {
+    const key = (field.path || field.field || '')
+      .replace(/^\/?(email\/)?/, '')
+      .split('/')[0] as keyof T;
+    return Object.hasOwn(previous, key) && previous[key] === next[key];
+  });
+  return fields.length ? { ...failure, fields } : undefined;
 }

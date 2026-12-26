@@ -1,0 +1,51 @@
+import { expect, it } from 'vitest';
+import { apiError, remainingFailure } from './errors';
+import { fieldLabel } from './fields';
+
+it('@G01 № 053 связывает ошибки со снимком без вывода пути и серверного текста', () => {
+  const fields = [
+    {
+      path: '/dsl/nodes/1/properties/script',
+      code: 'lua_compile',
+      message: 'Ошибка синтаксиса Lua, строка 2. Проверьте код.',
+    },
+    { path: '/parameters/0/pattern', code: 'param_pattern' },
+    { path: '/SECRET', code: 'SECRET', message: 'SELECT SECRET' },
+  ];
+  const failure = apiError({ response: new Response(null, { status: 422 }), error: { fields } });
+  const labels = failure.fields.map((f) =>
+    fieldLabel(f, [{ id: 'xf_sql' }, { id: 'xf_lua' }], [{ name: 'region' }]),
+  );
+  expect(labels).toEqual(['Узел xf_lua · Код Lua', 'Параметр region · Шаблон RE2', 'Документ']);
+  expect(failure.fields[0]?.message).toContain('строка 2');
+  expect(failure.fields[1]?.message).toContain('RE2');
+  expect(failure.fields[2]).toMatchObject({
+    ...fields[2],
+    message: 'Проверьте значение и повторите проверку.',
+  });
+});
+
+it('@G01 № 053 исправление адресата сохраняет ошибку копии', () => {
+  const fields = ['dest', 'copy'].map((key) => ({ path: '/email/' + key, code: 'invalid' }));
+  const failure = apiError({ error: { fields }, response: new Response(null, { status: 422 }) });
+  const input = { dest: 'a', copy: 'b' };
+  const rest = remainingFailure(failure, input, { ...input, dest: 'c' });
+  expect(rest?.fields).toEqual([failure.fields[1]]);
+  expect(remainingFailure(rest, input, { ...input, copy: 'd' })).toBeUndefined();
+});
+
+it('@G01 отличает параметр days от срока хранения и сохраняет координаты без текста запроса', () => {
+  const fields = [
+    { path: '/params/days', code: 'param_type' },
+    { path: '/nodes/1/properties/sql', code: 'invalid', message: 'line 2:3 SECRET' },
+  ];
+  const { fields: issues } = apiError({
+    response: new Response(null, { status: 422 }),
+    error: { fields },
+  });
+  expect(fieldLabel(fields[0]!, [], [{ name: 'days', title: 'Длительность' }])).toBe(
+    'Параметр Длительность',
+  );
+  expect(issues[0]?.message).toContain('тип значения');
+  expect(issues[1]?.message).toBe('Ошибка синтаксиса SQL, строка 2, столбец 3. Проверьте код.');
+});

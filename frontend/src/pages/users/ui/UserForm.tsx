@@ -5,9 +5,8 @@ import { Link, useLocation, useNavigate, useNavigationType } from 'react-router'
 import { useSessionState } from '../../../entities/session';
 import { linkTo, UnsavedResourceContext } from '../../../shared/routes';
 import { CommandError } from '../../../shared/ui/CommandError';
-import { RequestId } from '../../../shared/ui/RequestId';
 import styles from '../../../shared/ui/Resource.module.css';
-import { readUser } from '../../../shared/api';
+import { remainingFailure, readUser } from '../../../shared/api';
 import { findUser, writeUser, type Target } from '../api/card';
 import { changes, explain, mergeChanges, values, type Failure, type Values } from '../model/form';
 import { UserActions } from './UserActions';
@@ -88,7 +87,7 @@ export function UserForm({ id }: { id: string }) {
       changes(next, values(target?.user)).length ? { base: target, input: next } : undefined,
     );
     setSaved('');
-    setFailure(undefined);
+    setFailure(remainingFailure(failure, input, next));
     if (next.login.trim().toLowerCase() !== unknown) setUnknown(undefined);
   }
   function invalidate() {
@@ -170,9 +169,6 @@ export function UserForm({ id }: { id: string }) {
         error && (
           <div role="alert">
             {error.message}
-            {'requestId' in error && typeof error.requestId === 'string' && (
-              <RequestId requestId={error.requestId} />
-            )}{' '}
             <button
               disabled={pending}
               onClick={() => void (lookup.error ? lookup : detail).refetch()}

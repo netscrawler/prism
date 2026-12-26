@@ -78,7 +78,7 @@ func validateExpressions(
 			if err := lua.Compile(properties.Script); err != nil {
 				fields = append(
 					fields,
-					reportLuaError(reportNodePath(i)+"/properties/script"),
+					reportLuaError(reportNodePath(i)+"/properties/script", err),
 				)
 			}
 		}
@@ -87,10 +87,24 @@ func validateExpressions(
 	return report, dsl.NewValidationResult(fields), nil
 }
 
-func reportLuaError(path string) dsl.FieldError {
-	return dsl.FieldError{
-		Path: path, Code: "lua_compile", Message: "Недопустимый скрипт Lua.",
+func reportLuaError(path string, inlineErr error) dsl.FieldError {
+	message := "Недопустимый скрипт Lua."
+
+	issue, ok := errors.AsType[*lua.CompileError](inlineErr)
+	if ok && issue.Line > 0 {
+		reason := "Ошибка компиляции Lua"
+		if strings.TrimPrefix(issue.Message, "at EOF: ") == "syntax error" {
+			reason = "Ошибка синтаксиса Lua"
+		}
+
+		message = fmt.Sprintf(
+			"%s, строка %d. Проверьте код.",
+			reason,
+			issue.Line,
+		)
 	}
+
+	return dsl.FieldError{Path: path, Code: "lua_compile", Message: message}
 }
 
 // ReportReferences содержит ID связей отчёта, проверенных в текущей транзакции.
@@ -375,7 +389,7 @@ func checkReportLibraryScript(
 	}
 
 	if err := lua.Compile(script); err != nil {
-		return reportLuaError(path)
+		return reportLuaError(path, nil)
 	}
 
 	return nil

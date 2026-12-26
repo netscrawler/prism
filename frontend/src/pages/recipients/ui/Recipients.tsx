@@ -3,12 +3,11 @@ import { ArrowLeft, LoaderCircle, Trash2 } from 'lucide-react';
 import { useContext, useLayoutEffect, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useNavigationType } from 'react-router';
 import { can, useSessionState } from '../../../entities/session';
-import type { Recipient } from '../../../shared/api';
+import { remainingFailure, type Recipient } from '../../../shared/api';
 import { linkTo, UnsavedResourceContext } from '../../../shared/routes';
 import { CommandError } from '../../../shared/ui/CommandError';
 import { Confirm } from '../../../shared/ui/Confirm';
 import { SharedEntityReports } from '../../../shared/ui/Reports';
-import { RequestId } from '../../../shared/ui/RequestId';
 import styles from '../../../shared/ui/Resource.module.css';
 import { ResourceList } from '../../../widgets/resource-list';
 import {
@@ -95,7 +94,7 @@ function Card({ id, writable }: { id: string; writable: boolean }) {
     setDraft(dirty ? { base: target, input: next } : undefined);
     setSaved(undefined);
     if (next.name !== unknown) setUnknown(undefined);
-    setFailure(undefined);
+    setFailure(input.type === next.type ? remainingFailure(failure, input, next) : undefined);
   }
   function refresh() {
     for (const key of ['recipients', 'chat', 'graph-contracts'])
@@ -173,9 +172,6 @@ function Card({ id, writable }: { id: string; writable: boolean }) {
         error && (
           <div role="alert">
             {error.message}
-            {'requestId' in error && typeof error.requestId === 'string' && (
-              <RequestId requestId={error.requestId} />
-            )}{' '}
             <button
               disabled={pending}
               onClick={() => void (lookup.error ? lookup : detail).refetch()}

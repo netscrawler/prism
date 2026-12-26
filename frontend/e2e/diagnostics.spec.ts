@@ -250,7 +250,7 @@ test('@F31 недоступный снимок и запуск без верси
   await button(page, 'Открыть узел').click();
   await expect(page.locator('main')).toContainText(/недоступ|не найд/i);
   await expect(page).toHaveURL(path);
-  await expect(page.getByText('snapshot-404')).toBeVisible();
+  await expect(page.getByText('snapshot-404')).toHaveCount(0);
   await page.route(report + '/versions/1', (r) =>
     r.fulfill({
       status: 429,
@@ -259,7 +259,7 @@ test('@F31 недоступный снимок и запуск без верси
     }),
   );
   await button(page, 'Открыть узел').click();
-  await expect(page.getByText('snapshot-429')).toBeVisible();
+  await expect(page.getByText('snapshot-429')).toHaveCount(0);
   await expect(page.locator('main')).toContainText('Повторите через 17 с.');
   await expect(node(page, 'north')).toBeVisible();
   await page.route('**/api/v1' + path, (r) =>

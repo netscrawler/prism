@@ -635,7 +635,9 @@ test('@F32 несовместимые свойства не раскрывают
   await expect(page.locator('main')).not.toContainText(token);
   await expect(button(page, 'Сохранить')).toHaveCount(0);
 });
-test('@F32 валидация URL и заголовка переводит фокус без показа ответа', async ({ page }) => {
+test('@G01 № 053 @F32 валидация URL и заголовка переводит фокус без показа ответа', async ({
+  page,
+}) => {
   await session(page);
   await page.route('**' + api, (r) =>
     r.fulfill({
@@ -658,10 +660,19 @@ test('@F32 валидация URL и заголовка переводит фо�
   await field(page, 'headerName').fill('test');
   await button(page, 'Сохранить').click();
   await expect(field(page, 'base_url')).toBeFocused();
-  await expect(page.getByText('Проверьте поле.', { exact: true })).toHaveCount(2);
+  const url = page.getByText(/Укажите абсолютный URL HTTP/);
+  const headers = page.getByText(/Проверьте имя и значение заголовка/);
+  await expect(url).toBeVisible();
+  await expect(headers).toBeVisible();
+  await field(page, 'base_url').fill('https://new.example.test');
+  await expect(field(page, 'base_url')).toBeFocused();
+  await expect(url).toHaveCount(0);
+  await expect(headers).toBeVisible();
   await button(page, 'Открытые заголовки HTTP').click();
   await expect(field(page, 'headerName')).toBeFocused();
   await expect(page.locator('main')).not.toContainText('private-marker');
+  await field(page, 'headerValue').fill('ok');
+  await expect(page.getByRole('alert')).toHaveCount(0);
 });
 
 test('@R19 смена подключения и узла, закрытие редактора и отзыв доступа', async ({ page }) => {

@@ -212,8 +212,11 @@ test('@F16 ошибки полей, занятая очередь и смена 
   const submit = page.getByRole('button', { name: 'Получить', exact: true });
   await submit.click();
   for (const { name } of parameters) {
-    await expect(page.getByText('Ошибка ' + name)).toBeVisible();
-    await page.getByLabel(name).fill('Юг');
+    const field = page.getByLabel(name);
+    await expect(field).toHaveAccessibleDescription(/Проверьте значение/);
+    await expect(page.getByText('Ошибка ' + name)).toHaveCount(0);
+    await field.fill('Юг');
+    await expect(field).not.toHaveAccessibleDescription(/Проверьте значение/);
   }
   await submit.click();
   await expect(page.getByText(/Очередь заполнена/)).toBeVisible();
@@ -245,7 +248,8 @@ test('@F16 сервер обнаружил отвязку, после прове
   await page.goto(path);
   await page.getByRole('radio', { name: 'В мой Telegram' }).check();
   await page.getByRole('button', { name: 'Получить', exact: true }).click();
-  await expect(page.getByText('tg-409')).toBeVisible();
+  await expect(page.locator('main a[href="/profile"]')).toBeVisible();
+  await expect(page.getByText('tg-409')).toHaveCount(0);
   await page.locator('main a[href="/profile"]').click();
   await page.getByRole('button', { name: 'Проверить привязку' }).click();
   await expect(page.getByText('Привязка проверена.')).toBeVisible();
@@ -311,16 +315,16 @@ test('@F16 ошибки получения не скрывают последу�
     outputs: [{ node_id: 'sales', title: 'Сводка', formats: ['html'] }],
   };
   await page.route('**/api/v1' + path, (r) => r.fulfill({ json: data }));
-  for (const [url, message] of [
-    [runs, 'Ошибка получения'],
-    ['**/dashboards/sales/live', 'Ошибка просмотра'],
+  for (const [url, code] of [
+    [runs, 'param_pattern'],
+    ['**/dashboards/sales/live', 'param_enum'],
   ] as const) {
     await page.route(url, (r) =>
       r.fulfill({
         status: 422,
         json: {
           error: 'validation_failed',
-          fields: [{ path: '/params/city', code: 'invalid', message }],
+          fields: [{ path: '/params/city', code }],
         },
       }),
     );
@@ -330,10 +334,10 @@ test('@F16 ошибки получения не скрывают последу�
   await city.fill('Москва');
   await page.locator('summary').filter({ hasText: 'Получить' }).click();
   await page.getByRole('button', { name: 'Получить', exact: true }).click();
-  await expect(city).toHaveAccessibleDescription(/Ошибка получения/);
+  await expect(city).toHaveAccessibleDescription(/Значение не соответствует шаблону/);
   await city.fill('Казань');
   await page.getByRole('button', { name: 'Применить' }).click();
-  await expect(city).toHaveAccessibleDescription(/Ошибка просмотра/);
+  await expect(city).toHaveAccessibleDescription(/Выберите значение из списка/);
 });
 
 test('@F16 отчёт выключен во время выбора выходов', async ({ page }) => {

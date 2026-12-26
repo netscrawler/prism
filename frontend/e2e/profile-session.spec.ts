@@ -152,8 +152,7 @@ test('@F04 профиль и завершение обоих собственн�
   }
 });
 
-test('@F04 подтверждённый отказ завершения не раскрывает владельца', async ({ context, page }) => {
-  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+test('@F04 подтверждённый отказ завершения не раскрывает владельца', async ({ page }) => {
   await page.route(mePath, (route) => route.fulfill({ json: { ...me, source: 'ldap' } }));
   await page.route(sessionsPath, (route) =>
     route.fulfill({ json: { total: 1, items: [foreign] } }),
@@ -178,15 +177,11 @@ test('@F04 подтверждённый отказ завершения не р�
   await expect(page.getByRole('alert')).toHaveText('Объект недоступен.');
   await expect(page.getByText('another-owner@example.test')).toHaveCount(0);
   await expect(page.getByText(me.email, { exact: true })).toBeVisible();
-  await expect(page.getByText('revoke-request', { exact: true })).toBeVisible();
-  await page.getByRole('button', { name: 'Скопировать код запроса' }).click();
-  await expect
-    .poll(() => page.evaluate(() => navigator.clipboard.readText()))
-    .toBe('revoke-request');
+  await expect(page.getByText('revoke-request', { exact: true })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Скопировать код запроса' })).toHaveCount(0);
 });
 
-test('@F04 ошибка списка сохраняет копируемый код из X-Request-ID', async ({ context, page }) => {
-  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+test('@F04 ошибка списка скрывает X-Request-ID', async ({ page }) => {
   await page.route(mePath, (route) => route.fulfill({ json: me }));
   await page.route(sessionsPath, (route) =>
     route.fulfill({
@@ -200,9 +195,8 @@ test('@F04 ошибка списка сохраняет копируемый к�
     'Не удалось получить ответ. Проверьте состояние перед повтором.',
   );
   await expect(page.getByText('internal response details')).toHaveCount(0);
-  await expect(page.getByText('list-request', { exact: true })).toBeVisible();
-  await page.getByRole('button', { name: 'Скопировать код запроса' }).click();
-  await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe('list-request');
+  await expect(page.getByText('list-request', { exact: true })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Скопировать код запроса' })).toHaveCount(0);
 });
 
 test('@F04 при обрыве связи перепроверяет сеансы и ждёт ручного повтора', async ({ page }) => {

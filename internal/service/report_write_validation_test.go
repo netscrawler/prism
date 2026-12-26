@@ -43,7 +43,7 @@ func TestReportWriteValidationBeforeTransaction(t *testing.T) {
 	t.Parallel()
 
 	for _, tt := range []struct {
-		name, nodes, fields, path, code string
+		name, nodes, fields, path, code, message string
 	}{
 		{
 			name:  "HTTP URL with userinfo",
@@ -61,9 +61,22 @@ func TestReportWriteValidationBeforeTransaction(t *testing.T) {
 			path:   "/default_period", code: "invalid_schema",
 		},
 		{
-			name:  "invalid inline Lua",
-			nodes: luaReportNodes(`"script":"local ="`),
+			name:  "empty inline Lua",
+			nodes: luaReportNodes(`"script":""`),
+			path:  "/nodes/1/properties/script", code: "invalid_schema",
+			message: "Введите код Lua.",
+		},
+		{
+			name:  "invalid inline Lua syntax",
+			nodes: luaReportNodes(`"script":"local private_marker =\n)"`),
 			path:  "/nodes/1/properties/script", code: "lua_compile",
+			message: "Ошибка синтаксиса Lua, строка 2. Проверьте код.",
+		},
+		{
+			name:  "invalid inline Lua jump",
+			nodes: luaReportNodes(`"script":"local x = 1\ngoto private_marker"`),
+			path:  "/nodes/1/properties/script", code: "lua_compile",
+			message: "Ошибка компиляции Lua, строка 2. Проверьте код.",
 		},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
@@ -76,9 +89,10 @@ func TestReportWriteValidationBeforeTransaction(t *testing.T) {
 			require.False(t, result.Valid)
 			require.Len(t, result.Fields, 1)
 			require.Equal(t, tt.path, result.Fields[0].Path)
+			require.Equal(t, tt.code, result.Fields[0].Code)
 
-			if tt.code != "" {
-				require.Equal(t, tt.code, result.Fields[0].Code)
+			if tt.message != "" {
+				require.Equal(t, tt.message, result.Fields[0].Message)
 			}
 		})
 	}
@@ -174,7 +188,7 @@ func TestReportWriteValidationReferences(t *testing.T) {
 			path:  "/nodes/1/properties/script_name", code: "lua_compile",
 			expect: func(pool pgxmock.PgxPoolIface) {
 				pool.ExpectQuery("LockReportScript.*for share").WithArgs("library").
-					WillReturnRows(pgxmock.NewRows([]string{"script"}).AddRow("local ="))
+					WillReturnRows(pgxmock.NewRows([]string{"script"}).AddRow("local private_marker =\n)"))
 			},
 		},
 		{
@@ -237,6 +251,14 @@ func TestReportWriteValidationReferences(t *testing.T) {
 				require.Len(t, result.Fields, 1)
 				require.Equal(t, tt.path, result.Fields[0].Path)
 				require.Equal(t, tt.code, result.Fields[0].Code)
+
+				if tt.code == "lua_compile" {
+					require.Equal(
+						t,
+						"Недопустимый скрипт Lua.",
+						result.Fields[0].Message,
+					)
+				}
 			}
 
 			require.NoError(t, pool.ExpectationsWereMet())

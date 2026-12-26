@@ -3,6 +3,7 @@ import { useState, useRef, useLayoutEffect } from 'react';
 import { useSessionState } from '../../../entities/session';
 import { runDate } from '../../../entities/run';
 import {
+  fieldSummary,
   createReportLink,
   listReportLinks,
   readError,
@@ -11,7 +12,6 @@ import {
   type ReportPublicLink,
 } from '../../../shared/api';
 import { Confirm } from '../../../shared/ui/Confirm';
-import { RequestId } from '../../../shared/ui/RequestId';
 import styles from './PublicLinks.module.css';
 
 const statuses = {
@@ -297,11 +297,8 @@ export function PublicLinks({
         <div role="alert">
           {error.message}
           {error.fields?.map((field, index) => (
-            <p key={index}>
-              {field.path ?? field.field} {field.message ?? field.code}
-            </p>
+            <p key={index}>{fieldSummary(field)}</p>
           ))}
-          {error.requestId && <RequestId requestId={error.requestId} />}
         </div>
       )}
       {links.isRefetching && <p role="status">Обновляем список…</p>}
@@ -313,7 +310,6 @@ export function PublicLinks({
       {links.isError ? (
         <div role="alert">
           Не удалось загрузить ссылки. {links.error.message}
-          {links.error.requestId && <RequestId requestId={links.error.requestId} />}
           <button onClick={() => void links.refetch()}>Повторить</button>
         </div>
       ) : !links.data ? (

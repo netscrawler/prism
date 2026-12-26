@@ -29,7 +29,10 @@ export function values(chat?: ChatInput): ChatInput {
 export function issuesFor(input: ChatInput, validate: boolean, failure?: Failure) {
   const issues = (failure?.fields ?? []).map((field) => ({
     key: field.path?.slice(1) || field.field || '',
-    message: field.message ?? field.code,
+    message:
+      (field.path ?? field.field) === '/type'
+        ? 'Проверьте тип чата.'
+        : (field.message ?? 'Проверьте значение.'),
   }));
   if (validate) {
     if (!input.type.trim() || Array.from(input.type).length > 50)

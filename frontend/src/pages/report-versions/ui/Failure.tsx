@@ -1,5 +1,4 @@
-import { RequestId } from '../../../shared/ui/RequestId';
-import type { readError } from '../../../shared/api';
+import { fieldSummary, type readError } from '../../../shared/api';
 export function Failure({
   error,
   retry,
@@ -11,11 +10,8 @@ export function Failure({
     <div role="alert">
       {error.message}
       {error.fields?.map((field, i) => (
-        <p key={i}>
-          <code>{field.path ?? field.field}</code> {field.message ?? field.code}
-        </p>
+        <p key={i}>{fieldSummary(field)}</p>
       ))}
-      {error.requestId && <RequestId requestId={error.requestId} />}
       {retry && <button onClick={retry}>Повторить</button>}
     </div>
   );

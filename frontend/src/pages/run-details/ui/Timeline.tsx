@@ -16,7 +16,6 @@ import {
   type RunJournalNode,
 } from '../../../shared/api';
 import { linkTo } from '../../../shared/routes';
-import { RequestId } from '../../../shared/ui/RequestId';
 import styles from './Timeline.module.css';
 
 const states = {
@@ -232,7 +231,6 @@ function SchemaLinks({
       )}
       <Link to={linkTo('/reports/:id/edit', { id })}>Текущая схема</Link>
       {failure && <span role="alert">{failure.message}</span>}
-      {failure?.requestId && <RequestId requestId={failure.requestId} />}
     </div>
   );
 }

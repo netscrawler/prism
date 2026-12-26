@@ -2,7 +2,6 @@ import { useQuery } from '@tanstack/react-query';
 import { Fragment, useState } from 'react';
 import { useSessionState } from '../../../entities/session';
 import { listGroups, readError, type GroupListItem, type User } from '../../../shared/api';
-import { RequestId } from '../../../shared/ui/RequestId';
 import styles from '../../../shared/ui/Resource.module.css';
 import form from '../../../shared/ui/ResourceForm.module.css';
 import { SecretField } from '../../../shared/ui/SecretField';
@@ -294,9 +293,6 @@ export function UserFields({
           ) : groups.error ? (
             <div role="alert">
               {groups.error.message}
-              {'requestId' in groups.error && typeof groups.error.requestId === 'string' && (
-                <RequestId requestId={groups.error.requestId} />
-              )}{' '}
               <button type="button" onClick={() => void groups.refetch()}>
                 Повторить загрузку групп
               </button>

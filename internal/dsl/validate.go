@@ -229,6 +229,12 @@ func schemaIssues(
 			"duplicate_reference", "Значение встречается несколько раз.",
 		)
 
+	case *kind.MinLength:
+		if loc := cause.InstanceLocation; len(loc) == 4 && loc[0] == nodesKey &&
+			loc[2] == propertiesKey && loc[3] == "script" && reason.Got == 0 {
+			return addIssue(issues, path, "invalid_schema", "Введите код Lua.")
+		}
+
 	case *kind.MinItems, *kind.MaxItems:
 		if path.LastToken() == inputsKey {
 			return addIssue(

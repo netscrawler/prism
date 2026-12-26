@@ -34,7 +34,9 @@ export function issuesFor(input: Values, validate: boolean, create: boolean, fai
   const issues = (failure?.fields ?? []).map((field) => {
     const key = (field.path || field.field || '').replace(/^\//, '');
     const message =
-      key === 'cron' ? 'Проверьте значения и диапазоны полей cron.' : (field.message ?? field.code);
+      key === 'cron'
+        ? 'Проверьте значения и диапазоны полей cron.'
+        : (field.message ?? 'Проверьте значение.');
     return { key, message };
   });
   if (failure?.error === 'entity_key_conflict')

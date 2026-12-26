@@ -2,7 +2,6 @@ import { Plus } from 'lucide-react';
 import { Link } from 'react-router';
 import { can, useSessionState } from '../../../entities/session';
 import { linkTo } from '../../../shared/routes';
-import { RequestId } from '../../../shared/ui/RequestId';
 import styles from '../../../shared/ui/Resource.module.css';
 import { useGroups, targetName } from '../model';
 import { DirectoryPreview } from './DirectoryPreview';
@@ -32,9 +31,6 @@ function MappingList() {
           {groups.error && (
             <div role="alert">
               Не удалось загрузить имена групп. Показаны ID. {groups.error.message}
-              {'requestId' in groups.error && typeof groups.error.requestId === 'string' && (
-                <RequestId requestId={groups.error.requestId} />
-              )}
             </div>
           )}
           <DirectoryList

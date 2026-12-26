@@ -172,7 +172,13 @@ it.each([
 });
 
 it('сохраняет ошибку параметра и код запроса для формы', async () => {
-  const fields = [{ path: '/params/n', code: 'param_range', message: 'Вне диапазона' }];
+  const fields = [
+    {
+      path: '/params/n',
+      code: 'param_range',
+      message: 'Вне диапазона. Проверьте границы параметра.',
+    },
+  ];
   vi.stubGlobal('fetch', async () =>
     Response.json({ error: 'validation_failed', fields, request_id: 'req' }, { status: 422 }),
   );

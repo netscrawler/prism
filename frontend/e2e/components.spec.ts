@@ -61,7 +61,9 @@ test('@F21 свойства компонентов и возврат из JSON',
 test('@F21 неизвестное свойство защищено', async ({ page }) => {
   await open(page, [{ id: 'src', component: 'xf.sql', properties: { future: true } }]);
   await expect(button(page, 'Удалить узел')).toBeDisabled();
-  await expect(page.getByText(/future/)).toBeVisible();
+  const issue = page.getByRole('alert').filter({ hasText: 'Узел src' });
+  await expect(issue).toContainText('JSON');
+  await expect(issue).not.toContainText('xf.sql/properties/future');
 });
 
 test('@F21 @R03 создание из каталога, доступность полей всех компонентов', async ({ page }) => {
@@ -371,6 +373,7 @@ async function checkCodeWindow(page: Page) {
     const box = await collapse.evaluate((button) => {
       const dialog = button.closest('dialog')!;
       const editor = dialog.querySelector('textarea')!.parentElement!;
+      const outline = getComputedStyle(editor);
       const title = dialog.querySelector('h3')!.getBoundingClientRect();
       const action = button.getBoundingClientRect();
       const frame = dialog.getBoundingClientRect();
@@ -382,7 +385,10 @@ async function checkCodeWindow(page: Page) {
         edges: [title.left - field.left, action.right - field.right],
         sides: field.left - frame.left - (frame.right - field.right),
         vertical: field.top - top - (frame.bottom - dialog.clientTop - bottom),
-        outline: getComputedStyle(editor).outlineWidth,
+        outline:
+          outline.outlineStyle === 'none'
+            ? 'none'
+            : outline.outlineStyle + ' ' + outline.outlineWidth,
       };
     });
     expect(box).toEqual({
@@ -390,7 +396,7 @@ async function checkCodeWindow(page: Page) {
       edges: [0, 0],
       sides: 0,
       vertical: 0,
-      outline: focused ? '2px' : '0px',
+      outline: focused ? 'solid 2px' : 'none',
     });
   }
 }

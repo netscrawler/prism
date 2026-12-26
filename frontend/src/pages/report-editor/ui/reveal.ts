@@ -1,3 +1,4 @@
+import { diagnosticPosition } from '../../../shared/api/fields';
 import { useCallback, useLayoutEffect, useRef } from 'react';
 import { positionCursor } from '../../../shared/ui/code-editor/positionCursor';
 
@@ -15,8 +16,7 @@ export function escapeSegment(value: string) {
 }
 
 export function codePosition(message: string) {
-  const match = /(?:line|строка)\s+(\d+)(?:[:, ]+(?:column|столбец)?\s*(\d+))?/i.exec(message);
-  return { line: Number(match?.[1] ?? 1), column: Number(match?.[2] ?? 1) };
+  return diagnosticPosition(message) ?? { line: 1, column: 1 };
 }
 
 export function useRevealField(target?: NodeTarget) {

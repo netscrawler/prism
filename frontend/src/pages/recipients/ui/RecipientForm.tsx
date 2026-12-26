@@ -6,7 +6,6 @@ import { useSessionState } from '../../../entities/session';
 import { listChats, pages, type Chat } from '../../../shared/api';
 import { channels, membershipState } from '../../../shared/recipients';
 import { linkTo } from '../../../shared/routes';
-import { RequestId } from '../../../shared/ui/RequestId';
 import form from '../../../shared/ui/ResourceForm.module.css';
 import styles from '../../../shared/ui/Resource.module.css';
 import { addressLines, addresses, values, type issuesFor, type Values } from '../model/form';
@@ -316,9 +315,6 @@ export function RecipientForm({
                 chats.error && (
                   <div role="alert">
                     {chats.error.message}
-                    {'requestId' in chats.error && typeof chats.error.requestId === 'string' && (
-                      <RequestId requestId={chats.error.requestId} />
-                    )}
                     <button type="button" onClick={() => void chats.refetch()}>
                       Повторить загрузку чатов
                     </button>

@@ -57,7 +57,7 @@ test('@F41 нет роли, логин не найден и поздний от�
   await expect(page.getByRole('alert')).toContainText('256');
   await check('missing');
   await expect(page.getByRole('alert')).toContainText('Логин не найден');
-  await expect(page.getByText('missing-41')).toBeVisible();
+  await expect(page.getByText('missing-41')).toHaveCount(0);
   await check('late');
   await expect.poll(() => calls).toEqual(['missing', 'late']);
   await expect(page.getByRole('button', { name: 'Проверить логин' })).toBeDisabled();

@@ -1,8 +1,7 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useLayoutEffect, useRef, useState } from 'react';
 import { useSessionState } from '../../../entities/session';
-import { readUsers, type readError, type User } from '../../../shared/api';
-import { RequestId } from '../../../shared/ui/RequestId';
+import { fieldSummary, readUsers, type readError, type User } from '../../../shared/api';
 import styles from '../../../shared/ui/Resource.module.css';
 import { addMember, belongs } from '../api/members';
 import css from './Members.module.css';
@@ -32,7 +31,7 @@ function Roster({ title, users }: { title: string; users: User[] }) {
   );
 }
 
-type Outcome = { login: string; message: string; requestId?: string | null };
+type Outcome = { login: string; message: string };
 
 export function Members({ groupId, disabled }: { groupId: string; disabled: boolean }) {
   const { version, state, refreshProfile, clearFailure } = useSessionState();
@@ -87,11 +86,7 @@ export function Members({ groupId, disabled }: { groupId: string; disabled: bool
           login,
           message: controller.signal.aborted
             ? 'Прервано. Проверьте состав.'
-            : [
-                failure.message,
-                ...(failure.fields ?? []).map((field) => field.message || field.code),
-              ].join(' '),
-          requestId: failure.requestId,
+            : [failure.message, ...(failure.fields ?? []).map(fieldSummary)].join(' '),
         });
         if (failure.status === 401 || failure.status === 403) deniedAccess = true;
       }
@@ -109,7 +104,6 @@ export function Members({ groupId, disabled }: { groupId: string; disabled: bool
             {
               login: state.me.login,
               message: 'Не удалось обновить профиль.',
-              requestId: profile.requestId,
             },
           ]);
       }
@@ -135,21 +129,15 @@ export function Members({ groupId, disabled }: { groupId: string; disabled: bool
       {isFetching && <p role="status">{data.length ? 'Обновляем состав…' : 'Загружаем состав…'}</p>}
       {results.length > 0 && (
         <ul role="status">
-          {results.map(({ login, message, requestId }) => (
+          {results.map(({ login, message }) => (
             <li key={login + message}>
               {login} — {message}
-              {requestId && <RequestId requestId={requestId} />}
             </li>
           ))}
         </ul>
       )}
       {denied || error ? (
-        <div role="alert">
-          {error?.message ?? 'Нет доступа к составу.'}
-          {error && 'requestId' in error && typeof error.requestId === 'string' && (
-            <RequestId requestId={error.requestId} />
-          )}
-        </div>
+        <div role="alert">{error?.message ?? 'Нет доступа к составу.'}</div>
       ) : (
         !isFetching && (
           <>

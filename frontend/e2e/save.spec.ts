@@ -236,7 +236,7 @@ test('@R04 @F27 потеря подключения между проверко�
     }),
   );
   await button(page, 'Сохранить версию').click();
-  await expect(page.getByText(/Подключение db удалено/).first()).toBeVisible();
+  await expect(page.getByText(/Подключение не найдено/).first()).toBeVisible();
   await expect(page).toHaveURL(/\/reports\/42\/edit$/);
   await expect(title).toHaveValue('Заказы');
   await expect(page.getByText('Версия 1 · Ревизия 1')).toBeVisible();

@@ -1,7 +1,6 @@
 import { ChevronDown, ChevronRight, CircleAlert, CircleCheck } from 'lucide-react';
 import { useRef, useState } from 'react';
 import type { AuditEvent } from '../../../shared/api';
-import { RequestId } from '../../../shared/ui/RequestId';
 import styles from '../../../shared/ui/Resource.module.css';
 import { actionName, objectType } from '../model/options';
 import css from './Audit.module.css';
@@ -88,10 +87,15 @@ function EventRow({ event }: { event: AuditEvent }) {
               <dd>{event.method}</dd>
               <dt>Детали</dt>
               <dd>
-                <code>{JSON.stringify(event.details, null, 2)}</code>
+                <code>
+                  {JSON.stringify(
+                    event.details,
+                    (key, value) => (/^(?:x[-_])?request[-_]?id$/i.test(key) ? undefined : value),
+                    2,
+                  )}
+                </code>
               </dd>
             </dl>
-            {event.request_id && <RequestId requestId={event.request_id} />}
           </td>
         </tr>
       )}

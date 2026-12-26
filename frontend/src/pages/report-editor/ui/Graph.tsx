@@ -15,7 +15,6 @@ import { useDraft } from '../../../entities/report-draft';
 import { useSessionState } from '../../../entities/session';
 import { type EditorDictionaries, type EditorComponent } from '../../../shared/api';
 import { Confirm } from '../../../shared/ui/Confirm';
-import { RequestId } from '../../../shared/ui/RequestId';
 import { useGraphContracts } from '../model/useGraphContracts';
 import { graph } from '../model/graph';
 import { context, incompatible, type ReportValues } from '../model/components';
@@ -86,9 +85,6 @@ export default function Graph(props: Props) {
     return (
       <div role="alert">
         {error.message}{' '}
-        {'requestId' in error && typeof error.requestId === 'string' && (
-          <RequestId requestId={error.requestId} />
-        )}{' '}
         <button
           onClick={() => {
             for (const path of ['components', 'schema/report', 'dictionaries'])

@@ -7,7 +7,6 @@ import {
   type RunArtifact,
   type RunJournalDetail,
 } from '../../../shared/api';
-import { RequestId } from '../../../shared/ui/RequestId';
 import styles from './Artifacts.module.css';
 
 type Refresh = (issue: ReturnType<typeof apiError>, file: RunArtifact) => void;
@@ -114,7 +113,6 @@ function Artifact({ id, file, refresh }: { id: string; file: RunArtifact; refres
         )}
       </div>
       {error && error.status !== 404 && <p role="alert">{error.message}</p>}
-      {error?.requestId && error.status !== 404 && <RequestId requestId={error.requestId} />}
     </li>
   );
 }

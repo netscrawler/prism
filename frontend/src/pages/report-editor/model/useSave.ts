@@ -1,3 +1,4 @@
+import { unchangedIssues } from './reportIssues';
 import { useLayoutEffect, useRef, useState } from 'react';
 import { inspect, useDraft, type Draft } from '../../../entities/report-draft';
 import { useSessionState } from '../../../entities/session';
@@ -12,6 +13,13 @@ type CheckResult = {
   failure: Awaited<ReturnType<typeof validate>>;
 };
 
+function remainingErrors(result: CheckResult, draft: Draft) {
+  const { snapshot, failure } = result;
+  if (!failure?.fields.length || snapshot.base !== draft.base) return;
+  const fields = unchangedIssues(snapshot.text, draft.text, failure.fields);
+  if (fields.length) return { snapshot: draft, failure: { ...failure, fields }, late: false };
+}
+
 export function useSave(draft: Draft | null, version: number) {
   const { clearFailure } = useSessionState();
   const { saved, reload, comment, setComment } = useDraft();
@@ -20,6 +28,8 @@ export function useSave(draft: Draft | null, version: number) {
     latest.current = draft;
   }, [draft]);
   const [result, setResult] = useState<CheckResult>();
+  if (result && !result.late && result.snapshot !== draft && draft?.text === draft?.buffer)
+    setResult(draft ? remainingErrors(result, draft) : undefined);
   const [operation, setOperation] = useState<'check' | 'save'>();
   const checking = operation !== undefined;
   const saving = operation === 'save';

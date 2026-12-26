@@ -3,13 +3,12 @@ import { ArrowLeft, LoaderCircle, Trash2 } from 'lucide-react';
 import { useContext, useLayoutEffect, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router';
 import { can, useSessionState } from '../../../entities/session';
-import type { Chat, ChatInput } from '../../../shared/api';
+import { remainingFailure, type Chat, type ChatInput } from '../../../shared/api';
 import { membershipState } from '../../../shared/recipients';
 import { linkTo, UnsavedResourceContext } from '../../../shared/routes';
 import { CommandError } from '../../../shared/ui/CommandError';
 import { Confirm } from '../../../shared/ui/Confirm';
 import { SharedEntityReports } from '../../../shared/ui/Reports';
-import { RequestId } from '../../../shared/ui/RequestId';
 import styles from '../../../shared/ui/Resource.module.css';
 import { ResourceList } from '../../../widgets/resource-list';
 import {
@@ -83,7 +82,7 @@ function Card({ id, writable }: { id: string; writable: boolean }) {
     const dirty = editableFields.some((k) => next[k] !== original[k]);
     setDraft(dirty ? { base: draft?.base ?? detail.data, input: next } : undefined);
     setSaved(undefined);
-    setFailure(undefined);
+    setFailure(remainingFailure(failure, input, next));
   }
   function refresh() {
     for (const key of ['chats', 'graph-contracts'])
@@ -147,9 +146,6 @@ function Card({ id, writable }: { id: string; writable: boolean }) {
       {error && (
         <div role="alert">
           {error.message}
-          {'requestId' in error && typeof error.requestId === 'string' && (
-            <RequestId requestId={error.requestId} />
-          )}{' '}
           <button disabled={pending} onClick={() => void detail.refetch()}>
             Повторить загрузку
           </button>

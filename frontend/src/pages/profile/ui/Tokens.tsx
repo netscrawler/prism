@@ -20,7 +20,6 @@ import {
 } from '../../../shared/api';
 import { Confirm } from '../../../shared/ui/Confirm';
 import { ProfileTime } from './ProfileTime';
-import { RequestId } from '../../../shared/ui/RequestId';
 import { SecretCopy } from './SecretCopy';
 import dialogStyles from '../../../shared/ui/Confirm.module.css';
 import styles from './Profile.module.css';
@@ -235,7 +234,6 @@ function IssueDialog({
                   Срок действия
                 </button>
               )}
-              {error.requestId && <RequestId requestId={error.requestId} />}
             </div>
           )}
           <div className={css.content}>
@@ -398,7 +396,6 @@ export function Tokens({ issue, setIssue }: Issuance) {
           {notice.message}
         </p>
       )}
-      {notice?.requestId && <RequestId key={notice.requestId} requestId={notice.requestId} />}
       {busy && (
         <p role="status">
           <LoaderCircle size={15} aria-hidden />
@@ -418,9 +415,6 @@ export function Tokens({ issue, setIssue }: Issuance) {
                 <CircleAlert size={15} aria-hidden />
                 {query.error.message}
               </p>
-              {query.error.requestId && (
-                <RequestId key={query.error.requestId} requestId={query.error.requestId} />
-              )}
             </>
           )}
           <button

@@ -5,7 +5,8 @@ import dialogStyles from '../../../shared/ui/ReportReview.module.css';
 import { useSession } from '../../../entities/session';
 import { Parameters } from '../../../features/report-parameters';
 import type { PreviewArtifact } from '../../../shared/api';
-import { RequestId } from '../../../shared/ui/RequestId';
+import { isInputError } from '../model/reportIssues';
+import { RunIssues } from './RunIssues';
 import type { useNodePreview } from '../model/usePreview';
 import { PreviewFrame } from './PreviewFrame';
 import styles from './Graph.module.css';
@@ -32,6 +33,11 @@ export function Preview({ preview, tables, inputs, issues }: Props) {
   const height = clampHeight(manualHeight ?? (expanded ? viewport * 0.32 : min));
   const fields = bottom === 'Поля';
   const controls = form && (form.presets || form.fields.length > 0);
+  const [shownError, setShownError] = useState<typeof error>();
+  if (shownError !== error) {
+    setShownError(error);
+    if (controls && preview.inputErrors?.some(isInputError)) setBottom('Параметры');
+  }
   const tabs = ['Результат', 'Поля'];
   if (controls) tabs.push('Параметры');
   if (result?.artifact.html) tabs.push('HTML');
@@ -182,6 +188,8 @@ export function PreviewParameters({ preview, hidden }: { preview: NodePreview; h
           initial={values?.key === form.key ? values.draft : undefined}
           remember={(draft) => remember({ key: form.key, draft })}
           onSnapshot={setInput}
+          errors={preview.inputErrors}
+          errorsFor={preview.attempt?.input}
         />
       </div>
     )
@@ -194,12 +202,7 @@ export function PreviewError({ preview }: { preview: NodePreview }) {
   if (!error) return null;
   return (
     <div role="alert" className={styles.error}>
-      {error.message} {error.requestId && <RequestId requestId={error.requestId} />}
-      {error.fields?.map((e, i) => (
-        <p key={i}>
-          {e.path ?? e.field} · {e.message ?? e.code}
-        </p>
-      ))}
+      <RunIssues form={preview.form} text={attempt.text} error={error} />
       {(error.canRetry ?? (attempt?.id && ![403, 404, 410].includes(error.status ?? 0))) && (
         <button type="button" disabled={disabled} onClick={() => void run()}>
           {attempt?.id ? 'Повторить чтение' : 'Повторить отправку'}

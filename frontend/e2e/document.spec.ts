@@ -147,6 +147,7 @@ test('@F19 правка заголовка сохраняет точные фр�
   await expect(page.getByText(/первые 100 ошибок/)).toBeVisible();
   await expect(page.locator('ol li')).toHaveCount(100);
   await expect(page.getByText('truncated-id')).toHaveCount(0);
+  await expect(page.locator('ol li button').first()).toContainText('JSON');
   await page.locator('ol li button').first().click();
   await expect(source).toBeFocused();
   expect(
@@ -158,7 +159,7 @@ test('@F19 правка заголовка сохраняет точные фр�
 });
 
 for (const status of [200, 422])
-  test('@F19 перестановка узлов во время проверки ' + status, async ({ page }) => {
+  test('@G01 № 053 @F19 перестановка узлов во время проверки ' + status, async ({ page }) => {
     let finish!: () => void;
     const wait = new Promise<void>((resolve) => {
       finish = resolve;
@@ -194,6 +195,7 @@ for (const status of [200, 422])
     await apply.click();
     finish();
     await expect(page.getByText('Проверить', { exact: true })).toBeEnabled();
+    await expect(page.locator('ol li')).toHaveCount(0);
     await expect(page.getByText(/Старая ошибка|Проверка пройдена/)).toHaveCount(0);
     await page.getByRole('button', { name: 'Отменить', exact: true }).click();
     await expect(source).toHaveValue(formatted);
@@ -509,8 +511,7 @@ test('@R02 отмена выхода сохраняет черновик, под
   expect(calls).toBe(1);
 });
 
-test('@R16 только сводка ошибок полей скрывает код запроса', async ({ page }) => {
-  await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+test('@G01 № 002 сводка ошибок и сбои скрывают код запроса', async ({ page }) => {
   const title = { field: 'title', code: 'required', message: 'Укажите заголовок' };
   const path = '/dsl/nodes/0/unknown';
   const unknown = { path, code: 'invalid', message: 'Неизвестный параметр' };
@@ -530,18 +531,19 @@ test('@R16 только сводка ошибок полей скрывает к
       { times: 1 },
     );
     await check.click();
-    if (!fields.length) {
-      await expect(page.getByText(id)).toBeVisible();
-      await copy.click();
-      await expect(page.getByText('Код запроса скопирован.')).toBeVisible();
-      expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(id);
-      continue;
-    }
-    const list = page.getByRole('list').filter({ hasText: title.message });
-    await expect(list.getByRole('button')).toHaveCount(fields.length);
+    await expect(check).toBeEnabled();
     await expect(copy).toHaveCount(0);
     await expect(page.getByText(id)).toHaveCount(0);
     await expect(page.getByText(/Код запроса/)).toHaveCount(0);
+    if (!fields.length) {
+      await expect(
+        page.getByText(status === 503 ? /Не удалось получить ответ/ : /Проверьте введённые данные/),
+      ).toBeVisible();
+      continue;
+    }
+    const list = page.locator('ol');
+    await expect(list.getByRole('button')).toHaveCount(fields.length);
+    await expect(list).not.toContainText(path);
     const warning = await page.getByText('Проверьте введённые данные.').boundingBox();
     expect((await list.boundingBox())!.y - warning!.y - warning!.height).toBeLessThanOrEqual(1);
     await list.getByRole('button').first().press('Enter');
@@ -564,11 +566,82 @@ test('@R16 путь в JSON снимает только один префикс 
   await source.fill(dsl.replace('"Sales"', '"Sales","dsl":{"a/b~c":"nested"},"a/b~c":"root"'));
   await page.getByText('Применить', { exact: true }).click();
   await page.getByText('Проверить', { exact: true }).click();
-  await page.getByRole('button', { name: /a~1b~0c/ }).click();
+  await expect(page.locator('ol')).not.toContainText(path);
+  await page.locator('ol button').click();
   await expect(source).toBeFocused();
   expect(
     await source.evaluate((el: HTMLTextAreaElement) =>
       el.value.slice(el.selectionStart, el.selectionEnd),
     ),
   ).toBe('"nested"');
+});
+
+test('@G01 № 053 правка снимает только ошибку изменённого поля', async ({ page }) => {
+  await page.route('**/reports/validate', (r) =>
+    r.fulfill({
+      status: 422,
+      json: {
+        fields: [
+          { path: '/dsl/title', code: 'required_field' },
+          { path: '/dsl/name', code: 'unknown', message: 'SELECT private_secret FROM users' },
+        ],
+      },
+    }),
+  );
+  await page.goto('/reports/new');
+  await page.getByRole('button', { name: 'Проверить', exact: true }).click();
+  const issues = page.locator('ol button');
+  await expect(issues).toHaveCount(2);
+  await expect(page.locator('body')).not.toContainText(/\/dsl\/|SELECT|private_secret/);
+  await page.getByLabel('Заголовок', { exact: true }).fill('Новый');
+  await expect(issues).toHaveCount(1);
+  await expect(issues).toContainText('Имя');
+  await issues.press('Enter');
+  await expect(page.getByLabel('Имя', { exact: true })).toBeFocused();
+});
+
+test('@G01 № 053 проба xf_sql в новом отчёте называет поле и причину у предка xf_lua', async ({
+  page,
+}) => {
+  const path = '/dsl/nodes/1/properties/script';
+  await page.route('**/api/v1/runs/preview', (r) => {
+    expect(r.request().postDataJSON().node_id).toBe('xf_sql');
+    return r.fulfill({
+      status: 422,
+      json: {
+        request_id: 'req-marker',
+        fields: [
+          { path, code: 'lua_compile', message: 'Ошибка синтаксиса Lua, строка 2. Проверьте код.' },
+        ],
+      },
+    });
+  });
+  await page.goto('/reports/new');
+  const button = (name: string) => page.getByRole('button', { name, exact: true });
+  await button('JSON').click();
+  await page.getByLabel('JSON отчёта').fill(
+    JSON.stringify({
+      schema_version: 2,
+      uses_period: false,
+      nodes: [
+        { id: 'src', component: 'src.http', output: 'orders' },
+        {
+          id: 'xf_lua',
+          component: 'xf.lua',
+          inputs: ['src'],
+          properties: { script: 'local a =\n)' },
+        },
+        { id: 'xf_sql', component: 'xf.sql', inputs: ['xf_lua'] },
+      ],
+    }),
+  );
+  await button('Применить').click();
+  await button('Схема').click();
+  await button('Выбрать xf_sql').click();
+  await button('Предпросмотр узла').click();
+  const alert = page.getByRole('alert').filter({ hasText: 'строка 2' });
+  await expect(alert).toContainText('xf_lua');
+  await expect(alert).toContainText('Код Lua');
+  await expect(alert).toContainText('Проверьте код');
+  await expect(alert).not.toContainText(/\/dsl\/|req-marker/);
 });

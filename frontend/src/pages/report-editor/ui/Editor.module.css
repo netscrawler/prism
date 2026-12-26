@@ -218,7 +218,7 @@
   border-bottom: 1px solid var(--rule);
   border-radius: 0;
 }
-.issues code {
+.issues button span:first-child {
   color: var(--sky);
 }
 @media (max-width: 960px) {

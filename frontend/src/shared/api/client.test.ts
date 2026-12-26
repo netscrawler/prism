@@ -232,7 +232,12 @@ it.each([400, 422])('сохраняет сводку полей %i в поряд
     ),
   );
   expect(apiError(await getMe())).toMatchObject({
-    fields,
+    fields: [
+      { field: 'name', code: 'missing' },
+      { field: 'name', code: 'empty' },
+      { path: '/nodes/0', field: 'node', code: 'invalid' },
+      { path: '', code: 'invalid' },
+    ],
     truncated: true,
     requestId: 'validation',
   });

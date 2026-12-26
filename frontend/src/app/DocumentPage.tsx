@@ -3,7 +3,6 @@ import { Transfer } from './Transfer';
 import { useLayoutEffect } from 'react';
 import { loadBase, newBase, useDraft, dirty } from '../entities/report-draft';
 import { useSessionState, useSession } from '../entities/session';
-import { RequestId } from '../shared/ui/RequestId';
 import { Editor } from './Router';
 
 export function DocumentPage({ id }: { id?: string }) {
@@ -46,9 +45,6 @@ export function DocumentPage({ id }: { id?: string }) {
     return (
       <>
         <p role="alert">{error.message}</p>
-        {'requestId' in error && typeof error.requestId === 'string' && (
-          <RequestId requestId={error.requestId} />
-        )}
         <button type="button" onClick={() => void refetch()}>
           Повторить
         </button>

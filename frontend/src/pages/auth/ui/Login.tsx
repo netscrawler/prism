@@ -12,7 +12,6 @@ const labels = { login: 'Логин', password: 'Пароль' } as const;
 export function Login({ brand }: { brand: ReactNode }) {
   const { check, replace, version } = useSessionState();
   const [error, setError] = useState<Awaited<ReturnType<typeof signIn>>['error']>();
-  const [copyStatus, setCopyStatus] = useState('');
   const [checking, setChecking] = useState(false);
   const [retryUntil, setRetryUntil] = useState(0);
   const request = useRef<AbortController | null>(null);
@@ -46,7 +45,6 @@ export function Login({ brand }: { brand: ReactNode }) {
       form.setValues(body);
     const invalid = form.validate();
     setError(undefined);
-    setCopyStatus('');
     if (invalid.hasErrors) {
       form.getInputNode(invalid.errors.login ? 'login' : 'password')?.focus();
       return;
@@ -91,16 +89,6 @@ export function Login({ brand }: { brand: ReactNode }) {
     });
   }
 
-  async function copyRequestId() {
-    if (!error?.requestId) return;
-    try {
-      await navigator.clipboard.writeText(error.requestId);
-      setCopyStatus('Код запроса скопирован.');
-    } catch {
-      setCopyStatus('Выделите и скопируйте код запроса вручную.');
-    }
-  }
-
   const firstError = form.errors.login ? 'login' : form.errors.password ? 'password' : null;
 
   return (
@@ -115,6 +103,22 @@ export function Login({ brand }: { brand: ReactNode }) {
       <h2 id="login-title" aria-label="Вход в Prism">
         {brand}
       </h2>
+      <AuthInput
+        label={labels.login}
+        name="login"
+        autoComplete="username"
+        autoCapitalize="none"
+        key={form.key('login')}
+        {...form.getInputProps('login')}
+      />
+      <AuthInput
+        label={labels.password}
+        name="password"
+        autoComplete="current-password"
+        type="password"
+        key={form.key('password')}
+        {...form.getInputProps('password')}
+      />
       {(firstError || error) && (
         <div className={styles.summary} role="alert">
           <CircleAlert size={15} aria-hidden="true" />
@@ -134,35 +138,8 @@ export function Login({ brand }: { brand: ReactNode }) {
               К полю «{labels[firstError]}»
             </button>
           )}
-          {error?.requestId && (
-            <>
-              <p>
-                Код запроса <code>{error.requestId}</code>
-              </p>
-              <button type="button" onClick={() => void copyRequestId()}>
-                Скопировать код запроса
-              </button>
-            </>
-          )}
         </div>
       )}
-      {copyStatus && <p role="status">{copyStatus}</p>}
-      <AuthInput
-        label={labels.login}
-        name="login"
-        autoComplete="username"
-        autoCapitalize="none"
-        key={form.key('login')}
-        {...form.getInputProps('login')}
-      />
-      <AuthInput
-        label={labels.password}
-        name="password"
-        autoComplete="current-password"
-        type="password"
-        key={form.key('password')}
-        {...form.getInputProps('password')}
-      />
       <button
         className={styles.submit}
         type="submit"

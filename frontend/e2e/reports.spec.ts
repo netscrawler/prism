@@ -425,8 +425,8 @@ test('@R11 сбой справочника и повторное чтение', 
   await field.click();
   const retry = page.getByRole('button', { name: 'Повторить загрузку групп' });
   await expect(retry).toBeVisible();
-  await expect(page.getByText('groups-500')).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Скопировать код запроса' })).toBeVisible();
+  await expect(page.getByText('groups-500')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Скопировать код запроса' })).toHaveCount(0);
   await field.press('Escape');
   await retry.click();
   await expect(retry).toHaveCount(0);

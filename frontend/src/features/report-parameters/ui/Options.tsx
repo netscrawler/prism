@@ -1,7 +1,6 @@
 import { useLayoutEffect, useRef, useState } from 'react';
 import { ListFilter } from 'lucide-react';
 import { loadOptions } from '../../../entities/report';
-import { RequestId } from '../../../shared/ui/RequestId';
 
 export function Options({
   id,
@@ -87,12 +86,7 @@ export function Options({
   const label = error ? 'Обновить варианты' : 'Варианты';
   return (
     <>
-      {error && (
-        <div role="alert">
-          {error.message}
-          {error.requestId && <RequestId requestId={error.requestId} />}
-        </div>
-      )}
+      {error && <div role="alert">{error.message}</div>}
       {![401, 403, 404].includes(error?.status ?? 0) && (
         <button
           type="button"

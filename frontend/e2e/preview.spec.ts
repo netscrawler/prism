@@ -344,6 +344,10 @@ test('@R18 выполнение текущего SQL с параметрами �
 });
 
 test('@R18 правка во время запроса, смена подключения и выход', async ({ page }) => {
+  await page.route('**/api/v1/editor/postgres/completions', (route) => {
+    const { cursor } = route.request().postDataJSON();
+    return route.fulfill({ json: { from: cursor, to: cursor, items: [] } });
+  });
   const requests = await mock(page, {
     tables: [
       {
@@ -401,3 +405,69 @@ test('@R18 правка во время запроса, смена подклю�
   await expect(button(page, 'Войти')).toBeVisible();
   await expect(page.getByText('private_value')).toHaveCount(0);
 });
+
+for (const mode of ['test', 'preview']) {
+  test(
+    '@G01 № 053 ошибки параметров ' + mode + ' относятся только к отправленным значениям',
+    async ({ page }) => {
+      const preview = mode === 'preview';
+      await page.route('**/api/v1/runs/' + mode, (route) =>
+        route.fulfill({
+          status: 422,
+          json: {
+            error: 'validation_failed',
+            truncated: true,
+            fields: [
+              { path: '/params/region', code: 'param_pattern' },
+              { path: '/params/count', code: 'param_range' },
+              { path: preview ? '/period' : '/params/foreign', code: 'param_type' },
+              { path: '/dsl/nodes/0/properties/script', code: 'lua_compile' },
+            ],
+          },
+        }),
+      );
+      const report = {
+        uses_period: false,
+        parameters: [
+          { name: 'region', title: 'Регион', type: 'string', required: true },
+          { name: 'count', title: 'Количество', type: 'integer', required: true },
+        ],
+      };
+      await open(page, report);
+      if (!preview) {
+        await page.goto('/reports/new');
+        await button(page, 'JSON').click();
+        await page.getByLabel('JSON отчёта').fill(
+          JSON.stringify({
+            schema_version: 2,
+            ...report,
+            nodes: [{ id: 'xf_lua', component: 'xf.lua' }],
+          }),
+        );
+        await button(page, 'Применить').click();
+      }
+      await button(page, preview ? 'Параметры' : 'Тестовый запуск').click();
+      const area = preview ? page.locator('footer') : page.getByRole('dialog');
+      const region = area.getByLabel('Регион');
+      const count = area.getByLabel('Количество');
+      await region.fill('abc');
+      await count.fill('9007199254740993');
+      await button(page, preview ? 'Предпросмотр узла' : 'Запустить тест').click();
+      await expect(area.getByRole('group', { name: 'Ошибки формы' })).toBeVisible();
+      await expect(region).toHaveAccessibleDescription(/не соответствует шаблону/);
+      await expect(count).toHaveAccessibleDescription(/Вне диапазона/);
+      await expect(area).not.toContainText(/foreign|Проверьте тип значения параметра/);
+      await count.fill('9007199254740992');
+      await expect(count).toHaveAccessibleDescription('');
+      await expect(area).not.toContainText(/Вне диапазона/);
+      await expect(region).toHaveAccessibleDescription(/не соответствует шаблону/);
+      await expect(area).toContainText('Код Lua');
+      await expect(area).toContainText('Показаны не все ошибки');
+      await expect(area).toContainText('Проверьте состав параметров и период в свойствах отчёта.');
+      if (preview) {
+        await button(page, 'Выбрать sql').click();
+        await expect(region).toHaveAccessibleDescription('');
+      }
+    },
+  );
+}

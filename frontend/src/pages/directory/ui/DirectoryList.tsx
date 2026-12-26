@@ -3,7 +3,6 @@ import { CircleAlert, LoaderCircle, RefreshCw } from 'lucide-react';
 import { useLayoutEffect, useState, type ReactNode } from 'react';
 import { useListReturn, useSessionState } from '../../../entities/session';
 import { listLdapMappings, pageParams, readError, type LdapMapping } from '../../../shared/api';
-import { RequestId } from '../../../shared/ui/RequestId';
 import styles from '../../../shared/ui/Resource.module.css';
 
 type ListProps = {
@@ -85,9 +84,6 @@ export function DirectoryList({ action, onRefresh, children }: ListProps) {
       {!denied && error && (
         <div role="alert">
           <CircleAlert size={15} aria-hidden /> {error.message}
-          {'requestId' in error && typeof error.requestId === 'string' && (
-            <RequestId requestId={error.requestId} />
-          )}
         </div>
       )}
       {!denied &&

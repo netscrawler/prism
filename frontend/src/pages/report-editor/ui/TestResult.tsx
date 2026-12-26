@@ -8,7 +8,6 @@ import {
   type RunArtifact,
   type RunFullDetail,
 } from '../../../shared/api';
-import { RequestId } from '../../../shared/ui/RequestId';
 import { PreviewFrame } from './PreviewFrame';
 import styles from './DraftTest.module.css';
 
@@ -21,9 +20,6 @@ export function TestResult({ id, reportId }: { id: string; reportId?: string }) 
     return (
       <div role="alert">
         {failure.message}
-        {'requestId' in failure && typeof failure.requestId === 'string' && (
-          <RequestId requestId={failure.requestId} />
-        )}
         {!data?.unavailable && <button onClick={() => void refetch()}>Повторить чтение</button>}
       </div>
     );
@@ -42,12 +38,7 @@ export function TestResult({ id, reportId }: { id: string; reportId?: string }) 
       <span role="status">
         <RunStatus state={run.state} />
       </span>
-      {run.error && (
-        <div role="alert">
-          {runReason(run.error.code)}{' '}
-          {run.error.request_id && <RequestId requestId={run.error.request_id} />}
-        </div>
-      )}
+      {run.error && <div role="alert">{runReason(run.error.code)}</div>}
       {run.nodes
         .filter((n) => n.state === 'failed')
         .map((n) => (

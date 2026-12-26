@@ -3,6 +3,7 @@ import { useLayoutEffect, useRef, useState } from 'react';
 import { checkCreatedName } from '../../../entities/report';
 import { inspect, loadBase } from '../../../entities/report-draft';
 import {
+  fieldSummary,
   apiError,
   archiveReport,
   copyReport,
@@ -10,7 +11,6 @@ import {
   restoreReport,
   type ReportListFull,
 } from '../../../shared/api';
-import { RequestId } from '../../../shared/ui/RequestId';
 import dialog from '../../../shared/ui/Confirm.module.css';
 import styles from './Catalog.module.css';
 
@@ -142,9 +142,6 @@ export function Lifecycle({
           ) : source.error ? (
             <>
               <p role="alert">{source.error.message}</p>
-              {'requestId' in source.error && typeof source.error.requestId === 'string' && (
-                <RequestId requestId={source.error.requestId} />
-              )}
               <button type="button" onClick={() => void source.refetch()}>
                 Повторить проверку
               </button>
@@ -193,9 +190,7 @@ export function Lifecycle({
             <div role="alert">
               {explanation(failure)}
               {failure.fields.map((field, i) => (
-                <p key={i}>
-                  {field.path || field.field} {field.message || field.code}
-                </p>
+                <p key={i}>{fieldSummary(field)}</p>
               ))}
               {failure.dependencies.map((item, i) => (
                 <p key={i}>
@@ -203,7 +198,6 @@ export function Lifecycle({
                 </p>
               ))}
               {failure.truncated && <p>Показаны не все ошибки.</p>}
-              {failure.requestId && <RequestId requestId={failure.requestId} />}
             </div>
           )}
         </div>

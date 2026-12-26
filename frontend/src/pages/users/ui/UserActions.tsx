@@ -4,7 +4,6 @@ import { useSessionState } from '../../../entities/session';
 import { apiError, readTokens, type ApiToken, type User } from '../../../shared/api';
 import { CommandError } from '../../../shared/ui/CommandError';
 import { Confirm } from '../../../shared/ui/Confirm';
-import { RequestId } from '../../../shared/ui/RequestId';
 import { SecretField } from '../../../shared/ui/SecretField';
 import styles from '../../../shared/ui/Resource.module.css';
 import form from '../../../shared/ui/ResourceForm.module.css';
@@ -229,11 +228,6 @@ export function UserActions({ user, etag, self, blocked, onBusy, onRefresh, onDe
       {denied || tokens.error ? (
         <div role="alert">
           {tokens.error?.message ?? 'Недостаточно прав для просмотра токенов.'}
-          {tokens.error &&
-            'requestId' in tokens.error &&
-            typeof tokens.error.requestId === 'string' && (
-              <RequestId requestId={tokens.error.requestId} />
-            )}
           <button
             type="button"
             disabled={pending || tokens.isFetching}

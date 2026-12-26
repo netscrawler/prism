@@ -5,7 +5,6 @@ import { Link } from 'react-router';
 import { can, useListReturn, useSessionState } from '../../../entities/session';
 import { pageParams, readGroups } from '../../../shared/api';
 import { linkTo } from '../../../shared/routes';
-import { RequestId } from '../../../shared/ui/RequestId';
 import styles from '../../../shared/ui/Resource.module.css';
 import { GroupForm } from './GroupForm';
 
@@ -86,9 +85,6 @@ function GroupList() {
       {denied ? null : error ? (
         <div role="alert">
           <CircleAlert size={15} aria-hidden /> {error.message}
-          {'requestId' in error && typeof error.requestId === 'string' && (
-            <RequestId requestId={error.requestId} />
-          )}
         </div>
       ) : !rows ? (
         <p role="status">

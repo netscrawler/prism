@@ -119,6 +119,42 @@ async function checkClosed(page: Page) {
   expect(exposed).toBe(false);
 }
 
+test('@G01 № 053 исправление хоста сохраняет ошибку значения секрета', async ({ page }) => {
+  await session(page);
+  await page.route('**' + api, (r) =>
+    r.fulfill({
+      status: 422,
+      json: {
+        error: 'validation_failed',
+        fields: [
+          { path: '/host', code: 'secret_host_conflict', message: marker },
+          { field: 'value', code: 'invalid', message: marker },
+        ],
+      },
+    }),
+  );
+  await page.goto('/secrets/new');
+  const host = field(page, 'host');
+  const value = field(page, 'value');
+  await button(page, 'Создать').click();
+  await field(page, 'name').fill(secret.name);
+  await expect(field(page, 'name')).toHaveAttribute('aria-invalid', 'false');
+  await expect(host).toHaveAttribute('aria-invalid', 'true');
+  await expect(value).toHaveAttribute('aria-invalid', 'true');
+  await host.fill(secret.host);
+  await value.fill(marker);
+  await button(page, 'Создать').click();
+  await expect(host).toHaveAccessibleDescription(/Хост несовместим/);
+  await expect(value).toHaveAttribute('aria-invalid', 'true');
+  await host.fill('api.example');
+  await expect(host).toHaveAttribute('aria-invalid', 'false');
+  await expect(value).toHaveAttribute('aria-invalid', 'true');
+  await expect(value).toHaveAccessibleDescription(/65536 байт/);
+  await expect(page.locator('main')).not.toContainText(marker);
+  await value.fill('replacement');
+  await expect(page.getByRole('alert')).toHaveCount(0);
+});
+
 test('@F33 создание и совместная замена, несовместимый хост и очистка ввода', async ({ page }) => {
   await session(page);
   const leaks: string[] = [];

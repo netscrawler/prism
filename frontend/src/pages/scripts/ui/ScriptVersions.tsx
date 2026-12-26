@@ -13,7 +13,6 @@ import {
 } from '../../../shared/api';
 import { Confirm } from '../../../shared/ui/Confirm';
 import { Code } from '../../../shared/ui/code-editor/Code';
-import { RequestId } from '../../../shared/ui/RequestId';
 import styles from '../../../shared/ui/Resource.module.css';
 import history from './ScriptVersions.module.css';
 
@@ -76,9 +75,6 @@ export function ScriptVersions({ script, blocked, onRollback }: Props) {
           error && (
             <div role="alert" key={i}>
               {error.message}
-              {'requestId' in error && typeof error.requestId === 'string' && (
-                <RequestId requestId={error.requestId} />
-              )}
               <button onClick={() => void refetch()}>Повторить загрузку</button>
             </div>
           ),

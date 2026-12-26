@@ -81,7 +81,7 @@ for (const source of ['local', 'ldap']) {
   });
 }
 
-test('@F04 вход одинаково сообщает об ошибке пароля, неизвестной, заблокированной и отключённой учётке', async ({
+test('@G01 № 001 @F04 вход одинаково сообщает об ошибке пароля, неизвестной, заблокированной и отключённой учётке', async ({
   page,
 }) => {
   await page.route(loginPath, (route) =>
@@ -107,10 +107,53 @@ test('@F04 вход одинаково сообщает об ошибке пар
     await expect(page.getByRole('alert')).not.toContainText(reason);
     await expect(secret).toHaveValue(password);
   }
-  await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
-  await page.getByRole('button', { name: 'Скопировать код запроса' }).click();
-  await expect(page.getByRole('status')).toHaveText('Код запроса скопирован.');
-  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe('login-request');
+  const form = page.getByRole('form');
+  await expect(form.locator('input[type=password], [role=alert], button[type=submit]')).toHaveText([
+    '',
+    'Неверный логин или пароль.',
+    'Войти',
+  ]);
+  await expect(form).not.toContainText('login-request');
+  await secret.fill('changed');
+  await page.route(loginPath, (route) => route.fulfill({ json: local }));
+  await secret.press('Enter');
+  await expect(page).toHaveURL(/\/reports$/);
+});
+
+test('@G01 № 002 вход скрывает код запроса во всех сообщениях', async ({ page }) => {
+  await page.goto('/login');
+  await page.getByLabel('Логин', { exact: true }).fill('viewer');
+  const secret = page.getByLabel('Пароль', { exact: true });
+  await secret.fill(password);
+  for (const [status, message] of [
+    [400, 'Проверьте введённые данные'],
+    [401, 'Неверный логин или пароль'],
+    [403, 'Недостаточно прав'],
+    [422, 'Проверьте введённые данные'],
+    [429, 'Слишком много попыток входа'],
+    [503, 'Служба AD недоступна'],
+    [0, 'Не удалось связаться с сервером'],
+  ] as const) {
+    await page.route(
+      loginPath,
+      (route) =>
+        status
+          ? route.fulfill({
+              status,
+              json: {
+                request_id: 'login-trace',
+                error: status === 503 ? 'ldap_unavailable' : 'invalid',
+              },
+            })
+          : route.abort('failed'),
+      { times: 1 },
+    );
+    await secret.press('Enter');
+    await expect(page.getByRole('alert')).toContainText(message);
+    const hidden = /login-trace|код запроса/i;
+    await expect(page.locator('body')).not.toContainText(hidden);
+    expect(await page.locator('body').ariaSnapshot()).not.toMatch(hidden);
+  }
 });
 
 test('@F04 вход поясняет отсутствие роли, недоступность AD и паузу Retry-After', async ({

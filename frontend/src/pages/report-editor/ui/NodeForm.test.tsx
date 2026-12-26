@@ -100,7 +100,7 @@ it('при расхождении каталога со схемой не ред
       schema,
       [sql],
     ),
-  ).toContain('future');
+  ).toBe('Узел q · Неизвестное поле или тип значения.');
 });
 
 it('защищает ссылки options_from с неизвестным полем и некорректные параметры', () => {
@@ -124,6 +124,6 @@ it('защищает ссылки options_from с неизвестным пол�
   for (const parameter of [null, { name: {} }, { options_from: { node: 'a', future: 'x' } }]) {
     expect(
       incompatible({ parameters: [parameter] } as unknown as typeof report, schema, []),
-    ).toContain('parameters');
+    ).toContain('Параметр № 1');
   }
 });

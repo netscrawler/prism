@@ -8,7 +8,6 @@ import { JournalLink } from '../../../entities/run';
 import { displayedPeriod, type ParameterDraft } from '../../../features/report-parameters';
 import { can, useSession, useSessionState } from '../../../entities/session';
 import { linkTo } from '../../../shared/routes';
-import { RequestId } from '../../../shared/ui/RequestId';
 import type { ShowAction } from '../model/filters';
 import { Receive } from './Receive';
 import { Live } from './Live';
@@ -162,7 +161,6 @@ export function Report({
       {unavailable ? (
         <>
           <p role="alert">{unavailable.message}</p>
-          {unavailable.requestId && <RequestId requestId={unavailable.requestId} />}
           <button type="button" onClick={() => setUnavailable(undefined)}>
             Обновить отчёт
           </button>
@@ -176,9 +174,6 @@ export function Report({
           <p role="alert">
             <CircleAlert size={15} aria-hidden /> {error.message}
           </p>
-          {'requestId' in error && typeof error.requestId === 'string' && (
-            <RequestId requestId={error.requestId} />
-          )}
           <button type="button" onClick={() => void refetch()}>
             Повторить
           </button>

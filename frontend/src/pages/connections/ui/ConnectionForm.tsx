@@ -6,7 +6,13 @@ import type {
   EditorDictionaries,
   FieldError,
 } from '../../../shared/api';
-import { connectionFields, connectionInput, requiredField } from '../model/form';
+import {
+  connectionFields,
+  connectionInput,
+  requiredField,
+  urlFields,
+  urlHint,
+} from '../model/form';
 import { kindNames } from '../model/kinds';
 import { ConnectionSecret } from './ConnectionSecret';
 import styles from '../../../shared/ui/ResourceForm.module.css';
@@ -17,7 +23,7 @@ type Props = {
   onSubmit: (body: ConnectionInputWritable, test: boolean) => void;
   busy: boolean;
   fields: FieldError[];
-  onChange?: () => void;
+  onChange: (remaining: FieldError[]) => void;
   disableCheck?: boolean;
   disableSave?: boolean;
 };
@@ -59,7 +65,7 @@ const defaults: Record<string, string> = {
   Timeout: '0 — без ограничения',
 };
 
-function Headers({ initial, onChange }: { initial: unknown; onChange: () => void }) {
+function Headers({ initial, onChange }: { initial: unknown; onChange: (path: string) => void }) {
   const [rows, setRows] = useState(() =>
     Object.entries((initial ?? {}) as Record<string, string>).map(([name, value], id) => ({
       name,
@@ -73,10 +79,25 @@ function Headers({ initial, onChange }: { initial: unknown; onChange: () => void
       <h3>{labels.headers}</h3>
       <p>Передавайте учётные данные через секретные поля.</p>
       {rows.map(({ name, value, id }, i) => (
-        <div key={id} className={styles.row}>
+        <div
+          key={id}
+          className={styles.row}
+          onChange={(event) => {
+            event.stopPropagation();
+            onChange('headers.' + name.trim());
+          }}
+        >
           <label>
             Имя заголовка {i + 1}
-            <input name="headerName" required defaultValue={name} />
+            <input
+              name="headerName"
+              required
+              value={name}
+              onChange={(event) => {
+                const nextName = event.target.value;
+                setRows(rows.map((row) => (row.id === id ? { ...row, name: nextName } : row)));
+              }}
+            />
           </label>
           <label>
             Значение заголовка {i + 1}
@@ -87,7 +108,7 @@ function Headers({ initial, onChange }: { initial: unknown; onChange: () => void
             aria-label={'Удалить заголовок ' + (i + 1)}
             onClick={() => {
               setRows(rows.filter((r) => r.id !== id));
-              onChange();
+              onChange('headers.' + name.trim());
             }}
           >
             Удалить
@@ -99,7 +120,7 @@ function Headers({ initial, onChange }: { initial: unknown; onChange: () => void
         name="addHeader"
         onClick={() => {
           setRows([...rows, { name: '', value: '', id: next.current++ }]);
-          onChange();
+          onChange('headers');
         }}
       >
         Добавить заголовок
@@ -129,23 +150,29 @@ export function ConnectionForm({
   controls?.sort((a, b) => fieldOrder.indexOf(a.path) - fieldOrder.indexOf(b.path));
   const secrets: Record<string, boolean> = connection?.secrets ?? {};
   const grafana = dictionaries.connections.filter((c) => c.kind === 'grafana').map((c) => c.name);
-  function changed() {
-    setError(undefined);
-    onChange?.();
-  }
   const formRef = useRef<HTMLFormElement>(null);
   const invalid = fields.map((f) =>
     (f.path || f.field || '')
       .replace(/^\//, '')
       .replace(/^(properties|secrets)[./]/, '')
-      .replaceAll('/', '.'),
+      .replaceAll('/', '.')
+      .replaceAll('~1', '/')
+      .replaceAll('~0', '~'),
   );
+  function changed(path: string) {
+    function affected(key?: string) {
+      if (path === 'kind') return key !== 'name';
+      return key === path || (key === 'headers' && path.startsWith('headers.'));
+    }
+    if (affected(error?.path)) setError(undefined);
+    onChange(fields.filter((_, index) => !affected(invalid[index])));
+  }
   function focus(path: string) {
     const form = formRef.current;
     if (!form) return;
     if (path === 'headers' || path.startsWith('headers.')) {
       const inputs = Array.from(form.querySelectorAll<HTMLInputElement>('[name=headerName]'));
-      const key = path.slice('headers.'.length).replaceAll('~1', '/').replaceAll('~0', '~');
+      const key = path.slice('headers.'.length);
       const target =
         inputs.find((input) => input.value.trim() === key) ??
         inputs[0] ??
@@ -158,14 +185,21 @@ export function ConnectionForm({
   }
   useEffect(() => {
     if (!busy && invalid[0]) focus(invalid[0]);
-  }, [fields, busy]);
+  }, [busy]);
   function issue(path: string) {
     if (error?.path === path) return <p role="alert">{error.message}</p>;
-    return (
-      invalid.some((key) => key === path || (path === 'headers' && key.startsWith('headers.'))) && (
-        <p role="alert">Проверьте поле.</p>
-      )
+    const index = invalid.findIndex(
+      (key) => key === path || (path === 'headers' && key.startsWith('headers.')),
     );
+    const field = fields[index];
+    if (!field) return null;
+    let message = field.message ?? 'Проверьте значение и повторите проверку.';
+    if (field.code === 'invalid' || field.code === 'invalid_schema') {
+      if (urlFields.includes(path)) message = urlHint;
+      if (path === 'headers')
+        message = 'Проверьте имя и значение заголовка. Для авторизации используйте секретное поле.';
+    }
+    return <p role="alert">{message}</p>;
   }
   function control({ path, type, value, secret }: NonNullable<typeof controls>[number]) {
     const required = requiredField(kind, path, jiraHost);
@@ -220,7 +254,11 @@ export function ConnectionForm({
       className={styles.form}
       method="post"
       autoComplete="off"
-      onChange={changed}
+      onChange={(event) => {
+        const input = event.target;
+        if (input instanceof HTMLInputElement || input instanceof HTMLSelectElement)
+          changed(input.name.replace(/^action\./, ''));
+      }}
       onSubmit={(event) => {
         event.preventDefault();
         const test =

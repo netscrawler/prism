@@ -1,7 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 import { useSessionState } from '../../../entities/session';
 import { pages, listCrons, type Cron } from '../../../shared/api';
-import { RequestId } from '../../../shared/ui/RequestId';
 import { Link } from 'react-router';
 import { linkTo } from '../../../shared/routes';
 import { channels } from '../../../shared/recipients';
@@ -65,9 +64,6 @@ export function DeliverySettings({ recipients, crons, blocked, onChange }: Props
         {error ? (
           <div role="alert">
             <p>{error.message} Обновите списки.</p>
-            {'requestId' in error && typeof error.requestId === 'string' && (
-              <RequestId requestId={error.requestId} />
-            )}
           </div>
         ) : (
           data?.length === 0 && <p>{cron ? 'Нет расписаний.' : 'Нет получателей.'}</p>

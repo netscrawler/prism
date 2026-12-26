@@ -6,7 +6,6 @@ import { loadLive, readReport } from '../../../entities/report';
 import { can, useSession, useSessionState } from '../../../entities/session';
 import type { ParameterDraft } from '../../../features/report-parameters';
 import type { readError } from '../../../shared/api';
-import { RequestId } from '../../../shared/ui/RequestId';
 import { liveContext, type ShowAction } from '../model/filters';
 import { intervals, schedule } from '../model/refresh';
 import { checkFrame, Frame, resultPath } from './Frame';
@@ -251,7 +250,6 @@ export function Live({
       {error && (
         <p role="alert">
           <CircleAlert size={15} aria-hidden /> {error.message}
-          {error.requestId && <RequestId requestId={error.requestId} />}
         </p>
       )}
       {(pending || (frame && !visible)) && (

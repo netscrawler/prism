@@ -10,7 +10,6 @@ import {
 } from 'lucide-react';
 import { useSessionState } from '../../../entities/session';
 import { getSystemStatus, readError, type SystemStatus } from '../../../shared/api';
-import { RequestId } from '../../../shared/ui/RequestId';
 import styles from '../../../shared/ui/Resource.module.css';
 import css from './System.module.css';
 
@@ -125,9 +124,6 @@ export function System() {
         <div role="alert" style={snapshot ? { color: 'var(--warn)' } : undefined}>
           <AlertIcon aria-hidden size={15} /> {snapshot && 'Сведения устарели. '}
           {error.message}
-          {'requestId' in error && typeof error.requestId === 'string' && (
-            <RequestId requestId={error.requestId} />
-          )}
         </div>
       )}
       {snapshot && <Snapshot data={snapshot} />}

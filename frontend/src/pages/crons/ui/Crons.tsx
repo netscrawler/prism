@@ -4,12 +4,11 @@ import { useContext, useLayoutEffect, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useNavigationType } from 'react-router';
 import { can, useSessionState } from '../../../entities/session';
 import { Application } from './Application';
-import type { Cron, SchedulerStatus } from '../../../shared/api';
+import { remainingFailure, type Cron, type SchedulerStatus } from '../../../shared/api';
 import { linkTo, UnsavedResourceContext } from '../../../shared/routes';
 import { CommandError } from '../../../shared/ui/CommandError';
 import { Confirm } from '../../../shared/ui/Confirm';
 import { SharedEntityReports } from '../../../shared/ui/Reports';
-import { RequestId } from '../../../shared/ui/RequestId';
 import styles from '../../../shared/ui/Resource.module.css';
 import { ResourceList } from '../../../widgets/resource-list';
 import {
@@ -123,7 +122,7 @@ function Card({
     const dirty = (Object.keys(original) as (keyof Values)[]).some((k) => next[k] !== original[k]);
     setDraft(dirty || partial ? { base: target, input: next, partial } : undefined);
     if (next.name !== unknown) setUnknown(undefined);
-    setFailure(undefined);
+    setFailure(remainingFailure(failure, input, next));
   }
   function refresh() {
     for (const key of ['crons', 'graph-contracts'])
@@ -203,9 +202,6 @@ function Card({
         error && (
           <div role="alert">
             {error.message}
-            {'requestId' in error && typeof error.requestId === 'string' && (
-              <RequestId requestId={error.requestId} />
-            )}{' '}
             <button
               disabled={pending}
               onClick={() => void (lookup.error ? lookup : detail).refetch()}

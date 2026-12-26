@@ -265,7 +265,7 @@ test('@R16 ошибки схемы ведут к полю вложенного �
   await issues.nth(0).press('Enter');
   const column = page.getByLabel('Имя столбца', { exact: true }).nth(1);
   await expect(column).toBeFocused();
-  await expect(column).toHaveAccessibleDescription('Укажите имя столбца');
+  await expect(column).toHaveAccessibleDescription('Проверьте значение и повторите проверку.');
   await expect(column).toBeInViewport();
   await issues.nth(1).press('Enter');
   await expect(page.getByLabel('Подключение', { exact: true })).toBeFocused();
@@ -274,12 +274,14 @@ test('@R16 ошибки схемы ведут к полю вложенного �
   const code = dialog.getByLabel('Значение a/b~c', { exact: true });
   await expect(code).toBeFocused();
   await expect(code).toHaveJSProperty('selectionStart', 2);
-  await expect(code).toHaveAccessibleDescription('Ошибка CEL line 1, column 3');
+  await expect(code).toHaveAccessibleDescription(
+    'Ошибка синтаксиса CEL, строка 1, столбец 3. Проверьте код.',
+  );
   await code.press('Escape');
   await expect(
     page
       .getByRole('region', { name: 'Свойства компонента' })
-      .getByText('Ошибка CEL line 1, column 3'),
+      .getByText('Ошибка синтаксиса CEL, строка 1, столбец 3. Проверьте код.'),
   ).toHaveCount(1);
   await button(page, 'Выбрать calc').click();
   await button(page, 'Выбрать src').click();
@@ -315,10 +317,10 @@ test('@R16 конфликт адресов HTTP ведёт к способу п�
     },
   ]);
   await button(page, 'Проверить').click();
-  await page.getByRole('button', { name: /Выберите способ подключения/ }).press('Enter');
+  await page.getByRole('button', { name: /Укажите подключение или прямой адрес/ }).press('Enter');
   const mode = page.getByLabel('Способ подключения', { exact: true });
   await expect(mode).toBeFocused();
-  await expect(mode).toHaveAccessibleDescription('Выберите способ подключения');
+  await expect(mode).toHaveAccessibleDescription('Укажите подключение или прямой адрес.');
 });
 
 test('@R16 исправление подключения снимает ошибку и локальную подсказку', async ({ page }) => {
@@ -331,14 +333,14 @@ test('@R16 исправление подключения снимает ошиб
     { id: 'orders', component: 'src.postgres', properties: { query: 'select 1' } },
   ]);
   await button(page, 'Проверить').click();
-  await page.getByRole('button', { name: /Укажите подключение/ }).press('Enter');
+  await page.locator('ol button').filter({ hasText: 'Подключение' }).press('Enter');
   const input = page.getByLabel('Подключение', { exact: true });
   await expect(input).toHaveAttribute('aria-invalid', 'true');
   await input.selectOption('db');
   await expect(input).toHaveAttribute('aria-invalid', 'false');
   await expect(input).not.toHaveAttribute('aria-describedby');
   await button(page, 'Проверить').click();
-  await page.getByRole('button', { name: /Укажите подключение/ }).press('Enter');
+  await page.locator('ol button').filter({ hasText: 'Подключение' }).press('Enter');
   await input.selectOption('');
   await expect(input).toHaveAttribute('aria-invalid', 'true');
   await expect(input).not.toHaveAttribute('aria-describedby');

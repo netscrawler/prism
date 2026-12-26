@@ -236,14 +236,16 @@ for (const bindings of [{}, { x: 'day', series: [{ field: 'orders' }] }])
       ]);
       await button(page, 'Свойства').click();
       await button(page, 'Проверить').click();
-      const issue = button(page, /Обязательное поле отсутствует/);
+      const issue = page.getByRole('button', { name: /Узел output.*Вид графика/ });
       await issue.click();
       const kind = page.getByRole('combobox', { name: 'Вид графика' });
       await expect(kind).toBeFocused();
       await expect(kind).toBeInViewport();
       await expect(kind).toHaveAttribute('aria-invalid', 'true');
       await expect(kind).toHaveAccessibleDescription('Выберите вид графика');
-      const hint = page.getByText('Выберите вид графика', { exact: true });
+      const hint = page
+        .getByRole('region', { name: 'Структурный макет' })
+        .getByText('Выберите вид графика', { exact: true });
       await expect(hint).toBeInViewport();
       await expect(page.getByLabel('Выход отчёта')).toHaveValue('output');
       await kind.selectOption('line');
@@ -289,23 +291,23 @@ test('@R16 несколько переходов между вкладками �
   await button(page, 'Макет').click();
   await expect(page.getByLabel('Выход отчёта')).toHaveValue('other');
   await button(page, 'Проверить').click();
-  await button(page, /Ошибка 0/).press('Enter');
+  await page.locator('ol li button').nth(0).press('Enter');
   await expect(page.getByLabel('Ось серии').nth(1)).toBeFocused();
   await expect(page.getByLabel('Выход отчёта')).toHaveValue('output');
-  await button(page, /Ошибка 1/).press('Enter');
+  await page.locator('ol li button').nth(1).press('Enter');
   await expect(page.getByLabel('Формат значения')).toBeFocused();
-  await button(page, /Ошибка 2/).press('Enter');
+  await page.locator('ol li button').nth(2).press('Enter');
   const label = page.getByLabel('Название вкладки');
   await expect(label).toBeFocused();
   await expect(label).toHaveValue('Детали');
-  await button(page, /Ошибка 3/).press('Enter');
+  await page.locator('ol li button').nth(3).press('Enter');
   const column = page.getByLabel('Подпись столбца');
   await expect(column).toBeFocused();
   await page.getByText('Столбец 1 · revenue').click();
   await expect(column).toBeHidden();
-  await button(page, /Ошибка 3/).press('Enter');
+  await page.locator('ol li button').nth(3).press('Enter');
   await expect(column).toBeFocused();
-  await button(page, /Ошибка 4/).press('Enter');
+  await page.locator('ol li button').nth(4).press('Enter');
   await expect(page.getByLabel('JSON отчёта')).toBeFocused();
 });
 

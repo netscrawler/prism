@@ -2,7 +2,7 @@ import { useRef, useState } from 'react';
 import { SecretField } from '../../../shared/ui/SecretField';
 import styles from '../../../shared/ui/ResourceForm.module.css';
 import type { Failure } from '../api/secrets';
-import { secretErrors, type Input, type Issues } from '../model/form';
+import { corrections, secretErrors, type Input, type Issues } from '../model/form';
 
 type Props = {
   host?: string;
@@ -23,8 +23,7 @@ function serverErrors(failure?: Failure) {
     const key = field.field || field.path?.slice(1);
     if (field.code === 'secret_host_conflict')
       issues.host = 'Хост несовместим с узлами HTTP в связанных отчётах.';
-    else if (key === 'host' || key === 'name' || key === 'value')
-      issues[key] ??= 'Проверьте поле «' + labels[key] + '».';
+    else if (key === 'host' || key === 'name' || key === 'value') issues[key] ??= corrections[key];
   }
   return issues;
 }
@@ -41,8 +40,14 @@ export function SecretForm({ host, busy, blocked, failure, onChange, onSubmit }:
       autoComplete="off"
       noValidate
       onChange={(event) => {
-        setLocal({});
-        if (event.target instanceof HTMLInputElement) onChange(event.target.name);
+        if (!(event.target instanceof HTMLInputElement)) return;
+        const key = event.target.name as keyof Issues;
+        if (local[key]) {
+          const remaining = { ...local };
+          delete remaining[key];
+          setLocal(remaining);
+        }
+        onChange(key);
       }}
       onSubmit={(event) => {
         event.preventDefault();

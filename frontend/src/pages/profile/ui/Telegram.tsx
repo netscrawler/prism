@@ -5,7 +5,6 @@ import { isReportPath } from '../../../shared/routes';
 import { useSession, useSessionState } from '../../../entities/session';
 import { apiError, createTelegramLink, deleteTelegramLink } from '../../../shared/api';
 import { Confirm } from '../../../shared/ui/Confirm';
-import { RequestId } from '../../../shared/ui/RequestId';
 import { copySecret, SecretCopy } from './SecretCopy';
 import styles from './Telegram.module.css';
 
@@ -247,7 +246,6 @@ export function Telegram({
             <CircleAlert size={15} aria-hidden="true" />
             {failure.message}
           </p>
-          {failure.requestId && <RequestId requestId={failure.requestId} />}
         </>
       )}
       {confirm && (

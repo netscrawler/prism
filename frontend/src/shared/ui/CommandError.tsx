@@ -2,7 +2,6 @@ import { CircleAlert } from 'lucide-react';
 import { Link } from 'react-router';
 import type { apiError } from '../api';
 import { linkTo, routePattern } from '../routes';
-import { RequestId } from './RequestId';
 
 type Failure = ReturnType<typeof apiError>;
 
@@ -36,7 +35,6 @@ export function CommandError({ failure }: { failure: Failure }) {
         </div>
       ))}
       {failure.truncated && <p>Показаны не все зависимости.</p>}
-      {failure.requestId && <RequestId requestId={failure.requestId} />}
     </div>
   );
 }

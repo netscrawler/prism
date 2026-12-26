@@ -72,7 +72,9 @@ export function issuesFor(input: Values, validate: boolean, failure?: ReturnType
       recipient: 'Проверьте получателя и его канал.',
       cooldown_minutes: 'Введите целое число от 1 до 1440.',
     };
-    const message = Object.hasOwn(messages, key) ? messages[key]! : (field.message ?? field.code);
+    const message = Object.hasOwn(messages, key)
+      ? messages[key]!
+      : (field.message ?? 'Проверьте значение.');
     return { key, message };
   });
   if (failure?.error === 'entity_key_conflict')

@@ -1,0 +1,216 @@
+import type { FieldError } from './generated';
+
+const labels: Record<string, string> = {
+  code: 'Код Lua',
+  period: 'Период',
+  display_name: 'Отображаемое имя',
+  permissions: 'Полномочия',
+  description: 'Описание',
+  name: 'Имя',
+  title: 'Заголовок',
+  id: 'Идентификатор',
+  comment: 'Комментарий',
+  type: 'Тип',
+  login: 'Логин',
+  password: 'Пароль',
+  new_password: 'Новый пароль',
+  email: 'Электронная почта',
+  groups: 'Группы',
+  role: 'Роль',
+  host: 'Сервер',
+  ttl_days: 'Срок действия',
+  recipients: 'Получатели',
+  crons: 'Расписания',
+  active: 'Активен',
+  evaluation: 'Условие доставки (CEL)',
+  default_period: 'Период по умолчанию',
+  uses_period: 'Использовать период',
+  cache_ttl_minutes: 'Срок кэша, мин',
+  days: 'Хранить дней',
+  max_versions: 'Максимум версий',
+  script: 'Код Lua',
+  script_name: 'Скрипт из библиотеки',
+  sql: 'SQL',
+  query: 'Запрос',
+  connection: 'Подключение',
+  inputs: 'Входы',
+  outputs: 'Выходы',
+  output: 'Выходная таблица',
+  component: 'Компонент',
+  formats: 'Форматы',
+  layout: 'Макет',
+  axis: 'Ось',
+  format: 'Формат',
+  columns: 'Столбцы',
+  kind: 'Вид графика',
+  table: 'Таблица',
+  series: 'Ряды',
+  pattern: 'Шаблон RE2',
+  default: 'Значение по умолчанию',
+  options_from: 'Источник вариантов',
+  enum: 'Варианты',
+  minimum: 'Минимум',
+  maximum: 'Максимум',
+  required: 'Обязательное поле',
+  node_id: 'Узел',
+  params: 'Параметры',
+  parameters: 'Параметры',
+  ad_group_guid: 'Группа AD',
+  access_group_id: 'Группа доступа',
+  chat_id: 'Чат',
+  thread_id: 'Тема',
+  remote_path: 'Путь SMB',
+  subject: 'Тема письма',
+  body: 'Текст письма',
+  dest: 'Адресаты',
+  copy: 'Копия',
+  cron: 'Расписание',
+};
+
+function key(field: Pick<FieldError, 'field' | 'path'>) {
+  return (
+    (field.path ?? field.field ?? '')
+      .replace(/\/\d+$/, '')
+      .split('/')
+      .at(-1) ?? ''
+  );
+}
+
+export function fieldLabel(
+  field: Pick<FieldError, 'field' | 'path'>,
+  nodes?: readonly { id?: string }[],
+  parameters?: readonly { name?: string; title?: string }[],
+) {
+  const path = field.path ?? field.field ?? '';
+  const parameter = /^\/(?:dsl\/)?params\/([^/]+)$/.exec(path);
+  if (parameter) {
+    const name = parameter[1]!.replaceAll('~1', '/').replaceAll('~0', '~');
+    const declared = Array.isArray(parameters) && parameters.find((p) => p?.name === name);
+    if (!declared) return 'Параметр';
+    const title = (typeof declared.title === 'string' && declared.title) || name;
+    return 'Параметр ' + title;
+  }
+  const part = key(field);
+  const label = Object.hasOwn(labels, part) ? labels[part] : undefined;
+  const match = /^\/(?:dsl\/)?(nodes|parameters)\/(\d+)(?:\/|$)/.exec(path);
+  if (!match) return label ?? 'Документ';
+  const i = Number(match[2]);
+  const node = match[1] === 'nodes';
+  const name = node ? nodes?.[i]?.id : parameters?.[i]?.name;
+  const object =
+    (node ? 'Узел ' : 'Параметр ') + (typeof name === 'string' && name ? name : '№ ' + (i + 1));
+  if (part === 'parameters') return object;
+  return label ? object + ' · ' + label : object;
+}
+
+const reasons: Record<string, string> = {
+  cycle: 'В графе есть цикл. Удалите обратную связь между узлами.',
+  input_count: 'Число входов не подходит компоненту. Проверьте связи узла.',
+  sink_as_input: 'Выход отчёта нельзя использовать как вход. Выберите источник или обработку.',
+  unknown_component: 'Компонент не найден. Выберите доступный компонент.',
+  invalid_node_id: 'Исправьте идентификатор узла.',
+  reserved_table_name: 'Имя таблицы зарезервировано. Выберите другое имя.',
+  reserved_parameter_name: 'Имя параметра зарезервировано. Выберите другое имя.',
+  invalid_parameter_constraint:
+    'Ограничение не подходит типу параметра. Исправьте ограничение или смените тип.',
+  invalid_options_node: 'Выберите источник вариантов из доступных узлов.',
+  unknown_options_table: 'Выберите существующую таблицу вариантов.',
+  param_unknown: 'Параметр не объявлен. Проверьте список параметров отчёта.',
+  nothing_to_deliver: 'Выберите получателя или включите панель отчёта.',
+  x_ui_too_large: 'Размер настроек превышает 256 КиБ. Сократите настройки редактора.',
+  required_field: 'Заполните обязательное поле.',
+  required: 'Заполните обязательное поле.',
+  missing: 'Заполните обязательное поле.',
+  empty: 'Заполните обязательное поле.',
+  unknown_field: 'Неизвестное поле. Удалите его или исправьте имя.',
+  duplicate_reference: 'Удалите повторяющееся значение.',
+  duplicate_node_id: 'Имя узла занято. Выберите другое имя.',
+  duplicate_parameter_name: 'Имя параметра занято. Выберите другое имя.',
+  missing_report_output: 'Добавьте хотя бы один выход отчёта.',
+  connection_not_found: 'Подключение не найдено. Выберите доступное подключение.',
+  connection_kind_mismatch: 'Выберите подключение подходящего типа.',
+  connection_choice: 'Укажите подключение или прямой адрес.',
+  script_not_found: 'Скрипт не найден. Выберите скрипт из библиотеки.',
+  secret_not_found: 'Секрет не найден. Выберите доступный секрет.',
+  recipient_not_found: 'Получатель не найден. Выберите другого получателя.',
+  cron_not_found: 'Расписание не найдено. Выберите другое расписание.',
+  unknown_input: 'Вход не найден. Выберите существующий узел.',
+  unknown_node: 'Узел не найден. Выберите существующий узел.',
+  parameter_options_conflict: 'Выберите один источник',
+  param_missing: 'Укажите значение параметра.',
+  param_range: 'Вне диапазона. Проверьте границы параметра.',
+  param_enum: 'Выберите значение из списка.',
+  param_type: 'Проверьте тип значения параметра.',
+  param_pattern: 'Значение не соответствует шаблону. Проверьте формат.',
+  cel_compile: 'Проверьте синтаксис условия CEL.',
+  lua_compile: 'Ошибка компиляции Lua. Проверьте код.',
+  invalid_json: 'Исправьте синтаксис JSON.',
+  invalid_type: 'Проверьте тип значения.',
+  table_name_conflict: 'Имя таблицы занято. Выберите другое имя.',
+  not_found: 'Объект не найден. Выберите доступный объект.',
+};
+
+export function diagnosticPosition(message: string) {
+  const match = /(?:line|строка)\s+(\d+)(?:[:, ]+(?:column|столбец)?\s*(\d+))?/i.exec(message);
+  if (!match) return;
+  const line = Number(match[1]);
+  const column = Number(match[2] ?? 1);
+  if (Number.isSafeInteger(line) && line > 0 && Number.isSafeInteger(column) && column > 0)
+    return { line, column };
+}
+
+const languages: Record<string, string> = {
+  script: 'Lua',
+  code: 'Lua',
+  query: 'SQL',
+  sql: 'SQL',
+  evaluation: 'CEL',
+};
+
+// Текст ответа может содержать фрагменты запроса. Для кода берём только координаты.
+export function fieldReason(field: FieldError, message: unknown) {
+  const path = (field.path ?? '').replace(/^\/dsl(?=\/)/, '');
+  const part = path.startsWith('/params/') ? '' : key(field);
+  if (part === 'kind' && field.path?.includes('/blocks/')) return 'Выберите вид графика';
+  if (part === 'ad_group_guid' && field.code === 'invalid') return 'Проверьте GUID группы AD.';
+  if (
+    !Object.hasOwn(labels, part) &&
+    !Object.hasOwn(reasons, field.code) &&
+    /^\/(dsl|nodes|parameters)\//.test(field.path ?? '') &&
+    !field.path?.includes('/params/')
+  )
+    return 'Проверьте значение в JSON.';
+  if (part === 'script' && message === 'Введите код Lua.') return message;
+  if (field.code === 'lua_compile' && part === 'script_name')
+    return 'Проверьте код скрипта в библиотеке.';
+  if (
+    typeof message === 'string' &&
+    (Object.hasOwn(languages, part) || field.path?.includes('/properties/params/'))
+  ) {
+    const pos = diagnosticPosition(message);
+    if (pos) {
+      const language = Object.hasOwn(languages, part) ? languages[part] : 'CEL';
+      const reason =
+        message.startsWith('Ошибка компиляции') ||
+        (part === 'code' && !message.endsWith('syntax error'))
+          ? 'компиляции'
+          : 'синтаксиса';
+      const column = pos.column > 1 ? ', столбец ' + pos.column : '';
+      return `Ошибка ${reason} ${language}, строка ${pos.line}${column}. Проверьте код.`;
+    }
+  }
+  if (part === 'pattern') return 'Проверьте синтаксис регулярного выражения RE2.';
+  if (path === '/live/cache_ttl_minutes') return 'Введите от 1 до 1 440 минут.';
+  if (path === '/history/days') return 'Введите от 1 до 3 650 дней.';
+  if (path === '/history/max_versions') return 'Введите от 1 до 10 000 версий.';
+  if (part === 'connection' && field.code === 'not_found') return reasons.connection_not_found!;
+
+  if (message === 'Invalid email template') return 'Ошибка шаблона. Проверьте синтаксис выражений.';
+  return Object.hasOwn(reasons, field.code)
+    ? reasons[field.code]!
+    : 'Проверьте значение и повторите проверку.';
+}
+
+export function fieldSummary(field: FieldError) {
+  return fieldLabel(field) + ' · ' + (field.message ?? 'Проверьте значение.');
+}

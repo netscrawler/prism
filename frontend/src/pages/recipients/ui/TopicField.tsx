@@ -3,7 +3,6 @@ import { useLayoutEffect, useRef, useState } from 'react';
 import { useSessionState } from '../../../entities/session';
 import type { Chat, ListChatTopicsResponse, readError } from '../../../shared/api';
 import { Confirm } from '../../../shared/ui/Confirm';
-import { RequestId } from '../../../shared/ui/RequestId';
 import form from '../../../shared/ui/ResourceForm.module.css';
 import { createTopic, readTopics } from '../api/recipients';
 import css from './RecipientForm.module.css';
@@ -150,12 +149,7 @@ export function TopicField({ chat, value, field, writable, busy, onSelect }: Pro
         )}
       </div>
       {topics.isFetching && <p role="status">Загружаем темы…</p>}
-      {!denied && topics.error && (
-        <div role="alert">
-          {topics.error.message}
-          {topics.error.requestId && <RequestId requestId={topics.error.requestId} />}
-        </div>
-      )}
+      {!denied && topics.error && <div role="alert">{topics.error.message}</div>}
       {unavailable && <p>{unavailable}</p>}
       {list && !unsupported && (
         <p>
@@ -233,7 +227,6 @@ export function TopicField({ chat, value, field, writable, busy, onSelect }: Pro
       {failure && (
         <div role="alert" id={invalidName ? 'topic-name-error' : undefined}>
           {error}
-          {failure.requestId && <RequestId requestId={failure.requestId} />}
         </div>
       )}
     </>

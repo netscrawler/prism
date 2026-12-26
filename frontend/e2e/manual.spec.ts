@@ -337,9 +337,9 @@ test('@R04 @F29 исправленное значение теряет серв�
   const field = page.getByRole('dialog').getByLabel('Регион');
   await field.fill('ABC');
   await button(page, confirm).click();
-  await expect(field).toHaveAccessibleDescription(/Введите две буквы/);
+  await expect(field).toHaveAccessibleDescription(/Значение не соответствует шаблону/);
   await field.fill('AB');
-  await expect(field).not.toHaveAccessibleDescription(/Введите две буквы/);
+  await expect(field).not.toHaveAccessibleDescription(/Значение не соответствует шаблону/);
 });
 
 test('@R04 @F29 проверка сессии во время POST сохраняет предупреждение о неизвестном результате', async ({
@@ -370,7 +370,7 @@ test('@R04 @F29 проверка сессии во время POST сохран�
   expect(requests).toHaveLength(1);
 });
 
-test('@R04 ошибка чтения настроек показывает код, обновление той же ревизии сохраняет ввод', async ({
+test('@R04 ошибка чтения настроек скрывает код, обновление той же ревизии сохраняет ввод', async ({
   page,
 }) => {
   const { report, requests } = await open(page);
@@ -389,7 +389,8 @@ test('@R04 ошибка чтения настроек показывает ко�
   await failRead();
   await launch(page);
   const dialog = page.getByRole('dialog');
-  await expect(dialog).toContainText('read-503');
+  await expect(dialog.getByRole('alert')).toBeVisible();
+  await expect(dialog).not.toContainText('read-503');
   await expect(button(page, confirm)).toBeDisabled();
   await button(page, 'Обновить данные').click();
   const period = dialog.getByLabel('Период');
@@ -398,9 +399,11 @@ test('@R04 ошибка чтения настроек показывает ко�
   await region.fill('Север');
   await failRead(2);
   await button(page, confirm).click();
-  await expect(dialog).toContainText('read-503');
+  await expect(dialog.getByRole('alert')).toBeVisible();
+  await expect(dialog).not.toContainText('read-503');
   await button(page, 'Обновить данные').click();
-  await expect(dialog).toContainText('read-503');
+  await expect(dialog.getByRole('alert')).toBeVisible();
+  await expect(dialog).not.toContainText('read-503');
   await expect(region).toHaveCount(0);
   await button(page, 'Обновить данные').click();
   await expect(button(page, confirm)).toBeEnabled();

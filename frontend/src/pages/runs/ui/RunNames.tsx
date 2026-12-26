@@ -2,7 +2,6 @@ import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { getRunFilterOptions, readError, type RunFilterOption } from '../../../shared/api';
 import { NameFilter } from '../../../shared/ui/NameFilter';
-import { RequestId } from '../../../shared/ui/RequestId';
 import { useSessionState } from '../../../entities/session';
 
 function distinctNames(items: RunFilterOption[]) {
@@ -90,9 +89,6 @@ export function RunNames({
       {error && (
         <div role="alert">
           {error.message}
-          {'requestId' in error && typeof error.requestId === 'string' && (
-            <RequestId requestId={error.requestId} />
-          )}
           <button type="button" onClick={() => void options.refetch()}>
             Повторить загрузку фильтров
           </button>

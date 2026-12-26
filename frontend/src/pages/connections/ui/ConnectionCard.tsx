@@ -12,7 +12,6 @@ import { linkTo } from '../../../shared/routes';
 import { CommandError } from '../../../shared/ui/CommandError';
 import { Confirm } from '../../../shared/ui/Confirm';
 import { Reports } from '../../../shared/ui/Reports';
-import { RequestId } from '../../../shared/ui/RequestId';
 import {
   checkConnection,
   readConnection,
@@ -162,9 +161,6 @@ export function ConnectionCard({ id }: { id: string }) {
       {error && (
         <div role="alert">
           <CircleAlert aria-hidden size={15} /> {error.message}
-          {'requestId' in error && typeof error.requestId === 'string' && (
-            <RequestId requestId={error.requestId} />
-          )}
           <button
             disabled={pending}
             onClick={() => {
@@ -216,7 +212,9 @@ export function ConnectionCard({ id }: { id: string }) {
                 fields={failure?.fields ?? []}
                 disableCheck={!!until}
                 disableSave={blocked}
-                onChange={() => {
+                onChange={(fields) => {
+                  if (failure?.fields.length)
+                    setFailure(fields.length ? { ...failure, fields } : undefined);
                   setChecked(undefined);
                   setSaved(undefined);
                 }}

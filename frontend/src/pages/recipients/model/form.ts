@@ -57,7 +57,7 @@ export function toInput(input: Values): RecipientInput {
 export function issuesFor(input: Values, validate: boolean, failure?: Failure) {
   const issues = (failure?.fields ?? []).map((field) => {
     const key = (field.path || field.field || '').replace(/^\/?(email\/)?/, '');
-    let message = field.message ?? field.code;
+    let message = field.message ?? 'Проверьте значение.';
     if (key === 'chat_id') message = 'Выберите существующий чат выбранного канала.';
     if (key === 'thread_id')
       message =
@@ -66,8 +66,6 @@ export function issuesFor(input: Values, validate: boolean, failure?: Failure) {
           : 'Тема недоступна. Обновите список и выберите другую тему.';
     if (key === 'dest' || key === 'copy')
       message = 'Проверьте адреса электронной почты. Укажите их без имён.';
-    if (message === 'Invalid email template')
-      message = 'Ошибка шаблона. Проверьте синтаксис выражений.';
     return { key, message };
   });
   if (failure?.error === 'entity_key_conflict')

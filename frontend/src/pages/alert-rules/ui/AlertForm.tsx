@@ -7,7 +7,6 @@ import { channels } from '../../../shared/recipients';
 import { linkTo } from '../../../shared/routes';
 import styles from '../../../shared/ui/Resource.module.css';
 import form from '../../../shared/ui/ResourceForm.module.css';
-import { RequestId } from '../../../shared/ui/RequestId';
 import { recipients, scopeOptions } from '../api/options';
 import { changes, events, type issuesFor, type Values } from '../model/form';
 import css from './AlertForm.module.css';
@@ -220,9 +219,6 @@ export function AlertForm({
       error && (
         <div role="alert">
           {error.message}
-          {'requestId' in error && typeof error.requestId === 'string' && (
-            <RequestId requestId={error.requestId} />
-          )}
           <button type="button" onClick={() => void query.refetch()}>
             Повторить загрузку
           </button>

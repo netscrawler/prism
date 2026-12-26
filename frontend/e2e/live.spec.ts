@@ -143,7 +143,7 @@ test('@F13 обновление повторяет применённые зна
   await expect(page.locator('iframe')).toHaveCount(0);
   await expect(city).toHaveValue('Москва');
   await page.getByRole('button', { name: 'Применить' }).click();
-  await expect(city).toHaveAccessibleDescription(/Укажите другой город/);
+  await expect(city).toHaveAccessibleDescription(/Проверьте значение/);
   await page
     .getByRole('group', { name: 'Ошибки формы' })
     .getByRole('button', { name: 'Город' })

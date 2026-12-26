@@ -11,7 +11,6 @@ import {
   RunStatus,
 } from '../../../entities/run';
 import { can, useSession, useSessionState } from '../../../entities/session';
-import { RequestId } from '../../../shared/ui/RequestId';
 import { Deliveries } from './Deliveries';
 import { Timeline } from './Timeline';
 import styles from './Run.module.css';
@@ -72,9 +71,6 @@ export function Run({ id }: { id: string }) {
           <p role="alert">
             <CircleAlert aria-hidden size={15} /> {error.message}
           </p>
-          {'requestId' in error && typeof error.requestId === 'string' && (
-            <RequestId requestId={error.requestId} />
-          )}
           <button type="button" onClick={refresh}>
             Повторить
           </button>
@@ -129,14 +125,12 @@ export function Run({ id }: { id: string }) {
                 <CircleAlert size={15} aria-hidden /> {runReason(run.error.code)}{' '}
                 <code>{run.error.code}</code>
               </p>
-              {run.error.request_id && <RequestId requestId={run.error.request_id} />}
             </>
           )}
           {details && details.deliveries.length > 0 && (
             <Deliveries deliveries={details.deliveries} />
           )}
           {missing && <p role="alert">{missing.message}</p>}
-          {missing?.requestId && <RequestId requestId={missing.requestId} />}
           {(!full || details?.actor_id === me.id) && run.artifacts.length > 0 && (
             <Artifacts
               run={run}

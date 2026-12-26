@@ -8,7 +8,14 @@ import { readPreview } from '../api/preview';
 import type { layout } from './layout/rows';
 
 type Sample = ReturnType<typeof layout>['sample'];
-type Snapshot = { node: string; edit: number; input: string; time: string; sample?: Sample };
+type Snapshot = {
+  text: string;
+  node: string;
+  edit: number;
+  input: string;
+  time: string;
+  sample?: Sample;
+};
 type Result = Awaited<ReturnType<typeof readPreview>>;
 type Attempt = Snapshot & {
   status: string;
@@ -57,7 +64,7 @@ export function usePreview(base: Base | undefined, version: number) {
     set((old) => (old?.id === id ? { ...old, result: undefined, status } : old));
   }, []);
 
-  async function run(start?: Snapshot & { text: string }) {
+  async function run(start?: Snapshot) {
     if (start) {
       request.current?.controller.abort();
       const controller = new AbortController();
@@ -70,7 +77,7 @@ export function usePreview(base: Base | undefined, version: number) {
       submission,
     } = request.current;
     const { node, edit, input, time, sample } = snapshot;
-    const target = { node, edit, input, time, sample };
+    const target = { node, edit, input, time, sample, text: snapshot.text };
     let id = start ? undefined : attempt?.id;
     function update(status: string) {
       if (!signal.aborted) set({ ...target, id, status, pending: true });
@@ -110,8 +117,9 @@ export function useNodePreview(
     if (inputs) return { ...inputs, key: JSON.stringify(inputs) };
   }, [text, disabled]);
   const [input, setInput] = useState<string | null>(null);
-  const stale =
-    attempt && (attempt.edit !== edit || attempt.node !== node || attempt.input !== input);
+  const current = attempt?.edit === edit && attempt.node === node;
+  const inputErrors = current ? attempt.error?.fields : undefined;
+  const stale = attempt && (!current || attempt.input !== input);
   const start =
     node && form && input && !attempt?.pending && (stale || !attempt?.error?.canRetry)
       ? (sample?: Sample) =>
@@ -121,5 +129,5 @@ export function useNodePreview(
     !disabled && node && (!form || !input)
       ? 'Проверьте параметры отчёта' + (form ? ' на вкладке «Параметры».' : ' в свойствах.')
       : undefined;
-  return { ...preview, node, disabled, form, input, setInput, stale, start, hint };
+  return { ...preview, node, disabled, form, input, setInput, inputErrors, stale, start, hint };
 }

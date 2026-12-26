@@ -4,13 +4,13 @@ import { useEffectEvent, useLayoutEffect, useRef, useState } from 'react';
 import { readReport } from '../../../entities/report';
 import { can, useSession, useSessionState } from '../../../entities/session';
 import {
+  fieldSummary,
   type ResolveDashboardClickResponse,
   getDashboardVersion,
   getLiveDashboard,
   readError,
 } from '../../../shared/api';
 import { linkTo } from '../../../shared/routes';
-import { RequestId } from '../../../shared/ui/RequestId';
 import { clickFields, resolveClick, uuid } from '../model/actions';
 import styles from './Report.module.css';
 
@@ -176,12 +176,7 @@ export function Frame({ id, node, src, title, visible, onLoad, onAction, onUnava
           <div role="alert">
             <CircleAlert size={15} aria-hidden /> {notice.message}
             {(notice.status === 400 || notice.status === 422) &&
-              notice.fields?.map((field, i) => (
-                <div key={i}>
-                  {field.field ?? field.path} {field.message ?? field.code}
-                </div>
-              ))}
-            {notice.requestId && <RequestId requestId={notice.requestId} />}
+              notice.fields?.map((field, i) => <div key={i}>{fieldSummary(field)}</div>)}
           </div>
         ))}
       {narrow && visible && (

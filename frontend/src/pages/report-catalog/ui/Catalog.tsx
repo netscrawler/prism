@@ -21,7 +21,6 @@ import { readCatalog } from '../../../entities/report';
 import { can, useListReturn, useSession, useSessionState } from '../../../entities/session';
 import { pageParams, type ReportListFull, type ReportListViewer } from '../../../shared/api';
 import { linkTo } from '../../../shared/routes';
-import { RequestId } from '../../../shared/ui/RequestId';
 import { SavedRun } from '../../../widgets/saved-run';
 import { GroupFilter } from './GroupFilter';
 import { Lifecycle, type Selection } from './Lifecycle';
@@ -325,9 +324,6 @@ export function Catalog({
             <p role="alert">
               <CircleAlert size={15} aria-hidden /> {error.message}
             </p>
-            {'requestId' in error && typeof error.requestId === 'string' && (
-              <RequestId requestId={error.requestId} />
-            )}
             <button onClick={() => void result.refetch()}>Повторить</button>
           </>
         )

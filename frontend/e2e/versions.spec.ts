@@ -268,8 +268,8 @@ for (const version of [3, 4]) {
     await expect(page.getByText('Различий нет.')).toBeVisible();
     expect(matches).toEqual(['"report:42:7"']);
     await rollback(page);
-    await expect(page.getByText(/Подключение удалено/)).toBeVisible();
-    await expect(page.getByText(/\/nodes\/1\/connection/)).toBeVisible();
+    await expect(page.getByText(/Узел № 2 · Подключение/)).toBeVisible();
+    await expect(page.getByText(/\/nodes\/1\/connection/)).toHaveCount(0);
     expect(matches).toEqual(['"report:42:7"', '"report:42:8"']);
     expect(current.version).toBe(version);
   });

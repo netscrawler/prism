@@ -1,12 +1,12 @@
+import { diagnosticPosition } from '../../../shared/api/fields';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowLeft, CircleAlert, LoaderCircle, Trash2 } from 'lucide-react';
 import { useContext, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useNavigationType } from 'react-router';
 import { can, useSessionState } from '../../../entities/session';
-import type { ScriptVersion } from '../../../shared/api';
+import { fieldLabel, type ScriptVersion } from '../../../shared/api';
 import { Code } from '../../../shared/ui/code-editor/Code';
 import { Reports } from '../../../shared/ui/Reports';
-import { RequestId } from '../../../shared/ui/RequestId';
 import styles from '../../../shared/ui/Resource.module.css';
 import { ResourceList } from '../../../widgets/resource-list';
 import { linkTo, UnsavedResourceContext } from '../../../shared/routes';
@@ -104,7 +104,7 @@ function ScriptCard({ id, admin }: { id: string; admin: boolean }) {
   const position = useMemo(() => compileError(failure), [failure]);
   const issues = (failure?.fields ?? []).map((field) => ({
     key: field.path?.slice(1) || field.field || '',
-    message: field.message ?? field.code,
+    message: field.message ?? 'Проверьте значение.',
   }));
   if (failure?.error === 'script_name_conflict')
     issues.push({
@@ -128,8 +128,11 @@ function ScriptCard({ id, admin }: { id: string; admin: boolean }) {
         </p>
       ));
   }
-  function changed() {
-    if (!before) setFailure(undefined);
+  function changed(key?: string) {
+    if (!before) {
+      const fields = key && failure?.fields.filter((f) => (f.path?.slice(1) || f.field) !== key);
+      setFailure(failure && fields && fields.length ? { ...failure, fields } : undefined);
+    }
     setHistorical(undefined);
     setSuccess('');
   }
@@ -207,9 +210,6 @@ function ScriptCard({ id, admin }: { id: string; admin: boolean }) {
       {error && (
         <div role="alert">
           <CircleAlert aria-hidden size={15} /> {error.message}
-          {'requestId' in error && typeof error.requestId === 'string' && (
-            <RequestId requestId={error.requestId} />
-          )}
           <button
             disabled={pending}
             onClick={() => void (lookup.error ? lookup : detail).refetch()}
@@ -271,9 +271,9 @@ function ScriptCard({ id, admin }: { id: string; admin: boolean }) {
               autoComplete="off"
               className={form.form + ' ' + history.script}
               noValidate
-              onChange={() => {
+              onChange={(event) => {
                 if (!editing) setEditing(detail.data);
-                changed();
+                changed(event.target instanceof HTMLInputElement ? event.target.name : 'code');
               }}
               onSubmit={(e) => {
                 e.preventDefault();
@@ -299,7 +299,7 @@ function ScriptCard({ id, admin }: { id: string; admin: boolean }) {
                         </button>
                       ) : (
                         <p key={i}>
-                          {key} {message}
+                          {fieldLabel({ field: key })} · {message}
                         </p>
                       );
                     })}
@@ -452,6 +452,6 @@ function compileError(failure?: Failure) {
   const message = failure.fields.find(
     (f) => f.path === '/code' && f.code === 'lua_compile',
   )?.message;
-  const line = Number(message?.match(/^Строка (\d+):/)?.[1]);
-  if (Number.isSafeInteger(line) && line > 0) return { line, column: 1, message };
+  const position = message && diagnosticPosition(message);
+  if (position) return { ...position, message };
 }

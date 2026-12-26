@@ -131,8 +131,8 @@ test('@F27 @R04 восстановление показывает недоста
   });
   const button = await action(page, 'Восстановить');
   await button.click();
-  await expect(page.getByRole('dialog')).toContainText('Нет подключения orders');
-  await expect(page.getByRole('dialog')).toContainText('req-1');
+  await expect(page.getByRole('dialog')).toContainText('Узел № 1 · Объект не найден');
+  await expect(page.getByRole('dialog')).not.toContainText('req-1');
   await button.click();
   await expect(page.getByText('Нет доступных отчётов.')).toBeVisible();
 });

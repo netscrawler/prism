@@ -65,7 +65,8 @@ test('@F34 повтор после ошибки каталога', async ({ page
     { times: 1 },
   );
   await page.goto('/scripts');
-  await expect(page.getByRole('alert')).toContainText('req-list');
+  await expect(page.getByRole('alert')).toContainText('Не удалось получить ответ');
+  await expect(page.locator('body')).not.toContainText('req-list');
   await button(page, 'Обновить').click();
   await expect(page.getByText('Скриптов пока нет.')).toBeVisible();
 });

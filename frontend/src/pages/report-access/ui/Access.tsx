@@ -4,6 +4,7 @@ import { Link, useLocation } from 'react-router';
 import { readBase, useDraft } from '../../../entities/report-draft';
 import { can, useSession, useSessionState } from '../../../entities/session';
 import {
+  fieldSummary,
   getReport,
   listGroups,
   readError,
@@ -12,7 +13,6 @@ import {
   type GroupListItem,
 } from '../../../shared/api';
 import { linkTo } from '../../../shared/routes';
-import { RequestId } from '../../../shared/ui/RequestId';
 import { PublicLinks } from './PublicLinks';
 import styles from './Access.module.css';
 
@@ -47,7 +47,6 @@ export function Access(props: Props) {
     return (
       <>
         <p role="alert">{missing.message}</p>
-        {missing.requestId && <RequestId requestId={missing.requestId} />}
         <button onClick={() => setMissing(undefined)}>Повторить</button>
       </>
     );
@@ -144,9 +143,6 @@ function ReportAccess({
     return (
       <>
         <p role="alert">{error.message}</p>
-        {'requestId' in error && typeof error.requestId === 'string' && (
-          <RequestId requestId={error.requestId} />
-        )}
         <button onClick={reload}>Повторить</button>
       </>
     );
@@ -284,9 +280,8 @@ function ReportAccess({
                     : problem?.message}
               </p>
               {problem?.fields?.map((field, index) => (
-                <p key={index}>{field.message}</p>
+                <p key={index}>{fieldSummary(field)}</p>
               ))}
-              {problem?.requestId && <RequestId requestId={problem.requestId} />}
               {conflict && !base.archived && (
                 <>
                   <button

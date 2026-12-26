@@ -20,7 +20,6 @@ import {
 import { channels, membershipState } from '../../../shared/recipients';
 import { linkTo } from '../../../shared/routes';
 import { Reports } from '../../../shared/ui/Reports';
-import { RequestId } from '../../../shared/ui/RequestId';
 import styles from '../../../shared/ui/Resource.module.css';
 
 const sections = {
@@ -223,9 +222,6 @@ export function ResourceList({ admin, section, kindNames, read }: Props) {
       {denied ? null : error ? (
         <div role="alert">
           <CircleAlert size={15} aria-hidden /> {error.message}
-          {'requestId' in error && typeof error.requestId === 'string' && (
-            <RequestId requestId={error.requestId} />
-          )}
         </div>
       ) : !data ? (
         <p role="status">
