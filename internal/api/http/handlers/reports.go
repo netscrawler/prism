@@ -70,6 +70,12 @@ func (h *ReportsHandler) List(w http.ResponseWriter, r *http.Request) {
 			items = append(items, dto.ReportListFullFrom(row))
 		} else {
 			items = append(items, dto.ReportListViewer{
+				Actions: auth.NewObjectActions(
+					row.Mask,
+					row.IsManager,
+				),
+				GroupNames:    row.GroupNames,
+				GroupsPartial: row.GroupsPartial,
 				ID: uuid.UUID(
 					row.ID.Bytes,
 				),
@@ -110,7 +116,7 @@ func (h *ReportsHandler) Get(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if auth.IsEditorOrAdmin(p) {
+	if auth.IsEditorOrAdmin(p) && row.Mask&5 == 5 {
 		w.Header().
 			Set(httplib.HeaderETag, httplib.ETag("report", id.String(), row.Revision))
 		respondJSON(

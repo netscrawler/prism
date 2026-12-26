@@ -1,17 +1,12 @@
 import { useQuery } from '@tanstack/react-query';
 import { useLayoutEffect, useState } from 'react';
-import {
-  fieldSummary,
-  remainingFailure,
-  type ScriptAccessWrite,
-  type ObjectRights,
-} from '../../../shared/api';
+import { fieldSummary, remainingFailure, type ObjectAccessWrite } from '../../../shared/api';
 import { ObjectPermissions } from '../../../shared/ui/ObjectPermissions';
 import { CommandError } from '../../../shared/ui/CommandError';
 import { Confirm } from '../../../shared/ui/Confirm';
-import { RevisionReview } from '../../../shared/ui/RevisionReview';
+import { PermissionConflict, describe, normalized } from '../../../shared/ui/PermissionConflict';
 import form from '../../../shared/ui/ResourceForm.module.css';
-import styles from '../../../shared/ui/Resource.module.css';
+
 import { readAccess, saveAccess, type Failure } from '../api/scripts';
 
 type Props = {
@@ -24,39 +19,6 @@ type Props = {
 };
 type Access = Awaited<ReturnType<typeof readAccess>>;
 
-function rights(value: ObjectRights) {
-  return (
-    [value.view && 'Просматривать', value.use && 'Использовать', value.edit && 'Изменять']
-      .filter(Boolean)
-      .join(', ') || 'Нет прав'
-  );
-}
-
-function normalized(values: ScriptAccessWrite) {
-  return { ...values, group_ids: [...values.group_ids].sort() };
-}
-
-function describe(values: ScriptAccessWrite, source: Access) {
-  const name = source.available_owners.find((o) => o.id === values.owner_id)?.name;
-  const groups = normalized(values).group_ids.map((id) =>
-    JSON.stringify(source.available_groups.find((g) => g.id === id)?.name ?? 'Группа недоступна'),
-  );
-  return {
-    owner_id: name ?? 'Пользователь недоступен',
-    owner: rights(values.owner),
-    group_ids: groups.join(', ') || 'Нет групп',
-    groups: rights(values.groups),
-    everyone: rights(values.everyone),
-  };
-}
-const labels = {
-  owner_id: 'Владелец',
-  owner: 'Права владельца',
-  group_ids: 'Группы',
-  groups: 'Права групп',
-  everyone: 'Все пользователи',
-};
-
 export function ScriptAccess({ id, name, active, onDirty, onUnavailable, onClose }: Props) {
   const access = useQuery({
     queryKey: ['script-access', id],
@@ -65,7 +27,7 @@ export function ScriptAccess({ id, name, active, onDirty, onUnavailable, onClose
     retry: false,
     gcTime: 0,
   });
-  const [draft, setDraft] = useState<{ base: Access; values: ScriptAccessWrite }>();
+  const [draft, setDraft] = useState<{ base: Access; values: ObjectAccessWrite }>();
   const [confirm, setConfirm] = useState<'reset' | 'transfer'>();
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<Failure>();
@@ -94,7 +56,7 @@ export function ScriptAccess({ id, name, active, onDirty, onUnavailable, onClose
   const valid =
     data.available_owners.some((o) => o.id === values.owner_id) &&
     values.group_ids.every((id) => data.available_groups.some((g) => g.id === id));
-  const change = (next: ScriptAccessWrite) => {
+  const change = (next: ObjectAccessWrite) => {
     setFailure(remainingFailure(failure, values, next));
     setDraft(
       JSON.stringify(normalized(next)) === JSON.stringify(normalized(data.values))
@@ -126,37 +88,8 @@ export function ScriptAccess({ id, name, active, onDirty, onUnavailable, onClose
       setBusy(false);
     }
   }
-  if (conflict) {
-    const before = describe(draft.base.values, draft.base);
-    const local = describe(values, draft.base);
-    const server = describe(data.values, data);
-    const keys = Object.keys(labels) as (keyof ScriptAccessWrite)[];
-    return (
-      <section className={styles.conflict}>
-        <h3>Сравните изменения доступа</h3>
-        <RevisionReview
-          key={data.etag}
-          fields={keys
-            .filter((k) => before[k] !== local[k] || before[k] !== server[k])
-            .map((k) => ({
-              key: k,
-              label: labels[k],
-              before: before[k],
-              local: local[k],
-              server: server[k],
-            }))}
-          disabled={disabled}
-          onDiscard={() => change(data.values)}
-          onApply={(selected) =>
-            change({
-              ...data.values,
-              ...Object.fromEntries(keys.filter((k) => selected.has(k)).map((k) => [k, values[k]])),
-            })
-          }
-        />
-      </section>
-    );
-  }
+  if (conflict)
+    return <PermissionConflict data={data} draft={draft} disabled={disabled} change={change} />;
   return (
     <form
       className={form.form}
@@ -226,7 +159,8 @@ export function ScriptAccess({ id, name, active, onDirty, onUnavailable, onClose
           onCancel={() => setConfirm(undefined)}
           onConfirm={() => void submit()}
         >
-          Вы потеряете управление доступом. Останутся только общие права и права ваших групп.
+          Прежнему владельцу останутся общие права и права его групп. Администраторы сохранят полный
+          доступ.
         </Confirm>
       )}
     </form>

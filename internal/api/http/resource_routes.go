@@ -37,7 +37,7 @@ func RegisterReportEditingRoutes(
 	registerReportWriteRoutes(r, h, maxBodyBytes, session...)
 	r.Group("", func(r *common.PermRouter) {
 		r.Use(session...)
-		registerReportVersionReadRoutes(r, h)
+		registerReportDetailRoutes(r, h)
 		registerPublicLinkManagementRoutes(r, h)
 	})
 }

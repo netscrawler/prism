@@ -81,7 +81,7 @@ func (q *Queries) DeleteScript(ctx context.Context, id int32) error {
 
 const getScript = `-- name: GetScript :one
 select s.id, s.name, s.script, s.revision, s.public_id, script_permissions(s.id,$1::uuid)::int as mask,
-       (a.owner_id=$1::uuid)::boolean as is_owner
+       script_manager(a.owner_id,$1::uuid)::boolean as can_manage
 from lua_scripts s join script_access a on a.script_id=s.id
 where s.public_id=$2 and (script_permissions(s.id,$1::uuid) & 1) <> 0
 `
@@ -94,7 +94,7 @@ type GetScriptParams struct {
 type GetScriptRow struct {
 	LuaScript LuaScript
 	Mask      int32
-	IsOwner   bool
+	CanManage bool
 }
 
 func (q *Queries) GetScript(ctx context.Context, arg GetScriptParams) (GetScriptRow, error) {
@@ -107,7 +107,7 @@ func (q *Queries) GetScript(ctx context.Context, arg GetScriptParams) (GetScript
 		&i.LuaScript.Revision,
 		&i.LuaScript.PublicID,
 		&i.Mask,
-		&i.IsOwner,
+		&i.CanManage,
 	)
 	return i, err
 }
@@ -183,24 +183,30 @@ func (q *Queries) InsertScript(ctx context.Context, arg InsertScriptParams) (Lua
 }
 
 const listScriptUsage = `-- name: ListScriptUsage :many
-select distinct r.id, r.name, r.archived,
+select distinct r.id, r.name, r.archived, (report_permissions(r.id,$1::uuid) & 5 = 5)::boolean as visible,
        (source.node->'properties'->>'script_name')::text as script_name
 from reports r
 cross join lateral json_array_elements(report_dsl_for_queries(r.dsl)->'nodes') as source(node)
 where source.node->>'component' = 'xf.lua'
-  and (source.node->'properties'->>'script_name')::text collate "C" = any($1::text[])
+  and (source.node->'properties'->>'script_name')::text collate "C" = any($2::text[])
 order by r.name, r.id
 `
+
+type ListScriptUsageParams struct {
+	Actor       pgtype.UUID
+	ScriptNames []string
+}
 
 type ListScriptUsageRow struct {
 	ID         pgtype.UUID
 	Name       string
 	Archived   bool
+	Visible    bool
 	ScriptName string
 }
 
-func (q *Queries) ListScriptUsage(ctx context.Context, scriptNames []string) ([]ListScriptUsageRow, error) {
-	rows, err := q.db.Query(ctx, listScriptUsage, scriptNames)
+func (q *Queries) ListScriptUsage(ctx context.Context, arg ListScriptUsageParams) ([]ListScriptUsageRow, error) {
+	rows, err := q.db.Query(ctx, listScriptUsage, arg.Actor, arg.ScriptNames)
 	if err != nil {
 		return nil, err
 	}
@@ -212,6 +218,7 @@ func (q *Queries) ListScriptUsage(ctx context.Context, scriptNames []string) ([]
 			&i.ID,
 			&i.Name,
 			&i.Archived,
+			&i.Visible,
 			&i.ScriptName,
 		); err != nil {
 			return nil, err
@@ -280,7 +287,7 @@ func (q *Queries) ListScriptVersions(ctx context.Context, arg ListScriptVersions
 
 const listScripts = `-- name: ListScripts :many
 select s.public_id, s.name, s.revision, script_permissions(s.id,$1::uuid)::int as mask,
-       (a.owner_id=$1::uuid)::boolean as is_owner
+       script_manager(a.owner_id,$1::uuid)::boolean as can_manage
 from lua_scripts s join script_access a on a.script_id=s.id
 where strpos(lower(name collate "C"), lower($2::text collate "C")) > 0
   and (script_permissions(s.id,$1::uuid) & 1) <> 0
@@ -296,11 +303,11 @@ type ListScriptsParams struct {
 }
 
 type ListScriptsRow struct {
-	PublicID pgtype.UUID
-	Name     string
-	Revision int64
-	Mask     int32
-	IsOwner  bool
+	PublicID  pgtype.UUID
+	Name      string
+	Revision  int64
+	Mask      int32
+	CanManage bool
 }
 
 func (q *Queries) ListScripts(ctx context.Context, arg ListScriptsParams) ([]ListScriptsRow, error) {
@@ -322,7 +329,7 @@ func (q *Queries) ListScripts(ctx context.Context, arg ListScriptsParams) ([]Lis
 			&i.Name,
 			&i.Revision,
 			&i.Mask,
-			&i.IsOwner,
+			&i.CanManage,
 		); err != nil {
 			return nil, err
 		}

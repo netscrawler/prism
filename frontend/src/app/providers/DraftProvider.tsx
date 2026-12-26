@@ -95,6 +95,7 @@ export function DraftProvider({ children }: PropsWithChildren) {
       leavesReport(nextLocation.pathname, current.current.draft?.base.id)
     );
   });
+  const accessDirty = resourceDirty && routePattern(pathname) === '/reports/:id/access';
   const askReport = blocker.state === 'blocked' && leavesReport(blocker.location.pathname);
   useLayoutEffect(() => {
     if (
@@ -151,28 +152,35 @@ export function DraftProvider({ children }: PropsWithChildren) {
         <LeaveConfirm
           resourceWithReport={askReport ? resourceDirty : undefined}
           secondary={
-            askReport &&
-            draft && (
-              <button
-                type="button"
-                onClick={() => {
-                  blocker.reset();
-                  requestSave(1);
-                  if (pathname !== editorPath) {
-                    openingSave.current = true;
-                    void navigate(editorPath);
-                    openingSave.current = false;
-                  }
-                }}
-              >
-                {resourceDirty
-                  ? 'Уйти без сохранения ' + resourceDirty + ' и перейти к сохранению отчёта'
-                  : 'Сохранить'}
+            accessDirty ? (
+              <button type="submit" form="report-access" onClick={blocker.reset}>
+                Сохранить доступ
               </button>
+            ) : (
+              askReport &&
+              draft && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    blocker.reset();
+                    requestSave(1);
+                    if (pathname !== editorPath) {
+                      openingSave.current = true;
+                      void navigate(editorPath);
+                      openingSave.current = false;
+                    }
+                  }}
+                >
+                  {resourceDirty
+                    ? 'Уйти без сохранения ' + resourceDirty + ' и перейти к сохранению отчёта'
+                    : 'Сохранить'}
+                </button>
+              )
             )
           }
           onCancel={blocker.reset}
           onConfirm={() => {
+            if (accessDirty) client.removeQueries({ queryKey: ['access-choice', version] });
             if (askReport) dispatch({ type: 'clear' });
             blocker.proceed();
           }}

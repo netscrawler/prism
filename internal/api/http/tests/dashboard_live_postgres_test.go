@@ -260,6 +260,45 @@ func TestPostgresLiveDashboard(t *testing.T) {
 
 	_, err = f.pool.Exec(
 		t.Context(),
+		"update reports set everyone_mask=2 where id=$1",
+		report,
+	)
+	require.NoError(t, err)
+	request(
+		http.MethodGet,
+		cached.ResultURL,
+		otherToken,
+		"",
+		http.StatusNotFound,
+	)
+	request(http.MethodGet, cached.ResultURL, token, "", http.StatusOK)
+
+	status = f.viewStatus(
+		t,
+		"/api/v1/reports/"+report.String(),
+		otherToken,
+		second.WaitID,
+	)
+	require.Equal(t, http.StatusNotFound, status.Code)
+	request(
+		http.MethodPost,
+		livePath,
+		otherToken,
+		"{}",
+		http.StatusServiceUnavailable,
+	)
+
+	_, err = f.pool.Exec(
+		t.Context(),
+		"update reports set everyone_mask=1 where id=$1",
+		report,
+	)
+	require.NoError(t, err)
+	request(http.MethodGet, cached.ResultURL, otherToken, "", http.StatusOK)
+	request(http.MethodPost, livePath, otherToken, "{}", http.StatusForbidden)
+
+	_, err = f.pool.Exec(
+		t.Context(),
 		"update reports set revision = revision + 1 where id = $1",
 		report,
 	)
@@ -274,7 +313,7 @@ func TestPostgresLiveDashboard(t *testing.T) {
 
 	_, err = f.pool.Exec(
 		t.Context(),
-		"update reports set revision = revision - 1, all_access = false where id = $1",
+		"update reports set revision = revision - 1, everyone_mask = 0 where id = $1",
 		report,
 	)
 	require.NoError(t, err)

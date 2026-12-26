@@ -17,12 +17,12 @@ import (
 	"prism/internal/store"
 
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
 const (
 	maxReportCommentLength = 1000
+	reportObjectType       = "report"
 	reportCreateAction     = "report.create"
 	reportUpdateAction     = "report.update"
 	reportRollbackAction   = "report.rollback"
@@ -271,19 +271,17 @@ func (w *ReportWriter) validate(
 		var currentName *string
 
 		if id != nil {
-			name, err := q.GetReportForValidation(
+			policy, err := checkReportPolicy(
 				ctx,
+				q,
 				pgtype.UUID{Bytes: *id, Valid: true},
+				false,
 			)
-			if errors.Is(err, pgx.ErrNoRows) {
-				return models.ErrNotFound
-			}
-
 			if err != nil {
-				return fmt.Errorf("get report for validation: %w", err)
+				return err
 			}
 
-			currentName = &name
+			currentName = &policy.Name
 		}
 
 		_, _, err := w.checkInput(ctx, q, input, currentName)
@@ -304,7 +302,7 @@ func (w *ReportWriter) auditFailure(
 	action, objectKey string,
 	cause error,
 ) error {
-	event := audit.Event{Action: action, ObjectType: "report"}
+	event := audit.Event{Action: action, ObjectType: reportObjectType}
 	switch {
 	case errors.Is(cause, auth.ErrPermissionDenied),
 		errors.Is(cause, auth.ErrInvalidCredentials),
@@ -500,7 +498,7 @@ func auditReportMutation(
 
 	return status, audit.Write(ctx, q, audit.Event{
 		Action:     action,
-		ObjectType: "report",
+		ObjectType: reportObjectType,
 		ObjectKey:  uuid.UUID(id.Bytes).String(),
 		Result:     audit.ResultSuccess,
 	})

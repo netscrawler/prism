@@ -326,13 +326,17 @@ const getVisibleRunReport = `-- name: GetVisibleRunReport :one
 select r.active, r.archived
 from reports r
 where r.id = $1::uuid and
-    ($2::boolean or report_visible_to(r.id, r.active, r.archived, r.all_access, $3::uuid))
+    ($2::boolean or (
+        (report_permissions(r.id, $3::uuid) & 2)<>0
+        and (not $4::boolean or (report_permissions(r.id,$3::uuid) & 5)=5)
+    ))
 `
 
 type GetVisibleRunReportParams struct {
-	ReportID   pgtype.UUID
-	Privileged bool
-	AccountID  pgtype.UUID
+	ReportID  pgtype.UUID
+	SystemRun bool
+	AccountID pgtype.UUID
+	Draft     bool
 }
 
 type GetVisibleRunReportRow struct {
@@ -341,7 +345,12 @@ type GetVisibleRunReportRow struct {
 }
 
 func (q *Queries) GetVisibleRunReport(ctx context.Context, arg GetVisibleRunReportParams) (GetVisibleRunReportRow, error) {
-	row := q.db.QueryRow(ctx, getVisibleRunReport, arg.ReportID, arg.Privileged, arg.AccountID)
+	row := q.db.QueryRow(ctx, getVisibleRunReport,
+		arg.ReportID,
+		arg.SystemRun,
+		arg.AccountID,
+		arg.Draft,
+	)
 	var i GetVisibleRunReportRow
 	err := row.Scan(&i.Active, &i.Archived)
 	return i, err
@@ -457,6 +466,32 @@ func (q *Queries) LockPublicRunReport(ctx context.Context, id pgtype.UUID) (Lock
 	return i, err
 }
 
+const lockReportForRun = `-- name: LockReportForRun :one
+select id, name, dsl, active, archived, revision, updated_at, updated_by_id, updated_by_login, creator_id, owner_id, owner_mask, group_mask, everyone_mask from reports where id=$1 for share
+`
+
+func (q *Queries) LockReportForRun(ctx context.Context, id pgtype.UUID) (Report, error) {
+	row := q.db.QueryRow(ctx, lockReportForRun, id)
+	var i Report
+	err := row.Scan(
+		&i.ID,
+		&i.Name,
+		&i.Dsl,
+		&i.Active,
+		&i.Archived,
+		&i.Revision,
+		&i.UpdatedAt,
+		&i.UpdatedByID,
+		&i.UpdatedByLogin,
+		&i.CreatorID,
+		&i.OwnerID,
+		&i.OwnerMask,
+		&i.GroupMask,
+		&i.EveryoneMask,
+	)
+	return i, err
+}
+
 const lockRunClaim = `-- name: LockRunClaim :exec
 select pg_advisory_xact_lock(1381322323, 2)
 `
@@ -486,42 +521,6 @@ select pg_advisory_xact_lock(1381322323, 1)
 func (q *Queries) LockRunEnqueue(ctx context.Context) error {
 	_, err := q.db.Exec(ctx, lockRunEnqueue)
 	return err
-}
-
-const lockVisibleReportForRun = `-- name: LockVisibleReportForRun :one
-select r.id, r.name, r.dsl, r.active, r.archived, r.revision, r.updated_at, r.updated_by_id, r.updated_by_login, r.all_access
-from reports r
-where r.id = $1::uuid and
-    ($2::boolean or report_visible_to(r.id, r.active, r.archived, r.all_access, $3::uuid))
-for share
-`
-
-type LockVisibleReportForRunParams struct {
-	ReportID   pgtype.UUID
-	Privileged bool
-	AccountID  pgtype.UUID
-}
-
-type LockVisibleReportForRunRow struct {
-	Report Report
-}
-
-func (q *Queries) LockVisibleReportForRun(ctx context.Context, arg LockVisibleReportForRunParams) (LockVisibleReportForRunRow, error) {
-	row := q.db.QueryRow(ctx, lockVisibleReportForRun, arg.ReportID, arg.Privileged, arg.AccountID)
-	var i LockVisibleReportForRunRow
-	err := row.Scan(
-		&i.Report.ID,
-		&i.Report.Name,
-		&i.Report.Dsl,
-		&i.Report.Active,
-		&i.Report.Archived,
-		&i.Report.Revision,
-		&i.Report.UpdatedAt,
-		&i.Report.UpdatedByID,
-		&i.Report.UpdatedByLogin,
-		&i.Report.AllAccess,
-	)
-	return i, err
 }
 
 const notifyRunQueued = `-- name: NotifyRunQueued :exec

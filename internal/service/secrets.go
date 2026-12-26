@@ -137,7 +137,7 @@ func (w *SecretWriter) Update(
 			return err
 		}
 
-		runs, err := deps.RunsUsingSecrets(ctx, q, []string{before.Name})
+		runs, _, err := deps.RunsUsingSecrets(ctx, q, []string{before.Name})
 
 		updated.RunIDs = runs[before.Name]
 
@@ -256,12 +256,12 @@ func deleteSecret(
 	before store.SecretMetadata,
 	usage []deps.SecretUsage,
 ) error {
-	runs, err := deps.RunsUsingSecrets(ctx, q, []string{before.Name})
+	runs, inUse, err := deps.RunsUsingSecrets(ctx, q, []string{before.Name})
 	if err != nil {
 		return err
 	}
 
-	if len(usage) != 0 || len(runs[before.Name]) != 0 {
+	if len(usage) != 0 || inUse {
 		return &SecretInUseError{Usage: usage, RunIDs: runs[before.Name]}
 	}
 

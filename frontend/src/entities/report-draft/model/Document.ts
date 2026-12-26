@@ -1,3 +1,4 @@
+import type { ObjectActions } from '../../../shared/api';
 import {
   findNodeAtLocation,
   format,
@@ -40,6 +41,7 @@ export function formatJson(source: string) {
 }
 
 export type Base = {
+  actions?: ObjectActions;
   id?: string;
   text: string;
   version?: string;
@@ -108,7 +110,10 @@ export function reducer(state: Draft | null, action: Action): Draft | null {
         base.etag !== before.etag
       )
         return state;
-      return { ...state, base: { ...base, revision: after.revision, etag: after.etag } };
+      return {
+        ...state,
+        base: { ...base, actions: after.actions, revision: after.revision, etag: after.etag },
+      };
     }
     case 'saved': {
       if (action.snapshot.base !== base || action.snapshot.owner !== state.owner) return state;

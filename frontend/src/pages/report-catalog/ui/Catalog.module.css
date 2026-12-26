@@ -90,11 +90,15 @@
   border-bottom: 1px solid var(--rule);
 }
 .catalog th {
+  overflow-wrap: normal;
   background: var(--bg2);
   font-weight: 500;
 }
 .catalog td {
   font-size: 12px;
+}
+.catalog td:nth-child(2) {
+  white-space: nowrap;
 }
 .catalog tbody tr:hover {
   background: var(--bg2);

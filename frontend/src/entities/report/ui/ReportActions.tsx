@@ -18,11 +18,13 @@ export function ReportActions({
   id,
   archived,
   history = false,
+  manage,
   children,
 }: {
   id?: string;
   archived?: boolean;
   history?: boolean;
+  manage?: boolean;
   children?: ReactNode;
 }) {
   const { state, pathname } = useLocation();
@@ -62,20 +64,24 @@ export function ReportActions({
                 История версий
               </Menu.Item>
             )}
-            <Menu.Item
-              component={Link}
-              to={linkTo('/reports/:id/access', { id })}
-              state={{ fromCatalog }}
-            >
-              Доступ
-            </Menu.Item>
-            <Menu.Item
-              component={Link}
-              to={linkTo('/reports/:id/links', { id })}
-              state={{ fromCatalog }}
-            >
-              Публичные ссылки
-            </Menu.Item>
+            {manage && !archived && (
+              <Menu.Item
+                component={Link}
+                to={linkTo('/reports/:id/access', { id })}
+                state={{ fromCatalog }}
+              >
+                Доступ
+              </Menu.Item>
+            )}
+            {manage && (
+              <Menu.Item
+                component={Link}
+                to={linkTo('/reports/:id/links', { id })}
+                state={{ fromCatalog }}
+              >
+                Публичные ссылки
+              </Menu.Item>
+            )}
           </Menu.Dropdown>
         </Menu>
       )}

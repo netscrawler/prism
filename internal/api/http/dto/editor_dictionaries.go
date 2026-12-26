@@ -25,7 +25,7 @@ type EditorDictionaries struct {
 	Recipients        []string                              `json:"recipients"`
 	Chats             []string                              `json:"chats"`
 	Crons             []string                              `json:"crons"`
-	ScriptActions     map[string]auth.ScriptActions         `json:"script_actions"`
+	ScriptActions     map[string]auth.ObjectActions         `json:"script_actions"`
 	Scripts           []string                              `json:"scripts"`
 	Secrets           []string                              `json:"secrets"`
 }

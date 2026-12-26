@@ -12,10 +12,14 @@ func CheckRunReportAccess(
 	ctx context.Context,
 	q *sqlcgen.Queries,
 	run sqlcgen.Run,
-	privileged bool,
+	draft bool,
 ) (bool, error) {
 	row, err := q.GetVisibleRunReport(ctx, sqlcgen.GetVisibleRunReportParams{
-		ReportID: run.ReportID, AccountID: run.AuthorID, Privileged: privileged,
+		ReportID:  run.ReportID,
+		AccountID: run.AuthorID,
+		Draft:     draft,
+		SystemRun: run.Kind == string(models.RunKindCron) ||
+			run.Kind == string(models.RunKindPublic),
 	})
 	if err != nil {
 		return false, translateNoRows(err)

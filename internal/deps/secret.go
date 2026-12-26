@@ -25,7 +25,10 @@ func SecretUsages(
 	q *sqlcgen.Queries,
 	names []string,
 ) (map[string][]SecretUsage, error) {
-	rows, err := q.ListSecretUsage(ctx, names)
+	rows, err := q.ListSecretUsage(
+		ctx,
+		sqlcgen.ListSecretUsageParams{SecretNames: names, Actor: actor(ctx)},
+	)
 	if err != nil {
 		return nil, fmt.Errorf("list secret usages: %w", err)
 	}

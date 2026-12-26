@@ -23,6 +23,7 @@ import (
 	"prism/internal/service"
 	"prism/internal/store"
 	"prism/internal/testpostgres"
+	botservice "prism/internal/tg_bot/service"
 	"prism/internal/web"
 
 	"github.com/google/uuid"
@@ -126,7 +127,7 @@ func TestPostgresRunReplayChecksAccessBeforeQueue(t *testing.T) {
 
 	_, err = fixture.pool.Exec(
 		t.Context(),
-		"update reports set all_access = false where id = $1",
+		"update reports set everyone_mask = 0 where id = $1",
 		report,
 	)
 	require.NoError(t, err)
@@ -475,6 +476,47 @@ func TestPostgresRunRejectsInvalidRequestBeforeEnqueue(t *testing.T) {
 	)
 }
 
+func TestPostgresBotReportPermissions(t *testing.T) {
+	f := newWebRunFixture(t, 1)
+	editor, _ := f.account(t, auth.RoleEditor)
+	ctx := auth.WithPrincipal(
+		t.Context(),
+		auth.Principal{AccountID: editor, Role: auth.RoleEditor},
+	)
+	id := f.report(t, "csv", true, false)
+	svc := botservice.NewReportService(
+		f.admission,
+		store.NewReportStore(f.pool),
+		store.NewRunStore(f.pool, 0),
+		slog.New(slog.DiscardHandler),
+		time.UTC,
+	)
+	_, err := f.pool.Exec(
+		ctx,
+		"update reports set everyone_mask=2 where id=$1",
+		id,
+	)
+	require.NoError(t, err)
+
+	info, err := svc.GetReportInfo(ctx, id)
+	require.NoError(t, err)
+	require.True(t, info.Restricted)
+	require.NotContains(t, info.String(), "Расписание")
+
+	_, _, err = svc.ListRuns(ctx, id, 10)
+	require.ErrorIs(t, err, models.ErrNotFound)
+
+	_, err = f.pool.Exec(
+		ctx,
+		"update reports set everyone_mask=0 where id=$1",
+		id,
+	)
+	require.NoError(t, err)
+
+	_, err = svc.GetReportInfo(ctx, id)
+	require.ErrorIs(t, err, models.ErrNotFound)
+}
+
 func TestPostgresBotRunReplaysPinnedRevisionAndRechecksViewerAccess(
 	t *testing.T,
 ) {
@@ -497,7 +539,7 @@ func TestPostgresBotRunReplaysPinnedRevisionAndRechecksViewerAccess(
 
 	_, err = fixture.pool.Exec(
 		t.Context(),
-		"update reports set all_access = false where id = $1",
+		"update reports set everyone_mask = 1 where id = $1",
 		hidden,
 	)
 	require.NoError(t, err)
@@ -622,7 +664,7 @@ func TestPostgresBotRunReplaysPinnedRevisionAndRechecksViewerAccess(
 		request,
 		telegramID,
 	)
-	require.ErrorIs(t, err, models.ErrNotFound)
+	require.ErrorIs(t, err, auth.ErrPermissionDenied)
 
 	request.ReportID = htmlOnly
 	_, err = fixture.admission.EnqueueBot(
@@ -646,7 +688,7 @@ func TestPostgresBotRunReplaysPinnedRevisionAndRechecksViewerAccess(
 
 	_, err = fixture.pool.Exec(
 		ctx,
-		"update reports set all_access = false where id = $1",
+		"update reports set everyone_mask = 0 where id = $1",
 		report,
 	)
 	require.NoError(t, err)
@@ -799,8 +841,8 @@ func (f *webRunFixture) report(
 	raw := fmt.Sprintf(`{"schema_version":2,"title":"Report","nodes":[
 		{"id":"out","component":"snk.report","properties":{"formats":[%q]}}]}`, format)
 	_, err := f.pool.Exec(t.Context(), `
-		insert into reports (id,name,dsl,active,archived,all_access)
-		values ($1,$2,$3,$4,$5,true)
+		insert into reports (id,name,dsl,active,archived,everyone_mask)
+		values ($1,$2,$3,$4,$5,7)
 	`, id, id.String(), raw, active, archived)
 	require.NoError(t, err)
 

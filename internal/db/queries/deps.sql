@@ -5,35 +5,35 @@ where chat_id = $1
 order by id;
 
 -- name: ListReportsUsingChat :many
-select distinct r.id, r.name, r.archived
+select distinct r.id, r.name, r.archived, (report_permissions(r.id,sqlc.arg(actor)::uuid) & 5 = 5)::boolean as visible
 from reports r
 join report_recipients rr on rr.report_id = r.id
 join recipients rc on rc.id = rr.recipient_id
-where rc.chat_id = $1
+where rc.chat_id = sqlc.arg(chat_id)
 order by r.name;
 
 -- name: ListReportsUsingRecipient :many
-select r.id, r.name, r.archived
+select r.id, r.name, r.archived, (report_permissions(r.id,sqlc.arg(actor)::uuid) & 5 = 5)::boolean as visible
 from reports r
 join report_recipients rr on rr.report_id = r.id
-where rr.recipient_id = $1
+where rr.recipient_id = sqlc.arg(recipient_id)
 order by r.name;
 
 -- name: ListAlertRulesUsingRecipient :many
-select id
+select id, alert_scope_visible(scope_kind,scope_ids,sqlc.arg(actor)::uuid)::boolean as visible
 from alert_rules
-where recipient_id = $1
+where recipient_id = sqlc.arg(recipient_id)
 order by id;
 
 -- name: ListReportsUsingCron :many
-select r.id, r.name, r.archived
+select r.id, r.name, r.archived, (report_permissions(r.id,sqlc.arg(actor)::uuid) & 5 = 5)::boolean as visible
 from reports r
 join report_crons rc on rc.report_id = r.id
-where rc.cron_id = $1
+where rc.cron_id = sqlc.arg(cron_id)
 order by r.name;
 
 -- name: ListRunsUsingDeliveryResource :many
-select id from runs
+select id, journal_run_visible(report_id,author_id,kind,sqlc.arg(actor)::uuid,true)::boolean as visible from runs
 where state in ('queued', 'running')
   and case sqlc.arg(kind)::text
     when 'recipient' then snapshot->'recipient_ids' @> jsonb_build_array(sqlc.arg(resource_id)::int)
@@ -50,7 +50,8 @@ where state in ('queued', 'running')
 order by id;
 
 -- name: ListRunsUsingSecrets :many
-select runs.id, dependency.name::text as name
+select runs.id, dependency.name::text as name,
+       journal_run_visible(report_id,author_id,kind,sqlc.arg(actor)::uuid,true)::boolean as visible
 from runs
 cross join lateral jsonb_object_keys(case when jsonb_typeof(runs.snapshot->'secrets') = 'object'
     then runs.snapshot->'secrets' end) as dependency(name)
@@ -59,7 +60,7 @@ where runs.state in ('queued', 'running')
 order by runs.id;
 
 -- name: ListRunsUsingScript :many
-select id, coalesce(kind <> 'preview' or author_id = sqlc.arg(account_id)::uuid, false)::boolean as visible
+select id, journal_run_visible(report_id,author_id,kind,sqlc.arg(account_id)::uuid,true)::boolean as visible
 from runs
 where state in ('queued', 'running')
   and snapshot->'scripts'->sqlc.arg(script_name)::text is not null

@@ -335,14 +335,14 @@ func lockReportMutation(
 		return sqlcgen.LockReportForWriteRow{}, err
 	}
 
-	return lockReportRevision(ctx, q, id, revision)
+	return lockReportRevision(ctx, q, id, revision, false)
 }
 
 func lockReportRevision(
 	ctx context.Context,
 	q *sqlcgen.Queries,
 	id pgtype.UUID,
-	revision int64,
+	revision int64, manage bool,
 ) (sqlcgen.LockReportForWriteRow, error) {
 	current, err := q.LockReportForWrite(ctx, id)
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -354,6 +354,10 @@ func lockReportRevision(
 			"lock report for mutation: %w",
 			err,
 		)
+	}
+
+	if _, err := checkReportPolicy(ctx, q, id, manage); err != nil {
+		return current, err
 	}
 
 	if current.Revision != revision {

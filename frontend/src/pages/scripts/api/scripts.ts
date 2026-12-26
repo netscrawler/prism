@@ -9,7 +9,7 @@ import {
   getScript,
   getScriptAccess,
   setScriptAccess,
-  type ScriptAccessWrite,
+  type ObjectAccessWrite,
   listScripts,
   readError,
   type ScriptListItem,
@@ -89,7 +89,7 @@ export async function readAccess(id: string, signal: AbortSignal) {
   };
 }
 
-export async function saveAccess(id: string, etag: string, body: ScriptAccessWrite) {
+export async function saveAccess(id: string, etag: string, body: ObjectAccessWrite) {
   const result = await setScriptAccess({ path: { id }, headers: { 'If-Match': etag }, body });
   if (result.response?.status !== 204) throw apiError({ ...result, error: result.error });
 }

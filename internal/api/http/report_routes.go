@@ -49,6 +49,7 @@ func registerReportWriteRoutes(
 	r.Group("", func(r *common.PermRouter) {
 		r.Use(handlers.DecodePublicLinkInput(maxBodyBytes))
 		r.Use(session...)
+		r.Use(reports.CheckReportVisibility(auth.PermPublishReports))
 		r.Post(
 			"/reports/{id}/links",
 			auth.PermPublishReports,
@@ -61,16 +62,17 @@ func registerPublicLinkManagementRoutes(
 	r *common.PermRouter,
 	reports *handlers.ReportsHandler,
 ) {
-	r.Get("/reports/{id}/links", auth.PermReportsWrite, reports.ListPublicLinks)
 	r.Delete("/links/{id}", auth.PermReportsWrite, reports.RevokePublicLink)
 }
 
-func registerReportVersionReadRoutes(
+func registerReportDetailRoutes(
 	r *common.PermRouter,
 	reports *handlers.ReportsHandler,
 ) {
 	r.Group("/reports/{id}", func(r *common.PermRouter) {
-		r.Use(reports.CheckReportVersionReadAccess)
+		r.Use(reports.CheckReportVisibility(auth.PermReportsWrite))
+		r.Get("/access", auth.PermReportsWrite, reports.GetAccess)
+		r.Get("/links", auth.PermReportsWrite, reports.ListPublicLinks)
 		r.Get("/versions", auth.PermReportsWrite, reports.ListVersions)
 		r.Get("/versions/{version}", auth.PermReportsWrite, reports.GetVersion)
 		r.Get("/diff", auth.PermReportsWrite, reports.DiffVersions)
@@ -121,7 +123,7 @@ func registerReportReadRoutes(
 		auth.PermReportsRead,
 		reports.DashboardClick(maxBodyBytes),
 	)
-	registerReportVersionReadRoutes(r, reports)
+	registerReportDetailRoutes(r, reports)
 
 	r.Group(
 		"/reports/{id}/dashboards/{node_id}/versions",

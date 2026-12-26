@@ -7,7 +7,6 @@ import (
 	"slices"
 	"time"
 
-	"prism/internal/auth"
 	"prism/internal/db"
 	"prism/internal/db/sqlcgen"
 	"prism/internal/dsl"
@@ -41,12 +40,12 @@ func (a *RunAdmission) EnqueueLive(
 	var result DashboardLiveAdmission
 
 	err := db.ExecTx(ctx, a.pool, func(q *sqlcgen.Queries) error {
-		report, account, err := visibleReportForView(ctx, q, request.ReportID)
+		access, err := visibleReportForView(ctx, q, request.ReportID)
 		if err != nil {
 			return err
 		}
 
-		result, err = a.acceptLive(ctx, q, report, account, request, nodeID)
+		result, err = a.acceptLive(ctx, q, access, request, nodeID)
 
 		return err
 	})
@@ -55,49 +54,30 @@ func (a *RunAdmission) EnqueueLive(
 }
 
 func visibleReportForView(
-	ctx context.Context, q *sqlcgen.Queries, reportID uuid.UUID,
-) (sqlcgen.Report, auth.Principal, error) {
-	account, err := auth.MutationPrincipal(ctx, q)
+	ctx context.Context,
+	q *sqlcgen.Queries,
+	reportID uuid.UUID,
+) (runAccess, error) {
+	access, err := lockRunAccountAndReport(ctx, q, reportID)
 	if err != nil {
-		return sqlcgen.Report{}, account, err
+		return runAccess{}, err
 	}
 
-	if !auth.HasPerm(account, auth.PermReportsRead) {
-		return sqlcgen.Report{}, account, auth.ErrPermissionDenied
+	if access.report.Archived || !access.report.Active {
+		return runAccess{}, models.ErrNotFound
 	}
 
-	visible, err := q.LockVisibleReportForRun(
-		ctx,
-		sqlcgen.LockVisibleReportForRunParams{
-			ReportID:   pgtype.UUID{Bytes: reportID, Valid: true},
-			Privileged: auth.IsEditorOrAdmin(account),
-			AccountID:  pgtype.UUID{Bytes: account.AccountID, Valid: true},
-		},
-	)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return sqlcgen.Report{}, account, models.ErrNotFound
-	}
-
-	if err != nil {
-		return sqlcgen.Report{}, account, fmt.Errorf(
-			"read live report: %w",
-			err,
-		)
-	}
-
-	if visible.Report.Archived || !visible.Report.Active {
-		return sqlcgen.Report{}, account, models.ErrNotFound
-	}
-
-	return visible.Report, account, nil
+	return access, nil
 }
 
 func (a *RunAdmission) acceptLive(
 	ctx context.Context, q *sqlcgen.Queries,
-	report sqlcgen.Report, author auth.Principal, request runqueue.RunRequest,
+	access runAccess, request runqueue.RunRequest,
 	nodeID string,
 ) (DashboardLiveAdmission, error) {
 	var result DashboardLiveAdmission
+
+	report, author := access.report, access.account
 
 	definition, err := dsl.Parse(report.Dsl)
 	if err != nil {
@@ -130,8 +110,7 @@ func (a *RunAdmission) acceptLive(
 	reply, err := a.admitView(
 		ctx,
 		q,
-		report,
-		author,
+		access,
 		definition,
 		nodeID,
 		options,
@@ -151,7 +130,9 @@ func (a *RunAdmission) acceptLive(
 
 	if reply.Refreshing && reply.ResultID == uuid.Nil {
 		id, err := q.LatestDashboardRun(ctx, sqlcgen.LatestDashboardRunParams{
-			ReportID: report.ID, NodeID: nodeID,
+			ReportID:  report.ID,
+			NodeID:    nodeID,
+			AccountID: pgtype.UUID{Bytes: author.AccountID, Valid: true},
 		})
 		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 			return result, fmt.Errorf("find fallback dashboard: %w", err)
@@ -164,10 +145,11 @@ func (a *RunAdmission) acceptLive(
 }
 
 func (a *RunAdmission) admitView(
-	ctx context.Context, q *sqlcgen.Queries, report sqlcgen.Report,
-	author auth.Principal, definition dsl.Report, cacheTarget string,
+	ctx context.Context, q *sqlcgen.Queries, access runAccess,
+	definition dsl.Report, cacheTarget string,
 	options store.RunSnapshotOptions,
 ) (runqueue.ViewAdmission, error) {
+	report, author := access.report, access.account
 	period, resolved, fields := a.snapshots.ResolveFilters(definition, options)
 
 	if len(fields) != 0 {
@@ -182,6 +164,10 @@ func (a *RunAdmission) admitView(
 		Period: period,
 		Params: resolved.Values,
 	}
+	if access.mask&1 == 0 {
+		filter.PrivateAuthor = author.AccountID
+	}
+
 	run := sqlcgen.Run{
 		ReportID:       report.ID,
 		ReportName:     &report.Name,

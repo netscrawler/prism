@@ -28,8 +28,8 @@ func TestPostgresAdminUpdateRevokesPublicLinksOnlyOnLossOfPublishing(
 	require.NoError(t, err)
 
 	_, err = pool.Exec(ctx, `
-		insert into reports(id, name, dsl, active, all_access)
-		values ($1, 'report', '{}', true, true)
+		insert into reports(id, name, dsl, active, everyone_mask)
+		values ($1, 'report', '{}', true, 3)
 	`, report)
 	require.NoError(t, err)
 
@@ -62,7 +62,7 @@ func TestPostgresAdminUpdateRevokesPublicLinksOnlyOnLossOfPublishing(
 	var reason string
 
 	err = pool.QueryRow(ctx, `
-		select l.revoked_at is not null, l.revoke_reason, l.expires_at is null, r.all_access
+		select l.revoked_at is not null, l.revoke_reason, l.expires_at is null, r.everyone_mask & 1 <> 0
 		from public_links l join reports r on r.id = l.report_id where l.id = $1
 	`, link).Scan(&revoked, &reason, &noExpiry, &allAccess)
 	require.NoError(t, err)

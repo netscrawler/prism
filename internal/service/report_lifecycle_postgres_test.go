@@ -97,7 +97,7 @@ func TestPostgresReportLifecycle(t *testing.T) {
 
 	_, err = pool.Exec(
 		ctx,
-		"update reports set all_access = true where id = $1",
+		"update reports set everyone_mask = 3 where id = $1",
 		id,
 	)
 	require.NoError(t, err)

@@ -93,7 +93,7 @@ from (values
 update reports r set dsl = d.dsl
 from demo_reports d join report_versions v on v.report_id = d.id and v.version = 1
 where r.id = d.id and r.name = d.name and r.revision = 1
-  and r.active and r.all_access and not r.archived
+  and r.active and r.everyone_mask = 3 and not r.archived
   and r.updated_by_login = 'dev' and r.updated_by_id is null
   and v.author_login = 'dev' and v.author_id is null
   and v.dsl::text = replace(d.dsl::text, '"active": true, ', '')
@@ -103,8 +103,8 @@ where r.id = d.id and r.name = d.name and r.revision = 1
   and not exists (select 1 from report_access_groups where report_id = r.id);
 
 with added as (
-    insert into reports (id, name, active, all_access, updated_by_login, dsl)
-    select id, name, true, true, 'dev', dsl from demo_reports d
+    insert into reports (id, name, active, everyone_mask, updated_by_login, dsl)
+    select id, name, true, 3, 'dev', dsl from demo_reports d
     where not exists (select 1 from report_names where name_norm = lower(d.name collate "C"))
     on conflict do nothing returning id, name, dsl
 ), reserved as (
@@ -149,6 +149,8 @@ return { stock = stock }$lua$
     where not exists (select 1 from script_names where name_norm = 'availablestock.lua')
     on conflict do nothing returning id, name, script
 ), reserved as (
+    insert into script_access (script_id) select id from added
+), named as (
     insert into script_names (name_norm) select lower(name collate "C") from added
 )
 insert into script_versions (script_id, version, code, author_login)
@@ -167,12 +169,13 @@ on conflict do nothing;
 
 select r.id, d.mode
 from reports r join demo_reports d on d.id = r.id and d.name = r.name and d.dsl::text = r.dsl::text
-where r.revision = 1 and r.all_access and r.active and not r.archived and r.updated_by_login = 'dev'
+where r.revision = 1 and r.everyone_mask = 3 and r.active and not r.archived and r.updated_by_login = 'dev'
   and not exists (select 1 from report_recipients where report_id = r.id)
   and not exists (select 1 from report_crons where report_id = r.id)
   -- A manual run can also trigger a locally configured alert.
   and (d.mode <> 'manual' or not exists (
-      select 1 from alert_rules where enabled and (scope_kind = 'all' or r.id = any(scope_ids))
+      select 1 from alert_rules where enabled and (scope_kind = 'all' or r.id = any(scope_ids)
+          or exists (select from report_alert_groups g where g.report_id=r.id and g.group_id=any(scope_ids)))
   ))
   and not exists (select 1 from report_access_groups where report_id = r.id)
   and not exists (

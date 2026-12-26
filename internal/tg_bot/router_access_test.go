@@ -165,7 +165,7 @@ func TestRouterAccountAccess(t *testing.T) {
 	) + ";7;1;"
 	repo.EXPECT().
 		GetByID(mock.Anything, pgtype.UUID{Bytes: reportID, Valid: true}).
-		Return(&models.Report{ID: reportID, Name: "report", Revision: 7}, nil).
+		Return(&models.Report{ID: reportID, Name: "report", Revision: 7, DSL: []byte("{}")}, nil).
 		Twice()
 	repo.EXPECT().BotReportForPeriod(mock.Anything, reportID, id, true, true).
 		Return(sqlcgen.GetBotReportForPeriodRow{

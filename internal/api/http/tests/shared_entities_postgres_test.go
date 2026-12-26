@@ -253,7 +253,7 @@ func TestPostgresSharedEntityDeleteProtectsRecipientInSnapshot(t *testing.T) {
 	)
 
 	_, err := f.pool.Exec(ctx, `
-		insert into reports (id, name, dsl, active) values ($1, 'source', $2, true)
+		insert into reports (id, name, dsl, active, everyone_mask) values ($1, 'source', $2, true, 7)
 	`, reportID, `{"schema_version":2,"title":"Source","nodes":[
 		{"id":"out","component":"snk.report","properties":{"formats":["csv"]}}]}`)
 	require.NoError(t, err)
@@ -426,7 +426,7 @@ func TestPostgresSharedEntitiesProtectChatsAndArchivedReports(t *testing.T) {
 	archived := uuid.New()
 
 	_, err = f.pool.Exec(t.Context(), `
-		insert into reports (id, name, dsl, archived) values ($1, 'archived', '{}', true)
+		insert into reports (id, name, dsl, archived, everyone_mask) values ($1, 'archived', '{}', true, 5)
 	`, archived)
 	require.NoError(t, err)
 
@@ -661,7 +661,7 @@ func TestPostgresSharedEntitiesCronRevisionAuditAndPermissions(t *testing.T) {
 
 	archived := uuid.New()
 	_, err := f.pool.Exec(t.Context(), `
-		insert into reports (id, name, dsl, archived) values ($1, 'archived', '{}', true)
+		insert into reports (id, name, dsl, archived, everyone_mask) values ($1, 'archived', '{}', true, 5)
 	`, archived)
 	require.NoError(t, err)
 

@@ -1,4 +1,4 @@
-import type { AccessOption, ObjectRights } from '../api';
+import type { AccessOption, ObjectRights, ObjectAccessWrite } from '../api';
 import styles from './ObjectPermissions.module.css';
 
 const categories = [
@@ -12,22 +12,15 @@ const rights = [
   ['edit', 'Изменять'],
 ] as const;
 
-type Values = {
-  owner_id: string;
-  owner: ObjectRights;
-  groups: ObjectRights;
-  everyone: ObjectRights;
-  group_ids: string[];
-};
-
 type Props = {
-  value: Values;
+  value: ObjectAccessWrite;
+  everyoneLimit?: ObjectRights;
   owners: AccessOption[];
   groups: AccessOption[];
-  onChange: (next: Values) => void;
+  onChange: (next: ObjectAccessWrite) => void;
 };
 
-export function ObjectPermissions({ value, owners, groups, onChange }: Props) {
+export function ObjectPermissions({ value, owners, groups, everyoneLimit, onChange }: Props) {
   const missingOwner = !owners.some((owner) => owner.id === value.owner_id);
   const missingGroups = value.group_ids.filter((id) => !groups.some((group) => group.id === id));
   const options = [
@@ -71,7 +64,13 @@ export function ObjectPermissions({ value, owners, groups, onChange }: Props) {
                 <input
                   type="checkbox"
                   aria-label={title + ' · ' + label}
-                  disabled={category === 'owner' && right !== 'use'}
+                  disabled={
+                    (category === 'owner' && right !== 'use') ||
+                    (category === 'everyone' &&
+                      !!everyoneLimit &&
+                      !everyoneLimit[right] &&
+                      !value.everyone[right])
+                  }
                   checked={value[category][right]}
                   onChange={(e) =>
                     onChange({

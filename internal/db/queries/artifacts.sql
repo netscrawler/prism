@@ -39,11 +39,8 @@ where j.id = sqlc.arg(run_id)::uuid
        or j.finished_at >= sqlc.arg(retention_cutoff)::timestamptz)
   and j.kind <> 'view'
   and j.author_id = sqlc.arg(account_id)::uuid
-  and case when j.kind = 'preview' then sqlc.arg(privileged)::boolean
-           when j.kind = 'test' and j.report_id is null then sqlc.arg(privileged)::boolean
-           else not r.archived and (sqlc.arg(privileged)::boolean or
-                (j.kind in ('web', 'telegram') and report_visible_to(r.id, r.active, r.archived, r.all_access, sqlc.arg(account_id)::uuid)))
-      end;
+  and journal_run_visible(j.report_id,j.author_id,j.kind,sqlc.arg(account_id)::uuid,sqlc.arg(privileged)::boolean)
+  and ((j.kind in ('preview','test') and j.report_id is null) or not r.archived);
 
 -- name: ListExpiredArtifacts :many
 select a.id, a.run_id, a.size_bytes

@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"time"
 
-	"prism/internal/auth"
 	"prism/internal/db"
 	"prism/internal/db/sqlcgen"
 	"prism/internal/dsl"
@@ -45,12 +44,12 @@ func (a *RunAdmission) ParameterOptions(
 	)
 
 	err := db.ExecTx(ctx, a.pool, func(q *sqlcgen.Queries) error {
-		report, account, err := visibleReportForView(ctx, q, reportID)
+		access, err := visibleReportForView(ctx, q, reportID)
 		if err != nil {
 			return err
 		}
 
-		definition, err := dsl.Parse(report.Dsl)
+		definition, err := dsl.Parse(access.report.Dsl)
 		if err != nil {
 			return fmt.Errorf("read options report DSL: %w", err)
 		}
@@ -59,12 +58,11 @@ func (a *RunAdmission) ParameterOptions(
 			return models.ErrNotFound
 		}
 
-		observer = account.AccountID
+		observer = access.account.AccountID
 		admission, err = a.admitView(
 			ctx,
 			q,
-			report,
-			account,
+			access,
 			definition,
 			target,
 			store.RunSnapshotOptions{
@@ -140,17 +138,19 @@ func (a *RunAdmission) readParameterOptions(
 	var result ParameterOptionsResult
 
 	err := db.ExecTx(ctx, a.pool, func(q *sqlcgen.Queries) error {
-		_, account, err := visibleReportForView(ctx, q, reportID)
+		access, err := visibleReportForView(ctx, q, reportID)
 		if err != nil {
 			return err
 		}
 
 		row, err := q.GetLiveDashboard(ctx, sqlcgen.GetLiveDashboardParams{
-			ReportID:   pgtype.UUID{Bytes: reportID, Valid: true},
-			ResultID:   pgtype.UUID{Bytes: resultID, Valid: true},
-			AccountID:  pgtype.UUID{Bytes: account.AccountID, Valid: true},
-			Privileged: auth.IsEditorOrAdmin(account),
-			NodeID:     target,
+			ReportID: pgtype.UUID{Bytes: reportID, Valid: true},
+			ResultID: pgtype.UUID{Bytes: resultID, Valid: true},
+			AccountID: pgtype.UUID{
+				Bytes: access.account.AccountID,
+				Valid: true,
+			},
+			NodeID: target,
 		})
 		if errors.Is(err, pgx.ErrNoRows) {
 			return models.ErrNotFound

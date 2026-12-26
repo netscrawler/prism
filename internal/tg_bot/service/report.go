@@ -107,6 +107,10 @@ func (r *Report) ListRuns(
 		return "", nil, err
 	}
 
+	if len(report.DSL) == 0 {
+		return "", nil, models.ErrNotFound
+	}
+
 	runs, err := r.runs.List(ctx, report.Name, limit)
 
 	return report.Name, runs, err
@@ -229,6 +233,17 @@ func (r *Report) GetReportInfo(
 			models.ErrInternal,
 			err,
 		)
+	}
+
+	if len(rpt.DSL) == 0 {
+		return models.ReportInfo{
+			Restricted: true,
+			ID:         rpt.ID,
+			Revision:   rpt.Revision,
+			UsesPeriod: rpt.UsesPeriod(),
+			Name:       rpt.Name,
+			Title:      rpt.Title,
+		}, nil
 	}
 
 	var cronString, recipientString []string

@@ -88,7 +88,7 @@ func (m *ScriptManager) Create(
 		row, err = q.InsertScript(ctx, sqlcgen.InsertScriptParams{
 			Name:     input.Name,
 			Script:   input.Code,
-			PublicID: scriptUUID(uuid.New()),
+			PublicID: accessUUID(uuid.New()),
 		})
 		if err != nil {
 			return fmt.Errorf("insert script: %w", err)
@@ -98,7 +98,7 @@ func (m *ScriptManager) Create(
 			ctx,
 			sqlcgen.CreateScriptAccessParams{
 				ScriptID: row.ID,
-				Actor:    scriptActor(ctx),
+				Actor:    accessActor(ctx),
 			},
 		); err != nil {
 			return fmt.Errorf("create script access: %w", err)
@@ -110,7 +110,7 @@ func (m *ScriptManager) Create(
 		return Script{}, err
 	}
 
-	return scriptView(row, auth.NewScriptActions(7, true)), nil
+	return scriptView(row, auth.NewObjectActions(7, true)), nil
 }
 
 // Update сохраняет новый код как следующую версию при совпадении ревизии.
@@ -149,7 +149,7 @@ func (m *ScriptManager) saveRevision(
 ) (Script, error) {
 	var (
 		row     sqlcgen.LuaScript
-		actions auth.ScriptActions
+		actions auth.ObjectActions
 	)
 
 	action := "script.update"
@@ -219,7 +219,11 @@ func (m *ScriptManager) Delete(
 			return err
 		}
 
-		usages, err := deps.ReportsUsingScript(ctx, q, []string{before.Name})
+		usages, reportInUse, err := deps.ReportsUsingScript(
+			ctx,
+			q,
+			[]string{before.Name},
+		)
 		if err != nil {
 			return err
 		}
@@ -236,7 +240,7 @@ func (m *ScriptManager) Delete(
 			return err
 		}
 
-		if reports := usages[before.Name]; len(reports) > 0 || runInUse {
+		if reports := usages[before.Name]; reportInUse || runInUse {
 			return &ScriptInUseError{Reports: reports, RunIDs: runs}
 		}
 
@@ -312,19 +316,19 @@ func lockScriptRevision(
 	id uuid.UUID,
 	revision int64,
 	deleting bool,
-) (sqlcgen.LuaScript, auth.ScriptActions, error) {
+) (sqlcgen.LuaScript, auth.ObjectActions, error) {
 	row, policy, err := lockScriptAccess(ctx, q, id)
 	if err != nil {
-		return sqlcgen.LuaScript{}, auth.ScriptActions{}, err
+		return sqlcgen.LuaScript{}, auth.ObjectActions{}, err
 	}
 
-	actions := scriptActions(ctx, policy)
+	actions := auth.NewObjectActions(policy.Mask, policy.CanManage)
 	if !actions.Edit || deleting && !actions.Manage {
-		return sqlcgen.LuaScript{}, auth.ScriptActions{}, auth.ErrPermissionDenied
+		return sqlcgen.LuaScript{}, auth.ObjectActions{}, auth.ErrPermissionDenied
 	}
 
 	if row.Revision != revision {
-		return sqlcgen.LuaScript{}, auth.ScriptActions{}, &models.VersionConflictError{
+		return sqlcgen.LuaScript{}, auth.ObjectActions{}, &models.VersionConflictError{
 			Current: row.Revision,
 		}
 	}

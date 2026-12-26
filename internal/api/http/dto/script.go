@@ -24,7 +24,7 @@ type ScriptMetadata struct {
 	ID       uuid.UUID          `json:"id"`
 	Name     string             `json:"name"`
 	Revision int64              `json:"revision"`
-	Actions  auth.ScriptActions `json:"actions"`
+	Actions  auth.ObjectActions `json:"actions"`
 }
 
 type ScriptUsage struct {

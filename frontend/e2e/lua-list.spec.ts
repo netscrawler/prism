@@ -234,6 +234,7 @@ test('@G09 редактор назначает права и передаёт с
     'Передать скрипт «daily» пользователю «Иван»?',
   );
   expect(transferred).toBe(false);
+  await expect(page.getByRole('dialog')).toContainText('Администраторы сохранят полный доступ');
   await button(page, 'Передать скрипт').click();
   await expect(page.getByText('Объект недоступен.', { exact: true })).toBeVisible();
   await expect(page.getByLabel('Код Lua', { exact: true })).toHaveCount(0);
@@ -274,10 +275,8 @@ test('@G09 отзыв при неизменном me убирает код и и
   await expect(input).toHaveCount(0);
 });
 
-test('@G09 отказ записи лишает второго администратора правки без смены профиля', async ({
-  page,
-}) => {
-  await session(page, 'admin');
+test('@G09 отказ записи лишает редактора правки без смены профиля', async ({ page }) => {
+  await session(page);
   let editable = true;
   await page.route('**' + api + '/' + id, (r) => {
     if (r.request().method() === 'PUT') {

@@ -229,7 +229,7 @@ func TestPostgresRunJournalHidesExpiredRowsBeforeCleanup(t *testing.T) {
 	require.Contains(t, gone.Body.String(), `"error":"result_expired"`)
 
 	botRuns, err := store.NewRunStore(fixture.pool, 0).
-		List(t.Context(), report.String(), 10)
+		List(auth.WithPrincipal(t.Context(), auth.Principal{AccountID: admin}), report.String(), 10)
 	require.NoError(t, err)
 	require.Len(t, botRuns, 2)
 
@@ -367,6 +367,26 @@ func TestPostgresRunJournalVisibility(t *testing.T) {
 	read(editorToken, "/"+otherPreview.String(), http.StatusNotFound)
 	read(editorToken, "/"+authorlessPreview.String(), http.StatusNotFound)
 
+	_, err = fixture.pool.Exec(
+		t.Context(),
+		"update reports set everyone_mask=2 where id=$1",
+		report,
+	)
+	require.NoError(t, err)
+	read(editorToken, "/"+own.String(), http.StatusNotFound)
+
+	personal := read(editorToken, "/"+manual.String(), http.StatusOK)
+	require.Contains(t, personal.Body.String(), `"deliveries":[]`)
+	require.Contains(t, personal.Body.String(), `"nodes":[]`)
+	count(editorToken, "?report_id="+report.String(), 2, 2)
+
+	_, err = fixture.pool.Exec(
+		t.Context(),
+		"update reports set everyone_mask=7 where id=$1",
+		report,
+	)
+	require.NoError(t, err)
+
 	full := read(editorToken, "/"+own.String(), http.StatusOK).Body.String()
 	require.Contains(t, full, `"type":"web"`)
 	require.Contains(t, full, `"report_version":2`)
@@ -407,7 +427,7 @@ func TestPostgresRunJournalVisibility(t *testing.T) {
 
 	_, err = fixture.pool.Exec(
 		t.Context(),
-		"update reports set all_access = false where id = $1",
+		"update reports set everyone_mask = 0 where id = $1",
 		report,
 	)
 	require.NoError(t, err)
@@ -551,7 +571,7 @@ func TestPostgresRunJournalFilters(t *testing.T) {
 
 		_, err := f.pool.Exec(
 			t.Context(),
-			"update reports set all_access=false where id=$1",
+			"update reports set everyone_mask = 0 where id=$1",
 			first,
 		)
 		require.NoError(t, err)
@@ -572,7 +592,7 @@ func TestPostgresRunJournalFilters(t *testing.T) {
 		require.NoError(t, err)
 
 		visible[1].Name = "Удалённый"
-		options(full, visible, authors)
+		options(full, visible[1:], authors[1:])
 		options(personal, nil, nil)
 
 		_, err = f.pool.Exec(

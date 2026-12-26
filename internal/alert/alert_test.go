@@ -10,6 +10,7 @@ import (
 	"testing/synctest"
 	"time"
 
+	"prism/internal/auth"
 	"prism/internal/metrics"
 	"prism/internal/models"
 	"prism/internal/runlog"
@@ -35,7 +36,7 @@ func TestPostgresAlertRulesScopeAndCooldown(t *testing.T) {
 
 	_, err = pool.Exec(
 		ctx,
-		"insert into report_access_groups values ($1, $2)",
+		"insert into report_alert_groups values ($1, $2)",
 		reportID,
 		groupID,
 	)
@@ -204,7 +205,20 @@ func TestPostgresAlertRulesScopeAndCooldown(t *testing.T) {
 		return testutil.ToFloat64(failedMetric) == failures+1
 	}, time.Second, time.Millisecond)
 
-	recorded, err := repo.List(ctx, "renamed", 1)
+	admin := uuid.New()
+
+	_, err = pool.Exec(
+		ctx,
+		"insert into accounts(id,login,role,source) values ($1,'operator','admin','local')",
+		admin,
+	)
+	require.NoError(t, err)
+
+	reader := auth.WithPrincipal(
+		ctx,
+		auth.Principal{AccountID: admin, Role: auth.RoleAdmin},
+	)
+	recorded, err := repo.List(reader, "renamed", 1)
 	require.NoError(t, err)
 	require.Len(t, recorded, 1)
 	require.Equal(t, run.ID, recorded[0].ID)

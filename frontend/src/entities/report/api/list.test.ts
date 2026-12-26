@@ -3,7 +3,14 @@ import { readCatalog } from './list';
 
 vi.hoisted(() => vi.stubGlobal('location', new URL('https://cabinet.test/')));
 
-const row = { id: '42', name: 'sales', title: 'Продажи' };
+const row = {
+  actions: { view: true, use: true, edit: false, manage: false },
+  group_names: [],
+  groups_partial: false,
+  id: '42',
+  name: 'sales',
+  title: 'Продажи',
+};
 const full = {
   ...row,
   active: true,

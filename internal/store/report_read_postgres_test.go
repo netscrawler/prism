@@ -25,6 +25,12 @@ func TestPostgresReportAccess(t *testing.T) {
 	}
 
 	account := pgtype.UUID{Bytes: uuid.New(), Valid: true}
+	admin := pgtype.UUID{Bytes: uuid.New(), Valid: true}
+	exec(
+		"insert into accounts(id,login,source,role)values($1,'admin','local','admin')",
+		admin,
+	)
+
 	member := pgtype.UUID{
 		Bytes: uuid.MustParse("00000000-0000-0000-0000-000000000001"),
 		Valid: true,
@@ -51,18 +57,19 @@ func TestPostgresReportAccess(t *testing.T) {
 		member,
 	)
 	exec(
-		`insert into reports(id, name, dsl, active, archived, all_access) values
-	    ($1, 'a-public', '{"title":"Public"}', true, false, true),
-	    ($2, 'b-member', '{"title":"Rate 100%","uses_period":false,"x-ui":{"note":"\u0000","number":1e200000},"nodes":[{"component":"src.http","properties":{"secret":"token"}}]}', true, false, false),
-	    ($3, 'c-foreign', '{"title":"Foreign"}', true, false, false),
-	    ($4, 'd-inactive', '{"title":"Inactive"}', false, false, true),
-	    ($5, 'e-archived', '{"title":"Archived"}', true, true, true)`,
+		`insert into reports(id, name, dsl, active, archived, everyone_mask) values
+	    ($1, 'a-public', '{"title":"Public"}', true, false, 3),
+	    ($2, 'b-member', '{"title":"Rate 100%","uses_period":false,"x-ui":{"note":"\u0000","number":1e200000},"nodes":[{"component":"src.http","properties":{"secret":"token"}}]}', true, false, 0),
+	    ($3, 'c-foreign', '{"title":"Foreign"}', true, false, 0),
+	    ($4, 'd-inactive', '{"title":"Inactive"}', false, false, 3),
+	    ($5, 'e-archived', '{"title":"Archived"}', true, true, 3)`,
 		publicID,
 		memberID,
 		foreignID,
 		inactiveID,
 		archivedID,
 	)
+	exec("update reports set group_mask=3")
 	exec(`insert into report_access_groups(report_id, group_id) values
 	    ($1, $3), ($1, $2), ($4, $3), ($5, $3), ($6, $2)`,
 		memberID, member, foreign, foreignID, publicID, inactiveID)
@@ -87,6 +94,8 @@ func TestPostgresReportAccess(t *testing.T) {
 	require.Equal(t, "b-member", rows[1].Name)
 	require.False(t, rows[1].UsesPeriod)
 	require.Empty(t, rows[1].Groups)
+	require.Equal(t, []string{"Member"}, rows[1].GroupNames)
+	require.True(t, rows[1].GroupsPartial)
 
 	count, err := q.CountReports(
 		ctx,
@@ -108,11 +117,16 @@ func TestPostgresReportAccess(t *testing.T) {
 		{groupIDs: []pgtype.UUID{member, member}, privileged: true, want: 2},
 		{groupIDs: []pgtype.UUID{member, foreign}, privileged: true, want: 4},
 	} {
+		reader := account
+		if filter.privileged {
+			reader = admin
+		}
+
 		filteredCount, countErr := q.CountReports(
 			ctx,
 			sqlcgen.CountReportsParams{
 				Privileged: filter.privileged,
-				AccountID:  account,
+				AccountID:  reader,
 				GroupIds:   filter.groupIDs,
 			},
 		)
@@ -129,7 +143,7 @@ func TestPostgresReportAccess(t *testing.T) {
 			ctx,
 			sqlcgen.ListReportsParams{
 				Privileged: filter.privileged,
-				AccountID:  account,
+				AccountID:  reader,
 				GroupIds:   filter.groupIDs,
 				Limit:      5,
 			},
@@ -140,7 +154,7 @@ func TestPostgresReportAccess(t *testing.T) {
 
 	rows, err = q.ListReports(
 		ctx,
-		sqlcgen.ListReportsParams{Privileged: true, Limit: 5},
+		sqlcgen.ListReportsParams{AccountID: admin, Privileged: true, Limit: 5},
 	)
 	require.NoError(t, err)
 	require.Len(t, rows, 4)
@@ -149,6 +163,7 @@ func TestPostgresReportAccess(t *testing.T) {
 	require.Equal(t, []pgtype.UUID{member, foreign}, rows[1].Groups)
 
 	rows, err = q.ListReports(ctx, sqlcgen.ListReportsParams{
+		AccountID:  admin,
 		Privileged: true,
 		GroupIds:   []pgtype.UUID{member, foreign},
 		Offset:     2,
@@ -159,6 +174,7 @@ func TestPostgresReportAccess(t *testing.T) {
 	require.Equal(t, "c-foreign", rows[0].Name)
 
 	rows, err = q.ListReports(ctx, sqlcgen.ListReportsParams{
+		AccountID:  admin,
 		Privileged: true,
 		Limit:      5,
 		Q:          "RATE 100%",
@@ -171,7 +187,12 @@ func TestPostgresReportAccess(t *testing.T) {
 
 	rows, err = q.ListReports(
 		ctx,
-		sqlcgen.ListReportsParams{Privileged: true, Limit: 5, Q: "_"},
+		sqlcgen.ListReportsParams{
+			AccountID:  admin,
+			Privileged: true,
+			Limit:      5,
+			Q:          "_",
+		},
 	)
 	require.NoError(t, err)
 	require.Empty(t, rows)
@@ -213,7 +234,10 @@ func TestPostgresReportAccess(t *testing.T) {
 		`"x-ui":{"note":"\u0000","number":1e200000}`,
 	)
 
-	usages, err := q.ListSecretUsage(ctx, []string{"token"})
+	usages, err := q.ListSecretUsage(
+		ctx,
+		sqlcgen.ListSecretUsageParams{SecretNames: []string{"token"}},
+	)
 	require.NoError(t, err)
 	require.Len(t, usages, 1)
 	require.Equal(t, memberID, uuid.UUID(usages[0].ID.Bytes))

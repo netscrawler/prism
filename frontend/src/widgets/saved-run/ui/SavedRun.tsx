@@ -2,7 +2,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useLayoutEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router';
 import { deliveries, readReportResponse } from '../../../entities/report';
-import { dirty, loadBase, readBase, useDraft, type Base } from '../../../entities/report-draft';
+import { dirty, readBase, useDraft, type Base } from '../../../entities/report-draft';
 import { useSession, useSessionState } from '../../../entities/session';
 import { Parameters, type ParameterDraft } from '../../../features/report-parameters';
 import { createSubmission } from '../../../features/submit-run';
@@ -14,7 +14,7 @@ import { ManualRun } from './ManualRun';
 import { TestRun, type Selection } from './TestRun';
 import styles from './SavedRun.module.css';
 
-type Props = { id: string; onCancel: () => void } & (
+type Props = { id: string; onCancel: (message?: string) => void } & (
   { mode: 'manual'; base?: never } | { mode: 'test'; base: Base }
 );
 type Failure = Error &
@@ -24,9 +24,18 @@ type Failure = Error &
     sent?: string;
   };
 
-function checkState(report: Base, manual: boolean) {
+async function readSettings(id: string, manual: boolean, signal: AbortSignal) {
+  const { error, response } = await getReport({ path: { id }, signal, parseAs: 'stream' });
+  if (!response?.ok) throw readError({ error, response });
+  const report = await readReportResponse(response.clone(), id, true);
+  if (!report.actions.use || (!manual && !report.actions.edit))
+    throw Object.assign(new Error('Запуск недоступен.'), { status: 403 });
   if (report.archived) throw new Error('Отчёт в архиве.');
   if (manual && !report.active) throw new Error('Отчёт выключен.');
+  if (!/^[1-9]\d*$/.test(report.revision)) throw new Error('Не удалось определить ревизию отчёта.');
+  const saved = report.actions.edit ? await readBase(response, id) : undefined;
+  const people = manual && saved ? await deliveries(saved.text, signal) : undefined;
+  return { ...report, saved, people };
 }
 
 export function SavedRun({ base, id, mode, onCancel }: Props) {
@@ -73,15 +82,11 @@ export function SavedRun({ base, id, mode, onCancel }: Props) {
     refetchOnWindowFocus: false,
     refetchOnReconnect: false,
     queryFn: async ({ signal }) => {
-      const { error, response } = await getReport({ path: { id }, signal, parseAs: 'stream' });
-      if (!response?.ok) throw readError({ error, response });
-      const saved = await readBase(response.clone(), id);
-      const report = await readReportResponse(response, id, true);
-      checkState(saved, manual);
-      if (!manual && (saved.revision !== base.revision || saved.version !== base.version))
+      const report = await readSettings(id, manual, signal);
+      if (!manual && (report.revision !== base.revision || report.saved?.version !== base.version))
         throw new Error('Отчёт изменился. Загрузите актуальную версию.');
       if (!report.outputs.length) throw new Error('Нет выходов отчёта.');
-      return { ...report, saved, people: manual ? await deliveries(saved.text, signal) : [] };
+      return report;
     },
   });
   function refresh() {
@@ -95,6 +100,13 @@ export function SavedRun({ base, id, mode, onCancel }: Props) {
     telegram: false,
   };
   const { nodes, telegram } = selected;
+  const lost = failure?.status === 404 || failure?.status === 403;
+  useLayoutEffect(() => {
+    const denied = error && 'status' in error && (error.status === 403 || error.status === 404);
+    if (!lost && !denied) return;
+    onCancel('Объект недоступен.');
+    if (!manual) reload();
+  }, [lost, error, manual, onCancel, reload]);
   const stale =
     failure?.code === 'version_conflict' ||
     failure?.code === 'report_archived' ||
@@ -105,7 +117,7 @@ export function SavedRun({ base, id, mode, onCancel }: Props) {
   );
   const invalidTest = !nodes.length || (telegram && (!linked || !canDeliver));
   const html = !!data?.outputs.some((o) => o.dashboard);
-  const noTarget = manual && !html && !data?.people.length;
+  const noTarget = manual && !html && data?.people?.length === 0;
   const disabled =
     busy ||
     paused ||
@@ -129,15 +141,13 @@ export function SavedRun({ base, id, mode, onCancel }: Props) {
       let accepted;
       if (retry) accepted = await retry.retry();
       else {
-        const latest = await loadBase(id, signal);
-        checkState(latest, manual);
-        if (latest.version !== data.saved.version || latest.revision !== data.saved.revision)
+        const latest = await readSettings(id, manual, signal);
+        if (data.saved && !latest.saved)
+          throw Object.assign(new Error('Объект недоступен.'), { status: 404 });
+        if (latest.saved?.version !== data.saved?.version || latest.revision !== data.revision)
           throw new Error('Отчёт изменился. Загрузите актуальную версию.');
-        if (manual) {
-          const current = await deliveries(latest.text, signal);
-          if (current.length !== data.people.length || current.some((p, i) => data.people[i] !== p))
-            throw new Error('Изменились получатели. Откройте подтверждение заново.');
-        }
+        if (manual && JSON.stringify(latest.people) !== JSON.stringify(data.people))
+          throw new Error('Изменились получатели. Откройте подтверждение заново.');
         signal.throwIfAborted();
         const options = manual
           ? { mode: 'manual', confirm: true }
@@ -149,7 +159,7 @@ export function SavedRun({ base, id, mode, onCancel }: Props) {
         const json =
           JSON.stringify(options).slice(0, -1) +
           ',"report_revision":' +
-          data.saved.revision +
+          data.revision +
           ',' +
           input!.slice(1);
         // Проверка сессии может размонтировать диалог, даже если сервер уже принял запуск.
@@ -197,7 +207,7 @@ export function SavedRun({ base, id, mode, onCancel }: Props) {
     >
       <h3 id="run-title">
         {manual ? 'Запустить с рассылкой?' : 'Тестовый запуск'}
-        {data && ' · Версия ' + data.saved.version}
+        {!lost && !error && data?.saved && ' · Версия ' + data.saved.version}
       </h3>
       <div className={dialogStyles.review}>
         {unknown && (
@@ -212,12 +222,12 @@ export function SavedRun({ base, id, mode, onCancel }: Props) {
             {error.message} <button onClick={refresh}>Обновить данные</button>
           </div>
         )}
-        {data && !error && (
+        {data && !error && !lost && (
           <>
             <strong>
               {data.title} · {data.name}
             </strong>
-            {draft?.base.id === id && dirty(draft) && (
+            {data.actions.edit && draft?.base.id === id && dirty(draft) && (
               <p className={dialogStyles.changed}>
                 Несохранённые изменения не войдут в запуск.{' '}
                 <button
@@ -234,7 +244,7 @@ export function SavedRun({ base, id, mode, onCancel }: Props) {
             {!data.presets && <p>Без периода{!data.parameters.length && ' и параметров'}</p>}
             <fieldset className={styles.runForm} disabled={busy || isFetching || !!retry}>
               <Parameters
-                key={data.saved.revision}
+                key={data.revision}
                 initial={parameters?.revision === data.revision ? parameters.input : undefined}
                 remember={(input) => setParameters({ revision: data.revision, input })}
                 reportId={id}
@@ -248,7 +258,7 @@ export function SavedRun({ base, id, mode, onCancel }: Props) {
               />
               {manual ? (
                 <ManualRun
-                  text={data.saved.text}
+                  text={data.saved?.text}
                   outputs={data.outputs}
                   people={data.people}
                   html={html}
@@ -273,7 +283,7 @@ export function SavedRun({ base, id, mode, onCancel }: Props) {
         )}
       </div>
       <div className={dialogStyles.actions}>
-        <button ref={cancel} disabled={busy} onClick={onCancel}>
+        <button ref={cancel} disabled={busy} onClick={() => onCancel()}>
           Отмена
         </button>
         <button

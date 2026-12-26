@@ -31,11 +31,10 @@ func (r *ReportReader) LiveDashboard(
 	}
 
 	result, err := r.q.GetLiveDashboard(ctx, sqlcgen.GetLiveDashboardParams{
-		ReportID:   pgtype.UUID{Bytes: reportID, Valid: true},
-		NodeID:     nodeID,
-		ResultID:   pgtype.UUID{Bytes: resultID, Valid: true},
-		AccountID:  pgtype.UUID{Bytes: p.AccountID, Valid: true},
-		Privileged: auth.IsEditorOrAdmin(p),
+		ReportID:  pgtype.UUID{Bytes: reportID, Valid: true},
+		NodeID:    nodeID,
+		ResultID:  pgtype.UUID{Bytes: resultID, Valid: true},
+		AccountID: pgtype.UUID{Bytes: p.AccountID, Valid: true},
 	})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return sqlcgen.GetLiveDashboardRow{}, models.ErrNotFound
@@ -69,8 +68,9 @@ func (r *ReportReader) ListDashboardVersions(
 	rows, err := r.q.ListDashboardVersions(
 		ctx,
 		sqlcgen.ListDashboardVersionsParams{
-			ReportID: pgtype.UUID{Bytes: reportID, Valid: true},
-			NodeID:   nodeID,
+			AccountID: pgtype.UUID{Bytes: p.AccountID, Valid: true},
+			ReportID:  pgtype.UUID{Bytes: reportID, Valid: true},
+			NodeID:    nodeID,
 		},
 	)
 	if err != nil {
@@ -99,9 +99,10 @@ func (r *ReportReader) DashboardVersion(
 	version, err := r.q.GetDashboardVersion(
 		ctx,
 		sqlcgen.GetDashboardVersionParams{
-			ReportID: pgtype.UUID{Bytes: reportID, Valid: true},
-			NodeID:   nodeID,
-			RunID:    pgtype.UUID{Bytes: runID, Valid: true},
+			AccountID: pgtype.UUID{Bytes: p.AccountID, Valid: true},
+			ReportID:  pgtype.UUID{Bytes: reportID, Valid: true},
+			NodeID:    nodeID,
+			RunID:     pgtype.UUID{Bytes: runID, Valid: true},
 		},
 	)
 	if errors.Is(err, pgx.ErrNoRows) {

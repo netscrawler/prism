@@ -1,3 +1,4 @@
+import { ownerRights } from './report-rights';
 import { expect, test, type Page, type Request } from '@playwright/test';
 import { contracts } from './contracts';
 import { button } from './graph-fixture';
@@ -29,7 +30,15 @@ async function open(page: Page, active = true, recipients = ['Отдел', 'Ск
       properties: { title: id, formats: ['csv', 'html'] },
     })),
   };
-  const report = { id, active, dsl, version: 3, revision: '9007199254740993', archived };
+  const report = {
+    ...ownerRights,
+    id,
+    active,
+    dsl,
+    version: 3,
+    revision: '9007199254740993',
+    archived,
+  };
   await contracts(page);
   const row = {
     id,
@@ -39,6 +48,7 @@ async function open(page: Page, active = true, recipients = ['Отдел', 'Ск
     archived,
     all: true,
     groups: [],
+    ...ownerRights,
     updated_at: '2026-12-20T12:00:00Z',
   };
   await page.route('**/api/v1/reports?*', (r) => r.fulfill({ json: { items: [row], total: 1 } }));
@@ -640,7 +650,7 @@ test('@G08 нет подтверждения активности перед р�
   await expect(button(page, confirm)).toBeEnabled();
   Reflect.deleteProperty(report, 'active');
   await button(page, confirm).click();
-  await expect(page.getByRole('dialog')).toContainText('Не удалось прочитать документ отчёта.');
+  await expect(page.getByRole('dialog')).toContainText('Не удалось прочитать описание отчёта.');
   await expect(button(page, confirm)).toBeDisabled();
   expect(requests).toHaveLength(0);
 });
@@ -654,4 +664,62 @@ test('@G08 отключение перед рассылкой', async ({ page })
   await expect(page.getByRole('dialog')).toContainText('Отчёт выключен.');
   await expect(button(page, confirm)).toBeDisabled();
   expect(requests).toHaveLength(0);
+});
+
+test('@G10 только запуск без DSL предупреждает о скрытом списке адресатов', async ({ page }) => {
+  const { requests } = await open(page);
+  await page.route('**/api/v1' + path, (r) =>
+    r.fulfill({
+      json: {
+        id,
+        active: true,
+        name: 'Sales',
+        title: 'Продажи',
+        revision: 4,
+        uses_period: false,
+        outputs: [{ node_id: 'out', title: 'Итоги', formats: ['pdf'] }],
+        group_names: [],
+        groups_partial: true,
+        actions: { view: false, use: true, edit: false, manage: false },
+      },
+    }),
+  );
+  await launch(page);
+  await expect(page.getByRole('dialog')).toContainText('всем настроенным получателям');
+  await expect(page.getByRole('dialog')).not.toContainText('Отдел');
+  await button(page, confirm).click();
+  await expect.poll(() => requests.length).toBe(1);
+  expect(requests[0]!.postDataJSON()).toMatchObject({
+    mode: 'manual',
+    confirm: true,
+    report_revision: 4,
+  });
+});
+
+test('@G10 после запрета рассылки скрывает адресатов и перечитывает каталог', async ({ page }) => {
+  const { requests } = await open(page);
+  await launch(page);
+  await expect(page.getByRole('dialog')).toContainText('Отдел');
+  await page.route('**/api/v1/reports?*', (r) => r.fulfill({ json: { items: [], total: 0 } }));
+  await page.route('**/api/v1' + path, (r) =>
+    r.fulfill({ status: 404, json: { error: 'not_found' } }),
+  );
+  await button(page, confirm).click();
+  await expect(page.getByText('Объект недоступен.')).toBeVisible();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(button(page, 'Действия')).toHaveCount(0);
+  await expect(page.getByText('Sales')).toHaveCount(0);
+  expect(requests).toHaveLength(0);
+});
+
+test('@G10 редактор без запуска не может тестировать сохранённый отчёт и черновик', async ({
+  page,
+}) => {
+  const { report } = await open(page);
+  report.actions = { ...report.actions, use: false, manage: false };
+  await page.goto(path + '/edit');
+  await expect(button(page, 'Проверить')).toBeVisible();
+  await expect(button(page, 'Тест сохранённой версии')).toHaveCount(0);
+  await expect(button(page, 'Тестовый запуск')).toHaveCount(0);
+  await expect(page.getByRole('link', { name: 'Доступ', exact: true })).toHaveCount(0);
 });

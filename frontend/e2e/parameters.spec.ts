@@ -1,3 +1,4 @@
+import { readerRights } from './report-rights';
 import { test, expect } from '@playwright/test';
 
 const me = {
@@ -20,6 +21,7 @@ const report = {
   name: 'sales',
   title: 'Продажи',
   active: true,
+  ...readerRights,
   uses_period: true,
   default_period: 'today',
   period_presets: ['today', 'week'],

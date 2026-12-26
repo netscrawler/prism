@@ -2,11 +2,12 @@
 insert into report_names (name_norm) values ($1) on conflict (name_norm) do nothing;
 
 -- name: LockReportForWrite :one
-select name, revision, archived, active, dsl, all_access from reports where id = $1 for update;
+select name, revision, archived, active, dsl, owner_id, everyone_mask from reports where id = $1 for update;
 
 -- name: UpdateReportAccess :exec
 update reports
-set all_access = sqlc.arg(all_access), revision = revision + 1,
+set owner_id = sqlc.arg(owner_id), owner_mask = sqlc.arg(owner_mask), group_mask = sqlc.arg(group_mask),
+    everyone_mask = sqlc.arg(everyone_mask), revision = revision + 1,
     updated_at = now(), updated_by_id = sqlc.arg(updated_by_id), updated_by_login = sqlc.arg(updated_by_login)
 where id = sqlc.arg(id);
 
@@ -29,8 +30,17 @@ where id = sqlc.arg(id);
 -- name: DeleteArchivedReport :exec
 delete from reports where id = $1 and archived;
 
--- name: GetReportForValidation :one
-select name from reports where id = $1;
+-- name: ReportAccessPolicy :one
+select name, active, archived, report_permissions(id,sqlc.arg(actor)::uuid)::int as mask,
+       report_manager(id,sqlc.arg(actor)::uuid)::boolean as is_manager
+from reports where id=sqlc.arg(id);
+
+-- name: GetReportAccess :one
+select r.owner_id, r.creator_id, r.owner_mask, r.group_mask, r.everyone_mask, r.revision, r.archived,
+       report_manager(r.id,sqlc.arg(actor)::uuid)::boolean as is_manager,
+       report_permissions(r.id,sqlc.arg(actor)::uuid)::int as mask, r.active,
+       array(select group_id from report_access_groups where report_id=r.id order by group_id)::uuid[] as group_ids
+from reports r where r.id=sqlc.arg(id);
 
 -- name: UpdateReportDSL :exec
 update reports

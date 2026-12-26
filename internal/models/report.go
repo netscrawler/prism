@@ -64,6 +64,7 @@ func (r Report) UsesPeriod() bool {
 
 // ReportInfo содержит сводку настроек отчёта для отображения.
 type ReportInfo struct {
+	Restricted bool
 	ID         uuid.UUID
 	Revision   int64
 	UsesPeriod bool

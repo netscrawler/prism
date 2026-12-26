@@ -86,6 +86,10 @@ func TestReportReaderGet(t *testing.T) {
 					"updated_by_id",
 					"updated_by_login",
 					"all_access",
+					"mask",
+					"is_manager",
+					"group_names",
+					"groups_partial",
 					"viewer_visible",
 					"groups",
 					"desired_revision",
@@ -94,7 +98,7 @@ func TestReportReaderGet(t *testing.T) {
 					"version",
 				}).AddRow(
 					id, "quarterly", []byte(`{}`), tt.visible, tt.archived, int64(4), pgtype.Timestamptz{},
-					pgtype.UUID{}, "ctl", tt.allAccess, tt.visible, []pgtype.UUID{}, int64(4), int64(3), "pending", int32(1),
+					pgtype.UUID{}, "ctl", tt.allAccess, int32(7), true, []string{}, false, tt.visible, []pgtype.UUID{}, int64(4), int64(3), "pending", int32(1),
 				),
 				)
 			}

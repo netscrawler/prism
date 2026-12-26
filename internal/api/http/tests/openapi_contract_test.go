@@ -640,24 +640,32 @@ func TestOpenAPI_F02ReportMetadata(t *testing.T) {
 		require.True(t, validation.Valid, "%+v", validation.Fields)
 
 		_, err = pool.Exec(t.Context(), `
-			insert into reports (id, name, dsl, active, all_access)
-			values ($1, $2, $3, true, true)
+			insert into reports (id, name, dsl, active, everyone_mask)
+			values ($1, $2, $3, true, 7)
 		`, mode.id, mode.name, mode.raw)
 		require.NoError(t, err)
 
 		catalogItems = append(catalogItems, openAPIObject{
-			"id":          mode.id.String(),
-			"name":        mode.name,
-			"title":       "Metadata",
-			"active":      true,
-			"uses_period": true,
+			"actions": openAPIObject{
+				"view":   true,
+				"use":    true,
+				"edit":   false,
+				"manage": false,
+			},
+			"group_names":    []any{},
+			"groups_partial": false,
+			"id":             mode.id.String(),
+			"name":           mode.name,
+			"title":          "Metadata",
+			"active":         true,
+			"uses_period":    true,
 		})
 	}
 
 	hiddenID := uuid.New()
 	_, err := pool.Exec(t.Context(), `
-		insert into reports (id, name, dsl, active, all_access)
-		values ($1, 'hidden', '{"schema_version":2,"title":"Hidden metadata"}', true, false)
+		insert into reports (id, name, dsl, active, everyone_mask)
+		values ($1, 'hidden', '{"schema_version":2,"title":"Hidden metadata"}', true, 0)
 	`, hiddenID)
 	require.NoError(t, err)
 

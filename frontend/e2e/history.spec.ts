@@ -1,3 +1,4 @@
+import { readerRights } from './report-rights';
 import { expect, test, type Page, type Route } from '@playwright/test';
 
 const me = {
@@ -20,6 +21,7 @@ const report = {
   name: 'sales',
   title: 'Продажи',
   active: true,
+  ...readerRights,
   uses_period: false,
   live_enabled: false,
   parameters: [

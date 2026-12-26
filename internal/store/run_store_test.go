@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	"prism/internal/auth"
 	"prism/internal/db/sqlcgen"
 	"prism/internal/models"
 
@@ -132,7 +133,8 @@ func TestRunStore_List(t *testing.T) {
 	}
 	moment := pgtype.Timestamptz{Time: started, Valid: true}
 
-	pool.ExpectQuery("from runs").WithArgs("r", pgxmock.AnyArg(), int32(5)).
+	pool.ExpectQuery("from runs").
+		WithArgs("r", ids[0], pgxmock.AnyArg(), int32(5)).
 		WillReturnRows(pgxmock.NewRows([]string{
 			"id",
 			"report_name",
@@ -172,7 +174,14 @@ func TestRunStore_List(t *testing.T) {
 				[]byte("[]"), []byte("[]"), (*string)(nil), (*string)(nil)),
 		)
 
-	runs, err := s.List(context.Background(), "r", 5)
+	runs, err := s.List(
+		auth.WithPrincipal(
+			t.Context(),
+			auth.Principal{AccountID: ids[0].Bytes},
+		),
+		"r",
+		5,
+	)
 	if err != nil {
 		t.Fatalf("List() error = %v", err)
 	}

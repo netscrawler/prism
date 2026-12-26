@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"time"
 
+	"prism/internal/auth"
 	"prism/internal/db/sqlcgen"
 	"prism/internal/models"
 	"prism/internal/runlog"
@@ -94,7 +95,13 @@ func (s *RunStore) List(
 	reportName string,
 	limit int,
 ) ([]models.Run, error) {
+	actor, ok := auth.PrincipalFrom(ctx)
+	if !ok {
+		return nil, auth.ErrInvalidCredentials
+	}
+
 	rows, err := s.q.ListReportRuns(ctx, sqlcgen.ListReportRunsParams{
+		AccountID:       pgtype.UUID{Bytes: actor.AccountID, Valid: true},
 		ReportName:      reportName,
 		RetentionCutoff: s.journalCutoff(),
 		Limit:           int32(limit), //nolint:gosec // limit мал

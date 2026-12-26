@@ -8,6 +8,7 @@ import (
 	"slices"
 	"time"
 
+	"prism/internal/auth"
 	"prism/internal/db/sqlcgen"
 	"prism/internal/dsl"
 	"prism/internal/export/layout"
@@ -19,35 +20,47 @@ import (
 )
 
 type ReportListViewer struct {
-	Active     bool      `json:"active"`
-	ID         uuid.UUID `json:"id"`
-	Name       string    `json:"name"`
-	Title      string    `json:"title"`
-	UsesPeriod bool      `json:"uses_period"`
+	Actions       auth.ObjectActions `json:"actions"`
+	GroupNames    []string           `json:"group_names"`
+	GroupsPartial bool               `json:"groups_partial"`
+	Active        bool               `json:"active"`
+	ID            uuid.UUID          `json:"id"`
+	Name          string             `json:"name"`
+	Title         string             `json:"title"`
+	UsesPeriod    bool               `json:"uses_period"`
 }
 
 type ReportListFull struct {
-	ID            uuid.UUID   `json:"id"`
-	Name          string      `json:"name"`
-	Title         string      `json:"title"`
-	Active        bool        `json:"active"`
-	Archived      bool        `json:"archived"`
-	All           bool        `json:"all"`
-	Groups        []uuid.UUID `json:"groups"`
-	UpdatedAt     time.Time   `json:"updated_at"`
-	LastRunStatus *string     `json:"last_run_status"`
+	Actions       auth.ObjectActions `json:"actions"`
+	GroupNames    []string           `json:"group_names"`
+	GroupsPartial bool               `json:"groups_partial"`
+	ID            uuid.UUID          `json:"id"`
+	Name          string             `json:"name"`
+	Title         string             `json:"title"`
+	Active        bool               `json:"active"`
+	Archived      bool               `json:"archived"`
+	All           bool               `json:"all"`
+	Groups        []uuid.UUID        `json:"groups"`
+	UpdatedAt     time.Time          `json:"updated_at"`
+	LastRunStatus *string            `json:"last_run_status"`
 }
 
 func ReportListFullFrom(row sqlcgen.ListReportsRow) ReportListFull {
 	result := ReportListFull{
-		ID:        uuid.UUID(row.ID.Bytes),
-		Name:      row.Name,
-		Title:     row.Title,
-		Active:    row.Active,
-		Archived:  row.Archived,
-		All:       row.AllAccess,
-		Groups:    reportGroupIDs(row.Groups),
-		UpdatedAt: row.UpdatedAt.Time,
+		Actions: auth.NewObjectActions(
+			row.Mask,
+			row.IsManager,
+		),
+		GroupNames:    row.GroupNames,
+		GroupsPartial: row.GroupsPartial,
+		ID:            uuid.UUID(row.ID.Bytes),
+		Name:          row.Name,
+		Title:         row.Title,
+		Active:        row.Active,
+		Archived:      row.Archived,
+		All:           row.AllAccess,
+		Groups:        reportGroupIDs(row.Groups),
+		UpdatedAt:     row.UpdatedAt.Time,
 	}
 	if row.LastRunStatus != "" {
 		result.LastRunStatus = &row.LastRunStatus
@@ -57,16 +70,19 @@ func ReportListFullFrom(row sqlcgen.ListReportsRow) ReportListFull {
 }
 
 type ReportFull struct {
-	Active    bool                   `json:"active"`
-	ID        uuid.UUID              `json:"id"`
-	DSL       json.RawMessage        `json:"dsl"`
-	Version   int                    `json:"version"`
-	Revision  int64                  `json:"revision"`
-	UpdatedAt time.Time              `json:"updated_at"`
-	UpdatedBy UpdateActor            `json:"updated_by"`
-	Archived  bool                   `json:"archived"`
-	Access    ReportAccess           `json:"access"`
-	Scheduler models.SchedulerStatus `json:"scheduler"`
+	Actions       auth.ObjectActions     `json:"actions"`
+	GroupNames    []string               `json:"group_names"`
+	GroupsPartial bool                   `json:"groups_partial"`
+	Active        bool                   `json:"active"`
+	ID            uuid.UUID              `json:"id"`
+	DSL           json.RawMessage        `json:"dsl"`
+	Version       int                    `json:"version"`
+	Revision      int64                  `json:"revision"`
+	UpdatedAt     time.Time              `json:"updated_at"`
+	UpdatedBy     UpdateActor            `json:"updated_by"`
+	Archived      bool                   `json:"archived"`
+	Access        ReportAccess           `json:"access"`
+	Scheduler     models.SchedulerStatus `json:"scheduler"`
 }
 
 type ReportAccess struct {
@@ -76,14 +92,20 @@ type ReportAccess struct {
 
 func ReportFullFrom(row sqlcgen.GetReportRow) ReportFull {
 	return ReportFull{
-		Active:    row.Active,
-		ID:        uuid.UUID(row.ID.Bytes),
-		DSL:       row.Dsl,
-		Version:   int(row.Version),
-		Revision:  row.Revision,
-		UpdatedAt: row.UpdatedAt.Time,
-		UpdatedBy: UpdateActorFrom(row.UpdatedByID, row.UpdatedByLogin),
-		Archived:  row.Archived,
+		Actions: auth.NewObjectActions(
+			row.Mask,
+			row.IsManager,
+		),
+		GroupNames:    row.GroupNames,
+		GroupsPartial: row.GroupsPartial,
+		Active:        row.Active,
+		ID:            uuid.UUID(row.ID.Bytes),
+		DSL:           row.Dsl,
+		Version:       int(row.Version),
+		Revision:      row.Revision,
+		UpdatedAt:     row.UpdatedAt.Time,
+		UpdatedBy:     UpdateActorFrom(row.UpdatedByID, row.UpdatedByLogin),
+		Archived:      row.Archived,
 		Scheduler: models.SchedulerStatus{
 			DesiredRevision: row.DesiredRevision,
 			AppliedRevision: row.AppliedRevision,
@@ -106,6 +128,9 @@ func reportGroupIDs(groups []pgtype.UUID) []uuid.UUID {
 }
 
 type ReportViewer struct {
+	Actions         auth.ObjectActions      `json:"actions"`
+	GroupNames      []string                `json:"group_names"`
+	GroupsPartial   bool                    `json:"groups_partial"`
 	Active          bool                    `json:"active"`
 	ID              uuid.UUID               `json:"id"`
 	Name            string                  `json:"name"`
@@ -147,6 +172,12 @@ func ReportViewerFrom(row sqlcgen.GetReportRow) (ReportViewer, error) {
 	}
 
 	result := ReportViewer{
+		Actions: auth.NewObjectActions(
+			row.Mask,
+			row.IsManager,
+		),
+		GroupNames:    row.GroupNames,
+		GroupsPartial: row.GroupsPartial,
 		Active:        row.Active,
 		ID:            uuid.UUID(row.ID.Bytes),
 		Name:          row.Name,
@@ -209,11 +240,6 @@ func ReportViewerFrom(row sqlcgen.GetReportRow) (ReportViewer, error) {
 type ReportCopyRequest struct {
 	Name    *string        `json:"name"`
 	Comment jsontext.Value `json:"comment"`
-}
-
-type ReportAccessRequest struct {
-	All    *bool        `json:"all"`
-	Groups []*uuid.UUID `json:"groups"`
 }
 
 type ReportDeleteRequest struct {

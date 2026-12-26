@@ -1,3 +1,4 @@
+import { ownerRights, readerRights } from './report-rights';
 import { expect, test } from '@playwright/test';
 import { accountAction } from './account-menu';
 import { colors, expectIndicator } from './indicator';
@@ -43,6 +44,7 @@ const full = {
   nodes: [],
 };
 const report = {
+  ...ownerRights,
   id: run.report_id,
   title: run.report_title,
   name: 'sales',
@@ -369,6 +371,7 @@ test('@F10 фильтр из отчёта не переходит другой �
         title: run.report_title,
         revision: 1,
         active: true,
+        ...readerRights,
         uses_period: false,
         outputs: [],
       },

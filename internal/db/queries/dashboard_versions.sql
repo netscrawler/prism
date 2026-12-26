@@ -14,12 +14,14 @@ select exists (
 select run_id, created_at, period, params
 from dashboard_versions
 where report_id = $1 and node_id = $2
+  and report_result_visible(report_id, run_id, sqlc.arg(account_id)::uuid)
 order by created_at desc, run_id desc;
 
 -- name: GetDashboardVersion :one
 select html_path, size_bytes, script_hashes
 from dashboard_versions
-where report_id = $1 and node_id = $2 and run_id = $3;
+where report_id = $1 and node_id = $2 and run_id = $3
+  and report_result_visible(report_id, run_id, sqlc.arg(account_id)::uuid);
 
 -- name: GetLatestDefaultDashboardVersion :one
 select html_path, size_bytes, script_hashes

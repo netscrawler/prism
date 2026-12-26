@@ -4,29 +4,36 @@ select * from reports where id = $1 and not archived;
 -- name: GetAnyReportRowByName :one
 select * from reports where name = $1 and not archived;
 
+-- name: GetBotReport :one
+select sqlc.embed(r), (report_permissions(r.id,sqlc.arg(account_id)::uuid) & 5 = 5)::boolean as full_access
+from reports r
+where r.id=sqlc.arg(id) and not r.archived
+  and (r.active or (report_permissions(r.id,sqlc.arg(account_id)::uuid) & 5)=5)
+  and (report_permissions(r.id,sqlc.arg(account_id)::uuid) & 2)<>0;
+
 -- name: ListBotReports :many
 select id, name, revision, coalesce(report_dsl_for_queries(dsl)->>'title', '')::text as title,
        coalesce((report_dsl_for_queries(dsl)->>'uses_period')::boolean, true)::boolean as uses_period
 from reports
-where not archived and (sqlc.arg('privileged')::boolean or
-    report_visible_to(id, active, archived, all_access, sqlc.arg('account_id')::uuid))
+where not archived and (active or (sqlc.arg('privileged')::boolean and (report_permissions(id,sqlc.arg('account_id')::uuid) & 5)=5))
+  and (report_permissions(id,sqlc.arg('account_id')::uuid) & 2)<>0
 order by name limit sqlc.arg('limit') offset sqlc.arg('offset')::bigint;
 
 -- name: CountBotReports :one
 select count(*) from reports
-where not archived and (sqlc.arg('privileged')::boolean or
-    report_visible_to(id, active, archived, all_access, sqlc.arg('account_id')::uuid));
+where not archived and (active or (sqlc.arg('privileged')::boolean and (report_permissions(id,sqlc.arg('account_id')::uuid) & 5)=5))
+  and (report_permissions(id,sqlc.arg('account_id')::uuid) & 2)<>0;
 
 -- name: GetBotReportForPeriod :one
 select revision, dsl from reports
 where id = sqlc.arg('id')::uuid and not archived
-  and (active or sqlc.arg('test')::boolean)
-  and (sqlc.arg('privileged')::boolean or
-       report_visible_to(id, active, archived, all_access, sqlc.arg('account_id')::uuid));
+  and (active or (sqlc.arg('test')::boolean and sqlc.arg('privileged')::boolean
+       and (report_permissions(id,sqlc.arg('account_id')::uuid) & 5)=5))
+  and (report_permissions(id,sqlc.arg('account_id')::uuid) & 2)<>0;
 
 -- name: CreateReportDSL :one
-insert into reports (id, name, dsl, active, updated_by_id, updated_by_login)
-values ($1, $2, $3, $4, sqlc.arg(updated_by_id), coalesce(sqlc.narg(updated_by_login)::text, 'ctl'))
+insert into reports (id, name, dsl, active, creator_id, owner_id, updated_by_id, updated_by_login)
+values ($1, $2, $3, $4, sqlc.arg(updated_by_id), sqlc.arg(updated_by_id), sqlc.arg(updated_by_id), coalesce(sqlc.narg(updated_by_login)::text, 'ctl'))
 on conflict (name) do nothing returning id;
 
 -- name: LockPublicLinkReport :one
@@ -54,11 +61,13 @@ select p.id, p.author_id, p.author_login, p.created_at, p.expires_at, p.revoked_
            else 'active'
        end)::text as status
 from public_links p left join reports r on r.id = p.report_id
-where p.report_id = $1
+where p.report_id = sqlc.arg(report_id)::uuid and report_manager(r.id,sqlc.arg(actor)::uuid)
 order by p.created_at desc, p.id;
 
 -- name: LockManagedPublicLink :one
-select revoked_at from public_links where id = $1 for update;
+select p.revoked_at, r.id as report_id from public_links p
+join reports r on r.id = p.report_id
+where p.id = $1 for update of r, p;
 
 -- name: RevokeManagedPublicLink :exec
 update public_links set revoked_at = now(), revoke_reason = sqlc.arg(reason)::text

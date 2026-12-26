@@ -43,9 +43,11 @@ const Json = lazy(() => import('./Json'));
 type Focus = NodeTarget | { field: string; message: string } | { offset: number; length: number };
 
 export function Editor({
+  actions,
   readOnly = false,
   conflict = false,
 }: {
+  actions?: Draft['base']['actions'];
   readOnly?: boolean;
   conflict?: boolean;
 }) {
@@ -258,7 +260,7 @@ export function Editor({
           ) : (
             !archived && base.id && <span>Без изменений</span>
           )}
-          {!archived && (
+          {!archived && (!base.id || actions?.use) && (
             <div className={styles.runActions}>
               {base.id && !base.active && <span>Отчёт выключен. Доступен только тест.</span>}
               {base.id && (
@@ -317,9 +319,11 @@ export function Editor({
                 <Link state={reportState} to={linkTo('/reports/:id/versions', { id: base.id })}>
                   История версий
                 </Link>
-                <Link state={reportState} to={linkTo('/reports/:id/access', { id: base.id })}>
-                  Доступ
-                </Link>
+                {actions?.manage && !archived && (
+                  <Link state={reportState} to={linkTo('/reports/:id/access', { id: base.id })}>
+                    Доступ
+                  </Link>
+                )}
               </>
             )}
             <Link to="/runs">
@@ -356,9 +360,15 @@ export function Editor({
           )}
         </div>
       </header>
-      {run && run.base === base && run.version === version && base.id && !archived && !conflict && (
-        <SavedRun base={base} id={base.id} mode="test" onCancel={() => setRun(undefined)} />
-      )}
+      {actions?.use &&
+        run &&
+        run.base === base &&
+        run.version === version &&
+        base.id &&
+        !archived &&
+        !conflict && (
+          <SavedRun base={base} id={base.id} mode="test" onCancel={() => setRun(undefined)} />
+        )}
       {review === draft && canSave && (
         <Save
           draft={draft}

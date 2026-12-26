@@ -529,6 +529,9 @@ func TestPostgresReportWriteConflicts(t *testing.T) {
 		body = lowercase
 	}
 
+	_, err = f.pool.Exec(ctx, "update reports set everyone_mask=5")
+	require.NoError(t, err)
+
 	go func() { results <- f.request(ctx, http.MethodPut, path, body, etag) }()
 	go func() { results <- second.request(ctx, http.MethodPut, path, body, etag) }()
 
@@ -603,7 +606,7 @@ func TestPostgresReportActive(t *testing.T) {
 
 		_, err := f.pool.Exec(
 			t.Context(),
-			`update reports set active=$1,dsl=$2,all_access=true`,
+			`update reports set active=$1,dsl=$2,everyone_mask=3`,
 			active,
 			raw,
 		)
@@ -613,6 +616,16 @@ func TestPostgresReportActive(t *testing.T) {
 			caller := f
 
 			caller.actor.Role = role
+			if role == auth.RoleViewer {
+				caller.actor.AccountID = uuid.New()
+				_, err = f.pool.Exec(
+					t.Context(),
+					"insert into accounts(id,login,role,source) values ($1,$2,'viewer','local')",
+					caller.actor.AccountID,
+					caller.actor.AccountID.String(),
+				)
+				require.NoError(t, err)
+			}
 
 			list := caller.call(
 				t,

@@ -1,3 +1,4 @@
+import { ownerRights, readerRights } from './report-rights';
 import { expect, test, type Page } from '@playwright/test';
 
 const row = {
@@ -7,6 +8,7 @@ const row = {
   active: false,
   all: false,
   groups: [],
+  ...ownerRights,
   updated_at: '2026-12-01T10:00:00Z',
   last_run_status: null,
 };
@@ -36,7 +38,14 @@ async function catalog(page: Page, role: string, archived = true) {
     r.fulfill({
       json: {
         items: visible
-          ? [{ ...row, archived, uses_period: role === 'viewer' ? true : undefined }]
+          ? [
+              {
+                ...row,
+                ...(role === 'viewer' ? readerRights : ownerRights),
+                archived,
+                uses_period: role === 'viewer' ? true : undefined,
+              },
+            ]
           : [],
         total: Number(visible),
       },
@@ -52,6 +61,7 @@ async function catalog(page: Page, role: string, archived = true) {
         revision,
         active: row.active,
         archived,
+        ...ownerRights,
         dsl: { name: row.name, title: row.title, schema_version: 2, nodes: [] },
       },
     });
@@ -285,3 +295,17 @@ for (const width of [1280, 360]) {
     await expect(actions.last()).toBeFocused();
   });
 }
+
+test('@G10 при потере прав на копирование каталог обновляется целиком', async ({ page }) => {
+  const { remove } = await catalog(page, 'editor', false);
+  remove();
+  await page.route('**/api/v1/reports/42', (r) =>
+    r.fulfill({ json: { id: '42', ...readerRights } }),
+  );
+  await page.getByRole('button', { name: 'Действия' }).click();
+  await page.getByRole('menuitem', { name: 'Копировать' }).click();
+  await expect(page.getByText('Объект недоступен.')).toBeVisible();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(page.getByText('Sales')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Действия' })).toHaveCount(0);
+});

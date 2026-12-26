@@ -92,4 +92,5 @@ select l.id, l.revision, l.node_id, l.artifact_id, l.state as cache_state,
 from live_results l
 join runs r on r.id = l.run_id and r.kind = 'view'
 left join artifacts a on a.run_id = l.run_id and a.id = l.artifact_id
-where l.run_id = sqlc.arg(run_id) and l.report_id = sqlc.arg(report_id);
+where l.run_id = sqlc.arg(run_id) and l.report_id = sqlc.arg(report_id)
+  and report_result_visible(l.report_id, l.run_id, sqlc.arg(account_id)::uuid);

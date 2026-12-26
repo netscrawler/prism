@@ -66,17 +66,19 @@ func (a *RunAdmission) EnqueueWeb(
 				)
 			}
 
-			account, visible, err := lockRunAccountAndReport(
-				ctx, q, author, request.ReportID,
-			)
+			access, err := lockRunAccountAndReport(ctx, q, request.ReportID)
 			if err != nil {
 				return err
 			}
 
-			row = visible
+			if len(request.DSL) > 0 && access.mask&5 != 5 {
+				return auth.ErrPermissionDenied
+			}
+
+			row = access.report
 
 			if (request.Mode == runModeManual || request.Mode == runModeTest) &&
-				!auth.HasPerm(account, auth.PermReportsWrite) {
+				!auth.HasPerm(access.account, auth.PermReportsWrite) {
 				return auth.ErrPermissionDenied
 			}
 

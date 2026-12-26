@@ -13,16 +13,25 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
-// ListVersions возвращает метаданные версий отчёта после проверки прав на маршруте.
+// ListVersions возвращает метаданные версий отчёта с проверкой прав на описание.
 func (r *ReportReader) ListVersions(
 	ctx context.Context,
 	id uuid.UUID,
 	limit int32,
 	offset int64,
 ) ([]sqlcgen.ListReportVersionsRow, int, error) {
-	reportID := pgtype.UUID{Bytes: id, Valid: true}
+	reportID := accessUUID(id)
 
-	total, err := r.q.CountReportVersions(ctx, reportID)
+	if _, err := checkReportPolicy(ctx, r.q, reportID, false); err != nil {
+		return nil, 0, err
+	}
+
+	total, err := r.q.CountReportVersions(
+		ctx,
+		sqlcgen.CountReportVersionsParams{
+			ReportID: reportID, Actor: accessActor(ctx),
+		},
+	)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, 0, models.ErrNotFound
 	}
@@ -32,7 +41,10 @@ func (r *ReportReader) ListVersions(
 	}
 
 	rows, err := r.q.ListReportVersions(ctx, sqlcgen.ListReportVersionsParams{
-		ReportID: reportID, Limit: limit, Offset: offset,
+		ReportID: reportID,
+		Actor:    accessActor(ctx),
+		Limit:    limit,
+		Offset:   offset,
 	})
 	if err != nil {
 		return nil, 0, fmt.Errorf("list report versions: %w", err)
@@ -41,16 +53,25 @@ func (r *ReportReader) ListVersions(
 	return rows, int(total), nil
 }
 
-// Version возвращает снимок отчёта после проверки прав на маршруте.
+// Version возвращает снимок отчёта с проверкой прав на описание.
 func (r *ReportReader) Version(
 	ctx context.Context,
 	id uuid.UUID,
 	version int32,
 ) (sqlcgen.GetReportVersionRow, error) {
+	if _, err := checkReportPolicy(
+		ctx,
+		r.q,
+		accessUUID(id),
+		false,
+	); err != nil {
+		return sqlcgen.GetReportVersionRow{}, err
+	}
+
 	return getReportVersion(
 		ctx,
 		r.q,
-		pgtype.UUID{Bytes: id, Valid: true},
+		accessUUID(id),
 		version,
 	)
 }
@@ -62,7 +83,7 @@ func getReportVersion(
 	version int32,
 ) (sqlcgen.GetReportVersionRow, error) {
 	row, err := q.GetReportVersion(ctx, sqlcgen.GetReportVersionParams{
-		ReportID: reportID, Version: version,
+		ReportID: reportID, Actor: accessActor(ctx), Version: version,
 	})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return sqlcgen.GetReportVersionRow{}, models.ErrNotFound

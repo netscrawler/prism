@@ -40,7 +40,7 @@ func (s *SecretStore) Metadata(
 		return SecretDetails{}, err
 	}
 
-	runs, err := deps.RunsUsingSecrets(ctx, s.q, []string{row.Name})
+	runs, _, err := deps.RunsUsingSecrets(ctx, s.q, []string{row.Name})
 	if err != nil {
 		return SecretDetails{}, err
 	}
@@ -86,7 +86,7 @@ func (s *SecretStore) ListMetadata(
 		return nil, 0, err
 	}
 
-	runs, err := deps.RunsUsingSecrets(ctx, s.q, names)
+	runs, _, err := deps.RunsUsingSecrets(ctx, s.q, names)
 	if err != nil {
 		return nil, 0, err
 	}

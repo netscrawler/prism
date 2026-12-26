@@ -1,3 +1,4 @@
+import { ownerRights } from './report-rights';
 import { accountAction } from './account-menu';
 import { expect, test, type Page } from '@playwright/test';
 import { contracts, openEditor } from './contracts';
@@ -212,6 +213,7 @@ test('@R01 после перестановки выходов и строк на
         revision: 2,
         active: false,
         archived: false,
+        ...ownerRights,
         dsl: { schema_version: 2, name: 'Sales', title: 'Продажи', nodes: [other, updated] },
       },
     }),

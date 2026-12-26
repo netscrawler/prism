@@ -6,6 +6,7 @@ import {
   type ReportListFull,
   type ReportListViewer,
 } from '../../../shared/api';
+import { rights } from './rights';
 import { routePattern } from '../../../shared/routes';
 
 export async function readCatalog(
@@ -32,17 +33,16 @@ export async function readCatalog(
         typeof row.active !== 'boolean'
       )
         throw invalid;
+      const access = rights(row);
       if (!full) {
-        if (!('uses_period' in row) || typeof row.uses_period !== 'boolean') throw invalid;
+        if (access.actions.edit || !('uses_period' in row) || typeof row.uses_period !== 'boolean')
+          throw invalid;
         const { id, name, title, active, uses_period } = row;
-        return { id, name, title, active, uses_period };
+        return { id, name, title, active, uses_period, ...access };
       }
       if (
         !('archived' in row) ||
         typeof row.archived !== 'boolean' ||
-        typeof row.all !== 'boolean' ||
-        !Array.isArray(row.groups) ||
-        !row.groups.every((group) => typeof group === 'string') ||
         !Number.isFinite(Date.parse(row.updated_at))
       )
         throw invalid;

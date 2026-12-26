@@ -16,7 +16,7 @@ import styles from './Catalog.module.css';
 
 const effects = {
   Копировать:
-    'Копия будет выключена и закрыта для просмотра, без ссылок, запусков и прежних версий. Общие зависимости останутся общими.',
+    'Копия будет выключена и доступна только вам и администраторам, без ссылок, запусков и прежних версий. Общие зависимости останутся общими.',
   Архивировать:
     'Отчёт будет скрыт от зрителей. Расписание выключится, ожидающие запуски отменятся, публичные ссылки отзовутся навсегда.',
   Восстановить:
@@ -65,6 +65,8 @@ export function Lifecycle({
     queryFn: async ({ signal }) => {
       const base = await loadBase(id, signal);
       const report = inspect(base.text);
+      if (action === 'Удалить навсегда' && !base.actions?.manage)
+        throw Object.assign(new Error('Объект недоступен.'), { status: 404 });
       if (base.archived !== row.archived || report.name !== row.name || !base.etag)
         throw new Error('Состояние отчёта изменилось. Обновите список.');
       return {
@@ -80,6 +82,11 @@ export function Lifecycle({
     refetchOnReconnect: false,
   });
   const current = source.data;
+  useLayoutEffect(() => {
+    const error = source.error;
+    if (error && 'status' in error && (error.status === 404 || error.status === 403))
+      close(error.message);
+  }, [source.error, close]);
   useLayoutEffect(() => {
     const node = element.current;
     node?.showModal();
@@ -101,6 +108,8 @@ export function Lifecycle({
     if (!element.current) return;
     if (!result.response?.ok) {
       const detail = apiError(result);
+      if (detail.status === 404 || (detail.status === 403 && detail.error !== 'csrf_failed'))
+        return close(detail.message);
       if (copy && (!detail.status || detail.status >= 500))
         detail.message += ' ' + (await checkCreatedName(name));
       if (!element.current) return;

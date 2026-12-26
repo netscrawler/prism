@@ -17,7 +17,9 @@ where r.name = $1 for update of r;
 select id, report_name, kind, state, skip_reason, error_code, error_message, snapshot,
        created_at, started_at, finished_at
 from runs
-where report_id = (select id from reports where name = sqlc.arg(report_name))
+where report_id = (select id from reports where name = sqlc.arg(report_name) and not archived
+                   and report_permissions(id,sqlc.arg(account_id)::uuid)=7)
+  and (kind <> 'preview' or author_id=sqlc.arg(account_id)::uuid)
   and (state in ('queued', 'running') or finished_at is null
        or finished_at >= sqlc.arg(retention_cutoff)::timestamptz)
 order by created_at desc, id desc
@@ -37,7 +39,6 @@ select state, kind, count(*) as total from runs group by state, kind;
 with visible as (
     select j.id, j.created_at
     from runs j
-    left join reports r on r.id = j.report_id
     where (sqlc.narg(run_id)::uuid is null or j.id = sqlc.narg(run_id)::uuid)
       and (j.state in ('queued', 'running') or j.finished_at is null
            or j.finished_at >= sqlc.arg(retention_cutoff)::timestamptz)
@@ -47,16 +48,14 @@ with visible as (
       and (sqlc.narg(state)::text is null or j.state = sqlc.narg(state)::text)
       and (sqlc.narg(created_from)::timestamptz is null or j.created_at >= sqlc.narg(created_from)::timestamptz)
       and (sqlc.narg(created_to)::timestamptz is null or j.created_at < sqlc.narg(created_to)::timestamptz)
-      and case when sqlc.arg(privileged)::boolean then j.kind <> 'preview' or j.author_id = sqlc.arg(account_id)::uuid
-               else j.author_id = sqlc.arg(account_id)::uuid and j.kind in ('web', 'telegram', 'view')
-                   and report_visible_to(r.id, r.active, r.archived, r.all_access, sqlc.arg(account_id)::uuid)
-          end
+      and journal_run_visible(j.report_id,j.author_id,j.kind,sqlc.arg(account_id)::uuid,sqlc.arg(privileged)::boolean)
 ), page as (
     select * from visible
     order by created_at desc, id desc
     limit sqlc.arg(page_size)::bigint offset sqlc.arg(page_offset)::bigint
 ), projected as (
     select j.id, j.report_id,
+           (j.report_id is not null and (report_permissions(j.report_id,sqlc.arg(account_id)::uuid) & 5)<>5) as restricted,
            coalesce(nullif(report_dsl_for_queries((j.snapshot ->> 'draft_dsl')::json) ->> 'title', ''),
                     nullif(j.snapshot #>> '{dsl,title}', ''),
                     nullif(report_dsl_for_queries(r.dsl) ->> 'title', ''), j.report_name) as report_title,
@@ -75,8 +74,7 @@ with visible as (
                    and j.state not in ('queued', 'running', 'skipped')
                    and case when j.kind = 'preview' then sqlc.arg(privileged)::boolean and j.state = 'succeeded'
                             when j.kind = 'test' and j.report_id is null then sqlc.arg(privileged)::boolean
-                            else r.id is not null and not r.archived and (sqlc.arg(privileged)::boolean or
-                                 (j.kind in ('web', 'telegram') and report_visible_to(r.id, r.active, r.archived, r.all_access, sqlc.arg(account_id)::uuid)))
+                            else r.id is not null and not r.archived
                        end
                then (
                    select jsonb_agg(to_jsonb(a) order by a.id)
@@ -97,6 +95,7 @@ with visible as (
                                   then error_code
                               end as error_code
                        from delivery_intents where run_id = j.id
+                         and (j.report_id is null or (report_permissions(j.report_id,sqlc.arg(account_id)::uuid) & 5)=5)
                    ) d
                ), '[]'::jsonb)
            end as deliveries,
@@ -118,13 +117,9 @@ from projected;
 with visible as (
     select j.id, j.created_at, j.report_id, j.author_id
     from runs j
-    left join reports r on r.id = j.report_id
     where (j.state in ('queued', 'running') or j.finished_at is null
            or j.finished_at >= sqlc.arg(retention_cutoff)::timestamptz)
-      and case when sqlc.arg(privileged)::boolean then j.kind <> 'preview' or j.author_id = sqlc.arg(account_id)::uuid
-               else j.author_id = sqlc.arg(account_id)::uuid and j.kind in ('web', 'telegram', 'view')
-                   and report_visible_to(r.id, r.active, r.archived, r.all_access, sqlc.arg(account_id)::uuid)
-          end
+      and journal_run_visible(j.report_id,j.author_id,j.kind,sqlc.arg(account_id)::uuid,sqlc.arg(privileged)::boolean)
 ), last_report as (
     select distinct on (report_id) report_id, id from visible
     where report_id is not null order by report_id, created_at desc, id desc

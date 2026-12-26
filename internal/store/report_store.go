@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 
+	"prism/internal/auth"
 	"prism/internal/db/sqlcgen"
 	"prism/internal/dsl"
 	"prism/internal/models"
@@ -29,17 +30,44 @@ func NewReportStore(db sqlcgen.DBTX) *ReportStore {
 	return &ReportStore{q: sqlcgen.New(db)}
 }
 
-// GetByID загружает отчёт по внутреннему идентификатору.
+// GetByID читает карточку бота. Без прав на описание доступны только поля запуска.
 func (s *ReportStore) GetByID(
 	ctx context.Context,
 	id pgtype.UUID,
 ) (*models.Report, error) {
-	row, err := s.q.GetReportRowByID(ctx, id)
+	actor, ok := auth.PrincipalFrom(ctx)
+	if !ok {
+		return nil, auth.ErrInvalidCredentials
+	}
+
+	row, err := s.q.GetBotReport(
+		ctx,
+		sqlcgen.GetBotReportParams{
+			ID:        id,
+			AccountID: pgtype.UUID{Bytes: actor.AccountID, Valid: true},
+		},
+	)
 	if err != nil {
 		return nil, translateNoRows(err)
 	}
 
-	return s.assemble(ctx, row)
+	if row.FullAccess {
+		return s.assemble(ctx, row.Report)
+	}
+
+	def, err := dsl.Parse(row.Report.Dsl)
+	if err != nil {
+		return nil, fmt.Errorf("read bot report: %w", err)
+	}
+
+	return &models.Report{
+		ID:            id.Bytes,
+		Name:          row.Report.Name,
+		Title:         def.Title,
+		Revision:      row.Report.Revision,
+		DSLUsesPeriod: def.UsesPeriod,
+		Active:        row.Report.Active,
+	}, nil
 }
 
 // LoadPaged загружает страницу отчётов, доступных учётке Telegram.

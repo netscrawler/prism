@@ -91,7 +91,13 @@ func (s *RuleStore) List(
 			q := sqlcgen.New(tx)
 
 			rows, err := q.ListAlertRules(ctx, sqlcgen.ListAlertRulesParams{
-				Q: search, Enabled: enabled, Limit: limit, Offset: offset,
+				Actor: ruleActor(
+					ctx,
+				),
+				Q:       search,
+				Enabled: enabled,
+				Limit:   limit,
+				Offset:  offset,
 			})
 			if err != nil {
 				return fmt.Errorf("list alert rules: %w", err)
@@ -106,7 +112,7 @@ func (s *RuleStore) List(
 			}
 
 			total, err = q.CountAlertRules(ctx, sqlcgen.CountAlertRulesParams{
-				Q: search, Enabled: enabled,
+				Actor: ruleActor(ctx), Q: search, Enabled: enabled,
 			})
 			if err != nil {
 				return fmt.Errorf("count alert rules: %w", err)
@@ -120,7 +126,8 @@ func (s *RuleStore) List(
 }
 
 func (s *RuleStore) Get(ctx context.Context, id uuid.UUID) (Rule, error) {
-	row, err := sqlcgen.New(s.pool).GetAlertRule(ctx, dbRuleID(id))
+	row, err := sqlcgen.New(s.pool).
+		GetAlertRule(ctx, sqlcgen.GetAlertRuleParams{ID: dbRuleID(id), Actor: ruleActor(ctx)})
 	if err != nil {
 		return Rule{}, ruleReadError(err)
 	}
@@ -147,7 +154,7 @@ func (s *RuleStore) Delete(ctx context.Context, id uuid.UUID) error {
 		RuleObjectType+".delete",
 		id,
 		func(q *sqlcgen.Queries, event *audit.Event) error {
-			row, err := q.LockAlertRule(ctx, dbRuleID(id))
+			row, err := lockVisibleRule(ctx, q, id)
 			if err != nil {
 				return ruleReadError(err)
 			}
@@ -187,7 +194,7 @@ func (s *RuleStore) save(
 			var before *Rule
 
 			if revision != nil {
-				row, err := q.LockAlertRule(ctx, dbRuleID(id))
+				row, err := lockVisibleRule(ctx, q, id)
 				if err != nil {
 					return ruleReadError(err)
 				}
@@ -329,4 +336,40 @@ func ruleReadError(err error) error {
 	}
 
 	return fmt.Errorf("read alert rule: %w", err)
+}
+
+func ruleActor(ctx context.Context) pgtype.UUID {
+	p, _ := auth.PrincipalFrom(ctx)
+
+	return dbRuleID(p.AccountID)
+}
+
+func lockVisibleRule(
+	ctx context.Context,
+	q *sqlcgen.Queries,
+	id uuid.UUID,
+) (sqlcgen.LockAlertRuleRow, error) {
+	row, err := q.LockAlertRule(ctx, dbRuleID(id))
+	if err != nil || row.AlertRule.ScopeKind != reportScope {
+		return row, err
+	}
+
+	_, err = q.LockAlertScopeReports(ctx, row.AlertRule.ScopeIds)
+	if err != nil {
+		return row, err
+	}
+
+	// Для администратора сохраняем возможность удалить правило с исчезнувшим отчётом.
+	visible, err := q.AlertReportsVisible(
+		ctx,
+		sqlcgen.AlertReportsVisibleParams{
+			Actor: ruleActor(ctx),
+			Ids:   row.AlertRule.ScopeIds,
+		},
+	)
+	if err == nil && !visible {
+		return row, pgx.ErrNoRows
+	}
+
+	return row, err
 }

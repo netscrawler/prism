@@ -13,8 +13,8 @@ import (
 
 const countBotReports = `-- name: CountBotReports :one
 select count(*) from reports
-where not archived and ($1::boolean or
-    report_visible_to(id, active, archived, all_access, $2::uuid))
+where not archived and (active or ($1::boolean and (report_permissions(id,$2::uuid) & 5)=5))
+  and (report_permissions(id,$2::uuid) & 2)<>0
 `
 
 type CountBotReportsParams struct {
@@ -30,8 +30,8 @@ func (q *Queries) CountBotReports(ctx context.Context, arg CountBotReportsParams
 }
 
 const createReportDSL = `-- name: CreateReportDSL :one
-insert into reports (id, name, dsl, active, updated_by_id, updated_by_login)
-values ($1, $2, $3, $4, $5, coalesce($6::text, 'ctl'))
+insert into reports (id, name, dsl, active, creator_id, owner_id, updated_by_id, updated_by_login)
+values ($1, $2, $3, $4, $5, $5, $5, coalesce($6::text, 'ctl'))
 on conflict (name) do nothing returning id
 `
 
@@ -59,7 +59,7 @@ func (q *Queries) CreateReportDSL(ctx context.Context, arg CreateReportDSLParams
 }
 
 const getAnyReportRowByName = `-- name: GetAnyReportRowByName :one
-select id, name, dsl, active, archived, revision, updated_at, updated_by_id, updated_by_login, all_access from reports where name = $1 and not archived
+select id, name, dsl, active, archived, revision, updated_at, updated_by_id, updated_by_login, creator_id, owner_id, owner_mask, group_mask, everyone_mask from reports where name = $1 and not archived
 `
 
 func (q *Queries) GetAnyReportRowByName(ctx context.Context, name string) (Report, error) {
@@ -75,7 +75,52 @@ func (q *Queries) GetAnyReportRowByName(ctx context.Context, name string) (Repor
 		&i.UpdatedAt,
 		&i.UpdatedByID,
 		&i.UpdatedByLogin,
-		&i.AllAccess,
+		&i.CreatorID,
+		&i.OwnerID,
+		&i.OwnerMask,
+		&i.GroupMask,
+		&i.EveryoneMask,
+	)
+	return i, err
+}
+
+const getBotReport = `-- name: GetBotReport :one
+select r.id, r.name, r.dsl, r.active, r.archived, r.revision, r.updated_at, r.updated_by_id, r.updated_by_login, r.creator_id, r.owner_id, r.owner_mask, r.group_mask, r.everyone_mask, (report_permissions(r.id,$1::uuid) & 5 = 5)::boolean as full_access
+from reports r
+where r.id=$2 and not r.archived
+  and (r.active or (report_permissions(r.id,$1::uuid) & 5)=5)
+  and (report_permissions(r.id,$1::uuid) & 2)<>0
+`
+
+type GetBotReportParams struct {
+	AccountID pgtype.UUID
+	ID        pgtype.UUID
+}
+
+type GetBotReportRow struct {
+	Report     Report
+	FullAccess bool
+}
+
+func (q *Queries) GetBotReport(ctx context.Context, arg GetBotReportParams) (GetBotReportRow, error) {
+	row := q.db.QueryRow(ctx, getBotReport, arg.AccountID, arg.ID)
+	var i GetBotReportRow
+	err := row.Scan(
+		&i.Report.ID,
+		&i.Report.Name,
+		&i.Report.Dsl,
+		&i.Report.Active,
+		&i.Report.Archived,
+		&i.Report.Revision,
+		&i.Report.UpdatedAt,
+		&i.Report.UpdatedByID,
+		&i.Report.UpdatedByLogin,
+		&i.Report.CreatorID,
+		&i.Report.OwnerID,
+		&i.Report.OwnerMask,
+		&i.Report.GroupMask,
+		&i.Report.EveryoneMask,
+		&i.FullAccess,
 	)
 	return i, err
 }
@@ -83,9 +128,9 @@ func (q *Queries) GetAnyReportRowByName(ctx context.Context, name string) (Repor
 const getBotReportForPeriod = `-- name: GetBotReportForPeriod :one
 select revision, dsl from reports
 where id = $1::uuid and not archived
-  and (active or $2::boolean)
-  and ($3::boolean or
-       report_visible_to(id, active, archived, all_access, $4::uuid))
+  and (active or ($2::boolean and $3::boolean
+       and (report_permissions(id,$4::uuid) & 5)=5))
+  and (report_permissions(id,$4::uuid) & 2)<>0
 `
 
 type GetBotReportForPeriodParams struct {
@@ -136,7 +181,7 @@ func (q *Queries) GetPublicLinkByHash(ctx context.Context, tokenHash []byte) (Pu
 }
 
 const getReportRowByID = `-- name: GetReportRowByID :one
-select id, name, dsl, active, archived, revision, updated_at, updated_by_id, updated_by_login, all_access from reports where id = $1 and not archived
+select id, name, dsl, active, archived, revision, updated_at, updated_by_id, updated_by_login, creator_id, owner_id, owner_mask, group_mask, everyone_mask from reports where id = $1 and not archived
 `
 
 func (q *Queries) GetReportRowByID(ctx context.Context, id pgtype.UUID) (Report, error) {
@@ -152,7 +197,11 @@ func (q *Queries) GetReportRowByID(ctx context.Context, id pgtype.UUID) (Report,
 		&i.UpdatedAt,
 		&i.UpdatedByID,
 		&i.UpdatedByLogin,
-		&i.AllAccess,
+		&i.CreatorID,
+		&i.OwnerID,
+		&i.OwnerMask,
+		&i.GroupMask,
+		&i.EveryoneMask,
 	)
 	return i, err
 }
@@ -189,8 +238,8 @@ const listBotReports = `-- name: ListBotReports :many
 select id, name, revision, coalesce(report_dsl_for_queries(dsl)->>'title', '')::text as title,
        coalesce((report_dsl_for_queries(dsl)->>'uses_period')::boolean, true)::boolean as uses_period
 from reports
-where not archived and ($1::boolean or
-    report_visible_to(id, active, archived, all_access, $2::uuid))
+where not archived and (active or ($1::boolean and (report_permissions(id,$2::uuid) & 5)=5))
+  and (report_permissions(id,$2::uuid) & 2)<>0
 order by name limit $4 offset $3::bigint
 `
 
@@ -285,9 +334,14 @@ select p.id, p.author_id, p.author_login, p.created_at, p.expires_at, p.revoked_
            else 'active'
        end)::text as status
 from public_links p left join reports r on r.id = p.report_id
-where p.report_id = $1
+where p.report_id = $1::uuid and report_manager(r.id,$2::uuid)
 order by p.created_at desc, p.id
 `
+
+type ListManagedPublicLinksParams struct {
+	ReportID pgtype.UUID
+	Actor    pgtype.UUID
+}
 
 type ListManagedPublicLinksRow struct {
 	ID          pgtype.UUID
@@ -299,8 +353,8 @@ type ListManagedPublicLinksRow struct {
 	Status      string
 }
 
-func (q *Queries) ListManagedPublicLinks(ctx context.Context, reportID pgtype.UUID) ([]ListManagedPublicLinksRow, error) {
-	rows, err := q.db.Query(ctx, listManagedPublicLinks, reportID)
+func (q *Queries) ListManagedPublicLinks(ctx context.Context, arg ListManagedPublicLinksParams) ([]ListManagedPublicLinksRow, error) {
+	rows, err := q.db.Query(ctx, listManagedPublicLinks, arg.ReportID, arg.Actor)
 	if err != nil {
 		return nil, err
 	}
@@ -451,14 +505,21 @@ func (q *Queries) ListReportLinkedCrons(ctx context.Context, name string) ([]Lis
 }
 
 const lockManagedPublicLink = `-- name: LockManagedPublicLink :one
-select revoked_at from public_links where id = $1 for update
+select p.revoked_at, r.id as report_id from public_links p
+join reports r on r.id = p.report_id
+where p.id = $1 for update of r, p
 `
 
-func (q *Queries) LockManagedPublicLink(ctx context.Context, id pgtype.UUID) (pgtype.Timestamptz, error) {
+type LockManagedPublicLinkRow struct {
+	RevokedAt pgtype.Timestamptz
+	ReportID  pgtype.UUID
+}
+
+func (q *Queries) LockManagedPublicLink(ctx context.Context, id pgtype.UUID) (LockManagedPublicLinkRow, error) {
 	row := q.db.QueryRow(ctx, lockManagedPublicLink, id)
-	var revoked_at pgtype.Timestamptz
-	err := row.Scan(&revoked_at)
-	return revoked_at, err
+	var i LockManagedPublicLinkRow
+	err := row.Scan(&i.RevokedAt, &i.ReportID)
+	return i, err
 }
 
 const lockPublicLinkForGeneration = `-- name: LockPublicLinkForGeneration :one

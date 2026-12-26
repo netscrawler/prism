@@ -738,8 +738,9 @@ func checkScriptAccess(t *testing.T, f scriptHTTPFixture) {
 	t.Helper()
 
 	owner, token := f.account(t, auth.RoleEditor)
-	admin, other := f.account(t, auth.RoleAdmin)
+	member, other := f.account(t, auth.RoleEditor)
 	second, secondToken := f.account(t, auth.RoleAdmin)
+	_, outsider := f.account(t, auth.RoleEditor)
 	viewer, viewerToken := f.account(t, auth.RoleViewer)
 	created := f.call(
 		t,
@@ -769,7 +770,7 @@ func checkScriptAccess(t *testing.T, f scriptHTTPFixture) {
 	_, err = f.pool.Exec(
 		t.Context(),
 		"insert into account_groups values ($1,$2)",
-		admin,
+		member,
 		group,
 	)
 	require.NoError(t, err)
@@ -791,7 +792,9 @@ func checkScriptAccess(t *testing.T, f scriptHTTPFixture) {
 	require.Contains(t, initial.Body.String(), `"group_ids":[]`)
 	f.call(t, viewerToken, http.MethodGet, access, "", "", http.StatusForbidden)
 
-	for _, who := range []string{other, secondToken} {
+	require.Equal(t, aclTag, read(secondToken).Header().Get(httplib.HeaderETag))
+
+	for _, who := range []string{other, outsider} {
 		for _, suffix := range []string{"", "/access", "/versions", "/versions/1", "/diff?from=1&to=1"} {
 			hidden := f.call(
 				t,
@@ -891,7 +894,7 @@ func checkScriptAccess(t *testing.T, f scriptHTTPFixture) {
 
 	secondTag := updated.Header().Get(httplib.HeaderETag)
 
-	put(token, input(second, ""), next, http.StatusNoContent)
+	put(secondToken, input(second, ""), next, http.StatusNoContent)
 
 	lost := put(token, body, next, http.StatusNotFound)
 	require.Empty(t, lost.Header().Get(httplib.HeaderETag))
@@ -948,7 +951,7 @@ func checkScriptAccess(t *testing.T, f scriptHTTPFixture) {
 
 	err = f.pool.QueryRow(t.Context(), `
  select count(*) from audit_events where action='script.access' and result='success'
- and actor_id=$1 and details->>'owner_id'=$2`, owner, second.String()).Scan(&count)
+ and actor_id=$1 and details->>'owner_id'=$2`, second, second.String()).Scan(&count)
 	require.NoError(t, err)
 	require.Equal(t, 1, count)
 	f.call(

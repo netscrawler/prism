@@ -203,10 +203,10 @@ func TestViewStatusDoesNotEnqueue(t *testing.T) {
 		http.StatusConflict,
 		"view_revision_changed",
 	)
-	exec(`update reports set all_access=false where id=$1`, report)
+	exec(`update reports set everyone_mask=0 where id=$1`, report)
 	checkError(ready.WaitID, http.StatusNotFound, "not_found")
 	exec(
-		`update reports set all_access=true, revision=revision-1 where id=$1`,
+		`update reports set everyone_mask=7, revision=revision-1 where id=$1`,
 		report,
 	)
 	exec(
@@ -217,6 +217,20 @@ func TestViewStatusDoesNotEnqueue(t *testing.T) {
 	exec(`delete from live_results where run_id=$1`, ready.RunID)
 	checkError(ready.WaitID, http.StatusNotFound, "not_found")
 	require.Equal(t, 5, f.viewCount(t))
+
+	// При одном использовании у каждого автора отдельный расчёт даже с одинаковыми фильтрами.
+	exec(`update reports set everyone_mask=2 where id=$1`, report)
+
+	private := start(base, viewer)
+	repeat := start(base, viewer)
+	independent := start(base, owner)
+
+	require.NotEqual(t, uuid.Nil, private.RunID)
+	require.Equal(t, private.RunID, repeat.RunID)
+	require.NotEqual(t, uuid.Nil, independent.RunID)
+	require.NotEqual(t, private.RunID, independent.RunID)
+	require.Equal(t, 7, f.viewCount(t))
+	checkError(independent.WaitID, http.StatusNotFound, "not_found")
 	t.Run("options", checkOptionsStatus)
 }
 

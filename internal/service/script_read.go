@@ -14,7 +14,6 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgtype"
 )
 
 // Script содержит публичный UUID, ревизию, код и места использования.
@@ -24,10 +23,10 @@ type Script struct {
 	Code     string
 	Revision int64
 	Usage    []deps.ScriptUsage
-	Actions  auth.ScriptActions
+	Actions  auth.ObjectActions
 }
 
-func scriptView(row sqlcgen.LuaScript, actions auth.ScriptActions) Script {
+func scriptView(row sqlcgen.LuaScript, actions auth.ObjectActions) Script {
 	return Script{
 		ID:       uuid.UUID(row.PublicID.Bytes),
 		Name:     row.Name,
@@ -35,16 +34,6 @@ func scriptView(row sqlcgen.LuaScript, actions auth.ScriptActions) Script {
 		Revision: row.Revision,
 		Actions:  actions,
 	}
-}
-
-func scriptUUID(id uuid.UUID) pgtype.UUID {
-	return pgtype.UUID{Bytes: id, Valid: true}
-}
-
-func scriptActor(ctx context.Context) pgtype.UUID {
-	principal, _ := auth.PrincipalFrom(ctx)
-
-	return scriptUUID(principal.AccountID)
 }
 
 func checkScriptRead(ctx context.Context) error {
@@ -73,7 +62,7 @@ func (m *ScriptManager) List(
 
 	total, err := m.q.CountScripts(
 		ctx,
-		sqlcgen.CountScriptsParams{Q: query, Actor: scriptActor(ctx)},
+		sqlcgen.CountScriptsParams{Q: query, Actor: accessActor(ctx)},
 	)
 	if err != nil {
 		return nil, 0, fmt.Errorf("count scripts: %w", err)
@@ -82,7 +71,7 @@ func (m *ScriptManager) List(
 	rows, err := m.q.ListScripts(
 		ctx,
 		sqlcgen.ListScriptsParams{
-			Actor:  scriptActor(ctx),
+			Actor:  accessActor(ctx),
 			Q:      query,
 			Limit:  limit,
 			Offset: offset,
@@ -102,7 +91,7 @@ func (m *ScriptManager) List(
 		names[i] = row.Name
 	}
 
-	usages, err := deps.ReportsUsingScript(ctx, m.q, names)
+	usages, _, err := deps.ReportsUsingScript(ctx, m.q, names)
 	if err != nil {
 		return nil, 0, err
 	}
@@ -115,7 +104,7 @@ func (m *ScriptManager) List(
 			Name:     row.Name,
 			Revision: row.Revision,
 			Usage:    usages[row.Name],
-			Actions:  auth.NewScriptActions(row.Mask, row.IsOwner),
+			Actions:  auth.NewObjectActions(row.Mask, row.CanManage),
 		})
 	}
 
@@ -131,8 +120,8 @@ func (m *ScriptManager) Get(ctx context.Context, id uuid.UUID) (Script, error) {
 	row, err := m.q.GetScript(
 		ctx,
 		sqlcgen.GetScriptParams{
-			PublicID: scriptUUID(id),
-			Actor:    scriptActor(ctx),
+			PublicID: accessUUID(id),
+			Actor:    accessActor(ctx),
 		},
 	)
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -143,7 +132,7 @@ func (m *ScriptManager) Get(ctx context.Context, id uuid.UUID) (Script, error) {
 		return Script{}, fmt.Errorf("get script: %w", err)
 	}
 
-	usages, err := deps.ReportsUsingScript(
+	usages, _, err := deps.ReportsUsingScript(
 		ctx,
 		m.q,
 		[]string{row.LuaScript.Name},
@@ -154,7 +143,7 @@ func (m *ScriptManager) Get(ctx context.Context, id uuid.UUID) (Script, error) {
 
 	result := scriptView(
 		row.LuaScript,
-		auth.NewScriptActions(row.Mask, row.IsOwner),
+		auth.NewObjectActions(row.Mask, row.CanManage),
 	)
 
 	result.Usage = usages[result.Name]
@@ -170,13 +159,13 @@ func (m *ScriptManager) ListVersions(
 		return nil, 0, err
 	}
 
-	scriptID := scriptUUID(id)
+	scriptID := accessUUID(id)
 
 	total, err := m.q.CountScriptVersions(
 		ctx,
 		sqlcgen.CountScriptVersionsParams{
 			PublicID: scriptID,
-			Actor:    scriptActor(ctx),
+			Actor:    accessActor(ctx),
 		},
 	)
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -189,7 +178,7 @@ func (m *ScriptManager) ListVersions(
 
 	rows, err := m.q.ListScriptVersions(ctx, sqlcgen.ListScriptVersionsParams{
 		PublicID: scriptID,
-		Actor:    scriptActor(ctx),
+		Actor:    accessActor(ctx),
 		Limit:    limit,
 		Offset:   offset,
 	})
@@ -219,9 +208,9 @@ func readScriptVersion(
 	row, err := q.GetScriptVersion(
 		ctx,
 		sqlcgen.GetScriptVersionParams{
-			PublicID: scriptUUID(id),
+			PublicID: accessUUID(id),
 			Version:  version,
-			Actor:    scriptActor(ctx),
+			Actor:    accessActor(ctx),
 		},
 	)
 	if errors.Is(err, pgx.ErrNoRows) {

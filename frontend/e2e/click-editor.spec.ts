@@ -1,3 +1,4 @@
+import { ownerRights } from './report-rights';
 import { expect, test, type Page } from '@playwright/test';
 import { contracts, openEditor } from './contracts';
 
@@ -78,6 +79,7 @@ test('@F25 фильтр учитывает типы, переход хранит
     active: true,
     all: false,
     groups: [],
+    ...ownerRights,
     updated_at: '2026-01-01T00:00:00Z',
   };
   await page.route(/\/api\/v1\/reports\?/, (r) =>
@@ -98,6 +100,7 @@ test('@F25 фильтр учитывает типы, переход хранит
         revision: 1,
         active: false,
         archived: false,
+        ...ownerRights,
         dsl: {
           name: 'Detail',
           title: 'Детали',

@@ -1,3 +1,4 @@
+import { ownerRights, readerRights } from './report-rights';
 import { expect, test, type Page, type Request } from '@playwright/test';
 
 const me = {
@@ -20,6 +21,7 @@ const report = {
   name: 'sales',
   title: 'Продажи',
   active: true,
+  ...readerRights,
   uses_period: false,
   live_enabled: false,
   parameters: [],
@@ -276,6 +278,7 @@ for (const archived of [false, true]) {
           revision: 1,
           archived,
           active: archived,
+          ...ownerRights,
           dsl: { name: report.name, title: report.title, active: archived, nodes },
         },
       }),

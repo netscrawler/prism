@@ -1,3 +1,4 @@
+import { ownerRights } from './report-rights';
 import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { expect, test, type Page } from '@playwright/test';
@@ -6,6 +7,8 @@ import { contracts } from './contracts';
 const id = '00000000-0000-4000-8000-000000000002';
 const path = '/reports/' + id;
 const api = '/api/v1' + path;
+const view = 'Все пользователи · Просматривать';
+const none = { view: false, use: false, edit: false };
 const token = 'A'.repeat(43);
 const url = '/api/v1/public/report/' + token;
 const downloads = ['pdf', 'csv'].map((format) => ({ format, url: url + '?download=' + format }));
@@ -28,12 +31,20 @@ async function setup(page: Page, publish = false) {
   const writes: string[] = [];
   const report = {
     id,
+    ...ownerRights,
     dsl: { schema_version: 2, name: 'Sales', title: 'Продажи', active: true, nodes: [] },
     active: true,
     archived: false,
     version: 3,
     revision: 7,
-    access: { all: true, groups: groups.slice(0, 2).map((g) => g.id) },
+    access: {
+      owner_id: id,
+      owner: { view: true, use: true, edit: true },
+      everyone: { ...none, view: true },
+      groups: none,
+      group_ids: groups.slice(0, 2).map((g) => g.id),
+    },
+    available_groups: groups,
   };
   await page.route('**/api/v1/auth/me', (r) =>
     r.fulfill({
@@ -53,7 +64,20 @@ async function setup(page: Page, publish = false) {
       },
     }),
   );
-  await page.route('**/api/v1/groups', (r) => r.fulfill({ json: { items: groups } }));
+  await page.route('**' + api + '/access', (r) =>
+    r.fulfill({
+      json: {
+        ...report.access,
+        revision: report.revision,
+        available_groups: report.available_groups,
+        available_owners: [
+          { id, name: 'Анна' },
+          { id: groups[0]!.id, name: 'Иван' },
+        ],
+      },
+      headers: { ETag: '"report:' + id + ':' + report.revision + '"' },
+    }),
+  );
   await page.route('**' + api, (r) =>
     r.fulfill({ json: report, headers: { ETag: '"report:' + id + ':' + report.revision + '"' } }),
   );
@@ -69,24 +93,26 @@ test('@F30 редактор меняет группы при all=true и отз�
 }) => {
   const { report, writes } = await setup(page);
   await page.route('**' + api + '/access', (r) => {
+    if (r.request().method() === 'GET') return r.fallback();
     expect(r.request().headers()['if-match']).toBe('"report:' + id + ':7"');
     expect(r.request().headers()['x-csrf-token']).toBe('csrf');
     expect(r.request().postDataJSON()).toEqual({
-      all: true,
-      groups: [groups[0]!.id, groups[2]!.id],
+      ...report.access,
+      group_ids: [groups[0]!.id, groups[2]!.id],
     });
     report.access = r.request().postDataJSON();
     report.revision++;
-    return r.fulfill({ json: report, headers: { ETag: '"report:' + id + ':8"' } });
+    return r.fulfill({ status: 204 });
   });
   await page.goto(path + '/access');
   await page.getByLabel('Склад').uncheck();
   await page.getByLabel('Бухгалтерия').check();
   await page.getByRole('button', { name: 'Сохранить доступ' }).click();
   await expect(page.getByRole('button', { name: 'Сохранить доступ' })).toBeDisabled();
-  await page.getByLabel('Для всех').uncheck();
+  await page.getByLabel(view).uncheck();
   await expect(page.getByText(/вернуть/i)).toBeVisible();
   await page.getByRole('link', { name: 'Публичные ссылки' }).click();
+  await page.getByRole('button', { name: 'Уйти без сохранения' }).click();
   await expect(page.getByRole('button', { name: 'Создать ссылку' })).toHaveCount(0);
   await page.route('**/api/v1/links/' + id, (r) => r.fulfill({ status: 204 }));
   await page.getByRole('button', { name: 'Отозвать' }).click();
@@ -107,19 +133,22 @@ test('@F40 после возврата фокуса удалённая груп�
   await page.getByLabel('Склад').uncheck();
   await page.getByLabel('Бухгалтерия').check();
 
-  await page.route('**/api/v1/groups', (r) => r.fulfill({ json: { items: [groups[1]] } }));
-  const refreshed = page.waitForResponse('**/api/v1/groups');
+  report.available_groups = groups.slice(0, 2);
+  const refreshed = page.waitForResponse('**' + api + '/access');
   await page.evaluate(() => window.dispatchEvent(new Event('focus')));
   await refreshed;
-  await expect(page.getByLabel(groups[0]!.id)).toBeChecked();
+  await expect(page.getByLabel('Продажи', { exact: true })).toBeChecked();
   await expect(page.getByLabel('Склад')).not.toBeChecked();
   await expect(page.getByRole('main')).not.toContainText(groups[2]!.id);
+  await expect(page.getByRole('button', { name: 'Сохранить доступ' })).toBeDisabled();
+  await page.getByLabel('Недоступная группа № 1').click();
   await page.route('**' + api + '/access', (r) => {
+    if (r.request().method() === 'GET') return r.fallback();
     expect(r.request().headers()['if-match']).toBe('"report:' + id + ':7"');
-    expect(r.request().postDataJSON()).toEqual({ all: true, groups: [groups[0]!.id] });
+    expect(r.request().postDataJSON()).toEqual({ ...report.access, group_ids: [groups[0]!.id] });
     report.access = r.request().postDataJSON();
     report.revision++;
-    return r.fulfill({ json: report, headers: { ETag: '"report:' + id + ':8"' } });
+    return r.fulfill({ status: 204 });
   });
   await page.getByRole('button', { name: 'Сохранить доступ' }).click();
   await expect(page.getByText('Доступ сохранён.')).toBeVisible();
@@ -259,7 +288,8 @@ test('@F30 конфликт сохраняет выбор, снятый друг
 }) => {
   const { report, writes } = await setup(page);
   await page.route('**' + api + '/access', (r) => {
-    report.access.all = false;
+    if (r.request().method() === 'GET') return r.fallback();
+    report.access.everyone.view = false;
     report.revision++;
     return r.fulfill({ status: 409, json: { error: 'version_conflict' } });
   });
@@ -267,12 +297,13 @@ test('@F30 конфликт сохраняет выбор, снятый друг
   await page.getByLabel('Склад').uncheck();
   await page.getByRole('button', { name: 'Сохранить доступ' }).click();
   await expect(page.getByText(/Конфликт ревизий/)).toBeVisible();
+  await expect(page.getByText('Мой вариант').first()).toBeVisible();
+  await page.getByLabel('Вариант · Группы').selectOption('local');
+  await page.getByRole('button', { name: 'Применить перенос' }).click();
   await expect(page.getByLabel('Склад')).not.toBeChecked();
-  const accept = page.getByRole('button', { name: 'Перенести изменения' });
-  await expect(accept).toBeDisabled();
-  await page.getByLabel('Для всех').uncheck();
-  await expect(page.getByLabel('Для всех')).toBeDisabled();
-  await accept.click();
+  await expect(page.getByLabel(view)).toBeDisabled();
+  await expect(page.getByLabel(view)).not.toBeChecked();
+  expect(report.access.group_ids).toHaveLength(2);
   expect(writes).toEqual(['PUT ' + api + '/access']);
 });
 
@@ -286,19 +317,23 @@ for (const initial of [true, false]) {
       const wait = new Promise<void>((resolve) => {
         finish = resolve;
       });
-      report.access.all = initial;
+      report.access.everyone.view = initial;
       await page.route('**' + api + '/access', async (r) => {
+        if (r.request().method() === 'GET') return r.fallback();
         if (initial) await wait;
-        expect(r.request().postDataJSON()).toEqual({ ...report.access, all: !initial });
-        report.access.all = !initial;
+        expect(r.request().postDataJSON()).toEqual({
+          ...report.access,
+          everyone: { ...none, view: !initial },
+        });
+        report.access.everyone.view = !initial;
         report.revision++;
-        return r.fulfill({ json: report, headers: { ETag: '"report:' + id + ':8"' } });
+        return r.fulfill({ status: 204 });
       });
       await page.goto(path + '/edit');
       const title = page.getByLabel('Заголовок', { exact: true });
       await title.fill('Черновик');
       await page.getByRole('link', { name: 'Доступ', exact: true }).click();
-      await page.getByLabel('Для всех').click();
+      await page.getByLabel(view).click();
       await page.getByRole('button', { name: 'Сохранить доступ' }).click();
       if (!initial) {
         await expect(page.getByText('Доступ сохранён.')).toBeVisible();
@@ -306,6 +341,7 @@ for (const initial of [true, false]) {
       }
       await page.getByRole('link', { name: 'В редактор' }).click();
       if (initial) {
+        await page.getByRole('button', { name: 'Уйти без сохранения' }).click();
         await expect(title).toHaveValue('Черновик');
         const refreshed = page.waitForResponse((r) => r.url().endsWith(api));
         finish();
@@ -440,3 +476,89 @@ if (fixtures) {
     }
   });
 }
+
+test('@G10 №106–107 итог учитывает общие права, переход защищён до сохранения', async ({
+  page,
+}) => {
+  const { report, writes } = await setup(page, true);
+  await page.route('**' + api + '/access', (r) => {
+    if (r.request().method() === 'GET') return r.fallback();
+    report.access = r.request().postDataJSON();
+    report.revision++;
+    return r.fulfill({ status: 204 });
+  });
+  await page.goto(path + '/links');
+  await page.getByRole('link', { name: 'Доступ', exact: true }).click();
+  await page.getByLabel('Выбранные группы · Использовать').check();
+  await expect(page.getByText(/Просмотр остаётся у всех/)).toBeVisible();
+  await expect(page.locator('dd').nth(1)).toHaveText('Просмотр результата · Запуск');
+  await expect(page.getByText('Изменения доступа ещё не действуют.')).toBeVisible();
+  for (const name of ['Публичные ссылки', 'К каталогу', 'Назад']) {
+    if (name === 'Назад') await page.goBack();
+    else await page.getByRole('link', { name }).click();
+    await page.getByRole('button', { name: 'Остаться' }).click();
+    await expect(page.getByLabel('Выбранные группы · Использовать')).toBeChecked();
+  }
+  expect(writes).toEqual([]);
+  await page.getByLabel(view).uncheck();
+  await expect(page.locator('dd').nth(1)).toHaveText('Запуск и свой результат');
+  await page.getByRole('link', { name: 'К каталогу' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Сохранить доступ' }).click();
+  await expect(page.getByText('Доступ сохранён.')).toBeVisible();
+  expect(report.access.everyone.view).toBe(false);
+  expect(report.access.groups.use).toBe(true);
+});
+
+test('@G10 при передаче отчёта бывший владелец теряет управление', async ({ page }) => {
+  const { report, writes } = await setup(page);
+  await page.route('**' + api + '/access', (r) => {
+    if (r.request().method() === 'GET') return r.fallback();
+    report.actions = { ...ownerRights.actions, manage: false };
+    return r.fulfill({ status: 204 });
+  });
+  await page.goto(path + '/access');
+  await page.getByRole('combobox', { name: 'Владелец' }).selectOption({ label: 'Иван' });
+  await page.getByRole('button', { name: 'Сохранить доступ' }).click();
+  await expect(page.getByRole('dialog')).toContainText('Иван');
+  expect(writes).toEqual([]);
+  await page.getByRole('button', { name: 'Передать отчёт' }).click();
+  await expect(page.getByText('Объект недоступен.')).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Публичные ссылки' })).toHaveCount(0);
+  expect(writes).toEqual(['PUT ' + api + '/access']);
+});
+
+test('@G10 закрытая форма не восстанавливается после позднего ответа при прежней роли', async ({
+  page,
+}) => {
+  const { report } = await setup(page);
+  let release!: () => void;
+  const wait = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  let requests = 0;
+  await page.route('**' + api + '/access', async (r) => {
+    requests++;
+    await wait;
+    return r.fallback();
+  });
+  await page.goto(path + '/access');
+  await expect.poll(() => requests).toBe(1);
+  report.actions = { ...ownerRights.actions, manage: false };
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await expect(page.getByText('Объект недоступен.')).toBeVisible();
+  release();
+  await expect(page.getByRole('main')).not.toContainText('Продажи');
+  await expect(page.getByRole('combobox')).toHaveCount(0);
+});
+
+test('@G10 отказ от правок не воскрешает их по Назад', async ({ page }) => {
+  const { writes } = await setup(page);
+  await page.goto(path + '/access');
+  await page.getByLabel(view).uncheck();
+  await page.getByRole('link', { name: 'Публичные ссылки' }).click();
+  await page.getByRole('button', { name: 'Уйти без сохранения' }).click();
+  await expect(page.getByRole('button', { name: 'Отозвать' })).toBeVisible();
+  await page.goBack();
+  await expect(page.getByLabel(view)).toBeChecked();
+  expect(writes).toEqual([]);
+});

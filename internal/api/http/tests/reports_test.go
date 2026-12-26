@@ -86,6 +86,10 @@ func TestReportDetail(t *testing.T) {
 					"updated_by_id",
 					"updated_by_login",
 					"all_access",
+					"mask",
+					"is_manager",
+					"group_names",
+					"groups_partial",
 					"viewer_visible",
 					"groups",
 					"desired_revision",
@@ -100,7 +104,7 @@ func TestReportDetail(t *testing.T) {
 						Time:  now,
 						Valid: true,
 					}, pgtype.UUID{}, "ctl",
-					false, tt.visible, []pgtype.UUID{}, int64(4), int64(3), "pending", int32(1),
+					false, map[bool]int32{true: 7, false: 3}[privileged], privileged, []string{}, false, tt.visible, []pgtype.UUID{}, int64(4), int64(3), "pending", int32(1),
 				),
 				)
 
@@ -122,7 +126,7 @@ func TestReportDetail(t *testing.T) {
 					rec.Header().Get(httplib.HeaderETag),
 				)
 				require.JSONEq(t, fmt.Sprintf(`{
-					"id":%q,"active":false,"dsl":%s,"version":1,"revision":7,"archived":true,
+					"actions":{"view":true,"use":true,"edit":true,"manage":true},"group_names":[],"groups_partial":false,"id":%q,"active":false,"dsl":%s,"version":1,"revision":7,"archived":true,
 					"updated_at":"2026-12-15T00:00:00Z","updated_by":{"id":null,"login":"ctl"},
 					"access":{"all":false,"groups":[]},
 					"scheduler":{"desired_revision":4,"applied_revision":3,"state":"pending"}
@@ -141,7 +145,7 @@ func TestReportDetail(t *testing.T) {
 			}
 
 			require.JSONEq(t, fmt.Sprintf(`{
-				"id":%q,"name":"usage","title":"Usage","active":true,"revision":7,"uses_period":true,
+				"actions":{"view":true,"use":true,"edit":false,"manage":false},"group_names":[],"groups_partial":false,"id":%q,"name":"usage","title":"Usage","active":true,"revision":7,"uses_period":true,
 				"default_period":"today","period_presets":["today","yesterday","week","month"],
 				%s
 				"parameters":[
@@ -172,9 +176,9 @@ func TestReportsList(t *testing.T) {
 		privileged bool
 		want       string
 	}{
-		{auth.RoleViewer, false, `{"id":%q,"name":"usage","title":"Usage","active":true,"uses_period":false}`},
+		{auth.RoleViewer, false, `{"actions":{"view":true,"use":true,"edit":false,"manage":false},"group_names":[],"groups_partial":false,"id":%q,"name":"usage","title":"Usage","active":true,"uses_period":false}`},
 		{auth.RoleAdmin, true, `{
-			"id":%q,"name":"usage","title":"Usage","active":true,"archived":false,
+			"actions":{"view":true,"use":true,"edit":true,"manage":true},"group_names":[],"groups_partial":false,"id":%q,"name":"usage","title":"Usage","active":true,"archived":false,
 			"all":true,"groups":[],"updated_at":"2026-12-15T00:00:00Z","last_run_status":null
 		}`},
 	} {
@@ -183,10 +187,10 @@ func TestReportsList(t *testing.T) {
 
 			h, pool := testReportsHandler(t)
 			pool.ExpectQuery("CountReports").
-				WithArgs(tt.privileged, pg(accountID), false, (*bool)(nil), groups, "usage").
+				WithArgs(pg(accountID), false, (*bool)(nil), groups, tt.privileged, "usage").
 				WillReturnRows(pgxmock.NewRows([]string{"count"}).AddRow(int64(3)))
 			pool.ExpectQuery("ListReports").
-				WithArgs(tt.privileged, pg(accountID), false, (*bool)(nil), groups, "usage", int64(2), int32(1)).
+				WithArgs(pg(accountID), tt.privileged, false, (*bool)(nil), groups, "usage", int64(2), int32(1)).
 				WillReturnRows(pgxmock.NewRows([]string{
 					"id",
 					"name",
@@ -195,11 +199,17 @@ func TestReportsList(t *testing.T) {
 					"active",
 					"archived",
 					"all_access",
+					"mask",
+					"is_manager",
+					"group_names",
+					"groups_partial",
 					"updated_at",
 					"groups",
 					"last_run_status",
 				}).AddRow(
-					pg(reportID), "usage", "Usage", false, true, false, true,
+					pg(
+						reportID,
+					), "usage", "Usage", false, true, false, true, map[bool]int32{true: 7, false: 3}[tt.privileged], tt.privileged, []string{}, false,
 					pgtype.Timestamptz{
 						Time:  now,
 						Valid: true,
@@ -235,10 +245,10 @@ func TestReportListFilter(t *testing.T) {
 	groups := []pgtype.UUID{pg(groupID)}
 	active := false
 	pool.ExpectQuery("CountReports").
-		WithArgs(true, pg(accountID), true, &active, groups, "").
+		WithArgs(pg(accountID), true, &active, groups, true, "").
 		WillReturnRows(pgxmock.NewRows([]string{"count"}).AddRow(int64(0)))
 	pool.ExpectQuery("ListReports").
-		WithArgs(true, pg(accountID), true, &active, groups, "", int64(2147483648), int32(50)).
+		WithArgs(pg(accountID), true, true, &active, groups, "", int64(2147483648), int32(50)).
 		WillReturnRows(pgxmock.NewRows([]string{"id"}))
 
 	req := testReportsRequest(

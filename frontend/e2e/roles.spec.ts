@@ -1,3 +1,4 @@
+import { ownerRights, readerRights } from './report-rights';
 import { avatar } from './account-menu';
 import { expect, test, type Page, type Route } from '@playwright/test';
 import type { Me } from '../src/shared/api';
@@ -31,11 +32,18 @@ for (const role of ['viewer', 'editor', 'admin']) {
   test('@R04 просмотр и рассылка без дополнительных прав · ' + role, async ({ page }) => {
     await session(page, role);
     const viewer = role === 'viewer';
-    const report = { name: 'sla', title: 'Контроль', active: true, uses_period: false };
+    const report = {
+      ...readerRights,
+      name: 'sla',
+      title: 'Контроль',
+      active: true,
+      uses_period: false,
+    };
     const full = {
       active: true,
       archived: false,
       groups: [],
+      ...ownerRights,
       all: true,
       updated_at: '2026-12-01T10:00:00Z',
     };
@@ -57,6 +65,7 @@ for (const role of ['viewer', 'editor', 'admin']) {
                 id,
                 active: true,
                 archived: false,
+                ...ownerRights,
                 dsl: {
                   ...report,
                   active: true,
@@ -121,6 +130,7 @@ for (const [role, permissions] of roles) {
             active: true,
             archived: false,
             access: { all: false, groups: [] },
+            ...ownerRights,
             dsl: { schema_version: 2, name: 'sla', title: 'SLA', active: true, nodes: [] },
           },
         });
@@ -313,7 +323,7 @@ test('@F43 понижение роли и снятие группы в друг�
   await page.route('**/api/v1/reports/*', (r) =>
     r.fulfill(
       user.role === 'editor'
-        ? { json: { id, active: true, archived: false, revision: 1, dsl } }
+        ? { json: { id, active: true, archived: false, ...ownerRights, revision: 1, dsl } }
         : {
             status: 404,
             json: {
@@ -367,7 +377,7 @@ test('@F43 медленный поиск не подменяет свежую в
   });
   let delayed: Route | undefined;
   const row = (title: string) => ({
-    items: [{ id, name: 'sla', title, active: true, uses_period: false }],
+    items: [{ ...readerRights, id, name: 'sla', title, active: true, uses_period: false }],
     total: 1,
   });
   await page.route('**/api/v1/reports?*', (route) => {

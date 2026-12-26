@@ -82,6 +82,15 @@ func (w *ReportWriter) CreatePublicLink(
 			return fmt.Errorf("lock report for public link: %w", err)
 		}
 
+		if _, policyErr := checkReportPolicy(
+			ctx,
+			q,
+			report.ID,
+			true,
+		); policyErr != nil {
+			return policyErr
+		}
+
 		if !report.Active || report.Archived {
 			return ErrPublicLinkInactiveReport
 		}
@@ -169,16 +178,22 @@ func (r *ReportReader) ListPublicLinks(
 		return nil, auth.ErrPermissionDenied
 	}
 
-	reportID := pgtype.UUID{Bytes: id, Valid: true}
-	if _, err := r.q.GetReportForValidation(ctx, reportID); err != nil {
-		if errors.Is(err, pgx.ErrNoRows) {
-			return nil, models.ErrNotFound
-		}
+	reportID := accessUUID(id)
 
-		return nil, fmt.Errorf("get linked report: %w", err)
+	ctx = auth.WithPrincipal(ctx, p)
+
+	if _, err := checkReportPolicy(
+		ctx,
+		r.q,
+		reportID,
+		true,
+	); err != nil {
+		return nil, err
 	}
 
-	return r.q.ListManagedPublicLinks(ctx, reportID)
+	return r.q.ListManagedPublicLinks(ctx, sqlcgen.ListManagedPublicLinksParams{
+		ReportID: reportID, Actor: accessActor(ctx),
+	})
 }
 
 // RevokePublicLink сохраняет время первого отзыва и записывает событие аудита.
@@ -196,7 +211,7 @@ func (w *ReportWriter) RevokePublicLink(
 		}
 
 		linkID := pgtype.UUID{Bytes: id, Valid: true}
-		revokedAt, err := q.LockManagedPublicLink(ctx, linkID)
+		link, err := q.LockManagedPublicLink(ctx, linkID)
 
 		if errors.Is(err, pgx.ErrNoRows) {
 			return models.ErrNotFound
@@ -206,7 +221,16 @@ func (w *ReportWriter) RevokePublicLink(
 			return fmt.Errorf("lock public link: %w", err)
 		}
 
-		if revokedAt.Valid {
+		if _, err := checkReportPolicy(
+			ctx,
+			q,
+			link.ReportID,
+			true,
+		); err != nil {
+			return err
+		}
+
+		if link.RevokedAt.Valid {
 			return nil
 		}
 

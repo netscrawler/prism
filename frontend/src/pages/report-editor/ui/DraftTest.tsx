@@ -1,7 +1,7 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { useLayoutEffect, useRef, useState } from 'react';
 import { Link, useLocation } from 'react-router';
-import type { Draft } from '../../../entities/report-draft';
+import { useDraft, type Draft } from '../../../entities/report-draft';
 import { useSession, useSessionState } from '../../../entities/session';
 import { Parameters, type ParameterDraft } from '../../../features/report-parameters';
 import { createSubmission } from '../../../features/submit-run';
@@ -35,6 +35,7 @@ type TestView = {
 
 export function DraftTest({ draft, disabled }: { draft: Draft; disabled: boolean }) {
   const me = useSession();
+  const { reload } = useDraft();
   const { version, state } = useSessionState();
   const { key } = useLocation();
   const client = useQueryClient();
@@ -127,6 +128,7 @@ export function DraftTest({ draft, disabled }: { draft: Draft; disabled: boolean
       const failure = cause as Failure;
       if (start && !unknown && failure.status && failure.status >= 400 && failure.status < 500)
         client.removeQueries({ queryKey: receipt, exact: true });
+      if (draft.base.id && (failure.status === 403 || failure.status === 404)) reload();
       setError(failure);
     } finally {
       if (!signal.aborted) setBusy(false);

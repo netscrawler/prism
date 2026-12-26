@@ -18,6 +18,7 @@ import (
 	"prism/internal/models"
 	"prism/internal/pipeline"
 	"prism/internal/runqueue"
+	"prism/internal/service"
 	"prism/internal/shareddelivery"
 	"prism/internal/testpostgres"
 
@@ -85,9 +86,9 @@ func TestPostgresRunDeliveryIntents(t *testing.T) {
 		{name: "test file", kind: models.RunKindTest, fileOnly: true, wantState: models.RunStatusSuccess},
 		{name: "test telegram", kind: models.RunKindTest, wantState: models.RunStatusSuccess, wantRows: 2},
 		{
-			name: "access revoked after send", kind: models.RunKindTelegram, stop: "revoke",
-			wantState: models.RunStatusPartial, wantCode: "report_unavailable", wantRows: 2,
-			wantAddresses: []string{"first"}, wantFailed: 1, wantFailedID: 11,
+			name: "access revoked after send", kind: models.RunKindManual, stop: "revoke",
+			wantState: models.RunStatusPartial, wantCode: "report_unavailable", wantRows: 3,
+			wantAddresses: []string{"first", "first"}, wantFailed: 1, wantFailedID: 12,
 		},
 		{
 			name: "database loses confirmation", kind: models.RunKindTelegram, stop: "database",
@@ -100,7 +101,7 @@ func TestPostgresRunDeliveryIntents(t *testing.T) {
 			id := uuid.New()
 			_, err := pool.Exec(
 				ctx,
-				"insert into runs(id, kind, state) values ($1, $2, 'running')",
+				"insert into runs(id, kind, state, report_id, author_id) values ($1, $2, 'running', $1, $1)",
 				id,
 				tt.kind,
 			)
@@ -142,6 +143,15 @@ func TestPostgresRunDeliveryIntents(t *testing.T) {
 					require.NoError(t, queryErr)
 					require.Equal(t, 1, pending)
 
+					if tt.stop == "revoke" && len(addresses) == len(files) {
+						_, revokeErr := pool.Exec(
+							ctx,
+							"update reports set everyone_mask=1 where id=$1",
+							id,
+						)
+						require.NoError(t, revokeErr)
+					}
+
 					if address == "fails" {
 						return errors.New("private upstream error")
 					}
@@ -181,13 +191,32 @@ func TestPostgresRunDeliveryIntents(t *testing.T) {
 			)
 			switch tt.stop {
 			case "revoke":
-				ctx = guard.WithCheck(ctx, func(context.Context) error {
-					if len(addresses) > 0 {
-						return models.ErrNotFound
-					}
+				_, err = pool.Exec(
+					ctx,
+					"insert into accounts(id,login,role,source) values ($1,'sender','editor','local')",
+					id,
+				)
+				require.NoError(t, err)
 
-					return nil
-				})
+				_, err = pool.Exec(
+					ctx,
+					"insert into reports(id,name,dsl,active,everyone_mask) values ($1,'dispatch','{}',true,2)",
+					id,
+				)
+				require.NoError(t, err)
+
+				key := pgtype.UUID{Bytes: id, Valid: true}
+				run := sqlcgen.Run{
+					ID:       key,
+					ReportID: key,
+					AuthorID: key,
+					Kind:     string(tt.kind),
+				}
+
+				ctx = guard.WithCheck(
+					ctx,
+					func(check context.Context) error { return service.AuthorizeRun(check, sqlcgen.New(pool), run, nil) },
+				)
 
 			case "left":
 				report.Recipients[1] = models.Recipient{
@@ -286,7 +315,7 @@ func TestPostgresRunDeliveryIntents(t *testing.T) {
 			require.Equal(t, tt.wantFailed, failed)
 			require.Equal(t, tt.wantAddresses, addresses)
 
-			if pending == 0 {
+			if pending == 0 && tt.stop != "revoke" {
 				for _, file := range files {
 					require.Equal(
 						t,

@@ -7,10 +7,17 @@ export function ManualRun({
   text,
 }: {
   outputs: ReportOutputViewer[];
-  people: string[];
+  people?: string[];
   html: boolean;
-  text: string;
+  text?: string;
 }) {
+  if (!text || !people)
+    return (
+      <p>
+        Отчёт уйдёт всем настроенным получателям. Список получателей и условия отправки вам
+        недоступны. Запуск охватит все выходы.
+      </p>
+    );
   const { dedup, evaluation } = JSON.parse(text);
   return (
     <>

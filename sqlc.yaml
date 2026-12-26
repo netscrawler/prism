@@ -34,6 +34,8 @@ sql:
       - "migrations/init.sql/029_chat_membership.sql"
       - "migrations/init.sql/030_telegram_topics.sql"
       - "migrations/init.sql/031_script_access.sql"
+      - "migrations/init.sql/032_report_access.sql"
+      - "migrations/init.sql/033_script_admin.sql"
     gen:
       go:
         package: "sqlcgen"

@@ -57,21 +57,22 @@ func DecodeReportRollback(maxBody int64) httplib.Middleware {
 	}
 }
 
-// CheckReportVersionReadAccess сохраняет 404 для скрытого отчёта.
-func (h *ReportsHandler) CheckReportVersionReadAccess(
-	next http.Handler,
-) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		p, ok := principal(w, r)
-		if !ok {
-			return
-		}
+// CheckReportVisibility скрывает недоступный отчёт до ролевого отказа.
+func (h *ReportsHandler) CheckReportVisibility(
+	perm auth.Perm,
+) httplib.Middleware {
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			p, ok := principal(w, r)
+			if !ok {
+				return
+			}
 
-		if auth.HasPerm(p, auth.PermReportsWrite) ||
-			h.checkReportVisible(w, r, p) {
-			next.ServeHTTP(w, r)
-		}
-	})
+			if auth.HasPerm(p, perm) || h.checkReportVisible(w, r, p) {
+				next.ServeHTTP(w, r)
+			}
+		})
+	}
 }
 
 func (h *ReportsHandler) checkReportVisible(

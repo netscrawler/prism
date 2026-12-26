@@ -1,3 +1,4 @@
+import { ownerRights, readerRights } from './report-rights';
 import { expect, test, type Page } from '@playwright/test';
 import { button, mock, open } from './graph-fixture';
 import { contracts } from './contracts';
@@ -34,6 +35,7 @@ test('@F43 U40 холодное открытие каталога', async ({ pag
     name: 'sales_' + i,
     title: 'Продажи ' + i,
     active: true,
+    ...readerRights,
     uses_period: true,
   }));
   await page.route('**/api/v1/reports?*', (route) =>
@@ -141,6 +143,7 @@ test('@F43 U40 отправка запуска до ответа сервера'
         version: 1,
         active: false,
         archived: false,
+        ...ownerRights,
         dsl: { name: 'Sales', title: 'Продажи', schema_version: 2, uses_period: false, nodes },
       },
     }),

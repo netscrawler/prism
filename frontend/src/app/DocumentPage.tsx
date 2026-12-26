@@ -86,7 +86,7 @@ export function DocumentPage({ id }: { id?: string }) {
           onClose={() => dispatch({ type: 'transfer' })}
         />
       )}
-      <Editor conflict={!!changed || isFetching} readOnly={base.archived} />
+      <Editor actions={base.actions} conflict={!!changed || isFetching} readOnly={base.archived} />
     </>
   );
 }

@@ -24,10 +24,11 @@ const (
 
 // ViewFilter содержит проверенные сервером фильтры живого дашборда.
 type ViewFilter struct {
-	NodeID string
-	TTL    time.Duration
-	Period *models.ResolvedPeriod
-	Params params.Values
+	PrivateAuthor uuid.UUID
+	NodeID        string
+	TTL           time.Duration
+	Period        *models.ResolvedPeriod
+	Params        params.Values
 }
 
 // ParameterOptionsTarget отделяет ключ вариантов параметра от ID HTML-узлов.
@@ -319,16 +320,20 @@ func viewKey(
 	filter ViewFilter,
 ) ([sha256.Size]byte, error) {
 	input := struct {
-		ReportID uuid.UUID
-		Revision int64
-		NodeID   string
-		From     time.Time
-		To       time.Time
-		Timezone string
-		Params   params.Values
+		PrivateAuthor uuid.UUID `json:",omitzero"`
+		ReportID      uuid.UUID
+		Revision      int64
+		NodeID        string
+		From          time.Time
+		To            time.Time
+		Timezone      string
+		Params        params.Values
 	}{
-		ReportID: reportID, Revision: revision,
-		NodeID: filter.NodeID, Params: filter.Params,
+		PrivateAuthor: filter.PrivateAuthor,
+		ReportID:      reportID,
+		Revision:      revision,
+		NodeID:        filter.NodeID,
+		Params:        filter.Params,
 	}
 	if filter.Period != nil {
 		input.From, input.To = filter.Period.From, filter.Period.To

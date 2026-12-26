@@ -27,7 +27,7 @@ func TestPostgresDashboardVersions(t *testing.T) {
 	)
 
 	f := newWebRunFixture(t, 1)
-	_, token := f.account(t, auth.RoleViewer)
+	viewer, token := f.account(t, auth.RoleViewer)
 	report := f.report(t, "html", true, false)
 	otherReport := f.report(t, "html", true, false)
 	cronRun, manualRun := uuid.New(), uuid.New()
@@ -129,6 +129,27 @@ func TestPostgresDashboardVersions(t *testing.T) {
 		get(reportPath+"other/versions", http.StatusOK).Body.String(),
 	)
 
+	_, err = f.pool.Exec(
+		t.Context(),
+		"update reports set everyone_mask=2 where id=$1",
+		report,
+	)
+	require.NoError(t, err)
+
+	_, err = f.pool.Exec(
+		t.Context(),
+		"update runs set author_id=$1 where id=$2",
+		viewer,
+		manualRun,
+	)
+	require.NoError(t, err)
+
+	personal := get(listPath, http.StatusOK)
+	require.Contains(t, personal.Body.String(), manualRun.String())
+	require.NotContains(t, personal.Body.String(), cronRun.String())
+	get(versionPath, http.StatusNotFound)
+	get(listPath+"/"+manualRun.String(), http.StatusOK)
+
 	// После удаления файла метаданные могут ещё оставаться в БД.
 	require.NoError(
 		t,
@@ -146,7 +167,7 @@ func TestPostgresDashboardVersions(t *testing.T) {
 
 	_, err = f.pool.Exec(
 		t.Context(),
-		"update reports set all_access = false where id = $1",
+		"update reports set everyone_mask = 0 where id = $1",
 		report,
 	)
 	require.NoError(t, err)

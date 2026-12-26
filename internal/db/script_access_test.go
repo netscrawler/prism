@@ -70,6 +70,20 @@ func TestScriptPermissions(t *testing.T) {
 	require.NoError(t, err)
 	check([]int32{0, 0, 0})
 
+	_, err = pool.Exec(
+		ctx,
+		"update accounts set role='admin' where login='other'",
+	)
+	require.NoError(t, err)
+	check([]int32{0, 7, 0})
+
+	_, err = pool.Exec(
+		ctx,
+		"update accounts set disabled=true where login='other'",
+	)
+	require.NoError(t, err)
+	check([]int32{0, 0, 0})
+
 	var mismatches int
 
 	err = pool.QueryRow(ctx, `

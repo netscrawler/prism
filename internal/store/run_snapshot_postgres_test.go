@@ -69,7 +69,7 @@ func TestPostgresParameterOptionsSnapshotPinsOnlyTargetDependencies(
 
 	_, err := pool.Exec(
 		ctx,
-		"update reports set dsl = $2, all_access = true where id = $1",
+		"update reports set dsl = $2, everyone_mask = 7 where id = $1",
 		report,
 		definition,
 	)
@@ -291,6 +291,7 @@ func TestPostgresQueuedRunReauthorizesBeforeClaim(t *testing.T) {
 		name   string
 		revoke string
 	}{
+		{"use revoked", "update reports set everyone_mask=5"},
 		{"role downgrade", "update accounts set role = 'viewer'"},
 		{"Telegram binding changed", "update accounts set telegram_id = 43"},
 		{"test report archived", "update reports set active = false, archived = true"},
@@ -314,7 +315,7 @@ func TestPostgresQueuedRunReauthorizesBeforeClaim(t *testing.T) {
 
 				_, err = pool.Exec(
 					ctx,
-					"update reports set active = false where id = $1",
+					"update reports set active = false, everyone_mask=2 where id = $1",
 					reportID,
 				)
 				require.NoError(t, err)

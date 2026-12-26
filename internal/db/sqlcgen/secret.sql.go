@@ -187,8 +187,14 @@ from reports r
 cross join lateral json_array_elements(report_dsl_for_queries(r.dsl)->'nodes') with ordinality as source(node, position)
 where source.node->>'component' = 'src.http'
     and (source.node->'properties'->>'secret') = any($1::text[])
+    and ($2::uuid is null or (report_permissions(r.id,$2::uuid) & 5)=5)
 order by r.name, source.position
 `
+
+type ListSecretUsageParams struct {
+	SecretNames []string
+	Actor       pgtype.UUID
+}
 
 type ListSecretUsageRow struct {
 	ID         pgtype.UUID
@@ -198,8 +204,8 @@ type ListSecretUsageRow struct {
 	SecretName string
 }
 
-func (q *Queries) ListSecretUsage(ctx context.Context, secretNames []string) ([]ListSecretUsageRow, error) {
-	rows, err := q.db.Query(ctx, listSecretUsage, secretNames)
+func (q *Queries) ListSecretUsage(ctx context.Context, arg ListSecretUsageParams) ([]ListSecretUsageRow, error) {
+	rows, err := q.db.Query(ctx, listSecretUsage, arg.SecretNames, arg.Actor)
 	if err != nil {
 		return nil, err
 	}

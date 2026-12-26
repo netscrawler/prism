@@ -1,3 +1,4 @@
+import { ownerRights } from './report-rights';
 import { expect, test, type Page } from '@playwright/test';
 import { contracts } from './contracts';
 import { button } from './graph-fixture';
@@ -219,6 +220,7 @@ test('@F31 переименованный узел открывается в и�
         active: true,
         archived: false,
         access: { all: false, groups: [] },
+        ...ownerRights,
         dsl: dsl('renamed'),
       },
     }),

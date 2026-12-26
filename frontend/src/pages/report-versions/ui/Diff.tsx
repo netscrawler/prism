@@ -2,14 +2,24 @@ import { useQuery } from '@tanstack/react-query';
 import { compare } from '../api/history';
 import { Failure } from './Failure';
 
-export function Diff({ id, from, to }: { id: string; from: number; to: number }) {
+export function Diff({
+  id,
+  from,
+  to,
+  onUnavailable,
+}: {
+  id: string;
+  from: number;
+  to: number;
+  onUnavailable: (error: Error) => void;
+}) {
   const { data, error, refetch } = useQuery({
     queryKey: ['version-diff', id, from, to],
     queryFn: ({ signal }) => compare(id, from, to, signal),
     retry: false,
     gcTime: 0,
   });
-  if (error) return <Failure error={error} retry={refetch} />;
+  if (error) return <Failure onUnavailable={onUnavailable} error={error} retry={refetch} />;
   if (!data) return <p role="status">Сравниваем версии…</p>;
   if (!data.length) return <p role="status">Различий нет.</p>;
   return (

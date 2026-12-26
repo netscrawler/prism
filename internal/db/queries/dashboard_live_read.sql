@@ -2,6 +2,7 @@
 select run_id
 from dashboard_versions
 where report_id = $1 and node_id = $2
+  and report_result_visible(report_id, run_id, sqlc.arg(account_id)::uuid)
 order by created_at desc, run_id desc
 limit 1;
 
@@ -14,5 +15,4 @@ where l.id = sqlc.arg(result_id) and l.report_id = sqlc.arg(report_id)
   and l.node_id = sqlc.arg(node_id) and l.state = 'succeeded'
   and l.expires_at > statement_timestamp() and a.expires_at > statement_timestamp()
   and r.active and not r.archived
-  and (sqlc.arg(privileged)::boolean
-      or report_visible_to(r.id, r.active, r.archived, r.all_access, sqlc.arg(account_id)::uuid));
+  and report_result_visible(r.id, l.run_id, sqlc.arg(account_id)::uuid);

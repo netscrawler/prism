@@ -15,6 +15,7 @@ import (
 
 // RunJournalEntry contains the selected journal columns before API projection.
 type RunJournalEntry struct {
+	Restricted          bool                      `json:"restricted"`
 	ID                  uuid.UUID                 `json:"id"`
 	ReportID            *uuid.UUID                `json:"report_id"`
 	ReportTitle         *string                   `json:"report_title"`
@@ -165,7 +166,8 @@ func (s *RunStore) readJournalNodes(
 
 	for i := range entries {
 		// Воркер сохраняет телеметрию при завершении, в другом снимке БД.
-		if entries[i].State == "queued" || entries[i].State == "running" {
+		if entries[i].Restricted || entries[i].State == "queued" ||
+			entries[i].State == "running" {
 			continue
 		}
 

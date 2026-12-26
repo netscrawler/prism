@@ -121,7 +121,7 @@ func TestPostgresRunArtifactDownload(t *testing.T) {
 	execArtifactSQL(
 		t,
 		fixture,
-		"update reports set all_access = false where id = $1",
+		"update reports set everyone_mask = 0 where id = $1",
 		report,
 	)
 	readArtifact(t, fixture, owner, url, http.StatusNotFound, "not_found")
@@ -141,7 +141,7 @@ func TestPostgresRunArtifactDownload(t *testing.T) {
 	execArtifactSQL(
 		t,
 		fixture,
-		"update reports set all_access = true where id = $1",
+		"update reports set everyone_mask = 7 where id = $1",
 		report,
 	)
 

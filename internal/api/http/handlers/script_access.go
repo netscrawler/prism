@@ -45,7 +45,7 @@ func (h *ScriptsHandler) SetAccess(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	input, ok := decodeScriptBody[service.ScriptAssignments](w, r, h.maxBody)
+	input, ok := decodeScriptBody[service.ObjectAssignments](w, r, h.maxBody)
 	if !ok {
 		return
 	}

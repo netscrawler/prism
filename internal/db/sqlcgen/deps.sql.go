@@ -12,25 +12,35 @@ import (
 )
 
 const listAlertRulesUsingRecipient = `-- name: ListAlertRulesUsingRecipient :many
-select id
+select id, alert_scope_visible(scope_kind,scope_ids,$1::uuid)::boolean as visible
 from alert_rules
-where recipient_id = $1
+where recipient_id = $2
 order by id
 `
 
-func (q *Queries) ListAlertRulesUsingRecipient(ctx context.Context, recipientID int32) ([]pgtype.UUID, error) {
-	rows, err := q.db.Query(ctx, listAlertRulesUsingRecipient, recipientID)
+type ListAlertRulesUsingRecipientParams struct {
+	Actor       pgtype.UUID
+	RecipientID int32
+}
+
+type ListAlertRulesUsingRecipientRow struct {
+	ID      pgtype.UUID
+	Visible bool
+}
+
+func (q *Queries) ListAlertRulesUsingRecipient(ctx context.Context, arg ListAlertRulesUsingRecipientParams) ([]ListAlertRulesUsingRecipientRow, error) {
+	rows, err := q.db.Query(ctx, listAlertRulesUsingRecipient, arg.Actor, arg.RecipientID)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var items []pgtype.UUID
+	var items []ListAlertRulesUsingRecipientRow
 	for rows.Next() {
-		var id pgtype.UUID
-		if err := rows.Scan(&id); err != nil {
+		var i ListAlertRulesUsingRecipientRow
+		if err := rows.Scan(&i.ID, &i.Visible); err != nil {
 			return nil, err
 		}
-		items = append(items, id)
+		items = append(items, i)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
@@ -78,22 +88,28 @@ func (q *Queries) ListRecipientsUsingChat(ctx context.Context, chatID *int32) ([
 }
 
 const listReportsUsingChat = `-- name: ListReportsUsingChat :many
-select distinct r.id, r.name, r.archived
+select distinct r.id, r.name, r.archived, (report_permissions(r.id,$1::uuid) & 5 = 5)::boolean as visible
 from reports r
 join report_recipients rr on rr.report_id = r.id
 join recipients rc on rc.id = rr.recipient_id
-where rc.chat_id = $1
+where rc.chat_id = $2
 order by r.name
 `
+
+type ListReportsUsingChatParams struct {
+	Actor  pgtype.UUID
+	ChatID *int32
+}
 
 type ListReportsUsingChatRow struct {
 	ID       pgtype.UUID
 	Name     string
 	Archived bool
+	Visible  bool
 }
 
-func (q *Queries) ListReportsUsingChat(ctx context.Context, chatID *int32) ([]ListReportsUsingChatRow, error) {
-	rows, err := q.db.Query(ctx, listReportsUsingChat, chatID)
+func (q *Queries) ListReportsUsingChat(ctx context.Context, arg ListReportsUsingChatParams) ([]ListReportsUsingChatRow, error) {
+	rows, err := q.db.Query(ctx, listReportsUsingChat, arg.Actor, arg.ChatID)
 	if err != nil {
 		return nil, err
 	}
@@ -101,7 +117,12 @@ func (q *Queries) ListReportsUsingChat(ctx context.Context, chatID *int32) ([]Li
 	var items []ListReportsUsingChatRow
 	for rows.Next() {
 		var i ListReportsUsingChatRow
-		if err := rows.Scan(&i.ID, &i.Name, &i.Archived); err != nil {
+		if err := rows.Scan(
+			&i.ID,
+			&i.Name,
+			&i.Archived,
+			&i.Visible,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -113,21 +134,27 @@ func (q *Queries) ListReportsUsingChat(ctx context.Context, chatID *int32) ([]Li
 }
 
 const listReportsUsingCron = `-- name: ListReportsUsingCron :many
-select r.id, r.name, r.archived
+select r.id, r.name, r.archived, (report_permissions(r.id,$1::uuid) & 5 = 5)::boolean as visible
 from reports r
 join report_crons rc on rc.report_id = r.id
-where rc.cron_id = $1
+where rc.cron_id = $2
 order by r.name
 `
+
+type ListReportsUsingCronParams struct {
+	Actor  pgtype.UUID
+	CronID int32
+}
 
 type ListReportsUsingCronRow struct {
 	ID       pgtype.UUID
 	Name     string
 	Archived bool
+	Visible  bool
 }
 
-func (q *Queries) ListReportsUsingCron(ctx context.Context, cronID int32) ([]ListReportsUsingCronRow, error) {
-	rows, err := q.db.Query(ctx, listReportsUsingCron, cronID)
+func (q *Queries) ListReportsUsingCron(ctx context.Context, arg ListReportsUsingCronParams) ([]ListReportsUsingCronRow, error) {
+	rows, err := q.db.Query(ctx, listReportsUsingCron, arg.Actor, arg.CronID)
 	if err != nil {
 		return nil, err
 	}
@@ -135,7 +162,12 @@ func (q *Queries) ListReportsUsingCron(ctx context.Context, cronID int32) ([]Lis
 	var items []ListReportsUsingCronRow
 	for rows.Next() {
 		var i ListReportsUsingCronRow
-		if err := rows.Scan(&i.ID, &i.Name, &i.Archived); err != nil {
+		if err := rows.Scan(
+			&i.ID,
+			&i.Name,
+			&i.Archived,
+			&i.Visible,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -147,21 +179,27 @@ func (q *Queries) ListReportsUsingCron(ctx context.Context, cronID int32) ([]Lis
 }
 
 const listReportsUsingRecipient = `-- name: ListReportsUsingRecipient :many
-select r.id, r.name, r.archived
+select r.id, r.name, r.archived, (report_permissions(r.id,$1::uuid) & 5 = 5)::boolean as visible
 from reports r
 join report_recipients rr on rr.report_id = r.id
-where rr.recipient_id = $1
+where rr.recipient_id = $2
 order by r.name
 `
+
+type ListReportsUsingRecipientParams struct {
+	Actor       pgtype.UUID
+	RecipientID int32
+}
 
 type ListReportsUsingRecipientRow struct {
 	ID       pgtype.UUID
 	Name     string
 	Archived bool
+	Visible  bool
 }
 
-func (q *Queries) ListReportsUsingRecipient(ctx context.Context, recipientID int32) ([]ListReportsUsingRecipientRow, error) {
-	rows, err := q.db.Query(ctx, listReportsUsingRecipient, recipientID)
+func (q *Queries) ListReportsUsingRecipient(ctx context.Context, arg ListReportsUsingRecipientParams) ([]ListReportsUsingRecipientRow, error) {
+	rows, err := q.db.Query(ctx, listReportsUsingRecipient, arg.Actor, arg.RecipientID)
 	if err != nil {
 		return nil, err
 	}
@@ -169,7 +207,12 @@ func (q *Queries) ListReportsUsingRecipient(ctx context.Context, recipientID int
 	var items []ListReportsUsingRecipientRow
 	for rows.Next() {
 		var i ListReportsUsingRecipientRow
-		if err := rows.Scan(&i.ID, &i.Name, &i.Archived); err != nil {
+		if err := rows.Scan(
+			&i.ID,
+			&i.Name,
+			&i.Archived,
+			&i.Visible,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -208,35 +251,41 @@ func (q *Queries) ListRunsUsingConnection(ctx context.Context, connectionID pgty
 }
 
 const listRunsUsingDeliveryResource = `-- name: ListRunsUsingDeliveryResource :many
-select id from runs
+select id, journal_run_visible(report_id,author_id,kind,$1::uuid,true)::boolean as visible from runs
 where state in ('queued', 'running')
-  and case $1::text
-    when 'recipient' then snapshot->'recipient_ids' @> jsonb_build_array($2::int)
-    when 'chat' then snapshot->'chat_ids' @> jsonb_build_array($2::int)
-    when 'cron' then cron_id = $2::int
+  and case $2::text
+    when 'recipient' then snapshot->'recipient_ids' @> jsonb_build_array($3::int)
+    when 'chat' then snapshot->'chat_ids' @> jsonb_build_array($3::int)
+    when 'cron' then cron_id = $3::int
     else false
   end
 order by id
 `
 
 type ListRunsUsingDeliveryResourceParams struct {
+	Actor      pgtype.UUID
 	Kind       string
 	ResourceID int32
 }
 
-func (q *Queries) ListRunsUsingDeliveryResource(ctx context.Context, arg ListRunsUsingDeliveryResourceParams) ([]pgtype.UUID, error) {
-	rows, err := q.db.Query(ctx, listRunsUsingDeliveryResource, arg.Kind, arg.ResourceID)
+type ListRunsUsingDeliveryResourceRow struct {
+	ID      pgtype.UUID
+	Visible bool
+}
+
+func (q *Queries) ListRunsUsingDeliveryResource(ctx context.Context, arg ListRunsUsingDeliveryResourceParams) ([]ListRunsUsingDeliveryResourceRow, error) {
+	rows, err := q.db.Query(ctx, listRunsUsingDeliveryResource, arg.Actor, arg.Kind, arg.ResourceID)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var items []pgtype.UUID
+	var items []ListRunsUsingDeliveryResourceRow
 	for rows.Next() {
-		var id pgtype.UUID
-		if err := rows.Scan(&id); err != nil {
+		var i ListRunsUsingDeliveryResourceRow
+		if err := rows.Scan(&i.ID, &i.Visible); err != nil {
 			return nil, err
 		}
-		items = append(items, id)
+		items = append(items, i)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
@@ -245,7 +294,7 @@ func (q *Queries) ListRunsUsingDeliveryResource(ctx context.Context, arg ListRun
 }
 
 const listRunsUsingScript = `-- name: ListRunsUsingScript :many
-select id, coalesce(kind <> 'preview' or author_id = $1::uuid, false)::boolean as visible
+select id, journal_run_visible(report_id,author_id,kind,$1::uuid,true)::boolean as visible
 from runs
 where state in ('queued', 'running')
   and snapshot->'scripts'->$2::text is not null
@@ -283,22 +332,29 @@ func (q *Queries) ListRunsUsingScript(ctx context.Context, arg ListRunsUsingScri
 }
 
 const listRunsUsingSecrets = `-- name: ListRunsUsingSecrets :many
-select runs.id, dependency.name::text as name
+select runs.id, dependency.name::text as name,
+       journal_run_visible(report_id,author_id,kind,$1::uuid,true)::boolean as visible
 from runs
 cross join lateral jsonb_object_keys(case when jsonb_typeof(runs.snapshot->'secrets') = 'object'
     then runs.snapshot->'secrets' end) as dependency(name)
 where runs.state in ('queued', 'running')
-  and dependency.name = any($1::text[])
+  and dependency.name = any($2::text[])
 order by runs.id
 `
 
-type ListRunsUsingSecretsRow struct {
-	ID   pgtype.UUID
-	Name string
+type ListRunsUsingSecretsParams struct {
+	Actor       pgtype.UUID
+	SecretNames []string
 }
 
-func (q *Queries) ListRunsUsingSecrets(ctx context.Context, secretNames []string) ([]ListRunsUsingSecretsRow, error) {
-	rows, err := q.db.Query(ctx, listRunsUsingSecrets, secretNames)
+type ListRunsUsingSecretsRow struct {
+	ID      pgtype.UUID
+	Name    string
+	Visible bool
+}
+
+func (q *Queries) ListRunsUsingSecrets(ctx context.Context, arg ListRunsUsingSecretsParams) ([]ListRunsUsingSecretsRow, error) {
+	rows, err := q.db.Query(ctx, listRunsUsingSecrets, arg.Actor, arg.SecretNames)
 	if err != nil {
 		return nil, err
 	}
@@ -306,7 +362,7 @@ func (q *Queries) ListRunsUsingSecrets(ctx context.Context, secretNames []string
 	var items []ListRunsUsingSecretsRow
 	for rows.Next() {
 		var i ListRunsUsingSecretsRow
-		if err := rows.Scan(&i.ID, &i.Name); err != nil {
+		if err := rows.Scan(&i.ID, &i.Name, &i.Visible); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

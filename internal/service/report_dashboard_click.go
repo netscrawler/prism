@@ -61,10 +61,9 @@ func (r *ReportReader) ResolveDashboardClick(
 			Bytes: click.ResultID,
 			Valid: click.ResultID != uuid.Nil,
 		},
-		BlockID:    click.BlockID,
-		RowIndex:   click.RowIndex,
-		AccountID:  pgtype.UUID{Bytes: p.AccountID, Valid: true},
-		Privileged: auth.IsEditorOrAdmin(p),
+		BlockID:   click.BlockID,
+		RowIndex:  click.RowIndex,
+		AccountID: pgtype.UUID{Bytes: p.AccountID, Valid: true},
 	})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return DashboardClick{}, models.ErrNotFound

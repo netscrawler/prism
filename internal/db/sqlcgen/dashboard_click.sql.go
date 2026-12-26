@@ -16,12 +16,12 @@ select r.dsl, (picked.click_map -> $1::text -> 'action')::jsonb as action,
        (picked.click_map -> $1::text -> 'rows' -> $2::int)::jsonb as row_values
 from reports r
 join lateral (
-    select v.click_map from dashboard_versions v
+    select v.click_map, v.run_id from dashboard_versions v
     where v.report_id = r.id and v.node_id = $3 and v.run_id = $4::uuid
       and v.created_at > statement_timestamp() - interval '24 hours' *
           coalesce((report_dsl_for_queries(r.dsl) #>> '{history,days}')::integer, 90)
     union all
-    select l.click_map from live_results l
+    select l.click_map, l.run_id from live_results l
     join artifacts a on a.run_id = l.run_id and a.id = l.artifact_id
     where l.report_id = r.id and l.revision = r.revision and l.node_id = $3
       and l.id = $5::uuid and l.state = 'succeeded'
@@ -29,19 +29,17 @@ join lateral (
       and r.active and not r.archived
 ) picked on true
 where r.id = $6::uuid
-  and ($7::boolean
-      or report_visible_to(r.id, r.active, r.archived, r.all_access, $8::uuid))
+  and report_result_visible(r.id, picked.run_id, $7::uuid)
 `
 
 type GetDashboardClickParams struct {
-	BlockID    string
-	RowIndex   int32
-	NodeID     string
-	RunID      pgtype.UUID
-	ResultID   pgtype.UUID
-	ReportID   pgtype.UUID
-	Privileged bool
-	AccountID  pgtype.UUID
+	BlockID   string
+	RowIndex  int32
+	NodeID    string
+	RunID     pgtype.UUID
+	ResultID  pgtype.UUID
+	ReportID  pgtype.UUID
+	AccountID pgtype.UUID
 }
 
 type GetDashboardClickRow struct {
@@ -58,7 +56,6 @@ func (q *Queries) GetDashboardClick(ctx context.Context, arg GetDashboardClickPa
 		arg.RunID,
 		arg.ResultID,
 		arg.ReportID,
-		arg.Privileged,
 		arg.AccountID,
 	)
 	var i GetDashboardClickRow

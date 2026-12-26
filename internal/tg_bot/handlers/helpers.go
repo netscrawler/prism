@@ -171,7 +171,7 @@ func getMarkupForReport(
 
 	callback.Step = reportPeriodStep(r.UsesPeriod)
 
-	return telego.InlineKeyboardMarkup{
+	markup := telego.InlineKeyboardMarkup{
 		InlineKeyboard: [][]telego.InlineKeyboardButton{
 			{
 				{
@@ -184,9 +184,18 @@ func getMarkupForReport(
 				{Text: "▶️ Запустить", CallbackData: manual},
 				{Text: "📤 Получить", CallbackData: callback.data(ReportGet)},
 			},
-			{{Text: "🧾 Запуски", CallbackData: journal}},
 		},
 	}
+	if !r.Restricted {
+		markup.InlineKeyboard = append(
+			markup.InlineKeyboard,
+			[]telego.InlineKeyboardButton{
+				{Text: "🧾 Запуски", CallbackData: journal},
+			},
+		)
+	}
+
+	return markup
 }
 
 // answerCallback подтверждает callback-запрос Telegram.

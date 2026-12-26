@@ -100,7 +100,7 @@ func TestPostgresScriptRevokedWhileWaiting(t *testing.T) {
 	pool := testpostgres.NewPool(t, "../../migrations/init.sql")
 	manager := NewScriptManager(pool, slog.New(slog.DiscardHandler))
 	owner := localAccountContext(t, pool, auth.RoleEditor)
-	admin := localAccountContext(t, pool, auth.RoleAdmin)
+	editor := localAccountContext(t, pool, auth.RoleEditor)
 	input := ScriptInput{Name: "shared", Code: "return 1"}
 	script, err := manager.Create(owner, input)
 	require.NoError(t, err)
@@ -122,7 +122,12 @@ func TestPostgresScriptRevokedWhileWaiting(t *testing.T) {
 	done := make(chan error, 1)
 
 	go func() {
-		_, updateErr := manager.Update(admin, script.ID, script.Revision, input)
+		_, updateErr := manager.Update(
+			editor,
+			script.ID,
+			script.Revision,
+			input,
+		)
 		done <- updateErr
 	}()
 
@@ -184,7 +189,7 @@ func TestPostgresScriptTransferBusyOwner(t *testing.T) {
 		ctx,
 		script.ID,
 		access.Revision,
-		access.ScriptAssignments,
+		access.ObjectAssignments,
 	)
 
 	var invalid *auth.ValidationError
@@ -198,7 +203,7 @@ func TestPostgresScriptTransferBusyOwner(t *testing.T) {
 			owner,
 			script.ID,
 			access.Revision,
-			access.ScriptAssignments,
+			access.ObjectAssignments,
 		),
 	)
 }

@@ -24,3 +24,4 @@ export const getPublicReport: <Throw extends boolean = false>(
 export { isToken, readTokens } from './tokens';
 export { readGroups } from './groups';
 export { readUser, readUsers } from './users';
+export { validActions } from './reportActions';

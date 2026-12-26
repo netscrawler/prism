@@ -1,3 +1,4 @@
+import { ownerRights } from './report-rights';
 import { expect, test, type Page } from '@playwright/test';
 import { contracts } from './contracts';
 
@@ -61,6 +62,7 @@ async function open(page: Page, overrides = {}, archived = false) {
         revision: 1,
         active: 'active' in overrides && overrides.active,
         archived,
+        ...ownerRights,
         dsl: { ...report, ...overrides },
       },
     }),

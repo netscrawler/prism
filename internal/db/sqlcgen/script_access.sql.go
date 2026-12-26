@@ -38,6 +38,7 @@ func (q *Queries) CreateScriptAccess(ctx context.Context, arg CreateScriptAccess
 
 const getScriptAccess = `-- name: GetScriptAccess :one
 select a.script_id, a.creator_id, a.owner_id, a.owner_mask, a.group_mask, a.everyone_mask, a.revision, script_permissions(s.id,$1::uuid)::int as mask,
+       script_manager(a.owner_id,$1::uuid)::boolean as can_manage,
        array(select group_id from script_access_groups where script_id=s.id order by group_id)::uuid[] as group_ids
 from lua_scripts s join script_access a on a.script_id=s.id
 where s.public_id=$2 and (script_permissions(s.id,$1::uuid) & 1) <> 0
@@ -51,6 +52,7 @@ type GetScriptAccessParams struct {
 type GetScriptAccessRow struct {
 	ScriptAccess ScriptAccess
 	Mask         int32
+	CanManage    bool
 	GroupIds     []pgtype.UUID
 }
 
@@ -66,54 +68,10 @@ func (q *Queries) GetScriptAccess(ctx context.Context, arg GetScriptAccessParams
 		&i.ScriptAccess.EveryoneMask,
 		&i.ScriptAccess.Revision,
 		&i.Mask,
+		&i.CanManage,
 		&i.GroupIds,
 	)
 	return i, err
-}
-
-const listScriptOwners = `-- name: ListScriptOwners :many
-select id, login from accounts
-where role in ('admin','editor') and not disabled and not ad_denied
-order by login
-`
-
-type ListScriptOwnersRow struct {
-	ID    pgtype.UUID
-	Login string
-}
-
-func (q *Queries) ListScriptOwners(ctx context.Context) ([]ListScriptOwnersRow, error) {
-	rows, err := q.db.Query(ctx, listScriptOwners)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []ListScriptOwnersRow
-	for rows.Next() {
-		var i ListScriptOwnersRow
-		if err := rows.Scan(&i.ID, &i.Login); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const lockScriptOwner = `-- name: LockScriptOwner :one
-select id from accounts
-where id=$1 and role in ('admin','editor') and not disabled and not ad_denied
-for share skip locked
-`
-
-// При удалении группы учётки могут блокироваться в обратном порядке.
-func (q *Queries) LockScriptOwner(ctx context.Context, id pgtype.UUID) (pgtype.UUID, error) {
-	row := q.db.QueryRow(ctx, lockScriptOwner, id)
-	var id_2 pgtype.UUID
-	err := row.Scan(&id_2)
-	return id_2, err
 }
 
 const replaceScriptAccessGroups = `-- name: ReplaceScriptAccessGroups :exec

@@ -1,3 +1,4 @@
+import { ownerRights } from './report-rights';
 import { contracts } from './contracts';
 import { expect, type Page } from '@playwright/test';
 
@@ -37,6 +38,7 @@ export async function open(page: Page, extra = {}, archived = false) {
         revision: 1,
         archived,
         active: 'active' in extra && extra.active,
+        ...ownerRights,
         dsl: { schema_version: 2, name: 'Sales', title: 'Продажи', nodes, ...extra },
       },
     }),

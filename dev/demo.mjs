@@ -25,6 +25,16 @@ const account = execFileSync(command, args, { encoding: 'utf8', input: `
 ` });
 if (account.trim() !== 'demo') throw new Error('Логин demo занят или отключён');
 
+// До первого входа демонстрационного редактора в базе ещё нет.
+execFileSync(command, args, { input: `
+  update reports set owner_id = '00000000-0000-4000-8100-000000000001'
+  where id::text like '00000000-0000-4000-8000-00000000000_' and updated_by_login='dev'
+    and owner_id is null and revision=1 and everyone_mask=3;
+  update script_access a set owner_id = '00000000-0000-4000-8100-000000000001'
+  from lua_scripts s where a.script_id=s.id and s.public_id='00000000-0000-4000-8004-000000000001'
+    and a.owner_id is null and a.revision=1;
+` });
+
 const headers = { Origin: 'http://127.0.0.1:5173', 'Content-Type': 'application/json' };
 async function api(path, body, extra) {
   const response = await fetch('http://127.0.0.1:8080/api/v1' + path, {

@@ -31,6 +31,13 @@ func TestPostgresPublicLinkManagement(t *testing.T) {
 	`, report, required, inactive, archived)
 	require.NoError(t, err)
 
+	_, err = f.pool.Exec(
+		ctx,
+		"update reports set owner_id=$1",
+		f.actor.AccountID,
+	)
+	require.NoError(t, err)
+
 	const createBody = `{"confirm":true,"expires_at":null}`
 
 	links := "/reports/" + report.String() + "/links"

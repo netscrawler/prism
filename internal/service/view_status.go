@@ -86,7 +86,7 @@ func (a *RunAdmission) ViewStatus(
 	}
 
 	err := db.ExecTx(ctx, a.pool, func(q *sqlcgen.Queries) error {
-		report, account, err := visibleReportForView(ctx, q, reportID)
+		access, err := visibleReportForView(ctx, q, reportID)
 		if errors.Is(err, auth.ErrPermissionDenied) {
 			return models.ErrNotFound
 		}
@@ -94,6 +94,8 @@ func (a *RunAdmission) ViewStatus(
 		if err != nil {
 			return err
 		}
+
+		report, account := access.report, access.account
 
 		raw, err := a.waitCipher.Open(
 			nil,
@@ -108,7 +110,11 @@ func (a *RunAdmission) ViewStatus(
 		runID := pgtype.UUID{Bytes: [16]byte(raw), Valid: true}
 		row, err := q.GetViewStatus(
 			ctx,
-			sqlcgen.GetViewStatusParams{RunID: runID, ReportID: report.ID},
+			sqlcgen.GetViewStatusParams{
+				RunID:     runID,
+				ReportID:  report.ID,
+				AccountID: pgtype.UUID{Bytes: account.AccountID, Valid: true},
+			},
 		)
 
 		if errors.Is(err, pgx.ErrNoRows) {

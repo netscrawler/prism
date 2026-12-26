@@ -6,10 +6,10 @@ import (
 	"path"
 	"strconv"
 
+	"prism/internal/api/http/common"
 	"prism/internal/api/http/dto"
 	"prism/internal/pkg/httplib"
-
-	"github.com/google/uuid"
+	"prism/internal/service"
 )
 
 type reportLifecycleKey struct{}
@@ -17,8 +17,7 @@ type reportLifecycleKey struct{}
 type reportLifecycleInput struct {
 	name    string
 	comment *string
-	all     bool
-	groups  []uuid.UUID
+	access  service.ObjectAssignments
 	confirm bool
 }
 
@@ -64,29 +63,12 @@ func decodeReportLifecycle(
 		return in, ok
 
 	case "report.access":
-		body := decodeReportActionBody[dto.ReportAccessRequest](w, r, maxBody)
+		body := decodeReportActionBody[service.ObjectAssignments](w, r, maxBody)
 		if body == nil {
 			return in, false
 		}
 
-		if body.All == nil || body.Groups == nil {
-			invalidReportBody(w, r, "all and groups are required")
-
-			return in, false
-		}
-
-		in.all = *body.All
-		in.groups = make([]uuid.UUID, len(body.Groups))
-
-		for i, group := range body.Groups {
-			if group == nil {
-				invalidReportBody(w, r, "groups must contain UUIDs")
-
-				return in, false
-			}
-
-			in.groups[i] = *group
-		}
+		in.access = *body
 
 	case reportDeleteAction:
 		body := decodeReportActionBody[dto.ReportDeleteRequest](w, r, maxBody)
@@ -215,6 +197,35 @@ func (h *ReportsHandler) SetAccess(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	row, err := h.writer.SetAccess(r.Context(), id, revision, in.all, in.groups)
-	h.writeUpdatedReport(w, r, id, row, err)
+	if err := h.writer.SetAccess(
+		r.Context(),
+		id,
+		revision,
+		in.access,
+	); err != nil {
+		h.writeReportError(w, r, id, err)
+
+		return
+	}
+
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// GetAccess возвращает назначения с ревизией отчёта.
+func (h *ReportsHandler) GetAccess(w http.ResponseWriter, r *http.Request) {
+	id, ok := common.PathUUID(w, r, common.PathID)
+	if !ok {
+		return
+	}
+
+	access, err := h.reader.GetAccess(r.Context(), id)
+	if err != nil {
+		h.writeReportError(w, r, id, err)
+
+		return
+	}
+
+	w.Header().
+		Set(httplib.HeaderETag, httplib.ETag(reportObjectType, id.String(), access.Revision))
+	respondJSON(w, r, h.log, http.StatusOK, access, "write report access")
 }

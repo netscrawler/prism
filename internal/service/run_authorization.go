@@ -17,7 +17,7 @@ func AuthorizeRun(
 	run sqlcgen.Run,
 	chatID *int64,
 ) error {
-	privileged, err := AuthorizeRunAuthor(ctx, q, run, chatID)
+	err := AuthorizeRunAuthor(ctx, q, run, chatID)
 	if err != nil {
 		return err
 	}
@@ -27,7 +27,7 @@ func AuthorizeRun(
 		return nil
 	}
 
-	_, err = store.CheckRunReportAccess(ctx, q, run, privileged)
+	_, err = store.CheckRunReportAccess(ctx, q, run, false)
 
 	return err
 }
@@ -38,18 +38,18 @@ func AuthorizeRunAuthor(
 	q *sqlcgen.Queries,
 	run sqlcgen.Run,
 	chatID *int64,
-) (bool, error) {
+) error {
 	perm := auth.PermReportsRead
 	switch models.RunKind(run.Kind) {
 	case models.RunKindManual, models.RunKindTest, models.RunKindPreview:
 		perm = auth.PermReportsWrite
 	case models.RunKindWeb, models.RunKindTelegram, models.RunKindView:
 	default:
-		return true, nil
+		return nil
 	}
 
 	if !run.AuthorID.Valid {
-		return false, models.ErrNotFound
+		return models.ErrNotFound
 	}
 
 	author, telegramID, err := auth.ReadRunAuthor(ctx, q, run.AuthorID)
@@ -57,15 +57,15 @@ func AuthorizeRunAuthor(
 	case errors.Is(err, auth.ErrInvalidCredentials),
 		errors.Is(err, auth.ErrLDAPUnavailable),
 		errors.Is(err, auth.ErrPasswordChangeRequired):
-		return false, models.ErrNotFound
+		return models.ErrNotFound
 	case err != nil:
-		return false, err
+		return err
 	}
 
 	if !auth.HasPerm(author, perm) ||
 		chatID != nil && (telegramID == nil || *telegramID != *chatID) {
-		return false, models.ErrNotFound
+		return models.ErrNotFound
 	}
 
-	return auth.IsEditorOrAdmin(author), nil
+	return nil
 }

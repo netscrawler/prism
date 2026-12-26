@@ -3,7 +3,7 @@ import { ChevronRight, CircleAlert, LoaderCircle, PauseCircle } from 'lucide-rea
 import { useId, useLayoutEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { Link, useLocation, useNavigate } from 'react-router';
-import { ReportActions, readReport, selectOutput } from '../../../entities/report';
+import { AccessSummary, ReportActions, readReport, selectOutput } from '../../../entities/report';
 import { JournalLink } from '../../../entities/run';
 import { displayedPeriod, type ParameterDraft } from '../../../features/report-parameters';
 import { can, useSession, useSessionState } from '../../../entities/session';
@@ -79,7 +79,7 @@ export function Report({
       (selectedLink.current ?? missing.current)?.focus();
   }, [location, isFetchedAfterMount]);
   const dashboard =
-    selected?.dashboard && data?.active && !data.archived && data.liveTtl
+    selected?.dashboard && data?.actions.use && data.active && !data.archived && data.liveTtl
       ? linkTo('/reports/:id/dashboards/:node', { id, node: selected.node_id })
       : undefined;
   const now = dashboard && !runId && !location?.historyOnly;
@@ -135,9 +135,12 @@ export function Report({
     <div className={styles.report}>
       <ReportActions
         id={
-          full && data && isFetchedAfterMount && !unavailable && !denied && !error ? id : undefined
+          full && data?.actions.edit && isFetchedAfterMount && !unavailable && !denied && !error
+            ? id
+            : undefined
         }
         archived={data?.archived}
+        manage={data?.actions.manage}
       />
       {unavailable ? (
         <>
@@ -180,6 +183,10 @@ export function Report({
             <code>{data.name}</code>
             <JournalLink className={styles.back} reportId={id} />
           </header>
+          <details>
+            <summary>Ваш доступ</summary>
+            <AccessSummary report={data} />
+          </details>
           {(data.archived || !data.active) && (
             <p role="status">
               <PauseCircle size={15} aria-hidden />{' '}
@@ -238,7 +245,7 @@ export function Report({
               <PauseCircle size={15} aria-hidden /> Живой режим выключен. Открыта история.
             </p>
           )}
-          {!now && form && selected && data.active && !data.archived && (
+          {!now && form && selected && data.actions.use && data.active && !data.archived && (
             <Receive
               key={data.revision}
               form={form}
@@ -246,6 +253,9 @@ export function Report({
               outputs={data.outputs}
               revision={data.revision}
             />
+          )}
+          {selected && !selected.dashboard && !data.actions.use && (
+            <p>Для получения файла нужен запуск отчёта.</p>
           )}
           {!selected ? (
             <p role="alert" ref={missing} tabIndex={-1}>

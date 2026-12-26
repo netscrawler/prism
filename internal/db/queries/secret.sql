@@ -42,6 +42,7 @@ from reports r
 cross join lateral json_array_elements(report_dsl_for_queries(r.dsl)->'nodes') with ordinality as source(node, position)
 where source.node->>'component' = 'src.http'
     and (source.node->'properties'->>'secret') = any(sqlc.arg(secret_names)::text[])
+    and (sqlc.narg(actor)::uuid is null or (report_permissions(r.id,sqlc.narg(actor)::uuid) & 5)=5)
 order by r.name, source.position;
 
 -- name: DeleteSecret :execrows

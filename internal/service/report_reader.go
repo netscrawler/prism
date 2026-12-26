@@ -95,11 +95,11 @@ func (r *ReportReader) Get(
 		return sqlcgen.GetReportRow{}, fmt.Errorf("get report: %w", err)
 	}
 
-	if privileged {
+	if privileged && row.Mask&5 == 5 {
 		return currentReport(row)
 	}
 
-	if p.Role == auth.RoleViewer && row.ViewerVisible {
+	if (privileged || p.Role == auth.RoleViewer) && row.ViewerVisible {
 		return row, nil
 	}
 

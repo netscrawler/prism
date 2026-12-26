@@ -52,32 +52,57 @@ func NewRunAdmission(
 	}
 }
 
-// lockRunAccountAndReport блокирует учётку и видимый ей отчёт до поиска
-// принятого запуска по ключу идемпотентности.
+type runAccess struct {
+	account auth.Principal
+	report  sqlcgen.Report
+	mask    int32
+}
+
+// Читаем права после блокировки, чтобы увидеть отзыв во время ожидания.
 func lockRunAccountAndReport(
 	ctx context.Context,
 	q *sqlcgen.Queries,
-	author pgtype.UUID,
 	reportID uuid.UUID,
-) (auth.Principal, sqlcgen.Report, error) {
+) (runAccess, error) {
 	account, err := auth.MutationPrincipal(ctx, q)
 	if err != nil {
-		return account, sqlcgen.Report{}, err
+		return runAccess{}, err
 	}
 
-	visible, err := q.LockVisibleReportForRun(
+	if !auth.HasPerm(account, auth.PermReportsRead) {
+		return runAccess{}, auth.ErrPermissionDenied
+	}
+
+	report, err := q.LockReportForRun(
 		ctx,
-		sqlcgen.LockVisibleReportForRunParams{
-			ReportID:   pgtype.UUID{Bytes: reportID, Valid: true},
-			Privileged: auth.IsEditorOrAdmin(account),
-			AccountID:  author,
-		},
+		pgtype.UUID{Bytes: reportID, Valid: true},
 	)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return account, sqlcgen.Report{}, models.ErrNotFound
+		return runAccess{}, models.ErrNotFound
 	}
 
-	return account, visible.Report, err
+	if err != nil {
+		return runAccess{}, err
+	}
+
+	policy, err := q.ReportAccessPolicy(ctx, sqlcgen.ReportAccessPolicyParams{
+		ID:    report.ID,
+		Actor: pgtype.UUID{Bytes: account.AccountID, Valid: true},
+	})
+	if err != nil {
+		return runAccess{}, err
+	}
+
+	if policy.Mask&3 == 0 ||
+		(!report.Active || report.Archived) && policy.Mask&5 != 5 {
+		return runAccess{}, models.ErrNotFound
+	}
+
+	if policy.Mask&2 == 0 {
+		return runAccess{}, auth.ErrPermissionDenied
+	}
+
+	return runAccess{account: account, report: report, mask: policy.Mask}, nil
 }
 
 // EnqueueBot принимает запрос из личного чата с ключом, полученным из обновления Telegram.
@@ -122,18 +147,16 @@ func (a *RunAdmission) EnqueueBot(
 		key,
 		request,
 		func(ctx context.Context, q *sqlcgen.Queries) error {
-			account, visible, err := lockRunAccountAndReport(
-				ctx, q, author, request.ReportID,
-			)
+			access, err := lockRunAccountAndReport(ctx, q, request.ReportID)
 			if err != nil {
 				return err
 			}
 
-			if !auth.HasPerm(account, permission) {
+			if !auth.HasPerm(access.account, permission) {
 				return auth.ErrPermissionDenied
 			}
 
-			report = visible
+			report = access.report
 			if report.Archived ||
 				(!report.Active && kind != models.RunKindTest) {
 				return models.ErrNotFound

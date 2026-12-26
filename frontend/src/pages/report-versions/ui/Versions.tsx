@@ -20,6 +20,7 @@ type Props = { id: string; version?: string; node?: string };
 export function Versions({ id, version, node }: Props) {
   const { state, clearFailure } = useSessionState();
   const failure = state.failure?.path;
+  const [unavailable, setUnavailable] = useState<Error>();
   const path = '/api/v1/reports/' + id;
   const denied =
     failure === path ||
@@ -28,7 +29,7 @@ export function Versions({ id, version, node }: Props) {
     failure === path + '/rollback' ||
     failure === '/api/v1/components';
   const current = useQuery({
-    enabled: !denied,
+    enabled: !denied && !unavailable,
     queryKey: ['version-base', id],
     queryFn: ({ signal }) => loadBase(id, signal),
     gcTime: 0,
@@ -39,12 +40,21 @@ export function Versions({ id, version, node }: Props) {
   return (
     <>
       <ReportActions
-        id={!denied && current.data && !current.error ? id : undefined}
+        id={!denied && !unavailable && current.data && !current.error ? id : undefined}
         archived={current.data?.archived}
+        manage={current.data?.actions?.manage}
         history
       />
       {denied && failure ? (
         <button onClick={() => clearFailure(failure)}>Повторить</button>
+      ) : unavailable ? (
+        <Failure
+          error={unavailable}
+          retry={async () => {
+            await current.refetch();
+            setUnavailable(undefined);
+          }}
+        />
       ) : current.error ? (
         <Failure error={current.error} retry={current.refetch} />
       ) : !current.data ? (
@@ -60,6 +70,7 @@ export function Versions({ id, version, node }: Props) {
           base={current.data}
           refreshing={current.isFetching}
           reload={current.refetch}
+          onUnavailable={setUnavailable}
         />
       )}
     </>
@@ -73,6 +84,7 @@ function History({
   base,
   refreshing,
   reload,
+  onUnavailable,
 }: {
   id: string;
   target: number;
@@ -80,6 +92,7 @@ function History({
   base: Base;
   refreshing: boolean;
   reload: () => Promise<unknown>;
+  onUnavailable: (error: Error) => void;
 }) {
   const client = useQueryClient();
   const { state } = useLocation();
@@ -188,7 +201,7 @@ function History({
             )}
           </div>
           {list.error ? (
-            <Failure error={list.error} retry={list.refetch} />
+            <Failure onUnavailable={onUnavailable} error={list.error} retry={list.refetch} />
           ) : !list.data ? (
             <p role="status">Загружаем историю…</p>
           ) : !list.data.items.length ? (
@@ -249,9 +262,9 @@ function History({
             )}
           </div>
           {mutation.isSuccess && <p role="status">Создана версия {mutation.data.version}.</p>}
-          {mutation.error && <Failure error={mutation.error} />}
+          {mutation.error && <Failure onUnavailable={onUnavailable} error={mutation.error} />}
           {saved.error ? (
-            <Failure error={saved.error} retry={saved.refetch} />
+            <Failure onUnavailable={onUnavailable} error={saved.error} retry={saved.refetch} />
           ) : !item ? (
             <p role="status">Загружаем снимок…</p>
           ) : schema ? (
@@ -293,7 +306,7 @@ function History({
             </label>
             <button disabled={busy}>Сравнить</button>
           </form>
-          {pair && <Diff id={id} from={pair[0]} to={pair[1]} />}
+          {pair && <Diff onUnavailable={onUnavailable} id={id} from={pair[0]} to={pair[1]} />}
         </section>
       </div>
       {confirm && confirm === base.etag && item && !base.archived && (

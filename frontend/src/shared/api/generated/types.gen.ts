@@ -306,7 +306,7 @@ export type EditorDictionaries = {
      * Действия по именам из scripts
      */
     script_actions: {
-        [key: string]: ScriptActions;
+        [key: string]: ObjectActions;
     };
     secrets: Array<string>;
 };
@@ -354,6 +354,9 @@ export type EditorComponent = {
 };
 
 export type ReportListViewer = {
+    actions: ObjectActions;
+    group_names: Array<string>;
+    groups_partial: boolean;
     id: string;
     active: boolean;
     name: string;
@@ -362,6 +365,9 @@ export type ReportListViewer = {
 };
 
 export type ReportListFull = {
+    actions: ObjectActions;
+    group_names: Array<string>;
+    groups_partial: boolean;
     id: string;
     name: string;
     title: string;
@@ -702,6 +708,9 @@ export type ReportValidationSuccess = {
 };
 
 export type ReportFull = {
+    actions: ObjectActions;
+    group_names: Array<string>;
+    groups_partial: boolean;
     id: string;
     active: boolean;
     /**
@@ -723,6 +732,9 @@ export type ReportFull = {
 };
 
 export type ReportViewer = {
+    actions: ObjectActions;
+    group_names: Array<string>;
+    groups_partial: boolean;
     id: string;
     active: boolean;
     name: string;
@@ -832,7 +844,7 @@ export type ObjectRights = {
     edit: boolean;
 };
 
-export type ScriptActions = {
+export type ObjectActions = {
     view: boolean;
     use: boolean;
     /**
@@ -840,7 +852,7 @@ export type ScriptActions = {
      */
     edit: boolean;
     /**
-     * Владелец с просмотром и изменением
+     * Владелец с просмотром и изменением или администратор
      */
     manage: boolean;
 };
@@ -850,7 +862,7 @@ export type AccessOption = {
     name: string;
 };
 
-export type ScriptAccessWrite = {
+export type ObjectAccessWrite = {
     owner_id: string;
     owner: ObjectRights;
     groups: ObjectRights;
@@ -858,7 +870,7 @@ export type ScriptAccessWrite = {
     group_ids: Array<string>;
 };
 
-export type ScriptAccess = {
+export type ObjectAccess = {
     owner_id: string;
     owner: ObjectRights;
     groups: ObjectRights;
@@ -871,7 +883,7 @@ export type ScriptAccess = {
 };
 
 export type ScriptMetadata = {
-    actions: ScriptActions;
+    actions: ObjectActions;
     id: string;
     name: string;
     revision: number;
@@ -4074,13 +4086,13 @@ export type GetScriptAccessResponses = {
     /**
      * Права и кандидаты для назначения
      */
-    200: ScriptAccess;
+    200: ObjectAccess;
 };
 
 export type GetScriptAccessResponse = GetScriptAccessResponses[keyof GetScriptAccessResponses];
 
 export type SetScriptAccessData = {
-    body: ScriptAccessWrite;
+    body: ObjectAccessWrite;
     headers: {
         /**
          * Сильный ETag ресурса из GET ("<type>:<id>:<revision>"). `*`, слабый ETag и список отклоняются (400 invalid_if_match).
@@ -6420,11 +6432,59 @@ export type CopyReportResponses = {
 
 export type CopyReportResponse = CopyReportResponses[keyof CopyReportResponses];
 
-export type SaveReportAccessData = {
-    body: {
-        all: boolean;
-        groups: Array<string>;
+export type GetReportAccessData = {
+    body?: never;
+    path: {
+        id: string;
     };
+    query?: never;
+    url: '/api/v1/reports/{id}/access';
+};
+
+export type GetReportAccessErrors = {
+    /**
+     * Некорректный запрос
+     */
+    400: Error;
+    /**
+     * Нет действующей аутентификации (unauthorized: нет, истекла или завершена сессия) или неверные учётные данные при входе (invalid_credentials: ответ одинаков для неизвестного логина, неверного пароля, блокировки и отключённой учётки).
+     */
+    401: Error;
+    /**
+     * Запрещено (permission_denied — недостаточно прав; csrf_failed — чужой Origin или неверный CSRF-токен; session_required — операция недоступна API-токену)
+     */
+    403: Error;
+    /**
+     * Не найдено
+     */
+    404: Error;
+    /**
+     * Конфликт: ресурс изменён другим запросом (version_conflict, в теле текущие revision и etag) или конфликт предметной области
+     */
+    409: Error;
+    /**
+     * Внутренняя ошибка
+     */
+    500: Error;
+    /**
+     * LDAP недоступен (ldap_unavailable)
+     */
+    503: Error;
+};
+
+export type GetReportAccessError = GetReportAccessErrors[keyof GetReportAccessErrors];
+
+export type GetReportAccessResponses = {
+    /**
+     * Права и кандидаты для назначения
+     */
+    200: ObjectAccess;
+};
+
+export type GetReportAccessResponse = GetReportAccessResponses[keyof GetReportAccessResponses];
+
+export type SaveReportAccessData = {
+    body: ObjectAccessWrite;
     headers: {
         /**
          * Сильный ETag ресурса из GET ("<type>:<id>:<revision>"). `*`, слабый ETag и список отклоняются (400 invalid_if_match).
@@ -6489,9 +6549,9 @@ export type SaveReportAccessError = SaveReportAccessErrors[keyof SaveReportAcces
 
 export type SaveReportAccessResponses = {
     /**
-     * Отчёт изменён
+     * Назначения сохранены
      */
-    200: ReportFull;
+    204: void;
 };
 
 export type SaveReportAccessResponse = SaveReportAccessResponses[keyof SaveReportAccessResponses];

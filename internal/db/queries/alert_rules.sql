@@ -25,7 +25,7 @@ where ar.enabled and sqlc.arg(event)::text = any (ar.events)
     ar.scope_kind = 'all'
     or (ar.scope_kind = 'reports' and sqlc.arg(report_id)::uuid = any (ar.scope_ids))
     or (ar.scope_kind = 'groups' and exists (
-        select 1 from report_access_groups rg
+        select 1 from report_alert_groups rg
         where rg.report_id = sqlc.arg(report_id)::uuid and rg.group_id = any (ar.scope_ids)
     ))
   )
@@ -43,6 +43,7 @@ from alert_rules ar
 join recipients rc on rc.id = ar.recipient_id
 where strpos(lower(ar.name), lower(sqlc.arg('q')::text)) > 0
   and (sqlc.narg('enabled')::boolean is null or ar.enabled = sqlc.narg('enabled')::boolean)
+  and alert_scope_visible(ar.scope_kind,ar.scope_ids,sqlc.arg(actor)::uuid)
 order by ar.name
 limit sqlc.arg('limit')::bigint offset sqlc.arg('offset')::bigint;
 
@@ -50,20 +51,21 @@ limit sqlc.arg('limit')::bigint offset sqlc.arg('offset')::bigint;
 select count(*)
 from alert_rules
 where strpos(lower(name), lower(sqlc.arg('q')::text)) > 0
-  and (sqlc.narg('enabled')::boolean is null or enabled = sqlc.narg('enabled')::boolean);
+  and (sqlc.narg('enabled')::boolean is null or enabled = sqlc.narg('enabled')::boolean)
+  and alert_scope_visible(scope_kind,scope_ids,sqlc.arg(actor)::uuid);
 
 -- name: GetAlertRule :one
 select sqlc.embed(ar), rc.public_id as recipient_public_id
 from alert_rules ar
 join recipients rc on rc.id = ar.recipient_id
-where ar.id = $1;
+where ar.id = sqlc.arg(id) and alert_scope_visible(ar.scope_kind,ar.scope_ids,sqlc.arg(actor)::uuid);
 
 -- name: LockAlertRule :one
 select sqlc.embed(ar), rc.public_id as recipient_public_id
 from alert_rules ar
 join recipients rc on rc.id = ar.recipient_id
 where ar.id = $1
-for update of ar;
+for no key update of ar;
 
 -- name: CreateAlertRule :one
 insert into alert_rules (id, name, enabled, scope_kind, scope_ids, events, recipient_id, cooldown_minutes)
@@ -84,4 +86,7 @@ delete from alert_rules where id = $1;
 select id, type from recipients where public_id = $1;
 
 -- name: LockAlertScopeReports :many
-select id from reports where id = any($1::uuid[]) for key share;
+select id from reports where id = any($1::uuid[]) order by id for share;
+
+-- name: AlertReportsVisible :one
+select alert_scope_visible('reports',sqlc.arg(ids)::uuid[],sqlc.arg(actor)::uuid)::boolean;

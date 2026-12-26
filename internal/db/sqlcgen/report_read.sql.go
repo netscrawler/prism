@@ -14,13 +14,13 @@ import (
 const countReports = `-- name: CountReports :one
 select count(*)
 from reports r
-where ($1::boolean or report_visible_to(r.id, r.active, r.archived, r.all_access, $2::uuid))
-  and r.archived = $3::boolean
-  and ($4::boolean is null or r.active = $4::boolean)
-  and (coalesce(cardinality($5::uuid[]), 0) = 0 or exists (
-      select 1 from report_access_groups rg where rg.report_id = r.id and rg.group_id = any($5::uuid[])
-        and ($1::boolean or exists (
-            select 1 from account_groups ag where ag.account_id = $2::uuid and ag.group_id = rg.group_id
+where ((report_permissions(r.id,$1::uuid) & 5) = 5 or (r.active and not r.archived and (report_permissions(r.id,$1::uuid) & 3) <> 0))
+  and r.archived = $2::boolean
+  and ($3::boolean is null or r.active = $3::boolean)
+  and (coalesce(cardinality($4::uuid[]), 0) = 0 or exists (
+      select 1 from report_access_groups rg where rg.report_id = r.id and rg.group_id = any($4::uuid[])
+        and ($5::boolean or exists (
+            select 1 from account_groups ag where ag.account_id = $1::uuid and ag.group_id = rg.group_id
         ))
   ))
   and ($6::text = '' or strpos(lower(r.name), lower($6::text)) > 0
@@ -28,21 +28,21 @@ where ($1::boolean or report_visible_to(r.id, r.active, r.archived, r.all_access
 `
 
 type CountReportsParams struct {
-	Privileged bool
 	AccountID  pgtype.UUID
 	Archived   bool
 	Active     *bool
 	GroupIds   []pgtype.UUID
+	Privileged bool
 	Q          string
 }
 
 func (q *Queries) CountReports(ctx context.Context, arg CountReportsParams) (int64, error) {
 	row := q.db.QueryRow(ctx, countReports,
-		arg.Privileged,
 		arg.AccountID,
 		arg.Archived,
 		arg.Active,
 		arg.GroupIds,
+		arg.Privileged,
 		arg.Q,
 	)
 	var count int64
@@ -51,8 +51,19 @@ func (q *Queries) CountReports(ctx context.Context, arg CountReportsParams) (int
 }
 
 const getReport = `-- name: GetReport :one
-select r.id, r.name, r.dsl, r.active, r.archived, r.revision, r.updated_at, r.updated_by_id, r.updated_by_login, r.all_access,
-       report_visible_to(r.id, r.active, r.archived, r.all_access, $1::uuid)::boolean as viewer_visible,
+select r.id, r.name, r.dsl, r.active, r.archived, r.revision, r.updated_at, r.updated_by_id, r.updated_by_login, (r.everyone_mask & 1 <> 0)::boolean as all_access,
+       report_permissions(r.id,$1::uuid)::int as mask,
+       report_manager(r.id,$1::uuid)::boolean as is_manager,
+       array(select g.name from report_access_groups rg join access_groups g on g.id=rg.group_id
+             where rg.report_id=r.id and ($2::boolean or exists (
+                 select 1 from account_groups ag where ag.account_id=$1::uuid and ag.group_id=rg.group_id
+             )) order by g.name_norm)::text[] as group_names,
+       (not $2::boolean and exists (
+           select from report_access_groups rg where rg.report_id=r.id and not exists (
+               select from account_groups ag where ag.account_id=$1::uuid and ag.group_id=rg.group_id
+           )
+       ))::boolean as groups_partial,
+       (r.active and not r.archived and (report_permissions(r.id,$1::uuid) & 3) <> 0)::boolean as viewer_visible,
        case when $2::boolean then
            array(select rg.group_id from report_access_groups rg where rg.report_id = r.id order by rg.group_id)
            else array[]::uuid[]
@@ -80,6 +91,10 @@ type GetReportRow struct {
 	UpdatedByID     pgtype.UUID
 	UpdatedByLogin  string
 	AllAccess       bool
+	Mask            int32
+	IsManager       bool
+	GroupNames      []string
+	GroupsPartial   bool
 	ViewerVisible   bool
 	Groups          []pgtype.UUID
 	DesiredRevision int64
@@ -102,6 +117,10 @@ func (q *Queries) GetReport(ctx context.Context, arg GetReportParams) (GetReport
 		&i.UpdatedByID,
 		&i.UpdatedByLogin,
 		&i.AllAccess,
+		&i.Mask,
+		&i.IsManager,
+		&i.GroupNames,
+		&i.GroupsPartial,
 		&i.ViewerVisible,
 		&i.Groups,
 		&i.DesiredRevision,
@@ -115,23 +134,34 @@ func (q *Queries) GetReport(ctx context.Context, arg GetReportParams) (GetReport
 const listReports = `-- name: ListReports :many
 select r.id, r.name, coalesce(report_dsl_for_queries(r.dsl)->>'title', '')::text as title,
        coalesce((report_dsl_for_queries(r.dsl)->>'uses_period')::boolean, true)::boolean as uses_period,
-       r.active, r.archived, r.all_access, r.updated_at,
-       case when $1::boolean then
+       r.active, r.archived, (r.everyone_mask & 1 <> 0)::boolean as all_access,
+       report_permissions(r.id,$1::uuid)::int as mask,
+       report_manager(r.id,$1::uuid)::boolean as is_manager,
+       array(select g.name from report_access_groups rg join access_groups g on g.id=rg.group_id
+             where rg.report_id=r.id and ($2::boolean or exists (
+                 select 1 from account_groups ag where ag.account_id=$1::uuid and ag.group_id=rg.group_id
+             )) order by g.name_norm)::text[] as group_names,
+       (not $2::boolean and exists (
+           select from report_access_groups rg where rg.report_id=r.id and not exists (
+               select from account_groups ag where ag.account_id=$1::uuid and ag.group_id=rg.group_id
+           )
+       ))::boolean as groups_partial, r.updated_at,
+       case when $2::boolean then
            array(select rg.group_id from report_access_groups rg where rg.report_id = r.id order by rg.group_id)
            else array[]::uuid[]
        end::uuid[] as groups,
-       coalesce(case when $1::boolean then (
+       coalesce(case when (report_permissions(r.id,$1::uuid) & 5) = 5 then (
            select rr.state from runs rr
            where rr.report_id = r.id order by rr.created_at desc, rr.id desc limit 1
        ) end, '')::text as last_run_status
 from reports r
-where ($1::boolean or report_visible_to(r.id, r.active, r.archived, r.all_access, $2::uuid))
+where ((report_permissions(r.id,$1::uuid) & 5) = 5 or (r.active and not r.archived and (report_permissions(r.id,$1::uuid) & 3) <> 0))
   and r.archived = $3::boolean
   and ($4::boolean is null or r.active = $4::boolean)
   and (coalesce(cardinality($5::uuid[]), 0) = 0 or exists (
       select 1 from report_access_groups rg where rg.report_id = r.id and rg.group_id = any($5::uuid[])
-        and ($1::boolean or exists (
-            select 1 from account_groups ag where ag.account_id = $2::uuid and ag.group_id = rg.group_id
+        and ($2::boolean or exists (
+            select 1 from account_groups ag where ag.account_id = $1::uuid and ag.group_id = rg.group_id
         ))
   ))
   and ($6::text = '' or strpos(lower(r.name), lower($6::text)) > 0
@@ -141,8 +171,8 @@ limit $8 offset $7::bigint
 `
 
 type ListReportsParams struct {
-	Privileged bool
 	AccountID  pgtype.UUID
+	Privileged bool
 	Archived   bool
 	Active     *bool
 	GroupIds   []pgtype.UUID
@@ -159,6 +189,10 @@ type ListReportsRow struct {
 	Active        bool
 	Archived      bool
 	AllAccess     bool
+	Mask          int32
+	IsManager     bool
+	GroupNames    []string
+	GroupsPartial bool
 	UpdatedAt     pgtype.Timestamptz
 	Groups        []pgtype.UUID
 	LastRunStatus string
@@ -166,8 +200,8 @@ type ListReportsRow struct {
 
 func (q *Queries) ListReports(ctx context.Context, arg ListReportsParams) ([]ListReportsRow, error) {
 	rows, err := q.db.Query(ctx, listReports,
-		arg.Privileged,
 		arg.AccountID,
+		arg.Privileged,
 		arg.Archived,
 		arg.Active,
 		arg.GroupIds,
@@ -190,6 +224,10 @@ func (q *Queries) ListReports(ctx context.Context, arg ListReportsParams) ([]Lis
 			&i.Active,
 			&i.Archived,
 			&i.AllAccess,
+			&i.Mask,
+			&i.IsManager,
+			&i.GroupNames,
+			&i.GroupsPartial,
 			&i.UpdatedAt,
 			&i.Groups,
 			&i.LastRunStatus,

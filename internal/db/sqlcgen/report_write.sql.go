@@ -38,28 +38,64 @@ func (q *Queries) DeleteArchivedReport(ctx context.Context, id pgtype.UUID) erro
 	return err
 }
 
-const getReportForValidation = `-- name: GetReportForValidation :one
-select name from reports where id = $1
+const getReportAccess = `-- name: GetReportAccess :one
+select r.owner_id, r.creator_id, r.owner_mask, r.group_mask, r.everyone_mask, r.revision, r.archived,
+       report_manager(r.id,$1::uuid)::boolean as is_manager,
+       report_permissions(r.id,$1::uuid)::int as mask, r.active,
+       array(select group_id from report_access_groups where report_id=r.id order by group_id)::uuid[] as group_ids
+from reports r where r.id=$2
 `
 
-func (q *Queries) GetReportForValidation(ctx context.Context, id pgtype.UUID) (string, error) {
-	row := q.db.QueryRow(ctx, getReportForValidation, id)
-	var name string
-	err := row.Scan(&name)
-	return name, err
+type GetReportAccessParams struct {
+	Actor pgtype.UUID
+	ID    pgtype.UUID
+}
+
+type GetReportAccessRow struct {
+	OwnerID      pgtype.UUID
+	CreatorID    pgtype.UUID
+	OwnerMask    int32
+	GroupMask    int32
+	EveryoneMask int32
+	Revision     int64
+	Archived     bool
+	IsManager    bool
+	Mask         int32
+	Active       bool
+	GroupIds     []pgtype.UUID
+}
+
+func (q *Queries) GetReportAccess(ctx context.Context, arg GetReportAccessParams) (GetReportAccessRow, error) {
+	row := q.db.QueryRow(ctx, getReportAccess, arg.Actor, arg.ID)
+	var i GetReportAccessRow
+	err := row.Scan(
+		&i.OwnerID,
+		&i.CreatorID,
+		&i.OwnerMask,
+		&i.GroupMask,
+		&i.EveryoneMask,
+		&i.Revision,
+		&i.Archived,
+		&i.IsManager,
+		&i.Mask,
+		&i.Active,
+		&i.GroupIds,
+	)
+	return i, err
 }
 
 const lockReportForWrite = `-- name: LockReportForWrite :one
-select name, revision, archived, active, dsl, all_access from reports where id = $1 for update
+select name, revision, archived, active, dsl, owner_id, everyone_mask from reports where id = $1 for update
 `
 
 type LockReportForWriteRow struct {
-	Name      string
-	Revision  int64
-	Archived  bool
-	Active    bool
-	Dsl       []byte
-	AllAccess bool
+	Name         string
+	Revision     int64
+	Archived     bool
+	Active       bool
+	Dsl          []byte
+	OwnerID      pgtype.UUID
+	EveryoneMask int32
 }
 
 func (q *Queries) LockReportForWrite(ctx context.Context, id pgtype.UUID) (LockReportForWriteRow, error) {
@@ -71,7 +107,8 @@ func (q *Queries) LockReportForWrite(ctx context.Context, id pgtype.UUID) (LockR
 		&i.Archived,
 		&i.Active,
 		&i.Dsl,
-		&i.AllAccess,
+		&i.OwnerID,
+		&i.EveryoneMask,
 	)
 	return i, err
 }
@@ -136,6 +173,38 @@ func (q *Queries) ReplaceReportRecipients(ctx context.Context, arg ReplaceReport
 	return err
 }
 
+const reportAccessPolicy = `-- name: ReportAccessPolicy :one
+select name, active, archived, report_permissions(id,$1::uuid)::int as mask,
+       report_manager(id,$1::uuid)::boolean as is_manager
+from reports where id=$2
+`
+
+type ReportAccessPolicyParams struct {
+	Actor pgtype.UUID
+	ID    pgtype.UUID
+}
+
+type ReportAccessPolicyRow struct {
+	Name      string
+	Active    bool
+	Archived  bool
+	Mask      int32
+	IsManager bool
+}
+
+func (q *Queries) ReportAccessPolicy(ctx context.Context, arg ReportAccessPolicyParams) (ReportAccessPolicyRow, error) {
+	row := q.db.QueryRow(ctx, reportAccessPolicy, arg.Actor, arg.ID)
+	var i ReportAccessPolicyRow
+	err := row.Scan(
+		&i.Name,
+		&i.Active,
+		&i.Archived,
+		&i.Mask,
+		&i.IsManager,
+	)
+	return i, err
+}
+
 const reserveReportName = `-- name: ReserveReportName :execrows
 insert into report_names (name_norm) values ($1) on conflict (name_norm) do nothing
 `
@@ -177,13 +246,17 @@ func (q *Queries) SetReportArchived(ctx context.Context, arg SetReportArchivedPa
 
 const updateReportAccess = `-- name: UpdateReportAccess :exec
 update reports
-set all_access = $1, revision = revision + 1,
-    updated_at = now(), updated_by_id = $2, updated_by_login = $3
-where id = $4
+set owner_id = $1, owner_mask = $2, group_mask = $3,
+    everyone_mask = $4, revision = revision + 1,
+    updated_at = now(), updated_by_id = $5, updated_by_login = $6
+where id = $7
 `
 
 type UpdateReportAccessParams struct {
-	AllAccess      bool
+	OwnerID        pgtype.UUID
+	OwnerMask      int32
+	GroupMask      int32
+	EveryoneMask   int32
 	UpdatedByID    pgtype.UUID
 	UpdatedByLogin string
 	ID             pgtype.UUID
@@ -191,7 +264,10 @@ type UpdateReportAccessParams struct {
 
 func (q *Queries) UpdateReportAccess(ctx context.Context, arg UpdateReportAccessParams) error {
 	_, err := q.db.Exec(ctx, updateReportAccess,
-		arg.AllAccess,
+		arg.OwnerID,
+		arg.OwnerMask,
+		arg.GroupMask,
+		arg.EveryoneMask,
 		arg.UpdatedByID,
 		arg.UpdatedByLogin,
 		arg.ID,

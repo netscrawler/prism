@@ -54,7 +54,9 @@ const (
 <h2>{{.Name}}</h2>
 
 {{.Title}}
-
+{{if .Restricted}}
+При запуске отчёт отправится назначенным получателям. Их список вам недоступен.
+{{else}}
 <h3>Получатели</h3>
 {{if .Recipients}}
 {{range .Recipients}}
@@ -85,6 +87,7 @@ const (
 <blockquote><code>{{.NextCron}}</code></blockquote>
 {{else}}
 Пусто
+{{end}}
 {{end}}
 `
 )

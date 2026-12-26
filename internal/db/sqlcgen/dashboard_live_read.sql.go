@@ -20,16 +20,14 @@ where l.id = $1 and l.report_id = $2
   and l.node_id = $3 and l.state = 'succeeded'
   and l.expires_at > statement_timestamp() and a.expires_at > statement_timestamp()
   and r.active and not r.archived
-  and ($4::boolean
-      or report_visible_to(r.id, r.active, r.archived, r.all_access, $5::uuid))
+  and report_result_visible(r.id, l.run_id, $4::uuid)
 `
 
 type GetLiveDashboardParams struct {
-	ResultID   pgtype.UUID
-	ReportID   pgtype.UUID
-	NodeID     string
-	Privileged bool
-	AccountID  pgtype.UUID
+	ResultID  pgtype.UUID
+	ReportID  pgtype.UUID
+	NodeID    string
+	AccountID pgtype.UUID
 }
 
 type GetLiveDashboardRow struct {
@@ -42,7 +40,6 @@ func (q *Queries) GetLiveDashboard(ctx context.Context, arg GetLiveDashboardPara
 		arg.ResultID,
 		arg.ReportID,
 		arg.NodeID,
-		arg.Privileged,
 		arg.AccountID,
 	)
 	var i GetLiveDashboardRow
@@ -64,17 +61,19 @@ const latestDashboardRun = `-- name: LatestDashboardRun :one
 select run_id
 from dashboard_versions
 where report_id = $1 and node_id = $2
+  and report_result_visible(report_id, run_id, $3::uuid)
 order by created_at desc, run_id desc
 limit 1
 `
 
 type LatestDashboardRunParams struct {
-	ReportID pgtype.UUID
-	NodeID   string
+	ReportID  pgtype.UUID
+	NodeID    string
+	AccountID pgtype.UUID
 }
 
 func (q *Queries) LatestDashboardRun(ctx context.Context, arg LatestDashboardRunParams) (pgtype.UUID, error) {
-	row := q.db.QueryRow(ctx, latestDashboardRun, arg.ReportID, arg.NodeID)
+	row := q.db.QueryRow(ctx, latestDashboardRun, arg.ReportID, arg.NodeID, arg.AccountID)
 	var run_id pgtype.UUID
 	err := row.Scan(&run_id)
 	return run_id, err

@@ -1,5 +1,5 @@
-import { findNodeAtLocation } from 'jsonc-parser';
-import { getReport, readError } from '../../../shared/api';
+import { getNodeValue, findNodeAtLocation } from 'jsonc-parser';
+import { getReport, readError, validActions, type ObjectActions } from '../../../shared/api';
 import { inspectNode, parseSource, type Base } from '../model/Document';
 
 export async function loadBase(id: string, signal: AbortSignal): Promise<Base> {
@@ -19,6 +19,10 @@ export async function readBase(response: Response, id?: string): Promise<Base> {
     const node = findNodeAtLocation(root, [key]);
     return node ? raw.slice(node.offset, node.offset + node.length) : '';
   }
+  const node = findNodeAtLocation(root, ['actions']);
+  const actions: ObjectActions = node && getNodeValue(node);
+  if (!validActions(actions) || !actions.edit)
+    throw Object.assign(new Error('Объект недоступен.'), { status: 404 });
   const dsl = findNodeAtLocation(root, ['dsl']);
   const version = fragment('version');
   const revision = fragment('revision');
@@ -35,5 +39,5 @@ export async function readBase(response: Response, id?: string): Promise<Base> {
   )
     throw new Error('Не удалось прочитать документ отчёта.');
   const text = raw.slice(dsl.offset, dsl.offset + dsl.length);
-  return { id: id ?? reportId, text, version, revision, etag, active, archived };
+  return { id: id ?? reportId, text, version, revision, etag, active, archived, actions };
 }

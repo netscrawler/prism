@@ -301,10 +301,19 @@ type Report struct {
 	UpdatedAt      pgtype.Timestamptz
 	UpdatedByID    pgtype.UUID
 	UpdatedByLogin string
-	AllAccess      bool
+	CreatorID      pgtype.UUID
+	OwnerID        pgtype.UUID
+	OwnerMask      int32
+	GroupMask      int32
+	EveryoneMask   int32
 }
 
 type ReportAccessGroup struct {
+	ReportID pgtype.UUID
+	GroupID  pgtype.UUID
+}
+
+type ReportAlertGroup struct {
 	ReportID pgtype.UUID
 	GroupID  pgtype.UUID
 }

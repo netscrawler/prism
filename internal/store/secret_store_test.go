@@ -96,12 +96,14 @@ func TestSecretStoreListMetadataIncludesArchivedUsageWithoutCipher(
 		}).AddRow(id, "tok", "billing.local", int64(3), pgtype.Timestamptz{}, pgtype.UUID{}, "ctl"))
 	pool.ExpectQuery("CountSecretMetadata").WithArgs("tok").
 		WillReturnRows(pgxmock.NewRows([]string{"count"}).AddRow(int64(8)))
-	pool.ExpectQuery("ListSecretUsage").WithArgs([]string{"tok"}).
+	pool.ExpectQuery("ListSecretUsage").
+		WithArgs([]string{"tok"}, pgtype.UUID{}).
 		WillReturnRows(pgxmock.NewRows([]string{"id", "name", "archived", "node", "secret_name"}).
 			AddRow(reportID, "report", true, []byte(`{"id":"billing","component":"src.http","connection":"api","properties":{"secret":"tok"}}`), "tok"),
 		)
 
-	pool.ExpectQuery("ListRunsUsingSecrets").WithArgs([]string{"tok"}).
+	pool.ExpectQuery("ListRunsUsingSecrets").
+		WithArgs(pgtype.UUID{}, []string{"tok"}).
 		WillReturnRows(pgxmock.NewRows([]string{"id", "name"}))
 
 	items, total, err := s.ListMetadata(t.Context(), "tok", 2, 4)

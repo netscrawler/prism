@@ -1,3 +1,4 @@
+import { ownerRights } from './report-rights';
 import { expect, test, type Page, type Route } from '@playwright/test';
 import { button } from './graph-fixture';
 import { contracts } from './contracts';
@@ -51,6 +52,7 @@ async function setup(page: Page, archived = false) {
     version: 3,
     revision: 7,
     archived,
+    ...ownerRights,
     dsl: dsl(3),
     id: '42',
     access: { all: false, groups: [] },
@@ -364,6 +366,7 @@ test('@G05 № 009 из снимка к исходной строке катал
             archived: false,
             all: true,
             groups: [],
+            ...ownerRights,
             updated_at: '2026-12-01T10:00:00Z',
           },
         ],
@@ -386,4 +389,33 @@ test('@G05 № 009 из снимка к исходной строке катал
   await link(page, 'К каталогу').click();
   await expect(create).toBeFocused();
   await expect(search).toHaveValue('Sales');
+});
+
+test('@G10 отказ сравнения скрывает историю и запоздалый снимок', async ({ page }) => {
+  await setup(page);
+  let release!: () => void;
+  const paused = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route(path + '/versions/1', async (route) => {
+    await paused;
+    await route.fallback();
+  });
+  await page.route(path + '/diff?*', (route) =>
+    route.fulfill({ status: 404, json: { error: 'not_found' } }),
+  );
+  const pending = page.waitForRequest('**/api/v1/reports/42/versions/1');
+  await page.goto(history + '/1');
+  await pending;
+  await expect(link(page, 'Версия 1')).toBeVisible();
+  await button(page, 'Сравнить').click();
+  await expect(page.getByRole('alert')).toContainText('недоступен');
+  release();
+  await expect(button(page, 'Редактировать')).toHaveCount(0);
+  await expect(link(page, 'Версия 1')).toHaveCount(0);
+  await expect(page.locator('pre')).toHaveCount(0);
+  await page.route(path, (route) => route.fulfill({ status: 404, json: { error: 'not_found' } }));
+  await button(page, 'Повторить').click();
+  await expect(page.getByRole('alert')).toContainText('недоступен');
+  await expect(button(page, 'Сравнить')).toHaveCount(0);
 });

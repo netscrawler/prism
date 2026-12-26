@@ -115,12 +115,8 @@ select exists(select 1 from reports r
     where r.id = sqlc.arg(report_id) and r.active and not r.archived
       and c.id = sqlc.arg(cron_id) and c.is_active and c.event_type = sqlc.arg(event_type));
 
--- name: LockVisibleReportForRun :one
-select sqlc.embed(r)
-from reports r
-where r.id = sqlc.arg(report_id)::uuid and
-    (sqlc.arg(privileged)::boolean or report_visible_to(r.id, r.active, r.archived, r.all_access, sqlc.arg(account_id)::uuid))
-for share;
+-- name: LockReportForRun :one
+select * from reports where id=$1 for share;
 
 -- name: GetRunTelegramID :one
 select telegram_id from accounts where id = $1;
@@ -133,7 +129,10 @@ from accounts where id = $1;
 select r.active, r.archived
 from reports r
 where r.id = sqlc.arg(report_id)::uuid and
-    (sqlc.arg(privileged)::boolean or report_visible_to(r.id, r.active, r.archived, r.all_access, sqlc.arg(account_id)::uuid));
+    (sqlc.arg(system_run)::boolean or (
+        (report_permissions(r.id, sqlc.arg(account_id)::uuid) & 2)<>0
+        and (not sqlc.arg(draft)::boolean or (report_permissions(r.id,sqlc.arg(account_id)::uuid) & 5)=5)
+    ));
 
 -- name: HasUnfinishedAuthorRun :one
 select exists (

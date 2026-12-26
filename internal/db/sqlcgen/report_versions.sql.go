@@ -15,12 +15,17 @@ const countReportVersions = `-- name: CountReportVersions :one
 select count(v.version)
 from reports r
 left join report_versions v on v.report_id = r.id
-where r.id = $1::uuid
+where r.id = $1::uuid and (report_permissions(r.id,$2::uuid) & 5)=5
 group by r.id
 `
 
-func (q *Queries) CountReportVersions(ctx context.Context, reportID pgtype.UUID) (int64, error) {
-	row := q.db.QueryRow(ctx, countReportVersions, reportID)
+type CountReportVersionsParams struct {
+	ReportID pgtype.UUID
+	Actor    pgtype.UUID
+}
+
+func (q *Queries) CountReportVersions(ctx context.Context, arg CountReportVersionsParams) (int64, error) {
+	row := q.db.QueryRow(ctx, countReportVersions, arg.ReportID, arg.Actor)
 	var count int64
 	err := row.Scan(&count)
 	return count, err
@@ -40,11 +45,13 @@ func (q *Queries) CurrentRunReportVersion(ctx context.Context, reportID pgtype.U
 const getReportVersion = `-- name: GetReportVersion :one
 select version, author_id, author_login, created_at, comment, dsl
 from report_versions
-where report_id = $1::uuid and version = $2::int
+where report_id = $1::uuid
+  and (report_permissions(report_id,$2::uuid) & 5)=5 and version = $3::int
 `
 
 type GetReportVersionParams struct {
 	ReportID pgtype.UUID
+	Actor    pgtype.UUID
 	Version  int32
 }
 
@@ -58,7 +65,7 @@ type GetReportVersionRow struct {
 }
 
 func (q *Queries) GetReportVersion(ctx context.Context, arg GetReportVersionParams) (GetReportVersionRow, error) {
-	row := q.db.QueryRow(ctx, getReportVersion, arg.ReportID, arg.Version)
+	row := q.db.QueryRow(ctx, getReportVersion, arg.ReportID, arg.Actor, arg.Version)
 	var i GetReportVersionRow
 	err := row.Scan(
 		&i.Version,
@@ -75,12 +82,14 @@ const listReportVersions = `-- name: ListReportVersions :many
 select version, author_id, author_login, created_at, comment
 from report_versions
 where report_id = $1::uuid
+  and (report_permissions(report_id,$2::uuid) & 5)=5
 order by created_at desc, version desc
-limit $3 offset $2::bigint
+limit $4 offset $3::bigint
 `
 
 type ListReportVersionsParams struct {
 	ReportID pgtype.UUID
+	Actor    pgtype.UUID
 	Offset   int64
 	Limit    int32
 }
@@ -94,7 +103,12 @@ type ListReportVersionsRow struct {
 }
 
 func (q *Queries) ListReportVersions(ctx context.Context, arg ListReportVersionsParams) ([]ListReportVersionsRow, error) {
-	rows, err := q.db.Query(ctx, listReportVersions, arg.ReportID, arg.Offset, arg.Limit)
+	rows, err := q.db.Query(ctx, listReportVersions,
+		arg.ReportID,
+		arg.Actor,
+		arg.Offset,
+		arg.Limit,
+	)
 	if err != nil {
 		return nil, err
 	}

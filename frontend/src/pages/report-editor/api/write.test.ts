@@ -16,7 +16,7 @@ it.each([undefined, '42'])('отправляет точный DSL и прини�
     expect(request.headers.get('If-Match')).toBe(id ? '"1"' : null);
     expect(await request.text()).toBe(`{"dsl":${text},"comment":${JSON.stringify(comment)}}`);
     return new Response(
-      `{"id":"42","dsl":${text},"active":false,"archived":false,"revision":9007199254740993,"version":2}`,
+      `{"id":"42","actions":{"view":true,"edit":true,"use":false,"manage":false},"dsl":${text},"active":false,"archived":false,"revision":9007199254740993,"version":2}`,
       { headers: { ETag: '"2"' } },
     );
   });

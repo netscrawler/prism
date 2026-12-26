@@ -8,7 +8,7 @@ select
 
 -- name: ListEditorScripts :many
 select s.name, script_permissions(s.id,sqlc.arg(actor)::uuid)::int as mask,
-       (a.owner_id=sqlc.arg(actor)::uuid)::boolean as is_owner
+       script_manager(a.owner_id,sqlc.arg(actor)::uuid)::boolean as can_manage
 from lua_scripts s join script_access a on a.script_id=s.id
 where (script_permissions(s.id,sqlc.arg(actor)::uuid) & 2) <> 0
 order by s.name;

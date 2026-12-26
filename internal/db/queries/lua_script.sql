@@ -6,7 +6,7 @@ select script from lua_scripts where name = $1 for share;
 
 -- name: ListScripts :many
 select s.public_id, s.name, s.revision, script_permissions(s.id,sqlc.arg(actor)::uuid)::int as mask,
-       (a.owner_id=sqlc.arg(actor)::uuid)::boolean as is_owner
+       script_manager(a.owner_id,sqlc.arg(actor)::uuid)::boolean as can_manage
 from lua_scripts s join script_access a on a.script_id=s.id
 where strpos(lower(name collate "C"), lower(sqlc.arg('q')::text collate "C")) > 0
   and (script_permissions(s.id,sqlc.arg(actor)::uuid) & 1) <> 0
@@ -20,7 +20,7 @@ where strpos(lower(name collate "C"), lower(sqlc.arg('q')::text collate "C")) > 
 
 -- name: GetScript :one
 select sqlc.embed(s), script_permissions(s.id,sqlc.arg(actor)::uuid)::int as mask,
-       (a.owner_id=sqlc.arg(actor)::uuid)::boolean as is_owner
+       script_manager(a.owner_id,sqlc.arg(actor)::uuid)::boolean as can_manage
 from lua_scripts s join script_access a on a.script_id=s.id
 where s.public_id=sqlc.arg(public_id) and (script_permissions(s.id,sqlc.arg(actor)::uuid) & 1) <> 0;
 
@@ -67,7 +67,7 @@ from lua_scripts s join script_versions v on v.script_id = s.id
 where s.public_id = sqlc.arg(public_id) and (script_permissions(s.id,sqlc.arg(actor)::uuid) & 1) <> 0 and v.version = sqlc.arg(version);
 
 -- name: ListScriptUsage :many
-select distinct r.id, r.name, r.archived,
+select distinct r.id, r.name, r.archived, (report_permissions(r.id,sqlc.arg(actor)::uuid) & 5 = 5)::boolean as visible,
        (source.node->'properties'->>'script_name')::text as script_name
 from reports r
 cross join lateral json_array_elements(report_dsl_for_queries(r.dsl)->'nodes') as source(node)

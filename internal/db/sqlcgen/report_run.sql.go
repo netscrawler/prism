@@ -92,15 +92,18 @@ const listReportRuns = `-- name: ListReportRuns :many
 select id, report_name, kind, state, skip_reason, error_code, error_message, snapshot,
        created_at, started_at, finished_at
 from runs
-where report_id = (select id from reports where name = $1)
+where report_id = (select id from reports where name = $1 and not archived
+                   and report_permissions(id,$2::uuid)=7)
+  and (kind <> 'preview' or author_id=$2::uuid)
   and (state in ('queued', 'running') or finished_at is null
-       or finished_at >= $2::timestamptz)
+       or finished_at >= $3::timestamptz)
 order by created_at desc, id desc
-limit $3
+limit $4
 `
 
 type ListReportRunsParams struct {
 	ReportName      string
+	AccountID       pgtype.UUID
 	RetentionCutoff pgtype.Timestamptz
 	Limit           int32
 }
@@ -120,7 +123,12 @@ type ListReportRunsRow struct {
 }
 
 func (q *Queries) ListReportRuns(ctx context.Context, arg ListReportRunsParams) ([]ListReportRunsRow, error) {
-	rows, err := q.db.Query(ctx, listReportRuns, arg.ReportName, arg.RetentionCutoff, arg.Limit)
+	rows, err := q.db.Query(ctx, listReportRuns,
+		arg.ReportName,
+		arg.AccountID,
+		arg.RetentionCutoff,
+		arg.Limit,
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -155,7 +163,6 @@ const listRunJournal = `-- name: ListRunJournal :one
 with visible as (
     select j.id, j.created_at
     from runs j
-    left join reports r on r.id = j.report_id
     where ($1::uuid is null or j.id = $1::uuid)
       and (j.state in ('queued', 'running') or j.finished_at is null
            or j.finished_at >= $2::timestamptz)
@@ -165,16 +172,14 @@ with visible as (
       and ($6::text is null or j.state = $6::text)
       and ($7::timestamptz is null or j.created_at >= $7::timestamptz)
       and ($8::timestamptz is null or j.created_at < $8::timestamptz)
-      and case when $9::boolean then j.kind <> 'preview' or j.author_id = $10::uuid
-               else j.author_id = $10::uuid and j.kind in ('web', 'telegram', 'view')
-                   and report_visible_to(r.id, r.active, r.archived, r.all_access, $10::uuid)
-          end
+      and journal_run_visible(j.report_id,j.author_id,j.kind,$9::uuid,$10::boolean)
 ), page as (
     select id, created_at from visible
     order by created_at desc, id desc
     limit $12::bigint offset $11::bigint
 ), projected as (
     select j.id, j.report_id,
+           (j.report_id is not null and (report_permissions(j.report_id,$9::uuid) & 5)<>5) as restricted,
            coalesce(nullif(report_dsl_for_queries((j.snapshot ->> 'draft_dsl')::json) ->> 'title', ''),
                     nullif(j.snapshot #>> '{dsl,title}', ''),
                     nullif(report_dsl_for_queries(r.dsl) ->> 'title', ''), j.report_name) as report_title,
@@ -188,13 +193,12 @@ with visible as (
                then j.snapshot -> 'period'
            end as period,
            case
-               when j.author_id = $10::uuid
+               when j.author_id = $9::uuid
                    and j.kind <> 'view'
                    and j.state not in ('queued', 'running', 'skipped')
-                   and case when j.kind = 'preview' then $9::boolean and j.state = 'succeeded'
-                            when j.kind = 'test' and j.report_id is null then $9::boolean
-                            else r.id is not null and not r.archived and ($9::boolean or
-                                 (j.kind in ('web', 'telegram') and report_visible_to(r.id, r.active, r.archived, r.all_access, $10::uuid)))
+                   and case when j.kind = 'preview' then $10::boolean and j.state = 'succeeded'
+                            when j.kind = 'test' and j.report_id is null then $10::boolean
+                            else r.id is not null and not r.archived
                        end
                then (
                    select jsonb_agg(to_jsonb(a) order by a.id)
@@ -206,7 +210,7 @@ with visible as (
                )
            end as artifacts,
            case
-               when $9::boolean and $1::uuid is not null
+               when $10::boolean and $1::uuid is not null
                then coalesce((
                    select jsonb_agg(to_jsonb(d) order by d.created_at, d.id)
                    from (
@@ -215,6 +219,7 @@ with visible as (
                                   then error_code
                               end as error_code
                        from delivery_intents where run_id = j.id
+                         and (j.report_id is null or (report_permissions(j.report_id,$9::uuid) & 5)=5)
                    ) d
                ), '[]'::jsonb)
            end as deliveries,
@@ -241,8 +246,8 @@ type ListRunJournalParams struct {
 	State           *string
 	CreatedFrom     pgtype.Timestamptz
 	CreatedTo       pgtype.Timestamptz
-	Privileged      bool
 	AccountID       pgtype.UUID
+	Privileged      bool
 	PageOffset      int64
 	PageSize        int64
 }
@@ -262,8 +267,8 @@ func (q *Queries) ListRunJournal(ctx context.Context, arg ListRunJournalParams) 
 		arg.State,
 		arg.CreatedFrom,
 		arg.CreatedTo,
-		arg.Privileged,
 		arg.AccountID,
+		arg.Privileged,
 		arg.PageOffset,
 		arg.PageSize,
 	)
@@ -276,19 +281,15 @@ const listRunJournalOptions = `-- name: ListRunJournalOptions :many
 with visible as (
     select j.id, j.created_at, j.report_id, j.author_id
     from runs j
-    left join reports r on r.id = j.report_id
     where (j.state in ('queued', 'running') or j.finished_at is null
            or j.finished_at >= $1::timestamptz)
-      and case when $2::boolean then j.kind <> 'preview' or j.author_id = $3::uuid
-               else j.author_id = $3::uuid and j.kind in ('web', 'telegram', 'view')
-                   and report_visible_to(r.id, r.active, r.archived, r.all_access, $3::uuid)
-          end
+      and journal_run_visible(j.report_id,j.author_id,j.kind,$2::uuid,$3::boolean)
 ), last_report as (
     select distinct on (report_id) report_id, id from visible
     where report_id is not null order by report_id, created_at desc, id desc
 ), last_actor as (
     select distinct on (author_id) author_id, id from visible
-    where $2::boolean and author_id is not null order by author_id, created_at desc, id desc
+    where $3::boolean and author_id is not null order by author_id, created_at desc, id desc
 )
 select false::boolean as actor, v.report_id as id,
        coalesce(nullif(report_dsl_for_queries(r.dsl) ->> 'title', ''), r.name,
@@ -307,8 +308,8 @@ order by name, id
 
 type ListRunJournalOptionsParams struct {
 	RetentionCutoff pgtype.Timestamptz
-	Privileged      bool
 	AccountID       pgtype.UUID
+	Privileged      bool
 }
 
 type ListRunJournalOptionsRow struct {
@@ -319,7 +320,7 @@ type ListRunJournalOptionsRow struct {
 
 // Та же видимость, что у ListRunJournal, до отбора и пагинации.
 func (q *Queries) ListRunJournalOptions(ctx context.Context, arg ListRunJournalOptionsParams) ([]ListRunJournalOptionsRow, error) {
-	rows, err := q.db.Query(ctx, listRunJournalOptions, arg.RetentionCutoff, arg.Privileged, arg.AccountID)
+	rows, err := q.db.Query(ctx, listRunJournalOptions, arg.RetentionCutoff, arg.AccountID, arg.Privileged)
 	if err != nil {
 		return nil, err
 	}

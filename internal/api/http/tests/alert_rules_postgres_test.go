@@ -273,7 +273,7 @@ func TestPostgresAlertRuleValidationAndMutationRecheck(t *testing.T) {
 
 	_, err = f.pool.Exec(
 		t.Context(),
-		"insert into reports (id, name, dsl) values ($1, 'report', '{}')",
+		"insert into reports (id, name, dsl, everyone_mask) values ($1, 'report', '{}', 5)",
 		report,
 	)
 	require.NoError(t, err)
@@ -447,4 +447,106 @@ func alertInputJSON(t *testing.T, input alert.RuleInput) string {
 	require.NoError(t, err)
 
 	return string(data)
+}
+
+func TestPostgresAlertRuleHiddenReport(t *testing.T) {
+	t.Parallel()
+
+	f := newAlertRulesFixture(t)
+	recipient, recipientPath, tag := alertTestRecipient(t, f)
+	first, second := uuid.New(), uuid.New()
+	_, err := f.pool.Exec(
+		t.Context(),
+		`insert into reports (id,name,dsl,active,everyone_mask)
+ values ($1,'first','{}',true,1),($2,'second','{}',true,2)`,
+		first,
+		second,
+	)
+	require.NoError(t, err)
+
+	body := alertInputJSON(t, alert.RuleInput{
+		Name:    "Mixed",
+		Enabled: new(true),
+		Scope: alert.Scope{
+			Kind: "reports",
+			IDs:  []uuid.UUID{first, second},
+		},
+		Recipient: recipient,
+		Events:    []string{"failed"},
+	})
+	created := f.call(
+		t,
+		http.MethodPost,
+		alertRulesPath,
+		body,
+		"",
+		http.StatusCreated,
+	)
+	path := created.Header().Get(httplib.Location)
+	etag := created.Header().Get(httplib.HeaderETag)
+
+	_, err = f.pool.Exec(
+		t.Context(),
+		"update reports set everyone_mask=0 where id=$1",
+		second,
+	)
+	require.NoError(t, err)
+
+	list := f.call(
+		t,
+		http.MethodGet,
+		alertRulesPath+"?limit=1",
+		"",
+		"",
+		http.StatusOK,
+	)
+	require.JSONEq(t, `{"items":[],"total":0}`, list.Body.String())
+
+	hidden := f.call(t, http.MethodGet, path, "", "", http.StatusNotFound)
+	require.Empty(t, hidden.Header().Get(httplib.HeaderETag))
+	require.NotContains(t, hidden.Body.String(), second.String())
+	f.call(t, http.MethodPut, path, body, etag, http.StatusNotFound)
+	f.call(t, http.MethodDelete, path, "", "", http.StatusNotFound)
+
+	invalid := f.call(
+		t,
+		http.MethodPost,
+		alertRulesPath,
+		body,
+		"",
+		http.StatusUnprocessableEntity,
+	)
+	require.Contains(t, invalid.Body.String(), `"path":"/scope/ids"`)
+	require.NotContains(t, invalid.Body.String(), second.String())
+
+	blocked := f.call(
+		t,
+		http.MethodDelete,
+		recipientPath,
+		"",
+		tag,
+		http.StatusConflict,
+	)
+	require.NotContains(
+		t,
+		blocked.Body.String(),
+		strings.TrimPrefix(path, alertRulesPath+"/"),
+	)
+
+	_, err = f.pool.Exec(t.Context(), "delete from reports where id=$1", second)
+	require.NoError(t, err)
+	f.call(t, http.MethodGet, path, "", "", http.StatusNotFound)
+
+	_, err = f.pool.Exec(
+		t.Context(),
+		"update accounts set role='admin' where id=$1",
+		f.actor.AccountID,
+	)
+	require.NoError(t, err)
+
+	f.actor.Role = auth.RoleAdmin
+
+	detail := f.call(t, http.MethodGet, path, "", "", http.StatusOK)
+	require.JSONEq(t, created.Body.String(), detail.Body.String())
+	f.call(t, http.MethodDelete, path, "", "", http.StatusNoContent)
 }

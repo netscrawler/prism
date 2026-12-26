@@ -1,3 +1,4 @@
+import { ownerRights } from './report-rights';
 import { expect, test, type Page, type Route } from '@playwright/test';
 import { contracts } from './contracts';
 import { button } from './graph-fixture';
@@ -56,6 +57,7 @@ function respond(route: Route, dsl: object, revision = 1, version = revision) {
       revision,
       active: 'active' in dsl && dsl.active,
       archived: false,
+      ...ownerRights,
       dsl,
       access: { all: false, groups: [] },
     },

@@ -1,43 +1,114 @@
 import { useIsMutating, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useState } from 'react';
+import { useContext, useLayoutEffect, useState } from 'react';
 import { Link, useLocation } from 'react-router';
-import { ReportActions } from '../../../entities/report';
+import { permissions, ReportActions } from '../../../entities/report';
 import { readBase, useDraft } from '../../../entities/report-draft';
 import { can, useSession, useSessionState } from '../../../entities/session';
 import {
   fieldSummary,
   getReport,
-  listGroups,
+  getReportAccess,
   readError,
   saveReportAccess,
-  type ReportFull,
-  type GroupListItem,
+  type ObjectAccessWrite,
+  type ObjectRights,
 } from '../../../shared/api';
-import { linkTo, usePageError } from '../../../shared/routes';
+import { UnsavedResourceContext, linkTo, usePageError } from '../../../shared/routes';
+import { ObjectPermissions } from '../../../shared/ui/ObjectPermissions';
+import { PermissionConflict, normalized, describe } from '../../../shared/ui/PermissionConflict';
+import { Confirm } from '../../../shared/ui/Confirm';
+import form from '../../../shared/ui/ResourceForm.module.css';
 import { PublicLinks } from './PublicLinks';
 import styles from './Access.module.css';
 
-type Audience = ReportFull['access'];
-
-async function snapshot(id: string, { response, error }: { response?: Response; error?: unknown }) {
-  if (!response?.ok) throw readError({ response, error });
-  const { access, dsl }: ReportFull = await response.clone().json();
-  const base = await readBase(response, id);
-  if (
-    typeof access?.all !== 'boolean' ||
-    !Array.isArray(access.groups) ||
-    !access.groups.every((g) => typeof g === 'string')
-  )
-    throw new Error('Не удалось прочитать права доступа.');
+async function snapshot(id: string, links: boolean, signal?: AbortSignal) {
+  const result = await getReport({ path: { id }, signal, parseAs: 'stream' });
+  if (!result.response?.ok) throw readError(result);
+  const base = await readBase(result.response, id);
+  if (!base.actions?.manage || (!links && base.archived))
+    throw Object.assign(new Error('Объект недоступен.'), { status: 404 });
+  const dsl = JSON.parse(base.text);
+  const title = String(dsl.title || dsl.name);
   let reason;
   if (base.archived) reason = 'Отчёт в архиве.';
   else if (!base.active) reason = 'Отчёт выключен.';
   else if (
     Array.isArray(dsl.parameters) &&
-    dsl.parameters.some((p) => p.required && p.default == null)
+    dsl.parameters.some(
+      (p: { required: boolean; default?: unknown }) => p.required && p.default == null,
+    )
   )
     reason = 'Укажите значения по умолчанию для обязательных параметров.';
-  return { base, access, title: String(dsl.title || dsl.name), reason };
+  if (links) return { base, title, reason };
+  const access = await getReportAccess({ path: { id }, signal });
+  if (!access.data) throw readError(access);
+  const etag = access.response?.headers.get('ETag');
+  if (!etag || etag !== base.etag) throw new Error('Отчёт изменился. Обновите права доступа.');
+  const { owner_id, owner, groups, everyone, group_ids, available_groups, available_owners } =
+    access.data;
+  return {
+    base,
+    title,
+    reason,
+    access: {
+      etag,
+      values: { owner_id, owner, groups, everyone, group_ids },
+      available_groups,
+      available_owners,
+    },
+  };
+}
+
+type AccessData = NonNullable<Awaited<ReturnType<typeof snapshot>>['access']>;
+type Choice = { base: AccessData; values: ObjectAccessWrite };
+
+function combine(a: ObjectRights, b: ObjectRights) {
+  return { view: a.view || b.view, use: a.use || b.use, edit: a.edit || b.edit };
+}
+
+function AudiencePreview({ values, access }: { values: ObjectAccessWrite; access: AccessData }) {
+  const { owner, groups, everyone, group_ids } = values;
+  const me = useSession();
+  const ownerMember =
+    values.owner_id === me.id && me.group_details?.some((g) => group_ids.includes(g.id));
+  const ownerRights = combine(owner, everyone);
+  const selected = access.available_groups.filter((g) => group_ids.includes(g.id));
+  const added = selected.filter((g) => !access.values.group_ids.includes(g.id));
+  const removed = access.available_groups.filter(
+    (g) => access.values.group_ids.includes(g.id) && !group_ids.includes(g.id),
+  );
+  return (
+    <section className={styles.preview} aria-live="polite">
+      <h3>Итоговые права</h3>
+      <dl>
+        <dt>Владелец</dt>
+        <dd>
+          {permissions(ownerMember ? combine(ownerRights, groups) : ownerRights)}
+          {values.owner_id !== me.id &&
+            selected.length > 0 &&
+            ' и права групп, в которые входит владелец'}
+        </dd>
+        <dt>{selected.length ? selected.map((g) => g.name).join(', ') : 'Группы'}</dt>
+        <dd>{selected.length ? permissions(combine(groups, everyone)) : 'Не выбраны'}</dd>
+        <dt>Остальные</dt>
+        <dd>{permissions(everyone)}</dd>
+      </dl>
+      {added.length > 0 && <p>Добавлены группы — {added.map((g) => g.name).join(', ')}.</p>}
+      {removed.length > 0 && <p>Сняты группы — {removed.map((g) => g.name).join(', ')}.</p>}
+      {everyone.view && !!selected.length && (
+        <p>Просмотр остаётся у всех. Выбор групп его не ограничивает.</p>
+      )}
+      <p>
+        Для работы с описанием редактору нужны просмотр и изменение. Зритель может только
+        просматривать результаты и запускать отчёт в пределах своих прав. Администратору доступны
+        все действия.
+      </p>
+      <p>
+        По публичной ссылке отчёт можно открыть без входа. Изменения доступа в кабинете не отзывают
+        выданные ссылки и не меняют охват оповещений.
+      </p>
+    </section>
+  );
 }
 
 type Props = { id: string; links: boolean };
@@ -70,121 +141,115 @@ function ReportAccess({
   const { state, clearFailure, version } = useSessionState();
   const { dispatch } = useDraft();
   const client = useQueryClient();
-  const queryKey = ['report-access', version, id];
+  const queryKey = ['report-access', version, id, links];
   const path = '/api/v1/reports/' + id;
   const failure = state.failure?.path;
   const denied =
     state.failure?.code !== 'csrf_failed' &&
     (failure === path ||
       failure === path + '/access' ||
-      (!links && failure === '/api/v1/groups') ||
       (links && (failure === path + '/links' || failure?.startsWith('/api/v1/links/'))));
   const current = useQuery({
     queryKey,
-    queryFn: async ({ signal }) =>
-      snapshot(id, await getReport({ path: { id }, signal, parseAs: 'stream' })),
+    queryFn: ({ signal }) => snapshot(id, links, signal),
     gcTime: 0,
     retry: false,
     enabled: !denied,
-  });
-  const groups = useQuery({
-    queryKey: ['access-groups', version, id],
-    queryFn: async ({ signal }): Promise<GroupListItem[]> => {
-      const result = await listGroups({ signal });
-      if (!result.data) throw readError(result);
-      return result.data.items ?? [];
-    },
-    gcTime: 0,
-    retry: false,
-    enabled: !links && !denied,
   });
   // Проверка сессии при возврате фокуса временно размонтирует страницу.
   const { key, state: location } = useLocation();
   const reportState = { fromCatalog: location?.fromCatalog };
   const choiceKey = ['access-choice', version, id, key];
-  type Choice = { access: Audience; etag: string };
   const [storedChoice, setChoice] = useState(() => client.getQueryData<Choice | null>(choiceKey));
   const choice = client.getQueryData(choiceKey) === null ? undefined : storedChoice;
-  function choose(access?: Audience, etag = choice?.etag ?? current.data?.base.etag) {
-    const next = access && etag ? { access, etag } : null;
+  function choose(next: Choice | null) {
     setChoice(next);
     client.setQueryData(choiceKey, next);
   }
+  const [confirm, setConfirm] = useState(false);
+  const [, setResource] = useContext(UnsavedResourceContext);
   const mutationKey = ['save-access', version, id];
   const pending = useIsMutating({ mutationKey }) > 0;
   const save = useMutation({
     mutationKey,
     networkMode: 'always',
-    mutationFn: async (body: Audience) => {
+    mutationFn: async ({ values: body, base }: Choice) => {
       const before = current.data?.base;
-      if (!before?.etag) throw new Error('Не удалось определить ревизию.');
+      if (!before?.etag || before.etag !== base.etag)
+        throw new Error('Не удалось определить ревизию.');
       const result = await saveReportAccess({
         path: { id },
-        headers: { 'If-Match': before.etag },
+        headers: { 'If-Match': base.etag },
         body,
-        parseAs: 'stream',
       });
-      const updated = await snapshot(id, result);
-      if (updated.base.version !== before.version) throw new Error('Версия отчёта изменилась.');
-      return { before, updated };
+      if (result.response?.status !== 204) throw readError(result);
+      return before;
     },
-    onSuccess({ before, updated }) {
-      // Смена сессии очищает кеш вместе с ожидающими мутациями.
+    async onSuccess(before) {
       if (!client.isMutating({ mutationKey })) return;
-      dispatch({ type: 'access', before, after: updated.base, owner: me.id });
-      choose(undefined);
-      const active = client.getQueryState<typeof updated>(queryKey);
-      if (active?.fetchStatus === 'idle' && active.data?.base.etag === before.etag)
-        client.setQueryData(queryKey, updated);
-      else void client.resetQueries({ queryKey, type: 'active' });
-      void client.resetQueries({ queryKey: ['draft-base', version, id], type: 'active' });
+      choose(null);
       void client.invalidateQueries({ queryKey: ['report-catalog'] });
+      const { data: updated, error } = await current.refetch();
+      if (!error && updated && client.isMutating({ mutationKey }))
+        dispatch({ type: 'access', before, after: updated.base, owner: me.id });
+      void client.resetQueries({ queryKey: ['draft-base', version, id], type: 'active' });
+    },
+    onError(error) {
+      if (!client.isMutating({ mutationKey })) return;
+      const failure = error as ReturnType<typeof readError>;
+      if (failure.status === 404) {
+        choose(null);
+        onMissing(failure);
+      } else if (failure.code !== 'csrf_failed') void current.refetch();
     },
     gcTime: 0,
   });
-  function reload() {
-    void current.refetch();
-    if (!links) void groups.refetch();
-  }
-  const error = current.error || (!links && groups.error);
+  const error = current.error;
+  const lost =
+    denied || (error && 'status' in error && (error.status === 404 || error.status === 403));
+  useLayoutEffect(() => {
+    if (lost && choice) choose(null);
+    setResource(!lost && choice ? 'доступа к отчёту' : '');
+    return () => setResource('');
+  }, [lost, choice, setResource]);
   usePageError(error, denied);
   if (denied && failure) return <button onClick={() => clearFailure(failure)}>Повторить</button>;
   if (error)
     return (
       <>
         <p role="alert">{error.message}</p>
-        <button onClick={reload}>Повторить</button>
+        <button onClick={() => void current.refetch()}>Повторить</button>
       </>
     );
-  if (!current.data || (!links && !groups.data)) return <p role="status">Загружаем доступ…</p>;
+  if (!current.data) return <p role="status">Загружаем доступ…</p>;
   const { base, access, title, reason } = current.data;
-  const { all, groups: selected } = choice?.access ?? access;
-  const names = new Map(groups.data?.map((g) => [g.id, g.name]));
-  for (const key of access.groups) if (!names.has(key)) names.set(key, key);
-  const ids = selected.filter((key) => names.has(key));
-  const added = ids.filter((key) => !access.groups.includes(key));
-  const removed = access.groups.filter((key) => !ids.includes(key));
-  const changed = all !== access.all || !!added.length || !!removed.length;
-  const busy = current.isFetching || groups.isFetching || pending;
-  const forbidden = all && !access.all && !allowed;
+  const values = choice?.values ?? access?.values;
+  const busy = current.isFetching || pending;
   const problem = save.error as ReturnType<typeof readError> | null;
-  const stale = choice && choice.etag !== base.etag;
-  const conflict =
-    stale ||
-    problem?.status === 409 ||
-    problem?.status === 428 ||
-    (problem && (!problem.status || problem.status >= 500));
-  function submit(body: Audience) {
-    if (client.isMutating({ mutationKey })) return;
-    save.mutate(body, {
-      onError(error) {
-        const { status } = error as ReturnType<typeof readError>;
-        if (status === 404) {
-          choose(undefined);
-          onMissing(error as ReturnType<typeof readError>);
-        } else if (!status || [409, 428].includes(status) || status >= 500) reload();
-      },
-    });
+  const conflict = choice && choice.base.etag !== base.etag;
+  function change(next: ObjectAccessWrite) {
+    if (!access) return;
+    save.reset();
+    choose(
+      JSON.stringify(normalized(next)) === JSON.stringify(normalized(access.values))
+        ? null
+        : { values: next, base: access },
+    );
+  }
+  const transfer = access && values && values.owner_id !== access.values.owner_id;
+  const valid =
+    access &&
+    values &&
+    access.available_owners.some((o) => o.id === values.owner_id) &&
+    values.group_ids.every((id) => access.available_groups.some((g) => g.id === id)) &&
+    (allowed ||
+      (['view', 'use', 'edit'] as const).every(
+        (k) => !values.everyone[k] || access.values.everyone[k],
+      ));
+  const disabled = busy || !choice || !valid || !!conflict;
+  function submit() {
+    setConfirm(false);
+    if (!disabled && choice && !client.isMutating({ mutationKey })) save.mutate(choice);
   }
   return (
     <section className={styles.page}>
@@ -197,13 +262,15 @@ function ReportAccess({
           В редактор
         </Link>
         <nav aria-label="Управление доступом">
-          <Link
-            state={reportState}
-            aria-current={!links ? 'page' : undefined}
-            to={linkTo('/reports/:id/access', { id })}
-          >
-            Доступ
-          </Link>
+          {!base.archived && (
+            <Link
+              state={reportState}
+              aria-current={!links ? 'page' : undefined}
+              to={linkTo('/reports/:id/access', { id })}
+            >
+              Доступ
+            </Link>
+          )}
           <Link
             state={reportState}
             aria-current={links ? 'page' : undefined}
@@ -222,123 +289,84 @@ function ReportAccess({
           reason={reason}
         />
       ) : (
-        <div className={styles.form}>
-          <h3>Доступ в кабинете</h3>
-          <p>
-            Версия {base.version} · Ревизия {base.revision}. Изменения не влияют на публичные
-            ссылки.
-          </p>
-          {base.archived && <p>Отчёт в архиве. Доступ можно изменить после восстановления.</p>}
-          <fieldset disabled={busy || base.archived}>
-            <label>
-              <input
-                type="checkbox"
-                checked={all}
-                disabled={!allowed && !access.all && !all}
-                onChange={() => choose({ all: !all, groups: ids })}
-              />
-              Для всех пользователей кабинета
-            </label>
-            {!allowed && (
-              <p className={styles.warning}>
-                {access.all
-                  ? 'После снятия флажка вернуть доступ для всех сможет только пользователь с правом публикации.'
-                  : 'Для открытия доступа всем нужно право публикации.'}
+        access &&
+        values && (
+          <div className={styles.form}>
+            <h3>Доступ в кабинете</h3>
+            <p>
+              Версия {base.version} · Ревизия {base.revision}
+            </p>
+            {choice && (
+              <p role="status" className={styles.warning}>
+                Изменения доступа ещё не действуют.
               </p>
             )}
-            <h3>Группы</h3>
-            {!names.size && <p>Групп пока нет.</p>}
-            {Array.from(names, ([key, name]) => (
-              <label key={key}>
-                <input
-                  type="checkbox"
-                  checked={ids.includes(key)}
-                  onChange={(event) =>
-                    choose({
-                      all,
-                      groups: event.target.checked
-                        ? [...ids, key]
-                        : ids.filter((value) => value !== key),
-                    })
-                  }
-                />
-                {name}
-              </label>
-            ))}
-          </fieldset>
-          <div aria-live="polite">
-            {added.length > 0 && (
-              <p>Добавлены группы — {added.map((key) => names.get(key)).join(', ')}.</p>
-            )}
-            {removed.length > 0 && (
-              <p>Сняты группы — {removed.map((key) => names.get(key)).join(', ')}.</p>
-            )}
-            {all !== access.all && (
-              <p>На сервере «Для всех» {access.all ? 'включено' : 'выключено'}.</p>
-            )}
-            {all && !access.all ? (
-              <p className={styles.warning}>Все пользователи кабинета получат доступ.</p>
-            ) : !all && added.length > 0 && !access.all ? (
-              <p className={styles.warning}>Участники добавленных групп получат доступ.</p>
-            ) : null}
-            {!all && (
-              <p>
-                {ids.length
-                  ? 'Отчёт увидят только участники выбранных групп и пользователи с правом редактирования.'
-                  : 'Доступ останется только у редакторов и администраторов.'}
-              </p>
+            {conflict ? (
+              <>
+                <p role="alert">Конфликт ревизий. Сравните свой выбор с актуальными данными.</p>
+                <PermissionConflict data={access} draft={choice} disabled={busy} change={change} />
+              </>
+            ) : (
+              <form
+                className={form.form}
+                id="report-access"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  if (disabled) return;
+                  if (transfer) setConfirm(true);
+                  else submit();
+                }}
+              >
+                <fieldset disabled={busy}>
+                  <ObjectPermissions
+                    value={values}
+                    owners={access.available_owners}
+                    groups={access.available_groups}
+                    everyoneLimit={allowed ? undefined : access.values.everyone}
+                    onChange={change}
+                  />
+                  {!allowed && (
+                    <p className={styles.warning}>
+                      Чтобы добавить или вернуть общее право после снятия, нужно полномочие
+                      публикации.
+                    </p>
+                  )}
+                </fieldset>
+                <AudiencePreview values={values} access={access} />
+                {problem && (
+                  <>
+                    <p role="alert">{problem.message}</p>
+                    {problem.fields?.map((field, index) => (
+                      <p key={index}>{fieldSummary(field)}</p>
+                    ))}
+                  </>
+                )}
+                {busy && <p role="status">{pending ? 'Сохраняем доступ…' : 'Обновляем доступ…'}</p>}
+                {save.isSuccess && !choice && <p role="status">Доступ сохранён.</p>}
+                <button className={form.save} disabled={disabled}>
+                  Сохранить доступ
+                </button>
+                {confirm && transfer && !disabled && (
+                  <Confirm
+                    title={
+                      'Передать отчёт «' +
+                      title +
+                      '» пользователю «' +
+                      describe(values, access).owner_id +
+                      '»?'
+                    }
+                    action="Передать отчёт"
+                    onCancel={() => setConfirm(false)}
+                    onConfirm={submit}
+                  >
+                    Прежнему владельцу останутся общие права и права его групп. Администраторы
+                    сохранят полный доступ.
+                  </Confirm>
+                )}
+              </form>
             )}
           </div>
-          {(problem || stale) && (
-            <>
-              <p role="alert">
-                {problem?.code === 'report_archived'
-                  ? 'Отчёт в архиве.'
-                  : stale || problem?.status === 409
-                    ? 'Конфликт ревизий. Сравните свой выбор с актуальными данными.'
-                    : problem?.message}
-              </p>
-              {problem?.fields?.map((field, index) => (
-                <p key={index}>{fieldSummary(field)}</p>
-              ))}
-              {conflict && !base.archived && (
-                <>
-                  <button
-                    disabled={busy}
-                    onClick={() => {
-                      choose(undefined);
-                      save.reset();
-                    }}
-                  >
-                    Оставить данные сервера
-                  </button>
-                  {changed && (
-                    <button
-                      disabled={busy || forbidden}
-                      onClick={() => {
-                        choose({ all, groups: ids }, base.etag);
-                        save.reset();
-                      }}
-                    >
-                      Перенести изменения
-                    </button>
-                  )}
-                </>
-              )}
-            </>
-          )}
-          {busy && <p role="status">{pending ? 'Сохраняем доступ…' : 'Обновляем доступ…'}</p>}
-          {save.isSuccess && !choice && <p role="status">Доступ сохранён.</p>}
-          {!base.archived && (
-            <button
-              className={styles.save}
-              disabled={busy || !changed || forbidden || !!conflict}
-              onClick={() => submit({ all, groups: ids })}
-            >
-              Сохранить доступ
-            </button>
-          )}
-        </div>
+        )
       )}
     </section>
   );

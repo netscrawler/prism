@@ -3,6 +3,11 @@ import { readReport, selectOutput } from './report';
 
 vi.hoisted(() => vi.stubGlobal('location', new URL('https://cabinet.test/')));
 
+const rights = (edit: boolean) => ({
+  actions: { view: true, use: true, edit, manage: false },
+  group_names: [],
+  groups_partial: false,
+});
 const summary = { name: 'sales', title: 'Продажи' };
 const outputs = ['pdf', 'z', 'a'].map((node_id) => ({
   node_id,
@@ -18,10 +23,11 @@ const nodes = outputs.map(({ node_id, formats }) => ({
 const signal = new AbortController().signal;
 
 it.each([
-  { full: false, body: { id: '42', active: true, ...summary, outputs } },
+  { full: false, body: { ...rights(false), id: '42', active: true, ...summary, outputs } },
   {
     full: true,
     body: {
+      ...rights(true),
       id: '42',
       active: true,
       archived: false,
@@ -51,14 +57,26 @@ it.each([
 
 it('по умолчанию DSL выключен, архив не теряется', async () => {
   vi.stubGlobal('fetch', async () =>
-    Response.json({ id: '42', active: false, archived: true, dsl: { ...summary, nodes } }),
+    Response.json({
+      ...rights(true),
+      id: '42',
+      active: false,
+      archived: true,
+      dsl: { ...summary, nodes },
+    }),
   );
   expect(await readReport('42', true, signal)).toMatchObject({ active: false, archived: true });
 });
 
 it('скрывает несовместимую проекцию и данные другой карточки', async () => {
   vi.stubGlobal('fetch', async () =>
-    Response.json({ id: '42', active: false, archived: false, dsl: { ...summary, nodes } }),
+    Response.json({
+      ...rights(true),
+      id: '42',
+      active: false,
+      archived: false,
+      dsl: { ...summary, nodes },
+    }),
   );
   await expect(readReport('42', false, signal)).rejects.toThrow();
   await expect(readReport('43', true, signal)).rejects.toThrow();
@@ -96,8 +114,15 @@ it.each([true, false])(
       },
     ];
     const data = full
-      ? { id: '42', active: false, archived: false, dsl: { ...summary, nodes, parameters } }
+      ? {
+          ...rights(true),
+          id: '42',
+          active: false,
+          archived: false,
+          dsl: { ...summary, nodes, parameters },
+        }
       : {
+          ...rights(false),
           id: '42',
           active: true,
           ...summary,
@@ -150,7 +175,9 @@ it.each([
           dsl: { ...summary, active: true, nodes, live: { enabled, cache_ttl_minutes } },
         }
       : { ...summary, outputs, live_enabled: enabled, cache_ttl_minutes };
-    vi.stubGlobal('fetch', async () => Response.json({ id: '42', active: true, ...data }));
+    vi.stubGlobal('fetch', async () =>
+      Response.json({ ...rights(full), id: '42', active: true, ...data }),
+    );
     expect((await readReport('42', full, signal)).liveTtl).toBe(ttl);
   },
 );
@@ -160,6 +187,7 @@ it.each([undefined, 0, 1.1, 1441, true])(
   async (cache_ttl_minutes) => {
     vi.stubGlobal('fetch', async () =>
       Response.json({
+        ...rights(false),
         id: '42',
         active: true,
         ...summary,
@@ -177,14 +205,16 @@ it.each([undefined, 0, 1.1, 1441, true])(
 it.each([undefined, null, 'false', 1])(
   'отклоняет неподтверждённую активность %s',
   async (active) => {
-    vi.stubGlobal('fetch', async () => Response.json({ id: '42', ...summary, outputs, active }));
+    vi.stubGlobal('fetch', async () =>
+      Response.json({ ...rights(false), id: '42', ...summary, outputs, active }),
+    );
     await expect(readReport('42', false, signal)).rejects.toThrow();
   },
 );
 
 it('не подменяет активность зрителя фактом видимости', async () => {
   vi.stubGlobal('fetch', async () =>
-    Response.json({ id: '42', ...summary, outputs, active: false }),
+    Response.json({ ...rights(false), id: '42', ...summary, outputs, active: false }),
   );
   expect((await readReport('42', false, signal)).active).toBe(false);
 });
@@ -192,6 +222,7 @@ it('не подменяет активность зрителя фактом в�
 it('отклоняет расхождение активности с рабочим DSL', async () => {
   vi.stubGlobal('fetch', async () =>
     Response.json({
+      ...rights(true),
       id: '42',
       active: false,
       archived: false,

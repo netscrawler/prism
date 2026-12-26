@@ -15,12 +15,14 @@ const getDashboardVersion = `-- name: GetDashboardVersion :one
 select html_path, size_bytes, script_hashes
 from dashboard_versions
 where report_id = $1 and node_id = $2 and run_id = $3
+  and report_result_visible(report_id, run_id, $4::uuid)
 `
 
 type GetDashboardVersionParams struct {
-	ReportID pgtype.UUID
-	NodeID   string
-	RunID    pgtype.UUID
+	ReportID  pgtype.UUID
+	NodeID    string
+	RunID     pgtype.UUID
+	AccountID pgtype.UUID
 }
 
 type GetDashboardVersionRow struct {
@@ -30,7 +32,12 @@ type GetDashboardVersionRow struct {
 }
 
 func (q *Queries) GetDashboardVersion(ctx context.Context, arg GetDashboardVersionParams) (GetDashboardVersionRow, error) {
-	row := q.db.QueryRow(ctx, getDashboardVersion, arg.ReportID, arg.NodeID, arg.RunID)
+	row := q.db.QueryRow(ctx, getDashboardVersion,
+		arg.ReportID,
+		arg.NodeID,
+		arg.RunID,
+		arg.AccountID,
+	)
 	var i GetDashboardVersionRow
 	err := row.Scan(&i.HtmlPath, &i.SizeBytes, &i.ScriptHashes)
 	return i, err
@@ -146,12 +153,14 @@ const listDashboardVersions = `-- name: ListDashboardVersions :many
 select run_id, created_at, period, params
 from dashboard_versions
 where report_id = $1 and node_id = $2
+  and report_result_visible(report_id, run_id, $3::uuid)
 order by created_at desc, run_id desc
 `
 
 type ListDashboardVersionsParams struct {
-	ReportID pgtype.UUID
-	NodeID   string
+	ReportID  pgtype.UUID
+	NodeID    string
+	AccountID pgtype.UUID
 }
 
 type ListDashboardVersionsRow struct {
@@ -162,7 +171,7 @@ type ListDashboardVersionsRow struct {
 }
 
 func (q *Queries) ListDashboardVersions(ctx context.Context, arg ListDashboardVersionsParams) ([]ListDashboardVersionsRow, error) {
-	rows, err := q.db.Query(ctx, listDashboardVersions, arg.ReportID, arg.NodeID)
+	rows, err := q.db.Query(ctx, listDashboardVersions, arg.ReportID, arg.NodeID, arg.AccountID)
 	if err != nil {
 		return nil, err
 	}

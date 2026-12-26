@@ -16,18 +16,26 @@ func RunsUsingDeliveryResource(
 	q *sqlcgen.Queries,
 	kind string,
 	id int32,
-) ([]uuid.UUID, error) {
+) ([]uuid.UUID, bool, error) {
 	rows, err := q.ListRunsUsingDeliveryResource(
 		ctx,
 		sqlcgen.ListRunsUsingDeliveryResourceParams{
-			Kind: kind, ResourceID: id,
+			Actor: actor(ctx), Kind: kind, ResourceID: id,
 		},
 	)
 	if err != nil {
-		return nil, fmt.Errorf("find runs using %s: %w", kind, err)
+		return nil, false, fmt.Errorf("find runs using %s: %w", kind, err)
 	}
 
-	return runIDs(rows), nil
+	var ids []uuid.UUID
+
+	for _, row := range rows {
+		if row.Visible {
+			ids = append(ids, uuid.UUID(row.ID.Bytes))
+		}
+	}
+
+	return ids, len(rows) > 0, nil
 }
 
 // RunsUsingSecrets группирует использующие секреты незавершённые запуски по имени секрета.
@@ -35,18 +43,28 @@ func RunsUsingSecrets(
 	ctx context.Context,
 	q *sqlcgen.Queries,
 	names []string,
-) (map[string][]uuid.UUID, error) {
-	rows, err := q.ListRunsUsingSecrets(ctx, names)
+) (map[string][]uuid.UUID, bool, error) {
+	rows, err := q.ListRunsUsingSecrets(
+		ctx,
+		sqlcgen.ListRunsUsingSecretsParams{
+			SecretNames: names,
+			Actor:       actor(ctx),
+		},
+	)
 	if err != nil {
-		return nil, fmt.Errorf("find runs using secrets: %w", err)
+		return nil, false, fmt.Errorf("find runs using secrets: %w", err)
 	}
 
 	runs := make(map[string][]uuid.UUID)
 	for _, row := range rows {
+		if !row.Visible {
+			continue
+		}
+
 		runs[row.Name] = append(runs[row.Name], uuid.UUID(row.ID.Bytes))
 	}
 
-	return runs, nil
+	return runs, len(rows) > 0, nil
 }
 
 // RunsUsingScript проверяет все незавершённые запуски и возвращает ID видимых администратору.
@@ -73,13 +91,4 @@ func RunsUsingScript(
 	}
 
 	return visible, len(rows) > 0, nil
-}
-
-func runIDs(rows []pgtype.UUID) []uuid.UUID {
-	ids := make([]uuid.UUID, len(rows))
-	for i, row := range rows {
-		ids[i] = uuid.UUID(row.Bytes)
-	}
-
-	return ids
 }

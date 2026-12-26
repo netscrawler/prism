@@ -175,7 +175,7 @@ func (s *Store) Get(
 			return err
 		}
 
-		usage.RunIDs, err = deps.RunsUsingDeliveryResource(
+		usage.RunIDs, _, err = deps.RunsUsingDeliveryResource(
 			ctx,
 			q,
 			string(kind),
@@ -316,7 +316,7 @@ func (s *Store) Update(
 		func(q *sqlcgen.Queries, before storedEntity, usage Usage) error {
 			if kind == Recipient &&
 				input.Recipient.Type == models.SambaRecipient {
-				ruleIDs, err := deps.AlertRulesUsingRecipient(
+				ruleIDs, inUse, err := deps.AlertRulesUsingRecipient(
 					ctx,
 					q,
 					before.rowID,
@@ -325,7 +325,7 @@ func (s *Store) Update(
 					return err
 				}
 
-				if len(ruleIDs) != 0 {
+				if inUse {
 					return &InUseError{AlertRuleIDs: ruleIDs}
 				}
 			}
@@ -381,11 +381,13 @@ func (s *Store) Delete(
 		func(q *sqlcgen.Queries, before storedEntity, usage Usage) error {
 			var ruleIDs []uuid.UUID
 
+			var ruleInUse bool
+
 			if kind == Recipient {
 				var err error
 
 				// Блокировка получателя в mutate сериализует удаление со вставкой ссылок по FK.
-				ruleIDs, err = deps.AlertRulesUsingRecipient(
+				ruleIDs, ruleInUse, err = deps.AlertRulesUsingRecipient(
 					ctx,
 					q,
 					before.rowID,
@@ -397,7 +399,9 @@ func (s *Store) Delete(
 
 			var err error
 
-			usage.RunIDs, err = deps.RunsUsingDeliveryResource(
+			var runInUse bool
+
+			usage.RunIDs, runInUse, err = deps.RunsUsingDeliveryResource(
 				ctx,
 				q,
 				string(kind),
@@ -407,8 +411,9 @@ func (s *Store) Delete(
 				return err
 			}
 
-			if len(usage.Reports) != 0 || len(ruleIDs) != 0 ||
-				len(usage.RunIDs) != 0 ||
+			if usage.hiddenReports || len(usage.Reports) != 0 ||
+				ruleInUse ||
+				runInUse ||
 				(usage.Recipients != nil && len(*usage.Recipients) != 0) {
 				return &InUseError{Usage: usage, AlertRuleIDs: ruleIDs}
 			}
@@ -513,6 +518,12 @@ func findUsage(
 		}
 
 		for _, row := range rows {
+			if !row.Visible {
+				usage.hiddenReports = true
+
+				continue
+			}
+
 			usage.Reports = append(
 				usage.Reports,
 				Report{uuid.UUID(row.ID.Bytes), row.Name, row.Archived},
@@ -526,6 +537,12 @@ func findUsage(
 		}
 
 		for _, row := range rows {
+			if !row.Visible {
+				usage.hiddenReports = true
+
+				continue
+			}
+
 			usage.Reports = append(
 				usage.Reports,
 				Report{uuid.UUID(row.ID.Bytes), row.Name, row.Archived},
@@ -554,6 +571,12 @@ func findUsage(
 		}
 
 		for _, row := range rows {
+			if !row.Visible {
+				usage.hiddenReports = true
+
+				continue
+			}
+
 			usage.Reports = append(
 				usage.Reports,
 				Report{uuid.UUID(row.ID.Bytes), row.Name, row.Archived},

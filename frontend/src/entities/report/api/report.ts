@@ -1,3 +1,4 @@
+import { rights } from './rights';
 import { readPrecise } from './precise';
 import {
   readError,
@@ -51,7 +52,8 @@ export async function readReportResponse(response: Response, id: string, full: b
   const { active } = data;
   if (typeof active !== 'boolean') invalid();
   const hasDsl = 'dsl' in data;
-  if (full !== hasDsl || (hasDsl && !data.dsl)) invalid();
+  const access = rights(data);
+  if (access.actions.edit !== hasDsl || (hasDsl && (!full || !data.dsl))) invalid();
 
   const source = hasDsl ? data.dsl : data;
   const {
@@ -66,6 +68,7 @@ export async function readReportResponse(response: Response, id: string, full: b
   const presets = hasDsl ? ['today', 'yesterday', 'week', 'month'] : (period_presets ?? []);
   if (!Array.isArray(presets)) invalid();
   const form = {
+    ...access,
     revision: String(data.revision),
     presets: uses_period ? presets : undefined,
     defaultPeriod: typeof default_period === 'string' ? default_period : 'today',

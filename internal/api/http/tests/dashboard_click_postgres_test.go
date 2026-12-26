@@ -173,13 +173,13 @@ func TestPostgresDashboardClick(t *testing.T) {
 		"unknown_field",
 	)
 
-	exec("update reports set all_access = false where id = $1", target)
+	exec("update reports set everyone_mask = 0 where id = $1", target)
 	saved("target", 0, http.StatusNotFound)
-	exec("update reports set all_access = false where id = $1", report)
+	exec("update reports set everyone_mask = 0 where id = $1", report)
 	saved("amount", 0, http.StatusNotFound)
 	live(http.StatusNotFound)
 	exec(
-		"update reports set all_access = true, revision = revision + 1 where id = $1",
+		"update reports set everyone_mask = 7, revision = revision + 1 where id = $1",
 		report,
 	)
 	live(http.StatusNotFound)

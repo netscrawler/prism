@@ -539,14 +539,14 @@ func (s RunSnapshots) Load(
 	ctx context.Context,
 	q *sqlcgen.Queries,
 	run sqlcgen.Run,
-	authorizeAuthor func(context.Context, *sqlcgen.Queries, sqlcgen.Run, *int64) (bool, error),
+	authorizeAuthor func(context.Context, *sqlcgen.Queries, sqlcgen.Run, *int64) error,
 ) (runqueue.PreparedRun, error) {
 	var snapshot runqueue.Snapshot
 
 	// В старом снимке period был строкой и не было DSL.
 	decodeErr := json.Unmarshal(run.Snapshot, &snapshot)
 
-	privileged, err := authorizeAuthor(ctx, q, run, snapshot.TelegramChat)
+	err := authorizeAuthor(ctx, q, run, snapshot.TelegramChat)
 	if err != nil {
 		return runqueue.PreparedRun{}, err
 	}
@@ -588,7 +588,7 @@ func (s RunSnapshots) Load(
 
 	// Архивирование меняет отчёт и строки очереди в этой последовательности.
 	// Claim уже держит строку очереди, поэтому читаем отчёт без встречной блокировки.
-	active, err := CheckRunReportAccess(ctx, q, run, privileged)
+	active, err := CheckRunReportAccess(ctx, q, run, snapshot.DraftDSL != "")
 	if err != nil {
 		return runqueue.PreparedRun{}, err
 	}

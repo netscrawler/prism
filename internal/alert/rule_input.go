@@ -16,6 +16,7 @@ import (
 
 const (
 	requiredRuleField = "required"
+	reportScope       = "reports"
 	eventsPath        = "/events"
 	scopeIDsPath      = "/scope/ids"
 	ruleRecipientPath = "/recipient"
@@ -131,7 +132,7 @@ func validateScope(
 
 		return []pgtype.UUID{}, nil
 
-	case "reports":
+	case reportScope:
 		lookup = q.LockAlertScopeReports
 	case "groups":
 		lookup = q.LockAccessGroupIDs
@@ -170,6 +171,20 @@ func validateScope(
 	found, err := lookup(ctx, ids)
 	if err != nil {
 		return nil, fmt.Errorf("resolve alert scope: %w", err)
+	}
+
+	if scope.Kind == reportScope {
+		visible, err := q.AlertReportsVisible(
+			ctx,
+			sqlcgen.AlertReportsVisibleParams{Actor: ruleActor(ctx), Ids: ids},
+		)
+		if err != nil {
+			return nil, fmt.Errorf("check alert scope: %w", err)
+		}
+
+		if !visible {
+			found = nil
+		}
 	}
 
 	if len(found) != len(ids) {

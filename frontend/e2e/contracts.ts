@@ -1,3 +1,4 @@
+import { ownerRights } from './report-rights';
 import { expect, type Page } from '@playwright/test';
 
 const string = { type: 'string' };
@@ -379,6 +380,7 @@ export async function openEditor(
         revision: 1,
         archived,
         active: 'active' in extra && extra.active,
+        ...ownerRights,
         dsl: { schema_version: 2, name: 'Sales', title: 'Продажи', nodes, ...extra },
       },
     }),

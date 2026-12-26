@@ -1,3 +1,4 @@
+import { ownerRights, readerRights } from './report-rights';
 import { accountLink } from './account-menu';
 import { expect, test, type Page, type Route } from '@playwright/test';
 import { id, session } from './lua-fixture';
@@ -45,6 +46,7 @@ test('@F40 назначения переживают смену регистра
   };
   const report = {
     id,
+    ...ownerRights,
     dsl: { schema_version: 2, name: 'sales', title: 'Продажи', active: true, nodes: [] },
     active: true,
     archived: false,
@@ -102,6 +104,7 @@ test('@F40 назначения переживают смену регистра
       active: true,
       archived: false,
       ...report.access,
+      ...ownerRights,
       updated_at: group.created_at,
     };
     return r.fulfill({ json: { items: [row], total: 1 } });
@@ -111,9 +114,24 @@ test('@F40 назначения переживают смену регистра
   );
   await page.route(/\/api\/v1\/reports\/[^/]+(\/access)?$/, (r) => {
     if (r.request().method() === 'PUT') {
-      report.access = r.request().postDataJSON();
+      report.access.groups = r.request().postDataJSON().group_ids;
       report.revision++;
+      return r.fulfill({ status: 204 });
     }
+    const empty = { view: false, use: false, edit: false };
+    if (r.request().url().endsWith('/access'))
+      return r.fulfill({
+        headers: { ETag: '"report-' + report.revision + '"' },
+        json: {
+          owner_id: id,
+          owner: { view: true, use: true, edit: true },
+          groups: { ...empty, view: true },
+          everyone: empty,
+          group_ids: report.access.groups,
+          available_groups: items,
+          available_owners: [{ id, name: 'Анна' }],
+        },
+      });
     return r.fulfill({ headers: { ETag: '"report-' + report.revision + '"' }, json: report });
   });
   await page.goto('/groups');
@@ -165,7 +183,7 @@ test('@F40 назначения переживают смену регистра
       report.access.all ||
       report.access.groups.some((g) => user.groups.some((member) => member.id === g));
     const rows = allowed
-      ? [{ id, name: 'sales', title: 'Продажи', active: true, uses_period: false }]
+      ? [{ ...readerRights, id, name: 'sales', title: 'Продажи', active: true, uses_period: false }]
       : [];
     return r.fulfill({ json: { items: rows, total: rows.length } });
   });
@@ -205,8 +223,8 @@ test('@F40 назначения переживают смену регистра
   await expect(renamed).toHaveCount(0);
   await access();
   await expect(page.getByText(/Ревизия 9/)).toBeVisible();
-  await expect(page.getByLabel('Для всех')).not.toBeChecked();
-  await expect(page.getByText('Групп пока нет.')).toBeVisible();
+  await expect(page.getByLabel('Все пользователи · Просматривать')).not.toBeChecked();
+  await expect(page.getByText('Нет доступных групп.')).toBeVisible();
   await expect(renamed).toHaveCount(0);
   await alerts();
   await expect(page.getByText(/Нет доступных вариантов/)).toBeVisible();

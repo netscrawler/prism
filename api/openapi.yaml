@@ -1811,7 +1811,7 @@ paths:
       operationId: deleteScript
       summary: Удалить Lua-скрипт
       description: >-
-        Только владельцу с просмотром и изменением. Нельзя удалить скрипт, используемый отчётом, в том числе
+        Администратору или владельцу с просмотром и изменением. Нельзя удалить скрипт, используемый отчётом, в том числе
         архивным, или снимком незавершённого запуска. Имя остаётся занятым.
       security:
         - cookieAuth: []
@@ -2036,7 +2036,7 @@ paths:
     get:
       operationId: getScriptAccess
       summary: Прочитать права на Lua-скрипт
-      description: Только владельцу. Ревизия прав не зависит от версии кода.
+      description: Владельцу или администратору. Ревизия прав не зависит от версии кода.
       security:
         - cookieAuth: []
         - bearerAuth: []
@@ -2049,7 +2049,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/ScriptAccess"
+                $ref: "#/components/schemas/ObjectAccess"
         "400":
           $ref: "#/components/responses/BadRequest"
         "401":
@@ -2065,7 +2065,7 @@ paths:
     put:
       operationId: setScriptAccess
       summary: Назначить права или передать Lua-скрипт
-      description: Только владельцу. Требуется If-Match прав. Передача сохраняет авторство.
+      description: Владельцу или администратору. Требуется If-Match прав. Передача сохраняет авторство.
       security:
         - cookieAuth: []
           csrfToken: []
@@ -2077,7 +2077,7 @@ paths:
         content:
           application/json:
             schema:
-              $ref: "#/components/schemas/ScriptAccessWrite"
+              $ref: "#/components/schemas/ObjectAccessWrite"
       responses:
         "204":
           description: Назначения сохранены
@@ -3281,7 +3281,7 @@ paths:
     get:
       operationId: getReport
       summary: Прочитать отчёт
-      description: Viewer получает безопасную проекцию. Editor и admin получают DSL, ETag и состояние применения расписания.
+      description: Администратор и редактор с просмотром и изменением получают DSL, ETag и состояние применения расписания. Остальным доступна безопасная проекция в пределах прав отчёта.
       security:
         - cookieAuth: []
         - bearerAuth: []
@@ -3423,7 +3423,7 @@ paths:
     get:
       operationId: listReportLinks
       summary: Получить публичные ссылки отчёта
-      description: Доступно editor и admin. Ответ содержит метаданные ссылок.
+      description: Владельцу и администратору. Ответ содержит метаданные ссылок.
       security:
         - cookieAuth: []
         - bearerAuth: []
@@ -3450,7 +3450,7 @@ paths:
       operationId: createReportLink
       summary: Создать публичную ссылку отчёта
       description: >-
-        Доступно admin и editor с полномочием publish_reports для активного неархивного отчёта.
+        Доступно admin и редактору-владельцу с полномочием publish_reports для активного неархивного отчёта.
         Пути с общим токеном, сроком и отзывом возвращаются один раз. Для каждого формата
         закрепляется первый объявивший его выход. При потере ответа клиент не повторяет POST
         автоматически, а сначала читает метаданные ссылок.
@@ -3508,7 +3508,7 @@ paths:
     delete:
       operationId: revokeReportLink
       summary: Отозвать публичную ссылку
-      description: Доступно editor и admin. Повторный отзыв ссылки возвращает 204.
+      description: Владельцу и администратору. Повторный отзыв ссылки возвращает 204.
       security:
         - cookieAuth: []
           csrfToken: []
@@ -3634,7 +3634,7 @@ paths:
       operationId: copyReport
       summary: Скопировать отчёт
       description: >-
-        Доступно editor и admin, включая копирование из архива. If-Match относится к исходному отчёту. Копия выключена, закрыта и имеет версию 1.
+        Доступно администратору и редактору с просмотром и изменением, включая копирование из архива. If-Match относится к исходному отчёту. Копия выключена, закрыта и имеет версию 1.
       security:
         - cookieAuth: []
           csrfToken: []
@@ -3693,11 +3693,42 @@ paths:
         in: path
         required: true
         schema: {type: string, format: uuid}
+    get:
+      operationId: getReportAccess
+      summary: Прочитать права на отчёт
+      description: Владельцу или администратору. Используется ревизия отчёта.
+      security:
+        - cookieAuth: []
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Права и кандидаты для назначения
+          headers:
+            ETag:
+              $ref: "#/components/headers/ETag"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ObjectAccess"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "500":
+          $ref: "#/components/responses/Internal"
+        "503":
+          $ref: "#/components/responses/LDAPUnavailable"
     put:
       operationId: saveReportAccess
       summary: Назначить доступ к отчёту
       description: >-
-        Доступно editor и admin. Переход all из false в true требует publish_reports. Назначение заменяется полностью без новой версии DSL. Архивный отчёт даёт 409 report_archived.
+        Владельцу или администратору. Расширение прав всех пользователей требует publish_reports. Назначение заменяется полностью без новой версии DSL. Архивный отчёт даёт 409 report_archived.
       security:
         - cookieAuth: []
           csrfToken: []
@@ -3709,18 +3740,10 @@ paths:
         content:
           application/json:
             schema:
-              type: object
-              additionalProperties: false
-              required: [all, groups]
-              properties:
-                all: {type: boolean}
-                groups:
-                  type: array
-                  uniqueItems: true
-                  items: {type: string, format: uuid}
+              $ref: "#/components/schemas/ObjectAccessWrite"
       responses:
-        "200":
-          $ref: "#/components/responses/ReportMutation"
+        "204":
+          description: Назначения сохранены
         "400":
           $ref: "#/components/responses/BadRequest"
         "401":
@@ -4954,7 +4977,7 @@ paths:
       operationId: listRuns
       summary: Получить журнал запусков
       description: >-
-        Editor и admin видят все запуски, кроме чужих preview. Viewer видит
+        Администратор видит журнал, редактор видит свои разрешённые запуски и журнал доступных для правки отчётов. Чужие preview скрыты. Viewer видит
         только свои web, telegram и view по доступным ему сейчас отчётам. Фильтры и total
         применяются в пределах этой видимости. Повторяйте report_id и actor_id для
         множественного выбора. Внутри поля достаточно одного совпадения,
@@ -6044,7 +6067,7 @@ components:
           type: object
           description: Действия по именам из scripts
           additionalProperties:
-            $ref: "#/components/schemas/ScriptActions"
+            $ref: "#/components/schemas/ObjectActions"
         secrets: {type: array, items: {type: string}}
     EditorComponent:
       type: object
@@ -6097,8 +6120,14 @@ components:
     ReportListViewer:
       type: object
       additionalProperties: false
-      required: [id, active, name, title, uses_period]
+      required: [id, active, name, title, uses_period, actions, group_names, groups_partial]
       properties:
+        actions:
+          $ref: "#/components/schemas/ObjectActions"
+        group_names:
+          type: array
+          items: {type: string}
+        groups_partial: {type: boolean}
         id: {type: string, format: uuid}
         active: {type: boolean}
         name: {type: string}
@@ -6107,8 +6136,14 @@ components:
     ReportListFull:
       type: object
       additionalProperties: false
-      required: [id, name, title, active, archived, all, groups, updated_at, last_run_status]
+      required: [id, name, title, active, archived, all, groups, updated_at, last_run_status, actions, group_names, groups_partial]
       properties:
+        actions:
+          $ref: "#/components/schemas/ObjectActions"
+        group_names:
+          type: array
+          items: {type: string}
+        groups_partial: {type: boolean}
         id: {type: string, format: uuid}
         name: {type: string}
         title: {type: string}
@@ -6576,8 +6611,14 @@ components:
     ReportFull:
       type: object
       additionalProperties: false
-      required: [id, active, dsl, version, revision, updated_at, updated_by, archived, access, scheduler]
+      required: [id, active, dsl, version, revision, updated_at, updated_by, archived, access, scheduler, actions, group_names, groups_partial]
       properties:
+        actions:
+          $ref: "#/components/schemas/ObjectActions"
+        group_names:
+          type: array
+          items: {type: string}
+        groups_partial: {type: boolean}
         id: {type: string, format: uuid}
         active: {type: boolean}
         dsl:
@@ -6603,8 +6644,14 @@ components:
     ReportViewer:
       type: object
       additionalProperties: false
-      required: [id, active, name, title, revision, uses_period, default_period, period_presets, live_enabled, parameters, outputs]
+      required: [id, active, name, title, revision, uses_period, default_period, period_presets, live_enabled, parameters, outputs, actions, group_names, groups_partial]
       properties:
+        actions:
+          $ref: "#/components/schemas/ObjectActions"
+        group_names:
+          type: array
+          items: {type: string}
+        groups_partial: {type: boolean}
         id: {type: string, format: uuid}
         active: {type: boolean}
         name: {type: string}
@@ -6642,6 +6689,9 @@ components:
           cache_ttl_minutes: false
       examples:
         - id: 00000000-0000-0000-0000-000000000001
+          actions: {view: true, use: true, edit: false, manage: false}
+          group_names: []
+          groups_partial: false
           name: regions
           title: Отчёт по регионам
           revision: 1
@@ -6657,6 +6707,9 @@ components:
             - {node_id: z, title: Отчёт, formats: [pdf], dashboard: false}
             - {node_id: a, title: Дашборд, formats: [html], dashboard: true}
         - id: 00000000-0000-0000-0000-000000000002
+          actions: {view: true, use: true, edit: false, manage: false}
+          group_names: []
+          groups_partial: false
           name: inventory
           title: Остатки
           revision: 1
@@ -6784,7 +6837,7 @@ components:
         view: {type: boolean}
         use: {type: boolean}
         edit: {type: boolean}
-    ScriptActions:
+    ObjectActions:
       type: object
       additionalProperties: false
       required: [view, use, edit, manage]
@@ -6792,14 +6845,14 @@ components:
         view: {type: boolean}
         use: {type: boolean}
         edit: {type: boolean, description: Есть просмотр и изменение}
-        manage: {type: boolean, description: Владелец с просмотром и изменением}
+        manage: {type: boolean, description: Владелец с просмотром и изменением или администратор}
     AccessOption:
       type: object
       required: [id, name]
       properties:
         id: {type: string, format: uuid}
         name: {type: string}
-    ScriptAccessWrite:
+    ObjectAccessWrite:
       type: object
       additionalProperties: false
       required: [owner_id, owner, groups, everyone, group_ids]
@@ -6815,7 +6868,7 @@ components:
           type: array
           uniqueItems: true
           items: {type: string, format: uuid}
-    ScriptAccess:
+    ObjectAccess:
       type: object
       required: [owner_id, owner, groups, everyone, group_ids, revision, creator_id, available_groups, available_owners]
       properties:
@@ -6845,7 +6898,7 @@ components:
       required: [id, name, revision, actions]
       properties:
         actions:
-          $ref: "#/components/schemas/ScriptActions"
+          $ref: "#/components/schemas/ObjectActions"
         id: {type: string, format: uuid}
         name: {type: string}
         revision: {type: integer, minimum: 1}

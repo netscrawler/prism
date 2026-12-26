@@ -372,7 +372,14 @@ func addReportVersionViewer(
 	t.Helper()
 
 	groupID := uuid.New()
-	_, err := f.pool.Exec(t.Context(), `
+	_, err := f.pool.Exec(
+		t.Context(),
+		"update reports set group_mask=3 where id=$1",
+		reportID,
+	)
+	require.NoError(t, err)
+
+	_, err = f.pool.Exec(t.Context(), `
 		with viewer as (
 			insert into accounts (id, login, display_name, source, role, password_hash)
 			values ($1, 'viewer', 'Viewer', 'local', 'viewer', 'unused') returning id

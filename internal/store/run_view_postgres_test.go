@@ -93,7 +93,7 @@ func TestPostgresQueuedViewPublishesOnlyLiveResult(t *testing.T) {
 
 			_, err = pool.Exec(
 				ctx,
-				"update reports set dsl = $2, all_access = true where id = $1",
+				"update reports set dsl = $2, everyone_mask = 7 where id = $1",
 				report,
 				dsl,
 			)
@@ -183,7 +183,7 @@ func TestPostgresQueuedViewPublishesOnlyLiveResult(t *testing.T) {
 					if tt.revoke && checks == 2 {
 						if _, revokeErr := pool.Exec(
 							ctx,
-							"update reports set all_access = false where id = $1",
+							"update reports set everyone_mask = 0 where id = $1",
 							report,
 						); revokeErr != nil {
 							return revokeErr

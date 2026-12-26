@@ -177,15 +177,15 @@ func (h *EditorContractsHandler) Dictionaries(
 		PeriodPresets: models.PeriodPresets(),
 		Recipients:    names.Recipients, Chats: names.Chats, Crons: names.Crons,
 		Scripts:       make([]string, 0, len(scripts)),
-		ScriptActions: make(map[string]auth.ScriptActions, len(scripts)),
+		ScriptActions: make(map[string]auth.ObjectActions, len(scripts)),
 		Secrets:       names.Secrets,
 	}
 
 	for _, s := range scripts {
 		dictionaries.Scripts = append(dictionaries.Scripts, s.Name)
-		dictionaries.ScriptActions[s.Name] = auth.NewScriptActions(
+		dictionaries.ScriptActions[s.Name] = auth.NewObjectActions(
 			s.Mask,
-			s.IsOwner,
+			s.CanManage,
 		)
 	}
 

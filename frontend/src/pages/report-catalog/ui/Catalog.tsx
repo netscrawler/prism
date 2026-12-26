@@ -18,7 +18,7 @@ import {
 import { Fragment, useLayoutEffect, useState } from 'react';
 import { Link, useLocation } from 'react-router';
 import { JournalLink, RunStatus, runDate } from '../../../entities/run';
-import { readCatalog, reportMenu } from '../../../entities/report';
+import { AccessSummary, readCatalog, reportMenu } from '../../../entities/report';
 import {
   can,
   useBeforeSessionCheck,
@@ -37,14 +37,15 @@ const initial = { q: '', groups: [] as string[], groupSearch: '', active: '' };
 const columns = ['Состояние', 'Доступ', 'Изменён', 'Последний запуск'];
 
 function details(row: ReportListFull | ReportListViewer) {
-  if ('uses_period' in row) return [row.uses_period ? 'Используется' : 'Без периода'];
+  if ('uses_period' in row)
+    return [row.uses_period ? 'Используется' : 'Без периода', <AccessSummary report={row} />];
   const Icon = row.archived ? Archive : row.active ? CircleCheck : CirclePause;
   return [
     <>
       <Icon aria-hidden size={14} /> {row.active ? 'Активен' : 'Выключен'}
       {row.archived ? ' · В архиве' : ''}
     </>,
-    [row.all ? 'Для всех' : '', ...row.groups].filter(Boolean).join(', ') || 'Нет доступа',
+    <AccessSummary report={row} />,
     <time dateTime={row.updated_at}>{runDate(row.updated_at)}</time>,
     row.last_run_status ? <RunStatus state={row.last_run_status} /> : '—',
   ];
@@ -79,7 +80,7 @@ export function Catalog({
     remember(id, { ...filters, expanded, details: opened }, page);
   }
   useBeforeSessionCheck(() => rememberRow(document.activeElement?.id || 'report-search'));
-  const headers = full ? columns : ['Период'];
+  const headers = full ? columns : ['Период', 'Доступ'];
   const [search] = useDebouncedValue(filters.q, 300);
   const failure = state.failure?.path;
   const denied = failure === '/api/v1/reports' || (full && failure === '/api/v1/groups');
@@ -101,7 +102,8 @@ export function Catalog({
     retry: false,
   });
   const { error } = result;
-  const data = ready && !error && result.isFetchedAfterMount ? result.data : undefined;
+  const data =
+    ready && !error && !result.isFetching && result.isFetchedAfterMount ? result.data : undefined;
   const collapsed = compact && !expanded;
   const activeLabel = filters.active === 'true' ? 'Активные' : 'Выключенные';
   const filterCount = filters.groups.length + Number(!!filters.active) + Number(!!filters.q);
@@ -128,6 +130,16 @@ export function Catalog({
     change(next);
   }
 
+  function closeDialog(message?: string) {
+    copyDraft.current = null;
+    select(undefined);
+    if (message) {
+      setNotice(message);
+      document.getElementById('report-search')?.focus();
+      void result.refetch();
+    }
+  }
+
   const rows = data?.items.map((row) => {
     const link = (
       <Link
@@ -141,7 +153,7 @@ export function Catalog({
     );
     const actions = (
       <>
-        {full && (
+        {full && row.actions.edit && (
           <Link
             to={linkTo('/reports/:id/edit', { id: row.id })}
             state={reportState}
@@ -152,51 +164,55 @@ export function Catalog({
           </Link>
         )}
         <JournalLink reportId={row.id} onOpen={rememberRow} />
-        {full && 'archived' in row && (
-          <Menu {...reportMenu}>
-            <Menu.Target>
-              <button className={styles.trigger} aria-label="Действия" title="Действия">
-                <Info size={15} aria-hidden />
-              </button>
-            </Menu.Target>
-            <Menu.Dropdown
-              onClick={({ currentTarget }) => {
-                // Диалог вернёт фокус на кнопку строки после размонтирования меню.
-                const trigger = currentTarget.getAttribute('aria-labelledby');
-                if (trigger) document.getElementById(trigger)?.focus({ preventScroll: true });
-              }}
-            >
-              {!row.archived && row.active && (
-                <Menu.Item
-                  onClick={() => {
-                    rememberRow('report-' + row.id);
-                    select({ row, action: 'manual' });
-                  }}
-                >
-                  Запустить с рассылкой
-                </Menu.Item>
-              )}
-              <Menu.Item onClick={() => select({ row, action: 'Копировать' })}>
-                Копировать
-              </Menu.Item>
-              {!row.archived && (
-                <Menu.Item onClick={() => select({ row, action: 'Архивировать' })}>
-                  Архивировать
-                </Menu.Item>
-              )}
-              {row.archived && can(me, 'restore_reports') && (
-                <Menu.Item onClick={() => select({ row, action: 'Восстановить' })}>
-                  Восстановить
-                </Menu.Item>
-              )}
-              {row.archived && can(me, 'delete_reports') && (
-                <Menu.Item onClick={() => select({ row, action: 'Удалить навсегда' })}>
-                  Удалить навсегда
-                </Menu.Item>
-              )}
-            </Menu.Dropdown>
-          </Menu>
-        )}
+        {full &&
+          'archived' in row &&
+          (row.actions.edit || (!row.archived && row.active && row.actions.use)) && (
+            <Menu {...reportMenu}>
+              <Menu.Target>
+                <button className={styles.trigger} aria-label="Действия" title="Действия">
+                  <Info size={15} aria-hidden />
+                </button>
+              </Menu.Target>
+              <Menu.Dropdown
+                onClick={({ currentTarget }) => {
+                  // Диалог вернёт фокус на кнопку строки после размонтирования меню.
+                  const trigger = currentTarget.getAttribute('aria-labelledby');
+                  if (trigger) document.getElementById(trigger)?.focus({ preventScroll: true });
+                }}
+              >
+                {!row.archived && row.active && row.actions.use && (
+                  <Menu.Item
+                    onClick={() => {
+                      rememberRow('report-' + row.id);
+                      select({ row, action: 'manual' });
+                    }}
+                  >
+                    Запустить с рассылкой
+                  </Menu.Item>
+                )}
+                {row.actions.edit && (
+                  <Menu.Item onClick={() => select({ row, action: 'Копировать' })}>
+                    Копировать
+                  </Menu.Item>
+                )}
+                {!row.archived && row.actions.edit && (
+                  <Menu.Item onClick={() => select({ row, action: 'Архивировать' })}>
+                    Архивировать
+                  </Menu.Item>
+                )}
+                {row.archived && row.actions.manage && can(me, 'restore_reports') && (
+                  <Menu.Item onClick={() => select({ row, action: 'Восстановить' })}>
+                    Восстановить
+                  </Menu.Item>
+                )}
+                {row.archived && row.actions.manage && can(me, 'delete_reports') && (
+                  <Menu.Item onClick={() => select({ row, action: 'Удалить навсегда' })}>
+                    Удалить навсегда
+                  </Menu.Item>
+                )}
+              </Menu.Dropdown>
+            </Menu>
+          )}
       </>
     );
     const fields = details(row);
@@ -268,7 +284,7 @@ export function Catalog({
       </header>
       {notice && <p role="status">{notice}</p>}
       {selection?.action === 'manual' && (
-        <SavedRun mode="manual" id={selection.row.id} onCancel={() => select(undefined)} />
+        <SavedRun mode="manual" id={selection.row.id} onCancel={closeDialog} />
       )}
       {selection && selection.action !== 'manual' && (
         <Lifecycle
@@ -281,15 +297,7 @@ export function Catalog({
           rememberCopy={(name, comment) => {
             copyDraft.current = { owner: me.id, id: selection.row.id, name, comment };
           }}
-          close={(message) => {
-            copyDraft.current = null;
-            select(undefined);
-            if (message) {
-              setNotice(message);
-              document.getElementById('report-search')?.focus();
-              void result.refetch();
-            }
-          }}
+          close={closeDialog}
         />
       )}
       <div className={styles.filters}>

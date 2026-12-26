@@ -143,6 +143,17 @@ func TestPostgresSecrets(t *testing.T) {
 	`, archivedID)
 	require.NoError(t, err)
 
+	hidden := editor.call(t, http.MethodGet, target, "", "", http.StatusOK)
+	require.NotContains(t, hidden.Body.String(), "billing-http")
+	require.NotContains(t, hidden.Body.String(), archivedID.String())
+
+	_, err = pool.Exec(
+		ctx,
+		"update reports set everyone_mask=5 where id=$1",
+		archivedID,
+	)
+	require.NoError(t, err)
+
 	got := editor.call(t, http.MethodGet, target, "", "", http.StatusOK)
 	require.Equal(t, etag, got.Header().Get(httplib.HeaderETag))
 	require.Contains(t, got.Body.String(), "billing-http")

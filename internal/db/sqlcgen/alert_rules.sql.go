@@ -11,20 +11,38 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const alertReportsVisible = `-- name: AlertReportsVisible :one
+select alert_scope_visible('reports',$1::uuid[],$2::uuid)::boolean
+`
+
+type AlertReportsVisibleParams struct {
+	Ids   []pgtype.UUID
+	Actor pgtype.UUID
+}
+
+func (q *Queries) AlertReportsVisible(ctx context.Context, arg AlertReportsVisibleParams) (bool, error) {
+	row := q.db.QueryRow(ctx, alertReportsVisible, arg.Ids, arg.Actor)
+	var column_1 bool
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
 const countAlertRules = `-- name: CountAlertRules :one
 select count(*)
 from alert_rules
 where strpos(lower(name), lower($1::text)) > 0
   and ($2::boolean is null or enabled = $2::boolean)
+  and alert_scope_visible(scope_kind,scope_ids,$3::uuid)
 `
 
 type CountAlertRulesParams struct {
 	Q       string
 	Enabled *bool
+	Actor   pgtype.UUID
 }
 
 func (q *Queries) CountAlertRules(ctx context.Context, arg CountAlertRulesParams) (int64, error) {
-	row := q.db.QueryRow(ctx, countAlertRules, arg.Q, arg.Enabled)
+	row := q.db.QueryRow(ctx, countAlertRules, arg.Q, arg.Enabled, arg.Actor)
 	var count int64
 	err := row.Scan(&count)
 	return count, err
@@ -103,16 +121,21 @@ const getAlertRule = `-- name: GetAlertRule :one
 select ar.id, ar.name, ar.enabled, ar.scope_kind, ar.scope_ids, ar.events, ar.recipient_id, ar.cooldown_minutes, ar.revision, rc.public_id as recipient_public_id
 from alert_rules ar
 join recipients rc on rc.id = ar.recipient_id
-where ar.id = $1
+where ar.id = $1 and alert_scope_visible(ar.scope_kind,ar.scope_ids,$2::uuid)
 `
+
+type GetAlertRuleParams struct {
+	ID    pgtype.UUID
+	Actor pgtype.UUID
+}
 
 type GetAlertRuleRow struct {
 	AlertRule         AlertRule
 	RecipientPublicID pgtype.UUID
 }
 
-func (q *Queries) GetAlertRule(ctx context.Context, id pgtype.UUID) (GetAlertRuleRow, error) {
-	row := q.db.QueryRow(ctx, getAlertRule, id)
+func (q *Queries) GetAlertRule(ctx context.Context, arg GetAlertRuleParams) (GetAlertRuleRow, error) {
+	row := q.db.QueryRow(ctx, getAlertRule, arg.ID, arg.Actor)
 	var i GetAlertRuleRow
 	err := row.Scan(
 		&i.AlertRule.ID,
@@ -135,13 +158,15 @@ from alert_rules ar
 join recipients rc on rc.id = ar.recipient_id
 where strpos(lower(ar.name), lower($1::text)) > 0
   and ($2::boolean is null or ar.enabled = $2::boolean)
+  and alert_scope_visible(ar.scope_kind,ar.scope_ids,$3::uuid)
 order by ar.name
-limit $4::bigint offset $3::bigint
+limit $5::bigint offset $4::bigint
 `
 
 type ListAlertRulesParams struct {
 	Q       string
 	Enabled *bool
+	Actor   pgtype.UUID
 	Offset  int64
 	Limit   int64
 }
@@ -155,6 +180,7 @@ func (q *Queries) ListAlertRules(ctx context.Context, arg ListAlertRulesParams) 
 	rows, err := q.db.Query(ctx, listAlertRules,
 		arg.Q,
 		arg.Enabled,
+		arg.Actor,
 		arg.Offset,
 		arg.Limit,
 	)
@@ -199,7 +225,7 @@ where ar.enabled and $1::text = any (ar.events)
     ar.scope_kind = 'all'
     or (ar.scope_kind = 'reports' and $2::uuid = any (ar.scope_ids))
     or (ar.scope_kind = 'groups' and exists (
-        select 1 from report_access_groups rg
+        select 1 from report_alert_groups rg
         where rg.report_id = $2::uuid and rg.group_id = any (ar.scope_ids)
     ))
   )
@@ -283,7 +309,7 @@ select ar.id, ar.name, ar.enabled, ar.scope_kind, ar.scope_ids, ar.events, ar.re
 from alert_rules ar
 join recipients rc on rc.id = ar.recipient_id
 where ar.id = $1
-for update of ar
+for no key update of ar
 `
 
 type LockAlertRuleRow struct {
@@ -310,7 +336,7 @@ func (q *Queries) LockAlertRule(ctx context.Context, id pgtype.UUID) (LockAlertR
 }
 
 const lockAlertScopeReports = `-- name: LockAlertScopeReports :many
-select id from reports where id = any($1::uuid[]) for key share
+select id from reports where id = any($1::uuid[]) order by id for share
 `
 
 func (q *Queries) LockAlertScopeReports(ctx context.Context, dollar_1 []pgtype.UUID) ([]pgtype.UUID, error) {

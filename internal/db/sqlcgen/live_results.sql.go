@@ -71,11 +71,13 @@ from live_results l
 join runs r on r.id = l.run_id and r.kind = 'view'
 left join artifacts a on a.run_id = l.run_id and a.id = l.artifact_id
 where l.run_id = $1 and l.report_id = $2
+  and report_result_visible(l.report_id, l.run_id, $3::uuid)
 `
 
 type GetViewStatusParams struct {
-	RunID    pgtype.UUID
-	ReportID pgtype.UUID
+	RunID     pgtype.UUID
+	ReportID  pgtype.UUID
+	AccountID pgtype.UUID
 }
 
 type GetViewStatusRow struct {
@@ -93,7 +95,7 @@ type GetViewStatusRow struct {
 }
 
 func (q *Queries) GetViewStatus(ctx context.Context, arg GetViewStatusParams) (GetViewStatusRow, error) {
-	row := q.db.QueryRow(ctx, getViewStatus, arg.RunID, arg.ReportID)
+	row := q.db.QueryRow(ctx, getViewStatus, arg.RunID, arg.ReportID, arg.AccountID)
 	var i GetViewStatusRow
 	err := row.Scan(
 		&i.ID,

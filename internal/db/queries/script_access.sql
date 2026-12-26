@@ -4,20 +4,10 @@ values (sqlc.arg(script_id), sqlc.arg(actor)::uuid, sqlc.arg(actor)::uuid);
 
 -- name: GetScriptAccess :one
 select sqlc.embed(a), script_permissions(s.id,sqlc.arg(actor)::uuid)::int as mask,
+       script_manager(a.owner_id,sqlc.arg(actor)::uuid)::boolean as can_manage,
        array(select group_id from script_access_groups where script_id=s.id order by group_id)::uuid[] as group_ids
 from lua_scripts s join script_access a on a.script_id=s.id
 where s.public_id=sqlc.arg(public_id) and (script_permissions(s.id,sqlc.arg(actor)::uuid) & 1) <> 0;
-
--- name: ListScriptOwners :many
-select id, login from accounts
-where role in ('admin','editor') and not disabled and not ad_denied
-order by login;
-
--- name: LockScriptOwner :one
-select id from accounts
-where id=$1 and role in ('admin','editor') and not disabled and not ad_denied
--- При удалении группы учётки могут блокироваться в обратном порядке.
-for share skip locked;
 
 -- name: UpdateScriptAccess :exec
 update script_access set owner_id=sqlc.arg(owner_id), owner_mask=sqlc.arg(owner_mask),

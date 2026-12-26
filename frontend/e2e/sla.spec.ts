@@ -153,6 +153,7 @@ test('@F43 Контроль SLA от предпросмотра источник
   const path = new URL(page.url()).pathname.replace('/edit', '');
   await page.goto(path + '/access');
   await page.getByLabel('sla_trial').check();
+  await page.getByLabel('Выбранные группы · Просматривать').check();
   await button(page, 'Сохранить доступ').click();
   await expect(page.getByText('Доступ сохранён.')).toBeVisible({ timeout: 20000 });
   await page.goto(path + '/edit');

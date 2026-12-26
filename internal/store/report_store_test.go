@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"testing"
 
+	"prism/internal/auth"
 	"prism/internal/models"
 
 	"github.com/google/uuid"
@@ -47,11 +48,23 @@ func TestReportStoreReadsDSLAndLinkedEntities(t *testing.T) {
 
 	reports, pool := mockReportStore(t)
 	id := pgtype.UUID{Bytes: uuid.New(), Valid: true}
-	pool.ExpectQuery("GetReportRowByID").WithArgs(id).WillReturnRows(
+	pool.ExpectQuery("GetBotReport").WithArgs(id, id).WillReturnRows(
 		pgxmock.NewRows([]string{
-			"id", "name", "dsl", "active", "archived", "revision",
-			"updated_at", "updated_by_id", "updated_by_login", "all_access",
-		}).AddRow(id, "orders", []byte(testReportDSL), false, false, int64(1), pgtype.Timestamptz{}, pgtype.UUID{}, "ctl", false),
+			"id",
+			"name",
+			"dsl",
+			"active",
+			"archived",
+			"revision",
+			"updated_at",
+			"updated_by_id",
+			"updated_by_login",
+			"creator_id",
+			"owner_id",
+			"owner_mask",
+			"group_mask",
+			"everyone_mask", "full_access",
+		}).AddRow(id, "orders", []byte(testReportDSL), false, false, int64(1), pgtype.Timestamptz{}, pgtype.UUID{}, "ctl", pgtype.UUID{}, pgtype.UUID{}, int32(7), int32(0), int32(0), true),
 	)
 	pool.ExpectQuery("ListRecipientsByReportID").WithArgs(id).WillReturnRows(
 		pgxmock.NewRows([]string{
@@ -79,7 +92,10 @@ func TestReportStoreReadsDSLAndLinkedEntities(t *testing.T) {
 			AddRow(new("0 9 * * *"), new("morning")),
 	)
 
-	report, err := reports.GetByID(t.Context(), id)
+	report, err := reports.GetByID(
+		auth.WithPrincipal(t.Context(), auth.Principal{AccountID: id.Bytes}),
+		id,
+	)
 	require.NoError(t, err)
 	require.Equal(t, "Orders", report.Title)
 	require.True(t, bytes.Equal([]byte(testReportDSL), report.DSL))

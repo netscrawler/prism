@@ -43,16 +43,16 @@ func (q *Queries) GetEditorDictionaryNames(ctx context.Context) (GetEditorDictio
 
 const listEditorScripts = `-- name: ListEditorScripts :many
 select s.name, script_permissions(s.id,$1::uuid)::int as mask,
-       (a.owner_id=$1::uuid)::boolean as is_owner
+       script_manager(a.owner_id,$1::uuid)::boolean as can_manage
 from lua_scripts s join script_access a on a.script_id=s.id
 where (script_permissions(s.id,$1::uuid) & 2) <> 0
 order by s.name
 `
 
 type ListEditorScriptsRow struct {
-	Name    string
-	Mask    int32
-	IsOwner bool
+	Name      string
+	Mask      int32
+	CanManage bool
 }
 
 func (q *Queries) ListEditorScripts(ctx context.Context, actor pgtype.UUID) ([]ListEditorScriptsRow, error) {
@@ -64,7 +64,7 @@ func (q *Queries) ListEditorScripts(ctx context.Context, actor pgtype.UUID) ([]L
 	var items []ListEditorScriptsRow
 	for rows.Next() {
 		var i ListEditorScriptsRow
-		if err := rows.Scan(&i.Name, &i.Mask, &i.IsOwner); err != nil {
+		if err := rows.Scan(&i.Name, &i.Mask, &i.CanManage); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

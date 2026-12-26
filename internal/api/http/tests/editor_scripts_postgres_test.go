@@ -165,7 +165,7 @@ func TestPostgresEditorScriptUse(t *testing.T) {
 	_, viewer := f.account(t, auth.RoleViewer)
 
 	_, err = f.pool.Exec(ctx, `
-		update reports set active=true, all_access=true,
+		update reports set active=true, everyone_mask=3,
 			dsl=jsonb_set(dsl::jsonb, '{active}', 'true')::json
 		where id=$1`, id)
 	require.NoError(t, err)

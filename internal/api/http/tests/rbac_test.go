@@ -193,6 +193,10 @@ var routeRoles = map[string]map[string]bool{
 		auth.RoleAdmin:  true,
 		auth.RoleEditor: true,
 	},
+	"GET /api/v1/reports/{id}/access": {
+		auth.RoleAdmin:  true,
+		auth.RoleEditor: true,
+	},
 	"PUT /api/v1/reports/{id}/access": {
 		auth.RoleAdmin:  true,
 		auth.RoleEditor: true,
@@ -501,7 +505,7 @@ func matrixRequest(t *testing.T, operation string) *http.Request {
 	case "POST /api/v1/reports/{id}/copy":
 		body = `{"name":"Copy"}`
 	case "PUT /api/v1/reports/{id}/access":
-		body = `{"all":false,"groups":[]}`
+		body = `{"group_ids":[]}`
 	case "POST /api/v1/reports/{id}/links":
 		body = `{"confirm":true,"expires_at":null}`
 	case "POST /api/v1/reports/{id}/runs":

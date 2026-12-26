@@ -1,3 +1,4 @@
+import { ownerRights, readerRights } from './report-rights';
 import { accountLink } from './account-menu';
 import { readFileSync } from 'node:fs';
 import { test, expect } from '@playwright/test';
@@ -22,6 +23,7 @@ const items = Array.from({ length: 90 }, (_, i) => ({
   name: 'sales_' + (i + 1),
   title: 'Продажи ' + (i + 1),
   active: true,
+  ...readerRights,
   uses_period: true,
 }));
 const outputs = ['pdf', 'z', 'a'].map((node_id) => ({
@@ -105,13 +107,20 @@ test('@G07 № 067 свёрнутый отбор и возврат из выкл
     archived: false,
     all: true,
     groups: [],
+    ...ownerRights,
     updated_at: '2026-12-01T10:00:00Z',
   }));
   await page.route('**/api/v1/reports**', (r) => {
     const url = new URL(r.request().url());
     if (url.pathname === '/api/v1/reports/1')
       return r.fulfill({
-        json: { id: '1', active: false, archived: false, dsl: { ...rows[0], nodes: [] } },
+        json: {
+          ...ownerRights,
+          id: '1',
+          active: false,
+          archived: false,
+          dsl: { ...rows[0], nodes: [] },
+        },
       });
     const active = url.searchParams.get('active');
     const filtered = rows.filter((row) => !active || String(row.active) === active);
@@ -242,6 +251,8 @@ for (const role of ['editor', 'admin']) {
       archived: true,
       all: false,
       groups: ['Север'],
+      ...ownerRights,
+      group_names: ['Север'],
       updated_at: '2026-12-01T10:00:00Z',
       last_run_status: 'partial',
     };
@@ -261,6 +272,7 @@ for (const role of ['editor', 'admin']) {
             id: '1',
             active: false,
             archived: true,
+            ...ownerRights,
             dsl: { name: row.name, title: row.title, active: false, nodes },
           },
         });
@@ -537,4 +549,44 @@ test('@G04 168 каталог сохраняет положение и подр�
   await refreshed;
   await expect(page.locator('details[open] summary', { hasText: 'Подробности' })).toHaveCount(1);
   expect(await page.evaluate(() => scrollY)).toBe(position);
+});
+
+test('@G10 редактор с просмотром видит результат и доступные группы без запуска и исходников', async ({
+  page,
+}) => {
+  await page.route('**/api/v1/auth/me', (r) => r.fulfill({ json: { ...me, role: 'editor' } }));
+  const report = {
+    ...items[0],
+    actions: { view: true, use: false, edit: false, manage: false },
+    group_names: ['Логистика'],
+    groups_partial: true,
+  };
+  const row = {
+    ...report,
+    uses_period: undefined,
+    archived: false,
+    all: true,
+    groups: [me.group_details[0]!.id],
+    updated_at: '2026-12-01T10:00:00Z',
+  };
+  await page.route('**/api/v1/reports?*', (r) => r.fulfill({ json: { total: 1, items: [row] } }));
+  await page.route('**/api/v1/reports/1', (r) =>
+    r.fulfill({ json: { ...report, outputs, live_enabled: true, cache_ttl_minutes: 10 } }),
+  );
+  await page.route('**/api/v1/reports/1/dashboards/z/versions', (r) => r.fulfill({ json: [] }));
+  await page.goto('/reports');
+  const main = page.getByRole('main');
+  await expect(main).toContainText('Логистика');
+  await expect(main).toContainText('Часть групп скрыта');
+  await expect(main).not.toContainText(me.group_details[0]!.id);
+  await expect(main.getByRole('button', { name: 'Действия' })).toHaveCount(0);
+  await expect(main.getByRole('link', { name: 'Редактировать' })).toHaveCount(0);
+  await main.getByRole('link', { name: /Продажи 1/ }).click();
+  await expect(main.getByText(/Нет сохранённых версий/)).toBeVisible();
+  await expect(main.getByRole('button', { name: 'Редактировать' })).toHaveCount(0);
+  await expect(main.getByRole('link', { name: 'Сейчас' })).toHaveCount(0);
+  await expect(main.getByRole('radio')).toHaveCount(0);
+  await page.goto('/reports/1/edit');
+  await expect(main.getByText('Объект недоступен.')).toBeVisible();
+  await expect(main).not.toContainText('Продажи 1');
 });
