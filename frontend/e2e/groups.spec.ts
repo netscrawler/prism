@@ -132,9 +132,10 @@ test('@F40 назначения переживают смену регистра
 
   const nav = page.getByRole('navigation', { name: 'Навигация кабинета' });
   async function access() {
-    await nav.getByRole('link', { name: 'Отчёты', exact: true }).click();
+    await nav.getByRole('link', { name: 'В рабочую область', exact: true }).click();
     await page.getByRole('link', { name: /Продажи/ }).click();
-    await page.getByRole('link', { name: 'Доступ', exact: true }).click();
+    await page.getByRole('button', { name: 'Редактировать', exact: true }).click();
+    await page.getByRole('menuitem', { name: 'Доступ', exact: true }).click();
   }
   async function alerts() {
     await page.getByRole('button', { name: 'Развернуть меню' }).click();
@@ -717,4 +718,41 @@ test('@R09 отзыв доступа останавливает добавлен
   await expect(page.getByText('Имя или логин')).toBeHidden();
   await expect(page.getByText('boris (boris)')).toBeHidden();
   expect(reads).toHaveLength(1);
+});
+
+test('@G05 № 009 закладка, создание и возврат к группе на второй странице', async ({ page }) => {
+  await session(page, 'admin');
+  const items = Array.from({ length: 90 }, (_, i) => ({
+    ...group,
+    id: id.slice(0, -3) + (100 + i),
+    name: 'Север ' + (100 + i),
+  }));
+  items.push(group);
+  await page.route(api, (r) => r.fulfill({ json: { items } }));
+  await page.route(api + '/' + id, (r) => r.fulfill({ headers, json: group }));
+  await page.goto('/groups/new');
+  const back = page.getByRole('button', { name: 'Группы доступа', exact: true });
+  const title = page.getByRole('heading', { name: 'Новая группа доступа' });
+  await expect(title).toBeVisible();
+  expect((await title.boundingBox())!.x).toBe((await back.boundingBox())!.x);
+  await back.click();
+  await expect(page).toHaveURL('/groups');
+  const search = page.getByRole('searchbox');
+  await search.fill('сев');
+  await page.getByRole('button', { name: 'Далее' }).click();
+  const create = page.getByRole('link', { name: 'Создать группу' });
+  await create.click();
+  await back.click();
+  await expect(create).toBeFocused();
+  const row = page.getByRole('link', { name: 'Север', exact: true });
+  await row.scrollIntoViewIfNeeded();
+  const y = await page.evaluate(() => window.scrollY);
+  expect(y).toBeGreaterThan(0);
+  await row.click();
+  await expect(page.getByLabel('Имя группы')).toHaveValue(group.name);
+  await back.click();
+  await expect(row).toBeFocused();
+  await expect(search).toHaveValue('сев');
+  await expect(page.getByRole('button', { name: 'Далее' })).toBeDisabled();
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(y);
 });

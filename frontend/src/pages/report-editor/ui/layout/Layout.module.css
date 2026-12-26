@@ -195,8 +195,8 @@
   background: var(--bg1);
   border-left: 1px solid var(--line);
   position: sticky;
-  top: 132px;
-  max-height: calc(100dvh - 144px);
+  top: calc(132px + var(--report-actions-height));
+  max-height: calc(100dvh - 144px - var(--report-actions-height));
   overflow: auto;
   font-size: 12px;
 }

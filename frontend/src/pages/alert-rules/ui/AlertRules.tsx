@@ -4,9 +4,10 @@ import { useContext, useLayoutEffect, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useNavigationType } from 'react-router';
 import { can, useSessionState } from '../../../entities/session';
 import { remainingFailure, type AlertRule } from '../../../shared/api';
-import { linkTo, UnsavedResourceContext } from '../../../shared/routes';
+import { linkTo, UnsavedResourceContext, usePageError } from '../../../shared/routes';
 import { CommandError } from '../../../shared/ui/CommandError';
 import { Confirm } from '../../../shared/ui/Confirm';
+import { ActionBar } from '../../../shared/ui/ActionBar';
 import styles from '../../../shared/ui/Resource.module.css';
 import { ResourceList } from '../../../widgets/resource-list';
 import {
@@ -76,6 +77,7 @@ function Card({ id, writable }: { id: string; writable: boolean }) {
   const created = navigation === 'REPLACE' && state?.created && !saved;
   const savedCurrent = saved && saved.revision === rule?.revision;
   const base = draft?.base?.rule ?? rule;
+  usePageError(!base && detail.error, !create && !base && denied);
   const input = draft?.input ?? values(rule);
   const conflict = checking || !!(draft?.base && draft.base.etag !== detail.data?.etag);
   const blocked = pending || !!error || conflict || !!lookup.data || (!create && !rule);
@@ -148,10 +150,12 @@ function Card({ id, writable }: { id: string; writable: boolean }) {
   }
   return (
     <div ref={mounted}>
-      <header className={styles.row}>
+      <ActionBar>
         <button onClick={() => void back()} disabled={busy}>
           <ArrowLeft size={15} aria-hidden />К правилам
         </button>
+      </ActionBar>
+      <header className={styles.row}>
         <h2>{create ? 'Новое правило' : rule?.name || 'Правило'}</h2>
         {rule && <span>Ревизия {rule.revision}</span>}
       </header>

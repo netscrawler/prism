@@ -94,7 +94,7 @@ for (const role of ['viewer', 'editor', 'admin']) {
 }
 
 for (const [role, permissions] of roles) {
-  test(`@F43 @R02 @R03 меню и прямые ссылки · ${[role, ...permissions].join(' ')}`, async ({
+  test(`@F43 @R02 @R03 @G05 № 065 меню и прямые ссылки · ${[role, ...permissions].join(' ')}`, async ({
     page,
   }) => {
     const admin = role === 'admin';
@@ -129,10 +129,15 @@ for (const [role, permissions] of roles) {
     await expect(empty).toBeVisible();
     const menu = page.getByRole('navigation', { name: 'Навигация кабинета' });
     await expect(menu.getByText('Библиотека элементов')).toHaveCount(edit ? 1 : 0);
+    await expect(menu.getByRole('heading')).toHaveText(
+      edit ? ['Работа', 'Ресурсы', 'Доставка'] : ['Работа'],
+    );
     await expect(menu.getByRole('link')).toHaveText([
       'Отчёты',
-      ...(edit ? ['HTTP-секреты', 'Получатели', 'Расписания', 'Оповещения', 'Чаты'] : []),
       'Запуски',
+      ...(edit ? ['HTTP-секреты'] : []),
+      ...(admin ? ['Подключения'] : []),
+      ...(edit ? ['Получатели', 'Чаты', 'Расписания', 'Оповещения'] : []),
     ]);
     await expect(menu.getByRole('button', { name: 'Выйти' })).toHaveCount(0);
     await expect(page.getByRole('button', { name: /^Тема / })).toHaveCount(0);
@@ -155,7 +160,7 @@ for (const [role, permissions] of roles) {
       ['Аудит', '/audit'],
       ['Состояние системы', '/system'],
     ] as const) {
-      const link = page.getByRole('link', { name: label, exact: true });
+      const link = page.getByRole('banner').getByRole('link', { name: label, exact: true });
       if (admin) await expect(link).toHaveAttribute('href', path);
       else await expect(link).toHaveCount(0);
     }

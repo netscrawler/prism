@@ -3,8 +3,9 @@ import { ArrowLeft, LoaderCircle } from 'lucide-react';
 import { useContext, useLayoutEffect, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useNavigationType } from 'react-router';
 import { useSessionState } from '../../../entities/session';
-import { linkTo, UnsavedResourceContext } from '../../../shared/routes';
+import { linkTo, UnsavedResourceContext, usePageError } from '../../../shared/routes';
 import { CommandError } from '../../../shared/ui/CommandError';
+import { ActionBar } from '../../../shared/ui/ActionBar';
 import styles from '../../../shared/ui/Resource.module.css';
 import { remainingFailure, readUser } from '../../../shared/api';
 import { findUser, writeUser, type Target } from '../api/card';
@@ -58,6 +59,7 @@ export function UserForm({ id }: { id: string }) {
   const error = detail.error ?? lookup.error;
   const pending = busy || detail.isFetching || lookup.isFetching;
   const user = detail.data?.user;
+  usePageError(!user && detail.error, !user && denied);
   const self = active && session.me.id === user?.id;
   const current = values(user);
   const input = draft?.input ?? current;
@@ -151,10 +153,12 @@ export function UserForm({ id }: { id: string }) {
   }
   return (
     <div ref={mounted}>
-      <header className={styles.row}>
+      <ActionBar>
         <button onClick={back} disabled={busy || acting}>
           <ArrowLeft size={15} aria-hidden />К учётным записям
         </button>
+      </ActionBar>
+      <header className={styles.row}>
         <h2>{create ? 'Новая локальная учётная запись' : user?.login || 'Учётная запись'}</h2>
         {user && <span>Ревизия {user.revision}</span>}
       </header>

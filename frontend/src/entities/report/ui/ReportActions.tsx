@@ -1,0 +1,84 @@
+import { Menu } from '@mantine/core';
+import { ArrowLeft, ChevronDown, Pencil } from 'lucide-react';
+import type { ReactNode } from 'react';
+import { Link, useLocation } from 'react-router';
+import { linkTo } from '../../../shared/routes';
+import { ActionBar } from '../../../shared/ui/ActionBar';
+import styles from './ReportActions.module.css';
+
+export const reportMenu = {
+  position: 'bottom-end',
+  middlewares: { size: true },
+  transitionProps: { duration: 0 },
+  withInitialFocusPlaceholder: false,
+  classNames: { dropdown: styles.commands },
+} as const;
+
+export function ReportActions({
+  id,
+  archived,
+  history = false,
+  children,
+}: {
+  id?: string;
+  archived?: boolean;
+  history?: boolean;
+  children?: ReactNode;
+}) {
+  const { state, pathname } = useLocation();
+  const fromCatalog = state?.fromCatalog;
+  return (
+    <ActionBar aria-label="Действия отчёта">
+      <Link
+        to={fromCatalog?.archived === true ? '/reports?archived=true' : '/reports'}
+        state={{ catalogKey: fromCatalog?.key }}
+      >
+        <ArrowLeft size={15} aria-hidden />К каталогу
+      </Link>
+      {children}
+      {id && (
+        <Menu {...reportMenu}>
+          <Menu.Target>
+            <button type="button">
+              <Pencil size={15} aria-hidden />
+              Редактировать
+              <ChevronDown size={13} aria-hidden />
+            </button>
+          </Menu.Target>
+          <Menu.Dropdown>
+            <Menu.Item
+              component={Link}
+              to={linkTo('/reports/:id/edit', { id })}
+              state={{ fromCatalog }}
+            >
+              {archived ? 'Открыть JSON' : 'Редактор'}
+            </Menu.Item>
+            {!history && (
+              <Menu.Item
+                component={Link}
+                to={linkTo('/reports/:id/versions', { id })}
+                state={{ fromCatalog, reportPath: pathname }}
+              >
+                История версий
+              </Menu.Item>
+            )}
+            <Menu.Item
+              component={Link}
+              to={linkTo('/reports/:id/access', { id })}
+              state={{ fromCatalog }}
+            >
+              Доступ
+            </Menu.Item>
+            <Menu.Item
+              component={Link}
+              to={linkTo('/reports/:id/links', { id })}
+              state={{ fromCatalog }}
+            >
+              Публичные ссылки
+            </Menu.Item>
+          </Menu.Dropdown>
+        </Menu>
+      )}
+    </ActionBar>
+  );
+}

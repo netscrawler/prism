@@ -4,9 +4,10 @@ import { useContext, useLayoutEffect, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useNavigationType } from 'react-router';
 import { useSessionState } from '../../../entities/session';
 import { remainingFailure, type apiError, type LdapMappingInput } from '../../../shared/api';
-import { linkTo, routePattern, UnsavedResourceContext } from '../../../shared/routes';
+import { linkTo, routePattern, UnsavedResourceContext, usePageError } from '../../../shared/routes';
 import { CommandError } from '../../../shared/ui/CommandError';
 import { Confirm } from '../../../shared/ui/Confirm';
+import { ActionBar } from '../../../shared/ui/ActionBar';
 import styles from '../../../shared/ui/Resource.module.css';
 import form from '../../../shared/ui/ResourceForm.module.css';
 import {
@@ -71,6 +72,7 @@ export function MappingForm({ id }: { id: string }) {
   const pending = busy || detail.isFetching || lookup.isFetching;
   const missing = detail.error && 'status' in detail.error && detail.error.status === 404;
   const rule = missing ? undefined : detail.data?.rule;
+  usePageError(!rule && !draft && detail.error, denied);
   const matches = !!lookup.data?.length;
   const guid = draft?.guid ?? rule?.ad_group_guid ?? '';
   const target = draft?.target ?? (rule ? targetValue(rule) : '');
@@ -223,11 +225,13 @@ export function MappingForm({ id }: { id: string }) {
   }
   return (
     <div ref={mounted}>
-      <header className={styles.row}>
+      <ActionBar>
         <button onClick={back} disabled={busy}>
           <ArrowLeft size={15} aria-hidden />
           Сопоставления AD
         </button>
+      </ActionBar>
+      <header className={styles.row}>
         <h2>{create ? 'Новое сопоставление' : 'Сопоставление AD'}</h2>
         {!denied && rule && <span>Ревизия {rule.revision}</span>}
       </header>

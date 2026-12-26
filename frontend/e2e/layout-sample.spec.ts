@@ -237,7 +237,10 @@ test('@R20 выборка не переходит в новый документ
   const frames = page.locator('iframe[title^="Блок отчёта"]');
   await page.route('**/api/v1/reports?*', (r) => r.fulfill({ json: { items: [], total: 0 } }));
   await button(page, 'Развернуть меню').click();
-  await page.locator('nav a[href="/reports"]').click();
+  await page
+    .getByRole('navigation', { name: 'Навигация кабинета' })
+    .getByRole('link', { name: 'Отчёты', exact: true })
+    .click();
   await page.getByText('Создать отчёт').click();
   await expect(page.getByLabel('Заголовок', { exact: true })).toHaveValue('');
   await expect(frames).toHaveCount(0);

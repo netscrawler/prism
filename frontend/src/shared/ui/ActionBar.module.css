@@ -1,0 +1,40 @@
+.bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  width: 100%;
+  padding-bottom: 6px;
+  margin-bottom: 10px;
+  border-bottom: 1px solid var(--rule);
+}
+
+.bar > :first-child {
+  margin-right: auto;
+}
+
+.bar > a {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 30px;
+  padding: 0 10px;
+  background: var(--bg2);
+  border: 1px solid var(--rule);
+  border-radius: 7px;
+  color: var(--fg);
+  font-size: 12px;
+  font-weight: 550;
+  text-decoration: none;
+}
+
+.bar > a:hover {
+  background: var(--bg3);
+}
+
+@media (max-width: 767px) {
+  .bar > a {
+    min-height: 44px;
+  }
+}

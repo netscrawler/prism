@@ -1,7 +1,7 @@
 .graph {
   display: flex;
   flex-direction: column;
-  height: max(490px, calc(100dvh - 186px));
+  height: max(490px, calc(100dvh - 186px - var(--report-actions-height)));
   border: 1px solid var(--line);
   background: var(--bg1);
   font-size: 12px;
@@ -249,7 +249,7 @@
   .graph {
     margin: -12px calc(-1 * min(2.4vw, 36px)) 0;
     border: 0;
-    height: max(490px, calc(100dvh - 146px));
+    height: max(490px, calc(100dvh - 157px - var(--report-actions-height)));
   }
 }
 .output {

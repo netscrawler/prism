@@ -25,7 +25,7 @@ test.beforeEach(async ({ page }) => {
   );
 });
 
-test('@F06 клавиатура и меню поверх формы на телефоне', async ({ page }) => {
+test('@F06 @G05 № 005 клавиатура и меню поверх формы на телефоне', async ({ page }) => {
   await page.setViewportSize({ width: 360, height: 800 });
   await page.goto('/password');
   const current = page.getByLabel('Текущий пароль', { exact: true });
@@ -34,11 +34,11 @@ test('@F06 клавиатура и меню поверх формы на тел�
   await expect(menu).toBeVisible();
   await menu.focus();
   await page.keyboard.press('Enter');
-  const reports = page.getByRole('link', { name: 'Отчёты', exact: true });
+  const reports = page.getByRole('link', { name: 'В рабочую область', exact: true });
   await expect(reports).toBeFocused();
   await expect(reports).toHaveCSS('outline-width', '2px');
   expect((await reports.boundingBox())!.height).toBeGreaterThanOrEqual(44);
-  await expect(page.getByRole('link', { name: 'Пароль' })).toHaveCount(0);
+  await expect(page.getByRole('link', { name: 'Пароль' })).toHaveAttribute('aria-current', 'page');
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(360);
   await page.keyboard.press('Escape');
   await expect(menu).toBeFocused();
@@ -284,7 +284,7 @@ test('@R02 аватар раскрывает меню без перехода, E
   await expect(page.getByLabel('Текущий пароль', { exact: true })).toBeVisible();
 });
 
-test('@R02 @R03 после снижения роли открытое меню не даёт перейти к администрированию', async ({
+test('@R02 @R03 @G05 № 005 после снижения роли открытое меню не даёт перейти к администрированию', async ({
   page,
 }) => {
   await page.route('**/api/v1/auth/me', (r) => r.fulfill({ json: { ...editor, role: 'admin' } }), {
@@ -299,8 +299,8 @@ test('@R02 @R03 после снижения роли открытое меню �
   await avatar(page).click();
   const users = page.getByRole('link', { name: 'Учётные записи' });
   const connections = page.getByRole('link', { name: 'Подключения' });
-  await expect(connections).toBeVisible();
-  await expect(users).toBeVisible();
+  await expect(connections).toHaveCount(2);
+  await expect(users).toHaveCount(2);
   await page.evaluate(() => window.dispatchEvent(new Event('focus')));
   await expect(page.getByText('Редактор', { exact: true })).toBeVisible();
   await expect(avatar(page)).toHaveAttribute('aria-expanded', 'false');
@@ -346,7 +346,7 @@ for (const role of ['viewer', 'editor', 'admin']) {
 test('@R26 путь к Lua через меню с клавиатуры', async ({ page }) => {
   await page.setViewportSize({ width: 360, height: 800 });
   await page.route('**/api/v1/scripts?*', (r) => r.fulfill({ json: { items: [], total: 0 } }));
-  await page.goto('/password');
+  await page.goto('/reports');
   await page.getByRole('button', { name: 'Открыть меню' }).click();
   const menu = page.getByRole('navigation', { name: 'Навигация кабинета' });
   await expect(menu.getByText('Скрипты Lua')).toHaveCount(0);
@@ -404,4 +404,84 @@ test('@G04 003 быстрое раскрытие темы не сбрасыва�
   const theme = page.getByRole('button', { name: 'Тема Тёмная' });
   await expect(theme).toHaveAttribute('aria-expanded', 'true');
   await expect(theme).toBeFocused();
+});
+
+test('@G05 № 005 вложенная форма и смена пароля по прямой ссылке', async ({ page }) => {
+  const admin = { ...editor, role: 'admin' };
+  await page.route('**/api/v1/auth/me', (route) => route.fulfill({ json: admin }));
+  await page.goto('/groups/new');
+  const menu = page.getByRole('navigation', { name: 'Навигация кабинета' });
+  await expect(menu.getByRole('heading')).toHaveText(['Личное', 'Администрирование']);
+  await expect(menu.getByRole('link', { name: 'Группы доступа' })).toHaveAttribute(
+    'aria-current',
+    'page',
+  );
+  await menu.getByRole('link', { name: 'В рабочую область' }).click();
+  await expect(menu.getByRole('heading')).toHaveText(['Работа', 'Ресурсы', 'Доставка']);
+  await page.route('**/api/v1/auth/me', (route) =>
+    route.fulfill({ json: { ...admin, must_change_password: true } }),
+  );
+  await page.goto('/users/new');
+  await expect(page.getByLabel('Текущий пароль', { exact: true })).toBeVisible();
+  await expect(menu).toHaveCount(0);
+  await avatar(page).click();
+  await expect(page.getByRole('banner').getByRole('link')).toHaveCount(0);
+});
+
+test('@G05 № 050 заголовок вкладки следует за страницей и не раскрывает адрес', async ({
+  page,
+}) => {
+  await page.route('**/api/v1/runs?*', (route) => route.fulfill({ json: { items: [], total: 0 } }));
+  await page.goto('/runs?report_id=123');
+  await expect(page).toHaveTitle('Запуски — Prism');
+  await accountLink(page, 'Профиль');
+  await expect(page).toHaveTitle('Профиль — Prism');
+  await page.goBack();
+  await expect(page).toHaveTitle('Запуски — Prism');
+  await page.goto('/unknown?secret=hidden');
+  await expect(page).toHaveTitle('Страница не найдена — Prism');
+  await page.route('**/api/v1/auth/me', (route) =>
+    route.fulfill({ status: 401, json: { error: 'unauthorized' } }),
+  );
+  await page.goto('/login');
+  await expect(page).toHaveTitle('Вход — Prism');
+  await page.route('**/api/v1/auth/me', (route) => route.abort());
+  await page.goto('/profile');
+  await expect(page).toHaveTitle('Ошибка проверки сессии — Prism');
+});
+
+test('@G05 № 050 недоступный объект, ошибка загрузки и успешный повтор', async ({ page }) => {
+  const id = '00000000-0000-4000-8000-000000000002';
+  await page.route('**/api/v1/auth/me', (r) => r.fulfill({ json: { ...editor, role: 'admin' } }));
+  await page.route('**/api/v1/reports/42', (r) =>
+    r.fulfill({ status: 404, json: { error: 'not_found' } }),
+  );
+  for (const suffix of ['', '/edit', '/versions', '/access']) {
+    await page.goto('/reports/42' + suffix);
+    await expect(page).toHaveTitle('Объект недоступен — Prism');
+  }
+  await page.route('**/api/v1/runs/' + id, (r) =>
+    r.fulfill({ status: 403, json: { error: 'forbidden' } }),
+  );
+  await page.goto('/runs/' + id);
+  await expect(page).toHaveTitle('Объект недоступен — Prism');
+  await accountLink(page, 'Профиль');
+  await expect(page).toHaveTitle('Профиль — Prism');
+  let status = 500;
+  await page.route('**/api/v1/groups/' + id, (r) =>
+    r.fulfill(
+      status === 500
+        ? { status, json: { error: 'internal_error' } }
+        : {
+            headers: { ETag: '"v1"' },
+            json: { id, name: 'Север', revision: 1, created_at: '2026-01-01T10:00:00Z' },
+          },
+    ),
+  );
+  await page.goto('/groups/' + id);
+  await expect(page).toHaveTitle('Ошибка загрузки — Prism');
+  status = 200;
+  await page.getByRole('button', { name: /Повторить/ }).click();
+  await expect(page.getByLabel('Имя группы')).toHaveValue('Север');
+  await expect(page).toHaveTitle('Группа доступа — Prism');
 });

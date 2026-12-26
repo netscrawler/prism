@@ -169,14 +169,6 @@
   padding: 0;
   color: var(--second);
 }
-.commands {
-  overflow: auto;
-  padding: 5px;
-  border-radius: 9px;
-  border: 1px solid var(--line);
-  background: var(--raised);
-  box-shadow: var(--shadow);
-}
 .selectedGroups {
   display: flex;
   flex-wrap: wrap;
@@ -184,29 +176,6 @@
   flex-basis: 100%;
   gap: 6px;
   overflow-wrap: anywhere;
-}
-.commands button {
-  min-height: 34px;
-  padding: 4px 9px;
-  border-radius: 5px;
-  color: var(--fg);
-  font:
-    500 12.5px/1.5 'Inter Variable',
-    system-ui,
-    sans-serif;
-}
-.commands button:hover,
-.commands button:focus-visible {
-  background: var(--bg3);
-}
-.commands button:focus-visible {
-  outline: 2px solid var(--orange);
-  outline-offset: -2px;
-}
-@media (max-width: 960px) {
-  .commands button {
-    min-height: 44px;
-  }
 }
 .body {
   padding: 16px 20px;

@@ -882,12 +882,14 @@ test('@F36 после PUT повтор чтения снимает отказ б
   expect(writes).toBe(1);
 });
 
-test('@G02 № 041 уход с формы получателя в обеих темах', async ({ page }) => {
+test('@G05 № 009 @G02 № 041 уход с формы получателя в обеих темах', async ({ page }) => {
   await create(page);
   const input = page.getByLabel('Имя');
   const longName = name.repeat(20);
   await input.fill(longName);
-  const back = page.getByRole('button', { name: 'К получателям' });
+  const back = page
+    .getByRole('navigation', { name: 'Действия страницы' })
+    .getByRole('button', { name: 'К получателям' });
   const dialog = page.getByRole('dialog');
   for (const theme of ['Тёмная', 'Светлая'] as const) {
     await page.setViewportSize({ width: 1280, height: 720 });

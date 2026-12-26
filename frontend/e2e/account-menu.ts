@@ -6,7 +6,7 @@ export function avatar(page: Page) {
 
 export async function accountLink(page: Page, name: string) {
   await avatar(page).click();
-  await page.getByRole('link', { name, exact: true }).click();
+  await page.getByRole('banner').getByRole('link', { name, exact: true }).click();
 }
 
 export async function accountAction(

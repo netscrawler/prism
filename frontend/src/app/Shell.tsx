@@ -1,15 +1,8 @@
 import { MantineProvider } from '@mantine/core';
 import { useMediaQuery, useColorScheme } from '@mantine/hooks';
 import {
+  ArrowLeft,
   CircleAlert,
-  Bell,
-  CalendarClock,
-  MessageSquare,
-  Send,
-  ChevronRight,
-  LockKeyhole,
-  Files,
-  History,
   LoaderCircle,
   Menu,
   PanelLeftClose,
@@ -22,6 +15,7 @@ import {
   Suspense,
   useContext,
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
   type ReactNode,
@@ -31,7 +25,7 @@ import { can, useSessionState } from '../entities/session';
 import { useDraft, dirty } from '../entities/report-draft';
 import { LeaveConfirm } from '../shared/ui/Confirm';
 import { DocumentPage } from './DocumentPage';
-import { UnsavedResourceContext } from '../shared/routes';
+import { PageErrorContext, UnsavedResourceContext } from '../shared/routes';
 import type { Me } from '../shared/api';
 import { AccountMenu, type ThemeMode } from './AccountMenu';
 import {
@@ -54,7 +48,9 @@ import {
   Report,
   Versions,
   Login,
-  navigation,
+  accountMenu,
+  workMenu,
+  type MenuItem,
   permittedPage,
   NotFound,
   Password,
@@ -76,6 +72,10 @@ class PageBoundary extends Component<{ children: ReactNode }> {
   state = { failed: false };
   static getDerivedStateFromError() {
     return { failed: true };
+  }
+
+  componentDidCatch() {
+    document.title = 'Ошибка страницы — Prism';
   }
 
   render() {
@@ -195,7 +195,17 @@ function SessionPage({ mode, setMode }: { mode: ThemeMode; setMode: (mode: Theme
   const collapsed = menu?.key === key ? menu.collapsed : reportPage;
   const me = state.status === 'authenticated' && page !== 'leaving' ? state.me : undefined;
   const account = state.status === 'restricted' && page !== 'leaving' ? state.me : me;
-  const title = me ? permittedPage(path, me)?.label : page === 'password' ? 'Пароль' : undefined;
+  const route = me ? permittedPage(path, me) : undefined;
+  const title = page === 'password' ? 'Пароль' : route?.label;
+  const inAccount = route?.action === 'administration' || page === 'profile' || page === 'password';
+  const [pageError, setPageError] = useState<string>();
+  useLayoutEffect(() => {
+    let label = me ? (pageError ?? title) : title;
+    if (page === 'login') label = 'Вход';
+    if (page === 'not-found') label = 'Страница не найдена';
+    if (page === 'unavailable') label = 'Ошибка проверки сессии';
+    document.title = label ? label + ' — Prism' : 'Prism';
+  }, [me, page, title, pageError]);
   const preservedPassword =
     page !== 'not-found' &&
     'preservePassword' in state &&
@@ -208,43 +218,51 @@ function SessionPage({ mode, setMode }: { mode: ThemeMode; setMode: (mode: Theme
 
   const library = 'Библиотека элементов';
   const trailTitle = page === 'scripts' ? library + ' / Lua' : title;
-  const links = (
+  function closeDrawer() {
+    drawer.current?.close();
+  }
+
+  function link({ path, label, icon: Icon }: MenuItem) {
+    const item = (
+      <NavLink key={path} to={path} onClick={closeDrawer}>
+        {path !== '/scripts' && <Icon aria-hidden size={15} />}
+        {label}
+      </NavLink>
+    );
+    if (path !== '/scripts') return item;
+    return (
+      <details key={path} open={page === 'scripts'}>
+        <summary>
+          <Icon aria-hidden size={15} />
+          {library}
+        </summary>
+        {item}
+      </details>
+    );
+  }
+
+  const links = me && (
     <nav className={styles.sidebar} aria-label="Навигация кабинета">
-      {me &&
-        navigation.map(({ path, label, action }) => {
-          if (!can(me, action)) return null;
-          const Icon = {
-            '/reports': Files,
-            '/runs': History,
-            '/secrets': LockKeyhole,
-            '/scripts': ChevronRight,
-            '/chats': MessageSquare,
-            '/crons': CalendarClock,
-            '/alert-rules': Bell,
-            '/recipients': Send,
-          }[path];
-          const link = (
-            <NavLink key={path} to={path} onClick={() => drawer.current?.close()}>
-              {path !== '/scripts' && <Icon aria-hidden size={15} />}
-              {label}
-            </NavLink>
-          );
-          if (path !== '/scripts') return link;
-          return (
-            <details key={path} open={page === 'scripts'}>
-              <summary>
-                <Icon aria-hidden size={15} />
-                {library}
-              </summary>
-              {link}
-            </details>
-          );
-        })}
+      {inAccount && (
+        <NavLink to="/reports" onClick={closeDrawer}>
+          <ArrowLeft size={15} aria-hidden />В рабочую область
+        </NavLink>
+      )}
+      {(inAccount ? accountMenu : workMenu).map(({ label, items }) => {
+        const visible = items.filter((item) => can(me, item.action));
+        if (!visible.length) return null;
+        return (
+          <div key={label}>
+            <h2>{label}</h2>
+            {visible.map(link)}
+          </div>
+        );
+      })}
     </nav>
   );
 
   return (
-    <>
+    <PageErrorContext value={setPageError}>
       {confirmLogout === version && unsaved && (
         <LeaveConfirm
           resourceWithReport={reportDirty ? resourceDirty : undefined}
@@ -461,7 +479,7 @@ function SessionPage({ mode, setMode }: { mode: ThemeMode; setMode: (mode: Theme
           )}
         </Suspense>
       </main>
-    </>
+    </PageErrorContext>
   );
 }
 

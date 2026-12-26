@@ -1,3 +1,22 @@
+import {
+  UserRound,
+  KeyRound,
+  UsersRound,
+  ContactRound,
+  Network,
+  Cable,
+  ScrollText,
+  Activity,
+  Files,
+  History,
+  LockKeyhole,
+  ChevronRight,
+  MessageSquare,
+  CalendarClock,
+  Bell,
+  Send,
+  type LucideIcon,
+} from 'lucide-react';
 import { lazy } from 'react';
 import { can, type Action } from '../entities/session';
 import type { Me } from '../shared/api';
@@ -60,35 +79,63 @@ export function NotFound() {
 
 type Page = { path: Path; label: string; action: Action };
 
-export const personal = [
-  { path: '/profile', label: 'Профиль', action: 'profile' },
-  { path: '/password', label: 'Пароль', action: 'password' },
-] as const satisfies readonly Page[];
+export type MenuItem = Page & { icon: LucideIcon };
 
-export const navigation = [
-  { path: '/reports', label: 'Отчёты', action: 'reports' },
-  { path: '/secrets', label: 'HTTP-секреты', action: 'read_resources' },
-  { path: '/recipients', label: 'Получатели', action: 'read_delivery' },
-  { path: '/crons', label: 'Расписания', action: 'read_delivery' },
-  { path: '/alert-rules', label: 'Оповещения', action: 'read_delivery' },
-  { path: '/chats', label: 'Чаты', action: 'read_delivery' },
-  { path: '/scripts', label: 'Lua', action: 'read_resources' },
-  { path: '/runs', label: 'Запуски', action: 'own_runs' },
-] as const satisfies readonly Page[];
+export const personal: MenuItem[] = [
+  { path: '/profile', icon: UserRound, label: 'Профиль', action: 'profile' },
+  { path: '/password', icon: KeyRound, label: 'Пароль', action: 'password' },
+];
 
-export const administration = [
-  { path: '/users', label: 'Учётные записи', action: 'administration' },
-  { path: '/groups', label: 'Группы доступа', action: 'administration' },
-  { path: '/ldap-mappings', label: 'Сопоставления AD', action: 'administration' },
-  { path: '/connections', label: 'Подключения', action: 'administration' },
-  { path: '/audit', label: 'Аудит', action: 'administration' },
-  { path: '/system', label: 'Состояние системы', action: 'administration' },
-] as const satisfies readonly Page[];
+const connections: MenuItem = {
+  path: '/connections',
+  icon: Cable,
+  label: 'Подключения',
+  action: 'administration',
+};
+
+export const administration: MenuItem[] = [
+  { path: '/users', icon: UsersRound, label: 'Учётные записи', action: 'administration' },
+  { path: '/groups', icon: ContactRound, label: 'Группы доступа', action: 'administration' },
+  { path: '/ldap-mappings', icon: Network, label: 'Сопоставления AD', action: 'administration' },
+  connections,
+  { path: '/audit', icon: ScrollText, label: 'Аудит', action: 'administration' },
+  { path: '/system', icon: Activity, label: 'Состояние системы', action: 'administration' },
+];
+
+export const workMenu: { label: string; items: MenuItem[] }[] = [
+  {
+    label: 'Работа',
+    items: [
+      { path: '/reports', icon: Files, label: 'Отчёты', action: 'reports' },
+      { path: '/runs', icon: History, label: 'Запуски', action: 'own_runs' },
+    ],
+  },
+  {
+    label: 'Ресурсы',
+    items: [
+      { path: '/scripts', icon: ChevronRight, label: 'Lua', action: 'read_resources' },
+      { path: '/secrets', icon: LockKeyhole, label: 'HTTP-секреты', action: 'read_resources' },
+      connections,
+    ],
+  },
+  {
+    label: 'Доставка',
+    items: [
+      { path: '/recipients', icon: Send, label: 'Получатели', action: 'read_delivery' },
+      { path: '/chats', icon: MessageSquare, label: 'Чаты', action: 'read_delivery' },
+      { path: '/crons', icon: CalendarClock, label: 'Расписания', action: 'read_delivery' },
+      { path: '/alert-rules', icon: Bell, label: 'Оповещения', action: 'read_delivery' },
+    ],
+  },
+];
+
+export const accountMenu = [
+  { label: 'Личное', items: personal },
+  { label: 'Администрирование', items: administration },
+];
 
 export const pages = [
-  ...navigation,
-  ...personal,
-  ...administration,
+  ...new Set([...workMenu, ...accountMenu].flatMap((group) => group.items)),
   { path: '/users/new', label: 'Новая учётная запись', action: 'administration' },
   { path: '/users/:id', label: 'Учётная запись', action: 'administration' },
   { path: '/groups/new', label: 'Новая группа', action: 'administration' },

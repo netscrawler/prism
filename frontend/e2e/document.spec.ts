@@ -233,7 +233,10 @@ test('@G03 № 148 @R04 @F19 @G02 № 042 журнал, новая ревизи�
   await expect(source).toHaveValue('{');
   await page.route('**/api/v1/reports?*', (r) => r.fulfill({ json: { items: [], total: 0 } }));
   await page.getByRole('button', { name: 'Развернуть меню' }).click();
-  await page.locator('nav a[href="/reports"]').click();
+  await page
+    .getByRole('navigation', { name: 'Навигация кабинета' })
+    .getByRole('link', { name: 'Отчёты', exact: true })
+    .click();
   await page.getByRole('link', { name: 'Создать отчёт' }).click();
   const dialog = page.getByRole('dialog');
   await expect(dialog.getByText('Остаться')).toBeFocused();
@@ -463,7 +466,10 @@ test('@R01 каталог сохраняет текущий документ и 
   const source = page.getByLabel('JSON отчёта');
   await source.fill('{');
   await page.getByRole('button', { name: 'Развернуть меню' }).click();
-  await page.locator('nav a[href="/reports"]').click();
+  await page
+    .getByRole('navigation', { name: 'Навигация кабинета' })
+    .getByRole('link', { name: 'Отчёты', exact: true })
+    .click();
   const edit = page.getByText('Редактировать', { exact: true });
   await expect(edit).toBeVisible();
   const check = page.waitForResponse('**/api/v1/auth/me');
@@ -487,7 +493,10 @@ test('@R01 сохранение при замене из каталога отк
   const title = page.getByLabel('Заголовок', { exact: true });
   await title.fill('Проверка');
   await page.getByRole('button', { name: 'Развернуть меню' }).click();
-  await page.locator('nav a[href="/reports"]').click();
+  await page
+    .getByRole('navigation', { name: 'Навигация кабинета' })
+    .getByRole('link', { name: 'Отчёты', exact: true })
+    .click();
   await page.getByText('Создать отчёт').click();
   await page.getByRole('dialog').getByText('Сохранить', { exact: true }).click();
   await expect(title).toHaveValue('Проверка');
@@ -659,4 +668,25 @@ test('@G01 № 053 проба xf_sql в новом отчёте называет
   await expect(alert).toContainText('Код Lua');
   await expect(alert).toContainText('Проверьте код');
   await expect(alert).not.toContainText(/\/dsl\/|req-marker/);
+});
+
+test('@G05 № 025 при создании и правке основные команды идут перед дополнительными', async ({
+  page,
+}) => {
+  const bar = page.getByRole('navigation', { name: 'Действия отчёта' });
+  const back = bar.getByRole('link', { name: 'К каталогу' });
+  for (const path of ['/reports/new', '/reports/42/edit']) {
+    await page.goto(path);
+    await page.getByLabel('Заголовок', { exact: true }).fill('Новая версия');
+    await back.focus();
+    await page.keyboard.press('Tab');
+    await expect(bar.getByRole('button', { name: 'Проверить' })).toBeFocused();
+    await page.keyboard.press('Tab');
+    await expect(bar.getByRole('button', { name: 'Сохранить' })).toBeFocused();
+    await page.getByRole('button', { name: 'JSON', exact: true }).click();
+    await page.getByLabel('JSON отчёта').fill('{');
+    await back.focus();
+    await page.keyboard.press('Tab');
+    await expect(bar.getByRole('button', { name: 'Применить' })).toBeFocused();
+  }
 });

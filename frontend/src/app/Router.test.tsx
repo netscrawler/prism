@@ -4,7 +4,7 @@ import { createMemoryRouter, RouterProvider, useLocation } from 'react-router';
 import { expect, it, vi } from 'vitest';
 import { createSession, useListReturn } from '../entities/session';
 import type { Me } from '../shared/api';
-import { navigation, NotFound, permittedPage } from './Router';
+import { workMenu, accountMenu, NotFound, permittedPage } from './Router';
 
 vi.hoisted(() => vi.stubGlobal('location', new URL('https://cabinet.test/')));
 
@@ -165,15 +165,11 @@ it('исключает страницу запретов даже для адм�
   expect(permittedPage('/ldap-tombstones', { ...editor, role: 'admin' })).toBeUndefined();
 });
 
-it('в боковой панели остаются только рабочие разделы', () => {
-  expect(navigation.map(({ path }) => path)).toEqual([
-    '/reports',
-    '/secrets',
-    '/recipients',
-    '/crons',
-    '/alert-rules',
-    '/chats',
-    '/scripts',
-    '/runs',
-  ]);
+it('пункты меню открывают зарегистрированные страницы с теми же правами', () => {
+  const admin = { ...editor, role: 'admin' } as const;
+  for (const { items } of [...workMenu, ...accountMenu]) {
+    for (const item of items) {
+      expect(permittedPage(item.path, admin)).toEqual(item);
+    }
+  }
 });

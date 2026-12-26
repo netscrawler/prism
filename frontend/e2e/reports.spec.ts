@@ -33,7 +33,7 @@ test.beforeEach(async ({ page }) => {
   await page.route('**/api/v1/auth/me', (r) => r.fulfill({ json: me }));
 });
 
-test('@F07 @R04 поиск, сброс, возврат к строке и выбор HTML', async ({ page }) => {
+test('@G05 № 009 @F07 @R04 поиск, сброс, возврат к строке и выбор HTML', async ({ page }) => {
   const reads: string[] = [];
   await page.route('**/api/v1/reports**', (r) => {
     const url = new URL(r.request().url());
@@ -79,6 +79,18 @@ test('@F07 @R04 поиск, сброс, возврат к строке и выб
   await page.goForward();
   await expect(page.locator('main [aria-current="page"]')).toContainText('z');
   expect(reads).toHaveLength(2);
+  await page.route(/\/auth\/(sessions|tokens)/, (r) =>
+    r.fulfill({ json: { items: [], total: 0 } }),
+  );
+  await page.getByRole('link', { name: /Сводка pdf/ }).click();
+  await page.getByRole('radio', { name: 'В мой Telegram' }).check();
+  await page.getByRole('link', { name: 'Привязать Telegram в профиле' }).click();
+  await page.getByRole('link', { name: 'Вернуться к отчёту' }).click();
+  await expect(page.getByRole('button', { name: 'Редактировать' })).toHaveCount(0);
+  await page.getByRole('link', { name: 'К каталогу' }).click();
+  await expect(link).toBeFocused();
+  await expect(search).toHaveValue('Продажи');
+  await expect.poll(() => page.evaluate(() => scrollY)).toBe(y);
 });
 
 test('@R11 выбор групп, возврат к строке, снятие и сброс', async ({ page }) => {

@@ -231,3 +231,30 @@ test('@F39 администратор может аннулировать код
   await dialog.getByRole('button', { name }).click();
   await expect.poll(() => calls).toBe(1);
 });
+
+test('@G05 № 009 возврат из создания учётной записи по закладке и из списка', async ({ page }) => {
+  await page.route('**/api/v1/users?*', (r) => r.fulfill({ json: { items: [admin], total: 1 } }));
+  await page.goto('/users/new');
+  const back = page.getByRole('button', { name: 'К учётным записям' });
+  const title = page.getByRole('heading', { name: 'Новая локальная учётная запись' });
+  await expect(title).toBeVisible();
+  const box = (await back.boundingBox())!;
+  const heading = (await title.boundingBox())!;
+  expect(heading.y).toBeGreaterThanOrEqual(box.y + box.height);
+  await back.click();
+  await expect(page).toHaveURL('/users');
+  const search = page.getByRole('searchbox');
+  await search.fill('bor');
+  const create = page.getByRole('link', { name: 'Создать учётную запись' });
+  await create.click();
+  const login = page.getByLabel(/^Логин/);
+  await login.fill('boris');
+  await back.click();
+  await page.getByRole('button', { name: 'Остаться' }).click();
+  await expect(back).toBeFocused();
+  await expect(login).toHaveValue('boris');
+  await back.click();
+  await page.getByRole('button', { name: 'Уйти без сохранения' }).click();
+  await expect(create).toBeFocused();
+  await expect(search).toHaveValue('bor');
+});

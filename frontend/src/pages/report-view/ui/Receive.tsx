@@ -36,7 +36,7 @@ type Props = {
 };
 
 export function Receive({ form, selected, outputs, revision }: Props) {
-  const { pathname, key } = useLocation();
+  const { pathname, key, state: origin } = useLocation();
   const [unlinked, setUnlinked] = useState(false);
   const linked = useSession().telegram_linked && !unlinked;
   const { version } = useSessionState();
@@ -226,6 +226,7 @@ export function Receive({ form, selected, outputs, revision }: Props) {
           to="/profile"
           state={{
             reportPath: pathname,
+            fromCatalog: origin?.fromCatalog,
             file: selected.dashboard ? undefined : selected.node_id,
             historyOnly: !form.onApply,
           }}

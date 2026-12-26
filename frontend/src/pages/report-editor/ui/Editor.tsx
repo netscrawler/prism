@@ -13,7 +13,7 @@ import {
   Save as SaveIcon,
 } from 'lucide-react';
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
-import { Link } from 'react-router';
+import { Link, useLocation } from 'react-router';
 import {
   applyEdit,
   dirty,
@@ -23,6 +23,7 @@ import {
   useDraft,
   type Draft,
 } from '../../../entities/report-draft';
+import { ReportActions } from '../../../entities/report';
 import { useSessionState } from '../../../entities/session';
 import { linkTo } from '../../../shared/routes';
 import { Confirm } from '../../../shared/ui/Confirm';
@@ -49,6 +50,7 @@ export function Editor({
   conflict?: boolean;
 }) {
   const { version } = useSessionState();
+  const reportState = { fromCatalog: useLocation().state?.fromCatalog };
   const { draft, dispatch, saveRequest, handledSaveRequest, view, setView, selectNode } =
     useDraft();
   const [run, setRun] = useState<{
@@ -214,6 +216,33 @@ export function Editor({
   return (
     <section className={styles.editor} aria-label="Редактор отчёта">
       <header>
+        <ReportActions>
+          {!archived && (
+            <>
+              {pending && json && (
+                <button className={dialogStyles.primary} disabled={creating} onClick={apply}>
+                  Применить
+                </button>
+              )}
+              <button
+                className={pending || dirty(draft) ? undefined : dialogStyles.primary}
+                disabled={checking || pending}
+                onClick={() => void check(draft)}
+              >
+                <Check size={15} aria-hidden />
+                {checking && !saving ? 'Проверяем…' : 'Проверить'}
+              </button>
+              <button
+                className={!pending && dirty(draft) ? dialogStyles.primary : undefined}
+                disabled={!canSave}
+                onClick={() => setReview(draft)}
+              >
+                <SaveIcon size={15} aria-hidden />
+                {saving ? 'Сохраняем…' : 'Сохранить'}
+              </button>
+            </>
+          )}
+        </ReportActions>
         <div className={styles.status}>
           <h2>{title}</h2>
           <span>
@@ -286,8 +315,12 @@ export function Editor({
             </button>
             {base.id && (
               <>
-                <Link to={linkTo('/reports/:id/versions', { id: base.id })}>История версий</Link>
-                <Link to={linkTo('/reports/:id/access', { id: base.id })}>Доступ</Link>
+                <Link state={reportState} to={linkTo('/reports/:id/versions', { id: base.id })}>
+                  История версий
+                </Link>
+                <Link state={reportState} to={linkTo('/reports/:id/access', { id: base.id })}>
+                  Доступ
+                </Link>
               </>
             )}
             <Link to="/runs">
@@ -318,29 +351,8 @@ export function Editor({
                 Сбросить изменения отчёта
               </button>
               {pending && json && (
-                <>
-                  <button onClick={() => setConfirm('buffer')}>Сбросить изменения JSON</button>
-                  <button className={dialogStyles.primary} disabled={creating} onClick={apply}>
-                    Применить
-                  </button>
-                </>
+                <button onClick={() => setConfirm('buffer')}>Сбросить изменения JSON</button>
               )}
-              <button
-                className={pending || dirty(draft) ? undefined : dialogStyles.primary}
-                disabled={checking || pending}
-                onClick={() => void check(draft)}
-              >
-                <Check size={15} aria-hidden />
-                {checking && !saving ? 'Проверяем…' : 'Проверить'}
-              </button>
-              <button
-                className={!pending && dirty(draft) ? dialogStyles.primary : undefined}
-                disabled={!canSave}
-                onClick={() => setReview(draft)}
-              >
-                <SaveIcon size={15} aria-hidden />
-                {saving ? 'Сохраняем…' : 'Сохранить'}
-              </button>
             </div>
           )}
         </div>

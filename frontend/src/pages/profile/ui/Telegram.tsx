@@ -196,7 +196,11 @@ export function Telegram({
           <Link
             to={origin.reportPath}
             replace
-            state={{ file: origin.file, historyOnly: origin.historyOnly }}
+            state={{
+              fromCatalog: origin.fromCatalog,
+              file: origin.file,
+              historyOnly: origin.historyOnly,
+            }}
           >
             Вернуться к отчёту
           </Link>

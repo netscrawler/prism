@@ -4,11 +4,15 @@ import { useLocation } from 'react-router';
 
 type Position<T> = { filters: T; page: number; focusId: string; scrollY: number };
 
-export function useListReturn<T>(version: number, ready = false) {
-  const { key } = useLocation();
+export function useListReturn<T>(version: number, ready = false, sourceKey?: unknown) {
+  const { key, pathname } = useLocation();
   const queries = useQueryClient();
-  const entry = ['list-return', version, key];
-  const saved = queries.getQueryData<Position<T>>(entry);
+  const entry = ['list-return', version, pathname, key];
+  const saved =
+    queries.getQueryData<Position<T>>(entry) ??
+    (typeof sourceKey === 'string'
+      ? queries.getQueryData<Position<T>>(['list-return', version, pathname, sourceKey])
+      : undefined);
   const restored = useRef<string>(null);
   function restore(fallbackId?: string) {
     if (!saved || restored.current === key) return;

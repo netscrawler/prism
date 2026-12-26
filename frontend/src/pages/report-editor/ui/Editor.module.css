@@ -1,4 +1,5 @@
 .editor {
+  --report-actions-height: 47px;
   min-width: 0;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -137,7 +138,7 @@
   overflow-wrap: anywhere;
 }
 .form :is(input, select, textarea, button) {
-  scroll-margin-block: 150px 24px;
+  scroll-margin-block: calc(150px + var(--report-actions-height)) 24px;
 }
 .settings [role='alert'],
 .settings label:has(input[aria-invalid='true']) {

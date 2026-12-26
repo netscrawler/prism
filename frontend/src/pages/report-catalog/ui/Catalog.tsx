@@ -15,9 +15,9 @@ import {
   Search,
 } from 'lucide-react';
 import { Fragment, useLayoutEffect, useState } from 'react';
-import { Link } from 'react-router';
+import { Link, useLocation } from 'react-router';
 import { JournalLink, RunStatus, runDate } from '../../../entities/run';
-import { readCatalog } from '../../../entities/report';
+import { readCatalog, reportMenu } from '../../../entities/report';
 import {
   can,
   useBeforeSessionCheck,
@@ -57,13 +57,15 @@ export function Catalog({
   copyDraft: React.RefObject<{ owner: string; id: string; name: string; comment: string } | null>;
 }) {
   const me = useSession();
+  const { key, state: origin } = useLocation();
+  const reportState = { fromCatalog: { key, archived } };
   const full = can(me, 'edit_reports');
   const [selection, select] = useState<Selection | { row: ReportListFull; action: 'manual' }>();
   const [notice, setNotice] = useState('');
   const { version, state, clearFailure } = useSessionState();
   const { saved, remember, restore } = useListReturn<
     typeof initial & { expanded?: boolean; details?: string[] }
-  >(version);
+  >(version, false, origin?.catalogKey);
   const { expanded: savedExpanded, details: savedDetails, ...savedFilters } = saved?.filters ?? {};
   const [filters, setFilters] = useState({ ...initial, ...savedFilters });
   const [page, setPage] = useState(saved?.page ?? 1);
@@ -72,13 +74,10 @@ export function Catalog({
     savedExpanded ?? !!(filters.active || filters.groups.length || filters.groupSearch),
   );
   const [opened, setOpened] = useState(savedDetails ?? []);
-  useBeforeSessionCheck(() => {
-    remember(
-      document.activeElement?.id || 'report-search',
-      { ...filters, expanded, details: opened },
-      page,
-    );
-  });
+  function rememberRow(id: string) {
+    remember(id, { ...filters, expanded, details: opened }, page);
+  }
+  useBeforeSessionCheck(() => rememberRow(document.activeElement?.id || 'report-search'));
   const headers = full ? columns : ['Период'];
   const [search] = useDebouncedValue(filters.q, 300);
   const failure = state.failure?.path;
@@ -125,8 +124,8 @@ export function Catalog({
       <Link
         id={'report-' + row.id}
         to={linkTo('/reports/:id', { id: row.id })}
-        state={{ fromCatalog: true }}
-        onClick={(event) => remember(event.currentTarget.id, filters, page)}
+        state={reportState}
+        onClick={(event) => rememberRow(event.currentTarget.id)}
       >
         {row.title} <code>{row.name}</code>
       </Link>
@@ -136,27 +135,22 @@ export function Catalog({
         {full && (
           <Link
             to={linkTo('/reports/:id/edit', { id: row.id })}
+            state={reportState}
             id={'edit-' + row.id}
-            onClick={(event) => remember(event.currentTarget.id, filters, page)}
+            onClick={(event) => rememberRow(event.currentTarget.id)}
           >
             {archived ? 'Открыть JSON' : 'Редактировать'}
           </Link>
         )}
-        <JournalLink reportId={row.id} onOpen={(id) => remember(id, filters, page)} />
+        <JournalLink reportId={row.id} onOpen={rememberRow} />
         {full && 'archived' in row && (
-          <Menu
-            position="bottom-end"
-            middlewares={{ size: true }}
-            transitionProps={{ duration: 0 }}
-            withInitialFocusPlaceholder={false}
-          >
+          <Menu {...reportMenu}>
             <Menu.Target>
               <button className={styles.trigger} aria-label="Действия" title="Действия">
                 <Info size={15} aria-hidden />
               </button>
             </Menu.Target>
             <Menu.Dropdown
-              className={styles.commands}
               onClick={({ currentTarget }) => {
                 // Диалог вернёт фокус на кнопку строки после размонтирования меню.
                 const trigger = currentTarget.getAttribute('aria-labelledby');
@@ -166,7 +160,7 @@ export function Catalog({
               {!row.archived && row.active && (
                 <Menu.Item
                   onClick={() => {
-                    remember('report-' + row.id, filters, page);
+                    rememberRow('report-' + row.id);
                     select({ row, action: 'manual' });
                   }}
                 >
@@ -242,7 +236,12 @@ export function Catalog({
       <header>
         <h2>{archived ? 'Архив отчётов' : 'Отчёты'}</h2>
         {full && !archived && (
-          <Link to="/reports/new">
+          <Link
+            to="/reports/new"
+            id="create-report"
+            state={reportState}
+            onClick={(event) => rememberRow(event.currentTarget.id)}
+          >
             <Plus size={15} aria-hidden />
             Создать отчёт
           </Link>
@@ -250,7 +249,7 @@ export function Catalog({
         {full && (
           <Link
             to={archived ? '/reports' : '/reports?archived=true'}
-            onClick={(event) => remember(event.currentTarget.id, filters, page)}
+            onClick={(event) => rememberRow(event.currentTarget.id)}
             id="archive-toggle"
           >
             {archived ? <Files size={15} aria-hidden /> : <Archive size={15} aria-hidden />}

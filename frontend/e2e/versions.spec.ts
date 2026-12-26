@@ -113,7 +113,8 @@ test('@F28 историческая схема сохраняет чернови
   await expect(page.locator('.react-flow__attribution')).toHaveCount(0);
   await button(page, 'Увеличить').click();
   await button(page, 'Вписать граф').click();
-  await link(page, 'Редактор').click();
+  await button(page, 'Редактировать').click();
+  await page.getByRole('menuitem', { name: 'Редактор' }).click();
   await expect(title).toHaveValue('Несохранённый заголовок');
   await button(page, 'Отменить').click();
   await expect(title).toHaveValue('Продажи 3');
@@ -233,7 +234,8 @@ test('@F28 отмена и откат с версии 3 на 1 создаёт в
   await rollback(page);
   await expect(page.getByText(/Создана версия 4/)).toBeVisible();
   await expect(link(page, 'Версия 4')).toBeVisible();
-  await link(page, 'Редактор').click();
+  await button(page, 'Редактировать').click();
+  await page.getByRole('menuitem', { name: 'Редактор' }).click();
   await button(page, 'Перенести правки').click();
   await expect(page.getByRole('dialog')).toContainText('Локальные правки');
   await expect(page.getByRole('dialog')).toContainText('Продажи 1');
@@ -294,8 +296,91 @@ test('@F28 возврат из снимка к исходному HTML-резу�
   await setup(page);
   const source = '/reports/42/dashboards/source/versions/15';
   await page.goto(source);
-  await link(page, 'История версий').click();
+  await button(page, 'Редактировать').click();
+  await page.getByRole('menuitem', { name: 'История версий' }).click();
   await link(page, 'Версия 1').click();
   await link(page, 'Отчёт').click();
   await expect(page).toHaveURL(new RegExp(source + '$'));
+});
+
+test('@G05 № 024, 025 команды отчёта и истории не сдвигают длинное название на телефоне', async ({
+  page,
+}) => {
+  const { current } = await setup(page);
+  current.dsl.title = 'Длинное название отчёта о продажах '.repeat(4);
+  await page.setViewportSize({ width: 360, height: 800 });
+  await page.goto('/reports/42');
+  const edit = button(page, 'Редактировать');
+  const back = link(page, 'К каталогу');
+  let actionTop: number | undefined;
+  for (const name of ['История версий', 'Редактор']) {
+    await expect(edit).toBeVisible();
+    await expect(page.getByRole('heading', { name: /Длинное название/ })).toBeVisible();
+    const [left, right] = await page
+      .getByRole('navigation', { name: 'Действия отчёта' })
+      .evaluate((bar) => {
+        const bounds = (selector: string) => {
+          const { x, y, width, height } = bar.querySelector(selector)!.getBoundingClientRect();
+          return { x, y: y + window.scrollY, width, height };
+        };
+        return [bounds('a'), bounds('button')] as const;
+      });
+    actionTop ??= left.y;
+    expect(left.y).toBe(actionTop);
+    expect(left.y).toBe(right.y);
+    expect(left.x + left.width).toBeLessThan(right.x);
+    expect(Math.min(left.height, right.height)).toBeGreaterThanOrEqual(44);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(360);
+    await back.focus();
+    await page.keyboard.press('Tab');
+    await expect(edit).toBeFocused();
+    await edit.press('Enter');
+    await page.getByRole('menuitem', { name, exact: true }).click();
+    if (name === 'История версий') {
+      await link(page, 'Версия 1').click();
+      await expect(page).toHaveURL(history + '/1');
+    }
+  }
+  await expect(page).toHaveURL('/reports/42/edit');
+  await back.click();
+  await expect(page).toHaveURL('/reports');
+});
+
+test('@G05 № 009 из снимка к исходной строке каталога, из создания к кнопке', async ({ page }) => {
+  await setup(page);
+  await page.route('**/api/v1/reports?*', (r) =>
+    r.fulfill({
+      json: {
+        total: 1,
+        items: [
+          {
+            id: '42',
+            name: 'Sales',
+            title: 'Продажи',
+            active: true,
+            archived: false,
+            all: true,
+            groups: [],
+            updated_at: '2026-12-01T10:00:00Z',
+          },
+        ],
+      },
+    }),
+  );
+  await page.goto('/reports');
+  const search = page.getByRole('searchbox').first();
+  await search.fill('Sales');
+  const row = page.getByRole('link', { name: /Продажи Sales/ });
+  await row.click();
+  await button(page, 'Редактировать').click();
+  await page.getByRole('menuitem', { name: 'История версий' }).click();
+  await link(page, 'Версия 2').click();
+  await link(page, 'К каталогу').click();
+  await expect(row).toBeFocused();
+  await expect(search).toHaveValue('Sales');
+  const create = link(page, 'Создать отчёт');
+  await create.click();
+  await link(page, 'К каталогу').click();
+  await expect(create).toBeFocused();
+  await expect(search).toHaveValue('Sales');
 });

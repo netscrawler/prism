@@ -5,10 +5,11 @@ import { flushSync } from 'react-dom';
 import { Link, useLocation, useNavigate, useNavigationType } from 'react-router';
 import { useSessionState } from '../../../entities/session';
 import { isTemporaryReadError } from '../../../shared/api';
-import { linkTo } from '../../../shared/routes';
+import { linkTo, usePageError } from '../../../shared/routes';
 import { CommandError } from '../../../shared/ui/CommandError';
 import { Confirm } from '../../../shared/ui/Confirm';
 import { Reports } from '../../../shared/ui/Reports';
+import { ActionBar } from '../../../shared/ui/ActionBar';
 import styles from '../../../shared/ui/Resource.module.css';
 import {
   findSecret,
@@ -62,6 +63,7 @@ export function SecretCard({ id, admin }: { id: string; admin: boolean }) {
   const before = conflict ?? (editing?.etag !== target?.etag ? editing : undefined);
   const secret =
     detail.error && !isTemporaryReadError(detail.error) ? undefined : (target ?? editing)?.secret;
+  usePageError(!secret && detail.error);
   const error = detail.error ?? lookup.error;
   const pending = busy || detail.isFetching || lookup.isFetching;
   const blocked = !!before || !!error;
@@ -115,10 +117,12 @@ export function SecretCard({ id, admin }: { id: string; admin: boolean }) {
   if (deleted) return null;
   return (
     <div ref={mounted}>
-      <header className={styles.row}>
+      <ActionBar>
         <button onClick={() => void back()}>
           <ArrowLeft size={15} aria-hidden />К секретам
         </button>
+      </ActionBar>
+      <header className={styles.row}>
         <h2>{create ? 'Новый HTTP-секрет' : secret?.name}</h2>
         {secret && <span>Ревизия {secret.revision}</span>}
       </header>

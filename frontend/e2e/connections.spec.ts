@@ -125,7 +125,7 @@ async function detail(page: Page) {
   );
 }
 
-test('@F32 @R03 администратор открывает подключения из меню и возвращается к поиску', async ({
+test('@G05 № 009 @F32 @R03 администратор открывает подключения из меню и возвращается к поиску', async ({
   page,
 }) => {
   await detail(page);
@@ -156,8 +156,12 @@ test('@F32 @R03 администратор открывает подключен
   await expect(page.locator('a[href="/reports/' + reportID + '/edit"]')).toContainText('Продажи');
   await expect(page.locator('a[href="/runs/' + runID + '"]')).toBeVisible();
   await expect(button(page, 'Проверить сохранённое')).toBeVisible();
-  await button(page, 'К списку подключений').click();
+  await page
+    .getByRole('navigation', { name: 'Действия страницы' })
+    .getByRole('button', { name: 'К списку подключений' })
+    .click();
   await expect(page.getByLabel('Поиск', { exact: true })).toHaveValue('monitor');
+  await expect(page.getByRole('link', { name: 'monitor' })).toBeFocused();
   await expect(page.getByRole('combobox', { name: 'Вид', exact: true })).toHaveValue('grafana');
   expect(page.url()).not.toContain('monitor');
   expect(writes).toEqual([]);

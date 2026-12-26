@@ -321,7 +321,7 @@ test('@F15 опрос учитывает Retry-After, увеличивает п�
   expect(reads).toBe(3);
 });
 
-test('@F15 возврат в журнал прекращает опрос без отмены запуска', async ({ page }) => {
+test('@G05 № 009 @F15 возврат в журнал прекращает опрос без отмены запуска', async ({ page }) => {
   await page.clock.install();
   let reads = 0;
   await page.route(detail, (r) => {
@@ -331,7 +331,10 @@ test('@F15 возврат в журнал прекращает опрос без
   await page.route(list, (r) => r.fulfill({ json: { items: [], total: 0 } }));
   await page.goto(path);
   await expect(page.getByText('Выполняется')).toBeVisible();
-  await page.getByRole('link', { name: 'К журналу' }).click();
+  await page
+    .getByRole('navigation', { name: 'Действия страницы' })
+    .getByRole('link', { name: 'К журналу' })
+    .click();
   await expect(page.getByRole('heading', { name: 'Мои запуски' })).toBeVisible();
   await page.clock.fastForward(60000);
   expect(reads).toBe(1);

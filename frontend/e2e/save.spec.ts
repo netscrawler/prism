@@ -218,7 +218,10 @@ test('@R04 @F27 потеря подключения между проверко�
   await title.fill('Заказы');
   await page.route('**/api/v1/reports?*', (r) => r.fulfill({ json: { items: [], total: 0 } }));
   await page.getByRole('button', { name: 'Развернуть меню' }).click();
-  await page.locator('nav a[href="/reports"]').click();
+  await page
+    .getByRole('navigation', { name: 'Навигация кабинета' })
+    .getByRole('link', { name: 'Отчёты', exact: true })
+    .click();
   await page.getByRole('link', { name: 'Создать отчёт' }).click();
   const dialog = page.getByRole('dialog');
   await expect(dialog.getByRole('button', { name: 'Остаться' })).toBeFocused();

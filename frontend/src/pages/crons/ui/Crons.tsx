@@ -5,10 +5,11 @@ import { Link, useLocation, useNavigate, useNavigationType } from 'react-router'
 import { can, useSessionState } from '../../../entities/session';
 import { Application } from './Application';
 import { remainingFailure, type Cron, type SchedulerStatus } from '../../../shared/api';
-import { linkTo, UnsavedResourceContext } from '../../../shared/routes';
+import { linkTo, UnsavedResourceContext, usePageError } from '../../../shared/routes';
 import { CommandError } from '../../../shared/ui/CommandError';
 import { Confirm } from '../../../shared/ui/Confirm';
 import { SharedEntityReports } from '../../../shared/ui/Reports';
+import { ActionBar } from '../../../shared/ui/ActionBar';
 import styles from '../../../shared/ui/Resource.module.css';
 import { ResourceList } from '../../../widgets/resource-list';
 import {
@@ -99,6 +100,7 @@ function Card({
   const scheduler = cron?.scheduler ?? (created ? state.scheduler : undefined);
   const savedCurrent = saved && saved.revision === cron?.revision;
   const base = draft?.base?.cron ?? cron;
+  usePageError(!base && detail.error, !create && !base && denied);
   const input = draft?.input ?? values(cron);
   const conflict = checking || !!(draft?.base && draft.base.etag !== detail.data?.etag);
   const blocked =
@@ -184,10 +186,12 @@ function Card({
   }
   return (
     <div ref={mounted}>
-      <header className={styles.row}>
+      <ActionBar>
         <button onClick={() => void back()} disabled={busy}>
           <ArrowLeft size={15} aria-hidden />К расписаниям
         </button>
+      </ActionBar>
+      <header className={styles.row}>
         <h2>{create ? 'Новое расписание' : cron?.name || 'Расписание'}</h2>
         {cron && <span>Ревизия {cron.revision}</span>}
       </header>

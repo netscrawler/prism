@@ -176,11 +176,18 @@ button {
 }
 
 .trail {
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  text-overflow: ellipsis;
   margin-left: 5px;
   padding-left: 12px;
   border-left: 1px solid var(--line);
   font-size: 12px;
   font-weight: 550;
+}
+
+.trail:not([data-library]) {
+  white-space: nowrap;
 }
 
 .theme {
@@ -282,12 +289,24 @@ button {
   border-right: 1px solid var(--rule);
 }
 
+.sidebar > * + div {
+  margin-top: 5px;
+  border-top: 1px solid var(--rule);
+}
+
+.sidebar h2 {
+  padding: 9px 11px 5px;
+  color: var(--second);
+  font-size: 12px;
+}
+
 .sidebar :is(a, summary),
 .account :is(a, button) {
   display: flex;
   align-items: center;
   justify-content: flex-start;
   gap: 9px;
+  box-sizing: border-box;
   width: 100%;
   min-height: 34px;
   padding: 0 11px;
@@ -302,7 +321,6 @@ button {
 
 .account :is(a, button) {
   color: var(--fg);
-  box-sizing: border-box;
   padding: 4px 9px;
 }
 .account :is(a, button):hover {
@@ -456,14 +474,6 @@ body:has(.drawer[open]) {
 }
 .main[data-report] {
   max-width: none;
-}
-.trail {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.trail[data-library] {
-  white-space: normal;
 }
 .header :is(.theme, .identity) {
   flex-shrink: 0;

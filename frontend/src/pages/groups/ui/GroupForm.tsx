@@ -4,9 +4,10 @@ import { useContext, useLayoutEffect, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useNavigationType } from 'react-router';
 import { useSessionState } from '../../../entities/session';
 import { remainingFailure, fieldSummary, type apiError } from '../../../shared/api';
-import { linkTo, UnsavedResourceContext } from '../../../shared/routes';
+import { linkTo, UnsavedResourceContext, usePageError } from '../../../shared/routes';
 import { CommandError } from '../../../shared/ui/CommandError';
 import { Confirm } from '../../../shared/ui/Confirm';
+import { ActionBar } from '../../../shared/ui/ActionBar';
 import styles from '../../../shared/ui/Resource.module.css';
 import form from '../../../shared/ui/ResourceForm.module.css';
 import { Members } from './Members';
@@ -53,6 +54,7 @@ export function GroupForm({ id }: { id: string }) {
   const pending = busy || detail.isFetching || lookup.isFetching;
   const missing = detail.error && 'status' in detail.error && detail.error.status === 404;
   const group = missing ? undefined : detail.data?.group;
+  usePageError(!group && detail.error, !group && denied);
   const value = draft?.value ?? group?.name ?? '';
   const name = value.trim();
   const serverDescription = group?.description ?? '';
@@ -168,11 +170,13 @@ export function GroupForm({ id }: { id: string }) {
   }
   return (
     <div ref={mounted}>
-      <header className={styles.row}>
+      <ActionBar>
         <button onClick={back} disabled={busy}>
           <ArrowLeft size={15} aria-hidden />
           Группы доступа
         </button>
+      </ActionBar>
+      <header className={styles.row}>
         <h2>{create ? 'Новая группа доступа' : group?.name || 'Группа доступа'}</h2>
         {group && <span>Ревизия {group.revision}</span>}
       </header>

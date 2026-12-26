@@ -5,10 +5,11 @@ import { Link, useLocation, useNavigate } from 'react-router';
 import { can, useSessionState } from '../../../entities/session';
 import { remainingFailure, type Chat, type ChatInput } from '../../../shared/api';
 import { membershipState } from '../../../shared/recipients';
-import { linkTo, UnsavedResourceContext } from '../../../shared/routes';
+import { linkTo, UnsavedResourceContext, usePageError } from '../../../shared/routes';
 import { CommandError } from '../../../shared/ui/CommandError';
 import { Confirm } from '../../../shared/ui/Confirm';
 import { SharedEntityReports } from '../../../shared/ui/Reports';
+import { ActionBar } from '../../../shared/ui/ActionBar';
 import styles from '../../../shared/ui/Resource.module.css';
 import { ResourceList } from '../../../widgets/resource-list';
 import {
@@ -62,6 +63,7 @@ function Card({ id, writable }: { id: string; writable: boolean }) {
   const pending = busy || detail.isFetching;
   const chat = saved && (detail.isFetching || detail.error) ? saved : detail.data?.chat;
   const base = draft?.base?.chat ?? chat;
+  usePageError(!base && detail.error);
   const membership = chat?.membership ?? 'unknown';
   const { Icon: MembershipIcon, label } = membershipState(membership);
   const input = draft?.input ?? values(chat);
@@ -131,10 +133,12 @@ function Card({ id, writable }: { id: string; writable: boolean }) {
   }
   return (
     <div ref={mounted}>
-      <header className={styles.row}>
+      <ActionBar>
         <button onClick={() => void back()} disabled={busy}>
           <ArrowLeft size={15} aria-hidden />К чатам
         </button>
+      </ActionBar>
+      <header className={styles.row}>
         <h2>{chat?.title || 'Чат'}</h2>
         {chat && <span>Ревизия {chat.revision}</span>}
       </header>

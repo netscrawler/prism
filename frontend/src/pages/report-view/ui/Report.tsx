@@ -1,13 +1,13 @@
 import { skipToken, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowLeft, ChevronRight, CircleAlert, LoaderCircle, PauseCircle } from 'lucide-react';
+import { ChevronRight, CircleAlert, LoaderCircle, PauseCircle } from 'lucide-react';
 import { useId, useLayoutEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { Link, useLocation, useNavigate } from 'react-router';
-import { readReport, selectOutput } from '../../../entities/report';
+import { ReportActions, readReport, selectOutput } from '../../../entities/report';
 import { JournalLink } from '../../../entities/run';
 import { displayedPeriod, type ParameterDraft } from '../../../features/report-parameters';
 import { can, useSession, useSessionState } from '../../../entities/session';
-import { linkTo } from '../../../shared/routes';
+import { linkTo, usePageError } from '../../../shared/routes';
 import type { ShowAction } from '../model/filters';
 import { Receive } from './Receive';
 import { Live } from './Live';
@@ -27,7 +27,7 @@ export function Report({
   runId?: string;
   trail: HTMLSpanElement | null;
 }) {
-  const { state: location, key, pathname } = useLocation();
+  const { state: location, key } = useLocation();
   const navigate = useNavigate();
   const { state, version, clearFailure } = useSessionState();
   const me = useSession();
@@ -57,6 +57,7 @@ export function Report({
     enabled: !denied && !unavailable,
     gcTime: 0,
   });
+  usePageError(unavailable ?? error, denied);
   const entry = ['report-parameters', version, id, key, data?.revision];
   useLayoutEffect(() => {
     if (error && 'status' in error && (error.status === 404 || error.status === 403))
@@ -130,34 +131,14 @@ export function Report({
     presets: data.presets,
     defaultPeriod: data.defaultPeriod,
   };
-  const back = (
-    <>
-      <ArrowLeft size={15} aria-hidden />К каталогу
-    </>
-  );
   return (
     <div className={styles.report}>
-      <nav className={styles.actions} aria-label="Действия отчёта">
-        {location?.fromCatalog ? (
-          <button type="button" onClick={() => void navigate(-1)}>
-            {back}
-          </button>
-        ) : (
-          <Link to="/reports">{back}</Link>
-        )}
-        {full && data && isFetchedAfterMount && !unavailable && !denied && !error && (
-          <>
-            <Link to={linkTo('/reports/:id/edit', { id })}>
-              {data.archived ? 'Открыть JSON' : 'Редактировать'}
-            </Link>
-            <Link state={{ reportPath: pathname }} to={linkTo('/reports/:id/versions', { id })}>
-              История версий
-            </Link>
-            <Link to={linkTo('/reports/:id/access', { id })}>Доступ</Link>
-            <Link to={linkTo('/reports/:id/links', { id })}>Публичные ссылки</Link>
-          </>
-        )}
-      </nav>
+      <ReportActions
+        id={
+          full && data && isFetchedAfterMount && !unavailable && !denied && !error ? id : undefined
+        }
+        archived={data?.archived}
+      />
       {unavailable ? (
         <>
           <p role="alert">{unavailable.message}</p>

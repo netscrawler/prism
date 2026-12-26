@@ -4,10 +4,11 @@ import { useContext, useLayoutEffect, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useNavigationType } from 'react-router';
 import { can, useSessionState } from '../../../entities/session';
 import { remainingFailure, type Recipient } from '../../../shared/api';
-import { linkTo, UnsavedResourceContext } from '../../../shared/routes';
+import { linkTo, UnsavedResourceContext, usePageError } from '../../../shared/routes';
 import { CommandError } from '../../../shared/ui/CommandError';
 import { Confirm } from '../../../shared/ui/Confirm';
 import { SharedEntityReports } from '../../../shared/ui/Reports';
+import { ActionBar } from '../../../shared/ui/ActionBar';
 import styles from '../../../shared/ui/Resource.module.css';
 import { ResourceList } from '../../../widgets/resource-list';
 import {
@@ -74,6 +75,7 @@ function Card({ id, writable }: { id: string; writable: boolean }) {
   const pending = busy || detail.isFetching || lookup.isFetching;
   const recipient = saved && (detail.isFetching || detail.error) ? saved : detail.data?.recipient;
   const base = draft?.base?.recipient ?? recipient;
+  usePageError(!base && detail.error, !create && !base && denied);
   const input = draft?.input ?? values(recipient);
   const conflict = checking || !!(draft?.base && draft.base.etag !== detail.data?.etag);
   const blocked = pending || !!error || conflict || !!lookup.data || (!create && !recipient);
@@ -154,10 +156,12 @@ function Card({ id, writable }: { id: string; writable: boolean }) {
   }
   return (
     <div ref={mounted}>
-      <header className={styles.row}>
+      <ActionBar>
         <button onClick={() => void back()} disabled={busy}>
           <ArrowLeft size={15} aria-hidden />К получателям
         </button>
+      </ActionBar>
+      <header className={styles.row}>
         <h2>{create ? 'Новый получатель' : recipient?.name || 'Получатель'}</h2>
         {recipient && <span>Ревизия {recipient.revision}</span>}
       </header>

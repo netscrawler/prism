@@ -1,6 +1,7 @@
 import { useIsMutating, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { Link, useLocation } from 'react-router';
+import { ReportActions } from '../../../entities/report';
 import { readBase, useDraft } from '../../../entities/report-draft';
 import { can, useSession, useSessionState } from '../../../entities/session';
 import {
@@ -12,7 +13,7 @@ import {
   type ReportFull,
   type GroupListItem,
 } from '../../../shared/api';
-import { linkTo } from '../../../shared/routes';
+import { linkTo, usePageError } from '../../../shared/routes';
 import { PublicLinks } from './PublicLinks';
 import styles from './Access.module.css';
 
@@ -43,14 +44,20 @@ type Props = { id: string; links: boolean };
 
 export function Access(props: Props) {
   const [missing, setMissing] = useState<ReturnType<typeof readError>>();
-  if (missing)
-    return (
-      <>
-        <p role="alert">{missing.message}</p>
-        <button onClick={() => setMissing(undefined)}>Повторить</button>
-      </>
-    );
-  return <ReportAccess {...props} onMissing={setMissing} />;
+  usePageError(missing);
+  return (
+    <>
+      <ReportActions />
+      {missing ? (
+        <>
+          <p role="alert">{missing.message}</p>
+          <button onClick={() => setMissing(undefined)}>Повторить</button>
+        </>
+      ) : (
+        <ReportAccess {...props} onMissing={setMissing} />
+      )}
+    </>
+  );
 }
 
 function ReportAccess({
@@ -92,7 +99,9 @@ function ReportAccess({
     enabled: !links && !denied,
   });
   // Проверка сессии при возврате фокуса временно размонтирует страницу.
-  const choiceKey = ['access-choice', version, id, useLocation().key];
+  const { key, state: location } = useLocation();
+  const reportState = { fromCatalog: location?.fromCatalog };
+  const choiceKey = ['access-choice', version, id, key];
   type Choice = { access: Audience; etag: string };
   const [storedChoice, setChoice] = useState(() => client.getQueryData<Choice | null>(choiceKey));
   const choice = client.getQueryData(choiceKey) === null ? undefined : storedChoice;
@@ -137,8 +146,9 @@ function ReportAccess({
     void current.refetch();
     if (!links) void groups.refetch();
   }
-  if (denied && failure) return <button onClick={() => clearFailure(failure)}>Повторить</button>;
   const error = current.error || (!links && groups.error);
+  usePageError(error, denied);
+  if (denied && failure) return <button onClick={() => clearFailure(failure)}>Повторить</button>;
   if (error)
     return (
       <>
@@ -180,16 +190,25 @@ function ReportAccess({
     <section className={styles.page}>
       <header>
         <h2>{title}</h2>
-        <Link to={linkTo('/reports/:id', { id })}>К отчёту</Link>
-        <Link to={linkTo('/reports/:id/edit', { id })}>В редактор</Link>
+        <Link state={reportState} to={linkTo('/reports/:id', { id })}>
+          К отчёту
+        </Link>
+        <Link state={reportState} to={linkTo('/reports/:id/edit', { id })}>
+          В редактор
+        </Link>
         <nav aria-label="Управление доступом">
           <Link
+            state={reportState}
             aria-current={!links ? 'page' : undefined}
             to={linkTo('/reports/:id/access', { id })}
           >
             Доступ
           </Link>
-          <Link aria-current={links ? 'page' : undefined} to={linkTo('/reports/:id/links', { id })}>
+          <Link
+            state={reportState}
+            aria-current={links ? 'page' : undefined}
+            to={linkTo('/reports/:id/links', { id })}
+          >
             Публичные ссылки
           </Link>
         </nav>

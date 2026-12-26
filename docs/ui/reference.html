@@ -417,8 +417,6 @@ body { margin: 0 }
   #prism-demo .layers { display:none }
   #prism-demo .studio { grid-template-columns:minmax(0,1fr) clamp(224px,29%,275px); grid-template-areas:'canvas detail' 'preview preview' }
   #prism-demo .profile { grid-template-columns:minmax(0,1fr) }
-  #prism-demo .sidebar { display:flex; gap:5px; padding:4px 8px; border-right:0; border-bottom:1px solid var(--rule) }
-  #prism-demo .sidebar button { width:auto; font-size:12px }
   #prism-demo .summary td, #prism-demo .summary th { padding-inline:8px }
   #prism-demo .board { grid-template-columns:minmax(0,1.9fr) minmax(238px,1fr); gap:8px; padding:8px }
   #prism-demo .subbar { justify-content:space-between }
@@ -520,7 +518,6 @@ body { margin: 0 }
   #prism-demo .legend button, #prism-demo .key { gap:4px }
   #prism-demo .legend b { width:12px }
   #prism-demo .sidebar { gap:0; padding-inline:4px }
-  #prism-demo .sidebar button.hideSmall { display:none }
   #prism-demo .sidebar button { padding-inline:9px; gap:6px; font-size:12px }
   #prism-demo .sidebar .ic { width:14px }
   #prism-demo .sessions :is(th,td) { padding-inline:6px }
@@ -584,6 +581,19 @@ body { margin: 0 }
   #prism-demo .secret .square { right:0 }
   #prism-demo .form input { font-size:16px }
   #prism-demo .bar { padding-block:5px }
+}
+#prism-demo .pageActions { justify-content:space-between; padding:5px 12px; border-bottom:1px solid var(--rule) }
+#prism-demo .pageActions .menu { position:fixed; inset:anchor(bottom) 12px auto auto; margin:5px 0 0; color:var(--fg) }
+#prism-demo .sidebar strong { display:block; font-size:12px; color:var(--second); border-top:1px solid var(--rule); padding:9px 11px 5px; margin-top:5px }
+#prism-demo .sidebar strong:first-child { border:0; margin-top:0 }
+#prism-demo .sidebar:popover-open { position:fixed; inset:0 auto 0 0; width:min(292px,90vw); margin:0; height:100dvh; border:0; color:var(--fg); padding-top:48px }
+#prism-demo .sidebar::backdrop { background:rgb(0 0 0 / 48%) }
+#prism-demo .sidebar .dismiss { position:absolute; top:4px; right:8px; width:44px; justify-content:center }
+#prism-demo .sidebar:not(:popover-open) .dismiss { display:none }
+#prism-demo #sb-versions { display:grid; gap:12px; align-content:start }
+#prism-demo #sb-versions > button { justify-self:start }
+@media (max-width:767px) {
+  #prism-demo :is(.sidebar button,.pageActions button,.control,.square) { min-height:44px; min-width:44px }
 }
 </style>
 </head>
@@ -775,6 +785,7 @@ SOFTWARE.
   </symbol>
 </svg>
 <header class="bar row" id="sb-bar">
+  <button class="square" id="sb-open" aria-label="Открыть меню" hidden><svg class="ic" aria-hidden="true" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path d="M3 5h18M3 12h18M3 19h18"/></svg></button>
   <div class="brand" id="sb-brand" role="img" aria-label="Prism"><svg class="logo" aria-hidden="true"><use href="#prism-mark"/></svg><span>Prism</span></div>
   <span class="sep" id="sb-sep"></span>
   <div class="trail row" id="sb-path">
@@ -811,6 +822,25 @@ SOFTWARE.
   </div>
 </header>
 <div id="sb-work">
+  <nav class="pageActions row wrap" aria-label="Действия отчёта">
+    <button class="control" data-go="catalog"><svg aria-hidden="true" class="ic"><use href="#sbi-arrow-left"/></svg>К каталогу</button>
+    <button id="sb-editButton" class="control" popovertarget="sb-edit">Редактировать<svg aria-hidden="true" class="ic sm"><use href="#sbi-chevron-down"/></svg></button>
+    <div class="row wrap" id="sb-saveActions" hidden>
+      <button class="action" data-demo="Проверка пройдена">Проверить</button>
+      <button class="control" disabled>Сохранить</button>
+    </div>
+    <div class="menu" id="sb-edit" popover>
+      <button data-go="graph">Редактор</button>
+      <button data-go="versions">История версий</button>
+    </div>
+  </nav>
+  <main id="sb-versions" class="history" hidden>
+    <h1>История версий</h1>
+    <div class="row wrap"><h2>Версии описания</h2><span class="push">1–2 из 2</span><button class="control" disabled>Назад</button><button class="control" disabled>Далее</button></div>
+    <p>№ 2 · 18 декабря 2026 · Анна Волкова</p>
+    <p>№ 1 · 17 декабря 2026 · Анна Волкова</p>
+    <button class="control" data-go="report">Отчёт</button>
+  </main>
   <div class="subbar">
     <nav class="rail" aria-label="Представление отчёта">
       <button data-go="report" aria-current="page"><svg aria-hidden="true" class="ic"><use href="#sbi-layout-dashboard"></use></svg>Отчёт</button>
@@ -964,12 +994,32 @@ SOFTWARE.
   </main>
 </div>
 <main id="sb-settings" class="profile" hidden aria-label="Настройки кабинета">
-  <nav class="sidebar" aria-label="Навигация кабинета">
-    <button data-go="report" aria-label="К отчёту"><svg aria-hidden="true" class="ic"><use href="#sbi-layout-dashboard"></use></svg>Отчёт</button>
-    <button data-go="graph" class="hideSmall"><svg aria-hidden="true" class="ic"><use href="#sbi-workflow"></use></svg>Схема</button>
-    <button data-go="run" class="hideSmall"><svg aria-hidden="true" class="ic"><use href="#sbi-history"></use></svg>Запуск</button>
+  <nav class="sidebar" aria-label="Навигация кабинета" id="sb-personal">
+    <button data-go="catalog"><svg aria-hidden="true" class="ic"><use href="#sbi-arrow-left"/></svg>В рабочую область</button>
+    <strong>Личное</strong>
+  </nav>
+  <nav class="sidebar" aria-label="Рабочая область" id="sb-sections">
+    <strong>Работа</strong>
+    <button data-go="catalog">Отчёты</button>
+    <button data-go="run">Запуски</button>
+    <strong>Ресурсы</strong>
+    <button data-go="library">Библиотека элементов</button>
+    <button data-go="secrets">HTTP-секреты</button>
+    <button data-go="connections">Подключения</button>
+    <strong>Доставка</strong>
+    <button data-go="recipients">Получатели</button>
+    <button data-go="chats">Чаты</button>
+    <button data-go="crons">Расписания</button>
+    <button data-go="alerts">Оповещения</button>
   </nav>
   <div class="profileBody">
+    <section id="sb-catalog" hidden><h1>Отчёты</h1><button class="control" data-go="report">Контроль SLA</button></section>
+    <section id="sb-library" hidden><h1>Библиотека элементов</h1><p>Lua · Расчёт SLA</p></section>
+    <section id="sb-secrets" hidden><h1>HTTP-секреты</h1><p>Нет секретов</p></section>
+    <section id="sb-recipients" hidden><h1>Получатели</h1><p>Поддержка</p></section>
+    <section id="sb-chats" hidden><h1>Чаты</h1><p>Первая линия</p></section>
+    <section id="sb-crons" hidden><h1>Расписания</h1><p>Ежедневно в 09:00 МСК</p></section>
+    <section id="sb-alerts" hidden><h1>Оповещения</h1><p>Нет правил</p></section>
     <p id="sb-flash" class="flash" role="status" hidden></p>
     <section id="sb-users" hidden><h1>Учётные записи</h1><p>Анна Волкова · Администратор</p></section>
     <section id="sb-groups" hidden>
@@ -1450,7 +1500,34 @@ const sessions = [
     const t=value%10;
     return value%100>=11&&value%100<=14?'обращений':t===1?'обращение':t>1&&t<5?'обращения':'обращений';
   }
+  for(const link of all('#sb-menu a[data-go]')){
+    if(link.dataset.go==='users') get('personal').append(link.previousElementSibling.cloneNode(true));
+    const button=document.createElement('button');
+    button.dataset.go=link.dataset.go;
+    button.innerHTML=link.innerHTML;
+    get('personal').append(button);
+  }
+  const narrow=matchMedia('(max-width:960px)');
+  for(const id of ['personal','sections']){
+    const close=document.createElement('button');
+    close.className='dismiss';
+    close.setAttribute('aria-label','Закрыть меню');
+    close.textContent='×';
+    close.popoverTargetElement=get(id);
+    close.popoverTargetAction='hide';
+    get(id).append(close);
+  }
+  function setSidebar(){
+    const sidebar=get(get('personal').hidden?'sections':'personal');
+    if(sidebar.matches(':popover-open'))sidebar.hidePopover();
+    sidebar.toggleAttribute('popover',narrow.matches);
+    get('open').popoverTargetElement=sidebar;
+    show('open',narrow.matches&&!get('settings').hidden);
+  }
+  narrow.onchange=setSidebar;
   function navigate(which){
+    root.querySelector('.sidebar:popover-open')?.hidePopover();
+    get('edit').hidePopover();
     if(which==='result') {
       which='report';
       doApply('all','18');
@@ -1470,6 +1547,16 @@ const sessions = [
     get(logged?'theme':'skin').after(get('modes'));
     show('work',logged&&!settings);
     show('settings',settings);
+    const personal=settings && !!get('personal').querySelector('[data-go="'+page+'"]');
+    show('personal',personal);
+    show('sections',settings&&!personal);
+    setSidebar();
+    show('versions',page==='versions');
+    show('editButton',page!=='graph');
+    show('saveActions',page==='graph');
+    get('edit').querySelector('[data-go=versions]').hidden=page==='versions';
+    root.querySelector('.subbar').hidden=page==='versions';
+    document.title=nameOf(page)+' — Prism';
     show('login',!logged);
     show('filters',page==='report');
     show('graph-tools',page==='graph');
@@ -1478,7 +1565,7 @@ const sessions = [
     for (const id of ['report','graph','run']) show(id,id===page);
     get('bar').classList.toggle('authBar',!logged);
     get('path').innerHTML=settings
-      ? '<button data-go="report" class="parent">'+icon('arrow-left','sm')+'К отчёту</button><span class="sep parentIcon"></span><strong>'+nameOf(page)+'</strong>'
+      ? '<strong>'+nameOf(page)+'</strong>'
       : '<span class="parent">Отчёты</span>'+icon('chevron-right','sm muted parentIcon')+'<strong>Контроль SLA</strong>';
     all('nav [data-go]').forEach(b=>{
       if(b.dataset.go===page) b.setAttribute('aria-current','page');
@@ -1491,6 +1578,7 @@ const sessions = [
     if(page==='graph') drawNode();
     if(page==='report') updateReport();
     status();
+    if(settings||page==='versions') get('state').textContent=nameOf(page);
     if(before!==page) announce(nameOf(page));
   }
   function previewOpen(open){

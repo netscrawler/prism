@@ -1,11 +1,12 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { lazy, Suspense, useState } from 'react';
 import { Link, useLocation } from 'react-router';
+import { ReportActions } from '../../../entities/report';
 import { inspect, loadBase, type Base } from '../../../entities/report-draft';
 import { useSessionState } from '../../../entities/session';
 import { runDate } from '../../../entities/run';
 import { listReportVersions, readError, type ReportVersionMetadata } from '../../../shared/api';
-import { isReportPath, linkTo } from '../../../shared/routes';
+import { isReportPath, linkTo, usePageError } from '../../../shared/routes';
 import { Confirm } from '../../../shared/ui/Confirm';
 import { rollback, snapshot } from '../api/history';
 import { Failure } from './Failure';
@@ -34,21 +35,34 @@ export function Versions({ id, version, node }: Props) {
     retry: false,
     refetchOnWindowFocus: false,
   });
-  if (denied && failure) return <button onClick={() => clearFailure(failure)}>Повторить</button>;
-  if (current.error) return <Failure error={current.error} retry={current.refetch} />;
-  if (!current.data) return <p role="status">Загружаем отчёт…</p>;
-  if (version && !Number.isSafeInteger(Number(version)))
-    return <p role="alert">Неверный номер версии.</p>;
+  usePageError(current.error, denied);
   return (
-    <History
-      key={version + '-' + node}
-      id={id}
-      target={Number(version ?? current.data.version)}
-      node={node}
-      base={current.data}
-      refreshing={current.isFetching}
-      reload={current.refetch}
-    />
+    <>
+      <ReportActions
+        id={!denied && current.data && !current.error ? id : undefined}
+        archived={current.data?.archived}
+        history
+      />
+      {denied && failure ? (
+        <button onClick={() => clearFailure(failure)}>Повторить</button>
+      ) : current.error ? (
+        <Failure error={current.error} retry={current.refetch} />
+      ) : !current.data ? (
+        <p role="status">Загружаем отчёт…</p>
+      ) : version && !Number.isSafeInteger(Number(version)) ? (
+        <p role="alert">Неверный номер версии.</p>
+      ) : (
+        <History
+          key={version + '-' + node}
+          id={id}
+          target={Number(version ?? current.data.version)}
+          node={node}
+          base={current.data}
+          refreshing={current.isFetching}
+          reload={current.refetch}
+        />
+      )}
+    </>
   );
 }
 
@@ -146,8 +160,9 @@ function History({
     <section className={styles.page}>
       <header>
         <h2>{report.title || report.name}</h2>
-        <Link to={reportPath}>Отчёт</Link>
-        <Link to={linkTo('/reports/:id/edit', { id })}>Редактор</Link>
+        <Link state={{ fromCatalog: state?.fromCatalog }} to={reportPath}>
+          Отчёт
+        </Link>
         <strong>История версий</strong>
       </header>
       <div className={styles.columns}>
@@ -192,7 +207,7 @@ function History({
                   <tr key={row.version} aria-current={row.version === target ? 'true' : undefined}>
                     <td>
                       <Link
-                        state={{ reportPath }}
+                        state={{ reportPath, fromCatalog: state?.fromCatalog }}
                         to={linkTo('/reports/:id/versions/:version', {
                           id,
                           version: String(row.version),

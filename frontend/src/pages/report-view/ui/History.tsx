@@ -35,7 +35,7 @@ function Caption({ item }: { item: DashboardVersionMetadata }) {
 }
 
 export function History({ id, node, title, runId, onUnavailable, showAction }: Props) {
-  const { key } = useLocation();
+  const { key, state } = useLocation();
   const { version } = useSessionState();
   const full = can(useSession(), 'edit_reports');
   const listQuery = useQuery({
@@ -115,6 +115,7 @@ export function History({ id, node, title, runId, onUnavailable, showAction }: P
                   className={styles.caption}
                   key={href}
                   to={href}
+                  state={{ fromCatalog: state?.fromCatalog }}
                   aria-current={selected?.href === href && !missing ? 'true' : undefined}
                 >
                   <Caption item={item} />
@@ -125,7 +126,10 @@ export function History({ id, node, title, runId, onUnavailable, showAction }: P
           {missing ? (
             <p role="alert">
               Версия недоступна.{' '}
-              <Link to={linkTo('/reports/:id/dashboards/:node', { id, node })}>
+              <Link
+                state={{ fromCatalog: state?.fromCatalog }}
+                to={linkTo('/reports/:id/dashboards/:node', { id, node })}
+              >
                 Открыть текущий результат
               </Link>
             </p>

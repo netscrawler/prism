@@ -11,6 +11,8 @@ import {
   RunStatus,
 } from '../../../entities/run';
 import { can, useSession, useSessionState } from '../../../entities/session';
+import { usePageError } from '../../../shared/routes';
+import { ActionBar } from '../../../shared/ui/ActionBar';
 import { Deliveries } from './Deliveries';
 import { Timeline } from './Timeline';
 import styles from './Run.module.css';
@@ -42,6 +44,7 @@ export function Run({ id }: { id: string }) {
   } = useRun(id, full, version, key, !denied);
   const run = data?.run;
   const error = data?.unavailable ?? queryError;
+  usePageError(error, denied);
   const back = (
     <>
       <ArrowLeft size={15} aria-hidden />К журналу
@@ -55,13 +58,21 @@ export function Run({ id }: { id: string }) {
   };
   return (
     <section className={styles.run}>
-      {location?.fromJournal ? (
-        <button type="button" onClick={() => void navigate(-1)}>
-          {back}
-        </button>
-      ) : (
-        <Link to="/runs">{back}</Link>
-      )}
+      <ActionBar>
+        {location?.fromJournal ? (
+          <button type="button" onClick={() => void navigate(-1)}>
+            {back}
+          </button>
+        ) : (
+          <Link to="/runs">{back}</Link>
+        )}
+        {run && isFetchedAfterMount && !denied && !error && (
+          <button type="button" disabled={isFetching} onClick={refresh}>
+            <RefreshCw aria-hidden size={15} />
+            Обновить
+          </button>
+        )}
+      </ActionBar>
       {denied && failure ? (
         <button type="button" onClick={() => clearFailure(failure)}>
           Повторить
@@ -86,10 +97,6 @@ export function Run({ id }: { id: string }) {
             <span role="status">
               <RunStatus state={run.state} />
             </span>
-            <button type="button" disabled={isFetching} onClick={refresh}>
-              <RefreshCw aria-hidden size={15} />
-              Обновить
-            </button>
           </header>
           {details && details.nodes.length > 0 && <Timeline key={version} run={details} />}
           <dl>

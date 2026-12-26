@@ -10,7 +10,7 @@ import {
   type ConnectionCheckResult,
   type ConnectionInputWritable,
 } from '../../../shared/api';
-import { linkTo } from '../../../shared/routes';
+import { linkTo, usePageError } from '../../../shared/routes';
 import { CommandError } from '../../../shared/ui/CommandError';
 import { Confirm } from '../../../shared/ui/Confirm';
 import { Reports } from '../../../shared/ui/Reports';
@@ -26,6 +26,7 @@ import {
 import { kindNames } from '../model/kinds';
 import { CheckResult, Properties } from './ConnectionDetails';
 import { ConnectionForm } from './ConnectionForm';
+import { ActionBar } from '../../../shared/ui/ActionBar';
 import styles from '../../../shared/ui/Resource.module.css';
 
 type Target = Awaited<ReturnType<typeof readConnection>>;
@@ -92,6 +93,7 @@ export function ConnectionCard({ id }: { id: string }) {
       : (target ?? editing)?.connection;
   const formSchema = dictionaries.data ?? schema;
   const error = detail.error ?? dictionaries.error ?? lookup.error;
+  usePageError(!connection && (detail.error ?? (!formSchema && dictionaries.error)));
   const pending = busy || detail.isFetching || dictionaries.isFetching || lookup.isFetching;
   const blocked = !!before || !!error;
   const back = () =>
@@ -163,10 +165,12 @@ export function ConnectionCard({ id }: { id: string }) {
   if (deleted) return null;
   return (
     <div ref={mounted}>
-      <header className={styles.row}>
+      <ActionBar>
         <button onClick={() => void back()}>
           <ArrowLeft size={15} aria-hidden />К списку подключений
         </button>
+      </ActionBar>
+      <header className={styles.row}>
         <h2>{create ? 'Новое подключение' : connection?.name}</h2>
         {connection && (
           <span>

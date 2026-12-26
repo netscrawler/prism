@@ -1,25 +1,10 @@
-import {
-  Activity,
-  Cable,
-  Check,
-  ChevronDown,
-  ContactRound,
-  KeyRound,
-  LogOut,
-  Monitor,
-  Moon,
-  Network,
-  ScrollText,
-  Sun,
-  UserRound,
-  UsersRound,
-} from 'lucide-react';
+import { Check, ChevronDown, LogOut, Monitor, Moon, Sun } from 'lucide-react';
 import { type FocusEvent, useId, useRef, useState } from 'react';
 import { NavLink, useLocation } from 'react-router';
 import { can, useListReturn, useSessionState } from '../entities/session';
 import type { Me } from '../shared/api';
 import { Avatar } from '../shared/ui/Avatar';
-import { administration, personal } from './Router';
+import { administration, personal, type MenuItem } from './Router';
 import styles from './Shell.module.css';
 
 const themes = [
@@ -74,18 +59,8 @@ export function AccountMenu({
     trigger.current?.focus({ preventScroll: true });
   }
 
-  function link({ path, label, action }: (typeof personal | typeof administration)[number]) {
+  function link({ path, label, action, icon: Icon }: MenuItem) {
     if (!me || !can(me, action)) return null;
-    const Icon = {
-      '/profile': UserRound,
-      '/password': KeyRound,
-      '/users': UsersRound,
-      '/groups': ContactRound,
-      '/ldap-mappings': Network,
-      '/connections': Cable,
-      '/audit': ScrollText,
-      '/system': Activity,
-    }[path];
     return (
       <NavLink
         key={path}

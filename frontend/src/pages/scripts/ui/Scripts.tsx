@@ -8,9 +8,10 @@ import { fieldLabel, type ScriptVersion } from '../../../shared/api';
 import { Code } from '../../../shared/ui/code-editor/Code';
 import { RevisionReview, type RevisionField } from '../../../shared/ui/RevisionReview';
 import { Reports } from '../../../shared/ui/Reports';
+import { ActionBar } from '../../../shared/ui/ActionBar';
 import styles from '../../../shared/ui/Resource.module.css';
 import { ResourceList } from '../../../widgets/resource-list';
-import { linkTo, UnsavedResourceContext } from '../../../shared/routes';
+import { linkTo, UnsavedResourceContext, usePageError } from '../../../shared/routes';
 import { CommandError } from '../../../shared/ui/CommandError';
 import { Confirm } from '../../../shared/ui/Confirm';
 import form from '../../../shared/ui/ResourceForm.module.css';
@@ -92,6 +93,7 @@ function ScriptCard({ id, admin }: { id: string; admin: boolean }) {
     retry: false,
     staleTime: Infinity,
   });
+  usePageError(!script && detail.error);
   const error = detail.error ?? lookup.error;
   const pending = busy || detail.isFetching || lookup.isFetching;
   const blocked = !active || pending || !!before || !!error || !!lookup.data;
@@ -229,10 +231,12 @@ function ScriptCard({ id, admin }: { id: string; admin: boolean }) {
   const back = () => (state?.fromScripts ? navigate(-1) : navigate('/scripts', { replace: true }));
   return (
     <div ref={mounted}>
-      <header className={styles.row}>
+      <ActionBar>
         <button disabled={busy} onClick={() => void back()}>
           <ArrowLeft size={15} aria-hidden />К списку Lua
         </button>
+      </ActionBar>
+      <header className={styles.row}>
         <h2>{create ? 'Новый скрипт Lua' : script?.name}</h2>
         {script && <span>Ревизия {script.revision}</span>}
       </header>

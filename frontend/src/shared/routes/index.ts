@@ -1,6 +1,25 @@
 import { createContext, useContext, useLayoutEffect, useReducer, type RefObject } from 'react';
 import { generatePath, matchPath } from 'react-router';
 
+export const PageErrorContext = createContext<(title?: string) => void>(() => {});
+
+// Только для ошибок, заменяющих страницу целиком, без текста ответа и имени объекта.
+export function usePageError(error: Error | null | undefined | false, denied = false) {
+  const setTitle = useContext(PageErrorContext);
+  const status = error && 'status' in error ? error.status : undefined;
+  const title =
+    denied || status === 403 || status === 404
+      ? 'Объект недоступен'
+      : error
+        ? 'Ошибка загрузки'
+        : undefined;
+  useLayoutEffect(() => {
+    if (!title) return;
+    setTitle(title);
+    return () => setTitle();
+  }, [setTitle, title]);
+}
+
 export const UnsavedResourceContext = createContext<[string, (resource: string) => void]>([
   '',
   () => {},

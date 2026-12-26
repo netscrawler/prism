@@ -5,28 +5,15 @@
   gap: 14px;
   overflow-wrap: anywhere;
 }
-.run > a,
 .run header {
+  width: 100%;
   display: flex;
   gap: 8px;
   align-items: center;
   flex-wrap: wrap;
 }
-.run > a {
-  min-height: 30px;
-  text-decoration: none;
-}
-.run > a:hover {
-  text-decoration: underline;
-}
 .run h2 {
   font-size: 18px;
-}
-.run header {
-  width: 100%;
-}
-.run header button {
-  margin-left: auto;
 }
 .run dl {
   display: grid;

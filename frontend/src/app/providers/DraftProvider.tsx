@@ -25,7 +25,7 @@ export function DraftProvider({ children }: PropsWithChildren) {
   const { state, version } = useSessionState();
   const client = useQueryClient();
   const navigate = useNavigate();
-  const { pathname } = useLocation();
+  const { pathname, state: location } = useLocation();
   const [saveRequest, requestSave] = useState(0);
   const [stored, dispatch] = useReducer(reducer, null);
   useLayoutEffect(() => {
@@ -136,7 +136,10 @@ export function DraftProvider({ children }: PropsWithChildren) {
           void client.invalidateQueries({ queryKey: ['report-catalog'] });
           if (!snapshot.base.id) {
             current.current.draft = { ...snapshot, base };
-            void navigate(linkTo('/reports/:id/edit', { id: base.id }), { replace: true });
+            void navigate(linkTo('/reports/:id/edit', { id: base.id }), {
+              replace: true,
+              state: { fromCatalog: location?.fromCatalog },
+            });
           }
         },
       }}

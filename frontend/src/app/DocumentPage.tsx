@@ -3,6 +3,8 @@ import { Transfer } from './Transfer';
 import { useLayoutEffect } from 'react';
 import { loadBase, newBase, useDraft, dirty } from '../entities/report-draft';
 import { useSessionState, useSession } from '../entities/session';
+import { ReportActions } from '../entities/report';
+import { usePageError } from '../shared/routes';
 import { Editor } from './Router';
 
 export function DocumentPage({ id }: { id?: string }) {
@@ -19,6 +21,7 @@ export function DocumentPage({ id }: { id?: string }) {
     gcTime: 0,
     retry: false,
   });
+  usePageError(error, denied);
   const base = isFetchedAfterMount ? data : undefined;
   const lost =
     denied || (error && 'status' in error && (error.status === 403 || error.status === 404));
@@ -35,22 +38,26 @@ export function DocumentPage({ id }: { id?: string }) {
     if (lost) dispatch({ type: 'clear' });
     else if (base && replace) dispatch({ type: 'open', base, owner });
   }, [lost, base, replace, dispatch, owner]);
-  if (denied)
-    return (
-      <button type="button" onClick={() => clearFailure(path)}>
-        Повторить
-      </button>
-    );
-  if (error)
+  if (denied || error || !base || replace)
     return (
       <>
-        <p role="alert">{error.message}</p>
-        <button type="button" onClick={() => void refetch()}>
-          Повторить
-        </button>
+        <ReportActions />
+        {denied ? (
+          <button type="button" onClick={() => clearFailure(path)}>
+            Повторить
+          </button>
+        ) : error ? (
+          <>
+            <p role="alert">{error.message}</p>
+            <button type="button" onClick={() => void refetch()}>
+              Повторить
+            </button>
+          </>
+        ) : (
+          <p role="status">Загружаем документ…</p>
+        )}
       </>
     );
-  if (!base || replace) return <p role="status">Загружаем документ…</p>;
   return (
     <>
       {changed && (
