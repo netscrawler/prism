@@ -62,6 +62,9 @@ func TestUnsavedCheckAuditsCanceledRequestWithoutSecrets(t *testing.T) {
 		audit.Actor{ID: id, Login: "admin", Method: audit.MethodToken},
 	)
 
+	pool.ExpectQuery("LockConnectionEditor").
+		WithArgs(pgxmock.AnyArg()).
+		WillReturnRows(pgxmock.NewRows([]string{"id"}).AddRow(pgtype.UUID{Bytes: id, Valid: true}))
 	pool.ExpectExec("InsertAuditEvent").WithArgs(
 		pgtype.UUID{Bytes: id, Valid: true},
 		"admin", pgxmock.AnyArg(), "token", "connection.test", "connection", "",

@@ -17,6 +17,8 @@ import (
 	"prism/internal/export/layout"
 	"prism/internal/web"
 
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/pashagolub/pgxmock/v4"
 	"github.com/stretchr/testify/require"
 )
@@ -38,19 +40,22 @@ func TestEditorDictionaries(t *testing.T) {
 	for _, role := range []string{auth.RoleAdmin, auth.RoleEditor} {
 		lookupSessionRole(pool, role, false)
 
-		rows := pgxmock.NewRows([]string{"name", "kind", "base_url"}).
-			AddRow("inventory", "http", "https://service.test:8443/path").
-			AddRow("orders", "postgres", "").
-			AddRow("unmatched", "http", "https://other.test")
+		a, b, c := pg(uuid.UUID{1}), pg(uuid.UUID{2}), pg(uuid.UUID{3})
+		rows := pgxmock.NewRows([]string{"id", "name", "kind", "base_url"}).
+			AddRow(a, "inventory", "http", "https://service.test:8443/path").
+			AddRow(b, "orders", "postgres", "").
+			AddRow(c, "unmatched", "http", "https://other.test")
 
-		pool.ExpectQuery("select name, kind,").WillReturnRows(rows)
-		pool.ExpectQuery("select array").
+		pool.ExpectQuery("ListConnectionNames").
+			WithArgs(pgxmock.AnyArg()).
+			WillReturnRows(rows)
+		pool.ExpectQuery("GetEditorDictionaryNames").WithArgs(pgxmock.AnyArg()).
 			WillReturnRows(pgxmock.NewRows([]string{
 				"recipients",
 				"chats",
 				"crons",
 				"secrets",
-				"secret_hosts",
+				"secret_hosts", "secret_ids",
 			}).AddRow(
 				[]string{
 					"finance",
@@ -60,7 +65,7 @@ func TestEditorDictionaries(t *testing.T) {
 					"SERVICE.test",
 					"service.test:8443",
 					"service.test:443",
-				},
+				}, []pgtype.UUID{a, b, c},
 			),
 			)
 
@@ -83,16 +88,12 @@ func TestEditorDictionaries(t *testing.T) {
 		require.NotContains(t, rec.Body.String(), "service.test")
 		require.NotContains(t, rec.Body.String(), "other.test")
 		require.JSONEq(t, `[
-			{"name":"inventory","kind":"http"},
-			{"name":"orders","kind":"postgres"},
-			{"name":"unmatched","kind":"http"}
+			{"id":"01000000-0000-0000-0000-000000000000","name":"inventory","kind":"http"},
+			{"id":"02000000-0000-0000-0000-000000000000","name":"orders","kind":"postgres"},
+			{"id":"03000000-0000-0000-0000-000000000000","name":"unmatched","kind":"http"}
 		]`, string(fields["connections"]))
 
-		if role == auth.RoleAdmin {
-			checkConnectionSchemas(t, fields["connection_schemas"])
-		} else {
-			require.NotContains(t, fields, "connection_schemas")
-		}
+		checkConnectionSchemas(t, fields["connection_schemas"])
 
 		for _, key := range []string{"connections", "connection_schemas", "block_formats", "palette", "style_presets"} {
 			delete(fields, key)
@@ -106,6 +107,7 @@ func TestEditorDictionaries(t *testing.T) {
 			"period_presets": ["today", "yesterday", "week", "month"],
 			"recipients": ["finance"], "chats": ["Operations"], "crons": ["weekly"],
 			"scripts": ["join"], "secrets": ["all", "port", "wrong"],
+			"secret_ids": {"all":"01000000-0000-0000-0000-000000000000","port":"02000000-0000-0000-0000-000000000000","wrong":"03000000-0000-0000-0000-000000000000"},
 			"script_actions": {"join":{"view":false,"use":true,"edit":false,"manage":false}},
 			"http_secrets": {"inventory": ["all", "port"], "unmatched": []}
 		}`, string(original))

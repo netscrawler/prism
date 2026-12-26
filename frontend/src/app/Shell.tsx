@@ -49,6 +49,7 @@ import {
   Versions,
   Login,
   accountMenu,
+  administration,
   workMenu,
   type MenuItem,
   permittedPage,
@@ -249,6 +250,7 @@ function SessionPage({ mode, setMode }: { mode: ThemeMode; setMode: (mode: Theme
         </NavLink>
       )}
       {(inAccount ? accountMenu : workMenu).map(({ label, items }) => {
+        if (items === administration && !can(me, 'administration')) return null;
         const visible = items.filter((item) => can(me, item.action));
         if (!visible.length) return null;
         return (
@@ -348,11 +350,11 @@ function SessionPage({ mode, setMode }: { mode: ThemeMode; setMode: (mode: Theme
           )}
           {page === 'catalog' &&
             me &&
-            !can(me, 'administration') &&
+            !can(me, 'read_resources') &&
             location?.connectionsDenied && (
               <p className={styles.alert} role="alert">
                 <CircleAlert aria-hidden size={15} />
-                Управлять подключениями может только администратор.
+                Подключения доступны редакторам и администраторам.
               </p>
             )}
           {title && failure && (

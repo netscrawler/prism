@@ -86,7 +86,8 @@ func TestConnectionChecksShareAccountLimit(t *testing.T) {
 			if i%2 == 1 {
 				key = id.String()
 
-				pool.ExpectQuery("GetConnectionByID").WithArgs(idArg).
+				pool.ExpectQuery("ListManagedConnections").
+					WithArgs(pgxmock.AnyArg(), idArg, "", false).
 					WillReturnRows(pgxmock.NewRows([]string{
 						"id",
 						"name",
@@ -97,12 +98,19 @@ func TestConnectionChecksShareAccountLimit(t *testing.T) {
 						"updated_at",
 						"updated_by_id",
 						"updated_by_login",
+						"mask",
+						"can_manage",
+						"link_allowed",
 					}).AddRow(idArg, "fixture", "http",
 						[]byte(
 							fmt.Sprintf(`{"base_url":%q}`, server.URL),
 						), []byte(nil), int64(1),
-						pgtype.Timestamptz{}, pgtype.UUID{}, "admin"),
+						pgtype.Timestamptz{}, pgtype.UUID{}, "admin", int32(7), true, true),
 					)
+			} else {
+				pool.ExpectQuery("LockConnectionEditor").
+					WithArgs(pgxmock.AnyArg()).
+					WillReturnRows(pgxmock.NewRows([]string{"id"}).AddRow(pgtype.UUID{Bytes: accountID, Valid: true}))
 			}
 
 			pool.ExpectExec("InsertAuditEvent").WithArgs(

@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 
+	"prism/internal/auth"
 	"prism/internal/db/sqlcgen"
 	"prism/internal/deps"
 
@@ -12,11 +13,13 @@ import (
 )
 
 // SecretMetadata содержит только открытые метаданные секрета.
-type SecretMetadata = sqlcgen.GetSecretMetadataRow
+type SecretMetadata = sqlcgen.LockSecretMetadataRow
 
 // SecretDetails дополняет метаданные узлами, использующими секрет.
 type SecretDetails struct {
 	SecretMetadata
+
+	Actions auth.ObjectActions
 
 	Usage  []deps.SecretUsage
 	RunIDs []uuid.UUID
@@ -27,7 +30,15 @@ func (s *SecretStore) Metadata(
 	ctx context.Context,
 	id uuid.UUID,
 ) (SecretDetails, error) {
-	row, err := s.q.GetSecretMetadata(ctx, pgtype.UUID{Bytes: id, Valid: true})
+	p, _ := auth.PrincipalFrom(ctx)
+
+	row, err := s.q.GetSecretMetadata(
+		ctx,
+		sqlcgen.GetSecretMetadataParams{
+			Actor: pgtype.UUID{Bytes: p.AccountID, Valid: true},
+			ID:    pgtype.UUID{Bytes: id, Valid: true},
+		},
+	)
 	if err != nil {
 		return SecretDetails{}, fmt.Errorf(
 			"get secret metadata: %w",
@@ -46,7 +57,8 @@ func (s *SecretStore) Metadata(
 	}
 
 	return SecretDetails{
-		SecretMetadata: row,
+		SecretMetadata: metadataFields(row),
+		Actions:        auth.NewObjectActions(row.Mask, row.CanManage),
 		Usage:          usages[row.Name],
 		RunIDs:         runs[row.Name],
 	}, nil
@@ -58,15 +70,22 @@ func (s *SecretStore) ListMetadata(
 	search string,
 	limit int64,
 	offset int64,
+	mine bool,
 ) ([]SecretDetails, int64, error) {
+	p, _ := auth.PrincipalFrom(ctx)
+	actor := pgtype.UUID{Bytes: p.AccountID, Valid: true}
+
 	rows, err := s.q.ListSecretMetadata(ctx, sqlcgen.ListSecretMetadataParams{
-		Q: search, Limit: limit, Offset: offset,
+		Actor: actor, Mine: mine, Q: search, Limit: limit, Offset: offset,
 	})
 	if err != nil {
 		return nil, 0, fmt.Errorf("list secret metadata: %w", err)
 	}
 
-	total, err := s.q.CountSecretMetadata(ctx, search)
+	total, err := s.q.CountSecretMetadata(
+		ctx,
+		sqlcgen.CountSecretMetadataParams{Actor: actor, Mine: mine, Q: search},
+	)
 	if err != nil {
 		return nil, 0, fmt.Errorf("count secret metadata: %w", err)
 	}
@@ -93,11 +112,24 @@ func (s *SecretStore) ListMetadata(
 
 	for i, row := range rows {
 		items[i] = SecretDetails{
-			SecretMetadata: SecretMetadata(row),
+			SecretMetadata: metadataFields(sqlcgen.GetSecretMetadataRow(row)),
+			Actions:        auth.NewObjectActions(row.Mask, row.CanManage),
 			Usage:          usages[row.Name],
 			RunIDs:         runs[row.Name],
 		}
 	}
 
 	return items, total, nil
+}
+
+func metadataFields(row sqlcgen.GetSecretMetadataRow) SecretMetadata {
+	return SecretMetadata{
+		ID:             row.ID,
+		Name:           row.Name,
+		Host:           row.Host,
+		Revision:       row.Revision,
+		UpdatedAt:      row.UpdatedAt,
+		UpdatedByID:    row.UpdatedByID,
+		UpdatedByLogin: row.UpdatedByLogin,
+	}
 }

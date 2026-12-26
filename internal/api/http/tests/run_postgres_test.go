@@ -782,6 +782,10 @@ func newWebRunFixtureWithSnapshots(
 	snapshot := snapshots(pool)
 
 	deps.Sources = snapshot.Connections
+	deps.EditorContracts = handlers.NewEditorContractsHandler(
+		sqlcgen.New(pool),
+		log,
+	)
 	fixture.admission = service.NewRunAdmission(
 		pool,
 		fixture.queue,

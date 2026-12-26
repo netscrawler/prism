@@ -7,7 +7,7 @@ import { ConnectionCard } from './ConnectionCard';
 
 export function Connections({ id }: { id?: string }) {
   const { state } = useSessionState();
-  if (state.status === 'authenticated' && !can(state.me, 'administration')) return null;
+  if (state.status === 'authenticated' && !can(state.me, 'read_resources')) return null;
   return (
     <section className={styles.page} hidden={state.status !== 'authenticated'}>
       {id ? (

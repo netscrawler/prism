@@ -379,6 +379,9 @@ func TestGroupsDelete_MembershipDropped(t *testing.T) {
 			WillReturnResult(pgxmock.NewResult("SELECT", 1))
 		p.ExpectExec("BumpReportsRevisionForGroup").WithArgs(pg(grpID)).
 			WillReturnResult(pgxmock.NewResult("UPDATE", 0))
+		p.ExpectExec("BumpSourceAccessForGroup").WithArgs(pg(grpID)).
+			WillReturnResult(pgxmock.NewResult("UPDATE", 0))
+
 		p.ExpectExec("BumpScriptAccessForGroup").WithArgs(pg(grpID)).
 			WillReturnResult(pgxmock.NewResult("UPDATE", 0))
 		p.ExpectExec(delGrpQ).WithArgs(pg(grpID)).

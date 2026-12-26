@@ -7,9 +7,6 @@ import {
   rollbackScript,
   type ScriptWrite,
   getScript,
-  getScriptAccess,
-  setScriptAccess,
-  type ObjectAccessWrite,
   listScripts,
   readError,
   type ScriptListItem,
@@ -71,25 +68,5 @@ export async function writeScript(body: ScriptWrite, target?: Target, rollback?:
 
 export async function removeScript(target: Target) {
   const result = await deleteScript(mutation(target));
-  if (result.response?.status !== 204) throw apiError({ ...result, error: result.error });
-}
-
-export async function readAccess(id: string, signal: AbortSignal) {
-  const result = await getScriptAccess({ path: { id }, signal });
-  if (!result.data) throw readError(result);
-  const etag = result.response?.headers.get('ETag');
-  if (!etag) throw new Error('Сервер не вернул версию доступа.');
-  const { owner_id, owner, groups, everyone, group_ids, available_groups, available_owners } =
-    result.data;
-  return {
-    etag,
-    values: { owner_id, owner, groups, everyone, group_ids },
-    available_groups,
-    available_owners,
-  };
-}
-
-export async function saveAccess(id: string, etag: string, body: ObjectAccessWrite) {
-  const result = await setScriptAccess({ path: { id }, headers: { 'If-Match': etag }, body });
   if (result.response?.status !== 204) throw apiError({ ...result, error: result.error });
 }

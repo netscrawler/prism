@@ -22,7 +22,16 @@ func (s *Service) TestSaved(
 	ctx context.Context,
 	id uuid.UUID,
 ) (CheckResult, error) {
-	entry, err := s.source.entryByID(ctx, id)
+	row, err := managedConnection(ctx, s.source.store.q, id)
+	if err != nil {
+		return CheckResult{}, err
+	}
+
+	if row.Mask&2 == 0 || !row.LinkAllowed {
+		return CheckResult{}, ErrForbidden
+	}
+
+	entry, err := s.source.store.decodeEntry(row.Connection)
 	if err != nil {
 		return CheckResult{}, err
 	}
@@ -35,10 +44,12 @@ func (s *Service) TestUnsaved(
 	ctx context.Context,
 	input WriteInput,
 ) (CheckResult, error) {
-	cfg, err := prepareConnectionInput(input, nil, func(name string) error {
-		_, err := s.source.Get(ctx, Grafana, name)
+	if err := checkEditor(ctx, s.source.store.q); err != nil {
+		return CheckResult{}, err
+	}
 
-		return err
+	cfg, err := prepareConnectionInput(input, nil, func(name string) error {
+		return checkGrafana(ctx, s.source.store.q, name)
 	})
 	if err != nil {
 		return CheckResult{}, err

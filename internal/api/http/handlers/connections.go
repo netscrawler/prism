@@ -43,10 +43,15 @@ func NewConnectionsHandler(
 
 // List возвращает страницу подключений.
 func (h *ConnectionsHandler) List(w http.ResponseWriter, r *http.Request) {
-	page, herr := httplib.ParsePage(r, "kind")
+	page, herr := httplib.ParsePage(r, "kind", "mine")
 	if herr != nil {
 		herr.WriteCtx(w, r)
 
+		return
+	}
+
+	mine, ok := sourceMine(w, r)
+	if !ok {
 		return
 	}
 
@@ -64,7 +69,11 @@ func (h *ConnectionsHandler) List(w http.ResponseWriter, r *http.Request) {
 	}
 
 	details, total, err := h.service.List(r.Context(), connection.ListFilter{
-		Kind: kind, Query: page.Q, Limit: page.Limit, Offset: page.Offset,
+		Kind:   kind,
+		Mine:   mine,
+		Query:  page.Q,
+		Limit:  page.Limit,
+		Offset: page.Offset,
 	})
 	if err != nil {
 		connectionError(h.log, r, uuid.Nil, err).WriteCtx(w, r)
@@ -271,6 +280,8 @@ func connectionError(
 	}
 
 	switch {
+	case errors.Is(err, connection.ErrForbidden):
+		return httplib.ErrForbidden
 	case errors.Is(err, connection.ErrNotFound):
 		return httplib.ErrNotFound
 	case errors.Is(err, connection.ErrInvalidMutation):

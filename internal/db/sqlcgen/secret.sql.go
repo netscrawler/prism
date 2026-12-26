@@ -12,11 +12,19 @@ import (
 )
 
 const countSecretMetadata = `-- name: CountSecretMetadata :one
-select count(*) from secrets where strpos(lower(name), lower($1::text)) > 0
+select count(*) from secrets s join source_access a on a.id=s.id
+where (source_permissions(s.id,$1::uuid) & 1) <> 0 and (not $2::bool or a.owner_id=$1::uuid)
+    and strpos(lower(s.name),lower($3::text)) > 0
 `
 
-func (q *Queries) CountSecretMetadata(ctx context.Context, dollar_1 string) (int64, error) {
-	row := q.db.QueryRow(ctx, countSecretMetadata, dollar_1)
+type CountSecretMetadataParams struct {
+	Actor pgtype.UUID
+	Mine  bool
+	Q     string
+}
+
+func (q *Queries) CountSecretMetadata(ctx context.Context, arg CountSecretMetadataParams) (int64, error) {
+	row := q.db.QueryRow(ctx, countSecretMetadata, arg.Actor, arg.Mine, arg.Q)
 	var count int64
 	err := row.Scan(&count)
 	return count, err
@@ -51,9 +59,17 @@ func (q *Queries) GetSecret(ctx context.Context, name string) (GetSecretRow, err
 }
 
 const getSecretMetadata = `-- name: GetSecretMetadata :one
-select id, name, host, revision, updated_at, updated_by_id, updated_by_login
-from secrets where id = $1
+select s.id,s.name,s.host,s.revision,s.updated_at,s.updated_by_id,s.updated_by_login,
+       source_permissions(s.id,$1::uuid)::int as mask,
+       script_manager(a.owner_id,$1::uuid)::boolean as can_manage
+from secrets s join source_access a on a.id=s.id
+where (source_permissions(s.id,$1::uuid) & 1) <> 0 and s.id=$2
 `
+
+type GetSecretMetadataParams struct {
+	Actor pgtype.UUID
+	ID    pgtype.UUID
+}
 
 type GetSecretMetadataRow struct {
 	ID             pgtype.UUID
@@ -63,10 +79,12 @@ type GetSecretMetadataRow struct {
 	UpdatedAt      pgtype.Timestamptz
 	UpdatedByID    pgtype.UUID
 	UpdatedByLogin string
+	Mask           int32
+	CanManage      bool
 }
 
-func (q *Queries) GetSecretMetadata(ctx context.Context, id pgtype.UUID) (GetSecretMetadataRow, error) {
-	row := q.db.QueryRow(ctx, getSecretMetadata, id)
+func (q *Queries) GetSecretMetadata(ctx context.Context, arg GetSecretMetadataParams) (GetSecretMetadataRow, error) {
+	row := q.db.QueryRow(ctx, getSecretMetadata, arg.Actor, arg.ID)
 	var i GetSecretMetadataRow
 	err := row.Scan(
 		&i.ID,
@@ -76,6 +94,8 @@ func (q *Queries) GetSecretMetadata(ctx context.Context, id pgtype.UUID) (GetSec
 		&i.UpdatedAt,
 		&i.UpdatedByID,
 		&i.UpdatedByLogin,
+		&i.Mask,
+		&i.CanManage,
 	)
 	return i, err
 }
@@ -129,14 +149,19 @@ func (q *Queries) InsertSecret(ctx context.Context, arg InsertSecretParams) (Ins
 }
 
 const listSecretMetadata = `-- name: ListSecretMetadata :many
-select id, name, host, revision, updated_at, updated_by_id, updated_by_login
-from secrets
-where strpos(lower(name), lower($1::text)) > 0
-order by name
-limit $3::bigint offset $2::bigint
+select s.id,s.name,s.host,s.revision,s.updated_at,s.updated_by_id,s.updated_by_login,
+       source_permissions(s.id,$1::uuid)::int as mask,
+       script_manager(a.owner_id,$1::uuid)::boolean as can_manage
+from secrets s join source_access a on a.id=s.id
+where (source_permissions(s.id,$1::uuid) & 1) <> 0 and (not $2::bool or a.owner_id=$1::uuid)
+    and strpos(lower(s.name),lower($3::text)) > 0
+order by s.name
+limit $5::bigint offset $4::bigint
 `
 
 type ListSecretMetadataParams struct {
+	Actor  pgtype.UUID
+	Mine   bool
 	Q      string
 	Offset int64
 	Limit  int64
@@ -150,10 +175,18 @@ type ListSecretMetadataRow struct {
 	UpdatedAt      pgtype.Timestamptz
 	UpdatedByID    pgtype.UUID
 	UpdatedByLogin string
+	Mask           int32
+	CanManage      bool
 }
 
 func (q *Queries) ListSecretMetadata(ctx context.Context, arg ListSecretMetadataParams) ([]ListSecretMetadataRow, error) {
-	rows, err := q.db.Query(ctx, listSecretMetadata, arg.Q, arg.Offset, arg.Limit)
+	rows, err := q.db.Query(ctx, listSecretMetadata,
+		arg.Actor,
+		arg.Mine,
+		arg.Q,
+		arg.Offset,
+		arg.Limit,
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -169,6 +202,8 @@ func (q *Queries) ListSecretMetadata(ctx context.Context, arg ListSecretMetadata
 			&i.UpdatedAt,
 			&i.UpdatedByID,
 			&i.UpdatedByLogin,
+			&i.Mask,
+			&i.CanManage,
 		); err != nil {
 			return nil, err
 		}
@@ -182,18 +217,18 @@ func (q *Queries) ListSecretMetadata(ctx context.Context, arg ListSecretMetadata
 
 const listSecretUsage = `-- name: ListSecretUsage :many
 select r.id, r.name, r.archived, source.node::json as node,
-       (source.node->'properties'->>'secret')::text as secret_name
+       (source.node->'properties'->>'secret')::text as secret_name,
+       ($1::uuid is null or (report_permissions(r.id,$1::uuid) & 5)=5)::boolean as visible
 from reports r
 cross join lateral json_array_elements(report_dsl_for_queries(r.dsl)->'nodes') with ordinality as source(node, position)
 where source.node->>'component' = 'src.http'
-    and (source.node->'properties'->>'secret') = any($1::text[])
-    and ($2::uuid is null or (report_permissions(r.id,$2::uuid) & 5)=5)
+    and (source.node->'properties'->>'secret') = any($2::text[])
 order by r.name, source.position
 `
 
 type ListSecretUsageParams struct {
-	SecretNames []string
 	Actor       pgtype.UUID
+	SecretNames []string
 }
 
 type ListSecretUsageRow struct {
@@ -202,10 +237,11 @@ type ListSecretUsageRow struct {
 	Archived   bool
 	Node       []byte
 	SecretName string
+	Visible    bool
 }
 
 func (q *Queries) ListSecretUsage(ctx context.Context, arg ListSecretUsageParams) ([]ListSecretUsageRow, error) {
-	rows, err := q.db.Query(ctx, listSecretUsage, arg.SecretNames, arg.Actor)
+	rows, err := q.db.Query(ctx, listSecretUsage, arg.Actor, arg.SecretNames)
 	if err != nil {
 		return nil, err
 	}
@@ -219,6 +255,7 @@ func (q *Queries) ListSecretUsage(ctx context.Context, arg ListSecretUsageParams
 			&i.Archived,
 			&i.Node,
 			&i.SecretName,
+			&i.Visible,
 		); err != nil {
 			return nil, err
 		}

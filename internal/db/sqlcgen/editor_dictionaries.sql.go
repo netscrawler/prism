@@ -12,12 +12,16 @@ import (
 )
 
 const getEditorDictionaryNames = `-- name: GetEditorDictionaryNames :one
+with allowed_secrets as (
+    select id,name,host from secrets where (source_permissions(id,$1::uuid) & 2) <> 0
+)
 select
     array(select name from recipients order by name)::text[] as recipients,
     array(select distinct title::text from chats where btrim(title) <> '' order by title::text)::text[] as chats,
     array(select name from crons order by name)::text[] as crons,
-    array(select name from secrets order by name)::text[] as secrets,
-    array(select host from secrets order by name)::text[] as secret_hosts
+    array(select name from allowed_secrets order by name)::text[] as secrets,
+    array(select host from allowed_secrets order by name)::text[] as secret_hosts,
+    array(select id from allowed_secrets order by name)::uuid[] as secret_ids
 `
 
 type GetEditorDictionaryNamesRow struct {
@@ -26,10 +30,11 @@ type GetEditorDictionaryNamesRow struct {
 	Crons       []string
 	Secrets     []string
 	SecretHosts []string
+	SecretIds   []pgtype.UUID
 }
 
-func (q *Queries) GetEditorDictionaryNames(ctx context.Context) (GetEditorDictionaryNamesRow, error) {
-	row := q.db.QueryRow(ctx, getEditorDictionaryNames)
+func (q *Queries) GetEditorDictionaryNames(ctx context.Context, actor pgtype.UUID) (GetEditorDictionaryNamesRow, error) {
+	row := q.db.QueryRow(ctx, getEditorDictionaryNames, actor)
 	var i GetEditorDictionaryNamesRow
 	err := row.Scan(
 		&i.Recipients,
@@ -37,6 +42,7 @@ func (q *Queries) GetEditorDictionaryNames(ctx context.Context) (GetEditorDictio
 		&i.Crons,
 		&i.Secrets,
 		&i.SecretHosts,
+		&i.SecretIds,
 	)
 	return i, err
 }

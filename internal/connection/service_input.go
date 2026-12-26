@@ -35,7 +35,17 @@ func (input WriteInput) config(previous any) (any, error) {
 
 	fields := make(map[string]string)
 	if previous != nil {
-		splitConfig(reflect.ValueOf(previous), "", fields)
+		before := splitConfig(reflect.ValueOf(previous), "", fields)
+		if len(fields) > 0 && input.Kind != Postgres &&
+			destinationChanged(before, cfg.Elem()) {
+			for path := range fields {
+				if _, supplied := input.Secrets[path]; !supplied {
+					return nil, invalidMutation(
+						"new credentials required for changed destination",
+					)
+				}
+			}
+		}
 	}
 
 	presence := make(map[string]bool)
@@ -68,7 +78,32 @@ func (input WriteInput) config(previous any) (any, error) {
 
 	restoreSecrets(cfg.Elem(), "", fields, false)
 
-	return cfg.Elem().Interface(), nil
+	result := cfg.Elem().Interface()
+	if http, ok := result.(HTTPConfig); ok {
+		if (http.Auth == httpBearerAuth || http.Auth == httpHeaderAuth) &&
+			http.Token == "" ||
+			http.Auth == httpBasicAuth && http.Password == "" {
+			return nil, invalidMutation("HTTP credentials required")
+		}
+	}
+
+	return result, nil
+}
+
+// Для сетевых источников любое новое открытое поле по умолчанию требует повторной авторизации.
+func destinationChanged(before map[string]any, next reflect.Value) bool {
+	after := splitConfig(next, "", make(map[string]string))
+	for _, properties := range []map[string]any{before, after} {
+		delete(properties, "timeout")
+		delete(properties, "Timeout")
+
+		if headers, ok := properties["headers"].(map[string]string); ok &&
+			len(headers) == 0 {
+			delete(properties, "headers")
+		}
+	}
+
+	return !reflect.DeepEqual(before, after)
 }
 
 func validWriteProperties(

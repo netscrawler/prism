@@ -54,9 +54,9 @@ func checkNamedHTTP(
 	}
 
 	switch cfg.Auth {
-	case "bearer":
+	case httpBearerAuth:
 		bearerCheckAuth(cfg.Token)(req)
-	case "basic":
+	case httpBasicAuth:
 		req.SetBasicAuth(cfg.User, cfg.Password.Value())
 	case httpHeaderAuth:
 		req.Header.Set(cfg.AuthHeader, cfg.Token.Value())

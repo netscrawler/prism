@@ -36,6 +36,7 @@ sql:
       - "migrations/init.sql/031_script_access.sql"
       - "migrations/init.sql/032_report_access.sql"
       - "migrations/init.sql/033_script_admin.sql"
+      - "migrations/init.sql/034_source_access.sql"
     gen:
       go:
         package: "sqlcgen"

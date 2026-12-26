@@ -28,6 +28,7 @@ import (
 	"prism/internal/service"
 	"prism/internal/store"
 
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -315,7 +316,17 @@ func previewTestSnapshots(
 	require.NoError(t, err)
 
 	connections := connection.NewStore(q, cipher)
-	actor := connection.Actor{Login: "test"}
+	owner := uuid.New()
+
+	_, err = pool.Exec(
+		ctx,
+		`insert into accounts(id,login,display_name,source,role,password_hash)
+        values ($1,'source-owner','test','local','admin','unused')`,
+		owner,
+	)
+	require.NoError(t, err)
+
+	actor := connection.Actor{ID: pg(owner), Login: "source-owner"}
 
 	_, err = connections.Insert(
 		ctx,
@@ -336,6 +347,13 @@ func previewTestSnapshots(
 			Auth:    "bearer",
 		},
 		actor,
+	)
+	require.NoError(t, err)
+
+	_, err = pool.Exec(
+		ctx,
+		"update source_access set everyone_mask=2 where owner_id=$1",
+		owner,
 	)
 	require.NoError(t, err)
 

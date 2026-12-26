@@ -11,7 +11,6 @@ const access = {
   read_delivery: 'editor',
   restore_reports: 'admin',
   delete_reports: 'admin',
-  manage_resources: 'admin',
   administration: 'admin',
 } as const;
 

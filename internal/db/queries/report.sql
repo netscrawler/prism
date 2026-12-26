@@ -124,6 +124,3 @@ from report_crons rc
 left join crons c on c.id = rc.cron_id
 left join reports r on rc.report_id = r.id
 where c.is_active = true and r.name = $1 and not r.archived;
-
--- name: ListConnectionUsageReports :many
-select id, name, dsl, archived from reports order by name;

@@ -63,7 +63,7 @@ func TestPostgresSecretWritesRequireAuditAndCurrentPermission(t *testing.T) {
 
 	_, err = pool.Exec(
 		ctx,
-		"update accounts set role = 'editor' where id = $1",
+		"update accounts set role = 'viewer' where id = $1",
 		id,
 	)
 	require.NoError(t, err)
@@ -117,6 +117,12 @@ func TestPostgresSecretDeleteWaitsForArchivedReportReference(t *testing.T) {
 	)
 	require.NoError(t, err)
 	require.Equal(t, "bücher.example", created.Host)
+
+	_, err = pool.Exec(
+		admin,
+		`update source_access set everyone_mask=2 where name='billing'`,
+	)
+	require.NoError(t, err)
 
 	tx, err := pool.Begin(editor)
 	require.NoError(t, err)

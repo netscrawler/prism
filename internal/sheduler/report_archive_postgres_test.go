@@ -41,9 +41,9 @@ func TestPostgresOldTickAfterReportArchive(t *testing.T) {
 	require.NoError(t, err)
 
 	_, err = pool.Exec(ctx, `
-		insert into reports (id, name, dsl, active)
-		values ($1, 'scheduled', '{"schema_version":2,"name":"scheduled","active":true}', true)
-	`, reportID)
+		insert into reports (id, name, dsl, active, owner_id)
+		values ($1, 'scheduled', '{"schema_version":2,"name":"scheduled","active":true}', true, $2)
+	`, reportID, accountID)
 	require.NoError(t, err)
 
 	_, err = pool.Exec(ctx, `

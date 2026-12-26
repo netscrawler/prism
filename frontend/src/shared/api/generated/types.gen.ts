@@ -252,9 +252,16 @@ export type ConnectionFieldSchema = {
 
 export type EditorDictionaries = {
     connections: Array<{
+        id: string;
         name: string;
         kind: string;
     }>;
+    /**
+     * Идентификаторы разрешённых к использованию HTTP-секретов по имени.
+     */
+    secret_ids: {
+        [key: string]: string;
+    };
     /**
      * Имена совместимых секретов по имени HTTP-подключения. Для подключения без совпадений возвращается пустой массив.
      */
@@ -285,7 +292,7 @@ export type EditorDictionaries = {
         };
     };
     /**
-     * Только для admin. Определения всех видов подключений без настроенных значений.
+     * Для editor и admin. Определения всех видов подключений без настроенных значений.
      */
     connection_schemas?: {
         [key in ConnectionKind]?: ConnectionFieldSchema;
@@ -797,6 +804,7 @@ export type ConnectionInput = {
 };
 
 export type Connection = {
+    actions: ObjectActions;
     id: string;
     name: string;
     kind: ConnectionKind;
@@ -908,6 +916,7 @@ export type ScriptVersion = ReportVersionMetadata & {
 };
 
 export type SecretMetadata = {
+    actions: ObjectActions;
     id: string;
     name: string;
     host: string;
@@ -3122,6 +3131,10 @@ export type ListConnectionsData = {
     path?: never;
     query?: {
         /**
+         * Только объекты в моём владении среди доступных для просмотра.
+         */
+        mine?: boolean;
+        /**
          * Размер страницы
          */
         limit?: number;
@@ -3515,6 +3528,126 @@ export type TestConnectionResponses = {
 };
 
 export type TestConnectionResponse = TestConnectionResponses[keyof TestConnectionResponses];
+
+export type GetConnectionAccessData = {
+    body?: never;
+    path: {
+        connection_id: string;
+    };
+    query?: never;
+    url: '/api/v1/connections/{connection_id}/access';
+};
+
+export type GetConnectionAccessErrors = {
+    /**
+     * Некорректный запрос
+     */
+    400: Error;
+    /**
+     * Нет действующей аутентификации (unauthorized: нет, истекла или завершена сессия) или неверные учётные данные при входе (invalid_credentials: ответ одинаков для неизвестного логина, неверного пароля, блокировки и отключённой учётки).
+     */
+    401: Error;
+    /**
+     * Запрещено (permission_denied — недостаточно прав; csrf_failed — чужой Origin или неверный CSRF-токен; session_required — операция недоступна API-токену)
+     */
+    403: Error;
+    /**
+     * Не найдено
+     */
+    404: Error;
+    /**
+     * Внутренняя ошибка
+     */
+    500: Error;
+    /**
+     * LDAP недоступен (ldap_unavailable)
+     */
+    503: Error;
+};
+
+export type GetConnectionAccessError = GetConnectionAccessErrors[keyof GetConnectionAccessErrors];
+
+export type GetConnectionAccessResponses = {
+    /**
+     * Права и кандидаты для назначения
+     */
+    200: ObjectAccess;
+};
+
+export type GetConnectionAccessResponse = GetConnectionAccessResponses[keyof GetConnectionAccessResponses];
+
+export type SetConnectionAccessData = {
+    body: ObjectAccessWrite;
+    headers: {
+        /**
+         * Сильный ETag ресурса из GET ("<type>:<id>:<revision>"). `*`, слабый ETag и список отклоняются (400 invalid_if_match).
+         */
+        'If-Match': string;
+    };
+    path: {
+        connection_id: string;
+    };
+    query?: never;
+    url: '/api/v1/connections/{connection_id}/access';
+};
+
+export type SetConnectionAccessErrors = {
+    /**
+     * Некорректный запрос
+     */
+    400: Error;
+    /**
+     * Нет действующей аутентификации (unauthorized: нет, истекла или завершена сессия) или неверные учётные данные при входе (invalid_credentials: ответ одинаков для неизвестного логина, неверного пароля, блокировки и отключённой учётки).
+     */
+    401: Error;
+    /**
+     * Запрещено (permission_denied — недостаточно прав; csrf_failed — чужой Origin или неверный CSRF-токен; session_required — операция недоступна API-токену)
+     */
+    403: Error;
+    /**
+     * Не найдено
+     */
+    404: Error;
+    /**
+     * resource_in_use — есть зависимости, connection_name_conflict — занята пара kind/name, version_conflict — устарела ревизия.
+     */
+    409: Error;
+    /**
+     * Тело запроса слишком большое (body_too_large)
+     */
+    413: Error;
+    /**
+     * Неподдерживаемый Content-Type (unsupported_media_type)
+     */
+    415: Error;
+    /**
+     * Ошибка валидации (validation_failed, поля в fields)
+     */
+    422: Error;
+    /**
+     * Нет заголовка If-Match (if_match_required)
+     */
+    428: Error;
+    /**
+     * Внутренняя ошибка
+     */
+    500: Error;
+    /**
+     * LDAP недоступен (ldap_unavailable)
+     */
+    503: Error;
+};
+
+export type SetConnectionAccessError = SetConnectionAccessErrors[keyof SetConnectionAccessErrors];
+
+export type SetConnectionAccessResponses = {
+    /**
+     * Назначения сохранены
+     */
+    204: void;
+};
+
+export type SetConnectionAccessResponse = SetConnectionAccessResponses[keyof SetConnectionAccessResponses];
 
 export type ListScriptsData = {
     body?: never;
@@ -4169,6 +4302,10 @@ export type ListSecretsData = {
     path?: never;
     query?: {
         /**
+         * Только объекты в моём владении среди доступных для просмотра.
+         */
+        mine?: boolean;
+        /**
          * Размер страницы
          */
         limit?: number;
@@ -4445,6 +4582,126 @@ export type SaveSecretResponses = {
 };
 
 export type SaveSecretResponse = SaveSecretResponses[keyof SaveSecretResponses];
+
+export type GetSecretAccessData = {
+    body?: never;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/api/v1/secrets/{id}/access';
+};
+
+export type GetSecretAccessErrors = {
+    /**
+     * Некорректный запрос
+     */
+    400: Error;
+    /**
+     * Нет действующей аутентификации (unauthorized: нет, истекла или завершена сессия) или неверные учётные данные при входе (invalid_credentials: ответ одинаков для неизвестного логина, неверного пароля, блокировки и отключённой учётки).
+     */
+    401: Error;
+    /**
+     * Запрещено (permission_denied — недостаточно прав; csrf_failed — чужой Origin или неверный CSRF-токен; session_required — операция недоступна API-токену)
+     */
+    403: Error;
+    /**
+     * Не найдено
+     */
+    404: Error;
+    /**
+     * Внутренняя ошибка
+     */
+    500: Error;
+    /**
+     * LDAP недоступен (ldap_unavailable)
+     */
+    503: Error;
+};
+
+export type GetSecretAccessError = GetSecretAccessErrors[keyof GetSecretAccessErrors];
+
+export type GetSecretAccessResponses = {
+    /**
+     * Права и кандидаты для назначения
+     */
+    200: ObjectAccess;
+};
+
+export type GetSecretAccessResponse = GetSecretAccessResponses[keyof GetSecretAccessResponses];
+
+export type SetSecretAccessData = {
+    body: ObjectAccessWrite;
+    headers: {
+        /**
+         * Сильный ETag ресурса из GET ("<type>:<id>:<revision>"). `*`, слабый ETag и список отклоняются (400 invalid_if_match).
+         */
+        'If-Match': string;
+    };
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/api/v1/secrets/{id}/access';
+};
+
+export type SetSecretAccessErrors = {
+    /**
+     * Некорректный запрос
+     */
+    400: Error;
+    /**
+     * Нет действующей аутентификации (unauthorized: нет, истекла или завершена сессия) или неверные учётные данные при входе (invalid_credentials: ответ одинаков для неизвестного логина, неверного пароля, блокировки и отключённой учётки).
+     */
+    401: Error;
+    /**
+     * Запрещено (permission_denied — недостаточно прав; csrf_failed — чужой Origin или неверный CSRF-токен; session_required — операция недоступна API-токену)
+     */
+    403: Error;
+    /**
+     * Не найдено
+     */
+    404: Error;
+    /**
+     * resource_in_use — есть зависимости, secret_name_conflict — занято имя, version_conflict — устарела ревизия.
+     */
+    409: Error;
+    /**
+     * Тело запроса слишком большое (body_too_large)
+     */
+    413: Error;
+    /**
+     * Неподдерживаемый Content-Type (unsupported_media_type)
+     */
+    415: Error;
+    /**
+     * Ошибка валидации (validation_failed, поля в fields)
+     */
+    422: Error;
+    /**
+     * Нет заголовка If-Match (if_match_required)
+     */
+    428: Error;
+    /**
+     * Внутренняя ошибка
+     */
+    500: Error;
+    /**
+     * LDAP недоступен (ldap_unavailable)
+     */
+    503: Error;
+};
+
+export type SetSecretAccessError = SetSecretAccessErrors[keyof SetSecretAccessErrors];
+
+export type SetSecretAccessResponses = {
+    /**
+     * Назначения сохранены
+     */
+    204: void;
+};
+
+export type SetSecretAccessResponse = SetSecretAccessResponses[keyof SetSecretAccessResponses];
 
 export type ListAlertRulesData = {
     body?: never;

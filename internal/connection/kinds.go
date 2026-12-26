@@ -33,6 +33,8 @@ const (
 	AppMetrica Kind = "appmetrica"
 
 	httpHeaderAuth = "header"
+	httpBasicAuth  = "basic"
+	httpBearerAuth = "bearer"
 )
 
 // Schema описывает свойства вида и выделяет секретные поля.
@@ -125,7 +127,7 @@ func ParseHTTPURL(raw string) (*url.URL, error) {
 
 // ValidHTTPAuth сообщает, поддерживается ли способ авторизации HTTP.
 func ValidHTTPAuth(auth string) bool {
-	return auth == "" || auth == "bearer" || auth == "basic" ||
+	return auth == "" || auth == httpBearerAuth || auth == httpBasicAuth ||
 		auth == httpHeaderAuth
 }
 

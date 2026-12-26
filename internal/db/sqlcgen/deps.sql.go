@@ -224,25 +224,36 @@ func (q *Queries) ListReportsUsingRecipient(ctx context.Context, arg ListReports
 }
 
 const listRunsUsingConnection = `-- name: ListRunsUsingConnection :many
-select id from runs
+select id, journal_run_visible(report_id,author_id,kind,$1::uuid,true)::boolean as visible
+from runs
 where state in ('queued', 'running')
-  and snapshot->'connections' @> jsonb_build_array(jsonb_build_object('id', $1::uuid))
+  and snapshot->'connections' @> jsonb_build_array(jsonb_build_object('id', $2::uuid))
 order by id
 `
 
-func (q *Queries) ListRunsUsingConnection(ctx context.Context, connectionID pgtype.UUID) ([]pgtype.UUID, error) {
-	rows, err := q.db.Query(ctx, listRunsUsingConnection, connectionID)
+type ListRunsUsingConnectionParams struct {
+	Actor        pgtype.UUID
+	ConnectionID pgtype.UUID
+}
+
+type ListRunsUsingConnectionRow struct {
+	ID      pgtype.UUID
+	Visible bool
+}
+
+func (q *Queries) ListRunsUsingConnection(ctx context.Context, arg ListRunsUsingConnectionParams) ([]ListRunsUsingConnectionRow, error) {
+	rows, err := q.db.Query(ctx, listRunsUsingConnection, arg.Actor, arg.ConnectionID)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var items []pgtype.UUID
+	var items []ListRunsUsingConnectionRow
 	for rows.Next() {
-		var id pgtype.UUID
-		if err := rows.Scan(&id); err != nil {
+		var i ListRunsUsingConnectionRow
+		if err := rows.Scan(&i.ID, &i.Visible); err != nil {
 			return nil, err
 		}
-		items = append(items, id)
+		items = append(items, i)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err

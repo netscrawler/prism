@@ -244,22 +244,68 @@ var routeRoles = map[string]map[string]bool{
 	"DELETE /api/v1/ldap-mappings/{id}":   {auth.RoleAdmin: true},
 	"POST /api/v1/ldap-mappings/preview":  {auth.RoleAdmin: true},
 
-	"GET /api/v1/connections":                       {auth.RoleAdmin: true},
-	"GET /api/v1/connections/{connection_id}":       {auth.RoleAdmin: true},
-	"POST /api/v1/connections":                      {auth.RoleAdmin: true},
-	"POST /api/v1/connections/test":                 {auth.RoleAdmin: true},
-	"POST /api/v1/connections/{connection_id}/test": {auth.RoleAdmin: true},
-	"PUT /api/v1/connections/{connection_id}":       {auth.RoleAdmin: true},
-	"DELETE /api/v1/connections/{connection_id}":    {auth.RoleAdmin: true},
+	"GET /api/v1/connections/{connection_id}/access": {
+		auth.RoleAdmin:  true,
+		auth.RoleEditor: true,
+	},
+	"GET /api/v1/secrets/{id}/access": {
+		auth.RoleAdmin:  true,
+		auth.RoleEditor: true,
+	},
+	"PUT /api/v1/connections/{connection_id}/access": {
+		auth.RoleAdmin:  true,
+		auth.RoleEditor: true,
+	},
+	"PUT /api/v1/secrets/{id}/access": {
+		auth.RoleAdmin:  true,
+		auth.RoleEditor: true,
+	},
+	"GET /api/v1/connections": {
+		auth.RoleAdmin:  true,
+		auth.RoleEditor: true,
+	},
+	"GET /api/v1/connections/{connection_id}": {
+		auth.RoleAdmin:  true,
+		auth.RoleEditor: true,
+	},
+	"POST /api/v1/connections": {
+		auth.RoleAdmin:  true,
+		auth.RoleEditor: true,
+	},
+	"POST /api/v1/connections/test": {
+		auth.RoleAdmin:  true,
+		auth.RoleEditor: true,
+	},
+	"POST /api/v1/connections/{connection_id}/test": {
+		auth.RoleAdmin:  true,
+		auth.RoleEditor: true,
+	},
+	"PUT /api/v1/connections/{connection_id}": {
+		auth.RoleAdmin:  true,
+		auth.RoleEditor: true,
+	},
+	"DELETE /api/v1/connections/{connection_id}": {
+		auth.RoleAdmin:  true,
+		auth.RoleEditor: true,
+	},
 	"GET /api/v1/secrets": {
 		auth.RoleAdmin: true, auth.RoleEditor: true,
 	},
 	"GET /api/v1/secrets/{id}": {
 		auth.RoleAdmin: true, auth.RoleEditor: true,
 	},
-	"POST /api/v1/secrets":        {auth.RoleAdmin: true},
-	"PUT /api/v1/secrets/{id}":    {auth.RoleAdmin: true},
-	"DELETE /api/v1/secrets/{id}": {auth.RoleAdmin: true},
+	"POST /api/v1/secrets": {
+		auth.RoleAdmin:  true,
+		auth.RoleEditor: true,
+	},
+	"PUT /api/v1/secrets/{id}": {
+		auth.RoleAdmin:  true,
+		auth.RoleEditor: true,
+	},
+	"DELETE /api/v1/secrets/{id}": {
+		auth.RoleAdmin:  true,
+		auth.RoleEditor: true,
+	},
 	"GET /api/v1/recipients": {
 		auth.RoleAdmin:  true,
 		auth.RoleEditor: true,

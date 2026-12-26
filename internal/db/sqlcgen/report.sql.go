@@ -289,42 +289,6 @@ func (q *Queries) ListBotReports(ctx context.Context, arg ListBotReportsParams) 
 	return items, nil
 }
 
-const listConnectionUsageReports = `-- name: ListConnectionUsageReports :many
-select id, name, dsl, archived from reports order by name
-`
-
-type ListConnectionUsageReportsRow struct {
-	ID       pgtype.UUID
-	Name     string
-	Dsl      []byte
-	Archived bool
-}
-
-func (q *Queries) ListConnectionUsageReports(ctx context.Context) ([]ListConnectionUsageReportsRow, error) {
-	rows, err := q.db.Query(ctx, listConnectionUsageReports)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []ListConnectionUsageReportsRow
-	for rows.Next() {
-		var i ListConnectionUsageReportsRow
-		if err := rows.Scan(
-			&i.ID,
-			&i.Name,
-			&i.Dsl,
-			&i.Archived,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const listManagedPublicLinks = `-- name: ListManagedPublicLinks :many
 select p.id, p.author_id, p.author_login, p.created_at, p.expires_at, p.revoked_at,
        (case

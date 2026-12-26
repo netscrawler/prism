@@ -44,7 +44,8 @@ where state in ('queued', 'running')
 order by id;
 
 -- name: ListRunsUsingConnection :many
-select id from runs
+select id, journal_run_visible(report_id,author_id,kind,sqlc.arg(actor)::uuid,true)::boolean as visible
+from runs
 where state in ('queued', 'running')
   and snapshot->'connections' @> jsonb_build_array(jsonb_build_object('id', sqlc.arg(connection_id)::uuid))
 order by id;

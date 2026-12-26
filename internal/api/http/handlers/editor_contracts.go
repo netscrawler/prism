@@ -18,6 +18,7 @@ import (
 	"prism/internal/pkg/httplib"
 	"prism/internal/pkg/secret"
 
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
@@ -120,7 +121,9 @@ func (h *EditorContractsHandler) Dictionaries(
 	w http.ResponseWriter,
 	r *http.Request,
 ) {
-	connections, err := h.queries.ListConnectionNames(r.Context())
+	actor := editorActor(r)
+
+	connections, err := h.queries.ListConnectionNames(r.Context(), actor)
 	if err != nil {
 		h.log.ErrorContext(
 			r.Context(),
@@ -132,7 +135,7 @@ func (h *EditorContractsHandler) Dictionaries(
 		return
 	}
 
-	names, err := h.queries.GetEditorDictionaryNames(r.Context())
+	names, err := h.queries.GetEditorDictionaryNames(r.Context(), actor)
 	if err != nil {
 		h.log.ErrorContext(
 			r.Context(),
@@ -144,12 +147,7 @@ func (h *EditorContractsHandler) Dictionaries(
 		return
 	}
 
-	principal, ok := auth.PrincipalFrom(r.Context())
-
-	scripts, err := h.queries.ListEditorScripts(
-		r.Context(),
-		pgtype.UUID{Bytes: principal.AccountID, Valid: ok},
-	)
+	scripts, err := h.queries.ListEditorScripts(r.Context(), actor)
 	if err != nil {
 		h.log.ErrorContext(
 			r.Context(),
@@ -176,9 +174,15 @@ func (h *EditorContractsHandler) Dictionaries(
 		},
 		PeriodPresets: models.PeriodPresets(),
 		Recipients:    names.Recipients, Chats: names.Chats, Crons: names.Crons,
-		Scripts:       make([]string, 0, len(scripts)),
-		ScriptActions: make(map[string]auth.ObjectActions, len(scripts)),
-		Secrets:       names.Secrets,
+		Scripts:           make([]string, 0, len(scripts)),
+		ScriptActions:     make(map[string]auth.ObjectActions, len(scripts)),
+		Secrets:           names.Secrets,
+		SecretIDs:         make(map[string]uuid.UUID, len(names.Secrets)),
+		ConnectionSchemas: connection.Schemas(),
+	}
+
+	for i, name := range names.Secrets {
+		dictionaries.SecretIDs[name] = names.SecretIds[i].Bytes
 	}
 
 	for _, s := range scripts {
@@ -192,7 +196,7 @@ func (h *EditorContractsHandler) Dictionaries(
 	for _, c := range connections {
 		dictionaries.Connections = append(
 			dictionaries.Connections,
-			dto.EditorConnection{Name: c.Name, Kind: c.Kind},
+			dto.EditorConnection{ID: c.ID.Bytes, Name: c.Name, Kind: c.Kind},
 		)
 		if c.Kind == string(connection.HTTP) {
 			dictionaries.HTTPSecrets[c.Name] = compatibleHTTPSecrets(
@@ -200,10 +204,6 @@ func (h *EditorContractsHandler) Dictionaries(
 				names,
 			)
 		}
-	}
-
-	if ok && principal.Role == auth.RoleAdmin {
-		dictionaries.ConnectionSchemas = connection.Schemas()
 	}
 
 	respondJSON(
@@ -234,4 +234,10 @@ func compatibleHTTPSecrets(
 	}
 
 	return allowed
+}
+
+func editorActor(r *http.Request) pgtype.UUID {
+	principal, ok := auth.PrincipalFrom(r.Context())
+
+	return pgtype.UUID{Bytes: principal.AccountID, Valid: ok}
 }

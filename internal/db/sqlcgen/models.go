@@ -450,6 +450,24 @@ type Session struct {
 	UserAgent     string
 }
 
+type SourceAccess struct {
+	ID           pgtype.UUID
+	Resource     string
+	Name         string
+	Retired      bool
+	CreatorID    pgtype.UUID
+	OwnerID      pgtype.UUID
+	OwnerMask    int32
+	GroupMask    int32
+	EveryoneMask int32
+	Revision     int64
+}
+
+type SourceAccessGroup struct {
+	SourceID pgtype.UUID
+	GroupID  pgtype.UUID
+}
+
 type StorageUsage struct {
 	ID        int32
 	UsedBytes int64

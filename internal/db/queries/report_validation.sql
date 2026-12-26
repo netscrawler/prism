@@ -11,7 +11,10 @@ select dest from email_templates where id = $1 for share;
 select id, cron from crons where name = $1 for share;
 
 -- name: LockReportSecret :one
-select name from secrets where name = $1 for share;
+select s.id, s.host, coalesce(c.properties->>'base_url','')::text as base_url
+from secrets s left join connections c on c.kind='http' and c.name=sqlc.arg(connection_name)
+    and (source_permissions(c.id,sqlc.arg(actor)::uuid) & 2) <> 0
+where s.name=sqlc.arg(name) for share of s;
 
 -- name: LockReportScript :one
 select s.id from lua_scripts s join script_access a on a.script_id=s.id

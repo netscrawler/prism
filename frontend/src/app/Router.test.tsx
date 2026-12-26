@@ -108,18 +108,19 @@ it('связывает положение списка с записью ист�
   vi.unstubAllGlobals();
 });
 
-it.each(['/secrets', '/scripts'])('проверяет доступ к чтению и созданию в %s', (section) => {
-  for (const path of [section, section + '/42']) {
-    expect(permittedPage(path, editor)?.action).toBe('read_resources');
-    expect(permittedPage(path, { ...editor, role: 'viewer' })).toBeUndefined();
-  }
-  const creation = section === '/scripts' ? 'read_resources' : 'manage_resources';
-  expect(permittedPage(section + '/new', editor)?.action).toBe(
-    section === '/scripts' ? creation : undefined,
-  );
-  expect(permittedPage(section + '/new', { ...editor, role: 'admin' })?.action).toBe(creation);
-  expect(permittedPage(section + '/new', { ...editor, role: 'viewer' })).toBeUndefined();
-});
+it.each(['/secrets', '/scripts', '/connections'])(
+  'проверяет доступ к чтению и созданию в %s',
+  (section) => {
+    for (const path of [section, section + '/00000000-0000-4000-8000-000000000002']) {
+      expect(permittedPage(path, editor)?.action).toBe('read_resources');
+      expect(permittedPage(path, { ...editor, role: 'viewer' })).toBeUndefined();
+    }
+    const creation = 'read_resources';
+    expect(permittedPage(section + '/new', editor)?.action).toBe(creation);
+    expect(permittedPage(section + '/new', { ...editor, role: 'admin' })?.action).toBe(creation);
+    expect(permittedPage(section + '/new', { ...editor, role: 'viewer' })).toBeUndefined();
+  },
+);
 
 it.each(['chats', 'recipients', 'crons', 'alert-rules'])(
   'проверяет доступ к просмотру и созданию в %s',
@@ -146,9 +147,6 @@ it.each([
   '/groups',
   '/ldap-mappings',
   '/ldap-mappings/new',
-  '/connections',
-  '/connections/new',
-  '/connections/00000000-0000-4000-8000-000000000002',
   '/ldap-mappings/00000000-0000-4000-8000-000000000002',
   '/audit',
   '/system',

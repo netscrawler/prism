@@ -3,6 +3,7 @@ package dto
 import (
 	"encoding/json"
 
+	"prism/internal/auth"
 	"prism/internal/connection"
 
 	"github.com/google/uuid"
@@ -16,14 +17,15 @@ type ConnectionRequest struct {
 }
 
 type ConnectionResponse struct {
-	ID         uuid.UUID       `json:"id"`
-	Name       string          `json:"name"`
-	Kind       connection.Kind `json:"kind"`
-	Source     connection.Mode `json:"source"`
-	Revision   int64           `json:"revision,omitempty"`
-	UpdatedAt  string          `json:"updated_at,omitempty"`
-	Properties map[string]any  `json:"properties"`
-	Secrets    map[string]bool `json:"secrets"`
+	Actions    auth.ObjectActions `json:"actions"`
+	ID         uuid.UUID          `json:"id"`
+	Name       string             `json:"name"`
+	Kind       connection.Kind    `json:"kind"`
+	Source     connection.Mode    `json:"source"`
+	Revision   int64              `json:"revision,omitempty"`
+	UpdatedAt  string             `json:"updated_at,omitempty"`
+	Properties map[string]any     `json:"properties"`
+	Secrets    map[string]bool    `json:"secrets"`
 }
 
 type ConnectionDetail struct {
@@ -59,6 +61,7 @@ type ConnectionCheckError struct {
 
 func ConnectionFrom(detail connection.Detail) ConnectionResponse {
 	item := ConnectionResponse{
+		Actions:    auth.NewObjectActions(detail.Mask, detail.CanManage),
 		ID:         detail.ID,
 		Name:       detail.Name,
 		Kind:       detail.Kind,

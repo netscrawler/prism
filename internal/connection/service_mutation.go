@@ -16,11 +16,12 @@ import (
 )
 
 var (
+	ErrForbidden        = errors.New("connection access denied")
 	ErrRevisionRequired = errors.New("connection revision is required")
 	ErrRevisionConflict = errors.New("connection revision conflict")
 	ErrInvalidMutation  = errors.New("invalid connection mutation")
 	ErrNameConflict     = errors.New(
-		"connection with this kind and name already exists",
+		"connection name already reserved",
 	)
 	ErrResourceInUse  = errors.New("connection is in use")
 	ErrMutationFailed = errors.New("connection mutation failed")
@@ -83,6 +84,8 @@ func (s *Service) Create(
 			Revision: row.Revision, UpdatedAt: row.UpdatedAt, UpdatedBy: actor,
 		}, nil)
 
+		detail.Mask, detail.CanManage = 7, true
+
 		return writeMutationAudit(ctx, store.q, "create", nil, &detail)
 	})
 	if err != nil {
@@ -102,11 +105,12 @@ func (s *Service) Update(
 	var detail Detail
 
 	err := s.mutate(ctx, func(store *Store, actor Actor) error {
-		row, err := lockConnection(ctx, store.q, id, revision)
+		access, err := lockConnection(ctx, store.q, id, revision, false)
 		if err != nil {
 			return err
 		}
 
+		row := access.Connection
 		if input.Name != row.Name || string(input.Kind) != row.Kind {
 			return invalidMutation("connection name and kind are immutable")
 		}
@@ -153,7 +157,8 @@ func (s *Service) Update(
 		entry.Revision = updated.Revision
 		entry.UpdatedAt = updated.UpdatedAt
 		entry.UpdatedBy = actor
-		detail = connectionDetail(entry, usage)
+		detail = connectionDetail(entry, visibleUsages(usage))
+		detail.Mask, detail.CanManage = access.Mask, access.CanManage
 
 		return writeMutationAudit(ctx, store.q, "update", &before, &detail)
 	})
@@ -171,11 +176,12 @@ func (s *Service) Delete(
 	revision int64,
 ) error {
 	return s.mutate(ctx, func(store *Store, _ Actor) error {
-		row, err := lockConnection(ctx, store.q, id, revision)
+		access, err := lockConnection(ctx, store.q, id, revision, true)
 		if err != nil {
 			return err
 		}
 
+		row := access.Connection
 		kind := Kind(row.Kind)
 
 		usage, err := s.usage(store.q).Find(ctx, kind, row.Name)
@@ -183,31 +189,41 @@ func (s *Service) Delete(
 			return err
 		}
 
-		runs, err := runsUsingConnection(ctx, store.q, row.ID)
+		runs, inUse, err := runsUsingConnection(ctx, store.q, row.ID)
 		if err != nil {
 			return err
 		}
 
-		dependent := &InUseError{Usage: usage, RunIDs: runs}
+		inUse = inUse || len(usage) > 0
+
+		dependent := &InUseError{Usage: visibleUsages(usage), RunIDs: runs}
+
 		if kind == Grafana {
-			ids, lookupErr := store.q.ListPrometheusIDsUsingGrafana(
+			ids, lookupErr := store.q.ListPrometheusDependencies(
 				ctx,
-				row.Name,
+				sqlcgen.ListPrometheusDependenciesParams{
+					Actor:       connectionActor(ctx),
+					GrafanaName: row.Name,
+				},
 			)
 			if lookupErr != nil {
 				return lookupErr
 			}
 
+			inUse = inUse || len(ids) > 0
 			for _, id := range ids {
+				if !id.Visible {
+					continue
+				}
+
 				dependent.Connections = append(
 					dependent.Connections,
-					uuid.UUID(id.Bytes),
+					uuid.UUID(id.ID.Bytes),
 				)
 			}
 		}
 
-		if len(dependent.Usage) > 0 || len(dependent.Connections) > 0 ||
-			len(dependent.RunIDs) > 0 {
+		if inUse {
 			return dependent
 		}
 
@@ -231,27 +247,54 @@ func lockConnection(
 	q *sqlcgen.Queries,
 	id uuid.UUID,
 	revision int64,
-) (sqlcgen.Connection, error) {
+	manage bool,
+) (sqlcgen.ListManagedConnectionsRow, error) {
+	var zero sqlcgen.ListManagedConnectionsRow
+
 	if revision <= 0 {
-		return sqlcgen.Connection{}, ErrRevisionRequired
+		return zero, ErrRevisionRequired
 	}
 
-	row, err := q.LockConnectionByID(ctx, pgtype.UUID{Bytes: id, Valid: true})
+	_, err := q.LockConnectionByID(ctx, pgtype.UUID{Bytes: id, Valid: true})
 	if errors.Is(err, pgx.ErrNoRows) {
-		return sqlcgen.Connection{}, ErrNotFound
+		return zero, ErrNotFound
 	}
 
 	if err != nil {
-		return sqlcgen.Connection{}, err
+		return zero, err
 	}
 
-	if row.Revision != revision {
-		return sqlcgen.Connection{}, &RevisionConflictError{
-			Current: row.Revision,
-		}
+	// Отдельный SELECT видит отзыв прав во время ожидания блокировки.
+	row, err := managedConnection(ctx, q, id)
+	if err != nil {
+		return zero, err
+	}
+
+	if row.Mask&4 == 0 || manage && !row.CanManage {
+		return zero, ErrForbidden
+	}
+
+	if row.Connection.Revision != revision {
+		return zero, &RevisionConflictError{Current: row.Connection.Revision}
 	}
 
 	return row, nil
+}
+
+func checkGrafana(ctx context.Context, q *sqlcgen.Queries, name string) error {
+	ok, err := q.CanUseGrafana(
+		ctx,
+		sqlcgen.CanUseGrafanaParams{Actor: connectionActor(ctx), Name: name},
+	)
+	if err != nil {
+		return err
+	}
+
+	if !ok {
+		return ErrNotFound
+	}
+
+	return nil
 }
 
 func prepareConfig(
@@ -262,9 +305,11 @@ func prepareConfig(
 ) (any, error) {
 	// Grafana не может исчезнуть между проверкой ссылки и записью Prometheus.
 	return prepareConnectionInput(input, prior, func(grafana string) error {
-		_, err := q.LockGrafanaForPrometheus(ctx, grafana)
+		if _, err := q.LockGrafanaForPrometheus(ctx, grafana); err != nil {
+			return err
+		}
 
-		return err
+		return checkGrafana(ctx, q, grafana)
 	})
 }
 
@@ -320,6 +365,10 @@ func (s *Service) mutate(
 		Login: caller.Login,
 	}
 	err := db.ExecTx(ctx, s.pool, func(q *sqlcgen.Queries) error {
+		if err := checkEditor(ctx, q); err != nil {
+			return err
+		}
+
 		return operation(NewStore(q, s.source.store.cipher), actor)
 	})
 
@@ -344,7 +393,7 @@ func safeMutationError(err error) error {
 		return invalid
 	}
 
-	for _, known := range []error{ErrNotFound, ErrRevisionRequired, ErrNoSecretsKey, context.Canceled, context.DeadlineExceeded} {
+	for _, known := range []error{ErrForbidden, ErrNotFound, ErrRevisionRequired, ErrNoSecretsKey, context.Canceled, context.DeadlineExceeded} {
 		if errors.Is(err, known) {
 			return known
 		}
@@ -353,7 +402,7 @@ func safeMutationError(err error) error {
 	var dbErr *pgconn.PgError
 
 	if errors.As(err, &dbErr) && dbErr.Code == "23505" &&
-		dbErr.ConstraintName == "connections_kind_name_key" {
+		(dbErr.ConstraintName == "connections_kind_name_key" || dbErr.ConstraintName == "source_access_resource_name_key") {
 		return ErrNameConflict
 	}
 
@@ -399,4 +448,13 @@ func mutationAuditState(detail Detail) map[string]any {
 		"name": detail.Name, "kind": detail.Kind, "revision": detail.Revision,
 		"properties": detail.Properties, "secrets": detail.Secrets,
 	}
+}
+
+func checkEditor(ctx context.Context, q *sqlcgen.Queries) error {
+	_, err := q.LockConnectionEditor(ctx, connectionActor(ctx))
+	if errors.Is(err, pgx.ErrNoRows) {
+		return ErrForbidden
+	}
+
+	return err
 }

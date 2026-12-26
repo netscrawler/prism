@@ -2,15 +2,15 @@ package connection
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"reflect"
+	"slices"
 
+	"prism/internal/audit"
 	"prism/internal/db"
 	"prism/internal/db/sqlcgen"
 
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
@@ -32,6 +32,8 @@ type UsageFinderFactory func(*sqlcgen.Queries) UsageFinder
 
 // Detail содержит свойства для показа и признаки наличия секретов по путям полей.
 type Detail struct {
+	Mask       int32
+	CanManage  bool
 	ID         uuid.UUID
 	Kind       Kind
 	Name       string
@@ -53,9 +55,23 @@ func NewService(
 	return &Service{source: source, pool: pool, usage: usage}
 }
 
+// Pool предоставляет хранилище для управления правами подключений.
+func (s *Service) Pool() TxPool { return s.pool }
+
+func connectionActor(ctx context.Context) pgtype.UUID {
+	a, ok := audit.ActorFrom(ctx)
+
+	return pgtype.UUID{Bytes: a.ID, Valid: ok && a.ID != uuid.Nil}
+}
+
 // Get возвращает подключение по идентификатору и текущие места использования.
 func (s *Service) Get(ctx context.Context, id uuid.UUID) (Detail, error) {
-	entry, err := s.source.entryByID(ctx, id)
+	row, err := managedConnection(ctx, s.source.store.q, id)
+	if err != nil {
+		return Detail{}, err
+	}
+
+	entry, err := s.source.store.decodeEntry(row.Connection)
 	if err != nil {
 		return Detail{}, err
 	}
@@ -68,35 +84,67 @@ func (s *Service) Get(ctx context.Context, id uuid.UUID) (Detail, error) {
 		return Detail{}, fmt.Errorf("find connection usage: %w", err)
 	}
 
-	runs, err := runsUsingConnection(ctx, q, entry.ID)
+	runs, _, err := runsUsingConnection(ctx, q, entry.ID)
 	if err != nil {
 		return Detail{}, err
 	}
 
-	detail := connectionDetail(entry, usage)
+	detail := managedDetail(row, entry, visibleUsages(usage))
 
-	detail.ID = id
 	detail.RunIDs = runs
 
 	return detail, nil
+}
+
+func visibleUsages(items []Usage) []Usage {
+	return slices.DeleteFunc(items, func(u Usage) bool { return u.Hidden })
 }
 
 func runsUsingConnection(
 	ctx context.Context,
 	q *sqlcgen.Queries,
 	id pgtype.UUID,
-) ([]uuid.UUID, error) {
-	rows, err := q.ListRunsUsingConnection(ctx, id)
+) ([]uuid.UUID, bool, error) {
+	rows, err := q.ListRunsUsingConnection(
+		ctx,
+		sqlcgen.ListRunsUsingConnectionParams{
+			Actor:        connectionActor(ctx),
+			ConnectionID: id,
+		},
+	)
 	if err != nil {
-		return nil, fmt.Errorf("find runs using connection: %w", err)
+		return nil, false, fmt.Errorf("find runs using connection: %w", err)
 	}
 
-	runs := make([]uuid.UUID, len(rows))
-	for i, row := range rows {
-		runs[i] = uuid.UUID(row.Bytes)
+	var runs []uuid.UUID
+
+	for _, row := range rows {
+		if row.Visible {
+			runs = append(runs, uuid.UUID(row.ID.Bytes))
+		}
 	}
 
-	return runs, nil
+	return runs, len(rows) > 0, nil
+}
+
+func managedDetail(
+	row sqlcgen.ListManagedConnectionsRow,
+	entry Entry,
+	usage []Usage,
+) Detail {
+	detail := connectionDetail(entry, usage)
+
+	detail.Mask = row.Mask
+	detail.CanManage = row.CanManage
+
+	if !row.LinkAllowed {
+		delete(detail.Properties, "grafana")
+		delete(detail.Properties, "datasource_uid")
+
+		detail.Mask &^= 2
+	}
+
+	return detail
 }
 
 func connectionDetail(entry Entry, usage []Usage) Detail {
@@ -122,20 +170,30 @@ func connectionDetail(entry Entry, usage []Usage) Detail {
 	}
 }
 
-func (s *Source) entryByID(ctx context.Context, id uuid.UUID) (Entry, error) {
-	row, err := s.store.q.GetConnectionByID(
+func managedConnection(
+	ctx context.Context,
+	q *sqlcgen.Queries,
+	id uuid.UUID,
+) (sqlcgen.ListManagedConnectionsRow, error) {
+	rows, err := q.ListManagedConnections(
 		ctx,
-		pgtype.UUID{Bytes: id, Valid: true},
+		sqlcgen.ListManagedConnectionsParams{
+			Actor: connectionActor(ctx),
+			ID:    pgtype.UUID{Bytes: id, Valid: true},
+		},
 	)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return Entry{}, fmt.Errorf("%w: %s", ErrNotFound, id)
-	}
-
 	if err != nil {
-		return Entry{}, fmt.Errorf("get connection %s: %w", id, err)
+		return sqlcgen.ListManagedConnectionsRow{}, fmt.Errorf(
+			"read connection: %w",
+			err,
+		)
 	}
 
-	return s.store.decodeEntry(row)
+	if len(rows) == 0 {
+		return sqlcgen.ListManagedConnectionsRow{}, ErrNotFound
+	}
+
+	return rows[0], nil
 }
 
 func setSecretPresence(

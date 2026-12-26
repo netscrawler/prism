@@ -48,7 +48,7 @@ func NewSecretsHandler(
 
 // List возвращает страницу метаданных и места использования секретов.
 func (h *SecretsHandler) List(w http.ResponseWriter, r *http.Request) {
-	page, herr := httplib.ParsePage(r)
+	page, herr := httplib.ParsePage(r, "mine")
 	if herr != nil {
 		herr.WriteCtx(w, r)
 
@@ -62,11 +62,16 @@ func (h *SecretsHandler) List(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	mine, ok := sourceMine(w, r)
+	if !ok {
+		return
+	}
+
 	details, total, err := h.reader.ListMetadata(
 		r.Context(),
 		page.Q,
 		int64(page.Limit),
-		int64(page.Offset),
+		int64(page.Offset), mine,
 	)
 	if err != nil {
 		h.secretError(r, uuid.Nil, err).WriteCtx(w, r)
@@ -227,6 +232,7 @@ func (h *SecretsHandler) writeDetail(
 
 func secretDTO(detail store.SecretDetails) dto.SecretResponse {
 	return dto.SecretResponse{
+		Actions:   detail.Actions,
 		ID:        uuid.UUID(detail.ID.Bytes),
 		Name:      detail.Name,
 		Host:      detail.Host,
@@ -246,6 +252,10 @@ func secretReportUsages(usages []deps.SecretUsage) []dto.ConnectionUsage {
 	index := make(map[uuid.UUID]int)
 
 	for _, usage := range usages {
+		if !usage.Visible {
+			continue
+		}
+
 		i, exists := index[usage.ReportID]
 		if !exists {
 			i = len(items)
@@ -295,6 +305,10 @@ func (h *SecretsHandler) secretError(
 	); ok {
 		fields := make([]httplib.FieldError, 0, len(mismatch.Usage))
 		for _, usage := range mismatch.Usage {
+			if !usage.Visible {
+				continue
+			}
+
 			fields = append(fields, httplib.FieldError{
 				Path: new("/host"),
 				Code: "secret_host_conflict",
@@ -303,6 +317,13 @@ func (h *SecretsHandler) secretError(
 					usage.Node.ID,
 					usage.ReportID,
 				),
+			})
+		}
+
+		if len(fields) == 0 {
+			fields = append(fields, httplib.FieldError{
+				Path: new("/host"), Code: "secret_host_conflict",
+				Message: "Хост несовместим с подключением в отчёте.",
 			})
 		}
 

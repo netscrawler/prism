@@ -26,13 +26,48 @@ func TestPostgresReportCreateLocksConnectionDependencies(t *testing.T) {
 
 	defer cancel()
 
+	owner, _ := auth.PrincipalFrom(localAccountContext(t, pool, auth.RoleAdmin))
 	_, err := pool.Exec(ctx, `
-		insert into connections(id, name, kind, properties, updated_by_login) values
-		  ($1, 'metrics', 'prometheus', '{"grafana":"dash"}', 'test'),
-		  ($2, 'dash', 'grafana', '{}', 'test')`, uuid.New(), uuid.New())
+		insert into connections(id, name, kind, properties, updated_by_login,updated_by_id) values
+		  ($1, 'metrics', 'prometheus', '{"grafana":"dash"}', 'test',$3),
+		  ($2, 'dash', 'grafana', '{}', 'test',$3)`, uuid.New(), uuid.New(), owner.AccountID)
 	require.NoError(t, err)
 
 	const source = `{"id":"data","component":"src.prometheus","connection":"metrics","properties":{"query":"up"}}`
+
+	_, err = pool.Exec(
+		ctx,
+		"update source_access set everyone_mask=2 where name='metrics'",
+	)
+	require.NoError(t, err)
+
+	input := ReportInput{DSL: writeValidationDSL(source, "")}
+
+	var invalid *ReportValidationError
+
+	denied := func(err error) {
+		t.Helper()
+		require.ErrorAs(t, err, &invalid)
+		require.Len(t, invalid.Result.Fields, 1)
+		require.Equal(t, "connection_not_found", invalid.Result.Fields[0].Code)
+	}
+	denied(NewReportWriter(pool, nil).ValidateCreate(ctx, input))
+
+	actor, _ := auth.PrincipalFrom(ctx)
+	q := sqlcgen.New(pool)
+	available, err := q.ListConnectionNames(ctx, accessUUID(actor.AccountID))
+	require.NoError(t, err)
+	require.Empty(t, available)
+
+	_, err = pool.Exec(
+		ctx,
+		"update source_access set everyone_mask=2 where name='dash'",
+	)
+	require.NoError(t, err)
+
+	available, err = q.ListConnectionNames(ctx, accessUUID(actor.AccountID))
+	require.NoError(t, err)
+	require.Len(t, available, 2)
 
 	// Внешняя транзакция удерживает блокировки после возврата Create.
 	tx, err := pool.Begin(ctx)
@@ -42,8 +77,6 @@ func TestPostgresReportCreateLocksConnectionDependencies(t *testing.T) {
 
 	writer := NewReportWriter(tx, nil)
 	mismatch := strings.Replace(source, "metrics", "dash", 1)
-
-	var invalid *ReportValidationError
 
 	_, err = writer.Create(
 		ctx,
@@ -76,7 +109,6 @@ func TestPostgresReportCreateLocksConnectionDependencies(t *testing.T) {
 
 	require.NoError(t, tx.Commit(ctx))
 
-	q := sqlcgen.New(pool)
 	row, err := q.GetReportRowByID(ctx, created.ID)
 	require.NoError(t, err)
 	require.False(t, row.Active)
@@ -88,4 +120,35 @@ func TestPostgresReportCreateLocksConnectionDependencies(t *testing.T) {
 	require.Len(t, usages, 1)
 	require.Equal(t, "report", usages[0].ReportName)
 	require.Equal(t, []string{"data"}, usages[0].NodeIDs)
+
+	revoke, err := pool.Begin(ctx)
+	require.NoError(t, err)
+
+	defer func() { _ = revoke.Rollback(ctx) }()
+
+	_, err = revoke.Exec(
+		ctx,
+		"select id from connections where name='dash' for update",
+	)
+	require.NoError(t, err)
+
+	_, err = revoke.Exec(
+		ctx,
+		"update source_access set everyone_mask=0 where name='dash'",
+	)
+	require.NoError(t, err)
+
+	pending := make(chan error, 1)
+	go func() { pending <- NewReportWriter(pool, nil).ValidateCreate(ctx, input) }()
+
+	require.Eventually(t, func() bool {
+		var blocked bool
+
+		e := pool.QueryRow(ctx, `select exists(select from pg_stat_activity where $1=any(pg_blocking_pids(pid)))`, revoke.Conn().PgConn().PID()).
+			Scan(&blocked)
+
+		return e == nil && blocked
+	}, 2*time.Second, 10*time.Millisecond)
+	require.NoError(t, revoke.Commit(ctx))
+	denied(<-pending)
 }

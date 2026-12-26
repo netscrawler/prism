@@ -13,6 +13,7 @@ import (
 
 // SecretUsage описывает узел src.http, включая узлы архивных отчётов.
 type SecretUsage struct {
+	Visible    bool
 	ReportID   uuid.UUID
 	ReportName string
 	Archived   bool
@@ -36,6 +37,7 @@ func SecretUsages(
 	usages := make(map[string][]SecretUsage)
 	for _, row := range rows {
 		usage := SecretUsage{
+			Visible:    row.Visible,
 			ReportID:   uuid.UUID(row.ID.Bytes),
 			ReportName: row.Name,
 			Archived:   row.Archived,

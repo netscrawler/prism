@@ -108,8 +108,8 @@ export function Connection({
                   {connection} · недоступно
                 </option>
               )}
-              {choices.map(({ name, kind }) => (
-                <option key={name} value={name}>
+              {choices.map(({ id, name, kind }) => (
+                <option key={id ?? name} value={name}>
                   {name} · {kind}
                 </option>
               ))}
@@ -126,6 +126,7 @@ export function Connection({
       {http && (
         <Secret
           names={dictionaries.secrets}
+          ids={dictionaries.secret_ids}
           compatible={
             !direct &&
             connection &&
@@ -162,12 +163,14 @@ export function Connection({
 
 function Secret({
   names,
+  ids,
   compatible,
   target,
   secret,
   onChange,
 }: {
   names: string[];
+  ids: EditorDictionaries['secret_ids'];
   compatible?: string[];
   target: ReturnType<typeof targetHost>;
   secret: string;
@@ -186,6 +189,10 @@ function Secret({
   const choices: { name: string; host?: string }[] = target
     ? metadata.filter((s) => allowed.has(s.name) && matchesHost(s.host, target))
     : (compatible ?? []).filter((name) => allowed.has(name)).map((name) => ({ name }));
+  if (target && data && !error) {
+    const visible = new Set(data.map((row) => row.name));
+    for (const name of names) if (!visible.has(name)) choices.push({ name });
+  }
   const missing = !!secret && !choices.some((s) => s.name === secret);
   return (
     <>
@@ -206,9 +213,9 @@ function Secret({
             </option>
           )}
           {choices.map(({ name, host }) => (
-            <option key={name} value={name}>
+            <option key={ids?.[name] ?? name} value={name}>
               {name}
-              {host && ' · ' + host}
+              {host ? ' · ' + host : target && ' · хост проверит сервер'}
             </option>
           ))}
         </select>

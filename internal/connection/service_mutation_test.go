@@ -107,7 +107,7 @@ func TestServiceDeleteOfConnectionUsedByArchivedReport(t *testing.T) {
 	pool.ExpectBegin()
 	expectMutationLock(pool, pgtype.UUID{Bytes: id, Valid: true}, nil)
 	pool.ExpectQuery("ListRunsUsingConnection").
-		WithArgs(pgtype.UUID{Bytes: id, Valid: true}).
+		WithArgs(pgxmock.AnyArg(), pgtype.UUID{Bytes: id, Valid: true}).
 		WillReturnRows(pgxmock.NewRows([]string{"id"}))
 	pool.ExpectRollback()
 
@@ -145,7 +145,7 @@ func TestServiceRollsBackOnAuditFailureAndRedactsError(t *testing.T) {
 	pool.ExpectBegin()
 	expectMutationLock(pool, arg, nil)
 	pool.ExpectQuery("ListRunsUsingConnection").
-		WithArgs(arg).
+		WithArgs(pgxmock.AnyArg(), arg).
 		WillReturnRows(pgxmock.NewRows([]string{"id"}))
 	pool.ExpectExec("DeleteConnection").WithArgs(arg).
 		WillReturnResult(pgxmock.NewResult("DELETE", 1))
@@ -162,7 +162,7 @@ func TestServiceRollsBackOnAuditFailureAndRedactsError(t *testing.T) {
 	require.NoError(t, pool.ExpectationsWereMet())
 }
 
-func TestMutationKeepsOmittedNestedSecret(t *testing.T) {
+func TestMutationRequiresFreshCredentials(t *testing.T) {
 	t.Parallel()
 
 	previous := PrometheusConfig{
@@ -175,12 +175,36 @@ func TestMutationKeepsOmittedNestedSecret(t *testing.T) {
 			"url": json.RawMessage(`"https://other.example"`),
 		},
 	}
+	_, err := input.config(previous)
+	require.ErrorIs(t, err, ErrInvalidMutation)
+
+	input.Properties["url"] = json.RawMessage(`"https://prom.example"`)
+	input.Properties["basic_auth"] = json.RawMessage(`{"user":"reader"}`)
+
 	cfg, err := input.config(previous)
 	require.NoError(t, err)
-	require.Equal(t, PrometheusConfig{
-		URL:       "https://other.example",
-		BasicAuth: &PrometheusBasicAuth{Password: "password"},
-	}, cfg)
+	require.Equal(t, previous, cfg)
+
+	for _, tc := range []struct {
+		kind  Kind
+		prior any
+		patch string
+	}{
+		{HTTP, HTTPConfig{BaseURL: "https://a", Auth: "bearer", Token: "old"}, `{"base_url":"https://a:444","auth":"bearer"}`},
+		{HTTP, HTTPConfig{BaseURL: "https://a", Auth: "bearer", Token: "old"}, `{"base_url":"https://a","auth":"bearer","headers":{"Host":"b"}}`},
+		{HTTP, HTTPConfig{BaseURL: "https://a", Auth: "basic", User: "old", Password: "old"}, `{"base_url":"https://a","auth":"basic","user":"new"}`},
+		{Jira, JiraConfig{JiraHost: "https://a", AuthToken: "old"}, `{"JiraHost":"http://a"}`},
+		{Grafana, GrafanaConfig{URL: "https://a", Token: "old"}, `{"url":"https://a/path"}`},
+		{Zabbix, ZabbixConfig{URL: "https://a", Token: "old"}, `{"url":"https://b"}`},
+		{Prometheus, previous, `{"url":"https://prom.example","basic_auth":{"user":"other"}}`},
+		{Prometheus, PrometheusConfig{Grafana: "g", DatasourceUID: "d", BearerToken: "old"}, `{"grafana":"g","datasource_uid":"other"}`},
+	} {
+		in := WriteInput{Kind: tc.kind}
+		require.NoError(t, json.Unmarshal([]byte(tc.patch), &in.Properties))
+
+		_, err := in.config(tc.prior)
+		require.ErrorIs(t, err, ErrInvalidMutation, tc.patch)
+	}
 }
 
 type mutationBytes func([]byte)
@@ -253,6 +277,9 @@ func expectMutationLock(
 	id pgtype.UUID,
 	ciphertext []byte,
 ) {
+	pool.ExpectQuery("LockConnectionEditor").
+		WithArgs(pgxmock.AnyArg()).
+		WillReturnRows(pgxmock.NewRows([]string{"id"}).AddRow(pgtype.UUID{}))
 	pool.ExpectQuery("LockConnectionByID").WithArgs(id).
 		WillReturnRows(pgxmock.NewRows([]string{
 			"id",
@@ -265,4 +292,21 @@ func expectMutationLock(
 			"updated_by_id",
 			"updated_by_login",
 		}).AddRow(id, "metrics", string(Postgres), []byte("{}"), ciphertext, int64(4), pgtype.Timestamptz{}, pgtype.UUID{}, "admin"))
+
+	pool.ExpectQuery("ListManagedConnections").
+		WithArgs(pgxmock.AnyArg(), id, "", false).
+		WillReturnRows(pgxmock.NewRows([]string{
+			"id",
+			"name",
+			"kind",
+			"properties",
+			"secrets",
+			"revision",
+			"updated_at",
+			"updated_by_id",
+			"updated_by_login",
+			"mask",
+			"can_manage",
+			"link_allowed",
+		}).AddRow(id, "metrics", string(Postgres), []byte("{}"), ciphertext, int64(4), pgtype.Timestamptz{}, pgtype.UUID{}, "admin", int32(7), true, true))
 }

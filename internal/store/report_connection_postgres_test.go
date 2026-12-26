@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"prism/internal/audit"
+	"prism/internal/auth"
 	"prism/internal/connection"
 	"prism/internal/db/sqlcgen"
 	"prism/internal/deps"
@@ -28,6 +29,26 @@ func postgresReportPool(t *testing.T) *pgxpool.Pool {
 	return testpostgres.NewPool(t, "../../migrations/init.sql")
 }
 
+func connectionAdmin(t *testing.T, pool *pgxpool.Pool) audit.Actor {
+	t.Helper()
+
+	actor := audit.Actor{
+		ID:     uuid.New(),
+		Login:  "integration-test",
+		Method: audit.MethodSession,
+	}
+	_, err := pool.Exec(
+		t.Context(),
+		`insert into accounts(id,login,display_name,source,role,password_hash)
+        values($1,$2,'test','local','admin','unused')`,
+		actor.ID,
+		actor.Login,
+	)
+	require.NoError(t, err)
+
+	return actor
+}
+
 func TestPostgresConnectionDeleteWaitsForArchivedReference(t *testing.T) {
 	t.Parallel()
 
@@ -36,9 +57,17 @@ func TestPostgresConnectionDeleteWaitsForArchivedReference(t *testing.T) {
 
 	defer cancel()
 
-	ctx = audit.WithActor(ctx, audit.Actor{
-		Login: "integration-test", Method: audit.MethodSession,
-	})
+	admin := connectionAdmin(t, pool)
+
+	ctx = audit.WithActor(ctx, admin)
+	ctx = auth.WithPrincipal(
+		ctx,
+		auth.Principal{
+			AccountID: admin.ID,
+			Login:     admin.Login,
+			Role:      auth.RoleAdmin,
+		},
+	)
 
 	q := sqlcgen.New(pool)
 	id, err := connection.NewStore(q, nil).Insert(
@@ -59,7 +88,7 @@ func TestPostgresConnectionDeleteWaitsForArchivedReference(t *testing.T) {
 	reportQueries := q.WithTx(write)
 	require.NoError(t, lockNodeConnection(ctx, reportQueries, dsl.Node{
 		Component: "src.http", Connection: "billing",
-	}))
+	}, admin.ID))
 
 	raw := strings.Replace(testReportDSL, `"component": "src.http"`,
 		`"component": "src.http", "connection": "billing"`, 1)
@@ -122,9 +151,7 @@ func TestPostgresConnectionCRUDPreservesSecretAndRecordsAudit(
 	const dsn = "postgres://reader:fixture-password@example.test/report"
 
 	pool := postgresReportPool(t)
-	ctx := audit.WithActor(t.Context(), audit.Actor{
-		Login: "integration-test", Method: audit.MethodSession,
-	})
+	ctx := audit.WithActor(t.Context(), connectionAdmin(t, pool))
 	q := sqlcgen.New(pool)
 	key := base64.StdEncoding.EncodeToString(make([]byte, 32))
 	cipher, err := secret.NewCipher(key)

@@ -412,6 +412,10 @@ func TestGroupsDelete(t *testing.T) {
 			WillReturnResult(pgxmock.NewResult("SELECT", 1))
 		pool.ExpectExec(bumpReportsSQL).WithArgs(pgID(grpID)).
 			WillReturnResult(pgxmock.NewResult("UPDATE", 1))
+		pool.ExpectExec("BumpSourceAccessForGroup").
+			WithArgs(pgID(grpID)).
+			WillReturnResult(pgxmock.NewResult("UPDATE", 1))
+
 		pool.ExpectExec("BumpScriptAccessForGroup").
 			WithArgs(pgID(grpID)).
 			WillReturnResult(pgxmock.NewResult("UPDATE", 1))

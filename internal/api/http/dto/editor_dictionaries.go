@@ -5,14 +5,18 @@ import (
 	"prism/internal/connection"
 	"prism/internal/export/layout"
 	"prism/internal/models"
+
+	"github.com/google/uuid"
 )
 
 type EditorConnection struct {
-	Name string `json:"name"`
-	Kind string `json:"kind"`
+	ID   uuid.UUID `json:"id"`
+	Name string    `json:"name"`
+	Kind string    `json:"kind"`
 }
 
 type EditorDictionaries struct {
+	SecretIDs         map[string]uuid.UUID                  `json:"secret_ids"`
 	HTTPSecrets       map[string][]string                   `json:"http_secrets"`
 	BlockFormats      map[layout.BlockType][]layout.Format  `json:"block_formats"`
 	Palette           []layout.PaletteColor                 `json:"palette"`

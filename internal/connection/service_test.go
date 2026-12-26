@@ -11,7 +11,6 @@ import (
 	"prism/internal/pkg/secret"
 
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/pashagolub/pgxmock/v4"
 	"github.com/stretchr/testify/require"
@@ -52,12 +51,26 @@ func readService(
 	)
 	require.NoError(t, err)
 
-	pool.ExpectQuery("GetConnectionByID").WithArgs(cfg.ID).
+	pool.ExpectQuery("ListManagedConnections").
+		WithArgs(pgxmock.AnyArg(), cfg.ID, "", false).
 		WillReturnRows(pgxmock.NewRows([]string{
-			"id", "name", "kind", "properties", "secrets", "revision",
-			"updated_at", "updated_by_id", "updated_by_login",
+			"id",
+			"name",
+			"kind",
+			"properties",
+			"secrets",
+			"revision",
+			"updated_at",
+			"updated_by_id",
+			"updated_by_login",
+			"mask",
+			"can_manage",
+			"link_allowed",
 		}).AddRow(cfg.ID, cfg.Name, string(cfg.Kind), properties, ciphertext,
-			int64(1), pgtype.Timestamptz{}, pgtype.UUID{}, "admin"))
+			int64(
+				1,
+			), pgtype.Timestamptz{}, pgtype.UUID{}, "admin", int32(7), true, true),
+		)
 
 	service := NewService(
 		&Source{store: store},
@@ -106,7 +119,7 @@ func TestServiceGetReturnsUsageAndOnlySecretPresence(t *testing.T) {
 	service, pool := readService(t, entry, finder)
 
 	pool.ExpectQuery("ListRunsUsingConnection").
-		WithArgs(entry.ID).
+		WithArgs(pgxmock.AnyArg(), entry.ID).
 		WillReturnRows(pgxmock.NewRows([]string{"id"}))
 
 	detail, err := service.Get(t.Context(), id)
@@ -125,9 +138,9 @@ func TestServiceGetReturnsUsageAndOnlySecretPresence(t *testing.T) {
 		detail.Properties["basic_auth"],
 	)
 
-	pool.ExpectQuery("GetConnectionByID").
-		WithArgs(entry.ID).
-		WillReturnError(pgx.ErrNoRows)
+	pool.ExpectQuery("ListManagedConnections").
+		WithArgs(pgxmock.AnyArg(), entry.ID, "", false).
+		WillReturnRows(pgxmock.NewRows([]string{"id"}))
 
 	_, err = service.Get(t.Context(), id)
 	require.ErrorIs(t, err, ErrNotFound)

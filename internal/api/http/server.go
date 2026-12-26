@@ -379,7 +379,7 @@ func registerEditorRoutes(
 	r.Post(
 		"/editor/postgres/completions",
 		auth.PermEditorContractsRead,
-		handlers.CompletePostgres(
+		webDeps.EditorContracts.CompletePostgres(
 			webDeps.Sources,
 			maxBody,
 			log,
@@ -413,6 +413,8 @@ func registerConnectionRoutes(
 
 	r.Get(list, auth.PermConnectionsRead, h.List)
 	r.Get(detail, auth.PermConnectionsRead, h.Get)
+	r.Get(detail+"/access", auth.PermConnectionsManage, h.Access)
+	r.Put(detail+"/access", auth.PermConnectionsManage, h.Access)
 	r.Post(list, auth.PermConnectionsManage, h.Create)
 	r.Post(list+"/test", auth.PermConnectionsManage, h.TestUnsaved)
 	r.Post(detail+"/test", auth.PermConnectionsManage, h.TestSaved)
@@ -425,6 +427,8 @@ func registerSecretRoutes(r *common.PermRouter, h *handlers.SecretsHandler) {
 
 	r.Get(list, auth.PermSecretsRead, h.List)
 	r.Get(detail, auth.PermSecretsRead, h.Get)
+	r.Get(detail+"/access", auth.PermSecretsManage, h.Access)
+	r.Put(detail+"/access", auth.PermSecretsManage, h.Access)
 	r.Post(list, auth.PermSecretsManage, h.Create)
 	r.Put(detail, auth.PermSecretsManage, h.Update)
 	r.Delete(detail, auth.PermSecretsManage, h.Delete)

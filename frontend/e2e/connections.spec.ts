@@ -56,7 +56,7 @@ async function session(page: Page, role = 'admin') {
     r.fulfill({
       json: {
         connections: [{ name: 'graf', kind: 'grafana' }],
-        connection_schemas: role === 'admin' ? schemas : undefined,
+        connection_schemas: role !== 'viewer' ? schemas : undefined,
         export_formats: [],
         block_formats: {},
         palette: [],
@@ -117,6 +117,7 @@ const existing = {
   name: 'monitor',
   revision: 1,
   source: 'db',
+  actions: { view: true, use: true, edit: true, manage: true },
   properties: { url: 'https://monitor.example' },
   secrets: { token: true },
   usages: [usage],
@@ -185,7 +186,7 @@ test('@R03 поздний ответ карточки после понижен�
   await page.goto('/connections');
   await page.getByRole('link', { name: 'monitor' }).click();
   await expect.poll(() => delayed).toBeTruthy();
-  await session(page, 'editor');
+  await session(page, 'viewer');
   const requests: string[] = [];
   page.on('request', (req) => {
     if (req.url().includes(api)) requests.push(req.url());
@@ -233,10 +234,11 @@ for (const [kind, property, value, key] of cases) {
         kind,
         name,
         source: 'db',
+        actions: { view: true, use: true, edit: true, manage: true },
         revision: 0,
         properties: { [property]: value },
         secrets: key ? { [key]: true } : {},
-        usages: [],
+        usages: [] as (typeof usage)[],
       };
       const headers = () => ({ ETag: '"connection:' + id + ':' + record.revision + '"' });
       const draft = { kind, name, properties: { [property]: value } };
@@ -266,6 +268,7 @@ for (const [kind, property, value, key] of cases) {
         if (req.method() === 'PUT') {
           record.revision++;
           record.properties = req.postDataJSON().properties;
+          record.usages = [usage];
           return r.fulfill({ json: { ...record, affected_reports: [usage] }, headers: headers() });
         }
         if (inUse)
@@ -309,11 +312,19 @@ for (const [kind, property, value, key] of cases) {
       expect(record.revision).toBe(1);
       const next = typeof value === 'number' ? value + 1 : value + '/updated';
       await field(page, property).fill(String(next));
+      const replace = key && typeof value === 'string';
+      if (replace) {
+        await button(page, 'Сохранить').click();
+        await expect(page.getByText(/Назначение изменилось/)).toBeVisible();
+        expect(writes).toHaveLength(3);
+        await field(page, 'action.' + key).selectOption('replace');
+        await field(page, key).fill('fresh');
+      }
       await button(page, 'Сохранить').click();
       await expect(page.locator('main')).toContainText('Ревизия 2');
       await expect(page.locator('main')).toContainText('Продажи');
       expect(record.properties[property]).toBe(next);
-      expect(writes[3]?.postDataJSON().secrets ?? {}).toEqual({});
+      expect(writes[3]?.postDataJSON().secrets ?? {}).toEqual(replace ? { [key]: 'fresh' } : {});
       await remove(page);
       await expect(page.locator('a[href="/runs/' + runID + '"]')).toBeVisible();
       await expect(page.getByText('Показаны не все зависимости.')).toBeVisible();
@@ -458,6 +469,7 @@ for (const [status, error] of [
     const matches: string[] = [];
     let delayed: Route | undefined;
     const server = structuredClone(existing);
+    server.secrets.token = false;
     await page.route('**' + api + '/' + id, (r) => {
       const req = r.request();
       if (status === 409 && req.method() === 'GET' && matches.length === 1 && !delayed) {
@@ -593,9 +605,14 @@ test('@G03 № 162 перенос вложенного секрета и све�
   await expect(field(page, 'timeout')).toHaveValue('3');
   await expect(field(page, 'action.basic_auth.password')).toHaveValue('keep');
   await save.click();
+  await expect(page.getByText(/Назначение изменилось/)).toBeVisible();
+  expect(writes).toHaveLength(2);
+  await field(page, 'action.basic_auth.password').selectOption('replace');
+  await field(page, 'basic_auth.password').fill('fresh');
+  await save.click();
   await expect(apply).toBeVisible();
   expect(writes[2]?.headers()['if-match']).toBe('"v3"');
-  expect(writes[2]?.postDataJSON().secrets ?? {}).toEqual({});
+  expect(writes[2]?.postDataJSON().secrets).toEqual({ 'basic_auth.password': 'fresh' });
   await button(page, 'Отказаться от своих правок').click();
   await button(page, 'Подтвердить отказ').click();
   await expect(field(page, 'url')).toHaveValue(existing.properties.url);
@@ -705,7 +722,10 @@ test('@F32 после сбоя чтения за успешной записью
     reads++;
     if (reads === 2) return r.fulfill({ status: 500, json: { error: 'internal_error' } });
     return r.fulfill({
-      json: reads === 1 ? existing : { ...existing, revision: 3, properties: fresh },
+      json:
+        reads === 1
+          ? { ...existing, secrets: { token: false } }
+          : { ...existing, revision: 3, properties: fresh },
       headers: { ETag: '"v' + reads + '"' },
     });
   });
@@ -726,7 +746,7 @@ test('@F32 @R03 смена роли закрывает карточку и се�
   await page.goto(card);
   await field(page, 'action.token').selectOption('replace');
   await field(page, 'token').fill(token);
-  await session(page, 'editor');
+  await session(page, 'viewer');
   await page.evaluate(() => window.dispatchEvent(new Event('focus')));
   await expect(page).toHaveURL('/reports');
   await expect(page.getByText('Нет доступных отчётов.')).toBeVisible();
@@ -975,3 +995,58 @@ for (const path of ['/connections/new', card]) {
     }
   });
 }
+
+test('@G11 отзыв вложенной Grafana и отчёта скрывает старый ввод, ссылки и сравнение', async ({
+  page,
+}) => {
+  await session(page, 'editor');
+  let revision = 1;
+  let attached = true;
+  const path = '**' + api + '/' + id;
+  await page.route(path, (r) => {
+    if (r.request().method() === 'PUT') revision++;
+    return r.fulfill({
+      headers: { ETag: '"v' + revision + '"' },
+      json: {
+        ...existing,
+        revision,
+        kind: 'prometheus',
+        run_ids: [],
+        actions: { ...existing.actions, use: attached },
+        properties: attached
+          ? { grafana: 'graf', datasource_uid: 'old-uid', timeout: 3 }
+          : { timeout: 3 },
+        usages: attached ? [usage] : [],
+        affected_reports: [usage],
+        secrets: { bearer_token: false },
+      },
+    });
+  });
+  await page.goto(card);
+  await field(page, 'timeout').fill('4');
+  await button(page, 'Сохранить').click();
+  await expect(page.getByText('Подключение сохранено.')).toBeVisible();
+  await expect(page.locator('main')).toContainText('Продажи');
+  await field(page, 'datasource_uid').fill('draft-uid');
+  attached = false;
+  revision++;
+  await page.route('**/api/v1/dictionaries', (r) =>
+    r.fulfill({ json: { connections: [], connection_schemas: schemas } }),
+  );
+  const refresh = page.waitForResponse(path);
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await refresh;
+  await expect(field(page, 'datasource_uid')).toHaveValue('');
+  await expect(field(page, 'grafana')).toHaveValue('');
+  await expect(page.getByText('Сравните изменения')).toHaveCount(0);
+  await expect(page.locator('main')).not.toContainText('Продажи');
+  await expect(page.locator('a[href*="' + reportID + '"]')).toHaveCount(0);
+  await expect(button(page, 'Проверить сохранённое')).toHaveCount(0);
+  await field(page, 'url').fill(host);
+  revision++;
+  const changed = page.waitForResponse(path);
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await changed;
+  await expect(page.getByText('Сравните изменения')).toBeVisible();
+  await expect(button(page, 'Сохранить')).toBeDisabled();
+});

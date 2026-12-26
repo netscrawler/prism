@@ -26,7 +26,7 @@ import {
 } from '../api/scripts';
 
 import history from './ScriptVersions.module.css';
-import { ScriptAccess } from './ScriptAccess';
+import { ResourceAccess } from '../../../widgets/resource-access';
 import { ScriptVersions } from './ScriptVersions';
 
 const fieldLabels = new Map([
@@ -317,7 +317,8 @@ function ScriptCard({ id, unavailable }: { id: string; unavailable: (value: bool
       {success && !concealed && <p role="status">{success}</p>}
       {accessOpen && (manage || !detail.data) && (
         <div hidden={concealed}>
-          <ScriptAccess
+          <ResourceAccess
+            resource="script"
             name={script?.name ?? ''}
             id={id}
             active={active}

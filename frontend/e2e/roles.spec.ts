@@ -148,7 +148,7 @@ for (const [role, permissions] of roles) {
       'Отчёты',
       'Запуски',
       ...(edit ? ['HTTP-секреты'] : []),
-      ...(admin ? ['Подключения'] : []),
+      ...(edit ? ['Подключения'] : []),
       ...(edit ? ['Получатели', 'Чаты', 'Расписания', 'Оповещения'] : []),
     ]);
     await expect(menu.getByRole('button', { name: 'Выйти' })).toHaveCount(0);
@@ -187,13 +187,13 @@ for (const [role, permissions] of roles) {
     await page.keyboard.press('Escape');
     await expect(page.getByRole('link', { name: 'Создать отчёт' })).toHaveCount(edit ? 1 : 0);
 
-    if (!admin) {
+    if (!edit) {
       for (const path of ['/connections', '/connections/new', '/connections/' + id]) {
         await page.goto(path);
         await expect(page).toHaveURL('/reports');
         await expect(empty).toBeVisible();
         await expect(page.getByRole('alert')).toContainText(
-          'Управлять подключениями может только администратор.',
+          'Подключения доступны редакторам и администраторам.',
         );
       }
       expect(requests).toEqual([]);

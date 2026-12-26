@@ -18,9 +18,7 @@ func TestPostgresSavedCheckKeepsConnectionRevision(t *testing.T) {
 	t.Parallel()
 
 	pool := postgresReportPool(t)
-	ctx := audit.WithActor(t.Context(), audit.Actor{
-		Login: "integration-test", Method: audit.MethodSession,
-	})
+	ctx := audit.WithActor(t.Context(), connectionAdmin(t, pool))
 	q := sqlcgen.New(pool)
 	remote := httptest.NewServer(
 		http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {

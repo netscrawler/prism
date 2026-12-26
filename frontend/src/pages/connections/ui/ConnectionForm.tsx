@@ -61,6 +61,16 @@ const labels: Record<string, string> = {
   headers: 'Открытые заголовки HTTP',
 };
 
+const destination = new Set([
+  ...urlFields,
+  'auth',
+  'auth_header',
+  'headers',
+  'user',
+  'basic_auth.user',
+  'grafana',
+  'datasource_uid',
+]);
 const fieldOrder = Object.keys(labels);
 
 const defaults: Record<string, string> = {
@@ -382,6 +392,25 @@ export function ConnectionForm({
           setError(result.error);
           focus(result.error.path);
           return;
+        }
+        if (connection && !test) {
+          const changedDestination = controls.some((field) => {
+            if (field.secret || !destination.has(field.path)) return false;
+            const { before, local } = values(form, field);
+            return before !== local;
+          });
+          const kept = Object.keys(secrets).find(
+            (key) => secrets[key] && !Object.hasOwn(result.body.secrets ?? {}, key),
+          );
+          if (changedDestination && kept) {
+            setError({
+              path: kept,
+              message:
+                'Назначение изменилось. Замените секрет или очистите его, если это разрешено.',
+            });
+            focus(kept);
+            return;
+          }
         }
         onSubmit(result.body, test);
       }}

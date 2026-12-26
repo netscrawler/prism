@@ -81,7 +81,8 @@ func TestPostgresSecrets(t *testing.T) {
 	}
 
 	request := `{"name":"Billing","host":" EXAMPLE.TEST ","value":"` + initial + `"}`
-	editor.call(t, http.MethodPost, endpoint, request, "", http.StatusForbidden)
+
+	editor.actor.Method = audit.MethodSession
 
 	for _, host := range []string{" ", "https://example.test", "example.test/api"} {
 		bad := `{"name":"Billing","host":"` + host + `","value":"` + initial + `"}`
@@ -143,9 +144,65 @@ func TestPostgresSecrets(t *testing.T) {
 	`, archivedID)
 	require.NoError(t, err)
 
+	access := target + "/access"
+	hiddenSecret := editor.call(
+		t,
+		http.MethodGet,
+		target,
+		"",
+		"",
+		http.StatusNotFound,
+	)
+	require.Empty(t, hiddenSecret.Header().Get(httplib.HeaderETag))
+	editor.call(t, http.MethodGet, access, "", "", http.StatusNotFound)
+
+	readAccess := admin.call(t, http.MethodGet, access, "", "", http.StatusOK)
+	accessTag := readAccess.Header().Get(httplib.HeaderETag)
+	assignment := `{"owner_id":"` + adminID.String() + `","owner":{"view":true,"edit":true,"use":true},"groups":{"view":false,"edit":false,"use":false},"everyone":{"view":true,"edit":true,"use":false},"group_ids":[]}`
+	admin.call(
+		t,
+		http.MethodPut,
+		access,
+		assignment,
+		accessTag,
+		http.StatusNoContent,
+	)
+	admin.call(
+		t,
+		http.MethodPut,
+		access,
+		assignment,
+		accessTag,
+		http.StatusConflict,
+	)
+
+	mine := editor.call(
+		t,
+		http.MethodGet,
+		endpoint+"?mine=true",
+		"",
+		"",
+		http.StatusOK,
+	)
+	require.JSONEq(t, `{"items":[],"total":0}`, mine.Body.String())
+	editor.call(t, http.MethodGet, access, "", "", http.StatusForbidden)
+
 	hidden := editor.call(t, http.MethodGet, target, "", "", http.StatusOK)
 	require.NotContains(t, hidden.Body.String(), "billing-http")
 	require.NotContains(t, hidden.Body.String(), archivedID.String())
+
+	rejectedHost := editor.call(
+		t,
+		http.MethodPut,
+		target,
+		`{"host":"other.example.test","value":"new"}`,
+		etag,
+		http.StatusUnprocessableEntity,
+	)
+	require.Contains(t, rejectedHost.Body.String(), `"path":"/host"`)
+	require.Contains(t, rejectedHost.Body.String(), "secret_host_conflict")
+	require.NotContains(t, rejectedHost.Body.String(), "billing-http")
+	require.NotContains(t, rejectedHost.Body.String(), archivedID.String())
 
 	_, err = pool.Exec(
 		ctx,
@@ -317,9 +374,105 @@ func TestPostgresSecrets(t *testing.T) {
 		from audit_events
 	`, id).Scan(&changes, &details)
 	require.NoError(t, err)
-	require.Equal(t, 4, changes)
+	require.Equal(t, 5, changes)
+	editor.call(t, http.MethodPost, endpoint, request, "", http.StatusConflict)
+
+	own := editor.call(
+		t,
+		http.MethodPost,
+		endpoint,
+		strings.Replace(request, "Billing", "Private", 1),
+		"",
+		http.StatusCreated,
+	)
+	require.Contains(t, own.Body.String(), `"manage":true`)
+
+	checkSecretTransfer(t, editor, admin, own.Header().Get(httplib.Location))
 
 	for _, sensitive := range []string{initial, replaced, encrypted, `"value"`, `"hash"`} {
 		require.NotContains(t, details, sensitive)
 	}
+}
+
+func checkSecretTransfer(
+	t *testing.T,
+	owner, admin sharedEntityFixture,
+	path string,
+) {
+	t.Helper()
+
+	ctx := t.Context()
+	member, group := uuid.New(), uuid.New()
+	_, err := owner.pool.Exec(
+		ctx,
+		`insert into accounts(id,login,display_name,source,role,password_hash)
+ values ($1,'other','Other','local','editor','unused')`,
+		member,
+	)
+	require.NoError(t, err)
+
+	_, err = owner.pool.Exec(
+		ctx,
+		"insert into access_groups(id,name,name_norm) values ($1,'Test','test')",
+		group,
+	)
+	require.NoError(t, err)
+
+	_, err = owner.pool.Exec(
+		ctx,
+		"insert into account_groups values ($1,$2)",
+		member,
+		group,
+	)
+	require.NoError(t, err)
+
+	other := owner
+
+	other.actor = auth.Principal{
+		AccountID: member,
+		Login:     "other",
+		Role:      auth.RoleEditor,
+		Method:    audit.MethodToken,
+	}
+
+	access := path + "/access"
+	set := func(id uuid.UUID, groups string) {
+		t.Helper()
+
+		read := owner.call(t, http.MethodGet, access, "", "", http.StatusOK)
+		body := `{"owner_id":"` + id.String() + `","owner":{"view":true,"edit":true,"use":true},
+ "groups":{"view":false,"edit":false,"use":true},"everyone":{"view":false,"edit":false,"use":false},
+ "group_ids":[` + groups + `]}`
+		owner.call(
+			t,
+			http.MethodPut,
+			access,
+			body,
+			read.Header().Get(httplib.HeaderETag),
+			http.StatusNoContent,
+		)
+	}
+	mask := func(want int) {
+		t.Helper()
+
+		var got int
+
+		require.NoError(
+			t,
+			owner.pool.QueryRow(ctx, `select source_permissions(id,$1) from secrets where name='Private'`, member).
+				Scan(&got),
+		)
+		require.Equal(t, want, got)
+	}
+	mask(0)
+	set(owner.actor.AccountID, `"`+group.String()+`"`)
+	mask(2)
+	other.call(t, http.MethodGet, path, "", "", http.StatusNotFound)
+	set(owner.actor.AccountID, "")
+	mask(0)
+	set(member, "")
+	mask(7)
+	owner.call(t, http.MethodGet, path, "", "", http.StatusNotFound)
+	other.call(t, http.MethodGet, access, "", "", http.StatusOK)
+	admin.call(t, http.MethodGet, access, "", "", http.StatusOK)
 }

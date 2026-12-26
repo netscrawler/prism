@@ -40,6 +40,7 @@ const report = '00000000-0000-4000-8000-000000000003';
 const run = '00000000-0000-4000-8000-000000000004';
 const marker = 'fixture-private-33';
 const secret = {
+  actions: { view: true, use: true, edit: true, manage: true },
   id,
   name: 'tracker',
   host: 'api.example:8443',
@@ -55,6 +56,12 @@ test('@F33 редактор видит зависимости и возвращ�
   page,
 }) => {
   await session(page, 'editor');
+  await page.route('**' + api + '/' + id, (r) =>
+    r.fulfill({
+      json: { ...secret, actions: { view: true, use: false, edit: false, manage: false } },
+      headers: { ETag: '"v1"' },
+    }),
+  );
   await page.route('**' + api + '*', (r) => {
     const params = new URL(r.request().url()).searchParams;
     expect(params.get('limit')).toBe('50');
@@ -63,11 +70,8 @@ test('@F33 редактор видит зависимости и возвращ�
       json: { items: params.has('q') ? [secret] : [], total: params.has('q') ? 1 : 0 },
     });
   });
-  await page.route('**' + api + '/' + id, (r) =>
-    r.fulfill({ json: secret, headers: { ETag: '"v1"' } }),
-  );
   await page.goto('/secrets');
-  await expect(page.getByRole('link', { name: 'Создать секрет' })).toHaveCount(0);
+  await expect(page.getByRole('link', { name: 'Создать секрет' })).toBeVisible();
   const search = page.getByRole('searchbox');
   await search.fill('track');
   const link = page.getByRole('link', { name: secret.name, exact: true });
@@ -369,6 +373,12 @@ test('@G02 № 087 @F33 возврат по истории и отзыв рол�
   await button(page, 'К секретам').click();
   await expect(button(page, 'Остаться')).toBeFocused();
   await session(page, 'editor');
+  await page.route('**' + api + '/' + id, (r) =>
+    r.fulfill({
+      json: { ...secret, actions: { view: true, use: false, edit: false, manage: false } },
+      headers: { ETag: '"v1"' },
+    }),
+  );
   await page.evaluate(() => window.dispatchEvent(new Event('focus')));
   await expect(page.locator('input[type=password]')).toHaveCount(0);
   await expect(page.getByRole('dialog')).toHaveCount(0);

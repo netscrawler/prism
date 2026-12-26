@@ -22,6 +22,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
 )
 
 // RunSnapshots создаёт снимки запуска и загружает их зависимости в транзакции.
@@ -410,6 +411,7 @@ func (s RunSnapshots) restore(
 	ctx context.Context,
 	q *sqlcgen.Queries,
 	snapshot runqueue.Snapshot,
+	authorID uuid.UUID,
 ) (runqueue.PreparedRun, error) {
 	definition, err := dsl.Parse(snapshot.DSL)
 	if err != nil {
@@ -468,6 +470,20 @@ func (s RunSnapshots) restore(
 		}
 	}
 
+	// Пока черновик ждал в очереди, доступ к источнику могли отозвать.
+	checkDraft := func(id pgtype.UUID) error {
+		if snapshot.PreviewNode == "" && snapshot.DraftDSL == "" {
+			return nil
+		}
+
+		err := checkSourceUse(ctx, q, id, authorID)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return models.ErrNotFound
+		}
+
+		return err
+	}
+
 	provider := s.Connections.ForRun(q)
 	for _, stamp := range snapshot.Connections {
 		if provider == nil {
@@ -484,6 +500,10 @@ func (s RunSnapshots) restore(
 			return runqueue.PreparedRun{}, runqueue.ErrDependencyChanged
 		}
 
+		if err := checkDraft(entry.ID); err != nil {
+			return runqueue.PreparedRun{}, err
+		}
+
 		graph.Connections = append(graph.Connections, entry)
 	}
 
@@ -498,6 +518,10 @@ func (s RunSnapshots) restore(
 			return runqueue.PreparedRun{}, err
 		case uuid.UUID(row.ID.Bytes) != stamp.ID || row.Revision != stamp.Revision:
 			return runqueue.PreparedRun{}, runqueue.ErrDependencyChanged
+		}
+
+		if accessErr := checkDraft(row.ID); accessErr != nil {
+			return runqueue.PreparedRun{}, accessErr
 		}
 
 		value, err := s.Secrets.decrypt(name, row.Host, row.Value)
@@ -561,7 +585,7 @@ func (s RunSnapshots) Load(
 			return runqueue.PreparedRun{}, runqueue.ErrInvalidSnapshot
 		}
 
-		return s.restore(ctx, q, snapshot)
+		return s.restore(ctx, q, snapshot, run.AuthorID.Bytes)
 	}
 
 	if snapshot.DraftDSL != "" {
@@ -574,7 +598,7 @@ func (s RunSnapshots) Load(
 		}
 
 		if !run.ReportID.Valid {
-			return s.restore(ctx, q, snapshot)
+			return s.restore(ctx, q, snapshot, run.AuthorID.Bytes)
 		}
 	}
 
@@ -598,7 +622,7 @@ func (s RunSnapshots) Load(
 			return runqueue.PreparedRun{}, runqueue.ErrInvalidSnapshot
 		}
 
-		prepared, restoreErr := s.restore(ctx, q, snapshot)
+		prepared, restoreErr := s.restore(ctx, q, snapshot, run.AuthorID.Bytes)
 		if restoreErr != nil {
 			return runqueue.PreparedRun{}, restoreErr
 		}

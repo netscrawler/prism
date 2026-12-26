@@ -12,6 +12,7 @@ var ErrKindMismatch = errors.New("connection_kind_mismatch")
 
 // Usage перечисляет узлы одного отчёта, зависящие от подключения.
 type Usage struct {
+	Hidden     bool
 	ReportID   uuid.UUID
 	ReportName string
 	Archived   bool

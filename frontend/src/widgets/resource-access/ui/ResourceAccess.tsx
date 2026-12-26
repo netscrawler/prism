@@ -7,9 +7,16 @@ import { Confirm } from '../../../shared/ui/Confirm';
 import { PermissionConflict, describe, normalized } from '../../../shared/ui/PermissionConflict';
 import form from '../../../shared/ui/ResourceForm.module.css';
 
-import { readAccess, saveAccess, type Failure } from '../api/scripts';
+import { readAccess, saveAccess, type Failure, type Resource } from '../api/access';
+
+const labels = {
+  connection: ['подключению', 'подключение', 'настройкам'],
+  secret: ['секрету', 'секрет', 'хосту'],
+  script: ['скрипту', 'скрипт', 'коду'],
+} as const;
 
 type Props = {
+  resource: Resource;
   id: string;
   name: string;
   active: boolean;
@@ -19,10 +26,19 @@ type Props = {
 };
 type Access = Awaited<ReturnType<typeof readAccess>>;
 
-export function ScriptAccess({ id, name, active, onDirty, onUnavailable, onClose }: Props) {
+export function ResourceAccess({
+  resource,
+  id,
+  name,
+  active,
+  onDirty,
+  onUnavailable,
+  onClose,
+}: Props) {
+  const [subject, object, details] = labels[resource];
   const access = useQuery({
-    queryKey: ['script-access', id],
-    queryFn: ({ signal }) => readAccess(id, signal),
+    queryKey: [resource + '-access', id],
+    queryFn: ({ signal }) => readAccess(resource, id, signal),
     enabled: active,
     retry: false,
     gcTime: 0,
@@ -69,7 +85,7 @@ export function ScriptAccess({ id, name, active, onDirty, onUnavailable, onClose
     if (!draft || !valid || disabled || conflict) return;
     setBusy(true);
     try {
-      await saveAccess(id, draft.base.etag, draft.values);
+      await saveAccess(resource, id, draft.base.etag, draft.values);
       onClose(true);
     } catch (error) {
       const problem = error as Failure;
@@ -93,7 +109,7 @@ export function ScriptAccess({ id, name, active, onDirty, onUnavailable, onClose
   return (
     <form
       className={form.form}
-      aria-label="Доступ к скрипту"
+      aria-label={'Доступ к ' + subject}
       onSubmit={(e) => {
         e.preventDefault();
         if (transfer) setConfirm('transfer');
@@ -102,8 +118,8 @@ export function ScriptAccess({ id, name, active, onDirty, onUnavailable, onClose
     >
       <fieldset disabled={disabled}>
         <p>
-          Для правки нужны просмотр и изменение. Использование позволяет выбрать скрипт в отчёте без
-          доступа к коду.
+          Для правки нужны просмотр и изменение. Использование позволяет выбрать {object} в отчёте
+          без доступа к {details}.
         </p>
         {failure && <CommandError failure={failure} />}
         {failure?.fields.map((field, i) => (
@@ -138,7 +154,7 @@ export function ScriptAccess({ id, name, active, onDirty, onUnavailable, onClose
       </fieldset>
       {confirm === 'reset' && active && (
         <Confirm
-          title={'Сбросить изменения доступа к скрипту «' + name + '»?'}
+          title={'Сбросить изменения доступа к ' + subject + ' «' + name + '»?'}
           action="Сбросить изменения"
           onCancel={() => setConfirm(undefined)}
           onConfirm={() => {
@@ -153,9 +169,15 @@ export function ScriptAccess({ id, name, active, onDirty, onUnavailable, onClose
       {confirm === 'transfer' && transfer && active && valid && (
         <Confirm
           title={
-            'Передать скрипт «' + name + '» пользователю «' + describe(values, data).owner_id + '»?'
+            'Передать ' +
+            object +
+            ' «' +
+            name +
+            '» пользователю «' +
+            describe(values, data).owner_id +
+            '»?'
           }
-          action="Передать скрипт"
+          action={'Передать ' + object}
           onCancel={() => setConfirm(undefined)}
           onConfirm={() => void submit()}
         >

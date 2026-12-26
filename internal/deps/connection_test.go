@@ -55,12 +55,24 @@ func TestConnectionUsageFinder(t *testing.T) {
 
 			connectionID := uuid.New()
 			idArg := pgtype.UUID{Bytes: connectionID, Valid: true}
-			pool.ExpectQuery("GetConnectionByID").WithArgs(idArg).
+			pool.ExpectQuery("ListManagedConnections").
+				WithArgs(pgxmock.AnyArg(), idArg, "", false).
 				WillReturnRows(pgxmock.NewRows([]string{
-					"id", "name", "kind", "properties", "secrets", "revision",
-					"updated_at", "updated_by_id", "updated_by_login",
+					"id",
+					"name",
+					"kind",
+					"properties",
+					"secrets",
+					"revision",
+					"updated_at",
+					"updated_by_id",
+					"updated_by_login",
+					"mask",
+					"can_manage",
+					"link_allowed",
 				}).AddRow(idArg, tc.connection, string(tc.kind), []byte("{}"), []byte(nil), int64(4),
-					pgtype.Timestamptz{}, pgtype.UUID{}, "ctl"))
+					pgtype.Timestamptz{}, pgtype.UUID{}, "ctl", int32(7), true, true),
+				)
 
 			if tc.kind == connection.Grafana {
 				pool.ExpectQuery("ListPrometheusUsingGrafana").
@@ -69,13 +81,14 @@ func TestConnectionUsageFinder(t *testing.T) {
 			}
 
 			id := uuid.New()
-			pool.ExpectQuery("ListConnectionUsageReports").
-				WillReturnRows(pgxmock.NewRows([]string{"id", "name", "dsl", "archived"}).
-					AddRow(pgtype.UUID{Bytes: id, Valid: true}, "archived-report", []byte(report), true),
+			pool.ExpectQuery("ListConnectionUsageReportsWithAccess").
+				WithArgs(pgxmock.AnyArg()).
+				WillReturnRows(pgxmock.NewRows([]string{"id", "name", "dsl", "archived", "visible"}).
+					AddRow(pgtype.UUID{Bytes: id, Valid: true}, "archived-report", []byte(report), true, true),
 				)
 
 			pool.ExpectQuery("ListRunsUsingConnection").
-				WithArgs(idArg).
+				WithArgs(pgxmock.AnyArg(), idArg).
 				WillReturnRows(pgxmock.NewRows([]string{"id"}))
 
 			service := connection.NewService(

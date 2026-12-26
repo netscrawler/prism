@@ -1391,11 +1391,15 @@ paths:
     get:
       operationId: listConnections
       summary: Список подключений
-      description: Требуется роль admin. Порядок по имени и ID.
+      description: Для editor и admin с просмотром. Порядок по имени и ID.
       security:
         - cookieAuth: []
         - bearerAuth: []
       parameters:
+        - name: mine
+          in: query
+          description: Только объекты в моём владении среди доступных для просмотра.
+          schema: {type: boolean}
         - $ref: "#/components/parameters/Limit"
         - $ref: "#/components/parameters/Offset"
         - $ref: "#/components/parameters/Q"
@@ -1428,7 +1432,7 @@ paths:
     post:
       operationId: createConnection
       summary: Создать подключение
-      description: Требуется роль admin.
+      description: Для editor и admin. Создаётся личная запись. Имя остаётся занятым после удаления.
       security:
         - cookieAuth: []
           csrfToken: []
@@ -1474,7 +1478,7 @@ paths:
     get:
       operationId: getConnection
       summary: Подключение и места его использования
-      description: Требуется роль admin. Возвращается ETag.
+      description: Для editor и admin с просмотром. Возвращается ETag.
       security:
         - cookieAuth: []
         - bearerAuth: []
@@ -1506,8 +1510,8 @@ paths:
       operationId: saveConnection
       summary: Изменить подключение
       description: >-
-        Требуется роль admin. Name и kind должны совпадать с сохранёнными.
-        Properties заменяются полностью. Пропущенный секрет сохраняется,
+        Для editor и admin с просмотром и изменением. Name и kind должны совпадать с сохранёнными.
+        Properties заменяются полностью. Пропущенный секрет сохраняется только при прежнем назначении,
         null очищает необязательный секрет.
       security:
         - cookieAuth: []
@@ -1555,7 +1559,7 @@ paths:
       operationId: deleteConnection
       summary: Удалить подключение
       description: >-
-        Требуется роль admin. Используемое подключение защищено от удаления,
+        Для владельца или администратора. Используемое подключение защищено от удаления,
         в том числе когда на него ссылается архивный отчёт.
       security:
         - cookieAuth: []
@@ -1586,7 +1590,7 @@ paths:
     post:
       operationId: testConnectionDraft
       summary: Проверить несохранённое подключение
-      description: Требуется роль admin. Настройки из запроса используются для одной проверки. Проверка записывается в аудит.
+      description: Для editor и admin. Сохранённые реквизиты не подставляются. Настройки из запроса используются для одной проверки. Проверка записывается в аудит.
       security:
         - cookieAuth: []
           csrfToken: []
@@ -1618,7 +1622,7 @@ paths:
     post:
       operationId: testConnection
       summary: Проверить сохранённое подключение
-      description: Требуется роль admin. Проверка записывается в аудит и сохраняет текущую ревизию подключения.
+      description: Для editor и admin с просмотром и использованием. Проверка записывается в аудит и сохраняет текущую ревизию подключения.
       security:
         - cookieAuth: []
           csrfToken: []
@@ -1645,6 +1649,82 @@ paths:
           $ref: "#/components/responses/Internal"
         "503":
           $ref: "#/components/responses/ConnectionKeyUnavailable"
+  /api/v1/connections/{connection_id}/access:
+    parameters:
+      - name: connection_id
+        in: path
+        required: true
+        schema: {type: string, format: uuid}
+    get:
+      operationId: getConnectionAccess
+      summary: Прочитать права на подключение
+      description: Владельцу или администратору. Ревизия прав не зависит от ревизии объекта.
+      security:
+        - cookieAuth: []
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Права и кандидаты для назначения
+          headers:
+            ETag:
+              $ref: "#/components/headers/ETag"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ObjectAccess"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/Internal"
+        "503":
+          $ref: "#/components/responses/LDAPUnavailable"
+    put:
+      operationId: setConnectionAccess
+      summary: Назначить права или передать подключение
+      description: Владельцу или администратору. Требуется If-Match прав. Передача сохраняет авторство.
+      security:
+        - cookieAuth: []
+          csrfToken: []
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/IfMatch"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ObjectAccessWrite"
+      responses:
+        "204":
+          description: Назначения сохранены
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/ConnectionConflict"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "422":
+          $ref: "#/components/responses/UnprocessableEntity"
+        "428":
+          $ref: "#/components/responses/PreconditionRequired"
+        "500":
+          $ref: "#/components/responses/Internal"
+        "503":
+          $ref: "#/components/responses/LDAPUnavailable"
   /api/v1/scripts:
     get:
       operationId: listScripts
@@ -2107,11 +2187,15 @@ paths:
     get:
       operationId: listSecrets
       summary: Список метаданных секретов
-      description: Доступен editor и admin. Места использования ограничены видимыми отчётами.
+      description: Доступен editor и admin с просмотром. Места использования ограничены видимыми отчётами.
       security:
         - cookieAuth: []
         - bearerAuth: []
       parameters:
+        - name: mine
+          in: query
+          description: Только объекты в моём владении среди доступных для просмотра.
+          schema: {type: boolean}
         - $ref: "#/components/parameters/Limit"
         - $ref: "#/components/parameters/Offset"
         - $ref: "#/components/parameters/Q"
@@ -2139,7 +2223,7 @@ paths:
     post:
       operationId: createSecret
       summary: Создать секрет
-      description: Требуется роль admin.
+      description: Для editor и admin. Создаётся личная запись. Имя остаётся занятым после удаления.
       security:
         - cookieAuth: []
           csrfToken: []
@@ -2190,7 +2274,7 @@ paths:
     get:
       operationId: getSecret
       summary: Метаданные секрета и места использования
-      description: Доступны editor и admin. Места использования ограничены видимыми отчётами.
+      description: Доступны editor и admin с просмотром. Места использования ограничены видимыми отчётами.
       security:
         - cookieAuth: []
         - bearerAuth: []
@@ -2217,7 +2301,7 @@ paths:
     put:
       operationId: saveSecret
       summary: Заменить хост и значение секрета
-      description: Требуется роль admin. Несовместимый хост отклоняется с деталями в fields.
+      description: Для editor и admin с просмотром и изменением. Несовместимый хост отклоняется с деталями в fields.
       security:
         - cookieAuth: []
           csrfToken: []
@@ -2281,7 +2365,7 @@ paths:
     delete:
       operationId: deleteSecret
       summary: Удалить секрет
-      description: Требуется роль admin. Ссылки из отчётов, включая архивные, блокируют удаление.
+      description: Для владельца или администратора. Ссылки из отчётов, включая архивные, блокируют удаление.
       security:
         - cookieAuth: []
           csrfToken: []
@@ -2305,6 +2389,82 @@ paths:
           $ref: "#/components/responses/PreconditionRequired"
         "500":
           $ref: "#/components/responses/Internal"
+  /api/v1/secrets/{id}/access:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema: {type: string, format: uuid}
+    get:
+      operationId: getSecretAccess
+      summary: Прочитать права на секрет
+      description: Владельцу или администратору. Ревизия прав не зависит от ревизии объекта.
+      security:
+        - cookieAuth: []
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Права и кандидаты для назначения
+          headers:
+            ETag:
+              $ref: "#/components/headers/ETag"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ObjectAccess"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/Internal"
+        "503":
+          $ref: "#/components/responses/LDAPUnavailable"
+    put:
+      operationId: setSecretAccess
+      summary: Назначить права или передать секрет
+      description: Владельцу или администратору. Требуется If-Match прав. Передача сохраняет авторство.
+      security:
+        - cookieAuth: []
+          csrfToken: []
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/IfMatch"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ObjectAccessWrite"
+      responses:
+        "204":
+          description: Назначения сохранены
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/SecretConflict"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "422":
+          $ref: "#/components/responses/UnprocessableEntity"
+        "428":
+          $ref: "#/components/responses/PreconditionRequired"
+        "500":
+          $ref: "#/components/responses/Internal"
+        "503":
+          $ref: "#/components/responses/LDAPUnavailable"
   /api/v1/alert-rules:
     get:
       operationId: listAlertRules
@@ -6007,17 +6167,22 @@ components:
     EditorDictionaries:
       type: object
       additionalProperties: false
-      required: [connections, http_secrets, export_formats, block_formats, palette, style_presets, recipient_types, period_presets, recipients, chats, crons, scripts, script_actions, secrets]
+      required: [connections, http_secrets, export_formats, block_formats, palette, style_presets, recipient_types, period_presets, recipients, chats, crons, scripts, script_actions, secrets, secret_ids]
       properties:
         connections:
           type: array
           items:
             type: object
             additionalProperties: false
-            required: [name, kind]
+            required: [id, name, kind]
             properties:
+              id: {type: string, format: uuid}
               name: {type: string}
               kind: {type: string}
+        secret_ids:
+          type: object
+          description: Идентификаторы разрешённых к использованию HTTP-секретов по имени.
+          additionalProperties: {type: string, format: uuid}
         http_secrets:
           type: object
           description: Имена совместимых секретов по имени HTTP-подключения. Для подключения без совпадений возвращается пустой массив.
@@ -6049,7 +6214,7 @@ components:
               fg: {type: string}
         connection_schemas:
           type: object
-          description: Только для admin. Определения всех видов подключений без настроенных значений.
+          description: Для editor и admin. Определения всех видов подключений без настроенных значений.
           propertyNames:
             $ref: "#/components/schemas/ConnectionKind"
           additionalProperties:
@@ -6779,8 +6944,10 @@ components:
             writeOnly: true
     Connection:
       type: object
-      required: [id, name, kind, source, properties, secrets]
+      required: [id, name, kind, source, properties, secrets, actions]
       properties:
+        actions:
+          $ref: "#/components/schemas/ObjectActions"
         id: {type: string, format: uuid}
         name: {type: string}
         kind:
@@ -6939,8 +7106,10 @@ components:
     SecretMetadata:
       type: object
       additionalProperties: false
-      required: [id, name, host, revision, updated_at, updated_by, usages]
+      required: [id, name, host, revision, updated_at, updated_by, usages, actions]
       properties:
+        actions:
+          $ref: "#/components/schemas/ObjectActions"
         id: {type: string, format: uuid}
         name: {type: string}
         host: {type: string}
@@ -6959,6 +7128,7 @@ components:
       example:
         id: "c743a43e-2406-4f2c-9189-5b88efd44859"
         name: billing
+        actions: {view: true, use: true, edit: true, manage: true}
         host: billing.local
         revision: 1
         updated_at: "2026-12-15T10:00:00.000Z"

@@ -14,6 +14,7 @@ import (
 	"prism/internal/dsl"
 	"prism/internal/evaluator"
 	"prism/internal/models"
+	"prism/internal/pkg/secret"
 	"prism/internal/processor/lua"
 
 	"github.com/google/uuid"
@@ -158,7 +159,7 @@ func ValidateReportReferences(
 
 	for i, node := range report.Nodes {
 		path := reportNodePath(i)
-		err := checkReportConnection(ctx, q, node, path+"/connection")
+		err := checkReportConnection(ctx, q, node, path+"/connection", actorID)
 
 		if queryErr := appendReportField(&fields, err); queryErr != nil {
 			return ReportReferences{}, dsl.ValidationResult{}, queryErr
@@ -308,8 +309,9 @@ func checkReportConnection(
 	q *sqlcgen.Queries,
 	node dsl.Node,
 	path string,
+	actorID uuid.UUID,
 ) error {
-	err := lockNodeConnection(ctx, q, node)
+	err := lockNodeConnection(ctx, q, node, actorID)
 
 	switch {
 	case errors.Is(err, connection.ErrKindMismatch):
@@ -358,7 +360,8 @@ func checkReportNodeReference(
 
 	case reportHTTPComponent:
 		var properties struct {
-			Secret string `json:"secret"`
+			Secret   string `json:"secret"`
+			CardUUID string `json:"card_uuid"`
 		}
 
 		if err := json.Unmarshal(node.Properties, &properties); err != nil {
@@ -366,7 +369,15 @@ func checkReportNodeReference(
 		}
 
 		if properties.Secret != "" {
-			return checkReportSecret(ctx, q, properties.Secret, path+"/secret")
+			return checkReportSecret(
+				ctx,
+				q,
+				properties.Secret,
+				path+"/secret",
+				actorID,
+				node.Connection,
+				properties.CardUUID,
+			)
 		}
 	}
 
@@ -423,6 +434,8 @@ func checkReportSecret(
 	ctx context.Context,
 	q *sqlcgen.Queries,
 	name, path string,
+	actorID uuid.UUID,
+	connectionName, address string,
 ) error {
 	if strings.ContainsRune(name, 0) {
 		return dsl.FieldError{
@@ -432,12 +445,48 @@ func checkReportSecret(
 		}
 	}
 
-	_, err := q.LockReportSecret(ctx, name)
+	row, err := q.LockReportSecret(
+		ctx,
+		sqlcgen.LockReportSecretParams{
+			Name:           name,
+			ConnectionName: connectionName,
+			Actor: pgtype.UUID{
+				Bytes: actorID,
+				Valid: actorID != uuid.Nil,
+			},
+		},
+	)
+	if err == nil {
+		err = checkSourceUse(ctx, q, row.ID, actorID)
+	}
+
 	if errors.Is(err, pgx.ErrNoRows) {
 		return dsl.FieldError{
 			Path: path, Code: "secret_not_found", Message: "Секрет не найден.",
 		}
 	}
 
-	return err
+	if err != nil {
+		return err
+	}
+
+	if connectionName != "" {
+		if row.BaseUrl == "" {
+			// Отсутствие подключения уже отмечено у поля connection.
+			return nil
+		}
+
+		address = row.BaseUrl
+	}
+
+	u, err := connection.ParseHTTPURL(address)
+	if err != nil || u.User != nil || !secret.HostMatches(row.Host, u) {
+		return dsl.FieldError{
+			Path:    path,
+			Code:    "secret_host_conflict",
+			Message: "Секрет не подходит для адреса источника.",
+		}
+	}
+
+	return nil
 }

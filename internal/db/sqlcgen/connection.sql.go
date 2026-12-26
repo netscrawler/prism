@@ -11,15 +11,38 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
-const connectionNameExists = `-- name: ConnectionNameExists :one
-select exists(select 1 from connections where name = $1)
+const canCompletePostgres = `-- name: CanCompletePostgres :one
+select exists(select from connections where kind='postgres' and name=$1
+    and (source_permissions(id,$2::uuid) & 2) <> 0)
 `
 
-func (q *Queries) ConnectionNameExists(ctx context.Context, name string) (bool, error) {
-	row := q.db.QueryRow(ctx, connectionNameExists, name)
+type CanCompletePostgresParams struct {
+	Name  string
+	Actor pgtype.UUID
+}
+
+func (q *Queries) CanCompletePostgres(ctx context.Context, arg CanCompletePostgresParams) (bool, error) {
+	row := q.db.QueryRow(ctx, canCompletePostgres, arg.Name, arg.Actor)
 	var exists bool
 	err := row.Scan(&exists)
 	return exists, err
+}
+
+const canUseReportSource = `-- name: CanUseReportSource :one
+select (source_permissions($1::uuid, $2::uuid) & 2) <> 0 as allowed
+`
+
+type CanUseReportSourceParams struct {
+	ID    pgtype.UUID
+	Actor pgtype.UUID
+}
+
+// После блокировки подключения или секрета виден завершившийся параллельный отзыв.
+func (q *Queries) CanUseReportSource(ctx context.Context, arg CanUseReportSourceParams) (bool, error) {
+	row := q.db.QueryRow(ctx, canUseReportSource, arg.ID, arg.Actor)
+	var allowed bool
+	err := row.Scan(&allowed)
+	return allowed, err
 }
 
 const deleteConnection = `-- name: DeleteConnection :exec
@@ -148,20 +171,26 @@ func (q *Queries) InsertConnection(ctx context.Context, arg InsertConnectionPara
 }
 
 const listConnectionNames = `-- name: ListConnectionNames :many
-select name, kind,
+select id, name, kind,
        case when kind = 'http' then coalesce(properties->>'base_url', '') else '' end::text as base_url
-from connections
-order by name, kind
+from connections c
+where (source_permissions(id,$1::uuid) & 2) <> 0
+    and (kind <> 'prometheus' or coalesce(properties->>'grafana','') = '' or exists (
+        select from connections g where g.kind='grafana' and g.name=c.properties->>'grafana'
+        and (source_permissions(g.id,$1::uuid) & 2) <> 0
+    ))
+order by name
 `
 
 type ListConnectionNamesRow struct {
+	ID      pgtype.UUID
 	Name    string
 	Kind    string
 	BaseUrl string
 }
 
-func (q *Queries) ListConnectionNames(ctx context.Context) ([]ListConnectionNamesRow, error) {
-	rows, err := q.db.Query(ctx, listConnectionNames)
+func (q *Queries) ListConnectionNames(ctx context.Context, actor pgtype.UUID) ([]ListConnectionNamesRow, error) {
+	rows, err := q.db.Query(ctx, listConnectionNames, actor)
 	if err != nil {
 		return nil, err
 	}
@@ -169,73 +198,15 @@ func (q *Queries) ListConnectionNames(ctx context.Context) ([]ListConnectionName
 	var items []ListConnectionNamesRow
 	for rows.Next() {
 		var i ListConnectionNamesRow
-		if err := rows.Scan(&i.Name, &i.Kind, &i.BaseUrl); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const listConnections = `-- name: ListConnections :many
-select id, name, kind, properties, secrets, revision, updated_at, updated_by_id, updated_by_login
-from connections
-where $1::text = '' or kind = $1::text
-order by name, id
-`
-
-func (q *Queries) ListConnections(ctx context.Context, kind string) ([]Connection, error) {
-	rows, err := q.db.Query(ctx, listConnections, kind)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []Connection
-	for rows.Next() {
-		var i Connection
 		if err := rows.Scan(
 			&i.ID,
 			&i.Name,
 			&i.Kind,
-			&i.Properties,
-			&i.Secrets,
-			&i.Revision,
-			&i.UpdatedAt,
-			&i.UpdatedByID,
-			&i.UpdatedByLogin,
+			&i.BaseUrl,
 		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const listPrometheusIDsUsingGrafana = `-- name: ListPrometheusIDsUsingGrafana :many
-select id from connections
-where kind = 'prometheus' and properties->>'grafana' = $1::text
-order by id
-`
-
-func (q *Queries) ListPrometheusIDsUsingGrafana(ctx context.Context, grafanaName string) ([]pgtype.UUID, error) {
-	rows, err := q.db.Query(ctx, listPrometheusIDsUsingGrafana, grafanaName)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []pgtype.UUID
-	for rows.Next() {
-		var id pgtype.UUID
-		if err := rows.Scan(&id); err != nil {
-			return nil, err
-		}
-		items = append(items, id)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
@@ -303,26 +274,20 @@ func (q *Queries) LockGrafanaForPrometheus(ctx context.Context, name string) (pg
 }
 
 const lockReportConnection = `-- name: LockReportConnection :one
-select kind, coalesce(properties->>'grafana', '')::text as grafana
-from connections
-where name = $1 and kind = any($2::text[])
-order by kind limit 1 for share
+select id, kind, coalesce(properties->>'grafana', '')::text as grafana
+from connections where name=$1 for share
 `
 
-type LockReportConnectionParams struct {
-	Name  string
-	Kinds []string
-}
-
 type LockReportConnectionRow struct {
+	ID      pgtype.UUID
 	Kind    string
 	Grafana string
 }
 
-func (q *Queries) LockReportConnection(ctx context.Context, arg LockReportConnectionParams) (LockReportConnectionRow, error) {
-	row := q.db.QueryRow(ctx, lockReportConnection, arg.Name, arg.Kinds)
+func (q *Queries) LockReportConnection(ctx context.Context, name string) (LockReportConnectionRow, error) {
+	row := q.db.QueryRow(ctx, lockReportConnection, name)
 	var i LockReportConnectionRow
-	err := row.Scan(&i.Kind, &i.Grafana)
+	err := row.Scan(&i.ID, &i.Kind, &i.Grafana)
 	return i, err
 }
 

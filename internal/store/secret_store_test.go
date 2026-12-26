@@ -84,7 +84,8 @@ func TestSecretStoreListMetadataIncludesArchivedUsageWithoutCipher(
 	id := pgtype.UUID{Bytes: uuid.New(), Valid: true}
 	reportID := pgtype.UUID{Bytes: uuid.New(), Valid: true}
 
-	pool.ExpectQuery("ListSecretMetadata").WithArgs("tok", int64(4), int64(2)).
+	pool.ExpectQuery("ListSecretMetadata").
+		WithArgs(pgtype.UUID{Valid: true}, false, "tok", int64(4), int64(2)).
 		WillReturnRows(pgxmock.NewRows([]string{
 			"id",
 			"name",
@@ -92,21 +93,22 @@ func TestSecretStoreListMetadataIncludesArchivedUsageWithoutCipher(
 			"revision",
 			"updated_at",
 			"updated_by_id",
-			"updated_by_login",
-		}).AddRow(id, "tok", "billing.local", int64(3), pgtype.Timestamptz{}, pgtype.UUID{}, "ctl"))
-	pool.ExpectQuery("CountSecretMetadata").WithArgs("tok").
+			"updated_by_login", "mask", "can_manage",
+		}).AddRow(id, "tok", "billing.local", int64(3), pgtype.Timestamptz{}, pgtype.UUID{}, "ctl", int32(7), true))
+	pool.ExpectQuery("CountSecretMetadata").
+		WithArgs(pgtype.UUID{Valid: true}, false, "tok").
 		WillReturnRows(pgxmock.NewRows([]string{"count"}).AddRow(int64(8)))
 	pool.ExpectQuery("ListSecretUsage").
-		WithArgs([]string{"tok"}, pgtype.UUID{}).
-		WillReturnRows(pgxmock.NewRows([]string{"id", "name", "archived", "node", "secret_name"}).
-			AddRow(reportID, "report", true, []byte(`{"id":"billing","component":"src.http","connection":"api","properties":{"secret":"tok"}}`), "tok"),
+		WithArgs(pgtype.UUID{}, []string{"tok"}).
+		WillReturnRows(pgxmock.NewRows([]string{"id", "name", "archived", "node", "secret_name", "visible"}).
+			AddRow(reportID, "report", true, []byte(`{"id":"billing","component":"src.http","connection":"api","properties":{"secret":"tok"}}`), "tok", true),
 		)
 
 	pool.ExpectQuery("ListRunsUsingSecrets").
 		WithArgs(pgtype.UUID{}, []string{"tok"}).
 		WillReturnRows(pgxmock.NewRows([]string{"id", "name"}))
 
-	items, total, err := s.ListMetadata(t.Context(), "tok", 2, 4)
+	items, total, err := s.ListMetadata(t.Context(), "tok", 2, 4, false)
 	require.NoError(t, err)
 	require.Equal(t, int64(8), total)
 	require.Len(t, items, 1)

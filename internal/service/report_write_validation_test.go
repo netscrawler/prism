@@ -14,6 +14,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/pashagolub/pgxmock/v4"
 	"github.com/stretchr/testify/require"
 )
@@ -170,8 +171,9 @@ func TestReportWriteValidationReferences(t *testing.T) {
 			nodes: `{"id":"data","component":"src.postgres","connection":"source","properties":{"query":"select 1"}}`,
 			path:  "/nodes/0/connection", code: "connection_kind_mismatch",
 			expect: func(pool pgxmock.PgxPoolIface) {
-				pool.ExpectQuery("LockReportConnection.*for share").WithArgs("source", []string{"postgres"}).WillReturnError(pgx.ErrNoRows)
-				pool.ExpectQuery("ConnectionNameExists").WithArgs("source").
+				pool.ExpectQuery("LockReportConnection.*for share").WithArgs("source").
+					WillReturnRows(pgxmock.NewRows([]string{"id", "kind", "grafana"}).AddRow(pgtype.UUID{Valid: true}, "http", ""))
+				pool.ExpectQuery("CanUseReportSource").WithArgs(pgxmock.AnyArg(), pgxmock.AnyArg()).
 					WillReturnRows(pgxmock.NewRows([]string{"exists"}).AddRow(true))
 			},
 		},

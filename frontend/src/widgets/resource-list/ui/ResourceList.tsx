@@ -103,7 +103,7 @@ type Props = {
   }>;
 };
 
-type Filters = { q: string; kind: ConnectionKind | ''; enabled?: boolean };
+type Filters = { q: string; kind: ConnectionKind | ''; enabled?: boolean; mine?: boolean };
 const empty: Filters = { q: '', kind: '' };
 
 export function ResourceList({ admin, section, kindNames, read }: Props) {
@@ -117,11 +117,12 @@ export function ResourceList({ admin, section, kindNames, read }: Props) {
   const [search] = useDebouncedValue(filters.q, 300);
   const { limit } = pageParams();
   const offset = (page - 1) * limit;
-  const filtered = filters.q || filters.kind || filters.enabled !== undefined;
+  const filtered = filters.q || filters.kind || filters.mine || filters.enabled !== undefined;
   const query = {
     q: filters.q || undefined,
     kind: filters.kind || undefined,
     enabled: filters.enabled,
+    mine: filters.mine,
     limit,
     offset,
   };
@@ -190,6 +191,19 @@ export function ResourceList({ admin, section, kindNames, read }: Props) {
                   {name}
                 </option>
               ))}
+            </select>
+          </label>
+        )}
+        {(section === 'connections' || section === 'secrets') && (
+          <label>
+            Владение
+            <select
+              aria-label="Владение"
+              value={filters.mine ? 'mine' : ''}
+              onChange={(e) => change({ ...filters, mine: e.target.value === 'mine' || undefined })}
+            >
+              <option value="">Все доступные</option>
+              <option value="mine">Мои</option>
             </select>
           </label>
         )}

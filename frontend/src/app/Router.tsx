@@ -90,7 +90,7 @@ const connections: MenuItem = {
   path: '/connections',
   icon: Cable,
   label: 'Подключения',
-  action: 'administration',
+  action: 'read_resources',
 };
 
 export const administration: MenuItem[] = [
@@ -142,9 +142,9 @@ export const pages = [
   { path: '/ldap-mappings/new', label: 'Новое сопоставление', action: 'administration' },
   { path: '/ldap-mappings/:id', label: 'Сопоставление AD', action: 'administration' },
   { path: '/groups/:id', label: 'Группа доступа', action: 'administration' },
-  { path: '/connections/new', label: 'Новое подключение', action: 'administration' },
-  { path: '/connections/:id', label: 'Подключение', action: 'administration' },
-  { path: '/secrets/new', label: 'Новый HTTP-секрет', action: 'manage_resources' },
+  { path: '/connections/new', label: 'Новое подключение', action: 'read_resources' },
+  { path: '/connections/:id', label: 'Подключение', action: 'read_resources' },
+  { path: '/secrets/new', label: 'Новый HTTP-секрет', action: 'read_resources' },
   { path: '/secrets/:id', label: 'HTTP-секрет', action: 'read_resources' },
   { path: '/recipients/new', label: 'Новый получатель', action: 'manage_delivery' },
   { path: '/crons/new', label: 'Новое расписание', action: 'manage_delivery' },

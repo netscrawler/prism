@@ -25,12 +25,7 @@ const editing: Action[] = [
   'read_resources',
   'read_delivery',
 ];
-const administration: Action[] = [
-  'restore_reports',
-  'delete_reports',
-  'manage_resources',
-  'administration',
-];
+const administration: Action[] = ['restore_reports', 'delete_reports', 'administration'];
 const flags: Me['permissions'] = ['publish_reports', 'manage_delivery'];
 const all = [...personal, ...editing, ...administration, ...flags];
 

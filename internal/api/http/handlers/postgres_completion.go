@@ -11,11 +11,12 @@ import (
 	"prism/internal/api/http/dto"
 	"prism/internal/collector/postgres"
 	"prism/internal/connection"
+	"prism/internal/db/sqlcgen"
 	"prism/internal/pkg/httplib"
 )
 
 // CompletePostgres дополняет SQL в редакторе без запуска отчёта.
-func CompletePostgres(
+func (h *EditorContractsHandler) CompletePostgres(
 	sources connection.Provider,
 	maxBody int64,
 	log *slog.Logger,
@@ -52,7 +53,25 @@ func CompletePostgres(
 
 		defer cancel()
 
-		entry, err := sources.Get(ctx, connection.Postgres, input.Connection)
+		allowed, err := h.queries.CanCompletePostgres(
+			ctx,
+			sqlcgen.CanCompletePostgresParams{
+				Name:  input.Connection,
+				Actor: editorActor(r),
+			},
+		)
+		if err == nil && !allowed {
+			httplib.ErrNotFound.WriteCtx(w, r)
+
+			return
+		}
+
+		var entry connection.Entry
+
+		if err == nil {
+			entry, err = sources.Get(ctx, connection.Postgres, input.Connection)
+		}
+
 		if errors.Is(err, connection.ErrNotFound) {
 			httplib.ErrNotFound.WriteCtx(w, r)
 

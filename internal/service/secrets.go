@@ -18,6 +18,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
@@ -101,7 +102,10 @@ func (w *SecretWriter) Create(
 		return store.SecretDetails{}, err
 	}
 
-	return store.SecretDetails{SecretMetadata: created}, nil
+	return store.SecretDetails{
+		SecretMetadata: created,
+		Actions:        auth.NewObjectActions(7, true),
+	}, nil
 }
 
 func (w *SecretWriter) Update(
@@ -112,8 +116,8 @@ func (w *SecretWriter) Update(
 ) (store.SecretDetails, error) {
 	var updated store.SecretDetails
 
-	err := w.mutate(ctx, id, revision, func(
-		q *sqlcgen.Queries, before store.SecretMetadata, usage []deps.SecretUsage,
+	err := w.mutate(ctx, id, revision, false, func(
+		q *sqlcgen.Queries, before store.SecretMetadata, usage []deps.SecretUsage, actions auth.ObjectActions,
 	) error {
 		normalized, err := validateSecretInput(host, value)
 		if err != nil {
@@ -139,6 +143,7 @@ func (w *SecretWriter) Update(
 
 		runs, _, err := deps.RunsUsingSecrets(ctx, q, []string{before.Name})
 
+		updated.Actions = actions
 		updated.RunIDs = runs[before.Name]
 
 		return err
@@ -155,8 +160,8 @@ func (w *SecretWriter) Delete(
 	id uuid.UUID,
 	revision int64,
 ) error {
-	return w.mutate(ctx, id, revision, func(
-		q *sqlcgen.Queries, before store.SecretMetadata, usage []deps.SecretUsage,
+	return w.mutate(ctx, id, revision, true, func(
+		q *sqlcgen.Queries, before store.SecretMetadata, usage []deps.SecretUsage, _ auth.ObjectActions,
 	) error {
 		return deleteSecret(ctx, q, before, usage)
 	})
@@ -180,7 +185,11 @@ func insertSecret(
 		UpdatedByLogin: actor.Login,
 	})
 
-	if errors.Is(err, pgx.ErrNoRows) {
+	var conflict *pgconn.PgError
+
+	if errors.Is(err, pgx.ErrNoRows) ||
+		errors.As(err, &conflict) &&
+			conflict.ConstraintName == "source_access_resource_name_key" {
 		return store.SecretMetadata{}, ErrSecretNameConflict
 	}
 
@@ -283,7 +292,8 @@ func (w *SecretWriter) mutate(
 	ctx context.Context,
 	id uuid.UUID,
 	revision int64,
-	write func(*sqlcgen.Queries, store.SecretMetadata, []deps.SecretUsage) error,
+	deleting bool,
+	write func(*sqlcgen.Queries, store.SecretMetadata, []deps.SecretUsage, auth.ObjectActions) error,
 ) error {
 	return db.ExecTx(ctx, w.pool, func(q *sqlcgen.Queries) error {
 		if err := auth.CheckMutationPermission(
@@ -306,6 +316,16 @@ func (w *SecretWriter) mutate(
 			return fmt.Errorf("lock secret: %w", err)
 		}
 
+		policy, err := readSourceAccess(ctx, q, "secret", id)
+		if err != nil {
+			return err
+		}
+
+		actions := auth.NewObjectActions(policy.Mask, policy.CanManage)
+		if !actions.Edit || deleting && !actions.Manage {
+			return auth.ErrPermissionDenied
+		}
+
 		if row.Revision != revision {
 			return &models.VersionConflictError{Current: row.Revision}
 		}
@@ -315,7 +335,7 @@ func (w *SecretWriter) mutate(
 			return err
 		}
 
-		return write(q, store.SecretMetadata(row), usages[row.Name])
+		return write(q, row, usages[row.Name], actions)
 	})
 }
 

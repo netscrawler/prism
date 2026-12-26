@@ -637,3 +637,31 @@ test('@R28 встроенный Lua выполняется только по к�
     { ...examples['xf.lua'], script: 'return { }' },
   );
 });
+
+test('@G11 выбор секрета без просмотра у прямого URL не раскрывает хост', async ({ page }) => {
+  await open(page, [
+    { id: 'http', component: 'src.http', properties: { card_uuid: 'https://example.test/items' } },
+  ]);
+  await page.route('**/api/v1/secrets?*', (r) => r.fulfill({ json: { items: [], total: 0 } }));
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  const select = page.getByRole('combobox', { name: 'Секрет' });
+  await expect(select.locator('option[value=orders]')).toContainText('хост проверит сервер');
+  await select.selectOption('orders');
+  await expect(select).toHaveValue('orders');
+});
+
+test('@G11 отзыв использования обновляет справочники при прежнем профиле', async ({ page }) => {
+  await open(page, [{ id: 'http', component: 'src.http', connection: 'api' }]);
+  const select = page.getByRole('combobox', { name: 'Секрет' });
+  await expect(select.locator('option[value=other]')).toBeEnabled();
+  await page.route('**/api/v1/dictionaries', (r) =>
+    r.fulfill({ json: { connections: [], secrets: [], http_secrets: {}, secret_ids: {} } }),
+  );
+  const refresh = page.waitForResponse('**/api/v1/dictionaries');
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await refresh;
+  await expect(select.locator('option[value=other]')).toHaveCount(0);
+  await expect(
+    page.getByRole('combobox', { name: 'Подключение' }).locator('option[value=api]'),
+  ).toBeDisabled();
+});

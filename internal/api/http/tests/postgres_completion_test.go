@@ -63,6 +63,13 @@ func TestPostgresCompletion(t *testing.T) {
 
 	_, err := f.pool.Exec(
 		t.Context(),
+		"update source_access set everyone_mask=0 where name='pg'",
+	)
+	require.NoError(t, err)
+	call(body, http.StatusNotFound)
+
+	_, err = f.pool.Exec(
+		t.Context(),
 		"update accounts set role='viewer' where id=$1",
 		editor,
 	)
@@ -72,7 +79,7 @@ func TestPostgresCompletion(t *testing.T) {
 
 func TestCompletionBodyLimit(t *testing.T) {
 	// Даже при общем лимите 10 МиБ объём данных для сканера ограничен.
-	handler := handlers.CompletePostgres(
+	handler := new(handlers.EditorContractsHandler).CompletePostgres(
 		nil,
 		10<<20,
 		slog.New(slog.DiscardHandler),

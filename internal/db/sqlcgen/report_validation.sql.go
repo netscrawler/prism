@@ -105,12 +105,27 @@ func (q *Queries) LockReportScript(ctx context.Context, name string) (int32, err
 }
 
 const lockReportSecret = `-- name: LockReportSecret :one
-select name from secrets where name = $1 for share
+select s.id, s.host, coalesce(c.properties->>'base_url','')::text as base_url
+from secrets s left join connections c on c.kind='http' and c.name=$1
+    and (source_permissions(c.id,$2::uuid) & 2) <> 0
+where s.name=$3 for share of s
 `
 
-func (q *Queries) LockReportSecret(ctx context.Context, name string) (string, error) {
-	row := q.db.QueryRow(ctx, lockReportSecret, name)
-	var name_2 string
-	err := row.Scan(&name_2)
-	return name_2, err
+type LockReportSecretParams struct {
+	ConnectionName string
+	Actor          pgtype.UUID
+	Name           string
+}
+
+type LockReportSecretRow struct {
+	ID      pgtype.UUID
+	Host    string
+	BaseUrl string
+}
+
+func (q *Queries) LockReportSecret(ctx context.Context, arg LockReportSecretParams) (LockReportSecretRow, error) {
+	row := q.db.QueryRow(ctx, lockReportSecret, arg.ConnectionName, arg.Actor, arg.Name)
+	var i LockReportSecretRow
+	err := row.Scan(&i.ID, &i.Host, &i.BaseUrl)
+	return i, err
 }

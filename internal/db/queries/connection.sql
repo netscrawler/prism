@@ -12,12 +12,6 @@ select id, name, kind, properties, secrets, revision, updated_at, updated_by_id,
 from connections
 where id = $1;
 
--- name: ListConnections :many
-select id, name, kind, properties, secrets, revision, updated_at, updated_by_id, updated_by_login
-from connections
-where sqlc.arg(kind)::text = '' or kind = sqlc.arg(kind)::text
-order by name, id;
-
 -- name: GetConnectionStamp :one
 select id, revision from connections where kind = $1 and name = $2;
 
@@ -46,25 +40,28 @@ delete from connections where id = $1;
 select count(*) as total, count(secrets) > 0 as has_secrets from connections;
 
 -- name: LockReportConnection :one
-select kind, coalesce(properties->>'grafana', '')::text as grafana
-from connections
-where name = sqlc.arg(name) and kind = any(sqlc.arg(kinds)::text[])
-order by kind limit 1 for share;
+select id, kind, coalesce(properties->>'grafana', '')::text as grafana
+from connections where name=$1 for share;
 
--- name: ConnectionNameExists :one
-select exists(select 1 from connections where name = $1);
+-- name: CanUseReportSource :one
+-- После блокировки подключения или секрета виден завершившийся параллельный отзыв.
+select (source_permissions(sqlc.arg(id)::uuid, sqlc.arg(actor)::uuid) & 2) <> 0 as allowed;
+
+-- name: CanCompletePostgres :one
+select exists(select from connections where kind='postgres' and name=sqlc.arg(name)
+    and (source_permissions(id,sqlc.arg(actor)::uuid) & 2) <> 0);
 
 -- name: ListPrometheusUsingGrafana :many
 select name from connections
 where kind = 'prometheus' and properties->>'grafana' = sqlc.arg(grafana_name)::text;
 
--- name: ListPrometheusIDsUsingGrafana :many
-select id from connections
-where kind = 'prometheus' and properties->>'grafana' = sqlc.arg(grafana_name)::text
-order by id;
-
 -- name: ListConnectionNames :many
-select name, kind,
+select id, name, kind,
        case when kind = 'http' then coalesce(properties->>'base_url', '') else '' end::text as base_url
-from connections
-order by name, kind;
+from connections c
+where (source_permissions(id,sqlc.arg(actor)::uuid) & 2) <> 0
+    and (kind <> 'prometheus' or coalesce(properties->>'grafana','') = '' or exists (
+        select from connections g where g.kind='grafana' and g.name=c.properties->>'grafana'
+        and (source_permissions(g.id,sqlc.arg(actor)::uuid) & 2) <> 0
+    ))
+order by name;

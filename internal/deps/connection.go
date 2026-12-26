@@ -46,7 +46,7 @@ func (f connectionUsageFinder) Find(
 		}
 	}
 
-	rows, err := f.q.ListConnectionUsageReports(ctx)
+	rows, err := f.q.ListConnectionUsageReportsWithAccess(ctx, actor(ctx))
 	if err != nil {
 		return nil, fmt.Errorf("list report DSL for connection usage: %w", err)
 	}
@@ -68,6 +68,7 @@ func (f connectionUsageFinder) Find(
 			),
 			ReportName: row.Name,
 			Archived:   row.Archived,
+			Hidden:     !row.Visible,
 		}
 		for _, node := range report.Nodes {
 			rule, alias := NodeConnection(node)
