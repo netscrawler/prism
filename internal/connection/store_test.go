@@ -126,7 +126,7 @@ func TestStoreEncryptsAndRestoresNestedSecret(t *testing.T) {
 			pgxmock.AnyArg(), name, string(connection.Prometheus),
 			bytesArgument(func(raw []byte) { properties = raw }),
 			bytesArgument(func(raw []byte) { ciphertext = raw }),
-			pgtype.UUID{}, "ctl",
+			pgtype.UUID{}, "ctl", (*string)(nil),
 		).
 		WillReturnResult(pgxmock.NewResult("INSERT", 1))
 
@@ -207,7 +207,7 @@ func TestStoreRegistersPostgresDSNAndPassword(t *testing.T) {
 			pgxmock.AnyArg(), name, string(connection.Postgres),
 			bytesArgument(func(raw []byte) { properties = raw }),
 			bytesArgument(func(raw []byte) { ciphertext = raw }),
-			pgtype.UUID{}, "ctl",
+			pgtype.UUID{}, "ctl", (*string)(nil),
 		).
 		WillReturnResult(pgxmock.NewResult("INSERT", 1))
 
@@ -256,7 +256,7 @@ func TestStoreRequiresKeyOnlyForSecretValues(t *testing.T) {
 		WithArgs(
 			pgxmock.AnyArg(),
 			"local", string(connection.Metabase), pgxmock.AnyArg(),
-			[]byte(nil), pgtype.UUID{}, "",
+			[]byte(nil), pgtype.UUID{}, "", (*string)(nil),
 		).
 		WillReturnResult(pgxmock.NewResult("INSERT", 1))
 
@@ -301,9 +301,17 @@ func expectConnectionRow(
 	pool.ExpectQuery("select id, name, kind, properties, secrets, revision").
 		WithArgs(string(kind), name).
 		WillReturnRows(pgxmock.NewRows([]string{
-			"id", "name", "kind", "properties", "secrets", "revision",
-			"updated_at", "updated_by_id", "updated_by_login",
-		}).AddRow(id, name, string(kind), properties, ciphertext, int64(4), pgtype.Timestamptz{}, pgtype.UUID{}, "ctl"))
+			"id",
+			"name",
+			"kind",
+			"properties",
+			"secrets",
+			"revision",
+			"updated_at",
+			"updated_by_id",
+			"updated_by_login",
+			"http_secret_name",
+		}).AddRow(id, name, string(kind), properties, ciphertext, int64(4), pgtype.Timestamptz{}, pgtype.UUID{}, "ctl", (*string)(nil)))
 }
 
 func TestStoreGetWithoutKey(t *testing.T) {

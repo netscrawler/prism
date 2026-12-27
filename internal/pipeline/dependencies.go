@@ -1,6 +1,7 @@
 package pipeline
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -86,12 +87,14 @@ func (s *Snapshot) loadDependencies(
 		switch {
 		case node.kind == component.Source:
 			def, _ := component.Lookup(node.node.Component)
-			if _, _, err := sourceConnections(
+
+			entry, _, err := sourceConnections(
 				ctx,
 				&connections,
 				node.node,
 				def.Connection,
-			); err != nil {
+			)
+			if err != nil {
 				return err
 			}
 
@@ -109,8 +112,9 @@ func (s *Snapshot) loadDependencies(
 					)
 				}
 
-				if props.Secret != "" {
-					secrets[props.Secret] = struct{}{}
+				name := cmp.Or(props.Secret, entry.HTTPSecretName)
+				if name != "" {
+					secrets[name] = struct{}{}
 				}
 			}
 

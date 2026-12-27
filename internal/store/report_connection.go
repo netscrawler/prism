@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"slices"
@@ -30,6 +31,37 @@ func lockNodeConnection(
 	row, err := lockReportConnection(ctx, q, actorID, name, rule.Kinds)
 	if err != nil {
 		return err
+	}
+
+	if row.HttpSecretName != nil {
+		var props struct {
+			Secret string `json:"secret"`
+		}
+
+		if decodeErr := json.Unmarshal(
+			node.Properties,
+			&props,
+		); decodeErr != nil {
+			return decodeErr
+		}
+
+		// Явный секрет узла проверяется отдельно и перекрывает связь подключения.
+		if props.Secret == "" {
+			err = checkReportSecret(
+				ctx,
+				q,
+				*row.HttpSecretName,
+				"",
+				actorID,
+				name,
+				"",
+			)
+			if _, invalid := errors.AsType[dsl.FieldError](err); invalid {
+				return connection.ErrNotFound
+			}
+
+			return err
+		}
 	}
 
 	if row.Kind == string(connection.Prometheus) && row.Grafana != "" {

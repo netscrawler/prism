@@ -1,9 +1,12 @@
 -- name: ListManagedConnections :many
 select sqlc.embed(c), source_permissions(c.id,sqlc.arg(actor)::uuid)::int as mask,
        script_manager(a.owner_id,sqlc.arg(actor)::uuid)::boolean as can_manage,
-       (c.kind <> 'prometheus' or coalesce(c.properties->>'grafana','') = ''
-           or (source_permissions(g.id,sqlc.arg(actor)::uuid) & 2) <> 0)::boolean as link_allowed
+       ((c.kind <> 'prometheus' or coalesce(c.properties->>'grafana','') = ''
+           or (source_permissions(g.id,sqlc.arg(actor)::uuid) & 2) <> 0)
+           and (c.http_secret_name is null or (source_permissions(s.id,sqlc.arg(actor)::uuid) & 2) <> 0))::boolean as link_allowed,
+       case when (source_permissions(s.id,sqlc.arg(actor)::uuid) & 3) <> 0 then s.id end::uuid as credential_id
 from connections c join source_access a on a.id=c.id
+left join secrets s on s.name=c.http_secret_name
 left join connections g on g.kind='grafana' and g.name=c.properties->>'grafana'
 where (sqlc.narg(id)::uuid is null or c.id=sqlc.narg(id))
     and (sqlc.arg(kind)::text='' or c.kind=sqlc.arg(kind))

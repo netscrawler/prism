@@ -240,6 +240,14 @@ func connectionError(
 	if conflict, ok := errors.AsType[*connection.RevisionConflictError](
 		err,
 	); ok {
+		if conflict.SecretID != uuid.Nil {
+			return httplib.VersionConflict(
+				secretResource,
+				conflict.SecretID.String(),
+				conflict.Current,
+			)
+		}
+
 		return httplib.VersionConflict(
 			connectionResource,
 			id.String(),
@@ -286,6 +294,13 @@ func connectionError(
 		return httplib.ErrNotFound
 	case errors.Is(err, connection.ErrInvalidMutation):
 		return httplib.ValidationFailed("Invalid connection settings")
+
+	case errors.Is(err, connection.ErrSecretNameConflict):
+		return httplib.NewHTTPError(
+			http.StatusConflict,
+			"secret_name_conflict",
+			"Secret name is already in use",
+		)
 
 	case errors.Is(err, connection.ErrNameConflict):
 		return httplib.NewHTTPError(

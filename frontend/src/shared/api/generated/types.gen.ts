@@ -897,6 +897,26 @@ export type ConnectionSecretKeys = 'dsn' | 'token' | 'bearer_token' | 'basic_aut
 export type ConnectionInput = {
     name: string;
     kind: ConnectionKind;
+    http_credential?: ({
+        action?: 'use';
+    } | {
+        action?: 'create';
+    } | {
+        action?: 'local';
+    } | {
+        action?: 'replace';
+        confirm_all: true;
+    }) & {
+        action: 'use' | 'create' | 'local' | 'replace';
+        id?: string;
+        name?: string;
+        host?: string;
+        /**
+         * ETag секрета с кавычками
+         */
+        etag?: string;
+        confirm_all?: boolean;
+    };
     /**
      * Поля для записи по схеме вида. Для вложенных полей используется путь с точкой.
      */
@@ -915,6 +935,11 @@ export type Connection = {
     updated_at?: string;
     properties: {
         [key: string]: unknown;
+    };
+    http_credential?: {
+        linked: true;
+        id?: string;
+        name?: string;
     };
     /**
      * Для каждого секретного поля вида true означает, что оно задано.
@@ -1463,6 +1488,27 @@ export type IntegrationInputWritable = {
 export type ConnectionInputWritable = {
     name: string;
     kind: ConnectionKind;
+    http_credential?: ({
+        action?: 'use';
+    } | {
+        action?: 'create';
+    } | {
+        action?: 'local';
+    } | {
+        action?: 'replace';
+        confirm_all: true;
+    }) & {
+        action: 'use' | 'create' | 'local' | 'replace';
+        id?: string;
+        name?: string;
+        host?: string;
+        value?: string;
+        /**
+         * ETag секрета с кавычками
+         */
+        etag?: string;
+        confirm_all?: boolean;
+    };
     /**
      * Поля для записи по схеме вида. Для вложенных полей используется путь с точкой.
      */
@@ -3643,7 +3689,11 @@ export type CreateConnectionErrors = {
      */
     403: Error;
     /**
-     * resource_in_use — есть зависимости, connection_name_conflict — занята пара kind/name, version_conflict — устарела ревизия.
+     * Не найдено
+     */
+    404: Error;
+    /**
+     * resource_in_use — есть зависимости, connection_name_conflict — занято имя подключения, secret_name_conflict — занято имя HTTP-секрета, version_conflict — устарела ревизия подключения или секрета.
      */
     409: Error;
     /**
@@ -3712,7 +3762,7 @@ export type DeleteConnectionErrors = {
      */
     404: Error;
     /**
-     * resource_in_use — есть зависимости, connection_name_conflict — занята пара kind/name, version_conflict — устарела ревизия.
+     * resource_in_use — есть зависимости, connection_name_conflict — занято имя подключения, secret_name_conflict — занято имя HTTP-секрета, version_conflict — устарела ревизия подключения или секрета.
      */
     409: Error;
     /**
@@ -3820,7 +3870,7 @@ export type SaveConnectionErrors = {
      */
     404: Error;
     /**
-     * resource_in_use — есть зависимости, connection_name_conflict — занята пара kind/name, version_conflict — устарела ревизия.
+     * resource_in_use — есть зависимости, connection_name_conflict — занято имя подключения, secret_name_conflict — занято имя HTTP-секрета, version_conflict — устарела ревизия подключения или секрета.
      */
     409: Error;
     /**
@@ -3880,6 +3930,14 @@ export type TestConnectionDraftErrors = {
      * Запрещено (permission_denied — недостаточно прав; csrf_failed — чужой Origin или неверный CSRF-токен; session_required — операция недоступна API-токену)
      */
     403: Error;
+    /**
+     * Не найдено
+     */
+    404: Error;
+    /**
+     * resource_in_use — есть зависимости, connection_name_conflict — занято имя подключения, secret_name_conflict — занято имя HTTP-секрета, version_conflict — устарела ревизия подключения или секрета.
+     */
+    409: Error;
     /**
      * Тело запроса слишком большое (body_too_large)
      */
@@ -3943,6 +4001,14 @@ export type TestConnectionErrors = {
      * Не найдено
      */
     404: Error;
+    /**
+     * resource_in_use — есть зависимости, connection_name_conflict — занято имя подключения, secret_name_conflict — занято имя HTTP-секрета, version_conflict — устарела ревизия подключения или секрета.
+     */
+    409: Error;
+    /**
+     * Ошибка валидации (validation_failed, поля в fields)
+     */
+    422: Error;
     /**
      * Слишком много попыток (rate_limited)
      */
@@ -4048,7 +4114,7 @@ export type SetConnectionAccessErrors = {
      */
     404: Error;
     /**
-     * resource_in_use — есть зависимости, connection_name_conflict — занята пара kind/name, version_conflict — устарела ревизия.
+     * resource_in_use — есть зависимости, connection_name_conflict — занято имя подключения, secret_name_conflict — занято имя HTTP-секрета, version_conflict — устарела ревизия подключения или секрета.
      */
     409: Error;
     /**

@@ -66,12 +66,12 @@ func TestConnectionUsageFinder(t *testing.T) {
 					"revision",
 					"updated_at",
 					"updated_by_id",
-					"updated_by_login",
+					"updated_by_login", "http_secret_name",
 					"mask",
 					"can_manage",
-					"link_allowed",
+					"link_allowed", "credential_id",
 				}).AddRow(idArg, tc.connection, string(tc.kind), []byte("{}"), []byte(nil), int64(4),
-					pgtype.Timestamptz{}, pgtype.UUID{}, "ctl", int32(7), true, true),
+					pgtype.Timestamptz{}, pgtype.UUID{}, "ctl", (*string)(nil), int32(7), true, true, pgtype.UUID{}),
 				)
 
 			if tc.kind == connection.Grafana {

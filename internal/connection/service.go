@@ -16,9 +16,10 @@ import (
 
 // Service читает подключения и их связи с отчётами.
 type Service struct {
-	source *Source
-	pool   TxPool
-	usage  UsageFinderFactory
+	source      *Source
+	pool        TxPool
+	usage       UsageFinderFactory
+	Credentials CredentialWriter
 }
 
 // TxPool выполняет запросы и открывает транзакции.
@@ -32,19 +33,20 @@ type UsageFinderFactory func(*sqlcgen.Queries) UsageFinder
 
 // Detail содержит свойства для показа и признаки наличия секретов по путям полей.
 type Detail struct {
-	Mask       int32
-	CanManage  bool
-	ID         uuid.UUID
-	Kind       Kind
-	Name       string
-	Source     Mode
-	Revision   int64
-	UpdatedAt  pgtype.Timestamptz
-	UpdatedBy  Actor
-	Properties map[string]any
-	Secrets    map[string]bool
-	Usage      []Usage
-	RunIDs     []uuid.UUID
+	Mask           int32
+	CanManage      bool
+	ID             uuid.UUID
+	Kind           Kind
+	Name           string
+	Source         Mode
+	Revision       int64
+	UpdatedAt      pgtype.Timestamptz
+	UpdatedBy      Actor
+	Properties     map[string]any
+	Secrets        map[string]bool
+	Usage          []Usage
+	RunIDs         []uuid.UUID
+	HTTPCredential *CredentialLink
 }
 
 func NewService(
@@ -136,6 +138,14 @@ func managedDetail(
 
 	detail.Mask = row.Mask
 	detail.CanManage = row.CanManage
+
+	if entry.HTTPSecretName != "" {
+		detail.HTTPCredential = &CredentialLink{Linked: true}
+		if row.CredentialID.Valid {
+			detail.HTTPCredential.ID = uuid.UUID(row.CredentialID.Bytes)
+			detail.HTTPCredential.Name = entry.HTTPSecretName
+		}
+	}
 
 	if !row.LinkAllowed {
 		delete(detail.Properties, "grafana")

@@ -1619,6 +1619,8 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "403":
           $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
         "409":
           $ref: "#/components/responses/ConnectionConflict"
         "413":
@@ -1752,7 +1754,7 @@ paths:
     post:
       operationId: testConnectionDraft
       summary: Проверить несохранённое подключение
-      description: Для editor и admin. Сохранённые реквизиты не подставляются. Настройки из запроса используются для одной проверки. Проверка записывается в аудит.
+      description: Для editor и admin. Встроенные реквизиты необходимо ввести заново. Команда use разрешает явно выбрать доступный именованный секрет. Настройки из запроса используются для одной проверки. Проверка записывается в аудит.
       security:
         - cookieAuth: []
           csrfToken: []
@@ -1768,6 +1770,10 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "403":
           $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/ConnectionConflict"
         "413":
           $ref: "#/components/responses/PayloadTooLarge"
         "415":
@@ -1805,6 +1811,10 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/ConnectionConflict"
+        "422":
+          $ref: "#/components/responses/UnprocessableEntity"
         "429":
           $ref: "#/components/responses/TooManyRequests"
         "500":
@@ -7708,6 +7718,31 @@ components:
         properties:
           type: object
           description: Открытые настройки по схеме выбранного вида. Если поле пропущено, используется пустой объект.
+        http_credential:
+          type: object
+          description: Только HTTP. Выбор общей авторизации, создание, локальная замена или подтверждённая замена связанного значения для всех. При проверке запись не выполняется.
+          additionalProperties: false
+          required: [action]
+          properties:
+            action: {type: string, enum: [use, create, local, replace]}
+            id: {type: string, format: uuid}
+            name: {type: string}
+            host: {type: string}
+            value: {type: string, writeOnly: true, x-secret: true}
+            etag: {type: string, description: ETag секрета с кавычками}
+            confirm_all: {type: boolean}
+          oneOf:
+            - properties: {action: {const: use}}
+              required: [id]
+              maxProperties: 2
+            - properties: {action: {const: create}}
+              required: [name, host, value]
+              maxProperties: 4
+            - properties: {action: {const: local}}
+              maxProperties: 1
+            - properties: {action: {const: replace}, confirm_all: {const: true}}
+              required: [id, host, value, etag, confirm_all]
+              maxProperties: 6
         secrets:
           type: object
           description: Поля для записи по схеме вида. Для вложенных полей используется путь с точкой.
@@ -7731,6 +7766,13 @@ components:
         revision: {type: integer, minimum: 1}
         updated_at: {type: string, format: date-time}
         properties: {type: object}
+        http_credential:
+          type: object
+          required: [linked]
+          properties:
+            linked: {const: true}
+            id: {type: string, format: uuid}
+            name: {type: string}
         secrets:
           type: object
           description: Для каждого секретного поля вида true означает, что оно задано.
@@ -8774,7 +8816,7 @@ components:
     ConnectionConflict:
       description: >-
         resource_in_use — есть зависимости,
-        connection_name_conflict — занята пара kind/name, version_conflict — устарела ревизия.
+        connection_name_conflict — занято имя подключения, secret_name_conflict — занято имя HTTP-секрета, version_conflict — устарела ревизия подключения или секрета.
       headers:
         X-Request-ID:
           $ref: "#/components/headers/XRequestID"

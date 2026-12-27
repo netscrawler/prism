@@ -45,13 +45,30 @@ where (source_permissions(s.id,sqlc.arg(actor)::uuid) & 1) <> 0 and (not sqlc.ar
 
 -- name: ListSecretUsage :many
 select r.id, r.name, r.archived, source.node::json as node,
-       (source.node->'properties'->>'secret')::text as secret_name,
-       (sqlc.narg(actor)::uuid is null or (report_permissions(r.id,sqlc.narg(actor)::uuid) & 5)=5)::boolean as visible
+       coalesce(nullif(source.node->'properties'->>'secret',''), c.http_secret_name)::text as secret_name,
+       (sqlc.narg(actor)::uuid is null or (
+           (report_permissions(r.id,sqlc.narg(actor)::uuid) & 5)=5 and
+           (c.id is null or (source_permissions(c.id,sqlc.narg(actor)::uuid) & 1) <> 0)
+       ))::boolean as visible
 from reports r
 cross join lateral json_array_elements(report_dsl_for_queries(r.dsl)->'nodes') with ordinality as source(node, position)
+left join connections c on c.kind='http' and c.name=source.node->>'connection'
+    and nullif(source.node->'properties'->>'secret','') is null
 where source.node->>'component' = 'src.http'
-    and (source.node->'properties'->>'secret') = any(sqlc.arg(secret_names)::text[])
+    and coalesce(nullif(source.node->'properties'->>'secret',''), c.http_secret_name) = any(sqlc.arg(secret_names)::text[])
 order by r.name, source.position;
 
 -- name: DeleteSecret :execrows
 delete from secrets where name = $1;
+
+-- name: LockHTTPCredential :one
+select id, name, host, value from secrets
+where id=sqlc.narg(id)::uuid or (sqlc.narg(id)::uuid is null and name=sqlc.arg(name))
+for share;
+
+-- name: ListHTTPSecretConnections :many
+select id, (properties->>'base_url')::text as base_url,
+       (properties->>'auth' = 'basic')::boolean as basic,
+       ((source_permissions(id,sqlc.arg(actor)::uuid) & 1) <> 0)::boolean as visible
+from connections
+where http_secret_name = sqlc.arg(name)::text;

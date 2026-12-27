@@ -172,7 +172,7 @@ func TestReportWriteValidationReferences(t *testing.T) {
 			path:  "/nodes/0/connection", code: "connection_kind_mismatch",
 			expect: func(pool pgxmock.PgxPoolIface) {
 				pool.ExpectQuery("LockReportConnection.*for share").WithArgs("source").
-					WillReturnRows(pgxmock.NewRows([]string{"id", "kind", "grafana"}).AddRow(pgtype.UUID{Valid: true}, "http", ""))
+					WillReturnRows(pgxmock.NewRows([]string{"id", "kind", "grafana", "http_secret_name"}).AddRow(pgtype.UUID{Valid: true}, "http", "", (*string)(nil)))
 				pool.ExpectQuery("CanUseReportSource").WithArgs(pgxmock.AnyArg(), pgxmock.AnyArg()).
 					WillReturnRows(pgxmock.NewRows([]string{"exists"}).AddRow(true))
 			},

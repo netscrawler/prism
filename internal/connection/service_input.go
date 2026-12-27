@@ -7,13 +7,14 @@ import (
 
 // WriteInput содержит полную замену открытых свойств и изменения секретов.
 type WriteInput struct {
-	Name       string
-	Kind       Kind
-	Properties map[string]json.RawMessage
-	Secrets    map[string]json.RawMessage
+	Name           string
+	Kind           Kind
+	Properties     map[string]json.RawMessage
+	Secrets        map[string]json.RawMessage
+	HTTPCredential *HTTPCredential
 }
 
-func (input WriteInput) config(previous any) (any, error) {
+func (input WriteInput) config(previous Entry) (any, error) {
 	schema, ok := input.Kind.Schema()
 	if !ok {
 		return nil, invalidMutation("unknown connection kind")
@@ -29,23 +30,13 @@ func (input WriteInput) config(previous any) (any, error) {
 	}
 
 	cfg := reflect.New(input.Kind.ConfigType())
-	if err := json.Unmarshal(data, cfg.Interface()); err != nil {
+	if json.Unmarshal(data, cfg.Interface()) != nil {
 		return nil, invalidMutation("invalid connection properties")
 	}
 
-	fields := make(map[string]string)
-	if previous != nil {
-		before := splitConfig(reflect.ValueOf(previous), "", fields)
-		if len(fields) > 0 && input.Kind != Postgres &&
-			destinationChanged(before, cfg.Elem()) {
-			for path := range fields {
-				if _, supplied := input.Secrets[path]; !supplied {
-					return nil, invalidMutation(
-						"new credentials required for changed destination",
-					)
-				}
-			}
-		}
+	fields, err := input.savedFields(previous, cfg.Elem())
+	if err != nil {
+		return nil, err
 	}
 
 	presence := make(map[string]bool)
@@ -80,6 +71,16 @@ func (input WriteInput) config(previous any) (any, error) {
 
 	result := cfg.Elem().Interface()
 	if http, ok := result.(HTTPConfig); ok {
+		if input.linked(previous.HTTPSecretName) {
+			if http.Auth == "" || len(input.Secrets) > 0 || http.User != "" ||
+				http.Password != "" ||
+				http.Token != "" {
+				return nil, invalidMutation("invalid linked HTTP credentials")
+			}
+
+			return result, nil
+		}
+
 		if (http.Auth == httpBearerAuth || http.Auth == httpHeaderAuth) &&
 			http.Token == "" ||
 			http.Auth == httpBasicAuth && http.Password == "" {
@@ -88,6 +89,45 @@ func (input WriteInput) config(previous any) (any, error) {
 	}
 
 	return result, nil
+}
+
+func (input WriteInput) savedFields(
+	previous Entry,
+	next reflect.Value,
+) (map[string]string, error) {
+	fields := make(map[string]string)
+	if input.HTTPCredential != nil {
+		if input.Kind != HTTP || !input.HTTPCredential.valid() {
+			return nil, invalidMutation("invalid HTTP credential")
+		}
+
+		return fields, nil
+	}
+
+	if previous.Config == nil {
+		return fields, nil
+	}
+
+	before := splitConfig(reflect.ValueOf(previous.Config), "", fields)
+	if input.Kind == Postgres || !destinationChanged(before, next) {
+		return fields, nil
+	}
+
+	if previous.HTTPSecretName != "" {
+		return nil, invalidMutation(
+			"changed HTTP destination requires an explicit credential choice",
+		)
+	}
+
+	for path := range fields {
+		if _, supplied := input.Secrets[path]; !supplied {
+			return nil, invalidMutation(
+				"new credentials required for changed destination",
+			)
+		}
+	}
+
+	return fields, nil
 }
 
 // Для сетевых источников любое новое открытое поле по умолчанию требует повторной авторизации.

@@ -122,6 +122,15 @@ func newWebDeps(
 	maxBody := cfg.HTTP.MaxBodyBytes
 	queries := sqlcgen.New(pool)
 
+	secretWriter := reportsvc.NewSecretWriter(pool, cipher)
+	connections := connection.NewService(
+		sources,
+		pool,
+		deps.NewConnectionUsageFinder,
+	)
+
+	connections.Credentials = secretWriter
+
 	return apihttp.WebDeps{
 		Auth: apihandlers.NewAuthHandler(
 			login,
@@ -147,18 +156,14 @@ func newWebDeps(
 		),
 		Sources: sources,
 		Connections: apihandlers.NewConnectionsHandler(
-			connection.NewService(
-				sources,
-				pool,
-				deps.NewConnectionUsageFinder,
-			),
+			connections,
 			checkLimiter,
 			maxBody,
 			log,
 		),
 		Secrets: apihandlers.NewSecretsHandler(
 			secrets,
-			reportsvc.NewSecretWriter(pool, cipher),
+			secretWriter,
 			maxBody,
 			log,
 		),

@@ -27,13 +27,14 @@ type (
 
 	// Entry содержит настройки, предназначенные для внутреннего использования.
 	Entry struct {
-		ID        pgtype.UUID
-		Name      string
-		Kind      Kind
-		Revision  int64
-		UpdatedAt pgtype.Timestamptz
-		UpdatedBy Actor
-		Config    any `json:"-"`
+		ID             pgtype.UUID
+		Name           string
+		Kind           Kind
+		Revision       int64
+		UpdatedAt      pgtype.Timestamptz
+		UpdatedBy      Actor
+		Config         any    `json:"-"`
+		HTTPSecretName string `json:"-"`
 	}
 
 	// Actor идентифицирует автора изменения подключения.
@@ -69,7 +70,7 @@ func (s *Store) Insert(
 		return pgtype.UUID{}, err
 	}
 
-	return s.insert(ctx, kind, name, cfg, actor)
+	return s.insert(ctx, kind, name, cfg, actor, nil)
 }
 
 func (s *Store) insert(
@@ -78,6 +79,7 @@ func (s *Store) insert(
 	name string,
 	cfg any,
 	actor Actor,
+	credential *CredentialLink,
 ) (pgtype.UUID, error) {
 	properties, ciphertext, err := s.encodeConfig(kind, name, cfg)
 	if err != nil {
@@ -94,6 +96,7 @@ func (s *Store) insert(
 		Secrets:        ciphertext,
 		UpdatedByID:    actor.ID,
 		UpdatedByLogin: actor.Login,
+		HttpSecretName: credential.secretName(),
 	})
 	if err != nil {
 		return pgtype.UUID{}, fmt.Errorf(
@@ -159,14 +162,21 @@ func (s *Store) decodeEntry(row sqlcgen.Connection) (Entry, error) {
 		)
 	}
 
+	var name string
+
+	if row.HttpSecretName != nil {
+		name = *row.HttpSecretName
+	}
+
 	return Entry{
-		ID:        row.ID,
-		Name:      row.Name,
-		Kind:      Kind(row.Kind),
-		Revision:  row.Revision,
-		UpdatedAt: row.UpdatedAt,
-		UpdatedBy: Actor{ID: row.UpdatedByID, Login: row.UpdatedByLogin},
-		Config:    cfg,
+		HTTPSecretName: name,
+		ID:             row.ID,
+		Name:           row.Name,
+		Kind:           Kind(row.Kind),
+		Revision:       row.Revision,
+		UpdatedAt:      row.UpdatedAt,
+		UpdatedBy:      Actor{ID: row.UpdatedByID, Login: row.UpdatedByLogin},
+		Config:         cfg,
 	}, nil
 }
 

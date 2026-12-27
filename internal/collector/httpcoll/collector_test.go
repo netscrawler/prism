@@ -177,6 +177,15 @@ func TestAuthFromConfig(t *testing.T) {
 		check func(t *testing.T, r *http.Request)
 	}{
 		{
+			"none",
+			Config{},
+			func(t *testing.T, r *http.Request) {
+				t.Helper()
+				assert.Empty(t, r.Header.Get(httplib.Authorization))
+				assert.Empty(t, r.Header.Get(httplib.XAPIKey))
+			},
+		},
+		{
 			"bearer",
 			Config{Auth: "bearer", Token: "t0ken"},
 			func(t *testing.T, r *http.Request) {
@@ -735,5 +744,66 @@ func TestFetchSourceSecret(t *testing.T) {
 	req.CardUUID = strings.Replace(srv.URL, "://", "://user:pass@", 1)
 	_, err = c.FetchSource(t.Context(), req)
 	require.ErrorContains(t, err, "without userinfo")
+	require.EqualValues(t, 4, calls.Load())
+}
+
+func TestLinkedHTTPSecret(t *testing.T) {
+	t.Parallel()
+
+	headers := make(chan http.Header, 1)
+	srv, calls := newServer(t, func(w http.ResponseWriter, r *http.Request) {
+		headers <- r.Header
+
+		jsonReply("[]")(w, r)
+	})
+	c := New(
+		fakeSecrets{
+			"linked": local("reader:password"),
+			"node":   local("override"),
+		},
+	)
+
+	for _, tc := range []struct {
+		mode, explicit, auth, header string
+	}{
+		{"bearer", "", "Bearer reader:password", ""},
+		{"basic", "", "Basic cmVhZGVyOnBhc3N3b3Jk", ""},
+		{"header", "", "", "reader:password"},
+		{"header", "node", "Bearer override", ""},
+	} {
+		entry := sourceEntry(
+			Config{
+				BaseURL:    srv.URL,
+				Auth:       tc.mode,
+				AuthHeader: httplib.XAPIKey,
+			},
+		)
+
+		entry.HTTPSecretName = "linked"
+
+		_, err := c.FetchSource(
+			t.Context(),
+			collectorpkg.SourceRequest{Connection: entry, Secret: tc.explicit},
+		)
+		require.NoError(t, err)
+
+		got := <-headers
+		require.Equal(t, tc.auth, got.Get(httplib.Authorization))
+		require.Equal(t, tc.header, got.Get(httplib.XAPIKey))
+	}
+
+	entry := sourceEntry(Config{BaseURL: srv.URL, Auth: "bearer"})
+
+	entry.HTTPSecretName = "linked"
+
+	_, err := c.FetchSource(t.Context(), collectorpkg.SourceRequest{
+		Connection: entry,
+		BoundSecret: &collectorpkg.SourceSecret{
+			Value: "wrong-port",
+			Host:  "127.0.0.1:1",
+		},
+	})
+	require.Error(t, err)
+	require.NotContains(t, err.Error(), "wrong-port")
 	require.EqualValues(t, 4, calls.Load())
 }

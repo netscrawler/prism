@@ -20,19 +20,18 @@ import (
 	"prism/internal/deps"
 	"prism/internal/pkg/httplib"
 	"prism/internal/pkg/secret"
+	"prism/internal/service"
+	"prism/internal/store"
 	"prism/internal/testpostgres"
 
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 )
 
-func TestPostgresCreatesFirstConnection(t *testing.T) {
-	t.Parallel()
-
-	const (
-		path  = "/connections"
-		token = "connection-integration-token"
-	)
+func newConnectionFixture(
+	t *testing.T,
+) (sharedEntityFixture, sharedEntityFixture, *connection.Source) {
+	t.Helper()
 
 	ctx := t.Context()
 	pool := testpostgres.NewPool(t, testMigrations)
@@ -45,21 +44,20 @@ func TestPostgresCreatesFirstConnection(t *testing.T) {
 	source, err := connection.NewProvider(ctx, q, cipher)
 	require.NoError(t, err)
 
-	status, err := source.Status(ctx)
-	require.NoError(t, err)
-	require.Equal(
-		t,
-		connection.Status{Source: connection.DBMode, Count: 0},
-		status,
-	)
-
-	_, err = source.Get(ctx, connection.Grafana, "ops")
-	require.ErrorIs(t, err, connection.ErrNotFound)
-
 	logger := slog.New(slog.DiscardHandler)
 	router := httplib.NewRouter()
 	svc := connection.NewService(source, pool, deps.NewConnectionUsageFinder)
+	writer := service.NewSecretWriter(pool, cipher)
+
+	svc.Credentials = writer
+
 	routes := common.NewPermRouter(router)
+	http2.RegisterSecretRoutes(
+		routes,
+		handlers.NewSecretsHandler(
+			store.NewSecretStore(pool, cipher), writer, 1<<20, logger,
+		),
+	)
 	http2.RegisterConnectionRoutes(
 		routes,
 		handlers.NewConnectionsHandler(
@@ -91,6 +89,48 @@ func TestPostgresCreatesFirstConnection(t *testing.T) {
 			Method:    audit.MethodToken,
 		},
 	}
+	editor := admin
+
+	editor.actor = auth.Principal{
+		AccountID: uuid.New(),
+		Login:     "source-editor",
+		Role:      auth.RoleEditor,
+		Method:    audit.MethodSession,
+	}
+	_, err = pool.Exec(
+		ctx,
+		`insert into accounts(id,login,display_name,source,role,password_hash)
+	values ($1,'source-editor','Editor','local','editor','unused')`,
+		editor.actor.AccountID,
+	)
+	require.NoError(t, err)
+
+	return admin, editor, source
+}
+
+func TestPostgresCreatesFirstConnection(t *testing.T) {
+	t.Parallel()
+
+	const (
+		path  = "/connections"
+		token = "connection-integration-token"
+	)
+
+	admin, editor, source := newConnectionFixture(t)
+	ctx := t.Context()
+	pool, adminID := admin.pool, admin.actor.AccountID
+	q := sqlcgen.New(pool)
+	status, err := source.Status(ctx)
+	require.NoError(t, err)
+	require.Equal(
+		t,
+		connection.Status{Source: connection.DBMode, Count: 0},
+		status,
+	)
+
+	_, err = source.Get(ctx, connection.Grafana, "ops")
+	require.ErrorIs(t, err, connection.ErrNotFound)
+
 	empty := admin.call(t, http.MethodGet, path, "", "", http.StatusOK)
 	require.JSONEq(t, `{"items":[],"total":0}`, empty.Body.String())
 
@@ -185,22 +225,6 @@ func TestPostgresCreatesFirstConnection(t *testing.T) {
 	viewer := admin
 
 	viewer.actor.Role = auth.RoleViewer
-
-	editor := admin
-
-	editor.actor = auth.Principal{
-		AccountID: uuid.New(),
-		Login:     "source-editor",
-		Role:      auth.RoleEditor,
-		Method:    audit.MethodSession,
-	}
-	_, err = pool.Exec(
-		ctx,
-		`insert into accounts(id,login,display_name,source,role,password_hash)
-	values ($1,'source-editor','Editor','local','editor','unused')`,
-		editor.actor.AccountID,
-	)
-	require.NoError(t, err)
 
 	card := path + "/" + detail.ID.String()
 

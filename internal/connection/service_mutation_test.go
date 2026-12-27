@@ -48,7 +48,7 @@ func TestServiceUpdatePreservesDSNAndAuditsWithoutIt(t *testing.T) {
 				).decryptSecrets(Postgres, "metrics", data)
 				require.NoError(t, decryptErr)
 				require.Equal(t, fields, decrypted)
-			}), pgtype.UUID{}, "admin", dbID).
+			}), pgtype.UUID{}, "admin", dbID, (*string)(nil)).
 		WillReturnRows(pgxmock.NewRows([]string{"revision", "updated_at"}).AddRow(int64(5), pgtype.Timestamptz{}))
 	pool.ExpectExec("InsertAuditEvent").WithArgs(
 		pgtype.UUID{}, "admin", pgxmock.AnyArg(), "session", "connection.update", "connection",
@@ -175,13 +175,13 @@ func TestMutationRequiresFreshCredentials(t *testing.T) {
 			"url": json.RawMessage(`"https://other.example"`),
 		},
 	}
-	_, err := input.config(previous)
+	_, err := input.config(Entry{Config: previous})
 	require.ErrorIs(t, err, ErrInvalidMutation)
 
 	input.Properties["url"] = json.RawMessage(`"https://prom.example"`)
 	input.Properties["basic_auth"] = json.RawMessage(`{"user":"reader"}`)
 
-	cfg, err := input.config(previous)
+	cfg, err := input.config(Entry{Config: previous})
 	require.NoError(t, err)
 	require.Equal(t, previous, cfg)
 
@@ -202,7 +202,7 @@ func TestMutationRequiresFreshCredentials(t *testing.T) {
 		in := WriteInput{Kind: tc.kind}
 		require.NoError(t, json.Unmarshal([]byte(tc.patch), &in.Properties))
 
-		_, err := in.config(tc.prior)
+		_, err := in.config(Entry{Config: tc.prior})
 		require.ErrorIs(t, err, ErrInvalidMutation, tc.patch)
 	}
 }
@@ -220,7 +220,7 @@ func TestWriteInputDoesNotRegisterUnstoredSecret(t *testing.T) {
 			"token": json.RawMessage(`"` + value + `"`),
 		},
 	}
-	cfg, err := input.config(nil)
+	cfg, err := input.config(Entry{})
 	require.NoError(t, err)
 	require.Equal(t, GrafanaConfig{Token: value}, cfg)
 	require.Equal(t, value, secret.Redact(value))
@@ -290,8 +290,8 @@ func expectMutationLock(
 			"revision",
 			"updated_at",
 			"updated_by_id",
-			"updated_by_login",
-		}).AddRow(id, "metrics", string(Postgres), []byte("{}"), ciphertext, int64(4), pgtype.Timestamptz{}, pgtype.UUID{}, "admin"))
+			"updated_by_login", "http_secret_name",
+		}).AddRow(id, "metrics", string(Postgres), []byte("{}"), ciphertext, int64(4), pgtype.Timestamptz{}, pgtype.UUID{}, "admin", (*string)(nil)))
 
 	pool.ExpectQuery("ListManagedConnections").
 		WithArgs(pgxmock.AnyArg(), id, "", false).
@@ -304,9 +304,90 @@ func expectMutationLock(
 			"revision",
 			"updated_at",
 			"updated_by_id",
-			"updated_by_login",
+			"updated_by_login", "http_secret_name",
 			"mask",
 			"can_manage",
-			"link_allowed",
-		}).AddRow(id, "metrics", string(Postgres), []byte("{}"), ciphertext, int64(4), pgtype.Timestamptz{}, pgtype.UUID{}, "admin", int32(7), true, true))
+			"link_allowed", "credential_id",
+		}).AddRow(id, "metrics", string(Postgres), []byte("{}"), ciphertext, int64(4), pgtype.Timestamptz{}, pgtype.UUID{}, "admin", (*string)(nil), int32(7), true, true, pgtype.UUID{}))
+}
+
+func TestHTTPLinkedInput(t *testing.T) {
+	t.Parallel()
+
+	previous := Entry{
+		Config:         HTTPConfig{BaseURL: "https://a", Auth: "bearer"},
+		HTTPSecretName: "shared",
+	}
+	input := WriteInput{Kind: HTTP, Properties: map[string]json.RawMessage{
+		"base_url": json.RawMessage(
+			`"https://a"`,
+		),
+		"auth": json.RawMessage(`"bearer"`),
+	}}
+	cfg, err := input.config(previous)
+	require.NoError(t, err)
+	require.Equal(t, previous.Config, cfg)
+
+	input.Properties["base_url"] = json.RawMessage(`"https://a:444"`)
+	_, err = input.config(previous)
+	require.ErrorIs(t, err, ErrInvalidMutation)
+
+	id := uuid.New()
+	for _, cmd := range []HTTPCredential{
+		{},
+		{Action: "use"},
+		{Action: "use", ID: id, Value: "ignored"},
+		{Action: "local", ID: id},
+		{Action: "replace", ID: id, Host: "a", Value: "new", ETag: "old"},
+		{Action: "create", Name: "new", Host: "a"},
+	} {
+		input.HTTPCredential = &cmd
+		_, err = input.config(previous)
+		require.ErrorIs(t, err, ErrInvalidMutation)
+	}
+
+	input.HTTPCredential = &HTTPCredential{Action: "use", ID: id}
+	input.Secrets = map[string]json.RawMessage{
+		"token": json.RawMessage(`"new"`),
+	}
+	_, err = input.config(previous)
+	require.ErrorIs(t, err, ErrInvalidMutation)
+
+	input.HTTPCredential = &HTTPCredential{Action: "local"}
+	cfg, err = input.config(previous)
+	require.NoError(t, err)
+	require.Equal(
+		t,
+		HTTPConfig{BaseURL: "https://a:444", Auth: "bearer", Token: "new"},
+		cfg,
+	)
+	delete(input.Properties, "auth")
+
+	input.Secrets = nil
+	cfg, err = input.config(previous)
+	require.NoError(t, err)
+	require.Equal(t, HTTPConfig{BaseURL: "https://a:444"}, cfg)
+}
+
+func TestHTTPConfigEquality(t *testing.T) {
+	t.Parallel()
+
+	before := HTTPConfig{Token: "old"}
+	after := before
+
+	after.Headers = map[string]string{}
+	require.True(t, sameHTTPConfig(before, after))
+
+	after.Headers["X-Label"] = "one"
+	require.False(t, sameHTTPConfig(before, after))
+
+	before.Headers = map[string]string{"X-Other": "two", "X-Label": "one"}
+	after.Headers["X-Other"] = "two"
+	require.True(t, sameHTTPConfig(before, after))
+
+	after.Token = ""
+	require.False(t, sameHTTPConfig(before, after))
+
+	after.Token = "new"
+	require.False(t, sameHTTPConfig(before, after))
 }

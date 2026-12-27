@@ -55,7 +55,7 @@ func (q *Queries) DeleteConnection(ctx context.Context, id pgtype.UUID) error {
 }
 
 const getConnection = `-- name: GetConnection :one
-select id, name, kind, properties, secrets, revision, updated_at, updated_by_id, updated_by_login
+select id, name, kind, properties, secrets, revision, updated_at, updated_by_id, updated_by_login, http_secret_name
 from connections
 where kind = $1 and name = $2
 `
@@ -78,12 +78,13 @@ func (q *Queries) GetConnection(ctx context.Context, arg GetConnectionParams) (C
 		&i.UpdatedAt,
 		&i.UpdatedByID,
 		&i.UpdatedByLogin,
+		&i.HttpSecretName,
 	)
 	return i, err
 }
 
 const getConnectionByID = `-- name: GetConnectionByID :one
-select id, name, kind, properties, secrets, revision, updated_at, updated_by_id, updated_by_login
+select id, name, kind, properties, secrets, revision, updated_at, updated_by_id, updated_by_login, http_secret_name
 from connections
 where id = $1
 `
@@ -101,6 +102,7 @@ func (q *Queries) GetConnectionByID(ctx context.Context, id pgtype.UUID) (Connec
 		&i.UpdatedAt,
 		&i.UpdatedByID,
 		&i.UpdatedByLogin,
+		&i.HttpSecretName,
 	)
 	return i, err
 }
@@ -143,8 +145,8 @@ func (q *Queries) GetConnectionStats(ctx context.Context) (GetConnectionStatsRow
 }
 
 const insertConnection = `-- name: InsertConnection :exec
-insert into connections (id, name, kind, properties, secrets, updated_by_id, updated_by_login)
-values ($1, $2, $3, $4, $5, $6, $7)
+insert into connections (id, name, kind, properties, secrets, updated_by_id, updated_by_login, http_secret_name)
+values ($1, $2, $3, $4, $5, $6, $7, $8)
 `
 
 type InsertConnectionParams struct {
@@ -155,6 +157,7 @@ type InsertConnectionParams struct {
 	Secrets        []byte
 	UpdatedByID    pgtype.UUID
 	UpdatedByLogin string
+	HttpSecretName *string
 }
 
 func (q *Queries) InsertConnection(ctx context.Context, arg InsertConnectionParams) error {
@@ -166,6 +169,7 @@ func (q *Queries) InsertConnection(ctx context.Context, arg InsertConnectionPara
 		arg.Secrets,
 		arg.UpdatedByID,
 		arg.UpdatedByLogin,
+		arg.HttpSecretName,
 	)
 	return err
 }
@@ -175,6 +179,10 @@ select id, name, kind,
        case when kind = 'http' then coalesce(properties->>'base_url', '') else '' end::text as base_url
 from connections c
 where (source_permissions(id,$1::uuid) & 2) <> 0
+    and (c.http_secret_name is null or exists (
+        select from secrets s where s.name=c.http_secret_name
+        and (source_permissions(s.id,$1::uuid) & 2) <> 0
+    ))
     and (kind <> 'prometheus' or coalesce(properties->>'grafana','') = '' or exists (
         select from connections g where g.kind='grafana' and g.name=c.properties->>'grafana'
         and (source_permissions(g.id,$1::uuid) & 2) <> 0
@@ -240,7 +248,7 @@ func (q *Queries) ListPrometheusUsingGrafana(ctx context.Context, grafanaName st
 }
 
 const lockConnectionByID = `-- name: LockConnectionByID :one
-select id, name, kind, properties, secrets, revision, updated_at, updated_by_id, updated_by_login
+select id, name, kind, properties, secrets, revision, updated_at, updated_by_id, updated_by_login, http_secret_name
 from connections
 where id = $1 for update
 `
@@ -258,6 +266,7 @@ func (q *Queries) LockConnectionByID(ctx context.Context, id pgtype.UUID) (Conne
 		&i.UpdatedAt,
 		&i.UpdatedByID,
 		&i.UpdatedByLogin,
+		&i.HttpSecretName,
 	)
 	return i, err
 }
@@ -274,25 +283,31 @@ func (q *Queries) LockGrafanaForPrometheus(ctx context.Context, name string) (pg
 }
 
 const lockReportConnection = `-- name: LockReportConnection :one
-select id, kind, coalesce(properties->>'grafana', '')::text as grafana
+select id, kind, coalesce(properties->>'grafana', '')::text as grafana, http_secret_name
 from connections where name=$1 for share
 `
 
 type LockReportConnectionRow struct {
-	ID      pgtype.UUID
-	Kind    string
-	Grafana string
+	ID             pgtype.UUID
+	Kind           string
+	Grafana        string
+	HttpSecretName *string
 }
 
 func (q *Queries) LockReportConnection(ctx context.Context, name string) (LockReportConnectionRow, error) {
 	row := q.db.QueryRow(ctx, lockReportConnection, name)
 	var i LockReportConnectionRow
-	err := row.Scan(&i.ID, &i.Kind, &i.Grafana)
+	err := row.Scan(
+		&i.ID,
+		&i.Kind,
+		&i.Grafana,
+		&i.HttpSecretName,
+	)
 	return i, err
 }
 
 const lockRunConnection = `-- name: LockRunConnection :one
-select id, name, kind, properties, secrets, revision, updated_at, updated_by_id, updated_by_login from connections where kind = $1 and name = $2 for share
+select id, name, kind, properties, secrets, revision, updated_at, updated_by_id, updated_by_login, http_secret_name from connections where kind = $1 and name = $2 for share
 `
 
 type LockRunConnectionParams struct {
@@ -313,13 +328,14 @@ func (q *Queries) LockRunConnection(ctx context.Context, arg LockRunConnectionPa
 		&i.UpdatedAt,
 		&i.UpdatedByID,
 		&i.UpdatedByLogin,
+		&i.HttpSecretName,
 	)
 	return i, err
 }
 
 const updateConnection = `-- name: UpdateConnection :one
 update connections
-set properties = $1, secrets = $2, updated_by_id = $3, updated_by_login = $4,
+set properties = $1, secrets = $2, updated_by_id = $3, updated_by_login = $4, http_secret_name = $6,
     revision = revision + 1, updated_at = now()
 where id = $5
 returning revision, updated_at
@@ -331,6 +347,7 @@ type UpdateConnectionParams struct {
 	UpdatedByID    pgtype.UUID
 	UpdatedByLogin string
 	ID             pgtype.UUID
+	HttpSecretName *string
 }
 
 type UpdateConnectionRow struct {
@@ -345,6 +362,7 @@ func (q *Queries) UpdateConnection(ctx context.Context, arg UpdateConnectionPara
 		arg.UpdatedByID,
 		arg.UpdatedByLogin,
 		arg.ID,
+		arg.HttpSecretName,
 	)
 	var i UpdateConnectionRow
 	err := row.Scan(&i.Revision, &i.UpdatedAt)

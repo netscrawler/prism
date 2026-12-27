@@ -279,3 +279,33 @@ func TestConnectionCheckAppMetricaAuth(t *testing.T) {
 		request.Header.Get(httplib.Authorization),
 	)
 }
+
+func TestHTTPProbeAuthorization(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		cfg          HTTPConfig
+		auth, header string
+	}{
+		{HTTPConfig{}, "", ""},
+		{HTTPConfig{Auth: "bearer", Token: "fixture"}, "Bearer fixture", ""},
+		{HTTPConfig{Auth: "basic", User: "u", Password: "p"}, "Basic dTpw", ""},
+		{HTTPConfig{Auth: "header", AuthHeader: httplib.XTestToken, Token: "fixture"}, "", "fixture"},
+	} {
+		srv := httptest.NewServer(
+			http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.Method != http.MethodHead ||
+					r.Header.Get(httplib.Authorization) != tc.auth ||
+					r.Header.Get(httplib.XTestToken) != tc.header {
+					t.Errorf("unexpected probe for auth %q", tc.cfg.Auth)
+				}
+
+				w.WriteHeader(http.StatusNoContent)
+			}),
+		)
+		t.Cleanup(srv.Close)
+
+		tc.cfg.BaseURL = srv.URL
+		require.NoError(t, HTTP.Test(t.Context(), tc.cfg, nil))
+	}
+}

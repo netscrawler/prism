@@ -8,8 +8,11 @@ import (
 	"testing"
 	"time"
 
+	"prism/internal/audit"
 	"prism/internal/connection"
 	"prism/internal/db/sqlcgen"
+	"prism/internal/deps"
+	"prism/internal/dsl"
 	"prism/internal/models"
 	"prism/internal/orchestrator"
 	"prism/internal/params"
@@ -179,6 +182,40 @@ func TestPostgresQueuedRunSnapshotAcrossMidnight(t *testing.T) {
 
 	require.NoError(t, json.Unmarshal(queued, &saved))
 	require.Equal(t, reportID, saved.ReportID)
+
+	admin := audit.Actor{
+		ID:     uuid.New(),
+		Login:  "admin",
+		Method: audit.MethodSession,
+	}
+
+	_, err = pool.Exec(
+		ctx,
+		"insert into accounts(id,login,source,role) values ($1,'admin','local','admin')",
+		admin.ID,
+	)
+	require.NoError(t, err)
+
+	connections := connection.NewService(
+		snapshots.Connections,
+		pool,
+		deps.NewConnectionUsageFinder,
+	)
+	stamp := saved.Connections[0]
+	unchanged, err := connections.Update(
+		audit.WithActor(ctx, admin),
+		stamp.ID,
+		stamp.Revision,
+		connection.WriteInput{
+			Name: stamp.Name,
+			Kind: stamp.Kind,
+			Properties: map[string]json.RawMessage{
+				"base_url": []byte(`"https://source.example"`),
+			},
+		},
+	)
+	require.NoError(t, err)
+	require.Equal(t, stamp.Revision, unchanged.Revision)
 	require.Len(t, saved.DestinationStamps, 1)
 
 	report := sqlcgen.Report{ID: pgtype.UUID{Bytes: reportID, Valid: true}}
@@ -283,6 +320,85 @@ func TestPostgresQueuedRunSnapshotAcrossMidnight(t *testing.T) {
 		t,
 		"private-token",
 		prepared.Graph.Secrets["auth"].Value.Value(),
+	)
+}
+
+func TestPostgresLinkedHTTPSecretInDraftAndQueue(t *testing.T) {
+	t.Parallel()
+
+	pool, queue, snapshots, reportID := queuedReport(t)
+	ctx := t.Context()
+	q := sqlcgen.New(pool)
+	author := uuid.New()
+	_, err := pool.Exec(ctx, `insert into accounts(id,login,source,role) values
+		($1,'owner','local','admin'), ($2,'author','local','editor')`, uuid.New(), author)
+	require.NoError(t, err)
+
+	_, err = pool.Exec(ctx, `
+		update source_access set owner_id=(select id from accounts where login='owner'), everyone_mask=2;
+		update connections set http_secret_name='auth', properties='{"base_url":"https://source.example","auth":"bearer"}';
+		update reports set dsl = replace(dsl::text, '"secret":"auth"', '')::json;`)
+	require.NoError(t, err)
+
+	row, err := q.GetReportRowByID(
+		ctx,
+		pgtype.UUID{Bytes: reportID, Valid: true},
+	)
+	require.NoError(t, err)
+
+	report, err := dsl.Parse(row.Dsl)
+	require.NoError(t, err)
+
+	report.Nodes = report.Nodes[:1]
+	require.JSONEq(t, "{}", string(report.Nodes[0].Properties))
+
+	_, validation, err := store.ValidateReportReferences(ctx, q, report, author)
+	require.NoError(t, err)
+	require.True(t, validation.Valid)
+
+	raw, err := snapshots.Build(ctx, q, row, store.RunSnapshotOptions{
+		Base: time.Now(), PreviewNode: "data",
+	})
+	require.NoError(t, err)
+
+	run := sqlcgen.Run{
+		Kind:     string(models.RunKindPreview),
+		AuthorID: pgtype.UUID{Bytes: author, Valid: true},
+		Snapshot: raw,
+	}
+	preview, err := snapshots.Load(ctx, q, run, service.AuthorizeRunAuthor)
+	require.NoError(t, err)
+	require.Equal(
+		t,
+		"private-token",
+		preview.Graph.Secrets["auth"].Value.Value(),
+	)
+
+	_, err = pool.Exec(
+		ctx,
+		"update source_access set everyone_mask=0 where resource='secret'",
+	)
+	require.NoError(t, err)
+
+	_, validation, err = store.ValidateReportReferences(ctx, q, report, author)
+	require.NoError(t, err)
+	require.False(t, validation.Valid)
+
+	_, err = snapshots.Load(ctx, q, run, service.AuthorizeRunAuthor)
+	require.ErrorIs(t, err, models.ErrNotFound)
+
+	queued := enqueueSnapshotCron(t, pool, queue, snapshots)
+	require.NotContains(t, string(queued), "private-token")
+
+	_, err = pool.Exec(ctx, "update secrets set revision = revision + 1")
+	require.NoError(t, err)
+	awaitQueuedRun(
+		t,
+		pool,
+		queue,
+		prepareSnapshotWithoutGenerator(pool, snapshots),
+		"failed",
+		"dependency_changed",
 	)
 }
 

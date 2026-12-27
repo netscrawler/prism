@@ -12,11 +12,12 @@ var ErrKindMismatch = errors.New("connection_kind_mismatch")
 
 // Usage перечисляет узлы одного отчёта, зависящие от подключения.
 type Usage struct {
-	Hidden     bool
-	ReportID   uuid.UUID
-	ReportName string
-	Archived   bool
-	NodeIDs    []string
+	Hidden      bool
+	ReportID    uuid.UUID
+	ReportName  string
+	Archived    bool
+	NodeIDs     []string
+	HTTPSecrets []string `json:"-"`
 }
 
 // UsageFinder находит текущие ссылки на подключение в отчётах.

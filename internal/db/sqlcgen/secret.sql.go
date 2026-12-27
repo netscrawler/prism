@@ -148,6 +148,51 @@ func (q *Queries) InsertSecret(ctx context.Context, arg InsertSecretParams) (Ins
 	return i, err
 }
 
+const listHTTPSecretConnections = `-- name: ListHTTPSecretConnections :many
+select id, (properties->>'base_url')::text as base_url,
+       (properties->>'auth' = 'basic')::boolean as basic,
+       ((source_permissions(id,$1::uuid) & 1) <> 0)::boolean as visible
+from connections
+where http_secret_name = $2::text
+`
+
+type ListHTTPSecretConnectionsParams struct {
+	Actor pgtype.UUID
+	Name  string
+}
+
+type ListHTTPSecretConnectionsRow struct {
+	ID      pgtype.UUID
+	BaseUrl string
+	Basic   bool
+	Visible bool
+}
+
+func (q *Queries) ListHTTPSecretConnections(ctx context.Context, arg ListHTTPSecretConnectionsParams) ([]ListHTTPSecretConnectionsRow, error) {
+	rows, err := q.db.Query(ctx, listHTTPSecretConnections, arg.Actor, arg.Name)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListHTTPSecretConnectionsRow
+	for rows.Next() {
+		var i ListHTTPSecretConnectionsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.BaseUrl,
+			&i.Basic,
+			&i.Visible,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listSecretMetadata = `-- name: ListSecretMetadata :many
 select s.id,s.name,s.host,s.revision,s.updated_at,s.updated_by_id,s.updated_by_login,
        source_permissions(s.id,$1::uuid)::int as mask,
@@ -217,12 +262,17 @@ func (q *Queries) ListSecretMetadata(ctx context.Context, arg ListSecretMetadata
 
 const listSecretUsage = `-- name: ListSecretUsage :many
 select r.id, r.name, r.archived, source.node::json as node,
-       (source.node->'properties'->>'secret')::text as secret_name,
-       ($1::uuid is null or (report_permissions(r.id,$1::uuid) & 5)=5)::boolean as visible
+       coalesce(nullif(source.node->'properties'->>'secret',''), c.http_secret_name)::text as secret_name,
+       ($1::uuid is null or (
+           (report_permissions(r.id,$1::uuid) & 5)=5 and
+           (c.id is null or (source_permissions(c.id,$1::uuid) & 1) <> 0)
+       ))::boolean as visible
 from reports r
 cross join lateral json_array_elements(report_dsl_for_queries(r.dsl)->'nodes') with ordinality as source(node, position)
+left join connections c on c.kind='http' and c.name=source.node->>'connection'
+    and nullif(source.node->'properties'->>'secret','') is null
 where source.node->>'component' = 'src.http'
-    and (source.node->'properties'->>'secret') = any($2::text[])
+    and coalesce(nullif(source.node->'properties'->>'secret',''), c.http_secret_name) = any($2::text[])
 order by r.name, source.position
 `
 
@@ -265,6 +315,36 @@ func (q *Queries) ListSecretUsage(ctx context.Context, arg ListSecretUsageParams
 		return nil, err
 	}
 	return items, nil
+}
+
+const lockHTTPCredential = `-- name: LockHTTPCredential :one
+select id, name, host, value from secrets
+where id=$1::uuid or ($1::uuid is null and name=$2)
+for share
+`
+
+type LockHTTPCredentialParams struct {
+	ID   pgtype.UUID
+	Name string
+}
+
+type LockHTTPCredentialRow struct {
+	ID    pgtype.UUID
+	Name  string
+	Host  string
+	Value string
+}
+
+func (q *Queries) LockHTTPCredential(ctx context.Context, arg LockHTTPCredentialParams) (LockHTTPCredentialRow, error) {
+	row := q.db.QueryRow(ctx, lockHTTPCredential, arg.ID, arg.Name)
+	var i LockHTTPCredentialRow
+	err := row.Scan(
+		&i.ID,
+		&i.Name,
+		&i.Host,
+		&i.Value,
+	)
+	return i, err
 }
 
 const lockRunSecret = `-- name: LockRunSecret :one

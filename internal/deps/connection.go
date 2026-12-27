@@ -3,6 +3,7 @@ package deps
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"slices"
 
@@ -82,8 +83,29 @@ func (f connectionUsageFinder) Find(
 				matches = slices.Contains(prometheusAliases, alias)
 			}
 
-			if matches {
-				usage.NodeIDs = append(usage.NodeIDs, node.ID)
+			if !matches {
+				continue
+			}
+
+			usage.NodeIDs = append(usage.NodeIDs, node.ID)
+			if kind != connection.HTTP || len(node.Properties) == 0 {
+				continue
+			}
+
+			var props struct {
+				Secret string `json:"secret"`
+			}
+
+			if decodeErr := json.Unmarshal(
+				node.Properties,
+				&props,
+			); decodeErr != nil {
+				return nil, decodeErr
+			}
+
+			if props.Secret != "" &&
+				!slices.Contains(usage.HTTPSecrets, props.Secret) {
+				usage.HTTPSecrets = append(usage.HTTPSecrets, props.Secret)
 			}
 		}
 

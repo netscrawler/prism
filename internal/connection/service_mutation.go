@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"reflect"
 
 	"prism/internal/audit"
 	"prism/internal/db"
@@ -16,20 +17,22 @@ import (
 )
 
 var (
-	ErrForbidden        = errors.New("connection access denied")
-	ErrRevisionRequired = errors.New("connection revision is required")
-	ErrRevisionConflict = errors.New("connection revision conflict")
-	ErrInvalidMutation  = errors.New("invalid connection mutation")
-	ErrNameConflict     = errors.New(
+	ErrSecretNameConflict = errors.New("HTTP credential name already reserved")
+	ErrForbidden          = errors.New("connection access denied")
+	ErrRevisionRequired   = errors.New("connection revision is required")
+	ErrRevisionConflict   = errors.New("connection revision conflict")
+	ErrInvalidMutation    = errors.New("invalid connection mutation")
+	ErrNameConflict       = errors.New(
 		"connection name already reserved",
 	)
 	ErrResourceInUse  = errors.New("connection is in use")
 	ErrMutationFailed = errors.New("connection mutation failed")
 )
 
-// RevisionConflictError сообщает текущую версию подключения.
+// RevisionConflictError сообщает текущую версию подключения или связанного секрета.
 type RevisionConflictError struct {
-	Current int64
+	Current  int64
+	SecretID uuid.UUID
 }
 
 func (e *RevisionConflictError) Error() string { return ErrRevisionConflict.Error() }
@@ -64,12 +67,12 @@ func (s *Service) Create(
 	var detail Detail
 
 	err := s.mutate(ctx, func(store *Store, actor Actor) error {
-		cfg, err := prepareConfig(ctx, store.q, input, nil)
+		cfg, link, err := s.prepareConfig(ctx, store.q, input, Entry{})
 		if err != nil {
 			return err
 		}
 
-		id, err := store.insert(ctx, input.Kind, input.Name, cfg, actor)
+		id, err := store.insert(ctx, input.Kind, input.Name, cfg, actor, link)
 		if err != nil {
 			return err
 		}
@@ -85,6 +88,7 @@ func (s *Service) Create(
 		}, nil)
 
 		detail.Mask, detail.CanManage = 7, true
+		detail.HTTPCredential = link
 
 		return writeMutationAudit(ctx, store.q, "create", nil, &detail)
 	})
@@ -120,7 +124,7 @@ func (s *Service) Update(
 			return err
 		}
 
-		cfg, err := prepareConfig(ctx, store.q, input, entry.Config)
+		cfg, link, err := s.prepareConfig(ctx, store.q, input, entry)
 		if err != nil {
 			return err
 		}
@@ -131,34 +135,56 @@ func (s *Service) Update(
 			return err
 		}
 
-		properties, ciphertext, err := store.encodeConfig(
-			entry.Kind,
-			entry.Name,
-			cfg,
-		)
-		if err != nil {
-			return err
-		}
-
-		updated, err := store.q.UpdateConnection(
-			ctx,
-			sqlcgen.UpdateConnectionParams{
-				ID: row.ID, Properties: properties, Secrets: ciphertext,
-				UpdatedByID: actor.ID, UpdatedByLogin: actor.Login,
-			},
-		)
-		if err != nil {
-			return err
-		}
-
+		old, wasHTTP := entry.Config.(HTTPConfig)
+		next, isHTTP := cfg.(HTTPConfig)
+		changed := !isHTTP || !wasHTTP ||
+			!reflect.DeepEqual(row.HttpSecretName, link.secretName()) ||
+			!sameHTTPConfig(old, next)
 		before := connectionDetail(entry, nil)
 
-		entry.Config = cfg
-		entry.Revision = updated.Revision
-		entry.UpdatedAt = updated.UpdatedAt
-		entry.UpdatedBy = actor
+		if changed {
+			entry, err = store.update(ctx, entry, cfg, actor, link)
+			if err != nil {
+				return err
+			}
+		}
+
+		// Проверяем всех потребителей по итоговому адресу внутри той же транзакции.
+		if cmd := input.HTTPCredential; cmd != nil &&
+			cmd.Action == replaceCredential {
+			_, link, err = s.httpCredential(
+				ctx,
+				store.q,
+				cfg,
+				cmd,
+				entry.HTTPSecretName,
+				false,
+			)
+			if err != nil {
+				return err
+			}
+		}
+
+		if !changed {
+			detail = managedDetail(access, entry, visibleUsages(usage))
+
+			return nil
+		}
+
+		if isHTTP && old.BaseURL != next.BaseURL {
+			if checkErr := checkHTTPDestinations(
+				ctx,
+				store.q,
+				next.BaseURL,
+				usage,
+			); checkErr != nil {
+				return checkErr
+			}
+		}
+
 		detail = connectionDetail(entry, visibleUsages(usage))
 		detail.Mask, detail.CanManage = access.Mask, access.CanManage
+		detail.HTTPCredential = link
 
 		return writeMutationAudit(ctx, store.q, "update", &before, &detail)
 	})
@@ -167,6 +193,45 @@ func (s *Service) Update(
 	}
 
 	return detail, nil
+}
+
+func (store *Store) update(
+	ctx context.Context,
+	entry Entry,
+	cfg any,
+	actor Actor,
+	link *CredentialLink,
+) (Entry, error) {
+	properties, ciphertext, err := store.encodeConfig(
+		entry.Kind,
+		entry.Name,
+		cfg,
+	)
+	if err != nil {
+		return Entry{}, err
+	}
+
+	updated, err := store.q.UpdateConnection(
+		ctx,
+		sqlcgen.UpdateConnectionParams{
+			ID:             entry.ID,
+			Properties:     properties,
+			Secrets:        ciphertext,
+			HttpSecretName: link.secretName(),
+			UpdatedByID:    actor.ID,
+			UpdatedByLogin: actor.Login,
+		},
+	)
+	if err != nil {
+		return Entry{}, err
+	}
+
+	entry.Config = cfg
+	entry.Revision = updated.Revision
+	entry.UpdatedAt = updated.UpdatedAt
+	entry.UpdatedBy = actor
+
+	return entry, nil
 }
 
 // Delete удаляет подключение, если версия совпадает и зависимостей нет.
@@ -297,25 +362,54 @@ func checkGrafana(ctx context.Context, q *sqlcgen.Queries, name string) error {
 	return nil
 }
 
-func prepareConfig(
+func (s *Service) prepareConfig(
 	ctx context.Context,
 	q *sqlcgen.Queries,
 	input WriteInput,
-	prior any,
-) (any, error) {
+	prior Entry,
+) (any, *CredentialLink, error) {
 	// Grafana не может исчезнуть между проверкой ссылки и записью Prometheus.
-	return prepareConnectionInput(input, prior, func(grafana string) error {
-		if _, err := q.LockGrafanaForPrometheus(ctx, grafana); err != nil {
-			return err
+	cfg, err := prepareConnectionInput(
+		input,
+		prior,
+		func(grafana string) error {
+			if _, err := q.LockGrafanaForPrometheus(ctx, grafana); err != nil {
+				return err
+			}
+
+			return checkGrafana(ctx, q, grafana)
+		},
+	)
+	if err != nil || !input.linked(prior.HTTPSecretName) {
+		return cfg, nil, err
+	}
+
+	if cmd := input.HTTPCredential; cmd != nil &&
+		cmd.Action == replaceCredential {
+		if prior.HTTPSecretName == "" {
+			return nil, nil, ErrInvalidMutation
 		}
 
-		return checkGrafana(ctx, q, grafana)
-	})
+		return cfg, &CredentialLink{
+			Linked: true,
+			ID:     cmd.ID,
+			Name:   prior.HTTPSecretName,
+		}, nil
+	}
+
+	return s.httpCredential(
+		ctx,
+		q,
+		cfg,
+		input.HTTPCredential,
+		prior.HTTPSecretName,
+		false,
+	)
 }
 
 func prepareConnectionInput(
 	input WriteInput,
-	prior any,
+	prior Entry,
 	findGrafana func(string) error,
 ) (any, error) {
 	if !validConnectionName(input.Name) {
@@ -393,7 +487,7 @@ func safeMutationError(err error) error {
 		return invalid
 	}
 
-	for _, known := range []error{ErrForbidden, ErrNotFound, ErrRevisionRequired, ErrNoSecretsKey, context.Canceled, context.DeadlineExceeded} {
+	for _, known := range []error{ErrSecretNameConflict, ErrNameConflict, ErrInvalidMutation, ErrForbidden, ErrNotFound, ErrRevisionRequired, ErrNoSecretsKey, context.Canceled, context.DeadlineExceeded} {
 		if errors.Is(err, known) {
 			return known
 		}

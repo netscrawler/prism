@@ -1,14 +1,14 @@
 -- name: InsertConnection :exec
-insert into connections (id, name, kind, properties, secrets, updated_by_id, updated_by_login)
-values ($1, $2, $3, $4, $5, $6, $7);
+insert into connections (id, name, kind, properties, secrets, updated_by_id, updated_by_login, http_secret_name)
+values ($1, $2, $3, $4, $5, $6, $7, $8);
 
 -- name: GetConnection :one
-select id, name, kind, properties, secrets, revision, updated_at, updated_by_id, updated_by_login
+select id, name, kind, properties, secrets, revision, updated_at, updated_by_id, updated_by_login, http_secret_name
 from connections
 where kind = $1 and name = $2;
 
 -- name: GetConnectionByID :one
-select id, name, kind, properties, secrets, revision, updated_at, updated_by_id, updated_by_login
+select id, name, kind, properties, secrets, revision, updated_at, updated_by_id, updated_by_login, http_secret_name
 from connections
 where id = $1;
 
@@ -19,7 +19,7 @@ select id, revision from connections where kind = $1 and name = $2;
 select * from connections where kind = $1 and name = $2 for share;
 
 -- name: LockConnectionByID :one
-select id, name, kind, properties, secrets, revision, updated_at, updated_by_id, updated_by_login
+select id, name, kind, properties, secrets, revision, updated_at, updated_by_id, updated_by_login, http_secret_name
 from connections
 where id = $1 for update;
 
@@ -28,7 +28,7 @@ select id from connections where kind = 'grafana' and name = $1 for share;
 
 -- name: UpdateConnection :one
 update connections
-set properties = $1, secrets = $2, updated_by_id = $3, updated_by_login = $4,
+set properties = $1, secrets = $2, updated_by_id = $3, updated_by_login = $4, http_secret_name = $6,
     revision = revision + 1, updated_at = now()
 where id = $5
 returning revision, updated_at;
@@ -40,7 +40,7 @@ delete from connections where id = $1;
 select count(*) as total, count(secrets) > 0 as has_secrets from connections;
 
 -- name: LockReportConnection :one
-select id, kind, coalesce(properties->>'grafana', '')::text as grafana
+select id, kind, coalesce(properties->>'grafana', '')::text as grafana, http_secret_name
 from connections where name=$1 for share;
 
 -- name: CanUseReportSource :one
@@ -60,6 +60,10 @@ select id, name, kind,
        case when kind = 'http' then coalesce(properties->>'base_url', '') else '' end::text as base_url
 from connections c
 where (source_permissions(id,sqlc.arg(actor)::uuid) & 2) <> 0
+    and (c.http_secret_name is null or exists (
+        select from secrets s where s.name=c.http_secret_name
+        and (source_permissions(s.id,sqlc.arg(actor)::uuid) & 2) <> 0
+    ))
     and (kind <> 'prometheus' or coalesce(properties->>'grafana','') = '' or exists (
         select from connections g where g.kind='grafana' and g.name=c.properties->>'grafana'
         and (source_permissions(g.id,sqlc.arg(actor)::uuid) & 2) <> 0

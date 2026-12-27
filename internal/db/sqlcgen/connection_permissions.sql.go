@@ -68,11 +68,14 @@ func (q *Queries) ListConnectionUsageReportsWithAccess(ctx context.Context, acto
 }
 
 const listManagedConnections = `-- name: ListManagedConnections :many
-select c.id, c.name, c.kind, c.properties, c.secrets, c.revision, c.updated_at, c.updated_by_id, c.updated_by_login, source_permissions(c.id,$1::uuid)::int as mask,
+select c.id, c.name, c.kind, c.properties, c.secrets, c.revision, c.updated_at, c.updated_by_id, c.updated_by_login, c.http_secret_name, source_permissions(c.id,$1::uuid)::int as mask,
        script_manager(a.owner_id,$1::uuid)::boolean as can_manage,
-       (c.kind <> 'prometheus' or coalesce(c.properties->>'grafana','') = ''
-           or (source_permissions(g.id,$1::uuid) & 2) <> 0)::boolean as link_allowed
+       ((c.kind <> 'prometheus' or coalesce(c.properties->>'grafana','') = ''
+           or (source_permissions(g.id,$1::uuid) & 2) <> 0)
+           and (c.http_secret_name is null or (source_permissions(s.id,$1::uuid) & 2) <> 0))::boolean as link_allowed,
+       case when (source_permissions(s.id,$1::uuid) & 3) <> 0 then s.id end::uuid as credential_id
 from connections c join source_access a on a.id=c.id
+left join secrets s on s.name=c.http_secret_name
 left join connections g on g.kind='grafana' and g.name=c.properties->>'grafana'
 where ($2::uuid is null or c.id=$2)
     and ($3::text='' or c.kind=$3)
@@ -89,10 +92,11 @@ type ListManagedConnectionsParams struct {
 }
 
 type ListManagedConnectionsRow struct {
-	Connection  Connection
-	Mask        int32
-	CanManage   bool
-	LinkAllowed bool
+	Connection   Connection
+	Mask         int32
+	CanManage    bool
+	LinkAllowed  bool
+	CredentialID pgtype.UUID
 }
 
 func (q *Queries) ListManagedConnections(ctx context.Context, arg ListManagedConnectionsParams) ([]ListManagedConnectionsRow, error) {
@@ -119,9 +123,11 @@ func (q *Queries) ListManagedConnections(ctx context.Context, arg ListManagedCon
 			&i.Connection.UpdatedAt,
 			&i.Connection.UpdatedByID,
 			&i.Connection.UpdatedByLogin,
+			&i.Connection.HttpSecretName,
 			&i.Mask,
 			&i.CanManage,
 			&i.LinkAllowed,
+			&i.CredentialID,
 		); err != nil {
 			return nil, err
 		}

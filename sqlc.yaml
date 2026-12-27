@@ -41,6 +41,7 @@ sql:
       - "migrations/init.sql/036_integration_settings.sql"
       - "migrations/init.sql/037_bot_integration_settings.sql"
       - "migrations/init.sql/038_personal_home.sql"
+      - "migrations/init.sql/039_http_credentials.sql"
     gen:
       go:
         package: "sqlcgen"

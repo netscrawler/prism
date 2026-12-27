@@ -820,7 +820,7 @@ export const saveConnection = <ThrowOnError extends boolean = false>(options: Op
 /**
  * Проверить несохранённое подключение
  *
- * Для editor и admin. Сохранённые реквизиты не подставляются. Настройки из запроса используются для одной проверки. Проверка записывается в аудит.
+ * Для editor и admin. Встроенные реквизиты необходимо ввести заново. Команда use разрешает явно выбрать доступный именованный секрет. Настройки из запроса используются для одной проверки. Проверка записывается в аудит.
  */
 export const testConnectionDraft = <ThrowOnError extends boolean = false>(options: Options<TestConnectionDraftData, ThrowOnError>): RequestResult<TestConnectionDraftResponses, TestConnectionDraftErrors, ThrowOnError> => (options.client ?? client).post<TestConnectionDraftResponses, TestConnectionDraftErrors, ThrowOnError>({
     security: [

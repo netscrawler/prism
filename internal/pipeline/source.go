@@ -1,6 +1,7 @@
 package pipeline
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -150,8 +151,10 @@ func sourceRequest(
 		Connection: entry,
 		Grafana:    grafana,
 	}
-	if props.Secret != "" && r.secrets != nil {
-		bound, ok := r.secrets[props.Secret]
+	name := cmp.Or(props.Secret, entry.HTTPSecretName)
+
+	if name != "" && r.secrets != nil {
+		bound, ok := r.secrets[name]
 		if !ok {
 			return collector.SourceRequest{}, collector.ErrSourceSecretUnavailable
 		}

@@ -345,6 +345,13 @@ func (h *SecretsHandler) secretError(
 			)
 		}
 
+		for _, id := range used.Connections {
+			conflict.Dependencies = append(
+				conflict.Dependencies,
+				httplib.Dependency{Type: connectionResource, ID: id},
+			)
+		}
+
 		appendRunDependencies(conflict, used.RunIDs)
 
 		return conflict

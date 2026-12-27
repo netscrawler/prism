@@ -151,6 +151,11 @@ func (c *Collector) FetchSource(
 		return nil, err
 	}
 
+	if req.Secret == "" && req.Connection.HTTPSecretName != "" {
+		req.Secret = req.Connection.HTTPSecretName
+		opts.Auth = cmp.Or(opts.Auth, cfg.Auth)
+	}
+
 	var secrets []secret.String
 
 	body, contentType, err := c.download(

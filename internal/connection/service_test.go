@@ -62,14 +62,14 @@ func readService(
 			"revision",
 			"updated_at",
 			"updated_by_id",
-			"updated_by_login",
+			"updated_by_login", "http_secret_name",
 			"mask",
 			"can_manage",
-			"link_allowed",
+			"link_allowed", "credential_id",
 		}).AddRow(cfg.ID, cfg.Name, string(cfg.Kind), properties, ciphertext,
 			int64(
 				1,
-			), pgtype.Timestamptz{}, pgtype.UUID{}, "admin", int32(7), true, true),
+			), pgtype.Timestamptz{}, pgtype.UUID{}, "admin", (*string)(nil), int32(7), true, true, pgtype.UUID{}),
 		)
 
 	service := NewService(

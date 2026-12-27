@@ -2,6 +2,7 @@ package pipeline_test
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"testing"
 
@@ -198,4 +199,52 @@ func TestLoadPreviewDependenciesPrunesUnrelatedBranches(t *testing.T) {
 			"unknown",
 		),
 	)
+}
+
+func TestHTTPDependencyUsesOnlyEffectiveSecret(t *testing.T) {
+	t.Parallel()
+
+	provider := connection.NewStaticProvider([]connection.Entry{
+		{Kind: connection.HTTP, Name: "host", HTTPSecretName: "linked"},
+	})
+	for _, tc := range []struct{ props, name string }{
+		{`{}`, "linked"},
+		{`{"secret":"explicit"}`, "explicit"},
+	} {
+		snapshot := pipeline.Snapshot{DSL: dsl.Report{Nodes: []dsl.Node{
+			{
+				ID:         "data",
+				Component:  "src.http",
+				Connection: "host",
+				Properties: []byte(tc.props),
+			},
+			sink("data"),
+		}}}
+		require.NoError(
+			t,
+			snapshot.LoadDependencies(t.Context(), provider, nil),
+		)
+		require.Equal(t, []string{tc.name}, snapshot.SecretNames)
+
+		snapshot.Secrets = map[string]collector.SourceSecret{
+			tc.name: {Value: "pinned"},
+		}
+
+		fetch := fakeSource(
+			func(_ context.Context, req collector.SourceRequest) (*table.Table, error) {
+				if req.BoundSecret == nil || req.BoundSecret.Value != "pinned" {
+					return nil, errors.New("missing bound secret")
+				}
+
+				return numbered(1), nil
+			},
+		)
+		r := runner(
+			t,
+			pipeline.Config{},
+			map[string]collector.SourceFetcher{"src.http": fetch},
+		)
+		_, err := r.Run(t.Context(), snapshot)
+		require.NoError(t, err)
+	}
 }

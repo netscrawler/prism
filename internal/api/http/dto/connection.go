@@ -10,22 +10,24 @@ import (
 )
 
 type ConnectionRequest struct {
-	Name       string                     `json:"name"`
-	Kind       connection.Kind            `json:"kind"`
-	Properties map[string]json.RawMessage `json:"properties"`
-	Secrets    map[string]json.RawMessage `json:"secrets"`
+	Name           string                     `json:"name"`
+	Kind           connection.Kind            `json:"kind"`
+	Properties     map[string]json.RawMessage `json:"properties"`
+	Secrets        map[string]json.RawMessage `json:"secrets"`
+	HTTPCredential *connection.HTTPCredential `json:"http_credential"`
 }
 
 type ConnectionResponse struct {
-	Actions    auth.ObjectActions `json:"actions"`
-	ID         uuid.UUID          `json:"id"`
-	Name       string             `json:"name"`
-	Kind       connection.Kind    `json:"kind"`
-	Source     connection.Mode    `json:"source"`
-	Revision   int64              `json:"revision,omitempty"`
-	UpdatedAt  string             `json:"updated_at,omitempty"`
-	Properties map[string]any     `json:"properties"`
-	Secrets    map[string]bool    `json:"secrets"`
+	HTTPCredential *connection.CredentialLink `json:"http_credential,omitempty"`
+	Actions        auth.ObjectActions         `json:"actions"`
+	ID             uuid.UUID                  `json:"id"`
+	Name           string                     `json:"name"`
+	Kind           connection.Kind            `json:"kind"`
+	Source         connection.Mode            `json:"source"`
+	Revision       int64                      `json:"revision,omitempty"`
+	UpdatedAt      string                     `json:"updated_at,omitempty"`
+	Properties     map[string]any             `json:"properties"`
+	Secrets        map[string]bool            `json:"secrets"`
 }
 
 type ConnectionDetail struct {
@@ -61,14 +63,15 @@ type ConnectionCheckError struct {
 
 func ConnectionFrom(detail connection.Detail) ConnectionResponse {
 	item := ConnectionResponse{
-		Actions:    auth.NewObjectActions(detail.Mask, detail.CanManage),
-		ID:         detail.ID,
-		Name:       detail.Name,
-		Kind:       detail.Kind,
-		Source:     detail.Source,
-		Revision:   detail.Revision,
-		Properties: detail.Properties,
-		Secrets:    detail.Secrets,
+		HTTPCredential: detail.HTTPCredential,
+		Actions:        auth.NewObjectActions(detail.Mask, detail.CanManage),
+		ID:             detail.ID,
+		Name:           detail.Name,
+		Kind:           detail.Kind,
+		Source:         detail.Source,
+		Revision:       detail.Revision,
+		Properties:     detail.Properties,
+		Secrets:        detail.Secrets,
 	}
 
 	if detail.UpdatedAt.Valid {

@@ -132,6 +132,7 @@ type Connection struct {
 	UpdatedAt      pgtype.Timestamptz
 	UpdatedByID    pgtype.UUID
 	UpdatedByLogin string
+	HttpSecretName *string
 }
 
 type Cron struct {

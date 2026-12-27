@@ -2,8 +2,10 @@ package service
 
 import (
 	"context"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
+	"strings"
 
 	"prism/internal/audit"
 	"prism/internal/auth"
@@ -46,8 +48,9 @@ func (e *SecretHostConflictError) Error() string {
 }
 
 type SecretInUseError struct {
-	Usage  []deps.SecretUsage
-	RunIDs []uuid.UUID
+	Usage       []deps.SecretUsage
+	RunIDs      []uuid.UUID
+	Connections []uuid.UUID
 }
 
 func (e *SecretInUseError) Error() string { return "secret is in use" }
@@ -89,12 +92,7 @@ func (w *SecretWriter) Create(
 			return err
 		}
 
-		ciphertext, err := w.encrypt(name, normalized, value)
-		if err != nil {
-			return err
-		}
-
-		created, err = insertSecret(ctx, q, name, normalized, ciphertext)
+		created, err = w.insertSecret(ctx, q, name, normalized, value)
 
 		return err
 	})
@@ -124,17 +122,12 @@ func (w *SecretWriter) Update(
 			return err
 		}
 
-		ciphertext, err := w.encrypt(before.Name, normalized, value)
-		if err != nil {
-			return err
-		}
-
 		updated, err = w.replaceSecret(
 			ctx,
 			q,
 			before,
 			normalized,
-			ciphertext,
+			value,
 			usage,
 		)
 		if err != nil {
@@ -167,11 +160,16 @@ func (w *SecretWriter) Delete(
 	})
 }
 
-func insertSecret(
+func (w *SecretWriter) insertSecret(
 	ctx context.Context,
 	q *sqlcgen.Queries,
-	name, host, ciphertext string,
+	name, host, value string,
 ) (store.SecretMetadata, error) {
+	ciphertext, err := w.encrypt(name, host, value)
+	if err != nil {
+		return store.SecretMetadata{}, err
+	}
+
 	actor, _ := audit.ActorFrom(ctx)
 	row, err := q.InsertSecret(ctx, sqlcgen.InsertSecretParams{
 		ID:    pgtype.UUID{Bytes: uuid.New(), Valid: true},
@@ -208,9 +206,29 @@ func (w *SecretWriter) replaceSecret(
 	ctx context.Context,
 	q *sqlcgen.Queries,
 	before store.SecretMetadata,
-	normalized, ciphertext string,
+	normalized, value string,
 	usage []deps.SecretUsage,
 ) (store.SecretDetails, error) {
+	links, err := q.ListHTTPSecretConnections(
+		ctx,
+		sqlcgen.ListHTTPSecretConnectionsParams{
+			Name:  before.Name,
+			Actor: accessActor(ctx),
+		},
+	)
+	if err != nil {
+		return store.SecretDetails{}, err
+	}
+
+	if checkErr := validateHTTPConsumers(
+		links,
+		usage,
+		normalized,
+		value,
+	); checkErr != nil {
+		return store.SecretDetails{}, checkErr
+	}
+
 	provider := connection.NewStore(q, w.cipher)
 
 	incompatible, err := store.CheckSecretHostChange(
@@ -224,6 +242,11 @@ func (w *SecretWriter) replaceSecret(
 		return store.SecretDetails{}, &SecretHostConflictError{
 			Usage: incompatible,
 		}
+	}
+
+	ciphertext, err := w.encrypt(before.Name, normalized, value)
+	if err != nil {
+		return store.SecretDetails{}, err
 	}
 
 	actor, _ := audit.ActorFrom(ctx)
@@ -270,8 +293,28 @@ func deleteSecret(
 		return err
 	}
 
-	if len(usage) != 0 || inUse {
-		return &SecretInUseError{Usage: usage, RunIDs: runs[before.Name]}
+	links, err := q.ListHTTPSecretConnections(
+		ctx,
+		sqlcgen.ListHTTPSecretConnectionsParams{
+			Name: before.Name, Actor: accessActor(ctx),
+		},
+	)
+	if err != nil {
+		return err
+	}
+
+	if len(usage) != 0 || inUse || len(links) > 0 {
+		used := &SecretInUseError{Usage: usage, RunIDs: runs[before.Name]}
+		for _, link := range links {
+			if link.Visible {
+				used.Connections = append(
+					used.Connections,
+					uuid.UUID(link.ID.Bytes),
+				)
+			}
+		}
+
+		return used
 	}
 
 	if _, err := q.DeleteSecret(ctx, before.Name); err != nil {
@@ -304,26 +347,9 @@ func (w *SecretWriter) mutate(
 			return err
 		}
 
-		row, err := q.LockSecretMetadata(
-			ctx,
-			pgtype.UUID{Bytes: id, Valid: true},
-		)
-		if errors.Is(err, pgx.ErrNoRows) {
-			return models.ErrNotFound
-		}
-
-		if err != nil {
-			return fmt.Errorf("lock secret: %w", err)
-		}
-
-		policy, err := readSourceAccess(ctx, q, "secret", id)
+		row, actions, err := lockSecretEdit(ctx, q, id, deleting)
 		if err != nil {
 			return err
-		}
-
-		actions := auth.NewObjectActions(policy.Mask, policy.CanManage)
-		if !actions.Edit || deleting && !actions.Manage {
-			return auth.ErrPermissionDenied
 		}
 
 		if row.Revision != revision {
@@ -403,4 +429,78 @@ func writeSecretAudit(
 			"after":  secretAuditState(after),
 		},
 	})
+}
+
+func lockSecretEdit(
+	ctx context.Context,
+	q *sqlcgen.Queries,
+	id uuid.UUID,
+	deleting bool,
+) (store.SecretMetadata, auth.ObjectActions, error) {
+	row, err := q.LockSecretMetadata(
+		ctx,
+		pgtype.UUID{Bytes: id, Valid: true},
+	)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return row, auth.ObjectActions{}, models.ErrNotFound
+	}
+
+	if err != nil {
+		return row, auth.ObjectActions{}, fmt.Errorf("lock secret: %w", err)
+	}
+
+	policy, err := readSourceAccess(ctx, q, "secret", id)
+	if err != nil {
+		return row, auth.ObjectActions{}, err
+	}
+
+	actions := auth.NewObjectActions(policy.Mask, policy.CanManage)
+	if !actions.Edit || deleting && !actions.Manage {
+		return row, actions, auth.ErrPermissionDenied
+	}
+
+	return row, actions, nil
+}
+
+func validateHTTPConsumers(
+	links []sqlcgen.ListHTTPSecretConnectionsRow,
+	usage []deps.SecretUsage,
+	host, value string,
+) error {
+	basic := false
+	for _, link := range links {
+		u, err := connection.ParseHTTPURL(link.BaseUrl)
+		if err != nil || !secret.HostMatches(host, u) {
+			return &SecretHostConflictError{}
+		}
+
+		basic = basic || link.Basic
+	}
+
+	if strings.Contains(value, ":") {
+		return nil
+	}
+
+	for _, use := range usage {
+		var props struct {
+			Options struct {
+				Auth string `json:"auth"`
+			} `json:"options"`
+		}
+
+		if err := json.Unmarshal(use.Node.Properties, &props); err != nil {
+			return err
+		}
+
+		basic = basic || props.Options.Auth == "basic"
+	}
+
+	if basic {
+		return &SecretValidationError{
+			Field:   "value",
+			Message: "Значение несовместимо с используемой авторизацией.",
+		}
+	}
+
+	return nil
 }

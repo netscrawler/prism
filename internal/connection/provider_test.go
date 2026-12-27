@@ -190,7 +190,15 @@ func expectGrafanaVersion(
 	return pool.ExpectQuery("select id, name, kind, properties, secrets, revision").
 		WithArgs(string(connection.Grafana), cachedConnectionName).
 		WillReturnRows(pgxmock.NewRows([]string{
-			"id", "name", "kind", "properties", "secrets", "revision",
-			"updated_at", "updated_by_id", "updated_by_login",
-		}).AddRow(id, cachedConnectionName, string(connection.Grafana), []byte(`{"url":"`+url+`"}`), []byte(nil), revision, pgtype.Timestamptz{}, pgtype.UUID{}, "ctl"))
+			"id",
+			"name",
+			"kind",
+			"properties",
+			"secrets",
+			"revision",
+			"updated_at",
+			"updated_by_id",
+			"updated_by_login",
+			"http_secret_name",
+		}).AddRow(id, cachedConnectionName, string(connection.Grafana), []byte(`{"url":"`+url+`"}`), []byte(nil), revision, pgtype.Timestamptz{}, pgtype.UUID{}, "ctl", (*string)(nil)))
 }

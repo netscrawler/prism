@@ -6,9 +6,11 @@ import (
 	"time"
 
 	"prism/internal/audit"
+	"prism/internal/db"
 	"prism/internal/db/sqlcgen"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 )
 
 // CheckResult содержит время проверки и безопасный код сбоя источника.
@@ -36,6 +38,13 @@ func (s *Service) TestSaved(
 		return CheckResult{}, err
 	}
 
+	if entry.HTTPSecretName != "" {
+		entry.Config, err = s.probeCredential(ctx, entry, nil)
+		if err != nil {
+			return CheckResult{}, err
+		}
+	}
+
 	return s.testConnection(ctx, id.String(), entry.Kind, entry.Config)
 }
 
@@ -48,14 +57,90 @@ func (s *Service) TestUnsaved(
 		return CheckResult{}, err
 	}
 
-	cfg, err := prepareConnectionInput(input, nil, func(name string) error {
+	cfg, err := prepareConnectionInput(input, Entry{}, func(name string) error {
 		return checkGrafana(ctx, s.source.store.q, name)
 	})
 	if err != nil {
 		return CheckResult{}, err
 	}
 
+	if input.linked("") {
+		cfg, err = s.probeCredential(
+			ctx,
+			Entry{Config: cfg},
+			input.HTTPCredential,
+		)
+		if err != nil {
+			return CheckResult{}, err
+		}
+	}
+
 	return s.testConnection(ctx, "", input.Kind, cfg)
+}
+
+// Освобождаем блокировки до обращения к внешнему серверу.
+func (s *Service) probeCredential(
+	ctx context.Context,
+	entry Entry,
+	cmd *HTTPCredential,
+) (HTTPConfig, error) {
+	var cfg HTTPConfig
+
+	err := db.ExecTx(ctx, s.pool, func(q *sqlcgen.Queries) error {
+		if err := checkProbeAccess(ctx, q, entry); err != nil {
+			return err
+		}
+
+		var err error
+
+		cfg, _, err = s.httpCredential(
+			ctx,
+			q,
+			entry.Config,
+			cmd,
+			entry.HTTPSecretName,
+			true,
+		)
+
+		return err
+	})
+
+	return cfg, safeMutationError(err)
+}
+
+func checkProbeAccess(
+	ctx context.Context,
+	q *sqlcgen.Queries,
+	entry Entry,
+) error {
+	if !entry.ID.Valid {
+		return checkEditor(ctx, q)
+	}
+
+	if _, err := q.LockConnectionByID(ctx, entry.ID); err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ErrNotFound
+		}
+
+		return err
+	}
+
+	current, err := managedConnection(ctx, q, uuid.UUID(entry.ID.Bytes))
+	if err != nil {
+		return err
+	}
+
+	if current.Mask&2 == 0 || !current.LinkAllowed {
+		return ErrForbidden
+	}
+
+	if current.Connection.Revision != entry.Revision {
+		return &RevisionConflictError{
+			Current: current.Connection.Revision,
+		}
+	}
+
+	return nil
 }
 
 func (s *Service) testConnection(

@@ -3,6 +3,7 @@ package connection
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -13,6 +14,7 @@ import (
 	"prism/internal/pkg/httplib"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/pashagolub/pgxmock/v4"
 	"github.com/stretchr/testify/require"
@@ -93,5 +95,80 @@ func TestUnsavedCheckAuditsCanceledRequestWithoutSecrets(t *testing.T) {
 	})
 	require.NoError(t, err)
 	require.Equal(t, ErrCheckTimeout, result.Code)
+	require.NoError(t, pool.ExpectationsWereMet())
+}
+
+func TestCredentialDenied(t *testing.T) {
+	t.Parallel()
+
+	ctx, _, pool, _ := mutationFixture(t, nil)
+	id := pgtype.UUID{Bytes: uuid.New(), Valid: true}
+
+	for _, expected := range []error{ErrForbidden, ErrNotFound} {
+		pool.ExpectQuery("LockHTTPCredential").WithArgs(id, "").WillReturnRows(
+			pgxmock.NewRows([]string{"id", "name", "host", "value"}).
+				AddRow(id, "fixture", "a", ""),
+		)
+		pool.ExpectQuery("CanUseReportSource").
+			WithArgs(id, connectionActor(ctx)).
+			WillReturnRows(
+				pgxmock.NewRows([]string{"allowed"}).AddRow(false))
+
+		metadata := pgxmock.NewRows(
+			[]string{
+				"id",
+				"name",
+				"host",
+				"revision",
+				"updated_at",
+				"updated_by_id",
+				"updated_by_login",
+				"mask",
+				"can_manage",
+			},
+		)
+		if errors.Is(expected, ErrForbidden) {
+			metadata.AddRow(
+				id,
+				"fixture",
+				"a",
+				int64(1),
+				pgtype.Timestamptz{},
+				pgtype.UUID{},
+				"admin",
+				int32(1),
+				false,
+			)
+		}
+
+		pool.ExpectQuery("GetSecretMetadata").
+			WithArgs(connectionActor(ctx), id).
+			WillReturnRows(metadata)
+
+		_, err := lockCredential(
+			ctx,
+			sqlcgen.New(pool),
+			&HTTPCredential{Action: "use", ID: uuid.UUID(id.Bytes)},
+			"",
+		)
+		require.ErrorIs(t, err, expected)
+	}
+
+	require.NoError(t, pool.ExpectationsWereMet())
+}
+
+func TestDeletedConnectionBeforeProbe(t *testing.T) {
+	t.Parallel()
+
+	ctx, _, pool, _ := mutationFixture(t, nil)
+	id := pgtype.UUID{Bytes: uuid.New(), Valid: true}
+	pool.ExpectQuery("LockConnectionByID").
+		WithArgs(id).
+		WillReturnError(pgx.ErrNoRows)
+	require.ErrorIs(
+		t,
+		checkProbeAccess(ctx, sqlcgen.New(pool), Entry{ID: id}),
+		ErrNotFound,
+	)
 	require.NoError(t, pool.ExpectationsWereMet())
 }
