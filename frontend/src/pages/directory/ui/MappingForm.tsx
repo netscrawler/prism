@@ -19,7 +19,7 @@ import {
   writeMapping,
   type Target,
 } from '../api/card';
-import { permissions, roles, targetName, useGroups } from '../model';
+import { permissions, roles, targetName, useDirectoryStatus, useGroups } from '../model';
 import { DirectoryPreview } from './DirectoryPreview';
 
 type Failure = ReturnType<typeof apiError>;
@@ -52,6 +52,7 @@ export function MappingForm({ id }: { id: string }) {
   const path = '/api/v1/ldap-mappings' + (create ? '' : '/' + id);
   const denied = session.failure?.path === path && session.failure.code !== 'csrf_failed';
   const groups = useGroups(active && !denied);
+  const directory = useDirectoryStatus(active && !denied);
   const choices = groups.error ? [] : (groups.data ?? []);
   const options = { retry: false, gcTime: 0 };
   const detailKey = ['ldap-mapping', version, id];
@@ -202,11 +203,14 @@ export function MappingForm({ id }: { id: string }) {
         await client.invalidateQueries({ queryKey: detailKey, exact: true });
       }
       if (!mounted.current || version !== getVersion()) return;
-      setFailure(
-        problem.error === 'ldap_unavailable'
-          ? { ...problem, message: 'AD отключён или недоступен. Повторите запись позже.' }
-          : problem,
-      );
+      if (problem.error === 'ldap_unavailable') {
+        const configured = await directory.refresh();
+        if (!mounted.current || version !== getVersion()) return;
+        const message = configured
+          ? 'Каталог AD временно недоступен. Повторите запись позже.'
+          : 'Не удалось сохранить сопоставление. Проверьте настройку AD.';
+        setFailure({ ...problem, message });
+      } else setFailure(problem);
       if (create && recheck) setUnknown(body);
       if (problem.fields.some((field) => field.field === 'access_group_id')) await groups.refetch();
     } finally {
@@ -449,7 +453,9 @@ export function MappingForm({ id }: { id: string }) {
             </form>
           </section>
           <aside>
-            {active && !busy && <DirectoryPreview groups={choices} key={rule?.revision} />}
+            {active && !busy && (
+              <DirectoryPreview directory={directory} groups={choices} key={rule?.revision} />
+            )}
           </aside>
         </div>
       )}

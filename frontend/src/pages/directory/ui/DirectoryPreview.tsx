@@ -9,9 +9,17 @@ import {
   type LdapMappingPreview,
 } from '../../../shared/api';
 import styles from '../../../shared/ui/Resource.module.css';
-import { permissions, roles } from '../model';
+import { permissions, roles, type useDirectoryStatus } from '../model';
 
-export function DirectoryPreview({ groups }: { groups: Group[] }) {
+export function DirectoryPreview({
+  groups,
+  directory,
+}: {
+  groups: Group[];
+  directory: ReturnType<typeof useDirectoryStatus>;
+}) {
+  const { configured, loading, refresh } = directory;
+  const blocked = loading || configured === false;
   const { clearFailure } = useSessionState();
   const [login, setLogin] = useState('');
   const [busy, setBusy] = useState(false);
@@ -31,7 +39,7 @@ export function DirectoryPreview({ groups }: { groups: Group[] }) {
   }
 
   async function check() {
-    if (pending.current) return;
+    if (pending.current || blocked) return;
     const value = login.trim();
     if (!value || [...value].length > 256) {
       setFailure('Введите логин длиной от 1 до 256 символов.');
@@ -48,17 +56,24 @@ export function DirectoryPreview({ groups }: { groups: Group[] }) {
       () => undefined,
     );
     if (signal.aborted) return;
+    const error = response?.data
+      ? null
+      : readError({ error: response?.error, response: response?.response });
+    const current = error?.code === 'ldap_unavailable' ? await refresh() : undefined;
+    if (signal.aborted) return;
     pending.current = null;
     setBusy(false);
-    if (response?.data) {
-      setResult(response.data);
+    if (!error) {
+      setResult(response?.data);
       return;
     }
-    const error = readError({ error: response?.error, response: response?.response });
+    if (current === false) return;
     let message = error.message;
     if (error.status === 404) message = 'Логин не найден в AD.';
     else if (error.code === 'ldap_unavailable')
-      message = 'Каталог AD отключён или недоступен. Повторите проверку позже.';
+      message = current
+        ? 'Каталог AD временно недоступен. Повторите проверку позже.'
+        : 'Каталог AD недоступен. Причину установить не удалось.';
     else if (error.fields.length) message = error.fields.map(fieldSummary).join(' ');
     setFailure(message);
     if (error.status === 404 || error.fields.length) input.current?.focus();
@@ -71,6 +86,33 @@ export function DirectoryPreview({ groups }: { groups: Group[] }) {
         Проверка использует действующие правила и не меняет учётную запись. Несохранённые правки не
         учитываются.
       </p>
+      <div role="status" id="directory-status">
+        {loading && (
+          <p>
+            <LoaderCircle size={15} aria-hidden /> Проверяем настройку AD…
+          </p>
+        )}
+        {!loading && !configured && (
+          <>
+            <p>
+              <CircleAlert size={15} aria-hidden />{' '}
+              {configured === false
+                ? 'Каталог отключён. Настройте подключение к AD.'
+                : 'Настройка AD неизвестна. Можно проверить логин вручную.'}
+            </p>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => {
+                change(login);
+                void refresh();
+              }}
+            >
+              Обновить статус AD
+            </button>
+          </>
+        )}
+      </div>
       <form
         className={styles.filters}
         noValidate
@@ -83,17 +125,18 @@ export function DirectoryPreview({ groups }: { groups: Group[] }) {
           Логин AD
           <input
             ref={input}
+            disabled={blocked}
             required
             autoComplete="off"
             spellCheck={false}
             value={login}
             onChange={(event) => change(event.target.value)}
-            aria-describedby={failure ? 'preview-error' : undefined}
+            aria-describedby={failure ? 'directory-status preview-error' : 'directory-status'}
           />
         </label>
-        <button disabled={busy}>Проверить логин</button>
+        <button disabled={busy || blocked}>Проверить логин</button>
       </form>
-      {busy && (
+      {busy && !loading && (
         <p role="status">
           <LoaderCircle size={15} aria-hidden /> Проверяем права…
         </p>

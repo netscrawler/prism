@@ -3,7 +3,7 @@ import { Link } from 'react-router';
 import { can, useSessionState } from '../../../entities/session';
 import { linkTo } from '../../../shared/routes';
 import styles from '../../../shared/ui/Resource.module.css';
-import { useGroups, targetName } from '../model';
+import { targetName, useDirectoryStatus, useGroups } from '../model';
 import { DirectoryPreview } from './DirectoryPreview';
 import { DirectoryList } from './DirectoryList';
 import { MappingForm } from './MappingForm';
@@ -20,6 +20,7 @@ export function Mappings({ id }: { id?: string }) {
 
 function MappingList() {
   const groups = useGroups(true);
+  const directory = useDirectoryStatus(true);
   const names = groups.error ? [] : (groups.data ?? []);
   return (
     <>
@@ -86,7 +87,7 @@ function MappingList() {
           </DirectoryList>
         </section>
         <aside>
-          <DirectoryPreview groups={names} />
+          <DirectoryPreview directory={directory} groups={names} />
         </aside>
       </div>
     </>

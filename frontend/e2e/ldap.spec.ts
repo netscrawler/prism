@@ -14,6 +14,12 @@ const mapping = {
   revision: 1,
 };
 
+test.beforeEach(async ({ page }) => {
+  await page.route('**/api/v1/system/status', (r) =>
+    r.fulfill({ json: { ldap: { configured: true } } }),
+  );
+});
+
 test('@F41 проверка действующих правил не меняет учётку', async ({ page }) => {
   await session(page, 'admin');
   const writes: string[] = [];
@@ -80,7 +86,8 @@ for (const role of ['editor', 'viewer']) {
     await session(page, role);
     const reads: string[] = [];
     page.on('request', (req) => {
-      if (req.url().includes('/api/v1/ldap-')) reads.push(req.url());
+      if (req.url().includes('/api/v1/ldap-') || req.url().includes('/api/v1/system/status'))
+        reads.push(req.url());
     });
     await page.route('**/api/v1/reports?*', (r) => r.fulfill({ json: { items: [], total: 0 } }));
     for (const path of ['/ldap-mappings', '/ldap-mappings/new', '/ldap-mappings/' + id]) {

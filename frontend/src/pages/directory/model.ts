@@ -1,6 +1,6 @@
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useSessionState } from '../../entities/session';
-import { readGroups, type Group, type LdapMappingInput } from '../../shared/api';
+import { getSystemStatus, readGroups, type Group, type LdapMappingInput } from '../../shared/api';
 
 export const roles = { admin: 'Администратор', editor: 'Редактор', viewer: 'Зритель' };
 export const permissions = {
@@ -28,4 +28,30 @@ export function useGroups(active: boolean) {
     retry: false,
     gcTime: 0,
   });
+}
+
+export function useDirectoryStatus(active: boolean) {
+  const { version } = useSessionState();
+  const client = useQueryClient();
+  const queryKey = ['directory-status', version];
+  const status = useQuery({
+    queryKey,
+    queryFn: async ({ signal }) => {
+      const configured = (await getSystemStatus({ signal })).data?.ldap?.configured;
+      return typeof configured === 'boolean' ? configured : null;
+    },
+    enabled: active,
+    retry: false,
+    networkMode: 'always',
+    gcTime: 0,
+  });
+
+  async function refresh() {
+    // Иначе refetch может дождаться первого снимка, сделанного до ошибки записи.
+    await client.cancelQueries({ queryKey });
+    const current = await status.refetch();
+    return current.error ? null : current.data;
+  }
+
+  return { configured: status.error ? null : status.data, loading: status.isFetching, refresh };
 }

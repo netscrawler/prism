@@ -19,6 +19,9 @@ const updated = { ETag: '"ldap_mapping:' + id + ':2"' };
 
 test.beforeEach(async ({ page }) => {
   await session(page, 'admin');
+  await page.route('**/api/v1/system/status', (r) =>
+    r.fulfill({ json: { ldap: { configured: true } } }),
+  );
   await page.route('**/api/v1/groups', (r) =>
     r.fulfill({
       json: {
@@ -322,4 +325,32 @@ test('@F41 повторно открытая карточка обновляет
   await pending!.fulfill({ headers: updated, json: fresh });
   await expect(page.getByText('Ревизия 2')).toBeVisible();
   await expect(select).toHaveValue('editor');
+});
+
+test('@A04 отключение AD при записи сохраняет правки и блокирует пробу', async ({ page }) => {
+  let writes = 0;
+  let initial: import('@playwright/test').Route | undefined;
+  await page.route('**/api/v1/system/status', (r) => {
+    if (!initial) {
+      initial = r;
+      return;
+    }
+    return r.fulfill({ json: { ldap: { configured: false } } });
+  });
+  await page.route(api + '/' + id, (r) => {
+    if (r.request().method() === 'GET') return r.fulfill({ headers, json: rule });
+    writes++;
+    return r.fulfill({ status: 503, json: { error: 'ldap_unavailable' } });
+  });
+  await page.goto(path);
+  const login = page.getByLabel('Логин AD');
+  await expect.poll(() => !!initial).toBe(true);
+  const select = page.getByLabel('Назначение');
+  await select.selectOption('editor');
+  await page.getByRole('button', { name: 'Сохранить', exact: true }).click();
+  await expect(page.getByText(/Настройте подключение к AD/)).toBeVisible();
+  await initial!.fulfill({ json: { ldap: { configured: true } } });
+  await expect(login).toBeDisabled();
+  await expect(select).toHaveValue('editor');
+  expect(writes).toBe(1);
 });
