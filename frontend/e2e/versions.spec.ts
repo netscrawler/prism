@@ -47,19 +47,20 @@ function metadata(version: number) {
   };
 }
 
-async function setup(page: Page, archived = false) {
+async function setup(page: Page, archived = false, id = '42') {
+  const path = '**/api/v1/reports/' + id;
   const current = {
     version: 3,
     revision: 7,
     archived,
     ...ownerRights,
     dsl: dsl(3),
-    id: '42',
+    id,
     access: { all: false, groups: [] },
   };
   const reply = (route: Route) =>
     route.fulfill({
-      headers: { ETag: '"report:42:' + current.revision + '"' },
+      headers: { ETag: `"report:${id}:${current.revision}"` },
       json: { ...current, active: current.dsl.active },
     });
   await contracts(page);
@@ -112,6 +113,7 @@ test('@F28 историческая схема сохраняет чернови
   await link(page, 'История версий').click();
   await link(page, 'Версия 1').click();
   await expect(page).toHaveURL(new RegExp(history + '/1$'));
+  await button(page, 'JSON').click();
   await expect(page.getByText(/9007199254740993/).first()).toBeVisible();
   await button(page, 'Схема').click();
   await expect(button(page, 'Узел source, src.http')).toBeVisible();
@@ -165,7 +167,9 @@ test('@F28 зритель не получает снимок по прямой �
   expect(reads).toBe(0);
 });
 
-test('@F28 страницы истории и направленное сравнение без потери точности', async ({ page }) => {
+test('@C01 № 026, 070 @F28 страницы истории и направленное сравнение без потери точности', async ({
+  page,
+}) => {
   const { current } = await setup(page);
   current.version = current.revision = 21;
   await page.route(path + '/diff?*', (r) => {
@@ -199,20 +203,29 @@ test('@F28 страницы истории и направленное срав�
   await expect(link(page, 'Версия 1')).toHaveCount(0);
   const from = page.getByLabel('От версии', { exact: true });
   const to = page.getByLabel('До версии', { exact: true });
+  const compare = button(page, 'Сравнить');
+  await expect(from).toBeHidden();
+  await compare.press('Enter');
+  await expect(from).toBeFocused();
   await from.fill('21');
+  await expect(button(page, 'Показать различия')).toBeDisabled();
+  await page.keyboard.press('Escape');
+  await expect(compare).toBeFocused();
   await button(page, 'Далее').click();
   await expect(link(page, 'Версия 1')).toBeVisible();
+  await compare.click();
   await expect(from).toHaveValue('21');
   await to.fill('1');
-  await button(page, 'Сравнить').click();
+  await button(page, 'Показать различия').click();
   await expect(page.getByRole('row').filter({ hasText: '/x-ui/new' })).toContainText(
     /Отсутствует\s*null/,
   );
   await expect(page.getByRole('row').filter({ hasText: '/x-ui/order' })).toContainText(
     /\[\s*3,\s*2\s*\]\s*\[\s*1,\s*9007199254740993\s*\]/,
   );
+  await compare.click();
   await from.fill('2');
-  await button(page, 'Сравнить').click();
+  await button(page, 'Показать различия').click();
   await expect(page.getByText('Различий нет.')).toBeVisible();
 });
 
@@ -293,6 +306,7 @@ test('@F28 после отказа в чтении снимка повтор в�
   await expect(page.getByText('Недостаточно прав для этого действия.').first()).toBeVisible();
   expect(reads).toBe(1);
   await button(page, 'Повторить').click();
+  await button(page, 'JSON').click();
   await expect(page.locator('pre')).toContainText('Продажи 1');
   expect(reads).toBe(2);
 });
@@ -409,6 +423,7 @@ test('@G10 отказ сравнения скрывает историю и за
   await pending;
   await expect(link(page, 'Версия 1')).toBeVisible();
   await button(page, 'Сравнить').click();
+  await button(page, 'Показать различия').click();
   await expect(page.getByRole('alert')).toContainText('недоступен');
   release();
   await expect(button(page, 'Редактировать')).toHaveCount(0);
@@ -418,4 +433,72 @@ test('@G10 отказ сравнения скрывает историю и за
   await button(page, 'Повторить').click();
   await expect(page.getByRole('alert')).toContainText('недоступен');
   await expect(button(page, 'Сравнить')).toHaveCount(0);
+});
+
+test('@C01 № 027, 075 из JSON к выбранному узлу только в открытой версии', async ({ page }) => {
+  await setup(page);
+  await page.route(path + '/versions/*', (r) => {
+    const version = Number(r.request().url().split('/').pop());
+    const nodes = [
+      { id: 'data', component: 'src.http' },
+      { id: 'output', component: 'snk.report', inputs: ['data'] },
+    ];
+    return r.fulfill({ json: { ...metadata(version), dsl: { ...dsl(version), nodes } } });
+  });
+  const data = button(page, 'Узел data, src.http');
+  const output = button(page, 'Узел output, snk.report');
+  await page.goto(history);
+  await expect(data).toBeVisible();
+  await page.goto(history + '/1?node_id=output');
+  await expect(output).toHaveAttribute('aria-pressed', 'true');
+  await data.click();
+  await button(page, 'JSON').click();
+  const checked = page.waitForResponse('**/api/v1/auth/me');
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await checked;
+  await expect(page.locator('pre')).toContainText('Продажи 1');
+  await button(page, 'Схема').click();
+  await expect(data).toHaveAttribute('aria-pressed', 'true');
+  await button(page, 'JSON').click();
+  await link(page, 'Версия 2').click();
+  await expect(data).toHaveAttribute('aria-pressed', 'false');
+  await expect(output).toHaveAttribute('aria-pressed', 'false');
+  await data.click();
+  await setup(page, false, '43');
+  await page.goto('/reports/43/versions/2');
+  await expect(button(page, 'Узел source, src.http')).toBeVisible();
+  await expect(page.getByRole('alert')).toHaveCount(0);
+});
+
+test('@C01 № 027 старую схему можно прочитать в JSON', async ({ page }) => {
+  await setup(page);
+  await page.route(path + '/versions/1', (r) =>
+    r.fulfill({ json: { ...metadata(1), dsl: { ...dsl(1), schema_version: 1 } } }),
+  );
+  await page.goto(history + '/1');
+  await expect(page.getByRole('alert')).toContainText('Схема поддерживает только DSL версии 2');
+  await button(page, 'JSON').click();
+  await expect(page.locator('pre')).toContainText('Продажи 1');
+});
+
+test('@C01 № 070 сравнение только разных версий по прямому адресу', async ({ page }) => {
+  const { current, comparisons } = await setup(page);
+  current.version = 1;
+  await page.goto(history + '/1?from=1&to=1');
+  await expect(link(page, 'Версия 1')).toBeVisible();
+  const compare = button(page, 'Сравнить');
+  await expect(compare).toHaveCount(0);
+  current.version = 2;
+  await page.goto(history + '/2?from=2&to=2');
+  await compare.click();
+  const show = button(page, 'Показать различия');
+  await show.click();
+  await expect(compare).toBeFocused();
+  await expect(page.getByText('Различий нет.')).toBeVisible();
+  await compare.click();
+  await page.getByLabel('До версии').fill('1');
+  await expect(show).toBeDisabled();
+  await page.getByLabel('От версии').fill('2');
+  await show.click();
+  await expect.poll(() => comparisons).toEqual(['1→2', '2→1']);
 });

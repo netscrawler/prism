@@ -15,7 +15,7 @@ import {
   type RunFullDetail,
   type RunJournalNode,
 } from '../../../shared/api';
-import { linkTo } from '../../../shared/routes';
+import { editorLink, linkTo } from '../../../shared/routes';
 import styles from './Timeline.module.css';
 
 const states = {
@@ -229,7 +229,7 @@ function SchemaLinks({
       ) : (
         <span>Схема запуска недоступна. Версия не сохранена.</span>
       )}
-      <Link to={linkTo('/reports/:id/edit', { id })}>Текущая схема</Link>
+      <Link to={editorLink(id, { node })}>Текущая схема</Link>
       {failure && <span role="alert">{failure.message}</span>}
     </div>
   );

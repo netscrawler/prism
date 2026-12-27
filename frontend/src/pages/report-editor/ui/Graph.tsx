@@ -1,3 +1,4 @@
+import { useLocation } from 'react-router';
 import { useMediaQuery } from '@mantine/hooks';
 import {
   ArrowDown,
@@ -164,7 +165,9 @@ function Workspace({
     if (!showLayout && !revealField(properties.current, target.field, target.message)) onMissing();
   }, [model, target, showLayout, onMissing, revealField]);
   const nodes = model instanceof Error ? [] : model.nodes;
-  const node = nodes.find((n) => n.id === selection) ?? nodes[0];
+  const params = new URLSearchParams(useLocation().search);
+  const linked = params.get('view') === 'graph' && params.get('node_id') === selection;
+  const node = nodes.find((n) => n.id === selection) ?? (linked ? undefined : nodes[0]);
   const id = node?.id ?? '';
   const readOnly = locked || model instanceof Error || !!model.warning;
   const outputs = nodes.filter((n) => n.component === 'snk.report');
@@ -299,6 +302,11 @@ function Workspace({
           }}
         />
       )}
+      {linked && !node && (
+        <p role="alert" className={styles.error}>
+          Узла «{selection}» в текущей схеме нет.
+        </p>
+      )}
       {warning && (
         <p role="alert" className={styles.error}>
           {warning} Схема доступна только для чтения. Исходный документ доступен на вкладке «JSON».
@@ -416,7 +424,7 @@ function Workspace({
           >
             <PanelRight size={15} />
           </button>
-          {node ? (
+          {nodes.length ? (
             <Canvas
               nodes={nodes}
               selected={id}

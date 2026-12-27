@@ -122,6 +122,13 @@ export function linkTo(pattern: Path, params: Record<string, string> = {}) {
   return path;
 }
 
+export function editorLink(id: string, target?: 'json' | { node: string }) {
+  const path = linkTo('/reports/:id/edit', { id });
+  if (!target) return path;
+  if (target === 'json') return path + '?view=json';
+  return path + '?' + new URLSearchParams({ view: 'graph', node_id: target.node });
+}
+
 export function isReportPath(path: unknown): path is string {
   const pattern = routePattern(path);
   return (

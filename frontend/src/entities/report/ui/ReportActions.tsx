@@ -2,7 +2,7 @@ import { Menu } from '@mantine/core';
 import { ArrowLeft, ChevronDown, Pencil } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { Link, useLocation } from 'react-router';
-import { linkTo } from '../../../shared/routes';
+import { editorLink, linkTo } from '../../../shared/routes';
 import { ActionBar } from '../../../shared/ui/ActionBar';
 import styles from './ReportActions.module.css';
 
@@ -50,7 +50,7 @@ export function ReportActions({
           <Menu.Dropdown>
             <Menu.Item
               component={Link}
-              to={linkTo('/reports/:id/edit', { id })}
+              to={editorLink(id, archived ? 'json' : undefined)}
               state={{ fromCatalog }}
             >
               {archived ? 'Открыть JSON' : 'Редактор'}

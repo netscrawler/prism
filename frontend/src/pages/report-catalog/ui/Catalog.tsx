@@ -27,7 +27,7 @@ import {
   useSessionState,
 } from '../../../entities/session';
 import { pageParams, type ReportListFull, type ReportListViewer } from '../../../shared/api';
-import { linkTo } from '../../../shared/routes';
+import { editorLink, linkTo } from '../../../shared/routes';
 import { SavedRun } from '../../../widgets/saved-run';
 import { GroupFilter } from './GroupFilter';
 import { Lifecycle, type Selection } from './Lifecycle';
@@ -155,7 +155,7 @@ export function Catalog({
       <>
         {full && row.actions.edit && (
           <Link
-            to={linkTo('/reports/:id/edit', { id: row.id })}
+            to={editorLink(row.id, archived ? 'json' : undefined)}
             state={reportState}
             id={'edit-' + row.id}
             onClick={(event) => rememberRow(event.currentTarget.id)}

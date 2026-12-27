@@ -1,3 +1,4 @@
+import { contracts } from './contracts';
 import { ownerRights, readerRights } from './report-rights';
 import { expect, test, type Page } from '@playwright/test';
 
@@ -349,4 +350,27 @@ test('@B04 копия требует совместимую замену для 
     name: 'copy',
     connection_replacements: { [key]: 'db' },
   });
+});
+
+test('@C01 № 154 архив открывает JSON из строки и карточки', async ({ page }) => {
+  await contracts(page);
+  await catalog(page, 'editor');
+  const json = page.getByLabel('JSON отчёта');
+  await page.getByRole('link', { name: 'Открыть JSON' }).click();
+  await expect(json).toHaveJSProperty('readOnly', true);
+  await page.getByText('Свойства', { exact: true }).click();
+  await page.getByRole('link', { name: 'К каталогу' }).click();
+  await expect(page.getByRole('link', { name: 'Открыть JSON' })).toBeVisible();
+  await page.getByRole('link', { name: 'Открыть JSON' }).click();
+  await expect(json).toHaveJSProperty('readOnly', true);
+  await page.getByText('Свойства', { exact: true }).click();
+  await page.goBack();
+  await expect(page.getByRole('link', { name: 'Открыть JSON' })).toBeVisible();
+  await page.goBack();
+  await expect(page.getByLabel('Заголовок', { exact: true })).toHaveJSProperty('readOnly', true);
+  await page.getByRole('link', { name: 'К каталогу' }).click();
+  await page.getByRole('link', { name: /Продажи Sales/ }).click();
+  await page.getByRole('button', { name: 'Редактировать' }).click();
+  await page.getByRole('menuitem', { name: 'Открыть JSON' }).click();
+  await expect(json).toHaveJSProperty('readOnly', true);
 });

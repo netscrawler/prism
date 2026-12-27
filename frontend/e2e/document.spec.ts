@@ -350,7 +350,7 @@ test('@F19 повтор команды после локальной отмен�
   await expect(source).toHaveValue(changed);
 });
 
-test('@F19 архив доступен только для чтения', async ({ page }) => {
+test('@C01 № 154 @F19 архив доступен только для чтения', async ({ page }) => {
   await page.route('**/api/v1/reports/42', (r) =>
     r.fulfill({
       headers: { ETag: '"1"' },
@@ -362,6 +362,13 @@ test('@F19 архив доступен только для чтения', async 
   await page.getByText('JSON', { exact: true }).click();
   await expect(page.getByLabel('JSON отчёта')).toHaveJSProperty('readOnly', true);
   await expect(page.getByText('Проверить', { exact: true })).toHaveCount(0);
+  await page.goto('/reports/42/edit?view=json');
+  await expect(page.getByLabel('JSON отчёта')).toHaveJSProperty('readOnly', true);
+  await page.getByText('Свойства', { exact: true }).click();
+  const checked = page.waitForResponse('**/api/v1/auth/me');
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await checked;
+  await expect(page.getByLabel('Заголовок', { exact: true })).toHaveJSProperty('readOnly', true);
 });
 
 test('@F19 отмена и повтор после смены ревизии в журнале', async ({ page }) => {
@@ -450,7 +457,7 @@ for (const tab of ['Схема', 'Макет', 'JSON'])
     expect(writes).toEqual([]);
   });
 
-test('@R01 каталог сохраняет текущий документ и защищает замену', async ({ page }) => {
+test('@C01 № 154 @R01 каталог сохраняет текущий документ и защищает замену', async ({ page }) => {
   const item = {
     id: '42',
     name: 'Sales',

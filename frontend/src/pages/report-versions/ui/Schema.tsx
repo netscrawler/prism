@@ -1,14 +1,20 @@
 import { useResizeObserver } from '@mantine/hooks';
-import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { getComponents, readError } from '../../../shared/api';
 import { Graph, readGraph } from '../../../widgets/report-graph';
 import { Failure } from './Failure';
 import styles from './Versions.module.css';
 
-export default function Schema({ text, node }: { text: string; node?: string }) {
+export default function Schema({
+  text,
+  selected,
+  select,
+}: {
+  text: string;
+  selected: string;
+  select: (id: string) => void;
+}) {
   const [ref, { width }] = useResizeObserver<HTMLDivElement>();
-  const [selected, select] = useState(node ?? '');
   const { data, error, refetch } = useQuery({
     queryKey: ['snapshot-components'],
     retry: false,

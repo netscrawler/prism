@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { lazy, Suspense, useState } from 'react';
+import { lazy, Suspense, useLayoutEffect, useRef, useState } from 'react';
 import { Link, useLocation } from 'react-router';
 import { ReportActions } from '../../../entities/report';
 import { inspect, loadBase, type Base } from '../../../entities/report-draft';
@@ -11,13 +11,26 @@ import { Confirm } from '../../../shared/ui/Confirm';
 import { rollback, snapshot } from '../api/history';
 import { Failure } from './Failure';
 import { Diff } from './Diff';
+import modal from '../../../shared/ui/Confirm.module.css';
 import styles from './Versions.module.css';
 
 const Schema = lazy(() => import('./Schema'));
 const limit = 20;
 type Props = { id: string; version?: string; node?: string };
 
-export function Versions({ id, version, node }: Props) {
+type View = { target: number; schema: boolean; selected: string };
+type Selection = { view?: View; setView: (view: View) => void };
+
+export function Versions(props: Props) {
+  const { state } = useSessionState();
+  const [view, setView] = useState<View>();
+  const { key } = useLocation();
+  useLayoutEffect(() => setView(undefined), [key]);
+  if (state.status !== 'authenticated') return null;
+  return <DocumentHistory {...props} view={view} setView={setView} />;
+}
+
+function DocumentHistory({ id, version, node, view, setView }: Props & Selection) {
   const { state, clearFailure } = useSessionState();
   const failure = state.failure?.path;
   const [unavailable, setUnavailable] = useState<Error>();
@@ -63,7 +76,9 @@ export function Versions({ id, version, node }: Props) {
         <p role="alert">Неверный номер версии.</p>
       ) : (
         <History
-          key={version + '-' + node}
+          key={JSON.stringify([version ?? current.data.version, node])}
+          view={view}
+          setView={setView}
           id={id}
           target={Number(version ?? current.data.version)}
           node={node}
@@ -80,12 +95,14 @@ export function Versions({ id, version, node }: Props) {
 function History({
   id,
   target,
+  view,
+  setView,
   node,
   base,
   refreshing,
   reload,
   onUnavailable,
-}: {
+}: Selection & {
   id: string;
   target: number;
   node?: string;
@@ -103,7 +120,9 @@ function History({
   const current = Number(base.version);
   const report = inspect(base.text);
   const [offset, setOffset] = useState(Math.max(0, Math.floor((current - target) / limit) * limit));
-  const [schema, setSchema] = useState(!!node);
+  const { schema, selected } =
+    view?.target === target ? view : { schema: true, selected: node ?? '' };
+  const dialog = useRef<HTMLDialogElement>(null);
   const [from, setFrom] = useState(String(target === current ? Math.max(1, current - 1) : current));
   const [to, setTo] = useState(String(target));
   const [pair, setPair] = useState<[number, number]>();
@@ -159,7 +178,7 @@ function History({
         setPair(undefined);
         await Promise.all([reload(), list.refetch()]);
         const fresh = client.getQueryData<Base>(baseKey);
-        if (fresh?.version && !fresh.archived) {
+        if (fresh?.version && !fresh.archived && Number(fresh.version) !== target) {
           setFrom(fresh.version);
           setTo(String(target));
           setPair([Number(fresh.version), target]);
@@ -169,6 +188,7 @@ function History({
   });
   const item = saved.data;
   const busy = mutation.isPending || refreshing;
+  const same = Number(from) === Number(to);
   return (
     <section className={styles.page}>
       <header>
@@ -197,6 +217,11 @@ function History({
                 >
                   Далее
                 </button>
+                {list.data.total > 1 && (
+                  <button aria-haspopup="dialog" onClick={() => dialog.current?.showModal()}>
+                    Сравнить
+                  </button>
+                )}
               </>
             )}
           </div>
@@ -244,11 +269,17 @@ function History({
         <section>
           <div className={styles.bar}>
             <h3>Версия {target}</h3>
-            <button aria-pressed={!schema} onClick={() => setSchema(false)}>
-              JSON
-            </button>
-            <button aria-pressed={schema} onClick={() => setSchema(true)}>
+            <button
+              aria-pressed={schema}
+              onClick={() => setView({ target, schema: true, selected })}
+            >
               Схема
+            </button>
+            <button
+              aria-pressed={!schema}
+              onClick={() => setView({ target, schema: false, selected })}
+            >
+              JSON
             </button>
             {base.archived ? (
               <span>Отчёт в архиве</span>
@@ -269,43 +300,58 @@ function History({
             <p role="status">Загружаем снимок…</p>
           ) : schema ? (
             <Suspense fallback={<p>Загружаем схему…</p>}>
-              <Schema text={item.text} node={node} />
+              <Schema
+                text={item.text}
+                selected={selected}
+                select={(selected) => setView({ target, schema, selected })}
+              />
             </Suspense>
           ) : (
             <pre tabIndex={0}>{item.text}</pre>
           )}
-          <form
-            className={styles.bar}
-            onChange={() => setPair(undefined)}
-            onSubmit={(event) => {
-              event.preventDefault();
-              setPair([Number(from), Number(to)]);
-            }}
-          >
-            <label>
-              От версии{' '}
-              <input
-                required
-                type="number"
-                min={1}
-                max={current}
-                value={from}
-                onChange={(e) => setFrom(e.target.value)}
-              />
-            </label>
-            <label>
-              До версии{' '}
-              <input
-                required
-                type="number"
-                min={1}
-                max={current}
-                value={to}
-                onChange={(e) => setTo(e.target.value)}
-              />
-            </label>
-            <button disabled={busy}>Сравнить</button>
-          </form>
+          {list.data && list.data.total > 1 && (
+            <dialog className={modal.dialog} ref={dialog} aria-labelledby="compare-versions">
+              <h3 id="compare-versions">Сравнение версий</h3>
+              <form
+                method="dialog"
+                className={styles.compare}
+                onSubmit={(event) => {
+                  if (same || busy) return event.preventDefault();
+                  setPair([Number(from), Number(to)]);
+                }}
+              >
+                <label>
+                  От версии{' '}
+                  <input
+                    required
+                    type="number"
+                    min={1}
+                    max={current}
+                    value={from}
+                    onChange={(e) => setFrom(e.target.value)}
+                  />
+                </label>
+                <label>
+                  До версии{' '}
+                  <input
+                    required
+                    type="number"
+                    min={1}
+                    max={current}
+                    value={to}
+                    onChange={(e) => setTo(e.target.value)}
+                  />
+                </label>
+                {same && <span role="alert">Выберите разные версии.</span>}
+                <div className={styles.bar}>
+                  <button type="button" onClick={() => dialog.current?.close()}>
+                    Отмена
+                  </button>
+                  <button disabled={busy || same}>Показать различия</button>
+                </div>
+              </form>
+            </dialog>
+          )}
           {pair && <Diff onUnavailable={onUnavailable} id={id} from={pair[0]} to={pair[1]} />}
         </section>
       </div>

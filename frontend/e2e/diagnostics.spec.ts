@@ -193,7 +193,7 @@ test('@F31 очистка без узлов, отчёта и доставок', 
   );
 });
 
-test('@F31 переименованный узел открывается в исторической схеме только для чтения', async ({
+test('@C01 № 117 @F31 переименованный узел открывается в исторической схеме только для чтения', async ({
   page,
 }) => {
   await contracts(page);
@@ -233,10 +233,11 @@ test('@F31 переименованный узел открывается в и�
   );
   await page.goto(path);
   await node(page, 'north').click();
-  await expect(page.getByRole('link', { name: 'Текущая схема' })).toHaveAttribute(
-    'href',
-    '/reports/42/edit',
-  );
+  await page.getByRole('link', { name: 'Текущая схема' }).click();
+  await expect(page.getByRole('alert')).toContainText(/north/);
+  await expect(button(page, 'Узел renamed, src.http')).toHaveAttribute('aria-pressed', 'false');
+  await page.goBack();
+  await node(page, 'north').click();
   await button(page, 'Открыть узел').click();
   await expect(page).toHaveURL('/reports/42/versions/1?node_id=north');
   await expect(button(page, 'Узел north, src.http')).toHaveAttribute('aria-pressed', 'true');
@@ -307,3 +308,73 @@ for (const [field, invalid] of [
     await expect(page.locator('main')).not.toContainText('sales@example.org');
   });
 }
+
+test('@C01 № 117 текущая схема после успеха и ошибки сохраняет выбор и черновик', async ({
+  page,
+}) => {
+  await contracts(page);
+  let state = 'succeeded';
+  let reportId = '42';
+  await page.route('**/api/v1' + path, (r) =>
+    r.fulfill({ json: { ...full, state, report_id: reportId, nodes: [{ ...source, state }] } }),
+  );
+  await page.route(/\/api\/v1\/reports\/4[23]$/, (r) =>
+    r.fulfill({
+      headers: { ETag: '"1"' },
+      json: {
+        id: reportId,
+        version: 1,
+        revision: 1,
+        active: true,
+        archived: false,
+        ...ownerRights,
+        dsl: {
+          name: 'Sales',
+          title: 'Продажи',
+          schema_version: 2,
+          active: true,
+          nodes: [
+            { id: 'first', component: 'src.http' },
+            { id: 'north', component: 'src.http' },
+          ],
+        },
+      },
+    }),
+  );
+  await page.goto(path);
+  const current = page.getByRole('link', { name: 'Текущая схема' });
+  await current.click();
+  const north = button(page, 'Узел north, src.http');
+  const first = button(page, 'Узел first, src.http');
+  await expect(north).toHaveAttribute('aria-pressed', 'true');
+  await first.click();
+  const checked = page.waitForResponse('**/api/v1/auth/me');
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await checked;
+  await expect(first).toHaveAttribute('aria-pressed', 'true');
+  await button(page, 'Свойства').click();
+  const title = page.getByLabel('Заголовок', { exact: true });
+  await title.fill('Черновик');
+  await button(page, 'JSON').click();
+  const json = page.getByLabel('JSON отчёта');
+  await json.fill('{');
+  state = 'failed';
+  await page.goBack();
+  await current.click();
+  await expect(north).toHaveAttribute('aria-pressed', 'true');
+  await button(page, 'JSON').click();
+  await expect(json).toHaveValue('{');
+  await button(page, 'Свойства').click();
+  await expect(title).toHaveValue('Черновик');
+  reportId = '43';
+  await page.goBack();
+  await current.click();
+  await button(page, 'Остаться').click();
+  await expect(page).toHaveURL(path);
+  await current.click();
+  await button(page, 'Уйти без сохранения').click();
+  await expect(page).toHaveURL('/reports/43/edit?view=graph&node_id=north');
+  await expect(north).toHaveAttribute('aria-pressed', 'true');
+  await button(page, 'Свойства').click();
+  await expect(title).toHaveValue('Продажи');
+});

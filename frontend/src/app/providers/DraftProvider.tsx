@@ -27,7 +27,7 @@ export function DraftProvider({ children }: PropsWithChildren) {
   const { state, version } = useSessionState();
   const client = useQueryClient();
   const navigate = useNavigate();
-  const { pathname, state: location } = useLocation();
+  const { pathname, search, key, state: location } = useLocation();
   const [saveRequest, requestSave] = useState(0);
   const [stored, dispatch] = useReducer(reducer, null);
   useLayoutEffect(() => {
@@ -61,14 +61,26 @@ export function DraftProvider({ children }: PropsWithChildren) {
         };
     }
   }, [stored?.connectionDraft, stored?.base.id, stored?.owner]);
+  const opened = useRef(new Set<string>());
   const [view, setView] = useState<EditorView>('properties');
   const [selectedNode, selectNode] = useState('');
   const [layoutSelection, selectLayout] = useState(initialLayout);
   useLayoutEffect(() => {
+    opened.current.clear();
     setView('properties');
     selectNode('');
     selectLayout(initialLayout);
   }, [stored?.owner, stored?.base.id]);
+  useLayoutEffect(() => {
+    const id = stored?.base.id;
+    if (opened.current.has(key) || !id || pathname !== linkTo('/reports/:id/edit', { id })) return;
+    const params = new URLSearchParams(search);
+    const view = params.get('view');
+    if (view !== 'json' && view !== 'graph') return;
+    opened.current.add(key);
+    setView(view);
+    if (view === 'graph') selectNode(params.get('node_id') ?? '');
+  }, [key, pathname, search, stored?.owner, stored?.base.id]);
   const [comment, setComment] = useState('');
   useLayoutEffect(() => setComment(''), [stored?.owner, stored?.base.id, stored?.base.version]);
   const allowed =

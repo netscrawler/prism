@@ -46,6 +46,7 @@ export function ScriptVersions({ script, blocked, onRollback, onUnavailable }: P
       return { items, total: result.data.total };
     },
   });
+  const canCompare = (list.data?.total ?? 0) > 1;
   const detail = useQuery({
     ...options,
     queryKey: [...key, 'detail', selected],
@@ -95,8 +96,12 @@ export function ScriptVersions({ script, blocked, onRollback, onUnavailable }: P
                   <th>Версия</th>
                   <th>Автор и время</th>
                   <th>Комментарий</th>
-                  <th>Из</th>
-                  <th>В</th>
+                  {canCompare && (
+                    <>
+                      <th>Из</th>
+                      <th>В</th>
+                    </>
+                  )}
                 </tr>
               </thead>
               <tbody>
@@ -121,28 +126,34 @@ export function ScriptVersions({ script, blocked, onRollback, onUnavailable }: P
                       </time>
                     </td>
                     <td>{row.comment || '—'}</td>
-                    <td>
-                      <label>
-                        <input
-                          type="radio"
-                          name="from"
-                          aria-label={'Из версии ' + row.version}
-                          checked={from === row.version}
-                          onChange={() => setFrom(row.version)}
-                        />
-                      </label>
-                    </td>
-                    <td>
-                      <label>
-                        <input
-                          type="radio"
-                          name="to"
-                          aria-label={'В версию ' + row.version}
-                          checked={to === row.version}
-                          onChange={() => setTo(row.version)}
-                        />
-                      </label>
-                    </td>
+                    {canCompare && (
+                      <>
+                        <td>
+                          <label>
+                            <input
+                              type="radio"
+                              name="from"
+                              aria-label={'Из версии ' + row.version}
+                              checked={from === row.version}
+                              disabled={to === row.version}
+                              onChange={() => setFrom(row.version)}
+                            />
+                          </label>
+                        </td>
+                        <td>
+                          <label>
+                            <input
+                              type="radio"
+                              name="to"
+                              aria-label={'В версию ' + row.version}
+                              checked={to === row.version}
+                              disabled={from === row.version}
+                              onChange={() => setTo(row.version)}
+                            />
+                          </label>
+                        </td>
+                      </>
+                    )}
                   </tr>
                 ))}
               </tbody>
@@ -171,7 +182,16 @@ export function ScriptVersions({ script, blocked, onRollback, onUnavailable }: P
           Сравнение версий {from ?? '…'} → {to ?? '…'}
         </h3>
       )}
-      {from && from === to && <p>Выберите две разные версии.</p>}
+      {from && to && (
+        <button
+          onClick={() => {
+            setFrom(to);
+            setTo(from);
+          }}
+        >
+          Поменять местами
+        </button>
+      )}
       {diff.data === null && <p>Код не изменился.</p>}
       {diff.data && (
         <dl className={styles.values}>

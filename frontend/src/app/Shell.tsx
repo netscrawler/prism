@@ -421,14 +421,16 @@ function SessionPage({ mode, setMode }: { mode: ThemeMode; setMode: (mode: Theme
           {page === 'report_access' && objectId && (
             <Access key={key} id={objectId} links={pathname.endsWith('/links')} />
           )}
-          {page === 'versions' && objectId && (
-            <Versions
-              key={objectId}
-              id={objectId}
-              version={outputId}
-              node={new URLSearchParams(search).get('node_id') ?? undefined}
-            />
-          )}
+          {(page === 'versions' ||
+            (preserveForm && /^\/reports\/[^/]+\/versions(?:\/|$)/.test(pathname))) &&
+            objectId && (
+              <Versions
+                key={version + ':' + objectId}
+                id={objectId}
+                version={outputId}
+                node={new URLSearchParams(search).get('node_id') ?? undefined}
+              />
+            )}
           {page === 'own_runs' &&
             (objectId ? <Run key={key} id={objectId} /> : <Journal key={key} />)}
           {(page === 'connections' || (preserveForm && pathname.startsWith('/connections/'))) && (

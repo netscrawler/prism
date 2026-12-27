@@ -730,7 +730,7 @@ for (const role of ['admin', 'editor']) {
       await expect(field).toHaveValue(trial);
     }
     await button(page, 'Свернуть').click();
-    await expect(dialog).toHaveCount(0);
+    await expect(page.locator('dialog[aria-label="Код Lua"]')).toHaveCount(0);
     await expect(page.getByLabel('Код Lua', { exact: true })).toHaveValue(
       role === 'admin' ? trial : code,
     );
@@ -829,4 +829,52 @@ test('@G09 использование в узле без просмотра ко
   await expect(select.getByRole('option', { name: 'Недоступен · only.lua' })).toBeDisabled();
   await expect(page.getByText('Можно использовать без просмотра кода.')).toHaveCount(0);
   expect(requests).toEqual([]);
+});
+
+test('@C01 № 070 Lua — одна версия и выбор с разных страниц', async ({ page }) => {
+  await session(page, 'admin');
+  const path = '**' + api + '/' + id;
+  let total = 1;
+  const requests: string[] = [];
+  await page.route(path, (r) =>
+    r.fulfill({
+      headers: { ETag: '"v' + total + '"' },
+      json: { ...script, revision: total, code },
+    }),
+  );
+  await page.route(path + '/versions?*', (r) => {
+    const offset = Number(new URL(r.request().url()).searchParams.get('offset'));
+    const items = Array.from({ length: Math.min(50, total - offset) }, (_, i) => ({
+      version: total - i - offset,
+      author: { id, login: 'anna' },
+      comment: '',
+      created_at: '2026-12-01T00:00:00Z',
+    }));
+    return r.fulfill({ json: { total, items } });
+  });
+  await page.route(path + '/diff?*', (r) => {
+    const q = new URL(r.request().url()).searchParams;
+    requests.push(q.get('from') + '→' + q.get('to'));
+    return r.fulfill({ json: { changes: [] } });
+  });
+  await page.goto('/scripts/' + id);
+  await button(page, 'История версий').click();
+  await expect(button(page, 'Открыть версию 1')).toBeVisible();
+  const history = page.getByRole('region', { name: 'История версий' });
+  await expect(history.getByRole('radio')).toHaveCount(0);
+  total = 51;
+  await page.reload();
+  await button(page, 'История версий').click();
+  await history.getByLabel('В версию 2', { exact: true }).check();
+  await expect(history.getByLabel('Из версии 2', { exact: true })).toBeDisabled();
+  await button(page, 'Далее').click();
+  await history.getByLabel('Из версии 1', { exact: true }).check();
+  await expect(history.getByLabel('В версию 1', { exact: true })).toBeDisabled();
+  await expect(history).toContainText('Код не изменился');
+  await button(page, 'Назад').click();
+  await expect(history.getByLabel('Из версии 2', { exact: true })).toBeDisabled();
+  await button(page, 'Поменять местами').click();
+  await expect(history).toContainText('Сравнение версий 2 → 1');
+  await expect(history).toContainText('Код не изменился');
+  expect(requests).toEqual(['1→2', '2→1']);
 });
