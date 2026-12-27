@@ -44,7 +44,13 @@ func TestCompletion(t *testing.T) {
 	require.Equal(t, 18, result.To)
 	require.Equal(t, []Item{{Label: "upper", Insert: "upper"}}, result.Items)
 
-	pos := len("math.ab")
+	pos := len("sel")
+
+	result, err = Analyze("sel", &pos, false)
+	require.NoError(t, err)
+	require.Equal(t, []Item{{Label: "select", Insert: "select"}}, result.Items)
+
+	pos = len("math.ab")
 
 	result, err = Analyze("math.ab", &pos, false)
 	require.NoError(t, err)

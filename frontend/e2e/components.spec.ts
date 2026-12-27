@@ -380,7 +380,7 @@ test('@F21 подсветка по запросу, точка ошибки и л
     { id: 'q', component: 'xf.sql', inputs: ['src'], properties: { sql: 'select\nfrom data' } },
   ]);
   await expect(button(page, 'Развернуть Lua')).toBeVisible();
-  expect(requests.some((url) => url.includes('/tokens-'))).toBe(false);
+  await expect(page.locator('[data-language=lua] [data-token=keyword]').first()).toBeVisible();
   await button(page, 'Проверить').click();
   await page.locator('ol li button').click();
   const dialog = page.getByRole('dialog');

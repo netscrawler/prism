@@ -171,7 +171,7 @@ export function diagnosticPosition(message: string) {
   const line = Number(match[1]);
   const column = Number(match[2] ?? 1);
   if (Number.isSafeInteger(line) && line > 0 && Number.isSafeInteger(column) && column > 0)
-    return { line, column };
+    return { line, column, hasColumn: match[2] !== undefined };
 }
 
 const languages: Record<string, string> = {
@@ -210,7 +210,8 @@ export function fieldReason(field: FieldError, message: unknown) {
         (part === 'code' && !message.endsWith('syntax error'))
           ? 'компиляции'
           : 'синтаксиса';
-      const column = pos.column > 1 ? ', столбец ' + pos.column : '';
+      const column =
+        pos.column > 1 || (language === 'Lua' && pos.hasColumn) ? ', столбец ' + pos.column : '';
       return `Ошибка ${reason} ${language}, строка ${pos.line}${column}. Проверьте код.`;
     }
   }

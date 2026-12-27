@@ -534,6 +534,7 @@ test('@F43 зритель видит подпись как текст, посл�
     );
     expect(editor).toBeDefined();
     expect(scripts.has(editor!.file)).toBe(false);
+    expect(scripts.has(manifest['src/shared/ui/code-editor/tokens.ts']!.file)).toBe(false);
   }
   const stored = await page.evaluate(async () => ({
     local: { ...localStorage },

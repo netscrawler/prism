@@ -1,8 +1,17 @@
 import { useCompletion, type Complete } from './useCompletion';
 import { positionCursor } from './positionCursor';
 import { Maximize2 } from 'lucide-react';
-import { type ReactNode, useId, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import {
+  type ReactNode,
+  useMemo,
+  useId,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from 'react';
 import { analyzeLua, apiError } from '../../api';
+import { diagnosticPosition } from '../../api/fields';
 import { CommandError } from '../CommandError';
 import { LuaTrial } from './LuaTrial';
 import styles from './Code.module.css';
@@ -31,6 +40,8 @@ export function Code(props: Props) {
   const required = props.required ?? props.language !== 'cel';
   const dialog = useRef<HTMLDialogElement>(null);
   const expand = useRef<HTMLButtonElement>(null);
+  const small = useRef<HTMLTextAreaElement>(null);
+  const large = useRef<HTMLTextAreaElement>(null);
   const [open, setOpen] = useState(false);
   const [tokens, setTokens] = useState<typeof import('./tokens')>();
   const [trial, setTrial] = useState(false);
@@ -46,13 +57,14 @@ export function Code(props: Props) {
     if (!open) return;
     const element = dialog.current!;
     element.showModal();
+    if (small.current) copySelection(small.current, large.current!);
     return () => element.close();
   }, [open]);
   useEffect(() => {
-    if (!open || tokens) return;
+    if ((!open && props.language !== 'lua') || tokens) return;
     setFailed(false);
     import('./tokens').then(setTokens, () => setFailed(true));
-  }, [open, tokens]);
+  }, [open, tokens, props.language]);
   const expandButton = (
     <button
       ref={expand}
@@ -69,12 +81,17 @@ export function Code(props: Props) {
         {label}
         {required ? ' *' : ''}
       </span>
+      {failed && !open && props.language === 'lua' && (
+        <span role="status">Подсветка недоступна. Разверните редактор для повтора.</span>
+      )}
       {props.description && <p id={descriptionId}>{props.description}</p>}
       {props.language === 'lua' ? (
         <Editor
           {...props}
           required={required}
           compact
+          tokens={tokens}
+          input={small}
           descriptionId={props.description ? descriptionId : undefined}
           readOnly={open || readOnly}
         >
@@ -104,6 +121,7 @@ export function Code(props: Props) {
           ref={dialog}
           onChange={local ? (e) => e.stopPropagation() : undefined}
           onClose={() => {
+            if (small.current && !local) copySelection(large.current!, small.current);
             setOpen(false);
             setTrial(false);
             setCopy(undefined);
@@ -113,7 +131,8 @@ export function Code(props: Props) {
           <Editor
             {...props}
             required={required}
-            tokenize={tokens?.tokenize}
+            tokens={tokens}
+            input={large}
             readOnly={readOnly && !local}
             value={text}
             onChange={local ? setCopy : onChange}
@@ -142,6 +161,12 @@ export function Code(props: Props) {
   );
 }
 
+function copySelection(from: HTMLTextAreaElement, to: HTMLTextAreaElement) {
+  to.setSelectionRange(from.selectionStart, from.selectionEnd, from.selectionDirection);
+  to.scrollTop = from.scrollTop;
+  to.scrollLeft = from.scrollLeft;
+}
+
 function Editor({
   children,
   compact,
@@ -156,15 +181,17 @@ function Editor({
   error,
   hints,
   complete,
-  tokenize,
+  tokens: monaco,
+  input,
 }: Props & {
   children: ReactNode;
   compact?: boolean;
   descriptionId?: string;
-  tokenize?: typeof import('./tokens').tokenize;
+  tokens?: typeof import('./tokens');
+  input: React.RefObject<HTMLTextAreaElement | null>;
 }) {
   const errorId = useId();
-  const input = useRef<HTMLTextAreaElement>(null);
+
   function insert(text: string) {
     const field = input.current!;
     field.focus();
@@ -216,6 +243,12 @@ function Editor({
     }
   }
   const diagnostic = completion.diagnostic;
+  const savedError =
+    !compact && language === 'lua' && error?.message
+      ? diagnosticPosition(error.message)
+      : undefined;
+  const issue = savedError ? error : diagnostic;
+  const column = savedError?.hasColumn ? savedError.column : undefined;
   const message =
     (!compact ? error?.message : undefined) ??
     (diagnostic && `Строка ${diagnostic.line}: ${diagnostic.message}`);
@@ -237,33 +270,71 @@ function Editor({
   const numbers = useRef<HTMLPreElement>(null);
   const preview = useRef<HTMLPreElement>(null);
   const lines = value.split(/\r\n|\r|\n/);
-  const tokens = tokenize?.(value, language);
+  const [model, setModel] = useState<import('monaco-editor').editor.ITextModel>();
+  useLayoutEffect(() => {
+    if (!monaco || language !== 'lua') return;
+    const document = monaco.luaModel();
+    setModel(document);
+    return () => {
+      document.dispose();
+      setModel(undefined);
+    };
+  }, [monaco, language]);
+  useLayoutEffect(() => {
+    if (model) model.setValue(value);
+  }, [model, value]);
+  const [marker, setMarker] = useState<import('monaco-editor').editor.IMarker>();
+  useLayoutEffect(() => {
+    setMarker(model && monaco?.markLua(model, issue?.line, issue?.message, column));
+  }, [monaco, model, issue, column, value]);
+  const syntax = model?.getLanguageId() ?? language;
+  const tokens = useMemo(() => monaco?.tokenize(value, syntax), [monaco, value, syntax]);
   function syncScroll() {
     const field = input.current!;
     numbers.current!.scrollTop = field.scrollTop;
     preview.current?.scrollTo(field.scrollLeft, field.scrollTop);
   }
-  useLayoutEffect(syncScroll, [tokenize]);
+  useLayoutEffect(syncScroll, [monaco, value, input]);
   useEffect(() => {
     if (compact) return;
     const field = input.current!;
     field.focus();
     if (error) positionCursor(field, error);
-  }, [compact, error]);
+  }, [compact, error, input]);
   return (
     <>
       {!compact && bar}
       {failure && <CommandError failure={failure} />}
       {message && (
         <div role="alert" id={errorId}>
-          {message}
+          {issue ? (
+            <ul aria-label="Ошибки Lua" className={styles.errors}>
+              <li>
+                <button
+                  type="button"
+                  onClick={() => {
+                    input.current!.focus();
+                    positionCursor(input.current!, { line: issue.line, column: column ?? 1 });
+                  }}
+                >
+                  {message}
+                </button>
+              </li>
+            </ul>
+          ) : (
+            message
+          )}
         </div>
       )}
-      <div className={styles.editor}>
+      <div className={styles.editor} data-language={model?.getLanguageId()}>
         <pre aria-hidden ref={numbers} className={styles.numbers}>
-          {diagnostic
+          {issue
             ? lines.map((_, i) => (
-                <span key={i} data-error={diagnostic.line === i + 1 || undefined}>
+                <span
+                  key={i}
+                  title={issue.line === i + 1 ? issue.message : undefined}
+                  data-error={issue.line === i + 1 || undefined}
+                >
                   {i + 1}
                   {'\n'}
                 </span>
@@ -272,16 +343,31 @@ function Editor({
         </pre>
         {tokens && (
           <pre aria-hidden ref={preview}>
-            {tokens.map((row, i) => (
-              <div key={i}>
-                {row.map(({ offset, type }, j) => (
-                  <span key={j} data-token={type.split('.')[0]}>
-                    {lines[i]!.slice(offset, row[j + 1]?.offset)}
-                  </span>
-                ))}
-                {'\n'}
-              </div>
-            ))}
+            {tokens.map((row, i) => {
+              const mark = marker?.startLineNumber === i + 1 ? marker : undefined;
+              return (
+                <div key={i} data-marker={mark?.message}>
+                  {row.map(({ offset, type }, j) => {
+                    const part = lines[i]!.slice(offset, row[j + 1]?.offset);
+                    const from = mark ? Math.max(0, mark.startColumn - 1 - offset) : 0;
+                    const to = mark ? Math.min(part.length, mark.endColumn - 1 - offset) : 0;
+                    return (
+                      <span key={j} data-token={type.split('.')[0]}>
+                        {from < to ? (
+                          <>
+                            {part.slice(0, from)}
+                            <u>{part.slice(from, to)}</u>
+                            {part.slice(to)}
+                          </>
+                        ) : (
+                          part
+                        )}
+                      </span>
+                    );
+                  })}
+                </div>
+              );
+            })}
           </pre>
         )}
         <textarea

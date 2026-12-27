@@ -179,6 +179,8 @@
   overflow: hidden;
 }
 .numbers [data-error] {
+  pointer-events: auto;
+  cursor: help;
   color: var(--bad);
   text-decoration: underline wavy;
 }
@@ -248,4 +250,30 @@
   .dialog :is(button, input) {
     min-height: 44px;
   }
+}
+
+.errors {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+.errors button {
+  color: var(--bad);
+  text-align: left;
+  white-space: normal;
+}
+.editor pre > div {
+  min-height: 1lh;
+}
+.editor [data-marker]::after {
+  content: attr(data-marker);
+  padding-left: 2ch;
+  color: var(--bad);
+}
+.editor [data-marker] {
+  background: color-mix(in srgb, var(--bad) 10%, transparent);
+}
+.editor [data-marker] u {
+  text-decoration: underline wavy var(--bad);
+  text-underline-offset: 3px;
 }

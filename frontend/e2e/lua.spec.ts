@@ -78,8 +78,10 @@ test('@F34 ошибка компиляции переводит курсор н�
   await expect(expanded).toBeFocused();
   await expect(expanded).toHaveJSProperty('selectionStart', draft.code.indexOf('return'));
   await expect(expanded).toHaveValue(draft.code);
+  await expect(page.getByRole('dialog').locator('[data-marker]')).toHaveText('return )');
   await expect(page.getByLabel('Комментарий')).toHaveValue(draft.comment);
   await expanded.fill(code);
+  await expect(page.locator('[data-marker]')).toHaveCount(0);
   await button(page, 'Свернуть').click();
   await button(page, 'Создать').click();
   await expect(page.getByRole('heading', { name: draft.name })).toBeVisible();
