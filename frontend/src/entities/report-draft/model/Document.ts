@@ -182,7 +182,9 @@ export function reducer(state: Draft | null, action: Action): Draft | null {
 
 function problem(text: string, offset: number, message: string): never {
   const lines = text.slice(0, offset).split(/\r\n?|\n/);
-  throw new Error(`${message} Строка ${lines.length}, столбец ${(lines.at(-1)?.length ?? 0) + 1}.`);
+  const line = lines.length;
+  const column = lines.at(-1)!.length + 1;
+  throw Object.assign(new Error(`${message} Строка ${line}, столбец ${column}.`), { line, column });
 }
 
 export function parseSource(text: string): Node {
@@ -232,21 +234,22 @@ export function inspectNode(root: Node) {
   };
 }
 
-export function atPointer(root: Node, pointer: string) {
+export function atPointer(root: Node, pointer: string, nearest = false) {
   if (pointer === '') return root;
   if (!pointer.startsWith('/') || /~(?![01])/.test(pointer)) return;
-  let node: Node | undefined = root;
+  let node = root;
   for (const part of pointer.slice(1).split('/')) {
     const key = part.replaceAll('~1', '/').replaceAll('~0', '~');
     const index = node.type === 'array' && /^(0|[1-9]\d*)$/.test(key);
-    node = findNodeAtLocation(node, [index ? Number(key) : key]);
-    if (!node) return;
+    const child = findNodeAtLocation(node, [index ? Number(key) : key]);
+    if (!child) return nearest ? node : undefined;
+    node = child;
   }
   return node;
 }
 
-export function locate(text: string, pointer: string) {
-  const node = atPointer(parseSource(text), pointer.replace(/^\/dsl(?=\/|$)/, ''));
+export function locate(text: string, pointer: string, nearest = false) {
+  const node = atPointer(parseSource(text), pointer.replace(/^\/dsl(?=\/|$)/, ''), nearest);
   if (node) return { offset: node.offset, length: node.length };
 }
 

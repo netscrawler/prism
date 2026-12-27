@@ -17,6 +17,13 @@ export function reportIssues(
     const label = fieldLabel(field, nodes, parameters);
     let message = field.message ?? 'Проверьте значение.';
     const path = (field.path ?? '').replace(/^\/dsl(?=\/)/, '');
+    if (field.code === 'format_empty') {
+      const match = /^\/nodes\/(\d+)\/properties\/formats\/(\d+)$/.exec(path);
+      const formats = match && nodes?.[Number(match[1])]?.properties?.formats;
+      const format = match && Array.isArray(formats) && formats[Number(match[2])];
+      if (typeof format === 'string')
+        message = `Формат ${format.toUpperCase()} не поддерживает ни одного блока отчёта.`;
+    }
     if (properties) message = limitHint(properties, path) ?? message;
     if (field.code === 'invalid_schema' && path === '/name') message = reportNameHint;
     if ((label === 'Документ' || field.code === 'unknown_field') && !message.includes('JSON'))
@@ -59,6 +66,7 @@ export function unchangedIssues(original: string, current: string, issues: Field
       if (code === 'param_range') dependencies.push('minimum', 'maximum');
       return dependencies.every((key) => unchanged(owner[0] + '/' + key));
     }
+    if (code === 'format_empty' && !unchanged(owner[0] + '/properties/layout')) return false;
     const block = /^(.+\/blocks\/\d+)\//.exec(pointer);
     if (block && (!unchanged(block[1] + '/id') || !unchanged(block[1] + '/type'))) return false;
     return unchanged(owner[0] + '/id') && unchanged(owner[0] + '/component');

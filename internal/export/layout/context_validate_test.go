@@ -99,6 +99,29 @@ func TestValidateRejectsDuplicateLayoutProperty(t *testing.T) {
 	)
 }
 
+// @D05 № 147. Путь указывает на выбранный формат независимо от порядка.
+func TestValidateTableFormatIndex(t *testing.T) {
+	const properties = `{
+		"title":"Отчёт","formats":[%s],
+		"layout":{"page":{"orientation":"portrait"},"rows":[{"blocks":[
+			{"id":"sales","type":"table","w":12,"table":"orders"}
+		]}]}
+	}`
+
+	for index, formats := range []string{`"text","csv"`, `"csv","text"`} {
+		got := Validate(
+			[]byte(fmt.Sprintf(properties, formats)),
+			[]string{"orders"},
+		)
+		require.Equal(
+			t,
+			[]string{fmt.Sprintf("/formats/%d format_empty", index)},
+			fieldIssueKeys(got),
+		)
+		require.Contains(t, got[0].Message, "text")
+	}
+}
+
 func TestValidateFormatsWithoutSupportedBlocks(t *testing.T) {
 	const properties = `{
 		"title":"Отчёт","formats":["text","csv","html"],
@@ -111,11 +134,11 @@ func TestValidateFormatsWithoutSupportedBlocks(t *testing.T) {
 	got := Validate([]byte(properties), []string{"orders"})
 	require.Equal(
 		t,
-		[]string{"/formats format_empty", "/formats format_empty"},
+		[]string{"/formats/0 format_empty", "/formats/1 format_empty"},
 		fieldIssueKeys(got),
 	)
-	require.Contains(t, got[0].Message, "csv")
-	require.Contains(t, got[1].Message, "text")
+	require.Contains(t, got[0].Message, "text")
+	require.Contains(t, got[1].Message, "csv")
 }
 
 func TestValidateOnlyReturnsStructuralErrorsOnInvalidSchema(t *testing.T) {

@@ -185,15 +185,47 @@
   font-size: 12px;
   overflow-wrap: anywhere;
 }
+.error + .json {
+  margin-top: 8px;
+}
+.json {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+}
+.json pre,
 .source {
   background: var(--bg1);
   border-radius: 4px;
   padding: 12px;
-  resize: vertical;
   font:
-    13px/1.6 ui-monospace,
+    13px/20px ui-monospace,
     monospace;
+}
+.json pre {
+  height: 0;
+  min-height: 100%;
+  margin: 0;
+  padding-block: 13px;
+  overflow: hidden;
+  text-align: right;
+  color: var(--third);
+  user-select: none;
+}
+.json mark {
+  color: var(--bad);
+  background: transparent;
+  text-decoration: underline wavy;
+}
+.source {
+  resize: vertical;
   height: clamp(240px, 55dvh, 800px);
+}
+.json:has(mark) .source {
+  --highlight: color-mix(in srgb, var(--bad) 14%, transparent);
+  background-image: linear-gradient(var(--highlight), var(--highlight));
+  background-size: 100% 1lh;
+  background-repeat: no-repeat;
+  background-attachment: local;
 }
 .editor p {
   font-family: inherit;

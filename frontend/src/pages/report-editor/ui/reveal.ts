@@ -19,7 +19,9 @@ export function codePosition(message: string) {
   return diagnosticPosition(message) ?? { line: 1, column: 1 };
 }
 
-export function useRevealField(target?: NodeTarget) {
+export type GraphTarget = NodeTarget | { path: '/nodes'; field: '/nodes'; message: string };
+
+export function useRevealField(target?: GraphTarget) {
   const cleanup = useRef<() => void>(undefined);
   useLayoutEffect(() => () => cleanup.current?.(), [target]);
   return useCallback((root: HTMLElement | null, field: string, message: string) => {
@@ -33,7 +35,7 @@ export function useRevealField(target?: NodeTarget) {
     hint.id = 'editor-field-error';
     hint.textContent = message;
     hint.setAttribute('aria-hidden', 'true');
-    control.after(hint);
+    (control.closest('[data-error-anchor]') ?? control).after(hint);
     const invalid = control.ariaInvalid;
     control.ariaInvalid = 'true';
     control.setAttribute('aria-describedby', hint.id);

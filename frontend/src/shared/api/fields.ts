@@ -37,6 +37,7 @@ const labels: Record<string, string> = {
   sql: 'SQL',
   query: 'Запрос',
   connection: 'Подключение',
+  nodes: 'Узлы отчёта',
   inputs: 'Входы',
   outputs: 'Выходы',
   output: 'Выходная таблица',

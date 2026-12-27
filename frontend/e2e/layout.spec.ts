@@ -311,3 +311,82 @@ test('@R21 в полной строке граница не сдвигает с�
   await button(page, 'Отменить').click();
   await expect(neighbor).toHaveCount(0);
 });
+
+const noLayout = { ...other, properties: { title: 'Второй', formats: ['html'] } };
+
+async function validationError(page: Page, paths: string[], wait?: Promise<void>) {
+  await page.route(/\/api\/v1\/reports\/(42\/)?validate$/, async (route) => {
+    await wait;
+    await route.fulfill({
+      status: 422,
+      json: {
+        fields: paths.map((path) => ({ path, message: 'Заполните поле.', code: 'required' })),
+      },
+    });
+  });
+  await button(page, 'Проверить').click();
+}
+
+test('@D05 № 131 второй выход без макета', async ({ page }) => {
+  await contracts(page);
+  await openEditor(page, [output, noLayout]);
+  await validationError(page, ['/dsl/nodes/1/properties/layout', '/title']);
+  await button(page, /Узел second · Макет/).press('Enter');
+  await expect(page.getByLabel('Выход отчёта')).toHaveValue('second');
+  const add = button(page, 'Добавить строку');
+  await expect(add).toBeFocused();
+  await expect(add).toHaveAccessibleDescription('Заполните обязательное поле.');
+  await expect(button(page, 'Отменить')).toBeDisabled();
+  expect(JSON.parse(await documentText(page)).nodes).toEqual([output, noLayout]);
+  await button(page, /Узел second · Макет/).click();
+  await expect(add).toBeFocused();
+  await expect(add).toHaveAttribute('aria-invalid', 'true');
+  await add.click();
+  await expect(page.locator('ol li button')).toHaveCount(1);
+  await expect(add).not.toHaveAttribute('aria-invalid', 'true');
+  await expect(page.locator('#editor-field-error')).toHaveCount(0);
+});
+
+test('@D05 № 131 пустая схема нового отчёта', async ({ page }) => {
+  await contracts(page);
+  await openEditor(page, []);
+  await page.goto('/reports/new');
+  await validationError(page, ['/nodes']);
+  await button(page, 'Узлы отчёта Заполните обязательное поле.').click();
+  await expect(button(page, 'Выбрать компонент')).toBeFocused();
+  await expect(button(page, 'Отменить')).toBeDisabled();
+});
+
+test('@D05 № 131 ближайший существующий предок в JSON', async ({ page }) => {
+  await contracts(page);
+  await openEditor(page, [output, { ...other, properties: { 'x/y': { title: 'Второй' } } }]);
+  await validationError(page, ['/dsl/nodes/1/properties/x~1y/missing']);
+  await page.locator('ol li button').click();
+  const source = page.getByLabel('JSON отчёта');
+  await expect(source).toBeFocused();
+  const selected = await source.evaluate((el: HTMLTextAreaElement) =>
+    el.value.slice(el.selectionStart, el.selectionEnd),
+  );
+  expect(JSON.parse(selected)).toEqual({ title: 'Второй' });
+});
+
+test('@D05 № 131 ответ о макете после перестановки выходов', async ({ page }) => {
+  await contracts(page);
+  await openEditor(page, [output, noLayout]);
+  await button(page, 'JSON').click();
+  const source = page.getByLabel('JSON отчёта');
+  const report = JSON.parse(await source.inputValue());
+  let finish!: () => void;
+  const wait = new Promise<void>((resolve) => {
+    finish = resolve;
+  });
+  await validationError(page, ['/nodes/1/properties/layout'], wait);
+  await source.fill(JSON.stringify({ ...report, nodes: [noLayout, output] }));
+  await button(page, 'Применить').click();
+  await button(page, 'Макет').click();
+  await page.getByLabel('Выход отчёта').selectOption('result');
+  finish();
+  await expect(button(page, 'Проверить')).toBeEnabled();
+  await expect(page.locator('ol li button')).toHaveCount(0);
+  await expect(page.getByLabel('Выход отчёта')).toHaveValue('result');
+});

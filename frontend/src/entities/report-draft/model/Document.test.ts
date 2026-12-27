@@ -197,3 +197,15 @@ it('@D04 № 145 новый отчёт выключен и не требует �
     nodes: [],
   });
 });
+
+it('@D05 № 131 для перехода находит ближайшего предка по сегментам', () => {
+  const pointer = '/dsl/nodes/0/properties/a~1b~0/missing/field';
+  expect(locate(source, pointer, true)).toEqual(locate(source, '/nodes/0/properties/a~1b~0'));
+  expect(locate(source, pointer)).toBeUndefined();
+});
+
+it('@D05 № 132 передаёт позицию синтаксической ошибки независимо от сообщения', () => {
+  expect(() => inspect('{\r\n"имя":')).toThrowError(
+    expect.objectContaining({ line: 2, column: 7 }),
+  );
+});

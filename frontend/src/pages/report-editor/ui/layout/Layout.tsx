@@ -65,6 +65,7 @@ function columnTitles(block: BlockProps['block'], fields: BlockProps['fieldsByTa
 }
 
 function layoutField(pointer: string, model: ReturnType<typeof layout>) {
+  if (pointer === '/properties/layout') return { field: pointer, place: undefined };
   const path = pointer.replace(/^\/properties\/layout\//, '');
   if (path.startsWith('page/')) return { field: path, place: undefined };
   const match =
@@ -210,7 +211,7 @@ export default function Layout({
     )
       selectLayout({ output, tab: tabId, row: rowIndex, block: blockId });
   }, [layoutSelection, output, tabId, rowIndex, blockId, selectLayout]);
-  const panel = useRef<HTMLElement>(null);
+  const container = useRef<HTMLElement>(null);
   const revealField = useRevealField(target);
   const handled = useRef<NodeTarget>(undefined);
   useLayoutEffect(() => {
@@ -224,7 +225,7 @@ export default function Layout({
     }
     handled.current = target;
     const hint = field === 'kind' && !block?.kind ? 'Выберите вид графика' : target.message;
-    if (!revealField(panel.current, field, hint)) onMissing();
+    if (!revealField(container.current, field, hint)) onMissing();
   }, [target, parsed, tab, at.row, at.block, block, onMissing, revealField]);
   if (!('page' in result)) return result;
   function select(next: Place) {
@@ -315,6 +316,7 @@ export default function Layout({
   return (
     <section
       className={styles.layout}
+      ref={container}
       aria-label="Структурный макет"
       onBlur={() => {
         typing.current = undefined;
@@ -444,6 +446,7 @@ export default function Layout({
         {!readOnly && (!tabs || active) && (
           <button
             className={styles.add}
+            data-field="/properties/layout"
             onClick={() => commit(() => model.addRow(tab), { tab, row: rows.length })}
           >
             <Plus size={15} />
@@ -458,7 +461,7 @@ export default function Layout({
           onChange={(values) => commit(() => model.setFormats(values))}
         />
       </div>
-      <aside ref={panel} className={styles.panel}>
+      <aside className={styles.panel}>
         {failure?.text === text && (
           <p role="alert" className={styles.error}>
             {failure.message}

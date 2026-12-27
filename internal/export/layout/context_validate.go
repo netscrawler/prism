@@ -54,12 +54,16 @@ func ParseReport(
 
 	v.validateLayout(report.Layout)
 
-	for _, format := range report.Formats {
+	for index, format := range report.Formats {
 		if !v.formats[format] {
-			v.add("/formats", "format_empty", fmt.Sprintf(
-				"Формат %s не поддерживает ни одного блока отчёта.",
-				format,
-			))
+			v.add(
+				fmt.Sprintf("/formats/%d", index),
+				"format_empty",
+				fmt.Sprintf(
+					"Формат %s не поддерживает ни одного блока отчёта.",
+					format,
+				),
+			)
 		}
 	}
 

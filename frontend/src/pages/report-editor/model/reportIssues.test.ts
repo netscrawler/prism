@@ -33,3 +33,22 @@ it('@G01 подпись параметра не снимает ошибки ог
   expect(unchangedIssues(original, snapshot('Б', '^x'), errors)).toEqual(errors);
   expect(unchangedIssues(original, snapshot('Б', '^a'), errors)).toEqual([errors[1]]);
 });
+
+it('@D05 № 147 смена макета снимает ошибку формата только своего выхода', () => {
+  const snapshot = (type: string) =>
+    JSON.stringify({
+      nodes: ['first', 'second'].map((id) => ({
+        id,
+        component: 'snk.report',
+        properties: {
+          formats: ['csv', 'text'],
+          layout: { rows: [{ blocks: [{ type: id === 'first' ? 'table' : type }] }] },
+        },
+      })),
+    });
+  const errors = [0, 1].map((i) => ({
+    path: `/nodes/${i}/properties/formats/1`,
+    code: 'format_empty',
+  }));
+  expect(unchangedIssues(snapshot('table'), snapshot('text'), errors)).toEqual([errors[0]]);
+});

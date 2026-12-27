@@ -27,7 +27,7 @@ import { Graph as Canvas } from '../../../widgets/report-graph';
 import Layout from './layout/Layout';
 import { Preview, queryPreview } from './Preview';
 import { useNodePreview, type usePreview } from '../model/usePreview';
-import { useRevealField, type NodeTarget } from './reveal';
+import { useRevealField, type GraphTarget } from './reveal';
 import styles from './Graph.module.css';
 
 type Props = {
@@ -39,7 +39,7 @@ type Props = {
   saving: boolean;
   onConnectionOpen: (open: boolean) => void;
   onCommit: (text: string, group?: string) => void;
-  target?: NodeTarget;
+  target?: GraphTarget;
   onMissing: () => void;
   onDismiss: () => void;
 };
@@ -155,15 +155,18 @@ function Workspace({
   const [failure, setFailure] = useState<{ text: string; message: string }>();
   const [confirm, setConfirm] = useState<{ text: string; id: string; next?: string }>();
   const properties = useRef<HTMLFieldSetElement>(null);
+  const empty = useRef<HTMLDivElement>(null);
+  const nodeTarget = target && 'id' in target ? target : undefined;
   const revealField = useRevealField(target);
-  const handled = useRef<NodeTarget>(undefined);
+  const handled = useRef<GraphTarget>(undefined);
   useEffect(() => {
     if (!target || target === handled.current) return;
     handled.current = target;
-    if (model instanceof Error || model.warning || !model.nodes.some((n) => n.id === target.id))
-      return onMissing();
-    if (!showLayout && !revealField(properties.current, target.field, target.message)) onMissing();
-  }, [model, target, showLayout, onMissing, revealField]);
+    if (model instanceof Error || model.warning) return onMissing();
+    if (nodeTarget && !model.nodes.some((n) => n.id === nodeTarget.id)) return onMissing();
+    const root = nodeTarget ? properties.current : empty.current;
+    if (!showLayout && !revealField(root, target.field, target.message)) onMissing();
+  }, [model, target, nodeTarget, showLayout, onMissing, revealField]);
   const nodes = model instanceof Error ? [] : model.nodes;
   const params = new URLSearchParams(useLocation().search);
   const linked = params.get('view') === 'graph' && params.get('node_id') === selection;
@@ -267,7 +270,7 @@ function Workspace({
         <Layout
           key={active.id}
           preview={nodePreview}
-          target={target}
+          target={nodeTarget}
           onMissing={onMissing}
           onDismiss={onDismiss}
           output={active.id}
@@ -442,10 +445,11 @@ function Workspace({
               onConnect={connect}
             />
           ) : (
-            <div className={styles.empty}>
+            <div className={styles.empty} ref={empty}>
               <p>В отчёте пока нет узлов.</p>
               {!readOnly && (
                 <button
+                  data-field="/nodes"
                   onClick={() => {
                     setLeft(true);
                     setAdding(true);
@@ -574,7 +578,7 @@ function Workspace({
                       component={catalog.find((c) => c.name === node.component)!}
                       dictionaries={dictionaries}
                       readOnly={readOnly}
-                      error={target?.id === id ? target : undefined}
+                      error={nodeTarget?.id === id ? nodeTarget : undefined}
                       onChange={(changes, group) =>
                         commit(() => model.configure(id, changes), undefined, group)
                       }

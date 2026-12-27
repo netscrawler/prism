@@ -38,12 +38,12 @@ import { DraftTest } from './DraftTest';
 import { usePreview } from '../model/usePreview';
 import dialogStyles from '../../../shared/ui/ReportReview.module.css';
 import styles from './Editor.module.css';
-import { codePosition, type NodeTarget } from './reveal';
+import { codePosition, type GraphTarget } from './reveal';
 
 const Settings = lazy(() => import('./Settings'));
 const Graph = lazy(() => import('./Graph'));
 const Json = lazy(() => import('./Json'));
-type Focus = NodeTarget | { field: string; message: string } | { offset: number; length: number };
+type Focus = GraphTarget | { field: string; message: string } | { offset: number; length: number };
 
 export function Editor({
   actions,
@@ -76,7 +76,7 @@ export function Editor({
   });
   const json = view === 'json';
   const [confirm, setConfirm] = useState<'buffer' | 'reset'>();
-  const [problem, setProblem] = useState('');
+  const [problem, setProblem] = useState<Error>();
   const [focus, setFocus] = useState<Focus>();
   if (focus && !current) setFocus(undefined);
   const group = useRef('');
@@ -178,21 +178,27 @@ export function Editor({
         throw new Error('Имя созданного отчёта менять нельзя.');
       const original = visible === formatJson(base.text).text;
       dispatch({ type: 'commit', text: original ? base.text : buffer });
-      setProblem('');
+      setProblem(undefined);
     } catch (error) {
-      setProblem(error instanceof Error ? error.message : 'Не удалось применить JSON.');
+      setProblem(error instanceof Error ? error : new Error('Не удалось применить JSON.'));
     }
   }
 
   function showJson(path: string) {
     setView('json');
-    setFocus(locate(text, path) ?? { offset: 0, length: 0 });
+    setFocus(locate(text, path, true));
   }
 
   function reveal(path: string, message: string) {
     const field = path.replace(/^(?:\/dsl(?=\/|$))?\/?/, '/');
+    const wide = window.matchMedia('(min-width:1280px)').matches;
+    if (wide && field === '/nodes' && values?.nodeCount === 0 && !archived) {
+      setView('graph');
+      setFocus({ path: field, field, message });
+      return;
+    }
     const match = /^\/nodes\/(0|[1-9]\d*)(\/.+)$/.exec(field);
-    if (match && window.matchMedia('(min-width:1280px)').matches) {
+    if (match && wide) {
       const nodes: { id?: string; component?: string }[] = JSON.parse(text).nodes;
       const node = Array.isArray(nodes) && nodes[Number(match[1])];
       const relative = match[2]!;
@@ -203,7 +209,7 @@ export function Editor({
         nodes.filter((n) => n?.id === node.id).length === 1
       ) {
         const layout =
-          node.component === 'snk.report' && relative.startsWith('/properties/layout/');
+          node.component === 'snk.report' && /^\/properties\/layout(\/|$)/.test(relative);
         setView(layout ? 'layout' : 'graph');
         selectNode(node.id);
         setFocus({
@@ -441,21 +447,24 @@ export function Editor({
           Показаны последние применённые свойства. Неприменённый текст доступен в JSON.
         </p>
       )}
-      {json ? (
+      {(json || pending) && (
         <Suspense fallback={<p role="status">Загружаем редактор…</p>}>
           <Json
+            hidden={!json}
+            problem={pending ? problem : undefined}
             value={buffer}
             applied={text}
             readOnly={!!archived}
             selection={focus && 'offset' in focus ? focus : undefined}
             onChange={(value: string) => {
-              setProblem('');
+              setProblem(undefined);
               setFocus(undefined);
               dispatch({ type: 'buffer', text: value });
             }}
           />
         </Suspense>
-      ) : view === 'graph' || view === 'layout' ? (
+      )}
+      {(view === 'graph' || view === 'layout') && (
         <Suspense fallback={<p role="status">Загружаем схему…</p>}>
           <Graph
             saving={saving}
@@ -465,15 +474,16 @@ export function Editor({
             showLayout={view === 'layout'}
             text={text}
             readOnly={!!archived || pending}
-            target={current && focus && 'id' in focus ? focus : undefined}
+            target={current && focus && 'path' in focus ? focus : undefined}
             onDismiss={() => setFocus(undefined)}
             onMissing={() => {
-              if (focus && 'id' in focus) showJson(focus.path);
+              if (focus && 'path' in focus) showJson(focus.path);
             }}
             onCommit={(text, group) => dispatch({ type: 'commit', text, group })}
           />
         </Suspense>
-      ) : (
+      )}
+      {view === 'properties' && (
         <div className={styles.form} ref={form}>
           <div className={styles.row}>
             {property('name', 'Имя')}
@@ -499,11 +509,6 @@ export function Editor({
           {!values.nodeCount && !archived && <p>Добавьте источник данных на вкладке «Схема».</p>}
         </div>
       )}
-      {problem && pending && (
-        <p className={styles.error} role="alert">
-          <CircleAlert size={15} aria-hidden /> {problem}
-        </p>
-      )}
       {confirm && (
         <Confirm
           title={confirm === 'reset' ? 'Сбросить изменения отчёта?' : 'Сбросить изменения JSON?'}
@@ -512,7 +517,7 @@ export function Editor({
           onConfirm={() => {
             dispatch(confirm === 'reset' ? { type: 'reset' } : { type: 'buffer', text });
             setConfirm(undefined);
-            setProblem('');
+            setProblem(undefined);
             setFocus(undefined);
           }}
         >

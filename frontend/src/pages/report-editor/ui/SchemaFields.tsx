@@ -174,7 +174,7 @@ function Formats({
   return (
     <section className={styles.group}>
       <h3>Форматы *</h3>
-      <div className={styles.formats}>
+      <div className={styles.formats} data-error-anchor>
         {[...new Set([...options, ...value])].map((format, index) => (
           <label key={format}>
             <input

@@ -792,3 +792,65 @@ test('@G11 отзыв использования обновляет справо
     page.getByRole('combobox', { name: 'Подключение' }).locator('option[value=api]'),
   ).toBeDisabled();
 });
+
+for (const formats of [
+  ['csv', 'text'],
+  ['text', 'csv'],
+]) {
+  test(
+    '@D05 № 147 несовместимый TEXT второго выхода при порядке ' + formats.join(', '),
+    async ({ page }) => {
+      const path = '/nodes/1/properties/formats/' + formats.indexOf('text');
+      await page.route('**/api/v1/reports/42/validate', (r) => {
+        const selected = r.request().postDataJSON().dsl.nodes[1].properties.formats;
+        return selected.includes('text')
+          ? r.fulfill({
+              status: 422,
+              json: {
+                fields: [
+                  {
+                    path,
+                    code: 'format_empty',
+                    message: 'Формат text не поддерживает ни одного блока отчёта.',
+                  },
+                ],
+              },
+            })
+          : r.fulfill({ json: { valid: true } });
+      });
+      const layout = {
+        page: { orientation: 'portrait' },
+        rows: [{ blocks: [{ id: 'sales', type: 'table', table: 'data', w: 12 }] }],
+      };
+      await open(
+        page,
+        ['first', 'second'].map((id) => ({
+          id,
+          component: 'snk.report',
+          properties: { title: id, formats: id === 'first' ? ['csv'] : formats, layout },
+        })),
+      );
+      await button(page, 'Проверить').click();
+      const issue = page.locator('ol li button');
+      await expect(issue).toContainText('second');
+      await expect(issue).toContainText('TEXT');
+      await issue.click();
+      const text = page.getByRole('checkbox', { name: /TEXT/ });
+      await expect(text).toBeFocused();
+      await expect(text).toBeInViewport();
+      await expect(text).toHaveAccessibleDescription(/TEXT/);
+      const csv = page.getByRole('checkbox', { name: 'CSV' });
+      expect((await text.boundingBox())?.width).toBe((await csv.boundingBox())?.width);
+      expect((await page.locator('#editor-field-error').boundingBox())!.y).toBeGreaterThan(
+        (await text.boundingBox())!.y,
+      );
+      await expect(csv).not.toHaveAttribute('aria-invalid', 'true');
+      await text.uncheck();
+      await expect(text).not.toHaveAttribute('aria-invalid', 'true');
+      await expect(page.locator('#editor-field-error')).toHaveCount(0);
+      await expect(issue).toHaveCount(0);
+      await button(page, 'Проверить').click();
+      await expect(page.getByText(/Проверка пройдена/)).toBeVisible();
+    },
+  );
+}

@@ -30,6 +30,39 @@ test.beforeEach(async ({ page }) => {
     }),
   );
 });
+test('@D05 № 132 переход в неприменённый JSON сохраняет курсор и историю', async ({ page }) => {
+  await page.goto('/reports/new');
+  const button = (name: string) => page.getByRole('button', { name, exact: true });
+  await button('JSON').click();
+  const source = page.getByLabel('JSON отчёта');
+  const first = '{"title":  "Продажи"';
+  const broken = first + '\r\n'.repeat(93);
+  await source.fill(first);
+  await source.fill(broken);
+  await button('Схема').click();
+  await button('JSON').click();
+  await source.evaluate((field) => (field.scrollTop = 0));
+  await button('Применить').click();
+  await expect(page.getByRole('alert')).toContainText('Строка 94, столбец 1');
+  const jump = button('Перейти к ошибке');
+  await jump.press('Enter');
+  await expect(source).toBeFocused();
+  const visible = broken.replaceAll('\r\n', '\n');
+  await expect(source).toHaveValue(visible);
+  await expect(source).toHaveJSProperty('selectionStart', visible.length);
+  await expect(source).toHaveJSProperty('selectionEnd', visible.length);
+  await expect(page.locator('pre mark', { hasText: '94' })).toBeInViewport();
+  expect(await source.evaluate((field) => field.scrollTop)).toBeGreaterThan(0);
+  await source.press('Control+z');
+  await expect(source).toHaveValue(first);
+  await expect(jump).toHaveCount(0);
+  await button('Применить').click();
+  await jump.click();
+  await expect(source).toHaveJSProperty('selectionStart', first.length);
+  await source.press('Control+y');
+  await expect(source).toHaveValue(visible);
+});
+
 test('@R15 просмотр компактного JSON не меняет документ и историю', async ({ page }) => {
   const writes: string[] = [];
   page.on('request', (request) => {
