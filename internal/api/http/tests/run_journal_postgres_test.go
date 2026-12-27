@@ -250,7 +250,7 @@ func TestPostgresRunJournalVisibility(t *testing.T) {
 	fixture := newWebRunFixture(t, 10)
 	viewer, viewerToken := fixture.account(t, auth.RoleViewer)
 	editor, editorToken := fixture.account(t, auth.RoleEditor)
-	other, _ := fixture.account(t, auth.RoleEditor)
+	other, otherToken := fixture.account(t, auth.RoleEditor)
 	report := fixture.report(t, "csv", true, false)
 
 	const snapshot = `{
@@ -283,6 +283,12 @@ func TestPostgresRunJournalVisibility(t *testing.T) {
 		insert into run_node_telemetry (run_id,node_id,component,state,duration_ms,tables,artifacts,code,message)
 		values ($1,'node','xf.sql','failed',3,'[]','[{"name":"private_file","size":20}]','sql_failed','SELECT private_node')
 	`, own)
+	require.NoError(t, err)
+
+	_, err = fixture.pool.Exec(t.Context(), `
+		insert into run_node_telemetry (run_id,node_id,component,state,duration_ms,tables,artifacts,code,missing_column)
+		values ($1,'stage','xf.sql','failed',3,'[]','[]','sql_failed','nonexistent')
+	`, manual)
 	require.NoError(t, err)
 
 	const journal = "/api/v1/runs"
@@ -387,6 +393,20 @@ func TestPostgresRunJournalVisibility(t *testing.T) {
 		report,
 	)
 	require.NoError(t, err)
+
+	require.Contains(
+		t,
+		read(editorToken, "/"+manual.String(), http.StatusOK).Body.String(),
+		`"missing_column":"nonexistent"`,
+	)
+
+	foreign := read(
+		otherToken,
+		"/"+manual.String(),
+		http.StatusOK,
+	).Body.String()
+	require.Contains(t, foreign, `"node_id":"stage"`)
+	require.NotContains(t, foreign, "nonexistent")
 
 	full := read(editorToken, "/"+own.String(), http.StatusOK).Body.String()
 	require.Contains(t, full, `"type":"web"`)

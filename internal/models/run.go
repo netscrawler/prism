@@ -93,15 +93,17 @@ func (s RunStatus) IsFailure() bool {
 
 // RunNodeTelemetry хранит метаданные узла без содержимого таблиц и файлов.
 type RunNodeTelemetry struct {
-	NodeID     string            `json:"node_id"`
-	Component  string            `json:"component"`
-	State      string            `json:"state"`
-	StartedAt  *time.Time        `json:"started_at,omitempty"`
-	DurationMS int64             `json:"duration_ms"`
-	Tables     []RunNodeTable    `json:"tables,omitempty"`
-	Artifacts  []RunNodeArtifact `json:"artifacts,omitempty"`
-	Code       string            `json:"code,omitempty"`
-	Message    string            `json:"message,omitempty"`
+	FailedFormat  string            `json:"failed_format,omitempty"`
+	MissingColumn string            `json:"missing_column,omitempty"`
+	NodeID        string            `json:"node_id"`
+	Component     string            `json:"component"`
+	State         string            `json:"state"`
+	StartedAt     *time.Time        `json:"started_at,omitempty"`
+	DurationMS    int64             `json:"duration_ms"`
+	Tables        []RunNodeTable    `json:"tables,omitempty"`
+	Artifacts     []RunNodeArtifact `json:"artifacts,omitempty"`
+	Code          string            `json:"code,omitempty"`
+	Message       string            `json:"message,omitempty"`
 }
 
 // RunNodeTable описывает размер выходной таблицы.

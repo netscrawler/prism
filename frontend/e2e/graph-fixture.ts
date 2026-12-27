@@ -1,3 +1,4 @@
+import type { RunJournalNode } from '../src/shared/api';
 import { ownerRights } from './report-rights';
 import { contracts } from './contracts';
 import { expect, type Page } from '@playwright/test';
@@ -50,7 +51,9 @@ export async function open(page: Page, extra = {}, archived = false) {
 const id = '11111111-1111-4111-8111-111111111111';
 const status = '/api/v1/runs/' + id;
 const url = status + '/artifacts/' + id;
-export async function mock(page: Page, artifact: object, expires = Date.now() + 3600000) {
+export async function mock(page: Page, artifact: object, node?: RunJournalNode) {
+  const expires = Date.now() + 3600000;
+  const failed = node?.state === 'failed';
   const requests: string[] = [];
   page.on('request', (r) => {
     if (r.method() === 'POST' && !r.url().endsWith('/editor/postgres/completions'))
@@ -69,22 +72,25 @@ export async function mock(page: Page, artifact: object, expires = Date.now() + 
       json: {
         id,
         type: 'preview',
-        nodes: [],
+        nodes: node ? [node] : [],
         deliveries: [],
         mode: 'preview',
-        state: 'succeeded',
+        state: failed ? 'failed' : 'succeeded',
+        error: failed ? { code: 'run_failed', message: 'private-driver' } : undefined,
         created_at: new Date(),
-        artifacts: [
-          {
-            id,
-            export_node: 'a',
-            format: 'json',
-            name: 'preview.json',
-            size_bytes: 123,
-            expires_at: new Date(expires),
-            download_url: url,
-          },
-        ],
+        artifacts: failed
+          ? []
+          : [
+              {
+                id,
+                export_node: node?.node_id ?? 'a',
+                format: 'json',
+                name: 'preview.json',
+                size_bytes: 123,
+                expires_at: new Date(expires),
+                download_url: url,
+              },
+            ],
       },
     }),
   );

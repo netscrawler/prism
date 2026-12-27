@@ -323,7 +323,15 @@ test('@R18 выполнение текущего SQL с параметрами �
         type: 'preview',
         state: 'failed',
         created_at: new Date(),
-        nodes: [],
+        nodes: [
+          {
+            node_id: 'a',
+            component: 'src.postgres',
+            state: 'failed',
+            duration_ms: 1,
+            code: 'source_failed',
+          },
+        ],
         deliveries: [],
         artifacts: [],
         error: { code: 'postgres_syntax_error' },
@@ -470,4 +478,81 @@ for (const mode of ['test', 'preview']) {
       }
     },
   );
+}
+
+const stage = { ...postgres, id: 'stage_data' };
+const summary = {
+  id: 'summary',
+  component: 'xf.sql',
+  inputs: ['stage_data'],
+  properties: { sql: 'SELECT * FROM stage_data' },
+};
+
+for (const [condition, on_fail, state, expected] of [
+  ['true', 'fail', 'succeeded', 'Условие выполнено.'],
+  ['false', 'warn', 'warned', 'Условие не выполнено. Выполнение продолжено.'],
+  ['false', 'fail', 'failed', 'Условие не выполнено. Выполнение остановлено.'],
+  ['ancestor', 'fail', 'failed', 'summary · Столбец «nonexistent» не найден.'],
+] as const) {
+  test('@C03 проба qa.assert и предка — ' + condition + ' / ' + on_fail, async ({ page }) => {
+    const ancestor = condition === 'ancestor';
+    const sql = ancestor ? 'SELECT nonexistent FROM stage_data' : summary.properties.sql;
+    const check = {
+      id: 'check_sum',
+      component: 'qa.assert',
+      inputs: ['summary'],
+      properties: {
+        sql: `SELECT ${ancestor ? 'true' : condition} AS ok, 'Проверка суммы' AS message FROM summary`,
+        on_fail,
+      },
+    };
+    await mock(
+      page,
+      {
+        tables: [
+          {
+            name: 'summary',
+            columns: [{ name: 'value', type: 'integer' }],
+            rows: [[1]],
+            row_count: 1,
+          },
+        ],
+      },
+      {
+        node_id: ancestor ? summary.id : check.id,
+        component: ancestor ? summary.component : check.component,
+        state,
+        duration_ms: 1,
+        message: 'private-row',
+        code: ancestor ? 'sql_failed' : state === 'succeeded' ? undefined : 'assertion_failed',
+        missing_column: ancestor ? 'nonexistent' : undefined,
+      },
+    );
+    await page.route('**/reports/42/validate', (r) => r.fulfill({ json: { valid: true } }));
+    await open(page, {
+      uses_period: false,
+      nodes: [
+        stage,
+        { ...summary, properties: { sql } },
+        check,
+        {
+          id: 'out',
+          component: 'snk.report',
+          inputs: ['summary'],
+          properties: { formats: ['csv'] },
+        },
+      ],
+    });
+    await button(page, 'Выбрать check_sum').click();
+    await button(page, 'Предпросмотр узла').click();
+    const panel = page.locator('footer');
+    await expect(panel).toContainText(expected);
+    if (state !== 'failed') await expect(panel.getByRole('cell')).toHaveText('1');
+    await button(page, 'Проверить').click();
+    await expect(page.getByText('Проверка пройдена')).toContainText('описания отчёта');
+    await expect(panel).toContainText(expected);
+    await expect(page.locator('body')).not.toContainText(
+      /private-row|private-driver|Результат устарел/,
+    );
+  });
 }

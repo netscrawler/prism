@@ -433,6 +433,8 @@ func safeRunJournalError(code string) (string, string) {
 		return code, "The operation was cancelled"
 	case "authorization_failed":
 		return code, "Failed to verify run access"
+	case "renderer_unavailable":
+		return code, "Report renderer unavailable"
 	case "no_artifacts", "render_failed":
 		return code, "Report output failed"
 	case "delivery_failed":

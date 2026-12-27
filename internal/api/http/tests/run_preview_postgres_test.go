@@ -742,3 +742,81 @@ func TestPostgresQueryPreview(t *testing.T) {
   `).Scan(&effects))
 	require.Zero(t, effects)
 }
+
+func TestPreviewNodeOutcomes(t *testing.T) {
+	f, snapshots := newPreviewFixture(t)
+	_, owner := f.account(t, auth.RoleEditor)
+	startTestPreviewExecutor(t, f, snapshots)
+
+	const body = `{"mode":"preview","scope":"branch","node_id":"check","dsl":{"schema_version":2,"nodes":[
+		{"id":"stage_data","component":"src.postgres","connection":"pg","properties":{"query":"SELECT 1"}},
+		{"id":"summary","component":"xf.sql","inputs":["stage_data"],"properties":{"sql":"QUERY"}},
+		{"id":"check","component":"qa.assert","inputs":["summary"],"properties":{"sql":"SELECT OK AS ok, 'private-row' AS message FROM summary","on_fail":"MODE"}}
+	]}}`
+
+	for _, tc := range []struct{ name, query, ok, mode, state, nodeState, code, column string }{
+		{"passed", "SELECT count(*) AS total FROM stage_data", "true", "fail", "succeeded", "succeeded", "", ""},
+		{"warn", "SELECT count(*) AS total FROM stage_data", "false", "warn", "succeeded", "warned", "assertion_failed", ""},
+		{"fail", "SELECT count(*) AS total FROM stage_data", "false", "fail", "failed", "failed", "assertion_failed", ""},
+		{"ancestor", "SELECT nonexistent FROM stage_data", "true", "fail", "failed", "failed", "sql_failed", "nonexistent"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			input := strings.NewReplacer("QUERY", tc.query, "OK", tc.ok, "MODE", tc.mode).
+				Replace(body)
+			reply := postTestPreview(
+				f,
+				owner,
+				"preview-outcome-"+tc.name,
+				input,
+			)
+			require.Equal(
+				t,
+				http.StatusAccepted,
+				reply.Code,
+				reply.Body.String(),
+			)
+
+			var (
+				run struct {
+					State string                    `json:"state"`
+					Nodes []models.RunNodeTelemetry `json:"nodes"`
+				}
+				raw string
+			)
+
+			require.Eventually(t, func() bool {
+				raw = readTestPreview(
+					f,
+					owner,
+					reply.Header().Get(httplib.Location),
+				).Body.String()
+
+				return json.Unmarshal([]byte(raw), &run) == nil &&
+					run.State == tc.state
+			}, 8*time.Second, 25*time.Millisecond)
+
+			for _, marker := range []string{"private-row", previewTestDSN, "Binder Error", "SELECT "} {
+				require.NotContains(t, raw, marker)
+			}
+
+			id := "check"
+			if tc.column != "" {
+				id = "summary"
+			}
+
+			for _, node := range run.Nodes {
+				if node.NodeID != id {
+					continue
+				}
+
+				require.Equal(t, tc.nodeState, node.State)
+				require.Equal(t, tc.code, node.Code)
+				require.Equal(t, tc.column, node.MissingColumn)
+
+				return
+			}
+
+			t.Fatalf("Нет результата узла %s", id)
+		})
+	}
+}

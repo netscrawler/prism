@@ -117,7 +117,8 @@ test('@F31 общая ось, результаты и выбор с клавиа
   await expect(bar('empty')).toHaveCount(0);
   await bar('south').click();
   const main = page.locator('main');
-  await expect(main).toContainText('Проверка <b>итогов</b>');
+  await expect(main).toContainText('Условие не выполнено. Выполнение продолжено.');
+  await expect(main).not.toContainText('Проверка <b>итогов</b>');
   await expect(main).toContainText('assertion_failed');
   await button(page, 'Таблица').click();
   await expect(main).toContainText(/01\.12\.2026.*:00,400 GMT/);
@@ -483,4 +484,37 @@ test('@C02 № 157 на общей оси шаг 0 мс отмечен толь�
       '0 мс',
     );
   }
+});
+
+test('@C03 Funnel — отказ PNG, ручной выбор и успешный запуск', async ({ page }) => {
+  const output = { ...source, node_id: 'sales', component: 'snk.report' };
+  const failed = {
+    ...output,
+    node_id: 'funnel',
+    state: 'failed',
+    code: 'renderer_unavailable',
+    failed_format: 'png',
+    message: 'private-render-marker',
+    artifacts: [{ name: 'funnel.html', size: 321 }],
+  };
+  const run = { ...full, report_title: 'Funnel', nodes: [source, output, failed], deliveries: [] };
+  await page.route('**/api/v1' + path, (r) => r.fulfill({ json: run }));
+  await page.goto(path);
+  const main = page.locator('main');
+  await expect(node(page, 'funnel')).toHaveAttribute('aria-pressed', 'true');
+  await expect(main).toContainText('Не удалось сформировать PNG');
+  await expect(main).toContainText('Сервис рендеринга недоступен. Обратитесь к администратору.');
+  await expect(main).toContainText('funnel.html');
+  await expect(main).not.toContainText('private-render-marker');
+  await node(page, 'sales').click();
+  await button(page, 'Обновить').click();
+  await expect(button(page, 'Обновить')).toBeEnabled();
+  await expect(node(page, 'sales')).toHaveAttribute('aria-pressed', 'true');
+  const id = '00000000-0000-4000-8000-000000000008';
+  await page.route('**/api/v1/runs/' + id, (r) =>
+    r.fulfill({ json: { ...run, id, state: 'succeeded', nodes: [source, output] } }),
+  );
+  await page.goto('/runs/' + id);
+  await expect(node(page, 'north')).toHaveAttribute('aria-pressed', 'true');
+  await expect(main).not.toContainText('PNG');
 });

@@ -165,13 +165,16 @@ func TestRunStore_List(t *testing.T) {
 			"artifacts",
 			"code",
 			"message",
+			"failed_format", "missing_column",
 		}).
 			AddRow(ids[1], "sink", "snk.report", "succeeded", moment, int64(11),
 				[]byte(
 					`[{"name":"in","rows":4}]`,
-				), []byte(`[{"name":"out.csv","size":20}]`), &code, &message).
+				), []byte(`[{"name":"out.csv","size":20}]`), &code, &message, nil, nil).
 			AddRow(ids[1], "unused", "xf.sql", "pruned", pgtype.Timestamptz{}, int64(0),
-				[]byte("[]"), []byte("[]"), (*string)(nil), (*string)(nil)),
+				[]byte(
+					"[]",
+				), []byte("[]"), (*string)(nil), (*string)(nil), nil, nil),
 		)
 
 	runs, err := s.List(

@@ -77,6 +77,11 @@ function checkDiagnostics(run: RunFullDetail) {
       !count(node.duration_ms) ||
       (node.started_at != null &&
         (typeof node.started_at !== 'string' || !Number.isFinite(Date.parse(node.started_at)))) ||
+      (node.failed_format !== undefined &&
+        !['text', 'html', 'png', 'pdf', 'csv', 'xlsx'].includes(node.failed_format)) ||
+      (node.missing_column !== undefined &&
+        (typeof node.missing_column !== 'string' ||
+          !/^[A-Za-z_][A-Za-z0-9_]{0,62}$/.test(node.missing_column))) ||
       (node.code != null && typeof node.code !== 'string') ||
       (node.message != null && typeof node.message !== 'string') ||
       (node.tables != null &&

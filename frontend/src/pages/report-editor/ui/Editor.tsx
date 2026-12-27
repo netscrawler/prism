@@ -398,10 +398,11 @@ export function Editor({
         <div role="status">
           {current && !failure && (
             <p className={styles.success}>
-              <Check size={15} aria-hidden /> Проверка пройдена
+              <Check size={15} aria-hidden /> Проверка пройдена для описания отчёта. Запросы не
+              выполнялись.
             </p>
           )}
-          {delivery.selected && <p>Проверено описание отчёта. Это не гарантирует доставку.</p>}
+          {delivery.selected && <p>Проверка не гарантирует доставку.</p>}
           {delivery.warnings}
           {failure && (
             <p className={styles.error}>

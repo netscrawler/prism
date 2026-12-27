@@ -169,12 +169,14 @@ func decodeRunNodeTelemetry(
 	row sqlcgen.RunNodeTelemetry,
 ) (models.RunNodeTelemetry, error) {
 	node := models.RunNodeTelemetry{
-		NodeID:     row.NodeID,
-		Component:  row.Component,
-		State:      row.State,
-		DurationMS: row.DurationMs,
-		Code:       derefStr(row.Code),
-		Message:    derefStr(row.Message),
+		FailedFormat:  derefStr(row.FailedFormat),
+		MissingColumn: derefStr(row.MissingColumn),
+		NodeID:        row.NodeID,
+		Component:     row.Component,
+		State:         row.State,
+		DurationMS:    row.DurationMs,
+		Code:          derefStr(row.Code),
+		Message:       derefStr(row.Message),
 	}
 	if row.StartedAt.Valid {
 		node.StartedAt = &row.StartedAt.Time

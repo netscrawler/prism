@@ -234,9 +234,12 @@ func (s *RunStore) readJournalNodes(
 
 		entry := &entries[indexes[row.RunID]]
 
-		if (entry.Kind == string(models.RunKindTest) || entry.Mode == "file") &&
-			(entry.ActorID == nil || *entry.ActorID != uuid.UUID(account.Bytes)) {
-			node.Artifacts = nil
+		if entry.ActorID == nil || *entry.ActorID != uuid.UUID(account.Bytes) {
+			node.MissingColumn = ""
+			if entry.Kind == string(models.RunKindTest) ||
+				entry.Mode == "file" {
+				node.Artifacts = nil
+			}
 		}
 
 		entry.Nodes = append(entry.Nodes, node)

@@ -13,6 +13,7 @@ import (
 	"prism/internal/collector"
 	"prism/internal/connection"
 	"prism/internal/dsl"
+	"prism/internal/export/browser"
 	"prism/internal/export/layout"
 	"prism/internal/export/table"
 	"prism/internal/params"
@@ -215,6 +216,8 @@ func TestRunOutputErrorsKeepOtherFormatsAndSinks(t *testing.T) {
 	result, err := r.Run(t.Context(), snapshot)
 	require.NoError(t, err)
 	require.True(t, result.Partial())
+	require.Equal(t, "pdf", result.Telemetry[1].FailedFormat)
+	require.Empty(t, result.Telemetry[2].FailedFormat)
 	require.Equal(t, pipeline.Failed, result.Nodes["sink"].Status)
 	require.Equal(t, pipeline.Succeeded, result.Nodes["message"].Status)
 	require.Len(t, result.OutputErrors, 1)
@@ -742,4 +745,36 @@ func TestRunSafeMissingConnectionAndSecret(t *testing.T) {
 	require.ErrorContains(t, err, "api_token")
 	require.NotContains(t, err.Error(), "https://")
 	require.NotContains(t, err.Error(), "super-secret")
+}
+
+func TestFunnelWithoutBrowser(t *testing.T) {
+	t.Parallel()
+
+	pool, err := browser.NewPool(t.TempDir()+"/missing-chromium", 1)
+	require.NoError(t, err)
+	t.Cleanup(pool.Close)
+
+	funnel := sink("data")
+
+	funnel.Properties = []byte(
+		`{"title":"Воронка покупок","formats":["png","html"],"layout":{
+		"page":{"orientation":"portrait"},"rows":[{"blocks":[{"id":"funnel","type":"chart","kind":"funnel",
+		"w":12,"table":"data","height":"l","title":"Покупатели","label":"stage","value":"users"}]}]}}`,
+	)
+
+	result, err := runner(
+		t,
+		pipeline.Config{Browser: pool},
+		nil,
+	).Run(t.Context(), pipeline.Snapshot{
+		DSL: dsl.Report{Name: "Funnel", Nodes: []dsl.Node{
+			sqlNode("data", "", "SELECT 'Визит' AS stage, 10 AS users"), funnel,
+		}},
+	})
+	require.NoError(t, err)
+	require.True(t, result.Partial())
+	require.Equal(t, "png", result.Telemetry[1].FailedFormat)
+	require.Equal(t, "renderer_unavailable", result.Telemetry[1].Code)
+	require.Len(t, result.Artifacts, 1)
+	require.Equal(t, layout.FormatHTML, result.Artifacts[0].Format)
 }

@@ -1,5 +1,14 @@
 export { readRuns, readRun } from './api/run';
-export { runReason, states, runContext, modes, kinds, runDate, runInstant } from './model';
+export {
+  nodeOutcome,
+  runReason,
+  states,
+  runContext,
+  modes,
+  kinds,
+  runDate,
+  runInstant,
+} from './model';
 export { RunStatus } from './ui/RunStatus';
 export { JournalLink } from './ui/JournalLink';
 export { acceptedRun } from './api/accepted';

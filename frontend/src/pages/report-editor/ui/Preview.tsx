@@ -1,7 +1,15 @@
 import { useViewportSize } from '@mantine/hooks';
-import { ChevronDown, ChevronUp, Play } from 'lucide-react';
+import {
+  ChevronDown,
+  ChevronUp,
+  CircleAlert,
+  CircleCheck,
+  Play,
+  TriangleAlert,
+} from 'lucide-react';
 import { useRef, useState } from 'react';
 import dialogStyles from '../../../shared/ui/ReportReview.module.css';
+import { nodeOutcome } from '../../../entities/run';
 import { useSession } from '../../../entities/session';
 import { Parameters } from '../../../features/report-parameters';
 import type { PreviewArtifact } from '../../../shared/api';
@@ -83,7 +91,7 @@ export function Preview({ preview, tables, inputs, issues }: Props) {
         <span role="status">
           {attempt && (
             <>
-              {attempt.node} · {attempt.time} · {attempt.status}
+              Последнее выполнение · {attempt.node} · {attempt.time} · {attempt.status}
               {stale && ' · Результат устарел'}
             </>
           )}
@@ -113,6 +121,19 @@ export function Preview({ preview, tables, inputs, issues }: Props) {
         <PreviewParameters preview={preview} hidden={bottom !== 'Параметры'} />
         {hint && bottom !== 'Параметры' && <p>{hint}</p>}
         {error && <PreviewError preview={preview} />}
+        {result?.checks.map((check) => {
+          const warned = check.state === 'warned';
+          const Icon = warned ? TriangleAlert : CircleCheck;
+          return (
+            <div
+              key={check.node_id}
+              role="status"
+              style={{ color: warned ? 'var(--warn)' : 'var(--good)' }}
+            >
+              <Icon size={14} aria-hidden /> {check.node_id} · {nodeOutcome(check)}
+            </div>
+          );
+        })}
         {bottom === 'HTML' && result?.artifact.html ? (
           <PreviewFrame html={result.artifact.html} hashes={result.artifact.script_hashes} />
         ) : (
@@ -202,6 +223,7 @@ export function PreviewError({ preview }: { preview: NodePreview }) {
   if (!error) return null;
   return (
     <div role="alert" className={styles.error}>
+      <CircleAlert size={14} aria-hidden />{' '}
       <RunIssues form={preview.form} text={attempt.text} error={error} />
       {(error.canRetry ?? (attempt?.id && ![403, 404, 410].includes(error.status ?? 0))) && (
         <button type="button" disabled={disabled} onClick={() => void run()}>

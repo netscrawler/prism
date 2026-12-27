@@ -1,4 +1,10 @@
-import type { RunKind, RunState, RunJournalCommon, RunJournalEntry } from '../../shared/api';
+import type {
+  RunJournalNode,
+  RunKind,
+  RunState,
+  RunJournalCommon,
+  RunJournalEntry,
+} from '../../shared/api';
 
 export const states: Record<RunState, string> = {
   queued: 'В очереди',
@@ -105,4 +111,32 @@ const reasons: Record<string, string> = {
 
 export function runReason(code: string) {
   return Object.hasOwn(reasons, code) ? reasons[code] : 'Причина не уточнена';
+}
+
+export function nodeOutcome(node: RunJournalNode) {
+  if (node.component === 'qa.assert') {
+    if (node.state === 'succeeded') return 'Условие выполнено.';
+    if (node.state === 'warned') return 'Условие не выполнено. Выполнение продолжено.';
+    if (node.state === 'failed' && node.code === 'assertion_failed')
+      return 'Условие не выполнено. Выполнение остановлено.';
+  }
+  if (node.state === 'failed') {
+    if (node.code === 'sql_failed')
+      return node.missing_column
+        ? 'Столбец «' + node.missing_column + '» не найден. Проверьте имена полей входной таблицы.'
+        : 'Ошибка преобразования SQL. Проверьте запрос и поля входной таблицы.';
+    if (node.failed_format || node.code === 'render_failed') {
+      const format = node.failed_format?.toUpperCase() ?? 'результат отчёта';
+      if (node.code === 'timeout')
+        return 'Истекло время формирования ' + format + '. Повторите запуск.';
+      const reason =
+        node.code === 'renderer_unavailable'
+          ? 'Сервис рендеринга недоступен. Обратитесь к администратору.'
+          : 'Проверьте макет и повторите запуск.';
+      return 'Не удалось сформировать ' + format + '. ' + reason;
+    }
+    if (!node.code || node.code === 'run_failed' || !Object.hasOwn(reasons, node.code))
+      return 'Не удалось выполнить узел. Подробности недоступны. Проверьте настройки узла.';
+  }
+  return node.code ? runReason(node.code) : undefined;
 }

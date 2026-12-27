@@ -240,7 +240,7 @@ func renderPages(
 	}
 
 	if printPaged == nil {
-		err := errors.New("a Chromium pool is required for paged export")
+		err := browser.ErrUnavailable
 		if linkErr == nil {
 			linkErr = err
 		}

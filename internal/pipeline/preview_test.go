@@ -14,9 +14,45 @@ import (
 	"prism/internal/export/table"
 	"prism/internal/params"
 	"prism/internal/pipeline"
+	"prism/internal/pkg/secret"
 
 	"github.com/stretchr/testify/require"
 )
+
+func TestPreviewMissingColumnInAncestor(t *testing.T) {
+	t.Parallel()
+
+	const private = "private_column_secret"
+
+	secret.Register(secret.String(private))
+
+	for _, tc := range []struct{ field, want string }{
+		{"nonexistent", "nonexistent"},
+		{private, ""},
+		{`"private-value"`, ""},
+	} {
+		snapshot := pipeline.Snapshot{DSL: dsl.Report{Nodes: []dsl.Node{
+			httpSource("stage_data", ""),
+			sqlNode(
+				"summary",
+				"",
+				"SELECT "+tc.field+" FROM stage_data",
+				"stage_data",
+			),
+			sqlNode("target", "", "SELECT * FROM summary", "summary"),
+		}}}
+		got, err := checkRunner(t).Preview(t.Context(), snapshot, "target")
+		require.Error(t, err)
+		require.Len(t, got.Telemetry, 3)
+		require.Equal(t, "sql_failed", got.Telemetry[1].Code)
+		require.Equal(t, tc.want, got.Telemetry[1].MissingColumn)
+		require.Nil(t, got.Telemetry[2].StartedAt)
+
+		raw, err := json.Marshal(got)
+		require.NoError(t, err)
+		require.JSONEq(t, `{"tables":null}`, string(raw))
+	}
+}
 
 func TestPreviewSQLUsesOnlyTargetAndAncestors(t *testing.T) {
 	t.Parallel()

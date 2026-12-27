@@ -420,16 +420,18 @@ type Run struct {
 }
 
 type RunNodeTelemetry struct {
-	RunID      pgtype.UUID
-	NodeID     string
-	Component  string
-	State      string
-	StartedAt  pgtype.Timestamptz
-	DurationMs int64
-	Tables     []byte
-	Artifacts  []byte
-	Code       *string
-	Message    *string
+	RunID         pgtype.UUID
+	NodeID        string
+	Component     string
+	State         string
+	StartedAt     pgtype.Timestamptz
+	DurationMs    int64
+	Tables        []byte
+	Artifacts     []byte
+	Code          *string
+	Message       *string
+	FailedFormat  *string
+	MissingColumn *string
 }
 
 type SchedulerState struct {

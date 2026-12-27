@@ -29,6 +29,9 @@ func (o *Orchestrator) preview(
 	snapshot.RunID = run.ID
 
 	result, err := o.previewer.Preview(ctx, snapshot, prepared.PreviewNode)
+
+	run.Nodes = result.Telemetry
+
 	if err != nil {
 		if isRunLimit(err) {
 			failArtifactPublication(run, err)

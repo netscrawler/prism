@@ -5,18 +5,41 @@ import (
 	"errors"
 	"log/slog"
 	"maps"
+	"regexp"
 	"slices"
 	"time"
 
 	"prism/internal/component"
+	"prism/internal/export/browser"
 	"prism/internal/metrics"
 	"prism/internal/models"
 	"prism/internal/pkg/logger"
+	"prism/internal/pkg/secret"
+
+	duckdb "github.com/duckdb/duckdb-go/v2"
 )
 
 const (
 	telemetryCancelled = "cancelled"
 )
+
+var missingColumn = regexp.MustCompile(
+	`^Binder Error: Referenced column "([A-Za-z_][A-Za-z0-9_]{0,62})" not found in FROM clause!(?:\n|$)`,
+)
+
+func missingColumnName(err error) string {
+	binder, ok := errors.AsType[*duckdb.Error](err)
+	if !ok || binder.Type != duckdb.ErrorTypeBinder {
+		return ""
+	}
+
+	match := missingColumn.FindStringSubmatch(binder.Msg)
+	if len(match) != 2 || secret.Redact(match[1]) != match[1] {
+		return ""
+	}
+
+	return match[1]
+}
 
 func (r *execution) nodeContext(
 	ctx context.Context,
@@ -41,6 +64,11 @@ func (n graphNode) finishTelemetry(
 	record.DurationMS = elapsed.Milliseconds()
 	record.State = string(n.result.Status)
 
+	failure, _ := errors.AsType[*NodeError](err)
+	if failure != nil {
+		record.FailedFormat = string(failure.Format)
+	}
+
 	switch {
 	case errors.Is(err, context.DeadlineExceeded):
 		record.State = string(Failed)
@@ -60,8 +88,15 @@ func (n graphNode) finishTelemetry(
 		record.State = string(Failed)
 		record.Code = "node_failed"
 
-		if failure, ok := errors.AsType[*NodeError](err); ok {
+		if failure != nil {
 			record.Code = failure.Code
+			if errors.Is(failure, browser.ErrUnavailable) {
+				record.Code = "renderer_unavailable"
+			}
+
+			if failure.Code == "sql_failed" {
+				record.MissingColumn = missingColumnName(failure)
+			}
 		}
 
 		record.Message = "Не удалось выполнить узел."

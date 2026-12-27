@@ -100,7 +100,9 @@ export function Run({ id }: { id: string }) {
               <RunStatus state={run.state} />
             </span>
           </header>
-          {details && details.nodes.length > 0 && <Timeline key={version} run={details} />}
+          {details && details.nodes.length > 0 && (
+            <Timeline key={version + '/' + id} run={details} />
+          )}
           {details?.type === 'test' &&
             !details.nodes.length &&
             !details.draft_dsl &&

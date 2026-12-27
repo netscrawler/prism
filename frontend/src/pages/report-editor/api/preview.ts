@@ -1,5 +1,5 @@
 import { readPrecise } from '../../../entities/report';
-import { readRun, runReason, states } from '../../../entities/run';
+import { nodeOutcome, readRun, runReason, states } from '../../../entities/run';
 import {
   getRunArtifact,
   renderPreviewLayout,
@@ -96,11 +96,16 @@ export async function readPreview(
     signal.throwIfAborted();
     retryAfter = Math.max(delay, retryAfterMs);
     if (run.state === 'queued' || run.state === 'running') continue;
-    if (run.state !== 'succeeded' && run.state !== 'partial')
-      throw Object.assign(new Error(run.error ? runReason(run.error.code) : states[run.state]), {
+    if (run.state !== 'succeeded' && run.state !== 'partial') {
+      const failed = run.nodes.find((n) => n.state === 'failed');
+      const reason = run.error ? runReason(run.error.code) : states[run.state];
+      const detail =
+        failed && run.error?.code !== 'postgres_syntax_error' ? nodeOutcome(failed) : undefined;
+      throw Object.assign(new Error((failed ? failed.node_id + ' · ' : '') + (detail ?? reason)), {
         requestId: run.error?.request_id,
         canRetry: false,
       });
+    }
     const [file] = run.artifacts;
     if (!file) throw new Error('Результат предпросмотра недоступен.');
     if (
@@ -129,7 +134,10 @@ export async function readPreview(
     const artifact = await decode(result.data);
     signal.throwIfAborted();
     checkExpiry(expires);
-    return { artifact, expires };
+    const checks = run.nodes.filter(
+      (n) => n.component === 'qa.assert' && (n.state === 'succeeded' || n.state === 'warned'),
+    );
+    return { artifact, expires, checks };
   }
 }
 

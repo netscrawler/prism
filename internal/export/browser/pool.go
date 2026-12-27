@@ -16,6 +16,9 @@ const (
 	startupTimeout = 20 * time.Second
 )
 
+// ErrUnavailable означает, что Chromium не настроен или не запустился.
+var ErrUnavailable = errors.New("unavailable Chromium pool")
+
 // Pool запускает один Chromium и ограничивает количество вкладок рендера.
 type Pool struct {
 	allocator     context.Context
@@ -199,7 +202,7 @@ func (p *Pool) startBrowser(ctx context.Context) (context.Context, error) {
 		stop()
 		closeBrowser()
 
-		return nil, fmt.Errorf("start Chromium: %w", err)
+		return nil, fmt.Errorf("%w: start Chromium: %w", ErrUnavailable, err)
 	}
 
 	p.browser = browser

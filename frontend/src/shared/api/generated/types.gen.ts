@@ -715,6 +715,14 @@ export type RunJournalNode = {
         name: string;
         size: number;
     }>;
+    /**
+     * Первый формат выхода, который не удалось сформировать.
+     */
+    failed_format?: 'text' | 'html' | 'png' | 'pdf' | 'csv' | 'xlsx';
+    /**
+     * Проверенное имя отсутствующего столбца SQL, доступное только автору запуска.
+     */
+    missing_column?: string;
     code?: string;
     message?: string;
 };

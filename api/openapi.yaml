@@ -7558,6 +7558,13 @@ components:
             properties:
               name: {type: string}
               size: {type: integer, minimum: 0}
+        failed_format:
+          type: string
+          enum: [text, html, png, pdf, csv, xlsx]
+          description: Первый формат выхода, который не удалось сформировать.
+        missing_column:
+          type: string
+          description: Проверенное имя отсутствующего столбца SQL, доступное только автору запуска.
         code: {type: string}
         message: {type: string}
     ViewPending:

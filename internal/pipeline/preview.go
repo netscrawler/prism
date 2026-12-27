@@ -7,6 +7,7 @@ import (
 
 	"prism/internal/export/render/html"
 	"prism/internal/export/table"
+	"prism/internal/models"
 	"prism/internal/params"
 )
 
@@ -16,9 +17,10 @@ const (
 
 // PreviewResult содержит образцы таблиц узла и HTML для выхода отчёта.
 type PreviewResult struct {
-	Tables       []TablePreview `json:"tables"`
-	HTML         string         `json:"html,omitempty"`
-	ScriptHashes []string       `json:"script_hashes,omitempty"`
+	Telemetry    []models.RunNodeTelemetry `json:"-"`
+	Tables       []TablePreview            `json:"tables"`
+	HTML         string                    `json:"html,omitempty"`
+	ScriptHashes []string                  `json:"script_hashes,omitempty"`
 }
 
 // TablePreview содержит схему, полное число строк и первые строки таблицы.
@@ -36,14 +38,20 @@ func (r *Runner) Preview(
 	nodeID string,
 ) (PreviewResult, error) {
 	run, err := r.run(ctx, snap, &nodeID)
+
+	var result PreviewResult
+
+	if run != nil {
+		result.Telemetry = run.Telemetry
+	}
+
 	if err != nil {
-		return PreviewResult{}, err
+		return result, err
 	}
 
 	node := run.Nodes[nodeID]
-	result := PreviewResult{
-		Tables: make([]TablePreview, 0, len(node.Inputs)+len(node.Tables)),
-	}
+
+	result.Tables = make([]TablePreview, 0, len(node.Inputs)+len(node.Tables))
 
 	for _, tables := range []map[string]*table.Table{node.Inputs, node.Tables} {
 		for _, name := range slices.Sorted(maps.Keys(tables)) {

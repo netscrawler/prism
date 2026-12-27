@@ -8,7 +8,7 @@ import {
 } from 'lucide-react';
 import { lazy, Suspense, useLayoutEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router';
-import { runInstant, runReason } from '../../../entities/run';
+import { runInstant, nodeOutcome } from '../../../entities/run';
 import {
   getReportVersion,
   readError,
@@ -41,7 +41,11 @@ function status(node: RunJournalNode) {
 export function Timeline({ run }: { run: RunFullDetail }) {
   const [table, setTable] = useState(false);
   const [selected, select] = useState('');
-  const current = run.nodes.find((n) => n.node_id === selected) ?? run.nodes[0];
+  const current =
+    run.nodes.find((n) => n.node_id === selected) ??
+    run.nodes.find((n) => n.state === 'failed') ??
+    run.nodes.find((n) => n.state === 'warned' || n.state === 'cancelled') ??
+    run.nodes[0];
   if (!current) return null;
   let first = Infinity;
   let last = -Infinity;
@@ -165,7 +169,7 @@ export function Timeline({ run }: { run: RunFullDetail }) {
           </span>
         ))}
         {current.code && <code>{current.code}</code>}
-        {current.message ?? (current.code && runReason(current.code))}
+        {nodeOutcome(current)}
       </div>
       <SchemaLinks
         key={[run.report_id, run.report_version, current.node_id].join('/')}
