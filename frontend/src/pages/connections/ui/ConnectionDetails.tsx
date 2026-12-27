@@ -49,14 +49,14 @@ const reasons = {
   bad_response: 'Некорректный ответ источника',
 };
 
-export function CheckResult({ result }: { result: ConnectionCheckResult }) {
+export function CheckResult({ result, source }: { result: ConnectionCheckResult; source: string }) {
   return result.ok ? (
     <p role="status" className={styles.success}>
-      <CircleCheck aria-hidden size={15} /> Проверка пройдена · {result.latency_ms} мс
+      <CircleCheck aria-hidden size={15} /> {source} · Проверка пройдена · {result.latency_ms} мс
     </p>
   ) : (
     <p role="alert">
-      <CircleAlert aria-hidden size={15} /> Проверка не пройдена · {result.latency_ms} мс
+      <CircleAlert aria-hidden size={15} /> {source} · Проверка не пройдена · {result.latency_ms} мс
       {result.error && ' · ' + reasons[result.error.code]}
     </p>
   );

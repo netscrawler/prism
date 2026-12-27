@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { accountAction } from './account-menu';
+import { accountAction, accountLink } from './account-menu';
 import { button } from './graph-fixture';
 
 const id = '00000000-0000-4000-8000-000000000002';
@@ -26,6 +26,22 @@ async function session(page: Page, role = 'admin') {
   );
 }
 
+test('@B02 №004 авторизация доступна из подключений администратора', async ({ page }) => {
+  await session(page);
+  await page.route('**/api/v1/connections?*', (r) => r.fulfill({ json: { items: [], total: 0 } }));
+  await page.route('**' + api + '?*', (r) => r.fulfill({ json: { items: [], total: 0 } }));
+  await page.goto('/secrets/new');
+  await accountLink(page, 'Подключения');
+  await page.getByRole('link', { name: 'HTTP-авторизация', exact: true }).click();
+  await expect(
+    page
+      .getByRole('navigation', { name: 'Навигация кабинета' })
+      .getByRole('link', { name: 'Подключения' }),
+  ).toHaveAttribute('aria-current', 'location');
+  await page.getByRole('link', { name: 'Создать секрет' }).click();
+  await expect(page).toHaveURL('/secrets/new');
+});
+
 test('@F33 каталог HTTP-секретов администратора', async ({ page }) => {
   await session(page);
   await page.route('**' + api + '*', (r) =>
@@ -50,12 +66,23 @@ const secret = {
   usages: [{ report_id: report, report_name: 'Продажи', archived: true, node_ids: ['sales_http'] }],
   run_ids: [run],
 };
+const confirmation = (page: Page) =>
+  page.getByRole('checkbox', { name: 'Подтверждаю замену для всех потребителей' });
 const field = (page: Page, name: string) => page.locator('form [name="' + name + '"]');
 
-test('@F33 редактор видит зависимости и возвращается к поиску без прав записи', async ({
+test('@B02 №004 @F33 редактор видит зависимости и возвращается к поиску без прав записи', async ({
   page,
 }) => {
   await session(page, 'editor');
+  await page.route('**/api/v1/connections?*', (r) => {
+    const params = new URL(r.request().url()).searchParams;
+    expect(params.get('kind')).toBe('http');
+    const items =
+      params.get('offset') === '0'
+        ? [{ id: report, name: 'Другой', http_credential: { linked: true } }]
+        : [{ id, name: 'DemoHTTP', http_credential: { linked: true, id } }];
+    return r.fulfill({ json: { items, total: 2 } });
+  });
   await page.route('**' + api + '/' + id, (r) =>
     r.fulfill({
       json: { ...secret, actions: { view: true, use: false, edit: false, manage: false } },
@@ -81,6 +108,11 @@ test('@F33 редактор видит зависимости и возвращ�
   for (const text of ['author', secret.host, 'sales_http', /архив/i])
     await expect(main).toContainText(text);
   await expect(page.locator('a[href="/reports/' + report + '/edit"]')).toContainText('Продажи');
+  await expect(main.getByRole('link', { name: 'DemoHTTP' })).toHaveAttribute(
+    'href',
+    '/connections/' + id,
+  );
+  await expect(main).not.toContainText('Другой');
   await expect(page.locator('a[href="/runs/' + run + '"]')).toBeVisible();
   await expect(page.locator('input[type=password]')).toHaveCount(0);
   await expect(page.getByRole('button', { name: /Заменить|Удалить/ })).toHaveCount(0);
@@ -90,15 +122,20 @@ test('@F33 редактор видит зависимости и возвращ�
   await expect(page).toHaveURL('/secrets');
 });
 
-test('@F33 прямой переход зрителя не запрашивает секреты', async ({ page }) => {
+test('@B02 №004 @F33 прямой переход зрителя не запрашивает секреты', async ({ page }) => {
   await session(page, 'viewer');
   await page.route('**/api/v1/reports*', (r) => r.fulfill({ json: { items: [], total: 0 } }));
   const requests: string[] = [];
   page.on('request', (req) => {
     if (req.url().includes(api)) requests.push(req.url());
   });
-  await page.goto(card);
-  await expect(page).toHaveURL('/reports');
+  for (const path of ['/secrets', '/secrets/new', card]) {
+    await page.goto(path);
+    await expect(page).toHaveURL('/reports');
+    await expect(
+      page.getByText('Подключения доступны редакторам и администраторам.'),
+    ).toBeVisible();
+  }
   await expect(page.locator('a[href="/secrets"]')).toHaveCount(0);
   expect(requests).toEqual([]);
 });
@@ -160,7 +197,9 @@ test('@G01 № 053 исправление хоста сохраняет ошиб
   await expect(page.getByRole('alert')).toHaveCount(0);
 });
 
-test('@F33 создание и совместная замена, несовместимый хост и очистка ввода', async ({ page }) => {
+test('@B02 №004 @F33 создание и совместная замена, несовместимый хост и очистка ввода', async ({
+  page,
+}) => {
   await session(page);
   const leaks: string[] = [];
   page.on('console', (msg) => {
@@ -225,11 +264,15 @@ test('@F33 создание и совместная замена, несовме
   await checkClosed(page);
   await host.fill('other.example');
   await value.fill(' ' + marker + ' ');
+  await expect(button(page, 'Заменить')).toBeDisabled();
+  await confirmation(page).check();
   await button(page, 'Заменить').click();
   await expect(host).toHaveAttribute('aria-invalid', 'true');
   await expect(page.locator('main')).not.toContainText(marker);
   await expect(value).toHaveValue(' ' + marker + ' ');
   await host.fill('api.example');
+  await expect(button(page, 'Заменить')).toBeDisabled();
+  await confirmation(page).check();
   await button(page, 'Заменить').click();
   await expect(value).toHaveValue('');
   await expect(host).toHaveValue(record.host);
@@ -246,7 +289,9 @@ for (const [status, error] of [
   [428, 'if_match_required'],
 ] as const) {
   test(
-    '@G02 № 087 @F33 перенос на новую ревизию после ' + status + ' требует повторной команды',
+    '@B02 №004 @G02 № 087 @F33 перенос на новую ревизию после ' +
+      status +
+      ' требует повторной команды',
     async ({ page }) => {
       await session(page);
       const matches: string[] = [];
@@ -268,15 +313,20 @@ for (const [status, error] of [
       await page.goto(card);
       await field(page, 'host').fill('new.example');
       await field(page, 'value').fill(marker);
+      await expect(button(page, 'Заменить')).toBeDisabled();
+      await confirmation(page).check();
       await button(page, 'Заменить').click();
       await expect(page.locator('main')).toContainText('server.example');
       await expect(field(page, 'host')).toHaveValue('new.example');
       await expect(field(page, 'value')).toHaveValue(marker);
       await button(page, 'Перенести изменения').click();
+      await expect(confirmation(page)).not.toBeChecked();
       await button(page, 'К секретам').click();
       await button(page, 'Остаться').click();
       await expect(field(page, 'value')).toHaveValue(marker);
       expect(matches).toEqual(['"v1"']);
+      await expect(button(page, 'Заменить')).toBeDisabled();
+      await confirmation(page).check();
       await button(page, 'Заменить').click();
       await expect(field(page, 'value')).toHaveValue('');
       expect(matches).toEqual(['"v1"', '"v2"']);
@@ -516,6 +566,8 @@ test('@G02 № 087 повтор проверки сохраняет замену
   await button(page, 'Повторить проверку').click();
   await button(page, 'Повторить загрузку').click();
   await expect(input).toHaveValue(marker);
+  await expect(button(page, 'Заменить')).toBeDisabled();
+  await confirmation(page).check();
   await button(page, 'Заменить').click();
   await accountAction(page, 'Выйти');
   await expect(button(page, 'Остаться')).toBeFocused();

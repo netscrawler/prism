@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import { useUnsavedForm } from '../../../shared/routes';
 import { SecretField } from '../../../shared/ui/SecretField';
 import styles from '../../../shared/ui/ResourceForm.module.css';
@@ -33,12 +33,18 @@ export function SecretForm({ host, busy, blocked, failure, onChange, onSubmit }:
   const form = useRef<HTMLFormElement>(null);
   const refresh = useUnsavedForm(form, 'секрета', (element) =>
     Array.from(element.querySelectorAll('input')).some(
-      (input) => input.value !== (input.name === 'host' ? (host ?? '') : ''),
+      (input) =>
+        input.type !== 'checkbox' && input.value !== (input.name === 'host' ? (host ?? '') : ''),
     ),
   );
   const [local, setLocal] = useState<Issues>({});
   const errors = { ...local, ...serverErrors(failure) };
   const create = host === undefined;
+  const [confirmed, setConfirmed] = useState(false);
+  useLayoutEffect(() => {
+    if (blocked) setConfirmed(false);
+  }, [blocked]);
+  const disabled = blocked || (!create && !confirmed);
   return (
     <form
       className={styles.form}
@@ -47,6 +53,8 @@ export function SecretForm({ host, busy, blocked, failure, onChange, onSubmit }:
       noValidate
       onChange={(event) => {
         if (!(event.target instanceof HTMLInputElement)) return;
+        if (event.target.type === 'checkbox') return;
+        setConfirmed(false);
         refresh();
         const key = event.target.name as keyof Issues;
         if (local[key]) {
@@ -58,13 +66,16 @@ export function SecretForm({ host, busy, blocked, failure, onChange, onSubmit }:
       }}
       onSubmit={(event) => {
         event.preventDefault();
-        if (busy || blocked) return;
+        if (busy || disabled) return;
         const data = new FormData(event.currentTarget);
         const input = { host: String(data.get('host')).trim(), value: String(data.get('value')) };
         const body = create ? { ...input, name: String(data.get('name')) } : input;
         const issues = secretErrors(body);
         setLocal(issues);
-        if (!Object.keys(issues).length) onSubmit(body);
+        if (!Object.keys(issues).length) {
+          setConfirmed(false);
+          onSubmit(body);
+        }
       }}
     >
       <fieldset disabled={busy}>
@@ -130,8 +141,21 @@ export function SecretForm({ host, busy, blocked, failure, onChange, onSubmit }:
             {errors.value ?? 'От 1 до 65536 байт в UTF-8. После записи прочитать значение нельзя.'}
           </p>
         </div>
+        {!create && (
+          <label style={{ display: 'flex', alignItems: 'center' }}>
+            <input
+              type="checkbox"
+              required
+              disabled={blocked}
+              checked={confirmed}
+              onChange={(event) => setConfirmed(event.target.checked)}
+              style={{ width: 'auto' }}
+            />
+            Подтверждаю замену для всех потребителей
+          </label>
+        )}
         <div className={styles.actions}>
-          <button type="submit" className={styles.save} disabled={blocked}>
+          <button type="submit" className={styles.save} disabled={disabled}>
             {create ? 'Создать' : 'Заменить'}
           </button>
         </div>

@@ -23,7 +23,7 @@ function submit(values: Record<string, string>, test = false) {
   return connectionInput('prometheus', 'source', fields, data, saved, test);
 }
 it('сохраняет регистр и вложенность открытых полей, разделяет замену и очистку', () => {
-  const data = { url: 'https://example.test', 'basic_auth.user': 'user', timeout: '12000000000' };
+  const data = { url: 'https://example.test', 'basic_auth.user': 'user', timeout: '12' };
   expect(submit(data).body).toEqual({
     kind: 'prometheus',
     name: 'source',
@@ -83,7 +83,11 @@ it('сохраняет HTTP-заголовки и отклоняет дубли�
 });
 it('различает необязательный boolean и false, не разрешает очищать DSN', () => {
   const fields = connectionFields(
-    { type: 'object', properties: { read_only: { type: 'boolean' }, dsn: secret } },
+    {
+      type: 'object',
+      required: ['dsn'],
+      properties: { read_only: { type: 'boolean' }, dsn: secret },
+    },
     { read_only: null },
   )!;
   const data = new FormData();
@@ -98,4 +102,22 @@ it('различает необязательный boolean и false, не ра�
 it('не отправляет учётные данные через открытый URL', () => {
   expect(submit({ url: 'https://user:password@example.test' }).error?.path).toBe('url');
   expect(submit({ url: 'example.test' }).error?.path).toBe('url');
+});
+
+it('@B02 №082 переводит секунды без округления до наносекунд', () => {
+  const url = 'https://example.test';
+  for (const [timeout, expected] of [
+    ['30', 30000000000],
+    ['0.000000001', 1],
+    ['0', 0],
+    ['0.123456789', 123456789],
+    ['9007199.254740991', Number.MAX_SAFE_INTEGER],
+  ] as const) {
+    expect(submit({ url, timeout }).body?.properties.timeout).toBe(expected);
+    expect(
+      connectionFields(schema, { timeout: expected })?.find((f) => f.path === 'timeout')?.value,
+    ).toBe(timeout);
+  }
+  for (const timeout of ['-1', '1.0000000001', '9007199.254740992'])
+    expect(submit({ url, timeout }).error?.path).toBe('timeout');
 });

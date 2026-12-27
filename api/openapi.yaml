@@ -6861,6 +6861,7 @@ components:
       required: [type]
       properties:
         type: {type: string, enum: [object, string, integer, boolean]}
+        required: {type: array, items: {type: string}}
         properties:
           type: object
           additionalProperties:
@@ -7718,6 +7719,17 @@ components:
         properties:
           type: object
           description: Открытые настройки по схеме выбранного вида. Если поле пропущено, используется пустой объект.
+        postgres:
+          type: object
+          additionalProperties: false
+          required: [host, port, user]
+          properties:
+            host: {type: string, minLength: 1}
+            port: {type: integer, minimum: 1, maximum: 65535}
+            user: {type: string, minLength: 1}
+            database: {type: string}
+            sslmode: {type: string, enum: ["", disable, allow, prefer, require, verify-ca, verify-full]}
+            password: {type: string, writeOnly: true, x-secret: true}
         http_credential:
           type: object
           description: Только HTTP. Выбор общей авторизации, создание, локальная замена или подтверждённая замена связанного значения для всех. При проверке запись не выполняется.
@@ -7766,6 +7778,17 @@ components:
         revision: {type: integer, minimum: 1}
         updated_at: {type: string, format: date-time}
         properties: {type: object}
+        postgres:
+          type: object
+          additionalProperties: false
+          required: [host, port, user, database, sslmode, has_password]
+          properties:
+            host: {type: string, minLength: 1}
+            port: {type: integer, minimum: 1, maximum: 65535}
+            user: {type: string, minLength: 1}
+            database: {type: string}
+            sslmode: {type: string, enum: ["", disable, allow, prefer, require, verify-ca, verify-full]}
+            has_password: {type: boolean}
         http_credential:
           type: object
           required: [linked]

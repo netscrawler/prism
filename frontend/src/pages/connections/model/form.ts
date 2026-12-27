@@ -5,10 +5,27 @@ import type {
   ConnectionKind,
 } from '../../../shared/api';
 
-type Field = { path: string; type: ConnectionFieldSchema['type']; secret: boolean; value: string };
+type Field = {
+  path: string;
+  type: ConnectionFieldSchema['type'];
+  secret: boolean;
+  required?: boolean;
+  value: string;
+};
 type Properties = Connection['properties'];
 function record(value: unknown): value is Properties {
   return !!value && typeof value === 'object' && !Array.isArray(value);
+}
+
+export function duration(path: string) {
+  return ['timeout', 'Timeout', 'statement_timeout'].includes(path);
+}
+
+function seconds(value: number) {
+  const digits = String(Math.abs(value)).padStart(10, '0');
+  return (
+    (value < 0 ? '-' : '') + digits.slice(0, -9) + ('.' + digits.slice(-9)).replace(/\.?0+$/, '')
+  );
 }
 
 // При полной замене нельзя молча отбросить неизвестное свойство.
@@ -58,7 +75,13 @@ export function connectionFields(
         path,
         type: column.type,
         secret,
-        value: column.type === 'object' ? '' : String(value ?? ''),
+        required: group.required?.includes(key),
+        value:
+          duration(path) && typeof value === 'number'
+            ? seconds(value)
+            : column.type === 'object'
+              ? ''
+              : String(value ?? ''),
       });
     }
     return true;
@@ -66,15 +89,6 @@ export function connectionFields(
   if (!schema || !visit(schema, properties, '') || !fields.length) return;
   if (Object.keys(secrets).some((path) => !fields.some((f) => f.secret && f.path === path))) return;
   return fields;
-}
-
-export function requiredField(kind: ConnectionKind, path: string, jiraHost: string) {
-  return (
-    (kind === 'postgres' && path === 'dsn') ||
-    (kind === 'zabbix' && (path === 'token' || path === 'url')) ||
-    (kind === 'http' && path === 'base_url') ||
-    (kind === 'jira' && path === 'AuthToken' && !!jiraHost)
-  );
 }
 
 export const urlFields = ['url', 'base_url', 'JiraHost', 'domain'];
@@ -97,11 +111,10 @@ export function connectionInput(
   const properties: Properties = {};
   const secrets: Record<string, string | null> = {};
   const active: Record<string, boolean> = { ...saved };
-  for (const { path, type, secret } of fields) {
+  for (const { path, type, secret, required } of fields) {
     const value = read(path);
-    const required = requiredField(kind, path, read('JiraHost'));
     if (secret) {
-      const action = saved ? read('action.' + path) : value ? 'replace' : '';
+      const action = active[path] ? read('action.' + path) : value ? 'replace' : '';
       if (action === 'replace') {
         if (!value) return error(path, 'Введите новое значение.');
         secrets[path] = value;
@@ -140,8 +153,25 @@ export function connectionInput(
     }
     if (urlFields.includes(path)) {
       const url = URL.parse(value);
-      if (!url || !['https:', 'http:'].includes(url.protocol) || url.username || url.password)
+      if (
+        !/^https?:\/\/[^/\s]/i.test(value) ||
+        !url ||
+        url.port === '0' ||
+        !['https:', 'http:'].includes(url.protocol) ||
+        url.username ||
+        url.password
+      )
         return error(path, urlHint);
+    }
+    if (duration(path)) {
+      const [whole, fraction = ''] = value.split(/[.,]/);
+      const ns = Number(whole + fraction.padEnd(9, '0'));
+      if (!/^\d+(?:[.,]\d{1,9})?$/.test(value) || !Number.isSafeInteger(ns))
+        return error(path, 'Введите от 0 до 9007199,254740991 с, до 9 знаков после запятой.');
+      if (path === 'statement_timeout' && (ns % 1e6 !== 0 || ns > 2147483647e6))
+        return error(path, 'Введите от 0 до 2147483,647 с с точностью до миллисекунд.');
+      properties[path] = ns;
+      continue;
     }
     if (type === 'integer' && !Number.isSafeInteger(Number(value)))
       return error(path, 'Укажите целое число в безопасном диапазоне.');
@@ -162,7 +192,5 @@ export function connectionInput(
     if (active.bearer_token && (read('basic_auth.user') || active['basic_auth.password']))
       return error('bearer_token', 'Выберите Bearer или Basic.');
   }
-  if (kind === 'http' && read('auth') === 'header' && !read('auth_header'))
-    return error('auth_header', 'Укажите заголовок авторизации.');
   return { body: { name, kind, properties, secrets } };
 }

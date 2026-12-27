@@ -231,12 +231,20 @@ function SessionPage({ mode, setMode }: { mode: ThemeMode; setMode: (mode: Theme
       : undefined;
 
   const library = 'Библиотека элементов';
-  const trailTitle = page === 'scripts' ? library + ' / Lua' : title;
+  const trailTitle =
+    page === 'scripts' ? library + ' / Lua' : page === 'secrets' ? 'Подключения / ' + title : title;
   function closeDrawer() {
     drawer.current?.close();
   }
 
   function link({ path, label, icon: Icon }: MenuItem) {
+    if (path === '/connections' && page === 'secrets')
+      return (
+        <Link key={path} to={path} onClick={closeDrawer} aria-current="location">
+          <Icon aria-hidden size={15} />
+          {label}
+        </Link>
+      );
     const item = (
       <NavLink key={path} to={path} onClick={closeDrawer}>
         {path !== '/scripts' && <Icon aria-hidden size={15} />}
@@ -514,7 +522,11 @@ function SessionPage({ mode, setMode }: { mode: ThemeMode; setMode: (mode: Theme
               to={
                 sessionReturnPath(location?.returnTo, state.me) ?? (afterLogin ? '/' : '/reports')
               }
-              state={pathname.startsWith('/connections') ? { connectionsDenied: true } : undefined}
+              state={
+                pathname.startsWith('/connections') || pathname.startsWith('/secrets')
+                  ? { connectionsDenied: true }
+                  : undefined
+              }
               replace
             />
           )}

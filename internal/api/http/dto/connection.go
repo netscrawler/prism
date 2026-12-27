@@ -10,6 +10,7 @@ import (
 )
 
 type ConnectionRequest struct {
+	Postgres       *connection.PostgresInput  `json:"postgres"`
 	Name           string                     `json:"name"`
 	Kind           connection.Kind            `json:"kind"`
 	Properties     map[string]json.RawMessage `json:"properties"`
@@ -18,6 +19,7 @@ type ConnectionRequest struct {
 }
 
 type ConnectionResponse struct {
+	Postgres       *connection.PostgresDetail `json:"postgres,omitempty"`
 	HTTPCredential *connection.CredentialLink `json:"http_credential,omitempty"`
 	Actions        auth.ObjectActions         `json:"actions"`
 	ID             uuid.UUID                  `json:"id"`
@@ -63,6 +65,7 @@ type ConnectionCheckError struct {
 
 func ConnectionFrom(detail connection.Detail) ConnectionResponse {
 	item := ConnectionResponse{
+		Postgres:       detail.Postgres,
 		HTTPCredential: detail.HTTPCredential,
 		Actions:        auth.NewObjectActions(detail.Mask, detail.CanManage),
 		ID:             detail.ID,

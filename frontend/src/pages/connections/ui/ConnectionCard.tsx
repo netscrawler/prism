@@ -43,7 +43,18 @@ export function ConnectionCard({ id }: { id: string }) {
   const [confirm, setConfirm] = useState(false);
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<Failure>();
-  const [checked, setChecked] = useState<ConnectionCheckResult>();
+  const [checked, setChecked] = useState<{
+    result: ConnectionCheckResult;
+    source: string;
+    etag?: string;
+  }>();
+  const [savedCheck, setSavedCheck] = useState(0);
+  const [checkSource, setCheckSource] = useState('');
+  const attempt = useRef(0);
+  function clearCheck() {
+    attempt.current++;
+    setChecked(undefined);
+  }
   const [unknown, setUnknown] = useState<Pick<Connection, 'name' | 'kind'>>();
   const lookup = useQuery({
     queryKey: ['connection-lookup', version, unknown],
@@ -108,7 +119,7 @@ export function ConnectionCard({ id }: { id: string }) {
       setConflict(undefined);
       setFailure(undefined);
       setSaved(false);
-      setChecked(undefined);
+      clearCheck();
     }
   }, [manage, editable, revokedLink, target, detail.error]);
   usePageError(!connection && (detail.error ?? (!formSchema && dictionaries.error)));
@@ -125,16 +136,26 @@ export function ConnectionCard({ id }: { id: string }) {
 
   async function submit(action: 'check' | 'save' | 'delete', body?: ConnectionInputWritable) {
     if (!active || pending || (action === 'check' ? until : blocked)) return;
+    if (action === 'check' && !body) setSavedCheck((n) => n + 1);
+    setCheckSource(
+      action === 'check' ? (body ? 'Проверка ввода' : 'Проверка сохранённых настроек') : '',
+    );
     setBusy(true);
     setUnknown(undefined);
     setFailure(undefined);
     setCreated(false);
-    setChecked(undefined);
+    clearCheck();
     setSaved(false);
     try {
       if (action === 'check') {
+        const current = attempt.current;
         const result = await checkConnection(body ?? id);
-        setChecked(result);
+        if (current === attempt.current)
+          setChecked({
+            result,
+            source: body ? 'Введённые настройки' : 'Сохранённые настройки',
+            etag: target?.etag,
+          });
         return;
       }
       const updated = body
@@ -142,6 +163,14 @@ export function ConnectionCard({ id }: { id: string }) {
         : target && (await removeConnection(target));
       if (!mounted.current) return;
       void client.invalidateQueries({ queryKey: ['graph-contracts'] });
+      for (const key of [
+        'connection-dictionaries',
+        'http-references',
+        'secrets',
+        'secret',
+        'connection-credential',
+      ])
+        void client.invalidateQueries({ queryKey: [key] });
       void client.invalidateQueries({ queryKey: ['connections'] });
       if (!updated) {
         // Снять защиту удалённой формы до перехода по истории.
@@ -184,6 +213,8 @@ export function ConnectionCard({ id }: { id: string }) {
           problem.status >= 500)
       ) {
         setConflict(target);
+        if (body?.http_credential)
+          void client.invalidateQueries({ queryKey: ['connection-credential'] });
         await client.invalidateQueries({ queryKey: detailKey });
       }
     } finally {
@@ -253,7 +284,7 @@ export function ConnectionCard({ id }: { id: string }) {
                     setConflict(undefined);
                     setEditing(target);
                     setFailure(undefined);
-                    setChecked(undefined);
+                    clearCheck();
                   }}
                   dictionaries={formSchema}
                   busy={!active || pending}
@@ -265,13 +296,24 @@ export function ConnectionCard({ id }: { id: string }) {
                     if (!before) setEditing(target);
                     if (failure?.fields.length)
                       setFailure(fields.length ? { ...failure, fields } : undefined);
-                    setChecked(undefined);
+                    clearCheck();
+                    setSaved(false);
+                  }}
+                  savedCheck={savedCheck}
+                  onAttempt={() => {
+                    clearCheck();
+                    setFailure(undefined);
                     setSaved(false);
                   }}
                   onSubmit={(body, test) => void submit(test ? 'check' : 'save', body)}
                 />
               )}
-              {failure && <CommandError failure={failure} />}
+              {failure && (
+                <>
+                  {checkSource && <strong>{checkSource}</strong>}
+                  <CommandError failure={failure} />
+                </>
+              )}
               {found && (
                 <p role="status">
                   Подключение с таким именем и видом существует.{' '}
@@ -285,7 +327,9 @@ export function ConnectionCard({ id }: { id: string }) {
                     : 'Подключение не найдено. Проверьте ввод перед повтором.'}
                 </p>
               )}
-              {checked && <CheckResult result={checked} />}
+              {checked && checked.etag === target?.etag && (
+                <CheckResult source={checked.source} result={checked.result} />
+              )}
               {saved ? (
                 <p role="status" className={styles.success}>
                   Подключение сохранено.

@@ -277,6 +277,7 @@ export type Cron = {
 
 export type ConnectionFieldSchema = {
     type: 'object' | 'string' | 'integer' | 'boolean';
+    required?: Array<string>;
     properties?: {
         [key: string]: ConnectionFieldSchema;
     };
@@ -897,6 +898,13 @@ export type ConnectionSecretKeys = 'dsn' | 'token' | 'bearer_token' | 'basic_aut
 export type ConnectionInput = {
     name: string;
     kind: ConnectionKind;
+    postgres?: {
+        host: string;
+        port: number;
+        user: string;
+        database?: string;
+        sslmode?: '' | 'disable' | 'allow' | 'prefer' | 'require' | 'verify-ca' | 'verify-full';
+    };
     http_credential?: ({
         action?: 'use';
     } | {
@@ -935,6 +943,14 @@ export type Connection = {
     updated_at?: string;
     properties: {
         [key: string]: unknown;
+    };
+    postgres?: {
+        host: string;
+        port: number;
+        user: string;
+        database: string;
+        sslmode: '' | 'disable' | 'allow' | 'prefer' | 'require' | 'verify-ca' | 'verify-full';
+        has_password: boolean;
     };
     http_credential?: {
         linked: true;
@@ -1488,6 +1504,14 @@ export type IntegrationInputWritable = {
 export type ConnectionInputWritable = {
     name: string;
     kind: ConnectionKind;
+    postgres?: {
+        host: string;
+        port: number;
+        user: string;
+        database?: string;
+        sslmode?: '' | 'disable' | 'allow' | 'prefer' | 'require' | 'verify-ca' | 'verify-full';
+        password?: string;
+    };
     http_credential?: ({
         action?: 'use';
     } | {

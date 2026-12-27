@@ -11,7 +11,6 @@ import {
   Files,
   House,
   History,
-  LockKeyhole,
   ChevronRight,
   MessageSquare,
   CalendarClock,
@@ -127,7 +126,6 @@ export const workMenu: { label: string; items: MenuItem[] }[] = [
     label: 'Ресурсы',
     items: [
       { path: '/scripts', icon: ChevronRight, label: 'Lua', action: 'read_resources' },
-      { path: '/secrets', icon: LockKeyhole, label: 'HTTP-секреты', action: 'read_resources' },
       connections,
     ],
   },
@@ -158,6 +156,7 @@ export const pages = [
   { path: '/groups/:id', label: 'Группа доступа', action: 'administration' },
   { path: '/connections/new', label: 'Новое подключение', action: 'read_resources' },
   { path: '/connections/:id', label: 'Подключение', action: 'read_resources' },
+  { path: '/secrets', label: 'HTTP-авторизация', action: 'read_resources' },
   { path: '/secrets/new', label: 'Новый HTTP-секрет', action: 'read_resources' },
   { path: '/secrets/:id', label: 'HTTP-секрет', action: 'read_resources' },
   { path: '/recipients/new', label: 'Новый получатель', action: 'manage_delivery' },

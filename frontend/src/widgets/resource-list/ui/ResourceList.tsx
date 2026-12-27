@@ -33,7 +33,7 @@ const sections = {
     origin: { fromConnections: true },
   },
   secrets: {
-    title: 'HTTP-секреты',
+    title: 'HTTP-авторизация',
     create: 'Создать секрет',
     search: 'Имя секрета',
     loading: 'Загружаем секреты…',
@@ -154,6 +154,8 @@ export function ResourceList({ admin, section, kindNames, read }: Props) {
     <>
       <header className={styles.row}>
         <h2>{labels.title}</h2>
+        {section === 'connections' && <Link to="/secrets">HTTP-авторизация</Link>}
+        {section === 'secrets' && <Link to="/connections">К подключениям</Link>}
         {admin && labels.create && (
           <Link
             className={styles.create}

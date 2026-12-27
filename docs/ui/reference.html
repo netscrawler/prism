@@ -1017,7 +1017,6 @@ SOFTWARE.
     <button data-go="run">Запуски</button>
     <strong>Ресурсы</strong>
     <button data-go="library">Библиотека элементов</button>
-    <button data-go="secrets">HTTP-секреты</button>
     <button data-go="connections">Подключения</button>
     <strong>Доставка</strong>
     <button data-go="recipients">Получатели</button>
@@ -1039,7 +1038,7 @@ SOFTWARE.
     </section>
     <section id="sb-catalog" hidden><h1>Отчёты</h1><button class="control" data-go="report">Контроль SLA</button></section>
     <section id="sb-library" hidden><h1>Библиотека элементов</h1><p>Lua · Расчёт SLA</p></section>
-    <section id="sb-secrets" hidden><h1>HTTP-секреты</h1><p>Нет секретов</p></section>
+    <section id="sb-secrets" hidden><h1>HTTP-авторизация</h1><button class="control" data-go="connections">К подключениям</button><p>Нет секретов</p></section>
     <section id="sb-recipients" hidden><h1>Получатели</h1><p>Поддержка</p></section>
     <section id="sb-chats" hidden><h1>Чаты</h1><p>Первая линия</p></section>
     <section id="sb-crons" hidden><h1>Расписания</h1><p>Ежедневно в 09:00 МСК</p></section>
@@ -1057,7 +1056,7 @@ SOFTWARE.
       </div>
     </section>
     <section id="sb-mappings" hidden><h1>Сопоставления AD</h1><p>Нет сопоставлений</p></section>
-    <section id="sb-connections" hidden><h1>Подключения</h1><p>Заявки · PostgreSQL</p><p>Очереди · PostgreSQL</p></section>
+    <section id="sb-connections" hidden><h1>Подключения</h1><button class="control" data-go="secrets">HTTP-авторизация</button><p>Заявки · PostgreSQL</p><p>Очереди · PostgreSQL</p></section>
     <section id="sb-integrations" hidden><h1>Настройки интеграций</h1><p>Почта SMTP · Сейчас · mail.example.org</p><p>После перезапуска · mail2.example.org</p><p>Сетевая папка SMB · Отключено</p></section>
     <section id="sb-audit" hidden><h1>Аудит</h1><p>19 декабря 2026, 09:00 МСК · Вход в кабинет · Анна Волкова</p></section>
     <section id="sb-system" hidden><h1>Состояние системы</h1><p>База данных доступна</p><p>LDAP отключён</p></section>
@@ -1617,6 +1616,7 @@ const sessions = [
       : '<span class="parent">Отчёты</span>'+icon('chevron-right','sm muted parentIcon')+'<strong>Контроль SLA</strong>';
     all('nav [data-go]').forEach(b=>{
       if(b.dataset.go===page) b.setAttribute('aria-current','page');
+      else if(page==='secrets'&&b.dataset.go==='connections') b.setAttribute('aria-current','location');
       else b.removeAttribute('aria-current');
     });
     if(page!=='report') focus('');

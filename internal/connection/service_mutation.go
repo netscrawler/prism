@@ -140,6 +140,11 @@ func (s *Service) Update(
 		changed := !isHTTP || !wasHTTP ||
 			!reflect.DeepEqual(row.HttpSecretName, link.secretName()) ||
 			!sameHTTPConfig(old, next)
+
+		if input.Kind == Postgres {
+			changed = !reflect.DeepEqual(entry.Config, cfg)
+		}
+
 		before := connectionDetail(entry, nil)
 
 		if changed {
@@ -419,6 +424,15 @@ func prepareConnectionInput(
 	cfg, err := input.config(prior)
 	if err != nil {
 		return nil, err
+	}
+
+	field, raw := publicURL(cfg)
+	if field != "" && raw == "" && input.Kind != Prometheus {
+		return nil, invalidMutation("connection URL is required")
+	}
+
+	if c, ok := cfg.(AppMetricaConfig); ok && c.OAuthToken == "" {
+		return nil, invalidMutation("OAuth token is required")
 	}
 
 	if validateStoredProperties(cfg) != nil {

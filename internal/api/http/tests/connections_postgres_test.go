@@ -523,3 +523,43 @@ func checkConnectionDestination(
 		http.StatusConflict,
 	)
 }
+
+func TestB02PostgresConnectionRevision(t *testing.T) {
+	t.Parallel()
+
+	admin, _, _ := newConnectionFixture(t)
+
+	const (
+		path = "/connections"
+		body = `{"name":"pg","kind":"postgres","postgres":{"host":"::1","port":5432,"user":"db user","database":"demo","sslmode":"require","password":"private@pw"}}`
+	)
+
+	created := admin.call(
+		t,
+		http.MethodPost,
+		path,
+		body,
+		"",
+		http.StatusCreated,
+	)
+
+	var item struct {
+		ID string `json:"id"`
+	}
+
+	require.NoError(t, json.Unmarshal(created.Body.Bytes(), &item))
+
+	tag := created.Header().Get(httplib.HeaderETag)
+	same := admin.call(
+		t,
+		http.MethodPut,
+		path+"/"+item.ID,
+		body,
+		tag,
+		http.StatusOK,
+	)
+	require.Equal(t, tag, same.Header().Get(httplib.HeaderETag))
+	require.Contains(t, same.Body.String(), `"has_password":true`)
+	require.NotContains(t, same.Body.String(), "private")
+	require.NotContains(t, same.Body.String(), "postgres://")
+}

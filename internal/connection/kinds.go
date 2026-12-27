@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/url"
 	"reflect"
+	"strconv"
 	"strings"
 
 	"prism/internal/pkg/secret"
@@ -39,6 +40,7 @@ const (
 
 // Schema описывает свойства вида и выделяет секретные поля.
 type Schema struct {
+	Required             []string          `json:"required,omitempty"`
 	Type                 string            `json:"type"`
 	Properties           map[string]Schema `json:"properties,omitempty"`
 	AdditionalProperties *Schema           `json:"additionalProperties,omitempty"`
@@ -68,7 +70,20 @@ func (kind Kind) Schema() (Schema, bool) {
 		return Schema{}, false
 	}
 
-	return typeSchema(configType), true
+	schema := typeSchema(configType)
+
+	schema.Required = map[Kind][]string{
+		Postgres:   {"dsn"},
+		Grafana:    {"url"},
+		HTTP:       {"base_url"},
+		Jira:       {"JiraHost", "AuthToken"},
+		AppMetrica: {"OAuthToken"},
+		Metabase:   {"domain"},
+		Zabbix:     {"url", "token"},
+		Prometheus: nil,
+	}[kind]
+
+	return schema, true
 }
 
 // Schemas возвращает определения полей всех видов без настроенных значений.
@@ -118,8 +133,15 @@ func (kind Kind) Validate(cfg any, hasGrafana func(string) bool) error {
 func ParseHTTPURL(raw string) (*url.URL, error) {
 	u, err := url.Parse(raw)
 	if err != nil || (u.Scheme != "http" && u.Scheme != "https") ||
-		u.Host == "" {
+		u.Hostname() == "" || strings.HasSuffix(u.Host, ":") {
 		return nil, errors.New("not an absolute http(s) url")
+	}
+
+	if u.Port() != "" {
+		port, err := strconv.ParseUint(u.Port(), 10, 16)
+		if err != nil || port == 0 {
+			return nil, errors.New("invalid http(s) port")
+		}
 	}
 
 	return u, nil

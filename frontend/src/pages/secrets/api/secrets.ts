@@ -3,7 +3,10 @@ import {
   createSecret,
   deleteSecret,
   getSecret,
+  listConnections,
   listSecrets,
+  pages,
+  type Connection,
   readError,
   saveSecret,
   type SecretMetadata,
@@ -21,6 +24,15 @@ export async function readSecret(id: string, signal: AbortSignal): Promise<Targe
   const etag = result.response?.headers.get('ETag');
   if (!etag) throw new Error('Сервер не вернул версию секрета.');
   return { secret: result.data, etag };
+}
+
+export async function linkedConnections(id: string, signal: AbortSignal) {
+  const items = await pages<Connection>((query) =>
+    listConnections({ query: { ...query, kind: 'http' }, signal }),
+  );
+  return items
+    .filter((item) => item.http_credential?.id === id)
+    .map(({ id, name }) => ({ id, name }));
 }
 
 export async function readSecrets(

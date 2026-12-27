@@ -33,6 +33,7 @@ type UsageFinderFactory func(*sqlcgen.Queries) UsageFinder
 
 // Detail содержит свойства для показа и признаки наличия секретов по путям полей.
 type Detail struct {
+	Postgres       *PostgresDetail
 	Mask           int32
 	CanManage      bool
 	ID             uuid.UUID
@@ -166,7 +167,10 @@ func connectionDetail(entry Entry, usage []Usage) Detail {
 	secrets := make(map[string]bool)
 	setSecretPresence(schema, "", fields, secrets)
 
+	pg, _ := postgresAddress(fields["dsn"])
+
 	return Detail{
+		Postgres:   pg,
 		ID:         uuid.UUID(entry.ID.Bytes),
 		Kind:       entry.Kind,
 		Name:       entry.Name,

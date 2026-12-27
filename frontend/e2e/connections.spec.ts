@@ -26,7 +26,7 @@ const schemas = {
     read_only: { type: 'boolean' },
     statement_timeout: integer,
   }),
-  grafana: object({ url: text, token: secret, timeout: integer }),
+  grafana: { ...object({ url: text, token: secret, timeout: integer }), required: ['url'] },
   prometheus: object({
     url: text,
     bearer_token: secret,
@@ -229,14 +229,22 @@ for (const [kind, property, value, key] of cases) {
       await session(page);
       const writes: Request[] = [];
       const name = 'source-' + kind;
+      const postgres = {
+        host: '::1',
+        user: 'test user',
+        database: 'demo',
+        port: 5432,
+        sslmode: 'require',
+      };
       const record = {
+        ...(kind === 'postgres' ? { postgres: { ...postgres, has_password: true } } : {}),
         id,
         kind,
         name,
         source: 'db',
         actions: { view: true, use: true, edit: true, manage: true },
         revision: 0,
-        properties: { [property]: value },
+        properties: { [property]: value, ...(kind === 'http' ? { auth: 'bearer' } : {}) },
         secrets: key ? { [key]: true } : {},
         usages: [] as (typeof usage)[],
       };
@@ -286,44 +294,58 @@ for (const [kind, property, value, key] of cases) {
       await page.goto('/connections/new');
       await page.getByRole('combobox', { name: 'Вид', exact: true }).selectOption(kind);
       await page.getByLabel('Имя', { exact: true }).fill(name);
-      await field(page, property).fill(String(value));
-      if (key) await field(page, key).fill(token);
-      await button(page, 'Проверить введённое').click();
+      const display = (input: string | number) =>
+        String(property === 'Timeout' ? Number(input) / 1e9 : input);
+      await field(page, property).fill(display(value));
+      if (kind === 'http') await field(page, 'auth').selectOption('bearer');
+      if (kind === 'postgres') {
+        await expect(field(page, 'dsn')).toHaveCount(0);
+        for (const [k, v] of Object.entries(postgres)) {
+          if (k === 'sslmode') await field(page, k).selectOption(String(v));
+          else await field(page, k).fill(String(v));
+        }
+        await field(page, 'password').fill(token);
+      } else if (key) await field(page, key).fill(token);
+      await button(page, 'Проверить подключение').click();
       await expect(page.getByText(/Проверка пройдена/)).toBeVisible();
       await expect(page.locator('main')).toContainText('317');
       expect(record.revision).toBe(0);
       await button(page, 'Сохранить').click();
       await expect(page).toHaveURL(card);
-      await expect(field(page, property)).toHaveValue(String(value));
+      await expect(field(page, property)).toHaveValue(display(value));
       await expect(page.locator('main')).toContainText('Ревизия 1');
       await expect(page.locator('main')).toContainText('dependency_changed');
       expect(writes).toHaveLength(2);
       for (const request of writes) {
         const body = request.postDataJSON();
         expect(body).toMatchObject(draft);
-        expect(body.secrets ?? {}).toEqual(key ? { [key]: token } : {});
+        if (kind === 'postgres') expect(body.postgres).toEqual({ ...postgres, password: token });
+        expect(body.secrets ?? {}).toEqual(key && kind !== 'postgres' ? { [key]: token } : {});
         expect(JSON.stringify(body.properties)).not.toContain(token);
       }
       expect(await page.content()).not.toContain(token);
-      await expect(page.locator('input[type="password"]')).toHaveCount(0);
+      if (kind === 'prometheus') await expect(field(page, 'basic_auth.password')).toHaveValue('');
+      else if (kind === 'postgres') await expect(field(page, 'password')).toHaveValue('');
+      else await expect(page.locator('input[type="password"]')).toHaveCount(0);
       await button(page, 'Проверить сохранённое').click();
       await expect(page.getByText(/Превышено время ожидания/)).toBeVisible();
       expect(writes[2]?.postData()).toBeNull();
       expect(record.revision).toBe(1);
       const next = typeof value === 'number' ? value + 1 : value + '/updated';
-      await field(page, property).fill(String(next));
+      await field(page, property).fill(display(next));
       const replace = key && typeof value === 'string';
       if (replace) {
         await button(page, 'Сохранить').click();
         await expect(page.getByText(/Назначение изменилось/)).toBeVisible();
         expect(writes).toHaveLength(3);
-        await field(page, 'action.' + key).selectOption('replace');
+        if (kind === 'http') await field(page, 'http_credential').selectOption('local');
+        else await field(page, 'action.' + key).selectOption('replace');
         await field(page, key).fill('fresh');
       }
       await button(page, 'Сохранить').click();
       await expect(page.locator('main')).toContainText('Ревизия 2');
       await expect(page.locator('main')).toContainText('Продажи');
-      expect(record.properties[property]).toBe(next);
+      expect(record.properties).toMatchObject({ [property]: next });
       expect(writes[3]?.postDataJSON().secrets ?? {}).toEqual(replace ? { [key]: 'fresh' } : {});
       await remove(page);
       await expect(page.locator('a[href="/runs/' + runID + '"]')).toBeVisible();
@@ -366,13 +388,13 @@ test('@G02 № 087 @F32 проверка введённого требует с�
   });
   await page.goto(card);
   await field(page, 'url').fill(host);
-  await button(page, 'Проверить введённое').click();
+  await button(page, 'Проверить подключение').click();
   await expect(page.locator('main')).toContainText('введите секрет заново');
   expect(writes).toHaveLength(0);
   const action = field(page, 'action.token');
   await action.selectOption('replace');
   await field(page, 'token').fill(token);
-  await button(page, 'Проверить введённое').click();
+  await button(page, 'Проверить подключение').click();
   await expect(page.getByText(/Проверка пройдена/)).toBeVisible();
   await button(page, 'К списку подключений').click();
   await button(page, 'Остаться').click();
@@ -401,13 +423,14 @@ test('@F32 смена вида удаляет старый секрет, вло�
   });
   await page.goto('/connections/new');
   await page.getByRole('combobox', { name: 'Вид', exact: true }).selectOption('postgres');
-  await field(page, 'dsn').fill('discard-this');
+  await field(page, 'password').fill('discard-this');
+  page.once('dialog', (d) => d.accept());
   await page.getByRole('combobox', { name: 'Вид', exact: true }).selectOption('prometheus');
   await page.getByLabel('Имя', { exact: true }).fill('metrics');
   await field(page, 'url').fill(host);
   await field(page, 'basic_auth.user').fill('reader');
   await field(page, 'basic_auth.password').fill(token);
-  await button(page, 'Проверить введённое').click();
+  await button(page, 'Проверить подключение').click();
   await expect
     .poll(() => drafts)
     .toEqual([
@@ -423,7 +446,7 @@ test('@F32 смена вида удаляет старый секрет, вло�
   await field(page, 'basic_auth.password').clear();
   await field(page, 'grafana').selectOption('graf');
   await field(page, 'datasource_uid').fill('metrics_uid');
-  await button(page, 'Проверить введённое').click();
+  await button(page, 'Проверить подключение').click();
   await expect
     .poll(() => drafts[1])
     .toMatchObject({ properties: { grafana: 'graf', datasource_uid: 'metrics_uid' }, secrets: {} });
@@ -445,7 +468,7 @@ test('@F32 общий лимит на две проверки и пауза Retr
   await page.goto(card);
   await field(page, 'action.token').selectOption('replace');
   await field(page, 'token').fill(token);
-  const draft = button(page, 'Проверить введённое');
+  const draft = button(page, 'Проверить подключение');
   const saved = button(page, 'Проверить сохранённое');
   for (let i = 0; i < 11; i++) {
     const response = page.waitForResponse(/\/api\/v1\/connections\/(?:[^/]+\/)?test$/);
@@ -565,7 +588,11 @@ test('@G03 № 162 перенос вложенного секрета и све�
           ...existing,
           revision,
           kind: 'prometheus',
-          properties: { ...existing.properties, timeout: revision, basic_auth: { user: 'reader' } },
+          properties: {
+            ...existing.properties,
+            timeout: revision * 1e9,
+            basic_auth: { user: 'reader' },
+          },
           secrets: { 'basic_auth.password': true },
         },
         headers: { ETag: '"v' + revision + '"' },
@@ -596,7 +623,7 @@ test('@G03 № 162 перенос вложенного секрета и све�
   await expect(apply).toBeDisabled();
   expect(writes[1]?.headers()['if-match']).toBe('"v2"');
   expect(writes[1]?.postDataJSON()).toMatchObject({
-    properties: { url: host, timeout: 2 },
+    properties: { url: host, timeout: 2e9 },
     secrets: { 'basic_auth.password': token },
   });
   await url.selectOption('local');
@@ -899,7 +926,12 @@ test('@G02 № 087 DemoHTTP защищает URL, заголовки и режи
   await detail(page);
   await page.route('**' + api + '/' + id, (r) =>
     r.fulfill({
-      json: { ...existing, name: 'DemoHTTP', kind: 'http', properties: { base_url: host } },
+      json: {
+        ...existing,
+        name: 'DemoHTTP',
+        kind: 'http',
+        properties: { base_url: host, auth: 'bearer' },
+      },
       headers: { ETag: '"v1"' },
     }),
   );
@@ -917,12 +949,12 @@ test('@G02 № 087 DemoHTTP защищает URL, заголовки и режи
   await back.click();
   await button(page, 'Остаться').click();
   await button(page, 'Удалить заголовок 1').click();
-  const action = field(page, 'action.token');
+  const action = field(page, 'http_credential');
   await action.selectOption('clear');
   await back.click();
   await button(page, 'Остаться').click();
   await expect(page.getByRole('dialog')).toHaveCount(0);
-  await action.selectOption('keep');
+  await field(page, 'auth').selectOption('bearer');
   await back.click();
   await expect(page).toHaveURL('/connections');
 });
@@ -1064,4 +1096,159 @@ test('@G11 отзыв вложенной Grafana и отчёта скрывае�
   await changed;
   await expect(page.getByText('Сравните изменения')).toBeVisible();
   await expect(button(page, 'Сохранить')).toBeDisabled();
+});
+
+test('@B02 № 085, 011 ошибка ввода снимает успех проверки сохранённого', async ({ page }) => {
+  await detail(page);
+  await page.route('**' + api + '/' + id, (r) =>
+    r.fulfill({
+      json: {
+        ...existing,
+        name: 'DemoHTTP',
+        kind: 'http',
+        properties: { base_url: host },
+        secrets: {},
+      },
+      headers: { ETag: '"original"' },
+    }),
+  );
+  await page.route('**' + api + '/' + id + '/test', (r) =>
+    r.fulfill({ json: { ok: true, latency_ms: 317 } }),
+  );
+  await page.goto(card);
+  await field(page, 'base_url').fill('не адрес');
+  await button(page, 'Проверить сохранённое').click();
+  await expect(page.getByText(/Проверка пройдена/)).toBeVisible();
+  await page.locator('button[value=check]').click();
+  await expect(page.getByText(/Проверка пройдена/)).toHaveCount(0, { timeout: 1000 });
+  await expect(field(page, 'base_url')).toBeFocused();
+  await expect(button(page, 'Проверить подключение')).toBeVisible();
+});
+
+test('@B02 № 082, 083, 086 сохраняет открытые поля вида и требует URL', async ({ page }) => {
+  await session(page);
+  await page.goto('/connections/new');
+  await field(page, 'name').fill('test');
+  await field(page, 'max_conns').fill('9');
+  await field(page, 'read_only').selectOption('false');
+  await field(page, 'kind').selectOption('grafana');
+  await page.locator('button[value=check]').click();
+  await expect(field(page, 'url')).toBeFocused({ timeout: 1000 });
+  await field(page, 'kind').selectOption('postgres');
+  await expect(field(page, 'max_conns')).toHaveValue('9');
+  await expect(field(page, 'read_only')).toHaveValue('false');
+});
+
+for (const theme of ['light', 'dark']) {
+  test('@B02 № 012,013 проверка размеров и порядка действий ' + theme, async ({ page }) => {
+    await session(page);
+    await page.addInitScript((value) => localStorage.setItem('prism.theme', value), theme);
+    await page.goto('/connections/new');
+    const save = button(page, 'Сохранить'),
+      check = button(page, 'Проверить подключение');
+    await save.focus();
+    await page.keyboard.press('Tab');
+    await expect(check).toBeFocused();
+    for (const [width, height] of [
+      [360, 800],
+      [768, 1024],
+      [1280, 720],
+      [1920, 1080],
+    ] as const) {
+      await page.setViewportSize({ width, height });
+      await expect(check).toBeVisible();
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+        width,
+      );
+      const bounds = await check.boundingBox();
+      expect(bounds!.x + bounds!.width).toBeLessThanOrEqual(width);
+      if (width === 360) expect(bounds!.height).toBeGreaterThanOrEqual(44);
+      if (process.env.B02_CAPTURE)
+        await page.screenshot({ path: process.env.B02_CAPTURE + '/' + theme + width + '.png' });
+    }
+  });
+}
+test('@B02 №061,084 переключение авторизации и создание общей без скрытых полей', async ({
+  page,
+}) => {
+  await session(page);
+  await page.goto('/connections/new');
+  await field(page, 'kind').selectOption('http');
+  await field(page, 'name').fill('DemoHTTP');
+  await field(page, 'base_url').fill(host);
+  await expect(field(page, 'token')).toHaveCount(0);
+  await field(page, 'auth').selectOption('basic');
+  await field(page, 'user').fill('reader');
+  await field(page, 'password').fill('old-password');
+  await field(page, 'auth').selectOption('header');
+  await expect(field(page, 'password')).toHaveCount(0);
+  await field(page, 'auth_header').fill('X-Test');
+  await field(page, 'auth').selectOption('bearer');
+  await expect(field(page, 'auth_header')).toHaveCount(0);
+  await field(page, 'http_credential').selectOption('create');
+  await field(page, 'http_credential.name').fill('Team');
+  await field(page, 'token').fill(token);
+  await page.route('**' + api + '/test', (r) => r.fulfill({ json: { ok: true, latency_ms: 2 } }));
+  const request = page.waitForRequest('**' + api + '/test');
+  await button(page, 'Проверить подключение').click();
+  expect((await request).postDataJSON()).toEqual({
+    kind: 'http',
+    name: 'DemoHTTP',
+    properties: { base_url: host, auth: 'bearer', headers: {} },
+    http_credential: { action: 'create', name: 'Team', host: 'source.example', value: token },
+  });
+});
+
+test('@B02 №010 перенос базы PostgreSQL сохраняет новый хост', async ({ page }) => {
+  await session(page);
+  let writes = 0;
+  await page.route('**' + api + '/' + id, (r) => {
+    if (r.request().method() === 'PUT') {
+      writes++;
+      return r.fulfill({ status: 409, json: { error: 'version_conflict' } });
+    }
+    return r.fulfill({
+      headers: { ETag: '"v' + writes + '"' },
+      json: {
+        ...existing,
+        kind: 'postgres',
+        revision: 1 + writes,
+        properties: {},
+        secrets: { dsn: true },
+        postgres: {
+          host: writes ? 'fresh' : 'old',
+          port: 5432,
+          database: 'demo',
+          user: 'reader',
+          sslmode: 'require',
+          has_password: true,
+        },
+      },
+    });
+  });
+  await page.goto(card);
+  await field(page, 'database').fill('sales');
+  await field(page, 'statement_timeout').fill('0.0001');
+  await button(page, 'Сохранить').click();
+  await expect(field(page, 'statement_timeout')).toBeFocused();
+  expect(writes).toBe(0);
+  await field(page, 'statement_timeout').clear();
+  await button(page, 'Сохранить').click();
+  await page.getByLabel('Вариант · База данных').selectOption('local');
+  await button(page, 'Применить перенос').click();
+  await expect(field(page, 'host')).toHaveValue('fresh');
+  await expect(field(page, 'database')).toHaveValue('sales');
+  expect(writes).toBe(1);
+});
+
+test('@B02 №083 возврат к исходному виду защищает ввод другого подключения', async ({ page }) => {
+  await session(page);
+  await page.goto('/connections/new');
+  await field(page, 'kind').selectOption('grafana');
+  await field(page, 'url').fill(host);
+  await field(page, 'kind').selectOption('postgres');
+  await button(page, 'К списку подключений').click();
+  await button(page, 'Остаться').click();
+  await field(page, 'kind').selectOption('grafana');
+  await expect(field(page, 'url')).toHaveValue(host);
 });

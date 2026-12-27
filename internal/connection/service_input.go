@@ -2,11 +2,14 @@ package connection
 
 import (
 	"encoding/json"
+	"math"
 	"reflect"
+	"time"
 )
 
 // WriteInput содержит полную замену открытых свойств и изменения секретов.
 type WriteInput struct {
+	Postgres       *PostgresInput
 	Name           string
 	Kind           Kind
 	Properties     map[string]json.RawMessage
@@ -49,7 +52,7 @@ func (input WriteInput) config(previous Entry) (any, error) {
 
 		var value string
 
-		if err := json.Unmarshal(raw, &value); err != nil {
+		if json.Unmarshal(raw, &value) != nil {
 			return nil, invalidMutation(
 				"connection secret must be a string or null",
 			)
@@ -60,6 +63,17 @@ func (input WriteInput) config(previous Entry) (any, error) {
 			delete(fields, path)
 		} else {
 			fields[path] = value
+		}
+	}
+
+	if input.Postgres != nil {
+		if input.Kind != Postgres || len(input.Secrets) != 0 {
+			return nil, invalidMutation("invalid postgres input")
+		}
+
+		fields["dsn"], err = input.Postgres.dsn(fields["dsn"])
+		if err != nil {
+			return nil, err
 		}
 	}
 
@@ -83,7 +97,8 @@ func (input WriteInput) config(previous Entry) (any, error) {
 
 		if (http.Auth == httpBearerAuth || http.Auth == httpHeaderAuth) &&
 			http.Token == "" ||
-			http.Auth == httpBasicAuth && http.Password == "" {
+			http.Auth == httpBasicAuth &&
+				(http.Password == "" || http.User == "") {
 			return nil, invalidMutation("HTTP credentials required")
 		}
 	}
@@ -154,6 +169,21 @@ func validWriteProperties(
 		property, ok := schema.Properties[name]
 		if !ok || property.Secret {
 			return false
+		}
+
+		switch name {
+		case "timeout", "Timeout", "statement_timeout":
+			var d time.Duration
+
+			if json.Unmarshal(raw, &d) != nil || d < 0 {
+				return false
+			}
+
+			// PostgreSQL принимает statement_timeout в целых миллисекундах.
+			if name == "statement_timeout" &&
+				(d%time.Millisecond != 0 || d.Milliseconds() > math.MaxInt32) {
+				return false
+			}
 		}
 
 		if property.Properties != nil {

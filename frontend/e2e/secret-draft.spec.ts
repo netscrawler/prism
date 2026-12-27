@@ -28,7 +28,7 @@ for (const role of ['editor', 'admin']) {
     await button(page, 'Выбрать http').click();
     const select = page.getByLabel('Секрет', { exact: true });
     await select.selectOption('orders');
-    await page.getByRole('link', { name: 'Справочник HTTP-секретов' }).click();
+    await page.getByRole('link', { name: 'HTTP-авторизация в подключениях' }).click();
     await expect(page.getByRole('link', { name: 'orders', exact: true })).toBeVisible();
     if (role === 'admin') {
       await page.getByRole('link', { name: 'Создать секрет' }).click();

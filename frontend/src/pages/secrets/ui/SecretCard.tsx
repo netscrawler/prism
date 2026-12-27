@@ -13,6 +13,7 @@ import { Reports } from '../../../shared/ui/Reports';
 import styles from '../../../shared/ui/Resource.module.css';
 import {
   findSecret,
+  linkedConnections,
   readSecret,
   removeSecret,
   writeSecret,
@@ -55,6 +56,11 @@ export function SecretCard({ id }: { id: string }) {
 
   const secret =
     detail.error && !isTemporaryReadError(detail.error) ? undefined : (target ?? editing)?.secret;
+  const connections = useSourceQuery(
+    ['secret-connections', version, secret?.id],
+    active && !!secret,
+    (signal) => linkedConnections(secret!.id, signal),
+  );
   const editable = create || !!secret?.actions.edit;
   const manage = !!secret?.actions.manage;
   const before = editable
@@ -247,6 +253,23 @@ export function SecretCard({ id }: { id: string }) {
             {secret && (
               <aside>
                 <h3>Использование</h3>
+                {connections.isFetching ? (
+                  <p role="status">Ищем связанные подключения…</p>
+                ) : connections.error ? (
+                  <p role="alert">
+                    Не удалось загрузить связанные подключения.{' '}
+                    <button onClick={() => void connections.refetch()}>Повторить поиск</button>
+                  </p>
+                ) : connections.data?.length ? (
+                  <ul>
+                    {connections.data.map((item) => (
+                      <li key={item.id}>
+                        Подключение ·{' '}
+                        <Link to={linkTo('/connections/:id', { id: item.id })}>{item.name}</Link>
+                      </li>
+                    ))}
+                  </ul>
+                ) : null}
                 <Reports reports={secret.usages} />
                 {!!secret.run_ids?.length && (
                   <>
@@ -261,8 +284,8 @@ export function SecretCard({ id }: { id: string }) {
                 {editable && (
                   <>
                     <p className={styles.warning}>
-                      Замена меняет значение для всех связанных отчётов. Запуски с прежней ревизией
-                      могут завершиться ошибкой.
+                      Замена меняет значение для всех связанных подключений и отчётов. Запуски с
+                      прежней ревизией могут завершиться ошибкой.
                     </p>
                     {manage && (
                       <button

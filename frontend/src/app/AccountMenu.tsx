@@ -1,6 +1,6 @@
 import { Check, ChevronDown, LogOut, Monitor, Moon, Sun } from 'lucide-react';
 import { type FocusEvent, useId, useRef, useState } from 'react';
-import { NavLink, useLocation } from 'react-router';
+import { Link, NavLink, useLocation } from 'react-router';
 import { can, useListReturn, useSessionState } from '../entities/session';
 import type { Me } from '../shared/api';
 import { Avatar } from '../shared/ui/Avatar';
@@ -61,6 +61,13 @@ export function AccountMenu({
 
   function link({ path, label, action, icon: Icon }: MenuItem) {
     if (!me || !can(me, action)) return null;
+    if (path === '/connections' && pathname.startsWith('/secrets'))
+      return (
+        <Link key={path} to={path} onClick={close} aria-current="location">
+          <Icon aria-hidden size={15} />
+          {label}
+        </Link>
+      );
     return (
       <NavLink
         key={path}

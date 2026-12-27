@@ -8,10 +8,10 @@ export function ConnectionSecret({ path, label, stored, required }: Props) {
   const title = label + (required ? ' *' : '');
   return (
     <div>
-      {stored !== undefined && (
+      {stored && (
         <label>
           <span>
-            {title} · <span>{stored ? 'Задано' : 'Не задано'}</span>
+            {title} · <span>Задано</span>
           </span>
           <select
             name={'action.' + path}
@@ -25,11 +25,11 @@ export function ConnectionSecret({ path, label, stored, required }: Props) {
           </select>
         </label>
       )}
-      {(stored === undefined || action === 'replace') && (
+      {(!stored || action === 'replace') && (
         <SecretField
           path={path}
-          label={stored === undefined ? title : 'Новое значение'}
-          ariaLabel={stored === undefined ? undefined : 'Новое значение · ' + title}
+          label={!stored ? title : 'Новое значение'}
+          ariaLabel={!stored ? undefined : 'Новое значение · ' + title}
           required={required || action === 'replace'}
         />
       )}
