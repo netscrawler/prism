@@ -11,7 +11,6 @@ import (
 	"prism/internal/api/http/common"
 	"prism/internal/api/http/dto"
 	httperrors "prism/internal/api/http/errors"
-	"prism/internal/models"
 	"prism/internal/pkg/httplib"
 	"prism/internal/shareddelivery"
 
@@ -48,30 +47,71 @@ func (h *SharedEntitiesHandler) responseEntity(
 	now time.Time,
 ) dto.SharedEntityResponse {
 	response := dto.SharedEntityResponse{Entity: entity}
-	if entity.Cron == nil {
-		return response
+	if entity.Cron != nil {
+		var err error
+
+		response.NextRuns, err = h.nextRuns(*entity.Cron, now)
+		if err != nil {
+			// Старое выражение должно оставаться доступным для исправления.
+			response.NextRuns = []time.Time{}
+		}
 	}
 
+	return response
+}
+
+func (h *SharedEntitiesHandler) nextRuns(
+	expression string,
+	now time.Time,
+) ([]time.Time, error) {
 	const runCount = 5
 
-	response.NextRuns = make([]time.Time, 0, runCount)
+	var invalid shareddelivery.ValidationError
 
-	schedule, err := models.ParseCron(*entity.Cron)
-	if err != nil {
-		return response
+	schedule := invalid.CheckCron(expression)
+	if schedule == nil {
+		return nil, &invalid
 	}
 
+	runs := make([]time.Time, 0, runCount)
 	next := now.In(h.location)
+
 	for range runCount {
 		next = schedule.Next(next)
 		if next.IsZero() {
 			break
 		}
 
-		response.NextRuns = append(response.NextRuns, next.UTC())
+		runs = append(runs, next.UTC())
 	}
 
-	return response
+	return runs, nil
+}
+
+// PreviewCron рассчитывает ближайшие срабатывания без записи расписания.
+func (h *SharedEntitiesHandler) PreviewCron(
+	w http.ResponseWriter,
+	r *http.Request,
+) {
+	input, herr := httplib.Decode[struct {
+		Cron string `json:"cron"`
+	}](r, h.maxBody)
+	if herr != nil {
+		herr.WriteCtx(w, r)
+
+		return
+	}
+
+	runs, err := h.nextRuns(input.Cron, time.Now())
+	if err != nil {
+		h.writeError(w, r, shareddelivery.Cron, uuid.Nil, err)
+
+		return
+	}
+
+	respondJSON(w, r, h.log, http.StatusOK, struct {
+		NextRuns []time.Time `json:"next_runs"`
+	}{runs}, "preview cron")
 }
 
 func (h *SharedEntitiesHandler) List(

@@ -17,6 +17,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
+	"github.com/robfig/cron/v3"
 )
 
 type FieldError struct {
@@ -99,6 +100,23 @@ func (in ChatInput) validate() (int64, error) {
 	return id, invalid.err()
 }
 
+// CheckCron разбирает расписание и добавляет ошибку поля для записи или предпросмотра.
+func (e *ValidationError) CheckCron(expression string) cron.Schedule {
+	schedule, err := models.ParseCron(expression)
+	switch {
+	case errors.Is(err, models.ErrImpossibleCronDate):
+		e.Fields = append(e.Fields, FieldError{
+			Path: "/cron", Code: "impossible_date",
+			Message: "Указанной даты нет. Измените день месяца или месяц.",
+		})
+
+	case err != nil:
+		e.add("/cron", "Invalid cron expression")
+	}
+
+	return schedule
+}
+
 func (in CronInput) validate(create bool) error {
 	var invalid ValidationError
 
@@ -115,9 +133,7 @@ func (in CronInput) validate(create bool) error {
 		}
 	}
 
-	if _, err := models.NewCron(in.Cron); err != nil {
-		invalid.add("/cron", "Invalid cron expression")
-	}
+	invalid.CheckCron(in.Cron)
 
 	invalid.checkText("/description", in.Description)
 

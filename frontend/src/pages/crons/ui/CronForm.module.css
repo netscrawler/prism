@@ -4,3 +4,17 @@
   text-decoration: underline;
   text-underline-offset: 3px;
 }
+
+.calendar > label:first-child {
+  flex-basis: 210px;
+}
+
+.choices {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(44px, 1fr));
+  gap: 4px;
+}
+
+.choices .day {
+  padding-inline: 4px;
+}

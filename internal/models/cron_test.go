@@ -85,3 +85,17 @@ func TestNewCron(t *testing.T) {
 		}
 	})
 }
+
+func TestCronCalendar(t *testing.T) {
+	t.Parallel()
+
+	for _, expression := range []string{"0 8 31 2 *", "0 8 31 4 *", "0 8 30,31 2 *", "0 8 31 FEB ?"} {
+		_, err := models.NewCron(expression)
+		require.ErrorIs(t, err, models.ErrImpossibleCronDate, expression)
+	}
+
+	for _, expression := range []string{"0 8 30 4 *", "0 8 31 4,5 *", "0 8 29 2 *", "0 8 31 2 1", "0 8 31 2 0-6"} {
+		_, err := models.NewCron(expression)
+		require.NoError(t, err, expression)
+	}
+}

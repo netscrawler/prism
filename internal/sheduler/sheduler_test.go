@@ -457,3 +457,16 @@ func (s *scheduleTestStore) ClaimScheduledTick(
 
 	return []string{unit.Name}, nil
 }
+
+func TestSchedulerIgnoresLegacyImpossibleDate(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		f := newScheduleFixture(t, "0 9 * * *")
+		f.store.replace(true, "0 9 * * *", "0 8 31 2 *")
+
+		f.store.notify <- struct{}{}
+
+		synctest.Wait()
+		require.Equal(t, "applied", f.store.snapshot().status.State)
+		require.Len(t, f.scheduler.cron.Entries(), 1)
+	})
+}

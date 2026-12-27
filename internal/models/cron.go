@@ -32,6 +32,9 @@ type CronVO string
 // ErrInvalidCron означает, что cron-выражение не прошло проверку.
 var ErrInvalidCron = errors.New("invalid cron")
 
+// ErrImpossibleCronDate указывает на отсутствие допустимого дня в выбранных месяцах.
+var ErrImpossibleCronDate = errors.New("impossible cron date")
+
 var cronParser = cron.NewParser(
 	cron.Minute | cron.Hour | cron.Dom | cron.Month | cron.Dow,
 )
@@ -47,6 +50,13 @@ func ParseCron(expression string) (cron.Schedule, error) {
 	schedule, err := cronParser.Parse(expression)
 	if err != nil {
 		return nil, ErrInvalidCron
+	}
+
+	// В високосном году UTC есть все даты и дни недели каждого месяца.
+	// При двух ограниченных полях дня движок использует ИЛИ.
+	leapYear := time.Date(2000, time.January, 1, 0, 0, 0, 0, time.UTC)
+	if schedule.Next(leapYear.Add(-time.Second)).IsZero() {
+		return nil, ErrImpossibleCronDate
 	}
 
 	return localCron{schedule: schedule}, nil

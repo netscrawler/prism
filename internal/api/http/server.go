@@ -490,6 +490,7 @@ func registerSharedEntityRoutes(
 
 	r.Get(topics, auth.PermSharedEntitiesRead, h.ListTopics)
 	r.Post(topics, auth.PermManageDelivery, h.CreateTopic)
+	r.Post("/crons/preview", auth.PermManageDelivery, h.PreviewCron)
 
 	for _, resource := range []struct {
 		path string

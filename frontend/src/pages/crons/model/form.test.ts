@@ -12,9 +12,37 @@ it.each([
   expect(cronExpression(schedule!)).toBe(cron);
 });
 
+it.each(['*/15 8-18 * * 1-5', '*/5 * * * *', '0 9 1,15 * *', '0 8 31 2 1', '0 9 1 1,3,12 *'])(
+  'восстанавливает все пять полей %s',
+  (cron) => {
+    expect(cronExpression(scheduleFor(cron)!)).toBe(cron);
+  },
+);
+
+it('при смене минут сохраняет имена дней и месяцев, пробелы и формат часа', () => {
+  const cron = '0  08 * JAN,APR MON-FRI';
+  expect(cronExpression({ ...scheduleFor(cron)!, time: '08:15' }, cron)).toBe(
+    '15  08 * JAN,APR MON-FRI',
+  );
+});
+
+it('распознаёт имена дней и месяцев', () => {
+  expect(scheduleFor('0 8 * JAN,APR MON,FRI')).toEqual({
+    time: '08:00',
+    days: ['1', '5'],
+    months: ['1', '4'],
+  });
+});
+
 it.each([
-  '*/15 8-18 * * 1-5',
-  '0 9 1 * *',
+  '5/15 8-18 * * *',
+  '*/0 8-18 * * *',
+  '*/10 18-8 * * *',
+  '*/10 1-24 * * *',
+  '0 9 32 * *',
+  '0 9 1 0 *',
+  '5-50/5 8-18 * * 1-5',
+  '0 9 * MON *',
   '0 9 * *',
   '60 9 * * *',
   '0 24 * * *',
@@ -24,6 +52,11 @@ it.each([
 
 it('не подставляет время или дни, пока выбор не закончен', () => {
   expect(cronExpression({ time: '', days: '*' })).toBe('');
+  expect(cronExpression({ time: '09:00', days: '*', dates: [] })).toBe('');
+  expect(cronExpression({ time: '09:00', days: '*', months: [] })).toBe('');
+  expect(cronExpression({ time: '', days: '*', interval: { step: '15', from: '8', to: '' } })).toBe(
+    '',
+  );
   expect(cronExpression({ time: '09:00', days: [] })).toBe('');
   expect(cronExpression({ time: '09:00', days: '' })).toBe('');
 });

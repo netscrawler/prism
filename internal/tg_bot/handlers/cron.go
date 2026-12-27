@@ -139,16 +139,23 @@ func (h *AdminHandler) ToggleCron(
 	case isDeniedDelivery(err):
 		return middlewares.DenyCallback(ctx, query)
 	case err != nil:
-		return editOrSend(
-			ctx,
-			query,
-			"Не удалось изменить расписание.",
-			backMarkup,
-		)
+		return editOrSend(ctx, query, cronToggleError(err), backMarkup)
 
 	default:
 		return h.showCrons(ctx, query, 0, "Изменение расписания сохранено.")
 	}
+}
+
+func cronToggleError(err error) string {
+	if invalid, ok := errors.AsType[*shareddelivery.ValidationError](err); ok {
+		for _, field := range invalid.Fields {
+			if field.Path == "/cron" && field.Code == "impossible_date" {
+				return "Указанной даты нет. Измените день месяца или месяц в кабинете."
+			}
+		}
+	}
+
+	return "Не удалось изменить расписание."
 }
 
 // RefreshDeliveryMenu предлагает открыть актуальное меню доставки.

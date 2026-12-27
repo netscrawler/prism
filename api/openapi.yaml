@@ -3699,6 +3699,54 @@ paths:
           $ref: "#/components/responses/Internal"
         "503":
           $ref: "#/components/responses/LDAPUnavailable"
+  /api/v1/crons/preview:
+    post:
+      operationId: previewCron
+      summary: Проверить выражение и рассчитать следующие срабатывания без записи
+      description: Доступно admin и editor с manage_delivery. Для невозможной даты возвращается 422 с кодом impossible_date по пути /cron.
+      security:
+        - cookieAuth: []
+          csrfToken: []
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [cron]
+              properties:
+                cron:
+                  $ref: "#/components/schemas/CronInput/properties/cron"
+            example: {cron: '45 18 * * *'}
+      responses:
+        "200":
+          description: Следующие срабатывания в зоне отчётов
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [next_runs]
+                properties:
+                  next_runs:
+                    $ref: "#/components/schemas/Cron/properties/next_runs"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "422":
+          $ref: "#/components/responses/UnprocessableEntity"
+        "500":
+          $ref: "#/components/responses/Internal"
+        "503":
+          $ref: "#/components/responses/LDAPUnavailable"
   /api/v1/crons/{id}:
     parameters:
       - name: id
@@ -6840,7 +6888,7 @@ components:
       required: [name, cron, enabled]
       properties:
         name: {type: string, description: 'Неизменяемый ключ. При создании требуется от 1 до 128 символов. Имя «Очистка сообщений» зарезервировано.'}
-        cron: {type: string, description: 'Пять полей (минута, час, день месяца, месяц, день недели) в report_timezone. Секунды, TZ, CRON_TZ и макросы запрещены.'}
+        cron: {type: string, description: 'Пять полей (минута, час, день месяца, месяц, день недели) в report_timezone. Секунды, TZ, CRON_TZ и макросы запрещены. Невозможная дата возвращает 422 с кодом impossible_date по пути /cron.'}
         description: {type: [string, "null"]}
         enabled: {type: boolean}
     Recipient:

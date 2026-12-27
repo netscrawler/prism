@@ -117,7 +117,7 @@ func TestPostgresDeliveryListsRespectRevocation(t *testing.T) {
 	_, err = pool.Exec(
 		ctx,
 		`insert into crons(public_id,name,cron,is_active,event_type)
- values($1,'daily','0 9 * * *',false,0)`,
+ values($1,'daily','0 8 31 2 *',false,0)`,
 		cron,
 	)
 	require.NoError(t, err)
@@ -139,6 +139,17 @@ func TestPostgresDeliveryListsRespectRevocation(t *testing.T) {
 	require.NoError(t, err)
 	require.EqualValues(t, 1, total)
 	require.True(t, items[0].Actions.Edit)
+
+	// Даже при праве правки нельзя включить старое расписание на 31 февраля.
+	var invalid *shareddelivery.ValidationError
+
+	require.ErrorAs(
+		t,
+		delivery.ToggleCron(ctx, 123, cron, items[0].Revision),
+		&invalid,
+	)
+	require.Len(t, invalid.Fields, 1)
+	require.Equal(t, "impossible_date", invalid.Fields[0].Code)
 
 	_, err = pool.Exec(
 		ctx,

@@ -55,15 +55,18 @@ export function Application({ initial, id, target, reading }: Props) {
   else if (waiting) label = delayed ? 'Применение задерживается' : 'Ожидаем применения';
   return (
     <>
-      <h3>Планировщик</h3>
+      <h3>Применение планировщиком</h3>
       <p role="status">
         <Icon size={15} aria-hidden /> {label}
       </p>
       {status ? (
-        <p>
-          Требуемая ревизия {Math.max(desired, status.desired_revision)} · Применена{' '}
-          {status.applied_revision}
-        </p>
+        <details>
+          <summary>Ревизии планировщика</summary>
+          <p>
+            Требуемая ревизия {Math.max(desired, status.desired_revision)} · Применена{' '}
+            {status.applied_revision}
+          </p>
+        </details>
       ) : (
         <p>Применение не подтверждено.</p>
       )}

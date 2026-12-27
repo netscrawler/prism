@@ -1,3 +1,4 @@
+import { useDebouncedValue } from '@mantine/hooks';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { LoaderCircle, Trash2 } from 'lucide-react';
 import { useLayoutEffect, useRef, useState } from 'react';
@@ -14,6 +15,7 @@ import styles from '../../../shared/ui/Resource.module.css';
 import { ResourceList } from '../../../widgets/resource-list';
 import {
   findCron,
+  previewSchedule,
   readCron,
   readCrons,
   removeCron,
@@ -22,7 +24,8 @@ import {
   type Target,
 } from '../api/crons';
 import { values, issuesFor, type Schedule, type Values } from '../model/form';
-import { CronForm, Differences, NextRuns } from './CronForm';
+import { NextRuns } from './NextRuns';
+import { CronForm, Differences } from './CronForm';
 
 export function Crons({ id }: { id?: string }) {
   const { state } = useSessionState();
@@ -127,7 +130,20 @@ function Card({
   const canDelete = manage && !!usage && !used && !draft && !blocked;
 
   const back = () => (state?.fromCrons ? navigate(-1) : navigate('/crons', { replace: true }));
+  const changed = create || input.cron !== cron?.cron;
+  const expression = writable && changed && !draft?.partial ? input.cron : '';
+  const [delayed] = useDebouncedValue(expression, 250);
+  const preview = useQuery({
+    ...options,
+    networkMode: 'always',
+    queryKey: ['cron-preview', version, expression],
+    queryFn: ({ signal }) => previewSchedule(expression, signal),
+    enabled: active && !!expression && expression === delayed,
+  });
   const issues = issuesFor(input, validate, create, failure);
+  if (preview.data?.failure && !issues.some((issue) => issue.key === 'cron'))
+    issues.push(...issuesFor(input, false, create, preview.data.failure));
+  const savedSchedule = !changed && !draft?.partial ? cron : undefined;
   function change(
     next: Values,
     partial = draft?.partial ?? null,
@@ -210,7 +226,7 @@ function Card({
       heading={
         <header ref={mounted} className={styles.row}>
           <h2>{create ? 'Новое расписание' : cron?.name || 'Расписание'}</h2>
-          {cron && <span>Ревизия {cron.revision}</span>}
+          {cron && <span>Версия расписания {cron.revision}</span>}
         </header>
       }
     >
@@ -313,17 +329,16 @@ function Card({
           </section>
           {(create || base) && (
             <aside>
-              {create ? (
+              {active && (savedSchedule || (expression && !preview.data?.failure)) && (
+                <NextRuns
+                  saved={savedSchedule}
+                  runs={savedSchedule?.next_runs ?? preview.data?.runs}
+                  zone={session.me.report_timezone}
+                  error={preview.error?.message}
+                />
+              )}
+              {!create && (
                 <>
-                  <h3>Применение</h3>
-                  <p>
-                    Имя нельзя изменить. После сохранения здесь появятся ближайшие срабатывания в
-                    зоне отчётов.
-                  </p>
-                </>
-              ) : (
-                <>
-                  {cron && active && <NextRuns cron={cron} zone={session.me.report_timezone} />}
                   <SharedEntityReports item={cron} saved={saved} />
                   {manage && (
                     <>

@@ -26,6 +26,10 @@ const cron = {
 };
 const headers = { ETag: '"cron-v1"' };
 
+test.beforeEach(async ({ page }) => {
+  await page.route(api + '/preview', (route) => route.fulfill({ json: { next_runs: [] } }));
+});
+
 test('@R23 запуск по будням и ручная правка времени', async ({ page }) => {
   await session(page, 'admin');
   let current = { ...cron, description: null, enabled: false, cron: '30 9 * * 1-5' };
@@ -77,7 +81,7 @@ test('@R23 запуск по будням и ручная правка врем�
   await expect(save).toBeDisabled();
   await page.getByRole('button', { name: 'Отменить выбор' }).click();
   await save.click();
-  await expect(page.getByText('Ревизия 2', { exact: true })).toBeVisible();
+  await expect(page.getByText('Версия расписания 2', { exact: true })).toBeVisible();
   await page.reload();
   await expect(sunday).toHaveAttribute('aria-pressed', 'true');
   await expect(wednesday).toHaveAttribute('aria-pressed', 'true');
@@ -102,6 +106,9 @@ test('@R23 сложное выражение сохраняется дослов
   await page.goto('/crons/' + id);
   const time = page.getByLabel('Время запуска');
   const expression = page.getByLabel('Выражение cron');
+  const mode = page.getByLabel('Режим запуска');
+  await expect(mode).toHaveValue('interval');
+  await mode.selectOption('time');
   await expect(time).toHaveValue('');
   await page.getByLabel('Описание').fill('Новое');
   await time.focus();
@@ -110,13 +117,13 @@ test('@R23 сложное выражение сохраняется дослов
   await time.press('Tab');
   await expect(page.getByRole('button', { name: 'Сохранить' })).toBeDisabled();
   await expression.fill('*/20 8-18 * * 1-5');
-  await expect(time).toHaveJSProperty('validationMessage', '');
+  await expect(page.getByLabel('Интервал, минут')).toHaveValue('20');
   await expression.fill(current.cron);
-  await page.getByLabel('Периодичность').selectOption({ label: 'По будням' });
+  await mode.selectOption('time');
   await expect(expression).toHaveValue(current.cron);
   await page.getByRole('button', { name: 'Отменить выбор' }).click();
   await page.getByRole('button', { name: 'Сохранить' }).click();
-  await expect(page.getByText('Ревизия 2', { exact: true })).toBeVisible();
+  await expect(page.getByText('Версия расписания 2', { exact: true })).toBeVisible();
   await expression.fill('0 9 * * *');
   await expect(time).toHaveValue('09:00');
   await expression.fill('0 9 * *');
@@ -155,7 +162,7 @@ test('@F37 смена активности, переход времени и з�
         ? {
             ...cron,
             enabled: false,
-            scheduler: { ...scheduler, desired_revision: 3, state: 'pending' },
+            scheduler: { ...scheduler, desired_revision: 5, state: 'pending' },
           }
         : cron,
     });
@@ -168,6 +175,7 @@ test('@F37 смена активности, переход времени и з�
   await page.getByRole('button', { name: 'Сохранить' }).click();
   await expect(page.getByText('Ожидаем применения')).toBeVisible();
   await expect(page.getByText(/применение задерживается/i)).toBeVisible({ timeout: 8500 });
+  await expect(page.getByText('Версия расписания 1')).toBeVisible();
   await page.getByRole('link', { name: 'Диагностика планировщика' }).click();
   await expect(page).toHaveURL(/\/system$/);
   expect(writes).toBe(1);
@@ -210,7 +218,9 @@ test('@F37 создание, серверная ошибка выражения 
   for (const enabled of [true, false]) {
     await page.getByLabel('Активность').selectOption(String(enabled));
     await page.getByRole('button', { name: 'Сохранить' }).click();
-    await expect(page.getByText('Ревизия ' + (enabled ? 2 : 3), { exact: true })).toBeVisible();
+    await expect(
+      page.getByText('Версия расписания ' + (enabled ? 2 : 3), { exact: true }),
+    ).toBeVisible();
   }
 });
 
@@ -308,6 +318,7 @@ test('@F37 удаление, проверка ревизий через оста
   await expect(dialog.getByRole('button', { name: 'Отмена' })).toBeFocused();
   await dialog.getByRole('button', { name: 'Удалить расписание' }).click();
   await expect(page.getByText('Расписание удалено.')).toBeVisible();
+  await page.getByText('Ревизии планировщика').click();
   await expect(page.getByText(/Применена 4/)).toBeVisible();
   expect(deletes).toBe(1);
 });
@@ -396,10 +407,122 @@ test('@F37 редактор не получает ссылку на диагно
   await page.route(api + '/' + id, (r) =>
     r.fulfill({
       headers,
-      json: { ...cron, scheduler: { ...scheduler, state: 'error', applied_revision: 1 } },
+      json: {
+        ...cron,
+        scheduler: { ...scheduler, state: 'error', desired_revision: 5, applied_revision: 1 },
+      },
     }),
   );
   await page.goto('/crons/' + id);
+  await expect(page.getByText('Версия расписания 1')).toBeVisible();
+  await expect(page.getByText('Ошибка применения')).toBeVisible();
   await expect(page.getByText('Передайте администратору ревизии планировщика.')).toBeVisible();
   await expect(page.locator('a[href="/system"]')).toHaveCount(0);
+});
+
+test('@B06 правка скрывает сохранённые даты и игнорирует запоздалый ответ', async ({ page }) => {
+  await session(page, 'admin');
+  await page.route(api + '/' + id, (r) => r.fulfill({ headers, json: cron }));
+  const monday = '30 10 * * 1';
+  const daily = '45 18 * * *';
+  let release!: () => void;
+  const late = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route(api + '/preview', async (r) => {
+    const body = r.request().postDataJSON();
+    expect(r.request().headers()['x-csrf-token']).toBe('csrf');
+    if (body.cron === monday) await late;
+    else expect(body).toEqual({ cron: daily });
+    await r.fulfill({
+      json: { next_runs: body.cron === monday ? cron.next_runs : ['2026-03-30T15:45:00Z'] },
+    });
+  });
+  await page.goto('/crons/' + id);
+  await expect(page.locator('time')).toHaveCount(5);
+  const field = page.getByLabel('Выражение cron');
+  const sent = page.waitForRequest('**/crons/preview', { timeout: 5000 });
+  await field.fill(monday);
+  await sent;
+  await expect(page.locator('time')).toHaveCount(0);
+  await field.fill(daily);
+  await expect(page.locator('time')).toContainText('18:45');
+  release();
+  await expect(page.locator('time')).toHaveAttribute('datetime', '2026-03-30T15:45:00Z');
+  await field.fill('45 18 * *');
+  await expect(page.locator('time')).toHaveCount(0);
+});
+
+test('@B06 проверка до создания различает ошибки даты и запроса', async ({ page }) => {
+  await session(page, 'admin');
+  await page.route(api + '/preview', (r) =>
+    r.request().postDataJSON().cron === '0 8 31 2 *'
+      ? r.fulfill({
+          status: 422,
+          json: {
+            error: 'validation_failed',
+            fields: [{ path: '/cron', code: 'impossible_date' }],
+          },
+        })
+      : r.abort(),
+  );
+  await page.goto('/crons/new');
+  const field = page.getByLabel('Выражение cron');
+  await field.fill('0 8 31 2 *');
+  await expect(field).toHaveAccessibleDescription(/Измените день месяца или месяц/);
+  await page.context().setOffline(true);
+  await field.fill('0 8 29 2 *');
+  await expect(page.getByText(/Не удалось рассчитать/)).toBeVisible();
+  await expect(field).toHaveValue('0 8 29 2 *');
+});
+
+test('@B06 версия расписания не меняется при применении общей ревизии', async ({ page }) => {
+  await session(page, 'admin');
+  let reads = 0;
+  await page.route(api + '/' + id, (r) => {
+    const applied = ++reads > 2;
+    return r.fulfill({
+      headers,
+      json: {
+        ...cron,
+        scheduler: {
+          state: applied ? 'applied' : 'pending',
+          desired_revision: 5,
+          applied_revision: applied ? 5 : 4,
+        },
+      },
+    });
+  });
+  await page.goto('/crons/' + id);
+  const version = page.getByText('Версия расписания 1', { exact: true });
+  await expect(version).toBeVisible();
+  await expect(page.getByText('Ожидаем применения')).toBeVisible();
+  await expect(page.getByText(/Требуемая ревизия 5/)).toBeHidden();
+  await page.getByText('Ревизии планировщика').click();
+  await expect(page.getByText(/Требуемая ревизия 5.*Применена 5/)).toBeVisible();
+  await expect(page.getByText('Применено', { exact: true })).toBeVisible();
+  await expect(version).toBeVisible();
+});
+
+test('@B06 два одинаковых местных времени различимы по UTC, пустой ответ убирает оба', async ({
+  page,
+}) => {
+  await session(page, 'admin', 'Europe/Berlin');
+  await page.route(api + '/preview', (r) =>
+    r.fulfill({
+      json: {
+        next_runs:
+          r.request().postDataJSON().cron === '30 2 * * *'
+            ? ['2026-10-25T00:30:00Z', '2026-10-25T01:30:00Z']
+            : [],
+      },
+    }),
+  );
+  await page.goto('/crons/new');
+  const field = page.getByLabel('Выражение cron');
+  await field.fill('30 2 * * *');
+  await expect(page.locator('time')).toHaveText([/02:30.*UTC.*00:30/, /02:30.*UTC.*01:30/]);
+  await field.fill('30 3 * * *');
+  await expect(page.getByText('Нет ближайших срабатываний.')).toBeVisible();
+  await expect(page.locator('time')).toHaveCount(0);
 });

@@ -5,6 +5,7 @@ import {
   getCron,
   listCrons,
   pages,
+  previewCron,
   readError,
   saveCron,
   type Cron,
@@ -75,4 +76,11 @@ export async function removeCron(target: Target): Promise<SchedulerStatus | null
     applied_revision,
     state: applied_revision >= desired_revision ? 'applied' : 'pending',
   };
+}
+
+export async function previewSchedule(cron: string, signal: AbortSignal) {
+  const result = await previewCron({ body: { cron }, signal });
+  if (result.data) return { runs: result.data.next_runs };
+  if (result.response?.status === 422) return { failure: apiError(result) };
+  throw readError(result);
 }

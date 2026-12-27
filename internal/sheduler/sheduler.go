@@ -2,6 +2,7 @@ package sheduler
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"sync/atomic"
 	"time"
@@ -204,6 +205,11 @@ func (s *Sheduler) build(
 	next := cron.New(cron.WithLocation(s.location))
 	for _, unit := range units {
 		schedule, err := models.ParseCron(unit.Crontab)
+		if errors.Is(err, models.ErrImpossibleCronDate) {
+			// Старые записи без возможных тиков не должны останавливать остальные расписания.
+			continue
+		}
+
 		if err != nil {
 			return nil
 		}

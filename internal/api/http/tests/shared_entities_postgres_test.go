@@ -1158,3 +1158,90 @@ func TestPostgresSharedObjectPermissions(t *testing.T) {
 		chat,
 	)
 }
+
+func TestPostgresSharedEntitiesCronPreview(t *testing.T) {
+	t.Parallel()
+
+	const preview = "/crons/preview"
+
+	f := newSharedEntityFixture(t)
+	created := f.call(
+		t,
+		http.MethodPost,
+		"/crons",
+		`{"name":"daily","cron":"0 9 * * *","enabled":false}`,
+		"",
+		http.StatusCreated,
+	)
+	path := created.Header().Get(httplib.Location)
+	_, err := f.pool.Exec(
+		t.Context(),
+		"update crons set cron='0 8 31 2 *' where name='daily'",
+	)
+	require.NoError(t, err)
+
+	state := func() string {
+		t.Helper()
+
+		var data string
+
+		require.NoError(t, f.pool.QueryRow(t.Context(), `
+			select json_build_array((select json_agg(c order by id) from crons c),
+				(select row_to_json(s) from scheduler_state s))::text`).Scan(&data))
+
+		return data
+	}
+	before := state()
+
+	for _, resp := range []*httptest.ResponseRecorder{
+		f.call(t, http.MethodPost, preview, `{"cron":"0 8 31 2 *"}`, "", http.StatusUnprocessableEntity),
+		f.call(t, http.MethodPost, "/crons", `{"name":"bad","cron":"0 8 31 2 *","enabled":false}`, "", http.StatusUnprocessableEntity),
+		f.call(t, http.MethodPut, path, `{"name":"daily","cron":"0 8 31 2 *","enabled":true}`, created.Header().Get(httplib.HeaderETag), http.StatusUnprocessableEntity),
+	} {
+		require.Contains(t, resp.Body.String(), `"path":"/cron"`)
+		require.Contains(t, resp.Body.String(), `"code":"impossible_date"`)
+		require.Contains(t, resp.Body.String(), "день месяца или месяц")
+	}
+
+	f.call(
+		t,
+		http.MethodPost,
+		preview,
+		`{"cron":"@daily"}`,
+		"",
+		http.StatusUnprocessableEntity,
+	)
+	f.call(
+		t,
+		http.MethodPost,
+		preview,
+		`{"cron":"0 9 * * *","event_type":1}`,
+		"",
+		http.StatusBadRequest,
+	)
+	f.call(
+		t,
+		http.MethodPost,
+		preview,
+		`{"cron":"0 9 * * *","timezone":"UTC"}`,
+		"",
+		http.StatusBadRequest,
+	)
+
+	got := f.call(
+		t,
+		http.MethodPost,
+		preview,
+		`{"cron":"0 9 * * *"}`,
+		"",
+		http.StatusOK,
+	)
+
+	var result struct {
+		NextRuns []time.Time `json:"next_runs"`
+	}
+
+	require.NoError(t, json.Unmarshal(got.Body.Bytes(), &result))
+	assertCronNextRuns(t, result.NextRuns, 6)
+	require.Equal(t, before, state())
+}
