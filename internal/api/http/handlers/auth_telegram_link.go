@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"context"
 	"log/slog"
 	"net/http"
 	"regexp"
@@ -14,9 +15,13 @@ import (
 var telegramUsername = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_]{4,31}$`)
 
 // WithTelegramBotUsername задаёт имя бота из GetMe при сборке обработчика.
-func (h *AuthHandler) WithTelegramBotUsername(name string) *AuthHandler {
+func (h *AuthHandler) WithTelegramBotUsername(
+	name string,
+	current func(context.Context) bool,
+) *AuthHandler {
 	if telegramUsername.MatchString(name) {
 		h.botUsername = name
+		h.botCurrent = current
 	}
 
 	return h
@@ -56,8 +61,14 @@ func (h *AuthHandler) IssueTelegramLinkCode(
 		return
 	}
 
+	var username string
+
+	if h.botCurrent != nil && h.botCurrent(ctx) {
+		username = h.botUsername
+	}
+
 	respondJSON(w, r, h.log, http.StatusCreated, dto.TelegramLinkCode{
-		BotUsername: h.botUsername,
+		BotUsername: username,
 		Code:        code, ExpiresAt: expires.UTC().Format(dto.TimeLayout),
 	}, "write telegram link code response")
 }

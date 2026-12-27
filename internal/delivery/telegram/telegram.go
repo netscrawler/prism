@@ -284,6 +284,10 @@ func (ca *ChatAdaptor) do(
 	op string,
 	call func(context.Context) error,
 ) error {
+	if ca.bot == nil {
+		return errors.New("telegram integration disabled")
+	}
+
 	return retry.Do(
 		ctx,
 		ca.delays,

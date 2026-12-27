@@ -15,7 +15,6 @@ import (
 	"prism/internal/service"
 	"prism/internal/sheduler"
 	"prism/internal/store"
-	tgbot "prism/internal/tg_bot"
 
 	"go.uber.org/fx"
 )
@@ -39,8 +38,6 @@ var Module = fx.Options(
 	// dependents, so force their construction here to register their
 	// fx.Lifecycle hooks.
 	fx.Invoke(func(
-		*tgbot.Router,
-		*apihttp.Server,
 		*metrics.Server,
 		*sheduler.Sheduler,
 	) {
@@ -56,8 +53,27 @@ var Module = fx.Options(
 		snapshots store.RunSnapshots,
 		db *postgres.DB,
 		cleanups *cleanup.Scheduler,
+		bots botServices,
+		httpSrv *apihttp.Server,
 	) {
 		queries := sqlcgen.New(db.GetConn())
+
+		bots.Forum.Current = func(ctx context.Context) bool { return executor.OwnsLease(ctx, queries) }
+
+		var botJobs botWorkers
+
+		executor.SetDeliveryStartup(func(ctx context.Context) error {
+			var err error
+
+			botJobs, err = bots.prepare(ctx, db.GetConn())
+
+			return err
+		}, func(ctx context.Context) {
+			for i := range botJobs.discovery {
+				botJobs.discovery[i].syncPending(ctx)
+			}
+		})
+
 		prepare := orch.PrepareQueuedRun(
 			func(ctx context.Context, q *sqlcgen.Queries, run sqlcgen.Run) (runqueue.PreparedRun, error) {
 				return snapshots.Load(ctx, q, run, service.AuthorizeRunAuthor)
@@ -79,6 +95,7 @@ var Module = fx.Options(
 					func(ctx context.Context) {
 						var workers sync.WaitGroup
 
+						workers.Go(func() { botJobs.run(ctx) })
 						workers.Go(func() { deleter.Run(ctx) })
 						workers.Go(func() { cleanups.Run(ctx) })
 						scheduler.Run(ctx)
@@ -98,6 +115,14 @@ var Module = fx.Options(
 
 				return err
 			},
+		})
+		lc.Append(fx.Hook{
+			OnStart: func(context.Context) error {
+				httpSrv.Start()
+
+				return nil
+			},
+			OnStop: httpSrv.Shutdown,
 		})
 	}),
 )

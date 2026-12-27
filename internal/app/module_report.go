@@ -20,9 +20,6 @@ import (
 	"prism/internal/connection"
 	"prism/internal/db/sqlcgen"
 	"prism/internal/delivery"
-	"prism/internal/delivery/intent"
-	maxadp "prism/internal/delivery/max"
-	"prism/internal/delivery/telegram"
 	"prism/internal/export/browser"
 	"prism/internal/generator"
 	"prism/internal/models"
@@ -34,7 +31,6 @@ import (
 	reportsvc "prism/internal/service"
 	"prism/internal/sheduler"
 	reportstore "prism/internal/store"
-	"prism/internal/tg_bot/service"
 
 	"go.uber.org/fx"
 )
@@ -59,7 +55,6 @@ var reportPipelineModule = fx.Module("report_pipeline", fx.Provide(
 	),
 	newScriptStore,
 	newRunStore,
-	newRunAlerter,
 	newAlertProcessor,
 	newRunRecorder,
 	fx.Annotate(newDeleter, fx.ParamTags(``, `name:"delChan"`)),
@@ -119,16 +114,11 @@ func newCronStore(
 }
 
 func newRunSnapshots(
-	cfg *config.Config,
 	connections *connection.Source,
 	secrets *reportstore.SecretStore,
 	location *time.Location,
 ) reportstore.RunSnapshots {
 	return reportstore.RunSnapshots{
-		Bots: intent.BotBindings{
-			Telegram: cfg.TgBot.TelegramToken,
-			Max:      cfg.MaxBot.Token,
-		},
 		Connections: connections,
 		Secrets:     secrets,
 		Location:    location,
@@ -145,15 +135,6 @@ func newRunStore(rdb *postgres.DB, cfg *config.Config) *reportstore.RunStore {
 	return reportstore.NewRunStore(rdb.GetConn(), cfg.Runs.Retention)
 }
 
-// newRunAlerter создаёт Telegram-оповещатель об ошибках запусков.
-func newRunAlerter(
-	cfg *config.Config,
-	tg *telegram.ChatAdaptor,
-	notify *service.Notify,
-) runlog.Alerter {
-	return runlog.NewTgAlerter(cfg.Alerts, tg, notify)
-}
-
 func newAlertProcessor(
 	rdb *postgres.DB,
 	dispatcher *delivery.Dispatcher,
@@ -165,29 +146,27 @@ func newAlertProcessor(
 // newRunRecorder создаёт регистратор истории запусков.
 func newRunRecorder(
 	store *reportstore.RunStore,
-	alerter runlog.Alerter,
+	clients *deliveryClients,
 	alerts *alert.Processor,
 	log *slog.Logger,
 ) *runlog.Recorder {
-	return runlog.New(store, alerter, alerts.Process, log)
+	return runlog.New(store, clients, alerts.Process, log)
 }
 
 // newDeleter создаёт обработчик удаления отправленных сообщений.
 func newDeleter(
 	rdb *postgres.DB,
 	delChan chan models.Event,
-	tg *telegram.ChatAdaptor,
-	maxAdp *maxadp.Adaptor,
-	alerter runlog.Alerter,
+	clients *deliveryClients,
 	location *time.Location,
 	log *slog.Logger,
 ) *orchestrator.Deleter {
 	return orchestrator.NewDeleter(
 		rdb.GetConn(),
 		delChan,
-		tg,
-		maxAdp,
-		alerter,
+		clients.tg,
+		clients.max,
+		clients,
 		location,
 		log,
 	)

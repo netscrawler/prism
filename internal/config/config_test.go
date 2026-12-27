@@ -32,7 +32,11 @@ func fullSecretsConfig() config.Config {
 			Password: "db-pass-1",
 			DSN:      "postgres://u:dsn-pass-2@h/db",
 		},
-		TgBot:  tgbot.Config{TelegramToken: "tg-token-3"},
+		TgBot: tgbot.Config{
+			TelegramToken: "tg-token-3",
+			Proxy:         "http://user:hidden-pass@proxy",
+			APIProxy:      "https://url.test/private-path",
+		},
 		MaxBot: maxbot.Config{Token: "max-token-4"},
 		SMTP:   smtp.Config{Password: "smtp-pass-5"},
 		SMB:    smb.Config{Password: "smb-pass-6"},
@@ -50,6 +54,7 @@ var allSecrets = []string{
 	"tg-token-3",
 	"max-token-4",
 	"smtp-pass-5",
+	"hidden-pass", "private-path",
 	"smb-pass-6",
 	"secrets-key-14",
 }
@@ -535,11 +540,6 @@ func TestValidate(t *testing.T) {
 	}{
 		{name: "минимальный конфиг", mutate: func(*config.Config) {}},
 		{
-			name:    "нет токена telegram",
-			mutate:  func(c *config.Config) { c.TgBot.TelegramToken = "" },
-			wantErr: []string{"telegram.telegram_token: not set"},
-		},
-		{
 			name:   "нет полей database",
 			mutate: func(c *config.Config) { c.Database = postgres.Config{} },
 			wantErr: []string{
@@ -553,16 +553,12 @@ func TestValidate(t *testing.T) {
 			mutate: func(c *config.Config) {
 				c.SMTP.Host = "smtp"
 				c.SMB.Active = true
+				c.MaxBot.Enabled = true
 			},
 		},
 		{
 			name:   "smb выключен с мусором",
 			mutate: func(c *config.Config) { c.SMB = smb.Config{Address: "a"} },
-		},
-		{
-			name:    "max включён без токена",
-			mutate:  func(c *config.Config) { c.MaxBot.Enabled = true },
-			wantErr: []string{"max.max_token"},
 		},
 		{
 			name:    "secrets key 16 байт",
@@ -594,10 +590,10 @@ func TestValidate(t *testing.T) {
 		{
 			name: "две ошибки разом",
 			mutate: func(c *config.Config) {
-				c.TgBot.TelegramToken = ""
-				c.MaxBot.Enabled = true
+				c.Web.Enabled = true
+				c.Web.TrustedProxies = []string{"bad"}
 			},
-			wantErr: []string{"telegram.telegram_token", "max.max_token"},
+			wantErr: []string{"web.public_origin", "web.trusted_proxies"},
 		},
 	}
 
@@ -639,12 +635,24 @@ func TestLoadLDAPConfig(t *testing.T) {
 }
 
 func TestLegacyIntegrationImportSources(t *testing.T) {
+	t.Setenv("PRISM_TELEGRAM_TOKEN", "old-tg")
+	t.Setenv("PRISM_PROXY", "http://secret:private-auth@proxy:8080")
+	t.Setenv("PRISM_MAX_ENABLED", "true")
+	t.Setenv("PRISM_MAX_TOKEN", "old-max")
+	t.Setenv("PRISM_ALERTS_CHAT_ID", "-98")
+	t.Setenv("PRISM_ALERTS_THREAD_ID", "25")
 	t.Setenv("PRISM_SMTP_SERV", "relay.example.test")
 	t.Setenv("PRISM_SMTP_PASSWORD", "mail-secret")
 	t.Setenv("PRISM_SMB_ACTIVE", "true")
 	t.Setenv("PRISM_SMB_PASSWORD", "share-secret")
 
 	cfg := loadYAML(t, `
+telegram:
+  api_proxy: https://telegram.test
+  bot_poll: 13s
+max:
+  api_proxy: https://max.test
+  bot_poll: 21s
 smtp:
   host: old.example.test
   email: sender@example.test
@@ -654,6 +662,16 @@ smb:
   user: reports
   share: daily
 `)
+	require.Equal(t, "https://telegram.test", cfg.TgBot.APIProxy.Value())
+	require.Equal(t, "old-tg", cfg.TgBot.TelegramToken.Value())
+	require.Equal(t, "13s", cfg.TgBot.BotPoll.String())
+	require.Equal(t, "***", secret.Redact("private-auth"))
+	require.Equal(t, "https://max.test", cfg.MaxBot.APIProxy.Value())
+	require.Equal(t, "old-max", cfg.MaxBot.Token.Value())
+	require.True(t, cfg.MaxBot.Enabled)
+	require.Equal(t, "21s", cfg.MaxBot.BotPoll.String())
+	require.Equal(t, int64(-98), cfg.Alerts.ChatID)
+	require.Equal(t, 25, cfg.Alerts.ThreadID)
 	require.Equal(t, "relay.example.test", cfg.SMTP.Host)
 	require.Equal(t, "mail-secret", cfg.SMTP.Password.Value())
 	require.True(t, cfg.SMB.Active)

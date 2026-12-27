@@ -40,6 +40,16 @@ func newAuthCall(
 ) func(authClient, string, string, string, int) *httptest.ResponseRecorder {
 	t.Helper()
 
+	return newAuthCallWithIntegrations(t, pool, integration.New(pool, nil))
+}
+
+func newAuthCallWithIntegrations(
+	t *testing.T,
+	pool *pgxpool.Pool,
+	settings *integration.Service,
+) func(authClient, string, string, string, int) *httptest.ResponseRecorder {
+	t.Helper()
+
 	const (
 		authTestOrigin = "https://cabinet.example"
 		maxBody        = 1024
@@ -51,11 +61,7 @@ func newAuthCall(
 	deps.SystemStatus = handlers.SystemStatus(
 		status.New(pool, "test", nil, func() bool { return true }, nil), log,
 	)
-	deps.Integrations = handlers.Integrations(
-		integration.New(pool, nil),
-		maxBody,
-		log,
-	)
+	deps.Integrations = handlers.Integrations(settings, maxBody, log)
 	deps.Groups = handlers.NewGroupsHandler(auth.NewGroups(pool), maxBody, log)
 	deps.Sessions = auth.NewSessions(pool)
 	deps.Users = handlers.NewUsersHandler(

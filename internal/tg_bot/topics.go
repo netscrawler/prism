@@ -15,13 +15,20 @@ import (
 )
 
 // TopicBot проверяет форум и создаёт темы через настроенного бота Prism.
-type TopicBot struct{ Bot *telego.Bot }
+type TopicBot struct {
+	Bot     *telego.Bot
+	Current func(context.Context) bool
+}
 
 // CheckForum возвращает причину запрета или пустую строку при наличии прав.
 func (b TopicBot) CheckForum(
 	ctx context.Context,
 	chatID int64,
 ) (string, error) {
+	if b.Bot == nil || !b.Current(ctx) {
+		return "bot_forbidden", nil
+	}
+
 	chat := telego.ChatID{ID: chatID}
 
 	info, err := b.Bot.GetChat(ctx, &telego.GetChatParams{ChatID: chat})
@@ -65,6 +72,10 @@ func (b TopicBot) CreateTopic(
 	chatID int64,
 	name string,
 ) (int32, error) {
+	if b.Bot == nil || !b.Current(ctx) {
+		return 0, shareddelivery.ErrTopicRejected
+	}
+
 	topic, err := b.Bot.CreateForumTopic(
 		ctx,
 		&telego.CreateForumTopicParams{
@@ -83,7 +94,7 @@ func (b TopicBot) CreateTopic(
 		return 0, err
 	}
 
-	if topic == nil || topic.MessageThreadID <= 0 ||
+	if !b.Current(ctx) || topic == nil || topic.MessageThreadID <= 0 ||
 		topic.MessageThreadID > math.MaxInt32 {
 		return 0, errors.New("unexpected telegram thread id")
 	}

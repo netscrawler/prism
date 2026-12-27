@@ -14,8 +14,10 @@ import (
 // Updates подтверждает события участия и тем только после записи, остальные передаёт маршрутизатору.
 type Updates struct {
 	Bot        *telego.Bot
+	BotPoll    time.Duration
 	Commands   chan<- telego.Update
 	ApplyTopic applyTopic
+	Check      func(context.Context) error
 	offset     int
 	expected   int
 }
@@ -25,12 +27,15 @@ func (u *Updates) Poll(
 	ctx context.Context,
 	save func(shareddelivery.ChatEvent) error,
 ) error {
-	req, cancel := context.WithTimeout(ctx, 30*time.Second)
+	req, cancel := context.WithTimeout(
+		ctx,
+		max(30*time.Second, u.BotPoll+10*time.Second),
+	)
 	defer cancel()
 
 	updates, err := u.Bot.GetUpdates(req, &telego.GetUpdatesParams{
 		Offset:  u.offset,
-		Timeout: 8,
+		Timeout: int(u.BotPoll / time.Second),
 		AllowedUpdates: []string{
 			telego.MessageUpdates,
 			telego.CallbackQueryUpdates,
@@ -56,6 +61,12 @@ func (u *Updates) Poll(
 			u.offset, u.expected = update.UpdateID, update.UpdateID
 
 			return errors.New("gap in telegram updates")
+		}
+
+		if u.Check != nil {
+			if err := u.Check(ctx); err != nil {
+				return err
+			}
 		}
 
 		topic, isTopic := serviceTopic(update)

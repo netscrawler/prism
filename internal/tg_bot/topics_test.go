@@ -101,7 +101,10 @@ func TestTopicBot(t *testing.T) {
 	)
 	require.NoError(t, err)
 
-	client := TopicBot{Bot: bot}
+	client := TopicBot{
+		Bot:     bot,
+		Current: func(context.Context) bool { return true },
+	}
 	check := func(want string) {
 		t.Helper()
 
@@ -130,6 +133,14 @@ func TestTopicBot(t *testing.T) {
 
 	_, err = client.CreateTopic(t.Context(), -123, "Общий отчёт")
 	require.ErrorIs(t, err, shareddelivery.ErrTopicRejected)
+
+	client.Current = func(context.Context) bool { return false }
+
+	check("bot_forbidden")
+
+	_, err = client.CreateTopic(t.Context(), -123, "Общий отчёт")
+	require.ErrorIs(t, err, shareddelivery.ErrTopicRejected)
+	require.Equal(t, 3, calls)
 }
 
 func TestTopicUpdates(t *testing.T) {

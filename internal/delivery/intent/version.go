@@ -10,20 +10,19 @@ import (
 
 	"prism/internal/db/sqlcgen"
 	"prism/internal/models"
-	"prism/internal/pkg/secret"
 
 	"github.com/jackc/pgx/v5"
 )
 
-// BotBindings остаются в памяти процесса, в снимок попадают только метки.
+// BotBindings учитывает ID действующих ботов при подтверждении состава получателей.
+// У уже принятой отправки фиксируется только адрес.
 type BotBindings struct {
-	Telegram, Max secret.String
+	Telegram, Max string
 }
 
-// Destinations связывает принятые назначения с действующими ботами исполнителя.
+// Destinations хранит метки принятых назначений.
 type Destinations struct {
 	Stamps map[int32]string
-	Bots   BotBindings
 }
 
 type address struct {
@@ -55,20 +54,26 @@ func (b BotBindings) stamp(key []byte, a address) (string, error) {
 		return "", err
 	}
 
-	var token secret.String
+	var botID string
 
 	switch a.Channel {
 	case models.TelegramRecipient:
-		token = b.Telegram
+		botID = b.Telegram
 	case models.MaxRecipient:
-		token = b.Max
+		botID = b.Max
 	}
 
-	if _, err := mac.Write([]byte(token.Value())); err != nil {
+	if _, err := mac.Write([]byte(botID)); err != nil {
 		return "", err
 	}
 
-	return hex.EncodeToString(mac.Sum(nil)), nil
+	stamp := hex.EncodeToString(mac.Sum(nil))
+	if a.Channel == models.TelegramRecipient ||
+		a.Channel == models.MaxRecipient {
+		return "chat:" + stamp, nil
+	}
+
+	return stamp, nil
 }
 
 // Stamp фиксирует адрес без шаблона, статуса участия и разрешения рассылки.
@@ -127,17 +132,32 @@ func (d *Destinations) check(
 		live.Topic = new(int(*row.ThreadID))
 	}
 
-	current, err := d.Bots.stamp(row.Secret, live)
+	bots := BotBindings{}
+
+	current, err := bots.stamp(row.Secret, live)
 	if err != nil {
 		return err
 	}
 
-	actual, err := d.Bots.Stamp(row.Secret, *id, r)
+	actual, err := bots.Stamp(row.Secret, *id, r)
 	if err != nil {
 		return err
 	}
 
-	if current != d.Stamps[*id] || actual != current {
+	if actual != current {
+		return errChanged
+	}
+
+	// До 037 метка включала старый токен. Для этих чатов сверяем адрес снимка с живым.
+	saved := d.Stamps[*id]
+	if (r.Type == models.TelegramRecipient || r.Type == models.MaxRecipient) &&
+		len(saved) == sha256.Size*2 {
+		if _, err := hex.DecodeString(saved); err == nil {
+			return nil
+		}
+	}
+
+	if current != saved {
 		return errChanged
 	}
 

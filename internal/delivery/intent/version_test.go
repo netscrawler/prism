@@ -2,6 +2,7 @@ package intent
 
 import (
 	"context"
+	"strings"
 	"testing"
 
 	"prism/internal/db/sqlcgen"
@@ -113,4 +114,59 @@ func TestPostgresMissingDestinationStamp(t *testing.T) {
 			Scan(&state),
 	)
 	require.Equal(t, "failed", state)
+}
+
+func TestPostgresQueuedChatAfterBotReplacement(t *testing.T) {
+	pool := testpostgres.NewPool(t, "../../../migrations/init.sql")
+	ctx := t.Context()
+	_, err := pool.Exec(
+		ctx,
+		`insert into chats(public_id,chat_id,type,ch_type,membership)
+ values ('00000000-0000-0000-0000-000000000001',42,'group','tg','member');
+ insert into recipients(public_id,name,chat_id,type)
+ select '00000000-0000-0000-0000-000000000002','team',id,'tg' from chats;
+ insert into integration_settings(channel,active) values ('telegram','{"enabled":true,"bot_id":"101"}')`,
+	)
+	require.NoError(t, err)
+
+	q := sqlcgen.New(pool)
+	key, err := q.InitDeliveryVersionKey(ctx, make([]byte, 32))
+	require.NoError(t, err)
+
+	var id int32
+
+	require.NoError(
+		t,
+		pool.QueryRow(ctx, "select id from recipients").Scan(&id),
+	)
+
+	chat := models.Recipient{
+		Type: models.TelegramRecipient,
+		Chat: &models.Chat{ChatID: 42},
+	}
+	stamp, err := BotBindings{}.Stamp(key, id, chat)
+	require.NoError(t, err)
+
+	dest := Destinations{Stamps: map[int32]string{id: stamp}}
+
+	_, err = pool.Exec(
+		ctx,
+		`update integration_settings set active='{"enabled":true,"bot_id":"102"}'`,
+	)
+	require.NoError(t, err)
+	require.NoError(t, dest.check(ctx, q, &id, chat))
+
+	legacy := Destinations{
+		Stamps: map[int32]string{id: strings.Repeat("a", 64)},
+	}
+	require.NoError(t, legacy.check(ctx, q, &id, chat))
+
+	_, err = pool.Exec(ctx, "update chats set chat_id=43")
+	require.NoError(t, err)
+	require.ErrorIs(t, dest.check(ctx, q, &id, chat), errChanged)
+
+	require.ErrorIs(t, legacy.check(ctx, q, &id, chat), errChanged)
+
+	chat.Chat.ChatID = 43
+	require.ErrorIs(t, dest.check(ctx, q, &id, chat), errChanged)
 }

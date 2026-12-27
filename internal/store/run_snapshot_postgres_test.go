@@ -165,7 +165,12 @@ func TestPostgresQueuedRunSnapshotAcrossMidnight(t *testing.T) {
 	pool, queue, snapshots, reportID := queuedReport(t)
 	ctx := t.Context()
 
-	snapshots.Bots.Telegram = "sensitive-bot-token"
+	_, err := pool.Exec(
+		ctx,
+		`insert into integration_settings(channel,active) values
+    ('telegram','{"enabled":true,"bot_id":"101","ciphertext":"sensitive-bot-token"}')`,
+	)
+	require.NoError(t, err)
 
 	queued := enqueueSnapshotCron(t, pool, queue, snapshots)
 	require.NotContains(t, string(queued), "sensitive-bot-token")
@@ -180,12 +185,16 @@ func TestPostgresQueuedRunSnapshotAcrossMidnight(t *testing.T) {
 	summary, err := snapshots.DeliveryVersion(ctx, sqlcgen.New(pool), report)
 	require.NoError(t, err)
 
-	other := store.RunSnapshots{Bots: snapshots.Bots}
+	other := store.RunSnapshots{}
 	same, err := other.DeliveryVersion(ctx, sqlcgen.New(pool), report)
 	require.NoError(t, err)
 	require.Equal(t, summary, same)
 
-	other.Bots.Telegram = "rotated"
+	_, err = pool.Exec(
+		ctx,
+		`update integration_settings set active='{"enabled":true,"bot_id":"102"}'`,
+	)
+	require.NoError(t, err)
 
 	changed, err := other.DeliveryVersion(ctx, sqlcgen.New(pool), report)
 	require.NoError(t, err)

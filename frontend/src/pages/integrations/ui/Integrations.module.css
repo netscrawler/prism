@@ -1,7 +1,7 @@
 .channels {
   display: flex;
   flex-wrap: wrap;
-  gap: 16px;
+  gap: 0 16px;
   border-bottom: 1px solid var(--rule);
 }
 .channels a {
@@ -30,7 +30,13 @@
   grid-column: 1 / -1;
 }
 @media (max-width: 560px) {
-  .grid[data-channel='smb'] {
+  .channels {
+    column-gap: 8px;
+  }
+  .channels a {
+    min-height: 44px;
+  }
+  .grid:not([data-channel='smtp']) {
     grid-template-columns: minmax(0, 1fr);
   }
 }

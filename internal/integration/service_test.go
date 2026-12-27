@@ -62,13 +62,13 @@ func TestPostgresSettings(t *testing.T) {
 
 		return nil
 	}
-	_, err = New(pool, nil).Startup(ctx, mail, share, open)
+	_, err = New(pool, nil).Startup(ctx, mail, share, open, &Bots{})
 	require.ErrorIs(t, err, ErrKey)
 
 	bad := share
 
 	bad.User = ""
-	_, err = s.Startup(ctx, mail, bad, open)
+	_, err = s.Startup(ctx, mail, bad, open, &Bots{})
 	require.ErrorIs(t, err, ErrInvalid)
 
 	var count int
@@ -80,7 +80,7 @@ func TestPostgresSettings(t *testing.T) {
 	)
 	require.Zero(t, count)
 
-	applied, err := s.Startup(ctx, mail, share, open)
+	applied, err := s.Startup(ctx, mail, share, open, &Bots{})
 	require.NoError(t, err)
 	require.Equal(t, mail, applied)
 	require.Equal(t, share, opened)
@@ -141,7 +141,7 @@ func TestPostgresSettings(t *testing.T) {
 	require.NotContains(t, stored, "secret")
 	require.Contains(t, stored, "integration.update")
 
-	applied, err = New(pool, nil).Startup(ctx, mail, share, open)
+	applied, err = New(pool, nil).Startup(ctx, mail, share, open, &Bots{})
 	require.NoError(t, err)
 	require.Empty(t, applied)
 
@@ -150,7 +150,13 @@ func TestPostgresSettings(t *testing.T) {
 	require.Equal(t, "key_unavailable", failed.ErrorCode)
 	require.Equal(t, next.Pending, failed.Pending)
 
-	applied, err = s.Startup(ctx, smtp.Config{Host: "incomplete"}, bad, open)
+	applied, err = s.Startup(
+		ctx,
+		smtp.Config{Host: "incomplete"},
+		bad,
+		open,
+		&Bots{},
+	)
 	require.NoError(t, err)
 	require.Equal(t, input.Host, applied.Host)
 	require.Equal(t, input.Password, applied.Password.Value())
@@ -160,6 +166,10 @@ func TestPostgresSettings(t *testing.T) {
 	require.Empty(t, current.ErrorCode)
 	require.Nil(t, current.Pending)
 
+	repeated, restartErr := s.Startup(ctx, mail, share, open, &Bots{})
+	require.NoError(t, restartErr)
+	require.Equal(t, applied, repeated)
+
 	stale, err = s.Check(ctx, "smtp", next.Revision, input)
 	require.ErrorIs(t, err, ErrConflict)
 	require.Equal(t, current.Revision, stale.Revision)
@@ -167,7 +177,7 @@ func TestPostgresSettings(t *testing.T) {
 	_, err = s.Save(ctx, "smtp", current.Revision, Input{Enabled: new(false)})
 	require.NoError(t, err)
 
-	applied, err = s.Startup(ctx, mail, share, open)
+	applied, err = s.Startup(ctx, mail, share, open, &Bots{})
 	require.NoError(t, err)
 	require.Empty(t, applied)
 
@@ -178,7 +188,7 @@ func TestPostgresSettings(t *testing.T) {
 	require.NoError(t, err)
 
 	opened = smb.Config{}
-	_, err = s.Startup(ctx, mail, share, open)
+	_, err = s.Startup(ctx, mail, share, open, &Bots{})
 	require.NoError(t, err)
 	require.Empty(t, opened)
 
@@ -200,7 +210,7 @@ func TestPostgresConcurrentSaveAndRecovery(t *testing.T) {
 
 	s := New(pool, key)
 
-	_, err = s.Startup(ctx, smtp.Config{}, smb.Config{}, nil)
+	_, err = s.Startup(ctx, smtp.Config{}, smb.Config{}, nil, &Bots{})
 	require.NoError(t, err)
 
 	input := Input{
@@ -237,6 +247,7 @@ func TestPostgresConcurrentSaveAndRecovery(t *testing.T) {
 
 			return errors.New("private reason")
 		},
+		&Bots{},
 	)
 	require.NoError(t, err)
 
@@ -261,6 +272,7 @@ func TestPostgresConcurrentSaveAndRecovery(t *testing.T) {
 
 			return nil
 		},
+		&Bots{},
 	)
 	require.NoError(t, err)
 
@@ -269,6 +281,39 @@ func TestPostgresConcurrentSaveAndRecovery(t *testing.T) {
 	require.Empty(t, active.ErrorCode)
 	require.Nil(t, active.Pending)
 	require.Equal(t, pending.Pending, active.Active)
+
+	var opened smb.Config
+
+	_, err = s.Startup(
+		ctx,
+		smtp.Config{},
+		smb.Config{},
+		func(c smb.Config) error {
+			opened = c
+
+			return nil
+		},
+		&Bots{},
+	)
+	require.NoError(t, err)
+	require.Equal(t, input.Share, opened.Share)
+
+	off := Input{Enabled: new(false)}
+
+	_, err = s.Check(ctx, "smb", active.Revision, off)
+	require.NoError(t, err)
+
+	disabled, err := s.Save(ctx, "smb", active.Revision, off)
+	require.NoError(t, err)
+	require.True(t, disabled.Active.Enabled)
+	require.False(t, disabled.Pending.Enabled)
+
+	_, err = s.Startup(ctx, smtp.Config{}, opened, func(smb.Config) error {
+		t.Fatal("disabled SMB must not reconnect")
+
+		return nil
+	}, &Bots{})
+	require.NoError(t, err)
 }
 
 func TestPostgresAuditFailureRollsBackSave(t *testing.T) {
@@ -278,7 +323,7 @@ func TestPostgresAuditFailureRollsBackSave(t *testing.T) {
 	)
 	pool := testpostgres.NewPool(t, "../../migrations/init.sql")
 	s := New(pool, nil)
-	_, err := s.Startup(ctx, smtp.Config{}, smb.Config{}, nil)
+	_, err := s.Startup(ctx, smtp.Config{}, smb.Config{}, nil, &Bots{})
 	require.NoError(t, err)
 
 	off := Input{Enabled: new(false)}

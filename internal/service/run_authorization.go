@@ -62,8 +62,29 @@ func AuthorizeRunAuthor(
 		return err
 	}
 
-	if !auth.HasPerm(author, perm) ||
-		chatID != nil && (telegramID == nil || *telegramID != *chatID) {
+	if !auth.HasPerm(author, perm) {
+		return models.ErrNotFound
+	}
+
+	if chatID == nil || telegramID != nil && *telegramID == *chatID {
+		return nil
+	}
+
+	if telegramID != nil {
+		return models.ErrNotFound
+	}
+
+	allowed, err := q.QueuedBeforeTelegramReset(
+		ctx,
+		sqlcgen.QueuedBeforeTelegramResetParams{
+			RunID: run.ID, AuthorID: run.AuthorID, ChatID: *chatID,
+		},
+	)
+	if err != nil {
+		return err
+	}
+
+	if !allowed {
 		return models.ErrNotFound
 	}
 

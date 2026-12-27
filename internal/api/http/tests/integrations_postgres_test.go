@@ -4,6 +4,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"net/http"
+	"net/http/httptest"
 	"testing"
 
 	"prism/internal/api/http/dto"
@@ -42,7 +43,7 @@ func TestPostgresIntegrations(t *testing.T) {
 		Address:  "server:445",
 		Share:    "files",
 		Password: password,
-	}, func(smb.Config) error { return nil })
+	}, func(smb.Config) error { return nil }, &integration.Bots{})
 	require.NoError(t, err)
 
 	call := newAuthCall(t, pool)
@@ -201,4 +202,175 @@ func TestPostgresIntegrations(t *testing.T) {
 	require.Contains(t, events, "integration.update")
 	require.Contains(t, events, "integration.check")
 	require.NotContains(t, events, password)
+}
+
+func TestPostgresBotIntegrations(t *testing.T) {
+	t.Parallel()
+
+	const (
+		path  = "/api/v1/integrations/telegram"
+		token = "1234567890:aaaabbbbaaaabbbbaaaabbbbaaaabbbbccc"
+	)
+
+	ctx := t.Context()
+	pool := testpostgres.NewPool(t, testMigrations)
+	key, err := secret.NewCipher(
+		base64.StdEncoding.EncodeToString(make([]byte, 32)),
+	)
+	require.NoError(t, err)
+
+	settings := integration.New(pool, key)
+
+	_, err = settings.Startup(
+		ctx,
+		smtp.Config{},
+		smb.Config{},
+		nil,
+		&integration.Bots{},
+	)
+	require.NoError(t, err)
+
+	call := newAuthCallWithIntegrations(t, pool, settings)
+	client := func(login, role, perms string) authClient {
+		t.Helper()
+
+		id := uuid.New()
+		_, err := pool.Exec(
+			ctx,
+			`insert into accounts(id,login,source,role,permissions,password_hash)
+			values ($1,$2,'local',$3,$4::text[],'unused')`,
+			id,
+			login,
+			role,
+			perms,
+		)
+		require.NoError(t, err)
+
+		actor := audit.WithActor(
+			ctx,
+			audit.Actor{ID: id, Login: login, Method: audit.MethodSession},
+		)
+		tok, err := auth.NewSessions(pool).CreateToken(actor, id, "test", 1)
+		require.NoError(t, err)
+
+		return authClient{bearer: tok.Token}
+	}
+
+	first := client("first", "admin", "{}")
+	second := client("second", "admin", "{}")
+	editor := client("editor", "editor", "{manage_delivery}")
+
+	for _, url := range []string{path, "/api/v1/integrations/max"} {
+		for _, admin := range []*authClient{&first, &second} {
+			get := call(*admin, http.MethodGet, url, "", http.StatusOK)
+
+			admin.etag = get.Header().Get(httplib.HeaderETag)
+			call(
+				*admin,
+				http.MethodPost,
+				url+"/check",
+				`{"enabled":false}`,
+				http.StatusNoContent,
+			)
+		}
+
+		editor.etag = first.etag
+		call(editor, http.MethodGet, url, "", http.StatusForbidden)
+		call(
+			editor,
+			http.MethodPost,
+			url+"/check",
+			`{"enabled":false}`,
+			http.StatusForbidden,
+		)
+		call(
+			editor,
+			http.MethodPut,
+			url,
+			`{"enabled":false}`,
+			http.StatusForbidden,
+		)
+	}
+
+	api := httptest.NewServer(
+		http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+
+			_, _ = w.Write(
+				[]byte(
+					`{"ok":true,"result":{"id":1234567890,"is_bot":true,"username":"prism_bot","first_name":"Prism"}}`,
+				),
+			)
+		}),
+	)
+	defer api.Close()
+
+	first.etag = call(
+		first,
+		http.MethodGet,
+		path,
+		"",
+		http.StatusOK,
+	).Header().
+		Get(httplib.HeaderETag)
+	second.etag = first.etag
+
+	input := `{"enabled":true,"api_proxy":"` + api.URL + `","token":`
+
+	for _, invalid := range []string{"null", `""`, "123"} {
+		call(
+			first,
+			http.MethodPost,
+			path+"/check",
+			input+invalid+"}",
+			http.StatusUnprocessableEntity,
+		)
+	}
+
+	input += `"` + token + `"`
+
+	check := call(
+		first,
+		http.MethodPost,
+		path+"/check",
+		input+"}",
+		http.StatusOK,
+	)
+	validateOpenAPIResponse(
+		t,
+		"POST /api/v1/integrations/{channel}/check",
+		check,
+	)
+	require.Contains(t, check.Body.String(), `"bot_id":"1234567890"`)
+	require.Contains(t, check.Body.String(), `"bot_username":"prism_bot"`)
+	require.NotContains(t, check.Body.String(), token)
+
+	call(
+		second,
+		http.MethodPut,
+		path,
+		input+"}",
+		http.StatusUnprocessableEntity,
+	)
+
+	saved := call(
+		second,
+		http.MethodPut,
+		path,
+		input+`,"bot_id":"1234567890"}`,
+		http.StatusOK,
+	)
+	validateOpenAPIResponse(t, "PUT /api/v1/integrations/{channel}", saved)
+	require.NotContains(t, saved.Body.String(), token)
+	require.Contains(t, saved.Body.String(), `"has_token":true`)
+	call(first, http.MethodPut, path, `{"enabled":false}`, http.StatusConflict)
+
+	var events string
+
+	require.NoError(
+		t,
+		pool.QueryRow(ctx, `select string_agg(row_to_json(a)::text,'') from audit_events a where object_type='integration'`).
+			Scan(&events),
+	)
+	require.NotContains(t, events, token)
 }

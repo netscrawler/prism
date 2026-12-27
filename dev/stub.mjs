@@ -59,7 +59,12 @@ createServer(async (req, res) => {
   const path = req.url.split('?')[0];
   let result = data.get(path);
   if (path.endsWith('/getMe')) {
-    result = { ok: true, result: { id: 1234567890, is_bot: true, first_name: 'Prism' } };
+    result = { ok: true, result: { id: 1234567890, is_bot: true, first_name: 'Prism', username: 'Prism_dev_bot' } };
+  } else if (path === '/me') {
+    result = { user_id: 123456789, is_bot: true, first_name: 'Prism', username: 'Prism_max_bot' };
+  } else if (path === '/updates') {
+    await sleep(2000);
+    result = { updates: [], marker: 0 };
   } else if (path.endsWith('/getUpdates')) {
     await sleep(2000);
     result = { ok: true, result: [] };

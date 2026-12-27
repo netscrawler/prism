@@ -1398,7 +1398,7 @@ paths:
     get:
       operationId: getIntegration
       summary: Действующие и ожидающие настройки канала
-      description: Только admin. Пароль не возвращается.
+      description: Только admin. Пароли, токены и реквизиты прокси не возвращаются.
       security:
         - cookieAuth: []
         - bearerAuth: []
@@ -1420,7 +1420,7 @@ paths:
     put:
       operationId: updateIntegration
       summary: Проверить и сохранить настройки до перезапуска
-      description: Только admin. Повторно проверяет переданные настройки. Отключение не требует подключения.
+      description: Только admin. Повторно проверяет переданные настройки. Для включённого бота обязателен bot_id из проверки. Отключение не требует подключения.
       security:
         - cookieAuth: []
           csrfToken: []
@@ -1460,7 +1460,7 @@ paths:
     post:
       operationId: checkIntegration
       summary: Проверить настройки без сохранения
-      description: Только admin. Не отправляет письма и не записывает файлы.
+      description: Только admin. Не отправляет сообщения, не получает события и не записывает файлы.
       security:
         - cookieAuth: []
           csrfToken: []
@@ -1470,8 +1470,14 @@ paths:
       requestBody:
         $ref: "#/components/requestBodies/Integration"
       responses:
+        "200":
+          description: Проверенные настройки включённого бота, включая подтверждённый bot_id
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/IntegrationSettings"
         "204":
-          description: Проверка пройдена
+          description: Проверка SMTP, SMB или отключения пройдена
         "400":
           $ref: "#/components/responses/BadRequest"
         "401":
@@ -6235,7 +6241,7 @@ components:
       name: channel
       in: path
       required: true
-      schema: {type: string, enum: [smtp, smb]}
+      schema: {type: string, enum: [smtp, smb, telegram, max]}
     IdempotencyKey:
       name: Idempotency-Key
       in: header
@@ -7454,8 +7460,12 @@ components:
     IntegrationInput:
       description: >-
         Для отключения передайте только enabled=false. При включении SMTP нужны host, port и email,
-        для SMB — address с портом, user, share и необязательный domain. Пароль можно пропустить
-        только при сохранении назначения ожидающей версии или действующей, если ожидающей нет.
+        для SMB — address с портом, user, share и необязательный domain. Для Telegram и MAX
+        укажите token, при необходимости api_proxy и bot_poll (1s–60s, по умолчанию 30s).
+        Только для Telegram доступны proxy, chat_id служебных уведомлений и thread_id в этом чате.
+        Пароль или токен можно пропустить только при сохранении назначения ожидающей версии
+        или действующей, если ожидающей нет. При записи включённого бота передайте bot_id из проверки.
+        С новым токеном передавайте полные URL заново, включая путь API Telegram и реквизиты прокси.
       type: object
       additionalProperties: false
       required: [enabled]
@@ -7469,6 +7479,13 @@ components:
         domain: {type: string}
         share: {type: string}
         password: {type: string, minLength: 1, writeOnly: true}
+        token: {type: string, minLength: 1, writeOnly: true}
+        api_proxy: {type: string}
+        proxy: {type: string}
+        bot_poll: {type: string}
+        chat_id: {type: string}
+        thread_id: {type: integer, minimum: 0, maximum: 2147483647}
+        bot_id: {type: string, pattern: '^[1-9][0-9]*$'}
     IntegrationSettings:
       type: object
       additionalProperties: false
@@ -7483,6 +7500,14 @@ components:
         domain: {type: string}
         share: {type: string}
         has_password: {type: boolean}
+        has_token: {type: boolean}
+        api_proxy: {type: string, description: Адрес без закрытого пути}
+        proxy: {type: string, description: Адрес без учётных данных}
+        bot_poll: {type: string}
+        chat_id: {type: string}
+        thread_id: {type: integer, minimum: 0, maximum: 2147483647}
+        bot_id: {type: string, pattern: '^[1-9][0-9]*$'}
+        bot_username: {type: string}
     IntegrationState:
       type: object
       additionalProperties: false
@@ -8424,7 +8449,7 @@ components:
           schema:
             $ref: "#/components/schemas/IntegrationState"
     IntegrationInvalid:
-      description: Ошибка настроек (validation_failed), нужен пароль (password_required) или проверка не прошла (check_failed)
+      description: Ошибка настроек (validation_failed), нужен пароль или токен (password_required) или проверка не прошла (check_failed)
       content:
         application/json:
           schema:

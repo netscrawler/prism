@@ -826,7 +826,7 @@ export type ReportOutputViewer = {
 };
 
 /**
- * Для отключения передайте только enabled=false. При включении SMTP нужны host, port и email, для SMB — address с портом, user, share и необязательный domain. Пароль можно пропустить только при сохранении назначения ожидающей версии или действующей, если ожидающей нет.
+ * Для отключения передайте только enabled=false. При включении SMTP нужны host, port и email, для SMB — address с портом, user, share и необязательный domain. Для Telegram и MAX укажите token, при необходимости api_proxy и bot_poll (1s–60s, по умолчанию 30s). Только для Telegram доступны proxy, chat_id служебных уведомлений и thread_id в этом чате. Пароль или токен можно пропустить только при сохранении назначения ожидающей версии или действующей, если ожидающей нет. При записи включённого бота передайте bot_id из проверки. С новым токеном передавайте полные URL заново, включая путь API Telegram и реквизиты прокси.
  */
 export type IntegrationInput = {
     enabled: boolean;
@@ -837,6 +837,12 @@ export type IntegrationInput = {
     user?: string;
     domain?: string;
     share?: string;
+    api_proxy?: string;
+    proxy?: string;
+    bot_poll?: string;
+    chat_id?: string;
+    thread_id?: number;
+    bot_id?: string;
 };
 
 export type IntegrationSettings = {
@@ -849,6 +855,20 @@ export type IntegrationSettings = {
     domain?: string;
     share?: string;
     has_password: boolean;
+    has_token?: boolean;
+    /**
+     * Адрес без закрытого пути
+     */
+    api_proxy?: string;
+    /**
+     * Адрес без учётных данных
+     */
+    proxy?: string;
+    bot_poll?: string;
+    chat_id?: string;
+    thread_id?: number;
+    bot_id?: string;
+    bot_username?: string;
 };
 
 export type IntegrationState = {
@@ -1363,7 +1383,7 @@ export type ChatWritable = {
 };
 
 /**
- * Для отключения передайте только enabled=false. При включении SMTP нужны host, port и email, для SMB — address с портом, user, share и необязательный domain. Пароль можно пропустить только при сохранении назначения ожидающей версии или действующей, если ожидающей нет.
+ * Для отключения передайте только enabled=false. При включении SMTP нужны host, port и email, для SMB — address с портом, user, share и необязательный domain. Для Telegram и MAX укажите token, при необходимости api_proxy и bot_poll (1s–60s, по умолчанию 30s). Только для Telegram доступны proxy, chat_id служебных уведомлений и thread_id в этом чате. Пароль или токен можно пропустить только при сохранении назначения ожидающей версии или действующей, если ожидающей нет. При записи включённого бота передайте bot_id из проверки. С новым токеном передавайте полные URL заново, включая путь API Telegram и реквизиты прокси.
  */
 export type IntegrationInputWritable = {
     enabled: boolean;
@@ -1375,6 +1395,13 @@ export type IntegrationInputWritable = {
     domain?: string;
     share?: string;
     password?: string;
+    token?: string;
+    api_proxy?: string;
+    proxy?: string;
+    bot_poll?: string;
+    chat_id?: string;
+    thread_id?: number;
+    bot_id?: string;
 };
 
 export type ConnectionInputWritable = {
@@ -1399,7 +1426,7 @@ export type SecretReplaceWritable = {
     value: SecretValue;
 };
 
-export type IntegrationChannel = 'smtp' | 'smb';
+export type IntegrationChannel = 'smtp' | 'smb' | 'telegram' | 'max';
 
 /**
  * Непрозрачный ASCII-ключ в пределах учётки и операции создания запуска. Действует 24 часа от первого принятия. Повторы срок не продлевают. После проверки текущих прав сервер ищет ключ до проверки актуальной ревизии отчёта и лимитов очереди. Повтор с тем же отчётом и тем же нормализованным запросом возвращает прежний запуск после изменения отчёта, пока режим запуска доступен вызывающему. Порядок export_nodes при сравнении не учитывается. Период при повторе не пересчитывается.
@@ -3224,7 +3251,7 @@ export type SaveGroupResponse = SaveGroupResponses[keyof SaveGroupResponses];
 export type GetIntegrationData = {
     body?: never;
     path: {
-        channel: 'smtp' | 'smb';
+        channel: 'smtp' | 'smb' | 'telegram' | 'max';
     };
     query?: never;
     url: '/api/v1/integrations/{channel}';
@@ -3277,7 +3304,7 @@ export type UpdateIntegrationData = {
         'If-Match': string;
     };
     path: {
-        channel: 'smtp' | 'smb';
+        channel: 'smtp' | 'smb' | 'telegram' | 'max';
     };
     query?: never;
     url: '/api/v1/integrations/{channel}';
@@ -3313,7 +3340,7 @@ export type UpdateIntegrationErrors = {
      */
     415: Error;
     /**
-     * Ошибка настроек (validation_failed), нужен пароль (password_required) или проверка не прошла (check_failed)
+     * Ошибка настроек (validation_failed), нужен пароль или токен (password_required) или проверка не прошла (check_failed)
      */
     422: Error;
     /**
@@ -3350,7 +3377,7 @@ export type CheckIntegrationData = {
         'If-Match': string;
     };
     path: {
-        channel: 'smtp' | 'smb';
+        channel: 'smtp' | 'smb' | 'telegram' | 'max';
     };
     query?: never;
     url: '/api/v1/integrations/{channel}/check';
@@ -3386,7 +3413,7 @@ export type CheckIntegrationErrors = {
      */
     415: Error;
     /**
-     * Ошибка настроек (validation_failed), нужен пароль (password_required) или проверка не прошла (check_failed)
+     * Ошибка настроек (validation_failed), нужен пароль или токен (password_required) или проверка не прошла (check_failed)
      */
     422: Error;
     /**
@@ -3407,7 +3434,11 @@ export type CheckIntegrationError = CheckIntegrationErrors[keyof CheckIntegratio
 
 export type CheckIntegrationResponses = {
     /**
-     * Проверка пройдена
+     * Проверенные настройки включённого бота, включая подтверждённый bot_id
+     */
+    200: IntegrationSettings;
+    /**
+     * Проверка SMTP, SMB или отключения пройдена
      */
     204: void;
 };

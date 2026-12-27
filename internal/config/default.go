@@ -5,7 +5,6 @@ import (
 
 	apihttp "prism/internal/api/http"
 	"prism/internal/audit"
-	maxbot "prism/internal/max_bot"
 	"prism/internal/metrics"
 	"prism/internal/pkg/logger"
 	"prism/internal/pkg/retry"
@@ -49,17 +48,7 @@ func Default() *Config {
 			MaxConnIdleTime: 2 * time.Minute,
 			DatabaseConnect: 30 * time.Second,
 		},
-		TgBot: tgbot.Config{
-			TelegramToken: "telegram_bot_token",
-			BotPoll:       30 * time.Second,
-		},
-		MaxBot: maxbot.Config{
-			Token:       "max_bot_token",
-			CleanUpTime: 0,
-			BotPoll:     0,
-			APIProxy:    "",
-			Enabled:     false,
-		},
+		TgBot: tgbot.Config{BotPoll: 30 * time.Second},
 		Timeout: timeout{
 			Shutdown: 10 * time.Second,
 		},
@@ -83,9 +72,5 @@ func Default() *Config {
 		}},
 		Runs:    runlog.Config{Retention: runlog.DefaultRetention},
 		Metrics: metrics.Config{Enabled: true, Addr: "127.0.0.1:9090"},
-		Alerts: runlog.AlertsConfig{
-			ChatID:   13141412432,
-			ThreadID: 12,
-		},
 	}
 }

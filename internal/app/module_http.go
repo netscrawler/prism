@@ -29,7 +29,6 @@ import (
 	"prism/internal/store"
 	tgbot "prism/internal/tg_bot"
 
-	"github.com/mymmrac/telego"
 	"go.uber.org/fx"
 )
 
@@ -66,8 +65,7 @@ func newWebDeps(
 	log *slog.Logger,
 	lc fx.Lifecycle,
 	location *time.Location,
-	botUsername tgbot.Username,
-	bot *telego.Bot,
+	forum *tgbot.TopicBot,
 ) (apihttp.WebDeps, *auth.Sessions, *auth.LDAPSync, error) {
 	trusted, err := auth.ParseTrusted(cfg.Web.TrustedProxies)
 	if err != nil {
@@ -134,7 +132,7 @@ func newWebDeps(
 			cfg.Web.CookieSecure,
 			maxBody,
 			log,
-		).WithTelegramBotUsername(string(botUsername)),
+		),
 		Users: apihandlers.NewUsersHandler(
 			admin, sessions, maxBody, log,
 		),
@@ -178,7 +176,7 @@ func newWebDeps(
 			maxBody,
 			log,
 			location,
-			tgbot.TopicBot{Bot: bot},
+			forum,
 		),
 		AlertRules: apihandlers.NewAlertRulesHandler(
 			alert.NewRuleStore(pool, log), maxBody, log,
@@ -229,7 +227,6 @@ func newHTTPServer(
 	web apihttp.WebDeps,
 	runs *apihandlers.RunsHandler,
 	log *slog.Logger,
-	lc fx.Lifecycle,
 	diagnostics statusDeps,
 ) *apihttp.Server {
 	web.Runs = runs
@@ -241,24 +238,13 @@ func newHTTPServer(
 		log,
 	)
 
-	httpSrv := apihttp.New(
+	return apihttp.New(
 		&cfg.HTTP,
 		&cfg.Web,
 		apihandlers.NewHandler(reportGenSvc, log),
 		web,
 		log,
 	)
-
-	lc.Append(fx.Hook{
-		OnStart: func(context.Context) error {
-			httpSrv.Start()
-
-			return nil
-		},
-		OnStop: httpSrv.Shutdown,
-	})
-
-	return httpSrv
 }
 
 // newMetricsServer создаёт отдельный HTTP-сервер метрик.

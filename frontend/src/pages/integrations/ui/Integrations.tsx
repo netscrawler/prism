@@ -1,6 +1,6 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { CircleAlert, CircleCheck, Clock, RefreshCw } from 'lucide-react';
-import { Fragment, useRef, useState } from 'react';
+import { type ComponentProps, Fragment, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { useSessionState } from '../../../entities/session';
 import {
@@ -17,7 +17,8 @@ import form from '../../../shared/ui/ResourceForm.module.css';
 import { type Channel, type Snapshot, readSettings, submitSettings } from '../api/settings';
 import styles from './Integrations.module.css';
 
-const channels = { smtp: 'Почта SMTP', smb: 'Сетевая папка SMB' };
+const channels = { smtp: 'Почта SMTP', smb: 'Сетевая папка SMB', telegram: 'Telegram', max: 'MAX' };
+const channelIDs = Object.keys(channels) as Channel[];
 const names = {
   enabled: 'Состояние канала',
   host: 'Сервер SMTP',
@@ -27,13 +28,36 @@ const names = {
   user: 'Пользователь',
   domain: 'Домен',
   share: 'Сетевая папка',
+  api_proxy: 'Адрес API',
+  proxy: 'Прокси',
+  bot_poll: 'Таймаут опроса',
+  chat_id: 'ID чата уведомлений',
+  thread_id: 'ID темы',
 };
 const fields = {
   smtp: ['host', 'port', 'email'],
   smb: ['address', 'user', 'domain', 'share'],
+  telegram: ['api_proxy', 'proxy', 'chat_id', 'thread_id', 'bot_poll'],
+  max: ['api_proxy', 'bot_poll'],
 } as const;
-type Draft = IntegrationInputWritable;
+type Draft = Omit<IntegrationInputWritable, 'thread_id' | 'bot_id'> & { thread_id?: string };
 type Failure = ReturnType<typeof apiError>;
+const inputs: Partial<Record<keyof Draft, ComponentProps<'input'>>> = {
+  address: { placeholder: 'server:445' },
+  port: { placeholder: '465', inputMode: 'numeric' },
+  email: { type: 'email' },
+  bot_poll: { placeholder: '30s' },
+  api_proxy: { placeholder: 'По умолчанию' },
+  proxy: { placeholder: 'Без прокси' },
+  chat_id: { pattern: '-?[0-9]+' },
+  thread_id: { type: 'number', min: 0, max: 2147483647 },
+};
+
+// До ввода @ пароль прокси неотличим от адреса, поэтому скрываем поле целиком.
+function privateAddress(key: keyof Draft, draft: Draft) {
+  if (key === 'proxy') return true;
+  return key === 'api_proxy' && !!draft[key] && !/^https?:\/\/[^/?#@\s]+\/?$/i.test(draft[key]);
+}
 
 function initial({ state }: Snapshot): IntegrationSettings {
   return state.pending ?? state.active ?? { enabled: false, has_password: false };
@@ -41,32 +65,42 @@ function initial({ state }: Snapshot): IntegrationSettings {
 
 function values(settings: IntegrationSettings, channel: Channel): Draft {
   const result: Draft = { enabled: settings.enabled };
-  for (const key of fields[channel]) result[key] = settings[key] ?? '';
+  for (const key of fields[channel]) result[key] = String(settings[key] ?? '');
   return result;
 }
 
 function Status({ settings, channel }: { settings: IntegrationSettings | null; channel: Channel }) {
   if (!settings?.enabled) return <p>Отключено</p>;
+  const bot = channel === 'telegram' || channel === 'max';
   return (
     <dl className={resource.values}>
+      {settings.bot_id && (
+        <>
+          <dt>Бот</dt>
+          <dd>
+            {settings.bot_username && '@' + settings.bot_username + ' '}ID {settings.bot_id}
+          </dd>
+        </>
+      )}
       {fields[channel].map(
         (key) =>
-          settings[key] && (
+          !!settings[key] && (
             <Fragment key={key}>
               <dt>{names[key]}</dt>
               <dd>{settings[key]}</dd>
             </Fragment>
           ),
       )}
-      <dt>Пароль</dt>
-      <dd>{settings.has_password ? 'Задан' : 'Не задан'}</dd>
+      <dt>{bot ? 'Токен' : 'Пароль'}</dt>
+      <dd>{(bot ? settings.has_token : settings.has_password) ? 'Задан' : 'Не задан'}</dd>
     </dl>
   );
 }
 
 export function Integrations() {
   const [search] = useSearchParams();
-  const channel = search.get('channel') === 'smb' ? 'smb' : 'smtp';
+  const channel = channelIDs.find((id) => id === search.get('channel')) ?? 'smtp';
+  const bot = channel === 'telegram' || channel === 'max';
   const client = useQueryClient();
   const { version, state: session } = useSessionState();
   const active = session.status === 'authenticated';
@@ -81,8 +115,9 @@ export function Integrations() {
   });
   const [draft, setDraft] = useState<{ base: Snapshot; input: Draft }>();
   const [busy, setBusy] = useState(false);
-  const [result, setResult] = useState<'checked' | 'saved'>();
-  const checked = result === 'checked';
+  const [result, setResult] = useState<'checked' | 'saved' | IntegrationSettings>();
+  const checkedBot = typeof result === 'object' ? result : undefined;
+  const checked = result === 'checked' || !!checkedBot;
   const [failure, setFailure] = useState<Failure>();
   const ref = useRef<HTMLFormElement>(null);
   const blocked = query.error && !isTemporaryReadError(query.error);
@@ -106,7 +141,7 @@ export function Integrations() {
         </button>
       </header>
       <nav aria-label="Канал доставки" className={styles.channels}>
-        {(['smtp', 'smb'] as const).map((id) => (
+        {channelIDs.map((id) => (
           <Link key={id} to={'?channel=' + id} aria-current={id === channel ? 'page' : undefined}>
             {channels[id]}
           </Link>
@@ -131,17 +166,20 @@ export function Integrations() {
   const original = values(settings, channel);
   const input = draft?.input ?? original;
   const keys = ['enabled', ...fields[channel]] as const;
-  const changed = fields[channel].some((key) => input[key] !== original[key]);
-  const needsPassword = !settings.has_password || changed;
+  const destination = (key: string) => !bot || key === 'api_proxy' || key === 'proxy';
+  const changed = fields[channel].some((key) => destination(key) && input[key] !== original[key]);
+  const secret = bot ? 'token' : 'password';
+  const needsSecret = !(bot ? settings.has_token : settings.has_password) || changed;
   const conflict = current && current.etag !== base.etag;
   const latest = current ?? base;
   const server = values(initial(latest), channel);
   const { error_code, active: working, pending } = latest.state;
+  const newID = checked ? checkedBot?.bot_id : pending?.bot_id;
 
   function edit(next: Draft, target = base) {
     if (!target) return;
     const before = values(initial(target), channel);
-    const dirty = !!next.password || keys.some((key) => before[key] !== next[key]);
+    const dirty = !!next[secret] || keys.some((key) => before[key] !== next[key]);
     setDraft(dirty ? { base: target, input: next } : undefined);
     setResult(undefined);
     setFailure(undefined);
@@ -164,15 +202,21 @@ export function Integrations() {
       const updated = await submitSettings(
         channel,
         base.etag,
-        input.enabled ? input : { enabled: false },
+        input.enabled
+          ? {
+              ...input,
+              thread_id: input.thread_id ? Number(input.thread_id) : undefined,
+              bot_id: save ? checkedBot?.bot_id : undefined,
+            }
+          : { enabled: false },
         save,
       );
       if (!ref.current) return;
-      if (updated) {
+      if (updated && 'state' in updated) {
         client.setQueryData(queryKey, updated);
         setResult('saved');
         setDraft(undefined);
-      } else setResult('checked');
+      } else setResult(updated ?? 'checked');
     } catch (error) {
       if (!ref.current) return;
       const problem = error as Failure;
@@ -189,7 +233,9 @@ export function Integrations() {
   }
   const errorMessage =
     failure?.error === 'password_required'
-      ? 'Введите пароль для нового назначения.'
+      ? bot
+        ? 'Введите токен для нового адреса.'
+        : 'Введите пароль для нового назначения.'
       : failure?.error === 'check_failed'
         ? 'Не удалось подключиться. Проверьте адрес и учётные данные.'
         : failure?.error === 'secrets_key_unavailable'
@@ -220,11 +266,15 @@ export function Integrations() {
           {conflict && (
             <div className={resource.conflict}>
               <h3>Настройки изменились</h3>
-              <p>После переноса введите новый пароль заново, если он нужен.</p>
+              <p>
+                После переноса введите {bot ? 'токен и скрытые адреса' : 'пароль'} заново при
+                необходимости.
+              </p>
               <RevisionReview
                 key={latest.etag}
                 disabled={query.isFetching || !!query.error}
                 fields={keys
+                  .filter((key) => !privateAddress(key, input))
                   .map((key) => {
                     const show = (value: Draft) =>
                       key === 'enabled' ? (value.enabled ? 'Включён' : 'Отключён') : value[key];
@@ -253,7 +303,7 @@ export function Integrations() {
               <select
                 value={input.enabled ? 'on' : 'off'}
                 onChange={(event) =>
-                  edit({ ...input, enabled: event.target.value === 'on', password: undefined })
+                  edit({ ...input, enabled: event.target.value === 'on', [secret]: undefined })
                 }
               >
                 <option value="on">Включён</option>
@@ -268,42 +318,56 @@ export function Integrations() {
                       {names[key]}
                       {key === 'domain' && ' (необязательно)'}
                       <input
-                        required={key !== 'domain'}
-                        type={key === 'email' ? 'email' : 'text'}
+                        required={!bot && key !== 'domain'}
+                        {...inputs[key]}
+                        type={privateAddress(key, input) ? 'password' : inputs[key]?.type}
                         autoComplete="off"
-                        inputMode={key === 'port' ? 'numeric' : undefined}
-                        placeholder={
-                          key === 'address' ? 'server:445' : key === 'port' ? '465' : undefined
-                        }
                         value={input[key]}
-                        onChange={(event) =>
-                          edit({ ...input, [key]: event.target.value, password: undefined })
-                        }
+                        onChange={(event) => {
+                          const next = { ...input, [key]: event.target.value };
+                          if (destination(key)) delete next[secret];
+                          edit(next);
+                        }}
                       />
                     </label>
                   ))}
                 </div>
+                {bot && (
+                  <p>
+                    По умолчанию используется адрес платформы и таймаут 30s (от 1s до 60s).{' '}
+                    {channel === 'telegram' &&
+                      'Без ID чата уведомления о сбоях получат администраторы в личных сообщениях.'}
+                  </p>
+                )}
                 <label>
-                  Пароль
+                  {bot ? 'Токен бота' : 'Пароль'}
                   <input
-                    required={needsPassword}
+                    required={needsSecret}
                     type="password"
                     autoComplete="new-password"
-                    value={input.password ?? ''}
+                    value={input[secret] ?? ''}
                     onChange={(event) =>
-                      edit({ ...input, password: event.target.value || undefined })
+                      edit({ ...input, [secret]: event.target.value || undefined })
                     }
                   />
                 </label>
                 <p>
-                  {needsPassword
-                    ? 'Введите пароль для этого назначения.'
-                    : 'Оставьте поле пустым, чтобы использовать сохранённый пароль.'}{' '}
-                  При изменении назначения введённый пароль сбрасывается.
+                  {needsSecret
+                    ? bot
+                      ? 'Введите токен для этого адреса.'
+                      : 'Введите пароль для этого назначения.'
+                    : 'Оставьте поле пустым, чтобы использовать сохранённый ' +
+                      (bot ? 'токен.' : 'пароль.')}{' '}
+                  При изменении назначения введённый {bot ? 'токен' : 'пароль'} сбрасывается.
+                  {channel === 'telegram' &&
+                    ' С новым токеном заново укажите скрытый путь API и реквизиты прокси, если они нужны.'}
                 </p>
               </>
             ) : (
-              <p>После перезапуска доставка через {channel.toUpperCase()} будет отключена.</p>
+              <p>
+                После перезапуска доставка через {bot ? channels[channel] : channel.toUpperCase()}{' '}
+                будет отключена.
+              </p>
             )}
             {failure && !conflict && (
               <CommandError failure={{ ...failure, message: errorMessage ?? failure.message }} />
@@ -314,13 +378,31 @@ export function Integrations() {
                 {checked
                   ? 'Проверка пройдена.'
                   : 'Настройки сохранены. Перезапустите Prism, чтобы их применить.'}
+                {checkedBot && (
+                  <>
+                    {' '}
+                    {checkedBot.bot_username && '@' + checkedBot.bot_username + ' '}ID{' '}
+                    {checkedBot.bot_id}
+                  </>
+                )}
               </p>
             ) : (
               <p>
                 Перед сохранением проверьте настройки.{' '}
-                {channel === 'smtp'
-                  ? 'Письма отправляться не будут.'
-                  : 'Файлы записываться не будут.'}
+                {bot
+                  ? 'Проверка не получает события и не отправляет сообщения.'
+                  : channel === 'smtp'
+                    ? 'Письма отправляться не будут.'
+                    : 'Файлы записываться не будут.'}
+              </p>
+            )}
+            {newID && working?.bot_id !== newID && (
+              <p className={resource.warning}>
+                <CircleAlert size={15} aria-hidden />{' '}
+                {working?.bot_id ? 'Другой бот.' : 'Прежний ID бота неизвестен.'} После перезапуска
+                Prism заново проверит участие в чатах.{' '}
+                {channel === 'telegram' &&
+                  'Коды привязки и подтверждения тем утратят силу. Пользователям придётся заново привязать Telegram.'}
               </p>
             )}
             <div className={form.actions}>

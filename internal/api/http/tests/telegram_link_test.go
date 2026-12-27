@@ -2,6 +2,7 @@ package tests
 
 import (
 	"bytes"
+	"context"
 	"encoding/base64"
 	"encoding/json"
 	"log/slog"
@@ -58,7 +59,7 @@ func telegramLinkServer(
 		true,
 		1024,
 		log,
-	).WithTelegramBotUsername(botUsername)
+	).WithTelegramBotUsername(botUsername, func(context.Context) bool { return true })
 	deps.Users = handlers.NewUsersHandler(nil, deps.Sessions, 1024, log)
 
 	return http2.New(

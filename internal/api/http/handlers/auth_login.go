@@ -2,6 +2,7 @@
 package handlers
 
 import (
+	"context"
 	"errors"
 	"log/slog"
 	"net/http"
@@ -28,6 +29,7 @@ type AuthHandler struct {
 	reportTimezone string
 	// botUsername — публичное имя для личного чата с ботом.
 	botUsername string
+	botCurrent  func(context.Context) bool
 	// cookieSecure хранит значение cookie secure.
 	cookieSecure bool
 	// maxBody максимальный размер тела запроса в байтах.

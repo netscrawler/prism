@@ -124,6 +124,12 @@ func TestTelegramUpdates(t *testing.T) {
 	_, err = source.Lookup(t.Context(), -124)
 	require.Error(t, err)
 
+	source.Check = func(context.Context) error { return errors.New("lease lost") }
+	require.ErrorContains(t, source.Poll(t.Context(), nil), "lease lost")
+	require.Empty(t, messages)
+
+	source.Check = nil
+
 	source.expected = 2
 	require.ErrorContains(t, source.Poll(t.Context(), nil), "gap")
 	require.Equal(t, 4, source.offset)

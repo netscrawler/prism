@@ -42,6 +42,8 @@ func TestCreateEnv(t *testing.T) {
 	env, err := godotenv.Read(path)
 	require.NoError(t, err)
 	require.Equal(t, "prism", env["PRISM_DATABASE_NAME"])
+	require.Empty(t, env["PRISM_TELEGRAM_TOKEN"])
+	require.Empty(t, env["PRISM_MAX_TOKEN"])
 
 	for key := range env {
 		require.Regexp(t, "^PRISM_[A-Z_]+$", key)
@@ -113,12 +115,14 @@ func TestMarshalConfigKeepsRealSecrets(t *testing.T) {
 	cfg := config.Default()
 
 	cfg.TgBot.TelegramToken = "tg-real-token"
+	cfg.TgBot.Proxy = "http://user:real-pass@proxy:81"
 	cfg.Database.Password = "db-real-pass"
 
 	for _, format := range []string{"yaml", "env"} {
 		out, err := marshalConfig(cfg, format)
 		require.NoError(t, err)
 		require.Contains(t, out, "tg-real-token", format)
+		require.Contains(t, out, "real-pass", format)
 		require.NotContains(t, out, "***", format)
 
 		require.Contains(t, out, "db-real-pass", format)

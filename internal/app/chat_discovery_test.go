@@ -4,11 +4,9 @@ import (
 	"context"
 	"errors"
 	"log/slog"
-	"sync"
 	"testing"
 	"time"
 
-	"prism/internal/config"
 	"prism/internal/models"
 	"prism/internal/shareddelivery"
 	"prism/internal/testpostgres"
@@ -32,14 +30,6 @@ func (testLookup) Poll(
 	<-ctx.Done()
 
 	return ctx.Err()
-}
-
-func TestDisabledMax(t *testing.T) {
-	t.Parallel()
-
-	bot, err := newMaxBot(t.Context(), &config.Config{}, nil)
-	require.NoError(t, err)
-	require.Nil(t, bot)
 }
 
 func TestPostgresChatDiscovery(t *testing.T) {
@@ -69,12 +59,10 @@ func TestPostgresChatDiscovery(t *testing.T) {
 				channel: channel,
 				store:   store,
 				log:     slog.Default(),
+				check:   func(ctx context.Context) error { return ctx.Err() },
 			}
 
-			var workers sync.WaitGroup
-
-			require.NoError(t, source.start(ctx, ctx, &workers))
-			workers.Wait()
+			require.NoError(t, source.prepare(ctx))
 			require.Error(t, allowed())
 
 			source.source = testLookup(
@@ -82,7 +70,15 @@ func TestPostgresChatDiscovery(t *testing.T) {
 					return event, nil
 				},
 			)
-			source.sync(ctx)
+			source.check = func(context.Context) error { return errors.New("lease lost") }
+			require.NoError(t, source.prepare(ctx))
+			require.Error(t, allowed())
+			require.Len(t, source.pending, 1)
+			source.syncPending(ctx)
+			require.Error(t, allowed())
+
+			source.check = func(ctx context.Context) error { return ctx.Err() }
+			source.syncPending(ctx)
 			require.NoError(t, allowed())
 
 			source.source = testLookup(
@@ -119,4 +115,38 @@ func TestPostgresChatDiscovery(t *testing.T) {
 			require.Equal(t, "left", actual)
 		})
 	}
+}
+
+func TestPostgresFirstSyncContinuesAfterLookupTimeout(t *testing.T) {
+	pool := testpostgres.NewPool(t, "../../migrations/init.sql")
+	store := shareddelivery.NewStore(pool)
+	ctx := t.Context()
+	_, err := pool.Exec(
+		ctx,
+		`insert into chats(public_id,chat_id,type,ch_type,is_active,membership) values
+        ('00000000-0000-0000-0000-000000000001',1,'group','tg',true,'member'),
+        ('00000000-0000-0000-0000-000000000002',2,'group','tg',true,'member')`,
+	)
+	require.NoError(t, err)
+
+	discovery := chatDiscovery{
+		channel: models.ChatTypeTg,
+		store:   store,
+		log:     slog.Default(),
+		check:   func(ctx context.Context) error { return ctx.Err() },
+		source: testLookup(
+			func(_ context.Context, id int64) (shareddelivery.ChatEvent, error) {
+				if id == 1 {
+					return shareddelivery.ChatEvent{}, context.DeadlineExceeded
+				}
+
+				return shareddelivery.ChatEvent{Membership: "member"}, nil
+			},
+		),
+	}
+	require.NoError(t, discovery.prepare(ctx))
+	require.Error(t, store.CheckChat(ctx, models.ChatTypeTg, 2))
+	discovery.syncPending(ctx)
+	require.Error(t, store.CheckChat(ctx, models.ChatTypeTg, 1))
+	require.NoError(t, store.CheckChat(ctx, models.ChatTypeTg, 2))
 }

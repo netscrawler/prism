@@ -5,6 +5,7 @@ import (
 	"errors"
 	"log/slog"
 
+	"prism/internal/auth"
 	"prism/internal/config"
 	"prism/internal/delivery"
 	maxadp "prism/internal/delivery/max"
@@ -14,10 +15,10 @@ import (
 	"prism/internal/integration"
 	"prism/internal/pkg/secret"
 	"prism/internal/postgres"
+	"prism/internal/runlog"
 	"prism/internal/shareddelivery"
+	"prism/internal/tg_bot/service"
 
-	maxcli "github.com/max-messenger/max-bot-api-client-go/v2"
-	"github.com/mymmrac/telego"
 	"go.uber.org/fx"
 )
 
@@ -25,38 +26,11 @@ import (
 var deliveryModule = fx.Module(
 	"delivery",
 	fx.Provide(
-		newTelegramAdaptor,
-		newMaxAdaptor,
 		newIntegrations,
 		newDeliveryClients,
 		newDispatcher,
 	),
 )
-
-// newTelegramAdaptor создаёт адаптер доставки в Telegram.
-func newTelegramAdaptor(
-	tgBot *telego.Bot,
-	cfg *config.Config,
-	log *slog.Logger,
-) *telegram.ChatAdaptor {
-	return telegram.NewChatAdaptor(tgBot, cfg.Delivery.Retry.Delays, log)
-}
-
-// newMaxAdaptor создаёт адаптер доставки в Max.
-func newMaxAdaptor(
-	maxBot *maxcli.Api,
-	cfg *config.Config,
-	log *slog.Logger,
-) *maxadp.Adaptor {
-	return maxadp.New(
-		maxBot,
-		cfg.MaxBot.APIProxy,
-		cfg.MaxBot.Token,
-		cfg.Delivery.Retry.Delays,
-		cfg.MaxBot.Enabled,
-		log,
-	)
-}
 
 func newIntegrations(
 	db *postgres.DB,
@@ -65,11 +39,16 @@ func newIntegrations(
 	return integration.New(db.GetConn(), cipher)
 }
 
-// До получения блокировки исполнителя оба канала выключены.
+// До получения блокировки исполнителя все каналы выключены.
 type deliveryClients struct {
 	*smtp.Sender
 	*smb.SMB
 
+	runlog.Alerter
+
+	tg    *telegram.ChatAdaptor
+	max   *maxadp.Adaptor
+	bots  integration.Bots
 	start func(context.Context) error
 }
 
@@ -79,12 +58,24 @@ func newDeliveryClients(
 	settings *integration.Service,
 	log *slog.Logger,
 	lc fx.Lifecycle,
+	sessions *auth.Sessions,
 ) *deliveryClients {
-	clients := &deliveryClients{Sender: &smtp.Sender{}, SMB: &smb.SMB{}}
 	delays := cfg.Delivery.Retry.Delays
+	clients := &deliveryClients{
+		Sender: &smtp.Sender{}, SMB: &smb.SMB{},
+		tg:  telegram.NewChatAdaptor(nil, delays, log),
+		max: maxadp.New(nil, "", "", delays, false, log),
+	}
+	notify := service.NewNotify(clients.tg, sessions, log)
 
 	clients.start = func(startCtx context.Context) error {
 		var share *smb.SMB
+
+		bots := integration.Bots{
+			TelegramConfig: cfg.TgBot,
+			MaxConfig:      cfg.MaxBot,
+			Alerts:         cfg.Alerts,
+		}
 
 		mail, err := settings.Startup(
 			startCtx,
@@ -97,6 +88,7 @@ func newDeliveryClients(
 
 				return openErr
 			},
+			&bots,
 		)
 		if err != nil {
 			if share != nil {
@@ -111,6 +103,10 @@ func newDeliveryClients(
 		}
 
 		clients.Sender = smtp.New(mail, delays, log)
+		clients.bots = bots
+		*clients.tg = *telegram.NewChatAdaptor(bots.Telegram, delays, log)
+		*clients.max = *maxadp.New(bots.Max, bots.MaxConfig.APIProxy.Value(), bots.MaxConfig.Token, delays, bots.Max != nil, log)
+		clients.Alerter = runlog.NewTgAlerter(bots.Alerts, clients.tg, notify)
 
 		return nil
 	}
@@ -124,15 +120,13 @@ func newDeliveryClients(
 // newDispatcher объединяет адаптеры доставки и настройку повторных попыток.
 func newDispatcher(
 	db *postgres.DB,
-	tg *telegram.ChatAdaptor,
 	clients *deliveryClients,
-	maxAdp *maxadp.Adaptor,
 ) *delivery.Dispatcher {
 	return delivery.NewDispatcher(
 		shareddelivery.NewStore(db.GetConn()).CheckChat,
-		tg,
+		clients.tg,
 		clients,
 		clients,
-		maxAdp,
+		clients.max,
 	)
 }

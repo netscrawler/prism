@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"strings"
 
 	"prism/internal/delivery/outcome"
 	"prism/internal/pkg/httplib"
@@ -65,6 +66,17 @@ func (h HTTPCaller) Call(
 			"invalid Telegram API response (HTTP %d)",
 			resp.StatusCode,
 		)
+	}
+
+	// SDK обращается к полям getMe без проверки на null.
+	if strings.HasSuffix(endpoint, "/getMe") {
+		var me struct {
+			IsBot bool `json:"is_bot"`
+		}
+
+		if json.Unmarshal(reply.Result, &me) != nil || !me.IsBot {
+			return nil, errors.New("invalid Telegram bot identity")
+		}
 	}
 
 	return &reply, nil

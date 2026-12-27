@@ -37,6 +37,7 @@ type Executor struct {
 	runContext    context.Context
 	artifacts     *artifact.Store
 	startDelivery func(context.Context) error
+	syncDelivery  func(context.Context)
 }
 
 type leaseKey struct{}
@@ -95,9 +96,26 @@ func (e *Executor) SetArtifactStorage(
 	e.queue.artifactRetention = retention
 }
 
+// OwnsLease проверяет исполнителя для HTTP-запросов вне контекста очереди.
+func (e *Executor) OwnsLease(ctx context.Context, q *sqlcgen.Queries) bool {
+	if !e.Ready() {
+		return false
+	}
+
+	return CheckLease(
+		context.WithValue(ctx, leaseKey{}, e.runContext.Value(leaseKey{})),
+		q,
+	) == nil
+}
+
 // SetDeliveryStartup откладывает применение настроек до получения блокировки исполнителя.
-func (e *Executor) SetDeliveryStartup(start func(context.Context) error) {
+// Сверка адресов задерживает только получение заданий, кабинет уже доступен.
+func (e *Executor) SetDeliveryStartup(
+	start func(context.Context) error,
+	syncChats func(context.Context),
+) {
 	e.startDelivery = start
+	e.syncDelivery = syncChats
 }
 
 // Start получает блокировку, восстанавливает журнал и запускает компоненты.
@@ -272,7 +290,13 @@ func (e *Executor) supervise(
 
 	if prepare != nil {
 		components.Go(
-			func() { e.queue.Work(claims, runs, e.connConfig, prepare, e.log) },
+			func() {
+				if e.syncDelivery != nil {
+					e.syncDelivery(claims)
+				}
+
+				e.queue.Work(claims, runs, e.connConfig, prepare, e.log)
+			},
 		)
 	}
 

@@ -9,6 +9,24 @@ import (
 	"context"
 )
 
+const activeDeliveryBots = `-- name: ActiveDeliveryBots :one
+select coalesce(max(active->>'bot_id') filter (where channel = 'telegram'), '')::text as telegram,
+       coalesce(max(active->>'bot_id') filter (where channel = 'max'), '')::text as max_id
+from integration_settings where active->>'enabled' = 'true' and error_code = ''
+`
+
+type ActiveDeliveryBotsRow struct {
+	Telegram string
+	MaxID    string
+}
+
+func (q *Queries) ActiveDeliveryBots(ctx context.Context) (ActiveDeliveryBotsRow, error) {
+	row := q.db.QueryRow(ctx, activeDeliveryBots)
+	var i ActiveDeliveryBotsRow
+	err := row.Scan(&i.Telegram, &i.MaxID)
+	return i, err
+}
+
 const deliveryDestination = `-- name: DeliveryDestination :one
 select k.secret, r.type, r.remote_path, r.thread_id, c.chat_id, e.dest, e.copy
 from recipients r

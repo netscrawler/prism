@@ -3,65 +3,44 @@ package tgbot
 
 import (
 	"context"
-	"fmt"
-	"log/slog"
+	"errors"
 	"net/http"
+	"time"
 
 	"prism/internal/delivery/telegram"
 
 	"github.com/mymmrac/telego"
 )
 
-// Username — публичное имя настроенного бота из GetMe.
-type Username string
+var errBot = errors.New("cannot verify Telegram bot")
 
-// NewTelegramBot создаёт Telegram-клиент с заданной конфигурацией.
-func NewTelegramBot(
-	ctx context.Context,
-	cfg Config,
-	log *slog.Logger,
-) (*telego.Bot, Username, error) {
-	opts := []telego.BotOption{}
-
-	if cfg.Proxy != "" {
-		log.Info(
-			"proxy addr not empty, creating bot with system proxy",
-			slog.Any("proxy addr", cfg.Proxy),
-		)
-	}
-
-	client, err := buildHTTPClient(cfg.Proxy)
+// Open проверяет бота через getMe без запуска опроса.
+func Open(ctx context.Context, cfg Config) (*telego.Bot, int64, string, error) {
+	client, err := buildHTTPClient(cfg.Proxy.Value())
 	if err != nil {
-		return nil, "", err
+		return nil, 0, "", errBot
 	}
 
+	client.Timeout = max(30*time.Second, cfg.BotPoll+10*time.Second)
 	client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
-	opts = append(
-		opts,
+
+	opts := []telego.BotOption{
+		telego.WithDiscardLogger(),
 		telego.WithAPICaller(telegram.HTTPCaller{Client: client}),
-	)
+	}
 
 	if cfg.APIProxy != "" {
-		log.Info(
-			"api proxy not empty, creating bot with custom api server",
-			slog.Any("api server", cfg.APIProxy),
-		)
-
-		opts = append(opts, telego.WithAPIServer(cfg.APIProxy))
+		opts = append(opts, telego.WithAPIServer(cfg.APIProxy.Value()))
 	}
 
 	opts = append(opts, telego.WithHealthCheck(ctx))
 
-	tgBot, err := telego.NewBot(cfg.TelegramToken.Value(), opts...)
-	if err != nil {
-		return nil, "", fmt.Errorf("create telegram bot: %w", err)
+	bot, err := telego.NewBot(cfg.TelegramToken.Value(), opts...)
+	if err != nil || bot.ID() <= 0 {
+		return nil, 0, "", errBot
 	}
 
-	log.InfoContext(
-		ctx,
-		"telegram bot authorized",
-		slog.Int64("user_id", tgBot.ID()),
-	)
+	id, name := bot.ID(), bot.Username()
 
-	return tgBot, Username(tgBot.Username()), nil
+	return bot, id, name, nil
 }

@@ -51,5 +51,8 @@ export async function submitSettings(
     return snapshot(result);
   }
   const result = await checkIntegration(options);
-  if (result.response?.status !== 204) throw apiError(result);
+  if (body.enabled && (channel === 'telegram' || channel === 'max')) {
+    if (result.response?.status === 200 && result.data?.bot_id) return result.data;
+  } else if (result.response?.status === 204) return;
+  throw apiError(result);
 }

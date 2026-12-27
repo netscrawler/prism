@@ -514,6 +514,10 @@ type TelegramLinkIssue struct {
 	IssuedAt  pgtype.Timestamptz
 }
 
+type TelegramQueuedDelivery struct {
+	RunID pgtype.UUID
+}
+
 type TelegramTopic struct {
 	ChatID     int32
 	ThreadID   int32

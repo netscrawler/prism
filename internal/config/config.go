@@ -38,7 +38,7 @@ type Config struct {
 	// Database задаёт подключение к основной БД приложения.
 	Database postgres.Config `comment:"Настройки подключения к Postgres" yaml:"database"`
 	// TgBot задаёт настройки Telegram-бота.
-	TgBot tgbot.Config `comment:"Настройки Telegram-бота.\nИспользуется для приема команд и отправки уведомлений." yaml:"telegram"`
+	TgBot tgbot.Config `comment:"Только для однократного переноса в БД. Настройки Telegram." yaml:"telegram"`
 	// Timeout задаёт таймауты работы приложения.
 	Timeout timeout `comment:"Настройка таймаутов" yaml:"timeout"`
 	// SMB задаёт настройки файловой шары SMB.
@@ -46,11 +46,11 @@ type Config struct {
 	// SMTP задаёт настройки почтовой доставки.
 	SMTP smtp.Config `comment:"Только для однократного переноса в БД. Настройки SMTP.\nИспользуется для отправки email-уведомлений и отчетов.\nПоддерживается аутентификация по логину и паролю." yaml:"smtp"`
 	// MaxBot задаёт настройки бота Max.
-	MaxBot maxbot.Config `comment:"Настройка Max бота" yaml:"max"`
+	MaxBot maxbot.Config `comment:"Только для однократного переноса в БД. Настройки MAX." yaml:"max"`
 	// HTTP задаёт настройки HTTP-сервера.
 	HTTP apihttp.Config `comment:"Настройки публичного HTTP API." yaml:"http"`
 	// Alerts задаёт настройки оповещений о запусках.
-	Alerts runlog.AlertsConfig `comment:"Уведомления администраторов о сбоях отчётов." yaml:"alerts"`
+	Alerts runlog.AlertsConfig `comment:"Только для однократного переноса в БД. Уведомления администраторов о сбоях отчётов." yaml:"alerts"`
 	// Runs задаёт настройки хранения истории запусков.
 	Runs runlog.Config `comment:"Журнал запусков отчётов." yaml:"runs"`
 	// Jobs задаёт лимиты выполнения запусков.
@@ -214,9 +214,12 @@ func envFileError(path string, err error) error {
 // registerSecrets передаёт все секреты конфига в secret.Redact.
 func registerSecrets(cfg *Config) {
 	// DSN основной БД регистрируется при его построении в postgres.Config.getDSN.
+	secret.RegisterDSN(cfg.TgBot.Proxy)
 	secret.Register(
 		cfg.Database.Password,
 		cfg.TgBot.TelegramToken,
+		cfg.TgBot.APIProxy,
+		cfg.MaxBot.APIProxy,
 		cfg.MaxBot.Token,
 		cfg.SMTP.Password,
 		cfg.SMB.Password,
@@ -254,7 +257,6 @@ func (c Config) Validate() error {
 		}
 	}
 
-	need("telegram.telegram_token", c.TgBot.TelegramToken == "")
 	need("database.host", c.Database.Host == "")
 	need("database.user", c.Database.User == "")
 	need("database.name", c.Database.Name == "")
@@ -299,10 +301,6 @@ func (c Config) Validate() error {
 
 	if err := c.DuckDB.Validate(); err != nil {
 		errs = append(errs, err)
-	}
-
-	if c.MaxBot.Enabled {
-		need("max.max_token", c.MaxBot.Token == "")
 	}
 
 	if c.Secrets.Key != "" {

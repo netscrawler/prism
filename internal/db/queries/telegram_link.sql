@@ -43,12 +43,20 @@ where account_id = $1 and code_hash = $2 and expires_at > statement_timestamp()
 returning account_id;
 
 -- name: SetAccountTelegramID :execrows
+with superseded as (
+    delete from telegram_queued_deliveries d using runs r
+    where r.id = d.run_id and r.author_id = $1
+)
 update accounts set telegram_id = $2, revision = revision + 1
-where id = $1 and telegram_id is null;
+where accounts.id = $1 and telegram_id is null;
 
 -- name: ClearAccountTelegramID :execrows
+with revoked as (
+    delete from telegram_queued_deliveries d using runs r
+    where r.id = d.run_id and r.author_id = $1
+)
 update accounts set telegram_id = null, revision = revision + 1
-where id = $1 and telegram_id is not null;
+where accounts.id = $1 and telegram_id is not null;
 
 -- name: DeleteTelegramLinkCodes :execrows
 delete from telegram_link_codes where account_id = $1;
@@ -62,3 +70,13 @@ select coalesce(telegram_id, 0)::bigint as telegram_id
 from accounts
 where role = 'admin' and telegram_id is not null and not disabled and not ad_denied
     and (source = 'local' or ad_checked_at >= sqlc.arg('ldap_cutoff')::timestamptz);
+
+-- name: QueuedBeforeTelegramReset :one
+select exists (
+    select 1 from telegram_queued_deliveries d
+    join runs r on r.id = d.run_id
+    join accounts a on a.id = r.author_id
+    where r.id = sqlc.arg(run_id) and a.id = sqlc.arg(author_id)
+      and r.state in ('queued','running') and a.telegram_id is null
+      and r.snapshot->>'telegram_chat_id' = sqlc.arg(chat_id)::bigint::text
+);

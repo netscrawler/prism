@@ -12,8 +12,12 @@ import (
 )
 
 const clearAccountTelegramID = `-- name: ClearAccountTelegramID :execrows
+with revoked as (
+    delete from telegram_queued_deliveries d using runs r
+    where r.id = d.run_id and r.author_id = $1
+)
 update accounts set telegram_id = null, revision = revision + 1
-where id = $1 and telegram_id is not null
+where accounts.id = $1 and telegram_id is not null
 `
 
 func (q *Queries) ClearAccountTelegramID(ctx context.Context, id pgtype.UUID) (int64, error) {
@@ -268,9 +272,37 @@ func (q *Queries) LockTelegramLinkAccounts(ctx context.Context, arg LockTelegram
 	return items, nil
 }
 
+const queuedBeforeTelegramReset = `-- name: QueuedBeforeTelegramReset :one
+select exists (
+    select 1 from telegram_queued_deliveries d
+    join runs r on r.id = d.run_id
+    join accounts a on a.id = r.author_id
+    where r.id = $1 and a.id = $2
+      and r.state in ('queued','running') and a.telegram_id is null
+      and r.snapshot->>'telegram_chat_id' = $3::bigint::text
+)
+`
+
+type QueuedBeforeTelegramResetParams struct {
+	RunID    pgtype.UUID
+	AuthorID pgtype.UUID
+	ChatID   int64
+}
+
+func (q *Queries) QueuedBeforeTelegramReset(ctx context.Context, arg QueuedBeforeTelegramResetParams) (bool, error) {
+	row := q.db.QueryRow(ctx, queuedBeforeTelegramReset, arg.RunID, arg.AuthorID, arg.ChatID)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
 const setAccountTelegramID = `-- name: SetAccountTelegramID :execrows
+with superseded as (
+    delete from telegram_queued_deliveries d using runs r
+    where r.id = d.run_id and r.author_id = $1
+)
 update accounts set telegram_id = $2, revision = revision + 1
-where id = $1 and telegram_id is null
+where accounts.id = $1 and telegram_id is null
 `
 
 type SetAccountTelegramIDParams struct {

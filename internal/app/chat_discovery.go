@@ -21,19 +21,31 @@ type chatDiscovery struct {
 	store   *shareddelivery.Store
 	source  chatUpdates
 	log     *slog.Logger
+	check   func(context.Context) error
+	pending []shareddelivery.ChatSync
 }
 
-// start отключает устаревшие адреса до запуска исполнителя, включая выключенный MAX.
-func (d chatDiscovery) start(
-	startCtx, ctx context.Context,
-	workers *sync.WaitGroup,
-) error {
-	if _, err := d.store.ChatsForSync(startCtx, d.channel, true); err != nil {
+// prepare снимает прежнее подтверждение и запоминает список для первой сверки.
+func (d *chatDiscovery) prepare(ctx context.Context) error {
+	chats, err := d.store.ChatsForSync(ctx, d.channel, true)
+	if err != nil {
 		return err
 	}
 
+	if d.source != nil {
+		d.pending = chats
+	}
+
+	return nil
+}
+
+func (d *chatDiscovery) syncPending(ctx context.Context) {
+	d.syncChats(ctx, d.pending)
+}
+
+func (d *chatDiscovery) start(ctx context.Context, workers *sync.WaitGroup) {
 	if d.source == nil {
-		return nil
+		return
 	}
 
 	wake := make(chan struct{}, 1)
@@ -49,25 +61,27 @@ func (d chatDiscovery) start(
 		defer ticker.Stop()
 
 		for {
-			d.sync(ctx)
-
 			select {
 			case <-ctx.Done():
 				return
 			case <-ticker.C:
 			case <-wake:
 			}
+
+			d.sync(ctx)
 		}
 	})
 	workers.Go(func() {
 		d.poll(ctx, refresh)
 	})
-
-	return nil
 }
 
-func (d chatDiscovery) poll(ctx context.Context, refresh func()) {
+func (d *chatDiscovery) poll(ctx context.Context, refresh func()) {
 	save := func(event shareddelivery.ChatEvent) error {
+		if err := d.check(ctx); err != nil {
+			return err
+		}
+
 		err := d.store.ApplyChatEvent(ctx, event)
 		if errors.Is(err, shareddelivery.ErrAmbiguousChatEvent) {
 			refresh()
@@ -82,7 +96,7 @@ func (d chatDiscovery) poll(ctx context.Context, refresh func()) {
 			continue
 		}
 
-		if ctx.Err() != nil {
+		if ctx.Err() != nil || d.check(ctx) != nil {
 			return
 		}
 
@@ -110,7 +124,7 @@ func (d chatDiscovery) poll(ctx context.Context, refresh func()) {
 	}
 }
 
-func (d chatDiscovery) sync(ctx context.Context) {
+func (d *chatDiscovery) sync(ctx context.Context) {
 	chats, err := d.store.ChatsForSync(ctx, d.channel, false)
 	if err != nil {
 		d.log.WarnContext(
@@ -123,6 +137,13 @@ func (d chatDiscovery) sync(ctx context.Context) {
 		return
 	}
 
+	d.syncChats(ctx, chats)
+}
+
+func (d *chatDiscovery) syncChats(
+	ctx context.Context,
+	chats []shareddelivery.ChatSync,
+) {
 	for _, chat := range chats {
 		now := time.Now()
 		if d.channel == models.ChatTypeTg {
@@ -134,7 +155,7 @@ func (d chatDiscovery) sync(ctx context.Context) {
 
 		cancel()
 
-		if ctx.Err() != nil {
+		if ctx.Err() != nil || d.check(ctx) != nil {
 			return
 		}
 

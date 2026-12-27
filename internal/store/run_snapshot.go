@@ -30,7 +30,6 @@ import (
 
 // RunSnapshots создаёт снимки запуска и загружает их зависимости в транзакции.
 type RunSnapshots struct {
-	Bots        intent.BotBindings
 	Connections *connection.Source
 	Secrets     *SecretStore
 	Location    *time.Location
@@ -185,11 +184,12 @@ func (s RunSnapshots) Build(
 		return marshalRunSnapshot(ctx, q, snapshot, graph)
 	}
 
-	if _, recipientErr := s.loadRunRecipients(
+	if _, recipientErr := loadRunRecipients(
 		ctx,
 		q,
 		row,
 		&snapshot,
+		intent.BotBindings{},
 	); recipientErr != nil {
 		return nil, recipientErr
 	}
@@ -344,7 +344,18 @@ func (s RunSnapshots) DeliveryVersion(
 ) (DeliverySummary, error) {
 	var snapshot runqueue.Snapshot
 
-	key, err := s.loadRunRecipients(ctx, q, row, &snapshot)
+	bots, err := q.ActiveDeliveryBots(ctx)
+	if err != nil {
+		return DeliverySummary{}, err
+	}
+
+	key, err := loadRunRecipients(
+		ctx,
+		q,
+		row,
+		&snapshot,
+		intent.BotBindings{Telegram: bots.Telegram, Max: bots.MaxID},
+	)
 	if err != nil {
 		return DeliverySummary{}, err
 	}
@@ -374,11 +385,12 @@ func (s RunSnapshots) DeliveryVersion(
 	}, nil
 }
 
-func (s RunSnapshots) loadRunRecipients(
+func loadRunRecipients(
 	ctx context.Context,
 	q *sqlcgen.Queries,
 	row sqlcgen.Report,
 	snapshot *runqueue.Snapshot,
+	bots intent.BotBindings,
 ) ([]byte, error) {
 	switch {
 	case snapshot.FileOnly:
@@ -424,7 +436,7 @@ func (s RunSnapshots) loadRunRecipients(
 		// Старое поле config не участвует в доставке и может содержать учётные данные.
 		snapshot.Recipients[i].Config = nil
 
-		stamp, err := s.Bots.Stamp(
+		stamp, err := bots.Stamp(
 			key,
 			recipient.RecipientID,
 			snapshot.Recipients[i],
@@ -717,7 +729,6 @@ func (s RunSnapshots) Load(
 		if prepared.TelegramChat == nil && !prepared.FileOnly {
 			prepared.Destinations = &intent.Destinations{
 				Stamps: snapshot.DestinationStamps,
-				Bots:   s.Bots,
 			}
 		}
 

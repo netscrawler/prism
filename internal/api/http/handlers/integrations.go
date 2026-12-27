@@ -61,11 +61,6 @@ func Integrations(
 				state, err = service.Save(ctx, channel, revision, input)
 			} else {
 				state, err = service.Check(ctx, channel, revision, input)
-				if err == nil {
-					w.WriteHeader(http.StatusNoContent)
-
-					return
-				}
 			}
 
 		default:
@@ -74,6 +69,23 @@ func Integrations(
 
 		if err != nil {
 			integrationError(err, channel, state.Revision).WriteCtx(w, r)
+
+			return
+		}
+
+		if r.Method == http.MethodPost {
+			if state.Checked == nil {
+				w.WriteHeader(http.StatusNoContent)
+			} else {
+				respondJSON(
+					w,
+					r,
+					log,
+					http.StatusOK,
+					state.Checked,
+					"write checked bot",
+				)
+			}
 
 			return
 		}
@@ -95,11 +107,12 @@ func decodeIntegration(
 	r *http.Request,
 	maxBody int64,
 ) (integration.Input, *httplib.HTTPError) {
-	// Только пропуск пароля разрешает сохранить прежний. null и пустая строка недопустимы.
+	// Только пропуск секрета разрешает сохранить прежний. null и пустая строка недопустимы.
 	request, herr := httplib.Decode[struct {
 		integration.Input
 
 		Password jsontext.Value `json:"password"`
+		Token    jsontext.Value `json:"token"`
 	}](r, maxBody)
 	if herr != nil {
 		if herr.Code == http.StatusBadRequest {
@@ -113,17 +126,19 @@ func decodeIntegration(
 		return integration.Input{}, herr
 	}
 
-	if request.Password != nil {
-		if request.Password.Kind() != '"' ||
-			json.Unmarshal(request.Password, &request.Input.Password) != nil ||
-			request.Input.Password == "" {
-			return integration.Input{}, httplib.ValidationFailed(
-				"Expected a non-empty password",
-			)
-		}
+	if !decodeSecret(request.Password, &request.Input.Password) ||
+		!decodeSecret(request.Token, &request.Input.Token) {
+		return integration.Input{}, httplib.ValidationFailed(
+			"Expected a non-empty secret",
+		)
 	}
 
 	return request.Input, nil
+}
+
+func decodeSecret(raw jsontext.Value, value *string) bool {
+	return raw == nil ||
+		raw.Kind() == '"' && json.Unmarshal(raw, value) == nil && *value != ""
 }
 
 func integrationError(
@@ -142,7 +157,7 @@ func integrationError(
 		return httplib.NewHTTPError(
 			http.StatusUnprocessableEntity,
 			"password_required",
-			"Enter a password for this destination",
+			"Enter a password or token for this destination",
 		)
 
 	case errors.Is(err, integration.ErrCheck):

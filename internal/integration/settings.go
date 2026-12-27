@@ -1,4 +1,4 @@
-// Package integration хранит настройки SMTP и SMB и применяет их при запуске.
+// Package integration хранит настройки каналов доставки и применяет их при запуске.
 package integration
 
 import (
@@ -15,8 +15,10 @@ import (
 )
 
 const (
-	channelSMTP = "smtp"
-	channelSMB  = "smb"
+	channelTelegram = "telegram"
+	channelMax      = "max"
+	channelSMTP     = "smtp"
+	channelSMB      = "smb"
 )
 
 var (
@@ -28,8 +30,15 @@ var (
 	ErrCheck            = errors.New("integration check failed")
 )
 
-// Input принимает пароль только при записи или проверке.
+// Input принимает секреты только при записи или проверке.
 type Input struct {
+	APIProxy string `json:"api_proxy,omitempty"`
+	Proxy    string `json:"proxy,omitempty"`
+	BotPoll  string `json:"bot_poll,omitempty"`
+	ChatID   string `json:"chat_id,omitempty"`
+	ThreadID int    `json:"thread_id,omitempty"`
+	BotID    string `json:"bot_id,omitempty"`
+	Token    string `json:"token,omitempty"`
 	Enabled  *bool  `json:"enabled"`
 	Host     string `json:"host,omitempty"`
 	Port     string `json:"port,omitempty"`
@@ -43,6 +52,14 @@ type Input struct {
 
 // Settings содержит только открытые поля.
 type Settings struct {
+	APIProxy    string `json:"api_proxy,omitempty"`
+	Proxy       string `json:"proxy,omitempty"`
+	BotPoll     string `json:"bot_poll,omitempty"`
+	ChatID      string `json:"chat_id,omitempty"`
+	ThreadID    int    `json:"thread_id,omitempty"`
+	BotID       string `json:"bot_id,omitempty"`
+	BotUsername string `json:"bot_username,omitempty"`
+	HasToken    bool   `json:"has_token,omitempty"`
 	Enabled     bool   `json:"enabled"`
 	Host        string `json:"host,omitempty"`
 	Port        string `json:"port,omitempty"`
@@ -61,7 +78,12 @@ type version struct {
 }
 
 func (in Input) settings(channel string) (Settings, error) {
-	if in.Enabled == nil {
+	if in.Enabled == nil || in.Token != "" || in.APIProxy != "" ||
+		in.Proxy != "" ||
+		in.BotPoll != "" ||
+		in.ChatID != "" ||
+		in.ThreadID != 0 ||
+		in.BotID != "" {
 		return Settings{}, ErrInvalid
 	}
 
@@ -155,6 +177,20 @@ func probe(ctx context.Context, cfg Settings, pass secret.String) error {
 
 // Включаем все открытые поля в AAD, чтобы подмена назначения лишала пароль силы.
 func (cfg Settings) destination() string {
+	if cfg.HasToken {
+		return strings.Join(
+			[]string{
+				cfg.APIProxy,
+				cfg.Proxy,
+				cfg.BotPoll,
+				cfg.ChatID,
+				strconv.Itoa(cfg.ThreadID),
+				cfg.BotID,
+			},
+			"\x00",
+		)
+	}
+
 	return strings.Join([]string{
 		cfg.Host,
 		cfg.Port,

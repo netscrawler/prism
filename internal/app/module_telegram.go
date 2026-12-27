@@ -6,12 +6,13 @@ import (
 	"sync"
 	"time"
 
+	apihttp "prism/internal/api/http"
 	"prism/internal/auth"
-	"prism/internal/config"
-	"prism/internal/delivery/telegram"
+	"prism/internal/db/sqlcgen"
 	maxbot "prism/internal/max_bot"
 	"prism/internal/models"
 	"prism/internal/postgres"
+	"prism/internal/runqueue"
 	reportsvc "prism/internal/service"
 	"prism/internal/shareddelivery"
 	reportstore "prism/internal/store"
@@ -20,7 +21,7 @@ import (
 	"prism/internal/tg_bot/middlewares"
 	"prism/internal/tg_bot/service"
 
-	maxcli "github.com/max-messenger/max-bot-api-client-go/v2"
+	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/mymmrac/telego"
 	th "github.com/mymmrac/telego/telegohandler"
 	"go.uber.org/fx"
@@ -30,48 +31,11 @@ import (
 var telegramModule = fx.Module(
 	"telegram",
 	fx.Provide(
-		newTelegramBot,
-		newMaxBot,
-		newNotify,
+		func() *tgbot.TopicBot { return &tgbot.TopicBot{} },
 		newDeliveryService,
 		newReportService,
-		handlers.NewAdminHandler,
-		handlers.NewUserHandler,
-		newMw,
-		newRouter,
 	),
 )
-
-// newTelegramBot создаёт Telegram-бота и возвращает его имя для привязки учёток.
-func newTelegramBot(
-	ctx context.Context,
-	cfg *config.Config,
-	log *slog.Logger,
-) (*telego.Bot, tgbot.Username, error) {
-	return tgbot.NewTelegramBot(ctx, cfg.TgBot, log)
-}
-
-// newMaxBot создаёт клиента Max, если интеграция включена.
-func newMaxBot(
-	ctx context.Context,
-	cfg *config.Config,
-	log *slog.Logger,
-) (*maxcli.Api, error) {
-	if !cfg.MaxBot.Enabled {
-		return nil, nil //nolint:nilnil // Отключённый MAX не должен обращаться к API.
-	}
-
-	return maxbot.New(ctx, cfg.MaxBot, log)
-}
-
-// newNotify создаёт сервис уведомлений пользователей.
-func newNotify(
-	tg *telegram.ChatAdaptor,
-	sessions *auth.Sessions,
-	log *slog.Logger,
-) *service.Notify {
-	return service.NewNotify(tg, sessions, log)
-}
 
 // newDeliveryService создаёт сервис настроек доставки бота поверх хранилища ЛК.
 func newDeliveryService(
@@ -101,90 +65,113 @@ func newReportService(
 	)
 }
 
-// newMw создаёт middleware проверки пользователя Telegram.
-func newMw(sessions *auth.Sessions) *middlewares.Mw {
-	return middlewares.NewMw(sessions.TelegramPrincipal)
+// botServices связывает обработчики только с клиентами владельца очереди.
+type botServices struct {
+	fx.In
+
+	Clients  *deliveryClients
+	Log      *slog.Logger
+	Web      apihttp.WebDeps
+	Forum    *tgbot.TopicBot
+	Delivery *service.Delivery
+	Report   *service.Report
 }
 
-// newRouter собирает маршруты Telegram-бота и регистрирует его запуск и остановку.
-func newRouter(
-	appCtx context.Context,
-	tg *telego.Bot,
-	maxBot *maxcli.Api,
-	rdb *postgres.DB,
-	log *slog.Logger,
-	adminHandler *handlers.AdminHandler,
-	userHandler *handlers.UserHandler,
-	mw *middlewares.Mw,
-	sessions *auth.Sessions,
-	lc fx.Lifecycle,
-) (*tgbot.Router, error) {
-	commands := make(chan telego.Update, 100)
+type botWorkers struct {
+	discovery []chatDiscovery
+	router    *tgbot.Router
+	commands  chan telego.Update
+	limiter   *auth.TelegramLinkLimiter
+}
 
-	tHandler, err := th.NewBotHandler(tg, commands)
-	if err != nil {
-		return nil, err
+func (b botServices) prepare(
+	ctx context.Context,
+	pool *pgxpool.Pool,
+) (botWorkers, error) {
+	if err := b.Clients.start(ctx); err != nil {
+		return botWorkers{}, err
 	}
 
-	store := shareddelivery.NewStore(rdb.GetConn())
-	linkLimiter := auth.NewTelegramLinkLimiter()
-	router := tgbot.NewRouter(
-		tHandler,
-		adminHandler,
-		userHandler,
-		mw,
-		sessions,
-		linkLimiter,
-		store.RegisterTopic,
-	)
-
-	telegramChats := chatDiscovery{
+	q := sqlcgen.New(pool)
+	store := shareddelivery.NewStore(pool)
+	check := func(ctx context.Context) error { return runqueue.CheckLease(ctx, q) }
+	tg := chatDiscovery{
 		channel: models.ChatTypeTg,
 		store:   store,
-		log:     log,
-		source: &tgbot.Updates{
-			Bot:        tg,
-			Commands:   commands,
-			ApplyTopic: store.ApplyTopic,
-		},
+		log:     b.Log,
+		check:   check,
 	}
-	maxChats := chatDiscovery{
+	mx := chatDiscovery{
 		channel: models.ChatTypeMax,
 		store:   store,
-		log:     log,
+		log:     b.Log,
+		check:   check,
+	}
+	bots := b.Clients.bots
+
+	var workers botWorkers
+
+	if bot := bots.Telegram; bot != nil {
+		workers.commands = make(chan telego.Update)
+
+		handler, err := th.NewBotHandler(bot, workers.commands)
+		if err != nil {
+			return workers, err
+		}
+
+		sessions := b.Web.Sessions
+
+		workers.limiter = auth.NewTelegramLinkLimiter()
+		workers.router = tgbot.NewRouter(handler,
+			handlers.NewAdminHandler(bot, b.Delivery, b.Report),
+			handlers.NewUserHandler(bot, b.Report),
+			middlewares.NewMw(sessions.TelegramPrincipal),
+			sessions, workers.limiter, store.RegisterTopic)
+		tg.source = &tgbot.Updates{
+			Bot:        bot,
+			BotPoll:    bots.TelegramConfig.BotPoll,
+			Commands:   workers.commands,
+			ApplyTopic: store.ApplyTopic,
+			Check:      check,
+		}
+		b.Forum.Bot = bot
+		b.Web.Auth.WithTelegramBotUsername(bots.Username, b.Forum.Current)
 	}
 
-	if maxBot != nil {
-		maxChats.source = &maxbot.Updates{Bot: maxBot}
+	if bots.Max != nil {
+		mx.source = &maxbot.Updates{Bot: bots.Max}
 	}
 
+	workers.discovery = []chatDiscovery{tg, mx}
+	for i := range workers.discovery {
+		if err := workers.discovery[i].prepare(ctx); err != nil {
+			return workers, err
+		}
+	}
+
+	return workers, nil
+}
+
+// run завершается до освобождения блокировки исполнителя.
+func (w botWorkers) run(ctx context.Context) {
 	var workers sync.WaitGroup
 
-	ctx, cancel := context.WithCancel(appCtx)
-	lc.Append(fx.Hook{
-		OnStart: func(startCtx context.Context) error {
-			for _, discovery := range []chatDiscovery{telegramChats, maxChats} {
-				if err := discovery.start(startCtx, ctx, &workers); err != nil {
-					cancel()
-					workers.Wait()
+	if w.router != nil {
+		workers.Go(func() { w.limiter.Run(ctx) })
+		w.router.Start()
+	}
 
-					return err
-				}
-			}
+	for _, d := range w.discovery {
+		d.start(ctx, &workers)
+	}
 
-			go linkLimiter.Run(ctx)
+	workers.Wait()
 
-			router.Start()
+	if w.router != nil {
+		close(w.commands)
 
-			return nil
-		},
-		OnStop: func(ctx context.Context) error {
-			cancel()
-			workers.Wait()
-
-			return router.Stop(ctx)
-		},
-	})
-
-	return router, nil
+		if err := w.router.Stop(context.WithoutCancel(ctx)); err != nil {
+			slog.Warn("cannot stop telegram router")
+		}
+	}
 }

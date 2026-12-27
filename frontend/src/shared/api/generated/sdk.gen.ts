@@ -649,7 +649,7 @@ export const saveGroup = <ThrowOnError extends boolean = false>(options: Options
 /**
  * Действующие и ожидающие настройки канала
  *
- * Только admin. Пароль не возвращается.
+ * Только admin. Пароли, токены и реквизиты прокси не возвращаются.
  */
 export const getIntegration = <ThrowOnError extends boolean = false>(options: Options<GetIntegrationData, ThrowOnError>): RequestResult<GetIntegrationResponses, GetIntegrationErrors, ThrowOnError> => (options.client ?? client).get<GetIntegrationResponses, GetIntegrationErrors, ThrowOnError>({
     security: [{
@@ -664,7 +664,7 @@ export const getIntegration = <ThrowOnError extends boolean = false>(options: Op
 /**
  * Проверить и сохранить настройки до перезапуска
  *
- * Только admin. Повторно проверяет переданные настройки. Отключение не требует подключения.
+ * Только admin. Повторно проверяет переданные настройки. Для включённого бота обязателен bot_id из проверки. Отключение не требует подключения.
  */
 export const updateIntegration = <ThrowOnError extends boolean = false>(options: Options<UpdateIntegrationData, ThrowOnError>): RequestResult<UpdateIntegrationResponses, UpdateIntegrationErrors, ThrowOnError> => (options.client ?? client).put<UpdateIntegrationResponses, UpdateIntegrationErrors, ThrowOnError>({
     security: [
@@ -687,7 +687,7 @@ export const updateIntegration = <ThrowOnError extends boolean = false>(options:
 /**
  * Проверить настройки без сохранения
  *
- * Только admin. Не отправляет письма и не записывает файлы.
+ * Только admin. Не отправляет сообщения, не получает события и не записывает файлы.
  */
 export const checkIntegration = <ThrowOnError extends boolean = false>(options: Options<CheckIntegrationData, ThrowOnError>): RequestResult<CheckIntegrationResponses, CheckIntegrationErrors, ThrowOnError> => (options.client ?? client).post<CheckIntegrationResponses, CheckIntegrationErrors, ThrowOnError>({
     security: [

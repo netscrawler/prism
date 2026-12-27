@@ -15,7 +15,7 @@ type Config struct {
 	// BotPoll задаёт параметры опроса событий бота.
 	BotPoll time.Duration `comment:"BotPoll — интервал long-polling запросов к Max API." env:"PRISM_MAX_BOT_POLL_TIMEOUT" env-default:"30s" yaml:"bot_poll"`
 	// APIProxy задаёт прокси для API Max.
-	APIProxy string `end:"API_PROXY" yaml:"api_proxy"`
+	APIProxy secret.String `end:"API_PROXY" yaml:"api_proxy"`
 	// Enabled включает личный кабинет.
 	Enabled bool `comment:"Флаг активации бота, false по умолчанию. Отвечает за то включать бота или нет" env:"PRISM_MAX_ENABLED" yaml:"max_enabled"`
 }

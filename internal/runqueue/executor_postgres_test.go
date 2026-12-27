@@ -57,7 +57,8 @@ func TestPostgresExecutorOwnsLeaseAndRecoversRuns(t *testing.T) {
 
 		return nil
 	}
-	owner.SetDeliveryStartup(activate)
+	synced := make(chan struct{})
+	owner.SetDeliveryStartup(activate, func(context.Context) { close(synced) })
 
 	staleWork := filepath.Join(storage.Workdir(), staleID.String())
 	require.NoError(t, os.MkdirAll(staleWork, 0o700))
@@ -90,6 +91,12 @@ func TestPostgresExecutorOwnsLeaseAndRecoversRuns(t *testing.T) {
 		owner.Start(
 			ctx,
 			prepareHandler(func(ctx context.Context, job sqlcgen.Run) Result {
+				select {
+				case <-synced:
+				default:
+					t.Error("job claimed before chat reconciliation")
+				}
+
 				started <- uuid.UUID(job.ID.Bytes)
 
 				rendered <- storage.Publish(
@@ -154,7 +161,7 @@ func TestPostgresExecutorOwnsLeaseAndRecoversRuns(t *testing.T) {
 
 	second := NewExecutor(queue, cfg, time.Second, log)
 	second.SetArtifactStorage(storage, time.Hour)
-	second.SetDeliveryStartup(activate)
+	second.SetDeliveryStartup(activate, nil)
 	t.Cleanup(func() { stopExecutorTest(t, second) })
 
 	activeWork := filepath.Join(storage.Workdir(), queuedID.String())
@@ -176,6 +183,8 @@ func TestPostgresExecutorOwnsLeaseAndRecoversRuns(t *testing.T) {
 	require.False(t, second.Ready())
 	require.Equal(t, 1, activated)
 	require.Empty(t, secondStarted)
+	require.True(t, owner.OwnsLease(ctx, sqlcgen.New(pool)))
+	require.False(t, second.OwnsLease(ctx, sqlcgen.New(pool)))
 	require.DirExists(t, activeWork)
 
 	require.NoError(t, os.MkdirAll(staleWork, 0o700))
@@ -204,6 +213,8 @@ func TestPostgresExecutorOwnsLeaseAndRecoversRuns(t *testing.T) {
 			ErrExecutorUnavailable,
 		)
 	}, 3*time.Second, 10*time.Millisecond)
+
+	require.False(t, owner.OwnsLease(ctx, sqlcgen.New(pool)))
 
 	_, err = queue.Claim(lostLease, time.Now)
 	require.ErrorIs(t, err, ErrExecutorUnavailable)

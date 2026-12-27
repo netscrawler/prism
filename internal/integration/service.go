@@ -27,6 +27,7 @@ func New(pool *pgxpool.Pool, cipher *secret.Cipher) *Service {
 
 // State показывает последнюю активную и ожидающую версии. При ошибке канал не работает.
 type State struct {
+	Checked   *Settings `json:"-"`
 	Revision  int64     `json:"revision"`
 	Active    *Settings `json:"active"`
 	Pending   *Settings `json:"pending"`
@@ -62,7 +63,9 @@ func (r record) latest() version {
 }
 
 func load(ctx context.Context, q sqlcgen.DBTX, channel string) (record, error) {
-	if channel != channelSMTP && channel != channelSMB {
+	if channel != channelSMTP && channel != channelSMB &&
+		channel != channelTelegram &&
+		channel != channelMax {
 		return record{}, ErrChannel
 	}
 
@@ -168,9 +171,12 @@ func (s *Service) apply(
 
 	var v version
 
-	if r.revision != revision {
+	switch {
+	case r.revision != revision:
 		err = ErrConflict
-	} else {
+	case channel == channelTelegram || channel == channelMax:
+		v, err = s.prepareBot(ctx, channel, r.latest(), in, save)
+	default:
 		v, err = s.prepare(ctx, channel, r, in)
 	}
 
@@ -224,7 +230,12 @@ func (s *Service) apply(
 		return State{}, auditErr
 	}
 
-	return r.state(), err
+	state := r.state()
+	if err == nil && v.HasToken {
+		state.Checked = &v.Settings
+	}
+
+	return state, err
 }
 
 func (s *Service) store(
