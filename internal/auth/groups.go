@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -297,7 +298,11 @@ func (g *Groups) Update(
 // Delete повышает ревизии связанных учёток и отчётов перед удалением группы.
 // Связи удаляются каскадно в той же транзакции. Число затронутых учёток
 // входит в событие group.delete. Отсутствующая группа даёт models.ErrNotFound.
-func (g *Groups) Delete(ctx context.Context, id uuid.UUID) error {
+func (g *Groups) Delete(
+	ctx context.Context,
+	id uuid.UUID,
+	expected int64,
+) error {
 	return db.ExecTx(ctx, g.pool, func(q *sqlcgen.Queries) error {
 		// Каскад меняет сопоставления, поэтому блокируем их до учёток.
 		if _, err := q.BumpLDAPMappingsRevision(ctx); err != nil {
@@ -306,7 +311,7 @@ func (g *Groups) Delete(ctx context.Context, id uuid.UUID) error {
 
 		gid := pgtype.UUID{Bytes: id, Valid: true}
 
-		row, err := q.GetAccessGroupByID(ctx, gid)
+		_, err := q.GetAccessGroupByID(ctx, gid)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return models.ErrNotFound
 		}
@@ -318,6 +323,25 @@ func (g *Groups) Delete(ctx context.Context, id uuid.UUID) error {
 		accs, err := q.ListGroupAccountIDs(ctx, gid)
 		if err != nil {
 			return fmt.Errorf("list group account ids: %w", err)
+		}
+
+		// Порядок блокировок учёток совпадает с изменением состава.
+		actor, _ := PrincipalFrom(ctx)
+		ids := append(
+			slices.Clone(accs),
+			pgtype.UUID{Bytes: actor.AccountID, Valid: true},
+		)
+
+		if _, err = q.LockGroupAccounts(ctx, ids); err != nil {
+			return fmt.Errorf("lock group accounts: %w", err)
+		}
+
+		if permErr := CheckMutationPermission(
+			ctx,
+			q,
+			PermUsersManage,
+		); permErr != nil {
+			return permErr
 		}
 
 		// Ревизии затронутых учёток растут до удаления группы: после
@@ -347,6 +371,24 @@ func (g *Groups) Delete(ctx context.Context, id uuid.UUID) error {
 			return fmt.Errorf("bump script access revisions: %w", bumpErr)
 		}
 
+		impact, members, err := groupImpact(ctx, q, gid)
+		if err != nil {
+			return err
+		}
+
+		if impact.Revision != expected ||
+			!slices.EqualFunc(
+				accs,
+				members,
+				func(a pgtype.UUID, b uuid.UUID) bool { return a.Bytes == b },
+			) {
+			return ErrGroupImpactChanged
+		}
+
+		if impact.Blocked {
+			return ErrGroupInUse
+		}
+
 		n, err := q.DeleteAccessGroup(ctx, gid)
 		if err != nil {
 			return fmt.Errorf("delete access group: %w", err)
@@ -356,7 +398,7 @@ func (g *Groups) Delete(ctx context.Context, id uuid.UUID) error {
 			return models.ErrNotFound
 		}
 
-		return writeGroupAudit(ctx, q, "group.delete", row.Name,
+		return writeGroupAudit(ctx, q, "group.delete", impact.Name,
 			nil, nil, map[string]any{keyAccounts: len(accs)})
 	})
 }

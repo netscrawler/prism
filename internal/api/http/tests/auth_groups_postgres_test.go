@@ -119,7 +119,7 @@ func newAuthCallWithIntegrations(
 		}
 
 		if c.etag != "" &&
-			(method == http.MethodPut || method == http.MethodPost) {
+			(method == http.MethodPut || method == http.MethodPost || method == http.MethodDelete) {
 			req.Header.Set(httplib.IfMatch, c.etag)
 		}
 
@@ -783,4 +783,147 @@ func TestPostgresGroupRoster(t *testing.T) {
 			Scan(&count),
 	)
 	require.Zero(t, count)
+}
+
+// TestA03GroupRemoval проверяет №163 через HTTP и фактические права после каскада.
+func TestA03GroupRemoval(t *testing.T) {
+	t.Parallel()
+
+	pool := testpostgres.NewPool(t, testMigrations)
+	call := newAuthCall(t, pool)
+	admin, first, second, group, other, report := uuid.New(), uuid.New(), uuid.New(), uuid.New(), uuid.New(), uuid.New()
+	ctx := audit.WithActor(
+		t.Context(),
+		audit.Actor{ID: admin, Login: "admin", Method: audit.MethodSession},
+	)
+	exec := func(sql string, args ...any) {
+		t.Helper()
+
+		_, err := pool.Exec(ctx, sql, args...)
+		require.NoError(t, err)
+	}
+	exec(
+		`insert into accounts(id,login,role,source) values ($1,'admin','admin','local'),($2,'first','viewer','local'),($3,'second','viewer','local')`,
+		admin,
+		first,
+		second,
+	)
+	exec(
+		`insert into access_groups(id,name,name_norm) values ($1,'Sales','sales'),($2,'Other','other')`,
+		group,
+		other,
+	)
+	exec(
+		`insert into account_groups values ($1,$3),($2,$3),($2,$4)`,
+		first,
+		second,
+		group,
+		other,
+	)
+	exec(
+		`insert into reports(id,name,dsl,active,group_mask) values ($1,'ReviewDraft','{}',true,1)`,
+		report,
+	)
+	exec(
+		`insert into report_access_groups values ($1,$2),($1,$3)`,
+		report,
+		group,
+		other,
+	)
+	exec(
+		`insert into ldap_mappings(id,ad_group_guid,ad_group_dn,kind,access_group_id)
+ values ($1,$2,'CN=Sales','access_group',$3)`,
+		uuid.New(),
+		uuid.New(),
+		group,
+	)
+
+	token, err := auth.NewSessions(pool).CreateToken(ctx, admin, "test", 1)
+	require.NoError(t, err)
+
+	client := authClient{bearer: token.Token}
+	path := "/api/v1/groups/" + group.String()
+	read := func() string {
+		t.Helper()
+
+		rec := call(
+			client,
+			http.MethodGet,
+			path+"/removal-impact",
+			"",
+			http.StatusOK,
+		)
+
+		client.etag = rec.Header().Get(httplib.HeaderETag)
+		require.NotEmpty(t, client.etag)
+
+		return rec.Body.String()
+	}
+	body := read()
+
+	for _, part := range []string{`"member_count":2`, `"kind":"ldap"`, `"name":"ReviewDraft"`, `"lost":["first"]`, `"retained":["second"]`} {
+		require.Contains(t, body, part)
+	}
+
+	exec("update reports set everyone_mask=1")
+
+	conflict := func(kind string) {
+		t.Helper()
+
+		rec := call(client, http.MethodDelete, path, "", http.StatusConflict)
+		require.Contains(t, rec.Body.String(), kind)
+	}
+	conflict("version_conflict")
+	require.Contains(t, read(), `"retained":["first","second"]`)
+	exec("update reports set everyone_mask=0")
+	exec("insert into report_alert_groups values ($1,$2)", report, group)
+	require.Contains(t, read(), `"kind":"report_alert"`)
+	exec(
+		`with template as (insert into email_templates(dest,subject) values (array['ops@example.test'],'Test') returning id),
+ dest as (insert into recipients(public_id,name,type,email_id) select $1,'ops','email',id from template returning id)
+ insert into alert_rules(id,name,enabled,scope_kind,scope_ids,events,recipient_id)
+ select $2,'Disabled',false,'groups',array[$3::uuid],array['failed'],id from dest`,
+		uuid.New(),
+		uuid.New(),
+		group,
+	)
+	conflict("version_conflict")
+
+	body = read()
+	require.Contains(t, body, `"blocked":true`)
+	require.Contains(t, body, `"kind":"alert_scope"`)
+	conflict("resource_in_use")
+
+	var unchanged bool
+
+	require.NoError(
+		t,
+		pool.QueryRow(ctx, `select scope_kind='groups' and scope_ids=array[$1::uuid] from alert_rules`, group).
+			Scan(&unchanged),
+	)
+	require.True(t, unchanged)
+	exec("delete from alert_rules")
+	require.Contains(t, read(), `"blocked":false`)
+	call(client, http.MethodDelete, path, "", http.StatusNoContent)
+	call(
+		client,
+		http.MethodGet,
+		path+"/removal-impact",
+		"",
+		http.StatusNotFound,
+	)
+
+	var ok bool
+
+	require.NoError(
+		t,
+		pool.QueryRow(ctx, `select report_permissions($1,$2)=0 and report_permissions($1,$3)=1
+ and (select revision=2 from reports where id=$1)
+ and (select revision=2 from accounts where id=$2)
+ and not exists(select from ldap_mappings)
+ and not exists(select from report_alert_groups)
+ and (select count(*)=1 from audit_events where action='group.delete')`, report, first, second).
+			Scan(&ok),
+	)
+	require.True(t, ok)
 }

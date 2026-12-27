@@ -3,6 +3,7 @@ import {
   createGroup,
   deleteGroup,
   getGroup,
+  getGroupRemovalImpact,
   readGroups,
   readError,
   saveGroup,
@@ -55,7 +56,35 @@ export async function writeGroup(
   return result.data.id;
 }
 
-export async function removeGroup(id: string) {
-  const result = await deleteGroup({ path: { group_id: id } });
+export async function readImpact(id: string, signal: AbortSignal) {
+  const result = await getGroupRemovalImpact({ path: { group_id: id }, signal });
+  if (!result.data) throw readError(result);
+  const etag = result.response?.headers.get('ETag');
+  const impact = result.data;
+  if (
+    !etag ||
+    typeof impact.name !== 'string' ||
+    !impact.name ||
+    !Number.isSafeInteger(impact.member_count) ||
+    impact.member_count < 0 ||
+    typeof impact.blocked !== 'boolean' ||
+    !Array.isArray(impact.assignments) ||
+    impact.assignments.some(
+      (item) =>
+        !item?.kind ||
+        (item.name !== undefined && typeof item.name !== 'string') ||
+        (item.kind === 'report' &&
+          item.name &&
+          (!Array.isArray(item.lost) || !Array.isArray(item.retained))),
+    )
+  )
+    throw new Error('Не удалось проверить последствия удаления.');
+  return { id, impact, etag };
+}
+
+export type Removal = Awaited<ReturnType<typeof readImpact>>;
+
+export async function removeGroup({ id, etag }: Removal) {
+  const result = await deleteGroup({ path: { group_id: id }, headers: { 'If-Match': etag } });
   if (result.response?.status !== 204) throw apiError(result);
 }

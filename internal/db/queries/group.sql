@@ -64,7 +64,7 @@ delete from account_groups where account_id = $1;
 insert into account_groups (account_id, group_id) values ($1, $2);
 
 -- name: ListGroupAccountIDs :many
-select account_id from account_groups where group_id = $1;
+select account_id from account_groups where group_id = $1 order by account_id;
 
 -- name: BumpAccountsRevision :execrows
 update accounts set revision = revision + 1 where id = any(sqlc.arg('account_ids')::uuid[]);
@@ -73,6 +73,9 @@ update accounts set revision = revision + 1 where id = any(sqlc.arg('account_ids
 update reports as r set revision = r.revision + 1
 where exists (
     select 1 from report_access_groups rg
+    where rg.report_id = r.id and rg.group_id = sqlc.arg('group_id')::uuid
+) or exists (
+    select 1 from report_alert_groups rg
     where rg.report_id = r.id and rg.group_id = sqlc.arg('group_id')::uuid
 );
 

@@ -4,6 +4,9 @@ import { expect, test, type Page, type Route } from '@playwright/test';
 import { id, session } from './lua-fixture';
 
 test.beforeEach(async ({ page }) => {
+  await page.route(api + '/*/removal-impact', (r) =>
+    r.fulfill({ headers: { ETag: '"impact"' }, json: impact }),
+  );
   await page.route('**/api/v1/users?*', (r) => r.fulfill({ json: { items: [], total: 0 } }));
 });
 
@@ -15,6 +18,7 @@ const group = {
   revision: 1,
   created_at: '2026-01-01T10:00:00Z',
 };
+const impact = { name: group.name, member_count: 0, assignments: [], blocked: false };
 const path = '/groups/' + id;
 const headers = { ETag: '"group-original"' };
 
@@ -22,6 +26,121 @@ async function confirmDelete(page: Page) {
   await page.getByRole('button', { name: 'Удалить группу' }).click();
   await page.getByRole('dialog').getByRole('button', { name: 'Удалить группу' }).click();
 }
+
+test('@A03 № 163 новое назначение требует повторного подтверждения', async ({ page }) => {
+  await session(page, 'admin');
+  let changed = false;
+  const tags: string[] = [];
+  await page.route(api, (r) => r.fulfill({ json: { items: [] } }));
+  await page.route(api + '/' + id, (r) => {
+    if (r.request().method() === 'GET') return r.fulfill({ headers, json: group });
+    tags.push(r.request().headers()['if-match']!);
+    return tags.length === 1
+      ? r.fulfill({ status: 409, json: { error: 'version_conflict' } })
+      : r.fulfill({ status: 204 });
+  });
+  await page.route(api + '/' + id + '/removal-impact', (r) =>
+    r.fulfill({
+      headers: { ETag: changed ? '"new"' : '"original"' },
+      json: {
+        ...impact,
+        member_count: 2,
+        assignments: [
+          { kind: 'report', name: 'ReviewDraft', lost: ['boris'], retained: ['anna'] },
+          { kind: 'ldap', name: 'AD-North' },
+          { kind: 'script' },
+          ...(changed ? [{ kind: 'chat', name: 'Смена' }] : []),
+        ],
+      },
+    }),
+  );
+  await page.goto(path);
+  const card = page.locator('main aside');
+  const dialog = page.getByRole('dialog');
+  const remove = page.getByRole('button', { name: 'Удалить группу' });
+  for (const section of [card, dialog]) {
+    if (section === dialog) await remove.click();
+    await expect(section).toContainText('Участников: 2');
+    await expect(section).toContainText('ReviewDraft');
+    await expect(section).toContainText('Потеряют доступ: boris');
+    await expect(section).toContainText('Сохранят доступ: anna');
+    await expect(section).toContainText('AD-North');
+    await expect(section).toContainText('Скрипт: закрытое назначение');
+  }
+  await expect(dialog.getByRole('button', { name: 'Отмена' })).toBeFocused();
+  changed = true;
+  await dialog.getByRole('button', { name: 'Удалить группу' }).click();
+  await expect(dialog).toBeHidden();
+  await expect(card).toContainText('Смена');
+  await expect(page.getByRole('alert')).toContainText('Последствия удаления изменились');
+  expect(tags).toEqual(['"original"']);
+  await remove.click();
+  await expect(dialog).toContainText('Смена');
+  await dialog.getByRole('button', { name: 'Удалить группу' }).click();
+  await expect(page).toHaveURL('/groups');
+  expect(tags).toEqual(['"original"', '"new"']);
+});
+
+test('@A03 ручное обновление сверяет имя, состав и последствия вместе', async ({ page }) => {
+  const users = await roster(page);
+  users.splice(1);
+  users[0]!.groups = [];
+  let name = group.name;
+  await page.route(api + '/' + id, (r) => r.fulfill({ headers, json: { ...group, name } }));
+  await page.route(api + '/' + id + '/removal-impact', (r) =>
+    r.fulfill({
+      headers,
+      json: {
+        ...impact,
+        name,
+        member_count: users[0]!.groups.length,
+      },
+    }),
+  );
+  await page.goto(path);
+  await expect(page.getByText('Участников: 0')).toBeVisible();
+  name = 'Восток';
+  users[0]!.groups.push(group);
+  await page.getByText('Обновить последствия').click();
+  await expect(page.getByLabel('Имя группы')).toHaveValue(name);
+  await expect(page.getByRole('button', { name: /Исключить .*demo/ })).toBeVisible();
+  await expect(page.getByText('Участников: 1')).toBeVisible();
+  users[0]!.groups = [];
+  await page.getByText('Обновить состав').click();
+  await expect(page.getByText('Участников: 0')).toBeVisible();
+});
+
+test('@A03 ошибка снимка и правило в охвате блокируют удаление', async ({ page }) => {
+  await session(page, 'admin');
+  await page.route(api + '/' + id, (r) => r.fulfill({ headers, json: group }));
+  const endpoint = api + '/' + id + '/removal-impact';
+  await page.route(endpoint, (r) =>
+    r.fulfill({
+      headers,
+      json: { ...impact, blocked: true, assignments: [{ kind: 'alert_scope', name: 'Сбой' }] },
+    }),
+  );
+  let pending: Route | undefined;
+  await page.route(
+    endpoint,
+    (r) => {
+      pending = r;
+    },
+    { times: 1 },
+  );
+  await page.goto(path);
+  const remove = page.getByRole('button', { name: 'Удалить группу' });
+  await expect(page.getByText('Загружаем последствия…')).toBeVisible();
+  await expect(remove).toBeDisabled();
+  await expect.poll(() => !!pending).toBe(true);
+  await pending!.fulfill({ status: 500, json: { error: 'internal_error' } });
+  await expect(page.getByRole('alert')).toContainText('Не удалось получить ответ');
+  await expect(remove).toBeDisabled();
+  await page.getByRole('button', { name: 'Обновить последствия' }).click();
+  await expect(page.getByText(/Охват правила: Сбой/)).toBeVisible();
+  await expect(page.getByText(/измените охват/i)).toBeVisible();
+  await expect(remove).toBeDisabled();
+});
 
 test('@G13 № 064 @F40 назначения переживают смену регистра, удаление отзывает последний доступ', async ({
   page,
@@ -56,6 +175,19 @@ test('@G13 № 064 @F40 назначения переживают смену р�
   };
   let items: (typeof group)[] = [];
   let deletes = 0;
+  await page.route(api + '/' + id + '/removal-impact', (r) =>
+    r.fulfill({
+      headers: { ETag: '"impact"' },
+      json: {
+        ...impact,
+        name: items[0]!.name,
+        member_count: user.groups.length,
+        assignments: report.access.groups.length
+          ? [{ kind: 'report', name: 'Продажи', lost: [user.login], retained: [] }]
+          : [],
+      },
+    }),
+  );
   await page.route(api + '?purpose=alert', (r) => r.fulfill({ json: { items } }));
   await page.route(api, (r) => {
     if (r.request().method() === 'GET') return r.fulfill({ json: { items } });

@@ -2,7 +2,9 @@ package auth
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 
@@ -422,6 +424,39 @@ func TestGroupsRename(t *testing.T) {
 	})
 }
 
+// TestRemovalImpact проверяет, что внутренние ключи влияют на версию, но не попадают в ответ.
+func TestRemovalImpact(t *testing.T) {
+	g, pool := newGroups(t)
+	read := func(key string) GroupRemovalImpact {
+		t.Helper()
+
+		raw := fmt.Sprintf(
+			`{"name":"Sales","assignments":[{"kind":"alert_scope","id":%q}]}`,
+			key,
+		)
+		pool.ExpectQuery("GetGroupRemovalImpact").
+			WithArgs(pgID(pwAdmin), pgID(grpID)).
+			WillReturnRows(pgxmock.NewRows([]string{"snapshot"}).AddRow([]byte(raw)))
+
+		impact, err := g.RemovalImpact(groupAdminCtx(), grpID)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		data, err := json.Marshal(impact)
+		if err != nil || !impact.Blocked ||
+			strings.Contains(string(data), key) {
+			t.Fatalf("impact=%s, err=%v", data, err)
+		}
+
+		return impact
+	}
+
+	if read("hidden-one").Revision == read("hidden-two").Revision {
+		t.Fatal("replacement did not change revision")
+	}
+}
+
 // TestGroupsDelete проверяет обновление ревизий перед каскадным удалением связей.
 func TestGroupsDelete(t *testing.T) {
 	t.Run("bumps revisions and audits count", func(t *testing.T) {
@@ -437,6 +472,12 @@ func TestGroupsDelete(t *testing.T) {
 			WillReturnRows(pgxmock.NewRows([]string{"account_id"}).
 				AddRow(pgID(grpAcc1)).
 				AddRow(pgID(grpAcc2)))
+		pool.ExpectQuery("LockGroupAccounts").WithArgs(pgxmock.AnyArg()).
+			WillReturnRows(pgxmock.NewRows([]string{"id", "source", "revision"}))
+		pool.ExpectQuery("LockAccountForMutation").WithArgs(pgID(pwAdmin)).
+			WillReturnRows(pgxmock.NewRows([]string{"role", "source", "permissions", "disabled", "must_change_password", "ad_denied", "ad_checked_at"}).
+				AddRow("admin", "local", []string{}, false, false, false, pgtype.Timestamptz{}),
+			)
 		pool.ExpectExec(bumpAccsSQL).WithArgs(&bumped).
 			WillReturnResult(pgxmock.NewResult("UPDATE", 2))
 		pool.ExpectExec("LockAccessGroupForDelete").WithArgs(pgID(grpID)).
@@ -454,13 +495,28 @@ func TestGroupsDelete(t *testing.T) {
 		pool.ExpectExec("BumpScriptAccessForGroup").
 			WithArgs(pgID(grpID)).
 			WillReturnResult(pgxmock.NewResult("UPDATE", 1))
+
+		raw := []byte(
+			fmt.Sprintf(
+				`{"name":"Sales","members":[%q,%q],"assignments":[]}`,
+				grpAcc1,
+				grpAcc2,
+			),
+		)
+		pool.ExpectQuery("GetGroupRemovalImpact").
+			WithArgs(pgID(pwAdmin), pgID(grpID)).
+			WillReturnRows(pgxmock.NewRows([]string{"snapshot"}).AddRow(raw))
 		pool.ExpectExec(delGrpSQL).WithArgs(pgID(grpID)).
 			WillReturnResult(pgxmock.NewResult("DELETE", 1))
 		expectGrpAudit(pool, "group.delete", "Sales",
 			details{"accounts": 2})
 		pool.ExpectCommit()
 
-		if err := g.Delete(adminCtx(), grpID); err != nil {
+		if err := g.Delete(
+			groupAdminCtx(),
+			grpID,
+			impactRevision(raw),
+		); err != nil {
 			t.Fatal(err)
 		}
 
@@ -486,7 +542,7 @@ func TestGroupsDelete(t *testing.T) {
 			WillReturnError(pgx.ErrNoRows)
 		pool.ExpectRollback()
 
-		if err := g.Delete(adminCtx(), grpID); !errors.Is(
+		if err := g.Delete(groupAdminCtx(), grpID, 1); !errors.Is(
 			err, models.ErrNotFound,
 		) {
 			t.Fatalf("err = %v, want models.ErrNotFound", err)

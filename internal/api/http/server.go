@@ -309,6 +309,11 @@ func New(
 			auth.PermUsersManage,
 			webDeps.Groups.Get,
 		)
+		r.Get(
+			"/groups/{group_id}/removal-impact",
+			auth.PermUsersManage,
+			webDeps.Groups.RemovalImpact,
+		)
 		r.Put(
 			"/groups/{group_id}",
 			auth.PermUsersManage,

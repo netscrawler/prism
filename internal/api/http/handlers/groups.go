@@ -209,7 +209,37 @@ func (h *GroupsHandler) Update(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// Delete удаляет группу и снимает её со всех учёток.
+const (
+	groupImpactTag = "group-removal"
+)
+
+// RemovalImpact возвращает сохранённые назначения и отдельную версию для удаления.
+func (h *GroupsHandler) RemovalImpact(w http.ResponseWriter, r *http.Request) {
+	id, ok := common.PathUUID(w, r, common.PathGroupID)
+	if !ok {
+		return
+	}
+
+	impact, err := h.groups.RemovalImpact(r.Context(), id)
+	if err != nil {
+		h.writeGroupErr(w, r, "read group removal impact", id.String(), err)
+
+		return
+	}
+
+	w.Header().
+		Set(httplib.HeaderETag, httplib.ETag(groupImpactTag, id.String(), impact.Revision))
+
+	if err := httplib.RespondJSON(w, http.StatusOK, impact); err != nil {
+		h.log.WarnContext(
+			r.Context(),
+			"write group removal impact",
+			slog.Any("error", err),
+		)
+	}
+}
+
+// Delete удаляет группу после подтверждения просмотренного снимка.
 func (h *GroupsHandler) Delete(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 
@@ -218,7 +248,28 @@ func (h *GroupsHandler) Delete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if err := h.groups.Delete(ctx, id); err != nil {
+	expected, herr := httplib.ParseIfMatch(r, groupImpactTag, id.String())
+	if herr != nil {
+		herr.WriteCtx(w, r)
+
+		return
+	}
+
+	err := h.groups.Delete(ctx, id, expected)
+	switch {
+	case errors.Is(err, auth.ErrGroupImpactChanged):
+		httplib.NewHTTPError(http.StatusConflict, "version_conflict", "group removal impact changed").
+			WriteCtx(w, r)
+
+		return
+
+	case errors.Is(err, auth.ErrGroupInUse):
+		httplib.NewHTTPError(http.StatusConflict, "resource_in_use", "group is in alert rule scope").
+			WriteCtx(w, r)
+
+		return
+
+	case err != nil:
 		h.writeGroupErr(w, r, "delete group", id.String(), err)
 
 		return

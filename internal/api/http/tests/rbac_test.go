@@ -410,10 +410,11 @@ var routeRoles = map[string]map[string]bool{
 		auth.RoleAdmin:  true,
 		auth.RoleEditor: true,
 	},
-	"POST /api/v1/groups":              {auth.RoleAdmin: true},
-	"GET /api/v1/groups/{group_id}":    {auth.RoleAdmin: true},
-	"PUT /api/v1/groups/{group_id}":    {auth.RoleAdmin: true},
-	"DELETE /api/v1/groups/{group_id}": {auth.RoleAdmin: true},
+	"POST /api/v1/groups":                          {auth.RoleAdmin: true},
+	"GET /api/v1/groups/{group_id}/removal-impact": {auth.RoleAdmin: true},
+	"GET /api/v1/groups/{group_id}":                {auth.RoleAdmin: true},
+	"PUT /api/v1/groups/{group_id}":                {auth.RoleAdmin: true},
+	"DELETE /api/v1/groups/{group_id}":             {auth.RoleAdmin: true},
 }
 
 // newServer строит сервер с включённым веб-доступом — как в openapi_test.

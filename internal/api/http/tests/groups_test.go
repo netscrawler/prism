@@ -34,14 +34,8 @@ const (
 	grpNameQ = "where name_norm"
 	// updGrpQ содержит SQL-шаблон изменения группы доступа.
 	updGrpQ = "update access_groups"
-	// delGrpQ содержит SQL-шаблон удаления группы доступа.
-	delGrpQ = "delete from access_groups"
 	// listGrpQ содержит SQL-шаблон упорядоченного чтения списка групп.
 	listGrpQ = "order by name_norm"
-	// grpAccsQ содержит SQL-шаблон чтения учётных записей группы.
-	grpAccsQ = "select account_id from account_groups"
-	// bumpAccsQ содержит SQL-шаблон обновления версий учётных записей группы.
-	bumpAccsQ = "update accounts set revision"
 )
 
 // grpID задаёт ID группы доступа для тестов.
@@ -367,45 +361,23 @@ func TestGroupsUpdate_IfMatch(t *testing.T) {
 	}
 }
 
-// TestGroupsDelete_MembershipDropped проверяет удаление связей группы с пользователями.
-func TestGroupsDelete_MembershipDropped(t *testing.T) {
-	acc1 := uuid.MustParse("00000000-0000-0000-0000-00000000b101")
-	acc2 := uuid.MustParse("00000000-0000-0000-0000-00000000b102")
-
-	// Порядок SQL: ревизия сопоставлений → чтение группы → учётки группы → bump ревизий → удаление
-	// (каскад снимает назначение) → аудит с числом учёток.
-	rec := callGroups(t, func(p pgxmock.PgxPoolIface) {
-		p.ExpectBegin()
-		p.ExpectQuery("update ldap_mappings_revision").
-			WillReturnRows(pgxmock.NewRows([]string{"revision"}).AddRow(int64(2)))
-		p.ExpectQuery(getGrpQ).WithArgs(pg(grpID)).
-			WillReturnRows(grpRow("Sales", 3))
-		p.ExpectQuery(grpAccsQ).WithArgs(pg(grpID)).
-			WillReturnRows(pgxmock.NewRows([]string{"account_id"}).
-				AddRow(pg(acc1)).
-				AddRow(pg(acc2)))
-		p.ExpectExec(bumpAccsQ).WithArgs(pgxmock.AnyArg()).
-			WillReturnResult(pgxmock.NewResult("UPDATE", 2))
-		p.ExpectExec("LockAccessGroupForDelete").WithArgs(pg(grpID)).
-			WillReturnResult(pgxmock.NewResult("SELECT", 1))
-		p.ExpectExec("BumpReportsRevisionForGroup").WithArgs(pg(grpID)).
-			WillReturnResult(pgxmock.NewResult("UPDATE", 0))
-		p.ExpectExec("BumpDeliveryAccessForGroup").WithArgs(pg(grpID)).
-			WillReturnResult(pgxmock.NewResult("UPDATE", 0))
-
-		p.ExpectExec("BumpSourceAccessForGroup").WithArgs(pg(grpID)).
-			WillReturnResult(pgxmock.NewResult("UPDATE", 0))
-
-		p.ExpectExec("BumpScriptAccessForGroup").WithArgs(pg(grpID)).
-			WillReturnResult(pgxmock.NewResult("UPDATE", 0))
-		p.ExpectExec(delGrpQ).WithArgs(pg(grpID)).
-			WillReturnResult(pgxmock.NewResult("DELETE", 1))
-		p.ExpectExec(auditQ).WithArgs(anyArgs(10)...).
-			WillReturnResult(pgxmock.NewResult("INSERT", 1))
-		p.ExpectCommit()
-	}, http.MethodDelete, "/api/v1/groups/"+grpID.String(), "")
-
-	if rec.Code != http.StatusNoContent {
-		t.Fatalf("status=%d body=%s", rec.Code, rec.Body)
+// TestGroupsDeletePrecondition проверяет отказ до обращения к базе.
+func TestGroupsDeletePrecondition(t *testing.T) {
+	for tag, status := range map[string]int{"": http.StatusPreconditionRequired, "*": http.StatusBadRequest, httplib.ETag("group", grpID.String(), 1): http.StatusBadRequest} {
+		rec := callGroups(
+			t,
+			func(pgxmock.PgxPoolIface) {},
+			http.MethodDelete,
+			"/api/v1/groups/"+grpID.String(),
+			"",
+			func(r *http.Request) {
+				if tag != "" {
+					r.Header.Set(httplib.IfMatch, tag)
+				}
+			},
+		)
+		if rec.Code != status {
+			t.Errorf("If-Match %q: status=%d body=%s", tag, rec.Code, rec.Body)
+		}
 	}
 }

@@ -13,7 +13,16 @@ import form from '../../../shared/ui/ResourceForm.module.css';
 import css from './Members.module.css';
 import { reviewMembers, type Selection } from '../api/members';
 import { Members } from './Members';
-import { findGroup, readGroup, removeGroup, writeGroup, type Target } from '../api/card';
+import { RemovalImpact } from './RemovalImpact';
+import {
+  findGroup,
+  readGroup,
+  readImpact,
+  removeGroup,
+  writeGroup,
+  type Removal,
+  type Target,
+} from '../api/card';
 
 type Failure = ReturnType<typeof apiError>;
 
@@ -46,7 +55,7 @@ export function GroupForm({ id }: { id: string }) {
   );
   const [unknown, setUnknown] = useState<string>();
   const [busy, setBusy] = useState(false);
-  const [confirm, setConfirm] = useState(false);
+  const [selected, setConfirm] = useState<Removal>();
   const [validate, setValidate] = useState(false);
   const path = '/api/v1/groups' + (create ? '' : '/' + id);
   const denied = session.failure?.path === path && session.failure.code !== 'csrf_failed';
@@ -80,6 +89,17 @@ export function GroupForm({ id }: { id: string }) {
     queryFn: ({ signal }) => readUsers(signal),
     enabled: active && !denied && !deniedUsers && (create || !!detail.data),
   });
+  const impactKey = ['group-impact', version, id];
+  const impactPath = path + '/removal-impact';
+  const deniedImpact = session.failure?.path === impactPath;
+  const impact = useQuery({
+    ...options,
+    queryKey: impactKey,
+    queryFn: ({ signal }) => readImpact(id, signal),
+    enabled: active && !denied && !deniedImpact && !!detail.data,
+  });
+  const snapshot = deniedImpact || impact.error || impact.isFetching ? undefined : impact.data;
+  const confirm = selected === snapshot ? selected : undefined;
   const error = detail.error ?? lookup.error;
   const pending = busy || detail.isFetching || lookup.isFetching;
   const missing = detail.error && 'status' in detail.error && detail.error.status === 404;
@@ -164,22 +184,31 @@ export function GroupForm({ id }: { id: string }) {
   function invalidate(remove: boolean) {
     const keys = ['groups', 'access-groups'];
     if (!create || selection.length) keys.push('user', 'users');
-    if (remove) keys.push('report-access', 'draft-base', 'report', 'report-catalog');
+    if (remove)
+      keys.push('ldap-mappings', 'report-access', 'draft-base', 'report', 'report-catalog');
     for (const key of keys) void client.resetQueries({ queryKey: [key, version] });
     if (remove) {
       void client.resetQueries({ queryKey: ['version-base'] });
       void client.resetQueries({ queryKey: ['report-action'] });
     }
   }
-  async function reconcile() {
+  async function reconcile(refreshRoster = false) {
     await Promise.all([
       !create && client.invalidateQueries({ queryKey: detailKey, exact: true }),
-      selection.length && client.invalidateQueries({ queryKey: rosterKey, exact: true }),
+      !create && client.invalidateQueries({ queryKey: impactKey, exact: true }),
+      (refreshRoster || selection.length) &&
+        client.invalidateQueries({ queryKey: rosterKey, exact: true }),
     ]);
   }
-  async function submit(remove: boolean) {
-    setConfirm(false);
-    if (blocked || (!create && !group) || (remove && (!group || draft))) return;
+  async function submit(removal?: Removal) {
+    setConfirm(undefined);
+    const remove = !!removal;
+    if (
+      blocked ||
+      (!create && !group) ||
+      (remove && (!group || draft || removal !== snapshot || removal.impact.blocked))
+    )
+      return;
     if (!remove && invalid) {
       setValidate(true);
       input.current?.focus();
@@ -192,7 +221,7 @@ export function GroupForm({ id }: { id: string }) {
     setFailure(undefined);
     try {
       const result = remove
-        ? await removeGroup(id)
+        ? await removeGroup(removal)
         : await writeGroup(name, description, selection, draft?.base);
       if (!mounted.current || getVersion() !== version) return;
       invalidate(remove);
@@ -217,10 +246,24 @@ export function GroupForm({ id }: { id: string }) {
       const missing = problem.status === 404;
       if (!mounted.current || getVersion() !== version) return;
       if (uncertain || missing) invalidate(remove || missing);
-      setFailure(problem);
+      setFailure(
+        remove && problem.error === 'version_conflict'
+          ? {
+              ...problem,
+              message:
+                'Последствия удаления изменились. Проверьте назначения и подтвердите удаление заново.',
+            }
+          : problem,
+      );
       if (create && uncertain) setUnknown(name);
-      if (uncertain || missing || problem.status === 428 || problem.error === 'version_conflict') {
-        await reconcile();
+      if (
+        uncertain ||
+        missing ||
+        problem.status === 428 ||
+        problem.error === 'version_conflict' ||
+        (remove && problem.status === 409)
+      ) {
+        await reconcile(remove);
         if (!create && uncertain && mounted.current && getVersion() === version) {
           if (remove) await check({ notifyIfChanged: true });
           else await refreshProfile(undefined, group?.id);
@@ -348,7 +391,7 @@ export function GroupForm({ id }: { id: string }) {
               noValidate
               onSubmit={(event) => {
                 event.preventDefault();
-                void submit(false);
+                void submit();
               }}
             >
               {issue && (
@@ -390,14 +433,14 @@ export function GroupForm({ id }: { id: string }) {
             {active && !denied && (
               <fieldset
                 className={css.members}
-                disabled={pending || confirm || roster.isFetching}
+                disabled={pending || !!confirm || roster.isFetching}
                 aria-label="Участники"
               >
                 <div className={styles.row}>
                   <h3>Участники</h3>
                   <button
                     onClick={() =>
-                      deniedUsers ? clearFailure('/api/v1/users') : void roster.refetch()
+                      deniedUsers ? clearFailure('/api/v1/users') : void reconcile(true)
                     }
                   >
                     Обновить состав
@@ -445,7 +488,7 @@ export function GroupForm({ id }: { id: string }) {
               )}
             </div>
           </section>
-          {group && (
+          {group && active && !denied && (
             <aside>
               <h3>Назначения</h3>
               <Link to="/users">Учётные записи</Link>
@@ -454,12 +497,25 @@ export function GroupForm({ id }: { id: string }) {
               <p>
                 Откройте «Доступ» в нужном отчёте. При переименовании все назначения сохраняются.
               </p>
-              <h3>Удаление</h3>
+              <h3>Последствия удаления</h3>
+              {deniedImpact || impact.error ? (
+                <div role="alert">{impact.error?.message ?? 'Нет доступа к назначениям.'}</div>
+              ) : snapshot ? (
+                <RemovalImpact impact={snapshot.impact} />
+              ) : (
+                <p role="status">Загружаем последствия…</p>
+              )}
+              <button
+                disabled={pending || impact.isFetching}
+                onClick={() => (deniedImpact ? clearFailure(impactPath) : void reconcile(true))}
+              >
+                Обновить последствия
+              </button>
               {draft && <p>Перед удалением сохраните или отмените правки.</p>}
               <button
                 className={styles.delete}
-                disabled={blocked || !!draft}
-                onClick={() => setConfirm(true)}
+                disabled={blocked || !!draft || !snapshot || snapshot.impact.blocked}
+                onClick={() => setConfirm(snapshot)}
               >
                 <Trash2 size={15} aria-hidden />
                 Удалить группу
@@ -468,17 +524,18 @@ export function GroupForm({ id }: { id: string }) {
           )}
         </div>
       )}
-      {confirm && group && active && (
+      {confirm && group && active && !denied && (
         <Confirm
-          title={'Удалить группу «' + group.name + '»?'}
+          title={'Удалить группу «' + confirm.impact.name + '»?'}
           action="Удалить группу"
-          onCancel={() => setConfirm(false)}
-          onConfirm={() => void submit(true)}
+          onCancel={() => setConfirm(undefined)}
+          onConfirm={() => void submit(confirm)}
         >
           <p>
-            Группа исчезнет из учётных записей, отчётов и сопоставлений LDAP одновременно. Зрители
-            потеряют доступ к закрытым отчётам, если его не даёт другая группа.
+            Группа исчезнет из учётных записей, отчётов и сопоставлений LDAP одновременно. Остальные
+            назначения группы тоже будут сняты.
           </p>
+          <RemovalImpact impact={confirm.impact} />
         </Confirm>
       )}
     </div>

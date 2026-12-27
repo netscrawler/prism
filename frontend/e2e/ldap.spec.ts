@@ -62,7 +62,7 @@ test('@F41 @R02 старая закладка запретов недоступ�
   page.on('request', (req) => {
     if (req.url().includes('/api/v1/ldap-tombstones')) requests.push(req.url());
   });
-  await page.route('**/api/v1/reports?*', (r) => r.fulfill({ json: { items: [], total: 0 } }));
+  await page.route('**/api/v1/home', (r) => r.fulfill({ json: { pinned: [], recent: [] } }));
   await page.addInitScript(() =>
     history.replaceState({ usr: { returnTo: '/ldap-tombstones' } }, ''),
   );

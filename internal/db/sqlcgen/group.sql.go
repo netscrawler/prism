@@ -89,6 +89,9 @@ update reports as r set revision = r.revision + 1
 where exists (
     select 1 from report_access_groups rg
     where rg.report_id = r.id and rg.group_id = $1::uuid
+) or exists (
+    select 1 from report_alert_groups rg
+    where rg.report_id = r.id and rg.group_id = $1::uuid
 )
 `
 
@@ -284,7 +287,7 @@ func (q *Queries) ListAccountGroupsForAccounts(ctx context.Context, accountIds [
 }
 
 const listGroupAccountIDs = `-- name: ListGroupAccountIDs :many
-select account_id from account_groups where group_id = $1
+select account_id from account_groups where group_id = $1 order by account_id
 `
 
 func (q *Queries) ListGroupAccountIDs(ctx context.Context, groupID pgtype.UUID) ([]pgtype.UUID, error) {

@@ -1256,6 +1256,30 @@ export type Group = {
     created_at: string;
 };
 
+export type GroupRemovalImpact = {
+    name: string;
+    member_count: number;
+    /**
+     * Группа входит в охват правила, включая выключенное.
+     */
+    blocked: boolean;
+    assignments: Array<{
+        kind: 'report' | 'report_alert' | 'ldap' | 'alert_scope' | 'script' | 'connection' | 'secret' | 'recipient' | 'chat' | 'cron' | 'alert_rule';
+        /**
+         * Отсутствует у закрытой зависимости.
+         */
+        name?: string;
+        /**
+         * Логины участников, теряющих последний доступ к отчёту.
+         */
+        lost?: Array<string>;
+        /**
+         * Логины участников, сохраняющих доступ к отчёту.
+         */
+        retained?: Array<string>;
+    }>;
+};
+
 /**
  * Проекция группы в списке для роли editor: только ID и имя — достаточно, чтобы назначать доступ (API-ROLE-05).
  */
@@ -3122,6 +3146,12 @@ export type CreateGroupResponse = CreateGroupResponses[keyof CreateGroupResponse
 
 export type DeleteGroupData = {
     body?: never;
+    headers: {
+        /**
+         * Сильный ETag ресурса из GET ("<type>:<id>:<revision>"). `*`, слабый ETag и список отклоняются (400 invalid_if_match).
+         */
+        'If-Match': string;
+    };
     path: {
         /**
          * Идентификатор группы доступа
@@ -3134,6 +3164,10 @@ export type DeleteGroupData = {
 
 export type DeleteGroupErrors = {
     /**
+     * Некорректный запрос
+     */
+    400: Error;
+    /**
      * Нет действующей аутентификации (unauthorized: нет, истекла или завершена сессия) или неверные учётные данные при входе (invalid_credentials: ответ одинаков для неизвестного логина, неверного пароля, блокировки и отключённой учётки).
      */
     401: Error;
@@ -3145,6 +3179,14 @@ export type DeleteGroupErrors = {
      * Не найдено
      */
     404: Error;
+    /**
+     * Конфликт: ресурс изменён другим запросом (version_conflict, в теле текущие revision и etag) или конфликт предметной области
+     */
+    409: Error;
+    /**
+     * Нет заголовка If-Match (if_match_required)
+     */
+    428: Error;
     /**
      * Внутренняя ошибка
      */
@@ -3275,6 +3317,48 @@ export type SaveGroupResponses = {
 };
 
 export type SaveGroupResponse = SaveGroupResponses[keyof SaveGroupResponses];
+
+export type GetGroupRemovalImpactData = {
+    body?: never;
+    path: {
+        /**
+         * Идентификатор группы доступа
+         */
+        group_id: string;
+    };
+    query?: never;
+    url: '/api/v1/groups/{group_id}/removal-impact';
+};
+
+export type GetGroupRemovalImpactErrors = {
+    /**
+     * Нет действующей аутентификации (unauthorized: нет, истекла или завершена сессия) или неверные учётные данные при входе (invalid_credentials: ответ одинаков для неизвестного логина, неверного пароля, блокировки и отключённой учётки).
+     */
+    401: Error;
+    /**
+     * Запрещено (permission_denied — недостаточно прав; csrf_failed — чужой Origin или неверный CSRF-токен; session_required — операция недоступна API-токену)
+     */
+    403: Error;
+    /**
+     * Не найдено
+     */
+    404: Error;
+    /**
+     * Внутренняя ошибка
+     */
+    500: Error;
+};
+
+export type GetGroupRemovalImpactError = GetGroupRemovalImpactErrors[keyof GetGroupRemovalImpactErrors];
+
+export type GetGroupRemovalImpactResponses = {
+    /**
+     * Сохранённые назначения и ETag снимка для DELETE
+     */
+    200: GroupRemovalImpact;
+};
+
+export type GetGroupRemovalImpactResponse = GetGroupRemovalImpactResponses[keyof GetGroupRemovalImpactResponses];
 
 export type GetIntegrationData = {
     body?: never;
