@@ -29,18 +29,19 @@ var (
 
 // RunRequest описывает выбор пользователя до чтения текущего отчёта.
 type RunRequest struct {
-	DraftID        uuid.UUID                  `json:"draft_id,omitzero"`
-	Scope          string                     `json:"scope,omitempty"`
-	ReportID       uuid.UUID                  `json:"report_id"`
-	Mode           string                     `json:"mode"`
-	ReportRevision int64                      `json:"report_revision"`
-	Period         *models.PeriodRequest      `json:"period"`
-	Params         map[string]json.RawMessage `json:"params,omitempty"`
-	ExportNodes    []string                   `json:"export_nodes"`
-	Destination    *string                    `json:"destination"`
-	Confirm        bool                       `json:"confirm"`
-	DSL            json.RawMessage            `json:"dsl,omitempty"`
-	PreviewNode    string                     `json:"node_id,omitempty"`
+	RecipientVersion string                     `json:"recipient_version,omitempty"`
+	DraftID          uuid.UUID                  `json:"draft_id,omitzero"`
+	Scope            string                     `json:"scope,omitempty"`
+	ReportID         uuid.UUID                  `json:"report_id"`
+	Mode             string                     `json:"mode"`
+	ReportRevision   int64                      `json:"report_revision"`
+	Period           *models.PeriodRequest      `json:"period"`
+	Params           map[string]json.RawMessage `json:"params,omitempty"`
+	ExportNodes      []string                   `json:"export_nodes"`
+	Destination      *string                    `json:"destination"`
+	Confirm          bool                       `json:"confirm"`
+	DSL              json.RawMessage            `json:"dsl,omitempty"`
+	PreviewNode      string                     `json:"node_id,omitempty"`
 }
 
 // ValidateIdempotencyKey проверяет длину ключа и допустимость его байтов в HTTP и PostgreSQL.

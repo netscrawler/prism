@@ -503,27 +503,22 @@ func sendSMTP(
 		return errEmptyRecipient
 	}
 
-	subj, err := text.ExecuteTemplate(rcpt.Subject, m.Meta)
-	if err != nil {
-		subj = rcpt.Subject
-	}
-
-	body, err := text.ExecuteTemplate(deRef(rcpt.Body, ""), m.Meta)
-	if err != nil {
-		slog.Default().Error("email body template", slog.Any("error", err))
-
-		body = deRef(rcpt.Body, "")
-	}
-
-	mail := smtp.Mail{
-		Recipients:  rcpt.Dest,
-		Copy:        rcpt.Copy,
-		Subject:     subj,
-		Body:        body,
-		Attachments: []smtp.Attachment{},
-	}
-
 	files := reportAttachments(m)
+
+	var mail smtp.Mail
+
+	if m.PersonalEmail {
+		if len(rcpt.Dest) != 1 || len(rcpt.Copy) > 0 || len(files) == 0 {
+			return errEmptyRecipient
+		}
+
+		mail = smtp.Mail{Recipients: rcpt.Dest, Subject: rcpt.Subject}
+
+		uniqueArtifactNames(files, true)
+	} else {
+		mail = reportMail(rcpt, m.Meta)
+	}
+
 	for _, f := range files {
 		mail.Attachments = append(mail.Attachments, smtp.Attachment{
 			File: f.Data,
@@ -544,6 +539,27 @@ func sendSMTP(
 			return []string{mail.MessageID}, nil
 		},
 	)
+}
+
+func reportMail(rcpt *models.EmailTemplate, meta map[string]any) smtp.Mail {
+	subj, err := text.ExecuteTemplate(rcpt.Subject, meta)
+	if err != nil {
+		subj = rcpt.Subject
+	}
+
+	body, err := text.ExecuteTemplate(deRef(rcpt.Body, ""), meta)
+	if err != nil {
+		slog.Default().Error("email body template", slog.Any("error", err))
+
+		body = deRef(rcpt.Body, "")
+	}
+
+	return smtp.Mail{
+		Recipients: rcpt.Dest,
+		Copy:       rcpt.Copy,
+		Subject:    subj,
+		Body:       body,
+	}
 }
 
 func reportAttachments(m *models.Message) []models.Data {

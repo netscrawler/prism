@@ -111,7 +111,7 @@ func (h *AuthHandler) Login(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	groups, ok := h.accountGroups(w, r, acc.ID)
+	profile, ok := h.profile(w, r, acc.ID)
 	if !ok {
 		return
 	}
@@ -161,7 +161,7 @@ func (h *AuthHandler) Login(w http.ResponseWriter, r *http.Request) {
 			MustChangePassword: acc.MustChangePassword,
 			TelegramLinked:     acc.TelegramLinked,
 			CSRFToken:          csrf,
-		}, groups, h.reportTimezone),
+		}, profile, h.reportTimezone),
 	); err != nil {
 		h.log.WarnContext(ctx, "write login response", slog.Any("error", err))
 	}

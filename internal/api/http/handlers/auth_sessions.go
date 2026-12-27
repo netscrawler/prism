@@ -8,7 +8,6 @@ import (
 	"prism/internal/api/http/dto"
 	"prism/internal/api/http/errors"
 	"prism/internal/auth"
-	"prism/internal/db/sqlcgen"
 	"prism/internal/pkg/httplib"
 
 	"github.com/google/uuid"
@@ -83,7 +82,7 @@ func (h *AuthHandler) Me(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	groups, ok := h.accountGroups(w, r, p.AccountID)
+	profile, ok := h.profile(w, r, p.AccountID)
 	if !ok {
 		return
 	}
@@ -93,28 +92,28 @@ func (h *AuthHandler) Me(w http.ResponseWriter, r *http.Request) {
 		r,
 		h.log,
 		http.StatusOK,
-		dto.Me(p, groups, h.reportTimezone),
+		dto.Me(p, profile, h.reportTimezone),
 		"write me response",
 	)
 }
 
-// accountGroups пишет ошибку HTTP при сбое чтения групп для профиля.
-func (h *AuthHandler) accountGroups(
+// profile пишет ошибку HTTP при сбое чтения профиля.
+func (h *AuthHandler) profile(
 	w http.ResponseWriter,
 	r *http.Request,
 	accountID uuid.UUID,
-) ([]sqlcgen.ListSessionGroupsRow, bool) {
+) (auth.SessionProfile, bool) {
 	ctx := r.Context()
 
-	groups, err := h.sessions.AccountGroups(ctx, accountID)
+	profile, err := h.sessions.Profile(ctx, accountID)
 	if err != nil {
-		h.log.ErrorContext(ctx, "list account groups", slog.Any("error", err))
+		h.log.ErrorContext(ctx, "read account profile", slog.Any("error", err))
 		httplib.ErrInternal.WriteCtx(w, r)
 
-		return nil, false
+		return auth.SessionProfile{}, false
 	}
 
-	return groups, true
+	return profile, true
 }
 
 // ListSessions возвращает сессии текущей учётки.

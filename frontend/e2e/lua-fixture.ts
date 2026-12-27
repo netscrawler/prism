@@ -17,6 +17,7 @@ export async function session(page: Page, role = 'editor', zone = 'Europe/Moscow
         groups: [],
         must_change_password: false,
         telegram_linked: false,
+        personal_delivery: { email: null, telegram: null },
         csrf_token: 'csrf',
         report_timezone: zone,
       },

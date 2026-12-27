@@ -94,7 +94,11 @@ with visible as (
                then coalesce((
                    select jsonb_agg(to_jsonb(d) order by d.created_at, d.id)
                    from (
-                       select id, state, target, artifact_ids, created_at, updated_at,
+                       select id, state,
+                              case when j.kind = 'web' and (j.snapshot ? 'recipient_version' or j.snapshot ? 'telegram_chat_id')
+                                   then jsonb_build_object('channel', target->>'channel')
+                                   else target end as target,
+                              artifact_ids, created_at, updated_at,
                               case when error_code in ('delivery_failed', 'delivery_unknown')
                                   then error_code
                               end as error_code
@@ -105,6 +109,7 @@ with visible as (
            end as deliveries,
            case
                when j.kind = 'web' and j.snapshot ->> 'telegram_chat_id' is not null then 'telegram'
+               when j.kind = 'web' and j.snapshot ? 'recipient_version' then 'email'
                when j.kind = 'web' then 'file'
                else j.kind
            end as mode

@@ -23,10 +23,14 @@ const (
 	runModeManual = "manual"
 	runModeTest   = "test"
 	runFile       = "file"
+	runEmail      = "email"
 	runTelegram   = "telegram"
 )
 
 var (
+	ErrRunEmailUnavailable    = errors.New("email unavailable")
+	ErrRunDeliveryUnavailable = errors.New("delivery unavailable")
+	ErrRunRecipientChanged    = errors.New("recipient changed")
 	// ErrRunConfirmationRequired означает, что ручной запуск не подтверждён.
 	ErrRunConfirmationRequired = errors.New("manual run requires confirmation")
 	// ErrRunReportInactive означает, что для выключенного отчёта доступен только test.
@@ -142,7 +146,7 @@ func (a *RunAdmission) EnqueueWeb(
 				return modeErr
 			}
 
-			if needsRunTelegram(request) {
+			if isTestTelegram(request) {
 				chatID, err = q.GetRunTelegramID(ctx, author)
 				if err != nil {
 					return err
@@ -160,13 +164,12 @@ func (a *RunAdmission) EnqueueWeb(
 		},
 	)
 
-	return id, a.auditRejection(ctx, err)
+	return id, a.auditRejection(ctx, err, request.Mode)
 }
 
-func needsRunTelegram(request runqueue.RunRequest) bool {
-	return request.Mode == runTelegram ||
-		request.Mode == runModeTest && request.Destination != nil &&
-			*request.Destination == runTelegram
+func isTestTelegram(request runqueue.RunRequest) bool {
+	return request.Mode == runModeTest && request.Destination != nil &&
+		*request.Destination == runTelegram
 }
 
 func (a *RunAdmission) acceptWeb(
@@ -189,7 +192,7 @@ func (a *RunAdmission) acceptWeb(
 
 	draft := len(request.DSL) > 0
 	if draft {
-		if kind != models.RunKindTest || needsRunTelegram(request) ||
+		if kind != models.RunKindTest || isTestTelegram(request) ||
 			request.Scope != "" {
 			return uuid.Nil, models.ErrNotFound
 		}
@@ -199,7 +202,7 @@ func (a *RunAdmission) acceptWeb(
 		}
 	}
 
-	return a.enqueue(ctx, q, row, kind, author, login, store.RunSnapshotOptions{
+	options := store.RunSnapshotOptions{
 		Draft:        draft,
 		Channel:      runChannelWeb,
 		Base:         time.Now(),
@@ -210,7 +213,62 @@ func (a *RunAdmission) acceptWeb(
 		FileOnly: request.Mode == runFile ||
 			kind == models.RunKindTest && chatID == nil,
 		RequireTarget: kind == models.RunKindManual,
-	})
+	}
+
+	if request.Mode == runEmail || request.Mode == runTelegram {
+		if err := setPersonalRecipient(
+			ctx,
+			q,
+			author,
+			request,
+			&options,
+		); err != nil {
+			return uuid.Nil, err
+		}
+	}
+
+	return a.enqueue(ctx, q, row, kind, author, login, options)
+}
+
+func setPersonalRecipient(
+	ctx context.Context,
+	q *sqlcgen.Queries,
+	author pgtype.UUID,
+	request runqueue.RunRequest,
+	options *store.RunSnapshotOptions,
+) error {
+	recipient, err := auth.ReadPersonalRecipient(ctx, q, author)
+	if err != nil {
+		return err
+	}
+
+	version := recipient.Versions.Email
+	if request.Mode == runTelegram {
+		if recipient.ChatID == nil {
+			return ErrRunTelegramNotLinked
+		}
+
+		options.TelegramChat = recipient.ChatID
+		version = recipient.Versions.Telegram
+	} else {
+		if recipient.Address == "" {
+			return ErrRunEmailUnavailable
+		}
+
+		options.Email = recipient.Address
+	}
+
+	if version == nil {
+		return ErrRunDeliveryUnavailable
+	}
+
+	if *version != request.RecipientVersion {
+		return ErrRunRecipientChanged
+	}
+
+	options.RecipientVersion = *version
+
+	return nil
 }
 
 func webRunKind(request runqueue.RunRequest) (models.RunKind, error) {
@@ -240,7 +298,9 @@ func webRunKind(request runqueue.RunRequest) (models.RunKind, error) {
 		return models.RunKindManual, nil
 	case request.Mode == runModeTest:
 		return models.RunKindTest, nil
-	case request.Mode == runFile, request.Mode == runTelegram:
+	case request.Mode == runFile,
+		request.Mode == runTelegram,
+		request.Mode == runEmail:
 		return models.RunKindWeb, nil
 	default:
 		return "", models.ErrNotFound

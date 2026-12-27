@@ -145,6 +145,7 @@ func ReadRunAuthor(
 
 	return Principal{
 		AccountID:   id.Bytes,
+		Email:       account.Email,
 		Role:        account.Role,
 		Permissions: EffectivePermissions(account.Role, account.Permissions),
 	}, account.TelegramID, nil

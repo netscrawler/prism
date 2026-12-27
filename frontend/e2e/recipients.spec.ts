@@ -560,6 +560,7 @@ test('@B08 № 091, 092 новая учётка не видит черновик
         groups: [],
         must_change_password: false,
         telegram_linked: false,
+        personal_delivery: { email: null, telegram: null },
         csrf_token: 'other-token',
         report_timezone: 'Europe/Moscow',
       },

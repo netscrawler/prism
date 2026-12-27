@@ -703,3 +703,43 @@ func TestPostgresDeliveryAvailability(t *testing.T) {
 		check("")
 	}
 }
+
+// @C08 №039.
+func TestPersonalEmailDoesNotUseReportTemplate(t *testing.T) {
+	sender := &recordedSMTP{}
+	dispatcher := NewDispatcher(allowDelivery, nil, nil, sender, nil)
+	recipient := &models.EmailTemplate{
+		Dest:    []string{"viewer@example.test"},
+		Subject: "{{ now }}",
+		Body:    new("report body"),
+	}
+	msg := &models.Message{
+		PersonalEmail: true,
+		Recipients: []models.Recipient{
+			{Type: models.EmailRecipient, Email: recipient},
+		},
+		Files: []models.Data{
+			models.NewArtifactData(
+				layout.FormatHTML,
+				"report.html",
+				[]byte("<p>result</p>"),
+			),
+		},
+	}
+
+	recipient.Copy = []string{"report@example.test"}
+
+	_, delivered, err := dispatcher.Send(t.Context(), msg)
+	require.Error(t, err)
+	require.Zero(t, delivered)
+	require.Empty(t, sender.mail)
+
+	recipient.Copy = nil
+	_, delivered, err = dispatcher.Send(t.Context(), msg)
+	require.NoError(t, err)
+	require.Equal(t, 1, delivered)
+	require.Empty(t, sender.mail.Body)
+	require.Equal(t, recipient.Subject, sender.mail.Subject)
+	require.Len(t, sender.mail.Attachments, 1)
+	require.Equal(t, "<p>result</p>", sender.mail.Attachments[0].File.String())
+}

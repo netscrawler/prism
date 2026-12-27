@@ -209,10 +209,14 @@ func (a *RunAdmission) EnqueueBot(
 		},
 	)
 
-	return id, a.auditRejection(ctx, err)
+	return id, a.auditRejection(ctx, err, "")
 }
 
-func (a *RunAdmission) auditRejection(ctx context.Context, cause error) error {
+func (a *RunAdmission) auditRejection(
+	ctx context.Context,
+	cause error,
+	mode string,
+) error {
 	if cause == nil {
 		return nil
 	}
@@ -222,6 +226,10 @@ func (a *RunAdmission) auditRejection(ctx context.Context, cause error) error {
 	}
 
 	event := audit.Event{Action: "run.create", ObjectType: runObjectType}
+	if mode == runEmail || mode == runTelegram {
+		event.Details = map[string]any{"kind": models.RunKindWeb, "mode": mode}
+	}
+
 	_, versionConflict := errors.AsType[*models.VersionConflictError](cause)
 
 	switch {
@@ -234,6 +242,9 @@ func (a *RunAdmission) auditRejection(ctx context.Context, cause error) error {
 		errors.Is(cause, ErrReportArchived),
 		errors.Is(cause, ErrRunReportInactive),
 		errors.Is(cause, ErrRunTelegramNotLinked),
+		errors.Is(cause, ErrRunDeliveryUnavailable),
+		errors.Is(cause, ErrRunEmailUnavailable),
+		errors.Is(cause, ErrRunRecipientChanged),
 		errors.Is(cause, runqueue.ErrIdempotencyConflict),
 		errors.Is(cause, runqueue.ErrAuthorBusy),
 		errors.Is(cause, runqueue.ErrBusy):
@@ -280,7 +291,19 @@ func (a *RunAdmission) enqueue(
 		return uuid.Nil, err
 	}
 
+	var details map[string]any
+
+	if options.RecipientVersion != "" {
+		mode := runTelegram
+		if options.Email != "" {
+			mode = runEmail
+		}
+
+		details = map[string]any{"kind": kind, "mode": mode}
+	}
+
 	return id, audit.Write(ctx, q, audit.Event{
+		Details:    details,
 		Action:     "run.create",
 		ObjectType: runObjectType,
 		ObjectKey:  id.String(),

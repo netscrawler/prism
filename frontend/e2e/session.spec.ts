@@ -13,6 +13,7 @@ const firstAccount: Me = {
   permissions: ['publish_reports'],
   groups: [],
   telegram_linked: false,
+  personal_delivery: { email: null, telegram: null },
   csrf_token: 'csrf-first',
   must_change_password: false,
   report_timezone: 'Europe/Moscow',

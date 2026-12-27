@@ -232,3 +232,7 @@ a.caption[aria-current] {
     min-height: 44px;
   }
 }
+.delivery strong {
+  overflow-wrap: anywhere;
+  min-width: 0;
+}

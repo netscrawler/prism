@@ -49,7 +49,7 @@ function prepare({ id, json, headers }: Input, signal: AbortSignal) {
   if (
     body &&
     body.mode !== 'preview' &&
-    ['file', 'telegram', 'test', 'manual'].includes(body.mode) &&
+    ['file', 'email', 'telegram', 'test', 'manual'].includes(body.mode) &&
     Number.isInteger(body.report_revision) &&
     body.report_revision > 0 &&
     id &&

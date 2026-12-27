@@ -249,17 +249,26 @@ func (s *Sessions) List(
 	return rows, nil
 }
 
-// AccountGroups возвращает только группы текущей учётки в порядке нормализованных имён.
-func (s *Sessions) AccountGroups(
+// SessionProfile содержит данные профиля, дополняющие сведения сессии.
+type SessionProfile struct {
+	Groups    []sqlcgen.ListSessionGroupsRow
+	Recipient PersonalRecipient
+}
+
+// Profile читает группы и назначения одной учётки.
+func (s *Sessions) Profile(
 	ctx context.Context,
 	accountID uuid.UUID,
-) ([]sqlcgen.ListSessionGroupsRow, error) {
-	rows, err := sqlcgen.New(s.pool).ListSessionGroups(
-		ctx, pgtype.UUID{Bytes: accountID, Valid: true},
-	)
+) (SessionProfile, error) {
+	q := sqlcgen.New(s.pool)
+	id := pgtype.UUID{Bytes: accountID, Valid: true}
+
+	groups, err := q.ListSessionGroups(ctx, id)
 	if err != nil {
-		return nil, fmt.Errorf("list account groups: %w", err)
+		return SessionProfile{}, fmt.Errorf("list account groups: %w", err)
 	}
 
-	return rows, nil
+	recipient, err := ReadPersonalRecipient(ctx, q, id)
+
+	return SessionProfile{Groups: groups, Recipient: recipient}, err
 }

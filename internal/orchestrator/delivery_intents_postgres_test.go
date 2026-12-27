@@ -1,7 +1,9 @@
 package orchestrator
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"log/slog"
 	"strings"
@@ -9,10 +11,14 @@ import (
 	"time"
 
 	"prism/internal/artifact"
+	"prism/internal/auth"
 	"prism/internal/db/sqlcgen"
 	"prism/internal/delivery"
 	"prism/internal/delivery/guard"
+	"prism/internal/delivery/outcome"
+	"prism/internal/delivery/smtp"
 	"prism/internal/delivery/telegram"
+	"prism/internal/export"
 	"prism/internal/export/layout"
 	"prism/internal/generator"
 	"prism/internal/models"
@@ -397,4 +403,281 @@ func TestPostgresRunDeliveryIntents(t *testing.T) {
 			}
 		})
 	}
+}
+
+type intentSMTPFunc func(context.Context, smtp.Mail) error
+
+func (f intentSMTPFunc) Send(ctx context.Context, mail smtp.Mail) error {
+	return f(ctx, mail)
+}
+
+// @C08 №039.
+func TestPostgresPersonalEmail(t *testing.T) {
+	pool := testpostgres.NewPool(t, "../../migrations/init.sql")
+	storage := artifact.NewStore(pool, t.TempDir(), 1024)
+	require.NoError(t, storage.Prepare())
+
+	_, err := pool.Exec(
+		t.Context(),
+		`insert into integration_settings(channel,active) values ('smtp','{"enabled":true}')`,
+	)
+	require.NoError(t, err)
+
+	const address = "viewer@example.test"
+
+	refusal := errors.New("550 private response for " + address)
+	html := []layout.Format{layout.FormatHTML}
+
+	for _, tt := range []struct {
+		name                string
+		formats             []layout.Format
+		failure             error
+		state, code, intent string
+	}{
+		{"html", html, nil, "succeeded", "", "sent"},
+		{"multiple outputs", []layout.Format{layout.FormatHTML, layout.FormatText, layout.FormatPNG, layout.FormatPDF, layout.FormatXLSX, layout.FormatCSV, layout.FormatCSV}, nil, "succeeded", "", "sent"},
+		{"refused", html, refusal, "failed", "delivery_failed", "failed"},
+		{"lost", html, outcome.MarkUnknown(refusal), "interrupted", "delivery_unknown", "unknown"},
+		{"empty", nil, nil, "failed", "no_artifacts", ""},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			ctx := t.Context()
+			id := uuid.New()
+			_, err := pool.Exec(
+				ctx,
+				`insert into runs(id,kind,state,report_id,author_id) values ($1,'web','running',$1,$1)`,
+				id,
+			)
+			require.NoError(t, err)
+
+			result := generator.Result{
+				Approved: true,
+				Pipeline: &pipeline.Result{Dashboard: &pipeline.DashboardRun{}},
+			}
+
+			var ids []uuid.UUID
+
+			for _, format := range tt.formats {
+				name := "out." + string(format)
+				file := models.NewArtifactData(format, name, []byte(name))
+
+				file.ArtifactID = uuid.New()
+				ids = append(ids, file.ArtifactID)
+				result.Files = append(result.Files, file)
+
+				output := pipeline.Artifact{
+					ID:     file.ArtifactID,
+					NodeID: "first",
+					Format: format,
+					Name:   name,
+					Bytes:  file.Data.Bytes(),
+				}
+
+				if format == layout.FormatHTML {
+					output.HTML = &export.HTMLMetadata{}
+				} else if len(ids) == len(tt.formats) {
+					output.NodeID = "second"
+				}
+
+				result.Pipeline.Artifacts = append(
+					result.Pipeline.Artifacts,
+					output,
+				)
+			}
+
+			calls := 0
+			sender := intentSMTPFunc(
+				func(ctx context.Context, mail smtp.Mail) error {
+					calls++
+
+					require.Equal(t, []string{address}, mail.Recipients)
+					require.Empty(t, mail.Copy)
+					require.Empty(t, mail.Body)
+					require.Len(t, mail.Attachments, len(ids))
+
+					names := map[string]bool{}
+					for _, a := range mail.Attachments {
+						require.False(t, names[a.Name])
+
+						names[a.Name] = true
+					}
+
+					require.True(t, names["out.html"])
+
+					var pending []uuid.UUID
+
+					require.NoError(
+						t,
+						pool.QueryRow(ctx, `select artifact_ids from delivery_intents where run_id=$1 and state='pending' and recipient_id is null`, id).
+							Scan(&pending),
+					)
+					require.ElementsMatch(t, ids, pending)
+
+					return tt.failure
+				},
+			)
+
+			var logs bytes.Buffer
+
+			o := &Orchestrator{
+				log: slog.New(slog.NewTextHandler(&logs, nil)),
+				gen: resultGenerator{result},
+				snd: delivery.NewDispatcher(
+					shareddelivery.NewStore(pool).CheckDelivery,
+					nil,
+					nil,
+					sender,
+					nil,
+				),
+			}
+			o.SetArtifactStorage(storage, time.Hour, 1024)
+			o.SetDeliveryJournal(sqlcgen.New(pool))
+
+			report := goodReport(
+				models.Recipient{
+					Type:  models.EmailRecipient,
+					Email: &models.EmailTemplate{Dest: []string{address}},
+				},
+			)
+
+			report.ID = id
+			report.Dedup = true
+
+			run := o.handlePreparedRun(
+				ctx,
+				sqlcgen.Run{
+					ID:   pgtype.UUID{Bytes: id, Valid: true},
+					Kind: "web",
+				},
+				runqueue.PreparedRun{
+					Report: &report,
+					Graph:  &pipeline.Snapshot{},
+				},
+				nil,
+			)
+			require.Equal(t, tt.state, run.State, run.ErrorMessage)
+			require.Equal(t, tt.code, run.ErrorCode)
+			require.Empty(t, run.DataHash)
+			require.NotContains(t, logs.String()+run.ErrorMessage, address)
+			require.NotContains(
+				t,
+				logs.String()+run.ErrorMessage,
+				"private response",
+			)
+
+			var states string
+
+			require.NoError(
+				t,
+				pool.QueryRow(ctx, `select coalesce(string_agg(state,','),'') from delivery_intents where run_id=$1`, id).
+					Scan(&states),
+			)
+			require.Equal(t, tt.intent, states)
+			require.Equal(t, min(1, len(ids)), calls)
+
+			var count int
+
+			require.NoError(
+				t,
+				pool.QueryRow(ctx, `select count(*) from dashboard_versions where report_id=$1`, id).
+					Scan(&count),
+			)
+			require.Zero(t, count)
+		})
+	}
+}
+
+// @C08 №039.
+func TestPostgresWebTelegramStopsAfterRebinding(t *testing.T) {
+	ctx := t.Context()
+	pool := testpostgres.NewPool(t, "../../migrations/init.sql")
+	q := sqlcgen.New(pool)
+	key := pgtype.UUID{Bytes: uuid.New(), Valid: true}
+	_, err := pool.Exec(ctx, `
+  insert into integration_settings(channel,active)
+  values ('telegram','{"enabled":true,"bot_id":"1"}')`)
+	require.NoError(t, err)
+
+	_, err = pool.Exec(ctx, `
+  insert into accounts(id,login,role,source,telegram_id)
+  values ($1,'sender','viewer','local',42)`, key)
+	require.NoError(t, err)
+
+	_, err = pool.Exec(ctx, `
+  insert into reports(id,name,dsl,active,everyone_mask)
+  values ($1,'dispatch','{}',true,2)`, key)
+	require.NoError(t, err)
+
+	target, err := auth.ReadPersonalRecipient(ctx, q, key)
+	require.NoError(t, err)
+	require.NotNil(t, target.Versions.Telegram)
+
+	report := goodReport(runqueue.TelegramRecipient(42))
+	snapshot, err := json.Marshal(map[string]any{
+		"recipient_version": target.Versions.Telegram,
+		"recipients":        report.Recipients,
+	})
+	require.NoError(t, err)
+
+	run := sqlcgen.Run{
+		Kind:     "web",
+		ReportID: key,
+		AuthorID: key,
+		Snapshot: snapshot,
+	}
+	api := &queuedRunTelegramAPI{}
+	bot, err := telego.NewBot(
+		"1:"+strings.Repeat("a", 35),
+		telego.WithAPICaller(api),
+	)
+	require.NoError(t, err)
+
+	log := slog.New(slog.DiscardHandler)
+	o := &Orchestrator{
+		log: log,
+		gen: resultGenerator{
+			generator.Result{Approved: true, Files: []models.Data{
+				models.NewArtifactData(
+					layout.FormatCSV,
+					"one.csv",
+					[]byte("one"),
+				),
+				models.NewArtifactData(
+					layout.FormatCSV,
+					"two.csv",
+					[]byte("two"),
+				),
+			}},
+		},
+		snd: delivery.NewDispatcher(
+			allowDelivery,
+			telegram.NewChatAdaptor(bot, nil, log),
+			nil,
+			nil,
+			nil,
+		),
+	}
+
+	ctx = guard.WithCheck(ctx, func(check context.Context) error {
+		if len(api.calls) == 1 {
+			_, changeErr := pool.Exec(
+				check,
+				"update accounts set telegram_id=43 where id=$1",
+				key,
+			)
+			require.NoError(t, changeErr)
+		}
+
+		return service.AuthorizeRun(check, q, run, target.ChatID)
+	})
+
+	result := o.handlePreparedRun(ctx, run, runqueue.PreparedRun{
+		Report:       &report,
+		Graph:        &pipeline.Snapshot{},
+		TelegramChat: target.ChatID,
+	}, nil)
+
+	require.Equal(t, []string{"sendDocument"}, api.calls)
+	require.Equal(t, string(models.RunStatusPartial), result.State)
+	require.Equal(t, "report_unavailable", result.ErrorCode)
 }

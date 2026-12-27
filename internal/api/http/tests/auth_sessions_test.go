@@ -50,6 +50,15 @@ func pg(id uuid.UUID) pgtype.UUID { return pgtype.UUID{Bytes: id, Valid: true} }
 func expectNoAccountGroups(pool pgxmock.PgxPoolIface, id uuid.UUID) {
 	pool.ExpectQuery(accountGroupsQ).WithArgs(pg(id)).
 		WillReturnRows(pgxmock.NewRows([]string{"id", "name", "description"}))
+	expectNoDelivery(pool)
+}
+
+func expectNoDelivery(pool pgxmock.PgxPoolIface) {
+	pool.ExpectQuery("PersonalRecipient").
+		WithArgs(pgxmock.AnyArg()).
+		WillReturnRows(pgxmock.NewRows([]string{"email", "telegram_id"}).AddRow("", nil))
+	pool.ExpectQuery("ActiveDeliveryBots").
+		WillReturnRows(pgxmock.NewRows([]string{"telegram", "max_id", "smtp", "smb"}).AddRow("", "", false, false))
 }
 
 // expectLookup настраивает ожидания SQL-запроса для lookup.

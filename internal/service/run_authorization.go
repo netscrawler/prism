@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 
 	"prism/internal/auth"
@@ -32,7 +33,7 @@ func AuthorizeRun(
 	return err
 }
 
-// AuthorizeRunAuthor проверяет учётку, право режима и актуальную Telegram-привязку.
+// AuthorizeRunAuthor проверяет учётку, право режима и актуальность назначения.
 func AuthorizeRunAuthor(
 	ctx context.Context,
 	q *sqlcgen.Queries,
@@ -66,6 +67,10 @@ func AuthorizeRunAuthor(
 		return models.ErrNotFound
 	}
 
+	if run.Kind == string(models.RunKindWeb) {
+		return authorizeWebRecipient(ctx, q, run, author, telegramID, chatID)
+	}
+
 	if chatID == nil || telegramID != nil && *telegramID == *chatID {
 		return nil
 	}
@@ -85,6 +90,69 @@ func AuthorizeRunAuthor(
 	}
 
 	if !allowed {
+		return models.ErrNotFound
+	}
+
+	return nil
+}
+
+func authorizeWebRecipient(
+	ctx context.Context,
+	q *sqlcgen.Queries,
+	run sqlcgen.Run,
+	author auth.Principal,
+	telegramID, chatID *int64,
+) error {
+	var snapshot struct {
+		Version    string             `json:"recipient_version"`
+		FileOnly   bool               `json:"file_only"`
+		Recipients []models.Recipient `json:"recipients"`
+	}
+
+	if json.Unmarshal(run.Snapshot, &snapshot) != nil {
+		return models.ErrNotFound
+	}
+
+	if snapshot.FileOnly && chatID == nil {
+		return nil
+	}
+
+	if snapshot.Version == "" || len(snapshot.Recipients) != 1 {
+		return models.ErrNotFound
+	}
+
+	recipient, err := auth.ResolvePersonalRecipient(
+		ctx,
+		q,
+		author.AccountID,
+		author.Email,
+		telegramID,
+	)
+	if err != nil {
+		return err
+	}
+
+	target := snapshot.Recipients[0]
+	version := recipient.Versions.Email
+
+	if chatID != nil {
+		version = recipient.Versions.Telegram
+
+		if telegramID == nil || *telegramID != *chatID ||
+			target.Type != models.TelegramRecipient || target.Chat == nil ||
+			target.Chat.ChatID != *chatID || target.ThreadID != nil {
+			return models.ErrNotFound
+		}
+	} else {
+		email := target.Email
+		if target.Type != models.EmailRecipient || email == nil ||
+			len(email.Dest) != 1 || email.Dest[0] != recipient.Address ||
+			len(email.Copy) != 0 {
+			return models.ErrNotFound
+		}
+	}
+
+	if version == nil || *version != snapshot.Version {
 		return models.ErrNotFound
 	}
 

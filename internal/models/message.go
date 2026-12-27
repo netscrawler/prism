@@ -4,6 +4,8 @@ import "prism/internal/export/layout"
 
 // Message объединяет содержимое отчёта и адресатов доставки.
 type Message struct {
+	// PersonalEmail обозначает личное письмо автору без шаблона рассылки.
+	PersonalEmail bool
 	// AuthorChatID задан только для личной выдачи автору запуска через Telegram.
 	AuthorChatID *int64
 	// ReportName — системное имя отчёта.

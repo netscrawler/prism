@@ -70,6 +70,7 @@ type Snapshot struct {
 	RecipientIDs      []int32                    `json:"recipient_ids,omitempty"`
 	DestinationStamps map[int32]string           `json:"destination_stamps,omitempty"`
 	ChatIDs           []int32                    `json:"chat_ids,omitempty"`
+	RecipientVersion  string                     `json:"recipient_version,omitempty"`
 	TelegramChat      *int64                     `json:"telegram_chat_id,omitempty"`
 	DraftTitle        string                     `json:"draft_title,omitempty"`
 	DraftDSL          string                     `json:"draft_dsl,omitempty"`
@@ -99,4 +100,25 @@ func TelegramRecipient(chatID int64) models.Recipient {
 			ChType:   models.ChatTypeTg,
 		},
 	}
+}
+
+// EmailRecipient формирует единственного получателя личного письма.
+func EmailRecipient(address string) models.Recipient {
+	return models.Recipient{
+		Name: "Email",
+		Type: models.EmailRecipient,
+		Email: &models.EmailTemplate{
+			Dest:    []string{address},
+			Subject: "Отчёт Prism",
+		},
+	}
+}
+
+// Destinations возвращает метки только для рассылки получателям отчёта.
+func (s *Snapshot) Destinations() *intent.Destinations {
+	if s.TelegramChat != nil || s.FileOnly || s.RecipientVersion != "" {
+		return nil
+	}
+
+	return &intent.Destinations{Stamps: s.DestinationStamps}
 }

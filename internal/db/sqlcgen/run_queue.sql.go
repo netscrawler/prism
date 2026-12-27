@@ -280,7 +280,7 @@ func (q *Queries) FinishRunningRun(ctx context.Context, arg FinishRunningRunPara
 }
 
 const getRunAuthor = `-- name: GetRunAuthor :one
-select source, role, permissions, disabled, must_change_password, ad_denied, ad_checked_at, telegram_id
+select source, role, permissions, disabled, must_change_password, ad_denied, ad_checked_at, telegram_id, email
 from accounts where id = $1
 `
 
@@ -293,6 +293,7 @@ type GetRunAuthorRow struct {
 	AdDenied           bool
 	AdCheckedAt        pgtype.Timestamptz
 	TelegramID         *int64
+	Email              string
 }
 
 func (q *Queries) GetRunAuthor(ctx context.Context, id pgtype.UUID) (GetRunAuthorRow, error) {
@@ -307,6 +308,7 @@ func (q *Queries) GetRunAuthor(ctx context.Context, id pgtype.UUID) (GetRunAutho
 		&i.AdDenied,
 		&i.AdCheckedAt,
 		&i.TelegramID,
+		&i.Email,
 	)
 	return i, err
 }

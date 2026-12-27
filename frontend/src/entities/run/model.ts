@@ -27,7 +27,11 @@ const common = {
   view: 'Просмотр',
 };
 export const kinds: Record<RunKind, string> = { ...common, web: 'Кабинет' };
-export const modes: Record<RunJournalCommon['mode'], string> = { ...common, file: 'Файл' };
+export const modes: Record<RunJournalCommon['mode'], string> = {
+  ...common,
+  file: 'Файл',
+  email: 'Почта',
+};
 
 const options: Intl.DateTimeFormatOptions = {
   day: '2-digit',

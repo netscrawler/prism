@@ -133,7 +133,7 @@ select * from reports where id=$1 for share;
 select telegram_id from accounts where id = $1;
 
 -- name: GetRunAuthor :one
-select source, role, permissions, disabled, must_change_password, ad_denied, ad_checked_at, telegram_id
+select source, role, permissions, disabled, must_change_password, ad_denied, ad_checked_at, telegram_id, email
 from accounts where id = $1;
 
 -- name: GetVisibleRunReport :one

@@ -41,7 +41,9 @@ function checkRun(row: RunJournalEntry, full: boolean) {
         (row.preview_node != null && typeof row.preview_node !== 'string') ||
         (row.document_source != null &&
           !['version', 'draft', 'unknown'].includes(row.document_source))
-      : 'type' in row || 'actor_id' in row || !['file', 'telegram', 'view'].includes(row.mode))
+      : 'type' in row ||
+        'actor_id' in row ||
+        !['file', 'email', 'telegram', 'view'].includes(row.mode))
   )
     invalid();
 }

@@ -703,6 +703,11 @@ from data
 <td>Получатель — личный привязанный чат автора.</td>
 </tr>
 <tr>
+<td>Тот же POST, <code>mode=email</code></td>
+<td><code>web</code></td>
+<td>Одно письмо на адрес автора из профиля со всеми файлами выбранных выходов.</td>
+</tr>
+<tr>
 <td>Тот же POST, <code>mode=test</code></td>
 <td><code>test</code></td>
 <td>Редактор может проверить выключенный отчёт. Условие отправки пропускается. По умолчанию результат идёт в файл, при <code>destination=telegram</code> — автору в Telegram.</td>
@@ -749,7 +754,7 @@ from data
 </tr>
 </tbody>
 </table></div>
-<p>В режимах <code>file</code>, <code>telegram</code> и <code>test</code> клиент может перечислить нужные выходы <code>snk.report</code> в <code>export_nodes</code>. По умолчанию используются все выходы. В режиме <code>manual</code> сужать набор нельзя. Для отправки в личный Telegram <a href="../internal/store/run_snapshot.go" title="../internal/store/run_snapshot.go">среди выбранных форматов</a> требуется хотя бы один кроме HTML, иначе сервер отвечает <code>422 nothing_to_deliver</code>.</p>
+<p>В режимах <code>file</code>, <code>telegram</code>, <code>email</code> и <code>test</code> клиент может перечислить нужные выходы <code>snk.report</code> в <code>export_nodes</code>. По умолчанию используются все выходы. В режиме <code>manual</code> сужать набор нельзя. Для отправки в личный Telegram <a href="../internal/store/run_snapshot.go" title="../internal/store/run_snapshot.go">среди выбранных форматов</a> требуется хотя бы один кроме HTML, иначе сервер отвечает <code>422 nothing_to_deliver</code>.</p>
 <p>При тесте черновика через <code>POST /runs/test</code> <a href="../internal/pipeline/report.go" title="../internal/pipeline/report.go">исполнитель</a> добавляет HTML для просмотра к каждому выбранному выходу, у которого нет этого формата. Это не меняет DSL и не пополняет историю дашбордов.</p>
 <h3 id="вход-через-мессенджеры" tabindex="-1">Вход через мессенджеры<a class="perma" aria-label="Ссылка на раздел Вход через мессенджеры" href="#вход-через-мессенджеры">#</a></h3>
 <p><a href="../internal/tg_bot/" title="../internal/tg_bot/"><code>internal/tg_bot</code></a> получает обновления через <code>Updates</code>. <a href="../internal/tg_bot/middlewares/" title="../internal/tg_bot/middlewares/"><code>tg_bot/middlewares</code></a> определяет пользователя и проверяет личный чат. <a href="../internal/tg_bot/handlers/" title="../internal/tg_bot/handlers/"><code>tg_bot/handlers</code></a> обрабатывает команды, меню и нажатия кнопок. <a href="../internal/tg_bot/service/" title="../internal/tg_bot/service/"><code>tg_bot/service</code></a> читает каталог, проверяет период, вызывает <code>RunAdmission.EnqueueBot</code>, управляет настройками доставки и уведомлениями. Для привязки код выпускает кабинет, а бот принимает его через <code>/link</code>.</p>
@@ -1154,7 +1159,7 @@ from data
 <p><a href="../internal/service/report_generator.go" title="../internal/service/report_generator.go"><code>Report.GenerateReport</code></a> ограничивает генерацию по IP и ссылке. <a href="../internal/runqueue/public.go" title="../internal/runqueue/public.go"><code>Executor.Public</code></a> выделяет свободный слот без ожидания в <code>queued</code> и ещё раз проверяет доступ и ревизию. Ответ ждёт вычисление в контексте запроса. Возвращаемый файл не публикуется как обычный артефакт запуска. Ссылки с <code>legacy=true</code> сохраняют <a href="http.md#%D0%BF%D1%83%D0%B1%D0%BB%D0%B8%D1%87%D0%BD%D1%8B%D0%B5-%D1%81%D1%81%D1%8B%D0%BB%D0%BA%D0%B8" title="http.md#%D0%BF%D1%83%D0%B1%D0%BB%D0%B8%D1%87%D0%BD%D1%8B%D0%B5-%D1%81%D1%81%D1%8B%D0%BB%D0%BA%D0%B8">прежнюю выдачу</a>. Выключение отчёта само по себе не отзывает ссылку. Архивирование, отзыв, истечение срока или потеря автором права публикации прекращают доступ.</p>
 <h2 id="доставка-и-оповещения" tabindex="-1">Доставка и оповещения<a class="perma" aria-label="Ссылка на раздел Доставка и оповещения" href="#доставка-и-оповещения">#</a></h2>
 <h3 id="от-выхода-отчёта-до-адресата" tabindex="-1">От выхода отчёта до адресата<a class="perma" aria-label="Ссылка на раздел От выхода отчёта до адресата" href="#от-выхода-отчёта-до-адресата">#</a></h3>
-<p><a href="../internal/orchestrator/orchestrator.go" title="../internal/orchestrator/orchestrator.go"><code>Orchestrator.deliver</code></a> формирует <a href="../internal/models/message.go" title="../internal/models/message.go"><code>models.Message</code></a>. Внутри сообщения раздельно хранятся текст, изображения, файлы и адресаты. HTML при сборке сообщения исключается. Если в отчёте заданы получатели, при проверке DSL требуется хотя бы один формат для отправки помимо HTML.</p>
+<p><a href="../internal/orchestrator/orchestrator.go" title="../internal/orchestrator/orchestrator.go"><code>Orchestrator.deliver</code></a> формирует <a href="../internal/models/message.go" title="../internal/models/message.go"><code>models.Message</code></a>. Внутри сообщения раздельно хранятся текст, изображения, файлы и адресаты. HTML прикладывается только к личному письму автора. Если в отчёте заданы получатели, при проверке DSL требуется хотя бы один формат для отправки помимо HTML.</p>
 <p><a href="../internal/delivery/" title="../internal/delivery/"><code>internal/delivery</code></a> последовательно обходит получателей. <code>Dispatcher.Send</code> выбирает канал и суммирует подтверждённые доставки и ошибки. У одного получателя может быть несколько внешних операций. Например, SMB отправляет файлы по одному, а SMTP формирует одно письмо с вложениями.</p>
 <div class="table"><table>
 <thead>

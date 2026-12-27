@@ -17,6 +17,7 @@ const editor: Me = {
   groups: [],
   must_change_password: false,
   telegram_linked: false,
+  personal_delivery: { email: null, telegram: null },
   csrf_token: 'editor-csrf',
   report_timezone: 'Europe/Moscow',
 };

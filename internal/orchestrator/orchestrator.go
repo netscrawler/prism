@@ -20,6 +20,7 @@ import (
 	"prism/internal/metrics"
 	"prism/internal/models"
 	"prism/internal/pipeline"
+	"prism/internal/pkg/logger"
 	"prism/internal/pkg/secret"
 	"prism/internal/runqueue"
 
@@ -648,17 +649,10 @@ func (o *Orchestrator) generateAndDeliver(
 	}
 
 	if len(report.Recipients) > 0 {
-		if slices.ContainsFunc(result.Files, func(file models.Data) bool {
-			return file.Format != layout.FormatHTML
-		}) {
-			delivered, deliveryErr := o.deliver(ctx, report, result, chatID)
+		delivered, deliveryErr := o.deliver(ctx, report, result, kind, chatID)
 
-			effects.deliveryConfirmed = delivered > 0 ||
-				intent.Confirmed(ctx) > 0
-			effects.deliveryErr = deliveryErr
-		} else {
-			effects.deliveryErr = errors.New("no artifacts for delivery")
-		}
+		effects.deliveryConfirmed = delivered > 0 || intent.Confirmed(ctx) > 0
+		effects.deliveryErr = deliveryErr
 	}
 
 	run.Status = effects.status(kind, false)
@@ -788,29 +782,44 @@ func (o *Orchestrator) deliver(
 	ctx context.Context,
 	report models.Report,
 	result generator.Result,
+	kind models.RunKind,
 	authorChatID *int64,
 ) (int, error) {
-	l := o.log
-
-	if len(report.Recipients) == 0 {
-		l.ErrorContext(ctx, "empty targets list")
-
-		return 0, errors.New("empty targets list")
+	if kind == models.RunKindWeb {
+		// В ответах адаптеров могут быть адрес автора или ID его личного чата.
+		ctx = logger.WithoutLogs(ctx)
 	}
 
-	meta := deliveryMeta(result)
+	// Только личное письмо получает все форматы вложениями, включая HTML.
+	if kind == models.RunKindWeb && len(report.Recipients) == 1 &&
+		report.Recipients[0].Type == models.EmailRecipient && len(result.Files) > 0 {
+		_, delivered, err := o.snd.Send(
+			ctx,
+			&models.Message{
+				ReportName:    report.Name,
+				Recipients:    report.Recipients,
+				Files:         result.Files,
+				PersonalEmail: true,
+			},
+		)
+
+		return delivered, err
+	}
 
 	msg := models.NewMessage(
 		report.Name,
 		result.Files,
-		meta,
+		deliveryMeta(result),
 		report.Recipients...)
+	if len(msg.Files)+len(msg.Images)+len(msg.Text) == 0 {
+		return 0, errors.New("no artifacts for delivery")
+	}
 
 	msg.AuthorChatID = authorChatID
 
 	_, delivered, sendErr := o.snd.Send(ctx, msg)
 	if sendErr != nil {
-		l.ErrorContext(
+		o.log.ErrorContext(
 			ctx,
 			"error while send message",
 			slog.Any("error", sendErr),
@@ -818,7 +827,7 @@ func (o *Orchestrator) deliver(
 	}
 
 	if sendErr == nil {
-		l.InfoContext(ctx, "report generated")
+		o.log.InfoContext(ctx, "report generated")
 	}
 
 	return delivered, sendErr

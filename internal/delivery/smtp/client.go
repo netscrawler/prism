@@ -14,6 +14,7 @@ import (
 	"mime/quotedprintable"
 	"net"
 	"net/smtp"
+	"net/textproto"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -208,6 +209,13 @@ func (s *Sender) sendConn(
 			"failed to close writer",
 			slog.Any("error", err),
 		)
+
+		if reply, ok := errors.AsType[*textproto.Error](
+			err,
+		); ok && reply.Code >= 400 &&
+			reply.Code < 600 {
+			return retry.Permanent(err)
+		}
 
 		return retry.Permanent(
 			outcome.MarkUnknown(fmt.Errorf("close writer: %w", err)),

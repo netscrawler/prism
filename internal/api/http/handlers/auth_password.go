@@ -36,7 +36,7 @@ func (h *AuthHandler) ChangePassword(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	groups, ok := h.accountGroups(w, r, p.AccountID)
+	profile, ok := h.profile(w, r, p.AccountID)
 	if !ok {
 		return
 	}
@@ -87,7 +87,7 @@ func (h *AuthHandler) ChangePassword(w http.ResponseWriter, r *http.Request) {
 			),
 			TelegramLinked: acc.TelegramLinked,
 			CSRFToken:      csrf,
-		}, groups, h.reportTimezone),
+		}, profile, h.reportTimezone),
 	); err != nil {
 		h.log.WarnContext(
 			ctx,

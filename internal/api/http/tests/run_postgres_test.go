@@ -163,13 +163,14 @@ func TestPostgresRunModesAndConflicts(t *testing.T) {
 	dashboard := fixture.report(t, "html", true, false)
 
 	const (
-		file         = `{"mode":"file","report_revision":1}`
-		telegram     = `{"mode":"telegram","report_revision":1}`
+		file = `{"mode":"file","report_revision":1}`
+
 		testFile     = `{"mode":"test","report_revision":1}`
 		testTelegram = `{"mode":"test","report_revision":1,"destination":"telegram"}`
 		manual       = `{"mode":"manual","report_revision":1,"confirm":true}`
 	)
 
+	telegram := `{"mode":"telegram","report_revision":1,"recipient_version":"old"}`
 	for _, body := range []string{file, telegram, testFile, testTelegram, manual} {
 		fixture.request(
 			t,
@@ -282,6 +283,35 @@ func TestPostgresRunModesAndConflicts(t *testing.T) {
 	require.NoError(t, err)
 	fixture.request(
 		t,
+		report,
+		token,
+		uuid.NewString(),
+		telegram,
+		409,
+		"delivery_unavailable",
+	)
+
+	_, err = fixture.pool.Exec(
+		t.Context(),
+		`insert into integration_settings(channel,active) values ('telegram','{"enabled":true,"bot_id":"101"}')`,
+	)
+	require.NoError(t, err)
+
+	versions := fixture.personalVersions(t, token)
+	require.NotNil(t, versions.Telegram)
+	fixture.request(
+		t,
+		report,
+		token,
+		uuid.NewString(),
+		telegram,
+		409,
+		"recipient_changed",
+	)
+
+	telegram = strings.Replace(telegram, "old", *versions.Telegram, 1)
+	fixture.request(
+		t,
 		dashboard,
 		token,
 		uuid.NewString(),
@@ -319,19 +349,75 @@ func TestPostgresRunModesAndConflicts(t *testing.T) {
 		new(int64(123456)),
 	)
 
+	row := fixture.queuedPersonal(t, acceptedRunID(t, tg))
+	q := sqlcgen.New(fixture.pool)
+	chatID := new(int64(123456))
+	require.NoError(t, service.AuthorizeRun(t.Context(), q, row, chatID))
+
+	_, err = fixture.pool.Exec(
+		t.Context(),
+		"update accounts set telegram_id=123457 where id=$1",
+		editor,
+	)
+	require.NoError(t, err)
+	require.ErrorIs(
+		t,
+		service.AuthorizeRun(t.Context(), q, row, chatID),
+		models.ErrNotFound,
+	)
+
+	_, err = fixture.pool.Exec(
+		t.Context(),
+		"update accounts set telegram_id=123456 where id=$1",
+		editor,
+	)
+	require.NoError(t, err)
+
+	_, err = fixture.pool.Exec(
+		t.Context(),
+		`update integration_settings set active='{"enabled":true,"bot_id":"102"}' where channel='telegram'`,
+	)
+	require.NoError(t, err)
+	require.ErrorIs(
+		t,
+		service.AuthorizeRun(t.Context(), q, row, chatID),
+		models.ErrNotFound,
+	)
+	require.NotEqual(
+		t,
+		versions.Telegram,
+		fixture.personalVersions(t, token).Telegram,
+	)
+
 	_, err = fixture.pool.Exec(
 		t.Context(),
 		"update accounts set telegram_id = null where id = $1",
 		editor,
 	)
 	require.NoError(t, err)
-	fixture.request(
+	require.ErrorIs(
+		t,
+		service.AuthorizeRun(t.Context(), q, row, chatID),
+		models.ErrNotFound,
+	)
+
+	replayed := fixture.request(
 		t,
 		report,
 		token,
 		telegramKey,
 		telegram,
-		http.StatusConflict,
+		202,
+		"",
+	)
+	require.Equal(t, acceptedRunID(t, tg), acceptedRunID(t, replayed))
+	fixture.request(
+		t,
+		report,
+		token,
+		uuid.NewString(),
+		telegram,
+		409,
 		"telegram_not_linked",
 	)
 	fixture.request(
@@ -771,6 +857,16 @@ func newWebRunFixtureWithSnapshots(
 	deps := testWeb(log)
 
 	deps.Sessions = fixture.sessions
+	deps.Auth = handlers.NewAuthHandler(
+		nil,
+		fixture.sessions,
+		nil,
+		"",
+		"Europe/Moscow",
+		false,
+		4096,
+		log,
+	)
 	deps.Reports = handlers.NewReportsHandler(
 		service.NewReportReader(pool),
 		nil,
@@ -1182,4 +1278,268 @@ func TestPostgresBotReportDeliveryVisibility(t *testing.T) {
 	require.Contains(t, info.String(), "15 8 * * *")
 	require.NotContains(t, info.String(), "Очистка сообщений")
 	require.NotEmpty(t, info.NextCron)
+}
+
+// TestPostgresPersonalDelivery проверяет допуск, отзыв и видимость личной почты (@C08 №039).
+func TestPostgresPersonalDelivery(t *testing.T) {
+	f := newWebRunFixture(t, 10)
+	id, token := f.account(t, auth.RoleViewer)
+	report := f.report(t, "html", true, false)
+	body := `{"mode":"email","report_revision":1,"recipient_version":"old"}`
+	f.request(
+		t,
+		report,
+		token,
+		uuid.NewString(),
+		body,
+		409,
+		"email_unavailable",
+	)
+
+	_, err := f.pool.Exec(
+		t.Context(),
+		"update accounts set email='author@example.org' where id=$1",
+		id,
+	)
+	require.NoError(t, err)
+	f.request(
+		t,
+		report,
+		token,
+		uuid.NewString(),
+		body,
+		409,
+		"delivery_unavailable",
+	)
+
+	require.Nil(t, f.personalVersions(t, token).Email)
+
+	_, err = f.pool.Exec(
+		t.Context(),
+		`insert into integration_settings(channel,active) values ('smtp','{"enabled":true}')`,
+	)
+	require.NoError(t, err)
+
+	versions := f.personalVersions(t, token)
+	require.NotNil(t, versions.Email)
+	require.Nil(t, versions.Telegram)
+	f.request(
+		t,
+		report,
+		token,
+		uuid.NewString(),
+		body,
+		409,
+		"recipient_changed",
+	)
+
+	for _, invalid := range []string{
+		`{"mode":"email","report_revision":1}`,
+		`{"mode":"telegram","report_revision":1,"recipient_version":""}`,
+		`{"mode":"file","report_revision":1,"recipient_version":"x"}`,
+	} {
+		f.request(
+			t,
+			report,
+			token,
+			uuid.NewString(),
+			invalid,
+			400,
+			"bad_request",
+		)
+	}
+
+	for _, key := range []string{"email", "copy", "chat_id"} {
+		f.request(
+			t,
+			report,
+			token,
+			uuid.NewString(),
+			strings.TrimSuffix(body, "}")+`,"`+key+`":"other"}`,
+			400,
+			"unknown_field",
+		)
+	}
+
+	body = strings.Replace(body, "old", *versions.Email, 1)
+
+	key := uuid.NewString()
+	runID := acceptedRunID(t, f.request(t, report, token, key, body, 202, ""))
+	row := f.queuedPersonal(t, runID)
+	q := sqlcgen.New(f.pool)
+	prepared, err := (store.RunSnapshots{}).Load(
+		t.Context(),
+		q,
+		row,
+		service.AuthorizeRunAuthor,
+	)
+	require.NoError(t, err)
+	require.Nil(t, prepared.Destinations)
+	require.Len(t, prepared.Report.Recipients, 1)
+	require.Equal(
+		t,
+		[]string{"author@example.org"},
+		prepared.Report.Recipients[0].Email.Dest,
+	)
+	require.Empty(t, prepared.Report.Recipients[0].Email.Copy)
+
+	corrupted := row
+
+	corrupted.Snapshot = []byte(
+		strings.Replace(
+			string(row.Snapshot),
+			"author@example.org",
+			"other@example.org",
+			1,
+		),
+	)
+	require.ErrorIs(
+		t,
+		service.AuthorizeRun(t.Context(), q, corrupted, nil),
+		models.ErrNotFound,
+	)
+	require.NoError(t, service.AuthorizeRun(t.Context(), q, row, nil))
+
+	_, err = f.pool.Exec(
+		t.Context(),
+		"update accounts set email='new@example.org' where id=$1",
+		id,
+	)
+	require.NoError(t, err)
+
+	_, err = (store.RunSnapshots{}).Load(
+		t.Context(),
+		q,
+		row,
+		service.AuthorizeRunAuthor,
+	)
+	require.ErrorIs(t, err, models.ErrNotFound)
+	require.ErrorIs(
+		t,
+		service.AuthorizeRun(t.Context(), q, row, nil),
+		models.ErrNotFound,
+	)
+	require.Equal(
+		t,
+		runID,
+		acceptedRunID(t, f.request(t, report, token, key, body, 202, "")),
+	)
+
+	newVersion := f.personalVersions(t, token).Email
+	require.NotNil(t, newVersion)
+	f.request(
+		t,
+		report,
+		token,
+		key,
+		strings.Replace(body, *versions.Email, *newVersion, 1),
+		409,
+		"idempotency_conflict",
+	)
+
+	var details string
+
+	require.NoError(
+		t,
+		f.pool.QueryRow(t.Context(), `select jsonb_agg(details)::text from audit_events where action='run.create' and object_key=$1`, runID.String()).
+			Scan(&details),
+	)
+	require.JSONEq(t, `[{"kind":"web","mode":"email"}]`, details)
+
+	var safeConflicts bool
+
+	require.NoError(t, f.pool.QueryRow(t.Context(), `
+ select bool_and(details='{"kind":"web","mode":"email"}'::jsonb)
+ from audit_events where action='run.create' and result='conflict' and actor_id=$1`, id).Scan(&safeConflicts))
+	require.True(t, safeConflicts)
+
+	_, err = f.pool.Exec(
+		t.Context(),
+		`insert into delivery_intents (id,run_id,target,artifact_ids,state,error_code) values ($1,$2,'{"channel":"email","addresses":["author@example.org"]}',array[$3::uuid],'failed','delivery_failed')`,
+		uuid.New(),
+		runID,
+		uuid.New(),
+	)
+	require.NoError(t, err)
+
+	_, other := f.account(t, auth.RoleViewer)
+	_, editor := f.account(t, auth.RoleEditor)
+
+	for _, user := range []string{token, editor, other} {
+		for _, suffix := range []string{"", "/" + runID.String()} {
+			rec := f.getPersonal(t, user, "/api/v1/runs"+suffix)
+			require.NotContains(t, rec.Body.String(), "@example.org")
+			require.NotContains(t, rec.Body.String(), *versions.Email)
+
+			if user == other {
+				require.NotContains(t, rec.Body.String(), runID.String())
+
+				continue
+			}
+
+			require.Equal(t, 200, rec.Code, rec.Body.String())
+			require.Contains(t, rec.Body.String(), `"mode":"email"`)
+
+			if user == editor && suffix != "" {
+				require.Contains(
+					t,
+					rec.Body.String(),
+					`"target":{"channel":"email"}`,
+				)
+			}
+		}
+	}
+}
+
+func (f *webRunFixture) queuedPersonal(t *testing.T, id uuid.UUID) sqlcgen.Run {
+	t.Helper()
+
+	var row sqlcgen.Run
+
+	require.NoError(
+		t,
+		f.pool.QueryRow(t.Context(), `select id,kind,author_id,report_id,snapshot from runs where id=$1`, id).
+			Scan(&row.ID, &row.Kind, &row.AuthorID, &row.ReportID, &row.Snapshot),
+	)
+
+	return row
+}
+
+func (f *webRunFixture) getPersonal(
+	t *testing.T,
+	token, path string,
+) *httptest.ResponseRecorder {
+	t.Helper()
+
+	req := httptest.NewRequestWithContext(
+		t.Context(),
+		http.MethodGet,
+		path,
+		nil,
+	)
+	req.Header.Set(httplib.Authorization, "Bearer "+token)
+
+	rec := httptest.NewRecorder()
+	f.mux.ServeHTTP(rec, req)
+
+	return rec
+}
+
+func (f *webRunFixture) personalVersions(
+	t *testing.T,
+	token string,
+) auth.PersonalDelivery {
+	t.Helper()
+
+	rec := f.getPersonal(t, token, "/api/v1/auth/me")
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	validateOpenAPIResponse(t, "GET /api/v1/auth/me", rec)
+
+	var profile struct {
+		Versions auth.PersonalDelivery `json:"personal_delivery"`
+	}
+
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &profile))
+
+	return profile.Versions
 }

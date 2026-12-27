@@ -14,7 +14,7 @@ func TestMePreservesEmptyGroupsAndTokenCSRFNull(t *testing.T) {
 	got, err := json.Marshal(
 		Me(
 			auth.Principal{Method: audit.MethodToken},
-			nil,
+			auth.SessionProfile{},
 			"America/New_York",
 		),
 	)

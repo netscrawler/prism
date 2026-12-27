@@ -48,6 +48,7 @@ async function open(page: Page, overrides = {}, archived = false) {
         groups: [],
         must_change_password: false,
         telegram_linked: false,
+        personal_delivery: { email: null, telegram: null },
         csrf_token: 'csrf',
         report_timezone: 'Europe/Moscow',
       },

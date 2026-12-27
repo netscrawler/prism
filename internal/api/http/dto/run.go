@@ -14,13 +14,14 @@ import (
 )
 
 type RunRequest struct {
-	Mode           string                               `json:"mode"`
-	ReportRevision int64                                `json:"report_revision"`
-	Period         RunValue[RunPeriod]                  `json:"period"`
-	Params         RunValue[map[string]json.RawMessage] `json:"params"`
-	ExportNodes    RunValue[[]string]                   `json:"export_nodes"`
-	Destination    RunValue[*string]                    `json:"destination"`
-	Confirm        RunValue[bool]                       `json:"confirm"`
+	RecipientVersion RunValue[string]                     `json:"recipient_version"`
+	Mode             string                               `json:"mode"`
+	ReportRevision   int64                                `json:"report_revision"`
+	Period           RunValue[RunPeriod]                  `json:"period"`
+	Params           RunValue[map[string]json.RawMessage] `json:"params"`
+	ExportNodes      RunValue[[]string]                   `json:"export_nodes"`
+	Destination      RunValue[*string]                    `json:"destination"`
+	Confirm          RunValue[bool]                       `json:"confirm"`
 }
 
 type RunDraftRequest struct {

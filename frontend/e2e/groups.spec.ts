@@ -909,6 +909,7 @@ async function selfRoster(page: Page) {
         csrf_token: 'csrf',
         must_change_password: false,
         telegram_linked: false,
+        personal_delivery: { email: null, telegram: null },
         report_timezone: 'Europe/Moscow',
       },
     });

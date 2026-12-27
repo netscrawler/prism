@@ -15,6 +15,7 @@ const me = {
   group_details: [{ id: '00000000-0000-0000-0000-000000000001', name: 'Север', description: '' }],
   must_change_password: false,
   telegram_linked: false,
+  personal_delivery: { email: null, telegram: null },
   csrf_token: 'csrf',
   report_timezone: 'Europe/Moscow',
 };

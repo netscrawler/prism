@@ -132,3 +132,19 @@ func (q *Queries) InitDeliveryVersionKey(ctx context.Context, secret []byte) ([]
 	err := row.Scan(&secret_2)
 	return secret_2, err
 }
+
+const personalRecipient = `-- name: PersonalRecipient :one
+select email, telegram_id from accounts where id = $1
+`
+
+type PersonalRecipientRow struct {
+	Email      string
+	TelegramID *int64
+}
+
+func (q *Queries) PersonalRecipient(ctx context.Context, id pgtype.UUID) (PersonalRecipientRow, error) {
+	row := q.db.QueryRow(ctx, personalRecipient, id)
+	var i PersonalRecipientRow
+	err := row.Scan(&i.Email, &i.TelegramID)
+	return i, err
+}

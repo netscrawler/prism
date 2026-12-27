@@ -29,6 +29,9 @@ export function isBrowserSession(value: unknown): value is Me & { csrf_token: st
             group.name === me.groups?.[index] &&
             typeof group.description === 'string',
         ))) &&
+    [me.personal_delivery?.email, me.personal_delivery?.telegram].every(
+      (version) => version === null || (typeof version === 'string' && version.trim().length > 0),
+    ) &&
     typeof me.telegram_linked === 'boolean' &&
     typeof me.csrf_token === 'string' &&
     me.csrf_token.trim().length > 0 &&

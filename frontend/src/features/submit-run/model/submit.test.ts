@@ -57,7 +57,10 @@ it('новое намерение использует новый ключ да�
   const inputs = [
     json,
     json,
-    ...['telegram', 'test', 'manual'].map((mode) =>
+    ...['telegram', 'email'].map((mode) =>
+      JSON.stringify({ mode, report_revision: 4, recipient_version: 'v1' }),
+    ),
+    ...['test', 'manual'].map((mode) =>
       JSON.stringify({ mode, report_revision: 4, confirm: mode === 'manual' || undefined }),
     ),
   ];

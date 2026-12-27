@@ -44,16 +44,23 @@ func TestBuildMessageEncodesQuotedPrintableBody(t *testing.T) {
 
 func TestSMTPRetriesBeforeDataAndStopsAfterBodyTimeout(t *testing.T) {
 	tests := []struct {
-		name     string
-		failMail bool
-		calls    int
-		want     outcome.Outcome
+		name       string
+		failMail   bool
+		rejectBody bool
+		calls      int
+		want       outcome.Outcome
 	}{
 		{
 			name:     "transient rejection before DATA",
 			failMail: true,
 			calls:    2,
 			want:     outcome.NotSent,
+		},
+		{
+			name:       "rejection after body",
+			rejectBody: true,
+			calls:      1,
+			want:       outcome.NotSent,
 		},
 		{name: "timeout after body", calls: 1, want: outcome.Unknown},
 	}
@@ -80,7 +87,7 @@ func TestSMTPRetriesBeforeDataAndStopsAfterBodyTimeout(t *testing.T) {
 
 					received := make(chan bool, 1)
 					go func() {
-						received <- serveSMTPTest(server, tt.failMail)
+						received <- serveSMTPTest(server, tt.failMail, tt.rejectBody)
 					}()
 
 					attempt, cancel := context.WithTimeout(
@@ -115,7 +122,7 @@ func TestSMTPRetriesBeforeDataAndStopsAfterBodyTimeout(t *testing.T) {
 	}
 }
 
-func serveSMTPTest(conn net.Conn, failMail bool) bool {
+func serveSMTPTest(conn net.Conn, failMail, rejectBody bool) bool {
 	defer conn.Close()
 
 	reader := bufio.NewReader(conn)
@@ -145,10 +152,14 @@ func serveSMTPTest(conn net.Conn, failMail bool) bool {
 		}
 	}
 
-	// Прочитываем подтверждение конца DATA и оставляем клиент без ответа.
+	// Прочитываем подтверждение конца DATA и возвращаем отказ или теряем ответ.
 	line, err := reader.ReadString('\n')
 	if err != nil || line != ".\r\n" {
 		return false
+	}
+
+	if rejectBody {
+		_, _ = fmt.Fprint(conn, "550 message rejected\r\n")
 	}
 
 	_, _ = io.Copy(io.Discard, reader)

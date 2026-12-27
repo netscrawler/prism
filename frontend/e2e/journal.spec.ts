@@ -14,6 +14,7 @@ const me = {
   groups: ['Север'],
   must_change_password: false,
   telegram_linked: false,
+  personal_delivery: { email: null, telegram: null },
   csrf_token: 'csrf',
   report_timezone: 'Europe/Berlin',
 };
@@ -124,7 +125,7 @@ test('@F10 журнал редактора, все типы, состояния 
     ...full,
     id: '00000000-0000-4000-8000-00000000001' + i,
     type,
-    mode: type === 'web' ? 'file' : type,
+    mode: type === 'web' ? 'email' : type,
     state,
     skip_reason: state === 'skipped' ? 'no_recipients' : null,
     error: null,
@@ -136,6 +137,7 @@ test('@F10 журнал редактора, все типы, состояния 
   await page.goto('/runs');
   await expect(page.getByRole('heading', { name: 'Журнал запусков', level: 2 })).toBeVisible();
   const main = page.locator('main');
+  await expect(main).toContainText('Кабинет · Почта');
   await expect(main).toContainText('Нет получателей');
   const typeFilter = page.getByRole('combobox', { name: 'Тип', exact: true });
   for (const theme of ['dark', 'light'] as const) {

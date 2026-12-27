@@ -3,7 +3,6 @@ package store
 import (
 	"cmp"
 	"context"
-	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -15,6 +14,7 @@ import (
 	"prism/internal/auth"
 	"prism/internal/collector"
 	"prism/internal/connection"
+	"prism/internal/db"
 	"prism/internal/db/sqlcgen"
 	"prism/internal/delivery/intent"
 	"prism/internal/dsl"
@@ -40,18 +40,20 @@ type RunSnapshots struct {
 
 // RunSnapshotOptions задаёт выбор пользователя и время расчёта периода.
 type RunSnapshotOptions struct {
-	Channel       string
-	Period        *models.PeriodRequest
-	TelegramChat  *int64
-	ExportNodes   []string
-	Params        map[string]json.RawMessage
-	Base          time.Time
-	Draft         bool
-	FileOnly      bool
-	RequireTarget bool
-	PreviewNode   string
-	ViewNode      string
-	OptionsParam  string
+	Channel          string
+	Period           *models.PeriodRequest
+	Email            string
+	RecipientVersion string
+	TelegramChat     *int64
+	ExportNodes      []string
+	Params           map[string]json.RawMessage
+	Base             time.Time
+	Draft            bool
+	FileOnly         bool
+	RequireTarget    bool
+	PreviewNode      string
+	ViewNode         string
+	OptionsParam     string
 }
 
 var (
@@ -149,21 +151,22 @@ func (s RunSnapshots) Build(
 
 	base := options.Base.In(format.ReportLocation(s.Location))
 	snapshot := runqueue.Snapshot{
-		ReportID:     uuid.UUID(row.ID.Bytes),
-		ReportName:   row.Name,
-		Revision:     row.Revision,
-		DSL:          row.Dsl,
-		TelegramChat: options.TelegramChat,
-		FileOnly:     options.FileOnly,
-		Channel:      options.Channel,
-		RunTime:      base,
-		Timezone:     base.Location().String(),
-		Period:       period,
-		Params:       values,
-		ExportNodes:  make([]string, 0),
-		PreviewNode:  options.PreviewNode,
-		ViewNode:     options.ViewNode,
-		OptionsParam: options.OptionsParam,
+		ReportID:         uuid.UUID(row.ID.Bytes),
+		ReportName:       row.Name,
+		Revision:         row.Revision,
+		DSL:              row.Dsl,
+		TelegramChat:     options.TelegramChat,
+		RecipientVersion: options.RecipientVersion,
+		FileOnly:         options.FileOnly,
+		Channel:          options.Channel,
+		RunTime:          base,
+		Timezone:         base.Location().String(),
+		Period:           period,
+		Params:           values,
+		ExportNodes:      make([]string, 0),
+		PreviewNode:      options.PreviewNode,
+		ViewNode:         options.ViewNode,
+		OptionsParam:     options.OptionsParam,
 	}
 
 	if options.Draft {
@@ -195,7 +198,11 @@ func (s RunSnapshots) Build(
 		return marshalRunSnapshot(ctx, q, snapshot, graph)
 	}
 
-	if _, recipientErr := loadRunRecipients(
+	if options.Email != "" {
+		snapshot.Recipients = []models.Recipient{
+			runqueue.EmailRecipient(options.Email),
+		}
+	} else if _, recipientErr := loadRunRecipients(
 		ctx,
 		q,
 		row,
@@ -516,16 +523,7 @@ func loadRunRecipients(
 		return nil, err
 	}
 
-	key, err := q.DeliveryVersionKey(ctx)
-	if errors.Is(err, pgx.ErrNoRows) {
-		key = make([]byte, 32)
-		if _, err = rand.Read(key); err != nil {
-			return nil, err
-		}
-
-		key, err = q.InitDeliveryVersionKey(ctx, key)
-	}
-
+	key, err := db.DeliveryVersionKey(ctx, q)
 	if err != nil {
 		return nil, err
 	}
@@ -844,11 +842,7 @@ func (s RunSnapshots) Load(
 	}
 
 	prepared.Report.Active = active
-	if prepared.TelegramChat == nil && !prepared.FileOnly {
-		prepared.Destinations = &intent.Destinations{
-			Stamps: snapshot.DestinationStamps,
-		}
-	}
+	prepared.Destinations = snapshot.Destinations()
 
 	return prepared, nil
 }

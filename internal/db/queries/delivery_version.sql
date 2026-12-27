@@ -26,3 +26,6 @@ select c.name, ((delivery_permissions(c.public_id,sqlc.arg(actor)::uuid)&3)<>0):
 from report_crons rc join crons c on c.id=rc.cron_id
 where rc.report_id=sqlc.arg(report_id)::uuid and c.event_type=0 and not c.is_active
 order by c.name;
+
+-- name: PersonalRecipient :one
+select email, telegram_id from accounts where id = $1;

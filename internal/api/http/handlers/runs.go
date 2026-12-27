@@ -42,6 +42,11 @@ func NewRunsHandler(
 	}
 }
 
+const (
+	runModeTelegram = "telegram"
+	runModeEmail    = "email"
+)
+
 type runInputKey struct{}
 
 type runInput struct {
@@ -89,14 +94,25 @@ func DecodeRunInput(maxBody int64) httplib.Middleware {
 				return
 			}
 
+			personal := body.Mode == runModeEmail ||
+				body.Mode == runModeTelegram
+			if body.RecipientVersion.IsSet() != personal ||
+				personal && body.RecipientVersion.Value() == "" {
+				httplib.NewHTTPError(http.StatusBadRequest, "bad_request", "Expected recipient_version only for personal delivery").
+					WriteCtx(w, r)
+
+				return
+			}
+
 			request := runqueue.RunRequest{
-				ReportID:       id,
-				Mode:           body.Mode,
-				ReportRevision: body.ReportRevision,
-				Params:         body.Params.Value(),
-				ExportNodes:    body.ExportNodes.Value(),
-				Destination:    body.Destination.Value(),
-				Confirm:        body.Confirm.Value(),
+				RecipientVersion: body.RecipientVersion.Value(),
+				ReportID:         id,
+				Mode:             body.Mode,
+				ReportRevision:   body.ReportRevision,
+				Params:           body.Params.Value(),
+				ExportNodes:      body.ExportNodes.Value(),
+				Destination:      body.Destination.Value(),
+				Confirm:          body.Confirm.Value(),
 			}
 			if body.Period.IsSet() {
 				request.Period = body.Period.Value().Request()
@@ -114,7 +130,7 @@ func DecodeRunInput(maxBody int64) httplib.Middleware {
 
 func knownRunMode(mode string) bool {
 	switch mode {
-	case "file", "telegram", "test", "manual":
+	case "file", runModeEmail, runModeTelegram, "test", "manual":
 		return true
 	default:
 		return false
@@ -247,6 +263,27 @@ func runAdmissionError(err error, reportID uuid.UUID) *httplib.HTTPError {
 			http.StatusConflict,
 			"report_inactive",
 			"Report is inactive",
+		)
+
+	case errors.Is(err, service.ErrRunEmailUnavailable):
+		return httplib.NewHTTPError(
+			http.StatusConflict,
+			"email_unavailable",
+			"Email is unavailable",
+		)
+
+	case errors.Is(err, service.ErrRunDeliveryUnavailable):
+		return httplib.NewHTTPError(
+			http.StatusConflict,
+			"delivery_unavailable",
+			"Delivery channel is unavailable",
+		)
+
+	case errors.Is(err, service.ErrRunRecipientChanged):
+		return httplib.NewHTTPError(
+			http.StatusConflict,
+			"recipient_changed",
+			"Recipient changed",
 		)
 
 	case errors.Is(err, service.ErrRunTelegramNotLinked):

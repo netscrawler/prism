@@ -35,7 +35,8 @@ type MeResponse struct {
 	// Groups группы доступа пользователя.
 	Groups []string `json:"groups"`
 	// GroupDetails содержит сведения о тех же группах в порядке Groups.
-	GroupDetails []SessionGroup `json:"group_details"`
+	GroupDetails     []SessionGroup        `json:"group_details"`
+	PersonalDelivery auth.PersonalDelivery `json:"personal_delivery"`
 	// TelegramLinked признак привязанной учётной записи Telegram.
 	TelegramLinked bool `json:"telegram_linked"`
 	// CSRFToken токен защиты запросов с сессионной авторизацией.
@@ -49,13 +50,24 @@ type MeResponse struct {
 // Me создаёт ответ с данными текущей учётной записи.
 func Me(
 	p auth.Principal,
-	groups []sqlcgen.ListSessionGroupsRow,
+	profile auth.SessionProfile,
 	reportTimezone string,
 ) MeResponse {
 	var csrf *string
 
 	if p.Method != audit.MethodToken {
 		csrf = &p.CSRFToken
+	}
+
+	groups := profile.Groups
+	versions := profile.Recipient.Versions
+
+	if p.Email != profile.Recipient.Address {
+		versions.Email = nil
+	}
+
+	if !p.TelegramLinked {
+		versions.Telegram = nil
 	}
 
 	names := make([]string, len(groups))
@@ -75,7 +87,8 @@ func Me(
 		Email: p.Email, Source: p.Source, Role: p.Role,
 		Permissions: p.Permissions, Groups: names, GroupDetails: details,
 		CSRFToken: csrf, MustChangePassword: p.MustChangePassword,
-		TelegramLinked: p.TelegramLinked, ReportTimezone: reportTimezone,
+		PersonalDelivery: versions,
+		TelegramLinked:   p.TelegramLinked, ReportTimezone: reportTimezone,
 	}
 }
 

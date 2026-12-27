@@ -63,6 +63,7 @@ async function open(page: Page, active = true, recipients = ['Отдел', 'Ск
     groups: [],
     must_change_password: false,
     telegram_linked: true,
+    personal_delivery: { email: null, telegram: null },
     csrf_token: 'csrf',
     report_timezone: 'Europe/Moscow',
   };

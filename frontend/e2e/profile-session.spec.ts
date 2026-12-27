@@ -12,6 +12,7 @@ const me: Me = {
   permissions: ['publish_reports'],
   groups: ['Отчётность'],
   telegram_linked: true,
+  personal_delivery: { email: null, telegram: null },
   csrf_token: 'csrf-profile',
   must_change_password: false,
   report_timezone: 'Europe/Moscow',

@@ -5541,6 +5541,8 @@ paths:
       description: |
         - `file` доступен всем ролям для видимого отчёта. Тип запуска `web`.
           Артефакты скачиваются отдельно после выполнения. Рассылки нет.
+        - `email` доступен всем ролям для активного доступного отчёта. Тип запуска `web`.
+          Одно письмо на адрес текущей учётки со всеми выбранными файлами, включая HTML только вложением.
         - `telegram` доступен всем ролям для видимого отчёта. Тип запуска `web`.
           Отправка идёт в личный привязанный Telegram автора. HTML не отправляется.
         - `test` доступен editor и admin. Тип запуска `test`.
@@ -5551,7 +5553,7 @@ paths:
           выходы. Тип запуска `manual`. Доставка идёт получателям принятого снимка.
           Применяются `evaluation` и дедупликация как для cron.
 
-        `file` и `telegram` соблюдают `evaluation` и не используют дедупликацию.
+        `file`, `email` и `telegram` соблюдают `evaluation` и не используют дедупликацию.
         `test` допускается для выключенного отчёта. Архивный отчёт недоступен для
         запуска. Для ручной повторной доставки нужен новый ключ и `confirm: true`.
         При повторной доставке получатели могут получить уже отправленные файлы ещё раз.
@@ -5561,7 +5563,7 @@ paths:
         сохранённые ревизии подключений и секретов. Их изменение до старта завершает
         запуск как `failed` с кодом `dependency_changed`. Перед стартом и каждой
         доставкой повторно проверяются состояние учётки и LDAP, роль, доступ к
-        отчёту, его архивность и применимость текущей Telegram-привязки. Утрата
+        отчёту, его архивность и актуальность личного назначения и канала. Утрата
         доступа отменяет запуск, а при подтверждённых доставках он завершается
         как `partial`, если исход каждой начатой доставки известен.
       security:
@@ -5617,6 +5619,9 @@ paths:
             - `idempotency_conflict` — ключ уже принят для другого отчёта или тела запроса.
             - `run_in_progress` — у автора уже есть незавершённый запуск этого отчёта.
             - `production_run_in_progress` — у отчёта уже есть незавершённый боевой запуск.
+            - `email_unavailable` — в профиле нет корректного адреса.
+            - `recipient_changed` — изменилось подтверждённое назначение.
+            - `delivery_unavailable` — канал личной отправки недоступен.
             - `telegram_not_linked` — для доставки в личный Telegram нужна привязка.
             - `report_archived` — видимый отчёт находится в архиве.
             - `report_inactive` — видимый отчёт выключен, а режим требует активного отчёта.
@@ -7370,7 +7375,11 @@ components:
       additionalProperties: false
       required: [mode, report_revision]
       properties:
-        mode: {type: string, enum: [file, telegram, test, manual]}
+        mode: {type: string, enum: [file, email, telegram, test, manual]}
+        recipient_version:
+          type: string
+          minLength: 1
+          description: Версия из Me.personal_delivery для выбранного канала. Обязательна только для email и telegram, в других режимах запрещена.
         report_revision:
           type: integer
           format: int64
@@ -7401,6 +7410,12 @@ components:
           type: boolean
           description: Подтверждение ручного запуска.
       allOf:
+        - if:
+            properties: {mode: {enum: [email, telegram]}}
+          then:
+            required: [recipient_version]
+          else:
+            properties: {recipient_version: false}
         - if:
             properties: {mode: {const: manual}}
           then:
@@ -7547,7 +7562,7 @@ components:
         - $ref: "#/components/schemas/RunJournalCommon"
         - type: object
           properties:
-            mode: {type: string, enum: [file, telegram, view]}
+            mode: {type: string, enum: [file, email, telegram, view]}
       unevaluatedProperties: false
     RunJournalCommon:
       type: object
@@ -7556,7 +7571,7 @@ components:
         id: {type: string, format: uuid}
         report_id: {type: [string, "null"], format: uuid}
         report_title: {type: [string, "null"]}
-        mode: {type: string, enum: [file, telegram, cron, manual, test, public, cleanup, preview, view]}
+        mode: {type: string, enum: [file, email, telegram, cron, manual, test, public, cleanup, preview, view]}
         state:
           $ref: "#/components/schemas/RunState"
         created_at: {type: string, format: date-time}
@@ -8478,6 +8493,9 @@ components:
         - run_in_progress
         - production_run_in_progress
         - telegram_not_linked
+        - email_unavailable
+        - recipient_changed
+        - delivery_unavailable
         - nothing_to_deliver
         - secrets_key_unavailable
         - password_required
@@ -8494,6 +8512,7 @@ components:
         - permissions
         - groups
         - telegram_linked
+        - personal_delivery
         - csrf_token
         - must_change_password
         - report_timezone
@@ -8554,6 +8573,13 @@ components:
                 type: string
               description:
                 type: string
+        personal_delivery:
+          type: object
+          description: Версии личных назначений текущей учётки. При недоступном канале или назначении значение равно null.
+          required: [email, telegram]
+          properties:
+            email: {type: [string, "null"]}
+            telegram: {type: [string, "null"]}
         telegram_linked:
           type: boolean
         csrf_token:
@@ -8576,6 +8602,7 @@ components:
         groups: []
         group_details: []
         telegram_linked: false
+        personal_delivery: {email: null, telegram: null}
         csrf_token: null
         must_change_password: false
         report_timezone: America/New_York

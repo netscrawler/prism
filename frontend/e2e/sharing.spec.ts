@@ -59,6 +59,7 @@ async function setup(page: Page, publish = false) {
         groups: [],
         must_change_password: false,
         telegram_linked: false,
+        personal_delivery: { email: null, telegram: null },
         csrf_token: 'csrf',
         report_timezone: 'Europe/Moscow',
       },

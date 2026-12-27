@@ -5,7 +5,8 @@ const me = {
   id: '00000000-0000-4000-8000-000000000010',
   login: 'anna',
   display_name: 'Анна Волкова',
-  email: '',
+  email: 'anna@example.org',
+  personal_delivery: { email: 'mail-v1', telegram: 'tg-v1' },
   role: 'viewer',
   source: 'local',
   permissions: [],
@@ -108,6 +109,7 @@ for (const mode of ['file', 'telegram']) {
       expect(request.headers()['x-csrf-token']).toBe(me.csrf_token);
       expect(request.postDataJSON()).toEqual({
         mode,
+        ...(mode === 'telegram' ? { recipient_version: me.personal_delivery.telegram } : {}),
         report_revision: report.revision,
         params: {},
         ...(selection === 'все выходы'
@@ -134,7 +136,9 @@ test('@F16 без привязки и без выбранного выхода',
   expect(requests).toHaveLength(0);
 });
 
-test('@F16 только HTML доступен для скачивания, но не для Telegram', async ({ page }) => {
+test('@C08 № 039 @F16 только HTML доступен для скачивания, но не для Telegram', async ({
+  page,
+}) => {
   await page.route('**/api/v1' + path, (route) =>
     route.fulfill({
       json: { ...report, outputs: [{ node_id: 'sales', title: 'Сводка', formats: ['html'] }] },
@@ -147,7 +151,17 @@ test('@F16 только HTML доступен для скачивания, но 
   await page.getByRole('button', { name: 'Отправить себе' }).click();
   await expect(page.getByRole('button', { name: 'В мой Telegram' })).toBeDisabled();
   await expect(page.getByText(/HTML.*не отправ|не отправ.*HTML/i)).toBeVisible();
+  await expect(page.getByText(me.email, { exact: true })).toBeVisible();
   expect(requests).toHaveLength(0);
+  await page.getByRole('button', { name: 'На мою почту' }).click();
+  await expect(page).toHaveURL('/runs/' + runId);
+  await expect(page.getByText('Почта', { exact: true })).toBeVisible();
+  expect(requests[0]!.postDataJSON()).toEqual({
+    mode: 'email',
+    recipient_version: 'mail-v1',
+    report_revision: 3,
+    params: {},
+  });
 });
 
 test('@F16 двойной клик, потеря ответа и повтор исходного ввода в живом режиме', async ({
@@ -380,9 +394,7 @@ test('@F16 отчёт выключен во время выбора выходо
   await expect(page.getByRole('button', { name: 'Скачать', exact: true })).toHaveCount(0);
 });
 
-test('@F16 после отвязки нельзя повторить исходную отправку Telegram даже при выборе файла', async ({
-  page,
-}) => {
+test('@F16 повтор Telegram после отвязки доступен только в личной отправке', async ({ page }) => {
   const requests = await receive(page);
   await page.route(runs, (r) => r.abort(), { times: 1 });
   await page.getByRole('button', { name: 'Отправить себе' }).click();
@@ -394,6 +406,7 @@ test('@F16 после отвязки нельзя повторить исход�
   );
   await page.evaluate(() => window.dispatchEvent(new Event('focus')));
   await expect(page.getByRole('link', { name: /Привязать Telegram/ })).toBeVisible();
+  await expect(retry).toBeEnabled();
   await page.getByRole('button', { name: 'Скачать', exact: true }).click();
   await expect(retry).toBeDisabled();
   await expect(page.getByRole('button', { name: 'Сформировать заново' })).toBeEnabled();
@@ -523,3 +536,89 @@ test('@C07 № 038 ошибка Telegram остаётся видимой пос�
   await send.press('Escape');
   await expect(error).toBeVisible();
 });
+
+test('@C08 № 039 повтор после смены адреса сохраняет исходную команду', async ({ page }) => {
+  const requests = await receive(page);
+  await page.route(
+    runs,
+    (r) => {
+      requests.push(r.request());
+      return r.abort();
+    },
+    { times: 1 },
+  );
+  await page.getByRole('button', { name: 'Отправить себе' }).click();
+  await page.getByRole('button', { name: 'На мою почту' }).click();
+  const retry = page.getByRole('button', { name: /Повторить исходный запрос · почта/ });
+  await expect(retry).toBeVisible();
+  await page.route('**/api/v1/auth/me', (r) =>
+    r.fulfill({
+      json: {
+        ...me,
+        email: 'new@example.org',
+        personal_delivery: { email: 'mail-v2', telegram: null },
+      },
+    }),
+  );
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await expect(page.getByText('new@example.org')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'В мой Telegram' })).toBeDisabled();
+  await page.getByRole('checkbox', { name: 'Все выходы' }).check();
+  await retry.click();
+  await expect(page).toHaveURL('/runs/' + runId);
+  expect(requests).toHaveLength(2);
+  expect(requests[0]!.postDataJSON().recipient_version).toBe('mail-v1');
+  expect(requests[1]!.postData()).toBe(requests[0]!.postData());
+  expect(requests[1]!.headers()['idempotency-key']).toBe(requests[0]!.headers()['idempotency-key']);
+});
+
+test('@C08 № 039 после смены назначения нужно подтвердить новый адрес', async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 720 });
+  const address = 'a'.repeat(60) + '@example.org';
+  const requests = await receive(page);
+  await page.route(runs, (r) => r.fulfill({ status: 409, json: { error: 'recipient_changed' } }), {
+    times: 1,
+  });
+  await page.getByRole('button', { name: 'Отправить себе' }).click();
+  const email = page.getByRole('button', { name: 'На мою почту' });
+  await email.click();
+  await expect(page.getByRole('alert')).toContainText('Получатель изменился');
+  await page.route('**/api/v1/auth/me', (r) =>
+    r.fulfill({
+      json: {
+        ...me,
+        email: address,
+        personal_delivery: { email: 'mail-v2', telegram: null },
+      },
+    }),
+  );
+  await page.getByRole('button', { name: 'Обновить профиль' }).click();
+  const recipient = page.getByText(address);
+  await expect(recipient).toBeVisible();
+  expect(
+    await recipient.evaluate(
+      (node) =>
+        node.scrollWidth <= node.clientWidth &&
+        node.getBoundingClientRect().right <= window.innerWidth,
+    ),
+  ).toBe(true);
+  expect(requests).toHaveLength(0);
+  await email.click();
+  await expect(page).toHaveURL('/runs/' + runId);
+  expect(requests[0]!.postDataJSON().recipient_version).toBe('mail-v2');
+});
+
+for (const email of ['', me.email]) {
+  test('@C08 № 039 недоступна почта · ' + (email ? 'нет SMTP' : 'нет адреса'), async ({ page }) => {
+    await page.route('**/api/v1/auth/me', (r) =>
+      r.fulfill({
+        json: { ...me, email, personal_delivery: { ...me.personal_delivery, email: null } },
+      }),
+    );
+    const requests = await receive(page);
+    await page.getByRole('button', { name: 'Отправить себе' }).click();
+    await expect(page.getByRole('button', { name: 'На мою почту' })).toBeDisabled();
+    await expect(page.getByRole('button', { name: 'В мой Telegram' })).toBeEnabled();
+    expect(requests).toHaveLength(0);
+  });
+}

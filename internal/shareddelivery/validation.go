@@ -3,12 +3,12 @@ package shareddelivery
 import (
 	"context"
 	"errors"
-	"net/mail"
 	"regexp"
 	"strconv"
 	"strings"
 	"unicode/utf8"
 
+	"prism/internal/auth"
 	"prism/internal/db/sqlcgen"
 	"prism/internal/keys"
 	"prism/internal/models"
@@ -311,9 +311,7 @@ func (in RecipientInput) validateEmail(invalid *ValidationError) {
 
 func containsInvalidAddress(addresses []string) bool {
 	for _, address := range addresses {
-		mailbox, err := mail.ParseAddress(address)
-		if err != nil || mailbox.Address != address ||
-			strings.ContainsAny(address, "\r\n\x00") {
+		if !auth.ValidMailbox(address) {
 			return true
 		}
 	}

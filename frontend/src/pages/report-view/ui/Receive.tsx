@@ -14,14 +14,17 @@ import styles from './Report.module.css';
 type Failure = Error &
   Partial<Omit<ReturnType<typeof readError>, 'code'>> & { code?: string; canRetry?: boolean };
 
+const retryLabels = { file: 'файл', telegram: 'Telegram', email: 'почта' };
+type Mode = keyof typeof retryLabels;
+
 type Receipt = {
   nodes: string[];
-  telegram: boolean;
+  personal: boolean;
   error?: Failure;
   sent?: string;
   until?: number;
   retry?: {
-    telegram: boolean;
+    mode: Mode;
     controller: AbortController;
     submission: ReturnType<typeof createSubmission>;
   };
@@ -41,20 +44,21 @@ type Props = {
 export function Receive({ form, selected, outputs, revision, readyFile }: Props) {
   const { pathname, key, state: origin } = useLocation();
   const [unlinked, setUnlinked] = useState(false);
-  const linked = useSession().telegram_linked && !unlinked;
-  const { version } = useSessionState();
+  const { telegram_linked, email, personal_delivery } = useSession();
+  const linked = telegram_linked && !unlinked;
+  const { version, refreshProfile } = useSessionState();
   const client = useQueryClient();
   const queryKey = ['report-parameters', version, form.reportId, key, revision, 'delivery'];
   const [receipt, setReceipt] = useState<Receipt>(
-    () => client.getQueryData<Receipt>(queryKey) ?? { nodes: [selected.node_id], telegram: false },
+    () => client.getQueryData<Receipt>(queryKey) ?? { nodes: [selected.node_id], personal: false },
   );
-  const { nodes, telegram, error, sent, until } = receipt;
+  const { nodes, personal, error, sent, until } = receipt;
   const [open, setOpen] = useState(!!error);
   const panel = useId();
   const trigger = useRef<HTMLButtonElement>(null);
-  function toggle(sendToTelegram: boolean) {
-    setOpen(!open || telegram !== sendToTelegram);
-    save({ telegram: sendToTelegram });
+  function toggle(sendToSelf: boolean) {
+    setOpen(!open || personal !== sendToSelf);
+    save({ personal: sendToSelf });
   }
   function save(changes: Partial<Receipt>) {
     const next = client.setQueryData<Receipt>(queryKey, (prev) => ({
@@ -68,7 +72,7 @@ export function Receive({ form, selected, outputs, revision, readyFile }: Props)
   }
   const [draft, setDraft] = useState<string | null>(null);
   const navigate = useNavigate();
-  const [pending, setPending] = useState(false);
+  const [pending, setPending] = useState<string>();
   const active = useRef<AbortController | null>(null);
   useLayoutEffect(() => () => active.current?.abort(), []);
   useLayoutEffect(() => {
@@ -80,10 +84,15 @@ export function Receive({ form, selected, outputs, revision, readyFile }: Props)
   const formats = new Set(
     outputs.filter((o) => nodes.includes(o.node_id)).flatMap((o) => o.formats),
   );
-  const excluded = telegram && formats.delete('html');
-  const needsLink = telegram && !linked;
-  const retryBlocked = receipt.retry && (receipt.retry.telegram !== telegram || needsLink);
-  const disabled = pending || !!until || !draft || !formats.size || needsLink;
+  const excluded = personal && formats.has('html');
+  const needsLink = personal && !linked;
+  const retryBlocked = receipt.retry && (receipt.retry.mode !== 'file') !== personal;
+  function disabled(mode: Mode) {
+    if (pending || until || !draft || !formats.size) return true;
+    if (mode === 'file') return false;
+    if (!personal_delivery[mode]) return true;
+    return mode === 'email' ? !email.trim() : !linked || (excluded && formats.size === 1);
+  }
   // BrowserRouter меняет запись истории до размонтирования прежнего отчёта.
   function onReport() {
     return (
@@ -91,12 +100,28 @@ export function Receive({ form, selected, outputs, revision, readyFile }: Props)
     );
   }
 
-  async function send(retry?: Receipt['retry']) {
-    if (active.current || !onReport() || (retry ? retryBlocked : disabled)) return;
+  async function reloadProfile() {
+    if (active.current || !onReport()) return;
+    const controller = new AbortController();
+    active.current = controller;
+    setPending('Обновляем профиль…');
+    const result = await refreshProfile(controller.signal);
+    active.current = null;
+    if (controller.signal.aborted || !onReport()) return;
+    setPending(undefined);
+    save({
+      error: result.ok
+        ? undefined
+        : Object.assign(new Error('Не удалось обновить профиль.'), { code: error?.code }),
+    });
+  }
+
+  async function send(mode: Mode, retry?: Receipt['retry']) {
+    if (active.current || !onReport() || (retry ? retryBlocked : disabled(mode))) return;
     const controller = retry?.controller ?? new AbortController();
     const current = retry?.submission ?? createSubmission(controller.signal);
     active.current = controller;
-    setPending(true);
+    setPending('Отправляем…');
     // Проверка сессии размонтирует форму. У прерванного запроса результат неизвестен.
     save({
       retry: undefined,
@@ -106,12 +131,17 @@ export function Receive({ form, selected, outputs, revision, readyFile }: Props)
     try {
       if (!/^[1-9]\d{0,18}$/.test(revision) || BigInt(revision) > 9223372036854775807n)
         throw new Error('Проверьте версию отчёта.');
+      const options = JSON.stringify({
+        mode,
+        recipient_version: mode === 'file' ? undefined : personal_delivery[mode],
+        export_nodes: all ? undefined : nodes,
+      });
       const result = await (retry
         ? current.retry()
         : current.start({
             id: form.reportId,
             // Сохраняем исходные числовые лексемы параметров и ревизии.
-            json: `{"mode":"${telegram ? 'telegram' : 'file'}","report_revision":${revision},${all ? '' : '"export_nodes":' + JSON.stringify(nodes) + ','}${draft?.slice(1)}`,
+            json: `${options.slice(0, -1)},"report_revision":${revision},${draft?.slice(1)}`,
           }));
       if (!controller.signal.aborted && onReport()) {
         save({ error: undefined });
@@ -135,12 +165,16 @@ export function Receive({ form, selected, outputs, revision, readyFile }: Props)
         setUnlinked(true);
         failure.message = 'Telegram не привязан. Проверьте привязку в профиле.';
       }
+      if (failure.code === 'recipient_changed')
+        failure.message =
+          'Получатель изменился. Обновите профиль и проверьте данные перед отправкой.';
+      if (failure.code === 'delivery_unavailable') failure.message = 'Канал отправки недоступен.';
+      if (failure.code === 'email_unavailable')
+        failure.message = 'В профиле нет подходящего адреса почты.';
       const seconds = Number(failure.retryAfter);
       save({
         error: failure,
-        retry: failure.canRetry
-          ? { telegram: retry?.telegram ?? telegram, controller, submission: current }
-          : undefined,
+        retry: failure.canRetry ? { mode, controller, submission: current } : undefined,
         until:
           failure.status === 429 && Number.isSafeInteger(seconds) && seconds > 0
             ? Date.now() + 1000 * seconds
@@ -148,7 +182,7 @@ export function Receive({ form, selected, outputs, revision, readyFile }: Props)
       });
     } finally {
       active.current = null;
-      if (!controller.signal.aborted) setPending(false);
+      if (!controller.signal.aborted) setPending(undefined);
     }
   }
   const failure = pending ? undefined : error;
@@ -171,6 +205,20 @@ export function Receive({ form, selected, outputs, revision, readyFile }: Props)
       }}
     />
   );
+  function action(mode: Mode, label: string) {
+    return (
+      <button
+        type="button"
+        className={mode === 'file' ? styles.primary : undefined}
+        disabled={disabled(mode)}
+        onClick={(event) => {
+          if (event.detail < 2) void send(mode);
+        }}
+      >
+        {label}
+      </button>
+    );
+  }
   const controls = (
     <div className={styles.delivery}>
       <fieldset>
@@ -224,30 +272,45 @@ export function Receive({ form, selected, outputs, revision, readyFile }: Props)
           Привязать Telegram в профиле
         </Link>
       )}
-      <button
-        className={styles.primary}
-        type="button"
-        disabled={disabled}
-        onClick={(event) => {
-          if (event.detail < 2) void send();
-        }}
-      >
-        {pending ? 'Отправляем…' : telegram ? 'В мой Telegram' : 'Сформировать заново'}
-      </button>
+      {personal ? (
+        <>
+          {linked && !personal_delivery.telegram && <p>Отправка в Telegram недоступна.</p>}
+          {email && <strong>{email}</strong>}
+          {!email.trim() ? (
+            <p>В профиле нет адреса почты.</p>
+          ) : (
+            !personal_delivery.email && <p>Отправка на почту недоступна.</p>
+          )}
+          <div className={styles.triggers}>
+            {action('telegram', 'В мой Telegram')}
+            {action('email', 'На мою почту')}
+          </div>
+        </>
+      ) : (
+        action('file', 'Сформировать заново')
+      )}
+      {pending && <p role="status">{pending}</p>}
       {open && failure && (
         <>
           <p role="alert">
             <CircleAlert size={15} aria-hidden /> {failure.message}
           </p>
+          {['recipient_changed', 'delivery_unavailable', 'email_unavailable'].includes(
+            failure.code ?? '',
+          ) && (
+            <button type="button" onClick={reloadProfile}>
+              Обновить профиль
+            </button>
+          )}
           {receipt.retry && (
             <button
               type="button"
               disabled={retryBlocked}
               onClick={(event) => {
-                if (event.detail < 2) void send(receipt.retry);
+                if (event.detail < 2 && receipt.retry) void send(receipt.retry.mode, receipt.retry);
               }}
             >
-              Повторить исходный запрос · {receipt.retry.telegram ? 'Telegram' : 'файл'}
+              Повторить исходный запрос · {retryLabels[receipt.retry.mode]}
             </button>
           )}
         </>
@@ -281,10 +344,10 @@ export function Receive({ form, selected, outputs, revision, readyFile }: Props)
             <div className={styles.triggers}>
               <button
                 type="button"
-                ref={!telegram ? trigger : undefined}
-                aria-expanded={open && !telegram}
+                ref={!personal ? trigger : undefined}
+                aria-expanded={open && !personal}
                 aria-controls={panel}
-                disabled={pending && telegram}
+                disabled={!!pending && personal}
                 onClick={() => toggle(false)}
               >
                 <FileDown size={15} aria-hidden />
@@ -292,10 +355,10 @@ export function Receive({ form, selected, outputs, revision, readyFile }: Props)
               </button>
               <button
                 type="button"
-                ref={telegram ? trigger : undefined}
-                aria-expanded={open && telegram}
+                ref={personal ? trigger : undefined}
+                aria-expanded={open && personal}
                 aria-controls={panel}
-                disabled={pending && !telegram}
+                disabled={!!pending && !personal}
                 onClick={() => toggle(true)}
               >
                 <Send size={15} aria-hidden />
@@ -304,7 +367,7 @@ export function Receive({ form, selected, outputs, revision, readyFile }: Props)
             </div>
           </Popover.Target>
           <Popover.Dropdown className={styles.panel} id={panel}>
-            {readyFile && open && !telegram && (
+            {readyFile && open && !personal && (
               <div className={styles.version}>
                 {readyFile.button}
                 {readyFile.error}
@@ -315,7 +378,7 @@ export function Receive({ form, selected, outputs, revision, readyFile }: Props)
             {controls}
           </Popover.Dropdown>
         </Popover>
-        {(!open || telegram) && readyFile?.error}
+        {(!open || personal) && readyFile?.error}
         {!open && failure && <p role="alert">{failure.message}</p>}
       </div>
     </>
