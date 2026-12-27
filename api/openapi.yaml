@@ -383,11 +383,14 @@ paths:
               schema:
                 type: object
                 additionalProperties: false
-                required: [code, expires_at]
+                required: [code, expires_at, bot_available]
                 properties:
+                  bot_available:
+                    type: boolean
+                    description: На момент выдачи клиент Telegram запущен и имеет право обрабатывать события.
                   bot_username:
                     type: string
-                    description: Публичное имя бота из getMe без @. Отсутствует, если имя неизвестно или некорректно.
+                    description: Публичное имя бота из getMe без @. Отсутствует, если бот недоступен или имя неизвестно либо некорректно.
                     pattern: '^[A-Za-z][A-Za-z0-9_]{4,31}$'
                   code:
                     type: string
@@ -396,6 +399,7 @@ paths:
                     type: string
                     format: date-time
               example:
+                bot_available: true
                 bot_username: Prism_test_bot
                 code: f6J2yxY7o7MMdzV08HB_aQ
                 expires_at: "2026-10-25T09:10:00.000Z"

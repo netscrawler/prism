@@ -31,6 +31,7 @@ const (
 func telegramLinkServer(
 	t *testing.T,
 	botUsername string,
+	current func(context.Context) bool,
 ) (*http2.Server, pgxmock.PgxPoolIface) {
 	t.Helper()
 
@@ -59,7 +60,7 @@ func telegramLinkServer(
 		true,
 		1024,
 		log,
-	).WithTelegramBotUsername(botUsername, func(context.Context) bool { return true })
+	).WithTelegramBotUsername(botUsername, current)
 	deps.Users = handlers.NewUsersHandler(nil, deps.Sessions, 1024, log)
 
 	return http2.New(
@@ -138,15 +139,26 @@ func (c *telegramHashCapture) Match(arg any) bool {
 }
 
 func TestServer_IssueTelegramLinkCode(t *testing.T) {
-	checkTelegramLinkCode(t, "Prism_test_bot", "Prism_test_bot")
-	checkTelegramLinkCode(t, "", "")
-	checkTelegramLinkCode(t, "Prism_test_bot?start=secret", "")
+	current := func(context.Context) bool { return true }
+	stale := func(context.Context) bool { return false }
+
+	checkTelegramLinkCode(t, current, "Prism_test_bot", true, "Prism_test_bot")
+	checkTelegramLinkCode(t, current, "", true, "")
+	checkTelegramLinkCode(t, current, "Prism_test_bot?start=secret", true, "")
+	checkTelegramLinkCode(t, stale, "Prism_test_bot", false, "")
+	checkTelegramLinkCode(t, nil, "", false, "")
 }
 
-func checkTelegramLinkCode(t *testing.T, username, want string) {
+func checkTelegramLinkCode(
+	t *testing.T,
+	current func(context.Context) bool,
+	username string,
+	available bool,
+	want string,
+) {
 	t.Helper()
 
-	srv, pool := telegramLinkServer(t, username)
+	srv, pool := telegramLinkServer(t, username, current)
 	acc := pgtype.UUID{
 		Bytes: uuid.MustParse("00000000-0000-0000-0000-00000000acc1"),
 		Valid: true,
@@ -198,18 +210,19 @@ func checkTelegramLinkCode(t *testing.T, username, want string) {
 		validateOpenAPIResponse(t, "POST /api/v1/auth/telegram-link", rec)
 
 		var body struct {
-			Code        string `json:"code"`
-			ExpiresAt   string `json:"expires_at"`
-			BotUsername string `json:"bot_username"`
+			Code         string `json:"code"`
+			ExpiresAt    string `json:"expires_at"`
+			BotAvailable bool   `json:"bot_available"`
+			BotUsername  string `json:"bot_username"`
 		}
 
 		if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
 			t.Fatal(err)
 		}
 
-		if body.BotUsername != want ||
+		if body.BotAvailable != available || body.BotUsername != want ||
 			strings.Contains(rec.Body.String(), "?start=secret") {
-			t.Fatalf("unexpected bot username for %q", username)
+			t.Fatalf("unexpected bot availability or name for %q", username)
 		}
 
 		raw, err := base64.RawURLEncoding.Strict().DecodeString(body.Code)
@@ -224,7 +237,7 @@ func checkTelegramLinkCode(t *testing.T, username, want string) {
 }
 
 func TestServer_IssueTelegramLinkCodeRejectsBearer(t *testing.T) {
-	srv, pool := telegramLinkServer(t, "")
+	srv, pool := telegramLinkServer(t, "", nil)
 	id := pgtype.UUID{Bytes: uuid.New(), Valid: true}
 	now := time.Now()
 
@@ -267,7 +280,7 @@ func TestServer_IssueTelegramLinkCodeRejectsBearer(t *testing.T) {
 }
 
 func TestServer_IssueTelegramLinkCodeRechecksSessionAfterLock(t *testing.T) {
-	srv, pool := telegramLinkServer(t, "")
+	srv, pool := telegramLinkServer(t, "", nil)
 	acc := pgtype.UUID{
 		Bytes: uuid.MustParse("00000000-0000-0000-0000-00000000acc1"),
 		Valid: true,
@@ -292,7 +305,7 @@ func TestServer_IssueTelegramLinkCodeRechecksSessionAfterLock(t *testing.T) {
 }
 
 func TestServer_IssueTelegramLinkCodeAuditsAlreadyLinked(t *testing.T) {
-	srv, pool := telegramLinkServer(t, "")
+	srv, pool := telegramLinkServer(t, "", nil)
 	acc := pgtype.UUID{
 		Bytes: uuid.MustParse(
 			"00000000-0000-0000-0000-00000000acc1",
@@ -328,7 +341,7 @@ func TestServer_IssueTelegramLinkCodeAuditsAlreadyLinked(t *testing.T) {
 }
 
 func TestServer_UnlinkTelegramRevokesOutstandingCode(t *testing.T) {
-	srv, pool := telegramLinkServer(t, "")
+	srv, pool := telegramLinkServer(t, "", nil)
 	acc := pgtype.UUID{
 		Bytes: uuid.MustParse("00000000-0000-0000-0000-00000000acc1"),
 		Valid: true,
@@ -346,7 +359,7 @@ func TestServer_UnlinkTelegramRevokesOutstandingCode(t *testing.T) {
 }
 
 func TestServer_AdminUnlinkTelegramRequiresCurrentRevision(t *testing.T) {
-	srv, pool := telegramLinkServer(t, "")
+	srv, pool := telegramLinkServer(t, "", nil)
 	actor := pgtype.UUID{
 		Bytes: uuid.MustParse("00000000-0000-0000-0000-00000000acc1"),
 		Valid: true,
@@ -427,7 +440,7 @@ func TestServer_AdminUnlinkTelegramRechecksActor(t *testing.T) {
 		{"demoted account", auth.RoleViewer, false, true, http.StatusForbidden},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			srv, pool := telegramLinkServer(t, "")
+			srv, pool := telegramLinkServer(t, "", nil)
 			actor := pgtype.UUID{
 				Bytes: uuid.MustParse("00000000-0000-0000-0000-00000000acc1"),
 				Valid: true,

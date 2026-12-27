@@ -97,6 +97,7 @@ test('@F05 замена и истечение кода, проверка и от
       status: 201,
       json: {
         code: 'abcdefghijklmnopqrstu' + ++issued,
+        bot_available: true,
         expires_at: new Date(now + 600000).toISOString(),
       },
     });
@@ -112,13 +113,21 @@ test('@F05 замена и истечение кода, проверка и от
   await expect(page.getByText('/link abcdefghijklmnopqrstu1')).toHaveCount(0);
   await page.clock.fastForward(601000);
   await expect(page.getByText('/link abcdefghijklmnopqrstu2')).toHaveCount(0);
+  await expect(page.getByText(/Срок действия кода истёк/)).toBeVisible();
+  await button(page, 'Проверить привязку').click();
+  await expect(page.getByText(/Ещё не привязано/)).toBeVisible();
+  await expect(page.getByText(/после отправки команды/)).toHaveCount(0);
   await button(page, 'Новый код').click();
   linked = true;
   await button(page, 'Проверить привязку').click();
+  await expect(page.getByText('Привязка найдена.')).toBeVisible();
+  await expect(page.getByText(/Осталось|^\/link /)).toHaveCount(0);
+  expect(issued).toBe(3);
   await button(page, 'Отвязать Telegram').click();
   await expect(page.getByRole('dialog')).toContainText(/достав/);
   await expect(button(page, 'Отмена')).toBeFocused();
   await button(page, 'Отвязать').click();
+  await expect(page.getByText('Telegram отвязан.')).toBeVisible();
   await expect(button(page, 'Привязать Telegram')).toBeVisible();
 });
 
@@ -207,6 +216,7 @@ test('@F05 Telegram при обрыве, лимите и конфликте пр
           status: 201,
           json: {
             code: 'abcdefghijklmnopqrstuv',
+            bot_available: true,
             expires_at: new Date(Date.now() + 600000).toISOString(),
           },
         });
@@ -252,6 +262,7 @@ for (const kind of ['токен', 'код']) {
         status: 201,
         json: {
           code,
+          bot_available: true,
           expires_at: new Date(Date.now() + 600000).toISOString(),
         },
       }),
@@ -302,7 +313,10 @@ test('@F05 ручной повтор убирает отказ, повреждё
   await page.route(telegram, (route) =>
     ++tries === 1
       ? route.fulfill({ status: 403, json: { error: 'csrf_failed' } })
-      : route.fulfill({ status: 201, json: { code: 'short', expires_at: '2035-01-01T10:00:00Z' } }),
+      : route.fulfill({
+          status: 201,
+          json: { bot_available: true, code: 'short', expires_at: '2035-01-01T10:00:00Z' },
+        }),
   );
   await page.goto('/profile');
   await button(page, 'Привязать Telegram').click();
@@ -377,6 +391,7 @@ for (const kind of ['токен', 'код']) {
         status: 201,
         json: {
           code,
+          bot_available: true,
           expires_at: new Date(Date.now() + 600000).toISOString(),
         },
       }),
@@ -532,6 +547,7 @@ for (const clipboard of [true, false]) {
           json: {
             code,
             bot_username: 'Prism_test_bot',
+            bot_available: true,
             expires_at: new Date(Date.now() + 600000).toISOString(),
           },
         });
@@ -577,6 +593,7 @@ test('@R10 некорректное имя бота не создаёт ссыл
       json: {
         code: 'abcdefghijklmnopqrstuv',
         bot_username: 'bot?start=bad',
+        bot_available: true,
         expires_at: new Date(Date.now() + 600000).toISOString(),
       },
     }),
@@ -585,6 +602,7 @@ test('@R10 некорректное имя бота не создаёт ссыл
   await button(page, 'Привязать Telegram').press('Enter');
   await expect(button(page, 'Скопировать команду')).toBeVisible();
   await expect(page.getByText(/Имя бота неизвестно/)).toBeVisible();
+  await expect(page.getByText('Ожидаем привязку')).toBeVisible();
   await expect(page.getByRole('link', { name: 'Открыть чат' })).toHaveCount(0);
 });
 
@@ -617,4 +635,88 @@ test('@A05 № 006 профиль не запрашивает токены, ух
   await page.goForward();
   await expect(button(page, 'Создать токен')).toBeVisible();
   await expect(page.locator('body')).not.toContainText(secret);
+});
+
+test('@A06 № 062 отключённый бот не получает команду даже при наличии имени', async ({ page }) => {
+  await page.route(telegram, (route) =>
+    route.fulfill({
+      status: 201,
+      json: {
+        bot_available: false,
+        bot_username: 'Old_bot',
+        code: 'abcdefghijklmnopqrstuv',
+        expires_at: new Date(Date.now() + 600000).toISOString(),
+      },
+    }),
+  );
+  await page.goto('/profile');
+  await page.evaluate(() => {
+    window.open = () => {
+      document.body.dataset.opened = 'yes';
+      return null;
+    };
+    Object.defineProperty(navigator, 'clipboard', {
+      value: {
+        writeText: async () => {
+          document.body.dataset.copied = 'yes';
+        },
+      },
+    });
+  });
+  await button(page, 'Привязать Telegram').click();
+  await expect(page.getByText(/Бот Telegram недоступен/)).toBeVisible();
+  await expect(page.getByText(/Открыть чат|^\/link |отправьте команду/i)).toHaveCount(0);
+  await expect(page.locator('body[data-opened], body[data-copied]')).toHaveCount(0);
+});
+
+test('@A06 № 078 проверка после ошибки и закрытия не выпускает новый код', async ({ page }) => {
+  let posts = 0;
+  let release!: () => void;
+  const wait = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route(telegram, async (route) => {
+    posts++;
+    await wait;
+    await route.fulfill({
+      status: 201,
+      json: {
+        bot_available: true,
+        code: 'abcdefghijklmnopqrstuv',
+        expires_at: new Date(Date.now() + 600000).toISOString(),
+      },
+    });
+  });
+  await page.goto('/profile');
+  const issue = button(page, 'Привязать Telegram');
+  const check = button(page, 'Проверить привязку');
+  await expect(issue).toBeVisible();
+  await expect(page.getByText(/Код действует|Telegram ID/)).toHaveCount(0);
+  await issue.click();
+  await expect(issue).toBeDisabled();
+  await expect(check).toBeDisabled();
+  await expect(page.getByText(/Код действует/)).toHaveCount(0);
+  release();
+  await expect(page.getByText(/Имя бота неизвестно/)).toBeVisible();
+  await expect(page.getByText('Ожидаем привязку')).toBeVisible();
+  await expect(page.getByText(/Код действует 10 минут/)).toBeVisible();
+  await page.route('**/api/v1/auth/me', (route) => route.abort(), { times: 1 });
+  await check.click();
+  await expect(page.getByText(/Не удалось проверить привязку/)).toBeVisible();
+  await check.click();
+  await expect(page.getByText(/Ещё не привязано/)).toBeVisible();
+  await expect(page.getByText(/^\/link /)).toBeVisible();
+  await button(page, 'Закрыть команду').press('Enter');
+  await expect(page.getByText(/Осталось|^\/link |Код действует/)).toHaveCount(0);
+  await page.route('**/api/v1/auth/me', (route) => route.abort(), { times: 1 });
+  await check.click();
+  await expect(page.getByText(/Не удалось проверить привязку/)).toBeVisible();
+  await expect(page.getByText('Статус неизвестен')).toBeVisible();
+  await expect(page.getByText('Не привязан', { exact: true })).toHaveCount(0);
+  await page.route('**/api/v1/auth/me', (route) =>
+    route.fulfill({ json: { ...me, telegram_linked: true } }),
+  );
+  await check.click();
+  await expect(page.getByText('Привязка найдена.')).toBeVisible();
+  expect(posts).toBe(1);
 });

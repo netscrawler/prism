@@ -81,7 +81,12 @@ func TestBotWorkersAfterRestart(t *testing.T) {
 	sessions := auth.NewSessions(pool)
 	log := slog.New(slog.DiscardHandler)
 
-	var tgPoll, maxPoll, alerts, delivered atomic.Int32
+	var (
+		tgPoll, maxPoll, alerts, delivered atomic.Int32
+		username                           atomic.Value
+	)
+
+	username.Store("Prism_dev_bot")
 
 	api := httptest.NewServer(
 		http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -89,7 +94,7 @@ func TestBotWorkersAfterRestart(t *testing.T) {
 			case "getMe":
 				_, _ = io.WriteString(
 					w,
-					`{"ok":true,"result":{"id":123,"is_bot":true,"username":"Prism_dev_bot"}}`,
+					`{"ok":true,"result":{"id":123,"is_bot":true,"username":"`+username.Load().(string)+`"}}`,
 				)
 
 			case "me":
@@ -198,9 +203,15 @@ func TestBotWorkersAfterRestart(t *testing.T) {
 	require.Zero(t, maxPoll.Load())
 
 	for i := int32(1); i <= 2; i++ {
+		name := "Prism_dev_bot"
+		if i == 2 {
+			name = "Prism_renamed_bot"
+			username.Store(name)
+		}
+
 		clients, jobs := launch()
 		require.NotNil(t, jobs.router)
-		require.Equal(t, "Prism_dev_bot", clients.bots.Username)
+		require.Equal(t, name, clients.bots.Username)
 		require.NoError(t, clients.Alert(ctx, "alert"))
 
 		_, err := clients.max.SendText(ctx, models.MaxChat{ChatID: 123}, "text")

@@ -9,7 +9,6 @@ import { copySecret, SecretCopy } from './SecretCopy';
 import styles from './Telegram.module.css';
 
 type Command = { value: string; expires: number; chat?: string; notice?: string };
-type Failure = { message: string; requestId?: string | null };
 const unknownIssue =
   'Не удалось подтвердить выдачу кода. Проверьте привязку или запросите новый код.';
 const unknownRemoval = 'Не удалось подтвердить отвязку. Проверьте статус перед повтором.';
@@ -52,10 +51,10 @@ export function Telegram({
   const { refreshProfile, clearFailure, state } = useSessionState();
   const [confirm, setConfirm] = useState(false);
   const [busy, setBusy] = useState<'issue' | 'check' | 'unlink'>();
-  const [checked, setChecked] = useState(false);
-  const [failure, setFailure] = useState<Failure | undefined>(
+  const [checked, setChecked] = useState<'check' | 'unlink' | 'failed'>();
+  const [failure, setFailure] = useState<string | undefined>(
     command === 'pending' && state.failure?.path !== '/api/v1/auth/telegram-link'
-      ? { message: unknownIssue }
+      ? unknownIssue
       : undefined,
   );
   const pending = useRef<AbortController | null>(null);
@@ -70,7 +69,7 @@ export function Telegram({
     setConfirm(false);
     setBusy(action);
     setFailure(undefined);
-    setChecked(false);
+    setChecked(undefined);
     try {
       if (action !== 'check') {
         if (action === 'issue') setCommand('pending');
@@ -78,7 +77,7 @@ export function Telegram({
         const result = await send({ signal }).catch(() => undefined);
         if (signal.aborted) return;
         const detail = apiError({ error: result?.error, response: result?.response });
-        const { status, requestId } = detail;
+        const { status } = detail;
         if (action === 'issue') {
           const time = Date.now();
           setNow(time);
@@ -86,7 +85,7 @@ export function Telegram({
             setCommand(command === 'pending' ? undefined : command);
             const seconds = Number(detail.retryAfter);
             if (Number.isSafeInteger(seconds) && seconds > 0) setRetryAt(time + seconds * 1000);
-            setFailure({ requestId, message: 'Можно получить до 5 кодов в час.' });
+            setFailure('Можно получить до 5 кодов в час.');
             return;
           }
           setCommand(undefined);
@@ -101,6 +100,10 @@ export function Telegram({
             const expires = Date.parse(data.expires_at);
             if (expires <= time) {
               setCommand('expired');
+              return;
+            }
+            if (data.bot_available !== true) {
+              setFailure('Бот Telegram недоступен. Обратитесь к администратору.');
               return;
             }
             const bot = data.bot_username;
@@ -123,33 +126,32 @@ export function Telegram({
             return;
           }
           if (status !== 409 || detail.error !== 'telegram_already_linked') {
-            setFailure({
-              requestId,
-              message: status && status >= 400 && status < 500 ? detail.message : unknownIssue,
-            });
+            setFailure(status && status >= 400 && status < 500 ? detail.message : unknownIssue);
             return;
           }
         } else if (status !== 204) {
-          setFailure({
-            requestId,
-            message: status && status >= 400 && status < 500 ? detail.message : unknownRemoval,
-          });
+          setFailure(status && status >= 400 && status < 500 ? detail.message : unknownRemoval);
         }
       }
       const result = await refreshProfile(signal);
-      if (result.ok) setChecked(true);
-      else
-        setFailure(
-          (previous) =>
-            previous ?? {
-              message: 'Не удалось проверить привязку. Повторите проверку.',
-              requestId: result.requestId,
-            },
-        );
+      if (result.ok) setChecked(action === 'unlink' ? 'unlink' : 'check');
+      else {
+        setChecked('failed');
+        setFailure((previous) => previous ?? 'Не удалось проверить привязку. Повторите проверку.');
+      }
     } finally {
       pending.current = null;
       setBusy(undefined);
     }
+  }
+
+  let result;
+  if (checked === 'check' || checked === 'unlink') {
+    if (linked) result = 'Привязка найдена.';
+    else if (checked === 'unlink') result = 'Telegram отвязан.';
+    else if (typeof command === 'object')
+      result = 'Ещё не привязано. Повторите проверку после отправки команды.';
+    else result = 'Ещё не привязано. Повторите проверку или запросите новый код.';
   }
 
   return (
@@ -157,7 +159,12 @@ export function Telegram({
       <div className={styles.row}>
         <strong>Telegram</strong>
         <span className={styles.status} role="status">
-          {linked ? (
+          {checked === 'failed' ? (
+            <>
+              <CircleAlert size={13} aria-hidden="true" />
+              Статус неизвестен
+            </>
+          ) : linked ? (
             <>
               <CircleCheck size={13} aria-hidden="true" />
               Привязан
@@ -165,7 +172,7 @@ export function Telegram({
           ) : (
             <>
               <CircleMinus size={13} aria-hidden="true" />
-              Не привязан
+              {typeof command === 'object' && !checked ? 'Ожидаем привязку' : 'Не привязан'}
             </>
           )}
         </span>
@@ -206,51 +213,50 @@ export function Telegram({
           </Link>
         )}
       </div>
-      {!linked && (
+      {!linked && command === 'expired' && (
+        <p role="status">
+          Срок действия кода истёк.{!result && ' Проверьте привязку или запросите новый код.'}
+        </p>
+      )}
+      {!linked && typeof command === 'object' && (
         <>
           <p>
-            Вставьте и отправьте команду в личном чате с ботом. Код действует 10 минут. Новый код
-            отменяет предыдущий.
+            Вставьте и отправьте команду в личном чате с ботом, затем проверьте привязку. Код
+            действует 10 минут. Новый код отменяет предыдущий.
           </p>
-          {busy !== 'issue' &&
-            (command === 'expired' ? (
-              <p role="status">Срок действия кода истёк.</p>
-            ) : (
-              typeof command === 'object' && (
-                <>
-                  <SecretCopy
-                    value={command.value}
-                    label="Скопировать команду"
-                    autoNotice={command.notice}
-                  />
-                  {command.chat ? (
-                    <a href={command.chat} target="_blank" rel="noopener noreferrer">
-                      Открыть чат
-                    </a>
-                  ) : (
-                    <p role="status">
-                      Имя бота неизвестно. Уточните его у администратора перед отправкой команды.
-                    </p>
-                  )}
-                  <p>
-                    Осталось {Math.floor(seconds / 60)}:{String(seconds % 60).padStart(2, '0')}
-                  </p>
-                </>
-              )
-            ))}
+          {command.chat ? (
+            <a href={command.chat} target="_blank" rel="noopener noreferrer">
+              Открыть чат
+            </a>
+          ) : (
+            <p role="status">
+              Имя бота неизвестно. Уточните его у администратора перед отправкой команды.
+            </p>
+          )}
+          <SecretCopy
+            value={command.value}
+            label="Скопировать команду"
+            autoNotice={command.notice}
+          />
+          <div className={styles.actions}>
+            <span>
+              Осталось {Math.floor(seconds / 60)}:{String(seconds % 60).padStart(2, '0')}
+            </span>
+            <button type="button" onClick={() => setCommand(undefined)}>
+              Закрыть команду
+            </button>
+          </div>
           <p>Если Telegram ID уже занят, отвяжите его от прежней учётной записи.</p>
-          {retrySeconds > 0 && <p>Повтор через {retrySeconds} с.</p>}
         </>
       )}
+      {!linked && retrySeconds > 0 && <p>Повтор через {retrySeconds} с.</p>}
       {busy && <p role="status">Выполняем запрос…</p>}
-      {checked && <p role="status">Привязка проверена.</p>}
+      {result && !failure && <p role="status">{result}</p>}
       {failure && (
-        <>
-          <p role="alert">
-            <CircleAlert size={15} aria-hidden="true" />
-            {failure.message}
-          </p>
-        </>
+        <p role="alert">
+          <CircleAlert size={15} aria-hidden="true" />
+          {failure}
+        </p>
       )}
       {confirm && (
         <Confirm

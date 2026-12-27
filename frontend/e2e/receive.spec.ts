@@ -255,7 +255,7 @@ test('@F16 сервер обнаружил отвязку, после прове
   await expect(page.getByText('tg-409')).toHaveCount(0);
   await page.locator('main a[href="/profile"]').click();
   await page.getByRole('button', { name: 'Проверить привязку' }).click();
-  await expect(page.getByText('Привязка проверена.')).toBeVisible();
+  await expect(page.getByText('Привязка найдена.')).toBeVisible();
   await page.getByText(/к отчёту/i).click();
   await expect(page).toHaveURL(path);
   await expect(page.getByRole('radio', { name: 'Скачать' })).toBeVisible();
