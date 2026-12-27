@@ -3,13 +3,13 @@ import { useIsMutating, useQuery } from '@tanstack/react-query';
 import { X } from 'lucide-react';
 import { Fragment } from 'react';
 import { Link } from 'react-router';
-import { useSessionState } from '../../../entities/session';
+import { can, useSessionState } from '../../../entities/session';
 import { listChats, pages, type ChatChoice, type Recipient } from '../../../shared/api';
 import { channels, membershipState } from '../../../shared/recipients';
 import { linkTo } from '../../../shared/routes';
 import form from '../../../shared/ui/ResourceForm.module.css';
 import styles from '../../../shared/ui/Resource.module.css';
-import { addressLines, addresses, values, type issuesFor, type Values } from '../model/form';
+import { addressLines, addresses, changeChannel, type issuesFor, type Values } from '../model/form';
 import { TopicField } from './TopicField';
 import css from './RecipientForm.module.css';
 
@@ -35,7 +35,7 @@ function labelsFor(type: Values['type']) {
 
 export function Differences({ input, current }: { input: Values; current: Values }) {
   const labels = labelsFor(input.type);
-  const keys = (Object.keys(labels) as (keyof Values)[]).filter(
+  const keys = (Object.keys(labels) as (keyof typeof labels)[]).filter(
     (key) => input[key] !== current[key],
   );
   function show(value: string | boolean) {
@@ -80,7 +80,7 @@ export function RecipientForm({
   saved,
   input,
   create,
-  issues,
+  issues: allIssues,
   writable,
   pending,
   blocked,
@@ -113,11 +113,15 @@ export function RecipientForm({
   const issue = !selected || hiddenTopic ? savedIssue : selected.delivery_issue;
   const creatingTopic =
     useIsMutating({ mutationKey: ['create-topic', version, input.chat_id] }) > 0;
+  const topicNeedsView =
+    !sameTarget && Number(input.thread_id) > 0 && selected && !selected.actions.view;
+  const chatDisabled = !writable || !options?.length;
+  const issues = chatDisabled ? allIssues.filter((issue) => issue.key !== 'chat_id') : allIssues;
   const invalidChat =
     messenger &&
-    (creatingTopic || denied || chats.isPending || chats.isError || (!!input.chat_id && !selected));
+    (creatingTopic || topicNeedsView || chatDisabled || (!!input.chat_id && !selected));
 
-  function field(key: keyof Values) {
+  function field(key: keyof typeof labels) {
     const invalid = issues.some((issue) => issue.key === key);
     return {
       id: 'recipient-' + key,
@@ -125,7 +129,7 @@ export function RecipientForm({
       'aria-describedby': invalid ? 'error-' + key : undefined,
     };
   }
-  function message(key: keyof Values) {
+  function message(key: keyof typeof labels) {
     const issue = issues.find((issue) => issue.key === key);
     return (
       issue && (
@@ -192,7 +196,9 @@ export function RecipientForm({
                 commit();
               }
             }}
-            onBlur={commit}
+            onBlur={(event) => {
+              if (event.relatedTarget?.id !== 'recipient-type') commit();
+            }}
             onPaste={(event) => {
               const text = event.clipboardData.getData('text');
               if (!writable || !/[\r\n]/.test(text)) return;
@@ -224,6 +230,7 @@ export function RecipientForm({
           {rows ? <textarea {...props} rows={rows} /> : <input {...props} />}
         </label>
         {message(key)}
+        {key === 'remote_path' && <p>Например, /reports/daily</p>}
       </div>
     );
   }
@@ -247,7 +254,7 @@ export function RecipientForm({
                   type="button"
                   onClick={() => document.getElementById('recipient-' + key)?.focus()}
                 >
-                  {labels[key as keyof Values]} · {message}
+                  {labels[key as keyof typeof labels]} · {message}
                 </button>
               ) : (
                 message
@@ -266,16 +273,9 @@ export function RecipientForm({
                 {...field('type')}
                 disabled={!create || !writable}
                 value={input.type}
-                onChange={(event) => {
-                  const type = event.target.value as Values['type'];
-                  onChange({
-                    ...values(),
-                    name: input.name,
-                    type,
-                    need_delete_after_end_of_day:
-                      (type === 'tg' || type === 'max') && input.need_delete_after_end_of_day,
-                  });
-                }}
+                onChange={(event) =>
+                  onChange(changeChannel(input, event.target.value as Values['type']))
+                }
               >
                 {Object.entries(channels).map(([type, name]) => (
                   <option key={type} value={type}>
@@ -301,7 +301,7 @@ export function RecipientForm({
                   {...field('chat_id')}
                   required
                   value={input.chat_id}
-                  disabled={!writable || !options?.length}
+                  disabled={chatDisabled}
                   onChange={(event) => {
                     onChange({ ...input, chat_id: event.target.value, thread_id: '' });
                     void chats.refetch();
@@ -363,12 +363,45 @@ export function RecipientForm({
                   )}
                 </p>
               )}
+              {topicNeedsView && writable && (
+                <div>
+                  <p role="alert">Для отправки в выбранную тему нужен доступ к просмотру чата.</p>
+                  <button type="button" onClick={() => onChange({ ...input, thread_id: '' })}>
+                    Продолжить без темы
+                  </button>
+                </div>
+              )}
               {issue && (
                 <div role="status">
                   <DeliveryWarning issue={issue} />
                 </div>
               )}
-              {options?.length === 0 && (
+              {options?.length === 0 && input.type === 'max' && (
+                <>
+                  <p role="status">
+                    Нет доступных чатов MAX. Добавьте бота в чат и обновите список.{' '}
+                    {state.status === 'authenticated' && can(state.me, 'administration') ? (
+                      <Link
+                        to="/integrations?channel=max"
+                        target="_blank"
+                        rel="noopener noreferrer"
+                      >
+                        Настройки бота MAX
+                      </Link>
+                    ) : (
+                      'Если бот ещё не настроен, обратитесь к администратору.'
+                    )}
+                  </p>
+                  <button
+                    type="button"
+                    disabled={chats.isFetching}
+                    onClick={() => void chats.refetch()}
+                  >
+                    Обновить список чатов
+                  </button>
+                </>
+              )}
+              {options?.length === 0 && input.type === 'tg' && (
                 <p>
                   Для этого канала нет чатов. <Link to="/chats">Перейти к чатам</Link>
                 </p>

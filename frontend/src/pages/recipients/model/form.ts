@@ -11,6 +11,9 @@ export function values(recipient?: Recipient) {
     name: recipient?.name ?? '',
     type: recipient?.type ?? 'tg',
     chat_id: recipient?.chat_id ?? '',
+    telegramChatId: '',
+    telegramThreadId: '',
+    maxChatId: '',
     thread_id: String(recipient?.thread_id ?? ''),
     need_delete_after_end_of_day: recipient?.need_delete_after_end_of_day ?? false,
     dest: addressLines(recipient?.email?.dest ?? []),
@@ -22,6 +25,26 @@ export function values(recipient?: Recipient) {
 }
 
 export type Values = ReturnType<typeof values>;
+
+export function changeChannel(input: Values, type: Values['type']): Values {
+  const next = { ...input, type, chat_id: '', thread_id: '' };
+  if (input.type === 'tg') {
+    next.telegramChatId = input.chat_id;
+    next.telegramThreadId = input.thread_id;
+  }
+  if (input.type === 'max') next.maxChatId = input.chat_id;
+  if (type === 'tg') {
+    next.chat_id = next.telegramChatId;
+    next.thread_id = next.telegramThreadId;
+    next.telegramChatId = '';
+    next.telegramThreadId = '';
+  }
+  if (type === 'max') {
+    next.chat_id = next.maxChatId;
+    next.maxChatId = '';
+  }
+  return next;
+}
 
 export function addresses(text: string) {
   return text
@@ -88,7 +111,10 @@ export function issuesFor(input: Values, validate: boolean, failure?: Failure) {
       issues.push({ key: 'dest', message: 'Укажите хотя бы одного адресата.' });
     if (!input.subject.trim()) issues.push({ key: 'subject', message: 'Укажите тему письма.' });
   }
-  if (type === 'smb' && (!input.remote_path.trim() || input.remote_path.includes('\0')))
-    issues.push({ key: 'remote_path', message: 'Укажите путь SMB без нулевого символа.' });
+  if (type === 'smb') {
+    if (!input.remote_path.trim()) issues.push({ key: 'remote_path', message: 'Укажите путь SMB' });
+    else if (input.remote_path.includes('\0'))
+      issues.push({ key: 'remote_path', message: 'Укажите путь SMB без нулевого символа.' });
+  }
   return issues;
 }

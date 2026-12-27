@@ -353,7 +353,9 @@ test('@B07 № 096 @R24 выход бота сохраняет выбранны�
   await expect(chat).toHaveValue(max.id);
 });
 
-test('@F36 ошибка шаблона, несовместимый чат, MAX без темы и скрытых полей', async ({ page }) => {
+test('@B08 № 091 @F36 ошибка шаблона, несовместимый чат, MAX без темы и скрытых полей', async ({
+  page,
+}) => {
   const submit = await create(page);
   const channel = page.getByLabel('Канал');
   const chat = page.getByRole('combobox', { name: /^Чат/ });
@@ -416,13 +418,13 @@ test('@F36 ошибка шаблона, несовместимый чат, MAX �
   await channel.selectOption('max');
   await expect(page.getByLabel('Удалять в конце дня')).toBeChecked();
   await expect(chat).toHaveValue('');
-  await channel.selectOption('tg');
-  await expect(page.getByLabel('Очищать в конце дня')).toBeChecked();
-  await chat.selectOption(tg.id);
-  await expect(page.getByRole('combobox', { name: 'Тема' })).toHaveValue('');
-  await channel.selectOption('max');
-  await page.getByLabel('Удалять в конце дня').uncheck();
   await chat.selectOption(max.id);
+  await page.getByLabel('Удалять в конце дня').uncheck();
+  await channel.selectOption('tg');
+  await expect(page.getByLabel('Очищать в конце дня')).not.toBeChecked();
+  await expect(chat).toHaveValue(tg.id);
+  await expect(page.getByRole('combobox', { name: 'Тема' })).toHaveValue(String(topic.thread_id));
+  await channel.selectOption('max');
   await expect(chat).toHaveValue(max.id);
   await expect(page.getByText(/Отправка приостановлена.*Бот вышел/)).toBeVisible();
   await expect(chat.locator('option[value="' + tg.id + '"]')).toHaveCount(0);
@@ -436,6 +438,154 @@ test('@F36 ошибка шаблона, несовместимый чат, MAX �
   ).toBeVisible();
   await submit.click();
   await expect(page).toHaveURL('/recipients/' + id);
+});
+
+test('@B08 № 091 скрытые правки защищены до подтверждённого ухода', async ({ page }) => {
+  await create(page);
+  await page.route(api + '?*', (r) => r.fulfill({ json: { items: [], total: 0 } }));
+  const channel = page.getByLabel('Канал');
+  const path = page.getByLabel('Путь SMB');
+  await channel.selectOption('email');
+  await page.getByLabel('Получатели *').fill('to@example.org');
+  await page.getByLabel('Тема *').fill('Сводка');
+  await page.getByLabel('Тело письма').fill('Раз\nдва');
+  await page.getByLabel('Копия').fill('copy@');
+  await channel.focus();
+  await channel.selectOption('smb');
+  await path.fill('/logs');
+  await page.getByLabel('Имя').clear();
+  await channel.selectOption('email');
+  await expect(page.getByLabel('Имя')).toHaveValue('');
+  await expect(page.getByText('to@example.org', { exact: true })).toBeVisible();
+  await expect(page.getByLabel('Копия')).toHaveValue('copy@');
+  await expect(page.getByLabel('Тема *')).toHaveValue('Сводка');
+  await expect(page.getByLabel('Тело письма')).toHaveValue('Раз\nдва');
+  await channel.selectOption('smb');
+  await expect(path).toHaveValue('/logs');
+  await channel.selectOption('tg');
+  await page.getByRole('button', { name: 'К получателям' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Уйти без сохранения' }).click();
+  await page.getByRole('link', { name: 'Создать получателя' }).click();
+  await channel.selectOption('smb');
+  await expect(path).toHaveValue('');
+  await channel.selectOption('email');
+  await expect(page.getByLabel('Тело письма')).toHaveValue('');
+
+  await page.getByLabel('Тело письма').fill('Новый черновик');
+  await channel.selectOption('tg');
+  const warning = page.waitForEvent('dialog');
+  const reload = page.reload();
+  const dialog = await warning;
+  expect(dialog.type()).toBe('beforeunload');
+  await dialog.accept();
+  await reload;
+  await channel.selectOption('email');
+  await expect(page.getByLabel('Тело письма')).toHaveValue('');
+});
+
+test('@B08 № 091 после потери просмотра чата снять тему можно только явно', async ({ page }) => {
+  const submit = await create(page);
+  const channel = page.getByLabel('Канал');
+  const chat = page.getByRole('combobox', { name: /^Чат/ });
+  await chat.selectOption(tg.id);
+  await page.getByRole('combobox', { name: 'Тема' }).selectOption({ label: topic.name });
+  await channel.selectOption('smb');
+  await page.route('**/api/v1/chats?*', (r) =>
+    r.fulfill({ json: { items: [{ ...tg, actions: { use: true, view: false } }], total: 1 } }),
+  );
+  await channel.selectOption('tg');
+  const clear = page.getByRole('button', { name: 'Продолжить без темы' });
+  await expect(clear).toBeVisible();
+  await expect(submit).toBeDisabled();
+  await clear.click();
+  await expect(chat).toHaveValue(tg.id);
+  await expect(submit).toBeEnabled();
+});
+
+test('@B08 № 092 первый чат MAX появляется после обновления без потери имени', async ({ page }) => {
+  await session(page, 'admin');
+  let items = [tg];
+  await page.route('**/api/v1/chats?*', (r) => r.fulfill({ json: { items, total: items.length } }));
+  let writes = 0;
+  await page.route(api, (r) => {
+    writes++;
+    return r.abort();
+  });
+  await page.goto('/recipients/new');
+  const input = page.getByLabel('Имя');
+  await input.fill(name);
+  const channel = page.getByLabel('Канал');
+  const submit = page.getByRole('button', { name: 'Создать получателя' });
+  await submit.click();
+  await channel.selectOption('max');
+  await expect(submit).toBeDisabled();
+  await input.press('Enter');
+  await expect(page.getByRole('button', { name: /Чат ·/ })).toHaveCount(0);
+  await expect(page.getByText(/добавьте бота/i)).toBeVisible();
+  const popup = page.waitForEvent('popup');
+  await page.locator('form').getByRole('link', { name: 'Настройки бота MAX' }).click();
+  const settings = await popup;
+  await expect(settings).toHaveURL('/integrations?channel=max');
+  await settings.close();
+  await expect(input).toHaveValue(name);
+  items = [tg, max];
+  await page.getByRole('button', { name: 'Обновить список чатов' }).press('Enter');
+  const chat = page.getByRole('combobox', { name: /^Чат/ });
+  await expect(chat).toBeEnabled();
+  await expect(chat).toHaveValue('');
+  await chat.selectOption(max.id);
+  await expect(submit).toBeEnabled();
+  expect(writes).toBe(0);
+});
+
+test('@B08 № 091, 092 новая учётка не видит черновики и настройки администратора', async ({
+  page,
+}) => {
+  await create(page);
+  const channel = page.getByLabel('Канал');
+  await channel.selectOption('smb');
+  await page.getByLabel('Путь SMB').fill('/private');
+  await channel.selectOption('tg');
+  await page.route('**/api/v1/chats?*', (r) => r.fulfill({ json: { items: [], total: 0 } }));
+  await page.route('**/api/v1/auth/me', (r) =>
+    r.fulfill({
+      json: {
+        id: max.id,
+        login: 'other',
+        display_name: 'Другой редактор',
+        email: '',
+        role: 'editor',
+        source: 'local',
+        permissions: ['manage_delivery'],
+        groups: [],
+        must_change_password: false,
+        telegram_linked: false,
+        csrf_token: 'other-token',
+        report_timezone: 'Europe/Moscow',
+      },
+    }),
+  );
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await expect(page.getByLabel('Имя')).toHaveValue('');
+  await channel.selectOption('smb');
+  await expect(page.getByLabel('Путь SMB')).toHaveValue('');
+  await channel.selectOption('max');
+  await expect(page.getByRole('button', { name: 'Обновить список чатов' })).toBeEnabled();
+  await expect(page.getByText(/обратитесь к администратору/)).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Настройки бота MAX' })).toHaveCount(0);
+});
+
+test('@B08 № 094 сводка ошибки пустого пути SMB возвращает фокус в поле', async ({ page }) => {
+  const submit = await create(page);
+  await page.getByLabel('Канал').selectOption('smb');
+  const path = page.getByLabel('Путь SMB');
+  await expect(page.getByText('Например, /reports/daily')).toBeVisible();
+  for (const value of ['', '   ']) {
+    await path.fill(value);
+    await submit.click();
+    await page.getByRole('button', { name: 'Путь SMB · Укажите путь SMB', exact: true }).click();
+    await expect(path).toBeFocused();
+  }
 });
 
 test('@G12 @F36 PUT показывает затронутые отчёты до отзыва доступа', async ({ page }) => {
@@ -571,8 +721,10 @@ test('@R22 пояснение над полями всех каналов, пи�
     }
     const address = 'a'.repeat(60) + '@example.org';
     const dest = page.getByLabel('Получатели *');
-    await dest.fill(address);
-    await dest.press('Enter');
+    if (width === 1280) {
+      await dest.fill(address);
+      await dest.press('Enter');
+    }
     await expect(page.getByText(address, { exact: true })).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
       width,
