@@ -109,7 +109,7 @@ func TestHTTPProperties(t *testing.T) {
 	)
 	require.Len(t, issues, 2)
 	require.Equal(t, "/card_uuid", issues[0].Path)
-	require.Equal(t, "/options", issues[1].Path)
+	require.Equal(t, "/options/timeout", issues[1].Path)
 
 	const withUserInfo = "https://user:token@example.test/data"
 

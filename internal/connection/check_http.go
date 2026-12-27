@@ -38,6 +38,10 @@ func checkNamedHTTP(
 	client *http.Client,
 	cfg HTTPConfig,
 ) error {
+	if DuplicateHTTPHeader(cfg.Headers) != "" {
+		return ErrCheckBadResponse
+	}
+
 	req, err := newCheckRequest(
 		ctx,
 		http.MethodHead,

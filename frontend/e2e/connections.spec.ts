@@ -1252,3 +1252,25 @@ test('@B02 №083 возврат к исходному виду защищает
   await field(page, 'kind').selectOption('grafana');
   await expect(field(page, 'url')).toHaveValue(host);
 });
+
+test('@B03 № 129 повтор HTTP-заголовка возвращает фокус на второе имя', async ({ page }) => {
+  await session(page);
+  const writes: Request[] = [];
+  await page.route('**' + api, (route) => {
+    writes.push(route.request());
+    return route.abort();
+  });
+  await page.goto('/connections/new');
+  await page.getByLabel('Вид', { exact: true }).selectOption('http');
+  await field(page, 'name').fill('source');
+  await field(page, 'base_url').fill('https://example.test');
+  const names = field(page, 'headerName');
+  for (const name of ['X-Review', 'x-review']) {
+    await button(page, 'Добавить заголовок').click();
+    await names.last().fill(name);
+  }
+  await button(page, 'Сохранить').click();
+  await expect(names.nth(1)).toBeFocused();
+  await expect(names.first()).toHaveValue('X-Review');
+  expect(writes).toHaveLength(0);
+});

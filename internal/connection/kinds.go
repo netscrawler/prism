@@ -4,8 +4,10 @@ package connection
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"net/url"
 	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -153,9 +155,32 @@ func ValidHTTPAuth(auth string) bool {
 		auth == httpHeaderAuth
 }
 
+// DuplicateHTTPHeader возвращает повторное имя в стабильном порядке для привязки ошибки к полю.
+func DuplicateHTTPHeader(headers map[string]string) string {
+	if len(headers) < 2 {
+		return ""
+	}
+
+	seen := make(map[string]bool, len(headers))
+	for _, name := range slices.Sorted(maps.Keys(headers)) {
+		key := strings.ToLower(name)
+		if seen[key] {
+			return name
+		}
+
+		seen[key] = true
+	}
+
+	return ""
+}
+
 func validateHTTP(cfg HTTPConfig) error {
 	if _, err := ParseHTTPURL(cfg.BaseURL); err != nil {
 		return fmt.Errorf("invalid base_url: %w", err)
+	}
+
+	if DuplicateHTTPHeader(cfg.Headers) != "" {
+		return errors.New("duplicate HTTP header")
 	}
 
 	if !ValidHTTPAuth(cfg.Auth) {

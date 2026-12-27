@@ -28,7 +28,7 @@ const properties: Record<string, object> = {
       auth: { enum: ['', 'basic', 'bearer', 'header'] },
       auth_header: string,
       timeout: string,
-      format: { enum: ['', 'csv', 'json'] },
+      format: { enum: ['', 'json', 'ndjson', 'csv', 'xml', 'xlsx', 'yaml', 'text'] },
       root: string,
       sheet: string,
       delimiter: { ...string, maxLength: 1 },

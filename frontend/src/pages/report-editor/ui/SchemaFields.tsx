@@ -30,7 +30,6 @@ const labels: Record<string, string> = {
   query: 'Запрос',
   root: 'Корневой элемент',
   sheet: 'Лист',
-  timeout: 'Тайм-аут',
   title: 'Заголовок',
   type: 'Тип',
 };
@@ -293,6 +292,12 @@ function Pairs(props: PairsProps) {
   return (
     <section className={styles.group}>
       <h3>{props.headers ? 'Заголовки HTTP' : 'Параметры'} · строки</h3>
+      {props.headers && (
+        <p>
+          Пустое значение заменяет значение подключения. Удалите строку, чтобы наследовать
+          заголовок.
+        </p>
+      )}
       {props.cel && <p>Начните значение с = для выражения CEL.</p>}
       {Object.keys(props.value).map((name) => (
         <Pair key={name} {...props} name={name} />
@@ -305,7 +310,11 @@ function Pairs(props: PairsProps) {
 function Pair({ path, headers, value, onChange, name, cel }: PairsProps & { name?: string }) {
   const [key, setKey] = useState(name ?? '');
   const pointer = name === undefined ? undefined : path + '/' + escapeSegment(name);
-  const duplicate = key !== name && Object.hasOwn(value, key);
+  const duplicate = headers
+    ? Object.keys(value).some(
+        (other) => other !== name && other.toLowerCase() === key.toLowerCase(),
+      )
+    : key !== name && Object.hasOwn(value, key);
   const noun = headers ? 'заголовок' : 'параметр';
   const label = headers ? 'Имя заголовка' : 'Имя параметра';
   return (
@@ -324,7 +333,7 @@ function Pair({ path, headers, value, onChange, name, cel }: PairsProps & { name
           {label}
           <input
             data-local-key
-            name={name === undefined ? path : undefined}
+            name={name === undefined ? path : headers ? pointer : undefined}
             aria-label={name === undefined ? label : label + ' ' + name}
             value={key}
             aria-invalid={duplicate}
@@ -335,7 +344,7 @@ function Pair({ path, headers, value, onChange, name, cel }: PairsProps & { name
           <label>
             Значение
             <input
-              name={pointer}
+              name={headers ? undefined : pointer}
               aria-label={'Значение ' + name}
               value={String(value[name])}
               onChange={(e) => onChange(update(value, name, e.target.value))}

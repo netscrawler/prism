@@ -9,6 +9,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	collectorpkg "prism/internal/collector"
 	"prism/internal/connection"
@@ -103,14 +104,16 @@ func TestAbsoluteURL(t *testing.T) {
 func TestHeadersOverride(t *testing.T) {
 	t.Parallel()
 
-	var accept, extra string
-
 	srv, _ := newServer(t, func(w http.ResponseWriter, r *http.Request) {
-		accept, extra = r.Header.Get(
-			httplib.Accept,
-		), r.Header.Get(
-			httplib.XExtra,
+		assert.Equal(t, http.MethodGet, r.Method)
+		assert.Equal(t, "/data?limit=1", r.URL.RequestURI())
+		assert.Equal(
+			t,
+			[]string{"application/json"},
+			r.Header.Values(httplib.Accept),
 		)
+		assert.Equal(t, "1", r.Header.Get(httplib.XExtra))
+		assert.Equal(t, []string{""}, r.Header.Values("X-Empty"))
 		jsonReply(`[]`)(w, r)
 	})
 	cfg := Config{
@@ -118,17 +121,61 @@ func TestHeadersOverride(t *testing.T) {
 		Headers: map[string]string{
 			httplib.Accept: "text/csv",
 			httplib.XExtra: "1",
+			"X-Empty":      "original",
 		},
 	}
 	c := New(nil)
 
 	_, err := c.FetchSource(t.Context(), collectorpkg.SourceRequest{
 		Connection: sourceEntry(cfg),
-		Options:    []byte(`{"headers":{"Accept":"application/json"}}`),
+		Query:      "data",
+		Params:     map[string]string{"limit": "1"},
+		Options: []byte(
+			`{"headers":{"accept":"application/json","x-empty":""}}`,
+		),
 	})
 	require.NoError(t, err)
-	assert.Equal(t, "application/json", accept)
-	assert.Equal(t, "1", extra)
+}
+
+func TestDuplicateHeadersRejectedBeforeRequest(t *testing.T) {
+	t.Parallel()
+
+	srv, calls := newServer(t, jsonReply(`[]`))
+	cfg := Config{
+		BaseURL: srv.URL,
+		Headers: map[string]string{"X-Review": "private", "x-review": "other"},
+	}
+	require.Error(t, connection.HTTP.Validate(cfg, nil))
+	require.Error(t, connection.HTTP.Test(t.Context(), cfg, nil))
+
+	for _, req := range []collectorpkg.SourceRequest{
+		{Connection: sourceEntry(cfg)},
+		{CardUUID: srv.URL, Options: []byte(`{"headers":{"X-Review":"private","x-review":"other"}}`)},
+	} {
+		_, err := New(nil).FetchSource(t.Context(), req)
+		require.ErrorContains(t, err, "duplicate")
+		require.NotContains(t, err.Error(), "private")
+	}
+
+	require.Zero(t, calls.Load())
+}
+
+func TestHTTPTimeoutPriority(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		raw              string
+		configured, want time.Duration
+	}{
+		{`{"timeout":"1m30s"}`, 10 * time.Second, 90 * time.Second},
+		{`{"timeout":"1500ms"}`, 10 * time.Second, 1500 * time.Millisecond},
+		{`{"timeout":""}`, 10 * time.Second, 10 * time.Second},
+		{`{}`, 0, 30 * time.Second},
+	} {
+		opts, _, err := parseOptions([]byte(tc.raw))
+		require.NoError(t, err)
+		require.Equal(t, tc.want, opts.requestTimeout(tc.configured))
+	}
 }
 
 // TestBadOptions проверяет отклонение неверных настроек HTTP-узла.

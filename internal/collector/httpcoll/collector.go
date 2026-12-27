@@ -6,6 +6,7 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
+	"encoding/json/jsontext"
 	"errors"
 	"fmt"
 	"io"
@@ -72,7 +73,8 @@ type options struct {
 	// AuthHeader — имя заголовка для авторизации токеном.
 	AuthHeader string `json:"auth_header"`
 	// Timeout — тайм-аут HTTP-запроса.
-	Timeout string `json:"timeout"`
+	Timeout  string `json:"timeout"`
+	duration time.Duration
 }
 
 // New создаёт HTTP-сборщик для запросов графа.
@@ -87,7 +89,7 @@ func New(secrets SecretGetter) *Collector {
 }
 
 // parseOptions строго разбирает настройки узла и проверяет формат, авторизацию, разделитель и тайм-аут.
-func parseOptions(raw json.RawMessage) (options, time.Duration, error) {
+func parseOptions(raw json.RawMessage) (options, string, error) {
 	var o options
 
 	if len(bytes.TrimSpace(raw)) > 0 {
@@ -95,7 +97,7 @@ func parseOptions(raw json.RawMessage) (options, time.Duration, error) {
 		dec.DisallowUnknownFields()
 
 		if err := dec.Decode(&o); err != nil {
-			return o, 0, fmt.Errorf("invalid options: %w", err)
+			return o, "", fmt.Errorf("invalid options: %w", err)
 		}
 	}
 
@@ -103,37 +105,56 @@ func parseOptions(raw json.RawMessage) (options, time.Duration, error) {
 	case "", formatJSON, formatNDJSON, formatCSV,
 		formatXML, formatXLSX, formatYAML, formatText:
 	default:
-		return o, 0, fmt.Errorf("invalid options: unknown format %q", o.Format)
+		return o, "/format", fmt.Errorf(
+			"invalid options: unknown format %q",
+			o.Format,
+		)
 	}
 
 	if !connection.ValidHTTPAuth(o.Auth) {
-		return o, 0, fmt.Errorf("invalid options: unknown auth %q", o.Auth)
+		return o, "/auth", fmt.Errorf(
+			"invalid options: unknown auth %q",
+			o.Auth,
+		)
 	}
 
 	if o.Delimiter != "" && utf8.RuneCountInString(o.Delimiter) != 1 {
-		return o, 0, fmt.Errorf(
+		return o, "/delimiter", fmt.Errorf(
 			"invalid options: delimiter %q must be one character",
 			o.Delimiter,
 		)
 	}
 
-	if o.Timeout == "" {
-		return o, 0, nil
+	if key := connection.DuplicateHTTPHeader(o.Headers); key != "" {
+		path := jsontext.Pointer("/headers").AppendToken(key)
+
+		return o, string(path), errors.New("duplicate HTTP header")
 	}
 
-	timeout, err := time.ParseDuration(o.Timeout)
-	if err != nil || timeout <= 0 {
-		return o, 0, fmt.Errorf("invalid options: bad timeout %q", o.Timeout)
+	if o.Timeout != "" {
+		timeout, err := time.ParseDuration(o.Timeout)
+		if err != nil || timeout <= 0 {
+			return o, "/timeout", fmt.Errorf(
+				"invalid options: bad timeout %q",
+				o.Timeout,
+			)
+		}
+
+		o.duration = timeout
 	}
 
-	return o, timeout, nil
+	return o, "", nil
 }
 
-// ValidateOptions проверяет настройки HTTP-узла до выполнения запроса.
-func ValidateOptions(raw json.RawMessage) error {
-	_, _, err := parseOptions(raw)
+func (o options) requestTimeout(configured time.Duration) time.Duration {
+	return cmp.Or(o.duration, configured, defaultTimeout)
+}
 
-	return err
+// ValidateOptions возвращает путь к ошибочному полю относительно options и причину отказа.
+func ValidateOptions(raw json.RawMessage) (string, error) {
+	_, path, err := parseOptions(raw)
+
+	return path, err
 }
 
 // FetchSource загружает таблицу из принятого подключения или по прямому URL узла.
@@ -141,7 +162,7 @@ func (c *Collector) FetchSource(
 	ctx context.Context,
 	req collector.SourceRequest,
 ) (*table.Table, error) {
-	opts, timeout, err := parseOptions(req.Options)
+	opts, _, err := parseOptions(req.Options)
 	if err != nil {
 		return nil, err
 	}
@@ -163,7 +184,6 @@ func (c *Collector) FetchSource(
 		u,
 		cfg,
 		opts,
-		timeout,
 		req.Params,
 		req.Secret,
 		req.BoundSecret,
@@ -188,6 +208,12 @@ func sourceURL(req collector.SourceRequest) (Config, *url.URL, error) {
 			return Config{}, nil, err
 		}
 
+		if connection.DuplicateHTTPHeader(cfg.Headers) != "" {
+			return Config{}, nil, errors.New(
+				"duplicate HTTP header in connection",
+			)
+		}
+
 		u, err := namedURL(cfg, req.Connection.Name, req.Query)
 
 		return cfg, u, err
@@ -209,7 +235,6 @@ func (c *Collector) download(
 	u *url.URL,
 	cfg Config,
 	opts options,
-	optTimeout time.Duration,
 	params map[string]string,
 	secretName string,
 	boundSecret *collector.SourceSecret,
@@ -265,9 +290,7 @@ func (c *Collector) download(
 	}
 
 	// Настройка узла имеет приоритет над тайм-аутом источника и общим значением.
-	timeout := cmp.Or(optTimeout, cfg.Timeout, defaultTimeout)
-
-	ctx, cancel := context.WithTimeout(ctx, timeout)
+	ctx, cancel := context.WithTimeout(ctx, opts.requestTimeout(cfg.Timeout))
 	defer cancel()
 
 	resp, err := c.client.Do(req.WithContext(ctx))

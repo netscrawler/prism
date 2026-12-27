@@ -79,7 +79,7 @@ it('сохраняет HTTP-заголовки и отклоняет дубли�
   expect(read().body?.properties.headers).toEqual({ 'X-Trace': 'yes' });
   data.append('headerName', 'x-trace');
   data.append('headerValue', 'no');
-  expect(read().error?.path).toBe('headers');
+  expect(read().error).toMatchObject({ path: 'headers', headerIndex: 1 });
 });
 it('различает необязательный boolean и false, не разрешает очищать DSN', () => {
   const fields = connectionFields(

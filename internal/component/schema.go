@@ -2,6 +2,7 @@ package component
 
 import (
 	"encoding/json"
+	"strings"
 
 	"prism/internal/collector/httpcoll"
 	"prism/internal/collector/zabbix"
@@ -140,11 +141,18 @@ func validateHTTP(properties []byte, _ []string) []layout.FieldError {
 		}
 	}
 
-	if err := httpcoll.ValidateOptions(props.Options); err != nil {
+	if path, err := httpcoll.ValidateOptions(props.Options); err != nil {
+		message := "Некорректные настройки HTTP-источника."
+		if path == "/timeout" {
+			message = "Укажите положительный тайм-аут."
+		} else if strings.HasPrefix(path, "/headers/") {
+			message = "Имя заголовка повторяется без учёта регистра."
+		}
+
 		issues = append(issues, layout.FieldError{
-			Path:    "/options",
+			Path:    "/options" + path,
 			Code:    "invalid_options",
-			Message: "Некорректные настройки HTTP-источника.",
+			Message: message,
 		})
 	}
 

@@ -312,3 +312,28 @@ func TestValidateHTTPUnknownOption(t *testing.T) {
 		"/nodes/0/properties/options/fromat unknown_field",
 	)
 }
+
+func TestHTTPOptionPaths(t *testing.T) {
+	t.Parallel()
+
+	for options, field := range map[string]string{
+		`{"timeout":"30"}`:  "timeout",
+		`{"timeout":"0s"}`:  "timeout",
+		`{"timeout":"-1s"}`: "timeout",
+		`{"headers":{"X-Review":"private","x-review":"other"}}`: "headers/x-review",
+		`{"headers":{"X~A/B":"private","x~a/b":"other"}}`:       "headers/x~0a~1b",
+	} {
+		source := `{"id":"data","component":"src.http","properties":{"card_uuid":"https://example.test/data","options":` + options + `}}`
+		_, got := dsl.Validate(
+			reportDocument(source, sinkNode("data", "data")),
+			dsl.ValidationContext{},
+		)
+		require.False(t, got.Valid)
+		require.Contains(
+			t,
+			fieldKeys(got.Fields),
+			"/nodes/0/properties/options/"+field+" invalid_options",
+		)
+		require.NotContains(t, fmt.Sprint(got.Fields), "private")
+	}
+}

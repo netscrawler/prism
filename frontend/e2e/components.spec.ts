@@ -100,13 +100,12 @@ test('@F21 @R03 создание из каталога, доступность �
         'Секрет',
         'Запрос',
         'Авторизация',
-        'Заголовок авторизации',
         'Имя заголовка',
         'Разделитель',
         'Формат',
         'Корневой элемент',
         'Лист',
-        'Тайм-аут',
+        'Тайм-аут, с',
       ],
       'src.postgres': ['SQL'],
       'xf.sql': ['SQL', 'Выходная таблица'],
@@ -153,6 +152,129 @@ test('@F21 @R03 создание из каталога, доступность �
     script_name: 'daily',
     outputs: [{ name: 'extra' }, { name: 'sales', columns: [{ name: 'total', type: 'integer' }] }],
   });
+});
+
+test('@B03 № 127, 128 параметры HTTP, секунды и возврат к формату', async ({ page }) => {
+  const options = {
+    format: 'csv',
+    delimiter: ';',
+    auth: 'header',
+    auth_header: 'X-Auth',
+    timeout: '1500ms',
+  };
+  await open(page, [
+    { id: 'src', component: 'src.http', connection: 'api', properties: { options } },
+  ]);
+  const field = (name: string) => page.getByLabel(name, { exact: true });
+  const timeout = field('Тайм-аут, с');
+  await expect(timeout).toHaveValue('1.5');
+  await field('Авторизация').selectOption('__absent');
+  await expect(field('Заголовок авторизации')).toHaveCount(0);
+  await field('Авторизация').selectOption('bearer');
+  await field('Авторизация').selectOption('header');
+  await expect(field('Заголовок авторизации')).toHaveValue('X-Auth');
+  await field('Авторизация').selectOption('bearer');
+  await field('Формат').selectOption('json');
+  for (const name of ['Разделитель', 'Лист', 'Заголовок авторизации'])
+    await expect(field(name)).toHaveCount(0);
+  await field('Корневой элемент').fill('data');
+  await button(page, 'JSON').click();
+  const saved = async () =>
+    JSON.parse(await field('JSON отчёта').inputValue()).nodes[0].properties.options;
+  expect(await saved()).toEqual({
+    format: 'json',
+    root: 'data',
+    auth: 'bearer',
+    timeout: '1500ms',
+  });
+  await button(page, 'Схема').click();
+  await field('Формат').selectOption('xlsx');
+  await field('Лист').fill('Продажи');
+  await field('Формат').selectOption('csv');
+  await field('Разделитель').fill(';');
+  await field('Формат').selectOption('xlsx');
+  await expect(field('Лист')).toHaveValue('Продажи');
+  await field('Формат').selectOption('csv');
+  await expect(field('Разделитель')).toHaveValue(';');
+  await timeout.fill('xx');
+  await timeout.press('Backspace');
+  await expect(timeout).toHaveValue('x');
+  await timeout.fill('30');
+  await button(page, 'JSON').click();
+  expect((await saved()).timeout).toBe('30s');
+  await button(page, 'Схема').click();
+  await timeout.clear();
+  await button(page, 'JSON').click();
+  expect(await saved()).not.toHaveProperty('timeout');
+});
+
+test('@B03 № 128 сохраняет переопределение заголовка при наследовании', async ({ page }) => {
+  await open(page, [
+    {
+      id: 'src',
+      component: 'src.http',
+      connection: 'api',
+      properties: { options: { auth_header: 'X-Custom' } },
+    },
+  ]);
+  const auth = page.getByLabel('Авторизация', { exact: true });
+  const header = page.getByLabel('Заголовок авторизации', { exact: true });
+  await auth.selectOption('bearer');
+  await expect(header).toHaveCount(0);
+  await auth.selectOption('__absent');
+  await expect(header).toHaveValue('X-Custom');
+  await auth.selectOption('');
+  await expect(header).toHaveValue('X-Custom');
+  await auth.selectOption('header');
+  await header.fill('X-Explicit');
+  await auth.selectOption('basic');
+  await expect(header).toHaveCount(0);
+  await auth.selectOption('');
+  await expect(header).toHaveValue('X-Custom');
+  await button(page, 'JSON').click();
+  expect(
+    JSON.parse(await page.getByLabel('JSON отчёта').inputValue()).nodes[0].properties.options,
+  ).toEqual({ auth: '', auth_header: 'X-Custom' });
+});
+
+test('@B03 № 127, 129 точная ошибка тайм-аута и повтор заголовка', async ({ page }) => {
+  await page.route('**/api/v1/reports/42/validate', (r) =>
+    r.fulfill({
+      status: 422,
+      json: {
+        fields: [
+          {
+            path: '/nodes/0/properties/options/timeout',
+            message: 'Укажите положительный тайм-аут.',
+            code: 'invalid_options',
+          },
+        ],
+      },
+    }),
+  );
+  await open(page, [
+    {
+      id: 'src',
+      component: 'src.http',
+      connection: 'api',
+      properties: { options: { timeout: '0s', headers: { 'X-Review': 'ok' } } },
+    },
+  ]);
+  await button(page, 'Проверить').click();
+  await page.locator('ol li button').click();
+  await expect(page.getByLabel('Тайм-аут, с', { exact: true })).toBeFocused();
+  const header = page.getByLabel('Имя заголовка', { exact: true });
+  await header.fill('x-review');
+  await expect(header).toHaveAttribute('aria-invalid', 'true');
+  await expect(button(page, 'Добавить заголовок')).toBeDisabled();
+  await expect(page.getByLabel('Значение X-Review', { exact: true })).toHaveValue('ok');
+  await page.getByLabel('Имя заголовка X-Review', { exact: true }).fill('X-REVIEW');
+  await expect(button(page, 'Переименовать заголовок X-Review')).toBeEnabled();
+  const param = page.getByLabel('Имя параметра', { exact: true });
+  await param.fill('lang');
+  await button(page, 'Добавить параметр').click();
+  await param.fill('LANG');
+  await expect(button(page, 'Добавить параметр')).toBeEnabled();
 });
 
 test('@R03 именованный HTTP использует только разрешённые имена без чтения настроек', async ({

@@ -125,6 +125,7 @@ export function Connection({
       )}
       {http && (
         <Secret
+          direct={direct}
           names={dictionaries.secrets}
           ids={dictionaries.secret_ids}
           compatible={
@@ -162,6 +163,7 @@ export function Connection({
 }
 
 function Secret({
+  direct,
   names,
   ids,
   compatible,
@@ -169,6 +171,7 @@ function Secret({
   secret,
   onChange,
 }: {
+  direct: boolean;
   names: string[];
   ids: EditorDictionaries['secret_ids'];
   compatible?: string[];
@@ -206,7 +209,7 @@ function Secret({
           aria-invalid={missing && !isLoading}
           onChange={(e) => onChange({ secret: e.target.value || undefined })}
         >
-          <option value="">Без секрета</option>
+          <option value="">{direct ? 'Без секрета' : 'Из подключения'}</option>
           {missing && (
             <option disabled value={secret}>
               {secret} · не проверен

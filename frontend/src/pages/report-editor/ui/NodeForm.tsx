@@ -11,6 +11,7 @@ import type { GraphNode } from '../model/graph';
 import type { Schema } from '../model/schema';
 import { Code, type CodeExtras } from '../../../shared/ui/code-editor/Code';
 import { Connection } from './Connection';
+import { HttpOptions } from './HttpOptions';
 import { SchemaFields } from './SchemaFields';
 import styles from './NodeForm.module.css';
 
@@ -70,6 +71,7 @@ export function NodeForm({
   if (lua || sql || postgres) delete fields[code];
   if (name === 'src.http') {
     delete fields.secret;
+    delete fields.options;
     delete fields.card_uuid;
   }
   if (name === 'snk.report') delete fields.layout;
@@ -240,6 +242,13 @@ export function NodeForm({
         value={properties}
         onChange={change}
       />
+      {name === 'src.http' && schema.properties?.options && (
+        <HttpOptions
+          schema={schema.properties.options}
+          value={(properties.options ?? {}) as Record<string, unknown>}
+          onChange={(next) => change('options', next)}
+        />
+      )}
       {name === 'snk.report' && (
         <p className={styles.help}>Расположение блоков меняется на вкладке «Макет».</p>
       )}

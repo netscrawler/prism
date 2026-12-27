@@ -446,14 +446,16 @@ export function ConnectionForm({
     if (group || affected(error?.path)) setError(undefined);
     onChange(fields.filter((_, index) => !affected(invalid[index])));
   }
-  function focus(path: string) {
+  function focus(path: string, headerIndex?: number) {
     const form = formRef.current;
     if (!form) return;
     if (path === 'headers' || path.startsWith('headers.')) {
       const inputs = Array.from(form.querySelectorAll<HTMLInputElement>('[name=headerName]'));
       const key = path.slice('headers.'.length);
       const target =
-        inputs.find((input) => input.value.trim() === key) ??
+        (headerIndex === undefined
+          ? inputs.find((input) => input.value.trim() === key)
+          : inputs[headerIndex]) ??
         inputs[0] ??
         form.elements.namedItem('addHeader');
       if (target instanceof HTMLElement) target.focus();
@@ -598,7 +600,7 @@ export function ConnectionForm({
         );
         if (result.error) {
           setError(result.error);
-          focus(result.error.path);
+          focus(result.error.path, result.error.headerIndex);
           return;
         }
         if (kind === 'postgres') {

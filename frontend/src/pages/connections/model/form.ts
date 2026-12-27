@@ -1,3 +1,4 @@
+import { seconds } from '../../../shared/seconds';
 import type {
   ConnectionInputWritable,
   Connection,
@@ -19,13 +20,6 @@ function record(value: unknown): value is Properties {
 
 export function duration(path: string) {
   return ['timeout', 'Timeout', 'statement_timeout'].includes(path);
-}
-
-function seconds(value: number) {
-  const digits = String(Math.abs(value)).padStart(10, '0');
-  return (
-    (value < 0 ? '-' : '') + digits.slice(0, -9) + ('.' + digits.slice(-9)).replace(/\.?0+$/, '')
-  );
 }
 
 // При полной замене нельзя молча отбросить неизвестное свойство.
@@ -103,7 +97,7 @@ export function connectionInput(
   test: boolean,
 ):
   | { body: ConnectionInputWritable & { properties: Properties }; error?: never }
-  | { error: { path: string; message: string }; body?: never } {
+  | { error: { path: string; message: string; headerIndex?: number }; body?: never } {
   const error = (path: string, message: string) => ({ error: { path, message } });
   if (!name || name.trim() !== name || Array.from(name).length > 128)
     return error('name', 'Укажите имя до 128 символов без пробелов по краям.');
@@ -130,9 +124,10 @@ export function connectionInput(
       const names = data.getAll('headerName').map((n) => String(n).trim());
       const values = data.getAll('headerValue');
       const seen = new Set<string>();
-      for (const name of names) {
+      for (const [headerIndex, name] of names.entries()) {
         const lower = name.toLowerCase();
-        if (!lower || seen.has(lower)) return error(path, 'Укажите уникальные имена заголовков.');
+        if (!lower || seen.has(lower))
+          return { error: { path, headerIndex, message: 'Укажите уникальные имена заголовков.' } };
         if (
           [
             'authorization',
@@ -141,7 +136,9 @@ export function connectionInput(
             read('auth_header').toLowerCase(),
           ].includes(lower)
         )
-          return error(path, 'Для авторизации используйте секретное поле.');
+          return {
+            error: { path, headerIndex, message: 'Для авторизации используйте секретное поле.' },
+          };
         seen.add(lower);
       }
       properties[path] = Object.fromEntries(names.map((name, i) => [name, values[i]]));
