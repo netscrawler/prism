@@ -60,11 +60,19 @@ export function SharedEntityReports({ item, saved }: { item?: Delivery; saved?: 
           <ReportLinks reports={other} />
         </>
       ) : null}
-      {usage?.alert_rule_ids?.map((rule) => (
-        <Link key={rule} to={linkTo('/alert-rules/:id', { id: rule })}>
-          Правило {rule}
-        </Link>
-      ))}
+      {!!usage?.alert_rules?.length && (
+        <>
+          <h3>Правила оповещений</h3>
+          <ul>
+            {usage.alert_rules.map((rule) => (
+              <li key={rule.id}>
+                <Link to={linkTo('/alert-rules/:id', { id: rule.id })}>{rule.name}</Link>
+                {!rule.enabled && ' · Выключено'}
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
       {usage?.run_ids?.map((run) => (
         <Link key={run} to={linkTo('/runs/:id', { id: run })}>
           Запуск {run}

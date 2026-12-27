@@ -942,11 +942,12 @@ for (const status of [409, 428]) {
   });
 }
 
-test('@F36 правило блокирует удаление, после снятия связи опустевшая страница закрывается', async ({
+test('@B10 @F36 правило блокирует удаление, после снятия связи опустевшая страница закрывается', async ({
   page,
 }) => {
   await session(page, 'admin');
   let deletes = 0;
+  let linked = false;
   const offsets: string[] = [];
   await page.route(api + '?*', (r) => {
     const offset = new URL(r.request().url()).searchParams.get('offset');
@@ -956,10 +957,21 @@ test('@F36 правило блокирует удаление, после сня
     return r.fulfill({ json: { items, total: deletes === 2 ? 50 : 51 } });
   });
   await page.route(api + '/' + id, (r) => {
-    if (r.request().method() === 'GET') return r.fulfill({ headers, json: smb });
+    if (r.request().method() === 'GET') {
+      const usages = linked
+        ? {
+            reports: [{ id, name: 'Итоги месяца', archived: true }],
+            alert_rule_ids: [max.id],
+            alert_rules: [{ id: max.id, name: 'Дежурство', enabled: false }],
+            incomplete: true,
+          }
+        : smb.usages;
+      return r.fulfill({ headers, json: { ...smb, usages } });
+    }
     expect(r.request().method()).toBe('DELETE');
     expect(r.request().headers()['if-match']).toBe(headers.ETag);
-    if (++deletes === 1)
+    linked = ++deletes === 1;
+    if (linked)
       return r.fulfill({
         status: 409,
         json: {
@@ -971,9 +983,22 @@ test('@F36 правило блокирует удаление, после сня
     return r.fulfill({ status: 204 });
   });
   await page.goto('/recipients');
+  const search = page.getByRole('searchbox');
+  await search.fill('См');
   await page.getByRole('button', { name: 'Далее' }).click();
   await page.getByRole('link', { name, exact: true }).click();
   const remove = { name: 'Удалить получателя' };
+  const refresh = () => page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await page.getByRole('button', remove).click();
+  await expect(page.getByRole('dialog')).toBeVisible();
+  linked = true;
+  await refresh();
+  await expect(page.getByRole('link', { name: 'Дежурство' })).toBeVisible();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  linked = false;
+  await refresh();
+  await expect(page.getByRole('button', remove)).toBeEnabled();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
   for (let attempt = 1; attempt <= 2; attempt++) {
     await page.getByRole('button', remove).click();
     const dialog = page.getByRole('dialog');
@@ -981,17 +1006,33 @@ test('@F36 правило блокирует удаление, после сня
     await expect(dialog.getByRole('button', { name: 'Отмена' })).toBeFocused();
     await dialog.getByRole('button', remove).click();
     if (attempt === 1) {
-      const error = page.getByRole('alert').filter({ hasText: max.id });
-      await expect(error.getByRole('link', { name: /правил/i })).toHaveAttribute(
+      await expect(page.getByRole('alert')).toContainText('Объект используется');
+      await expect(page.getByRole('link', { name: 'Дежурство' })).toHaveAttribute(
         'href',
         '/alert-rules/' + max.id,
       );
-      await expect(page.getByText('Показаны не все зависимости.')).toBeVisible();
+      await expect(page.getByRole('link', { name: 'Итоги месяца' })).toHaveAttribute(
+        'href',
+        '/reports/' + id + '/edit',
+      );
+      await expect(page.getByText('Часть связей недоступна для просмотра.')).toBeVisible();
+      await expect(page.getByRole('button', remove)).toBeDisabled();
+      await expect(page.getByText(/Смена» удалён/)).toHaveCount(0);
+      linked = false;
+      await page.goBack();
+      await page.getByRole('link', { name, exact: true }).click();
     }
   }
   await expect(page.getByRole('link', { name: 'Первый' })).toBeVisible();
+  await expect(search).toHaveValue('См');
+  await expect(search).toBeFocused();
+  const notice = page.getByRole('status').filter({ hasText: 'Получатель «Смена» удалён' });
+  await expect(notice).toBeVisible();
   expect(deletes).toBe(2);
   expect(offsets).toEqual(['50', '0']);
+  await page.reload();
+  await expect(search).toBeVisible();
+  await expect(notice).toHaveCount(0);
 });
 
 test('@F36 без управления рассылками поля письма доступны только для чтения', async ({ page }) => {

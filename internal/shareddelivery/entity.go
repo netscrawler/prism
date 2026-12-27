@@ -94,9 +94,17 @@ type RecipientRef struct {
 	Name string    `json:"name"`
 }
 
+// AlertRuleRef — правило, которое защищает получателя от удаления.
+type AlertRuleRef struct {
+	ID      uuid.UUID `json:"id"`
+	Name    string    `json:"name"`
+	Enabled bool      `json:"enabled"`
+}
+
 // Usage содержит прямые и транзитивные ссылки на общую сущность.
 type Usage struct {
 	hiddenRules  bool
+	AlertRules   []AlertRuleRef  `json:"alert_rules,omitempty"`
 	AlertRuleIDs []uuid.UUID     `json:"alert_rule_ids,omitempty"`
 	Incomplete   bool            `json:"incomplete"`
 	Reports      []Report        `json:"reports"`

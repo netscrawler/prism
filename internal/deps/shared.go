@@ -7,7 +7,6 @@ import (
 	"prism/internal/auth"
 	"prism/internal/db/sqlcgen"
 
-	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
@@ -65,12 +64,12 @@ func ReportsUsingRecipient(
 	return rows, nil
 }
 
-// AlertRulesUsingRecipient возвращает видимые ID правил и признак скрытых ссылок.
+// AlertRulesUsingRecipient возвращает правила, в том числе выключенные, с признаком видимости.
 func AlertRulesUsingRecipient(
 	ctx context.Context,
 	q *sqlcgen.Queries,
 	id int32,
-) ([]uuid.UUID, bool, error) {
+) ([]sqlcgen.ListAlertRulesUsingRecipientRow, error) {
 	rows, err := q.ListAlertRulesUsingRecipient(
 		ctx,
 		sqlcgen.ListAlertRulesUsingRecipientParams{
@@ -79,21 +78,13 @@ func AlertRulesUsingRecipient(
 		},
 	)
 	if err != nil {
-		return nil, false, fmt.Errorf(
+		return nil, fmt.Errorf(
 			"list alert rules using recipient: %w",
 			err,
 		)
 	}
 
-	var ids []uuid.UUID
-
-	for _, row := range rows {
-		if row.Visible {
-			ids = append(ids, uuid.UUID(row.ID.Bytes))
-		}
-	}
-
-	return ids, len(rows) > len(ids), nil
+	return rows, nil
 }
 
 // ReportsUsingCron возвращает отчёты, включая архивные, со ссылкой на крон.

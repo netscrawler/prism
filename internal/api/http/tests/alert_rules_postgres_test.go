@@ -17,6 +17,7 @@ import (
 	"prism/internal/api/http/handlers"
 	"prism/internal/auth"
 	"prism/internal/pkg/httplib"
+	"prism/internal/shareddelivery"
 
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
@@ -161,6 +162,26 @@ func TestPostgresAlertRulesLifecycle(t *testing.T) {
 		http.StatusOK,
 	)
 	require.JSONEq(t, `{"items":[],"total":1}`, empty.Body.String())
+
+	recipientDetail := f.call(
+		t,
+		http.MethodGet,
+		recipientPath,
+		"",
+		"",
+		http.StatusOK,
+	)
+
+	var linked struct {
+		Usage shareddelivery.Usage `json:"usages"`
+	}
+
+	require.NoError(t, json.Unmarshal(recipientDetail.Body.Bytes(), &linked))
+	require.Equal(t, []uuid.UUID{rule.ID}, linked.Usage.AlertRuleIDs)
+	require.Equal(t, []shareddelivery.AlertRuleRef{
+		{ID: rule.ID, Name: input.Name, Enabled: false},
+	}, linked.Usage.AlertRules)
+	require.False(t, linked.Usage.Incomplete)
 
 	deletion := f.call(
 		t,

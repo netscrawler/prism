@@ -429,7 +429,78 @@ test('@B09 выбранные группы видны вне страницы и
   await expect(page.getByRole('button', { name: 'Убрать Группа 51' })).toBeVisible();
 });
 
-test('@F38 удаление последней строки возвращает на предыдущую страницу', async ({ page }) => {
+test('@B10 выключенное правило защищает получателя до удаления', async ({ page }) => {
+  await session(page, 'admin');
+  await directories(page);
+  let linked = true;
+  const disabled = { ...rule, enabled: false };
+  await page.route(api + '?*', (r) => r.fulfill({ json: { items: [], total: 0 } }));
+  await page.route(api + '/' + id, (r) => {
+    if (r.request().method() === 'GET') return r.fulfill({ headers, json: disabled });
+    expect(r.request().method()).toBe('DELETE');
+    linked = false;
+    return r.fulfill({ status: 204 });
+  });
+  const path = '/recipients/' + recipient;
+  await page.route('**/api/v1' + path, (r) => {
+    if (r.request().method() === 'DELETE') {
+      expect(linked).toBe(false);
+      return r.fulfill({ status: 204 });
+    }
+    const alert_rules = linked ? [{ id, name: rule.name, enabled: false }] : [];
+    return r.fulfill({
+      headers,
+      json: {
+        id: recipient,
+        name: 'Дежурный',
+        type: 'email',
+        revision: 1,
+        actions: rule.actions,
+        email: { dest: ['ops@example.org'], subject: 'Оповещение' },
+        usages: { reports: [], alert_rules },
+      },
+    });
+  });
+  await page.goto(path);
+  const remove = page.getByRole('button', { name: 'Удалить получателя' });
+  await expect(remove).toBeDisabled();
+  await page.getByRole('link', { name: rule.name }).click();
+  await page.getByRole('button', { name: 'Удалить правило' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Удалить правило' }).click();
+  await expect(
+    page.getByRole('status').filter({ hasText: 'Правило «Ночная смена» удалено' }),
+  ).toBeVisible();
+  await page.goBack();
+  await remove.click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Удалить получателя' }).click();
+  await expect(
+    page.getByRole('status').filter({ hasText: 'Получатель «Дежурный» удалён' }),
+  ).toBeVisible();
+  await expect(page.getByText(/смена» удалено/)).toHaveCount(0);
+});
+
+test('@B10 обрыв удаления правила не подтверждает успех', async ({ page }) => {
+  await session(page, 'admin');
+  await directories(page);
+  let attempts = 0;
+  await page.route(api + '?*', (r) => r.fulfill({ json: { items: [rule], total: 1 } }));
+  await page.route(api + '/' + id, (r) => {
+    if (r.request().method() === 'GET') return r.fulfill({ headers, json: rule });
+    attempts++;
+    return r.abort();
+  });
+  await page.goto('/alert-rules');
+  await page.getByRole('link', { name: rule.name }).click();
+  await page.getByRole('button', { name: 'Удалить правило' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Удалить правило' }).click();
+  await expect(page.getByText(/Не удалось получить ответ/)).toBeVisible();
+  await page.goBack();
+  await expect(page.getByRole('link', { name: rule.name })).toBeVisible();
+  await expect(page.getByText(/смена» удалено/)).toHaveCount(0);
+  expect(attempts).toBe(1);
+});
+
+test('@B10 @F38 удаление последней строки возвращает на предыдущую страницу', async ({ page }) => {
   await session(page, 'admin');
   await directories(page);
   let removed = false;
@@ -446,12 +517,21 @@ test('@F38 удаление последней строки возвращает
     return r.fulfill({ headers, json: rule });
   });
   await page.goto('/alert-rules');
+  await page.getByLabel('Активность').selectOption('true');
   await page.getByRole('button', { name: 'Далее' }).click();
   await page.getByRole('link', { name: body.name }).click();
   await page.getByRole('button', { name: 'Удалить правило' }).click();
   await page.getByRole('dialog').getByRole('button', { name: 'Удалить правило' }).click();
   await expect(page.getByRole('link', { name: 'Первое' })).toBeVisible();
+  await expect(page.getByLabel('Активность')).toHaveValue('true');
+  await expect(page.getByRole('searchbox')).toBeFocused();
+  const notice = page.getByRole('status').filter({ hasText: 'Правило «Ночная смена» удалено' });
+  await expect(notice).toBeVisible();
   expect(removed).toBe(true);
+  await page.getByRole('link', { name: 'Первое' }).click();
+  await page.goBack();
+  await expect(page.getByRole('link', { name: 'Первое' })).toBeVisible();
+  await expect(notice).toHaveCount(0);
 });
 
 test('@F38 Enter в поиске групп не сохраняет правки', async ({ page }) => {

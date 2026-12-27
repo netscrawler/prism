@@ -20,7 +20,7 @@ where rr.recipient_id = sqlc.arg(recipient_id)
 order by r.name;
 
 -- name: ListAlertRulesUsingRecipient :many
-select id, (delivery_permissions(id,sqlc.arg(actor)::uuid) & 1 <> 0
+select id, name, enabled, (delivery_permissions(id,sqlc.arg(actor)::uuid) & 1 <> 0
             and delivery_scope_visible(scope_kind,scope_ids,sqlc.arg(actor)::uuid))::boolean as visible
 from alert_rules
 where recipient_id = sqlc.arg(recipient_id)

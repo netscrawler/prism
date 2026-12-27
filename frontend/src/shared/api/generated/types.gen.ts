@@ -143,6 +143,14 @@ export type SharedEntityReport = {
 
 export type SharedEntityUsage = {
     incomplete?: boolean;
+    /**
+     * Доступные правила, в том числе выключенные.
+     */
+    alert_rules?: Array<{
+        id: string;
+        name: string;
+        enabled: boolean;
+    }>;
     alert_rule_ids?: Array<string>;
     reports: Array<SharedEntityReport>;
     /**
@@ -1233,7 +1241,7 @@ export type Error = {
     request_id: string;
     fields?: Array<FieldError>;
     /**
-     * При превышении лимита ошибок проверки
+     * Превышен лимит ошибок проверки или часть зависимостей недоступна для просмотра
      */
     truncated?: boolean;
     /**

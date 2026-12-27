@@ -541,9 +541,9 @@ func (s *Store) Delete(
 				return err
 			}
 
+			usage.Incomplete = usage.Incomplete || hiddenRuns
 			if usage.Incomplete || len(usage.Reports) != 0 ||
 				len(usage.AlertRuleIDs) > 0 || len(usage.RunIDs) > 0 ||
-				hiddenRuns ||
 				(usage.Recipients != nil && len(*usage.Recipients) != 0) {
 				return &InUseError{Usage: usage}
 			}
@@ -650,15 +650,25 @@ func findUsage(
 
 	switch kind {
 	case Recipient:
-		var err error
-
-		usage.AlertRuleIDs, usage.hiddenRules, err = deps.AlertRulesUsingRecipient(
-			ctx,
-			q,
-			id,
-		)
+		rules, err := deps.AlertRulesUsingRecipient(ctx, q, id)
 		if err != nil {
 			return Usage{}, err
+		}
+
+		for _, rule := range rules {
+			if !rule.Visible {
+				usage.hiddenRules = true
+
+				continue
+			}
+
+			ruleID := uuid.UUID(rule.ID.Bytes)
+
+			usage.AlertRuleIDs = append(usage.AlertRuleIDs, ruleID)
+			usage.AlertRules = append(
+				usage.AlertRules,
+				AlertRuleRef{ruleID, rule.Name, rule.Enabled},
+			)
 		}
 
 		usage.Incomplete = usage.hiddenRules

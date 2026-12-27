@@ -1,8 +1,8 @@
 import { DeliveryWarning } from '../../../shared/ui/DeliveryWarning';
 import { useDebouncedValue } from '@mantine/hooks';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { CircleAlert, CircleCheck, CircleMinus, LoaderCircle, Plus, RefreshCw } from 'lucide-react';
-import { useLayoutEffect, useState } from 'react';
+import { useEffect, useLayoutEffect, useState } from 'react';
 import { Link } from 'react-router';
 import { useListReturn, useSessionState } from '../../../entities/session';
 import {
@@ -112,6 +112,16 @@ export function ResourceList({ admin, section, kindNames, read }: Props) {
   const { version, state, clearFailure } = useSessionState();
   const path = '/api/v1/' + section;
   const denied = state.failure?.path === path;
+  const client = useQueryClient();
+  const [removed, setRemoved] = useState<string>();
+  useEffect(() => {
+    const queryKey = ['removed', version, section];
+    const message = client.getQueryData<string>(queryKey);
+    if (!message) return;
+    client.removeQueries({ queryKey, exact: true });
+    setRemoved(message);
+    document.getElementById('resource-search')?.focus();
+  }, [client, section, version]);
   const { saved, remember, restore } = useListReturn<Filters>(version);
   const [filters, setFilters] = useState(saved?.filters ?? empty);
   const [page, setPage] = useState(saved?.page ?? 1);
@@ -237,6 +247,15 @@ export function ResourceList({ admin, section, kindNames, read }: Props) {
           Обновить
         </button>
       </div>
+      {(section === 'recipients' || section === 'alert-rules') && (
+        <p role="status">
+          {!denied && removed && (
+            <>
+              <CircleCheck size={15} aria-hidden /> {removed}
+            </>
+          )}
+        </p>
+      )}
       {denied ? null : error ? (
         <div role="alert">
           <CircleAlert size={15} aria-hidden /> {error.message}

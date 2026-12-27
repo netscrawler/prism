@@ -12,7 +12,7 @@ import (
 )
 
 const listAlertRulesUsingRecipient = `-- name: ListAlertRulesUsingRecipient :many
-select id, (delivery_permissions(id,$1::uuid) & 1 <> 0
+select id, name, enabled, (delivery_permissions(id,$1::uuid) & 1 <> 0
             and delivery_scope_visible(scope_kind,scope_ids,$1::uuid))::boolean as visible
 from alert_rules
 where recipient_id = $2
@@ -26,6 +26,8 @@ type ListAlertRulesUsingRecipientParams struct {
 
 type ListAlertRulesUsingRecipientRow struct {
 	ID      pgtype.UUID
+	Name    string
+	Enabled bool
 	Visible bool
 }
 
@@ -38,7 +40,12 @@ func (q *Queries) ListAlertRulesUsingRecipient(ctx context.Context, arg ListAler
 	var items []ListAlertRulesUsingRecipientRow
 	for rows.Next() {
 		var i ListAlertRulesUsingRecipientRow
-		if err := rows.Scan(&i.ID, &i.Visible); err != nil {
+		if err := rows.Scan(
+			&i.ID,
+			&i.Name,
+			&i.Enabled,
+			&i.Visible,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

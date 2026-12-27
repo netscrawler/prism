@@ -111,10 +111,12 @@ function Card({ id, writable: allowed }: { id: string; writable: boolean }) {
   const usage = recipient?.usages;
   const used = !!(
     usage?.incomplete ||
+    usage?.alert_rules?.length ||
     usage?.alert_rule_ids?.length ||
     usage?.reports.length ||
     usage?.run_ids?.length
   );
+  if (confirm && (used || detail.error)) setConfirm(false);
   const canDelete = manage && !!usage && !used && !draft && !blocked;
 
   const back = () =>
@@ -147,7 +149,13 @@ function Card({ id, writable: allowed }: { id: string; writable: boolean }) {
       if (deleting && detail.data) {
         await removeRecipient(detail.data);
         refresh();
-        if (mounted.current) void back();
+        if (mounted.current) {
+          client.setQueryData(
+            ['removed', version, 'recipients'],
+            `Получатель «${detail.data.recipient.name}» удалён.`,
+          );
+          void back();
+        }
         return;
       }
       const result = await writeRecipient(toInput(input), detail.data);
@@ -171,7 +179,8 @@ function Card({ id, writable: allowed }: { id: string; writable: boolean }) {
       if (uncertain) refresh();
       if (!mounted.current) return;
       if (deniedWrite(problem)) return;
-      setFailure(problem);
+      // После отказа покажем актуальные связи по именам из перечитанной карточки.
+      setFailure(problem.error === 'resource_in_use' ? { ...problem, dependencies: [] } : problem);
       if (uncertain && create) setUnknown(input.name);
       if (
         !create &&
@@ -312,14 +321,15 @@ function Card({ id, writable: allowed }: { id: string; writable: boolean }) {
               </>
             ) : (
               <>
-                <SharedEntityReports item={recipient} saved={saved} />
+                {!detail.error && <SharedEntityReports item={recipient} saved={saved} />}
                 {manage && (
                   <>
-                    <p>
-                      {used
-                        ? 'Правки повлияют на будущие доставки. Пока есть связи, удалить получателя нельзя.'
-                        : 'Удаление недоступно, если получатель указан в правиле оповещений.'}
-                    </p>
+                    {used && (
+                      <p>
+                        Правки повлияют на будущие доставки. Пока есть связи, удалить получателя
+                        нельзя.
+                      </p>
+                    )}
                     <button
                       className={styles.delete}
                       disabled={!canDelete}

@@ -24,7 +24,7 @@ type HTTPError struct {
 	RequestID string `json:"request_id"`
 	// Fields — ошибки отдельных полей запроса.
 	Fields []FieldError `json:"fields,omitempty"`
-	// Truncated сообщает, что часть ошибок полей не вошла в ответ.
+	// Truncated сообщает, что в ответ вошли не все ошибки полей или зависимости.
 	Truncated bool `json:"truncated,omitempty"`
 	// Revision — текущая версия ресурса при конфликте.
 	Revision int64 `json:"revision,omitempty"`

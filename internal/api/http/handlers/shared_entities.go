@@ -405,6 +405,9 @@ func (h *SharedEntitiesHandler) writeError(
 			"resource_in_use",
 			"Shared entity is in use",
 		)
+
+		conflict.Truncated = inUse.Usage.Incomplete
+
 		for _, report := range inUse.Usage.Reports {
 			conflict.Dependencies = append(
 				conflict.Dependencies,

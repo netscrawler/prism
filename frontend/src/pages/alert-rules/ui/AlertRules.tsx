@@ -134,7 +134,13 @@ function Card({ id, writable: allowed }: { id: string; writable: boolean }) {
       if (deleting && detail.data) {
         await removeAlertRule(detail.data);
         refresh();
-        if (mounted.current) void back();
+        if (mounted.current) {
+          client.setQueryData(
+            ['removed', version, 'alert-rules'],
+            `Правило «${detail.data.rule.name}» удалено.`,
+          );
+          void back();
+        }
         return;
       }
       const result = await writeAlertRule(toInput(input), detail.data);

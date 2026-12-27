@@ -207,7 +207,15 @@ func TestPostgresSharedEntitiesProtectRecipientOfConcurrentAlertRule(
 	require.NoError(t, json.Unmarshal(blocked.Body.Bytes(), &conflict))
 	require.Equal(t, "resource_in_use", conflict.Kind)
 	require.Empty(t, conflict.Dependencies)
-	require.NotContains(t, blocked.Body.String(), ruleID.String())
+	require.True(t, conflict.Truncated)
+
+	detail := f.call(t, http.MethodGet, path, "", "", http.StatusOK)
+	require.Contains(t, detail.Body.String(), `"incomplete":true`)
+
+	for _, response := range []*httptest.ResponseRecorder{blocked, detail} {
+		require.NotContains(t, response.Body.String(), ruleID.String())
+		require.NotContains(t, response.Body.String(), "disabled rule")
+	}
 
 	_, err = f.pool.Exec(
 		ctx,

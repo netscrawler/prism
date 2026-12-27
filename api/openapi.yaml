@@ -6831,6 +6831,16 @@ components:
       required: [reports]
       properties:
         incomplete: {type: boolean}
+        alert_rules:
+          type: array
+          description: Доступные правила, в том числе выключенные.
+          items:
+            type: object
+            required: [id, name, enabled]
+            properties:
+              id: {type: string, format: uuid}
+              name: {type: string}
+              enabled: {type: boolean}
         alert_rule_ids: {type: array, items: {type: string, format: uuid}}
         reports:
           type: array
@@ -8470,7 +8480,7 @@ components:
             $ref: "#/components/schemas/FieldError"
         truncated:
           type: boolean
-          description: При превышении лимита ошибок проверки
+          description: Превышен лимит ошибок проверки или часть зависимостей недоступна для просмотра
         revision:
           type: integer
           description: Текущая ревизия ресурса (только у version_conflict)
