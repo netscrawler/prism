@@ -32,6 +32,7 @@ type ViewState = {
   wait?: string;
   frame?: ReturnType<typeof resultPath>;
   finished?: number;
+  lastSuccess?: string;
   result?: Awaited<ReturnType<typeof loadView>>;
   error?: Failure;
   until?: number;
@@ -113,6 +114,7 @@ export function OutputView({
     if (!wait)
       save({
         applied: json,
+        ...(applied !== json && { lastSuccess: undefined }),
         pending: true,
         wait: undefined,
         frame: undefined,
@@ -141,10 +143,15 @@ export function OutputView({
       if (signal.aborted) return;
       if (result.status === 'ready' && result.revision !== revision && canReceive)
         return fail(Object.assign(new Error(), { code: 'view_revision_changed' }));
+      const finished = Date.now();
       save({
         pending: false,
         wait: undefined,
-        finished: Date.now(),
+        finished,
+        ...(result.status === 'ready' &&
+          !('result_url' in result) && {
+            lastSuccess: new Date(finished).toISOString(),
+          }),
         result,
         frame:
           'result_url' in result
@@ -219,6 +226,7 @@ export function OutputView({
       save({ frame: undefined });
     } else if (check.error) fail(check.error);
     else if (!check.data) fail(new Error('Результат недоступен. Обновите данные.'));
+    else if (finished && !pending) save({ lastSuccess: new Date(finished).toISOString() });
   }, [frame, pending, check.error, check.data, check.isFetchedAfterMount, check.isFetching]);
   const visible = check.isFetchedAfterMount && !check.isFetching && !!check.data;
   const editable = form.fields.length > 0 || form.presets;
@@ -230,7 +238,10 @@ export function OutputView({
     errorsFor: applied,
     onSnapshot: setDraft,
     locked: !!until || (pending && draft === applied),
-    onApply: (json: string) => void start(json),
+    onApply: (json: string) => {
+      if (state.input) form.remember?.(state.input);
+      void start(json);
+    },
   };
   const previous = result?.status === 'ready' && result.revision !== revision;
   return (
@@ -294,6 +305,12 @@ export function OutputView({
           </span>
           {result.cached && <span>Из кеша</span>}
         </div>
+      )}
+      {ttl && state.lastSuccess && (
+        <span className={styles.caption}>
+          Последний успешный запрос{' '}
+          <time dateTime={state.lastSuccess}>{runDate(state.lastSuccess, form.zone)}</time>
+        </span>
       )}
       {result && 'no_data' in result && (
         <p role="status">

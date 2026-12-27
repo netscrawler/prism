@@ -321,7 +321,7 @@ export function Editor({
             {base.id && (
               <>
                 <Link state={reportState} to={linkTo('/reports/:id/versions', { id: base.id })}>
-                  История версий
+                  Версии описания
                 </Link>
                 {actions?.manage && !archived && (
                   <Link state={reportState} to={linkTo('/reports/:id/access', { id: base.id })}>

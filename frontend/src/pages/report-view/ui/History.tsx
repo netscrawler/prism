@@ -7,6 +7,7 @@ import { can, useSession, useSessionState } from '../../../entities/session';
 import type { DashboardVersionMetadata } from '../../../shared/api';
 import { linkTo } from '../../../shared/routes';
 import { readVersions, type ShowAction } from '../model/filters';
+import { historyPeriod } from '../model/period';
 import { Frame, checkFrame } from './Frame';
 import styles from './Report.module.css';
 
@@ -15,6 +16,7 @@ type Props = {
   node: string;
   title: string;
   runId?: string;
+  onSelectRun: (id?: string) => void;
   showAction: ShowAction;
   onUnavailable: (error: Error) => void;
 };
@@ -23,8 +25,8 @@ function Caption({ item }: { item: DashboardVersionMetadata }) {
   const { created_at, period, params } = item;
   return (
     <>
-      <time dateTime={created_at}>{runDate(created_at)}</time>
-      <span>{period ? `[${period.from}, ${period.to}) · ${period.timezone}` : 'Без периода'}</span>
+      <time dateTime={created_at}>{runDate(created_at, period?.timezone)}</time>
+      <span>{historyPeriod(period)}</span>
       {Object.entries(params).map(([name, value]) => (
         <span key={name}>
           {name} = {String(value)}
@@ -34,7 +36,7 @@ function Caption({ item }: { item: DashboardVersionMetadata }) {
   );
 }
 
-export function History({ id, node, title, runId, onUnavailable, showAction }: Props) {
+export function History({ id, node, title, runId, onSelectRun, onUnavailable, showAction }: Props) {
   const { key, state } = useLocation();
   const { version } = useSessionState();
   const full = can(useSession(), 'edit_reports');
@@ -62,6 +64,11 @@ export function History({ id, node, title, runId, onUnavailable, showAction }: P
     ? rows?.find(({ item }) => item.run_id.toLowerCase() === runId.toLowerCase())
     : rows?.[0];
   const run_id = selected?.item.run_id;
+  const latestRun = listQuery.data?.[0]?.item.run_id;
+  useLayoutEffect(() => {
+    onSelectRun(latestRun);
+    return () => onSelectRun(undefined);
+  }, [latestRun, onSelectRun]);
   const check = useQuery({
     queryKey: ['dashboard-version', version, id, node, run_id, key, listQuery.dataUpdatedAt],
     gcTime: 0,
@@ -86,7 +93,7 @@ export function History({ id, node, title, runId, onUnavailable, showAction }: P
   const pending = !rows || (selected && (check.isFetching || !check.isFetchedAfterMount));
   const missing = rows && (!selected || check.data === false) && (runId || rows.length > 0);
   return (
-    <section className={styles.history} aria-label="Версии отчёта">
+    <section className={styles.history} aria-label="Готовые отчёты">
       <button
         type="button"
         disabled={listQuery.isFetching}
@@ -109,7 +116,7 @@ export function History({ id, node, title, runId, onUnavailable, showAction }: P
         <>
           {rows.length > 0 && (
             <details>
-              <summary>История</summary>
+              <summary>Выбрать дату</summary>
               {rows.map(({ item, href }) => (
                 <Link
                   className={styles.caption}
@@ -137,11 +144,21 @@ export function History({ id, node, title, runId, onUnavailable, showAction }: P
             <div className={styles.caption}>
               <strong>{runId ? 'Сохранённая версия' : 'Последняя версия'}</strong>
               <Caption item={selected.item} />
+              {selected.item.period && (
+                <details>
+                  <summary>Границы периода</summary>
+                  <span>
+                    [{selected.item.period.from}, {selected.item.period.to})
+                  </span>
+                </details>
+              )}
             </div>
           ) : (
             <p role="status">
-              Нет сохранённых версий. Они появятся после успешного создания HTML вручную или по
-              расписанию.
+              Нет сохранённых версий. Здесь сохраняется каждый успешно созданный HTML боевого
+              запуска вручную («Действия → Запустить с рассылкой») или по расписанию, в том числе
+              при частичном успехе и без получателей. Личное получение, тест, просмотр и проба не
+              добавляют версий.
             </p>
           )}
         </>
@@ -150,7 +167,7 @@ export function History({ id, node, title, runId, onUnavailable, showAction }: P
         <Frame
           key={selected.href + ':' + listQuery.dataUpdatedAt}
           src={'/api/v1' + selected.href}
-          title={title + ' · ' + runDate(selected.item.created_at)}
+          title={title + ' · ' + runDate(selected.item.created_at, selected.item.period?.timezone)}
           id={id}
           node={node}
           onUnavailable={onUnavailable}

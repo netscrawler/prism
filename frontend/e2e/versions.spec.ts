@@ -109,8 +109,8 @@ test('@F28 историческая схема сохраняет чернови
   await page.goto('/reports/42/edit');
   const title = page.getByLabel('Заголовок', { exact: true });
   await title.fill('Несохранённый заголовок');
-  await expect(link(page, 'История версий')).toBeVisible();
-  await link(page, 'История версий').click();
+  await expect(link(page, 'Версии описания')).toBeVisible();
+  await link(page, 'Версии описания').click();
   await link(page, 'Версия 1').click();
   await expect(page).toHaveURL(new RegExp(history + '/1$'));
   await button(page, 'JSON').click();
@@ -238,7 +238,7 @@ test('@F28 отмена и откат с версии 3 на 1 создаёт в
   const { matches } = await setup(page);
   await page.goto('/reports/42/edit');
   await page.getByLabel('Заголовок', { exact: true }).fill('Локальные правки');
-  await link(page, 'История версий').click();
+  await link(page, 'Версии описания').click();
   await link(page, 'Версия 1').click();
   await button(page, 'Откатить к версии 1').click();
   const dialog = page.getByRole('dialog');
@@ -316,7 +316,7 @@ test('@F28 возврат из снимка к исходному HTML-резу�
   const source = '/reports/42/dashboards/source/versions/15';
   await page.goto(source);
   await button(page, 'Редактировать').click();
-  await page.getByRole('menuitem', { name: 'История версий' }).click();
+  await page.getByRole('menuitem', { name: 'Версии описания' }).click();
   await link(page, 'Версия 1').click();
   await link(page, 'Отчёт').click();
   await expect(page).toHaveURL(new RegExp(source + '$'));
@@ -332,7 +332,7 @@ test('@G05 № 024, 025 команды отчёта и истории не сд�
   const edit = button(page, 'Редактировать');
   const back = link(page, 'К каталогу');
   let actionTop: number | undefined;
-  for (const name of ['История версий', 'Редактор']) {
+  for (const name of ['Версии описания', 'Редактор']) {
     await expect(edit).toBeVisible();
     await expect(page.getByRole('heading', { name: /Длинное название/ })).toBeVisible();
     const [left, right] = await page
@@ -355,7 +355,7 @@ test('@G05 № 024, 025 команды отчёта и истории не сд�
     await expect(edit).toBeFocused();
     await edit.press('Enter');
     await page.getByRole('menuitem', { name, exact: true }).click();
-    if (name === 'История версий') {
+    if (name === 'Версии описания') {
       await link(page, 'Версия 1').click();
       await expect(page).toHaveURL(history + '/1');
     }
@@ -393,7 +393,7 @@ test('@G05 № 009 из снимка к исходной строке катал
   const row = page.getByRole('link', { name: /Продажи Sales/ });
   await row.click();
   await button(page, 'Редактировать').click();
-  await page.getByRole('menuitem', { name: 'История версий' }).click();
+  await page.getByRole('menuitem', { name: 'Версии описания' }).click();
   await link(page, 'Версия 2').click();
   await link(page, 'К каталогу').click();
   await expect(row).toBeFocused();

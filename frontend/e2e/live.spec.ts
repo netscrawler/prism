@@ -195,6 +195,11 @@ test('@F13 присоединение без run_id, повтор статуса
   await expect(frame).toHaveAttribute('sandbox', 'allow-scripts');
   await expect(frame).toHaveAttribute('title', /\S/);
   await expect(frame).toHaveAttribute('src', current);
+  await expect(page.getByText(/Последний успешный запрос/)).toBeVisible();
+  await expect(page.getByText(/Сформировано/).locator('time')).toHaveAttribute(
+    'datetime',
+    metadata.generated_at,
+  );
   await page.getByRole('button', { name: 'Обновить' }).click();
   await expect(page.getByText('Прежний результат')).toBeVisible();
   await expect(page.getByText('Нет данных')).toBeVisible();
@@ -230,11 +235,11 @@ test('@F13 поздний ответ не подменяет историю, о�
   });
   await page.goto(dashboard);
   await expect.poll(() => starts).toBe(1);
-  await page.getByRole('link', { name: 'История' }).click();
+  await page.getByRole('link', { name: 'Готовые отчёты' }).click();
   const body = page.frameLocator('iframe').locator('body');
   await expect(body).toHaveText('Старый макет');
   release();
-  await page.locator('summary').filter({ hasText: 'История' }).click();
+  await page.locator('summary').filter({ hasText: 'Выбрать дату' }).click();
   await page.locator('a[href="' + version + '"]').click();
   await expect(page.getByText('Сохранённая версия')).toBeVisible();
   await expect(body).toHaveText('Старый макет');
@@ -390,7 +395,7 @@ test('@F13 переход через историю не отменяет Retry-
   });
   await page.goto(dashboard);
   await expect(page.getByRole('alert')).toContainText('Слишком много');
-  await page.getByRole('link', { name: 'История' }).click();
+  await page.getByRole('link', { name: 'Готовые отчёты' }).click();
   await expect(page.getByText(/Нет сохранённых/)).toBeVisible();
   await page.getByRole('link', { name: 'Сейчас' }).click();
   await expect(page.getByRole('alert')).toContainText('Слишком много');
@@ -440,4 +445,100 @@ test('@F13 возврат к старой записи учитывает нов
   await page.goBack();
   await expect(page.getByRole('button', { name: 'Обновить', exact: true })).toBeDisabled();
   expect(starts).toBe(2);
+});
+
+test('@C06 №152 Orders переносит применённые значения, исключая черновик', async ({ page }) => {
+  const second = { ...report.outputs[0], node_id: 'other' };
+  await page.route(details, (r) =>
+    r.fulfill({
+      json: {
+        ...defaults,
+        uses_period: true,
+        period_presets: ['today', 'yesterday'],
+        default_period: 'today',
+        outputs: [...report.outputs, second],
+      },
+    }),
+  );
+  await page.route(live, (r) => r.fulfill({ json: empty }));
+  await page.route('**/dashboards/other/live', (r) => r.fulfill({ json: empty }));
+  await page.goto(dashboard);
+  await expect(page.getByText('Нет данных')).toBeVisible();
+  const period = page.getByLabel('Период', { exact: true });
+  await period.selectOption('yesterday');
+  await page.getByLabel('Код').fill('0');
+  await page.getByLabel('Город').fill('Москва');
+  const sent = page.waitForRequest(live);
+  await page.getByRole('button', { name: 'Применить' }).click();
+  const body = (await sent).postDataJSON();
+  expect(body).toMatchObject({
+    period: { preset: 'yesterday' },
+    params: { code: 0, city: 'Москва' },
+  });
+  await page.getByLabel('Город').fill('Омск');
+  const switched = page.waitForRequest('**/dashboards/other/live');
+  await page.getByRole('link', { name: /other/ }).click();
+  expect((await switched).postDataJSON()).toEqual(body);
+  await expect(period).toHaveValue('yesterday');
+  await expect(page.getByLabel('Город')).toHaveValue('Москва');
+  await expect(page).toHaveURL('/reports/1/dashboards/other');
+});
+
+for (const html of [false, true]) {
+  test(
+    '@C06 №144 кеш и ошибка ' + (html ? 'по таймеру с HTML' : 'вручную без данных'),
+    async ({ page }) => {
+      await page.clock.install();
+      await page.route(live, (r) =>
+        r.fulfill({ json: { ...(html ? ready : empty), cached: true } }),
+      );
+      await page.goto(dashboard);
+      const success = page.getByText(/Последний успешный запрос/).locator('time');
+      const generated = page.getByText(/Сформировано/).locator('time');
+      await expect(success).toBeVisible();
+      const first = await success.getAttribute('datetime');
+      await page.getByLabel('Автообновление').selectOption('1');
+      await page.clock.fastForward(60000);
+      const refresh = page.getByRole('button', { name: 'Обновить', exact: true });
+      await refresh.click();
+      await expect(success).not.toHaveAttribute('datetime', first!);
+      await expect(generated).toHaveAttribute('datetime', metadata.generated_at);
+      const second = await success.getAttribute('datetime');
+      await page.route(live, (r) => r.fulfill({ status: 500, json: { error: 'internal' } }));
+      if (html) await page.clock.fastForward(10 * 60000);
+      else await refresh.click();
+      await expect(page.getByRole('alert').first()).toBeVisible();
+      await expect(success).toHaveAttribute('datetime', second!);
+    },
+  );
+}
+
+test('@C06 №152 переход на PDF объясняет смену режима и сброс при новой ревизии', async ({
+  page,
+}) => {
+  const outputs = [
+    ...report.outputs,
+    { node_id: 'file', title: 'Файл', dashboard: false, formats: ['pdf'] },
+  ];
+  let revision = report.revision;
+  await page.route(details, (r) => r.fulfill({ json: { ...defaults, outputs, revision } }));
+  await page.route(live, (r) => r.fulfill({ json: empty }));
+  const file = '**/outputs/file/view';
+  await page.route(file, (r) => r.fulfill({ json: { status: 'unavailable' } }));
+  await page.goto(dashboard);
+  await expect(page.getByText('Нет данных')).toBeVisible();
+  await page.getByLabel('Город').fill('Москва');
+  await page.getByRole('button', { name: 'Применить' }).click();
+  await expect(page.getByText('Нет данных')).toBeVisible();
+  revision++;
+  const request = page.waitForRequest(file);
+  await page.getByRole('link', { name: /Файл file/ }).click();
+  expect((await request).postDataJSON().params.city).toBe('Казань');
+  await expect(page.getByText(/Описание отчёта изменилось/)).toBeVisible();
+  await expect(page.getByText(/нет живого режима/)).toBeVisible();
+  await page.goto(version);
+  await expect(page.getByText(/Версия недоступна/)).toBeVisible();
+  await page.getByRole('link', { name: /Файл file/ }).click();
+  await expect(page.getByText(/нет истории HTML/)).toBeVisible();
+  await expect(page.locator('iframe')).toHaveCount(0);
 });

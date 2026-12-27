@@ -196,12 +196,12 @@ function History({
         <Link state={{ fromCatalog: state?.fromCatalog }} to={reportPath}>
           Отчёт
         </Link>
-        <strong>История версий</strong>
+        <strong>Версии описания</strong>
       </header>
       <div className={styles.columns}>
         <section>
           <div className={styles.bar}>
-            <h3>Версии описания</h3>
+            <h3>Сохранённые изменения</h3>
             {!!list.data?.total && (
               <>
                 {' '}
@@ -232,7 +232,7 @@ function History({
           ) : !list.data.items.length ? (
             <p>Нет версий.</p>
           ) : (
-            <table aria-label="История версий">
+            <table aria-label="Версии описания">
               <thead>
                 <tr>
                   <th>Версия</th>

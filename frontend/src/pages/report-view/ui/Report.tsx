@@ -1,6 +1,6 @@
 import { skipToken, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ChevronRight, CircleAlert, LoaderCircle, PauseCircle } from 'lucide-react';
-import { useEffect, useId, useLayoutEffect, useRef, type RefObject } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
 import { Link, useLocation, useNavigate } from 'react-router';
 import { AccessSummary, ReportActions, readReport, selectOutput } from '../../../entities/report';
@@ -62,7 +62,9 @@ export function Report({
     gcTime: 0,
   });
   usePageError(unavailable ?? error, denied);
-  const entry = ['report-parameters', version, id, key, data?.revision];
+  const contextKey = location?.contextKey ?? key;
+  const entry = ['report-parameters', version, id, contextKey, data?.revision];
+  const { data: remembered } = useQuery<ParameterDraft>({ queryKey: entry, queryFn: skipToken });
   useLayoutEffect(() => {
     if (error && 'status' in error && (error.status === 404 || error.status === 403))
       setUnavailable(error);
@@ -87,6 +89,8 @@ export function Report({
     ? linkTo('/reports/:id/dashboards/:node', { id, node: selected.node_id })
     : undefined;
   const history = !!(runId || (dashboard && location?.historyOnly));
+  const [latestRun, setLatestRun] = useState<string>();
+  const historyRun = history && (runId ?? latestRun);
   const live = dashboard && canReceive ? data?.liveTtl : undefined;
   const actionKey = useId();
   const { data: transfer } = useQuery<Transfer>({
@@ -139,10 +143,9 @@ export function Report({
       state: { actionKey, fromCatalog: filter && location?.fromCatalog },
     });
   };
+  const changed = location?.sourceRevision && location.sourceRevision !== data?.revision;
   const form = data && {
-    initial:
-      queries.getQueryData<ParameterDraft>(entry) ??
-      (transfer?.filter && !live ? undefined : transfer),
+    initial: remembered ?? (changed || (transfer?.filter && !live) ? undefined : transfer),
     remember: (input: ParameterDraft) => {
       queries.setQueryData(entry, input);
     },
@@ -212,17 +215,29 @@ export function Report({
                 ref={output === selected ? selectedLink : undefined}
                 replace
                 to={
-                  output.dashboard
-                    ? linkTo('/reports/:id/dashboards/:node', { id, node: output.node_id })
-                    : linkTo('/reports/:id', { id })
+                  !output.dashboard
+                    ? linkTo('/reports/:id', { id })
+                    : historyRun && output !== selected
+                      ? linkTo('/reports/:id/dashboards/:node/versions/:runId', {
+                          id,
+                          node: output.node_id,
+                          runId: historyRun,
+                        })
+                      : linkTo('/reports/:id/dashboards/:node', { id, node: output.node_id })
                 }
                 state={{
                   focusOutput: true,
+                  historyOnly: history,
+                  sourceRevision: history ? undefined : data.revision,
+                  contextKey: history ? undefined : contextKey,
+                  actionKey:
+                    history || changed || !output.dashboard ? undefined : location?.actionKey,
+                  fromLive: !!live && !history,
                   fromCatalog: location?.fromCatalog,
                   file: output.dashboard ? undefined : output.node_id,
                 }}
                 onClick={
-                  !history && output === selected && (node || !output.dashboard)
+                  output === selected && (node || !output.dashboard)
                     ? (event) => event.preventDefault()
                     : undefined
                 }
@@ -252,11 +267,18 @@ export function Report({
                 state={historyState}
                 aria-current={history ? 'page' : undefined}
               >
-                История
+                Готовые отчёты
               </Link>
             </nav>
           )}
-          {(location?.disabled || (transfer?.filter && !live)) && (
+          {location?.historyOnly && !dashboard && (
+            <p role="status">У этого выхода нет истории HTML. Открыт текущий просмотр.</p>
+          )}
+          {changed && <p role="status">Описание отчёта изменилось. Проверьте новые параметры.</p>}
+          {(location?.fromLive || transfer?.filter) && !live && !history && (
+            <p role="status">Для этого выхода нет живого режима. Открыт текущий просмотр.</p>
+          )}
+          {location?.disabled && history && (
             <p role="status">
               <PauseCircle size={15} aria-hidden /> Живой режим выключен. Открыта история.
             </p>
@@ -284,7 +306,7 @@ export function Report({
               ttl={live}
               canReceive={canReceive}
               showAction={showAction}
-              initialInterval={transfer?.interval}
+              initialInterval={changed || location?.fromLive ? undefined : transfer?.interval}
               onDisabled={disabled}
             />
           ) : selected.dashboard ? (
@@ -293,6 +315,7 @@ export function Report({
               node={selected.node_id}
               title={selected.title}
               runId={runId}
+              onSelectRun={setLatestRun}
               showAction={showAction}
               onUnavailable={setUnavailable}
             />

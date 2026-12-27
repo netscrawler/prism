@@ -225,4 +225,59 @@ func TestPostgresDashboardVersionsAreProductionResults(t *testing.T) {
 		from storage_usage where id = 1
 	`).Scan(&quota, &artifacts))
 	require.Equal(t, quota, artifacts+size)
+
+	t.Run("two HTML outputs without recipients", func(t *testing.T) {
+		pair := reportFixture("true", layout.FormatHTML)
+
+		pair.ID, pair.RunID = report.ID, uuid.New()
+		pair.DSL = bytes.Replace(pair.DSL, []byte(`{"id":"export"`), []byte(`
+			{"id":"summary","component":"snk.report","inputs":["q1"],"properties":{
+				"file_name":"summary","formats":["html"],
+				"layout":{"rows":[{"blocks":[{"id":"totals","type":"table","w":12,"table":"q1"}]}]}
+			}},
+			{"id":"export"`), 1)
+
+		_, personal, err := o.generateFile(
+			t.Context(),
+			pair,
+			models.RunKindWeb,
+			nil,
+		)
+		require.NoError(t, err)
+		require.Equal(
+			t,
+			models.RunStatusSuccess,
+			personal.Status,
+			personal.Error,
+		)
+
+		var files, versions int
+
+		require.NoError(t, pool.QueryRow(t.Context(), `
+			select (select count(distinct export_node) from artifacts where run_id = $1 and format = 'html'),
+			       (select count(*) from dashboard_versions where run_id = $1)
+		`, personal.ID).Scan(&files, &versions))
+		require.Equal(t, 2, files)
+		require.Zero(t, versions)
+
+		pair.RunID = uuid.New()
+
+		production := o.generateAndDeliver(
+			t.Context(),
+			pair,
+			models.RunKindManual,
+			nil,
+			nil,
+		)
+		require.Equal(
+			t,
+			models.RunStatusSuccess,
+			production.Status,
+			production.Error,
+		)
+		require.NoError(t, pool.QueryRow(t.Context(), `
+			select count(distinct node_id) from dashboard_versions where run_id = $1
+		`, production.ID).Scan(&versions))
+		require.Equal(t, 2, versions)
+	})
 }

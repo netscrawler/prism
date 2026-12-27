@@ -61,7 +61,7 @@ export function ReportActions({
                 to={linkTo('/reports/:id/versions', { id })}
                 state={{ fromCatalog, reportPath: pathname }}
               >
-                История версий
+                Версии описания
               </Menu.Item>
             )}
             {manage && !archived && (

@@ -95,12 +95,12 @@ test('@F12 чужой cron доступен без журнала, после о
   page,
 }) => {
   await page.goto(dashboard);
-  await page.getByRole('link', { name: 'История' }).click();
+  await page.getByRole('link', { name: 'Готовые отчёты' }).click();
   const frame = page.locator('iframe');
   await expect(page.frameLocator('iframe').locator('body')).toHaveText('Новый макет');
   const first = await frame.elementHandle();
   await page.frameLocator('iframe').getByText('Новый макет').click();
-  await page.locator('summary').filter({ hasText: 'История' }).click();
+  await page.locator('summary').filter({ hasText: 'Выбрать дату' }).click();
   await page.locator('a[href="' + old + '"]').press('Enter');
   await expect(page).toHaveURL(old);
   await expect(page.frameLocator('iframe').locator('body')).toHaveText('Старый макет');
@@ -153,7 +153,7 @@ test('@F12 исчезнувший файл не подменяется посл�
   await expect(page.getByText(/Версия недоступна/i)).toBeVisible();
   await expect(page.locator('iframe')).toHaveCount(0);
   await page.route(versions, (r) => r.fulfill({ json: [] }));
-  await page.getByRole('link', { name: 'История' }).click();
+  await page.getByRole('link', { name: 'Готовые отчёты' }).click();
   await expect(page.getByText(/Нет сохранённых версий/i)).toBeVisible();
   await page.route(versions, (r) => r.fulfill({ json: [manual] }));
   await page.getByRole('button', { name: /Обновить/ }).click();
@@ -166,10 +166,10 @@ test('@F12 смена выхода во время чтения истории �
   const getVersions = await intercept(page, versions);
   await page.route('**/api/v1/reports/1/dashboards/other/versions', (r) => r.fulfill({ json: [] }));
   await page.goto(dashboard);
-  await page.getByRole('link', { name: 'История' }).click();
+  await page.getByRole('link', { name: 'Готовые отчёты' }).click();
   const request = await getVersions();
   await page.getByRole('link', { name: /Сводка other/ }).click();
-  await page.getByRole('link', { name: 'История' }).click();
+  await page.getByRole('link', { name: 'Готовые отчёты' }).click();
   await expect(page.getByText(/Нет сохранённых версий/i)).toBeVisible();
   await request.fulfill({ json: [manual] });
   await expect(page.locator('iframe')).toHaveCount(0);
@@ -178,7 +178,7 @@ test('@F12 смена выхода во время чтения истории �
 test('@F12 на телефоне исходный размер прокручивается внутри результата', async ({ page }) => {
   await page.setViewportSize({ width: 360, height: 800 });
   await page.goto(dashboard);
-  await page.getByRole('link', { name: 'История' }).click();
+  await page.getByRole('link', { name: 'Готовые отчёты' }).click();
   await expect(page.frameLocator('iframe').locator('body')).toHaveText('Новый макет');
   const width = () => page.locator('iframe').evaluate((el) => el.getBoundingClientRect().width);
   expect(await width()).toBeLessThanOrEqual(360);
@@ -216,12 +216,12 @@ test('@F12 повторная проверка версии скрывает с�
 
 test('@F12 повтор после ошибки показывает загрузку вместо старого сообщения', async ({ page }) => {
   await page.goto(dashboard);
-  await page.getByRole('link', { name: 'История' }).click();
+  await page.getByRole('link', { name: 'Готовые отчёты' }).click();
   await expect(page.locator('iframe')).toBeVisible();
   const refresh = page.getByRole('button', { name: 'Обновить', exact: true });
   await page.route(versions, (r) => r.fulfill({ status: 500, json: { error: 'internal' } }));
   await refresh.click();
-  const history = page.getByRole('region', { name: 'Версии отчёта' });
+  const history = page.getByRole('region', { name: 'Готовые отчёты' });
   await expect(history.getByRole('alert')).toBeVisible();
   const retry = await intercept(page, versions);
   await refresh.click();
@@ -240,4 +240,71 @@ test('@C05 совпавший HTML открывается без запроса 
   await expect(page.getByText('Из кеша')).toBeVisible();
   await expect(page.locator('time')).toHaveAttribute('datetime', manual.created_at);
   await expect(page.getByLabel('Автообновление')).toHaveCount(0);
+});
+
+test('@C06 №152 последний и явно выбранный снимки сохраняют запуск при смене выхода', async ({
+  page,
+}) => {
+  const other = '/reports/1/dashboards/other/versions';
+  const list = '**/api/v1' + other;
+  await page.route(list, (r) =>
+    r.fulfill({ json: [cron, { ...manual, params: { city: 'Уфа' } }] }),
+  );
+  await page.route(list + '/*', (r) =>
+    r.fulfill({ contentType: 'text/html', body: 'Второй выход' }),
+  );
+  await page.goto(dashboard);
+  await page.getByRole('link', { name: 'Готовые отчёты' }).click();
+  await expect(page.locator('iframe')).toBeVisible();
+  const refresh = await intercept(page, versions);
+  await page.getByRole('button', { name: 'Обновить', exact: true }).click();
+  const stale = await refresh();
+  await page.getByRole('link', { name: /Сводка other/ }).click();
+  await stale.fulfill({ json: [cron] });
+  await expect(page).toHaveURL(other + '/' + manual.run_id);
+  await expect(page.getByText('city = Уфа').filter({ visible: true })).toBeVisible();
+  await page.route(versions, (r) => r.fulfill({ json: [cron] }));
+  await page.getByRole('link', { name: /Сводка sales/ }).click();
+  await expect(page.getByText(/Версия недоступна/)).toBeVisible();
+  await expect(page.locator('iframe')).toHaveCount(0);
+});
+
+test('@C06 №104 №105 Tickets показывает московские сутки в подписи и выборе даты', async ({
+  page,
+}) => {
+  const period = {
+    from: '2026-12-20T21:00:00Z',
+    to: '2026-12-21T21:00:00Z',
+    timezone: 'Europe/Moscow',
+  };
+  await page.route(versions, (r) =>
+    r.fulfill({
+      json: [
+        { ...manual, period },
+        { ...cron, period: { ...cron.period, timezone: period.timezone } },
+      ],
+    }),
+  );
+  await page.goto(dashboard + '/versions/' + manual.run_id);
+  await expect(page.getByText(/21 декабря 2026/).filter({ visible: true })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Готовые отчёты' })).toBeVisible();
+  await page.getByText('Выбрать дату', { exact: true }).press('Enter');
+  await expect(page.getByRole('link', { name: /21 декабря 2026/ })).toBeVisible();
+  await expect(page.locator('a[href="' + old + '"]')).toContainText(
+    /03:00:01\.123.*03:00:30.*Europe\/Moscow/,
+  );
+  await expect(page.getByText(period.from, { exact: false }).filter({ visible: true })).toHaveCount(
+    0,
+  );
+});
+
+test('@C06 №151 пустая история объясняет источники сохранённых версий', async ({ page }) => {
+  await page.route(versions, (r) => r.fulfill({ json: [] }));
+  await page.goto(dashboard);
+  await page.getByRole('link', { name: 'Готовые отчёты' }).click();
+  const hint = page.getByText(/Нет сохранённых версий/);
+  await expect(hint).toContainText(
+    /HTML.*боевого.*вручную.*Запустить с рассылкой.*расписанию.*частичн.*без получателей/i,
+  );
+  await expect(hint).toContainText(/Личное получение, тест, просмотр и проба не добавляют версий/);
 });
