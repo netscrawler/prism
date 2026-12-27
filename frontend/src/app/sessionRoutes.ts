@@ -5,7 +5,7 @@ import { pages, permittedPage } from './Router';
 
 export function isShellPath(path: string): boolean {
   const pattern = routePattern(path);
-  return path === '/' || path === '/login' || pages.some((page) => page.path === pattern);
+  return path === '/login' || pages.some((page) => page.path === pattern);
 }
 
 export function sessionReturnPath(path: unknown, me: Me): string | undefined {
@@ -25,6 +25,7 @@ export function sessionPage(path: string, session: SessionState) {
       return 'password';
     case 'authenticated': {
       const page = permittedPage(path, session.me);
+      if (page?.path === '/') return 'home';
       if (page?.path === '/reports' || page?.path === '/reports?archived=true') return 'catalog';
       if (page?.path === '/reports/:id/versions' || page?.path === '/reports/:id/versions/:version')
         return 'versions';

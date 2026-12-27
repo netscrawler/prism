@@ -927,6 +927,21 @@ test('@G02 № 087 DemoHTTP защищает URL, заголовки и режи
   await expect(page).toHaveURL('/connections');
 });
 
+test('@G16 ссылка Prism защищает изменения формы подключения', async ({ page }) => {
+  await detail(page);
+  await page.route('**/api/v1/home', (r) => r.fulfill({ json: { pinned: [], recent: [] } }));
+  await page.goto('/connections/new');
+  const name = field(page, 'name');
+  await name.fill('DemoHTTP');
+  const prism = page.getByRole('link', { name: 'Prism', exact: true });
+  await prism.click();
+  await button(page, 'Остаться').click();
+  await expect(name).toHaveValue('DemoHTTP');
+  await prism.click();
+  await button(page, 'Уйти без сохранения').click();
+  await expect(page).toHaveTitle('Главная — Prism');
+});
+
 test('@G02 № 087 имя нового подключения переживает отмену перехода и перезагрузки', async ({
   page,
 }) => {

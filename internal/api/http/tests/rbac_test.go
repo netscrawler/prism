@@ -101,6 +101,15 @@ var routeRoles = map[string]map[string]bool{
 		auth.RoleAdmin:  true,
 		auth.RoleEditor: true,
 	},
+	"GET /api/v1/home": {
+		auth.RoleAdmin: true, auth.RoleEditor: true, auth.RoleViewer: true,
+	},
+	"POST /api/v1/home/visits": {
+		auth.RoleAdmin: true, auth.RoleEditor: true, auth.RoleViewer: true,
+	},
+	"PUT /api/v1/home/pin": {
+		auth.RoleAdmin: true, auth.RoleEditor: true, auth.RoleViewer: true,
+	},
 	"GET /api/v1/reports": {
 		auth.RoleAdmin: true, auth.RoleEditor: true, auth.RoleViewer: true,
 	},
@@ -561,6 +570,10 @@ func matrixRequest(t *testing.T, operation string) *http.Request {
 		path = strings.ReplaceAll(pattern, "{token}", strings.Repeat("A", 43))
 	case "POST /api/v1/auth/login":
 		body = ""
+	case "POST /api/v1/home/visits":
+		body = `{"report_id":"00000000-0000-0000-0000-000000000001"}`
+	case "PUT /api/v1/home/pin":
+		body = `{"report_id":"00000000-0000-0000-0000-000000000001","pinned":true}`
 	case "POST /api/v1/reports/{id}/rollback":
 		body = `{"version":1}`
 	case "POST /api/v1/reports/{id}/copy":

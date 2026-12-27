@@ -1,0 +1,61 @@
+.home {
+  display: grid;
+  gap: 20px;
+}
+.home p {
+  margin-top: 8px;
+  color: var(--second);
+}
+.home [role='alert'] {
+  color: var(--bad);
+}
+.home ul {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 245px), 1fr));
+  gap: 10px;
+  margin: 10px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.home li {
+  display: flex;
+  background: var(--bg1);
+  border: 1px solid var(--line);
+  border-radius: 4px;
+}
+:global(html[data-mantine-color-scheme='light']) .home li {
+  background: var(--raised);
+}
+.home li a {
+  display: grid;
+  align-content: start;
+  gap: 4px;
+  flex: 1;
+  min-width: 0;
+  padding: 10px 12px;
+  text-decoration: none;
+  color: var(--fg);
+}
+.home li a:hover strong,
+.home li a:focus-visible strong {
+  color: var(--sky);
+  text-decoration: underline;
+}
+.home span {
+  color: var(--second);
+  font-size: 12px;
+}
+.home strong {
+  font-weight: 600;
+}
+.home button {
+  align-self: flex-start;
+  margin: 4px;
+  padding: 0;
+  width: 30px;
+  color: var(--second);
+}
+.home button:not(:hover) {
+  background: transparent;
+  border-color: transparent;
+}

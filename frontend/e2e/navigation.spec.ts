@@ -65,7 +65,7 @@ test('@F06 сетевой адрес из истории не становитс
     history.replaceState({ usr: { returnTo: '//outside.test/password' } }, ''),
   );
   await page.goto('/login');
-  await expect(page).toHaveURL(new URL('/reports', baseURL).href);
+  await expect(page).toHaveURL(new URL('/', baseURL).href);
   expect(external).toEqual([]);
 });
 

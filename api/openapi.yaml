@@ -3719,6 +3719,114 @@ paths:
           $ref: "#/components/responses/Internal"
         "503":
           $ref: "#/components/responses/LDAPUnavailable"
+  /api/v1/home:
+    get:
+      operationId: getHome
+      summary: Закреплённые и недавние объекты текущей учётки
+      security:
+        - cookieAuth: []
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Доступные сейчас отчёты и дашборды. Недавние идут от последнего открытия.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [pinned, recent]
+                properties:
+                  pinned:
+                    type: array
+                    items: {$ref: "#/components/schemas/HomeItem"}
+                  recent:
+                    type: array
+                    maxItems: 12
+                    items: {$ref: "#/components/schemas/HomeItem"}
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "500":
+          $ref: "#/components/responses/Internal"
+        "503":
+          $ref: "#/components/responses/LDAPUnavailable"
+  /api/v1/home/visits:
+    post:
+      operationId: recordHomeVisit
+      summary: Записать открытие отчёта или дашборда
+      security:
+        - cookieAuth: []
+          csrfToken: []
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [report_id]
+              properties:
+                report_id: {type: string, format: uuid}
+                node_id: {type: string, pattern: '^[a-z0-9_]{1,64}$'}
+      responses:
+        "204":
+          description: Изменения сохранены
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "500":
+          $ref: "#/components/responses/Internal"
+        "503":
+          $ref: "#/components/responses/LDAPUnavailable"
+  /api/v1/home/pin:
+    put:
+      operationId: setHomePin
+      summary: Закрепить объект на главной или снять закрепление
+      security:
+        - cookieAuth: []
+          csrfToken: []
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [report_id, pinned]
+              properties:
+                report_id: {type: string, format: uuid}
+                node_id: {type: string, pattern: '^[a-z0-9_]{1,64}$'}
+                pinned: {type: boolean}
+      responses:
+        "204":
+          description: Изменения сохранены
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "500":
+          $ref: "#/components/responses/Internal"
+        "503":
+          $ref: "#/components/responses/LDAPUnavailable"
   /api/v1/reports:
     get:
       operationId: listReports
@@ -6822,6 +6930,15 @@ components:
             kinds: {type: array, items: {type: string}}
             default: {type: string}
             inline_property: {type: string}
+    HomeItem:
+      type: object
+      required: [report_id, title, pinned]
+      properties:
+        report_id: {type: string, format: uuid}
+        title: {type: string}
+        pinned: {type: boolean}
+        node_id: {type: string, pattern: '^[a-z0-9_]{1,64}$'}
+        report_title: {type: string}
     ReportListViewer:
       type: object
       additionalProperties: false

@@ -1,12 +1,13 @@
 import { skipToken, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ChevronRight, CircleAlert, LoaderCircle, PauseCircle } from 'lucide-react';
-import { useId, useLayoutEffect, useRef } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
 import { Link, useLocation, useNavigate } from 'react-router';
 import { AccessSummary, ReportActions, readReport, selectOutput } from '../../../entities/report';
 import { JournalLink } from '../../../entities/run';
 import { displayedPeriod, type ParameterDraft } from '../../../features/report-parameters';
 import { can, useSession, useSessionState } from '../../../entities/session';
+import { recordHomeVisit } from '../../../shared/api';
 import { linkTo, usePageError } from '../../../shared/routes';
 import type { ShowAction } from '../model/filters';
 import { Receive } from './Receive';
@@ -18,11 +19,13 @@ type Transfer = Partial<ParameterDraft> & { interval?: number; filter: boolean }
 
 export function Report({
   id,
+  visited,
   node,
   runId,
   trail,
 }: {
   id: string;
+  visited: RefObject<boolean>;
   node?: string;
   runId?: string;
   trail: HTMLSpanElement | null;
@@ -88,6 +91,23 @@ export function Report({
     queryKey: ['report-parameters', version, id, 'action', location?.actionKey],
     queryFn: skipToken,
   });
+  const opened = isFetchedAfterMount && data && !error && !denied && !unavailable;
+  const visit =
+    opened &&
+    !data.archived &&
+    selected &&
+    (!node || data.actions.view) &&
+    !runId &&
+    !location?.disabled &&
+    !location?.file &&
+    !transfer?.filter;
+  useEffect(() => {
+    if (!visit || visited.current) return;
+    visited.current = true;
+    void recordHomeVisit({ body: { report_id: id, node_id: node } }).then(({ response }) => {
+      if (response?.ok) return queries.invalidateQueries({ queryKey: ['home', version] });
+    });
+  }, [visit, visited, id, node, queries, version]);
   const historyState = { fromCatalog: location?.fromCatalog, historyOnly: true };
   function disabled() {
     if (selected)
@@ -134,11 +154,7 @@ export function Report({
   return (
     <div className={styles.report}>
       <ReportActions
-        id={
-          full && data?.actions.edit && isFetchedAfterMount && !unavailable && !denied && !error
-            ? id
-            : undefined
-        }
+        id={opened && full && data.actions.edit ? id : undefined}
         archived={data?.archived}
         manage={data?.actions.manage}
       />
@@ -209,7 +225,9 @@ export function Report({
                   fromCatalog: location?.fromCatalog,
                   file: output.dashboard ? undefined : output.node_id,
                 }}
-                onClick={now && output === selected ? (event) => event.preventDefault() : undefined}
+                onClick={
+                  node && now && output === selected ? (event) => event.preventDefault() : undefined
+                }
                 aria-current={output === selected ? 'page' : undefined}
               >
                 <span>

@@ -52,7 +52,7 @@ test('@G05 № 009 @F07 @R04 поиск, сброс, возврат к стро�
     const rows = items.filter((row) => row.title.includes(q.get('q') ?? ''));
     return r.fulfill({ json: { items: rows.slice(offset, offset + 50), total: rows.length } });
   });
-  await page.goto('/');
+  await page.goto('/reports');
   const search = page.getByRole('searchbox');
   await expect(search).toBeVisible();
   const next = page.getByRole('button', { name: 'Далее' });
@@ -204,21 +204,35 @@ test('@G07 № 019 @R11 выбор групп, возврат к строке, �
   await expect(page.getByText('Всего: 4')).toBeVisible();
 });
 
-test('@F07 явный выход не заменяется соседним', async ({ page }) => {
+test('@G16 @F07 визиты только при открытии отчёта и существующего выхода', async ({ page }) => {
+  const visits: unknown[] = [];
+  await page.route('**/api/v1/home/visits', (r) => {
+    expect(r.request().headers()['x-csrf-token']).toBe(me.csrf_token);
+    visits.push(r.request().postDataJSON());
+    return r.fulfill({ status: 204 });
+  });
   await page.route('**/api/v1/reports/1/dashboards/*/versions', (r) => r.fulfill({ json: [] }));
   let current = outputs;
   await page.route('**/api/v1/reports/1', (r) =>
     r.fulfill({ json: { ...items[0], outputs: current } }),
   );
   await page.goto('/reports/1');
-  await page.getByRole('link', { name: /Сводка a/ }).press('Enter');
+  await expect.poll(() => visits).toEqual([{ report_id: '1' }]);
+  const output = page.getByRole('link', { name: /Сводка a/ });
+  await output.hover();
+  const checked = page.waitForResponse('**/api/v1/auth/me');
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await checked;
+  await output.press('Enter');
   await expect(page).toHaveURL(/\/reports\/1\/dashboards\/a$/);
   await expect(page.locator('main [aria-current="page"]')).toBeFocused();
   await expect(page.locator('main [aria-current="page"]')).toContainText('a');
+  await expect.poll(() => visits).toEqual([{ report_id: '1' }, { report_id: '1', node_id: 'a' }]);
   current = outputs.slice(0, 2);
   await page.reload();
   await expect(page.getByText(/Выбранный выход недоступен/)).toBeVisible();
   await expect(page.locator('main [aria-current="page"]')).toHaveCount(0);
+  expect(visits).toHaveLength(2);
 });
 
 test('@F07 зритель не запрашивает архив и не видит лишние поля', async ({ page }) => {

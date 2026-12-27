@@ -20,7 +20,7 @@ import {
   useState,
   type ReactNode,
 } from 'react';
-import { Navigate, NavLink, useLocation, useNavigate } from 'react-router';
+import { Link, Navigate, NavLink, useLocation, useNavigate } from 'react-router';
 import { can, useSessionState } from '../entities/session';
 import { useDraft, dirty } from '../entities/report-draft';
 import { LeaveConfirm } from '../shared/ui/Confirm';
@@ -31,6 +31,7 @@ import { AccountMenu, type ThemeMode } from './AccountMenu';
 import {
   Access,
   Catalog,
+  Home,
   Connections,
   Secrets,
   Chats,
@@ -156,7 +157,7 @@ function SessionPage({ mode, setMode }: { mode: ThemeMode; setMode: (mode: Theme
       state.status === 'restricted'
         ? sessionReturnPath(location?.returnTo ?? bookmark, me)
         : undefined;
-    void navigate(target ?? (state.status === 'restricted' ? '/reports' : '/profile'), {
+    void navigate(target ?? (state.status === 'restricted' ? '/' : '/profile'), {
       replace: true,
     });
   }
@@ -190,6 +191,17 @@ function SessionPage({ mode, setMode }: { mode: ThemeMode; setMode: (mode: Theme
   }
 
   const page = leaving === version ? 'leaving' : sessionPage(path, state);
+  const [loginEntry, setLoginEntry] = useState<string>();
+  useLayoutEffect(() => {
+    if (page === 'login') setLoginEntry(key);
+    else if (page !== 'redirect') setLoginEntry(undefined);
+  }, [page, key]);
+  const afterLogin = path === '/login' || loginEntry === key || location?.returnTo !== undefined;
+  // Перепроверка сессии при фокусе размонтирует просмотр, но не открывает его заново.
+  const visited = useRef(false);
+  useLayoutEffect(() => {
+    visited.current = false;
+  }, [key]);
   const preserveForm = (page === 'checking' || page === 'unavailable') && version > 0;
   const [, , objectId, , outputId, , runId] = pathname.split('/');
   const reportPage =
@@ -304,7 +316,13 @@ function SessionPage({ mode, setMode }: { mode: ThemeMode; setMode: (mode: Theme
               )}
             </button>
           ))}
-        {page !== 'login' && brand}
+        {me ? (
+          <Link className={styles.homeLink} to="/">
+            {brand}
+          </Link>
+        ) : (
+          page !== 'login' && brand
+        )}
         {title && (
           <span className={styles.trail} data-library={page === 'scripts' || undefined}>
             {page === 'report' ? <span ref={setTrail} /> : trailTitle}
@@ -335,7 +353,10 @@ function SessionPage({ mode, setMode }: { mode: ThemeMode; setMode: (mode: Theme
         className={page === 'login' ? styles.entry : styles.main}
       >
         <Suspense key={version} fallback={<p role="status">Загружаем страницу…</p>}>
-          {page === 'not-found' ? <NotFound /> : <h1 className={styles.title}>Кабинет отчётов</h1>}
+          {page === 'not-found' && <NotFound />}
+          {page !== 'not-found' && page !== 'home' && (
+            <h1 className={styles.title}>Кабинет отчётов</h1>
+          )}
           {page === 'leaving' && (
             <p role="status">
               <LoaderCircle aria-hidden size={15} /> Завершаем сессию…
@@ -434,11 +455,19 @@ function SessionPage({ mode, setMode }: { mode: ThemeMode; setMode: (mode: Theme
           {(page === 'scripts' || (preserveForm && pathname.startsWith('/scripts/'))) && (
             <Scripts key={key} id={objectId} />
           )}
+          {page === 'home' && <Home key={key} />}
           {page === 'catalog' && (
             <Catalog key={key} copyDraft={copyDraft} archived={path === '/reports?archived=true'} />
           )}
           {page === 'report' && objectId && (
-            <Report key={key} id={objectId} node={outputId} runId={runId} trail={trail} />
+            <Report
+              visited={visited}
+              key={key}
+              id={objectId}
+              node={outputId}
+              runId={runId}
+              trail={trail}
+            />
           )}
           {page === 'login' && <Login brand={brand} />}
           {(page === 'password' || preservedPassword) && (
@@ -478,7 +507,9 @@ function SessionPage({ mode, setMode }: { mode: ThemeMode; setMode: (mode: Theme
           )}
           {page === 'redirect' && !resourceDirty && state.status === 'authenticated' && (
             <Navigate
-              to={sessionReturnPath(location?.returnTo, state.me) ?? '/reports'}
+              to={
+                sessionReturnPath(location?.returnTo, state.me) ?? (afterLogin ? '/' : '/reports')
+              }
               state={pathname.startsWith('/connections') ? { connectionsDenied: true } : undefined}
               replace
             />

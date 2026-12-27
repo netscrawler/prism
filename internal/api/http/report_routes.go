@@ -13,6 +13,12 @@ func registerReportWriteRoutes(
 	maxBodyBytes int64,
 	session ...httplib.Middleware,
 ) {
+	r.Group("/home", func(r *common.PermRouter) {
+		r.Use(handlers.DecodeHomeInput(maxBodyBytes))
+		r.Use(session...)
+		r.Post("/visits", auth.PermReportsRead, reports.UpdateHome)
+		r.Put("/pin", auth.PermReportsRead, reports.UpdateHome)
+	})
 	r.Group("", func(r *common.PermRouter) {
 		r.Use(handlers.DecodeReportWrite(maxBodyBytes))
 		r.Use(session...)
@@ -96,6 +102,7 @@ func registerReportReadRoutes(
 	reports := deps.Reports
 	registerPublicLinkManagementRoutes(r, reports)
 
+	r.Get("/home", auth.PermReportsRead, reports.Home)
 	r.Get("/reports", auth.PermReportsRead, reports.List)
 	r.Get("/reports/{id}", auth.PermReportsRead, reports.Get)
 	r.Get(

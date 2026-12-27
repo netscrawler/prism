@@ -229,6 +229,14 @@ type EmailTemplate struct {
 	Body    *string
 }
 
+type HomeItem struct {
+	AccountID pgtype.UUID
+	ReportID  pgtype.UUID
+	NodeID    string
+	Visit     *int64
+	Pinned    bool
+}
+
 type IdempotencyKey struct {
 	AccountID   pgtype.UUID
 	Key         string

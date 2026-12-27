@@ -115,7 +115,7 @@ test('@G01 № 001 @F04 вход одинаково сообщает об оши
   await secret.fill('changed');
   await page.route(loginPath, (route) => route.fulfill({ json: local }));
   await secret.press('Enter');
-  await expect(page).toHaveURL(/\/reports$/);
+  await expect(page).toHaveURL('/');
 });
 
 test('@G01 № 002 вход скрывает код запроса во всех сообщениях', async ({ page }) => {
@@ -250,7 +250,7 @@ test('@F04 вход проверяет сессию после 5xx без пов
   await submit.click();
   await expect(submit).toBeDisabled();
   await page.getByRole('button', { name: 'Проверить сессию' }).click();
-  await expect(page).toHaveURL(/\/reports$/);
+  await expect(page).toHaveURL('/');
   expect(attempts).toBe(1);
 });
 

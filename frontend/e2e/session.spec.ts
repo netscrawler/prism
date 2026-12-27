@@ -39,7 +39,9 @@ test('@F04 прямая ссылка защищена до обязательн�
   page.on('request', (request) => {
     if (
       current === restricted &&
-      (sessionsPath.test(request.url()) || reportsPath.test(request.url()))
+      (sessionsPath.test(request.url()) ||
+        reportsPath.test(request.url()) ||
+        request.url().includes('/api/v1/home'))
     ) {
       earlyRequests.push(request.url());
     }
@@ -59,6 +61,7 @@ test('@F04 прямая ссылка защищена до обязательн�
 
   expect((await page.goto('/reports/42'))?.status()).toBe(200);
   await expect(page.getByLabel('Текущий пароль', { exact: true })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Prism' })).toHaveCount(0);
   expect(earlyRequests).toEqual([]);
 
   expect((await page.goto('/profile'))?.status()).toBe(200);

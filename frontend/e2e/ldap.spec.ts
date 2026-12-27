@@ -67,7 +67,7 @@ test('@F41 @R02 старая закладка запретов недоступ�
     history.replaceState({ usr: { returnTo: '/ldap-tombstones' } }, ''),
   );
   await page.goto('/login');
-  await expect(page).toHaveURL('/reports');
+  await expect(page).toHaveURL('/');
   await avatar(page).click();
   await expect(page.locator('a[href="/ldap-tombstones"]')).toHaveCount(0);
   expect((await page.goto('/ldap-tombstones'))?.status()).toBe(404);

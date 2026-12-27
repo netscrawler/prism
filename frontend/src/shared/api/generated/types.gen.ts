@@ -397,6 +397,14 @@ export type EditorComponent = {
     };
 };
 
+export type HomeItem = {
+    report_id: string;
+    title: string;
+    pinned: boolean;
+    node_id?: string;
+    report_title?: string;
+};
+
 export type ReportListViewer = {
     actions: ObjectActions;
     group_names: Array<string>;
@@ -6735,6 +6743,159 @@ export type SaveCronResponses = {
 };
 
 export type SaveCronResponse = SaveCronResponses[keyof SaveCronResponses];
+
+export type GetHomeData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/v1/home';
+};
+
+export type GetHomeErrors = {
+    /**
+     * Нет действующей аутентификации (unauthorized: нет, истекла или завершена сессия) или неверные учётные данные при входе (invalid_credentials: ответ одинаков для неизвестного логина, неверного пароля, блокировки и отключённой учётки).
+     */
+    401: Error;
+    /**
+     * Запрещено (permission_denied — недостаточно прав; csrf_failed — чужой Origin или неверный CSRF-токен; session_required — операция недоступна API-токену)
+     */
+    403: Error;
+    /**
+     * Внутренняя ошибка
+     */
+    500: Error;
+    /**
+     * LDAP недоступен (ldap_unavailable)
+     */
+    503: Error;
+};
+
+export type GetHomeError = GetHomeErrors[keyof GetHomeErrors];
+
+export type GetHomeResponses = {
+    /**
+     * Доступные сейчас отчёты и дашборды. Недавние идут от последнего открытия.
+     */
+    200: {
+        pinned: Array<HomeItem>;
+        recent: Array<HomeItem>;
+    };
+};
+
+export type GetHomeResponse = GetHomeResponses[keyof GetHomeResponses];
+
+export type RecordHomeVisitData = {
+    body: {
+        report_id: string;
+        node_id?: string;
+    };
+    path?: never;
+    query?: never;
+    url: '/api/v1/home/visits';
+};
+
+export type RecordHomeVisitErrors = {
+    /**
+     * Некорректный запрос
+     */
+    400: Error;
+    /**
+     * Нет действующей аутентификации (unauthorized: нет, истекла или завершена сессия) или неверные учётные данные при входе (invalid_credentials: ответ одинаков для неизвестного логина, неверного пароля, блокировки и отключённой учётки).
+     */
+    401: Error;
+    /**
+     * Запрещено (permission_denied — недостаточно прав; csrf_failed — чужой Origin или неверный CSRF-токен; session_required — операция недоступна API-токену)
+     */
+    403: Error;
+    /**
+     * Не найдено
+     */
+    404: Error;
+    /**
+     * Тело запроса слишком большое (body_too_large)
+     */
+    413: Error;
+    /**
+     * Неподдерживаемый Content-Type (unsupported_media_type)
+     */
+    415: Error;
+    /**
+     * Внутренняя ошибка
+     */
+    500: Error;
+    /**
+     * LDAP недоступен (ldap_unavailable)
+     */
+    503: Error;
+};
+
+export type RecordHomeVisitError = RecordHomeVisitErrors[keyof RecordHomeVisitErrors];
+
+export type RecordHomeVisitResponses = {
+    /**
+     * Изменения сохранены
+     */
+    204: void;
+};
+
+export type RecordHomeVisitResponse = RecordHomeVisitResponses[keyof RecordHomeVisitResponses];
+
+export type SetHomePinData = {
+    body: {
+        report_id: string;
+        node_id?: string;
+        pinned: boolean;
+    };
+    path?: never;
+    query?: never;
+    url: '/api/v1/home/pin';
+};
+
+export type SetHomePinErrors = {
+    /**
+     * Некорректный запрос
+     */
+    400: Error;
+    /**
+     * Нет действующей аутентификации (unauthorized: нет, истекла или завершена сессия) или неверные учётные данные при входе (invalid_credentials: ответ одинаков для неизвестного логина, неверного пароля, блокировки и отключённой учётки).
+     */
+    401: Error;
+    /**
+     * Запрещено (permission_denied — недостаточно прав; csrf_failed — чужой Origin или неверный CSRF-токен; session_required — операция недоступна API-токену)
+     */
+    403: Error;
+    /**
+     * Не найдено
+     */
+    404: Error;
+    /**
+     * Тело запроса слишком большое (body_too_large)
+     */
+    413: Error;
+    /**
+     * Неподдерживаемый Content-Type (unsupported_media_type)
+     */
+    415: Error;
+    /**
+     * Внутренняя ошибка
+     */
+    500: Error;
+    /**
+     * LDAP недоступен (ldap_unavailable)
+     */
+    503: Error;
+};
+
+export type SetHomePinError = SetHomePinErrors[keyof SetHomePinErrors];
+
+export type SetHomePinResponses = {
+    /**
+     * Изменения сохранены
+     */
+    204: void;
+};
+
+export type SetHomePinResponse = SetHomePinResponses[keyof SetHomePinResponses];
 
 export type ListReportsData = {
     body?: never;

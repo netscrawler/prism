@@ -9,6 +9,7 @@ import {
   ScrollText,
   Activity,
   Files,
+  House,
   History,
   LockKeyhole,
   ChevronRight,
@@ -27,6 +28,7 @@ export const Login = lazy(async () => ({ default: (await import('../pages/auth')
 export const Password = lazy(async () => ({ default: (await import('../pages/auth')).Password }));
 export const Profile = lazy(async () => ({ default: (await import('../pages/profile')).Profile }));
 
+export const Home = lazy(async () => ({ default: (await import('../pages/home')).Home }));
 export const Catalog = lazy(async () => ({
   default: (await import('../pages/report-catalog')).Catalog,
 }));
@@ -116,6 +118,7 @@ export const workMenu: { label: string; items: MenuItem[] }[] = [
   {
     label: 'Работа',
     items: [
+      { path: '/', icon: House, label: 'Главная', action: 'reports' },
       { path: '/reports', icon: Files, label: 'Отчёты', action: 'reports' },
       { path: '/runs', icon: History, label: 'Запуски', action: 'own_runs' },
     ],

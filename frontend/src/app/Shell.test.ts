@@ -47,7 +47,9 @@ it('допускает загрузку содержимого профиля т
 it('показывает вход на закладке отчёта, а в полной сессии открывает отчёт', () => {
   expect(sessionPage('/reports/42', { status: 'guest' })).toBe('login');
   expect(sessionPage('/reports/42', { status: 'authenticated', me: local })).toBe('report');
-  expect(sessionPage('/', { status: 'authenticated', me: local })).toBe('redirect');
+  expect(sessionPage('/', { status: 'authenticated', me: local })).toBe('home');
+  expect(sessionPage('/', { status: 'restricted', me: local })).toBe('password');
+  expect(sessionReturnPath('/', local)).toBe('/');
 });
 
 it.each([

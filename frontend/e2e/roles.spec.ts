@@ -94,11 +94,12 @@ for (const role of ['viewer', 'editor', 'admin']) {
     await expect(page).toHaveURL('/reports/' + id);
     await expect(page.locator('main [aria-current="page"]')).toContainText('out');
     await expect
-      .poll(() => requests)
+      .poll(() => [...requests].sort())
       .toEqual([
         'GET /reports',
         'GET /reports/' + id,
         'GET /reports/' + id + '/dashboards/out/versions',
+        'POST /home/visits',
       ]);
   });
 }
@@ -145,6 +146,7 @@ for (const [role, permissions] of roles) {
       edit ? ['Работа', 'Ресурсы', 'Доставка'] : ['Работа'],
     );
     await expect(menu.getByRole('link')).toHaveText([
+      'Главная',
       'Отчёты',
       'Запуски',
       ...(edit ? ['HTTP-секреты'] : []),

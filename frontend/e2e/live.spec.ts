@@ -240,8 +240,30 @@ test('@F13 поздний ответ не подменяет историю, о�
   expect(starts).toBe(2);
 });
 
+test('@G16 явный выбор первого живого выхода создаёт отдельный визит', async ({ page }) => {
+  const visits: unknown[] = [];
+  await page.route('**/api/v1/home/visits', (r) => {
+    visits.push(r.request().postDataJSON());
+    return r.fulfill({ status: 204 });
+  });
+  await page.route(live, (r) => r.fulfill({ json: empty }));
+  await page.goto('/reports/1');
+  await expect(page.getByText('Нет данных')).toBeVisible();
+  await expect.poll(() => visits).toEqual([{ report_id: '1' }]);
+  await page.getByRole('link', { name: /Сводка sales/ }).click();
+  await expect(page).toHaveURL(dashboard);
+  await expect
+    .poll(() => visits)
+    .toEqual([{ report_id: '1' }, { report_id: '1', node_id: 'sales' }]);
+});
+
 test('@F13 таймер учитывает TTL, черновик, фон и Retry-After', async ({ page }) => {
   await page.clock.install();
+  let visits = 0;
+  await page.route('**/api/v1/home/visits', (r) => {
+    visits++;
+    return r.fulfill({ status: 204 });
+  });
   let starts = 0;
   await page.route(live, (r) => {
     if (++starts === 2)
@@ -279,6 +301,7 @@ test('@F13 таймер учитывает TTL, черновик, фон и Retr
   expect(starts).toBe(2);
   await refresh.click();
   await expect.poll(() => starts).toBe(3);
+  expect(visits).toBe(1);
 });
 
 for (const [status, error, message] of [

@@ -15,6 +15,7 @@ import (
 	"prism/internal/auth"
 	"prism/internal/integration"
 	"prism/internal/pkg/httplib"
+	"prism/internal/service"
 	"prism/internal/status"
 	"prism/internal/testpostgres"
 	"prism/internal/web"
@@ -63,6 +64,12 @@ func newAuthCallWithIntegrations(
 	)
 	deps.Integrations = handlers.Integrations(settings, maxBody, log)
 	deps.Groups = handlers.NewGroupsHandler(auth.NewGroups(pool), maxBody, log)
+	deps.Reports = handlers.NewReportsHandler(
+		service.NewReportReader(pool),
+		nil,
+		nil,
+		log,
+	)
 	deps.Sessions = auth.NewSessions(pool)
 	deps.Users = handlers.NewUsersHandler(
 		auth.NewAdmin(pool),
