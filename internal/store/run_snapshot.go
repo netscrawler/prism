@@ -44,6 +44,7 @@ type RunSnapshotOptions struct {
 	Period           *models.PeriodRequest
 	Email            string
 	RecipientVersion string
+	DeliveryVersion  string
 	TelegramChat     *int64
 	ExportNodes      []string
 	Params           map[string]json.RawMessage
@@ -57,6 +58,8 @@ type RunSnapshotOptions struct {
 }
 
 var (
+	ErrRunDeliveryChanged     = errors.New("report delivery changed")
+	ErrRunDeliveryUnavailable = errors.New("delivery unavailable")
 	// ErrRunRequiresParameters означает, что боту недоступен ввод обязательных параметров.
 	ErrRunRequiresParameters = errors.New("report requires request parameters")
 	// ErrNothingToDeliver означает, что выходы не содержат файлов для отправки в Telegram.
@@ -198,23 +201,15 @@ func (s RunSnapshots) Build(
 		return marshalRunSnapshot(ctx, q, snapshot, graph)
 	}
 
-	if options.Email != "" {
-		snapshot.Recipients = []models.Recipient{
-			runqueue.EmailRecipient(options.Email),
-		}
-	} else if _, recipientErr := loadRunRecipients(
+	hasHTML := slices.Contains(formats, layout.FormatHTML)
+	if loadErr := options.loadRecipients(
 		ctx,
 		q,
 		row,
 		&snapshot,
-		intent.BotBindings{},
-	); recipientErr != nil {
-		return nil, recipientErr
-	}
-
-	if options.RequireTarget && len(snapshot.Recipients) == 0 &&
-		!slices.Contains(formats, layout.FormatHTML) {
-		return nil, ErrRunTargetRequired
+		hasHTML,
+	); loadErr != nil {
+		return nil, loadErr
 	}
 
 	if depErr := graph.LoadDependencies(
@@ -429,28 +424,7 @@ func (s RunSnapshots) DeliveryVersion(
 ) (DeliverySummary, error) {
 	var snapshot runqueue.Snapshot
 
-	bots, err := q.ActiveDeliveryBots(ctx)
-	if err != nil {
-		return DeliverySummary{}, err
-	}
-
-	key, err := loadRunRecipients(
-		ctx,
-		q,
-		row,
-		&snapshot,
-		intent.BotBindings{Telegram: bots.Telegram, Max: bots.MaxID},
-	)
-	if err != nil {
-		return DeliverySummary{}, err
-	}
-
-	version, err := intent.Version(key, snapshot.DestinationStamps)
-	if err != nil {
-		return DeliverySummary{}, err
-	}
-
-	issues, err := shareddelivery.RecipientIssues(ctx, q, snapshot.RecipientIDs)
+	version, issues, err := manualDelivery(ctx, q, row, &snapshot)
 	if err != nil {
 		return DeliverySummary{}, err
 	}
@@ -493,12 +467,102 @@ func (s RunSnapshots) DeliveryVersion(
 	return result, nil
 }
 
+func (options RunSnapshotOptions) loadRecipients(
+	ctx context.Context,
+	q *sqlcgen.Queries,
+	row sqlcgen.Report,
+	snapshot *runqueue.Snapshot,
+	hasHTML bool,
+) error {
+	switch {
+	case options.Email != "":
+		snapshot.Recipients = []models.Recipient{
+			runqueue.EmailRecipient(options.Email),
+		}
+	case options.DeliveryVersion != "":
+		version, issues, err := manualDelivery(ctx, q, row, snapshot)
+		if err != nil {
+			return err
+		}
+
+		if version != options.DeliveryVersion {
+			return ErrRunDeliveryChanged
+		}
+
+		if !hasHTML && len(snapshot.RecipientIDs) > 0 &&
+			!slices.ContainsFunc(
+				snapshot.RecipientIDs,
+				func(id int32) bool { return issues[id] == nil },
+			) {
+			return ErrRunDeliveryUnavailable
+		}
+
+	default:
+		if _, err := loadRunRecipients(ctx, q, row, snapshot); err != nil {
+			return err
+		}
+	}
+
+	if options.RequireTarget && len(snapshot.Recipients) == 0 && !hasHTML {
+		return ErrRunTargetRequired
+	}
+
+	return nil
+}
+
+func manualDelivery(
+	ctx context.Context,
+	q *sqlcgen.Queries,
+	row sqlcgen.Report,
+	snapshot *runqueue.Snapshot,
+) (string, map[int32]*shareddelivery.DeliveryIssue, error) {
+	key, err := loadRunRecipients(ctx, q, row, snapshot)
+	if err != nil {
+		return "", nil, err
+	}
+
+	channels, err := q.ActiveDeliveryBots(ctx)
+	if err != nil {
+		return "", nil, err
+	}
+
+	// Бот входит в подтверждение, но после приёма задание привязано только к адресу.
+	bots := intent.BotBindings{Telegram: channels.Telegram, Max: channels.MaxID}
+	stamps := maps.Clone(snapshot.DestinationStamps)
+
+	for i, r := range snapshot.Recipients {
+		if r.Type != models.TelegramRecipient && r.Type != models.MaxRecipient {
+			continue
+		}
+
+		id := snapshot.RecipientIDs[i]
+
+		stamps[id], err = bots.Stamp(key, id, r)
+		if err != nil {
+			return "", nil, err
+		}
+	}
+
+	version, err := intent.Version(key, stamps)
+	if err != nil {
+		return "", nil, err
+	}
+
+	issues, err := shareddelivery.RecipientIssuesForChannels(
+		ctx,
+		q,
+		snapshot.RecipientIDs,
+		channels,
+	)
+
+	return version, issues, err
+}
+
 func loadRunRecipients(
 	ctx context.Context,
 	q *sqlcgen.Queries,
 	row sqlcgen.Report,
 	snapshot *runqueue.Snapshot,
-	bots intent.BotBindings,
 ) ([]byte, error) {
 	switch {
 	case snapshot.FileOnly:
@@ -535,7 +599,7 @@ func loadRunRecipients(
 		// Старое поле config не участвует в доставке и может содержать учётные данные.
 		snapshot.Recipients[i].Config = nil
 
-		stamp, err := bots.Stamp(
+		stamp, err := (intent.BotBindings{}).Stamp(
 			key,
 			recipient.RecipientID,
 			snapshot.Recipients[i],

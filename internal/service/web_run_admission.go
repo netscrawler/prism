@@ -28,9 +28,8 @@ const (
 )
 
 var (
-	ErrRunEmailUnavailable    = errors.New("email unavailable")
-	ErrRunDeliveryUnavailable = errors.New("delivery unavailable")
-	ErrRunRecipientChanged    = errors.New("recipient changed")
+	ErrRunEmailUnavailable = errors.New("email unavailable")
+	ErrRunRecipientChanged = errors.New("recipient changed")
 	// ErrRunConfirmationRequired означает, что ручной запуск не подтверждён.
 	ErrRunConfirmationRequired = errors.New("manual run requires confirmation")
 	// ErrRunReportInactive означает, что для выключенного отчёта доступен только test.
@@ -128,6 +127,13 @@ func (a *RunAdmission) EnqueueWeb(
 				)
 			}
 
+			// Как при смене бота, блокируем настройки раньше аккаунта и чатов.
+			if request.Mode == runModeManual {
+				if err := q.LockManualDeliverySettings(ctx); err != nil {
+					return err
+				}
+			}
+
 			access, err := lockRunAccountAndReport(ctx, q, request.ReportID)
 			if err != nil {
 				return err
@@ -212,7 +218,8 @@ func (a *RunAdmission) acceptWeb(
 		ExportNodes:  request.ExportNodes,
 		FileOnly: request.Mode == runFile ||
 			kind == models.RunKindTest && chatID == nil,
-		RequireTarget: kind == models.RunKindManual,
+		RequireTarget:   kind == models.RunKindManual,
+		DeliveryVersion: request.DeliveryVersion,
 	}
 
 	if request.Mode == runEmail || request.Mode == runTelegram {
@@ -259,7 +266,7 @@ func setPersonalRecipient(
 	}
 
 	if version == nil {
-		return ErrRunDeliveryUnavailable
+		return store.ErrRunDeliveryUnavailable
 	}
 
 	if *version != request.RecipientVersion {
@@ -273,7 +280,7 @@ func setPersonalRecipient(
 
 func webRunKind(request runqueue.RunRequest) (models.RunKind, error) {
 	switch {
-	case request.Mode == runModeManual && !request.Confirm:
+	case request.Mode == runModeManual && (!request.Confirm || request.DeliveryVersion == ""):
 		return "", ErrRunConfirmationRequired
 	case request.Mode == runModeManual && request.ExportNodes != nil:
 		return "", &store.RunValidationError{Fields: []dsl.FieldError{

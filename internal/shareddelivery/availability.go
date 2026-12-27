@@ -93,15 +93,26 @@ func RecipientIssues(
 	q *sqlcgen.Queries,
 	ids []int32,
 ) (map[int32]*DeliveryIssue, error) {
-	issues := make(map[int32]*DeliveryIssue, len(ids))
 	if len(ids) == 0 {
-		return issues, nil
+		return map[int32]*DeliveryIssue{}, nil
 	}
 
 	channels, err := q.ActiveDeliveryBots(ctx)
 	if err != nil {
 		return nil, err
 	}
+
+	return RecipientIssuesForChannels(ctx, q, ids, channels)
+}
+
+// RecipientIssuesForChannels использует те же активные каналы, что и версия подтверждения.
+func RecipientIssuesForChannels(
+	ctx context.Context,
+	q *sqlcgen.Queries,
+	ids []int32,
+	channels sqlcgen.ActiveDeliveryBotsRow,
+) (map[int32]*DeliveryIssue, error) {
+	issues := make(map[int32]*DeliveryIssue, len(ids))
 
 	rows, err := q.RecipientDeliveryFacts(
 		ctx,

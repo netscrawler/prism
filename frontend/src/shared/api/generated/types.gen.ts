@@ -480,6 +480,10 @@ export type ReportPublicLink = {
 export type ReportRunInput = unknown & {
     mode: 'file' | 'email' | 'telegram' | 'test' | 'manual';
     /**
+     * Непрозрачная версия состава и назначений из GET delivery-version. Только для manual.
+     */
+    delivery_version?: string;
+    /**
      * Версия из Me.personal_delivery для выбранного канала. Обязательна только для email и telegram, в других режимах запрещена.
      */
     recipient_version?: string;
@@ -1193,7 +1197,7 @@ export type LdapMappingPreview = {
 /**
  * Стабильный машинный код ошибки. Значения не меняются; клиент показывает текст по ним, а не по message.
  */
-export type ErrorCode = 'bad_request' | 'unauthorized' | 'forbidden' | 'permission_denied' | 'not_found' | 'conflict' | 'link_expired' | 'internal' | 'invalid_path_param' | 'invalid_json' | 'body_too_large' | 'unsupported_media_type' | 'unknown_field' | 'invalid_pagination' | 'invalid_query' | 'unknown_filter' | 'if_match_required' | 'invalid_if_match' | 'version_conflict' | 'invalid_credentials' | 'no_role' | 'ldap_unavailable' | 'executor_unavailable' | 'queue_full' | 'run_timeout' | 'view_failed' | 'view_superseded' | 'view_revision_changed' | 'view_expired' | 'result_unavailable' | 'report_changed' | 'rate_limited' | 'csrf_failed' | 'unsupported_auth_method' | 'session_required' | 'credential_limit' | 'telegram_already_linked' | 'validation_failed' | 'self_modification_forbidden' | 'password_change_required' | 'last_local_admin' | 'login_taken' | 'name_taken' | 'ldap_immutable' | 'invalid_kind' | 'resource_in_use' | 'entity_key_conflict' | 'connection_name_conflict' | 'secret_name_conflict' | 'script_name_conflict' | 'report_name_conflict' | 'report_archived' | 'confirmation_required' | 'idempotency_conflict' | 'not_forum' | 'bot_forbidden' | 'not_member' | 'telegram_unavailable' | 'topic_pending' | 'topic_rejected' | 'run_in_progress' | 'production_run_in_progress' | 'telegram_not_linked' | 'email_unavailable' | 'recipient_changed' | 'delivery_unavailable' | 'nothing_to_deliver' | 'secrets_key_unavailable' | 'password_required' | 'check_failed';
+export type ErrorCode = 'bad_request' | 'unauthorized' | 'forbidden' | 'permission_denied' | 'not_found' | 'conflict' | 'link_expired' | 'internal' | 'invalid_path_param' | 'invalid_json' | 'body_too_large' | 'unsupported_media_type' | 'unknown_field' | 'invalid_pagination' | 'invalid_query' | 'unknown_filter' | 'if_match_required' | 'invalid_if_match' | 'version_conflict' | 'invalid_credentials' | 'no_role' | 'ldap_unavailable' | 'executor_unavailable' | 'queue_full' | 'run_timeout' | 'view_failed' | 'view_superseded' | 'view_revision_changed' | 'view_expired' | 'result_unavailable' | 'report_changed' | 'rate_limited' | 'csrf_failed' | 'unsupported_auth_method' | 'session_required' | 'credential_limit' | 'telegram_already_linked' | 'validation_failed' | 'self_modification_forbidden' | 'password_change_required' | 'last_local_admin' | 'login_taken' | 'name_taken' | 'ldap_immutable' | 'invalid_kind' | 'resource_in_use' | 'entity_key_conflict' | 'connection_name_conflict' | 'secret_name_conflict' | 'script_name_conflict' | 'report_name_conflict' | 'report_archived' | 'confirmation_required' | 'idempotency_conflict' | 'not_forum' | 'bot_forbidden' | 'not_member' | 'telegram_unavailable' | 'topic_pending' | 'topic_rejected' | 'run_in_progress' | 'production_run_in_progress' | 'telegram_not_linked' | 'email_unavailable' | 'recipient_changed' | 'delivery_changed' | 'delivery_unavailable' | 'nothing_to_deliver' | 'secrets_key_unavailable' | 'password_required' | 'check_failed';
 
 export type Me = {
     id: string;
@@ -9223,7 +9227,8 @@ export type CreateRunErrors = {
      * - `production_run_in_progress` — у отчёта уже есть незавершённый боевой запуск.
      * - `email_unavailable` — в профиле нет корректного адреса.
      * - `recipient_changed` — изменилось подтверждённое назначение.
-     * - `delivery_unavailable` — канал личной отправки недоступен.
+     * - `delivery_changed` — изменились состав или назначения ручного запуска. Требуется новое подтверждение.
+     * - `delivery_unavailable` — канал личной отправки недоступен либо все адресаты недоступны и нет HTML.
      * - `telegram_not_linked` — для доставки в личный Telegram нужна привязка.
      * - `report_archived` — видимый отчёт находится в архиве.
      * - `report_inactive` — видимый отчёт выключен, а режим требует активного отчёта.

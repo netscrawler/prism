@@ -14,6 +14,9 @@ left join chats c on c.id = r.chat_id
 left join email_templates e on e.id = r.email_id
 where r.id = $1;
 
+-- name: LockManualDeliverySettings :exec
+lock table integration_settings in share mode;
+
 -- name: ActiveDeliveryBots :one
 select coalesce(max(active->>'bot_id') filter (where channel = 'telegram'), '')::text as telegram,
        coalesce(max(active->>'bot_id') filter (where channel = 'max'), '')::text as max_id,

@@ -133,6 +133,15 @@ func (q *Queries) InitDeliveryVersionKey(ctx context.Context, secret []byte) ([]
 	return secret_2, err
 }
 
+const lockManualDeliverySettings = `-- name: LockManualDeliverySettings :exec
+lock table integration_settings in share mode
+`
+
+func (q *Queries) LockManualDeliverySettings(ctx context.Context) error {
+	_, err := q.db.Exec(ctx, lockManualDeliverySettings)
+	return err
+}
+
 const personalRecipient = `-- name: PersonalRecipient :one
 select email, telegram_id from accounts where id = $1
 `

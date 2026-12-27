@@ -186,12 +186,18 @@ test('@F43 Контроль SLA от предпросмотра источник
     '**/api/v1' + path + '/runs',
     async (route) => {
       const body = route.request().postDataJSON();
-      if (body.mode !== 'manual' || body.report_revision !== revision) return route.abort();
+      if (
+        body.mode !== 'manual' ||
+        !body.delivery_version ||
+        !body.confirm ||
+        body.report_revision !== revision
+      )
+        return route.abort();
       await route.continue();
     },
     { times: 1 },
   );
-  await button(page, 'Подтвердить рассылку').click();
+  await button(page, 'Запустить без отправки').click();
   await expect(page.locator('header [role="status"]')).toHaveText('Успешно', { timeout: 30000 });
   const run = page.url();
   const runID = new URL(run).pathname.split('/').pop();

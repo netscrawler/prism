@@ -548,13 +548,14 @@ func (q *Queries) LockPublicLinkReport(ctx context.Context, id pgtype.UUID) (Loc
 const lockRunRecipientsAndChats = `-- name: LockRunRecipientsAndChats :many
 select coalesce(c.id, 0)::int as chat_id
 from (
-    select rc.id, rc.chat_id
+    select rc.id, rc.chat_id, rc.email_id
     from report_recipients rr
     join recipients rc on rc.id = rr.recipient_id
     where rr.report_id = $1
-    order by rc.id for share of rc
+    order by rc.id for share of rc, rr
 ) rc
 left join lateral (select id from chats where id = rc.chat_id for share) c on true
+left join lateral (select id from email_templates where id = rc.email_id for share) e on true
 order by rc.id
 `
 

@@ -1,5 +1,4 @@
-import { ownerRights, readerRights } from './report-rights';
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 import { accountAction } from './account-menu';
 import { colors, expectIndicator } from './indicator';
 
@@ -44,17 +43,11 @@ const full = {
   deadline_at: null,
   nodes: [],
 };
-const report = {
-  ...ownerRights,
-  id: run.report_id,
-  title: run.report_title,
-  name: 'sales',
-  active: true,
-  archived: false,
-  all: true,
-  groups: [],
-  updated_at: run.created_at,
-};
+async function selectReport(page: Page) {
+  await page.getByLabel('Отчёты', { exact: true }).fill('продаж');
+  await page.getByRole('option', { name: run.report_title }).click();
+}
+
 const path = '/runs/' + run.id;
 const detail = '**/api/v1' + path;
 function file(name: string, id: string) {
@@ -152,7 +145,7 @@ test('@F10 журнал редактора, все типы, состояния 
   }
 });
 
-test('@F10 переход из каталога, серверные фильтры, страница и возврат', async ({ page }) => {
+test('@C09 @F10 выбор отчёта по имени, серверные фильтры, страница и возврат', async ({ page }) => {
   await page.route('**/api/v1/auth/me', (r) => r.fulfill({ json: { ...me, role: 'editor' } }));
   await page.clock.setFixedTime(new Date('2026-12-10T12:00:00Z'));
   await page.route('**/api/v1/runs/filter-options', (r) =>
@@ -163,11 +156,9 @@ test('@F10 переход из каталога, серверные фильтр
       },
     }),
   );
-  await page.route('**/api/v1/reports**', (r) =>
-    r.fulfill({ json: { items: [report], total: 1 } }),
-  );
   await page.route(list, (r) => {
     const params = new URL(r.request().url()).searchParams;
+    if (!params.has('report_id')) return r.fulfill({ json: { items: [], total: 0 } });
     expect(params.get('report_id')).toBe(run.report_id);
     expect(params.get('limit')).toBe('50');
     if (params.get('offset') === '50') {
@@ -185,11 +176,8 @@ test('@F10 переход из каталога, серверные фильтр
     });
   });
   await page.route(detail, (r) => r.fulfill({ json: { ...full, deliveries: [] } }));
-  await page.goto('/reports');
-  await page
-    .locator('main')
-    .getByRole('link', { name: /Запуски|Журнал/i })
-    .click();
+  await page.goto('/runs');
+  await selectReport(page);
   await expect(page.getByRole('button', { name: 'Убрать ' + run.report_title })).toBeVisible();
   await page.getByRole('combobox', { name: 'Авторы', exact: true }).fill('волк');
   await page.getByRole('option', { name: me.display_name }).click();
@@ -362,15 +350,13 @@ test('@F10 409 возвращает к наблюдению, отзыв прав
   await expect(page.locator('body')).not.toContainText(csv.name);
 });
 
-test('@F10 фильтр из каталога не переходит другой учётной записи после перезагрузки', async ({
+test('@C09 @F10 фильтр журнала не переходит другой учётной записи после перезагрузки', async ({
   page,
 }) => {
-  await page.route('**/api/v1/reports?*', (r) =>
-    r.fulfill({ json: { items: [{ ...report, ...readerRights, uses_period: false }], total: 1 } }),
-  );
   await page.route(list, (r) => r.fulfill({ json: { items: [], total: 0 } }));
-  await page.goto('/reports');
-  await page.locator('main').getByRole('link', { name: 'Запуски' }).click();
+  await page.goto('/runs');
+  await selectReport(page);
+  await page.getByRole('button', { name: 'Применить' }).click();
   await expect(page.getByRole('button', { name: 'Убрать ' + run.report_title })).toBeVisible();
   await page.route('**/api/v1/auth/me', (r) =>
     r.fulfill({ json: { ...me, id: other.id, login: 'other' } }),
@@ -601,13 +587,10 @@ test('@G07 № 073 автор в форме не меняет обновляем
 }) => {
   await page.setViewportSize({ width: 360, height: 800 });
   await page.route('**/api/v1/auth/me', (r) => r.fulfill({ json: { ...me, role: 'editor' } }));
-  await page.route('**/api/v1/reports?*', (r) =>
-    r.fulfill({ json: { items: [report], total: 1 } }),
-  );
   await page.route('**/api/v1/runs/filter-options', (r) =>
     r.fulfill({
       json: {
-        reports: [{ id: report.id, name: report.title }],
+        reports: [{ id: run.report_id, name: run.report_title }],
         actors: [{ id: other.id, name: 'admin' }],
       },
     }),
@@ -615,15 +598,19 @@ test('@G07 № 073 автор в форме не меняет обновляем
   let fail = true;
   await page.route(list, (r) => {
     const params = new URL(r.request().url()).searchParams;
-    expect(params.get('report_id')).toBe(report.id);
+    if (!params.has('report_id')) return r.fulfill({ json: { items: [], total: 0 } });
+    expect(params.get('report_id')).toBe(run.report_id);
     if (!params.has('actor_id')) return r.fulfill({ json: { items: [full], total: 1 } });
     expect(params.get('actor_id')).toBe(other.id);
     expect(params.get('offset')).toBe('0');
     if (fail) return r.fulfill({ status: 500, json: { error: 'internal' } });
     return r.fulfill({ json: { items: [], total: 0 } });
   });
-  await page.goto('/reports');
-  await page.locator('main').getByRole('link', { name: 'Запуски' }).click();
+  await page.goto('/runs');
+  await page.getByRole('button', { name: 'Фильтры' }).click();
+  await selectReport(page);
+  await page.getByRole('button', { name: 'Применить' }).click();
+  await expect(page.getByText('Всего: 1')).toBeVisible();
   await page.getByLabel('Авторы', { exact: true }).fill('admin');
   await page.getByRole('option', { name: 'admin' }).click();
   const toggle = page.getByRole('button', { name: /Фильтры/ });
@@ -639,12 +626,12 @@ test('@G07 № 073 автор в форме не меняет обновляем
   const refresh = page.waitForRequest(list);
   await page.getByRole('button', { name: 'Обновить список' }).click();
   expect(new URL((await refresh).url()).searchParams.has('actor_id')).toBe(false);
-  await expect(applied).toContainText(report.title);
+  await expect(applied).toContainText(run.report_title);
   await expect(applied).not.toContainText('admin');
   await toggle.click();
   await page.getByRole('button', { name: 'Применить' }).click();
   await expect(page.getByRole('alert')).toBeVisible();
-  await expect(page.getByRole('link', { name: report.title })).toBeVisible();
+  await expect(page.getByRole('link', { name: run.report_title })).toBeVisible();
   await expect(page.getByText('Всего: 1')).toBeVisible();
   await expect(dirty).toBeVisible();
   await expect(applied).not.toContainText('admin');

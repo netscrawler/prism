@@ -1,4 +1,5 @@
 import { ownerRights, readerRights } from './report-rights';
+import { colors, expectIndicator } from './indicator';
 import { accountLink } from './account-menu';
 import { readFileSync } from 'node:fs';
 import { test, expect } from '@playwright/test';
@@ -111,7 +112,7 @@ test('@G05 № 009 @F07 @R04 поиск, сброс, возврат к стро�
   await expect.poll(() => page.evaluate(() => scrollY)).toBe(y);
 });
 
-test('@G07 № 067 свёрнутый отбор и возврат из выключенного отчёта', async ({ page }) => {
+test('@C09 № 068 @G07 № 067 свёрнутый отбор и возврат из выключенного отчёта', async ({ page }) => {
   await page.setViewportSize({ width: 360, height: 800 });
   await page.route('**/api/v1/auth/me', (r) => r.fulfill({ json: { ...me, role: 'editor' } }));
   const rows = items.slice(0, 8).map(({ id, name, title }) => ({
@@ -150,6 +151,10 @@ test('@G07 № 067 свёрнутый отбор и возврат из выкл
   await expect(reports).toHaveCount(1);
   await toggle.click();
   await expect(toggle).toHaveAccessibleName('Фильтры (1)');
+  await expectIndicator(reports, 'Выключен', 'circle-pause', colors.dark.bad);
+  await expect(reports.locator('details[open]')).toHaveCount(0);
+  await expect(reports.getByRole('link', { name: 'Редактировать sales_1' })).toBeVisible();
+  await expect(reports.getByRole('button', { name: 'Действия' })).toBeVisible();
   const link = page.getByRole('link', { name: /Продажи 1/ });
   await link.click();
   await page.getByRole('link', { name: 'К каталогу' }).click();
@@ -317,7 +322,10 @@ for (const role of ['editor', 'admin']) {
       return r.fulfill({ json: { items: [row], total: 1 } });
     });
     await page.goto('/reports?archived=true');
-    await expect(page.getByText('Север', { exact: false })).toBeVisible();
+    const list = page.getByLabel('Список отчётов');
+    await expect(list).not.toContainText('Север');
+    await expect(list).toContainText('В архиве');
+    await expect(list).toContainText('Частично');
     await page.getByRole('link', { name: /Динамика/ }).click();
     await expect(page.getByText('Предыдущая версия')).toBeVisible();
     await expect(page.locator('time:visible')).toHaveAttribute('datetime', ready.generated_at);
@@ -592,7 +600,7 @@ test('@G04 168 каталог сохраняет положение и подр�
   expect(await page.evaluate(() => scrollY)).toBe(position);
 });
 
-test('@G10 редактор с просмотром видит результат и доступные группы без запуска и исходников', async ({
+test('@G10 редактор с просмотром видит результат и доступные группы в карточке без запуска и исходников', async ({
   page,
 }) => {
   await page.route('**/api/v1/auth/me', (r) => r.fulfill({ json: { ...me, role: 'editor' } }));
@@ -619,13 +627,22 @@ test('@G10 редактор с просмотром видит результа�
   );
   await page.goto('/reports');
   const main = page.getByRole('main');
-  await expect(main).toContainText('Логистика');
-  await expect(main).toContainText('Часть групп скрыта');
-  await expect(main).not.toContainText(me.group_details[0]!.id);
+  const list = main.getByLabel('Список отчётов');
+  await expect(list.getByRole('columnheader')).toHaveText([
+    'Отчёт',
+    'Состояние',
+    'Последний запуск',
+  ]);
+  await expect(list.getByRole('cell')).toHaveCount(3);
+  await expect(list).not.toContainText('Логистика');
   await expect(main.getByRole('button', { name: 'Действия' })).toHaveCount(0);
   await expect(main.getByRole('link', { name: 'Редактировать' })).toHaveCount(0);
   await main.getByRole('link', { name: /Продажи 1/ }).click();
   await expect(main.getByText(/Готовый результат недоступен/)).toBeVisible();
+  await main.getByText('Ваш доступ').click();
+  await expect(main).toContainText('Логистика');
+  await expect(main).toContainText('Часть групп скрыта');
+  await expect(main).not.toContainText(me.group_details[0]!.id);
   await expect(main.getByRole('button', { name: 'Редактировать' })).toHaveCount(0);
   await expect(main.getByRole('link', { name: 'Сейчас' })).toHaveCount(0);
   await expect(main.getByRole('radio')).toHaveCount(0);

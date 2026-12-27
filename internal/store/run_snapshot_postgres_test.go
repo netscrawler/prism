@@ -148,6 +148,28 @@ func TestPostgresCaptureLocksPendingSnapshotDependencies(t *testing.T) {
 	})
 	require.NoError(t, err)
 
+	other, err := pool.Begin(ctx)
+	require.NoError(t, err)
+
+	defer func() { _ = other.Rollback(ctx) }()
+
+	_, err = other.Exec(ctx, "set local lock_timeout = '100ms'")
+	require.NoError(t, err)
+
+	_, err = sqlcgen.New(other).
+		ApplyTelegramTopic(ctx, sqlcgen.ApplyTelegramTopicParams{
+			ChatID:     123,
+			ThreadID:   1,
+			Closed:     true,
+			NameOrder:  []int64{},
+			StateOrder: []int64{1, 1},
+		})
+
+	var blocked *pgconn.PgError
+
+	require.ErrorAs(t, err, &blocked)
+	require.Equal(t, "55P03", blocked.Code)
+
 	for _, lock := range []string{
 		"select id from recipients for update nowait",
 		"select id from chats for update nowait",
@@ -162,6 +184,52 @@ func TestPostgresCaptureLocksPendingSnapshotDependencies(t *testing.T) {
 		require.ErrorAs(t, err, &conflict, lock)
 		require.Equal(t, "55P03", conflict.Code, lock)
 	}
+}
+
+func TestPostgresManualDeliveryChecksBotAndAvailability(t *testing.T) {
+	pool, _, snapshots, id := queuedReport(t)
+	ctx := t.Context()
+	q := sqlcgen.New(pool)
+	row, err := q.GetReportRowByID(ctx, pgtype.UUID{Bytes: id, Valid: true})
+	require.NoError(t, err)
+
+	_, err = pool.Exec(ctx, `
+		update chats set ch_type='tg', membership='member', is_active=true;
+		insert into integration_settings(channel,active) values
+		('telegram','{"enabled":true,"bot_id":"101"}')`)
+	require.NoError(t, err)
+
+	summary, err := snapshots.DeliveryVersion(ctx, q, row)
+	require.NoError(t, err)
+
+	options := store.RunSnapshotOptions{
+		Base:            time.Now(),
+		Channel:         "web",
+		RequireTarget:   true,
+		DeliveryVersion: summary.Version,
+	}
+	raw, err := snapshots.Build(ctx, q, row, options)
+	require.NoError(t, err)
+
+	var saved runqueue.Snapshot
+
+	require.NoError(t, json.Unmarshal(raw, &saved))
+	require.Len(t, saved.DestinationStamps, 1)
+
+	_, err = pool.Exec(ctx, "update chats set membership='left'")
+	require.NoError(t, err)
+
+	_, err = snapshots.Build(ctx, q, row, options)
+	require.ErrorIs(t, err, store.ErrRunDeliveryUnavailable)
+
+	_, err = pool.Exec(
+		ctx,
+		`update integration_settings set active='{"enabled":true,"bot_id":"102"}'`,
+	)
+	require.NoError(t, err)
+
+	_, err = snapshots.Build(ctx, q, row, options)
+	require.ErrorIs(t, err, store.ErrRunDeliveryChanged)
 }
 
 func TestPostgresQueuedRunSnapshotAcrossMidnight(t *testing.T) {

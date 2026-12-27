@@ -15,6 +15,7 @@ import (
 
 type RunRequest struct {
 	RecipientVersion RunValue[string]                     `json:"recipient_version"`
+	DeliveryVersion  RunValue[string]                     `json:"delivery_version"`
 	Mode             string                               `json:"mode"`
 	ReportRevision   int64                                `json:"report_revision"`
 	Period           RunValue[RunPeriod]                  `json:"period"`

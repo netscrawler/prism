@@ -1,8 +1,9 @@
 -- name: ApplyTelegramTopic :execrows
+-- Согласуем закрытие даже ранее неизвестной темы с чтением чата для снимка.
 insert into telegram_topics (chat_id, thread_id, name, closed, name_order, state_order)
 select c.id, sqlc.arg(thread_id)::integer, sqlc.arg(name)::text, sqlc.arg(closed)::boolean,
        sqlc.arg(name_order)::bigint[], sqlc.arg(state_order)::bigint[]
-from chats c where c.chat_id = sqlc.arg(chat_id) and c.ch_type = 'tg'
+from chats c where c.chat_id = sqlc.arg(chat_id) and c.ch_type = 'tg' for no key update
 on conflict (chat_id, thread_id) do update set
     name = case when excluded.name_order > telegram_topics.name_order then excluded.name else telegram_topics.name end,
     closed = case when excluded.state_order > telegram_topics.state_order then excluded.closed else telegram_topics.closed end,

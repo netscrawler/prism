@@ -60,9 +60,8 @@ it('новое намерение использует новый ключ да�
     ...['telegram', 'email'].map((mode) =>
       JSON.stringify({ mode, report_revision: 4, recipient_version: 'v1' }),
     ),
-    ...['test', 'manual'].map((mode) =>
-      JSON.stringify({ mode, report_revision: 4, confirm: mode === 'manual' || undefined }),
-    ),
+    JSON.stringify({ mode: 'test', report_revision: 4 }),
+    JSON.stringify({ mode: 'manual', report_revision: 4, confirm: true, delivery_version: 'v1' }),
   ];
   for (const json of inputs) await form.start({ id, json });
   expect(new Set(fetch.mock.calls.map(([r]) => r.headers.get('Idempotency-Key'))).size).toBe(

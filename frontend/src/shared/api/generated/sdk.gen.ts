@@ -2437,7 +2437,8 @@ export const rollbackReport = <ThrowOnError extends boolean = false>(options: Op
  * `destination` выбирает файл (по умолчанию) или личный привязанный Telegram.
  * Условие `evaluation` и дедупликация обходятся. Боевое состояние и получатели
  * отчёта не затрагиваются.
- * - `manual` доступен editor и admin, требует `confirm: true` и использует все
+ * - `manual` доступен editor и admin, требует `confirm: true` и
+ * `delivery_version` из GET delivery-version даже для пустого списка. Использует все
  * выходы. Тип запуска `manual`. Доставка идёт получателям принятого снимка.
  * Применяются `evaluation` и дедупликация как для cron.
  *

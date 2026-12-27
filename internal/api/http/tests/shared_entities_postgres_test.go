@@ -281,16 +281,29 @@ func TestPostgresSharedEntityDeleteProtectsRecipientInSnapshot(t *testing.T) {
 		store.RunSnapshots{},
 		slog.New(slog.DiscardHandler),
 	)
-	runID, err := admission.EnqueueWeb(
+	summary, err := admission.DeliveryVersion(ctx, reportID)
+	require.NoError(t, err)
+
+	request := runqueue.RunRequest{
+		ReportID:        reportID,
+		ReportRevision:  1,
+		Mode:            "manual",
+		Confirm:         true,
+		DeliveryVersion: summary.Version,
+	}
+
+	const key = "pending-recipient-run"
+
+	_, err = admission.EnqueueWeb(ctx, key, request)
+	require.ErrorIs(t, err, store.ErrRunDeliveryUnavailable)
+
+	_, err = f.pool.Exec(
 		ctx,
-		"pending-recipient-run",
-		runqueue.RunRequest{
-			ReportID:       reportID,
-			ReportRevision: 1,
-			Mode:           "manual",
-			Confirm:        true,
-		},
+		`insert into integration_settings(channel,active) values ('smtp','{"enabled":true}')`,
 	)
+	require.NoError(t, err)
+
+	runID, err := admission.EnqueueWeb(ctx, key, request)
 	require.NoError(t, err)
 
 	_, err = f.pool.Exec(

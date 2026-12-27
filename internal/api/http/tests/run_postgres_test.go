@@ -167,10 +167,13 @@ func TestPostgresRunModesAndConflicts(t *testing.T) {
 
 		testFile     = `{"mode":"test","report_revision":1}`
 		testTelegram = `{"mode":"test","report_revision":1,"destination":"telegram"}`
-		manual       = `{"mode":"manual","report_revision":1,"confirm":true}`
 	)
 
+	manual := manualBody(
+		fixture.deliverySummary(t, dashboard, token, http.StatusOK).Version,
+	)
 	telegram := `{"mode":"telegram","report_revision":1,"recipient_version":"old"}`
+
 	for _, body := range []string{file, telegram, testFile, testTelegram, manual} {
 		fixture.request(
 			t,
@@ -349,7 +352,7 @@ func TestPostgresRunModesAndConflicts(t *testing.T) {
 		new(int64(123456)),
 	)
 
-	row := fixture.queuedPersonal(t, acceptedRunID(t, tg))
+	row := fixture.queuedRun(t, acceptedRunID(t, tg))
 	q := sqlcgen.New(fixture.pool)
 	chatID := new(int64(123456))
 	require.NoError(t, service.AuthorizeRun(t.Context(), q, row, chatID))
@@ -511,7 +514,7 @@ func TestPostgresRunRejectsInvalidRequestBeforeEnqueue(t *testing.T) {
 
 	for _, body := range []string{
 		`{"mode":"file","report_revision":1,"export_nodes":[]}`,
-		`{"mode":"manual","report_revision":1,"confirm":true,"export_nodes":["out"]}`,
+		`{"mode":"manual","report_revision":1,"confirm":true,"delivery_version":"v1","export_nodes":["out"]}`,
 	} {
 		bad := fixture.request(
 			t,
@@ -1056,6 +1059,59 @@ func checkQueuedRun(
 	}
 }
 
+func (f *webRunFixture) deliverySummary(
+	t *testing.T,
+	id uuid.UUID,
+	token string,
+	status int,
+) store.DeliverySummary {
+	t.Helper()
+
+	req := httptest.NewRequestWithContext(
+		t.Context(),
+		http.MethodGet,
+		"/api/v1/reports/"+id.String()+"/delivery-version",
+		nil,
+	)
+	req.Header.Set(httplib.Authorization, "Bearer "+token)
+
+	rec := httptest.NewRecorder()
+	f.mux.ServeHTTP(rec, req)
+	require.Equal(t, status, rec.Code, rec.Body.String())
+	require.Equal(t, "no-store", rec.Header().Get(httplib.CacheControl))
+
+	if status != http.StatusOK {
+		require.NotContains(t, rec.Body.String(), "delivery_version")
+
+		return store.DeliverySummary{}
+	}
+
+	validateOpenAPIResponse(
+		t,
+		"GET /api/v1/reports/{id}/delivery-version",
+		rec,
+	)
+
+	var result store.DeliverySummary
+
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &result))
+	require.Regexp(t, "^[0-9a-f]{64}$", result.Version)
+
+	// Ответ не должен содержать закрытых полей вне безопасной проекции.
+	public, err := json.Marshal(result)
+	require.NoError(t, err)
+	require.JSONEq(t, string(public), rec.Body.String())
+
+	return result
+}
+
+func manualBody(version string) string {
+	return fmt.Sprintf(
+		`{"mode":"manual","report_revision":1,"confirm":true,"delivery_version":%q}`,
+		version,
+	)
+}
+
 func TestPostgresManualDeliveryVersion(t *testing.T) {
 	f := newWebRunFixture(t, 1)
 	owner, editor := f.account(t, auth.RoleEditor)
@@ -1071,50 +1127,28 @@ func TestPostgresManualDeliveryVersion(t *testing.T) {
 	get := func(token string, status int) string {
 		t.Helper()
 
-		req := httptest.NewRequestWithContext(
-			t.Context(),
-			http.MethodGet,
-			"/api/v1/reports/"+id.String()+"/delivery-version",
-			nil,
-		)
-		req.Header.Set(httplib.Authorization, "Bearer "+token)
-
-		rec := httptest.NewRecorder()
-		f.mux.ServeHTTP(rec, req)
-		require.Equal(t, status, rec.Code, rec.Body.String())
-		require.Equal(t, "no-store", rec.Header().Get(httplib.CacheControl))
-
+		result := f.deliverySummary(t, id, token, status)
 		if status != http.StatusOK {
-			require.NotContains(t, rec.Body.String(), "delivery_version")
-
 			return ""
 		}
 
-		validateOpenAPIResponse(
-			t,
-			"GET /api/v1/reports/{id}/delivery-version",
-			rec,
-		)
-
-		var result store.DeliverySummary
-
-		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &result))
-		require.Regexp(t, "^[0-9a-f]{64}$", result.Version)
-
-		expected, err := json.Marshal(
-			store.DeliverySummary{
-				Version:             result.Version,
-				Revision:            1,
-				Recipients:          want,
-				DisabledCrons:       disabled,
-				HiddenDisabledCrons: hiddenCron,
-			},
-		)
-		require.NoError(t, err)
-		require.JSONEq(t, string(expected), rec.Body.String())
+		require.Equal(t, store.DeliverySummary{
+			Version: result.Version, Revision: 1, Recipients: want,
+			DisabledCrons: disabled, HiddenDisabledCrons: hiddenCron,
+		}, result)
 
 		return result.Version
 	}
+
+	for _, invalid := range []string{
+		`{"mode":"manual","report_revision":1,"confirm":true}`,
+		manualBody(""),
+		`{"mode":"file","report_revision":1,"delivery_version":"v"}`,
+		`{"mode":"test","report_revision":1,"delivery_version":"v"}`,
+	} {
+		f.request(t, id, editor, uuid.NewString(), invalid, 400, "bad_request")
+	}
+
 	get(viewer, http.StatusForbidden)
 
 	empty := get(editor, http.StatusOK)
@@ -1158,6 +1192,15 @@ func TestPostgresManualDeliveryVersion(t *testing.T) {
 
 	require.Equal(t, initial, get(editor, http.StatusOK))
 	require.NotEqual(t, empty, initial)
+	f.request(
+		t,
+		id,
+		editor,
+		uuid.NewString(),
+		manualBody(empty),
+		409,
+		"delivery_changed",
+	)
 
 	_, err = f.pool.Exec(
 		t.Context(),
@@ -1174,7 +1217,52 @@ func TestPostgresManualDeliveryVersion(t *testing.T) {
 		"update recipients set remote_path='elsewhere'",
 	)
 	require.NoError(t, err)
-	require.NotEqual(t, initial, get(editor, http.StatusOK))
+
+	changed := get(editor, http.StatusOK)
+	require.NotEqual(t, initial, changed)
+
+	body := manualBody(initial)
+	key := uuid.NewString()
+	f.request(t, id, editor, key, body, 409, "delivery_changed")
+
+	var count int
+
+	require.NoError(
+		t,
+		f.pool.QueryRow(t.Context(), "select count(*) from runs").Scan(&count),
+	)
+	require.Zero(t, count)
+
+	body = manualBody(changed)
+
+	accepted := func() uuid.UUID {
+		t.Helper()
+
+		return acceptedRunID(t, f.request(t, id, editor, key, body, 202, ""))
+	}
+	run := accepted()
+
+	_, err = f.pool.Exec(
+		t.Context(),
+		"update recipients set remote_path='third'",
+	)
+	require.NoError(t, err)
+	require.Equal(t, run, accepted())
+	f.request(
+		t,
+		id,
+		editor,
+		key,
+		manualBody(get(editor, http.StatusOK)),
+		409,
+		"idempotency_conflict",
+	)
+
+	var snapshot runqueue.Snapshot
+
+	require.NoError(t, json.Unmarshal(f.queuedRun(t, run).Snapshot, &snapshot))
+	require.Len(t, snapshot.Recipients, 1)
+	require.Equal(t, "elsewhere", *snapshot.Recipients[0].RemotePath)
 
 	for mask, status := range map[int]int{0: 404, 1: 403, 2: 200} {
 		_, err = f.pool.Exec(
@@ -1365,7 +1453,7 @@ func TestPostgresPersonalDelivery(t *testing.T) {
 
 	key := uuid.NewString()
 	runID := acceptedRunID(t, f.request(t, report, token, key, body, 202, ""))
-	row := f.queuedPersonal(t, runID)
+	row := f.queuedRun(t, runID)
 	q := sqlcgen.New(f.pool)
 	prepared, err := (store.RunSnapshots{}).Load(
 		t.Context(),
@@ -1491,7 +1579,7 @@ func TestPostgresPersonalDelivery(t *testing.T) {
 	}
 }
 
-func (f *webRunFixture) queuedPersonal(t *testing.T, id uuid.UUID) sqlcgen.Run {
+func (f *webRunFixture) queuedRun(t *testing.T, id uuid.UUID) sqlcgen.Run {
 	t.Helper()
 
 	var row sqlcgen.Run

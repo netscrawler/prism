@@ -30,6 +30,7 @@ var (
 // RunRequest описывает выбор пользователя до чтения текущего отчёта.
 type RunRequest struct {
 	RecipientVersion string                     `json:"recipient_version,omitempty"`
+	DeliveryVersion  string                     `json:"delivery_version,omitempty"`
 	DraftID          uuid.UUID                  `json:"draft_id,omitzero"`
 	Scope            string                     `json:"scope,omitempty"`
 	ReportID         uuid.UUID                  `json:"report_id"`

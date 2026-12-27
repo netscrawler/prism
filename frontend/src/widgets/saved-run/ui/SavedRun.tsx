@@ -111,13 +111,17 @@ export function SavedRun({ base, id, mode, onCancel }: Props) {
     failure?.code === 'version_conflict' ||
     failure?.code === 'report_archived' ||
     failure?.code === 'report_inactive' ||
+    failure?.code === 'delivery_changed' ||
+    failure?.code === 'delivery_unavailable' ||
     failure?.code === 'configuration_changed';
   const canDeliver = data?.outputs.some(
     (o) => nodes.includes(o.node_id) && o.formats.some((f) => f !== 'html'),
   );
   const invalidTest = !nodes.length || (telegram && (!linked || !canDeliver));
   const html = !!data?.outputs.some((o) => o.dashboard);
-  const noTarget = manual && !html && data?.delivery?.recipients.length === 0;
+  const recipients = data?.delivery?.recipients;
+  const withoutDelivery = recipients?.length === 0;
+  const noTarget = !html && recipients?.every((recipient) => recipient.delivery_issue);
   const disabled =
     busy ||
     paused ||
@@ -150,7 +154,7 @@ export function SavedRun({ base, id, mode, onCancel }: Props) {
           throw new Error('Изменились условия доставки. Обновите данные и проверьте их снова.');
         signal.throwIfAborted();
         const options = manual
-          ? { mode: 'manual', confirm: true }
+          ? { mode: 'manual', confirm: true, delivery_version: data.delivery!.delivery_version }
           : {
               mode: 'test',
               destination: telegram ? 'telegram' : 'file',
@@ -183,6 +187,10 @@ export function SavedRun({ base, id, mode, onCancel }: Props) {
       )
         client.removeQueries({ queryKey: receipt, exact: true });
       if (checking) failure.code = 'configuration_changed';
+      if (failure.code === 'delivery_changed')
+        failure.message = 'Изменились условия доставки. Обновите данные и проверьте их снова.';
+      if (failure.code === 'delivery_unavailable')
+        failure.message = 'Все получатели недоступны. Обновите данные перед запуском.';
       if (failure.code === 'report_archived') failure.message = 'Отчёт в архиве.';
       if (failure.code === 'report_inactive') failure.message = 'Отчёт выключен.';
       if (failure.code === 'telegram_not_linked') {
@@ -206,7 +214,7 @@ export function SavedRun({ base, id, mode, onCancel }: Props) {
       aria-labelledby="run-title"
     >
       <h3 id="run-title">
-        {manual ? 'Запустить с рассылкой?' : 'Тестовый запуск'}
+        {manual ? 'Запустить отчёт?' : 'Тестовый запуск'}
         {!lost && !error && data?.saved && ' · Версия ' + data.saved.version}
       </h3>
       <div className={dialogStyles.review}>
@@ -264,6 +272,14 @@ export function SavedRun({ base, id, mode, onCancel }: Props) {
                   html={html}
                 />
               )}
+              {noTarget && !withoutDelivery && !stale && !isFetching && (
+                <div role="alert">
+                  Все получатели недоступны. Нет выхода HTML для записи в историю.{' '}
+                  <button type="button" onClick={refresh}>
+                    Обновить данные
+                  </button>
+                </div>
+              )}
               {!manual && (
                 <TestRun
                   linked={linked}
@@ -288,7 +304,7 @@ export function SavedRun({ base, id, mode, onCancel }: Props) {
           Отмена
         </button>
         <button
-          className={manual ? styles.danger : dialogStyles.primary}
+          className={manual && !withoutDelivery ? styles.danger : dialogStyles.primary}
           disabled={retry ? busy || (telegram && !linked) : disabled}
           onClick={() => void send()}
         >
@@ -296,9 +312,11 @@ export function SavedRun({ base, id, mode, onCancel }: Props) {
             ? 'Отправляем…'
             : retry
               ? 'Повторить исходный запрос'
-              : manual
-                ? 'Подтвердить рассылку'
-                : 'Запустить тест'}
+              : !manual
+                ? 'Запустить тест'
+                : withoutDelivery
+                  ? 'Запустить без отправки'
+                  : 'Подтвердить рассылку'}
         </button>
       </div>
     </dialog>

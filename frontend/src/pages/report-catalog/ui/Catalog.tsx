@@ -4,6 +4,8 @@ import { useQuery } from '@tanstack/react-query';
 import {
   Archive,
   Plus,
+  Pencil,
+  FileJson,
   CircleAlert,
   CircleCheck,
   CirclePause,
@@ -15,10 +17,10 @@ import {
   Search,
   X,
 } from 'lucide-react';
-import { Fragment, useLayoutEffect, useState } from 'react';
+import { useLayoutEffect, useState } from 'react';
 import { Link, useLocation } from 'react-router';
-import { JournalLink, RunStatus, runDate } from '../../../entities/run';
-import { AccessSummary, readCatalog, reportMenu } from '../../../entities/report';
+import { RunStatus } from '../../../entities/run';
+import { readCatalog, reportMenu } from '../../../entities/report';
 import {
   can,
   useBeforeSessionCheck,
@@ -34,21 +36,10 @@ import { Lifecycle, type Selection } from './Lifecycle';
 import styles from './Catalog.module.css';
 
 const initial = { q: '', groups: [] as string[], groupSearch: '', active: '' };
-const columns = ['Состояние', 'Доступ', 'Изменён', 'Последний запуск'];
-
-function details(row: ReportListFull | ReportListViewer) {
-  if ('uses_period' in row)
-    return [row.uses_period ? 'Используется' : 'Без периода', <AccessSummary report={row} />];
-  const Icon = row.archived ? Archive : row.active ? CircleCheck : CirclePause;
-  return [
-    <>
-      <Icon aria-hidden size={14} /> {row.active ? 'Активен' : 'Выключен'}
-      {row.archived ? ' · В архиве' : ''}
-    </>,
-    <AccessSummary report={row} />,
-    <time dateTime={row.updated_at}>{runDate(row.updated_at)}</time>,
-    row.last_run_status ? <RunStatus state={row.last_run_status} /> : '—',
-  ];
+function hasCommands(row: ReportListFull | ReportListViewer): row is ReportListFull {
+  return (
+    'archived' in row && (row.actions.edit || (!row.archived && row.active && row.actions.use))
+  );
 }
 
 export function Catalog({
@@ -80,7 +71,7 @@ export function Catalog({
     remember(id, { ...filters, expanded, details: opened }, page);
   }
   useBeforeSessionCheck(() => rememberRow(document.activeElement?.id || 'report-search'));
-  const headers = full ? columns : ['Период', 'Доступ'];
+  const detailLabel = full ? 'Последний запуск' : 'Период';
   const [search] = useDebouncedValue(filters.q, 300);
   const failure = state.failure?.path;
   const denied = failure === '/api/v1/reports' || (full && failure === '/api/v1/groups');
@@ -140,7 +131,27 @@ export function Catalog({
     }
   }
 
+  const showCommands = data?.items.some(hasCommands);
   const rows = data?.items.map((row) => {
+    const Icon = row.active ? CircleCheck : CirclePause;
+    const status = (
+      <span className={styles.status} style={{ color: row.active ? 'var(--good)' : 'var(--bad)' }}>
+        <Icon size={14} aria-hidden /> {row.active ? 'Активен' : 'Выключен'}
+        {archived && ' · В архиве'}
+      </span>
+    );
+    const detail =
+      'uses_period' in row ? (
+        row.uses_period ? (
+          'Используется'
+        ) : (
+          'Без периода'
+        )
+      ) : row.last_run_status ? (
+        <RunStatus state={row.last_run_status} />
+      ) : (
+        '—'
+      );
     const link = (
       <Link
         id={'report-' + row.id}
@@ -151,76 +162,77 @@ export function Catalog({
         {row.title} <code>{row.name}</code>
       </Link>
     );
-    const actions = (
-      <>
-        {full && row.actions.edit && (
+    const editLabel = (archived ? 'Открыть JSON ' : 'Редактировать ') + row.name;
+    const EditIcon = archived ? FileJson : Pencil;
+    const actions = hasCommands(row) && (
+      <div className={styles.actions}>
+        {row.actions.edit && (
           <Link
             to={editorLink(row.id, archived ? 'json' : undefined)}
             state={reportState}
             id={'edit-' + row.id}
+            aria-label={editLabel}
+            title={editLabel}
             onClick={(event) => rememberRow(event.currentTarget.id)}
           >
-            {archived ? 'Открыть JSON' : 'Редактировать'}
+            <EditIcon size={15} aria-hidden />
           </Link>
         )}
-        <JournalLink reportId={row.id} onOpen={rememberRow} />
-        {full &&
-          'archived' in row &&
-          (row.actions.edit || (!row.archived && row.active && row.actions.use)) && (
-            <Menu {...reportMenu}>
-              <Menu.Target>
-                <button className={styles.trigger} aria-label="Действия" title="Действия">
-                  <Info size={15} aria-hidden />
-                </button>
-              </Menu.Target>
-              <Menu.Dropdown
-                onClick={({ currentTarget }) => {
-                  // Диалог вернёт фокус на кнопку строки после размонтирования меню.
-                  const trigger = currentTarget.getAttribute('aria-labelledby');
-                  if (trigger) document.getElementById(trigger)?.focus({ preventScroll: true });
+        <Menu {...reportMenu}>
+          <Menu.Target>
+            <button className={styles.trigger} aria-label="Действия" title="Действия">
+              <Info size={15} aria-hidden />
+            </button>
+          </Menu.Target>
+          <Menu.Dropdown
+            onClick={({ currentTarget }) => {
+              // Диалог вернёт фокус на кнопку строки после размонтирования меню.
+              const trigger = currentTarget.getAttribute('aria-labelledby');
+              if (trigger) document.getElementById(trigger)?.focus({ preventScroll: true });
+            }}
+          >
+            {!row.archived && row.active && row.actions.use && (
+              <Menu.Item
+                onClick={() => {
+                  rememberRow('report-' + row.id);
+                  select({ row, action: 'manual' });
                 }}
               >
-                {!row.archived && row.active && row.actions.use && (
-                  <Menu.Item
-                    onClick={() => {
-                      rememberRow('report-' + row.id);
-                      select({ row, action: 'manual' });
-                    }}
-                  >
-                    Запустить с рассылкой
-                  </Menu.Item>
-                )}
-                {row.actions.edit && (
-                  <Menu.Item onClick={() => select({ row, action: 'Копировать' })}>
-                    Копировать
-                  </Menu.Item>
-                )}
-                {!row.archived && row.actions.edit && (
-                  <Menu.Item onClick={() => select({ row, action: 'Архивировать' })}>
-                    Архивировать
-                  </Menu.Item>
-                )}
-                {row.archived && row.actions.manage && can(me, 'restore_reports') && (
-                  <Menu.Item onClick={() => select({ row, action: 'Восстановить' })}>
-                    Восстановить
-                  </Menu.Item>
-                )}
-                {row.archived && row.actions.manage && can(me, 'delete_reports') && (
-                  <Menu.Item onClick={() => select({ row, action: 'Удалить навсегда' })}>
-                    Удалить навсегда
-                  </Menu.Item>
-                )}
-              </Menu.Dropdown>
-            </Menu>
-          )}
-      </>
+                Запустить с рассылкой
+              </Menu.Item>
+            )}
+            {row.actions.edit && (
+              <Menu.Item onClick={() => select({ row, action: 'Копировать' })}>
+                Копировать
+              </Menu.Item>
+            )}
+            {!row.archived && row.actions.edit && (
+              <Menu.Item onClick={() => select({ row, action: 'Архивировать' })}>
+                Архивировать
+              </Menu.Item>
+            )}
+            {row.archived && row.actions.manage && can(me, 'restore_reports') && (
+              <Menu.Item onClick={() => select({ row, action: 'Восстановить' })}>
+                Восстановить
+              </Menu.Item>
+            )}
+            {row.archived && row.actions.manage && can(me, 'delete_reports') && (
+              <Menu.Item onClick={() => select({ row, action: 'Удалить навсегда' })}>
+                Удалить навсегда
+              </Menu.Item>
+            )}
+          </Menu.Dropdown>
+        </Menu>
+      </div>
     );
-    const fields = details(row);
     if (compact)
       return (
         <li key={row.id}>
-          {link}
-          <div className={styles.actions}>{actions}</div>
+          <div className={styles.heading}>
+            {link}
+            {status}
+          </div>
+          {actions}
           <details
             open={opened.includes(row.id)}
             onToggle={(e) => {
@@ -233,12 +245,8 @@ export function Catalog({
           >
             <summary>Подробности</summary>
             <dl>
-              {headers.map((name, i) => (
-                <Fragment key={name}>
-                  <dt>{name}</dt>
-                  <dd>{fields[i]}</dd>
-                </Fragment>
-              ))}
+              <dt>{detailLabel}</dt>
+              <dd>{detail}</dd>
             </dl>
           </details>
         </li>
@@ -246,12 +254,9 @@ export function Catalog({
     return (
       <tr key={row.id}>
         <td>{link}</td>
-        {headers.map((name, i) => (
-          <td key={name}>{fields[i]}</td>
-        ))}
-        <td>
-          <div className={styles.actions}>{actions}</div>
-        </td>
+        <td>{status}</td>
+        <td>{detail}</td>
+        {showCommands && <td>{actions}</td>}
       </tr>
     );
   });
@@ -413,10 +418,9 @@ export function Catalog({
               <thead>
                 <tr>
                   <th>Отчёт</th>
-                  {headers.map((name) => (
-                    <th key={name}>{name}</th>
-                  ))}
-                  <th>{full ? 'Управление' : 'Журнал'}</th>
+                  <th>Состояние</th>
+                  <th>{detailLabel}</th>
+                  {showCommands && <th>Управление</th>}
                 </tr>
               </thead>
               <tbody>{rows}</tbody>

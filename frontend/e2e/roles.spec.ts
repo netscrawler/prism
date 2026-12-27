@@ -1,4 +1,5 @@
 import { ownerRights, readerRights } from './report-rights';
+import { colors, expectIndicator } from './indicator';
 import { avatar } from './account-menu';
 import { expect, test, type Page, type Route } from '@playwright/test';
 import type { Me } from '../src/shared/api';
@@ -30,7 +31,7 @@ const roles: [Me['role'], Me['permissions']][] = [
 ];
 
 for (const role of ['viewer', 'editor', 'admin']) {
-  test('@R04 просмотр и рассылка без дополнительных прав · ' + role, async ({ page }) => {
+  test('@C09 @R04 просмотр и рассылка без дополнительных прав · ' + role, async ({ page }) => {
     await session(page, role);
     const viewer = role === 'viewer';
     const report = {
@@ -57,13 +58,21 @@ for (const role of ['viewer', 'editor', 'admin']) {
       if (path === '/auth/me') return route.fallback();
       requests.push(route.request().method() + ' ' + path);
       if (path === '/reports') return route.fulfill({ json: { items: [row], total: 1 } });
+      if (path === '/reports/' + id + '/outputs/out/view')
+        return route.fulfill({ json: { status: 'unavailable' } });
       if (path === '/reports/' + id) {
         const output = { title: 'Итоги', formats: ['html'] };
         return route.fulfill({
           json: viewer
-            ? { id, ...report, outputs: [{ node_id: 'out', ...output, dashboard: true }] }
+            ? {
+                id,
+                revision: 1,
+                ...report,
+                outputs: [{ node_id: 'out', ...output, dashboard: true }],
+              }
             : {
                 id,
+                revision: 1,
                 active: true,
                 archived: false,
                 ...ownerRights,
@@ -79,13 +88,24 @@ for (const role of ['viewer', 'editor', 'admin']) {
     });
     await page.goto('/reports');
     const list = page.getByLabel('Список отчётов');
-    await expect(list.getByRole('link', { name: 'Запуски' })).toHaveAttribute('href', '/runs');
+    await expectIndicator(list, 'Активен', 'circle-check', colors.dark.good);
+    await expect(list.getByRole('link', { name: 'Запуски' })).toHaveCount(0);
+    const columns = viewer
+      ? ['Отчёт', 'Состояние', 'Период']
+      : ['Отчёт', 'Состояние', 'Последний запуск', 'Управление'];
+    await expect(list.getByRole('columnheader')).toHaveText(columns);
+    await expect(list.getByRole('cell')).toHaveCount(columns.length);
     const edit = list.getByRole('link', { name: 'Редактировать' });
     const actions = list.getByRole('button', { name: 'Действия' });
     if (viewer) {
       await expect(edit).toHaveCount(0);
       await expect(actions).toHaveCount(0);
     } else {
+      await expect(edit).toHaveAccessibleName('Редактировать sla');
+      await expect(edit.locator('svg.lucide-pencil')).toBeVisible();
+      await list.getByRole('link', { name: /Контроль/ }).press('Tab');
+      await expect(edit).toBeFocused();
+      await expect(edit).toHaveCSS('outline-width', '2px');
       await expect(edit).toHaveAttribute('href', '/reports/' + id + '/edit');
       await actions.click();
       await expect(page.getByRole('menuitem', { name: 'Запустить с рассылкой' })).toBeVisible();
@@ -93,14 +113,16 @@ for (const role of ['viewer', 'editor', 'admin']) {
     }
     await list.getByRole('link', { name: /Контроль/ }).click();
     await expect(page).toHaveURL('/reports/' + id);
-    await expect(page.locator('main [aria-current="page"]')).toContainText('out');
+    await expect(
+      page.locator('main [aria-label="Выходы отчёта"] [aria-current="page"]'),
+    ).toContainText('out');
     await expect
       .poll(() => [...requests].sort())
       .toEqual([
         'GET /reports',
         'GET /reports/' + id,
-        'GET /reports/' + id + '/dashboards/out/versions',
         'POST /home/visits',
+        'POST /reports/' + id + '/outputs/out/view',
       ]);
   });
 }

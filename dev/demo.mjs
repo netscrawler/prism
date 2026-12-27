@@ -58,6 +58,9 @@ try {
     try {
       const job = await api(`/reports/${id}/runs`, {
         mode, report_revision: 1, confirm: mode === 'manual',
+        delivery_version: mode === 'manual'
+          ? (await api(`/reports/${id}/delivery-version`)).delivery_version
+          : undefined,
       }, { 'Idempotency-Key': randomUUID() });
       const deadline = Date.now() + 60000;
       let run;

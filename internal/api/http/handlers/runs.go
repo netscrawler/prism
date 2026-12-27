@@ -45,6 +45,7 @@ func NewRunsHandler(
 const (
 	runModeTelegram = "telegram"
 	runModeEmail    = "email"
+	runModeManual   = "manual"
 )
 
 type runInputKey struct{}
@@ -104,7 +105,17 @@ func DecodeRunInput(maxBody int64) httplib.Middleware {
 				return
 			}
 
+			if body.Mode != runModeManual && body.DeliveryVersion.IsSet() ||
+				body.Mode == runModeManual && body.Confirm.Value() &&
+					body.DeliveryVersion.Value() == "" {
+				httplib.NewHTTPError(http.StatusBadRequest, "bad_request", "Expected delivery_version only for manual runs").
+					WriteCtx(w, r)
+
+				return
+			}
+
 			request := runqueue.RunRequest{
+				DeliveryVersion:  body.DeliveryVersion.Value(),
 				RecipientVersion: body.RecipientVersion.Value(),
 				ReportID:         id,
 				Mode:             body.Mode,
@@ -130,7 +141,7 @@ func DecodeRunInput(maxBody int64) httplib.Middleware {
 
 func knownRunMode(mode string) bool {
 	switch mode {
-	case "file", runModeEmail, runModeTelegram, "test", "manual":
+	case "file", runModeEmail, runModeTelegram, "test", runModeManual:
 		return true
 	default:
 		return false
@@ -272,7 +283,14 @@ func runAdmissionError(err error, reportID uuid.UUID) *httplib.HTTPError {
 			"Email is unavailable",
 		)
 
-	case errors.Is(err, service.ErrRunDeliveryUnavailable):
+	case errors.Is(err, store.ErrRunDeliveryChanged):
+		return httplib.NewHTTPError(
+			http.StatusConflict,
+			"delivery_changed",
+			"Report delivery changed",
+		)
+
+	case errors.Is(err, store.ErrRunDeliveryUnavailable):
 		return httplib.NewHTTPError(
 			http.StatusConflict,
 			"delivery_unavailable",

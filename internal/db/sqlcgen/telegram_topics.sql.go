@@ -15,7 +15,7 @@ const applyTelegramTopic = `-- name: ApplyTelegramTopic :execrows
 insert into telegram_topics (chat_id, thread_id, name, closed, name_order, state_order)
 select c.id, $1::integer, $2::text, $3::boolean,
        $4::bigint[], $5::bigint[]
-from chats c where c.chat_id = $6 and c.ch_type = 'tg'
+from chats c where c.chat_id = $6 and c.ch_type = 'tg' for no key update
 on conflict (chat_id, thread_id) do update set
     name = case when excluded.name_order > telegram_topics.name_order then excluded.name else telegram_topics.name end,
     closed = case when excluded.state_order > telegram_topics.state_order then excluded.closed else telegram_topics.closed end,
@@ -32,6 +32,7 @@ type ApplyTelegramTopicParams struct {
 	ChatID     int64
 }
 
+// Согласуем закрытие даже ранее неизвестной темы с чтением чата для снимка.
 func (q *Queries) ApplyTelegramTopic(ctx context.Context, arg ApplyTelegramTopicParams) (int64, error) {
 	result, err := q.db.Exec(ctx, applyTelegramTopic,
 		arg.ThreadID,

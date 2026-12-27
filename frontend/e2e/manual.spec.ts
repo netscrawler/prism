@@ -13,6 +13,7 @@ const people = [
 ];
 const manual = 'Запустить с рассылкой';
 const confirm = 'Подтвердить рассылку';
+const withoutDelivery = 'Запустить без отправки';
 const personal = 'Тест сохранённой версии';
 
 async function open(page: Page, active = true, recipients = ['Отдел', 'Склад'], archived = false) {
@@ -68,10 +69,11 @@ async function open(page: Page, active = true, recipients = ['Отдел', 'Ск
     report_timezone: 'Europe/Moscow',
   };
   await page.route('**/api/v1/auth/me', (r) => r.fulfill({ json: me }));
+  const delivery = { delivery_version: 'v1' };
   await page.route('**/api/v1' + path + '/delivery-version', (r) =>
     r.fulfill({
       body: JSON.stringify({
-        delivery_version: 'v1',
+        ...delivery,
         report_revision: report.revision,
         recipients: people.filter((p) => report.dsl.recipients.includes(p.name)),
       }).replace(JSON.stringify(report.revision), report.revision),
@@ -89,7 +91,7 @@ async function open(page: Page, active = true, recipients = ['Отдел', 'Ск
   });
   await page.route('**' + statusUrl, (r) => r.fulfill({ status: 404 }));
   await page.goto(archived ? '/reports?archived=true' : '/reports');
-  return { requests, report, me };
+  return { requests, report, me, delivery };
 }
 
 async function launch(page: Page) {
@@ -149,6 +151,7 @@ test('@R04 @F29 отмена сохраняет черновик, рассылк
   expect(body).toMatchObject({
     mode: 'manual',
     confirm: true,
+    delivery_version: 'v1',
     params: {},
   });
   expect(requests[0]!.postData()).toContain('"report_revision":9007199254740993');
@@ -186,6 +189,7 @@ test('@R04 @F29 личный тест выключенного отчёта вы
   await page.getByRole('dialog').getByRole('checkbox', { name: /south/ }).uncheck();
   await button(page, 'Запустить тест').click();
   await expect(page).toHaveURL('/runs/' + runId);
+  expect(requests[0]!.postDataJSON()).not.toHaveProperty('delivery_version');
   expect(requests[0]!.postDataJSON()).toMatchObject({
     mode: 'test',
     destination: 'telegram',
@@ -202,12 +206,12 @@ test('@G08 @R04 @F29 HTML без получателей, ревизия изме
   await expect(page.getByRole('dialog')).toContainText('HTML');
   report.revision = '9007199254740994';
   report.version = 4;
-  await button(page, confirm).click();
+  await button(page, withoutDelivery).click();
   await expect(page.getByRole('dialog')).toContainText('изменился');
-  await expect(button(page, confirm)).toBeDisabled();
+  await expect(button(page, withoutDelivery)).toBeDisabled();
   await button(page, 'Обновить данные').click();
   await expect(page.getByRole('dialog')).toContainText('Версия 4');
-  await expect(button(page, confirm)).toBeEnabled();
+  await expect(button(page, withoutDelivery)).toBeEnabled();
   expect(requests).toHaveLength(0);
 });
 
@@ -242,7 +246,7 @@ for (const mode of ['manual', 'test']) {
   test(
     '@R04 @F29 потеря ответа, повтор с прежним ключом и точным числом · ' + mode,
     async ({ page }) => {
-      const { report, requests } = await open(page, mode === 'manual');
+      const { report, requests, delivery } = await open(page, mode === 'manual');
       report.dsl.uses_period = true;
       Object.assign(report.dsl, {
         parameters: [{ name: 'count', type: 'integer', title: 'Количество' }],
@@ -265,6 +269,7 @@ for (const mode of ['manual', 'test']) {
       await button(page, mode === 'manual' ? confirm : 'Запустить тест').click();
       await expect(button(page, 'Повторить исходный запрос')).toBeVisible();
       expect(requests).toHaveLength(1);
+      delivery.delivery_version = 'v2';
       await button(page, 'Повторить исходный запрос').click();
       await expect(page).toHaveURL('/runs/' + runId);
       expect(requests).toHaveLength(2);
@@ -272,7 +277,9 @@ for (const mode of ['manual', 'test']) {
       expect(first.postDataJSON()).toMatchObject({
         mode,
         period: { preset: 'yesterday' },
-        ...(mode === 'manual' ? { confirm: true } : { destination: 'file' }),
+        ...(mode === 'manual'
+          ? { confirm: true, delivery_version: 'v1' }
+          : { destination: 'file' }),
       });
       expect(first.postData()).toContain('"count":9007199254740995');
       expect(first.postData()).toBe(requests[1]!.postData());
@@ -290,9 +297,9 @@ test('@R04 @F29 конфликт при приёме гасит согласие
     return r.fulfill({ status: 409, json: { error: 'version_conflict' } });
   });
   await launch(page);
-  await button(page, confirm).click();
+  await button(page, withoutDelivery).click();
   await expect(page.getByRole('dialog')).toContainText('Отчёт изменился');
-  await expect(button(page, confirm)).toBeDisabled();
+  await expect(button(page, withoutDelivery)).toBeDisabled();
   await page.route('**/api/v1/auth/me', (r) => r.fulfill({ status: 401 }));
   await page.evaluate(() => {
     const channel = new BroadcastChannel('prism-session');
@@ -309,7 +316,7 @@ test('@R04 @F29 ручной запуск без получателей треб
   for (const node of report.dsl.nodes) node.properties.formats = ['csv'];
   await launch(page);
   await expect(page.getByRole('dialog')).toContainText('Добавьте получателя или выход HTML');
-  await expect(button(page, confirm)).toBeDisabled();
+  await expect(button(page, withoutDelivery)).toBeDisabled();
   expect(requests).toHaveLength(0);
 });
 
@@ -326,15 +333,15 @@ for (const [error, message] of [
         : r.fulfill({ status: 409, json: { error } });
     });
     await launch(page);
-    await button(page, confirm).click();
+    await button(page, withoutDelivery).click();
     const dialog = page.getByRole('dialog');
     await expect(dialog).toContainText(/Очередь заполнена.*через 2 с/);
-    await expect(button(page, confirm)).toBeDisabled();
-    await expect(button(page, confirm)).toBeEnabled();
+    await expect(button(page, withoutDelivery)).toBeDisabled();
+    await expect(button(page, withoutDelivery)).toBeEnabled();
     expect(requests).toHaveLength(1);
-    await button(page, confirm).click();
+    await button(page, withoutDelivery).click();
     await expect(dialog).toContainText(message);
-    await expect(button(page, confirm)).toBeDisabled();
+    await expect(button(page, withoutDelivery)).toBeDisabled();
     expect(requests).toHaveLength(2);
   });
 }
@@ -375,7 +382,7 @@ test('@R04 @F29 проверка сессии во время POST сохран�
     await r.fulfill({ status: 202, json: { run_id: runId, status_url: statusUrl } });
   });
   await launch(page);
-  await button(page, confirm).click();
+  await button(page, withoutDelivery).click();
   await expect.poll(() => requests.length).toBe(1);
   await page.evaluate(() => window.dispatchEvent(new Event('focus')));
   await expect(page.getByRole('dialog')).toHaveCount(0);
@@ -792,7 +799,10 @@ test('@B07 № 109 @G10 только запуск без DSL предупреж�
         report_revision: 4,
         delivery_version: 'v1',
         hidden_disabled_crons: true,
-        recipients: [{ name: 'Отдел', type: 'tg', delivery_issue: { reason: 'unavailable' } }],
+        recipients: [
+          { name: 'Отдел', type: 'tg', delivery_issue: { reason: 'unavailable' } },
+          people[1],
+        ],
       },
     }),
   );
@@ -805,6 +815,7 @@ test('@B07 № 109 @G10 только запуск без DSL предупреж�
   expect(requests[0]!.postDataJSON()).toMatchObject({
     mode: 'manual',
     confirm: true,
+    delivery_version: 'v1',
     report_revision: 4,
   });
 });
@@ -871,10 +882,11 @@ for (const empty of [false, true])
         await expect(dialog).toContainText(/Отдел.*даже при ручном запуске/);
         await expect(dialog).toContainText('Склад');
       }
-      await button(page, confirm).click();
+      await button(page, empty ? withoutDelivery : confirm).click();
       await expect.poll(() => requests.length).toBe(1);
       expect(Object.keys(requests[0]!.postDataJSON()).sort()).toEqual([
         'confirm',
+        'delivery_version',
         'mode',
         'params',
         'report_revision',
@@ -914,4 +926,71 @@ test('@B07 № 109 отзыв просмотра чата скрывает пр�
   await expect(chat).toHaveCount(0);
   await expect(page.getByRole('dialog')).not.toContainText('Бот вышел');
   expect(requests).toHaveLength(0);
+});
+
+for (const empty of [false, true])
+  test('@C09 новое согласие после смены назначения, пустой состав=' + empty, async ({ page }) => {
+    const { report, requests, delivery } = await open(page, true, empty ? [] : undefined);
+    await launch(page);
+    const dialog = page.getByRole('dialog');
+    const submit = button(page, empty ? withoutDelivery : confirm);
+    if (empty) await expect(dialog).toContainText('истории отчёта');
+    await page.route(
+      '**/api/v1' + path + '/runs',
+      (r) => {
+        requests.push(r.request());
+        delivery.delivery_version = 'v2';
+        if (empty) report.dsl.recipients.push('Отдел');
+        return r.fulfill({ status: 409, json: { error: 'delivery_changed' } });
+      },
+      { times: 1 },
+    );
+    await submit.click();
+    await expect(dialog).toContainText('Изменились условия доставки');
+    await expect(submit).toBeDisabled();
+    await button(page, 'Обновить данные').click();
+    await expect(dialog).toContainText('Отдел');
+    await expect(dialog).not.toContainText('Получателей нет');
+    expect(requests).toHaveLength(1);
+    await button(page, confirm).click();
+    await expect(page).toHaveURL('/runs/' + runId);
+    expect(requests.map((r) => r.postDataJSON().delivery_version)).toEqual(['v1', 'v2']);
+    expect(requests[0]!.headers()['idempotency-key']).not.toBe(
+      requests[1]!.headers()['idempotency-key'],
+    );
+  });
+
+test('@C09 все получатели стали недоступны, HTML нет', async ({ page }) => {
+  const { report, requests } = await open(page);
+  for (const node of report.dsl.nodes) node.properties.formats = ['csv'];
+  await launch(page);
+  await page.route(
+    '**/api/v1' + path + '/runs',
+    (r) => {
+      requests.push(r.request());
+      return r.fulfill({ status: 409, json: { error: 'delivery_unavailable' } });
+    },
+    { times: 1 },
+  );
+  await button(page, confirm).click();
+  await expect(page.getByRole('dialog')).toContainText('Все получатели недоступны');
+  await expect(button(page, confirm)).toBeDisabled();
+  await page.route(
+    '**/api/v1' + path + '/delivery-version',
+    (r) =>
+      r.fulfill({
+        json: {
+          report_revision: report.revision,
+          delivery_version: 'v1',
+          recipients: people.map((p) => ({ ...p, delivery_issue: { reason: 'unavailable' } })),
+        },
+      }),
+    { times: 1 },
+  );
+  await button(page, 'Обновить данные').click();
+  await expect(page.getByRole('dialog')).toContainText('Нет выхода HTML');
+  await expect(button(page, confirm)).toBeDisabled();
+  await button(page, 'Обновить данные').click();
+  await expect(button(page, confirm)).toBeEnabled();
+  expect(requests).toHaveLength(1);
 });

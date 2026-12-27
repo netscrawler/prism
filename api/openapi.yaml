@@ -5549,7 +5549,8 @@ paths:
           `destination` выбирает файл (по умолчанию) или личный привязанный Telegram.
           Условие `evaluation` и дедупликация обходятся. Боевое состояние и получатели
           отчёта не затрагиваются.
-        - `manual` доступен editor и admin, требует `confirm: true` и использует все
+        - `manual` доступен editor и admin, требует `confirm: true` и
+          `delivery_version` из GET delivery-version даже для пустого списка. Использует все
           выходы. Тип запуска `manual`. Доставка идёт получателям принятого снимка.
           Применяются `evaluation` и дедупликация как для cron.
 
@@ -5621,7 +5622,8 @@ paths:
             - `production_run_in_progress` — у отчёта уже есть незавершённый боевой запуск.
             - `email_unavailable` — в профиле нет корректного адреса.
             - `recipient_changed` — изменилось подтверждённое назначение.
-            - `delivery_unavailable` — канал личной отправки недоступен.
+            - `delivery_changed` — изменились состав или назначения ручного запуска. Требуется новое подтверждение.
+            - `delivery_unavailable` — канал личной отправки недоступен либо все адресаты недоступны и нет HTML.
             - `telegram_not_linked` — для доставки в личный Telegram нужна привязка.
             - `report_archived` — видимый отчёт находится в архиве.
             - `report_inactive` — видимый отчёт выключен, а режим требует активного отчёта.
@@ -7376,6 +7378,10 @@ components:
       required: [mode, report_revision]
       properties:
         mode: {type: string, enum: [file, email, telegram, test, manual]}
+        delivery_version:
+          type: string
+          minLength: 1
+          description: Непрозрачная версия состава и назначений из GET delivery-version. Только для manual.
         recipient_version:
           type: string
           minLength: 1
@@ -7419,8 +7425,10 @@ components:
         - if:
             properties: {mode: {const: manual}}
           then:
-            required: [confirm]
+            required: [confirm, delivery_version]
             properties: {confirm: {const: true}, export_nodes: false}
+          else:
+            properties: {delivery_version: false}
         - if:
             properties: {mode: {const: test}}
           then:
@@ -8495,6 +8503,7 @@ components:
         - telegram_not_linked
         - email_unavailable
         - recipient_changed
+        - delivery_changed
         - delivery_unavailable
         - nothing_to_deliver
         - secrets_key_unavailable

@@ -91,14 +91,15 @@
   border-bottom: 1px solid var(--rule);
 }
 .catalog th {
-  overflow-wrap: normal;
+  white-space: nowrap;
   background: var(--bg2);
   font-weight: 500;
 }
 .catalog td {
   font-size: 12px;
 }
-.catalog td:nth-child(2) {
+.status {
+  font-size: 12px;
   white-space: nowrap;
 }
 .catalog tbody tr:hover {
@@ -138,11 +139,21 @@
     border-bottom: 1px solid var(--rule);
     padding: 6px 0;
   }
-  .catalog > ul > li a {
+  .heading {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .catalog > ul > li .heading a {
     flex-direction: column;
     align-items: start;
     gap: 2px;
     justify-content: center;
+  }
+  .actions {
+    float: left;
+    margin-right: 12px;
   }
   .catalog summary {
     cursor: pointer;
@@ -165,10 +176,13 @@
 }
 .actions {
   display: flex;
-  align-items: flex-start;
-  flex-wrap: wrap;
-  gap: 0 12px;
+  justify-content: flex-end;
+  gap: 6px;
 }
+.actions a {
+  justify-content: center;
+}
+.actions a,
 .trigger {
   min-width: 30px;
   padding: 0;
