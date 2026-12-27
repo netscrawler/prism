@@ -516,6 +516,28 @@ func TestPostgresAlertRuleHiddenReport(t *testing.T) {
 	path := created.Header().Get(httplib.Location)
 	etag := created.Header().Get(httplib.HeaderETag)
 
+	checkScope := func() {
+		t.Helper()
+
+		detail := f.call(t, http.MethodGet, path, "", "", http.StatusOK)
+
+		var rule alert.Rule
+
+		require.NoError(t, json.Unmarshal(detail.Body.Bytes(), &rule))
+		require.Equal(t, "reports", rule.Scope.Kind)
+		require.ElementsMatch(t, []uuid.UUID{first, second}, rule.Scope.IDs)
+	}
+	checkScope()
+
+	_, err = f.pool.Exec(t.Context(), `
+		with added as (
+			insert into access_groups (id, name, name_norm) values ($1, 'Ops', 'ops') returning id
+		)
+		insert into report_access_groups (report_id, group_id) select $2, id from added
+	`, uuid.New(), first)
+	require.NoError(t, err)
+	checkScope()
+
 	_, err = f.pool.Exec(
 		t.Context(),
 		"update delivery_access set owner_id=null where id=$1",

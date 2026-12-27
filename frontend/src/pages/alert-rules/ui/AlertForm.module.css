@@ -12,6 +12,17 @@
 .choice {
   align-items: center;
 }
+.choice > span {
+  flex: 1 1 150px;
+}
+.choice code {
+  color: var(--second);
+  font-size: 12px;
+}
+.choices + .choices {
+  margin-top: 6px;
+  border-top: 1px solid var(--rule);
+}
 label.check {
   display: flex;
   align-items: center;
@@ -30,6 +41,7 @@ label.check {
 .choices {
   max-height: 200px;
   overflow: auto;
+  padding: 4px;
 }
 @media (max-width: 960px) {
   label.check {

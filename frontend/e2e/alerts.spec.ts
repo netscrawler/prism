@@ -93,10 +93,10 @@ test('@F38 создание, смена охвата, выключение и у
   await page.getByLabel('Включено').check();
   const scope = page.getByLabel(/^Охват/);
   await scope.selectOption('reports');
-  await page.getByLabel('Продажи').check();
+  await page.getByRole('checkbox', { name: /Продажи/ }).check();
   await scope.selectOption('groups');
-  await expect(page.getByLabel('Смена', { exact: true })).not.toBeChecked();
-  await page.getByLabel('Смена', { exact: true }).check();
+  await expect(page.getByRole('checkbox', { name: 'Смена', exact: true })).not.toBeChecked();
+  await page.getByRole('checkbox', { name: 'Смена', exact: true }).check();
   await scope.selectOption('all');
   const target = page.getByLabel(/^Получатель/);
   await target.selectOption(recipient);
@@ -119,6 +119,138 @@ test('@F38 создание, смена охвата, выключение и у
   await dialog.getByRole('button', { name: 'Удалить правило' }).click();
   await expect(page).toHaveURL('/alert-rules');
   expect(removed).toBe(true);
+});
+
+test('@B09 выбор отчётов и групп переживает возврат ко всем отчётам до записи', async ({
+  page,
+}) => {
+  await session(page, 'admin');
+  await directories(page);
+  const stock = id.replace(/2$/, '6');
+  const items = [
+    { id: report, name: 'Sales', title: 'Продажи по регионам', archived: false },
+    { id: stock, name: 'Stock', title: 'Остатки', archived: true },
+  ];
+  await page.route('**/api/v1/reports?*', (r) => r.fulfill({ json: { total: 2, items } }));
+  let current = rule;
+  const writes: unknown[] = [];
+  await page.route(api + '/' + id, (r) => {
+    if (r.request().method() === 'PUT') {
+      writes.push(r.request().postDataJSON());
+      current = { ...rule, ...r.request().postDataJSON(), revision: 2 };
+    }
+    return r.fulfill({ headers, json: current });
+  });
+  await page.goto('/alert-rules/' + id);
+  const scope = page.getByLabel(/^Охват/);
+  const search = page.getByRole('searchbox');
+  const sales = page.getByRole('checkbox', { name: /Продажи по регионам.*Sales/ });
+  const archived = page.getByRole('checkbox', { name: /Stock.*в архиве/ });
+  const team = page.getByRole('checkbox', { name: 'Смена', exact: true });
+  const save = page.getByRole('button', { name: 'Сохранить' });
+  await scope.selectOption('reports');
+  await save.click();
+  await expect(page.getByText('Выберите хотя бы один отчёт.', { exact: true })).toBeVisible();
+  await expect(scope).toHaveValue('reports');
+  for (const query of ['Продажи по регионам', 'sales']) {
+    await search.fill(query);
+    await expect(sales).toBeVisible();
+    await expect(archived).toHaveCount(0);
+  }
+  await sales.check();
+  await expect(page.getByRole('link', { name: /Открыть отчёт.*Sales/ })).toHaveAttribute(
+    'href',
+    '/reports/' + report,
+  );
+  await search.press('Enter');
+  await search.clear();
+  await archived.check();
+  await scope.selectOption('groups');
+  await team.check();
+  await search.fill('Сме');
+  const refresh = page.waitForResponse('**/api/v1/auth/me');
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await refresh;
+  await expect(search).toHaveValue('Сме');
+  await scope.selectOption('all');
+  await expect(save).toBeDisabled();
+  await scope.selectOption('groups');
+  await expect(team).toBeChecked();
+  await scope.selectOption('reports');
+  await expect(sales).toBeChecked();
+  await expect(archived).toBeChecked();
+  await search.fill('нет совпадений');
+  await expect(sales).toHaveCount(0);
+  await expect(page.getByRole('button', { name: /Убрать.*Sales/ })).toBeVisible();
+  await expect(page.getByRole('button', { name: /Убрать.*Stock/ })).toBeVisible();
+  await save.click();
+  await expect(page.getByText('Ревизия 2')).toBeVisible();
+  expect(writes).toEqual([{ ...body, scope: { kind: 'reports', ids: [report, stock] } }]);
+  await scope.selectOption('groups');
+  await expect(team).not.toBeChecked();
+});
+
+test('@B09 принятие версии сервера сбрасывает скрытый выбор', async ({ page }) => {
+  await session(page, 'admin');
+  await directories(page);
+  let conflict = false;
+  await page.route(api + '/' + id, (r) => {
+    if (r.request().method() === 'PUT') {
+      conflict = true;
+      return r.fulfill({ status: 409, json: { error: 'version_conflict' } });
+    }
+    return r.fulfill(
+      conflict
+        ? { headers: { ETag: '"v2"' }, json: { ...rule, revision: 2 } }
+        : { headers, json: rule },
+    );
+  });
+  await page.goto('/alert-rules/' + id);
+  const scope = page.getByLabel(/^Охват/);
+  const sales = page.getByRole('checkbox', { name: /Продажи/ });
+  await scope.selectOption('reports');
+  await sales.check();
+  await scope.selectOption('groups');
+  await page.getByRole('checkbox', { name: 'Смена' }).check();
+  await page.getByRole('button', { name: 'Сохранить' }).click();
+  await page.getByRole('button', { name: 'Принять версию сервера' }).click();
+  await expect(scope).toHaveValue('all');
+  await scope.selectOption('reports');
+  await expect(sales).not.toBeChecked();
+});
+
+test('@B09 отзыв доступа не возвращает имя и ссылку и блокирует отправку UUID', async ({
+  page,
+}) => {
+  await session(page, 'admin');
+  await directories(page);
+  const writes: unknown[] = [];
+  const created = { ...rule, scope: { kind: 'groups', ids: [group] } };
+  await page.route(api, (r) => {
+    writes.push(r.request().postDataJSON().scope);
+    return r.fulfill({ status: 201, headers, json: created });
+  });
+  await page.route(api + '/' + id, (r) => r.fulfill({ headers, json: created }));
+  await page.goto('/alert-rules/new');
+  await page.getByLabel(/^Имя/).fill(body.name);
+  await page.getByLabel('Ошибка', { exact: true }).check();
+  await page.getByLabel(/^Получатель/).selectOption(recipient);
+  const scope = page.getByLabel(/^Охват/);
+  await scope.selectOption('reports');
+  await page.getByRole('checkbox', { name: /Продажи/ }).check();
+  await scope.selectOption('groups');
+  await page.getByRole('checkbox', { name: 'Смена', exact: true }).check();
+  await page.route('**/api/v1/reports?*', (r) => r.fulfill({ json: { total: 0, items: [] } }));
+  await scope.selectOption('reports');
+  await expect(page.getByText(/Недоступный объект/)).toBeVisible();
+  await expect(page.getByText(/Продажи/)).toHaveCount(0);
+  await expect(page.locator('a[href*="' + report + '"]')).toHaveCount(0);
+  const create = page.getByRole('button', { name: 'Создать правило' });
+  await expect(create).toBeDisabled();
+  await scope.selectOption('groups');
+  await create.click();
+  await expect(page).toHaveURL('/alert-rules/' + id);
+  expect(writes).toEqual([created.scope]);
 });
 
 test('@F38 редактор без manage_delivery только читает', async ({ page }) => {
@@ -271,8 +403,30 @@ test('@F38 редактор просматривает все выбранные
   await page.goto('/alert-rules/' + id);
   await page.getByRole('button', { name: 'Далее' }).click();
   await expect(page.getByLabel('Группа 51')).toBeDisabled();
+  await expect(page.getByRole('option', { name: 'Все отчёты' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: /^Убрать/ })).toHaveCount(0);
   await page.getByRole('searchbox').fill('Группа 11');
   await expect(page.getByLabel('Группа 11')).toBeChecked();
+});
+
+test('@B09 выбранные группы видны вне страницы и снимаются с клавиатуры по одной', async ({
+  page,
+}) => {
+  await session(page, 'admin');
+  await directories(page);
+  await manyGroups(page);
+  await page.goto('/alert-rules/new');
+  await page.getByLabel(/^Охват/).selectOption('groups');
+  await page.getByRole('checkbox', { name: 'Группа 1', exact: true }).check();
+  await page.getByRole('button', { name: 'Далее' }).click();
+  const first = page.getByRole('button', { name: 'Убрать Группа 1', exact: true });
+  await expect(first).toBeVisible();
+  await page.getByRole('checkbox', { name: 'Группа 51' }).check();
+  await page.getByRole('searchbox').fill('нет совпадений');
+  await first.press('Enter');
+  await expect(page.getByRole('searchbox')).toBeFocused();
+  await expect(first).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Убрать Группа 51' })).toBeVisible();
 });
 
 test('@F38 удаление последней строки возвращает на предыдущую страницу', async ({ page }) => {

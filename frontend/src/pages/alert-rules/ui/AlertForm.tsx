@@ -1,14 +1,14 @@
 import { DeliveryWarning } from '../../../shared/ui/DeliveryWarning';
 import { useQuery } from '@tanstack/react-query';
-import { Fragment, useState } from 'react';
+import { Fragment, useRef, useState } from 'react';
 import { Link } from 'react-router';
 import { useSessionState } from '../../../entities/session';
-import type { DeliveryIssue, GroupListItem } from '../../../shared/api';
+import type { DeliveryIssue } from '../../../shared/api';
 import { channels } from '../../../shared/recipients';
 import { linkTo } from '../../../shared/routes';
 import styles from '../../../shared/ui/Resource.module.css';
 import form from '../../../shared/ui/ResourceForm.module.css';
-import { recipients, scopeOptions } from '../api/options';
+import { recipients, scopeOptions, type ScopeOption } from '../api/options';
 import { changes, events, type issuesFor, type Values } from '../model/form';
 import css from './AlertForm.module.css';
 
@@ -70,60 +70,108 @@ function toggle<T>(items: T[], value: T) {
   return items.includes(value) ? items.filter((item) => item !== value) : [...items, value];
 }
 
+function optionName({ title, name, archived }: ScopeOption) {
+  return [title, name, archived && '· в архиве'].filter(Boolean).join(' ');
+}
+
+function optionLabel({ title, name, archived }: ScopeOption) {
+  if (title === undefined) return name;
+  return (
+    <>
+      {title} <code>{name}</code>
+      {archived && ' · в архиве'}
+    </>
+  );
+}
+
+function openReport(item: ScopeOption) {
+  return (
+    <Link
+      to={linkTo('/reports/:id', { id: item.id })}
+      aria-label={'Открыть отчёт ' + optionName(item)}
+    >
+      Открыть
+    </Link>
+  );
+}
+
 function Choices({
   items,
   ids,
   reports,
   onSelect,
 }: {
-  items: GroupListItem[];
+  items: ScopeOption[] | undefined;
   ids: string[];
   reports: boolean;
   onSelect?: (ids: string[]) => void;
 }) {
   const [search, setSearch] = useState('');
   const [page, setPage] = useState(0);
-  const filtered = items.filter((item) => item.name.toLowerCase().includes(search.toLowerCase()));
+  const searchField = useRef<HTMLInputElement>(null);
+  if (!items) return <p role="status">Загружаем справочник…</p>;
+  const needle = search.trim().toLowerCase();
+  const selected = new Set(ids);
+  const chosen = items.filter(({ id }) => selected.has(id));
+  const filtered = (onSelect ? items : chosen).filter((item) =>
+    optionName(item).toLowerCase().includes(needle),
+  );
   const size = 50;
   const start = Math.min(page, Math.max(0, Math.ceil(filtered.length / size) - 1)) * size;
   return (
     <div>
-      {items.length > size && (
-        <label>
-          Поиск по имени
-          <input
-            type="search"
-            onKeyDown={(event) => {
-              if (event.key === 'Enter') event.preventDefault();
-            }}
-            value={search}
-            onChange={(e) => {
-              setSearch(e.target.value);
-              setPage(0);
-            }}
-          />
-        </label>
+      <label>
+        {reports ? 'Поиск по заголовку или имени' : 'Поиск по имени'}
+        <input
+          ref={searchField}
+          type="search"
+          onKeyDown={(event) => {
+            if (event.key === 'Enter') event.preventDefault();
+          }}
+          value={search}
+          onChange={(e) => {
+            setSearch(e.target.value);
+            setPage(0);
+          }}
+        />
+      </label>
+      <p>Выбрано {ids.length}.</p>
+      {onSelect && chosen.length > 0 && (
+        <div className={css.choices}>
+          {chosen.map((item) => (
+            <div key={item.id} className={css.choice}>
+              <span>{optionLabel(item)}</span>
+              <button
+                type="button"
+                aria-label={'Убрать ' + optionName(item)}
+                onClick={() => {
+                  onSelect(toggle(ids, item.id));
+                  searchField.current?.focus();
+                }}
+              >
+                Убрать
+              </button>
+              {reports && openReport(item)}
+            </div>
+          ))}
+        </div>
       )}
-      <p>
-        Выбрано {ids.length}. {filtered.length === 0 && 'Нет доступных вариантов.'}
-      </p>
+      {!filtered.length && (
+        <p role="status">{needle ? 'Нет совпадений.' : 'Нет доступных вариантов.'}</p>
+      )}
       <div className={css.choices}>
-        {filtered.slice(start, start + size).map(({ id, name }) => (
-          <div key={id} className={css.choice}>
+        {filtered.slice(start, start + size).map((item) => (
+          <div key={item.id} className={css.choice}>
             <label className={css.check}>
               <input
                 type="checkbox"
-                checked={ids.includes(id)}
+                checked={selected.has(item.id)}
                 disabled={!onSelect}
-                onChange={() => onSelect?.(toggle(ids, id))}
+                onChange={() => onSelect?.(toggle(ids, item.id))}
               />
-              {name}
+              <span>{optionLabel(item)}</span>
             </label>
-            {reports && ids.includes(id) && (
-              <Link to={linkTo('/reports/:id/edit', { id })} aria-label={'Открыть отчёт ' + name}>
-                Открыть
-              </Link>
-            )}
+            {reports && !onSelect && openReport(item)}
           </div>
         ))}
       </div>
@@ -161,16 +209,16 @@ export function AlertForm({
 }: Props) {
   const { version, state, clearFailure } = useSessionState();
   const { kind, ids = [] } = input.scope;
+  const selections = useRef<Record<'reports' | 'groups', string[]>>({ reports: [], groups: [] });
   const denied = state.failure?.path;
   const active = state.status === 'authenticated';
   const admin = active && state.me.role === 'admin';
   const recipientPath = '/api/v1/recipients';
   const scopePath = '/api/v1/' + kind;
-  const options = { gcTime: 0, retry: false };
+  const options = { gcTime: 0, retry: false, refetchOnWindowFocus: true };
   const targets = useQuery({
     ...options,
     queryKey: ['recipients', version, 'alerts'],
-    refetchOnWindowFocus: true,
     queryFn: ({ signal }) => recipients(signal),
     enabled: active && denied !== recipientPath,
   });
@@ -185,8 +233,7 @@ export function AlertForm({
   const chosen = available?.find((row) => row.id === input.recipient);
   const issue = chosen ? chosen.delivery_issue : available && savedIssue;
   const availableIds = new Set(choices?.map((item) => item.id));
-  const selectedIds = new Set(ids);
-  const missing = choices ? ids.filter((id) => !availableIds.has(id)) : [];
+  const missing = choices && !scope.isFetching ? ids.filter((id) => !availableIds.has(id)) : [];
   const disabled =
     blocked ||
     pending ||
@@ -194,7 +241,7 @@ export function AlertForm({
     !available ||
     (kind === 'all' && !admin) ||
     !!(input.recipient && !chosen) ||
-    (kind !== 'all' && (!choices || !!missing.length));
+    (kind !== 'all' && (scope.isFetching || !choices || !!missing.length));
   function field(key: keyof Values) {
     const invalid = issues.some((i) => i.key === key);
     return {
@@ -232,6 +279,11 @@ export function AlertForm({
         </div>
       )
     );
+  }
+  function switchScope(next: typeof kind) {
+    if (kind !== 'all') selections.current[kind] = ids;
+    const scope = next === 'all' ? { kind: next } : { kind: next, ids: selections.current[next] };
+    onChange({ ...input, scope });
   }
   const setIds = (ids: string[]) => onChange({ ...input, scope: { kind, ids } });
   return (
@@ -294,7 +346,7 @@ export function AlertForm({
             disabled={!writable}
             required
             value={kind}
-            onChange={(e) => onChange({ ...input, scope: { kind: e.target.value as typeof kind } })}
+            onChange={(e) => switchScope(e.target.value as typeof kind)}
           >
             {Object.entries(scopes)
               .filter(([key]) => key !== 'all' || admin || kind === 'all')
@@ -316,7 +368,7 @@ export function AlertForm({
             {choices && (
               <Choices
                 key={kind}
-                items={writable ? choices : choices.filter((item) => selectedIds.has(item.id))}
+                items={scope.isFetching ? undefined : choices}
                 ids={ids}
                 reports={kind === 'reports'}
                 onSelect={writable ? setIds : undefined}

@@ -15,10 +15,12 @@ export async function recipients(signal: AbortSignal) {
   return rows.filter((row) => row.type === 'tg' || row.type === 'max' || row.type === 'email');
 }
 
+export type ScopeOption = GroupListItem & { title?: string; archived?: boolean };
+
 export async function scopeOptions(
   kind: 'reports' | 'groups' | 'all',
   signal: AbortSignal,
-): Promise<GroupListItem[]> {
+): Promise<ScopeOption[]> {
   if (kind === 'all') return [];
   if (kind === 'groups') {
     const result = await listGroups({ query: { purpose: 'alert' }, signal });
@@ -32,7 +34,7 @@ export async function scopeOptions(
       );
       return rows
         .filter((row) => ('archived' in row ? row.archived : false) === archived)
-        .map((row) => ({ id: row.id, name: row.name + (archived ? ' · в архиве' : '') }));
+        .map(({ id, name, title }) => ({ id, name, title, archived }));
     }),
   );
   return lists.flat();

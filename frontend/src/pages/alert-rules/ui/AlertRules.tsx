@@ -47,6 +47,7 @@ function Card({ id, writable: allowed }: { id: string; writable: boolean }) {
   const client = useQueryClient();
   const mounted = useRef<HTMLElement>(null);
   const [unknown, setUnknown] = useState<string>();
+  const [formKey, setFormKey] = useState(0);
   const [busy, setBusy] = useState(false);
   const [validate, setValidate] = useState(false);
   const path = '/api/v1/alert-rules';
@@ -147,6 +148,7 @@ function Card({ id, writable: allowed }: { id: string; writable: boolean }) {
         });
       } else {
         setDraft(undefined);
+        setFormKey((key) => key + 1);
         setSaved(result);
         await client.invalidateQueries({ queryKey: detailKey });
       }
@@ -239,6 +241,7 @@ function Card({ id, writable: allowed }: { id: string; writable: boolean }) {
                     setChecking(false);
                     setFailure(undefined);
                     setDraft(undefined);
+                    setFormKey((key) => key + 1);
                   }}
                 >
                   Принять версию сервера
@@ -257,6 +260,7 @@ function Card({ id, writable: allowed }: { id: string; writable: boolean }) {
               </div>
             )}
             <AlertForm
+              key={rule?.actions.edit === false ? 'readonly' : formKey}
               savedIssue={
                 (rule?.recipient ?? '') === input.recipient ? rule?.delivery_issue : undefined
               }
