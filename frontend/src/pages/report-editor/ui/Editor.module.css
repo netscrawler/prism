@@ -78,6 +78,9 @@
   gap: 12px;
   align-items: center;
 }
+.form > .row {
+  align-items: start;
+}
 .settings,
 .settings > section,
 .settings fieldset {
@@ -133,10 +136,6 @@
   font-size: 12px;
   overflow-wrap: anywhere;
 }
-.settings p {
-  font-size: 12px;
-  overflow-wrap: anywhere;
-}
 .form :is(input, select, textarea, button) {
   scroll-margin-block: calc(150px + var(--report-actions-height)) 24px;
 }
@@ -146,6 +145,7 @@
 }
 @media (max-width: 960px) {
   .form label:has(> input[type='checkbox']),
+  .form input:not([type='checkbox']),
   .form select {
     min-height: 44px;
   }
@@ -182,6 +182,8 @@
 }
 .form p {
   color: var(--second);
+  font-size: 12px;
+  overflow-wrap: anywhere;
 }
 .source {
   background: var(--bg1);

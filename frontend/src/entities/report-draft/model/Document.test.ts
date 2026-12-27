@@ -186,3 +186,14 @@ it('держит временную область вне текста и ист
       ?.connectionDraft,
   ).toBeUndefined();
 });
+
+it('@D04 № 145 новый отчёт выключен и не требует настройки рассылки', () => {
+  expect(JSON.parse(newBase().text)).toEqual({
+    schema_version: 2,
+    name: '',
+    title: '',
+    active: false,
+    evaluation: 'true',
+    nodes: [],
+  });
+});

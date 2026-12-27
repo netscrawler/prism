@@ -1,3 +1,5 @@
+import { useQuery } from '@tanstack/react-query';
+import { reportSchema } from '../api/reportSchema';
 import { useDeliveryReview } from './DeliverySettings';
 import {
   Braces,
@@ -28,7 +30,7 @@ import { ReportActions } from '../../../entities/report';
 import { useSessionState } from '../../../entities/session';
 import { linkTo } from '../../../shared/routes';
 import { Confirm } from '../../../shared/ui/Confirm';
-import { reportIssues } from '../model/reportIssues';
+import { reportIssues, reportNameHint } from '../model/reportIssues';
 import { useSave } from '../model/useSave';
 import { SavedRun } from '../../../widgets/saved-run';
 import { Save } from './Save';
@@ -65,6 +67,13 @@ export function Editor({
   const { comment, setComment, saving, checking, check, current, late } = useSave(draft, version);
 
   const preview = usePreview(draft?.base, version, draft?.connectionDraft);
+  const settings = useQuery({
+    queryKey: ['report-schema', version],
+    enabled: view === 'properties',
+    retry: false,
+    gcTime: 0,
+    queryFn: ({ signal }) => reportSchema(signal),
+  });
   const json = view === 'json';
   const [confirm, setConfirm] = useState<'buffer' | 'reset'>();
   const [problem, setProblem] = useState('');
@@ -122,10 +131,12 @@ export function Editor({
   if (!draft || !values) return null;
   const { base, text, buffer, edit } = draft;
   const title = values.title || values.name || 'Новый отчёт';
+  const issues = reportIssues(text, failure?.fields, settings.data?.schema.properties);
   const property = (key: 'name' | 'title', label: string) => {
-    const issue = failure?.fields.find(
+    const issue = issues.find(
       ({ path, field }) => path === '/' + key || path === '/dsl/' + key || field === key,
     );
+    const description = issue?.message ?? (key === 'name' && !base.id ? reportNameHint : undefined);
     return (
       <div>
         <label>
@@ -136,7 +147,7 @@ export function Editor({
             readOnly={pending || archived || (key === 'name' && (!!base.id || saving))}
             value={values[key]}
             aria-invalid={!!issue}
-            aria-describedby={issue ? 'error-' + key : undefined}
+            aria-describedby={description ? 'description-' + key : undefined}
             onBlur={() => {
               group.current = '';
             }}
@@ -150,9 +161,9 @@ export function Editor({
             }}
           />
         </label>
-        {issue && (
-          <p className={styles.error} id={'error-' + key}>
-            {issue.message ?? 'Проверьте значение.'}
+        {description && (
+          <p className={issue ? styles.error : undefined} id={'description-' + key}>
+            {description}
           </p>
         )}
       </div>
@@ -412,9 +423,9 @@ export function Editor({
             </p>
           )}
         </div>
-        {!!failure?.fields.length && (
+        {!!issues.length && (
           <ol className={styles.issues}>
-            {reportIssues(text, failure.fields).map(({ path, label, message }, i) => (
+            {issues.map(({ path, label, message }, i) => (
               <li key={i}>
                 <button onClick={() => reveal(path, message)}>
                   <span>{label}</span>
@@ -470,6 +481,7 @@ export function Editor({
           </div>
           <Suspense fallback={<p role="status">Загружаем свойства…</p>}>
             <Settings
+              contracts={settings}
               creating={!base.id}
               issues={failure?.fields}
               edit={edit}

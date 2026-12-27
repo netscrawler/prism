@@ -82,7 +82,7 @@ export type Action =
 export function newBase(): Base {
   return {
     text: JSON.stringify(
-      { schema_version: 2, name: '', title: '', active: false, nodes: [] },
+      { schema_version: 2, name: '', title: '', active: false, evaluation: 'true', nodes: [] },
       null,
       2,
     ),

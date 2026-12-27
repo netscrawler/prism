@@ -1,17 +1,29 @@
 import { atPointer, parseSource } from '../../../entities/report-draft';
 import { fieldLabel, type FieldError } from '../../../shared/api';
+import { limitHint, type Schema } from './schema';
 import type { ReportValues } from './components';
 
-export function reportIssues(text: string, fields?: FieldError[]) {
+export const reportNameHint =
+  'Введите техническое имя длиной 1–64 символа. Допустимы A–Z, a–z, цифры 0–9, точка, дефис и подчёркивание. Например, sales_2026. Русское название укажите в поле «Заголовок».';
+
+export function reportIssues(
+  text: string,
+  fields?: FieldError[],
+  properties?: Record<string, Schema>,
+) {
   if (!fields?.length) return [];
   const { nodes, parameters }: ReportValues = JSON.parse(text);
   return fields.map((field) => {
     const label = fieldLabel(field, nodes, parameters);
     let message = field.message ?? 'Проверьте значение.';
+    const path = (field.path ?? '').replace(/^\/dsl(?=\/)/, '');
+    if (properties) message = limitHint(properties, path) ?? message;
+    if (field.code === 'invalid_schema' && path === '/name') message = reportNameHint;
     if ((label === 'Документ' || field.code === 'unknown_field') && !message.includes('JSON'))
       message += ' Проверьте поле в JSON.';
     return {
       path: field.path ?? field.field ?? '',
+      field: field.field,
       label,
       message,
     };

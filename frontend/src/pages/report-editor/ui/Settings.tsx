@@ -1,9 +1,10 @@
-import { useQuery } from '@tanstack/react-query';
+import type { UseQueryResult } from '@tanstack/react-query';
 import { applyEdits, modify } from 'jsonc-parser';
 import { useLayoutEffect, useEffect, useMemo, useRef, useState } from 'react';
 import { useSession, useSessionState } from '../../../entities/session';
 import type { FieldError } from '../../../shared/api';
-import { reportSchema } from '../api/reportSchema';
+import { limitHint } from '../model/schema';
+import type { reportSchema } from '../api/reportSchema';
 import { graph } from '../model/graph';
 import { incompatible, type ReportValues } from '../model/components';
 import { Code } from '../../../shared/ui/code-editor/Code';
@@ -25,6 +26,7 @@ type SettingsValues = Omit<ReportValues, 'parameters'> & {
   crons?: string[];
 };
 type Props = {
+  contracts: UseQueryResult<Awaited<ReturnType<typeof reportSchema>>>;
   creating: boolean;
   issues?: FieldError[];
   edit: number;
@@ -42,6 +44,7 @@ const periods: Record<string, string> = {
 };
 
 export default function Settings({
+  contracts: { data, error, refetch },
   creating,
   issues,
   edit,
@@ -51,14 +54,8 @@ export default function Settings({
   onMissing,
   onCommit,
 }: Props) {
-  const { version, clearFailure } = useSessionState();
+  const { clearFailure } = useSessionState();
   const { report_timezone } = useSession();
-  const { data, error, refetch } = useQuery({
-    queryKey: ['report-schema', version],
-    retry: false,
-    gcTime: 0,
-    queryFn: ({ signal }) => reportSchema(signal),
-  });
   const model = useMemo(() => {
     if (!data) return;
     try {
@@ -83,6 +80,7 @@ export default function Settings({
       const control = form.current.querySelector<HTMLElement>('[name="' + CSS.escape(path) + '"]');
       const container = control?.closest<HTMLElement>('label,section,fieldset');
       if (!control || !container || container.hasAttribute('data-error')) continue;
+      if (control.matches('input[type=number][aria-describedby]')) continue;
       const localValidation = control.hasAttribute('aria-invalid');
       container.dataset.error = issue.message ?? 'Проверьте значение.';
       if (!localValidation) control.setAttribute('aria-invalid', 'true');
@@ -128,6 +126,10 @@ export default function Settings({
   const { nodes, report } = model;
   const schema = data.schema.properties!;
   const { uses_period = true, default_period = 'today', parameters = [], evaluation = '' } = report;
+  const htmlOutputs = report.nodes?.filter(({ component, properties }) => {
+    const formats = properties?.formats;
+    return component === 'snk.report' && Array.isArray(formats) && formats.includes('html');
+  });
   const inputs = new Set(
     nodes.filter((n) => n.component === 'snk.report').flatMap((n) => n.inputs),
   );
@@ -164,9 +166,14 @@ export default function Settings({
   function limit(section: 'live' | 'history', key: string, label: string, current?: number) {
     const rule = schema[section]?.properties?.[key];
     const value = current ?? Number(rule?.default);
-    const invalid =
-      !Number.isInteger(value) || value < Number(rule?.minimum) || value > Number(rule?.maximum);
     const path = section + '/' + key;
+    const invalid =
+      issues?.some(
+        (issue) => (issue.path ?? issue.field)?.replace(/^(?:\/dsl)?\/?/, '') === path,
+      ) ||
+      !Number.isInteger(value) ||
+      value < Number(rule?.minimum) ||
+      value > Number(rule?.maximum);
     return (
       <div>
         <label>
@@ -179,6 +186,7 @@ export default function Settings({
             max={rule?.maximum}
             value={cleared === path && current === undefined ? '' : value}
             aria-invalid={invalid}
+            aria-describedby={key + '-range'}
             onChange={(e) => {
               const empty = e.target.value === '';
               setCleared(empty ? path : '');
@@ -187,11 +195,9 @@ export default function Settings({
             }}
           />
         </label>
-        {invalid && (
-          <p className={styles.error}>
-            Укажите целое число от {rule?.minimum} до {rule?.maximum}.
-          </p>
-        )}
+        <p id={key + '-range'} className={invalid ? styles.error : undefined}>
+          {limitHint(schema, '/' + path)}
+        </p>
       </div>
     );
   }
@@ -258,7 +264,9 @@ export default function Settings({
           onChange={(value) => change('evaluation', value, true)}
         />
         <p>
-          В report доступны итоговые таблицы, в params — параметры. При false доставка пропускается.
+          Для отчёта без рассылки оставьте получателей пустыми. Значение true разрешает доставку без
+          дополнительного условия, false пропускает её. В report доступны итоговые таблицы, в params
+          — параметры.
         </p>
         {toggle('dedup', 'Пропускать повторную доставку', report.dedup)}
         <p>
@@ -274,6 +282,18 @@ export default function Settings({
       </section>
       <section>
         <h3>Живой режим и история</h3>
+        <p>
+          {htmlOutputs?.length ? (
+            <span>
+              Выходы с HTML — <code>{htmlOutputs.map((node) => node.id).join(', ')}</code>.{' '}
+            </span>
+          ) : (
+            'Без HTML вкладка «Сейчас» не появится. На вкладке «Макет» добавьте HTML в форматы выхода. '
+          )}
+          {!report.live?.enabled && 'Для «Сейчас» включите живой режим. '}
+          Для просмотра «Сейчас» нужны активный отчёт и право запуска. Однократный просмотр по
+          макету работает и без HTML.
+        </p>
         <div className={styles.row}>
           {toggle('live/enabled', 'Живой режим', report.live?.enabled)}
           {limit('live', 'cache_ttl_minutes', 'Срок кэша, мин', report.live?.cache_ttl_minutes)}
@@ -281,8 +301,13 @@ export default function Settings({
           {limit('history', 'max_versions', 'Максимум версий', report.history?.max_versions)}
         </div>
         <p>
-          Очистка удаляет старые HTML-версии при превышении любого из двух ограничений. Ссылки на
-          удалённые версии перестанут работать.
+          Пока срок кэша не истёк, «Сейчас» может повторно показать результат для тех же параметров
+          и периода.
+        </p>
+        <p>
+          История хранит HTML-версии каждого выхода после рассылок. Просмотр не добавляет версий.
+          При превышении любого из двух ограничений старые версии удаляются, ссылки на них перестают
+          работать.
         </p>
       </section>
     </fieldset>

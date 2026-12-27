@@ -480,7 +480,7 @@ test('@C01 № 154 @R01 каталог сохраняет текущий док�
     .getByRole('navigation', { name: 'Навигация кабинета' })
     .getByRole('link', { name: 'Отчёты', exact: true })
     .click();
-  const edit = page.getByText('Редактировать', { exact: true });
+  const edit = page.getByRole('link', { name: 'Редактировать Sales', exact: true });
   await expect(edit).toBeVisible();
   const check = page.waitForResponse('**/api/v1/auth/me');
   await edit.click();
@@ -699,4 +699,33 @@ test('@G05 № 025 при создании и правке основные ко
     await page.keyboard.press('Tab');
     await expect(bar.getByRole('button', { name: 'Применить' })).toBeFocused();
   }
+});
+
+test('@D04 № 145 русское название остаётся в заголовке после исправления имени', async ({
+  page,
+}) => {
+  await page.route('**/reports/validate', (r) =>
+    r.fulfill({
+      status: 422,
+      json: { fields: [{ path: '/dsl/name', code: 'invalid_schema', message: 'private_secret' }] },
+    }),
+  );
+  await page.goto('/reports/new');
+  const name = page.getByLabel('Имя', { exact: true });
+  const title = page.getByLabel('Заголовок', { exact: true });
+  await expect(name).toHaveAccessibleDescription(/1–64.*sales_2026/);
+  await expect(name).toHaveAccessibleDescription(/Заголовок/);
+  await name.fill('Новый отчёт');
+  await title.fill('Новый отчёт');
+  await page.getByRole('button', { name: 'Проверить', exact: true }).click();
+  const issue = page.locator('ol button');
+  await expect(issue).toContainText(/1–64.*sales_2026/);
+  await expect(page.locator('body')).not.toContainText('private_secret');
+  await name.fill('sales_2026');
+  await expect(issue).toHaveCount(0);
+  await expect(title).toHaveValue('Новый отчёт');
+  await page.getByRole('button', { name: 'Свойства', exact: true }).click();
+  await expect(page.getByLabel('Условие доставки (CEL)', { exact: true })).toHaveValue('true');
+  await expect(page.getByText(/без рассылки/i)).toBeVisible();
+  await expect(page.getByLabel('Активен', { exact: true })).not.toBeChecked();
 });

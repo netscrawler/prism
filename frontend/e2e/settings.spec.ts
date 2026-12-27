@@ -1,6 +1,6 @@
 import { ownerRights } from './report-rights';
 import { expect, test, type Page } from '@playwright/test';
-import { contracts } from './contracts';
+import { contracts, schema } from './contracts';
 
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
 const field = (page: Page, name: string) => page.getByLabel(name, { exact: true });
@@ -33,8 +33,11 @@ const report = {
   'x-ui': { opaque: true },
 };
 
-async function open(page: Page, overrides = {}, archived = false) {
+async function open(page: Page, overrides = {}, archived = false, customSchema?: typeof schema) {
   await contracts(page);
+  if (customSchema) {
+    await page.route('**/api/v1/schema/report', (r) => r.fulfill({ json: customSchema }));
+  }
   await page.route('**/api/v1/auth/me', (r) =>
     r.fulfill({
       json: {
@@ -371,10 +374,10 @@ test('@F22 исправление срока кэша сбрасывает се�
   const ttl = field(page, 'Срок кэша, мин');
   await ttl.fill('0');
   await button(page, 'Проверить').click();
-  await expect(ttl).toHaveAccessibleDescription('Введите от 1 до 1 440 минут.');
+  await expect(ttl).toHaveAccessibleDescription(/от 1 до 1 440 минут/i);
   await ttl.fill('1');
   await expect(ttl).toHaveAttribute('aria-invalid', 'false');
-  await expect(ttl).toHaveAccessibleDescription('');
+  await expect(ttl).toHaveAccessibleDescription(/от 1 до 1 440 минут/i);
 });
 
 test('@F36 возврат из карточки обновляет варианты, сохраняет заголовок и выбор', async ({
@@ -515,4 +518,160 @@ test('@B07 № 109 ограничения у выбранных имён обн�
     recipients,
     crons,
   });
+});
+
+test('@D04 № 145 редактор не подставляет true в условие автора или ручной JSON', async ({
+  page,
+}) => {
+  await page.route(validate, (r) =>
+    r.fulfill({ status: 422, json: { fields: [{ path: '/evaluation', code: 'invalid_schema' }] } }),
+  );
+  await open(page, { evaluation: 'false' });
+  const cel = field(page, 'Условие доставки (CEL)');
+  await expect(cel).toHaveValue('false');
+  await cel.clear();
+  for (const value of ['', undefined]) {
+    if (value === undefined) {
+      await button(page, 'JSON').click();
+      await field(page, 'JSON отчёта').fill(JSON.stringify({ ...report, evaluation: undefined }));
+      await button(page, 'Применить').click();
+      await button(page, 'Свойства').click();
+    }
+    await expect(cel).toHaveValue('');
+    const request = page.waitForRequest(validate);
+    await button(page, 'Проверить').click();
+    expect((await request).postDataJSON().dsl.evaluation).toBe(value);
+    await expect(page.locator('ol button')).toContainText('Условие доставки');
+  }
+});
+
+test('@D04 № 110 у Shift вкладка «Сейчас» зависит от текущих HTML-выходов и режима', async ({
+  page,
+}) => {
+  const sink = (id: string, ...formats: string[]) => ({
+    id,
+    component: 'snk.report',
+    inputs: ['raw'],
+    properties: { formats },
+  });
+  const shift = { ...report, name: 'Shift', nodes: [report.nodes[0], sink('daily_html', 'text')] };
+  await open(page, shift);
+  const section = page
+    .locator('section')
+    .filter({ has: page.getByRole('heading', { name: 'Живой режим и история' }) })
+    .last();
+  const live = field(page, 'Живой режим');
+  await live.check();
+  await expect(section).toContainText(/«Сейчас».*не появится/);
+  await expect(section).toContainText(/добав.*HTML/i);
+  await expect(section).toContainText(/однократн.*просмотр/i);
+  await expect(section).toContainText(/параметр.*период/i);
+  await expect(section).toContainText(/рассыл/i);
+  await expect(button(page, 'Сохранить')).toBeEnabled();
+  const outputs = ['daily_html', 'monthly_html'];
+  for (const ids of [['daily_html'], outputs, ['monthly_html'], []]) {
+    await button(page, 'JSON').click();
+    const nodes = [
+      report.nodes[0],
+      ...outputs.map((id) => sink(id, ids.includes(id) ? 'html' : 'text')),
+    ];
+    await field(page, 'JSON отчёта').fill(
+      JSON.stringify({ ...shift, live: { enabled: true }, nodes }),
+    );
+    await button(page, 'Применить').click();
+    await button(page, 'Свойства').click();
+    for (const id of outputs) {
+      if (ids.includes(id)) await expect(section).toContainText(id);
+      else await expect(section).not.toContainText(id);
+    }
+    if (ids.length === 2) {
+      await live.uncheck();
+      await expect(section).toContainText(/включ.*живой режим/i);
+      await live.check();
+    }
+  }
+  await expect(section).toContainText(/«Сейчас».*не появится/);
+});
+
+const limits = [
+  ['Срок кэша, мин', '/live/cache_ttl_minutes', 1440, /от 1 до 1 440 минут/i],
+  ['Хранить дней', '/history/days', 3650, /от 1 до 3 650 дней/i],
+  ['Максимум версий', '/history/max_versions', 10000, /от 1 до 10 000 версий/i],
+] as const;
+
+test('@D04 № 111 диапазоны видны до ввода, обе границы включены', async ({ page }) => {
+  await open(page);
+  for (const [label, , max, range] of limits) {
+    const input = field(page, label);
+    await expect(input).toHaveAccessibleDescription(range);
+    for (const value of [1, max, max + 1]) {
+      await input.fill(String(value));
+      await expect(input).toHaveAttribute('aria-invalid', String(value > max));
+      await expect(input).toHaveAccessibleDescription(range);
+    }
+  }
+});
+
+test('@D04 @G01 № 111 три ошибки, частичное исправление и поздний ответ', async ({ page }) => {
+  await open(page);
+  const fields = limits.map(([, path]) => ({
+    path,
+    code: 'invalid_schema',
+    message: 'private_secret',
+  }));
+  const failure = { status: 422, json: { fields } };
+  await page.route(validate, (r) => r.fulfill(failure));
+  const ttl = field(page, limits[0][0]);
+  await ttl.fill('-2');
+  await field(page, limits[1][0]).fill('0');
+  await field(page, limits[2][0]).fill('0');
+  await button(page, 'Проверить').click();
+  const issues = page.locator('ol button');
+  await expect(issues).toHaveCount(3);
+  for (const [label, , , range] of limits) {
+    await expect(issues.filter({ hasText: range })).toHaveCount(1);
+    await expect(field(page, label)).toHaveAccessibleDescription(range);
+  }
+  await expect(page.locator('body')).not.toContainText('private_secret');
+  await ttl.fill('1');
+  await expect(issues).toHaveCount(2);
+  await expect(issues.filter({ hasText: limits[0][3] })).toHaveCount(0);
+  await ttl.fill('-2');
+  let finish!: () => void;
+  const wait = new Promise<void>((resolve) => {
+    finish = resolve;
+  });
+  await page.route(validate, async (r) => {
+    await wait;
+    await r.fulfill(failure);
+  });
+  const request = page.waitForRequest(validate);
+  await button(page, 'Проверить').click();
+  await request;
+  await ttl.fill('1');
+  finish();
+  await expect(button(page, 'Проверить')).toBeEnabled();
+  await expect(ttl).toHaveAttribute('aria-invalid', 'false');
+  await expect(issues.filter({ hasText: limits[0][3] })).toHaveCount(0);
+});
+
+test('@D04 № 111 изменённая схема задаёт пределы поля и ошибки', async ({ page }) => {
+  const custom = structuredClone(schema);
+  const { live } = custom.properties as { live: { properties: { cache_ttl_minutes: object } } };
+  Object.assign(live.properties.cache_ttl_minutes, { minimum: 2, maximum: 60 });
+  await open(page, {}, false, custom);
+  await page.route(validate, (r) =>
+    r.fulfill({
+      status: 422,
+      json: { fields: [{ path: '/live/cache_ttl_minutes', code: 'invalid_schema' }] },
+    }),
+  );
+  const ttl = field(page, 'Срок кэша, мин');
+  await expect(ttl).toHaveAccessibleDescription(/от 2 до 60 минут/i);
+  await ttl.fill('1');
+  await expect(ttl).toHaveAttribute('aria-invalid', 'true');
+  await button(page, 'Проверить').click();
+  await expect(page.locator('ol button')).toContainText(/от 2 до 60 минут/i);
+  await expect(ttl).toHaveAccessibleDescription(/от 2 до 60 минут/i);
+  await expect(page.locator('body')).not.toContainText('1 440 минут');
 });
