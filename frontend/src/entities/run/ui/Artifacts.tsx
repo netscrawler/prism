@@ -22,6 +22,14 @@ export function validArtifact(id: string, file: RunArtifact) {
 }
 
 export function Artifacts({ run, refresh }: { run: RunJournalDetail; refresh: Refresh }) {
+  if (!run.artifacts.length)
+    return (
+      <p>
+        {'artifacts_expired' in run && run.artifacts_expired
+          ? 'Срок хранения файлов истёк.'
+          : 'Нет доступных файлов.'}
+      </p>
+    );
   return (
     <section className={styles.files}>
       <h3>Файлы</h3>
@@ -41,6 +49,7 @@ function Artifact({ id, file, refresh }: { id: string; file: RunArtifact; refres
   const expires = Date.parse(file.expires_at);
   const [expired, setExpired] = useState(() => Date.now() >= expires);
   const valid = validArtifact(id, file);
+  const page = file.format === 'png' && /_p(\d+)\.png$/.exec(file.name)?.[1];
   useLayoutEffect(() => {
     const timer = setTimeout(() => setExpired(true), expires - Date.now());
     return () => {
@@ -88,8 +97,8 @@ function Artifact({ id, file, refresh }: { id: string; file: RunArtifact; refres
         <div>
           <strong>{file.name}</strong>
           <p>
-            Выход <code>{file.export_node}</code> · {file.format.toUpperCase()} ·{' '}
-            {file.size_bytes.toLocaleString('ru-RU')} байт
+            Выход <code>{file.export_node}</code> · {file.format.toUpperCase()}
+            {page && ' · страница ' + Number(page)} · {file.size_bytes.toLocaleString('ru-RU')} байт
           </p>
         </div>
         <span>До {runDate(file.expires_at)}</span>
@@ -102,7 +111,7 @@ function Artifact({ id, file, refresh }: { id: string; file: RunArtifact; refres
           error?.status !== 404 && (
             <button
               type="button"
-              aria-label={'Скачать ' + file.name}
+              aria-label={'Скачать ' + file.name + ' · выход ' + file.export_node}
               disabled={busy}
               onClick={() => void save()}
             >

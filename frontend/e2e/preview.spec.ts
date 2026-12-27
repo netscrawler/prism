@@ -168,7 +168,7 @@ test('@R05 Тест нового документа скрывает чужие 
   });
   await button(page, 'Тестовый запуск').click();
   await expect(page.getByRole('dialog')).toContainText('Результат недоступен.');
-  await expect(button(page, 'Скачать')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: /^Скачать/ })).toHaveCount(0);
   expect(reads).toBe(0);
   await button(page, 'К редактору').click();
   owner = 'editor';
@@ -176,8 +176,7 @@ test('@R05 Тест нового документа скрывает чужие 
   await expect(
     page.frameLocator('iframe').frameLocator('iframe').getByText('Приватный расчёт'),
   ).toBeVisible();
-  await button(page, 'Скачать').click();
-  await expect(button(page, 'Скачать private.html')).toBeVisible();
+  await expect(button(page, 'Скачать private.html · выход a')).toBeVisible();
   await page.route('**/api/v1/auth/me', (r) => r.fulfill({ status: 401 }));
   await page.evaluate(() => window.dispatchEvent(new Event('focus')));
   await expect(button(page, 'Войти')).toBeVisible();

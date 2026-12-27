@@ -9766,7 +9766,7 @@ export type GetRunArtifactError = GetRunArtifactErrors[keyof GetRunArtifactError
 
 export type GetRunArtifactResponses = {
     /**
-     * Файл с Content-Type сохранённого формата. Для preview файл application/json соответствует схеме [PreviewArtifact](#/components/schemas/PreviewArtifact).
+     * Файл с Content-Type сохранённого формата. Имя в Content-Disposition совпадает с RunArtifact.name. При совпадении имён разных выходов в имя включается ID выхода. Для preview файл application/json соответствует схеме [PreviewArtifact](#/components/schemas/PreviewArtifact).
      */
     200: Blob | File;
 };

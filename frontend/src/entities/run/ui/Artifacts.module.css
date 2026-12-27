@@ -24,6 +24,7 @@
   gap: 6px 16px;
 }
 .file > div {
+  overflow-wrap: anywhere;
   flex: 1 1 220px;
   min-width: 0;
 }

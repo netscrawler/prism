@@ -15,12 +15,23 @@ import styles from './DraftTest.module.css';
 type Failure = ReturnType<typeof readError> & { canRetry?: boolean };
 function snapshot({ base, text }: Draft) {
   const form = parameters(text).previewInputs();
-  const nodes: unknown = JSON.parse(text).nodes;
+  const { nodes, title }: { nodes: unknown; title: unknown } = JSON.parse(text);
   const outputs = !Array.isArray(nodes)
     ? []
-    : nodes.flatMap((n) =>
-        n?.component === 'snk.report' && typeof n.id === 'string' ? [n.id] : [],
-      );
+    : nodes.flatMap((n) => {
+        if (n?.component !== 'snk.report' || typeof n.id !== 'string') return [];
+        const { title: name, formats } = n.properties ?? {};
+        const label = typeof name === 'string' && name ? name : title;
+        return [
+          {
+            id: n.id,
+            title: typeof label === 'string' ? label : '',
+            formats: Array.isArray(formats)
+              ? formats.filter((f) => typeof f === 'string').join(', ')
+              : '',
+          },
+        ];
+      });
   const needsInput = outputs.length > 1 || !!form?.presets || !!form?.fields.length;
   return { base, text, form, outputs, needsInput };
 }
@@ -141,7 +152,7 @@ export function DraftTest({ draft, disabled }: { draft: Draft; disabled: boolean
     const previous = !!client.getQueryData(receipt);
     setUnknown(previous);
     setTest(next);
-    select(next.outputs);
+    select(next.outputs.map((output) => output.id));
     setInput(null);
     remember(undefined);
     setError(undefined);
@@ -198,7 +209,7 @@ export function DraftTest({ draft, disabled }: { draft: Draft; disabled: boolean
                 {test.outputs.length > 1 && (
                   <fieldset className={styles.outputs}>
                     <legend>Выходы</legend>
-                    {test.outputs.map((node, i) => (
+                    {test.outputs.map(({ id: node, title, formats }, i) => (
                       <label key={i}>
                         <input
                           type="checkbox"
@@ -211,7 +222,7 @@ export function DraftTest({ draft, disabled }: { draft: Draft; disabled: boolean
                             )
                           }
                         />
-                        {node}
+                        {[title, node, formats].filter(Boolean).join(' · ')}
                       </label>
                     ))}
                   </fieldset>

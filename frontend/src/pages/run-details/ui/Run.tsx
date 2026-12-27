@@ -53,6 +53,10 @@ export function Run({ id }: { id: string }) {
   const context = run && runContext(run);
   const draft = details?.document_source === 'draft';
   const own = !full || details?.actor_id === me.id;
+  const showFiles =
+    details &&
+    (details.mode === 'file' || details.mode === 'test') &&
+    !['queued', 'running'].includes(details.state);
   const [missing, setMissing] = useState<{ message: string; requestId?: string | null }>();
   const refresh = () => {
     setMissing(undefined);
@@ -149,18 +153,8 @@ export function Run({ id }: { id: string }) {
             <Deliveries deliveries={details.deliveries} />
           )}
           {details?.mode === 'file' && !own && <p>Файлы доступны только автору запуска.</p>}
-          {details?.mode === 'file' &&
-            own &&
-            !details.artifacts.length &&
-            !['queued', 'running'].includes(details.state) && (
-              <p>
-                {details.artifacts_expired
-                  ? 'Срок хранения файлов истёк.'
-                  : 'Нет доступных файлов.'}
-              </p>
-            )}
           {missing && <p role="alert">{missing.message}</p>}
-          {own && run.artifacts.length > 0 && (
+          {own && (run.artifacts.length > 0 || showFiles) && (
             <Artifacts
               run={run}
               refresh={(issue) => {

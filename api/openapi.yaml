@@ -6136,7 +6136,9 @@ paths:
       responses:
         "200":
           description: >-
-            Файл с Content-Type сохранённого формата. Для preview файл application/json
+            Файл с Content-Type сохранённого формата. Имя в Content-Disposition совпадает
+            с RunArtifact.name. При совпадении имён разных выходов в имя включается ID выхода.
+            Для preview файл application/json
             соответствует схеме [PreviewArtifact](#/components/schemas/PreviewArtifact).
           x-preview-schema:
             $ref: "#/components/schemas/PreviewArtifact"

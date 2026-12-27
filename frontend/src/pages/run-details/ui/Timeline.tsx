@@ -47,6 +47,10 @@ export function Timeline({ run }: { run: RunFullDetail }) {
     run.nodes.find((n) => n.state === 'warned' || n.state === 'cancelled') ??
     run.nodes[0];
   if (!current) return null;
+  const published = run.artifacts.filter(
+    (file) => current.component === 'snk.report' && file.export_node === current.node_id,
+  );
+  const files = published.length ? published : current.artifacts;
   let first = Infinity;
   let last = -Infinity;
   for (const node of run.nodes) {
@@ -163,9 +167,9 @@ export function Timeline({ run }: { run: RunFullDetail }) {
             {t.name} · строк {t.rows.toLocaleString('ru-RU')}
           </span>
         ))}
-        {current.artifacts?.map((a, i) => (
+        {files?.map((a, i) => (
           <span key={i}>
-            {a.name} · {a.size.toLocaleString('ru-RU')} Б
+            {a.name} · {('size_bytes' in a ? a.size_bytes : a.size).toLocaleString('ru-RU')} Б
           </span>
         ))}
         {current.code && <code>{current.code}</code>}

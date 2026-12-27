@@ -24,7 +24,9 @@ dialog.test {
 .tools select {
   max-width: 100%;
 }
-.tools button {
+.tools a {
+  display: inline-flex;
+  align-items: center;
   margin-left: auto;
 }
 .test .outputs input {
@@ -35,10 +37,12 @@ dialog.test {
   accent-color: var(--orange);
 }
 .outputs label {
+  overflow-wrap: anywhere;
   min-height: 30px;
 }
 @media (max-width: 960px) {
   .outputs label,
+  .tools a,
   .tools select {
     min-height: 44px;
   }

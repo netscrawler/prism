@@ -521,7 +521,94 @@ test('@R05 Параметры, подмножество выходов и точ
   });
 });
 
-test('@R05 Выходы, скачивание, недоступный HTML и следующий тест из того же редактора', async ({
+test('@C04 № 149, 142 семь файлов выбранного выхода Orders в тесте и журнале', async ({ page }) => {
+  const { report } = await open(page, false);
+  const formats = ['html', 'csv', 'text', 'xlsx', 'pdf', 'png'];
+  report.dsl.name = 'Orders';
+  for (const node of report.dsl.nodes) {
+    node.properties = { title: node.id === 'north' ? 'Сводка' : 'Детали', formats };
+  }
+  const tests: Request[] = [];
+  await page.route('**/api/v1/runs/test', (r) => {
+    tests.push(r.request());
+    return r.fulfill({ status: 202, json: { run_id: runId, status_url: statusUrl } });
+  });
+  const artifacts = ['.html', '.csv', '.txt', '.xlsx', '.pdf', '_p02.png', '_p01.png'].map(
+    (suffix, index) => {
+      const file = '00000000-0000-4000-8000-00000000001' + index;
+      return {
+        id: file,
+        export_node: 'north',
+        name: 'north-Orders' + suffix,
+        format: formats[index] ?? 'png',
+        size_bytes: 64,
+        expires_at: new Date(Date.now() + 3600000),
+        download_url: statusUrl + '/artifacts/' + file,
+      };
+    },
+  );
+  await page.route('**' + statusUrl, (r) =>
+    r.fulfill({
+      json: {
+        id: runId,
+        actor_id: 'editor',
+        report_id: id,
+        type: 'test',
+        mode: 'test',
+        state: 'succeeded',
+        nodes: [
+          {
+            node_id: 'north',
+            component: 'snk.report',
+            state: 'succeeded',
+            duration_ms: 20,
+            artifacts: [{ name: 'Orders.html', size: 64 }],
+          },
+        ],
+        deliveries: [],
+        created_at: new Date(),
+        artifacts,
+      },
+    }),
+  );
+  await page.route('**' + artifacts[0]!.download_url, (r) =>
+    r.fulfill({ contentType: 'text/html', body: '<p>Сводка заказов</p>' }),
+  );
+  await page.goto(path + '/edit');
+  await button(page, 'Тестовый запуск').click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog.getByLabel('Сводка · north · ' + formats.join(', '))).toBeChecked();
+  await dialog.getByLabel('Детали · south · ' + formats.join(', ')).uncheck();
+  await button(page, 'Запустить тест').click();
+  await expect(
+    dialog.frameLocator('iframe').frameLocator('iframe').getByText('Сводка заказов'),
+  ).toBeVisible();
+  expect(tests[0]!.postDataJSON().export_nodes).toEqual(['north']);
+
+  async function checkFiles() {
+    await expect(page.getByRole('button', { name: /^Скачать / })).toHaveCount(7);
+    for (const file of artifacts) {
+      const row = page.getByRole('listitem').filter({ hasText: file.name });
+      await expect(row).toContainText('Выход north · ' + file.format.toUpperCase());
+      if (file.format === 'png')
+        await expect(row).toContainText('страница ' + (file.name.includes('p01') ? 1 : 2));
+    }
+  }
+  await checkFiles();
+  await dialog.getByRole('link', { name: 'Открыть запуск' }).click();
+  await expect(page).toHaveURL('/runs/' + runId);
+  await checkFiles();
+  await expect(page.getByRole('region', { name: 'Выполнение узлов' })).toContainText(
+    'north-Orders.html',
+  );
+  artifacts.length = 0;
+  await button(page, 'Обновить').click();
+  await expect(page.getByText('Нет доступных файлов.')).toBeVisible();
+  await expect(page.getByRole('button', { name: /^Скачать/ })).toHaveCount(0);
+  expect(tests).toHaveLength(1);
+});
+
+test('@C04 № 150 @R05 Выходы, скачивание, недоступный HTML и следующий тест из того же редактора', async ({
   page,
 }) => {
   const { requests } = await open(page, false);
@@ -535,7 +622,7 @@ test('@R05 Выходы, скачивание, недоступный HTML и с
   const files = ['north', 'south'].map((node, i) => ({
     id: i ? id : runId,
     export_node: node,
-    name: node + '.html',
+    name: node + '-ReviewDraft.html',
     format: 'html',
     size_bytes: 55,
     expires_at: new Date(Date.now() + 3600000).toISOString(),
@@ -570,7 +657,11 @@ test('@R05 Выходы, скачивание, недоступный HTML и с
     await page.route('**' + file.download_url, (r) =>
       missing === file.export_node
         ? r.fulfill({ status: 410, json: { error: 'result_unavailable' } })
-        : r.fulfill({ contentType: 'text/html', body: '<p>' + file.export_node + '</p>' }),
+        : r.fulfill({
+            contentType: 'text/html',
+            headers: { 'Content-Disposition': 'attachment; filename=' + file.name },
+            body: '<p>' + file.export_node + '</p>',
+          }),
     );
   await page.goto(path + '/edit');
   const title = page.getByLabel('Заголовок', { exact: true });
@@ -587,30 +678,32 @@ test('@R05 Выходы, скачивание, недоступный HTML и с
   await expect(dialog).toContainText('Частично');
   await expect(dialog).toContainText('bad · Ошибка');
   await expect(frame.getByText('north')).toBeVisible();
-  await dialog.getByLabel('Выход').selectOption(id);
+  const output = dialog.getByRole('combobox', { name: 'Выход' });
+  await output.selectOption(id);
   await expect(frame.getByText('south')).toBeVisible();
-  await button(page, 'Скачать').click();
-  const download = page.waitForEvent('download');
-  await button(page, 'Скачать north.html').click();
-  expect((await download).suggestedFilename()).toBe('north.html');
+  for (const file of files) {
+    const download = page.waitForEvent('download');
+    await button(page, 'Скачать ' + file.name + ' · выход ' + file.export_node).click();
+    expect((await download).suggestedFilename()).toBe(file.name);
+  }
   expect(count).toBe(1);
   missing = 'north';
-  await dialog.getByLabel('Выход').selectOption(runId);
+  await output.selectOption(runId);
   await expect(dialog).toContainText('Файл результата недоступен.');
   await expect(frame.getByText('south')).toBeVisible();
-  await expect(button(page, 'Скачать north.html')).toHaveCount(0);
+  await expect(button(page, 'Скачать north-ReviewDraft.html · выход north')).toHaveCount(0);
   await page.route(
     '**' + files[1]!.download_url,
     (route) => route.fulfill({ status: 409, json: { error: 'result_not_ready' } }),
     { times: 1 },
   );
   const refresh = page.waitForRequest('**' + statusUrl);
-  await button(page, 'Скачать south.html').click();
+  await button(page, 'Скачать south-ReviewDraft.html · выход south').click();
   expect((await refresh).method()).toBe('GET');
   missing = 'south';
-  await button(page, 'Скачать south.html').click();
+  await button(page, 'Скачать south-ReviewDraft.html · выход south').click();
   await expect(dialog.locator('iframe')).toHaveCount(0);
-  await expect(button(page, 'Скачать south.html')).toHaveCount(0);
+  await expect(button(page, 'Скачать south-ReviewDraft.html · выход south')).toHaveCount(0);
   expect(count).toBe(1);
   await button(page, 'К редактору').click();
   await expect(title).toHaveValue('Несохранённый');
@@ -623,7 +716,7 @@ test('@R05 Выходы, скачивание, недоступный HTML и с
   expect((await reread).method()).toBe('GET');
   await expect(dialog).toContainText('Выполняется');
   await expect(dialog.locator('iframe')).toHaveCount(0);
-  await expect(button(page, 'Скачать')).toHaveCount(0);
+  await expect(dialog.getByRole('button', { name: /Скачать/ })).toHaveCount(0);
   state = 'failed';
   await expect(dialog.getByRole('status')).toHaveText('Ошибка');
   expect(count).toBe(2);

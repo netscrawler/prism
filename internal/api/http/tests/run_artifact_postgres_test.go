@@ -500,3 +500,59 @@ func TestPostgresDraftExecution(t *testing.T) {
 		and not exists(select from dedup_state)`).Scan(&isolated))
 	require.True(t, isolated)
 }
+
+func TestPostgresArtifactOutputNames(t *testing.T) {
+	f := newWebRunFixture(t, 1)
+	author, owner := f.account(t, auth.RoleEditor)
+	_, other := f.account(t, auth.RoleAdmin)
+	id := uuid.New()
+	execArtifactSQL(
+		t,
+		f,
+		"insert into runs(id,kind,state,author_id) values ($1,'test','succeeded',$2)",
+		id,
+		author,
+	)
+
+	files := make([]pipeline.Artifact, 0, 2)
+
+	for _, node := range []string{"short", "snk_report"} {
+		files = append(files, pipeline.Artifact{
+			NodeID: node, Format: layout.FormatHTML, Name: "ReviewDraft.html",
+			ContentType: "text/html", Bytes: []byte("<p>" + node + "</p>"),
+		})
+	}
+
+	require.NoError(
+		t,
+		f.artifacts.Publish(t.Context(), id, files, time.Now().Add(time.Hour)),
+	)
+
+	run := "/api/v1/runs/" + id.String()
+	checkJournalArtifacts(t, f, other, run, "")
+
+	var result struct {
+		Artifacts []struct {
+			Node string `json:"export_node"`
+			Name string `json:"name"`
+			URL  string `json:"download_url"`
+		} `json:"artifacts"`
+	}
+
+	body := readArtifact(t, f, owner, run, http.StatusOK, "").Body
+	require.NoError(t, json.Unmarshal(body.Bytes(), &result))
+	require.Len(t, result.Artifacts, 2)
+
+	for _, file := range result.Artifacts {
+		require.Equal(t, file.Node+"-ReviewDraft.html", file.Name)
+		readArtifact(t, f, other, file.URL, http.StatusNotFound, "not_found")
+
+		response := readArtifact(t, f, owner, file.URL, http.StatusOK, "")
+		_, params, err := mime.ParseMediaType(
+			response.Header().Get(httplib.ContentDisposition),
+		)
+		require.NoError(t, err)
+		require.Equal(t, file.Name, params["filename"])
+		require.Equal(t, "<p>"+file.Node+"</p>", response.Body.String())
+	}
+}

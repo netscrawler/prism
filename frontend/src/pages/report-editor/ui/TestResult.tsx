@@ -1,5 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 import { useLayoutEffect, useState } from 'react';
+import { Link } from 'react-router';
 import { Artifacts, runReason, RunStatus, useRun, validArtifact } from '../../../entities/run';
 import { useSession, useSessionState } from '../../../entities/session';
 import {
@@ -8,6 +9,7 @@ import {
   type RunArtifact,
   type RunFullDetail,
 } from '../../../shared/api';
+import { linkTo } from '../../../shared/routes';
 import { PreviewFrame } from './PreviewFrame';
 import styles from './DraftTest.module.css';
 
@@ -35,9 +37,12 @@ export function TestResult({ id, reportId }: { id: string; reportId?: string }) 
     return <p role="alert">Результат недоступен.</p>;
   return (
     <>
-      <span role="status">
-        <RunStatus state={run.state} />
-      </span>
+      <div className={styles.tools}>
+        <span role="status">
+          <RunStatus state={run.state} />
+        </span>
+        <Link to={linkTo('/runs/:id', { id })}>Открыть запуск</Link>
+      </div>
       {run.error && <div role="alert">{runReason(run.error.code)}</div>}
       {run.nodes
         .filter((n) => n.state === 'failed')
@@ -46,7 +51,7 @@ export function TestResult({ id, reportId }: { id: string; reportId?: string }) 
             <code>{n.node_id}</code> · Ошибка · {runReason(n.code ?? 'run_failed')}
           </p>
         ))}
-      {(run.state === 'partial' || run.state === 'succeeded') && (
+      {(run.artifacts.length > 0 || run.state === 'partial' || run.state === 'succeeded') && (
         <Files run={run} refresh={() => void refetch()} />
       )}
     </>
@@ -55,14 +60,13 @@ export function TestResult({ id, reportId }: { id: string; reportId?: string }) 
 
 function Files({ run, refresh }: { run: RunFullDetail; refresh: () => void }) {
   const [selected, select] = useState('');
-  const [files, showFiles] = useState(false);
   const [failure, setFailure] = useState('');
   const [unavailable, setUnavailable] = useState<Record<string, string>>({});
   const artifacts = run.artifacts.filter((a) => !unavailable[a.id]);
   const views = artifacts.filter((a) => a.format === 'html' && validArtifact(run.id, a));
   const file = views.find((a) => a.id === selected) ?? views[0];
   if (failure) return <p role="alert">{failure}</p>;
-  if (!run.artifacts.length) return <p role="alert">Файлы недоступны или срок хранения истёк.</p>;
+  if (!run.artifacts.length) return <Artifacts run={run} refresh={refresh} />;
   return (
     <>
       <div className={styles.tools}>
@@ -84,20 +88,13 @@ function Files({ run, refresh }: { run: RunFullDetail; refresh: () => void }) {
             </span>
           )
         )}
-        <button
-          disabled={!artifacts.length}
-          aria-expanded={files}
-          onClick={() => showFiles(!files)}
-        >
-          Скачать
-        </button>
       </div>
       {Object.entries(unavailable).map(([id, message]) => (
         <p key={id} role="alert">
           {message}
         </p>
       ))}
-      {files && artifacts.length > 0 && (
+      {artifacts.length > 0 && (
         <Artifacts
           run={{ ...run, artifacts }}
           refresh={(issue, artifact) => {

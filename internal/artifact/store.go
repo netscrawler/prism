@@ -187,7 +187,8 @@ func (s *Store) writeBatch(
 		return fmt.Errorf("create artifact staging directory: %w", err)
 	}
 
-	for _, file := range files {
+	names := downloadNames(files)
+	for i, file := range files {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
@@ -203,7 +204,7 @@ func (s *Store) writeBatch(
 			RunID:       pgtype.UUID{Bytes: runID, Valid: true},
 			ExportNode:  file.NodeID,
 			Format:      string(file.Format),
-			Name:        file.Name,
+			Name:        names[i],
 			ContentType: file.ContentType,
 			SizeBytes:   int64(len(file.Bytes)),
 			ExpiresAt:   pgtype.Timestamptz{Time: expiresAt, Valid: true},
