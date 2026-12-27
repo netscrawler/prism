@@ -553,6 +553,10 @@ export type AuditEvent = {
     action: string;
     object_type: string;
     object_key: string;
+    /**
+     * Текущее имя доступного подключения. Отсутствует для остальных объектов.
+     */
+    object_name?: string;
     result: 'success' | 'denied' | 'conflict' | 'failed';
     details: {
         [key: string]: unknown;

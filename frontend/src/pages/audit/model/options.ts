@@ -64,8 +64,14 @@ function title(...parts: string[]) {
   return parts.filter(Boolean).join(' · ');
 }
 
-export function objectType(type: string) {
+function objectType(type: string) {
   return kinds.get(type)?.[0] ?? type;
+}
+
+export function objectLabel(type: string, key: string, name?: string, filter = false) {
+  if (type === 'connection' && key === '') return 'Подключение без сохранения';
+  if (filter) return title(name ?? '', objectType(type), JSON.stringify(key));
+  return title(objectType(type), name || key || 'Ключ не указан');
 }
 
 export function actionName(action: string) {
@@ -124,7 +130,7 @@ export async function readOptions({ signal }: { signal: AbortSignal }) {
     object_types: data.object_types.map((id) => ({ id, name: objectType(id) })),
     objects: data.objects.map(({ type, key, name }) => ({
       id: JSON.stringify([type, key]),
-      name: title(name, objectType(type), JSON.stringify(key)),
+      name: objectLabel(type, key, name, true),
     })),
   };
 }

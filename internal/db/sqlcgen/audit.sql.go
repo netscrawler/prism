@@ -37,7 +37,8 @@ with events as (
         when 'report' then (select coalesce(nullif(report_dsl_for_queries(dsl)->>'title', ''), name)
                             from reports where id = object_id)
         when 'run' then (select report_name from runs where id = object_id)
-        when 'connection' then (select name from connections where id = object_id)
+        when 'connection' then (select c.name from connections c join source_access a on a.id = c.id
+                                where c.id = object_id and a.resource = 'connection' and not a.retired)
         when 'secret' then (select name from secrets where id = object_id)
         when 'alert_rule' then (select name from alert_rules where id = object_id)
         when 'account' then (select coalesce(nullif(display_name, ''), login) from accounts where id = object_id)
@@ -150,8 +151,13 @@ select (
       and ($8::timestamptz is null or created_at >= $8::timestamptz)
       and ($9::timestamptz is null or created_at < $9::timestamptz)
 )::bigint as total,
-       coalesce(jsonb_agg(page order by page.created_at desc, page.id desc), '[]'::jsonb)::jsonb as items
+       coalesce(jsonb_agg(to_jsonb(page) || jsonb_strip_nulls(jsonb_build_object('object_name', c.name))
+                          order by page.created_at desc, page.id desc), '[]'::jsonb)::jsonb as items
 from page
+left join (connections c join source_access a on a.id = c.id and a.resource = 'connection' and not a.retired)
+    on page.object_type = 'connection'
+   and c.id = case when page.object_key ~ '^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$'
+                   then page.object_key::uuid end
 `
 
 type ListAuditEventsParams struct {

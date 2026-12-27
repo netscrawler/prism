@@ -301,6 +301,12 @@ func (m *ScriptManager) auditFailure(
 		}
 
 		event.Result = audit.ResultConflict
+		if conflict, ok := errors.AsType[*scriptRevisionConflictError](
+			cause,
+		); ok &&
+			action == "script.update" {
+			event.ObjectKey = conflict.name
+		}
 	}
 
 	if _, ok := audit.ActorFrom(ctx); !ok {
@@ -309,6 +315,14 @@ func (m *ScriptManager) auditFailure(
 
 	return audit.WriteStandalone(ctx, m.pool, m.log, event, cause)
 }
+
+type scriptRevisionConflictError struct {
+	*models.VersionConflictError
+
+	name string
+}
+
+func (e *scriptRevisionConflictError) Unwrap() error { return e.VersionConflictError }
 
 func lockScriptRevision(
 	ctx context.Context,
@@ -328,8 +342,11 @@ func lockScriptRevision(
 	}
 
 	if row.Revision != revision {
-		return sqlcgen.LuaScript{}, auth.ObjectActions{}, &models.VersionConflictError{
-			Current: row.Revision,
+		return sqlcgen.LuaScript{}, auth.ObjectActions{}, &scriptRevisionConflictError{
+			VersionConflictError: &models.VersionConflictError{
+				Current: row.Revision,
+			},
+			name: row.Name,
 		}
 	}
 

@@ -246,8 +246,13 @@ func TestPostgresScriptVersions(t *testing.T) {
 	require.NoError(t, err)
 	require.EqualValues(t, 2, second.Revision)
 
+	changed.Name = "forged.lua"
 	_, err = manager.Update(admin, first.ID, first.Revision, changed)
-	require.ErrorAs(t, err, new(*models.VersionConflictError))
+
+	var conflict *models.VersionConflictError
+
+	require.ErrorAs(t, err, &conflict)
+	require.Equal(t, second.Revision, conflict.Current)
 	require.ErrorAs(
 		t,
 		manager.Delete(admin, first.ID, first.Revision),
@@ -327,7 +332,7 @@ func TestPostgresScriptVersions(t *testing.T) {
 
 	err = pool.QueryRow(t.Context(), `
 		select array_agg(action order by id), bool_and(details = '{}'::jsonb) from audit_events
-		where object_type = 'script' and object_key = $1 and actor_id = $2
+		where object_type = 'script' and object_key = $1 and actor_id = $2 and result = 'success'
 	`, input.Name, actor.ID).Scan(&actions, &noCode)
 	require.NoError(t, err)
 	require.Equal(
@@ -342,11 +347,14 @@ func TestPostgresScriptVersions(t *testing.T) {
 	)
 	require.True(t, noCode)
 
+	var keys []string
+
 	err = pool.QueryRow(t.Context(), `
-		select array_agg(action order by id), bool_and(object_key = '' and details = '{}'::jsonb)
+		select array_agg(action order by id), array_agg(object_key order by id), bool_and(details = '{}'::jsonb)
 		from audit_events where object_type = 'script' and result = 'conflict' and actor_id = $1
-	`, actor.ID).Scan(&actions, &noCode)
+	`, actor.ID).Scan(&actions, &keys, &noCode)
 	require.NoError(t, err)
+	require.Equal(t, []string{"", input.Name, "", ""}, keys)
 	require.Equal(
 		t,
 		[]string{

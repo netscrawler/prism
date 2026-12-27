@@ -7216,6 +7216,9 @@ components:
         action: {type: string}
         object_type: {type: string}
         object_key: {type: string}
+        object_name:
+          type: string
+          description: Текущее имя доступного подключения. Отсутствует для остальных объектов.
         result: {type: string, enum: [success, denied, conflict, failed]}
         details: {type: object, additionalProperties: true}
         request_id: {type: string}

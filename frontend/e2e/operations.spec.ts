@@ -775,3 +775,126 @@ test('@G07 № 015, 019, 089 период и изменения видны пр�
   );
   await expect(page.getByText('Есть неприменённые изменения')).toHaveCount(0);
 });
+
+test('@A07 № 088 подписи сохраняют тип и ключ при обновлении аудита', async ({ page }) => {
+  await session(page, 'admin');
+  let name = 'DemoHTTP';
+  const saved = { ...event, action: 'connection.test', object_type: 'connection', object_key: id };
+  const requests: string[] = [];
+  page.on('request', (request) => {
+    const { pathname } = new URL(request.url());
+    if (pathname.startsWith('/api/v1/') && pathname !== '/api/v1/auth/me') requests.push(pathname);
+  });
+  await page.route('**/api/v1/audit**', (r) => {
+    if (r.request().url().endsWith('/filter-options'))
+      return r.fulfill({
+        json: {
+          ...options,
+          objects: [
+            { type: 'connection', key: '', name: '' },
+            { type: 'connection', key: id, name },
+            { type: 'script', key: 'Stock.lua', name: '' },
+          ],
+        },
+      });
+    const items = [
+      name ? { ...saved, object_name: name } : saved,
+      { ...saved, id: 2, object_key: '' },
+      {
+        ...event,
+        id: 3,
+        action: 'script.update',
+        object_type: 'script',
+        object_key: 'Stock.lua',
+        result: 'conflict',
+        details: {},
+      },
+    ];
+    return r.fulfill({ json: { items, total: items.length } });
+  });
+  await page.goto('/audit');
+  const table = page.getByRole('table');
+  await expect(table).toContainText(name);
+  await expect(table).not.toContainText(id);
+  await expect(table).toContainText('Подключение без сохранения');
+  await expect(table).toContainText('Stock.lua');
+  await table.getByRole('button').first().click();
+  await expect(table.getByText(id, { exact: true })).toBeVisible();
+  await table.getByRole('button').last().click();
+  await expect(table).toContainText('Нет подробностей');
+  await expect(table).not.toContainText(/trace-|request_id/);
+  expect(requests).toEqual(['/api/v1/audit']);
+  const field = page.getByLabel('Объекты', { exact: true });
+  await field.click();
+  await expect(
+    page.getByRole('option', { name: 'Подключение без сохранения', exact: true }),
+  ).toBeVisible();
+  await page.getByRole('option', { name: /DemoHTTP/ }).click();
+  const refresh = page.getByRole('button', { name: 'Обновить' });
+  name = 'Новое имя';
+  await refresh.click();
+  await expect(table).toContainText(name);
+  await expect(page.getByRole('button', { name: /Убрать Новое имя/ })).toBeVisible();
+  name = '';
+  await refresh.click();
+  await expect(page.locator('body')).not.toContainText(/DemoHTTP|Новое имя/);
+  await expect(table.getByRole('row').nth(1)).toContainText(id);
+});
+
+for (const [theme, color] of Object.entries(colors)) {
+  test('@A07 № 014, 017, 018 раскрытие и результаты аудита ' + theme, async ({ page }) => {
+    await session(page, 'admin');
+    const items = ['success', 'denied', 'conflict', 'failed', 'future'].map((result, index) => ({
+      ...event,
+      id: index + 1,
+      result,
+      actor_login: 'long'.repeat(20),
+      details: { value: 'x'.repeat(300) },
+    }));
+    await page.route('**/api/v1/audit?*', (r) =>
+      r.fulfill({ json: { items, total: items.length } }),
+    );
+    await page.goto('/audit');
+    if (theme === 'light') await accountAction(page, 'Светлая');
+    const table = page.getByRole('table');
+    await expectIndicator(table, 'Успех', 'circle-check', color.good);
+    await expectIndicator(table, 'Отказ', 'ban', color.warn);
+    await expectIndicator(table, 'Конфликт', 'triangle-alert', color.warn);
+    await expectIndicator(table, 'Ошибка', 'circle-x', color.bad);
+    await expectIndicator(table, 'Неизвестно', 'circle-minus', color.second);
+    const button = table.getByRole('button', { name: 'Подробности события 1', exact: true });
+    await expect(button).toHaveText('');
+    await page.evaluate(() => document.fonts.ready);
+    for (const width of [360, 960, 961, 1280]) {
+      await page.setViewportSize({ width, height: 800 });
+      await button.focus();
+      const geometry = () =>
+        table.locator('tbody:first-of-type tr:first-child td').evaluateAll((cells) =>
+          cells.map((cell) => {
+            const { x, width, height } = cell.getBoundingClientRect();
+            return { x, width, height };
+          }),
+        );
+      const before = await geometry();
+      if (width <= 960) expect((await button.boundingBox())!.width).toBeGreaterThanOrEqual(44);
+      else {
+        const header = table.getByRole('columnheader', { name: 'Результат' });
+        const box = (await header.boundingBox())!;
+        expect(box.x).toBe(before[4]!.x);
+        expect(box.height).toBeLessThan(40);
+      }
+      await button.press('Enter');
+      await expect(button).toBeFocused();
+      await expect(button).toHaveAttribute('aria-expanded', 'true');
+      const details = page.locator('#' + (await button.getAttribute('aria-controls')));
+      await expect(details).toBeVisible();
+      expect((await details.boundingBox())!.width).toBe((await table.boundingBox())!.width);
+      expect(await geometry()).toEqual(before);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+      await button.press('Escape');
+      await expect(button).toBeFocused();
+      await expect(button).toHaveAttribute('aria-expanded', 'false');
+      expect(await geometry()).toEqual(before);
+    }
+  });
+}

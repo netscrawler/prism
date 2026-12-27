@@ -1,11 +1,24 @@
-import { ChevronDown, ChevronRight, CircleAlert, CircleCheck } from 'lucide-react';
+import {
+  ChevronDown,
+  ChevronRight,
+  Ban,
+  CircleMinus,
+  CircleX,
+  TriangleAlert,
+  CircleCheck,
+} from 'lucide-react';
 import { useRef } from 'react';
 import type { AuditEvent } from '../../../shared/api';
 import styles from '../../../shared/ui/Resource.module.css';
-import { actionName, objectType } from '../model/options';
+import { actionName, objectLabel } from '../model/options';
 import css from './Audit.module.css';
 
-const results = { success: 'Успех', denied: 'Отказ', conflict: 'Конфликт', failed: 'Ошибка' };
+const results = {
+  success: [CircleCheck, 'Успех', 'good'],
+  denied: [Ban, 'Отказ', 'warn'],
+  conflict: [TriangleAlert, 'Конфликт', 'warn'],
+  failed: [CircleX, 'Ошибка', 'bad'],
+} as const;
 
 export function Events({
   events,
@@ -51,8 +64,18 @@ function EventRow({
 }) {
   const trigger = useRef<HTMLButtonElement>(null);
   const Chevron = open ? ChevronDown : ChevronRight;
-  const Icon = event.result === 'success' ? CircleCheck : CircleAlert;
+  const [Icon, label, color] = Object.hasOwn(results, event.result)
+    ? results[event.result]
+    : ([CircleMinus, 'Неизвестно', 'second'] as const);
+  const detailsId = 'audit-details-' + event.id;
   const system = event.method === 'system' || event.method === 'ctl';
+  const details =
+    open &&
+    JSON.stringify(
+      event.details,
+      (key, value) => (/^(?:x[-_])?request[-_]?id$/i.test(key) ? undefined : value),
+      2,
+    );
   return (
     <tbody
       onKeyDown={(e) => {
@@ -70,21 +93,26 @@ function EventRow({
         </td>
         <td>{event.actor_login || (system ? 'Система' : 'Логин не указан')}</td>
         <td>{actionName(event.action)}</td>
+        <td>{objectLabel(event.object_type, event.object_key, event.object_name)}</td>
         <td>
-          {objectType(event.object_type)} <code>{event.object_key}</code>
+          <span className={css.result} style={{ color: 'var(--' + color + ')' }}>
+            <Icon aria-hidden="true" size={15} /> {label}
+          </span>
         </td>
         <td>
-          <Icon aria-hidden size={15} /> {results[event.result]}
-        </td>
-        <td>
-          <button ref={trigger} aria-expanded={open} onClick={toggle}>
+          <button
+            ref={trigger}
+            aria-label={'Подробности события ' + event.id}
+            aria-controls={open ? detailsId : undefined}
+            aria-expanded={open}
+            onClick={toggle}
+          >
             <Chevron size={15} aria-hidden />
-            Подробности
           </button>
         </td>
       </tr>
       {open && (
-        <tr>
+        <tr id={detailsId}>
           <td colSpan={6} className={css.details}>
             <dl className={styles.values}>
               <dt>ID исполнителя</dt>
@@ -103,18 +131,12 @@ function EventRow({
               <dd>
                 <code>{event.object_type}</code>
               </dd>
+              <dt>Ключ объекта</dt>
+              <dd>{event.object_key ? <code>{event.object_key}</code> : 'Не указан'}</dd>
               <dt>Метод</dt>
               <dd>{event.method}</dd>
               <dt>Детали</dt>
-              <dd>
-                <code>
-                  {JSON.stringify(
-                    event.details,
-                    (key, value) => (/^(?:x[-_])?request[-_]?id$/i.test(key) ? undefined : value),
-                    2,
-                  )}
-                </code>
-              </dd>
+              <dd>{details === '{}' ? 'Нет подробностей' : <code>{details}</code>}</dd>
             </dl>
           </td>
         </tr>

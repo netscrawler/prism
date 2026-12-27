@@ -164,10 +164,11 @@ func TestPostgresAudit(t *testing.T) {
 	}.Encode()
 
 	type event struct {
-		ID        int64           `json:"id"`
-		ActorIP   string          `json:"actor_ip"`
-		ObjectKey string          `json:"object_key"`
-		Details   json.RawMessage `json:"details"`
+		ID         int64           `json:"id"`
+		ActorIP    string          `json:"actor_ip"`
+		ObjectKey  string          `json:"object_key"`
+		ObjectName string          `json:"object_name"`
+		Details    json.RawMessage `json:"details"`
 	}
 
 	rec := get(adminToken, filters, http.StatusOK)
@@ -402,6 +403,79 @@ func TestPostgresAudit(t *testing.T) {
 
 	multi["object_ref"] = multi["object_ref"][:1]
 	check(multi, 1, first)
+
+	// A07 № 088. Один UUID у расписания и подключения, имя меняется только у подключения.
+	key := reportID.String()
+
+	_, err = pool.Exec(
+		ctx,
+		`insert into connections(id,name,kind,properties,updated_by_login)
+		values ($1,'DemoHTTP','http','{}','admin')`,
+		reportID,
+	)
+	require.NoError(t, err)
+
+	for _, k := range []string{key, "", "invalid"} {
+		insert(start, &actor, "connection.test", "connection", k)
+	}
+
+	checkName := func(kind, objectKey, name string) {
+		t.Helper()
+
+		ref := `["` + kind + `","` + objectKey + `"]`
+		response := get(
+			adminToken,
+			"object_ref="+url.QueryEscape(ref),
+			http.StatusOK,
+		)
+		validateOpenAPIResponse(t, "GET "+path, response)
+
+		var result httplib.List[event]
+
+		require.NoError(t, json.Unmarshal(response.Body.Bytes(), &result))
+		require.Equal(t, 1, result.Total)
+		require.Len(t, result.Items, 1)
+		require.Equal(t, objectKey, result.Items[0].ObjectKey)
+		require.Equal(t, name, result.Items[0].ObjectName)
+
+		if name == "" {
+			require.NotContains(t, response.Body.String(), "object_name")
+		}
+
+		if kind == "connection" {
+			response = read(adminToken, optionsPath, http.StatusOK)
+			require.NoError(t, json.Unmarshal(response.Body.Bytes(), &choices))
+			require.Contains(
+				t,
+				choices.Objects,
+				objectOption{kind, objectKey, name},
+			)
+		}
+	}
+	checkName("connection", key, "DemoHTTP")
+	checkName("connection", "", "")
+	checkName("connection", "invalid", "")
+	checkName("cron", key, "")
+
+	_, err = pool.Exec(
+		ctx,
+		`update connections set name='Renamed' where id=$1`,
+		reportID,
+	)
+	require.NoError(t, err)
+	checkName("connection", key, "Renamed")
+
+	_, err = pool.Exec(
+		ctx,
+		`update source_access set retired=true where id=$1`,
+		reportID,
+	)
+	require.NoError(t, err)
+	checkName("connection", key, "")
+
+	_, err = pool.Exec(ctx, `delete from connections where id=$1`, reportID)
+	require.NoError(t, err)
+	checkName("connection", key, "")
 
 	get(editorToken, filters, http.StatusForbidden)
 	get("", filters, http.StatusUnauthorized)
