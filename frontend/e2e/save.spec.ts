@@ -537,3 +537,68 @@ test('@G03 № 148 активность и заголовок, пустой вы
   await expect(title).toHaveValue(report.title);
   expect(writes).toBe(2);
 });
+
+test('@B07 № 109 проверка описания и подтверждение перечитывают ограничения доставки', async ({
+  page,
+}) => {
+  const name = 'Дежурная смена · Демо';
+  const cron = 'Смена в 09:00';
+  const dsl = { ...report, recipients: [name], crons: [cron] };
+  const actions = { use: true, view: false };
+  let saved: object | undefined;
+  await page.route(path, (r) => {
+    if (r.request().method() === 'PUT') saved = r.request().postDataJSON().dsl;
+    return respond(r, saved ?? dsl, saved ? 2 : 1);
+  });
+  let disabled = true;
+  await page.route('**/api/v1/recipients?*', (r) =>
+    r.fulfill({
+      json: {
+        total: 1,
+        items: [
+          {
+            name,
+            actions,
+            type: 'tg',
+            available: false,
+            delivery_issue: { reason: 'unavailable' },
+          },
+        ],
+      },
+    }),
+  );
+  await page.route('**/api/v1/crons?*', (r) =>
+    r.fulfill({ json: { total: 1, items: [{ name: cron, actions, enabled: !disabled }] } }),
+  );
+  await page.goto('/reports/42/edit');
+  await field(page, 'Заголовок').fill('Новая смена');
+  await button(page, 'Проверить').click();
+  const result = page.getByRole('status').filter({ hasText: 'Проверка пройдена' });
+  await expect(result).toContainText('не гарантирует доставку');
+  await expect(result).toContainText(/Дежурная смена · Демо.*даже при ручном запуске/);
+  await expect(result).toContainText(/Смена в 09:00.*не запустит отчёт автоматически/);
+  const dialog = page.getByRole('dialog');
+  await button(page, 'Сохранить').click();
+  await expect(dialog).toContainText('даже при ручном запуске');
+  await expect(dialog).toContainText('не запустит отчёт автоматически');
+  await button(page, 'Отмена').click();
+  disabled = false;
+  await page.route(
+    '**/api/v1/recipients?*',
+    (r) => r.fulfill({ status: 500, json: { error: 'internal_error' } }),
+    { times: 1 },
+  );
+  await button(page, 'Сохранить').click();
+  await expect(dialog).toContainText('Не удалось проверить');
+  await button(page, 'Отмена').click();
+  await button(page, 'Сохранить').click();
+  await expect(dialog).toContainText('даже при ручном запуске');
+  await expect(dialog).not.toContainText('не запустит отчёт автоматически');
+  disabled = true;
+  await button(page, 'Сохранить версию').click();
+  await expect(dialog).toContainText('Условия доставки изменились');
+  await expect(dialog).toContainText('не запустит отчёт автоматически');
+  expect(saved).toBeUndefined();
+  await button(page, 'Сохранить версию').click();
+  await expect.poll(() => saved).toEqual({ ...dsl, title: 'Новая смена' });
+});

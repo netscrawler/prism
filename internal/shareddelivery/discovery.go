@@ -47,23 +47,6 @@ const (
 // ErrAmbiguousChatEvent требует сверить противоречивые события с платформой.
 var ErrAmbiguousChatEvent = errors.New("conflicting bot membership events")
 
-// CheckChat проверяет разрешение и участие по исходному адресу, в том числе для старого снимка.
-func (s *Store) CheckChat(ctx context.Context, channel string, id int64) error {
-	allowed, err := sqlcgen.New(s.pool).
-		CanDeliverToChat(ctx, sqlcgen.CanDeliverToChatParams{
-			ChType: channel, ChatID: id,
-		})
-	if err != nil {
-		return err
-	}
-
-	if !allowed {
-		return errors.New("chat delivery not permitted")
-	}
-
-	return nil
-}
-
 // ApplyChatEvent сохраняет событие и его порядок атомарно с аудитом.
 func (s *Store) ApplyChatEvent(ctx context.Context, event ChatEvent) error {
 	if !validChannel(event.Channel) || event.ChatID == 0 ||

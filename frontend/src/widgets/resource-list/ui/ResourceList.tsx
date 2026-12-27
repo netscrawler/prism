@@ -1,3 +1,4 @@
+import { DeliveryWarning } from '../../../shared/ui/DeliveryWarning';
 import { useDebouncedValue } from '@mantine/hooks';
 import { useQuery } from '@tanstack/react-query';
 import { CircleAlert, CircleCheck, CircleMinus, LoaderCircle, Plus, RefreshCw } from 'lucide-react';
@@ -131,6 +132,7 @@ export function ResourceList({ admin, section, kindNames, read }: Props) {
     queryKey: [section, version, query],
     queryFn: ({ signal }) => read(query, signal),
     enabled: ready && !denied,
+    refetchOnWindowFocus: ['chats', 'recipients', 'alert-rules'].includes(section),
     gcTime: 0,
     retry: false,
   });
@@ -296,7 +298,12 @@ export function ResourceList({ admin, section, kindNames, read }: Props) {
                       )}
                     </Link>
                   </td>
-                  <td>{description(row, kindNames)}</td>
+                  <td>
+                    {description(row, kindNames)}
+                    {'delivery_issue' in row && row.delivery_issue && (
+                      <DeliveryWarning issue={row.delivery_issue} />
+                    )}
+                  </td>
                   <td>{row.revision ?? '—'}</td>
                 </tr>
               ))}
@@ -312,18 +319,12 @@ const scopes = { all: 'Все отчёты', reports: 'Выбранные отч
 
 function description(row: Resource, kindNames: Props['kindNames']) {
   if ('enabled' in row) {
-    if ('scope' in row && row.owner_missing)
-      return (
-        <>
-          <CircleMinus size={15} aria-hidden /> {scopes[row.scope.kind]} · приостановлено до
-          назначения владельца
-        </>
-      );
     const Icon = row.enabled ? CircleCheck : CircleMinus;
     return (
       <>
         <Icon size={15} aria-hidden /> {'scope' in row && scopes[row.scope.kind] + ' · '}
         {row.enabled ? 'включено' : 'выключено'}
+        {'scope' in row && row.owner_missing && ' · приостановлено до назначения владельца'}
       </>
     );
   }
@@ -336,7 +337,6 @@ function description(row: Resource, kindNames: Props['kindNames']) {
         <br />
         <PermissionIcon size={15} aria-hidden />{' '}
         {row.active ? 'Рассылка разрешена' : 'Рассылка запрещена'}
-        {row.active && row.membership !== 'member' && '. Отправка приостановлена.'}
       </>
     );
   }

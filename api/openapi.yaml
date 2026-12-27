@@ -3383,7 +3383,7 @@ paths:
           application/json:
             schema:
               $ref: "#/components/schemas/ChatInput"
-            example: {chat_id: '-1001234567890', channel: tg, type: supergroup, title: Reports, active: true}
+            example: {chat_id: '-1001234567890', channel: tg, title: Reports, active: true}
       responses:
         "200":
           description: Объект изменён, перечислены затронутые отчёты
@@ -4578,6 +4578,10 @@ paths:
                 properties:
                   delivery_version: {type: string, pattern: '^[a-f0-9]{64}$'}
                   report_revision: {type: integer, minimum: 1}
+                  disabled_crons:
+                    type: array
+                    items: {type: string}
+                  hidden_disabled_crons: {type: boolean, description: Есть выключенные расписания без доступа к названию.}
                   recipients:
                     type: array
                     items:
@@ -4585,6 +4589,7 @@ paths:
                       additionalProperties: false
                       required: [name, type]
                       properties:
+                        delivery_issue: {$ref: "#/components/schemas/DeliveryIssue"}
                         name: {type: string}
                         type: {type: string, enum: [tg, max, email, smb]}
         "400":
@@ -6766,17 +6771,28 @@ components:
         - type: object
           required: [id, revision, cooldown_minutes, actions, owner_missing]
           properties:
+            delivery_issue: {$ref: "#/components/schemas/DeliveryIssue"}
             actions:
               $ref: "#/components/schemas/ObjectActions"
             owner_missing: {type: boolean, description: До назначения владельца оповещения приостановлены.}
             id: {type: string, format: uuid}
             revision: {type: integer, minimum: 1}
       unevaluatedProperties: false
+    DeliveryIssue:
+      type: object
+      additionalProperties: false
+      description: Причина приостановки отправки. Без просмотра зависимости возвращается только unavailable. UUID для перехода выдаются при наличии просмотра.
+      required: [reason]
+      properties:
+        reason: {type: string, enum: [unavailable, channel_disabled, chat_disabled, bot_left, membership_unknown, topic_closed]}
+        chat_id: {type: string, format: uuid}
+        recipient_id: {type: string, format: uuid}
     RecipientChoice:
       type: object
       additionalProperties: false
       required: [id, actions, name, type, available]
       properties:
+        delivery_issue: {$ref: "#/components/schemas/DeliveryIssue"}
         id: {type: string, format: uuid}
         actions: {$ref: "#/components/schemas/ObjectActions"}
         name: {type: string}
@@ -6787,6 +6803,7 @@ components:
       additionalProperties: false
       required: [id, actions, channel, active]
       properties:
+        delivery_issue: {$ref: "#/components/schemas/DeliveryIssue"}
         id: {type: string, format: uuid}
         actions: {$ref: "#/components/schemas/ObjectActions"}
         title: {type: [string, "null"]}
@@ -6874,11 +6891,10 @@ components:
     ChatInput:
       type: object
       additionalProperties: false
-      required: [chat_id, channel, type, active]
+      required: [chat_id, channel, active]
       properties:
         chat_id: {type: string, pattern: '^-?[0-9]+$'}
         channel: {type: string, enum: [tg, max]}
-        type: {type: string, minLength: 1, maxLength: 50}
         title: {type: [string, "null"], maxLength: 255}
         description: {type: [string, "null"]}
         active: {type: boolean, description: Разрешение рассылки. Не изменяет участие бота.}
@@ -6895,6 +6911,7 @@ components:
       type: object
       required: [actions, id, revision, name, type]
       properties:
+        delivery_issue: {$ref: "#/components/schemas/DeliveryIssue"}
         actions:
           $ref: "#/components/schemas/ObjectActions"
         name: {type: string}
@@ -6924,11 +6941,12 @@ components:
       type: object
       required: [actions, id, revision, chat_id, channel, type, active, membership]
       properties:
+        delivery_issue: {$ref: "#/components/schemas/DeliveryIssue"}
         actions:
           $ref: "#/components/schemas/ObjectActions"
         chat_id: {type: string, pattern: '^-?[0-9]+$'}
         channel: {type: string, enum: [tg, max]}
-        type: {type: string, minLength: 1, maxLength: 50}
+        type: {type: string, readOnly: true, description: Тип чата по данным платформы.}
         title: {type: [string, "null"], maxLength: 255}
         description: {type: [string, "null"]}
         active: {type: boolean, description: Разрешение рассылки. Для отправки также требуется подтверждение участия бота.}

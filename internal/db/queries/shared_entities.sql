@@ -17,8 +17,7 @@ select r.id, r.public_id, r.revision, r.name, r.type, c.public_id as chat_public
        r.need_delete_after_end_of_day, r.remote_path, r.email_id, e.dest, e.copy, e.subject, e.body,
        delivery_permissions(r.public_id,sqlc.arg(actor)::uuid)::int as mask,
        delivery_manager(r.public_id,sqlc.arg(actor)::uuid)::boolean as can_manage,
-       coalesce(delivery_permissions(c.public_id,sqlc.arg(actor)::uuid),0)::int as chat_mask,
-       (r.chat_id is null or (c.is_active and c.membership='member'))::boolean as available
+       coalesce(delivery_permissions(c.public_id,sqlc.arg(actor)::uuid),0)::int as chat_mask
 from recipients r
 left join chats c on c.id = r.chat_id
 left join email_templates e on e.id = r.email_id
@@ -29,8 +28,7 @@ select r.id, r.public_id, r.revision, r.name, r.type, c.public_id as chat_public
        r.need_delete_after_end_of_day, r.remote_path, r.email_id, e.dest, e.copy, e.subject, e.body,
        delivery_permissions(r.public_id,sqlc.arg(actor)::uuid)::int as mask,
        delivery_manager(r.public_id,sqlc.arg(actor)::uuid)::boolean as can_manage,
-       coalesce(delivery_permissions(c.public_id,sqlc.arg(actor)::uuid),0)::int as chat_mask,
-       (r.chat_id is null or (c.is_active and c.membership='member'))::boolean as available
+       coalesce(delivery_permissions(c.public_id,sqlc.arg(actor)::uuid),0)::int as chat_mask
 from recipients r
 left join chats c on c.id = r.chat_id
 left join email_templates e on e.id = r.email_id
@@ -85,8 +83,22 @@ update chats set title = $2, type = $3, membership = $4, event_time_ms = $5, eve
     event_membership = $7, membership_epoch = membership_epoch + 1, revision = $8
 where id = $1;
 
--- name: CanDeliverToChat :one
-select exists(select 1 from chats where ch_type = $1 and chat_id = $2 and is_active and membership = 'member');
+-- name: ChatDeliveryFacts :one
+select c.is_active, c.membership, coalesce(t.closed,false)::boolean as closed
+from chats c
+left join telegram_topics t on t.chat_id=c.id and t.thread_id=sqlc.arg(thread_id)::bigint
+where c.ch_type=sqlc.arg(channel) and c.chat_id=sqlc.arg(chat_id);
+
+-- name: RecipientDeliveryFacts :many
+select r.id, r.public_id, coalesce(r.type,'')::text as channel, c.public_id as chat_public_id,
+       coalesce(c.is_active,false)::boolean as active, coalesce(c.membership,'')::text as membership,
+       coalesce(t.closed,false)::boolean as closed,
+       (delivery_permissions(r.public_id,sqlc.arg(actor)::uuid)&1)<>0 as recipient_visible,
+       coalesce((delivery_permissions(c.public_id,sqlc.arg(actor)::uuid)&1)<>0,false)::boolean as chat_visible
+from recipients r
+left join chats c on c.id=r.chat_id and c.ch_type=r.type
+left join telegram_topics t on t.chat_id=c.id and t.thread_id=r.thread_id
+where r.id=any(sqlc.arg(ids)::int[]);
 
 -- name: GetChat :one
 select * from chats where public_id = $1;
@@ -116,7 +128,7 @@ where c.public_id = $1 for key share of c for share of a;
 
 -- name: UpdateChat :exec
 update chats
-set type = sqlc.arg('type'), title = sqlc.arg('title'), description = sqlc.arg('description'),
+set title = sqlc.arg('title'), description = sqlc.arg('description'),
     is_active = sqlc.arg('is_active'), revision = revision + 1
 where public_id = sqlc.arg('public_id');
 

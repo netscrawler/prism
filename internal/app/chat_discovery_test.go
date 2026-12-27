@@ -40,6 +40,12 @@ func TestPostgresChatDiscovery(t *testing.T) {
 			t.Parallel()
 
 			db := testpostgres.NewPool(t, "../../migrations/init.sql")
+			_, setupErr := db.Exec(
+				t.Context(),
+				`insert into integration_settings(channel,active) values ('telegram','{"enabled":true,"bot_id":"1"}'),('max','{"enabled":true,"bot_id":"2"}')`,
+			)
+			require.NoError(t, setupErr)
+
 			store := shareddelivery.NewStore(db)
 			ctx := t.Context()
 			event := shareddelivery.ChatEvent{
@@ -51,7 +57,18 @@ func TestPostgresChatDiscovery(t *testing.T) {
 			_, err := db.Exec(ctx, "update chats set is_active = true")
 			require.NoError(t, err)
 
-			allowed := func() error { return store.CheckChat(ctx, channel, event.ChatID) }
+			allowed := func() error {
+				return store.CheckDelivery(
+					ctx,
+					models.Recipient{
+						Type: models.RecipientType(channel),
+						Chat: &models.Chat{
+							ChType: channel,
+							ChatID: event.ChatID,
+						},
+					},
+				)
+			}
 			require.NoError(t, allowed())
 
 			// До ответа платформы участию из предыдущего процесса доверять нельзя.
@@ -119,6 +136,12 @@ func TestPostgresChatDiscovery(t *testing.T) {
 
 func TestPostgresFirstSyncContinuesAfterLookupTimeout(t *testing.T) {
 	pool := testpostgres.NewPool(t, "../../migrations/init.sql")
+	_, setupErr := pool.Exec(
+		t.Context(),
+		`insert into integration_settings(channel,active) values ('telegram','{"enabled":true,"bot_id":"1"}'),('max','{"enabled":true,"bot_id":"2"}')`,
+	)
+	require.NoError(t, setupErr)
+
 	store := shareddelivery.NewStore(pool)
 	ctx := t.Context()
 	_, err := pool.Exec(
@@ -145,8 +168,18 @@ func TestPostgresFirstSyncContinuesAfterLookupTimeout(t *testing.T) {
 		),
 	}
 	require.NoError(t, discovery.prepare(ctx))
-	require.Error(t, store.CheckChat(ctx, models.ChatTypeTg, 2))
+
+	allowed := func(id int64) error {
+		return store.CheckDelivery(
+			ctx,
+			models.Recipient{
+				Type: models.TelegramRecipient,
+				Chat: &models.Chat{ChType: models.ChatTypeTg, ChatID: id},
+			},
+		)
+	}
+	require.Error(t, allowed(2))
 	discovery.syncPending(ctx)
-	require.Error(t, store.CheckChat(ctx, models.ChatTypeTg, 1))
-	require.NoError(t, store.CheckChat(ctx, models.ChatTypeTg, 2))
+	require.Error(t, allowed(1))
+	require.NoError(t, allowed(2))
 }

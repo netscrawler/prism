@@ -672,7 +672,9 @@ test('@G08 отключение перед рассылкой', async ({ page })
   expect(requests).toHaveLength(0);
 });
 
-test('@G10 только запуск без DSL предупреждает о скрытом списке адресатов', async ({ page }) => {
+test('@B07 № 109 @G10 только запуск без DSL предупреждает о скрытом списке адресатов', async ({
+  page,
+}) => {
   const { requests } = await open(page);
   await page.route('**/api/v1' + path, (r) =>
     r.fulfill({
@@ -690,8 +692,19 @@ test('@G10 только запуск без DSL предупреждает о с
       },
     }),
   );
+  await page.route('**/api/v1' + path + '/delivery-version', (r) =>
+    r.fulfill({
+      json: {
+        report_revision: 4,
+        delivery_version: 'v1',
+        hidden_disabled_crons: true,
+        recipients: [{ name: 'Отдел', type: 'tg', delivery_issue: { reason: 'unavailable' } }],
+      },
+    }),
+  );
   await launch(page);
-  await expect(page.getByRole('dialog')).toContainText('всем настроенным получателям');
+  await expect(page.getByRole('dialog')).toContainText('даже при ручном запуске');
+  await expect(page.getByRole('dialog')).toContainText('Есть выключенные расписания');
   await expect(page.getByRole('dialog')).not.toContainText('Отдел');
   await button(page, confirm).click();
   await expect.poll(() => requests.length).toBe(1);
@@ -728,4 +741,83 @@ test('@G10 редактор без запуска не может тестиро
   await expect(button(page, 'Тест сохранённой версии')).toHaveCount(0);
   await expect(button(page, 'Тестовый запуск')).toHaveCount(0);
   await expect(page.getByRole('link', { name: 'Доступ', exact: true })).toHaveCount(0);
+});
+
+for (const empty of [false, true])
+  test(
+    '@B07 № 109 выключенное расписание и прежняя версия, пустой состав=' + empty,
+    async ({ page }) => {
+      const { report, requests } = await open(page, true, empty ? [] : undefined);
+      const cron = 'Смена в 09:00';
+      Object.assign(report.dsl, { crons: [cron] });
+      let paused = false;
+      await page.route('**/api/v1' + path + '/delivery-version', (r) =>
+        r.fulfill({
+          body: JSON.stringify({
+            report_revision: report.revision,
+            delivery_version: 'v1',
+            disabled_crons: [cron],
+            recipients: empty
+              ? []
+              : people.map((p) =>
+                  paused && p.type === 'tg' ? { ...p, delivery_issue: { reason: 'bot_left' } } : p,
+                ),
+          }).replace(JSON.stringify(report.revision), report.revision),
+        }),
+      );
+      await launch(page);
+      const dialog = page.getByRole('dialog');
+      await expect(dialog).toContainText(/Смена в 09:00.*не запустит отчёт автоматически/);
+      if (!empty) {
+        paused = true;
+        await button(page, confirm).click();
+        await expect(dialog).toContainText('Изменились');
+        expect(requests).toHaveLength(0);
+        await button(page, 'Обновить данные').click();
+        await expect(dialog).toContainText(/Отдел.*даже при ручном запуске/);
+        await expect(dialog).toContainText('Склад');
+      }
+      await button(page, confirm).click();
+      await expect.poll(() => requests.length).toBe(1);
+      expect(Object.keys(requests[0]!.postDataJSON()).sort()).toEqual([
+        'confirm',
+        'mode',
+        'params',
+        'report_revision',
+      ]);
+    },
+  );
+
+test('@B07 № 109 отзыв просмотра чата скрывает прежнюю причину и ссылку до обновления', async ({
+  page,
+}) => {
+  const { report, requests } = await open(page);
+  let visible = true;
+  await page.route('**/api/v1' + path + '/delivery-version', (r) =>
+    r.fulfill({
+      json: {
+        report_revision: report.revision,
+        delivery_version: 'v1',
+        recipients: people.map((p) =>
+          p.type === 'tg'
+            ? {
+                ...p,
+                delivery_issue: visible
+                  ? { reason: 'bot_left', chat_id: id }
+                  : { reason: 'unavailable' },
+              }
+            : p,
+        ),
+      },
+    }),
+  );
+  await launch(page);
+  const chat = page.getByRole('link', { name: 'Открыть чат' });
+  await expect(chat).toBeVisible();
+  visible = false;
+  await button(page, confirm).click();
+  await expect(page.getByRole('dialog')).toContainText('Изменились условия доставки');
+  await expect(chat).toHaveCount(0);
+  await expect(page.getByRole('dialog')).not.toContainText('Бот вышел');
+  expect(requests).toHaveLength(0);
 });

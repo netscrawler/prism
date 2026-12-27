@@ -9,18 +9,16 @@ import css from './ChatForm.module.css';
 const labels = {
   channel: 'Канал',
   chat_id: 'ID платформы',
-  type: 'Тип чата',
   title: 'Название',
   description: 'Описание',
   active: 'Рассылка',
 };
-export const editableFields = ['type', 'title', 'description', 'active'] as const;
+export const editableFields = ['title', 'description', 'active'] as const;
 
 export function values(chat?: ChatInput): ChatInput {
   return {
     channel: chat?.channel ?? 'tg',
     chat_id: chat?.chat_id ?? '',
-    type: chat?.type ?? '',
     title: chat?.title ?? null,
     description: chat?.description ?? null,
     active: chat?.active ?? false,
@@ -29,17 +27,10 @@ export function values(chat?: ChatInput): ChatInput {
 export function issuesFor(input: ChatInput, validate: boolean, failure?: Failure) {
   const issues = (failure?.fields ?? []).map((field) => ({
     key: field.path?.slice(1) || field.field || '',
-    message:
-      (field.path ?? field.field) === '/type'
-        ? 'Проверьте тип чата.'
-        : (field.message ?? 'Проверьте значение.'),
+    message: field.message ?? 'Проверьте значение.',
   }));
-  if (validate) {
-    if (!input.type.trim() || Array.from(input.type).length > 50)
-      issues.push({ key: 'type', message: 'Укажите тип от 1 до 50 символов.' });
-    if (Array.from(input.title ?? '').length > 255)
-      issues.push({ key: 'title', message: 'Не более 255 символов.' });
-  }
+  if (validate && Array.from(input.title ?? '').length > 255)
+    issues.push({ key: 'title', message: 'Не более 255 символов.' });
   return issues;
 }
 
@@ -71,6 +62,7 @@ export function Differences({ input, current }: { input: ChatInput; current: Cha
   );
 }
 type Props = {
+  chatType: string;
   input: ChatInput;
   issues: ReturnType<typeof issuesFor>;
   writable: boolean;
@@ -82,6 +74,7 @@ type Props = {
 };
 
 export function ChatForm({
+  chatType,
   input,
   issues,
   writable,
@@ -154,16 +147,12 @@ export function ChatForm({
         </div>
         <div>
           <label>
-            Тип чата *
-            <input
-              {...field('type')}
-              required
-              placeholder="Например, supergroup"
-              value={input.type}
-              onChange={(e) => onChange({ ...input, type: e.target.value })}
-            />
+            Тип чата
+            <input readOnly value={chatType} aria-describedby="chat-type-source" />
           </label>
-          {messages('type')}
+          <p id="chat-type-source">
+            Тип сообщает {input.channel === 'tg' ? 'Telegram' : 'MAX'} при обнаружении чата.
+          </p>
         </div>
         <div>
           <label>
@@ -211,7 +200,6 @@ export function ChatForm({
             <button type="submit" className={form.save} disabled={blocked}>
               Сохранить
             </button>
-            <p>* Обязательные поля</p>
           </div>
         )}
       </fieldset>

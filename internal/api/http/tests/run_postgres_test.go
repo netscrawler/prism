@@ -21,6 +21,7 @@ import (
 	"prism/internal/pkg/httplib"
 	"prism/internal/runqueue"
 	"prism/internal/service"
+	"prism/internal/shareddelivery"
 	"prism/internal/store"
 	"prism/internal/testpostgres"
 	botservice "prism/internal/tg_bot/service"
@@ -961,10 +962,16 @@ func checkQueuedRun(
 
 func TestPostgresManualDeliveryVersion(t *testing.T) {
 	f := newWebRunFixture(t, 1)
-	_, editor := f.account(t, auth.RoleEditor)
+	owner, editor := f.account(t, auth.RoleEditor)
 	_, viewer := f.account(t, auth.RoleViewer)
 	id := f.report(t, "html", true, false)
 	want := make([]store.RecipientSummary, 0, 1)
+
+	var (
+		hiddenCron bool
+		disabled   []string
+	)
+
 	get := func(token string, status int) string {
 		t.Helper()
 
@@ -1000,9 +1007,11 @@ func TestPostgresManualDeliveryVersion(t *testing.T) {
 
 		expected, err := json.Marshal(
 			store.DeliverySummary{
-				Version:    result.Version,
-				Revision:   1,
-				Recipients: want,
+				Version:             result.Version,
+				Revision:            1,
+				Recipients:          want,
+				DisabledCrons:       disabled,
+				HiddenDisabledCrons: hiddenCron,
 			},
 		)
 		require.NoError(t, err)
@@ -1021,13 +1030,48 @@ func TestPostgresManualDeliveryVersion(t *testing.T) {
  insert into report_recipients(report_id,recipient_id) select $2,id from added`, uuid.New(), id)
 	require.NoError(t, err)
 
+	// @B07 № 109. Состояние расписания не меняет версию назначения.
+	_, err = f.pool.Exec(t.Context(), `
+ with added as (
+ insert into crons(public_id,name,cron,is_active,event_type) values ($1,'Смена в 09:00','0 9 * * *',false,0) returning id)
+ insert into report_crons(report_id,cron_id) select $2,id from added`, uuid.New(), id)
+	require.NoError(t, err)
+
+	hiddenCron = true
+
 	want = append(
 		want,
-		store.RecipientSummary{Name: "hidden", Type: models.SambaRecipient},
+		store.RecipientSummary{
+			Name:          "hidden",
+			Type:          models.SambaRecipient,
+			DeliveryIssue: &shareddelivery.DeliveryIssue{Reason: "unavailable"},
+		},
 	)
 
 	initial := get(editor, http.StatusOK)
+
+	_, err = f.pool.Exec(
+		t.Context(),
+		"update delivery_access set owner_id=$1 where resource='cron'",
+		owner,
+	)
+	require.NoError(t, err)
+
+	hiddenCron = false
+	disabled = []string{"Смена в 09:00"}
+
+	require.Equal(t, initial, get(editor, http.StatusOK))
 	require.NotEqual(t, empty, initial)
+
+	_, err = f.pool.Exec(
+		t.Context(),
+		`insert into integration_settings(channel,active) values ('smb','{"enabled":true}')`,
+	)
+	require.NoError(t, err)
+
+	want[0].DeliveryIssue = nil
+
+	require.Equal(t, initial, get(editor, http.StatusOK))
 
 	_, err = f.pool.Exec(
 		t.Context(),

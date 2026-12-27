@@ -7,12 +7,16 @@ import (
 	"strings"
 	"testing"
 
+	"prism/internal/auth"
 	"prism/internal/delivery/outcome"
 	"prism/internal/delivery/smtp"
 	"prism/internal/export/layout"
 	"prism/internal/metrics"
 	"prism/internal/models"
+	"prism/internal/shareddelivery"
+	"prism/internal/testpostgres"
 
+	"github.com/google/uuid"
 	"github.com/prometheus/client_golang/prometheus/testutil"
 	"github.com/stretchr/testify/require"
 )
@@ -96,7 +100,7 @@ func TestDispatcherSendDelivered(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			m := models.NewMessage("r", text, nil, tt.rcpts...)
 			d := NewDispatcher(
-				allowChat,
+				allowDelivery,
 				fakeTg{},
 				nil,
 				fakeSMTP{err: tt.smtpErr},
@@ -151,7 +155,7 @@ func TestDispatcherSendMaxPartial(t *testing.T) {
 	file := models.NewArtifactData(layout.FormatCSV, "a.csv", []byte("x"))
 
 	m := models.NewMessage("r", []models.Data{file}, nil, rcpt)
-	d := NewDispatcher(allowChat, nil, nil, nil, fakeMaxSender{
+	d := NewDispatcher(allowDelivery, nil, nil, nil, fakeMaxSender{
 		msg: &models.SentMessage{MessageID: 7},
 		err: errors.New("upload a.csv"),
 	})
@@ -165,6 +169,7 @@ func TestDispatcherSendMaxPartial(t *testing.T) {
 type recordedTelegram struct {
 	TgSender
 
+	addresses []models.TgChat
 	texts     []string
 	documents []models.Data
 	albums    [][]models.Data
@@ -173,9 +178,10 @@ type recordedTelegram struct {
 
 func (s *recordedTelegram) SendText(
 	_ context.Context,
-	_ models.TgChat,
+	address models.TgChat,
 	text string,
 ) (*models.SentMessage, error) {
+	s.addresses = append(s.addresses, address)
 	s.texts = append(s.texts, text)
 
 	return &models.SentMessage{MessageID: 1}, nil
@@ -264,7 +270,7 @@ func (s *recordedSMTP) Send(_ context.Context, mail smtp.Mail) error {
 
 func TestSendAlertUsesTextForSupportedChannels(t *testing.T) {
 	tg, maxChat, mail := &recordedTelegram{}, &recordedMax{}, &recordedSMTP{}
-	d := NewDispatcher(allowChat, tg, nil, mail, maxChat)
+	d := NewDispatcher(allowDelivery, tg, nil, mail, maxChat)
 
 	const text = "Отчёт <заказы>\nКод ошибки: run_failed"
 
@@ -372,7 +378,7 @@ func TestDispatcherV2Artifacts(t *testing.T) {
 			},
 		},
 	)
-	dispatcher := NewDispatcher(allowChat, telegram, smb, email, maxChat)
+	dispatcher := NewDispatcher(allowDelivery, telegram, smb, email, maxChat)
 	_, delivered, err := dispatcher.Send(t.Context(), message)
 
 	require.NoError(t, err)
@@ -436,7 +442,7 @@ func TestDispatcherKeepsSuccessfulTelegramAlbumAfterErrors(t *testing.T) {
 		NeedDeleteAfterEndOfDay: true,
 	})
 	sent, delivered, err := NewDispatcher(
-		allowChat,
+		allowDelivery,
 		telegram,
 		nil,
 		nil,
@@ -508,7 +514,7 @@ func TestDispatcherSendRecipientMetrics(t *testing.T) {
 
 			m := models.NewMessage("r", nil, nil, tt.rcpt)
 			d := NewDispatcher(
-				allowChat,
+				allowDelivery,
 				fakeTg{},
 				nil,
 				fakeSMTP{err: tt.smtpErr},
@@ -524,7 +530,7 @@ func TestDispatcherSendRecipientMetrics(t *testing.T) {
 	}
 }
 
-func allowChat(context.Context, string, int64) error { return nil }
+func allowDelivery(context.Context, models.Recipient) error { return nil }
 
 func TestDispatchChecksOriginalChatForReportsAndAlerts(t *testing.T) {
 	const id int64 = -1009007199254740993
@@ -532,7 +538,8 @@ func TestDispatchChecksOriginalChatForReportsAndAlerts(t *testing.T) {
 	denied := errors.New("bot left")
 	tg, maxChat := &recordedTelegram{}, &recordedMax{}
 	platform := models.ChatTypeTg
-	check := func(_ context.Context, channel string, chatID int64) error {
+	check := func(_ context.Context, r models.Recipient) error {
+		channel, chatID := r.Chat.ChType, r.Chat.ChatID
 		require.Equal(t, id, chatID)
 
 		if channel == platform {
@@ -587,4 +594,112 @@ func TestDispatchChecksOriginalChatForReportsAndAlerts(t *testing.T) {
 	_, delivered, err := d.Send(t.Context(), msg)
 	require.NoError(t, err)
 	require.Equal(t, 1, delivered)
+}
+
+func TestPostgresDeliveryAvailability(t *testing.T) {
+	t.Parallel()
+
+	pool := testpostgres.NewPool(t, "../../migrations/init.sql")
+	actor, chat, recipient := uuid.New(), uuid.New(), uuid.New()
+	ctx := auth.WithPrincipal(t.Context(), auth.Principal{AccountID: actor})
+	exec := func(query string, args ...any) {
+		t.Helper()
+
+		_, err := pool.Exec(ctx, query, args...)
+		require.NoError(t, err)
+	}
+	exec(`insert into accounts(id,login,display_name,source,role,password_hash)
+ values ($1,'admin','Admin','local','admin','unused')`, actor)
+	exec(`insert into chats(public_id,chat_id,type,ch_type,membership,is_active)
+ values ($1,-10,'supergroup','tg','member',true)`, chat)
+	exec(`insert into recipients(public_id,name,chat_id,thread_id,type)
+ select $1,'Team',id,8,'tg' from chats where public_id=$2`, recipient, chat)
+
+	store := shareddelivery.NewStore(pool)
+	tg := &recordedTelegram{}
+	d := NewDispatcher(store.CheckDelivery, tg, nil, nil, nil)
+	r := models.Recipient{
+		Type:     models.TelegramRecipient,
+		Chat:     &models.Chat{ChatID: -10, ChType: "tg"},
+		ThreadID: new(8),
+	}
+	check := func(reason string) {
+		t.Helper()
+
+		choices, _, err := store.ListForPurpose(
+			ctx,
+			shareddelivery.Recipient,
+			"",
+			10,
+			0,
+			true,
+		)
+		require.NoError(t, err)
+		require.Len(t, choices, 1)
+
+		item, _, err := store.Get(ctx, shareddelivery.Recipient, recipient)
+		require.NoError(t, err)
+		require.Equal(t, item.DeliveryIssue, choices[0].DeliveryIssue)
+		require.Equal(t, reason == "", *choices[0].Available)
+
+		tg.addresses = nil
+
+		msg := alertMessage("report")
+
+		msg.Recipients = []models.Recipient{r}
+
+		_, delivered, reportErr := d.Send(ctx, msg)
+		alertErr := d.SendAlert(ctx, r, "alert")
+
+		if reason != "" {
+			require.Equal(
+				t,
+				&shareddelivery.DeliveryIssue{Reason: reason, ChatID: chat},
+				item.DeliveryIssue,
+			)
+			require.ErrorContains(t, reportErr, reason)
+			require.ErrorContains(t, alertErr, reason)
+			require.Zero(t, delivered)
+			require.Empty(t, tg.addresses)
+
+			return
+		}
+
+		require.Nil(t, item.DeliveryIssue)
+		require.NoError(t, reportErr)
+		require.NoError(t, alertErr)
+		require.Equal(t, 1, delivered)
+
+		address := models.TgChat{ChatID: -10, ThreadID: deRef(r.ThreadID, 0)}
+		require.Equal(t, []models.TgChat{address, address}, tg.addresses)
+	}
+	check("channel_disabled")
+	exec(`insert into integration_settings(channel,active,pending)
+ values ('telegram','{"enabled":true,"bot_id":"101"}','{"enabled":false}')`)
+	check("")
+	exec(
+		`insert into telegram_topics(chat_id,thread_id,closed) select id,8,true from chats`,
+	)
+	check("topic_closed")
+	exec(`update telegram_topics set closed=false`)
+	check("")
+	exec(`update chats set membership='unknown'`)
+	check("membership_unknown")
+	exec(`update chats set membership='left'`)
+	check("bot_left")
+	exec(`update chats set membership='member',is_active=false`)
+	check("chat_disabled")
+	exec(
+		`update chats set is_active=true;update integration_settings set error_code='check_failed'`,
+	)
+	check("channel_disabled")
+	exec(
+		`update integration_settings set error_code='',active='{"enabled":true,"bot_id":"102"}'; update telegram_topics set closed=true`,
+	)
+
+	for _, thread := range []*int{new(0), nil} {
+		r.ThreadID = thread
+		exec(`update recipients set thread_id=$1`, thread)
+		check("")
+	}
 }

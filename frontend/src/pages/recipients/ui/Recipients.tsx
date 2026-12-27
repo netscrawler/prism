@@ -55,8 +55,11 @@ function Card({ id, writable: allowed }: { id: string; writable: boolean }) {
   const denied = session.failure?.path === readPath;
   const options = { retry: false, gcTime: 0, staleTime: Infinity };
   const detailKey = ['recipient', version, id];
-  const detail = useSourceQuery(detailKey, active && !create && !denied, (signal) =>
-    readRecipient(id, signal),
+  const detail = useSourceQuery(
+    detailKey,
+    active && !create && !denied,
+    (signal) => readRecipient(id, signal),
+    true,
   );
   const lookup = useQuery({
     ...options,
@@ -93,8 +96,17 @@ function Card({ id, writable: allowed }: { id: string; writable: boolean }) {
   );
   const base = recipient && (draft?.base?.recipient ?? recipient);
   usePageError(!base && detail.error, !create && !base && denied);
-  const input = draft?.input ?? values(recipient);
   const conflict = checking || !!(draft?.base && draft.base.etag !== detail.data?.etag);
+  const original = values(base);
+  const current = values(recipient);
+  // При той же ревизии права могут скрыть или вернуть неизменённое назначение.
+  const input =
+    draft &&
+    !conflict &&
+    draft.input.chat_id === original.chat_id &&
+    draft.input.thread_id === original.thread_id
+      ? { ...draft.input, chat_id: current.chat_id, thread_id: current.thread_id }
+      : (draft?.input ?? current);
   const blocked = pending || !!error || conflict || !!lookup.data || (!create && !recipient);
   const usage = recipient?.usages;
   const used = !!(
@@ -108,7 +120,7 @@ function Card({ id, writable: allowed }: { id: string; writable: boolean }) {
   const back = () =>
     state?.fromRecipients ? navigate(-1) : navigate('/recipients', { replace: true });
   const issues = issuesFor(input, validate, failure);
-  function change(next: Values, target = draft?.base ?? detail.data) {
+  function change(next: Values, target = conflict ? draft?.base : detail.data) {
     const original = values(target?.recipient);
     const dirty = (Object.keys(original) as (keyof Values)[]).some((k) => next[k] !== original[k]);
     setDraft(dirty ? { base: target, input: next } : undefined);
@@ -139,6 +151,8 @@ function Card({ id, writable: allowed }: { id: string; writable: boolean }) {
         return;
       }
       const result = await writeRecipient(toInput(input), detail.data);
+      void client.invalidateQueries({ queryKey: ['chats', version, 'all'] });
+      void client.invalidateQueries({ queryKey: ['topics', version, input.chat_id] });
       refresh();
       if (!mounted.current) return;
       if (create) {
@@ -276,6 +290,7 @@ function Card({ id, writable: allowed }: { id: string; writable: boolean }) {
               !failure && <p role="status">Получатель создан.</p>
             )}
             <RecipientForm
+              saved={recipient}
               input={input}
               create={create}
               issues={issues}

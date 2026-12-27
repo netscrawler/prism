@@ -29,7 +29,13 @@ test('@R24 обнаруженные чаты разделяют участие �
   await session(page, 'admin');
   const items = [
     { ...chat, active: false },
-    { ...chat, id: id.slice(0, -1) + '3', channel: 'max', membership: 'left' },
+    {
+      ...chat,
+      id: id.slice(0, -1) + '3',
+      channel: 'max',
+      membership: 'left',
+      delivery_issue: { reason: 'bot_left' },
+    },
   ];
   await page.route(api + '?*', (r) => r.fulfill({ json: { total: 2, items } }));
   await page.goto('/chats');
@@ -102,12 +108,13 @@ test('@F35 сбой чтения после PUT оставляет сохран�
   await page.route(api + '/' + id, (r) => {
     if (r.request().method() === 'PUT') {
       expect(r.request().headers()['if-match']).toBe(headers.ETag);
-      const { id: uuid, revision, membership, actions, ...input } = chat;
+      const { id: uuid, revision, membership, actions, type, ...input } = chat;
       expect(r.request().postDataJSON()).toEqual({ ...input, active: false });
       saved = true;
       return r.fulfill({
         json: {
           ...input,
+          type,
           membership,
           actions,
           id: uuid,
@@ -152,7 +159,8 @@ for (const status of [409, 428]) {
           json: { error: status === 409 ? 'version_conflict' : 'precondition_required' },
         });
       expect(r.request().headers()['if-match']).toBe('"latest"');
-      expect(r.request().postDataJSON()).toMatchObject({ title: 'Новое', type: 'channel' });
+      expect(r.request().postDataJSON()).toMatchObject({ title: 'Новое' });
+      expect(r.request().postDataJSON()).not.toHaveProperty('type');
       return r.fulfill({
         json: { ...chat, revision: 3, title: 'Новое', type: 'channel', affected_reports: [] },
       });
@@ -180,11 +188,19 @@ test('@R24 неизвестное участие приостанавливае�
 }) => {
   await session(page, 'admin');
   await page.route(api + '/' + id, (r) =>
-    r.fulfill({ headers, json: { ...chat, membership: 'unknown', usages: empty } }),
+    r.fulfill({
+      headers,
+      json: {
+        ...chat,
+        membership: 'unknown',
+        delivery_issue: { reason: 'membership_unknown' },
+        usages: empty,
+      },
+    }),
   );
   await page.goto('/chats/' + id);
   await expect(
-    page.getByText('Участие бота не подтверждено. Отправка приостановлена.'),
+    page.getByText('Отправка приостановлена. Участие бота не подтверждено.'),
   ).toBeVisible();
   await expect(page.getByLabel('Разрешить рассылку')).toBeChecked();
   await expect(page.getByLabel('ID платформы')).not.toBeEditable();
@@ -289,17 +305,43 @@ test('@F35 полный ID помещается на телефоне, ошиб�
           json: {
             error: 'validation_failed',
             request_id: 'req-chat',
-            fields: [{ path: '/type', code: 'invalid', message: 'Проверьте тип чата' }],
+            fields: [{ path: '/title', code: 'invalid', message: 'Проверьте название' }],
           },
         }),
   );
   await page.goto('/chats/' + id);
   const field = page.getByLabel('ID платформы');
-  const type = page.getByLabel('Тип чата');
-  await type.fill('channel');
+  const title = page.getByLabel('Название');
+  await title.fill('Смена 2');
   await expect.poll(() => field.evaluate((e) => e.scrollWidth <= e.clientWidth)).toBe(true);
   await page.getByRole('button', { name: 'Сохранить' }).click();
-  await page.getByRole('button', { name: /Проверьте тип чата/ }).click();
-  await expect(type).toBeFocused();
+  await page.getByRole('button', { name: /Название · Проверьте значение/ }).click();
+  await expect(title).toBeFocused();
   await expect(field).toHaveValue('-9223372036854775808');
+});
+
+test('@B07 № 095 тип задаёт Telegram, правка названия не отправляет неизвестный тип', async ({
+  page,
+}) => {
+  await session(page, 'admin');
+  const current = { ...chat, type: 'future_group', usages: empty };
+  await page.route(api + '/' + id, (r) => {
+    if (r.request().method() === 'PUT') {
+      const input = r.request().postDataJSON();
+      expect(input).not.toHaveProperty('type');
+      current.title = input.title;
+      current.revision++;
+    }
+    return r.fulfill({ headers, json: current });
+  });
+  await page.goto('/chats/' + id);
+  const type = page.getByLabel('Тип чата');
+  await expect(type).toHaveValue(current.type);
+  await expect(type).not.toBeEditable();
+  await expect(type).toHaveAccessibleDescription('Тип сообщает Telegram при обнаружении чата.');
+  await page.getByLabel('Название').fill('Новое');
+  await page.getByRole('button', { name: 'Сохранить' }).click();
+  await expect(page.getByText('Ревизия 2')).toBeVisible();
+  await expect(type).toHaveValue(current.type);
+  await expect(page.getByLabel('Название')).toHaveValue('Новое');
 });

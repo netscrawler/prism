@@ -72,7 +72,6 @@ func writeChat(
 
 	return q.UpdateChat(ctx, sqlcgen.UpdateChatParams{
 		PublicID:    id,
-		Type:        input.Type,
 		Title:       input.Title,
 		Description: input.Description,
 		IsActive:    *input.Active,

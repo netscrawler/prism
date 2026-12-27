@@ -31,6 +31,7 @@ const max = {
   id: '00000000-0000-4000-8000-000000000003',
   channel: 'max',
   membership: 'left',
+  delivery_issue: { reason: 'bot_left', chat_id: '00000000-0000-4000-8000-000000000003' },
 };
 
 const topics = '**/api/v1/chats/' + tg.id + '/topics';
@@ -47,7 +48,7 @@ async function create(page: Page) {
   return page.getByRole('button', { name: 'Создать получателя' });
 }
 
-test('@R25 выбор темы по имени вместо ввода номера', async ({ page }) => {
+test('@B07 № 096 @R25 выбор темы по имени вместо ввода номера', async ({ page }) => {
   await create(page);
   await page.getByRole('combobox', { name: /^Чат/ }).selectOption(tg.id);
   await expect(page.getByLabel('ID темы')).toHaveCount(0);
@@ -55,6 +56,10 @@ test('@R25 выбор темы по имени вместо ввода номе�
   await field.selectOption({ label: topic.name });
   await expect(field).toHaveValue(String(topic.thread_id));
   await expect(page.getByText(/Список тем может быть неполным/)).toBeVisible();
+  await page.route(topics, (r) => r.fulfill({ json: { ...topicList, items: [] } }));
+  await page.getByRole('button', { name: 'Обновить темы' }).click();
+  await expect(page.getByText(/Для назначения нужна открытая тема/)).toBeVisible();
+  await expect(page.getByText(/попробуем отправить по сохранённому адресу/i)).toHaveCount(0);
 });
 
 async function confirmTopic(page: Page) {
@@ -207,7 +212,7 @@ test('@R25 чат без поддержки тем', async ({ page }) => {
   await expect(page.getByRole('button', { name: 'Создать тему' })).toHaveCount(0);
 });
 
-test('@R25 прежнее назначение сохраняется при неполном списке', async ({ page }) => {
+test('@B07 № 096 @R25 прежнее назначение сохраняется при неполном списке', async ({ page }) => {
   await session(page, 'admin');
   const recipient = {
     id,
@@ -240,8 +245,22 @@ test('@R25 прежнее назначение сохраняется при н�
   });
   await page.goto('/recipients/' + id);
   const field = page.getByRole('combobox', { name: 'Тема' });
-  await expect(field.locator('option:checked')).toHaveText('Назначенная тема недоступна');
+  await expect(field.locator('option:checked')).toHaveText('Назначенная тема не найдена');
+  await expect(page.getByText(/попробуем отправить по сохранённому адресу/i)).toBeVisible();
   await expect(field.locator('option', { hasText: topic.name })).toBeDisabled();
+  await page.route(topics, (r) =>
+    r.fulfill({
+      json: {
+        ...topicList,
+        creation: 'bot_forbidden',
+        items: [{ ...topic, thread_id: 72, closed: true }],
+      },
+    }),
+  );
+  await page.getByRole('button', { name: 'Обновить темы' }).click();
+  await expect(page.getByText(/Отправка приостановлена.*Тема Telegram закрыта/)).toBeVisible();
+  await expect(page.getByText(/попробуем отправить по сохранённому адресу/i)).toHaveCount(0);
+  await expect(field).toHaveValue('72');
   await expect(page.getByText(/Управление темами/)).toBeVisible();
   await expect(page.getByRole('button', { name: 'Создать тему' })).toHaveCount(0);
   await page.getByLabel('Очищать в конце дня').check();
@@ -286,10 +305,11 @@ test('@R25 отказ Telegram и потеря ответа сохраняют �
   expect(posts).toBe(5);
 });
 
-test('@R24 выход бота сохраняет выбранный чат получателя', async ({ page }) => {
+test('@B07 № 096 @R24 выход бота сохраняет выбранный чат получателя', async ({ page }) => {
   await session(page, 'admin');
-  const other = { ...max, id, chat_id: '-456', membership: 'member' };
-  let items = [{ ...max, membership: 'member' }, other];
+  const member = { ...max, membership: 'member', delivery_issue: undefined };
+  const other = { ...member, id, chat_id: '-456' };
+  let items: (typeof max | typeof member)[] = [member, other];
   await page.route('**/api/v1/chats?*', (r) => r.fulfill({ json: { items, total: items.length } }));
   await page.route(api + '/' + id, (r) =>
     r.fulfill({
@@ -310,9 +330,26 @@ test('@R24 выход бота сохраняет выбранный чат по
   const chat = page.getByRole('combobox', { name: /^Чат/ });
   await expect(chat).toHaveValue(max.id);
   await expect(page.locator('p').filter({ hasText: 'Бот в чате' })).toBeVisible();
+  const cleanup = page.getByLabel('Удалять в конце дня');
+  await cleanup.check();
+  const refresh = () => page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
   items = [other, max];
-  await page.reload();
-  await expect(page.getByText(/Бот вышел.*Отправка приостановлена/)).toBeVisible();
+  await refresh();
+  await expect(page.getByText(/Отправка приостановлена.*Бот вышел/)).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Открыть чат' })).toHaveAttribute(
+    'href',
+    '/chats/' + max.id,
+  );
+  items = [
+    other,
+    { ...member, active: false, delivery_issue: { reason: 'chat_disabled', chat_id: max.id } },
+  ];
+  await refresh();
+  await expect(page.getByText(/Рассылка в чат запрещена/)).toBeVisible();
+  items = [other, member];
+  await refresh();
+  await expect(page.getByText(/Отправка приостановлена/)).toHaveCount(0);
+  await expect(cleanup).toBeChecked();
   await expect(chat).toHaveValue(max.id);
 });
 
@@ -387,7 +424,7 @@ test('@F36 ошибка шаблона, несовместимый чат, MAX �
   await page.getByLabel('Удалять в конце дня').uncheck();
   await chat.selectOption(max.id);
   await expect(chat).toHaveValue(max.id);
-  await expect(page.getByText(/Бот вышел. Отправка приостановлена/)).toBeVisible();
+  await expect(page.getByText(/Отправка приостановлена.*Бот вышел/)).toBeVisible();
   await expect(chat.locator('option[value="' + tg.id + '"]')).toHaveCount(0);
   await expect(page.getByRole('combobox', { name: 'Тема' })).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Создать тему' })).toHaveCount(0);
@@ -950,4 +987,89 @@ test('@G05 № 009 @G02 № 041 уход с формы получателя в �
     await expect(back).toBeFocused();
     await expect(input).toHaveValue(longName);
   }
+});
+
+test('@B07 № 096 при отзыве назначения чат виден только по праву просмотра', async ({ page }) => {
+  await session(page);
+  let visible = true;
+  await page.route(api + '/' + id, (r) =>
+    r.fulfill({
+      headers,
+      json: {
+        id,
+        name,
+        actions,
+        revision: 1,
+        type: 'max',
+        usages: { reports: [] },
+        chat_id: visible ? max.id : undefined,
+        delivery_issue: visible ? max.delivery_issue : { reason: 'unavailable' },
+      },
+    }),
+  );
+  await page.route('**/api/v1/chats?*', (r) => r.fulfill({ json: { total: 0, items: [] } }));
+  await page.goto('/recipients/' + id);
+  const link = page.getByRole('link', { name: 'Открыть чат' });
+  await expect(link).toHaveAttribute('href', '/chats/' + max.id);
+  await expect(page.getByText(/Отправка приостановлена.*Бот вышел/)).toBeVisible();
+  visible = false;
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await expect(page.getByText('Отправка приостановлена.')).toBeVisible();
+  await expect(link).toHaveCount(0);
+  await expect(page.getByRole('combobox', { name: /^Чат/ })).toHaveValue('');
+});
+
+test('@B07 № 096 при отзыве просмотра сохранённую тему не передаём в PUT', async ({ page }) => {
+  await session(page, 'admin');
+  let view = true;
+  let revision = 1;
+  await page.route(api + '/' + id, (r) => {
+    if (r.request().method() === 'PUT') {
+      expect(r.request().postDataJSON()).toEqual({
+        name,
+        type: 'tg',
+        chat_id: tg.id,
+        need_delete_after_end_of_day: true,
+      });
+      revision++;
+    }
+    return r.fulfill({
+      headers,
+      json: {
+        id,
+        name,
+        actions,
+        revision,
+        type: 'tg',
+        usages: { reports: [] },
+        chat_id: tg.id,
+        need_delete_after_end_of_day: revision > 1,
+        thread_id: view ? topic.thread_id : undefined,
+        delivery_issue: view
+          ? { reason: 'topic_closed', chat_id: tg.id }
+          : { reason: 'unavailable' },
+      },
+    });
+  });
+  await page.route('**/api/v1/chats?*', (r) =>
+    r.fulfill({ json: { total: 1, items: [{ ...tg, actions: { view, use: true } }] } }),
+  );
+  await page.route(topics, (r) =>
+    r.fulfill({ json: { ...topicList, items: [{ ...topic, closed: true }] } }),
+  );
+  await page.goto('/recipients/' + id);
+  await expect(page.getByText(/Тема Telegram закрыта/)).toBeVisible();
+  const cleanup = page.getByLabel('Очищать в конце дня');
+  await cleanup.check();
+  view = false;
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await expect(page.getByText('Отправка приостановлена.')).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Открыть чат' })).toHaveCount(0);
+  await expect(page.getByRole('combobox', { name: 'Тема' })).toHaveCount(0);
+  await expect(
+    page.getByRole('combobox', { name: /^Чат/ }).locator('option:checked'),
+  ).toContainText('отправка приостановлена');
+  await expect(cleanup).toBeChecked();
+  await page.getByRole('button', { name: 'Сохранить', exact: true }).click();
+  await expect(page.getByText('Ревизия 2')).toBeVisible();
 });

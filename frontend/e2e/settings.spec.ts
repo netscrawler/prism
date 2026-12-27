@@ -465,3 +465,53 @@ test('@G08 активный отчёт открывается без несох�
   await active.uncheck();
   await expect(button(page, 'Сохранить')).toBeEnabled();
 });
+
+test('@B07 № 109 ограничения у выбранных имён обновляются без потери черновика', async ({
+  page,
+}) => {
+  const recipients = ['Дежурная смена · Демо'];
+  const crons = ['Смена в 09:00'];
+  await open(page, { parameters: [], recipients, crons });
+  const actions = { use: true, view: false };
+  await page.route('**/api/v1/recipients?*', (r) =>
+    r.fulfill({
+      json: {
+        total: 1,
+        items: [
+          {
+            name: recipients[0],
+            actions,
+            type: 'tg',
+            available: false,
+            delivery_issue: { reason: 'unavailable' },
+          },
+        ],
+      },
+    }),
+  );
+  await page.route('**/api/v1/crons?*', (r) =>
+    r.fulfill({ json: { total: 1, items: [{ name: crons[0], actions, enabled: false }] } }),
+  );
+  await button(page, 'Обновить списки').click();
+  await expect(page.getByRole('group', { name: 'Получатели' })).toContainText(
+    'даже при ручном запуске',
+  );
+  await expect(page.getByRole('group', { name: 'Расписания' })).toContainText(
+    'не запустит отчёт автоматически',
+  );
+  const person = page.getByRole('checkbox', { name: /Дежурная смена/ });
+  await expect(person).toHaveAccessibleDescription(/даже при ручном запуске/);
+  await person.uncheck();
+  await page.route('**/api/v1/recipients?*', (r) =>
+    r.fulfill({
+      json: { total: 1, items: [{ name: recipients[0], actions, type: 'tg', available: true }] },
+    }),
+  );
+  await person.check();
+  await expect(person).not.toHaveAccessibleDescription(/даже при ручном запуске/);
+  await button(page, 'JSON').click();
+  expect(JSON.parse(await field(page, 'JSON отчёта').inputValue())).toMatchObject({
+    recipients,
+    crons,
+  });
+});

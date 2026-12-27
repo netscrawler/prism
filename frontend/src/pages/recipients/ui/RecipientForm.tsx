@@ -1,9 +1,10 @@
+import { DeliveryWarning } from '../../../shared/ui/DeliveryWarning';
 import { useIsMutating, useQuery } from '@tanstack/react-query';
 import { X } from 'lucide-react';
 import { Fragment } from 'react';
 import { Link } from 'react-router';
 import { useSessionState } from '../../../entities/session';
-import { listChats, pages, type ChatChoice } from '../../../shared/api';
+import { listChats, pages, type ChatChoice, type Recipient } from '../../../shared/api';
 import { channels, membershipState } from '../../../shared/recipients';
 import { linkTo } from '../../../shared/routes';
 import form from '../../../shared/ui/ResourceForm.module.css';
@@ -64,6 +65,7 @@ export function Differences({ input, current }: { input: Values; current: Values
 }
 
 type Props = {
+  saved?: Recipient;
   input: Values;
   create: boolean;
   issues: ReturnType<typeof issuesFor>;
@@ -75,6 +77,7 @@ type Props = {
 };
 
 export function RecipientForm({
+  saved,
   input,
   create,
   issues,
@@ -91,6 +94,7 @@ export function RecipientForm({
   const messenger = input.type === 'tg' || input.type === 'max';
   const chats = useQuery({
     queryKey: ['chats', version, 'all'],
+    refetchOnWindowFocus: true,
     enabled: messenger && !denied && state.status === 'authenticated',
     queryFn: ({ signal }) =>
       pages<ChatChoice>((query) => listChats({ query: { ...query, purpose: 'use' }, signal })),
@@ -102,10 +106,13 @@ export function RecipientForm({
       ? undefined
       : chats.data?.filter((chat) => chat.actions?.use && chat.channel === input.type);
   const selected = options?.find((chat) => chat.id === input.chat_id);
+  const sameTarget =
+    (saved?.chat_id ?? '') === input.chat_id && String(saved?.thread_id ?? '') === input.thread_id;
+  const savedIssue = sameTarget && options ? saved?.delivery_issue : undefined;
+  const hiddenTopic = !selected?.actions.view && savedIssue?.reason === 'unavailable';
+  const issue = !selected || hiddenTopic ? savedIssue : selected.delivery_issue;
   const creatingTopic =
     useIsMutating({ mutationKey: ['create-topic', version, input.chat_id] }) > 0;
-  const paused =
-    selected && (!selected.active || (selected.actions?.view && selected.membership !== 'member'));
   const invalidChat =
     messenger &&
     (creatingTopic || denied || chats.isPending || chats.isError || (!!input.chat_id && !selected));
@@ -280,6 +287,11 @@ export function RecipientForm({
             {message('type')}
           </div>
         </div>
+        {!messenger && saved?.delivery_issue && (
+          <div role="status">
+            <DeliveryWarning issue={{ reason: saved.delivery_issue.reason }} />
+          </div>
+        )}
         {messenger && (
           <>
             <div>
@@ -290,9 +302,10 @@ export function RecipientForm({
                   required
                   value={input.chat_id}
                   disabled={!writable || !options?.length}
-                  onChange={(event) =>
-                    onChange({ ...input, chat_id: event.target.value, thread_id: '' })
-                  }
+                  onChange={(event) => {
+                    onChange({ ...input, chat_id: event.target.value, thread_id: '' });
+                    void chats.refetch();
+                  }}
                 >
                   <option value="">Выберите чат</option>
                   {input.chat_id && !selected && (
@@ -306,7 +319,7 @@ export function RecipientForm({
                       {chat.actions?.view
                         ? membershipState(chat.membership ?? 'unknown').label +
                           (chat.active ? ' · рассылка разрешена' : ' · рассылка запрещена')
-                        : chat.active
+                        : !(chat === selected ? issue : chat.delivery_issue)
                           ? 'отправка доступна'
                           : 'отправка приостановлена'}
                     </option>
@@ -333,19 +346,27 @@ export function RecipientForm({
                 <p role="alert">Чат недоступен или относится к другому каналу.</p>
               )}
               {selected && (
-                <p className={paused ? styles.warning : undefined}>
+                <p>
                   {selected.actions?.view ? (
                     <>
-                      <Link to={linkTo('/chats/:id', { id: selected.id })}>Открыть чат</Link>
-                      {' · '}
+                      {!selected.delivery_issue?.chat_id && (
+                        <>
+                          <Link to={linkTo('/chats/:id', { id: selected.id })}>Открыть чат</Link>
+                          {' · '}
+                        </>
+                      )}
                       <code>{selected.id}</code> ·{' '}
                       {membershipState(selected.membership ?? 'unknown').label}
                     </>
                   ) : (
                     'Чат доступен только для назначения'
                   )}
-                  {paused && '. Отправка приостановлена.'}
                 </p>
+              )}
+              {issue && (
+                <div role="status">
+                  <DeliveryWarning issue={issue} />
+                </div>
               )}
               {options?.length === 0 && (
                 <p>
@@ -361,6 +382,7 @@ export function RecipientForm({
                     chat={selected}
                     field={field('thread_id')}
                     value={input.thread_id}
+                    saved={sameTarget}
                     writable={writable}
                     busy={creatingTopic}
                     onSelect={(thread_id) => onChange({ ...input, thread_id })}

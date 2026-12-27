@@ -1,4 +1,5 @@
-import { useLayoutEffect, useMemo, useRef } from 'react';
+import { useDeliveryReview } from './DeliverySettings';
+import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { reviewReport, inspect, type Draft } from '../../../entities/report-draft';
 import { useSessionState } from '../../../entities/session';
 import { incompatible, type ReportValues } from '../model/components';
@@ -62,6 +63,14 @@ export function Save({ draft: { base, text }, comment, onComment, onCancel, onSa
     }
   }, [base, text, data]);
   const ready = typeof model === 'object' ? model : undefined;
+  const delivery = useDeliveryReview(ready?.report ?? {});
+  const [changed, setChanged] = useState(false);
+  async function confirm() {
+    const same = !delivery.selected || (await delivery.unchanged());
+    if (!dialog.current?.open) return;
+    if (same) onSave();
+    else setChanged(true);
+  }
   const tooLong = Array.from(comment).length > 1000;
   return (
     <dialog
@@ -90,6 +99,10 @@ export function Save({ draft: { base, text }, comment, onComment, onCancel, onSa
                   ? 'Будет включён'
                   : 'Будет выключен'}
             </p>
+            {changed && (
+              <p role="alert">Условия доставки изменились. Проверьте их перед сохранением.</p>
+            )}
+            <div role="status">{delivery.warnings}</div>
             <Changes fields={ready.diff} />
             <details>
               <summary>Полный JSON</summary>
@@ -131,6 +144,7 @@ export function Save({ draft: { base, text }, comment, onComment, onCancel, onSa
           Комментарий
           <input
             value={comment}
+            readOnly={delivery.loading}
             onChange={(event) => onComment(event.target.value)}
             placeholder="Необязательно"
           />
@@ -147,8 +161,10 @@ export function Save({ draft: { base, text }, comment, onComment, onCancel, onSa
         </button>
         <button
           className={dialogStyles.primary}
-          disabled={!ready || !!error || ready.sinks.some((s) => s.blocked) || tooLong}
-          onClick={onSave}
+          disabled={
+            delivery.loading || !ready || !!error || ready.sinks.some((s) => s.blocked) || tooLong
+          }
+          onClick={() => void confirm()}
         >
           Сохранить версию
         </button>

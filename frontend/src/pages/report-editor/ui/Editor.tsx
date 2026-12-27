@@ -1,3 +1,4 @@
+import { useDeliveryReview } from './DeliverySettings';
 import {
   Braces,
   Check,
@@ -75,6 +76,7 @@ export function Editor({
   const pending = draft?.text !== draft?.buffer;
   const archived = readOnly || draft?.base.archived;
   const failure = current?.failure;
+  const delivery = useDeliveryReview(current && !failure ? JSON.parse(current.snapshot.text) : {});
   const creating = saving && !draft?.base.id;
   const canUndo = !creating && !pending && !archived && !!draft?.past.length;
   const canRedo = !creating && !pending && !archived && !!draft?.future.length;
@@ -399,6 +401,8 @@ export function Editor({
               <Check size={15} aria-hidden /> Проверка пройдена
             </p>
           )}
+          {delivery.selected && <p>Проверено описание отчёта. Это не гарантирует доставку.</p>}
+          {delivery.warnings}
           {failure && (
             <p className={styles.error}>
               <CircleAlert size={15} aria-hidden /> {failure.message}{' '}

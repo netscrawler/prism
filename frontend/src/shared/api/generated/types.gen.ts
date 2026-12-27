@@ -90,6 +90,7 @@ export type AlertRuleInput = AlertRuleSettings & {
 };
 
 export type AlertRule = AlertRuleSettings & {
+    delivery_issue?: DeliveryIssue;
     actions: ObjectActions;
     /**
      * До назначения владельца оповещения приостановлены.
@@ -99,7 +100,17 @@ export type AlertRule = AlertRuleSettings & {
     revision: number;
 };
 
+/**
+ * Причина приостановки отправки. Без просмотра зависимости возвращается только unavailable. UUID для перехода выдаются при наличии просмотра.
+ */
+export type DeliveryIssue = {
+    reason: 'unavailable' | 'channel_disabled' | 'chat_disabled' | 'bot_left' | 'membership_unknown' | 'topic_closed';
+    chat_id?: string;
+    recipient_id?: string;
+};
+
 export type RecipientChoice = {
+    delivery_issue?: DeliveryIssue;
     id: string;
     actions: ObjectActions;
     name: string;
@@ -108,6 +119,7 @@ export type RecipientChoice = {
 };
 
 export type ChatChoice = {
+    delivery_issue?: DeliveryIssue;
     id: string;
     actions: ObjectActions;
     title?: string | null;
@@ -183,7 +195,6 @@ export type TelegramTopic = {
 export type ChatInput = {
     chat_id: string;
     channel: 'tg' | 'max';
-    type: string;
     title?: string | null;
     description?: string | null;
     /**
@@ -206,6 +217,7 @@ export type CronInput = {
 };
 
 export type Recipient = {
+    delivery_issue?: DeliveryIssue;
     actions: ObjectActions;
     name: string;
     type: 'tg' | 'max' | 'email' | 'smb';
@@ -229,10 +241,14 @@ export type Recipient = {
 };
 
 export type Chat = {
+    delivery_issue?: DeliveryIssue;
     actions: ObjectActions;
     chat_id: string;
     channel: 'tg' | 'max';
-    type: string;
+    /**
+     * Тип чата по данным платформы.
+     */
+    readonly type: string;
     title?: string | null;
     description?: string | null;
     /**
@@ -1462,10 +1478,10 @@ export type LuaRecordWritable = {
 };
 
 export type ChatWritable = {
+    delivery_issue?: DeliveryIssue;
     actions: ObjectActions;
     chat_id: string;
     channel: 'tg' | 'max';
-    type: string;
     title?: string | null;
     description?: string | null;
     /**
@@ -8134,7 +8150,13 @@ export type GetDeliveryVersionResponses = {
     200: {
         delivery_version: string;
         report_revision: number;
+        disabled_crons?: Array<string>;
+        /**
+         * Есть выключенные расписания без доступа к названию.
+         */
+        hidden_disabled_crons?: boolean;
         recipients: Array<{
+            delivery_issue?: DeliveryIssue;
             name: string;
             type: 'tg' | 'max' | 'email' | 'smb';
         }>;

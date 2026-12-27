@@ -11,6 +11,7 @@ import (
 	"prism/internal/db"
 	"prism/internal/db/sqlcgen"
 	"prism/internal/models"
+	"prism/internal/shareddelivery"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -31,16 +32,17 @@ type (
 
 	// Rule содержит настройки и актуальную ревизию правила.
 	Rule struct {
-		ID              uuid.UUID          `json:"id"`
-		Name            string             `json:"name"`
-		Enabled         bool               `json:"enabled"`
-		Scope           Scope              `json:"scope"`
-		Events          []string           `json:"events"`
-		Recipient       uuid.UUID          `json:"recipient,omitzero"`
-		CooldownMinutes int32              `json:"cooldown_minutes"`
-		Actions         auth.ObjectActions `json:"actions"`
-		OwnerMissing    bool               `json:"owner_missing"`
-		Revision        int64              `json:"revision"`
+		DeliveryIssue   *shareddelivery.DeliveryIssue `json:"delivery_issue,omitempty"`
+		ID              uuid.UUID                     `json:"id"`
+		Name            string                        `json:"name"`
+		Enabled         bool                          `json:"enabled"`
+		Scope           Scope                         `json:"scope"`
+		Events          []string                      `json:"events"`
+		Recipient       uuid.UUID                     `json:"recipient,omitzero"`
+		CooldownMinutes int32                         `json:"cooldown_minutes"`
+		Actions         auth.ObjectActions            `json:"actions"`
+		OwnerMissing    bool                          `json:"owner_missing"`
+		Revision        int64                         `json:"revision"`
 	}
 
 	// RuleInput — изменяемые поля правила.
@@ -107,18 +109,28 @@ func (s *RuleStore) List(
 				return fmt.Errorf("list alert rules: %w", err)
 			}
 
+			ids := make([]int32, len(rows))
+			for i, row := range rows {
+				ids[i] = row.AlertRule.RecipientID
+			}
+
+			issues, err := shareddelivery.RecipientIssues(ctx, q, ids)
+			if err != nil {
+				return err
+			}
+
 			items = make([]Rule, 0, len(rows))
 			for _, row := range rows {
-				items = append(
-					items,
-					mapRule(
-						row.AlertRule,
-						row.RecipientPublicID,
-						row.Mask,
-						row.CanManage,
-						row.OwnerMissing,
-					),
+				item := mapRule(
+					row.AlertRule,
+					row.RecipientPublicID,
+					row.Mask,
+					row.CanManage,
+					row.OwnerMissing,
 				)
+
+				item.DeliveryIssue = issues[row.AlertRule.RecipientID]
+				items = append(items, item)
 			}
 
 			total, err = q.CountAlertRules(ctx, sqlcgen.CountAlertRulesParams{
@@ -136,19 +148,39 @@ func (s *RuleStore) List(
 }
 
 func (s *RuleStore) Get(ctx context.Context, id uuid.UUID) (Rule, error) {
-	row, err := sqlcgen.New(s.pool).
-		GetAlertRule(ctx, sqlcgen.GetAlertRuleParams{ID: dbRuleID(id), Actor: ruleActor(ctx)})
+	q := sqlcgen.New(s.pool)
+
+	row, err := q.GetAlertRule(
+		ctx,
+		sqlcgen.GetAlertRuleParams{ID: dbRuleID(id), Actor: ruleActor(ctx)},
+	)
 	if err != nil {
 		return Rule{}, ruleReadError(err)
 	}
 
-	return mapRule(
+	result := mapRule(
 		row.AlertRule,
 		row.RecipientPublicID,
 		row.Mask,
 		row.CanManage,
 		row.OwnerMissing,
-	), nil
+	)
+
+	err = result.loadIssue(ctx, q, row.AlertRule.RecipientID)
+
+	return result, err
+}
+
+func (r *Rule) loadIssue(
+	ctx context.Context,
+	q *sqlcgen.Queries,
+	id int32,
+) error {
+	issues, err := shareddelivery.RecipientIssues(ctx, q, []int32{id})
+
+	r.DeliveryIssue = issues[id]
+
+	return err
 }
 
 func (s *RuleStore) Create(ctx context.Context, in RuleInput) (Rule, error) {
@@ -289,7 +321,7 @@ func (s *RuleStore) save(
 			)
 			event.Details = map[string]any{"before": before, "after": result}
 
-			return nil
+			return result.loadIssue(ctx, q, row.AlertRule.RecipientID)
 		},
 	)
 

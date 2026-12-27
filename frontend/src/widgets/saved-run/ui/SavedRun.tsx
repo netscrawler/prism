@@ -34,9 +34,8 @@ async function readSettings(id: string, manual: boolean, signal: AbortSignal) {
   if (manual && !report.active) throw new Error('Отчёт выключен.');
   if (!/^[1-9]\d*$/.test(report.revision)) throw new Error('Не удалось определить ревизию отчёта.');
   const saved = report.actions.edit ? await readBase(response, id) : undefined;
-  const people =
-    manual && saved ? await deliveries(id, report.revision, saved.text, signal) : undefined;
-  return { ...report, saved, people };
+  const delivery = manual ? await deliveries(id, report.revision, saved?.text, signal) : undefined;
+  return { ...report, saved, delivery };
 }
 
 export function SavedRun({ base, id, mode, onCancel }: Props) {
@@ -118,7 +117,7 @@ export function SavedRun({ base, id, mode, onCancel }: Props) {
   );
   const invalidTest = !nodes.length || (telegram && (!linked || !canDeliver));
   const html = !!data?.outputs.some((o) => o.dashboard);
-  const noTarget = manual && !html && data?.people?.length === 0;
+  const noTarget = manual && !html && data?.delivery?.recipients.length === 0;
   const disabled =
     busy ||
     paused ||
@@ -147,8 +146,8 @@ export function SavedRun({ base, id, mode, onCancel }: Props) {
           throw Object.assign(new Error('Объект недоступен.'), { status: 404 });
         if (latest.saved?.version !== data.saved?.version || latest.revision !== data.revision)
           throw new Error('Отчёт изменился. Загрузите актуальную версию.');
-        if (manual && JSON.stringify(latest.people) !== JSON.stringify(data.people))
-          throw new Error('Изменились получатели. Откройте подтверждение заново.');
+        if (manual && JSON.stringify(latest.delivery) !== JSON.stringify(data.delivery))
+          throw new Error('Изменились условия доставки. Обновите данные и проверьте их снова.');
         signal.throwIfAborted();
         const options = manual
           ? { mode: 'manual', confirm: true }
@@ -257,14 +256,15 @@ export function SavedRun({ base, id, mode, onCancel }: Props) {
                 errors={failure?.fields}
                 errorsFor={failure?.sent}
               />
-              {manual ? (
+              {manual && !stale && !isFetching && (
                 <ManualRun
                   text={data.saved?.text}
                   outputs={data.outputs}
-                  people={data.people}
+                  delivery={data.delivery!}
                   html={html}
                 />
-              ) : (
+              )}
+              {!manual && (
                 <TestRun
                   linked={linked}
                   canDeliver={!!canDeliver}

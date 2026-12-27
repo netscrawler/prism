@@ -93,7 +93,7 @@ type MaxSender interface {
 
 // Dispatcher отправляет подготовленный отчёт всем указанным получателям.
 type Dispatcher struct {
-	checkChat func(context.Context, string, int64) error
+	checkDelivery func(context.Context, models.Recipient) error
 	// tg отправляет сообщения в Telegram.
 	tg TgSender
 	// smb загружает файлы в папки SMB.
@@ -106,13 +106,13 @@ type Dispatcher struct {
 
 // NewDispatcher создаёт диспетчер с отправителями для каждого канала.
 func NewDispatcher(
-	checkChat func(context.Context, string, int64) error,
+	checkDelivery func(context.Context, models.Recipient) error,
 	tg TgSender,
 	smb SmbSender,
 	smtpSender SMTPSender,
 	maxSender MaxSender,
 ) *Dispatcher {
-	return &Dispatcher{checkChat, tg, smb, smtpSender, maxSender}
+	return &Dispatcher{checkDelivery, tg, smb, smtpSender, maxSender}
 }
 
 // TgText отправляет служебный текст в Telegram-чат.
@@ -138,6 +138,10 @@ func (d *Dispatcher) SendAlert(
 	case models.EmailRecipient:
 		if recipient.Email == nil {
 			return errEmptyRecipient
+		}
+
+		if err := d.checkDelivery(ctx, recipient); err != nil {
+			return err
 		}
 
 		return d.smtp.Send(ctx, smtp.Mail{
@@ -187,11 +191,19 @@ func (d *Dispatcher) Send(ctx context.Context, m *models.Message) (
 
 		case models.EmailRecipient:
 			channel = "smtp"
-			err = sendSMTP(ctxRecipient, m, d.smtp, r)
+
+			ctxRecipient, err = d.deliveryContext(ctxRecipient, r, m)
+			if err == nil {
+				err = sendSMTP(ctxRecipient, m, d.smtp, r)
+			}
 
 		case models.SambaRecipient:
 			channel = "smb"
-			err = sendSMB(ctxRecipient, m, d.smb, r)
+
+			ctxRecipient, err = d.deliveryContext(ctxRecipient, r, m)
+			if err == nil {
+				err = sendSMB(ctxRecipient, m, d.smb, r)
+			}
 
 		case models.MaxRecipient:
 			channel = "max"
@@ -234,13 +246,13 @@ func (d *Dispatcher) Send(ctx context.Context, m *models.Message) (
 	return sentMsg, delivered, sendErr
 }
 
-// chatContext проверяет адрес из снимка и повторяет проверку перед сетевыми попытками.
-func (d *Dispatcher) chatContext(
+// deliveryContext проверяет адрес из снимка и повторяет проверку перед сетевыми попытками.
+func (d *Dispatcher) deliveryContext(
 	ctx context.Context,
-	chat *models.Chat,
+	r models.Recipient,
 	m *models.Message,
 ) (context.Context, error) {
-	check := func(ctx context.Context) error { return d.checkChat(ctx, chat.ChType, chat.ChatID) }
+	check := func(ctx context.Context) error { return d.checkDelivery(ctx, r) }
 	if err := check(ctx); err != nil {
 		return ctx, intent.Track(
 			ctx,
@@ -274,7 +286,7 @@ func (d *Dispatcher) sendTg(
 	if m.AuthorChatID == nil || *m.AuthorChatID != r.Chat.ChatID {
 		var err error
 
-		ctx, err = d.chatContext(ctx, r.Chat, m)
+		ctx, err = d.deliveryContext(ctx, r, m)
 		if err != nil {
 			return nil, err
 		}
@@ -377,7 +389,7 @@ func (d *Dispatcher) sendMax(
 		)
 	}
 
-	ctx, err := d.chatContext(ctx, r.Chat, m)
+	ctx, err := d.deliveryContext(ctx, r, m)
 	if err != nil {
 		return nil, err
 	}

@@ -344,3 +344,87 @@ test('@F38 проверка сессии не отменяет обновлен�
   await expect(page.getByLabel(/^Имя/)).toHaveValue(updated.name);
   expect(delay).toBe(false);
 });
+
+test('@B07 № 096 активность правила, причина приостановки и возврат после смены прав', async ({
+  page,
+}) => {
+  await session(page, 'admin');
+  const name = 'Дежурство · Сбой и восстановление';
+  const issue = { reason: 'chat_disabled', chat_id: group };
+  const current = { ...rule, name, delivery_issue: issue };
+  let restricted = false;
+  let available = false;
+  await page.route(api + '?*', (r) => r.fulfill({ json: { items: [current], total: 1 } }));
+  await page.route(api + '/' + id, (r) => {
+    if (r.request().method() === 'PUT') {
+      expect(r.request().postDataJSON()).toEqual({ ...body, name, cooldown_minutes: 22 });
+      current.cooldown_minutes = 22;
+      current.revision++;
+    }
+    return r.fulfill({ headers: { ETag: '"rule-v' + current.revision + '"' }, json: current });
+  });
+  await page.route('**/api/v1/recipients?*', (r) =>
+    r.fulfill({
+      json: {
+        total: 1,
+        items: [
+          {
+            id: recipient,
+            name: 'Дежурная смена · Демо',
+            type: 'tg',
+            actions: { use: true, view: !restricted },
+            available,
+            delivery_issue: available ? undefined : restricted ? { reason: 'unavailable' } : issue,
+          },
+        ],
+      },
+    }),
+  );
+  await page.goto('/alert-rules');
+  const row = page.getByRole('row').filter({ hasText: name });
+  await expect(row).toContainText('включено');
+  await expect(row).toContainText('Отправка приостановлена. Рассылка в чат запрещена.');
+  const link = page.getByRole('link', { name: 'Открыть чат' });
+  await expect(link).toHaveAttribute('href', '/chats/' + group);
+  await page.getByRole('link', { name }).click();
+  const pause = page.getByLabel(/^Пауза/);
+  await pause.fill('22');
+  await expect(link).toBeVisible();
+  await page.getByRole('button', { name: 'Сохранить' }).click();
+  await expect(page.getByText('Ревизия 2')).toBeVisible();
+  await expect(page.getByText(/Рассылка в чат запрещена/)).toBeVisible();
+  await pause.fill('33');
+  const refresh = () => page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  restricted = true;
+  await refresh();
+  await expect(link).toHaveCount(0);
+  await expect(page.getByRole('link', { name: 'Открыть получателя' })).toHaveCount(0);
+  await expect(page.getByText(/Рассылка в чат запрещена/)).toHaveCount(0);
+  await expect(page.getByText(/Отправка приостановлена/)).toBeVisible();
+  available = true;
+  current.revision++;
+  await refresh();
+  await expect(page.getByRole('button', { name: 'Перенести изменения' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Сохранить' })).toBeDisabled();
+  await expect(page.getByText(/Отправка приостановлена/)).toHaveCount(0);
+  await expect(page.getByLabel(/^Получатель/)).toHaveValue(recipient);
+  await expect(page.getByLabel('Включено')).toBeChecked();
+  await expect(pause).toHaveValue('33');
+});
+
+test('@B07 № 096 правило без права назначения сохраняет предупреждение из карточки', async ({
+  page,
+}) => {
+  await session(page);
+  await page.route(api + '/' + id, (r) =>
+    r.fulfill({
+      headers,
+      json: { ...rule, recipient: undefined, delivery_issue: { reason: 'unavailable' } },
+    }),
+  );
+  await page.route('**/api/v1/recipients?*', (r) => r.fulfill({ json: { total: 0, items: [] } }));
+  await page.goto('/alert-rules/' + id);
+  await expect(page.getByText('Отправка приостановлена.')).toBeVisible();
+  await expect(page.getByRole('link', { name: /Открыть (чат|получателя)/ })).toHaveCount(0);
+  await expect(page.getByLabel(/^Получатель/)).toHaveValue('');
+});

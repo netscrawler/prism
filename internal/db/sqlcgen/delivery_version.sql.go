@@ -7,23 +7,34 @@ package sqlcgen
 
 import (
 	"context"
+
+	"github.com/jackc/pgx/v5/pgtype"
 )
 
 const activeDeliveryBots = `-- name: ActiveDeliveryBots :one
 select coalesce(max(active->>'bot_id') filter (where channel = 'telegram'), '')::text as telegram,
-       coalesce(max(active->>'bot_id') filter (where channel = 'max'), '')::text as max_id
+       coalesce(max(active->>'bot_id') filter (where channel = 'max'), '')::text as max_id,
+       (count(*) filter (where channel = 'smtp') > 0)::boolean as smtp,
+       (count(*) filter (where channel = 'smb') > 0)::boolean as smb
 from integration_settings where active->>'enabled' = 'true' and error_code = ''
 `
 
 type ActiveDeliveryBotsRow struct {
 	Telegram string
 	MaxID    string
+	Smtp     bool
+	Smb      bool
 }
 
 func (q *Queries) ActiveDeliveryBots(ctx context.Context) (ActiveDeliveryBotsRow, error) {
 	row := q.db.QueryRow(ctx, activeDeliveryBots)
 	var i ActiveDeliveryBotsRow
-	err := row.Scan(&i.Telegram, &i.MaxID)
+	err := row.Scan(
+		&i.Telegram,
+		&i.MaxID,
+		&i.Smtp,
+		&i.Smb,
+	)
 	return i, err
 }
 
@@ -70,6 +81,43 @@ func (q *Queries) DeliveryVersionKey(ctx context.Context) ([]byte, error) {
 	var secret []byte
 	err := row.Scan(&secret)
 	return secret, err
+}
+
+const disabledReportCrons = `-- name: DisabledReportCrons :many
+select c.name, ((delivery_permissions(c.public_id,$1::uuid)&3)<>0)::boolean as visible
+from report_crons rc join crons c on c.id=rc.cron_id
+where rc.report_id=$2::uuid and c.event_type=0 and not c.is_active
+order by c.name
+`
+
+type DisabledReportCronsParams struct {
+	Actor    pgtype.UUID
+	ReportID pgtype.UUID
+}
+
+type DisabledReportCronsRow struct {
+	Name    string
+	Visible bool
+}
+
+func (q *Queries) DisabledReportCrons(ctx context.Context, arg DisabledReportCronsParams) ([]DisabledReportCronsRow, error) {
+	rows, err := q.db.Query(ctx, disabledReportCrons, arg.Actor, arg.ReportID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []DisabledReportCronsRow
+	for rows.Next() {
+		var i DisabledReportCronsRow
+		if err := rows.Scan(&i.Name, &i.Visible); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const initDeliveryVersionKey = `-- name: InitDeliveryVersionKey :one

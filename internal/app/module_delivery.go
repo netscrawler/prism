@@ -123,7 +123,7 @@ func newDispatcher(
 	clients *deliveryClients,
 ) *delivery.Dispatcher {
 	return delivery.NewDispatcher(
-		shareddelivery.NewStore(db.GetConn()).CheckChat,
+		shareddelivery.NewStore(db.GetConn()).CheckDelivery,
 		clients.tg,
 		clients,
 		clients,

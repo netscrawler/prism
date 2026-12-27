@@ -116,19 +116,9 @@ func (s *Store) ListForPurpose(
 				return err
 			}
 
-			for _, row := range rows {
-				e := fromRecipient(sqlcgen.GetRecipientRow(row)).Entity
-				if use {
-					e = Entity{
-						ID:        e.ID,
-						Name:      e.Name,
-						Type:      e.Type,
-						Available: &row.Available,
-						Actions:   e.Actions,
-					}
-				}
-
-				items = append(items, e)
+			items, err = recipientEntities(ctx, queries, rows, use)
+			if err != nil {
+				return err
 			}
 
 			total, err = queries.CountRecipients(
@@ -156,10 +146,17 @@ func (s *Store) ListForPurpose(
 				return err
 			}
 
+			channels, err := queries.ActiveDeliveryBots(ctx)
+			if err != nil {
+				return err
+			}
+
 			for _, row := range rows {
 				e := fromChat(row.Chat).Entity
 
 				e.Actions = auth.NewObjectActions(row.Mask, row.CanManage)
+
+				issue := chatIssue(channels, row.Chat, e.Actions.View)
 
 				if use {
 					e = Entity{
@@ -172,13 +169,11 @@ func (s *Store) ListForPurpose(
 					if e.Actions.View {
 						e.Membership = &row.Chat.Membership
 					} else {
-						e.Active = new(
-							row.Chat.IsActive &&
-								row.Chat.Membership == membershipMember,
-						)
+						e.Active = new(issue == nil)
 					}
 				}
 
+				e.DeliveryIssue = issue
 				items = append(items, e)
 			}
 
@@ -252,6 +247,42 @@ func (s *Store) ListForPurpose(
 	})
 
 	return items, total, err
+}
+
+func recipientEntities(
+	ctx context.Context,
+	queries *sqlcgen.Queries,
+	rows []sqlcgen.ListRecipientsRow,
+	use bool,
+) ([]Entity, error) {
+	ids := make([]int32, len(rows))
+	for i, row := range rows {
+		ids[i] = row.ID
+	}
+
+	issues, err := RecipientIssues(ctx, queries, ids)
+	if err != nil {
+		return nil, err
+	}
+
+	items := make([]Entity, 0, len(rows))
+	for _, row := range rows {
+		e := fromRecipient(sqlcgen.GetRecipientRow(row)).Entity
+		if use {
+			e = Entity{
+				ID:        e.ID,
+				Name:      e.Name,
+				Type:      e.Type,
+				Available: new(issues[row.ID] == nil),
+				Actions:   e.Actions,
+			}
+		}
+
+		e.DeliveryIssue = issues[row.ID]
+		items = append(items, e)
+	}
+
+	return items, nil
 }
 
 func (s *Store) Get(
@@ -728,13 +759,29 @@ func getEntity(
 			ctx,
 			sqlcgen.GetRecipientParams{PublicID: id, Actor: actorID(ctx)},
 		)
+		if err != nil {
+			return storedEntity{}, notFound(err)
+		}
 
-		return fromRecipient(row), notFound(err)
+		e := fromRecipient(row)
+		issues, err := RecipientIssues(ctx, q, []int32{row.ID})
+
+		e.DeliveryIssue = issues[row.ID]
+
+		return e, err
 
 	case Chat:
 		row, err := q.GetChat(ctx, id)
+		if err != nil {
+			return storedEntity{}, notFound(err)
+		}
 
-		return fromChat(row), notFound(err)
+		e := fromChat(row)
+		channels, err := q.ActiveDeliveryBots(ctx)
+
+		e.DeliveryIssue = chatIssue(channels, row, true)
+
+		return e, err
 
 	case Cron:
 		row, err := q.GetCron(ctx, id)

@@ -1,24 +1,21 @@
-import type { ReportOutputViewer } from '../../../shared/api';
+import { DeliveryWarning } from '../../../shared/ui/DeliveryWarning';
+import { RecipientLimit, DisabledCron } from '../../../entities/report';
+import { channels } from '../../../shared/recipients';
+import type { GetDeliveryVersionResponse, ReportOutputViewer } from '../../../shared/api';
 
 export function ManualRun({
   outputs,
-  people,
+  delivery,
   html,
   text,
 }: {
   outputs: ReportOutputViewer[];
-  people?: string[];
+  delivery: GetDeliveryVersionResponse;
   html: boolean;
   text?: string;
 }) {
-  if (!text || !people)
-    return (
-      <p>
-        Отчёт уйдёт всем настроенным получателям. Список получателей и условия отправки вам
-        недоступны. Запуск охватит все выходы.
-      </p>
-    );
-  const { dedup, evaluation } = JSON.parse(text);
+  const { recipients, disabled_crons, hidden_disabled_crons } = delivery;
+  const { dedup, evaluation } = text ? JSON.parse(text) : {};
   return (
     <>
       <div>
@@ -31,16 +28,34 @@ export function ManualRun({
           ))}
         </ul>
       </div>
-      {people.length ? (
+      {disabled_crons?.map((name) => (
+        <DisabledCron key={name} name={name} />
+      ))}
+      {hidden_disabled_crons && <DisabledCron />}
+      {recipients.length > 0 && text && (
         <div>
           <strong>Получатели</strong>
           <ul>
-            {people.map((person) => (
-              <li key={person}>{person}</li>
+            {recipients.map(({ name, type, delivery_issue }) => (
+              <li key={name}>
+                {name} · {channels[type]}
+                {delivery_issue && <RecipientLimit issue={delivery_issue} />}
+              </li>
             ))}
           </ul>
         </div>
-      ) : (
+      )}
+      {recipients.length > 0 && !text && (
+        <>
+          <p>Список получателей и условия отправки вам недоступны.</p>
+          {recipients.some((p) => p.delivery_issue) && (
+            <DeliveryWarning issue={{ reason: 'unavailable' }}>
+              Есть получатели, которым отправка недоступна даже при ручном запуске.
+            </DeliveryWarning>
+          )}
+        </>
+      )}
+      {!recipients.length && (
         <p>
           Получателей нет.{' '}
           {html
@@ -50,10 +65,14 @@ export function ManualRun({
       )}
       <p>
         Запуск охватит все выходы.{' '}
-        {evaluation
-          ? 'Сервер проверит условие отправки (evaluation).'
-          : 'Условие отправки (evaluation) не задано.'}{' '}
-        Защита от повторов (dedup) {dedup ? 'включена' : 'выключена'}.{' '}
+        {text && (
+          <>
+            {evaluation
+              ? 'Сервер проверит условие отправки (evaluation).'
+              : 'Условие отправки (evaluation) не задано.'}{' '}
+            Защита от повторов (dedup) {dedup ? 'включена' : 'выключена'}.
+          </>
+        )}{' '}
         {html && 'При успешном формировании HTML возможна запись в историю отчёта.'}
       </p>
       <p>Сервер определит окончательный состав получателей и настройки при принятии запуска.</p>

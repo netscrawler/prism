@@ -80,16 +80,10 @@ func (in ChatInput) validate() (int64, error) {
 		invalid.add("/channel", "Expected tg or max")
 	}
 
-	if strings.TrimSpace(in.Type) == "" ||
-		utf8.RuneCountInString(in.Type) > 50 {
-		invalid.add("/type", "Chat type must contain 1–50 characters")
-	}
-
 	if in.Title != nil && utf8.RuneCountInString(*in.Title) > 255 {
 		invalid.add("/title", "Chat title must contain at most 255 characters")
 	}
 
-	invalid.checkText("/type", &in.Type)
 	invalid.checkText("/title", in.Title)
 	invalid.checkText("/description", in.Description)
 

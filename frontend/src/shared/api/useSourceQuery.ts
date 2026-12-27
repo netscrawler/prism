@@ -5,6 +5,7 @@ export function useSourceQuery<T>(
   queryKey: readonly unknown[],
   enabled: boolean,
   load: (signal: AbortSignal) => Promise<T>,
+  refetchOnWindowFocus = false,
 ) {
   const result = useQuery({
     queryKey,
@@ -19,6 +20,7 @@ export function useSourceQuery<T>(
     },
     enabled: (query) => enabled && !query.state.error && !(query.state.data instanceof Error),
     retry: false,
+    refetchOnWindowFocus,
     gcTime: 0,
   });
   const { data, error, refetch, isFetching } = result;

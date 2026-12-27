@@ -54,8 +54,11 @@ function Card({ id, writable: allowed }: { id: string; writable: boolean }) {
   const denied = session.failure?.path === readPath;
   const options = { retry: false, gcTime: 0, staleTime: Infinity };
   const detailKey = ['alert-rule', version, id];
-  const detail = useSourceQuery(detailKey, active && !create && !denied, (signal) =>
-    readAlertRule(id, signal),
+  const detail = useSourceQuery(
+    detailKey,
+    active && !create && !denied,
+    (signal) => readAlertRule(id, signal),
+    true,
   );
   const lookup = useQuery({
     ...options,
@@ -95,15 +98,18 @@ function Card({ id, writable: allowed }: { id: string; writable: boolean }) {
   const base = rule && (draft?.base?.rule ?? rule);
   usePageError(!base && detail.error, !create && !base && denied);
   const admin = active && session.me.role === 'admin';
-  const input = draft?.input ?? values(rule, admin);
   const conflict = checking || !!(draft?.base && draft.base.etag !== detail.data?.etag);
+  const input =
+    draft && !conflict && draft.input.recipient === (base?.recipient ?? '')
+      ? { ...draft.input, recipient: rule?.recipient ?? '' }
+      : (draft?.input ?? values(rule, admin));
   const blocked = pending || !!error || conflict || !!lookup.data || (!create && !rule);
   const canDelete = manage && !create && !draft && !blocked;
 
   const back = () =>
     state?.fromAlerts ? navigate(-1) : navigate('/alert-rules', { replace: true });
   const issues = issuesFor(input, validate, failure);
-  function change(next: Values, target = draft?.base ?? detail.data) {
+  function change(next: Values, target = conflict ? draft?.base : detail.data) {
     setDraft(equal(next, values(target?.rule, admin)) ? undefined : { base: target, input: next });
     setSaved(undefined);
     if (next.name !== unknown) setUnknown(undefined);
@@ -131,6 +137,7 @@ function Card({ id, writable: allowed }: { id: string; writable: boolean }) {
         return;
       }
       const result = await writeAlertRule(toInput(input), detail.data);
+      void client.invalidateQueries({ queryKey: ['recipients', version, 'alerts'] });
       refresh();
       if (!mounted.current) return;
       if (create) {
@@ -250,6 +257,9 @@ function Card({ id, writable: allowed }: { id: string; writable: boolean }) {
               </div>
             )}
             <AlertForm
+              savedIssue={
+                (rule?.recipient ?? '') === input.recipient ? rule?.delivery_issue : undefined
+              }
               input={input}
               create={create}
               issues={issues}

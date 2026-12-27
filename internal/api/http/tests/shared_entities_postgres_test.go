@@ -336,8 +336,8 @@ func TestPostgresSharedEntitiesProtectChatsAndArchivedReports(t *testing.T) {
 	t.Parallel()
 
 	const (
-		chatTG  = `{"chat_id":"100","channel":"tg","type":"group","active":true}`
-		chatMax = `{"chat_id":"100","channel":"max","type":"group","active":true}`
+		chatTG  = `{"chat_id":"100","channel":"tg","active":true}`
+		chatMax = `{"chat_id":"100","channel":"max","active":true}`
 	)
 
 	f := newSharedEntityFixture(t)
@@ -353,7 +353,7 @@ func TestPostgresSharedEntitiesProtectChatsAndArchivedReports(t *testing.T) {
 	chatPublicID, maxID := uuid.NewString(), uuid.NewString()
 	_, err := f.pool.Exec(t.Context(), `
 		insert into chats (public_id, chat_id, ch_type, type, is_active)
-		values ($1, 100, 'tg', 'group', true), ($2, 100, 'max', 'group', true)
+		values ($1, 100, 'tg', 'group', true), ($2, 100, 'max', 'legacy', true)
 	`, chatPublicID, maxID)
 	require.NoError(t, err)
 
@@ -390,15 +390,22 @@ func TestPostgresSharedEntitiesProtectChatsAndArchivedReports(t *testing.T) {
 		http.StatusBadRequest,
 	)
 
-	invalid := f.call(
-		t,
-		http.MethodPut,
-		chatPath,
-		strings.Replace(chatTG, "group", `a\u0000b`, 1),
-		etag,
-		http.StatusUnprocessableEntity,
-	)
-	require.Contains(t, invalid.Body.String(), `"path":"/type"`)
+	// @B07 № 095. Платформа определяет тип, в том числе неизвестный кабинету.
+	for _, value := range []string{`"просто текст"`, "null"} {
+		f.call(
+			t,
+			http.MethodPut,
+			chatPath,
+			strings.Replace(
+				chatTG,
+				"}",
+				`,"title":"Новое","type":`+value+"}",
+				1,
+			),
+			etag,
+			http.StatusBadRequest,
+		)
+	}
 
 	for _, tc := range []struct{ field, body string }{
 		{"/chat_id", `{"name":"wrong-channel","type":"max","chat_id":"` + chatPublicID +
@@ -525,16 +532,38 @@ func TestPostgresSharedEntitiesProtectChatsAndArchivedReports(t *testing.T) {
 		maxETag,
 		http.StatusOK,
 	)
+	require.Contains(t, updated.Body.String(), `"type":"legacy"`)
 	require.Contains(t, updated.Body.String(), `"membership":"unknown"`)
 	require.NotEqual(t, maxETag, updated.Header().Get(httplib.HeaderETag))
 	f.call(t, http.MethodPut, maxPath, chatMax, maxETag, http.StatusConflict)
+
+	chatStore := shareddelivery.NewStore(f.pool)
+	event := shareddelivery.ChatEvent{
+		ChatID:     100,
+		Channel:    "max",
+		Type:       "chat",
+		Membership: "member",
+		Timestamp:  200,
+	}
+	require.NoError(t, chatStore.ApplyChatEvent(t.Context(), event))
+
+	event.Timestamp, event.Type = 100, "stale"
+	require.NoError(t, chatStore.ApplyChatEvent(t.Context(), event))
+
+	fresh := f.call(t, http.MethodGet, maxPath, "", "", http.StatusOK)
+	require.Contains(t, fresh.Body.String(), `"type":"chat"`)
+	require.NotEqual(
+		t,
+		updated.Header().Get(httplib.HeaderETag),
+		fresh.Header().Get(httplib.HeaderETag),
+	)
 
 	f.call(
 		t,
 		http.MethodDelete,
 		maxPath,
 		"",
-		updated.Header().Get(httplib.HeaderETag),
+		fresh.Header().Get(httplib.HeaderETag),
 		http.StatusNoContent,
 	)
 }
@@ -1007,7 +1036,7 @@ func TestPostgresSharedObjectPermissions(t *testing.T) {
 	)
 	require.JSONEq(
 		t,
-		`{"items":[{"name":"inbox","type":"email","available":true,"id":"`+id+`","actions":{"view":false,"edit":false,"use":true,"manage":false}}],"total":1}`,
+		`{"items":[{"name":"inbox","type":"email","available":false,"delivery_issue":{"reason":"unavailable"},"id":"`+id+`","actions":{"view":false,"edit":false,"use":true,"manage":false}}],"total":1}`,
 		other.call(
 			t,
 			http.MethodGet,

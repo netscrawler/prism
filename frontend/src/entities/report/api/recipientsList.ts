@@ -18,22 +18,32 @@ export async function recipientsList(signal: AbortSignal) {
   return rows.filter((row): row is RecipientChoice => 'available' in row && row.actions?.use);
 }
 
-export async function deliveries(id: string, revision: string, text: string, signal: AbortSignal) {
-  const { recipients = [] } = JSON.parse(text);
+export async function deliveries(
+  id: string,
+  revision: string,
+  text: string | undefined,
+  signal: AbortSignal,
+) {
+  const { recipients = [] } = text ? JSON.parse(text) : {};
   if (!Array.isArray(recipients) || recipients.some((name) => typeof name !== 'string' || !name))
     throw new Error('Проверьте получателей сохранённого отчёта.');
-  if (!recipients.length) return [];
   const { error, response } = await getDeliveryVersion({ path: { id }, signal, parseAs: 'stream' });
   if (!response?.ok) throw readError({ error, response });
   const data = (await readPrecise(response)) as GetDeliveryVersionResponse;
   if (String(data.report_revision) !== revision)
     throw new Error('Отчёт изменился. Загрузите актуальную версию.');
   const people = data.recipients;
-  return recipients.map((name: string) => {
-    const matches = people.filter((p) => p.name === name);
-    const type = matches[0]?.type;
-    if (matches.length !== 1 || !type || !Object.hasOwn(channels, type))
+  if (!Array.isArray(people) || !data.delivery_version)
+    throw new Error('Не удалось проверить состав доставки.');
+  if (!text) return data;
+  const byName = new Map(people.map((person) => [person.name, person]));
+  const ordered = recipients.map((name: string) => {
+    const person = byName.get(name);
+    if (!person || !Object.hasOwn(channels, person.type))
       throw new Error('Не удалось определить канал получателя «' + name + '».');
-    return name + ' · ' + channels[type];
+    byName.delete(name);
+    return person;
   });
+  if (ordered.length !== people.length) throw new Error('Состав доставки не совпадает с отчётом.');
+  return { ...data, recipients: ordered };
 }

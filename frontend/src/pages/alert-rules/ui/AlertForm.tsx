@@ -1,8 +1,9 @@
+import { DeliveryWarning } from '../../../shared/ui/DeliveryWarning';
 import { useQuery } from '@tanstack/react-query';
 import { Fragment, useState } from 'react';
 import { Link } from 'react-router';
 import { useSessionState } from '../../../entities/session';
-import type { GroupListItem } from '../../../shared/api';
+import type { DeliveryIssue, GroupListItem } from '../../../shared/api';
 import { channels } from '../../../shared/recipients';
 import { linkTo } from '../../../shared/routes';
 import styles from '../../../shared/ui/Resource.module.css';
@@ -54,6 +55,7 @@ export function Differences({ input, current }: { input: Values; current: Values
 }
 
 type Props = {
+  savedIssue?: DeliveryIssue;
   input: Values;
   create: boolean;
   issues: ReturnType<typeof issuesFor>;
@@ -147,6 +149,7 @@ function Choices({
 }
 
 export function AlertForm({
+  savedIssue,
   input,
   create,
   issues,
@@ -167,6 +170,7 @@ export function AlertForm({
   const targets = useQuery({
     ...options,
     queryKey: ['recipients', version, 'alerts'],
+    refetchOnWindowFocus: true,
     queryFn: ({ signal }) => recipients(signal),
     enabled: active && denied !== recipientPath,
   });
@@ -179,6 +183,7 @@ export function AlertForm({
   const available = targets.isSuccess && denied !== recipientPath ? targets.data : undefined;
   const choices = scope.isSuccess && denied !== scopePath ? scope.data : undefined;
   const chosen = available?.find((row) => row.id === input.recipient);
+  const issue = chosen ? chosen.delivery_issue : available && savedIssue;
   const availableIds = new Set(choices?.map((item) => item.id));
   const selectedIds = new Set(ids);
   const missing = choices ? ids.filter((id) => !availableIds.has(id)) : [];
@@ -355,7 +360,10 @@ export function AlertForm({
               disabled={!writable}
               required
               value={input.recipient}
-              onChange={(e) => onChange({ ...input, recipient: e.target.value })}
+              onChange={(e) => {
+                onChange({ ...input, recipient: e.target.value });
+                void targets.refetch();
+              }}
             >
               <option value="">{create ? 'Выберите получателя' : 'Недоступный получатель'}</option>
               {input.recipient && !chosen && (
@@ -389,6 +397,11 @@ export function AlertForm({
         {message('recipient')}
         {message('cooldown_minutes')}
         {status(targets, recipientPath)}
+        {issue && (
+          <div role="status">
+            <DeliveryWarning issue={issue} />
+          </div>
+        )}
         {(!create || input.recipient) && available && !chosen && (
           <p role="alert">Получатель недоступен. Выберите другого.</p>
         )}
@@ -398,7 +411,7 @@ export function AlertForm({
           </p>
         )}
         <p>
-          {chosen?.actions?.view && (
+          {chosen?.actions?.view && !chosen.delivery_issue?.recipient_id && (
             <>
               <Link to={linkTo('/recipients/:id', { id: chosen.id })}>Открыть получателя</Link>
               {' · '}

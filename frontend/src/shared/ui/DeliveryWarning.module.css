@@ -1,0 +1,26 @@
+.warning {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  column-gap: 6px;
+  align-items: baseline;
+  color: var(--warn);
+  overflow-wrap: anywhere;
+}
+
+.warning svg {
+  align-self: start;
+  margin-top: 2px;
+}
+
+.warning a {
+  grid-column: 2;
+  justify-self: start;
+}
+
+@media (max-width: 600px) {
+  .warning a {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+  }
+}

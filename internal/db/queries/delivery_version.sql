@@ -16,5 +16,13 @@ where r.id = $1;
 
 -- name: ActiveDeliveryBots :one
 select coalesce(max(active->>'bot_id') filter (where channel = 'telegram'), '')::text as telegram,
-       coalesce(max(active->>'bot_id') filter (where channel = 'max'), '')::text as max_id
+       coalesce(max(active->>'bot_id') filter (where channel = 'max'), '')::text as max_id,
+       (count(*) filter (where channel = 'smtp') > 0)::boolean as smtp,
+       (count(*) filter (where channel = 'smb') > 0)::boolean as smb
 from integration_settings where active->>'enabled' = 'true' and error_code = '';
+
+-- name: DisabledReportCrons :many
+select c.name, ((delivery_permissions(c.public_id,sqlc.arg(actor)::uuid)&3)<>0)::boolean as visible
+from report_crons rc join crons c on c.id=rc.cron_id
+where rc.report_id=sqlc.arg(report_id)::uuid and c.event_type=0 and not c.is_active
+order by c.name;

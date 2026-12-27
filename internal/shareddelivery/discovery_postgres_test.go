@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"prism/internal/auth"
+	"prism/internal/models"
 	"prism/internal/testpostgres"
 
 	"github.com/google/uuid"
@@ -15,10 +16,25 @@ func TestPostgresChatDiscovery(t *testing.T) {
 
 	ctx := t.Context()
 	pool := testpostgres.NewPool(t, "../../migrations/init.sql")
+	_, setupErr := pool.Exec(
+		t.Context(),
+		`insert into integration_settings(channel,active) values ('telegram','{"enabled":true,"bot_id":"1"}'),('max','{"enabled":true,"bot_id":"2"}')`,
+	)
+	require.NoError(t, setupErr)
+
 	store := NewStore(pool)
 
 	const id int64 = -1009007199254740993
 
+	allowed := func(channel string) error {
+		return store.CheckDelivery(
+			ctx,
+			models.Recipient{
+				Type: models.RecipientType(channel),
+				Chat: &models.Chat{ChType: channel, ChatID: id},
+			},
+		)
+	}
 	for _, channel := range []string{"tg", "max"} {
 		event := ChatEvent{
 			Channel:    channel,
@@ -37,7 +53,7 @@ func TestPostgresChatDiscovery(t *testing.T) {
 			require.NoError(t, store.ApplyChatEvent(ctx, event))
 		}
 
-		require.Error(t, store.CheckChat(ctx, channel, id))
+		require.Error(t, allowed(channel))
 	}
 
 	admin := uuid.New()
@@ -98,7 +114,7 @@ func TestPostgresChatDiscovery(t *testing.T) {
 			t,
 			store.SyncChat(ctx, syncs[0], ChatEvent{Membership: "member"}),
 		)
-		require.Error(t, store.CheckChat(ctx, channel, id))
+		require.Error(t, allowed(channel))
 
 		store = NewStore(pool)
 
@@ -129,11 +145,11 @@ func TestPostgresChatDiscovery(t *testing.T) {
 		join.Timestamp = 300
 		require.NoError(t, store.ApplyChatEvent(ctx, join))
 		check(3, "member", "Новое")
-		require.Equal(t, enabled, store.CheckChat(ctx, channel, id) == nil)
+		require.Equal(t, enabled, allowed(channel) == nil)
 
 		syncs, err = store.ChatsForSync(ctx, channel, true)
 		require.NoError(t, err)
-		require.Error(t, store.CheckChat(ctx, channel, id))
+		require.Error(t, allowed(channel))
 
 		join.Timestamp = 301
 		require.NoError(t, store.ApplyChatEvent(ctx, join))
@@ -160,6 +176,12 @@ func TestPostgresChatReconciliation(t *testing.T) {
 
 	ctx := t.Context()
 	pool := testpostgres.NewPool(t, "../../migrations/init.sql")
+	_, setupErr := pool.Exec(
+		t.Context(),
+		`insert into integration_settings(channel,active) values ('telegram','{"enabled":true,"bot_id":"1"}'),('max','{"enabled":true,"bot_id":"2"}')`,
+	)
+	require.NoError(t, setupErr)
+
 	store := NewStore(pool)
 	event := ChatEvent{
 		Channel:    "tg",
@@ -171,13 +193,22 @@ func TestPostgresChatReconciliation(t *testing.T) {
 	}
 	require.NoError(t, store.ApplyChatEvent(ctx, event))
 
+	allowed := func() error {
+		return store.CheckDelivery(
+			ctx,
+			models.Recipient{
+				Type: models.RecipientType(event.Channel),
+				Chat: &models.Chat{ChType: event.Channel, ChatID: event.ChatID},
+			},
+		)
+	}
 	_, err := pool.Exec(ctx, "update chats set is_active=true")
 	require.NoError(t, err)
-	require.NoError(t, store.CheckChat(ctx, event.Channel, event.ChatID))
+	require.NoError(t, allowed())
 
 	event.Membership = "left"
 	require.ErrorIs(t, store.ApplyChatEvent(ctx, event), ErrAmbiguousChatEvent)
-	require.Error(t, store.CheckChat(ctx, event.Channel, event.ChatID))
+	require.Error(t, allowed())
 
 	chats, err := store.ChatsForSync(ctx, event.Channel, false)
 	require.NoError(t, err)
@@ -194,20 +225,20 @@ func TestPostgresChatReconciliation(t *testing.T) {
 	event.Timestamp = 200
 	event.Membership = "member"
 	require.NoError(t, store.ApplyChatEvent(ctx, event))
-	require.Error(t, store.CheckChat(ctx, event.Channel, event.ChatID))
+	require.Error(t, allowed())
 
 	event.Timestamp = 300
 	require.ErrorIs(t, store.ApplyChatEvent(ctx, event), ErrAmbiguousChatEvent)
-	require.Error(t, store.CheckChat(ctx, event.Channel, event.ChatID))
+	require.Error(t, allowed())
 
 	event.Timestamp = 400
 	require.NoError(t, store.ApplyChatEvent(ctx, event))
-	require.NoError(t, store.CheckChat(ctx, event.Channel, event.ChatID))
+	require.NoError(t, allowed())
 
 	event.Membership = "left"
 	event.UpdateID++
 	require.NoError(t, store.ApplyChatEvent(ctx, event))
-	require.Error(t, store.CheckChat(ctx, event.Channel, event.ChatID))
+	require.Error(t, allowed())
 
 	chats, err = store.ChatsForSync(ctx, event.Channel, false)
 	require.NoError(t, err)
@@ -225,7 +256,7 @@ func TestPostgresChatReconciliation(t *testing.T) {
 			ChatEvent{Title: "Stale", Membership: "member", Timestamp: 500},
 		),
 	)
-	require.NoError(t, store.CheckChat(ctx, event.Channel, event.ChatID))
+	require.NoError(t, allowed())
 
 	var title string
 

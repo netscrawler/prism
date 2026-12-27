@@ -1,3 +1,4 @@
+import { DeliveryWarning } from '../../../shared/ui/DeliveryWarning';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useLayoutEffect, useRef, useState } from 'react';
 import { useSessionState } from '../../../entities/session';
@@ -20,12 +21,13 @@ type Props = {
   chat: ChatChoice;
   field: React.ComponentProps<'select'>;
   value: string;
+  saved: boolean;
   writable: boolean;
   busy: boolean;
   onSelect: (value: string) => void;
 };
 
-export function TopicField({ chat, value, field, writable, busy, onSelect }: Props) {
+export function TopicField({ chat, value, saved, field, writable, busy, onSelect }: Props) {
   const { version, state, clearFailure } = useSessionState();
   const client = useQueryClient();
   const path = '/api/v1/chats/' + chat.id + '/topics';
@@ -33,6 +35,7 @@ export function TopicField({ chat, value, field, writable, busy, onSelect }: Pro
   const queryKey = ['topics', version, chat.id];
   const topics = useQuery<ListChatTopicsResponse, ReturnType<typeof readError>>({
     queryKey,
+    refetchOnWindowFocus: true,
     queryFn: ({ signal }) => readTopics(chat.id, signal),
     enabled: !denied && state.status === 'authenticated',
     retry: false,
@@ -118,7 +121,8 @@ export function TopicField({ chat, value, field, writable, busy, onSelect }: Pro
             <option value="">Без темы</option>
             {missing && (
               <option value={value} disabled>
-                Назначенная тема{list && ' недоступна'}
+                {saved ? 'Назначенная тема' : 'Выбранная тема'}
+                {list && ' не найдена'}
               </option>
             )}
             {list?.items.map((topic) => (
@@ -149,6 +153,18 @@ export function TopicField({ chat, value, field, writable, busy, onSelect }: Pro
       </div>
       {topics.isFetching && <p role="status">Загружаем темы…</p>}
       {!denied && topics.error && <div role="alert">{topics.error.message}</div>}
+      {!chat.delivery_issue && current?.closed && (
+        <div role="status">
+          <DeliveryWarning issue={{ reason: 'topic_closed' }} />
+        </div>
+      )}
+      {!chat.delivery_issue && missing && list && (
+        <p role="status">
+          {saved
+            ? 'Статус назначенной темы неизвестен. Попробуем отправить по сохранённому адресу.'
+            : 'Для назначения нужна открытая тема из списка. Обновите список или выберите другую тему.'}
+        </p>
+      )}
       {unavailable && <p>{unavailable}</p>}
       {list && !unsupported && (
         <p>

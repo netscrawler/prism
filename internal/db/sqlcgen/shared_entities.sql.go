@@ -11,20 +11,30 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
-const canDeliverToChat = `-- name: CanDeliverToChat :one
-select exists(select 1 from chats where ch_type = $1 and chat_id = $2 and is_active and membership = 'member')
+const chatDeliveryFacts = `-- name: ChatDeliveryFacts :one
+select c.is_active, c.membership, coalesce(t.closed,false)::boolean as closed
+from chats c
+left join telegram_topics t on t.chat_id=c.id and t.thread_id=$1::bigint
+where c.ch_type=$2 and c.chat_id=$3
 `
 
-type CanDeliverToChatParams struct {
-	ChType string
-	ChatID int64
+type ChatDeliveryFactsParams struct {
+	ThreadID int64
+	Channel  string
+	ChatID   int64
 }
 
-func (q *Queries) CanDeliverToChat(ctx context.Context, arg CanDeliverToChatParams) (bool, error) {
-	row := q.db.QueryRow(ctx, canDeliverToChat, arg.ChType, arg.ChatID)
-	var exists bool
-	err := row.Scan(&exists)
-	return exists, err
+type ChatDeliveryFactsRow struct {
+	IsActive   bool
+	Membership string
+	Closed     bool
+}
+
+func (q *Queries) ChatDeliveryFacts(ctx context.Context, arg ChatDeliveryFactsParams) (ChatDeliveryFactsRow, error) {
+	row := q.db.QueryRow(ctx, chatDeliveryFacts, arg.ThreadID, arg.Channel, arg.ChatID)
+	var i ChatDeliveryFactsRow
+	err := row.Scan(&i.IsActive, &i.Membership, &i.Closed)
+	return i, err
 }
 
 const chatsForSync = `-- name: ChatsForSync :many
@@ -334,8 +344,7 @@ select r.id, r.public_id, r.revision, r.name, r.type, c.public_id as chat_public
        r.need_delete_after_end_of_day, r.remote_path, r.email_id, e.dest, e.copy, e.subject, e.body,
        delivery_permissions(r.public_id,$1::uuid)::int as mask,
        delivery_manager(r.public_id,$1::uuid)::boolean as can_manage,
-       coalesce(delivery_permissions(c.public_id,$1::uuid),0)::int as chat_mask,
-       (r.chat_id is null or (c.is_active and c.membership='member'))::boolean as available
+       coalesce(delivery_permissions(c.public_id,$1::uuid),0)::int as chat_mask
 from recipients r
 left join chats c on c.id = r.chat_id
 left join email_templates e on e.id = r.email_id
@@ -365,7 +374,6 @@ type GetRecipientRow struct {
 	Mask                    int32
 	CanManage               bool
 	ChatMask                int32
-	Available               bool
 }
 
 func (q *Queries) GetRecipient(ctx context.Context, arg GetRecipientParams) (GetRecipientRow, error) {
@@ -389,7 +397,6 @@ func (q *Queries) GetRecipient(ctx context.Context, arg GetRecipientParams) (Get
 		&i.Mask,
 		&i.CanManage,
 		&i.ChatMask,
-		&i.Available,
 	)
 	return i, err
 }
@@ -580,8 +587,7 @@ select r.id, r.public_id, r.revision, r.name, r.type, c.public_id as chat_public
        r.need_delete_after_end_of_day, r.remote_path, r.email_id, e.dest, e.copy, e.subject, e.body,
        delivery_permissions(r.public_id,$1::uuid)::int as mask,
        delivery_manager(r.public_id,$1::uuid)::boolean as can_manage,
-       coalesce(delivery_permissions(c.public_id,$1::uuid),0)::int as chat_mask,
-       (r.chat_id is null or (c.is_active and c.membership='member'))::boolean as available
+       coalesce(delivery_permissions(c.public_id,$1::uuid),0)::int as chat_mask
 from recipients r
 left join chats c on c.id = r.chat_id
 left join email_templates e on e.id = r.email_id
@@ -617,7 +623,6 @@ type ListRecipientsRow struct {
 	Mask                    int32
 	CanManage               bool
 	ChatMask                int32
-	Available               bool
 }
 
 func (q *Queries) ListRecipients(ctx context.Context, arg ListRecipientsParams) ([]ListRecipientsRow, error) {
@@ -653,7 +658,6 @@ func (q *Queries) ListRecipients(ctx context.Context, arg ListRecipientsParams) 
 			&i.Mask,
 			&i.CanManage,
 			&i.ChatMask,
-			&i.Available,
 		); err != nil {
 			return nil, err
 		}
@@ -740,6 +744,65 @@ func (q *Queries) LockRecipient(ctx context.Context, publicID pgtype.UUID) (int6
 	return revision, err
 }
 
+const recipientDeliveryFacts = `-- name: RecipientDeliveryFacts :many
+select r.id, r.public_id, coalesce(r.type,'')::text as channel, c.public_id as chat_public_id,
+       coalesce(c.is_active,false)::boolean as active, coalesce(c.membership,'')::text as membership,
+       coalesce(t.closed,false)::boolean as closed,
+       (delivery_permissions(r.public_id,$1::uuid)&1)<>0 as recipient_visible,
+       coalesce((delivery_permissions(c.public_id,$1::uuid)&1)<>0,false)::boolean as chat_visible
+from recipients r
+left join chats c on c.id=r.chat_id and c.ch_type=r.type
+left join telegram_topics t on t.chat_id=c.id and t.thread_id=r.thread_id
+where r.id=any($2::int[])
+`
+
+type RecipientDeliveryFactsParams struct {
+	Actor pgtype.UUID
+	Ids   []int32
+}
+
+type RecipientDeliveryFactsRow struct {
+	ID               int32
+	PublicID         pgtype.UUID
+	Channel          string
+	ChatPublicID     pgtype.UUID
+	Active           bool
+	Membership       string
+	Closed           bool
+	RecipientVisible bool
+	ChatVisible      bool
+}
+
+func (q *Queries) RecipientDeliveryFacts(ctx context.Context, arg RecipientDeliveryFactsParams) ([]RecipientDeliveryFactsRow, error) {
+	rows, err := q.db.Query(ctx, recipientDeliveryFacts, arg.Actor, arg.Ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []RecipientDeliveryFactsRow
+	for rows.Next() {
+		var i RecipientDeliveryFactsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.PublicID,
+			&i.Channel,
+			&i.ChatPublicID,
+			&i.Active,
+			&i.Membership,
+			&i.Closed,
+			&i.RecipientVisible,
+			&i.ChatVisible,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const saveChatMembership = `-- name: SaveChatMembership :exec
 update chats set title = $2, type = $3, membership = $4, event_time_ms = $5, event_id = $6,
     event_membership = $7, membership_epoch = membership_epoch + 1, revision = $8
@@ -788,13 +851,12 @@ func (q *Queries) SetDeliveryCreator(ctx context.Context, arg SetDeliveryCreator
 
 const updateChat = `-- name: UpdateChat :exec
 update chats
-set type = $1, title = $2, description = $3,
-    is_active = $4, revision = revision + 1
-where public_id = $5
+set title = $1, description = $2,
+    is_active = $3, revision = revision + 1
+where public_id = $4
 `
 
 type UpdateChatParams struct {
-	Type        string
 	Title       *string
 	Description *string
 	IsActive    bool
@@ -803,7 +865,6 @@ type UpdateChatParams struct {
 
 func (q *Queries) UpdateChat(ctx context.Context, arg UpdateChatParams) error {
 	_, err := q.db.Exec(ctx, updateChat,
-		arg.Type,
 		arg.Title,
 		arg.Description,
 		arg.IsActive,

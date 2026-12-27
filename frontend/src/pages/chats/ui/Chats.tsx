@@ -1,3 +1,4 @@
+import { DeliveryWarning } from '../../../shared/ui/DeliveryWarning';
 import { useQueryClient } from '@tanstack/react-query';
 import { LoaderCircle, Trash2 } from 'lucide-react';
 import { useRef, useState } from 'react';
@@ -47,7 +48,7 @@ function Card({ id, writable: allowed }: { id: string; writable: boolean }) {
   const [busy, setBusy] = useState(false);
   const [validate, setValidate] = useState(false);
   const detailKey = ['chat', version, id];
-  const detail = useSourceQuery(detailKey, active, (signal) => readChat(id, signal));
+  const detail = useSourceQuery(detailKey, active, (signal) => readChat(id, signal), true);
   const error = detail.error;
   const pending = busy || detail.isFetching;
   const {
@@ -179,10 +180,12 @@ function Card({ id, writable: allowed }: { id: string; writable: boolean }) {
           <section>
             {!writable && <p>{readOnlyReason}</p>}
             {failure && <CommandError failure={failure} />}
-            <p className={membership !== 'member' ? styles.warning : undefined}>
+            <p>
               <MembershipIcon size={15} aria-hidden /> {label}
-              {membership !== 'member' && '. Отправка приостановлена.'}
             </p>
+            {chat?.delivery_issue && (
+              <DeliveryWarning issue={{ reason: chat.delivery_issue.reason }} />
+            )}
             {conflict && chat && !pending && !error && (
               <div className={styles.conflict}>
                 <Differences input={input} current={values(chat)} />
@@ -218,6 +221,7 @@ function Card({ id, writable: allowed }: { id: string; writable: boolean }) {
               </p>
             )}
             <ChatForm
+              chatType={chat?.type ?? base.type}
               input={input}
               issues={issues}
               writable={writable}

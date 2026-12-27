@@ -38,7 +38,6 @@ type RecipientInput struct {
 type ChatInput struct {
 	ChatID      string  `json:"chat_id"`
 	Channel     string  `json:"channel"`
-	Type        string  `json:"type"`
 	Title       *string `json:"title"`
 	Description *string `json:"description"`
 	Active      *bool   `json:"active"`
@@ -60,6 +59,7 @@ type WriteInput struct {
 
 // Entity содержит данные справочника и публичное состояние расписания для ЛК.
 type Entity struct {
+	DeliveryIssue           *DeliveryIssue          `json:"delivery_issue,omitempty"`
 	Actions                 auth.ObjectActions      `json:"actions"`
 	Available               *bool                   `json:"available,omitempty"`
 	ID                      uuid.UUID               `json:"id"`

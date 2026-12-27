@@ -80,6 +80,28 @@ func TestPostgresAlertRulesLifecycle(t *testing.T) {
 	detail := reader.call(t, http.MethodGet, path, "", "", http.StatusOK)
 	require.Equal(t, etag, detail.Header().Get(httplib.HeaderETag))
 	require.JSONEq(t, created.Body.String(), detail.Body.String())
+
+	for _, route := range []string{path, alertRulesPath, recipientPath, "/recipients?purpose=use"} {
+		result := f.call(t, http.MethodGet, route, "", "", http.StatusOK)
+		require.Contains(t, result.Body.String(), `"reason":"channel_disabled"`)
+		require.Contains(
+			t,
+			result.Body.String(),
+			`"recipient_id":"`+recipient.String()+`"`,
+		)
+	}
+
+	_, setupErr := f.pool.Exec(
+		t.Context(),
+		`insert into integration_settings(channel,active,pending)
+		values ('smtp','{"enabled":true}','{"enabled":false}')`,
+	)
+	require.NoError(t, setupErr)
+	require.NotContains(
+		t,
+		f.call(t, http.MethodGet, path, "", "", http.StatusOK).Body.String(),
+		"delivery_issue",
+	)
 	f.call(t, http.MethodPost, alertRulesPath, body, "", http.StatusConflict)
 
 	group := uuid.New()
@@ -100,6 +122,8 @@ func TestPostgresAlertRulesLifecycle(t *testing.T) {
 	updated := f.call(t, http.MethodPut, path, body, etag, http.StatusOK)
 	nextETag := updated.Header().Get(httplib.HeaderETag)
 	require.NotEqual(t, etag, nextETag)
+
+	rule = alert.Rule{}
 	require.NoError(t, json.Unmarshal(updated.Body.Bytes(), &rule))
 	require.EqualValues(t, 2, rule.Revision)
 	require.False(t, rule.Enabled)
@@ -491,6 +515,38 @@ func TestPostgresAlertRuleHiddenReport(t *testing.T) {
 	)
 	path := created.Header().Get(httplib.Location)
 	etag := created.Header().Get(httplib.HeaderETag)
+
+	_, err = f.pool.Exec(
+		t.Context(),
+		"update delivery_access set owner_id=null where id=$1",
+		recipient,
+	)
+	require.NoError(t, err)
+
+	for _, route := range []string{path, alertRulesPath} {
+		response := f.call(
+			t,
+			http.MethodGet,
+			route,
+			"",
+			"",
+			http.StatusOK,
+		).Body.String()
+		require.Contains(
+			t,
+			response,
+			`"delivery_issue":{"reason":"unavailable"}`,
+		)
+		require.NotContains(t, response, recipient.String())
+	}
+
+	_, err = f.pool.Exec(
+		t.Context(),
+		"update delivery_access set owner_id=$2 where id=$1",
+		recipient,
+		f.actor.AccountID,
+	)
+	require.NoError(t, err)
 
 	_, err = f.pool.Exec(
 		t.Context(),

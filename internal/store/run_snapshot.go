@@ -11,6 +11,7 @@ import (
 	"slices"
 	"time"
 
+	"prism/internal/auth"
 	"prism/internal/collector"
 	"prism/internal/connection"
 	"prism/internal/db/sqlcgen"
@@ -22,6 +23,7 @@ import (
 	"prism/internal/params"
 	"prism/internal/pipeline"
 	"prism/internal/runqueue"
+	"prism/internal/shareddelivery"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -396,15 +398,18 @@ func (s runScriptLoader) GetByName(
 
 // DeliverySummary содержит только данные для подтверждения ручного запуска.
 type DeliverySummary struct {
-	Version    string             `json:"delivery_version"`
-	Revision   int64              `json:"report_revision"`
-	Recipients []RecipientSummary `json:"recipients"`
+	DisabledCrons       []string           `json:"disabled_crons,omitempty"`
+	HiddenDisabledCrons bool               `json:"hidden_disabled_crons,omitempty"`
+	Version             string             `json:"delivery_version"`
+	Revision            int64              `json:"report_revision"`
+	Recipients          []RecipientSummary `json:"recipients"`
 }
 
 // RecipientSummary не раскрывает адрес или настройки доставки.
 type RecipientSummary struct {
-	Name string               `json:"name"`
-	Type models.RecipientType `json:"type"`
+	DeliveryIssue *shareddelivery.DeliveryIssue `json:"delivery_issue,omitempty"`
+	Name          string                        `json:"name"`
+	Type          models.RecipientType          `json:"type"`
 }
 
 // DeliveryVersion рассчитывает версию тем же способом, что и при постановке.
@@ -436,24 +441,47 @@ func (s RunSnapshots) DeliveryVersion(
 		return DeliverySummary{}, err
 	}
 
-	recipients := make([]RecipientSummary, 0, len(snapshot.Recipients))
-	for _, r := range snapshot.Recipients {
-		recipients = append(
-			recipients,
-			RecipientSummary{Name: r.Name, Type: r.Type},
-		)
+	issues, err := shareddelivery.RecipientIssues(ctx, q, snapshot.RecipientIDs)
+	if err != nil {
+		return DeliverySummary{}, err
+	}
+
+	result := DeliverySummary{
+		Version: version, Revision: row.Revision,
+		Recipients: make([]RecipientSummary, len(snapshot.Recipients)),
+	}
+	for i, r := range snapshot.Recipients {
+		result.Recipients[i] = RecipientSummary{
+			Name:          r.Name,
+			Type:          r.Type,
+			DeliveryIssue: issues[snapshot.RecipientIDs[i]],
+		}
 	}
 
 	slices.SortFunc(
-		recipients,
+		result.Recipients,
 		func(a, b RecipientSummary) int { return cmp.Compare(a.Name, b.Name) },
 	)
 
-	return DeliverySummary{
-		Version:    version,
-		Revision:   row.Revision,
-		Recipients: recipients,
-	}, nil
+	principal, _ := auth.PrincipalFrom(ctx)
+
+	crons, err := q.DisabledReportCrons(ctx, sqlcgen.DisabledReportCronsParams{
+		ReportID: row.ID,
+		Actor:    pgtype.UUID{Bytes: principal.AccountID, Valid: true},
+	})
+	if err != nil {
+		return DeliverySummary{}, err
+	}
+
+	for _, cron := range crons {
+		if cron.Visible {
+			result.DisabledCrons = append(result.DisabledCrons, cron.Name)
+		} else {
+			result.HiddenDisabledCrons = true
+		}
+	}
+
+	return result, nil
 }
 
 func loadRunRecipients(

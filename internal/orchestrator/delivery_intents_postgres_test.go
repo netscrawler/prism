@@ -45,7 +45,8 @@ func TestPostgresRunDeliveryIntents(t *testing.T) {
 	require.NoError(t, storage.Prepare())
 
 	_, err := pool.Exec(t.Context(), `
-		create function lose_delivery_confirmation() returns trigger language plpgsql as $$
+		insert into integration_settings(channel,active) values ('smb','{"enabled":true}'),('telegram','{"enabled":true,"bot_id":"1"}');
+ create function lose_delivery_confirmation() returns trigger language plpgsql as $$
 		begin
 		    raise exception using errcode = '08006', message = 'connection lost';
 		end;
@@ -180,7 +181,7 @@ func TestPostgresRunDeliveryIntents(t *testing.T) {
 					Pipeline: &pipeline.Result{Artifacts: outputs},
 				}},
 				snd: delivery.NewDispatcher(
-					shareddelivery.NewStore(pool).CheckChat,
+					shareddelivery.NewStore(pool).CheckDelivery,
 					telegram.NewChatAdaptor(bot, nil, log),
 					smb,
 					nil,
