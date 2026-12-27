@@ -25,6 +25,18 @@ func (e *CompileError) Error() string {
 
 // Compile проверяет исходный текст Lua без создания VM и запуска кода.
 func Compile(source string) error {
+	return compile(source, false)
+}
+
+// ErrEmptyScript означает, что в скрипте нет ни одной инструкции Lua.
+var ErrEmptyScript = errors.New("empty Lua script")
+
+// CompileLibraryScript проверяет код перед записью в библиотеку без исполнения.
+func CompileLibraryScript(source string) error {
+	return compile(source, true)
+}
+
+func compile(source string, requireStatement bool) error {
 	const name = "script"
 
 	chunk, err := parse.Parse(strings.NewReader(source), name)
@@ -50,6 +62,10 @@ func Compile(source string) error {
 
 	if err != nil {
 		return &CompileError{Line: 1, Message: "syntax error"}
+	}
+
+	if requireStatement && len(chunk) == 0 {
+		return ErrEmptyScript
 	}
 
 	_, err = lua.Compile(chunk, name)

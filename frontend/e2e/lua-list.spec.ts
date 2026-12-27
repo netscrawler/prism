@@ -130,6 +130,7 @@ test('@F34 @R02 потерянный ответ создания проверя�
   });
   await page.goto('/scripts/new');
   await page.getByLabel('Имя *').fill(script.name);
+  await page.getByLabel('Код Lua', { exact: true }).fill('return {}');
   await expect(button(page, 'Выйти')).toHaveCount(0);
   await button(page, 'Создать').click();
   await expect(page.getByRole('link', { name: 'Открыть скрипт' })).toHaveAttribute(

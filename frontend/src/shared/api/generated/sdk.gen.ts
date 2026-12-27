@@ -932,7 +932,7 @@ export const listScripts = <ThrowOnError extends boolean = false>(options?: Opti
 /**
  * Создать Lua-скрипт
  *
- * Личный скрипт editor или admin. Код компилируется без исполнения, имя резервируется без учёта регистра навсегда.
+ * Личный скрипт editor или admin. Нужна хотя бы одна инструкция Lua. Код компилируется без исполнения, имя резервируется без учёта регистра навсегда.
  */
 export const createScript = <ThrowOnError extends boolean = false>(options: Options<CreateScriptData, ThrowOnError>): RequestResult<CreateScriptResponses, CreateScriptErrors, ThrowOnError> => (options.client ?? client).post<CreateScriptResponses, CreateScriptErrors, ThrowOnError>({
     security: [
@@ -987,9 +987,9 @@ export const getScript = <ThrowOnError extends boolean = false>(options: Options
 });
 
 /**
- * Сохранить новую версию Lua-скрипта
+ * Сохранить Lua-скрипт
  *
- * Для editor и admin с просмотром и изменением. Имя неизменяемо, код компилируется без исполнения.
+ * Для editor и admin с просмотром и изменением. Имя неизменяемо. Нужна хотя бы одна инструкция Lua. Код компилируется без исполнения. После проверки If-Match при совпадении кода и комментария сервер возвращает текущую версию и ETag. Правка только комментария создаёт версию. Пропущенный и пустой комментарии равнозначны.
  */
 export const saveScript = <ThrowOnError extends boolean = false>(options: Options<SaveScriptData, ThrowOnError>): RequestResult<SaveScriptResponses, SaveScriptErrors, ThrowOnError> => (options.client ?? client).put<SaveScriptResponses, SaveScriptErrors, ThrowOnError>({
     security: [
@@ -1057,7 +1057,7 @@ export const diffScriptVersions = <ThrowOnError extends boolean = false>(options
 /**
  * Откатить Lua-скрипт к версии
  *
- * Для editor и admin с просмотром и изменением. Исторический код компилируется без исполнения и сохраняется новой версией.
+ * Для editor и admin с просмотром и изменением. Исторический код должен содержать инструкцию Lua. Он компилируется без исполнения и сохраняется новой версией с номером источника и комментарием из запроса.
  */
 export const rollbackScript = <ThrowOnError extends boolean = false>(options: Options<RollbackScriptData, ThrowOnError>): RequestResult<RollbackScriptResponses, RollbackScriptErrors, ThrowOnError> => (options.client ?? client).post<RollbackScriptResponses, RollbackScriptErrors, ThrowOnError>({
     security: [

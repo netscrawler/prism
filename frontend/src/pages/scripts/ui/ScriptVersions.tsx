@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
-import { useLayoutEffect, useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import { useSessionState } from '../../../entities/session';
 import {
   listScriptVersions,
@@ -9,7 +9,7 @@ import {
   readError,
   type ScriptVersion,
   type ScriptDetail,
-  type ReportVersionMetadata,
+  type ScriptVersionMetadata,
 } from '../../../shared/api';
 import { Confirm } from '../../../shared/ui/Confirm';
 import { Code } from '../../../shared/ui/code-editor/Code';
@@ -27,6 +27,7 @@ export function ScriptVersions({ script, blocked, onRollback, onUnavailable }: P
   const { version, state } = useSessionState();
   const [offset, setOffset] = useState(0);
   const [selected, setSelected] = useState<number>();
+  const preview = useRef<HTMLDivElement>(null);
   const [from, setFrom] = useState<number>();
   const [to, setTo] = useState<number>();
   const [confirm, setConfirm] = useState(false);
@@ -42,7 +43,7 @@ export function ScriptVersions({ script, blocked, onRollback, onUnavailable }: P
     queryFn: async ({ signal }) => {
       const result = await listScriptVersions({ path, signal, query: { limit, offset } });
       if (!result.data) throw readError(result);
-      const items: ReportVersionMetadata[] = result.data.items;
+      const items: ScriptVersionMetadata[] = result.data.items;
       return { items, total: result.data.total };
     },
   });
@@ -68,6 +69,9 @@ export function ScriptVersions({ script, blocked, onRollback, onUnavailable }: P
     },
   });
   const item = detail.data;
+  useLayoutEffect(() => {
+    if (item) preview.current?.focus();
+  }, [item]);
   const queries = [list, detail, diff];
   const denied = queries.some(
     ({ error }) => error && 'status' in error && (error.status === 404 || error.status === 403),
@@ -125,7 +129,21 @@ export function ScriptVersions({ script, blocked, onRollback, onUnavailable }: P
                         })}
                       </time>
                     </td>
-                    <td>{row.comment || '—'}</td>
+                    <td>
+                      {row.rollback_from && (
+                        <a
+                          href={'#script-version-' + row.rollback_from}
+                          onClick={(event) => {
+                            event.preventDefault();
+                            if (selected === row.rollback_from) preview.current?.focus();
+                            else setSelected(row.rollback_from!);
+                          }}
+                        >
+                          Откат к версии {row.rollback_from}
+                        </a>
+                      )}
+                      {row.comment || (!row.rollback_from && '—')}
+                    </td>
                     {canCompare && (
                       <>
                         <td>
@@ -206,7 +224,7 @@ export function ScriptVersions({ script, blocked, onRollback, onUnavailable }: P
         </dl>
       )}
       {item && (
-        <>
+        <div id={'script-version-' + item.version} tabIndex={-1} ref={preview}>
           <Code
             language="lua"
             label={'Код версии ' + item.version}
@@ -235,7 +253,7 @@ export function ScriptVersions({ script, blocked, onRollback, onUnavailable }: P
               этот код.
             </Confirm>
           )}
-        </>
+        </div>
       )}
     </section>
   );

@@ -20,7 +20,12 @@ const code = 'return {}';
 async function readonlyScript(page: Page) {
   await page.route('**' + api + '/' + id, (r) =>
     r.fulfill({
-      json: { ...script, actions: { view: true, use: true, edit: false, manage: false }, code },
+      json: {
+        ...script,
+        actions: { view: true, use: true, edit: false, manage: false },
+        code,
+        comment: 'Текущая версия',
+      },
       headers: { ETag: '"v1"' },
     }),
   );
@@ -97,6 +102,7 @@ test('@F34 редактор читает скрипт и выбирает его
   const field = page.getByLabel('Код Lua', { exact: true });
   await expect(field).toHaveValue(code);
   await expect(field).not.toBeEditable();
+  await expect(page.getByText('Комментарий · Текущая версия')).toBeVisible();
   const version = {
     version: 1,
     author: { id, login: 'anna' },
@@ -134,12 +140,12 @@ test('@F34 ссылка архивного отчёта запрещает ад�
   await expect(main.getByRole('button', { name: /Удалить/ })).toBeDisabled();
 });
 
-test('@F34 имя зарезервировано без учёта регистра, пустой код допустим', async ({ page }) => {
+test('@F34 имя зарезервировано без учёта регистра', async ({ page }) => {
   await session(page, 'admin');
   let writes = 0;
   await page.route('**' + api, (r) => {
     writes++;
-    expect(r.request().postDataJSON()).toMatchObject({ name: 'DAILY', code: '' });
+    expect(r.request().postDataJSON()).toMatchObject({ name: 'DAILY', code });
     return r.fulfill({ status: 409, json: { error: 'script_name_conflict' } });
   });
   await page.goto('/scripts/new');
@@ -148,9 +154,110 @@ test('@F34 имя зарезервировано без учёта регист�
   await button(page, 'Создать').click();
   await expect(name).toHaveAttribute('aria-invalid', 'true');
   await name.fill('DAILY');
+  await page.getByLabel('Код Lua', { exact: true }).fill(code);
   await button(page, 'Создать').click();
   await expect(page.locator('main')).toContainText('после удаления');
   expect(writes).toBe(1);
+});
+
+test('@D01 № 159 пустой черновик остаётся в форме без запуска пробы', async ({ page }) => {
+  await session(page);
+  let trials = 0;
+  await page.route(analysis + '/trial', (route) => {
+    trials++;
+    return route.abort();
+  });
+  const draft = '-- только комментарий';
+  const empty = (route: Route) =>
+    route.fulfill({
+      status: 422,
+      json: { error: 'validation_failed', fields: [{ path: '/code', code: 'empty_code' }] },
+    });
+  await page.route('**' + api, empty);
+  await page.route('**' + api + '/' + id, (route) =>
+    route.request().method() === 'PUT' ? empty(route) : route.fallback(),
+  );
+  for (const path of ['new', id]) {
+    await page.goto('/scripts/' + path);
+    if (path === 'new') await page.getByLabel('Имя *').fill('daily2');
+    const field = page.getByLabel('Код Lua', { exact: true });
+    await field.fill(draft);
+    await button(page, path === 'new' ? 'Создать' : 'Сохранить').click();
+    await expect(page.getByText('Добавьте инструкцию Lua.', { exact: false })).toBeVisible();
+    await expect(field).toHaveValue(draft);
+    await field.fill(code);
+    await expect(page.getByText('Добавьте инструкцию Lua.', { exact: false })).toHaveCount(0);
+  }
+  const path = '**' + api + '/' + id;
+  const old = {
+    version: 1,
+    author: { id, login: 'anna' },
+    comment: null,
+    created_at: '2026-12-01T00:00:00Z',
+  };
+  await page.route(path + '/versions?*', (route) =>
+    route.fulfill({ json: { items: [old], total: 1 } }),
+  );
+  await page.route(path + '/versions/1', (route) =>
+    route.fulfill({ json: { ...old, code: draft } }),
+  );
+  await page.route(path + '/rollback', empty);
+  await button(page, 'История версий').click();
+  await button(page, 'Открыть версию 1').click();
+  await button(page, 'Откатить').click();
+  await button(page, 'Откатить к версии 1').click();
+  const historical = page.getByLabel('Код отката к версии 1', { exact: true });
+  await expect(historical).toHaveValue(draft);
+  await button(page, 'Код Lua').click();
+  await expect(historical).toBeFocused();
+  await expect(page.getByText('Добавьте инструкцию Lua.', { exact: false })).toBeVisible();
+  await expect(button(page, 'Сохранить')).toBeDisabled();
+  expect(trials).toBe(0);
+});
+
+test('@D01 № 160 очистка комментария, конфликт и повторная запись', async ({ page }) => {
+  await session(page);
+  const tags: string[] = [];
+  await page.route('**' + api + '/' + id, (route) => {
+    if (route.request().method() === 'PUT') {
+      tags.push(route.request().headers()['if-match']!);
+      expect(route.request().postDataJSON()).toEqual({ name: script.name, code });
+      if (tags.length === 1)
+        return route.fulfill({ status: 409, json: { error: 'version_conflict' } });
+    }
+    const revision = tags.length + 1;
+    const comment = ['Исходный\nкомментарий', 'Правка коллеги', null][tags.length];
+    return route.fulfill({
+      json: { ...script, revision, code, comment },
+      headers: { ETag: '"v' + revision + '"' },
+    });
+  });
+  await page.goto('/scripts/' + id);
+  const note = page.getByRole('textbox', { name: 'Комментарий', exact: true });
+  const save = button(page, 'Сохранить');
+  await expect(note).toHaveValue('Исходный\nкомментарий');
+  await expect(save).toBeDisabled();
+  await note.fill('Правка');
+  await expect(save).toBeEnabled();
+  await note.fill('Исходный\nкомментарий');
+  await expect(save).toBeDisabled();
+  await note.fill('');
+  await save.click();
+  await expect(page.locator('dd').first().locator('code')).toHaveText('Исходный\nкомментарий');
+  await expect(page.locator('dd').filter({ hasNot: page.locator('details') })).toHaveText([
+    'Пустая строка',
+    'Правка коллеги',
+    'Выберите вариант',
+  ]);
+  await page.getByLabel('Вариант · Комментарий').selectOption('local');
+  await button(page, 'Применить перенос').click();
+  await expect(note).toHaveValue('');
+  expect(tags).toEqual(['"v1"']);
+  await save.click();
+  await expect(page.getByText('Скрипт сохранён.')).toBeVisible();
+  await expect(save).toBeDisabled();
+  await note.evaluate((el: HTMLTextAreaElement) => el.form!.requestSubmit());
+  expect(tags).toEqual(['"v1"', '"v2"']);
 });
 
 for (const status of [409, 428, 503]) {
@@ -182,7 +289,7 @@ for (const status of [409, 428, 503]) {
       });
       await page.goto('/scripts/' + id);
       const field = page.getByLabel('Код Lua', { exact: true });
-      const comment = page.getByLabel('Комментарий', { exact: true });
+      const comment = page.getByRole('textbox', { name: 'Комментарий', exact: true });
       await field.fill(draft.code);
       await comment.fill(draft.comment);
       const apply = button(page, 'Применить перенос');
@@ -229,7 +336,12 @@ test('@G03 № 162 отказ от кода и комментария требу
   await page.route('**' + api + '/' + id, (r) => {
     if (r.request().method() === 'GET')
       return r.fulfill({
-        json: { ...script, revision: writes + 1, code: writes ? 'return 2' : code },
+        json: {
+          ...script,
+          revision: writes + 1,
+          code: writes ? 'return 2' : code,
+          comment: writes ? 'Актуальный' : null,
+        },
         headers: { ETag: writes ? '"v2"' : '"v1"' },
       });
     writes++;
@@ -237,7 +349,7 @@ test('@G03 № 162 отказ от кода и комментария требу
   });
   await page.goto('/scripts/' + id);
   const field = page.getByLabel('Код Lua', { exact: true });
-  const comment = page.getByLabel('Комментарий', { exact: true });
+  const comment = page.getByRole('textbox', { name: 'Комментарий', exact: true });
   await field.fill('return 3');
   await comment.fill('Исправление');
   await button(page, 'Сохранить').click();
@@ -251,13 +363,14 @@ test('@G03 № 162 отказ от кода и комментария требу
   await button(page, 'Отказаться от своих правок').click();
   await button(page, 'Подтвердить отказ').click();
   await expect(field).toHaveValue('return 2');
-  await expect(comment).toHaveValue('');
+  await expect(comment).toHaveValue('Актуальный');
+  await expect(button(page, 'Сохранить')).toBeDisabled();
   await button(page, 'К списку Lua').click();
   await expect(page).toHaveURL('/scripts');
   expect(writes).toBe(1);
 });
 
-test('@F34 история, сравнение в обе стороны и откат новой версией', async ({ page }) => {
+test('@D01 № 161 @F34 история, сравнение в обе стороны и откат новой версией', async ({ page }) => {
   await session(page, 'admin');
   const path = '**' + api + '/' + id;
   const versions = [code, 'return 2'];
@@ -265,6 +378,7 @@ test('@F34 история, сравнение в обе стороны и отк
     version,
     author: { id, login: 'anna' },
     comment: 'Версия ' + version,
+    rollback_from: version > 2 ? version - 2 : null,
     created_at: '2026-12-01T00:00:00Z',
   });
   await page.route(path, (r) =>
@@ -308,10 +422,11 @@ test('@F34 история, сравнение в обе стороны и отк
     });
   });
   await page.route(path + '/rollback', (r) => {
-    expect(r.request().headers()['if-match']).toBe('"v2"');
-    expect(r.request().postDataJSON()).toEqual({ version: 1 });
-    versions.push(code);
-    return r.fulfill({ json: { ...script, revision: 3, code } });
+    const target = versions.length - 1;
+    expect(r.request().headers()['if-match']).toBe('"v' + versions.length + '"');
+    expect(r.request().postDataJSON()).toEqual({ version: target });
+    versions.push(versions[target - 1]!);
+    return r.fulfill({ json: { ...script, revision: versions.length, code: versions.at(-1) } });
   });
   await page.goto('/scripts/' + id);
   await button(page, 'История версий').click();
@@ -335,10 +450,29 @@ test('@F34 история, сравнение в обе стороны и отк
   await expect(button(page, 'Отмена')).toBeFocused();
   await button(page, 'Откатить к версии 1').click();
   await expect(page.getByLabel('Код Lua', { exact: true })).toHaveValue(code);
+  await expect(button(page, 'Сохранить')).toBeDisabled();
+  const source = page.getByRole('link', { name: 'Откат к версии 1' });
+  await expect(source.locator('..')).toContainText('Версия 3');
+  await source.press('Enter');
+  await expect(historical).toHaveValue(code);
   await page.getByLabel('Из версии 1', { exact: true }).check();
   await page.getByLabel('В версию 3', { exact: true }).check();
   await expect(page.locator('main')).toContainText('Код не изменился');
-  expect(requests).toEqual(['2→1', '1→3']);
+  await button(page, 'Открыть версию 2').click();
+  await expect(page.getByLabel('Код версии 2', { exact: true })).toHaveValue('return 2');
+  await button(page, 'Откатить').click();
+  await button(page, 'Откатить к версии 2').click();
+  await expect(page.getByLabel('Код Lua', { exact: true })).toHaveValue('return 2');
+  await page.getByLabel('Из версии 2', { exact: true }).check();
+  await page.getByLabel('В версию 4', { exact: true }).check();
+  await expect(page.locator('main')).toContainText('Код не изменился');
+  await page.getByRole('link', { name: 'Откат к версии 1' }).click();
+  await expect(historical).toHaveValue(code);
+  await page.getByRole('link', { name: 'Откат к версии 2' }).press('Enter');
+  await expect(page.getByLabel('Код версии 2', { exact: true })).toHaveValue('return 2');
+  await expect(page.getByLabel('Из версии 2', { exact: true })).toBeChecked();
+  await expect(page.getByLabel('В версию 4', { exact: true })).toBeChecked();
+  expect(requests).toEqual(['2→1', '1→3', '2→4']);
 });
 
 test('@F34 создание и удаление обновляют список и варианты в графе, запуск блокирует удаление', async ({
@@ -551,7 +685,7 @@ for (const [path, width] of [
     const note = 'Проверка компилирует код без исполнения.';
     const hint = page.getByText(note, { exact: true });
     await expect(hint).toHaveCount(1);
-    const label = page.getByText('Код Lua', { exact: true });
+    const label = page.getByText('Код Lua *', { exact: true });
     const bounds = await hint.boundingBox();
     expect((await label.boundingBox())!.y).toBeGreaterThan((await comment.boundingBox())!.y);
     expect(bounds!.y).toBeGreaterThan((await label.boundingBox())!.y);
@@ -848,6 +982,7 @@ test('@C01 № 070 Lua — одна версия и выбор с разных �
       version: total - i - offset,
       author: { id, login: 'anna' },
       comment: '',
+      rollback_from: total - i - offset === 51 ? 1 : null,
       created_at: '2026-12-01T00:00:00Z',
     }));
     return r.fulfill({ json: { total, items } });
@@ -862,6 +997,10 @@ test('@C01 № 070 Lua — одна версия и выбор с разных �
   await expect(button(page, 'Открыть версию 1')).toBeVisible();
   const history = page.getByRole('region', { name: 'История версий' });
   await expect(history.getByRole('radio')).toHaveCount(0);
+  await expect(history.getByRole('link')).toHaveCount(0);
+  await page.route(path + '/versions/1', (route) =>
+    route.fulfill({ json: { version: 1, code, rollback_from: null } }),
+  );
   total = 51;
   await page.reload();
   await button(page, 'История версий').click();
@@ -873,6 +1012,8 @@ test('@C01 № 070 Lua — одна версия и выбор с разных �
   await expect(history).toContainText('Код не изменился');
   await button(page, 'Назад').click();
   await expect(history.getByLabel('Из версии 2', { exact: true })).toBeDisabled();
+  await history.getByRole('link', { name: 'Откат к версии 1' }).click();
+  await expect(history.getByLabel('Код версии 1', { exact: true })).toHaveValue(code);
   await button(page, 'Поменять местами').click();
   await expect(history).toContainText('Сравнение версий 2 → 1');
   await expect(history).toContainText('Код не изменился');

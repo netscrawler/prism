@@ -136,7 +136,8 @@ func (h *ScriptsHandler) Get(w http.ResponseWriter, r *http.Request) {
 	w.Header().
 		Set(httplib.HeaderETag, httplib.ETag(scriptResource, id.String(), item.Revision))
 	respondJSON(w, r, h.log, http.StatusOK, dto.ScriptDetail{
-		ScriptListItem: dto.ScriptListItemFrom(item), Code: item.Code,
+		ScriptListItem: dto.ScriptListItemFrom(item),
+		Code:           item.Code, Comment: item.Comment,
 	}, "write script")
 }
 
@@ -205,7 +206,8 @@ func (h *ScriptsHandler) writeScript(
 	w.Header().
 		Set(httplib.HeaderETag, httplib.ETag(scriptResource, item.ID.String(), item.Revision))
 	respondJSON(w, r, h.log, status, dto.ScriptWithCode{
-		ScriptMetadata: dto.ScriptMetadataFrom(item), Code: item.Code,
+		ScriptMetadata: dto.ScriptMetadataFrom(item),
+		Code:           item.Code, Comment: item.Comment,
 	}, "write script")
 }
 

@@ -46,6 +46,7 @@ sql:
       - "migrations/init.sql/041_system_cleanup_schedule.sql"
       - "migrations/init.sql/042_run_node_outcomes.sql"
       - "migrations/init.sql/043_dashboard_revision.sql"
+      - "migrations/init.sql/044_script_rollback.sql"
     gen:
       go:
         package: "sqlcgen"

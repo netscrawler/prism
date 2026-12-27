@@ -79,6 +79,18 @@ func TestPostgresScriptVersions(t *testing.T) {
 	)
 	requireScriptCompilationError(t, broken)
 
+	empty := fixture.call(
+		t,
+		admin,
+		http.MethodPost,
+		scriptListPath,
+		`{"name":"Library.lua","code":"--[[ draft ]]"}`,
+		"",
+		http.StatusUnprocessableEntity,
+	)
+	require.Contains(t, empty.Body.String(), `"path":"/code"`)
+	require.Contains(t, empty.Body.String(), `"code":"empty_code"`)
+
 	created := fixture.call(
 		t,
 		admin,
@@ -99,7 +111,7 @@ func TestPostgresScriptVersions(t *testing.T) {
 	require.JSONEq(
 		t,
 		fmt.Sprintf(
-			`{"id":%q,"name":"Library.lua","revision":1,"code":"os.exit(42)","actions":{"view":true,"edit":true,"use":true,"manage":true}}`,
+			`{"id":%q,"name":"Library.lua","revision":1,"code":"os.exit(42)","comment":"first note","actions":{"view":true,"edit":true,"use":true,"manage":true}}`,
 			id,
 		),
 		created.Body.String(),
@@ -124,7 +136,7 @@ func TestPostgresScriptVersions(t *testing.T) {
 	require.JSONEq(
 		t,
 		fmt.Sprintf(
-			`{"id":%q,"name":"Library.lua","revision":1,"code":"os.exit(42)","usage":[],"actions":{"view":true,"edit":false,"use":false,"manage":false}}`,
+			`{"id":%q,"name":"Library.lua","revision":1,"code":"os.exit(42)","comment":"first note","usage":[],"actions":{"view":true,"edit":false,"use":false,"manage":false}}`,
 			id,
 		),
 		detail.Body.String(),
@@ -232,6 +244,18 @@ func TestPostgresScriptVersions(t *testing.T) {
 	tag2 := updated.Header().Get(httplib.HeaderETag)
 	require.Equal(t, httplib.ETag("script", id.String(), 2), tag2)
 
+	repeated := fixture.call(
+		t,
+		admin,
+		http.MethodPut,
+		path,
+		scriptUpdated,
+		tag2,
+		http.StatusOK,
+	)
+	require.Equal(t, tag2, repeated.Header().Get(httplib.HeaderETag))
+	require.JSONEq(t, updated.Body.String(), repeated.Body.String())
+
 	stale := fixture.call(
 		t,
 		admin,
@@ -268,6 +292,7 @@ func TestPostgresScriptVersions(t *testing.T) {
 		http.StatusOK,
 	)
 	require.Contains(t, version.Body.String(), `"code":"os.exit(42)"`)
+	require.Contains(t, version.Body.String(), `"rollback_from":null`)
 	fixture.call(
 		t,
 		editor,
@@ -317,13 +342,27 @@ func TestPostgresScriptVersions(t *testing.T) {
 		admin,
 		http.MethodPost,
 		path+"/rollback",
-		`{"version":1}`,
+		`{"version":1,"comment":"restore"}`,
 		tag2,
 		http.StatusOK,
 	)
 	tag3 := rolledBack.Header().Get(httplib.HeaderETag)
 	require.Equal(t, httplib.ETag("script", id.String(), 3), tag3)
 	require.Contains(t, rolledBack.Body.String(), `"code":"os.exit(42)"`)
+
+	for _, suffix := range []string{"/versions?limit=1", "/versions/3"} {
+		history := fixture.call(
+			t,
+			editor,
+			http.MethodGet,
+			path+suffix,
+			"",
+			"",
+			http.StatusOK,
+		)
+		require.Contains(t, history.Body.String(), `"rollback_from":1`)
+		require.Contains(t, history.Body.String(), `"comment":"restore"`)
+	}
 
 	_, err = fixture.pool.Exec(t.Context(), `
 		update script_versions set code = $1 where version = 1
@@ -363,7 +402,7 @@ func TestPostgresScriptVersions(t *testing.T) {
 		admin,
 		http.MethodPost,
 		scriptListPath,
-		`{"name":"library.lua","code":""}`,
+		`{"name":"library.lua","code":"return 1"}`,
 		"",
 		http.StatusConflict,
 	)
@@ -451,11 +490,11 @@ func TestPostgresScriptValidationAndDependencies(t *testing.T) {
 		admin,
 		http.MethodPost,
 		scriptListPath,
-		`{"name":"Library.lua","code":""}`,
+		scriptUpdated,
 		"",
 		http.StatusCreated,
 	)
-	require.Contains(t, created.Body.String(), `"code":""`)
+	require.Contains(t, created.Body.String(), `"code":"return 2"`)
 
 	report, run := uuid.New(), uuid.New()
 	_, err := fixture.pool.Exec(t.Context(), `

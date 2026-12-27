@@ -526,6 +526,147 @@ func TestPostgresScriptNameReservedConcurrently(t *testing.T) {
 	require.ErrorIs(t, second, models.ErrAlreadyExist)
 }
 
+func TestPostgresScriptEmptyCode(t *testing.T) {
+	t.Parallel()
+
+	pool := testpostgres.NewPool(t, "../../migrations/init.sql")
+	manager := NewScriptManager(pool, slog.New(slog.DiscardHandler))
+	ctx := localAccountContext(t, pool, auth.RoleAdmin)
+	input := ScriptInput{Name: "empty"}
+
+	var invalid *auth.ValidationError
+
+	for _, code := range []string{"", " \n\t", "-- строка\n--[[return 1]]"} {
+		input.Code = code
+
+		_, err := manager.Create(ctx, input)
+		require.ErrorAs(t, err, &invalid)
+		require.Equal(t, "empty_code", invalid.Code)
+	}
+
+	script, err := manager.Create(
+		ctx,
+		ScriptInput{Name: input.Name, Code: "return 1"},
+	)
+	require.NoError(t, err)
+
+	_, err = manager.Update(ctx, script.ID, 1, input)
+	require.ErrorAs(t, err, &invalid)
+	require.Equal(t, "empty_code", invalid.Code)
+
+	_, err = pool.Exec(
+		ctx,
+		"update script_versions set code=$1 where version=1",
+		input.Code,
+	)
+	require.NoError(t, err)
+
+	old, err := manager.Version(ctx, script.ID, 1)
+	require.NoError(t, err)
+	require.Equal(t, input.Code, old.Code)
+
+	_, err = manager.Rollback(ctx, script.ID, 1, 1, nil)
+	require.ErrorAs(t, err, &invalid)
+	require.Equal(t, "empty_code", invalid.Code)
+
+	current, err := manager.Get(ctx, script.ID)
+	require.NoError(t, err)
+	require.Equal(t, script, current)
+}
+
+func TestPostgresScriptCommentAndRollback(t *testing.T) {
+	t.Parallel()
+
+	pool := testpostgres.NewPool(t, "../../migrations/init.sql")
+	manager := NewScriptManager(pool, slog.New(slog.DiscardHandler))
+	ctx := localAccountContext(t, pool, auth.RoleAdmin)
+	input := ScriptInput{Name: "history", Code: "return 1"}
+	first, err := manager.Create(ctx, input)
+	require.NoError(t, err)
+
+	id := first.ID
+
+	input.Comment = new("")
+
+	same, err := manager.Update(ctx, id, 1, input)
+	require.NoError(t, err)
+	require.Equal(t, first, same)
+
+	input.Comment = new("только комментарий")
+
+	results := make(chan error, 2)
+
+	for range 2 {
+		go func() {
+			_, updateErr := manager.Update(ctx, id, 1, input)
+			results <- updateErr
+		}()
+	}
+
+	success, stale := <-results, <-results
+	if success != nil {
+		success, stale = stale, success
+	}
+
+	var conflict *models.VersionConflictError
+
+	require.NoError(t, success)
+	require.ErrorAs(t, stale, &conflict)
+	require.EqualValues(t, 2, conflict.Current)
+
+	second, err := manager.Get(ctx, id)
+	require.NoError(t, err)
+	require.Equal(t, input.Comment, second.Comment)
+
+	third, err := manager.Rollback(ctx, id, 2, 1, nil)
+	require.NoError(t, err)
+
+	input.Comment = nil
+	same, err = manager.Update(ctx, id, 3, input)
+	require.NoError(t, err)
+	require.Equal(t, third, same)
+
+	input.Comment = new("откат")
+
+	fourth, err := manager.Rollback(ctx, id, 3, 2, input.Comment)
+	require.NoError(t, err)
+
+	current, err := manager.Get(ctx, id)
+	require.NoError(t, err)
+	require.Equal(t, fourth, current)
+
+	same, err = manager.Update(ctx, id, 4, input)
+	require.NoError(t, err)
+	require.Equal(t, fourth, same)
+
+	versions, total, err := manager.ListVersions(ctx, id, 5, 0)
+	require.NoError(t, err)
+	require.Equal(t, 4, total)
+	require.Equal(t, input.Comment, versions[0].Comment)
+	require.Equal(t, new(int32(2)), versions[0].RollbackFrom)
+	require.Equal(t, new(int32(1)), versions[1].RollbackFrom)
+	require.Nil(t, versions[2].RollbackFrom)
+	require.Nil(t, versions[3].RollbackFrom)
+
+	detail, err := manager.Version(ctx, id, 4)
+	require.NoError(t, err)
+	require.Equal(t, versions[0].RollbackFrom, detail.RollbackFrom)
+
+	input.Comment = nil
+
+	cleared, err := manager.Update(ctx, id, 4, input)
+	require.NoError(t, err)
+	require.EqualValues(t, 5, cleared.Revision)
+	require.Nil(t, cleared.Comment)
+
+	var updates int
+
+	err = pool.QueryRow(ctx, "select count(*) from audit_events where action='script.update' and result='success'").
+		Scan(&updates)
+	require.NoError(t, err)
+	require.Equal(t, 2, updates)
+}
+
 func localAccountContext(
 	t *testing.T,
 	pool *pgxpool.Pool,

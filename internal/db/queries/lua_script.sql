@@ -19,9 +19,10 @@ where strpos(lower(name collate "C"), lower(sqlc.arg('q')::text collate "C")) > 
   and (script_permissions(s.id,sqlc.arg(actor)::uuid) & 1) <> 0;
 
 -- name: GetScript :one
-select sqlc.embed(s), script_permissions(s.id,sqlc.arg(actor)::uuid)::int as mask,
+select sqlc.embed(s), v.comment, script_permissions(s.id,sqlc.arg(actor)::uuid)::int as mask,
        script_manager(a.owner_id,sqlc.arg(actor)::uuid)::boolean as can_manage
 from lua_scripts s join script_access a on a.script_id=s.id
+join script_versions v on v.script_id = s.id and v.version = s.revision
 where s.public_id=sqlc.arg(public_id) and (script_permissions(s.id,sqlc.arg(actor)::uuid) & 1) <> 0;
 
 -- name: LockScript :one
@@ -35,6 +36,9 @@ insert into script_names (name_norm) values ($1) on conflict do nothing;
 insert into lua_scripts (name, script, public_id) values ($1, $2, $3)
 returning *;
 
+-- name: GetScriptComment :one
+select comment from script_versions where script_id = $1 and version = sqlc.arg(revision)::bigint;
+
 -- name: UpdateScript :one
 update lua_scripts
 set script = $2, revision = revision + 1
@@ -45,12 +49,12 @@ returning *;
 delete from lua_scripts where id = $1;
 
 -- name: AppendScriptVersion :exec
-insert into script_versions (script_id, version, code, author_id, author_login, comment)
-select id, revision::int, script, sqlc.narg(author_id), sqlc.arg(author_login), sqlc.narg(comment)
+insert into script_versions (script_id, version, code, author_id, author_login, comment, rollback_from)
+select id, revision::int, script, sqlc.narg(author_id), sqlc.arg(author_login), sqlc.narg(comment), sqlc.narg(rollback_from)
 from lua_scripts where id = sqlc.arg(script_id);
 
 -- name: ListScriptVersions :many
-select v.version, v.author_id, v.author_login, v.created_at, v.comment
+select v.version, v.author_id, v.author_login, v.created_at, v.comment, v.rollback_from
 from lua_scripts s join script_versions v on v.script_id = s.id
 where s.public_id = sqlc.arg(public_id) and (script_permissions(s.id,sqlc.arg(actor)::uuid) & 1) <> 0
 order by v.version desc
@@ -62,7 +66,7 @@ where s.public_id = sqlc.arg(public_id) and (script_permissions(s.id,sqlc.arg(ac
 group by s.id;
 
 -- name: GetScriptVersion :one
-select v.version, v.code, v.author_id, v.author_login, v.created_at, v.comment
+select v.version, v.code, v.author_id, v.author_login, v.created_at, v.comment, v.rollback_from
 from lua_scripts s join script_versions v on v.script_id = s.id
 where s.public_id = sqlc.arg(public_id) and (script_permissions(s.id,sqlc.arg(actor)::uuid) & 1) <> 0 and v.version = sqlc.arg(version);
 

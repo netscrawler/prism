@@ -1105,12 +1105,20 @@ export type ScriptListItem = ScriptMetadata & {
 };
 
 export type ScriptWithCode = ScriptMetadata & {
+    comment: string | null;
     code: string;
 };
 
 export type ScriptDetail = ScriptListItem & ScriptWithCode;
 
-export type ScriptVersion = ReportVersionMetadata & {
+export type ScriptVersionMetadata = ReportVersionMetadata & {
+    /**
+     * Номер исходной версии при откате. Для обычной записи и неизвестного источника возвращается null.
+     */
+    rollback_from: number | null;
+};
+
+export type ScriptVersion = ScriptVersionMetadata & {
     code: string;
 };
 
@@ -4666,7 +4674,7 @@ export type SaveScriptError = SaveScriptErrors[keyof SaveScriptErrors];
 
 export type SaveScriptResponses = {
     /**
-     * Сохранён новый код
+     * Текущее состояние скрипта после проверки и сохранения
      */
     200: ScriptWithCode;
 };
@@ -4725,7 +4733,7 @@ export type ListScriptVersionsResponses = {
      * Страница метаданных версий без исходного кода
      */
     200: PageEnvelope & {
-        items?: Array<ReportVersionMetadata>;
+        items?: Array<ScriptVersionMetadata>;
     };
 };
 

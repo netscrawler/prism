@@ -104,16 +104,16 @@ func (m *ScriptManager) Create(
 			return fmt.Errorf("create script access: %w", err)
 		}
 
-		return appendScriptVersion(ctx, q, row, action, input.Comment)
+		return appendScriptVersion(ctx, q, row, action, input.Comment, nil)
 	})
 	if err != nil {
 		return Script{}, err
 	}
 
-	return scriptView(row, auth.NewObjectActions(7, true)), nil
+	return scriptView(row, input.Comment, auth.NewObjectActions(7, true)), nil
 }
 
-// Update сохраняет новый код как следующую версию при совпадении ревизии.
+// Update создаёт версию при изменении кода или комментария с текущей ревизии.
 func (m *ScriptManager) Update(
 	ctx context.Context,
 	id uuid.UUID,
@@ -188,6 +188,24 @@ func (m *ScriptManager) saveRevision(
 			return validationErr
 		}
 
+		if version == nil && input.Code == before.Script {
+			comment, readErr := q.GetScriptComment(
+				ctx,
+				sqlcgen.GetScriptCommentParams{
+					ScriptID: before.ID, Revision: before.Revision,
+				},
+			)
+			if readErr != nil {
+				return fmt.Errorf("read script comment: %w", readErr)
+			}
+
+			if scriptComment(comment) == scriptComment(input.Comment) {
+				row, input.Comment = before, comment
+
+				return nil
+			}
+		}
+
 		row, err = q.UpdateScript(
 			ctx,
 			sqlcgen.UpdateScriptParams{ID: before.ID, Script: input.Code},
@@ -196,13 +214,13 @@ func (m *ScriptManager) saveRevision(
 			return fmt.Errorf("update script: %w", err)
 		}
 
-		return appendScriptVersion(ctx, q, row, action, input.Comment)
+		return appendScriptVersion(ctx, q, row, action, input.Comment, version)
 	})
 	if err != nil {
 		return Script{}, err
 	}
 
-	return scriptView(row, actions), nil
+	return scriptView(row, input.Comment, actions), nil
 }
 
 // Delete удаляет скрипт и его версии, сохраняя занятое имя.
@@ -380,7 +398,24 @@ func validateScript(code string, comment *string) error {
 		}
 	}
 
-	return lua.Compile(code)
+	err := lua.CompileLibraryScript(code)
+	if errors.Is(err, lua.ErrEmptyScript) {
+		return &auth.ValidationError{
+			Field:   scriptCodeField,
+			Code:    "empty_code",
+			Message: "Добавьте код Lua. Одних пробелов и комментариев недостаточно.",
+		}
+	}
+
+	return err
+}
+
+func scriptComment(comment *string) string {
+	if comment == nil {
+		return ""
+	}
+
+	return *comment
 }
 
 func appendScriptVersion(
@@ -389,12 +424,14 @@ func appendScriptVersion(
 	row sqlcgen.LuaScript,
 	action string,
 	comment *string,
+	rollbackFrom *int32,
 ) error {
 	actor, _ := audit.ActorFrom(ctx)
 
 	if err := q.AppendScriptVersion(ctx, sqlcgen.AppendScriptVersionParams{
 		ScriptID: row.ID, Comment: comment, AuthorLogin: actor.Login,
-		AuthorID: pgtype.UUID{Bytes: actor.ID, Valid: actor.ID != uuid.Nil},
+		RollbackFrom: rollbackFrom,
+		AuthorID:     pgtype.UUID{Bytes: actor.ID, Valid: actor.ID != uuid.Nil},
 	}); err != nil {
 		return fmt.Errorf("append script version: %w", err)
 	}

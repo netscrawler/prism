@@ -90,3 +90,19 @@ func TestCompileDiagnosticsOmitSource(t *testing.T) {
 		})
 	}
 }
+
+func TestCompileLibraryScript(t *testing.T) {
+	t.Parallel()
+
+	for _, source := range []string{"", " \t\r\n", "-- строка\n--[=[\nreturn 1\n]=]"} {
+		require.NoError(t, Compile(source))
+		require.ErrorIs(t, CompileLibraryScript(source), ErrEmptyScript)
+	}
+
+	require.NoError(t, CompileLibraryScript("os.exit(42)"))
+	require.NoError(t, CompileLibraryScript("return '--[[]]'"))
+
+	var syntax *CompileError
+
+	require.ErrorAs(t, CompileLibraryScript("--[=[ incomplete"), &syntax)
+}

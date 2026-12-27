@@ -16,21 +16,27 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
-// Script содержит публичный UUID, ревизию, код и места использования.
+// Script содержит публичный UUID, ревизию, код, комментарий и места использования.
 type Script struct {
 	ID       uuid.UUID
 	Name     string
 	Code     string
+	Comment  *string
 	Revision int64
 	Usage    []deps.ScriptUsage
 	Actions  auth.ObjectActions
 }
 
-func scriptView(row sqlcgen.LuaScript, actions auth.ObjectActions) Script {
+func scriptView(
+	row sqlcgen.LuaScript,
+	comment *string,
+	actions auth.ObjectActions,
+) Script {
 	return Script{
 		ID:       uuid.UUID(row.PublicID.Bytes),
 		Name:     row.Name,
 		Code:     row.Script,
+		Comment:  comment,
 		Revision: row.Revision,
 		Actions:  actions,
 	}
@@ -143,6 +149,7 @@ func (m *ScriptManager) Get(ctx context.Context, id uuid.UUID) (Script, error) {
 
 	result := scriptView(
 		row.LuaScript,
+		row.Comment,
 		auth.NewObjectActions(row.Mask, row.CanManage),
 	)
 

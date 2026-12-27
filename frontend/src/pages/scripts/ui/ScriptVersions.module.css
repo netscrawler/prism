@@ -25,6 +25,18 @@
 .versions tr > :nth-last-child(-n + 2) {
   text-align: center;
 }
+.versions th:nth-child(3) {
+  white-space: nowrap;
+}
+.versions td:nth-child(3) {
+  white-space: pre-wrap;
+}
+.versions a {
+  display: flex;
+  width: fit-content;
+  align-items: center;
+  min-height: 30px;
+}
 .versions label {
   display: grid;
   place-items: center;
@@ -37,6 +49,7 @@
   min-height: 0;
 }
 @media (max-width: 960px) {
+  .versions a,
   .versions label {
     min-width: 44px;
     min-height: 44px;

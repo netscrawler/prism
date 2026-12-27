@@ -35,18 +35,18 @@ func (h *ScriptsHandler) ListVersions(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	items := make([]dto.ReportVersionMetadata, 0, len(rows))
+	items := make([]dto.ScriptVersionMetadata, 0, len(rows))
 	for _, row := range rows {
-		items = append(
-			items,
-			dto.VersionMetadata(
+		items = append(items, dto.ScriptVersionMetadata{
+			ReportVersionMetadata: dto.VersionMetadata(
 				row.Version,
 				row.AuthorID,
 				row.AuthorLogin,
 				row.CreatedAt,
 				row.Comment,
 			),
-		)
+			RollbackFrom: row.RollbackFrom,
+		})
 	}
 
 	respondJSON(
@@ -86,7 +86,8 @@ func (h *ScriptsHandler) GetVersion(w http.ResponseWriter, r *http.Request) {
 			row.CreatedAt,
 			row.Comment,
 		),
-		Code: row.Code,
+		RollbackFrom: row.RollbackFrom,
+		Code:         row.Code,
 	}, "write script version")
 }
 

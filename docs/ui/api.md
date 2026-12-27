@@ -65,7 +65,7 @@
 | `GET /scripts/{id}` | Р+ | Lua · Прочитать Lua-скрипт | UI-31 | U31 |
 | `GET /scripts/{id}/access` | Р+ | Lua · Прочитать права | UI-31 | U31 |
 | `PUT /scripts/{id}/access` | Р+ | Lua · Назначить права или передать владение | UI-31 | U31 |
-| `PUT /scripts/{id}` | Р+ | Lua · Сохранить новую версию Lua-скрипта | UI-31 | U31 |
+| `PUT /scripts/{id}` | Р+ | Lua · Сохранить Lua-скрипт | UI-31 | U31 |
 | `DELETE /scripts/{id}` | Р+ | Lua · Удалить Lua-скрипт | UI-31 | U31 |
 | `GET /scripts/{id}/versions` | Р+ | Lua · Список версий Lua-скрипта | UI-31 | U31 |
 | `GET /scripts/{id}/versions/{version}` | Р+ | Lua · Прочитать версию Lua-скрипта | UI-31 | U31 |

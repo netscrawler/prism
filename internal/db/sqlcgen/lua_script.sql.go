@@ -12,16 +12,17 @@ import (
 )
 
 const appendScriptVersion = `-- name: AppendScriptVersion :exec
-insert into script_versions (script_id, version, code, author_id, author_login, comment)
-select id, revision::int, script, $1, $2, $3
-from lua_scripts where id = $4
+insert into script_versions (script_id, version, code, author_id, author_login, comment, rollback_from)
+select id, revision::int, script, $1, $2, $3, $4
+from lua_scripts where id = $5
 `
 
 type AppendScriptVersionParams struct {
-	AuthorID    pgtype.UUID
-	AuthorLogin string
-	Comment     *string
-	ScriptID    int32
+	AuthorID     pgtype.UUID
+	AuthorLogin  string
+	Comment      *string
+	RollbackFrom *int32
+	ScriptID     int32
 }
 
 func (q *Queries) AppendScriptVersion(ctx context.Context, arg AppendScriptVersionParams) error {
@@ -29,6 +30,7 @@ func (q *Queries) AppendScriptVersion(ctx context.Context, arg AppendScriptVersi
 		arg.AuthorID,
 		arg.AuthorLogin,
 		arg.Comment,
+		arg.RollbackFrom,
 		arg.ScriptID,
 	)
 	return err
@@ -80,9 +82,10 @@ func (q *Queries) DeleteScript(ctx context.Context, id int32) error {
 }
 
 const getScript = `-- name: GetScript :one
-select s.id, s.name, s.script, s.revision, s.public_id, script_permissions(s.id,$1::uuid)::int as mask,
+select s.id, s.name, s.script, s.revision, s.public_id, v.comment, script_permissions(s.id,$1::uuid)::int as mask,
        script_manager(a.owner_id,$1::uuid)::boolean as can_manage
 from lua_scripts s join script_access a on a.script_id=s.id
+join script_versions v on v.script_id = s.id and v.version = s.revision
 where s.public_id=$2 and (script_permissions(s.id,$1::uuid) & 1) <> 0
 `
 
@@ -93,6 +96,7 @@ type GetScriptParams struct {
 
 type GetScriptRow struct {
 	LuaScript LuaScript
+	Comment   *string
 	Mask      int32
 	CanManage bool
 }
@@ -106,6 +110,7 @@ func (q *Queries) GetScript(ctx context.Context, arg GetScriptParams) (GetScript
 		&i.LuaScript.Script,
 		&i.LuaScript.Revision,
 		&i.LuaScript.PublicID,
+		&i.Comment,
 		&i.Mask,
 		&i.CanManage,
 	)
@@ -123,8 +128,24 @@ func (q *Queries) GetScriptByName(ctx context.Context, name string) (string, err
 	return script, err
 }
 
+const getScriptComment = `-- name: GetScriptComment :one
+select comment from script_versions where script_id = $1 and version = $2::bigint
+`
+
+type GetScriptCommentParams struct {
+	ScriptID int32
+	Revision int64
+}
+
+func (q *Queries) GetScriptComment(ctx context.Context, arg GetScriptCommentParams) (*string, error) {
+	row := q.db.QueryRow(ctx, getScriptComment, arg.ScriptID, arg.Revision)
+	var comment *string
+	err := row.Scan(&comment)
+	return comment, err
+}
+
 const getScriptVersion = `-- name: GetScriptVersion :one
-select v.version, v.code, v.author_id, v.author_login, v.created_at, v.comment
+select v.version, v.code, v.author_id, v.author_login, v.created_at, v.comment, v.rollback_from
 from lua_scripts s join script_versions v on v.script_id = s.id
 where s.public_id = $1 and (script_permissions(s.id,$2::uuid) & 1) <> 0 and v.version = $3
 `
@@ -136,12 +157,13 @@ type GetScriptVersionParams struct {
 }
 
 type GetScriptVersionRow struct {
-	Version     int32
-	Code        string
-	AuthorID    pgtype.UUID
-	AuthorLogin string
-	CreatedAt   pgtype.Timestamptz
-	Comment     *string
+	Version      int32
+	Code         string
+	AuthorID     pgtype.UUID
+	AuthorLogin  string
+	CreatedAt    pgtype.Timestamptz
+	Comment      *string
+	RollbackFrom *int32
 }
 
 func (q *Queries) GetScriptVersion(ctx context.Context, arg GetScriptVersionParams) (GetScriptVersionRow, error) {
@@ -154,6 +176,7 @@ func (q *Queries) GetScriptVersion(ctx context.Context, arg GetScriptVersionPara
 		&i.AuthorLogin,
 		&i.CreatedAt,
 		&i.Comment,
+		&i.RollbackFrom,
 	)
 	return i, err
 }
@@ -232,7 +255,7 @@ func (q *Queries) ListScriptUsage(ctx context.Context, arg ListScriptUsageParams
 }
 
 const listScriptVersions = `-- name: ListScriptVersions :many
-select v.version, v.author_id, v.author_login, v.created_at, v.comment
+select v.version, v.author_id, v.author_login, v.created_at, v.comment, v.rollback_from
 from lua_scripts s join script_versions v on v.script_id = s.id
 where s.public_id = $1 and (script_permissions(s.id,$2::uuid) & 1) <> 0
 order by v.version desc
@@ -247,11 +270,12 @@ type ListScriptVersionsParams struct {
 }
 
 type ListScriptVersionsRow struct {
-	Version     int32
-	AuthorID    pgtype.UUID
-	AuthorLogin string
-	CreatedAt   pgtype.Timestamptz
-	Comment     *string
+	Version      int32
+	AuthorID     pgtype.UUID
+	AuthorLogin  string
+	CreatedAt    pgtype.Timestamptz
+	Comment      *string
+	RollbackFrom *int32
 }
 
 func (q *Queries) ListScriptVersions(ctx context.Context, arg ListScriptVersionsParams) ([]ListScriptVersionsRow, error) {
@@ -274,6 +298,7 @@ func (q *Queries) ListScriptVersions(ctx context.Context, arg ListScriptVersions
 			&i.AuthorLogin,
 			&i.CreatedAt,
 			&i.Comment,
+			&i.RollbackFrom,
 		); err != nil {
 			return nil, err
 		}

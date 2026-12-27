@@ -42,17 +42,25 @@ type ScriptListItem struct {
 type ScriptWithCode struct {
 	ScriptMetadata
 
-	Code string `json:"code"`
+	Code    string  `json:"code"`
+	Comment *string `json:"comment"`
 }
 
 type ScriptDetail struct {
 	ScriptListItem
 
-	Code string `json:"code"`
+	Code    string  `json:"code"`
+	Comment *string `json:"comment"`
+}
+
+type ScriptVersionMetadata struct {
+	ReportVersionMetadata
+
+	RollbackFrom *int32 `json:"rollback_from"`
 }
 
 type ScriptVersion struct {
-	ReportVersionMetadata
+	ScriptVersionMetadata
 
 	Code string `json:"code"`
 }

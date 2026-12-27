@@ -1982,7 +1982,7 @@ paths:
     post:
       operationId: createScript
       summary: Создать Lua-скрипт
-      description: Личный скрипт editor или admin. Код компилируется без исполнения, имя резервируется без учёта регистра навсегда.
+      description: Личный скрипт editor или admin. Нужна хотя бы одна инструкция Lua. Код компилируется без исполнения, имя резервируется без учёта регистра навсегда.
       security:
         - cookieAuth: []
           csrfToken: []
@@ -2060,8 +2060,8 @@ paths:
           $ref: "#/components/responses/LDAPUnavailable"
     put:
       operationId: saveScript
-      summary: Сохранить новую версию Lua-скрипта
-      description: Для editor и admin с просмотром и изменением. Имя неизменяемо, код компилируется без исполнения.
+      summary: Сохранить Lua-скрипт
+      description: Для editor и admin с просмотром и изменением. Имя неизменяемо. Нужна хотя бы одна инструкция Lua. Код компилируется без исполнения. После проверки If-Match при совпадении кода и комментария сервер возвращает текущую версию и ETag. Правка только комментария создаёт версию. Пропущенный и пустой комментарии равнозначны.
       security:
         - cookieAuth: []
           csrfToken: []
@@ -2076,7 +2076,7 @@ paths:
               $ref: "#/components/schemas/ScriptWrite"
       responses:
         "200":
-          description: Сохранён новый код
+          description: Текущее состояние скрипта после проверки и сохранения
           headers:
             ETag:
               $ref: "#/components/headers/ETag"
@@ -2165,7 +2165,7 @@ paths:
                       items:
                         type: array
                         items:
-                          $ref: "#/components/schemas/ReportVersionMetadata"
+                          $ref: "#/components/schemas/ScriptVersionMetadata"
         "400":
           $ref: "#/components/responses/BadRequest"
         "401":
@@ -2275,7 +2275,7 @@ paths:
     post:
       operationId: rollbackScript
       summary: Откатить Lua-скрипт к версии
-      description: Для editor и admin с просмотром и изменением. Исторический код компилируется без исполнения и сохраняется новой версией.
+      description: Для editor и admin с просмотром и изменением. Исторический код должен содержать инструкцию Lua. Он компилируется без исполнения и сохраняется новой версией с номером источника и комментарием из запроса.
       security:
         - cookieAuth: []
           csrfToken: []
@@ -8273,16 +8273,27 @@ components:
       allOf:
         - $ref: "#/components/schemas/ScriptMetadata"
         - type: object
-          required: [code]
+          required: [code, comment]
           properties:
+            comment: {type: [string, "null"]}
             code: {type: string}
     ScriptDetail:
       allOf:
         - $ref: "#/components/schemas/ScriptListItem"
         - $ref: "#/components/schemas/ScriptWithCode"
-    ScriptVersion:
+    ScriptVersionMetadata:
       allOf:
         - $ref: "#/components/schemas/ReportVersionMetadata"
+        - type: object
+          required: [rollback_from]
+          properties:
+            rollback_from:
+              type: [integer, "null"]
+              minimum: 1
+              description: Номер исходной версии при откате. Для обычной записи и неизвестного источника возвращается null.
+    ScriptVersion:
+      allOf:
+        - $ref: "#/components/schemas/ScriptVersionMetadata"
         - type: object
           required: [code]
           properties:

@@ -80,7 +80,7 @@ function ScriptCard({ id, unavailable }: { id: string; unavailable: (value: bool
   const [failure, setFailure] = useState<Failure>();
   const [name, setName] = useState('');
   const [input, setInput] = useState<string>();
-  const [comment, setComment] = useState('');
+  const [commentInput, setComment] = useState<string>();
   const [validate, setValidate] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [accessOpen, setAccessOpen] = useState(false);
@@ -115,7 +115,7 @@ function ScriptCard({ id, unavailable }: { id: string; unavailable: (value: bool
     }
     if (!editable) {
       setInput(undefined);
-      setComment('');
+      setComment(undefined);
       setConflict(undefined);
       setEditing(undefined);
       setHistorical(undefined);
@@ -135,7 +135,10 @@ function ScriptCard({ id, unavailable }: { id: string; unavailable: (value: bool
   const blocked = !active || pending || !!before || !!error || !!lookup.data;
   const base = before?.script ?? script;
   const code = editable ? (input ?? base?.code ?? '') : (script?.code ?? '');
-  const dirty = editable && (!!name || !!comment || code !== (base?.code ?? ''));
+  const baseComment = base?.comment ?? '';
+  const comment = commentInput ?? baseComment;
+  const dirty = editable && (!!name || comment !== baseComment || code !== (base?.code ?? ''));
+  const saveDisabled = blocked || (!create && !dirty);
   const [, setResource] = useContext(UnsavedResourceContext);
   useLayoutEffect(() => {
     setResource(accessDirty ? 'доступа к скрипту' : dirty ? 'скрипта' : '');
@@ -172,7 +175,8 @@ function ScriptCard({ id, unavailable }: { id: string; unavailable: (value: bool
     if (key && !editing) setEditing(detail.data);
     if (before) setEdit((value) => value + 1);
     if (!before) {
-      const fields = key && failure?.fields.filter((f) => (f.path?.slice(1) || f.field) !== key);
+      const fields =
+        !historical && key && failure?.fields.filter((f) => (f.path?.slice(1) || f.field) !== key);
       setFailure(failure && fields && fields.length ? { ...failure, fields } : undefined);
     }
     setHistorical(undefined);
@@ -184,7 +188,7 @@ function ScriptCard({ id, unavailable }: { id: string; unavailable: (value: bool
   }
   const canDelete = manage && !accessOpen && script?.usage?.length === 0 && !dirty && !blocked;
   async function submit(action?: ScriptVersion | 'delete') {
-    if (action && dirty) return;
+    if (action ? dirty : saveDisabled) return;
     if (action === 'delete' && (!canDelete || !detail.data)) return;
     const rollback = action === 'delete' ? undefined : action;
     if (!editable || blocked || (!create && !detail.data)) return;
@@ -213,10 +217,11 @@ function ScriptCard({ id, unavailable }: { id: string; unavailable: (value: bool
           state: { fromScripts: state?.fromScripts, created: true },
         });
       } else {
-        setSuccess(rollback ? 'Откат сохранён новой версией.' : 'Скрипт сохранён.');
+        if (updated.revision !== script?.revision)
+          setSuccess(rollback ? 'Откат сохранён новой версией.' : 'Скрипт сохранён.');
         setInput(undefined);
         setEditing(undefined);
-        setComment('');
+        setComment(undefined);
         await client.resetQueries({ queryKey: detailKey });
       }
     } catch (reason) {
@@ -248,7 +253,7 @@ function ScriptCard({ id, unavailable }: { id: string; unavailable: (value: bool
 
   function applyRevision(selected?: Set<string>) {
     setInput(selected?.has('code') ? code : undefined);
-    if (!selected?.has('comment')) setComment('');
+    setComment(selected?.has('comment') ? comment : undefined);
     setConflict(undefined);
     setEditing(detail.data);
     setFailure(undefined);
@@ -262,13 +267,13 @@ function ScriptCard({ id, unavailable }: { id: string; unavailable: (value: bool
       local: code,
       server: script.code,
     });
-  if (before && comment)
+  if (before && script && (comment !== baseComment || comment !== (script.comment ?? '')))
     fields.push({
       key: 'comment',
       label: 'Комментарий',
-      before: undefined,
+      before: baseComment,
       local: comment,
-      server: undefined,
+      server: script.comment ?? '',
     });
 
   const back = () => (state?.fromScripts ? navigate(-1) : navigate('/scripts', { replace: true }));
@@ -362,6 +367,9 @@ function ScriptCard({ id, unavailable }: { id: string; unavailable: (value: bool
                 ) : (
                   <>
                     {script.code !== before.script.code && <code>{script.code}</code>}
+                    {(script.comment ?? '') !== baseComment && (
+                      <p>Комментарий на сервере · {script.comment || 'Нет комментария'}</p>
+                    )}
                     <button onClick={() => applyRevision()}>Принять актуальную версию</button>
                     <p>Повторите действие вручную после сверки.</p>
                   </>
@@ -388,7 +396,8 @@ function ScriptCard({ id, unavailable }: { id: string; unavailable: (value: bool
                           key={i}
                           type="button"
                           onClick={(e) => {
-                            const el = e.currentTarget.form?.elements.namedItem(key);
+                            const target = historical && key === 'code' ? 'historical' : key;
+                            const el = e.currentTarget.form?.elements.namedItem(target);
                             if (el instanceof HTMLElement) el.focus();
                           }}
                         >
@@ -426,7 +435,8 @@ function ScriptCard({ id, unavailable }: { id: string; unavailable: (value: bool
                   <div>
                     <label>
                       Комментарий
-                      <input
+                      <textarea
+                        rows={1}
                         name="comment"
                         value={comment}
                         onChange={(e) => {
@@ -439,6 +449,7 @@ function ScriptCard({ id, unavailable }: { id: string; unavailable: (value: bool
                     {messages('comment')}
                   </div>
                 )}
+                {!editable && script?.comment && <p>Комментарий · {script.comment}</p>}
                 <Code
                   language="lua"
                   label="Код Lua"
@@ -447,7 +458,7 @@ function ScriptCard({ id, unavailable }: { id: string; unavailable: (value: bool
                   name="code"
                   value={code}
                   hints={[]}
-                  required={false}
+                  required={editable}
                   readOnly={!editable || pending}
                   onChange={(value) => {
                     changed('code');
@@ -459,6 +470,7 @@ function ScriptCard({ id, unavailable }: { id: string; unavailable: (value: bool
                   <Code
                     language="lua"
                     label={'Код отката к версии ' + historical.version}
+                    name="historical"
                     value={historical.code}
                     hints={[]}
                     required={false}
@@ -470,7 +482,7 @@ function ScriptCard({ id, unavailable }: { id: string; unavailable: (value: bool
                 {messages('code')}
                 {editable ? (
                   <div className={form.actions}>
-                    <button type="submit" className={form.save} disabled={blocked}>
+                    <button type="submit" className={form.save} disabled={saveDisabled}>
                       {create ? 'Создать' : 'Сохранить'}
                     </button>
                   </div>
@@ -496,8 +508,8 @@ function ScriptCard({ id, unavailable }: { id: string; unavailable: (value: bool
                   </p>
                   {dirty && (
                     <p>
-                      Перед удалением или откатом сохраните изменения или верните исходный код и
-                      очистите комментарий.
+                      Перед удалением или откатом сохраните изменения или верните исходные код и
+                      комментарий.
                     </p>
                   )}
                   <button

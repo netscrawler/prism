@@ -469,13 +469,14 @@ type ScriptName struct {
 }
 
 type ScriptVersion struct {
-	ScriptID    int32
-	Version     int32
-	Code        string
-	AuthorID    pgtype.UUID
-	AuthorLogin string
-	CreatedAt   pgtype.Timestamptz
-	Comment     *string
+	ScriptID     int32
+	Version      int32
+	Code         string
+	AuthorID     pgtype.UUID
+	AuthorLogin  string
+	CreatedAt    pgtype.Timestamptz
+	Comment      *string
+	RollbackFrom *int32
 }
 
 type Secret struct {
