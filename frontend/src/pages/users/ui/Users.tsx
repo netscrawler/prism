@@ -205,10 +205,8 @@ function UserList() {
                       {user.login}
                     </Link>{' '}
                     · {user.source === 'local' ? 'Локальная' : 'LDAP'}
-                    <br />
-                    {user.display_name || '—'}
-                    <br />
-                    {user.email || '—'}
+                    {user.display_name && <div>{user.display_name}</div>}
+                    {user.email && <div>{user.email}</div>}
                   </td>
                   <td>
                     <Access user={user} />

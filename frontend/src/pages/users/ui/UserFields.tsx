@@ -13,7 +13,7 @@ import {
   type Failure,
   type Values,
 } from '../model/form';
-import { roles, permissions } from './UserInfo';
+import { roles, permissions, roleDetails } from './UserInfo';
 import css from './UserFields.module.css';
 
 const labels = {
@@ -36,6 +36,7 @@ type Props = {
   blocked: boolean;
   conflict: boolean;
   onChange: (next: Values) => void;
+  onRole: (role: Values['role']) => void;
   onPassword: (entered: boolean) => void;
   onSave: (password?: string) => Promise<void>;
   onMerge: () => void;
@@ -50,6 +51,7 @@ export function UserFields({
   blocked,
   conflict,
   onChange,
+  onRole,
   onPassword,
   onSave,
   onMerge,
@@ -88,12 +90,12 @@ export function UserFields({
     if (key === 'groups') return data.groups.map((id) => names.get(id) ?? id).join(', ') || 'Нет';
     return data[key] || '—';
   }
-  function field(key: string) {
+  function field(key: string, hint?: string) {
     const invalid = issues.some((i) => i.key === key);
     return {
       id: 'user-' + key,
       'aria-invalid': invalid,
-      'aria-describedby': invalid ? 'error-' + key : undefined,
+      'aria-describedby': [hint, invalid && 'error-' + key].filter(Boolean).join(' ') || undefined,
     };
   }
   function message(key: string) {
@@ -179,88 +181,101 @@ export function UserFields({
               </ul>
             </div>
           )}
-          <h3>{user ? 'Изменить данные' : 'Данные для входа'}</h3>
           {!user && (
             <>
-              <div className={form.row}>
-                <label>
-                  Логин *
-                  <input
-                    {...field('login')}
-                    value={input.login}
+              <h3>Данные для входа</h3>
+              <div className={css.pair}>
+                <div>
+                  <label>
+                    Логин *
+                    <input
+                      {...field('login', 'login-help')}
+                      value={input.login}
+                      required
+                      onChange={(e) => onChange({ ...input, login: e.target.value })}
+                    />
+                  </label>
+                  <p id="login-help">
+                    От 3 до 64 символов. Латинские буквы, цифры, точка, дефис и подчёркивание.
+                  </p>
+                  {message('login')}
+                </div>
+                <div>
+                  <SecretField
+                    path="password"
+                    label="Начальный пароль *"
                     required
-                    onChange={(e) => onChange({ ...input, login: e.target.value })}
+                    invalid={field('password')['aria-invalid']}
+                    describedBy={field('password', 'password-help')['aria-describedby']}
                   />
-                </label>
-                <SecretField
-                  path="password"
-                  label="Начальный пароль *"
-                  required
-                  invalid={field('password')['aria-invalid']}
-                  describedBy={field('password')['aria-describedby']}
-                />
+                  <p id="password-help">
+                    От 12 до 128 символов. При первом входе потребуется сменить пароль.
+                  </p>
+                  {message('password')}
+                </div>
               </div>
-              {message('login')}
-              {message('password')}
-              <p>
-                Логин от 3 до 64 символов, пароль от 12 до 128. При первом входе потребуется сменить
-                пароль.
-              </p>
             </>
           )}
-          <div className={form.row}>
-            <label>
-              Имя *
-              <input
-                {...field('display_name')}
-                required
-                value={input.display_name}
-                onChange={(e) => onChange({ ...input, display_name: e.target.value })}
-              />
-            </label>
-            <label>
-              Почта
-              <input
-                {...field('email')}
-                type="email"
-                value={input.email}
-                onChange={(e) => onChange({ ...input, email: e.target.value })}
-              />
-            </label>
-            <label>
-              Роль *
-              <select
-                {...field('role')}
-                required
-                disabled={self}
-                value={input.role}
-                onChange={(e) =>
-                  onChange({ ...input, role: e.target.value as Values['role'], permissions: [] })
-                }
-              >
-                {(['viewer', 'editor', 'admin'] as const).map((role) => (
-                  <option key={role} value={role}>
-                    {roles[role]}
-                  </option>
-                ))}
-              </select>
-            </label>
+          <h3>Сведения о пользователе</h3>
+          <div className={css.pair}>
+            <div>
+              <label>
+                Имя *
+                <input
+                  {...field('display_name')}
+                  required
+                  value={input.display_name}
+                  onChange={(e) => onChange({ ...input, display_name: e.target.value })}
+                />
+              </label>
+              {message('display_name')}
+            </div>
+            <div>
+              <label>
+                Почта
+                <input
+                  {...field('email')}
+                  type="email"
+                  value={input.email}
+                  onChange={(e) => onChange({ ...input, email: e.target.value })}
+                />
+              </label>
+              {message('email')}
+            </div>
           </div>
-          {message('display_name')}
-          {message('email')}
+          <h3>Доступ</h3>
+          <label>
+            Роль *
+            <select
+              {...field('role', 'role-help')}
+              required
+              disabled={self}
+              value={input.role}
+              onChange={(e) => onRole(e.target.value as Values['role'])}
+            >
+              {(['viewer', 'editor', 'admin'] as const).map((role) => (
+                <option key={role} value={role}>
+                  {roles[role]}
+                </option>
+              ))}
+            </select>
+          </label>
           {message('role')}
           {self && <p>Собственную роль изменить нельзя.</p>}
+          <p id="role-help" className={input.role === 'editor' ? styles.warning : undefined}>
+            {roleDetails[input.role]}
+            {input.role === 'editor' &&
+              ' Возможен доступ к файлам сервера. Выдавайте роль только доверенным пользователям.'}
+          </p>
           {input.role === 'editor' && (
             <>
-              <p className={styles.warning}>
-                Редактор может выполнять SQL и Lua с доступом к файлам сервера. Выдавайте эту роль
-                только доверенным пользователям.
-              </p>
+              <h3>Дополнительные полномочия</h3>
               <div className={form.actions} {...field('permissions')} tabIndex={-1}>
                 {(['publish_reports', 'manage_delivery'] as const).map((p) => (
                   <label key={p} className={css.check}>
                     <input
                       type="checkbox"
+                      aria-describedby={p === 'manage_delivery' ? 'delivery-help' : undefined}
                       checked={input.permissions.includes(p)}
                       onChange={() =>
                         onChange({ ...input, permissions: toggle(input.permissions, p) })
@@ -270,6 +285,12 @@ export function UserFields({
                   </label>
                 ))}
               </div>
+              <p id="delivery-help">
+                Для правки получателя нужны «Управление доставкой» и права на просмотр и изменение
+                получателя. Для выбора в отчёте достаточно права использования получателя. Для
+                запуска сохранённого отчёта нужны права на сам отчёт. Управление доставкой и доступ
+                к получателю для запуска не требуются.
+              </p>
             </>
           )}
           {message('permissions')}

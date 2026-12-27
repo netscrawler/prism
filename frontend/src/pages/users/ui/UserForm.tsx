@@ -33,6 +33,7 @@ export function UserForm({ id }: { id: string }) {
   const client = useQueryClient();
   const mounted = useRef<HTMLDivElement>(null);
   const [draft, setDraft] = useState<{ base?: Target; input: Values }>();
+  const editorPermissions = useRef<Values['permissions']>([]);
   const [passwordEntered, setPasswordEntered] = useState(false);
   const [failure, setFailure] = useState<Failure>();
   const [saved, setSaved] = useState(
@@ -119,6 +120,7 @@ export function UserForm({ id }: { id: string }) {
       invalidate();
       if (!mounted.current) return;
       setDraft(undefined);
+      editorPermissions.current = [];
       setPasswordEntered(false);
       if (create) {
         void navigate(linkTo('/users/:id', { id: result.id }), {
@@ -217,9 +219,20 @@ export function UserForm({ id }: { id: string }) {
                 blocked={blocked || (!create && !draft)}
                 conflict={conflict && !pending && !error}
                 onChange={change}
+                onRole={(role) => {
+                  if (input.role === 'editor') editorPermissions.current = input.permissions;
+                  change({
+                    ...input,
+                    role,
+                    permissions: role === 'editor' ? editorPermissions.current : [],
+                  });
+                }}
                 onPassword={setPasswordEntered}
                 onSave={save}
-                onCancel={() => change(current, detail.data)}
+                onCancel={() => {
+                  editorPermissions.current = [];
+                  change(current, detail.data);
+                }}
                 onMerge={() => {
                   if (draft?.base)
                     change(mergeChanges(values(draft.base.user), input, current), detail.data);

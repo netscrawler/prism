@@ -1,3 +1,11 @@
+.pair {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
+  gap: 10px;
+}
+.pair p {
+  margin-top: 4px;
+}
 .groups {
   max-height: 200px;
   overflow: auto;

@@ -156,9 +156,13 @@ test('@G07 № 019 @F39 фильтры, возврат к строке и отс
   await expect(search).toHaveValue('');
 });
 
-test('@F39 создание local очищает флаги при смене роли и открывает карточку', async ({ page }) => {
+test('@A01 № 007, 165, 166 @F39 создание local сохраняет только права выбранной роли', async ({
+  page,
+}) => {
   const password = 'local-test-only!';
-  const user = { ...admin, role: 'viewer', permissions: [] };
+  const group = { id, name: 'Смена' };
+  const user = { ...admin, role: 'viewer', permissions: [], groups: [group] };
+  await page.route('**/api/v1/groups', (r) => r.fulfill({ json: { items: [group], total: 1 } }));
   await page.route('**/api/v1/users', (r) => {
     expect(r.request().postDataJSON()).toEqual({
       login: user.login,
@@ -167,23 +171,42 @@ test('@F39 создание local очищает флаги при смене р
       email: '',
       role: 'viewer',
       permissions: [],
-      groups: [],
+      groups: [id],
     });
     return r.fulfill({ status: 201, json: user, headers });
   });
   await page.route(api, (r) => r.fulfill({ headers, json: user }));
   await page.goto('/users/new');
-  await page.getByLabel(/^Логин/).fill(user.login);
+  await page.getByRole('button', { name: 'Создать', exact: true }).click();
+  await expect(page.locator('input[aria-invalid=true]')).toHaveCount(3);
+  await page.getByRole('button', { name: /Введите имя/ }).click();
+  await expect(page.getByLabel(/^Имя/)).toBeFocused();
+  const login = page.getByLabel(/^Логин/);
+  await login.fill(user.login);
+  for (const label of [/^Начальный пароль/, /^Имя/, /^Почта/, /^Роль/]) {
+    await page.keyboard.press('Tab');
+    await expect(page.getByLabel(label)).toBeFocused();
+  }
   await page.getByLabel(/^Имя/).fill(user.display_name);
   await page.getByLabel(/^Начальный пароль/).fill(password);
   const role = page.getByLabel(/^Роль/);
   await role.selectOption('editor');
   await expect(page.getByText(/SQL.*Lua/)).toBeVisible();
+  await expect(page.getByLabel('Управление доставкой')).toHaveAccessibleDescription(
+    /просмотр и изменение.*использования.*запуска.*сам отчёт/i,
+  );
   await page.getByLabel('Публикация отчётов').check();
+  await page.getByLabel('Управление доставкой').check();
   await role.selectOption('viewer');
+  await role.press('Tab');
+  await expect(page.getByLabel('Смена')).toBeFocused();
+  await page.getByLabel('Смена').check();
   await page.getByRole('button', { name: 'Создать', exact: true }).click();
   await expect(page).toHaveURL('/users/' + user.id);
   await expect(page.getByText('Учётная запись создана.')).toBeVisible();
+  await expect(page.getByLabel('Смена')).toBeChecked();
+  await role.selectOption('editor');
+  await expect(page.getByLabel('Управление доставкой')).not.toBeChecked();
   await expect(page.getByLabel(/^Новый пароль/)).toHaveValue('');
 });
 
@@ -267,4 +290,68 @@ test('@G05 № 009 возврат из создания учётной запи�
   await page.getByRole('button', { name: 'Уйти без сохранения' }).click();
   await expect(create).toBeFocused();
   await expect(search).toHaveValue('bor');
+});
+
+test('@A01 № 079 права роли в списке и карточке без пустых контактов', async ({ page }) => {
+  const editor = { ...admin, role: 'editor', display_name: '', email: '', permissions: [] };
+  await page.route('**/api/v1/users?*', (r) =>
+    r.fulfill({ json: { items: [editor, { ...admin, id, login: 'anna', email: '' }], total: 2 } }),
+  );
+  await page.route(api, (r) => r.fulfill({ headers, json: editor }));
+  await page.goto('/users');
+  const row = page.getByRole('row').filter({ hasText: editor.login });
+  await expect(row).toContainText(/SQL.*Lua/);
+  await expect(row).toContainText('Дополнительных полномочий нет');
+  await expect(row.locator('td').first()).not.toContainText('—');
+  await expect(page.getByRole('row').filter({ hasText: 'anna' })).toContainText('Полный доступ');
+  await page.getByRole('link', { name: editor.login }).click();
+  const info = page.locator('dl').filter({ hasText: 'Последний вход' });
+  await expect(info).toContainText(/SQL.*Lua/);
+  await expect(info.locator('dt').filter({ hasText: /^(Имя|Почта)$/ })).toHaveCount(0);
+});
+
+test('@A01 № 165 выбор редактора сохраняется до записи другой роли', async ({ page }) => {
+  let user = { ...admin, role: 'editor', permissions: [] as string[] };
+  await page.route(api, (r) => {
+    if (r.request().method() === 'PUT') {
+      const body = r.request().postDataJSON();
+      expect(body).toMatchObject(
+        user.revision === 1
+          ? { role: 'editor', permissions: admin.permissions }
+          : { role: 'viewer', permissions: [] },
+      );
+      user = { ...user, ...body, revision: user.revision + 1 };
+    }
+    return r.fulfill({ json: user, headers: { ETag: '"user-v' + user.revision + '"' } });
+  });
+  await page.goto('/users/' + admin.id);
+  const role = page.getByLabel(/^Роль/);
+  const delivery = page.getByLabel('Управление доставкой');
+  const flags = [delivery, page.getByLabel('Публикация отчётов')];
+  for (const flag of flags) await flag.check();
+  await role.selectOption('viewer');
+  await role.selectOption('editor');
+  for (const flag of flags) await expect(flag).toBeChecked();
+  const save = page.getByRole('button', { name: 'Сохранить', exact: true });
+  await save.click();
+  await expect(page.getByText('Ревизия 2')).toBeVisible();
+  await expect(page.locator('dl').filter({ hasText: 'Последний вход' })).toContainText(
+    /Управление доставкой.*Публикация отчётов/,
+  );
+  await role.selectOption('viewer');
+  await expect(page.getByText(/ссылки пользователя будут отозваны/)).toBeVisible();
+  await save.click();
+  await expect(page.getByText('Ревизия 3')).toBeVisible();
+  await role.selectOption('editor');
+  for (const flag of flags) await expect(flag).not.toBeChecked();
+
+  // Возврат к исходному зрителю снимает признак изменений формы.
+  await delivery.check();
+  await role.selectOption('viewer');
+  await expect(save).toBeDisabled();
+  await role.selectOption('editor');
+  await expect(delivery).toBeChecked();
+  await page.getByRole('button', { name: 'Отменить правки' }).click();
+  await role.selectOption('editor');
+  await expect(delivery).not.toBeChecked();
 });

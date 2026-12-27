@@ -12,14 +12,25 @@ export const permissions = {
   publish_reports: 'Публикация отчётов',
   manage_delivery: 'Управление доставкой',
 };
+export const roleDetails = {
+  admin: 'Полный доступ. Публикация отчётов и управление доставкой входят в роль.',
+  editor: 'Создание отчётов, выполнение SQL и Lua. Действия зависят от прав на объект.',
+  viewer: 'Просмотр доступных активных отчётов и получение результатов.',
+  none: 'Вход закрыт.',
+};
 
 export function Access({ user }: { user: User }) {
   return (
     <>
-      {roles[user.role]}
-      <br />
-      {user.permissions.map((p) => permissions[p]).join(', ') || 'Нет полномочий'}
-      <br />
+      <strong>{roles[user.role]}</strong>
+      <div>{roleDetails[user.role]}</div>
+      {user.role === 'editor' && (
+        <div>
+          {user.permissions.length
+            ? 'Дополнительно — ' + user.permissions.map((p) => permissions[p]).join(', ')
+            : 'Дополнительных полномочий нет'}
+        </div>
+      )}
       Группы: {user.groups.map((g) => g.name).join(', ') || 'нет'}
     </>
   );
@@ -64,10 +75,18 @@ export function UserInfo({ user }: { user: User }) {
       <dd>
         {user.login} · {user.source === 'local' ? 'Локальная' : 'LDAP'}
       </dd>
-      <dt>Имя</dt>
-      <dd>{user.display_name || '—'}</dd>
-      <dt>Почта</dt>
-      <dd>{user.email || '—'}</dd>
+      {user.display_name && (
+        <>
+          <dt>Имя</dt>
+          <dd>{user.display_name}</dd>
+        </>
+      )}
+      {user.email && (
+        <>
+          <dt>Почта</dt>
+          <dd>{user.email}</dd>
+        </>
+      )}
       <dt>Доступ</dt>
       <dd>
         <Access user={user} />
