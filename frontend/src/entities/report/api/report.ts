@@ -122,7 +122,17 @@ export async function readReportResponse(response: Response, id: string, full: b
       'cache_ttl_minutes' in live ? live.cache_ttl_minutes : '10',
     );
   }
-  return { ...form, title, name, active, archived: data.archived, outputs, liveTtl };
+  return {
+    ...form,
+    title,
+    name,
+    active,
+    archived: data.archived,
+    outputs,
+    liveTtl,
+    updatedAt: data.updated_at,
+    publicView: data.access?.all === true,
+  };
 }
 
 export function selectOutput(outputs: ReportOutputViewer[], node?: string, file?: string) {

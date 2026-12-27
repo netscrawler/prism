@@ -46,8 +46,7 @@ export function resultPath(
   throw new Error('Недопустимый адрес результата.');
 }
 
-// У sandbox нет доступа к статусу документа. Подтверждаем доступ после его загрузки.
-export async function checkFrame(
+export async function readFrame(
   id: string,
   node: string,
   frame: ReturnType<typeof resultPath>,
@@ -60,6 +59,7 @@ export async function checkFrame(
     kind === 'versions'
       ? await getDashboardVersion({
           path: { ...path, run_id: resultId },
+          cache: 'no-store',
           signal,
           parseAs: 'stream',
         })
@@ -74,7 +74,6 @@ export async function checkFrame(
     return false;
   }
   if (!response?.ok) throw readError(result);
-  await response.body?.cancel();
   if (
     response.headers.get('Content-Type')?.split(';')[0] !== 'text/html' ||
     (kind === 'versions'
@@ -82,6 +81,14 @@ export async function checkFrame(
       : response.url !== location.origin + src)
   )
     throw new Error('Не удалось открыть HTML отчёта.');
+  return response;
+}
+
+// У sandbox нет доступа к статусу документа. Подтверждаем доступ после его загрузки.
+export async function checkFrame(...args: Parameters<typeof readFrame>) {
+  const response = await readFrame(...args);
+  if (!response) return false;
+  await response.body?.cancel();
   return true;
 }
 

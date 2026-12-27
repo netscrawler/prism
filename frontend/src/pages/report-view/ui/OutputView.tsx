@@ -10,6 +10,7 @@ import type { readError } from '../../../shared/api';
 import { liveContext, type ShowAction } from '../model/filters';
 import { intervals, schedule } from '../model/refresh';
 import { checkFrame, Frame, resultPath } from './Frame';
+import { useVersionFile } from './useVersionFile';
 import { Receive } from './Receive';
 import styles from './Report.module.css';
 
@@ -243,13 +244,30 @@ export function OutputView({
       void start(json);
     },
   };
+  const readyFile = useVersionFile({
+    id,
+    node,
+    run: visible && frame?.kind === 'versions' ? frame.resultId : undefined,
+    onUnavailable,
+    standalone: !canReceive,
+  });
   const previous = result?.status === 'ready' && result.revision !== revision;
   return (
     <section className={styles.history} aria-label={ttl ? 'Живой отчёт' : 'Просмотр отчёта'}>
       {canReceive ? (
-        <Receive selected={selected} outputs={outputs} revision={revision} form={parameters} />
+        <Receive
+          readyFile={readyFile}
+          selected={selected}
+          outputs={outputs}
+          revision={revision}
+          form={parameters}
+        />
       ) : (
-        <Parameters {...parameters} reportId={undefined} />
+        <>
+          <Parameters {...parameters} reportId={undefined} />
+          {readyFile?.button}
+          {readyFile?.error}
+        </>
       )}
       <button
         className={!editable ? styles.primary : undefined}

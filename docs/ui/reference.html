@@ -591,6 +591,9 @@ body { margin: 0 }
   #prism-demo .bar { padding-block:5px }
 }
 #prism-demo .pageActions { justify-content:space-between; padding:5px 12px; border-bottom:1px solid var(--rule) }
+#prism-demo .resultTools { grid-column:1/-1; gap:8px }
+#prism-demo .resultTools .menu { position:fixed; inset:anchor(bottom) auto auto max(8px, min(anchor(left), 100vw - 240px)); margin:5px 0 0; color:var(--fg) }
+@media (max-width:960px) { #prism-demo .resultTools button { min-height:44px } }
 #prism-demo .pageActions .menu { position:fixed; inset:anchor(bottom) 12px auto auto; margin:5px 0 0; color:var(--fg) }
 #prism-demo .sidebar strong { display:block; font-size:12px; color:var(--second); border-top:1px solid var(--rule); padding:9px 11px 5px; margin-top:5px }
 #prism-demo .sidebar strong:first-child { border:0; margin-top:0 }
@@ -842,8 +845,11 @@ SOFTWARE.
       <button class="control" disabled>Сохранить</button>
     </div>
     <div class="menu" id="sb-edit" popover>
+      <button data-demo="Поддержка · Изменён 18 декабря 2026 · Группа поддержки">Полная информация</button>
       <button data-go="graph">Редактор</button>
       <button data-go="versions">Версии описания</button>
+      <button data-demo="Группа поддержки">Доступ</button>
+      <button data-demo="Нет публичных ссылок">Публичные ссылки</button>
     </div>
   </nav>
   <main id="sb-versions" class="history" hidden>
@@ -881,6 +887,19 @@ SOFTWARE.
     <div id="sb-run-tools" class="diagramNote" hidden><svg aria-hidden="true" class="ic"><use href="#sbi-calendar-clock"></use></svg>19 декабря 2026, 00:05 МСК</div>
   </div>
   <main class="board" id="sb-report" aria-label="Показатели поддержки">
+    <div class="row wrap resultTools">
+      <button class="control" popovertarget="sb-download">Скачать</button>
+      <div class="menu" id="sb-download" popover>
+        <button data-demo="HTML выбранной версии">HTML выбранной версии</button>
+        <strong>По текущему описанию · HTML, PDF</strong>
+        <button data-demo="Начато формирование">Сформировать заново</button>
+      </div>
+      <button class="control" popovertarget="sb-personal">Отправить себе</button>
+      <div class="menu" id="sb-personal" popover>
+        <strong>По текущему описанию · PDF</strong>
+        <button data-demo="Начато формирование">В мой Telegram</button>
+      </div>
+    </div>
     <section class="panel" data-panel="response">
       <header class="panelHead"><h2>Время первого ответа</h2></header>
       <div class="plot" id="sb-latency"></div>

@@ -1,12 +1,14 @@
+import { Popover } from '@mantine/core';
 import { useQueryClient } from '@tanstack/react-query';
-import { CircleAlert, FileDown } from 'lucide-react';
-import { useLayoutEffect, useRef, useState, type ComponentProps } from 'react';
+import { CircleAlert, FileDown, Send } from 'lucide-react';
+import { useId, useLayoutEffect, useRef, useState, type ComponentProps } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router';
 import { useSession, useSessionState } from '../../../entities/session';
 import { Parameters } from '../../../features/report-parameters';
 import { createSubmission } from '../../../features/submit-run';
 import { linkTo } from '../../../shared/routes';
 import type { readError, ReportOutputViewer } from '../../../shared/api';
+import type { useVersionFile } from './useVersionFile';
 import styles from './Report.module.css';
 
 type Failure = Error &
@@ -33,9 +35,10 @@ type Props = {
   selected: ReportOutputViewer;
   outputs: ReportOutputViewer[];
   revision: string;
+  readyFile?: ReturnType<typeof useVersionFile>;
 };
 
-export function Receive({ form, selected, outputs, revision }: Props) {
+export function Receive({ form, selected, outputs, revision, readyFile }: Props) {
   const { pathname, key, state: origin } = useLocation();
   const [unlinked, setUnlinked] = useState(false);
   const linked = useSession().telegram_linked && !unlinked;
@@ -47,6 +50,12 @@ export function Receive({ form, selected, outputs, revision }: Props) {
   );
   const { nodes, telegram, error, sent, until } = receipt;
   const [open, setOpen] = useState(!!error);
+  const panel = useId();
+  const trigger = useRef<HTMLButtonElement>(null);
+  function toggle(sendToTelegram: boolean) {
+    setOpen(!open || telegram !== sendToTelegram);
+    save({ telegram: sendToTelegram });
+  }
   function save(changes: Partial<Receipt>) {
     const next = client.setQueryData<Receipt>(queryKey, (prev) => ({
       ...(prev ?? receipt),
@@ -73,7 +82,7 @@ export function Receive({ form, selected, outputs, revision }: Props) {
   );
   const excluded = telegram && formats.delete('html');
   const needsLink = telegram && !linked;
-  const retryBlocked = receipt.retry?.telegram && !linked;
+  const retryBlocked = receipt.retry && (receipt.retry.telegram !== telegram || needsLink);
   const disabled = pending || !!until || !draft || !formats.size || needsLink;
   // BrowserRouter меняет запись истории до размонтирования прежнего отчёта.
   function onReport() {
@@ -120,6 +129,8 @@ export function Receive({ form, selected, outputs, revision }: Props) {
         ['version_conflict', 'report_inactive', 'report_archived'].includes(failure.code ?? '')
       )
         return form.onUnavailable(failure);
+      if (failure.code === 'nothing_to_deliver')
+        failure.message = 'Нет форматов для Telegram. Измените выбор выходов или скачайте файл.';
       if (failure.code === 'telegram_not_linked') {
         setUnlinked(true);
         failure.message = 'Telegram не привязан. Проверьте привязку в профиле.';
@@ -162,27 +173,6 @@ export function Receive({ form, selected, outputs, revision }: Props) {
   );
   const controls = (
     <div className={styles.delivery}>
-      <fieldset>
-        <legend>Получение для себя</legend>
-        <label>
-          <input
-            type="radio"
-            name="channel"
-            checked={!telegram}
-            onChange={() => save({ telegram: false })}
-          />
-          Скачать
-        </label>
-        <label>
-          <input
-            type="radio"
-            name="channel"
-            checked={telegram}
-            onChange={() => save({ telegram: true })}
-          />
-          В мой Telegram
-        </label>
-      </fieldset>
       <fieldset>
         <legend>Выходы</legend>
         {outputs.length > 1 && (
@@ -242,16 +232,12 @@ export function Receive({ form, selected, outputs, revision }: Props) {
           if (event.detail < 2) void send();
         }}
       >
-        <FileDown size={15} aria-hidden />
-        {pending ? 'Отправляем…' : failure?.canRetry ? 'Получить заново' : 'Получить'}
+        {pending ? 'Отправляем…' : telegram ? 'В мой Telegram' : 'Сформировать заново'}
       </button>
-      {failure && (
+      {open && failure && (
         <>
           <p role="alert">
-            <CircleAlert size={15} aria-hidden />{' '}
-            {failure.code === 'nothing_to_deliver'
-              ? 'Нет форматов для Telegram. Измените выбор выходов или скачайте файл.'
-              : failure.message}
+            <CircleAlert size={15} aria-hidden /> {failure.message}
           </p>
           {receipt.retry && (
             <button
@@ -261,7 +247,7 @@ export function Receive({ form, selected, outputs, revision }: Props) {
                 if (event.detail < 2) void send(receipt.retry);
               }}
             >
-              Повторить исходный запрос
+              Повторить исходный запрос · {receipt.retry.telegram ? 'Telegram' : 'файл'}
             </button>
           )}
         </>
@@ -271,23 +257,67 @@ export function Receive({ form, selected, outputs, revision }: Props) {
   return (
     <>
       {onApply && parameters}
-      <details
+      <div
         className={styles.receipt}
-        open={open}
-        onToggle={(event) => setOpen(event.currentTarget.open)}
+        onKeyDown={(event) => {
+          if (open && event.key === 'Escape' && !event.defaultPrevented) {
+            setOpen(false);
+            trigger.current?.focus();
+          }
+        }}
       >
-        <summary>
-          Получить
-          {!onApply && (form.presets || form.fields.length > 0) && (
-            <>
-              {' '}
-              · <span>Параметры нового получения</span>
-            </>
-          )}
-        </summary>
-        {!onApply && parameters}
-        {controls}
-      </details>
+        <Popover
+          opened={open}
+          onChange={setOpen}
+          keepMounted
+          withinPortal={false}
+          position="bottom-start"
+          withRoles={false}
+          closeOnEscape={false}
+          width="min(420px, 100vw - 32px)"
+          transitionProps={{ duration: 0 }}
+        >
+          <Popover.Target>
+            <div className={styles.triggers}>
+              <button
+                type="button"
+                ref={!telegram ? trigger : undefined}
+                aria-expanded={open && !telegram}
+                aria-controls={panel}
+                disabled={pending && telegram}
+                onClick={() => toggle(false)}
+              >
+                <FileDown size={15} aria-hidden />
+                Скачать
+              </button>
+              <button
+                type="button"
+                ref={telegram ? trigger : undefined}
+                aria-expanded={open && telegram}
+                aria-controls={panel}
+                disabled={pending && !telegram}
+                onClick={() => toggle(true)}
+              >
+                <Send size={15} aria-hidden />
+                Отправить себе
+              </button>
+            </div>
+          </Popover.Target>
+          <Popover.Dropdown className={styles.panel} id={panel}>
+            {readyFile && open && !telegram && (
+              <div className={styles.version}>
+                {readyFile.button}
+                {readyFile.error}
+              </div>
+            )}
+            <p>Новое формирование по текущему описанию</p>
+            {!onApply && parameters}
+            {controls}
+          </Popover.Dropdown>
+        </Popover>
+        {(!open || telegram) && readyFile?.error}
+        {!open && failure && <p role="alert">{failure.message}</p>}
+      </div>
     </>
   );
 }

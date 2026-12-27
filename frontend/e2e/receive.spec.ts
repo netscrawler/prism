@@ -37,7 +37,7 @@ const runId = '00000000-0000-4000-8000-000000000001';
 const statusUrl = '/api/v1/runs/' + runId;
 
 async function openReceipt(page: Page) {
-  await page.locator('summary').filter({ hasText: 'Получить' }).click();
+  await page.getByRole('button', { name: 'Скачать', exact: true }).click();
 }
 
 const output = '**/api/v1' + path + '/outputs/north/view';
@@ -84,14 +84,22 @@ for (const mode of ['file', 'telegram']) {
     test(`@F16 ${mode} · ${selection}`, async ({ page }) => {
       const requests = await receive(page);
       await expect(page.getByRole('checkbox', { name: /north/ })).toBeChecked();
-      await expect(page.getByRole('radio', { name: 'Скачать' })).toBeChecked();
-      if (mode === 'telegram') await page.getByRole('radio', { name: 'В мой Telegram' }).check();
+      await expect(page.getByRole('button', { name: 'Скачать', exact: true })).toHaveAttribute(
+        'aria-expanded',
+        'true',
+      );
+      if (mode === 'telegram') await page.getByRole('button', { name: 'Отправить себе' }).click();
       if (selection === 'несколько выходов')
         await page.getByRole('checkbox', { name: /south/ }).check();
       if (selection === 'все выходы')
         await page.getByRole('checkbox', { name: 'Все выходы' }).check();
       expect(requests).toHaveLength(0);
-      await page.getByRole('button', { name: 'Получить', exact: true }).click();
+      await page
+        .getByRole('button', {
+          name: mode === 'file' ? 'Сформировать заново' : 'В мой Telegram',
+          exact: true,
+        })
+        .click();
       await expect(page).toHaveURL('/runs/' + runId);
       await expect(page.getByText('В очереди', { exact: true })).toBeVisible();
       expect(requests).toHaveLength(1);
@@ -115,13 +123,13 @@ test('@F16 без привязки и без выбранного выхода',
     route.fulfill({ json: { ...me, telegram_linked: false } }),
   );
   const requests = await receive(page);
-  const submit = page.getByRole('button', { name: 'Получить', exact: true });
+  const submit = page.getByRole('button', { name: 'Сформировать заново', exact: true });
   await page.getByRole('checkbox', { name: /north/ }).uncheck();
   await expect(submit).toBeDisabled();
   await page.getByRole('checkbox', { name: /south/ }).check();
   await expect(submit).toBeEnabled();
-  await page.getByRole('radio', { name: 'В мой Telegram' }).check();
-  await expect(submit).toBeDisabled();
+  await page.getByRole('button', { name: 'Отправить себе' }).click();
+  await expect(page.getByRole('button', { name: 'В мой Telegram' })).toBeDisabled();
   await expect(page.locator('main a[href="/profile"]')).toBeVisible();
   expect(requests).toHaveLength(0);
 });
@@ -134,10 +142,10 @@ test('@F16 только HTML доступен для скачивания, но 
   );
   await page.route('**/dashboards/sales/versions', (route) => route.fulfill({ json: [] }));
   const requests = await receive(page);
-  const submit = page.getByRole('button', { name: 'Получить', exact: true });
+  const submit = page.getByRole('button', { name: 'Сформировать заново', exact: true });
   await expect(submit).toBeEnabled();
-  await page.getByRole('radio', { name: 'В мой Telegram' }).check();
-  await expect(submit).toBeDisabled();
+  await page.getByRole('button', { name: 'Отправить себе' }).click();
+  await expect(page.getByRole('button', { name: 'В мой Telegram' })).toBeDisabled();
   await expect(page.getByText(/HTML.*не отправ|не отправ.*HTML/i)).toBeVisible();
   expect(requests).toHaveLength(0);
 });
@@ -169,11 +177,11 @@ test('@F16 двойной клик, потеря ответа и повтор и
     { times: 1 },
   );
   const field = page.getByLabel(/Количество/);
-  const submit = page.getByRole('button', { name: 'Получить', exact: true });
+  const submit = page.getByRole('button', { name: 'Сформировать заново', exact: true });
   await expect(submit).toBeDisabled();
   await field.fill('9007199254740995');
-  await page.getByRole('radio', { name: 'В мой Telegram' }).check();
-  await submit.dblclick();
+  await page.getByRole('button', { name: 'Отправить себе' }).click();
+  await page.getByRole('button', { name: 'В мой Telegram' }).dblclick();
   const retry = page.getByRole('button', { name: /Повторить исходный запрос/ });
   await expect(retry).toBeVisible();
   expect(requests).toHaveLength(0);
@@ -181,7 +189,10 @@ test('@F16 двойной клик, потеря ответа и повтор и
   await page.evaluate(() => window.dispatchEvent(new Event('focus')));
   await rechecked;
   await expect(retry).toBeVisible();
-  await expect(page.getByRole('radio', { name: 'В мой Telegram' })).toBeChecked();
+  await expect(page.getByRole('button', { name: 'Отправить себе' })).toHaveAttribute(
+    'aria-expanded',
+    'true',
+  );
   await field.fill('42');
   await retry.click();
   await expect(page).toHaveURL('/runs/' + runId);
@@ -221,7 +232,7 @@ test('@F16 ошибки полей, занятая очередь и смена 
   });
   await page.goto(path);
   await openReceipt(page);
-  const submit = page.getByRole('button', { name: 'Получить', exact: true });
+  const submit = page.getByRole('button', { name: 'Сформировать заново', exact: true });
   await submit.click();
   for (const { name } of parameters) {
     const field = page.getByLabel(name);
@@ -259,8 +270,8 @@ test('@F16 сервер обнаружил отвязку, после прове
   });
   await page.goto(path);
   await openReceipt(page);
-  await page.getByRole('radio', { name: 'В мой Telegram' }).check();
-  await page.getByRole('button', { name: 'Получить', exact: true }).click();
+  await page.getByRole('button', { name: 'Отправить себе' }).click();
+  await page.getByRole('button', { name: 'В мой Telegram', exact: true }).click();
   await expect(page.locator('main a[href="/profile"]')).toBeVisible();
   await expect(page.getByText('tg-409')).toHaveCount(0);
   await page.locator('main a[href="/profile"]').click();
@@ -269,7 +280,7 @@ test('@F16 сервер обнаружил отвязку, после прове
   await page.getByText(/к отчёту/i).click();
   await expect(page).toHaveURL(path);
   await openReceipt(page);
-  await expect(page.getByRole('radio', { name: 'Скачать' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Скачать', exact: true })).toBeVisible();
   expect(reads).toBeGreaterThan(1);
   expect(posts).toBe(1);
 });
@@ -299,7 +310,7 @@ for (const archived of [false, true]) {
     await expect(page.getByText('Готовый результат недоступен.', { exact: false })).toBeVisible();
     await expect(page.getByText(/Запуск недоступен/)).toHaveCount(0);
     await expect(page.getByRole('link', { name: /north/ })).toBeVisible();
-    await expect(page.getByRole('radio', { name: 'Скачать' })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Скачать', exact: true })).toHaveCount(0);
   });
 }
 
@@ -315,7 +326,7 @@ test('@F16 поздний ответ не открывает запуск пос
   });
   await page.route('**/api/v1/reports?*', (r) => r.fulfill({ json: { items: [], total: 0 } }));
   const pending = page.waitForRequest(runs);
-  await page.getByRole('button', { name: 'Получить', exact: true }).click();
+  await page.getByRole('button', { name: 'Сформировать заново', exact: true }).click();
   await pending;
   await page.getByRole('link', { name: 'К каталогу' }).click();
   await expect(page).toHaveURL('/reports');
@@ -351,8 +362,8 @@ test('@F16 ошибки получения не скрывают последу�
   await page.goto(path);
   const city = page.getByLabel('Город');
   await city.fill('Москва');
-  await page.locator('summary').filter({ hasText: 'Получить' }).click();
-  await page.getByRole('button', { name: 'Получить', exact: true }).click();
+  await page.getByRole('button', { name: 'Скачать', exact: true }).click();
+  await page.getByRole('button', { name: 'Сформировать заново', exact: true }).click();
   await expect(city).toHaveAccessibleDescription(/Значение не соответствует шаблону/);
   await city.fill('Казань');
   await page.getByRole('button', { name: 'Применить' }).click();
@@ -363,10 +374,10 @@ test('@F16 отчёт выключен во время выбора выходо
   await page.route(runs, (r) => r.fulfill({ status: 409, json: { error: 'report_inactive' } }));
   await page.goto(path);
   await openReceipt(page);
-  await page.getByRole('button', { name: 'Получить', exact: true }).click();
+  await page.getByRole('button', { name: 'Сформировать заново', exact: true }).click();
   await expect(page.getByText(/Отчёт выключен/)).toBeVisible();
   await expect(page.getByRole('button', { name: 'Обновить отчёт' })).toBeVisible();
-  await expect(page.getByRole('radio', { name: 'Скачать' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Скачать', exact: true })).toHaveCount(0);
 });
 
 test('@F16 после отвязки нельзя повторить исходную отправку Telegram даже при выборе файла', async ({
@@ -374,8 +385,8 @@ test('@F16 после отвязки нельзя повторить исход�
 }) => {
   const requests = await receive(page);
   await page.route(runs, (r) => r.abort(), { times: 1 });
-  await page.getByRole('radio', { name: 'В мой Telegram' }).check();
-  await page.getByRole('button', { name: 'Получить', exact: true }).click();
+  await page.getByRole('button', { name: 'Отправить себе' }).click();
+  await page.getByRole('button', { name: 'В мой Telegram', exact: true }).click();
   const retry = page.getByRole('button', { name: 'Повторить исходный запрос' });
   await expect(retry).toBeEnabled();
   await page.route('**/api/v1/auth/me', (r) =>
@@ -383,9 +394,9 @@ test('@F16 после отвязки нельзя повторить исход�
   );
   await page.evaluate(() => window.dispatchEvent(new Event('focus')));
   await expect(page.getByRole('link', { name: /Привязать Telegram/ })).toBeVisible();
-  await page.getByRole('radio', { name: 'Скачать' }).check();
+  await page.getByRole('button', { name: 'Скачать', exact: true }).click();
   await expect(retry).toBeDisabled();
-  await expect(page.getByRole('button', { name: 'Получить заново' })).toBeEnabled();
+  await expect(page.getByRole('button', { name: 'Сформировать заново' })).toBeEnabled();
   expect(requests).toHaveLength(0);
 });
 
@@ -457,4 +468,58 @@ test('@C05 неполные параметры ждут применения, п
   await check;
   await expect(page.getByRole('alert')).toBeVisible();
   expect(starts).toBe(1);
+});
+
+test('@C07 № 038 скачивание и отправка раскрываются без запуска и потери ввода', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 360, height: 800 });
+  await page.route('**/api/v1' + path, (r) =>
+    r.fulfill({
+      json: { ...report, parameters: [{ name: 'city', title: 'Город', type: 'string' }] },
+    }),
+  );
+  const posts: Request[] = [];
+  await page.route(runs, (r) => {
+    posts.push(r.request());
+    return r.abort();
+  });
+  await page.goto(path);
+  const city = page.getByLabel('Город');
+  await city.fill('Омск');
+  const download = page.getByRole('button', { name: 'Скачать', exact: true });
+  const send = page.getByRole('button', { name: 'Отправить себе' });
+  await expect(download).toBeVisible();
+  await expect(send).toBeVisible();
+  await expect(page.getByText('Получение для себя')).toHaveCount(0);
+  await download.press('Enter');
+  await expect(page.getByText(/по текущему описанию/)).toBeVisible();
+  const south = page.getByRole('checkbox', { name: /south/ });
+  await south.check();
+  await expect(page.getByText('Форматы · CSV, PDF')).toBeVisible();
+  await south.press('Escape');
+  await expect(download).toBeFocused();
+  await expect(south).toBeHidden();
+  await send.press('Enter');
+  await expect(south).toBeChecked();
+  const telegram = page.getByRole('button', { name: 'В мой Telegram' });
+  await expect(telegram).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Сформировать заново' })).toBeHidden();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(360);
+  await telegram.press('Escape');
+  await expect(send).toBeFocused();
+  await expect(city).toHaveValue('Омск');
+  expect(posts).toHaveLength(0);
+});
+
+test('@C07 № 038 ошибка Telegram остаётся видимой после закрытия', async ({ page }) => {
+  await page.route(runs, (r) => r.fulfill({ status: 422, json: { error: 'nothing_to_deliver' } }));
+  await page.goto(path);
+  const send = page.getByRole('button', { name: 'Отправить себе' });
+  await send.click();
+  await page.getByRole('button', { name: 'В мой Telegram' }).click();
+  const error = page.getByRole('alert').filter({ hasText: 'Нет форматов для Telegram' });
+  await expect(error).toBeVisible();
+  await send.press('Escape');
+  await expect(error).toBeVisible();
 });

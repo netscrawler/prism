@@ -111,9 +111,10 @@ for (const source of [version, dashboard]) {
       );
       await page.goto(source);
       await expect(page.locator('iframe')).toBeVisible();
-      if (saved) await page.getByText('Параметры нового получения').click();
+      if (saved) await page.getByRole('button', { name: 'Скачать', exact: true }).click();
       await page.getByLabel('Город').fill('Черновик');
       await page.getByRole('combobox', { name: 'Период', exact: true }).selectOption('week');
+      if (saved) await page.keyboard.press('Escape');
       const next = page.waitForRequest(api + '/live', { timeout: 5000 });
       await click(page);
       const request = await next;

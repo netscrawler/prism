@@ -1,9 +1,10 @@
 import { Menu } from '@mantine/core';
 import { ArrowLeft, ChevronDown, Pencil } from 'lucide-react';
-import type { ReactNode } from 'react';
+import { useRef, type ReactNode } from 'react';
 import { Link, useLocation } from 'react-router';
 import { editorLink, linkTo } from '../../../shared/routes';
 import { ActionBar } from '../../../shared/ui/ActionBar';
+import modal from '../../../shared/ui/Confirm.module.css';
 import styles from './ReportActions.module.css';
 
 export const reportMenu = {
@@ -19,15 +20,19 @@ export function ReportActions({
   archived,
   history = false,
   manage,
+  details,
   children,
 }: {
   id?: string;
   archived?: boolean;
   history?: boolean;
   manage?: boolean;
+  details?: ReactNode;
   children?: ReactNode;
 }) {
   const { state, pathname } = useLocation();
+  const dialog = useRef<HTMLDialogElement>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
   const fromCatalog = state?.fromCatalog;
   return (
     <ActionBar aria-label="Действия отчёта">
@@ -41,13 +46,18 @@ export function ReportActions({
       {id && (
         <Menu {...reportMenu}>
           <Menu.Target>
-            <button type="button">
+            <button ref={trigger} type="button">
               <Pencil size={15} aria-hidden />
               Редактировать
               <ChevronDown size={13} aria-hidden />
             </button>
           </Menu.Target>
           <Menu.Dropdown>
+            {details && (
+              <Menu.Item aria-haspopup="dialog" onClick={() => dialog.current?.showModal()}>
+                Полная информация
+              </Menu.Item>
+            )}
             <Menu.Item
               component={Link}
               to={editorLink(id, archived ? 'json' : undefined)}
@@ -84,6 +94,22 @@ export function ReportActions({
             )}
           </Menu.Dropdown>
         </Menu>
+      )}
+      {id && details && (
+        <dialog
+          ref={dialog}
+          className={modal.dialog}
+          aria-labelledby="report-details"
+          onClose={() => trigger.current?.focus()}
+        >
+          <h3 id="report-details">Полная информация</h3>
+          {details}
+          <form method="dialog">
+            <p>
+              <button>Закрыть</button>
+            </p>
+          </form>
+        </dialog>
       )}
     </ActionBar>
   );

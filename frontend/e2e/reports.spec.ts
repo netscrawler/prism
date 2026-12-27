@@ -100,8 +100,7 @@ test('@G05 № 009 @F07 @R04 поиск, сброс, возврат к стро�
     r.fulfill({ json: { items: [], total: 0 } }),
   );
   await page.getByRole('link', { name: /Сводка pdf/ }).click();
-  await page.locator('summary').filter({ hasText: 'Получить' }).click();
-  await page.getByRole('radio', { name: 'В мой Telegram' }).check();
+  await page.getByRole('button', { name: 'Отправить себе' }).click();
   await page.getByRole('link', { name: 'Привязать Telegram в профиле' }).click();
   await page.getByRole('link', { name: 'Вернуться к отчёту' }).click();
   await expect(page.getByRole('button', { name: 'Редактировать' })).toHaveCount(0);
@@ -320,7 +319,7 @@ for (const role of ['editor', 'admin']) {
     await expect(page.getByText('Север', { exact: false })).toBeVisible();
     await page.getByRole('link', { name: /Динамика/ }).click();
     await expect(page.getByText('Предыдущая версия')).toBeVisible();
-    await expect(page.locator('time')).toHaveAttribute('datetime', ready.generated_at);
+    await expect(page.locator('time:visible')).toHaveAttribute('datetime', ready.generated_at);
     await expect(
       page.locator('main [aria-label="Выходы отчёта"] [aria-current="page"]'),
     ).toContainText('z');
@@ -344,7 +343,7 @@ test('@F07 @R04 без HTML открывается представление, �
   await page.getByRole('link', { name: /Продажи 1/ }).click();
   await expect(page).toHaveURL('/reports/1');
   await expect(page.getByText('Нет данных')).toBeVisible();
-  await expect(page.locator('summary').filter({ hasText: 'Получить' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Скачать', exact: true })).toBeVisible();
   await accountLink(page, 'Профиль');
   await page.goBack();
   await expect(page.getByText('Объект недоступен.')).toBeVisible();

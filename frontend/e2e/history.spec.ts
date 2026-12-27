@@ -1,4 +1,5 @@
-import { readerRights } from './report-rights';
+import { readFile } from 'node:fs/promises';
+import { ownerRights, readerRights } from './report-rights';
 import { expect, test, type Page, type Route } from '@playwright/test';
 
 const me = {
@@ -115,7 +116,7 @@ test('@F12 чужой cron доступен без журнала, после о
       .filter({ visible: true })
       .first(),
   ).toBeVisible();
-  await page.getByText('Параметры нового получения').click();
+  await page.getByRole('button', { name: 'Скачать', exact: true }).click();
   await page.getByRole('textbox', { name: 'Город' }).fill('Москва');
   await expect(
     page
@@ -307,4 +308,96 @@ test('@C06 №151 пустая история объясняет источни�
     /HTML.*боевого.*вручную.*Запустить с рассылкой.*расписанию.*частичн.*без получателей/i,
   );
   await expect(hint).toContainText(/Личное получение, тест, просмотр и проба не добавляют версий/);
+});
+
+for (const [url, run, body] of [
+  [old, cron.run_id, '<p>Старый макет</p>'],
+  [dashboard, manual.run_id, '<p>Новый макет</p>'],
+] as const) {
+  test('@C07 № 038 скачивается показанная версия без расчёта · ' + url, async ({ page }) => {
+    await page.goto(url);
+    await expect(page.locator('iframe')).toBeVisible();
+    const requests: string[] = [];
+    page.on('request', (r) => requests.push(r.method() + ' ' + new URL(r.url()).pathname));
+    await page.getByRole('button', { name: 'Скачать', exact: true }).click();
+    const delayed = await intercept(page, versions + '/' + run);
+    const download = page.waitForEvent('download');
+    await page.getByRole('button', { name: 'HTML выбранной версии' }).click();
+    const request = await delayed();
+    const trigger = page.getByRole('button', { name: 'Скачать', exact: true });
+    await trigger.press('Escape');
+    await expect(trigger).toHaveAttribute('aria-expanded', 'false');
+    await request.fallback();
+    const file = await download;
+    expect(file.suggestedFilename()).toBe('sales-' + run + '.html');
+    expect(await readFile(await file.path())).toEqual(Buffer.from(body));
+    expect(requests.filter((r) => r.includes('/api/'))).toEqual([
+      'GET /api/v1' + dashboard + '/versions/' + run,
+    ]);
+  });
+}
+
+test('@C07 № 038 истечение при скачивании не подменяет версию', async ({ page }) => {
+  await page.goto(old);
+  await expect(page.locator('iframe')).toBeVisible();
+  const next = await intercept(page, versions + '/' + cron.run_id);
+  await page.getByRole('button', { name: 'Скачать', exact: true }).click();
+  await page.getByRole('button', { name: 'HTML выбранной версии' }).click();
+  const request = await next();
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('button', { name: 'Скачать', exact: true })).toHaveAttribute(
+    'aria-expanded',
+    'false',
+  );
+  await request.fulfill({ status: 410, json: { error: 'result_expired' } });
+  await expect(page.getByText(/Срок хранения версии истёк/)).toBeVisible();
+  await expect(page).toHaveURL(old);
+});
+
+test('@C07 № 038 архив разрешает только скачивание снимка, отзыв доступа закрывает результат', async ({
+  page,
+}) => {
+  await page.route('**/api/v1/auth/me', (r) => r.fulfill({ json: { ...me, role: 'editor' } }));
+  await page.route('**/api/v1/reports/1', (r) =>
+    r.fulfill({
+      json: {
+        id: report.id,
+        revision: 2,
+        active: true,
+        archived: true,
+        updated_at: manual.created_at,
+        ...ownerRights,
+        dsl: {
+          name: report.name,
+          title: report.title,
+          active: true,
+          nodes: [{ id: 'sales', component: 'snk.report', properties: { formats: ['html'] } }],
+        },
+      },
+    }),
+  );
+  await page.goto(old);
+  const save = page.getByRole('button', { name: 'Скачать HTML выбранной версии' });
+  await expect(save).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Отправить себе' })).toHaveCount(0);
+  await page.route(versions + '/' + cron.run_id, (r) =>
+    r.fulfill({ status: 403, json: { error: 'forbidden' } }),
+  );
+  await save.click();
+  await expect(page.locator('iframe')).toHaveCount(0);
+  await expect(save).toHaveCount(0);
+});
+
+test('@C07 № 038 смена выхода отменяет скачивание прежней версии', async ({ page }) => {
+  await page.goto(old);
+  await expect(page.locator('iframe')).toBeVisible();
+  const next = await intercept(page, versions + '/' + cron.run_id);
+  await page.route('**/api/v1/reports/1/dashboards/other/versions', (r) => r.fulfill({ json: [] }));
+  await page.getByRole('button', { name: 'Скачать', exact: true }).click();
+  await page.getByRole('button', { name: 'HTML выбранной версии' }).click();
+  const request = await next();
+  const aborted = page.waitForEvent('requestfailed', (r) => r === request.request());
+  await page.getByRole('link', { name: /Сводка other/ }).click();
+  await aborted;
+  await expect(page.getByText('Версия недоступна.', { exact: false })).toBeVisible();
 });

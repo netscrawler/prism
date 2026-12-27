@@ -4,13 +4,12 @@ import { useEffect, useId, useLayoutEffect, useRef, useState, type RefObject } f
 import { createPortal } from 'react-dom';
 import { Link, useLocation, useNavigate } from 'react-router';
 import { AccessSummary, ReportActions, readReport, selectOutput } from '../../../entities/report';
-import { JournalLink } from '../../../entities/run';
+import { runDate } from '../../../entities/run';
 import { displayedPeriod, type ParameterDraft } from '../../../features/report-parameters';
 import { can, useSession, useSessionState } from '../../../entities/session';
 import { recordHomeVisit } from '../../../shared/api';
 import { linkTo, usePageError } from '../../../shared/routes';
 import type { ShowAction } from '../model/filters';
-import { Receive } from './Receive';
 import { OutputView } from './OutputView';
 import { History } from './History';
 import styles from './Report.module.css';
@@ -162,6 +161,29 @@ export function Report({
         id={opened && full && data.actions.edit ? id : undefined}
         archived={data?.archived}
         manage={data?.actions.manage}
+        details={
+          data &&
+          'updatedAt' in data && (
+            <>
+              <p>
+                <strong>{data.title}</strong> · <code>{data.name}</code>
+              </p>
+              <dl>
+                <dt>Состояние</dt>
+                <dd>{data.archived ? 'В архиве' : data.active ? 'Активен' : 'Выключен'}</dd>
+                <dt>Изменён</dt>
+                <dd>
+                  <time dateTime={data.updatedAt}>{runDate(data.updatedAt)}</time>
+                </dd>
+                <dt>Доступ</dt>
+                <dd>
+                  {data.publicView && <div>Просмотр доступен всем пользователям.</div>}
+                  <AccessSummary report={data} />
+                </dd>
+              </dl>
+            </>
+          )
+        }
       />
       {unavailable ? (
         <>
@@ -202,12 +224,13 @@ export function Report({
           <header>
             <h2>{data.title}</h2>
             <code>{data.name}</code>
-            <JournalLink className={styles.back} reportId={id} />
           </header>
-          <details>
-            <summary>Ваш доступ</summary>
-            <AccessSummary report={data} />
-          </details>
+          {!data.actions.edit && (
+            <details>
+              <summary>Ваш доступ</summary>
+              <AccessSummary report={data} />
+            </details>
+          )}
           <nav className={styles.outputs} aria-label="Выходы отчёта">
             {data.outputs.map((output) => (
               <Link
@@ -283,15 +306,6 @@ export function Report({
               <PauseCircle size={15} aria-hidden /> Живой режим выключен. Открыта история.
             </p>
           )}
-          {history && form && selected && canReceive && (
-            <Receive
-              key={data.revision}
-              form={form}
-              selected={selected}
-              outputs={data.outputs}
-              revision={data.revision}
-            />
-          )}
           {!selected ? (
             <p role="alert" ref={missing} tabIndex={-1}>
               <CircleAlert size={15} aria-hidden /> Выбранный выход недоступен.
@@ -315,6 +329,11 @@ export function Report({
               node={selected.node_id}
               title={selected.title}
               runId={runId}
+              receive={
+                form && canReceive
+                  ? { form, selected, outputs: data.outputs, revision: data.revision }
+                  : undefined
+              }
               onSelectRun={setLatestRun}
               showAction={showAction}
               onUnavailable={setUnavailable}

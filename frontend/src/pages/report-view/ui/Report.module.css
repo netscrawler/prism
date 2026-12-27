@@ -49,7 +49,7 @@
   box-shadow: inset 0 -2px var(--orange);
 }
 @media (max-width: 960px) {
-  .report :is(a, button) {
+  .report :is(a, button, summary) {
     min-height: 44px;
   }
   .outputs a {
@@ -72,9 +72,6 @@
   gap: 8px;
   width: 100%;
 }
-.report header a {
-  margin-left: auto;
-}
 
 .history {
   width: 100%;
@@ -83,11 +80,35 @@
   gap: 8px;
   flex-wrap: wrap;
 }
-.history details[open],
 .receipt {
+  max-width: 100%;
+}
+.triggers {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.receipt .panel {
+  max-height: 55dvh;
+  overflow: auto;
+  overscroll-behavior: contain;
+  background: var(--raised);
+  color: var(--fg);
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  padding: 10px 12px;
+  box-shadow: var(--shadow);
+}
+.version {
+  padding-bottom: 8px;
+  margin-bottom: 8px;
+  border-bottom: 1px solid var(--rule);
+}
+
+.history details[open] {
   width: 100%;
 }
-.receipt summary,
 .history summary {
   cursor: pointer;
   line-height: 30px;
@@ -113,7 +134,7 @@ a.caption {
   padding: 4px 8px;
   border-top: 1px solid var(--rule);
 }
-.receipt summary:hover,
+.receipt [aria-expanded='true'],
 .history summary:hover,
 a.caption:hover {
   background: var(--bg2);
@@ -207,8 +228,7 @@ a.caption[aria-current] {
 @media (max-width: 960px) {
   .history select,
   .history summary,
-  .delivery label,
-  .receipt summary {
+  .delivery label {
     min-height: 44px;
   }
 }

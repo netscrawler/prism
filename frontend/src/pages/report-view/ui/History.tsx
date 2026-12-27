@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 import { CircleAlert, LoaderCircle, RefreshCw } from 'lucide-react';
-import { useLayoutEffect } from 'react';
+import { useLayoutEffect, type ComponentProps } from 'react';
 import { Link, useLocation } from 'react-router';
 import { runDate } from '../../../entities/run';
 import { can, useSession, useSessionState } from '../../../entities/session';
@@ -9,6 +9,8 @@ import { linkTo } from '../../../shared/routes';
 import { readVersions, type ShowAction } from '../model/filters';
 import { historyPeriod } from '../model/period';
 import { Frame, checkFrame } from './Frame';
+import { Receive } from './Receive';
+import { useVersionFile } from './useVersionFile';
 import styles from './Report.module.css';
 
 type Props = {
@@ -16,6 +18,7 @@ type Props = {
   node: string;
   title: string;
   runId?: string;
+  receive?: ComponentProps<typeof Receive>;
   onSelectRun: (id?: string) => void;
   showAction: ShowAction;
   onUnavailable: (error: Error) => void;
@@ -36,7 +39,16 @@ function Caption({ item }: { item: DashboardVersionMetadata }) {
   );
 }
 
-export function History({ id, node, title, runId, onSelectRun, onUnavailable, showAction }: Props) {
+export function History({
+  id,
+  node,
+  title,
+  runId,
+  receive,
+  onSelectRun,
+  onUnavailable,
+  showAction,
+}: Props) {
   const { key, state } = useLocation();
   const { version } = useSessionState();
   const full = can(useSession(), 'edit_reports');
@@ -92,8 +104,23 @@ export function History({ id, node, title, runId, onSelectRun, onUnavailable, sh
   }, [error, onUnavailable]);
   const pending = !rows || (selected && (check.isFetching || !check.isFetchedAfterMount));
   const missing = rows && (!selected || check.data === false) && (runId || rows.length > 0);
+  const readyFile = useVersionFile({
+    id,
+    node,
+    run: !error && !missing && !pending ? run_id : undefined,
+    onUnavailable,
+    standalone: !receive,
+  });
   return (
     <section className={styles.history} aria-label="Готовые отчёты">
+      {receive ? (
+        <Receive key={key} {...receive} readyFile={readyFile} />
+      ) : (
+        <>
+          {readyFile?.button}
+          {readyFile?.error}
+        </>
+      )}
       <button
         type="button"
         disabled={listQuery.isFetching}

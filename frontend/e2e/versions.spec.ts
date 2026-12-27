@@ -52,6 +52,7 @@ async function setup(page: Page, archived = false, id = '42') {
   const current = {
     version: 3,
     revision: 7,
+    updated_at: '2026-12-19T13:15:00Z',
     archived,
     ...ownerRights,
     dsl: dsl(3),
@@ -321,6 +322,38 @@ test('@F28 возврат из снимка к исходному HTML-резу�
   await link(page, 'Отчёт').click();
   await expect(page).toHaveURL(new RegExp(source + '$'));
 });
+
+for (const archived of [false, true]) {
+  test(
+    '@C07 № 022, 023 управление в просмотре · ' + (archived ? 'архив' : 'вне архива'),
+    async ({ page }) => {
+      const { current } = await setup(page, archived);
+      Object.assign(current, { group_names: ['Продажи'], groups_partial: true });
+      await page.goto('/reports/42');
+      const edit = button(page, 'Редактировать');
+      await edit.press('Enter');
+      await expect(page.getByRole('menuitem')).toHaveText([
+        'Полная информация',
+        archived ? 'Открыть JSON' : 'Редактор',
+        'Версии описания',
+        ...(archived ? [] : ['Доступ']),
+        'Публичные ссылки',
+      ]);
+      await page.keyboard.press('Escape');
+      await expect(edit).toBeFocused();
+      await expect(page.locator('main').getByRole('link', { name: 'Запуски' })).toHaveCount(0);
+      await edit.click();
+      await page.getByRole('menuitem', { name: 'Полная информация' }).click();
+      const info = page.getByRole('dialog', { name: 'Полная информация' });
+      await expect(info.locator('time')).toHaveAttribute('datetime', current.updated_at);
+      await expect(info).toContainText('Группы — Продажи');
+      await expect(info).toContainText('Часть групп скрыта');
+      await page.keyboard.press('Escape');
+      await expect(info).toBeHidden();
+      await expect(edit).toBeFocused();
+    },
+  );
+}
 
 test('@G05 № 024, 025 команды отчёта и истории не сдвигают длинное название на телефоне', async ({
   page,

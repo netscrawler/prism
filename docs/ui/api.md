@@ -130,7 +130,7 @@
 | `GET /reports/{id}/versions` | Р+ | Версии DSL · Получить список версий отчёта | UI-26 | U26 |
 | `GET /reports/{id}/versions/{version}` | Р+ | Версии DSL · Прочитать снимок DSL версии отчёта | UI-26 | U26 |
 | `GET /reports/{id}/dashboards/{node_id}/versions` | Все | История HTML · Получить список версий дашборда | UI-10 | U10 |
-| `GET /reports/{id}/dashboards/{node_id}/versions/{run_id}` | Все | История HTML · Открыть версию дашборда | UI-10 | U10 |
+| `GET /reports/{id}/dashboards/{node_id}/versions/{run_id}` | Все | История HTML · Открыть или скачать исходный HTML выбранной версии без расчёта | UI-10, UI-13 | U10, U13 |
 | `POST /reports/{id}/dashboards/{node_id}/live` | Все | Сейчас · Запросить живой дашборд | UI-11 | U11 |
 | `GET /reports/{id}/dashboards/{node_id}/live/{result_id}` | Все | Сейчас · Открыть HTML живого дашборда | UI-11 | U11 |
 | `POST /reports/{id}/dashboards/{node_id}/click` | Все | Дашборд · Разрешить действие по клику в дашборде | UI-12 | U12 |

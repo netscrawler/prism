@@ -1,3 +1,4 @@
+import { download } from '../../../shared/download';
 import { Download } from 'lucide-react';
 import { useLayoutEffect, useRef, useState } from 'react';
 import { runDate } from '../model';
@@ -78,11 +79,7 @@ function Artifact({ id, file, refresh }: { id: string; file: RunArtifact; refres
         if ([403, 404, 409, 410].includes(issue.status ?? 0)) refresh(issue, file);
         return;
       }
-      const link = document.createElement('a');
-      link.href = URL.createObjectURL(result.data);
-      link.download = file.name;
-      link.click();
-      setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+      download(result.data, file.name);
     } catch (error) {
       if (!request.signal.aborted) setError(apiError({ error }));
     } finally {

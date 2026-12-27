@@ -360,25 +360,14 @@ test('@F10 409 возвращает к наблюдению, отзыв прав
   await expect(page.locator('body')).not.toContainText(csv.name);
 });
 
-test('@F10 фильтр из отчёта не переходит другой учётной записи после перезагрузки', async ({
+test('@F10 фильтр из каталога не переходит другой учётной записи после перезагрузки', async ({
   page,
 }) => {
-  await page.route('**/api/v1/reports/' + run.report_id, (r) =>
-    r.fulfill({
-      json: {
-        id: run.report_id,
-        name: 'sales',
-        title: run.report_title,
-        revision: 1,
-        active: true,
-        ...readerRights,
-        uses_period: false,
-        outputs: [],
-      },
-    }),
+  await page.route('**/api/v1/reports?*', (r) =>
+    r.fulfill({ json: { items: [{ ...report, ...readerRights, uses_period: false }], total: 1 } }),
   );
   await page.route(list, (r) => r.fulfill({ json: { items: [], total: 0 } }));
-  await page.goto('/reports/' + run.report_id);
+  await page.goto('/reports');
   await page.locator('main').getByRole('link', { name: 'Запуски' }).click();
   await expect(page.getByRole('button', { name: 'Убрать ' + run.report_title })).toBeVisible();
   await page.route('**/api/v1/auth/me', (r) =>
