@@ -14,6 +14,7 @@ type Kind string
 
 // Виды фоновых очисток.
 const (
+	DraftConnections   Kind = "draft_connections"
 	Artifacts          Kind = "artifacts"
 	Dashboards         Kind = "dashboards"
 	LiveResults        Kind = "live_results"

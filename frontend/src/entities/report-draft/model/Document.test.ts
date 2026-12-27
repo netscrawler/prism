@@ -169,3 +169,20 @@ it('переносит смену доступа только на исходн�
   expect(reducer(draft, { ...action, owner: 'other' })).toBe(draft);
   expect(reducer(draft, { ...action, after: { ...after, version: '6' } })).toBe(draft);
 });
+
+it('держит временную область вне текста и истории до записи или явного сброса', () => {
+  const base = newBase();
+  const initial = reducer(null, { type: 'open', base, owner: 'editor' });
+  const id = crypto.randomUUID();
+  const draft = reducer(initial, { type: 'connectionDraft', id })!;
+  const inserted = reducer(draft, { type: 'commit', text: source });
+  const undone = reducer(inserted, { type: 'undo' })!;
+  expect(undone.connectionDraft).toBe(id);
+  expect(dirty(undone)).toBe(true);
+  expect([undone.text, ...undone.past, ...undone.future].join('')).not.toContain(id);
+  expect(reducer(undone, { type: 'reset' })?.connectionDraft).toBeUndefined();
+  expect(
+    reducer(undone, { type: 'saved', snapshot: undone, base: { ...base, id: '42' } })
+      ?.connectionDraft,
+  ).toBeUndefined();
+});

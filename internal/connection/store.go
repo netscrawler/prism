@@ -66,6 +66,11 @@ func (s *Store) Insert(
 	cfg any,
 	actor Actor,
 ) (pgtype.UUID, error) {
+	// Временное подключение требует транзакции Service.Create.
+	if ScopeFrom(ctx).DraftID != uuid.Nil {
+		return pgtype.UUID{}, ErrInvalidMutation
+	}
+
 	if err := s.validate(ctx, kind, name, cfg); err != nil {
 		return pgtype.UUID{}, err
 	}
@@ -81,12 +86,26 @@ func (s *Store) insert(
 	actor Actor,
 	credential *CredentialLink,
 ) (pgtype.UUID, error) {
+	if IsLocal(name) {
+		return pgtype.UUID{}, ErrInvalidMutation
+	}
+
+	id := scopeID(uuid.New())
+	scope := ScopeFrom(ctx)
+	displayName := name
+
+	if scope.DraftID != uuid.Nil {
+		if !actor.ID.Valid || actor.ID != scopeID(scope.ActorID) {
+			return pgtype.UUID{}, ErrNotFound
+		}
+
+		name = reportPrefix + uuid.UUID(id.Bytes).String()
+	}
+
 	properties, ciphertext, err := s.encodeConfig(kind, name, cfg)
 	if err != nil {
 		return pgtype.UUID{}, err
 	}
-
-	id := pgtype.UUID{Bytes: uuid.New(), Valid: true}
 
 	err = s.q.InsertConnection(ctx, sqlcgen.InsertConnectionParams{
 		ID:             id,
@@ -105,6 +124,26 @@ func (s *Store) insert(
 			name,
 			err,
 		)
+	}
+
+	if scope.DraftID != uuid.Nil {
+		n, err := s.q.CreateDraftConnection(
+			ctx,
+			sqlcgen.CreateDraftConnectionParams{
+				ConnectionID: id,
+				DisplayName:  displayName,
+				ReportID:     scopeID(scope.ReportID),
+				DraftID:      scopeID(scope.DraftID),
+				Actor:        actor.ID,
+			},
+		)
+		if err != nil {
+			return pgtype.UUID{}, err
+		}
+
+		if n == 0 {
+			return pgtype.UUID{}, ErrNotFound
+		}
 	}
 
 	return id, nil
@@ -135,6 +174,10 @@ func (s *Store) Get(
 	kind Kind,
 	name string,
 ) (Entry, error) {
+	if err := CheckScope(ctx, s.q, name); err != nil {
+		return Entry{}, err
+	}
+
 	row, err := s.q.GetConnection(ctx, sqlcgen.GetConnectionParams{
 		Kind: string(kind),
 		Name: name,

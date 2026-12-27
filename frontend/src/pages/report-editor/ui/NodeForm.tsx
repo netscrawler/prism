@@ -16,6 +16,7 @@ import { SchemaFields } from './SchemaFields';
 import styles from './NodeForm.module.css';
 
 type Props = {
+  headers?: Record<string, string>;
   queryPreview?: CodeExtras;
   node: GraphNode;
   nodes: GraphNode[];
@@ -28,6 +29,7 @@ type Props = {
 };
 
 export function NodeForm({
+  headers,
   queryPreview,
   node,
   nodes,
@@ -62,8 +64,8 @@ export function NodeForm({
     )
       return;
     return async (query: string, cursor: number, signal: AbortSignal) =>
-      (await completePostgres({ body: { query, cursor, connection }, signal })).data;
-  }, [connection, dictionaries.connections]);
+      (await completePostgres({ body: { query, cursor, connection }, headers, signal })).data;
+  }, [connection, dictionaries.connections, headers]);
   const { fields: columns, params, hints } = context(report, nodes, node);
   const single = component.outputs.count === 1;
   const code = postgres ? 'query' : lua ? 'script' : 'sql';

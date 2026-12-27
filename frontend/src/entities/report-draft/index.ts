@@ -1,5 +1,6 @@
 export { DraftContext, useDraft, type LayoutSelection, type EditorView } from './model/Context';
 export {
+  reportHeaders,
   applyEdit,
   atPointer,
   dirty,

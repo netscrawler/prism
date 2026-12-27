@@ -11,7 +11,9 @@ import {
   Trash2,
 } from 'lucide-react';
 import { useEffect, useMemo, useState, useRef } from 'react';
-import { useDraft } from '../../../entities/report-draft';
+import { CreateConnection } from './CreateConnection';
+import { connectionLabels } from './Connection';
+import { reportHeaders, useDraft } from '../../../entities/report-draft';
 import { useSessionState } from '../../../entities/session';
 import { type EditorDictionaries, type EditorComponent } from '../../../shared/api';
 import { Confirm } from '../../../shared/ui/Confirm';
@@ -33,6 +35,8 @@ type Props = {
   showLayout: boolean;
   text: string;
   readOnly: boolean;
+  saving: boolean;
+  onConnectionOpen: (open: boolean) => void;
   onCommit: (text: string, group?: string) => void;
   target?: NodeTarget;
   onMissing: () => void;
@@ -46,28 +50,26 @@ const categories = {
 };
 
 function addChoices(catalog: EditorComponent[], connections: EditorDictionaries['connections']) {
+  const labels = connectionLabels(connections);
   const sources = catalog.filter((c) => c.kind === 'source');
-  const counts = new Map<string, number>();
-  const choices = connections.flatMap(({ name, kind }) => {
-    const source = sources.find((c) => c.connection.kinds.includes(kind));
-    if (!source) return [];
-    // Имя может совпасть с подписью другого подключения, например «main · grafana».
-    const qualified = name + ' · ' + kind;
-    for (const label of [name, qualified]) counts.set(label, (counts.get(label) ?? 0) + 1);
-    return [{ name, qualified, component: source.name }];
-  });
   return [
-    ...choices.map(({ name, qualified, component }) => ({
-      kind: 'source',
-      name: component,
-      connection: name,
-      title: counts.get(name) === 1 ? name : qualified,
-    })),
-    ...catalog
-      .filter((c) => c.kind !== 'source')
-      .map(({ kind, name, title }) => ({ kind, name, title, connection: undefined })),
+    ...connections.flatMap((item) => {
+      const source = sources.find((c) => c.connection.kinds.includes(item.kind));
+      if (!source) return [];
+      return [
+        {
+          kind: 'instance',
+          name: source.name,
+          connection: item.name,
+          title: labels.get(item)!,
+        },
+      ];
+    }),
+    ...catalog.map(({ kind, name, title }) => ({ kind, name, title, connection: undefined })),
   ];
 }
+
+const addCategories = { instance: 'Пользовательские', ...categories, source: 'Системные' };
 
 export default function Graph(props: Props) {
   const narrow = useMediaQuery('(max-width: 1279px)');
@@ -107,6 +109,8 @@ function Workspace({
   text,
   catalog,
   readOnly: locked,
+  saving,
+  onConnectionOpen,
   onCommit,
   schema,
   dictionaries,
@@ -114,7 +118,12 @@ function Workspace({
   onMissing,
   onDismiss,
 }: Props & { catalog: EditorComponent[]; schema: Schema; dictionaries: EditorDictionaries }) {
-  const { selectedNode: selection, selectNode: select, layoutSelection } = useDraft();
+  const { draft, selectedNode: selection, selectNode: select, layoutSelection } = useDraft();
+  const [creating, setCreating] = useState(false);
+  const headers = useMemo(
+    () => reportHeaders(draft?.base.id, draft?.connectionDraft),
+    [draft?.base.id, draft?.connectionDraft],
+  );
   const model = useMemo(() => {
     try {
       const model = graph(text, catalog);
@@ -177,7 +186,7 @@ function Workspace({
       </p>
     );
   const { issues, warning } = model;
-  const query = filter.trim().toLowerCase();
+  const query = filter.trim().toLowerCase().replaceAll('postgresql', 'postgres');
   const matches = (...values: (string | undefined)[]) =>
     values.join(' ').toLowerCase().includes(query);
   function choose(id: string) {
@@ -276,6 +285,20 @@ function Workspace({
   }
   return (
     <section className={styles.graph} aria-label="Схема отчёта">
+      {creating && !readOnly && (
+        <CreateConnection
+          onOpen={onConnectionOpen}
+          dictionaries={dictionaries}
+          onClose={() => setCreating(false)}
+          onAdd={(kind, name) => {
+            setCreating(false);
+            const source = catalog.find(
+              (c) => c.kind === 'source' && c.connection.kinds.includes(kind),
+            );
+            if (source) commit(() => model.add(source.name, name), '');
+          }}
+        />
+      )}
       {warning && (
         <p role="alert" className={styles.error}>
           {warning} Схема доступна только для чтения. Исходный документ доступен на вкладке «JSON».
@@ -304,14 +327,16 @@ function Workspace({
               value={filter}
               onChange={(e) => setFilter(e.target.value)}
             />
+            {adding && (
+              <button type="button" disabled={readOnly || saving} onClick={() => setCreating(true)}>
+                <Plus size={14} aria-hidden />
+                Создать подключение
+              </button>
+            )}
             <div className={styles.groups}>
-              {Object.entries(categories).map(([kind, label]) => {
+              {Object.entries(adding ? addCategories : categories).map(([kind, label]) => {
                 const items = adding
-                  ? choices.filter(
-                      (c) =>
-                        c.kind === kind &&
-                        (c.connection ? matches(c.connection) : matches(c.title, c.name)),
-                    )
+                  ? choices.filter((c) => c.kind === kind && matches(c.title, c.name))
                   : nodes.filter(
                       (n) =>
                         n.kind === kind &&
@@ -322,7 +347,7 @@ function Workspace({
                           catalog.find((c) => c.name === n.component)?.title,
                         ),
                     );
-                if (!items.length && !(adding && kind === 'source' && !query)) return null;
+                if (!items.length && !(adding && kind === 'instance' && !query)) return null;
                 return (
                   <details key={kind} open>
                     <summary>
@@ -529,6 +554,7 @@ function Workspace({
                   )}
                   {!warning && (
                     <NodeForm
+                      headers={headers}
                       queryPreview={
                         node.component === 'src.postgres' && !readOnly
                           ? queryPreview(nodePreview)

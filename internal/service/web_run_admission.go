@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"prism/internal/auth"
+	"prism/internal/connection"
 	"prism/internal/db"
 	"prism/internal/db/sqlcgen"
 	"prism/internal/dsl"
@@ -91,6 +92,20 @@ func (a *RunAdmission) EnqueueWeb(
 		row    sqlcgen.Report
 		chatID *int64
 	)
+
+	if len(request.DSL) > 0 {
+		scope := connection.ScopeFrom(ctx)
+		if scope.ReportID != uuid.Nil && scope.ReportID != request.ReportID {
+			return uuid.Nil, models.ErrNotFound
+		}
+
+		ctx = reportSourceContext(ctx, request.ReportID, true)
+		request.DraftID = scope.DraftID
+
+		if err := touchReportDraft(ctx, a.pool); err != nil {
+			return uuid.Nil, err
+		}
+	}
 
 	author := pgtype.UUID{Bytes: p.AccountID, Valid: true}
 

@@ -120,24 +120,24 @@ func (s *CronStore) enqueueCron(
 	raw, err := s.snapshots.Build(ctx, q, row, RunSnapshotOptions{
 		Channel: "cron", Base: target.ScheduledAt.Time,
 	})
-	if err != nil {
-		return err
+	if err == nil {
+		_, err = s.queue.Enqueue(ctx, q, sqlcgen.Run{
+			Kind:           "cron",
+			ReportID:       target.ReportID,
+			ReportName:     &row.Name,
+			ReportRevision: &row.Revision,
+			CronID:         &target.CronID,
+			EventType:      &target.EventType,
+			ScheduledAt:    target.ScheduledAt,
+			Snapshot:       raw,
+		})
 	}
-
-	_, err = s.queue.Enqueue(ctx, q, sqlcgen.Run{
-		Kind:           "cron",
-		ReportID:       target.ReportID,
-		ReportName:     &row.Name,
-		ReportRevision: &row.Revision,
-		CronID:         &target.CronID,
-		EventType:      &target.EventType,
-		ScheduledAt:    target.ScheduledAt,
-		Snapshot:       raw,
-	})
 
 	var reason string
 
 	switch {
+	case errors.Is(err, models.ErrNotFound):
+		reason = "source_unavailable"
 	case errors.Is(err, runqueue.ErrBusy):
 		reason = "busy"
 	case errors.Is(err, runqueue.ErrQueueFull):

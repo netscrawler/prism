@@ -59,10 +59,11 @@ export function Editor({
     base: Draft['base'];
     version: number;
   }>();
+  const [connectionOpen, setConnectionOpen] = useState(false);
   const [review, setReview] = useState<Draft>();
   const { comment, setComment, saving, checking, check, current, late } = useSave(draft, version);
 
-  const preview = usePreview(draft?.base, version);
+  const preview = usePreview(draft?.base, version, draft?.connectionDraft);
   const json = view === 'json';
   const [confirm, setConfirm] = useState<'buffer' | 'reset'>();
   const [problem, setProblem] = useState('');
@@ -78,7 +79,8 @@ export function Editor({
   const canUndo = !creating && !pending && !archived && !!draft?.past.length;
   const canRedo = !creating && !pending && !archived && !!draft?.future.length;
 
-  const canSave = !!draft && !archived && !pending && !checking && !conflict && dirty(draft);
+  const canSave =
+    !!draft && !archived && !pending && !checking && !connectionOpen && !conflict && dirty(draft);
   useEffect(() => {
     if (!saveRequest) return;
     handledSaveRequest();
@@ -440,6 +442,8 @@ export function Editor({
       ) : view === 'graph' || view === 'layout' ? (
         <Suspense fallback={<p role="status">Загружаем схему…</p>}>
           <Graph
+            saving={saving}
+            onConnectionOpen={setConnectionOpen}
             preview={preview}
             edit={edit}
             showLayout={view === 'layout'}

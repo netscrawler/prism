@@ -24,7 +24,7 @@ from connections
 where id = $1 for update;
 
 -- name: LockGrafanaForPrometheus :one
-select id from connections where kind = 'grafana' and name = $1 for share;
+select id from connections where kind = 'grafana' and name not like '@report:%' and name = $1 for share;
 
 -- name: UpdateConnection :one
 update connections
@@ -56,10 +56,11 @@ select name from connections
 where kind = 'prometheus' and properties->>'grafana' = sqlc.arg(grafana_name)::text;
 
 -- name: ListConnectionNames :many
-select id, name, kind,
+select id, name, kind, coalesce(sc.display_name,c.name)::text as display_name,
        case when kind = 'http' then coalesce(properties->>'base_url', '') else '' end::text as base_url
-from connections c
-where (source_permissions(id,sqlc.arg(actor)::uuid) & 2) <> 0
+from connections c left join report_connections sc on sc.connection_id=c.id
+where connection_in_scope(c.id,sqlc.narg(report_id)::uuid,sqlc.narg(draft_id)::uuid,sqlc.arg(actor)::uuid)
+    and (source_permissions(id,sqlc.arg(actor)::uuid) & 2) <> 0
     and (c.http_secret_name is null or exists (
         select from secrets s where s.name=c.http_secret_name
         and (source_permissions(s.id,sqlc.arg(actor)::uuid) & 2) <> 0

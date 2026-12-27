@@ -15,10 +15,11 @@ import (
 type reportLifecycleKey struct{}
 
 type reportLifecycleInput struct {
-	name    string
-	comment *string
-	access  service.ObjectAssignments
-	confirm bool
+	replacements map[string]string
+	name         string
+	comment      *string
+	access       service.ObjectAssignments
+	confirm      bool
 }
 
 // DecodeReportLifecycle проверяет тело операции и ограничивает его размер.
@@ -58,6 +59,7 @@ func decodeReportLifecycle(
 
 		comment, ok := decodeReportComment(w, r, body.Comment)
 
+		in.replacements = body.Replacements
 		in.name, in.comment = *body.Name, comment
 
 		return in, ok
@@ -173,7 +175,14 @@ func (h *ReportsHandler) Copy(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	row, err := h.writer.Copy(r.Context(), id, revision, in.name, in.comment)
+	row, err := h.writer.Copy(
+		r.Context(),
+		id,
+		revision,
+		in.name,
+		in.comment,
+		in.replacements,
+	)
 	if err != nil {
 		h.writeReportError(w, r, id, err)
 

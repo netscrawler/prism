@@ -38,6 +38,7 @@
   font-size: 12px;
   color: var(--second);
 }
+.body select,
 .body input,
 .filters input,
 .filters select {

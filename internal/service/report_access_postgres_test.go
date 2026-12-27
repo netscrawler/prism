@@ -118,7 +118,7 @@ func TestPostgresReportAccess(t *testing.T) {
 	_, err = reader.GetAccess(other, id)
 	require.ErrorIs(t, err, models.ErrNotFound)
 
-	_, err = writer.Copy(other, id, updated.Revision, "Private", nil)
+	_, err = writer.Copy(other, id, updated.Revision, "Private", nil, nil)
 	require.ErrorIs(t, err, models.ErrNotFound)
 
 	inputACL.Everyone = objectRights(0)

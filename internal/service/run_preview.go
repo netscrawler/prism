@@ -2,12 +2,14 @@ package service
 
 import (
 	"context"
+	"errors"
 	"strconv"
 	"strings"
 	"time"
 
 	"prism/internal/audit"
 	"prism/internal/auth"
+	"prism/internal/connection"
 	"prism/internal/db/sqlcgen"
 	"prism/internal/dsl"
 	"prism/internal/models"
@@ -15,16 +17,27 @@ import (
 	"prism/internal/store"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
-// EnqueuePreview принимает DSL без привязки к сохранённому отчёту.
+// EnqueuePreview принимает DSL и оставляет результат доступным только автору.
 func (a *RunAdmission) EnqueuePreview(
 	ctx context.Context, key string, request runqueue.RunRequest,
 ) (uuid.UUID, error) {
 	p, ok := auth.PrincipalFrom(ctx)
 	if !ok {
 		return uuid.Nil, auth.ErrInvalidCredentials
+	}
+
+	scope := connection.ScopeFrom(ctx)
+
+	ctx = reportSourceContext(ctx, scope.ReportID, true)
+	request.ReportID = scope.ReportID
+	request.DraftID = scope.DraftID
+
+	if err := touchReportDraft(ctx, a.pool); err != nil {
+		return uuid.Nil, err
 	}
 
 	return a.queue.AcceptIdempotent(
@@ -45,6 +58,29 @@ func (a *RunAdmission) acceptPreview(
 	ctx context.Context, q *sqlcgen.Queries, request runqueue.RunRequest,
 	accountID uuid.UUID, login string,
 ) (uuid.UUID, error) {
+	// Архив и удаление должны дождаться записи снимка с локальными подключениями.
+	if request.ReportID != uuid.Nil {
+		id := accessUUID(request.ReportID)
+		_, err := q.LockReportForRun(ctx, id)
+
+		if errors.Is(err, pgx.ErrNoRows) {
+			return uuid.Nil, models.ErrNotFound
+		}
+
+		if err != nil {
+			return uuid.Nil, err
+		}
+
+		policy, err := checkReportPolicy(ctx, q, id, false)
+		if err != nil {
+			return uuid.Nil, err
+		}
+
+		if policy.Archived {
+			return uuid.Nil, models.ErrNotFound
+		}
+	}
+
 	var row sqlcgen.Report
 
 	if err := validateRunDSL(ctx, q, request, &row); err != nil {

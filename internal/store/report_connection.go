@@ -86,7 +86,11 @@ func lockReportConnection(
 ) (sqlcgen.LockReportConnectionRow, error) {
 	row, err := q.LockReportConnection(ctx, name)
 	if err == nil {
-		err = checkSourceUse(ctx, q, row.ID, actorID)
+		if connection.IsLocal(name) {
+			err = connection.CheckScope(ctx, q, name)
+		} else {
+			err = checkSourceUse(ctx, q, row.ID, actorID)
+		}
 	}
 
 	if errors.Is(err, pgx.ErrNoRows) {

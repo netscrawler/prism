@@ -1558,6 +1558,8 @@ paths:
         - cookieAuth: []
         - bearerAuth: []
       parameters:
+        - $ref: "#/components/parameters/ReportDraft"
+        - $ref: "#/components/parameters/ReportContext"
         - name: mine
           in: query
           description: Только объекты в моём владении среди доступных для просмотра.
@@ -1593,8 +1595,11 @@ paths:
           $ref: "#/components/responses/Internal"
     post:
       operationId: createConnection
+      parameters:
+        - $ref: "#/components/parameters/ReportDraft"
+        - $ref: "#/components/parameters/ReportContext"
       summary: Создать подключение
-      description: Для editor и admin. Создаётся личная запись. Имя остаётся занятым после удаления.
+      description: Для editor и admin. Без X-Report-Draft создаётся личная запись с резервированием имени, с ним — временное подключение отчёта.
       security:
         - cookieAuth: []
           csrfToken: []
@@ -1633,6 +1638,31 @@ paths:
           $ref: "#/components/responses/Internal"
         "503":
           $ref: "#/components/responses/ConnectionKeyUnavailable"
+  /api/v1/connections/draft:
+    delete:
+      operationId: discardConnectionDraft
+      summary: Удалить незакреплённые подключения своего черновика
+      security:
+        - cookieAuth: []
+          csrfToken: []
+        - bearerAuth: []
+      parameters:
+        - name: X-Report-Draft
+          in: header
+          required: true
+          schema: {type: string, format: uuid}
+        - $ref: "#/components/parameters/ReportContext"
+      responses:
+        "204":
+          description: Отказ от правок принят
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "500":
+          $ref: "#/components/responses/Internal"
   /api/v1/connections/{connection_id}:
     parameters:
       - name: connection_id
@@ -1641,6 +1671,9 @@ paths:
         schema: {type: string, format: uuid}
     get:
       operationId: getConnection
+      parameters:
+        - $ref: "#/components/parameters/ReportDraft"
+        - $ref: "#/components/parameters/ReportContext"
       summary: Подключение и места его использования
       description: Для editor и admin с просмотром. Возвращается ETag.
       security:
@@ -1682,6 +1715,8 @@ paths:
           csrfToken: []
         - bearerAuth: []
       parameters:
+        - $ref: "#/components/parameters/ReportDraft"
+        - $ref: "#/components/parameters/ReportContext"
         - $ref: "#/components/parameters/IfMatch"
       requestBody:
         $ref: "#/components/requestBodies/Connection"
@@ -1730,6 +1765,8 @@ paths:
           csrfToken: []
         - bearerAuth: []
       parameters:
+        - $ref: "#/components/parameters/ReportDraft"
+        - $ref: "#/components/parameters/ReportContext"
         - $ref: "#/components/parameters/IfMatch"
       responses:
         "204":
@@ -1753,6 +1790,9 @@ paths:
   /api/v1/connections/test:
     post:
       operationId: testConnectionDraft
+      parameters:
+        - $ref: "#/components/parameters/ReportDraft"
+        - $ref: "#/components/parameters/ReportContext"
       summary: Проверить несохранённое подключение
       description: Для editor и admin. Встроенные реквизиты необходимо ввести заново. Команда use разрешает явно выбрать доступный именованный секрет. Настройки из запроса используются для одной проверки. Проверка записывается в аудит.
       security:
@@ -1796,6 +1836,8 @@ paths:
           csrfToken: []
         - bearerAuth: []
       parameters:
+        - $ref: "#/components/parameters/ReportDraft"
+        - $ref: "#/components/parameters/ReportContext"
         - name: connection_id
           in: path
           required: true
@@ -1829,6 +1871,9 @@ paths:
         schema: {type: string, format: uuid}
     get:
       operationId: getConnectionAccess
+      parameters:
+        - $ref: "#/components/parameters/ReportDraft"
+        - $ref: "#/components/parameters/ReportContext"
       summary: Прочитать права на подключение
       description: Владельцу или администратору. Ревизия прав не зависит от ревизии объекта.
       security:
@@ -1865,6 +1910,8 @@ paths:
           csrfToken: []
         - bearerAuth: []
       parameters:
+        - $ref: "#/components/parameters/ReportDraft"
+        - $ref: "#/components/parameters/ReportContext"
         - $ref: "#/components/parameters/IfMatch"
       requestBody:
         required: true
@@ -3949,6 +3996,8 @@ paths:
           $ref: "#/components/responses/LDAPUnavailable"
     post:
       operationId: createReport
+      parameters:
+        - $ref: "#/components/parameters/ReportDraft"
       summary: Создать отчёт
       description: >-
         Доступно editor и admin. Отчёт создаётся выключенным, с версией 1,
@@ -3997,6 +4046,8 @@ paths:
   /api/v1/reports/validate:
     post:
       operationId: validateNewReport
+      parameters:
+        - $ref: "#/components/parameters/ReportDraft"
       summary: Проверить DSL перед созданием отчёта
       description: >-
         Доступно editor и admin. Проверяет DSL и зависимости без сохранения.
@@ -4084,6 +4135,7 @@ paths:
           csrfToken: []
         - bearerAuth: []
       parameters:
+        - $ref: "#/components/parameters/ReportDraft"
         - $ref: "#/components/parameters/IfMatch"
       requestBody:
         required: true
@@ -4414,6 +4466,10 @@ paths:
               properties:
                 name: {type: string, minLength: 1, maxLength: 64, pattern: '^[A-Za-z0-9_.-]+$'}
                 comment: {type: string, maxLength: 1000}
+                connection_replacements:
+                  type: object
+                  description: Для каждой локальной ссылки оригинала указать имя доступного личного подключения того же вида.
+                  additionalProperties: {type: string, minLength: 1}
       responses:
         "201":
           description: Копия создана
@@ -4584,6 +4640,8 @@ paths:
         schema: {type: string, format: uuid}
     post:
       operationId: validateReport
+      parameters:
+        - $ref: "#/components/parameters/ReportDraft"
       summary: Проверить DSL перед изменением отчёта
       description: >-
         Доступно editor и admin. Проверяет DSL и зависимости без сохранения.
@@ -5441,6 +5499,8 @@ paths:
           csrfToken: []
         - bearerAuth: []
       parameters:
+        - $ref: "#/components/parameters/ReportDraft"
+        - $ref: "#/components/parameters/ReportContext"
         - $ref: "#/components/parameters/IdempotencyKey"
       requestBody:
         required: true
@@ -5539,6 +5599,8 @@ paths:
           csrfToken: []
         - bearerAuth: []
       parameters:
+        - $ref: "#/components/parameters/ReportDraft"
+        - $ref: "#/components/parameters/ReportContext"
         - $ref: "#/components/parameters/IdempotencyKey"
       requestBody:
         required: true
@@ -6266,6 +6328,9 @@ paths:
   /api/v1/editor/postgres/completions:
     post:
       operationId: completePostgres
+      parameters:
+        - $ref: "#/components/parameters/ReportDraft"
+        - $ref: "#/components/parameters/ReportContext"
       summary: Получить подсказки PostgreSQL в позиции курсора
       description: |
         Для editor и admin. SQL не выполняется. Имя подключения относится только к PostgreSQL.
@@ -6334,8 +6399,11 @@ paths:
   /api/v1/dictionaries:
     get:
       operationId: getDictionaries
+      parameters:
+        - $ref: "#/components/parameters/ReportDraft"
+        - $ref: "#/components/parameters/ReportContext"
       summary: Получить справочники редактора
-      description: Доступно editor и admin. Только admin получает connection_schemas.
+      description: Редактор и администратор получают схемы видов и доступные для использования экземпляры с учётом области.
       security:
         - cookieAuth: []
         - bearerAuth: []
@@ -6426,6 +6494,16 @@ components:
         minLength: 16
         maxLength: 128
         pattern: '^[\x20-\x7e]+$'
+    ReportDraft:
+      name: X-Report-Draft
+      in: header
+      description: UUID черновика текущего автора. При создании подключения выбирает режим «Только этот отчёт».
+      schema: {type: string, format: uuid}
+    ReportContext:
+      name: X-Report-ID
+      in: header
+      description: UUID редактируемого отчёта. Сервер проверяет права и область подключения.
+      schema: {type: string, format: uuid}
     IfMatch:
       name: If-Match
       in: header
@@ -6580,7 +6658,7 @@ components:
           description: Последние завершённые попытки очистки в этом процессе.
           propertyNames:
             enum: [artifacts, dashboards, live_results, audit, runs, idempotency_keys, api_tokens,
-              sessions, telegram_link_codes, telegram_link_issues]
+              sessions, telegram_link_codes, telegram_link_issues, draft_connections]
           additionalProperties:
             type: object
             additionalProperties: false
@@ -6886,6 +6964,8 @@ components:
             properties:
               id: {type: string, format: uuid}
               name: {type: string}
+              scope: {type: string, enum: [personal, report]}
+              display_name: {type: string}
               kind: {type: string}
         secret_ids:
           type: object

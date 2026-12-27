@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
-import { isTemporaryReadError } from '../../../shared/api';
+import { isTemporaryReadError } from './errors';
 
 export function useSourceQuery<T>(
   queryKey: readonly unknown[],

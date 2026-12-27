@@ -169,6 +169,13 @@ func (s RunSnapshots) Build(
 		snapshot.DSL = nil
 	}
 
+	scope, err := snapshotSourceScope(ctx, q, &snapshot)
+	if err != nil {
+		return nil, err
+	}
+
+	ctx = connection.WithScope(ctx, scope)
+
 	if options.PreviewNode != "" {
 		snapshot.ExportNodes = nil
 
@@ -204,14 +211,11 @@ func (s RunSnapshots) Build(
 		s.Connections.ForRun(q),
 		runScriptLoader{q},
 	); depErr != nil {
-		return nil, depErr
-	}
-
-	if row.ID.Valid {
-		snapshot.ReportVersion, err = q.CurrentRunReportVersion(ctx, row.ID)
-		if err != nil {
-			return nil, err
+		if errors.Is(depErr, connection.ErrNotFound) {
+			return nil, models.ErrNotFound
 		}
+
+		return nil, depErr
 	}
 
 	if options.OptionsParam != "" {
@@ -225,6 +229,47 @@ func (s RunSnapshots) Build(
 	}
 
 	return marshalRunSnapshot(ctx, q, snapshot, graph)
+}
+
+func snapshotSourceScope(
+	ctx context.Context,
+	q *sqlcgen.Queries,
+	snapshot *runqueue.Snapshot,
+) (connection.Scope, error) {
+	scope := connection.ScopeFrom(ctx)
+	if snapshot.PreviewNode != "" {
+		snapshot.ReportID = scope.ReportID
+		snapshot.DraftID = scope.DraftID
+
+		return scope, nil
+	}
+
+	// Правка доступа меняет reports.updated_by_id без смены автора DSL.
+	if snapshot.ReportID != uuid.Nil {
+		version, err := q.CurrentRunReportVersion(
+			ctx,
+			pgtype.UUID{Bytes: snapshot.ReportID, Valid: true},
+		)
+		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+			return connection.Scope{}, err
+		}
+
+		snapshot.ReportVersion = version.Version
+		snapshot.VersionAuthorID = version.AuthorID.Bytes
+	}
+
+	if snapshot.DraftDSL != "" {
+		snapshot.VersionAuthorID = uuid.Nil
+		snapshot.DraftID = scope.DraftID
+		scope.ReportID = snapshot.ReportID
+
+		return scope, nil
+	}
+
+	return connection.Scope{
+		ReportID: snapshot.ReportID,
+		ActorID:  snapshot.VersionAuthorID,
+	}, nil
 }
 
 // ResolveFilters рассчитывает период и типизированные параметры для снимка и кеша.
@@ -284,6 +329,10 @@ func marshalRunSnapshot(
 	)
 
 	for _, entry := range graph.Connections {
+		if err := checkRunSource(ctx, q, entry.ID); err != nil {
+			return nil, err
+		}
+
 		snapshot.Connections = append(
 			snapshot.Connections,
 			runqueue.ConnectionStamp{
@@ -301,6 +350,10 @@ func marshalRunSnapshot(
 			return nil, err
 		}
 
+		if err := checkRunSource(ctx, q, row.ID); err != nil {
+			return nil, err
+		}
+
 		snapshot.Secrets[name] = runqueue.DependencyStamp{
 			ID:       uuid.UUID(row.ID.Bytes),
 			Revision: row.Revision,
@@ -308,6 +361,24 @@ func marshalRunSnapshot(
 	}
 
 	return json.Marshal(snapshot)
+}
+
+func checkRunSource(
+	ctx context.Context,
+	q *sqlcgen.Queries,
+	id pgtype.UUID,
+) error {
+	actorID := connection.ScopeFrom(ctx).ActorID
+	if actorID == uuid.Nil {
+		return models.ErrNotFound
+	}
+
+	err := checkSourceUse(ctx, q, id, actorID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return models.ErrNotFound
+	}
+
+	return err
 }
 
 type runScriptLoader struct {
@@ -568,24 +639,34 @@ func (s RunSnapshots) restore(
 		}
 	}
 
-	// Пока черновик ждал в очереди, доступ к источнику могли отозвать.
-	checkDraft := func(id pgtype.UUID) error {
-		if snapshot.PreviewNode == "" && snapshot.DraftDSL == "" {
-			return nil
-		}
-
-		err := checkSourceUse(ctx, q, id, authorID)
-		if errors.Is(err, pgx.ErrNoRows) {
-			return models.ErrNotFound
-		}
-
-		return err
+	// Пока запуск ждал в очереди, доступ к источнику могли отозвать.
+	draft := snapshot.PreviewNode != "" || snapshot.DraftDSL != ""
+	scope := connection.Scope{
+		ReportID: snapshot.ReportID,
+		ActorID:  snapshot.VersionAuthorID,
 	}
+
+	if draft {
+		scope.ActorID = authorID
+		scope.DraftID = snapshot.DraftID
+	}
+
+	ctx = connection.WithScope(ctx, scope)
 
 	provider := s.Connections.ForRun(q)
 	for _, stamp := range snapshot.Connections {
 		if provider == nil {
 			return runqueue.PreparedRun{}, runqueue.ErrDependencyChanged
+		}
+
+		if draft && connection.IsLocal(stamp.Name) {
+			if err := connection.CheckScope(ctx, q, stamp.Name); err != nil {
+				if errors.Is(err, connection.ErrNotFound) {
+					return runqueue.PreparedRun{}, models.ErrNotFound
+				}
+
+				return runqueue.PreparedRun{}, err
+			}
 		}
 
 		entry, err := provider.Get(ctx, stamp.Kind, stamp.Name)
@@ -598,7 +679,7 @@ func (s RunSnapshots) restore(
 			return runqueue.PreparedRun{}, runqueue.ErrDependencyChanged
 		}
 
-		if err := checkDraft(entry.ID); err != nil {
+		if err := checkRunSource(ctx, q, entry.ID); err != nil {
 			return runqueue.PreparedRun{}, err
 		}
 
@@ -618,7 +699,7 @@ func (s RunSnapshots) restore(
 			return runqueue.PreparedRun{}, runqueue.ErrDependencyChanged
 		}
 
-		if accessErr := checkDraft(row.ID); accessErr != nil {
+		if accessErr := checkRunSource(ctx, q, row.ID); accessErr != nil {
 			return runqueue.PreparedRun{}, accessErr
 		}
 
@@ -686,12 +767,16 @@ func (s RunSnapshots) Load(
 		return s.restore(ctx, q, snapshot, run.AuthorID.Bytes)
 	}
 
+	if uuid.UUID(run.ReportID.Bytes) != snapshot.ReportID &&
+		(len(snapshot.DSL) > 0 || snapshot.DraftDSL != "") {
+		return runqueue.PreparedRun{}, runqueue.ErrInvalidSnapshot
+	}
+
 	if snapshot.DraftDSL != "" {
 		snapshot.DSL = []byte(snapshot.DraftDSL)
 
 		if decodeErr != nil || run.Kind != string(models.RunKindTest) ||
-			!snapshot.FileOnly || snapshot.TelegramChat != nil ||
-			uuid.UUID(run.ReportID.Bytes) != snapshot.ReportID {
+			!snapshot.FileOnly || snapshot.TelegramChat != nil {
 			return runqueue.PreparedRun{}, runqueue.ErrInvalidSnapshot
 		}
 
@@ -703,7 +788,6 @@ func (s RunSnapshots) Load(
 	if run.Kind == string(models.RunKindView) &&
 		(decodeErr != nil || len(snapshot.DSL) == 0 || snapshot.PreviewNode != "" ||
 			(snapshot.ViewNode == "") == (snapshot.OptionsParam == "") ||
-			uuid.UUID(run.ReportID.Bytes) != snapshot.ReportID ||
 			run.ReportRevision == nil || *run.ReportRevision != snapshot.Revision) {
 		return runqueue.PreparedRun{}, runqueue.ErrInvalidSnapshot
 	}
@@ -715,38 +799,26 @@ func (s RunSnapshots) Load(
 		return runqueue.PreparedRun{}, err
 	}
 
-	if len(snapshot.DSL) > 0 {
-		if decodeErr != nil {
-			return runqueue.PreparedRun{}, runqueue.ErrInvalidSnapshot
-		}
-
-		prepared, restoreErr := s.restore(ctx, q, snapshot, run.AuthorID.Bytes)
-		if restoreErr != nil {
-			return runqueue.PreparedRun{}, restoreErr
-		}
-
-		prepared.Report.Active = active
-		if prepared.TelegramChat == nil && !prepared.FileOnly {
-			prepared.Destinations = &intent.Destinations{
-				Stamps: snapshot.DestinationStamps,
-			}
-		}
-
-		return prepared, nil
+	// Старый снимок без DSL не позволяет проверить автора и состав источников.
+	if len(snapshot.DSL) == 0 {
+		return runqueue.PreparedRun{}, models.ErrNotFound
 	}
 
-	row, err := q.GetReportRowByID(ctx, run.ReportID)
+	if decodeErr != nil {
+		return runqueue.PreparedRun{}, runqueue.ErrInvalidSnapshot
+	}
+
+	prepared, err := s.restore(ctx, q, snapshot, run.AuthorID.Bytes)
 	if err != nil {
-		return runqueue.PreparedRun{}, translateNoRows(err)
+		return runqueue.PreparedRun{}, err
 	}
 
-	tx := &ReportStore{q: q}
+	prepared.Report.Active = active
+	if prepared.TelegramChat == nil && !prepared.FileOnly {
+		prepared.Destinations = &intent.Destinations{
+			Stamps: snapshot.DestinationStamps,
+		}
+	}
 
-	report, err := tx.assemble(ctx, row, pgtype.UUID{})
-
-	return runqueue.PreparedRun{
-		Report:       report,
-		Destinations: &intent.Destinations{},
-		TelegramChat: snapshot.TelegramChat,
-	}, err
+	return prepared, nil
 }

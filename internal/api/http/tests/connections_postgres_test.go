@@ -65,6 +65,15 @@ func newConnectionFixture(
 		),
 	)
 
+	http2.RegisterReportEditingRoutes(routes, handlers.NewReportsHandler(
+		service.NewReportReader(
+			pool,
+		),
+		service.NewReportWriter(pool, logger),
+		nil,
+		logger,
+	), 1<<20)
+	routes.Use(handlers.ConnectionContext)
 	routes.Get(
 		"/dictionaries",
 		auth.PermEditorContractsRead,

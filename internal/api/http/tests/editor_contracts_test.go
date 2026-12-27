@@ -41,13 +41,13 @@ func TestEditorDictionaries(t *testing.T) {
 		lookupSessionRole(pool, role, false)
 
 		a, b, c := pg(uuid.UUID{1}), pg(uuid.UUID{2}), pg(uuid.UUID{3})
-		rows := pgxmock.NewRows([]string{"id", "name", "kind", "base_url"}).
-			AddRow(a, "inventory", "http", "https://service.test:8443/path").
-			AddRow(b, "orders", "postgres", "").
-			AddRow(c, "unmatched", "http", "https://other.test")
+		rows := pgxmock.NewRows([]string{"id", "name", "kind", "display_name", "base_url"}).
+			AddRow(a, "inventory", "http", "inventory", "https://service.test:8443/path").
+			AddRow(b, "orders", "postgres", "orders", "").
+			AddRow(c, "unmatched", "http", "unmatched", "https://other.test")
 
 		pool.ExpectQuery("ListConnectionNames").
-			WithArgs(pgxmock.AnyArg()).
+			WithArgs(pgxmock.AnyArg(), pgxmock.AnyArg(), pgxmock.AnyArg()).
 			WillReturnRows(rows)
 		pool.ExpectQuery("GetEditorDictionaryNames").WithArgs(pgxmock.AnyArg()).
 			WillReturnRows(pgxmock.NewRows([]string{
@@ -88,9 +88,9 @@ func TestEditorDictionaries(t *testing.T) {
 		require.NotContains(t, rec.Body.String(), "service.test")
 		require.NotContains(t, rec.Body.String(), "other.test")
 		require.JSONEq(t, `[
-			{"id":"01000000-0000-0000-0000-000000000000","name":"inventory","kind":"http"},
-			{"id":"02000000-0000-0000-0000-000000000000","name":"orders","kind":"postgres"},
-			{"id":"03000000-0000-0000-0000-000000000000","name":"unmatched","kind":"http"}
+			{"id":"01000000-0000-0000-0000-000000000000","name":"inventory","kind":"http","scope":"personal","display_name":"inventory"},
+			{"id":"02000000-0000-0000-0000-000000000000","name":"orders","kind":"postgres","scope":"personal","display_name":"orders"},
+			{"id":"03000000-0000-0000-0000-000000000000","name":"unmatched","kind":"http","scope":"personal","display_name":"unmatched"}
 		]`, string(fields["connections"]))
 
 		checkConnectionSchemas(t, fields["connection_schemas"])

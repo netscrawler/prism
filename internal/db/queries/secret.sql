@@ -69,6 +69,6 @@ for share;
 -- name: ListHTTPSecretConnections :many
 select id, (properties->>'base_url')::text as base_url,
        (properties->>'auth' = 'basic')::boolean as basic,
-       ((source_permissions(id,sqlc.arg(actor)::uuid) & 1) <> 0)::boolean as visible
+       (name not like '@report:%' and (source_permissions(id,sqlc.arg(actor)::uuid) & 1) <> 0)::boolean as visible
 from connections
 where http_secret_name = sqlc.arg(name)::text;

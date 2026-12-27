@@ -356,6 +356,8 @@ func TestPostgresLinkedHTTPSecretInDraftAndQueue(t *testing.T) {
 	require.NoError(t, err)
 	require.True(t, validation.Valid)
 
+	ctx = connection.WithScope(ctx, connection.Scope{ActorID: author})
+
 	raw, err := snapshots.Build(ctx, q, row, store.RunSnapshotOptions{
 		Base: time.Now(), PreviewNode: "data",
 	})
@@ -437,8 +439,8 @@ func TestPostgresQueuedRunReauthorizesBeforeClaim(t *testing.T) {
 		revoke string
 	}{
 		{"use revoked", "update reports set everyone_mask=5"},
-		{"role downgrade", "update accounts set role = 'viewer'"},
-		{"Telegram binding changed", "update accounts set telegram_id = 43"},
+		{"role downgrade", "update accounts set role = 'viewer' where login = 'run-author'"},
+		{"Telegram binding changed", "update accounts set telegram_id = 43 where login = 'run-author'"},
 		{"test report archived", "update reports set active = false, archived = true"},
 		{"cron detached", "delete from report_crons"},
 	} {
@@ -603,8 +605,10 @@ func queuedReport(
 		       '{"password":"embedded-legacy-password"}', id, 'tg' from chats;
 		insert into report_recipients (report_id, recipient_id)
 		select reports.id, recipients.id from reports cross join recipients;
-		insert into report_versions (report_id, version, dsl, author_login)
-		select id, 1, dsl, 'test' from reports;
+		insert into accounts(id,login,source,role) values
+		('00000000-0000-0000-0000-000000000005','saved-author','local','admin');
+		insert into report_versions (report_id, version, dsl, author_id, author_login)
+		select id, 1, dsl, '00000000-0000-0000-0000-000000000005', 'saved-author' from reports;
 	`)
 	require.NoError(t, err)
 
@@ -676,4 +680,145 @@ func awaitQueuedRun(
 		require.Equal(c, expectedState, state)
 		require.Equal(c, expectedCode, code)
 	}, 5*time.Second, 25*time.Millisecond)
+}
+
+func TestPostgresRunUsesVersionAuthorForSources(t *testing.T) {
+	t.Parallel()
+
+	pool, queue, snapshots, id := queuedReport(t)
+	ctx := t.Context()
+	q := sqlcgen.New(pool)
+	author, admin := uuid.New(), uuid.New()
+	_, err := pool.Exec(ctx, `insert into accounts(id,login,source,role) values
+	($1,'version-author','local','editor'),($2,'manager','local','admin')`, author, admin)
+	require.NoError(t, err)
+
+	_, err = pool.Exec(ctx, `update report_versions set author_id=$1`, author)
+	require.NoError(t, err)
+
+	_, err = pool.Exec(ctx, `update reports set updated_by_id=$1`, admin)
+	require.NoError(t, err)
+
+	_, err = pool.Exec(
+		ctx,
+		`update source_access set owner_id=$1,everyone_mask=2`,
+		admin,
+	)
+	require.NoError(t, err)
+
+	row, err := q.GetReportRowByID(ctx, pgtype.UUID{Bytes: id, Valid: true})
+	require.NoError(t, err)
+
+	ctx = connection.WithScope(
+		ctx,
+		connection.Scope{
+			ActorID:  admin,
+			ReportID: uuid.New(),
+			DraftID:  uuid.New(),
+		},
+	)
+
+	options := store.RunSnapshotOptions{Base: time.Now(), Channel: "cron"}
+	raw, err := snapshots.Build(ctx, q, row, options)
+	require.NoError(t, err)
+
+	run := sqlcgen.Run{
+		Kind:           "public",
+		ReportID:       row.ID,
+		ReportRevision: &row.Revision,
+		Snapshot:       raw,
+	}
+
+	_, err = snapshots.Load(ctx, q, run, service.AuthorizeRunAuthor)
+	require.NoError(t, err)
+
+	for _, resource := range []string{"connection", "secret"} {
+		_, err = pool.Exec(
+			ctx,
+			`update source_access set everyone_mask=case when resource=$1 then 0 else 2 end`,
+			resource,
+		)
+		require.NoError(t, err)
+
+		_, err = snapshots.Build(ctx, q, row, options)
+		require.ErrorIs(t, err, models.ErrNotFound)
+
+		_, err = snapshots.Load(ctx, q, run, service.AuthorizeRunAuthor)
+		require.ErrorIs(t, err, models.ErrNotFound)
+	}
+
+	cron := store.NewCronStore(pool, queue, snapshots)
+
+	_, err = cron.ClaimScheduledTick(
+		ctx,
+		models.SheduleUnit{Name: "daily"},
+		1,
+		time.Now(),
+	)
+	require.NoError(t, err)
+
+	var reason string
+
+	require.NoError(
+		t,
+		pool.QueryRow(ctx, `select skip_reason from runs where state='skipped'`).
+			Scan(&reason),
+	)
+	require.Equal(t, "source_unavailable", reason)
+
+	require.NoError(
+		t,
+		q.AppendReportVersion(
+			ctx,
+			sqlcgen.AppendReportVersionParams{ReportID: row.ID},
+		),
+	)
+
+	_, err = snapshots.Build(ctx, q, row, options)
+	require.NoError(t, err)
+
+	_, err = pool.Exec(ctx, `delete from accounts where id=$1`, admin)
+	require.NoError(t, err)
+
+	_, err = snapshots.Build(ctx, q, row, options)
+	require.ErrorIs(t, err, models.ErrNotFound)
+}
+
+func TestPostgresSavedSourcesRequireVersionAuthor(t *testing.T) {
+	t.Parallel()
+
+	pool, _, snapshots, id := queuedReport(t)
+	ctx := t.Context()
+	q := sqlcgen.New(pool)
+	row, err := q.GetReportRowByID(ctx, pgtype.UUID{Bytes: id, Valid: true})
+	require.NoError(t, err)
+
+	options := store.RunSnapshotOptions{Base: time.Now(), Channel: "cron"}
+	raw, err := snapshots.Build(ctx, q, row, options)
+	require.NoError(t, err)
+
+	var legacy runqueue.Snapshot
+
+	require.NoError(t, json.Unmarshal(raw, &legacy))
+
+	legacy.VersionAuthorID = uuid.Nil
+	raw, err = json.Marshal(legacy)
+	require.NoError(t, err)
+
+	run := sqlcgen.Run{Kind: "public", ReportID: row.ID, Snapshot: raw}
+
+	_, err = snapshots.Load(ctx, q, run, service.AuthorizeRunAuthor)
+	require.ErrorIs(t, err, models.ErrNotFound)
+
+	run.Snapshot = []byte(`{}`)
+	_, err = snapshots.Load(ctx, q, run, service.AuthorizeRunAuthor)
+	require.ErrorIs(t, err, models.ErrNotFound)
+
+	for _, query := range []string{"update report_versions set author_id=null", "delete from report_versions"} {
+		_, err = pool.Exec(ctx, query)
+		require.NoError(t, err)
+
+		_, err = snapshots.Build(ctx, q, row, options)
+		require.ErrorIs(t, err, models.ErrNotFound)
+	}
 }

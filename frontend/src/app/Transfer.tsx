@@ -35,6 +35,7 @@ export function Transfer({
       if (inspect(text).name !== inspect(base.text).name)
         throw new Error('Имя сохранённого отчёта менять нельзя.');
       discard();
+      if (draft.connectionDraft) dispatch({ type: 'connectionDraft', id: draft.connectionDraft });
       dispatch({ type: 'commit', text });
     } catch (e) {
       setError((e as Error).message);

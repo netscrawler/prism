@@ -292,6 +292,8 @@ export type EditorDictionaries = {
     connections: Array<{
         id: string;
         name: string;
+        scope?: 'personal' | 'report';
+        display_name?: string;
         kind: string;
     }>;
     /**
@@ -1558,6 +1560,16 @@ export type IntegrationChannel = 'smtp' | 'smb' | 'telegram' | 'max';
  * Непрозрачный ASCII-ключ в пределах учётки и операции создания запуска. Действует 24 часа от первого принятия. Повторы срок не продлевают. После проверки текущих прав сервер ищет ключ до проверки актуальной ревизии отчёта и лимитов очереди. Повтор с тем же отчётом и тем же нормализованным запросом возвращает прежний запуск после изменения отчёта, пока режим запуска доступен вызывающему. Порядок export_nodes при сравнении не учитывается. Период при повторе не пересчитывается.
  */
 export type IdempotencyKey = string;
+
+/**
+ * UUID черновика текущего автора. При создании подключения выбирает режим «Только этот отчёт».
+ */
+export type ReportDraft = string;
+
+/**
+ * UUID редактируемого отчёта. Сервер проверяет права и область подключения.
+ */
+export type ReportContext = string;
 
 /**
  * Сильный ETag ресурса из GET ("<type>:<id>:<revision>"). `*`, слабый ETag и список отклоняются (400 invalid_if_match).
@@ -3637,6 +3649,16 @@ export type CheckIntegrationResponse = CheckIntegrationResponses[keyof CheckInte
 
 export type ListConnectionsData = {
     body?: never;
+    headers?: {
+        /**
+         * UUID черновика текущего автора. При создании подключения выбирает режим «Только этот отчёт».
+         */
+        'X-Report-Draft'?: string;
+        /**
+         * UUID редактируемого отчёта. Сервер проверяет права и область подключения.
+         */
+        'X-Report-ID'?: string;
+    };
     path?: never;
     query?: {
         /**
@@ -3694,6 +3716,16 @@ export type ListConnectionsResponse = ListConnectionsResponses[keyof ListConnect
 
 export type CreateConnectionData = {
     body: Connection2;
+    headers?: {
+        /**
+         * UUID черновика текущего автора. При создании подключения выбирает режим «Только этот отчёт».
+         */
+        'X-Report-Draft'?: string;
+        /**
+         * UUID редактируемого отчёта. Сервер проверяет права и область подключения.
+         */
+        'X-Report-ID'?: string;
+    };
     path?: never;
     query?: never;
     url: '/api/v1/connections';
@@ -3753,9 +3785,61 @@ export type CreateConnectionResponses = {
 
 export type CreateConnectionResponse = CreateConnectionResponses[keyof CreateConnectionResponses];
 
+export type DiscardConnectionDraftData = {
+    body?: never;
+    headers: {
+        'X-Report-Draft': string;
+        /**
+         * UUID редактируемого отчёта. Сервер проверяет права и область подключения.
+         */
+        'X-Report-ID'?: string;
+    };
+    path?: never;
+    query?: never;
+    url: '/api/v1/connections/draft';
+};
+
+export type DiscardConnectionDraftErrors = {
+    /**
+     * Некорректный запрос
+     */
+    400: Error;
+    /**
+     * Нет действующей аутентификации (unauthorized: нет, истекла или завершена сессия) или неверные учётные данные при входе (invalid_credentials: ответ одинаков для неизвестного логина, неверного пароля, блокировки и отключённой учётки).
+     */
+    401: Error;
+    /**
+     * Запрещено (permission_denied — недостаточно прав; csrf_failed — чужой Origin или неверный CSRF-токен; session_required — операция недоступна API-токену)
+     */
+    403: Error;
+    /**
+     * Внутренняя ошибка
+     */
+    500: Error;
+};
+
+export type DiscardConnectionDraftError = DiscardConnectionDraftErrors[keyof DiscardConnectionDraftErrors];
+
+export type DiscardConnectionDraftResponses = {
+    /**
+     * Отказ от правок принят
+     */
+    204: void;
+};
+
+export type DiscardConnectionDraftResponse = DiscardConnectionDraftResponses[keyof DiscardConnectionDraftResponses];
+
 export type DeleteConnectionData = {
     body?: never;
     headers: {
+        /**
+         * UUID черновика текущего автора. При создании подключения выбирает режим «Только этот отчёт».
+         */
+        'X-Report-Draft'?: string;
+        /**
+         * UUID редактируемого отчёта. Сервер проверяет права и область подключения.
+         */
+        'X-Report-ID'?: string;
         /**
          * Сильный ETag ресурса из GET ("<type>:<id>:<revision>"). `*`, слабый ETag и список отклоняются (400 invalid_if_match).
          */
@@ -3816,6 +3900,16 @@ export type DeleteConnectionResponse = DeleteConnectionResponses[keyof DeleteCon
 
 export type GetConnectionData = {
     body?: never;
+    headers?: {
+        /**
+         * UUID черновика текущего автора. При создании подключения выбирает режим «Только этот отчёт».
+         */
+        'X-Report-Draft'?: string;
+        /**
+         * UUID редактируемого отчёта. Сервер проверяет права и область подключения.
+         */
+        'X-Report-ID'?: string;
+    };
     path: {
         connection_id: string;
     };
@@ -3864,6 +3958,14 @@ export type GetConnectionResponse = GetConnectionResponses[keyof GetConnectionRe
 export type SaveConnectionData = {
     body: Connection2;
     headers: {
+        /**
+         * UUID черновика текущего автора. При создании подключения выбирает режим «Только этот отчёт».
+         */
+        'X-Report-Draft'?: string;
+        /**
+         * UUID редактируемого отчёта. Сервер проверяет права и область подключения.
+         */
+        'X-Report-ID'?: string;
         /**
          * Сильный ETag ресурса из GET ("<type>:<id>:<revision>"). `*`, слабый ETag и список отклоняются (400 invalid_if_match).
          */
@@ -3936,6 +4038,16 @@ export type SaveConnectionResponse = SaveConnectionResponses[keyof SaveConnectio
 
 export type TestConnectionDraftData = {
     body: Connection2;
+    headers?: {
+        /**
+         * UUID черновика текущего автора. При создании подключения выбирает режим «Только этот отчёт».
+         */
+        'X-Report-Draft'?: string;
+        /**
+         * UUID редактируемого отчёта. Сервер проверяет права и область подключения.
+         */
+        'X-Report-ID'?: string;
+    };
     path?: never;
     query?: never;
     url: '/api/v1/connections/test';
@@ -4001,6 +4113,16 @@ export type TestConnectionDraftResponse = TestConnectionDraftResponses[keyof Tes
 
 export type TestConnectionData = {
     body?: never;
+    headers?: {
+        /**
+         * UUID черновика текущего автора. При создании подключения выбирает режим «Только этот отчёт».
+         */
+        'X-Report-Draft'?: string;
+        /**
+         * UUID редактируемого отчёта. Сервер проверяет права и область подключения.
+         */
+        'X-Report-ID'?: string;
+    };
     path: {
         connection_id: string;
     };
@@ -4060,6 +4182,16 @@ export type TestConnectionResponse = TestConnectionResponses[keyof TestConnectio
 
 export type GetConnectionAccessData = {
     body?: never;
+    headers?: {
+        /**
+         * UUID черновика текущего автора. При создании подключения выбирает режим «Только этот отчёт».
+         */
+        'X-Report-Draft'?: string;
+        /**
+         * UUID редактируемого отчёта. Сервер проверяет права и область подключения.
+         */
+        'X-Report-ID'?: string;
+    };
     path: {
         connection_id: string;
     };
@@ -4108,6 +4240,14 @@ export type GetConnectionAccessResponse = GetConnectionAccessResponses[keyof Get
 export type SetConnectionAccessData = {
     body: ObjectAccessWrite;
     headers: {
+        /**
+         * UUID черновика текущего автора. При создании подключения выбирает режим «Только этот отчёт».
+         */
+        'X-Report-Draft'?: string;
+        /**
+         * UUID редактируемого отчёта. Сервер проверяет права и область подключения.
+         */
+        'X-Report-ID'?: string;
         /**
          * Сильный ETag ресурса из GET ("<type>:<id>:<revision>"). `*`, слабый ETag и список отклоняются (400 invalid_if_match).
          */
@@ -7163,6 +7303,12 @@ export type ListReportsResponse = ListReportsResponses[keyof ListReportsResponse
 
 export type CreateReportData = {
     body: ReportInput;
+    headers?: {
+        /**
+         * UUID черновика текущего автора. При создании подключения выбирает режим «Только этот отчёт».
+         */
+        'X-Report-Draft'?: string;
+    };
     path?: never;
     query?: never;
     url: '/api/v1/reports';
@@ -7220,6 +7366,12 @@ export type CreateReportResponse = CreateReportResponses[keyof CreateReportRespo
 
 export type ValidateNewReportData = {
     body: ReportInput;
+    headers?: {
+        /**
+         * UUID черновика текущего автора. При создании подключения выбирает режим «Только этот отчёт».
+         */
+        'X-Report-Draft'?: string;
+    };
     path?: never;
     query?: never;
     url: '/api/v1/reports/validate';
@@ -7396,6 +7548,10 @@ export type GetReportResponse = GetReportResponses[keyof GetReportResponses];
 export type SaveReportData = {
     body: ReportInput;
     headers: {
+        /**
+         * UUID черновика текущего автора. При создании подключения выбирает режим «Только этот отчёт».
+         */
+        'X-Report-Draft'?: string;
         /**
          * Сильный ETag ресурса из GET ("<type>:<id>:<revision>"). `*`, слабый ETag и список отклоняются (400 invalid_if_match).
          */
@@ -7791,6 +7947,12 @@ export type CopyReportData = {
     body: {
         name: string;
         comment?: string;
+        /**
+         * Для каждой локальной ссылки оригинала указать имя доступного личного подключения того же вида.
+         */
+        connection_replacements?: {
+            [key: string]: string;
+        };
     };
     headers: {
         /**
@@ -8047,6 +8209,12 @@ export type SaveReportAccessResponse = SaveReportAccessResponses[keyof SaveRepor
 
 export type ValidateReportData = {
     body: ReportInput;
+    headers?: {
+        /**
+         * UUID черновика текущего автора. При создании подключения выбирает режим «Только этот отчёт».
+         */
+        'X-Report-Draft'?: string;
+    };
     path: {
         id: string;
     };
@@ -8869,6 +9037,14 @@ export type TestDraftRunData = {
     };
     headers: {
         /**
+         * UUID черновика текущего автора. При создании подключения выбирает режим «Только этот отчёт».
+         */
+        'X-Report-Draft'?: string;
+        /**
+         * UUID редактируемого отчёта. Сервер проверяет права и область подключения.
+         */
+        'X-Report-ID'?: string;
+        /**
          * Непрозрачный ASCII-ключ в пределах учётки и операции создания запуска. Действует 24 часа от первого принятия. Повторы срок не продлевают. После проверки текущих прав сервер ищет ключ до проверки актуальной ревизии отчёта и лимитов очереди. Повтор с тем же отчётом и тем же нормализованным запросом возвращает прежний запуск после изменения отчёта, пока режим запуска доступен вызывающему. Порядок export_nodes при сравнении не учитывается. Период при повторе не пересчитывается.
          */
         'Idempotency-Key': string;
@@ -8953,6 +9129,14 @@ export type PreviewRunData = {
         };
     };
     headers: {
+        /**
+         * UUID черновика текущего автора. При создании подключения выбирает режим «Только этот отчёт».
+         */
+        'X-Report-Draft'?: string;
+        /**
+         * UUID редактируемого отчёта. Сервер проверяет права и область подключения.
+         */
+        'X-Report-ID'?: string;
         /**
          * Непрозрачный ASCII-ключ в пределах учётки и операции создания запуска. Действует 24 часа от первого принятия. Повторы срок не продлевают. После проверки текущих прав сервер ищет ключ до проверки актуальной ревизии отчёта и лимитов очереди. Повтор с тем же отчётом и тем же нормализованным запросом возвращает прежний запуск после изменения отчёта, пока режим запуска доступен вызывающему. Порядок export_nodes при сравнении не учитывается. Период при повторе не пересчитывается.
          */
@@ -9665,6 +9849,16 @@ export type CompletePostgresData = {
         query: string;
         cursor: number;
     };
+    headers?: {
+        /**
+         * UUID черновика текущего автора. При создании подключения выбирает режим «Только этот отчёт».
+         */
+        'X-Report-Draft'?: string;
+        /**
+         * UUID редактируемого отчёта. Сервер проверяет права и область подключения.
+         */
+        'X-Report-ID'?: string;
+    };
     path?: never;
     query?: never;
     url: '/api/v1/editor/postgres/completions';
@@ -9725,6 +9919,16 @@ export type CompletePostgresResponse = CompletePostgresResponses[keyof CompleteP
 
 export type GetDictionariesData = {
     body?: never;
+    headers?: {
+        /**
+         * UUID черновика текущего автора. При создании подключения выбирает режим «Только этот отчёт».
+         */
+        'X-Report-Draft'?: string;
+        /**
+         * UUID редактируемого отчёта. Сервер проверяет права и область подключения.
+         */
+        'X-Report-ID'?: string;
+    };
     path?: never;
     query?: never;
     url: '/api/v1/dictionaries';

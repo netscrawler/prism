@@ -83,7 +83,7 @@ func (s *Service) Create(
 		}
 
 		detail = connectionDetail(Entry{
-			ID: id, Name: input.Name, Kind: input.Kind, Config: cfg,
+			ID: id, Name: row.Name, Kind: input.Kind, Config: cfg,
 			Revision: row.Revision, UpdatedAt: row.UpdatedAt, UpdatedBy: actor,
 		}, nil)
 
@@ -252,6 +252,10 @@ func (s *Service) Delete(
 		}
 
 		row := access.Connection
+		if IsLocal(row.Name) {
+			return ErrForbidden
+		}
+
 		kind := Kind(row.Kind)
 
 		usage, err := s.usage(store.q).Find(ctx, kind, row.Name)
@@ -373,6 +377,13 @@ func (s *Service) prepareConfig(
 	input WriteInput,
 	prior Entry,
 ) (any, *CredentialLink, error) {
+	if cmd := input.HTTPCredential; cmd != nil && cmd.Action == "create" &&
+		(IsLocal(prior.Name) || ScopeFrom(ctx).DraftID != uuid.Nil) {
+		return nil, nil, invalidMutation(
+			"use local credentials or an existing secret",
+		)
+	}
+
 	// Grafana не может исчезнуть между проверкой ссылки и записью Prometheus.
 	cfg, err := prepareConnectionInput(
 		input,
@@ -552,10 +563,14 @@ func writeMutationAudit(
 }
 
 func mutationAuditState(detail Detail) map[string]any {
-	return map[string]any{
-		"name": detail.Name, "kind": detail.Kind, "revision": detail.Revision,
-		"properties": detail.Properties, "secrets": detail.Secrets,
+	state := map[string]any{"kind": detail.Kind, "revision": detail.Revision}
+	if !IsLocal(detail.Name) {
+		state["name"] = detail.Name
+		state["properties"] = detail.Properties
+		state["secrets"] = detail.Secrets
 	}
+
+	return state
 }
 
 func checkEditor(ctx context.Context, q *sqlcgen.Queries) error {

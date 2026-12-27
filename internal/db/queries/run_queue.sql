@@ -94,8 +94,19 @@ update runs set state = 'cancelled', finished_at = clock_timestamp(),
 where state = 'queued' and report_id = sqlc.arg(report_id);
 
 -- name: ReportHasUnfinishedRuns :one
-select exists(select 1 from runs
-              where report_id = sqlc.arg(report_id) and state in ('queued', 'running') and kind <> 'cleanup');
+-- До первой записи отчёта только ID подключения связывает пробу с отчётом.
+select exists (
+    select from runs
+    where state in ('queued', 'running') and kind <> 'cleanup'
+      and (report_id = sqlc.arg(report_id)::uuid or (
+          kind in ('preview', 'test') and report_id is null
+          and exists (
+              select from report_connections c
+              where c.report_id = sqlc.arg(report_id)::uuid
+                and snapshot->'connections' @> jsonb_build_array(jsonb_build_object('id', c.connection_id))
+          )
+      ))
+);
 
 -- name: CancelQueuedAuthorRuns :exec
 update runs set state = 'cancelled', finished_at = clock_timestamp(),

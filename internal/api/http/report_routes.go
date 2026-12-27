@@ -22,7 +22,7 @@ func registerReportWriteRoutes(
 	r.Group("", func(r *common.PermRouter) {
 		r.Use(handlers.DecodeReportWrite(maxBodyBytes))
 		r.Use(session...)
-		r.Use(reports.CheckReportWriteAccess)
+		r.Use(reports.CheckReportWriteAccess, handlers.ConnectionContext)
 		r.Post("/reports", auth.PermReportsWrite, reports.Create)
 		r.Put("/reports/{id}", auth.PermReportsWrite, reports.Update)
 		r.Post("/reports/validate", auth.PermReportsWrite, reports.Validate)

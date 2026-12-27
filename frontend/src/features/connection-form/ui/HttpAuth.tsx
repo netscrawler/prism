@@ -12,10 +12,11 @@ import {
 import { Reports } from '../../../shared/ui/Reports';
 import { SecretField } from '../../../shared/ui/SecretField';
 import styles from '../../../shared/ui/ResourceForm.module.css';
-import { useSourceQuery } from '../../../widgets/resource-access';
+import { useSourceQuery } from '../../../shared/api/useSourceQuery';
 import { storedAuth } from '../model/httpAuth';
 
 type Props = {
+  reportOnly?: boolean;
   connection?: Connection;
   dictionaries: EditorDictionaries;
   draft?: Record<string, string[]>;
@@ -35,7 +36,7 @@ async function editableCredential(id: string, name: string, signal: AbortSignal)
   return { secret, etag };
 }
 
-export function HttpAuth({ connection, dictionaries, draft }: Props) {
+export function HttpAuth({ reportOnly, connection, dictionaries, draft }: Props) {
   const { version } = useSessionState();
   const link = connection?.http_credential;
   const stored = storedAuth(connection);
@@ -93,7 +94,7 @@ export function HttpAuth({ connection, dictionaries, draft }: Props) {
                 {connection ? 'Заменить только здесь' : 'Только это подключение'}
               </option>
               <option value="use">Выбрать существующую авторизацию</option>
-              <option value="create">Создать общую авторизацию</option>
+              {!reportOnly && <option value="create">Создать общую авторизацию</option>}
               {(target || action === 'replace') && (
                 <option value="replace" disabled={!target}>
                   Заменить для всех

@@ -1,7 +1,14 @@
+import { reportHeaders } from '../../../entities/report-draft';
 import { apiError, readError, validateNewReport, validateReport } from '../../../shared/api';
 
-export async function validate(id: string | undefined, text: string, signal: AbortSignal) {
+export async function validate(
+  id: string | undefined,
+  text: string,
+  signal: AbortSignal,
+  connectionDraft?: string,
+) {
   const options = {
+    headers: reportHeaders(undefined, connectionDraft),
     signal,
     body: { dsl: { schema_version: 2 as const } },
     bodySerializer: () => `{"dsl":${text}}`,

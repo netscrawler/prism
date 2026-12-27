@@ -10,9 +10,9 @@ import {
   type ReportRunInput,
 } from '../../../shared/api';
 
-type Input = { id?: string; json: string };
+type Input = { headers?: Record<string, string>; id?: string; json: string };
 
-function prepare({ id, json }: Input, signal: AbortSignal) {
+function prepare({ id, json, headers }: Input, signal: AbortSignal) {
   let body: TestDraftRunData['body'] | ReportRunInput | PreviewRunData['body'];
   try {
     body = JSON.parse(json);
@@ -21,7 +21,7 @@ function prepare({ id, json }: Input, signal: AbortSignal) {
   }
   const options = {
     signal,
-    headers: { 'Idempotency-Key': crypto.randomUUID() },
+    headers: { ...headers, 'Idempotency-Key': crypto.randomUUID() },
     bodySerializer: () => json,
   };
   if (

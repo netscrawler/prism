@@ -10,8 +10,11 @@ it.each([undefined, '42'])('отправляет точный DSL и прини�
     owner: 'editor',
     base: { text, id, etag: id && '"1"' },
   })!;
+  snapshot.connectionDraft = crypto.randomUUID();
   const comment = 'a"\nb';
   vi.stubGlobal('fetch', async (request: Request) => {
+    expect(request.headers.get('X-Report-Draft')).toBe(snapshot.connectionDraft);
+    expect(request.headers.has('X-Report-ID')).toBe(false);
     expect(request.method).toBe(id ? 'PUT' : 'POST');
     expect(request.headers.get('If-Match')).toBe(id ? '"1"' : null);
     expect(await request.text()).toBe(`{"dsl":${text},"comment":${JSON.stringify(comment)}}`);

@@ -141,6 +141,10 @@ func (p runProvider) Get(
 		return Entry{}, err
 	}
 
+	if err := CheckRunScope(ctx, p.store.q, name); err != nil {
+		return Entry{}, err
+	}
+
 	return p.store.decodeEntry(row)
 }
 
@@ -173,6 +177,11 @@ func (s *Source) Get(
 	kind Kind,
 	name string,
 ) (Entry, error) {
+	if IsLocal(name) {
+		// Временные реквизиты не должны оставаться в общем кэше после отмены.
+		return s.store.Get(ctx, kind, name)
+	}
+
 	key := connectionKey{kind: kind, name: name}
 
 	s.mu.Lock()

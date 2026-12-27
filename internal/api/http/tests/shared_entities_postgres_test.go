@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"log/slog"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -35,10 +36,11 @@ const (
 )
 
 type sharedEntityFixture struct {
-	pool  *pgxpool.Pool
-	mux   *http.ServeMux
-	actor auth.Principal
-	bot   *forumStub
+	headers http.Header
+	pool    *pgxpool.Pool
+	mux     *http.ServeMux
+	actor   auth.Principal
+	bot     *forumStub
 }
 
 func newSharedEntityFixture(t *testing.T) sharedEntityFixture {
@@ -70,9 +72,9 @@ func newSharedEntityFixture(t *testing.T) sharedEntityFixture {
 	)
 
 	return sharedEntityFixture{
-		pool,
-		mux.Mux(),
-		auth.Principal{
+		pool: pool,
+		mux:  mux.Mux(),
+		actor: auth.Principal{
 			AccountID: id,
 			Login:     "editor",
 			Role:      auth.RoleEditor,
@@ -82,7 +84,7 @@ func newSharedEntityFixture(t *testing.T) sharedEntityFixture {
 				[]string{string(auth.PermManageDelivery)},
 			),
 		},
-		bot,
+		bot: bot,
 	}
 }
 
@@ -128,6 +130,8 @@ func (f sharedEntityFixture) request(
 		path,
 		strings.NewReader(body),
 	)
+	maps.Copy(req.Header, f.headers)
+
 	req.Header.Set(httplib.ContentType, "application/json")
 
 	if strings.HasSuffix(path, "/topics") && etag != "" {

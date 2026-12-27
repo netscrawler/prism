@@ -112,8 +112,9 @@ func reportLuaError(path string, inlineErr error) dsl.FieldError {
 
 // ReportReferences содержит ID связей отчёта, проверенных в текущей транзакции.
 type ReportReferences struct {
-	RecipientIDs []int32
-	CronIDs      []int32
+	LocalConnections []string
+	RecipientIDs     []int32
+	CronIDs          []int32
 }
 
 // ValidateReportReferences проверяет ссылки ранее проверенного DSL и блокирует строки.
@@ -164,11 +165,23 @@ func ValidateReportReferences(
 	}
 
 	for i, node := range report.Nodes {
+		if connection.IsLocal(node.Connection) {
+			refs.LocalConnections = append(
+				refs.LocalConnections,
+				node.Connection,
+			)
+		}
+
 		path := reportNodePath(i)
 		err := checkReportConnection(ctx, q, node, path+"/connection", actorID)
 
 		if queryErr := appendReportField(&fields, err); queryErr != nil {
 			return ReportReferences{}, dsl.ValidationResult{}, queryErr
+		}
+
+		// Проверяем доступ к секрету, не раскрывая совместимость со скрытым хостом.
+		if err != nil {
+			node.Connection = ""
 		}
 
 		err = checkReportNodeReference(
@@ -485,12 +498,11 @@ func checkReportSecret(
 	}
 
 	if connectionName != "" {
-		if row.BaseUrl == "" {
-			// Отсутствие подключения уже отмечено у поля connection.
-			return nil
-		}
-
 		address = row.BaseUrl
+	}
+
+	if address == "" && connectionName == "" {
+		return nil
 	}
 
 	u, err := connection.ParseHTTPURL(address)

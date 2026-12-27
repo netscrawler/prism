@@ -151,7 +151,7 @@ func (q *Queries) InsertSecret(ctx context.Context, arg InsertSecretParams) (Ins
 const listHTTPSecretConnections = `-- name: ListHTTPSecretConnections :many
 select id, (properties->>'base_url')::text as base_url,
        (properties->>'auth' = 'basic')::boolean as basic,
-       ((source_permissions(id,$1::uuid) & 1) <> 0)::boolean as visible
+       (name not like '@report:%' and (source_permissions(id,$1::uuid) & 1) <> 0)::boolean as visible
 from connections
 where http_secret_name = $2::text
 `

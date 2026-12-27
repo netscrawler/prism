@@ -25,6 +25,11 @@ func newCleanup(
 	q := sqlcgen.New(db.GetConn())
 	tasks := []cleanup.Task{
 		{
+			Kind:  cleanup.DraftConnections,
+			Every: cleanup.LiveInterval,
+			Run:   q.DeleteExpiredDraftConnections,
+		},
+		{
 			Kind:  cleanup.Audit,
 			Every: cleanup.Daily,
 			Run: discardDeleted(func(ctx context.Context) (int64, error) {

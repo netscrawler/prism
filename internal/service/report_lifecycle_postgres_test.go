@@ -145,7 +145,7 @@ func TestPostgresReportLifecycle(t *testing.T) {
 		return revokedAt
 	}
 
-	copied, err := writer.Copy(ctx, id, active.Revision, "copy", nil)
+	copied, err := writer.Copy(ctx, id, active.Revision, "copy", nil, nil)
 	require.NoError(t, err)
 	require.False(t, copied.Active)
 	require.False(t, copied.Archived)
@@ -184,7 +184,7 @@ func TestPostgresReportLifecycle(t *testing.T) {
 		id,
 		archived.Revision,
 		"from_archive",
-		nil,
+		nil, nil,
 	)
 	require.NoError(t, err)
 	require.False(t, fromArchive.Archived)

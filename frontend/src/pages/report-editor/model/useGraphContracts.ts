@@ -1,10 +1,13 @@
+import { reportHeaders, useDraft } from '../../../entities/report-draft';
 import { useQuery } from '@tanstack/react-query';
 import { getDictionaries, readError } from '../../../shared/api';
 import { reportSchema } from '../api/reportSchema';
 
 export function useGraphContracts(version: number, enabled = true) {
+  const { draft } = useDraft();
+  const headers = reportHeaders(draft?.base.id, draft?.connectionDraft);
   return useQuery({
-    queryKey: ['graph-contracts', version],
+    queryKey: ['graph-contracts', version, headers],
     // При слиянии объектов теряется допустимое имя подключения «__proto__» в http_secrets.
     structuralSharing: false,
     gcTime: 0,
@@ -13,7 +16,7 @@ export function useGraphContracts(version: number, enabled = true) {
     queryFn: async ({ signal }) => {
       const [contracts, dictionaries] = await Promise.all([
         reportSchema(signal),
-        getDictionaries({ signal }),
+        getDictionaries({ signal, headers }),
       ]);
       if (!dictionaries.data) throw readError(dictionaries);
       return { ...contracts, dictionaries: dictionaries.data };

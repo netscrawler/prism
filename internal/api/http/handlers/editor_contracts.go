@@ -123,7 +123,27 @@ func (h *EditorContractsHandler) Dictionaries(
 ) {
 	actor := editorActor(r)
 
-	connections, err := h.queries.ListConnectionNames(r.Context(), actor)
+	scope := connection.ScopeFrom(r.Context())
+	if err := connection.TouchDraft(r.Context(), h.queries); err != nil {
+		httplib.ErrInternal.WriteCtx(w, r)
+
+		return
+	}
+
+	connections, err := h.queries.ListConnectionNames(
+		r.Context(),
+		sqlcgen.ListConnectionNamesParams{
+			Actor: actor,
+			ReportID: pgtype.UUID{
+				Bytes: scope.ReportID,
+				Valid: scope.ReportID != uuid.Nil,
+			},
+			DraftID: pgtype.UUID{
+				Bytes: scope.DraftID,
+				Valid: scope.DraftID != uuid.Nil,
+			},
+		},
+	)
 	if err != nil {
 		h.log.ErrorContext(
 			r.Context(),
@@ -194,9 +214,20 @@ func (h *EditorContractsHandler) Dictionaries(
 	}
 
 	for _, c := range connections {
+		area := "personal"
+		if connection.IsLocal(c.Name) {
+			area = reportObjectType
+		}
+
 		dictionaries.Connections = append(
 			dictionaries.Connections,
-			dto.EditorConnection{ID: c.ID.Bytes, Name: c.Name, Kind: c.Kind},
+			dto.EditorConnection{
+				ID:          c.ID.Bytes,
+				Name:        c.Name,
+				Kind:        c.Kind,
+				Scope:       area,
+				DisplayName: c.DisplayName,
+			},
 		)
 		if c.Kind == string(connection.HTTP) {
 			dictionaries.HTTPSecrets[c.Name] = compatibleHTTPSecrets(

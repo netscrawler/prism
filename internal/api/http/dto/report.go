@@ -238,8 +238,9 @@ func ReportViewerFrom(row sqlcgen.GetReportRow) (ReportViewer, error) {
 }
 
 type ReportCopyRequest struct {
-	Name    *string        `json:"name"`
-	Comment jsontext.Value `json:"comment"`
+	Replacements map[string]string `json:"connection_replacements"`
+	Name         *string           `json:"name"`
+	Comment      jsontext.Value    `json:"comment"`
 }
 
 type ReportDeleteRequest struct {

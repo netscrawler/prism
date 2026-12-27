@@ -2,7 +2,7 @@ import { MemoryRouter } from 'react-router';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { expect, it, vi } from 'vitest';
 import { httpReferences, matchesHost, targetHost } from '../api/httpReferences';
-import { Connection } from './Connection';
+import { Connection, connectionLabels } from './Connection';
 import type { EditorComponent, EditorDictionaries } from '../../../shared/api';
 
 vi.hoisted(() => vi.stubGlobal('location', new URL('https://cabinet.test/')));
@@ -77,4 +77,22 @@ it('читает страницы метаданных без запросов �
   } finally {
     fetch.mockRestore();
   }
+});
+
+it('уточняет только неразличимые локальные подписи, включая совпавшие начала ID', () => {
+  const items = [
+    '11111111-2222-4222-8222-222222222222',
+    '11111111-3333-4333-8333-333333333333',
+  ].map((id) => ({
+    id,
+    scope: 'report' as const,
+    name: '@report:' + id,
+    display_name: 'db',
+    kind: 'postgres',
+  }));
+  const labels = connectionLabels(items);
+  expect([...labels.values()]).toEqual([
+    'db · postgres · Только этот отчёт · 11111111-2',
+    'db · postgres · Только этот отчёт · 11111111-3',
+  ]);
 });

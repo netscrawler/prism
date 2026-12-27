@@ -55,7 +55,10 @@ func TestPostgresReportCreateLocksConnectionDependencies(t *testing.T) {
 
 	actor, _ := auth.PrincipalFrom(ctx)
 	q := sqlcgen.New(pool)
-	available, err := q.ListConnectionNames(ctx, accessUUID(actor.AccountID))
+	available, err := q.ListConnectionNames(
+		ctx,
+		sqlcgen.ListConnectionNamesParams{Actor: accessUUID(actor.AccountID)},
+	)
 	require.NoError(t, err)
 	require.Empty(t, available)
 
@@ -65,7 +68,10 @@ func TestPostgresReportCreateLocksConnectionDependencies(t *testing.T) {
 	)
 	require.NoError(t, err)
 
-	available, err = q.ListConnectionNames(ctx, accessUUID(actor.AccountID))
+	available, err = q.ListConnectionNames(
+		ctx,
+		sqlcgen.ListConnectionNamesParams{Actor: accessUUID(actor.AccountID)},
+	)
 	require.NoError(t, err)
 	require.Len(t, available, 2)
 

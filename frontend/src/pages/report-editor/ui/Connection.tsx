@@ -7,6 +7,31 @@ import { Confirm } from '../../../shared/ui/Confirm';
 import { httpReferences, targetHost, matchesHost } from '../api/httpReferences';
 import styles from './Graph.module.css';
 
+type Entries = EditorDictionaries['connections'];
+export function connectionLabels(items: Entries) {
+  const labels = new Map<Entries[number], string>();
+  const groups = new Map<string, Entries>();
+  for (const item of items) {
+    const scope = item.scope === 'report' ? 'Только этот отчёт' : 'Личное';
+    const label = [item.display_name ?? item.name, item.kind, scope].join(' · ');
+    const group = groups.get(label) ?? [];
+    group.push(item);
+    groups.set(label, group);
+  }
+  for (const [label, group] of groups) {
+    let size = 6;
+    while (
+      group.length > 1 &&
+      size < 36 &&
+      new Set(group.map((item) => item.id.slice(0, size))).size < group.length
+    )
+      size++;
+    for (const item of group)
+      labels.set(item, group.length === 1 ? label : label + ' · ' + item.id.slice(0, size));
+  }
+  return labels;
+}
+
 type Props = {
   component: EditorComponent;
   dictionaries: EditorDictionaries;
@@ -32,6 +57,7 @@ export function Connection({
   const conflict = direct && connection !== undefined;
   const target = targetHost(address);
   const choices = dictionaries.connections.filter((c) => rule.kinds.includes(c.kind));
+  const labels = connectionLabels(choices);
   const selected = connection ?? rule.default;
   const unknown = !!selected && !choices.some((c) => c.name === selected);
   const required = rule.required || http;
@@ -108,9 +134,9 @@ export function Connection({
                   {connection} · недоступно
                 </option>
               )}
-              {choices.map(({ id, name, kind }) => (
-                <option key={id ?? name} value={name}>
-                  {name} · {kind}
+              {choices.map((item) => (
+                <option key={item.id ?? item.name} value={item.name}>
+                  {labels.get(item)}
                 </option>
               ))}
             </select>

@@ -13,7 +13,7 @@ import (
 
 const canUseGrafana = `-- name: CanUseGrafana :one
 select ((source_permissions(id,$1::uuid) & 2) <> 0)::boolean as allowed
-from connections where kind='grafana' and name=$2
+from connections where kind='grafana' and name not like '@report:%' and name=$2
 `
 
 type CanUseGrafanaParams struct {
@@ -78,6 +78,7 @@ from connections c join source_access a on a.id=c.id
 left join secrets s on s.name=c.http_secret_name
 left join connections g on g.kind='grafana' and g.name=c.properties->>'grafana'
 where ($2::uuid is null or c.id=$2)
+    and ($2::uuid is not null or c.name not like '@report:%')
     and ($3::text='' or c.kind=$3)
     and (not $4::boolean or a.owner_id=$1)
     and (source_permissions(c.id,$1::uuid) & 1) <> 0
@@ -140,7 +141,7 @@ func (q *Queries) ListManagedConnections(ctx context.Context, arg ListManagedCon
 }
 
 const listPrometheusDependencies = `-- name: ListPrometheusDependencies :many
-select id, ((source_permissions(id,$1::uuid) & 1) <> 0)::boolean as visible
+select id, (name not like '@report:%' and (source_permissions(id,$1::uuid) & 1) <> 0)::boolean as visible
 from connections
 where kind = 'prometheus' and properties->>'grafana' = $2::text
 order by id

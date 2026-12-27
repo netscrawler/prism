@@ -16,6 +16,10 @@ import { CommandError } from '../../../shared/ui/CommandError';
 import { Confirm } from '../../../shared/ui/Confirm';
 import { Reports } from '../../../shared/ui/Reports';
 import {
+  kindNames,
+  CheckResult,
+  Properties,
+  ConnectionForm,
   checkConnection,
   readConnection,
   readConnections,
@@ -23,10 +27,7 @@ import {
   removeConnection,
   writeConnection,
   type Failure,
-} from '../api/connections';
-import { kindNames } from '../model/kinds';
-import { CheckResult, Properties } from './ConnectionDetails';
-import { ConnectionForm } from './ConnectionForm';
+} from '../../../features/connection-form';
 import styles from '../../../shared/ui/Resource.module.css';
 
 type Target = Awaited<ReturnType<typeof readConnection>>;

@@ -187,12 +187,49 @@ func TestPostgresEditorSourceUse(t *testing.T) {
 	)
 	require.NoError(t, err)
 
-	accepted := f.request(
+	f.request(
 		t,
 		id,
 		viewerToken,
 		"saved-after-revoke",
 		`{"mode":"file","report_revision":1}`,
+		http.StatusNotFound,
+		"not_found",
+	)
+
+	admin, _ := f.account(t, auth.RoleAdmin)
+	manager := auth.WithPrincipal(
+		t.Context(),
+		auth.Principal{AccountID: admin, Role: auth.RoleAdmin},
+	)
+
+	manager = audit.WithActor(
+		manager,
+		audit.Actor{ID: admin, Login: "manager", Method: audit.MethodToken},
+	)
+	saved, err = writer.Update(
+		manager,
+		id,
+		saved.Revision,
+		service.ReportInput{
+			DSL: []byte(
+				strings.Replace(
+					raw,
+					`"title":"Sales"`,
+					`"title":"Sales","active":true`,
+					1,
+				),
+			),
+		},
+	)
+	require.NoError(t, err)
+
+	accepted := f.request(
+		t,
+		id,
+		viewerToken,
+		"saved-after-resave",
+		`{"mode":"file","report_revision":2}`,
 		http.StatusAccepted,
 		"",
 	)

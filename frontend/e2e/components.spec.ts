@@ -91,7 +91,12 @@ test('@F21 @R03 создание из каталога, доступность �
     await button(page, 'Добавить').click();
     const choice =
       component.kind === 'source' ? 'test-' + component.connection.kinds[0] : component.name;
-    await button(page, 'Добавить ' + choice).click();
+    await button(
+      page,
+      'Добавить ' +
+        choice +
+        (component.kind === 'source' ? ' · ' + component.connection.kinds[0] + ' · Личное' : ''),
+    ).click();
     if (component.kind === 'source') await expect(field('Подключение')).toHaveValue(choice);
     const form = page.getByRole('region', { name: 'Свойства компонента' });
     const expected: Record<string, string[]> = {

@@ -218,7 +218,7 @@ func New(
 		r.Post(
 			"/runs/preview",
 			auth.PermReportsWrite,
-			webDeps.Runs.Preview(cfg.MaxBodyBytes),
+			scopedEditorHandler(webDeps.Runs.Preview(cfg.MaxBodyBytes)),
 		)
 		r.Post(
 			"/runs/{id}/preview/render",
@@ -228,7 +228,7 @@ func New(
 		r.Post(
 			"/runs/test",
 			auth.PermReportsWrite,
-			webDeps.Runs.TestDraft(cfg.MaxBodyBytes),
+			scopedEditorHandler(webDeps.Runs.TestDraft(cfg.MaxBodyBytes)),
 		)
 		r.Get("/runs", auth.PermReportsRead, webDeps.Runs.List)
 		r.Get(
@@ -384,6 +384,10 @@ func registerLDAPMappingRoutes(r *common.PermRouter, h *handlers.UsersHandler) {
 	r.Post("/ldap-mappings/preview", auth.PermUsersManage, h.PreviewLDAPMapping)
 }
 
+func scopedEditorHandler(next http.HandlerFunc) http.HandlerFunc {
+	return handlers.ConnectionContext(next).ServeHTTP
+}
+
 func registerEditorRoutes(
 	r *common.PermRouter, webDeps WebDeps, maxBody int64, log *slog.Logger,
 ) {
@@ -400,11 +404,11 @@ func registerEditorRoutes(
 	r.Post(
 		"/editor/postgres/completions",
 		auth.PermEditorContractsRead,
-		webDeps.EditorContracts.CompletePostgres(
+		scopedEditorHandler(webDeps.EditorContracts.CompletePostgres(
 			webDeps.Sources,
 			maxBody,
 			log,
-		),
+		)),
 	)
 	r.Get(
 		"/schema/report",
@@ -414,7 +418,7 @@ func registerEditorRoutes(
 	r.Get(
 		"/dictionaries",
 		auth.PermEditorContractsRead,
-		webDeps.EditorContracts.Dictionaries,
+		scopedEditorHandler(webDeps.EditorContracts.Dictionaries),
 	)
 	r.Get(
 		"/components",
@@ -432,15 +436,19 @@ func registerConnectionRoutes(
 		detail = list + "/{connection_id}"
 	)
 
-	r.Get(list, auth.PermConnectionsRead, h.List)
-	r.Get(detail, auth.PermConnectionsRead, h.Get)
-	r.Get(detail+"/access", auth.PermConnectionsManage, h.Access)
-	r.Put(detail+"/access", auth.PermConnectionsManage, h.Access)
-	r.Post(list, auth.PermConnectionsManage, h.Create)
-	r.Post(list+"/test", auth.PermConnectionsManage, h.TestUnsaved)
-	r.Post(detail+"/test", auth.PermConnectionsManage, h.TestSaved)
-	r.Put(detail, auth.PermConnectionsManage, h.Update)
-	r.Delete(detail, auth.PermConnectionsManage, h.Delete)
+	r.Group("", func(r *common.PermRouter) {
+		r.Use(handlers.ConnectionContext, h.KeepDraft)
+		r.Get(list, auth.PermConnectionsRead, h.List)
+		r.Get(detail, auth.PermConnectionsRead, h.Get)
+		r.Get(detail+"/access", auth.PermConnectionsManage, h.Access)
+		r.Put(detail+"/access", auth.PermConnectionsManage, h.Access)
+		r.Post(list, auth.PermConnectionsManage, h.Create)
+		r.Post(list+"/test", auth.PermConnectionsManage, h.TestUnsaved)
+		r.Post(detail+"/test", auth.PermConnectionsManage, h.TestSaved)
+		r.Put(detail, auth.PermConnectionsManage, h.Update)
+		r.Delete(list+"/draft", auth.PermConnectionsManage, h.DiscardDraft)
+		r.Delete(detail, auth.PermConnectionsManage, h.Delete)
+	})
 }
 
 func registerSecretRoutes(r *common.PermRouter, h *handlers.SecretsHandler) {

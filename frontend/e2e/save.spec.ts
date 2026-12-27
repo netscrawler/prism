@@ -100,12 +100,25 @@ test('@F27 задержка PUT сохраняет новую правку и о
   await save(page);
   await expect.poll(() => matches).toEqual(['"report:42:1"']);
   await title.fill('Новая правка');
+  await button(page, 'Схема').click();
+  await button(page, 'Добавить').click();
+  await expect(button(page, 'Создать подключение')).toBeDisabled();
+  await button(page, 'Свойства').click();
   finish();
   await expect(page.getByText('Версия 2 · Ревизия 2')).toBeVisible();
   expect(server.title).toBe('Отправлено');
   await expect(title).toHaveValue('Новая правка');
   await expect(page.getByText('Несохранённые изменения')).toBeVisible();
   expect(matches).toHaveLength(1);
+  await button(page, 'Схема').click();
+  await button(page, 'Добавить').click();
+  await button(page, 'Создать подключение').click();
+  await expect(
+    page
+      .locator('header')
+      .getByRole('button', { name: 'Сохранить', exact: true, includeHidden: true }),
+  ).toBeDisabled();
+  await page.getByRole('dialog').getByRole('button', { name: 'Закрыть', exact: true }).click();
   await save(page);
   await expect(page.getByText('Без изменений')).toBeVisible();
   expect(matches).toEqual(['"report:42:1"', '"report:42:2"']);
@@ -134,7 +147,7 @@ test('@F27 @R03 создание без JSON, комментарий и повт
   await field(page, 'Заголовок').fill(report.title);
   await button(page, 'Схема').click();
   await button(page, 'Добавить').click();
-  await button(page, 'Добавить db').click();
+  await button(page, 'Добавить db · postgres · Личное').click();
   await expect(field(page, 'Подключение')).toHaveValue(source.connection);
   await field(page, 'Выходная таблица').fill(source.output);
   await field(page, 'SQL').fill(source.properties.query);

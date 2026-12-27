@@ -11,6 +11,7 @@ import (
 
 	"prism/internal/audit"
 	"prism/internal/auth"
+	"prism/internal/connection"
 	"prism/internal/db"
 	"prism/internal/db/sqlcgen"
 	"prism/internal/dsl"
@@ -135,6 +136,8 @@ func (w *ReportWriter) Restore(
 	revision int64,
 ) (sqlcgen.GetReportRow, error) {
 	reportID := pgtype.UUID{Bytes: id, Valid: true}
+
+	ctx = reportSourceContext(ctx, id, false)
 
 	var restored sqlcgen.GetReportRow
 
@@ -276,6 +279,7 @@ func (w *ReportWriter) Copy(
 	revision int64,
 	name string,
 	comment *string,
+	replacements map[string]string,
 ) (sqlcgen.GetReportRow, error) {
 	reportID := pgtype.UUID{Bytes: id, Valid: true}
 
@@ -303,6 +307,11 @@ func (w *ReportWriter) Copy(
 			return err
 		}
 
+		raw, err = copyConnections(raw, replacements)
+		if err != nil {
+			return err
+		}
+
 		copied, err = w.insert(
 			ctx,
 			q,
@@ -322,6 +331,71 @@ func (w *ReportWriter) Copy(
 	}
 
 	return copied, nil
+}
+
+// Меняем только ссылки узлов. Обычная проверка при вставке проверит вид и право использования.
+func copyConnections(
+	raw []byte,
+	replacements map[string]string,
+) ([]byte, error) {
+	var doc struct {
+		Nodes []jsontext.Value `json:"nodes"`
+	}
+
+	if err := json.Unmarshal(raw, &doc); err != nil {
+		return nil, err
+	}
+
+	used := make(map[string]bool)
+	invalid := func() error {
+		return &ReportValidationError{
+			Result: dsl.NewValidationResult([]dsl.FieldError{
+				{
+					Path:    "/connection_replacements",
+					Code:    "invalid_replacement",
+					Message: "Выберите доступную замену для каждого подключения отчёта.",
+				},
+			}),
+		}
+	}
+
+	for i, data := range doc.Nodes {
+		var node struct {
+			Connection string `json:"connection"`
+		}
+
+		if err := json.Unmarshal(data, &node); err != nil {
+			return nil, err
+		}
+
+		if !connection.IsLocal(node.Connection) {
+			continue
+		}
+
+		name := replacements[node.Connection]
+		if name == "" || connection.IsLocal(name) {
+			return nil, invalid()
+		}
+
+		used[node.Connection] = true
+
+		updated, err := setReportField(data, "connection", name)
+		if err != nil {
+			return nil, err
+		}
+
+		doc.Nodes[i] = updated
+	}
+
+	if len(used) != len(replacements) {
+		return nil, invalid()
+	}
+
+	if len(used) == 0 {
+		return raw, nil
+	}
+
+	return setReportField(raw, "nodes", doc.Nodes)
 }
 
 func lockReportMutation(

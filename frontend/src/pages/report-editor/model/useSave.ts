@@ -52,7 +52,7 @@ export function useSave(draft: Draft | null, version: number) {
     setOperation(save ? 'save' : 'check');
     setResult(undefined);
     try {
-      const failure = await validate(base.id, text, controller.signal);
+      const failure = await validate(base.id, text, controller.signal, snapshot.connectionDraft);
       if (controller.signal.aborted) return;
       if (failure || !save) {
         if (base.id && failure?.status === 404) reload();

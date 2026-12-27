@@ -53,6 +53,12 @@ func (h *EditorContractsHandler) CompletePostgres(
 
 		defer cancel()
 
+		if err := connection.TouchDraft(ctx, h.queries); err != nil {
+			httplib.ErrInternal.WriteCtx(w, r)
+
+			return
+		}
+
 		allowed, err := h.queries.CanCompletePostgres(
 			ctx,
 			sqlcgen.CanCompletePostgresParams{
@@ -67,6 +73,10 @@ func (h *EditorContractsHandler) CompletePostgres(
 		}
 
 		var entry connection.Entry
+
+		if err == nil {
+			err = connection.CheckScope(ctx, h.queries, input.Connection)
+		}
 
 		if err == nil {
 			entry, err = sources.Get(ctx, connection.Postgres, input.Connection)

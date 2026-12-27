@@ -533,10 +533,21 @@ func (q *Queries) NotifyRunQueued(ctx context.Context) error {
 }
 
 const reportHasUnfinishedRuns = `-- name: ReportHasUnfinishedRuns :one
-select exists(select 1 from runs
-              where report_id = $1 and state in ('queued', 'running') and kind <> 'cleanup')
+select exists (
+    select from runs
+    where state in ('queued', 'running') and kind <> 'cleanup'
+      and (report_id = $1::uuid or (
+          kind in ('preview', 'test') and report_id is null
+          and exists (
+              select from report_connections c
+              where c.report_id = $1::uuid
+                and snapshot->'connections' @> jsonb_build_array(jsonb_build_object('id', c.connection_id))
+          )
+      ))
+)
 `
 
+// До первой записи отчёта только ID подключения связывает пробу с отчётом.
 func (q *Queries) ReportHasUnfinishedRuns(ctx context.Context, reportID pgtype.UUID) (bool, error) {
 	row := q.db.QueryRow(ctx, reportHasUnfinishedRuns, reportID)
 	var exists bool

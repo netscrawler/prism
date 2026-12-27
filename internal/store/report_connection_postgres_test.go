@@ -219,3 +219,186 @@ func TestPostgresConnectionCRUDPreservesSecretAndRecordsAudit(
 	require.Contains(t, events, `"dsn": true`)
 	require.NotContains(t, events, "fixture-password")
 }
+
+func TestPostgresDraftConnectionScope(t *testing.T) {
+	t.Parallel()
+
+	pool := postgresReportPool(t)
+	actor := connectionAdmin(t, pool)
+	ctx := audit.WithActor(t.Context(), actor)
+	q := sqlcgen.New(pool)
+	cipher, err := secret.NewCipher(
+		base64.StdEncoding.EncodeToString(make([]byte, 32)),
+	)
+	require.NoError(t, err)
+
+	source, err := connection.NewProvider(ctx, q, cipher)
+	require.NoError(t, err)
+
+	service := connection.NewService(
+		source,
+		pool,
+		deps.NewConnectionUsageFinder,
+	)
+	scope := connection.Scope{ActorID: actor.ID, DraftID: uuid.New()}
+	draft := connection.WithScope(ctx, scope)
+	input := connection.WriteInput{
+		Name: "orders",
+		Kind: connection.Postgres,
+		Secrets: map[string]json.RawMessage{
+			"dsn": json.RawMessage(
+				`"postgres://reader:fixture-password@example.test/report"`,
+			),
+		},
+	}
+	global, err := service.Create(ctx, input)
+	require.NoError(t, err)
+
+	local, err := service.Create(draft, input)
+	require.NoError(t, err)
+	require.Equal(t, "@report:"+local.ID.String(), local.Name)
+
+	input.Name = local.Name
+	_, err = service.Create(ctx, input)
+	require.ErrorIs(t, err, connection.ErrInvalidMutation)
+
+	input.Name = "unused"
+
+	unused, err := service.Create(draft, connection.WriteInput{
+		Name: "local-grafana",
+		Kind: connection.Grafana,
+		Properties: map[string]json.RawMessage{
+			"url": json.RawMessage(`"https://example.test"`),
+		},
+	})
+	require.NoError(t, err)
+
+	proxy := connection.WriteInput{
+		Name: "proxy",
+		Kind: connection.Prometheus,
+		Properties: map[string]json.RawMessage{
+			"grafana":        json.RawMessage(`"` + unused.Name + `"`),
+			"datasource_uid": json.RawMessage(`"metrics"`),
+		},
+	}
+
+	_, err = service.Create(ctx, proxy)
+	require.ErrorIs(t, err, connection.ErrInvalidMutation)
+
+	_, err = service.TestUnsaved(ctx, proxy)
+	require.ErrorIs(t, err, connection.ErrInvalidMutation)
+
+	var safe bool
+
+	err = pool.QueryRow(ctx, `select position('fixture-password'::bytea in c.secrets)=0
+ and a.details::text not like '%fixture-password%' and not (a.details->'after' ? 'properties')
+ from connections c join audit_events a on a.object_key=c.id::text where c.id=$1`, local.ID).
+		Scan(&safe)
+	require.NoError(t, err)
+	require.True(t, safe)
+
+	_, count, err := service.List(draft, connection.ListFilter{Limit: 10})
+	require.NoError(t, err)
+	require.Equal(t, 1, count)
+
+	check := func(c context.Context, allowed bool) {
+		t.Helper()
+
+		_, getErr := source.Get(c, local.Kind, local.Name)
+		_, detailErr := service.Get(c, local.ID)
+
+		if allowed {
+			require.NoError(t, getErr)
+			require.NoError(t, detailErr)
+		} else {
+			require.ErrorIs(t, getErr, connection.ErrNotFound)
+			require.ErrorIs(t, detailErr, connection.ErrNotFound)
+
+			_, testErr := service.TestSaved(c, local.ID)
+			require.ErrorIs(t, testErr, connection.ErrNotFound)
+		}
+	}
+	check(draft, true)
+	check(ctx, false)
+
+	other := connection.WithScope(
+		ctx,
+		connection.Scope{ActorID: actor.ID, DraftID: uuid.New()},
+	)
+	check(other, false)
+	require.NoError(t, service.DiscardDraft(other))
+	check(draft, true)
+
+	reportID := uuid.New()
+
+	_, err = q.CreateReportDSL(
+		ctx,
+		sqlcgen.CreateReportDSLParams{
+			ID:   pgtype.UUID{Bytes: reportID, Valid: true},
+			Name: "orders",
+			Dsl:  []byte(testReportDSL),
+		},
+	)
+	require.NoError(t, err)
+	require.NoError(
+		t,
+		connection.BindDraft(draft, q, reportID, []string{local.Name}),
+	)
+
+	_, err = service.Get(draft, unused.ID)
+	require.ErrorIs(t, err, connection.ErrNotFound)
+	require.NoError(t, service.DiscardDraft(draft))
+	check(draft, false)
+
+	saved := connection.WithScope(
+		ctx,
+		connection.Scope{ActorID: actor.ID, ReportID: reportID},
+	)
+	check(saved, true)
+	check(
+		connection.WithScope(
+			ctx,
+			connection.Scope{ActorID: actor.ID, ReportID: uuid.New()},
+		),
+		false,
+	)
+
+	_, err = pool.Exec(ctx, "delete from reports where id=$1", reportID)
+	require.NoError(t, err)
+	check(saved, false)
+
+	_, err = service.Get(ctx, global.ID)
+	require.NoError(t, err)
+
+	for _, expire := range []bool{false, true} {
+		item, err := service.Create(draft, input)
+		require.NoError(t, err)
+
+		if expire {
+			_, err = pool.Exec(
+				ctx,
+				"update report_connections set active_at=now()-interval '25 hours' where connection_id=$1",
+				item.ID,
+			)
+			require.NoError(t, err)
+			require.NoError(t, connection.TouchDraft(draft, q))
+			require.ErrorIs(
+				t,
+				connection.CheckScope(draft, q, item.Name),
+				connection.ErrNotFound,
+			)
+			require.NoError(t, q.DeleteExpiredDraftConnections(ctx))
+		} else {
+			require.NoError(t, service.DiscardDraft(draft))
+		}
+
+		var exists bool
+
+		require.NoError(
+			t,
+			pool.QueryRow(ctx, "select exists(select from connections where id=$1)", item.ID).
+				Scan(&exists),
+		)
+		require.False(t, exists)
+	}
+}

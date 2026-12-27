@@ -1,3 +1,4 @@
+import { discardConnectionDraft } from '../../shared/api';
 import { useQueryClient } from '@tanstack/react-query';
 import {
   useState,
@@ -17,8 +18,9 @@ import {
 } from '../../entities/report-draft';
 import { can, useSessionState } from '../../entities/session';
 import { isReportPath, routePattern, linkTo, UnsavedResourceContext } from '../../shared/routes';
-import { LeaveConfirm } from '../../shared/ui/Confirm';
+import { Confirm, LeaveConfirm } from '../../shared/ui/Confirm';
 
+type Temporary = { id: string; report?: string; owner: string };
 const initialLayout: LayoutSelection = { output: '' };
 
 export function DraftProvider({ children }: PropsWithChildren) {
@@ -31,6 +33,34 @@ export function DraftProvider({ children }: PropsWithChildren) {
   useLayoutEffect(() => {
     if (!stored?.base) client.removeQueries({ queryKey: ['draft-test'] });
   }, [client, stored?.base]);
+  const previousDraft = useRef<Temporary>(undefined);
+  const [unconfirmed, setUnconfirmed] = useState<Temporary>();
+  async function removeTemporary(previous: Temporary) {
+    setUnconfirmed(undefined);
+    const result = await discardConnectionDraft({
+      headers: {
+        'X-Report-Draft': previous.id,
+        ...(previous.report ? { 'X-Report-ID': previous.report } : {}),
+      },
+    });
+    if (!result.response?.ok) setUnconfirmed(previous);
+  }
+  async function discardConnections() {
+    const previous = previousDraft.current;
+    previousDraft.current = undefined;
+    if (previous) await removeTemporary(previous);
+  }
+  useEffect(() => {
+    if (previousDraft.current?.id !== stored?.connectionDraft) {
+      void discardConnections();
+      if (stored?.connectionDraft)
+        previousDraft.current = {
+          id: stored.connectionDraft,
+          report: stored.base.id,
+          owner: stored.owner,
+        };
+    }
+  }, [stored?.connectionDraft, stored?.base.id, stored?.owner]);
   const [view, setView] = useState<EditorView>('properties');
   const [selectedNode, selectNode] = useState('');
   const [layoutSelection, selectLayout] = useState(initialLayout);
@@ -111,6 +141,7 @@ export function DraftProvider({ children }: PropsWithChildren) {
       value={{
         draft,
         dispatch,
+        discardConnections,
         view,
         setView,
         selectedNode,
@@ -133,6 +164,7 @@ export function DraftProvider({ children }: PropsWithChildren) {
           const queryKey = ['draft-base', version, base.id];
           void client.cancelQueries({ queryKey });
           client.setQueryData(queryKey, base);
+          previousDraft.current = undefined;
           dispatch({ type: 'saved', snapshot, base });
           void client.invalidateQueries({ queryKey: ['report-catalog'] });
           if (!snapshot.base.id) {
@@ -148,6 +180,19 @@ export function DraftProvider({ children }: PropsWithChildren) {
       <UnsavedResourceContext.Provider value={resourceState}>
         {children}
       </UnsavedResourceContext.Provider>
+      {unconfirmed && state.status === 'authenticated' && unconfirmed.owner === state.me.id && (
+        <Confirm
+          title="Удаление временных подключений не подтверждено"
+          action="Повторить удаление"
+          cancel="Закрыть"
+          onCancel={() => setUnconfirmed(undefined)}
+          onConfirm={() => void removeTemporary(unconfirmed)}
+        >
+          <p>
+            Если временные подключения остались на сервере, они удалятся после 24 часов бездействия.
+          </p>
+        </Confirm>
+      )}
       {blocker.state === 'blocked' && (resourceDirty || (askReport && draft)) && (
         <LeaveConfirm
           resourceWithReport={askReport ? resourceDirty : undefined}

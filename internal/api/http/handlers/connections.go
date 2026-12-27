@@ -160,6 +160,20 @@ func (h *ConnectionsHandler) Update(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+// DiscardDraft удаляет незакреплённые подключения автора черновика.
+func (h *ConnectionsHandler) DiscardDraft(
+	w http.ResponseWriter,
+	r *http.Request,
+) {
+	if err := h.service.DiscardDraft(r.Context()); err != nil {
+		connectionError(h.log, r, uuid.Nil, err).WriteCtx(w, r)
+
+		return
+	}
+
+	w.WriteHeader(http.StatusNoContent)
+}
+
 // Delete удаляет подключение без зависимостей.
 func (h *ConnectionsHandler) Delete(w http.ResponseWriter, r *http.Request) {
 	id, revision, ok := connectionMutationTarget(w, r)

@@ -50,7 +50,15 @@ export type Base = {
   active?: boolean;
   archived?: boolean;
 };
+export function reportHeaders(id?: string, draft?: string): Record<string, string> {
+  const headers: Record<string, string> = {};
+  if (id) headers['X-Report-ID'] = id;
+  if (draft) headers['X-Report-Draft'] = draft;
+  return headers;
+}
+
 export type Draft = {
+  connectionDraft?: string;
   base: Base;
   text: string;
   buffer: string;
@@ -62,6 +70,7 @@ export type Draft = {
   transfer?: { etag?: string; choices: Map<string, string> };
 };
 export type Action =
+  | { type: 'connectionDraft'; id: string }
   | { type: 'transfer'; value?: Draft['transfer'] }
   | { type: 'access'; before: Base; after: Base; owner: string }
   | { type: 'saved'; snapshot: Draft; base: Base }
@@ -81,7 +90,7 @@ export function newBase(): Base {
 }
 
 export function dirty(d: Draft) {
-  return d.text !== d.base.text || d.buffer !== d.text;
+  return !!d.connectionDraft || d.text !== d.base.text || d.buffer !== d.text;
 }
 
 function initialDraft(base: Base, owner: string, edit: number): Draft {
@@ -95,6 +104,8 @@ export function reducer(state: Draft | null, action: Action): Draft | null {
   const { text, buffer, past, future, base } = state;
   const edit = state.edit + 1;
   switch (action.type) {
+    case 'connectionDraft':
+      return { ...state, connectionDraft: action.id };
     case 'transfer':
       return { ...state, transfer: action.value };
     case 'access': {
@@ -121,6 +132,7 @@ export function reducer(state: Draft | null, action: Action): Draft | null {
       return {
         ...state,
         base: action.base,
+        connectionDraft: undefined,
         past: base.id ? past : accepted === action.base.text ? [] : [action.base.text],
         future: base.id ? future : [],
         text: accepted,

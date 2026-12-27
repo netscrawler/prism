@@ -1,5 +1,5 @@
 import { useCallback, useMemo, useLayoutEffect, useRef, useState } from 'react';
-import type { Base } from '../../../entities/report-draft';
+import { reportHeaders, type Base } from '../../../entities/report-draft';
 import type { ParameterDraft } from '../../../features/report-parameters';
 import { createSubmission } from '../../../features/submit-run';
 import type { readError } from '../../../shared/api';
@@ -25,7 +25,7 @@ type Attempt = Snapshot & {
   error?: ReturnType<typeof readError> & { canRetry?: boolean };
 };
 
-export function usePreview(base: Base | undefined, version: number) {
+export function usePreview(base: Base | undefined, version: number, connectionDraft?: string) {
   const [attempt, set] = useState<Attempt>();
   const [values, remember] = useState<{ key: string; draft: ParameterDraft }>();
   const request = useRef<{
@@ -87,6 +87,7 @@ export function usePreview(base: Base | undefined, version: number) {
       if (!id) {
         const accepted = start
           ? await submission.start({
+              headers: reportHeaders(base?.id, connectionDraft),
               // Сохраняем исходную запись чисел в DSL и параметрах.
               json: `{"mode":"preview","scope":"branch","node_id":${JSON.stringify(node)},"dsl":${start.text},${input.slice(1)}`,
             })

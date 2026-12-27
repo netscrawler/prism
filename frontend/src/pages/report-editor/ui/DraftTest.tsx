@@ -1,7 +1,7 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { useLayoutEffect, useRef, useState } from 'react';
 import { Link, useLocation } from 'react-router';
-import { useDraft, type Draft } from '../../../entities/report-draft';
+import { useDraft, reportHeaders, type Draft } from '../../../entities/report-draft';
 import { useSession, useSessionState } from '../../../entities/session';
 import { Parameters, type ParameterDraft } from '../../../features/report-parameters';
 import { createSubmission } from '../../../features/submit-run';
@@ -117,6 +117,7 @@ export function DraftTest({ draft, disabled }: { draft: Draft; disabled: boolean
             : '';
         // Точные лексемы DSL, revision и параметров могут выходить за диапазон Number.
         accepted = await submission.start({
+          headers: reportHeaders(base.id, draft.connectionDraft),
           json: `{"mode":"test",${reference}${outputs}"dsl":${text},${values.slice(1)}`,
         });
       } else accepted = await submission.retry();

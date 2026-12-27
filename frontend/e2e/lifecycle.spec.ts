@@ -13,7 +13,7 @@ const row = {
   last_run_status: null,
 };
 
-async function catalog(page: Page, role: string, archived = true) {
+async function catalog(page: Page, role: string, archived = true, nodes: unknown[] = []) {
   let visible = true;
   let revision = 2;
   await page.route('**/api/v1/auth/me', (r) =>
@@ -62,7 +62,7 @@ async function catalog(page: Page, role: string, archived = true) {
         active: row.active,
         archived,
         ...ownerRights,
-        dsl: { name: row.name, title: row.title, schema_version: 2, nodes: [] },
+        dsl: { name: row.name, title: row.title, schema_version: 2, nodes },
       },
     });
   });
@@ -308,4 +308,45 @@ test('@G10 при потере прав на копирование катало
   await expect(page.getByRole('dialog')).toHaveCount(0);
   await expect(page.getByText('Sales')).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Действия' })).toHaveCount(0);
+});
+
+test('@B04 копия требует совместимую замену для каждого локального подключения', async ({
+  page,
+}) => {
+  const key = '@report:11111111-1111-4111-8111-111111111111';
+  await catalog(
+    page,
+    'editor',
+    true,
+    ['a', 'b'].map((id) => ({ id, component: 'src.postgres', connection: key })),
+  );
+  await page.route('**/api/v1/components', (r) =>
+    r.fulfill({ json: [{ name: 'src.postgres', connection: { kinds: ['postgres'] } }] }),
+  );
+  await page.route('**/api/v1/dictionaries', (r) =>
+    r.fulfill({
+      json: {
+        connections: [
+          { name: key, kind: 'postgres', scope: 'report', display_name: 'db' },
+          { name: 'other', kind: 'http', scope: 'personal' },
+          { name: 'db', kind: 'postgres', scope: 'personal' },
+        ],
+      },
+    }),
+  );
+  await page.route('**/api/v1/reports/42/copy', (r) =>
+    r.fulfill({ status: 201, json: { id: '43' } }),
+  );
+  const submit = await action(page, 'Копировать');
+  await page.getByLabel('Имя копии').fill('copy');
+  const field = page.getByLabel('Замена для db · a, b');
+  await expect(field.locator('option')).toHaveCount(2);
+  await expect(submit).toBeDisabled();
+  await field.selectOption('db');
+  const request = page.waitForRequest('**/api/v1/reports/42/copy');
+  await submit.click();
+  expect((await request).postDataJSON()).toEqual({
+    name: 'copy',
+    connection_replacements: { [key]: 'db' },
+  });
 });

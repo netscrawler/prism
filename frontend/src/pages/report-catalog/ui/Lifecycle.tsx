@@ -3,6 +3,9 @@ import { useLayoutEffect, useRef, useState } from 'react';
 import { checkCreatedName } from '../../../entities/report';
 import { inspect, loadBase } from '../../../entities/report-draft';
 import {
+  getDictionaries,
+  getComponents,
+  readError,
   fieldSummary,
   apiError,
   archiveReport,
@@ -13,6 +16,41 @@ import {
 } from '../../../shared/api';
 import dialog from '../../../shared/ui/Confirm.module.css';
 import styles from './Catalog.module.css';
+
+async function replacements(text: string, id: string, signal: AbortSignal) {
+  const nodes: { id: string; component: string; connection?: string }[] =
+    JSON.parse(text).nodes ?? [];
+  const local = new Map<string, typeof nodes>();
+  for (const node of nodes) {
+    const key = node.connection;
+    if (typeof key === 'string' && key.startsWith('@report:'))
+      local.set(key, [...(local.get(key) ?? []), node]);
+  }
+  if (!local.size) return [];
+  const [dictionary, catalog] = await Promise.all([
+    getDictionaries({ signal, headers: { 'X-Report-ID': id } }),
+    getComponents({ signal }),
+  ]);
+  if (!dictionary.data) throw readError(dictionary);
+  if (!catalog.data) throw readError(catalog);
+  const { connections } = dictionary.data;
+  const components = catalog.data;
+  return Array.from(local, ([key, uses]) => {
+    const current = connections.find((c) => c.name === key);
+    const choices = connections.filter(
+      (c) =>
+        c.scope !== 'report' &&
+        uses.every((node) =>
+          components.find((v) => v.name === node.component)?.connection.kinds.includes(c.kind),
+        ),
+    );
+    return {
+      key,
+      label: [current?.display_name, uses.map((n) => n.id).join(', ')].filter(Boolean).join(' · '),
+      choices,
+    };
+  });
+}
 
 const effects = {
   Копировать:
@@ -54,6 +92,7 @@ export function Lifecycle({
   const cancel = useRef<HTMLButtonElement>(null);
   const element = useRef<HTMLDialogElement>(null);
   const [name, setName] = useState(initial?.name ?? '');
+  const [selected, select] = useState<Record<string, string>>({});
   const [comment, setComment] = useState(initial?.comment ?? '');
   const [failure, setFailure] = useState<Failure>();
   const [pending, setPending] = useState(false);
@@ -61,7 +100,7 @@ export function Lifecycle({
   const dangerous = action === 'Архивировать' || action === 'Удалить навсегда';
   const { id } = row;
   const source = useQuery({
-    queryKey: ['report-action', id],
+    queryKey: ['report-action', id, action],
     queryFn: async ({ signal }) => {
       const base = await loadBase(id, signal);
       const report = inspect(base.text);
@@ -70,6 +109,7 @@ export function Lifecycle({
       if (base.archived !== row.archived || report.name !== row.name || !base.etag)
         throw new Error('Состояние отчёта изменилось. Обновите список.');
       return {
+        replacements: copy ? await replacements(base.text, id, signal) : [],
         etag: base.etag,
         revision: base.revision,
         title: report.title,
@@ -82,6 +122,9 @@ export function Lifecycle({
     refetchOnReconnect: false,
   });
   const current = source.data;
+  const incomplete = current?.replacements.some(
+    ({ key, choices }) => !choices.some((c) => c.name === selected[key]),
+  );
   useLayoutEffect(() => {
     const error = source.error;
     if (error && 'status' in error && (error.status === 404 || error.status === 403))
@@ -95,11 +138,21 @@ export function Lifecycle({
   }, []);
 
   async function submit() {
-    if (!current || pending || source.isFetching || source.error) return;
+    if (!current || incomplete || pending || source.isFetching || source.error) return;
     const options = { path: { id }, headers: { 'If-Match': current.etag } };
     setPending(true);
     const commands = {
-      Копировать: () => copyReport({ ...options, body: { name, comment: comment || undefined } }),
+      Копировать: () =>
+        copyReport({
+          ...options,
+          body: {
+            name,
+            comment: comment || undefined,
+            connection_replacements: current.replacements.length
+              ? Object.fromEntries(current.replacements.map(({ key }) => [key, selected[key]!]))
+              : undefined,
+          },
+        }),
       Архивировать: () => archiveReport({ ...options, body: {} }),
       Восстановить: () => restoreReport({ ...options, body: {} }),
       'Удалить навсегда': () => deleteReport({ ...options, body: { confirm: true } }),
@@ -193,6 +246,29 @@ export function Lifecycle({
                   readOnly={pending}
                 />
               </label>
+              {!!current?.replacements.length && (
+                <p>Локальные подключения останутся в оригинале. Выберите замену для каждого.</p>
+              )}
+              {current?.replacements.map(({ key, label, choices }) => (
+                <label key={key}>
+                  Замена для {label}
+                  <select
+                    required
+                    disabled={pending || !choices.length}
+                    value={choices.some((c) => c.name === selected[key]) ? selected[key] : ''}
+                    onChange={(event) => select({ ...selected, [key]: event.target.value })}
+                  >
+                    <option value="">
+                      {choices.length ? 'Выберите подключение' : 'Нет совместимых подключений'}
+                    </option>
+                    {choices.map((c) => (
+                      <option key={c.name} value={c.name}>
+                        {c.display_name ?? c.name} · {c.kind}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              ))}
             </>
           )}
           {failure && (
@@ -217,7 +293,7 @@ export function Lifecycle({
           <button
             type="submit"
             className={dangerous ? undefined : styles.primary}
-            disabled={pending || source.isFetching || !current || !!source.error}
+            disabled={pending || incomplete || source.isFetching || !current || !!source.error}
           >
             {pending ? 'Выполняем…' : action}
           </button>

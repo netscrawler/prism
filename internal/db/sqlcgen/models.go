@@ -356,6 +356,15 @@ type ReportAlertGroup struct {
 	GroupID  pgtype.UUID
 }
 
+type ReportConnection struct {
+	ConnectionID pgtype.UUID
+	DisplayName  string
+	ReportID     pgtype.UUID
+	DraftID      pgtype.UUID
+	AuthorID     pgtype.UUID
+	ActiveAt     pgtype.Timestamptz
+}
+
 type ReportCron struct {
 	ReportID pgtype.UUID
 	CronID   int32

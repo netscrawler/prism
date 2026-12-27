@@ -14,6 +14,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
 )
 
 // SourceAccess меняет назначения независимо от версии реквизитов.
@@ -37,14 +38,24 @@ func readSourceAccess(
 	resource string,
 	id uuid.UUID,
 ) (sqlcgen.GetSourceAccessRow, error) {
+	scope := connection.ScopeFrom(ctx)
 	row, err := q.GetSourceAccess(
 		ctx,
 		sqlcgen.GetSourceAccessParams{
 			Actor:    accessActor(ctx),
 			ID:       accessUUID(id),
 			Resource: resource,
+			ReportID: pgtype.UUID{
+				Bytes: scope.ReportID,
+				Valid: scope.ReportID != uuid.Nil,
+			},
+			DraftID: pgtype.UUID{
+				Bytes: scope.DraftID,
+				Valid: scope.DraftID != uuid.Nil,
+			},
 		},
 	)
+
 	if errors.Is(err, pgx.ErrNoRows) {
 		return row, models.ErrNotFound
 	}

@@ -207,6 +207,16 @@ func managedConnection(
 		return sqlcgen.ListManagedConnectionsRow{}, ErrNotFound
 	}
 
+	if err := checkScope(
+		ctx,
+		q,
+		rows[0].Connection.Name,
+		false,
+		false,
+	); err != nil {
+		return sqlcgen.ListManagedConnectionsRow{}, err
+	}
+
 	return rows[0], nil
 }
 

@@ -10,6 +10,7 @@ import (
 
 	"prism/internal/audit"
 	"prism/internal/auth"
+	"prism/internal/connection"
 	"prism/internal/db"
 	"prism/internal/db/sqlcgen"
 	"prism/internal/dsl"
@@ -63,11 +64,27 @@ func NewReportWriter(
 	}
 }
 
+// Продление не должно откатываться при конфликте имени или ревизии.
+func touchReportDraft(ctx context.Context, pool db.TxBeginner) error {
+	if connection.ScopeFrom(ctx).DraftID == uuid.Nil {
+		return nil
+	}
+
+	return db.ExecTx(ctx, pool, func(q *sqlcgen.Queries) error {
+		return connection.TouchDraft(ctx, q)
+	})
+}
+
 // Create сохраняет выключенный отчёт с закрытым доступом и версией 1.
 func (w *ReportWriter) Create(
 	ctx context.Context,
 	input ReportInput,
 ) (sqlcgen.GetReportRow, error) {
+	ctx = reportSourceContext(ctx, uuid.Nil, true)
+	if err := touchReportDraft(ctx, w.pool); err != nil {
+		return sqlcgen.GetReportRow{}, err
+	}
+
 	var created sqlcgen.GetReportRow
 
 	err := db.ExecTx(ctx, w.pool, func(q *sqlcgen.Queries) error {
@@ -97,12 +114,31 @@ func (w *ReportWriter) Create(
 	return created, nil
 }
 
+func reportSourceContext(
+	ctx context.Context,
+	id uuid.UUID,
+	draft bool,
+) context.Context {
+	principal, _ := auth.PrincipalFrom(ctx)
+	scope := connection.Scope{ActorID: principal.AccountID, ReportID: id}
+
+	if draft {
+		scope.DraftID = connection.ScopeFrom(ctx).DraftID
+	}
+
+	return connection.WithScope(ctx, scope)
+}
+
 func (w *ReportWriter) insert(
 	ctx context.Context,
 	q *sqlcgen.Queries,
 	input ReportInput,
 	action string,
 ) (sqlcgen.GetReportRow, error) {
+	if action == reportCopyAction {
+		ctx = reportSourceContext(ctx, uuid.Nil, false)
+	}
+
 	report, refs, err := w.checkInput(ctx, q, input, nil)
 	if err != nil {
 		return sqlcgen.GetReportRow{}, err
@@ -161,6 +197,11 @@ func (w *ReportWriter) saveRevision(
 	input ReportInput,
 	rollbackVersion *int32,
 ) (sqlcgen.GetReportRow, error) {
+	ctx = reportSourceContext(ctx, id, rollbackVersion == nil)
+	if err := touchReportDraft(ctx, w.pool); err != nil {
+		return sqlcgen.GetReportRow{}, err
+	}
+
 	var updated sqlcgen.GetReportRow
 
 	action := reportUpdateAction
@@ -259,6 +300,17 @@ func (w *ReportWriter) validate(
 	input ReportInput,
 	id *uuid.UUID,
 ) error {
+	var reportID uuid.UUID
+
+	if id != nil {
+		reportID = *id
+	}
+
+	ctx = reportSourceContext(ctx, reportID, true)
+	if err := touchReportDraft(ctx, w.pool); err != nil {
+		return err
+	}
+
 	err := db.ExecTx(ctx, w.pool, func(q *sqlcgen.Queries) error {
 		if err := auth.CheckMutationPermission(
 			ctx,
@@ -284,7 +336,12 @@ func (w *ReportWriter) validate(
 			currentName = &policy.Name
 		}
 
-		_, _, err := w.checkInput(ctx, q, input, currentName)
+		_, _, err := w.checkInput(
+			ctx,
+			q,
+			input,
+			currentName,
+		)
 
 		return err
 	})
@@ -437,6 +494,18 @@ func finishReportWrite(
 	refs store.ReportReferences,
 	action string,
 ) (sqlcgen.GetReportRow, error) {
+	if err := connection.BindDraft(
+		ctx,
+		q,
+		id.Bytes,
+		refs.LocalConnections,
+	); err != nil {
+		return sqlcgen.GetReportRow{}, fmt.Errorf(
+			"bind report connections: %w",
+			err,
+		)
+	}
+
 	if err := q.ReplaceReportRecipients(
 		ctx,
 		sqlcgen.ReplaceReportRecipientsParams{

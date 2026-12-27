@@ -4,6 +4,7 @@ import (
 	"encoding/hex"
 	"testing"
 
+	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 )
 
@@ -26,4 +27,16 @@ func TestPreviewFingerprint(t *testing.T) {
 	branch, err := request.fingerprint()
 	require.NoError(t, err)
 	require.NotEqual(t, legacy, branch)
+
+	request.DraftID = uuid.New()
+
+	draft, err := request.fingerprint()
+	require.NoError(t, err)
+	require.NotEqual(t, branch, draft)
+
+	request.ReportID = uuid.New()
+
+	other, err := request.fingerprint()
+	require.NoError(t, err)
+	require.NotEqual(t, draft, other)
 }

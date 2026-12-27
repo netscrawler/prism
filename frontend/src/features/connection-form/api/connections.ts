@@ -44,10 +44,14 @@ function mutation({ connection, etag }: Target) {
   return { path: { connection_id: connection.id }, headers: { 'If-Match': etag } };
 }
 
-export async function writeConnection(body: ConnectionInputWritable, target?: Target) {
+export async function writeConnection(
+  body: ConnectionInputWritable,
+  target?: Target,
+  headers?: Record<string, string>,
+) {
   const result = target
     ? await saveConnection({ ...mutation(target), body })
-    : await createConnection({ body });
+    : await createConnection({ body, headers });
   if (!result.data) throw apiError(result);
   return result.data;
 }
@@ -57,11 +61,14 @@ export async function removeConnection(target: Target) {
   if (result.response?.status !== 204) throw apiError({ ...result, error: result.error });
 }
 
-export async function checkConnection(input: string | ConnectionInputWritable) {
+export async function checkConnection(
+  input: string | ConnectionInputWritable,
+  headers?: Record<string, string>,
+) {
   const result =
     typeof input === 'string'
       ? await testConnection({ path: { connection_id: input } })
-      : await testConnectionDraft({ body: input });
+      : await testConnectionDraft({ body: input, headers });
   if (!result.data) throw apiError(result);
   return result.data;
 }

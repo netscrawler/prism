@@ -24,6 +24,7 @@ export const DraftContext = createContext<{
   handledSaveRequest: () => void;
   saved: (snapshot: Draft, base: Base) => void;
   reload: () => void;
+  discardConnections: () => Promise<void>;
   dispatch: Dispatch<Action>;
 } | null>(null);
 export function useDraft() {

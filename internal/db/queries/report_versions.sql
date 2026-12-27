@@ -20,4 +20,4 @@ where report_id = sqlc.arg(report_id)::uuid
   and (report_permissions(report_id,sqlc.arg(actor)::uuid) & 5)=5 and version = sqlc.arg(version)::int;
 
 -- name: CurrentRunReportVersion :one
-select coalesce(max(version), 0)::int from report_versions where report_id = $1;
+select version, author_id from report_versions where report_id = $1 order by version desc limit 1;

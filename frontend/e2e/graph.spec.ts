@@ -136,7 +136,7 @@ test('@F20 ошибка каталога, повтор и пустая схем�
   resume();
   await page.getByRole('alert').getByRole('button', { name: 'Повторить' }).click();
   await button(page, 'Выбрать компонент').click();
-  await button(page, 'Добавить api').click();
+  await button(page, 'Добавить api · http · Личное').click();
   await expect(page.locator('.react-flow__node')).toHaveCount(1);
 });
 
@@ -170,15 +170,19 @@ test('@R03 поиск по имени и добавление выбранног
     { name: 'Заказы', kind: 'postgres' },
     { name: 'Продажи', kind: 'postgres' },
   ]);
-  const group = page.locator('details').filter({ hasText: 'Подключения' });
-  await expect(group.locator('summary')).toHaveText('Подключения2');
-  await expect(group.getByRole('button')).toHaveText(['Заказы', 'Продажи']);
+  const group = page.locator('details').filter({ hasText: 'Пользовательские' });
+  await expect(group.locator('summary')).toHaveText('Пользовательские2');
+  await expect(group.getByRole('button')).toHaveText([
+    'Заказы · postgres · Личное',
+    'Продажи · postgres · Личное',
+  ]);
   const search = page.getByLabel('Найти узел или компонент');
-  await search.fill('postgres');
-  await expect(page.getByRole('button', { name: /^Добавить / })).toHaveCount(0);
+  await search.fill('PostgreSQL');
+  await expect(button(page, 'Добавить src.postgres')).toBeVisible();
+  await expect(group.getByRole('button')).toHaveCount(2);
   await search.fill('прод');
-  await expect(group.getByRole('button')).toHaveText(['Продажи']);
-  await button(page, 'Добавить Продажи').press('Enter');
+  await expect(group.getByRole('button')).toHaveText(['Продажи · postgres · Личное']);
+  await button(page, 'Добавить Продажи · postgres · Личное').press('Enter');
   await expect(page.getByLabel('ID узла', { exact: true })).toBeFocused();
   await expect(page.getByLabel('Подключение', { exact: true })).toHaveValue('Продажи');
   await button(page, 'Отменить').click();
@@ -196,9 +200,9 @@ test('@R03 различает одноимённые подключения ра
     { name: 'main', kind: 'grafana' },
     { name: 'main · grafana', kind: 'postgres' },
   ]);
-  await expect(button(page, 'Добавить main · grafana · postgres')).toBeVisible();
-  await expect(button(page, 'Добавить main · postgres')).toBeVisible();
-  await button(page, 'Добавить main · grafana').click();
+  await expect(button(page, 'Добавить main · grafana · postgres · Личное')).toBeVisible();
+  await expect(button(page, 'Добавить main · postgres · Личное')).toBeVisible();
+  await button(page, 'Добавить main · grafana · Личное').click();
   await expect(page.getByLabel('Подключение', { exact: true })).toHaveValue('main');
   await expect(button(page, 'Выбрать src_grafana_alerts')).toBeVisible();
 });
@@ -207,7 +211,7 @@ test('@R03 пустой список, прежняя ссылка и прямо�
   const prior = { id: 'old', component: 'src.postgres', connection: 'gone' };
   await picker(page, [], [prior]);
   await expect(page.getByText('Нет доступных подключений')).toBeVisible();
-  await expect(page.getByRole('button', { name: /^Добавить src\./ })).toHaveCount(0);
+  await expect(button(page, 'Добавить src.grafana_alerts')).toBeVisible();
   for (const name of ['xf.sql', 'qa.assert', 'snk.report'])
     await expect(button(page, 'Добавить ' + name)).toBeVisible();
   await button(page, 'К узлам').click();
@@ -405,4 +409,140 @@ test('@R17 полотно без подписи сохраняет масшта�
     await expect(page.locator('.react-flow__attribution')).toHaveCount(0);
     await expect(button(page, 'Отменить')).toBeDisabled();
   }
+});
+
+test('@B04 создание локального HTTP, одноимённый личный и отказ от изменений', async ({ page }) => {
+  await contracts(page);
+  const id = '22222222-2222-4222-8222-222222222222';
+  const ref = '@report:' + id;
+  let draft = '';
+  await page.route('**/api/v1/dictionaries', (r) => {
+    const local = draft && r.request().headers()['x-report-draft'] === draft;
+    return r.fulfill({
+      json: {
+        connections: [
+          { name: 'api', kind: 'http', scope: 'personal' },
+          ...(local ? [{ name: ref, kind: 'http', scope: 'report', display_name: 'api', id }] : []),
+        ],
+        connection_schemas: {
+          http: {
+            type: 'object',
+            properties: { base_url: { type: 'string' } },
+            required: ['base_url'],
+          },
+        },
+        secrets: [],
+        http_secrets: {},
+        secret_ids: {},
+      },
+    });
+  });
+  await page.route('**/api/v1/connections', (r) => {
+    draft = r.request().headers()['x-report-draft'] ?? '';
+    expect(r.request().headers()['x-report-id']).toBe('42');
+    expect(r.request().postDataJSON().secrets.token).toBe('private-token');
+    return r.fulfill({ status: 201, json: { id, name: 'api', kind: 'http' } });
+  });
+  let attempts = 0;
+  await page.route('**/api/v1/connections/draft', (r) =>
+    r.fulfill({ status: attempts++ ? 204 : 503 }),
+  );
+  await openEditor(page, []);
+  await button(page, 'Схема').click();
+  await button(page, 'Добавить').click();
+  await button(page, 'Создать подключение').click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByLabel('Область подключения').selectOption('report');
+  await dialog.getByLabel('Вид', { exact: true }).selectOption('http');
+  await dialog.getByLabel('Имя', { exact: true }).fill('api');
+  await dialog.locator('[name=base_url]').fill('https://private.test');
+  await dialog.locator('[name=auth]').selectOption('bearer');
+  await expect(dialog.locator('option[value=create]')).toHaveCount(0);
+  await dialog.locator('[name=token]').fill('private-token');
+  await dialog.getByRole('button', { name: 'Сохранить', exact: true }).click();
+  const selected = page.getByLabel('Подключение', { exact: true });
+  await expect(selected).toHaveValue(ref);
+  await expect(selected.locator('option')).toContainText([
+    'api · http · Личное',
+    'api · http · Только этот отчёт',
+  ]);
+  expect(draft).toMatch(/^[a-f0-9-]{36}$/);
+  await button(page, 'JSON').click();
+  const json = await page.getByLabel('JSON отчёта').inputValue();
+  expect(JSON.parse(json).nodes).toEqual([
+    { id: 'src_http', component: 'src.http', properties: {}, connection: ref },
+  ]);
+  for (const secret of ['private-token', 'private.test', draft]) expect(json).not.toContain(secret);
+  await button(page, 'Схема').click();
+  await expect(selected).toHaveValue(ref);
+  expect(attempts).toBe(0);
+  const discarded = page.waitForRequest('**/api/v1/connections/draft');
+  await button(page, 'Сбросить изменения отчёта').click();
+  await button(page, 'Сбросить изменения').click();
+  expect((await discarded).headers()).toMatchObject({
+    'x-report-id': '42',
+    'x-report-draft': draft,
+  });
+  const retry = page.waitForRequest('**/api/v1/connections/draft');
+  await button(page, 'Повторить удаление').click();
+  expect((await retry).headers()['x-report-draft']).toBe(draft);
+});
+
+test('@B04 личная Grafana и использование без просмотра из схемы', async ({ page }) => {
+  await contracts(page);
+  const item = {
+    id: '33333333-3333-4333-8333-333333333333',
+    kind: 'grafana',
+    name: 'metrics',
+    scope: 'personal',
+  };
+  const empty = { view: false, edit: false, use: false };
+  let created = false;
+  await page.route('**/api/v1/dictionaries', (r) =>
+    r.fulfill({
+      json: {
+        connections: created ? [item] : [],
+        connection_schemas: {
+          grafana: { type: 'object', properties: { url: { type: 'string' } } },
+        },
+      },
+    }),
+  );
+  await page.route('**/api/v1/connections', (r) => {
+    expect(r.request().headers()['x-report-draft']).toBeUndefined();
+    created = true;
+    return r.fulfill({ status: 201, json: item });
+  });
+  const access = '**/api/v1/connections/' + item.id + '/access';
+  await page.route(access, (r) =>
+    r.request().method() === 'GET'
+      ? r.fulfill({
+          headers: { ETag: '"1"' },
+          json: {
+            owner_id: 'editor',
+            owner: { view: true, edit: true, use: true },
+            groups: empty,
+            everyone: empty,
+            group_ids: [],
+            available_groups: [],
+            available_owners: [{ id: 'editor', name: 'anna' }],
+          },
+        })
+      : r.fulfill({ status: 204 }),
+  );
+  await openEditor(page, []);
+  await button(page, 'Схема').click();
+  await button(page, 'Добавить').click();
+  await button(page, 'Создать подключение').click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByLabel('Вид', { exact: true }).selectOption('grafana');
+  await dialog.getByLabel('Имя', { exact: true }).fill(item.name);
+  await dialog.locator('[name=url]').fill('https://metrics.test');
+  await dialog.getByRole('button', { name: 'Сохранить', exact: true }).click();
+  await dialog.getByLabel('Все пользователи · Использовать').check();
+  const saved = page.waitForRequest(access);
+  await button(page, 'Сохранить доступ').click();
+  expect((await saved).postDataJSON().everyone).toEqual({ ...empty, use: true });
+  await expect(page.getByLabel('Подключение', { exact: true })).toHaveValue(item.name);
+  await expect(button(page, 'Выбрать src_grafana_alerts')).toBeVisible();
 });

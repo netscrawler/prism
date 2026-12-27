@@ -18,9 +18,10 @@ import { ConnectionSecret } from './ConnectionSecret';
 import styles from '../../../shared/ui/ResourceForm.module.css';
 
 type Props = {
+  reportOnly?: boolean;
   connection?: Connection;
   review?: { connection: Connection; etag: string };
-  onTransfer: () => void;
+  onTransfer?: () => void;
   dictionaries: EditorDictionaries;
   onSubmit: (body: ConnectionInputWritable, test: boolean) => void;
   busy: boolean;
@@ -206,6 +207,7 @@ function credentialDraft(form: HTMLFormElement, kind: ConnectionKind) {
 }
 
 export function ConnectionForm({
+  reportOnly,
   connection,
   review,
   onTransfer,
@@ -289,7 +291,9 @@ export function ConnectionForm({
   );
   ordinary?.sort((a, b) => fieldOrder.indexOf(a.path) - fieldOrder.indexOf(b.path));
   const secrets: Record<string, boolean> = connection?.secrets ?? {};
-  const grafana = dictionaries.connections.filter((c) => c.kind === 'grafana').map((c) => c.name);
+  const grafana = dictionaries.connections
+    .filter((c) => c.kind === 'grafana' && c.scope !== 'report')
+    .map((c) => c.name);
   const formRef = useRef<HTMLFormElement>(null);
   function values(
     form: HTMLFormElement,
@@ -421,7 +425,7 @@ export function ConnectionForm({
     setGenerations(next);
 
     setError(undefined);
-    onTransfer();
+    onTransfer?.();
   }
 
   const invalid = fields.map((f) =>
@@ -723,7 +727,12 @@ export function ConnectionForm({
                 {kind === 'postgres' ? (
                   <Postgres connection={connection} generations={generations} />
                 ) : (
-                  <HttpAuth draft={draft} connection={connection} dictionaries={dictionaries} />
+                  <HttpAuth
+                    reportOnly={reportOnly}
+                    draft={draft}
+                    connection={connection}
+                    dictionaries={dictionaries}
+                  />
                 )}
                 {[...new Set([...invalid, error?.path])].map((path) =>
                   path &&

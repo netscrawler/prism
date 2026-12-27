@@ -300,6 +300,10 @@ var routeRoles = map[string]map[string]bool{
 		auth.RoleAdmin:  true,
 		auth.RoleEditor: true,
 	},
+	"DELETE /api/v1/connections/draft": {
+		auth.RoleAdmin:  true,
+		auth.RoleEditor: true,
+	},
 	"DELETE /api/v1/connections/{connection_id}": {
 		auth.RoleAdmin:  true,
 		auth.RoleEditor: true,

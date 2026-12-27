@@ -12,6 +12,8 @@ select sqlc.embed(a), source_permissions(a.id,sqlc.arg(actor)::uuid)::int as mas
        array(select group_id from source_access_groups where source_id=a.id order by group_id)::uuid[] as group_ids
 from source_access a
 where a.id=sqlc.arg(id) and a.resource=sqlc.arg(resource)
+    and (a.resource <> 'connection' or connection_in_scope(a.id,sqlc.narg(report_id)::uuid,
+        sqlc.narg(draft_id)::uuid,sqlc.arg(actor)::uuid))
     and (source_permissions(a.id,sqlc.arg(actor)::uuid) & 1) <> 0;
 
 -- name: UpdateSourceAccess :exec

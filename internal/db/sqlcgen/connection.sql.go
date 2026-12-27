@@ -175,30 +175,38 @@ func (q *Queries) InsertConnection(ctx context.Context, arg InsertConnectionPara
 }
 
 const listConnectionNames = `-- name: ListConnectionNames :many
-select id, name, kind,
+select id, name, kind, coalesce(sc.display_name,c.name)::text as display_name,
        case when kind = 'http' then coalesce(properties->>'base_url', '') else '' end::text as base_url
-from connections c
-where (source_permissions(id,$1::uuid) & 2) <> 0
+from connections c left join report_connections sc on sc.connection_id=c.id
+where connection_in_scope(c.id,$1::uuid,$2::uuid,$3::uuid)
+    and (source_permissions(id,$3::uuid) & 2) <> 0
     and (c.http_secret_name is null or exists (
         select from secrets s where s.name=c.http_secret_name
-        and (source_permissions(s.id,$1::uuid) & 2) <> 0
+        and (source_permissions(s.id,$3::uuid) & 2) <> 0
     ))
     and (kind <> 'prometheus' or coalesce(properties->>'grafana','') = '' or exists (
         select from connections g where g.kind='grafana' and g.name=c.properties->>'grafana'
-        and (source_permissions(g.id,$1::uuid) & 2) <> 0
+        and (source_permissions(g.id,$3::uuid) & 2) <> 0
     ))
 order by name
 `
 
-type ListConnectionNamesRow struct {
-	ID      pgtype.UUID
-	Name    string
-	Kind    string
-	BaseUrl string
+type ListConnectionNamesParams struct {
+	ReportID pgtype.UUID
+	DraftID  pgtype.UUID
+	Actor    pgtype.UUID
 }
 
-func (q *Queries) ListConnectionNames(ctx context.Context, actor pgtype.UUID) ([]ListConnectionNamesRow, error) {
-	rows, err := q.db.Query(ctx, listConnectionNames, actor)
+type ListConnectionNamesRow struct {
+	ID          pgtype.UUID
+	Name        string
+	Kind        string
+	DisplayName string
+	BaseUrl     string
+}
+
+func (q *Queries) ListConnectionNames(ctx context.Context, arg ListConnectionNamesParams) ([]ListConnectionNamesRow, error) {
+	rows, err := q.db.Query(ctx, listConnectionNames, arg.ReportID, arg.DraftID, arg.Actor)
 	if err != nil {
 		return nil, err
 	}
@@ -210,6 +218,7 @@ func (q *Queries) ListConnectionNames(ctx context.Context, actor pgtype.UUID) ([
 			&i.ID,
 			&i.Name,
 			&i.Kind,
+			&i.DisplayName,
 			&i.BaseUrl,
 		); err != nil {
 			return nil, err
@@ -272,7 +281,7 @@ func (q *Queries) LockConnectionByID(ctx context.Context, id pgtype.UUID) (Conne
 }
 
 const lockGrafanaForPrometheus = `-- name: LockGrafanaForPrometheus :one
-select id from connections where kind = 'grafana' and name = $1 for share
+select id from connections where kind = 'grafana' and name not like '@report:%' and name = $1 for share
 `
 
 func (q *Queries) LockGrafanaForPrometheus(ctx context.Context, name string) (pgtype.UUID, error) {

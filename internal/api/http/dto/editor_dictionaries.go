@@ -10,9 +10,11 @@ import (
 )
 
 type EditorConnection struct {
-	ID   uuid.UUID `json:"id"`
-	Name string    `json:"name"`
-	Kind string    `json:"kind"`
+	Scope       string    `json:"scope"`
+	DisplayName string    `json:"display_name"`
+	ID          uuid.UUID `json:"id"`
+	Name        string    `json:"name"`
+	Kind        string    `json:"kind"`
 }
 
 type EditorDictionaries struct {

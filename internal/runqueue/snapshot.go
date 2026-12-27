@@ -58,6 +58,8 @@ type ConnectionStamp struct {
 
 // Snapshot содержит зафиксированные параметры запуска. Автор хранится в строке runs.
 type Snapshot struct {
+	VersionAuthorID   uuid.UUID                  `json:"version_author_id,omitzero"`
+	DraftID           uuid.UUID                  `json:"draft_id,omitzero"`
 	ReportID          uuid.UUID                  `json:"report_id,omitzero"`
 	ReportName        string                     `json:"report_name"`
 	ReportVersion     int32                      `json:"report_version,omitzero"`

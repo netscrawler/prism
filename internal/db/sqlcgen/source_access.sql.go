@@ -27,6 +27,8 @@ select a.id, a.resource, a.name, a.retired, a.creator_id, a.owner_id, a.owner_ma
        array(select group_id from source_access_groups where source_id=a.id order by group_id)::uuid[] as group_ids
 from source_access a
 where a.id=$2 and a.resource=$3
+    and (a.resource <> 'connection' or connection_in_scope(a.id,$4::uuid,
+        $5::uuid,$1::uuid))
     and (source_permissions(a.id,$1::uuid) & 1) <> 0
 `
 
@@ -34,6 +36,8 @@ type GetSourceAccessParams struct {
 	Actor    pgtype.UUID
 	ID       pgtype.UUID
 	Resource string
+	ReportID pgtype.UUID
+	DraftID  pgtype.UUID
 }
 
 type GetSourceAccessRow struct {
@@ -44,7 +48,13 @@ type GetSourceAccessRow struct {
 }
 
 func (q *Queries) GetSourceAccess(ctx context.Context, arg GetSourceAccessParams) (GetSourceAccessRow, error) {
-	row := q.db.QueryRow(ctx, getSourceAccess, arg.Actor, arg.ID, arg.Resource)
+	row := q.db.QueryRow(ctx, getSourceAccess,
+		arg.Actor,
+		arg.ID,
+		arg.Resource,
+		arg.ReportID,
+		arg.DraftID,
+	)
 	var i GetSourceAccessRow
 	err := row.Scan(
 		&i.SourceAccess.ID,

@@ -98,7 +98,7 @@ function SessionPage({ mode, setMode }: { mode: ThemeMode; setMode: (mode: Theme
       : pathname;
   const { state, version, check, logout, replace } = useSessionState();
   const navigate = useNavigate();
-  const { draft, dispatch } = useDraft();
+  const { draft, dispatch, discardConnections } = useDraft();
   const [resourceDirty] = useContext(UnsavedResourceContext);
   const reportDirty = draft && dirty(draft);
   const unsaved = !!(reportDirty || resourceDirty);
@@ -168,6 +168,10 @@ function SessionPage({ mode, setMode }: { mode: ThemeMode; setMode: (mode: Theme
     setLeaving(version);
     setNotice(undefined);
     try {
+      if (draft?.connectionDraft) {
+        await discardConnections();
+        dispatch({ type: 'clear' });
+      }
       const result = await logout(version);
       if (result.status === 'ended') {
         dispatch({ type: 'clear' });
