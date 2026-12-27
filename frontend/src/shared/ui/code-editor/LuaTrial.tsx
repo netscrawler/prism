@@ -55,9 +55,20 @@ function request(code: string, tables: Input[], parameters: string) {
   };
 }
 
-export function LuaTrial({ code }: { code: string }) {
-  const [tables, setTables] = useState<Input[]>([]);
-  const [params, setParams] = useState('{}');
+type TrialInput = {
+  tables: Input[];
+  params: string;
+};
+
+export type TrialDraft = [TrialInput, (value: TrialInput) => void];
+export const emptyTrial: TrialInput = { tables: [], params: '{}' };
+
+export function LuaTrial({ code, draft }: { code: string; draft?: TrialDraft }) {
+  const local = useState(emptyTrial);
+  const [{ tables, params }, setDraft] = draft ?? local;
+  function setTables(tables: Input[]) {
+    setDraft({ tables, params });
+  }
   const controller = useRef<AbortController | null>(null);
   const output = useRef<HTMLDivElement>(null);
   const [pending, setPending] = useState(false);
@@ -149,7 +160,7 @@ export function LuaTrial({ code }: { code: string }) {
             spellCheck={false}
             rows={2}
             value={params}
-            onChange={(e) => setParams(e.target.value)}
+            onChange={(e) => setDraft({ tables, params: e.target.value })}
           />
         </label>
         {pending ? (

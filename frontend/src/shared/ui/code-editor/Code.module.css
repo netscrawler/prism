@@ -18,6 +18,9 @@
   gap: 8px;
   align-items: center;
 }
+.bar button[hidden] {
+  display: none;
+}
 .bar button:first-of-type {
   margin-left: auto;
 }
@@ -167,6 +170,13 @@
 .code > .bar {
   grid-area: 1 / 2;
   gap: 4px;
+  flex-wrap: wrap;
+  justify-content: end;
+}
+@media (max-width: 520px) {
+  .code > .bar {
+    grid-area: auto / 1 / auto / -1;
+  }
 }
 .code > :is(.editor, [role='alert'], [role='status']) {
   grid-column: 1 / -1;

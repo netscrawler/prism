@@ -5,6 +5,7 @@ import { useContext, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useNavigationType } from 'react-router';
 import { useSessionState } from '../../../entities/session';
 import { fieldLabel, type ScriptVersion } from '../../../shared/api';
+import { emptyTrial } from '../../../shared/ui/code-editor/LuaTrial';
 import { Code } from '../../../shared/ui/code-editor/Code';
 import { RevisionReview, type RevisionField } from '../../../shared/ui/RevisionReview';
 import { Reports } from '../../../shared/ui/Reports';
@@ -85,6 +86,7 @@ function ScriptCard({ id, unavailable }: { id: string; unavailable: (value: bool
   const [deleting, setDeleting] = useState(false);
   const [accessOpen, setAccessOpen] = useState(false);
   const [accessDirty, setAccessDirty] = useState(false);
+  const historyButton = useRef<HTMLButtonElement>(null);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [historical, setHistorical] = useState<ScriptVersion>();
   const detailKey = ['script', version, id];
@@ -134,6 +136,11 @@ function ScriptCard({ id, unavailable }: { id: string; unavailable: (value: bool
   const pending = busy || detail.isFetching || lookup.isFetching;
   const blocked = !active || pending || !!before || !!error || !!lookup.data;
   const base = before?.script ?? script;
+  const trial = useState(emptyTrial);
+  const [, setTrial] = trial;
+  useLayoutEffect(() => {
+    setTrial(emptyTrial);
+  }, [base?.revision, editable, setTrial]);
   const code = editable ? (input ?? base?.code ?? '') : (script?.code ?? '');
   const baseComment = base?.comment ?? '';
   const comment = commentInput ?? baseComment;
@@ -252,6 +259,7 @@ function ScriptCard({ id, unavailable }: { id: string; unavailable: (value: bool
   }
 
   function applyRevision(selected?: Set<string>) {
+    if (!selected) setTrial(emptyTrial);
     setInput(selected?.has('code') ? code : undefined);
     setComment(selected?.has('comment') ? comment : undefined);
     setConflict(undefined);
@@ -453,7 +461,7 @@ function ScriptCard({ id, unavailable }: { id: string; unavailable: (value: bool
                 <Code
                   language="lua"
                   label="Код Lua"
-                  trial={pending ? undefined : editable ? 'draft' : 'copy'}
+                  trial={pending ? undefined : trial}
                   description={editable ? 'Проверка компилирует код без исполнения.' : undefined}
                   name="code"
                   value={code}
@@ -495,6 +503,13 @@ function ScriptCard({ id, unavailable }: { id: string; unavailable: (value: bool
           {script && (
             <aside>
               <h3>Связанные отчёты</h3>
+              <button
+                ref={historyButton}
+                aria-expanded={historyOpen}
+                onClick={() => setHistoryOpen(!historyOpen)}
+              >
+                История версий
+              </button>
               <Reports reports={script.usage} />
               {editable && (
                 <p className={styles.warning}>
@@ -540,24 +555,25 @@ function ScriptCard({ id, unavailable }: { id: string; unavailable: (value: bool
           )}
         </div>
       )}
-      {script && !concealed && !accessOpen && (
+      {script && !concealed && !accessOpen && historyOpen && (
         <>
           <button
+            autoFocus
             className={history.toggle}
-            aria-expanded={historyOpen}
-            onClick={() => setHistoryOpen(!historyOpen)}
+            onClick={() => {
+              setHistoryOpen(false);
+              historyButton.current?.focus();
+            }}
           >
-            История версий
+            Закрыть историю
           </button>
-          {historyOpen && (
-            <ScriptVersions
-              key={script.revision}
-              script={script}
-              blocked={blocked || dirty}
-              onUnavailable={unavailable}
-              onRollback={editable ? (item) => void submit(item) : undefined}
-            />
-          )}
+          <ScriptVersions
+            key={script.revision}
+            script={script}
+            blocked={blocked || dirty}
+            onUnavailable={unavailable}
+            onRollback={editable ? (item) => void submit(item) : undefined}
+          />
         </>
       )}
     </div>

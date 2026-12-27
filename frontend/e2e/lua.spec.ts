@@ -330,7 +330,7 @@ for (const status of [409, 428, 503]) {
   );
 }
 
-test('@G03 № 162 отказ от кода и комментария требует подтверждения и не пишет на сервер', async ({
+test('@D03 № 071 @G03 № 162 отказ от кода и комментария требует подтверждения и не пишет на сервер', async ({
   page,
 }) => {
   await session(page, 'admin');
@@ -354,6 +354,10 @@ test('@G03 № 162 отказ от кода и комментария требу
   const comment = page.getByRole('textbox', { name: 'Комментарий', exact: true });
   await field.fill('return 3');
   await comment.fill('Исправление');
+  const params = page.getByLabel('Параметры (JSON)');
+  await button(page, 'Выполнить скрипт').click();
+  await params.fill('{"k":3}');
+  await button(page, 'Свернуть').click();
   await button(page, 'Сохранить').click();
   await page.getByLabel('Вариант · Код Lua').selectOption('local');
   await field.fill('return 5');
@@ -362,10 +366,16 @@ test('@G03 № 162 отказ от кода и комментария требу
   await button(page, 'Отмена').click();
   await expect(field).toHaveValue('return 5');
   await expect(comment).toHaveValue('Исправление');
+  await button(page, 'Выполнить скрипт').click();
+  await expect(params).toHaveValue('{"k":3}');
+  await button(page, 'Свернуть').click();
   await button(page, 'Отказаться от своих правок').click();
   await button(page, 'Подтвердить отказ').click();
   await expect(field).toHaveValue('return 2');
   await expect(comment).toHaveValue('Актуальный');
+  await button(page, 'Выполнить скрипт').click();
+  await expect(params).toHaveValue('{}');
+  await button(page, 'Свернуть').click();
   await expect(button(page, 'Сохранить')).toBeDisabled();
   await button(page, 'К списку Lua').click();
   await expect(page).toHaveURL('/scripts');
@@ -816,7 +826,7 @@ test('@R27 форматирование при 413 показывает лими
 });
 
 for (const role of ['admin', 'editor']) {
-  test('@R28 два примера и ошибка без записи Lua · ' + role, async ({ page }) => {
+  test('@D03 № 049 @R28 два примера и ошибка без записи Lua · ' + role, async ({ page }) => {
     if (role === 'editor') await readonlyScript(page);
     await session(page, role);
     if (role === 'admin') await page.setViewportSize({ width: 360, height: 800 });
@@ -843,14 +853,20 @@ for (const role of ['admin', 'editor']) {
       });
     });
     await page.goto('/scripts/' + id);
-    await button(page, 'Развернуть Код Lua').click();
+    const start = button(page, 'Выполнить скрипт');
+    await expect(start).toBeVisible();
+    await start.press('Enter');
     const dialog = page.getByRole('dialog');
-    await button(page, role === 'editor' ? 'Пробная копия' : 'Данные для пробы').click();
+    await expect(dialog.getByLabel('Параметры (JSON)')).toBeVisible();
+    expect(requests).toEqual([]);
     const field = dialog.getByLabel('Код Lua', { exact: true });
     await button(page, 'Добавить входную таблицу').click();
     const name = dialog.getByLabel('Имя таблицы 1');
     await name.fill('sales');
     await name.press('Enter');
+    await dialog.getByLabel('Записи 1 (JSON)').fill('[{"amount":7}]');
+    await button(page, 'Добавить входную таблицу').click();
+    await dialog.getByLabel('Имя таблицы 2').fill('stock');
     const trial = '-- проба\nreturn {total={{sum=params.k*2}}}';
     await field.fill(trial);
     const params = dialog.getByLabel('Параметры (JSON)');
@@ -870,8 +886,13 @@ for (const role of ['admin', 'editor']) {
     await expect(page.getByLabel('Код Lua', { exact: true })).toHaveValue(
       role === 'admin' ? trial : code,
     );
+    await expect(start).toBeFocused();
     expect(requests).toEqual(
-      [3, 5, 0].map((k) => ({ code: trial, inputs: { sales: [] }, params: { k } })),
+      [3, 5, 0].map((k) => ({
+        code: trial,
+        inputs: { sales: [{ amount: 7 }], stock: [] },
+        params: { k },
+      })),
     );
     expect(writes).toEqual([]);
   });
@@ -1020,4 +1041,119 @@ test('@C01 № 070 Lua — одна версия и выбор с разных �
   await expect(history).toContainText('Сравнение версий 2 → 1');
   await expect(history).toContainText('Код не изменился');
   expect(requests).toEqual(['1→2', '2→1']);
+});
+
+test('@D03 № 045 из панели отчётов к версии и обратно', async ({ page }) => {
+  await session(page, 'admin');
+  const path = '**' + api + '/' + id;
+  const version = {
+    version: 1,
+    author: { id, login: 'anna' },
+    comment: null,
+    created_at: '2026-12-01T00:00:00Z',
+  };
+  await page.route(path + '/versions?*', (r) =>
+    r.fulfill({ json: { items: [version], total: 1 } }),
+  );
+  await page.route(path + '/versions/1', (r) => r.fulfill({ json: { ...version, code } }));
+  for (const length of [0, 80]) {
+    const usage = Array.from({ length }, (_, i) => ({
+      report_id: String(i),
+      report_name: 'Отчёт ' + i,
+      archived: false,
+    }));
+    await page.route(path, (r) =>
+      r.fulfill({ json: { ...script, usage, code }, headers: { ETag: '"1"' } }),
+    );
+    await page.goto('/scripts/' + id);
+    const field = page.getByLabel('Код Lua', { exact: true });
+    await field.fill('-- draft');
+    const toggle = page.locator('aside').getByRole('button', { name: 'История версий' });
+    await expect(toggle).toBeInViewport();
+    await expect(button(page, 'История версий')).toHaveCount(1);
+    await toggle.press('Enter');
+    await expect(button(page, 'Закрыть историю')).toBeFocused();
+    await button(page, 'Открыть версию 1').click();
+    await expect(page.getByLabel('Код версии 1', { exact: true })).toHaveValue(code);
+    await button(page, 'Закрыть историю').press('Enter');
+    await expect(toggle).toBeFocused();
+    await expect(field).toHaveValue('-- draft');
+  }
+});
+
+test('@D03 № 049 071 повтор пробы нового скрипта с теми же данными', async ({ page }) => {
+  await session(page, 'admin');
+  const calls: unknown[] = [];
+  await page.route('**/api/v1/editor/lua/trial', (r) => {
+    calls.push(r.request().postDataJSON());
+    return r.fulfill({ json: { outputs: {} } });
+  });
+  await page.goto('/scripts/new');
+  const field = page.getByLabel('Код Lua', { exact: true });
+  await field.fill(code);
+  const panel = button(page, 'Данные для пробы');
+  await button(page, 'Развернуть Код Lua').click();
+  await panel.click();
+  await button(page, 'Добавить входную таблицу').click();
+  const sales = page.getByLabel('Имя таблицы 1');
+  const rows = page.getByLabel('Записи 1 (JSON)');
+  const params = page.getByLabel('Параметры (JSON)');
+  await sales.fill('sales');
+  await rows.fill('[{"amount":7}]');
+  await params.fill('{"k":3}');
+  const empty = page.getByText('Нет выходных таблиц.');
+  for (const text of [code, code, 'return { }']) {
+    await expect(sales).toHaveValue('sales');
+    await expect(rows).toHaveValue('[{"amount":7}]');
+    await expect(params).toHaveValue('{"k":3}');
+    await expect(empty).toHaveCount(0);
+    await button(page, 'Выполнить скрипт').click();
+    await expect(empty).toBeVisible();
+    expect(calls.at(-1)).toEqual({
+      code: text,
+      inputs: { sales: [{ amount: 7 }] },
+      params: { k: 3 },
+    });
+    await button(page, 'Свернуть').click();
+    await expect(page.locator('dialog')).toHaveCount(0);
+    if (calls.length === 1) {
+      await button(page, 'Выполнить скрипт').click();
+    } else {
+      if (calls.length === 2) await field.fill('return { }');
+      await button(page, 'Развернуть Код Lua').click();
+      await panel.click();
+    }
+  }
+  await panel.click();
+  await panel.click();
+  await expect(sales).toHaveValue('sales');
+  expect(await page.evaluate(() => JSON.stringify([localStorage, sessionStorage]))).not.toContain(
+    'sales',
+  );
+});
+
+test('@D03 № 071 отмена сохраняет пример, отзыв правки его очищает', async ({ page }) => {
+  await session(page, 'editor');
+  const held: Route[] = [];
+  await page.route('**/api/v1/editor/lua/trial', (r) => {
+    held.push(r);
+  });
+  await page.goto('/scripts/' + id);
+  const run = button(page, 'Выполнить скрипт');
+  await run.click();
+  const params = page.getByLabel('Параметры (JSON)');
+  await params.fill('{"k":3}');
+  await run.click();
+  await expect.poll(() => held.length).toBe(1);
+  await button(page, 'Отменить выполнение').click();
+  await held[0]!.fulfill({ json: { outputs: {} } });
+  await expect(params).toHaveValue('{"k":3}');
+  await expect(page.getByText('Нет выходных таблиц.')).toHaveCount(0);
+  await readonlyScript(page);
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await expect(page.getByText('Комментарий · Текущая версия')).toBeVisible();
+  await expect(page.locator('dialog')).toHaveCount(0);
+  await expect(page.getByLabel('Код Lua', { exact: true })).not.toBeEditable();
+  await run.click();
+  await expect(params).toHaveValue('{}');
 });

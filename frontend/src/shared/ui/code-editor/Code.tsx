@@ -13,7 +13,7 @@ import {
 import { analyzeLua, apiError } from '../../api';
 import { diagnosticPosition } from '../../api/fields';
 import { CommandError } from '../CommandError';
-import { LuaTrial } from './LuaTrial';
+import { LuaTrial, type TrialDraft } from './LuaTrial';
 import styles from './Code.module.css';
 
 export type CodeExtras = { action: ReactNode; result: ReactNode };
@@ -21,7 +21,7 @@ export type CodeExtras = { action: ReactNode; result: ReactNode };
 type Props = {
   complete?: Complete;
   extras?: CodeExtras;
-  trial?: 'draft' | 'copy';
+  trial?: 'draft' | TrialDraft;
   required?: boolean;
   name?: string;
   language: 'sql' | 'lua' | 'cel';
@@ -40,21 +40,30 @@ export function Code(props: Props) {
   const required = props.required ?? props.language !== 'cel';
   const dialog = useRef<HTMLDialogElement>(null);
   const expand = useRef<HTMLButtonElement>(null);
+  const opener = useRef<HTMLButtonElement>(null);
   const small = useRef<HTMLTextAreaElement>(null);
   const large = useRef<HTMLTextAreaElement>(null);
   const [open, setOpen] = useState(false);
   const [tokens, setTokens] = useState<typeof import('./tokens')>();
   const [trial, setTrial] = useState(false);
   const [copy, setCopy] = useState<string>();
-  const local = props.trial === 'copy' && trial;
+  const library = props.trial === 'draft' ? undefined : props.trial;
+  const local = library && readOnly && trial;
   const text = local ? (copy ?? value) : value;
   const [failed, setFailed] = useState(false);
 
   useEffect(() => {
-    if (error) setOpen(true);
+    if (error) {
+      opener.current = expand.current;
+      setOpen(true);
+    }
   }, [error]);
   useLayoutEffect(() => {
-    if (!open) return;
+    if (!open) {
+      opener.current?.focus();
+      opener.current = null;
+      return;
+    }
     const element = dialog.current!;
     element.showModal();
     if (small.current) copySelection(small.current, large.current!);
@@ -70,7 +79,10 @@ export function Code(props: Props) {
       ref={expand}
       type="button"
       aria-label={'Развернуть ' + label}
-      onClick={() => setOpen(true)}
+      onClick={(event) => {
+        opener.current = event.currentTarget;
+        setOpen(true);
+      }}
     >
       <Maximize2 size={14} />
     </button>
@@ -96,6 +108,20 @@ export function Code(props: Props) {
           readOnly={open || readOnly}
         >
           {expandButton}
+          {library && (
+            <button
+              type="button"
+              aria-haspopup="dialog"
+              hidden={open}
+              onClick={(event) => {
+                opener.current = event.currentTarget;
+                setTrial(true);
+                setOpen(true);
+              }}
+            >
+              Выполнить скрипт
+            </button>
+          )}
         </Editor>
       ) : (
         <>
@@ -125,7 +151,6 @@ export function Code(props: Props) {
             setOpen(false);
             setTrial(false);
             setCopy(undefined);
-            expand.current?.focus();
           }}
         >
           <Editor
@@ -148,13 +173,13 @@ export function Code(props: Props) {
             {props.extras?.action}
             {props.trial && (
               <button type="button" aria-expanded={trial} onClick={() => setTrial(!trial)}>
-                {props.trial === 'copy' ? 'Пробная копия' : 'Данные для пробы'}
+                {library && readOnly ? 'Пробная копия' : 'Данные для пробы'}
               </button>
             )}
           </Editor>
           {props.extras?.result}
           {local && <span>Изменения копии исчезнут при закрытии редактора.</span>}
-          {props.trial && trial && <LuaTrial code={text} />}
+          {props.trial && trial && <LuaTrial code={text} draft={library} />}
         </dialog>
       )}
     </section>
