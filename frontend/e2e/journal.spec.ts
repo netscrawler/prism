@@ -734,3 +734,62 @@ test('@G07 № 073 сбой обновления сохраняет подпис
   await expect(page.locator('main')).not.toContainText(run.report_title);
   await expect(page.getByText('Всего: 1')).toHaveCount(0);
 });
+
+test('@C02 № 118, 119 две пробы Shift за минуту и старая проба без цели', async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 800 });
+  await page.route('**/api/v1/auth/me', (r) => r.fulfill({ json: { ...me, role: 'editor' } }));
+  const items = ['stage', 'output', undefined].map((preview_node, i) => ({
+    ...full,
+    id: [run.id, csv.id, other.id][i],
+    report_title: 'Shift',
+    type: 'preview',
+    mode: 'preview',
+    preview_node,
+    actor_name: me.display_name,
+    created_at: '2026-12-01T10:00:1' + i + 'Z',
+    error: null,
+  }));
+  await page.route(list, (r) => r.fulfill({ json: { items, total: items.length } }));
+  await page.route(detail, (r) => r.fulfill({ json: { ...items[0], deliveries: [] } }));
+  await page.goto('/runs');
+  const rows = page.getByRole('list', { name: 'Список запусков' }).getByRole('listitem');
+  await expect(rows).toHaveCount(3);
+  for (const [i, item] of items.entries()) {
+    const row = rows.nth(i);
+    const context = '10:00:1' + i;
+    await expect(row.locator('time')).toContainText(context);
+    await expect(row.getByRole('link')).toHaveAccessibleName(
+      new RegExp('Shift.*' + context + '.*Предпросмотр.*' + (item.preview_node ?? '')),
+    );
+    expect((await row.innerText()).match(/Предпросмотр/g)).toHaveLength(1);
+    if (item.preview_node)
+      await expect(row.getByText(item.preview_node, { exact: false })).toBeVisible();
+    else await expect(row).not.toContainText(/stage|output/);
+  }
+  const first = rows.first();
+  const width = await first.evaluate((e) => e.clientWidth);
+  await first.locator('summary').click();
+  await expect(first.getByText(me.display_name, { exact: false })).toBeVisible();
+  expect(await first.evaluate((e) => e.clientWidth)).toBe(width);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(360);
+  await first.getByRole('link').click();
+  await expect(page.locator('main')).toContainText('10:00:10');
+  await expect(page.locator('main')).toContainText('stage');
+  await expect(page.locator('main')).toContainText(me.display_name);
+});
+
+test('@C02 № 074 доступ к файлам и срок хранения', async ({ page }) => {
+  await page.route('**/api/v1/auth/me', (r) => r.fulfill({ json: { ...me, role: 'editor' } }));
+  for (const [actor_id, artifacts_expired, message] of [
+    [other.id, false, 'только автору'],
+    [me.id, false, 'Нет доступных файлов'],
+    [me.id, true, 'Срок хранения файлов истёк'],
+  ] as const) {
+    await page.route(detail, (r) =>
+      r.fulfill({ json: { ...full, actor_id, artifacts_expired, deliveries: [] } }),
+    );
+    await page.goto(path);
+    await expect(page.locator('main')).toContainText(message);
+    await expect(page.getByRole('button', { name: /Скачать/ })).toHaveCount(0);
+  }
+});

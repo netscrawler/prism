@@ -109,6 +109,11 @@ type RunFull struct {
 	RunViewer
 
 	Kind                string                     `json:"type"`
+	ActorName           *string                    `json:"actor_name"`
+	DocumentSource      string                     `json:"document_source"`
+	PreviewNode         *string                    `json:"preview_node"`
+	ArtifactsExpired    bool                       `json:"artifacts_expired"`
+	DraftDSL            string                     `json:"draft_dsl,omitempty"`
 	ActorID             *uuid.UUID                 `json:"actor_id"`
 	ReportRevision      *int64                     `json:"report_revision"`
 	ReportVersion       *int32                     `json:"report_version"`

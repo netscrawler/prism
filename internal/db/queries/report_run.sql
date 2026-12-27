@@ -56,10 +56,30 @@ with visible as (
 ), projected as (
     select j.id, j.report_id,
            (j.report_id is not null and (report_permissions(j.report_id,sqlc.arg(account_id)::uuid) & 5)<>5) as restricted,
-           coalesce(nullif(report_dsl_for_queries((j.snapshot ->> 'draft_dsl')::json) ->> 'title', ''),
-                    nullif(j.snapshot #>> '{dsl,title}', ''),
-                    nullif(report_dsl_for_queries(r.dsl) ->> 'title', ''), j.report_name) as report_title,
+           case when j.kind = 'test' and (j.snapshot ? 'draft_dsl' or j.snapshot ? 'draft_title')
+                then coalesce(nullif(j.snapshot ->> 'draft_title', ''), j.report_name)
+                else coalesce(nullif(j.snapshot #>> '{dsl,title}', ''),
+                              nullif(report_dsl_for_queries(r.dsl) ->> 'title', ''), j.report_name)
+           end as report_title,
            j.kind, j.state, j.author_id, j.report_revision,
+           case when j.author_id is not null then
+               coalesce(nullif(a.display_name, ''), a.login, nullif(j.author_login, ''), 'Удалённая учётная запись')
+           end as actor_name,
+           case
+               when j.kind = 'test' and (j.snapshot ? 'draft_dsl' or j.snapshot ? 'draft_title') then 'draft'
+               when j.kind <> 'preview' and j.report_id is not null and jsonb_typeof(j.snapshot -> 'dsl') = 'object'
+                    and nullif(j.snapshot ->> 'report_version', '0') is not null then 'version'
+               else 'unknown'
+           end as document_source,
+           case when j.kind = 'preview' then nullif(j.snapshot ->> 'preview_node', '') end as preview_node,
+           case when sqlc.narg(run_id)::uuid is not null and sqlc.arg(privileged)::boolean
+                    and j.author_id = sqlc.arg(account_id)::uuid and j.kind = 'test'
+                    and jsonb_typeof(j.snapshot -> 'draft_dsl') = 'string'
+                    and j.snapshot -> 'file_only' = 'true'::jsonb and j.snapshot ->> 'telegram_chat_id' is null
+                    and j.snapshot ->> 'report_id' is not distinct from j.report_id::text
+                    and (j.report_id is null or (not r.archived and (report_permissions(j.report_id,sqlc.arg(account_id)::uuid) & 5)=5))
+               then j.snapshot ->> 'draft_dsl'
+           end as draft_dsl,
            nullif(j.snapshot ->> 'report_version', '0')::integer as report_version,
            j.created_at, j.started_at, j.finished_at, j.scheduled_at, j.deadline_at,
            j.error_code, j.skip_reason,
@@ -68,23 +88,7 @@ with visible as (
            case when jsonb_typeof(j.snapshot -> 'period') = 'object'
                then j.snapshot -> 'period'
            end as period,
-           case
-               when j.author_id = sqlc.arg(account_id)::uuid
-                   and j.kind <> 'view'
-                   and j.state not in ('queued', 'running', 'skipped')
-                   and case when j.kind = 'preview' then sqlc.arg(privileged)::boolean and j.state = 'succeeded'
-                            when j.kind = 'test' and j.report_id is null then sqlc.arg(privileged)::boolean
-                            else r.id is not null and not r.archived
-                       end
-               then (
-                   select jsonb_agg(to_jsonb(a) order by a.id)
-                   from (
-                       select id, export_node, format, name, content_type, size_bytes, expires_at
-                       from artifacts
-                       where run_id = j.id and expires_at > statement_timestamp()
-                   ) a
-               )
-           end as artifacts,
+           files.artifacts, files.artifacts_expired,
            case
                when sqlc.arg(privileged)::boolean and sqlc.narg(run_id)::uuid is not null
                then coalesce((
@@ -107,6 +111,22 @@ with visible as (
     from page
     join runs j on j.id = page.id
     left join reports r on r.id = j.report_id
+    left join accounts a on a.id = j.author_id
+    left join lateral (
+        select jsonb_agg(to_jsonb(f) order by f.id) filter (where f.expires_at > statement_timestamp()) as artifacts,
+               bool_and(f.expires_at <= statement_timestamp()) as artifacts_expired
+        from (
+            select id, export_node, format, name, content_type, size_bytes, expires_at
+            from artifacts
+            where run_id = j.id and j.author_id = sqlc.arg(account_id)::uuid
+              and j.kind <> 'view'
+              and j.state not in ('queued', 'running', 'skipped')
+              and case when j.kind = 'preview' then sqlc.arg(privileged)::boolean and j.state = 'succeeded'
+                       when j.kind = 'test' and j.report_id is null then sqlc.arg(privileged)::boolean
+                       else r.id is not null and not r.archived
+                  end
+        ) f
+    ) files on true
 )
 select (select count(*) from visible)::bigint as total,
        coalesce(jsonb_agg(projected order by projected.created_at desc, projected.id desc), '[]'::jsonb)::jsonb as items

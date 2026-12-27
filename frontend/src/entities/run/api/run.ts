@@ -36,7 +36,11 @@ function checkRun(row: RunJournalEntry, full: boolean) {
         !Number.isFinite(Date.parse(file.expires_at)),
     ) ||
     (full
-      ? !('type' in row && Object.hasOwn(kinds, row.type))
+      ? !('type' in row && Object.hasOwn(kinds, row.type)) ||
+        (row.actor_name != null && typeof row.actor_name !== 'string') ||
+        (row.preview_node != null && typeof row.preview_node !== 'string') ||
+        (row.document_source != null &&
+          !['version', 'draft', 'unknown'].includes(row.document_source))
       : 'type' in row || 'actor_id' in row || !['file', 'telegram', 'view'].includes(row.mode))
   )
     invalid();
@@ -52,6 +56,8 @@ function strings(values: string[]) {
 
 function checkDiagnostics(run: RunFullDetail) {
   if (
+    (run.draft_dsl != null && typeof run.draft_dsl !== 'string') ||
+    (run.artifacts_expired != null && typeof run.artifacts_expired !== 'boolean') ||
     !Array.isArray(run.nodes) ||
     !Array.isArray(run.deliveries) ||
     (run.cleanup_obligation_id != null && typeof run.cleanup_obligation_id !== 'string') ||

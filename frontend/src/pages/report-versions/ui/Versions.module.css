@@ -64,16 +64,13 @@
   background: var(--bg2);
   color: var(--orange);
 }
-.page pre,
-.graph {
+.page pre {
   margin: 6px 0 12px;
   border: 1px solid var(--rule);
   border-radius: 4px;
   background: var(--bg1);
   height: clamp(240px, 36vh, 460px);
   overflow: auto;
-}
-.page pre {
   padding: 12px;
   font-size: 12px;
   white-space: pre-wrap;

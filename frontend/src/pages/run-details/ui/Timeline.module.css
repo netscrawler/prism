@@ -78,6 +78,12 @@ div.row {
   height: 14px;
   border-radius: 2px;
 }
+.track > .point {
+  flex: 0 0 8px;
+  height: 8px;
+  border-radius: 50%;
+  transform: translateX(-50%);
+}
 button.row:hover,
 .timeline tr:hover {
   background: var(--bg3);

@@ -9,12 +9,12 @@ import { listReportVersions, readError, type ReportVersionMetadata } from '../..
 import { isReportPath, linkTo, usePageError } from '../../../shared/routes';
 import { Confirm } from '../../../shared/ui/Confirm';
 import { rollback, snapshot } from '../api/history';
-import { Failure } from './Failure';
+import { Failure } from '../../../shared/ui/Failure';
 import { Diff } from './Diff';
 import modal from '../../../shared/ui/Confirm.module.css';
 import styles from './Versions.module.css';
 
-const Schema = lazy(() => import('./Schema'));
+const Schema = lazy(() => import('../../../widgets/report-graph'));
 const limit = 20;
 type Props = { id: string; version?: string; node?: string };
 

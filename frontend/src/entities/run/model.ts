@@ -1,4 +1,4 @@
-import type { RunKind, RunState, RunJournalCommon } from '../../shared/api';
+import type { RunKind, RunState, RunJournalCommon, RunJournalEntry } from '../../shared/api';
 
 export const states: Record<RunState, string> = {
   queued: 'В очереди',
@@ -32,6 +32,21 @@ const options: Intl.DateTimeFormatOptions = {
   timeZoneName: 'shortOffset',
 };
 const local = new Intl.DateTimeFormat('ru-RU', options);
+const createdTime = new Intl.DateTimeFormat('ru-RU', { ...options, second: '2-digit' });
+
+export function runContext(run: RunJournalEntry) {
+  const full = 'type' in run ? run : undefined;
+  const draft = full?.type === 'test' && full.document_source === 'draft';
+  const type = draft ? 'Тест черновика' : full && kinds[full.type];
+  const mode = full?.type !== run.mode ? modes[run.mode] : undefined;
+  const target = full?.type === 'preview' ? full.preview_node : undefined;
+  return {
+    created: createdTime.format(new Date(run.created_at)),
+    description: [type, mode, target].filter(Boolean).join(' · '),
+    author: full?.actor_name,
+  };
+}
+
 const precise = new Intl.DateTimeFormat('ru-RU', {
   ...options,
   second: '2-digit',

@@ -376,11 +376,16 @@ func projectRun(
 	}
 
 	return dto.RunFull{
-		RunViewer:      view,
-		Kind:           entry.Kind,
-		ActorID:        entry.ActorID,
-		ReportRevision: entry.ReportRevision,
-		ReportVersion:  entry.ReportVersion,
+		RunViewer:        view,
+		Kind:             entry.Kind,
+		ActorID:          entry.ActorID,
+		ActorName:        entry.ActorName,
+		DocumentSource:   entry.DocumentSource,
+		PreviewNode:      entry.PreviewNode,
+		ArtifactsExpired: entry.ArtifactsExpired,
+		DraftDSL:         entry.DraftDSL,
+		ReportRevision:   entry.ReportRevision,
+		ReportVersion:    entry.ReportVersion,
 		ScheduledAt: utcRunTime(
 			entry.ScheduledAt,
 		),

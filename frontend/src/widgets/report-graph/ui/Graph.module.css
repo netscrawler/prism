@@ -120,3 +120,11 @@
 .step .port:global(.connectingto) {
   background: var(--orange);
 }
+.graph {
+  margin: 6px 0 12px;
+  border: 1px solid var(--rule);
+  border-radius: 4px;
+  background: var(--bg1);
+  height: clamp(240px, 36vh, 460px);
+  overflow: auto;
+}

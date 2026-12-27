@@ -1,9 +1,10 @@
 import { useResizeObserver } from '@mantine/hooks';
 import { useQuery } from '@tanstack/react-query';
 import { getComponents, readError } from '../../../shared/api';
-import { Graph, readGraph } from '../../../widgets/report-graph';
-import { Failure } from './Failure';
-import styles from './Versions.module.css';
+import { Graph } from './Graph';
+import { readGraph } from '../model/graph';
+import { Failure } from '../../../shared/ui/Failure';
+import styles from './Graph.module.css';
 
 export default function Schema({
   text,
@@ -31,7 +32,7 @@ export default function Schema({
   return (
     <>
       {selected && !data.some((n) => n.id === selected) && (
-        <p role="alert">Узла «{selected}» в этой версии нет.</p>
+        <p role="alert">Узла «{selected}» в этой схеме нет.</p>
       )}
       {data.length ? (
         <div ref={ref} className={styles.graph}>

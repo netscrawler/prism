@@ -647,6 +647,10 @@ export type RunFull = RunFullCommon;
 
 export type RunFullDetail = RunFullCommon & {
     /**
+     * Схема исполненного черновика для автора в JSON. Только schema_version и узлы с id, component, inputs и output.
+     */
+    draft_dsl?: string;
+    /**
      * Сохранённые статусы доставки. Если у запуска нет записей о доставке, возвращается пустой массив.
      */
     deliveries: Array<RunJournalDelivery>;
@@ -655,6 +659,16 @@ export type RunFullDetail = RunFullCommon & {
 export type RunFullCommon = RunJournalCommon & {
     type: RunKind;
     actor_id: string | null;
+    actor_name: string | null;
+    /**
+     * У черновика report_version может указывать на сохранённую основу.
+     */
+    document_source: 'draft' | 'version' | 'unknown';
+    preview_node: string | null;
+    /**
+     * Автору подтверждено истечение срока всех опубликованных файлов до очистки метаданных.
+     */
+    artifacts_expired: boolean;
     report_revision: number | null;
     report_version: number | null;
     scheduled_at: string | null;

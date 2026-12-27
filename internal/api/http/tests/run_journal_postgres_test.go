@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -280,7 +281,7 @@ func TestPostgresRunJournalVisibility(t *testing.T) {
 	authorlessPreview := insert(nil, nil, "preview")
 	_, err := fixture.pool.Exec(t.Context(), `
 		insert into run_node_telemetry (run_id,node_id,component,state,duration_ms,tables,artifacts,code,message)
-		values ($1,'node','xf.sql','failed',3,'[]','[]','sql_failed','SELECT private_node')
+		values ($1,'node','xf.sql','failed',3,'[]','[{"name":"private_file","size":20}]','sql_failed','SELECT private_node')
 	`, own)
 	require.NoError(t, err)
 
@@ -389,6 +390,8 @@ func TestPostgresRunJournalVisibility(t *testing.T) {
 
 	full := read(editorToken, "/"+own.String(), http.StatusOK).Body.String()
 	require.Contains(t, full, `"type":"web"`)
+	require.Contains(t, full, `"actor_name":"test"`)
+	require.Contains(t, full, `"document_source":"version"`)
 	require.Contains(t, full, `"report_version":2`)
 	require.Contains(t, full, `"node_id":"node"`)
 
@@ -603,4 +606,71 @@ func TestPostgresRunJournalFilters(t *testing.T) {
 		require.NoError(t, err)
 		options(full, visible[2:], nil)
 	})
+}
+
+func TestPostgresRunDraftContext(t *testing.T) {
+	f, _ := newPreviewFixture(t)
+	_, author := f.account(t, auth.RoleEditor)
+	_, other := f.account(t, auth.RoleAdmin)
+	report := f.report(t, "pdf", true, false)
+	draft := strings.Replace(testDraftDSL, `"Draft"`, `"Dr\u0000aft"`, 1)
+	request := `{"mode":"test","report_id":"` + report.String() + `","report_revision":1,"dsl":` + draft + `}`
+	id := acceptedRunID(
+		t,
+		f.draft(t, author, uuid.NewString(), request, http.StatusAccepted, ""),
+	)
+	path := "/api/v1/runs/" + id.String()
+	execArtifactSQL(t, f, "update runs set state='succeeded' where id=$1", id)
+
+	detail := func(token string) string {
+		response := readArtifact(t, f, token, path, http.StatusOK, "")
+		validateOpenAPIResponse(t, "GET /api/v1/runs/{id}", response)
+
+		return response.Body.String()
+	}
+
+	body := detail(author)
+	require.Contains(t, body, `"document_source":"draft"`)
+	require.Contains(t, body, `"report_title":"Draft"`)
+
+	var graph struct {
+		DSL string `json:"draft_dsl"`
+	}
+
+	require.NoError(t, json.Unmarshal([]byte(body), &graph))
+	require.JSONEq(t, `{"schema_version":2,"nodes":[
+		{"id":"pg","component":"src.postgres"},
+		{"id":"out","component":"snk.report","inputs":["pg"]}]}`, graph.DSL)
+	require.NotContains(t, detail(other), "draft_dsl")
+
+	list := readArtifact(t, f, author, "/api/v1/runs", http.StatusOK, "")
+	require.Contains(t, list.Body.String(), `"document_source":"draft"`)
+	require.NotContains(t, list.Body.String(), "draft_dsl")
+	execArtifactSQL(
+		t,
+		f,
+		"update reports set everyone_mask=2 where id=$1",
+		report,
+	)
+	require.NotContains(t, detail(author), "draft_dsl")
+	execArtifactSQL(
+		t,
+		f,
+		"update reports set everyone_mask=7 where id=$1",
+		report,
+	)
+	execArtifactSQL(
+		t,
+		f,
+		`update runs set snapshot=jsonb_set(snapshot,'{draft_dsl}','"bad"') where id=$1`,
+		id,
+	)
+	require.NotContains(t, detail(author), "draft_dsl")
+	execArtifactSQL(
+		t,
+		f,
+		`update runs set snapshot='{"report_version":4}' where id=$1`,
+		id,
+	)
+	require.Contains(t, detail(author), `"document_source":"unknown"`)
 }

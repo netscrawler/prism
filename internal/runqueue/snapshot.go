@@ -71,6 +71,7 @@ type Snapshot struct {
 	DestinationStamps map[int32]string           `json:"destination_stamps,omitempty"`
 	ChatIDs           []int32                    `json:"chat_ids,omitempty"`
 	TelegramChat      *int64                     `json:"telegram_chat_id,omitempty"`
+	DraftTitle        string                     `json:"draft_title,omitempty"`
 	DraftDSL          string                     `json:"draft_dsl,omitempty"`
 	FileOnly          bool                       `json:"file_only,omitempty"`
 	ExportNodes       []string                   `json:"export_nodes"`

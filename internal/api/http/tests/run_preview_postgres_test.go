@@ -127,6 +127,7 @@ func TestPostgresPreviewAdmissionAndArtifact(t *testing.T) {
 		owner,
 		other,
 		accepted,
+		"target",
 	)
 	require.Len(t, preview.Tables, 3)
 	require.Contains(t, preview.Tables[2].Rows, []any{"explicit-value"})
@@ -165,6 +166,7 @@ func checkPreviewArtifact(
 	snapshots store.RunSnapshots,
 	owner, other string,
 	accepted *httptest.ResponseRecorder,
+	target string,
 ) pipeline.PreviewResult {
 	t.Helper()
 
@@ -220,6 +222,14 @@ func checkPreviewArtifact(
 	journal := readTestPreview(fixture, owner, url)
 	require.Equal(t, http.StatusOK, journal.Code, journal.Body.String())
 	require.Contains(t, journal.Body.String(), download)
+
+	wantNode := `"preview_node":"` + target + `"`
+	require.Contains(t, journal.Body.String(), wantNode)
+	require.Contains(
+		t,
+		readTestPreview(fixture, owner, "/api/v1/runs").Body.String(),
+		wantNode,
+	)
 	readArtifact(t, fixture, other, download, http.StatusNotFound, "not_found")
 
 	foreign := readTestPreview(fixture, other, url)
@@ -631,6 +641,7 @@ func TestF18BranchPreview(t *testing.T) {
 		owner,
 		other,
 		accepted,
+		"pg",
 	)
 	require.Len(t, preview.Tables, 1)
 	require.Equal(t, "pg", preview.Tables[0].Name)

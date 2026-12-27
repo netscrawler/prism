@@ -1,5 +1,5 @@
 import { useLayoutEffect } from 'react';
-import { fieldSummary, type readError } from '../../../shared/api';
+import { fieldSummary, type readError } from '../api';
 export function Failure({
   error,
   retry,

@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"prism/internal/db/sqlcgen"
+	"prism/internal/dsl"
 	"prism/internal/models"
 
 	"github.com/google/uuid"
@@ -28,6 +29,11 @@ type RunJournalEntry struct {
 	Period              *models.ResolvedPeriod    `json:"period"`
 	ErrorCode           *string                   `json:"error_code"`
 	SkipReason          *string                   `json:"skip_reason"`
+	ActorName           *string                   `json:"actor_name"`
+	DocumentSource      string                    `json:"document_source"`
+	PreviewNode         *string                   `json:"preview_node"`
+	ArtifactsExpired    bool                      `json:"artifacts_expired"`
+	DraftDSL            string                    `json:"draft_dsl,omitempty"`
 	ActorID             *uuid.UUID                `json:"author_id"`
 	ReportRevision      *int64                    `json:"report_revision"`
 	ReportVersion       *int32                    `json:"report_version"`
@@ -143,6 +149,10 @@ func (s *RunStore) Journal(
 		return nil, 0, fmt.Errorf("decode run journal: %w", err)
 	}
 
+	if filter.RunID.Valid && len(entries) == 1 && entries[0].DraftDSL != "" {
+		entries[0].DraftDSL = draftGraph(entries[0].DraftDSL)
+	}
+
 	if filter.Privileged && len(entries) != 0 {
 		if err := s.readJournalNodes(
 			ctx,
@@ -154,6 +164,36 @@ func (s *RunStore) Journal(
 	}
 
 	return entries, int(row.Total), nil
+}
+
+// draftGraph оставляет только структуру схемы, без кода и настроек источников.
+func draftGraph(raw string) string {
+	report, result := dsl.Validate([]byte(raw), dsl.ValidationContext{})
+	if !result.Valid {
+		return ""
+	}
+
+	type node struct {
+		ID        string   `json:"id"`
+		Component string   `json:"component"`
+		Inputs    []string `json:"inputs,omitempty"`
+		Output    string   `json:"output,omitempty"`
+	}
+
+	graph := struct {
+		SchemaVersion int    `json:"schema_version"`
+		Nodes         []node `json:"nodes"`
+	}{report.SchemaVersion, make([]node, len(report.Nodes))}
+	for i, n := range report.Nodes {
+		graph.Nodes[i] = node{n.ID, n.Component, n.Inputs, n.Output}
+	}
+
+	data, err := json.Marshal(graph)
+	if err != nil {
+		return ""
+	}
+
+	return string(data)
 }
 
 func (s *RunStore) readJournalNodes(
@@ -194,7 +234,7 @@ func (s *RunStore) readJournalNodes(
 
 		entry := &entries[indexes[row.RunID]]
 
-		if entry.Kind == string(models.RunKindTest) &&
+		if (entry.Kind == string(models.RunKindTest) || entry.Mode == "file") &&
 			(entry.ActorID == nil || *entry.ActorID != uuid.UUID(account.Bytes)) {
 			node.Artifacts = nil
 		}

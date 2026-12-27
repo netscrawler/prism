@@ -410,6 +410,16 @@ func TestPostgresDraftArtifactsWithoutReport(t *testing.T) {
 		file,
 	)
 	readArtifact(t, f, owner, url, http.StatusGone, "result_expired")
+	require.Contains(
+		t,
+		readArtifact(t, f, owner, run, http.StatusOK, "").Body.String(),
+		`"artifacts_expired":true`,
+	)
+	require.NotContains(
+		t,
+		readArtifact(t, f, other, run, http.StatusOK, "").Body.String(),
+		`"artifacts_expired":true`,
+	)
 	execArtifactSQL(
 		t,
 		f,
@@ -444,6 +454,9 @@ func TestPostgresDraftExecution(t *testing.T) {
 
 	body := readArtifact(t, f, owner, run, http.StatusOK, "").Body
 	require.Contains(t, body.String(), `"state":"succeeded"`)
+	require.Contains(t, body.String(), `"document_source":"draft"`)
+	require.Contains(t, body.String(), `"draft_dsl"`)
+	require.NotContains(t, body.String(), "SELECT")
 
 	var result struct {
 		Artifacts []struct {

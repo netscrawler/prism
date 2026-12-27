@@ -6,7 +6,7 @@ import {
   SkipForward,
   TriangleAlert,
 } from 'lucide-react';
-import { useLayoutEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useLayoutEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router';
 import { runInstant, runReason } from '../../../entities/run';
 import {
@@ -17,6 +17,8 @@ import {
 } from '../../../shared/api';
 import { editorLink, linkTo } from '../../../shared/routes';
 import styles from './Timeline.module.css';
+
+const Schema = lazy(() => import('../../../widgets/report-graph'));
 
 const states = {
   succeeded: [CircleCheck, 'Выполнен', 'good'],
@@ -126,11 +128,13 @@ export function Timeline({ run }: { run: RunFullDetail }) {
                   {status(node)}
                 </span>
                 <span className={styles.track}>
-                  {node.started_at && node.duration_ms > 0 && (
+                  {node.started_at && (
                     <span
+                      className={node.duration_ms === 0 ? styles.point : undefined}
                       style={{
-                        marginLeft: ((Date.parse(node.started_at) - first) / span) * 100 + '%',
-                        width: (node.duration_ms / span) * 100 + '%',
+                        marginLeft:
+                          span > 0 ? ((Date.parse(node.started_at) - first) / span) * 100 + '%' : 0,
+                        width: node.duration_ms ? (node.duration_ms / span) * 100 + '%' : undefined,
                         background: 'var(--' + color + ')',
                       }}
                     />
@@ -165,29 +169,21 @@ export function Timeline({ run }: { run: RunFullDetail }) {
       </div>
       <SchemaLinks
         key={[run.report_id, run.report_version, current.node_id].join('/')}
-        id={run.report_id}
-        version={run.report_version}
+        run={run}
         node={current.node_id}
       />
     </section>
   );
 }
 
-function SchemaLinks({
-  id,
-  version,
-  node,
-}: {
-  id: string | null;
-  version: number | null;
-  node: string;
-}) {
+function SchemaLinks({ run, node }: { run: RunFullDetail; node: string }) {
+  const { report_id: id, report_version: version, document_source: source, draft_dsl: draft } = run;
+  const [selected, select] = useState('');
   const navigate = useNavigate();
   const active = useRef<AbortController | null>(null);
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<{ message: string; requestId?: string | null }>();
   useLayoutEffect(() => () => active.current?.abort(), []);
-  if (!id) return <p>Схема недоступна. Нет ссылки на отчёт.</p>;
 
   async function open(id: string, version: number) {
     if (active.current) return;
@@ -220,17 +216,43 @@ function SchemaLinks({
     const path = linkTo('/reports/:id/versions/:version', { id, version: String(version) });
     void navigate(path + '?' + new URLSearchParams({ node_id: node }));
   }
-  return (
-    <div className={styles.tools}>
-      {version !== null && version > 0 ? (
+
+  function schemaAction() {
+    if (source === 'draft' && draft) {
+      return (
+        <button aria-expanded={!!selected} onClick={() => select(selected ? '' : node)}>
+          {selected ? 'Скрыть схему' : 'Открыть узел'}
+        </button>
+      );
+    }
+    if (source === 'version' && id && version !== null && version > 0) {
+      return (
         <button disabled={busy} onClick={() => void open(id, version)}>
           {busy ? 'Проверяем версию…' : 'Открыть узел'}
         </button>
-      ) : (
-        <span>Схема запуска недоступна. Версия не сохранена.</span>
+      );
+    }
+    return (
+      <span>
+        {source === 'draft'
+          ? 'Схема черновика недоступна. Снимок не сохранился или нет доступа.'
+          : 'Схема запуска недоступна. Версия не определена.'}
+      </span>
+    );
+  }
+
+  return (
+    <>
+      <div className={styles.tools}>
+        {schemaAction()}
+        {id && <Link to={editorLink(id, { node })}>Текущая схема</Link>}
+        {failure && <span role="alert">{failure.message}</span>}
+      </div>
+      {selected && source === 'draft' && draft && (
+        <Suspense fallback={<p role="status">Загружаем схему…</p>}>
+          <Schema text={draft} selected={selected} select={select} />
+        </Suspense>
       )}
-      <Link to={editorLink(id, { node })}>Текущая схема</Link>
-      {failure && <span role="alert">{failure.message}</span>}
-    </div>
+    </>
   );
 }

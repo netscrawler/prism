@@ -46,6 +46,7 @@ const source = {
 const full = {
   ...common,
   type: 'web',
+  document_source: 'version',
   actor_id: me.id,
   report_revision: 3,
   report_version: 1,
@@ -377,4 +378,109 @@ test('@C01 № 117 текущая схема после успеха и ошиб
   await expect(north).toHaveAttribute('aria-pressed', 'true');
   await button(page, 'Свойства').click();
   await expect(title).toHaveValue('Продажи');
+});
+
+const draft = {
+  ...full,
+  report_title: 'Shift',
+  type: 'test',
+  mode: 'test',
+  document_source: 'draft',
+  report_version: 4,
+  nodes: [
+    { ...source, node_id: 'stage', component: 'xf.sql' },
+    { ...source, node_id: 'output', component: 'snk.report', duration_ms: 0 },
+  ],
+  deliveries: [],
+};
+const draft_dsl = JSON.stringify({
+  schema_version: 2,
+  nodes: [
+    { id: 'stage', component: 'xf.sql' },
+    { id: 'output', component: 'snk.report', inputs: ['stage'] },
+  ],
+});
+
+test('@C02 № 116 тест Shift открывает исполненные узлы, в том числе до первой записи', async ({
+  page,
+}) => {
+  await contracts(page);
+  const versions: string[] = [];
+  page.on('request', (r) => {
+    if (r.url().includes('/versions/')) versions.push(r.url());
+  });
+  for (const id of ['42', null]) {
+    await page.route('**/api/v1' + path, (r) =>
+      r.fulfill({
+        json: {
+          ...draft,
+          report_id: id,
+          report_revision: id ? 3 : null,
+          report_version: id ? 4 : null,
+          draft_dsl,
+        },
+      }),
+    );
+    await page.goto(path);
+    await expect(page.getByRole('link', { name: 'Текущая схема' })).toHaveCount(id ? 1 : 0);
+    await expect(page.getByText('Тест черновика', { exact: true })).toBeVisible();
+    await expect(page.getByText('Базовая версия')).toHaveCount(id ? 1 : 0);
+    await expect(page.getByText('Базовая ревизия')).toHaveCount(id ? 1 : 0);
+    for (const step of draft.nodes) {
+      await page.getByRole('button', { name: new RegExp('^' + step.node_id) }).click();
+      await button(page, 'Открыть узел').click();
+      await expect(button(page, 'Узел ' + step.node_id + ', ' + step.component)).toHaveAttribute(
+        'aria-pressed',
+        'true',
+      );
+      await expect(page.locator('.react-flow__node.draggable')).toHaveCount(0);
+      await expect(page.locator('.react-flow__edge')).toHaveCount(1);
+    }
+    await expect(page).toHaveURL(path);
+  }
+  expect(versions).toEqual([]);
+});
+
+test('@C02 № 116 старый и чужой тест не открывают сохранённую основу', async ({ page }) => {
+  for (const fields of [
+    { actor_id: 'other' },
+    { document_source: 'unknown' },
+    { document_source: undefined },
+  ]) {
+    await page.route('**/api/v1' + path, (r) => r.fulfill({ json: { ...draft, ...fields } }));
+    await page.goto(path);
+    await expect(page.locator('main')).toContainText(/Схема .*недоступна/);
+    await expect(button(page, 'Открыть узел')).toHaveCount(0);
+    await expect(page.getByRole('link', { name: 'Текущая схема' })).toBeVisible();
+  }
+});
+
+test('@C02 № 157 на общей оси шаг 0 мс отмечен только при известном начале', async ({ page }) => {
+  await page.setViewportSize({ width: 1920, height: 1080 });
+  const instant = {
+    ...source,
+    node_id: 'instant',
+    duration_ms: 0,
+    started_at: '2026-12-01T10:01:00.800Z',
+  };
+  const skipped = { node_id: 'missing', state: 'skipped', component: 'xf.sql', duration_ms: 0 };
+  for (const nodes of [
+    [source, instant, skipped],
+    [instant, skipped],
+  ]) {
+    await page.route('**/api/v1' + path, (r) => r.fulfill({ json: { ...full, nodes } }));
+    await page.goto(path);
+    const point = node(page, 'instant').locator('[style*="margin-left"]');
+    await expect(point).toBeVisible();
+    await expect(node(page, 'missing').locator('[style*="margin-left"]')).toHaveCount(0);
+    const box = (await point.boundingBox())!;
+    const track = (await point.locator('..').boundingBox())!;
+    const expected = track.x + (nodes.length === 3 ? track.width : 0);
+    expect(Math.abs(box.x + box.width / 2 - expected)).toBeLessThan(2);
+    await expect(node(page, 'instant')).toContainText('0 мс');
+    await button(page, 'Таблица').click();
+    await expect(page.getByRole('row').filter({ has: node(page, 'instant') })).toContainText(
+      '0 мс',
+    );
+  }
 });

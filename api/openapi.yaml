@@ -7465,6 +7465,9 @@ components:
         - type: object
           required: [deliveries]
           properties:
+            draft_dsl:
+              type: string
+              description: Схема исполненного черновика для автора в JSON. Только schema_version и узлы с id, component, inputs и output.
             deliveries:
               type: array
               description: >-
@@ -7476,11 +7479,20 @@ components:
       allOf:
         - $ref: "#/components/schemas/RunJournalCommon"
         - type: object
-          required: [type, actor_id, report_revision, report_version, scheduled_at, deadline_at, nodes]
+          required: [type, actor_id, actor_name, document_source, preview_node, artifacts_expired, report_revision, report_version, scheduled_at, deadline_at, nodes]
           properties:
             type:
               $ref: "#/components/schemas/RunKind"
             actor_id: {type: [string, "null"], format: uuid}
+            actor_name: {type: [string, "null"]}
+            document_source:
+              type: string
+              enum: [draft, version, unknown]
+              description: У черновика report_version может указывать на сохранённую основу.
+            preview_node: {type: [string, "null"]}
+            artifacts_expired:
+              type: boolean
+              description: Автору подтверждено истечение срока всех опубликованных файлов до очистки метаданных.
             report_revision: {type: [integer, "null"], format: int64}
             report_version: {type: [integer, "null"], format: int32}
             scheduled_at: {type: [string, "null"], format: date-time}

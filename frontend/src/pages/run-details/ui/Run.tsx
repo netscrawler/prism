@@ -3,8 +3,7 @@ import { useState, type ReactNode } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router';
 import {
   runReason,
-  kinds,
-  modes,
+  runContext,
   useRun,
   Artifacts,
   runDate,
@@ -51,6 +50,9 @@ export function Run({ id }: { id: string }) {
     </>
   );
   const details = full && run && 'type' in run ? run : undefined;
+  const context = run && runContext(run);
+  const draft = details?.document_source === 'draft';
+  const own = !full || details?.actor_id === me.id;
   const [missing, setMissing] = useState<{ message: string; requestId?: string | null }>();
   const refresh = () => {
     setMissing(undefined);
@@ -99,17 +101,24 @@ export function Run({ id }: { id: string }) {
             </span>
           </header>
           {details && details.nodes.length > 0 && <Timeline key={version} run={details} />}
+          {details?.type === 'test' &&
+            !details.nodes.length &&
+            !details.draft_dsl &&
+            details.document_source !== 'version' &&
+            !['queued', 'running'].includes(details.state) && (
+              <p>Схема запуска недоступна. Снимок не сохранился или нет доступа.</p>
+            )}
           <dl>
             {field('ID запуска', <code>{run.id}</code>)}
-            {field('Тип', details && kinds[details.type])}
+            {field(full ? 'Тип и режим' : 'Режим', context?.description)}
+            {field('Автор', context?.author)}
             {field('ID автора', details?.actor_id && <code>{details.actor_id}</code>)}
-            {field('Версия', details?.report_version)}
-            {field('Ревизия', details?.report_revision)}
+            {field(draft ? 'Базовая версия' : 'Версия отчёта', details?.report_version)}
+            {field(draft ? 'Базовая ревизия' : 'Ревизия отчёта', details?.report_revision)}
             {field(
               'Обязательство очистки',
               details?.cleanup_obligation_id && <code>{details.cleanup_obligation_id}</code>,
             )}
-            {field('Режим', modes[run.mode])}
             {field(
               'Период',
               run.period && (
@@ -119,7 +128,7 @@ export function Run({ id }: { id: string }) {
                 </>
               ),
             )}
-            {field('Создан', runDate(run.created_at))}
+            {field('Создан', context?.created)}
             {field('По расписанию', details?.scheduled_at && runDate(details.scheduled_at))}
             {field('Начат', run.started_at && runDate(run.started_at))}
             {field('Завершён', run.finished_at && runDate(run.finished_at))}
@@ -137,8 +146,19 @@ export function Run({ id }: { id: string }) {
           {details && details.deliveries.length > 0 && (
             <Deliveries deliveries={details.deliveries} />
           )}
+          {details?.mode === 'file' && !own && <p>Файлы доступны только автору запуска.</p>}
+          {details?.mode === 'file' &&
+            own &&
+            !details.artifacts.length &&
+            !['queued', 'running'].includes(details.state) && (
+              <p>
+                {details.artifacts_expired
+                  ? 'Срок хранения файлов истёк.'
+                  : 'Нет доступных файлов.'}
+              </p>
+            )}
           {missing && <p role="alert">{missing.message}</p>}
-          {(!full || details?.actor_id === me.id) && run.artifacts.length > 0 && (
+          {own && run.artifacts.length > 0 && (
             <Artifacts
               run={run}
               refresh={(issue) => {

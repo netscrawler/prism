@@ -4,15 +4,7 @@ import dayjs from 'dayjs';
 import { CircleAlert, LoaderCircle, RefreshCw } from 'lucide-react';
 import { useLayoutEffect, useState } from 'react';
 import { Link, useLocation } from 'react-router';
-import {
-  runReason,
-  kinds,
-  modes,
-  readRuns,
-  runDate,
-  RunStatus,
-  states,
-} from '../../../entities/run';
+import { runReason, kinds, runContext, readRuns, RunStatus, states } from '../../../entities/run';
 import {
   can,
   useBeforeSessionCheck,
@@ -160,14 +152,18 @@ export function Journal() {
   }
 
   const rows = data?.items.map((row) => {
+    const { created, description, author } = runContext(row);
+    const title = row.report_title || 'Запуск ' + row.id;
+    const time = <time dateTime={row.created_at}>{created}</time>;
     const link = (
       <Link
+        aria-label={[title, created, description, author].filter(Boolean).join(' · ')}
         id={'run-' + row.id}
         to={linkTo('/runs/:id', { id: row.id })}
         state={{ fromJournal: true }}
         onClick={(event) => remember(event.currentTarget.id, { applied: filters, expanded }, page)}
       >
-        {row.report_title || 'Запуск ' + row.id}
+        {title}
       </Link>
     );
     const status = (
@@ -177,28 +173,30 @@ export function Journal() {
         {row.error && <small>{runReason(row.error.code)}</small>}
       </>
     );
-    const created = <time dateTime={row.created_at}>{runDate(row.created_at)}</time>;
-    const source = full && 'type' in row ? kinds[row.type] : null;
-    const mode = modes[row.mode];
     if (compact)
       return (
         <li key={row.id}>
           {link}
+          <small>{time}</small>
+          <div>{description}</div>
           {status}
           <details>
             <summary>Подробности</summary>
-            <div>Создан · {created}</div>
-            {source && <div>Тип · {source}</div>}
-            <div>Режим · {mode}</div>
+            {author && <div>Автор · {author}</div>}
+            <div>
+              ID запуска · <code>{row.id}</code>
+            </div>
           </details>
         </li>
       );
     return (
       <tr key={row.id}>
-        <td>{link}</td>
-        <td>{created}</td>
-        {full && <td>{source}</td>}
-        <td>{mode}</td>
+        <td>
+          {link}
+          {author && <small>{author}</small>}
+        </td>
+        <td>{time}</td>
+        <td>{description}</td>
         <td>{status}</td>
       </tr>
     );
@@ -361,8 +359,7 @@ export function Journal() {
                 <tr>
                   <th>Отчёт</th>
                   <th>Создан</th>
-                  {full && <th>Тип</th>}
-                  <th>Режим</th>
+                  <th>{full ? 'Тип и режим' : 'Режим'}</th>
                   <th>Состояние</th>
                 </tr>
               </thead>

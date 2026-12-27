@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 import { compare } from '../api/history';
-import { Failure } from './Failure';
+import { Failure } from '../../../shared/ui/Failure';
 
 export function Diff({
   id,

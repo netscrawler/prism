@@ -1,3 +1,6 @@
+.journal {
+  overflow-wrap: anywhere;
+}
 .journal header,
 .journal form,
 .pages,

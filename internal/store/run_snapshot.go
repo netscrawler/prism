@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"strings"
 	"time"
 
 	"prism/internal/auth"
@@ -167,6 +168,7 @@ func (s RunSnapshots) Build(
 
 	if options.Draft {
 		// JSONB не сохраняет произвольные числа и экранированный ноль в x-ui.
+		snapshot.DraftTitle = strings.ReplaceAll(definition.Title, "\x00", "")
 		snapshot.DraftDSL = string(row.Dsl)
 		snapshot.DSL = nil
 	}
