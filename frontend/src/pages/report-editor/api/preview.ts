@@ -53,6 +53,22 @@ async function decode(file: Blob) {
     )
       invalid();
   }
+  const sample = data.sample;
+  if (sample !== undefined) {
+    const total = data.tables[0]?.row_count;
+    if (
+      !sample ||
+      data.tables.length !== 1 ||
+      total === undefined ||
+      typeof sample.expires_at !== 'string' ||
+      !Number.isFinite(Date.parse(sample.expires_at)) ||
+      typeof sample.row_count !== 'string' ||
+      String(Math.min(total, 500)) !== sample.row_count ||
+      sample.truncated !== total > 500
+    )
+      invalid();
+    sample.row_count = Number(sample.row_count);
+  }
   return data;
 }
 

@@ -36,12 +36,14 @@ type RunDraftRequest struct {
 }
 
 type RunPreviewRequest struct {
-	Scope  RunValue[string]                     `json:"scope"`
-	Mode   string                               `json:"mode"`
-	DSL    RunValue[json.RawMessage]            `json:"dsl"`
-	NodeID string                               `json:"node_id"`
-	Period RunValue[RunPeriod]                  `json:"period"`
-	Params RunValue[map[string]json.RawMessage] `json:"params"`
+	Sample        RunValue[string]                     `json:"sample"`
+	SampleDraftID RunValue[uuid.UUID]                  `json:"sample_draft_id"`
+	Scope         RunValue[string]                     `json:"scope"`
+	Mode          string                               `json:"mode"`
+	DSL           RunValue[json.RawMessage]            `json:"dsl"`
+	NodeID        string                               `json:"node_id"`
+	Period        RunValue[RunPeriod]                  `json:"period"`
+	Params        RunValue[map[string]json.RawMessage] `json:"params"`
 }
 
 type RunPreviewLayoutRequest struct {

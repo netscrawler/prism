@@ -40,3 +40,40 @@ func TestPreviewFingerprint(t *testing.T) {
 	require.NoError(t, err)
 	require.NotEqual(t, draft, other)
 }
+
+func TestSourceSampleFingerprint(t *testing.T) {
+	request := RunRequest{
+		Mode:        "preview",
+		Scope:       "branch",
+		PreviewNode: "source",
+	}
+	legacy, err := request.fingerprint()
+	require.NoError(t, err)
+
+	sample := SourceSample{
+		Mode:      "auto",
+		SessionID: uuid.New(),
+		DraftID:   uuid.New(),
+	}
+
+	request.Sample = &sample
+
+	original, err := request.fingerprint()
+	require.NoError(t, err)
+	require.NotEqual(t, legacy, original)
+
+	for _, change := range []func(*SourceSample){
+		func(s *SourceSample) { s.Mode = "manual" },
+		func(s *SourceSample) { s.SessionID = uuid.New() },
+		func(s *SourceSample) { s.DraftID = uuid.New() },
+	} {
+		other := sample
+		change(&other)
+
+		request.Sample = &other
+
+		value, err := request.fingerprint()
+		require.NoError(t, err)
+		require.NotEqual(t, original, value)
+	}
+}

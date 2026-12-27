@@ -2516,6 +2516,13 @@ export const testDraftRun = <ThrowOnError extends boolean = false>(options: Opti
  * Выполняются целевой узел и его предки. JSON с первыми 100 строками
  * каждой таблицы и HTML для snk.report доступен автору в течение часа
  * после завершения. Рассылки нет.
+ * Только для источника с scope branch можно передать вместе sample и
+ * sample_draft_id. В режиме auto допустимы только Jira Search, Grafana
+ * Alerts, Prometheus и операции Zabbix *.get. Для остальных источников
+ * требуется явный manual. В памяти сервера остаются до 500 строк на
+ * источник на 5 минут в пределах 64 МиБ на процесс. При нехватке места
+ * запуск завершается с sample_memory_limit. Смена режима, черновика или
+ * сеанса при повторе выборки с тем же ключом возвращает 409.
  *
  */
 export const previewRun = <ThrowOnError extends boolean = false>(options: Options<PreviewRunData, ThrowOnError>): RequestResult<PreviewRunResponses, PreviewRunErrors, ThrowOnError> => (options.client ?? client).post<PreviewRunResponses, PreviewRunErrors, ThrowOnError>({

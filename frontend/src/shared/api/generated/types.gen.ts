@@ -536,6 +536,20 @@ export type RunStatusUrl = string;
  * Результат предпросмотра узла. Доступен автору в течение часа.
  */
 export type PreviewArtifact = {
+    /**
+     * Временная выборка источника в памяти сервера
+     */
+    sample?: {
+        /**
+         * Число сохранённых строк
+         */
+        row_count: number;
+        /**
+         * Получено больше строк чем сохранено
+         */
+        truncated: boolean;
+        expires_at: string;
+    };
     tables: Array<{
         name: string;
         columns: Array<{
@@ -9387,6 +9401,11 @@ export type PreviewRunData = {
     body: {
         mode: 'preview';
         scope?: 'branch';
+        sample?: 'auto' | 'manual';
+        /**
+         * Идентификатор экземпляра редактора
+         */
+        sample_draft_id?: string;
         /**
          * DSL v2 со ссылками на общие сущности по имени. JSON Schema доступна по GET /api/v1/schema/report. При сохранении сервер также проверяет зависимости в базе данных.
          */

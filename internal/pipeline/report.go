@@ -174,7 +174,7 @@ func (r *execution) renderReport(
 				continue
 			}
 
-			view.Rows = previewRows(data.Rows)
+			view.Rows = previewRows(data.Rows, previewRowLimit)
 		}
 
 		tables[name] = view

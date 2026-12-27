@@ -18,6 +18,15 @@ const (
 	PreviewRetention = time.Hour
 )
 
+// SourceSample привязывает выборку к редактору и проверенным при исполнении данным.
+type SourceSample struct {
+	Mode        string    `json:"mode"`
+	SessionID   uuid.UUID `json:"session_id"`
+	DraftID     uuid.UUID `json:"draft_id"`
+	AccountID   uuid.UUID `json:"-"`
+	Fingerprint [32]byte  `json:"-"`
+}
+
 // PreparedRun содержит отчёт и данные графа, закреплённые на старте.
 type PreparedRun struct {
 	Report       *models.Report
@@ -27,6 +36,7 @@ type PreparedRun struct {
 	TelegramChat *int64
 	FileOnly     bool
 	PreviewNode  string
+	Sample       *SourceSample
 }
 
 var (
@@ -58,6 +68,7 @@ type ConnectionStamp struct {
 
 // Snapshot содержит зафиксированные параметры запуска. Автор хранится в строке runs.
 type Snapshot struct {
+	Sample            *SourceSample              `json:"sample,omitempty"`
 	VersionAuthorID   uuid.UUID                  `json:"version_author_id,omitzero"`
 	DraftID           uuid.UUID                  `json:"draft_id,omitzero"`
 	ReportID          uuid.UUID                  `json:"report_id,omitzero"`

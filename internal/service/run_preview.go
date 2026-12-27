@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"strconv"
 	"strings"
@@ -9,6 +10,7 @@ import (
 
 	"prism/internal/audit"
 	"prism/internal/auth"
+	"prism/internal/component"
 	"prism/internal/connection"
 	"prism/internal/db/sqlcgen"
 	"prism/internal/dsl"
@@ -28,6 +30,17 @@ func (a *RunAdmission) EnqueuePreview(
 	p, ok := auth.PrincipalFrom(ctx)
 	if !ok {
 		return uuid.Nil, auth.ErrInvalidCredentials
+	}
+
+	if request.Sample != nil {
+		request.Sample.SessionID = p.SessionID
+		if p.SessionID == uuid.Nil {
+			request.Sample.SessionID = p.TokenID
+		}
+
+		if request.Sample.SessionID == uuid.Nil {
+			return uuid.Nil, auth.ErrInvalidCredentials
+		}
 	}
 
 	scope := connection.ScopeFrom(ctx)
@@ -97,6 +110,7 @@ func (a *RunAdmission) acceptPreview(
 			Period:      request.Period,
 			Params:      request.Params,
 			PreviewNode: request.PreviewNode,
+			Sample:      request.Sample,
 		},
 	)
 	if err != nil {
@@ -158,6 +172,17 @@ func validateRunDSL(
 		return err
 	}
 
+	if validation.Valid && request.Sample != nil &&
+		!sampleAllowed(report.Nodes, request.Sample.Mode) {
+		return &store.RunValidationError{Fields: []dsl.FieldError{
+			{
+				Path:    "/sample",
+				Code:    "invalid_sample",
+				Message: "Выберите источник с доступным режимом выборки. Для произвольного запроса запустите выборку вручную.",
+			},
+		}}
+	}
+
 	if validation.Valid {
 		principal, _ := auth.PrincipalFrom(ctx)
 
@@ -180,6 +205,43 @@ func validateRunDSL(
 	row.Name = report.Name
 
 	return nil
+}
+
+// sampleAllowed получает проверенную ветку, включая проверку метода Zabbix по маске *.get.
+func sampleAllowed(nodes []dsl.Node, mode string) bool {
+	if len(nodes) != 1 {
+		return false
+	}
+
+	node := nodes[0]
+	if mode != "auto" {
+		def, _ := component.Lookup(node.Component)
+
+		return mode == "manual" && def.Kind == component.Source
+	}
+
+	switch node.Component {
+	case "src.grafana_alerts", "src.zabbix":
+		return true
+	case "src.jira", "src.prometheus":
+		var props struct {
+			Query    string `json:"query"`
+			CardUUID string `json:"card_uuid"`
+		}
+
+		if err := json.Unmarshal(node.Properties, &props); err != nil {
+			return false
+		}
+
+		if node.Component == "src.jira" {
+			return strings.TrimSpace(props.CardUUID) != ""
+		}
+
+		return strings.TrimSpace(props.Query) != ""
+
+	default:
+		return false
+	}
 }
 
 func runDSLValidationError(

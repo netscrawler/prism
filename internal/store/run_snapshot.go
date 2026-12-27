@@ -3,6 +3,7 @@ package store
 import (
 	"cmp"
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -40,6 +41,7 @@ type RunSnapshots struct {
 
 // RunSnapshotOptions задаёт выбор пользователя и время расчёта периода.
 type RunSnapshotOptions struct {
+	Sample           *runqueue.SourceSample
 	Channel          string
 	Period           *models.PeriodRequest
 	Email            string
@@ -168,6 +170,7 @@ func (s RunSnapshots) Build(
 		Params:           values,
 		ExportNodes:      make([]string, 0),
 		PreviewNode:      options.PreviewNode,
+		Sample:           options.Sample,
 		ViewNode:         options.ViewNode,
 		OptionsParam:     options.OptionsParam,
 	}
@@ -479,6 +482,7 @@ func (options RunSnapshotOptions) loadRecipients(
 		snapshot.Recipients = []models.Recipient{
 			runqueue.EmailRecipient(options.Email),
 		}
+
 	case options.DeliveryVersion != "":
 		version, issues, err := manualDelivery(ctx, q, row, snapshot)
 		if err != nil {
@@ -806,6 +810,14 @@ func (s RunSnapshots) restore(
 		}
 	}
 
+	if err := bindSourceSample(
+		snapshot,
+		definition.Nodes,
+		authorID,
+	); err != nil {
+		return runqueue.PreparedRun{}, err
+	}
+
 	report := &models.Report{
 		ID:            snapshot.ReportID,
 		Name:          snapshot.ReportName,
@@ -826,7 +838,45 @@ func (s RunSnapshots) restore(
 		TelegramChat: snapshot.TelegramChat,
 		FileOnly:     snapshot.FileOnly,
 		PreviewNode:  snapshot.PreviewNode,
+		Sample:       snapshot.Sample,
 	}, nil
+}
+
+func bindSourceSample(
+	snapshot runqueue.Snapshot,
+	nodes []dsl.Node,
+	authorID uuid.UUID,
+) error {
+	sample := snapshot.Sample
+	if sample == nil {
+		return nil
+	}
+
+	if snapshot.PreviewNode == "" || len(nodes) != 1 ||
+		nodes[0].ID != snapshot.PreviewNode ||
+		sample.SessionID == uuid.Nil ||
+		sample.DraftID == uuid.Nil {
+		return runqueue.ErrInvalidSnapshot
+	}
+
+	data, err := json.Marshal([]any{
+		snapshot.ReportID,
+		snapshot.DraftID,
+		nodes[0],
+		snapshot.Connections,
+		snapshot.Secrets,
+		snapshot.Timezone,
+		snapshot.Period,
+		snapshot.Params,
+	})
+	if err != nil {
+		return err
+	}
+
+	sample.AccountID = authorID
+	sample.Fingerprint = sha256.Sum256(data)
+
+	return nil
 }
 
 // Load проверяет актуальную доступность и восстанавливает принятый снимок в транзакции claim.

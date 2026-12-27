@@ -1,0 +1,42 @@
+package service
+
+import (
+	"testing"
+
+	"prism/internal/dsl"
+
+	"github.com/stretchr/testify/require"
+)
+
+func TestSourceSampleModes(t *testing.T) {
+	for name, auto := range map[string]bool{
+		"src.jira": true, "src.grafana_alerts": true, "src.prometheus": true, "src.zabbix": true,
+		"src.postgres": false, "src.http": false, "src.appmetrica": false, "src.metabase": false,
+	} {
+		nodes := []dsl.Node{
+			{
+				Component:  name,
+				Properties: []byte(`{"query":"up","card_uuid":"open"}`),
+			},
+		}
+		require.Equal(t, auto, sampleAllowed(nodes, "auto"), name)
+		require.True(t, sampleAllowed(nodes, "manual"), name)
+		require.False(t, sampleAllowed(nodes, "unknown"), name)
+	}
+
+	for name, props := range map[string]string{
+		"src.jira":       `{"query":"foo","card_uuid":" "}`,
+		"src.prometheus": `{"query":" ","card_uuid":"foo"}`,
+	} {
+		nodes := []dsl.Node{{Component: name, Properties: []byte(props)}}
+		require.False(t, sampleAllowed(nodes, "auto"), name)
+	}
+
+	for _, name := range []string{"xf.sql", "qa.assert", "snk.report", "src.unknown"} {
+		require.False(
+			t,
+			sampleAllowed([]dsl.Node{{Component: name}}, "manual"),
+			name,
+		)
+	}
+}

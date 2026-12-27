@@ -5798,6 +5798,13 @@ paths:
         Выполняются целевой узел и его предки. JSON с первыми 100 строками
         каждой таблицы и HTML для snk.report доступен автору в течение часа
         после завершения. Рассылки нет.
+        Только для источника с scope branch можно передать вместе sample и
+        sample_draft_id. В режиме auto допустимы только Jira Search, Grafana
+        Alerts, Prometheus и операции Zabbix *.get. Для остальных источников
+        требуется явный manual. В памяти сервера остаются до 500 строк на
+        источник на 5 минут в пределах 64 МиБ на процесс. При нехватке места
+        запуск завершается с sample_memory_limit. Смена режима, черновика или
+        сеанса при повторе выборки с тем же ключом возвращает 409.
       security:
         - cookieAuth: []
           csrfToken: []
@@ -5817,6 +5824,8 @@ paths:
               properties:
                 mode: {const: preview}
                 scope: {type: string, const: branch}
+                sample: {type: string, enum: [auto, manual]}
+                sample_draft_id: {type: string, format: uuid, description: Идентификатор экземпляра редактора}
                 dsl:
                   $ref: "#/components/schemas/ReportInput/properties/dsl"
                 node_id: {type: string, minLength: 1}
@@ -7472,6 +7481,14 @@ components:
       description: Результат предпросмотра узла. Доступен автору в течение часа.
       required: [tables]
       properties:
+        sample:
+          type: object
+          description: Временная выборка источника в памяти сервера
+          required: [row_count, truncated, expires_at]
+          properties:
+            row_count: {type: integer, minimum: 0, maximum: 500, description: Число сохранённых строк}
+            truncated: {type: boolean, description: Получено больше строк чем сохранено}
+            expires_at: {type: string, format: date-time}
         tables:
           type: array
           items:

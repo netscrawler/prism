@@ -29,6 +29,7 @@ var (
 
 // RunRequest описывает выбор пользователя до чтения текущего отчёта.
 type RunRequest struct {
+	Sample           *SourceSample              `json:"sample,omitempty"`
 	RecipientVersion string                     `json:"recipient_version,omitempty"`
 	DeliveryVersion  string                     `json:"delivery_version,omitempty"`
 	DraftID          uuid.UUID                  `json:"draft_id,omitzero"`

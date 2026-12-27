@@ -27,6 +27,7 @@ func (o *Orchestrator) preview(
 	snapshot := *prepared.Graph
 
 	snapshot.RunID = run.ID
+	snapshot.SampleSource = prepared.Sample != nil
 
 	result, err := o.previewer.Preview(ctx, snapshot, prepared.PreviewNode)
 
@@ -43,7 +44,24 @@ func (o *Orchestrator) preview(
 		return
 	}
 
-	data, err := json.Marshal(result)
+	artifact := struct {
+		pipeline.PreviewResult
+
+		Sample *sampleInfo `json:"sample,omitempty"`
+	}{PreviewResult: result}
+	if prepared.Sample != nil {
+		if result.Source == nil {
+			return
+		}
+
+		artifact.Sample = &sampleInfo{
+			RowCount:  len(result.Source.Rows),
+			Truncated: len(result.Source.Rows) < result.Source.RowCount,
+			ExpiresAt: time.Now().Add(sampleLifetime),
+		}
+	}
+
+	data, err := json.Marshal(artifact)
 	if err != nil {
 		return
 	}
@@ -56,6 +74,22 @@ func (o *Orchestrator) preview(
 
 	if err := guard.Check(ctx); err != nil {
 		return
+	}
+
+	var key sampleKey
+
+	if prepared.Sample != nil {
+		rows, encodeErr := json.Marshal(result.Source)
+		if encodeErr != nil {
+			return
+		}
+
+		key = sampleKey{run.ID, *prepared.Sample}
+		if !o.samples.store(key, rows, artifact.Sample.ExpiresAt) {
+			run.ErrorCode, run.Error = "sample_memory_limit", "Недостаточно памяти для выборки источника."
+
+			return
+		}
 	}
 
 	// A stable ID lets the download endpoint recognize expiry after file cleanup.
@@ -75,6 +109,10 @@ func (o *Orchestrator) preview(
 		[]pipeline.Artifact{file},
 		time.Now().Add(runqueue.PreviewRetention),
 	); err != nil {
+		if prepared.Sample != nil {
+			o.samples.remove(key)
+		}
+
 		failArtifactPublication(run, err)
 
 		return

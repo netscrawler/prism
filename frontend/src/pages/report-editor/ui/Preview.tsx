@@ -7,7 +7,7 @@ import {
   Play,
   TriangleAlert,
 } from 'lucide-react';
-import { useRef, useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import dialogStyles from '../../../shared/ui/ReportReview.module.css';
 import { nodeOutcome } from '../../../entities/run';
 import { useSession } from '../../../entities/session';
@@ -160,6 +160,26 @@ export function Preview({ preview, tables, inputs, issues }: Props) {
   );
 }
 
+function SampleStatus({ sample }: { sample: NonNullable<PreviewArtifact['sample']> }) {
+  const [expired, setExpired] = useState(false);
+  useLayoutEffect(() => {
+    const remaining = Date.parse(sample.expires_at) - Date.now();
+    setExpired(remaining <= 0);
+    if (remaining <= 0) return;
+    const timer = setTimeout(() => setExpired(true), remaining);
+    return () => clearTimeout(timer);
+  }, [sample.expires_at]);
+  return expired ? (
+    ' · Срок выборки истёк'
+  ) : (
+    <>
+      {' '}
+      · Выборка для обработки · строк — {sample.row_count}
+      {sample.truncated && ' · усечена'}
+    </>
+  );
+}
+
 function Tables({ artifact, fields }: { artifact: PreviewArtifact; fields: boolean }) {
   if (!artifact.tables.length) return <p>Нет таблиц</p>;
   return artifact.tables.map(({ name, columns, rows, row_count }) => (
@@ -167,6 +187,7 @@ function Tables({ artifact, fields }: { artifact: PreviewArtifact; fields: boole
       <caption>
         {name} ·{' '}
         {rows.length ? 'Первые ' + rows.length + ' из ' + row_count : 'Нет строк · ' + row_count}
+        {artifact.sample && <SampleStatus sample={artifact.sample} />}
       </caption>
       <thead>
         <tr>

@@ -230,3 +230,48 @@ func TestPreviewTrustsOnlyChartScripts(t *testing.T) {
 		)
 	}
 }
+
+func TestSourceSample(t *testing.T) {
+	t.Parallel()
+
+	for _, count := range []int{0, 1, 500, 501} {
+		data := numbered(0)
+
+		data.Rows = make([][]any, count)
+
+		for i := range data.Rows {
+			data.Rows[i] = []any{int64(9007199254740993)}
+		}
+
+		if count > 1 {
+			data.Rows[1][0] = nil
+		}
+
+		r := runner(t, pipeline.Config{}, map[string]collector.SourceFetcher{
+			"src.http": fakeSource(
+				func(context.Context, collector.SourceRequest) (*table.Table, error) { return data, nil },
+			),
+		})
+		snap := pipeline.Snapshot{
+			SampleSource: true,
+			DSL: dsl.Report{
+				Nodes: []dsl.Node{httpSource("orders", "")},
+			},
+		}
+		got, err := r.Preview(t.Context(), snap, "orders")
+		require.NoError(t, err)
+		require.NotNil(t, got.Source)
+		require.Equal(t, data.Columns, got.Source.Columns)
+		require.Equal(t, count, got.Source.RowCount)
+		require.Equal(t, data.Rows[:min(count, 500)], got.Source.Rows)
+		require.Len(t, got.Tables[0].Rows, min(count, 100))
+
+		raw, err := json.Marshal(got)
+		require.NoError(t, err)
+
+		assertVisible := map[string]json.RawMessage{}
+		require.NoError(t, json.Unmarshal(raw, &assertVisible))
+		require.Len(t, assertVisible, 1)
+		require.Contains(t, assertVisible, "tables")
+	}
+}

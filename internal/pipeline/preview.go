@@ -12,11 +12,13 @@ import (
 )
 
 const (
-	previewRowLimit = 100
+	previewRowLimit   = 100
+	sourceSampleLimit = 500
 )
 
 // PreviewResult содержит образцы таблиц узла и HTML для выхода отчёта.
 type PreviewResult struct {
+	Source       *TablePreview             `json:"-"`
 	Telemetry    []models.RunNodeTelemetry `json:"-"`
 	Tables       []TablePreview            `json:"tables"`
 	HTML         string                    `json:"html,omitempty"`
@@ -61,12 +63,20 @@ func (r *Runner) Preview(
 
 			data := tables[name]
 
-			result.Tables = append(result.Tables, TablePreview{
+			preview := TablePreview{
 				Name:     name,
 				Columns:  data.Columns,
 				RowCount: len(data.Rows),
-				Rows:     slices.Clone(previewRows(data.Rows)),
-			})
+				Rows:     slices.Clone(previewRows(data.Rows, previewRowLimit)),
+			}
+
+			result.Tables = append(result.Tables, preview)
+
+			if snap.SampleSource {
+				preview.Rows = previewRows(data.Rows, sourceSampleLimit)
+
+				result.Source = &preview
+			}
 		}
 	}
 
@@ -80,10 +90,10 @@ func (r *Runner) Preview(
 	return result, nil
 }
 
-func previewRows(rows [][]any) [][]any {
+func previewRows(rows [][]any, limit int) [][]any {
 	if rows == nil {
 		return [][]any{}
 	}
 
-	return rows[:min(len(rows), previewRowLimit)]
+	return rows[:min(len(rows), limit)]
 }

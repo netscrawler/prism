@@ -56,8 +56,16 @@ export function Editor({
 }) {
   const { version } = useSessionState();
   const reportState = { fromCatalog: useLocation().state?.fromCatalog };
-  const { draft, dispatch, saveRequest, handledSaveRequest, view, setView, selectNode } =
-    useDraft();
+  const {
+    draft,
+    dispatch,
+    saveRequest,
+    handledSaveRequest,
+    view,
+    setView,
+    selectNode,
+    selectLayout,
+  } = useDraft();
   const [run, setRun] = useState<{
     base: Draft['base'];
     version: number;
@@ -516,6 +524,11 @@ export function Editor({
           action="Сбросить изменения"
           onCancel={() => setConfirm(undefined)}
           onConfirm={() => {
+            if (confirm === 'reset') {
+              preview.reset();
+              selectNode('');
+              selectLayout({ output: '' });
+            }
             dispatch(confirm === 'reset' ? { type: 'reset' } : { type: 'buffer', text });
             setConfirm(undefined);
             setProblem(undefined);
@@ -525,7 +538,7 @@ export function Editor({
           <p>
             В отчёте «{title}»{' '}
             {confirm === 'reset'
-              ? 'будут удалены все локальные правки и история.'
+              ? 'будут удалены все локальные правки и их история. Сохранённые версии останутся.'
               : 'останутся только применённые изменения.'}
           </p>
         </Confirm>

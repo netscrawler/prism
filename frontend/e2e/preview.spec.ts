@@ -555,3 +555,188 @@ for (const [condition, on_fail, state, expected] of [
     );
   });
 }
+
+test('@D07 автоматическая выборка ждёт параметр и читает источник один раз', async ({ page }) => {
+  const requests = await mock(page, {
+    tables: [
+      { name: 'events', columns: [{ name: 'n', type: 'integer' }], rows: [[1]], row_count: 501 },
+    ],
+    sample: { row_count: 500, truncated: true, expires_at: new Date(Date.now() + 300000) },
+  });
+  const a = {
+    id: 'a',
+    component: 'src.zabbix',
+    connection: 'monitor',
+    properties: { query: '{"method":"host.get"}' },
+  };
+  await open(page, {
+    nodes: [a, { ...a, id: 'b' }, { id: 'unfinished', component: 'src.http' }],
+    uses_period: false,
+    parameters: [{ name: 'price', title: 'Цена', required: true, type: 'integer' }],
+  });
+  await button(page, 'Параметры').click();
+  await expect(button(page, 'Предпросмотр узла')).toBeDisabled();
+  expect(requests).toHaveLength(0);
+  const sent = page.waitForRequest('**/api/v1/runs/preview');
+  await page.getByLabel('Цена').fill('42');
+  expect((await sent).postDataJSON()).toMatchObject({
+    sample: 'auto',
+    sample_draft_id: expect.stringMatching(/^[\da-f-]{36}$/),
+    node_id: 'a',
+    params: { price: 42 },
+  });
+  await button(page, 'Результат').click();
+  await expect(page.getByText(/Выборка.*500.*усечена/)).toBeVisible();
+  await button(page, 'Сдвинуть вправо').click();
+  await button(page, 'Свойства').click();
+  await button(page, 'Схема').click();
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await page.emulateMedia({ colorScheme: 'light' });
+  await expect(page.getByRole('cell')).toHaveText('1');
+  expect(requests).toHaveLength(1);
+  await page.route(
+    /\/api\/v1\/runs\/[0-9a-f-]+$/,
+    (route) =>
+      route.fulfill({
+        json: {
+          id: route.request().url().split('/').pop(),
+          mode: 'preview',
+          type: 'preview',
+          state: 'failed',
+          created_at: new Date(),
+          nodes: [],
+          deliveries: [],
+          artifacts: [],
+          error: { code: 'sample_memory_limit' },
+        },
+      }),
+    { times: 1 },
+  );
+  await button(page, 'Выбрать b').click();
+  await expect(page.getByRole('alert')).toContainText('Недостаточно памяти для выборки');
+  await button(page, 'Выбрать a').click();
+  await expect(page.getByRole('cell')).toHaveText('1');
+  expect(requests).toHaveLength(2);
+});
+
+test('@D07 полный сброс прекращает ожидание пробы несохранённого qa.assert', async ({ page }) => {
+  const source = { id: 'a', component: 'src.http' };
+  const check = {
+    id: 'qa_assert',
+    component: 'qa.assert',
+    inputs: ['a'],
+    properties: { sql: 'SELECT true AS ok' },
+  };
+  const requests = await mock(
+    page,
+    { tables: [] },
+    { node_id: 'qa_assert', component: 'qa.assert', state: 'succeeded', duration_ms: 1 },
+  );
+  await open(page, { nodes: [source], uses_period: false });
+  await button(page, 'JSON').click();
+  const field = page.getByLabel('JSON отчёта');
+  await field.fill(
+    JSON.stringify({ ...JSON.parse(await field.inputValue()), nodes: [source, check] }),
+  );
+  await button(page, 'Применить').click();
+  await button(page, 'Схема').click();
+  await button(page, 'Выбрать qa_assert').click();
+  const run = button(page, 'Предпросмотр узла');
+  await run.click();
+  await expect(page.getByText('Условие выполнено.')).toBeVisible();
+  const reset = button(page, 'Сбросить изменения отчёта');
+  await reset.click();
+  await page.keyboard.press('Escape');
+  await expect(page.getByText('Условие выполнено.')).toBeVisible();
+  let release!: () => void;
+  const wait = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route('**/api/v1/runs/preview', async (route) => {
+    await wait;
+    await route.fallback();
+  });
+  await run.click();
+  await expect(run).toBeDisabled();
+  await reset.click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByText('Сбросить изменения', { exact: true }).click();
+  release();
+  await expect(page.getByText(/Последнее выполнение/)).toHaveCount(0);
+  await expect(page.getByText(/qa_assert/)).toHaveCount(0);
+  await expect(button(page, 'Отменить')).toBeDisabled();
+  expect(requests).toHaveLength(2);
+});
+
+test('@D07 смена выхода во время чтения отбрасывает запоздалый результат', async ({ page }) => {
+  const table = {
+    name: 'fresh',
+    columns: [{ name: 'event', type: 'string' }],
+    rows: [['current']],
+    row_count: 1,
+  };
+  const requests = await mock(page, { tables: [table] });
+  let release!: () => void;
+  const wait = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route(
+    '**/artifacts/*',
+    async (route) => {
+      await wait;
+      await route.fulfill({ json: { tables: [{ ...table, name: 'a', rows: [['obsolete']] }] } });
+    },
+    { times: 1 },
+  );
+  const first = page.waitForRequest('**/artifacts/*');
+  await open(page, {
+    uses_period: false,
+    nodes: [
+      {
+        id: 'a',
+        component: 'src.zabbix',
+        connection: 'monitor',
+        properties: { query: '{"method":"host.get"}' },
+      },
+    ],
+  });
+  await first;
+  await page.getByLabel('Выходная таблица').fill('fresh');
+  const second = page.waitForRequest('**/api/v1/runs/preview');
+  release();
+  expect((await second).postDataJSON().dsl.nodes[0].output).toBe('fresh');
+  await expect(page.getByRole('cell')).toHaveText('current');
+  await expect(page.getByText('obsolete')).toHaveCount(0);
+  expect(requests).toHaveLength(2);
+});
+
+test('@D07 проверка сеанса до 202 не дублирует отправку', async ({ page }) => {
+  const requests = await mock(page, { tables: [] });
+  let release!: () => void;
+  const wait = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route('**/api/v1/runs/preview', async (route) => {
+    await wait;
+    await route.fallback();
+  });
+  const first = page.waitForRequest('**/api/v1/runs/preview');
+  await open(page, {
+    uses_period: false,
+    nodes: [
+      {
+        id: 'a',
+        component: 'src.zabbix',
+        connection: 'monitor',
+        properties: { query: '{"method":"host.get"}' },
+      },
+    ],
+  });
+  await first;
+  const session = page.waitForResponse('**/api/v1/auth/me');
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await session;
+  release();
+  await expect(page.getByText(/Результат отправки неизвестен/)).toBeVisible();
+  expect(requests).toHaveLength(1);
+});

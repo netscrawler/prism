@@ -58,6 +58,23 @@ func (h *RunsHandler) Preview(maxBody int64) http.HandlerFunc {
 			PreviewNode: body.NodeID,
 			Params:      body.Params.Value(),
 		}
+		if body.Sample.IsSet() || body.SampleDraftID.IsSet() {
+			mode := body.Sample.Value()
+			if request.Scope != "branch" ||
+				(mode != "auto" && mode != "manual") ||
+				body.SampleDraftID.Value() == uuid.Nil {
+				httplib.NewHTTPError(http.StatusBadRequest, "bad_request", "Expected branch, sample auto or manual and sample_draft_id").
+					WriteCtx(w, r)
+
+				return
+			}
+
+			request.Sample = &runqueue.SourceSample{
+				Mode:    mode,
+				DraftID: body.SampleDraftID.Value(),
+			}
+		}
+
 		if body.Period.IsSet() {
 			request.Period = body.Period.Value().Request()
 		}

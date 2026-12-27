@@ -35,8 +35,10 @@ type Period struct {
 
 // Snapshot содержит принятые данные запуска. Вызывающая сторона передаёт неизменяемые значения.
 type Snapshot struct {
-	RunID uuid.UUID
-	DSL   dsl.Report
+	// SampleSource запрашивает отдельную выборку для обработки в редакторе.
+	SampleSource bool
+	RunID        uuid.UUID
+	DSL          dsl.Report
 	// Draft добавляет HTML для просмотра без публикации.
 	Draft bool
 	// PublicFormats ограничивает рендеринг публичного запроса после общей проверки графа.

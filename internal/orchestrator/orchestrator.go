@@ -63,6 +63,7 @@ type Orchestrator struct {
 	// gen генерирует данные и файлы отчётов.
 	gen       reportGenerator
 	previewer *generator.Generator
+	samples   sourceSamples
 
 	// snd доставляет готовые отчёты.
 	snd MessageSender

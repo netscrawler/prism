@@ -129,6 +129,7 @@ func TestPostgresPreviewAdmissionAndArtifact(t *testing.T) {
 		accepted,
 		"target",
 	)
+	require.Nil(t, preview.Sample)
 	require.Len(t, preview.Tables, 3)
 	require.Contains(t, preview.Tables[2].Rows, []any{"explicit-value"})
 }
@@ -160,6 +161,16 @@ func newPreviewWithDSN(
 	return fixture, snapshots
 }
 
+type previewArtifact struct {
+	pipeline.PreviewResult
+
+	Sample *struct {
+		RowCount  int       `json:"row_count"`
+		Truncated bool      `json:"truncated"`
+		ExpiresAt time.Time `json:"expires_at"`
+	} `json:"sample"`
+}
+
 func checkPreviewArtifact(
 	t *testing.T,
 	fixture *webRunFixture,
@@ -167,7 +178,7 @@ func checkPreviewArtifact(
 	owner, other string,
 	accepted *httptest.ResponseRecorder,
 	target string,
-) pipeline.PreviewResult {
+) previewArtifact {
 	t.Helper()
 
 	runID := acceptedRunID(t, accepted)
@@ -210,7 +221,7 @@ func checkPreviewArtifact(
 		result.Header().Get(httplib.ContentType),
 	)
 
-	var preview pipeline.PreviewResult
+	var preview previewArtifact
 
 	require.NoError(t, json.Unmarshal(result.Body.Bytes(), &preview))
 	require.Contains(t, result.Body.String(), "source-row")
@@ -360,6 +371,18 @@ func previewTestSnapshots(
 	)
 	require.NoError(t, err)
 
+	_, err = connections.Insert(
+		ctx,
+		connection.Grafana,
+		"alerts",
+		connection.GrafanaConfig{
+			URL:   "https://example.test",
+			Token: previewTestToken,
+		},
+		actor,
+	)
+	require.NoError(t, err)
+
 	_, err = pool.Exec(
 		ctx,
 		"update source_access set everyone_mask=2 where owner_id=$1",
@@ -400,8 +423,9 @@ func startPreviewWithSource(
 	graph, err := pipeline.New(
 		pipeline.Config{Workdir: t.TempDir(), Log: log},
 		map[string]collector.SourceFetcher{
-			"src.postgres": pg,
-			"src.http":     previewSource{value: previewTestToken},
+			"src.grafana_alerts": previewSource{value: previewTestToken},
+			"src.postgres":       pg,
+			"src.http":           previewSource{value: previewTestToken},
 		},
 	)
 	require.NoError(t, err)
@@ -819,4 +843,83 @@ func TestPreviewNodeOutcomes(t *testing.T) {
 			t.Fatalf("Нет результата узла %s", id)
 		})
 	}
+}
+
+func TestPostgresSourceSample(t *testing.T) {
+	fixture, snapshots := newPreviewFixture(t)
+	_, owner := fixture.account(t, auth.RoleEditor)
+	_, other := fixture.account(t, auth.RoleAdmin)
+	_, viewer := fixture.account(t, auth.RoleViewer)
+
+	const (
+		key    = "source-sample-key"
+		draft  = "31284a41-86fb-47d7-afcd-d7192bfb88c3"
+		sample = `"sample":"auto","sample_draft_id":"` + draft + `",`
+		source = `{"id":"alerts","component":"src.grafana_alerts","connection":"alerts","properties":{"query":"rules"}}`
+		body   = `{"mode":"preview","scope":"branch",` + sample + `"node_id":"alerts","dsl":{"schema_version":2,"nodes":[` + source + `]}}`
+	)
+
+	post := func(token, input string, status int) *httptest.ResponseRecorder {
+		t.Helper()
+
+		response := postTestPreview(fixture, token, key, input)
+		require.Equal(t, status, response.Code, response.Body.String())
+
+		return response
+	}
+	post(viewer, body, http.StatusForbidden)
+
+	for _, change := range []string{`"sample":"auto",`, `"sample_draft_id":"` + draft + `",`, strings.Replace(sample, "auto", "unknown", 1)} {
+		post(
+			owner,
+			strings.Replace(body, sample, change, 1),
+			http.StatusBadRequest,
+		)
+	}
+
+	post(
+		owner,
+		strings.Replace(body, `"scope":"branch",`, "", 1),
+		http.StatusBadRequest,
+	)
+
+	for _, invalid := range []string{
+		`{"id":"alerts","component":"src.postgres","connection":"pg","properties":{"query":"SELECT 1"}}`,
+		`{"id":"alerts","component":"src.zabbix","connection":"zbx","properties":{"query":"{\"method\":\"item.delete\"}"}}`,
+		strings.Replace(source, `"query":"rules"`, "", 1),
+	} {
+		post(
+			owner,
+			strings.Replace(body, source, invalid, 1),
+			http.StatusUnprocessableEntity,
+		)
+	}
+
+	accepted := post(owner, body, http.StatusAccepted)
+	replay := post(owner, body, http.StatusAccepted)
+	require.Equal(t, acceptedRunID(t, accepted), acceptedRunID(t, replay))
+
+	for _, changed := range []string{strings.Replace(body, "auto", "manual", 1), strings.Replace(body, draft, uuid.NewString(), 1)} {
+		conflict := post(owner, changed, http.StatusConflict)
+		require.Contains(t, conflict.Body.String(), "idempotency_conflict")
+	}
+
+	result := checkPreviewArtifact(
+		t,
+		fixture,
+		snapshots,
+		owner,
+		other,
+		accepted,
+		"alerts",
+	)
+	require.NotNil(t, result.Sample)
+	require.Equal(t, 3, result.Sample.RowCount)
+	require.False(t, result.Sample.Truncated)
+	require.WithinDuration(
+		t,
+		time.Now().Add(5*time.Minute),
+		result.Sample.ExpiresAt,
+		10*time.Second,
+	)
 }
