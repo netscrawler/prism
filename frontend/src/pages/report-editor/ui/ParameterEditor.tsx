@@ -1,3 +1,4 @@
+import { orderActions, removeAction } from './listActions';
 import { findNodeAtLocation as at, type JSONPath, type Node } from 'jsonc-parser';
 import { kinds, parameters, value } from '../model/parameters';
 import type { GraphNode } from '../model/graph';
@@ -16,7 +17,7 @@ export function ParameterEditor({ text, nodes, onCommit }: Props) {
       {model.items.map((item, index) => (
         <Declaration key={index} {...{ model, item, index, nodes, onCommit }} />
       ))}
-      <button type="button" onClick={() => onCommit(model.add())}>
+      <button id="add-parameters" type="button" onClick={() => onCommit(model.add())}>
         Добавить параметр
       </button>
     </>
@@ -67,6 +68,9 @@ function Declaration({ model, item, index, nodes, onCommit }: RowProps) {
       </label>
     );
   }
+  const order = orderActions('parameters', index, model.items.length, (delta) =>
+    onCommit(model.move(index, index + delta)),
+  );
   const source = at(item, ['options_from']);
   const initial = type === 'boolean' ? false : type === 'integer' || type === 'number' ? 0 : '';
   return (
@@ -198,21 +202,18 @@ function Declaration({ model, item, index, nodes, onCommit }: RowProps) {
         </p>
       ))}
       <div className={styles.row}>
-        <button
-          type="button"
-          disabled={!index}
-          onClick={() => onCommit(model.move(index, index - 1))}
-        >
+        <button type="button" {...order.up}>
           Переместить вверх
         </button>
-        <button
-          type="button"
-          disabled={index === model.items.length - 1}
-          onClick={() => onCommit(model.move(index, index + 1))}
-        >
+        <button type="button" {...order.down}>
           Переместить вниз
         </button>
-        <button type="button" onClick={() => onCommit(model.remove(index))}>
+        <button
+          type="button"
+          {...removeAction('parameters', index, model.items.length, () =>
+            onCommit(model.remove(index)),
+          )}
+        >
           Удалить параметр {name || index + 1}
         </button>
       </div>
@@ -238,7 +239,8 @@ function Source({
   const table = value(source, ['table']);
   const choices = nodes.filter((n) => n.tables.length);
   const tables = choices.find((n) => n.id === id)?.tables ?? [];
-  const columns = model.columns(id, table || (tables.length === 1 ? tables[0]! : ''));
+  const selected = table || (tables.length === 1 ? tables[0]! : '');
+  const columns = tables.includes(selected) ? model.columns(id, selected) : [];
   const list = 'parameter-columns-' + index;
   return (
     <div className={styles.row}>

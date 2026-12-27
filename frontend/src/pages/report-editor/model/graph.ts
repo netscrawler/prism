@@ -59,11 +59,13 @@ export function graph(text: string, catalog: EditorComponent[]) {
   function changeId(id: string, next?: string) {
     const target = find(id);
     if (next === id) return text;
-    if (
-      next !== undefined &&
-      (!validNodeId.test(next) || reserved.has(next) || (positions && at(positions, [next])))
-    )
-      throw new Error('Нужен уникальный ID из 1–64 символов a–z, 0–9 или _.');
+    if (next !== undefined) {
+      if (!validNodeId.test(next))
+        throw new Error('Для ID используйте от 1 до 64 символов a–z, 0–9 или _.');
+      if (byId.has(next)) throw new Error(`Узел ${next} уже существует`);
+      if (reserved.has(next) || (positions && at(positions, [next])))
+        throw new Error('Этот ID уже используется в ссылках или расположении узлов.');
+    }
     const edits: Edit[] = [];
     items.forEach((item, i) => {
       const node = nodes[i]!;

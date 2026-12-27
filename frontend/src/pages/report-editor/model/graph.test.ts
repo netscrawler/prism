@@ -47,11 +47,24 @@ it('показывает ошибки загруженного графа и п�
   expect(model.issues.join()).toContain('snk.report');
 });
 
+it('не предлагает неоднозначные таблицы Lua и блокирует соединение через порт', () => {
+  const lua = {
+    id: 'lua',
+    component: 'xf.lua',
+    inputs: ['a'],
+    properties: { outputs: [{ name: 'summary' }, { name: 'summary' }] },
+  };
+  const model = read([a, lua, sql, sink]);
+  expect(model.issues.join()).toContain('summary');
+  expect(model.nodes[1]?.tables).toEqual([]);
+  expect(() => model.inputs('sql', ['lua'])).toThrow(/summary/);
+});
+
 it('блокирует неоднозначную правку', () => {
   expect(() => read([a, a])).toThrow(/ID/);
   expect(() => read([{ ...sql, inputs: [1] }])).toThrow(/inputs/);
   expect(() => read([a], { 'x-ui': { graph: [] } })).toThrow(/graph/);
-  expect(() => read([a, sql]).rename('a', 'sql')).toThrow(/ID/);
+  expect(() => read([a, sql]).rename('a', 'sql')).toThrow('Узел sql уже существует');
   expect(() => read([a]).rename('a', 'A')).toThrow(/ID/);
 });
 

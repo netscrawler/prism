@@ -344,7 +344,7 @@ export function Table(props: BlockProps) {
           </details>
         );
       })}
-      <button name="columns" onClick={() => add('columns', { field: '' })}>
+      <button id="add-columns" name="columns" onClick={() => add('columns', { field: '' })}>
         Добавить столбец
       </button>
       <h3>Строки и итоги</h3>
@@ -366,7 +366,7 @@ export function Table(props: BlockProps) {
           </label>
         </fieldset>
       ))}
-      <button name="sort" onClick={() => add('sort', { field: '' })}>
+      <button id="add-sort" name="sort" onClick={() => add('sort', { field: '' })}>
         Добавить сортировку
       </button>
       <label>
@@ -460,7 +460,11 @@ export function Table(props: BlockProps) {
         );
       })}
       <div className={styles.bar}>
-        <button name="conditional" onClick={() => add('conditional', { target: 'row', when: '' })}>
+        <button
+          id="add-conditional"
+          name="conditional"
+          onClick={() => add('conditional', { target: 'row', when: '' })}
+        >
           Добавить правило
         </button>
         <button

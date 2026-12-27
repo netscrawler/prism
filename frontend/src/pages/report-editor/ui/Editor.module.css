@@ -314,3 +314,11 @@
   outline: 2px solid var(--bad);
   outline-offset: 2px;
 }
+.orderStatus {
+  position: absolute;
+  clip-path: inset(50%);
+}
+.editor button[aria-disabled='true']:not(:focus-visible) {
+  opacity: 0.48;
+  cursor: default;
+}

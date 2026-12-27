@@ -1,6 +1,13 @@
 import { unchangedIssues } from './reportIssues';
 import { useLayoutEffect, useRef, useState } from 'react';
-import { inspect, useDraft, type Draft } from '../../../entities/report-draft';
+import {
+  atPointer,
+  inspect,
+  luaOutputConflict,
+  parseSource,
+  useDraft,
+  type Draft,
+} from '../../../entities/report-draft';
 import { useSessionState } from '../../../entities/session';
 import { validate } from '../api/validate';
 import { write } from '../api/write';
@@ -10,7 +17,7 @@ import { apiError } from '../../../shared/api';
 type CheckResult = {
   snapshot: Draft;
   late: boolean;
-  failure: Awaited<ReturnType<typeof validate>>;
+  failure: Pick<ReturnType<typeof apiError>, 'message' | 'fields' | 'truncated'> | null;
 };
 
 function remainingErrors(result: CheckResult, draft: Draft) {
@@ -47,6 +54,20 @@ export function useSave(draft: Draft | null, version: number) {
     const { base, text } = snapshot;
     clearFailure('/api/v1/reports' + (base.id ? '/' + base.id : ''));
     clearFailure('/api/v1/reports' + (base.id ? '/' + base.id : '') + '/validate');
+    const nodes = atPointer(parseSource(text), '/nodes')?.children ?? [];
+    const fields = nodes.map(luaOutputConflict).filter((field) => field !== undefined);
+    if (fields.length) {
+      setResult({
+        snapshot,
+        late: false,
+        failure: {
+          message: 'Исправьте имена выходных таблиц.',
+          fields: fields.slice(0, 100),
+          truncated: fields.length > 100,
+        },
+      });
+      return;
+    }
     const controller = new AbortController();
     request.current = controller;
     setOperation(save ? 'save' : 'check');

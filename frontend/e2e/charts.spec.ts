@@ -350,3 +350,17 @@ test('@R21 нижний край графика следует за указат
   await button(page, 'Отменить').click();
   await expect(height).toHaveValue('');
 });
+
+test('@D06 № 115 перестановка серии и порога не передаёт фокус соседу', async ({ page }) => {
+  await open(page);
+  for (const [id, label, field, value] of [
+    ['combo', 'Серия', 'Поле серии', 'orders'],
+    ['gauge', 'Порог', 'До значения', '200'],
+  ] as const) {
+    await button(page, new RegExp('^Блок ' + id + ' ·')).click();
+    await button(page, label + ' 2 выше').press('Enter');
+    await expect(button(page, label + ' 1 выше')).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect(page.getByLabel(field, { exact: true }).first()).toHaveValue(value);
+  }
+});

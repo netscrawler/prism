@@ -1,3 +1,4 @@
+import { mockLuaAnalysis } from './lua-fixture';
 import { ownerRights } from './report-rights';
 import { expect, test, type Page } from '@playwright/test';
 import { contracts, schema } from './contracts';
@@ -674,4 +675,77 @@ test('@D04 № 111 изменённая схема задаёт пределы �
   await expect(page.locator('ol button')).toContainText(/от 2 до 60 минут/i);
   await expect(ttl).toHaveAccessibleDescription(/от 2 до 60 минут/i);
   await expect(page.locator('body')).not.toContainText('1 440 минут');
+});
+
+test('@D06 № 115 фокус и история после перестановки параметров', async ({ page }) => {
+  const parameters = ['region', 'limit'].map((name) => ({ name, type: 'string' }));
+  await open(page, { parameters });
+  const up = button(page, 'Переместить вверх');
+  const first = field(page, 'Имя параметра').first();
+  await up.last().press('Enter');
+  await expect(up.first()).toBeFocused();
+  await expect(page.getByRole('status').filter({ hasText: 'Позиция 1 из 2' })).toHaveCount(1);
+  await page.keyboard.press('Enter');
+  await expect(first).toHaveValue('limit');
+  await button(page, 'Отменить').click();
+  await expect(first).toHaveValue('region');
+  await button(page, 'Повторить').click();
+  await expect(first).toHaveValue('limit');
+  await button(page, 'Удалить параметр region').press('Enter');
+  await expect(button(page, 'Удалить параметр limit')).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(button(page, 'Добавить параметр')).toBeFocused();
+});
+
+test('@D06 № 115 входы и вложенные столбцы второй таблицы Lua', async ({ page }) => {
+  await mockLuaAnalysis({ page });
+  const columns = ['a', 'b'].map((name) => ({ name, type: 'integer' }));
+  await open(page, {
+    nodes: [
+      { id: 'a', component: 'src.http' },
+      { id: 'b', component: 'src.http' },
+      {
+        id: 'lua',
+        component: 'xf.lua',
+        inputs: ['a', 'b'],
+        properties: {
+          script: 'return {}',
+          outputs: [
+            { name: 'first', columns },
+            { name: 'second', columns },
+          ],
+        },
+      },
+    ],
+  });
+  await button(page, 'Схема').click();
+  await button(page, 'Выбрать lua').click();
+  const input = button(page, 'Поднять вход b');
+  await input.press('Enter');
+  await expect(input).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(input).toBeDisabled();
+  await button(page, 'Поднять столбец 2').last().press('Enter');
+  await expect(button(page, 'Поднять столбец 1').last()).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(field(page, 'Имя столбца').nth(2)).toHaveValue('b');
+  await button(page, 'Удалить столбец 2').last().press('Enter');
+  await expect(button(page, 'Удалить столбец 1').last()).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(button(page, 'Добавить столбец').last()).toBeFocused();
+});
+
+test('@D06 № 125 недоступная таблица вариантов не предлагает столбцы первого совпадения', async ({
+  page,
+}) => {
+  const outputs = ['first', 'second'].map((name) => ({
+    name: 'summary',
+    columns: [{ name, type: 'string' }],
+  }));
+  await open(page, {
+    nodes: [{ id: 'lua', component: 'xf.lua', properties: { script: 'return {}', outputs } }],
+    parameters: [{ ...parameter, options_from: { node: 'lua', table: 'summary', field: 'first' } }],
+  });
+  await expect(field(page, 'Поле')).toHaveValue('first');
+  await expect(page.locator('#parameter-columns-0 option')).toHaveCount(0);
 });

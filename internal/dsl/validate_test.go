@@ -277,6 +277,33 @@ func TestValidateUsesDeclaredLuaTables(t *testing.T) {
 	)
 }
 
+func TestValidateLuaOutputNames(t *testing.T) {
+	t.Parallel()
+
+	const lua = `{"id":"a","component":"xf.lua","inputs":["orders"],
+		"properties":{"script":"return {}", "outputs":[{"name":"summary"},{"name":"summary"}]}}`
+
+	for _, sink := range []string{sinkNode("orders", "orders"), sinkNode("a", "summary")} {
+		_, got := dsl.Validate(
+			reportDocument(sourceNode, sink, lua),
+			dsl.ValidationContext{},
+		)
+		require.Equal(
+			t,
+			[]string{"/nodes/2/properties/outputs/1/name table_name_conflict"},
+			fieldKeys(got.Fields),
+		)
+	}
+
+	fixed := strings.Replace(lua, "summary", "details", 1)
+	other := strings.Replace(fixed, `"id":"a"`, `"id":"b"`, 1)
+	_, got := dsl.Validate(
+		reportDocument(sourceNode, fixed, other, sinkNode("a", "summary")),
+		dsl.ValidationContext{},
+	)
+	require.True(t, got.Valid, got.Fields)
+}
+
 func TestValidateSortsAndLimitsErrors(t *testing.T) {
 	t.Parallel()
 

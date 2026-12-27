@@ -1,5 +1,5 @@
 import { findNodeAtLocation as at, type Node } from 'jsonc-parser';
-import { parseSource } from '../../../entities/report-draft';
+import { luaOutputConflict, parseSource } from '../../../entities/report-draft';
 import type { EditorComponent } from '../../../shared/api';
 
 export type GraphNode = {
@@ -9,6 +9,7 @@ export type GraphNode = {
   kind: string;
   inputs: string[];
   tables: string[];
+  outputConflict?: string;
   x: number;
   y: number;
   collapsed: boolean;
@@ -73,7 +74,7 @@ export function readGraph(text: string, catalog: EditorComponent[]) {
   const definitions = new Map(catalog.map((c) => [c.name, c]));
   const issues: string[] = [];
   const byId = new Map<string, GraphNode>();
-  const nodes = items.map((item, index) => {
+  const nodes = items.map<GraphNode>((item, index) => {
     if (item.type !== 'object') throw new Error('Исправьте массив nodes в JSON.');
     const id = string(item, 'id');
     if (!id || byId.has(id))
@@ -91,7 +92,9 @@ export function readGraph(text: string, catalog: EditorComponent[]) {
     const title = props && at(props, ['title']);
     let tables: string[] = [];
     if (def.outputs.count === 1) tables = [string(item, 'output') || id];
-    if (def.outputs.count === -1 && props) {
+    const outputConflict = luaOutputConflict(item, index)?.message;
+    if (outputConflict) issues.push(`${id}. ${outputConflict}`);
+    else if (def.outputs.count === -1 && props) {
       for (const output of field(props, 'outputs', 'array')?.children ?? []) {
         const name = string(output, 'name');
         if (name) tables.push(name);
@@ -105,6 +108,7 @@ export function readGraph(text: string, catalog: EditorComponent[]) {
       kind: def.kind,
       inputs,
       tables,
+      outputConflict,
       x: 0,
       y: 0,
       collapsed: false,
@@ -137,6 +141,7 @@ export function readGraph(text: string, catalog: EditorComponent[]) {
       if (!source) errors.push(`Узел «${id}» не найден.`);
       else if (id === node.id) errors.push('Нельзя соединить узел с самим собой.');
       else if (source.kind === 'sink') errors.push(`Выход «${id}» нельзя использовать как вход.`);
+      else if (source.outputConflict) errors.push(`${id}. ${source.outputConflict}`);
       else
         for (const table of source.tables) {
           const owner = owners.get(table);

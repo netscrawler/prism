@@ -237,6 +237,7 @@ export function Editor({
 
   return (
     <section className={styles.editor} aria-label="Редактор отчёта">
+      <span className={styles.orderStatus} id="order-status" role="status" />
       <header>
         <ReportActions>
           {!archived && (

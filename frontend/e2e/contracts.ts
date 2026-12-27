@@ -40,8 +40,8 @@ const properties: Record<string, object> = {
     script_name: string,
     outputs: array(
       object({
-        name: string,
         columns: array(object({ name: string, type: { enum: ['string', 'integer'] } })),
+        name: string,
       }),
     ),
   },

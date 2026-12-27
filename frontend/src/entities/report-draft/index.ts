@@ -7,6 +7,7 @@ export {
   formatJson,
   inspect,
   locate,
+  luaOutputConflict,
   parseSource,
   newBase,
   reducer,

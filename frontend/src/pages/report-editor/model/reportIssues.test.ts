@@ -3,6 +3,23 @@ import { unchangedIssues } from './reportIssues';
 
 vi.hoisted(() => vi.stubGlobal('location', new URL('https://cabinet.test/')));
 
+it('@D06 № 125 правка столбца сохраняет ошибку дубля, исправление первого имени снимает её', () => {
+  const snapshot = (name: string, column: string) =>
+    JSON.stringify({
+      nodes: [
+        {
+          id: 'lua',
+          component: 'xf.lua',
+          properties: { outputs: [{ name, columns: [{ name: column }] }, { name: 'summary' }] },
+        },
+      ],
+    });
+  const errors = [{ path: '/nodes/0/properties/outputs/1/name', code: 'duplicate_output_name' }];
+  const original = snapshot('summary', 'id');
+  expect(unchangedIssues(original, snapshot('summary', 'value'), errors)).toEqual(errors);
+  expect(unchangedIssues(original, snapshot('details', 'id'), errors)).toEqual([]);
+});
+
 it('@G01 № 053 при замене блока и исправлении источника сохраняется только независимая ошибка', () => {
   const text = (type: string, options: object) =>
     JSON.stringify({

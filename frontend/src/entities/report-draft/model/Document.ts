@@ -248,6 +248,24 @@ export function atPointer(root: Node, pointer: string, nearest = false) {
   return node;
 }
 
+export function luaOutputConflict(node: Node, index: number) {
+  if (findNodeAtLocation(node, ['component'])?.value !== 'xf.lua') return;
+  const outputs = findNodeAtLocation(node, ['properties', 'outputs']);
+  if (outputs?.type !== 'array') return;
+  const seen = new Set<string>();
+  for (const [i, output] of outputs.children!.entries()) {
+    const name = findNodeAtLocation(output, ['name'])?.value;
+    if (typeof name !== 'string' || !name) continue;
+    if (seen.has(name))
+      return {
+        path: `/nodes/${index}/properties/outputs/${i}/name`,
+        code: 'duplicate_output_name',
+        message: `Таблица ${i + 1}. Имя «${name}» уже занято в этом узле.`,
+      };
+    seen.add(name);
+  }
+}
+
 export function locate(text: string, pointer: string, nearest = false) {
   const node = atPointer(parseSource(text), pointer.replace(/^\/dsl(?=\/|$)/, ''), nearest);
   if (node) return { offset: node.offset, length: node.length };

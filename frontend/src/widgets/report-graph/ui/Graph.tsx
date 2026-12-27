@@ -2,18 +2,20 @@ import {
   applyNodeChanges,
   Background,
   Controls,
+  getViewportForBounds,
   Handle,
   MarkerType,
   Position,
   ReactFlow,
   useReactFlow,
+  useStore,
   type Node,
   type NodeProps,
   type XYPosition,
 } from '@xyflow/react';
 import '@xyflow/react/dist/base.css';
 import { Braces, Database, LayoutDashboard, ShieldCheck } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { GraphNode } from '../model/graph';
 import styles from './Graph.module.css';
 
@@ -93,11 +95,44 @@ function StepNode({ data: { node, relation }, selected, isConnectable }: NodePro
 const nodeTypes = { step: StepNode };
 const fit = { maxZoom: 1, padding: 0.08 };
 
-function Locate({ focus }: Pick<Props, 'focus'>) {
-  const { fitView } = useReactFlow();
+function Locate({ focus, selected }: Pick<Props, 'focus' | 'selected'>) {
+  const { fitView, getNodesBounds, getViewport, setViewport } = useReactFlow();
+  const width = useStore((state) => state.width);
+  const height = useStore((state) => state.height);
+  const edges = useStore((state) => state.edges);
+  const previous = useRef({ selected, edges, width, height });
+  const connection = useRef<string[]>([]);
   useEffect(() => {
     if (focus) void fitView({ ...fit, nodes: [focus] });
   }, [focus, fitView]);
+
+  useEffect(() => {
+    const before = previous.current;
+    previous.current = { selected, edges, width, height };
+    if (selected !== before.selected) {
+      connection.current = [];
+      return;
+    }
+    if (!selected || !width || !height) return;
+    if (before.edges !== edges) {
+      const known = new Set(before.edges.map((edge) => edge.source + ':' + edge.target));
+      const added = edges.find((edge) => !known.has(edge.source + ':' + edge.target));
+      if (added) connection.current = [added.source, added.target];
+      else if (edges.length < before.edges.length) connection.current = [];
+      else if (before.width === width && before.height === height) return;
+    }
+    const bounds = getNodesBounds([selected, ...connection.current]);
+    const { x, y, zoom } = getViewport();
+    const left = x + bounds.x * zoom;
+    const top = y + bounds.y * zoom;
+    if (
+      left < 0 ||
+      top < 0 ||
+      left + bounds.width * zoom > width ||
+      top + bounds.height * zoom > height
+    )
+      void setViewport(getViewportForBounds(bounds, width, height, 0.05, zoom, 0));
+  }, [selected, edges, width, height, getNodesBounds, getViewport, setViewport]);
   return null;
 }
 
@@ -170,7 +205,7 @@ export function Graph({ nodes, selected, readOnly, onSelect, onMove, onConnect, 
         'controls.fitView.ariaLabel': 'Вписать граф',
       }}
     >
-      <Locate focus={focus} />
+      <Locate focus={focus} selected={selected} />
       <Background gap={16} size={2} color="var(--griddot)" />
       <Controls showInteractive={false} orientation="horizontal" fitViewOptions={fit} />
     </ReactFlow>

@@ -226,3 +226,20 @@ test('@F24 CEL различает имя входа и переменную, п�
   await button(page, 'row["rate"]').click();
   await expect(page.getByRole('dialog').getByRole('textbox')).toHaveValue('row["rate"]');
 });
+
+test('@D06 № 115 перестановка столбца таблицы с клавиатуры', async ({ page }) => {
+  await open(page);
+  await button(page, /^Блок data ·/).click();
+  for (const name of ['region', 'amount']) {
+    await button(page, 'Добавить столбец').click();
+    await page.getByLabel('Поле столбца').last().fill(name);
+  }
+  await button(page, 'Столбец 2 выше').press('Enter');
+  await expect(button(page, 'Столбец 1 выше')).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(page.getByLabel('Поле столбца').first()).toHaveValue('amount');
+  await button(page, 'Удалить столбец 2').press('Enter');
+  await expect(button(page, 'Удалить столбец 1')).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(button(page, 'Добавить столбец')).toBeFocused();
+});

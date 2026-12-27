@@ -1,3 +1,4 @@
+import { orderActions, removeAction } from './listActions';
 import { useLocation } from 'react-router';
 import { useMediaQuery } from '@mantine/hooks';
 import {
@@ -153,7 +154,11 @@ function Workspace({
   const addLabel = adding ? 'К узлам' : 'Добавить';
   const [left, setLeft] = useState(true);
   const [failure, setFailure] = useState<{ text: string; message: string }>();
-  const [confirm, setConfirm] = useState<{ text: string; id: string; next?: string }>();
+  const [confirm, setConfirm] = useState<{
+    text: string;
+    id: string;
+    next?: { id: string; text: string };
+  }>();
   const properties = useRef<HTMLFieldSetElement>(null);
   const empty = useRef<HTMLDivElement>(null);
   const nodeTarget = target && 'id' in target ? target : undefined;
@@ -471,10 +476,20 @@ function Workspace({
                 </header>
                 <fieldset ref={properties} key={id} disabled={readOnly}>
                   <form
+                    data-error-anchor
                     onSubmit={(e) => {
                       e.preventDefault();
                       const next = String(new FormData(e.currentTarget).get('id'));
-                      if (next !== id) setConfirm({ text, id, next });
+                      if (next === id) return;
+                      try {
+                        setConfirm({ text, id, next: { id: next, text: model.rename(id, next) } });
+                      } catch (error) {
+                        revealField(
+                          properties.current,
+                          '/id',
+                          error instanceof Error ? error.message : 'Проверьте ID узла.',
+                        );
+                      }
                     }}
                   >
                     <label>
@@ -500,6 +515,7 @@ function Workspace({
                     <Order
                       index={nodes.indexOf(node)}
                       length={nodes.length}
+                      list="nodes"
                       label="узел"
                       change={(delta) => commit(() => model.reorder(id, delta))}
                     />
@@ -513,6 +529,7 @@ function Workspace({
                           <Order
                             index={i}
                             length={inputs.length}
+                            list="inputs"
                             label={'вход ' + input}
                             change={(delta) => {
                               const next = inputs.slice();
@@ -524,14 +541,14 @@ function Workspace({
                           <button
                             aria-label={'Удалить вход ' + input}
                             data-field={'/inputs/' + i}
-                            onClick={() =>
+                            {...removeAction('inputs', i, inputs.length, () =>
                               commit(() =>
                                 model.inputs(
                                   id,
                                   inputs.filter((_, index) => index !== i),
                                 ),
-                              )
-                            }
+                              ),
+                            )}
                           >
                             <Trash2 size={14} />
                           </button>
@@ -540,6 +557,7 @@ function Workspace({
                       {node.kind !== 'source' && (
                         <select
                           value=""
+                          id="add-inputs"
                           aria-label="Добавить вход"
                           data-field="/inputs"
                           onChange={(e) => connect(e.target.value, id)}
@@ -549,7 +567,11 @@ function Workspace({
                           </option>
                           {nodes
                             .filter(
-                              (n) => n.id !== id && n.kind !== 'sink' && !inputs.includes(n.id),
+                              (n) =>
+                                n.id !== id &&
+                                n.kind !== 'sink' &&
+                                !n.outputConflict &&
+                                !inputs.includes(n.id),
                             )
                             .map((n) => (
                               <option key={n.id} value={n.id}>
@@ -640,13 +662,13 @@ function Workspace({
           onConfirm={() => {
             setConfirm(undefined);
             const next = pending.next;
-            if (next) commit(() => model.rename(id, next), next);
+            if (next) commit(() => next.text, next.id);
             else commit(() => model.remove(id));
           }}
         >
           {pending.next && (
             <p>
-              Новый ID — {pending.next}. Проверьте SQL, Lua и CEL вручную. Код останется без
+              Новый ID — {pending.next.id}. Проверьте SQL, Lua и CEL вручную. Код останется без
               изменений.
             </p>
           )}
@@ -665,6 +687,7 @@ const directions = [
   ['вправо', ArrowRight, 16, 0],
 ] as const;
 function Order({
+  list,
   index,
   length,
   label,
@@ -673,18 +696,16 @@ function Order({
   index: number;
   length: number;
   label: string;
+  list: string;
   change: (delta: number) => void;
 }) {
+  const order = orderActions(list, index, length, change);
   return (
     <span className={styles.order}>
-      <button aria-label={'Поднять ' + label} disabled={!index} onClick={() => change(-1)}>
+      <button aria-label={'Поднять ' + label} {...order.up}>
         <ArrowUp size={14} />
       </button>
-      <button
-        aria-label={'Опустить ' + label}
-        disabled={index === length - 1}
-        onClick={() => change(1)}
-      >
+      <button aria-label={'Опустить ' + label} {...order.down}>
         <ArrowDown size={14} />
       </button>
     </span>

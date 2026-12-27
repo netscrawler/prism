@@ -546,3 +546,31 @@ test('@B04 личная Grafana и использование без просм�
   await expect(page.getByLabel('Подключение', { exact: true })).toHaveValue(item.name);
   await expect(button(page, 'Выбрать src_grafana_alerts')).toBeVisible();
 });
+
+test('@D06 № 122 проверка ID до подтверждения замены ссылок', async ({ page }) => {
+  await open(page, { nodes: [{ id: 'data', component: 'src.http' }] });
+  await button(page, 'Выбрать data').click();
+  await button(page, 'Дублировать').click();
+  const id = page.getByLabel('ID узла', { exact: true });
+  const dialog = page.getByRole('dialog');
+  await id.fill('Data');
+  await id.press('Enter');
+  await expect(dialog).toHaveCount(0);
+  await id.fill('data');
+  await button(page, 'Переименовать').click();
+  await expect(dialog).toHaveCount(0);
+  await expect(id).toBeFocused();
+  await id.press('Enter');
+  await expect(page.getByText('Узел data уже существует', { exact: true })).toHaveCount(1);
+  await expect(id).toHaveAccessibleDescription('Узел data уже существует');
+  await expect(button(page, 'Выбрать data_copy')).toBeVisible();
+  await id.fill('free');
+  await expect(id).toHaveAccessibleDescription('');
+  await id.press('Enter');
+  await expect(dialog).toContainText('free');
+  await button(page, 'Отмена').click();
+  await expect(button(page, 'Выбрать data_copy')).toBeVisible();
+  await id.press('Enter');
+  await dialog.getByRole('button', { name: 'Переименовать' }).click();
+  await expect(button(page, 'Выбрать free')).toBeVisible();
+});

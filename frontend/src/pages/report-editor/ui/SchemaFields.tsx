@@ -1,3 +1,4 @@
+import { orderActions, removeAction } from './listActions';
 import { ArrowDown, ArrowUp, Check, Plus, Trash2 } from 'lucide-react';
 import { useState } from 'react';
 import type { Schema } from '../model/schema';
@@ -219,6 +220,8 @@ function List({
   onChange: (items: Values[]) => void;
 }) {
   const name = columns ? 'столбец' : 'таблицу';
+  const fields = schema.items?.properties ?? {};
+  const ordered = !columns && fields.name ? { name: fields.name, ...fields } : fields;
   function move(index: number, delta: number) {
     const next = items.slice();
     next.splice(index, 1);
@@ -230,36 +233,32 @@ function List({
       <h3>{columns ? 'Столбцы' : 'Выходные таблицы'}</h3>
       {items.map((item, index) => {
         const label = name + ' ' + (index + 1);
+        const order = orderActions(path, index, items.length, (delta) => move(index, delta));
         return (
           <section key={index} className={styles.item}>
             <div className={styles.row}>
               <strong>
                 {columns ? 'Столбец' : 'Таблица'} {index + 1}
+                {!columns && item.name ? ' · ' + item.name : ''}
               </strong>
-              <button
-                aria-label={'Поднять ' + label}
-                disabled={!index}
-                onClick={() => move(index, -1)}
-              >
+              <button aria-label={'Поднять ' + label} {...order.up}>
                 <ArrowUp size={14} />
               </button>
-              <button
-                aria-label={'Опустить ' + label}
-                disabled={index === items.length - 1}
-                onClick={() => move(index, 1)}
-              >
+              <button aria-label={'Опустить ' + label} {...order.down}>
                 <ArrowDown size={14} />
               </button>
               <button
                 aria-label={'Удалить ' + label}
-                onClick={() => onChange(items.filter((_, i) => i !== index))}
+                {...removeAction(path, index, items.length, () =>
+                  onChange(items.filter((_, i) => i !== index)),
+                )}
               >
                 <Trash2 size={14} />
               </button>
             </div>
             <SchemaFields
               base={path + '/' + index}
-              fields={schema.items?.properties ?? {}}
+              fields={ordered}
               required={schema.items?.required ?? []}
               value={item}
               onChange={(key, v) =>
@@ -270,6 +269,7 @@ function List({
         );
       })}
       <button
+        id={'add-' + path}
         data-field={path}
         disabled={schema.maxItems !== undefined && items.length >= schema.maxItems}
         onClick={() => onChange([...items, {}])}

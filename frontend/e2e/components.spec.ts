@@ -37,6 +37,70 @@ async function open(page: Page, nodes: unknown[], role = 'editor') {
   await openEditor(page, nodes, false, {}, role);
   await button(page, 'Схема').click();
 }
+test('@D06 № 125, 126 имя таблицы Lua перед столбцами, дубль в форме и JSON', async ({ page }) => {
+  const columns = [{ name: 'value', type: 'integer' }];
+  const outputs = [
+    { name: 'summary', columns },
+    { name: 'details', columns },
+  ];
+  const nodes = [
+    { id: 'data', component: 'src.http', properties: examples['src.http'] },
+    {
+      id: 'lua',
+      component: 'xf.lua',
+      inputs: ['data'],
+      properties: { script: 'return {}', outputs },
+    },
+    { id: 'sql', component: 'xf.sql', properties: examples['xf.sql'] },
+  ];
+  let requests = 0;
+  await page.route('**/reports/42/validate', (r) => {
+    requests++;
+    return r.fulfill({ json: { valid: true, fields: [] } });
+  });
+  await open(page, nodes);
+  await button(page, 'Выбрать lua').click();
+  const names = page.getByLabel('Имя таблицы', { exact: true });
+  const second = names.nth(1);
+  for (const index of [0, 1]) {
+    await names.nth(index).focus();
+    do {
+      await page.keyboard.press('Tab');
+    } while (await page.locator('button:focus').count());
+    await expect(page.getByLabel('Имя столбца', { exact: true }).nth(index)).toBeFocused();
+  }
+  const input = page.getByLabel('Добавить вход', { exact: true });
+  const issue = page.locator('ol button').filter({ hasText: /lua.*summary/ });
+  for (const viaJson of [false, true]) {
+    if (viaJson) {
+      await button(page, 'JSON').click();
+      const json = page.getByLabel('JSON отчёта');
+      await json.fill((await json.inputValue()).replace('"details"', '"summary"'));
+      await button(page, 'Применить').click();
+    } else {
+      await second.fill('summary');
+      await expect(page.getByText('Таблица 2 · summary', { exact: true })).toBeVisible();
+      await button(page, 'Выбрать sql').click();
+      await expect(input.locator('option[value=lua]')).toHaveCount(0);
+    }
+    await button(page, 'Проверить').click();
+    await issue.press('Enter');
+    await expect(second).toBeFocused();
+    await expect(second).toHaveAttribute('aria-invalid', 'true');
+    await expect(names.first()).toHaveAttribute('aria-invalid', 'false');
+    expect(requests).toBe(0);
+    await second.fill('details');
+    await expect(issue).toHaveCount(0);
+    await expect(page.getByText('Таблица 2 · details', { exact: true })).toBeVisible();
+  }
+  await button(page, 'Выбрать sql').click();
+  await input.selectOption('lua');
+  await expect(button(page, 'Удалить вход lua')).toBeVisible();
+  await button(page, 'Проверить').click();
+  await expect(page.getByText(/Проверка пройдена/)).toBeVisible();
+  expect(requests).toBe(1);
+});
+
 test('@F21 свойства компонентов и возврат из JSON', async ({ page }) => {
   const nodes = Object.entries(examples).map(([component, properties], i) => ({
     id: 'n' + i,

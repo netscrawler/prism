@@ -1,3 +1,4 @@
+import { orderActions, removeAction } from '../listActions';
 import { ArrowDown, ArrowUp, Trash2 } from 'lucide-react';
 import type { BlockProps } from './fields';
 import styles from './Layout.module.css';
@@ -14,25 +15,20 @@ export function ItemActions({ list: key, index, editor: { block, set, move } }: 
   const [name, remove] = names[key];
   const label = name + ' ' + (index + 1);
   const items = block[key] as unknown[];
+  const order = orderActions(key, index, items.length, (delta) =>
+    move([key], index, index + delta),
+  );
   return (
     <div className={styles.bar}>
-      <button
-        disabled={!index}
-        aria-label={label + ' выше'}
-        onClick={() => move([key], index, index - 1)}
-      >
+      <button aria-label={label + ' выше'} {...order.up}>
         <ArrowUp size={15} />
       </button>
-      <button
-        disabled={index === items.length - 1}
-        aria-label={label + ' ниже'}
-        onClick={() => move([key], index, index + 1)}
-      >
+      <button aria-label={label + ' ниже'} {...order.down}>
         <ArrowDown size={15} />
       </button>
       <button
         aria-label={'Удалить ' + remove + ' ' + (index + 1)}
-        onClick={() => set([key, index], undefined)}
+        {...removeAction(key, index, items.length, () => set([key, index], undefined))}
       >
         <Trash2 size={15} />
       </button>

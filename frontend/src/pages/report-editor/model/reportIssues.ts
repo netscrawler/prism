@@ -1,4 +1,4 @@
-import { atPointer, parseSource } from '../../../entities/report-draft';
+import { atPointer, luaOutputConflict, parseSource } from '../../../entities/report-draft';
 import { fieldLabel, type FieldError } from '../../../shared/api';
 import { limitHint, type Schema } from './schema';
 import type { ReportValues } from './components';
@@ -57,7 +57,7 @@ export function unchangedIssues(original: string, current: string, issues: Field
     const pointer = path?.replace(/^\/dsl(?=\/|$)/, '') ?? (field ? '/' + field : '');
     if (!pointer || !unchanged(pointer)) return false;
     // После перестановки одинаковое значение может принадлежать другому объекту.
-    const owner = /^\/(nodes|parameters)\/\d+(?=\/|$)/.exec(pointer);
+    const owner = /^\/(nodes|parameters)\/(\d+)(?=\/|$)/.exec(pointer);
     if (!owner) return true;
     if (owner[1] === 'parameters') {
       const dependencies = ['name', 'type'];
@@ -67,6 +67,10 @@ export function unchangedIssues(original: string, current: string, issues: Field
       return dependencies.every((key) => unchanged(owner[0] + '/' + key));
     }
     if (code === 'format_empty' && !unchanged(owner[0] + '/properties/layout')) return false;
+    if (code === 'duplicate_output_name') {
+      const node = atPointer(after, owner[0]);
+      if (!node || luaOutputConflict(node, Number(owner[2]))?.path !== pointer) return false;
+    }
     const block = /^(.+\/blocks\/\d+)\//.exec(pointer);
     if (block && (!unchanged(block[1] + '/id') || !unchanged(block[1] + '/type'))) return false;
     return unchanged(owner[0] + '/id') && unchanged(owner[0] + '/component');

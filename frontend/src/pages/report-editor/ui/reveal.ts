@@ -31,6 +31,7 @@ export function useRevealField(target?: GraphTarget) {
     for (let parent = control.parentElement; parent; parent = parent.parentElement) {
       if (parent instanceof HTMLDetailsElement) parent.open = true;
     }
+    cleanup.current?.();
     const hint = document.createElement('span');
     hint.id = 'editor-field-error';
     hint.textContent = message;

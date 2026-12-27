@@ -138,7 +138,7 @@ export function context(report: ReportValues, nodes: GraphNode[], node: GraphNod
   for (const id of node.inputs) {
     const index = nodes.findIndex((n) => n.id === id);
     const source = nodes[index];
-    if (!source) continue;
+    if (!source || source.outputConflict) continue;
     tables.push(...source.tables);
     if (source.component !== 'xf.lua') continue;
     const outputs = report.nodes?.[index]?.properties?.outputs as

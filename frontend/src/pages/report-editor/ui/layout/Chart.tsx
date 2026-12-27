@@ -235,6 +235,7 @@ export function Chart(props: BlockProps) {
             </fieldset>
           ))}
           <button
+            id="add-series"
             name="series"
             onClick={() =>
               set(
@@ -263,7 +264,11 @@ export function Chart(props: BlockProps) {
               <ItemActions editor={props} list="thresholds" index={i} />
             </fieldset>
           ))}
-          <button name="thresholds" onClick={() => set(['thresholds', thresholds.length], {})}>
+          <button
+            id="add-thresholds"
+            name="thresholds"
+            onClick={() => set(['thresholds', thresholds.length], {})}
+          >
             Добавить порог
           </button>
         </>

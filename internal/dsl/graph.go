@@ -167,6 +167,7 @@ func (g *graph) declaredOutputs(
 
 	outputs := make([]tableOutput, 0, len(props.Outputs))
 	outputPath := properties.AppendToken("outputs")
+	seen := make(map[string]bool, len(props.Outputs))
 
 	for index, declared := range props.Outputs {
 		output := tableOutput{
@@ -177,6 +178,18 @@ func (g *graph) declaredOutputs(
 		}
 		g.checkTableName(output)
 
+		if seen[output.name] {
+			g.issues = addIssue(
+				g.issues,
+				output.path,
+				"table_name_conflict",
+				"Узел уже объявляет таблицу с таким именем.",
+			)
+
+			continue
+		}
+
+		seen[output.name] = true
 		outputs = append(outputs, output)
 	}
 
