@@ -1,0 +1,36 @@
+.channels {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px;
+  border-bottom: 1px solid var(--rule);
+}
+.channels a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 38px;
+  color: var(--second);
+  text-decoration: none;
+  border-bottom: 2px solid transparent;
+}
+.channels a[aria-current],
+.channels a:hover {
+  color: var(--fg);
+  border-color: var(--orange);
+}
+.grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: end;
+  gap: 8px;
+}
+.grid[data-channel='smtp'] {
+  grid-template-columns: minmax(0, 1fr) 100px;
+}
+.grid[data-channel='smtp'] label:last-child {
+  grid-column: 1 / -1;
+}
+@media (max-width: 560px) {
+  .grid[data-channel='smb'] {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

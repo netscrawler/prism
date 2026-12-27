@@ -1392,6 +1392,108 @@ paths:
           $ref: "#/components/responses/NotFound"
         "500":
           $ref: "#/components/responses/Internal"
+  /api/v1/integrations/{channel}:
+    parameters:
+      - $ref: "#/components/parameters/IntegrationChannel"
+    get:
+      operationId: getIntegration
+      summary: Действующие и ожидающие настройки канала
+      description: Только admin. Пароль не возвращается.
+      security:
+        - cookieAuth: []
+        - bearerAuth: []
+      responses:
+        "200":
+          $ref: "#/components/responses/Integration"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/Internal"
+        "503":
+          $ref: "#/components/responses/LDAPUnavailable"
+    put:
+      operationId: updateIntegration
+      summary: Проверить и сохранить настройки до перезапуска
+      description: Только admin. Повторно проверяет переданные настройки. Отключение не требует подключения.
+      security:
+        - cookieAuth: []
+          csrfToken: []
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/IfMatch"
+      requestBody:
+        $ref: "#/components/requestBodies/Integration"
+      responses:
+        "200":
+          $ref: "#/components/responses/Integration"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "422":
+          $ref: "#/components/responses/IntegrationInvalid"
+        "428":
+          $ref: "#/components/responses/PreconditionRequired"
+        "500":
+          $ref: "#/components/responses/Internal"
+        "503":
+          $ref: "#/components/responses/ConnectionKeyUnavailable"
+  /api/v1/integrations/{channel}/check:
+    parameters:
+      - $ref: "#/components/parameters/IntegrationChannel"
+    post:
+      operationId: checkIntegration
+      summary: Проверить настройки без сохранения
+      description: Только admin. Не отправляет письма и не записывает файлы.
+      security:
+        - cookieAuth: []
+          csrfToken: []
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/IfMatch"
+      requestBody:
+        $ref: "#/components/requestBodies/Integration"
+      responses:
+        "204":
+          description: Проверка пройдена
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "422":
+          $ref: "#/components/responses/IntegrationInvalid"
+        "428":
+          $ref: "#/components/responses/PreconditionRequired"
+        "500":
+          $ref: "#/components/responses/Internal"
+        "503":
+          $ref: "#/components/responses/ConnectionKeyUnavailable"
   /api/v1/connections:
     get:
       operationId: listConnections
@@ -6129,6 +6231,11 @@ components:
       schema:
         type: string
   parameters:
+    IntegrationChannel:
+      name: channel
+      in: path
+      required: true
+      schema: {type: string, enum: [smtp, smb]}
     IdempotencyKey:
       name: Idempotency-Key
       in: header
@@ -6196,6 +6303,12 @@ components:
         type: string
         maxLength: 200
   requestBodies:
+    Integration:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/IntegrationInput"
     Connection:
       required: true
       content:
@@ -7338,6 +7451,53 @@ components:
           type: array
           items: {type: string, enum: [html, pdf, png, xlsx, csv, text]}
         dashboard: {type: boolean}
+    IntegrationInput:
+      description: >-
+        Для отключения передайте только enabled=false. При включении SMTP нужны host, port и email,
+        для SMB — address с портом, user, share и необязательный domain. Пароль можно пропустить
+        только при сохранении назначения ожидающей версии или действующей, если ожидающей нет.
+      type: object
+      additionalProperties: false
+      required: [enabled]
+      properties:
+        enabled: {type: boolean}
+        host: {type: string}
+        port: {type: string}
+        email: {type: string}
+        address: {type: string}
+        user: {type: string}
+        domain: {type: string}
+        share: {type: string}
+        password: {type: string, minLength: 1, writeOnly: true}
+    IntegrationSettings:
+      type: object
+      additionalProperties: false
+      required: [enabled, has_password]
+      properties:
+        enabled: {type: boolean}
+        host: {type: string}
+        port: {type: string}
+        email: {type: string}
+        address: {type: string}
+        user: {type: string}
+        domain: {type: string}
+        share: {type: string}
+        has_password: {type: boolean}
+    IntegrationState:
+      type: object
+      additionalProperties: false
+      required: [revision, active, pending]
+      properties:
+        revision: {type: integer, format: int64, minimum: 1}
+        active:
+          anyOf:
+            - $ref: "#/components/schemas/IntegrationSettings"
+            - type: "null"
+        pending:
+          anyOf:
+            - $ref: "#/components/schemas/IntegrationSettings"
+            - type: "null"
+        error_code: {type: string, enum: [check_failed, key_unavailable]}
     ConnectionKind:
       type: string
       enum: [postgres, grafana, prometheus, zabbix, http, metabase, jira, appmetrica]
@@ -7740,6 +7900,8 @@ components:
         - telegram_not_linked
         - nothing_to_deliver
         - secrets_key_unavailable
+        - password_required
+        - check_failed
     Me:
       type: object
       required:
@@ -8252,6 +8414,21 @@ components:
         application/json:
           schema:
             $ref: "#/components/schemas/AlertRule"
+    Integration:
+      description: Состояние канала и ревизия для проверки и записи
+      headers:
+        ETag:
+          $ref: "#/components/headers/ETag"
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/IntegrationState"
+    IntegrationInvalid:
+      description: Ошибка настроек (validation_failed), нужен пароль (password_required) или проверка не прошла (check_failed)
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
     SharedEntityConflict:
       description: resource_in_use — есть зависимости, version_conflict — устаревшая ревизия, entity_key_conflict — ключ занят.
       headers:

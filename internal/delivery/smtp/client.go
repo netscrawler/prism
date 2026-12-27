@@ -45,8 +45,20 @@ func New(cfg Config, delays retry.Delays, log *slog.Logger) *Sender {
 	}
 }
 
+// Check проверяет TLS и авторизацию без отправки письма.
+func Check(ctx context.Context, cfg Config) error {
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+
+	return New(cfg, nil, slog.New(slog.DiscardHandler)).send(ctx, nil, nil)
+}
+
 // Send отправляет письмо через SMTP с повторами временных ошибок.
 func (s *Sender) Send(ctx context.Context, mail Mail) error {
+	if s.cfg.Host == "" {
+		return errors.New("SMTP disabled")
+	}
+
 	if strings.ContainsAny(mail.MessageID, "<>\r\n \t") {
 		return errors.New("invalid SMTP message ID")
 	}
@@ -137,6 +149,10 @@ func (s *Sender) sendConn(
 		)
 
 		return fmt.Errorf("authenticate: %w", err)
+	}
+
+	if message == nil {
+		return client.Quit()
 	}
 
 	if err = client.Mail(s.cfg.Email); err != nil {

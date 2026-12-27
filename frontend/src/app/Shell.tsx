@@ -39,6 +39,7 @@ import {
   Groups,
   Mappings,
   Audit,
+  Integrations,
   System,
   Crons,
   Recipients,
@@ -421,6 +422,9 @@ function SessionPage({ mode, setMode }: { mode: ThemeMode; setMode: (mode: Theme
           {(page === 'ldap-mappings' ||
             (preserveForm && pathname.startsWith('/ldap-mappings/'))) && (
             <Mappings key={key} id={objectId} />
+          )}
+          {(page === 'integrations' || (preserveForm && pathname === '/integrations')) && (
+            <Integrations key={key} />
           )}
           {page === 'audit' && <Audit key={key} />}
           {page === 'system' && <System key={key} />}

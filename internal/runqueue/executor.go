@@ -24,18 +24,19 @@ const (
 
 // Executor координирует единственного исполнителя очереди и планировщика.
 type Executor struct {
-	queue        *Queue
-	connConfig   *pgx.ConnConfig
-	grace        time.Duration
-	log          *slog.Logger
-	ready        atomic.Bool
-	cancelClaims context.CancelFunc
-	cancelRuns   context.CancelFunc
-	done         chan struct{}
-	publicMu     sync.Mutex
-	publicRuns   sync.WaitGroup
-	runContext   context.Context
-	artifacts    *artifact.Store
+	queue         *Queue
+	connConfig    *pgx.ConnConfig
+	grace         time.Duration
+	log           *slog.Logger
+	ready         atomic.Bool
+	cancelClaims  context.CancelFunc
+	cancelRuns    context.CancelFunc
+	done          chan struct{}
+	publicMu      sync.Mutex
+	publicRuns    sync.WaitGroup
+	runContext    context.Context
+	artifacts     *artifact.Store
+	startDelivery func(context.Context) error
 }
 
 type leaseKey struct{}
@@ -94,6 +95,11 @@ func (e *Executor) SetArtifactStorage(
 	e.queue.artifactRetention = retention
 }
 
+// SetDeliveryStartup откладывает применение настроек до получения блокировки исполнителя.
+func (e *Executor) SetDeliveryStartup(start func(context.Context) error) {
+	e.startDelivery = start
+}
+
 // Start получает блокировку, восстанавливает журнал и запускает компоненты.
 // При занятой блокировке приложение может обслуживать запросы без запуска отчётов.
 func (e *Executor) Start(
@@ -120,6 +126,14 @@ func (e *Executor) Start(
 		e.log.Warn("run executor is owned by another instance")
 
 		return nil
+	}
+
+	if e.startDelivery != nil {
+		if err = e.startDelivery(ctx); err != nil {
+			e.closeLease(lease)
+
+			return fmt.Errorf("start delivery: %w", err)
+		}
 	}
 
 	// Восстанавливаем журнал в той же сессии, которая держит блокировку.

@@ -45,12 +45,42 @@ func (smb *SMB) startMonitor(ctx context.Context) {
 	}()
 }
 
+// Mount и Stat могут ждать ответа сервера и после отмены контекста.
+func closeOnCancel(ctx context.Context, conn net.Conn) func() bool {
+	return context.AfterFunc(ctx, func() {
+		_ = conn.Close() //nolint:gosec // При отмене соединение больше не используется.
+	})
+}
+
+// Check проверяет доступ к корню ресурса без записи и без фонового монитора.
+func Check(ctx context.Context, cfg Config) error {
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+
+	s := &SMB{cfg: cfg, log: slog.New(slog.DiscardHandler)}
+	if err := s.connect(ctx); err != nil {
+		return err
+	}
+
+	stop := closeOnCancel(ctx, s.conn)
+	defer stop()
+	defer s.cleanup()
+
+	return s.check()
+}
+
 // connect открывает подключение и монтирует сетевую папку.
 func (smb *SMB) connect(ctx context.Context) error {
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+
 	conn, err := (&net.Dialer{}).DialContext(ctx, "tcp", smb.cfg.Address)
 	if err != nil {
 		return fmt.Errorf("dial error: %w", err)
 	}
+
+	stop := closeOnCancel(ctx, conn)
+	defer stop()
 
 	d := &smb2.Dialer{
 		Initiator: &smb2.NTLMInitiator{
@@ -60,7 +90,7 @@ func (smb *SMB) connect(ctx context.Context) error {
 		},
 	}
 
-	sess, err := d.Dial(conn)
+	sess, err := d.DialContext(ctx, conn)
 	if err != nil {
 		closeErr := conn.Close()
 		if closeErr != nil {
@@ -101,7 +131,7 @@ func (smb *SMB) connect(ctx context.Context) error {
 	smb.fs = mountedShare{fs}
 	smb.mu.Unlock()
 
-	slog.Info("SMB connected", slog.String("share", smb.cfg.Share))
+	smb.log.InfoContext(ctx, "SMB connected")
 
 	return nil
 }

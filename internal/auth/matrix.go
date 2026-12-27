@@ -20,6 +20,8 @@ const (
 	PermAuditRead Perm = "audit.read"
 	// PermSystemStatusRead разрешает читать системную диагностику.
 	PermSystemStatusRead Perm = "system_status.read"
+	// PermIntegrationsManage разрешает читать, проверять и изменять настройки интеграций.
+	PermIntegrationsManage Perm = "integrations.manage"
 	// PermGroupsRead — чтение списка групп доступа: editor
 	// видит группы, чтобы назначать доступ; полные объекты — только admin.
 	PermGroupsRead Perm = "groups.read"
@@ -79,6 +81,7 @@ var permRoles = map[Perm][]string{ //nolint:exhaustive // полномочия �
 	PermUsersManage:         {RoleAdmin},
 	PermAuditRead:           {RoleAdmin},
 	PermSystemStatusRead:    {RoleAdmin},
+	PermIntegrationsManage:  {RoleAdmin},
 	PermGroupsRead:          {RoleAdmin, RoleEditor},
 	PermConnectionsRead:     {RoleAdmin, RoleEditor},
 	PermConnectionsManage:   {RoleAdmin, RoleEditor},

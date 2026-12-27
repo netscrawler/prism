@@ -229,20 +229,25 @@ for (const [theme, color] of Object.entries(colors)) {
 }
 
 for (const role of ['editor', 'viewer']) {
-  test('@F42 нет доступа к аудиту и диагностике для ' + role, async ({ page }) => {
-    await session(page, role);
-    const reads: string[] = [];
-    page.on('request', (req) => {
-      if (/\/api\/v1\/(audit|system)/.test(req.url())) reads.push(req.url());
-    });
-    await page.route('**/api/v1/reports?*', (r) => r.fulfill({ json: { items: [], total: 0 } }));
-    for (const path of ['/audit', '/system']) {
-      await page.goto(path);
-      await expect(page.getByText('Нет доступных отчётов.')).toBeVisible();
-      await expect(page.locator('a[href="/audit"], a[href="/system"]')).toHaveCount(0);
-    }
-    expect(reads).toEqual([]);
-  });
+  test(
+    '@G14 @F42 нет доступа к интеграциям, аудиту и диагностике для ' + role,
+    async ({ page }) => {
+      await session(page, role);
+      const reads: string[] = [];
+      page.on('request', (req) => {
+        if (/\/api\/v1\/(audit|system|integrations)/.test(req.url())) reads.push(req.url());
+      });
+      await page.route('**/api/v1/reports?*', (r) => r.fulfill({ json: { items: [], total: 0 } }));
+      for (const path of ['/audit', '/system', '/integrations']) {
+        await page.goto(path);
+        await expect(page.getByText('Нет доступных отчётов.')).toBeVisible();
+        await expect(
+          page.locator('a[href="/audit"], a[href="/system"], a[href="/integrations"]'),
+        ).toHaveCount(0);
+      }
+      expect(reads).toEqual([]);
+    },
+  );
 }
 
 test('@G06 № 090 календарь аудита закрывается при уходе поля за экран', async ({ page }) => {

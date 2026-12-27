@@ -89,6 +89,7 @@ func AppHandler(bundle fs.FS) http.Handler {
 			"/profile",
 			"/reports/new",
 			"/audit",
+			"/integrations",
 			"/system":
 			known = true
 		default:

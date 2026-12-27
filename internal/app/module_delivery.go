@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 
 	"prism/internal/config"
@@ -10,6 +11,8 @@ import (
 	"prism/internal/delivery/smb"
 	"prism/internal/delivery/smtp"
 	"prism/internal/delivery/telegram"
+	"prism/internal/integration"
+	"prism/internal/pkg/secret"
 	"prism/internal/postgres"
 	"prism/internal/shareddelivery"
 
@@ -24,8 +27,8 @@ var deliveryModule = fx.Module(
 	fx.Provide(
 		newTelegramAdaptor,
 		newMaxAdaptor,
-		newSMTP,
-		newSMB,
+		newIntegrations,
+		newDeliveryClients,
 		newDispatcher,
 	),
 )
@@ -55,45 +58,81 @@ func newMaxAdaptor(
 	)
 }
 
-// newSMTP создаёт почтовый адаптер доставки.
-func newSMTP(cfg *config.Config, log *slog.Logger) *smtp.Sender {
-	return smtp.New(cfg.SMTP, cfg.Delivery.Retry.Delays, log)
+func newIntegrations(
+	db *postgres.DB,
+	cipher *secret.Cipher,
+) *integration.Service {
+	return integration.New(db.GetConn(), cipher)
 }
 
-// newSMB создаёт адаптер доставки в сетевую шару SMB.
-func newSMB(
+// До получения блокировки исполнителя оба канала выключены.
+type deliveryClients struct {
+	*smtp.Sender
+	*smb.SMB
+
+	start func(context.Context) error
+}
+
+func newDeliveryClients(
 	ctx context.Context,
 	cfg *config.Config,
+	settings *integration.Service,
 	log *slog.Logger,
 	lc fx.Lifecycle,
-) (*smb.SMB, error) {
-	smbS, err := smb.New(ctx, cfg.SMB, cfg.Delivery.Retry.Delays, log)
-	if err != nil {
-		return nil, err
+) *deliveryClients {
+	clients := &deliveryClients{Sender: &smtp.Sender{}, SMB: &smb.SMB{}}
+	delays := cfg.Delivery.Retry.Delays
+
+	clients.start = func(startCtx context.Context) error {
+		var share *smb.SMB
+
+		mail, err := settings.Startup(
+			startCtx,
+			cfg.SMTP,
+			cfg.SMB,
+			func(c smb.Config) error {
+				var openErr error
+
+				share, openErr = smb.New(ctx, c, delays, log)
+
+				return openErr
+			},
+		)
+		if err != nil {
+			if share != nil {
+				err = errors.Join(err, share.Close())
+			}
+
+			return err
+		}
+
+		if share != nil {
+			clients.SMB = share
+		}
+
+		clients.Sender = smtp.New(mail, delays, log)
+
+		return nil
 	}
+	lc.Append(
+		fx.Hook{OnStop: func(context.Context) error { return clients.Close() }},
+	)
 
-	lc.Append(fx.Hook{
-		OnStop: func(context.Context) error {
-			return smbS.Close()
-		},
-	})
-
-	return smbS, nil
+	return clients
 }
 
 // newDispatcher объединяет адаптеры доставки и настройку повторных попыток.
 func newDispatcher(
 	db *postgres.DB,
 	tg *telegram.ChatAdaptor,
-	smbS *smb.SMB,
-	smtpS *smtp.Sender,
+	clients *deliveryClients,
 	maxAdp *maxadp.Adaptor,
 ) *delivery.Dispatcher {
 	return delivery.NewDispatcher(
 		shareddelivery.NewStore(db.GetConn()).CheckChat,
 		tg,
-		smbS,
-		smtpS,
+		clients,
+		clients,
 		maxAdp,
 	)
 }

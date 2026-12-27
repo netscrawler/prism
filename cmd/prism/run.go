@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"os"
 	"os/signal"
+	"time"
 
 	"prism/internal/app"
 	"prism/internal/config"
@@ -72,6 +73,8 @@ func run(args []string) error {
 	fxApp := fx.New(
 		app.Module,
 		fx.Supply(cfg, log, status.BuildVersion(Version)),
+		// Помимо обычного старта возможны две последовательные проверки по 10 секунд.
+		fx.StartTimeout(fx.DefaultTimeout+20*time.Second),
 		fx.StopTimeout(
 			cfg.Jobs.ShutdownTimeout+runqueue.ShutdownCleanupTimeout+cfg.Timeout.Shutdown,
 		),

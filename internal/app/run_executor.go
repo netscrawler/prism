@@ -73,6 +73,7 @@ func newRunExecutor(
 	db *postgres.DB,
 	queue *runqueue.Queue,
 	artifacts *artifact.Store,
+	clients *deliveryClients,
 	log *slog.Logger,
 ) *runqueue.Executor {
 	executor := runqueue.NewExecutor(
@@ -81,6 +82,8 @@ func newRunExecutor(
 		cfg.Jobs.ShutdownTimeout,
 		log,
 	)
+	executor.SetDeliveryStartup(clients.start)
+
 	if artifacts != nil {
 		executor.SetArtifactStorage(artifacts, cfg.Retention.Artifacts)
 	}

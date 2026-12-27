@@ -168,6 +168,7 @@ it.each([
   '/ldap-mappings',
   '/ldap-mappings/new',
   '/ldap-mappings/00000000-0000-4000-8000-000000000002',
+  '/integrations',
   '/audit',
   '/system',
   '/groups/new',

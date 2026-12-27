@@ -73,6 +73,7 @@ export const paths = [
   ...sections.flatMap((section) => [`/${section}`, `/${section}/new`, `/${section}/:id`] as const),
   '/chats',
   '/chats/:id',
+  '/integrations',
   '/audit',
   '/system',
 ] as const;

@@ -825,6 +825,39 @@ export type ReportOutputViewer = {
     dashboard: boolean;
 };
 
+/**
+ * Для отключения передайте только enabled=false. При включении SMTP нужны host, port и email, для SMB — address с портом, user, share и необязательный domain. Пароль можно пропустить только при сохранении назначения ожидающей версии или действующей, если ожидающей нет.
+ */
+export type IntegrationInput = {
+    enabled: boolean;
+    host?: string;
+    port?: string;
+    email?: string;
+    address?: string;
+    user?: string;
+    domain?: string;
+    share?: string;
+};
+
+export type IntegrationSettings = {
+    enabled: boolean;
+    host?: string;
+    port?: string;
+    email?: string;
+    address?: string;
+    user?: string;
+    domain?: string;
+    share?: string;
+    has_password: boolean;
+};
+
+export type IntegrationState = {
+    revision: number;
+    active: IntegrationSettings | null;
+    pending: IntegrationSettings | null;
+    error_code?: 'check_failed' | 'key_unavailable';
+};
+
 export type ConnectionKind = 'postgres' | 'grafana' | 'prometheus' | 'zabbix' | 'http' | 'metabase' | 'jira' | 'appmetrica';
 
 export type ConnectionSecretKeys = 'dsn' | 'token' | 'bearer_token' | 'basic_auth.password' | 'password' | 'AuthToken' | 'OAuthToken';
@@ -1035,7 +1068,7 @@ export type LdapMappingPreview = {
 /**
  * Стабильный машинный код ошибки. Значения не меняются; клиент показывает текст по ним, а не по message.
  */
-export type ErrorCode = 'bad_request' | 'unauthorized' | 'forbidden' | 'permission_denied' | 'not_found' | 'conflict' | 'link_expired' | 'internal' | 'invalid_path_param' | 'invalid_json' | 'body_too_large' | 'unsupported_media_type' | 'unknown_field' | 'invalid_pagination' | 'invalid_query' | 'unknown_filter' | 'if_match_required' | 'invalid_if_match' | 'version_conflict' | 'invalid_credentials' | 'no_role' | 'ldap_unavailable' | 'executor_unavailable' | 'queue_full' | 'run_timeout' | 'view_failed' | 'view_superseded' | 'view_revision_changed' | 'view_expired' | 'result_unavailable' | 'report_changed' | 'rate_limited' | 'csrf_failed' | 'unsupported_auth_method' | 'session_required' | 'credential_limit' | 'telegram_already_linked' | 'validation_failed' | 'self_modification_forbidden' | 'password_change_required' | 'last_local_admin' | 'login_taken' | 'name_taken' | 'ldap_immutable' | 'invalid_kind' | 'resource_in_use' | 'entity_key_conflict' | 'connection_name_conflict' | 'secret_name_conflict' | 'script_name_conflict' | 'report_name_conflict' | 'report_archived' | 'confirmation_required' | 'idempotency_conflict' | 'not_forum' | 'bot_forbidden' | 'not_member' | 'telegram_unavailable' | 'topic_pending' | 'topic_rejected' | 'run_in_progress' | 'production_run_in_progress' | 'telegram_not_linked' | 'nothing_to_deliver' | 'secrets_key_unavailable';
+export type ErrorCode = 'bad_request' | 'unauthorized' | 'forbidden' | 'permission_denied' | 'not_found' | 'conflict' | 'link_expired' | 'internal' | 'invalid_path_param' | 'invalid_json' | 'body_too_large' | 'unsupported_media_type' | 'unknown_field' | 'invalid_pagination' | 'invalid_query' | 'unknown_filter' | 'if_match_required' | 'invalid_if_match' | 'version_conflict' | 'invalid_credentials' | 'no_role' | 'ldap_unavailable' | 'executor_unavailable' | 'queue_full' | 'run_timeout' | 'view_failed' | 'view_superseded' | 'view_revision_changed' | 'view_expired' | 'result_unavailable' | 'report_changed' | 'rate_limited' | 'csrf_failed' | 'unsupported_auth_method' | 'session_required' | 'credential_limit' | 'telegram_already_linked' | 'validation_failed' | 'self_modification_forbidden' | 'password_change_required' | 'last_local_admin' | 'login_taken' | 'name_taken' | 'ldap_immutable' | 'invalid_kind' | 'resource_in_use' | 'entity_key_conflict' | 'connection_name_conflict' | 'secret_name_conflict' | 'script_name_conflict' | 'report_name_conflict' | 'report_archived' | 'confirmation_required' | 'idempotency_conflict' | 'not_forum' | 'bot_forbidden' | 'not_member' | 'telegram_unavailable' | 'topic_pending' | 'topic_rejected' | 'run_in_progress' | 'production_run_in_progress' | 'telegram_not_linked' | 'nothing_to_deliver' | 'secrets_key_unavailable' | 'password_required' | 'check_failed';
 
 export type Me = {
     id: string;
@@ -1329,6 +1362,21 @@ export type ChatWritable = {
     affected_reports?: Array<SharedEntityReport>;
 };
 
+/**
+ * Для отключения передайте только enabled=false. При включении SMTP нужны host, port и email, для SMB — address с портом, user, share и необязательный domain. Пароль можно пропустить только при сохранении назначения ожидающей версии или действующей, если ожидающей нет.
+ */
+export type IntegrationInputWritable = {
+    enabled: boolean;
+    host?: string;
+    port?: string;
+    email?: string;
+    address?: string;
+    user?: string;
+    domain?: string;
+    share?: string;
+    password?: string;
+};
+
 export type ConnectionInputWritable = {
     name: string;
     kind: ConnectionKind;
@@ -1350,6 +1398,8 @@ export type SecretReplaceWritable = {
     host: SecretHost;
     value: SecretValue;
 };
+
+export type IntegrationChannel = 'smtp' | 'smb';
 
 /**
  * Непрозрачный ASCII-ключ в пределах учётки и операции создания запуска. Действует 24 часа от первого принятия. Повторы срок не продлевают. После проверки текущих прав сервер ищет ключ до проверки актуальной ревизии отчёта и лимитов очереди. Повтор с тем же отчётом и тем же нормализованным запросом возвращает прежний запуск после изменения отчёта, пока режим запуска доступен вызывающему. Порядок export_nodes при сравнении не учитывается. Период при повторе не пересчитывается.
@@ -1385,6 +1435,8 @@ export type Offset = number;
  * Поисковая строка
  */
 export type Q = string;
+
+export type Integration = IntegrationInputWritable;
 
 export type Connection2 = ConnectionInputWritable;
 
@@ -3168,6 +3220,199 @@ export type SaveGroupResponses = {
 };
 
 export type SaveGroupResponse = SaveGroupResponses[keyof SaveGroupResponses];
+
+export type GetIntegrationData = {
+    body?: never;
+    path: {
+        channel: 'smtp' | 'smb';
+    };
+    query?: never;
+    url: '/api/v1/integrations/{channel}';
+};
+
+export type GetIntegrationErrors = {
+    /**
+     * Некорректный запрос
+     */
+    400: Error;
+    /**
+     * Нет действующей аутентификации (unauthorized: нет, истекла или завершена сессия) или неверные учётные данные при входе (invalid_credentials: ответ одинаков для неизвестного логина, неверного пароля, блокировки и отключённой учётки).
+     */
+    401: Error;
+    /**
+     * Запрещено (permission_denied — недостаточно прав; csrf_failed — чужой Origin или неверный CSRF-токен; session_required — операция недоступна API-токену)
+     */
+    403: Error;
+    /**
+     * Не найдено
+     */
+    404: Error;
+    /**
+     * Внутренняя ошибка
+     */
+    500: Error;
+    /**
+     * LDAP недоступен (ldap_unavailable)
+     */
+    503: Error;
+};
+
+export type GetIntegrationError = GetIntegrationErrors[keyof GetIntegrationErrors];
+
+export type GetIntegrationResponses = {
+    /**
+     * Состояние канала и ревизия для проверки и записи
+     */
+    200: IntegrationState;
+};
+
+export type GetIntegrationResponse = GetIntegrationResponses[keyof GetIntegrationResponses];
+
+export type UpdateIntegrationData = {
+    body: Integration;
+    headers: {
+        /**
+         * Сильный ETag ресурса из GET ("<type>:<id>:<revision>"). `*`, слабый ETag и список отклоняются (400 invalid_if_match).
+         */
+        'If-Match': string;
+    };
+    path: {
+        channel: 'smtp' | 'smb';
+    };
+    query?: never;
+    url: '/api/v1/integrations/{channel}';
+};
+
+export type UpdateIntegrationErrors = {
+    /**
+     * Некорректный запрос
+     */
+    400: Error;
+    /**
+     * Нет действующей аутентификации (unauthorized: нет, истекла или завершена сессия) или неверные учётные данные при входе (invalid_credentials: ответ одинаков для неизвестного логина, неверного пароля, блокировки и отключённой учётки).
+     */
+    401: Error;
+    /**
+     * Запрещено (permission_denied — недостаточно прав; csrf_failed — чужой Origin или неверный CSRF-токен; session_required — операция недоступна API-токену)
+     */
+    403: Error;
+    /**
+     * Не найдено
+     */
+    404: Error;
+    /**
+     * Конфликт: ресурс изменён другим запросом (version_conflict, в теле текущие revision и etag) или конфликт предметной области
+     */
+    409: Error;
+    /**
+     * Тело запроса слишком большое (body_too_large)
+     */
+    413: Error;
+    /**
+     * Неподдерживаемый Content-Type (unsupported_media_type)
+     */
+    415: Error;
+    /**
+     * Ошибка настроек (validation_failed), нужен пароль (password_required) или проверка не прошла (check_failed)
+     */
+    422: Error;
+    /**
+     * Нет заголовка If-Match (if_match_required)
+     */
+    428: Error;
+    /**
+     * Внутренняя ошибка
+     */
+    500: Error;
+    /**
+     * Ключ шифрования недоступен (secrets_key_unavailable)
+     */
+    503: Error;
+};
+
+export type UpdateIntegrationError = UpdateIntegrationErrors[keyof UpdateIntegrationErrors];
+
+export type UpdateIntegrationResponses = {
+    /**
+     * Состояние канала и ревизия для проверки и записи
+     */
+    200: IntegrationState;
+};
+
+export type UpdateIntegrationResponse = UpdateIntegrationResponses[keyof UpdateIntegrationResponses];
+
+export type CheckIntegrationData = {
+    body: Integration;
+    headers: {
+        /**
+         * Сильный ETag ресурса из GET ("<type>:<id>:<revision>"). `*`, слабый ETag и список отклоняются (400 invalid_if_match).
+         */
+        'If-Match': string;
+    };
+    path: {
+        channel: 'smtp' | 'smb';
+    };
+    query?: never;
+    url: '/api/v1/integrations/{channel}/check';
+};
+
+export type CheckIntegrationErrors = {
+    /**
+     * Некорректный запрос
+     */
+    400: Error;
+    /**
+     * Нет действующей аутентификации (unauthorized: нет, истекла или завершена сессия) или неверные учётные данные при входе (invalid_credentials: ответ одинаков для неизвестного логина, неверного пароля, блокировки и отключённой учётки).
+     */
+    401: Error;
+    /**
+     * Запрещено (permission_denied — недостаточно прав; csrf_failed — чужой Origin или неверный CSRF-токен; session_required — операция недоступна API-токену)
+     */
+    403: Error;
+    /**
+     * Не найдено
+     */
+    404: Error;
+    /**
+     * Конфликт: ресурс изменён другим запросом (version_conflict, в теле текущие revision и etag) или конфликт предметной области
+     */
+    409: Error;
+    /**
+     * Тело запроса слишком большое (body_too_large)
+     */
+    413: Error;
+    /**
+     * Неподдерживаемый Content-Type (unsupported_media_type)
+     */
+    415: Error;
+    /**
+     * Ошибка настроек (validation_failed), нужен пароль (password_required) или проверка не прошла (check_failed)
+     */
+    422: Error;
+    /**
+     * Нет заголовка If-Match (if_match_required)
+     */
+    428: Error;
+    /**
+     * Внутренняя ошибка
+     */
+    500: Error;
+    /**
+     * Ключ шифрования недоступен (secrets_key_unavailable)
+     */
+    503: Error;
+};
+
+export type CheckIntegrationError = CheckIntegrationErrors[keyof CheckIntegrationErrors];
+
+export type CheckIntegrationResponses = {
+    /**
+     * Проверка пройдена
+     */
+    204: void;
+};
+
+export type CheckIntegrationResponse = CheckIntegrationResponses[keyof CheckIntegrationResponses];
 
 export type ListConnectionsData = {
     body?: never;

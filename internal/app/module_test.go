@@ -60,6 +60,7 @@ func TestWebDeps(t *testing.T) {
 				nil,
 				nil,
 				nil,
+				nil,
 				slog.Default(),
 				fxtest.NewLifecycle(t),
 				time.UTC,

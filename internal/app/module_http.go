@@ -17,6 +17,7 @@ import (
 	"prism/internal/connection"
 	"prism/internal/db/sqlcgen"
 	"prism/internal/deps"
+	"prism/internal/integration"
 	"prism/internal/metrics"
 	"prism/internal/pkg/secret"
 	"prism/internal/postgres"
@@ -61,6 +62,7 @@ func newWebDeps(
 	sources *connection.Source,
 	secrets *store.SecretStore,
 	cipher *secret.Cipher,
+	integrations *integration.Service,
 	log *slog.Logger,
 	lc fx.Lifecycle,
 	location *time.Location,
@@ -136,7 +138,12 @@ func newWebDeps(
 		Users: apihandlers.NewUsersHandler(
 			admin, sessions, maxBody, log,
 		),
-		Audit: apihandlers.NewAuditHandler(queries, cfg.Retention.Audit, log),
+		Integrations: apihandlers.Integrations(integrations, maxBody, log),
+		Audit: apihandlers.NewAuditHandler(
+			queries,
+			cfg.Retention.Audit,
+			log,
+		),
 		Groups: apihandlers.NewGroupsHandler(
 			auth.NewGroups(pool), maxBody, log,
 		),

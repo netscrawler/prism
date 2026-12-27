@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"net"
 	"os"
 	"testing"
 	"time"
@@ -12,6 +13,8 @@ import (
 	"prism/internal/delivery/guard"
 	"prism/internal/delivery/outcome"
 	"prism/internal/models"
+
+	"github.com/stretchr/testify/require"
 )
 
 // fakeShare имитирует сетевую папку SMB в тестах.
@@ -42,8 +45,12 @@ func (f *fakeShare) WriteFile(
 	return nil
 }
 
-// Stat сообщает, что проверяемый файл не существует.
-func (f *fakeShare) Stat(string) (os.FileInfo, error) {
+// Stat разрешает чтение корня тестового ресурса.
+func (f *fakeShare) Stat(name string) (os.FileInfo, error) {
+	if name == "." {
+		return os.Stat(".")
+	}
+
 	return nil, os.ErrNotExist
 }
 
@@ -185,4 +192,42 @@ func TestUploadConcurrentWithCleanup(*testing.T) {
 
 	s.cleanup()
 	<-done
+}
+
+func TestCheckCancelsStalledSession(t *testing.T) {
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+
+	defer listener.Close()
+
+	ctx, cancel := context.WithCancel(t.Context())
+
+	defer cancel()
+
+	done := make(chan error, 1)
+
+	go func() {
+		done <- Check(ctx, Config{Address: listener.Addr().String(), Active: true, User: "test", Password: "test", Share: "test"})
+	}()
+
+	conn, err := listener.Accept()
+	require.NoError(t, err)
+
+	defer conn.Close()
+
+	cancel()
+
+	select {
+	case err := <-done:
+		require.Error(t, err)
+	case <-time.After(time.Second):
+		t.Fatal("SMB check ignored cancellation")
+	}
+}
+
+func TestProbeReadsShareWithoutWriting(t *testing.T) {
+	fs := &fakeShare{}
+	client := newTestSMB(fs)
+	require.NoError(t, client.check())
+	require.Zero(t, fs.writes)
 }

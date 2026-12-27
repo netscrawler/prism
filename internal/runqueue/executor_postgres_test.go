@@ -51,6 +51,14 @@ func TestPostgresExecutorOwnsLeaseAndRecoversRuns(t *testing.T) {
 	require.NoError(t, storage.Prepare())
 	owner.SetArtifactStorage(storage, time.Hour)
 
+	activated := 0
+	activate := func(context.Context) error {
+		activated++
+
+		return nil
+	}
+	owner.SetDeliveryStartup(activate)
+
 	staleWork := filepath.Join(storage.Workdir(), staleID.String())
 	require.NoError(t, os.MkdirAll(staleWork, 0o700))
 	require.NoError(t, storage.Publish(
@@ -146,6 +154,7 @@ func TestPostgresExecutorOwnsLeaseAndRecoversRuns(t *testing.T) {
 
 	second := NewExecutor(queue, cfg, time.Second, log)
 	second.SetArtifactStorage(storage, time.Hour)
+	second.SetDeliveryStartup(activate)
 	t.Cleanup(func() { stopExecutorTest(t, second) })
 
 	activeWork := filepath.Join(storage.Workdir(), queuedID.String())
@@ -165,6 +174,7 @@ func TestPostgresExecutorOwnsLeaseAndRecoversRuns(t *testing.T) {
 		),
 	)
 	require.False(t, second.Ready())
+	require.Equal(t, 1, activated)
 	require.Empty(t, secondStarted)
 	require.DirExists(t, activeWork)
 

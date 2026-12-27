@@ -237,6 +237,14 @@ type IdempotencyKey struct {
 	CreatedAt   pgtype.Timestamptz
 }
 
+type IntegrationSetting struct {
+	Channel   string
+	Revision  int64
+	Active    []byte
+	Pending   []byte
+	ErrorCode string
+}
+
 type LdapMapping struct {
 	ID            pgtype.UUID
 	AdGroupGuid   pgtype.UUID

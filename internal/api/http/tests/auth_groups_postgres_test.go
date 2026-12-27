@@ -13,7 +13,9 @@ import (
 	"prism/internal/api/http/handlers"
 	"prism/internal/audit"
 	"prism/internal/auth"
+	"prism/internal/integration"
 	"prism/internal/pkg/httplib"
+	"prism/internal/status"
 	"prism/internal/testpostgres"
 	"prism/internal/web"
 
@@ -46,6 +48,14 @@ func newAuthCall(
 	log := slog.New(slog.DiscardHandler)
 	deps := testWeb(log)
 
+	deps.SystemStatus = handlers.SystemStatus(
+		status.New(pool, "test", nil, func() bool { return true }, nil), log,
+	)
+	deps.Integrations = handlers.Integrations(
+		integration.New(pool, nil),
+		maxBody,
+		log,
+	)
 	deps.Groups = handlers.NewGroupsHandler(auth.NewGroups(pool), maxBody, log)
 	deps.Sessions = auth.NewSessions(pool)
 	deps.Users = handlers.NewUsersHandler(
@@ -94,7 +104,8 @@ func newAuthCall(
 			req.Header.Set(httplib.XCSRFToken, c.csrf)
 		}
 
-		if c.etag != "" && method == http.MethodPut {
+		if c.etag != "" &&
+			(method == http.MethodPut || method == http.MethodPost) {
 			req.Header.Set(httplib.IfMatch, c.etag)
 		}
 

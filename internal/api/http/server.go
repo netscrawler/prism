@@ -43,6 +43,8 @@ type WebDeps struct {
 	Audit *handlers.AuditHandler
 	// SystemStatus обработчик системной диагностики.
 	SystemStatus http.HandlerFunc
+	// Integrations обслуживает настройки интеграций.
+	Integrations http.HandlerFunc
 	// Groups группы доступа пользователя.
 	Groups *handlers.GroupsHandler
 	// Sources разрешает имена подключений редактора.
@@ -202,6 +204,7 @@ func New(
 		})
 		r.Use(session...)
 		registerAuditRoutes(r, webDeps.Audit)
+		registerIntegrationRoutes(r, webDeps.Integrations)
 		r.Get(
 			"/reports/{id}/delivery-version",
 			auth.PermReportsWrite,
@@ -351,6 +354,14 @@ func serveOpenAPI(log *slog.Logger) http.HandlerFunc {
 			log.Warn("write openapi spec", slog.Any("error", err))
 		}
 	}
+}
+
+func registerIntegrationRoutes(r *common.PermRouter, h http.HandlerFunc) {
+	const path = "/integrations/{channel}"
+
+	r.Get(path, auth.PermIntegrationsManage, h)
+	r.Put(path, auth.PermIntegrationsManage, h)
+	r.Post(path+"/check", auth.PermIntegrationsManage, h)
 }
 
 func registerAuditRoutes(r *common.PermRouter, h *handlers.AuditHandler) {

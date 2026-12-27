@@ -169,6 +169,7 @@ for (const [role, permissions] of roles) {
       ['Группы доступа', '/groups'],
       ['Сопоставления AD', '/ldap-mappings'],
       ['Подключения', '/connections'],
+      ['Настройки интеграций', '/integrations'],
       ['Аудит', '/audit'],
       ['Состояние системы', '/system'],
     ] as const) {

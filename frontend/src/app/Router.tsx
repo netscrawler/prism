@@ -5,6 +5,7 @@ import {
   ContactRound,
   Network,
   Cable,
+  Workflow,
   ScrollText,
   Activity,
   Files,
@@ -54,6 +55,9 @@ export const Recipients = lazy(async () => ({
 export const AlertRules = lazy(async () => ({
   default: (await import('../pages/alert-rules')).AlertRules,
 }));
+export const Integrations = lazy(async () => ({
+  default: (await import('../pages/integrations')).Integrations,
+}));
 export const Audit = lazy(async () => ({ default: (await import('../pages/audit')).Audit }));
 export const System = lazy(async () => ({ default: (await import('../pages/system')).System }));
 export const Users = lazy(async () => ({ default: (await import('../pages/users')).Users }));
@@ -98,6 +102,12 @@ export const administration: MenuItem[] = [
   { path: '/groups', icon: ContactRound, label: 'Группы доступа', action: 'administration' },
   { path: '/ldap-mappings', icon: Network, label: 'Сопоставления AD', action: 'administration' },
   connections,
+  {
+    path: '/integrations',
+    icon: Workflow,
+    label: 'Настройки интеграций',
+    action: 'administration',
+  },
   { path: '/audit', icon: ScrollText, label: 'Аудит', action: 'administration' },
   { path: '/system', icon: Activity, label: 'Состояние системы', action: 'administration' },
 ];

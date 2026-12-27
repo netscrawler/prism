@@ -42,9 +42,9 @@ type Config struct {
 	// Timeout задаёт таймауты работы приложения.
 	Timeout timeout `comment:"Настройка таймаутов" yaml:"timeout"`
 	// SMB задаёт настройки файловой шары SMB.
-	SMB smb.Config `comment:"Настройки подключения к SMB (Samba) файловой шаре.\nИспользуется для чтения и/или записи файлов на сетевой ресурс.\nПоддерживается аутентификация по логину/паролю." yaml:"smb"`
+	SMB smb.Config `comment:"Только для однократного переноса в БД. Настройки SMB.\nИспользуется для чтения и/или записи файлов на сетевой ресурс.\nПоддерживается аутентификация по логину/паролю." yaml:"smb"`
 	// SMTP задаёт настройки почтовой доставки.
-	SMTP smtp.Config `comment:"Настройки SMTP-сервера.\nИспользуется для отправки email-уведомлений и отчетов.\nПоддерживается аутентификация по логину и паролю." yaml:"smtp"`
+	SMTP smtp.Config `comment:"Только для однократного переноса в БД. Настройки SMTP.\nИспользуется для отправки email-уведомлений и отчетов.\nПоддерживается аутентификация по логину и паролю." yaml:"smtp"`
 	// MaxBot задаёт настройки бота Max.
 	MaxBot maxbot.Config `comment:"Настройка Max бота" yaml:"max"`
 	// HTTP задаёт настройки HTTP-сервера.
@@ -299,19 +299,6 @@ func (c Config) Validate() error {
 
 	if err := c.DuckDB.Validate(); err != nil {
 		errs = append(errs, err)
-	}
-
-	if c.SMTP.Host != "" {
-		need("smtp.email", c.SMTP.Email == "")
-		need("smtp.password", c.SMTP.Password == "")
-		need("smtp.port", c.SMTP.Port == "")
-	}
-
-	if c.SMB.Active {
-		need("smb.address", c.SMB.Address == "")
-		need("smb.user", c.SMB.User == "")
-		need("smb.password", c.SMB.Password == "")
-		need("smb.share", c.SMB.Share == "")
 	}
 
 	if c.MaxBot.Enabled {

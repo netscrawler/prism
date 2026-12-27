@@ -5,8 +5,6 @@ import (
 
 	apihttp "prism/internal/api/http"
 	"prism/internal/audit"
-	"prism/internal/delivery/smb"
-	"prism/internal/delivery/smtp"
 	maxbot "prism/internal/max_bot"
 	"prism/internal/metrics"
 	"prism/internal/pkg/logger"
@@ -15,12 +13,6 @@ import (
 	"prism/internal/runlog"
 	tgbot "prism/internal/tg_bot"
 	"prism/internal/web"
-)
-
-// Значения-заглушки для примера конфига.
-const (
-	// examplePassword задаёт пример пароля в конфигурации.
-	examplePassword = "password"
 )
 
 // Default создаёт пример конфигурации со значениями по умолчанию.
@@ -70,20 +62,6 @@ func Default() *Config {
 		},
 		Timeout: timeout{
 			Shutdown: 10 * time.Second,
-		},
-		SMB: smb.Config{
-			Address:  "localhost:542",
-			User:     "user",
-			Password: examplePassword,
-			Domain:   "WORKGROUP",
-			Share:    "public",
-			Active:   true,
-		},
-		SMTP: smtp.Config{
-			Host:     "smtp.example.com",
-			Port:     "465",
-			Email:    "example@example.com",
-			Password: examplePassword,
 		},
 		HTTP: apihttp.Config{
 			Host:              "127.0.0.1",

@@ -10,6 +10,7 @@ import (
 	"mime/quotedprintable"
 	"net"
 	"net/mail"
+	"strings"
 	"testing"
 	"time"
 
@@ -153,4 +154,45 @@ func serveSMTPTest(conn net.Conn, failMail bool) bool {
 	_, _ = io.Copy(io.Discard, reader)
 
 	return true
+}
+
+func TestCheckStopsAfterAuth(t *testing.T) {
+	server, client := net.Pipe()
+	defer client.Close()
+
+	s := New(
+		Config{Host: "localhost", Email: "bot@example.test"},
+		nil,
+		slog.New(slog.DiscardHandler),
+	)
+	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+
+	defer cancel()
+
+	done := make(chan error, 1)
+
+	go func() { done <- s.sendConn(ctx, client, nil, nil) }()
+
+	defer server.Close()
+
+	reader := bufio.NewReader(server)
+	for i, reply := range []string{"220 test SMTP", "250-test\r\n250 AUTH PLAIN", "235 authenticated"} {
+		_, err := fmt.Fprintf(server, "%s\r\n", reply)
+		require.NoError(t, err)
+
+		line, err := reader.ReadString('\n')
+		require.NoError(t, err)
+		require.True(
+			t,
+			strings.HasPrefix(
+				line,
+				[]string{"EHLO ", "AUTH PLAIN ", "QUIT"}[i],
+			),
+			line,
+		)
+	}
+
+	_, err := fmt.Fprint(server, "221 bye\r\n")
+	require.NoError(t, err)
+	require.NoError(t, <-done)
 }

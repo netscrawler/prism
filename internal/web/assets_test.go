@@ -57,6 +57,7 @@ func TestShellPageRoutes(t *testing.T) {
 		{http.MethodHead, "/ldap-tombstones", http.StatusNotFound, ""},
 		{http.MethodGet, "/audit", http.StatusOK, shell},
 		{http.MethodHead, "/system", http.StatusOK, ""},
+		{http.MethodGet, "/integrations", http.StatusOK, shell},
 		{http.MethodGet, "/audit/42", http.StatusNotFound, shell},
 		{http.MethodGet, "/ldap-tombstones/" + uuid, http.StatusNotFound, shell},
 		{http.MethodGet, "/groups", http.StatusOK, shell},

@@ -549,18 +549,10 @@ func TestValidate(t *testing.T) {
 			},
 		},
 		{
-			name:    "smtp.host без остальных полей",
-			mutate:  func(c *config.Config) { c.SMTP.Host = "smtp" },
-			wantErr: []string{"smtp.email", "smtp.password", "smtp.port"},
-		},
-		{
-			name:   "smb включён без полей",
-			mutate: func(c *config.Config) { c.SMB.Active = true },
-			wantErr: []string{
-				"smb.address",
-				"smb.user",
-				"smb.password",
-				"smb.share",
+			name: "старые настройки проверяются только при переносе",
+			mutate: func(c *config.Config) {
+				c.SMTP.Host = "smtp"
+				c.SMB.Active = true
 			},
 		},
 		{
@@ -603,9 +595,9 @@ func TestValidate(t *testing.T) {
 			name: "две ошибки разом",
 			mutate: func(c *config.Config) {
 				c.TgBot.TelegramToken = ""
-				c.SMTP = smtp.Config{Host: "smtp", Port: "25", Password: "p"}
+				c.MaxBot.Enabled = true
 			},
-			wantErr: []string{"telegram.telegram_token", "smtp.email"},
+			wantErr: []string{"telegram.telegram_token", "max.max_token"},
 		},
 	}
 
@@ -644,4 +636,27 @@ func TestLoadLDAPConfig(t *testing.T) {
 	require.Equal(t, "sAMAccountName", cfg.Web.LDAP.EffectiveLoginAttribute())
 	require.Equal(t, "5s", cfg.Web.LDAP.EffectiveTimeout().String())
 	require.Equal(t, "***", secret.Redact("ldap-secret-17"))
+}
+
+func TestLegacyIntegrationImportSources(t *testing.T) {
+	t.Setenv("PRISM_SMTP_SERV", "relay.example.test")
+	t.Setenv("PRISM_SMTP_PASSWORD", "mail-secret")
+	t.Setenv("PRISM_SMB_ACTIVE", "true")
+	t.Setenv("PRISM_SMB_PASSWORD", "share-secret")
+
+	cfg := loadYAML(t, `
+smtp:
+  host: old.example.test
+  email: sender@example.test
+  port: "465"
+smb:
+  address: files.example.test:445
+  user: reports
+  share: daily
+`)
+	require.Equal(t, "relay.example.test", cfg.SMTP.Host)
+	require.Equal(t, "mail-secret", cfg.SMTP.Password.Value())
+	require.True(t, cfg.SMB.Active)
+	require.Equal(t, "files.example.test:445", cfg.SMB.Address)
+	require.Equal(t, "share-secret", cfg.SMB.Password.Value())
 }
