@@ -71,10 +71,22 @@ test.beforeEach(async ({ page }) => {
       body: r.request().url().endsWith(cron.run_id) ? '<p>Старый макет</p>' : '<p>Новый макет</p>',
     }),
   );
+  await page.route('**/api/v1/reports/1/outputs/*/view', (r) =>
+    r.fulfill({
+      json: {
+        status: 'ready',
+        revision: report.revision,
+        generated_at: manual.created_at,
+        cached: true,
+        result_url: '/api/v1' + dashboard + '/versions/' + manual.run_id,
+      },
+    }),
+  );
   page.on('request', (request) => {
     const path = new URL(request.url()).pathname;
     if (!path.startsWith('/api/v1/')) return;
-    expect(request.method()).toBe('GET');
+    const post = path.endsWith('/view') || path === '/api/v1/home/visits';
+    expect(request.method(), path).toBe(post ? 'POST' : 'GET');
     expect(path).not.toMatch(/^\/api\/v1\/runs|\/live$/);
   });
 });
@@ -83,6 +95,7 @@ test('@F12 чужой cron доступен без журнала, после о
   page,
 }) => {
   await page.goto(dashboard);
+  await page.getByRole('link', { name: 'История' }).click();
   const frame = page.locator('iframe');
   await expect(page.frameLocator('iframe').locator('body')).toHaveText('Новый макет');
   const first = await frame.elementHandle();
@@ -140,10 +153,7 @@ test('@F12 исчезнувший файл не подменяется посл�
   await expect(page.getByText(/Версия недоступна/i)).toBeVisible();
   await expect(page.locator('iframe')).toHaveCount(0);
   await page.route(versions, (r) => r.fulfill({ json: [] }));
-  await page
-    .locator('a[href="' + dashboard + '"]')
-    .filter({ hasText: /текущ|последн/i })
-    .click();
+  await page.getByRole('link', { name: 'История' }).click();
   await expect(page.getByText(/Нет сохранённых версий/i)).toBeVisible();
   await page.route(versions, (r) => r.fulfill({ json: [manual] }));
   await page.getByRole('button', { name: /Обновить/ }).click();
@@ -156,8 +166,10 @@ test('@F12 смена выхода во время чтения истории �
   const getVersions = await intercept(page, versions);
   await page.route('**/api/v1/reports/1/dashboards/other/versions', (r) => r.fulfill({ json: [] }));
   await page.goto(dashboard);
+  await page.getByRole('link', { name: 'История' }).click();
   const request = await getVersions();
   await page.getByRole('link', { name: /Сводка other/ }).click();
+  await page.getByRole('link', { name: 'История' }).click();
   await expect(page.getByText(/Нет сохранённых версий/i)).toBeVisible();
   await request.fulfill({ json: [manual] });
   await expect(page.locator('iframe')).toHaveCount(0);
@@ -166,6 +178,7 @@ test('@F12 смена выхода во время чтения истории �
 test('@F12 на телефоне исходный размер прокручивается внутри результата', async ({ page }) => {
   await page.setViewportSize({ width: 360, height: 800 });
   await page.goto(dashboard);
+  await page.getByRole('link', { name: 'История' }).click();
   await expect(page.frameLocator('iframe').locator('body')).toHaveText('Новый макет');
   const width = () => page.locator('iframe').evaluate((el) => el.getBoundingClientRect().width);
   expect(await width()).toBeLessThanOrEqual(360);
@@ -203,6 +216,7 @@ test('@F12 повторная проверка версии скрывает с�
 
 test('@F12 повтор после ошибки показывает загрузку вместо старого сообщения', async ({ page }) => {
   await page.goto(dashboard);
+  await page.getByRole('link', { name: 'История' }).click();
   await expect(page.locator('iframe')).toBeVisible();
   const refresh = page.getByRole('button', { name: 'Обновить', exact: true });
   await page.route(versions, (r) => r.fulfill({ status: 500, json: { error: 'internal' } }));
@@ -216,4 +230,14 @@ test('@F12 повтор после ошибки показывает загру�
   await expect(history.getByRole('alert')).toHaveCount(0);
   await request.fulfill({ json: [] });
   await expect(history.getByText(/Нет сохранённых версий/)).toBeVisible();
+});
+
+test('@C05 совпавший HTML открывается без запроса live и перехода к истории', async ({ page }) => {
+  await page.goto('/reports/1');
+  await expect(page.locator('iframe')).toBeVisible();
+  await expect(page.frameLocator('iframe').locator('body')).toHaveText('Новый макет');
+  await expect(page.getByText('Сохранённая версия')).toBeVisible();
+  await expect(page.getByText('Из кеша')).toBeVisible();
+  await expect(page.locator('time')).toHaveAttribute('datetime', manual.created_at);
+  await expect(page.getByLabel('Автообновление')).toHaveCount(0);
 });

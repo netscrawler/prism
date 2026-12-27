@@ -153,7 +153,12 @@ func (a *RunAdmission) ViewStatus(
 			}
 
 		default:
-			result.NodeID = row.NodeID
+			result.NodeID, result.Live.OutputView = strings.CutPrefix(
+				row.NodeID,
+				outputViewPrefix,
+			)
+			result.Live.GeneratedAt = row.GeneratedAt.Time
+			result.Live.Revision = row.Revision
 			result.Live.ResultID = uuid.UUID(row.ID.Bytes)
 			result.Live.NoData = !row.ArtifactID.Valid
 		}

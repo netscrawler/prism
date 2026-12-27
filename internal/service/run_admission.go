@@ -58,8 +58,21 @@ type runAccess struct {
 	mask    int32
 }
 
-// Читаем права после блокировки, чтобы увидеть отзыв во время ожидания.
 func lockRunAccountAndReport(
+	ctx context.Context,
+	q *sqlcgen.Queries,
+	reportID uuid.UUID,
+) (runAccess, error) {
+	access, err := lockVisibleReport(ctx, q, reportID)
+	if err == nil && access.mask&2 == 0 {
+		return runAccess{}, auth.ErrPermissionDenied
+	}
+
+	return access, err
+}
+
+// Читаем права после блокировки, чтобы увидеть отзыв во время ожидания.
+func lockVisibleReport(
 	ctx context.Context,
 	q *sqlcgen.Queries,
 	reportID uuid.UUID,
@@ -96,10 +109,6 @@ func lockRunAccountAndReport(
 	if policy.Mask&3 == 0 ||
 		(!report.Active || report.Archived) && policy.Mask&5 != 5 {
 		return runAccess{}, models.ErrNotFound
-	}
-
-	if policy.Mask&2 == 0 {
-		return runAccess{}, auth.ErrPermissionDenied
 	}
 
 	return runAccess{account: account, report: report, mask: policy.Mask}, nil

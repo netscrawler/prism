@@ -157,6 +157,7 @@ func TestPostgresLiveViewSharesAndRefreshesResults(t *testing.T) {
 	cached, err := accept(other)
 	require.NoError(t, err)
 	require.False(t, cached.Refreshing)
+	require.False(t, cached.GeneratedAt.IsZero())
 	require.Equal(t, uuid.Nil, cached.RunID)
 	require.NotEqual(t, uuid.Nil, cached.ResultID)
 	require.NotEqual(t, firstRun, cached.ResultID)

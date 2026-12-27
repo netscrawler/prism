@@ -33,7 +33,7 @@ export function safeUrl(url: string) {
 export async function resolveClick(
   id: string,
   node: string,
-  { kind, resultId }: { kind: 'live' | 'versions'; resultId: string },
+  { kind, resultId }: { kind: 'live' | 'versions' | 'view'; resultId: string },
   fields: NonNullable<ReturnType<typeof clickFields>>,
   signal: AbortSignal,
 ) {

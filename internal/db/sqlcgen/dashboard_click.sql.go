@@ -23,7 +23,8 @@ join lateral (
     union all
     select l.click_map, l.run_id from live_results l
     join artifacts a on a.run_id = l.run_id and a.id = l.artifact_id
-    where l.report_id = r.id and l.revision = r.revision and l.node_id = $3
+    where l.report_id = r.id and l.revision = r.revision
+      and l.node_id in ($3, 'view:' || $3::text)
       and l.id = $5::uuid and l.state = 'succeeded'
       and l.expires_at > statement_timestamp() and a.expires_at > statement_timestamp()
       and r.active and not r.archived

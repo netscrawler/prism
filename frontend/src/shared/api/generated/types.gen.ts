@@ -747,9 +747,12 @@ export type ParameterOptionsResponse = {
 };
 
 export type DashboardLiveResponse = unknown & {
+    generated_at: string;
+    revision: number;
+    cached: boolean;
     status: 'ready';
     /**
-     * URL доступного HTML живого результата.
+     * URL доступного HTML результата.
      */
     result_url?: string;
     no_data?: true;
@@ -8640,6 +8643,135 @@ export type GetViewStatusResponses = {
 };
 
 export type GetViewStatusResponse = GetViewStatusResponses[keyof GetViewStatusResponses];
+
+export type StartOutputViewData = {
+    body: {
+        report_revision: number;
+        period?: ReportRunPeriod;
+        params?: {
+            [key: string]: unknown;
+        };
+    };
+    path: {
+        id: string;
+        node_id: string;
+    };
+    query?: never;
+    url: '/api/v1/reports/{id}/outputs/{node_id}/view';
+};
+
+export type StartOutputViewErrors = {
+    /**
+     * Некорректный запрос
+     */
+    400: Error;
+    /**
+     * Нет действующей аутентификации (unauthorized: нет, истекла или завершена сессия) или неверные учётные данные при входе (invalid_credentials: ответ одинаков для неизвестного логина, неверного пароля, блокировки и отключённой учётки).
+     */
+    401: Error;
+    /**
+     * Запрещено (permission_denied — недостаточно прав; csrf_failed — чужой Origin или неверный CSRF-токен; session_required — операция недоступна API-токену)
+     */
+    403: Error;
+    /**
+     * Не найдено
+     */
+    404: Error;
+    /**
+     * Ревизия отчёта изменилась (view_revision_changed).
+     */
+    409: Error;
+    /**
+     * Тело запроса слишком большое (body_too_large)
+     */
+    413: Error;
+    /**
+     * Неподдерживаемый Content-Type (unsupported_media_type)
+     */
+    415: Error;
+    /**
+     * Ошибка проверки периода или параметров.
+     */
+    422: Error;
+    /**
+     * Очередь или квота живых запусков заполнена (queue_full).
+     */
+    429: Error;
+    /**
+     * Внутренняя ошибка
+     */
+    500: Error;
+    /**
+     * LDAP недоступен (ldap_unavailable)
+     */
+    503: Error;
+};
+
+export type StartOutputViewError = StartOutputViewErrors[keyof StartOutputViewErrors];
+
+export type StartOutputViewResponses = {
+    /**
+     * Готовое представление, отсутствие данных либо отсутствие доступного результата.
+     */
+    200: DashboardLiveResponse | {
+        status: 'unavailable';
+    };
+    /**
+     * Расчёт принят. ID запуска видит только его автор.
+     */
+    202: ViewAccepted;
+};
+
+export type StartOutputViewResponse = StartOutputViewResponses[keyof StartOutputViewResponses];
+
+export type GetOutputViewData = {
+    body?: never;
+    path: {
+        id: string;
+        node_id: string;
+        result_id: string;
+    };
+    query?: never;
+    url: '/api/v1/reports/{id}/outputs/{node_id}/view/{result_id}';
+};
+
+export type GetOutputViewErrors = {
+    /**
+     * Некорректный запрос
+     */
+    400: Error;
+    /**
+     * Нет действующей аутентификации (unauthorized: нет, истекла или завершена сессия) или неверные учётные данные при входе (invalid_credentials: ответ одинаков для неизвестного логина, неверного пароля, блокировки и отключённой учётки).
+     */
+    401: Error;
+    /**
+     * Запрещено (permission_denied — недостаточно прав; csrf_failed — чужой Origin или неверный CSRF-токен; session_required — операция недоступна API-токену)
+     */
+    403: Error;
+    /**
+     * Не найдено
+     */
+    404: Error;
+    /**
+     * Внутренняя ошибка
+     */
+    500: Error;
+    /**
+     * LDAP недоступен (ldap_unavailable)
+     */
+    503: Error;
+};
+
+export type GetOutputViewError = GetOutputViewErrors[keyof GetOutputViewErrors];
+
+export type GetOutputViewResponses = {
+    /**
+     * HTML для iframe с sandbox="allow-scripts".
+     */
+    200: string;
+};
+
+export type GetOutputViewResponse = GetOutputViewResponses[keyof GetOutputViewResponses];
 
 export type StartLiveDashboardData = {
     body: {

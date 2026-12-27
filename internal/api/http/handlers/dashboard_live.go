@@ -15,6 +15,62 @@ import (
 	"github.com/google/uuid"
 )
 
+// OpenOutput возвращает доступный HTML или принимает однократное формирование.
+func (h *RunsHandler) OpenOutput(maxBodyBytes int64) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		reportID, ok := common.PathUUID(w, r, common.PathID)
+		if !ok {
+			return
+		}
+
+		body, failure := httplib.Decode[dto.OutputViewRequest](r, maxBodyBytes)
+		if failure != nil {
+			failure.WriteCtx(w, r)
+
+			return
+		}
+
+		if body.ReportRevision < 1 {
+			httplib.NewHTTPError(http.StatusBadRequest, "bad_request", "Expected positive report_revision").
+				WriteCtx(w, r)
+
+			return
+		}
+
+		request := viewRequest(reportID, body.DashboardLiveRequest)
+
+		request.ReportRevision = body.ReportRevision
+
+		nodeID := r.PathValue(common.PathNodeID)
+
+		result, err := h.admission.EnqueueOutputView(
+			r.Context(),
+			request,
+			nodeID,
+			h.artifacts,
+		)
+		if err != nil {
+			h.writeDashboardLiveError(w, r, reportID, err)
+
+			return
+		}
+
+		h.writeLive(w, r, reportID, nodeID, result)
+	}
+}
+
+func viewRequest(
+	id uuid.UUID,
+	body dto.DashboardLiveRequest,
+) runqueue.RunRequest {
+	request := runqueue.RunRequest{ReportID: id, Params: body.Params.Value()}
+	if body.Period.IsSet() {
+		request.Period = body.Period.Value().Request()
+	}
+
+	return request
+}
+
 // RefreshDashboard возвращает кешированный результат или ставит живой запрос в очередь.
 func (h *RunsHandler) RefreshDashboard(maxBodyBytes int64) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
@@ -33,17 +89,15 @@ func (h *RunsHandler) RefreshDashboard(maxBodyBytes int64) http.HandlerFunc {
 			return
 		}
 
-		request := runqueue.RunRequest{
-			ReportID: reportID,
-			Params:   body.Params.Value(),
-		}
-		if body.Period.IsSet() {
-			request.Period = body.Period.Value().Request()
-		}
-
+		request := viewRequest(reportID, body)
 		nodeID := r.PathValue(common.PathNodeID)
 
-		result, err := h.admission.EnqueueLive(r.Context(), request, nodeID)
+		result, err := h.admission.EnqueueLive(
+			r.Context(),
+			request,
+			nodeID,
+			h.artifacts,
+		)
 		if err != nil {
 			h.writeDashboardLiveError(w, r, reportID, err)
 
@@ -66,19 +120,27 @@ func (h *RunsHandler) writeLive(
 		Status: "ready", NoData: result.NoData, RunID: result.RunID,
 	}
 
-	if result.WaitID != "" {
+	switch {
+	case result.WaitID != "":
 		reply.WaitID = result.WaitID
 		code, reply.Status = http.StatusAccepted, "refreshing"
+
+	case result.Unavailable:
+		reply.Status = dto.ViewUnavailable
+	default:
+		reply.GeneratedAt = result.GeneratedAt
+		reply.Revision = result.Revision
+		reply.Cached = &result.Cached
 	}
 
 	switch {
 	case result.ResultID != uuid.Nil && !result.NoData:
-		reply.ResultURL = fmt.Sprintf(
-			"/api/v1/reports/%s/dashboards/%s/live/%s",
-			reportID,
-			nodeID,
-			result.ResultID,
-		)
+		path := "/api/v1/reports/%s/dashboards/%s/live/%s"
+		if result.OutputView {
+			path = "/api/v1/reports/%s/outputs/%s/view/%s"
+		}
+
+		reply.ResultURL = fmt.Sprintf(path, reportID, nodeID, result.ResultID)
 
 	case result.FallbackRunID != uuid.Nil:
 		reply.ResultURL = fmt.Sprintf(
@@ -95,6 +157,13 @@ func (h *RunsHandler) writeLive(
 func (h *RunsHandler) writeDashboardLiveError(
 	w http.ResponseWriter, r *http.Request, reportID uuid.UUID, err error,
 ) {
+	if errors.Is(err, service.ErrViewRevisionChanged) {
+		httplib.NewHTTPError(http.StatusConflict, "view_revision_changed", "Report revision changed").
+			WriteCtx(w, r)
+
+		return
+	}
+
 	if errors.Is(err, service.ErrLiveDisabled) {
 		httplib.NewHTTPError(http.StatusConflict, "live_disabled", "Live dashboard is disabled").
 			WriteCtx(w, r)
@@ -113,10 +182,20 @@ func (h *RunsHandler) writeDashboardLiveError(
 	response.WriteCtx(w, r)
 }
 
-// GetLiveDashboard отдаёт HTML живого результата с политикой CSP дашборда.
+func (h *ReportsHandler) GetOutputView(w http.ResponseWriter, r *http.Request) {
+	h.serveView(w, r, true)
+}
+
 func (h *ReportsHandler) GetLiveDashboard(
 	w http.ResponseWriter,
 	r *http.Request,
+) {
+	h.serveView(w, r, false)
+}
+
+func (h *ReportsHandler) serveView(
+	w http.ResponseWriter,
+	r *http.Request, outputView bool,
 ) {
 	p, ok := principal(w, r)
 	if !ok {
@@ -138,7 +217,7 @@ func (h *ReportsHandler) GetLiveDashboard(
 		p,
 		reportID,
 		r.PathValue(common.PathNodeID),
-		resultID,
+		resultID, outputView,
 	)
 	if err != nil {
 		h.writeReadError(w, r, err)

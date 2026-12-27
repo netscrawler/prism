@@ -36,6 +36,14 @@ const runs = '**/api/v1' + path + '/runs';
 const runId = '00000000-0000-4000-8000-000000000001';
 const statusUrl = '/api/v1/runs/' + runId;
 
+async function openReceipt(page: Page) {
+  await page.locator('summary').filter({ hasText: 'Получить' }).click();
+}
+
+const output = '**/api/v1' + path + '/outputs/north/view';
+const generated_at = '2026-12-27T03:00:00Z';
+const ready = { status: 'ready', revision: report.revision, generated_at, cached: false };
+
 async function receive(page: Page) {
   const requests: Request[] = [];
   await page.route(runs, (route) => {
@@ -61,10 +69,12 @@ async function receive(page: Page) {
     }),
   );
   await page.goto(path);
+  await openReceipt(page);
   return requests;
 }
 
 test.beforeEach(async ({ page }) => {
+  await page.route('**/outputs/*/view', (r) => r.fulfill({ json: { ...ready, no_data: true } }));
   await page.route('**/api/v1/auth/me', (route) => route.fulfill({ json: me }));
   await page.route('**/api/v1' + path, (route) => route.fulfill({ json: report }));
 });
@@ -124,7 +134,6 @@ test('@F16 только HTML доступен для скачивания, но 
   );
   await page.route('**/dashboards/sales/versions', (route) => route.fulfill({ json: [] }));
   const requests = await receive(page);
-  await page.locator('summary').filter({ hasText: 'Получить' }).click();
   const submit = page.getByRole('button', { name: 'Получить', exact: true });
   await expect(submit).toBeEnabled();
   await page.getByRole('radio', { name: 'В мой Telegram' }).check();
@@ -159,7 +168,6 @@ test('@F16 двойной клик, потеря ответа и повтор и
     },
     { times: 1 },
   );
-  await page.locator('summary').filter({ hasText: 'Получить' }).click();
   const field = page.getByLabel(/Количество/);
   const submit = page.getByRole('button', { name: 'Получить', exact: true });
   await expect(submit).toBeDisabled();
@@ -212,6 +220,7 @@ test('@F16 ошибки полей, занятая очередь и смена 
     return r.fulfill({ status: 409, json: { error: 'version_conflict' } });
   });
   await page.goto(path);
+  await openReceipt(page);
   const submit = page.getByRole('button', { name: 'Получить', exact: true });
   await submit.click();
   for (const { name } of parameters) {
@@ -249,6 +258,7 @@ test('@F16 сервер обнаружил отвязку, после прове
     return r.fulfill({ status: 409, json: { error: 'telegram_not_linked', request_id: 'tg-409' } });
   });
   await page.goto(path);
+  await openReceipt(page);
   await page.getByRole('radio', { name: 'В мой Telegram' }).check();
   await page.getByRole('button', { name: 'Получить', exact: true }).click();
   await expect(page.locator('main a[href="/profile"]')).toBeVisible();
@@ -258,6 +268,7 @@ test('@F16 сервер обнаружил отвязку, после прове
   await expect(page.getByText('Привязка найдена.')).toBeVisible();
   await page.getByText(/к отчёту/i).click();
   await expect(page).toHaveURL(path);
+  await openReceipt(page);
   await expect(page.getByRole('radio', { name: 'Скачать' })).toBeVisible();
   expect(reads).toBeGreaterThan(1);
   expect(posts).toBe(1);
@@ -283,7 +294,10 @@ for (const archived of [false, true]) {
         },
       }),
     );
+    await page.route(output, (r) => r.fulfill({ json: { status: 'unavailable' } }));
     await page.goto(path);
+    await expect(page.getByText('Готовый результат недоступен.', { exact: false })).toBeVisible();
+    await expect(page.getByText(/Запуск недоступен/)).toHaveCount(0);
     await expect(page.getByRole('link', { name: /north/ })).toBeVisible();
     await expect(page.getByRole('radio', { name: 'Скачать' })).toHaveCount(0);
   });
@@ -348,6 +362,7 @@ test('@F16 ошибки получения не скрывают последу�
 test('@F16 отчёт выключен во время выбора выходов', async ({ page }) => {
   await page.route(runs, (r) => r.fulfill({ status: 409, json: { error: 'report_inactive' } }));
   await page.goto(path);
+  await openReceipt(page);
   await page.getByRole('button', { name: 'Получить', exact: true }).click();
   await expect(page.getByText(/Отчёт выключен/)).toBeVisible();
   await expect(page.getByRole('button', { name: 'Обновить отчёт' })).toBeVisible();
@@ -372,4 +387,74 @@ test('@F16 после отвязки нельзя повторить исход�
   await expect(retry).toBeDisabled();
   await expect(page.getByRole('button', { name: 'Получить заново' })).toBeEnabled();
   expect(requests).toHaveLength(0);
+});
+
+test('@C05 однократное представление без HTML ждёт свой результат после фокуса и не отправляет отчёт', async ({
+  page,
+}) => {
+  const starts: Request[] = [];
+  const sends: Request[] = [];
+  page.on('request', (r) => {
+    if (r.url().endsWith('/runs') || r.url().endsWith('/live')) sends.push(r);
+  });
+  await page.route(output, (r) => {
+    starts.push(r.request());
+    return r.fulfill({ status: 202, json: { status: 'refreshing', wait_id: 'view-key' } });
+  });
+  const result_url = '/api/v1' + path + '/outputs/north/view/' + runId;
+  await page.route('**' + result_url, (r) =>
+    r.fulfill({ contentType: 'text/html; charset=utf-8', body: '<p>Продажи за месяц</p>' }),
+  );
+  let polls = 0;
+  await page.route('**/view-status', (r) => {
+    expect(r.request().headers()['x-view-wait']).toBe('view-key');
+    return ++polls === 1
+      ? r.fulfill({ status: 202, json: { status: 'refreshing', wait_id: 'view-key' } })
+      : r.fulfill({ json: { ...ready, result_url } });
+  });
+  await page.goto(path);
+  await expect(page.getByText('Обновляем данные…')).toBeVisible();
+  await expect.poll(() => polls).toBeGreaterThan(0);
+  const check = page.waitForResponse('**/api/v1' + path);
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await check;
+  await expect(page.locator('iframe')).toBeVisible();
+  await expect(page.frameLocator('iframe').locator('body')).toHaveText('Продажи за месяц');
+  await expect(page.locator('iframe')).toHaveAttribute('sandbox', 'allow-scripts');
+  await expect(page.locator('time')).toHaveAttribute('datetime', generated_at);
+  await expect(page.getByLabel('Автообновление')).toHaveCount(0);
+  expect(starts).toHaveLength(1);
+  expect(starts[0]!.postDataJSON()).toEqual({ params: {}, report_revision: report.revision });
+  expect(sends).toHaveLength(0);
+});
+
+test('@C05 неполные параметры ждут применения, после потери ответа нет автоповтора', async ({
+  page,
+}) => {
+  await page.route('**/api/v1' + path, (r) =>
+    r.fulfill({
+      json: {
+        ...report,
+        parameters: [{ name: 'city', title: 'Город', type: 'string', required: true }],
+      },
+    }),
+  );
+  let starts = 0;
+  await page.route(output, (r) => {
+    starts++;
+    return r.abort();
+  });
+  await page.goto(path);
+  const apply = page.getByRole('button', { name: 'Применить' });
+  await expect(apply).toBeDisabled();
+  await page.getByLabel('Город').fill('Омск');
+  await expect(apply).toBeEnabled();
+  expect(starts).toBe(0);
+  await apply.click();
+  await expect(page.getByRole('alert')).toBeVisible();
+  const check = page.waitForResponse('**/api/v1' + path);
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await check;
+  await expect(page.getByRole('alert')).toBeVisible();
+  expect(starts).toBe(1);
 });

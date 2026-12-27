@@ -61,7 +61,7 @@ func (q *Queries) GetOptionsRun(ctx context.Context, runID pgtype.UUID) (GetOpti
 }
 
 const getViewStatus = `-- name: GetViewStatus :one
-select l.id, l.revision, l.node_id, l.artifact_id, l.state as cache_state,
+select l.id, l.revision, l.created_at as generated_at, l.node_id, l.artifact_id, l.state as cache_state,
        (l.state = 'running' and r.state in ('queued', 'running'))::boolean as pending,
        (r.view_cancel_requested_at is not null or coalesce(r.error_code = 'view_superseded', false))::boolean as superseded,
        (l.expires_at <= statement_timestamp() or
@@ -81,17 +81,18 @@ type GetViewStatusParams struct {
 }
 
 type GetViewStatusRow struct {
-	ID         pgtype.UUID
-	Revision   int64
-	NodeID     string
-	ArtifactID pgtype.UUID
-	CacheState string
-	Pending    bool
-	Superseded bool
-	Expired    bool
-	ExpiresAt  pgtype.Timestamptz
-	SizeBytes  int64
-	Format     string
+	ID          pgtype.UUID
+	Revision    int64
+	GeneratedAt pgtype.Timestamptz
+	NodeID      string
+	ArtifactID  pgtype.UUID
+	CacheState  string
+	Pending     bool
+	Superseded  bool
+	Expired     bool
+	ExpiresAt   pgtype.Timestamptz
+	SizeBytes   int64
+	Format      string
 }
 
 func (q *Queries) GetViewStatus(ctx context.Context, arg GetViewStatusParams) (GetViewStatusRow, error) {
@@ -100,6 +101,7 @@ func (q *Queries) GetViewStatus(ctx context.Context, arg GetViewStatusParams) (G
 	err := row.Scan(
 		&i.ID,
 		&i.Revision,
+		&i.GeneratedAt,
 		&i.NodeID,
 		&i.ArtifactID,
 		&i.CacheState,
@@ -129,7 +131,9 @@ func (q *Queries) LockViewRunCancellation(ctx context.Context, id pgtype.UUID) (
 const lookupLiveResult = `-- name: LookupLiveResult :one
 select pending.run_id as pending_run_id, pending.author_id as pending_author_id,
        coalesce(pending.active, false)::boolean as pending_active,
-       prior.id as result_id,
+       prior.id as result_id, prior.created_at as generated_at,
+       prior.run_id as result_run_id, prior.artifact_id, prior.expires_at,
+       coalesce(prior.size_bytes, 0)::bigint as size_bytes,
        coalesce(prior.created_at > statement_timestamp() - $1::interval, false)::boolean as fresh,
        coalesce(prior.id is not null and prior.artifact_id is null, false)::boolean as no_data
 from (values ($2::bytea)) as k(live_key)
@@ -140,10 +144,12 @@ left join lateral (
     where l.live_key = k.live_key and l.state = 'running'
 ) pending on true
 left join lateral (
-    select id, created_at, artifact_id
-    from live_results
-    where live_key = k.live_key and state = 'succeeded' and expires_at > statement_timestamp()
-    order by created_at desc, id desc
+    select l.id, l.created_at, l.run_id, l.artifact_id, a.expires_at, a.size_bytes
+    from live_results l
+    left join artifacts a on a.run_id=l.run_id and a.id=l.artifact_id
+    where l.live_key = k.live_key and l.state = 'succeeded' and l.expires_at > statement_timestamp()
+      and (l.artifact_id is null or a.expires_at > statement_timestamp())
+    order by l.created_at desc, l.id desc
     limit 1
 ) prior on true
 `
@@ -158,6 +164,11 @@ type LookupLiveResultRow struct {
 	PendingAuthorID pgtype.UUID
 	PendingActive   bool
 	ResultID        pgtype.UUID
+	GeneratedAt     pgtype.Timestamptz
+	ResultRunID     pgtype.UUID
+	ArtifactID      pgtype.UUID
+	ExpiresAt       pgtype.Timestamptz
+	SizeBytes       int64
 	Fresh           bool
 	NoData          bool
 }
@@ -170,6 +181,11 @@ func (q *Queries) LookupLiveResult(ctx context.Context, arg LookupLiveResultPara
 		&i.PendingAuthorID,
 		&i.PendingActive,
 		&i.ResultID,
+		&i.GeneratedAt,
+		&i.ResultRunID,
+		&i.ArtifactID,
+		&i.ExpiresAt,
+		&i.SizeBytes,
 		&i.Fresh,
 		&i.NoData,
 	)

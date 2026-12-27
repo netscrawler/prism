@@ -1,6 +1,6 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { setCsrfProvider } from '../../../shared/api';
-import { loadLive, loadOptions } from './view';
+import { loadView, loadOptions } from './view';
 
 vi.hoisted(() => vi.stubGlobal('location', new URL('https://cabinet.test/')));
 const signal = new AbortController().signal;
@@ -80,7 +80,13 @@ it('исключает отменённые действия при смене �
 });
 
 it('останавливается при сбое старта, потере wait_id или чужом типе ответа', async () => {
-  const ready = { status: 'ready', no_data: true };
+  const ready = {
+    status: 'ready',
+    no_data: true,
+    cached: false,
+    generated_at: '2026-12-27T00:00:00Z',
+    revision: '4',
+  };
   const fetch = vi
     .fn()
     .mockRejectedValueOnce(new TypeError())
@@ -96,7 +102,13 @@ it.each([undefined, '/previous'])(
   async (result_url) => {
     vi.useFakeTimers();
     setCsrfProvider(() => 'csrf');
-    const ready = { status: 'ready', no_data: true };
+    const ready = {
+      status: 'ready',
+      no_data: true,
+      cached: false,
+      generated_at: '2026-12-27T00:00:00Z',
+      revision: '4',
+    };
     const fetch = vi
       .fn<(request: Request) => Promise<Response>>()
       .mockResolvedValueOnce(
@@ -108,7 +120,7 @@ it.each([undefined, '/previous'])(
     vi.stubGlobal('fetch', fetch);
     const onWait = vi.fn();
     const json = '{"params":{"id":9007199254740993,"share":0.0100}}';
-    const live = loadLive('42', 'sales', json, signal, onWait);
+    const live = loadView('42', 'sales', json, signal, onWait);
     const options = loadOptions('42', 'a', signal);
     await vi.advanceTimersByTimeAsync(999);
     expect(fetch).toHaveBeenCalledTimes(1);
@@ -146,13 +158,13 @@ it('отменяет ожидание и возобновляет только G
   const controller = new AbortController();
   const onWait = vi.fn();
   const cancelled = expect(
-    loadLive('42', 'sales', '{}', controller.signal, onWait),
+    loadView('42', 'sales', '{}', controller.signal, onWait),
   ).rejects.toMatchObject({ name: 'AbortError' });
   await vi.advanceTimersByTimeAsync(0);
   controller.abort();
   await cancelled;
   const failure = expect(
-    loadLive('42', 'sales', '{}', signal, onWait, 'key'),
+    loadView('42', 'sales', '{}', signal, onWait, 'key'),
   ).rejects.toMatchObject({ status: 409, code: 'view_superseded' });
   await vi.advanceTimersByTimeAsync(999);
   expect(fetch).toHaveBeenCalledTimes(1);
@@ -172,9 +184,48 @@ it('не перезапускает live при ошибках, сохраняе
     .mockResolvedValueOnce(Response.json({ fields }, { status: 422 }))
     .mockResolvedValueOnce(Response.json({}, { status: 429, headers: { 'Retry-After': '4' } }));
   vi.stubGlobal('fetch', fetch);
-  const start = () => loadLive('42', 'sales', '{}', signal, vi.fn());
+  const start = () => loadView('42', 'sales', '{}', signal, vi.fn());
   await expect(start()).rejects.toThrow();
   await expect(start()).rejects.toMatchObject({ fields });
   await expect(start()).rejects.toMatchObject({ retryAfter: '4' });
   expect(fetch).toHaveBeenCalledTimes(3);
+});
+
+it('сохраняет точную ревизию и параметры просмотра без live, ожидает только GET', async () => {
+  vi.useFakeTimers();
+  setCsrfProvider(() => 'csrf');
+  const fetch = vi
+    .fn<(request: Request) => Promise<Response>>()
+    .mockResolvedValueOnce(pending())
+    .mockResolvedValueOnce(
+      new Response(
+        '{"status":"ready","revision":9007199254740993,"no_data":true,"cached":false,"generated_at":"2026-12-27T01:00:00Z"}',
+      ),
+    );
+  vi.stubGlobal('fetch', fetch);
+  const json = '{"params":{"n":9007199254740995}}';
+  const view = loadView('42', 'sales', json, signal, vi.fn(), undefined, '9007199254740993');
+  await vi.runAllTimersAsync();
+  expect(await view).toMatchObject({ revision: '9007199254740993', no_data: true, cached: false });
+  expect(fetch.mock.calls.map(([r]) => [r.method, new URL(r.url).pathname])).toEqual([
+    ['POST', '/api/v1/reports/42/outputs/sales/view'],
+    ['GET', '/api/v1/reports/42/view-status'],
+  ]);
+  const request = fetch.mock.calls[0]![0];
+  expect(request.headers.get('X-CSRF-Token')).toBe('csrf');
+  expect(await request.text()).toBe(
+    '{"report_revision":9007199254740993,"params":{"n":9007199254740995}}',
+  );
+});
+
+it('отличает отсутствие разрешённого результата от пустого и не принимает неполную выдачу', async () => {
+  const fetch = vi
+    .fn()
+    .mockResolvedValueOnce(Response.json({ status: 'unavailable' }))
+    .mockResolvedValueOnce(Response.json({ status: 'ready', no_data: true }));
+  vi.stubGlobal('fetch', fetch);
+  const open = () => loadView('42', 'sales', '{"params":{}}', signal, vi.fn(), undefined, '1');
+  expect(await open()).toEqual({ status: 'unavailable' });
+  await expect(open()).rejects.toThrow();
+  expect(fetch).toHaveBeenCalledTimes(2);
 });

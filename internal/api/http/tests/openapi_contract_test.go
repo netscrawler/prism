@@ -938,6 +938,7 @@ func TestOpenAPI_ViewStatus(t *testing.T) {
 
 	for path, method := range map[string]string{
 		status: "get",
+		"/api/v1/reports/{id}/outputs/{node_id}/view":    "post",
 		"/api/v1/reports/{id}/dashboards/{node_id}/live": "post",
 		"/api/v1/reports/{id}/params/{name}/options":     "get",
 	} {
@@ -955,6 +956,14 @@ func TestOpenAPI_ViewStatus(t *testing.T) {
 		{"status": "ready", "no_data": true},
 		{"values": []any{"x", 1, false}},
 	} {
+		if body["status"] == "ready" {
+			require.Error(t, ready.Validate(body))
+
+			body["generated_at"] = "2026-12-27T09:00:00Z"
+			body["cached"] = false
+			body["revision"] = 1
+		}
+
 		require.NoError(t, ready.Validate(body))
 	}
 

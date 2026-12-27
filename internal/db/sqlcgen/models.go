@@ -155,17 +155,18 @@ type CronTick struct {
 }
 
 type DashboardVersion struct {
-	ReportID     pgtype.UUID
-	NodeID       string
-	RunID        pgtype.UUID
-	CreatedAt    pgtype.Timestamptz
-	Period       []byte
-	Params       []byte
-	HtmlPath     string
-	SizeBytes    int64
-	ScriptHashes []string
-	ClickMap     []byte
-	Defaults     bool
+	ReportID       pgtype.UUID
+	NodeID         string
+	RunID          pgtype.UUID
+	CreatedAt      pgtype.Timestamptz
+	Period         []byte
+	Params         []byte
+	HtmlPath       string
+	SizeBytes      int64
+	ScriptHashes   []string
+	ClickMap       []byte
+	Defaults       bool
+	ReportRevision *int64
 }
 
 type DedupState struct {

@@ -7,6 +7,7 @@ import (
 	"slices"
 	"time"
 
+	"prism/internal/artifact"
 	"prism/internal/db"
 	"prism/internal/db/sqlcgen"
 	"prism/internal/dsl"
@@ -27,6 +28,10 @@ var ErrLiveDisabled = errors.New("live dashboard is disabled")
 type DashboardLiveAdmission struct {
 	runqueue.ViewAdmission
 
+	Revision      int64
+	Cached        bool
+	OutputView    bool
+	Unavailable   bool
 	WaitID        string
 	FallbackRunID uuid.UUID
 }
@@ -35,7 +40,7 @@ type DashboardLiveAdmission struct {
 func (a *RunAdmission) EnqueueLive(
 	ctx context.Context,
 	request runqueue.RunRequest,
-	nodeID string,
+	nodeID string, files *artifact.Store,
 ) (DashboardLiveAdmission, error) {
 	var result DashboardLiveAdmission
 
@@ -45,7 +50,7 @@ func (a *RunAdmission) EnqueueLive(
 			return err
 		}
 
-		result, err = a.acceptLive(ctx, q, access, request, nodeID)
+		result, err = a.acceptLive(ctx, q, access, request, nodeID, files)
 
 		return err
 	})
@@ -73,7 +78,7 @@ func visibleReportForView(
 func (a *RunAdmission) acceptLive(
 	ctx context.Context, q *sqlcgen.Queries,
 	access runAccess, request runqueue.RunRequest,
-	nodeID string,
+	nodeID string, files *artifact.Store,
 ) (DashboardLiveAdmission, error) {
 	var result DashboardLiveAdmission
 
@@ -113,13 +118,16 @@ func (a *RunAdmission) acceptLive(
 		access,
 		definition,
 		nodeID,
-		options,
+		options, files,
 	)
 	if err != nil {
 		return result, err
 	}
 
 	result.ViewAdmission = reply
+	result.Revision = report.Revision
+	result.Cached = !reply.Refreshing
+
 	if reply.Refreshing {
 		result.WaitID = a.viewWaitID(
 			author.AccountID,
@@ -147,13 +155,35 @@ func (a *RunAdmission) acceptLive(
 func (a *RunAdmission) admitView(
 	ctx context.Context, q *sqlcgen.Queries, access runAccess,
 	definition dsl.Report, cacheTarget string,
-	options store.RunSnapshotOptions,
+	options store.RunSnapshotOptions, files *artifact.Store,
 ) (runqueue.ViewAdmission, error) {
+	run, filter, err := a.viewInputs(access, definition, cacheTarget, options)
+	if err != nil {
+		return runqueue.ViewAdmission{}, err
+	}
+
+	filter.Files = files
+
+	reply, found, err := a.queue.LookupView(ctx, q, run, filter)
+
+	if err != nil || found {
+		return reply, err
+	}
+
+	return a.enqueueView(ctx, q, access.report, run, filter, options)
+}
+
+func (a *RunAdmission) viewInputs(
+	access runAccess,
+	definition dsl.Report,
+	cacheTarget string,
+	options store.RunSnapshotOptions,
+) (sqlcgen.Run, runqueue.ViewFilter, error) {
 	report, author := access.report, access.account
 	period, resolved, fields := a.snapshots.ResolveFilters(definition, options)
 
 	if len(fields) != 0 {
-		return runqueue.ViewAdmission{}, &store.RunValidationError{
+		return sqlcgen.Run{}, runqueue.ViewFilter{}, &store.RunValidationError{
 			Fields: fields,
 		}
 	}
@@ -179,19 +209,27 @@ func (a *RunAdmission) admitView(
 		AuthorLogin: &author.Login,
 	}
 
-	reply, found, err := a.queue.LookupView(ctx, q, run, filter)
-	if err != nil || found {
-		return reply, err
-	}
+	return run, filter, nil
+}
 
+func (a *RunAdmission) enqueueView(
+	ctx context.Context,
+	q *sqlcgen.Queries,
+	report sqlcgen.Report,
+	run sqlcgen.Run,
+	filter runqueue.ViewFilter,
+	options store.RunSnapshotOptions,
+) (runqueue.ViewAdmission, error) {
 	if !a.ready() {
-		return reply, runqueue.ErrExecutorUnavailable
+		return runqueue.ViewAdmission{}, runqueue.ErrExecutorUnavailable
 	}
 
-	run.Snapshot, err = a.snapshots.Build(ctx, q, report, options)
+	snapshot, err := a.snapshots.Build(ctx, q, report, options)
 	if err != nil {
-		return reply, err
+		return runqueue.ViewAdmission{}, err
 	}
+
+	run.Snapshot = snapshot
 
 	return a.queue.EnqueueView(ctx, q, run, filter)
 }

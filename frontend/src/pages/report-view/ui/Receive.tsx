@@ -268,13 +268,6 @@ export function Receive({ form, selected, outputs, revision }: Props) {
       )}
     </div>
   );
-  if (!selected.dashboard)
-    return (
-      <>
-        {parameters}
-        {controls}
-      </>
-    );
   return (
     <>
       {onApply && parameters}

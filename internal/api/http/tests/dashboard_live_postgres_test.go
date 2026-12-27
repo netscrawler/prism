@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"prism/internal/api/http/dto"
 	"prism/internal/auth"
 	"prism/internal/db"
 	"prism/internal/db/sqlcgen"
@@ -213,18 +214,15 @@ func TestPostgresLiveDashboard(t *testing.T) {
 
 	ready := request(http.MethodPost, livePath, otherToken, "{}", http.StatusOK)
 
-	var cached struct {
-		ResultURL string `json:"result_url"`
-	}
+	var cached dto.DashboardLiveResponse
 
 	require.NoError(t, json.Unmarshal(ready.Body.Bytes(), &cached))
 	require.True(t, strings.HasPrefix(cached.ResultURL, livePath+"/"))
 	require.NotContains(t, cached.ResultURL, first.RunID.String())
-	require.JSONEq(
-		t,
-		fmt.Sprintf(`{"status":"ready","result_url":%q}`, cached.ResultURL),
-		ready.Body.String(),
-	)
+	require.Equal(t, "ready", cached.Status)
+	require.EqualValues(t, 1, cached.Revision)
+	require.False(t, cached.GeneratedAt.IsZero())
+	require.True(t, *cached.Cached)
 
 	status = f.viewStatus(
 		t,
@@ -233,7 +231,14 @@ func TestPostgresLiveDashboard(t *testing.T) {
 		second.WaitID,
 	)
 	require.Equal(t, http.StatusOK, status.Code)
-	require.JSONEq(t, ready.Body.String(), status.Body.String())
+
+	var waited dto.DashboardLiveResponse
+
+	require.NoError(t, json.Unmarshal(status.Body.Bytes(), &waited))
+	require.False(t, *waited.Cached)
+
+	cached.Cached = waited.Cached
+	require.Equal(t, cached, waited)
 
 	opened := request(
 		http.MethodGet,

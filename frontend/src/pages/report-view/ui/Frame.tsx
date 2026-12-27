@@ -8,6 +8,7 @@ import {
   type ResolveDashboardClickResponse,
   getDashboardVersion,
   getLiveDashboard,
+  getOutputView,
   readError,
 } from '../../../shared/api';
 import { linkTo } from '../../../shared/routes';
@@ -26,19 +27,23 @@ export function resultPath(
   origin: string,
   id: string,
   node: string,
-  pending: boolean,
+  mode: 'live' | 'pending' | 'output' | 'click',
 ) {
-  const base = '/api/v1' + linkTo('/reports/:id/dashboards/:node', { id, node });
+  const base = '/api/v1' + linkTo('/reports/:id', { id });
   const src = url.startsWith(origin + '/') ? url.slice(origin.length) : url;
-  const [kind, resultId] = src.slice(base.length + 1).split('/');
-  if (
-    (kind !== 'live' && !(pending && kind === 'versions')) ||
-    !resultId ||
-    !uuid.test(resultId) ||
-    src !== base + '/' + kind + '/' + resultId
-  )
-    throw new Error('Недопустимый адрес результата.');
-  return { src, kind, resultId } as const;
+  const resultId = src.split('/').at(-1);
+  if (resultId && uuid.test(resultId)) {
+    if (mode !== 'live' && src === `${base}/dashboards/${node}/versions/${resultId}`)
+      return { src, kind: 'versions', resultId } as const;
+    if (mode !== 'output' && src === `${base}/dashboards/${node}/live/${resultId}`)
+      return { src, kind: 'live', resultId } as const;
+    if (
+      (mode === 'output' || mode === 'click') &&
+      src === `${base}/outputs/${node}/view/${resultId}`
+    )
+      return { src, kind: 'view', resultId } as const;
+  }
+  throw new Error('Недопустимый адрес результата.');
 }
 
 // У sandbox нет доступа к статусу документа. Подтверждаем доступ после его загрузки.
@@ -58,7 +63,7 @@ export async function checkFrame(
           signal,
           parseAs: 'stream',
         })
-      : await getLiveDashboard({
+      : await (kind === 'view' ? getOutputView : getLiveDashboard)({
           path: { ...path, result_id: resultId },
           signal,
           parseAs: 'stream',
@@ -91,7 +96,7 @@ type Props = {
   visible: boolean;
   onLoad: () => void;
   onUnavailable: (error: Error) => void;
-  onAction: (
+  onAction?: (
     action: Exclude<ResolveDashboardClickResponse, { action: 'url' }>,
     signal: AbortSignal,
   ) => Promise<void>;
@@ -106,12 +111,13 @@ export function Frame({ id, node, src, title, visible, onLoad, onAction, onUnava
   const [notice, setNotice] = useState<Failure | string>();
   const perform = useEffectEvent(
     async (fields: NonNullable<ReturnType<typeof clickFields>>, signal: AbortSignal) => {
+      if (!onAction) return;
       setNotice(undefined);
       try {
         const action = await resolveClick(
           id,
           node,
-          resultPath(src, location.origin, id, node, true),
+          resultPath(src, location.origin, id, node, 'click'),
           fields,
           signal,
         );

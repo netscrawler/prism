@@ -2,9 +2,10 @@ import { skipToken, useQuery, useQueryClient } from '@tanstack/react-query';
 import { CircleAlert, LoaderCircle, RefreshCw, Inbox } from 'lucide-react';
 import { useLayoutEffect, useRef, useState, type ComponentProps } from 'react';
 import { useLocation } from 'react-router';
-import { loadLive, readReport } from '../../../entities/report';
+import { loadView, readReport } from '../../../entities/report';
+import { runDate } from '../../../entities/run';
 import { can, useSession, useSessionState } from '../../../entities/session';
-import type { ParameterDraft } from '../../../features/report-parameters';
+import { Parameters, type ParameterDraft } from '../../../features/report-parameters';
 import type { readError } from '../../../shared/api';
 import { liveContext, type ShowAction } from '../model/filters';
 import { intervals, schedule } from '../model/refresh';
@@ -13,7 +14,8 @@ import { Receive } from './Receive';
 import styles from './Report.module.css';
 
 type Props = ComponentProps<typeof Receive> & {
-  ttl: number;
+  ttl?: number;
+  canReceive: boolean;
   onDisabled: () => void;
   showAction: ShowAction;
   initialInterval?: number;
@@ -22,7 +24,7 @@ type Failure = Error &
   Partial<Pick<ReturnType<typeof readError>, 'status' | 'fields' | 'requestId' | 'retryAfter'>> & {
     code?: string;
   };
-type LiveState = {
+type ViewState = {
   interval: number;
   input?: ParameterDraft;
   applied?: string;
@@ -30,16 +32,18 @@ type LiveState = {
   wait?: string;
   frame?: ReturnType<typeof resultPath>;
   finished?: number;
+  result?: Awaited<ReturnType<typeof loadView>>;
   error?: Failure;
   until?: number;
 };
 
-export function Live({
+export function OutputView({
   form,
   selected,
   outputs,
   revision,
   ttl,
+  canReceive,
   onDisabled,
   showAction,
   initialInterval = 0,
@@ -51,22 +55,23 @@ export function Live({
   const { key } = useLocation();
   const client = useQueryClient();
   const dashboard = ['dashboard-live', version, id, node];
-  const queryKey = [...dashboard, key, revision];
+  const viewKey = (ttl ? 'live:' : 'output:') + revision;
+  const queryKey = [...dashboard, key, viewKey];
   const retryKey = ['live-retry', version, id, node];
   // При проверке сессии экран размонтируется. После возврата продолжать можно только GET.
-  const { data: state = { interval: 0 } } = useQuery<LiveState>({
+  const { data: state = { interval: 0 } } = useQuery<ViewState>({
     queryKey,
     queryFn: skipToken,
     initialData: () => {
-      const limit = client.getQueryData<LiveState>(retryKey);
+      const limit = client.getQueryData<ViewState>(retryKey);
       return limit?.until && limit.until > Date.now() ? limit : { interval: initialInterval };
     },
   });
-  const { applied, pending, frame, finished, interval, error, until } = state;
+  const { applied, pending, frame, finished, interval, error, until, result } = state;
   const active = useRef<AbortController | null>(null);
   const [draft, setDraft] = useState<string | null>();
-  function save(changes: Partial<LiveState>) {
-    client.setQueryData<LiveState>(queryKey, (prev) => prev && { ...prev, ...changes });
+  function save(changes: Partial<ViewState>) {
+    client.setQueryData<ViewState>(queryKey, (prev) => prev && { ...prev, ...changes });
   }
   function fail(error: Failure) {
     active.current?.abort();
@@ -89,13 +94,14 @@ export function Live({
       frame: undefined,
       wait: undefined,
       finished: undefined,
+      result: undefined,
       error,
       until,
     };
     if (!until) return save(stopped);
     // Лимит относится к выходу, включая уже открытые записи истории браузера.
     client.setQueryData(retryKey, { interval: 0, until, error });
-    client.setQueriesData<LiveState>(
+    client.setQueriesData<ViewState>(
       { queryKey: dashboard },
       (prev) => prev && { ...prev, ...stopped },
     );
@@ -112,9 +118,10 @@ export function Live({
         frame: undefined,
         error: undefined,
         finished: undefined,
+        result: undefined,
       });
     try {
-      const result = await loadLive(
+      const result = await loadView(
         id,
         node,
         json,
@@ -123,19 +130,26 @@ export function Live({
           if (!signal.aborted)
             save({
               wait: token,
-              frame: url ? resultPath(url, location.origin, id, node, true) : undefined,
+              frame: url
+                ? resultPath(url, location.origin, id, node, ttl ? 'pending' : 'output')
+                : undefined,
             });
         },
         wait,
+        ttl ? undefined : revision,
       );
       if (signal.aborted) return;
+      if (result.status === 'ready' && result.revision !== revision && canReceive)
+        return fail(Object.assign(new Error(), { code: 'view_revision_changed' }));
       save({
         pending: false,
         wait: undefined,
         finished: Date.now(),
-        frame: result.result_url
-          ? resultPath(result.result_url, location.origin, id, node, false)
-          : undefined,
+        result,
+        frame:
+          'result_url' in result
+            ? resultPath(result.result_url, location.origin, id, node, ttl ? 'live' : 'output')
+            : undefined,
       });
       active.current = null;
     } catch (reason) {
@@ -165,7 +179,7 @@ export function Live({
     const previous = client.getQueriesData({
       queryKey: [...dashboard, key],
     });
-    if (previous.some(([entry]) => entry.at(-1) !== revision))
+    if (previous.some(([entry]) => entry.at(-1) !== viewKey))
       return onUnavailable(new Error('Отчёт изменился. Обновите отчёт.'));
     if (pending && applied) {
       if (state.wait) void start(applied, state.wait);
@@ -182,7 +196,7 @@ export function Live({
     }
   }, [until]);
   useLayoutEffect(() => {
-    if (!finished || !applied || draft !== applied) return;
+    if (!ttl || !finished || !applied || draft !== applied) return;
     return schedule(finished, interval, ttl, () => {
       if (!document.hidden && !active.current) void start(applied);
     });
@@ -208,23 +222,24 @@ export function Live({
   }, [frame, pending, check.error, check.data, check.isFetchedAfterMount, check.isFetching]);
   const visible = check.isFetchedAfterMount && !check.isFetching && !!check.data;
   const editable = form.fields.length > 0 || form.presets;
+  const parameters = {
+    ...form,
+    initial: state.input ?? form.initial,
+    remember: (input: ParameterDraft) => save({ input }),
+    errors: error?.fields,
+    errorsFor: applied,
+    onSnapshot: setDraft,
+    locked: !!until || (pending && draft === applied),
+    onApply: (json: string) => void start(json),
+  };
+  const previous = result?.status === 'ready' && result.revision !== revision;
   return (
-    <section className={styles.history} aria-label="Живой отчёт">
-      <Receive
-        selected={selected}
-        outputs={outputs}
-        revision={revision}
-        form={{
-          ...form,
-          initial: state.input ?? form.initial,
-          remember: (input) => save({ input }),
-          errors: error?.fields,
-          errorsFor: applied,
-          onSnapshot: setDraft,
-          locked: !!until || (pending && draft === applied),
-          onApply: (json) => void start(json),
-        }}
-      />
+    <section className={styles.history} aria-label={ttl ? 'Живой отчёт' : 'Просмотр отчёта'}>
+      {canReceive ? (
+        <Receive selected={selected} outputs={outputs} revision={revision} form={parameters} />
+      ) : (
+        <Parameters {...parameters} reportId={undefined} />
+      )}
       <button
         className={!editable ? styles.primary : undefined}
         type="button"
@@ -234,18 +249,22 @@ export function Live({
         <RefreshCw size={15} aria-hidden />
         Обновить
       </button>
-      <label>
-        Автообновление{' '}
-        <select value={interval} onChange={(e) => save({ interval: Number(e.target.value) })}>
-          <option value="0">Выкл.</option>
-          {intervals.map((i) => (
-            <option key={i} value={i}>
-              {i} мин
-            </option>
-          ))}
-        </select>
-      </label>
-      <span className={styles.caption}>Сервер может вернуть данные из кеша ({ttl} мин).</span>
+      {ttl && (
+        <>
+          <label>
+            Автообновление{' '}
+            <select value={interval} onChange={(e) => save({ interval: Number(e.target.value) })}>
+              <option value="0">Выкл.</option>
+              {intervals.map((i) => (
+                <option key={i} value={i}>
+                  {i} мин
+                </option>
+              ))}
+            </select>
+          </label>
+          <span className={styles.caption}>Сервер может вернуть данные из кеша ({ttl} мин).</span>
+        </>
+      )}
       {applied && draft !== applied && <span role="status">Изменения не применены.</span>}
       {error && (
         <p role="alert">
@@ -257,7 +276,26 @@ export function Live({
           <LoaderCircle size={15} aria-hidden /> Обновляем данные…
         </p>
       )}
-      {finished && !frame && (
+      {result?.status === 'unavailable' && (
+        <p role="status">
+          <Inbox size={15} aria-hidden /> Готовый результат недоступен.{' '}
+          {selected.dashboard
+            ? 'Откройте историю или обновите данные позже.'
+            : 'Обновите данные позже или вернитесь к каталогу.'}
+        </p>
+      )}
+      {result?.status === 'ready' && (!frame || visible) && (
+        <div className={styles.caption}>
+          {previous && <strong>Предыдущая версия</strong>}
+          {frame?.kind === 'versions' && !previous && <strong>Сохранённая версия</strong>}
+          <span>
+            Сформировано{' '}
+            <time dateTime={result.generated_at}>{runDate(result.generated_at, form.zone)}</time>
+          </span>
+          {result.cached && <span>Из кеша</span>}
+        </div>
+      )}
+      {result && 'no_data' in result && (
         <p role="status">
           <Inbox size={15} aria-hidden /> Нет данных
         </p>
@@ -270,16 +308,23 @@ export function Live({
           <Frame
             key={frame.src + ':' + finished}
             src={frame.src}
-            title={title + ' · ' + (pending ? 'Прежние данные' : 'Сейчас')}
+            title={
+              title + ' · ' + (pending || previous ? 'Прежние данные' : ttl ? 'Сейчас' : 'Просмотр')
+            }
             id={id}
             node={node}
             onUnavailable={onUnavailable}
-            onAction={async (action, signal) => {
-              if (action.action === 'open_report') return showAction(action);
-              if (!applied) throw new Error('Обновите данные.');
-              const context = await liveContext(id, node, frame, applied, signal);
-              if (!signal.aborted) showAction(action, context, interval);
-            }}
+            onAction={
+              previous
+                ? undefined
+                : async (action, signal) => {
+                    if (action.action === 'open_report') return showAction(action);
+                    if (!selected.dashboard) throw new Error('Для фильтра нужен живой режим.');
+                    if (!applied) throw new Error('Обновите данные.');
+                    const context = await liveContext(id, node, frame, applied, signal);
+                    if (!signal.aborted) showAction(action, context, interval);
+                  }
+            }
             visible={visible}
             onLoad={() => void check.refetch()}
           />

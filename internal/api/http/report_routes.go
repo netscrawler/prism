@@ -116,6 +116,16 @@ func registerReportReadRoutes(
 		deps.Runs.ParameterOptions(publicOrigin),
 	)
 	r.Post(
+		"/reports/{id}/outputs/{node_id}/view",
+		auth.PermReportsRead,
+		deps.Runs.OpenOutput(maxBodyBytes),
+	)
+	r.Get(
+		"/reports/{id}/outputs/{node_id}/view/{result_id}",
+		auth.PermReportsRead,
+		reports.GetOutputView,
+	)
+	r.Post(
 		"/reports/{id}/dashboards/{node_id}/live",
 		auth.PermReportsRead,
 		deps.Runs.RefreshDashboard(maxBodyBytes),

@@ -122,6 +122,12 @@ var routeRoles = map[string]map[string]bool{
 	"GET /api/v1/reports/{id}/params/{name}/options": {
 		auth.RoleAdmin: true, auth.RoleEditor: true, auth.RoleViewer: true,
 	},
+	"POST /api/v1/reports/{id}/outputs/{node_id}/view": {
+		auth.RoleAdmin: true, auth.RoleEditor: true, auth.RoleViewer: true,
+	},
+	"GET /api/v1/reports/{id}/outputs/{node_id}/view/{result_id}": {
+		auth.RoleAdmin: true, auth.RoleEditor: true, auth.RoleViewer: true,
+	},
 	"POST /api/v1/reports/{id}/dashboards/{node_id}/live": {
 		auth.RoleAdmin: true, auth.RoleEditor: true, auth.RoleViewer: true,
 	},

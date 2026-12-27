@@ -20,6 +20,8 @@ const me = {
 };
 const items = Array.from({ length: 90 }, (_, i) => ({
   id: String(i + 1),
+  revision: 1,
+  period_presets: ['today'],
   name: 'sales_' + (i + 1),
   title: 'Продажи ' + (i + 1),
   active: true,
@@ -32,7 +34,15 @@ const outputs = ['pdf', 'z', 'a'].map((node_id) => ({
   formats: [node_id === 'pdf' ? 'pdf' : 'html'],
   dashboard: node_id !== 'pdf',
 }));
+const ready = {
+  status: 'ready',
+  revision: 1,
+  no_data: true,
+  generated_at: '2026-12-27T03:00:00Z',
+  cached: false,
+};
 test.beforeEach(async ({ page }) => {
+  await page.route('**/outputs/*/view', (r) => r.fulfill({ json: ready }));
   await page.route('**/api/v1/auth/me', (r) => r.fulfill({ json: me }));
 });
 
@@ -40,8 +50,8 @@ test('@G05 № 009 @F07 @R04 поиск, сброс, возврат к стро�
   const reads: string[] = [];
   await page.route('**/api/v1/reports**', (r) => {
     const url = new URL(r.request().url());
+    if (url.pathname.endsWith('/view')) return r.fallback();
     expect(r.request().method()).toBe('GET');
-    if (url.pathname === '/api/v1/reports/85/dashboards/z/versions') return r.fulfill({ json: [] });
     if (url.pathname === '/api/v1/reports/85') {
       reads.push(url.pathname);
       return r.fulfill({ json: { ...items[84], outputs } });
@@ -72,7 +82,9 @@ test('@G05 № 009 @F07 @R04 поиск, сброс, возврат к стро�
   expect(reads).toEqual([]);
   await link.press('Enter');
   await expect(page).toHaveURL('/reports/85');
-  await expect(page.locator('main [aria-current="page"]')).toContainText('z');
+  await expect(
+    page.locator('main [aria-label="Выходы отчёта"] [aria-current="page"]'),
+  ).toContainText('z');
   await expect(page.locator('header').first()).toContainText('Продажи 85');
   await page.goBack();
   await expect(link).toBeFocused();
@@ -80,12 +92,15 @@ test('@G05 № 009 @F07 @R04 поиск, сброс, возврат к стро�
   await expect.poll(() => page.evaluate(() => scrollY)).toBe(y);
   expect(page.url()).toMatch(/\/reports$/);
   await page.goForward();
-  await expect(page.locator('main [aria-current="page"]')).toContainText('z');
+  await expect(
+    page.locator('main [aria-label="Выходы отчёта"] [aria-current="page"]'),
+  ).toContainText('z');
   expect(reads).toHaveLength(2);
   await page.route(/\/auth\/(sessions|tokens)/, (r) =>
     r.fulfill({ json: { items: [], total: 0 } }),
   );
   await page.getByRole('link', { name: /Сводка pdf/ }).click();
+  await page.locator('summary').filter({ hasText: 'Получить' }).click();
   await page.getByRole('radio', { name: 'В мой Telegram' }).check();
   await page.getByRole('link', { name: 'Привязать Telegram в профиле' }).click();
   await page.getByRole('link', { name: 'Вернуться к отчёту' }).click();
@@ -225,13 +240,19 @@ test('@G16 @F07 визиты только при открытии отчёта �
   await checked;
   await output.press('Enter');
   await expect(page).toHaveURL(/\/reports\/1\/dashboards\/a$/);
-  await expect(page.locator('main [aria-current="page"]')).toBeFocused();
-  await expect(page.locator('main [aria-current="page"]')).toContainText('a');
+  await expect(
+    page.locator('main [aria-label="Выходы отчёта"] [aria-current="page"]'),
+  ).toBeFocused();
+  await expect(
+    page.locator('main [aria-label="Выходы отчёта"] [aria-current="page"]'),
+  ).toContainText('a');
   await expect.poll(() => visits).toEqual([{ report_id: '1' }, { report_id: '1', node_id: 'a' }]);
   current = outputs.slice(0, 2);
   await page.reload();
   await expect(page.getByText(/Выбранный выход недоступен/)).toBeVisible();
-  await expect(page.locator('main [aria-current="page"]')).toHaveCount(0);
+  await expect(page.locator('main [aria-label="Выходы отчёта"] [aria-current="page"]')).toHaveCount(
+    0,
+  );
   expect(visits).toHaveLength(2);
 });
 
@@ -272,9 +293,9 @@ for (const role of ['editor', 'admin']) {
     };
     await page.route('**/api/v1/reports**', (r) => {
       const url = new URL(r.request().url());
+      if (url.pathname === '/api/v1/reports/1/outputs/z/view')
+        return r.fulfill({ json: { ...ready, revision: 1, cached: true } });
       expect(r.request().method()).toBe('GET');
-      if (url.pathname === '/api/v1/reports/1/dashboards/z/versions')
-        return r.fulfill({ json: [] });
       if (url.pathname === '/api/v1/reports/1') {
         const nodes = outputs.map(({ node_id, title, formats }) => ({
           id: node_id,
@@ -286,6 +307,7 @@ for (const role of ['editor', 'admin']) {
             id: '1',
             active: false,
             archived: true,
+            revision: 2,
             ...ownerRights,
             dsl: { name: row.name, title: row.title, active: false, nodes },
           },
@@ -297,16 +319,20 @@ for (const role of ['editor', 'admin']) {
     await page.goto('/reports?archived=true');
     await expect(page.getByText('Север', { exact: false })).toBeVisible();
     await page.getByRole('link', { name: /Динамика/ }).click();
-    await expect(page.getByText(/Отчёт в архиве/)).toBeVisible();
-    await expect(page.locator('main [aria-current="page"]')).toContainText('z');
+    await expect(page.getByText('Предыдущая версия')).toBeVisible();
+    await expect(page.locator('time')).toHaveAttribute('datetime', ready.generated_at);
+    await expect(
+      page.locator('main [aria-label="Выходы отчёта"] [aria-current="page"]'),
+    ).toContainText('z');
   });
 }
 
-test('@F07 @R04 без HTML выбран режим получения, после отзыва доступа нет старых данных', async ({
+test('@F07 @R04 без HTML открывается представление, после отзыва доступа нет старых данных', async ({
   page,
 }) => {
   let count = 0;
   await page.route('**/api/v1/reports/**', (r) => {
+    if (r.request().url().endsWith('/outputs/pdf/view')) return r.fallback();
     expect(r.request().method()).toBe('GET');
     if (++count === 1) return r.fulfill({ json: { ...items[0], outputs: outputs.slice(0, 1) } });
     return r.fulfill({ status: 404, json: { error: 'not_found', message: 'Продажи 1' } });
@@ -317,7 +343,8 @@ test('@F07 @R04 без HTML выбран режим получения, посл
   await page.goto('/reports');
   await page.getByRole('link', { name: /Продажи 1/ }).click();
   await expect(page).toHaveURL('/reports/1');
-  await expect(page.getByText(/Получение/)).toBeVisible();
+  await expect(page.getByText('Нет данных')).toBeVisible();
+  await expect(page.locator('summary').filter({ hasText: 'Получить' })).toBeVisible();
   await accountLink(page, 'Профиль');
   await page.goBack();
   await expect(page.getByText('Объект недоступен.')).toBeVisible();
@@ -587,7 +614,9 @@ test('@G10 редактор с просмотром видит результа�
   await page.route('**/api/v1/reports/1', (r) =>
     r.fulfill({ json: { ...report, outputs, live_enabled: true, cache_ttl_minutes: 10 } }),
   );
-  await page.route('**/api/v1/reports/1/dashboards/z/versions', (r) => r.fulfill({ json: [] }));
+  await page.route('**/api/v1/reports/1/outputs/z/view', (r) =>
+    r.fulfill({ json: { status: 'unavailable' } }),
+  );
   await page.goto('/reports');
   const main = page.getByRole('main');
   await expect(main).toContainText('Логистика');
@@ -596,7 +625,7 @@ test('@G10 редактор с просмотром видит результа�
   await expect(main.getByRole('button', { name: 'Действия' })).toHaveCount(0);
   await expect(main.getByRole('link', { name: 'Редактировать' })).toHaveCount(0);
   await main.getByRole('link', { name: /Продажи 1/ }).click();
-  await expect(main.getByText(/Нет сохранённых версий/)).toBeVisible();
+  await expect(main.getByText(/Готовый результат недоступен/)).toBeVisible();
   await expect(main.getByRole('button', { name: 'Редактировать' })).toHaveCount(0);
   await expect(main.getByRole('link', { name: 'Сейчас' })).toHaveCount(0);
   await expect(main.getByRole('radio')).toHaveCount(0);

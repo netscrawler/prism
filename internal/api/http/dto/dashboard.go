@@ -19,12 +19,25 @@ type DashboardLiveRequest struct {
 	Params RunValue[map[string]json.RawMessage] `json:"params"`
 }
 
+type OutputViewRequest struct {
+	DashboardLiveRequest
+
+	ReportRevision int64 `json:"report_revision"`
+}
+
+const (
+	ViewUnavailable = "unavailable"
+)
+
 type DashboardLiveResponse struct {
-	Status    string    `json:"status"`
-	WaitID    string    `json:"wait_id,omitempty"`
-	ResultURL string    `json:"result_url,omitempty"`
-	NoData    bool      `json:"no_data,omitempty"`
-	RunID     uuid.UUID `json:"run_id,omitzero"`
+	GeneratedAt time.Time `json:"generated_at,omitzero"`
+	Revision    int64     `json:"revision,omitempty"`
+	Cached      *bool     `json:"cached,omitempty"`
+	Status      string    `json:"status"`
+	WaitID      string    `json:"wait_id,omitempty"`
+	ResultURL   string    `json:"result_url,omitempty"`
+	NoData      bool      `json:"no_data,omitempty"`
+	RunID       uuid.UUID `json:"run_id,omitzero"`
 }
 
 type DashboardVersionMetadata struct {

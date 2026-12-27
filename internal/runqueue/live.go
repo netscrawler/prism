@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"time"
 
+	"prism/internal/artifact"
 	"prism/internal/db/sqlcgen"
 	"prism/internal/models"
 	"prism/internal/params"
@@ -25,6 +26,7 @@ const (
 // ViewFilter содержит проверенные сервером фильтры живого дашборда.
 type ViewFilter struct {
 	PrivateAuthor uuid.UUID
+	Files         *artifact.Store
 	NodeID        string
 	TTL           time.Duration
 	Period        *models.ResolvedPeriod
@@ -45,11 +47,12 @@ func (q *Queue) OptionsRun(
 
 // ViewAdmission содержит доступный результат и ID незавершённого запуска для его автора.
 type ViewAdmission struct {
-	Refreshing bool
-	RunID      uuid.UUID
-	PendingRun uuid.UUID `json:"-"`
-	ResultID   uuid.UUID
-	NoData     bool
+	GeneratedAt time.Time
+	Refreshing  bool
+	RunID       uuid.UUID
+	PendingRun  uuid.UUID `json:"-"`
+	ResultID    uuid.UUID
+	NoData      bool
 }
 
 // ViewResult описывает построенный HTML или успешную проверку без данных.
@@ -282,10 +285,23 @@ func lookupView(
 	}
 
 	current, err := tx.LookupLiveResult(ctx, sqlcgen.LookupLiveResultParams{
-		Ttl: liveInterval(filter.TTL), LiveKey: key[:],
+		Ttl:     liveInterval(filter.TTL),
+		LiveKey: key[:],
 	})
 	if err != nil {
 		return key, current, fmt.Errorf("lookup live result: %w", err)
+	}
+
+	// Проверяем также при повторном поиске под блокировкой очереди.
+	if filter.Files != nil && current.ArtifactID.Valid {
+		file, openErr := filter.Files.Open(sqlcgen.Artifact{
+			RunID: current.ResultRunID, ID: current.ArtifactID,
+			ExpiresAt: current.ExpiresAt, SizeBytes: current.SizeBytes,
+		}, time.Now())
+		if openErr != nil || file.Close() != nil {
+			current.ResultID = pgtype.UUID{}
+			current.Fresh = false
+		}
 	}
 
 	return key, current, nil
@@ -300,6 +316,10 @@ func viewAdmission(
 		ResultID:   uuid.UUID(current.ResultID.Bytes),
 		NoData:     current.NoData,
 	}
+	if current.Fresh {
+		reply.GeneratedAt = current.GeneratedAt.Time
+	}
+
 	if reply.Refreshing {
 		reply.PendingRun = uuid.UUID(current.PendingRunID.Bytes)
 		if current.PendingAuthorID == author {

@@ -1,6 +1,7 @@
 package pipeline_test
 
 import (
+	"fmt"
 	"testing"
 
 	"prism/internal/dsl"
@@ -13,14 +14,26 @@ import (
 func TestViewEvaluatesAllOutputsAndRendersOnlySelectedHTML(t *testing.T) {
 	t.Parallel()
 
+	for _, formats := range []string{`"csv","html"`, `"pdf"`, `"png"`, `"text"`, `"xlsx","csv"`} {
+		t.Run(formats, func(t *testing.T) {
+			t.Parallel()
+
+			testViewOutput(t, formats)
+		})
+	}
+}
+
+func testViewOutput(t *testing.T, formats string) {
+	t.Helper()
+
 	r := runner(t, pipeline.Config{}, nil)
 	selected, other := sink("orders"), sink("control")
 
-	selected.Properties = []byte(
-		`{"title":"Заказы","formats":["csv","html"],"layout":{
+	selected.Properties = fmt.Appendf(nil,
+		`{"title":"Заказы","formats":[%s],"layout":{
 		"page":{"orientation":"portrait"},
 		"rows":[{"blocks":[{"id":"listing","type":"table","w":12,"table":"orders"}]}]
-	}}`,
+	}}`, formats,
 	)
 	other.ID = "other"
 

@@ -11,15 +11,110 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const findOutputResults = `-- name: FindOutputResults :many
+select picked.id, picked.created_at, picked.revision::bigint as revision,
+       picked.history::boolean as history, picked.no_data::boolean as no_data,
+       picked.html_path, picked.size_bytes, picked.run_id, picked.artifact_id, picked.expires_at
+from (
+    select v.run_id as id, v.run_id, v.created_at, v.report_revision as revision,
+           true as history, false as no_data, v.period, v.params, v.html_path, v.size_bytes, null::uuid as artifact_id, null::timestamptz as expires_at
+    from dashboard_versions v
+    where v.report_id = $1 and v.node_id = $2
+    union all
+    select l.id, l.run_id, l.created_at, l.revision,
+           false, l.artifact_id is null, j.snapshot->'period', j.snapshot#>'{params,values}', '', coalesce(a.size_bytes, 0), l.artifact_id, a.expires_at
+    from live_results l join runs j on j.id = l.run_id
+    left join artifacts a on a.run_id = l.run_id and a.id = l.artifact_id
+    where $3::boolean and l.report_id = $1
+      and l.node_id = $4 and l.state = 'succeeded'
+      and l.expires_at > statement_timestamp()
+      and (l.artifact_id is null or a.expires_at > statement_timestamp())
+) picked
+where (picked.revision = $5::bigint
+       or ($6::boolean and picked.revision < $5))
+  and (picked.period - 'preset') is not distinct from ($7::jsonb - 'preset')
+  and picked.params = $8::jsonb
+  and report_result_visible($1::uuid, picked.run_id, $9::uuid)
+order by picked.created_at desc, picked.id desc
+`
+
+type FindOutputResultsParams struct {
+	ReportID   pgtype.UUID
+	NodeID     string
+	ReadOnly   bool
+	ViewTarget string
+	Revision   int64
+	Inactive   bool
+	Period     []byte
+	Params     []byte
+	AccountID  pgtype.UUID
+}
+
+type FindOutputResultsRow struct {
+	ID         pgtype.UUID
+	CreatedAt  pgtype.Timestamptz
+	Revision   int64
+	History    bool
+	NoData     bool
+	HtmlPath   string
+	SizeBytes  int64
+	RunID      pgtype.UUID
+	ArtifactID pgtype.UUID
+	ExpiresAt  pgtype.Timestamptz
+}
+
+// Выключение меняет ревизию. Для чтения допускаем прошлое представление с теми же фильтрами.
+func (q *Queries) FindOutputResults(ctx context.Context, arg FindOutputResultsParams) ([]FindOutputResultsRow, error) {
+	rows, err := q.db.Query(ctx, findOutputResults,
+		arg.ReportID,
+		arg.NodeID,
+		arg.ReadOnly,
+		arg.ViewTarget,
+		arg.Revision,
+		arg.Inactive,
+		arg.Period,
+		arg.Params,
+		arg.AccountID,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []FindOutputResultsRow
+	for rows.Next() {
+		var i FindOutputResultsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.CreatedAt,
+			&i.Revision,
+			&i.History,
+			&i.NoData,
+			&i.HtmlPath,
+			&i.SizeBytes,
+			&i.RunID,
+			&i.ArtifactID,
+			&i.ExpiresAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const getLiveDashboard = `-- name: GetLiveDashboard :one
 select a.id, a.run_id, a.export_node, a.format, a.name, a.content_type, a.size_bytes, a.expires_at, l.script_hashes
 from live_results l
 join artifacts a on a.run_id = l.run_id and a.id = l.artifact_id
-join reports r on r.id = l.report_id and r.revision = l.revision
+join reports r on r.id = l.report_id
 where l.id = $1 and l.report_id = $2
   and l.node_id = $3 and l.state = 'succeeded'
   and l.expires_at > statement_timestamp() and a.expires_at > statement_timestamp()
-  and r.active and not r.archived
+  and ((r.active and not r.archived and r.revision = l.revision)
+       or ((not r.active or r.archived) and l.node_id like 'view:%' and l.revision <= r.revision))
   and report_result_visible(r.id, l.run_id, $4::uuid)
 `
 

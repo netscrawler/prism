@@ -1,10 +1,10 @@
 import {
   awaitView,
   optionValues,
-  liveResult,
+  viewResult,
   type ViewReply,
   type OnWait,
-  requestLive,
+  requestView,
   requestOptions,
 } from '../api/viewStatus';
 
@@ -34,19 +34,20 @@ export function loadOptions(id: string, name: string, signal: AbortSignal) {
   return enqueueView(id, signal, optionValues, () => requestOptions(id, name, signal));
 }
 
-export function loadLive(
+export function loadView(
   id: string,
   node: string,
   json: string,
   signal: AbortSignal,
   onWait: OnWait,
   wait?: string,
+  outputRevision?: string,
 ) {
   return enqueueView(
     id,
     signal,
-    liveResult,
-    () => (wait === undefined ? requestLive(id, node, json, signal) : { wait }),
+    (data) => viewResult(data, outputRevision !== undefined),
+    () => (wait === undefined ? requestView(id, node, json, signal, outputRevision) : { wait }),
     onWait,
   );
 }

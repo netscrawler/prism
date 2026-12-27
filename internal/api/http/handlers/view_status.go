@@ -30,10 +30,6 @@ func (h *RunsHandler) ViewStatus(w http.ResponseWriter, r *http.Request) {
 
 	result, err := h.admission.ViewStatus(r.Context(), reportID, headers[0])
 	switch {
-	case errors.Is(err, service.ErrViewRevisionChanged):
-		httplib.NewHTTPError(http.StatusConflict, "view_revision_changed", "Report revision changed").
-			WriteCtx(w, r)
-
 	case errors.Is(err, service.ErrViewSuperseded):
 		httplib.NewHTTPError(http.StatusConflict, "view_superseded", "View superseded").
 			WriteCtx(w, r)

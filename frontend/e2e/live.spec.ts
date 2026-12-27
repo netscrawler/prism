@@ -38,7 +38,13 @@ const run = '00000000-0000-4000-8000-000000000001';
 const version = dashboard + '/versions/' + run;
 const previous = '/api/v1' + version;
 const current = api + '/live/00000000-0000-4000-8000-000000000002';
-const ready = { status: 'ready', result_url: current };
+const metadata = {
+  status: 'ready',
+  revision: report.revision,
+  generated_at: '2026-12-27T03:00:00Z',
+  cached: false,
+};
+const ready = { ...metadata, result_url: current };
 const details = '**/api/v1/reports/1';
 const defaults = {
   ...report,
@@ -48,7 +54,7 @@ const defaults = {
   })),
 };
 const pending = { status: 'refreshing', wait_id: 'private-key' };
-const empty = { status: 'ready', no_data: true };
+const empty = { ...metadata, no_data: true };
 
 test.beforeEach(async ({ context }) => {
   await context.route('**/api/v1/auth/me', (r) => r.fulfill({ json: me }));

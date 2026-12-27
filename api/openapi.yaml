@@ -4905,7 +4905,7 @@ paths:
   /api/v1/reports/{id}/view-status:
     get:
       operationId: getViewStatus
-      summary: Проверить состояние живого дашборда или вариантов параметра
+      summary: Проверить состояние просмотра, живого дашборда или вариантов параметра
       description: >-
         Только чтение конкретного расчёта без запуска, отмены и продления срока.
         Каждый запрос проверяет доступ наблюдателя к отчёту. Передавайте wait_id
@@ -4959,6 +4959,150 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Error"
+        "500":
+          $ref: "#/components/responses/Internal"
+        "503":
+          $ref: "#/components/responses/LDAPUnavailable"
+  /api/v1/reports/{id}/outputs/{node_id}/view:
+    post:
+      operationId: startOutputView
+      summary: Открыть представление выхода в кабинете
+      description: >-
+        Для любой комбинации форматов возвращает изолированный HTML по макету.
+        Ищет доступный результат для запрошенной ревизии и условий. Только для
+        активного отчёта с правом использования может поставить view без доставки.
+        После 202 передайте свой wait_id в X-View-Wait операции getViewStatus.
+      security:
+        - cookieAuth: []
+          csrfToken: []
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: {type: string, format: uuid}
+        - name: node_id
+          in: path
+          required: true
+          schema: {type: string, pattern: '^[a-z0-9_]{1,64}$'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [report_revision]
+              properties:
+                report_revision: {type: integer, minimum: 1}
+                period:
+                  $ref: "#/components/schemas/ReportRunPeriod"
+                params:
+                  type: object
+                  additionalProperties: true
+      responses:
+        "200":
+          description: Готовое представление, отсутствие данных либо отсутствие доступного результата.
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: "#/components/schemas/DashboardLiveResponse"
+                  - type: object
+                    additionalProperties: false
+                    required: [status]
+                    properties:
+                      status: {type: string, const: unavailable}
+        "202":
+          description: Расчёт принят. ID запуска видит только его автор.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ViewAccepted"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          description: Ревизия отчёта изменилась (view_revision_changed).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "422":
+          description: Ошибка проверки периода или параметров.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: Очередь или квота живых запусков заполнена (queue_full).
+          headers:
+            Retry-After:
+              schema: {type: integer, const: 5}
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "500":
+          $ref: "#/components/responses/Internal"
+        "503":
+          $ref: "#/components/responses/LDAPUnavailable"
+          description: Служба LDAP или исполнитель запусков недоступны.
+  /api/v1/reports/{id}/outputs/{node_id}/view/{result_id}:
+    get:
+      operationId: getOutputView
+      summary: Прочитать HTML однократного просмотра
+      description: >-
+        Проверяет доступ к результату и срок хранения (TTL плюс час).
+        Для выключенного или архивного отчёта возможна прошлая ревизия.
+      security:
+        - cookieAuth: []
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: {type: string, format: uuid}
+        - name: node_id
+          in: path
+          required: true
+          schema: {type: string, pattern: '^[a-z0-9_]{1,64}$'}
+        - name: result_id
+          in: path
+          required: true
+          schema: {type: string, format: uuid}
+      responses:
+        "200":
+          description: HTML для iframe с sandbox="allow-scripts".
+          headers:
+            Content-Disposition:
+              schema: {type: string, const: inline}
+            Content-Security-Policy:
+              schema: {type: string}
+            Cache-Control:
+              schema: {type: string, const: no-store}
+            X-Content-Type-Options:
+              schema: {type: string, const: nosniff}
+          content:
+            text/html:
+              schema: {type: string}
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
         "500":
           $ref: "#/components/responses/Internal"
         "503":
@@ -5111,7 +5255,7 @@ paths:
       summary: Разрешить действие по клику в дашборде
       description: >-
         Доступно всем, кто видит отчёт. Для сохранённой версии передайте run_id,
-        для живого результата — result_id из ссылки на HTML. Действие и значения
+        для live и однократного просмотра — result_id из ссылки на HTML. Действие и значения
         сервер берёт из карты выбранного результата.
       security:
         - cookieAuth: []
@@ -7599,13 +7743,16 @@ components:
     DashboardLiveResponse:
       type: object
       additionalProperties: false
-      required: [status]
+      required: [status, generated_at, revision, cached]
       properties:
+        generated_at: {type: string, format: date-time}
+        revision: {type: integer, minimum: 1}
+        cached: {type: boolean}
         status: {type: string, const: ready}
         result_url:
           type: string
           format: uri-reference
-          description: URL доступного HTML живого результата.
+          description: URL доступного HTML результата.
         no_data: {type: boolean, const: true}
       oneOf:
         - required: [result_url]

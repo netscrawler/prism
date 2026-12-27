@@ -1,9 +1,10 @@
 -- name: InsertDashboardVersion :exec
 insert into dashboard_versions (
     report_id, node_id, run_id, created_at, period, params, html_path,
-    size_bytes, script_hashes, click_map, defaults
+    size_bytes, script_hashes, click_map, defaults, report_revision
 )
-values ($1, $2, $3, statement_timestamp(), $4, $5, $6, $7, $8, $9, $10);
+values ($1, $2, $3, statement_timestamp(), $4, $5, $6, $7, $8, $9, $10,
+        (select r.report_revision from runs r where r.id = $3 and r.report_id = $1));
 
 -- name: HasDashboardVersion :one
 select exists (

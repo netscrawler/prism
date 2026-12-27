@@ -11,7 +11,7 @@ import { recordHomeVisit } from '../../../shared/api';
 import { linkTo, usePageError } from '../../../shared/routes';
 import type { ShowAction } from '../model/filters';
 import { Receive } from './Receive';
-import { Live } from './Live';
+import { OutputView } from './OutputView';
 import { History } from './History';
 import styles from './Report.module.css';
 
@@ -41,7 +41,8 @@ export function Report({
     failure === path ||
     failure === path + '/view-status' ||
     failure === path + '/runs' ||
-    failure?.startsWith(path + '/dashboards/');
+    failure?.startsWith(path + '/dashboards/') ||
+    failure?.startsWith(path + '/outputs/');
   const queries = useQueryClient();
   const failureKey = ['report-unavailable', version, id, key];
   type Unavailable = Error & { requestId?: string };
@@ -81,11 +82,12 @@ export function Report({
     if (location?.focusOutput && isFetchedAfterMount)
       (selectedLink.current ?? missing.current)?.focus();
   }, [location, isFetchedAfterMount]);
-  const dashboard =
-    selected?.dashboard && data?.actions.use && data.active && !data.archived && data.liveTtl
-      ? linkTo('/reports/:id/dashboards/:node', { id, node: selected.node_id })
-      : undefined;
-  const now = dashboard && !runId && !location?.historyOnly;
+  const canReceive = !!(data?.actions.use && data.active && !data.archived);
+  const dashboard = selected?.dashboard
+    ? linkTo('/reports/:id/dashboards/:node', { id, node: selected.node_id })
+    : undefined;
+  const history = !!(runId || (dashboard && location?.historyOnly));
+  const live = dashboard && canReceive ? data?.liveTtl : undefined;
   const actionKey = useId();
   const { data: transfer } = useQuery<Transfer>({
     queryKey: ['report-parameters', version, id, 'action', location?.actionKey],
@@ -119,7 +121,7 @@ export function Report({
   const showAction: ShowAction = (action, context, interval) => {
     const filter = action.action === 'filter';
     const target = filter ? id : action.report_id;
-    const path = filter ? dashboard : linkTo('/reports/:id', { id: target });
+    const path = filter ? live && dashboard : linkTo('/reports/:id', { id: target });
     if (!path) return disabled();
     const params = filter ? { ...context?.params, ...action.params } : action.params;
     const period = filter && context?.period;
@@ -140,7 +142,7 @@ export function Report({
   const form = data && {
     initial:
       queries.getQueryData<ParameterDraft>(entry) ??
-      (transfer?.filter && !now ? undefined : transfer),
+      (transfer?.filter && !live ? undefined : transfer),
     remember: (input: ParameterDraft) => {
       queries.setQueryData(entry, input);
     },
@@ -203,12 +205,6 @@ export function Report({
             <summary>Ваш доступ</summary>
             <AccessSummary report={data} />
           </details>
-          {(data.archived || !data.active) && (
-            <p role="status">
-              <PauseCircle size={15} aria-hidden />{' '}
-              {data.archived ? 'Отчёт в архиве.' : 'Отчёт выключен.'} Запуск недоступен.
-            </p>
-          )}
           <nav className={styles.outputs} aria-label="Выходы отчёта">
             {data.outputs.map((output) => (
               <Link
@@ -226,7 +222,9 @@ export function Report({
                   file: output.dashboard ? undefined : output.node_id,
                 }}
                 onClick={
-                  node && now && output === selected ? (event) => event.preventDefault() : undefined
+                  !history && output === selected && (node || !output.dashboard)
+                    ? (event) => event.preventDefault()
+                    : undefined
                 }
                 aria-current={output === selected ? 'page' : undefined}
               >
@@ -243,27 +241,27 @@ export function Report({
                 to={dashboard}
                 replace
                 state={{ fromCatalog: location?.fromCatalog }}
-                onClick={now ? (event) => event.preventDefault() : undefined}
-                aria-current={now ? 'page' : undefined}
+                onClick={!history ? (event) => event.preventDefault() : undefined}
+                aria-current={!history ? 'page' : undefined}
               >
-                Сейчас
+                {live ? 'Сейчас' : 'Просмотр'}
               </Link>
               <Link
                 to={dashboard}
                 replace
                 state={historyState}
-                aria-current={!now ? 'page' : undefined}
+                aria-current={history ? 'page' : undefined}
               >
                 История
               </Link>
             </nav>
           )}
-          {(location?.disabled || (transfer?.filter && !dashboard)) && (
+          {(location?.disabled || (transfer?.filter && !live)) && (
             <p role="status">
               <PauseCircle size={15} aria-hidden /> Живой режим выключен. Открыта история.
             </p>
           )}
-          {!now && form && selected && data.actions.use && data.active && !data.archived && (
+          {history && form && selected && canReceive && (
             <Receive
               key={data.revision}
               form={form}
@@ -272,21 +270,19 @@ export function Report({
               revision={data.revision}
             />
           )}
-          {selected && !selected.dashboard && !data.actions.use && (
-            <p>Для получения файла нужен запуск отчёта.</p>
-          )}
           {!selected ? (
             <p role="alert" ref={missing} tabIndex={-1}>
               <CircleAlert size={15} aria-hidden /> Выбранный выход недоступен.
             </p>
-          ) : now && data.liveTtl && form ? (
-            <Live
-              key={data.revision}
+          ) : !history && form ? (
+            <OutputView
+              key={key + ':' + data.revision + ':' + selected.node_id}
               form={form}
               selected={selected}
               outputs={data.outputs}
               revision={data.revision}
-              ttl={data.liveTtl}
+              ttl={live}
+              canReceive={canReceive}
               showAction={showAction}
               initialInterval={transfer?.interval}
               onDisabled={disabled}

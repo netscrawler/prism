@@ -63,12 +63,18 @@ test.beforeEach(async ({ page }) => {
   await page.route('**/api/v1/auth/me', (r) => r.fulfill({ json: me }));
   await page.route('**/api/v1/reports/1', (r) => r.fulfill({ json: report }));
   await page.route(api + '/versions', (r) => r.fulfill({ json: [snapshot] }));
-  await page.route('**/dashboards/*/live', (r) =>
+  await page.route('**/{dashboards,outputs}/*/{live,view}', (r) =>
     r.fulfill({
-      json: { status: 'ready', result_url: new URL(r.request().url()).pathname + '/' + result_id },
+      json: {
+        status: 'ready',
+        revision: report.revision,
+        generated_at: snapshot.created_at,
+        cached: false,
+        result_url: new URL(r.request().url()).pathname + '/' + result_id,
+      },
     }),
   );
-  await page.route('**/api/v1/reports/*/dashboards/*/{versions,live}/*', (r) =>
+  await page.route('**/api/v1/reports/*/{dashboards,outputs}/*/{versions,live,view}/*', (r) =>
     r.fulfill({
       contentType: 'text/html; charset=utf-8',
       body: `<button onclick='parent.postMessage(${JSON.stringify(message)}, "*")'>Строка</button>`,
@@ -258,6 +264,30 @@ test('@F14 во время 202 filter использует показанный 
     period,
     params: { city: 'Казань', day: '2026-12-15', paid: false },
   });
+});
+
+test('@C05 фильтр PDF объясняет ограничение на месте и сохраняет выбранный выход', async ({
+  page,
+}) => {
+  const pdf = { node_id: 'sales', title: 'Сводка', formats: ['pdf'], dashboard: false };
+  await page.route('**/api/v1/reports/1', (r) =>
+    r.fulfill({ json: { ...report, outputs: [pdf] } }),
+  );
+  await page.route(api + '/click', (r) => {
+    expect(r.request().postDataJSON().result_id).toBe(result_id);
+    return r.fulfill({ contentType: 'application/json', body: filter });
+  });
+  const starts: string[] = [];
+  page.on('request', (r) => {
+    if (r.url().endsWith('/view') || r.url().endsWith('/live'))
+      starts.push(new URL(r.url()).pathname);
+  });
+  await page.goto('/reports/1');
+  await click(page);
+  await expect(page.getByRole('alert')).toHaveText('Для фильтра нужен живой режим.');
+  await expect(page).toHaveURL('/reports/1');
+  await expect(page.locator('iframe')).toBeVisible();
+  expect(starts).toEqual(['/api/v1/reports/1/outputs/sales/view']);
 });
 
 test('@F14 без live filter возвращает последнюю версию с пояснением', async ({ page }) => {

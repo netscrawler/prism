@@ -18,16 +18,21 @@ import (
 
 var dashboardNodeID = regexp.MustCompile(dsl.NodeIDPattern)
 
-// LiveDashboard читает действующий HTML текущей ревизии для учётки с доступом.
+// LiveDashboard читает доступный HTML представления для учётки с доступом.
 func (r *ReportReader) LiveDashboard(
 	ctx context.Context,
 	p auth.Principal,
 	reportID uuid.UUID,
 	nodeID string,
 	resultID uuid.UUID,
+	outputView bool,
 ) (sqlcgen.GetLiveDashboardRow, error) {
 	if !dashboardNodeID.MatchString(nodeID) {
 		return sqlcgen.GetLiveDashboardRow{}, models.ErrNotFound
+	}
+
+	if outputView {
+		nodeID = outputViewPrefix + nodeID
 	}
 
 	result, err := r.q.GetLiveDashboard(ctx, sqlcgen.GetLiveDashboardParams{

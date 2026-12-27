@@ -3,7 +3,7 @@ import {
   getParameterOptions,
   getViewStatus,
   startLiveDashboard,
-  type DashboardLiveResponse,
+  startOutputView,
   type ParameterOptionsResponse,
 } from '../../../shared/api';
 import { readPrecise } from './precise';
@@ -12,14 +12,27 @@ export function requestOptions(id: string, name: string, signal: AbortSignal) {
   return getParameterOptions({ path: { id, name }, signal, cache: 'no-store', parseAs: 'stream' });
 }
 
-export function requestLive(id: string, node: string, json: string, signal: AbortSignal) {
-  return startLiveDashboard({
+export function requestView(
+  id: string,
+  node: string,
+  json: string,
+  signal: AbortSignal,
+  outputRevision?: string,
+) {
+  const options = {
     path: { id, node_id: node },
-    body: {},
-    bodySerializer: () => json,
     signal,
     cache: 'no-store',
     parseAs: 'stream',
+  } as const;
+  if (outputRevision === undefined)
+    return startLiveDashboard({ ...options, body: {}, bodySerializer: () => json });
+  if (!/^[1-9]\d*$/.test(outputRevision)) invalid();
+  return startOutputView({
+    ...options,
+    body: { report_revision: Number(outputRevision) },
+    // Ревизия и числовые параметры могут превышать точность Number.
+    bodySerializer: () => `{"report_revision":${outputRevision},${json.slice(1)}`,
   });
 }
 
@@ -53,18 +66,36 @@ export function optionValues(data: unknown): ParameterOptionsResponse['values'] 
   return data.values.slice(0, 1000);
 }
 
-export function liveResult(data: unknown): DashboardLiveResponse {
-  if (!data || typeof data !== 'object' || !('status' in data) || data.status !== 'ready')
+export function viewResult(data: unknown, output: boolean) {
+  if (!data || typeof data !== 'object' || !('status' in data)) invalid();
+  if (output && data.status === 'unavailable') return { status: 'unavailable' } as const;
+  if (
+    data.status !== 'ready' ||
+    !('generated_at' in data) ||
+    typeof data.generated_at !== 'string' ||
+    !Number.isFinite(Date.parse(data.generated_at)) ||
+    !('cached' in data) ||
+    typeof data.cached !== 'boolean' ||
+    !('revision' in data) ||
+    typeof data.revision !== 'string' ||
+    !/^[1-9]\d*$/.test(data.revision)
+  )
     invalid();
+  const ready = {
+    status: data.status,
+    generated_at: data.generated_at,
+    cached: data.cached,
+    revision: data.revision,
+  } as const;
   if ('no_data' in data && data.no_data === true && !('result_url' in data))
-    return { status: 'ready', no_data: true };
+    return { ...ready, no_data: true };
   if (
     'result_url' in data &&
     typeof data.result_url === 'string' &&
     data.result_url &&
     !('no_data' in data)
   )
-    return { status: 'ready', result_url: data.result_url };
+    return { ...ready, result_url: data.result_url };
   invalid();
 }
 
@@ -102,7 +133,7 @@ export async function awaitView(
     const { response, error } = reply;
     if (!response?.ok) throw readError({ response, error });
     const body: unknown = await (
-      response.status === 200 && !onWait ? readPrecise(response) : response.json()
+      response.status === 200 ? readPrecise(response) : response.json()
     ).catch(invalid);
     signal.throwIfAborted();
     if (response.status === 200) return body;

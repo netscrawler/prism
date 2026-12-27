@@ -47,7 +47,7 @@ export async function liveContext(
   applied: string,
   signal: AbortSignal,
 ) {
-  if (frame.kind === 'live') return (await readPrecise(applied)) as Context;
+  if (frame.kind !== 'versions') return (await readPrecise(applied)) as Context;
   const items = await readVersions(id, node, signal);
   const item = items.find((item) => item.run_id.toLowerCase() === frame.resultId.toLowerCase());
   if (!item) throw new Error('Версия недоступна. Обновите данные.');

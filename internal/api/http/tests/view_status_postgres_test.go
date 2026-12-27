@@ -196,7 +196,9 @@ func TestViewStatusDoesNotEnqueue(t *testing.T) {
 
 	rec := f.viewStatus(t, base, viewer, ready.WaitID)
 	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
-	require.JSONEq(t, `{"status":"ready","no_data":true}`, rec.Body.String())
+	require.Contains(t, rec.Body.String(), `"no_data":true`)
+	require.Contains(t, rec.Body.String(), `"cached":false`)
+	require.Contains(t, rec.Body.String(), `"generated_at":`)
 	exec(`update reports set revision=revision+1 where id=$1`, report)
 	checkError(
 		ready.WaitID,
