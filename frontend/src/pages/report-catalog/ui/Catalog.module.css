@@ -125,6 +125,7 @@
 
 @media (max-width: 960px) {
   .catalog > :not(dialog) :is(a, button, input, select, summary),
+  .body :is(input, select),
   .catalog header a,
   .catalog > ul > li a {
     min-width: 44px;

@@ -81,43 +81,129 @@ async function catalog(page: Page, role: string, archived = true, nodes: unknown
 }
 
 async function action(page: Page, label: string) {
-  await page.getByRole('button', { name: 'Действия' }).click();
+  await page.getByRole('button', { name: 'Действия' }).last().click();
   await page.getByRole('menuitem', { name: label, exact: true }).click();
   const dialog = page.getByRole('dialog');
   await expect(dialog.getByRole('button', { name: 'Отмена' })).toBeFocused();
   return dialog.getByRole('button', { name: label, exact: true });
 }
 
-test('@F27 @R04 редактор копирует архив с ревизией оригинала, занятое имя сохраняется в форме', async ({
+test('@C10 № 069, 155 каталог проверяет формат и игнорирует конфликт прежнего имени', async ({
+  page,
+}) => {
+  await catalog(page, 'editor', false);
+  const submit = await action(page, 'Копировать');
+  const name = page.getByLabel('Имя копии');
+  await expect(name).toHaveAccessibleDescription(/1–64.*sales_2026/);
+  await expect(name).toHaveJSProperty('required', true);
+  await expect(name).toHaveJSProperty('maxLength', 64);
+  for (const value of ['', 'имя', 'a b', 'a/b']) {
+    await name.fill(value);
+    expect(await name.evaluate((input: HTMLInputElement) => input.checkValidity())).toBe(false);
+  }
+  for (const value of ['A', 'aZ0_.-'.padEnd(64, '9')]) {
+    await name.fill(value);
+    expect(await name.evaluate((input: HTMLInputElement) => input.checkValidity())).toBe(true);
+  }
+  await page.route('**/reports/42/copy', async (r) => {
+    if (r.request().postDataJSON().name === 'reviewdraft') {
+      await name.fill('reviewdraft1');
+      await name.press('Tab');
+      return r.fulfill({ status: 409, json: { error: 'report_name_conflict' } });
+    }
+    return r.fulfill({ status: 201, json: { id: '43' } });
+  });
+  await name.fill('reviewdraft');
+  const response = page.waitForResponse('**/reports/42/copy');
+  await submit.click();
+  await response;
+  await expect(submit).toBeEnabled();
+  await expect(page.getByLabel('Комментарий')).toBeFocused();
+  await expect(page.getByRole('alert')).toHaveCount(0);
+  await submit.click();
+  await expect(page.getByRole('link', { name: 'Открыть копию' })).toHaveAttribute(
+    'href',
+    '/reports/43',
+  );
+});
+
+test('@C10 № 069, 155, 156 @F27 @R04 редактор исправляет имя, открывает копию и возвращается в архив', async ({
   page,
 }) => {
   await catalog(page, 'editor');
+  await page.route('**/api/v1/reports?*', (r) => {
+    const query = new URL(r.request().url()).searchParams;
+    expect(query.get('archived')).toBe('true');
+    const items = Array.from({ length: 40 }, (_, i) => ({
+      ...row,
+      id: String(100 + i),
+      name: 'SalesOld' + i,
+      archived: true,
+    }));
+    if (Number(query.get('offset'))) items.push({ ...row, archived: true });
+    return r.fulfill({ json: { total: 91, items } });
+  });
+  const search = page.getByRole('searchbox');
+  await search.fill('Sales');
+  await page.getByRole('button', { name: 'Далее' }).click();
+  const source = page.getByRole('link', { name: 'Продажи Sales', exact: true });
+  await expect(source).toBeVisible();
+  const copy = {
+    ...row,
+    id: '43',
+    archived: false,
+    dsl: { name: 'reviewdraft1', title: row.title, nodes: [] },
+  };
+  await page.route('**/api/v1/reports/43', (r) => r.fulfill({ json: copy }));
   let copies = 0;
   await page.route('**/reports/42/copy', (r) => {
     const req = r.request();
     expect(req.headers()['if-match']).toBe('"rev-2"');
     expect(req.headers()['x-csrf-token']).toBe('csrf');
     expect(req.postDataJSON()).toEqual({
-      name: copies ? 'Other' : 'Deleted',
+      name: copies ? 'reviewdraft1' : 'reviewdraft',
       comment: 'Новая группа',
     });
     return copies++
-      ? r.fulfill({ status: 201, json: { id: '43' } })
+      ? r.fulfill({ status: 201, json: copy })
       : r.fulfill({ status: 409, json: { error: 'report_name_conflict' } });
   });
-  await page.getByRole('button', { name: 'Действия' }).click();
+  await source.scrollIntoViewIfNeeded();
+  const scrollY = await page.evaluate(() => window.scrollY);
+  expect(scrollY).toBeGreaterThan(0);
+  await page.getByRole('button', { name: 'Действия' }).last().click();
   await expect(page.getByRole('menuitem')).toHaveText(['Копировать']);
   await page.keyboard.press('Escape');
   const submit = await action(page, 'Копировать');
   const name = page.getByLabel('Имя копии');
-  await name.fill('Deleted');
+  await expect(name).toHaveAccessibleDescription(/1–64.*sales_2026/);
+  await name.fill('reviewdraft');
   await page.getByLabel('Комментарий').fill('Новая группа');
   await submit.click();
-  await expect(page.getByRole('dialog')).toContainText(/после удаления/);
-  await expect(name).toHaveValue('Deleted');
-  await name.fill('Other');
-  await submit.click();
-  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(name).toBeFocused();
+  await expect(name).toHaveValue('reviewdraft');
+  await expect(name).toHaveAttribute('aria-invalid', 'true');
+  await expect(name).toHaveAccessibleDescription(/Имя занято/);
+  await name.fill('reviewdraft1');
+  await expect(page.getByRole('alert')).toHaveCount(0);
+  await name.press('Tab');
+  await expect(name).not.toHaveAttribute('aria-invalid', 'true');
+  await expect(page.getByLabel('Комментарий')).toHaveValue('Новая группа');
+  await submit.dblclick();
+  const notice = page.getByRole('status').filter({ hasText: 'в обычном каталоге' });
+  await expect(notice).toContainText('reviewdraft1');
+  const open = notice.getByRole('link', { name: 'Открыть копию' });
+  await expect(open).toHaveAttribute('href', '/reports/43');
+  await open.click();
+  await expect(page).toHaveURL('/reports/43');
+  await expect(page.locator('header').first()).toContainText(row.title);
+  await page.getByRole('link', { name: 'К каталогу' }).click();
+  await expect(page).toHaveURL('/reports?archived=true');
+  await expect(search).toHaveValue('Sales');
+  await expect(page.getByText(/Страница 2 из 2/)).toBeVisible();
+  await expect(source).toBeFocused();
+  await expect(source).toBeInViewport();
+  expect(await page.evaluate(() => window.scrollY)).toBe(scrollY);
   expect(copies).toBe(2);
 });
 
@@ -221,6 +307,7 @@ test('@F27 @R04 неизвестный результат копирования
   await submit.click();
   await expect(page.getByRole('dialog')).toContainText('уже есть отчёт');
   expect(attempts).toBe(1);
+  await expect(page.getByRole('link', { name: 'Открыть копию' })).toHaveCount(0);
   await submit.click();
   await expect(page.getByRole('dialog')).toContainText('через 12 с.');
 });
@@ -345,10 +432,19 @@ test('@B04 копия требует совместимую замену для 
   await expect(field.locator('option')).toHaveCount(2);
   await expect(submit).toBeDisabled();
   await field.selectOption('db');
+  await page.route(
+    '**/api/v1/reports/42/copy',
+    (r) => r.fulfill({ status: 409, json: { error: 'report_name_conflict' } }),
+    { times: 1 },
+  );
+  await submit.click();
+  await expect(page.getByLabel('Имя копии')).toBeFocused();
+  await expect(field).toHaveValue('db');
+  await page.getByLabel('Имя копии').fill('copy2');
   const request = page.waitForRequest('**/api/v1/reports/42/copy');
   await submit.click();
   expect((await request).postDataJSON()).toEqual({
-    name: 'copy',
+    name: 'copy2',
     connection_replacements: { [key]: 'db' },
   });
 });

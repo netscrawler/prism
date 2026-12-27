@@ -29,7 +29,7 @@ import {
   useSessionState,
 } from '../../../entities/session';
 import { pageParams, type ReportListFull, type ReportListViewer } from '../../../shared/api';
-import { editorLink, linkTo } from '../../../shared/routes';
+import { editorLink, linkTo, routePattern } from '../../../shared/routes';
 import { SavedRun } from '../../../widgets/saved-run';
 import { GroupFilter } from './GroupFilter';
 import { Lifecycle, type Selection } from './Lifecycle';
@@ -54,7 +54,7 @@ export function Catalog({
   const reportState = { fromCatalog: { key, archived } };
   const full = can(me, 'edit_reports');
   const [selection, select] = useState<Selection | { row: ReportListFull; action: 'manual' }>();
-  const [notice, setNotice] = useState('');
+  const [notice, setNotice] = useState<{ message: string; copyId?: string }>();
   const { version, state, clearFailure } = useSessionState();
   const { saved, remember, restore } = useListReturn<
     typeof initial & { expanded?: boolean; details?: string[] }
@@ -121,11 +121,11 @@ export function Catalog({
     change(next);
   }
 
-  function closeDialog(message?: string) {
+  function closeDialog(message?: string, copyId?: string) {
     copyDraft.current = null;
     select(undefined);
     if (message) {
-      setNotice(message);
+      setNotice({ message, copyId });
       document.getElementById('report-search')?.focus();
       void result.refetch();
     }
@@ -202,7 +202,13 @@ export function Catalog({
               </Menu.Item>
             )}
             {row.actions.edit && (
-              <Menu.Item onClick={() => select({ row, action: 'Копировать' })}>
+              <Menu.Item
+                onClick={() => {
+                  rememberRow('report-' + row.id);
+                  setNotice(undefined);
+                  select({ row, action: 'Копировать' });
+                }}
+              >
                 Копировать
               </Menu.Item>
             )}
@@ -287,7 +293,17 @@ export function Catalog({
           </Link>
         )}
       </header>
-      {notice && <p role="status">{notice}</p>}
+      {notice && (
+        <p role="status">
+          {notice.message}
+          {typeof notice.copyId === 'string' &&
+            routePattern('/reports/' + notice.copyId) === '/reports/:id' && (
+              <Link to={linkTo('/reports/:id', { id: notice.copyId })} state={reportState}>
+                Открыть копию
+              </Link>
+            )}
+        </p>
+      )}
       {selection?.action === 'manual' && (
         <SavedRun mode="manual" id={selection.row.id} onCancel={closeDialog} />
       )}

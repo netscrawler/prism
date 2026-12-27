@@ -67,8 +67,6 @@ export type Selection = { row: ReportListFull; action: keyof typeof effects };
 type Failure = ReturnType<typeof apiError>;
 
 function explanation(failure: Failure) {
-  if (failure.error === 'report_name_conflict')
-    return 'Имя занято. Регистр не учитывается, имена в архиве и после удаления остаются занятыми.';
   if (failure.error === 'run_in_progress') return 'Дождитесь завершения запуска.';
   if (failure.error === 'version_conflict' || failure.status === 428)
     return 'Отчёт изменился. Проверьте новую ревизию и подтвердите действие ещё раз.';
@@ -87,8 +85,10 @@ export function Lifecycle({
   selection: Selection;
   initial?: { name: string; comment: string };
   rememberCopy: (name: string, comment: string) => void;
-  close: (message?: string) => void;
+  close: (message?: string, copyId?: string) => void;
 }) {
+  const nameInput = useRef<HTMLInputElement>(null);
+  const [conflict, setConflict] = useState(false);
   const cancel = useRef<HTMLButtonElement>(null);
   const element = useRef<HTMLDialogElement>(null);
   const [name, setName] = useState(initial?.name ?? '');
@@ -140,6 +140,8 @@ export function Lifecycle({
   async function submit() {
     if (!current || incomplete || pending || source.isFetching || source.error) return;
     const options = { path: { id }, headers: { 'If-Match': current.etag } };
+    setFailure(undefined);
+    setConflict(false);
     setPending(true);
     const commands = {
       Копировать: () =>
@@ -163,8 +165,16 @@ export function Lifecycle({
       const detail = apiError(result);
       if (detail.status === 404 || (detail.status === 403 && detail.error !== 'csrf_failed'))
         return close(detail.message);
+      if (copy && detail.error === 'report_name_conflict') {
+        setPending(false);
+        if (nameInput.current?.value === name) {
+          setConflict(true);
+          nameInput.current.focus();
+        }
+        return;
+      }
       if (copy && (!detail.status || detail.status >= 500))
-        detail.message += ' ' + (await checkCreatedName(name));
+        detail.message += ' Имя «' + name + '». ' + (await checkCreatedName(name));
       if (!element.current) return;
       setFailure(detail);
       if (result.response?.status !== 401 && result.response?.status !== 403)
@@ -172,8 +182,10 @@ export function Lifecycle({
       setPending(false);
       return;
     }
-    if (copy) close('Создана копия «' + name + '».');
-    else if (action === 'Архивировать') close('Отчёт «' + row.name + '» перенесён в архив.');
+    if (copy) {
+      const copyId = result.response.status === 201 && result.data ? result.data.id : undefined;
+      close('Копия «' + name + '» создана в обычном каталоге.', copyId);
+    } else if (action === 'Архивировать') close('Отчёт «' + row.name + '» перенесён в архив.');
     else if (action === 'Восстановить') close('Отчёт «' + row.name + '» восстановлен и выключен.');
     else close('Отчёт «' + row.name + '» удалён. Имя остаётся занятым.');
   }
@@ -220,20 +232,32 @@ export function Lifecycle({
           {copy && (
             <>
               <label>
-                Имя копии
+                Имя копии (техническое, обязательно)
                 <input
+                  ref={nameInput}
+                  aria-invalid={conflict}
+                  aria-describedby={conflict ? 'copy-conflict copy-hint' : 'copy-hint'}
                   required
                   pattern="[A-Za-z0-9_.\-]+"
-                  title="Латинские буквы, цифры, точка, дефис или подчёркивание"
                   maxLength={64}
                   value={name}
                   onChange={(event) => {
+                    setConflict(false);
                     setName(event.target.value);
                     rememberCopy(event.target.value, comment);
                   }}
-                  readOnly={pending}
                 />
               </label>
+              {conflict && (
+                <span role="alert" id="copy-conflict">
+                  Имя занято. Выберите другое.
+                </span>
+              )}
+              <p id="copy-hint">
+                1–64 символа. Латинские буквы, цифры, точка, дефис и подчёркивание. Например,{' '}
+                <code>sales_2026</code>. Регистр не учитывается. Имена в архиве и после удаления
+                остаются занятыми.
+              </p>
               <label>
                 Комментарий
                 <input
