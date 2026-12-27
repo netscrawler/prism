@@ -25,7 +25,7 @@ const createSession = (id: string, userAgent: string): SessionInfo => ({
   ip: '192.0.2.1',
   current: false,
 });
-const first = createSession('00000000-0000-0000-0000-000000000101', 'Current-browser');
+const first = createSession('00000000-0000-0000-0000-000000000101', 'Firefox/147.0');
 const second = {
   ...createSession('00000000-0000-0000-0000-000000000102', 'Other-browser/'.repeat(20)),
   ip: '192.0.2.2',
@@ -99,12 +99,12 @@ test('@F04 профиль и завершение обоих собственн�
     await expect(page.locator('time[datetime="2026-12-11T09:30:00Z"]').first()).toHaveText(
       /11\.12\.2026.*12:30.*GMT\+3/,
     );
-    const client = page.getByRole('button', { name: second.user_agent });
+    const client = page.getByRole('button', { name: 'Неизвестный клиент' });
     await expect(client).toHaveAttribute('aria-expanded', 'false');
     await client.focus();
     await page.keyboard.press('Enter');
     await expect(client).toHaveAttribute('aria-expanded', 'true');
-    const details = page.getByRole('cell').filter({ hasText: 'Клиент' });
+    const details = page.getByRole('cell', { name: /^Клиент / });
     await expect(details.getByText(second.user_agent, { exact: true })).toBeVisible();
     await expect(details.getByText(second.ip!, { exact: true })).toBeVisible();
     await expect(details.locator('time')).toHaveText(/11\.12\.2026.*12:30.*GMT\+3/);
@@ -236,5 +236,83 @@ test('@F04 при обрыве связи перепроверяет сеанс�
     expect(attempts).toBe(2);
   } finally {
     releaseRefresh();
+  }
+});
+
+for (const theme of ['dark', 'light']) {
+  test(`@A05 № 076 раскрытие устройства сохраняет размеры строки, ${theme}`, async ({ page }) => {
+    await page.addInitScript((value) => localStorage.setItem('prism.theme', value), theme);
+    await page.route(mePath, (route) => route.fulfill({ json: me }));
+    await page.route(sessionsPath, (route) =>
+      route.fulfill({ json: { items: [{ ...second, current: true }] } }),
+    );
+    await page.goto('/profile');
+    const table = page.getByRole('table', { name: 'Активные сеансы' });
+    const row = table.getByRole('row').filter({ hasText: 'Текущий сеанс' });
+    const toggle = row.getByRole('button').first();
+    await toggle.focus();
+    await page.evaluate(() => document.fonts.ready);
+    const geometry = () =>
+      row.evaluate((tr) => {
+        const activity = tr.closest('table')!.querySelector('th:nth-last-child(2)')!;
+        const time = tr.querySelector('td:nth-last-child(2) time')!;
+        const end = tr.querySelector('td:last-child button')!;
+        const rect = (element: Element) => {
+          const { x, y, width, height } = element.getBoundingClientRect();
+          return { x, y: y - tr.getBoundingClientRect().y, width, height };
+        };
+        return { row: rect(tr), activity: rect(activity), time: rect(time), action: rect(end) };
+      });
+    const before = await geometry();
+    expect(before.activity.width).toBeGreaterThan(100);
+    expect(before.time.height).toBeLessThan(40);
+    await toggle.press('Enter');
+    await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    expect(await geometry()).toEqual(before);
+    const details = table.locator('td[colspan]');
+    await expect(details).toHaveAttribute('colspan', '3');
+    expect((await details.boundingBox())?.width).toBe(before.row.width);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(360);
+    await page.setViewportSize({ width: 768, height: 1024 });
+    await expect(details).toHaveAttribute('colspan', '5');
+    await page.setViewportSize({ width: 360, height: 800 });
+    await expect(details).toHaveAttribute('colspan', '3');
+    await toggle.press('Enter');
+    await expect(details).toHaveCount(0);
+    expect(await geometry()).toEqual(before);
+  });
+}
+
+test('@A05 № 077 краткие подписи устройств, полный клиент только в подробностях', async ({
+  page,
+}) => {
+  const clients: [string, string][] = [
+    ['Mozilla/5.0 (X11; Linux x86_64) Chrome/147.0 Safari/537.36', 'Chrome, Linux'],
+    [
+      'Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) Version/18.5 Mobile/15E148 Safari/604.1',
+      'Safari, iOS',
+    ],
+    [
+      'Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:147.0) Gecko/20100101 Firefox/147.0',
+      'Firefox, Windows',
+    ],
+    ['Mozilla/5.0 (Linux; Android 15) Chrome/148.0 Safari/537.36 EdgA/148.0', 'Edge, Android'],
+    ['custom', 'Неизвестный клиент'],
+    ['', 'Не указан'],
+    [second.user_agent, 'Неизвестный клиент'],
+  ];
+  const items = clients.map(([agent], index) => createSession(String(index), agent));
+  await page.route(mePath, (route) => route.fulfill({ json: me }));
+  await page.route(sessionsPath, (route) => route.fulfill({ json: { items } }));
+  await page.goto('/profile');
+  const groups = page.locator('tbody');
+  for (const [index, [agent, label]] of clients.entries()) {
+    const group = groups.nth(index);
+    const toggle = group.getByRole('button').first();
+    await expect(toggle).toHaveText(label);
+    if (agent) await expect(group).not.toContainText(agent);
+    await toggle.press('Enter');
+    await expect(group.locator('dd').first()).toHaveText(agent || 'Не указан');
+    await toggle.press('Enter');
   }
 });

@@ -56,6 +56,7 @@ export const paths = [
   '/',
   '/login',
   '/profile',
+  '/profile/tokens',
   '/password',
   '/reports',
   '/reports?archived=true',

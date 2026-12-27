@@ -1,4 +1,5 @@
 import { useClickOutside, useWindowEvent } from '@mantine/hooks';
+import { NavLink } from 'react-router';
 import { useId, useState } from 'react';
 import { useListReturn, useSessionState } from '../../../entities/session';
 import type { Me } from '../../../shared/api';
@@ -63,9 +64,11 @@ function GroupBadges({ groups }: { groups: NonNullable<Me['group_details']> }) {
 }
 
 export function Profile({
+  tokens,
   onSessionEnded,
   onSessionUncertain,
 }: {
+  tokens: boolean;
   onSessionEnded: () => void;
   onSessionUncertain: (requestId?: string | null) => void;
 }) {
@@ -92,54 +95,65 @@ export function Profile({
           {me.display_name && <p>{me.login}</p>}
         </div>
       </header>
-      <div className={styles.sections}>
-        <section>
-          <h3>Учётная запись</h3>
-          <dl className={styles.facts}>
-            {me.email && (
-              <>
-                <dt>Почта</dt>
-                <dd>{me.email}</dd>
-              </>
-            )}
-            <dt>Источник</dt>
-            <dd>{source}</dd>
-          </dl>
-          {isAD && <p>Пароль меняется в корпоративной учётной записи.</p>}
-        </section>
-        <section>
-          <h3>Доступ</h3>
-          <dl className={styles.facts}>
-            <dt>Роль</dt>
-            <dd>{roles[me.role]}</dd>
-            <dt>Полномочия</dt>
-            <dd>
-              {me.role === 'admin'
-                ? 'Полный доступ'
-                : me.permissions.map((permission) => permissions[permission]).join(', ') ||
-                  'Дополнительных полномочий нет'}
-            </dd>
-            <dt>Группы</dt>
-            <dd>
-              {me.group_details?.length ? (
-                <GroupBadges groups={me.group_details} />
-              ) : (
-                me.groups.join(', ') || 'Нет групп'
-              )}
-            </dd>
-          </dl>
-        </section>
-        <section aria-labelledby="accounts-title">
-          <h3 id="accounts-title">Привязанные аккаунты</h3>
-          <Telegram {...telegram} />
-        </section>
-      </div>
-      <Sessions
-        accountId={me.id}
-        onSessionEnded={onSessionEnded}
-        onSessionUncertain={onSessionUncertain}
-      />
-      <Tokens issue={issue} setIssue={setIssue} />
+      <nav className={styles.tabs} aria-label="Разделы профиля">
+        <NavLink to="/profile" end>
+          Основное
+        </NavLink>
+        <NavLink to="/profile/tokens">Токены доступа</NavLink>
+      </nav>
+      {tokens ? (
+        <Tokens issue={issue} setIssue={setIssue} />
+      ) : (
+        <>
+          <div className={styles.sections}>
+            <section>
+              <h3>Учётная запись</h3>
+              <dl className={styles.facts}>
+                {me.email && (
+                  <>
+                    <dt>Почта</dt>
+                    <dd>{me.email}</dd>
+                  </>
+                )}
+                <dt>Источник</dt>
+                <dd>{source}</dd>
+              </dl>
+              {isAD && <p>Пароль меняется в корпоративной учётной записи.</p>}
+            </section>
+            <section>
+              <h3>Доступ</h3>
+              <dl className={styles.facts}>
+                <dt>Роль</dt>
+                <dd>{roles[me.role]}</dd>
+                <dt>Полномочия</dt>
+                <dd>
+                  {me.role === 'admin'
+                    ? 'Полный доступ'
+                    : me.permissions.map((permission) => permissions[permission]).join(', ') ||
+                      'Дополнительных полномочий нет'}
+                </dd>
+                <dt>Группы</dt>
+                <dd>
+                  {me.group_details?.length ? (
+                    <GroupBadges groups={me.group_details} />
+                  ) : (
+                    me.groups.join(', ') || 'Нет групп'
+                  )}
+                </dd>
+              </dl>
+            </section>
+            <section aria-labelledby="accounts-title">
+              <h3 id="accounts-title">Привязанные аккаунты</h3>
+              <Telegram {...telegram} />
+            </section>
+          </div>
+          <Sessions
+            accountId={me.id}
+            onSessionEnded={onSessionEnded}
+            onSessionUncertain={onSessionUncertain}
+          />
+        </>
+      )}
     </div>
   );
 }

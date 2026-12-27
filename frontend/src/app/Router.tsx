@@ -148,6 +148,7 @@ export const accountMenu = [
 ];
 
 export const pages = [
+  { path: '/profile/tokens', label: 'Токены доступа', action: 'profile' },
   ...new Set([...workMenu, ...accountMenu].flatMap((group) => group.items)),
   { path: '/users/new', label: 'Новая учётная запись', action: 'administration' },
   { path: '/users/:id', label: 'Учётная запись', action: 'administration' },

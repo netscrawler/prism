@@ -73,6 +73,7 @@ func TestShellPageRoutes(t *testing.T) {
 		{http.MethodGet, "/login", http.StatusOK, shell},
 		{http.MethodGet, "/password", http.StatusOK, shell},
 		{http.MethodGet, "/profile", http.StatusOK, shell},
+		{http.MethodGet, "/profile/tokens", http.StatusOK, shell},
 		{http.MethodHead, "/login", http.StatusOK, ""},
 		{http.MethodHead, "/password", http.StatusOK, ""},
 		{http.MethodHead, "/profile", http.StatusOK, ""},

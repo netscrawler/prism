@@ -485,3 +485,47 @@ test('@G05 № 050 недоступный объект, ошибка загру�
   await expect(page.getByLabel('Имя группы')).toHaveValue('Север');
   await expect(page).toHaveTitle('Группа доступа — Prism');
 });
+
+test('@A05 № 006 вкладка токенов открывается по закладке после входа и обязательной смены пароля', async ({
+  page,
+}) => {
+  let reads = 0;
+  await page.route('**/api/v1/auth/tokens', (route) => {
+    reads++;
+    return route.fallback();
+  });
+  await page.route(
+    '**/api/v1/auth/me',
+    (route) => route.fulfill({ status: 401, json: { error: 'unauthorized' } }),
+    { times: 1 },
+  );
+  await page.route('**/api/v1/auth/login', (route) =>
+    route.fulfill({ json: { ...editor, must_change_password: true } }),
+  );
+  await page.route('**/api/v1/auth/password', (route) =>
+    route.fulfill({ json: { ...editor, csrf_token: 'updated' } }),
+  );
+  expect((await page.goto('/profile/tokens'))?.status()).toBe(200);
+  await page.getByLabel('Логин', { exact: true }).fill(editor.login);
+  expect(reads).toBe(0);
+  await page.getByLabel('Пароль', { exact: true }).fill('test-password');
+  await page.getByRole('button', { name: 'Войти', exact: true }).click();
+  await page.getByLabel('Текущий пароль', { exact: true }).fill('test-password');
+  expect(reads).toBe(0);
+  await page.getByLabel('Новый пароль', { exact: true }).fill('new-test-password');
+  await page.getByLabel('Подтверждение пароля', { exact: true }).fill('new-test-password');
+  await page.getByRole('button', { name: 'Сменить пароль', exact: true }).click();
+  await expect(page.getByText('Действующих токенов нет.')).toBeVisible();
+  await expect(page).toHaveTitle('Токены доступа — Prism');
+  await accountLink(page, 'Профиль');
+  await expect(page).toHaveTitle('Профиль — Prism');
+  await expect(page.getByRole('main').getByRole('link', { name: 'Основное' })).toHaveAttribute(
+    'aria-current',
+    'page',
+  );
+  await page.goBack();
+  await expect(page.getByRole('link', { name: 'Токены доступа' })).toHaveAttribute(
+    'aria-current',
+    'page',
+  );
+});

@@ -66,7 +66,7 @@ export function AccountMenu({
         key={path}
         to={path}
         onClick={() => {
-          if (pathname === '/profile' && path === '/password')
+          if ((pathname === '/profile' || pathname === '/profile/tokens') && path === '/password')
             remember('account-menu-trigger', null);
           close();
         }}

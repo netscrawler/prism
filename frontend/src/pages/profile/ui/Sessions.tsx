@@ -3,6 +3,7 @@ import { ChevronDown, CircleAlert, CircleCheck, LoaderCircle, Monitor, Power } f
 import { useEffect, useRef, useState } from 'react';
 import { useSessionState } from '../../../entities/session';
 import { apiError, listSessions, revokeSession, type SessionInfo } from '../../../shared/api';
+import { ProfileDetails } from './ProfileDetails';
 import { ProfileTime } from './ProfileTime';
 import dialogStyles from '../../../shared/ui/Confirm.module.css';
 import styles from './Profile.module.css';
@@ -20,6 +21,31 @@ class SessionListError extends Error {
   }
 }
 
+// Сначала более специфичные признаки: Edge содержит Chrome, а Android — Linux.
+const browsers = [
+  [/\bEdg(?:e|A|iOS)?\//, 'Edge'],
+  [/\bOPR\//, 'Opera'],
+  [/\bYaBrowser\//, 'Яндекс Браузер'],
+  [/\bSamsungBrowser\//, 'Samsung Internet'],
+  [/\b(?:Firefox|FxiOS)\//, 'Firefox'],
+  [/\b(?:Chrome|CriOS)\//, 'Chrome'],
+  [/\bVersion\/.*\bSafari\//, 'Safari'],
+] as const;
+const systems = [
+  [/\b(?:iPhone|iPad|iPod)\b/, 'iOS'],
+  [/\bAndroid\b/, 'Android'],
+  [/\bWindows\b/, 'Windows'],
+  [/\bMac OS X\b/, 'macOS'],
+  [/\bLinux\b/, 'Linux'],
+] as const;
+
+function deviceName(agent: string) {
+  if (!agent.trim()) return 'Не указан';
+  const browser = browsers.find(([pattern]) => pattern.test(agent))?.[1];
+  const system = systems.find(([pattern]) => pattern.test(agent))?.[1];
+  return [browser, system].filter(Boolean).join(', ') || 'Неизвестный клиент';
+}
+
 function SessionRow({
   session,
   confirm,
@@ -30,7 +56,6 @@ function SessionRow({
   submitting: boolean;
 }) {
   const [expanded, setExpanded] = useState(false);
-  const client = session.user_agent || 'Не указан';
   return (
     <tbody>
       <tr>
@@ -42,7 +67,7 @@ function SessionRow({
             onClick={() => setExpanded(!expanded)}
           >
             <Monitor size={15} aria-hidden="true" />
-            <span>{client}</span>
+            <span>{deviceName(session.user_agent)}</span>
             <ChevronDown size={13} aria-hidden="true" />
           </button>
           {session.current && <span className={styles.current}>Текущий сеанс</span>}
@@ -70,24 +95,20 @@ function SessionRow({
         </td>
       </tr>
       {expanded && (
-        <tr>
-          <td colSpan={5} className={styles.details}>
-            <dl className={styles.facts}>
-              <dt>Клиент</dt>
-              <dd>{client}</dd>
-              {session.ip && (
-                <>
-                  <dt className={styles.mobile}>IP</dt>
-                  <dd className={styles.mobile}>{session.ip}</dd>
-                </>
-              )}
-              <dt className={styles.mobile}>Вход</dt>
-              <dd className={styles.mobile}>
-                <ProfileTime value={session.created_at} />
-              </dd>
-            </dl>
-          </td>
-        </tr>
+        <ProfileDetails>
+          <dt>Клиент</dt>
+          <dd>{session.user_agent || 'Не указан'}</dd>
+          {session.ip && (
+            <>
+              <dt className={styles.mobile}>IP</dt>
+              <dd className={styles.mobile}>{session.ip}</dd>
+            </>
+          )}
+          <dt className={styles.mobile}>Вход</dt>
+          <dd className={styles.mobile}>
+            <ProfileTime value={session.created_at} />
+          </dd>
+        </ProfileDetails>
       )}
     </tbody>
   );
@@ -301,7 +322,7 @@ export function Sessions({
               <ProfileTime value={target.created_at} />
             </dd>
             <dt>Клиент</dt>
-            <dd>{target.user_agent || 'Не указан'}</dd>
+            <dd>{deviceName(target.user_agent)}</dd>
             {target.ip && (
               <>
                 <dt>IP</dt>

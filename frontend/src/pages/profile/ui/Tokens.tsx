@@ -19,6 +19,7 @@ import {
   type ApiToken,
 } from '../../../shared/api';
 import { Confirm } from '../../../shared/ui/Confirm';
+import { ProfileDetails } from './ProfileDetails';
 import { ProfileTime } from './ProfileTime';
 import { SecretCopy } from './SecretCopy';
 import dialogStyles from '../../../shared/ui/Confirm.module.css';
@@ -82,20 +83,16 @@ function TokenRow({
         </td>
       </tr>
       {expanded && (
-        <tr>
-          <td className={styles.details} colSpan={5}>
-            <dl className={styles.facts}>
-              <dt>Имя</dt>
-              <dd>{token.name}</dd>
-              <dt className={styles.mobile}>Создан</dt>
-              <dd className={styles.mobile}>
-                <ProfileTime value={token.created_at} />
-              </dd>
-              <dt className={styles.mobile}>Использование</dt>
-              <dd className={styles.mobile}>{used}</dd>
-            </dl>
-          </td>
-        </tr>
+        <ProfileDetails>
+          <dt>Имя</dt>
+          <dd>{token.name}</dd>
+          <dt className={styles.mobile}>Создан</dt>
+          <dd className={styles.mobile}>
+            <ProfileTime value={token.created_at} />
+          </dd>
+          <dt className={styles.mobile}>Использование</dt>
+          <dd className={styles.mobile}>{used}</dd>
+        </ProfileDetails>
       )}
     </tbody>
   );
@@ -118,38 +115,51 @@ function IssueDialog({
   const busy = issue === 'pending';
   const secret = issue && !busy ? issue.value : undefined;
   const [error, setError] = useState<FormError>();
+  const [submitted, setSubmitted] = useState(false);
 
   useEffect(() => {
     dialog.current?.showModal();
     return () => pending.current?.abort();
   }, []);
   useEffect(() => {
-    if (secret || error) title.current?.focus();
-  }, [secret, error]);
+    if (secret) title.current?.focus();
+  }, [secret]);
 
   function finish(notice?: Notice) {
     dialog.current?.close();
     close(notice);
   }
 
+  function validate(edited?: EventTarget) {
+    const value = name.current!.value;
+    const days = ttl.current!.valueAsNumber;
+    const badName =
+      edited === ttl.current ? error?.name : !value.trim() || Array.from(value).length > 100;
+    const badTTL =
+      edited === name.current ? error?.ttl : !Number.isInteger(days) || days < 1 || days > 365;
+    if (badName || badTTL) {
+      setError({ name: badName, ttl: badTTL, message: 'Проверьте введённые данные.' });
+      return;
+    }
+    setError(undefined);
+    return { name: value, ttl_days: days };
+  }
+
   async function submit(event: FormEvent) {
     event.preventDefault();
     if (pending.current) return;
-    const value = name.current!.value;
-    const days = ttl.current!.valueAsNumber;
-    const badName = !value.trim() || Array.from(value).length > 100;
-    const badTTL = !Number.isInteger(days) || days < 1 || days > 365;
-    if (badName || badTTL) {
-      setError({ name: badName, ttl: badTTL, message: 'Проверьте введённые данные.' });
+    setSubmitted(true);
+    const body = validate();
+    if (!body) {
+      title.current?.focus();
       return;
     }
 
     const request = new AbortController();
     pending.current = request;
     setIssue('pending');
-    setError(undefined);
     const result = await createToken({
-      body: { name: value, ttl_days: days },
+      body,
       signal: request.signal,
     }).catch((error: unknown) => ({ error, response: undefined, data: undefined }));
     if (request.signal.aborted) return;
@@ -182,6 +192,7 @@ function IssueDialog({
     } else if (status === 403) {
       finish();
     } else {
+      title.current?.focus();
       setError({
         message,
         requestId,
@@ -220,7 +231,13 @@ function IssueDialog({
           </div>
         </>
       ) : (
-        <form noValidate onSubmit={submit}>
+        <form
+          noValidate
+          onSubmit={submit}
+          onInput={(event) => {
+            if (submitted) validate(event.target);
+          }}
+        >
           {error && (
             <div role="alert" className={css.summary}>
               <p>{error.message}</p>
@@ -237,8 +254,8 @@ function IssueDialog({
             </div>
           )}
           <div className={css.content}>
-            <small>Оба поля обязательны.</small>
             <label htmlFor="token-name">Имя токена</label>
+            <small id="name-hint">Обязательно, 1–100 символов.</small>
             <input
               id="token-name"
               ref={name}
@@ -246,10 +263,11 @@ function IssueDialog({
               readOnly={busy}
               autoComplete="off"
               aria-invalid={!!error?.name}
-              aria-describedby={error?.name ? 'name-error' : undefined}
+              aria-describedby={error?.name ? 'name-error' : 'name-hint'}
             />
             {error?.name && <span id="name-error">{nameHint}</span>}
             <label htmlFor="token-days">Срок действия, дней</label>
+            <small id="ttl-hint">Обязательно, 1–365 целых дней.</small>
             <input
               id="token-days"
               ref={ttl}
@@ -260,7 +278,7 @@ function IssueDialog({
               readOnly={busy}
               defaultValue="90"
               aria-invalid={!!error?.ttl}
-              aria-describedby={error?.ttl ? 'ttl-error' : undefined}
+              aria-describedby={error?.ttl ? 'ttl-error' : 'ttl-hint'}
             />
             {error?.ttl && <span id="ttl-error">{ttlHint}</span>}
           </div>
@@ -358,7 +376,7 @@ export function Tokens({ issue, setIssue }: Issuance) {
     <section className={css.tokens} aria-labelledby="tokens-title">
       <div className={css.header}>
         <h2 id="tokens-title" tabIndex={-1} ref={heading}>
-          API-токены
+          Токены доступа
         </h2>
         <button
           type="button"

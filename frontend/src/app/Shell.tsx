@@ -491,8 +491,12 @@ function SessionPage({ mode, setMode }: { mode: ThemeMode; setMode: (mode: Theme
               )}
             </div>
           )}
-          {(page === 'profile' || (pathname === '/profile' && page === 'checking')) && (
+          {(page === 'profile' ||
+            ((pathname === '/profile' || pathname === '/profile/tokens') &&
+              page === 'checking')) && (
             <Profile
+              key={pathname}
+              tokens={pathname === '/profile/tokens'}
               onSessionEnded={sessionEnded}
               onSessionUncertain={(requestId) => {
                 setNotice({

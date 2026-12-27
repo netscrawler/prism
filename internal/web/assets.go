@@ -87,6 +87,7 @@ func AppHandler(bundle fs.FS) http.Handler {
 			"/login",
 			"/password",
 			"/profile",
+			"/profile/tokens",
 			"/reports/new",
 			"/audit",
 			"/integrations",
