@@ -1697,9 +1697,9 @@ export const setCronAccess = <ThrowOnError extends boolean = false>(options: Opt
 });
 
 /**
- * Кроны
+ * Расписания генерации отчётов
  *
- * Доступно editor и admin. Поиск по имени.
+ * Доступно editor и admin. Поиск по имени. Служебное расписание очистки скрыто.
  */
 export const listCrons = <ThrowOnError extends boolean = false>(options?: Options<ListCronsData, ThrowOnError>): RequestResult<ListCronsResponses, ListCronsErrors, ThrowOnError> => (options?.client ?? client).get<ListCronsResponses, ListCronsErrors, ThrowOnError>({
     security: [{

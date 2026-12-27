@@ -26,7 +26,6 @@ export function values(cron?: Cron): Values {
     description: cron?.description ?? null,
     cron: cron?.cron ?? '',
     enabled: cron?.enabled ?? false,
-    event_type: cron?.event_type ?? 0,
   };
 }
 

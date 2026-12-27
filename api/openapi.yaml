@@ -3616,8 +3616,8 @@ paths:
   /api/v1/crons:
     get:
       operationId: listCrons
-      summary: Кроны
-      description: Доступно editor и admin. Поиск по имени.
+      summary: Расписания генерации отчётов
+      description: Доступно editor и admin. Поиск по имени. Служебное расписание очистки скрыто.
       security:
         - cookieAuth: []
         - bearerAuth: []
@@ -3668,7 +3668,7 @@ paths:
           application/json:
             schema:
               $ref: "#/components/schemas/CronInput"
-            example: {name: daily, cron: '0 10 * * *', enabled: true, event_type: 0}
+            example: {name: daily, cron: '0 10 * * *', enabled: true}
       responses:
         "201":
           description: Объект создан
@@ -3752,7 +3752,7 @@ paths:
           application/json:
             schema:
               $ref: "#/components/schemas/CronInput"
-            example: {name: daily, cron: '0 10 * * *', enabled: true, event_type: 0}
+            example: {name: daily, cron: '0 10 * * *', enabled: true}
       responses:
         "200":
           description: Объект изменён, перечислены затронутые отчёты
@@ -6748,13 +6748,12 @@ components:
     CronChoice:
       type: object
       additionalProperties: false
-      required: [id, actions, name, enabled, event_type]
+      required: [id, actions, name, enabled]
       properties:
         id: {type: string, format: uuid}
         actions: {$ref: "#/components/schemas/ObjectActions"}
         name: {type: string}
         enabled: {type: boolean}
-        event_type: {type: integer, enum: [0, 1]}
     SharedEntityReport:
       type: object
       required: [id, name, archived]
@@ -6838,13 +6837,12 @@ components:
     CronInput:
       type: object
       additionalProperties: false
-      required: [name, cron, enabled, event_type]
+      required: [name, cron, enabled]
       properties:
-        name: {type: string, description: 'Неизменяемый ключ. При создании требуется от 1 до 128 символов.'}
+        name: {type: string, description: 'Неизменяемый ключ. При создании требуется от 1 до 128 символов. Имя «Очистка сообщений» зарезервировано.'}
         cron: {type: string, description: 'Пять полей (минута, час, день месяца, месяц, день недели) в report_timezone. Секунды, TZ, CRON_TZ и макросы запрещены.'}
         description: {type: [string, "null"]}
         enabled: {type: boolean}
-        event_type: {type: integer, enum: [0, 1]}
     Recipient:
       type: object
       required: [actions, id, revision, name, type]
@@ -6909,7 +6907,7 @@ components:
         state: {type: string, enum: [pending, applied, error]}
     Cron:
       type: object
-      required: [actions, id, revision, name, cron, enabled, event_type, next_runs, scheduler]
+      required: [actions, id, revision, name, cron, enabled, next_runs, scheduler]
       properties:
         actions:
           $ref: "#/components/schemas/ObjectActions"
@@ -6917,7 +6915,6 @@ components:
         cron: {type: string}
         description: {type: [string, "null"]}
         enabled: {type: boolean}
-        event_type: {type: integer, enum: [0, 1]}
         scheduler:
           $ref: "#/components/schemas/SchedulerStatus"
         next_runs:

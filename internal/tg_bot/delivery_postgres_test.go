@@ -159,8 +159,8 @@ func TestPostgresDeliveryCronCallback(t *testing.T) {
 	ctx := t.Context()
 	_, err := b.pool.Exec(ctx, `
 		insert into crons (public_id, name, cron, description, is_active, event_type)
-		values ($1, 'daily', '0 9 * * *', 'orders', true, 0), ($2, 'cleanup', '0 10 * * *', null, false, 1)
-	`, uuid.New(), uuid.New())
+		values ($1, 'daily', '0 9 * * *', 'orders', true, 0)
+	`, uuid.New())
 	require.NoError(t, err)
 
 	_, err = b.pool.Exec(
@@ -196,7 +196,17 @@ func TestPostgresDeliveryCronCallback(t *testing.T) {
 	b.callback("manage_cron")
 
 	button := b.button(t, "Выключить · daily")
-	b.button(t, "Включить · cleanup")
+	require.Len(t, b.screen.ReplyMarkup.InlineKeyboard, 2) // daily и возврат
+
+	var cleanupID uuid.UUID
+
+	require.NoError(
+		t,
+		b.pool.QueryRow(ctx, "select public_id from crons where event_type=1").
+			Scan(&cleanupID),
+	)
+	b.callback("cron_set;" + cleanupID.String() + ";1")
+	require.Contains(t, b.screen.Text, "Обновите меню")
 	b.callback(button)
 	require.Contains(t, b.screen.Text, "сохранено")
 	b.button(t, "Включить · daily")
@@ -227,10 +237,10 @@ func TestPostgresDeliveryCronCallback(t *testing.T) {
 	require.EqualValues(t, 2, revision)
 	require.EqualValues(t, 2, desired)
 
-	err = b.pool.QueryRow(ctx, "select is_active, revision from crons where name = 'cleanup'").
+	err = b.pool.QueryRow(ctx, "select is_active, revision from crons where event_type = 1").
 		Scan(&active, &revision)
 	require.NoError(t, err)
-	require.False(t, active)
+	require.True(t, active)
 	require.EqualValues(t, 1, revision)
 	b.auditCount(t, "cron.update", 1)
 }

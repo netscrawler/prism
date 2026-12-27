@@ -114,7 +114,6 @@ func TestPostgresClaimScheduledTick(t *testing.T) {
 	_, err := pool.Exec(ctx, `
 		insert into crons (public_id, cron, name, is_active, event_type) values
 			('00000000-0000-0000-0000-000000000001', '* * * * *', 'gen', true, 0),
-			('00000000-0000-0000-0000-000000000002', '* * * * *', 'cleanup', true, 1),
 			('00000000-0000-0000-0000-000000000003', '* * * * *', 'disabled-cron', false, 0),
 			('00000000-0000-0000-0000-000000000008', '* * * * *', 'other-cron', true, 0);
 		insert into reports (id, name, dsl, active, archived) values
@@ -183,13 +182,13 @@ func TestPostgresClaimScheduledTick(t *testing.T) {
 	require.Equal(t, 2, skipped)
 
 	cleanup := models.SheduleUnit{
-		Name:      "cleanup",
+		Name:      "Очистка сообщений",
 		EventType: int(models.EventTypeDeleteSentReport),
 	}
 
 	names, err = store.ClaimScheduledTick(ctx, cleanup, 2, at)
 	require.NoError(t, err)
-	require.Equal(t, []string{"cleanup"}, names)
+	require.Equal(t, []string{cleanup.Name}, names)
 
 	names, err = store.ClaimScheduledTick(ctx, cleanup, 2, at)
 	require.NoError(t, err)

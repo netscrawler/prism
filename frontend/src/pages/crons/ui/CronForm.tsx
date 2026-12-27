@@ -17,10 +17,8 @@ const labels = {
   name: 'Имя',
   description: 'Описание',
   cron: 'Выражение cron',
-  event_type: 'Событие',
   enabled: 'Активность',
 };
-const events = ['Генерация отчёта', 'Удаление отправленных сообщений'];
 const weekdays = [
   ['1', 'Пн', 'Понедельник'],
   ['2', 'Вт', 'Вторник'],
@@ -32,7 +30,6 @@ const weekdays = [
 ] as const;
 
 function show(value: Values[keyof Values]) {
-  if (typeof value === 'number') return events[value];
   if (typeof value === 'boolean') return value ? 'Включено' : 'Выключено';
   return value || '—';
 }
@@ -178,39 +175,19 @@ export function CronForm({
           />
         </label>
         {message('description')}
-        <div className={form.row}>
-          <label>
-            Событие
-            <select
-              {...field('event_type')}
-              value={input.event_type}
-              disabled={!writable}
-              onChange={(event) =>
-                onChange({ ...input, event_type: event.target.value === '1' ? 1 : 0 })
-              }
-            >
-              {events.map((event, index) => (
-                <option value={index} key={event}>
-                  {event}
-                </option>
-              ))}
-            </select>
-          </label>
-          {message('event_type')}
-          <label>
-            Активность
-            <select
-              {...field('enabled')}
-              value={String(input.enabled)}
-              disabled={!writable}
-              onChange={(event) => onChange({ ...input, enabled: event.target.value === 'true' })}
-            >
-              <option value="true">Включено</option>
-              <option value="false">Выключено</option>
-            </select>
-          </label>
-          {message('enabled')}
-        </div>
+        <label>
+          Активность
+          <select
+            {...field('enabled')}
+            value={String(input.enabled)}
+            disabled={!writable}
+            onChange={(event) => onChange({ ...input, enabled: event.target.value === 'true' })}
+          >
+            <option value="true">Включено</option>
+            <option value="false">Выключено</option>
+          </select>
+        </label>
+        {message('enabled')}
         <div className={form.row}>
           <label>
             Периодичность

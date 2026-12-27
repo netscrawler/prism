@@ -43,6 +43,7 @@ sql:
       - "migrations/init.sql/038_personal_home.sql"
       - "migrations/init.sql/039_http_credentials.sql"
       - "migrations/init.sql/040_report_connections.sql"
+      - "migrations/init.sql/041_system_cleanup_schedule.sql"
     gen:
       go:
         package: "sqlcgen"

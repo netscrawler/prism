@@ -24,7 +24,7 @@ func TestPostgresSharedEntityDependencies(t *testing.T) {
 			(1, 100, 'group', 'tg', '40000000-0000-0000-0000-000000000001'), (2, 100, 'group', 'max', '40000000-0000-0000-0000-000000000002');
 		insert into recipients (id, name, chat_id, type, public_id) values
 			(1, 'first', 1, 'tg', '40000000-0000-0000-0000-000000000003'), (2, 'second', 1, 'tg', '40000000-0000-0000-0000-000000000004'), (3, 'other channel', 2, 'max', '40000000-0000-0000-0000-000000000005');
-		insert into crons (id, name, cron, public_id) values (1, 'daily', '0 10 * * *', '40000000-0000-0000-0000-000000000006');
+		insert into crons (id, name, cron, public_id) values (2, 'daily', '0 10 * * *', '40000000-0000-0000-0000-000000000006');
 		insert into reports (id, name, dsl, archived) values
 			('10000000-0000-0000-0000-000000000001', 'archived', '{}', true),
 			('10000000-0000-0000-0000-000000000002', 'other', '{}', false);
@@ -33,7 +33,7 @@ func TestPostgresSharedEntityDependencies(t *testing.T) {
 			('10000000-0000-0000-0000-000000000001', 2),
 			('10000000-0000-0000-0000-000000000002', 3);
 		insert into report_crons (report_id, cron_id) values
-			('10000000-0000-0000-0000-000000000001', 1);
+			('10000000-0000-0000-0000-000000000001', 2);
 	`)
 	require.NoError(t, err)
 
@@ -55,7 +55,7 @@ func TestPostgresSharedEntityDependencies(t *testing.T) {
 	require.Len(t, recipientReports, 1)
 	require.Equal(t, chatReports[0].ID, recipientReports[0].ID)
 
-	cronReports, err := deps.ReportsUsingCron(ctx, q, 1)
+	cronReports, err := deps.ReportsUsingCron(ctx, q, 2)
 	require.NoError(t, err)
 	require.Len(t, cronReports, 1)
 	require.Equal(t, chatReports[0].ID, cronReports[0].ID)

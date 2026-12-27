@@ -225,11 +225,10 @@ func (s *Store) ListForPurpose(
 
 				if use {
 					e = Entity{
-						ID:        e.ID,
-						Name:      e.Name,
-						Enabled:   e.Enabled,
-						EventType: e.EventType,
-						Actions:   e.Actions,
+						ID:      e.ID,
+						Name:    e.Name,
+						Enabled: e.Enabled,
+						Actions: e.Actions,
 					}
 				}
 
@@ -857,7 +856,6 @@ func fromCron(row sqlcgen.Cron) storedEntity {
 		Cron:        &row.Cron,
 		Description: row.Description,
 		Enabled:     &row.IsActive,
-		EventType:   &row.EventType,
 	}
 }
 

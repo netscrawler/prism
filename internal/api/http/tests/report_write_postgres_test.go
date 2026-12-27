@@ -35,6 +35,32 @@ const (
 	]},"comment":"first note"}`
 )
 
+func TestPostgresReportRejectsSystemCron(t *testing.T) {
+	t.Parallel()
+
+	f := newReportWriteFixture(t)
+	makeRuleAdmin(t, &f)
+
+	body := strings.Replace(
+		reportWriteBody,
+		`"nodes":[`,
+		`"crons":["Очистка сообщений"],"nodes":[`,
+		1,
+	)
+	for _, path := range []string{reportWritePath, reportWritePath + "/validate"} {
+		response := f.call(
+			t,
+			http.MethodPost,
+			path,
+			body,
+			"",
+			http.StatusUnprocessableEntity,
+		)
+		require.Contains(t, response.Body.String(), `"path":"/crons/0"`)
+		require.Contains(t, response.Body.String(), `"code":"cron_not_found"`)
+	}
+}
+
 func TestPostgresReportWrite(t *testing.T) {
 	t.Parallel()
 

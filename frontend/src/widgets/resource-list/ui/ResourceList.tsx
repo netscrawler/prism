@@ -56,7 +56,7 @@ const sections = {
     search: 'Имя расписания',
     loading: 'Загружаем расписания…',
     empty: 'Расписаний пока нет.',
-    column: 'Событие и активность',
+    column: 'Активность',
     origin: { fromCrons: true },
   },
   'alert-rules': {
@@ -309,7 +309,6 @@ export function ResourceList({ admin, section, kindNames, read }: Props) {
 }
 
 const scopes = { all: 'Все отчёты', reports: 'Выбранные отчёты', groups: 'Группы доступа' };
-const cronEvents = ['Генерация отчёта', 'Удаление сообщений'];
 
 function description(row: Resource, kindNames: Props['kindNames']) {
   if ('enabled' in row) {
@@ -321,10 +320,10 @@ function description(row: Resource, kindNames: Props['kindNames']) {
         </>
       );
     const Icon = row.enabled ? CircleCheck : CircleMinus;
-    const label = 'scope' in row ? scopes[row.scope.kind] : cronEvents[row.event_type];
     return (
       <>
-        <Icon size={15} aria-hidden /> {label} · {row.enabled ? 'включено' : 'выключено'}
+        <Icon size={15} aria-hidden /> {'scope' in row && scopes[row.scope.kind] + ' · '}
+        {row.enabled ? 'включено' : 'выключено'}
       </>
     );
   }

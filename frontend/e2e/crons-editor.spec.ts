@@ -11,7 +11,6 @@ const cron = {
   actions: { view: true, use: true, edit: true, manage: true },
   revision: 1,
   cron: '0 8 * * *',
-  event_type: 0,
   enabled: true,
   usages: { reports: [] },
   next_runs: [],
@@ -51,7 +50,8 @@ test('@F37 возврат из расписания и получателя со
   await schedule.check();
   await destination.check();
   await page.getByRole('link', { name: 'Открыть расписание Смена' }).click();
-  await expect(page.getByLabel('Событие')).toHaveValue('0');
+  await expect(page.getByLabel('Выражение cron')).toHaveValue(cron.cron);
+  await expect(page.getByLabel('Событие')).toHaveCount(0);
   await expect(button(page, 'Удалить расписание')).toHaveCount(0);
   enabled = false;
   await page.goBack();
@@ -79,7 +79,6 @@ test('@F37 возвращает поиск и фокус, после удале�
     ...cron,
     id: '00000000-0000-4000-8000-000000000003',
     name: 'Смена 1',
-    event_type: 1,
     enabled: false,
   };
   await page.route(api + '?*', (r) => {
@@ -101,9 +100,7 @@ test('@F37 возвращает поиск и фокус, после удале�
   await page.goto('/crons');
   const search = page.getByRole('searchbox');
   await search.fill('Смен');
-  await expect(page.getByRole('row', { name: /Смена 1/ })).toContainText(
-    'Удаление сообщений · выключено',
-  );
+  await expect(page.getByRole('row', { name: /Смена 1/ })).toContainText('выключено');
   await button(page, 'Далее').click();
   const last = page.getByRole('link', { name: 'Смена', exact: true });
   await last.click();

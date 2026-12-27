@@ -34,61 +34,52 @@ type msgDeleter interface {
 
 // Deleter обрабатывает обязательства удаления под блокировкой исполнителя.
 type Deleter struct {
-	pool     *pgxpool.Pool
-	events   <-chan models.Event
-	tg       msgDeleter
-	max      msgDeleter
-	alerter  runlog.Alerter
-	log      *slog.Logger
-	location *time.Location
-	now      func() time.Time
+	pool    *pgxpool.Pool
+	events  <-chan models.Event
+	tg      msgDeleter
+	max     msgDeleter
+	alerter runlog.Alerter
+	log     *slog.Logger
+	now     func() time.Time
 }
 
 // NewDeleter связывает реестр очистки с каналами доставки.
 func NewDeleter(
 	pool *pgxpool.Pool, events <-chan models.Event, tg, maxAdapter msgDeleter,
-	alerter runlog.Alerter, location *time.Location, log *slog.Logger,
+	alerter runlog.Alerter, log *slog.Logger,
 ) *Deleter {
 	return &Deleter{
 		pool: pool, events: events, tg: tg, max: maxAdapter, alerter: alerter,
-		location: location, now: time.Now, log: log.With("module", "deleter"),
+		now: time.Now, log: log.With("module", "deleter"),
 	}
 }
 
-// Run обрабатывает просроченные обязательства при старте, по расписанию и по тикам.
+// Run догоняет просроченные обязательства при старте и затем ждёт тиков очистки.
 func (d *Deleter) Run(ctx context.Context) {
-	timer := time.NewTimer(0)
-	defer timer.Stop()
+	d.runDue(ctx)
 
-	events := d.events
 	for {
 		select {
 		case <-ctx.Done():
 			return
-		case event, open := <-events:
+		case event, open := <-d.events:
 			if !open {
-				events = nil
-
-				continue
+				return
 			}
 
-			if event.Type != models.EventTypeDeleteSentReport {
-				continue
+			if event.Type == models.EventTypeDeleteSentReport {
+				d.runDue(ctx)
 			}
-
-		case <-timer.C:
 		}
-
-		d.runDue(ctx)
-
-		now := d.now().In(d.location)
-		timer.Reset(min(cleanupInterval, models.NextDayStart(now).Sub(now)))
 	}
 }
 
 func (d *Deleter) runDue(ctx context.Context) {
+	// Даже в долгом проходе не повторяем уже сделанную в нём попытку.
+	retryBefore := d.now().Add(-cleanupInterval)
+
 	for ctx.Err() == nil {
-		err := d.attempt(ctx)
+		err := d.attempt(ctx, retryBefore)
 		if err == nil {
 			continue
 		}
@@ -106,7 +97,7 @@ func (d *Deleter) runDue(ctx context.Context) {
 	}
 }
 
-func (d *Deleter) attempt(ctx context.Context) error {
+func (d *Deleter) attempt(ctx context.Context, retryBefore time.Time) error {
 	started := d.now()
 	runID := pgtype.UUID{Bytes: uuid.New(), Valid: true}
 
@@ -124,7 +115,7 @@ func (d *Deleter) attempt(ctx context.Context) error {
 			sqlcgen.ClaimDeleteObligationParams{
 				AttemptedAt: pgtype.Timestamptz{Time: started, Valid: true},
 				RetryBefore: pgtype.Timestamptz{
-					Time:  started.Add(-cleanupInterval),
+					Time:  retryBefore,
 					Valid: true,
 				},
 			},

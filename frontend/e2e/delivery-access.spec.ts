@@ -19,7 +19,7 @@ test('@G12 использование без просмотра в отчёте,
     const item = url.pathname.endsWith('chats')
       ? { id, title: 'Север', channel: 'tg', active: true, actions: use }
       : url.pathname.endsWith('crons')
-        ? { id, name: 'Утро', enabled: true, event_type: 0, actions: use }
+        ? { id, name: 'Утро', enabled: true, actions: use }
         : choice;
     return r.fulfill({ json: { items: [item], total: 1 } });
   });

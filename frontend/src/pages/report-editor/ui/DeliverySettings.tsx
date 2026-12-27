@@ -39,15 +39,14 @@ export function DeliverySettings({ recipients, crons, blocked, onChange }: Props
     if (!error)
       for (const row of data ?? []) {
         if (!row.actions?.use) continue;
-        choices.set(row.name, {
-          id: row.actions?.view ? row.id : undefined,
-          label:
-            'type' in row
-              ? channels[row.type] + (row.available === false ? ' · отправка недоступна' : '')
-              : (row.enabled ? 'включено' : 'выключено') +
-                ' · ' +
-                (row.event_type === 0 ? 'генерация отчёта' : 'удаление сообщений'),
-        });
+        let label: string;
+        if ('type' in row) {
+          label = channels[row.type];
+          if (row.available === false) label += ' · отправка недоступна';
+        } else {
+          label = row.enabled ? 'включено' : 'выключено';
+        }
+        choices.set(row.name, { id: row.actions?.view ? row.id : undefined, label });
       }
     const names = new Set([...choices.keys(), ...selected]);
     return (

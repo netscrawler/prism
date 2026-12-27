@@ -126,5 +126,5 @@ select c.cron as cron, c.name as name,
 from report_crons rc
 left join crons c on c.id = rc.cron_id
 left join reports r on rc.report_id = r.id
-where c.is_active = true and r.name = sqlc.arg(name) and not r.archived
+where c.event_type = 0 and c.is_active = true and r.name = sqlc.arg(name) and not r.archived
   and (report_permissions(r.id,sqlc.arg(actor)::uuid)&7)=7;

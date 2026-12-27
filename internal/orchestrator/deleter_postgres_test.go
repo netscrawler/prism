@@ -87,6 +87,10 @@ func TestPostgresCleanupAfterDowntimeAndReportDeletion(t *testing.T) {
 	maxAdapter := removeMessageFunc(
 		func(_ context.Context, msg models.SentMessage) error {
 			removedMax = append(removedMax, msg)
+			if len(removedMax) == 1 {
+				// К концу длинного прохода уже наступило время повтора.
+				now = now.Add(time.Hour)
+			}
 
 			return errors.New("private upstream error")
 		},
@@ -102,7 +106,6 @@ func TestPostgresCleanupAfterDowntimeAndReportDeletion(t *testing.T) {
 		tg,
 		maxAdapter,
 		alerter,
-		time.UTC,
 		slog.New(slog.DiscardHandler),
 	)
 
@@ -137,7 +140,7 @@ func TestPostgresCleanupAfterDowntimeAndReportDeletion(t *testing.T) {
 	`, maxID).Scan(&firstRunID, &firstFinished)
 	require.NoError(t, err)
 
-	now = now.Add(59 * time.Minute)
+	now = firstFinished.Add(-time.Minute)
 
 	d.runDue(ctx)
 	require.Len(t, removedMax, 1)
@@ -198,4 +201,75 @@ func runCleanupAtStartup(t *testing.T, d *Deleter, ready func() bool) {
 	}()
 
 	require.Eventually(t, ready, 5*time.Second, 20*time.Millisecond)
+}
+
+func TestPostgresCleanupMidnightAndRestart(t *testing.T) {
+	t.Parallel()
+
+	pool := testpostgres.NewPool(t, "../../migrations/init.sql")
+	ctx := t.Context()
+	zone, err := time.LoadLocation("Asia/Kathmandu")
+	require.NoError(t, err)
+
+	midnight := time.Date(2026, 12, 17, 0, 0, 0, 0, zone)
+
+	_, err = pool.Exec(ctx, `
+		insert into delete_obligations(id, channel, chat_id, thread_id, message_id, due_at, source_run_id)
+		values ($1, 'tg', -42, 0, '56', $2, $3)
+	`, uuid.New(), midnight, uuid.New())
+	require.NoError(t, err)
+
+	now := midnight.Add(-time.Minute)
+	attempts := 0
+	tg := removeMessageFunc(func(context.Context, models.SentMessage) error {
+		attempts++
+		if attempts == 1 {
+			return errors.New("retry later")
+		}
+
+		return nil
+	})
+	events := make(chan models.Event)
+	d := NewDeleter(pool, events, tg, nil, nil, slog.New(slog.DiscardHandler))
+
+	d.now = func() time.Time { return now }
+
+	// Отправка следующего события ждёт окончания предыдущего прохода.
+	tick := func(event models.Event) {
+		t.Helper()
+
+		select {
+		case events <- event:
+		case <-time.After(5 * time.Second):
+			t.Fatal("deleter did not receive event")
+		}
+	}
+	done := make(chan struct{})
+
+	go func() {
+		defer close(done)
+
+		d.Run(ctx)
+	}()
+
+	tick(models.Event{})
+	require.Zero(t, attempts)
+
+	now = midnight
+
+	tick(models.Event{Type: models.EventTypeDeleteSentReport})
+	tick(models.Event{})
+	require.Equal(t, 1, attempts)
+	close(events)
+	<-done
+
+	now = midnight.Add(time.Minute)
+
+	d.Run(ctx)
+	require.Equal(t, 1, attempts)
+
+	now = midnight.Add(time.Hour)
+
+	d.Run(ctx)
+	require.Equal(t, 2, attempts)
 }

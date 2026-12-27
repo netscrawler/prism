@@ -248,7 +248,7 @@ func TestG12DeliveryReferences(t *testing.T) {
 		t,
 		"POST",
 		"/crons",
-		`{"name":"daily","cron":"0 9 * * *","enabled":true,"event_type":0}`,
+		`{"name":"daily","cron":"0 9 * * *","enabled":true}`,
 		"",
 		201,
 	)

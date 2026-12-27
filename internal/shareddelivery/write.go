@@ -101,7 +101,6 @@ func writeCron(
 			Cron:        input.Cron,
 			Description: input.Description,
 			IsActive:    *input.Enabled,
-			EventType:   *input.EventType,
 		})
 
 		return err
@@ -109,7 +108,7 @@ func writeCron(
 
 	return q.UpdateCron(ctx, sqlcgen.UpdateCronParams{
 		PublicID: id, Cron: input.Cron, Description: input.Description,
-		IsActive: *input.Enabled, EventType: *input.EventType,
+		IsActive: *input.Enabled,
 	})
 }
 

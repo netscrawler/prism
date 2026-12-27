@@ -257,6 +257,7 @@
 }
 .delivery a {
   display: grid;
+  flex-shrink: 0;
   align-items: center;
   min-height: 30px;
 }

@@ -595,7 +595,7 @@ func queuedReport(
 		insert into crons (public_id, name, cron, is_active, event_type)
 		values ('00000000-0000-0000-0000-000000000001', 'daily', '* * * * *', true, 0);
 		insert into report_crons (report_id, cron_id)
-		select reports.id, crons.id from reports cross join crons;
+		select reports.id, crons.id from reports cross join crons where crons.event_type = 0;
 		insert into lua_scripts (name, script, public_id)
 		values ('transform', 'return inputs.data', '00000000-0000-0000-0000-000000000004');
 		insert into chats (public_id, chat_id, type)

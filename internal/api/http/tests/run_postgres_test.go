@@ -1091,6 +1091,7 @@ func TestPostgresBotReportDeliveryVisibility(t *testing.T) {
 		uuid.New(),
 	)
 	exec(
+		// Имитируем старую связь с очисткой, которую бот не должен показывать.
 		`insert into report_crons(report_id,cron_id) select $1,id from crons`,
 		id,
 	)
@@ -1135,5 +1136,6 @@ func TestPostgresBotReportDeliveryVisibility(t *testing.T) {
 	require.NoError(t, err)
 	require.Contains(t, info.String(), "Warehouse")
 	require.Contains(t, info.String(), "15 8 * * *")
+	require.NotContains(t, info.String(), "Очистка сообщений")
 	require.NotEmpty(t, info.NextCron)
 }

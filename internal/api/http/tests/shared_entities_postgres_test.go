@@ -637,8 +637,8 @@ func TestPostgresSharedEntitiesCronRevisionAuditAndPermissions(t *testing.T) {
 	t.Parallel()
 
 	const (
-		before = `{"name":"daily","cron":"0 9 * * *","enabled":false,"event_type":0}`
-		after  = `{"name":"daily","cron":"0 10 * * *","enabled":true,"event_type":1}`
+		before = `{"name":"daily","cron":"0 9 * * *","enabled":false}`
+		after  = `{"name":"daily","cron":"0 10 * * *","enabled":true}`
 	)
 
 	f := newSharedEntityFixture(t)
@@ -733,12 +733,92 @@ func TestPostgresSharedEntitiesCronRevisionAuditAndPermissions(t *testing.T) {
 	f.call(t, http.MethodPut, path, before, etag, http.StatusForbidden)
 }
 
+func TestPostgresSystemCronIsHidden(t *testing.T) {
+	t.Parallel()
+
+	f := newSharedEntityFixture(t)
+	makeRuleAdmin(t, &f)
+
+	var id uuid.UUID
+
+	require.NoError(t, f.pool.QueryRow(t.Context(),
+		"select public_id from crons where event_type=1",
+	).Scan(&id))
+
+	for _, path := range []string{"/crons", "/crons?purpose=use"} {
+		page := f.call(t, http.MethodGet, path, "", "", http.StatusOK)
+		require.JSONEq(t, `{"items":[],"total":0}`, page.Body.String())
+	}
+
+	path := "/crons/" + id.String()
+	for _, target := range []string{path, path + "/access"} {
+		f.call(t, http.MethodGet, target, "", "", http.StatusNotFound)
+		f.call(t, http.MethodPut, target, "", "", http.StatusNotFound)
+	}
+
+	f.call(t, http.MethodDelete, path, "", "", http.StatusNotFound)
+
+	conflict := f.call(t, http.MethodPost, "/crons",
+		`{"name":"Очистка сообщений","cron":"0 9 * * *","enabled":false}`,
+		"", http.StatusUnprocessableEntity,
+	)
+	require.Contains(t, conflict.Body.String(), `"path":"/name"`)
+
+	names, err := sqlcgen.New(f.pool).GetEditorDictionaryNames(
+		t.Context(), pgtype.UUID{Bytes: f.actor.AccountID, Valid: true},
+	)
+	require.NoError(t, err)
+	require.Empty(t, names.Crons)
+}
+
+func TestPostgresCronRejectsEventType(t *testing.T) {
+	t.Parallel()
+
+	f := newSharedEntityFixture(t)
+
+	const body = `{"name":"daily","cron":"0 9 * * *","enabled":true}`
+
+	created := f.call(
+		t,
+		http.MethodPost,
+		"/crons",
+		body,
+		"",
+		http.StatusCreated,
+	)
+	path := created.Header().Get(httplib.Location)
+	tag := created.Header().Get(httplib.HeaderETag)
+
+	for _, value := range []string{"0", "1", "null"} {
+		old := strings.TrimSuffix(body, "}") + `,"event_type":` + value + "}"
+		post := f.call(
+			t,
+			http.MethodPost,
+			"/crons",
+			old,
+			"",
+			http.StatusBadRequest,
+		)
+		put := f.call(t, http.MethodPut, path, old, tag, http.StatusBadRequest)
+		require.Contains(t, post.Body.String(), `"error":"unknown_field"`)
+		require.Contains(t, put.Body.String(), `"error":"unknown_field"`)
+	}
+
+	require.Equal(
+		t,
+		tag,
+		f.call(t, http.MethodGet, path, "", "", http.StatusOK).
+			Header().
+			Get(httplib.HeaderETag),
+	)
+}
+
 func TestPostgresSharedEntitiesCronNextRuns(t *testing.T) {
 	t.Parallel()
 
 	f := newSharedEntityFixture(t)
 	f.call(t, http.MethodPost, "/crons",
-		`{"name":"bad","cron":"@daily","enabled":true,"event_type":0}`, "",
+		`{"name":"bad","cron":"@daily","enabled":true}`, "",
 		http.StatusUnprocessableEntity,
 	)
 
@@ -746,7 +826,7 @@ func TestPostgresSharedEntitiesCronNextRuns(t *testing.T) {
 		t,
 		http.MethodPost,
 		"/crons",
-		`{"name":"daily","cron":"0 9 * * *","enabled":false,"event_type":0}`,
+		`{"name":"daily","cron":"0 9 * * *","enabled":false}`,
 		"",
 		http.StatusCreated,
 	)
@@ -772,9 +852,23 @@ func TestPostgresSharedEntitiesCronNextRuns(t *testing.T) {
 	assertCronNextRuns(t, page.Items[0].NextRuns, 6)
 
 	updated := f.call(t, http.MethodPut, path,
-		`{"name":"daily","cron":"0 10 * * *","enabled":true,"event_type":0}`,
+		`{"name":"daily","cron":"0 10 * * *","enabled":true}`,
 		got.Header().Get(httplib.HeaderETag), http.StatusOK,
 	)
+
+	choices := f.call(
+		t,
+		http.MethodGet,
+		"/crons?purpose=use",
+		"",
+		"",
+		http.StatusOK,
+	)
+	require.Contains(t, choices.Body.String(), `"name":"daily"`)
+
+	for _, response := range []*httptest.ResponseRecorder{created, got, list, updated, choices} {
+		require.NotContains(t, response.Body.String(), `"event_type"`)
+	}
 
 	var entity cronPreview
 

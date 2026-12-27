@@ -147,7 +147,6 @@ func (d *Delivery) ToggleCron(
 				Cron:        *cron.Cron,
 				Description: cron.Description,
 				Enabled:     new(!*cron.Enabled),
-				EventType:   cron.EventType,
 			},
 		},
 	)

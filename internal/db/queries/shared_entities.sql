@@ -124,33 +124,33 @@ where public_id = sqlc.arg('public_id');
 delete from chats where public_id = $1;
 
 -- name: CreateCron :one
-insert into crons(cron, name, description, is_active, event_type, public_id) values ($1, $2, $3, $4, $5, $6) returning id;
+insert into crons(cron, name, description, is_active, public_id) values ($1, $2, $3, $4, $5) returning id;
 
 -- name: GetCron :one
-select * from crons where public_id = $1;
+select * from crons where event_type = 0 and public_id = $1;
 
 -- name: ListCrons :many
 select sqlc.embed(crons), delivery_permissions(public_id,sqlc.arg(actor)::uuid)::int as mask,
        delivery_manager(public_id,sqlc.arg(actor)::uuid)::boolean as can_manage
 from crons
-where strpos(lower(name), lower(sqlc.arg('q')::text)) > 0
+where event_type = 0 and strpos(lower(name), lower(sqlc.arg('q')::text)) > 0
   and delivery_permissions(public_id,sqlc.arg(actor)::uuid) & sqlc.arg(required_mask)::int = sqlc.arg(required_mask)::int
 order by name
 limit sqlc.arg('limit')::bigint offset sqlc.arg('offset')::bigint;
 
 -- name: CountCrons :one
 select count(*) from crons
-where strpos(lower(name), lower(sqlc.arg('q')::text)) > 0
+where event_type = 0 and strpos(lower(name), lower(sqlc.arg('q')::text)) > 0
   and delivery_permissions(public_id,sqlc.arg(actor)::uuid) & sqlc.arg(required_mask)::int = sqlc.arg(required_mask)::int;
 
 -- name: LockCron :one
-select t.revision from crons t join delivery_access a on a.id=t.public_id where t.public_id = $1 for update of t,a;
+select t.revision from crons t join delivery_access a on a.id=t.public_id where t.event_type = 0 and t.public_id = $1 for update of t,a;
 
 -- name: UpdateCron :exec
 update crons
 set cron = sqlc.arg('cron'), description = sqlc.arg('description'), is_active = sqlc.arg('is_active'),
-    event_type = sqlc.arg('event_type'), revision = revision + 1
-where public_id = sqlc.arg('public_id');
+    revision = revision + 1
+where event_type = 0 and public_id = sqlc.arg('public_id');
 
 -- name: DeleteCron :exec
-delete from crons where public_id = $1;
+delete from crons where event_type = 0 and public_id = $1;

@@ -49,7 +49,6 @@ type CronInput struct {
 	Cron        string  `json:"cron"`
 	Description *string `json:"description"`
 	Enabled     *bool   `json:"enabled"`
-	EventType   *int32  `json:"event_type"`
 }
 
 // WriteInput содержит данные справочника, выбранного маршрутом.
@@ -79,7 +78,6 @@ type Entity struct {
 	Active                  *bool                   `json:"active,omitzero"`
 	Cron                    *string                 `json:"cron,omitzero"`
 	Enabled                 *bool                   `json:"enabled,omitzero"`
-	EventType               *int32                  `json:"event_type,omitzero"`
 	Scheduler               *models.SchedulerStatus `json:"scheduler,omitempty"`
 }
 

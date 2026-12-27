@@ -7,7 +7,6 @@ const input = {
   cron: '0 9 * * *',
   enabled: true,
   description: 'Смена',
-  event_type: 0,
 };
 const scheduler = { desired_revision: 2, applied_revision: 2, state: 'applied' };
 const cron = {
@@ -140,14 +139,14 @@ test('@R23 редактор без права управления видит д
   await expect(page.getByLabel('Выражение cron')).toHaveAttribute('readonly', '');
 });
 
-test('@F37 тип события, переход времени и задержка без повторного PUT', async ({ page }) => {
+test('@F37 смена активности, переход времени и задержка без повторного PUT', async ({ page }) => {
   await session(page, 'admin', 'Europe/Berlin');
   let writes = 0,
     reads = 0;
   await page.route(api + '/' + id, (r) => {
     if (r.request().method() === 'PUT') {
       expect(r.request().headers()['if-match']).toBe(headers.ETag);
-      expect(r.request().postDataJSON()).toEqual({ ...input, event_type: 1 });
+      expect(r.request().postDataJSON()).toEqual({ ...input, enabled: false });
       writes++;
     } else reads++;
     return r.fulfill({
@@ -155,19 +154,17 @@ test('@F37 тип события, переход времени и задерж�
       json: writes
         ? {
             ...cron,
-            event_type: 1,
+            enabled: false,
             scheduler: { ...scheduler, desired_revision: 3, state: 'pending' },
           }
         : cron,
     });
   });
   await page.goto('/crons/' + id);
-  const event = page.getByLabel('Событие');
-  await expect(event).toHaveValue('0');
   await expect(page.locator('time')).toHaveCount(5);
   await expect(page.locator('time').nth(1)).toContainText('01:30');
   await expect(page.locator('time').nth(2)).toContainText('03:30');
-  await event.selectOption('1');
+  await page.getByLabel('Активность').selectOption('false');
   await page.getByRole('button', { name: 'Сохранить' }).click();
   await expect(page.getByText('Ожидаем применения')).toBeVisible();
   await expect(page.getByText(/применение задерживается/i)).toBeVisible({ timeout: 8500 });
@@ -200,6 +197,7 @@ test('@F37 создание, серверная ошибка выражения 
   await page.goto('/crons/new');
   await page.getByLabel('Имя', { exact: true }).fill(input.name);
   await page.getByLabel('Описание').fill(input.description);
+  await expect(page.getByLabel('Событие')).toHaveCount(0);
   const expression = page.getByLabel('Выражение cron');
   await expression.fill('60 9 * * *');
   const create = page.getByRole('button', { name: 'Создать расписание' });

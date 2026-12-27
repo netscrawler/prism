@@ -33,25 +33,20 @@ const input = {
   description: null,
   enabled: true,
   cron: '0 8 * * MON-FRI',
-  event_type: 0,
 } as const;
 
-it.each([0, 1] as const)(
-  'при отключении сохраняет поля события %i без данных сервера',
-  (event_type) => {
-    const original = { ...input, event_type };
-    const form = values({
-      ...original,
-      id: '1',
-      revision: 2,
-      actions: { view: true, edit: true, use: true, manage: true },
-      next_runs: [],
-      scheduler: { state: 'applied', desired_revision: 3, applied_revision: 3 },
-    });
-    expect({ ...form, enabled: false }).toEqual({ ...original, enabled: false });
-    expect(issuesFor(form, true, true)).toEqual([]);
-  },
-);
+it('при отключении сохраняет только поля расписания', () => {
+  const form = values({
+    ...input,
+    id: '1',
+    revision: 2,
+    actions: { view: true, edit: true, use: true, manage: true },
+    next_runs: [],
+    scheduler: { state: 'applied', desired_revision: 3, applied_revision: 3 },
+  });
+  expect({ ...form, enabled: false }).toEqual({ ...input, enabled: false });
+  expect(issuesFor(form, true, true)).toEqual([]);
+});
 
 it.each(['@hourly', 'TZ=UTC 8 * * *', 'CRON_TZ=UTC 0 8 * * *', '0 0 8 * * *', '0 8 * *'])(
   'отклоняет %s до отправки',

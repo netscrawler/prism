@@ -112,7 +112,7 @@ func (q *Queries) CountChats(ctx context.Context, arg CountChatsParams) (int64, 
 
 const countCrons = `-- name: CountCrons :one
 select count(*) from crons
-where strpos(lower(name), lower($1::text)) > 0
+where event_type = 0 and strpos(lower(name), lower($1::text)) > 0
   and delivery_permissions(public_id,$2::uuid) & $3::int = $3::int
 `
 
@@ -149,7 +149,7 @@ func (q *Queries) CountRecipients(ctx context.Context, arg CountRecipientsParams
 }
 
 const createCron = `-- name: CreateCron :one
-insert into crons(cron, name, description, is_active, event_type, public_id) values ($1, $2, $3, $4, $5, $6) returning id
+insert into crons(cron, name, description, is_active, public_id) values ($1, $2, $3, $4, $5) returning id
 `
 
 type CreateCronParams struct {
@@ -157,7 +157,6 @@ type CreateCronParams struct {
 	Name        string
 	Description *string
 	IsActive    bool
-	EventType   int32
 	PublicID    pgtype.UUID
 }
 
@@ -167,7 +166,6 @@ func (q *Queries) CreateCron(ctx context.Context, arg CreateCronParams) (int32, 
 		arg.Name,
 		arg.Description,
 		arg.IsActive,
-		arg.EventType,
 		arg.PublicID,
 	)
 	var id int32
@@ -232,7 +230,7 @@ func (q *Queries) CreateRecipient(ctx context.Context, arg CreateRecipientParams
 }
 
 const deleteCron = `-- name: DeleteCron :exec
-delete from crons where public_id = $1
+delete from crons where event_type = 0 and public_id = $1
 `
 
 func (q *Queries) DeleteCron(ctx context.Context, publicID pgtype.UUID) error {
@@ -312,7 +310,7 @@ func (q *Queries) GetChat(ctx context.Context, publicID pgtype.UUID) (Chat, erro
 }
 
 const getCron = `-- name: GetCron :one
-select id, cron, name, description, is_active, event_type, revision, public_id from crons where public_id = $1
+select id, cron, name, description, is_active, event_type, revision, public_id from crons where event_type = 0 and public_id = $1
 `
 
 func (q *Queries) GetCron(ctx context.Context, publicID pgtype.UUID) (Cron, error) {
@@ -452,7 +450,7 @@ const listCrons = `-- name: ListCrons :many
 select crons.id, crons.cron, crons.name, crons.description, crons.is_active, crons.event_type, crons.revision, crons.public_id, delivery_permissions(public_id,$1::uuid)::int as mask,
        delivery_manager(public_id,$1::uuid)::boolean as can_manage
 from crons
-where strpos(lower(name), lower($2::text)) > 0
+where event_type = 0 and strpos(lower(name), lower($2::text)) > 0
   and delivery_permissions(public_id,$1::uuid) & $3::int = $3::int
 order by name
 limit $5::bigint offset $4::bigint
@@ -679,7 +677,7 @@ func (q *Queries) LockChat(ctx context.Context, publicID pgtype.UUID) (int64, er
 }
 
 const lockCron = `-- name: LockCron :one
-select t.revision from crons t join delivery_access a on a.id=t.public_id where t.public_id = $1 for update of t,a
+select t.revision from crons t join delivery_access a on a.id=t.public_id where t.event_type = 0 and t.public_id = $1 for update of t,a
 `
 
 func (q *Queries) LockCron(ctx context.Context, publicID pgtype.UUID) (int64, error) {
@@ -817,15 +815,14 @@ func (q *Queries) UpdateChat(ctx context.Context, arg UpdateChatParams) error {
 const updateCron = `-- name: UpdateCron :exec
 update crons
 set cron = $1, description = $2, is_active = $3,
-    event_type = $4, revision = revision + 1
-where public_id = $5
+    revision = revision + 1
+where event_type = 0 and public_id = $4
 `
 
 type UpdateCronParams struct {
 	Cron        string
 	Description *string
 	IsActive    bool
-	EventType   int32
 	PublicID    pgtype.UUID
 }
 
@@ -834,7 +831,6 @@ func (q *Queries) UpdateCron(ctx context.Context, arg UpdateCronParams) error {
 		arg.Cron,
 		arg.Description,
 		arg.IsActive,
-		arg.EventType,
 		arg.PublicID,
 	)
 	return err

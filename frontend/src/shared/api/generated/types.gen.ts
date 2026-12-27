@@ -121,7 +121,6 @@ export type CronChoice = {
     actions: ObjectActions;
     name: string;
     enabled: boolean;
-    event_type: 0 | 1;
 };
 
 export type SharedEntityReport = {
@@ -195,7 +194,7 @@ export type ChatInput = {
 
 export type CronInput = {
     /**
-     * Неизменяемый ключ. При создании требуется от 1 до 128 символов.
+     * Неизменяемый ключ. При создании требуется от 1 до 128 символов. Имя «Очистка сообщений» зарезервировано.
      */
     name: string;
     /**
@@ -204,7 +203,6 @@ export type CronInput = {
     cron: string;
     description?: string | null;
     enabled: boolean;
-    event_type: 0 | 1;
 };
 
 export type Recipient = {
@@ -263,7 +261,6 @@ export type Cron = {
     cron: string;
     description?: string | null;
     enabled: boolean;
-    event_type: 0 | 1;
     scheduler: SchedulerStatus;
     /**
      * До пяти следующих срабатываний выражения в UTC, включая предпросмотр выключенного крона. Пустой список, если срабатываний нет.

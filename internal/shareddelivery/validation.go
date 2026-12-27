@@ -106,6 +106,13 @@ func (in CronInput) validate(create bool) error {
 		if err := keys.Validate(in.Name); err != nil {
 			invalid.add("/name", err.Error())
 		}
+
+		if in.Name == "Очистка сообщений" {
+			invalid.add(
+				"/name",
+				"Имя зарезервировано для служебного расписания.",
+			)
+		}
 	}
 
 	if _, err := models.NewCron(in.Cron); err != nil {
@@ -116,15 +123,6 @@ func (in CronInput) validate(create bool) error {
 
 	if in.Enabled == nil {
 		invalid.add("/enabled", "Cron enabled flag is required")
-	}
-
-	if in.EventType == nil ||
-		(*in.EventType != int32(models.EventTypeGenReport) &&
-			*in.EventType != int32(models.EventTypeDeleteSentReport)) {
-		invalid.add(
-			"/event_type",
-			"Expected report generation or message cleanup event",
-		)
 	}
 
 	return invalid.err()

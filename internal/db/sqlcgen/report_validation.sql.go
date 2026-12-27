@@ -41,7 +41,7 @@ func (q *Queries) LockReportChatChannel(ctx context.Context, id int32) (string, 
 }
 
 const lockReportCron = `-- name: LockReportCron :one
-select id, cron, public_id from crons where name = $1 for share
+select id, cron, public_id from crons where event_type = 0 and name = $1 for share
 `
 
 type LockReportCronRow struct {

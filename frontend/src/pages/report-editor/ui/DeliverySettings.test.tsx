@@ -45,8 +45,8 @@ it('сохраняет исчезнувшее имя и разрешает сн�
   client.setQueryData(
     ['crons', 1],
     [
-      { id, actions, name: 'daily', enabled: true, event_type: 0 },
-      { actions, name: 'cleanup', enabled: false, event_type: 1 },
+      { id, actions, name: 'daily', enabled: true },
+      { actions, name: 'weekly', enabled: false },
     ],
   );
   const conflict = render(true);
@@ -54,7 +54,8 @@ it('сохраняет исчезнувшее имя и разрешает сн�
   expect(conflict).toContain('old');
   expect(conflict).toContain('нет в списке');
   expect(conflict).toContain('Конфликт');
-  expect(conflict).toContain('удаление сообщений');
+  expect(conflict).toContain('выключено');
+  expect(conflict).not.toContain('удаление сообщений');
   expect(conflict.match(/<input[^>]*disabled[^>]*>/g)).toHaveLength(1);
   expect(conflict.match(/<input[^>]*checked[^>]*>/g)).toHaveLength(2);
   expect(render(false)).not.toMatch(/<input[^>]*disabled/);

@@ -158,7 +158,6 @@ func newDeleter(
 	rdb *postgres.DB,
 	delChan chan models.Event,
 	clients *deliveryClients,
-	location *time.Location,
 	log *slog.Logger,
 ) *orchestrator.Deleter {
 	return orchestrator.NewDeleter(
@@ -167,7 +166,6 @@ func newDeleter(
 		clients.tg,
 		clients.max,
 		clients,
-		location,
 		log,
 	)
 }
