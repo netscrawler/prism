@@ -1245,6 +1245,9 @@ paths:
         Требуется право users.manage (роль admin). Имя обрезается от пробелов
         по краям и должно быть от 1 до 128 символов — иначе 422 по полю name.
         Имя уникально без учёта регистра: дубль — 409 name_taken.
+        Группа и локальные участники создаются в одной транзакции.
+        Устаревшая или отсутствующая учётка — 409 version_conflict.
+        Повтор ID, учётка AD или исключение при создании — 422.
       security:
         - cookieAuth: []
           csrfToken: []
@@ -1313,12 +1316,14 @@ paths:
           $ref: "#/components/responses/Internal"
     put:
       operationId: saveGroup
-      summary: Изменить имя или описание группы
+      summary: Изменить имя, описание или состав группы
       description: >-
         Требуется право users.manage (роль admin). Заголовок If-Match с ETag
         из GET обязателен (428 if_match_required; некорректный — 400
         invalid_if_match; чужая ревизия — 409 version_conflict с актуальными
-        revision и etag). ID и назначения учёток не меняются. Имя уникально
+        revision и etag). Изменения локального состава применяются в той же транзакции.
+        Устаревшая или отсутствующая учётка — 409 version_conflict.
+        Повтор ID или учётка AD — 422. Имя уникально
         без учёта регистра: чужой дубль — 409 name_taken; переименование в
         собственное имя (в любом регистре) ошибкой не считается, ревизия
         растёт.
@@ -1337,7 +1342,7 @@ paths:
               $ref: "#/components/schemas/GroupUpdate"
       responses:
         "200":
-          description: Группа переименована; новый ETag
+          description: Группа обновлена, новый ETag
           headers:
             ETag:
               $ref: "#/components/headers/ETag"
@@ -8344,11 +8349,32 @@ components:
           format: uuid
         name:
           type: string
+    GroupMemberChange:
+      type: object
+      additionalProperties: false
+      required: [user_id, revision, member]
+      properties:
+        user_id:
+          type: string
+          format: uuid
+        revision:
+          type: integer
+          format: int64
+          minimum: 1
+          description: Ревизия локальной учётки из списка пользователей.
+        member:
+          type: boolean
+          description: Включить в группу при true, исключить при false.
     GroupCreate:
       type: object
       additionalProperties: false
       required: [name]
       properties:
+        member_changes:
+          type: array
+          description: Только добавления (member=true) без повторов user_id.
+          items:
+            $ref: "#/components/schemas/GroupMemberChange"
         name:
           type: string
           minLength: 1
@@ -8363,9 +8389,14 @@ components:
       type: object
       additionalProperties: false
       description: >-
-        Изменение имени или описания группы; ID и назначения учёток не меняются.
+        Изменение имени, описания и локального состава группы с сохранением ID.
       required: [name]
       properties:
+        member_changes:
+          type: array
+          description: Изменения членства без повторов user_id. Остальной состав сохраняется.
+          items:
+            $ref: "#/components/schemas/GroupMemberChange"
         name:
           type: string
           minLength: 1

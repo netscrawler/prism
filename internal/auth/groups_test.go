@@ -1,6 +1,7 @@
 package auth
 
 import (
+	"context"
 	"errors"
 	"strings"
 	"testing"
@@ -111,11 +112,27 @@ func expectGrpAudit(
 	).WillReturnResult(pgxmock.NewResult("INSERT", 1))
 }
 
+// groupAdminCtx задаёт инициатора для повторной проверки полномочий.
+func groupAdminCtx() context.Context {
+	return WithPrincipal(adminCtx(), Principal{AccountID: pwAdmin})
+}
+
+// expectGroupWrite проверяет повторное чтение прав до изменения группы.
+func expectGroupWrite(pool pgxmock.PgxPoolIface) {
+	pool.ExpectBegin()
+	pool.ExpectQuery("LockAccountForMutation").
+		WithArgs(pgID(pwAdmin)).
+		WillReturnRows(
+			pgxmock.NewRows([]string{"role", "source", "permissions", "disabled", "must_change_password", "ad_denied", "ad_checked_at"}).
+				AddRow("admin", "local", []string{}, false, false, false, pgtype.Timestamptz{}),
+		)
+}
+
 // TestGroupsCreate_NormalizesName проверяет нормализацию имени создаваемой группы.
 func TestGroupsCreate_NormalizesName(t *testing.T) {
 	g, pool := newGroups(t)
 
-	pool.ExpectBegin()
+	expectGroupWrite(pool)
 	pool.ExpectQuery(insGrpSQL).WithArgs(
 		pgxmock.AnyArg(), "Sales", "sales", "",
 	).WillReturnRows(grpRow(grpID, "Sales", 0))
@@ -124,7 +141,7 @@ func TestGroupsCreate_NormalizesName(t *testing.T) {
 		details{"name": map[string]any{"new": "Sales"}})
 	pool.ExpectCommit()
 
-	out, err := g.Create(adminCtx(), "  Sales  ", "")
+	out, err := g.Create(groupAdminCtx(), "  Sales  ", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -147,13 +164,13 @@ func TestGroupsCreate_NameTaken(t *testing.T) {
 	g, pool := newGroups(t)
 
 	// Есть "Sales", создаётся "sales": нарушение уникальности name_norm.
-	pool.ExpectBegin()
+	expectGroupWrite(pool)
 	pool.ExpectQuery(insGrpSQL).WithArgs(
 		pgxmock.AnyArg(), "sales", "sales", "",
 	).WillReturnError(&pgconn.PgError{Code: "23505"})
 	pool.ExpectRollback()
 
-	if _, err := g.Create(adminCtx(), "sales", ""); !errors.Is(
+	if _, err := g.Create(groupAdminCtx(), "sales", ""); !errors.Is(
 		err, ErrGroupNameTaken,
 	) {
 		t.Fatalf("err = %v", err)
@@ -165,7 +182,7 @@ func TestGroupsCreate_InvalidName(t *testing.T) {
 	g, _ := newGroups(t) // до БД дело не доходит
 
 	for _, name := range []string{"", "   ", strings.Repeat("а", 129)} {
-		_, err := g.Create(adminCtx(), name, "")
+		_, err := g.Create(groupAdminCtx(), name, "")
 
 		var verr *ValidationError
 
@@ -219,7 +236,7 @@ func TestGroupsRename(t *testing.T) {
 	t.Run("success bumps revision", func(t *testing.T) {
 		g, pool := newGroups(t)
 
-		pool.ExpectBegin()
+		expectGroupWrite(pool)
 		pool.ExpectQuery(grpByNameSQL).WithArgs("support").
 			WillReturnError(pgx.ErrNoRows)
 		pool.ExpectQuery(getGrpSQL).WithArgs(pgID(grpID)).
@@ -231,7 +248,7 @@ func TestGroupsRename(t *testing.T) {
 			details{"name": map[string]any{"new": "Support", "old": "Sales"}})
 		pool.ExpectCommit()
 
-		out, err := g.Update(adminCtx(), grpID, 4, " Support ", nil)
+		out, err := g.Update(groupAdminCtx(), grpID, 4, " Support ", nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -250,7 +267,7 @@ func TestGroupsRename(t *testing.T) {
 
 		// Pre-check находит собственный ID — это не дубль; имя в том же
 		// регистре, диф пуст, ревизия всё равно растёт.
-		pool.ExpectBegin()
+		expectGroupWrite(pool)
 		pool.ExpectQuery(grpByNameSQL).WithArgs("sales").
 			WillReturnRows(pgxmock.NewRows([]string{"id"}).AddRow(pgID(grpID)))
 		pool.ExpectQuery(getGrpSQL).WithArgs(pgID(grpID)).
@@ -262,7 +279,7 @@ func TestGroupsRename(t *testing.T) {
 			details{})
 		pool.ExpectCommit()
 
-		out, err := g.Update(adminCtx(), grpID, 4, " Sales ", nil)
+		out, err := g.Update(groupAdminCtx(), grpID, 4, " Sales ", nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -279,13 +296,20 @@ func TestGroupsRename(t *testing.T) {
 	t.Run("foreign name is taken", func(t *testing.T) {
 		g, pool := newGroups(t)
 
-		pool.ExpectBegin()
+		expectGroupWrite(pool)
 		pool.ExpectQuery(grpByNameSQL).WithArgs("sales").
 			WillReturnRows(pgxmock.NewRows([]string{"id"}).AddRow(pgID(grpID2)))
 		pool.ExpectRollback()
 
-		if _, err := g.Update(adminCtx(), grpID, 4, "sales", nil); !errors.Is(
-			err, ErrGroupNameTaken,
+		if _, err := g.Update(
+			groupAdminCtx(),
+			grpID,
+			4,
+			"sales",
+			nil,
+		); !errors.Is(
+			err,
+			ErrGroupNameTaken,
 		) {
 			t.Fatalf("err = %v, want ErrGroupNameTaken", err)
 		}
@@ -294,14 +318,14 @@ func TestGroupsRename(t *testing.T) {
 	t.Run("stale revision conflicts", func(t *testing.T) {
 		g, pool := newGroups(t)
 
-		pool.ExpectBegin()
+		expectGroupWrite(pool)
 		pool.ExpectQuery(grpByNameSQL).WithArgs("support").
 			WillReturnError(pgx.ErrNoRows)
 		pool.ExpectQuery(getGrpSQL).WithArgs(pgID(grpID)).
 			WillReturnRows(grpRow(grpID, "Sales", 5))
 		pool.ExpectRollback()
 
-		_, err := g.Update(adminCtx(), grpID, 4, "support", nil)
+		_, err := g.Update(groupAdminCtx(), grpID, 4, "support", nil)
 
 		var vc *models.VersionConflictError
 
@@ -314,7 +338,7 @@ func TestGroupsRename(t *testing.T) {
 		g, pool := newGroups(t)
 
 		// Обновление не нашло строку: ревизию успел сменить другой запрос.
-		pool.ExpectBegin()
+		expectGroupWrite(pool)
 		pool.ExpectQuery(grpByNameSQL).WithArgs("support").
 			WillReturnError(pgx.ErrNoRows)
 		pool.ExpectQuery(getGrpSQL).WithArgs(pgID(grpID)).
@@ -324,7 +348,7 @@ func TestGroupsRename(t *testing.T) {
 		).WillReturnError(pgx.ErrNoRows)
 		pool.ExpectRollback()
 
-		_, err := g.Update(adminCtx(), grpID, 4, "support", nil)
+		_, err := g.Update(groupAdminCtx(), grpID, 4, "support", nil)
 
 		var vc *models.VersionConflictError
 
@@ -337,7 +361,7 @@ func TestGroupsRename(t *testing.T) {
 		g, pool := newGroups(t)
 
 		// Гонка с параллельным созданием такого же имени.
-		pool.ExpectBegin()
+		expectGroupWrite(pool)
 		pool.ExpectQuery(grpByNameSQL).WithArgs("sales").
 			WillReturnError(pgx.ErrNoRows)
 		pool.ExpectQuery(getGrpSQL).WithArgs(pgID(grpID)).
@@ -347,8 +371,15 @@ func TestGroupsRename(t *testing.T) {
 		).WillReturnError(&pgconn.PgError{Code: "23505"})
 		pool.ExpectRollback()
 
-		if _, err := g.Update(adminCtx(), grpID, 4, "sales", nil); !errors.Is(
-			err, ErrGroupNameTaken,
+		if _, err := g.Update(
+			groupAdminCtx(),
+			grpID,
+			4,
+			"sales",
+			nil,
+		); !errors.Is(
+			err,
+			ErrGroupNameTaken,
 		) {
 			t.Fatalf("err = %v, want ErrGroupNameTaken", err)
 		}
@@ -358,7 +389,7 @@ func TestGroupsRename(t *testing.T) {
 		g, pool := newGroups(t)
 		updateErr := errors.New("update failed")
 
-		pool.ExpectBegin()
+		expectGroupWrite(pool)
 		pool.ExpectQuery(grpByNameSQL).WithArgs("support").
 			WillReturnError(pgx.ErrNoRows)
 		pool.ExpectQuery(getGrpSQL).WithArgs(pgID(grpID)).
@@ -368,7 +399,7 @@ func TestGroupsRename(t *testing.T) {
 		).WillReturnError(updateErr)
 		pool.ExpectRollback()
 
-		_, err := g.Update(adminCtx(), grpID, 4, "support", nil)
+		_, err := g.Update(groupAdminCtx(), grpID, 4, "support", nil)
 		if !errors.Is(err, updateErr) {
 			t.Fatalf("err = %v, want %v", err, updateErr)
 		}
@@ -381,7 +412,7 @@ func TestGroupsRename(t *testing.T) {
 	t.Run("invalid name is 422 before tx", func(t *testing.T) {
 		g, _ := newGroups(t) // до БД дело не доходит
 
-		_, err := g.Update(adminCtx(), grpID, 4, " ", nil)
+		_, err := g.Update(groupAdminCtx(), grpID, 4, " ", nil)
 
 		var verr *ValidationError
 

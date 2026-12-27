@@ -75,3 +75,23 @@ where exists (
     select 1 from report_access_groups rg
     where rg.report_id = r.id and rg.group_id = sqlc.arg('group_id')::uuid
 );
+
+-- name: LockGroupAccounts :many
+select id, source, revision from accounts
+where id = any(sqlc.arg(ids)::uuid[])
+order by id for update;
+
+-- name: ApplyGroupMembers :many
+with added as (
+    insert into account_groups (account_id, group_id)
+    select unnest(sqlc.arg(add_ids)::uuid[]), sqlc.arg(group_id)::uuid
+    on conflict (account_id, group_id) do nothing
+    returning account_id
+), removed as (
+    delete from account_groups
+    where group_id = sqlc.arg(group_id)::uuid and account_id = any(sqlc.arg(remove_ids)::uuid[])
+    returning account_id
+)
+select account_id, true as member from added
+union all
+select account_id, false as member from removed;

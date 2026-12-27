@@ -1264,7 +1264,23 @@ export type GroupListItem = {
     name: string;
 };
 
+export type GroupMemberChange = {
+    user_id: string;
+    /**
+     * Ревизия локальной учётки из списка пользователей.
+     */
+    revision: number;
+    /**
+     * Включить в группу при true, исключить при false.
+     */
+    member: boolean;
+};
+
 export type GroupCreate = {
+    /**
+     * Только добавления (member=true) без повторов user_id.
+     */
+    member_changes?: Array<GroupMemberChange>;
     /**
      * Обрезается от пробелов по краям; уникально без учёта регистра.
      */
@@ -1273,9 +1289,13 @@ export type GroupCreate = {
 };
 
 /**
- * Изменение имени или описания группы; ID и назначения учёток не меняются.
+ * Изменение имени, описания и локального состава группы с сохранением ID.
  */
 export type GroupUpdate = {
+    /**
+     * Изменения членства без повторов user_id. Остальной состав сохраняется.
+     */
+    member_changes?: Array<GroupMemberChange>;
     /**
      * Обрезается от пробелов по краям; уникально без учёта регистра, собственное имя в другом регистре ошибкой не считается.
      */
@@ -3249,7 +3269,7 @@ export type SaveGroupError = SaveGroupErrors[keyof SaveGroupErrors];
 
 export type SaveGroupResponses = {
     /**
-     * Группа переименована; новый ETag
+     * Группа обновлена, новый ETag
      */
     200: Group;
 };

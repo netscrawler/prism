@@ -1,5 +1,8 @@
 .members {
-  margin-top: 20px;
+  margin-block: 14px;
+  min-width: 0;
+  padding: 0;
+  border: 0;
   border-top: 1px solid var(--rule);
   padding-top: 12px;
 }
@@ -27,4 +30,12 @@
   .members > label {
     min-height: 44px;
   }
+}
+.members li {
+  justify-content: space-between;
+  flex-wrap: wrap;
+  padding-block: 3px;
+}
+.members li button {
+  margin-left: auto;
 }

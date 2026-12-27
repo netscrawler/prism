@@ -202,11 +202,22 @@ func TestGroupsList_Projection(t *testing.T) {
 	}
 }
 
+// expectGroupWrite проверяет повторное чтение прав до изменения группы.
+func expectGroupWrite(pool pgxmock.PgxPoolIface) {
+	pool.ExpectBegin()
+	pool.ExpectQuery("LockAccountForMutation").
+		WithArgs(pg(accID)).
+		WillReturnRows(
+			pgxmock.NewRows([]string{"role", "source", "permissions", "disabled", "must_change_password", "ad_denied", "ad_checked_at"}).
+				AddRow("admin", "local", []string{}, false, false, false, pgtype.Timestamptz{}),
+		)
+}
+
 // TestGroupsCreate_NameTaken проверяет отказ при занятом имени группы.
 func TestGroupsCreate_NameTaken(t *testing.T) {
 	// Есть "Sales", создаётся "sales": 23505 → 409 name_taken.
 	rec := callGroups(t, func(p pgxmock.PgxPoolIface) {
-		p.ExpectBegin()
+		expectGroupWrite(p)
 		p.ExpectQuery(insGrpQ).WithArgs(pgxmock.AnyArg(), "sales", "sales", "").
 			WillReturnError(&pgconn.PgError{Code: "23505"})
 		p.ExpectRollback()
@@ -262,7 +273,7 @@ func TestGroupsUpdate_IfMatch(t *testing.T) {
 
 	// У отсутствующей группы нет ревизии для ETag.
 	rec = callGroups(t, func(p pgxmock.PgxPoolIface) {
-		p.ExpectBegin()
+		expectGroupWrite(p)
 		p.ExpectQuery(grpNameQ).WithArgs("support").
 			WillReturnError(pgx.ErrNoRows)
 		p.ExpectQuery(getGrpQ).WithArgs(pg(grpID)).
@@ -278,7 +289,7 @@ func TestGroupsUpdate_IfMatch(t *testing.T) {
 
 	// Чужая ревизия — 409 version_conflict с актуальным ETag.
 	rec = callGroups(t, func(p pgxmock.PgxPoolIface) {
-		p.ExpectBegin()
+		expectGroupWrite(p)
 		p.ExpectQuery(grpNameQ).WithArgs("support").
 			WillReturnError(pgx.ErrNoRows)
 		p.ExpectQuery(getGrpQ).WithArgs(pg(grpID)).WillReturnRows(
@@ -300,7 +311,7 @@ func TestGroupsUpdate_IfMatch(t *testing.T) {
 
 	// Успех: 200 + новый ETag.
 	rec = callGroups(t, func(p pgxmock.PgxPoolIface) {
-		p.ExpectBegin()
+		expectGroupWrite(p)
 		p.ExpectQuery(grpNameQ).WithArgs("support").
 			WillReturnError(pgx.ErrNoRows)
 		p.ExpectQuery(getGrpQ).WithArgs(pg(grpID)).WillReturnRows(
@@ -323,7 +334,7 @@ func TestGroupsUpdate_IfMatch(t *testing.T) {
 
 	// Переименование в собственное имя (тот же регистр) — 200, не 409.
 	rec = callGroups(t, func(p pgxmock.PgxPoolIface) {
-		p.ExpectBegin()
+		expectGroupWrite(p)
 		p.ExpectQuery(grpNameQ).WithArgs("sales").
 			WillReturnRows(pgxmock.NewRows([]string{"id"}).AddRow(pg(grpID)))
 		p.ExpectQuery(getGrpQ).WithArgs(pg(grpID)).WillReturnRows(
@@ -344,7 +355,7 @@ func TestGroupsUpdate_IfMatch(t *testing.T) {
 
 	// Чужое имя (есть другая группа "sales") — 409 name_taken.
 	rec = callGroups(t, func(p pgxmock.PgxPoolIface) {
-		p.ExpectBegin()
+		expectGroupWrite(p)
 		p.ExpectQuery(grpNameQ).WithArgs("sales").
 			WillReturnRows(pgxmock.NewRows([]string{"id"}).AddRow(pg(accID)))
 		p.ExpectRollback()

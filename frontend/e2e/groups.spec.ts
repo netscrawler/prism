@@ -582,80 +582,193 @@ test('@R08 правка одного описания переносится н�
   expect(writes).toBe(2);
 });
 
-test('@R09 состав, выбор на разных страницах и добавление с актуальной ревизией', async ({
-  page,
-}) => {
+async function roster(page: Page) {
   await session(page, 'admin');
-  const other = { id: id.slice(0, -1) + '9', name: 'Юг' };
-  const users = ['ivan', 'pavel', 'olga'].map((login, index) => ({
+  const users = ['demo', 'ivan', 'pavel', 'olga'].map((login, index) => ({
     id: id.slice(0, -1) + (index + 3),
     login,
-    display_name: ['Иван', 'Павел', 'Ольга'][index],
-    email: login + '@example.com',
-    source: index === 2 ? 'ldap' : 'local',
+    display_name: ['Дмитрий', 'Иван', 'Павел', 'Ольга'][index],
+    email: '',
+    source: index === 3 ? 'ldap' : 'local',
     role: 'editor',
     permissions: ['publish_reports'],
     disabled: false,
-    groups: index === 2 ? [group] : [other],
+    revision: index + 1,
+    groups: index === 3 ? [group] : [{ id: id.slice(0, -1) + '9', name: 'Юг' }],
   }));
-  await page.route(api + '/' + id, (r) => r.fulfill({ headers, json: group }));
   await page.route('**/api/v1/users?*', (r) => {
     const offset = Number(new URL(r.request().url()).searchParams.get('offset'));
     return r.fulfill({ json: { items: users.slice(offset, offset + 1), total: users.length } });
   });
-  const writes: string[] = [];
-  await page.route('**/api/v1/users/*', (r) => {
-    const req = r.request();
-    const u = users.find((user) => req.url().endsWith('/' + user.id))!;
-    const etag = '"' + u.login + '"';
-    if (req.method() === 'PUT') {
-      expect(req.headers()['if-match']).toBe(etag);
-      expect(req.postDataJSON()).toEqual({
-        display_name: u.display_name,
-        email: u.email,
-        role: u.role,
-        permissions: u.permissions,
-        disabled: false,
-        groups: [other.id, id],
-      });
-      writes.push(u.login);
-      u.groups.push(group);
-    }
-    return r.fulfill({ headers: { ETag: etag }, json: u });
+  await page.route('**/api/v1/users/*', () => {
+    throw new Error('Не требуется запись или чтение отдельных учёток');
   });
-  await page.goto(path);
+  return users;
+}
+
+test('@A02 № 008, 080 @R09 Логистика с двумя участниками из разных страниц', async ({ page }) => {
+  const users = await roster(page);
+  const created = { ...group, name: 'Логистика' };
+  let writes = 0;
+  await page.route(api, (r) => {
+    expect(r.request().method()).toBe('POST');
+    expect(r.request().postDataJSON()).toEqual({
+      name: created.name,
+      member_changes: users
+        .slice(1, 3)
+        .map((u) => ({ user_id: u.id, revision: u.revision, member: true })),
+    });
+    writes++;
+    for (const user of users.slice(1, 3)) user.groups.push(created);
+    return r.fulfill({ status: 201, json: created });
+  });
+  await page.route(api + '/' + id, (r) => r.fulfill({ headers, json: created }));
+  await page.goto('/groups/new');
+  await page.getByLabel('Имя группы').fill(created.name);
   const search = page.getByLabel('Имя или логин');
-  await expect(page.getByText('Ольга (olga)')).toBeVisible();
-  await page.getByLabel('Описание').fill('Черновик');
+  await page.getByLabel('Дмитрий (demo)').check();
+  await search.fill('никого');
+  await expect(page.getByText('Никого не найдено.')).toBeVisible();
+  await page.getByRole('button', { name: 'Снять выбор Дмитрий (demo)' }).click();
   await search.fill('ИВА');
   await page.getByLabel('Иван (ivan)').check();
   await search.fill('pav');
+  await expect(page.getByRole('button', { name: /Снять выбор Иван/ })).toBeVisible();
   await page.getByLabel('Павел (pavel)').check();
-  await page.getByRole('button', { name: /Добавить выбранных/ }).click();
-  await expect(page.getByText('Иван (ivan)')).toBeVisible();
-  await expect(page.getByText('Павел (pavel)')).toBeVisible();
-  await expect(page.getByLabel('Описание')).toHaveValue('Черновик');
-  await search.clear();
-  await expect(page.getByRole('checkbox')).toHaveCount(0);
-  expect(writes).toEqual(['ivan', 'pavel']);
+  await page.getByRole('button', { name: 'Создать группу' }).click();
+  await expect(page.getByText('Группа создана.')).toBeVisible();
+  await expect(page.getByText('Локальные учётные записи · 2')).toBeVisible();
+  await expect(page.getByLabel('Дмитрий (demo)')).not.toBeChecked();
+  expect(writes).toBe(1);
 });
 
-test('@R09 частичный результат, конфликт, повтор и потеря ответа', async ({ page }) => {
-  const users = ['anna', 'boris', 'vera', 'ivan', 'oleg'].map((login, index) => ({
-    id: id.slice(0, -1) + (index + 2),
-    login,
-    display_name: login,
-    email: '',
-    source: 'local',
-    role: index === 0 ? 'admin' : 'viewer',
-    permissions: [],
-    groups: [] as (typeof group)[],
-    disabled: false,
-  }));
+test('@A02 № 164 исключение после подтверждения и сверка PUT при потере ответа', async ({
+  page,
+}) => {
+  const users = await roster(page);
+  const ivan = users[1]!;
+  ivan.groups.push(group);
+  let writes = 0;
+  await page.route(api + '/' + id, (r) => {
+    if (r.request().method() === 'GET') return r.fulfill({ headers, json: group });
+    expect(r.request().headers()['if-match']).toBe(headers.ETag);
+    expect(r.request().postDataJSON()).toEqual({
+      name: group.name,
+      member_changes: [{ user_id: ivan.id, revision: 2, member: false }],
+    });
+    writes++;
+    ivan.groups.pop();
+    ivan.revision++;
+    return r.abort();
+  });
+  await page.goto(path);
+  await expect(page.getByText('Ольга (olga)')).toBeVisible();
+  await expect(page.getByRole('button', { name: /Исключить Ольга/ })).toHaveCount(0);
+  const remove = page.getByRole('button', { name: 'Исключить Иван (ivan)' });
+  await remove.click();
+  const modal = page.getByRole('dialog');
+  await expect(modal).toContainText('Север');
+  await expect(modal.getByText('Отмена')).toBeFocused();
+  await modal.getByText('Отмена').click();
+  await remove.click();
+  await modal.getByRole('button', { name: 'Исключить' }).click();
+  expect(writes).toBe(0);
+  await page.getByRole('link', { name: 'Учётные записи' }).last().click();
+  await page.getByRole('button', { name: 'Остаться' }).click();
+  await page.getByRole('button', { name: 'Сохранить', exact: true }).click();
+  await expect(page.getByText(/ivan.*Нет в группе/)).toBeVisible();
+  await page.getByText('Перенести изменения').click();
+  await expect(page.getByRole('button', { name: 'Сохранить', exact: true })).toBeDisabled();
+  await expect(page.getByLabel('Иван (ivan)')).not.toBeChecked();
+  expect(writes).toBe(1);
+});
+
+test('@A02 № 008 @R09 конфликт состава требует явного переноса, частичной записи нет', async ({
+  page,
+}) => {
+  const users = await roster(page);
+  const ivan = users[1]!;
+  let writes = 0;
+  await page.route(api + '/' + id, (r) => {
+    if (r.request().method() === 'GET') return r.fulfill({ headers, json: group });
+    if (++writes === 1) {
+      ivan.revision++;
+      users[2]!.groups.push(group);
+      users.shift();
+      return r.fulfill({ status: 409, json: { error: 'version_conflict' } });
+    }
+    expect(r.request().postDataJSON()).toEqual({
+      name: group.name,
+      description: 'Сводка',
+      member_changes: [{ user_id: ivan.id, revision: 3, member: true }],
+    });
+    ivan.groups.push(group);
+    return r.fulfill({ json: group, headers });
+  });
+  await page.route('**/api/v1/users?*', (r) => r.fulfill({ status: 500, json: {} }), { times: 1 });
+  await page.goto(path);
+  await expect(page.getByRole('alert')).toContainText('Не удалось получить ответ');
+  await page.getByLabel('Описание').fill('Сводка');
+  await page.getByText('Обновить состав').click();
+  await expect(page.getByRole('checkbox')).toHaveCount(3);
+  for (const box of await page.getByRole('checkbox').all()) await box.check();
+  const save = page.getByRole('button', { name: 'Сохранить', exact: true });
+  await save.click();
+  await expect(page.getByText(/demo.*Недоступна/)).toBeVisible();
+  await expect(page.getByText(/ivan.*Нет в группе/)).toBeVisible();
+  await expect(page.getByText(/pavel.*В группе/)).toBeVisible();
+  await expect(save).toBeDisabled();
+  await page.getByRole('button', { name: /Снять выбор Дмитрий/ }).click();
+  await page.getByText('Перенести изменения').click();
+  await expect(page.getByLabel('Описание')).toHaveValue('Сводка');
+  expect(writes).toBe(1);
+  await save.click();
+  await expect(page.getByText('Локальные учётные записи · 2')).toBeVisible();
+  expect(writes).toBe(2);
+});
+
+test('@A02 № 008 потеря ответа POST блокирует создание даже после смены имени', async ({
+  page,
+}) => {
+  const { me, checks } = await selfRoster(page);
+  let writes = 0,
+    reads = 0;
+  await page.route(api, (r) => {
+    if (r.request().method() === 'GET')
+      return r.fulfill({ json: { items: ++reads === 1 ? [] : [group] } });
+    writes++;
+    me.groups.push(group);
+    return r.abort();
+  });
+  await page.goto('/groups/new');
+  await page.getByLabel('Имя группы').fill(group.name);
+  await page.getByLabel('Дмитрий (demo)').check();
+  const save = page.getByRole('button', { name: 'Создать группу' });
+  await save.click();
+  await expect(page.getByText(/Группа не найдена/)).toBeVisible();
+  await expect.poll(checks).toBeGreaterThan(1);
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await expect.poll(checks).toBeGreaterThan(2);
+  await expect(page.getByText(/demo.*Членство не подтверждено/)).toBeVisible();
+  await page.getByLabel('Имя группы').fill('Запад');
+  await expect(save).toBeDisabled();
+  await page.getByText('Повторить сверку').click();
+  await expect(page.getByRole('link', { name: 'Открыть группу' })).toHaveAttribute('href', path);
+  await expect(page.getByText(/demo.*В группе/)).toBeVisible();
+  await expect(save).toBeDisabled();
+  await expect(page.getByLabel('Имя группы')).toHaveValue('Запад');
+  expect(writes).toBe(1);
+});
+
+async function selfRoster(page: Page) {
+  const users = await roster(page);
+  const me = users[0]!;
+  me.id = id;
+  me.role = 'admin';
+  me.groups = [];
   let checks = 0;
   await page.route('**/api/v1/auth/me', (r) => {
     checks++;
-    const me = users[0]!;
     return r.fulfill({
       json: {
         ...me,
@@ -668,83 +781,143 @@ test('@R09 частичный результат, конфликт, повтор
       },
     });
   });
-  await page.route(api + '/' + id, (r) => r.fulfill({ headers, json: group }));
-  await page.route('**/api/v1/users?*', (r) =>
-    r.fulfill({ json: { items: users, total: users.length } }),
-  );
-  await page.route('**/api/v1/users?*', (r) => r.fulfill({ status: 500, json: {} }), { times: 1 });
-  const writes: string[] = [];
-  await page.route('**/api/v1/users/*', (r) => {
-    const u = users.find((user) =>
-      r
-        .request()
-        .url()
-        .endsWith('/' + user.id),
-    )!;
-    if (u.login === 'boris') return r.fulfill({ status: 404, json: { error: 'not_found' } });
-    if (u.login === 'vera') u.groups = [group];
-    if (r.request().method() === 'PUT') {
-      writes.push(u.login);
-      if (u.login === 'ivan' && u.role === 'viewer') {
-        u.role = 'editor';
-        return r.fulfill({ status: 409, json: { error: 'version_conflict' } });
-      }
-      u.groups = [group];
-      if (u.login === 'oleg') return r.abort();
+  return { me, checks: () => checks };
+}
+
+test('@A02 № 008 после конфликта POST администратор переносит выбор и получает группу в профиле', async ({
+  page,
+}) => {
+  const { me, checks } = await selfRoster(page);
+  let writes = 0;
+  await page.route(api, (r) => {
+    expect(r.request().postDataJSON().member_changes).toEqual([
+      { user_id: id, revision: me.revision, member: true },
+    ]);
+    if (++writes === 1) {
+      me.revision++;
+      return r.fulfill({ status: 409, json: { error: 'version_conflict' } });
     }
-    return r.fulfill({ json: u, headers: { ETag: '"account"' } });
+    me.groups.push(group);
+    return r.fulfill({ status: 201, json: group });
   });
-  await page.goto(path);
-  await expect(page.getByRole('alert')).toContainText('Не удалось получить ответ');
-  await page.getByLabel('Описание').fill('Новая сводка');
-  await page.getByText('Обновить состав').click();
-  await expect(page.getByRole('checkbox')).toHaveCount(5);
-  for (const box of await page.getByRole('checkbox').all()) await box.check();
-  await page.getByText(/Добавить выбранных/).click();
-  for (const text of [
-    'anna — Добавлен',
-    'boris — Объект недоступен',
-    'vera — Уже в группе',
-    'ivan — Конфликт версий',
-    'oleg — Уже в группе',
-  ])
-    await expect(page.getByText(text)).toBeVisible();
-  await expect(page.getByText(/Было «viewer».*«editor»/)).toBeVisible();
-  await expect.poll(() => checks).toBeGreaterThan(1);
-  await expect(page.getByText('Добавить выбранных (0)')).toBeVisible();
-  await expect(page.getByLabel('Описание')).toHaveValue('Новая сводка');
-  expect(writes).toEqual(['anna', 'ivan', 'oleg']);
-  await page.getByLabel('ivan (ivan)').check();
-  await page.getByText('Добавить выбранных (1)').press('Enter');
-  await expect(page.getByText('ivan — Добавлен в группу.')).toBeVisible();
-  expect(writes).toEqual(['anna', 'ivan', 'oleg', 'ivan']);
+  await page.route(api + '/' + id, (r) => r.fulfill({ headers, json: group }));
+  await page.goto('/groups/new');
+  await page.getByLabel('Имя группы').fill(group.name);
+  await page.getByLabel('Дмитрий (demo)').check();
+  const save = page.getByRole('button', { name: 'Создать группу' });
+  await save.click();
+  await expect(page.getByText(/Ревизия 1 → 2/)).toBeVisible();
+  await expect(save).toBeDisabled();
+  await page.getByText('Перенести изменения').click();
+  expect(writes).toBe(1);
+  await save.click();
+  await expect.poll(checks).toBeGreaterThan(1);
+  await expect(page.getByRole('button', { name: 'Исключить Дмитрий (demo)' })).toBeVisible();
+  expect(writes).toBe(2);
 });
 
-test('@R09 отзыв доступа останавливает добавление', async ({ page }) => {
-  await session(page, 'admin');
-  const users = ['anna', 'boris'].map((login, index) => ({
-    id: id.slice(0, -1) + (index + 3),
-    login,
-    display_name: login,
-    source: 'local',
-    role: 'viewer',
-    groups: [],
-  }));
-  await page.route(api + '/' + id, (r) => r.fulfill({ headers, json: group }));
-  await page.route('**/api/v1/users?*', (r) => r.fulfill({ json: { items: users, total: 2 } }));
-  const reads: string[] = [];
-  await page.route('**/api/v1/users/*', async (r) => {
-    reads.push(r.request().url());
+test('@A02 после потери ответа PUT собственное исключение видно по прямому адресу с прописными UUID', async ({
+  page,
+}) => {
+  const { me, checks } = await selfRoster(page);
+  const canonical = { ...group, id: id.slice(0, -1) + 'a' };
+  me.groups.push(canonical);
+  await page.route(api + '/*', (r) => {
+    if (r.request().method() === 'GET') return r.fulfill({ headers, json: canonical });
+    expect(r.request().postDataJSON().member_changes).toEqual([
+      { user_id: me.id, revision: 1, member: false },
+    ]);
+    me.groups = [];
+    return r.abort();
+  });
+  await page.goto('/groups/' + canonical.id.toUpperCase());
+  await page.getByRole('button', { name: 'Исключить Дмитрий (demo)' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Исключить' }).click();
+  await page.getByRole('button', { name: 'Сохранить', exact: true }).click();
+  await expect.poll(checks).toBeGreaterThan(1);
+  await expect(page.getByText('Перенести изменения')).toBeVisible();
+  await expect(page.getByText(/demo.*Нет в группе/)).toBeVisible();
+});
+
+test('@A02 сверка не сбрасывается при переименовании своей группы без изменения состава', async ({
+  page,
+}) => {
+  const { me, checks } = await selfRoster(page);
+  const own = { ...group };
+  me.groups.push(own);
+  await page.route(api + '/' + id, (r) => {
+    if (r.request().method() === 'GET') return r.fulfill({ headers, json: own });
+    own.name = 'Запад';
+    own.revision++;
+    return r.abort();
+  });
+  await page.goto(path);
+  await page.getByLabel('Имя группы').fill('Запад');
+  await page.getByRole('button', { name: 'Сохранить', exact: true }).click();
+  await expect.poll(checks).toBeGreaterThan(1);
+  await expect(page.getByRole('button', { name: 'Принять версию сервера' })).toBeVisible();
+  await expect(page.getByText('Ревизия 2')).toBeVisible();
+});
+
+test('@A02 возврат фокуса прерывает загрузку состава после PUT и возобновляет сверку', async ({
+  page,
+}) => {
+  const users = await roster(page);
+  let interrupted = false;
+  await page.route(api + '/' + id, async (r) => {
+    if (r.request().method() === 'PUT') {
+      users[0]!.groups.push(group);
+      await page.route(
+        '**/api/v1/users?*',
+        async (req) => {
+          interrupted = true;
+          await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+          return req.abort();
+        },
+        { times: 1 },
+      );
+    }
+    return r.fulfill({ headers, json: group });
+  });
+  await page.goto(path);
+  await page.getByLabel('Дмитрий (demo)').check();
+  await page.getByRole('button', { name: 'Сохранить', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Исключить Дмитрий (demo)' })).toBeVisible();
+  expect(interrupted).toBe(true);
+});
+
+test('@A02 запоздалый ответ о составе после смены роли не раскрывает участников', async ({
+  page,
+}) => {
+  const users = await roster(page);
+  await page.route('**/api/v1/reports?*', (r) => r.fulfill({ json: { items: [], total: 0 } }));
+  await page.goto('/groups/new');
+  await page.getByLabel('Дмитрий (demo)').check();
+  let pending: Route | undefined;
+  await page.route('**/api/v1/users?*', (r) => {
+    pending = r;
+  });
+  await page.getByText('Обновить состав').click();
+  await expect.poll(() => !!pending).toBe(true);
+  await session(page, 'viewer');
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await expect(page.getByText('Нет доступных отчётов.')).toBeVisible();
+  await pending!.fulfill({ json: { items: users, total: users.length } });
+  await expect(page.getByText(/Дмитрий|Иван|Павел/)).toHaveCount(0);
+});
+
+test('@A02 @R09 отзыв доступа скрывает выбор', async ({ page }) => {
+  await roster(page);
+  await page.route(api + '/' + id, async (r) => {
+    if (r.request().method() === 'GET') return r.fulfill({ headers, json: group });
     await session(page, 'viewer');
     await r.fulfill({ status: 403, json: { error: 'forbidden' } });
   });
   await page.goto(path);
-  await page.getByLabel('anna (anna)').check();
-  await page.getByLabel('boris (boris)').check();
-  await page.getByText(/Добавить выбранных/).click();
+  await page.getByLabel('Дмитрий (demo)').check();
+  await page.getByRole('button', { name: 'Сохранить', exact: true }).click();
   await expect(page.getByText('Имя или логин')).toBeHidden();
-  await expect(page.getByText('boris (boris)')).toBeHidden();
-  expect(reads).toHaveLength(1);
+  await expect(page.getByText('Дмитрий (demo)')).toBeHidden();
 });
 
 test('@G05 № 009 закладка, создание и возврат к группе на второй странице', async ({ page }) => {

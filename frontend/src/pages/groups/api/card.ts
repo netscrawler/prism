@@ -7,6 +7,7 @@ import {
   readError,
   saveGroup,
 } from '../../../shared/api';
+import type { Selection } from './members';
 import { routePattern } from '../../../shared/routes';
 
 export async function readGroup(id: string, signal: AbortSignal) {
@@ -24,8 +25,19 @@ export async function findGroup(name: string, signal: AbortSignal) {
   return groups.find((item) => item.name.toLowerCase() === name)?.id ?? null;
 }
 
-export async function writeGroup(name: string, description: string, target?: Target) {
-  const body = description === (target?.group.description ?? '') ? { name } : { name, description };
+export async function writeGroup(
+  name: string,
+  description: string,
+  selection: Selection[],
+  target?: Target,
+) {
+  const body = {
+    name,
+    description: description === (target?.group.description ?? '') ? undefined : description,
+    member_changes: selection.length
+      ? selection.map(({ user, member }) => ({ user_id: user.id, revision: user.revision, member }))
+      : undefined,
+  };
   const result = target
     ? await saveGroup({
         path: { group_id: target.group.id },

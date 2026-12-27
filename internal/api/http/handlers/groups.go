@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"errors"
 	"log/slog"
 	"net/http"
 
@@ -44,6 +45,13 @@ func (h *GroupsHandler) writeGroupErr(
 	op, id string,
 	err error,
 ) {
+	if errors.Is(err, auth.ErrGroupMemberConflict) {
+		httplib.NewHTTPError(http.StatusConflict, "version_conflict", "group member changed or was deleted").
+			WriteCtx(w, r)
+
+		return
+	}
+
 	writeSvcErr(w, r, h.log, "group", op, id, err)
 }
 
@@ -114,7 +122,7 @@ func (h *GroupsHandler) Create(w http.ResponseWriter, r *http.Request) {
 		description = *req.Description.Value
 	}
 
-	g, err := h.groups.Create(ctx, req.Name, description)
+	g, err := h.groups.Create(ctx, req.Name, description, req.MemberChanges...)
 	if err != nil {
 		h.writeGroupErr(w, r, "create group", "", err)
 
@@ -154,7 +162,7 @@ func (h *GroupsHandler) Get(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// Update меняет имя и описание группы под If-Match; ID и назначения не меняются.
+// Update меняет имя, описание и локальный состав группы под If-Match.
 func (h *GroupsHandler) Update(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 
@@ -183,6 +191,7 @@ func (h *GroupsHandler) Update(w http.ResponseWriter, r *http.Request) {
 		expected,
 		req.Name,
 		req.Description.Value,
+		req.MemberChanges...,
 	)
 	if err != nil {
 		h.writeGroupErr(w, r, "update group", id.String(), err)

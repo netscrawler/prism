@@ -25,6 +25,53 @@ func (q *Queries) AddAccountGroup(ctx context.Context, arg AddAccountGroupParams
 	return err
 }
 
+const applyGroupMembers = `-- name: ApplyGroupMembers :many
+with added as (
+    insert into account_groups (account_id, group_id)
+    select unnest($1::uuid[]), $2::uuid
+    on conflict (account_id, group_id) do nothing
+    returning account_id
+), removed as (
+    delete from account_groups
+    where group_id = $2::uuid and account_id = any($3::uuid[])
+    returning account_id
+)
+select account_id, true as member from added
+union all
+select account_id, false as member from removed
+`
+
+type ApplyGroupMembersParams struct {
+	AddIds    []pgtype.UUID
+	GroupID   pgtype.UUID
+	RemoveIds []pgtype.UUID
+}
+
+type ApplyGroupMembersRow struct {
+	AccountID pgtype.UUID
+	Member    bool
+}
+
+func (q *Queries) ApplyGroupMembers(ctx context.Context, arg ApplyGroupMembersParams) ([]ApplyGroupMembersRow, error) {
+	rows, err := q.db.Query(ctx, applyGroupMembers, arg.AddIds, arg.GroupID, arg.RemoveIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ApplyGroupMembersRow
+	for rows.Next() {
+		var i ApplyGroupMembersRow
+		if err := rows.Scan(&i.AccountID, &i.Member); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const bumpAccountsRevision = `-- name: BumpAccountsRevision :execrows
 update accounts set revision = revision + 1 where id = any($1::uuid[])
 `
@@ -320,6 +367,38 @@ func (q *Queries) LockAccessGroupIDs(ctx context.Context, ids []pgtype.UUID) ([]
 			return nil, err
 		}
 		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const lockGroupAccounts = `-- name: LockGroupAccounts :many
+select id, source, revision from accounts
+where id = any($1::uuid[])
+order by id for update
+`
+
+type LockGroupAccountsRow struct {
+	ID       pgtype.UUID
+	Source   string
+	Revision int64
+}
+
+func (q *Queries) LockGroupAccounts(ctx context.Context, ids []pgtype.UUID) ([]LockGroupAccountsRow, error) {
+	rows, err := q.db.Query(ctx, lockGroupAccounts, ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []LockGroupAccountsRow
+	for rows.Next() {
+		var i LockGroupAccountsRow
+		if err := rows.Scan(&i.ID, &i.Source, &i.Revision); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err

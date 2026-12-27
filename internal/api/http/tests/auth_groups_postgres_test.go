@@ -2,6 +2,7 @@ package tests
 
 import (
 	"encoding/json"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -542,4 +543,244 @@ func TestPostgresG13PersonalTokens(t *testing.T) {
 	call(admin, http.MethodDelete, path+key, "", http.StatusNoContent)
 	call(user, http.MethodGet, "me", "", http.StatusUnauthorized)
 	call(admin, http.MethodGet, "me", "", http.StatusOK)
+}
+
+// TestPostgresGroupRoster проверяет единое сохранение группы и локальных участников.
+func TestPostgresGroupRoster(t *testing.T) {
+	t.Parallel()
+
+	const path = "/api/v1/groups"
+
+	pool := testpostgres.NewPool(t, testMigrations)
+	call := newAuthCall(t, pool)
+	admin, first, second, third, ldap := uuid.New(), uuid.New(), uuid.New(), uuid.New(), uuid.New()
+	ctx := audit.WithActor(
+		t.Context(),
+		audit.Actor{ID: admin, Login: "admin", Method: audit.MethodSession},
+	)
+	_, err := pool.Exec(ctx, `insert into accounts(id,login,source,role) values
+		($1,'admin','local','admin'),($2,'first','local','editor'),
+		($3,'second','local','viewer'),($4,'third','local','viewer'),($5,'ldap','ldap','viewer')`,
+		admin, first, second, third, ldap)
+	require.NoError(t, err)
+
+	token, err := auth.NewSessions(pool).CreateToken(ctx, admin, "test", 1)
+	require.NoError(t, err)
+
+	client := authClient{bearer: token.Token}
+	etag := func(url string) string {
+		t.Helper()
+
+		rec := call(client, http.MethodGet, url, "", http.StatusOK)
+
+		return rec.Header().Get(httplib.HeaderETag)
+	}
+	post := func(body string, status int) *httptest.ResponseRecorder {
+		t.Helper()
+
+		return call(client, http.MethodPost, path, body, status)
+	}
+	change := func(id uuid.UUID, rev int, member bool) string {
+		return fmt.Sprintf(
+			`{"user_id":%q,"revision":%d,"member":%t}`,
+			id,
+			rev,
+			member,
+		)
+	}
+	body := func(changes ...string) string {
+		return `{"name":"Logistics","member_changes":[` + strings.Join(
+			changes,
+			",",
+		) + `]}`
+	}
+
+	const users = "/api/v1/users/"
+
+	other := uuid.NewString()
+
+	_, err = pool.Exec(
+		ctx,
+		`insert into access_groups(id,name,name_norm) values ($1,'Other','other')`,
+		other,
+	)
+	require.NoError(t, err)
+
+	_, err = pool.Exec(
+		ctx,
+		`insert into account_groups(account_id,group_id) values ($1,$2)`,
+		first,
+		other,
+	)
+	require.NoError(t, err)
+
+	_, err = pool.Exec(
+		ctx,
+		`update accounts set display_name='First', email='a@example.org', disabled=true, permissions='{manage_delivery}' where id=$1`,
+		first,
+	)
+	require.NoError(t, err)
+
+	user := func(id uuid.UUID) dto.User {
+		t.Helper()
+
+		var result dto.User
+
+		rec := call(
+			client,
+			http.MethodGet,
+			users+id.String(),
+			"",
+			http.StatusOK,
+		)
+		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &result))
+
+		return result
+	}
+	before := user(first)
+	old := client
+
+	old.etag = etag(users + first.String())
+
+	add := change(first, 1, true)
+
+	for _, invalid := range []string{
+		add, change(second, 1, false), change(ldap, 1, true),
+		`{"user_id":"` + second.String() + `","revision":1}`,
+		`{"user_id":"` + second.String() + `","member":true}`,
+		`{"revision":1,"member":true}`,
+	} {
+		post(body(add, invalid), http.StatusUnprocessableEntity)
+	}
+
+	post(`{"name":"Logistics","member_changes":null}`, http.StatusBadRequest)
+
+	for _, stale := range []string{change(uuid.New(), 1, true), change(second, 2, true)} {
+		rec := post(body(add, stale), http.StatusConflict)
+		require.Equal(t, "version_conflict", errCode(t, rec))
+	}
+
+	require.Equal(t, before, user(first))
+
+	create := body(add, change(second, 1, true))
+	rec := post(create, http.StatusCreated)
+
+	var group dto.Group
+
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &group))
+
+	card := path + "/" + group.ID
+	put := func(body string, status int) *httptest.ResponseRecorder {
+		t.Helper()
+
+		return call(client, http.MethodPut, card, body, status)
+	}
+
+	client.etag = etag(card)
+
+	groupRef := dto.GroupRef{ID: group.ID, Name: group.Name}
+	require.Contains(t, user(first).Groups, groupRef)
+	require.Contains(t, user(second).Groups, groupRef)
+	require.EqualValues(t, 2, user(first).Revision)
+
+	replace := func(groups string) string {
+		return `{"display_name":"","email":"","disabled":false,"role":"viewer","permissions":[],"groups":[` + groups + `]}`
+	}
+
+	call(
+		old,
+		http.MethodPut,
+		users+first.String(),
+		replace(""),
+		http.StatusConflict,
+	)
+
+	// Правка третьей учётки в другой форме не должна пропасть при сохранении группы.
+	edit := client
+
+	edit.etag = etag(users + third.String())
+	call(
+		edit,
+		http.MethodPut,
+		users+third.String(),
+		replace(`"`+other+`"`),
+		http.StatusOK,
+	)
+
+	remove := change(first, 2, false)
+
+	rec = put(body(remove, change(third, 1, true)), http.StatusConflict)
+	require.Equal(t, "version_conflict", errCode(t, rec))
+	require.Contains(t, user(first).Groups, groupRef)
+	require.EqualValues(t, 2, user(first).Revision)
+	require.Equal(
+		t,
+		client.etag,
+		etag(card),
+	)
+
+	update := body(remove, change(third, 2, true))
+
+	rec = put(update, http.StatusOK)
+	require.NotEqual(t, client.etag, rec.Header().Get(httplib.HeaderETag))
+	put(body(change(second, 2, false)), http.StatusConflict)
+
+	before.Revision += 2
+	require.Equal(t, before, user(first))
+	require.EqualValues(t, 2, user(second).Revision)
+	require.ElementsMatch(
+		t,
+		[]dto.GroupRef{groupRef, {ID: other, Name: "Other"}},
+		user(third).Groups,
+	)
+	require.EqualValues(t, 3, user(third).Revision)
+	require.EqualValues(t, 1, user(ldap).Revision)
+
+	var details string
+
+	require.NoError(
+		t,
+		pool.QueryRow(ctx, `select details::text from audit_events where action='group.update' and object_key='Logistics'`).
+			Scan(&details),
+	)
+	require.JSONEq(
+		t,
+		`{"members_added":["`+third.String()+`"],"members_removed":["`+first.String()+`"]}`,
+		details,
+	)
+
+	client.etag = rec.Header().Get(httplib.HeaderETag)
+
+	put(body(change(second, 2, true)), http.StatusOK)
+	require.EqualValues(t, 2, user(second).Revision)
+	require.Equal(t, []dto.GroupRef{groupRef}, user(second).Groups)
+
+	// Роль отозвана после авторизации запроса, до входа в транзакцию.
+	_, err = pool.Exec(
+		ctx,
+		`update accounts set role='viewer' where id=$1`,
+		admin,
+	)
+	require.NoError(t, err)
+
+	staleCtx := auth.WithPrincipal(
+		ctx,
+		auth.Principal{AccountID: admin, Role: auth.RoleAdmin},
+	)
+
+	_, err = auth.NewGroups(pool).
+		Create(staleCtx, "Denied", "", auth.GroupMemberChange{
+			UserID: second, Revision: 2, Member: new(true),
+		})
+	require.ErrorIs(t, err, auth.ErrPermissionDenied)
+	post(body(change(second, 2, true)), http.StatusForbidden)
+
+	var count int
+
+	require.NoError(
+		t,
+		pool.QueryRow(ctx, `select count(*) from access_groups where name='Denied'`).
+			Scan(&count),
+	)
+	require.Zero(t, count)
 }

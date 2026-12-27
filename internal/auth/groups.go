@@ -132,6 +132,7 @@ func (g *Groups) Get(ctx context.Context, id uuid.UUID) (Group, error) {
 func (g *Groups) Create(
 	ctx context.Context,
 	name, description string,
+	changes ...GroupMemberChange,
 ) (Group, error) {
 	name = strings.TrimSpace(name)
 
@@ -142,6 +143,10 @@ func (g *Groups) Create(
 	var out Group
 
 	if err := db.ExecTx(ctx, g.pool, func(q *sqlcgen.Queries) error {
+		if err := lockGroupMembers(ctx, q, changes, true); err != nil {
+			return err
+		}
+
 		row, err := q.CreateAccessGroup(ctx, sqlcgen.CreateAccessGroupParams{
 			ID:          pgtype.UUID{Bytes: uuid.New(), Valid: true},
 			Name:        name,
@@ -152,8 +157,19 @@ func (g *Groups) Create(
 			return groupTaken(err, "create access group")
 		}
 
+		details := descriptionAudit("", description)
+		if err := applyGroupMembers(
+			ctx,
+			q,
+			row.ID,
+			changes,
+			details,
+		); err != nil {
+			return err
+		}
+
 		if err := writeGroupAudit(ctx, q, "group.create", name,
-			nil, grpDiff{Name: name}, descriptionAudit("", description),
+			nil, grpDiff{Name: name}, details,
 		); err != nil {
 			return err
 		}
@@ -169,7 +185,7 @@ func (g *Groups) Create(
 }
 
 // Update меняет имя и описание группы в одной транзакции: If-Match по ревизии
-// (чужая — *models.VersionConflictError). ID и назначения учёток не меняются.
+// (чужая — *models.VersionConflictError). Неуказанные назначения сохраняются.
 // Имя уникально без учёта регистра: чужое имя — ErrGroupNameTaken,
 // собственное (в любом регистре) — не ошибка, ревизия растёт. Группы нет —
 // models.ErrNotFound.
@@ -179,6 +195,7 @@ func (g *Groups) Update(
 	expectedRevision int64,
 	name string,
 	description *string,
+	changes ...GroupMemberChange,
 ) (Group, error) {
 	name = strings.TrimSpace(name)
 
@@ -191,6 +208,10 @@ func (g *Groups) Update(
 	var out Group
 
 	if err := db.ExecTx(ctx, g.pool, func(q *sqlcgen.Queries) error {
+		if err := lockGroupMembers(ctx, q, changes, false); err != nil {
+			return err
+		}
+
 		gid := pgtype.UUID{Bytes: id, Valid: true}
 
 		// Pre-check дубля с исключением собственной группы: своё имя —
@@ -240,6 +261,17 @@ func (g *Groups) Update(
 			return groupTaken(err, "update access group")
 		}
 
+		details := descriptionAudit(cur.Description, row.Description)
+		if err := applyGroupMembers(
+			ctx,
+			q,
+			row.ID,
+			changes,
+			details,
+		); err != nil {
+			return err
+		}
+
 		if err := writeGroupAudit(
 			ctx,
 			q,
@@ -247,7 +279,7 @@ func (g *Groups) Update(
 			name,
 			grpDiff{Name: cur.Name},
 			grpDiff{Name: name},
-			descriptionAudit(cur.Description, row.Description),
+			details,
 		); err != nil {
 			return err
 		}
@@ -349,7 +381,7 @@ type grpDiff struct {
 // descriptionAudit отмечает изменение, не сохраняя пользовательский текст в аудите.
 func descriptionAudit(before, after string) map[string]any {
 	if before == after {
-		return nil
+		return map[string]any{}
 	}
 
 	return map[string]any{"description_changed": true}

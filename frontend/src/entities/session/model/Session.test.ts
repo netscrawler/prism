@@ -154,7 +154,7 @@ it('отличает смену описания от замены группы 
   expect(session.getVersion()).toBeGreaterThan(version);
 });
 
-it('сохраняет форму при собственном назначении admin, но сбрасывает при другой смене доступа', async () => {
+it('сохраняет форму при добавлении и исключении самого admin, но сбрасывает при другой смене доступа', async () => {
   const session = createSession(new QueryClient());
   const admin: Me = { ...editor, role: 'admin', group_details: [] };
   session.replace(admin);
@@ -165,10 +165,32 @@ it('сохраняет форму при собственном назначен
     group_details: [{ id: 'north', name: 'Север', description: '' }],
   };
   network.mockResolvedValueOnce(Response.json(updated));
-  expect((await session.refreshProfile(undefined, 'north')).ok).toBe(true);
+  expect((await session.refreshProfile(undefined, { name: 'Север' })).ok).toBe(true);
   expect(session.getVersion()).toBe(version);
   expect(session.getState()).toEqual({ status: 'authenticated', me: updated });
+  network.mockResolvedValueOnce(Response.json(admin));
+  expect((await session.refreshProfile(undefined, 'north')).ok).toBe(true);
+  expect(session.getVersion()).toBe(version);
+  expect(session.getState()).toEqual({ status: 'authenticated', me: admin });
   network.mockResolvedValueOnce(Response.json({ ...updated, role: 'viewer' }));
   expect((await session.refreshProfile(undefined, 'north')).ok).toBe(false);
+  expect(session.getVersion()).toBeGreaterThan(version);
+});
+
+it('при сверке созданной группы сбрасывает форму, если изменились и другие членства', async () => {
+  const session = createSession(new QueryClient());
+  const admin: Me = { ...editor, role: 'admin', group_details: [] };
+  session.replace(admin);
+  const version = session.getVersion();
+  const next = {
+    ...admin,
+    groups: ['Север', 'Юг'],
+    group_details: [
+      { id: 'north', name: 'Север', description: '' },
+      { id: 'south', name: 'Юг', description: '' },
+    ],
+  };
+  network.mockResolvedValueOnce(Response.json(next));
+  expect((await session.refreshProfile(undefined, { name: 'Север' })).ok).toBe(false);
   expect(session.getVersion()).toBeGreaterThan(version);
 });

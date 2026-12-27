@@ -195,32 +195,36 @@ export function createSession(
 
   async function refreshProfile(
     signal = new AbortController().signal,
-    addedGroupId?: string,
+    changedGroup?: string | { name: string },
   ): Promise<{ ok: boolean; requestId?: string | null }> {
     const current = getMe();
     if (!current) return { ok: false };
     try {
       const next = await readSession(signal);
       if (signal.aborted || current !== getMe()) return { ok: false };
-      // Собственное назначение администратора не должно сбрасывать форму группы.
-      const added =
-        current.role === 'admin' &&
-        addedGroupId &&
-        next?.group_details?.some((group) => group.id === addedGroupId) &&
-        !current.group_details?.some((group) => group.id === addedGroupId);
-      const comparable =
-        next && added
-          ? {
-              ...next,
-              group_details: next.group_details?.filter((group) => group.id !== addedGroupId),
-            }
-          : next;
-      if (!comparable || !sameAccess(current, comparable)) {
-        replace(next);
-        return { ok: false };
+      // При сверке своей группы сохраняем форму, только если остальной доступ не изменился.
+      const changed = !next || !sameAccess(current, next);
+      if (changed) {
+        const changedGroupId =
+          typeof changedGroup === 'string'
+            ? changedGroup
+            : next?.group_details?.find((group) => group.name === changedGroup?.name)?.id;
+        const withoutGroup = (me: Me) => ({
+          ...me,
+          group_details: me.group_details?.filter((group) => group.id !== changedGroupId),
+        });
+        if (
+          !next ||
+          !changedGroupId ||
+          current.role !== 'admin' ||
+          !sameAccess(withoutGroup(current), withoutGroup(next))
+        ) {
+          replace(next);
+          return { ok: false };
+        }
       }
       apply(next);
-      if (added) notifyChange();
+      if (changed) notifyChange();
       return { ok: true };
     } catch (error) {
       return {

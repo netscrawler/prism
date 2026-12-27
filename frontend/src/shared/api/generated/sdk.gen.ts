@@ -569,7 +569,7 @@ export const listGroups = <ThrowOnError extends boolean = false>(options?: Optio
 /**
  * Создать группу доступа
  *
- * Требуется право users.manage (роль admin). Имя обрезается от пробелов по краям и должно быть от 1 до 128 символов — иначе 422 по полю name. Имя уникально без учёта регистра: дубль — 409 name_taken.
+ * Требуется право users.manage (роль admin). Имя обрезается от пробелов по краям и должно быть от 1 до 128 символов — иначе 422 по полю name. Имя уникально без учёта регистра: дубль — 409 name_taken. Группа и локальные участники создаются в одной транзакции. Устаревшая или отсутствующая учётка — 409 version_conflict. Повтор ID, учётка AD или исключение при создании — 422.
  */
 export const createGroup = <ThrowOnError extends boolean = false>(options: Options<CreateGroupData, ThrowOnError>): RequestResult<CreateGroupResponses, CreateGroupErrors, ThrowOnError> => (options.client ?? client).post<CreateGroupResponses, CreateGroupErrors, ThrowOnError>({
     security: [
@@ -624,9 +624,9 @@ export const getGroup = <ThrowOnError extends boolean = false>(options: Options<
 });
 
 /**
- * Изменить имя или описание группы
+ * Изменить имя, описание или состав группы
  *
- * Требуется право users.manage (роль admin). Заголовок If-Match с ETag из GET обязателен (428 if_match_required; некорректный — 400 invalid_if_match; чужая ревизия — 409 version_conflict с актуальными revision и etag). ID и назначения учёток не меняются. Имя уникально без учёта регистра: чужой дубль — 409 name_taken; переименование в собственное имя (в любом регистре) ошибкой не считается, ревизия растёт.
+ * Требуется право users.manage (роль admin). Заголовок If-Match с ETag из GET обязателен (428 if_match_required; некорректный — 400 invalid_if_match; чужая ревизия — 409 version_conflict с актуальными revision и etag). Изменения локального состава применяются в той же транзакции. Устаревшая или отсутствующая учётка — 409 version_conflict. Повтор ID или учётка AD — 422. Имя уникально без учёта регистра: чужой дубль — 409 name_taken; переименование в собственное имя (в любом регистре) ошибкой не считается, ревизия растёт.
  */
 export const saveGroup = <ThrowOnError extends boolean = false>(options: Options<SaveGroupData, ThrowOnError>): RequestResult<SaveGroupResponses, SaveGroupErrors, ThrowOnError> => (options.client ?? client).put<SaveGroupResponses, SaveGroupErrors, ThrowOnError>({
     security: [

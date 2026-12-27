@@ -1005,6 +1005,38 @@ func TestOpenAPI_UserUpdate(t *testing.T) {
 	}
 }
 
+// TestOpenAPI_GroupRoster проверяет обязательные поля изменения членства.
+func TestOpenAPI_GroupRoster(t *testing.T) {
+	contract := newOpenAPIContract(t)
+	for _, name := range []string{"GroupCreate", "GroupUpdate"} {
+		schema := contract.schema(
+			t,
+			openAPIPointer("components", "schemas", name),
+		)
+		change := openAPIObject{
+			"user_id":  uuid.NewString(),
+			"revision": 1,
+			"member":   true,
+		}
+		body := openAPIObject{"name": "Отдел", "member_changes": []any{change}}
+		require.NoError(t, schema.Validate(body))
+
+		if name == "GroupUpdate" {
+			change["member"] = false
+
+			require.NoError(t, schema.Validate(body))
+		}
+
+		for _, key := range []string{"user_id", "revision", "member"} {
+			value := change[key]
+			delete(change, key)
+			require.Error(t, schema.Validate(body), key)
+
+			change[key] = value
+		}
+	}
+}
+
 // TestOpenAPI_GroupDescription проверяет запись описания и состав сведений для участника.
 func TestOpenAPI_GroupDescription(t *testing.T) {
 	contract := newOpenAPIContract(t)

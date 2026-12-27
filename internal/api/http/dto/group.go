@@ -76,8 +76,26 @@ func (d *GroupDescription) UnmarshalJSON(raw []byte) error {
 	return nil
 }
 
+// MemberChanges отличает отсутствующее поле от недопустимого null.
+type MemberChanges []auth.GroupMemberChange
+
+// UnmarshalJSON принимает только массив операций.
+func (m *MemberChanges) UnmarshalJSON(raw []byte) error {
+	if string(raw) == "null" {
+		return errors.New("member_changes must be an array")
+	}
+
+	return json.Unmarshal(
+		raw,
+		(*[]auth.GroupMemberChange)(m),
+		json.RejectUnknownMembers(true),
+	)
+}
+
 // GroupRequest содержит данные создаваемой или обновляемой группы.
 type GroupRequest struct {
+	// MemberChanges перечисляет только изменяемые связи с локальными учётками.
+	MemberChanges MemberChanges `json:"member_changes"`
 	// Description при отсутствии в PUT оставляет прежнее описание.
 	Description GroupDescription `json:"description"`
 	// Name имя ресурса.
