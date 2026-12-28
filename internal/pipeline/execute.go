@@ -308,6 +308,7 @@ func (r *execution) physicalInput(
 		componentCast,
 		componentAddColumn,
 		componentUUID,
+		componentSurrogate,
 		componentCoalesce,
 		componentCompare, componentFilter, componentDistinct,
 		componentSort, componentTopN, componentSkip, componentGroupBy, componentCount,

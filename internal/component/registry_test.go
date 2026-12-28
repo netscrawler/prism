@@ -17,7 +17,7 @@ func TestRegistry(t *testing.T) {
 	t.Parallel()
 
 	definitions := component.All()
-	require.Len(t, definitions, 37)
+	require.Len(t, definitions, 38)
 
 	seen := make(map[string]bool)
 	for _, def := range definitions {
@@ -341,6 +341,44 @@ func TestUUID(t *testing.T) {
 	}
 
 	props["target_type"] = "string"
+	require.Error(t, schema.Validate(props))
+}
+
+// № 037 @D11.08.2.
+func TestSurrogateKey(t *testing.T) {
+	t.Parallel()
+
+	def, ok := component.Lookup("xf.surrogatekey")
+	require.True(t, ok)
+	require.Equal(t, "Суррогатный ключ", def.Title)
+	require.Equal(t, component.Transform, def.Kind)
+	require.Equal(t, component.InputRule{Min: 1, Max: 1}, def.Inputs)
+	require.Equal(t, 1, def.Outputs)
+	require.Zero(t, def.Connection)
+
+	schema := compileSchema(t, def)
+	require.Equal(t, "surrogate_key", *schema.Properties["column"].Default)
+	require.Equal(t, "hash", *schema.Properties["mode"].Default)
+
+	props := map[string]any{
+		"table":  "orders",
+		"column": "sk",
+		"fields": []any{"id"},
+	}
+	require.NoError(t, schema.Validate(props))
+
+	for key := range props {
+		invalid := maps.Clone(props)
+		delete(invalid, key)
+		require.Error(t, schema.Validate(invalid), key)
+	}
+
+	for _, mode := range []string{"hash", "sequence"} {
+		props["mode"] = mode
+		require.NoError(t, schema.Validate(props))
+	}
+
+	props["separator"] = "||"
 	require.Error(t, schema.Validate(props))
 }
 

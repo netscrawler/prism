@@ -26,6 +26,7 @@ const (
 	rightKey      = "right"
 	joinKeysKey   = "keys"
 	columnKey     = "column"
+	fieldsKey     = "fields"
 	columnsKey    = "columns"
 	orderByKey    = "order_by"
 	fail          = "fail"
@@ -175,16 +176,20 @@ func validateHTTP(properties []byte, _ []string) []layout.FieldError {
 	return issues
 }
 
-func fieldListSchema() map[string]any {
+func requiredFields() map[string]any {
 	fields := array(nonEmptyString())
 
 	fields["minItems"] = 1
 	fields["uniqueItems"] = true
 
+	return fields
+}
+
+func fieldListSchema() map[string]any {
 	return object(
-		map[string]any{tableKey: nonEmptyString(), "fields": fields},
+		map[string]any{tableKey: nonEmptyString(), fieldsKey: requiredFields()},
 		tableKey,
-		"fields",
+		fieldsKey,
 	)
 }
 
@@ -338,8 +343,8 @@ func mapSchema() map[string]any {
 	return object(map[string]any{
 		"main_table": nonEmptyString(),
 		"lookups":    lookups,
-		"fields":     fields,
-	}, "main_table", "fields")
+		fieldsKey:    fields,
+	}, "main_table", fieldsKey)
 }
 
 func joinSchema(selectType bool) map[string]any {
@@ -468,6 +473,22 @@ func uuidSchema() map[string]any {
 		tableKey:  nonEmptyString(),
 		columnKey: column,
 	}, tableKey, columnKey)
+}
+
+func surrogateKeySchema() map[string]any {
+	column := nonEmptyString()
+
+	column[schemaDefault] = "surrogate_key"
+
+	return object(map[string]any{
+		tableKey:  nonEmptyString(),
+		columnKey: column,
+		fieldsKey: requiredFields(),
+		"mode": map[string]any{
+			schemaEnum:    []string{"hash", "sequence"},
+			schemaDefault: "hash",
+		},
+	}, tableKey, columnKey, fieldsKey)
 }
 
 func compareSchema() map[string]any {

@@ -58,6 +58,7 @@ const examples: Record<string, Record<string, unknown>> = {
   'xf.intersect': setOperation,
   'xf.except': setOperation,
   'xf.count': { table: 'orders' },
+  'xf.surrogatekey': { table: 'orders', fields: ['id'], column: 'surrogate_key' },
   'xf.uuid': { table: 'orders', column: 'row_id' },
   'xf.sort': { table: 'orders', order_by: [{ column: 'amount' }] },
   'xf.topn': { table: 'orders', count: 10 },
@@ -246,6 +247,7 @@ test('@F21 @R03 создание из каталога, доступность �
       'xf.intersect': tables,
       'xf.except': tables,
       'xf.count': ['Входная таблица', 'Выходная таблица'],
+      'xf.surrogatekey': ['Входная таблица', 'Новое поле', 'Выходная таблица'],
       'xf.uuid': ['Входная таблица', 'Новое поле', 'Выходная таблица'],
       'xf.sort': ['Входная таблица', 'Выходная таблица'],
       'xf.topn': ['Входная таблица', 'Количество строк', 'Выходная таблица'],
@@ -282,6 +284,13 @@ test('@F21 @R03 создание из каталога, доступность �
       await expect(
         form.getByRole('combobox', { name: 'Вид соединения', exact: true }),
       ).toBeVisible();
+    if (component.name === 'xf.surrogatekey') {
+      await expect(field('Новое поле')).toHaveValue('surrogate_key');
+      await expect(form.getByRole('combobox', { name: 'Тип ключа', exact: true })).toHaveValue(
+        'hash',
+      );
+      await expect(form.getByText('Укажите поля ключа.')).toBeVisible();
+    }
     if (component.name === 'xf.uuid') await expect(field('Новое поле')).toHaveValue('row_id');
     if (component.name === 'xf.topn' || component.name === 'xf.skip') {
       await expect(field('Количество строк')).toHaveValue('100');

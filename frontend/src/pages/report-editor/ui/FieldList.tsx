@@ -84,6 +84,7 @@ export function FieldList(props: FieldListProps) {
 
   let Fields = Names;
   if (component === 'xf.uuid') Fields = UUID;
+  if (component === 'xf.surrogatekey') Fields = SurrogateKey;
   if (component === 'xf.count') Fields = Count;
   if (component === 'xf.groupby') Fields = Group;
   if (component === 'xf.distinct') Fields = Distinct;
@@ -177,7 +178,52 @@ function Compare({
 
 type ListProps = Pick<FieldListProps, 'properties' | 'onChange'> & { columns: string };
 
-function UUID({ properties, onChange }: ListProps) {
+function UUID(props: ListProps) {
+  return <ColumnName {...props} help="Строки получают новые UUID при каждой пробе и запуске." />;
+}
+
+function SurrogateKey(props: ListProps) {
+  const { properties, onChange } = props;
+  const mode = String(properties.mode ?? 'hash');
+  const fields = properties.fields as string[] | undefined;
+  const hint = useId();
+  return (
+    <>
+      <ColumnName {...props} />
+      <label>
+        Тип ключа
+        <select
+          name="/properties/mode"
+          value={mode}
+          aria-describedby={hint}
+          onChange={(e) => onChange('mode', e.target.value)}
+        >
+          {mode !== 'hash' && mode !== 'sequence' && (
+            <option disabled value={mode}>
+              {mode} · недоступно
+            </option>
+          )}
+          <option value="hash">Стабильный хеш</option>
+          <option value="sequence">Нумерация</option>
+        </select>
+      </label>
+      <p className={styles.help} id={hint}>
+        {mode === 'hash' &&
+          'Одинаковые значения выбранных полей дают одинаковый хеш при каждом запуске.'}
+        {mode === 'sequence' &&
+          'Номера от 1 по возрастанию полей, NULL в конце. При совпадении ключей учитывается входной порядок строк.'}
+      </p>
+      <Names {...props} />
+      {(!fields?.length || fields.some((name) => !name.trim())) && (
+        <p className={styles.error} role="alert">
+          Укажите поля ключа.
+        </p>
+      )}
+    </>
+  );
+}
+
+function ColumnName({ properties, onChange, help }: ListProps & { help?: string }) {
   const hint = useId();
   const column = String(properties.column ?? '');
   const empty = !column.trim();
@@ -200,7 +246,7 @@ function UUID({ properties, onChange }: ListProps) {
             Укажите имя нового поля.
           </p>
         )}
-        <p className={styles.help}>Строки получают новые UUID при каждой пробе и запуске.</p>
+        {help && <p className={styles.help}>{help}</p>}
       </div>
     </>
   );

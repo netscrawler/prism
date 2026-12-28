@@ -1454,3 +1454,36 @@ test('@D11.08.1 № 037 · имя UUID с клавиатуры и повторн
   await expect(field(page, 'Входная таблица')).toHaveValue('raw');
   await expect(field(page, 'Выходная таблица')).toHaveValue('orders');
 });
+
+test('@D11.08.2 № 037 · режим и порядок полей ключа после сохранения', async ({ page }) => {
+  const operation = {
+    id: 'tagged',
+    component: 'xf.surrogatekey',
+    inputs: [source.id],
+    output: 'orders',
+    properties: { table: 'raw', column: 'surrogate_key', fields: ['id'] },
+  };
+  const { selectOperation, saved } = await fieldOperation(page, operation);
+  const mode = page.getByRole('combobox', { name: 'Тип ключа', exact: true });
+  await expect(mode).toHaveValue('hash');
+  await field(page, 'Новое поле').fill('sk');
+  await mode.press('ArrowDown');
+  await expect(mode).toHaveValue('sequence');
+  await button(page, 'Добавить поле').press('Enter');
+  await expect(field(page, 'Поле 2')).toBeFocused();
+  await page.keyboard.type('amount');
+  await button(page, 'Переместить поле 2 вверх').press('Enter');
+  await save(page);
+  await expect(page.getByText('Версия 2 · Ревизия 2')).toBeVisible();
+  expect(saved()).toEqual({
+    ...operation,
+    properties: { table: 'raw', column: 'sk', mode: 'sequence', fields: ['amount', 'id'] },
+  });
+  await selectOperation();
+  await expect(mode).toHaveValue('sequence');
+  await expect(field(page, 'Поле 1')).toHaveValue('amount');
+  await expect(field(page, 'Поле 2')).toHaveValue('id');
+  await expect(field(page, 'Новое поле')).toHaveValue('sk');
+  await expect(field(page, 'Входная таблица')).toHaveValue('raw');
+  await expect(field(page, 'Выходная таблица')).toHaveValue('orders');
+});

@@ -206,3 +206,13 @@ it('@D11.08.1 № 037 · начальное имя UUID берётся из ка
   const cleared = graph(draft, [component]).configure(id, { column: '' });
   expect(JSON.parse(cleared).nodes[0].properties.column).toBe('');
 });
+
+it('@D11.08.2 № 037 · режим и имя суррогатного ключа берутся из каталога', () => {
+  const component = {
+    ...catalog[1]!,
+    name: 'xf.surrogatekey',
+    properties_schema: { properties: { column: { default: 'sk' }, mode: { default: 'sequence' } } },
+  };
+  const draft = graph('{"schema_version":2,"nodes":[]}', [component]).add(component.name);
+  expect(JSON.parse(draft).nodes[0].properties).toEqual({ column: 'sk', mode: 'sequence' });
+});

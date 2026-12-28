@@ -159,6 +159,11 @@ const properties: Record<string, object> = {
   'xf.intersect': setOperation,
   'xf.except': setOperation,
   'xf.count': { table: fieldList.table },
+  'xf.surrogatekey': {
+    ...fieldList,
+    mode: { enum: ['hash', 'sequence'], default: 'hash' },
+    column: { ...fieldList.table, default: 'surrogate_key' },
+  },
   'xf.uuid': { table: fieldList.table, column: { ...fieldList.table, default: 'row_id' } },
   'xf.groupby': {
     table: fieldList.table,

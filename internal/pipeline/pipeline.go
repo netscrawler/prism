@@ -155,6 +155,7 @@ const (
 	componentCast      = "xf.cast"
 	componentAddColumn = "xf.addcol"
 	componentUUID      = "xf.uuid"
+	componentSurrogate = "xf.surrogatekey"
 	componentCoalesce  = "xf.coalesce"
 	componentCompare   = "xf.compare"
 	componentFilter    = "xf.filter"
@@ -223,6 +224,7 @@ func New(
 		componentCast:      executeColumns,
 		componentAddColumn: executeColumns,
 		componentUUID:      executeColumns,
+		componentSurrogate: executeColumns,
 		componentCoalesce:  executeColumns,
 		componentCompare:   executeColumns,
 		componentFilter:    executeColumns,

@@ -30,7 +30,8 @@ func executeColumns(
 		duck.AddColumnRule
 		duck.FilterRule
 
-		Casts []duck.CastRule `json:"casts"`
+		Fields []string        `json:"fields"`
+		Casts  []duck.CastRule `json:"casts"`
 	}
 
 	err := json.Unmarshal(node.Properties, &props)
@@ -121,11 +122,30 @@ func executeColumns(
 		}
 
 		props.UUID = node.Component == componentUUID
-		if !props.UUID && !knownOperands(props.AddColumnRule, lookup) {
+		if !props.UUID && node.Component != componentSurrogate &&
+			!knownOperands(props.AddColumnRule, lookup) {
 			return fail(
 				"field_not_found",
 				"В выбранной таблице нет указанного поля.",
 			)
+		}
+	}
+
+	var keys []int
+
+	if node.Component == componentSurrogate {
+		code, message = "surrogate_key_failed", "Не удалось создать ключ. Проверьте типы и точность полей."
+
+		for _, field := range props.Fields {
+			index, ok := lookup(field)
+			if !ok {
+				return fail(
+					"field_not_found",
+					"В выбранной таблице нет указанного поля.",
+				)
+			}
+
+			keys = append(keys, index)
 		}
 	}
 
@@ -150,9 +170,21 @@ func executeColumns(
 
 	var output *table.Table
 
-	if casting {
+	switch node.Component {
+	case componentSurrogate:
+		output, err = r.session.SurrogateKey(
+			ctx,
+			physicalName(i),
+			source,
+			input.table,
+			props.Column,
+			props.Mode,
+			keys,
+		)
+
+	case componentCast:
 		output, err = r.session.Cast(ctx, physicalName(i), source, props.Casts)
-	} else {
+	default:
 		output, err = r.session.AddColumn(
 			ctx,
 			physicalName(i),

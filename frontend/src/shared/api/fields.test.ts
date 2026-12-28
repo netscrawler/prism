@@ -160,3 +160,14 @@ it('@D11.05 № 037 · указывает сторону и номер пары 
     'Добавьте хотя бы одну пару полей.',
   );
 });
+
+it('@D11.08.2 № 037 · различает режимы ключа и фильтра и называет позицию поля', () => {
+  const nodes = [
+    { id: 'key', component: 'xf.surrogatekey' },
+    { id: 'filter', component: 'xf.filter' },
+  ];
+  const label = (path: string) => fieldLabel({ path: '/dsl/nodes/' + path }, nodes);
+  expect(label('0/properties/mode')).toBe('Узел key · Тип ключа');
+  expect(label('0/properties/fields/1')).toBe('Узел key · Поле 2');
+  expect(label('1/properties/mode')).toBe('Узел filter · Оставить строки');
+});

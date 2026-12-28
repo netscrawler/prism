@@ -349,6 +349,7 @@ func (g *graph) checkComponent(index int, node Node, ctx ValidationContext) {
 		"xf.addcol",
 		"xf.coalesce",
 		"xf.uuid",
+		"xf.surrogatekey",
 		"xf.compare",
 		"xf.filter",
 		"xf.distinct",
@@ -360,6 +361,7 @@ func (g *graph) checkComponent(index int, node Node, ctx ValidationContext) {
 		var props struct {
 			Table      string              `json:"table"`
 			Column     string              `json:"column"`
+			Fields     []string            `json:"fields"`
 			Mapping    []map[string]string `json:"mapping"`
 			Casts      []map[string]string `json:"casts"`
 			TargetType string              `json:"target_type"`
@@ -369,8 +371,16 @@ func (g *graph) checkComponent(index int, node Node, ctx ValidationContext) {
 		err := json.Unmarshal(node.Properties, &props)
 		fieldsPath := path.AppendToken(propertiesKey)
 
-		if node.Component == "xf.uuid" {
+		if node.Component == "xf.uuid" || node.Component == "xf.surrogatekey" {
 			g.checkFieldName(fieldsPath.AppendToken("column"), props.Column)
+
+			for i, field := range props.Fields {
+				g.checkFieldName(
+					fieldsPath.AppendToken("fields").
+						AppendToken(strconv.Itoa(i)),
+					field,
+				)
+			}
 		}
 
 		g.checkFieldNames(

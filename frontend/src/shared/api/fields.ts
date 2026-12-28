@@ -168,8 +168,9 @@ export function fieldLabel(
           : 'Справочник';
     return object + ' · ' + title + ' ' + number;
   }
-  const mapped = /\/properties\/fields\/(\d+)\/(table|field|name)$/.exec(path);
+  const mapped = /\/properties\/fields\/(\d+)(?:\/(table|field|name))?$/.exec(path);
   if (mapped) {
+    if (!mapped[2]) return object + ' · Поле ' + (Number(mapped[1]) + 1);
     const title =
       part === 'table' ? 'Таблица поля' : part === 'field' ? 'Исходное поле' : 'Имя результата';
     return object + ' · ' + title + ' ' + (Number(mapped[1]) + 1);
@@ -210,7 +211,10 @@ export function fieldLabel(
   }
   if (path.endsWith('/properties/conditions')) return object + ' · Условия';
   if (path.endsWith('/properties/match')) return object + ' · Должны выполняться';
-  if (path.endsWith('/properties/mode')) return object + ' · Оставить строки';
+  if (path.endsWith('/properties/mode'))
+    return (
+      object + (nodes?.[i]?.component === 'xf.surrogatekey' ? ' · Тип ключа' : ' · Оставить строки')
+    );
   const expression =
     /\/properties\/expression((?:\/(?:left|right))*)(?:\/(op|column|type|value))?$/.exec(path);
   const position = /\/properties\/values\/(\d+)(?:\/(column|type|value))?$/.exec(path);

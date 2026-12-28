@@ -49,6 +49,7 @@ export const fieldLists = new Set([
   'xf.cast',
   'xf.addcol',
   'xf.uuid',
+  'xf.surrogatekey',
   'xf.compare',
   'xf.filter',
   'xf.distinct',

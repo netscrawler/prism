@@ -137,7 +137,9 @@ export function graph(text: string, catalog: EditorComponent[]) {
       const properties: Record<string, unknown> = {};
       const schema = definition.properties_schema as Schema;
       if (component === 'src.http' && connection === undefined) properties.card_uuid = '';
-      if (component === 'xf.uuid') properties.column = schema.properties?.column?.default;
+      if (component === 'xf.uuid' || component === 'xf.surrogatekey')
+        properties.column = schema.properties?.column?.default;
+      if (component === 'xf.surrogatekey') properties.mode = schema.properties?.mode?.default;
       if (component === 'xf.topn' || component === 'xf.skip') {
         properties.count = schema.properties?.count?.default;
       }

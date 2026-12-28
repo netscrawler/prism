@@ -299,6 +299,7 @@ func TestEditorComponents(t *testing.T) {
 		"xf.coalesce",
 		"xf.compare",
 		"xf.uuid",
+		"xf.surrogatekey",
 		"xf.filter",
 		"xf.distinct",
 		"xf.sort",

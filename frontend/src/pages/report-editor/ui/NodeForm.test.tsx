@@ -542,3 +542,20 @@ it('@D11.08.1 № 037 · UUID поясняет повторный расчёт �
     expect(invalid).toContain('Укажите имя нового поля.');
   }
 });
+
+it('@D11.08.2 № 037 · ключ объясняет режим и проверяет поля', () => {
+  const values = { table: 'orders', column: 'sk', fields: ['amount', 'id'] };
+  const form = renderColumn('xf.surrogatekey', values);
+  expect(form).toContain('value="hash" selected=""');
+  expect(form).toContain('одинаковый хеш');
+  expect(form).toContain('<option value="amount"');
+  expect(form).not.toContain('role="alert"');
+  const sequence = renderColumn('xf.surrogatekey', { ...values, mode: 'sequence' });
+  expect(sequence).toContain('value="sequence" selected=""');
+  expect(sequence).toContain('входной порядок');
+  for (const fields of [[], ['  ']]) {
+    const invalid = renderColumn('xf.surrogatekey', { ...values, column: '', fields });
+    expect(invalid).toContain('Укажите имя нового поля.');
+    expect(invalid).toContain('Укажите поля ключа.');
+  }
+});

@@ -197,6 +197,15 @@ var definitions = map[string]Def{
 		Inputs:      InputRule{Min: 1, Max: 1},
 		Outputs:     1,
 	},
+	"xf.surrogatekey": {
+		Name:        "xf.surrogatekey",
+		Kind:        Transform,
+		Title:       "Суррогатный ключ",
+		Description: "Добавляет стабильный хеш или порядковый номер строки по выбранным полям.",
+		Schema:      surrogateKeySchema,
+		Inputs:      InputRule{Min: 1, Max: 1},
+		Outputs:     1,
+	},
 	"xf.compare": {
 		Name:        "xf.compare",
 		Kind:        Transform,
