@@ -17,7 +17,7 @@ with item as (
     select id, name, description, dataset_permission(id, sqlc.arg(actor)::uuid)::text as level
     from datasets ds where ds.id=sqlc.arg(id)
 )
-select i.*, dataset_connection_warning(i.id, sqlc.arg(actor)::uuid)::boolean as connection_warning,
+select i.*, d.revision, dataset_connection_warning(i.id, sqlc.arg(actor)::uuid)::boolean as connection_warning,
        (case when i.level <> 'use' then d.draft end)::json as graph
 from item i join datasets d using(id) where i.level is not null;
 

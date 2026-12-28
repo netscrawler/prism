@@ -1,0 +1,286 @@
+package handlers
+
+import (
+	"context"
+	"io"
+	"net/http"
+	"path"
+
+	"prism/internal/api/http/common"
+	"prism/internal/pkg/httplib"
+	"prism/internal/service"
+
+	"github.com/google/uuid"
+)
+
+type datasetWriteKey struct{}
+
+func datasetAction(r *http.Request) string {
+	name := path.Base(r.Pattern)
+	if name == "datasets" {
+		return "dataset.create"
+	}
+
+	return "dataset." + name
+}
+
+// DecodeDatasetWrite проверяет синтаксис тела и размер до аутентификации.
+func DecodeDatasetWrite(maxBody int64) httplib.Middleware {
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			ctx := r.Context()
+
+			switch datasetAction(r) {
+			case "dataset.publish":
+				n, err := io.Copy(io.Discard, io.LimitReader(r.Body, maxBody+1))
+				if n > maxBody {
+					httplib.NewHTTPError(http.StatusRequestEntityTooLarge, "body_too_large", "request body exceeds maximum allowed size").
+						WriteCtx(w, r)
+
+					return
+				}
+
+				if err != nil || n != 0 {
+					invalidReportBody(w, r, "publish requires an empty body")
+
+					return
+				}
+
+				ctx = context.WithValue(ctx, datasetWriteKey{}, (*int)(nil))
+
+			case "dataset.rollback":
+				body := decodeReportActionBody[struct {
+					Version int32 `json:"version"`
+				}](w, r, maxBody)
+				if body == nil {
+					return
+				}
+
+				if body.Version < 1 {
+					common.InvalidVersion().WriteCtx(w, r)
+
+					return
+				}
+
+				ctx = context.WithValue(
+					ctx,
+					datasetWriteKey{},
+					new(int(body.Version)),
+				)
+
+			default:
+				body := decodeReportActionBody[service.DatasetDraft](
+					w,
+					r,
+					maxBody,
+				)
+				if body == nil {
+					return
+				}
+
+				ctx = context.WithValue(ctx, datasetWriteKey{}, body)
+			}
+
+			next.ServeHTTP(w, r.WithContext(ctx))
+		})
+	}
+}
+
+func setDatasetETag(w http.ResponseWriter, id uuid.UUID, revision int64) {
+	w.Header().
+		Set(httplib.HeaderETag, httplib.ETag(datasetResource, id.String(), revision))
+}
+
+func (h *DatasetsHandler) writeTarget(
+	w http.ResponseWriter,
+	r *http.Request,
+) (uuid.UUID, int64, bool) {
+	id, ok := common.PathUUID(w, r, common.PathID)
+	if !ok {
+		return uuid.Nil, 0, false
+	}
+
+	revision, failure := httplib.ParseIfMatch(r, datasetResource, id.String())
+	if failure != nil {
+		item, err := h.manager.Get(r.Context(), id)
+		if err != nil {
+			failure = h.datasetError(r, id, err)
+		} else if item.Level != "edit" && item.Level != "manage" {
+			failure = h.datasetError(
+				r,
+				id,
+				h.manager.AuditDenied(r.Context(), datasetAction(r)),
+			)
+		}
+
+		failure.WriteCtx(w, r)
+
+		return uuid.Nil, 0, false
+	}
+
+	return id, revision, true
+}
+
+// Create создаёт личный набор с первой ревизией черновика.
+func (h *DatasetsHandler) Create(w http.ResponseWriter, r *http.Request) {
+	input, ok := r.Context().Value(datasetWriteKey{}).(*service.DatasetDraft)
+	if !ok {
+		httplib.ErrInternal.WriteCtx(w, r)
+
+		return
+	}
+
+	id, err := h.manager.CreateDraft(r.Context(), *input)
+	if err != nil {
+		h.datasetError(r, id, err).WriteCtx(w, r)
+
+		return
+	}
+
+	setDatasetETag(w, id, 1)
+	respondJSON(
+		w,
+		r,
+		h.log,
+		http.StatusCreated,
+		httplib.JSON{"id": id},
+		"create dataset",
+	)
+}
+
+// GetDraft возвращает редактору исходное определение и ревизию.
+func (h *DatasetsHandler) GetDraft(w http.ResponseWriter, r *http.Request) {
+	id, ok := common.PathUUID(w, r, common.PathID)
+	if !ok {
+		return
+	}
+
+	draft, revision, err := h.manager.Draft(r.Context(), id)
+	if err != nil {
+		h.datasetError(r, id, err).WriteCtx(w, r)
+
+		return
+	}
+
+	setDatasetETag(w, id, revision)
+	respondJSON(w, r, h.log, http.StatusOK, draft, "write dataset draft")
+}
+
+// SaveDraft заменяет черновик без публикации.
+func (h *DatasetsHandler) SaveDraft(w http.ResponseWriter, r *http.Request) {
+	id, revision, ok := h.writeTarget(w, r)
+	if !ok {
+		return
+	}
+
+	input, ok := r.Context().Value(datasetWriteKey{}).(*service.DatasetDraft)
+	if !ok {
+		httplib.ErrInternal.WriteCtx(w, r)
+
+		return
+	}
+
+	if err := h.manager.SaveDraft(
+		r.Context(),
+		id,
+		revision,
+		*input,
+	); err != nil {
+		h.datasetError(r, id, err).WriteCtx(w, r)
+
+		return
+	}
+
+	setDatasetETag(w, id, revision+1)
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// Publish выпускает новую версию из черновика или выбранного снимка.
+func (h *DatasetsHandler) Publish(w http.ResponseWriter, r *http.Request) {
+	id, revision, ok := h.writeTarget(w, r)
+	if !ok {
+		return
+	}
+
+	rollback, ok := r.Context().Value(datasetWriteKey{}).(*int)
+	if !ok {
+		httplib.ErrInternal.WriteCtx(w, r)
+
+		return
+	}
+
+	version, err := h.manager.Publish(r.Context(), id, revision, rollback)
+	if err != nil {
+		h.datasetError(r, id, err).WriteCtx(w, r)
+
+		return
+	}
+
+	setDatasetETag(w, id, revision+1)
+	respondJSON(
+		w,
+		r,
+		h.log,
+		http.StatusOK,
+		httplib.JSON{"version": version},
+		"publish dataset",
+	)
+}
+
+// ListVersions возвращает страницу истории без графов.
+func (h *DatasetsHandler) ListVersions(w http.ResponseWriter, r *http.Request) {
+	id, ok := common.PathUUID(w, r, common.PathID)
+	if !ok {
+		return
+	}
+
+	page, failure := datasetPage(r)
+	if failure != nil {
+		failure.WriteCtx(w, r)
+
+		return
+	}
+
+	items, total, err := h.manager.Versions(
+		r.Context(),
+		id,
+		page.Limit,
+		page.Offset,
+	)
+	if err != nil {
+		h.datasetError(r, id, err).WriteCtx(w, r)
+
+		return
+	}
+
+	respondJSON(
+		w,
+		r,
+		h.log,
+		http.StatusOK,
+		httplib.NewList(items, total),
+		"write dataset versions",
+	)
+}
+
+// GetVersion возвращает снимок без кода и настроек узлов.
+func (h *DatasetsHandler) GetVersion(w http.ResponseWriter, r *http.Request) {
+	id, ok := common.PathUUID(w, r, common.PathID)
+	if !ok {
+		return
+	}
+
+	version, ok := common.ReadPathVersion(w, r)
+	if !ok {
+		return
+	}
+
+	item, err := h.manager.Version(r.Context(), id, int(version))
+	if err != nil {
+		h.datasetError(r, id, err).WriteCtx(w, r)
+
+		return
+	}
+
+	respondJSON(w, r, h.log, http.StatusOK, item, "write dataset version")
+}

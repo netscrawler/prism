@@ -70,7 +70,7 @@ func datasetApproval(
 		return nil, 0, err
 	}
 
-	if row.Level == "use" {
+	if row.Level == datasetUse {
 		return nil, 0, auth.ErrPermissionDenied
 	}
 
@@ -84,7 +84,7 @@ func (m *DatasetManager) CheckConnectionManager(
 ) error {
 	_, _, err := datasetApproval(ctx, m.q, id, connectionID)
 	if errors.Is(err, auth.ErrPermissionDenied) {
-		return m.auditDenied(ctx, "dataset.connection")
+		return m.AuditDenied(ctx, "dataset.connection")
 	}
 
 	return err
@@ -154,7 +154,7 @@ func (m *DatasetManager) SetConnection(
 	case errors.Is(err, pgx.ErrNoRows):
 		return models.ErrNotFound
 	case errors.Is(err, auth.ErrPermissionDenied):
-		return m.auditDenied(ctx, "dataset.connection")
+		return m.AuditDenied(ctx, "dataset.connection")
 	case conflict:
 		event.Result = audit.ResultConflict
 

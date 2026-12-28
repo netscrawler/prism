@@ -473,18 +473,31 @@ func registerDatasetRoutes(
 	session ...httplib.Middleware,
 ) {
 	const (
-		detail = "/datasets/{id}"
+		list   = "/datasets"
+		detail = list + "/{id}"
 		source = detail + "/connections/{connection_id}"
 	)
 
 	r.Group("", func(r *common.PermRouter) {
 		r.Use(session...)
-		r.Get("/datasets", auth.PermReportsRead, h.List)
+		r.Get(list, auth.PermReportsRead, h.List)
 		r.Get(detail, auth.PermReportsRead, h.Get)
+		r.Get(detail+"/versions", auth.PermReportsRead, h.ListVersions)
+		r.Get(detail+"/versions/{version}", auth.PermReportsRead, h.GetVersion)
 		r.Put(source, auth.PermConnectionsManage, h.SetConnection)
 		r.Delete(source, auth.PermConnectionsManage, h.SetConnection)
 		r.Use(h.AuditDenied)
+		r.Get(detail+"/draft", auth.PermReportsWrite, h.GetDraft)
 		r.Get(detail+"/access", auth.PermReportsWrite, h.GetAccess)
+	})
+	r.Group("", func(r *common.PermRouter) {
+		r.Use(handlers.DecodeDatasetWrite(maxBody))
+		r.Use(session...)
+		r.Use(h.AuditDenied)
+		r.Post(list, auth.PermReportsWrite, h.Create)
+		r.Put(detail+"/draft", auth.PermReportsWrite, h.SaveDraft)
+		r.Post(detail+"/publish", auth.PermReportsWrite, h.Publish)
+		r.Post(detail+"/rollback", auth.PermReportsWrite, h.Publish)
 	})
 	r.Group("", func(r *common.PermRouter) {
 		r.Use(handlers.DecodeDatasetAccess(maxBody))

@@ -21,7 +21,10 @@ import (
 )
 
 const (
-	datasetObject = "dataset"
+	datasetAccessAction = "dataset.access"
+	datasetObject       = "dataset"
+	datasetNameField    = "name"
+	datasetUse          = "use"
 )
 
 // DatasetManager читает каталог и управляет доступом к наборам данных.
@@ -38,6 +41,7 @@ func NewDatasetManager(pool *pgxpool.Pool, log *slog.Logger) *DatasetManager {
 
 // DatasetItem содержит метаданные набора и доступную часть карточки.
 type DatasetItem struct {
+	Revision          int64         `json:"-"`
 	ID                uuid.UUID     `json:"id"`
 	Name              string        `json:"name"`
 	Description       string        `json:"description"`
@@ -103,6 +107,7 @@ func (m *DatasetManager) Get(
 	}
 
 	item := DatasetItem{
+		Revision:          row.Revision,
 		ID:                id,
 		Name:              row.Name,
 		Description:       row.Description,
@@ -123,18 +128,14 @@ func (m *DatasetManager) GetAccess(
 ) (DatasetAccess, error) {
 	access, err := readDatasetAccess(ctx, m.q, id)
 	if errors.Is(err, auth.ErrPermissionDenied) {
-		return DatasetAccess{}, m.AuditDenied(ctx)
+		return DatasetAccess{}, m.AuditDenied(ctx, datasetAccessAction)
 	}
 
 	return access, err
 }
 
 // AuditDenied фиксирует отказ по роли или уровню, не раскрывая объект.
-func (m *DatasetManager) AuditDenied(ctx context.Context) error {
-	return m.auditDenied(ctx, "dataset.access")
-}
-
-func (m *DatasetManager) auditDenied(ctx context.Context, action string) error {
+func (m *DatasetManager) AuditDenied(ctx context.Context, action string) error {
 	event := audit.Event{
 		Action:     action,
 		ObjectType: datasetObject,
@@ -190,7 +191,7 @@ func (m *DatasetManager) SetAccess(
 	input DatasetAccess,
 ) error {
 	event := audit.Event{
-		Action:     "dataset.access",
+		Action:     datasetAccessAction,
 		ObjectType: datasetObject,
 		ObjectKey:  id.String(),
 	}
@@ -262,7 +263,7 @@ func (m *DatasetManager) SetAccess(
 		err,
 		auth.ErrPermissionDenied,
 	) {
-		return m.AuditDenied(ctx)
+		return m.AuditDenied(ctx, datasetAccessAction)
 	} else {
 		return err
 	}

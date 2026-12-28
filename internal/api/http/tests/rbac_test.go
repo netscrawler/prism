@@ -44,6 +44,27 @@ var routeRoles = map[string]map[string]bool{
 	"GET /api/v1/datasets/{id}": {
 		auth.RoleAdmin: true, auth.RoleEditor: true, auth.RoleViewer: true,
 	},
+	"POST /api/v1/datasets": {
+		auth.RoleAdmin: true, auth.RoleEditor: true,
+	},
+	"GET /api/v1/datasets/{id}/draft": {
+		auth.RoleAdmin: true, auth.RoleEditor: true,
+	},
+	"PUT /api/v1/datasets/{id}/draft": {
+		auth.RoleAdmin: true, auth.RoleEditor: true,
+	},
+	"POST /api/v1/datasets/{id}/publish": {
+		auth.RoleAdmin: true, auth.RoleEditor: true,
+	},
+	"POST /api/v1/datasets/{id}/rollback": {
+		auth.RoleAdmin: true, auth.RoleEditor: true,
+	},
+	"GET /api/v1/datasets/{id}/versions": {
+		auth.RoleAdmin: true, auth.RoleEditor: true, auth.RoleViewer: true,
+	},
+	"GET /api/v1/datasets/{id}/versions/{version}": {
+		auth.RoleAdmin: true, auth.RoleEditor: true, auth.RoleViewer: true,
+	},
 	"GET /api/v1/datasets/{id}/access": {
 		auth.RoleAdmin: true, auth.RoleEditor: true,
 	},
@@ -598,13 +619,14 @@ func matrixRequest(t *testing.T, operation string) *http.Request {
 	switch operation {
 	case "GET /api/v1/public/report/{token}":
 		path = strings.ReplaceAll(pattern, "{token}", strings.Repeat("A", 43))
-	case "POST /api/v1/auth/login":
+	case "POST /api/v1/auth/login", "POST /api/v1/datasets/{id}/publish":
 		body = ""
 	case "POST /api/v1/home/visits":
 		body = `{"report_id":"00000000-0000-0000-0000-000000000001"}`
 	case "PUT /api/v1/home/pin":
 		body = `{"report_id":"00000000-0000-0000-0000-000000000001","pinned":true}`
-	case "POST /api/v1/reports/{id}/rollback":
+	case "POST /api/v1/reports/{id}/rollback",
+		"POST /api/v1/datasets/{id}/rollback":
 		body = `{"version":1}`
 	case "POST /api/v1/reports/{id}/copy":
 		body = `{"name":"Copy"}`

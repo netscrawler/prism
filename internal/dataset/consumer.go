@@ -17,10 +17,10 @@ type Publications struct {
 // Consumer выбирает таблицу и задаёт привязки по именам параметров набора.
 // При Version == nil используется последняя публикация.
 type Consumer struct {
-	Version    *int
-	Table      string
-	References map[string]string
-	Constants  map[string]json.RawMessage
+	Version    *int                       `json:"version,omitempty"`
+	Table      string                     `json:"table"`
+	References map[string]string          `json:"references,omitempty"`
+	Constants  map[string]json.RawMessage `json:"constants,omitempty"`
 }
 
 // Selection указывает на выход конкретной публикации.

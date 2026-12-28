@@ -20,6 +20,7 @@ import (
 )
 
 const (
+	datasetResource       = "dataset"
 	datasetAccessResource = "dataset_access"
 )
 
@@ -37,16 +38,20 @@ func NewDatasetsHandler(
 	return &DatasetsHandler{manager: manager, log: log}
 }
 
-// List возвращает страницу видимых наборов без графов.
-func (h *DatasetsHandler) List(w http.ResponseWriter, r *http.Request) {
+func datasetPage(r *http.Request) (httplib.Page, *httplib.HTTPError) {
 	query, err := url.ParseQuery(r.URL.RawQuery)
 	if err != nil || query.Has("q") {
-		invalidReportFilter("expected limit and offset only").WriteCtx(w, r)
-
-		return
+		return httplib.Page{}, invalidReportFilter(
+			"expected limit and offset only",
+		)
 	}
 
-	page, failure := httplib.ParsePage(r)
+	return httplib.ParsePage(r)
+}
+
+// List возвращает страницу видимых наборов без графов.
+func (h *DatasetsHandler) List(w http.ResponseWriter, r *http.Request) {
+	page, failure := datasetPage(r)
 	if failure != nil {
 		failure.WriteCtx(w, r)
 
@@ -84,6 +89,7 @@ func (h *DatasetsHandler) Get(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	setDatasetETag(w, id, item.Revision)
 	respondJSON(w, r, h.log, http.StatusOK, item, "write dataset")
 }
 
@@ -96,7 +102,7 @@ func (h *DatasetsHandler) AuditDenied(next http.Handler) http.Handler {
 		}
 
 		if !auth.HasPerm(p, auth.PermReportsWrite) {
-			err := h.manager.AuditDenied(r.Context())
+			err := h.manager.AuditDenied(r.Context(), datasetAction(r))
 			h.datasetError(r, uuid.Nil, err).WriteCtx(w, r)
 
 			return
@@ -185,12 +191,15 @@ func (h *DatasetsHandler) SetAccess(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if err := h.manager.SetAccess(
-		r.Context(),
-		id,
-		revision,
-		input,
-	); err != nil {
+	err := h.manager.SetAccess(r.Context(), id, revision, input)
+	if conflict, ok := errors.AsType[*models.VersionConflictError](err); ok {
+		httplib.VersionConflict(datasetAccessResource, id.String(), conflict.Current).
+			WriteCtx(w, r)
+
+		return
+	}
+
+	if err != nil {
 		h.datasetError(r, id, err).WriteCtx(w, r)
 
 		return
@@ -263,7 +272,7 @@ func (h *DatasetsHandler) datasetError(
 
 	if conflict, ok := errors.AsType[*models.VersionConflictError](err); ok {
 		return httplib.VersionConflict(
-			datasetAccessResource,
+			datasetResource,
 			id.String(),
 			conflict.Current,
 		)

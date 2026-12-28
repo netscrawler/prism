@@ -16,6 +16,12 @@ import (
 type schema = map[string]any
 
 const (
+	nameKey       = "name"
+	notKey        = "not"
+	tableKey      = "table"
+	numberType    = "number"
+	additionalKey = "additionalProperties"
+
 	// NodeIDPattern задаёт допустимые идентификаторы узлов отчёта.
 	NodeIDPattern = `^[a-z0-9_]{1,64}$`
 
@@ -89,9 +95,9 @@ func compileSchema(root schema) ([]byte, *jsonschema.Schema) {
 	return raw, compiled
 }
 
-func nodesSchema() schema {
-	variants := make([]schema, 0, len(reportComponents))
-	for _, def := range reportComponents {
+func nodesSchema(components []component.Def) schema {
+	variants := make([]schema, 0, len(components))
+	for _, def := range components {
 		variants = append(variants, buildNodeSchema(def))
 	}
 
@@ -101,7 +107,7 @@ func nodesSchema() schema {
 }
 
 func buildReportSchema(branch bool) schema {
-	nodes := nodesSchema()
+	nodes := nodesSchema(reportComponents)
 	namePattern := `^[A-Za-z0-9_.-]{1,64}$`
 
 	if branch {
@@ -117,7 +123,7 @@ func buildReportSchema(branch bool) schema {
 
 	root := objectSchema(schema{
 		"schema_version": schema{typeKey: integerType, constKey: Version},
-		"name": schema{
+		nameKey: schema{
 			typeKey:    stringType,
 			patternKey: namePattern,
 		},
@@ -159,7 +165,7 @@ func buildReportSchema(branch bool) schema {
 		"recipients": referencesSchema(resourceNameSchema()),
 		"crons":      referencesSchema(resourceNameSchema()),
 		"x-ui":       schema{typeKey: objectType},
-	}, "schema_version", "name", "title", "evaluation", nodesKey)
+	}, "schema_version", nameKey, "title", "evaluation", nodesKey)
 
 	root["$schema"] = "https://json-schema.org/draft/2020-12/schema"
 	root["$id"] = schemaID
@@ -168,15 +174,15 @@ func buildReportSchema(branch bool) schema {
 }
 
 func parameterSchema() schema {
-	bound := schema{typeKey: []string{stringType, "number"}}
+	bound := schema{typeKey: []string{stringType, numberType}}
 	optionsFrom := objectSchema(schema{
-		"node":  schema{typeKey: stringType, patternKey: NodeIDPattern},
-		"table": schema{typeKey: stringType, minLengthKey: 1},
-		"field": schema{typeKey: stringType, minLengthKey: 1},
+		"node":   schema{typeKey: stringType, patternKey: NodeIDPattern},
+		tableKey: schema{typeKey: stringType, minLengthKey: 1},
+		"field":  schema{typeKey: stringType, minLengthKey: 1},
 	}, "node", "field")
 
 	return objectSchema(schema{
-		"name": schema{
+		nameKey: schema{
 			typeKey:    stringType,
 			patternKey: `^[a-z][a-z0-9_]{0,63}$`,
 		},
@@ -191,7 +197,7 @@ func parameterSchema() schema {
 		},
 		requiredKey: schema{typeKey: booleanType},
 		defaultKey: schema{
-			typeKey: []string{stringType, "number", booleanType},
+			typeKey: []string{stringType, numberType, booleanType},
 		},
 		enumKey: schema{
 			typeKey:  arrayType,
@@ -201,7 +207,7 @@ func parameterSchema() schema {
 		minimumKey:     bound,
 		maximumKey:     bound,
 		patternKey:     schema{typeKey: stringType},
-	}, "name", typeKey)
+	}, nameKey, typeKey)
 }
 
 func buildNodeSchema(def component.Def) schema {
@@ -222,7 +228,7 @@ func buildNodeSchema(def component.Def) schema {
 			typeKey:      stringType,
 			minLengthKey: 1,
 			"maxLength":  128,
-			"not":        schema{patternKey: "[" + controlChars + "]"},
+			notKey:       schema{patternKey: "[" + controlChars + "]"},
 		},
 		propertiesKey: def.Schema(),
 	}
@@ -263,9 +269,9 @@ func buildNodeSchema(def component.Def) schema {
 
 func objectSchema(properties schema, required ...string) schema {
 	object := schema{
-		typeKey:                objectType,
-		propertiesKey:          properties,
-		"additionalProperties": false,
+		typeKey:       objectType,
+		propertiesKey: properties,
+		additionalKey: false,
 	}
 	if len(required) > 0 {
 		object[requiredKey] = required
@@ -283,7 +289,7 @@ func resourceNameSchema() schema {
 		typeKey:      stringType,
 		minLengthKey: 1,
 		"maxLength":  128,
-		"not": schema{
+		notKey: schema{
 			patternKey: "[" + controlChars + "]|^[" + edgeWhitespace + "]|[" + edgeWhitespace + "]$",
 		},
 	}

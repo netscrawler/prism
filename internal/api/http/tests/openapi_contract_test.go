@@ -849,6 +849,7 @@ func TestOpenAPI_RequestLimits(t *testing.T) {
 	const (
 		reports = "/api/v1/reports"
 		runs    = "/api/v1/reports/00000000-0000-0000-0000-000000000001/runs"
+		dataset = "/api/v1/datasets/00000000-0000-0000-0000-000000000001"
 	)
 
 	server := newServer()
@@ -857,6 +858,9 @@ func TestOpenAPI_RequestLimits(t *testing.T) {
 		name, path, operation, body, code string
 		status                            int
 	}{
+		{"duplicate draft keys", datasetPath, "POST " + datasetPath, `{"definition":{"nodes":[],"nodes":[]}}`, "invalid_json", http.StatusBadRequest},
+		{"publish body over limit", dataset + "/publish", "POST " + datasetPath + "/{id}/publish", strings.Repeat("x", 1025), "body_too_large", http.StatusRequestEntityTooLarge},
+		{"missing rollback version", dataset + "/rollback", "POST " + datasetPath + "/{id}/rollback", `{}`, "invalid_version", http.StatusBadRequest},
 		{"body at limit", reports, "POST " + reports, "{}" + strings.Repeat(" ", 1022), "unauthorized", http.StatusUnauthorized},
 		{"body over limit", reports, "POST " + reports, "{}" + strings.Repeat(" ", 1023), "body_too_large", http.StatusRequestEntityTooLarge},
 		{"duplicate keys", reports, "POST " + reports, `{"dsl":{"name":"first","name":"second"}}`, "invalid_json", http.StatusBadRequest},

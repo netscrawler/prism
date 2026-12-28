@@ -469,15 +469,70 @@ export type DatasetGraph = {
          */
         connection?: string;
     }>;
-    outputs: Array<{
-        node: string;
-        table: string;
-    }>;
+    outputs: Array<DatasetOutput>;
     parameters?: Array<{
         name: string;
         type: 'string' | 'integer' | 'number' | 'boolean' | 'date' | 'datetime';
         required?: boolean;
     }>;
+};
+
+export type DatasetOutput = {
+    node: string;
+    table: string;
+    /**
+     * Для публикации требуется хотя бы одна колонка. Имена в таблице уникальны.
+     */
+    columns?: Array<{
+        name: string;
+        type: 'string' | 'integer' | 'number' | 'boolean' | 'date' | 'datetime' | 'duration';
+    }>;
+};
+
+export type DatasetDraft = {
+    name: string;
+    description?: string;
+    definition: {
+        schema_version: 2;
+        /**
+         * Объявления параметров DSL отчёта.
+         */
+        parameters?: Array<{
+            [key: string]: unknown;
+        }>;
+        nodes: Array<{
+            id: string;
+            component: string;
+            inputs?: Array<string>;
+            output?: string;
+            connection?: string;
+            /**
+             * Настройки компонента по схеме DSL. Для src.dataset обязательны dataset_id и table. Необязательны version (по умолчанию последняя публикация), references (имена параметров внешнего набора) и constants (значения) по именам параметров источника.
+             */
+            properties: {
+                [key: string]: unknown;
+            };
+        }>;
+        outputs: Array<DatasetOutput>;
+        'x-ui'?: {
+            [key: string]: unknown;
+        };
+    };
+};
+
+export type DatasetPublication = {
+    version: ReportVersionNumber;
+};
+
+export type DatasetVersionMetadata = {
+    version: ReportVersionNumber;
+    name: string;
+    description: string;
+    published_at: string;
+};
+
+export type DatasetVersion = DatasetVersionMetadata & {
+    graph: DatasetGraph;
 };
 
 export type DatasetGrant = {
@@ -1303,7 +1358,7 @@ export type LdapMappingPreview = {
 /**
  * Стабильный машинный код ошибки. Значения не меняются; клиент показывает текст по ним, а не по message.
  */
-export type ErrorCode = 'bad_request' | 'unauthorized' | 'forbidden' | 'permission_denied' | 'not_found' | 'conflict' | 'link_expired' | 'internal' | 'invalid_path_param' | 'invalid_json' | 'body_too_large' | 'unsupported_media_type' | 'unknown_field' | 'invalid_pagination' | 'invalid_query' | 'unknown_filter' | 'if_match_required' | 'invalid_if_match' | 'version_conflict' | 'invalid_credentials' | 'no_role' | 'ldap_unavailable' | 'executor_unavailable' | 'queue_full' | 'run_timeout' | 'view_failed' | 'view_superseded' | 'view_revision_changed' | 'view_expired' | 'result_unavailable' | 'report_changed' | 'rate_limited' | 'csrf_failed' | 'unsupported_auth_method' | 'session_required' | 'credential_limit' | 'telegram_already_linked' | 'validation_failed' | 'self_modification_forbidden' | 'password_change_required' | 'last_local_admin' | 'login_taken' | 'name_taken' | 'ldap_immutable' | 'invalid_kind' | 'resource_in_use' | 'entity_key_conflict' | 'connection_name_conflict' | 'secret_name_conflict' | 'script_name_conflict' | 'report_name_conflict' | 'report_archived' | 'confirmation_required' | 'idempotency_conflict' | 'not_forum' | 'bot_forbidden' | 'not_member' | 'telegram_unavailable' | 'topic_pending' | 'topic_rejected' | 'run_in_progress' | 'production_run_in_progress' | 'telegram_not_linked' | 'email_unavailable' | 'recipient_changed' | 'delivery_changed' | 'delivery_unavailable' | 'nothing_to_deliver' | 'secrets_key_unavailable' | 'password_required' | 'check_failed';
+export type ErrorCode = 'bad_request' | 'unauthorized' | 'forbidden' | 'permission_denied' | 'not_found' | 'conflict' | 'link_expired' | 'internal' | 'invalid_path_param' | 'invalid_json' | 'body_too_large' | 'unsupported_media_type' | 'unknown_field' | 'invalid_pagination' | 'invalid_query' | 'unknown_filter' | 'if_match_required' | 'invalid_if_match' | 'invalid_version' | 'version_conflict' | 'invalid_credentials' | 'no_role' | 'ldap_unavailable' | 'executor_unavailable' | 'queue_full' | 'run_timeout' | 'view_failed' | 'view_superseded' | 'view_revision_changed' | 'view_expired' | 'result_unavailable' | 'report_changed' | 'rate_limited' | 'csrf_failed' | 'unsupported_auth_method' | 'session_required' | 'credential_limit' | 'telegram_already_linked' | 'validation_failed' | 'self_modification_forbidden' | 'password_change_required' | 'last_local_admin' | 'login_taken' | 'name_taken' | 'ldap_immutable' | 'invalid_kind' | 'resource_in_use' | 'entity_key_conflict' | 'connection_name_conflict' | 'secret_name_conflict' | 'script_name_conflict' | 'report_name_conflict' | 'report_archived' | 'confirmation_required' | 'idempotency_conflict' | 'not_forum' | 'bot_forbidden' | 'not_member' | 'telegram_unavailable' | 'topic_pending' | 'topic_rejected' | 'run_in_progress' | 'production_run_in_progress' | 'telegram_not_linked' | 'email_unavailable' | 'recipient_changed' | 'delivery_changed' | 'delivery_unavailable' | 'nothing_to_deliver' | 'secrets_key_unavailable' | 'password_required' | 'check_failed';
 
 export type Me = {
     id: string;
@@ -7521,6 +7576,61 @@ export type ListDatasetsResponses = {
 
 export type ListDatasetsResponse = ListDatasetsResponses[keyof ListDatasetsResponses];
 
+export type CreateDatasetData = {
+    body: DatasetDraft;
+    path?: never;
+    query?: never;
+    url: '/api/v1/datasets';
+};
+
+export type CreateDatasetErrors = {
+    /**
+     * Некорректный запрос
+     */
+    400: Error;
+    /**
+     * Нет действующей аутентификации (unauthorized: нет, истекла или завершена сессия) или неверные учётные данные при входе (invalid_credentials: ответ одинаков для неизвестного логина, неверного пароля, блокировки и отключённой учётки).
+     */
+    401: Error;
+    /**
+     * Запрещено (permission_denied — недостаточно прав; csrf_failed — чужой Origin или неверный CSRF-токен; session_required — операция недоступна API-токену)
+     */
+    403: Error;
+    /**
+     * Тело запроса слишком большое (body_too_large)
+     */
+    413: Error;
+    /**
+     * Неподдерживаемый Content-Type (unsupported_media_type)
+     */
+    415: Error;
+    /**
+     * Ошибка валидации (validation_failed, поля в fields)
+     */
+    422: Error;
+    /**
+     * Внутренняя ошибка
+     */
+    500: Error;
+    /**
+     * LDAP недоступен (ldap_unavailable)
+     */
+    503: Error;
+};
+
+export type CreateDatasetError = CreateDatasetErrors[keyof CreateDatasetErrors];
+
+export type CreateDatasetResponses = {
+    /**
+     * Создать личный набор данных
+     */
+    201: {
+        id: string;
+    };
+};
+
+export type CreateDatasetResponse = CreateDatasetResponses[keyof CreateDatasetResponses];
+
 export type GetDatasetData = {
     body?: never;
     path: {
@@ -7567,6 +7677,378 @@ export type GetDatasetResponses = {
 };
 
 export type GetDatasetResponse = GetDatasetResponses[keyof GetDatasetResponses];
+
+export type GetDatasetDraftData = {
+    body?: never;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/api/v1/datasets/{id}/draft';
+};
+
+export type GetDatasetDraftErrors = {
+    /**
+     * Некорректный запрос
+     */
+    400: Error;
+    /**
+     * Нет действующей аутентификации (unauthorized: нет, истекла или завершена сессия) или неверные учётные данные при входе (invalid_credentials: ответ одинаков для неизвестного логина, неверного пароля, блокировки и отключённой учётки).
+     */
+    401: Error;
+    /**
+     * Запрещено (permission_denied — недостаточно прав; csrf_failed — чужой Origin или неверный CSRF-токен; session_required — операция недоступна API-токену)
+     */
+    403: Error;
+    /**
+     * Не найдено
+     */
+    404: Error;
+    /**
+     * Ошибка валидации (validation_failed, поля в fields)
+     */
+    422: Error;
+    /**
+     * Внутренняя ошибка
+     */
+    500: Error;
+    /**
+     * LDAP недоступен (ldap_unavailable)
+     */
+    503: Error;
+};
+
+export type GetDatasetDraftError = GetDatasetDraftErrors[keyof GetDatasetDraftErrors];
+
+export type GetDatasetDraftResponses = {
+    /**
+     * Прочитать черновик набора
+     */
+    200: DatasetDraft;
+};
+
+export type GetDatasetDraftResponse = GetDatasetDraftResponses[keyof GetDatasetDraftResponses];
+
+export type SaveDatasetDraftData = {
+    body: DatasetDraft;
+    headers: {
+        /**
+         * Сильный ETag ресурса из GET ("<type>:<id>:<revision>"). `*`, слабый ETag и список отклоняются (400 invalid_if_match).
+         */
+        'If-Match': string;
+    };
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/api/v1/datasets/{id}/draft';
+};
+
+export type SaveDatasetDraftErrors = {
+    /**
+     * Некорректный запрос
+     */
+    400: Error;
+    /**
+     * Нет действующей аутентификации (unauthorized: нет, истекла или завершена сессия) или неверные учётные данные при входе (invalid_credentials: ответ одинаков для неизвестного логина, неверного пароля, блокировки и отключённой учётки).
+     */
+    401: Error;
+    /**
+     * Запрещено (permission_denied — недостаточно прав; csrf_failed — чужой Origin или неверный CSRF-токен; session_required — операция недоступна API-токену)
+     */
+    403: Error;
+    /**
+     * Не найдено
+     */
+    404: Error;
+    /**
+     * Конфликт: ресурс изменён другим запросом (version_conflict, в теле текущие revision и etag) или конфликт предметной области
+     */
+    409: Error;
+    /**
+     * Тело запроса слишком большое (body_too_large)
+     */
+    413: Error;
+    /**
+     * Неподдерживаемый Content-Type (unsupported_media_type)
+     */
+    415: Error;
+    /**
+     * Ошибка валидации (validation_failed, поля в fields)
+     */
+    422: Error;
+    /**
+     * Нет заголовка If-Match (if_match_required)
+     */
+    428: Error;
+    /**
+     * Внутренняя ошибка
+     */
+    500: Error;
+    /**
+     * LDAP недоступен (ldap_unavailable)
+     */
+    503: Error;
+};
+
+export type SaveDatasetDraftError = SaveDatasetDraftErrors[keyof SaveDatasetDraftErrors];
+
+export type SaveDatasetDraftResponses = {
+    /**
+     * Заменить черновик набора
+     */
+    204: void;
+};
+
+export type SaveDatasetDraftResponse = SaveDatasetDraftResponses[keyof SaveDatasetDraftResponses];
+
+export type PublishDatasetData = {
+    body?: never;
+    headers: {
+        /**
+         * Сильный ETag ресурса из GET ("<type>:<id>:<revision>"). `*`, слабый ETag и список отклоняются (400 invalid_if_match).
+         */
+        'If-Match': string;
+    };
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/api/v1/datasets/{id}/publish';
+};
+
+export type PublishDatasetErrors = {
+    /**
+     * Некорректный запрос
+     */
+    400: Error;
+    /**
+     * Нет действующей аутентификации (unauthorized: нет, истекла или завершена сессия) или неверные учётные данные при входе (invalid_credentials: ответ одинаков для неизвестного логина, неверного пароля, блокировки и отключённой учётки).
+     */
+    401: Error;
+    /**
+     * Запрещено (permission_denied — недостаточно прав; csrf_failed — чужой Origin или неверный CSRF-токен; session_required — операция недоступна API-токену)
+     */
+    403: Error;
+    /**
+     * Не найдено
+     */
+    404: Error;
+    /**
+     * Конфликт: ресурс изменён другим запросом (version_conflict, в теле текущие revision и etag) или конфликт предметной области
+     */
+    409: Error;
+    /**
+     * Тело запроса слишком большое (body_too_large)
+     */
+    413: Error;
+    /**
+     * Ошибка валидации (validation_failed, поля в fields)
+     */
+    422: Error;
+    /**
+     * Нет заголовка If-Match (if_match_required)
+     */
+    428: Error;
+    /**
+     * Внутренняя ошибка
+     */
+    500: Error;
+    /**
+     * LDAP недоступен (ldap_unavailable)
+     */
+    503: Error;
+};
+
+export type PublishDatasetError = PublishDatasetErrors[keyof PublishDatasetErrors];
+
+export type PublishDatasetResponses = {
+    /**
+     * Опубликовать черновик набора
+     */
+    200: DatasetPublication;
+};
+
+export type PublishDatasetResponse = PublishDatasetResponses[keyof PublishDatasetResponses];
+
+export type ListDatasetVersionsData = {
+    body?: never;
+    path: {
+        id: string;
+    };
+    query?: {
+        /**
+         * Размер страницы
+         */
+        limit?: number;
+        /**
+         * Смещение
+         */
+        offset?: number;
+    };
+    url: '/api/v1/datasets/{id}/versions';
+};
+
+export type ListDatasetVersionsErrors = {
+    /**
+     * Некорректный запрос
+     */
+    400: Error;
+    /**
+     * Нет действующей аутентификации (unauthorized: нет, истекла или завершена сессия) или неверные учётные данные при входе (invalid_credentials: ответ одинаков для неизвестного логина, неверного пароля, блокировки и отключённой учётки).
+     */
+    401: Error;
+    /**
+     * Запрещено (permission_denied — недостаточно прав; csrf_failed — чужой Origin или неверный CSRF-токен; session_required — операция недоступна API-токену)
+     */
+    403: Error;
+    /**
+     * Не найдено
+     */
+    404: Error;
+    /**
+     * Внутренняя ошибка
+     */
+    500: Error;
+    /**
+     * LDAP недоступен (ldap_unavailable)
+     */
+    503: Error;
+};
+
+export type ListDatasetVersionsError = ListDatasetVersionsErrors[keyof ListDatasetVersionsErrors];
+
+export type ListDatasetVersionsResponses = {
+    /**
+     * История публикаций набора
+     */
+    200: PageEnvelope & {
+        items?: Array<DatasetVersionMetadata>;
+    };
+};
+
+export type ListDatasetVersionsResponse = ListDatasetVersionsResponses[keyof ListDatasetVersionsResponses];
+
+export type GetDatasetVersionData = {
+    body?: never;
+    path: {
+        id: string;
+        version: ReportVersionNumber;
+    };
+    query?: never;
+    url: '/api/v1/datasets/{id}/versions/{version}';
+};
+
+export type GetDatasetVersionErrors = {
+    /**
+     * Некорректный запрос
+     */
+    400: Error;
+    /**
+     * Нет действующей аутентификации (unauthorized: нет, истекла или завершена сессия) или неверные учётные данные при входе (invalid_credentials: ответ одинаков для неизвестного логина, неверного пароля, блокировки и отключённой учётки).
+     */
+    401: Error;
+    /**
+     * Запрещено (permission_denied — недостаточно прав; csrf_failed — чужой Origin или неверный CSRF-токен; session_required — операция недоступна API-токену)
+     */
+    403: Error;
+    /**
+     * Не найдено
+     */
+    404: Error;
+    /**
+     * Внутренняя ошибка
+     */
+    500: Error;
+    /**
+     * LDAP недоступен (ldap_unavailable)
+     */
+    503: Error;
+};
+
+export type GetDatasetVersionError = GetDatasetVersionErrors[keyof GetDatasetVersionErrors];
+
+export type GetDatasetVersionResponses = {
+    /**
+     * Прочитать версию набора
+     */
+    200: DatasetVersion;
+};
+
+export type GetDatasetVersionResponse = GetDatasetVersionResponses[keyof GetDatasetVersionResponses];
+
+export type RollbackDatasetData = {
+    body: DatasetPublication;
+    headers: {
+        /**
+         * Сильный ETag ресурса из GET ("<type>:<id>:<revision>"). `*`, слабый ETag и список отклоняются (400 invalid_if_match).
+         */
+        'If-Match': string;
+    };
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/api/v1/datasets/{id}/rollback';
+};
+
+export type RollbackDatasetErrors = {
+    /**
+     * Некорректный запрос
+     */
+    400: Error;
+    /**
+     * Нет действующей аутентификации (unauthorized: нет, истекла или завершена сессия) или неверные учётные данные при входе (invalid_credentials: ответ одинаков для неизвестного логина, неверного пароля, блокировки и отключённой учётки).
+     */
+    401: Error;
+    /**
+     * Запрещено (permission_denied — недостаточно прав; csrf_failed — чужой Origin или неверный CSRF-токен; session_required — операция недоступна API-токену)
+     */
+    403: Error;
+    /**
+     * Не найдено
+     */
+    404: Error;
+    /**
+     * Конфликт: ресурс изменён другим запросом (version_conflict, в теле текущие revision и etag) или конфликт предметной области
+     */
+    409: Error;
+    /**
+     * Тело запроса слишком большое (body_too_large)
+     */
+    413: Error;
+    /**
+     * Неподдерживаемый Content-Type (unsupported_media_type)
+     */
+    415: Error;
+    /**
+     * Ошибка валидации (validation_failed, поля в fields)
+     */
+    422: Error;
+    /**
+     * Нет заголовка If-Match (if_match_required)
+     */
+    428: Error;
+    /**
+     * Внутренняя ошибка
+     */
+    500: Error;
+    /**
+     * LDAP недоступен (ldap_unavailable)
+     */
+    503: Error;
+};
+
+export type RollbackDatasetError = RollbackDatasetErrors[keyof RollbackDatasetErrors];
+
+export type RollbackDatasetResponses = {
+    /**
+     * Откатить определение набора
+     */
+    200: DatasetPublication;
+};
+
+export type RollbackDatasetResponse = RollbackDatasetResponses[keyof RollbackDatasetResponses];
 
 export type GetDatasetAccessData = {
     body?: never;

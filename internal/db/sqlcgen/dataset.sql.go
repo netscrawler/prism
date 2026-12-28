@@ -65,7 +65,7 @@ func (q *Queries) GetDatasetDraft(ctx context.Context, arg GetDatasetDraftParams
 const updateDatasetDraft = `-- name: UpdateDatasetDraft :one
 update datasets
 set name = $1, description = $2, draft = $3, revision = revision + 1
-where id = $4 and owner_id = $5 and revision = $6
+where id = $4 and revision = $5 and dataset_permission(id,$6::uuid) in ('edit','manage')
 returning revision
 `
 
@@ -74,8 +74,8 @@ type UpdateDatasetDraftParams struct {
 	Description string
 	Draft       []byte
 	ID          pgtype.UUID
-	OwnerID     pgtype.UUID
 	Revision    int64
+	Actor       pgtype.UUID
 }
 
 func (q *Queries) UpdateDatasetDraft(ctx context.Context, arg UpdateDatasetDraftParams) (int64, error) {
@@ -84,8 +84,8 @@ func (q *Queries) UpdateDatasetDraft(ctx context.Context, arg UpdateDatasetDraft
 		arg.Description,
 		arg.Draft,
 		arg.ID,
-		arg.OwnerID,
 		arg.Revision,
+		arg.Actor,
 	)
 	var revision int64
 	err := row.Scan(&revision)

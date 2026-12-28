@@ -50,6 +50,7 @@ sql:
       - "migrations/init.sql/045_datasets.sql"
       - "migrations/init.sql/046_dataset_access.sql"
       - "migrations/init.sql/047_dataset_connections.sql"
+      - "migrations/init.sql/048_dataset_versions.sql"
     gen:
       go:
         package: "sqlcgen"

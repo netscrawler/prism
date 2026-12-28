@@ -237,6 +237,15 @@ type DatasetGrant struct {
 	Level     DatasetLevel
 }
 
+type DatasetVersion struct {
+	DatasetID   pgtype.UUID
+	Version     int64
+	Name        string
+	Description string
+	Definition  []byte
+	PublishedAt pgtype.Timestamptz
+}
+
 type DedupState struct {
 	ReportID  pgtype.UUID
 	Hash      string

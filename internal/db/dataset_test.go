@@ -56,7 +56,7 @@ func TestDatasetDraft(t *testing.T) {
 
 	edit := sqlcgen.UpdateDatasetDraftParams{
 		ID:          id,
-		OwnerID:     other,
+		Actor:       other,
 		Revision:    revision,
 		Name:        "Продажи",
 		Description: "По дням",
@@ -77,7 +77,7 @@ func TestDatasetDraft(t *testing.T) {
 		Draft:       create.Draft,
 	}, got)
 
-	edit.OwnerID = owner
+	edit.Actor = owner
 	revision, err = q.UpdateDatasetDraft(ctx, edit)
 	require.NoError(t, err)
 	require.Equal(t, int64(2), revision)

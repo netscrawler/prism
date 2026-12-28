@@ -2,6 +2,7 @@ package dataset
 
 import (
 	"encoding/json"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -24,7 +25,8 @@ func TestSelectOutput(t *testing.T) {
 	consumer := Consumer{Table: "Заказы"}
 	got, err := publications.Select(consumer, nil)
 
-	if err != nil || got != (Selection{Version: 2, Output: current}) {
+	if err != nil ||
+		!reflect.DeepEqual(got, Selection{Version: 2, Output: current}) {
 		t.Fatalf("latest: %+v, %v", got, err)
 	}
 
@@ -38,7 +40,8 @@ func TestSelectOutput(t *testing.T) {
 	consumer.Constants = map[string]json.RawMessage{"id": json.RawMessage("0")}
 	got, err = publications.Select(consumer, nil)
 
-	if err != nil || got != (Selection{Version: 1, Output: old}) {
+	if err != nil ||
+		!reflect.DeepEqual(got, Selection{Version: 1, Output: old}) {
 		t.Fatalf("pinned: %+v, %v", got, err)
 	}
 

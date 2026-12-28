@@ -10,16 +10,20 @@ import (
 // HasDependencyCycle сообщает, зависит ли какой-либо набор от себя прямо или косвенно.
 // deps содержит прямые зависимости всех наборов с учётом предлагаемого изменения.
 func HasDependencyCycle(deps map[uuid.UUID][]uuid.UUID) bool {
+	return hasCycle(deps)
+}
+
+func hasCycle[T comparable](deps map[T][]T) bool {
 	const (
 		visiting = iota + 1
 		done
 	)
 
-	state := make(map[uuid.UUID]uint8, len(deps))
+	state := make(map[T]uint8, len(deps))
 
-	var visit func(uuid.UUID) bool
+	var visit func(T) bool
 
-	visit = func(id uuid.UUID) bool {
+	visit = func(id T) bool {
 		switch state[id] {
 		case visiting:
 			return true

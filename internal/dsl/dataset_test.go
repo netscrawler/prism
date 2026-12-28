@@ -81,3 +81,42 @@ func TestDatasetOutputs(t *testing.T) {
 		require.Zero(t, dataset)
 	}
 }
+
+func TestDatasetSource(t *testing.T) {
+	t.Parallel()
+
+	const (
+		node = `{"id":"orders","component":"src.dataset","properties":{"dataset_id":"45bbef42-4edf-443e-8ec4-c9ad41ce0332","table":"sales","version":1,"references":{"p":"foo"},"constants":{"n":3}}}`
+		raw  = `{"schema_version":2,"nodes":[` + node + `],"outputs":[{"node":"orders","table":"orders","columns":[{"name":"id","type":"integer"}]}]}`
+	)
+
+	d, result := dsl.ValidateDataset([]byte(raw), dsl.ValidationContext{})
+	require.True(t, result.Valid, "%+v", result.Fields)
+	require.Equal(t, "id", d.Outputs[0].Columns[0].Name)
+
+	for _, change := range [][2]string{
+		{`"version":1`, `"version":0`},
+		{`"version":1`, `"extra":1`},
+		{`"id":"orders"`, `"id":"orders","connection":"pg"`},
+		{`"id":"orders"`, `"id":"orders","inputs":["orders"]`},
+		{`45bbef42`, `broken`},
+		{`"type":"integer"`, `"type":""`},
+		{`"type":"integer"`, `"type":"bogus"`},
+	} {
+		_, result = dsl.ValidateDataset(
+			[]byte(strings.Replace(raw, change[0], change[1], 1)),
+			dsl.ValidationContext{},
+		)
+		require.False(t, result.Valid, change[1])
+	}
+
+	_, result = dsl.Validate(
+		reportDocument(node, sinkNode("orders", "orders")),
+		dsl.ValidationContext{},
+	)
+	require.Contains(
+		t,
+		fieldKeys(result.Fields),
+		"/nodes/0/component unknown_component",
+	)
+}

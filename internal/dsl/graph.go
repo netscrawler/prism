@@ -130,6 +130,9 @@ func (g *graph) indexNode(index int, node Node) {
 	}
 
 	def, _ := component.Lookup(node.Component)
+	if node.Component == DatasetSource {
+		def = datasetSource
+	}
 
 	g.definitions[index] = def
 
