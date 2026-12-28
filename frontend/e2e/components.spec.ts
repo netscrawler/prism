@@ -21,6 +21,18 @@ const examples: Record<string, Record<string, unknown>> = {
   'xf.project': { table: 'orders', fields: ['paid'] },
   'xf.dropcol': { table: 'orders', fields: ['id'] },
   'xf.reorder': { table: 'orders', fields: ['paid', 'id'] },
+  'xf.addcol': {
+    table: 'orders',
+    column: 'total',
+    target_type: 'decimal',
+    expression: { column: 'amount' },
+  },
+  'xf.coalesce': {
+    table: 'orders',
+    column: 'filled',
+    target_type: 'string',
+    values: [{ column: 'name' }],
+  },
   'xf.cast': { table: 'orders', casts: [{ column: 'id', target_type: 'int64' }] },
   'xf.rename': { table: 'orders', mapping: [{ from: 'id', to: 'order_id' }] },
   'qa.assert': { sql: 'select true ok', on_fail: 'warn' },
@@ -187,6 +199,8 @@ test('@F21 @R03 создание из каталога, доступность �
       'xf.project': ['Входная таблица', 'Выходная таблица'],
       'xf.dropcol': ['Входная таблица', 'Выходная таблица'],
       'xf.reorder': ['Входная таблица', 'Выходная таблица'],
+      'xf.addcol': ['Входная таблица', 'Новое поле', 'Выражение', 'Выходная таблица'],
+      'xf.coalesce': ['Входная таблица', 'Новое поле', 'Выходная таблица'],
       'xf.cast': ['Входная таблица', 'Выходная таблица'],
       'xf.rename': ['Входная таблица', 'Выходная таблица'],
       'qa.assert': ['SQL', 'При нарушении'],
@@ -206,7 +220,11 @@ test('@F21 @R03 создание из каталога, доступность �
     ];
     for (const name of component.kind === 'source' ? [...common, ...labels] : labels)
       await expect(form.getByLabel(name, { exact: true })).toBeVisible();
-    if (component.name === 'xf.cast')
+    if (component.name === 'xf.addcol' || component.name === 'xf.coalesce')
+      await expect(
+        form.getByRole('combobox', { name: 'Тип результата', exact: true }),
+      ).toBeVisible();
+    if (['xf.cast', 'xf.addcol', 'xf.coalesce'].includes(component.name))
       await expect(form.getByRole('combobox', { name: 'При ошибке', exact: true })).toHaveValue(
         'null',
       );

@@ -14,6 +14,7 @@ import { Code, type CodeExtras } from '../../../shared/ui/code-editor/Code';
 import { Connection } from './Connection';
 import { HttpOptions } from './HttpOptions';
 import { SchemaFields } from './SchemaFields';
+import { rounded } from './CastRules';
 import { FieldList } from './FieldList';
 import styles from './NodeForm.module.css';
 
@@ -47,7 +48,7 @@ export function NodeForm({
   const current = report.nodes![nodes.indexOf(node)]!;
   const properties = current.properties ?? {};
   const schema = component.properties_schema as Schema;
-  const fields = { ...schema.properties };
+  const fields = fieldLists.has(node.component) ? {} : { ...schema.properties };
   const [switchTo, setSwitchTo] = useState<'script' | 'script_name'>();
   const typing = useRef<string | undefined>(undefined);
   const name = node.component;
@@ -82,14 +83,11 @@ export function NodeForm({
     delete fields.card_uuid;
   }
   if (name === 'snk.report') delete fields.layout;
-  if (fieldLists.has(name)) {
-    delete fields.table;
-    delete fields.fields;
-    delete fields.mapping;
-    delete fields.casts;
-    delete fields.on_error;
-  }
   function change(key: string, value: unknown) {
+    if (key === 'target_type' && !rounded(String(value))) {
+      onChange({ target_type: value, rounding: undefined });
+      return;
+    }
     const input = document.activeElement;
     const editing =
       input instanceof HTMLTextAreaElement ||

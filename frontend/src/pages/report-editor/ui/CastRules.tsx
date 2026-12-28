@@ -17,11 +17,26 @@ const targets = {
   json: 'JSON',
 };
 const date = (type: string) => type === 'date' || type === 'timestamp';
-const rounded = (type: string) => ['int32', 'int64', 'decimal'].includes(type);
-const responses = (
+export const rounded = (type: string) => ['int32', 'int64', 'decimal'].includes(type);
+export const responses = (
   <>
     <option value="null">Заменить на NULL</option>
     <option value="fail">Остановить узел</option>
+  </>
+);
+
+export const targetOptions = Object.entries(targets).map(([key, title]) => (
+  <option value={key} key={key}>
+    {title}
+  </option>
+));
+export const roundingOptions = (
+  <>
+    <option value="half_away">Математическое</option>
+    <option value="half_even">При равенстве к чётному</option>
+    <option value="trunc">К нулю</option>
+    <option value="floor">Вниз</option>
+    <option value="ceil">Вверх</option>
   </>
 );
 
@@ -110,11 +125,7 @@ export function CastRules({ columns, properties, onChange }: Props) {
                 {!Object.hasOwn(targets, rule.target_type) && (
                   <option value={rule.target_type ?? ''}>Выберите тип…</option>
                 )}
-                {Object.entries(targets).map(([key, title]) => (
-                  <option value={key} key={key}>
-                    {title}
-                  </option>
-                ))}
+                {targetOptions}
               </select>
             </label>
             {date(rule.target_type) && (
@@ -138,11 +149,7 @@ export function CastRules({ columns, properties, onChange }: Props) {
                   value={rule.rounding ?? 'half_away'}
                   onChange={(e) => update('rounding', e.target.value)}
                 >
-                  <option value="half_away">Математическое</option>
-                  <option value="half_even">При равенстве к чётному</option>
-                  <option value="trunc">К нулю</option>
-                  <option value="floor">Вниз</option>
-                  <option value="ceil">Вверх</option>
+                  {roundingOptions}
                 </select>
               </label>
             )}

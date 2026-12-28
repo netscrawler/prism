@@ -331,11 +331,19 @@ func (g *graph) checkComponent(index int, node Node, ctx ValidationContext) {
 	}
 
 	switch node.Component {
-	case "xf.project", "xf.dropcol", "xf.reorder", "xf.rename", "xf.cast":
+	case "xf.project",
+		"xf.dropcol",
+		"xf.reorder",
+		"xf.rename",
+		"xf.cast",
+		"xf.addcol",
+		"xf.coalesce":
 		var props struct {
-			Table   string              `json:"table"`
-			Mapping []map[string]string `json:"mapping"`
-			Casts   []map[string]string `json:"casts"`
+			Table      string              `json:"table"`
+			Mapping    []map[string]string `json:"mapping"`
+			Casts      []map[string]string `json:"casts"`
+			TargetType string              `json:"target_type"`
+			Rounding   string              `json:"rounding"`
 		}
 
 		err := json.Unmarshal(node.Properties, &props)
@@ -348,6 +356,7 @@ func (g *graph) checkComponent(index int, node Node, ctx ValidationContext) {
 			"to",
 		)
 		g.checkCasts(fieldsPath.AppendToken("casts"), props.Casts)
+		g.checkRounding(fieldsPath, props.TargetType, props.Rounding)
 
 		input := g.inputs[index][0]
 		if g.definitions[input].Outputs < 0 && g.outputs[input] == nil {
@@ -409,13 +418,17 @@ func (g *graph) checkCasts(path jsontext.Pointer, casts []map[string]string) {
 			)
 		}
 
-		if rule["rounding"] != "" && target != "int32" && target != "int64" &&
-			target != "decimal" {
-			g.issues = addIssue(
-				g.issues, field.AppendToken("rounding"), "invalid_schema",
-				"Округление доступно только для целых чисел и DECIMAL.",
-			)
-		}
+		g.checkRounding(field, target, rule["rounding"])
+	}
+}
+
+func (g *graph) checkRounding(path jsontext.Pointer, target, rounding string) {
+	if rounding != "" && target != "int32" && target != "int64" &&
+		target != "decimal" {
+		g.issues = addIssue(
+			g.issues, path.AppendToken("rounding"), "invalid_schema",
+			"Округление доступно только для целых чисел и DECIMAL.",
+		)
 	}
 }
 

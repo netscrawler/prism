@@ -189,28 +189,87 @@ func renameSchema() map[string]any {
 	)
 }
 
-func castSchema() map[string]any {
-	onError := map[string]any{schemaEnum: []string{"null", fail}}
-	casts := array(object(map[string]any{
-		"column": nonEmptyString(),
-		"target_type": map[string]any{schemaEnum: []string{
-			"string", "int32", "int64", "float32", "float64",
-			"bool", "date", "timestamp", "decimal", "json",
-		}},
-		"format": nonEmptyString(),
+func fieldTypeSchema() map[string]any {
+	return map[string]any{schemaEnum: []string{
+		"string", "int32", "int64", "float32", "float64",
+		"bool", "date", "timestamp", "decimal", "json",
+	}}
+}
+
+func fieldProperties() map[string]any {
+	return map[string]any{
+		"column":      nonEmptyString(),
+		"target_type": fieldTypeSchema(),
 		"rounding": map[string]any{schemaEnum: []string{
 			"half_away", "half_even", "trunc", "floor", "ceil",
 		}},
-		"on_error": onError,
-	}, "column", "target_type"))
+		"on_error": map[string]any{schemaEnum: []string{"null", fail}},
+	}
+}
+
+func castSchema() map[string]any {
+	rule := fieldProperties()
+
+	rule["format"] = nonEmptyString()
+
+	casts := array(object(rule, "column", "target_type"))
 
 	casts["minItems"] = 1
 
 	return object(map[string]any{
 		tableKey:   nonEmptyString(),
 		"casts":    casts,
-		"on_error": onError,
+		"on_error": rule["on_error"],
 	}, tableKey, "casts")
+}
+
+func operands() []map[string]any {
+	return []map[string]any{
+		object(map[string]any{"column": nonEmptyString()}, "column"),
+		object(map[string]any{
+			schemaType: fieldTypeSchema(),
+			"value":    map[string]any{schemaType: schemaString},
+		}, schemaType, "value"),
+	}
+}
+
+func addColumnSchema() map[string]any {
+	ref := map[string]any{"$ref": "#/$defs/expression"}
+	operation := object(map[string]any{
+		"op": map[string]any{
+			schemaEnum: []string{"add", "sub", "mul", "div", "concat"},
+		},
+		"left":  ref,
+		"right": ref,
+	}, "op", "left", "right")
+
+	props := fieldProperties()
+
+	props[tableKey] = nonEmptyString()
+	props["expression"] = ref
+
+	schema := object(props, tableKey, "column", "target_type", "expression")
+
+	schema["$id"] = "urn:prism:xf.addcol"
+	schema["$defs"] = map[string]any{
+		"expression": map[string]any{"oneOf": append(operands(), operation)},
+	}
+
+	return schema
+}
+
+func coalesceSchema() map[string]any {
+	values := array(map[string]any{"oneOf": operands()})
+
+	values["minItems"] = 1
+	values["maxItems"] = 32
+
+	props := fieldProperties()
+
+	props[tableKey] = nonEmptyString()
+	props["values"] = values
+
+	return object(props, tableKey, "column", "target_type", "values")
 }
 
 func sqlSchema() map[string]any {

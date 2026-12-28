@@ -62,3 +62,24 @@ it('@D11.02.1 указывает номер правила и ошибочную
   const path = '/dsl/nodes/0/properties/casts/1/rounding';
   expect(fieldLabel({ path }, [{ id: 'cast' }])).toBe('Узел cast · Округление 2');
 });
+
+it('@D11.02.2 различает вложенные части выражения и позиции подстановок', () => {
+  const label = (path: string) =>
+    fieldLabel({ path: '/dsl/nodes/0/properties/' + path }, [{ id: 'calc' }]);
+  expect(label('expression/left/right/column')).toBe('Узел calc · Поле 1.2');
+  expect(label('values/1/value')).toBe('Узел calc · Константа 2');
+});
+
+it('@D11.02.2 объясняет ошибки конструктора без перехода к JSON', () => {
+  const fields = ['values', 'expression/right/op'].map((key) => ({
+    path: '/dsl/nodes/0/properties/' + key,
+    code: 'invalid_schema',
+    message: 'SECRET',
+  }));
+  const failure = apiError({ error: { fields }, response: new Response(null, { status: 422 }) });
+  expect(fieldLabel(fields[0]!, [{ id: 'fill' }])).toBe('Узел fill · Значения для подстановки');
+  expect(failure.fields.map((f) => f.message)).toEqual([
+    'Укажите от 1 до 32 значений.',
+    'Выберите поле, константу или операцию.',
+  ]);
+});

@@ -881,3 +881,111 @@ test('@D11.02.1 № 037 смена типа, округление и ошибк�
   await button(page, 'Удалить правило 2').press('Enter');
   await expect(button(page, 'Удалить правило 1')).toBeFocused();
 });
+
+test('@D11.02.2 № 037 вложенное выражение и точная константа после сохранения', async ({
+  page,
+}) => {
+  const operation = {
+    id: 'calc',
+    component: 'xf.addcol',
+    inputs: [source.id],
+    output: 'orders',
+    properties: {
+      table: 'raw',
+      column: 'total',
+      target_type: 'decimal',
+      expression: { column: 'amount' },
+    },
+  };
+  const { selectOperation, saved } = await fieldOperation(page, operation);
+  await field(page, 'Выражение').selectOption('mul');
+  await field(page, 'Выражение 1').selectOption('add');
+  await expect(field(page, 'Поле 1.1')).toHaveValue('amount');
+  await field(page, 'Выражение 1.2').selectOption('constant');
+  await page
+    .getByRole('combobox', { name: 'Тип константы 1.2', exact: true })
+    .selectOption('decimal');
+  const value = '9007199254740993.12345';
+  await page.getByRole('textbox', { name: 'Константа 1.2', exact: true }).fill(value);
+  await field(page, 'Поле 2').fill('id');
+  await field(page, 'Входная таблица').fill('raw2');
+  await expect(field(page, 'Поле 2')).toHaveValue('id');
+  await field(page, 'Входная таблица').fill('raw');
+  await page
+    .getByRole('combobox', { name: 'Округление до 4 знаков', exact: true })
+    .selectOption('floor');
+  await page.getByRole('combobox', { name: 'Тип результата', exact: true }).selectOption('string');
+  await expect(
+    page.getByRole('combobox', { name: 'Округление до 4 знаков', exact: true }),
+  ).toHaveCount(0);
+  await page.getByRole('combobox', { name: 'Тип результата', exact: true }).selectOption('decimal');
+  await expect(
+    page.getByRole('combobox', { name: 'Округление до 4 знаков', exact: true }),
+  ).toHaveValue('half_away');
+  await page
+    .getByRole('combobox', { name: 'Округление до 4 знаков', exact: true })
+    .selectOption('half_even');
+  await page.getByRole('combobox', { name: 'При ошибке', exact: true }).selectOption('fail');
+  await save(page);
+  await expect(page.getByText('Версия 2 · Ревизия 2')).toBeVisible();
+  expect(saved()).toEqual({
+    ...operation,
+    properties: {
+      ...operation.properties,
+      rounding: 'half_even',
+      on_error: 'fail',
+      expression: {
+        op: 'mul',
+        left: { op: 'add', left: { column: 'amount' }, right: { type: 'decimal', value } },
+        right: { column: 'id' },
+      },
+    },
+  });
+  await selectOperation();
+  await expect(page.getByRole('textbox', { name: 'Константа 1.2', exact: true })).toHaveValue(
+    value,
+  );
+  await expect(field(page, 'Выражение 1')).toHaveValue('add');
+  await expect(
+    page.getByRole('combobox', { name: 'Округление до 4 знаков', exact: true }),
+  ).toHaveValue('half_even');
+});
+
+test('@D11.02.2 № 037 порядок заполнения NULL с клавиатуры', async ({ page }) => {
+  const operation = {
+    id: 'fill',
+    component: 'xf.coalesce',
+    inputs: [source.id],
+    output: 'orders',
+    properties: {
+      table: 'raw',
+      column: 'filled',
+      target_type: 'string',
+      values: [{ column: 'id' }, { column: 'amount' }],
+    },
+  };
+  const { selectOperation, saved } = await fieldOperation(page, operation);
+  await button(page, 'Добавить значение').press('Enter');
+  await expect(field(page, 'Источник 3')).toBeFocused();
+  await field(page, 'Источник 3').selectOption('constant');
+  await page
+    .getByRole('textbox', { name: 'Константа 3', exact: true })
+    .fill('Нет данных\nПроверьте источник');
+  await button(page, 'Переместить значение 2 вверх').press('Enter');
+  await expect(button(page, 'Переместить значение 1 вверх')).toBeFocused();
+  await button(page, 'Удалить значение 2').press('Enter');
+  await save(page);
+  await expect(page.getByText('Версия 2 · Ревизия 2')).toBeVisible();
+  expect(saved()).toEqual({
+    ...operation,
+    properties: {
+      ...operation.properties,
+      values: [{ column: 'amount' }, { type: 'string', value: 'Нет данных\nПроверьте источник' }],
+    },
+  });
+  await selectOperation();
+  await expect(field(page, 'Поле 1')).toHaveValue('amount');
+  await expect(page.getByRole('textbox', { name: 'Константа 2', exact: true })).toHaveValue(
+    'Нет данных\nПроверьте источник',
+  );
+});

@@ -227,3 +227,49 @@ it.each(['xf.project', 'xf.dropcol', 'xf.reorder', 'xf.rename', 'xf.cast'])(
     }
   },
 );
+
+it.each(['xf.addcol', 'xf.coalesce'])(
+  '@D11.02.2 № 037 · %s восстанавливает операнды и подсказки',
+  (name) => {
+    const component = { ...sql, name, properties_schema: { type: 'object', properties: {} } };
+    const price = { column: 'amount' };
+    const fee = { type: 'decimal', value: '1.23445' };
+    const properties = {
+      table: 'orders',
+      column: 'total',
+      target_type: 'decimal',
+      ...(name === 'xf.addcol'
+        ? {
+            expression: {
+              op: 'mul',
+              left: { op: 'add', left: price, right: fee },
+              right: { column: 'qty' },
+            },
+          }
+        : { values: [price, fee] }),
+    };
+    const draft = {
+      schema_version: 2,
+      nodes: [report.nodes[0]!, { id: 'calc', component: name, inputs: ['a'], properties }],
+    };
+    const { nodes } = graph(JSON.stringify(draft), [lua, component]);
+    const html = renderToStaticMarkup(
+      <NodeForm
+        node={nodes[1]!}
+        nodes={nodes}
+        report={draft}
+        component={component}
+        dictionaries={{} as EditorDictionaries}
+        readOnly={false}
+        onChange={vi.fn()}
+      />,
+    );
+    expect(html).toContain('<option value="amount"');
+    expect(html).toContain('>1.23445</textarea>');
+    expect(html).toContain('value="half_away" selected=""');
+    expect(html).toContain('value="null" selected=""');
+    const path = name === 'xf.addcol' ? 'expression/left/right' : 'values/1';
+    expect(html).toContain('name="/properties/' + path + '/value"');
+    expect(html).toContain('name="/properties/' + path + '/type"');
+  },
+);

@@ -55,6 +55,7 @@ type Session struct {
 	conn          *sql.Conn
 	registered    map[string]bool
 	roundingReady bool
+	expressionID  int
 }
 
 // NewSession открывает DuckDB в памяти и размещает временные файлы в workdir/duck.

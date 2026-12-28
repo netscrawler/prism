@@ -26,6 +26,8 @@ export const fieldLists = new Set([
   'xf.reorder',
   'xf.rename',
   'xf.cast',
+  'xf.addcol',
+  'xf.coalesce',
 ]);
 
 const supported = new Set([
@@ -51,11 +53,12 @@ export function unsupported(
   path: string,
   defs?: Record<string, Schema>,
 ): string | undefined {
+  if (schema.$defs) defs = schema.$defs;
   if (defs && schema.$ref) {
     const target = defs[schema.$ref.replace('#/$defs/', '')];
     return target ? unsupported(value, target, path, defs) : path;
   }
-  if (defs && schema.oneOf) {
+  if (schema.oneOf && (defs || !schema.type)) {
     return schema.oneOf.some((option) => !unsupported(value, option.then ?? option, path, defs))
       ? undefined
       : path;

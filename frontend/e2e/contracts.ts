@@ -14,6 +14,42 @@ const fieldList = {
   fields: { ...array({ ...string, minLength: 1 }), minItems: 1, uniqueItems: true },
 };
 const onError = { enum: ['null', 'fail'] };
+const targetType = {
+  enum: [
+    'string',
+    'int32',
+    'int64',
+    'float32',
+    'float64',
+    'bool',
+    'date',
+    'timestamp',
+    'decimal',
+    'json',
+  ],
+};
+const rounding = { enum: ['half_away', 'half_even', 'trunc', 'floor', 'ceil'] };
+const result = {
+  table: fieldList.table,
+  column: fieldList.table,
+  target_type: targetType,
+  rounding,
+  on_error: onError,
+};
+const operands = [object({ column: fieldList.table }), object({ type: targetType, value: string })];
+const expression = { $ref: '#/$defs/expression' };
+const expressionDefs = {
+  expression: {
+    oneOf: [
+      ...operands,
+      object({
+        op: { enum: ['add', 'sub', 'mul', 'div', 'concat'] },
+        left: expression,
+        right: expression,
+      }),
+    ],
+  },
+};
 const card = { card_uuid: string, params: pairs };
 const query = { query: string, params: pairs };
 const properties: Record<string, object> = {
@@ -53,6 +89,11 @@ const properties: Record<string, object> = {
   'xf.project': fieldList,
   'xf.dropcol': fieldList,
   'xf.reorder': fieldList,
+  'xf.addcol': { ...result, expression },
+  'xf.coalesce': {
+    ...result,
+    values: { ...array({ oneOf: operands }), minItems: 1, maxItems: 32 },
+  },
   'xf.cast': {
     table: fieldList.table,
     on_error: onError,
@@ -60,22 +101,9 @@ const properties: Record<string, object> = {
       ...array({
         ...object({
           column: fieldList.table,
-          target_type: {
-            enum: [
-              'string',
-              'int32',
-              'int64',
-              'float32',
-              'float64',
-              'bool',
-              'date',
-              'timestamp',
-              'decimal',
-              'json',
-            ],
-          },
+          target_type: targetType,
           format: fieldList.table,
-          rounding: { enum: ['half_away', 'half_even', 'trunc', 'floor', 'ceil'] },
+          rounding,
           on_error: onError,
         }),
         required: ['column', 'target_type'],
@@ -246,7 +274,7 @@ const layoutDefinitions = {
   },
 };
 export const catalog = Object.entries(properties).map(([name, fields]) => {
-  const isFieldList = fields === fieldList || name === 'xf.rename' || name === 'xf.cast';
+  const isFieldList = 'table' in fields;
   const source = name.startsWith('src.');
   const kind = source
     ? 'source'
@@ -266,8 +294,11 @@ export const catalog = Object.entries(properties).map(([name, fields]) => {
         ? { ...object(fields), $defs: layoutDefinitions }
         : {
             ...object(fields),
+            ...(name === 'xf.addcol' && { $defs: expressionDefs }),
             ...(isFieldList && {
-              required: Object.keys(fields).filter((key) => key !== 'on_error'),
+              required: Object.keys(fields).filter(
+                (key) => key !== 'on_error' && key !== 'rounding',
+              ),
             }),
           },
     inputs: { min: source ? 0 : 1, max: source ? 0 : isFieldList ? 1 : -1, ordered: false },

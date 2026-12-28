@@ -255,6 +255,8 @@ func TestEditorComponents(t *testing.T) {
 				"xf.reorder",
 				"xf.rename",
 				"xf.cast",
+				"xf.addcol",
+				"xf.coalesce",
 			},
 			entry.Name,
 		) {
@@ -297,6 +299,8 @@ func TestEditorComponents(t *testing.T) {
 		"xf.reorder",
 		"xf.rename",
 		"xf.cast",
+		"xf.addcol",
+		"xf.coalesce",
 		"xf.lua",
 		"xf.sql",
 		"qa.assert",

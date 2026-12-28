@@ -22,6 +22,12 @@ type CastRule struct {
 }
 
 const (
+	int32Target   = "int32"
+	int64Target   = "int64"
+	float32Target = "float32"
+	float64Target = "float64"
+	failOnError   = "fail"
+
 	dateTarget       = "date"
 	timestampTarget  = "timestamp"
 	decimalTarget    = "decimal"
@@ -31,11 +37,11 @@ const (
 var castTargets = map[string]string{
 	"string":        typeVarchar,
 	"bool":          typeBoolean,
-	"int32":         "INTEGER",
-	"int64":         typeBigInt,
+	int32Target:     "INTEGER",
+	int64Target:     typeBigInt,
 	decimalTarget:   "DECIMAL(18,4)",
-	"float32":       "FLOAT",
-	"float64":       typeDouble,
+	float32Target:   "FLOAT",
+	float64Target:   typeDouble,
 	dateTarget:      typeDate,
 	timestampTarget: "TIMESTAMP",
 	"json":          "JSON",
@@ -49,61 +55,11 @@ func (s *Session) Cast(
 ) (*table.Table, error) {
 	replacements := make([]string, len(rules))
 	for i, rule := range rules {
-		target := castTargets[rule.TargetType]
-		if target == "" || strings.ContainsRune(rule.Format, 0) ||
-			strings.ContainsRune(rule.Column, 0) {
-			return nil, errors.New("duckdb: invalid cast rule")
-		}
-
 		column := quoteIdentifier(rule.Column)
-		value := column
-		cast, parse := "TRY_CAST", "try_strptime"
 
-		if rule.OnError == "fail" {
-			cast, parse = "CAST", "strptime"
-		}
-
-		switch rule.TargetType {
-		case "int32", "int64", decimalTarget:
-			if err := s.enableRounding(); err != nil {
-				return nil, err
-			}
-
-			scale := "0"
-			if rule.TargetType == decimalTarget {
-				scale = "4"
-			}
-
-			if _, ok := roundModes[rule.Rounding]; !ok {
-				return nil, errors.New("duckdb: invalid rounding")
-			}
-
-			value = "prism_round(" + column + "::VARCHAR, '" + rule.Rounding + "', '" + scale + "')"
-
-		case dateTarget, timestampTarget:
-			if rule.Format != "" {
-				format := strings.ReplaceAll(rule.Format, "'", "''")
-
-				value = parse + "(" + column + "::VARCHAR, '" + format + "')"
-			}
-		}
-
-		expr := cast + "(" + value + " AS " + target + ")"
-		// DuckDB принимает бесконечности и даты вне диапазона JSON.
-		switch rule.TargetType {
-		case "float32", "float64", dateTarget, timestampTarget:
-			invalid := "NOT isfinite(" + expr + ")"
-			if rule.TargetType == dateTarget ||
-				rule.TargetType == timestampTarget {
-				invalid += " OR year(" + expr + ") NOT BETWEEN 0 AND 9999"
-			}
-
-			fallback := "NULL"
-			if rule.OnError == "fail" {
-				fallback = "error('invalid cast value')"
-			}
-
-			expr = "CASE WHEN " + invalid + " THEN " + fallback + " ELSE " + expr + " END"
+		expr, err := s.castExpression(column, rule)
+		if err != nil {
+			return nil, err
 		}
 
 		replacements[i] = expr + " AS " + column
@@ -117,6 +73,69 @@ func (s *Session) Cast(
 	)
 
 	return s.materialize(ctx, name, query, nil, true)
+}
+
+func (s *Session) castExpression(column string, rule CastRule) (string, error) {
+	if strings.ContainsRune(column, 0) {
+		return "", errors.New("duckdb: invalid column")
+	}
+
+	target := castTargets[rule.TargetType]
+	if target == "" || strings.ContainsRune(rule.Format, 0) {
+		return "", errors.New("duckdb: invalid cast rule")
+	}
+
+	value := column
+	cast, parse := "TRY_CAST", "try_strptime"
+
+	if rule.OnError == failOnError {
+		cast, parse = "CAST", "strptime"
+	}
+
+	switch rule.TargetType {
+	case int32Target, int64Target, decimalTarget:
+		if err := s.enableRounding(); err != nil {
+			return "", err
+		}
+
+		scale := "0"
+		if rule.TargetType == decimalTarget {
+			scale = "4"
+		}
+
+		if _, ok := roundModes[rule.Rounding]; !ok {
+			return "", errors.New("duckdb: invalid rounding")
+		}
+
+		value = "prism_round(" + column + "::VARCHAR, '" + rule.Rounding + "', '" + scale + "')"
+
+	case dateTarget, timestampTarget:
+		if rule.Format != "" {
+			format := strings.ReplaceAll(rule.Format, "'", "''")
+
+			value = parse + "(" + column + "::VARCHAR, '" + format + "')"
+		}
+	}
+
+	expr := cast + "(" + value + " AS " + target + ")"
+	// DuckDB принимает бесконечности и даты вне диапазона JSON.
+	switch rule.TargetType {
+	case float32Target, float64Target, dateTarget, timestampTarget:
+		invalid := "NOT isfinite(" + expr + ")"
+		if rule.TargetType == dateTarget ||
+			rule.TargetType == timestampTarget {
+			invalid += " OR year(" + expr + ") NOT BETWEEN 0 AND 9999"
+		}
+
+		fallback := "NULL"
+		if rule.OnError == failOnError {
+			fallback = "error('invalid cast value')"
+		}
+
+		expr = "CASE WHEN " + invalid + " THEN " + fallback + " ELSE " + expr + " END"
+	}
+
+	return expr, nil
 }
 
 func (s *Session) enableRounding() error {
@@ -172,19 +191,13 @@ func roundValue(args []driver.Value) (any, error) {
 	mode, modeOK := args[1].(string)
 	round := roundModes[mode]
 	// Ограничиваем рост big.Int до вычисления степени. Пустая строка даёт ошибку CAST или NULL в TRY_CAST.
-	if !rawOK || !modeOK || round == nil || len(value) > maxNumericLength {
+	if !rawOK || !modeOK || round == nil {
 		return "", nil
 	}
 
-	// NewFromString удаляет точку до разбора знака и принимает «.-5» за −0,05.
-	if strings.HasPrefix(value, ".-") || strings.HasPrefix(value, ".+") {
+	d, ok := parseDecimal(value)
+	if !ok {
 		return "", nil
-	}
-
-	d, err := decimal.NewFromString(value)
-	if err != nil || d.Exponent() > maxNumericLength ||
-		d.Exponent() < -maxNumericLength {
-		return "", nil //nolint:nilerr // CAST и TRY_CAST применяют выбранную политику ошибки.
 	}
 
 	var scale int32
@@ -194,4 +207,23 @@ func roundValue(args []driver.Value) (any, error) {
 	}
 
 	return round(d, scale).String(), nil
+}
+
+func parseDecimal(value string) (decimal.Decimal, bool) {
+	if len(value) > maxNumericLength {
+		return decimal.Zero, false
+	}
+
+	// NewFromString удаляет точку до разбора знака и принимает «.-5» за −0,05.
+	if strings.HasPrefix(value, ".-") || strings.HasPrefix(value, ".+") {
+		return decimal.Zero, false
+	}
+
+	d, err := decimal.NewFromString(value)
+	if err != nil || d.Exponent() > maxNumericLength ||
+		d.Exponent() < -maxNumericLength {
+		return decimal.Zero, false
+	}
+
+	return d, true
 }

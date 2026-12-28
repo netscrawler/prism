@@ -118,6 +118,27 @@ export function fieldLabel(
   const object =
     (node ? 'Узел ' : 'Параметр ') + (typeof name === 'string' && name ? name : '№ ' + (i + 1));
   if (part === 'parameters') return object;
+  if (path.endsWith('/properties/values')) return object + ' · Значения для подстановки';
+  const expression =
+    /\/properties\/expression((?:\/(?:left|right))*)(?:\/(op|column|type|value))?$/.exec(path);
+  const position = /\/properties\/values\/(\d+)(?:\/(column|type|value))?$/.exec(path);
+  if (expression || position) {
+    const number = position
+      ? String(Number(position[1]) + 1)
+      : expression![1]!
+          .split('/')
+          .slice(1)
+          .map((side) => (side === 'left' ? '1' : '2'))
+          .join('.');
+    const names: Record<string, string> = {
+      column: 'Поле',
+      type: 'Тип константы',
+      value: 'Константа',
+      op: 'Выражение',
+    };
+    const title = names[part] ?? (position ? 'Источник' : 'Выражение');
+    return object + ' · ' + title + (number ? ' ' + number : '');
+  }
   const cast = /\/properties\/casts\/(\d+)\//.exec(path);
   if (cast && label)
     return (
@@ -204,6 +225,12 @@ const languages: Record<string, string> = {
 export function fieldReason(field: FieldError, message: unknown) {
   const path = (field.path ?? '').replace(/^\/dsl(?=\/)/, '');
   const part = path.startsWith('/params/') ? '' : key(field);
+  if (field.code === 'invalid_schema') {
+    if (path.endsWith('/properties/values')) return 'Укажите от 1 до 32 значений.';
+    if (/\/properties\/expression(?:\/(?:left|right))*(?:\/op)?$/.test(path))
+      return 'Выберите поле, константу или операцию.';
+    if (/\/properties\/values\/\d+$/.test(path)) return 'Выберите поле или константу.';
+  }
   if (part === 'kind' && field.path?.includes('/blocks/')) return 'Выберите вид графика';
   if (part === 'ad_group_guid' && field.code === 'invalid') return 'Проверьте GUID группы AD.';
   if (

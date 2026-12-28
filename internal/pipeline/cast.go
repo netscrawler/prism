@@ -6,10 +6,11 @@ import (
 	"encoding/json"
 	"strings"
 
+	"prism/internal/export/table"
 	"prism/internal/processor/duck"
 )
 
-func executeCast(
+func executeColumns(
 	ctx context.Context,
 	r *execution,
 	i int,
@@ -25,13 +26,15 @@ func executeCast(
 	}
 
 	var props struct {
-		Table   string          `json:"table"`
-		Casts   []duck.CastRule `json:"casts"`
-		OnError string          `json:"on_error"`
+		duck.AddColumnRule
+
+		Casts []duck.CastRule `json:"casts"`
 	}
 
 	err := json.Unmarshal(node.Properties, &props)
-	if err != nil || len(props.Casts) == 0 {
+	casting := node.Component == componentCast
+
+	if err != nil || (casting && len(props.Casts) == 0) {
 		return fail("invalid_fields", "Проверьте таблицу и список полей.")
 	}
 
@@ -56,10 +59,16 @@ func executeCast(
 		positions[key] = index
 	}
 
+	lookup := func(name string) (int, bool) {
+		index, ok := positions[strings.Map(lowerASCII, name)]
+
+		return index, ok && columns[index].Name == name
+	}
 	selected := make([]bool, len(columns))
+
 	for j, rule := range props.Casts {
-		index, ok := positions[strings.Map(lowerASCII, rule.Column)]
-		if !ok || columns[index].Name != rule.Column {
+		index, ok := lookup(rule.Column)
+		if !ok {
 			return fail(
 				"field_not_found",
 				"В выбранной таблице нет указанного поля.",
@@ -74,22 +83,45 @@ func executeCast(
 		props.Casts[j].OnError = cmp.Or(rule.OnError, props.OnError, "null")
 	}
 
-	source, err := r.physicalInput(ctx, props.Table, input)
-	if err != nil {
-		return fail("cast_failed", "Не удалось подготовить входную таблицу.")
+	code := "cast_failed"
+	message := "Не удалось изменить типы полей. Проверьте значения и настройки."
+
+	if !casting {
+		code = "expression_failed"
+		message = "Не удалось добавить поле. Проверьте значения и настройки."
+
+		if _, exists := positions[strings.Map(lowerASCII, props.Column)]; exists {
+			return fail("duplicate_field", "Имя нового поля уже занято.")
+		}
+
+		if !knownOperands(props.AddColumnRule, lookup) {
+			return fail(
+				"field_not_found",
+				"В выбранной таблице нет указанного поля.",
+			)
+		}
 	}
 
-	output, err := r.session.Cast(
-		ctx,
-		physicalName(i),
-		source,
-		props.Casts,
-	)
+	source, err := r.physicalInput(ctx, props.Table, input)
 	if err != nil {
-		return fail(
-			"cast_failed",
-			"Не удалось изменить типы полей. Проверьте значения и настройки.",
+		return fail(code, "Не удалось подготовить входную таблицу.")
+	}
+
+	var output *table.Table
+
+	if casting {
+		output, err = r.session.Cast(ctx, physicalName(i), source, props.Casts)
+	} else {
+		output, err = r.session.AddColumn(
+			ctx,
+			physicalName(i),
+			source,
+			props.AddColumnRule,
 		)
+	}
+
+	if err != nil {
+		return fail(code, message)
 	}
 
 	// При регистрации DuckDB сокращает длительности и время до микросекунд.
@@ -115,4 +147,37 @@ func executeCast(
 	}
 
 	return singleOutput(node.EffectiveOutput(), output), nil
+}
+
+func knownOperands(
+	rule duck.AddColumnRule,
+	lookup func(string) (int, bool),
+) bool {
+	var check func(*duck.Expression) bool
+
+	check = func(expr *duck.Expression) bool {
+		if expr == nil {
+			return false
+		}
+
+		if expr.Op != "" {
+			return check(expr.Left) && check(expr.Right)
+		}
+
+		_, ok := lookup(expr.Column)
+
+		return expr.Type != "" || ok
+	}
+
+	if rule.Expression != nil {
+		return check(rule.Expression)
+	}
+
+	for i := range rule.Values {
+		if !check(&rule.Values[i]) {
+			return false
+		}
+	}
+
+	return len(rule.Values) > 0
 }

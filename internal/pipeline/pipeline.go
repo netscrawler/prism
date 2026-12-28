@@ -151,10 +151,12 @@ func (e *NodeError) LogValue() slog.Value {
 }
 
 const (
-	componentSQL    = "xf.sql"
-	componentCast   = "xf.cast"
-	componentLua    = "xf.lua"
-	componentAssert = "qa.assert"
+	componentSQL       = "xf.sql"
+	componentCast      = "xf.cast"
+	componentAddColumn = "xf.addcol"
+	componentCoalesce  = "xf.coalesce"
+	componentLua       = "xf.lua"
+	componentAssert    = "qa.assert"
 )
 
 type nodeOutput struct {
@@ -199,14 +201,16 @@ func New(
 	}
 
 	executors := map[string]executor{
-		"xf.sql":     executeSQL,
-		"xf.cast":    executeCast,
-		"xf.project": executeFields,
-		"xf.dropcol": executeFields,
-		"xf.reorder": executeFields,
-		"xf.rename":  executeFields,
-		"xf.lua":     executeLua,
-		"qa.assert":  executeAssert,
+		"xf.sql":           executeSQL,
+		componentCast:      executeColumns,
+		componentAddColumn: executeColumns,
+		componentCoalesce:  executeColumns,
+		"xf.project":       executeFields,
+		"xf.dropcol":       executeFields,
+		"xf.reorder":       executeFields,
+		"xf.rename":        executeFields,
+		"xf.lua":           executeLua,
+		"qa.assert":        executeAssert,
 	}
 	for _, def := range component.All() {
 		if def.Kind == component.Source {

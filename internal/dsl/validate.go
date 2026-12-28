@@ -47,6 +47,15 @@ func Validate(raw []byte, ctx ValidationContext) (Report, ValidationResult) {
 		return Report{}, NewValidationResult([]FieldError{decodeError(err)})
 	}
 
+	nodes, ok := schemaValue(instance, nodesKey).([]any)
+	if !ok {
+		nodes = nil
+	}
+
+	if issues := expressionLimits(nodes); len(issues) > 0 {
+		return Report{}, NewValidationResult(issues)
+	}
+
 	schemaFor := reportSchema
 	if ctx.branch {
 		schemaFor = branchSchema
@@ -55,7 +64,7 @@ func Validate(raw []byte, ctx ValidationContext) (Report, ValidationResult) {
 	_, compiled := schemaFor()
 	if err := compiled.Validate(instance); err != nil {
 		if cause, ok := errors.AsType[*jsonschema.ValidationError](err); ok {
-			issues := schemaIssues(nil, report.Nodes, cause)
+			issues := schemaIssues(nil, nodes, cause)
 			if len(issues) > 0 {
 				return Report{}, NewValidationResult(issues)
 			}
@@ -157,7 +166,7 @@ func NewValidationResult(issues []FieldError) ValidationResult {
 
 func schemaIssues(
 	issues []FieldError,
-	nodes []Node,
+	nodes []any,
 	cause *jsonschema.ValidationError,
 ) []FieldError {
 	var path jsontext.Pointer
@@ -180,6 +189,19 @@ func schemaIssues(
 				"connection_choice",
 				"Укажите подключение или прямой URL.",
 			)
+		}
+
+		if operand, ok := operandBranch(nodes, cause.InstanceLocation); ok {
+			if operand < 0 || operand >= len(cause.Causes) {
+				return addIssue(
+					issues,
+					path,
+					"invalid_schema",
+					"Проверьте вид и значение операнда.",
+				)
+			}
+
+			return schemaIssues(issues, nodes, cause.Causes[operand])
 		}
 
 		if len(cause.Causes) == 0 {
@@ -268,7 +290,7 @@ func schemaIssues(
 
 func nodeSchemaIssues(
 	issues []FieldError,
-	nodes []Node,
+	nodes []any,
 	cause *jsonschema.ValidationError,
 	path jsontext.Pointer,
 ) []FieldError {
@@ -282,10 +304,10 @@ func nodeSchemaIssues(
 		)
 	}
 
-	name := nodes[index].Component
+	name, ok := schemaValue(nodes[index], componentKey).(string)
 	componentPath := path.AppendToken(componentKey)
 
-	if name == "" {
+	if !ok || name == "" {
 		return addIssue(
 			issues,
 			componentPath,

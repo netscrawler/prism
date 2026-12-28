@@ -17,7 +17,7 @@ func TestRegistry(t *testing.T) {
 	t.Parallel()
 
 	definitions := component.All()
-	require.Len(t, definitions, 17)
+	require.Len(t, definitions, 19)
 
 	seen := make(map[string]bool)
 	for _, def := range definitions {
@@ -267,4 +267,48 @@ func TestCast(t *testing.T) {
 
 	props["casts"] = []any{}
 	require.Error(t, schema.Validate(props))
+}
+
+// № 037 @D11.02.2.
+func TestFieldExpressions(t *testing.T) {
+	t.Parallel()
+
+	field := map[string]any{"column": "price"}
+	value := map[string]any{"type": "decimal", "value": "1.23445"}
+	expr := map[string]any{"op": "mul", "left": field, "right": value}
+
+	for _, tc := range []struct {
+		name, title, key string
+		valid, invalid   any
+	}{
+		{"xf.addcol", "Добавление поля", "expression", expr, "select 1"},
+		{"xf.coalesce", "Заполнение NULL", "values", []any{field, value}, []any{expr}},
+	} {
+		def, ok := component.Lookup(tc.name)
+		require.True(t, ok, tc.name)
+		require.Equal(t, tc.title, def.Title)
+		require.Equal(t, component.Transform, def.Kind)
+		require.Equal(t, component.InputRule{Min: 1, Max: 1}, def.Inputs)
+		require.Equal(t, 1, def.Outputs)
+		require.Zero(t, def.Connection)
+
+		schema := compileSchema(t, def)
+		props := map[string]any{
+			"table":       "orders",
+			"column":      "total",
+			"target_type": "decimal",
+			tc.key:        tc.valid,
+		}
+		require.NoError(t, schema.Validate(props))
+
+		for key, bad := range map[string]any{
+			tc.key: tc.invalid, "target_type": "variant", "column": "", "table": "",
+			"on_error": "skip", "rounding": "auto", "sql": "select 1",
+		} {
+			invalid := maps.Clone(props)
+
+			invalid[key] = bad
+			require.Error(t, schema.Validate(invalid), key)
+		}
+	}
 }

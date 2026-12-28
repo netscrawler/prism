@@ -2,6 +2,7 @@ import { ArrowDown, ArrowUp, Plus, Trash2 } from 'lucide-react';
 import { useId } from 'react';
 import { flushSync } from 'react-dom';
 import type { context } from '../model/components';
+import { NewColumn } from './NewColumn';
 import { CastRules } from './CastRules';
 import { RenamePairs } from './RenamePairs';
 import { orderActions, removeAction } from './listActions';
@@ -48,7 +49,16 @@ export function FieldList({ component, inputs, properties, onChange }: Props) {
           <option key={name} value={name} />
         ))}
       </datalist>
-      <Fields columns={columns} properties={properties} onChange={onChange} />
+      {component === 'xf.addcol' || component === 'xf.coalesce' ? (
+        <NewColumn
+          coalesce={component === 'xf.coalesce'}
+          columns={columns}
+          properties={properties}
+          onChange={onChange}
+        />
+      ) : (
+        <Fields columns={columns} properties={properties} onChange={onChange} />
+      )}
     </>
   );
 }

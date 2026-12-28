@@ -535,3 +535,77 @@ func TestCast(t *testing.T) {
 		}
 	}
 }
+
+// № 037 @D11.02.2.
+func TestFieldExpressions(t *testing.T) {
+	t.Parallel()
+
+	const (
+		lua      = `{"id":"a","component":"xf.lua","inputs":["orders"],"properties":{"script":"return {}"}}`
+		declared = `{"id":"a","component":"xf.lua","inputs":["orders"],"properties":{"script":"return {}","outputs":[{"name":"archived"}]}}`
+		check    = `{"id":"a","component":"qa.assert","inputs":["orders"],"properties":{"sql":"select 1"}}`
+		field    = `{"column":"id"}`
+		value    = `{"type":"decimal","value":"1.23445"}`
+		node     = `{"id":"pick","component":"xf.%s","inputs":["a"],"properties":{"table":"archived","column":"total","target_type":"decimal","rounding":"half_even","on_error":"fail",%s}}`
+	)
+
+	plus := func(left, right string) string {
+		return `{"op":"add","left":` + left + `,"right":` + right + `}`
+	}
+	add := func(expr string) string { return fmt.Sprintf(node, "addcol", `"expression":`+expr) }
+	fill := func(list string) string { return fmt.Sprintf(node, "coalesce", `"values":[`+list+`]`) }
+	deep, wide := field, field
+
+	for range 8 {
+		deep = plus(deep, field)
+	}
+
+	for range 5 {
+		wide = plus(wide, wide)
+	}
+
+	for _, tc := range []struct{ input, node, want string }{
+		{lua, add(deep), ""},
+		{declared, add(wide), ""},
+		{lua, fill(strings.Repeat(field+",", 31) + value), ""},
+		{declared, fill(field + "," + value), ""},
+		{check, add(field), "table unknown_table"},
+		{declared, strings.Replace(fill(field), "archived", "orders", 1), "table unknown_table"},
+		{lua, strings.Replace(add(field), "decimal", "string", 1), "rounding invalid_schema"},
+		{lua, add(plus(deep, field)), "expression" + strings.Repeat("/left", 8) + " invalid_schema"},
+		{declared, add(plus(wide, field)), "expression invalid_schema"},
+		{lua, add(plus(value, `{"op":"add","left":`+field+`}`)), "expression/right/right required_field"},
+		{lua, add(plus(strings.Replace(plus(field, value), "add", "sql", 1), field)), "expression/left/op invalid_schema"},
+		{lua, add(plus(field, `{"column":"id","x/y":1}`)), "expression/right/x~1y unknown_field"},
+		{lua, add(`"select 1"`), "expression invalid_schema"},
+		{lua, add(plus(field, "{}")), "expression/right invalid_schema"},
+		{lua, fill(""), "values invalid_schema"},
+		{lua, fill(strings.Repeat(field+",", 32) + value), "values invalid_schema"},
+		{lua, fill(field + `,{"type":"string","value":1}`), "values/1/value invalid_schema"},
+		{declared, fill(plus(field, value)), "values/0 invalid_schema"},
+	} {
+		raw := reportDocument(
+			sourceNode,
+			tc.input,
+			tc.node,
+			sinkNode("pick", "pick"),
+		)
+		_, full := dsl.Validate(raw, dsl.ValidationContext{})
+		projected, _, _ := dsl.PreviewBranch(raw, "pick")
+		_, branch := dsl.ValidateBranch(projected)
+
+		for _, result := range []dsl.ValidationResult{full, branch} {
+			if tc.want == "" {
+				require.True(t, result.Valid, result.Fields)
+
+				continue
+			}
+
+			require.Equal(
+				t,
+				[]string{"/nodes/2/properties/" + tc.want},
+				fieldKeys(result.Fields),
+			)
+		}
+	}
+}
