@@ -87,6 +87,8 @@ const labels: Record<string, string> = {
   unit: 'Единица длины',
   start: 'Начальная позиция',
   length: 'Длина',
+  side: 'Сторона',
+  fill: 'Заполнитель',
   time_column: 'Время события',
   gap: 'Порог паузы',
   gap_unit: 'Единица времени',

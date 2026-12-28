@@ -50,6 +50,7 @@ func TestStringFieldJournal(t *testing.T) {
 	t.Parallel()
 
 	for component, message := range map[string]string{
+		"xf.text.padding":    "Text padding failed",
 		"xf.text.base64":     "Base64 conversion failed",
 		"xf.text.similarity": "Text similarity failed",
 		"xf.url.parse":       "URL parsing failed",

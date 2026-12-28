@@ -188,6 +188,13 @@ func TestFieldListFailures(t *testing.T) {
 		{&table.Table{Columns: []table.Column{{Name: "id"}, {Name: "ID"}}}, "xf.text.similarity", `{"table":"orders","left_column":"id","right_column":"id"}`, "duplicate_field"},
 		{&table.Table{Columns: input.Columns}, "xf.text.similarity", `{"table":"orders","left_column":"id","right_column":"id","output_column":"ID"}`, "duplicate_field"},
 		{&table.Table{Columns: []table.Column{{Name: "a"}, {Name: "b"}, {Name: "A_B_LEVENSHTEIN_SCORE"}}}, "xf.text.similarity", `{"table":"orders","left_column":"a","right_column":"b"}`, "duplicate_field"},
+		{input, "xf.text.padding", `{"table":"Orders","column":"id","length":1}`, "table_not_found"},
+		{input, "xf.text.padding", `{"table":"orders","column":"ID","length":1}`, "field_not_found"},
+		{input, "xf.text.padding", `{"table":"orders","column":"id","length":1025}`, "string_failed"},
+		{input, "xf.text.padding", `{"table":"orders","column":"id","length":2,"side":"sensitive"}`, "string_failed"},
+		{input, "xf.text.padding", `{"table":"orders","column":"id","length":1,"output_column":"id"}`, "duplicate_field"},
+		{&table.Table{Columns: input.Columns}, "xf.text.padding", `{"table":"orders","column":"id","length":1,"output_column":"ID"}`, "duplicate_field"},
+		{&table.Table{Columns: []table.Column{{Name: "id"}, {Name: "ID"}}}, "xf.text.padding", `{"table":"orders","column":"id","length":1}`, "duplicate_field"},
 		{input, "xf.text.base64", `{"table":"Orders","column":"id"}`, "table_not_found"},
 		{input, "xf.text.base64", `{"table":"orders","column":"ID"}`, "field_not_found"},
 		{input, "xf.text.base64", `{"table":"orders","column":"id","mode":"decode"}`, "invalid_base64"},
@@ -577,6 +584,16 @@ func TestStringSample(t *testing.T) {
 	require.True(t, preview.Sampled)
 	require.Empty(t, preview.HTML)
 	require.Equal(t, [][]any{{"я🌐", int64(0)}}, preview.Tables[1].Rows)
+
+	snap.DSL.Nodes[1].Component = "xf.text.padding"
+	snap.DSL.Nodes[1].Properties = []byte(
+		`{"table":"orders","column":"tag","length":3,"fill":""}`,
+	)
+	preview, err = r.Preview(t.Context(), snap, "fields")
+	require.NoError(t, err)
+	require.True(t, preview.Sampled)
+	require.Empty(t, preview.HTML)
+	require.Equal(t, [][]any{{" я🌐"}}, preview.Tables[1].Rows)
 
 	snap.DSL.Nodes[1].Component = "xf.text.base64"
 	snap.DSL.Nodes[1].Properties = []byte(`{"table":"orders","column":"tag"}`)
@@ -1280,4 +1297,105 @@ func TestTextBase64(t *testing.T) {
 			out.Rows,
 		)
 	}
+}
+
+// № 037 @D11.15.4.
+func TestTextPadding(t *testing.T) {
+	t.Parallel()
+
+	ctx := t.Context()
+	r := runner(t, pipeline.Config{}, nil)
+	columns := []table.Column{
+		{Name: "id", Type: table.Integer},
+		{Name: "code", Type: table.String},
+	}
+
+	for _, tc := range []struct {
+		options, field string
+		columns        []table.Column
+		rows           [][]any
+	}{
+		{`"fill":"0"`, "code", columns, [][]any{
+			{int64(1), "00я🌐"}, {int64(2), "абвг"}, {int64(3), "0000"}, {int64(4), nil},
+		}},
+		{
+			`"side":"right","fill":"абв","output_column":"padded"`, "padded",
+			append(columns, table.Column{Name: "padded", Type: table.String}),
+			[][]any{
+				{int64(1), "я🌐", "я🌐аб"},
+				{int64(2), "абвгд", "абвг"},
+				{int64(3), "", "абва"},
+				{int64(4), nil, nil},
+			},
+		},
+	} {
+		snap := fieldSnapshot(
+			"xf.text.padding",
+			`{"table":"orders","column":"code","length":4,`+tc.options+`}`,
+		)
+
+		snap.DSL.Nodes[2] = sqlNode(
+			"next",
+			"",
+			"SELECT typeof(first("+tc.field+")) FROM result",
+			"fields",
+		)
+
+		for _, filter := range []string{"", " WHERE FALSE"} {
+			snap.DSL.Nodes[0] = sqlNode(
+				"src",
+				"orders",
+				`SELECT * FROM (VALUES (1,'я🌐'),(2,'абвгд'),(3,''),(4,NULL)) t(id,code)`+filter,
+			)
+			require.NoError(t, snap.LoadDependencies(ctx, nil, nil))
+
+			preview, err := r.Preview(ctx, snap, "fields")
+			require.NoError(t, err)
+
+			run, err := r.Run(ctx, snap)
+			require.NoError(t, err)
+
+			out := run.Nodes["fields"].Tables["result"]
+			require.Equal(t, tc.columns, out.Columns)
+			require.Equal(t, out.Columns, preview.Tables[1].Columns)
+			require.Equal(t, out.Rows, preview.Tables[1].Rows)
+			require.Equal(t, [][]any{{"VARCHAR"}}, run.FinalTables["next"].Rows)
+
+			if filter == "" {
+				require.Equal(t, tc.rows, out.Rows)
+			} else {
+				require.Empty(t, out.Rows)
+			}
+		}
+	}
+}
+
+// № 037 @D11.15.4.
+func TestNumericPadding(t *testing.T) {
+	t.Parallel()
+
+	ctx := t.Context()
+	r := runner(t, pipeline.Config{}, nil)
+	snap := fieldSnapshot(
+		"xf.text.padding",
+		`{"table":"orders","column":"id","length":5,"fill":"0"}`,
+	)
+
+	snap.DSL.Nodes[0] = sqlNode("src", "orders", "SELECT 42 AS id")
+	snap.DSL.Nodes[1].Output = ""
+	snap.DSL.Nodes[2] = sqlNode(
+		"next",
+		"",
+		"SELECT typeof(id), id FROM fields",
+		"fields",
+	)
+	require.NoError(t, snap.LoadDependencies(ctx, nil, nil))
+
+	run, err := r.Run(ctx, snap)
+	require.NoError(t, err)
+	require.Equal(
+		t,
+		[][]any{{"VARCHAR", "00042"}},
+		run.FinalTables["next"].Rows,
+	)
 }

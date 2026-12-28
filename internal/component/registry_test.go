@@ -17,7 +17,7 @@ func TestRegistry(t *testing.T) {
 	t.Parallel()
 
 	definitions := component.All()
-	require.Len(t, definitions, 74)
+	require.Len(t, definitions, 75)
 
 	seen := make(map[string]bool)
 	for _, def := range definitions {
@@ -1303,4 +1303,32 @@ func TestTextSimilarity(t *testing.T) {
 		props["algorithm"] = metric
 		require.NoError(t, schema.Validate(props))
 	}
+}
+
+// № 037 @D11.15.4.
+func TestTextPadding(t *testing.T) {
+	t.Parallel()
+
+	def, ok := component.Lookup("xf.text.padding")
+	require.True(t, ok)
+	require.Equal(t, "Дополнение строки", def.Title)
+	require.Equal(t, component.InputRule{Min: 1, Max: 1}, def.Inputs)
+	require.Equal(t, 1, def.Outputs)
+	require.Zero(t, def.Connection)
+
+	properties, ok := def.Schema()["properties"].(map[string]any)
+	require.True(t, ok)
+
+	for key, initial := range map[string]any{"length": 10, "side": "left"} {
+		field, found := properties[key].(map[string]any)
+		require.True(t, found)
+		require.Equal(t, initial, field["default"])
+	}
+
+	schema := compileSchema(t, def)
+	props := map[string]any{"table": "orders", "column": "code", "length": 1}
+	require.NoError(t, schema.Validate(props))
+
+	props["side"], props["fill"], props["output_column"] = "left", "", "padded"
+	require.NoError(t, schema.Validate(props))
 }

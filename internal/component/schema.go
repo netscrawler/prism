@@ -460,6 +460,21 @@ func stringTransformSchema(name string) map[string]any {
 
 		return object(props, tableKey, columnKey, "needle")
 
+	case "xf.text.padding":
+		length := rowInteger(10)
+
+		length[schemaMinimum] = 1
+		length[schemaMaximum] = 1024
+		props["length"] = length
+		props["fill"] = literalTextSchema(0)
+		props["side"] = map[string]any{
+			schemaType:    schemaString,
+			schemaEnum:    []string{leftKey, rightKey},
+			schemaDefault: leftKey,
+		}
+
+		return object(props, tableKey, columnKey, "length")
+
 	case "xf.text.base64":
 		props["mode"] = map[string]any{
 			schemaType:    schemaString,

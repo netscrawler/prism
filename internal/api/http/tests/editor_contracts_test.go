@@ -330,6 +330,7 @@ func TestEditorComponents(t *testing.T) {
 		"xf.url.parse",
 		"xf.text.similarity",
 		"xf.text.base64",
+		"xf.text.padding",
 		"xf.hash",
 		"xf.regex",
 		"xf.regex.extract",

@@ -74,6 +74,7 @@ const examples: Record<string, Record<string, unknown>> = {
   'xf.text.match': { table: 'orders', column: 'tags', needle: ' . ', mode: 'starts_with' },
   'xf.text.similarity': { table: 'orders', left_column: 'a', right_column: 'b' },
   'xf.text.base64': { table: 'orders', column: 'body', mode: 'decode' },
+  'xf.text.padding': { table: 'orders', column: 'id', length: 5, side: 'right', fill: '0' },
   'xf.url.parse': { table: 'orders', column: 'tags', kind: 'path' },
   'xf.hash': { table: 'orders', column: 'tags', algorithm: 'sha1' },
   'xf.format': { table: 'orders', column: 'tags', pattern: '[%s]' },
@@ -238,7 +239,7 @@ test('@F21 неизвестное свойство защищено', async ({ p
   await expect(issue).not.toContainText('xf.sql/properties/future');
 });
 
-test('@F21 @R03 @D11.12.1 @D11.12.2 @D11.13.1 @D11.13.2 @D11.13.3 @D11.13.4 @D11.14.1 @D11.14.2 @D11.14.3 @D11.14.4 @D11.14.5 @D11.15.1 @D11.15.2 @D11.15.3 № 037 создание из каталога, доступность полей всех компонентов', async ({
+test('@F21 @R03 @D11.12.1 @D11.12.2 @D11.13.1 @D11.13.2 @D11.13.3 @D11.13.4 @D11.14.1 @D11.14.2 @D11.14.3 @D11.14.4 @D11.14.5 @D11.15.1 @D11.15.2 @D11.15.3 @D11.15.4 № 037 создание из каталога, доступность полей всех компонентов', async ({
   page,
 }) => {
   await contracts(page);
@@ -334,6 +335,7 @@ test('@F21 @R03 @D11.12.1 @D11.12.2 @D11.13.1 @D11.13.2 @D11.13.3 @D11.13.4 @D11
         'Выходная таблица',
       ],
       'xf.text.base64': aggregateFields,
+      'xf.text.padding': [...aggregateFields, 'Длина', 'Заполнитель'],
       'xf.url.parse': aggregateFields,
       'xf.hash': aggregateFields,
       'xf.format': [...aggregateFields, 'Шаблон'],
@@ -416,6 +418,13 @@ test('@F21 @R03 @D11.12.1 @D11.12.2 @D11.13.1 @D11.13.2 @D11.13.3 @D11.13.4 @D11
       await expect(form.getByRole('combobox', { name: 'Где искать', exact: true })).toHaveValue(
         'contains',
       );
+    if (component.name === 'xf.text.padding') {
+      await expect(field('Длина')).toHaveValue('10');
+      await expect(form.getByRole('combobox', { name: 'Сторона', exact: true })).toHaveValue(
+        'left',
+      );
+      await expect(field('Заполнитель')).toHaveValue('');
+    }
     if (component.name === 'xf.text.base64')
       await expect(form.getByRole('combobox', { name: 'Режим', exact: true })).toHaveValue(
         'encode',

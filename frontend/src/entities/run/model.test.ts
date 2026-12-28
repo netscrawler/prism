@@ -10,6 +10,10 @@ test('Причина отказа и действие не зависят от �
     message: 'private-marker',
   } as const;
   const hash = { ...failed, component: 'xf.hash' };
+  const padding = { ...failed, component: 'xf.text.padding' };
+  expect(nodeOutcome({ ...padding, code: 'string_failed' })).toBe(
+    'Не удалось дополнить строку. Проверьте поле, длину и заполнитель.',
+  );
   const base64 = { ...failed, component: 'xf.text.base64' };
   expect(nodeOutcome({ ...base64, code: 'invalid_base64' })).toBe(
     'Неверный Base64. Проверьте алфавит, знаки «=» в конце и отсутствие пробелов и переносов.',
@@ -45,6 +49,7 @@ test('Причина отказа и действие не зависят от �
   );
   for (const node of [
     base64,
+    padding,
     similarity,
     url,
     hash,

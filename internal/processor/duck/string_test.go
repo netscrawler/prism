@@ -38,6 +38,10 @@ func TestStringTransforms(t *testing.T) {
 		{"title", duck.StringRule{Operation: "xf.case", Mode: "title"}, "Я🌐а", "  Кофе  Чай  ", "", nil},
 		{"chars", duck.StringRule{Operation: "xf.length"}, int64(3), int64(13), int64(0), nil},
 		{"bytes", duck.StringRule{Operation: "xf.length", Unit: "bytes"}, int64(8), int64(20), int64(0), nil},
+		// № 037 @D11.15.4.
+		{"pad", duck.StringRule{Operation: "xf.text.padding", Length: new(4.0)}, " я🌐А", "  ко", "    ", nil},
+		{"padr", duck.StringRule{Operation: "xf.text.padding", Length: new(4.0), Side: "right", Fill: "🌐'"}, "я🌐А🌐", "  ко", "🌐'🌐'", nil},
+		{"padspace", duck.StringRule{Operation: "xf.text.padding", Length: new(3.0), Side: "left", Fill: "  !"}, "я🌐А", "  к", "  !", nil},
 		{"whole", duck.StringRule{Operation: "xf.substring"}, "я🌐А", "  коФЕ  чАй  ", "", nil},
 		{"rest", duck.StringRule{Operation: "xf.substring", Start: new(2.0)}, "🌐А", " коФЕ  чАй  ", "", nil},
 		{"single", duck.StringRule{Operation: "xf.substring", Start: new(2.0), Length: new(1.0)}, "🌐", " ", "", nil},
@@ -580,6 +584,46 @@ func TestURLParse(t *testing.T) {
 	out, err := s.TransformString(ctx, "numeric", "src", rule)
 	require.NoError(t, err)
 	require.Equal(t, "42", out.Rows[0][2])
+
+	cancelled, cancel := context.WithCancel(ctx)
+	cancel()
+
+	_, err = s.TransformString(cancelled, "cancelled", "src", rule)
+	require.ErrorIs(t, err, context.Canceled)
+}
+
+// № 037 @D11.15.4.
+func TestTextPadding(t *testing.T) {
+	t.Parallel()
+
+	ctx := t.Context()
+	s, err := duck.NewSession(ctx, t.TempDir(), duck.Config{})
+	require.NoError(t, err)
+
+	defer func() { require.NoError(t, s.Close()) }()
+
+	_, err = s.Materialize(ctx, "src", `SELECT 42 AS id, 'е́' AS code`)
+	require.NoError(t, err)
+
+	rule := duck.StringRule{
+		Operation: "xf.text.padding",
+		Column:    "id",
+		Length:    new(5.0),
+		Fill:      "0",
+	}
+	out, err := s.TransformString(ctx, "numeric", "src", rule)
+	require.NoError(t, err)
+	require.Equal(t, "00042", out.Rows[0][0])
+
+	rule.Column, rule.Length = "code", new(1.0)
+	out, err = s.TransformString(ctx, "short", "src", rule)
+	require.NoError(t, err)
+	require.Equal(t, "е", out.Rows[0][1])
+
+	rule.Length, rule.Fill = new(1024.0), strings.Repeat("🌐", 1024)
+	out, err = s.TransformString(ctx, "long", "src", rule)
+	require.NoError(t, err)
+	require.Equal(t, strings.Repeat("🌐", 1022)+"е́", out.Rows[0][1])
 
 	cancelled, cancel := context.WithCancel(ctx)
 	cancel()

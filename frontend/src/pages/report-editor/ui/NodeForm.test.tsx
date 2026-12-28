@@ -929,3 +929,19 @@ it('@D11.15.3 № 037 · Base64 добавляет текстовое поле �
   expect(decode).toContain('body_decode');
   expect(decode).toContain('UTF-8');
 });
+
+it('@D11.15.4 № 037 · длина и заполнитель считаются по кодовым точкам', () => {
+  const values = { table: 'orders', column: 'id', length: 10 };
+  const form = renderColumn('xf.text.padding', values);
+  expect(form).toContain('<option value="amount"');
+  expect(form).toContain('value="left" selected=""');
+  expect(form).toContain('обрезается с конца');
+  expect(form).toContain('Без имени он заменит');
+  for (const fill of ['', ' ', '🌐'.repeat(1024)])
+    expect(renderColumn('xf.text.padding', { ...values, fill })).not.toContain('role="alert"');
+  for (const fill of ['\0', '🌐'.repeat(1025)])
+    expect(renderColumn('xf.text.padding', { ...values, fill })).toContain('role="alert"');
+  const manual = renderColumn('xf.text.padding', { ...values, table: 'other', side: 'future' });
+  expect(manual).not.toContain('<option value="amount"');
+  expect(manual).toContain('future · недоступно');
+});

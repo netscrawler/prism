@@ -267,6 +267,12 @@ const properties: Record<string, object> = {
     ...textField,
     mode: { type: 'string', enum: ['encode', 'decode'], default: 'encode' },
   },
+  'xf.text.padding': {
+    ...textField,
+    length: { type: 'integer', minimum: 1, maximum: 1024, default: 10 },
+    side: { type: 'string', enum: ['left', 'right'], default: 'left' },
+    fill: { ...string, minLength: 0, maxLength: 1024, pattern: '^[^\\x00]*$' },
+  },
   'xf.url.parse': {
     ...textField,
     kind: { enum: ['scheme', 'host', 'port', 'path', 'query', 'fragment'], default: 'host' },
@@ -595,6 +601,7 @@ export const catalog = Object.entries(properties).map(([name, fields]) => {
                       'xf.regex.extract',
                       'xf.text.similarity',
                       'xf.text.base64',
+                      'xf.text.padding',
                       'xf.url.parse',
                       'xf.hash',
                       'xf.format',
@@ -615,7 +622,7 @@ export const catalog = Object.entries(properties).map(([name, fields]) => {
                           ...(name === 'xf.format' ? ['pattern'] : []),
                           'unit',
                           'start',
-                          'length',
+                          ...(name === 'xf.text.padding' ? ['side', 'fill'] : ['length']),
                           'output_column',
                         ]
                       : []),

@@ -141,6 +141,7 @@ export function graph(text: string, catalog: EditorComponent[]) {
       if (component === 'xf.uuid' || component === 'xf.surrogatekey')
         properties.column = schema.properties?.column?.default;
       if (component === 'xf.surrogatekey') properties.mode = schema.properties?.mode?.default;
+      if (component === 'xf.text.padding') properties.length = schema.properties?.length?.default;
       if (component === 'xf.sample') properties.seed = schema.properties?.seed?.default;
       if (component === 'xf.sessionize') properties.gap = schema.properties?.gap?.default;
       if (component === 'xf.approx.quantile')

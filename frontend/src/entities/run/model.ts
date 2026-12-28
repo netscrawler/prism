@@ -145,6 +145,7 @@ export function nodeOutcome(node: RunJournalNode) {
       [
         'xf.text.similarity',
         'xf.text.base64',
+        'xf.text.padding',
         'xf.url.parse',
         'xf.hash',
         'xf.text.match',
@@ -162,6 +163,8 @@ export function nodeOutcome(node: RunJournalNode) {
         case 'table_not_found':
           return 'Таблица не найдена. Проверьте выход предыдущего узла.';
         case 'string_failed':
+          if (node.component === 'xf.text.padding')
+            return 'Не удалось дополнить строку. Проверьте поле, длину и заполнитель.';
           if (node.component === 'xf.text.base64')
             return 'Не удалось преобразовать Base64. Проверьте, что поле текстовое и режим выбран верно.';
           if (node.component === 'xf.text.similarity')

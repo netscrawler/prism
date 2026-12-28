@@ -550,3 +550,17 @@ it('@D11.15.3 № 037 · ошибка режима Base64 ведёт к спис
     { path, label: 'Узел body · Режим' },
   ]);
 });
+
+it('@D11.15.4 № 037 · ошибки дополнения строки ведут к полям формы', () => {
+  const text = JSON.stringify({ nodes: [{ id: 'pad', component: 'xf.text.padding' }] });
+  for (const [key, label] of Object.entries({
+    length: 'Длина',
+    side: 'Сторона',
+    fill: 'Заполнитель',
+  })) {
+    const path = '/dsl/nodes/0/properties/' + key;
+    expect(reportIssues(text, [{ path, code: 'invalid_schema' }])).toMatchObject([
+      { path, label: 'Узел pad · ' + label },
+    ]);
+  }
+});

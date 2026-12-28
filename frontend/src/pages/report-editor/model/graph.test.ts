@@ -295,3 +295,14 @@ it.each([
     ...defaults,
   });
 });
+
+it('@D11.15.4 № 037 · дополнение строки получает обязательную длину из каталога', () => {
+  const name = 'xf.text.padding';
+  const component = {
+    ...catalog[1]!,
+    name,
+    properties_schema: { properties: { length: { default: 10 } } },
+  };
+  const draft = graph('{"schema_version":2,"nodes":[]}', [component]).add(name);
+  expect(JSON.parse(draft).nodes[0].properties).toEqual({ length: 10 });
+});

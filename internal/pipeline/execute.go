@@ -306,7 +306,7 @@ func (r *execution) physicalInput(
 	switch r.nodes[input.producer].node.Component {
 	case componentSQL, componentSplit,
 		componentFormat, componentTextMatch, componentReplace, componentMatchRE, componentExtractRE, componentReplaceRE,
-		componentSimilar, componentBase64, componentURLParse, componentHash, componentConcat, componentTrim, componentCase, componentLength, componentSubstring,
+		componentSimilar, componentBase64, componentPadding, componentURLParse, componentHash, componentConcat, componentTrim, componentCase, componentLength, componentSubstring,
 		componentCast,
 		componentAddColumn,
 		componentUUID,

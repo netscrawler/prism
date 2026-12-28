@@ -37,7 +37,7 @@ func (props *columnProperties) decode(node dsl.Node) error {
 
 	case componentSplit,
 		componentFormat, componentTextMatch, componentReplace, componentMatchRE, componentExtractRE, componentReplaceRE,
-		componentBase64, componentURLParse, componentHash, componentConcat,
+		componentBase64, componentPadding, componentURLParse, componentHash, componentConcat,
 		componentTrim,
 		componentCase,
 		componentLength,

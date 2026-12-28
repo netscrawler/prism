@@ -383,7 +383,7 @@ func (g *graph) checkComponent(index int, node Node, ctx ValidationContext) {
 		"xf.first",
 		"xf.last",
 		"xf.text.match", "xf.text.replace", regexMatchComponent, regexExtractComponent, regexReplaceComponent,
-		"xf.url.parse", "xf.text.similarity", "xf.text.base64",
+		"xf.url.parse", "xf.text.similarity", "xf.text.base64", "xf.text.padding",
 		"xf.split", "xf.hash", formatComponent, "xf.concat", "xf.trim", "xf.case", "xf.length", "xf.substring",
 		"xf.sessionize",
 		"xf.approx.quantile",
@@ -428,6 +428,7 @@ func (g *graph) checkComponent(index int, node Node, ctx ValidationContext) {
 
 		case "xf.text.match",
 			"xf.text.base64",
+			"xf.text.padding",
 			"xf.text.replace",
 			regexMatchComponent,
 			regexExtractComponent,

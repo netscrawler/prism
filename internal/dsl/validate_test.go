@@ -565,6 +565,7 @@ func TestFieldExpressions(t *testing.T) {
 		regex    = `{"id":"pick","component":"xf.regex.match","inputs":["a"],"properties":{"table":"archived","column":"tags","pattern":"%","output_column":"found"}}`
 		replace  = `{"id":"pick","component":"xf.text.replace","inputs":["a"],"properties":{"table":"archived","column":"tags","search":" ","replacement":"!","output_column":"clean"}}`
 		match    = `{"id":"pick","component":"xf.text.match","inputs":["a"],"properties":{"table":"archived","column":"tags","needle":" ","mode":"starts_with","output_column":"found"}}`
+		padding  = `{"id":"pick","component":"xf.text.padding","inputs":["a"],"properties":{"table":"archived","column":"body","length":4,"side":"right","fill":" ","output_column":"padded"}}`
 		base64   = `{"id":"pick","component":"xf.text.base64","inputs":["a"],"properties":{"table":"archived","column":"body","mode":"decode","output_column":"original"}}`
 		similar  = `{"id":"pick","component":"xf.text.similarity","inputs":["a"],"properties":{"table":"archived","left_column":"lhs","right_column":"rhs","algorithm":"jaccard","output_column":"score"}}`
 		urlNode  = `{"id":"pick","component":"xf.url.parse","inputs":["a"],"properties":{"table":"archived","column":"url","kind":"path","output_column":"page"}}`
@@ -743,6 +744,30 @@ func TestFieldExpressions(t *testing.T) {
 		{declared, strings.Replace(match, "archived", "orders", 1), "table unknown_table"},
 		{lua, strings.Replace(match, "tags", "  ", 1), "column invalid_schema"},
 		{lua, strings.Replace(match, "found", `x\u0000`, 1), "output_column invalid_schema"},
+		// № 037 @D11.15.4.
+		{declared, padding, ""},
+		{lua, padding, ""},
+		{declared, strings.Replace(padding, `archived`, `orders`, 1), "table unknown_table"},
+		{lua, strings.Replace(padding, `"table":"archived",`, ``, 1), "table required_field"},
+		{lua, strings.Replace(padding, `"column":"body",`, ``, 1), "column required_field"},
+		{lua, strings.Replace(padding, `archived`, `x\u0000`, 1), "table invalid_schema"},
+		{lua, strings.Replace(padding, `body`, ` `, 1), "column invalid_schema"},
+		{lua, strings.Replace(padding, `padded`, ` `, 1), "output_column invalid_schema"},
+		{lua, strings.Replace(padding, `padded`, `x\u0000`, 1), "output_column invalid_schema"},
+		{lua, strings.Replace(padding, `"length":4,`, ``, 1), "length required_field"},
+		{lua, strings.Replace(padding, `4`, `1024`, 1), ""},
+		{lua, strings.Replace(padding, `4`, `0`, 1), "length invalid_schema"},
+		{lua, strings.Replace(padding, `4`, `1.5`, 1), "length invalid_schema"},
+		{lua, strings.Replace(padding, `4`, `1025`, 1), "length invalid_schema"},
+		{lua, strings.Replace(padding, `4`, `"4"`, 1), "length invalid_schema"},
+		{lua, strings.Replace(padding, `right`, `private-marker`, 1), "side invalid_schema"},
+		{lua, strings.Replace(padding, `right`, ``, 1), "side invalid_schema"},
+		{lua, strings.Replace(padding, ` `, ``, 1), ""},
+		{lua, strings.Replace(padding, ` `, `x\u0000`, 1), "fill invalid_schema"},
+		{lua, strings.Replace(padding, `" "`, `0`, 1), "fill invalid_schema"},
+		{lua, strings.Replace(padding, `fill`, `extra`, 1), "extra unknown_field"},
+		{lua, strings.Replace(padding, " ", strings.Repeat("🌐", 1024), 1), ""},
+		{lua, strings.Replace(padding, " ", strings.Repeat("🌐", 1025), 1), "fill invalid_schema"},
 		// № 037 @D11.15.3.
 		{declared, base64, ""},
 		{lua, strings.Replace(base64, `,"mode":"decode","output_column":"original"`, "", 1), ""},

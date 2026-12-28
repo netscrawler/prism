@@ -19,6 +19,7 @@ import (
 const (
 	matchContains = "contains"
 	urlHost       = "host"
+	padLeft       = "left"
 )
 
 // StringRule преобразует одно поле на месте либо добавляет результат справа.
@@ -38,6 +39,8 @@ type StringRule struct {
 	Suffix       string   `json:"suffix"`
 	Kind         string   `json:"kind"`
 	Mode         string   `json:"mode"`
+	Side         string   `json:"side"`
+	Fill         string   `json:"fill"`
 	Unit         string   `json:"unit"`
 	Start        *float64 `json:"start"`
 	Length       *float64 `json:"length"`
@@ -109,6 +112,9 @@ func (s *Session) TransformString(
 func (rule StringRule) expression(field string) (string, []driver.NamedValue) {
 	value := field + "::VARCHAR"
 	switch rule.Operation {
+	case "xf.text.padding":
+		return rule.padding(value)
+
 	case "xf.url.parse":
 		return rule.urlParse(value)
 
@@ -133,10 +139,8 @@ func (rule StringRule) expression(field string) (string, []driver.NamedValue) {
 		switch rule.Algorithm {
 		case "", "md5":
 			return "md5(" + value + ")", nil
-		case "sha1":
-			return "sha1(" + value + ")", nil
-		case "sha256":
-			return "sha256(" + value + ")", nil
+		case "sha1", "sha256":
+			return rule.Algorithm + "(" + value + ")", nil
 		case "hash":
 			// UBIGINT может не поместиться в знаковое целое Prism.
 			return "hash(" + value + ")::VARCHAR", nil
@@ -205,6 +209,35 @@ func (rule StringRule) expression(field string) (string, []driver.NamedValue) {
 	}
 
 	return "", nil
+}
+
+func (rule StringRule) padding(value string) (string, []driver.NamedValue) {
+	if rule.Length == nil || !validRowNumber(*rule.Length) ||
+		*rule.Length < 1 || *rule.Length > 1024 {
+		return "", nil
+	}
+
+	if utf8.RuneCountInString(rule.Fill) > 1024 ||
+		strings.ContainsRune(rule.Fill, 0) {
+		return "", nil
+	}
+
+	var fn string
+
+	switch rule.Side {
+	case "", padLeft:
+		fn = "lpad"
+	case "right":
+		fn = "rpad"
+	default:
+		return "", nil
+	}
+
+	length := strconv.Itoa(int(*rule.Length))
+
+	return fn + "(" + value + ", " + length + ", ?)", []driver.NamedValue{
+		{Ordinal: 1, Value: cmp.Or(rule.Fill, " ")},
+	}
 }
 
 func (rule StringRule) textMatch(value string) (string, []driver.NamedValue) {

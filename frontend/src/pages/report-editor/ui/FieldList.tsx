@@ -385,7 +385,7 @@ function StringOperation(props: ListProps & { component: string }) {
       (key === 'pattern' && component.startsWith('xf.regex'));
     const invalid =
       (required && !value) ||
-      ((required || key === 'replacement' || key === 'group_names') &&
+      ((required || key === 'replacement' || key === 'group_names' || key === 'fill') &&
         (value.includes('\0') || [...value].length > 1024));
     return (
       <>
@@ -617,6 +617,35 @@ function StringOperation(props: ListProps & { component: string }) {
           characters: 'Символы',
           bytes: 'Байты UTF-8',
         })}
+      {component === 'xf.text.padding' && (
+        <>
+          <label>
+            Длина
+            <input
+              name="/properties/length"
+              type="number"
+              required
+              min={1}
+              max={1024}
+              aria-describedby={hint}
+              value={String(properties.length ?? '')}
+              onChange={(e) =>
+                onChange('length', e.target.value === '' ? undefined : e.target.valueAsNumber)
+              }
+            />
+          </label>
+          <p className={styles.help} id={hint}>
+            От 1 до 1024 кодовых точек Unicode. Длинная строка обрезается с конца при любом выборе
+            стороны. NULL останется NULL.
+          </p>
+          {choice('side', 'Сторона', { left: 'Слева', right: 'Справа' })}
+          {text(
+            'fill',
+            'Заполнитель',
+            'Заполнитель повторяется до нужной длины. Оставьте пустым для дополнения пробелами.',
+          )}
+        </>
+      )}
       {component === 'xf.substring' && (
         <>
           <div className={styles.keyPair}>
