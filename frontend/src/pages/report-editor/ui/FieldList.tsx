@@ -12,6 +12,7 @@ import {
   orderedFills,
   setOperations,
   subtotals,
+  windowAggregates,
   type context,
 } from '../model/components';
 import { NewColumn } from './NewColumn';
@@ -96,6 +97,7 @@ export function FieldList(props: FieldListProps) {
   if (component === 'xf.surrogatekey') Fields = SurrogateKey;
   if (component === 'xf.count') Fields = Count;
   if (component === 'xf.groupby' || subtotals.has(component)) Fields = Group;
+  if (windowAggregates.has(component)) Fields = WindowAggregate;
   if (component === 'xf.rank.filter') Fields = RankFilter;
   if (component === 'xf.distinct') Fields = Distinct;
   if (component === 'xf.filter') Fields = FilterConditions;
@@ -310,6 +312,73 @@ function Fill(props: ListProps & { component: string }) {
           <RowOrder {...props} />
         </>
       )}
+    </>
+  );
+}
+
+const windowFunctions = {
+  sum: 'Сумма',
+  avg: 'Среднее',
+  count: 'Количество значений',
+  min: 'Минимум',
+  max: 'Максимум',
+};
+
+function WindowAggregate(props: ListProps & { component: string }) {
+  const { columns, component, properties, onChange } = props;
+  const func = String(properties.func ?? '');
+  return (
+    <>
+      <label>
+        Функция
+        <select
+          required
+          name="/properties/func"
+          value={func}
+          onChange={(e) => onChange('func', e.target.value)}
+        >
+          {!Object.hasOwn(windowFunctions, func) && (
+            <option disabled value={func}>
+              {func ? func + ' · недоступно' : 'Выберите функцию'}
+            </option>
+          )}
+          {Object.entries(windowFunctions).map(([key, title]) => (
+            <option key={key} value={key}>
+              {title}
+            </option>
+          ))}
+        </select>
+      </label>
+      <label>
+        Поле
+        <input
+          required
+          list={columns}
+          name="/properties/column"
+          value={String(properties.column ?? '')}
+          onChange={(e) => onChange('column', e.target.value)}
+        />
+      </label>
+      <label>
+        Имя результата
+        <input
+          required
+          name="/properties/output_column"
+          value={String(properties.output_column ?? '')}
+          onChange={(e) => onChange('output_column', e.target.value)}
+        />
+      </label>
+      <p className={styles.help}>
+        {component === 'xf.cumulative'
+          ? 'Укажите порядок расчёта от начала группы до текущей строки включительно.'
+          : 'Каждая строка получит итог по всей группе даже при сортировке.'}{' '}
+        NULL пропускаются. Порядок строк на выходе сохраняется.
+      </p>
+      <p className={styles.help}>
+        Без ключей группировки вся таблица считается одной группой. В группе до 100 000 строк.
+      </p>
+      <Names {...props} property="group_by" />
+      <RowOrder {...props} />
     </>
   );
 }

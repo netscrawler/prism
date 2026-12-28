@@ -628,3 +628,22 @@ it.each(['xf.rollup', 'xf.cube'])(
     expect(renderColumn(name, {})).toContain('Добавьте хотя бы один ключ группировки.');
   },
 );
+
+it.each(['xf.aggwin', 'xf.cumulative'])(
+  '@D11.10.2 № 037 · %s сохраняет поле и для count',
+  (name) => {
+    const form = renderColumn(name, {
+      table: 'orders',
+      func: 'count',
+      column: 'amount',
+      output_column: 'n',
+    });
+    expect(form).toContain('value="count" selected=""');
+    expect(form).toContain('<option value="amount"');
+    expect(form).toMatch(/name="\/properties\/column"[^>]*value="amount"/);
+    expect(form).toMatch(/name="\/properties\/output_column"[^>]*value="n"/);
+    expect(form).toContain('100 000');
+    expect(form).not.toContain('Количество строк');
+    expect(form.includes('Добавьте хотя бы один ключ сортировки.')).toBe(name === 'xf.cumulative');
+  },
+);

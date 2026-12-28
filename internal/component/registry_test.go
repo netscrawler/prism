@@ -17,7 +17,7 @@ func TestRegistry(t *testing.T) {
 	t.Parallel()
 
 	definitions := component.All()
-	require.Len(t, definitions, 45)
+	require.Len(t, definitions, 47)
 
 	seen := make(map[string]bool)
 	for _, def := range definitions {
@@ -643,6 +643,49 @@ func TestGroupCount(t *testing.T) {
 
 			require.NoError(t, schema.Validate(props), fn)
 		}
+	}
+}
+
+// № 037 @D11.10.2.
+func TestWindowAggregates(t *testing.T) {
+	t.Parallel()
+
+	for name, title := range map[string]string{
+		"xf.aggwin":     "Итог по группе",
+		"xf.cumulative": "Нарастающий итог",
+	} {
+		def, ok := component.Lookup(name)
+		require.True(t, ok, name)
+		require.Equal(t, title, def.Title)
+		require.Equal(t, component.Transform, def.Kind)
+		require.Equal(t, component.InputRule{Min: 1, Max: 1}, def.Inputs)
+		require.Equal(t, 1, def.Outputs)
+		require.Zero(t, def.Connection)
+
+		schema := compileSchema(t, def)
+		require.Equal(t, "sum", *schema.Properties["func"].Default)
+
+		props := map[string]any{
+			"table":         "orders",
+			"column":        "amount",
+			"func":          "sum",
+			"output_column": "total",
+		}
+		require.Equal(t, name == "xf.aggwin", schema.Validate(props) == nil)
+
+		props["order_by"] = []any{}
+		require.Equal(t, name == "xf.aggwin", schema.Validate(props) == nil)
+
+		props["order_by"] = []any{map[string]any{"column": "day"}}
+		props["group_by"] = []any{"region"}
+
+		for _, fn := range []string{"sum", "avg", "count", "min", "max"} {
+			props["func"] = fn
+			require.NoError(t, schema.Validate(props), fn)
+		}
+
+		props["func"] = "first"
+		require.Error(t, schema.Validate(props))
 	}
 }
 

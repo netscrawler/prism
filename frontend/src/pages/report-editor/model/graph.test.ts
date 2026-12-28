@@ -248,3 +248,18 @@ it('@D11.09.3 № 037 · явная пустая константа и перв�
     );
   }
 });
+
+it.each(['xf.aggwin', 'xf.cumulative'])(
+  '@D11.10.2 № 037 · %s берёт функцию из каталога',
+  (name) => {
+    const component = {
+      ...catalog[1]!,
+      name,
+      properties_schema: { properties: { func: { default: 'avg' } } },
+    };
+    const draft = graph('{"schema_version":2,"nodes":[]}', [component]).add(name);
+    expect(JSON.parse(draft).nodes[0].properties).toEqual(
+      name === 'xf.cumulative' ? { func: 'avg', order_by: [{ column: '' }] } : { func: 'avg' },
+    );
+  },
+);

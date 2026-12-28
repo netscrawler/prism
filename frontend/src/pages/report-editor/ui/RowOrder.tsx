@@ -1,6 +1,6 @@
 import { ArrowDown, ArrowUp, Plus, Trash2 } from 'lucide-react';
 import { flushSync } from 'react-dom';
-import { orderedFills } from '../model/components';
+import { orderedFills, windowAggregates } from '../model/components';
 import { orderActions, removeAction } from './listActions';
 import styles from './NodeForm.module.css';
 
@@ -15,8 +15,8 @@ type Props = {
 
 export function RowOrder({ component, columns, properties, onChange }: Props) {
   const rank = component === 'xf.rank.filter';
-  const fill = orderedFills.has(component);
-  const action = rank || fill ? 'ключ сортировки' : 'ключ';
+  const grouped = orderedFills.has(component) || windowAggregates.has(component);
+  const action = rank || grouped ? 'ключ сортировки' : 'ключ';
   const keys = (properties.order_by ?? []) as Key[];
   const change = (next: Key[]) => onChange('order_by', next);
   function add() {
@@ -57,12 +57,14 @@ export function RowOrder({ component, columns, properties, onChange }: Props) {
     );
   }
 
-  const sort = component === 'xf.sort' || fill;
+  const sort = component === 'xf.sort' || grouped;
   let hint = 'При равных ключах сохраняется порядок входных строк.';
   if (rank)
     hint =
       'При равных значениях выбираются более ранние строки. Результат сохраняет порядок входа.';
-  if (!keys.length)
+  if (!keys.length && component === 'xf.aggwin')
+    hint = 'Для итога по всей группе сортировка необязательна.';
+  else if (!keys.length)
     hint =
       sort || rank
         ? 'Добавьте хотя бы один ключ сортировки.'

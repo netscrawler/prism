@@ -32,12 +32,13 @@ export function reportIssues(
     )
       message = 'Укажите от 1 до 6 разных ключей группировки.';
     const order = /^\/nodes\/(\d+)\/properties\/(order_by|count)$/.exec(path);
-    if (order && field.code === 'invalid_schema') {
+    if (order && (field.code === 'invalid_schema' || field.code === 'required_field')) {
       const component = nodes?.[Number(order[1])]?.component;
       if (
         order[2] === 'order_by' &&
         (component === 'xf.sort' ||
           component === 'xf.rank.filter' ||
+          component === 'xf.cumulative' ||
           orderedFills.has(component ?? ''))
       )
         message = 'Добавьте хотя бы один ключ сортировки.';

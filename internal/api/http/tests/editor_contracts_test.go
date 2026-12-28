@@ -313,6 +313,8 @@ func TestEditorComponents(t *testing.T) {
 		"xf.groupby",
 		"xf.rollup",
 		"xf.cube",
+		"xf.aggwin",
+		"xf.cumulative",
 		"xf.count",
 		"xf.join",
 		"xf.lookup",

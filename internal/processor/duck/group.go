@@ -25,6 +25,7 @@ type Aggregation struct {
 
 const (
 	countFunc = "count"
+	sumFunc   = "sum"
 )
 
 var errGroup = errors.New("duckdb: invalid grouping")
@@ -113,7 +114,7 @@ func (s *Session) GroupBy(
 			return nil, err
 		}
 
-		expr := a.expression(typ, position)
+		expr := a.expression(typ, position, "")
 		if expr == "" {
 			return nil, errGroup
 		}
@@ -142,7 +143,7 @@ func (s *Session) GroupBy(
 	return s.materialize(ctx, name, query, nil, true)
 }
 
-func (a Aggregation) expression(typ, position string) string {
+func (a Aggregation) expression(typ, position, window string) string {
 	if a.Column == "" {
 		if a.Func == countFunc {
 			return "count(*)"
@@ -155,16 +156,16 @@ func (a Aggregation) expression(typ, position string) string {
 	switch a.Func {
 	case "count_distinct":
 		return "count(DISTINCT " + col + ")"
-	case "sum", "avg":
+	case sumFunc, "avg":
 		kind, _, err := outputType(typ, "")
 		if err != nil || (kind != table.Integer && kind != table.Number) {
 			return ""
 		}
 
 		// DuckDB расширяет целую сумму до HUGEINT, который при чтении округляется через DOUBLE.
-		if a.Func == "sum" &&
+		if a.Func == sumFunc &&
 			(kind == table.Integer || typ == "HUGEINT" || typ == "UHUGEINT") {
-			return "sum(" + col + ")::BIGINT"
+			return "sum(" + col + ")" + window + "::BIGINT"
 		}
 
 	case "first", "last", "array_agg":
@@ -174,5 +175,5 @@ func (a Aggregation) expression(typ, position string) string {
 		return ""
 	}
 
-	return a.Func + "(" + col + ")"
+	return a.Func + "(" + col + ")" + window
 }

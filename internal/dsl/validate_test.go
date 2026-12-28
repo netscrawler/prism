@@ -562,6 +562,7 @@ func TestFieldExpressions(t *testing.T) {
 		count    = `{"id":"pick","component":"xf.count","inputs":["a"],"properties":{"table":"archived"}}`
 		metrics  = `{"func":"count","output":"rows"},{"func":"sum","column":"amount","output":"total"}`
 		group    = `{"id":"pick","component":"xf.groupby","inputs":["a"],"properties":{"table":"archived","group_by":["region"],"aggregations":[` + metrics + `]}}`
+		aggwin   = `{"id":"pick","component":"xf.aggwin","inputs":["a"],"properties":{"table":"archived","column":"amount","func":"sum","output_column":"total","group_by":["region"]}}`
 		ordered  = `{"id":"pick","component":"xf.sort","inputs":["a"],"properties":{"table":"archived","order_by":[{"column":"id","direction":"asc","nulls":"last"}]}}`
 		first    = `{"id":"pick","component":"xf.topn","inputs":["a"],"properties":{"table":"archived","count":10}}`
 		forward  = `{"id":"pick","component":"xf.fill_forward","inputs":["a"],"properties":{"table":"archived","column":"v","group_by":["sensor"],"order_by":[{"column":"t"}]}}`
@@ -581,6 +582,13 @@ func TestFieldExpressions(t *testing.T) {
 
 	rollup := strings.Replace(group, "xf.groupby", "xf.rollup", 1)
 	cube := strings.Replace(group, "xf.groupby", "xf.cube", 1)
+	cumulative := strings.Replace(aggwin, "xf.aggwin", "xf.cumulative", 1)
+	running := strings.Replace(
+		cumulative,
+		`"group_by"`,
+		`"order_by":[{"column":"day"}],"group_by"`,
+		1,
+	)
 
 	plus := func(left, right string) string {
 		return `{"op":"add","left":` + left + `,"right":` + right + `}`
@@ -598,6 +606,22 @@ func TestFieldExpressions(t *testing.T) {
 	}
 
 	for _, tc := range []struct{ input, node, want string }{
+		// № 037 @D11.10.2.
+		{lua, aggwin, ""},
+		{declared, running, ""},
+		{declared, strings.Replace(aggwin, "archived", "orders", 1), "table unknown_table"},
+		{check, running, "table unknown_table"},
+		{lua, cumulative, "order_by required_field"},
+		{lua, strings.Replace(running, `{"column":"day"}`, "", 1), "order_by invalid_schema"},
+		{lua, strings.Replace(running, `"day"`, `"day","nulls":"end"`, 1), "order_by/0/nulls invalid_schema"},
+		{lua, strings.Replace(aggwin, `"region"`, `"region","region"`, 1), "group_by/1 duplicate_reference"},
+		{lua, strings.Replace(aggwin, `"column":"amount",`, "", 1), "column required_field"},
+		{lua, strings.Replace(aggwin, `"func":"sum",`, "", 1), "func required_field"},
+		{lua, strings.Replace(aggwin, "sum", "sql", 1), "func invalid_schema"},
+		{lua, strings.Replace(aggwin, `"output_column":"total",`, "", 1), "output_column required_field"},
+		{lua, strings.Replace(aggwin, "total", "", 1), "output_column invalid_schema"},
+		{lua, strings.Replace(aggwin, "total", "  ", 1), "output_column invalid_schema"},
+		{lua, strings.Replace(running, "total", `x\u0000y`, 1), "output_column invalid_schema"},
 		// № 037 @D11.10.1.
 		{lua, rollup, ""},
 		{declared, cube, ""},

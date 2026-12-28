@@ -71,6 +71,8 @@ const labels: Record<string, string> = {
   right: 'Правое поле',
   op: 'Сравнение',
   column: 'Поле',
+  func: 'Функция',
+  output_column: 'Имя результата',
   target_type: 'Тип',
   rounding: 'Округление',
   on_error: 'При ошибке',
@@ -146,6 +148,8 @@ export function fieldLabel(
         'xf.topn',
         'xf.skip',
         'xf.rank.filter',
+        'xf.aggwin',
+        'xf.cumulative',
         'xf.fill_forward',
         'xf.fill_backward',
       ].includes(nodes?.[i]?.component ?? ''))

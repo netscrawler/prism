@@ -364,19 +364,29 @@ func (g *graph) checkComponent(index int, node Node, ctx ValidationContext) {
 		"xf.groupby",
 		"xf.rollup",
 		"xf.cube",
+		"xf.aggwin",
+		"xf.cumulative",
 		"xf.count":
 		var props struct {
-			Table      string              `json:"table"`
-			Column     string              `json:"column"`
-			Fields     []string            `json:"fields"`
-			Mapping    []map[string]string `json:"mapping"`
-			Casts      []map[string]string `json:"casts"`
-			TargetType string              `json:"target_type"`
-			Rounding   string              `json:"rounding"`
+			Table        string              `json:"table"`
+			Column       string              `json:"column"`
+			OutputColumn string              `json:"output_column"`
+			Fields       []string            `json:"fields"`
+			Mapping      []map[string]string `json:"mapping"`
+			Casts        []map[string]string `json:"casts"`
+			TargetType   string              `json:"target_type"`
+			Rounding     string              `json:"rounding"`
 		}
 
 		err := json.Unmarshal(node.Properties, &props)
 		fieldsPath := path.AppendToken(propertiesKey)
+
+		if props.OutputColumn != "" {
+			g.checkFieldName(
+				fieldsPath.AppendToken("output_column"),
+				props.OutputColumn,
+			)
+		}
 
 		if node.Component == "xf.uuid" || node.Component == "xf.surrogatekey" {
 			g.checkFieldName(fieldsPath.AppendToken("column"), props.Column)

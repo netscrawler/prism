@@ -346,3 +346,16 @@ it.each(['xf.rollup', 'xf.cube'])(
     for (const issue of reportIssues(text, fields)) expect(issue.message).toContain('от 1 до 6');
   },
 );
+
+it('@D11.10.2 № 037 · ошибки окна указывают на свойства узла', () => {
+  const text = JSON.stringify({ nodes: [{ id: 'win', component: 'xf.cumulative' }] });
+  const errors = ['func', 'output_column', 'order_by'].map((key) => ({
+    path: '/dsl/nodes/0/properties/' + key,
+    code: 'required_field',
+  }));
+  expect(reportIssues(text, errors)).toMatchObject([
+    { label: 'Узел win · Функция' },
+    { label: 'Узел win · Имя результата' },
+    { label: 'Узел win · Ключи сортировки', message: 'Добавьте хотя бы один ключ сортировки.' },
+  ]);
+});

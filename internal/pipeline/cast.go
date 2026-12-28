@@ -77,6 +77,7 @@ func executeColumns(
 		componentSkip,
 		componentRank,
 		componentFillPrev, componentFillNext, componentFillValue,
+		componentAggWin, componentRunning,
 		componentSample,
 		componentGroupBy, componentRollup, componentCube,
 		componentCount:
@@ -324,6 +325,7 @@ func (r *execution) executeRows(
 		group         duck.GroupRule
 		distinct      duck.DistinctRule
 		fill          duck.FillRule
+		window        duck.WindowRule
 		order         duck.OrderRule
 		sample        duck.SampleRule
 		fields        []string
@@ -371,6 +373,13 @@ func (r *execution) executeRows(
 		code, message = "distinct_failed", "Не удалось удалить повторы. Проверьте типы и точность полей."
 		err = json.Unmarshal(node.Properties, &distinct)
 		fields = slices.Concat(distinct.Columns, distinct.OrderBy)
+
+	case componentAggWin, componentRunning:
+		code, message = "window_failed", "Не удалось вычислить итог. Проверьте поля и функцию. В группе допустимо до 100 000 строк."
+		err = json.Unmarshal(node.Properties, &window)
+		window.Cumulative = node.Component == componentRunning
+		order = window.OrderRule
+		fields = append(fields, window.Column)
 
 	case componentFillPrev, componentFillNext, componentFillValue:
 		code, message = "fill_failed", "Не удалось заполнить пропуски. Проверьте типы полей и значение."
@@ -425,6 +434,15 @@ func (r *execution) executeRows(
 	var output *table.Table
 
 	switch node.Component {
+	case componentAggWin, componentRunning:
+		output, err = r.session.Window(
+			ctx,
+			physicalName(i),
+			source,
+			input.table,
+			window,
+		)
+
 	case componentFillPrev, componentFillNext, componentFillValue:
 		output, err = r.session.Fill(
 			ctx,

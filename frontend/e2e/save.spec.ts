@@ -1682,3 +1682,74 @@ for (const component of ['xf.rollup', 'xf.cube']) {
     },
   );
 }
+
+for (const component of ['xf.aggwin', 'xf.cumulative']) {
+  test(
+    '@D11.10.2 № 037 · свойства окна в пробе и после сохранения ' + component,
+    async ({ page }) => {
+      const operation = {
+        id: 'win',
+        component,
+        inputs: [source.id],
+        output: 'orders',
+        properties: {
+          table: 'raw',
+          func: 'sum',
+          column: 'amount',
+          output_column: 'total',
+          order_by: [{ column: 'id' }],
+        },
+      };
+      const { selectOperation, saved } = await fieldOperation(page, operation);
+      await button(page, 'Удалить ключ сортировки 1').press('Enter');
+      const add = button(page, 'Добавить ключ сортировки');
+      await expect(add).toBeFocused();
+      const hint = page.getByText('Добавьте хотя бы один ключ сортировки.');
+      await expect(hint).toHaveCount(component === 'xf.cumulative' ? 1 : 0);
+      await add.press('Enter');
+      await field(page, 'Поле сортировки 1').fill('id');
+      await expect(hint).toHaveCount(0);
+      const choice = (name: string) => page.getByRole('combobox', { name, exact: true });
+      await choice('Направление 1').selectOption('desc');
+      await choice('Положение NULL 1').selectOption('first');
+      await button(page, 'Добавить ключ').press('Enter');
+      await field(page, 'Ключ 1').fill('id');
+      await choice('Функция').selectOption('count');
+      await field(page, 'Имя результата').fill('n');
+      const expected = {
+        ...operation,
+        properties: {
+          ...operation.properties,
+          func: 'count',
+          output_column: 'n',
+          group_by: ['id'],
+          order_by: [{ column: 'id', direction: 'desc', nulls: 'first' }],
+        },
+      };
+      await mock(page, {
+        tables: [
+          {
+            name: 'orders',
+            columns: ['id', 'amount', 'n'].map((name) => ({ name, type: 'integer' })),
+            rows: [[1, 2, 1]],
+            row_count: 1,
+          },
+        ],
+      });
+      const preview = page.waitForRequest('**/api/v1/runs/preview');
+      await button(page, 'Предпросмотр узла').click();
+      expect((await preview).postDataJSON().dsl.nodes[1]).toEqual(expected);
+      await expect(page.getByRole('cell').last()).toHaveText('1');
+      await save(page);
+      await expect(page.getByText('Версия 2 · Ревизия 2')).toBeVisible();
+      expect(saved()).toEqual(expected);
+      await selectOperation();
+      await expect(choice('Функция')).toHaveValue('count');
+      await expect(field(page, 'Поле')).toHaveValue('amount');
+      await expect(field(page, 'Имя результата')).toHaveValue('n');
+      await expect(field(page, 'Ключ 1')).toHaveValue('id');
+      await expect(choice('Направление 1')).toHaveValue('desc');
+      await expect(choice('Положение NULL 1')).toHaveValue('first');
+    },
+  );
+}

@@ -1,4 +1,4 @@
-import { orderedFills } from './components';
+import { orderedFills, windowAggregates } from './components';
 import type { Schema } from './schema';
 import { removeArrayItem } from './removeArrayItem';
 import {
@@ -142,7 +142,9 @@ export function graph(text: string, catalog: EditorComponent[]) {
         properties.column = schema.properties?.column?.default;
       if (component === 'xf.surrogatekey') properties.mode = schema.properties?.mode?.default;
       if (component === 'xf.sample') properties.seed = schema.properties?.seed?.default;
-      if (orderedFills.has(component)) properties.order_by = [{ column: '' }];
+      if (windowAggregates.has(component)) properties.func = schema.properties?.func?.default;
+      if (orderedFills.has(component) || component === 'xf.cumulative')
+        properties.order_by = [{ column: '' }];
       if (component === 'xf.fill_constant') properties.value = '';
       if (component === 'xf.rank.filter') properties.order_by = [{ column: '', direction: 'desc' }];
       if (['xf.topn', 'xf.skip', 'xf.sample', 'xf.rank.filter'].includes(component)) {

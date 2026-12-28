@@ -15,6 +15,7 @@ import (
 const (
 	valuesKey     = "values"
 	funcKey       = "func"
+	sumFunc       = "sum"
 	last          = "last"
 	equalOp       = "eq"
 	opKey         = "op"
@@ -315,7 +316,7 @@ func countSchema() map[string]any {
 
 func groupBySchema(subtotals bool) map[string]any {
 	columnFuncs := []string{
-		"count_distinct", "approx_count_distinct", "sum", "avg",
+		"count_distinct", "approx_count_distinct", sumFunc, "avg",
 		"min", "max", "first", last, "array_agg",
 	}
 	metric := object(map[string]any{
@@ -352,6 +353,29 @@ func groupBySchema(subtotals bool) map[string]any {
 		tableKey:       nonEmptyString(),
 		groupByKey:     keys,
 		"aggregations": aggregations,
+	}, required...)
+}
+
+func windowSchema(cumulative bool) map[string]any {
+	required := []string{tableKey, columnKey, funcKey, "output_column"}
+	order := sortKeys()
+
+	if cumulative {
+		order["minItems"] = 1
+
+		required = append(required, orderByKey)
+	}
+
+	return object(map[string]any{
+		tableKey:        nonEmptyString(),
+		columnKey:       nonEmptyString(),
+		"output_column": nonEmptyString(),
+		funcKey: map[string]any{
+			schemaEnum:    []string{sumFunc, "avg", "count", "min", "max"},
+			schemaDefault: sumFunc,
+		},
+		groupByKey: uniqueFields(),
+		orderByKey: order,
 	}, required...)
 }
 

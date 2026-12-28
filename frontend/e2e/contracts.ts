@@ -72,6 +72,11 @@ const fill = {
   order_by: { ...orderBy, minItems: 1 },
   group_by: names,
 };
+const cumulative = {
+  ...fill,
+  func: { enum: ['sum', 'avg', 'count', 'min', 'max'], default: 'sum' },
+  output_column: fieldList.table,
+};
 const take = {
   table: fieldList.table,
   order_by: orderBy,
@@ -192,6 +197,8 @@ const properties: Record<string, object> = {
   'xf.groupby': group,
   'xf.rollup': subtotal,
   'xf.cube': subtotal,
+  'xf.aggwin': { ...cumulative, order_by: orderBy },
+  'xf.cumulative': cumulative,
   'xf.sort': { table: fieldList.table, order_by: { ...orderBy, minItems: 1 } },
   'xf.topn': take,
   'xf.fill_forward': fill,
@@ -462,7 +469,10 @@ export const catalog = Object.entries(properties).map(([name, fields]) => {
                 (key) =>
                   (key === 'group_by' && fields === subtotal) ||
                   (key === 'order_by' &&
-                    (name === 'xf.sort' || name === 'xf.rank.filter' || fields === fill)) ||
+                    (name === 'xf.sort' ||
+                      name === 'xf.rank.filter' ||
+                      fields === fill ||
+                      fields === cumulative)) ||
                   ![
                     'op',
                     'on_error',

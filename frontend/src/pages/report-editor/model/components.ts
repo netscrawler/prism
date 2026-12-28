@@ -40,6 +40,8 @@ export const setOperations: Record<string, string> = {
 
 export const subtotals = new Set(['xf.rollup', 'xf.cube']);
 
+export const windowAggregates = new Set(['xf.aggwin', 'xf.cumulative']);
+
 export const orderedFills = new Set(['xf.fill_forward', 'xf.fill_backward']);
 
 export const fieldLists = new Set([
@@ -66,6 +68,7 @@ export const fieldLists = new Set([
   'xf.sample',
   'xf.rank.filter',
   ...orderedFills,
+  ...windowAggregates,
   'xf.fill_constant',
   'xf.coalesce',
 ]);

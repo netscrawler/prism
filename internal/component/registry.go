@@ -317,6 +317,14 @@ var definitions = map[string]Def{
 		"xf.cube", "Подытоги по сочетаниям",
 		"Рассчитывает показатели для всех сочетаний ключей и общий итог.",
 	),
+	"xf.aggwin": windowAggregate(
+		"xf.aggwin", "Итог по группе",
+		"Добавляет к каждой строке итог по всей группе.",
+	),
+	"xf.cumulative": windowAggregate(
+		"xf.cumulative", "Нарастающий итог",
+		"Считает итог от начала группы до текущей строки включительно.",
+	),
 	"xf.count": {
 		Name:        "xf.count",
 		Kind:        Transform,
@@ -440,6 +448,18 @@ func grouping(name, title, description string) Def {
 		Title:       title,
 		Description: description,
 		Schema:      func() map[string]any { return groupBySchema(name != "xf.groupby") },
+		Inputs:      InputRule{Min: 1, Max: 1},
+		Outputs:     1,
+	}
+}
+
+func windowAggregate(name, title, description string) Def {
+	return Def{
+		Name:        name,
+		Kind:        Transform,
+		Title:       title,
+		Description: description,
+		Schema:      func() map[string]any { return windowSchema(name == "xf.cumulative") },
 		Inputs:      InputRule{Min: 1, Max: 1},
 		Outputs:     1,
 	}
