@@ -26,12 +26,17 @@ export function reportIssues(
     const pattern = /^\/nodes\/(\d+)\/properties\/pattern$/.exec(path);
     if (pattern) {
       const component = nodes?.[Number(pattern[1])]?.component;
-      if (component === 'xf.regex.match')
+      if (component === 'xf.regex.match' || component === 'xf.regex.extract')
         message = 'Проверьте синтаксис RE2. Введите от 1 до 1024 символов без нулевого символа.';
       if (component === 'xf.format')
         message =
           'Укажите шаблон до 4096 байт без нулевого символа. Допустима одна подстановка с шириной и точностью до 1024.';
     }
+    if (path.endsWith('/properties/group_index') && field.code === 'invalid_schema')
+      message = 'Введите 0 или номер существующей группы от 1 до 9.';
+    if (path.endsWith('/properties/group_names') && field.code === 'invalid_schema')
+      message =
+        'Укажите разные непустые имена через запятую, до 1024 символов без нулевого символа. Имён не может быть больше, чем групп.';
     if (field.code === 'format_empty') {
       const match = /^\/nodes\/(\d+)\/properties\/formats\/(\d+)$/.exec(path);
       const formats = match && nodes?.[Number(match[1])]?.properties?.formats;
@@ -140,6 +145,12 @@ export function unchangedIssues(original: string, current: string, issues: Field
     const column = /^(.*\/properties\/aggregations\/\d+)\/column$/.exec(pointer);
     if (column && !unchanged(column[1] + '/func')) return false;
     const props = owner[0] + '/properties/';
+    if (pointer === props + 'group_index' && !unchanged(props + 'group_names')) return false;
+    if (
+      (pointer === props + 'group_index' || pointer === props + 'group_names') &&
+      !unchanged(props + 'pattern')
+    )
+      return false;
     const lookup = /\/properties\/lookups\/(\d+)\/table$/.exec(pointer);
     if (pointer === props + 'lookups' && !unchanged(owner[0] + '/inputs')) return false;
     const selection = /\/properties\/tables(?:\/(\d+))?$/.exec(pointer);

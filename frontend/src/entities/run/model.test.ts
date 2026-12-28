@@ -17,7 +17,11 @@ test('Причина отказа и действие не зависят от �
   expect(nodeOutcome({ ...regex, code: 'string_failed' })).toBe(
     'Не удалось выполнить поиск. Проверьте поле и регулярное выражение.',
   );
-  for (const node of [hash, match, replace, regex]) {
+  const extract = { ...failed, component: 'xf.regex.extract' };
+  expect(nodeOutcome({ ...extract, code: 'string_failed' })).toBe(
+    'Не удалось извлечь текст. Проверьте поле, регулярное выражение и группы.',
+  );
+  for (const node of [hash, match, replace, regex, extract]) {
     expect(nodeOutcome({ ...node, code: 'duplicate_field' })).toBe(
       'Имена полей совпадают. Проверьте входные поля и задайте уникальное имя результата.',
     );

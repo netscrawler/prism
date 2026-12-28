@@ -477,3 +477,28 @@ it('@D11.14.3 № 037 · ошибка выражения ведёт к полю 
     { path, label: 'Узел check · Регулярное выражение', message: expect.stringContaining('RE2') },
   ]);
 });
+
+it('@D11.14.4 № 037 · ошибки групп зависят от выражения и приоритета имён', () => {
+  const snapshot = (pattern: string, group_names?: string) =>
+    JSON.stringify({
+      nodes: [
+        {
+          id: 'part',
+          component: 'xf.regex.extract',
+          properties: { pattern, group_index: 2, group_names },
+        },
+      ],
+    });
+  const errors = ['pattern', 'group_index', 'group_names'].map((key) => ({
+    path: '/dsl/nodes/0/properties/' + key,
+    code: 'invalid_schema',
+  }));
+  const text = snapshot('(a)');
+  expect(reportIssues(text, errors)).toMatchObject([
+    { label: 'Узел part · Регулярное выражение', message: expect.stringContaining('RE2') },
+    { label: 'Узел part · Номер группы', message: expect.stringContaining('9') },
+    { label: 'Узел part · Имена групп', message: expect.stringContaining('запятую') },
+  ]);
+  expect(unchangedIssues(text, snapshot('(a)(b)'), errors)).toEqual([]);
+  expect(unchangedIssues(text, snapshot('(a)', 'letter'), errors)).toEqual([errors[0]]);
+});

@@ -829,3 +829,23 @@ it('@D11.14.3 № 037 · регулярное выражение сохраня�
   for (const pattern of [' ', '🌐'.repeat(1024)])
     expect(renderColumn('xf.regex.match', { ...values, pattern })).not.toContain('role="alert"');
 });
+
+it('@D11.14.4 № 037 · извлечение предлагает поле, номер и имена групп', () => {
+  const values = {
+    table: 'orders',
+    column: 'amount',
+    pattern: ' (\\d+)\\.(\\d+)\n ',
+    group_index: 2,
+    group_names: 'whole, cents',
+  };
+  const form = renderColumn('xf.regex.extract', values);
+  expect(form).toContain('<option value="amount"');
+  expect(form).toContain(values.pattern + '</textarea>');
+  expect(form).toContain('name="/properties/group_index"');
+  expect(form).toContain('min="0" max="9"');
+  expect(form).toContain('whole, cents');
+  expect(form).toContain('заменит');
+  expect(form).not.toContain('role="alert"');
+  for (const invalid of [{ pattern: '' }, { pattern: 'a\0' }, { group_names: '🌐'.repeat(1025) }])
+    expect(renderColumn('xf.regex.extract', { ...values, ...invalid })).toContain('role="alert"');
+});

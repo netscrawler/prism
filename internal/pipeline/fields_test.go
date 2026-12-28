@@ -160,6 +160,11 @@ func TestFieldListFailures(t *testing.T) {
 		{&table.Table{Columns: input.Columns}, "xf.regex.match", `{"table":"orders","column":"id","pattern":".","output_column":"ID"}`, "duplicate_field"},
 		{&table.Table{Columns: []table.Column{{Name: "id"}, {Name: "ID"}}}, "xf.regex.match", `{"table":"orders","column":"id","pattern":"."}`, "duplicate_field"},
 		{input, "xf.regex.match", `{"table":"orders","column":"id","pattern":"(?<sensitive>A)"}`, "string_failed"},
+		{input, "xf.regex.extract", `{"table":"Orders","column":"id","pattern":"."}`, "table_not_found"},
+		{input, "xf.regex.extract", `{"table":"orders","column":"ID","pattern":"."}`, "field_not_found"},
+		{&table.Table{Columns: input.Columns}, "xf.regex.extract", `{"table":"orders","column":"id","pattern":".","output_column":"ID"}`, "duplicate_field"},
+		{&table.Table{Columns: []table.Column{{Name: "id"}, {Name: "ID"}}}, "xf.regex.extract", `{"table":"orders","column":"id","pattern":"."}`, "duplicate_field"},
+		{input, "xf.regex.extract", `{"table":"orders","column":"id","pattern":"(?<sensitive>A)"}`, "string_failed"},
 		{input, "xf.text.replace", `{"table":"Orders","column":"id","search":"."}`, "table_not_found"},
 		{input, "xf.text.replace", `{"table":"orders","column":"ID","search":"."}`, "field_not_found"},
 		{&table.Table{Columns: input.Columns}, "xf.text.replace", `{"table":"orders","column":"id","search":".","output_column":"ID"}`, "duplicate_field"},
@@ -493,6 +498,16 @@ func TestStringSample(t *testing.T) {
 	require.True(t, preview.Sampled)
 	require.Empty(t, preview.HTML)
 	require.Equal(t, [][]any{{true}}, preview.Tables[1].Rows)
+
+	snap.DSL.Nodes[1].Component = "xf.regex.extract"
+	snap.DSL.Nodes[1].Properties = []byte(
+		`{"table":"orders","column":"tag","pattern":"^я(.)","group_index":1}`,
+	)
+	preview, err = r.Preview(t.Context(), snap, "fields")
+	require.NoError(t, err)
+	require.True(t, preview.Sampled)
+	require.Empty(t, preview.HTML)
+	require.Equal(t, [][]any{{"🌐"}}, preview.Tables[1].Rows)
 
 	snap.DSL.Nodes[1].Component = "xf.text.replace"
 	snap.DSL.Nodes[1].Properties = []byte(
@@ -849,5 +864,84 @@ func TestRegexMatch(t *testing.T) {
 		require.NoError(t, err)
 		require.Empty(t, run.FinalTables["next"].Rows)
 		require.Equal(t, out.Columns, run.FinalTables["next"].Columns)
+	}
+}
+
+// @D11.14.4 № 037.
+func TestRegexExtract(t *testing.T) {
+	t.Parallel()
+
+	ctx := t.Context()
+	r := runner(t, pipeline.Config{}, nil)
+
+	for _, tc := range []struct {
+		options, name, query string
+		rows                 [][]any
+	}{
+		{"", "tag", "typeof(tag), tag", [][]any{{int64(1), "A-12"}, {int64(2), ""}, {int64(3), nil}}},
+		{`,"group_index":2.0`, "tag", "typeof(tag), tag", [][]any{{int64(1), "12"}, {int64(2), ""}, {int64(3), nil}}},
+		{`,"group_names":"kind, num","group_index":9,"output_column":"part"`, "part", "part.kind, part.num", [][]any{
+			{int64(1), "xA-12 B-34", `{"kind":"A","num":"12"}`}, {int64(2), "a-12", `{"kind":"","num":""}`}, {int64(3), nil, nil},
+		}},
+	} {
+		snap := fieldSnapshot(
+			"xf.regex.extract",
+			`{"table":"orders","column":"tag","pattern":"([A-Z])-([0-9]+)"`+tc.options+`}`,
+		)
+
+		snap.DSL.Nodes[0] = sqlNode(
+			"src",
+			"orders",
+			`SELECT * FROM (VALUES (1,'xA-12 B-34'),(2,'a-12'),(3,NULL)) t(id,tag)`,
+		)
+		snap.DSL.Nodes[2] = sqlNode(
+			"next",
+			"",
+			"SELECT "+tc.query+" FROM result",
+			"fields",
+		)
+		require.NoError(t, snap.LoadDependencies(ctx, nil, nil))
+
+		preview, err := r.Preview(ctx, snap, "fields")
+		require.NoError(t, err)
+
+		run, err := r.Run(ctx, snap)
+		require.NoError(t, err)
+
+		out := run.Nodes["fields"].Tables["result"]
+		require.Equal(t, out.Columns, preview.Tables[1].Columns)
+		require.Equal(t, out.Rows, preview.Tables[1].Rows)
+		require.Equal(
+			t,
+			table.Column{Name: tc.name, Type: table.String},
+			out.Columns[len(out.Columns)-1],
+		)
+		require.Equal(t, tc.rows, out.Rows)
+
+		if tc.name == "part" {
+			require.Equal(
+				t,
+				[][]any{{"A", "12"}, {"", ""}, {nil, nil}},
+				run.FinalTables["next"].Rows,
+			)
+		} else {
+			require.Equal(
+				t,
+				[]any{"VARCHAR", tc.rows[0][1]},
+				run.FinalTables["next"].Rows[0],
+			)
+		}
+
+		snap.DSL.Nodes[0] = sqlNode(
+			"src",
+			"orders",
+			"SELECT 1 AS id, '' AS tag WHERE FALSE",
+		)
+		run, err = r.Run(ctx, snap)
+		require.NoError(t, err)
+
+		empty := run.Nodes["fields"].Tables["result"]
+		require.Empty(t, empty.Rows)
+		require.Equal(t, out.Columns, empty.Columns)
 	}
 }

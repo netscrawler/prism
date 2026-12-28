@@ -15,8 +15,9 @@ import (
 )
 
 const (
-	regexMatchComponent = "xf.regex.match"
-	formatComponent     = "xf.format"
+	regexExtractComponent = "xf.regex.extract"
+	regexMatchComponent   = "xf.regex.match"
+	formatComponent       = "xf.format"
 )
 
 type tableOutput struct {
@@ -380,7 +381,7 @@ func (g *graph) checkComponent(index int, node Node, ctx ValidationContext) {
 		"xf.lag",
 		"xf.first",
 		"xf.last",
-		"xf.text.match", "xf.text.replace", regexMatchComponent,
+		"xf.text.match", "xf.text.replace", regexMatchComponent, regexExtractComponent,
 		"xf.split", "xf.hash", formatComponent, "xf.concat", "xf.trim", "xf.case", "xf.length", "xf.substring",
 		"xf.sessionize",
 		"xf.approx.quantile",
@@ -389,6 +390,8 @@ func (g *graph) checkComponent(index int, node Node, ctx ValidationContext) {
 			Table         string              `json:"table"`
 			Column        string              `json:"column"`
 			Suffix        string              `json:"suffix"`
+			GroupIndex    float64             `json:"group_index"`
+			GroupNames    string              `json:"group_names"`
 			Pattern       string              `json:"pattern"`
 			Separator     string              `json:"separator"`
 			TimeColumn    string              `json:"time_column"`
@@ -407,7 +410,10 @@ func (g *graph) checkComponent(index int, node Node, ctx ValidationContext) {
 		fieldsPath := path.AppendToken(propertiesKey)
 
 		switch node.Component {
-		case "xf.text.match", "xf.text.replace", regexMatchComponent,
+		case "xf.text.match",
+			"xf.text.replace",
+			regexMatchComponent,
+			regexExtractComponent,
 			"xf.split",
 			"xf.concat",
 			formatComponent,
@@ -420,9 +426,8 @@ func (g *graph) checkComponent(index int, node Node, ctx ValidationContext) {
 			g.checkFieldName(fieldsPath.AppendToken("column"), props.Column)
 
 			g.checkPattern(
-				fieldsPath.AppendToken("pattern"),
-				node.Component,
-				props.Pattern,
+				fieldsPath, node.Component, props.Pattern,
+				props.GroupIndex, props.GroupNames,
 			)
 
 			if strings.ContainsRune(props.Suffix, 0) {
@@ -525,16 +530,25 @@ func (g *graph) checkComponent(index int, node Node, ctx ValidationContext) {
 	}
 }
 
-func (g *graph) checkPattern(path jsontext.Pointer, name, pattern string) {
+func (g *graph) checkPattern(
+	fields jsontext.Pointer,
+	name, pattern string,
+	index float64,
+	names string,
+) {
+	path := fields.AppendToken("pattern")
 	switch name {
-	case regexMatchComponent:
-		if _, err := syntax.Parse(pattern, syntax.Perl); err != nil {
+	case regexMatchComponent, regexExtractComponent:
+		re, err := syntax.Parse(pattern, syntax.Perl)
+		if err != nil {
 			g.issues = addIssue(
 				g.issues,
 				path,
 				"invalid_schema",
 				"Проверьте синтаксис регулярного выражения.",
 			)
+		} else if name == regexExtractComponent {
+			g.checkRegexGroups(fields, re.MaxCap(), index, names)
 		}
 
 	case formatComponent:
@@ -546,6 +560,45 @@ func (g *graph) checkPattern(path jsontext.Pointer, name, pattern string) {
 				"Допустима одна подстановка, до 4096 байт в шаблоне и до 1024 для ширины и точности.",
 			)
 		}
+	}
+}
+
+func (g *graph) checkRegexGroups(
+	fields jsontext.Pointer,
+	count int,
+	index float64,
+	raw string,
+) {
+	if raw == "" {
+		if index > float64(count) {
+			g.issues = addIssue(
+				g.issues,
+				fields.AppendToken("group_index"),
+				"invalid_schema",
+				"Укажите номер существующей группы или 0 для всего совпадения.",
+			)
+		}
+
+		return
+	}
+
+	names := component.RegexGroupNames(raw)
+	seen := make(map[string]bool, len(names))
+
+	for _, name := range names {
+		key := table.IdentifierKey(name)
+		if key == "" || seen[key] || len(names) > count {
+			g.issues = addIssue(
+				g.issues,
+				fields.AppendToken("group_names"),
+				"invalid_schema",
+				"Укажите разные непустые имена через запятую. Имён не должно быть больше, чем групп.",
+			)
+
+			return
+		}
+
+		seen[key] = true
 	}
 }
 

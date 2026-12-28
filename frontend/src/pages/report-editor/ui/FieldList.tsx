@@ -350,16 +350,21 @@ function StringOperation(props: ListProps & { component: string }) {
   const hint = useId();
   const outputHint = useId();
   const split = component === 'xf.split';
+  const extract = component === 'xf.regex.extract';
   const hash = component === 'xf.hash';
   const match = component === 'xf.text.match';
   const suffix = hash ? 'hash' : match ? String(properties.mode ?? 'contains') : undefined;
   function text(key: string, label: string, help: string) {
     const value = String(properties[key] ?? '');
     const description = hint + key;
-    const required = key === 'needle' || key === 'search' || component === 'xf.regex.match';
+    const required =
+      key === 'needle' ||
+      key === 'search' ||
+      (key === 'pattern' && (extract || component === 'xf.regex.match'));
     const invalid =
       (required && !value) ||
-      ((required || key === 'replacement') && (value.includes('\0') || [...value].length > 1024));
+      ((required || key === 'replacement' || key === 'group_names') &&
+        (value.includes('\0') || [...value].length > 1024));
     return (
       <>
         <label>
@@ -371,7 +376,9 @@ function StringOperation(props: ListProps & { component: string }) {
             aria-invalid={invalid}
             aria-describedby={description}
             value={value}
-            onChange={(e) => onChange(key, e.target.value)}
+            onChange={(e) =>
+              onChange(key, key === 'group_names' && !e.target.value ? undefined : e.target.value)
+            }
           />
         </label>
         <p
@@ -448,6 +455,38 @@ function StringOperation(props: ListProps & { component: string }) {
           'Регулярное выражение',
           'Поиск в любой части строки с учётом регистра. Для всей строки используйте ^ и $, для поиска без учёта регистра добавьте (?i) в начале. Результат логический, NULL сохраняется.',
         )}
+      {extract && (
+        <>
+          {text(
+            'pattern',
+            'Регулярное выражение',
+            'Поиск учитывает регистр. Без совпадения получится пустая строка, NULL сохранится.',
+          )}
+          <label>
+            Номер группы
+            <input
+              name="/properties/group_index"
+              type="number"
+              min={0}
+              max={9}
+              placeholder="0"
+              aria-describedby={hint}
+              value={String(properties.group_index ?? '')}
+              onChange={(e) =>
+                onChange('group_index', e.target.value === '' ? undefined : e.target.valueAsNumber)
+              }
+            />
+          </label>
+          <p className={styles.help} id={hint}>
+            0 — первое совпадение целиком, 1–9 — группа в скобках.
+          </p>
+          {text(
+            'group_names',
+            'Имена групп',
+            'Введите имена через запятую в порядке групп. Тогда номер не учитывается, а группы попадут в одно поле с именованными частями.',
+          )}
+        </>
+      )}
       {component === 'xf.text.replace' && (
         <>
           {text(

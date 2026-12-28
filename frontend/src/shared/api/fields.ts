@@ -79,6 +79,8 @@ const labels: Record<string, string> = {
   needle: 'Что искать',
   search: 'Что искать',
   replacement: 'Чем заменить',
+  group_index: 'Номер группы',
+  group_names: 'Имена групп',
   algorithm: 'Алгоритм',
   unit: 'Единица длины',
   start: 'Начальная позиция',
@@ -155,7 +157,7 @@ export function fieldLabel(
   if (path.endsWith('/properties/pattern'))
     return (
       object +
-      (nodes?.[i]?.component === 'xf.regex.match' ? ' · Регулярное выражение' : ' · Шаблон')
+      (nodes?.[i]?.component?.startsWith('xf.regex.') ? ' · Регулярное выражение' : ' · Шаблон')
     );
   if (path.endsWith('/properties/values')) return object + ' · Значения для подстановки';
   if (path.endsWith('/properties/value') && nodes?.[i]?.component === 'xf.fill_constant')

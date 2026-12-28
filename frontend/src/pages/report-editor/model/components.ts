@@ -62,6 +62,7 @@ export const stringOperations = new Set([
   'xf.text.match',
   'xf.text.replace',
   'xf.regex.match',
+  'xf.regex.extract',
   'xf.hash',
   'xf.format',
   'xf.concat',

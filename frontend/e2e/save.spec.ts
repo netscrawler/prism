@@ -2285,3 +2285,58 @@ test('@D11.14.3 № 037 · проба и повторное открытие с�
   await button(page, 'Предпросмотр узла').click();
   expect((await preview).postDataJSON().dsl.nodes[1]).toEqual(updated);
 });
+
+test('@D11.14.4 № 037 · именованные группы в пробе и возврат к одной группе', async ({ page }) => {
+  const operation = {
+    id: 'part',
+    component: 'xf.regex.extract',
+    inputs: [source.id],
+    output: 'orders',
+    properties: { table: 'raw', column: 'id', pattern: '^1$', output_column: 'parts' },
+  };
+  const { selectOperation, saved } = await fieldOperation(page, operation);
+  const input = page.getByRole('textbox', { name: 'Регулярное выражение', exact: true });
+  const index = page.getByRole('spinbutton', { name: 'Номер группы', exact: true });
+  const names = page.getByRole('textbox', { name: 'Имена групп', exact: true });
+  const result = field(page, 'Имя результата');
+  const pattern = ' ([A-Z])-(\\d+)\n ';
+  await input.fill(pattern);
+  await input.press('Tab');
+  await expect(index).toBeFocused();
+  await expect(index).toHaveAccessibleDescription(/0 — первое совпадение целиком/);
+  await index.fill('3');
+  const fields = [{ path: '/nodes/1/properties/group_index', code: 'invalid_schema' }];
+  await page.route('**/reports/42/validate', (r) => r.fulfill({ status: 422, json: { fields } }), {
+    times: 1,
+  });
+  await button(page, 'Проверить').click();
+  await page.locator('ol button').filter({ hasText: 'Номер группы' }).press('Enter');
+  await expect(index).toBeFocused();
+  await expect(index).toHaveAttribute('aria-invalid', 'true');
+  await index.fill('2');
+  await index.press('Tab');
+  await expect(names).toBeFocused();
+  await expect(names).toHaveAccessibleDescription(/номер не учитывается/);
+  await names.fill('kind, num');
+  const scalar = { table: 'raw', column: 'id', pattern, group_index: 2 };
+  const named = {
+    ...operation,
+    properties: { ...scalar, output_column: 'parts', group_names: 'kind, num' },
+  };
+  await save(page);
+  await expect(page.getByText('Версия 2 · Ревизия 2')).toBeVisible();
+  expect(saved()).toEqual(named);
+  await selectOperation();
+  await expect(input).toHaveValue(pattern);
+  await expect(index).toHaveValue('2');
+  await expect(names).toHaveValue('kind, num');
+  await mock(page, { tables: [] });
+  const preview = page.waitForRequest('**/api/v1/runs/preview');
+  await button(page, 'Предпросмотр узла').click();
+  expect((await preview).postDataJSON().dsl.nodes[1]).toEqual(named);
+  await names.clear();
+  await result.clear();
+  await save(page);
+  await expect(page.getByText('Версия 3 · Ревизия 3')).toBeVisible();
+  expect(saved()).toEqual({ ...operation, properties: scalar });
+});

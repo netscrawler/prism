@@ -7,6 +7,7 @@ import (
 	"errors"
 	"math"
 	"strconv"
+	"strings"
 
 	"prism/internal/component"
 	"prism/internal/export/table"
@@ -28,6 +29,8 @@ type StringRule struct {
 	Algorithm    string   `json:"algorithm"`
 	Separator    string   `json:"separator"`
 	Pattern      string   `json:"pattern"`
+	GroupIndex   float64  `json:"group_index"`
+	GroupNames   string   `json:"group_names"`
 	Suffix       string   `json:"suffix"`
 	Mode         string   `json:"mode"`
 	Unit         string   `json:"unit"`
@@ -82,6 +85,9 @@ func (s *Session) TransformString(
 func (rule StringRule) expression(field string) (string, []driver.NamedValue) {
 	value := field + "::VARCHAR"
 	switch rule.Operation {
+	case "xf.regex.extract":
+		return rule.regexExtract(value)
+
 	case "xf.regex.match":
 		return "regexp_matches(" + value + " COLLATE C, ?)", []driver.NamedValue{
 			{Ordinal: 1, Value: rule.Pattern},
@@ -186,4 +192,35 @@ func (rule StringRule) expression(field string) (string, []driver.NamedValue) {
 	}
 
 	return "", nil
+}
+
+func (rule StringRule) regexExtract(
+	value string,
+) (string, []driver.NamedValue) {
+	prefix := "regexp_extract(" + value + " COLLATE C, "
+	if rule.GroupNames == "" {
+		if !validRowNumber(rule.GroupIndex) || rule.GroupIndex > 9 {
+			return "", nil
+		}
+
+		index := strconv.Itoa(int(rule.GroupIndex))
+
+		return prefix + "?, " + index + ")", []driver.NamedValue{
+			{Ordinal: 1, Value: rule.Pattern},
+		}
+	}
+
+	// Для определения типа STRUCT DuckDB требует постоянные шаблон и имена.
+	names := component.RegexGroupNames(rule.GroupNames)
+	for i, name := range names {
+		names[i] = quoteLiteral(name)
+	}
+
+	list := strings.Join(names, ", ")
+
+	return prefix + quoteLiteral(rule.Pattern) + ", [" + list + "])", nil
+}
+
+func quoteLiteral(text string) string {
+	return "'" + strings.ReplaceAll(text, "'", "''") + "'"
 }

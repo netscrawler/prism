@@ -591,6 +591,16 @@ func TestFieldExpressions(t *testing.T) {
 		node     = `{"id":"pick","component":"xf.%s","inputs":["a"],"properties":{"table":"archived","column":"total","target_type":"decimal","rounding":"half_even","on_error":"fail",%s}}`
 	)
 
+	extract := strings.NewReplacer("xf.regex.match", "xf.regex.extract", "%", "(A)(B)").
+		Replace(regex)
+	groups := func(settings string) string {
+		return strings.Replace(
+			extract,
+			`"output_column"`,
+			settings+`,"output_column"`,
+			1,
+		)
+	}
 	rollup := strings.Replace(group, "xf.groupby", "xf.rollup", 1)
 	cube := strings.Replace(group, "xf.groupby", "xf.cube", 1)
 	cumulative := strings.Replace(aggwin, "xf.aggwin", "xf.cumulative", 1)
@@ -629,6 +639,27 @@ func TestFieldExpressions(t *testing.T) {
 		{lua, strings.Replace(fmtNode, "%04d", `\u0000`, 1), "pattern invalid_schema"},
 		{lua, strings.Replace(fmtNode, "pattern", "replacement", 1), "replacement unknown_field"},
 		{declared, strings.Replace(fmtNode, "archived", "orders", 1), "table unknown_table"},
+		// № 037 @D11.14.4.
+		{declared, extract, ""},
+		{check, extract, "table unknown_table"},
+		{lua, groups(`"group_index":2e0`), ""},
+		{lua, groups(`"group_index":3`), "group_index invalid_schema"},
+		{lua, groups(`"group_index":9,"group_names":" kind , num "`), ""},
+		{lua, groups(`"group_names":"a,A"`), "group_names invalid_schema"},
+		{lua, groups(`"group_names":"a, "`), "group_names invalid_schema"},
+		{lua, groups(`"group_names":"a,b,c"`), "group_names invalid_schema"},
+		{lua, groups(`"group_names":"я"`), ""},
+		{lua, groups(`"group_names":""`), "group_names invalid_schema"},
+		{lua, groups(`"group_names":"x\u0000"`), "group_names invalid_schema"},
+		{lua, groups(`"group_names":"` + strings.Repeat("я", 1024) + `"`), ""},
+		{lua, groups(`"group_names":"` + strings.Repeat("я", 1025) + `"`), "group_names invalid_schema"},
+		{lua, strings.Replace(extract, "(A)(B)", "[private-marker", 1), "pattern invalid_schema"},
+		{lua, strings.Replace(extract, "(A)(B)", ` A\n `, 1), ""},
+		{lua, strings.Replace(extract, "(A)(B)", `x\u0000`, 1), "pattern invalid_schema"},
+		{lua, strings.Replace(extract, "(A)(B)", "", 1), "pattern invalid_schema"},
+		{lua, strings.Replace(extract, "(A)(B)", "%", 1), ""},
+		{lua, strings.Replace(extract, "(A)(B)", strings.Repeat("я", 1024), 1), ""},
+		{lua, strings.Replace(extract, "(A)(B)", strings.Repeat("я", 1025), 1), "pattern invalid_schema"},
 		// № 037 @D11.14.3.
 		{declared, regex, ""},
 		{lua, strings.Replace(regex, "%", " ", 1), ""},

@@ -17,7 +17,7 @@ func TestRegistry(t *testing.T) {
 	t.Parallel()
 
 	definitions := component.All()
-	require.Len(t, definitions, 69)
+	require.Len(t, definitions, 70)
 
 	seen := make(map[string]bool)
 	for _, def := range definitions {
@@ -1138,5 +1138,45 @@ func TestRegexMatch(t *testing.T) {
 	require.NoError(t, schema.Validate(props))
 
 	props["mode"] = "contains"
+	require.Error(t, schema.Validate(props))
+}
+
+// № 037 @D11.14.4.
+func TestRegexExtract(t *testing.T) {
+	t.Parallel()
+
+	def, ok := component.Lookup("xf.regex.extract")
+	require.True(t, ok)
+	require.Equal(t, component.InputRule{Min: 1, Max: 1}, def.Inputs)
+	require.Equal(t, 1, def.Outputs)
+	require.Zero(t, def.Connection)
+
+	schema := compileSchema(t, def)
+	props := map[string]any{
+		"table":   "orders",
+		"column":  "tag",
+		"pattern": "(A)",
+	}
+	require.NoError(t, schema.Validate(props))
+
+	for key := range props {
+		missing := maps.Clone(props)
+		delete(missing, key)
+		require.Error(t, schema.Validate(missing))
+	}
+
+	props["group_names"] = "kind"
+	props["output_column"] = "part"
+	props["group_index"] = 9
+	require.NoError(t, schema.Validate(props))
+
+	for _, index := range []any{-1, 10, 1.5, "1", nil} {
+		props["group_index"] = index
+		require.Error(t, schema.Validate(props))
+	}
+
+	delete(props, "group_index")
+
+	props["unknown"] = 1
 	require.Error(t, schema.Validate(props))
 }

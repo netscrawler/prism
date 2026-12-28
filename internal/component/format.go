@@ -61,3 +61,13 @@ func PrintfPattern(pattern string) (string, bool) {
 		result.WriteString(token[0])
 	}
 }
+
+// RegexGroupNames сохраняет позиции групп, включая пустые имена для проверки.
+func RegexGroupNames(raw string) []string {
+	names := strings.Split(raw, ",")
+	for i, name := range names {
+		names[i] = strings.TrimSpace(name)
+	}
+
+	return names
+}

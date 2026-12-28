@@ -342,3 +342,64 @@ func TestRegexMatch(t *testing.T) {
 	_, err = s.TransformString(cancelled, "cancelled", "src", rule)
 	require.ErrorIs(t, err, context.Canceled)
 }
+
+// @D11.14.4 № 037.
+func TestRegexExtract(t *testing.T) {
+	t.Parallel()
+
+	ctx := t.Context()
+	s, err := duck.NewSession(ctx, t.TempDir(), duck.Config{})
+	require.NoError(t, err)
+
+	defer func() { require.NoError(t, s.Close()) }()
+
+	_, err = s.Materialize(
+		ctx,
+		"src",
+		`SELECT tag COLLATE NOCASE AS tag, 42 AS id FROM (VALUES
+ (' Я🌐''. Я🌐''.'),(' я🌐''.'),(''),(NULL)) t(tag)`,
+	)
+	require.NoError(t, err)
+
+	rule := duck.StringRule{
+		Operation: "xf.regex.extract",
+		Column:    "tag",
+		Pattern:   `Я(🌐)'\.(x)?`,
+	}
+	out, err := s.TransformString(ctx, "whole", "src", rule)
+	require.NoError(t, err)
+
+	for i, want := range []any{"Я🌐'.", "", "", nil} {
+		require.Equal(t, want, out.Rows[i][0])
+	}
+
+	rule.Pattern = "(?i)" + rule.Pattern
+	rule.GroupIndex = 2
+	out, err = s.TransformString(ctx, "missing", "src", rule)
+	require.NoError(t, err)
+	require.Equal(t, []any{"", int64(42)}, out.Rows[0])
+
+	rule.GroupNames = " p'art "
+	out, err = s.TransformString(ctx, "named", "src", rule)
+	require.NoError(t, err)
+
+	for i, want := range []any{`{"p'art":"🌐"}`, `{"p'art":"🌐"}`, `{"p'art":""}`, nil} {
+		require.Equal(t, want, out.Rows[i][0])
+	}
+
+	rule.Column, rule.Pattern = "id", `(4)(2)()()()()()()()()`
+	rule.GroupNames = "a,b,c,d,e,f,g,h,i,j"
+	out, err = s.TransformString(ctx, "numeric", "src", rule)
+	require.NoError(t, err)
+	require.JSONEq(
+		t,
+		`{"a":"4","b":"2","c":"","d":"","e":"","f":"","g":"","h":"","i":"","j":""}`,
+		out.Rows[0][1].(string),
+	)
+
+	cancelled, cancel := context.WithCancel(ctx)
+	cancel()
+
+	_, err = s.TransformString(cancelled, "cancelled", "src", rule)
+	require.ErrorIs(t, err, context.Canceled)
+}
